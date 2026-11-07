@@ -226,6 +226,12 @@
       "notFile": "预期是文件，实际是目录",
       "readLimit": "超出元数据读取上限"
     },
+    "forceDirectory": "强制登记（忽略模型检查问题）",
+    "forceHelp": "仍会执行检查，登记完成后展示检查发现的问题。",
+    "forceConfirm": "强制登记",
+    "inspectionWarning": "模型检查发现问题",
+    "manualDirectory": "手动登记目录",
+    "relativePath": "模型目录（相对于存储根目录）",
     "chooseSource": "请选择仓库",
     "sourceRequired": "请选择要从哪个仓库下载",
     "parsePreview": "解析预览",

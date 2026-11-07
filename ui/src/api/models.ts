@@ -69,6 +69,7 @@ export interface Model {
   storages?: ModelStoragePresence[];
   /** On a registration's answer only: why the management node read no metadata. */
   metadata_notice?: ProductMessage;
+  registration_warning?: string;
 }
 
 export interface LocalModelPreview {

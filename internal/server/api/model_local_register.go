@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -99,6 +100,10 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if err := validateModelMetadata(reg.Metadata); err != nil {
 		return localModelPreview{}, err
 	}
+	return a.localModelPreviewFromMetadata(ctx, nodeUUID, path, reg)
+}
+
+func (a *apiHandlers) localModelPreviewFromMetadata(ctx context.Context, nodeUUID, path string, reg registerPathResponse) (localModelPreview, error) {
 	dir, err := a.modelDirFromMetadata(ctx, nodeUUID, path, reg.Metadata)
 	if err != nil {
 		return localModelPreview{}, err
@@ -189,6 +194,8 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 		SourceID  string `json:"source_id"`
 		Name      string `json:"name"`
 		StorageID uint   `json:"storage_id"`
+
+		Force bool `json:"force,omitempty"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -196,7 +203,14 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	if !validateName(w, req.Name) {
 		return
 	}
-	preview, err := a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path)
+	var preview localModelPreview
+	var warning string
+	var err error
+	if req.Force {
+		preview, warning, err = a.buildForcedLocalModel(r.Context(), req.NodeUUID, req.Path)
+	} else {
+		preview, err = a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path)
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -225,9 +239,20 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 		writeProductError(w, http.StatusBadRequest, ErrorStorageTypeInvalid, "a node's directory is registered into a local storage", nil)
 		return
 	}
-	m, _, err := a.d.Store.RegisterLocalModel(entity, store.FileRef{StorageID: storage.ID, NodeID: node.ID}, preview.Path, preview.WeightBytes)
+	register := a.d.Store.RegisterLocalModel
+	if req.Force {
+		register = a.d.Store.RegisterLocalModelKeepingMetadata
+	}
+	m, _, err := register(entity, store.FileRef{StorageID: storage.ID, NodeID: node.ID}, preview.Path, preview.WeightBytes)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if req.Force && warning != "" {
+		writeJSON(w, http.StatusCreated, struct {
+			dto.Model
+			RegistrationWarning string `json:"registration_warning"`
+		}{a.modelDTO(m, true), warning})
 		return
 	}
 	writeJSON(w, http.StatusCreated, a.modelDTO(m, true))
@@ -243,6 +268,8 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		NodeUUID  string `json:"node_uuid"`
 		Path      string `json:"path"`
 		StorageID uint   `json:"storage_id"`
+
+		Force bool `json:"force,omitempty"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -266,14 +293,22 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 	// source has no metadata yet: the directory being registered can fill it
 	// in the same call. Always inspect it to validate the selected directory,
 	// even when the model already has metadata.
-	reg, err := callNodeRegisterPath(r.Context(), a.d.CallNode, node.UUID, req.Path, true)
+	var reg registerPathResponse
+	var warning string
+	if req.Force {
+		reg, warning, err = a.prepareForcedModelRegistration(r.Context(), node.UUID, req.Path, 0)
+	} else {
+		reg, err = callNodeRegisterPath(r.Context(), a.d.CallNode, node.UUID, req.Path, true)
+	}
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	if err := validateModelMetadata(reg.Metadata); err != nil {
-		writeErr(w, http.StatusConflict, err)
-		return
+	if !req.Force {
+		if err := validateModelMetadata(reg.Metadata); err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
 	}
 	storage, err := a.localStorageForNode(m.ID, node, req.StorageID)
 	if err != nil || storage.Type != proto.StorageLocal {
@@ -288,7 +323,11 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "registered"})
+	response := map[string]string{"status": "registered"}
+	if req.Force && warning != "" {
+		response["registration_warning"] = warning
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // fsListResponse is the agent's fs.list answer (proto.RPCFSList).
@@ -317,6 +356,8 @@ type registerPathResponse struct {
 	// Revision is the commit a huggingface download left in the directory,
 	// when all its files share one; agents that predate it send none.
 	Revision string `json:"revision,omitempty"`
+
+	Check *proto.ModelRegistrationCheck `json:"check,omitempty"`
 }
 
 func callNodeFSList(ctx context.Context, call func(context.Context, string, string, any) (json.RawMessage, error), nodeUUID, path string) (fsListResponse, error) {

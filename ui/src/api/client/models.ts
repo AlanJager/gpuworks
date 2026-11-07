@@ -62,6 +62,7 @@ export const modelsApi = {
       path,
     }),
   registerLocalModel: (body: {
+    force?: boolean;
     node_uuid: string;
     path: string;
     source_id?: string;
@@ -105,9 +106,10 @@ export const modelsApi = {
       "POST",
       `/api/v1/models/${id}/nodes/${nodeUuid}/sync/cancel`,
     ),
-  registerModelPath: (id: number, nodeUuid: string, path: string, storageId?: number) =>
-    sendJSON<void>("POST", `/api/v1/models/${id}/register-path`, {
+  registerModelPath: (id: number, nodeUuid: string, path: string, storageId?: number, force?: boolean) =>
+    sendJSON<{ status: string; registration_warning?: string }>("POST", `/api/v1/models/${id}/register-path`, {
       node_uuid: nodeUuid,
+      ...(force ? { force: true } : {}),
       path,
       ...(storageId ? { storage_id: storageId } : {}),
     }),

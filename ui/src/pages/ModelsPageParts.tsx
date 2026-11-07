@@ -3,6 +3,7 @@ import { Card as ZeronCard, CardHeader, CardAction, CardTitle, CardFooter } from
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Button,
+  Checkbox,
   Card,
   Descriptions,
   Flex,
@@ -323,10 +324,12 @@ export function RegisterPathModal({ model, onClose, onDone }: { model: Model | n
   const [entries, setEntries] = useState<FSEntry[]>([]);
   const [listing, setListing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [force, setForce] = useState(false);
+  const [problem, setProblem] = useState("");
   const [storageId, setStorageId] = useState<number>();
   const localStorages = useLocalStorageChoice(!!model);
   useEffect(() => { setStorageId(localStorages.defaultId); }, [localStorages.defaultId]);
-  const reset = () => { setNodeUuid(undefined); setPath(""); setEntries([]); setStorageId(localStorages.defaultId); };
+  const reset = () => { setForce(false); setProblem(""); setNodeUuid(undefined); setPath(""); setEntries([]); setStorageId(localStorages.defaultId); };
   const list = async () => {
     if (!nodeUuid || !path) return;
     setListing(true);
@@ -338,21 +341,26 @@ export function RegisterPathModal({ model, onClose, onDone }: { model: Model | n
     if (!model || !nodeUuid || !path) return;
     setSubmitting(true);
     try {
-      await (localStorages.choose && storageId ? api.registerModelPath(model.id, nodeUuid, path, storageId) : api.registerModelPath(model.id, nodeUuid, path));
+      const result = force ? await api.registerModelPath(model.id, nodeUuid, path, localStorages.choose ? storageId : undefined, true) : await (localStorages.choose && storageId ? api.registerModelPath(model.id, nodeUuid, path, storageId) : api.registerModelPath(model.id, nodeUuid, path));
+      if (result?.registration_warning) message.warning(result.registration_warning, 10);
       message.success(t("path.registered"));
       reset();
       onDone();
     } catch (e) {
+      setProblem((e as Error).message);
       message.error(t("path.registerFailed", { detail: (e as Error).message }));
     } finally {
       setSubmitting(false);
     }
   };
-  return <Modal title={t("path.title", { name: model?.name || model?.source_id || "" })} open={!!model} onCancel={() => { reset(); onClose(); }} onOk={submit} confirmLoading={submitting} okText={t("path.register")} cancelText={t("action.cancel")} okButtonProps={{ disabled: !nodeUuid || !path }} destroyOnHidden width={680}>
+  return <Modal title={t("path.title", { name: model?.name || model?.source_id || "" })} open={!!model} onCancel={() => { reset(); onClose(); }} onOk={submit} confirmLoading={submitting} okText={t(force ? "register.forceConfirm" : "path.register")} cancelText={t("action.cancel")} okButtonProps={{ disabled: !nodeUuid || !path }} destroyOnHidden width={680}>
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
       {localStorages.choose && <Select aria-label={t("register.storage")} style={{ width: "100%" }} value={storageId} onChange={setStorageId} options={localStorages.options.map((s) => ({ value: s.id, label: s.name }))} />}
-      <NodePicker style={{ width: "100%" }} aria-label={t("detail.node")} placeholder={t("register.selectOnlineNode")} value={nodeUuid} onChange={(v) => { setNodeUuid(Array.isArray(v) ? v[0] : v); setEntries([]); }} filter={{ state: ["online"] }} optionLabel={(n) => `${nodeDisplayName(n)} · ${t("download.gpuCount", { count: n.gpu_count })}`} notFoundContent={t("download.noOnlineNodes")} />
-      <Space.Compact style={{ width: "100%" }}><Input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/models/Qwen/Qwen3-8B" /><Button loading={listing} onClick={list} disabled={!nodeUuid || !path}>{t("path.listDirectory")}</Button></Space.Compact>
+      <NodePicker style={{ width: "100%" }} aria-label={t("detail.node")} placeholder={t("register.selectOnlineNode")} value={nodeUuid} onChange={(v) => { setForce(false); setProblem(""); setNodeUuid(Array.isArray(v) ? v[0] : v); setEntries([]); }} filter={{ state: ["online"] }} optionLabel={(n) => `${nodeDisplayName(n)} · ${t("download.gpuCount", { count: n.gpu_count })}`} notFoundContent={t("download.noOnlineNodes")} />
+      <Space.Compact style={{ width: "100%" }}><Input value={path} onChange={(e) => { setForce(false); setProblem(""); setPath(e.target.value); }} placeholder="/models/Qwen/Qwen3-8B" /><Button loading={listing} onClick={list} disabled={!nodeUuid || !path}>{t("path.listDirectory")}</Button></Space.Compact>
+      <Checkbox checked={force} onChange={(event) => setForce(event.target.checked)}>{t("register.forceDirectory")}</Checkbox>
+      <Typography.Text type="secondary">{t("register.forceHelp")}</Typography.Text>
+      {problem && <Typography.Text type="warning" style={{ whiteSpace: "pre-wrap" }}>{problem}</Typography.Text>}
       {entries.length > 0 && <Table<FSEntry> rowKey="name" size="small" pagination={false} dataSource={entries} columns={[{ title: t("column.name"), dataIndex: "name", render: (name: string, entry: FSEntry) => (entry.is_dir ? `${name}/` : name) }, { title: t("path.type"), dataIndex: "is_dir", width: 90, render: (isDir: boolean) => t(isDir ? "path.directory" : "path.file") }, { title: t("detail.size"), dataIndex: "size", width: 120, render: (size: number, entry: FSEntry) => (entry.is_dir ? "—" : formatBytes(size)) }]} />}
     </Space>
   </Modal>;

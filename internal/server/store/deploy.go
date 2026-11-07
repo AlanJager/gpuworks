@@ -62,6 +62,16 @@ func (s *Store) UpsertModel(m *Model) (*Model, error) {
 // RegisterLocalModel creates or updates a local model and its registered file
 // atomically. The filesystem path is never moved or copied.
 func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes int64) (*Model, *ModelFile, error) {
+	return s.registerLocalModel(m, ref, path, sizeBytes, true)
+}
+
+// RegisterLocalModelKeepingMetadata adopts an explicitly selected directory
+// without erasing metadata committed by an earlier registration.
+func (s *Store) RegisterLocalModelKeepingMetadata(m *Model, ref FileRef, path string, sizeBytes int64) (*Model, *ModelFile, error) {
+	return s.registerLocalModel(m, ref, path, sizeBytes, false)
+}
+
+func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes int64, updateMetadata bool) (*Model, *ModelFile, error) {
 	normalizeModelIdentity(m)
 	ref = s.resolveRef(ref)
 	storageID, nodeID := ref.StorageID, ref.NodeID
@@ -77,7 +87,7 @@ func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes
 			out = *m
 		} else if err != nil {
 			return err
-		} else {
+		} else if updateMetadata {
 			m.ID = existing.ID
 			if err := tx.Model(&existing).Updates(map[string]any{
 				"name": m.Name, "arch": m.Arch, "quant_label": m.QuantLabel,
@@ -91,6 +101,8 @@ func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes
 			if err := tx.First(&out, out.ID).Error; err != nil {
 				return err
 			}
+		} else {
+			out = existing
 		}
 		if err := tx.Where("model_id = ? AND storage_id = ? AND node_id = ?", out.ID, storageID, nodeID).First(&mf).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			mf = ModelFile{ModelID: out.ID, StorageID: storageID, NodeID: nodeID, Path: path, State: proto.MFRegistered, Acquisition: proto.ModelAcquireRegistered, SizeBytes: sizeBytes, Downloaded: sizeBytes}

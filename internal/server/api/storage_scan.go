@@ -233,15 +233,23 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 	if !ok {
 		return result, errors.New("invalid relative path")
 	}
-	reg, err := callNodeParseModelMetadata(ctx, a.d.CallNode, node.UUID, host, row.ID)
+	var reg registerPathResponse
+	var err error
+	if item.Force {
+		reg, result.RegistrationWarning, err = a.prepareForcedModelRegistration(ctx, node.UUID, host, row.ID)
+	} else {
+		reg, err = callNodeParseModelMetadata(ctx, a.d.CallNode, node.UUID, host, row.ID)
+	}
 	if err != nil {
 		return result, err
 	}
 	nestedEntry := false
-	if err := validateModelMetadata(reg.Metadata); err != nil {
-		return result, err
+	if !item.Force {
+		if err := validateModelMetadata(reg.Metadata); err != nil {
+			return result, err
+		}
 	}
-	if reg.Metadata != nil {
+	if reg.Metadata != nil && (!item.Force || len(reg.Metadata.Entries) == 1) {
 		if len(reg.Metadata.Entries) == 0 {
 			return result, errors.New("directory does not identify exactly one model entry")
 		}
@@ -253,9 +261,12 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 			item.Source, item.SourceID, item.Revision, item.Subfolder = "local", item.RelPath, "local", ""
 		}
 	}
-	dir, err := a.modelDirFromMetadata(ctx, node.UUID, host, reg.Metadata)
-	if err != nil {
-		return result, err
+	var dir modelDir
+	if reg.Metadata != nil || !item.Force {
+		dir, err = a.modelDirFromMetadata(ctx, node.UUID, host, reg.Metadata)
+		if err != nil {
+			return result, err
+		}
 	}
 	item.SizeBytes = reg.SizeBytes
 	// The model already recorded at this path owns it, whatever its source id
@@ -333,5 +344,8 @@ func (a *apiHandlers) modelFromParsedDir(dir modelDir, item dto.StorageImportIte
 	}
 	model := dir.model(source, sourceID, revision, name, max(item.SizeBytes, 0))
 	model.ArtifactSubfolder = item.Subfolder
+	if item.Force {
+		return a.d.Store.FindOrCreateModel(model)
+	}
 	return a.d.Store.UpsertModel(model)
 }

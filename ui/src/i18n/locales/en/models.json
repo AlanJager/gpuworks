@@ -226,6 +226,12 @@
       "notFile": "expected a file, found a directory",
       "readLimit": "metadata read limit exceeded"
     },
+    "forceDirectory": "Force registration (ignore model check problems)",
+    "forceHelp": "Checks still run. Problems are shown when registration finishes.",
+    "forceConfirm": "Force register",
+    "inspectionWarning": "Model check found problems",
+    "manualDirectory": "Register directory manually",
+    "relativePath": "Model directory (relative to storage root)",
     "chooseSource": "Select a repository",
     "sourceRequired": "Select the repository to download from",
     "parsePreview": "Parse preview",

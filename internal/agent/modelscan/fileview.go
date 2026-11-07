@@ -16,6 +16,8 @@ import (
 type LocalView struct {
 	root      *os.Root
 	readBytes int64
+
+	accessFailure string
 }
 
 // Per-view I/O guard; format readers impose smaller per-document limits.
@@ -46,7 +48,7 @@ func (v *LocalView) Stat(ctx context.Context, name string) (modelmetadata.FileIn
 	}
 	i, err := v.root.Stat(name)
 	if err != nil {
-		return modelmetadata.FileInfo{}, err
+		return modelmetadata.FileInfo{}, v.accessError(err)
 	}
 	if !i.IsDir() && !i.Mode().IsRegular() {
 		return modelmetadata.FileInfo{}, fs.ErrInvalid
@@ -59,12 +61,12 @@ func (v *LocalView) ReadDir(ctx context.Context, name string) ([]modelmetadata.F
 	}
 	f, err := v.root.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, v.accessError(err)
 	}
 	defer f.Close()
 	entries, err := f.ReadDir(100001)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return nil, v.accessError(err)
 	}
 	if len(entries) > 100000 {
 		return nil, modelmetadata.ErrReadLimit
@@ -75,7 +77,7 @@ func (v *LocalView) ReadDir(ctx context.Context, name string) ([]modelmetadata.F
 		// still confined by os.Root. This preserves evidence of broken shards.
 		i, err := e.Info()
 		if err != nil {
-			return nil, err
+			return nil, v.accessError(err)
 		}
 		out = append(out, modelmetadata.FileInfo{Name: e.Name(), IsDir: e.IsDir(), Size: i.Size()})
 	}
@@ -98,11 +100,21 @@ func (v *LocalView) ReadRange(ctx context.Context, name string, offset, length i
 	}
 	f, err := v.root.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, v.accessError(err)
 	}
 	defer f.Close()
 	v.readBytes += length
 	b := make([]byte, int(length))
 	n, err := f.ReadAt(b, offset)
-	return b[:n], err
+	return b[:n], v.accessError(err)
+}
+
+// Keep the first I/O failure even when a format rule only probes existence
+// and does not include the failed probe in its diagnostic report.
+func (v *LocalView) accessError(err error) error {
+	err = modelmetadata.FileAccessError(err)
+	if modelmetadata.IsAccessFailure(err) && v.accessFailure == "" {
+		v.accessFailure = err.Error()
+	}
+	return err
 }

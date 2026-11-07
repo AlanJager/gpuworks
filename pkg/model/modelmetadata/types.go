@@ -72,6 +72,8 @@ type Issue struct {
 	Path   string `json:"path"`
 	Code   string `json:"code"`
 	Detail string `json:"detail,omitempty"`
+
+	accessFailure bool
 }
 
 type Report struct {
@@ -88,6 +90,10 @@ type Report struct {
 	Prune     bool   `json:"prune,omitempty"`
 	ConfigRaw string `json:"config_raw,omitempty"`
 	README    string `json:"readme,omitempty"`
+
+	// AccessFailure retains execution failures locally without changing the
+	// recognition report's wire format or its admission rules.
+	AccessFailure string `json:"-"`
 }
 
 type RuleResult struct {

@@ -21,6 +21,8 @@ type registerPathParams struct {
 	Path          string `json:"path"`
 	ParseMetadata bool   `json:"inspect_metadata,omitempty"`
 	StorageID     uint   `json:"storage_id,omitempty"`
+
+	Force bool `json:"force,omitempty"`
 }
 
 type registerPathResult struct {
@@ -36,6 +38,9 @@ func (n *NodeRuntime) rpcRegisterPath(ctx context.Context, params json.RawMessag
 	var p registerPathParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
+	}
+	if p.Force {
+		return n.checkForcedModelRegistration(ctx, p)
 	}
 	p.Path = filepath.Clean(p.Path)
 	if p.Path == "." || p.Path == "" {

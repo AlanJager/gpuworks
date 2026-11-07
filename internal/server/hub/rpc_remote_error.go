@@ -20,6 +20,9 @@ type rpcRemoteError struct {
 func (e *rpcRemoteError) Error() string { return e.detail }
 func (e *rpcRemoteError) Unwrap() error { return e.cause }
 
+// RemoteRPCError identifies a received response without interpreting its text.
+func (e *rpcRemoteError) RemoteRPCError() {}
+
 // remoteRPCError is the read boundary for an agent's refusal. An agent that
 // sends a code is believed. An agent older than codes only ever sent text, and
 // mixed-version fleets are permanent, so its refusals are recognized here by

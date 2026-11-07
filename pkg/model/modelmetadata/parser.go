@@ -100,6 +100,13 @@ func (p *Parser) Parse(ctx context.Context, input Input, source FileView) (Repor
 		return out, err
 	}
 	out.Issues = recognitionIssues(out.Issues, len(out.Entries) > 0)
+	var accessFailures []string
+	for _, issue := range out.Issues {
+		if issue.accessFailure {
+			accessFailures = append(accessFailures, issue.Path+": "+issue.Detail)
+		}
+	}
+	out.AccessFailure = strings.Join(accessFailures, "\n")
 	return out, nil
 }
 
