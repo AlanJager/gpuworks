@@ -356,8 +356,6 @@ type registerPathResponse struct {
 	// Revision is the commit a huggingface download left in the directory,
 	// when all its files share one; agents that predate it send none.
 	Revision string `json:"revision,omitempty"`
-
-	Check *proto.ModelRegistrationCheck `json:"check,omitempty"`
 }
 
 func callNodeFSList(ctx context.Context, call func(context.Context, string, string, any) (json.RawMessage, error), nodeUUID, path string) (fsListResponse, error) {

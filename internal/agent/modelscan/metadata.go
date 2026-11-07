@@ -16,7 +16,7 @@ func ParseMetadata(ctx context.Context, dir string) (modelmetadata.Report, error
 		return modelmetadata.Report{}, err
 	}
 	defer v.Close()
-	return parseMetadataView(ctx, modelmetadata.Input{Path: "."}, v)
+	return modelmetadata.Parse(ctx, modelmetadata.Input{Path: "."}, v)
 }
 
 // ParseMetadataWithin rebuilds ancestor metadata within root, then parses dir.
@@ -43,7 +43,6 @@ func ParseMetadataWithin(ctx context.Context, root, dir string) (modelmetadata.R
 	s := scanner{root: root}
 	n := node{}
 	var report modelmetadata.Report
-	var accessFailures []string
 	for i, part := range parts {
 		if n.rel == "" {
 			n.rel = part
@@ -51,10 +50,6 @@ func ParseMetadataWithin(ctx context.Context, root, dir string) (modelmetadata.R
 			n.rel += "/" + part
 		}
 		report, err = s.parseNode(ctx, n)
-		if report.AccessFailure != "" {
-			accessFailures = append(accessFailures, report.AccessFailure)
-		}
-		report.AccessFailure = strings.Join(accessFailures, "\n")
 		if err != nil {
 			return report, err
 		}
@@ -81,12 +76,4 @@ func (n *node) inheritMetadata(report modelmetadata.Report) {
 		n.context.Tasks = slices.Clone(report.Tasks)
 		n.context.TaskPriority = report.TaskPriority
 	}
-}
-
-func parseMetadataView(ctx context.Context, input modelmetadata.Input, view *LocalView) (modelmetadata.Report, error) {
-	report, err := modelmetadata.Parse(ctx, input, view)
-	if report.AccessFailure == "" {
-		report.AccessFailure = view.accessFailure
-	}
-	return report, err
 }

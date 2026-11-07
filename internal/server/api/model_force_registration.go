@@ -12,7 +12,7 @@ import (
 )
 
 // Forced registration still asks the existing RPC to inspect the directory.
-// Only a received, unclassified legacy response is overridable; a transport
+// A received check failure is overridable; a transport
 // failure is not evidence that a check ran. No version or error-text matching.
 func (a *apiHandlers) prepareForcedModelRegistration(ctx context.Context, nodeUUID, path string, storageID uint) (registerPathResponse, string, error) {
 	out := registerPathResponse{Path: strings.TrimSpace(path)}
@@ -28,7 +28,7 @@ func (a *apiHandlers) prepareForcedModelRegistration(ctx context.Context, nodeUU
 		return out, "", err
 	}
 	raw, err := a.d.CallNode(ctx, nodeUUID, proto.RPCRegisterPath, map[string]any{
-		"path": out.Path, "storage_id": storageID, "inspect_metadata": true, "force": true,
+		"path": out.Path, "storage_id": storageID, "inspect_metadata": true,
 	})
 	if cancelErr := ctx.Err(); cancelErr != nil {
 		return out, "", cancelErr
@@ -41,7 +41,11 @@ func (a *apiHandlers) prepareForcedModelRegistration(ctx context.Context, nodeUU
 		if !errors.As(err, &remote) {
 			return out, "", err
 		}
-		return out, err.Error(), nil
+		warning := err.Error()
+		if strings.TrimSpace(warning) == "" {
+			warning = "model check failed without details"
+		}
+		return out, warning, nil
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return registerPathResponse{Path: strings.TrimSpace(path)}, fmt.Sprintf("decode model check: %v", err), nil
@@ -49,18 +53,12 @@ func (a *apiHandlers) prepareForcedModelRegistration(ctx context.Context, nodeUU
 	if out.Path == "" {
 		out.Path = strings.TrimSpace(path)
 	}
-	if out.Check != nil && out.Check.Failure != "" {
-		return out, "", errors.New(out.Check.Failure)
-	}
 	var warnings []string
-	if out.Check != nil && out.Check.Warning != "" {
-		warnings = append(warnings, out.Check.Warning)
-	}
 	if out.Metadata == nil {
 		warnings = append(warnings, "model check returned no metadata report")
-	} else if err := out.Metadata.ValidateSingleEntry(); err != nil && len(warnings) == 0 {
+	} else if err := out.Metadata.ValidateSingleEntry(); err != nil {
 		warnings = append(warnings, err.Error())
-	} else if out.Check == nil {
+	} else {
 		for _, issue := range out.Metadata.Issues {
 			detail := issue.Detail
 			if detail == "" {

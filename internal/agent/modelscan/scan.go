@@ -391,7 +391,7 @@ func (s *scanner) parseNode(ctx context.Context, n node) (modelmetadata.Report, 
 	if scope != n.rel {
 		name = strings.TrimPrefix(n.rel, scope+"/")
 	}
-	return parseMetadataView(ctx, modelmetadata.Input{Path: name, Context: n.context}, v)
+	return modelmetadata.Parse(ctx, modelmetadata.Input{Path: name, Context: n.context}, v)
 }
 
 // allMetadata reports whether every file is documentation or repo bookkeeping.

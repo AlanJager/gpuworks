@@ -89,7 +89,7 @@ func issue(name, code string, err error) Issue {
 	if errors.Is(err, ErrReadLimit) {
 		code = "metadata_read_limit"
 	}
-	i := Issue{Path: name, Code: code, accessFailure: IsAccessFailure(err)}
+	i := Issue{Path: name, Code: code}
 	if err != nil {
 		var pathErr *fs.PathError
 		if errors.As(err, &pathErr) {

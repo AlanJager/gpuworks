@@ -49,12 +49,10 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 			if err := os.Mkdir(dir, 0755); err != nil {
 				t.Fatal(err)
 			}
-			var size int64
 			for name, content := range files {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 					t.Fatal(err)
 				}
-				size += int64(len(content))
 			}
 			post(dir, false, http.StatusBadRequest)
 			result := post(dir, true, http.StatusCreated)
@@ -75,7 +73,9 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 			}
 			err = json.NewDecoder(response.Body).Decode(&detail)
 			response.Body.Close()
-			if err != nil || len(detail.Nodes) != 1 || detail.Nodes[0].Path != dir || detail.Nodes[0].State != "registered" || detail.Nodes[0].SizeBytes != size {
+			// The unchanged Agent stops at failed recognition, before measuring
+			// bytes. Registration keeps the existing unknown-size value.
+			if err != nil || len(detail.Nodes) != 1 || detail.Nodes[0].Path != dir || detail.Nodes[0].State != "registered" || detail.Nodes[0].SizeBytes != 0 {
 				t.Fatalf("detail=%+v err=%v", detail, err)
 			}
 			if again := post(dir, true, http.StatusCreated); again["id"] != id {
@@ -100,9 +100,10 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(model, "model.safetensors"), []byte("weights"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	result := post(model, true, http.StatusBadRequest)
-	if !strings.Contains(fmt.Sprint(result["error"]), "config.json") {
-		t.Fatalf("scope failure lost: %v", result)
+	post(model, false, http.StatusBadRequest)
+	result := post(model, true, http.StatusCreated)
+	if !strings.Contains(fmt.Sprint(result["registration_warning"]), "config.json") {
+		t.Fatalf("existing diagnostic lost: %v", result)
 	}
 	post(filepath.Join(model, "missing"), true, http.StatusBadRequest)
 }
