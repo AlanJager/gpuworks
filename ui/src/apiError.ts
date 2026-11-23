@@ -1,7 +1,10 @@
 import { acceleratorMessageParams } from "./acceleratorMessages";
 import { formatBytes } from "./format";
 import { notifySessionExpired } from "./session";
+import { CLUSTER_UPGRADE_CODE, notifyClusterUpgrade } from "./clusterUpgrade";
 import { diagnosticReport, type DiagnosticReport } from "./diagnosticChecks";
+import type { TFunction } from "i18next";
+import { placementRefusalText } from "./pages/deploy/deploySchedule";
 
 export interface APIErrorPayload {
   error?: string;
@@ -73,10 +76,29 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     params.field = t(`pullSettingField.${field}`, { defaultValue: field });
     params.detail = pullSettingErrorDetail(t, error);
   }
+  if (error.code === "SLURM_APPLY_FAILED") {
+    const step = t(`slurmApplyStep.${String(params.step ?? "")}`, { defaultValue: String(params.step ?? "") });
+    params.step = step;
+    // A reason is a stable word the console may not know yet: the step says where it failed.
+    const reason = String(params.reason ?? "");
+    if (reason === "server_unreachable" && typeof params.url === "string" && params.url) {
+      // The address the manager node could not reach, and why, when the server says.
+      const kind = String(params.kind ?? "") || "other";
+      params.kind = t(`slurmApplyKind.${kind}`, { defaultValue: kind });
+      params.reason = t("slurmApplyReason.server_unreachable_at", { url: params.url, kind: params.kind, defaultValue: step });
+    } else {
+      params.reason = reason ? t(`slurmApplyReason.${reason}`, { defaultValue: step }) : t("slurmApplyReason.unknown", {});
+    }
+  }
+  if (error.code === "SLURM_APPLY_NOT_APPLICABLE") {
+    const reason = String(params.reason ?? "");
+    params.reason = t(`slurmApplyNotApplicable.${reason}`, { defaultValue: reason });
+  }
   if (error.code === "ACCELERATOR_FEATURE_UNSUPPORTED") {
     return t("acceleratorFeature.unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
   }
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);
+  if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
   if (error.code === "SERVER_STORAGE_FULL" && typeof params.path === "string" && typeof params.available_bytes === "number" && typeof params.total_bytes === "number") {
     return t("serverStorageFull.at", { path: params.path, available: formatBytes(params.available_bytes), total: formatBytes(params.total_bytes), defaultValue: error.fallback || error.code });
   }
@@ -104,6 +126,19 @@ export function placementShortfall(t: APIErrorTranslator, params: Record<string,
     .map((check) => t(`placementShortfall.${check === "busy" && params.per_rank != null ? "busyPerRank" : check}`, { n: params[check], per_rank: params.per_rank, names: ucxNetlinkNames(params) }));
   if (params.largest != null) parts.push(t("placementShortfall.largest", { n: params.largest }));
   return parts.join(" · ");
+}
+
+/** Why the rank in params.node refused the recommended layouts: one of the
+ * recommendation's own reasons, or a scheduler code worded as the deploy form
+ * words a node's refusal. The reason's params travel in params.reason_params. */
+function distributedRefusal(t: APIErrorTranslator, params: Record<string, unknown>): string {
+  const reason = String(params.reason ?? "");
+  const reasonParams = typeof params.reason_params === "object" && params.reason_params !== null
+    ? params.reason_params as Record<string, unknown> : {};
+  const own = t(`distributedRecommendationReason.${reason}`, { ...reasonParams, ns: "deploy", defaultValue: "" });
+  if (own && own !== `distributedRecommendationReason.${reason}`) return own;
+  const tDeploy = (key: string, options: Record<string, unknown> = {}) => t(key, { ns: "deploy", ...options });
+  return placementRefusalText(tDeploy as unknown as TFunction<"deploy">, { code: reason, params: reasonParams });
 }
 
 const pullSettingReasons = new Set(["name_required", "name_duplicate", "max_bytes", "nonnegative", "invalid_text", "requirements_invalid"]);
@@ -164,6 +199,7 @@ export async function apiResponseError(response: Response, fallback: string): Pr
   }
   const detail = payload?.error || payload?.message || raw || fallback;
   if (response.status === 401 && payload?.code === "AUTHENTICATION_REQUIRED") notifySessionExpired();
+  if (response.status === 503 && payload?.code === CLUSTER_UPGRADE_CODE) notifyClusterUpgrade();
   if (payload?.code) return new APIError(payload.code, payload.params, detail, response.status, diagnosticReport(payload.diagnostics), response.headers.get("X-Request-ID") || undefined);
   return new Error(detail);
 }

@@ -326,11 +326,15 @@ server 同时请求三个源的签名索引
 | 键 | 出厂值 | 范围 | 含义 |
 |---|---|---|---|
 | `pending_timeout_sec` | 600 | 5–86400 | 权重已就位后仍放不下的部署，等多久报为失败（不是排队上限） |
-| `start_timeout_sec` | 1800 | 60–86400 | 自动启动健康检查预算的下限，结合已知引擎等待上限可向上扩展（最多 86400 秒）。超时判这次启动失败并按重试规则重建。设置页「部署」卡片编辑它；单个部署可用 `start_timeout_sec` 另设（部署表单「运行环境」的「启动超时」） |
+| `start_timeout_sec` | 1800 | 60–86400 | 启动等待上限的第一步（来源 `cluster`）：模板档位的 `start_timeout_sec` 代替它，已知引擎等待上限可向上扩展（最多 86400 秒），部署自己的值取代全部，见[启动等待上限](deployment-launch-sources.md#启动等待上限)。超时判这次启动失败并按重试规则重建。设置页「部署」卡片编辑它；单个部署可用 `start_timeout_sec` 另设（部署表单「运行环境」的「启动超时」） |
 | `event_retention_days` | 180 | 1–3650 | 事件时间线保留天数 |
 | `event_retention_bytes` | 50 GiB | 64 MiB–1 TiB | 事件时间线保留字节数，与天数先到者为准 |
+| `foreign_headroom_pct` | 5 | 0–50 | 与平台外进程共用的卡上，在它们的占用之外不分配的显存占卡显存的百分比 |
+| `foreign_headroom_min_bytes` | 4 GiB | 0–64 GiB | 上述余量的最小值；余量取比例与最小值中较大的一个 |
 
 server 启动时以及之后每 6 小时按这两个上限清理一次事件，最旧的先删，分小批删除，删完一批就让出数据库写入，不会长时间挡住其他写入；只删到满足上限为止。server 停止时清理在两批之间停下，剩下的由下一次清理接着删。字节数按事件文本（消息、参数、事件码）的字符数估算，中文等多字节字符按一个字符计，所以实际占用可能比设定值大。
+
+平台外进程的显存是每分钟一次的读数，不是它们遵守的上限；余量在它们增长时避免它们和同卡实例显存不足。两个键都设为 0 即不留余量，只在这些进程显存固定（例如启动时一次占满显存的推理引擎）时使用。修改立即作用于之后的放置、原地改配额和 GPU 列表的可分配显存，已在运行的实例不受影响。控制台入口在「设置 › 节点与部署 › 部署」。
 
 旧版本存下的值缺少新键时按出厂值读取；存储的值无法解析或越界时整体回退到出厂值。
 
@@ -344,6 +348,7 @@ server 启动时以及之后每 6 小时按这两个上限清理一次事件，�
 |---|---|---|---|
 | `GPUWORKS_ADMIN_PASSWORD` | 无 | 首次创建 admin 账户时的初始密码；`gpuworks install` 也按 `--password` > 该变量 > 交互 > 随机 的顺序使用它。只在创建账户时读取 | `gpuworks serve`、`gpuworks install` |
 | `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` | 无 | 仅为 `server.yaml` 之前的老单元保留：命令行与 `server.yaml` 都没提供对应值时才生效，`install` 接管后不再使用 | `gpuworks serve` |
+| `GPUWORKS_DQLITE_BIN` | server 可执行文件旁边的 `gpuworks-dqlite` | 只在带 `dqlite` 标签的 Linux 构建里读取：数据库辅助程序的路径。集群安装把辅助程序放在 server 旁边，不需要设置。集群的存储档位不是环境变量或 `server.yaml` 的键：它在安装时确定并记录在成员的 `cluster-enrollment/config.json` 里，见[存储档位](../explanation/control-plane-cluster.md#存储档位) | [控制面集群的行为与边界](../explanation/control-plane-cluster.md) |
 
 ### Agent 环境变量
 

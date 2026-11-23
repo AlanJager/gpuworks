@@ -22,6 +22,7 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 	cordonedFor := ""
 	var heldBy SchedulingSource
 	placementChanged := false
+	var displayNameChanged bool
 	var factsChangedOf uint // the node's id when the report changed its hold facts
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var n Node
@@ -73,6 +74,14 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 		runtimeFallbackSocketUpdates(updates, st.Sys)
 		updates["accelerator_vendors"] = encodeAcceleratorVendors(st.Sys.AcceleratorVendors)
 		updates["kube_unschedulable"] = st.Sys.KubeUnschedulable
+		if n.SlurmClusterID == 0 {
+			// An enrolled node's Slurm name is what enrollment found it by:
+			// a report that cannot say it (Slurm not asked yet) must not
+			// blank it, nor may one that says another.
+			updates["slurm_node"] = truncate(st.Sys.SlurmNode, 64)
+		}
+		updates["slurm_unavailable"] = truncate(st.Sys.SlurmUnavailable, 32)
+		updates["slurm_reason"] = truncate(st.Sys.SlurmReason, 256)
 		// The platform's and the holders' half of NodeScheduling: a holder
 		// cordons a node while it holds it, the platform while it has a
 		// reason of its own, and each lifts only the cordons it set
@@ -81,7 +90,7 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 		// reason to let work onto the node, nor to take it off. Holds are
 		// decided on the facts this report writes, whatever the runtime.
 		runtimeKnown := st.Sys.RuntimeDriver != "" || st.Sys.RuntimeGPUBlocked != ""
-		cordonReason := PlatformCordonReason(st.Sys.RuntimeGPUBlocked, st.Sys.KubeUnschedulable, st.GPUs)
+		cordonReason := PlatformCordonReason(st.Sys.RuntimeGPUBlocked, st.Sys.KubeUnschedulable, st.Sys.SlurmUnavailable, st.GPUs)
 		facts := nodeHoldFacts(&n)
 		facts.GPUVendor = gpuVendor
 		if count, ok := updates["gpu_count"].(int); ok {
@@ -120,6 +129,7 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 				updates["network_inventory"] = string(b)
 			}
 		}
+		displayNameChanged = strings.TrimSpace(n.Name) == "" && n.Hostname != st.Sys.Hostname
 		placementChanged = nodePlacementFactsChanged(n, updates)
 		if err := tx.Model(&Node{}).Where("id = ?", n.ID).Updates(updates).Error; err != nil {
 			return err
@@ -143,6 +153,9 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 		if node, nodeErr := s.NodeByUUID(uuid); nodeErr == nil {
 			_ = s.RecordLegacyModelsRoot(node.ID, root)
 		}
+	}
+	if displayNameChanged {
+		s.fleetNodes.displayNames.Add(1)
 	}
 	if placementChanged {
 		// What placement decides on changed: the node snapshot's next read

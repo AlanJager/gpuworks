@@ -111,12 +111,12 @@ func (i *instance) runOnce() (o outcome, upSince time.Time) {
 	i.update(func(s *Status) { s.PID = proc.PID() })
 	stderrDone := make(chan struct{})
 	go func() {
-		forwardStderr(proc.Stderr(), spec.ID, h.log, i.stderr, time.Now)
+		forwardStderr(proc.Stderr(), spec.ID, h.log, i.logs.stderr, time.Now)
 		close(stderrDone)
 	}()
 	hc := newHostConn(spec, h.cfg.State, h.cfg.Reads, h.log)
 	hc.svc = h.svc
-	go (&http2.Server{MaxConcurrentStreams: hostStreams}).ServeConn(proc.Host(), &http2.ServeConnOpts{Handler: hc})
+	go (&http2.Server{MaxConcurrentStreams: hostStreams}).ServeConn(proc.Host(), &http2.ServeConnOpts{Handler: hc}) //nolint:staticcheck // SA1019: stays with the client side of the same socket pair (client.go), which net/http cannot replace yet.
 	conn, connErr := newPluginConn(proc.Serve(), spec.MaxConcurrency, h.timing.CallTimeout)
 	defer func() {
 		hc.reject()

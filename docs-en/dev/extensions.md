@@ -74,6 +74,7 @@ A module's name is its only identity: its `extensions.<name>` section in `server
 | `NodeIdentity(ctx, ids, salt)` | The salted hardware identity of the named nodes (`store.NodeIdentity`); raw serials never leave the core. See [Node identity and node inventory](#node-identity-and-node-inventory) |
 | `NodeInventory(ctx, cursor, limit)` | A page of the node inventory in enrollment order (`store.NodeInventoryPage`): names, enrollment times, each node's own cards (index, model, whether it has a serial) |
 | `NodeNamesByID(ctx, ids)` | The display names of the named nodes, keyed by ID (`map[uint]string`), in one query on the read pool |
+| `ClusterObservation(ctx, timeout)` | One observation of the control-plane cluster this server belongs to (`app.ClusterObservation`): the members, their roles, which of them answer, and whether the cluster can lose another member; it has the same source as the `cluster-status` report. A single server, or a build without the cluster runtime, answers `Clustered: false`. Read-only, and may be called after `Init`, while serving; each probe is bounded by `timeout` and they run one after the other |
 | `HostIdentity(salt)` | The salted identity of the machine the management server runs on (`hostidentity.Salted`); see [The management server's host identity](#the-management-servers-host-identity) |
 
 The `Host` hands out neither the `*store.Store` nor a database handle. A registration after `Init` returns is refused (`ReapplySchedulingHolds`, `ReapplySchedulingHoldsFor`, `NodeFleet`, `NodeIdentity`, `NodeInventory` `NodeNamesByID` and `HostIdentity` are not registrations and may be called at any time): methods with an error result return `app.ErrHostClosed`, the others panic. If `Init` fails, `New` fails and closes the database, so the same data directory starts again at once.
@@ -258,10 +259,25 @@ When a package declares `storage`, its data carries a version marker `plugin.<id
 | `GET /api/v1/metrics/plugins` | administrators (session or token) | plugin metrics, in the Prometheus text format |
 | `POST /api/v1/plugins/install?approve=<approval>&enable=true` | an administrator's login session | the request body is the `.gwpkg`; without the approval, or with a wrong one, it answers 409 `PLUGIN_APPROVAL_REQUIRED` with the approval and the permissions and roles it covers in its params, and installs nothing |
 | `POST /api/v1/plugins/{id}/enable`, `/disable` | an administrator's login session | enable and start; stop and keep from starting (its pushed tables stay enforced and it counts as down) |
-| `DELETE /api/v1/plugins/{id}?purge=true` | an administrator's login session | stop and uninstall (`purge` moves the data to `.trash/` too), delete everything it pushed in one commit and reapply the holds; a retry finishes an uninstall that failed halfway |
+| `POST /api/v1/plugins/{id}/restart` | an administrator's login session | stop and start again as a new instance, so its crash history and backoff start afresh; an `on_demand` package goes back to `idle`; a disabled package answers 409 `PLUGIN_DISABLED` |
+| `POST /api/v1/plugins/{id}/upgrade?approve=<approval hash>` | an administrator's login session | the body is the new version's `.gwpkg`; snapshots the data, switches versions and waits out the health gate, rolling back automatically when the new version fails it (see below); without the approval hash, or with a wrong one, it answers 409 `PLUGIN_APPROVAL_REQUIRED` whose params carry the diff from the installed version, and nothing changes; a package whose id is not the path's answers 422 `PLUGIN_UPGRADE_ID_MISMATCH{id, package_id}` |
+| `POST /api/v1/plugins/{id}/rollback?restore_state=true` | an administrator's login session | go back to the previous version (the list's `previous`); `restore_state` also restores that version's data and data marker from its snapshot; without a previous version it answers 409 `PLUGIN_NO_PREVIOUS_VERSION` |
+| `GET /api/v1/plugins/{id}/impact` | administrators (session or token) | the uninstall impact preview: the tables deleted, the nodes whose hold is released, the features that become `locked`, the caps lifted or loosened, the banners and overrides, and the digest `confirm` to confirm it with |
+| `DELETE /api/v1/plugins/{id}?confirm=<digest>&purge=true` | an administrator's login session | stop and uninstall (`purge` moves the data and snapshots to `.trash/` too and deletes the data marker), delete everything it pushed in one commit and reapply the holds; when `confirm` is not the digest of the impact now it answers 409 `PLUGIN_UNINSTALL_CONFIRM_REQUIRED` carrying the impact and removes nothing; a retry finishes an uninstall that failed halfway |
+| `GET /api/v1/plugins/{id}/state` | administrators (session or token) | its part of pushed state: each table's generation, entries, push time and next step, when it went down and its grace, the overrides |
+| `GET /api/v1/plugins/{id}/logs` | an administrator's login session | SSE: supervision events (`state` frames, the last 256) and stderr (`stderr` frames, the last 1 MiB), what is kept first, then what follows |
+| `GET /api/v1/plugins/catalog` | administrators (session or token) | the imported package indexes and the installed packages: per package, the newest build this server can install, whether it is installable, and the newer builds it will not install with why |
 | `GET /api/v1/plugins/overrides` | administrators (session or token) | the overrides in force, sorted by `id` |
 | `POST /api/v1/plugins/overrides` | an administrator's login session | loosen one restriction a plugin pushed: delete a node hold, or delete or raise one fleet capacity cap; a reason is required |
 | `DELETE /api/v1/plugins/overrides/{oid}` | an administrator's login session | withdraw an override, so the restriction the plugin last pushed is enforced again |
+
+An uninstall is previewed first: a `DELETE` without `confirm`, or with a digest that does not match the impact now (the plugin pushed again, or another version was installed, after the preview), answers 409 and removes nothing; the console shows the administrator the impact and, once confirmed, sends the request again with its `confirm`. The impact reads memory only: pushed state is combined again without the owner and the result thrown away. An uninstall without `purge` keeps the data directory and the data marker (`plugin.<id>.data`), so a reinstall cannot load data an older build wrote; an uninstall with `purge` (also of a package already uninstalled whose data directory is all that is left) moves the directory, data and snapshots included, to `.trash/` and deletes the data marker. Everything the server keeps per package is listed in `pluginbridge.PerPackageArtifacts` (the pushed state tables, the data marker, the files under the package's directory, the in-memory structures keyed by package id); the contract test `TestUninstallLeavesNothingUnderThePackageID` installs a package that uses all of them, uninstalls it, then purges it, and checks each one is gone. New per-package state joins that list in the same change.
+
+Upgrade (the old version stops before the snapshot, so the data does not change while it is copied): once the new package is verified, approved and unpacked (the same version number unpacked before with other contents is refused right then with 409 `PLUGIN_VERSION_CONFLICT`, leaving the old version alone), the upgrade marker `<id>/upgrade.json` (`from`, `to`, `snapshot`, `started`) is written, the running version is stopped, the data directory is copied into a snapshot (a failure answers 500 `PLUGIN_SNAPSHOT_FAILED`, the old version starts again and nothing changes), and the new version is made current and started; any failure after the switch is handled as a failed health gate and rolled back. The new version must come up within the health gate and stay up for 60 seconds in one process; a crash, a failed handshake, a refusal or a stop fails it at once: the new version is stopped, the old one made current again with its data and data marker restored from the snapshot, and started, and the answer is 422 `PLUGIN_UPGRADE_ROLLED_BACK{id, version, previous, cause_code}`. A disabled package, or one without a server part, has no health gate; a package whose upgrade adds host setup steps waits in `needs_host_setup`, which is not a failure. What the package pushed stays enforced throughout; the package counts as down from the moment the old version stops until a version is up again, and the restarts in between do not renew its grace. The request answers synchronously (in up to about 80 seconds) and the upgrade finishes even when the client goes away. A server that finds an upgrade marker at boot (an upgrade stopped in the middle) goes back to `from` and restores the data from the snapshot before it verifies packages, loads pushed state or starts any plugin, logging it with `audit=true`; when the new version had not become current yet it only removes the marker (and a restoring rollback stopped after it switched versions and before it recorded the approval gets the older version's own approval hash recorded). A snapshot is written as `.partial` and renamed, only the newest 2 are kept, an uninstall keeps them and a purge removes them with the data. A manual rollback without `restore_state` leaves the data as the newer version left it and answers 409 `PLUGIN_STATE_TOO_NEW` when the older version is older than the data marker; with it the data comes back from that version's snapshot (409 `PLUGIN_SNAPSHOT_MISSING` without one). While an upgrade is in progress, an install of the same id answers 409 `PLUGIN_UPGRADE_IN_PROGRESS`.
+
+The administration calls lock per package id: an upgrade waiting out its health gate holds up only its own package, and disabling or uninstalling another package answers as usual; a disable or uninstall of the same package waits at most 10 seconds (while the old version is still stopping or its data still being copied, until the health gate begins), then ends the health gate (the upgrade rolls back) and goes on. Stopping the old version and copying its data hold no lock of the plugins directory, so other packages install, enable and disable meanwhile. `gpuworks plugin upgrade` and `rollback` work offline with the server stopped (with the snapshot, without a health gate; the new version runs from the next start), and refuse while the server runs, naming the API route instead.
+
+Supervision events and stderr are kept per package, across processes, restarts and disable and enable, until the uninstall; a `restart` starts a new instance whose crash history starts afresh, and the events are kept.
 
 Every call writes a structured log record with `audit=true` saying who did what to which package and how it ended; an override call also records the administrator's user id and username, and the reason.
 
@@ -280,7 +296,7 @@ The evaluators of pushed constraints, admission holds and pushed roles do not ex
 ### Not built yet
 
 - Host API endpoints not listed in this guide; per-action authorization and persisted route audit records (today audit is a structured log line only).
-- The impact preview before an uninstall (a 409 from `DELETE` listing the impact first), automatic rollback on upgrade, the `restart`, `logs`, `state` and catalog routes, and the `upgrade` and `rollback` subcommands of `gpuworks plugin`.
+- Bundled packages in the catalog.
 - Running plugins on the leader only under high availability.
 - No capability of the manifest vocabulary other than `table.<kind>`, `host.node_identity`, `host.nodes`, `host.host_identity`, `host.clock`, `host.state_read`, `host.derive_key`, `host.setup` ([Host setup](#host-setup)) and `routes` is offered yet: the other read surfaces (`host.*`), `host.notify`, `metrics.expose`, settings (`host.config`), WebSocket routes (`routes.websocket`) and the part capabilities `node.app` (which `node:workloads` and `node:jobs` also name) and `ui.bundle`. A package that requires one is refused with `PLUGIN_INCOMPATIBLE`; one that only uses it installs but does not get the service ([Permissions](../reference/plugin-protocol.md#permissions)).
 
@@ -319,6 +335,7 @@ The Landlock cases in `internal/testenv/extplugin` (the plugin cannot read `mast
 | Stop | `POST /gwx/v1/shutdown`, SIGTERM to the process group 10 seconds later, SIGKILL 5 seconds after that |
 | Memory | A plugin with a cgroup of its own is bounded by `memory.max`. For one without, the RSS watchdog sums the resident memory of the plugin's whole process group every 10 seconds (from `/proc/<pid>/stat` on Linux, `ps` on macOS); above 1.5 × `mem_mib` (default 128 MiB) it sends SIGKILL to the group and restarts the plugin as a crash (`PLUGIN_MEMORY_EXCEEDED`). When the memory cannot be read it logs one warning and leaves the plugin running. A child that moved to a process group or session of its own is not counted |
 | Call concurrency | One slot pool for plain calls and one for streamed calls, each of at most `max_concurrency` (default 8); a quarter of each (at least 1, none when there is a single slot) is kept for administrator calls; beyond that `PLUGIN_BUSY` at once, never queued; health probes take no slot |
+| Upgrade health gate | the new version comes up within 80 seconds and stays up for 60 (`AwaitHealthy`); the gate starts an `on_demand` plugin once |
 | Calls without a deadline | 60 seconds; an `on_demand` plugin's cold start counts against this time too |
 | stderr | Forwarded to the server log with `plugin=<id>`, JSON lines keep their level; 50 lines a second with bursts of 500, the excess counted and reported; the last 1 MiB kept for diagnostics |
 
@@ -420,6 +437,37 @@ Each plugin gets two socketpairs. On fd 3 the server is the HTTP/2 client: first
 
 Plugin authors use `pkg/pluginsdk` (a module of its own like `pkg/extapi`, depending only on the standard library and `pkg/extapi`): `pluginsdk.Main(cfg)` opens the two descriptors, answers the handshake (protocol and capability negotiation, refusing with `PLUGIN_PROTOCOL_UNSUPPORTED` or `PLUGIN_CAPABILITY_MISSING`), runs `Start` once the handshake is accepted, answers health, and hands every other call to the plugin's `http.Handler`; it exits on `shutdown`, when the server's end closes, or when its parent is gone. `PushState` skips a table the server already holds with the same digest and numbers pushes `max(own counter, held generation)+1`, so a plugin whose storage was restored or wiped is never refused as stale. `Meta`, `CorrectClock`, `Ready`, `PushedState` and `DeriveKey` make the host API calls above, and return `ErrNotNegotiated` at once when the handshake did not negotiate their capability. `pkg/pluginsdk/plugintest` plays the server in process over real socketpairs, for a plugin's own tests; it refuses these calls with the server's codes, reasons and params, and derives keys from a fixed test master key.
 
+### Conformance suite: `pkg/pluginsdk/conformance`
+
+A plugin author runs the conformance suite from a test in the plugin's own module, against the binary that goes into the package:
+
+```go
+func TestConformance(t *testing.T) {
+	conformance.Run(t, conformance.Config{
+		Binary:   "bin/linux_amd64/acme-backup",
+		Manifest: "manifest.json",
+	})
+}
+```
+
+`Run` reads the manifest (it fails at once when the manifest does not decode, declares no `runtime`, or the binary is not executable), then starts the binary several times: as the server does, it hands the binary two socketpairs as fds 3 and 4 and only the environment the server gives (`PATH`, `TZ`, `HOME`, `TMPDIR`, `LANG` and the gwx/1 variables; `Config.Env` is only for the author's own test switches), without the sandbox, against `plugintest`'s fake server (`plugintest.StartProcess`). The handshake grants every permission and role the manifest declares, as after an administrator's approval and a certificate's grant. Each rule is a subtest named after it (`conformance.Rules()`), so a failing subtest names the broken rule, with the plugin's stderr attached:
+
+| Rule | Check |
+|---|---|
+| `initialize_answers_as_the_installed_package` | `initialize` is answered within 10 s, with the manifest's `id`, `version` and `manifest_sha256` |
+| `uses_only_declared_capabilities` | the answer's `use` holds only capabilities from the manifest's `requires` and `uses`, at offered versions no higher than the manifest allows; while the plugin runs, no host call is refused for an undeclared capability, permission or role (`PLUGIN_CAPABILITY_NOT_OFFERED`, `PLUGIN_HOST_NOT_PERMITTED`, `PLUGIN_ROLE_REQUIRED`), and no table it did not negotiate is pushed |
+| `health_answers_within_the_timeout` | health is answered within 3 s |
+| `shutdown_exits_within_the_deadline` | after `shutdown` the process exits with status 0 within 10 s, before the server would send SIGTERM |
+| `unchanged_push_is_skipped` | restarted against a server that holds its tables with the same digests, the plugin pushes none of them again |
+| `changed_push_is_applied` | restarted against a server that holds different tables, the plugin pushes each above the held generation and the push is applied |
+| `on_demand_package_does_not_push` | an `on_demand` package pushes no table |
+| `routes_serve_a_valid_principal` | each declared route, sent a request signed as the server signs it, does not answer 403 for the principal |
+| `routes_refuse_a_missing_principal` | a request without a principal gets 403 |
+| `routes_refuse_a_wrong_mac` | a request whose principal was signed under another key gets 403 |
+| `routes_refuse_another_routes_action` | a request whose principal's `route_action` is another route's gets 403 (an action no route declares when every route shares one action) |
+
+The two push rules first run the binary against a server that holds nothing and record each table applied within `PushWait` (2 s by default), then restart it twice from that; when the plugin pushed nothing in that time, or the package is `on_demand`, both rules are skipped. The route rules are skipped when no route is declared, and a `resident` package skips the `on_demand` rule. Route requests fill every path parameter with `conformance` and send `{}` for methods with a body; a public route gets a `public` principal, every other one a signed-in platform administrator, with the route's feature signed as `full`. The three time limits default to the server's and can be changed in `Config`. The in-repo fake plugin (`internal/testenv/extplugin/fakeplugin`) runs the suite in CI, which proves that a correct binary passes every rule; its fault switches `--skip-principal-check`, `--ignore-route-action`, `--hang health` and an extra `--requires` each fail only the matching rules.
+
 ### Pushed state
 
 The core's part of the first five pushed tables (`availability`, `fleet_capacity`, `node_holds`, `banners`, `attestations`) is in `internal/server/pushstate`; through the plugin host module above it takes plugins' pushes, is loaded at boot and is registered as the hooks:
@@ -442,4 +490,33 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 - It has no `init()` registration and no new package globals: everything comes in through `cli.Options` and `app.Config`.
 - It never interrupts running workloads: the gate acts only on new requests and writes, and holders cordon without draining.
 
-<!-- translation-source-sha256: 5c9687183ec614ff87ed0d20678fe255067d74149f5142fae1b97d13aa512603 -->
+<!-- translation-source-sha256: 600e483e0b83247381c3c8f35d4c3a9cd2add820dab7afdc49b2c72a818f3699 # Extension Points: The Module Contract and Installable Extensions -->
+<!-- translation-source-sha256: 6e2c8b3b69d01b86bf00ccf832608a3f9f438723c909f6c6ff0f4fb9bf33a032 ## Tiers -->
+<!-- translation-source-sha256: c038a66ecb98cf6640ab0f130c8fdecc416cee3f7838156205d8e11c42acf375 ## How a build composes -->
+<!-- translation-source-sha256: 069f0379c5a32fd6591f75afbadfc981cf46b280a621e76d848f47ba3142601d ## Modules and the Host -->
+<!-- translation-source-sha256: bb4b0a8ca852821bcb93b5224c5602547dba0e040ab2a679a6cf26ac4a2fec66 ## Reapplying holds and the node fleet -->
+<!-- translation-source-sha256: 2943f81690cda9ea5bf5f35a0039d7d1e8340998af623c72f252ab2b4f93de83 ## Node identity and node inventory -->
+<!-- translation-source-sha256: 9ecb281ae30f5bf0846d54c4585c8451f859dab2bb0912982eb541919e54d968 ### The management server's host identity -->
+<!-- translation-source-sha256: 4ae6c783942232690aaca56e9e4a5788c45162e113ef31e26f3d30165bb45d96 ## Tables and migrations -->
+<!-- translation-source-sha256: 7626426b7d3733a9d407e37351869c21ccd297962bd626ed1c3572afa9d6d21b ## Hooks and call threads -->
+<!-- translation-source-sha256: c54e35660cf20799f4be55e9a0f36a22787956e1e19398ba5292402113e218a3 ## Purity rules -->
+<!-- translation-source-sha256: a42a118d8ff86decfe7a9547ac88155edbad68b2f8b152ba6b66eee97332a5f7 ## Availability -->
+<!-- translation-source-sha256: 2f0d63478baf7bf38b004b38e55e2a5b16a71c2d155f644580d42c62bbfa9988 ## Console overlay -->
+<!-- translation-source-sha256: e9fcf7fac20aca4c21f4dfcc449146cf5207289490a5ff3489950b61e20a7fac ## Codes and texts -->
+<!-- translation-source-sha256: 6fa8885393d900cd0bd114408d5214c5a1e5d017fd8793abcb7c51e96cdf5e7c ## Upgrades and installation -->
+<!-- translation-source-sha256: 2f477a9aaaaec4ed58b18dac635e88c1238e37faa62845c0718220b02d485332 ## Installable extensions -->
+<!-- translation-source-sha256: 5d53140ea1b81ddd5aa82bf77688c09e587d5ce5e3f061758fbd16b7a4e158cd ### The plugin host module -->
+<!-- translation-source-sha256: f661b22d129a49d5c35e13fd3d2c39f0e0780184211c3d25b1fcfdec1a76912c ### Management API -->
+<!-- translation-source-sha256: ee1585e74c9cef0b04f22119405aae3edd9a2fa237b17373f4924915a347e4ed ### Local administrator floor -->
+<!-- translation-source-sha256: 11a2a79af68dee78e6260046e43fb148f11bb660e4b545aa1331fd11dafe52f8 ### Not built yet -->
+<!-- translation-source-sha256: 363fc87d5e625d6ac6f187464547bf40922265cd3965db0d0008e7ba40cc8b0b ### Trampoline: `gpuworks plugin-exec` -->
+<!-- translation-source-sha256: 798dbe0813cad6921845730325e9ed3b7823a4c799e890df606828eb7d1d7b8c ### Supervision -->
+<!-- translation-source-sha256: c9070a14f05dd8d51d1cb641518d156440d04fb476df691531cbd8e070ced948 ### Health: banners, the diagnostics check and metrics -->
+<!-- translation-source-sha256: 58ed25f22c31370bdecb8fb867663dc480e9591da9543ed7940805a7a71b6574 ### Calls and the route table -->
+<!-- translation-source-sha256: 0f233829a95996c53912e15001b159b3f1da7a84878fdbfdd06a0298c40096bc ### Host setup -->
+<!-- translation-source-sha256: 29247820fde4c506e37bba67d73af32aab517446768b216ff0de25f1b96d4d0f ### Plugin routes -->
+<!-- translation-source-sha256: 14fa2e1c9fb41cb50efb0b831f714c10a449381862dbcb9478707c85e83d3919 ### gwx/1 connections and the host API -->
+<!-- translation-source-sha256: aaf8f3059021b513660e26edfea7ef83fdc92d07e7b4972eacfb805de2622b1c ### Plugin SDK: `pkg/pluginsdk` -->
+<!-- translation-source-sha256: 023cdd527089a4ca4ae0c9d9cb96a646ca41eaf425c51a7e34899709efb9e3bb ### Conformance suite: `pkg/pluginsdk/conformance` -->
+<!-- translation-source-sha256: f929facbfa47fb6dc7de5c2e929e913eeabbfc8cc6121f8c93a8f1beeddd49d1 ### Pushed state -->
+<!-- translation-source-sha256: 3a9a24030110d056398b971f646b463c808967a03ef33c0b91a8c948e97d89ed ## What the open-source code does not do -->

@@ -243,12 +243,15 @@ export default function UpdatesCard() {
             </Space>
           );
         }
+        // A cluster member is not offered the single-server command: it
+        // refuses there too.
+        const offerCommand = status?.server.self_upgrade_blocker !== "cluster_member";
         return (
           <Space direction="vertical" size={2}>
               {browseVersions}
-            <span className="inline-flex items-center gap-1"><Text code>sudo gpuworks upgrade</Text>
+            {offerCommand && <span className="inline-flex items-center gap-1"><Text code>sudo gpuworks upgrade</Text>
               <CopyButton size="small" text="sudo gpuworks upgrade" label={tCommon("gpuHealth.copyCommand")} />
-            </span>
+            </span>}
             {status?.server.self_upgrade_blocker && <Text type="secondary">{t(`updates.blocker.${status.server.self_upgrade_blocker}`, { defaultValue: status.server.self_upgrade_blocker })}</Text>}
           </Space>
         );
@@ -305,7 +308,7 @@ export default function UpdatesCard() {
         {t("versionPicker.recheckRunning")}
       </Button>
     }>
-      <div>{t("versionPicker.unknownHelp", {version:attempt?.to})}</div>
+      <div>{t("versionPicker.unknownNote", {version:attempt?.to})}</div>
       {lastCheck && <div>{t(`versionPicker.probe.${lastCheck.reason}`, {time:formatTimeSec(lastCheck.at), version:lastCheck.version})}</div>}
     </Notice>}
     {stage === "rollback" && <Notice tone="warning" title={t("versionPicker.restored", {version:attempt?.from})}
@@ -344,7 +347,7 @@ export default function UpdatesCard() {
             <OptionSelect aria-label={t("updates.channel")} value={channel} options={channelOptions}
               disabled={!status.channel_editable || busy !== "" || waiting || switchingTo !== null}
               onChange={value => void switchChannel(value)} />
-            <p className="gw-channel-help">{channel === "release" ? t("updates.channelReleaseHelp") : t("updates.channelNightlyHelp")}</p>
+            <p className="gw-channel-help">{channel === "release" ? t("updates.channelReleaseNote") : t("updates.channelNightlyNote")}</p>
           </div>}
           <div className="gw-check">
             {status && (loading || !notChecked) && <span>{loading ? t("updates.checking") : t("updates.checkedAt", { time: formatTime(status.checked_at) })}</span>}

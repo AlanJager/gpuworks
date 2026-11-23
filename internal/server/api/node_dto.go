@@ -107,6 +107,8 @@ func nodeDTO(n *store.Node, includeToken bool, hold store.NodeHold) dto.Node {
 		d.RuntimeFallbackPlugin = accelerator.RuntimeGPUPlugin(n.GPUVendor, n.RuntimeFallbackFrom)
 		d.RuntimeFallbackSocket = runtimeSocketDenialDTO(n.RuntimeSocketDenial())
 	}
+	d.SlurmNode, d.SlurmUnavailable, d.SlurmReason = n.SlurmNode, n.SlurmUnavailable, n.SlurmReason
+	d.SlurmFixes = slurmFixes(n)
 	d.AcceleratorPreference = n.AcceleratorPreference
 	d.AcceleratorVendors = acceleratorChoices(n)
 	d.GPUProbeError = n.GPUProbeError
@@ -115,8 +117,6 @@ func nodeDTO(n *store.Node, includeToken bool, hold store.NodeHold) dto.Node {
 		d.Topology = dto.ParseNodeTopology(n.TopoJSON)
 	}
 	partitionReports := partitioncap.Decode(n)
-	d.PlacementPolicy, d.PlacementPolicyAvailability = dto.NodePlacementPolicyOf(n.PlacementPolicy,
-		partitionBackendReady(d.PartitionCapabilities), n.PartitionSafetyProtocol >= proto.PartitionSafetyForeignTracked)
 	for i := range n.GPUs {
 		g := &n.GPUs[i]
 		arch := n.ArchOf(*g)
@@ -221,19 +221,8 @@ func nodeUncordon(n *store.Node, hold store.NodeHold) string {
 	for _, g := range n.GPUs {
 		cards = append(cards, proto.GPUInfo{Ownership: g.Ownership, HealthCode: g.HealthCode})
 	}
-	if store.PlatformCordonReason(n.RuntimeGPUBlocked, n.KubeUnschedulable, cards) != "" {
+	if store.PlatformCordonReason(n.RuntimeGPUBlocked, n.KubeUnschedulable, n.SlurmUnavailable, cards) != "" {
 		return nodeUncordonConfirm
 	}
 	return nodeUncordonAllowed
-}
-
-// partitionBackendReady is whether any partition backend is ready on the
-// node, from the capabilities the DTO already derived.
-func partitionBackendReady(capabilities []proto.PartitionCapability) bool {
-	for _, capability := range capabilities {
-		if capability.Status == partitioncap.StatusReady {
-			return true
-		}
-	}
-	return false
 }

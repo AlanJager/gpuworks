@@ -73,6 +73,7 @@ Having a catalog spec means that pinned weights, an image and launch arguments e
 | Gemma-4-31B-IT | A3 TP4 BF16 vLLM | With the checkpoint's own chat template, the runner started and text plus real-image chat returned HTTP 200 |
 | Gemma-4-26B-A4B-IT | A3 TP4 BF16 vLLM, eager | With the checkpoint's own chat template and graph capture disabled, weight loading, KV cache and health passed. Text returned `Gemma426B-910C-ok`; a real 448×448 image request returned `White` with 258 image tokens |
 | Gemma-3-4B-IT / Gemma-3-27B-IT | A3 SGLang / vLLM for 4B; A3 SGLang for 27B | Both TP2 4B engines and the TP4 27B eager profile completed text and real-image chat; the SGLang templates disable NPU graph capture by default to avoid startup hangs |
+| Gemma-3-27B-IT (910B4) | 910B TP4 BF16 SGLang, eager; nerdctl | 2026-11-20: on the graph path the engine started and all four schedulers crashed at the first generation (`Unsupport run graph with different stream`); with `--disable-cuda-graph` it was running in 2 min 37 s and text chat answered correctly. Only text chat and nerdctl were tested; the same profile on a udocker node did not become ready with four cards (processes slowed under PRoot before weights were loaded), which the template arguments do not affect |
 | Kimi-K2.6-W4A8 | A3 TP4 × DP4, 16 dies; W4A8 + DFlash15 | All 147 files and 499.1 GiB passed full SHA-256 verification. With TP4 declared explicitly, preflight passed, the deployment reached running, and real chat returned the `Kimi-K2.6-910C-ok` marker |
 | Kimi-K3 | None | The upstream minimum recipe uses four A3 nodes; there is no catalog spec |
 
@@ -200,4 +201,17 @@ For 910C, Logic ID in `npu-smi info -m` equals Phy-ID and is not compacted when 
 All `/dev/davinci0..15` devices exist and map one-to-one to Phy-ID (`Phy-ID = 2 × NPU ID + Chip ID`).
 For 910B, NPU ID equals Phy-ID, so single-chip cards continue to use NPU ID.
 
-<!-- translation-source-sha256: e8dc90c7cfe5b6bcb1272c36ae52cb34e53016bc2a89a1be1159b13d9d53ab19 -->
+<!-- translation-source-sha256: cc5f8a23e276bde71455b1efc96d341b916254f7e901a2e12c40ead2872c0fd1 # Ascend Support Matrix -->
+<!-- translation-source-sha256: 71844888282348cd1ac3cc7e5a5eea094dfd2a8a2fe7c061ce9882439f62e938 ## Current Tested Matrix -->
+<!-- translation-source-sha256: 83d1e244e13fbb288f180fc28f61a423e705e2fa051561081e6133ef42e938e2 ## 910C Catalog Contracts and Tested Boundaries -->
+<!-- translation-source-sha256: a6eec493830998b2bac7278ce2f091cbdf17f36b6da1c6f6e7cd8cdca4e175aa ### Frontier Model Catalog and Real-Hardware Status -->
+<!-- translation-source-sha256: 553ad7485e78b1e5be8fde774452fbe914f1e001a7fd9eda4e8b53a4b3c21fb4 ### Startup and Runtime Boundaries -->
+<!-- translation-source-sha256: 80af016178533396533c80c1b86f6b843bd8223c2b71de645111efe1e8fb2f8c ## Coverage Levels -->
+<!-- translation-source-sha256: 736581e05c3d2e8d8b32ba928722169b9d545530cdfeaf74fee0e8067e2fb180 ## Corrected Misdiagnoses -->
+<!-- translation-source-sha256: 17533d7d452bde92f7051bdc2a6c7a147a2b6d1d7bafc5903d0189aa2f68e6ce ### Behavioral Probe Always Queried Logical Device 0 -->
+<!-- translation-source-sha256: f7fe706da547afc65b978950999625a62421b41878230023b2a4727f270e4730 ### runveil Inference Device Selection and ARM64 Path Resolution -->
+<!-- translation-source-sha256: d2e5750443bfb4da3ba3d43445e235a4008da7a96ba1a56acaed8eb7d7327b6c ### CANN 8.5.1 DCMI detection and TSD device translation -->
+<!-- translation-source-sha256: 92d5e993e80f2413963be811fd53a6839c084c608b212759a32a57176b32f449 ### “No Runtime” -->
+<!-- translation-source-sha256: f103b2b35128a56370424727e085e07f492c64c50b2d7f4380b6ac02d2740039 ### `libvruntime.so` Is Distinguished Only by CPU Architecture -->
+<!-- translation-source-sha256: 26b0ba9bd986b2e593b1e28cfde7f4c90437b07b6a51eaa5c2080c6c17da77a0 ## CI Ownership -->
+<!-- translation-source-sha256: 901b3e502aa4599a7553190bab14138227a95f50045751c355885dcedcbb3bc0 ## Cards and Chips: Identification and Numbering -->

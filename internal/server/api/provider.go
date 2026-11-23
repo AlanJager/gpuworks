@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,7 +50,7 @@ func (a *apiHandlers) providerKinds(w http.ResponseWriter, r *http.Request) {
 
 // providerCategories are the platform types in provider.Categories order,
 // keeping a vendor type only when one of kinds is filed under it, then one for
-// the kinds filed under none, and the Kubernetes cluster type last.
+// the kinds filed under none, and the cluster types (Kubernetes, Slurm) last.
 func providerCategories(kinds []provider.KindInfo) []providerCategoryDTO {
 	byCategory := map[provider.Category][]string{}
 	for _, k := range kinds {
@@ -62,7 +63,7 @@ func providerCategories(kinds []provider.KindInfo) []providerCategoryDTO {
 	out := []providerCategoryDTO{}
 	var clusters []providerCategoryDTO
 	for _, c := range provider.Categories() {
-		if c.KubeCluster {
+		if c.KubeCluster || c.ClusterKind != "" {
 			clusters = append(clusters, providerCategoryDTO{CategoryInfo: c, Kinds: []string{}})
 			continue
 		}
@@ -254,8 +255,10 @@ func (a *apiHandlers) syncProvider(w http.ResponseWriter, r *http.Request) {
 }
 
 // providerInstances lists the account's own instances. The nodes of its
-// managed Kubernetes clusters are left out: the vendor lists them as
-// instances too, but they join through their cluster and are the cluster's.
+// managed Kubernetes clusters and the compute nodes of its HPC clusters are
+// left out: the vendor lists them as instances too, but they join through
+// their cluster and are the cluster's (GET /providers/{id}/clusters and
+// /hpc-clusters).
 func (a *apiHandlers) providerInstances(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	pis, err := a.d.Store.AccountInstances(id)
@@ -297,7 +300,7 @@ func (a *apiHandlers) providerInstances(w http.ResponseWriter, r *http.Request) 
 			ExternalID: p.ExternalID, Name: p.Name, GPUModel: p.GPUModel, GPUCount: p.GPUCount,
 			Power: p.Power, PricePerHr: p.PricePerHr, Region: p.Region, PublicIP: p.PublicIP,
 			SSHPort: p.SSHPort, SSHUser: p.SSHUser, SSHConnections: connections, Kind: p.Kind, NodeID: p.NodeID,
-			Actions: provider.InstanceActions(caps, p.Power, p.NodeID, p.ManagedCluster),
+			Actions: provider.InstanceActions(caps, p.Power, p.NodeID, p.ManagedCluster, p.HPCClusterID),
 		})
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(out))
@@ -396,6 +399,11 @@ func writeProviderOpErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusConflict, wrapProductError(ErrorProviderInstanceInCluster, err.Error(), map[string]any{"cluster": inCluster.Cluster}, err))
 		return
 	}
+	var inHPC *provider.InstanceInHPCClusterError
+	if errors.As(err, &inHPC) {
+		writeErr(w, http.StatusConflict, wrapProductError(ErrorProviderInstanceInHPCCluster, err.Error(), map[string]any{"cluster": inHPC.Cluster}, err))
+		return
+	}
 	if errors.Is(err, provider.ErrUnsupported) {
 		writeErr(w, http.StatusNotImplemented, err)
 		return
@@ -415,9 +423,12 @@ func firstNonEmpty(vals ...string) string {
 // ---- settings ----
 
 func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
-	m, err := a.d.Store.AllSettings()
+	// A leadership transition closes in-flight reads with transient driver
+	// errors. The request-boundary retry keeps the same freshness contract; it
+	// never serves stale or cached settings.
+	m, err := allSettingsWithReadRetry(r.Context(), a.d.Store.RuntimeBackend(), a.d.Store.AllSettings, store.ClusterMembershipGrantTimeout)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeErr(w, settingsStoreErrorStatus(a.d.Store.RuntimeBackend(), err), err)
 		return
 	}
 	// Values are JSON strings; return them parsed for convenience.
@@ -442,12 +453,16 @@ func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
 	delete(out, store.SettingBranding.String())
 	// Data retention has its bounds and status beside it on its own route.
 	delete(out, store.SettingDataRetention.String())
-	out[store.SettingDeploymentPolicy.String()] = a.deploymentPolicyJSON()
+	out[store.SettingDeploymentPolicy.String()] = deploymentPolicyJSON(m[store.SettingDeploymentPolicy.String()])
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "key")
+	if store.IsInternalSchedulingSetting(store.SettingKey(key)) {
+		writeErr(w, http.StatusForbidden, store.ErrInternalSchedulingSetting)
+		return
+	}
 	if key == "default_model_source" {
 		writeProductError(w, http.StatusGone, ErrorSettingRemoved, "default_model_source has been removed; choose model_source explicitly", map[string]any{"setting": key})
 		return
@@ -557,8 +572,11 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.d.Store.SetSetting(store.SettingKey(key), string(body)); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	if err := setSettingWithWriteRetry(r.Context(), a.d.Store.RuntimeBackend(), func(ctx context.Context) error {
+		return a.d.Store.SetBusinessSetting(ctx, store.SettingKey(key), string(body))
+	}, settingsWriteRetryBudget); err != nil {
+		a.logSettingWriteError(r, err)
+		writeErr(w, settingsStoreErrorStatus(a.d.Store.RuntimeBackend(), err), err)
 		return
 	}
 	if key == "orphan_cleanup" {

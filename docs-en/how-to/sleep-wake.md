@@ -9,6 +9,7 @@ This guide explains how to put an entire deployment, selected replicas, or a PD 
 - The deployment uses vLLM and has **Sleep Capable** enabled at creation. Single-node and regular multi-node replicas are supported; SGLang is not.
 - A PD deployment can sleep when KV transfer uses Ethernet. If KV transfer uses host RDMA networking, sleep capability cannot be enabled (`PD_SLEEP_RDMA_UNSUPPORTED`). This restriction does not apply to regular multi-node deployments using RDMA for collective communication.
 - L1 requires enough host memory to hold the offloaded weights. If the available host memory minus headroom cannot hold them, the platform refuses L1 (409 `SLEEP_HOST_MEMORY_INSUFFICIENT`); choose L2 instead and ensure that the original model directory remains readable when waking.
+- On Hygon nodes, starting a sleep-capable vLLM deployment needs host memory to back the GPU memory pool. If the latest memory sample shows insufficient space, deployment evaluation explains why and creation returns 409 `SLEEP_HOST_BACKING_INSUFFICIENT`. Lower GPU memory utilization or the slice quota, or disable sleep capability.
 - For the complete procedure for deploying multiple models on the same GPU, see [Run Two Models on One GPU](../tutorials/one-gpu-two-models.md). For boundaries such as custom images, see [Limitations](#限制).
 
 ## Two Levels
@@ -178,4 +179,14 @@ When one instance fails to sleep, only its own desired state and any still-activ
   Reassess this requirement if the deployment architecture changes.
 - Stopping an instance differs from sleep: stop actually stops and removes the running container. Click **Start** in deployment details (`POST /api/v1/deployments/{id}/start`) to recover.
 
-<!-- translation-source-sha256: bc3720fdb8244a90e7c3663f322b636f8090fbdc1bec40fedd7fbfe5cc013ee5 -->
+<!-- translation-source-sha256: f1177a474558410adc28371f87acc53605bed45b34251329525f30dede739674 # Sleep and Wake Operations -->
+<!-- translation-source-sha256: aee82febe4ad2bb01f40b34913247a7259ce9e47b7c8713a61fbe612d04287a6 ## Two Levels -->
+<!-- translation-source-sha256: 57d4b8d83c57417d18ea01e14b781a6bf53fdd6c6d3a468d9117805d2d91389b ## What Happens to In-Flight Requests During Sleep -->
+<!-- translation-source-sha256: 511172006e1d718c4b0d3f3fc2ecc3ca4a89a385af612e4795a5042b9a8f6cf4 ## Put an Entire Deployment to Sleep -->
+<!-- translation-source-sha256: 45afaf25004af0333ea370473277c050e99ca8c4f4015bdb1d758c4824877e63 ## Confirming That a Deployment Is Asleep -->
+<!-- translation-source-sha256: 3e697c28a82b270cdf215faccd830bc1a833ea07fee25e8f82dc565389bc11cd ## Partial Sleep: Replicas and PD Roles -->
+<!-- translation-source-sha256: 903f3e3a3509faa2ddb6fe297e80dc3e6adf374de3535752c554388405aee0e3 ## Host Memory Check Before L1 Sleep -->
+<!-- translation-source-sha256: 1597a6f000b1b1c5d8f42ded63c2d100532c260f72b37797b576b0e65a67fd80 ## What the GPU Can Do After Sleep -->
+<!-- translation-source-sha256: c7b89cf30135ef794ad07054485743d896d32dda1e1626bf40c186609eee6738 ## Wake -->
+<!-- translation-source-sha256: e43452f23297cd87ce66ba2d6952f265c267943b3aa767277380afb1e7dd74ed ### Wait or Yield When It Does Not Fit -->
+<!-- translation-source-sha256: 3a1a8bf02970cc5000540d3a63c8a591f8a264eb111301e9e8ff3134170521ce ## Limitations -->

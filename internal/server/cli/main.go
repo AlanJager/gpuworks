@@ -309,15 +309,16 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	if err != nil {
 		return err
 	}
+	if err := useRecordedStorageTier(cfg.DataDir); err != nil {
+		return err
+	}
 	a, err := app.New(cfg, log)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err := a.Close(); err != nil {
-			log.Warn("server resources close failed", "err", err)
-		}
-	}()
+	// A failed close is the server's result too, so the log and the exit status
+	// both carry it.
+	defer func() { err = closeServerResources(err, a.Close) }()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if pending != nil {

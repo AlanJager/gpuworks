@@ -1,10 +1,9 @@
 import { Notice } from "../ui-kit/Notice";
-import { Typography } from "antd";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { type MetricSeries } from "../api";
-import { rateSeries, useInstanceMetricSeries } from "../instanceMetricSeries";
+import { firstWindow, rateSeries, useInstanceMetricSeries } from "../instanceMetricSeries";
 import type { TimeRangeSelection } from "../timeRange";
 import TimeSeriesChart, { defaultSeriesName } from "./TimeSeriesChart";
 
@@ -34,21 +33,23 @@ export function StageCharts({ queue, prefill, decode, preemptions }: ReturnType<
   ], [queue.data, prefill.data, decode.data]);
   const preemptSeries = useMemo(() => rateSeries(preemptions.data?.items ?? []), [preemptions.data]);
   const seriesName = useCallback((labels: Record<string, string>, index: number) => stageSeriesName(labels, index, t), [t]);
+  const stageWindow = firstWindow(queue, prefill, decode);
+  const preemptWindow = firstWindow(preemptions);
 
   return (
     <>
       <StageCard title={t("instanceStages.stageTitle")} description={t("instanceStages.stageDescription")}>
         {(queue.error || prefill.error || decode.error) && <Notice tone="danger" title={t("metrics.loadFailed")}>{(queue.error || prefill.error || decode.error)?.message}</Notice>}
         {hasPoints(stageSeries) ? (
-          <TimeSeriesChart height={190} series={stageSeries} seriesName={seriesName} unit="ms" valueFmt={(v) => v.toFixed(0)} />
+          <TimeSeriesChart height={190} series={stageSeries} xRange={stageWindow} seriesName={seriesName} unit="ms" valueFmt={(v) => v.toFixed(0)} />
         ) : (
-          <NotCollected text={t("instanceStages.notCollected")} />
+          <NotCollected text={t("instanceStages.notCollectedDeployment")} />
         )}
       </StageCard>
       <StageCard title={t("instanceStages.preemptTitle")} description={t("instanceStages.preemptDescription")}>
         {preemptions.error && <Notice tone="danger" title={t("metrics.loadFailed")}>{preemptions.error.message}</Notice>}
         {hasPoints(preemptSeries) ? (
-          <TimeSeriesChart height={190} series={preemptSeries} seriesName={seriesName} unit="/s" valueFmt={(v) => v.toFixed(2)} />
+          <TimeSeriesChart height={190} series={preemptSeries} xRange={preemptWindow} seriesName={seriesName} unit="/s" valueFmt={(v) => v.toFixed(2)} />
         ) : (
           <NotCollected text={t("instanceStages.notCollected")} />
         )}
@@ -79,8 +80,8 @@ function hasPoints(series?: MetricSeries[] | null): boolean {
 
 function NotCollected({ text }: { text: string }) {
   return (
-    <div style={{ height: 190, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <Typography.Text type="secondary">— {text}</Typography.Text>
+    <div style={{ height: 190, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+      <span className="text-fg-muted">— {text}</span>
     </div>
   );
 }
@@ -88,8 +89,8 @@ function NotCollected({ text }: { text: string }) {
 function StageCard({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
     <div className="deployment-trend-card">
-      <Typography.Text strong>{title}</Typography.Text>
-      <Typography.Text type="secondary" style={{ display: "block", fontSize: "var(--font-size-label)", marginBottom: 8 }}>{description}</Typography.Text>
+      <span className="font-semibold">{title}</span>
+      <span className="text-fg-muted block text-label mb-2">{description}</span>
       {children}
     </div>
   );

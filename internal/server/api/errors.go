@@ -120,6 +120,7 @@ const (
 	ErrorWakeInsufficientGPUMemory              = "WAKE_INSUFFICIENT_GPU_MEMORY"
 	ErrorWakeGPUHeldOutside                     = "WAKE_GPU_HELD_OUTSIDE"
 	ErrorSleepHostMemoryInsufficient            = messages.ErrorSleepHostMemoryInsufficient
+	ErrorSleepHostBackingInsufficient           = messages.ErrorSleepHostBackingInsufficient
 	ErrorNodeReplacementInvalid                 = "NODE_REPLACEMENT_INVALID"
 	ErrorReplicasPlaceOnTooMany                 = messages.ErrorReplicasPlaceOnTooMany
 	ErrorReplicasPlaceOnRefused                 = messages.ErrorReplicasPlaceOnRefused
@@ -536,6 +537,15 @@ const (
 	// ErrorBatchModelEndpoint: the deployments serving the {model} the batch
 	// was asked to send its requests to do not serve its {endpoint}.
 	ErrorBatchModelEndpoint = "BATCH_MODEL_ENDPOINT"
+
+	// Cluster enrollment. English fallbacks stay at the call site.
+	ErrorClusterTLSRequired        = "CLUSTER_TLS_REQUIRED"
+	ErrorClusterRequestInvalid     = "CLUSTER_REQUEST_INVALID"
+	ErrorClusterUnavailable        = "CLUSTER_UNAVAILABLE"
+	ErrorClusterInvitationRequired = "CLUSTER_INVITATION_REQUIRED"
+	ErrorClusterIdentityMismatch   = "CLUSTER_IDENTITY_MISMATCH"
+	ErrorClusterAdmissionRejected  = "CLUSTER_ADMISSION_REJECTED"
+	ErrorClusterUpgradeInProgress  = "CLUSTER_UPGRADE_IN_PROGRESS" // every business answer of a member during a cluster schema upgrade
 )
 
 // WarningBatchModelSleepHeld is the warning on a created batch whose {model}
@@ -582,4 +592,9 @@ const (
 	// ErrorProviderInstanceInCluster: the instance is a node of the
 	// account's Kubernetes cluster {cluster}; connect the cluster instead.
 	ErrorProviderInstanceInCluster = "PROVIDER_INSTANCE_IN_CLUSTER"
+	// ErrorProviderInstanceInHPCCluster: the instance is a compute node of
+	// the account's HPC cluster {cluster}, whose queue powers and releases
+	// it and which is connected as a cluster, not node by node (no agent is
+	// installed on it by itself either).
+	ErrorProviderInstanceInHPCCluster = "PROVIDER_INSTANCE_IN_HPC_CLUSTER"
 )

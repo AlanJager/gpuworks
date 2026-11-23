@@ -1,14 +1,12 @@
 import { MetricCard } from "./ui/metric-card";
-import { Tooltip, Typography } from "antd";
 import { Alert } from "../pages/DeploymentControls";
-import { InfoCircleOutlined } from "@ant-design/icons";
 import { Activity, useCallback, useMemo, useState, type ReactNode } from "react";
 import { type MetricPoint, type MetricSeries } from "../api";
 import TimeSeriesChart, { autoValueFmt, defaultSeriesName } from "./TimeSeriesChart";
-import { useInstanceMetricSeries, rateSeries } from "../instanceMetricSeries";
+import { firstWindow, useInstanceMetricSeries, rateSeries } from "../instanceMetricSeries";
 import { StageCharts, useInstanceStages } from "./InstanceStagePanel";
 import { RangeHeader, useMetricRange, useMetricWindow } from "./MetricWindow";
-import { colors } from "../theme/tokens";
+import { HelpTip } from "../ui-kit/HelpTip";
 import { Tabs, TabsList, TabItem, TabPanel } from "./ui/tabs";
 import type { TimeRangeSelection } from "../timeRange";
 import { useTranslation } from "react-i18next";
@@ -50,6 +48,7 @@ export default function InferenceMetricsPanel({ instanceUuid, historical = false
   const specDraftTokens = useInstanceMetricSeries(METRICS.specDraftTokens, instanceUuid, selection);
   const specAcceptRateInstant = useInstanceMetricSeries(METRICS.specAcceptRateInstant, instanceUuid, selection);
 
+  const cachePercentSeries = useMemo(() => asPercent(cache.data?.items ?? []), [cache.data]);
   const promptRate = useMemo(() => rateSeries(promptTokens.data?.items ?? []), [promptTokens.data]);
   const generationRate = useMemo(() => rateSeries(generationTokens.data?.items ?? []), [generationTokens.data]);
   const concurrencySeries = useMemo(() => [
@@ -87,6 +86,10 @@ export default function InferenceMetricsPanel({ instanceUuid, historical = false
   const kvCountersReported = hasPoints(kvHits.data?.items) || hasPoints(kvQueries.data?.items);
   const specCountersReported = hasPoints(specAcceptedTokens.data?.items) || hasPoints(specDraftTokens.data?.items);
   const stages = useInstanceStages(instanceUuid, selection);
+  // Token counters the engine does not export are not the gateway's to
+  // supply here: the gateway counts per deployment, not per instance, so
+  // the deployment-wide figure lives in the deployment's panel.
+  const tokensReported = hasPoints(promptTokens.data?.items) || hasPoints(generationTokens.data?.items);
   const queries = [running, waiting, cache, promptTokens, generationTokens, kvHits, kvQueries, kvHitRateInstant,
     specAcceptedTokens, specDraftTokens, specAcceptRateInstant];
   const error = queries.find((query) => query.error)?.error;
@@ -108,7 +111,7 @@ export default function InferenceMetricsPanel({ instanceUuid, historical = false
           message={(historical || selection.kind === "custom") && settled ? t("metrics.emptyWindow") : t("instanceMetrics.waiting")}
           description={historical || selection.kind === "custom" ? undefined : t("instanceMetrics.waitingDescription")} />}
       {(historical || selection.kind === "custom") && [runningNow, waitingNow, cacheNow, promptNow, generationNow].some(v => v != null) && (
-        <Typography.Text type="secondary">{t("instanceMetrics.lastInWindow")}</Typography.Text>
+        <span className="text-fg-muted">{t("instanceMetrics.lastInWindow")}</span>
       )}
       <div className="deployment-metrics-summary" role="region" aria-label={t("instance.tab.metrics")} tabIndex={0}>
         <MetricStat title={t("instanceMetrics.running")} value={runningNow} />
@@ -133,36 +136,42 @@ export default function InferenceMetricsPanel({ instanceUuid, historical = false
                 height={190}
                 series={concurrencySeries}
                 seriesName={concurrencySeriesName}
+                xRange={firstWindow(running, waiting)}
                 valueFmt={(v) => v.toFixed(0)}
                 integer
               />
             </ChartCard>
             <StageCharts {...stages} />
             <ChartCard title={t("metrics.tokenThroughput")} description={t("instanceMetrics.counterRate")}>
-              <TimeSeriesChart height={190} series={[...withMetricLabel(promptRate, "prompt"), ...withMetricLabel(generationRate, "generation")]}
-                seriesName={labels => t(labels.metric === "prompt" ? "instanceMetrics.promptThroughput" : "instanceMetrics.generationThroughput")}
-                unit="tok/s" valueFmt={autoValueFmt} />
+              {settled && !tokensReported ? (
+                <Unreported text={t("instanceMetrics.tokensUnavailable")} />
+              ) : (
+                <TimeSeriesChart height={190} series={[...withMetricLabel(promptRate, "prompt"), ...withMetricLabel(generationRate, "generation")]}
+                  seriesName={labels => t(labels.metric === "prompt" ? "instanceMetrics.promptThroughput" : "instanceMetrics.generationThroughput")}
+                  xRange={firstWindow(promptTokens, generationTokens)}
+                  unit="tok/s" valueFmt={autoValueFmt} />
+              )}
             </ChartCard>
           </div>
         </TabPanel>
         <TabPanel value="cache">
           <div className="deployment-metric-charts">
             <ChartCard title={t("instanceMetrics.cacheUsage")} description={t("instanceMetrics.cacheUsageDescription")}>
-              <TimeSeriesChart height={190} series={cache.data?.items ?? []} unit="%" valueFmt={(v) => percentScaled(v).toFixed(0)} />
+              <TimeSeriesChart height={190} series={cachePercentSeries} xRange={cache.window} yRange={PERCENT_RANGE} unit="%" valueFmt={(v) => v.toFixed(0)} />
             </ChartCard>
             <ChartCard
               title={t("instanceMetrics.specAcceptRate")}
               description={t("instanceMetrics.specAcceptRateDescription")}
               hint={t("instanceMetrics.specAcceptRateScopeHint")}
             >
-              <RatioChart series={specCardSeries} countersReported={specCountersReported} />
+              <RatioChart series={specCardSeries} xRange={firstWindow(specAcceptedTokens, specDraftTokens, specAcceptRateInstant)} countersReported={specCountersReported} />
             </ChartCard>
             <ChartCard
               title={t("instanceMetrics.kvHitRate")}
               description={t("instanceMetrics.kvHitRateDescription")}
               hint={t("instanceMetrics.kvHitRateScopeHint")}
             >
-              <RatioChart series={kvCardSeries} countersReported={kvCountersReported} />
+              <RatioChart series={kvCardSeries} xRange={firstWindow(kvHits, kvQueries, kvHitRateInstant)} countersReported={kvCountersReported} gatewayCounts />
             </ChartCard>
           </div>
           {group === "cache" && cacheTiers}
@@ -177,24 +186,31 @@ export default function InferenceMetricsPanel({ instanceUuid, historical = false
   );
 }
 
-function RatioChart({ series, countersReported }: { series: MetricSeries[]; countersReported: boolean }) {
+// gatewayCounts marks a signal the gateway also measures, per deployment: its
+// unreported message then points to the deployment's panel.
+function RatioChart({ series, xRange, countersReported, gatewayCounts = false }: { series: MetricSeries[]; xRange?: [number, number]; countersReported: boolean; gatewayCounts?: boolean }) {
   const { t } = useTranslation("deployments");
+  const percentSeries = useMemo(() => asPercent(series), [series]);
   if (!hasPoints(series)) {
-    return (
-      <div style={{ height: 190, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Typography.Text type="secondary">
-          — {countersReported ? t("instanceMetrics.metricNoTraffic") : t("instanceMetrics.metricUnavailable")}
-        </Typography.Text>
-      </div>
-    );
+    return <Unreported text={countersReported ? t("instanceMetrics.metricNoTraffic") : t(gatewayCounts ? "instanceMetrics.metricUnavailableDeployment" : "instanceMetrics.metricUnavailable")} />;
   }
   return (
     <TimeSeriesChart
       height={190}
-      series={series}
+      series={percentSeries}
+      xRange={xRange}
+      yRange={PERCENT_RANGE}
       unit="%"
-      valueFmt={(v) => percentScaled(v).toFixed(1)}
+      valueFmt={(v) => v.toFixed(1)}
     />
+  );
+}
+
+function Unreported({ text }: { text: string }) {
+  return (
+    <div style={{ height: 190, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+      <span className="text-fg-muted">— {text}</span>
+    </div>
   );
 }
 
@@ -202,6 +218,18 @@ function RatioChart({ series, countersReported }: { series: MetricSeries[]; coun
 // percentages across versions; anything above 1 can only be a percentage.
 export function percentScaled(value: number): number {
   return value > 1 ? value : value * 100;
+}
+
+// A ratio or usage gauge is bounded: its axis is 0..100 %, not a fit around
+// the data (a single 75 % reading would otherwise get an axis reading 1.2).
+const PERCENT_RANGE: [number, number] = [0, 100];
+
+// asPercent puts a gauge's points on the 0..100 scale the chart's pinned axis
+// uses, once, before drawing: scaling in the label formatter instead read
+// each tick by itself, so a fraction axis ticking 0.8, 1.0, 1.2 labelled the
+// last as "1.2" and the other two as 80 and 100.
+function asPercent(series: MetricSeries[]): MetricSeries[] {
+  return series.map((item) => ({ ...item, points: (item.points ?? []).map(([time, value]): MetricPoint => [time, percentScaled(value)]) }));
 }
 
 function withMetricLabel(series: MetricSeries[], metric: string): MetricSeries[] {
@@ -224,17 +252,13 @@ function ChartCard({
 }) {
   return (
     <div className="deployment-trend-card">
-      <Typography.Text strong>
+      <span className="font-semibold">
         {title}
-        {hint && (
-          <Tooltip title={hint} trigger={["hover", "focus"]}>
-            <InfoCircleOutlined tabIndex={0} style={{ marginLeft: 6, color: colors.muted }} aria-label={description} />
-          </Tooltip>
-        )}
-      </Typography.Text>
-      <Typography.Text type="secondary" style={{ display: "block", fontSize: "var(--font-size-label)", marginBottom: 8 }}>
+        {hint && <HelpTip className="ml-1.5" label={description} content={hint} />}
+      </span>
+      <span className="text-fg-muted block text-label mb-2">
         {description}
-      </Typography.Text>
+      </span>
       {children}
     </div>
   );

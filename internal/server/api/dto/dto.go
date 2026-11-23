@@ -78,8 +78,8 @@ type Node struct {
 	// platform lifts only its own.
 	SchedulingBy string `json:"scheduling_by,omitempty"`
 	// CordonReason is why the platform holds the node out of scheduling
-	// now (runtime_gpu_blocked, card_needs_host_reboot, kube_unschedulable); absent unless
-	// SchedulingBy is platform. A client renders the code in its language.
+	// now (runtime_gpu_blocked, card_needs_host_reboot, kube_unschedulable,
+	// slurm_node_unavailable); absent unless SchedulingBy is platform. A client renders the code in its language.
 	CordonReason string `json:"cordon_reason,omitempty"`
 	// CordonMessage is why an extension holds the node out of scheduling
 	// (a scheduling holder, whose source SchedulingBy names once a report
@@ -141,6 +141,18 @@ type Node struct {
 	// shown as going against it. A client renders the code in its own
 	// language, naming the plugin from RuntimeGPUPlugin.
 	RuntimeGPUBlocked string `json:"runtime_gpu_blocked,omitempty"`
+	// SlurmNode is the node's name in Slurm, present while its agent borrows
+	// the node's cards from Slurm. SlurmUnavailable is the code for why Slurm
+	// will not start jobs on it (gres_missing, invalid_registration, down,
+	// drained), absent when it will; SlurmReason is Slurm's own Reason text
+	// for display as written. SlurmFixes are the steps that bring the node
+	// back, in order, built by the server for the code; a client shows the
+	// text for each step's Code in its own language and the commands as
+	// they are.
+	SlurmNode        string         `json:"slurm_node,omitempty"`
+	SlurmUnavailable string         `json:"slurm_unavailable,omitempty"`
+	SlurmReason      string         `json:"slurm_reason,omitempty"`
+	SlurmFixes       []NodeSlurmFix `json:"slurm_fixes,omitempty"`
 	// RuntimeFallbackFrom is the runtime the agent passed over (docker |
 	// nerdctl), and RuntimeFallbackReason why: gpu_plugin_missing or
 	// gpu_runtime_unconfigured when it cannot give a container this node's
@@ -205,12 +217,6 @@ type Node struct {
 	CreatedAt          time.Time     `json:"created_at"`
 	GPUs               []GPU         `json:"gpus"`
 	Topology           *NodeTopology `json:"topology,omitempty"`
-	// PlacementPolicy is the operator's per-node placement knobs, keyed as
-	// GET /scheduling/node-placement-policies keys them (NodePlacementPolicyOf).
-	PlacementPolicy map[string]NodePlacementPolicyValue `json:"placement_policy"`
-	// PlacementPolicyAvailability says, per knob, whether it takes effect on
-	// this node.
-	PlacementPolicyAvailability []NodePlacementPolicyAvailability `json:"placement_policy_availability"`
 	// GPUIsolation is set while the node's NVIDIA instance pods are kept to
 	// their own card by CUDA alone (soft isolation); absent when strict, and
 	// while the node is offline.
@@ -364,3 +370,14 @@ const (
 	// RuntimeSocketCauseUnknown: the agent could not read the socket's group.
 	RuntimeSocketCauseUnknown = "unknown"
 )
+
+// NodeSlurmFix is one step that brings a Slurm node back to running jobs.
+type NodeSlurmFix struct {
+	// Code names the step: gres_conf (add the line to gres.conf on the Slurm
+	// manager node), reconfigure, resume, restart_slurmd (on the node),
+	// resume_drained (once the drain's cause is dealt with), check_slurmd (on
+	// the node).
+	Code string `json:"code"`
+	// Commands are run in order, as written, where the step's text says.
+	Commands []string `json:"commands"`
+}

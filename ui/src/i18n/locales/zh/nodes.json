@@ -61,7 +61,8 @@
     "cluster": "集群 {{name}}",
     "clusterOf": "集群 {{name}}（{{provider}}）",
     "standaloneCluster": "Kubernetes 集群",
-    "selected": "所选来源"
+    "selected": "所选来源",
+    "standaloneSlurm": "Slurm 集群"
   },
   "column": {
     "source": "来源",
@@ -181,7 +182,16 @@
     }
   },
   "rejects": {
-    "title": "最近 Agent 握手拒绝",
+    "summary": "{{count}} 个 Agent 的节点凭据与本服务端不一致，无法接入",
+    "causeHelp": "常见原因：节点移除或重新添加后，旧 Agent 仍在运行；主机上另一个状态目录里还有 Agent；服务端恢复过备份。只列最近 30 分钟内的连接。",
+    "source": "{{host}} · 凭据 {{prefix}}… · {{count}} 次 · 首次 {{first}} · 最近 {{last}}",
+    "more": "另有 {{count}} 个未显示",
+    "fixesTitle": "按主机的实际情况处理",
+    "fix": {
+      "readd": "主机需要接入本服务端：重新添加节点。",
+      "uninstall": "主机上是残留的 Agent：在该主机上执行下面的命令卸载。"
+    },
+    "stateDir": "<状态目录>",
     "emptyToken": "（空）",
     "unknownAddress": "未知地址"
   },
@@ -233,18 +243,33 @@
       "daemon_not_ready": "{{from}} 已安装但 agent 启动时没有响应（可能仍在启动或正忙），已暂用 runveil。agent 每分钟重试；{{from}} 响应后，节点空闲时自动切回。",
       "gpu_runtime_unconfigured": "检测到 {{from}} 且已安装 {{plugin}}，但 {{from}} 未配置 GPU 支持，已改用 runveil。建议配置后重启 {{from}}；之后节点空闲时自动切回。",
       "gpu_ready": "{{from}} 已可用，可切换；节点空闲时将自动切换。",
-      "socket_permission_denied": "{{from}} 的 socket {{socket}} 属于{{group}}，agent 的账号 {{account}} 无权打开，已暂用 runveil。请把 {{account}} 加入该组再重启 agent（它只有启动时的组）。",
-      "socket_restart_pending": "{{account}} 已加入{{group}}（{{from}} 的 socket {{socket}} 属于该组），但 agent 是在此之前启动的，仍只有启动时的组，重启 agent 之前节点继续使用 runveil。",
-      "socketSameName": "{{account}} 所在的另一个组也叫 {{name}}（gid {{sameGid}}），很可能来自 NIS、LDAP 等目录服务；socket 属于本机自己的 {{name}} 组（gid {{gid}}），只有这个组能打开它。",
-      "socketRestartHow": "重启 agent：sudo systemctl restart gpuworks-agent；不用 systemd 的安装，先停掉 agent，再以 {{account}} 运行状态目录下的 agent-restart.sh。",
-      "socketGroup": "组 {{group}}（gid {{gid}}）",
-      "socketGid": "gid 为 {{gid}} 的组",
-      "socket_group_held": "agent 已在{{group}}中，{{from}} 的 socket {{socket}} 仍拒绝账号 {{account}}，已暂用 runveil。拒绝来自 socket 权限位或 SELinux、AppArmor，加组无效。",
-      "socket_root_group": "{{from}} 的 socket {{socket}} 属于 root 组，账号 {{account}} 不应加入，已暂用 runveil。请给 socket 设专用组并把 {{account}} 加入，再重启 agent。",
-      "socket_unknown": "agent 的账号 {{account}} 无权打开 {{from}} 的 socket {{socket}}，且读不到 socket 所属的组，已暂用 runveil。",
-      "socketRestartEffect": "重启后 agent 改用 {{from}}。runveil 上的实例不会迁移：agent 停止后其进程仍在运行，重启后的 agent 又会在 {{from}} 中再启动一份，请先停掉该节点上的部署。",
-      "socketOptOut": "如果 {{account}} 本就不该用 {{from}}，把节点运行时设为 runveil（udocker），提示和每分钟的复查随之停止。",
-      "socketAccountUnknown": "（未知）"
+      "socket": {
+        "summary": {
+          "not_in_group": "agent 的账号 {{account}} 无权打开 {{from}} 的 socket {{socket}}，它属于{{group}}。",
+          "restart_pending": "{{account}} 已加入{{group}}，但 agent 在此之前启动，只保留启动时的组。",
+          "group_held": "agent 已在{{group}}中，{{from}} 的 socket {{socket}} 仍拒绝账号 {{account}}。",
+          "root_group": "{{from}} 的 socket {{socket}} 属于 root 组，agent 的账号 {{account}} 不应加入。",
+          "unknown": "agent 的账号 {{account}} 无权打开 {{from}} 的 socket {{socket}}，且读不到 socket 所属的组。"
+        },
+        "impact": "节点暂用 runveil。",
+        "sameName": "{{account}} 所在的另一个组也叫 {{name}}（gid {{sameGid}}），可能来自 NIS、LDAP 等目录服务；只有本机的 {{name}} 组（gid {{gid}}）能打开 socket。",
+        "fix": {
+          "not_in_group": "把 {{account}} 加入该组，再重启 agent；agent 只保留启动时的组。",
+          "restart_pending": "重启 agent。",
+          "group_held": "请检查 socket 的权限位或 SELinux、AppArmor，加组无效。",
+          "root_group": "给 socket 设一个专用组并加入 {{account}}，再重启 agent。"
+        },
+        "restart": {
+          "systemd": "使用 systemd 时：",
+          "manual": "未使用 systemd 时，先停掉 agent，再以 {{account}} 在它的状态目录下运行：",
+          "copy": "复制重启命令"
+        },
+        "after": "重启后 agent 改用 {{from}}。runveil 上的实例不会迁移：agent 停止后进程仍在运行，重启后还会在 {{from}} 中再启动一份，请先停掉该节点上的部署。",
+        "optOut": "如果 {{account}} 本就不该用 {{from}}，把节点运行时设为 runveil（udocker），提示和每分钟的复查随之停止。",
+        "group": "组 {{group}}（gid {{gid}}）",
+        "gid": "gid 为 {{gid}} 的组",
+        "accountUnknown": "（未知）"
+      }
     }
   },
   "accelerator": {
@@ -374,9 +399,10 @@
     "port": "端口",
     "user": "用户",
     "userRequired": "请输入 SSH 用户",
+    "portRequired": "请输入 SSH 端口",
     "probeAfterSave": "保存后立即探测一次",
     "existingAuth": "已保存凭据：{{method}}。出于安全原因，凭证不会回显；保存时需重新输入。",
-    "savedPasswordHelp": "恢复连接时，已保存的密码可通过密码认证或键盘交互认证尝试登录。",
+    "savedPasswordNote": "恢复连接时，已保存的密码可通过密码认证或键盘交互认证尝试登录。",
     "password": "SSH 密码",
     "passwordRequired": "请输入 SSH 密码",
     "keyboardInteractiveHelp": "适用于仅要求一次非回显密码应答的目标，不支持多步验证或 MFA 提示。",
@@ -595,7 +621,8 @@
     },
     "cordonReason": {
       "card_needs_host_reboot": "平台停止调度：有卡报告需要重启主机或断电重启才能恢复，同一驱动下的其他卡也可能受影响。",
-      "kube_unschedulable": "平台停止调度：Kubernetes 已停止向该节点调度（kubectl cordon/drain 或节点替换）。"
+      "kube_unschedulable": "平台停止调度：Kubernetes 已停止向该节点调度（kubectl cordon/drain 或节点替换）。",
+      "slurm_node_unavailable": "平台停止调度：Slurm 不会在该节点上启动作业，而平台用 Slurm 作业借卡，放到这里的部署会一直等到排队超时后失败。"
     }
   },
   "systemLabels": {
@@ -612,7 +639,9 @@
       "serving-network": "服务网络",
       "storage": "存储",
       "kubernetes-cluster": "Kubernetes 集群",
-      "kubernetes-node": "Kubernetes 节点"
+      "kubernetes-node": "Kubernetes 节点",
+      "slurm-cluster": "Slurm 集群",
+      "slurm-node": "Slurm 节点"
     }
   },
   "diskUsage": {
@@ -635,7 +664,8 @@
       "udocker": "runveil",
       "host": "环境包",
       "storage": "存储 {{name}}",
-      "storageCache": "存储 {{name}} 的缓存"
+      "storageCache": "存储 {{name}} 的缓存",
+      "managedDirs": "托管目录"
     }
   },
   "doctor": {
@@ -815,6 +845,7 @@
       "docker": "Docker",
       "storage": "存储",
       "storage_cache": "存储缓存",
+      "managed_dirs": "托管目录",
       "agent": "agent 目录"
     },
     "pluginNone": "无（由 gpuworks 直接挂载设备）",
@@ -833,7 +864,17 @@
     "loadError": "节点版本信息获取失败",
     "retry": "重试",
     "noTarget": "无法识别当前 Server 的 Agent 目标版本",
-    "target": "Agent 目标版本 {{target}}",
+    "mismatch": "{{count}} 台节点的 Agent 版本与服务端不一致",
+    "blockedOnly": "{{count}} 台节点的 Agent 暂不可升级",
+    "upgrading": "Agent 升级批次正在执行",
+    "fact": {
+      "target": "目标版本 {{target}}",
+      "align": "可升级 {{count}} 台",
+      "check": "暂不可升级 {{count}} 台"
+    },
+    "upgradeAll": "批量升级",
+    "viewNodes": "查看这些节点",
+    "viewBlocked": "查看不可升级原因",
     "progress": "查看升级进度",
     "filter": "Agent 状态",
     "ignore": "忽略本次提示",
@@ -847,13 +888,6 @@
       "check": "暂不可升级",
       "all": "全部",
       "align": "版本不同"
-    },
-    "count": {
-      "check": "暂不可升级 {{count}} 台",
-      "upgrade": "待升级 {{count}} 台",
-      "downgrade": "待对齐 {{count}} 台",
-      "different_build": "构建不同 {{count}} 台",
-      "align": "版本不同 {{count}} 台"
     }
   },
   "batchUpgrade": {
@@ -988,7 +1022,14 @@
     "activeHelp": "当前尝试确认结束前会保留执行名额，其他批次不能并行启动。",
     "startedAt": "开始：{{at}}",
     "finishedAt": "结束：{{at}}",
-    "verifiedAt": "后续已核实旧操作结束：{{at}}"
+    "verifiedAt": "后续已核实旧操作结束：{{at}}",
+    "verification": {
+      "target_registered": "系统核实：节点之后以目标版本重新连上。",
+      "agent_failed": "系统核实：Agent 之后报告升级失败。",
+      "rolled_back": "系统核实：Agent 之后报告已回滚。",
+      "node_removed": "系统核实：节点已从平台删除，不会再有升级在进行。",
+      "reconnected_old_version": "系统核实：节点之后以原版本重新连上，这次升级没有生效。"
+    }
   },
   "cardScheduling": {
     "stoppedTag": "已禁用调度",
@@ -997,11 +1038,13 @@
       "stopped": "管理员已禁用调度，直到手动启用",
       "allowed": "管理员已启用调度，直到手动禁用",
       "schedulable": "可调度",
-      "blocked": "平台判定不可用"
+      "blocked": "平台判定不可用",
+      "heldOutside": "被平台外进程占用，未启用调度"
     },
     "stop": "禁用调度",
     "resume": "启用调度",
     "allowConfirm": "平台判定这张卡不可用。启用调度后将允许新部署，直到你禁用调度。健康状态和平台外占用仍会显示。确定启用调度？",
+    "allowConfirmHeldOutside": "卡上有平台外进程，启用后新部署与其共卡，算力与带宽不隔离。确定启用调度？",
     "done": {
       "stopped": "已禁用这张卡的调度",
       "schedulable": "这张卡已可调度"
@@ -1380,19 +1423,26 @@
       "INFORMATION_COLLECTED": "已取得此项详细信息；具体异常列在检查列表中。"
     }
   },
-  "placementPolicy": {
-    "title": "放置策略",
-    "loadFailed": "无法加载放置策略设置。",
-    "saveFailed": "设置未保存：{{detail}}",
-    "empty": "此节点没有放置策略设置。",
-    "notApplicable": "当前在此节点上不生效：{{reason}}",
-    "share_with_foreign": {
-      "label": "允许分区与平台外进程共卡",
-      "help": "显存够时，带显存上限的 dGPU 分区可以放到同时被平台外进程使用的卡上；总是先尝试没有这类进程的卡。显存隔离，算力与带宽不隔离。关闭后已运行的实例不受影响，但重新放置（重启、故障替换、扩容）按新设置；滚动重启会停住等待，而不会丢副本。"
+  "slurm": {
+    "unavailable": {
+      "gres_missing": "Slurm 登记节点 {{node}} 时没有 GPU（通常是缺少 gres.conf），已将其 drain，借卡的作业不会启动。",
+      "invalid_registration": "Slurm 拒绝了节点 {{node}} 的登记，因此不会启动借卡的作业。",
+      "down": "Slurm 把节点 {{node}} 标为 down 或无响应，因此不会启动借卡的作业。",
+      "drained": "Slurm 把节点 {{node}} 标为 drained 或 draining，因此不会启动借卡的作业。",
+      "other": "Slurm 不会在该节点上启动作业（{{code}}）。"
     },
-    "reason": {
-      "NODE_PLACEMENT_POLICY_NO_PARTITION_BACKEND": "此节点没有就绪的 dGPU 分区后端；在有之前此设置不生效。",
-      "NODE_PLACEMENT_POLICY_AGENT_TOO_OLD": "请升级此节点的 agent，使其在共用卡上持续跟踪平台外进程；在此之前此设置不生效。"
-    }
+    "says": "Slurm 给出的原因：{{reason}}",
+    "howToFix": "让节点恢复的步骤：",
+    "step": {
+      "gres_conf": "在 Slurm 管控节点的 gres.conf 加这一行；本节点自存配置时也加：",
+      "reconfigure": "在 Slurm 管控节点上，重新加载配置；节点会带着 GPU 重新登记：",
+      "restart_slurmd": "如果之后节点仍显示 invalid，在这台节点上重启 slurmd：",
+      "resume": "在 Slurm 管控节点上，让节点 {{node}} 恢复服务：",
+      "resume_drained": "处理完 Slurm 给出的原因后，在 Slurm 管控节点上恢复节点 {{node}}：",
+      "check_slurmd": "在这台节点上，确认 slurmd 在运行并查看它的日志："
+    },
+    "copy": "复制命令",
+    "copied": "命令已复制",
+    "manualCopyTitle": "复制命令"
   }
 }

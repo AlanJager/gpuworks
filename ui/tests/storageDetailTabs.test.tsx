@@ -104,6 +104,51 @@ test("a node that cannot use the local storage's directory is told to get one of
   assert.ok(within(detailOf(await row("gpu-01"))).queryByText(s.nodes.ownDirectoryHint) === null, "Expected the element to be absent");
 });
 
+test("a node whose mount stopped answering says since when and what the agent will do about it", async () => {
+  const since = "statfs: filesystem did not respond; no answer since 2026-11-17T09:50:27Z";
+  stubDetail({ storage: nfsStorage({ id: 3, name: "models-nfs", nodes: { total: 7, ready: 0, problems: [], all: [
+    nodeStatus("n1", "agent-mounted", "unresponsive", { path: "/mnt/gpuworks/models-nfs", reason: "stuck_will_remount", message: since }),
+    nodeStatus("n2", "serving", "unresponsive", { path: "/mnt/gpuworks/models-nfs", reason: "stuck_in_use", message: since }),
+    nodeStatus("n3", "operator-mounted", "unresponsive", { path: "/mnt/gpuworks/models-nfs", reason: "stuck_not_managed", message: since }),
+    nodeStatus("n4", "slow", "unresponsive", { path: "/mnt/gpuworks/models-nfs", reason: "unresponsive_retrying", message: since }),
+    nodeStatus("n5", "nested", "unresponsive", { path: "/mnt/gpuworks/models-nfs", reason: "stuck_nested_mount", message: since }),
+    nodeStatus("n6", "shared-server", "unresponsive", { path: "/mnt/gpuworks/models-nfs", reason: "stuck_shared_server", message: since }),
+    nodeStatus("n7", "given-up", "unresponsive", { path: "/mnt/gpuworks/models-nfs", reason: "stuck_restart_needed", message: since }),
+  ] } }) });
+  renderDetail("/storage/3?tab=nodes");
+  const row = async (name: string) => (await screen.findByText(name, { selector: "tbody a" })).closest("tr") as HTMLElement;
+  // Nothing to do while the agent still acts by itself; one thing to do once
+  // it gave up; otherwise waiting for the server or the reason's own fix.
+  const waysOut: Record<string, string[]> = {
+    unresponsive_retrying: [], stuck_will_remount: [], stuck_restart_needed: ["stuck_restart_needed"],
+    stuck_in_use: ["wait", "stuck_in_use"], stuck_not_managed: ["wait", "stuck_not_managed"],
+    stuck_nested_mount: ["wait", "stuck_nested_mount"], stuck_shared_server: ["wait", "stuck_shared_server"],
+  };
+  for (const [name, reason] of [
+    ["agent-mounted", "stuck_will_remount"], ["serving", "stuck_in_use"], ["operator-mounted", "stuck_not_managed"], ["slow", "unresponsive_retrying"],
+    ["nested", "stuck_nested_mount"], ["shared-server", "stuck_shared_server"], ["given-up", "stuck_restart_needed"],
+  ] as const) {
+    const node = await row(name);
+    assert.ok(within(node).getByText(locale.common.storageNodeState.unresponsive));
+    // The detail has room, so the reason is shown in parts: what is wrong,
+    // what the agent does or why it leaves the mount alone, each way out on
+    // its own line, then since when.
+    const detail = within(detailOf(node));
+    const parts = locale.common.storageReason.unresponsive;
+    const ownSummary = reason === "unresponsive_retrying" || reason === "stuck_restart_needed";
+    assert.ok(detail.getByText(parts.summary[ownSummary ? reason : "stuck"]), `${name} says what is wrong`);
+    assert.ok(detail.getByText(parts.reason[reason]), `${name} says what the agent does: ${parts.reason[reason]}`);
+    const fixes = waysOut[reason].map((fix) => parts.fix[fix]);
+    if (fixes.length > 1) assert.deepEqual(detail.getAllByRole("listitem").map((item) => item.textContent), fixes, `${name} lists its ways out`);
+    else {
+      assert.equal(detail.queryAllByRole("listitem").length, 0, `${name} has no list`);
+      for (const fix of fixes) assert.ok(detail.getByText(fix), `${name} says what to do: ${fix}`);
+    }
+    assert.ok(detail.getByText(since), `${name} says since when`);
+    assert.ok(locale.common.storageReason[reason], `${reason} keeps its one-line text`);
+  }
+});
+
 test("the files tab shows the shared copy and node caches with model link, place, path, size, state, source, last use and deployments", async () => {
   stubDetail({ storage: cacheStorage, files: cacheFiles });
   renderDetail("/storage/3?tab=files");
@@ -286,4 +331,18 @@ test("while the files load there is a spinner; a failed load says so and offers 
   assert.ok(screen.getByRole("table").getAttribute("aria-busy") === "true");
   release(list([modelFile()]));
   assert.ok(await screen.findByRole("link", { name: "Qwen3-8B" }));
+});
+
+test("a node on which the local directory is on a shared filesystem has an orange mark by its name naming it; a node on a local disk has none", async () => {
+  stubDetail({ storage: localStorage({ path: "/opt/gpuworks/models", nodes: { total: 2, ready: 2, on_shared_fs: 1, problems: [], all: [
+    nodeStatus("n1", "compute001", "ready", { path: "/opt/gpuworks/models", writable: true, shared_fs: { type: "nfs4", source: "10.0.0.5:/opt" } }),
+    nodeStatus("n2", "gpu-02", "ready", { path: "/opt/gpuworks/models", writable: true }),
+  ] } }) });
+  renderDetail("/storage/1?tab=nodes");
+  const row = async (name: string) => (await screen.findByText(name, { selector: "tbody a" })).closest("tr") as HTMLElement;
+  const text = s.sharedFS.node.replace("{{type}}", "nfs4");
+  const mark = within(await row("compute001")).getByRole("img", { name: text });
+  assert.equal(mark.style.color, "var(--warning)", "the shared mark follows the current warning palette");
+  fireEvent.mouseEnter(mark);
+  assert.equal(within(await row("gpu-02")).queryAllByRole("img", { name: /shared filesystem/ }).length, 0);
 });

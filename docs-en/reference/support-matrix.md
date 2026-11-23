@@ -18,7 +18,11 @@ The dGPU capability status in the table above is derived from the server's parti
 When dGPU is unavailable, the node can still use full-GPU deployment. The platform does not silently start instances that fail dGPU requirements with unlimited GPU memory instead.
 For tested Ascend combinations, CANN, and runtime details, see the [Ascend Matrix](ascend-support-matrix.md). For outstanding PPU work, see the [Development Ledger](../dev/ledgers/ppu-support-gaps.md).
 
+NVIDIA unified-memory cards (models named `GB10`, `RTX Spark …`, or `Thor`) share one memory pool with the host, and `nvidia-smi` may answer `[N/A]` for their `memory.total` and `memory.used`. The agent then fills both from the host's `/proc/meminfo`: capacity is `MemTotal`, and memory in use is `MemTotal − MemAvailable`, which is the host pool's use by every process rather than the GPU clients' alone; a value the driver answers itself is not overwritten. These cards are on-chip GPUs, so a PCIe link narrower than its capability is not raised as a health warning, while a slow link still is. For Jetson Thor only this recognition and the capacity, in-use, and health handling above exist, and none of it has been verified on real hardware; engine images, deployment, and dGPU (HAMi is x86_64 only) on it are outside the verified scope.
+
 Kubernetes nodes (see [Connect a Kubernetes Cluster](../how-to/connect-kubernetes.md)) support whole-card deployment for NVIDIA, Ascend, Hygon, PPU, AMD, and Kunlunxin; dGPU is available there for NVIDIA HAMi-core, Ascend vcann-rt, PPU ppu-slicing-shim, and AMD rocm-slicing-shim, while Hygon's native vdev remains unavailable on Kubernetes (whole-card deployment only).
+
+Slurm nodes (an on-premises Slurm cluster, or an Alibaba Cloud E-HPC cluster, see [Connect a Slurm Cluster](../how-to/connect-slurm-nodes.md)) currently support NVIDIA cards only: the cards stay Slurm's to allocate and a deployment borrows one with a placeholder job; a node without an NVIDIA GPU (a CPU queue) gets no agent and does not appear on the platform. HPC products of cloud vendors other than E-HPC, and schedulers other than Slurm (PBS and others), cannot be connected yet.
 
 
 ## dGPU Capability Comparison
@@ -117,4 +121,11 @@ Single-node device injection does not require XDR or RDMA. Multi-node TP require
 
 Container options follow the common administrator template contract. Scheduled device injection is not a security sandbox for arbitrary privileged options, images or host mounts. The agent injects container-logical `XPU_VISIBLE_DEVICES`, and `CUDA_VISIBLE_DEVICES` in the image entrypoint also uses container-logical indexes. Import suitable image and model specs explicitly; see [Kunlun P800 deployment](../how-to/kunlun-p800.md).
 
-<!-- translation-source-sha256: 131e04a4d10494f34199d8530469c21656e2f9220d6af7673056427db9f9af2c -->
+<!-- translation-source-sha256: 889f339ffd99a4374002a52c74c1d6a31bdf5a2eba39e5c987613fdae5821e9f # Vendor Support Matrix -->
+<!-- translation-source-sha256: 6964ffed4400f853715fb4b3e5eb090ca10e86f445836ae7702b695ba55c78c2 ## dGPU Capability Comparison -->
+<!-- translation-source-sha256: 023a3c02b785d1f4534b826467e0c48cf8f2bfc5a943023918bbc6bb9ed420f7 ## AMD full-GPU implementation boundary and validation status -->
+<!-- translation-source-sha256: 1387c582596b2644621140db2548f8aab41b1f81f7eaf5329052ee731ef1b261 ## AMD dGPU memory quota -->
+<!-- translation-source-sha256: 00f542d3dd9f21e9a71f441424d1ec65b81a9f9f2731fefdf84931b4eb2be30a ## PPU device identity and dGPU probes -->
+<!-- translation-source-sha256: 626e9e27ef591b0f394d7d951c07416848a10794d48a1f0b7f2f4ea3fd92c239 ## Hygon full-GPU driver libraries -->
+<!-- translation-source-sha256: 45e159980f43519e0abbff2fb0d9651a4e73ef52267f717ca5a35c657ce152aa ## Hygon Z100 / K100_AI / BW dGPU -->
+<!-- translation-source-sha256: 6037cb1d3ca2a2e1984c6b202b94560579176161806512ea60a6bf1259ac4762 ## GPU Models and Architectures -->

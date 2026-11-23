@@ -164,6 +164,40 @@ kubectl -n <namespace> logs ds/gpuworks-agent
 
 After the fix, confirm the node appears on the Nodes page and is online. When none of this matches, keep the Events of `describe pod` and the agent log, and see “Still Unresolved?” at the end of this page.
 
+## Slurm Node Does Not Join or Does Not Come Online
+
+**Symptom**: an entry connected from a Slurm cluster (an on-premises cluster, or an E-HPC cluster under a cloud account) has no node on the Nodes page for a long time; on the External Platforms page the cluster's status is “Not connected yet”, and after 10 minutes “Not connected for long”;
+or the cluster row says “GPU nodes N, joined M” with M below N and “GPU nodes without an agent” lists nodes with a reason (“never joined” or “joined, agent offline”); or a node appeared but is stopped from scheduling, or instances queue and do not start. For the connect steps and settings see [Connect a Slurm Cluster](connect-slurm-nodes.md); this section points from the symptom to the right place without repeating them.
+When a node has appeared and is only stuck on “Connecting” or keeps going offline, read “Node Stays Connecting or Does Not Come Online” first.
+
+**How to confirm**: first check on the Slurm manager node that the health check is in effect, then look at the check script and its log on a GPU node that did not join. On the External Platforms page, “Troubleshoot” beside the cluster's status gives the same commands and the common causes (only once it is “Not connected for long”). `<script dir>` defaults to `/opt/gpuworks-slurm` and `<install dir>` to `/var/lib/gpuworks`:
+
+```bash
+# Slurm manager node: is the health check slurmctld runs our check.sh
+scontrol show config | grep -i HealthCheck
+# a GPU node: is the check script there, and the latest install log
+ls -l <script dir>/check.sh
+tail -n 50 <install dir>/slurm-check.log
+```
+
+| Symptom | What to look at | What to do |
+|---|---|---|
+| The connect command just finished and no node has appeared | slurmd runs the check script every health check interval (300 seconds by default), and before installing a node waits a random time of up to half an interval, so by default up to about 7.5 minutes; after `reconfigure` an immediate run is not guaranteed | Wait one and a half intervals; if there is still nothing, go through the rows below |
+| `HealthCheckProgram` in `scontrol show config` is not `<script dir>/check.sh` | The connect command asks slurmctld again at the end and finishes “partial”, printing the program it actually runs; this happens when `HealthCheckProgram` is set in a file that `slurm.conf` `Include`s, or the file was edited and not reloaded yet | Change that line in the included file (the command cannot edit an included file), then `scontrol reconfigure`; when unsure what it would do, run the check command (`-s -- --check`) first, see [Check First, Then Apply](connect-slurm-nodes.md#先检查再应用) |
+| The cluster is not configless and the node does not see the new `slurm.conf` | Every node keeps its own `slurm.conf`, and `scontrol reconfigure` only makes slurmd re-read the one on its own disk; the connect command (and the check) says “not configless” | Distribute the updated `slurm.conf` to the compute nodes the way you usually do |
+| `check.sh` is missing on the node (`ls` says no such file), or `slurm-check.log` does not exist | The script directory is not on shared storage and was not copied to this node (the copy failed, the node joined the cluster later, `sinfo` did not list it); in the connect command's output, `FAILED (unreachable / copy / verify / time_cap / unsafe)` marks the nodes whose copy failed (`unsafe`: another account could change the script directory on that node; make it root's and not writable by group or others as the output says, then run it again) | Put the script directory on shared storage, or copy `check.sh` (0755), `token` (0600), and `chained` where there is one to the same path by hand; run the connect command again after scaling out; an E-HPC script directory is on the shared NAS, so this usually does not happen |
+| `slurm-check.log` says `cannot read the enrollment token` | The token file is on root-restricted shared storage (root squash) and root on the node cannot read it | Run the connect command again, or copy `token` to this node's local disk with mode 0600 |
+| The log shows curl failing, or downloading `install.sh` failing | The node cannot reach the entry's management node address (the agent connects out and downloads the agent from the same address; the node's own DNS must resolve it) | Fix the network from the node to the management node; the address cannot be changed after the entry is created, so delete the entry and recreate it to change it; for the general connectivity check see “Node Stays Connecting” |
+| The entry's detail (or Troubleshoot) says "The last check found hosts that cannot reach …" or "The setup has run, but no node has contacted the server since" | The check and Check and apply ask `<address>/healthz` with `curl` from the Slurm manager node and each GPU node and give the reason per host (the name does not resolve, the connection is refused or has no route, it timed out, a TLS error); this is especially common when the address is the temporary public address of `gpuworks expose` (`*.trycloudflare.com`): it changes when the connector is rebuilt and often cannot be reached from the nodes' network | Use an address every compute node can reach that is stable (the address cannot be changed after creation: delete the entry and create it again), then Check and apply; the reason in the detail is the server's reading, see [Connect a Slurm Cluster](connect-slurm-nodes.md) |
+| The node has no log of installing an agent, and the entry reads “Revoked” on the External Platforms page | Before installing, the check script asks the server whether the token is still valid, and installs nothing for a revoked one (agents already installed keep running) | Nothing to do if that is intended; to keep connecting new nodes, create the entry again |
+| The log or the agent reports a refused registration: `node_taken`, `unknown_token`, `other_cluster` | `node_taken`: another entry of the same Slurm cluster held this node name in the last 15 minutes; `unknown_token`: the token is revoked or unknown; `other_cluster`: the token belongs to another Slurm cluster (the first node to register binds the token to the cluster's `ClusterName`) | For `node_taken`, wait until the other entry's node has been offline for more than 15 minutes, or delete the duplicate entry; for the others create the entry again and run the connect command again |
+| The node has no NVIDIA GPU (a node of a CPU queue) | On a node without an NVIDIA GPU the check script does nothing, does not register, and the node is not counted among “GPU nodes” | Not a fault; only nodes with an NVIDIA GPU become compute nodes |
+| The node is drained or down in Slurm and the check does not run on it (the cluster row shows its Slurm state, `drained` or `down`) | On the Slurm manager node, `scontrol show node <node>` shows `State` and `Reason`; a `Reason` of `gres/gpu count reported lower than configured` means `gres.conf` lacks a gpu line for this node | Remove the cause and `scontrol update nodename=<node> state=resume`; for a missing `gres.conf` line, add one on the Slurm manager node, `scontrol reconfigure`, then resume (for an E-HPC cluster “Check and apply” handles it together: it adds the line and resumes the nodes held back); for a down node check slurmd first |
+| The node is online but stopped from scheduling (reason `slurm_node_unavailable`), or a deployment stays queued | The node detail's runtime row gives Slurm's own reason and the manual recovery steps, whose commands can be copied | Follow the steps there; the platform lifts the stop by itself once Slurm recovers, and a stop set by an operator is not touched, see [Connect a Slurm Cluster](connect-slurm-nodes.md#运行时能看到什么) |
+| “Check and apply” is disabled, or says it cannot be done | Hover for the reason (`operation_blocked`): not made from a cloud account's cluster, the account was deleted, the driver cannot run commands on the Slurm manager node, the account's cluster listing does not have it, the cluster listing is still being read or failed, the cluster is not Slurm, or the token is revoked | Act on the reason; the cloud account's RAM permissions need `ehpc:ListClusters`, `ehpc:GetCluster`, and the Cloud Assistant ones, see [Rent Cloud GPUs · Alibaba Cloud](rent-cloud-gpus.md#阿里云); the connect command on the Slurm manager node also works |
+
+Once fixed, confirm the node appears on the Compute Nodes page and is online. If none of this matches, keep the connect command's output on the Slurm manager node, `scontrol show config | grep -i HealthCheck`, and `slurm-check.log` on the node, and see “Still Unresolved?” at the end of this page.
+
 ## Automatic Recovery After a Node Disconnects
 
 **Symptoms**: A node changes from “Online” to “Offline”, and an “Out-of-band recovery” card appears in its details.
@@ -538,14 +572,19 @@ if the vendor tool just failed to return the inventory, asking it for processes 
 The platform recognizes its own instances by each card's hardware identity. An instance started by an older version, whose desired state records only device indexes,
 gets its identities filled in by a migration when the server is upgraded, and the agent also maps those indexes to cards through the latest probe, so it still counts as the platform's own.
 
-**A dGPU deployment with a memory limit can share the card with those processes, with consent**: when "Allow partitions beside processes outside the platform" (`share_with_foreign`, off by default) is on in the node's placement policy, automatic placement may use the card,
-and always tries cards without such processes first (on the node and across nodes); with it off, only picking the card yourself (in the deploy form, or `placement.gpus` in the request) puts a deployment there.
-With the switch off, automatic placement is refused with `held_outside_platform_not_allowed`, and the UI names the switch. The switch is under "Placement policy" on the node detail's overview;
-when the node has no ready partition backend or its agent is older, the switch says it has no effect yet. Switching it off stops no running instance, but re-placement (a restart, a failure replacement, scaling) follows the new setting:
+**For the card to take the platform's deployments you must consent, in one of two ways**:
+
+- **Enable scheduling on the card** (the "Scheduling" entry in the [previous section](#enabling-or-disabling-scheduling-on-a-card-by-hand)): automatic placement may then use the card, and always tries cards without such processes first (on the node and across nodes).
+  Enabling scheduling is your explicit decision about this card, and the platform no longer guards it for you: a whole-card deployment, a card whose outside use is unknown and a node whose agent is older are all placed on.
+  With an older agent, once a platform instance is on the card the agent stops reporting the outside processes that were already there, so the card reads as free and its memory may be handed out twice; upgrade the agent before enabling.
+- **Pick the card yourself when deploying** (in the deploy form, or `placement.gpus` in the request): this admits only a dGPU deployment with a memory limit, and only when every condition below holds.
+
+With neither, automatic placement is refused with `held_outside_platform_not_allowed`, which carries the node and the cards, and the UI points at "Enable scheduling" on those cards.
+When outside processes take a card after a replica was placed there and nobody enabled the card, running instances are unaffected, but re-placement (a restart, a failure replacement, scaling) is refused:
 a rolling restart waits rather than drop a replica, and a replacement after a crash goes pending. Sharing a card isolates memory only; compute and bandwidth are shared with those processes.
 A deployment is admitted by the memory left: the card's total, less what the processes hold,
 less the headroom kept beside them (5% of the card, at least 4 GiB), less what the platform's instances already claim, must cover the deployment's memory limit plus the partition overhead.
-When it does not fit, the refusal (`no_fit`) lists what the processes hold and the headroom, and in the deploy form the card can be picked only for such a deployment. The card is still not shared,
+When it does not fit, the refusal (`no_fit`) lists what the processes hold and the headroom, and in the deploy form the card can be picked only for such a deployment. A card without scheduling enabled is still not shared, even when picked,
 and is refused as “In use outside the platform”, for: a whole-card deployment; a process the vendor tool gives no memory figure for, or a card Kubernetes gave to another pod
 (what such use may grow to is not known); and a node whose agent is older—sharing needs an agent that, once a platform instance is on the card, keeps reporting the outside processes that were already there
 (each of the platform's engines keeps one process on the card, so processes beyond the number of platform instances there are foreign, including a workload restarted under a new PID or a job started beside ours; a process that exits still has its memory held back until 3 free readings in a row) until every platform instance there sleeps or has left and the card is examined in full again, and keeps that record in its state directory across restarts; an older agent drops them once the first instance starts, and the card would read as free.
@@ -992,7 +1031,7 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 
 | Reason code | Meaning |
 |---|---|
-| `no_fit` | Fixed startup requirement per card > available GPU memory; parameters include `required_gib`, `available_gib`, `tp`, and `gpu_memory_utilization`, plus `foreign_gib` (what outside processes hold) and `foreign_headroom_gib` (the headroom kept beside them) on a card shared with processes outside the platform |
+| `no_fit` | Fixed startup requirement per card > available GPU memory; parameters include `required_gib`, `available_gib`, `tp`, and `gpu_memory_utilization`, plus `foreign_gib` (what outside processes hold) and `foreign_headroom_gib` (the headroom kept beside them; absent when the deployment policy keeps none, and adjusted under Settings › Nodes & deployments › Deployment) on a card shared with processes outside the platform |
 | `insufficient_empty_gpus` / `insufficient_shared_gpus` | Not enough idle whole cards / shareable cards |
 | `pinned_gpus_unavailable` | The cards a manually placed PD instance is pinned to are held by other deployments; the parameters give `node`, `gpus` (the pinned card indexes), and `holders` (the deployments holding them). The instance does not switch to other free cards on the node but waits for the pinned cards: stop or move the deployments holding them, or switch this deployment to automatic placement (`PUT /deployments/{id}/placement-mode`) so the platform uses free cards. When a pinned card is held outside the platform, is not healthy, or is free but still does not fit, the corresponding reason code applies |
 | `waiting_for_yield` | The replica fits once deployments sharing its cards by yield policy give them up, and waits for them; the parameters give `node`, `holders` (each holding deployment with `at_once`, or `idle_sec` and for yield-on-a-turn `max_serve_sec`: the terms it gives way to this deployment on) and `instances`. It resolves by itself when the holders sleep; see [How a New Deployment Gets onto a Shared Card](scheduling-center.md#新部署怎样放到共用的卡上). A holder with never yield is never asked to give way |
@@ -1004,12 +1043,13 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 | `no_owned_gpu` | The node has no cards available for its own use: it has none, or all are passed through to VMs, lack an available vendor driver, or are held by other drivers |
 | `gpus_held_outside_platform` | The cards themselves are healthy, but all usable cards (the named ones, when the request names cards) are occupied by processes outside the platform, and this deployment cannot share them: it takes whole cards, the outside processes' memory is unknown, or the node's agent is older |
 | `held_outside_platform_sleep` | Only cards shared with processes outside the platform could take this memory-limited deployment, but it sleeps: while those processes run, it could not be woken on that card once asleep. Fix: turn off sleep for this deployment, or pick another card |
-| `held_outside_platform_not_allowed` | Cards that could take this memory-limited deployment are used by processes outside the platform, and the node's placement policy does not allow partitions beside them; params `setting` (the switch's key), `gpus`, `count`, `node`. Also reported when the node has a clean card that is busy or too small. Fix: turn the switch on in the node's placement policy, or pick the card yourself |
+| `held_outside_platform_not_allowed` | Cards that could take this memory-limited deployment are used by processes outside the platform, and neither is scheduling enabled on those cards nor did this deployment pick them; params `gpus`, `count`, `node`. Also reported when the node has a clean card that is busy or too small. Fix: enable scheduling on those cards in the node's GPU table, or pick the card yourself |
 | `foreign_shared_gpus_used` | A plan note (not a refusal): `count` of the chosen cards are shared with processes outside the platform (up to `foreign_gib` GiB), because no clean card could take the deployment |
 | `tp_head_count_not_divisible` | The attention head count is not divisible by TP |
 | `sleep_residue_blocks_startup` | Residual GPU memory from sleeping instances blocks startup |
 | `engine_ports_exhausted` | The node's engine port range is exhausted |
 | `insufficient_disk` / `insufficient_runtime_disk` | Insufficient space on the weights disk / runtime disk |
+| `insufficient_managed_dir_disk` | The disk the node keeps managed directories on cannot hold the ceilings the template's `dirs` declare plus the disk reserve (and the weights and image when they share it); the parameters give the needed, available, declared and reserved bytes and the path; see [Managed Writable Directories](../reference/inference-catalog-spec.md#dirs-managed-writable-directories) |
 | `RUNTIME_UNAVAILABLE` / `serving_unavailable` | The node has no container runtime / no network capable of carrying serving traffic |
 | `image_source_forbidden` | The pull source rules applicable to the node leave no source from which to pull the image (parameters `node` and `image`); see [Image Pull Failures](#镜像拉取失败) |
 | `partition_unavailable` | A dGPU backend is required, but none is ready on the node; see the dGPU section |
@@ -1070,12 +1110,32 @@ The agent waits for the timed-out `run` to return and removes the container it c
 For a multi-node follower, the corresponding message is `headless worker readiness timed out`. If loading a large model, compiling kernels, or capturing CUDA graphs is slow, first check whether the logs show continued progress. If progress is normal, increase the startup health check budget:
 
 - Cluster default: **1800 seconds**. Change it under **Settings → Nodes & deployments → Deployments**.
-- Individual deployment: set `start_timeout_sec` under **Runtime environment → Start timeout** in the deployment form, in the range **60–86400 seconds**. Leave it blank for an automatic budget using the cluster default as a floor.
+- Inference template: a spec states `start_timeout_sec` (also 60–86400 seconds) to replace the cluster default, for a recipe with a long first start; see [Inference Catalog Syntax](../reference/inference-catalog-spec.md).
+- Individual deployment: set `start_timeout_sec` under **Runtime environment → Start timeout** in the deployment form, in the range **60–86400 seconds**; it replaces all of the above. Leave it blank for an automatic budget; the field's placeholder shows the value that will be used.
+
+For the order of the four (cluster default → template → raised to the engine deadline → deployment), see [Startup Wait Limit](../reference/deployment-launch-sources.md#启动等待上限).
 
 The budget applies while waiting for health checks after instance startup. Its value is determined when the instance is created; changes affect only instances started afterward.
 Exceeding the budget fails the startup attempt and triggers recreation according to the rules below.
 
+**Start stalled: `engine start stalled`**
 
+While it waits for the health check of a container it has just created, the agent observes three kinds of signal once a minute: the last lines of the container's output, memory in use and utilization of the cards the instance is on, and the CPU time, bytes read and written, page faults and set of the container's processes (without the process that traces the others, such as udocker's PRoot). When all three can be observed and none has changed for **20 minutes in a row**, the agent no longer waits for the start timeout: it fails the attempt with `ENGINE_START_STALLED` and the attempt is recreated by the retry rules. The reason says how long each signal has been flat and what state the processes are in, with the last lines of the output.
+
+No stall is declared in these cases, and the start timeout remains the limit:
+
+- **A signal cannot be observed**: an instance with no card; cards whose metrics cannot be read, lack memory or utilization, or whose memory is the host's pool (unified memory); runtimes that cannot name the container's processes (nerdctl, kube); processes whose read and write counters cannot be read (an agent that is not root while the container's processes are, or a kernel without task I/O accounting). So only single-node instances on docker and udocker are declared stalled.
+- **It may be waiting for someone else**: the ranks of a multi-node deployment; any time while another instance on the same node is being started or stopped.
+- **It is not a new start**: a container adopted after an agent restart, and an engine that was ready once and is recovering.
+- **Too few observations**: a verdict needs at least 10 observations in a row that found nothing moving, none more than 3 minutes after the one before; a longer gap starts the count over.
+- **It still advances, only extremely slowly**: for example, when udocker's PRoot is saturated by system calls the engine still prints a line every few minutes, which is not a stall. The start timeout's reason then carries the process state, for example `processes: 4 in tracing stop (…); tracer proot-arm64 running at 99% of a core`, to judge by.
+- On a card shared with another instance the figures are the whole card's, so that instance's activity reads as change.
+
+The quiet phases of a valid start (loading weights, compiling or capturing a graph) each change at least one of the signals and are not taken for a stall.
+
+**The engine reports that it gave up: `ENGINE_START_ABORTED`**
+
+When an SGLang scheduler process raises, it prints `Scheduler hit an exception` and has the main process end the whole process tree (`SIGQUIT received … one child failed`). Normally the container exits with it; when the main process does not exit, the HTTP process keeps answering the health check as not ready. The agent checks the output of a newly created container once a minute, and when it sees such output twice in a row while the container is still running it fails the attempt with `ENGINE_START_ABORTED`, with the exception the process raised. This applies on every runtime, to SGLang only, and to newly created containers only.
 
 Instance details show the **startup wait limit** separately from the **rough startup estimate**. For managed vLLM, an explicit final `VLLM_ENGINE_READY_TIMEOUT_S` receives 30 extra seconds for probing under the automatic policy, capped at 86400 seconds. When the variable is neither explicitly set nor removed, the platform coordinates the inner wait budget. Manual commands and replaced entrypoints do not have their internal timeout inferred. An explicit deployment budget takes priority even when shorter than the engine deadline; the page reports the conflict. Probe heartbeats do not establish model-loading progress.
 
@@ -1398,7 +1458,67 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 5. For connection issues, include the result of `GET /api/v1/agent/rejects`, the exit code of `gpuworks-agent smoke`, the deployment request body, and the network topology (whether a reverse proxy / NAT is involved).
    Remove API keys, node tokens, and other credentials before sharing.
 
-<!-- translation-source-sha256: e3a3639101dbedcb3c705550cee2a7b45010a85c0591b801874f9ac1ee4d361e -->
+<!-- translation-source-sha256: 2895f1673de6940c226c5e3e97f1bd1bffeae4dc49ccbda79318e190fe52bfc4 # Troubleshooting Guide: Find the Cause by Symptom -->
+<!-- translation-source-sha256: 18d34156511d2cdb705c314007cf3675d2a9a9f41845a19c690c03f9028710c6 ## Where to Look First -->
+<!-- translation-source-sha256: 347b155035030c722ba005d39115f2ff028b24180aa06ebfa0b27f17976dcf65 ## Scope and Evidence of Connectivity Checks -->
+<!-- translation-source-sha256: 9114e24eb31580f67f9cf94305e5bbe6ac5d71322a090b3819a9e9ad46ebbc7e ### Node Address and Session -->
+<!-- translation-source-sha256: 184fb2451dd13860d1b0ea1e0cee5a962890feac02f6b68f290dde06f1d8f8d9 ### Streaming Requests and File Transfers -->
+<!-- translation-source-sha256: 3bc7c7048ed30ac57def9759bfcf0451f1fe02b8303d0cee71be65c485381d42 ## Node Stays Connecting or Does Not Come Online -->
+<!-- translation-source-sha256: 9bbfc75c9e814806ed623222d9fe20491062362cc3754a3a6db0bf2016ccde0e ## Kubernetes Node Does Not Join or Does Not Come Online -->
+<!-- translation-source-sha256: 5063b7bd23f4b8a1300866f0a58f968b44a51dc23d1a3535012132ec037571e2 ## Slurm Node Does Not Join or Does Not Come Online -->
+<!-- translation-source-sha256: fc8263c67b6c2225a36d30fbd133f1a560cc7ba87dbb0da987cb34f48aef0e05 ## Automatic Recovery After a Node Disconnects -->
+<!-- translation-source-sha256: f5d0d9e846c70e500b3966eb47977458ce0749b0d0b7373d0f73edb28941459f ### Check Recovery Progress -->
+<!-- translation-source-sha256: eff0f8cdc1fc6886c10dc53cd6c1f66d5c3447d6318015a3a7fa450ff2a50ed1 ### Reconnect Manually -->
+<!-- translation-source-sha256: 64e3842de1709fe48ffaf23670317d1da0b979ce090588bb8acef71a5e0de5b2 ### Resolve the Last Error -->
+<!-- translation-source-sha256: 108381a2d432f34b03b95ee5b8f83943512a95ae31ab0880187e387eee3f2e4e ### The Cloud Platform Changed the Connection Address -->
+<!-- translation-source-sha256: 4cb2a31ae8190359d18ee9d2c1bc63060937865e41802aa7e28d3140166e74cc ## GPU Not Detected or Vendor Tool Did Not Answer -->
+<!-- translation-source-sha256: 01d3dc422ad78b78fae551b18c06a077ef09938261b3e75bac1bc11c05e22052 ### GPU Count Is 0: Check Tools and Drivers First -->
+<!-- translation-source-sha256: a53303c45629885919cc151f74fd4bb036c0e159c65ca4ef4d3aadff3c10def4 ### Vendor Tool Did Not Answer or Readings Are Stale -->
+<!-- translation-source-sha256: c40739d95375b5423c001d772cdeb5770f2f8c11f507b388a3810a77b6d18f98 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
+<!-- translation-source-sha256: 7ebf5c9174ef8583f382fdc9479446b523c3851af93fa26195569e89ad2a8a6c ### Host Sees the Card but Container Does Not -->
+<!-- translation-source-sha256: c82ecdd35a71817d12d7d211f000826eb7579542a79020dc17542ddaf09e7e33 ### Card Is Passed Through, Has an Unavailable Vendor Driver, or Is Held by Another Driver -->
+<!-- translation-source-sha256: 2488452434871c842f2ca3751373431a71deb21ec374a782d5ee32a22526ec05 ### Card Health Checks -->
+<!-- translation-source-sha256: f21b0e1066763e69c4b7a21b31d457963df4ad672a72d602f692c25d3260ec54 ### Enabling or Disabling Scheduling on a Card by Hand -->
+<!-- translation-source-sha256: ea953d23612e21c2dd6138b94e0c8e87f6b306c392842579fed602afacdcca64 ### Card Is in Use by Processes Outside the Platform -->
+<!-- translation-source-sha256: 13f5bcd92b822ca98eee304c3b8abb770dc00adaaf99922bfd175f416305b74f ### Diagnosis Finds an Unrecognized Accelerator -->
+<!-- translation-source-sha256: 4e4fcee6f19649faadd27b574a6029b4853563184f3943b86666f69048c0c995 ### Read the Diagnostic Report -->
+<!-- translation-source-sha256: 13b97b8ae33ac755d846e903ddc47768528d2a56aff80d40105d56844145d8a0 ## Accelerator Health States Such as “Reset Pending” and “Memory Fault” -->
+<!-- translation-source-sha256: ae1e7ae65061f59b3ccd96ad07ff82746825c0323d39a19b7259a60f1bb9a0dd ## Runtime Initialization Failures and Filesystems on Container Nodes -->
+<!-- translation-source-sha256: c39f990bfae3446ae07db51c1aa7e253e2cc65d35133caafa6bb63b3626f571a ### Identify the Affected Path First -->
+<!-- translation-source-sha256: 0ccb8c8d028b71eee54152777e38affca320afe31e9df7f88a7295123f3d6d28 ### Resolve the Specific Error -->
+<!-- translation-source-sha256: e48c7898544c0d6ac9049c3e73987c9e14f0830c6fd56ca8c96357d7acfe396e ### Confirm Recovery -->
+<!-- translation-source-sha256: 2d45fe0afab90ede98ea397e1ac953c12d4089f2481863616597cb05278e1d8c ## Nodes Without Docker (runveil) -->
+<!-- translation-source-sha256: 00fc38d618e1a69522bbd7408e10c3b46e5e7a4b20bcf5fbe9918a4eb0fd0efb ## Containers from Several gpuworks Installations on One Machine -->
+<!-- translation-source-sha256: 42fed8d49a7803ff38e5219e59e18fbd01e2d979874ce46b0f29cd76d6b78913 ## Model Downloads Stall, Fail, or Leave Incomplete Directories -->
+<!-- translation-source-sha256: 178536686b1efd8668c7e8d46049e9e86b9e70f96c29fb441228f7b2442ca5ff ### Check Completeness First -->
+<!-- translation-source-sha256: 5e36b7ae1509b4a6f2cc93a9978750fa40997e3697950a227a86cab9991b750b ### Choose a Resolution Based on the Error -->
+<!-- translation-source-sha256: b97e97ab10808d30ba4bc280f167cd9bb320a6be2a37f6b73e16e14d34e70152 ### Long Downloads: Check Source Switching and Resume Progress -->
+<!-- translation-source-sha256: 15199cdc0f07486d121b220a634cb7cbd7198b8935c85f1396a0eca8440eb136 ### Retry After the Fix and Confirm the Result -->
+<!-- translation-source-sha256: e0dfe8a8bfbb8a0f359c56d406e3618b4b7ea94111dbc7526470cc3e9f9a6848 ## Image Pull Failures -->
+<!-- translation-source-sha256: 99d6b5bf92e4ecb66476e5edc57763af51fdd33cdc42dca43de41335436208ad ### Identify the Failed Source First -->
+<!-- translation-source-sha256: 245924bb2ff899d48beaaf702668354fb4f077efeb4f3b231a540766744fb44f ### Sources Are Forbidden, or Retry After Changing Settings -->
+<!-- translation-source-sha256: 2e761edaeef85606c46762d1dc9680a3b996f61c30b4ae0b42ecf5b838256459 ### Why Candidates Switch and When Pulls Are Considered Stalled -->
+<!-- translation-source-sha256: 1032ac3a3086dc0bdfab0834acfa339935693f6e5b97faef8234bf02748ec5f1 ### Registry Rate Limits or Refused Connections -->
+<!-- translation-source-sha256: 28cfb7773daaae60e9e0285d967cb43b45bf53b7839887598260df0fb59f32ed ### Additional Checks for Digest References -->
+<!-- translation-source-sha256: 369d1b7a2de51ba0921773d564823cf0de7f4659fd4fbb425c0a437f65045740 ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
+<!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
+<!-- translation-source-sha256: 71da95ca5ab9db8518ad2524787a82835f8ca14f9d5ce4d4724e240444103463 ### Find the Cause of This Failure -->
+<!-- translation-source-sha256: 2767b9a17fd44ed4e114c17cf95320e87486bc057a517077bf2be5a2b2a58bfc ### Insufficient GPU Memory or an Incorrect Startup Command -->
+<!-- translation-source-sha256: 997e7d37727b8d96961e5e818c735cfe06381a710658b695f0630ae6ebee3dab ### Distinguish the Two Startup Timeouts -->
+<!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
+<!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->
+<!-- translation-source-sha256: add832ec4ab268d576c36b2fc99eba23a41a9ba25040cceb7b68ff0583f0f8ab ### Retry After Fixing the Cause -->
+<!-- translation-source-sha256: b3621e999c44b86976534c6f5899fa03638f2c06386f8221e5a7d60e2d360e79 ## Gateway Returns 401, 404, or 503 -->
+<!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
+<!-- translation-source-sha256: 0e3041f49383f6df9bdad9e0f779abe9dad3c8fc082a5d108e8da5e178c515bc ## Sleep / Wake Failure -->
+<!-- translation-source-sha256: 6bed70deff3f0668d6c10fbbf64777d85d384d8c080f53cef873e0f3e0a97a34 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
+<!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
+<!-- translation-source-sha256: b644afbe4321ae8504f06b77eb0b2273d535abb9bbc789682d32390b91efa3bb ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
+<!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
+<!-- translation-source-sha256: 81e18958b5bcfae45dda667e516faaf018d2cb221db969636794a3ff6ac384e8 ## An Operation Reports "The Server Host's Disk Is Full" -->
+<!-- translation-source-sha256: b0834e1bb1b00d344ab133dd87553f7399555d48589d4f1005833f1b338f7d74 ## Forgotten Admin Password -->
+<!-- translation-source-sha256: f4b47ea39818df555b3ee04f7a85d5e309192d2eecfa178b7ad752825562c00e ## When You Cannot Log In On Site: Debug Collection and Collecting Diagnostics -->
+<!-- translation-source-sha256: 702e2f608eecf6ecf6d04476d009d11a8cce41793fea5d7fcf3d4f71c14ee034 ## Still Unresolved? -->
+<!-- translation-localized-code-block: 5a54acf993d1267a588edaed6adb42fabe4eaa22a37d698098643916823bb39b 63b848b372a289196a7de991833e1e2e7e410a903f69538cc9e20e3119d7859f -->
 <!-- translation-localized-code-block: d383eda0730826d3b7660b307742a2629bc299ddf17052b3a12ca3f2358f47be fe0a439b8f0aa7b27bd972caa05b4ff538ca3852b599385b66339dd84b84cb6f Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
 <!-- translation-localized-code-block: d7bedf2c39d1189b0b6bb93c618159d59d4e9db4f959892452d1c1dfdc925b9c 41cbdf89196804621a51df585f2a864cf675566f5c55b422bcfe55a4622cc6a1 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
-<!-- translation-localized-code-block: ecd053199ed2d70bfd9cfa13dbb9bfda98198039c7d10b385f1bef0f8196c8b0 6a3d1a90332170571fd2968b9aeeb4d65a94fcdc3c5c3e21339d8d32a6107895 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->

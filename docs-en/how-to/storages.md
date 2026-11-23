@@ -15,7 +15,9 @@ Storage paths and cache directories can be any absolute path; they do not need t
 
 A new platform installation includes local storage named `default`, with `/opt/gpuworks/models` as its default directory. You can rename it, change its path, or delete it.
 
-To add other local storage or a **Mounted shared directory**, choose the corresponding type under **Storage → Add storage**, then enter the directory and applicable nodes. You can save local storage directly. For a **Mounted shared directory**, first click **Trial mount**, confirm that the directory is readable and the trial succeeds, and then save. After saving, check availability on the nodes. You maintain mounts for pre-mounted directories; the agent neither mounts nor unmounts them.
+A local storage is managed as one copy per node. When a node checks a local storage it also looks at the filesystem its directory is on: on a shared filesystem (NFS, CIFS, FUSE, Ceph, Lustre, GPFS, BeeGFS), such as an Alibaba Cloud E-HPC node's `/opt` on the cluster's NAS, several nodes read and write the same files, and deleting a model on one node deletes it for all. The storage list shows an orange exclamation mark beside the storage's name, whose hover text says on how many nodes this was found and suggests adding it as NFS or a shared directory; on the **Nodes** tab of the storage details those nodes carry the same mark beside their names, whose hover text gives the filesystem type (such as `nfs4`). The storage stays usable; move the directory to a local disk, or register the shared storage as a **Mounted shared directory** instead, and the mark goes away.
+
+To add other local storage or a **Mounted shared directory**, choose the corresponding type under **Storage → Add storage**, then enter the directory and applicable nodes. You can save local storage directly. For a **Mounted shared directory**, first click **Trial mount**, confirm that the directory is readable and the trial succeeds, and then save. After saving, check availability on the nodes. You maintain mounts for pre-mounted directories; the agent neither mounts nor unmounts them. When the directory itself does not exist yet (a new models directory on a cluster's NAS, for example), the trial mount judges its nearest existing parent, which must be on the share (a mount point, or on a network or FUSE filesystem), and the agent creates the directory once the storage is in use; a parent on the local disk means the share is not mounted, so the trial fails and nothing is created, keeping models off the local disk.
 
 Local storage requires a directory. **NFS with local cache** uses `/opt/gpuworks/cache/<storage-name>` when no cache directory is specified. When a non-root agent first connects, the default local storage records a `models` path under its writable state directory for that agent. You can view and change this path in the storage details and edit page; it is not automatically overwritten afterward. If a node reports that its directory is unavailable, set a directory for that node under the storage's **Applies to** settings. You can also override individual nodes when all nodes are selected. Directories do not change with the agent's installation location, and upgrades from older versions retain the locations previously used by each node. See [ADR 0034](../adr/0034-model-files-belong-to-storages.md) for the design.
 
@@ -213,8 +215,33 @@ Images are not stored in storage; they reside in each node's container runtime. 
 
 - **NFS disconnection**: with a hard mount, instances that have finished loading weights can usually continue serving. Restarts and L2 wake-ups must read the weights again and may block or fail.
   Use **NFS with local cache** for deployments that must not depend on NFS.
+- **Recovery from an unresponsive NFS**: when a storage shows **Not responding** on a node, its detail states since when nothing answered and what the agent will do.
+  Once the NFS server answers again, the blocked call returns and the storage becomes available at the next check (every 30 seconds).
+  A storage that is only slow (every call returns, just later than its time limit) is never unmounted; it is retried and shown as answering too slowly.
+  When one single call has been blocked for 3 minutes, an NFS that the agent mounted itself is forced off (`umount -f -l`) and mounted again, and at most once every 3 minutes after that; there is no need to log in to the node or restart the agent. If the mount is already gone (someone unmounted it by hand, for example) while calls are still blocked, the agent gives those calls up and mounts it again.
+  In the following cases the agent only reports the reason and does not unmount:
+  - Something on the node uses the storage: an instance in any state (running, sleeping, starting, stopping), or a download, copy or peer transfer in progress; while the agent does not yet know which instances the node has, the storage also counts as in use. It is remounted automatically once they are stopped or removed.
+  - An NFS with **Use existing mount** selected, an **already mounted shared directory**, or a directory that holds something other than the export the agent recorded (including a second mount stacked on it): remount it on the node yourself.
+  - Another filesystem is mounted below the directory: a forced unmount would detach it too, so unmount what is below it on the node first.
+  - The same NFS server backs another mount on this node that still answers or is in use: a forced unmount could interrupt that one. The agent acts only when all of its mounts of that server on the node are stuck and unused; otherwise remount by hand on the node when the other mount can be interrupted.
+  - 8 calls the agent gave up are still blocked: it stops forcing the mount off; fix the NFS server or the mount, then restart the agent.
+  When the remount after a forced unmount fails, the storage shows as failed (server unreachable) and the mount is retried at every check; no task writes to the directory until it is available again.
 - **Pre-start check**: before creating a container, the agent checks whether the model directory exists, with a 2-second time limit. If it does not exist, startup fails with `MODEL_PATH_UNAVAILABLE`;
   the engine is not started against an empty directory.
 - **The node model root directory** is now part of local storage. To switch disks, change the local storage path or add new local storage; it is no longer configured separately on the node.
 
-<!-- translation-source-sha256: e63c3268befa5c72eafecd1f7845faafc4511d8778f5c1fa7e372325fda0360c -->
+<!-- translation-source-sha256: 1883433ec089697a91004ce376497f3dd0e72d84e8ea90c1f08ab28ade8eae4f # Use Storage: Local Directories, NFS, and NFS With Local Cache -->
+<!-- translation-source-sha256: fc23ce8d5ed5237ef124f6a79ac0b504212441ae51b970ef1773fc64310cd0b5 ## Add NFS Storage -->
+<!-- translation-source-sha256: a9160f16b80a6cd23e0c4d59a8eab9ddfe4359f66dab1dcebbf3aef550121cf8 ## Import an Existing Model Library -->
+<!-- translation-source-sha256: 7e84339928f088068ae3629724f458d8778d821c3f1c7409d1d1a427cbb074a3 ### Recognized Formats, Task Types, and Import Boundaries -->
+<!-- translation-source-sha256: a9f079a18e435b3829016e5e8c8c9e0a8c84c3bf1552a3b85e873faf5cb21292 ## Select Storage for a Deployment -->
+<!-- translation-source-sha256: 12bb1058baa0d3c059106e6ff88c482bad9028731c48b69c84468659d3a0ee3a ## Cache Preparation Progress and Recovery -->
+<!-- translation-source-sha256: 909252492f04d3118241be3ee819cdc3a29af2619b174487acdc50e2c566188a ## Local Cache Capacity -->
+<!-- translation-source-sha256: aba9dda870dc72a92ac608e0c56da619cc6cbb1ba58eaef8972667c05c4439d8 ### Default Policy and Node Overrides -->
+<!-- translation-source-sha256: 623e8a75be70bed0d5395b9ea522d403d4af276f1b06268b4d79a49668ec57f6 ### Check Cleanup Results and Clear Caches -->
+<!-- translation-source-sha256: 94c806eb85f89ec547337ae698db3966a0c99b019e86c9b390d39378cacf6578 ### Handle Blocked Cleanup and Pending Deletion Confirmation -->
+<!-- translation-source-sha256: aa036bbcf4a4d1dd93dc3ea4bd6ea917ced3d932796d67410f256a41af72b0d8 ## Switch Between NFS and NFS with Local Cache -->
+<!-- translation-source-sha256: ea9a5e17e1cac6fc5224092e5b9f78aa66050ce9300e304f0b6063be4100f12d ## Share One NFS Across Multiple gpuworks Installations -->
+<!-- translation-source-sha256: 350e82793b2a15216d295619b822fb1245d1bf18a050355d613e4b0f3e0872f5 ## Browse Files in Storage -->
+<!-- translation-source-sha256: 5cc3b267c055b2cd86821fe0651951bff9386c5f779252a9ab45e69d652cb282 ## Disable Storage -->
+<!-- translation-source-sha256: fafc498adcc775fa5519f5c83a10dba9f6b08fd84de807d2e1cff38e5a1f4cbc ## Notes -->

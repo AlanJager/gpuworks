@@ -41,10 +41,13 @@ const (
 // dGPU slice never fits before the quota is set, so the form gates its quota
 // on this instead. A draft that names its node reads the node's own, so the
 // per-node derivation is skipped for it.
-func (s *Service) evaluateEligibleNodes(selection templateSelection, reqs map[string][]string, reqsErr error, automatic bool, loadTargetRequests func(*store.Node) map[int]planning.TargetCardRequest) ([]dto.EligibleNode, *proto.PartitionCapability) {
+//
+// The third result is the nodes the answer was read from, with their cards,
+// in the order of the first.
+func (s *Service) evaluateEligibleNodes(selection templateSelection, reqs map[string][]string, reqsErr error, automatic bool, loadTargetRequests func(*store.Node) map[int]planning.TargetCardRequest) ([]dto.EligibleNode, *proto.PartitionCapability, []*store.Node) {
 	nodes, err := s.d.Store.ListNodes()
 	if err != nil || len(nodes) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var predicate *chipmatch.Predicate
 	var unsupported []chipmatch.Unsupported
@@ -139,7 +142,7 @@ func (s *Service) evaluateEligibleNodes(selection templateSelection, reqs map[st
 		}
 		out = append(out, entry)
 	}
-	return out, poolPartition
+	return out, poolPartition, all
 }
 
 // nodeMatchesChipPredicate answers whether any reported GPU satisfies the
@@ -171,4 +174,28 @@ func reportedGPUFacts(node *store.Node) []map[string]string {
 func gpuMatchesChipPredicate(gpu store.GPU, predicate chipmatch.Predicate, unsupported []chipmatch.Unsupported) bool {
 	reported := chipmatch.ReportedGPU(gpu.Name, gpu.Vendor, gpu.ArchID, gpu.ComputeCapability)
 	return chipmatch.Select(reported, []chipmatch.Spec{{GPUs: predicate}}, unsupported).Matched
+}
+
+// listEligibleNodes answers the node list for the launch as materialized,
+// and hands a PD draft to its own preview.
+func (r *evaluateState) listEligibleNodes() bool {
+	if requestOverrides, overrideErr := RequestContainerOverrides(r.req.ContainerOverrides); overrideErr == nil && r.placement.PD == nil {
+		mount, components := previewComponentMounts(nil, r.selection.Components, nil)
+		draft := evaluationLaunchRequest(evaluatePlanEnv{request: r.req, excludeDeployment: r.excludeDeployment, response: &r.resp, engine: r.eng, model: r.model, selection: r.selection, placement: r.placement, quick: r.quick, userExtraArgs: r.launch.UserResidual, servedName: r.servedName, requestOverrides: requestOverrides, modelMount: mount, componentMounts: components, templateResidual: r.launch.TemplateResidual}, nil)
+		// Choosing another node also chooses its cards; explicit indexes are
+		// validated by the displayed plan for the selected node, not this dropdown.
+		draft.Placement.GPUIndexes = nil
+		if requests, requestErr := planning.TargetRequestsForLaunch(draft); requestErr == nil {
+			r.loadEligible(requests)
+		}
+	}
+	r.loadEligible(nil)
+	if r.placement.PD != nil {
+		requestOverrides, _ := RequestContainerOverrides(r.req.ContainerOverrides)
+		r.s.evaluatePD(evaluatePDEnv{ctx: r.ctx, out: r.out, request: r.req, excludeDeployment: r.excludeDeployment, response: &r.resp, engine: r.eng, model: r.model,
+			selection: r.selection, launch: r.launch, requestOverrides: requestOverrides, servedName: r.servedName, errs: r.errs,
+			targetVendor: r.targetVendor, profileNode: r.profileNode})
+		return false
+	}
+	return true
 }
