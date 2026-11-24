@@ -216,6 +216,13 @@ API 方式可使用 `GET /api/v1/monitor/deployments/{id}/requests`、`GET /api/
 
 请求 JSONL 的 `end` 记录表示网关观察到的结果：响应头之前的上游 EOF 会保留 `read_error`（例如 `EOF`），并标记 `outcome=upstream_error`；正常响应结束不应把 body EOF 记成错误。流式回复实际返回且未超出采集上限时，可在 `upstream` / `client` 数据中检查 `finish_reason` 与 `data: [DONE]`。网关准备的请求快照不证明引擎已收到；缺少 `[DONE]` 也不能单凭这一点确定断开位置。
 
+排查隧道故障时，按复现时间、节点和引擎地址查看 Agent 调试日志。
+
+- `tunnel dial failed` 给出连接模型端口的耗时和拨号错误。
+- `tunnel copy ended` 的 `side=engine, operation=read, bytes=0, err=EOF` 表示端口已连通，但模型连接在返回任何字节前结束。`side=tunnel, operation=write` 表示 Agent 向网关回写失败。正常上传或传完响应后自然结束时不写这条记录。
+
+并发时，同一时间窗的 Agent 错误与网关 502 可能属于不同请求。直连服务网络的请求绕过 Agent 隧道。
+
 ## 设置引擎日志级别
 
 SGLang 默认日志不带级别，平台的级别过滤和直方图就看不到真正的错误。SGLang 单卡、引擎接管模式下，平台会在适用时自动注入带级别的日志配置，日志仍写入容器 stderr。

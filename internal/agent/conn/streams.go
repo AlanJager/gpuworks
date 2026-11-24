@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"time"
@@ -79,27 +80,72 @@ func (c *Conn) handleStream(ctx context.Context, stream *yamux.Stream) {
 // engine's 127.0.0.1:port).
 func (c *Conn) handleTunnel(dst string, stream *yamux.Stream) {
 	defer stream.Close()
+	debug := c.log.Enabled(context.Background(), slog.LevelDebug)
+	var started time.Time
+	if debug {
+		started = time.Now()
+	}
 	local, err := net.DialTimeout("tcp", dst, 5*time.Second)
 	if err != nil {
-		c.log.Debug("tunnel dial failed", "dst", dst, "err", err)
+		if debug {
+			c.log.Debug("tunnel dial failed", "dst", dst, "duration", time.Since(started), "err", err)
+		}
 		return
 	}
 	defer local.Close()
+	forward := func(writer io.Writer, reader io.Reader, readSide, writeSide string) {
+		if !debug {
+			_, _ = io.Copy(writer, reader)
+			return
+		}
+		copyTunnelDebug(c.log, dst, writer, reader, readSide, writeSide)
+	}
 	done := make(chan struct{})
 	// The request body commonly reaches EOF long before a non-streaming
 	// inference response. Do not close the tunnel when that direction finishes;
 	// only the local response EOF terminates the stream.
 	go func() {
-		_, _ = io.Copy(local, stream)
+		forward(local, stream, "tunnel", "engine")
 		if half, ok := local.(interface{ CloseWrite() error }); ok {
-			_ = half.CloseWrite()
+			if err := half.CloseWrite(); err != nil && debug {
+				c.log.Debug("tunnel half-close failed", "dst", dst, "side", "engine", "err", err)
+			}
 		}
 	}()
 	go func() {
-		_, _ = io.Copy(stream, local)
+		forward(stream, local, "engine", "tunnel")
 		close(done)
 	}()
 	<-done
+}
+
+func copyTunnelDebug(log *slog.Logger, addr string, dst io.Writer, src io.Reader, readSide, writeSide string) {
+	writer := tunnelWriter{Writer: dst}
+	n, err := io.Copy(&writer, struct{ io.Reader }{src})
+	if err == nil {
+		// io.Copy normalizes EOF to nil. A clean EOF is expected on upload
+		// and after a reply, but an engine EOF before any reply bytes is useful.
+		if readSide != "engine" || n > 0 {
+			return
+		}
+		err = io.EOF
+	}
+	side, op := readSide, "read"
+	if writer.failed {
+		side, op = writeSide, "write"
+	}
+	log.Debug("tunnel copy ended", "dst", addr, "side", side, "operation", op, "bytes", n, "err", err)
+}
+
+type tunnelWriter struct {
+	io.Writer
+	failed bool
+}
+
+func (w *tunnelWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	w.failed = err != nil || n != len(p)
+	return n, err
 }
 
 // handleLogtail streams a container's logs into the stream.
