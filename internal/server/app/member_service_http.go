@@ -15,10 +15,10 @@ import (
 // Authenticated GET /api/v1/healthz keeps its token check and adds the three
 // member answers plus entry candidacy. Any other route is admitted when the
 // member is business-ready, including a healthy follower that is not the scheduler.
-func memberServiceHandler(next http.Handler, member *App) http.Handler {
+func memberServiceHandler(next http.Handler, member *App, refusals *businessRefusals) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if next == nil {
-			refuseMemberBusiness(w)
+			refusals.refuse(w, r, refusalNoHandler)
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
@@ -26,11 +26,16 @@ func memberServiceHandler(next http.Handler, member *App) http.Handler {
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/healthz" {
-			serveMemberHealth(w, r, next, member)
+			serveMemberHealth(w, r, next, member, refusals)
 			return
 		}
-		if member == nil || !member.memberService(r.Context(), false).BusinessReady {
-			refuseMemberBusiness(w)
+		if service := member.memberService(r.Context(), false); !service.BusinessReady {
+			reason := service.BusinessRefusal
+			if code := member.proofRefusedAs(); code != "" && reason == refusalProofNotEligible {
+				// The same code the gate in front gives for this state.
+				reason = code
+			}
+			refusals.refuse(w, r, reason)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -69,6 +74,18 @@ func (a *App) materialsSurviveFault() bool {
 	return eligibility.Eligible()
 }
 
+// proofRefusedAs is the refusal code of the database's refusal this member's
+// last proof ended on, or empty.
+func (a *App) proofRefusedAs() string {
+	if a == nil {
+		return ""
+	}
+	a.materialEligibilityMu.Lock()
+	eligibility := a.materialEligibility
+	a.materialEligibilityMu.Unlock()
+	return eligibility.refusedAs()
+}
+
 // sessionsRoutable is true when this process serves its own sessions. A noted
 // membership with no listen address cannot accept session calls.
 func (a *App) sessionsRoutable() bool {
@@ -87,7 +104,7 @@ func (a *App) sessionsRoutable() bool {
 // would mark every target stale together.
 func (a *App) targetsCurrent() bool { return true }
 
-func serveMemberHealth(w http.ResponseWriter, r *http.Request, next http.Handler, member *App) {
+func serveMemberHealth(w http.ResponseWriter, r *http.Request, next http.Handler, member *App, refusals *businessRefusals) {
 	rec := &capturingResponse{}
 	next.ServeHTTP(rec, r)
 	if member == nil || rec.status != http.StatusOK {
@@ -104,6 +121,9 @@ func serveMemberHealth(w http.ResponseWriter, r *http.Request, next http.Handler
 	payload["business_ready"] = service.BusinessReady
 	payload["schedulable"] = service.Schedulable
 	payload["entry_candidate"] = member.entryCandidate(r.Context(), service.BusinessReady)
+	if refused := refusals.snapshot(); len(refused) != 0 {
+		payload["business_refusals"] = refused
+	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		rec.replay(w)
@@ -116,11 +136,6 @@ func serveMemberHealth(w http.ResponseWriter, r *http.Request, next http.Handler
 	copyHeader(w.Header(), header)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(append(encoded, '\n'))
-}
-
-func refuseMemberBusiness(w http.ResponseWriter) {
-	w.Header().Set("Cache-Control", "no-store")
-	http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
 }
 
 type capturingResponse struct {

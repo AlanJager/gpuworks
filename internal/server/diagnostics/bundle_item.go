@@ -11,17 +11,28 @@ import (
 // Bundle item ids: which part of a collection an item is. They follow from
 // the item's path, so the manifest does not store them.
 const (
-	BundleItemServerDisk    = "server_disk"
-	BundleItemServerHost    = "server_host_identity"
-	BundleItemServerLog     = "server_log"
-	BundleItemDebugFile     = "debug_file"
-	BundleItemNode          = "node"
-	BundleItemNodeAgentLog  = "node_agent_log"
-	BundleItemNodeDoctor    = "node_doctor"
-	BundleItemNodeDebugFile = "node_debug_file"
-	BundleItemInstanceLog   = "instance_log"
-	BundleItemRecords       = "records"
-	BundleItemRecord        = "record"
+	BundleItemServerDisk  = "server_disk"
+	BundleItemServerHost  = "server_host_identity"
+	BundleItemServerLog   = "server_log"
+	BundleItemServerStall = "server_stall_report"
+	// A cluster member's own files beside its log, when its membership
+	// could not be read (otherwise they are under members/<name>/).
+	BundleItemServerMember        = "server_member"
+	BundleItemServerRoleEvents    = "server_role_events"
+	BundleItemServerLeaderChanges = "server_leader_changes"
+	BundleItemServerClusterStatus = "server_cluster_status"
+	BundleItemDebugFile           = "debug_file"
+	BundleItemNode                = "node"
+	BundleItemNodeAgentLog        = "node_agent_log"
+	BundleItemNodeDoctor          = "node_doctor"
+	BundleItemNodeDebugFile       = "node_debug_file"
+	BundleItemInstanceLog         = "instance_log"
+	BundleItemRecords             = "records"
+	BundleItemMembers             = "members"
+	BundleItemMember              = "member"
+	BundleItemMemberIndex         = "member_index"
+	BundleItemMemberFile          = "member_file"
+	BundleItemRecord              = "record"
 )
 
 // ID is the lower_snake id of the part Path names.
@@ -34,6 +45,16 @@ func (it BundleItem) ID() string {
 		return BundleItemServerHost
 	case it.Path == "server/gpuworks-server.log":
 		return BundleItemServerLog
+	case parts[0] == "server" && len(parts) == 3 && parts[1] == "stalls":
+		return BundleItemServerStall
+	case it.Path == "server/"+MemberFactsFile:
+		return BundleItemServerMember
+	case it.Path == "server/"+MemberRoleEventsFile:
+		return BundleItemServerRoleEvents
+	case it.Path == "server/"+MemberLeaderChangesFile:
+		return BundleItemServerLeaderChanges
+	case it.Path == "server/"+MemberStatusFile:
+		return BundleItemServerClusterStatus
 	case parts[0] == "debug":
 		return BundleItemDebugFile
 	case parts[0] == "nodes" && len(parts) == 2:
@@ -46,6 +67,14 @@ func (it BundleItem) ID() string {
 		return BundleItemNodeDebugFile
 	case parts[0] == "instances":
 		return BundleItemInstanceLog
+	case it.Path == "members":
+		return BundleItemMembers
+	case it.Path == "members/index.json":
+		return BundleItemMemberIndex
+	case parts[0] == "members" && len(parts) == 2:
+		return BundleItemMember
+	case parts[0] == "members":
+		return BundleItemMemberFile
 	case it.Path == "db":
 		return BundleItemRecords
 	case parts[0] == "db":
@@ -73,6 +102,8 @@ func (it BundleItem) Message() string {
 		return "the node's agent does not support this read; " + it.Path + " was not collected"
 	case messages.CheckDiagnosticsItemReadFailed:
 		return it.Path + " could not be read"
+	case messages.CheckDiagnosticsMemberUnavailable:
+		return "the control-plane member did not give its part; " + it.Path + " is missing, so the collection does not show what that member saw"
 	case messages.CheckDiagnosticsItemStageFailed:
 		return it.Path + " could not be staged on the server's disk"
 	}

@@ -26,6 +26,9 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 	r.Use(a.countUsage)
 	a.aiAsks.limit, a.mcpCalls.limit = aiAsksPerUser, mcpCallsPerUser
 	r.Use(a.securityHeaders)
+	// Before authentication and every handler: what a limit on the whole
+	// server does not serve (platform_limit.go). Nothing without a limiter.
+	r.Use(a.platformGuard(r))
 	r.NotFound(a.routingError(http.StatusNotFound))
 	r.MethodNotAllowed(a.routingError(http.StatusMethodNotAllowed))
 
@@ -88,6 +91,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Get("/healthz", a.health)
 			r.Get("/peer-transfers", a.peerTransferSnapshot)
 			r.Get("/engines", a.engines)
+			r.Get("/accelerator-vendors", a.acceleratorVendors)
 			r.Get("/nodes", a.listNodes)
 			r.Get("/nodes/facets", a.nodeFacets)
 			r.Get("/dashboard/summary", a.dashboardSummary)
@@ -201,6 +205,9 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.With(a.managementAdmin).Post("/images/import", a.importImages)
 			r.With(a.managementAdmin).Post("/images/sync", a.syncImagesManifest)
 			r.With(a.managementAdmin).Post("/images/preview-archive-url", a.previewImageArchiveURL)
+			r.With(a.managementAdmin).Post("/images/nodes/{uuid}/preview-archive-path", a.previewImageArchivePath)
+			r.With(a.managementAdmin).Get("/images/nodes/{uuid}/runtime-images", a.listRuntimeImages)
+			r.With(a.managementAdmin).Post("/images/nodes/{uuid}/runtime-images/inspect", a.inspectRuntimeImage)
 			r.Post("/images/{id}/nodes/{uuid}/sync", a.syncImageToNode)
 			r.Post("/images/{id}/nodes/{uuid}/sync/probe", a.probeImageToNode)
 			r.Post("/images/{id}/nodes/{uuid}/sync/retry", a.retryImageToNode)

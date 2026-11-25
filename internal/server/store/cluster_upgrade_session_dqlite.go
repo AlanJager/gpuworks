@@ -7,6 +7,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
 
 // clusterMigrationRun is the one schema migration a member runs at a time.
@@ -21,6 +23,10 @@ type clusterMigrationRun struct {
 const (
 	clusterMigrationBudget = 30 * time.Minute
 	clusterMigrationWait   = 6 * time.Second
+	// clusterLeadWait bounds one attempt to take the database leadership.
+	// It is shorter than a caller waits for the step, so the caller gets
+	// the reason.
+	clusterLeadWait = 10 * time.Second
 )
 
 // SetClusterUpgradeExtensions tells the session which extension migration
@@ -53,33 +59,29 @@ func (s *LegacyJoinedRaftSession) ReportClusterUpgradeCapability(ctx context.Con
 }
 
 // ClusterUpgrade performs one upgrade step for an admitted member. Status is
-// answered by any member; the other steps act on the database leader only and
-// are refused elsewhere, with the state they found. migrating is true while a
+// answered by any member, and lead makes the answering member the database
+// leader; the other steps act on the database leader only and are refused
+// elsewhere, with the state they found. migrating is true while a
 // migration this member started is still running; the caller asks again.
 func (s *LegacyJoinedRaftSession) ClusterUpgrade(ctx context.Context, expected ClusterIdentity, requesterKey, action string) (status ClusterUpgradeStatus, leader, migrating bool, err error) {
 	st, _, leader, err := s.clusterUpgradeStore(ctx)
 	if err != nil {
 		return status, false, false, err
 	}
-	actual, err := st.ClusterIdentity(ctx)
-	if err != nil {
+	if err := admitClusterUpgradeCaller(ctx, st, expected, requesterKey); err != nil {
 		return status, leader, false, err
-	}
-	if actual.ClusterID != expected.ClusterID || actual.CAFingerprint != expected.CAFingerprint || actual.Protocol != expected.Protocol {
-		return status, leader, false, ErrClusterIdentityConflict
-	}
-	var admitted int
-	if err := st.db.WithContext(ctx).Raw(`SELECT count(*) FROM cluster_admissions WHERE key_fingerprint = ? AND revoked_at IS NULL`, requesterKey).Row().Scan(&admitted); err != nil {
-		return status, leader, false, err
-	}
-	if admitted != 1 {
-		return status, leader, false, ErrClusterAdmissionRejected
 	}
 	steps := s.clusterUpgradeSteps(st)
 	if action == "status" {
 		s.migration.mu.Lock()
 		migrating = s.migration.done != nil
 		s.migration.mu.Unlock()
+	}
+	if action == "lead" {
+		status, leader, err = leadClusterUpgradeStep(ctx, steps.Status, leader, func(ctx context.Context) error {
+			return TakeDatabaseLeadership(ctx, s.live.Load())
+		})
+		return status, leader, false, err
 	}
 	if action != "status" && !leader {
 		status, err = steps.Status(ctx)
@@ -108,6 +110,26 @@ func (s *LegacyJoinedRaftSession) ClusterUpgrade(ctx context.Context, expected C
 		err = errors.New("unknown cluster upgrade step")
 	}
 	return status, leader, migrating, err
+}
+
+// admitClusterUpgradeCaller checks who asks for an upgrade step: the request
+// names this database's cluster, and the key is one the cluster admits now.
+func admitClusterUpgradeCaller(ctx context.Context, st *Store, expected ClusterIdentity, requesterKey string) error {
+	actual, err := st.ClusterIdentity(ctx)
+	if err != nil {
+		return err
+	}
+	if actual.ClusterID != expected.ClusterID || actual.CAFingerprint != expected.CAFingerprint || actual.Protocol != expected.Protocol {
+		return ErrClusterIdentityConflict
+	}
+	var admitted int
+	if err := st.db.WithContext(ctx).Raw(`SELECT count(*) FROM cluster_admissions WHERE key_fingerprint = ? AND revoked_at IS NULL`, requesterKey).Row().Scan(&admitted); err != nil {
+		return err
+	}
+	if admitted != 1 {
+		return ErrClusterAdmissionRejected
+	}
+	return nil
 }
 
 // runClusterMigration starts the migration unless one is running, and waits a
@@ -146,6 +168,25 @@ func (s *LegacyJoinedRaftSession) runClusterMigration(ctx context.Context, steps
 	case <-ctx.Done():
 		return true, ctx.Err()
 	}
+}
+
+// TakeDatabaseLeadership asks the database leader to hand over to the member
+// behind db and returns once that member leads. The member that led until
+// then can afterwards be stopped without the others waiting out an election.
+func TakeDatabaseLeadership(ctx context.Context, db *cluster.Database) error {
+	if db == nil || db.ID == 0 {
+		return errors.New("native session is unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, clusterLeadWait)
+	defer cancel()
+	return clusterLeadership{
+		Self: db.ID,
+		Leader: func(ctx context.Context) (uint64, error) {
+			member, err := db.Leader(ctx)
+			return member.ID, err
+		},
+		Transfer: db.Transfer,
+	}.take(ctx)
 }
 
 // clusterUpgradeStore binds the session's pools for one upgrade step. The

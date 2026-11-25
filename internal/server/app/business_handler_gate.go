@@ -20,13 +20,13 @@ import (
 // business handler is installed or withdrawn. It starts closed; a later stage
 // must enforce candidate admission before installation and per request.
 type businessHandlerGate struct {
-	closed              http.Handler
 	mu                  sync.Mutex
 	active              *businessHandler
 	materialRequired    atomic.Bool
 	materialEligibility atomic.Pointer[materialEligibility]
-	businessGuard       func(http.Handler) http.Handler
 	readinessLog        *slog.Logger
+	// refusals is the member's record of what it refused; nil counts nothing.
+	refusals *businessRefusals
 	// clusterUpgrade is set while this member's business is closed for a
 	// cluster upgrade; the closed answer then says so.
 	clusterUpgrade atomic.Bool
@@ -50,39 +50,50 @@ type businessHandlerDrain struct {
 
 func newBusinessHandlerGate(loggers ...*slog.Logger) *businessHandlerGate {
 	gate := &businessHandlerGate{}
-	closed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		if gate.clusterUpgrade.Load() && wantsUpgradePage(r) {
-			serveClusterUpgradePage(w)
-			return
-		}
-		if gate.clusterUpgrade.Load() {
-			// The same status as any closed member, so an entry layer keeps
-			// treating it as not ready; the code tells a client why, and
-			// that the answer will change without its doing anything.
-			w.Header().Set("Retry-After", "5")
-			messages.WriteHTTPError(w, http.StatusServiceUnavailable, messages.NewProductError(api.ErrorClusterUpgradeInProgress,
-				"the control-plane cluster is being upgraded; the request was not processed", nil))
-			return
-		}
-		http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
-	})
 	var log *slog.Logger
 	if len(loggers) != 0 {
 		log = loggers[0]
 	}
-	gate.closed, gate.readinessLog = closed, log
+	gate.readinessLog = log
 	return gate
+}
+
+// refuse answers as a closed member and names the reason: the gate's own
+// reason, as its readiness log line has it, as its refusal code.
+func (g *businessHandlerGate) refuse(w http.ResponseWriter, r *http.Request, reason string) {
+	g.serveClosed(w, r, refusalCodeOf(reason))
+}
+
+// serveClosed is the gate's answer while business is closed; reason is the
+// refusal code a business request is refused with.
+func (g *businessHandlerGate) serveClosed(w http.ResponseWriter, r *http.Request, reason string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if g.clusterUpgrade.Load() && wantsUpgradePage(r) {
+		serveClusterUpgradePage(w)
+		return
+	}
+	if g.clusterUpgrade.Load() {
+		g.refusals.mark(w, r, refusalClusterUpgrade)
+		// The same status as any closed member, so an entry layer keeps
+		// treating it as not ready; the code tells a client why, and
+		// that the answer will change without its doing anything.
+		w.Header().Set("Retry-After", "5")
+		messages.WriteHTTPError(w, http.StatusServiceUnavailable, messages.NewProductError(api.ErrorClusterUpgradeInProgress,
+			"the control-plane cluster is being upgraded; the request was not processed", nil))
+		return
+	}
+	g.refusals.mark(w, r, reason)
+	http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
 }
 
 func (g *businessHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The public probe reports process liveness in either state.
 	if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
-		g.closed.ServeHTTP(w, r)
+		g.serveClosed(w, r, refusalNoGeneration)
 		return
 	}
 	if g.upgradeProgress != nil && r.URL.Path == ClusterUpgradeProgressPath {
@@ -98,7 +109,7 @@ func (g *businessHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			ready, reason, _ = g.materialEligibility.Load().eligibleForResult(0)
 		}
 		if !ready {
-			g.closed.ServeHTTP(w, r)
+			g.refuse(w, r, reason)
 			if r.Method == http.MethodGet && r.URL.Path == "/api/v1/readyz" {
 				g.logReadinessRejection(r, "entry", reason, time.Time{}, 0, 0)
 			}
@@ -116,7 +127,7 @@ func (g *businessHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		active.ServeHTTP(w, r)
 		return
 	}
-	g.closed.ServeHTTP(w, r)
+	g.refuse(w, r, refusalNoGeneration)
 	if r.Method == http.MethodGet && r.URL.Path == "/api/v1/readyz" {
 		g.logReadinessRejection(r, "entry", "no_business_generation", time.Time{}, 0, 0)
 	}
@@ -143,15 +154,14 @@ func (g *businessHandlerGate) setMaterialEligibility(eligibility *materialEligib
 	g.materialEligibility.Store(eligibility)
 }
 
-// setBusinessRequestGuard is called before the closed listener starts. Any
-// later business handler is wrapped once, so every new request must obtain a
-// fresh membership grant before reaching the handler.
-func (g *businessHandlerGate) setBusinessRequestGuard(guard func(http.Handler) http.Handler) {
-	g.businessGuard = guard
-}
-
 // setBusinessHandler installs a handler for later requests; nil withdraws it.
 // Requests that already entered a handler finish through that handler.
+//
+// A request is admitted on what this process already holds: the current
+// generation and the member's last confirmed proof, which a background worker
+// renews and which ends on a refusal or when it cannot be renewed inside its
+// window. No request waits for a replicated write to be admitted, so a
+// storage stall shorter than that window delays no request and refuses none.
 func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -160,18 +170,14 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 		g.active = nil
 	} else {
 		active := &businessHandler{drained: make(chan struct{})}
-		type readinessEntryKey struct{}
 		business := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			readiness := r.Method == http.MethodGet && r.URL.Path == "/api/v1/readyz"
 			var started time.Time
 			if readiness {
 				started = time.Now()
-				if entered, ok := r.Context().Value(readinessEntryKey{}).(func() time.Time); ok {
-					started = entered()
-				}
 			}
-			// The membership grant can wait past a withdrawal or material
-			// invalidation. Recheck both before entering business.
+			// A withdrawal or an invalidation can land between the gate's
+			// entry check and this handler. Recheck both before business.
 			g.mu.Lock()
 			current := g.active == active && !active.retired
 			g.mu.Unlock()
@@ -180,7 +186,7 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 				materialReady, reason, _ = g.materialEligibility.Load().eligibleForResult(0)
 			}
 			if !current || !materialReady {
-				g.closed.ServeHTTP(w, r)
+				g.refuse(w, r, reason)
 				if readiness {
 					g.logReadinessRejection(r, "post_admission", reason, started, 0, 0)
 				}
@@ -188,9 +194,9 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 			}
 			if readiness {
 				// Readiness SQL can outlast this handler's admission. Buffer only
-				// this fixed response; successful reads need a final current grant
-				// and generation/proof check. SQL is never replayed, and ordinary
-				// in-flight business keeps its existing lifecycle.
+				// this fixed response; a successful read is published after a
+				// final generation and proof check. SQL is never replayed, and
+				// ordinary in-flight business keeps its existing lifecycle.
 				eligibility := g.materialEligibility.Load()
 				epoch := eligibility.readinessEpoch()
 				response := &capturingResponse{}
@@ -226,23 +232,24 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 					return valid
 				}
 				if !currentReady() {
-					g.closed.ServeHTTP(w, r)
+					g.refuse(w, r, currentReason)
 					g.logReadinessRejection(r, "post_sql", currentReason, started, 0, 0)
 					return
 				}
 				publish := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					// A nearly expired proof must not advertise readiness for the
-					// next bounded membership operation. Ordinary business retains
-					// its existing eligibility and lifecycle.
+					// A nearly expired proof must not advertise readiness: an entry
+					// layer should stop choosing this member one membership-grant
+					// timeout before its business closes. Ordinary business
+					// retains its existing eligibility and lifecycle.
 					if !currentReady() {
-						g.closed.ServeHTTP(w, r)
+						g.refuse(w, r, currentReason)
 						g.logReadinessRejection(r, "final_publish", currentReason, started, 0, 0)
 						return
 					}
 					if g.materialRequired.Load() {
 						valid, reason, remaining := g.materialEligibility.Load().eligibleForResult(store.ClusterMembershipGrantTimeout)
 						if !valid {
-							g.closed.ServeHTTP(w, r)
+							g.refuse(w, r, reason)
 							g.logReadinessRejection(r, "final_publish", reason, started, remaining, store.ClusterMembershipGrantTimeout)
 							return
 						}
@@ -256,11 +263,11 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 					}
 					if !eligibility.EligibleFor(waitHeadroom) {
 						// A renewal already in flight may restore the required
-						// headroom. Reserve its existing scheduling interval before
-						// the final fresh grant; the final five-second check remains.
-						// This never starts a proof or repeats the buffered SQL.
+						// headroom. Reserve its existing scheduling interval; the
+						// final five-second check remains. This never starts a
+						// proof or repeats the buffered SQL.
 						if err := eligibility.waitForReadinessRenewal(r.Context(), store.ClusterMembershipGrantTimeout, waitHeadroom, epoch, currentReady); err != nil {
-							g.closed.ServeHTTP(w, r)
+							g.refuse(w, r, currentReason)
 							reason := currentReason
 							if errors.Is(err, context.Canceled) {
 								reason = "request_canceled"
@@ -272,39 +279,12 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 						}
 					}
 				}
-				if response.status == http.StatusOK && g.businessGuard != nil {
-					entered := false
-					g.businessGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						entered = true
-						publish.ServeHTTP(w, r)
-					})).ServeHTTP(w, r)
-					if !entered {
-						g.logReadinessRejection(r, "final_grant", "denied", started, 0, 0)
-					}
-				} else {
-					publish.ServeHTTP(w, r)
-				}
+				publish.ServeHTTP(w, r)
 				return
 			}
 			handler.ServeHTTP(w, r)
 		})
 		active.Handler = business
-		if g.businessGuard != nil {
-			guarded := g.businessGuard(business)
-			active.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet || r.URL.Path != "/api/v1/readyz" || g.readinessLog == nil {
-					guarded.ServeHTTP(w, r)
-					return
-				}
-				started, entered := time.Now(), false
-				observe := func() time.Time { entered = true; return started }
-				request := r.WithContext(context.WithValue(r.Context(), readinessEntryKey{}, observe))
-				guarded.ServeHTTP(w, request)
-				if !entered {
-					g.logReadinessRejection(r, "initial_grant", "denied", started, 0, 0)
-				}
-			})
-		}
 		g.active = active
 	}
 }

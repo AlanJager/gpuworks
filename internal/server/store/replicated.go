@@ -48,21 +48,27 @@ func OpenReplicated(ctx context.Context, normal, scheduling *sql.DB, b *bus.Bus,
 		return nil, fmt.Errorf("connect replicated storage: %w", err)
 	}
 	bind := func(pool gorm.ConnPool) (*gorm.DB, error) {
-		return gorm.Open(replicatedDialect{sqlite.Dialector{Conn: pool}}, &gorm.Config{
+		db, err := gorm.Open(replicatedDialect{sqlite.Dialector{Conn: pool}}, &gorm.Config{
 			DisableAutomaticPing: true,
 			Logger:               logger.Default.LogMode(logger.Silent),
 			NowFunc:              func() time.Time { return time.Now().UTC() },
 		})
+		if err != nil {
+			return nil, err
+		}
+		watchDatabase(db)
+		return db, nil
 	}
-	db, err := bind(&replicatedWriterPool{DB: normal})
+	guard := &writerGuard{}
+	db, err := bind(&replicatedWriterPool{DB: normal, queued: true, guard: guard})
 	if err != nil {
 		return nil, err
 	}
-	local, err := bind(scheduling)
+	local, err := bind(&replicatedWriterPool{DB: scheduling, guard: guard})
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, schedulingDB: local, Bus: b, backend: backend}, nil
+	return &Store{db: db, schedulingDB: local, Bus: b, backend: backend, writerGuard: guard}, nil
 }
 
 // InitializeSchema applies migrations and default configuration. It never

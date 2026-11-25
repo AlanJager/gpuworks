@@ -92,7 +92,7 @@ framework 版本都从 tag 解析；昇腾型号段（`910b`、`a3`、`310p`、`
 image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 deleted=0 deprecated=0 skipped=0
 ```
 
-同步规则与手动更新目录相同（见下节），只是冲突处理不同：种子条目与社区/自定义行同名系列或同一 ref 冲突时，
+同步规则见下节。种子条目与社区/自定义行同名系列或同一 ref 冲突时，
 启动同步只记一条 `image catalog entry skipped` warn 日志并跳过该条，不阻止启动。
 
 ### 更新目录
@@ -119,8 +119,7 @@ image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 de
    「引用」指 `deployments.image`、未结束的 `instances.image`（`stopped`、`failed`、`pending_removal` 不算）
    或 `models.image_id` 任一命中。删除社区/自定义镜像时用的是同一口径：仍被引用的版本或系列拒绝删除（409 `IMAGE_IN_USE`），
    只在节点上存在不算引用、不会阻止删除。
-3. 手动更新时 manifest 条目与社区/自定义行同名系列或同一 ref 冲突，整次导入返回 400 `IMAGE_IMPORT_CONFLICT`，
-   不写入任何内容。
+3. 检查更新会跳过与社区或自定义条目冲突的系列名或镜像引用，继续导入其余条目。设置页保留冲突名称并显示「部分导入」。解决冲突后可以重新应用同一版本。上传 manifest 遇到冲突仍返回 400 `IMAGE_IMPORT_CONFLICT`，整次导入取消。
 4. 同一份 manifest 导入两次结果相同。没有版本比较、防降级、签名或来源校验：导入什么就是什么。
 
 响应（启动同步日志里的计数也是这几项）：
@@ -202,6 +201,8 @@ tag，不做 semver 过滤，`vllm/vllm-openai:qwen38` 这类 tag 同样可选�
 在部署页选 callable 引擎时可见；callable 引擎自己不提供命令行（[ADR 0036](../adr/0036-callable-command-owned-by-template.md)），
 没有推理模板时要在部署的命令编辑里写出适配器的完整命令。添加抽屉里也可以先粘贴 `docker save` 归档的 URL 解析出真实引用，
 见[从 HTTP 文件服务器导入](../how-to/import-from-http.md#从-url-导入镜像归档)。
+
+归档已在计算节点上时，可在添加自定义镜像时选择该节点并填写绝对路径。进度和重试入口见[离线环境部署](../how-to/deploy-offline.md)。
 
 社区与自定义的添加都走 `POST /api/v1/images/import` 的 `{"series":[...]}` 表单（没有 `schema_version`），
 不能用它写 `source=official`。

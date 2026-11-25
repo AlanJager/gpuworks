@@ -33,6 +33,10 @@ type reconnectObservationDriver struct {
 	release     chan struct{}
 }
 
+// Name is a runtime the test's vendor lists: the instance must be admitted
+// for its inspection to be observed.
+func (d *reconnectObservationDriver) Name() string { return runtime.DriverDocker }
+
 func (d *reconnectObservationDriver) Run(context.Context, runtime.WorkloadSpec) (string, error) {
 	d.mu.Lock()
 	d.running = true
@@ -84,7 +88,7 @@ func TestNodeRuntimeStateAndEmissionLifecycle(t *testing.T) {
 		t.Fatalf("network config = %+v", got)
 	}
 
-	n.imageRefs = []string{"repo/image:tag"}
+	n.imageWork().refs = []string{"repo/image:tag"}
 	images, paths := n.StatusSnapshot(context.Background(), nil)
 	if len(images) != 1 || images[0].ImageRef != "repo/image:tag" || images[0].Present {
 		t.Fatalf("image snapshot = %+v", images)

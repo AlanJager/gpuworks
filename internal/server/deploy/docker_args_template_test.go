@@ -31,6 +31,31 @@ func TestResolveLaunchOrdersTemplateThenOwnThenPlatformDockerArgs(t *testing.T) 
 // A spec without docker_args leaves the launch exactly as it was before the
 // field existed: byte-identical docker args to a launch with no template
 // docker args stated at all.
+// The deploy form holds one docker arg per row, and a row may hold an option
+// with its value ("--group-add video"). The evaluation accepts such a row, so
+// the launch has to hand docker run two arguments: as one it is an unknown
+// flag.
+func TestResolveLaunchSplitsAnOptionAndValueRow(t *testing.T) {
+	launch, err := ResolveLaunch(ResolveLaunchInput{
+		Engine: launchTestEngine{}, Params: Params{ModelPath: DefaultModelMount, APIPort: 8000},
+		TemplateDockerArgs: []string{"--ulimit memlock=4096"},
+		ContainerOverrides: ContainerOverrides{DockerArgs: []string{
+			" --group-add video ", "-u 1000:1000", "--label=owner=a team", "--cap-add", "SYS_NICE", " --init ", "--device=/dev/dri ",
+		}},
+		TemplateMemlockUnlimited: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"--ulimit", "memlock=4096",
+		"--group-add", "video", "-u", "1000:1000", "--label=owner=a team", "--cap-add", "SYS_NICE", "--init", "--device=/dev/dri",
+	}
+	if !reflect.DeepEqual(launch.DockerArgs, want) {
+		t.Fatalf("docker args = %q, want %q", launch.DockerArgs, want)
+	}
+}
+
 func TestResolveLaunchWithoutTemplateDockerArgsIsUnchanged(t *testing.T) {
 	params := Params{ModelPath: "/model", APIPort: 30000, AssignedGPUs: 1, TensorParallel: 1}
 	withField, err := ResolveLaunch(ResolveLaunchInput{
@@ -96,7 +121,7 @@ func TestResolveLaunchRefusesOwnShmWithTemplateHostIPC(t *testing.T) {
 		t.Fatalf("shm = %d, want none under the template's host IPC", launch.ShmBytes)
 	}
 	// The deployment's own --ipc=host (not the template's) is still judged by
-	// ValidateContainerDockerArgs at decode time, unchanged.
+	// ValidateDockerArgs at decode time, unchanged.
 	_, err = DecodeContainerOverrides([]byte(`{"docker_args":["--ipc=host"],"shm_bytes":34359738368}`))
 	var productErr *messages.ProductError
 	if !errors.As(err, &productErr) || productErr.Code() != ErrorShmSizeWithHostIPC {
@@ -106,11 +131,14 @@ func TestResolveLaunchRefusesOwnShmWithTemplateHostIPC(t *testing.T) {
 
 // ValidateDockerArgs is the one function a deployment's own
 // container_overrides.docker_args and a template spec's docker_args both call:
-// it refuses a host-escaping option before judging a platform-managed
-// restatement and --ipc=host together with the same layer's own shm_bytes.
+// it refuses a platform-managed restatement and --ipc=host together with the
+// same layer's own shm_bytes, and lets the host-access options through (the
+// preview warns about them instead).
 func TestValidateDockerArgsIsOneFunctionForBothLayers(t *testing.T) {
-	if err := ValidateDockerArgs([]string{"--privileged"}, 0); err == nil {
-		t.Fatal("--privileged accepted")
+	for _, args := range [][]string{{"--privileged"}, {"--pid=host"}, {"--pid", "host"}, {"--pid host"}} {
+		if err := ValidateDockerArgs(args, 0); err != nil {
+			t.Fatalf("%q refused: %v", args, err)
+		}
 	}
 	if err := ValidateDockerArgs([]string{"--network=host"}, 0); err == nil {
 		t.Fatal("--network=host accepted")

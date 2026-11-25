@@ -117,7 +117,7 @@ models:                       # FlatCatalog：顶层只有一个 models 列表
 | `shm_bytes` | 可选整数，字节；> 0 且 ≤ 16 TiB（`1<<44`），否则报稳定错误码 `CATALOG_SHM_BYTES_INVALID`；显式写 `0` 等同于不写 | 引擎自己需要的容器 `/dev/shm` 大小，例如把大块查表数据放在共享内存里的引擎。部署不填共享内存大小时，容器得到「引擎基线 + CPU 内存层」与它之间较大的一个；部署自己填的值优先。详见 [容器 `/dev/shm` 大小](deployment-launch-sources.md#devshm-大小) |
 | `memlock_unlimited` | 可选布尔，缺省 `false`；写成非布尔值（数字、字符串等）会被拒绝 | 为 `true` 时该部署的容器带 `--ulimit memlock=-1:-1`（只对这个容器取消锁定内存上限），给要锁页大块主机内存的引擎用（例如 DeepInfer 用 `cudaHostRegister` 锁住约 197 GB）。部署自己的 `docker_args` 已写 `memlock` 时以部署为准，不重复追加；与主机 RDMA 网络注入的 `memlock` 合并为一条。详见 [锁定内存](deployment-launch-sources.md#锁定内存memlock) |
 | `start_timeout_sec` | 可选整数，秒；60–86400（与部署自己的 `start_timeout_sec` 同界），否则报稳定错误码 `CATALOG_START_TIMEOUT_INVALID`；显式写 `0` 等同于不写 | 该档位实例的启动健康检查预算，给首次启动要转换权重、预热缓存、耗时数十分钟的配方用。它是启动等待上限的模板一步（来源 `template`）：集群默认 → 模板 → 引擎等待上限抬高 → 部署的 `start_timeout_sec`，顺序与规则见 [启动等待上限](deployment-launch-sources.md#启动等待上限)。随档位快照保存，之后改模板不影响已有部署 |
-| `docker_args` | 可选字符串数组；每项 trim 后非空；校验与部署自己的 `container_overrides.docker_args` 完全一致（`deploy.ValidateDockerArgs`）：拒绝 `--privileged`、`--pid`、`-v /` 等交出主机控制权的选项，拒绝 `--name`、`--network`、`--gpus`、`--shm-size`、`-e`、`-v`、`--mount`、`--entrypoint` 等平台已管的选项，`--ipc=host` 与本 spec 自己的 `shm_bytes` 同时出现也拒绝 | 引擎需要的额外 `docker run` 选项（例如 `--cap-add=SYS_PTRACE`），是部署 `docker_args` 的模板层：先套用模板的，再套用部署自己的，最后是平台追加的（RDMA、memlock）。部署自己若没写 `--ipc=host` 但模板写了，部署自己的 `shm_bytes` 会被拒绝而不是静默失效，因为那个大小不会生效。详见 [docker run 参数的三层顺序](deployment-launch-sources.md#docker-run-参数的三层顺序) |
+| `docker_args` | 可选字符串数组；每项 trim 后非空；校验与部署自己的 `container_overrides.docker_args` 完全一致（`deploy.ValidateDockerArgs`）：拒绝 `--name、`--network`、`--gpus`、`--shm-size`、`-e`、`-v`、`--mount`、`--entrypoint` 等平台已管的选项，`--ipc=host` 与本 spec 自己的 `shm_bytes` 同时出现也拒绝；`--privileged`、`--pid` 不拒绝，部署评估时给出警告 | 引擎需要的额外 `docker run` 选项（例如 `--cap-add=SYS_PTRACE`），是部署 `docker_args` 的模板层：先套用模板的，再套用部署自己的，最后是平台追加的（RDMA、memlock）。部署自己若没写 `--ipc=host` 但模板写了，部署自己的 `shm_bytes` 会被拒绝而不是静默失效，因为那个大小不会生效。详见 [docker run 参数的三层顺序](deployment-launch-sources.md#docker-run-参数的三层顺序) |
 | `dirs[]` | 可选，至多 8 项；`name` 为 1–32 个小写字母、数字或 `-`（首尾不为 `-`），spec 内唯一；`mount_path` 为容器绝对路径、规整、不是 `/`，与 spec 的其他容器路径不重叠（[一个容器路径空间](#模板与平台的分工)）；`limit_bytes` 为字节数，> 0 且 ≤ 64 TiB（`1<<46`）；`retain` 只能是 `deployment`，缺省时导入写回 | 平台为部署在它运行的每个节点上保留的可写主机目录，见 [dirs：托管的可写目录](#dirs托管的可写目录) |
 | `gpus` | 必填 | 见下 |
 | `args` | 字符串数组 | 进入引擎命令行，支持 `${VAR}` [变量展开](#变量展开)；部署时按参数字典拆分（见下） |
@@ -426,7 +426,11 @@ placement:
 ```
 
 - 必须定义 `resolve(gpu)`。`gpu` 是结构体：`count`、`vendor`、`names`、
-  `memories_gib`、`min_memory_gib`、`indexes`、`automatic`。
+  `memories_gib`、`min_memory_gib`、`indexes`、`automatic`、`nnodes`。
+- `gpu` 描述的是**一个节点**分给本实例的卡。多机实例按 rank 逐节点调用 resolver，每次只看到
+  该节点的卡：两个节点各出一张卡时，每个 rank 的 `gpu.count` 都是 1。`gpu.nnodes` 是整个实例
+  跨的节点数（单机为 1）。约束针对整个实例的档位要一并判断它，例如只能单卡运行的档位写
+  `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`，只写 `gpu.count != 1` 拦不住跨节点的多卡。
 - 预声明内建只有两个：`accept(gpu_memory_mib_per_device, variables?, prefer?)` 与
   `reject(reason)`。`gpu_memory_mib_per_device` 是**准入要求**（1..16777216 MiB，
   上限只为防 int64 溢出），不是分配请求。
@@ -438,7 +442,7 @@ placement:
   `accept(..., prefer=gpu.count)`，空闲 8 卡节点上拿 8 卡，只剩 4 张空闲卡时仍拿 4 卡。
   `prefer` 只影响自动选卡数：用户指定了并行度或 GPU 序号时候选数已被钉死，`prefer`
   不改变它；非 0 的 `prefer` 会在调度解释里以 `placement_preference` 原因出现。
-  `prefer=gpu.count` 属于允许的有界算术（`gpu.count`、`gpu.min_memory_gib` 及字面量）。
+  `prefer=gpu.count` 属于允许的有界算术（`gpu.count`、`gpu.nnodes`、`gpu.min_memory_gib` 及字面量）。
 - 求值是确定性、零 I/O 的：禁 `load`/import，`print` 为空操作；限额：源码
   ≤ 32 KiB、≤ 100k 步、≤ 30s 墙钟（只是兜底，确定性上限靠步数）、结果变量 ≤ 64 个 /
   字符串总量 ≤ 4096 字节。
@@ -521,6 +525,23 @@ grammar/多模态 warmup，余量不足即 OOM。因此显存分档优先用 arg
 `--limit-mm-per-prompt` 与 `--max-model-len` 都能压低启动期多模态 profiling 峰值——后者
 兼做单 prompt image token 数的上限）。注意 spec 的 `--gpu-memory-utilization` 与部署
 表单的 GPU 利用率（planning 的 GPUMemUtil，默认 0.9）是两个独立旋钮，互不同步。
+
+### 引擎实际显存低于估算时（offload、加载时量化）
+
+每卡准入要求默认按已登记模型的**磁盘权重大小**估算。有些引擎实际用得远比这少：把权重卸载到主机内存（offload），或加载时量化（例如 bf16 检查点配 vLLM-Omni `--quantization fp8`，实际峰值明显低于权重大小）。35 GB 的检查点在 24 GB 的卡上，估算要 37 GB 左右，创建部署就会被 400 `DEPLOYMENT_NEVER_FITS`（原因 `no_fit`）拒绝，部署表单的节点列表也把节点标为不可用，而引擎其实跑得起来。
+
+这时模板可以用 `placement` 声明引擎的**实测每卡峰值**。`accept(gpu_memory_mib_per_device=...)` 返回的值取代按权重得出的估算，作为调度的准入要求；放不下这个值的卡仍被 `reject` 拒绝：
+
+```python
+def resolve(gpu):
+    if gpu.count != 1 or gpu.min_memory_gib < 22:
+        return reject("one GPU with at least 22 GiB")
+    return accept(gpu_memory_mib_per_device=22528)
+```
+
+- 在 spec 里改 `weight_bytes` 没有用：已登记模型的权重大小优先，声明每卡显存只能经 `placement`。
+- 数值取实测的总峰值（权重 + 激活 + CUDA graph 等），不是权重大小；偏低会让部署放进放不下的卡后在引擎启动时 OOM。
+- 因估算被拒绝时，服务端在拒绝原因上带参数 `memory_contract_hint: true`（`DEPLOYMENT_NEVER_FITS` 的参数和它的 `reason_params` 里各一份，评测的节点原因里也有），界面据此在原因后补一句提示。只有同时满足三条才带：原因是 `no_fit`；每卡需求是权重估算（模板没有用 `placement` 声明显存）；这个估算连一张空卡也放不下。卡数不够、数据类型不支持、resolver 自己 `reject`，以及卡只是暂时被占，都不带。
 
 ## api：对外 HTTP 契约
 
@@ -707,7 +728,7 @@ dirs:
 | `overlap_schedule_disabled` | — | `--disable-overlap-schedule` | 必须说明 |
 | `prefill_batch_small` | `--max-num-batched-tokens` < 2048 | `--chunked-prefill-size` < 2048 | 只提示 |
 | `kv_memory_reduced` | `--gpu-memory-utilization` < 0.8 | `--mem-fraction-static` < 0.7 | 只提示 |
-| `graph_capture_narrow` | `cudagraph_mode: FULL_DECODE_ONLY`、`cudagraph_capture_sizes` 最大值 < 16 | `--cuda-graph-max-bs` < 16 | 只提示 |
+| `graph_capture_narrow` | `cudagraph_mode: FULL_DECODE_ONLY`、`cudagraph_capture_sizes` 最大值 < 16 | `--cuda-graph-max-bs`、`--cuda-graph-max-bs-decode` < 16，`--cuda-graph-backend-prefill disabled` | 只提示 |
 | `kernel_fallback` | `--attention-backend TRITON_ATTN`，环境变量 `VLLM_USE_DEEP_GEMM=0` 等关掉快速内核的开关 | — | 只提示 |
 
 登记表读 `args`、`env`，以及 `entrypoint`、`pre_start_argv`、`manual_command` 里按 shell 引号规则切开的参数：引号里带空格的 JSON 值算一个值，`sh -c '…'` 里的命令逐词读。每个输入单独读，写在两个输入里的 `--compilation-config` 不合并。vLLM 的下划线写法（`--max_num_seqs`）等同连字符写法，报出的 `param` 是连字符形式。`--compilation-config` 的 `backend: eager` 只是 torch.compile 的后端，不关图回放，不算 `graph_disabled`。

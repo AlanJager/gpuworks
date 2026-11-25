@@ -216,6 +216,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | GET | `/api/v1/peer-transfers` | 当前管理节点进程的 peer 传输观测；可选单个 `transfer_id`，返回有效中继预算、活动中继数、带宽额度等待数、累计结果及有界运行观测。无对应观测返回空列表，未接入观测能力返回 503；非法筛选返回 400。计数为内层 TLS 流字节，不代表文件校验进度。 | JWT |
 | GET | `/healthz` | 健康检查（无需登录，供探活/负载均衡） | 无 |
 | GET | `/api/v1/engines?target_vendor=amd` | 面向指定厂商的引擎参数字典（省略 `target_vendor` 时使用通用 profile，未知厂商返回 400）；AMD profile 只表示实现准入范围，不证明特定 GPU/ROCm 版本已通过真机验收 | JWT |
+| GET | `/api/v1/accelerator-vendors` | 加速卡厂商字典，由各厂商的定义给出，与集群里有哪些节点无关：每项含 `id`、`brand`、`frameworks`（归属该厂商的镜像框架）、`runtimes`（卡可承载负载的运行时驱动，空表示只发现和监控）、`features`（卡上提供的平台功能）、可选的 `partition_backend`（dGPU 后端）。控制台据此得到厂商的顺序、名称与框架归属 | JWT |
 | GET | `/api/v1/nodes` | 节点列表；带 `page`/`page_size` 时分页并可按 `q`/`state`/`label` 筛选（见“错误与响应约定”）；`source=` 按来源筛选，逗号分隔的几个值任一满足即可：`provider:<外部平台账号 id>` 是经该账号接入的节点（装在它的实例上，或经由它接入的集群），`cluster:<集群条目 uuid>` 是经该集群接入的节点，`manual` 是手动添加的节点；不存在的账号或集群匹配不到任何节点，格式不对的值回 400 `LIST_FILTER_INVALID`；分页响应另带 `sources`：全部节点（不受筛选影响）有哪些来源可选，每项 `{value,provider_name?,provider_kind?,cluster_name?,nodes}`，`value` 即上面的筛选值，账号在前、集群其次、`manual` 最后，账号的 `nodes` 含它的集群的节点；每项的 `source` 是节点经由的外部平台 `{resource,provider_id?,provider_name?,provider_kind?,cluster_uuid?,cluster_name?}`（`resource` 为 `vm`、`container`、`host`、`kubernetes` 或 `slurm`，判断不出资源类型时（账号的类型能接入几种实例、而实例没有说明自己是哪种，或类型未知）为空字符串，字段仍然出现；自行接入的集群没有 `provider_*`；手动添加的节点没有 `source`）；server 读不到节点来源时，每项改带 `source_unknown: true`、没有 `source`（与手动添加的节点区分；读到时省略该字段），分页响应的 `sources` 为空数组，带 `source=` 筛选时回 500；从 Kubernetes 集群接入的节点带系统标签 `gpuworks.ai/kubernetes-cluster` 与 `gpuworks.ai/kubernetes-node`（见“节点标签：写入的与生成的”），被 Kubernetes cordon 时 `cordon_reason` 为 `kube_unschedulable` | JWT |
 | GET | `/api/v1/nodes/facets` | 筛选项及节点数量分布；查询参数 `q`、`state`、`label` 同节点列表，返回用户标签、系统标签与卡型号分布（含已报告的 `arch_id`），见[节点列表](#节点列表的筛选与返回字段) | JWT |
 | GET | `/api/v1/dashboard/summary` | 仪表盘汇总：节点按状态计数与硬件合计、部署按状态计数、按厂商与按标签（`label_key`，缺省或无节点带该 key 时取最常用的 key）分组的容量；另含当前 GPU 指标、卡占用、在途任务，字段见[仪表盘汇总](#仪表盘汇总的返回字段) | JWT |
@@ -361,7 +362,7 @@ SSH 的 `vantage=control_plane` 描述控制面登录节点；HTTP 的 `vantage=
   `install_command` 返回[离线包](../how-to/connect-nodes.md#离线包)的命令：`sh gpuworks-agent.run --token '…' --connect-mode server_dial --listen '…'`。
 - **监听地址**：`server_dial_listen` 缺省为 `0.0.0.0:18800`；必须是有效的 `host:port` / `:port`，端口在 1–65535 之间，否则返回 400 `SERVER_DIAL_LISTEN_INVALID`（`address`）。
 
-**接入限制**：server 上可以注册节点接入守卫（供扩展模块使用，例如站点的节点上限）。守卫拒绝新节点时，`POST /api/v1/nodes`、`POST /api/v1/nodes/install`、`POST /api/v1/providers/{id}/install` 与 `POST /api/v1/providers/{id}/instances` 回 403，`code` 与 `params` 由守卫给出（守卫没有给 code 时为 `NODE_ENROLLMENT_REFUSED`），不创建节点；SSH 安装、云实例安装与租用实例在动手之前就先检查。Kubernetes agent 被拒时 `/api/v1/kube/enroll` 回 403 `KUBE_ENROLL_REFUSED`（`params.reason: enrollment_refused`，`params.refusal_code` 是守卫的 code，守卫的其余参数一并带上），agent 视为最终结果；接入过的节点重新注册从不被拒。集群条目尚无节点接入时的 `apply` 同样先检查。没有注册守卫时，上述接口的行为不受影响。
+**接入限制**：server 上可以注册节点接入守卫（供扩展模块使用，例如站点的节点上限）。守卫拒绝新节点时，`POST /api/v1/nodes`、`POST /api/v1/nodes/install`、`POST /api/v1/providers/{id}/install` 与 `POST /api/v1/providers/{id}/instances` 回 403，`code` 与 `params` 由守卫给出（守卫没有给 code 时为 `NODE_ENROLLMENT_REFUSED`），不创建节点；SSH 安装、云实例安装与租用实例在动手之前就先检查。Kubernetes agent 被拒时 `/api/v1/kube/enroll` 回 403 `KUBE_ENROLL_REFUSED`（`params.reason: enrollment_refused`，`params.refusal_code` 是守卫的 code，守卫的其余参数一并带上），agent 视为最终结果；Slurm agent 被拒时 `/api/v1/slurm/enroll` 回 403 `SLURM_ENROLL_REFUSED`，`params` 相同。接入过的节点重新注册从不被拒。集群条目尚无节点接入时的 `apply` 同样先检查。没有注册守卫时，上述接口的行为不受影响。
 
 ### SSH 检查与安装
 
@@ -502,7 +503,7 @@ macOS 忽略 `no_systemd`。
 | GET | `/slurm/setup.sh?token=` | 凭接入令牌取 Slurm 管控节点上执行的 setup 脚本（`text/x-shellscript`；命令行选项 `--remove`、`--uninstall-agents`、`--interval N`、`--check`（只检查，什么都不改，打印同样的 `GWKS_SLURM` 标记，`status=plan` 代替 `status=ok`，再加 `install_mode`、`distribute_plan`、`conf_comment`，最后 `step=done mode=check`；不能和 `--remove`、`--uninstall-agents` 同用）；每步输出一行 `GWKS_SLURM key=value` 标记）；令牌未知回 404，吊销过的令牌仍可取（卸载要用）；平台自己在云集群 Slurm 管控节点上执行时改用 `?once=<码>`（一次性，见 apply），码未知、已用或过期回 404 | 接入令牌 / 一次性码 |
 | GET | `/slurm/check.sh?token=` | 凭接入令牌取检查脚本（setup 也会把它写到脚本目录）；脚本里没有令牌，令牌由 setup 写到脚本目录的 `token` 文件（仅 root 可读），检查脚本读它；同上 | 接入令牌 |
 | GET | `/slurm/token-status?token=` | 检查脚本在安装 agent 前问的一句话：`{"status":"active"|"revoked"|"unknown"}`，只此而已；吊销过的令牌不再装新 agent（已接入的 agent 照常运行） | 接入令牌 |
-| POST | `/api/v1/slurm/enroll` | agent 用 `{token, slurm_cluster_name, node_name}` 换节点 token：返回 `{node_uuid, node_token, settings:{sbatch_args,idle_return_seconds,pending_timeout_seconds,account_user}}`；同一条目的同一 Slurm 节点总是得到同一个节点；令牌首次使用时绑定 `slurm_cluster_name`，之后其他 Slurm 集群回 403 `SLURM_ENROLL_REFUSED`（`params.reason: other_cluster`），未知或已吊销回 403（`unknown_token`），同一 Slurm 集群的另一个条目在 15 分钟内持有该节点回 403（`node_taken`，`params.entry` 是持有者） | 接入令牌 |
+| POST | `/api/v1/slurm/enroll` | agent 用 `{token, slurm_cluster_name, node_name}` 换节点 token：返回 `{node_uuid, node_token, settings:{sbatch_args,idle_return_seconds,pending_timeout_seconds,account_user}}`；同一条目的同一 Slurm 节点总是得到同一个节点；令牌首次使用时绑定 `slurm_cluster_name`，之后其他 Slurm 集群回 403 `SLURM_ENROLL_REFUSED`（`params.reason: other_cluster`），未知或已吊销回 403（`unknown_token`），同一 Slurm 集群的另一个条目在 15 分钟内持有该节点回 403（`node_taken`，`params.entry` 是持有者），接入守卫拒绝新节点回 403（`enrollment_refused`，`params.refusal_code` 是守卫的码；agent 不退回已存身份，最多每分钟重试一次，有余量后接入；已接入的节点重新接入不经过守卫） | 接入令牌 |
 | POST | `/api/v1/slurm/gpu-nodes` | 已登记的 agent 上报本 Slurm 集群的节点（`sinfo -a`，含隐藏分区）：`{digest, state_digest, nodes?:[{name,listed_only?,state,reason?,gpus}]}`，凭节点自己的 token（`Authorization: Bearer`）。`digest` 是成员（节点名、是否 GPU 节点、GPU 数）的摘要，`state_digest` 是 GPU 节点状态与原因的摘要；`listed_only` 的节点没有 `gpu` GRES，只记名字（让「不在名单里」等于「离开了集群」，也不计入 GPU 节点数）。server 记着每个条目最近存下的两个摘要，都相同则只回设置，不读库；不同时（且该条目一分钟内没写过库）回 `need_nodes: true`，agent 再带 `nodes` 上报（空数组表示集群没有节点）；成员变了才整表替换，只有状态或原因变了只改变了的那几行，没变则不写库；返回 `{need_nodes, settings}`；token 不是 Slurm 节点的回 401 | 节点 token |
 
 ## Models（模型）
@@ -580,16 +581,19 @@ macOS 忽略 `no_systemd`。
 | GET | `/api/v1/images/community/repos` | 社区镜像仓库卡片（内置六类与 `image_community_catalog` 设置合并后的结果，不含 tag） | JWT |
 | GET | `/api/v1/images/community/browse` | `?repo=` 列出该仓库上游的全部 tag（任意仓库均可，不做 semver 过滤；内存缓存 1 小时）；仓库名为空或格式错误返回 400，上游报告仓库不存在返回 404 | JWT |
 | PATCH | `/api/v1/images/versions/{id}` | 修改镜像版本行：只接受 `enabled` 与 `registry_sources`（系统版本也可加获取地址）；其他键回 400 `IMAGE_VERSION_PATCH_INVALID`，镜像目录不承载启动配置（ADR 0031） | JWT(admin) |
-| GET | `/api/v1/images/{id}` | 镜像系列详情；各版本的节点行带 `node_name`、`node_state`、`image_digest_id`、`updated_at`，节点间同步来的行另带 `source_node_name`。`state` 只表示节点运行时里有没有该镜像；上一次获取的结局看 `transfer_error_code` 与 `message`：`present` 且 `transfer_error_code=IMAGE_REFETCH_FAILED` 表示强制重新获取失败、节点保留了原有镜像，`message` 是失败原因，保留到下一次获取；`PEER_TRANSFER_CANCELED` 表示节点间传输被操作员取消 | JWT |
+| GET | `/api/v1/images/{id}` | 镜像系列详情；各版本的节点行带 `node_name`、`node_state`、`image_digest_id`、`updated_at`，节点间同步来的行另带 `source_node_name`。`state` 只表示节点运行时里有没有该镜像；上一次获取的结局看 `transfer_error_code` 与 `message`：`present` 且 `transfer_error_code=IMAGE_REFETCH_FAILED` 表示强制重新获取失败、节点保留了原有镜像，`message` 是失败原因，保留到下一次获取；`PEER_TRANSFER_CANCELED` 表示节点间传输被操作员取消；`PEER_DIRECT_CONNECT_FAILED` 表示源节点连不上目标节点且未经中继，`message` 是连接错误 | JWT |
 | PATCH | `/api/v1/images/{id}` | 修改镜像系列：`enabled`；社区/自定义系列另可改 `common_args`/`common_env`（系统系列 400 `OFFICIAL_IMAGE_SERIES_MANAGED`） | JWT(admin) |
 | DELETE | `/api/v1/images/{id}` | 删除社区/自定义镜像版本；系统镜像 400 `OFFICIAL_IMAGE_DELETE_FORBIDDEN`，仍被部署、未结束的实例或模型引用时 409 `IMAGE_IN_USE`（与系统镜像删除/弃用同一引用口径） | JWT(admin) |
 | DELETE | `/api/v1/image-series/{id}` | 删除社区/自定义镜像系列；任一版本仍被引用时 409 `IMAGE_IN_USE` | JWT(admin) |
 | POST | `/api/v1/images/import` | 两种请求体：带 `schema_version` 的系统目录 manifest（schema 2/3，其他值 400），或社区/自定义添加用的 `{"series":[...]}`（不能写 `source=official`） | JWT(admin) |
 | POST | `/api/v1/images/sync` | 从发布通道更新系统镜像目录；忽略请求体，返回版本计数与系列。错误见[目录导入结果](#目录导入结果) | JWT(admin) |
-| POST | `/api/v1/images/preview-archive-url` | 下载前解析 `docker save` 归档 URL：`{"url"}` → `url`、`size_bytes`、`repo_tags`、`previewable` | JWT(admin) |
-| POST | `/api/v1/images/{id}/nodes/{uuid}/sync` | 触发节点镜像获取：空请求体按[拉取设置](../how-to/configure-pull-settings.md)拉取（与部署启动同一份候选，不能指定仓库）；`source: url` / `url-relay` 从 HTTP 归档导入；或从 `source_node` 节点间直连同步（可选 `rate_limit_kib_s`，不受同步组限制）。`source` 取 `""`、`default`、`url`、`url-relay` 以外的值回 400 `IMAGE_SOURCE_REMOVED`；来源规则让该节点无处可拉时回 409 `IMAGE_SOURCE_FORBIDDEN`；`"force":true` 时节点上已 `present` 也重新拉取 | JWT |
+| POST | `/api/v1/images/preview-archive-url` | 下载前解析 `docker save` 归档 URL：`{"url"}` → `url`、`size_bytes`、`repo_tags`、`previewable`，可选的 `metadata_by_tag` 按引用返回引擎、框架、各自版本和宿主架构 | JWT(admin) |
+| GET | `/api/v1/images/nodes/{uuid}/runtime-images` | 扫描带标签的节点镜像。可选查询参数 `namespace`；返回镜像引用、不可变标识、大小及来源和部署用的 namespace。 | JWT(admin) |
+| POST | `/api/v1/images/nodes/{uuid}/runtime-images/inspect` | 检查所选镜像的配置并回填目录字段。将同一选择和 `node_uuid` 作为 `runtime_image` 随单个自定义版本提交到 `POST /api/v1/images/import`。 | JWT(admin) |
+| POST | `/api/v1/images/nodes/{uuid}/preview-archive-path` | 在所选节点预读本地镜像 tar，输入 `{"archive_path":"/absolute/file.tar"}`，返回 `repo_tags` 和可选的 `metadata_by_tag`，用于回填所选引用及其配置。`IMAGE_ARCHIVE_PREVIEW_FAILED` 的 `params.reason` 区分文件不存在、权限不足、文件类型错误、归档无效和超时。 | JWT(admin) |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync` | 触发节点镜像获取：空请求体按[拉取设置](../how-to/configure-pull-settings.md)拉取（与部署启动同一份候选，不能指定仓库）；`source: url` / `url-relay` 从 HTTP 归档导入；管理员可用 `source: local` 和计算节点上的绝对路径 `archive_path` 加载本地文件，显式传 `force: true` 可替换已存在的镜像，同一节点的活动传输继续复用。节点已持有镜像时，普通本地导入返回 202、状态 `present` 且无传输 ID。节点加载启动失败返回 409 `IMAGE_ARCHIVE_LOAD_FAILED` 和分类原因 `params.reason`。路径或来源组合无效返回 400 `IMAGE_ARCHIVE_PATH_INVALID`；或从 `source_node` 节点间直连同步（可选 `rate_limit_kib_s`，不受同步组限制）。`source` 取 `""`、`default`、`url`、`url-relay`、`local` 以外的值回 400 `IMAGE_SOURCE_REMOVED`；来源规则让该节点无处可拉时回 409 `IMAGE_SOURCE_FORBIDDEN`；`"force":true` 时节点上已 `present` 也重新拉取 | JWT（本地文件需 admin） |
 | POST | `/api/v1/images/{id}/nodes/{uuid}/sync/probe` | 测试 `source_node` 到目标节点的直连握手，不传字节 | JWT |
-| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/retry` | 重试节点镜像获取；节点间同步沿用记录的源节点与上次限速 | JWT |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/retry` | 重试节点镜像获取；节点间同步沿用记录的源节点与上次限速。重试本地导入需管理员重新提供 `source: local` 和 `archive_path`，空请求重试上次的本地文件返回 400 `IMAGE_ARCHIVE_PATH_REQUIRED` | JWT（本地文件需 admin） |
 | POST | `/api/v1/images/{id}/nodes/{uuid}/cancel` | 取消该节点上进行中的镜像传输 | JWT |
 | DELETE | `/api/v1/images/{id}/nodes/{uuid}` | 从节点删除该镜像 | JWT(admin) |
 | POST | `/api/v1/images/{id}/nodes/{uuid}/inspect` | 读取节点上镜像的 OCI 配置（`entrypoint`/`cmd`/`env`/`volumes`）与镜像 id；配置只在响应里返回，不写回目录 | JWT(admin) |
@@ -615,6 +619,31 @@ macOS 忽略 `no_systemd`。
 | GET | `/api/v1/storages/settings` | 控制面显示名与缓存盘保留空间 | JWT |
 | PATCH | `/api/v1/storages/settings` | 修改上述设置 | admin |
 | GET | `/api/v1/storages/usage` | 各节点模型盘用量统计 | JWT |
+
+### 登记节点已有镜像
+
+管理员先调用 `GET /api/v1/images/nodes/{uuid}/runtime-images`。`list` 为响应，`selectedIndex` 为用户选择的行。读取该行的 `ref`、`identity`，再从列表顶层读取 `runtime`、`namespace` 和 `target_namespace`。Docker 的两个 namespace 均为空字符串。nerdctl 的 `namespace` 是来源，`target_namespace` 是该节点的部署目标。
+
+```js
+const row = list.items[selectedIndex];
+const selection = {
+  ref: row.ref,
+  identity: row.identity,
+  runtime: list.runtime,
+  namespace: list.namespace,
+  target_namespace: list.target_namespace
+};
+const inspectBody = selection;
+const importBody = {
+  runtime_image: { ...selection, node_uuid: nodeUUID },
+  series: [{
+    source: "custom", engine: "vllm", framework: "cuda",
+    versions: [{ image_ref: row.ref, framework_version: "13.0" }]
+  }]
+};
+```
+
+将 `inspectBody` 提交到同一节点的 `POST .../runtime-images/inspect` 读取元数据。补齐目录字段后，将 `importBody` 提交到 `POST /api/v1/images/import`。`nodeUUID` 与 GET 路径中的节点相同。示例中的引擎、框架和版本应使用该镜像的实际值。需要跨 namespace 复制时，导入请求返回已登记的版本，节点在后台复制。通过节点分布查看传输状态、已复制字节或取消任务。
 
 ### 存储配置与缓存状态
 
@@ -644,14 +673,14 @@ macOS 忽略 `no_systemd`。
 
 `POST /images/sync` 与带 `schema_version` 的 `POST /images/import` 导入系统目录，返回
 `{catalog_version, created, updated, deleted, deprecated, skipped:[], series:[...]}`。
-计数按版本行；`series` 是导入后的系统系列。manifest 未列出的系统版本，无引用时删除，有引用时弃用。
+计数按版本行；`series` 是导入后的系统系列。manifest 未列出的系统版本，有引用或已分发到节点时标记为弃用，其余删除。
 社区/自定义导入返回受影响的系列 `{items:[...], total}`。
 
-失败时不修改目录，按以下错误处理：
+通道同步遇到社区或自定义条目的名称或镜像引用冲突时返回 200，保留本地条目，在 `skipped` 中列出跳过项，并导入其余条目。手工上传的 manifest 遇到相同冲突时返回 400 `IMAGE_IMPORT_CONFLICT`，整批回滚。
 
-- 发布源均不可达：502 `UPDATE_SOURCES_UNAVAILABLE`；有索引但没有与索引一致的目录文件：502 `UPDATE_DOWNLOAD_FAILED`。
-- 通道未发布目录：404 `UPDATE_NOT_PUBLISHED`。
-- 内容非法：400 `IMAGE_MANIFEST_INVALID`；与社区/自定义行同名或同 ref 冲突：400 `IMAGE_IMPORT_CONFLICT`。
+manifest 内容非法时，导入前返回 400 `IMAGE_MANIFEST_INVALID`。通道同步还可能在下载阶段返回 502 `UPDATE_SOURCES_UNAVAILABLE`（发布源均不可达）、404 `UPDATE_NOT_PUBLISHED`（索引未发布目录）或 502 `UPDATE_DOWNLOAD_FAILED`（无法下载与索引一致的文件）。
+
+两种方式都在目录行提交后记录目录版本与跳过项。记录失败时 API 返回 500，此时目录行已经生效。排除存储错误后，重新导入同一份 manifest 即可刷新记录。
 
 版本行的 `rolling_tag`、`deprecated`、`deprecated_since` 描述滚动 tag 与弃用状态；
 `reference_count` 统计引用该 ref 的部署、未结束实例与模型数。
@@ -1900,7 +1929,7 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | GET | `/api/v1/diagnostics/debug-session` | 当前调试采集（或上一次）`{session, limits}`：`session` 为 `{id, started_by, started_at, until, max_bytes, deployment_ids, nodes: [{uuid, name, state, reason?}], open, ended?, ended_at?, server_log_bytes, request_bytes, requests}`，从未开过时为 `null`；`limits` 是时长与大小的默认值和上限。节点 `state` 为 `collecting`、`skipped`（`reason` 为 `offline` 或 `unsupported`）或 `failed`；`ended` 为 `deadline`、`size_limit` 或 `stopped` | JWT(admin) |
 | POST | `/api/v1/diagnostics/debug-session` | 开始调试采集 `{duration_seconds?, max_bytes?, deployment_ids?, node_uuids?}`（省略取默认值 600 秒、10 GiB），返回 201 与状态。时长不在 60–3600 秒或大小不在 1 MiB–50 GiB 时 400 `DEBUG_SESSION_INVALID`（`params.field`、`params.max`），部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有采集 409 `DEBUG_SESSION_OPEN`，服务端未启用诊断 404 `DIAGNOSTICS_UNAVAILABLE` | JWT(admin) |
 | DELETE | `/api/v1/diagnostics/debug-session` | 停止调试采集，返回状态；没有进行中的采集时返回上一次的状态 | JWT(admin) |
-| GET | `/api/v1/diagnostics/bundles` | 保留中的诊断信息收集 `{bundles, limits}`，新的在前；每项为 `{id, requested_by, created_at, finished_at?, from, to, deployment_ids, instance_uuids, node_uuids, doctor, state, error?, size_bytes, items: [{id, path, status, code?, params?, message?, evidence?, bytes}]}`，`state` 为 `running`、`ready` 或 `failed`。每个 item 是一项检查：`path` 是它在压缩包里的位置，`id` 是内容类别（`server_log`、`server_host_identity`、`node_agent_log`、`node`、`records` 等）；`status` 为 `pass`（完整收集）、`warn`（达到大小上限只保留部分，`DIAGNOSTICS_ITEM_TRUNCATED`）、`skip`（未读取：节点离线 `DIAGNOSTICS_NODE_OFFLINE`，或 agent 版本不支持 `DIAGNOSTICS_AGENT_UNSUPPORTED`）或 `fail`（`DIAGNOSTICS_ITEM_READ_FAILED`、`DIAGNOSTICS_ITEM_STAGE_FAILED`，读取的错误原文在 `evidence`）；旧版 server 写下的收集照常列出 | JWT(admin) |
+| GET | `/api/v1/diagnostics/bundles` | 保留中的诊断信息收集 `{bundles, limits}`，新的在前；每项为 `{id, requested_by, created_at, finished_at?, from, to, deployment_ids, instance_uuids, node_uuids, doctor, state, error?, size_bytes, items: [{id, path, status, code?, params?, message?, evidence?, bytes}]}`，`state` 为 `running`、`ready` 或 `failed`。每个 item 是一项检查：`path` 是它在压缩包里的位置，`id` 是内容类别（`server_log`、`server_host_identity`、`node_agent_log`、`node`、`records`，控制面集群上还有 `member`、`member_file`、`member_index`、`members`，以及成员表读不出来时放在 `server/` 下的 `server_member`、`server_role_events`、`server_leader_changes`、`server_cluster_status` 等）；`status` 为 `pass`（完整收集）、`warn`（达到大小上限只保留部分，`DIAGNOSTICS_ITEM_TRUNCATED`）、`skip`（未读取：节点离线 `DIAGNOSTICS_NODE_OFFLINE`，或 agent 版本不支持 `DIAGNOSTICS_AGENT_UNSUPPORTED`）或 `fail`（`DIAGNOSTICS_ITEM_READ_FAILED`、`DIAGNOSTICS_ITEM_STAGE_FAILED`，读取的错误原文在 `evidence`；控制面集群的某个成员没交出它的部分为 `DIAGNOSTICS_MEMBER_UNAVAILABLE`，`path` 是 `members/<成员>`，`evidence` 以 `unreachable`、`timeout`、`refused`、`unsupported`、`busy` 或 `failed` 开头，收集本身仍为 `ready`：有这样一项的收集缺了那个成员的部分；`path` 为 `members` 的 `DIAGNOSTICS_ITEM_READ_FAILED` 表示本成员的集群成员表读不出来，其他成员都没有被询问）；旧版 server 写下的收集照常列出 | JWT(admin) |
 | POST | `/api/v1/diagnostics/bundles` | 开始收集 `{from?, to?, deployment_ids?, instance_uuids?, node_uuids?, doctor?}`（RFC 3339；都省略为最近 1 小时；`doctor` 默认 `true`），返回 202 与 `state: "running"` 的收集。时间范围无效或超过 7 天、节点或实例超过 64 个时 400 `DIAGNOSTICS_BUNDLE_INVALID`，部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有收集在进行 409 `DIAGNOSTICS_BUNDLE_RUNNING` | JWT(admin) |
 | GET | `/api/v1/diagnostics/bundles/{id}` | 一次收集的状态；不存在时 404 `DIAGNOSTICS_BUNDLE_NOT_FOUND` | JWT(admin) |
 | GET | `/api/v1/diagnostics/bundles/{id}/download` | 下载已完成的收集（`application/gzip`，`gpuworks-diagnostics-<id>.tar.gz`）；不存在或未完成时 404 `DIAGNOSTICS_BUNDLE_NOT_FOUND` | JWT(admin) |
@@ -1962,7 +1991,7 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 - 来源信息：胜出源，以及已答复来源的 `{url,ok,latency_ms,error}`；尚未答复的慢源不列出，界面不展示来源详情。
 - `server`、`image_catalog`、`template_catalog`：各含 `current`、`latest`、`update_available`。模板另有 `compatible`；server 另有 `installable`、`self_upgrade`、`self_upgrade_blocker`、`install_dir`（`server.yaml` 所在安装目录，无目录时省略）。
 
-server 只有渠道版本更新时才标记 `update_available`。两份目录还须与当前内容不同，且发布不早于当前构建，避免把旧目录标成更新。
+server 只有渠道版本更新时才标记 `update_available`。目录发布不早于当前构建且内容有变时可更新。系统镜像目录部分导入时，`image_catalog.skipped` 列出冲突名称。当前版本与渠道相同时，`update_available` 仍为 false。管理员解决冲突后可重试导入。完整导入后省略该字段。
 无可用源仍返回 200、`available=false`，由 `unavailable_reason` 区分：
 
 - `unpublished`：源可达，但该渠道没有索引。
@@ -2410,6 +2439,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 - **命名空间与冲突**：扩展名须符合 `[a-z][a-z0-9_]{1,31}`；路由（相对 `/api/v1`）须为 `/x/<名称>` 或以 `/x/<名称>/` 开头。核心不在 `/api/v1/x/` 下注册任何路由，所以扩展名可以与核心路径段同名（如 `nodes`），`/api/v1/nodes` 仍是核心路由。命名空间越界、同一方法与路径重复注册，`Router` 都会在启动时直接 panic。
 - **鉴权**：扩展路由与核心路由走同一套管理鉴权（含会话的来源检查与续期）。按声明分三档：`read`（任何已登录用户与平台令牌，读令牌只能 GET/HEAD/OPTIONS）、`admin`（另需管理员，否则 `403 ADMINISTRATOR_REQUIRED`）、`admin-session`（管理员且只接受登录会话，平台令牌返回 `403 PLATFORM_TOKEN_NOT_ALLOWED`）。
 - **功能可用性**：每条扩展路由要么属于一个功能（feature），要么明确标为社区路由，二者必居其一。功能的可用性为 `full`、`read_only`、`locked` 或 `hidden`，在 server 端执行：`read_only` 时只放行读请求（以及声明为只读时可写的路由），写请求返回 `403 FEATURE_READ_ONLY`；`locked` 时返回 `403 FEATURE_UNAVAILABLE`；`hidden` 时返回 `404 FEATURE_UNAVAILABLE`；没有组件回答可用性时按不可用处理，返回 `FEATURE_PROVIDER_ABSENT`。错误的 `params.feature` 是功能名。
+- **整台服务端的可用性**：另行构建的服务端可以把整台服务端设为 `read_only` 或 `locked`。`read_only` 时读请求、`/v1/*` 和 `/api/v1/playground/v1/*` 照常，改动返回 `403 PLATFORM_READ_ONLY`；`locked` 时读请求照常，登录、健康检查、控制台清单、已接入机器的连接、插件包管理、服务端升级、诊断包以及设置该限制的扩展自己的路由也可用，改动和 `/v1/*` 返回 `403 PLATFORM_LOCKED`。`/api/v1` 下的请求先鉴权再拒绝，未登录的请求得到的仍是 401；`/v1/*` 的拒绝是网关的错误形状，码相同。安装和升级插件包按改动拒绝。受限时 `GET /api/v1/console/manifest` 带 `platform`（`access`、`message`，以及只给管理员的 `link`）；社区版从不受限，清单里没有这个字段。
 - **AI 助手与 MCP**：扩展的 GET 路由默认不对 AI 助手和 MCP 开放，只有显式标记的才会出现在可读路由列表里并能被读取。
 - **路由清单**：`api.RouteInventory` 每行一条路由；扩展路由附带 `[access=…] [action=…] [feature=…]`（社区路由为 `[community]`），既不属于功能也未标为社区路由的扩展路由会使清单失败。
 

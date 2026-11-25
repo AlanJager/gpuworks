@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/logging"
 )
 
 const (
@@ -32,15 +34,28 @@ const (
 	helperStartPause    = 100 * time.Millisecond
 	helperReadyWait     = 30 * time.Second
 	// helperStopWait is how long an interrupted child may take to close its
-	// raft directory before it is killed.
-	helperStopWait    = 5 * time.Second
+	// raft directory before it is killed. Closing ends with the directory's
+	// last writes reaching the disk, which on slow storage takes several
+	// seconds; a child killed over that is reported as a failed stop, and an
+	// install handing the member to its service then fails.
+	//
+	// The child is the last thing a stopping server closes. The service unit
+	// and the installer give the whole server 30 seconds and an upgrade of an
+	// install without a unit kills it after 20, so this wait leaves the steps
+	// before it (requests draining, the member withdrawing) 15 and 5 seconds.
+	helperStopWait    = 15 * time.Second
 	helperStderrLimit = 2048
+	// roleRecordsEnv is set in the database process' environment by a server
+	// that files role records. The process writes them only when it is set.
+	roleRecordsEnv = "GPUWORKS_RAFT_RECORDS"
 )
 
 // helperDied runs when the child exits while a Database still depends on it.
 // The pools cannot be repaired in place, so the server exits and its service
 // manager restarts both processes. Tests replace it.
 var helperDied = func(err error) {
+	// The records that lead up to this are still queued for the log file.
+	logging.Flush()
 	fmt.Fprintf(os.Stderr, "dqlite helper exited unexpectedly: %v\n", err)
 	os.Exit(1)
 }
@@ -192,6 +207,10 @@ func startHelper(ctx context.Context, args []string) (*helperProcess, helperIden
 	}
 	notes := &cappedStderr{}
 	cmd.Stderr = notes
+	// Tells the database process that this server files its role records.
+	// One that is not told keeps them to itself, so a server without this
+	// code still finds a start error at the head of standard error.
+	cmd.Env = append(os.Environ(), roleRecordsEnv+"=1")
 	process, err := spawnHelper(cmd)
 	if err != nil {
 		return nil, info, err
@@ -274,23 +293,40 @@ func (p *helperProcess) stop(wait time.Duration) error {
 }
 
 // cappedStderr keeps the start of the child's diagnostics for a startup error
-// and passes everything through to the server's own stderr.
+// and passes everything through to the server's own stderr, except the
+// child's role records, which go to the server's log.
 type cappedStderr struct {
-	mu sync.Mutex
-	b  bytes.Buffer
+	mu    sync.Mutex
+	b     bytes.Buffer
+	once  sync.Once
+	lines *roleLineWriter
 }
 
 func (c *cappedStderr) Write(p []byte) (int, error) {
-	c.mu.Lock()
-	if remain := helperStderrLimit - c.b.Len(); remain > 0 {
-		c.b.Write(p[:min(remain, len(p))])
+	c.once.Do(func() {
+		c.lines = &roleLineWriter{tracker: newRoleTracker(nil), rest: stderrNotes{c}}
+	})
+	return c.lines.Write(p)
+}
+
+// stderrNotes receives the lines that are not role records.
+type stderrNotes struct{ c *cappedStderr }
+
+func (n stderrNotes) Write(p []byte) (int, error) {
+	n.c.mu.Lock()
+	if remain := helperStderrLimit - n.c.b.Len(); remain > 0 {
+		n.c.b.Write(p[:min(remain, len(p))])
 	}
-	c.mu.Unlock()
+	n.c.mu.Unlock()
 	_, _ = os.Stderr.Write(p)
 	return len(p), nil
 }
 
 func (c *cappedStderr) String() string {
+	if c.lines != nil {
+		// A child that failed to start may have ended without a newline.
+		c.lines.flush()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.b.String()
@@ -321,3 +357,7 @@ func runHelper(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	return stdout.Bytes(), nil
 }
+
+// HelperExecutable is the database process's executable as this server would
+// start it: what a diagnostics collection names the digest of.
+func HelperExecutable() (string, error) { return helperBinary() }

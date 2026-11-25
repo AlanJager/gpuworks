@@ -57,7 +57,7 @@ func newPeerRelayRigWithTarget(t *testing.T, h *Hub, sourceDriver runtime.Driver
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := httptest.NewServer(http.HandlerFunc(h.ServeWS))
 	t.Cleanup(server.Close)
-	r := &peerRelayRig{h: h, sourceRoot: filepath.Join(t.TempDir(), "models"), targetRoot: filepath.Join(t.TempDir(), "models")}
+	r := &peerRelayRig{h: h, sourceRoot: filepath.Join(settledTempDir(t), "models"), targetRoot: filepath.Join(settledTempDir(t), "models")}
 	if sourceDriver == nil {
 		sourceDriver = recording.New(filepath.Join(t.TempDir(), "source.json"))
 	}
@@ -112,15 +112,62 @@ func newPeerRelayRigWithTarget(t *testing.T, h *Hub, sourceDriver runtime.Driver
 	return r
 }
 
-func (r *peerRelayRig) prepare(t *testing.T, kind, id string) (string, any) {
+// settledTempDir is a t.TempDir for an agent's model root. A receiver's
+// background task (waitModelSync, an image load) can still be writing there
+// after the RPC that started it has returned and the test's assertions have
+// passed, and t.TempDir's single RemoveAll then fails with "directory not
+// empty" (every CI failure of the peer relay integration test). The removal
+// is retried until those tasks finish; one still writing after 10s is
+// reported with what it left.
+func settledTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "peer-relay-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Registered before the agents' cleanups, so it runs after they stop.
+	t.Cleanup(func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			err := os.RemoveAll(dir)
+			if err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				var left []string
+				filepath.WalkDir(dir, func(path string, _ os.DirEntry, _ error) error {
+					left = append(left, path)
+					return nil
+				})
+				t.Errorf("agent root still written after 10s: %v; left: %v", err, left)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	return dir
+}
+
+// unreachableEndpoint is a loopback address nothing listens on: a port that was
+// bound and released. It is taken only after the target's receiver has bound
+// its own port, because a port released earlier can be handed to that receiver
+// and the "unreachable" direct dial would then reach it and succeed (the
+// failing CI runs show a send that never saw a refused dial).
+func unreachableEndpoint(t *testing.T) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	unreachable := listener.Addr().String()
+	addr := listener.Addr().String()
 	listener.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	return addr
+}
+
+func (r *peerRelayRig) prepare(t *testing.T, kind, id string) (string, any) {
+	t.Helper()
+	// The listen RPC is quick when idle; 5s ran out on a loaded runner.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if kind == "model" {
 		dir := filepath.Join(r.sourceRoot, "source")
@@ -145,7 +192,7 @@ func (r *peerRelayRig) prepare(t *testing.T, kind, id string) (string, any) {
 			defer cancel()
 			_, _ = r.target.call(ctx, proto.RPCModelSyncStop, proto.ModelSyncStopParams{TransferID: id, Key: id})
 		})
-		return proto.RPCModelSyncSend, proto.ModelSyncSendParams{TransferID: id, SourcePath: "source", Token: "once", Endpoints: []string{unreachable}, Fingerprint: ready.Fingerprint, AllowRelay: true}
+		return proto.RPCModelSyncSend, proto.ModelSyncSendParams{TransferID: id, SourcePath: "source", Token: "once", Endpoints: []string{unreachableEndpoint(t)}, Fingerprint: ready.Fingerprint, AllowRelay: true}
 	}
 	wire, err := r.target.call(ctx, proto.RPCImageSyncListen, proto.ImageSyncListenParams{TransferID: id, ImageRef: "example/relay:" + id, Token: "once", BindIP: "127.0.0.1"})
 	if err != nil {
@@ -160,7 +207,7 @@ func (r *peerRelayRig) prepare(t *testing.T, kind, id string) (string, any) {
 		defer cancel()
 		_, _ = r.target.call(ctx, proto.RPCImageSyncStop, proto.ImageSyncStopParams{TransferID: id})
 	})
-	return proto.RPCImageSyncSend, proto.ImageSyncSendParams{TransferID: id, ImageRef: "example/relay:" + id, Token: "once", Endpoints: []string{unreachable}, Fingerprint: ready.Fingerprint, AllowRelay: true}
+	return proto.RPCImageSyncSend, proto.ImageSyncSendParams{TransferID: id, ImageRef: "example/relay:" + id, Token: "once", Endpoints: []string{unreachableEndpoint(t)}, Fingerprint: ready.Fingerprint, AllowRelay: true}
 }
 
 func TestPeerRelayIntegrationDirectFailureProbeAndConfirmedArchive(t *testing.T) {

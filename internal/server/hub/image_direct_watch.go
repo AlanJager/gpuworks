@@ -117,7 +117,8 @@ func imageRowActive(row *store.ImageNode) bool {
 // busy until the runtime's own cap, and fails the row: that is what gives the
 // operator a retry.
 func (h *Hub) abandonDirectImageTransfer(ctx context.Context, imageID, nodeID uint, row *store.ImageNode) {
-	if image, err := h.store.GetImage(imageID); err == nil {
+	// Existence by tag cannot confirm the identity selected for a namespace copy.
+	if image, err := h.store.GetImage(imageID); err == nil && row.Source != proto.RuntimeImageCopySource {
 		if node, nodeErr := h.store.NodeByID(nodeID); nodeErr == nil && h.Online(node.UUID) {
 			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
@@ -134,7 +135,10 @@ func (h *Hub) abandonDirectImageTransfer(ctx context.Context, imageID, nodeID ui
 	if ctx.Err() != nil {
 		return
 	}
-	const message = "this transfer stopped reporting progress, so it was cancelled (agent restart, lost connection, or a runtime that never returned). Retry it."
+	message := "this transfer stopped reporting progress, so it was cancelled (agent restart, lost connection, or a runtime that never returned). Retry it."
+	if row.Source == proto.ArchiveSourceLocal {
+		message = proto.ArchiveLoadStalled
+	}
 	changed, err := h.store.FailImageNodeIfUnchanged(imageID, nodeID, row.TransferID, row.UpdatedAt, message)
 	if err != nil || !changed {
 		return

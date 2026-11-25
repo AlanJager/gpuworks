@@ -4,9 +4,7 @@ package store
 
 import (
 	"context"
-	"database/sql/driver"
 	"errors"
-	"io"
 	"net"
 	"slices"
 	"strconv"
@@ -83,15 +81,6 @@ func readClosedClusterFactsDB(ctx context.Context, db *gorm.DB, expected Cluster
 // instead of holding the HTTP request until the whole grant budget expires.
 var clusterMembershipObserveTimeout = 1500 * time.Millisecond
 
-// clusterMembershipRetryWindow bounds, from the start of a grant, how long an
-// interrupted live observation may be repeated. An observation that spans a
-// database leadership change can use its whole timeout, and the next one
-// then answers in milliseconds; a member cut off from the majority sees the
-// same interruption every time and must still refuse a direct write within
-// three seconds. The window therefore leaves room for one repeat after a
-// full observation timeout and no more.
-var clusterMembershipRetryWindow = 2200 * time.Millisecond
-
 // Only native construction binds the actual transport authority and live Raft
 // accessor. Callers cannot substitute YAML caches or request-supplied topology.
 func (s *Store) bindClusterMembership(bound ClusterIdentity, live func(context.Context) ([]cluster.Member, error)) {
@@ -147,11 +136,12 @@ func (s *Store) observeAndGrantClusterMembership(ctx context.Context, bound Clus
 		// increases, so a grant that did commit before its interruption is
 		// harmless. An interrupted observation is repeated only inside the
 		// bounded window, which keeps a partitioned member's refusal short.
-		if !clusterMembershipAttemptInterrupted(err) || ctx.Err() != nil {
+		if !GrantInterrupted.Unanswered(err) || ctx.Err() != nil {
 			return 0, nil, err
 		}
 		if (phase == "live_before" || phase == "live_after") && !errors.Is(err, errClusterMembershipChanged) {
-			remaining := clusterMembershipRetryWindow - time.Since(started)
+			window := clusterMembershipRetryWindow()
+			remaining := window - time.Since(started)
 			if remaining <= 0 {
 				return 0, nil, err
 			}
@@ -159,7 +149,7 @@ func (s *Store) observeAndGrantClusterMembership(ctx context.Context, bound Clus
 			// member that never finds a leader refuses at the window and not
 			// a whole observation later.
 			observeLimit = func() time.Duration {
-				return max(min(clusterMembershipObserveTimeout, clusterMembershipRetryWindow-time.Since(started)), time.Millisecond)
+				return max(min(clusterMembershipObserveTimeout, window-time.Since(started)), time.Millisecond)
 			}
 		}
 		lastErr = err
@@ -224,66 +214,6 @@ func (s *Store) attemptClusterMembershipGrant(ctx context.Context, bound Cluster
 		return 0, nil, err
 	}
 	return granted, members, nil
-}
-
-// clusterMembershipAttemptInterrupted reports the typed failures of a grant
-// attempt that a database leadership change produces and a later attempt can
-// outlive: no elected leader, a connection the driver or the network dropped,
-// or a membership view that moved during the attempt. Every definitive
-// refusal wins even when such an error is joined to it, and an unknown error
-// is never repeated.
-func clusterMembershipAttemptInterrupted(err error) bool {
-	if clusterMembershipAttemptDefinitive(err) {
-		return false
-	}
-	var network net.Error
-	return errors.Is(err, errClusterMembershipChanged) ||
-		ReplicatedLeaderUnavailable(err) ||
-		errors.Is(err, driver.ErrBadConn) ||
-		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, ErrClusterMembershipObservationTimeout) ||
-		errors.As(err, &network)
-}
-
-// clusterMembershipAttemptDefinitive reports the outcomes no repeat or wait
-// may excuse: success, the caller's cancellation, and every refusal that is a
-// verdict on this member or on the cluster's state.
-func clusterMembershipAttemptDefinitive(err error) bool {
-	return err == nil ||
-		errors.Is(err, context.Canceled) ||
-		errors.Is(err, ErrClusterAdmissionRejected) ||
-		errors.Is(err, ErrClusterIdentityConflict) ||
-		errors.Is(err, ErrMaintenanceNotServing) ||
-		errors.Is(err, ErrMaintenancePhaseChanged) ||
-		errors.Is(err, ErrBusinessWritesClosed)
-}
-
-// ClusterGrantWaitedOutWriter reports a grant that never ran because the
-// database's one writer stayed taken for the node's whole busy timeout. The
-// busy timeout equals the grant's own budget, so the attempt ends with the
-// database's busy answer at the moment its deadline is reached. It is false
-// for every definitive refusal, also when the busy answer is joined to it.
-func ClusterGrantWaitedOutWriter(err error) bool {
-	return !clusterMembershipAttemptDefinitive(err) && ReplicatedWriterBusy(err)
-}
-
-// ClusterGrantInterrupted reports a grant error that says only that the
-// database leader could not be reached or changed during the attempt, as
-// clusterMembershipAttemptInterrupted decides it. It is false for every
-// definitive refusal, also when an interruption is joined to it, and for an
-// error nothing classifies.
-func ClusterGrantInterrupted(err error) bool { return clusterMembershipAttemptInterrupted(err) }
-
-// ClusterGrantUndecided reports a grant error that carries no verdict on this
-// member: the attempt was interrupted, waited out the writer, ran out of time,
-// or the database answered with a failure response. A failure response is not
-// told apart from the leftover bytes a leadership transfer leaves in one (see
-// ReplicatedReadInterrupted), so none of them is read as a refusal. It is
-// false for every definitive refusal, also when one of these is joined to it,
-// and for an error nothing classifies.
-func ClusterGrantUndecided(err error) bool {
-	return clusterMembershipAttemptInterrupted(err) ||
-		(!clusterMembershipAttemptDefinitive(err) && ReplicatedReadInterrupted(err))
 }
 
 // ErrClusterMembershipObservationTimeout marks a live observation that used
@@ -382,11 +312,11 @@ func (s *Store) checkLegacyExpandedCompatibility(ctx context.Context, expected C
 // The admission sequence only increases, so a grant that committed before
 // its interruption is harmless; no snapshot from a failed attempt is used.
 func (s *Store) grantTransportAdmissionsThroughInterruption(ctx context.Context, expected ClusterIdentity, key string) (uint64, []ClusterAdmission, error) {
-	started := time.Now().UTC()
+	started, window := time.Now().UTC(), clusterMembershipRetryWindow()
 	for attempt := 1; ; attempt++ {
 		revision, admissions, err := s.GrantClusterTransportAdmissions(ctx, expected, key)
-		if err == nil || !clusterMembershipAttemptInterrupted(err) || ctx.Err() != nil ||
-			time.Since(started) >= clusterMembershipRetryWindow {
+		if err == nil || !GrantInterrupted.Unanswered(err) || ctx.Err() != nil ||
+			time.Since(started) >= window {
 			return revision, admissions, err
 		}
 		timer := time.NewTimer(20 * time.Millisecond)
@@ -404,6 +334,9 @@ func (s *Store) grantTransportAdmissionsThroughInterruption(ctx context.Context,
 // Only native construction binds this callback. Public callers cannot replace
 // the authority or member key with a request-supplied identity.
 func (s *Store) bindTransportAuthorization(expected ClusterIdentity, key string, apply func(identity.TransportPolicy) (identity.TransportPolicy, error), active func() (identity.TransportPolicy, error)) {
+	if s.writerGuard != nil && validClusterDigest(key, 32) {
+		s.writerGuard.key.Store(&key)
+	}
 	s.refreshTransportAuthorization = func(ctx context.Context) error {
 		revision, admissions, err := s.grantTransportAdmissionsThroughInterruption(ctx, expected, key)
 		if err != nil {

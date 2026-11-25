@@ -12,11 +12,15 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/hub"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // A control-plane cluster serves business from one member: the one that
@@ -33,7 +37,8 @@ import (
 
 const (
 	// The leader is observed on this interval; an observation older than
-	// memberLeaderFresh is not acted on.
+	// memberLeaderFresh, stretched on a tier that elects later
+	// (observedLeader), is not acted on.
 	memberLeaderObserveInterval = 500 * time.Millisecond
 	memberLeaderObserveTimeout  = 2 * time.Second
 	memberLeaderFresh           = 3 * time.Second
@@ -51,6 +56,8 @@ const (
 
 type memberForward struct {
 	log *slog.Logger
+	// refusals is the member's record of what it refused; nil counts nothing.
+	refusals *businessRefusals
 	// leader observes the member that leads the database now.
 	leader func(context.Context) (uint64, error)
 	// local serves a forwarded request: this generation's business handler
@@ -60,6 +67,9 @@ type memberForward struct {
 	local    http.Handler
 	sessions func() int
 	drop     func()
+	// answers is the module that answers a peer's question by name
+	// (member_ask.go); nil answers none.
+	answers func(name string) MemberAnswerer
 	// agents keeps agent connections this member accepted attached to the
 	// member that leads; nil serves them like any other request.
 	agents *memberAgentRelay
@@ -83,8 +93,8 @@ type memberLeaderObservation struct {
 	at     time.Time
 }
 
-func newMemberForward(log *slog.Logger, leader func(context.Context) (uint64, error), sessions func() int, drop func()) *memberForward {
-	return &memberForward{log: log, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}}
+func newMemberForward(log *slog.Logger, refusals *businessRefusals, leader func(context.Context) (uint64, error), sessions func() int, drop func()) *memberForward {
+	return &memberForward{log: log, refusals: refusals, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}}
 }
 
 // SetMemberIdentity is the route of a store that is not a native cluster. It
@@ -177,18 +187,33 @@ func (f *memberForward) CloseMemberSessions(ctx context.Context) error {
 
 type memberPeerKey struct{}
 
-// memberPeer remembers that a connection's certificate was authorized, so a
-// kept-alive connection pays the membership check once.
+// memberPeer is one member connection's authorization: decided once, by the
+// first answer. An attempt that brought no answer decides nothing.
 type memberPeer struct {
-	once sync.Once
-	err  error
+	mu      sync.Mutex
+	decided bool
+	err     error
+}
+
+func (p *memberPeer) authorize(decide func() error) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.decided {
+		return p.err
+	}
+	err := decide()
+	if err != nil && store.GrantUndecided.Unanswered(err) {
+		return err
+	}
+	p.decided, p.err = true, err
+	return err
 }
 
 // serveForwarded is the leader's end: an admitted member's request is served
 // as if the client had connected here.
 func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
-		refuseMemberBusiness(w)
+		f.refusals.refuse(w, r, refusalPeerUnidentified)
 		return
 	}
 	peer, _ := r.Context().Value(memberPeerKey{}).(*memberPeer)
@@ -196,19 +221,34 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 	authorize, local := f.authorize, f.local
 	f.mu.Unlock()
 	if peer == nil || authorize == nil || local == nil {
-		refuseMemberBusiness(w)
+		f.refusals.refuse(w, r, refusalForwardNotReady)
 		return
 	}
-	peer.once.Do(func() { peer.err = authorize(r.Context(), r.TLS.PeerCertificates[0]) })
-	if peer.err != nil {
+	if err := peer.authorize(func() error { return authorize(r.Context(), r.TLS.PeerCertificates[0]) }); err != nil {
+		if store.GrantUndecided.Unanswered(err) {
+			// No answer about the peer: not ready, and the next request on
+			// this connection asks again.
+			f.refusals.refuse(w, r, refusalPeerUndecided)
+			return
+		}
+		f.refusals.mark(w, r, refusalPeerNotAdmitted)
 		http.Error(w, "member is not admitted", http.StatusForbidden)
+		return
+	}
+	// A question to a module is answered here, by whichever member it
+	// reaches (member_ask.go).
+	if strings.HasPrefix(r.URL.Path, memberAskPrefix) {
+		f.serveAsk(w, r)
 		return
 	}
 	// A member forwards to the leader it observed. One that is no longer the
 	// leader answers as a closed member does and never forwards again, so a
 	// request crosses the member route at most once.
-	if leader, known := f.observedLeader(); !known || leader != f.memberID() {
-		refuseMemberBusiness(w)
+	if leader, known := f.observedLeader(); !known {
+		f.refusals.refuse(w, r, refusalNoKnownLeader)
+		return
+	} else if leader != f.memberID() {
+		f.refusals.refuse(w, r, refusalNotTheLeader)
 		return
 	}
 	remote := r.Header.Get(memberForwardRemoteHeader)
@@ -257,7 +297,7 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 			return
 		}
 		if proxy == nil {
-			refuseMemberBusiness(w)
+			f.refusals.refuse(w, r, refusalNoKnownLeader)
 			return
 		}
 		proxy.ServeHTTP(w, r)
@@ -303,9 +343,16 @@ func (f *memberForward) memberID() uint64 {
 	return f.id
 }
 
+// observedLeader is the leader this member last observed, while the
+// observation is fresh. A leader that fails is replaced after one to two
+// election timeouts and a vote; at slow-storage's timing that is inside
+// memberLeaderFresh, and a tier that elects later keeps the observation
+// longer in proportion, so that an ordinary election does not by itself make
+// every member refuse business.
 func (f *memberForward) observedLeader() (uint64, bool) {
 	observation := f.observed.Load()
-	if observation == nil || observation.leader == 0 || time.Since(observation.at) > memberLeaderFresh {
+	fresh := cluster.ProcessStorageTier().Stretch(memberLeaderFresh)
+	if observation == nil || observation.leader == 0 || time.Since(observation.at) > fresh {
 		return 0, false
 	}
 	return observation.leader, true
@@ -340,16 +387,28 @@ func (f *memberForward) observeLeaderOnce(ctx context.Context) {
 		// simply ages out.
 		return
 	}
-	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: time.Now()})
+	now := time.Now()
+	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: now})
 	id := f.memberID()
-	if leader == id || f.sessions == nil || f.drop == nil {
+	closed := 0
+	if leader != id && f.sessions != nil && f.drop != nil {
+		if closed = f.sessions(); closed > 0 {
+			f.drop()
+		}
+	}
+	if f.log == nil || (previous != nil && previous.leader == leader) {
 		return
 	}
-	if held := f.sessions(); held > 0 {
-		f.drop()
-		if f.log != nil && (previous == nil || previous.leader != leader) {
-			f.log.Info("closed agent sessions held by a member that does not lead", "sessions", held, "leader", leader)
-		}
+	// One line per change of the leader this member sends business to. The
+	// reason is in the database process' own records of the same moment
+	// ("cluster database role event", "cluster database leader changed").
+	attrs := []any{"new_leader", leader, "this_member", id, "leads", leader == id, "learned", "leader observation", "agent_sessions_closed", closed}
+	if previous != nil {
+		attrs = append(attrs, "old_leader", previous.leader, "since_last_observation_ms", now.Sub(previous.at).Milliseconds())
+	}
+	f.log.Info("business follows a new database leader", attrs...)
+	if closed > 0 {
+		f.log.Info("closed agent sessions held by a member that does not lead", "sessions", closed, "leader", leader)
 	}
 }
 
@@ -398,7 +457,20 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 			if f.log != nil && r.Context().Err() == nil {
 				f.log.Debug("request not forwarded to the leader", "member", member, "err", err)
 			}
-			refuseMemberBusiness(w)
+			if r.Context().Err() != nil {
+				// The client went away; that says nothing about the leader.
+				answerNotReady(w)
+				return
+			}
+			f.refusals.refuse(w, r, refusalLeaderUnreachable)
+		},
+		// The leader's answer, unless it is itself a refusal, ends a run of
+		// refusals on this member.
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.Header.Get(businessRefusalHeader) == "" {
+				f.refusals.served()
+			}
+			return nil
 		},
 	}
 	f.proxies[member] = proxy

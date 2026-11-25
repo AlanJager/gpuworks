@@ -117,7 +117,7 @@ models:                       # FlatCatalog: a single top-level models list
 | `shm_bytes` | Optional integer in bytes; > 0 and ≤ 16 TiB (`1<<44`), otherwise returns the stable error code `CATALOG_SHM_BYTES_INVALID`; an explicit `0` is equivalent to omission | The container `/dev/shm` size required by the engine itself, for example, an engine that stores large lookup tables in shared memory. If the deployment does not specify a shared memory size, the container receives the larger of this value and “engine baseline + CPU memory tier”; an explicit deployment value takes precedence. See [Container `/dev/shm` Size](deployment-launch-sources.md#devshm-大小) |
 | `memlock_unlimited` | Optional Boolean, default `false`; non-Boolean values (numbers, strings, and so on) are rejected | When `true`, the deployment's container uses `--ulimit memlock=-1:-1` (removing the locked-memory limit only for this container), for engines that lock large amounts of host memory into RAM (for example, DeepInfer uses `cudaHostRegister` to lock about 197 GB). If the deployment's own `docker_args` already specifies `memlock`, that setting takes precedence and no duplicate is appended; this is merged with the `memlock` injected for host RDMA networking into a single entry. See [Locked Memory](deployment-launch-sources.md#锁定内存memlock) |
 | `start_timeout_sec` | Optional integer, seconds; 60–86400 (the same bounds as the deployment's own `start_timeout_sec`), otherwise the stable error code `CATALOG_START_TIMEOUT_INVALID` is reported; an explicit `0` is equivalent to omitting it | Startup health check budget for instances of this spec, for recipes whose first start converts weights or warms caches for tens of minutes. It is the template step of the startup wait limit (source `template`): cluster default → template → raised to the engine deadline → the deployment's `start_timeout_sec`; for the order and rules see [Startup Wait Limit](deployment-launch-sources.md#启动等待上限). Saved with the spec snapshot, so later template changes do not affect existing deployments |
-| `docker_args` | Optional string array; each item nonempty after trimming; validated exactly like the deployment's own `container_overrides.docker_args` (`deploy.ValidateDockerArgs`): options that hand the container the host (`--privileged`, `--pid`, `-v /`, and so on) are rejected, as are options the platform already manages (`--name`, `--network`, `--gpus`, `--shm-size`, `-e`, `-v`, `--mount`, `--entrypoint`, and so on); `--ipc=host` together with this same spec's own `shm_bytes` is also rejected | Extra `docker run` options the engine needs (for example `--cap-add=SYS_PTRACE`), the template layer of the deployment's own `docker_args`: the template's own args apply first, then the deployment's own, then the platform's (RDMA, memlock). If the deployment itself does not state `--ipc=host` but the selected template does, the deployment's own `shm_bytes` is rejected rather than silently having no effect, because it would never apply. See [the three-layer order of docker run arguments](deployment-launch-sources.md#docker-run-参数的三层顺序) |
+| `docker_args` | Optional string array; each item nonempty after trimming; validated exactly like the deployment's own `container_overrides.docker_args` (`deploy.ValidateDockerArgs`): options the platform already manages (`--name`, `--network`, `--gpus`, `--shm-size`, `-e`, `-v`, `--mount`, `--entrypoint`, and so on) are rejected; `--ipc=host` together with this same spec's own `shm_bytes` is also rejected; `--privileged` and `--pid` are allowed, and the deployment evaluation warns about them | Extra `docker run` options the engine needs (for example `--cap-add=SYS_PTRACE`), the template layer of the deployment's own `docker_args`: the template's own args apply first, then the deployment's own, then the platform's (RDMA, memlock). If the deployment itself does not state `--ipc=host` but the selected template does, the deployment's own `shm_bytes` is rejected rather than silently having no effect, because it would never apply. See [the three-layer order of docker run arguments](deployment-launch-sources.md#docker-run-参数的三层顺序) |
 | `dirs[]` | Optional, at most 8 entries; `name` is 1–32 lower-case letters, digits or `-` (not starting or ending with `-`), unique within the spec; `mount_path` is an absolute, clean container path other than `/` that overlaps no other container path of the spec ([one container path space](#模板与平台的分工)); `limit_bytes` is a byte count, > 0 and ≤ 64 TiB (`1<<46`); `retain` may only be `deployment`, written back on import when omitted | Writable host directories the platform keeps for the deployment on every node it runs on; see [dirs: Managed Writable Directories](#dirs-managed-writable-directories) |
 | `gpus` | Required | See below |
 | `args` | String array | Included in the engine command line; supports `${VAR}` [variable expansion](#变量展开); split using the parameter dictionary at deployment time (see below) |
@@ -423,7 +423,12 @@ placement:
 ```
 
 - You must define `resolve(gpu)`. `gpu` is a struct with `count`, `vendor`, `names`,
-  `memories_gib`, `min_memory_gib`, `indexes`, and `automatic`.
+  `memories_gib`, `min_memory_gib`, `indexes`, `automatic`, and `nnodes`.
+- `gpu` describes the cards **one node** gives the instance. A multi-node instance calls the resolver
+  once per rank, node by node, and each call sees only that node's cards: with two nodes contributing one card
+  each, every rank's `gpu.count` is 1. `gpu.nnodes` is the number of nodes the whole instance spans (1 on a
+  single node). A profile whose constraint covers the whole instance must check it too; a single-GPU profile writes
+  `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`, because `gpu.count != 1` alone lets a multi-GPU group across nodes through.
 - There are only two predeclared built-ins: `accept(gpu_memory_mib_per_device, variables?, prefer?)` and
   `reject(reason)`. `gpu_memory_mib_per_device` is an **admission requirement** (1..16777216 MiB;
   the upper limit only prevents int64 overflow), not an allocation request.
@@ -435,7 +440,7 @@ placement:
   `accept(..., prefer=gpu.count)` to select 8 GPUs on a node with 8 idle GPUs, while still selecting 4 when only 4 are idle.
   `prefer` affects only automatic GPU count selection: when the user specifies parallelism or GPU indexes, the candidate count is already fixed, and `prefer`
   does not change it. A nonzero `prefer` appears in the scheduling explanation as a `placement_preference` reason.
-  `prefer=gpu.count` is permitted bounded arithmetic (`gpu.count`, `gpu.min_memory_gib`, and literals).
+  `prefer=gpu.count` is permitted bounded arithmetic (`gpu.count`, `gpu.nnodes`, `gpu.min_memory_gib`, and literals).
 - Evaluation is deterministic and performs no I/O: `load`/import is prohibited, and `print` is a no-op. Limits: source
   ≤ 32 KiB, ≤ 100k steps, ≤ 30s wall-clock time (only a fallback; the deterministic limit is the step count), ≤ 64 result variables /
   ≤ 4096 bytes of total string content.
@@ -518,6 +523,23 @@ to cover 8G cards through H100 (0.85 only leaves a slightly smaller KV pool on l
 `--limit-mm-per-prompt` and `--max-model-len` both reduce peak multimodal profiling memory during startup—the latter
 also limits the number of image tokens in a single prompt). Note that the spec's `--gpu-memory-utilization` and GPU
 utilization in the deployment form (GPUMemUtil in planning, default 0.9) are two independent controls and are not synchronized.
+
+### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization)
+
+By default, the per-GPU admission requirement is estimated from the **on-disk weight size** of the registered model. Some engines use far less: they offload weights to host memory, or quantize at load time (for example a bf16 checkpoint with vLLM-Omni `--quantization fp8`, whose real peak is well below the weight size). A 35 GB checkpoint on a 24 GB card is estimated at about 37 GB, so creating the deployment is refused with 400 `DEPLOYMENT_NEVER_FITS` (reason `no_fit`) and the deploy form's node list marks the node ineligible, although the engine would run.
+
+A template can then declare the engine's **measured per-GPU peak** in `placement`. The value `accept(gpu_memory_mib_per_device=...)` returns replaces the weight-derived estimate as the scheduling admission requirement; cards that cannot hold it are still turned down by `reject`:
+
+```python
+def resolve(gpu):
+    if gpu.count != 1 or gpu.min_memory_gib < 22:
+        return reject("one GPU with at least 22 GiB")
+    return accept(gpu_memory_mib_per_device=22528)
+```
+
+- Editing `weight_bytes` in the spec does not help: the registered model's weight size takes precedence, so per-GPU memory can only be declared through `placement`.
+- Use the measured total peak (weights + activations + CUDA graphs, and so on), not the weight size; a value set too low lets a deployment onto a card that cannot hold it and the engine runs out of memory at startup.
+- When the estimate is what refused the request, the server adds the param `memory_contract_hint: true` to the reason (once on `DEPLOYMENT_NEVER_FITS` and once in its `reason_params`; the evaluation's node reason carries it too), and the UI appends a sentence to the reason. It is added only when all three hold: the reason is `no_fit`; the per-GPU requirement is the weight estimate (the template declares no memory through `placement`); and that estimate does not fit even an empty card. Too few cards, an unsupported data type, a resolver that itself `reject`s, and a card that is only temporarily busy never carry it.
 
 ## api: External HTTP Contract
 
@@ -704,7 +726,7 @@ Some settings let an engine run on a given piece of hardware or a given model at
 | `overlap_schedule_disabled` | — | `--disable-overlap-schedule` | Must be explained |
 | `prefill_batch_small` | `--max-num-batched-tokens` < 2048 | `--chunked-prefill-size` < 2048 | Shown only |
 | `kv_memory_reduced` | `--gpu-memory-utilization` < 0.8 | `--mem-fraction-static` < 0.7 | Shown only |
-| `graph_capture_narrow` | `cudagraph_mode: FULL_DECODE_ONLY`, largest `cudagraph_capture_sizes` entry < 16 | `--cuda-graph-max-bs` < 16 | Shown only |
+| `graph_capture_narrow` | `cudagraph_mode: FULL_DECODE_ONLY`, largest `cudagraph_capture_sizes` entry < 16 | `--cuda-graph-max-bs` or `--cuda-graph-max-bs-decode` < 16, `--cuda-graph-backend-prefill disabled` | Shown only |
 | `kernel_fallback` | `--attention-backend TRITON_ATTN`, environment switches that turn a fast kernel off such as `VLLM_USE_DEEP_GEMM=0` | — | Shown only |
 
 The registry reads `args`, `env`, and the flags in `entrypoint`, `pre_start_argv` and `manual_command` split by shell quoting rules: a quoted JSON value with spaces is one value, and the command inside `sh -c '…'` is read word by word. Each input is read on its own, so a `--compilation-config` written across two inputs is not merged. vLLM's underscore spelling (`--max_num_seqs`) counts as the dashed one, and the reported `param` is the dashed form. `backend: eager` in `--compilation-config` is only the torch.compile backend; it does not stop graph replay and is not `graph_disabled`.
@@ -780,7 +802,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 987d33a952651d5b137a2c3a48aacfbf40b3efecfc00a4738e536304577ec69c # Inference Catalog model.yaml Syntax Reference -->
 <!-- translation-source-sha256: 11f2dc6a5c907ebac9e360954770fd0c505b7ac3cf3ff9722b83b7d87dbf411a ## Overview -->
 <!-- translation-source-sha256: d1cab9aa487c9a1159b67fd447e19bf5893c615e86468538eb50068dd1c9d3b7 ## Model-Level Fields -->
-<!-- translation-source-sha256: e8af1451051c90ef785a9c06e676817f0f56b5a02da71615ee57d1ac83735f95 ## Spec-Level Fields -->
+<!-- translation-source-sha256: e6706c6959237b1746a59ac8b76ec4f509051bc6c8e72113f5eaed4b7f0cc215 ## Spec-Level Fields -->
 <!-- translation-source-sha256: 5514abf483ab7da4e47e650340bc5fa104c07f131905307d15db4b9eceb665bc ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
 <!-- translation-source-sha256: 8e5e8b20bd4d4c8cc7a64d9993eaebfb6a9139b8d8f7471a62c84c07e140bfec ### weights.sources: Compact Single-Key Form -->
 <!-- translation-source-sha256: bee9f386d67fd025872be87fc0d6417ca7ea768faa95f1e839f32af63e0822f4 ### image_sources: Image Sources Declared by the Template -->
@@ -790,16 +812,17 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 83b305081ab8f015fcc842b0f7d0a0d03a0c7e75846702aff54692db07c1894d ### PD Layout and Manual Command -->
 <!-- translation-source-sha256: 976fe75b4bf21fd820f6239ae639396f075b0966d7b988fe601b905a08885f96 ## What the Template Declares and What the Platform Provides -->
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
-<!-- translation-source-sha256: a755bee59689f833778747841eb293a47a2b0d0dddafec599365a40a05ee5286 ## placement: Starlark Topology Derivation -->
+<!-- translation-source-sha256: 8aa019b6e8ab20f918555f11275840ef6da3032607bd6140c43350c2e156f044 ## placement: Starlark Topology Derivation -->
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
+<!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
 <!-- translation-source-sha256: b01668b34d029e72fa32f03c01631d123be2ab05c7fb5ad8edfcad66faef7c82 ## api: External HTTP Contract -->
 <!-- translation-source-sha256: 4070ee0770711185358f42c24fdc671a935929a1849ef47543173cae553e89a3 ### api.tokenizer_ref: Independent Tokenizer Source -->
 <!-- translation-source-sha256: 7a250e5a02165b91282a0bc517187d409ca0a3991ff66ccde34262b5bda86067 ### api.metrics: Engine Metric Mapping -->
 <!-- translation-source-sha256: c43a7f1c915e00849d832b88aa1423056a03dc492634a4d24793ca3c94807e8d ### api.request_stats: Per-Request Statistics in Responses -->
 <!-- translation-source-sha256: f2dcc459ab368caf6601fff2c116fb06cdf6f4c7e4b03395844423906e1a87c6 ## components: Multiple Weight Sets -->
 <!-- translation-source-sha256: 5ffa7b32ad221104b1942267515674a5d244169f2e115e30796d882f6ccf52d0 ## dirs: Managed Writable Directories -->
-<!-- translation-source-sha256: d8159910bf55c76c4d66346dec46c313fadab1bd4cc0c20d7d069416a37908d4 ## performance_tradeoffs: Reasons for Performance-Costing Settings -->
+<!-- translation-source-sha256: 7620f9348a37aef34bcf86161854f38f331c06682ad4a107b572bec32258b27f ## performance_tradeoffs: Reasons for Performance-Costing Settings -->
 <!-- translation-source-sha256: 2ebe9bf5d43fdc1e745261f42679fd5503d1e94c1c37aaa7ffffdc4a46edbf40 ## Pre-Import Checks and Warnings -->
 <!-- translation-source-sha256: 439b1bcae33f36e507bd1217f4552947335ee6d22d0072b928a34e3ba1fbd9ac ## Validation Entry Points and Tools -->
 <!-- translation-localized-code-block: a580200df2b28bc011bb736a64288086932955375e5ae8897762ee97bd667e26 8e0792250b6c0eb3ec0dad5bfca28308dc0b1afeb27e9c33bb24ddb21e20ba07 -->

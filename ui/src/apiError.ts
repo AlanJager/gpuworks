@@ -1,10 +1,10 @@
-import { acceleratorMessageParams } from "./acceleratorMessages";
+import { acceleratorMessageParams, hostRequirement } from "./acceleratorMessages";
 import { formatBytes } from "./format";
 import { notifySessionExpired } from "./session";
 import { CLUSTER_UPGRADE_CODE, notifyClusterUpgrade } from "./clusterUpgrade";
 import { diagnosticReport, type DiagnosticReport } from "./diagnosticChecks";
 import type { TFunction } from "i18next";
-import { placementRefusalText } from "./pages/deploy/deploySchedule";
+import { memoryContractHintNote, placementRefusalText } from "./pages/deploy/deploySchedule";
 
 export interface APIErrorPayload {
   error?: string;
@@ -64,6 +64,16 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     return t("apiErrorDetail", { category, detail, defaultValue: `${category}: ${detail}` });
   }
   const params = { ...error.params };
+  if (error.code === "IMAGE_ARCHIVE_LOAD_FAILED") {
+    const reason = String(params.reason ?? "load_failed");
+    const fallback = t("apiError.IMAGE_ARCHIVE_LOAD_FAILED", {});
+    const fileReason = t(`images:archivePreviewReason.${reason}`, { defaultValue: fallback });
+    return t(`images:archiveLoadReason.${reason}`, { defaultValue: fileReason });
+  }
+  if (error.code === "IMAGE_ARCHIVE_PREVIEW_FAILED") {
+    const fallback = t("apiError.IMAGE_ARCHIVE_PREVIEW_FAILED", {});
+    return t(`images:archivePreviewReason.${String(params.reason ?? "unreadable")}`, { defaultValue: fallback });
+  }
   if (error.code === "SETTING_REMOVED") {
     const target = params.setting === "default_model_source" ? "modelSource"
       : params.route === "/api/v1/pull/source-rules" ? "sourceRules"
@@ -97,15 +107,22 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "ACCELERATOR_FEATURE_UNSUPPORTED") {
     return t("acceleratorFeature.unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
   }
+  if (error.code === "ACCELERATOR_RUNTIME_UNSUPPORTED") params.required = hostRequirement(params);
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);
   if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
   if (error.code === "SERVER_STORAGE_FULL" && typeof params.path === "string" && typeof params.available_bytes === "number" && typeof params.total_bytes === "number") {
     return t("serverStorageFull.at", { path: params.path, available: formatBytes(params.available_bytes), total: formatBytes(params.total_bytes), defaultValue: error.fallback || error.code });
   }
-  return t(`apiError.${error.code}`, {
+  const text = t(`apiError.${error.code}`, {
     ...params,
     defaultValue: error.fallback || error.code,
   });
+  if (error.code === "DEPLOYMENT_NEVER_FITS") {
+    // The server decides whether the estimate alone is what refused the node.
+    const tDeploy = (key: string, options: Record<string, unknown> = {}) => t(key, { ns: "deploy", ...options });
+    return text + memoryContractHintNote(tDeploy as unknown as TFunction<"deploy">, params);
+  }
+  return text;
 }
 
 const placementChecks = ["unmet", "cordoned", "offline", "busy", "no_network", "ucx_netlink_hang"] as const;

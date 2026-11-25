@@ -45,6 +45,15 @@ const (
 	// device names of two nodes, say). The command cannot be edited from the
 	// form; no params.
 	WarningManualDraftUnavailable = "MANUAL_DRAFT_UNAVAILABLE"
+	// WarningDockerArgPrivileged: a docker arg runs the container privileged
+	// (every device, the host's kernel interfaces). It is allowed; the warning
+	// says what it does. Params: arg (the token as written), option.
+	WarningDockerArgPrivileged = "DOCKER_ARG_PRIVILEGED"
+	// WarningDockerArgSharedPID: a docker arg (--pid) puts the container in
+	// the host's or another container's process namespace, whose processes it
+	// can then read and signal. Allowed and warned the same way. Params: arg,
+	// option.
+	WarningDockerArgSharedPID = "DOCKER_ARG_SHARED_PID"
 )
 
 // WarningKubeEnginePortsOutside: an edit of a Kubernetes entry's engine_ports
@@ -83,6 +92,17 @@ const (
 	// cannot be read statically, so its shared-memory settings are not derived.
 	// Params: flag.
 	WarningEngramManualUnchecked = "ENGRAM_MANUAL_UNCHECKED"
+	// WarningManualCommandPortUnstated: a manual shell command of a launch
+	// that serves the API neither states the port flag the platform rewrites
+	// nor references the API port variable, so the engine listens on its own
+	// default port and the instance never becomes healthy unless that default
+	// happens to be the assigned port. Params: flag, variable.
+	WarningManualCommandPortUnstated = "MANUAL_COMMAND_PORT_UNSTATED"
+	// WarningManualCommandPortTaken: a port a manual shell command states is
+	// already taken on the node the preview serves the API from, so the
+	// launch runs on the free port the platform assigns instead, as it does
+	// for any stated port. Params: port, node, flag, variable.
+	WarningManualCommandPortTaken = "MANUAL_COMMAND_PORT_TAKEN"
 	// WarningAscendSleepExpandableSegmentsDisabled: the template's allocator
 	// setting turns expandable segments on, which Ascend sleep mode cannot
 	// run with, so the platform turned it off; NPU memory may fragment more.

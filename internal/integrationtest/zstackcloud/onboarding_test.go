@@ -158,7 +158,15 @@ func addSyncInstall(t *testing.T, env *testenv.Env, endpoint, hostID string) str
 func waitForInstalledHost(t *testing.T, env *testenv.Env, providerPath, hostID string) string {
 	t.Helper()
 	var nodeID uint
-	env.Eventually(t, 15*time.Second, func() bool {
+	// The agent starts after the install call returns and then has to register
+	// and report its inventory; on a loaded runner that has outlasted 15s (the
+	// zstackcloud cases failing together at 17s in CI). Like the harness's own
+	// node waits, bound it by what a starved scheduler needs, not by speed.
+	// What the last poll saw, so a timeout says which step never happened:
+	// the instance's link to its node, the node coming online, or its
+	// inventory (GPUs, memory) arriving.
+	seen := "no poll finished"
+	ok := env.EventuallyNoFail(60*time.Second, func() bool {
 		raw := requestJSON(t, env, "GET", providerPath+"/instances", "", http.StatusOK)
 		if bytes.Contains(raw, []byte("ssh-secret")) || bytes.Contains(raw, []byte("test-access-secret")) {
 			t.Fatal("instance list leaked credentials")
@@ -178,11 +186,20 @@ func waitForInstalledHost(t *testing.T, env *testenv.Env, providerPath, hostID s
 			}
 		}
 		if nodeID == 0 {
+			seen = fmt.Sprintf("instance %s not linked to a node; instances: %s", hostID, raw)
 			return false
 		}
 		node, err := env.Store().NodeByID(nodeID)
-		return err == nil && node.State == store.NodeStateOnline && node.GPUCount > 0 && node.MemTotalKB > 0
+		if err != nil {
+			seen = fmt.Sprintf("node %d: %v", nodeID, err)
+			return false
+		}
+		seen = fmt.Sprintf("node %d state=%s gpus=%d mem_total_kb=%d", nodeID, node.State, node.GPUCount, node.MemTotalKB)
+		return node.State == store.NodeStateOnline && node.GPUCount > 0 && node.MemTotalKB > 0
 	})
+	if !ok {
+		t.Fatalf("installed host %s not ready within 60s; last seen: %s", hostID, seen)
+	}
 	node, err := env.Store().NodeByID(nodeID)
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +256,7 @@ func TestZStackCloudOnboardingRegistersGPUHostsWithoutReservingResources(t *test
 	t.Cleanup(cloud.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	driver := testenv.NewFakeDriver("fake")
+	driver := testenv.NewFakeDriver("docker")
 	t.Cleanup(driver.CloseAll)
 	stateDir := t.TempDir()
 	installer := installerFunc(func(_ context.Context, req provision.SSHInstallRequest) (provision.SSHInstallReport, error) {
@@ -249,7 +266,7 @@ func TestZStackCloudOnboardingRegistersGPUHostsWithoutReservingResources(t *test
 		}
 		ag := agentapp.New(agentapp.Config{
 			ServerURL: req.ServerURL, Token: req.Token, StateDir: stateDir,
-			Driver: driver, ForceDriver: "fake",
+			Driver: driver, ForceDriver: "docker",
 			Prober: testenv.NewFakeProber([]proto.GPUInfo{{Index: 0, UUID: "GPU-a", Name: "A100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true}}),
 		}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		go func() { _ = ag.Run(ctx) }()
@@ -339,7 +356,7 @@ func TestZStackCloudOnboardingPreservesUsedGPUState(t *testing.T) {
 	t.Cleanup(cloud.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	driver := testenv.NewFakeDriver("fake")
+	driver := testenv.NewFakeDriver("docker")
 	t.Cleanup(driver.CloseAll)
 	stateDir := t.TempDir()
 	installer := installerFunc(func(_ context.Context, req provision.SSHInstallRequest) (provision.SSHInstallReport, error) {
@@ -349,7 +366,7 @@ func TestZStackCloudOnboardingPreservesUsedGPUState(t *testing.T) {
 		}
 		ag := agentapp.New(agentapp.Config{
 			ServerURL: req.ServerURL, Token: req.Token, StateDir: stateDir,
-			Driver: driver, ForceDriver: "fake",
+			Driver: driver, ForceDriver: "docker",
 			Prober: testenv.NewFakeProber([]proto.GPUInfo{
 				{Index: 0, UUID: "GPU-used", Name: "A100", Vendor: "nvidia", PCIeBDF: "0000:01:00.0", MemoryTotalBytes: 80 << 30, Healthy: true},
 				{Index: 1, UUID: "GPU-free", Name: "A100", Vendor: "nvidia", PCIeBDF: "0000:02:00.0", MemoryTotalBytes: 80 << 30, Healthy: true},

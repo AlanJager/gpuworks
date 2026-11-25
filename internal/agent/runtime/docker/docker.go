@@ -32,7 +32,7 @@ type Driver struct {
 func New() *Driver { return &Driver{} }
 
 // Name implements runtime.Driver.
-func (d *Driver) Name() string { return "docker" }
+func (d *Driver) Name() string { return runtime.DriverDocker }
 
 // NamedVolumes: docker creates a named volume on first use and keeps it.
 func (d *Driver) NamedVolumes() bool { return true }
@@ -145,9 +145,11 @@ func (d *Driver) InspectImage(ctx context.Context, image string) (runtime.ImageI
 		return runtime.ImageInspection{}, fmt.Errorf("docker image inspect: %w: %s", err, strings.TrimSpace(out))
 	}
 	var raw struct {
-		ID     string `json:"Id"`
-		Size   *int64 `json:"Size"`
-		Config struct {
+		Architecture string
+		ID           string `json:"Id"`
+		Size         *int64 `json:"Size"`
+		Config       struct {
+			Labels     map[string]string
 			Entrypoint []string       `json:"Entrypoint"`
 			Cmd        []string       `json:"Cmd"`
 			Env        []string       `json:"Env"`
@@ -170,7 +172,7 @@ func (d *Driver) InspectImage(ctx context.Context, image string) (runtime.ImageI
 	if raw.Size != nil && *raw.Size < 0 {
 		raw.Size = nil
 	}
-	return runtime.ImageInspection{RuntimeSizeBytes: raw.Size, ID: raw.ID, Entrypoint: raw.Config.Entrypoint, Cmd: raw.Config.Cmd, Env: env, Volumes: vols}, nil
+	return runtime.ImageInspection{Architecture: raw.Architecture, Labels: raw.Config.Labels, RuntimeSizeBytes: raw.Size, ID: raw.ID, Entrypoint: raw.Config.Entrypoint, Cmd: raw.Config.Cmd, Env: env, Volumes: vols}, nil
 }
 
 // PullImage pulls an image, streaming progress lines to onLine.
@@ -273,7 +275,7 @@ func (d *Driver) LoadImage(ctx context.Context, image string, r io.Reader) error
 }
 
 // LoadImageRef loads a streamed archive and returns the reference docker named
-// on stdout ("Loaded image: <ref>"), or "" when the archive carried no tag.
+// on stdout, or the image ID when the archive carries a single untagged image.
 // A relayed archive is never a file here, so this is the only place its real
 // reference can be learned.
 func (d *Driver) LoadImageRef(ctx context.Context, image string, r io.Reader) (string, error) {
@@ -289,7 +291,7 @@ func (d *Driver) LoadImageRef(ctx context.Context, image string, r io.Reader) (s
 		}
 		return "", fmt.Errorf("docker load: %w", err)
 	}
-	return runtime.ParseLoadedImageRefFor(stdout.String(), image), nil
+	return runtime.ResolveLoadedImageRef(ctx, d, stdout.String(), image), nil
 }
 
 // LoadImageFile imports an archive that is already a file on disk. Handing
@@ -301,7 +303,7 @@ func (d *Driver) LoadImageFile(ctx context.Context, image, path string) error {
 }
 
 // LoadImageFileRef loads the archive and returns the reference docker named on
-// stdout ("Loaded image: <ref>"), or "" when the archive carried no tag.
+// stdout, or the image ID when the archive carries a single untagged image.
 func (d *Driver) LoadImageFileRef(ctx context.Context, image, path string) (string, error) {
 	slog.Info("runtime command", "runtime", "docker", "args", []string{"load", "-i", path}, "image", image)
 	cmd := exec.CommandContext(ctx, "docker", "load", "-i", path)
@@ -314,7 +316,7 @@ func (d *Driver) LoadImageFileRef(ctx context.Context, image, path string) (stri
 		}
 		return "", fmt.Errorf("docker load -i: %w", err)
 	}
-	return runtime.ParseLoadedImageRefFor(stdout.String(), image), nil
+	return runtime.ResolveLoadedImageRef(ctx, d, stdout.String(), image), nil
 }
 
 var (
@@ -365,7 +367,7 @@ func buildRunArgs(spec runtime.WorkloadSpec) []string {
 		}
 	}
 
-	args = append(args, spec.DockerArgs...)
+	args = append(args, spec.DockerRunArgs()...)
 	args = append(args, runtime.LabelArgs(spec.Labels)...)
 
 	if spec.ShmBytes > 0 {

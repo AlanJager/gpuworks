@@ -8,6 +8,11 @@ stages:
 
 default:
   interruptible: true
+  # Fail up front, naming the runner, when its disk is too full to run the
+  # job, instead of failing at a random step that reads as a flaky test.
+  # Jobs with their own before_script run it first themselves.
+  before_script:
+    - sh scripts/ci_disk_check.sh
 
 # Run validation for merge requests, the default branch and release tags
 # (vYY.M.PATCH, docs/dev/release.md#版本号). Ordinary feature branch and other
@@ -83,6 +88,7 @@ change-record:
   script:
     - ./scripts/check_ci_yaml.sh
     - python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
+    - python3 -B -m unittest discover -s scripts -p test_ci_disk_check.py
     - CGO_ENABLED=0 go test -timeout 2m ./scripts/changerecord
     - CGO_ENABLED=0 go run ./scripts/changerecord
 
@@ -327,6 +333,7 @@ ui-check:
     - if: '$CI_PIPELINE_SOURCE == "web"'
     - when: never
   before_script:
+    - sh scripts/ci_disk_check.sh
     # Chromium and CJK fonts from Debian, through the mirror docs-pdf uses: the
     # runners reach deb.debian.org too slowly. Node 22 (Debian ships 18,
     # Playwright needs 20+) as the pinned, checksummed tarball from the npm
@@ -334,7 +341,7 @@ ui-check:
     - sed -i 's|http://deb.debian.org|http://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
     - mkdir -p .cache/apt/archives/partial && rm -f /etc/apt/apt.conf.d/docker-clean
     - apt-get -qq -o Acquire::http::Timeout=20 -o Acquire::Retries=2 update
-    - apt-get -qq -o Acquire::http::Timeout=20 -o Acquire::Retries=2 -o Dir::Cache::Archives="$CI_PROJECT_DIR/.cache/apt/archives" install -y --no-install-recommends chromium fonts-noto-cjk xz-utils >/dev/null
+    - apt-get -qq -o Acquire::http::Timeout=20 -o Acquire::Retries=2 -o Dir::Cache::Archives="$CI_PROJECT_DIR/.cache/apt/archives" install -y --no-install-recommends chromium fonts-noto-cjk python3-venv xz-utils >/dev/null
     - export CHROME_PATH=$(command -v chromium)
     - |
       node_tar=node-v22.16.0-linux-x64.tar.xz
@@ -351,6 +358,9 @@ ui-check:
         # first and English labels run longest; scheduled runs walk 1440 too.
         export UI_CHECK_WIDTHS=1024
       fi
+    - python3 -m venv "$CI_PROJECT_DIR/.cache/ui-check-python"
+    - export UI_BROWSER_PYTHON="$CI_PROJECT_DIR/.cache/ui-check-python/bin/python"
+    - '"$UI_BROWSER_PYTHON" -m pip install -r ui/tests/browser/requirements.txt'
     - ./scripts/ui_check_ci.sh
   artifacts:
     when: always
@@ -752,8 +762,9 @@ core-l3:
 # artifacts/archive/2026-09-19-log-center/plan.md), a server-origin
 # saturation evaluation under the server's RSS budget, and the /v1 data plane
 # under 1000 streaming clients with a budget on the server's CPU per request
-# (set for the slowest runner CPU, a 2.2 GHz Xeon Silver 4210: a faster
-# runner only reads lower). All are measurements of
+# (set for the slowest runner CPU, a 2.2 GHz Xeon Silver 4210, with the
+# server held to 20 Go processors so a many-core runner reads the same: a
+# faster runner only reads lower). All are measurements of
 # a loaded host and need no Docker and no GPU. Strict mode turns a too-low descriptor
 # limit into a failure instead of a skip that would read as green.
 l2-fleet-redeploy-churn:
@@ -1099,6 +1110,7 @@ release-agent-image:
     # untagged core report. Each cloud job runs one authoritative suite.
     GO_TEST_FLAGS: "-coverpkg=./internal/...,./pkg/... -coverprofile=coverage-cloud.out"
   before_script:
+    - sh scripts/ci_disk_check.sh
     - make test-l4-cleanup-leaked
   after_script:
     - make test-l4-cleanup-leaked

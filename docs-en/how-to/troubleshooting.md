@@ -22,7 +22,7 @@ Run node commands on the affected node and server commands on the control plane 
 | Instance event timeline | Instance details; API `GET /api/v1/instances/{uuid}/events` (deployment level: `GET /api/v1/deployments/{id}/events`) | The state and phase where it is stuck and the failure reason (`params.detail`) |
 | Scheduling explanation | Deployments page; `schedule.explain` in the instance response; `plan` in the `POST /api/v1/evaluate` response | Why this card was selected and why other candidates were rejected |
 | Logs page | Search by instance, level, source (`source=instance\|node\|agent\|server`), and keyword; see [Monitoring and Logs](monitor-and-logs.md) | Engine output, errors such as `CUDA out of memory` |
-| Server logs | Installed with `gpuworks install`: `/opt/gpuworks/server/logs/gpuworks-server.log` (`~/gpuworks/server/logs/gpuworks-server.log` on macOS); direct `serve`: `<data>/logs/gpuworks-server.log`; under systemd: `journalctl -u gpuworks` | Handshake failures, recovery rounds, and proxy errors |
+| Server logs | Installed with `gpuworks install`: `/opt/gpuworks/server/logs/gpuworks-server.log` (`~/gpuworks/server/logs/gpuworks-server.log` on macOS); direct `serve`: `<data>/logs/gpuworks-server.log`; a member installed by the control-plane cluster installation: `<installation>/logs/server.log` (its data is in `<installation>/data`); under systemd: `journalctl -u gpuworks` | Handshake failures, recovery rounds, and proxy errors |
 | Agent logs | `<state>/agent.log` (the default installation state directory is `/opt/gpuworks`, or `~/gpuworks` on macOS; rotates at 10 MB and keeps one previous file, `agent.log.1`); `systemctl status gpuworks-agent` | Connections, GPU probing, pulls, and startup |
 | Environment self-check | `gpuworks-agent doctor` on the node | Runtimes, GPUs, drivers, and device permissions |
 
@@ -197,6 +197,24 @@ tail -n 50 <install dir>/slurm-check.log
 | “Check and apply” is disabled, or says it cannot be done | Hover for the reason (`operation_blocked`): not made from a cloud account's cluster, the account was deleted, the driver cannot run commands on the Slurm manager node, the account's cluster listing does not have it, the cluster listing is still being read or failed, the cluster is not Slurm, or the token is revoked | Act on the reason; the cloud account's RAM permissions need `ehpc:ListClusters`, `ehpc:GetCluster`, and the Cloud Assistant ones, see [Rent Cloud GPUs · Alibaba Cloud](rent-cloud-gpus.md#阿里云); the connect command on the Slurm manager node also works |
 
 Once fixed, confirm the node appears on the Compute Nodes page and is online. If none of this matches, keep the connect command's output on the Slurm manager node, `scontrol show config | grep -i HealthCheck`, and `slurm-check.log` on the node, and see “Still Unresolved?” at the end of this page.
+
+## A Control-Plane Cluster Member Refuses Requests
+
+**Symptom**: requests sent through one member get 503 with the body `member business service is not ready`.
+
+**How to confirm**: read the code in the response header `X-Gpuworks-Refusal` (meanings in [Control-Plane Cluster Behaviour and Limits](../explanation/control-plane-cluster.md#behaviour-on-failure)), then look in that member's server log for why it closed its business (`<install-dir>` is that member's installation directory):
+
+```bash
+grep -E 'closed business admission|candidate material proof (failed|succeeded)' <install-dir>/logs/server.log | tail
+```
+
+| What you see | Meaning | What to do |
+|---|---|---|
+| Code `member_revoked`; log `closed business admission caller=proof_failed`, then `candidate material proof failed while business admission is closed` with `err_class=admission_rejected` | The database refused this member's admission: it was revoked. In this release only a restore from a backup revokes members: in the restored database every other member is revoked | The member is no longer part of the restored cluster. Stop it; to bring the host back, have it join again as the restore procedure describes |
+| Code `cluster_identity_conflict`; the same log lines with `err_class=identity_conflict` | The database this member reaches is another cluster's, or its protocol version is not this program's | Check that the member's cluster identity files and database addresses point at this cluster, and that all members run the same program version |
+| Code `proof_missing`, no `closed business admission` in the log | The member has just started and has not completed its first confirmation | Wait a few seconds; if it stays, read `failure_stage` in the same log line |
+| Several members refuse at once: the header says `proof_expired` once and `proof_missing` from then on; log `closed business admission caller=proof_expired` | These members' confirmations cannot complete and the one they held ran out | Read `failure_stage` and `err_class` in these members' `candidate material proof failed` line to find the cause. A member that is revoked but still in the database's membership is not one: in this release a revocation only happens in a restore from a backup, which yields a cluster of one member that the others join again |
+
 
 ## Automatic Recovery After a Node Disconnects
 
@@ -1118,6 +1136,8 @@ For the order of the four (cluster default → template → raised to the engine
 The budget applies while waiting for health checks after instance startup. Its value is determined when the instance is created; changes affect only instances started afterward.
 Exceeding the budget fails the startup attempt and triggers recreation according to the rules below.
 
+When the engine log shows it serving but the instance message stays `waiting for engine health: … result=connection_refused`, the manual command most likely states no `--port`: the engine listens on its own default port while the health check dials the port the platform assigned, and a larger budget does not help. Add `--port ${GPUWORKS_API_PORT}` to the command and deploy again; see [Ports and Platform Variables in a Manual Command](../explanation/launch-config.md#手工命令的端口与平台变量).
+
 **Start stalled: `engine start stalled`**
 
 While it waits for the health check of a container it has just created, the agent observes three kinds of signal once a minute: the last lines of the container's output, memory in use and utilization of the cards the instance is on, and the CPU time, bytes read and written, page faults and set of the container's processes (without the process that traces the others, such as udocker's PRoot). When all three can be observed and none has changed for **20 minutes in a row**, the agent no longer waits for the start timeout: it fails the attempt with `ENGINE_START_STALLED` and the attempt is recreated by the retry rules. The reason says how long each signal has been flat and what state the processes are in, with the last lines of the output.
@@ -1417,6 +1437,31 @@ If it reports `database ... does not exist`, use `--data` to specify the server'
 If the user does not exist, the command returns `not found`; first check the username and data directory. For permission errors, check the current user's access to the database.
 See [CLI](../reference/cli.md).
 
+## When the Server Hangs or Is Slow Now and Then: Stall Reports and Live Stacks
+
+**Symptom**: now and then a request takes seconds to return, or the server log has no line at all for a while, and afterwards nothing shows where it was stuck.
+
+**Stall reports (automatic)**: the server watches the places where it may wait for the disk: log writes (the log file and stderr), database statements, the begin and commit of transactions and the wait for the single writer connection (where queueing and waiting for the disk happen; in a cluster including the round trip to the database process), and writes to the metrics, log and request record stores. When one of them waits longer than 3 seconds (`log.stall_report_after`), it immediately takes every goroutine's stack in memory and stores it as a file once the disk can be written, so the evidence exists even when the log or the disk itself is what stalled:
+
+- The files are `diagnostics/stalls/stall-<UTC time>.txt` in the server's data directory; the newest 20 are kept. Two reports are at least 1 minute apart; stalls in between are only counted, and the count is written in the next report.
+- A report starts with the server version, the time it was noticed, what was waiting and for how long (`waiting:`), and the kernel's I/O pressure (`io pressure:`), followed by all stacks. If the wait reaches 30 seconds the stacks are taken once more (`still waiting at`), and a line `ended: …, after <duration>` is added when it ends. No `ended` line means the process exited before the stall was over. A wait that has not returned after 40 thresholds (2 minutes by default) is no longer watched: the report ends with `no longer watched: …, these waits never returned` and the log has `process stall no longer watched: a wait never returned`; that goroutine is still where the stacks show it. A stall that begins less than 1 minute after the previous report and is still there when the minute is up gets its stacks and its report at that moment.
+- After the stall the server log has one line `process stall recorded site=… duration=… report=…`. `process pause recorded` means the whole process was not scheduled during that time (frozen, starved of CPU, or memory reclaim); there are no stacks in that case, the file is named `stall-<time>.pause.txt`, and only a pause of at least 1 second counts. Time during which the process was not scheduled is not counted as waiting, so a freeze is not recorded a second time as a stall report. A log line carries `report=` only when the report file was actually written.
+- Writing the log does not hold up requests: the server and the agent put each record into an in-memory queue first (one for the file and one for stderr, 4096 records and 4 MiB each), and a goroutine per output writes them. While the disk stalls the log arrives late, and the goroutine a report shows stopped under `log output` is the one that writes the log. Once a queue is full new records are dropped, and when writing works again the log has one line `log records dropped: the output was not taking writes output=… dropped=… since=… for=…`. While an output is keeping up (its last write took less than 1 millisecond and at most 4 records are queued ahead), a record at `error` level or above returns only once it is written, so a crash right after an error does not lose that error. There is one such wait at a time in the whole process, 20 milliseconds at most, and no more than 40 milliseconds in a second in total; an output that is stuck or slow is not waited for again until one of its writes has been fast and left its queue empty. An `error` record that did not wait is queued like any other. Records still queued when the process is killed, or panics on another goroutine, are lost; a normal stop, a deliberate exit and collecting diagnostics wait up to 3 seconds for the queue to be written.
+- To read a report, look at `waiting:` first to see which kind of operation was stuck, then find in the stacks the goroutine stopped in that operation and the goroutines queued behind it for the same lock.
+- [Collect diagnostics](#无法登录现场时调试采集与收集诊断信息) includes the reports in the time range (`server/stalls/`).
+
+The agent watches writes to its own log file the same way (`gpuworks-agent run --stall-report-after`, 3 seconds by default, `0` turns it off); its reports are in `stalls/` under the agent state directory (`/opt/gpuworks/stalls/` by default). The agent's reports are not part of collected diagnostics; fetch them on the node when needed. Nothing is recorded when the log file cannot be opened and the agent writes to stderr only.
+
+**Live stacks (on demand)**: when the server is stuck right now and there is no report (for example it is stuck somewhere not covered above), take the current stacks on the server host. This needs no restart and does not terminate the process:
+
+```bash
+kill -USR1 "$(systemctl show -p MainPID --value gpuworks)"   # opens a loopback-only pprof listener that closes itself after 10 minutes
+grep 'pprof window open' /opt/gpuworks/server/data/logs/gpuworks-server.log | tail -n 1   # the actual address, 127.0.0.1:6060 by default
+curl -s 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' > goroutines.txt
+```
+
+When the server does not run under systemd, use the server process's own PID; send the signal to the server process only, because the parent process of `--supervise` exits on `USR1`. Do not use `kill -QUIT`: it terminates the process.
+
 ## When You Cannot Log In On Site: Debug Collection and Collecting Diagnostics
 
 When you cannot log in to the customer's servers, have an administrator work in **Settings → Diagnostics** and send back the downloaded archive.
@@ -1429,6 +1474,9 @@ When you cannot log in to the customer's servers, have an administrator work in 
 | `server/disk.json` | The server's data, log and backup directories and SQLite's temporary directory: their filesystems' size and free space, and the size of each entry in every directory (largest first) |
 | `server/host-identity.json` | The identity of the server's machine (system UUID, board serial, machine-id, root file system UUID), each only as a salted digest `h` and the raw value's last four characters `tail`, absent when unreadable; the salt is fixed, so one machine has the same digests in every collection; see [Extension points](../dev/extensions.md#the-management-servers-host-identity) |
 | `server/gpuworks-server.log` | The server log in the time range (info included; the Logs page has warn and above only) |
+| `server/stalls/stall-<time>.txt` | The [stall reports](#server-卡住或偶发变慢时卡顿报告与现场堆栈) in the time range, as written |
+| `members/index.json` | Only on a [control-plane cluster](../explanation/control-plane-cluster.md): one entry per member. When a member's part did not arrive, `missing` says why; the field is absent when it did (`unreachable`, `timeout`, `refused` when the member does not accept this member's key, `unsupported` when the member's release does not have this yet (a member not yet upgraded during an upgrade), `busy` when it is reading for another collection, `failed` when it answered with an error, was not the member asked for, or the transfer broke off; the error's own text is in `evidence`), the fingerprint of the member key that answered (`answered_key`), what was cut (`truncated`), and how many milliseconds the member's clock differs from the collecting member's (`clock_offset_ms`, measured at the moment the request is sent). `complete` is `false` when a member's part is missing |
+| `members/<member>/` | One directory per member, named by the member's database address (`:` replaced by `_`). `server.log` is the member's server log in the time range, `role-events.log` the database role records in it, `leader-changes.log` the leader change summaries in it, `stalls/` its stall reports, `cluster-status.txt` the cluster status as it saw it (the first line, `Observed:`, is when it looked, at most 30 seconds before the collection), and `member.json` its version, the SHA-256 of its server and database helper, its storage tier and where its log file is. The log and stall reports of the member that made the collection (`self: true`) are under `server/` and are not repeated |
 | `nodes/<uuid>/agent.log`, `doctor.json` | The chosen nodes' (without a choice, the nodes of the chosen deployments' instances) agent logs and diagnosis reports |
 | `instances/<uuid>.log` | The chosen deployments' instance logs |
 | `debug/<session>/`, `nodes/<uuid>/debug/` | Debug collections that overlap the time range |
@@ -1436,6 +1484,47 @@ When you cannot log in to the customer's servers, have an administrator work in 
 
 Credentials (tokens, passwords, keys, hashes) keep only their first 8 characters, which match the API key prefixes the console shows. Archives are kept for 7 days under `diagnostics/bundles/` in the server's data directory.
 When the server does not start, run [`gpuworks support-bundle`](../reference/cli.md#gpuworks-support-bundle) on the server host; it reads the database and log files directly (the nodes' part cannot be collected, and the manifest says so).
+
+### Control-Plane Cluster: the Archive Holds All Three Members' Records
+
+On a control-plane cluster, one collection holds every member's log, role records and stall reports. The member that makes the collection asks each other member's enrollment port for its part, with its own member certificate; a member reads only its own directories and asks no database, so it answers with no leader and with its business closed. A member's log is bounded at 64 MiB, its stall reports at 64 reports and 32 MiB, a member is waited for at most 2 minutes, and all members together are bounded at 512 MiB; files that were cut are listed under `truncated` in that member's `member.json` and in `members/index.json`, and are `warn` in the list. A log over its bound keeps its newest part (so does the server's own `server/gpuworks-server.log`); `role-events.log` and `leader-changes.log` are extracted from all of the log in the time range, whatever the log's bound, each up to 8 MiB, keeping the newest and marked as cut beyond that. When the bound for all members together runs out in the middle of a member's part, that member is recorded as not collected (`failed`) and the files that arrived are kept. A member reads for one collection at a time; it writes nothing to its own disk, and ends at once when the request is cancelled or the member itself is stopping. A member gives only the files in the table above: keys, certificates and database files are not among them.
+
+Three things to know about security. First, all three members' server logs leave the cluster through the member that makes the collection, so whoever receives the archive sees three hosts' logs. Second, log lines are taken as written, with no second redaction; the log is written without passwords, tokens or keys (in request records, credential fields, the values of headers the server is told to send, and the user and password in an address are written as `[REDACTED]`; only the file path of the bootstrap admin password is logged), but it does hold host names, addresses, user names and model names. Third, whether a member gives its log is decided by its own transport policy file, which is refreshed only while the cluster has a leader: while there is no leader, a member just removed from the cluster may still be accepted by the others, until a leader is back and the policy is refreshed.
+
+- **A member does not answer**: the collection still completes. The list and `manifest.json` have an item `members/<member>` with `fail` (`DIAGNOSTICS_MEMBER_UNAVAILABLE`), and `complete` in `members/index.json` is `false`. This archive does not show what that member saw: collect again once it answers, or run `gpuworks support-bundle` on that member.
+- **The cluster has no leader, or the console cannot be reached**: run `gpuworks support-bundle` on any member's host. It does not open the cluster database; it reads this member's files and asks the other members for their parts all the same. The `db/` items (nodes, deployments, settings and other records only the database holds) are marked `fail` with the reason. Add `--local` for this member's part alone.
+- **Collecting from the console**: the request is handled by the current leader, so `server/` holds the leader's log and the other members are under `members/`. When the leader itself is the member in trouble (stuck, slow disk), a collection from the console may never finish or may fail: run `gpuworks support-bundle` on a healthy member's host. It does not go through the leader; the leader's part is taken if it answers, and `index.json` says so if it does not.
+- **This member's cluster files cannot be read**: the collection still completes, but it has no `members/` and no other member was asked. This member's own content is all under `server/`: its log, its stall reports, and the role records extracted from the log (`server/role-events.log`, `server/leader-changes.log`) with `server/member.json` (its `id` 0 and empty `address` mean the identity could not be read), plus `server/cluster-status.txt` when the cluster status could still be observed. The list and `manifest.json` have an item `members` with `fail` whose `evidence` names the file that could not be read; `gpuworks support-bundle` prints the same reason to the terminal. Collect the other members' records on another member.
+- **During an upgrade**: a member not yet upgraded does not have this and is recorded as `unsupported`, which is not a fault; collect again once the upgrade is done. The other way round, while the leader is not yet upgraded and other members are, a collection from the console has no `members/`, the same as a single server's: run `gpuworks support-bundle` on a member that is upgraded. An upgraded member recorded as `unsupported` could not mount this; the reason is in its own server log (`cluster diagnostics route is not served`).
+
+### Reading a Leader Change in Three Members' Logs
+
+1. Unpack the archive and look at `members/index.json` first: whether `complete` is `true` (none of the three members has `missing`), and each one's `clock_offset_ms`. Hosts' clocks do not have to agree; subtract each member's offset before comparing times across members (the offset is known to within half of `round_trip_ms`).
+2. Find the change:
+
+   ```bash
+   cat members/*/leader-changes.log | sort
+   ```
+
+   Each member has one line `cluster database leader changed`; lines with the same `old_leader`, `new_leader` and `term` are the same change. `reason` is what this member itself saw, and `without_leader_ms` how long it had no leader.
+
+   ```text
+   time=2026-11-23T22:50:56.203Z level=INFO msg="cluster database leader changed" old_leader=12341872649424584096 new_leader=13029695054750815211 term=3 this_member=13029695054750815211 leads=true reason="this member won the election" without_leader_ms=24
+   ```
+
+3. In the `role-events.log` of the `old_leader` member, see why it stopped leading; in that of the `new_leader` member, why it started an election. Order the lines by `observed_at`:
+
+   ```bash
+   grep -h -E 'event=(step_down|election_start|election_won|transfer_start|loop_late|slow_log_write|slow_step|health)' members/*/role-events.log | sort -t= -k4
+   ```
+
+   ```text
+   time=2026-11-23T22:50:56.000Z level=WARN msg="cluster database role event" observed_at=2026-11-23T22:50:55.994851832Z event=election_start reason=election_timeout term=2 leader=12341872649424584096 since_leader_contact_ms=1257 timeout_ms=1193
+   time=2026-11-23T22:50:56.203Z level=INFO msg="cluster database role event" observed_at=2026-11-23T22:50:56.019313298Z event=election_won term=3 votes=2 voters=3
+   ```
+
+4. Conclude with the [table of role records](../explanation/control-plane-cluster.md#数据库-leader-为什么换了角色记录): `step_down reason=no_majority_contact` on the old leader means it received no answer from a majority; `election_start reason=election_timeout` first on a follower means it stopped hearing the leader; `transfer_start` means a handover was asked for. Then look at the `loop_late`, `slow_log_write` and `health` records before it on the side at fault, and whether `members/<member>/stalls/` (`server/stalls/` for the member that made the collection) holds a stall report from that moment, to tell a process that was not scheduled from a slow disk or the network.
+5. A member whose log has nothing at all from that period, although it has no `missing` in `index.json`, was not running then: look for where its `server.log` starts again (`state old=UNAVAILABLE`).
 
 **Debug collection**: when a symptom needs debug logs or the raw requests to be understood (a client that never receives the end of a stream, say), start a debug collection, reproduce the problem once, then collect diagnostics:
 
@@ -1459,13 +1548,14 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
    Remove API keys, node tokens, and other credentials before sharing.
 
 <!-- translation-source-sha256: 2895f1673de6940c226c5e3e97f1bd1bffeae4dc49ccbda79318e190fe52bfc4 # Troubleshooting Guide: Find the Cause by Symptom -->
-<!-- translation-source-sha256: 18d34156511d2cdb705c314007cf3675d2a9a9f41845a19c690c03f9028710c6 ## Where to Look First -->
+<!-- translation-source-sha256: e673f3c85ebb95ed3a4ec1c45e9fb0a117dc501e1434a26193e0c87921759701 ## Where to Look First -->
 <!-- translation-source-sha256: 347b155035030c722ba005d39115f2ff028b24180aa06ebfa0b27f17976dcf65 ## Scope and Evidence of Connectivity Checks -->
 <!-- translation-source-sha256: 9114e24eb31580f67f9cf94305e5bbe6ac5d71322a090b3819a9e9ad46ebbc7e ### Node Address and Session -->
 <!-- translation-source-sha256: 184fb2451dd13860d1b0ea1e0cee5a962890feac02f6b68f290dde06f1d8f8d9 ### Streaming Requests and File Transfers -->
 <!-- translation-source-sha256: 3bc7c7048ed30ac57def9759bfcf0451f1fe02b8303d0cee71be65c485381d42 ## Node Stays Connecting or Does Not Come Online -->
 <!-- translation-source-sha256: 9bbfc75c9e814806ed623222d9fe20491062362cc3754a3a6db0bf2016ccde0e ## Kubernetes Node Does Not Join or Does Not Come Online -->
 <!-- translation-source-sha256: 5063b7bd23f4b8a1300866f0a58f968b44a51dc23d1a3535012132ec037571e2 ## Slurm Node Does Not Join or Does Not Come Online -->
+<!-- translation-source-sha256: 49f0802da7bae01f3448aafcccf2d7cc4d2018f96830c7d4325f87af5dbc577e ## A Control-Plane Cluster Member Refuses Requests -->
 <!-- translation-source-sha256: fc8263c67b6c2225a36d30fbd133f1a560cc7ba87dbb0da987cb34f48aef0e05 ## Automatic Recovery After a Node Disconnects -->
 <!-- translation-source-sha256: f5d0d9e846c70e500b3966eb47977458ce0749b0d0b7373d0f73edb28941459f ### Check Recovery Progress -->
 <!-- translation-source-sha256: eff0f8cdc1fc6886c10dc53cd6c1f66d5c3447d6318015a3a7fa450ff2a50ed1 ### Reconnect Manually -->
@@ -1504,7 +1594,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
 <!-- translation-source-sha256: 71da95ca5ab9db8518ad2524787a82835f8ca14f9d5ce4d4724e240444103463 ### Find the Cause of This Failure -->
 <!-- translation-source-sha256: 2767b9a17fd44ed4e114c17cf95320e87486bc057a517077bf2be5a2b2a58bfc ### Insufficient GPU Memory or an Incorrect Startup Command -->
-<!-- translation-source-sha256: 997e7d37727b8d96961e5e818c735cfe06381a710658b695f0630ae6ebee3dab ### Distinguish the Two Startup Timeouts -->
+<!-- translation-source-sha256: 81decddc5fe96b88875b257ebba3fd413d9756bb3e7cb5811312dba3e2e54551 ### Distinguish the Two Startup Timeouts -->
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
 <!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->
 <!-- translation-source-sha256: add832ec4ab268d576c36b2fc99eba23a41a9ba25040cceb7b68ff0583f0f8ab ### Retry After Fixing the Cause -->
@@ -1517,8 +1607,12 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
 <!-- translation-source-sha256: 81e18958b5bcfae45dda667e516faaf018d2cb221db969636794a3ff6ac384e8 ## An Operation Reports "The Server Host's Disk Is Full" -->
 <!-- translation-source-sha256: b0834e1bb1b00d344ab133dd87553f7399555d48589d4f1005833f1b338f7d74 ## Forgotten Admin Password -->
-<!-- translation-source-sha256: f4b47ea39818df555b3ee04f7a85d5e309192d2eecfa178b7ad752825562c00e ## When You Cannot Log In On Site: Debug Collection and Collecting Diagnostics -->
+<!-- translation-source-sha256: 9666d90fa163370158e0f17f81f95d815c9d6cfc3f8d193d81cd91e32dcdeda0 ## When the Server Hangs or Is Slow Now and Then: Stall Reports and Live Stacks -->
+<!-- translation-source-sha256: a2e6617ef4ac80efceb4203cc78644c71e21c9a9e19c2fa1d9073ab3cd2e864f ## When You Cannot Log In On Site: Debug Collection and Collecting Diagnostics -->
+<!-- translation-source-sha256: c24b12595d071321e4d63957afc1eb6e75a126732efcafdf9dbedb5136fb6686 ### Control-Plane Cluster: the Archive Holds All Three Members' Records -->
+<!-- translation-source-sha256: 605807699e1df242796ffd90468d7ccafed97d5bbb9878b0d8c3a1dd4224570d ### Reading a Leader Change in Three Members' Logs -->
 <!-- translation-source-sha256: 702e2f608eecf6ecf6d04476d009d11a8cce41793fea5d7fcf3d4f71c14ee034 ## Still Unresolved? -->
 <!-- translation-localized-code-block: 5a54acf993d1267a588edaed6adb42fabe4eaa22a37d698098643916823bb39b 63b848b372a289196a7de991833e1e2e7e410a903f69538cc9e20e3119d7859f -->
 <!-- translation-localized-code-block: d383eda0730826d3b7660b307742a2629bc299ddf17052b3a12ca3f2358f47be fe0a439b8f0aa7b27bd972caa05b4ff538ca3852b599385b66339dd84b84cb6f Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
 <!-- translation-localized-code-block: d7bedf2c39d1189b0b6bb93c618159d59d4e9db4f959892452d1c1dfdc925b9c 41cbdf89196804621a51df585f2a864cf675566f5c55b422bcfe55a4622cc6a1 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
+<!-- translation-localized-code-block: b8441e6b174b9aeb6dfdb8db43681e6c0644b5ccf2f59e87da139fa51efc6409 75c73e46c9ec11a61cc5b60380e696889d8c46bbec36d8e0f24857dcf039ec4f -->

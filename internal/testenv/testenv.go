@@ -215,7 +215,9 @@ func NewWithModelEndpoint(t testing.TB, endpoint string) *Env {
 // NewOnDisk puts the control-plane database on a real file instead of in
 // memory. An in-memory database never fsyncs, so it cannot show what write
 // volume costs; a test that measures durable-write pressure has to use this.
-// The returned Env exposes the file path through DBPath.
+// It is also the harness for a test that restarts the server (RestartServer):
+// a file survives the connection that opened it. The returned Env exposes the
+// file path through DBPath.
 func NewOnDisk(t testing.TB) *Env {
 	t.Helper()
 	return newEnv(t, "", filepath.Join(t.TempDir(), "gpuworks.db"), false)
@@ -393,6 +395,12 @@ func (e *Env) StopServer(t testing.TB) {
 
 // RestartServer reuses the assembled app and its SQLite store, binding the
 // listener to its previous concrete address so existing agents reconnect.
+//
+// Create the Env with NewOnDisk. A ":memory:" database lives only as long as
+// its one connection, and database/sql discards a connection whose
+// transaction's context is canceled; stopping the server cancels the contexts
+// of the transactions still in flight, so the restarted server could find an
+// empty database ("no such table: nodes") and never bring its agents back.
 func (e *Env) RestartServer(t testing.TB) {
 	t.Helper()
 	e.StopServer(t)
@@ -580,7 +588,7 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 	if err != nil {
 		e.t.Fatalf("create pending node %q: %v", name, err)
 	}
-	o := nodeOptions{driverName: "fake"}
+	o := nodeOptions{driverName: runtime.DriverDocker}
 	for _, f := range options {
 		f(&o)
 	}
@@ -1020,15 +1028,16 @@ func (p *FakeProber) RuntimeInjection(indexes []int) gpu.RuntimeInjection {
 		}
 		return gpu.RuntimeInjection{Env: map[string]string{
 			"ASCEND_VISIBLE_DEVICES": strings.Join(visible, ","), "ASCEND_RT_VISIBLE_DEVICES": strings.Join(compact, ","), "NPU_VISIBLE_DEVICES": strings.Join(compact, ","),
-		}, DockerArgs: []string{"--runtime", "ascend"}}
+		},
+			Grant: runtime.DeviceGrant{RuntimeClass: "ascend"}}
 	case "ppu", "t-head", "thead":
-		args := []string{"--device", "/dev/alixpu:/dev/alixpu:rwm", "--device", "/dev/alixpu_ctl:/dev/alixpu_ctl:rwm"}
+		devices := []runtime.Device{{Path: "/dev/alixpu", Access: runtime.DeviceAccessAll}, {Path: "/dev/alixpu_ctl", Access: runtime.DeviceAccessAll}}
 		compact := make([]string, len(indexes))
 		for i := range compact {
 			compact[i] = fmt.Sprint(i)
-			args = append(args, "--device", fmt.Sprintf("/dev/alixpu_ppu%d:/dev/alixpu_ppu%d:rwm", indexes[i], indexes[i]))
+			devices = append(devices, runtime.Device{Path: fmt.Sprintf("/dev/alixpu_ppu%d", indexes[i]), Access: runtime.DeviceAccessAll})
 		}
-		return gpu.RuntimeInjection{Env: map[string]string{"NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": strings.Join(compact, ",")}, DockerArgs: args}
+		return gpu.RuntimeInjection{Env: map[string]string{"NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": strings.Join(compact, ",")}, Grant: runtime.DeviceGrant{Devices: devices}}
 	default:
 		return gpu.RuntimeInjection{}
 	}

@@ -32,6 +32,10 @@ func newDiagnostics(cfg Config, st *store.Store, h *hub.Hub, obs *observability,
 	m := diagnostics.NewManager(filepath.Join(cfg.DataDir, "diagnostics"), cfg.DebugLog, h, diagnosticsScope{st}, log)
 	px.SetRequestRecorder(m)
 	m.SetSources(diagnosticsSources{st: st, hub: h, logs: obs.Logs(), ux: obs.UX(), logFile: cfg.LogFile, dataDir: cfg.DataDir, backupsDir: installBackupsDir(cfg)})
+	if members := newClusterDiagnostics(cfg); members != nil {
+		// A control-plane cluster member's collection covers every member.
+		m.SetCluster(members)
+	}
 	return m
 }
 
@@ -123,6 +127,10 @@ func CollectDiagnosticsOffline(ctx context.Context, in OfflineDiagnosticsRequest
 	defer obs.Close()
 	m := diagnostics.NewManager(filepath.Join(in.DataDir, "diagnostics"), debuglog.New(slog.DiscardHandler), offlineNodes{}, diagnosticsScope{st}, log)
 	m.SetSources(diagnosticsSources{st: st, logs: obs.Logs(), ux: obs.UX(), logFile: in.LogFile, dataDir: in.DataDir})
+	if unclassified := unclassifiedCluster(Config{DataDir: in.DataDir, DBPath: in.DBPath, LogFile: in.LogFile}); unclassified != nil {
+		// The command said so on its way here; the archive says so too.
+		m.SetCluster(unclassified)
+	}
 	if in.WorkDir != "" {
 		m.SetBundleDir(in.WorkDir)
 	}

@@ -723,7 +723,7 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 	if err != nil {
 		return err
 	}
-	if st.TransferID != "" && current.TransferID != "" && st.TransferID != current.TransferID {
+	if !runtimeImageReportMatches(current, st) || (st.TransferID != "" && current.TransferID != "" && st.TransferID != current.TransferID) {
 		return nil
 	}
 	if st.TransferID != "" && current.TransferID == "" && current.LastTransferID != "" && st.TransferID != current.LastTransferID {
@@ -746,6 +746,9 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 	if current.TransferErrorCode == "PEER_TRANSFER_CANCELED" && current.TransferID == "" && st.State != ImageStatePresent {
 		return nil
 	}
+	if current.Source == proto.ArchiveSourceLocal && st.State == ImageStateFailed {
+		st.Message = proto.SafeArchiveLoadReason(st.Message)
+	}
 	updates := map[string]any{"state": st.State, "message": st.Message, "runtime_size_bytes": nil}
 	if st.ImageID != "" {
 		updates["image_digest_id"] = st.ImageID
@@ -754,7 +757,7 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 		updates["size_bytes"] = st.SizeBytes
 	}
 	if st.TransferredBytes > 0 {
-		updates["transferred_bytes"] = st.TransferredBytes
+		updates["transferred_bytes"] = imageStatusCount(current, st)
 	}
 	if st.RateBPS > 0 {
 		updates["rate_bps"] = st.RateBPS
