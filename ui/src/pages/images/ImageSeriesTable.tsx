@@ -1,11 +1,17 @@
-import { Button, Popconfirm, Space, Switch, Tag, Tooltip, Typography } from "antd";
-import { DeleteOutlined, ProfileOutlined } from "@ant-design/icons";
-import type { ImageSeries } from "../../api";
-import VendorLogo from "../../components/VendorLogo";
-import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-
-const { Text } = Typography;
+import type { ImageSeries } from "../../api";
+import VendorLogo, { logoVendor } from "../../components/VendorLogo";
+import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Switch } from "../../components/ui/switch";
+import { Tooltip } from "../../components/ui/tooltip";
+import { useVendorDictionary } from "../../hooks/useVendorDictionary";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { compareVendors, vendorFallbackName } from "../../vendors";
 
 type Props = {
   rows: ImageSeries[];
@@ -21,6 +27,28 @@ const distinct = (values: Array<string | undefined>) => [...new Set(values.filte
 
 export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, onOpen, onToggle, onDelete }: Props) {
   const { t } = useTranslation("images");
+  const { t: tc } = useTranslation("common");
+  const vendors = useVendorDictionary();
+  const vendorLabel = useCallback(
+    (vendor: string) => tc(`vendor.${vendor}`, { defaultValue: vendorFallbackName(vendor) }),
+    [tc, vendors],
+  );
+  const [query, setQuery] = useState("");
+  const filteredRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((row) => {
+      const vendor = logoVendor(row.framework);
+      return [row.name, row.engine, row.framework, vendor, vendorLabel(vendor)]
+        .filter(Boolean)
+        .some((field) => field!.toLowerCase().includes(q));
+    });
+  }, [rows, query, vendorLabel, vendors]);
+
+  const vendorFilters = [...new Set(rows.map((row) => logoVendor(row.framework)))]
+    .sort((a, b) => compareVendors(a, b))
+    .map((value) => ({ value, text: vendorLabel(value) }));
+
   const columns: ResourceColumn<ImageSeries>[] = [
     {
       key: "name",
@@ -28,12 +56,23 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
       title: t("seriesTable.column.series"),
       width: 240,
       sortValue: (row) => row.name,
-      render: (_value, row) => <Button type="link" onClick={() => onOpen(row)}>{row.name}</Button>,
+      render: (_value, row) => (
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto px-0 font-normal no-underline hover:underline"
+          onClick={() => onOpen(row)}
+        >
+          {row.name}
+        </Button>
+      ),
     },
     {
       key: "vendor",
       title: t("seriesTable.column.vendor"),
       width: 120,
+      filters: vendorFilters,
+      onFilter: (value, row) => logoVendor(row.framework) === value,
       render: (_value, row) => <VendorLogo framework={row.framework} />,
     },
     {
@@ -43,7 +82,8 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
       sortValue: (row) => row.engine,
       filters: distinct(rows.map((row) => row.engine)).map((value) => ({ value, text: value })),
       onFilter: (value, row) => row.engine === value,
-      render: (_value, row) => row.engine ? <Tag color="blue">{row.engine}</Tag> : <Text type="secondary">-</Text>,
+      render: (_value, row) =>
+        row.engine ? <Badge color="blue" size="sm">{row.engine}</Badge> : <span className="text-fg-subtle">—</span>,
     },
     {
       key: "framework",
@@ -70,15 +110,14 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
       filters: [{ value: "enabled", text: t("common.enabled") }, { value: "disabled", text: t("common.disabled") }],
       onFilter: (value, row) => (value === "enabled") === row.enabled,
       render: (_value, row) => (
-        <Switch
-          size="small"
-          aria-label={t("seriesTable.enabledLabel", { name: row.name })}
-          checked={row.enabled}
-          checkedChildren={t("common.enabled")}
-          unCheckedChildren={t("common.disabled")}
-          onClick={(_, event) => event.stopPropagation()}
-          onChange={(checked) => onToggle(row, checked)}
-        />
+        <div className="isolate inline-flex items-center" onClick={(event) => event.stopPropagation()}>
+          <Switch
+            label={t("seriesTable.enabledLabel", { name: row.name })}
+            labelVisibility="sr-only"
+            checked={row.enabled}
+            onCheckedChange={(checked) => onToggle(row, checked)}
+          />
+        </div>
       ),
     },
     {
@@ -86,26 +125,43 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
       role: "actions",
       width: 100,
       render: (_value, row) => (
-        <Space size={2}>
-          <Tooltip title={t("seriesTable.details")}>
-            <Button type="text" size="small" icon={<ProfileOutlined />} aria-label={t("seriesTable.details")} onClick={() => onOpen(row)} />
+        <div className="inline-flex items-center gap-1">
+          <Tooltip content={t("seriesTable.details")}>
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              aria-label={t("seriesTable.details")}
+              onClick={() => onOpen(row)}
+            >
+              <ConsoleIcon.manifest />
+            </Button>
           </Tooltip>
           {/* Official series come from the catalog and are not deleted here. */}
           {row.source !== "official" && (
-            <Popconfirm
+            <ConfirmPopover
+              destructive
               title={t("seriesTable.deleteTitle", { name: row.name })}
-              description={t("seriesTable.deleteDescription")}
-              okText={t("common.delete")}
+              confirmText={t("common.delete")}
               cancelText={t("common.cancel")}
-              okButtonProps={{ danger: true }}
               onConfirm={() => onDelete(row)}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  title={t("common.delete")}
+                  className="text-fg-danger hover:text-fg-danger"
+                  aria-label={t("common.delete")}
+                >
+                  <ConsoleIcon.delete />
+                </Button>
+              }
             >
-              <Tooltip title={t("common.delete")}>
-                <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label={t("common.delete")} />
-              </Tooltip>
-            </Popconfirm>
+              <p className="m-0 text-label text-fg-muted">{t("seriesTable.deleteDescription")}</p>
+            </ConfirmPopover>
           )}
-        </Space>
+        </div>
       ),
     },
   ];
@@ -115,8 +171,19 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
       tableId="image-series"
       rowKey="id"
       loading={loading}
-      data={rows}
+      data={filteredRows}
+      pageResetKey={query}
       columns={columns}
+      toolbar={
+        <Input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={t("seriesTable.searchPlaceholder")}
+          aria-label={t("seriesTable.searchPlaceholder")}
+          className="w-64 max-w-full"
+        />
+      }
       updatedAt={updatedAt}
       onRefresh={onRefresh}
     />

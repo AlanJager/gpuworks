@@ -1,7 +1,7 @@
 import { Space, Switch, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { ImageCatalogEntry } from "../../api";
-import { bytes, rollingTag, upstreamGoneTag } from "./ImagePageHelpers";
+import { rollingTag, upstreamGoneTag } from "./ImagePageHelpers";
 import type { TFunction } from "i18next";
 
 const { Text } = Typography;
@@ -99,8 +99,8 @@ export function splitImageRef(ref: string): { repository: string; tag: string } 
   return { repository: "", tag: ref };
 }
 
-// VersionExtra is a version row's expanded detail: what it runs and how big
-// it is, beside the tag, coverage and state the row keeps.
+// VersionExtra is a version row's expanded detail: runtime metadata beside the
+// tag, coverage and state the row keeps.
 export function VersionExtra({ row, t }: { row: ImageCatalogEntry; t: TFunction }) {
   return (
     <dl className="detail-extra">
@@ -111,12 +111,6 @@ export function VersionExtra({ row, t }: { row: ImageCatalogEntry; t: TFunction 
       <div>
         <dt>{t("versionTable.column.frameworkVersion")}</dt>
         <dd>{`${row.framework || "—"} ${row.framework_version || ""}`}</dd>
-      </div>
-      <div>
-        <dt>
-          <Tooltip title={t("versionTable.sizeHelp")}>{t("versionTable.column.size")}</Tooltip>
-        </dt>
-        <dd>{bytes(row.size_bytes)}</dd>
       </div>
       <div>
         <dt>{t("versionTable.column.arch")}</dt>
