@@ -377,6 +377,8 @@ const (
 	ErrorDataParallelGPUCount         = "DATA_PARALLEL_GPU_COUNT"
 	ErrorDataParallelAttentionDivisor = "DATA_PARALLEL_ATTENTION_DIVISOR"
 	ErrorFieldInvalid                 = messages.ErrorFieldInvalid
+	ErrorRequestFieldUnknown          = messages.ErrorRequestFieldUnknown
+	ErrorRequestFieldType             = messages.ErrorRequestFieldType
 	ErrorEngineInvalid                = messages.ErrorEngineInvalid
 	ErrorExtraArgsInvalid             = messages.ErrorExtraArgsInvalid
 	// ErrorExtraArgsJSONInvalid answers a JSON-valued engine flag typed into

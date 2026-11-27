@@ -97,8 +97,7 @@ func (a *apiHandlers) mcpStatus(w http.ResponseWriter, r *http.Request) {
 // putMCPSettings turns MCP on or off (administrators only).
 func (a *apiHandlers) putMCPSettings(w http.ResponseWriter, r *http.Request) {
 	var req dto.MCPSettings
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	value := "false"

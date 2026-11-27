@@ -373,6 +373,10 @@ measure() {
     grep -rnE '^[[:space:]]+go (a\.|func)' internal/server/api --include='*.go' 2>/dev/null \
       | grep -v '_test\.go' | grep -c . || true
     ;;
+  api_handwritten_json_decoders)
+    grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go' | grep -v '^internal/server/api/request_body\.go:' | grep -c . || true
+    ;;
   store_domain_imports)
     grep -rnE '"gpuworks\.ai/gpuworks/(pkg/bench|pkg/topoparse|pkg/modelrepo|internal/server/imagecatalog/manifest|internal/server/monitor)' \
       internal/server/store --include='*.go' 2>/dev/null \

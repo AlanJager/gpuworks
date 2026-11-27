@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -45,11 +44,8 @@ func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 		HostAddress string `json:"host_address"`
 		ServerURL   string `json:"server_url"`
 	}
-	if r.Body != nil {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-			writeErr(w, http.StatusBadRequest, err)
-			return
-		}
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Optional: true}) {
+		return
 	}
 	if !validateNodeName(w, req.Name) {
 		return
@@ -269,8 +265,7 @@ func (a *apiHandlers) updateNodeRuntime(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		Runtime string `json:"runtime"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	preference := strings.ToLower(strings.TrimSpace(req.Runtime))

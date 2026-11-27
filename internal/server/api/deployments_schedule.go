@@ -5,7 +5,6 @@ package api
 // out as an operator's own orders.
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -113,10 +112,7 @@ func (a *apiHandlers) deleteSchedule(w http.ResponseWriter, r *http.Request) {
 // writing the response when it is refused.
 func (a *apiHandlers) scheduleFromRequest(w http.ResponseWriter, r *http.Request, dep *store.Deployment) (*store.LifecycleSchedule, bool) {
 	var req dto.LifecycleScheduleRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return nil, false
 	}
 	invalid := func(field, reason string) (*store.LifecycleSchedule, bool) {

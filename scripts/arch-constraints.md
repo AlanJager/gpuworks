@@ -713,6 +713,25 @@ grep -rnE '^[[:space:]]+go (a\.|func)' internal/server/api --include='*.go' | gr
 
 排除：`*_test.go`。计划保留 `logs.go` / `terminal.go` 的流式转发协程，目标 ≤ 2。
 
+### api_handwritten_json_decoders（初值 4）
+
+意图：管理 API 的 JSON 请求体只按一种方式读（[API 规范](../docs/reference/api-conventions.md#请求体)）：
+`decodeJSONBody` / `decodeJSONBodyAs`（`internal/server/api/request_body.go`）拒收请求类型没有声明的键并在
+`params.field` 里给出它的路径，类型不对的值同样按路径回答。handler 自己写 `json.NewDecoder` 很容易忘了
+`DisallowUnknownFields`，多余的字段就被静默丢掉（GWKS-543：创建部署时表单的 `pd_mode`、`pd_roles` 被忽略，
+部署成了普通单实例），即使记得，也只能回一句不带字段名的「请求体不是合法 JSON」（GWKS-548）。
+
+```sh
+grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_test\.go' \
+  | grep -v '^internal/server/api/request_body\.go:' | grep -c .
+```
+
+排除：`*_test.go`；`request_body.go`（helper 自身）。剩下的 4 处都不是逐字段读管理请求体：
+`benchmark_validation.go` 严格解码请求里已经读出的不透明 `dataset` / `search` 文档；
+`cluster_enrollment.go` 两处是集群注册监听器的证书请求（先读出一个值、再严格解码，错误统一回
+`CLUSTER_REQUEST_INVALID`）；`server_versions.go` 读升级选择，自带键白名单。目标保持不升；
+新的写接口用 helper。
+
 ### store_domain_imports（初值 9）
 
 意图：store 因替 hub 装配 `DesiredState` 而引入领域包（计划 B5）。目标 0。

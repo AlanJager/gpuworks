@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -85,8 +84,14 @@ func (a *apiHandlers) postDebugSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req dto.DebugSessionStart
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.DurationSeconds < 0 || req.MaxBytes < 0 {
+	invalid := func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorDebugSessionInvalid, "body must be a debug session request", map[string]any{"field": "body"})
+	}
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Invalid: invalid}) {
+		return
+	}
+	if req.DurationSeconds < 0 || req.MaxBytes < 0 {
+		invalid(w, nil)
 		return
 	}
 	session, err := a.d.Diagnostics.StartDebug(r.Context(), diagnostics.DebugRequest{
@@ -184,8 +189,9 @@ func (a *apiHandlers) postDiagnosticsBundle(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var req dto.DiagnosticsBundleStart
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Invalid: func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorDiagnosticsBundleInvalid, "body must be a diagnostics collection request", map[string]any{"field": "body"})
+	}}) {
 		return
 	}
 	var from, to time.Time

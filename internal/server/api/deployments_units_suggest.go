@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -31,10 +30,7 @@ func (a *apiHandlers) suggestUnit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req dto.UnitSuggestRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	pd, err := planning.PDOf(dep.Placement)

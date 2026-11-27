@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -48,10 +47,7 @@ func (a *apiHandlers) listPullProxies(w http.ResponseWriter, r *http.Request) {
 
 func decodePullProxy(w http.ResponseWriter, r *http.Request) (store.PullProxySpec, *string, bool) {
 	var req dto.PullProxyRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return store.PullProxySpec{}, nil, false
 	}
 	return store.PullProxySpec{
@@ -112,8 +108,7 @@ func (a *apiHandlers) deletePullProxy(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiHandlers) orderPullProxies(w http.ResponseWriter, r *http.Request) {
 	var req dto.PullProxyOrder
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if err := a.d.Store.ReorderPullProxies(req.IDs); err != nil {

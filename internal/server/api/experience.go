@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -34,8 +33,14 @@ func (a *apiHandlers) getExperience(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiHandlers) putExperienceEnabled(w http.ResponseWriter, r *http.Request) {
 	var req dto.ExperienceEnabled
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Enabled == nil {
+	invalid := func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorExperienceInvalid, "enabled must be true or false", nil)
+	}
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Invalid: invalid}) {
+		return
+	}
+	if req.Enabled == nil {
+		invalid(w, nil)
 		return
 	}
 	a.experienceAction(w, r, func(e Experience) error { return e.SetEnabled(r.Context(), *req.Enabled) })

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
-import { api, type CheckResult, type SSHInstallReport, type SSHPrecheckReport } from "../api";
+import { api, type CheckResult, type SSHInstallReport, type SSHInstallRequest, type SSHPrecheckReport, type SSHPrecheckRequest } from "../api";
 import { APIError, apiErrorText } from "../apiError";
 import { buildInstallCommand } from "../nodeInstallCommand";
 import { DEFAULT_AGENT_LISTEN } from "../agentListen";
@@ -179,9 +179,10 @@ export default function AddNodeDrawer({
 
   const copyCommand = () => copy(cmd, { success: t("add.message.copied") });
 
-  const buildAuthPayload = (values: SSHFormValues) => ({
+  // The precheck takes what reaching and inspecting the host needs; the
+  // install adds what it names and how it runs the agent.
+  const buildPrecheckPayload = (values: SSHFormValues): SSHPrecheckRequest => ({
     target: values.target,
-    name: nodeName.trim() || undefined,
     auth_mode: authMode,
     password: authMode === "password" || authMode === "keyboard_interactive" ? values.password : undefined,
     private_key_pem: authMode === "private_key" ? values.private_key_pem?.trim() || undefined : undefined,
@@ -190,7 +191,12 @@ export default function AddNodeDrawer({
     connect_mode: connectMode,
     server_dial_listen: connectMode === "server_dial" ? serverDialListen.trim() || DEFAULT_AGENT_LISTEN : undefined,
     host_address: connectMode === "server_dial" ? hostAddress.trim() : undefined,
+  });
+  const buildInstallPayload = (values: SSHFormValues, replaceExistingAgent: boolean): SSHInstallRequest => ({
+    ...buildPrecheckPayload(values),
+    name: nodeName.trim() || undefined,
     no_systemd: useSystemd ? undefined : true,
+    replace_existing_agent: replaceExistingAgent || undefined,
   });
 
   // The package's checksum, shown beside its download once there is a
@@ -220,7 +226,7 @@ export default function AddNodeDrawer({
     if (!requireHostAddress()) return;
     setChecking(true);
     try {
-      const next = await api.precheckNode(buildAuthPayload(values));
+      const next = await api.precheckNode(buildPrecheckPayload(values));
       if (version !== requestVersion.current) return;
       setReport(next);
       setInstallReport(null);
@@ -251,7 +257,7 @@ export default function AddNodeDrawer({
     installInFlight.current = true;
     setInstalling(true);
     try {
-      const next = await api.installNode({ ...buildAuthPayload(values), replace_existing_agent: replaceExistingAgent || undefined });
+      const next = await api.installNode(buildInstallPayload(values, replaceExistingAgent));
       if (version !== requestVersion.current) return;
       setInstallReport(next);
       // Failed installation rejects the request. A successful report may

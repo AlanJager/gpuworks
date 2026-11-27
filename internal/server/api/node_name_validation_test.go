@@ -92,7 +92,11 @@ func TestNodeNameRoutesEnforceTrimmedUTF8ByteBoundary(t *testing.T) {
 						nodeUUID = wire.Node.UUID
 						method, path = http.MethodPatch, "/api/v1/nodes/"+nodeUUID+"/name"
 					}
-					body := map[string]any{"name": test.input, "server_url": "https://control.example"}
+					// A rename takes the name alone (ui/src/api/client/nodes.ts).
+					body := map[string]any{"name": test.input}
+					if operation != "rename" {
+						body["server_url"] = "https://control.example"
+					}
 					if operation == "install" {
 						path = "/api/v1/nodes/install"
 						body["target"], body["password"], body["no_systemd"] = "root@example.com", "fixture-password", true

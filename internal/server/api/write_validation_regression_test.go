@@ -71,7 +71,10 @@ func TestURLModelWritesRejectTrailingJSONBeforeReadingSource(t *testing.T) {
 			h := apiHandlers{d: Deps{Store: st}}
 			// The invalid source is deliberate: malformed bodies must fail before
 			// attempting a remote request, including oversized trailing values.
-			body := `{"url":"http://127.0.0.1:1/model","source_url":"http://127.0.0.1:1/model"}`
+			body := `{"url":"http://127.0.0.1:1/model"}`
+			if method == "register" {
+				body = `{"source_url":"http://127.0.0.1:1/model"}`
+			}
 			for _, trailing := range []string{` {}`, ` "` + strings.Repeat("a", 2<<20) + `"`} {
 				rec := httptest.NewRecorder()
 				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body+trailing))

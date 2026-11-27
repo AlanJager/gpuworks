@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -23,10 +22,7 @@ func (a *apiHandlers) updateKubeCluster(w http.ResponseWriter, r *http.Request) 
 	// Unknown fields are refused: a namespace, server URL or state
 	// directory sent here would otherwise look accepted.
 	var req dto.KubeClusterUpdate
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	old, err := a.d.Store.KubeClusterByUUID(chi.URLParam(r, "uuid"))

@@ -3,7 +3,6 @@ package api
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -56,8 +55,14 @@ func (a *apiHandlers) getUsageReport(w http.ResponseWriter, _ *http.Request) {
 
 func (a *apiHandlers) putUsageReportEnabled(w http.ResponseWriter, r *http.Request) {
 	var req dto.UsageReportEnabled
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Enabled == nil {
+	invalid := func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorUsageReportInvalid, "enabled must be true or false", nil)
+	}
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Invalid: invalid}) {
+		return
+	}
+	if req.Enabled == nil {
+		invalid(w, nil)
 		return
 	}
 	if a.d.UsageReport == nil {
@@ -108,8 +113,14 @@ const maxNoticesRead = 128
 
 func (a *apiHandlers) postNoticesRead(w http.ResponseWriter, r *http.Request) {
 	var req dto.NoticesRead
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.IDs) == 0 || len(req.IDs) > maxNoticesRead {
+	invalid := func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorNoticeIDsInvalid, "ids must list between 1 and 128 notices", nil)
+	}
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Invalid: invalid}) {
+		return
+	}
+	if len(req.IDs) == 0 || len(req.IDs) > maxNoticesRead {
+		invalid(w, nil)
 		return
 	}
 	for _, id := range req.IDs {

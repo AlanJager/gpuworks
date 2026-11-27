@@ -707,6 +707,8 @@
     "MONITOR_AGGREGATION_INVALID": "聚合方式必须是 avg、sum、max 或 rate。",
     "MONITOR_SERIES_TOO_LARGE": "请求的序列范围过大；请缩小时间范围、增大步长，或减少分组标签数量。",
     "FIELD_INVALID": "无效的值：{{detail}}",
+    "REQUEST_FIELD_UNKNOWN": "此请求不接受 {{field}}，删掉后重新提交。",
+    "REQUEST_FIELD_TYPE": "请求中的 {{field}} 必须是 JSON {{expected}}。",
     "ENGINE_INVALID": "未知引擎“{{engine}}”。",
     "EXTRA_ARGS_INVALID": "额外参数无法解析：{{detail}}",
     "EXTRA_ARGS_JSON_INVALID": "{{flag}} 的值必须是合法 JSON，但收到的是 {{value}}。此文本框按 shell 命令行拆分，JSON 请用单引号包起来，例如 {{flag}} '{\"key\":\"value\"}'。",

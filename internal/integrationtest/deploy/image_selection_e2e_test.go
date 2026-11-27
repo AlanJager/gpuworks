@@ -203,17 +203,33 @@ func TestPreviewAnswerDeploysEndToEnd(t *testing.T) {
 }
 
 // A client that still sends the retired acquisition fields (an image source
-// choice, a model acquisition kind) is not refused: the fields are not part of
-// the request any more and say nothing about where nodes get the image.
-func TestRetiredAcquisitionFieldsAreIgnored(t *testing.T) {
+// choice, a model acquisition kind) is refused by field, rather than
+// deployed as if it had not said them: they are not part of the request any
+// more. Without them the same request deploys the resolved image.
+func TestRetiredAcquisitionFieldsAreRefusedByName(t *testing.T) {
 	env, model, nodeUUID := incidentEnv(t)
-	status, created := postDeployment(t, env, map[string]any{
-		"engine": "vllm", "model_id": model.ID, "node_uuid": nodeUUID, "name": "stale-plan",
-		"model_source": map[string]any{"kind": "local_present"},
-		"image_pull": map[string]any{
+	for _, tc := range []struct {
+		field string
+		body  map[string]any
+	}{
+		{"image_pull", map[string]any{"image_pull": map[string]any{
 			"image": incidentUndeclared, "kind": "public",
 			"provider": incidentUndeclaredD, "network": map[string]any{"mode": "direct"},
-		},
+		}}},
+		{"model_source.kind", map[string]any{"model_source": map[string]any{"kind": "local_present"}}},
+	} {
+		body := map[string]any{"engine": "vllm", "model_id": model.ID, "node_uuid": nodeUUID, "name": "stale-plan"}
+		for key, value := range tc.body {
+			body[key] = value
+		}
+		status, refused := postDeployment(t, env, body)
+		params, _ := refused["params"].(map[string]any)
+		if status != http.StatusBadRequest || refused["code"] != "REQUEST_FIELD_UNKNOWN" || params["field"] != tc.field {
+			t.Fatalf("%s: status=%d body=%v, want 400 REQUEST_FIELD_UNKNOWN naming it", tc.field, status, refused)
+		}
+	}
+	status, created := postDeployment(t, env, map[string]any{
+		"engine": "vllm", "model_id": model.ID, "node_uuid": nodeUUID, "name": "stale-plan",
 	})
 	if status != http.StatusCreated {
 		t.Fatalf("status=%d body=%v", status, created)

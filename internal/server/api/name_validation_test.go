@@ -22,7 +22,14 @@ func TestWriteHandlersRejectUnsafeNames(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, value := range []string{strings.Repeat("a", 257), "bad\x00name", "bad\nname"} {
-				body, _ := json.Marshal(map[string]any{"name": value, "source": "huggingface", "source_id": "org/model", "browser_metadata": true})
+				fields := map[string]any{"name": value}
+				switch name {
+				case "model":
+					fields["source"], fields["source_id"], fields["browser_metadata"] = "huggingface", "org/model", true
+				case "quick model":
+					fields["source"], fields["source_id"] = "huggingface", "org/model"
+				}
+				body, _ := json.Marshal(fields)
 				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body)))
 				rec := httptest.NewRecorder()
 				handler(rec, req)
@@ -38,8 +45,16 @@ func TestModelDefaultNamesAreBounded(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
 	h := &apiHandlers{d: Deps{Store: rig.st}}
-	for _, handler := range []http.HandlerFunc{h.createModel, h.quickRegisterModel} {
-		body, _ := json.Marshal(map[string]any{"source": "huggingface", "source_id": strings.Repeat("a", 257), "browser_metadata": true})
+	for _, tc := range []struct {
+		handler http.HandlerFunc
+		fields  map[string]any
+	}{
+		// Only the full registration takes browser_metadata.
+		{h.createModel, map[string]any{"source": "huggingface", "source_id": strings.Repeat("a", 257), "browser_metadata": true}},
+		{h.quickRegisterModel, map[string]any{"source": "huggingface", "source_id": strings.Repeat("a", 257)}},
+	} {
+		handler := tc.handler
+		body, _ := json.Marshal(tc.fields)
 		rec := httptest.NewRecorder()
 		handler(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) {

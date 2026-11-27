@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -83,10 +82,7 @@ func (a *apiHandlers) telemetryUpdateBody(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusNotFound, ErrTelemetryUnavailable)
 		return update, false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&update); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &update, jsonBody{Limit: 64 << 10}) {
 		return update, false
 	}
 	return update, true

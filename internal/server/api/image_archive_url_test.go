@@ -363,9 +363,9 @@ func TestPatchImageVersionAddsAnArchiveAddressToAnOfficialImage(t *testing.T) {
 	}
 
 	// A version carries no launch configuration to edit (ADR 0031): a patch
-	// still naming one is refused rather than silently ignored.
+	// still naming one is refused by its path rather than silently ignored.
 	if rec := patch(`{"docker_args":["--shm-size=2g"]}`); rec.Code != http.StatusBadRequest ||
-		!strings.Contains(rec.Body.String(), ErrorImageVersionPatchInvalid) {
+		!strings.Contains(rec.Body.String(), `"code":"REQUEST_FIELD_UNKNOWN"`) || !strings.Contains(rec.Body.String(), `"field":"docker_args"`) {
 		t.Fatalf("a retired launch field must be refused: status = %d body = %s", rec.Code, rec.Body.String())
 	}
 }

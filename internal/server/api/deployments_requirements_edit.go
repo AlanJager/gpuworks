@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -26,10 +25,7 @@ func (a *apiHandlers) setDeploymentRequirements(w http.ResponseWriter, r *http.R
 		return
 	}
 	var req dto.DeploymentRequirementsRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if dep.State == store.DeployDeleting {

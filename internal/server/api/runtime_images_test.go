@@ -83,15 +83,18 @@ func TestRuntimeImageImportVerifiesNodeBeforeRecordingPresence(t *testing.T) {
 		return w.Body.String()
 	}
 	route := "/api/v1/images/nodes/" + node.UUID + "/runtime-images"
+	// The inspection names its node in the path; the import names it in the
+	// selection it carries.
+	inspected := fmt.Sprintf(`{"runtime":"nerdctl","namespace":"default","target_namespace":"gpuworks","ref":%q,"identity":%q}`, ref, target)
 	selection := fmt.Sprintf(`{"node_uuid":%q,"runtime":"nerdctl","namespace":"default","target_namespace":"gpuworks","ref":%q,"identity":%q}`, node.UUID, ref, target)
 	body := fmt.Sprintf(`{"runtime_image":%s,"series":[{"source":"custom","engine":"vllm","framework":"dtk","versions":[{"image_ref":%q,"framework_version":"25.04"}]}]}`, selection, ref)
 	request("GET", route, viewer, "", http.StatusForbidden)
-	request("POST", route+"/inspect", viewer, selection, http.StatusForbidden)
+	request("POST", route+"/inspect", viewer, inspected, http.StatusForbidden)
 	request("POST", "/api/v1/images/import", viewer, body, http.StatusForbidden)
 	if len(calls) != 0 {
 		t.Fatal("unauthorized RPC")
 	}
-	for _, endpoint := range []struct{ verb, suffix, body string }{{"GET", "", ""}, {"POST", "/inspect", selection}} {
+	for _, endpoint := range []struct{ verb, suffix, body string }{{"GET", "", ""}, {"POST", "/inspect", inspected}} {
 		request(endpoint.verb, strings.Replace(route, node.UUID, "missing", 1)+endpoint.suffix, admin, endpoint.body, http.StatusNotFound)
 		online = false
 		got := request(endpoint.verb, route+endpoint.suffix, admin, endpoint.body, http.StatusConflict)
@@ -119,7 +122,7 @@ func TestRuntimeImageImportVerifiesNodeBeforeRecordingPresence(t *testing.T) {
 	if !reflect.DeepEqual(gotList, wantList) {
 		t.Fatalf("list response: %s", list)
 	}
-	got := request("POST", route+"/inspect", admin, selection, http.StatusOK)
+	got := request("POST", route+"/inspect", admin, inspected, http.StatusOK)
 	if !strings.Contains(got, `"engine":"vllm"`) {
 		t.Fatalf("preview %s", got)
 	}

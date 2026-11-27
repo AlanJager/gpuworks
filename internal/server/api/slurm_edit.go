@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"sort"
@@ -21,10 +20,7 @@ func (a *apiHandlers) updateSlurmCluster(w http.ResponseWriter, r *http.Request)
 	// Unknown fields are refused: a server URL, account or directory sent here
 	// would otherwise look accepted.
 	var req dto.SlurmClusterUpdate
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	old, err := a.d.Store.SlurmClusterByUUID(chi.URLParam(r, "uuid"))

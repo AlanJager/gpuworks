@@ -2,9 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 
@@ -30,8 +27,7 @@ func (a *apiHandlers) testProviderConnection(w http.ResponseWriter, r *http.Requ
 		PrivateKey string            `json:"private_key"`
 		Extra      map[string]string `json:"extra"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if _, ok := a.d.Providers.KindCapabilities(req.Kind); !ok {
@@ -67,8 +63,7 @@ func (a *apiHandlers) testSavedProviderConnection(w http.ResponseWriter, r *http
 		PrivateKey string            `json:"private_key"`
 		Extra      map[string]string `json:"extra"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Optional: true}) {
 		return
 	}
 	overrides := provider.Credentials{

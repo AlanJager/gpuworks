@@ -60,11 +60,17 @@ func TestOutboundPolicyRoutesAndPayload(t *testing.T) {
 	if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"restrict_private_hosts":false,"allow_private_hosts":[],"editable":true,"revision":"initial"}` {
 		t.Fatalf("GET %d %s", rec.Code, rec.Body)
 	}
-	for _, body := range []string{`{}`, `null`, `{"restrict_private_hosts":false,"allow_private_hosts":null,"revision":"r"}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":""}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r","unexpected":1}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r"} {}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r","padding":"` + strings.Repeat("x", 65536) + `"}`} {
+	for _, body := range []string{`{}`, `null`, `{"restrict_private_hosts":false,"allow_private_hosts":null,"revision":"r"}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":""}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r"} {}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r","padding":"` + strings.Repeat("x", 65536) + `"}`} {
 		rec = serverSettingsCall(router, "PUT", path, admin, body)
 		if rec.Code != 400 || !strings.Contains(rec.Body.String(), "SERVER_OUTBOUND_POLICY_INVALID") {
 			t.Fatalf("invalid body status=%d %s", rec.Code, rec.Body)
 		}
+	}
+	// A key the request does not declare is named by its path (request body
+	// convention), as on every management write.
+	rec = serverSettingsCall(router, "PUT", path, admin, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r","unexpected":1}`)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"code":"REQUEST_FIELD_UNKNOWN"`) || !strings.Contains(rec.Body.String(), `"field":"unexpected"`) {
+		t.Fatalf("unknown key status=%d %s", rec.Code, rec.Body)
 	}
 	if settings.writes != 0 {
 		t.Fatal("invalid request mutated policy")

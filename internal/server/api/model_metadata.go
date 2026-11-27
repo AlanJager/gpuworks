@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -274,8 +273,7 @@ func (a *apiHandlers) refreshModelMetadata(w http.ResponseWriter, r *http.Reques
 		LogoData        string `json:"logo_data"`
 		BrowserMetadata bool   `json:"browser_metadata"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10<<20)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 10 << 20, Optional: true}) {
 		return
 	}
 	if req.BrowserMetadata && strings.EqualFold(strings.TrimSpace(entity.Source), "huggingface") {

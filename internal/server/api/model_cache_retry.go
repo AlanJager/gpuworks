@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -17,8 +16,14 @@ func (a *apiHandlers) retryModelCache(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		StorageID uint `json:"storage_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.StorageID == 0 {
+	invalid := func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "storage_id is required", map[string]any{"field": "storage_id", "detail": "storage_id is required"})
+	}
+	if !decodeJSONBodyAs(w, r, &request, jsonBody{Invalid: invalid}) {
+		return
+	}
+	if request.StorageID == 0 {
+		invalid(w, nil)
 		return
 	}
 	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))

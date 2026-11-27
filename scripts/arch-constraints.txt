@@ -63,6 +63,7 @@ api_fanout	52	max
 api_opaque_response_fields	45	max
 api_deps_fields	64	max
 api_goroutines	5	max
+api_handwritten_json_decoders	4	max
 store_domain_imports	7	max
 agent_direct_exec	3	max
 bare_time_now_ctrl_hub	13	max

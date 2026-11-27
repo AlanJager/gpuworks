@@ -292,8 +292,8 @@ func TestDGPUQuotaRefusals(t *testing.T) {
 		`{"vram_limit_gib":0}`:  ErrorDGPUQuotaInvalid,
 		`{"vram_limit_gib":-4}`: ErrorDGPUQuotaInvalid,
 		`{}`:                    ErrorDGPUQuotaInvalid,
-		`{"vram_limit_gib":8,"sm_limit_pct":"x"}`: "unknown field",
-		`{"vram_limit_gib":"8"}`:                  "cannot unmarshal",
+		`{"vram_limit_gib":8,"sm_limit_pct":"x"}`: `"code":"REQUEST_FIELD_UNKNOWN","error":"request body field sm_limit_pct is not part of this request","params":{"field":"sm_limit_pct"}`,
+		`{"vram_limit_gib":"8"}`:                  `"code":"REQUEST_FIELD_TYPE","error":"request body field vram_limit_gib must be a JSON number","params":{"expected":"number","field":"vram_limit_gib"}`,
 	} {
 		if status, got := putDGPUQuota(t, h, dep.ID, body); status != http.StatusBadRequest || !strings.Contains(got, want) {
 			t.Errorf("%s = %d %s, want %s", body, status, got, want)

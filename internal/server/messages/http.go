@@ -116,3 +116,13 @@ func WriteHTTPError(w http.ResponseWriter, status int, err error) {
 	w.WriteHeader(status)
 	_, _ = w.Write(append(encoded, '\n'))
 }
+
+// Request body codes (docs/reference/api-conventions.md, "请求体"): a key
+// of a management JSON body that the request does not declare, and a value
+// of the wrong JSON type. params.field is the key's path in the body;
+// params.expected, when present, the JSON type the request takes there
+// (string, number, boolean, array or object).
+const (
+	ErrorRequestFieldUnknown = "REQUEST_FIELD_UNKNOWN"
+	ErrorRequestFieldType    = "REQUEST_FIELD_TYPE"
+)

@@ -190,8 +190,7 @@ func TestInstallNodeEndpointPassesNoSystemd(t *testing.T) {
 		"target":"root@example.com",
 		"password":"secret",
 		"server_url":"http://gpuworks.example",
-		"no_systemd":true,
-		"KeepSupervisor":true
+		"no_systemd":true
 	}`)))
 	rec := httptest.NewRecorder()
 	h.installNode(rec, req)
@@ -200,6 +199,14 @@ func TestInstallNodeEndpointPassesNoSystemd(t *testing.T) {
 	}
 	if !fake.req.NoSystemd || fake.req.KeepSupervisor {
 		t.Fatalf("no_systemd = %v, keep = %v; want true, false", fake.req.NoSystemd, fake.req.KeepSupervisor)
+	}
+	// The installer's own option is not the request's to set: it is refused
+	// by name, and nothing is installed.
+	fake.req = provision.SSHInstallRequest{}
+	rec = httptest.NewRecorder()
+	h.installNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes/install", strings.NewReader(`{"target":"root@example.com","password":"secret","server_url":"http://gpuworks.example","KeepSupervisor":true}`)))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"params":{"field":"KeepSupervisor"}`) || fake.req.Target != "" {
+		t.Fatalf("KeepSupervisor = %d %s, installer got %+v", rec.Code, rec.Body, fake.req)
 	}
 }
 

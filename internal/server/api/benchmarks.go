@@ -118,14 +118,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		// the gateway for; only a run whose requests go through it may name one.
 		PriorityClass string `json:"priority_class"`
 	}
-	decoder := json.NewDecoder(r.Body)
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, 400, err)
-		return
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		writeErr(w, 400, benchmarkParameterError("body", "request body must contain one JSON object"))
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if !validateName(w, req.Name) {
@@ -442,9 +435,12 @@ func (a *apiHandlers) probeBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 503, ErrorBenchmarkAgentRPCUnavailable, "agent RPC unavailable", nil)
 		return
 	}
-	var req struct{ NodeUUID, URL, APIKey string }
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, 400, err)
+	var req struct {
+		NodeUUID string `json:"node_uuid"`
+		URL      string `json:"url"`
+		APIKey   string `json:"api_key"`
+	}
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	normalizedURL, _ := loadgen.NormalizeBaseURL(req.URL)
@@ -462,8 +458,7 @@ func (a *apiHandlers) listBenchmarkModels(w http.ResponseWriter, r *http.Request
 		URL      string `json:"url"`
 		APIKey   string `json:"api_key"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, 400, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if strings.TrimSpace(req.URL) == "" {

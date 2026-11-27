@@ -1,9 +1,7 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"time"
 
@@ -62,10 +60,7 @@ func (a *apiHandlers) restartDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req restartRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Optional: true}) {
 		return
 	}
 	strategy := req.Strategy

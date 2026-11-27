@@ -809,6 +809,33 @@ test("starting via systemd is on by default and can be switched off", async () =
   }
 });
 
+// The precheck takes only what reaching and inspecting the host needs: the
+// node's name and how the agent is started belong to the install, and the
+// server refuses a precheck that carries them (an unknown request field).
+test("the precheck leaves out the node name and the systemd choice the install sends", async () => {
+  const precheck = stubAPI("precheckNode", { checks: [] });
+  const install = stubAPI("installNode", installReport);
+  try {
+    renderDrawer();
+    fireEvent.change(screen.getByPlaceholderText("root@192.0.2.10:22"), { target: { value: "root@203.0.113.7" } });
+    fireEvent.change(screen.getByPlaceholderText(nodes.add.nodeNamePlaceholder), { target: { value: "gpu-7" } });
+    fireEvent.click(screen.getByText(nodes.add.advanced));
+    fireEvent.click(screen.getByRole("switch", { name: nodes.add.useSystemd }));
+    fireEvent.click(screen.getByRole("button", { name: nodes.add.startPrecheck }));
+    await waitFor(() => assert.equal(precheck.bodies.length, 1));
+    assert.equal(precheck.bodies[0].target, "root@203.0.113.7");
+    assert.ok(!("name" in precheck.bodies[0]), "the precheck carries no node name");
+    assert.ok(!("no_systemd" in precheck.bodies[0]), "the precheck carries no systemd choice");
+    fireEvent.click(screen.getByRole("button", { name: nodes.add.installAgent }));
+    await waitFor(() => assert.equal(install.bodies.length, 1));
+    assert.equal(install.bodies[0].name, "gpu-7");
+    assert.equal(install.bodies[0].no_systemd, true);
+  } finally {
+    precheck.restore();
+    install.restore();
+  }
+});
+
 test("the manual install command carries --no-systemd only when systemd is off", async () => {
   const create = stubAPI("createNode", { node: { uuid: "manual-node" }, install_command: "curl -fsSL http://localhost/install.sh | sh -s --", token: "tok-789" });
   const original = apiModule.api.node;
