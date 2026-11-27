@@ -163,10 +163,11 @@ func buildSaveTar(entries []saveEntry) ([]byte, error) {
 type ArchiveServer struct {
 	body           []byte
 	noAcceptRanges bool
-	breakAfter     int64
 
-	mu       sync.Mutex
-	requests []string
+	mu         sync.Mutex
+	requests   []string
+	breakAfter int64
+	etag       string
 }
 
 // ArchiveServerOption adjusts the fixture's behaviour.
@@ -184,9 +185,25 @@ func WithMidStreamBreak(n int64) ArchiveServerOption {
 	return func(s *ArchiveServer) { s.breakAfter = n }
 }
 
+// SetMidStreamBreak changes where responses are cut from now on; 0 serves
+// them whole again, as a mirror that has recovered.
+func (s *ArchiveServer) SetMidStreamBreak(n int64) {
+	s.mu.Lock()
+	s.breakAfter = n
+	s.mu.Unlock()
+}
+
+// SetETag changes the validator the server answers with, as a server whose
+// file was replaced does.
+func (s *ArchiveServer) SetETag(etag string) {
+	s.mu.Lock()
+	s.etag = etag
+	s.mu.Unlock()
+}
+
 // StartArchiveServer serves body at "/image.tar" until the test ends.
 func StartArchiveServer(body []byte, opts ...ArchiveServerOption) (*ArchiveServer, *httptest.Server) {
-	s := &ArchiveServer{body: body}
+	s := &ArchiveServer{body: body, etag: `"gpuworks-fixture"`}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -216,7 +233,10 @@ func (s *ArchiveServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	h.Set("Content-Type", "application/x-tar")
-	h.Set("ETag", `"gpuworks-fixture"`)
+	s.mu.Lock()
+	breakAfter, etag := s.breakAfter, s.etag
+	s.mu.Unlock()
+	h.Set("ETag", etag)
 	if !s.noAcceptRanges {
 		h.Set("Accept-Ranges", "bytes")
 	}
@@ -238,12 +258,12 @@ func (s *ArchiveServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, total))
 		}
 		payload := s.body[start : end+1]
-		if s.breakAfter > 0 && int64(len(payload)) > s.breakAfter {
+		if breakAfter > 0 && int64(len(payload)) > breakAfter {
 			// Announce the full length, then stop early: the client sees a
 			// truncated body rather than a clean short response.
 			h.Set("Content-Length", strconv.FormatInt(int64(len(payload)), 10))
 			w.WriteHeader(status)
-			_, _ = w.Write(payload[:s.breakAfter])
+			_, _ = w.Write(payload[:breakAfter])
 			if flusher, ok := w.(http.Flusher); ok {
 				flusher.Flush()
 			}
