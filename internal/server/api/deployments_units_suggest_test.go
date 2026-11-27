@@ -181,7 +181,7 @@ func TestSuggestUnitRefusals(t *testing.T) {
 	if status, body, _ := postSuggest(t, h, single.ID, `{"units":[]}`); status != http.StatusBadRequest || !strings.Contains(body, ErrorReplicasBodyShape) {
 		t.Errorf("single-node = %d %s", status, body)
 	}
-	if status, body, _ := postSuggest(t, h, dep.ID, `{"units":[],"extra":1}`); status != http.StatusBadRequest || !strings.Contains(body, "unknown field") {
+	if status, body, _ := postSuggest(t, h, dep.ID, `{"units":[],"extra":1}`); status != http.StatusBadRequest || !strings.Contains(body, `"code":"REQUEST_FIELD_UNKNOWN"`) || !strings.Contains(body, `"field":"extra"`) {
 		t.Errorf("unknown field = %d %s", status, body)
 	}
 	if status, _, _ := postSuggest(t, h, 9999, `{"units":[]}`); status != http.StatusNotFound {

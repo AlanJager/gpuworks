@@ -116,3 +116,18 @@ func WriteHTTPError(w http.ResponseWriter, status int, err error) {
 	w.WriteHeader(status)
 	_, _ = w.Write(append(encoded, '\n'))
 }
+
+// Request body codes (docs/reference/api-conventions.md, the request body
+// section): a key of a management JSON body that the request does not
+// declare, and a value of the wrong JSON type. params.field is the key's path in the body;
+// params.expected, when present, the JSON type the request takes there
+// (string, number, boolean, array or object).
+//
+// ErrorRequestFieldDuplicate is a key stated twice in one object (a request
+// field matched case-insensitively, as decoding matches it; a map key
+// exactly): params.field is the path of the second statement.
+const (
+	ErrorRequestFieldUnknown   = "REQUEST_FIELD_UNKNOWN"
+	ErrorRequestFieldType      = "REQUEST_FIELD_TYPE"
+	ErrorRequestFieldDuplicate = "REQUEST_FIELD_DUPLICATE"
+)

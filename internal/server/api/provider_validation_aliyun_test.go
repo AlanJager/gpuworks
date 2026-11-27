@@ -63,7 +63,13 @@ func TestAliyunProviderValidationErrorsPreserveStorageAndWireContract(t *testing
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	h := apiHandlers{d: Deps{Store: st, Providers: provider.NewService(st, box)}}
 	request := func(method, path, name string) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(map[string]string{"kind": "aliyun", "name": name, "endpoint": remote.URL, "public_key": "LTAI-fixture-id", "private_key": "fixture-access-key-secret"})
+		fields := map[string]string{"name": name, "endpoint": remote.URL, "public_key": "LTAI-fixture-id", "private_key": "fixture-access-key-secret"}
+		if method == http.MethodPost {
+			// The kind is chosen when the account is added; an edit does
+			// not take it (ProviderConfigModal sends none).
+			fields["kind"] = "aliyun"
+		}
+		body, _ := json.Marshal(fields)
 		r := httptest.NewRequest(method, path, bytes.NewReader(body))
 		w := httptest.NewRecorder()
 		if method == http.MethodPost {

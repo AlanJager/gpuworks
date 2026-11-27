@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -18,8 +17,7 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 		StorageID uint   `json:"storage_id"`
 		NodeUUID  string `json:"node_uuid"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	modelID := parseUint(chi.URLParam(r, "id"))

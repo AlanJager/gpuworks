@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -236,9 +235,7 @@ func (a *apiHandlers) listSlurmClusters(w http.ResponseWriter, r *http.Request) 
 
 func (a *apiHandlers) createSlurmCluster(w http.ResponseWriter, r *http.Request) {
 	var req dto.SlurmClusterRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err := dec.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	c := store.SlurmCluster{
@@ -428,8 +425,7 @@ func slurmAgentSettings(c store.SlurmCluster) dto.SlurmAgentSettings {
 // slurmEnroll trades an enrollment token for the calling node's node token.
 func (a *apiHandlers) slurmEnroll(w http.ResponseWriter, r *http.Request) {
 	var req dto.SlurmEnrollRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, FromAgent: true}) {
 		return
 	}
 	node, cluster, err := a.d.Store.EnrollSlurmNode(req.Token, req.SlurmClusterName, req.NodeName)

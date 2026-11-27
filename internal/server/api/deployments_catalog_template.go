@@ -2,9 +2,7 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -35,8 +33,7 @@ func (a *apiHandlers) exportCatalogTemplate(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var body dto.CatalogTemplateExportRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &body, jsonBody{Limit: 64 << 10, Optional: true}) {
 		return
 	}
 	out, err := a.d.CatalogTemplates.Export(r.Context(), parseUint(chi.URLParam(r, "id")), body.IncludeEnv)

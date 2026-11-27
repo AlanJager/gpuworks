@@ -2,9 +2,7 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -18,16 +16,10 @@ import (
 
 func (a *apiHandlers) nodeConnectionDiagnostics(w http.ResponseWriter, r *http.Request) {
 	// The target and SSH identity come exclusively from the stored node.
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-	decoder.DisallowUnknownFields()
 	var body struct{}
-	if err := decoder.Decode(&body); err != nil && err != io.EOF {
+	if !decodeJSONBodyAs(w, r, &body, jsonBody{Limit: 1024, Optional: true, Invalid: func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorNodeConnectionDiagnosticsInput, "connection diagnostics accepts an empty body or an empty JSON object", nil)
-		return
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		writeProductError(w, http.StatusBadRequest, ErrorNodeConnectionDiagnosticsInput, "connection diagnostics accepts an empty body or an empty JSON object", nil)
+	}}) {
 		return
 	}
 	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))

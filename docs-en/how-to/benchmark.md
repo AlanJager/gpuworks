@@ -25,7 +25,8 @@ For external endpoints, prepare the address, model name, and required API key. S
    The API can select a specific instance through `instance_uuid`, which requires a direct connection from the node hosting that instance. It must likewise be running, awake, and able to serve requests.
    Multi-node followers are not independent service entry points, and a direct connection to a single PD instance does not prove that P and D work together correctly.
 3. In **Configure Load**, select a **Dataset** and enter the applicable input / output lengths, concurrency list or arrival rates, and requests per point.
-   To import a dataset, first upload JSONL. Multi-turn conversations send requests in session order, and the output length is an upper limit.
+   To import a dataset, first upload JSONL (up to 5 MiB). Multi-turn conversations send requests in session order, and the output length is an upper limit. Each sample is converted to the conversation format the benchmark carries;
+   plain-text and `prompt` lines grow a lot in that conversion, and when the converted dataset is larger than a benchmark takes, the import reports `BENCHMARK_DATASET_TOO_LARGE` (with the sample and byte counts): import fewer samples.
    Random token-length and Agentic datasets require a loadable tokenizer. **Automatic** tries, in order: the inference service's own `/v1/tokenize` and `/v1/detokenize`
    (served by vLLM and SGLang and on by default for a deployment; sampling uses the engine's tokenizer, so lengths match the engine's count whatever the tokenizer format),
    the `tokenizer.json` or `tiktoken.model` already on the target machine, then the tokenizer repository explicitly declared by the template; without that declaration, it uses the weight repository.
@@ -155,7 +156,7 @@ Information that cannot be obtained automatically from external endpoints, such 
 images, and startup arguments. Configuration values cannot substitute for logs or profiler evidence of the kernel actually running.
 
 <!-- translation-source-sha256: f9739b38f9f61cd86aadbd5a826ad69c9d2be2d06af88ef48c6ce0da975faf06 # Run Evaluations and Interpret Reports -->
-<!-- translation-source-sha256: 1d05411397dcdd3927345d0f9a140fee0b49713968069e0fe397c7d45ebefc14 ## Create and Complete an Evaluation Run -->
+<!-- translation-source-sha256: f0edfa37cd04f9dfe0be64f577997bfdad097b4469ad4d3e302005c5a60ca031 ## Create and Complete an Evaluation Run -->
 <!-- translation-source-sha256: 31e536c2a0ab236e8edb522663d6ea858d86f46947b21739891a061b81312a0e ## Metric Definitions -->
 <!-- translation-source-sha256: 871cc2986b1a6760bc8e1ecc6f88d9a205d64ae4ead29ea543600667846329a3 ## Advanced Settings -->
 <!-- translation-source-sha256: ccc5f7a7ffa359583469d7f8fbb4edb89fc3eb27359ca9031ad7ce3825f316ba ### Choose a Load Mode -->

@@ -79,8 +79,7 @@ func (a *apiHandlers) distributedPreflight(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req deployment.DistributedPreflightRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if err := deployment.ValidatePreflightRequest(&req); err != nil {

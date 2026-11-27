@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -50,8 +49,7 @@ func (a *apiHandlers) putNodeSSH(w http.ResponseWriter, r *http.Request) {
 		PrivateKeyPEM string `json:"private_key_pem"`
 		Probe         bool   `json:"probe"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if req.Port == 0 {

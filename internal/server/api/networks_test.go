@@ -620,7 +620,9 @@ func TestRDMAToolTestRequests(t *testing.T) {
 func TestNCCLImageTestsAreRefused(t *testing.T) {
 	n := newNetworkAPI(t)
 	n.expect(n.admin, http.MethodPost, "/api/v1/networks", `{"name":"ib","roles":["compute"],"type":"host_rdma"}`, http.StatusCreated)
-	n.expectCode(http.MethodPost, "/api/v1/networks/1/tests", `{"kind":"nccl_image","image":"vllm/vllm-openai:nightly","scope":"all"}`, http.StatusBadRequest, ErrorNetworkTestKindInvalid)
+	n.expectCode(http.MethodPost, "/api/v1/networks/1/tests", `{"kind":"nccl_image","scope":"all"}`, http.StatusBadRequest, ErrorNetworkTestKindInvalid)
+	// The image such a test named is no longer part of the request.
+	n.expectCode(http.MethodPost, "/api/v1/networks/1/tests", `{"kind":"nccl_image","image":"vllm/vllm-openai:nightly","scope":"all"}`, http.StatusBadRequest, ErrorRequestFieldUnknown)
 }
 
 // testManagement is the network inventory a real agent reports: the address

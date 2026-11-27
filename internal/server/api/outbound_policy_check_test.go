@@ -97,9 +97,21 @@ func TestOutboundPolicyCheckRequiresABoundedHostList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A key the request does not declare, or a value of the wrong JSON
+	// type, is named by its path (request body convention), and the value
+	// is not echoed.
+	for body, want := range map[string]string{
+		`{"hosts":"127.0.0.1"}`:                     `"code":"REQUEST_FIELD_TYPE","error":"request body field hosts must be a JSON array","params":{"expected":"array","field":"hosts"}`,
+		`{"hosts":[1]}`:                             `"code":"REQUEST_FIELD_TYPE","error":"request body field hosts[0] must be a JSON string","params":{"expected":"string","field":"hosts[0]"}`,
+		`{"hosts":[],"unexpected":"private-token"}`: `"code":"REQUEST_FIELD_UNKNOWN","error":"request body field unexpected is not part of this request","params":{"field":"unexpected"}`,
+	} {
+		checked := serverSettingsCall(router, http.MethodPost, "/api/v1/server/outbound-policy/check", admin, body)
+		if checked.Code != http.StatusBadRequest || !strings.Contains(checked.Body.String(), want) || strings.Contains(checked.Body.String(), "private-token") {
+			t.Errorf("body %q: status=%d body=%s, want 400 %s", body, checked.Code, checked.Body, want)
+		}
+	}
 	for _, body := range []string{
-		`{}`, `null`, `{"hosts":null}`, `{"hosts":"127.0.0.1"}`, `{"hosts":[1]}`,
-		`{"hosts":[],"unexpected":"private-token"}`, `{"hosts":[]} {}`, `{"hosts":["127.0.0.1"]`,
+		`{}`, `null`, `{"hosts":null}`, `{"hosts":[]} {}`, `{"hosts":["127.0.0.1"]`,
 		string(tooMany), `{"hosts":[]}` + strings.Repeat(" ", 16<<10),
 	} {
 		checked := serverSettingsCall(router, http.MethodPost, "/api/v1/server/outbound-policy/check", admin, body)

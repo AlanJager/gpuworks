@@ -77,3 +77,9 @@ test("a full server disk names the data directory and its room when the server g
   const bare = new APIError("SERVER_STORAGE_FULL", undefined, "disk full", 507);
   assert.equal(apiErrorText(t, bare), "apiError.SERVER_STORAGE_FULL|||");
 });
+
+test("a dataset too large for a benchmark states its size and the limit in MiB", () => {
+  const t = (key: string, options: Record<string, unknown>) => `${key}|${options.bytes ?? ""}|${options.limit ?? ""}|${options.samples ?? ""}`;
+  const error = new APIError("BENCHMARK_DATASET_TOO_LARGE", { bytes: 22352237, limit: 15466496, samples: 400000 }, "too large", 400);
+  assert.equal(apiErrorText(t, error), "apiError.BENCHMARK_DATASET_TOO_LARGE|21.3 MiB|14.8 MiB|400000");
+});

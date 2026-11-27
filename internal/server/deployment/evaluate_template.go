@@ -28,7 +28,8 @@ func (r *evaluateState) resolveTemplate() bool {
 		r.errs.add("target_vendor", productError(messages.ErrorTargetVendorInvalid, "target_vendor is not supported", map[string]any{"vendor": r.statedVendor}))
 	}
 	if r.targetVendor == "" {
-		r.targetVendor = planning.RequirementVendor(r.reqs)
+		// As on create: a named node's vendor is the target's.
+		r.targetVendor = planning.RequirementVendor(planning.WithNodeVendor(r.reqs, r.profileNode))
 	}
 	hardware := nodeTemplateHardware(r.profileNode)
 	// An explicitly named spec is a complete execution contract and resolves

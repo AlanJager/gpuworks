@@ -237,10 +237,7 @@ const nodeCardRecheckTimeout = proto.CardRecheckTimeout + 15*time.Second
 // so the card's state follows at the next report.
 func (a *apiHandlers) recheckCard(w http.ResponseWriter, r *http.Request) {
 	var req dto.CardRecheckRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	ident := accelerator.CardIdent(req.UUID, req.PCIeBDF)

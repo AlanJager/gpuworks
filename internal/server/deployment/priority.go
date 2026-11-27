@@ -4,6 +4,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // PrioritySchedulingForCommand applies the same final-command guard as launch
@@ -45,4 +47,33 @@ func ResolvePriorityScheduling(requested *bool, eligibility dto.PriorityScheduli
 // not allow it.
 func requestsPriorityScheduling(req *dto.DeployRequest) bool {
 	return req.PriorityScheduling == nil || *req.PriorityScheduling
+}
+
+// StoredPriorityScheduling is whether a stored deployment runs its engine
+// with priority scheduling: what it asked for, as far as its stored launch
+// allows it - the launch leaves the switch out where the final command
+// does not allow it (deploy.PrioritySchedulingCommandRefusal), so a switch
+// stored on such a deployment is not what it runs with. vendor is the
+// deployment's target vendor and pd whether it is a PD deployment.
+func StoredPriorityScheduling(dep *store.Deployment, vendor string, pd bool) (bool, error) {
+	if !dep.PriorityScheduling {
+		return false, nil
+	}
+	snapshot, err := planning.DeploymentTemplate(dep)
+	if err != nil {
+		return false, err
+	}
+	userArgs, err := deploy.ParseArgsText(dep.ExtraArgs)
+	if err != nil {
+		return false, err
+	}
+	overrides := planning.LaunchSourceFromDeployment(dep).Overrides
+	return deploy.PrioritySchedulingCommandRefusal(engineNameOf(dep.Engine), vendor, pd, snapshot.ExtraArgs, userArgs, overrides, snapshot.Entrypoint) == nil, nil
+}
+
+func engineNameOf(name string) string {
+	if engine, err := deploy.SelectEngine(name); err == nil {
+		return engine.Name()
+	}
+	return name
 }

@@ -26,8 +26,7 @@ func (a *apiHandlers) updateNodeAccelerator(w http.ResponseWriter, r *http.Reque
 	var req struct {
 		Accelerator string `json:"accelerator"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	preference, ok := store.NormalizeAcceleratorPreference(req.Accelerator)

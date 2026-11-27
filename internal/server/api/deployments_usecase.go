@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -73,8 +72,7 @@ func (a *apiHandlers) createDeployment(w http.ResponseWriter, r *http.Request) {
 // (deployment.Service.Evaluate).
 func (a *apiHandlers) evaluate(w http.ResponseWriter, r *http.Request) {
 	var req dto.EvaluateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	resp, err := a.deployments().Evaluate(r.Context(), req)

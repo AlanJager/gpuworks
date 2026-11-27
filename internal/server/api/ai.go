@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -147,8 +146,7 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body dto.AIAskRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, aiAskMaxBytes)).Decode(&body); err != nil {
-		writeJSONBodyError(w, err)
+	if !decodeJSONBodyAs(w, r, &body, jsonBody{Limit: aiAskMaxBytes}) {
 		return
 	}
 	req := aihelper.AskRequest{

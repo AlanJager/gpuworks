@@ -44,7 +44,13 @@ func TestZStackProviderValidationErrorsPreserveStorageAndWireContract(t *testing
 	}
 	h := apiHandlers{d: Deps{Store: st, Providers: provider.NewService(st, box)}}
 	request := func(method, path, name string) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(map[string]string{"kind": "zstack", "name": name, "endpoint": remote.URL, "public_key": "private-ak", "private_key": "private-sk"})
+		fields := map[string]string{"name": name, "endpoint": remote.URL, "public_key": "private-ak", "private_key": "private-sk"}
+		if method == http.MethodPost {
+			// The kind is chosen when the account is added; an edit does
+			// not take it (ProviderConfigModal sends none).
+			fields["kind"] = "zstack"
+		}
+		body, _ := json.Marshal(fields)
 		r := httptest.NewRequest(method, path, bytes.NewReader(body))
 		w := httptest.NewRecorder()
 		if method == http.MethodPost {

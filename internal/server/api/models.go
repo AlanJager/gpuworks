@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
@@ -40,7 +39,6 @@ func (a *apiHandlers) listModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
 	var req struct {
 		Source          string `json:"source"`
 		SourceID        string `json:"source_id"`
@@ -55,8 +53,8 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 		// Force registers a repository its site says it does not have.
 		Force bool `json:"force"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	// A registration may carry a README and a logo inline.
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 10 << 20}) {
 		return
 	}
 	if !validateName(w, req.Name) {
@@ -209,8 +207,9 @@ func (a *apiHandlers) updateModelInferenceConfig(w http.ResponseWriter, r *http.
 		Operations      []inferenceapi.Operation `json:"operations"`
 		InputModalities []string                 `json:"input_modalities"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&req); err != nil {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 2 << 20, Invalid: func(w http.ResponseWriter, err error) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelInferenceConfigInvalid, "invalid model inference config JSON", map[string]any{"detail": err.Error()})
+	}}) {
 		return
 	}
 	operations, modalities, err := inferenceapi.NormalizeModelConfig(req.Operations, req.InputModalities)
@@ -264,7 +263,9 @@ func (a *apiHandlers) syncModelToNode(w http.ResponseWriter, r *http.Request) {
 		SourceNode   string `json:"source_node"`
 		RateLimitKiB *int   `json:"rate_limit_kib_s"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 64 << 10, Optional: true}) {
+		return
+	}
 	rate := -1
 	if req.RateLimitKiB != nil {
 		rate = *req.RateLimitKiB
@@ -289,7 +290,9 @@ func (a *apiHandlers) probeModelToNode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SourceNode string `json:"source_node"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 64 << 10, Optional: true}) {
+		return
+	}
 	if strings.TrimSpace(req.SourceNode) == "" {
 		writeProductError(w, http.StatusBadRequest, ErrorModelSyncUnavailable, "source_node is required for direct model probe", nil)
 		return

@@ -27,8 +27,7 @@ import (
 
 func (a *apiHandlers) probeStorage(w http.ResponseWriter, r *http.Request) {
 	var req dto.StorageProbeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	// Without a named node the probe runs on any online node: the form has

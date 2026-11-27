@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -21,8 +20,7 @@ func (a *apiHandlers) precheckNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req provision.SSHPrecheckRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	req.PlatformKey = a.platformKey()

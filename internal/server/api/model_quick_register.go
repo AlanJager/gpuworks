@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -31,10 +30,8 @@ type QuickRegisterRequest struct {
 // repository metadata request. This keeps the deploy form responsive even
 // when the model registry is slow or temporarily unavailable.
 func (a *apiHandlers) quickRegisterModel(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	var req QuickRegisterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 2 << 20}) {
 		return
 	}
 	if !validateName(w, req.Name) {

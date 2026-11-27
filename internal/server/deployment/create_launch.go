@@ -18,9 +18,13 @@ func (c *createState) materializeLaunch() error {
 	// The same materialization the deploy form previewed. What is stored from
 	// here on is the launch configuration itself, never the four inputs it was
 	// assembled from.
+	// A request that names a node but no vendor targets the node's vendor,
+	// which is the one the deployment is stored with (resolveImage): every
+	// rule judged by vendor here, priority scheduling among them, judges
+	// that one, as an edit of the deployment later does.
 	c.targetVendor = accelerator.NormalizeVendor(c.req.TargetVendor)
 	if c.targetVendor == "" {
-		c.targetVendor = planning.RequirementVendor(c.reqs)
+		c.targetVendor = planning.RequirementVendor(planning.WithNodeVendor(c.reqs, c.profileNode))
 	}
 	cards := requestTargetCards(c.profileNode, c.req)
 	version := c.s.requestEngineVersion(c.eng.Name(), c.req, c.selection, c.targetVendor, c.profileNode)

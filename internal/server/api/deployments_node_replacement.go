@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -26,10 +25,7 @@ func (a *apiHandlers) setNodeReplacement(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req dto.NodeReplacement
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if req.AfterSec != 0 && (req.AfterSec < nodeReplaceMinSec || req.AfterSec > nodeReplaceMaxSec) {

@@ -1,9 +1,7 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
@@ -109,10 +107,7 @@ func (a *apiHandlers) listPullSourceRules(w http.ResponseWriter, r *http.Request
 
 func decodePullSourceRule(w http.ResponseWriter, r *http.Request) (store.PullSourceRuleSpec, bool) {
 	var req dto.PullSourceRuleRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return store.PullSourceRuleSpec{}, false
 	}
 	if req.AllowUpstream == nil {
@@ -171,10 +166,7 @@ func (a *apiHandlers) deletePullSourceRule(w http.ResponseWriter, r *http.Reques
 
 func (a *apiHandlers) orderPullSourceRules(w http.ResponseWriter, r *http.Request) {
 	var req dto.PullSourceRuleOrder
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if err := a.d.Store.ReorderPullSourceRules(req.IDs); err != nil {
@@ -215,14 +207,7 @@ func (a *apiHandlers) listSyncGroups(w http.ResponseWriter, r *http.Request) {
 
 func decodeSyncGroup(w http.ResponseWriter, r *http.Request) (store.SyncGroupSpec, bool) {
 	var req dto.SyncGroupRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return store.SyncGroupSpec{}, false
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		writeJSONBodyError(w, err)
+	if !decodeJSONBody(w, r, &req) {
 		return store.SyncGroupSpec{}, false
 	}
 	return store.SyncGroupSpec{Name: req.Name, Requirements: req.NodeRequirements, RateLimitKiB: req.RateLimitKiBPerSecond}, true

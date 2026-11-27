@@ -54,8 +54,9 @@ export const imagesApi = {
     sendJSON<ImageCatalogSyncResult>("POST", `/api/v1/images/sync${replaceUploaded ? "?replace_uploaded=true" : ""}`),
   runtimeImages: (node: string, namespace: string, signal?: AbortSignal) =>
     getJSON<RuntimeImageList>(`/api/v1/images/nodes/${encodeURIComponent(node)}/runtime-images?namespace=${encodeURIComponent(namespace)}`, signal),
-  inspectRuntimeImage: (selection: NodeImageSelection, signal?: AbortSignal) =>
-    sendJSON<{ metadata: ArchiveImageMetadata }>("POST", `/api/v1/images/nodes/${encodeURIComponent(selection.node_uuid)}/runtime-images/inspect`, selection, signal),
+  // The node is the path's; the body is the image on it.
+  inspectRuntimeImage: ({ node_uuid, ...image }: NodeImageSelection, signal?: AbortSignal) =>
+    sendJSON<{ metadata: ArchiveImageMetadata }>("POST", `/api/v1/images/nodes/${encodeURIComponent(node_uuid)}/runtime-images/inspect`, image, signal),
   previewImageArchivePath: (nodeUUID: string, path: string, signal?: AbortSignal) =>
     sendJSON<ArchiveContents>("POST", `/api/v1/images/nodes/${encodeURIComponent(nodeUUID)}/preview-archive-path`, { archive_path: path }, signal),
   previewImageArchiveURL: (url: string, signal?: AbortSignal) =>

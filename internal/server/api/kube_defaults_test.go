@@ -63,9 +63,14 @@ func TestKubeDefaultsAreWhatAnEmptyRequestTakes(t *testing.T) {
 		t.Errorf("manifest of a bare entry = %d, want it to run %v:\n%s", manifest.Code, dict["agent_image"], manifest.Body)
 	}
 	// An entry names no vendor: a RuntimeClass is kept for whichever of its
-	// nodes are NVIDIA's, and a vendor in the request is ignored.
+	// nodes are NVIDIA's, and a vendor in the request is refused by name.
+	refused := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
+		`{"name":"rc","server_url":"https://gw.example","vendor":"ascend","runtime_class":"special"}`)
+	if refused.Code != http.StatusBadRequest || !strings.Contains(refused.Body.String(), `"code":"REQUEST_FIELD_UNKNOWN"`) || !strings.Contains(refused.Body.String(), `"field":"vendor"`) {
+		t.Errorf("a vendor in the request = %d %s, want 400 REQUEST_FIELD_UNKNOWN on vendor", refused.Code, refused.Body)
+	}
 	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
-		`{"name":"rc","server_url":"https://gw.example","vendor":"ascend","runtime_class":"special"}`))
+		`{"name":"rc","server_url":"https://gw.example","runtime_class":"special"}`))
 	if created["runtime_class"] != "special" {
 		t.Errorf("runtime_class = %v, want it kept", created["runtime_class"])
 	}
