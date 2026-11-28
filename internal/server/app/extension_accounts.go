@@ -57,7 +57,9 @@ func (h *Host) RefuseSignIn(w http.ResponseWriter, r *http.Request, source strin
 		if h.log != nil {
 			h.log.Error("an extension refused a sign-in through an identity source it did not declare", "source", source, "err", cause)
 		}
-		h.finishSignIn(w, r, source, messages.SignInOutcome{Refusal: messages.ErrorServiceUnavailable, Err: cause})
+		// The line above names the reason; the outcome carries no error, so
+		// the finisher does not log the same event again as a failed sign-in.
+		h.finishSignIn(w, r, source, messages.SignInOutcome{Refusal: messages.ErrorServiceUnavailable})
 		return
 	}
 	label := source
