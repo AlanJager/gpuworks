@@ -1394,9 +1394,7 @@ var migrations = []migration{
 		return db.Migrator().AddColumn(&GPU{}, "SchedulingHeldBy")
 	}},
 	{Version: 252, Name: "user_identities_and_disabled", Apply: addUserIdentities},
-	// Sign-in tickets of the identity connectors (ADR 0085), and the index
-	// that pages one identity source's links in id order.
-	{Version: 253, Name: "sign_in_tickets", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&SignInTicket{}, &UserIdentity{}) }},
+	{Version: 253, Name: "sign_in_tickets", Apply: addSignInTickets},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
