@@ -44,13 +44,10 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-// The codes /api/v1/auth/complete sends the browser back with (?code=) when
-// a sign-in through an identity source does not go through.
-const SIGN_IN_REFUSALS = new Set(["IDENTITY_TICKET_INVALID", "IDENTITY_SOURCE_UNAVAILABLE", "USER_DISABLED", "SERVICE_UNAVAILABLE"]);
-
-function refusalFromLocation(): string {
-  const code = new URLSearchParams(window.location.search).get("code") ?? "";
-  return SIGN_IN_REFUSALS.has(code) ? code : "";
+// The code a sign-in through an identity source sent the browser back with
+// (/login?code=<code>); the page shows it only if the server lists it.
+function codeFromLocation(): string {
+  return new URLSearchParams(window.location.search).get("code") ?? "";
 }
 
 /**
@@ -62,7 +59,7 @@ function SignInMethods({ onLogin }: { onLogin: () => void }) {
   const { t } = useTranslation("auth");
   const [options, setOptions] = useState<SignInOptions | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [refusal] = useState(refusalFromLocation);
+  const [code] = useState(codeFromLocation);
   useEffect(() => {
     let alive = true;
     api.signInOptions().then((o) => { if (alive) setOptions(o); }).catch(() => {});
@@ -70,9 +67,10 @@ function SignInMethods({ onLogin }: { onLogin: () => void }) {
   }, []);
 
   const entries = options?.entries ?? [];
-  // Only local administrators use a password here; their form stays one
-  // click away, since they must always be able to sign in.
-  const passwordFolded = options?.local_password === "local_admin" && entries.length > 0 && !showPassword;
+  const refusal = code !== "" && (options?.refusal_codes ?? []).includes(code) ? code : "";
+  // The server folds the form when only local administrators use a password;
+  // it stays one click away, since they must always be able to sign in.
+  const passwordFolded = options?.password_form === "folded" && !showPassword;
   return (
     <>
       {refusal && <p role="alert" className="mb-3 text-body text-fg-danger">{t(`apiError.${refusal}`, { ns: "common" })}</p>}

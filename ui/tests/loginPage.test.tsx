@@ -34,7 +34,10 @@ const { DEFAULT_LOGO, resetBrandingForTest } = await import("../src/branding.tsx
 const originalPrefetch = apiModule.api.prefetchUpdates;
 const originalBranding = apiModule.api.branding;
 const originalSignInOptions = apiModule.api.signInOptions;
-const passwordOnly = async () => ({ local_password: "all" as const, entries: [] });
+const refusal_codes = ["IDENTITY_TICKET_INVALID", "IDENTITY_SOURCE_UNAVAILABLE", "USER_DISABLED", "SERVICE_UNAVAILABLE", "EXTERNAL_IDENTITY_INVALID", "EXTERNAL_IDENTITY_TAKEN", "IDENTITY_NOT_PROVISIONED"];
+const options = (local_password: "all" | "local_admin", password_form: "shown" | "folded", entries: { source: string; label: string; url: string }[]) =>
+  ({ local_password, password_form, entries, refusal_codes });
+const passwordOnly = async () => options("all", "shown", []);
 apiModule.api.signInOptions = passwordOnly;
 const originalFetch = globalThis.fetch;
 const defaultBranding = async () => ({ product_name: "", console_title: "", login_description: "", logo: "" });
@@ -206,7 +209,7 @@ test("while the sign-in options load, and when they fail, the password form is a
   const view = render(page());
   assert.ok(await screen.findByRole("button", { name: "Sign in" }));
   assert.equal(screen.queryByRole("navigation"), null);
-  resolve({ local_password: "all", entries: [] });
+  resolve(options("all", "shown", []));
   await waitFor(() => assert.ok(screen.getByLabelText("Password")));
   assert.equal(screen.queryByRole("navigation"), null, "no entries, no list");
   view.unmount();
@@ -220,7 +223,7 @@ test("while the sign-in options load, and when they fail, the password form is a
 
 test("the identity sources the server offers are links under the password form", async () => {
   apiModule.api.prefetchUpdates = async () => {};
-  apiModule.api.signInOptions = async () => ({ local_password: "all", entries: [acme] });
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme]);
   render(page());
   const nav = await screen.findByRole("navigation", { name: "Or sign in with" });
   const link = within(nav).getByRole("link", { name: "Acme ID" });
@@ -243,7 +246,7 @@ test("the identity sources the server offers are links under the password form",
 
 test("when only local administrators use a password, the form is one click away", async () => {
   apiModule.api.prefetchUpdates = async () => {};
-  apiModule.api.signInOptions = async () => ({ local_password: "local_admin", entries: [acme] });
+  apiModule.api.signInOptions = async () => options("local_admin", "folded", [acme]);
   render(page());
   assert.ok(await screen.findByRole("link", { name: "Acme ID" }));
   assert.equal(screen.queryByLabelText("Password"), null);
@@ -256,13 +259,13 @@ test("when only local administrators use a password, the form is one click away"
 
 test("local administrators keep the password form when no identity source is offered", async () => {
   apiModule.api.prefetchUpdates = async () => {};
-  apiModule.api.signInOptions = async () => ({ local_password: "local_admin", entries: [] });
+  apiModule.api.signInOptions = async () => options("local_admin", "shown", []);
   render(page());
   await waitFor(() => assert.ok(screen.getByLabelText("Password")));
   assert.equal(screen.queryByRole("button", { name: "Sign in with a password as a local administrator" }), null);
 });
 
-test("a refused sign-in comes back with its code, and only known codes are shown", async () => {
+test("a refused sign-in comes back with its code, and only the codes the server lists are shown", async () => {
   apiModule.api.prefetchUpdates = async () => {};
   window.history.replaceState(null, "", "/login?code=IDENTITY_TICKET_INVALID");
   const view = render(page());
@@ -278,5 +281,36 @@ test("a refused sign-in comes back with its code, and only known codes are shown
   window.history.replaceState(null, "", "/login?code=SOMETHING_ELSE");
   render(page());
   assert.ok(await screen.findByLabelText("Password"));
-  assert.equal(screen.queryByRole("alert"), null);
+  assert.ok(screen.queryByRole("alert") === null, "a code the server does not list is not shown");
+});
+
+test("the page shows a returned code only when the server lists it", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  window.history.replaceState(null, "", "/login?code=IDENTITY_NOT_PROVISIONED");
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme]);
+  const view = render(page());
+  assert.ok((await screen.findByRole("alert")).textContent?.includes(locale("common").apiError.IDENTITY_NOT_PROVISIONED), "a listed code is shown");
+  view.unmount();
+
+  // A code the page has text for but the server does not list is not shown.
+  window.history.replaceState(null, "", "/login?code=IDENTITY_USERNAME_TAKEN");
+  render(page());
+  assert.ok(await screen.findByRole("link", { name: "Acme ID" }), "the entry renders");
+  assert.ok(screen.queryByRole("alert") === null, "a code outside refusal_codes is not shown");
+});
+
+test("the password form follows the server: folded, or shown", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  // local_admin with a source, but the server says shown: the form is there.
+  apiModule.api.signInOptions = async () => options("local_admin", "shown", [acme]);
+  const view = render(page());
+  assert.ok(await screen.findByRole("link", { name: "Acme ID" }), "the entry renders");
+  assert.ok(screen.queryByLabelText("Password"), "the server says shown, so the form is there");
+  assert.ok(screen.queryByRole("button", { name: "Sign in with a password as a local administrator" }) === null, "no fold link when shown");
+  view.unmount();
+
+  apiModule.api.signInOptions = async () => options("all", "folded", [acme]);
+  render(page());
+  assert.ok(await screen.findByRole("button", { name: "Sign in with a password as a local administrator" }), "the fold link renders");
+  assert.ok(screen.queryByLabelText("Password") === null, "the server says folded, so the form is folded");
 });

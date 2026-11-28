@@ -12,8 +12,12 @@ export interface AuthUser {
 export interface SignInOptions {
   /** "all", or "local_admin" when only local administrators use a password. */
   local_password: "all" | "local_admin";
+  /** How the sign-in page shows the password form. */
+  password_form: "shown" | "folded";
   /** Identity sources a user can sign in through now; empty for none. */
   entries: SignInEntry[];
+  /** The codes the page shows for /login?code=<code>; any other is not shown. */
+  refusal_codes: string[];
 }
 
 /** One "sign in with ..." button: url is the core's sign-in start. */
