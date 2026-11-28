@@ -57,14 +57,14 @@ func signedRefusal(key []byte, v signInRefusalValue) string {
 func TestTheFinisherSendsATicketOnAndARefusalToTheSignInPage(t *testing.T) {
 	h, finish := signInRig(t, fakeRedeemer{})
 	rec := httptest.NewRecorder()
-	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme", SignInOutcome{Ticket: "t+1"})
+	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme", messages.SignInOutcome{Ticket: "t+1"})
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/api/v1/auth/complete?ticket=t%2B1" || refusalCookie(rec) != nil {
 		t.Fatalf("a ticket = %d %q %q", rec.Code, rec.Header().Get("Location"), rec.Header().Values("Set-Cookie"))
 	}
 
 	rec = httptest.NewRecorder()
 	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme",
-		SignInOutcome{Refusal: messages.ErrorIdentityUsernameTaken, Params: map[string]any{"username": "alice"}})
+		messages.SignInOutcome{Refusal: messages.ErrorIdentityUsernameTaken, Params: map[string]any{"username": "alice"}})
 	c := refusalCookie(rec)
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login" || c == nil || !c.HttpOnly ||
 		c.SameSite != http.SameSiteLaxMode || c.Path != "/api/v1/auth" || c.MaxAge != 60 {
@@ -89,7 +89,7 @@ func TestTheFinisherSendsATicketOnAndARefusalToTheSignInPage(t *testing.T) {
 	// SERVICE_UNAVAILABLE without params.
 	rec = httptest.NewRecorder()
 	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme",
-		SignInOutcome{Refusal: messages.ErrorExternalIdentityInvalid, Params: map[string]any{"x": "y"}, Err: errors.New("bad profile")})
+		messages.SignInOutcome{Refusal: messages.ErrorExternalIdentityInvalid, Params: map[string]any{"x": "y"}, Err: errors.New("bad profile")})
 	if got := optionsWith(h, refusalCookie(rec)); !strings.Contains(got, `"refusal":{"code":"SERVICE_UNAVAILABLE","message":"the server could not complete this sign-in"}`) {
 		t.Fatalf("an out-of-set refusal = %s", got)
 	}

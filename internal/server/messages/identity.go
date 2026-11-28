@@ -69,3 +69,15 @@ func IsSignInRefusal(code string) bool {
 	}
 	return false
 }
+
+// SignInOutcome is how a sign-in through an identity source ends: a ticket to
+// redeem at /api/v1/auth/complete, or a refusal (one of SignInRefusals) with
+// its params for the sign-in page. Package accounts makes it, and the API's
+// sign-in finisher (api.SignInFinisher) turns it into the browser's next
+// stop. Err is what the sign-in answered, for the log.
+type SignInOutcome struct {
+	Ticket  string
+	Refusal string
+	Params  map[string]any
+	Err     error
+}

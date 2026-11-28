@@ -94,8 +94,13 @@ func (r fakeIdentityRoutes) Routes(mt api.Mounter) {
 		r.m.lastHandle.Store(&handle)
 		if q.Get("refuse") != "" {
 			// The identity source said no: the connector refuses through
-			// the core.
-			r.m.host.RefuseSignIn(w, req, r.m.sources[0], errors.New("the identity source refused"))
+			// the core, for its own source or, to test the core, for the
+			// one the query names.
+			source := r.m.sources[0]
+			if other := q.Get("refuse_as"); other != "" {
+				source = other
+			}
+			r.m.host.RefuseSignIn(w, req, source, errors.New("the identity source refused"))
 			return
 		}
 		profile := accounts.Profile{Username: q.Get("username")}
@@ -592,5 +597,36 @@ func TestTheSignInPageShowsAConnectorsRefusalWithItsParams(t *testing.T) {
 	}
 	if code, _ := refusalOf(t, e, c); code != "" {
 		t.Fatalf("the sign-in page still shows %q after a new start", code)
+	}
+}
+
+// A module refuses a sign-in only for a source it declared: refusing for
+// another module's source is logged and shown as SERVICE_UNAVAILABLE, never as
+// the other entry's IDENTITY_SIGN_IN_FAILED with its label.
+func TestAModuleCannotRefuseAnotherModulesSource(t *testing.T) {
+	first := newFakeIdentity("fakeid", "acme")
+	second := newFakeIdentity("otherid", "beta")
+	second.sharesFeatures = true
+	e := testenv.NewOnDiskConfigured(t, func(cfg *app.Config) {
+		cfg.Extensions = app.Extensions{Modules: []app.Module{first, second}}
+	})
+	c := browser(t)
+	c.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
+		if strings.HasSuffix(req.URL.Path, "/x/fakeid/start") {
+			q := req.URL.Query()
+			q.Set("refuse", "1")
+			q.Set("refuse_as", "beta")
+			req.URL.RawQuery = q.Encode()
+		}
+		if req.URL.Path == "/" || req.URL.Path == "/login" {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	if status, location, _ := get(t, c, e.URL()+"/api/v1/auth/sign-in/start?source=acme"); status != http.StatusFound || location != "/login" {
+		t.Fatalf("a refusal for another module's source = %d %q", status, location)
+	}
+	if code, params := refusalOf(t, e, c); code != messages.ErrorServiceUnavailable || len(params) != 0 {
+		t.Fatalf("the sign-in page shows %q %v for a refusal of another module's source", code, params)
 	}
 }

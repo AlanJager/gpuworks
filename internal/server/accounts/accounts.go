@@ -183,44 +183,31 @@ func validProfile(p Profile) error {
 	return nil
 }
 
-// SignInOutcome is how a sign-in through a source ends, for the core to turn
-// into the browser's next stop (api.FinishSignIn): a ticket to redeem at
-// /api/v1/auth/complete, or a refusal the sign-in page shows. Refused carries
-// the code and its params; Err is the error SignIn answered, for the log.
-type SignInOutcome struct {
-	Ticket string
-	// Refusal is a sign-in refusal (messages.SignInRefusals) with its
-	// params; empty with a ticket.
-	Refusal string
-	Params  map[string]any
-	Err     error
-}
-
-// Outcome is SignIn's answer as a SignInOutcome: a ticket, or the refusal
-// the sign-in page shows. A product error whose code is a sign-in refusal is
+// Outcome is SignIn's answer as a messages.SignInOutcome: a ticket, or the
+// refusal the sign-in page shows. A product error whose code is a sign-in refusal is
 // shown as it is; any other error is shown as SERVICE_UNAVAILABLE.
-func (a *Accounts) Outcome(source, subject string, p Profile, handle string) SignInOutcome {
+func (a *Accounts) Outcome(source, subject string, p Profile, handle string) messages.SignInOutcome {
 	ticket, err := a.SignIn(source, subject, p, handle)
 	return OutcomeOf(ticket, err)
 }
 
 // OutcomeOf is the outcome of a sign-in that answered ticket or err.
-func OutcomeOf(ticket string, err error) SignInOutcome {
+func OutcomeOf(ticket string, err error) messages.SignInOutcome {
 	if err == nil {
-		return SignInOutcome{Ticket: ticket}
+		return messages.SignInOutcome{Ticket: ticket}
 	}
 	var pe *messages.ProductError
 	if errors.As(err, &pe) && messages.IsSignInRefusal(pe.Code()) {
-		return SignInOutcome{Refusal: pe.Code(), Params: pe.Params(), Err: err}
+		return messages.SignInOutcome{Refusal: pe.Code(), Params: pe.Params(), Err: err}
 	}
-	return SignInOutcome{Refusal: messages.ErrorServiceUnavailable, Err: err}
+	return messages.SignInOutcome{Refusal: messages.ErrorServiceUnavailable, Err: err}
 }
 
 // Refused is the outcome of a sign-in the connector could not verify at its
 // identity source: IDENTITY_SIGN_IN_FAILED, naming the source and the label
 // the sign-in page shows for it.
-func Refused(source, label string, cause error) SignInOutcome {
-	return SignInOutcome{Refusal: messages.ErrorIdentitySignInFailed,
+func Refused(source, label string, cause error) messages.SignInOutcome {
+	return messages.SignInOutcome{Refusal: messages.ErrorIdentitySignInFailed,
 		Params: map[string]any{"source": source, "label": label}, Err: cause}
 }
 

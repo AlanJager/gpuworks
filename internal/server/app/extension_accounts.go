@@ -48,10 +48,21 @@ func (h *Host) CompleteSignIn(w http.ResponseWriter, r *http.Request, source, su
 // refused or that did not check out (a state that does not match, an error
 // from the source): the browser lands on the sign-in page with
 // IDENTITY_SIGN_IN_FAILED, naming the entry's label. cause is logged.
+//
+// A module refuses only for a source it declared, as every Accounts
+// operation does; for another's source the refusal is logged and the browser
+// lands on the sign-in page with SERVICE_UNAVAILABLE, naming no source.
 func (h *Host) RefuseSignIn(w http.ResponseWriter, r *http.Request, source string, cause error) {
+	if !h.reg.accounts.Owns(h.name, source) {
+		if h.log != nil {
+			h.log.Error("an extension refused a sign-in through an identity source it did not declare", "source", source, "err", cause)
+		}
+		h.finishSignIn(w, r, source, messages.SignInOutcome{Refusal: messages.ErrorServiceUnavailable, Err: cause})
+		return
+	}
 	label := source
 	for _, o := range h.reg.signIns {
-		if o.Source == source {
+		if o.Source == source && o.Module == h.name {
 			label = o.Label
 		}
 	}
@@ -61,14 +72,14 @@ func (h *Host) RefuseSignIn(w http.ResponseWriter, r *http.Request, source strin
 	h.finishSignIn(w, r, source, accounts.Refused(source, label, cause))
 }
 
-func (h *Host) finishSignIn(w http.ResponseWriter, r *http.Request, source string, out accounts.SignInOutcome) {
+func (h *Host) finishSignIn(w http.ResponseWriter, r *http.Request, source string, out messages.SignInOutcome) {
 	finish := h.reg.finish
 	if finish == nil {
 		// No sign-in source was declared, so the router has no finisher.
 		http.Error(w, "this server offers no sign-in through an identity source", http.StatusNotFound)
 		return
 	}
-	finish(w, r, source, api.SignInOutcome{Ticket: out.Ticket, Refusal: out.Refusal, Params: out.Params, Err: out.Err})
+	finish(w, r, source, out)
 }
 
 // DeclareIdentitySources claims identity source names (user_identities.source)

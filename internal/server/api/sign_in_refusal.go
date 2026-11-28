@@ -139,26 +139,17 @@ var signInRefusalFallback = map[string]string{
 	messages.ErrorServiceUnavailable:        "the server could not complete this sign-in",
 }
 
-// SignInOutcome is how a connector's sign-in ends, as FinishSignIn takes it:
-// a ticket to redeem, or a refusal with its params; Err is logged.
-type SignInOutcome struct {
-	Ticket  string
-	Refusal string
-	Params  map[string]any
-	Err     error
-}
-
 // SignInFinisher sends a browser on from a connector's callback: to the
 // core's completion with a ticket, or to the sign-in page with a refusal.
 // It is the one place a sign-in's outcome becomes the browser's next stop;
 // compiled modules reach it through app.Host, and a plugin package's
 // response would go through the same.
-type SignInFinisher func(w http.ResponseWriter, r *http.Request, source string, out SignInOutcome)
+type SignInFinisher func(w http.ResponseWriter, r *http.Request, source string, out messages.SignInOutcome)
 
 // signInFinisher is the router's finisher; Router hands it to
 // ExtensionDeps.Finish.
 func signInFinisher(a *apiHandlers) SignInFinisher {
-	return func(w http.ResponseWriter, r *http.Request, source string, out SignInOutcome) {
+	return func(w http.ResponseWriter, r *http.Request, source string, out messages.SignInOutcome) {
 		if out.Ticket != "" && out.Refusal == "" {
 			w.Header().Set("Cache-Control", "no-store")
 			http.Redirect(w, r, "/api/v1/auth/complete?ticket="+url.QueryEscape(out.Ticket), http.StatusFound)
