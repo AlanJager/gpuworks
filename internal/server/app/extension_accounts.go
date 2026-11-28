@@ -104,19 +104,28 @@ func (s accountStore) RenameLinkedAccount(source, subject, username string) (acc
 	return accountUser(u), nil
 }
 
-func (s accountStore) DisableLinkedAccount(source, subject string) error {
-	_, err := s.st.DisableLinkedAccount(source, subject)
-	return accountError(err, "")
+func (s accountStore) DisableLinkedAccount(source, subject string) (accounts.User, error) {
+	u, err := s.st.DisableLinkedAccount(source, subject)
+	if err != nil {
+		return accounts.User{}, accountError(err, "")
+	}
+	return accountUser(u), nil
 }
 
-func (s accountStore) EnableLinkedAccount(source, subject string) error {
-	_, err := s.st.EnableLinkedAccount(source, subject)
-	return accountError(err, "")
+func (s accountStore) EnableLinkedAccount(source, subject string) (accounts.User, error) {
+	u, err := s.st.EnableLinkedAccount(source, subject)
+	if err != nil {
+		return accounts.User{}, accountError(err, "")
+	}
+	return accountUser(u), nil
 }
 
-func (s accountStore) RevokeLinkedAccountSessions(source, subject string) (int, error) {
-	n, err := s.st.RevokeLinkedAccountSessions(source, subject)
-	return n, accountError(err, "")
+func (s accountStore) RevokeLinkedAccountSessions(source, subject string) (accounts.User, int, error) {
+	u, n, err := s.st.RevokeLinkedAccountSessions(source, subject)
+	if err != nil {
+		return accounts.User{}, 0, accountError(err, "")
+	}
+	return accountUser(u), n, nil
 }
 
 func (s accountStore) AccountsBySource(source string, after uint, limit int) ([]accounts.Account, uint, error) {

@@ -11,6 +11,7 @@ package accounts
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -70,9 +71,11 @@ type Store interface {
 	LinkedAccount(source, subject string) (u User, linkID uint, err error)
 	CreateExternalUser(username, source, subject string) (u User, linkID uint, err error)
 	RenameLinkedAccount(source, subject, username string) (User, error)
-	DisableLinkedAccount(source, subject string) error
-	EnableLinkedAccount(source, subject string) error
-	RevokeLinkedAccountSessions(source, subject string) (int, error)
+	DisableLinkedAccount(source, subject string) (User, error)
+	EnableLinkedAccount(source, subject string) (User, error)
+	// RevokeLinkedAccountSessions answers the account and how many of its
+	// sessions ended.
+	RevokeLinkedAccountSessions(source, subject string) (u User, ended int, err error)
 	// AccountsBySource pages through the accounts linked through source in
 	// link order: those after the link id after, at most limit; next is the
 	// after of the next page, 0 after the last.
@@ -90,16 +93,18 @@ type Registry struct {
 	st        Store
 	provision string
 	owner     map[string]string
+	log       *slog.Logger
 }
 
 // NewRegistry is the registry of a server whose site policy for unlinked
 // identities is provision (server.yaml auth.external.provision; empty is
-// serverconfig.ProvisionAuto).
-func NewRegistry(st Store, provision string) *Registry {
+// serverconfig.ProvisionAuto). Every account a connector changes is logged to
+// log (nil logs nothing).
+func NewRegistry(st Store, provision string, log *slog.Logger) *Registry {
 	if provision == "" {
 		provision = serverconfig.ProvisionAuto
 	}
-	return &Registry{st: st, provision: provision, owner: map[string]string{}}
+	return &Registry{st: st, provision: provision, owner: map[string]string{}, log: log}
 }
 
 // Declare claims sources for owner. A name belongs to one owner; claiming one
@@ -135,6 +140,26 @@ func (r *Registry) For(owner string) *Accounts { return &Accounts{owner: owner, 
 type Accounts struct {
 	owner string
 	r     *Registry
+}
+
+// Actions an account change is logged with.
+const (
+	actionCreate         = "create"
+	actionRename         = "rename"
+	actionDisable        = "disable"
+	actionEnable         = "enable"
+	actionRevokeSessions = "revoke_sessions"
+)
+
+// changed logs a change a connector made to an account, as the account
+// administration logs an administrator's (api.logAccountChange): which
+// extension, through which source, to which account. The subject is never
+// logged: it is an identity source's id for a person.
+func (a *Accounts) changed(action, source string, target uint) {
+	if a.r.log == nil {
+		return
+	}
+	a.r.log.Info("account changed", "action", action, "actor_module", a.owner, "source", source, "target_user_id", target)
 }
 
 func (a *Accounts) owns(source string) error {
@@ -178,7 +203,9 @@ func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (str
 			return "", messages.NewProductError(messages.ErrorIdentityNotProvisioned,
 				"no account is linked to this identity, and this server creates none", map[string]any{"source": source})
 		}
-		u, link, err = a.r.st.CreateExternalUser(p.Username, source, subject)
+		if u, link, err = a.r.st.CreateExternalUser(p.Username, source, subject); err == nil {
+			a.changed(actionCreate, source, u.ID)
+		}
 	}
 	if err != nil {
 		return "", err
@@ -201,14 +228,20 @@ func (a *Accounts) Upsert(source, subject string, p Profile) (Account, error) {
 		return Account{}, err
 	}
 	u, _, err := a.r.st.LinkedAccount(source, subject)
+	action := ""
 	switch {
 	case errors.Is(err, ErrNotLinked):
 		u, _, err = a.r.st.CreateExternalUser(p.Username, source, subject)
+		action = actionCreate
 	case err == nil && u.Username != p.Username:
 		u, err = a.r.st.RenameLinkedAccount(source, subject, p.Username)
+		action = actionRename
 	}
 	if err != nil {
 		return Account{}, err
+	}
+	if action != "" {
+		a.changed(action, source, u.ID)
 	}
 	return Account{Subject: subject, UserID: u.ID, Username: u.Username, Protected: u.Admin, Disabled: u.Disabled}, nil
 }
@@ -218,7 +251,12 @@ func (a *Accounts) Disable(source, subject string) error {
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	return a.r.st.DisableLinkedAccount(source, subject)
+	u, err := a.r.st.DisableLinkedAccount(source, subject)
+	if err != nil {
+		return err
+	}
+	a.changed(actionDisable, source, u.ID)
+	return nil
 }
 
 // Enable enables the account linked to subject again.
@@ -226,7 +264,12 @@ func (a *Accounts) Enable(source, subject string) error {
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	return a.r.st.EnableLinkedAccount(source, subject)
+	u, err := a.r.st.EnableLinkedAccount(source, subject)
+	if err != nil {
+		return err
+	}
+	a.changed(actionEnable, source, u.ID)
+	return nil
 }
 
 // RevokeSessions ends every management session of the account linked to
@@ -236,7 +279,12 @@ func (a *Accounts) RevokeSessions(source, subject string) (int, error) {
 	if err := a.owns(source); err != nil {
 		return 0, err
 	}
-	return a.r.st.RevokeLinkedAccountSessions(source, subject)
+	u, n, err := a.r.st.RevokeLinkedAccountSessions(source, subject)
+	if err != nil {
+		return 0, err
+	}
+	a.changed(actionRevokeSessions, source, u.ID)
+	return n, nil
 }
 
 // List pages through the accounts linked through source, for a full

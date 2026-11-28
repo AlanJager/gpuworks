@@ -272,8 +272,8 @@ func TestRevokeLinkedAccountSessionsEndsOnlyThatAccountsSessions(t *testing.T) {
 	if _, _, err := st.CreateManagementSession(&admin, time.Hour, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	n, err := st.RevokeLinkedAccountSessions("acme", "corp:9")
-	if err != nil || n != 1 {
+	got, n, err := st.RevokeLinkedAccountSessions("acme", "corp:9")
+	if err != nil || n != 1 || got.ID != u.ID {
 		t.Fatalf("revoked %d %v, want 1", n, err)
 	}
 	var left int64
@@ -350,7 +350,7 @@ func TestLinkedAccountWritesRefuseAnAccountPromotedMeanwhile(t *testing.T) {
 	if _, err := st.RenameLinkedAccount("acme", "corp:3", "erin.e"); !errors.Is(err, ErrProtectedAccount) {
 		t.Fatalf("rename = %v, want ErrProtectedAccount", err)
 	}
-	if _, err := st.RevokeLinkedAccountSessions("acme", "corp:3"); !errors.Is(err, ErrProtectedAccount) {
+	if _, _, err := st.RevokeLinkedAccountSessions("acme", "corp:3"); !errors.Is(err, ErrProtectedAccount) {
 		t.Fatalf("revoke sessions = %v, want ErrProtectedAccount", err)
 	}
 	got, err := st.UserByID(u.ID)

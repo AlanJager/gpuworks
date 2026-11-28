@@ -186,27 +186,29 @@ func (s *Store) EnableLinkedAccount(source, subject string) (*User, error) {
 
 // RevokeLinkedAccountSessions ends every management session of the account
 // linked to (source, subject) at once, as a sign-out from the identity source
-// asks; its platform tokens and API keys are unaffected. It answers how many
-// ended.
-func (s *Store) RevokeLinkedAccountSessions(source, subject string) (int, error) {
+// asks; its platform tokens and API keys are unaffected. It answers the
+// account and how many of its sessions ended.
+func (s *Store) RevokeLinkedAccountSessions(source, subject string) (*User, int, error) {
+	var out *User
 	var sessions []ManagementSession
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		u, err := linkedAccountTx(tx, source, subject)
 		if err != nil {
 			return err
 		}
+		out = u
 		if err := tx.Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
 			return err
 		}
 		return tx.Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
 	})
 	if err != nil {
-		return 0, err
+		return nil, 0, err
 	}
 	for _, session := range sessions {
 		s.publishManagementSession(session.TokenHash, "sessions-revoked")
 	}
-	return len(sessions), nil
+	return out, len(sessions), nil
 }
 
 // AccountsBySource pages through the accounts linked through source, in link

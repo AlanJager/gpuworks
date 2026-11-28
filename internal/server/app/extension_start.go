@@ -82,7 +82,7 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		}
 	}()
 	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.store), a.log.With("component", "scheduling_holds"), holdPassFloor),
-		accounts: accounts.NewRegistry(accountStore{a.store}, cfg.AuthExternalProvision)}
+		accounts: accounts.NewRegistry(accountStore{a.store}, cfg.AuthExternalProvision, a.log.With("component", "accounts"))}
 	section := serverconfig.File{Extensions: cfg.Sections}
 	plugins := &pluginsModule{cfg: cfg, st: a.store}
 	for _, m := range append(slices.Clip(cfg.Extensions.Modules), Module(plugins)) {

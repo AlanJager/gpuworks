@@ -1,7 +1,10 @@
 package accounts
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +25,7 @@ func code(err error) string {
 // is refused with the source named and claims nothing, the same owner may
 // declare again, and a name outside the grammar is refused.
 func TestARegistryGivesEachSourceOneOwner(t *testing.T) {
-	r := NewRegistry(nil, "")
+	r := NewRegistry(nil, "", nil)
 	if r.provision != serverconfig.ProvisionAuto {
 		t.Fatalf("default provision = %q", r.provision)
 	}
@@ -52,7 +55,7 @@ func TestARegistryGivesEachSourceOneOwner(t *testing.T) {
 // or writes anything.
 func TestAccountsRefuseAnotherOwnersSource(t *testing.T) {
 	st := &fakeStore{}
-	r := NewRegistry(st, "")
+	r := NewRegistry(st, "", nil)
 	if err := r.Declare("first", "acme"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +84,7 @@ func TestAccountsRefuseAnotherOwnersSource(t *testing.T) {
 // A sign-in needs a handle the core minted and a username without
 // surrounding spaces; both are refused before the store is asked.
 func TestASignInChecksItsHandleAndProfileFirst(t *testing.T) {
-	r := NewRegistry(nil, "")
+	r := NewRegistry(nil, "", nil)
 	if err := r.Declare("first", "acme"); err != nil {
 		t.Fatal(err)
 	}
@@ -136,19 +139,19 @@ func (f *fakeStore) RenameLinkedAccount(_, subject, username string) (User, erro
 	return u, nil
 }
 
-func (f *fakeStore) DisableLinkedAccount(string, string) error {
+func (f *fakeStore) DisableLinkedAccount(_, subject string) (User, error) {
 	f.calls = append(f.calls, "disable")
-	return f.err
+	return f.linked[subject], f.err
 }
 
-func (f *fakeStore) EnableLinkedAccount(string, string) error {
+func (f *fakeStore) EnableLinkedAccount(_, subject string) (User, error) {
 	f.calls = append(f.calls, "enable")
-	return f.err
+	return f.linked[subject], f.err
 }
 
-func (f *fakeStore) RevokeLinkedAccountSessions(string, string) (int, error) {
+func (f *fakeStore) RevokeLinkedAccountSessions(_, subject string) (User, int, error) {
 	f.calls = append(f.calls, "revoke")
-	return 0, f.err
+	return f.linked[subject], 2, f.err
 }
 
 func (f *fakeStore) AccountsBySource(string, uint, int) ([]Account, uint, error) {
@@ -170,7 +173,7 @@ func (f *fakeStore) IssueSignInTicket(_, _ uint, _, _ string, ttl time.Duration)
 func TestASignInFindsOrCreatesTheAccountAndNeverRenamesIt(t *testing.T) {
 	handle := strings.Repeat("a", 64)
 	st := &fakeStore{linked: map[string]User{"corp:1": {ID: 1, Username: "alice"}, "corp:2": {ID: 2, Username: "bob", Disabled: true}}}
-	r := NewRegistry(st, serverconfig.ProvisionAuto)
+	r := NewRegistry(st, serverconfig.ProvisionAuto, nil)
 	if err := r.Declare("m", "acme"); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +199,7 @@ func TestASignInFindsOrCreatesTheAccountAndNeverRenamesIt(t *testing.T) {
 		t.Fatalf("a store refusal became %v", err)
 	}
 
-	existing := NewRegistry(&fakeStore{}, serverconfig.ProvisionExisting)
+	existing := NewRegistry(&fakeStore{}, serverconfig.ProvisionExisting, nil)
 	if err := existing.Declare("m", "acme"); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +213,7 @@ func TestASignInFindsOrCreatesTheAccountAndNeverRenamesIt(t *testing.T) {
 // passes the store's refusal of an administrator on.
 func TestAnUpsertCreatesOrRenames(t *testing.T) {
 	st := &fakeStore{linked: map[string]User{"corp:1": {ID: 1, Username: "alice"}, "boss": {ID: 2, Username: "admin", Admin: true}}}
-	r := NewRegistry(st, serverconfig.ProvisionExisting)
+	r := NewRegistry(st, serverconfig.ProvisionExisting, nil)
 	if err := r.Declare("m", "acme"); err != nil {
 		t.Fatal(err)
 	}
@@ -233,5 +236,106 @@ func TestAnUpsertCreatesOrRenames(t *testing.T) {
 	st.err = protected
 	if _, err := a.Upsert("acme", "boss", Profile{Username: "renamed"}); !errors.Is(err, protected) {
 		t.Fatalf("renaming an administrator = %v", err)
+	}
+}
+
+// Every account a connector changes is logged once, after the write, with the
+// action, the extension, the source and the account, and never the subject;
+// a read, an unchanged upsert, a sign-in of a linked account and a refused
+// write log nothing.
+func TestConnectorAccountChangesAreLoggedWithoutTheSubject(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	st := &fakeStore{linked: map[string]User{"corp:secret-1": {ID: 1, Username: "alice"}}}
+	r := NewRegistry(st, serverconfig.ProvisionAuto, log)
+	if err := r.Declare("acme_sso", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	a := r.For("acme_sso")
+	handle := strings.Repeat("a", 64)
+	lines := func() []string {
+		out := strings.Split(strings.TrimSpace(buf.String()), "\n")
+		buf.Reset()
+		if len(out) == 1 && out[0] == "" {
+			return nil
+		}
+		return out
+	}
+	expect := func(step, action string, target uint) {
+		t.Helper()
+		got := lines()
+		want := fmt.Sprintf(`msg="account changed" action=%s actor_module=acme_sso source=acme target_user_id=%d`, action, target)
+		if len(got) != 1 || !strings.HasSuffix(got[0], want) {
+			t.Fatalf("%s logged %q, want one line ending %q", step, got, want)
+		}
+	}
+
+	if _, err := a.SignIn("acme", "corp:secret-new", Profile{Username: "carol"}, handle); err != nil {
+		t.Fatal(err)
+	}
+	expect("a sign-in that creates an account", actionCreate, 9)
+	if _, err := a.SignIn("acme", "corp:secret-1", Profile{Username: "alice"}, handle); err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(); got != nil {
+		t.Fatalf("a linked sign-in logged %q", got)
+	}
+	if _, err := a.Upsert("acme", "corp:secret-2", Profile{Username: "dave"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("an upsert that creates", actionCreate, 9)
+	if _, err := a.Upsert("acme", "corp:secret-1", Profile{Username: "alice.a"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("an upsert that renames", actionRename, 1)
+	if _, err := a.Upsert("acme", "corp:secret-1", Profile{Username: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(); got != nil {
+		t.Fatalf("an unchanged upsert logged %q", got)
+	}
+	if err := a.Disable("acme", "corp:secret-1"); err != nil {
+		t.Fatal(err)
+	}
+	expect("disable", actionDisable, 1)
+	if err := a.Enable("acme", "corp:secret-1"); err != nil {
+		t.Fatal(err)
+	}
+	expect("enable", actionEnable, 1)
+	if _, err := a.RevokeSessions("acme", "corp:secret-1"); err != nil {
+		t.Fatal(err)
+	}
+	expect("revoke sessions", actionRevokeSessions, 1)
+	if _, _, err := a.List("acme", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	st.err = messages.NewProductError(messages.ErrorIdentityProtectedUser, "protected", nil)
+	if err := a.Disable("acme", "corp:secret-1"); err == nil {
+		t.Fatal("the refusal did not reach the connector")
+	}
+	if got := lines(); got != nil {
+		t.Fatalf("a list and a refused write logged %q", got)
+	}
+}
+
+// The subject of an identity is never in the log, whatever the write.
+func TestConnectorAccountLogsNeverNameTheSubject(t *testing.T) {
+	var buf bytes.Buffer
+	st := &fakeStore{linked: map[string]User{"corp:secret-1": {ID: 1, Username: "alice"}}}
+	r := NewRegistry(st, serverconfig.ProvisionAuto, slog.New(slog.NewJSONHandler(&buf, nil)))
+	if err := r.Declare("acme_sso", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	a := r.For("acme_sso")
+	_, _ = a.SignIn("acme", "corp:secret-new", Profile{Username: "carol"}, strings.Repeat("a", 64))
+	_, _ = a.Upsert("acme", "corp:secret-1", Profile{Username: "alice.a"})
+	_ = a.Disable("acme", "corp:secret-1")
+	_ = a.Enable("acme", "corp:secret-1")
+	_, _ = a.RevokeSessions("acme", "corp:secret-1")
+	if n := strings.Count(buf.String(), "account changed"); n != 5 {
+		t.Fatalf("logged %d changes, want 5:\n%s", n, buf.String())
+	}
+	if strings.Contains(buf.String(), "secret") {
+		t.Fatalf("a subject reached the log:\n%s", buf.String())
 	}
 }
