@@ -174,7 +174,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 `GET /api/v1/auth/sign-in-options` 不需登录，返回：
 
 ```json
-{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_INVALID","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}
+{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}
 ```
 
 | 字段 | 含义 |
@@ -185,7 +185,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `entries[].label` | 按钮文字，由连接器给出，原样显示 |
 | `entries[].icon` | 连接器给出的图标名，原样返回；这是预留字段，控制台目前不显示它 |
 | `entries[].url` | 按钮链接，即 server 的登录起点 |
-| `refusal_codes` | 登录页对 `/login?code=<码>` 显示文字的码：下表兑换本身的拒绝，加上连接器的 `SignIn` 拒绝里不带参数的码（`EXTERNAL_IDENTITY_INVALID`、`EXTERNAL_IDENTITY_TAKEN`、`IDENTITY_NOT_PROVISIONED` 等）。不在其中的码不显示 |
+| `refusal_codes` | 登录页对 `/login?code=<码>` 显示文字的码：下表兑换本身的拒绝，加上连接器的 `SignIn` 拒绝里文字不需要参数、对登录的人有意义的码（`EXTERNAL_IDENTITY_TAKEN`、`IDENTITY_NOT_PROVISIONED`、`USER_DISABLED`）。不在其中的码不显示，由连接器用自己的页面说明（见[扩展点](../dev/extensions.md#身份连接器)） |
 
 所属功能被锁定或隐藏的连接器不出现在 `entries` 里。登录页只按这份答复渲染：放不放、折不折密码表单，显示哪个码，都由 server 决定。
 

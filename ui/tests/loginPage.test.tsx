@@ -34,7 +34,7 @@ const { DEFAULT_LOGO, resetBrandingForTest } = await import("../src/branding.tsx
 const originalPrefetch = apiModule.api.prefetchUpdates;
 const originalBranding = apiModule.api.branding;
 const originalSignInOptions = apiModule.api.signInOptions;
-const refusal_codes = ["IDENTITY_TICKET_INVALID", "IDENTITY_SOURCE_UNAVAILABLE", "USER_DISABLED", "SERVICE_UNAVAILABLE", "EXTERNAL_IDENTITY_INVALID", "EXTERNAL_IDENTITY_TAKEN", "IDENTITY_NOT_PROVISIONED"];
+const refusal_codes = ["IDENTITY_TICKET_INVALID", "IDENTITY_SOURCE_UNAVAILABLE", "USER_DISABLED", "SERVICE_UNAVAILABLE", "EXTERNAL_IDENTITY_TAKEN", "IDENTITY_NOT_PROVISIONED"];
 const options = (local_password: "all" | "local_admin", password_form: "shown" | "folded", entries: { source: string; label: string; url: string }[]) =>
   ({ local_password, password_form, entries, refusal_codes });
 const passwordOnly = async () => options("all", "shown", []);

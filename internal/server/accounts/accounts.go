@@ -57,12 +57,14 @@ type User struct {
 
 // SignInRefusals are the codes SignIn refuses a sign-in with that a browser
 // can be shown on the sign-in page (/login?code=<code>): those whose text
-// needs no parameter. IDENTITY_USERNAME_TAKEN and IDENTITY_SOURCE_CONFLICT
-// name a username or a source the page cannot carry, so a connector answers
-// them itself (ADR 0085 decision 5 asks it to retry another username).
+// needs no parameter and speaks to the person signing in. A connector
+// answers the others itself: IDENTITY_USERNAME_TAKEN and
+// IDENTITY_SOURCE_CONFLICT name a username or a source the page cannot carry
+// (ADR 0085 decision 5 asks it to retry another username), and
+// EXTERNAL_IDENTITY_INVALID is a profile the connector built wrong, which the
+// person cannot fix and whose text describes the source and subject format.
 var SignInRefusals = []string{
 	messages.ErrorIdentityTicketInvalid,
-	messages.ErrorExternalIdentityInvalid,
 	messages.ErrorExternalIdentityTaken,
 	messages.ErrorIdentityNotProvisioned,
 	messages.ErrorUserDisabled,

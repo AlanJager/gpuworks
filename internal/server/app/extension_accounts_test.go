@@ -38,12 +38,19 @@ func TestAccountStoreErrorsBecomeProductCodes(t *testing.T) {
 }
 
 // The sign-in page's codes include every refusal a connector's sign-in passes
-// on that it can show, since the redeemer names them from package accounts.
+// on that it can show, since the redeemer names them from package accounts,
+// and leave out the ones a connector answers itself: a refusal that names a
+// username or source, and a profile the connector built wrong.
 func TestTheRedeemerNamesTheConnectorsSignInRefusals(t *testing.T) {
 	got := signInRedeemer{}.SignInRefusals()
-	for _, want := range []string{messages.ErrorIdentityNotProvisioned, messages.ErrorExternalIdentityInvalid, messages.ErrorUserDisabled} {
+	for _, want := range []string{messages.ErrorIdentityNotProvisioned, messages.ErrorExternalIdentityTaken, messages.ErrorUserDisabled} {
 		if !slices.Contains(got, want) {
 			t.Fatalf("sign-in refusals %v lack %s", got, want)
+		}
+	}
+	for _, kept := range []string{messages.ErrorExternalIdentityInvalid, messages.ErrorIdentityUsernameTaken, messages.ErrorIdentitySourceConflict} {
+		if slices.Contains(got, kept) {
+			t.Fatalf("sign-in refusals %v list %s, which the connector answers itself", got, kept)
 		}
 	}
 }

@@ -76,7 +76,7 @@ func (fakeRedeemer) BindingKey() []byte { return []byte("k") }
 // SignInRefusals are those of package accounts, so the wire tests below show
 // what a server answers.
 func (fakeRedeemer) SignInRefusals() []string {
-	return []string{"IDENTITY_TICKET_INVALID", "EXTERNAL_IDENTITY_INVALID", "EXTERNAL_IDENTITY_TAKEN", "IDENTITY_NOT_PROVISIONED", "USER_DISABLED"}
+	return []string{"IDENTITY_TICKET_INVALID", "EXTERNAL_IDENTITY_TAKEN", "IDENTITY_NOT_PROVISIONED", "USER_DISABLED"}
 }
 
 // A sign-in entry must start at one of its module's public GET routes, and
@@ -137,7 +137,7 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 	}
 	rec = serve(h, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) !=
-		`{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_INVALID","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}` {
+		`{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}` {
 		t.Fatalf("options = %d %s", rec.Code, rec.Body)
 	}
 	for _, path := range []string{"/api/v1/auth/sign-in-options", "/api/v1/auth/sign-in/start?source=acme", "/api/v1/auth/complete?ticket=x"} {
@@ -169,7 +169,7 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 		t.Fatalf("options with local_admin and a source = %d %s", rec.Code, rec.Body)
 	}
 	var round dto.SignInOptions
-	if err := json.Unmarshal(rec.Body.Bytes(), &round); err != nil || round.PasswordForm != "folded" || len(round.RefusalCodes) != 7 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &round); err != nil || round.PasswordForm != "folded" || strings.Join(round.RefusalCodes, ",") != "IDENTITY_TICKET_INVALID,IDENTITY_SOURCE_UNAVAILABLE,USER_DISABLED,SERVICE_UNAVAILABLE,EXTERNAL_IDENTITY_TAKEN,IDENTITY_NOT_PROVISIONED" {
 		t.Fatalf("round trip = %+v %v", round, err)
 	}
 }
@@ -180,7 +180,7 @@ const coreRefusals = `"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURC
 
 // refusals is the refusal_codes member of a server with sign-in entries: the
 // completion's refusals, then the connectors' sign-in refusals.
-const refusals = `"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_INVALID","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]`
+const refusals = `"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]`
 
 // A completion redeems the ticket for the source the browser started with,
 // under the handle made for that source and binding, and each refusal lands

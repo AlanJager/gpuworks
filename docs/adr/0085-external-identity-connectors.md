@@ -49,7 +49,7 @@
    - 新用户的 `username` 与已有用户冲突时拒绝（`IDENTITY_USERNAME_TAKEN{username}`），由连接器换一个（例如加来源前缀）后重试，核心不自动改名。
    - 外部身份永远不能让一个用户成为平台管理员或本地管理员：`profile` 不带角色，核心角色只能由管理员修改；额外的角色经 ADR 0081 的 `roles.bindings` 推送，同样不能产生 `admin`。
 
-6. **登录页入口由连接器声明，核心下发。** 插件包在清单的 `sign_in` 里声明 `{source, label, icon, start}`（`start` 必须是本包一条 `public` 的 `GET` 路由），编译模块经 `app.Host` 声明同样的内容。核心在不认证的 `GET /api/v1/auth/sign-in-options` 里返回当前可用的入口，入口的链接是核心的 `/api/v1/auth/sign-in/start?source=…`（决策 3），不是连接器的路由；连接器所在插件掉线或功能被锁定、隐藏时不列出。它还返回本地密码登录是否可用（决策 8）。登录页只按这个列表渲染，不自己判断。
+6. **登录页入口由连接器声明，核心下发。** 插件包在清单的 `sign_in` 里声明 `{source, label, icon, start, callbacks}`（`start` 必须是本包一条 `public` 的 `GET` 路由，`callbacks` 是身份源回调要用的本包 `public` 路由），编译模块经 `app.Host` 声明同样的内容（`SignInEntry` 的 `Start` 与 `Callbacks`）。平台受限时只放行这两样，见决策 9；插件包的公开路由今天在受限时全部放行，第 3 步加上清单的 `sign_in` 时按同一规则收窄。核心在不认证的 `GET /api/v1/auth/sign-in-options` 里返回当前可用的入口，入口的链接是核心的 `/api/v1/auth/sign-in/start?source=…`（决策 3），不是连接器的路由；连接器所在插件掉线或功能被锁定、隐藏时不列出。它还返回本地密码登录是否可用（决策 8）。登录页只按这个列表渲染，不自己判断。
 
 7. **停用立即生效，掉线不停用。**
    - 停用的用户：所有会话立即删除；登录、票据兑换、平台令牌与推理 API key 都以 `USER_DISABLED` 拒绝。数据与 key 保留，恢复后照常可用（ADR 0071 决策 13：不中断正在运行的负载，停用只影响新的请求）。

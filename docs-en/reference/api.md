@@ -173,7 +173,7 @@ An identity connector is an extension module that integrates the site's identity
 `GET /api/v1/auth/sign-in-options` needs no sign-in and returns:
 
 ```json
-{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_INVALID","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}
+{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}
 ```
 
 | Field | Meaning |
@@ -184,7 +184,7 @@ An identity connector is an extension module that integrates the site's identity
 | `entries[].label` | The button text, given by the connector and shown as is |
 | `entries[].icon` | The icon name the connector gave, returned as is; the field is reserved, and the console does not show it today |
 | `entries[].url` | The button's link: the server's sign-in start |
-| `refusal_codes` | The codes the sign-in page shows text for at `/login?code=<code>`: the redemption's own refusals in the table below, plus the codes of a connector's `SignIn` refusal that need no parameter (`EXTERNAL_IDENTITY_INVALID`, `EXTERNAL_IDENTITY_TAKEN`, `IDENTITY_NOT_PROVISIONED` and so on). A code outside it is not shown |
+| `refusal_codes` | The codes the sign-in page shows text for at `/login?code=<code>`: the redemption's own refusals in the table below, plus the codes of a connector's `SignIn` refusal whose text needs no parameter and means something to the person signing in (`EXTERNAL_IDENTITY_TAKEN`, `IDENTITY_NOT_PROVISIONED`, `USER_DISABLED`). A code outside it is not shown; the connector explains it on its own page (see [Extension Points](../dev/extensions.md#身份连接器)) |
 
 A connector whose feature is locked or hidden is not listed in `entries`. The sign-in page renders only this answer: whether the password form is shown or folded, and which code is shown, are the server's to decide.
 
@@ -2545,7 +2545,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 <!-- translation-source-sha256: 4342e04bfce6eab4362717ba8850c530848c154203552f228a69f8b87c66f971 ## Auth -->
 <!-- translation-source-sha256: dfc4613cc2a88f811c4b1d0c1db326b19ef7263ba6659098e9fa8812b0b44a23 ### Login Request and Response -->
-<!-- translation-source-sha256: a2c9bdc72c8ab651874c754560df9926829d275fde44cd0dd1e01ee5fc752dc7 ### Signing In Through an Identity Connector -->
+<!-- translation-source-sha256: b66e8bba903805d13dd841cf7cdcb0f55b7a47bc12005c719a3c501454df4d3b ### Signing In Through an Identity Connector -->
 <!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
 <!-- translation-source-sha256: 0567ae0b4b828c1e3b362f672b58365c8847feb841dd46ff763a72b9cd395ffe ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
