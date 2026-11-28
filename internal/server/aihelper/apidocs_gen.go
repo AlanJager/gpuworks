@@ -45,7 +45,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/auth/me": "返回当前用户与实时权限；不延长空闲期限",
 
-	"/api/v1/auth/sign-in-options": "登录页的登录方式：`{local_password, entries:[{source,label,icon,url}]}`",
+	"/api/v1/auth/sign-in-options": "登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?}`",
 
 	"/api/v1/auth/sign-in/start": "通过身份连接器登录的起点：设浏览器绑定 Cookie，302 到连接器的起始路由",
 
