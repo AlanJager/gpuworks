@@ -42,15 +42,31 @@ func (s *Store) IssueSignInTicket(userID, identityID uint, source, handle string
 	return raw, nil
 }
 
-// RedeemSignInTicket uses a ticket once: it is deleted whether or not it
-// matches, so a ticket tried in the wrong browser cannot be tried again.
-// It answers the ticket's account when the ticket is unexpired, was issued
-// for source and bound to handle, and the account is enabled; a disabled
-// account is ErrUserDisabled, anything else ErrSignInTicketInvalid. A redeemed
-// ticket records the sign-in on its identity link. Any other error is the
-// database's, and the transaction rolled back: the ticket is not spent.
+// RedeemSignInTicket uses a ticket once. A ticket that reaches redemption is
+// deleted whether or not it matches, so a ticket tried in the wrong browser
+// cannot be tried again; a request that never reaches redemption (no binding
+// cookie, a source no longer offered) leaves it, still bound to its handle,
+// to expire. It answers the ticket's account when the ticket is unexpired,
+// was issued for source and bound to handle, and the account is enabled; a
+// disabled account is ErrUserDisabled, anything else ErrSignInTicketInvalid.
+// A redeemed ticket records the sign-in on its identity link. Any other error
+// is the database's, and the transaction rolled back: the ticket is not spent.
+//
+// The ticket is looked up on the read pool first, so a request with a ticket
+// that does not exist never waits for, or holds, the single writer
+// connection. Two redemptions of one ticket race on its deletion, and only
+// the one whose delete removed the row goes on: one writer connection already
+// orders them, and the check keeps it so where the database does not.
 func (s *Store) RedeemSignInTicket(ticket, source, handle string) (*User, error) {
 	if ticket == "" {
+		return nil, ErrSignInTicketInvalid
+	}
+	hash := HashToken(ticket)
+	var seen int64
+	if err := s.reader().Model(&SignInTicket{}).Where("token_hash = ?", hash).Count(&seen).Error; err != nil {
+		return nil, err
+	}
+	if seen == 0 {
 		return nil, ErrSignInTicketInvalid
 	}
 	var user User
@@ -59,15 +75,24 @@ func (s *Store) RedeemSignInTicket(ticket, source, handle string) (*User, error)
 	var outcome error
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var t SignInTicket
-		if err := tx.Where("token_hash = ?", HashToken(ticket)).First(&t).Error; err != nil {
+		if err := tx.Where("token_hash = ?", hash).First(&t).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				outcome = ErrSignInTicketInvalid
 				return nil
 			}
 			return err
 		}
-		if err := tx.Where("token_hash = ?", t.TokenHash).Delete(&SignInTicket{}).Error; err != nil {
-			return err
+		if s.signInRedeemHook != nil {
+			s.signInRedeemHook(tx)
+		}
+		del := tx.Where("token_hash = ?", t.TokenHash).Delete(&SignInTicket{})
+		if del.Error != nil {
+			return del.Error
+		}
+		if del.RowsAffected != 1 {
+			// Another redemption deleted it first.
+			outcome = ErrSignInTicketInvalid
+			return nil
 		}
 		now := time.Now().UTC()
 		if !now.Before(t.ExpiresAt) || t.Source != source ||

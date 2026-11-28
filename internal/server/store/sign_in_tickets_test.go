@@ -3,11 +3,15 @@ package store
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
 const testHandle = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -359,5 +363,118 @@ func TestLinkedAccountWritesRefuseAnAccountPromotedMeanwhile(t *testing.T) {
 	}
 	if _, err := st.DisableLinkedAccount("acme", "corp:none"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("disable without a link = %v, want ErrNotFound", err)
+	}
+}
+
+// openSignInFileStore is a store on a database file, which has the read pool
+// an in-memory store lacks, with an administrator and a linked user.
+func openSignInFileStore(t *testing.T) (*Store, *User, *UserIdentity) {
+	t.Helper()
+	st, err := Open(filepath.Join(t.TempDir(), "gpuworks.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+		t.Fatal(err)
+	}
+	u, link := linkedUser(t, st, "carol", "acme", "corp:9")
+	return st, u, link
+}
+
+// Two redemptions of one ticket at once: exactly one signs in, the other is
+// IDENTITY_TICKET_INVALID, and the ticket is gone.
+func TestConcurrentRedemptionsOfOneTicketSignInOnce(t *testing.T) {
+	st, u, link := openSignInFileStore(t)
+	for round := 0; round < 20; round++ {
+		ticket, err := st.IssueSignInTicket(u.ID, link.ID, "acme", testHandle, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		results := make([]error, 2)
+		for i := range results {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				_, results[i] = st.RedeemSignInTicket(ticket, "acme", testHandle)
+			}(i)
+		}
+		wg.Wait()
+		ok, invalid := 0, 0
+		for _, err := range results {
+			switch {
+			case err == nil:
+				ok++
+			case errors.Is(err, ErrSignInTicketInvalid):
+				invalid++
+			default:
+				t.Fatalf("round %d: %v", round, err)
+			}
+		}
+		if ok != 1 || invalid != 1 {
+			t.Fatalf("round %d: %d sign-ins and %d refusals, want 1 and 1", round, ok, invalid)
+		}
+	}
+	var left int64
+	if err := st.DB().Model(&SignInTicket{}).Count(&left).Error; err != nil || left != 0 {
+		t.Fatalf("tickets left = %d %v", left, err)
+	}
+}
+
+// A ticket that does not exist is refused from the read pool: the redemption
+// does not wait for the writer connection, which a long write holds.
+func TestAnUnknownTicketDoesNotWaitForTheWriter(t *testing.T) {
+	st, _, _ := openSignInFileStore(t)
+	held := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- st.DB().Transaction(func(tx *gorm.DB) error {
+			if err := tx.Exec("UPDATE users SET updated_at = updated_at").Error; err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	// The writer is released after 3s whatever happens, so a redemption that
+	// waits for it returns late instead of hanging the test.
+	timer := time.AfterFunc(3*time.Second, func() { close(release) })
+	start := time.Now()
+	_, err := st.RedeemSignInTicket("no-such-ticket", "acme", testHandle)
+	waited := time.Since(start)
+	if timer.Stop() {
+		close(release)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(err, ErrSignInTicketInvalid) || waited > time.Second {
+		t.Fatalf("unknown ticket = %v after %s, want ErrSignInTicketInvalid without waiting for the writer", err, waited)
+	}
+}
+
+// A redemption whose ticket another redemption deleted after this one read it
+// is refused: only the delete that removed the row signs in.
+func TestARedemptionWhoseTicketWasDeletedMeanwhileIsRefused(t *testing.T) {
+	st, u, link := openSignInFileStore(t)
+	ticket, err := st.IssueSignInTicket(u.ID, link.ID, "acme", testHandle, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.signInRedeemHook = func(tx *gorm.DB) {
+		if err := tx.Where("1 = 1").Delete(&SignInTicket{}).Error; err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := st.RedeemSignInTicket(ticket, "acme", testHandle); !errors.Is(err, ErrSignInTicketInvalid) {
+		t.Fatalf("a ticket deleted meanwhile = %v, want ErrSignInTicketInvalid", err)
+	}
+	var signedIn UserIdentity
+	if err := st.DB().First(&signedIn, link.ID).Error; err != nil || signedIn.LastSignInAt != nil {
+		t.Fatalf("the refused redemption recorded a sign-in: %+v %v", signedIn, err)
 	}
 }
