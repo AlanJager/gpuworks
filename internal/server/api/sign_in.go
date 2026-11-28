@@ -8,10 +8,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/accounts"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -32,7 +35,17 @@ type SignInOption struct {
 	Label  string
 	Icon   string
 	Start  string
-	Module string
+	// Callbacks are the module's other AccessPublic routes a sign-in passes
+	// through, such as the route an identity source returns to. With Start
+	// they are the only module routes served while the platform is limited.
+	Callbacks []SignInRoute
+	Module    string
+}
+
+// SignInRoute names one route by method and pattern (relative to /api/v1).
+type SignInRoute struct {
+	Method  string
+	Pattern string
 }
 
 // SignInRedeemer redeems a sign-in ticket for its account and answers the
@@ -59,7 +72,9 @@ func (a *apiHandlers) signInRoutes(mux interface {
 }) {
 	mux.Get("/auth/sign-in-options", a.signInOptions)
 	mux.Get("/auth/sign-in/start", a.signInStart)
-	mux.Get("/auth/complete", a.signInComplete)
+	// Redeeming opens a database transaction for anyone who asks, so it is
+	// limited per client address as the public routes are.
+	mux.Get("/auth/complete", a.publicLimit("core GET /auth/complete", http.HandlerFunc(a.signInComplete)).ServeHTTP)
 }
 
 // signInAvailable reports whether o's start route's feature is available
@@ -84,14 +99,40 @@ func (a *apiHandlers) signInEntry(source string) (SignInOption, bool) {
 	return SignInOption{}, false
 }
 
+// signInRefusalCodes are the codes the sign-in page shows for
+// /login?code=<code>: the completion's own refusals, then the sign-in
+// refusals a connector passes on (accounts.SignInRefusals), each once.
+var signInRefusalCodes = func() []string {
+	out := []string{messages.ErrorIdentityTicketInvalid, messages.ErrorIdentitySourceUnavailable, messages.ErrorUserDisabled, messages.ErrorServiceUnavailable}
+	for _, c := range accounts.SignInRefusals {
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}()
+
+// Password form presentations of the sign-in options.
+const (
+	passwordFormShown  = "shown"
+	passwordFormFolded = "folded"
+)
+
 func (a *apiHandlers) signInOptions(w http.ResponseWriter, _ *http.Request) {
-	out := dto.SignInOptions{LocalPassword: a.sessionPolicy.Normalized().LocalPassword, Entries: []dto.SignInEntry{}}
+	local := a.sessionPolicy.Normalized().LocalPassword
+	out := dto.SignInOptions{LocalPassword: local, PasswordForm: passwordFormShown, Entries: []dto.SignInEntry{},
+		RefusalCodes: signInRefusalCodes}
 	for _, o := range a.d.Extensions.SignIns {
 		if !a.signInAvailable(o) {
 			continue
 		}
 		out.Entries = append(out.Entries, dto.SignInEntry{Source: o.Source, Label: o.Label, Icon: o.Icon,
 			URL: "/api/v1/auth/sign-in/start?source=" + url.QueryEscape(o.Source)})
+	}
+	// Only local administrators use a password, and everyone else has a
+	// source to sign in through: the form folds behind their link.
+	if local == auth.LocalPasswordLocalAdmin && len(out.Entries) > 0 {
+		out.PasswordForm = passwordFormFolded
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)

@@ -16,13 +16,17 @@ import (
 // SignInEntry is a sign-in option a module offers on the sign-in page:
 // a button that sends the browser through the core's
 // /api/v1/auth/sign-in/start to Start, one of the module's AccessPublic GET
-// routes. Label is shown as is. Icon is reserved: it is passed through to the
-// sign-in options, and the console does not show it.
+// routes. Callbacks are the module's other AccessPublic routes the sign-in
+// passes through (the route its identity source returns to); with Start they
+// are the module routes served while the platform is limited. Label is shown
+// as is. Icon is reserved: it is passed through to the sign-in options, and
+// the console does not show it.
 type SignInEntry struct {
-	Source string
-	Label  string
-	Icon   string
-	Start  string
+	Source    string
+	Label     string
+	Icon      string
+	Start     string
+	Callbacks []api.SignInRoute
 }
 
 // Accounts is the module's handle on the accounts of the identity sources it
@@ -55,16 +59,27 @@ func (h *Host) OfferSignIn(e SignInEntry) error {
 	if strings.TrimSpace(e.Label) == "" || utf8.RuneCountInString(e.Label) > 64 {
 		return fmt.Errorf("extension %s: sign-in entry %s needs a label of 1-64 characters", h.name, e.Source)
 	}
-	if !strings.HasPrefix(e.Start, "/x/"+h.name+"/") && e.Start != "/x/"+h.name {
-		return fmt.Errorf("extension %s: sign-in entry %s starts at %q, outside /x/%s", h.name, e.Source, e.Start, h.name)
+	for _, p := range append([]string{e.Start}, callbackPatterns(e.Callbacks)...) {
+		if !strings.HasPrefix(p, "/x/"+h.name+"/") && p != "/x/"+h.name {
+			return fmt.Errorf("extension %s: sign-in entry %s names %q, outside /x/%s", h.name, e.Source, p, h.name)
+		}
 	}
 	for _, prev := range h.reg.signIns {
 		if prev.Source == e.Source {
 			return fmt.Errorf("extension %s: identity source %s offers a sign-in twice", h.name, e.Source)
 		}
 	}
-	h.reg.signIns = append(h.reg.signIns, api.SignInOption{Source: e.Source, Label: e.Label, Icon: e.Icon, Start: e.Start, Module: h.name})
+	h.reg.signIns = append(h.reg.signIns, api.SignInOption{Source: e.Source, Label: e.Label, Icon: e.Icon, Start: e.Start,
+		Callbacks: e.Callbacks, Module: h.name})
 	return nil
+}
+
+func callbackPatterns(routes []api.SignInRoute) []string {
+	out := make([]string, len(routes))
+	for i, r := range routes {
+		out[i] = r.Pattern
+	}
+	return out
 }
 
 // accountStore adapts the server store to accounts.Store: the store's rows

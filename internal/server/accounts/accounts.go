@@ -55,6 +55,19 @@ type User struct {
 	Disabled bool
 }
 
+// SignInRefusals are the codes SignIn refuses a sign-in with that a browser
+// can be shown on the sign-in page (/login?code=<code>): those whose text
+// needs no parameter. IDENTITY_USERNAME_TAKEN and IDENTITY_SOURCE_CONFLICT
+// name a username or a source the page cannot carry, so a connector answers
+// them itself (ADR 0085 decision 5 asks it to retry another username).
+var SignInRefusals = []string{
+	messages.ErrorIdentityTicketInvalid,
+	messages.ErrorExternalIdentityInvalid,
+	messages.ErrorExternalIdentityTaken,
+	messages.ErrorIdentityNotProvisioned,
+	messages.ErrorUserDisabled,
+}
+
 // ErrNotLinked: no account is linked to the external identity.
 var ErrNotLinked = errors.New("no account is linked to the external identity")
 

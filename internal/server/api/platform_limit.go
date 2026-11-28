@@ -340,7 +340,7 @@ func (a *apiHandlers) platformGuard(routes chi.Routes) func(http.Handler) http.H
 				return
 			}
 			class, _ := classifyPlatformRoute(r.Method, pattern, path, owner)
-			if class.allows(limit.Access) || a.publicPackageRoute(r.Method, pattern, path) || a.publicModuleRoute(r.Method, pattern) {
+			if class.allows(limit.Access) || a.publicPackageRoute(r.Method, pattern, path) || a.signInModuleRoute(r.Method, pattern) {
 				next.ServeHTTP(w, r)
 				return
 			}

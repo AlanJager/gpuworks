@@ -315,9 +315,13 @@ type apiHandlers struct {
 	// /api/v1<pattern>", publicGets their GET routes by pattern relative to
 	// /api/v1 (a sign-in entry's start), and publicLimits their rate per
 	// client address (extension_public.go).
-	publicSpecs  map[string]RouteSpec
-	publicGets   map[string]RouteSpec
-	publicLimits *publicLimiter
+	publicSpecs map[string]RouteSpec
+	publicGets  map[string]RouteSpec
+	// signInRouteSet holds "METHOD /api/v1<pattern>" of the sign-in
+	// entries' starts and callbacks, the module routes a platform limit
+	// serves (checkSignIns).
+	signInRouteSet map[string]bool
+	publicLimits   *publicLimiter
 	// aiAsks and mcpCalls count each user's questions and MCP tool calls
 	// in flight (ai.go, mcp.go).
 	aiAsks, mcpCalls inFlightLimiter

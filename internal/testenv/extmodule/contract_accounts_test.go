@@ -166,7 +166,8 @@ func TestAModuleSignsABrowserInThroughTheCore(t *testing.T) {
 	e := identityEnv(t, m, nil)
 
 	status, _, body := get(t, http.DefaultClient, e.URL()+"/api/v1/auth/sign-in-options")
-	want := `{"local_password":"all","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}]}`
+	want := `{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],` +
+		`"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_INVALID","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}`
 	if status != http.StatusOK || strings.TrimSpace(body) != want {
 		t.Fatalf("options = %d %s, want %s", status, body, want)
 	}

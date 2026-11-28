@@ -1,11 +1,15 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -127,7 +131,7 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 	}
 	rec = serve(h, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) !=
-		`{"local_password":"all","entries":[{"source":"acme","label":"Acme","url":"/api/v1/auth/sign-in/start?source=acme"}]}` {
+		`{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_INVALID","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}` {
 		t.Fatalf("options = %d %s", rec.Code, rec.Body)
 	}
 	for _, path := range []string{"/api/v1/auth/sign-in-options", "/api/v1/auth/sign-in/start?source=acme", "/api/v1/auth/complete?ticket=x"} {
@@ -137,15 +141,34 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 	}
 	// Without extensions there are no entries and the password form is all.
 	rec = serve(Router(Deps{}), httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"all","entries":[]}` {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"all","password_form":"shown","entries":[],`+refusals+`}` {
 		t.Fatalf("community options = %d %s", rec.Code, rec.Body)
 	}
 	rec = serve(Router(Deps{}, auth.SessionPolicy{LocalPassword: auth.LocalPasswordLocalAdmin}),
 		httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","entries":[]}` {
-		t.Fatalf("options with local_password local_admin = %d %s", rec.Code, rec.Body)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","password_form":"shown","entries":[],`+refusals+`}` {
+		t.Fatalf("options with local_password local_admin and no source = %d %s", rec.Code, rec.Body)
+	}
+	// Only local administrators use a password and a source is offered: the
+	// server folds the form behind their link.
+	folded := Router(Deps{Extensions: ExtensionDeps{Features: gate, Accounts: fakeRedeemer{},
+		Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
+			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Community: true}}}},
+		SignIns: []SignInOption{{Source: "acme", Label: "Acme", Start: "/x/fake/start", Module: "fake"}}}},
+		auth.SessionPolicy{LocalPassword: auth.LocalPasswordLocalAdmin})
+	rec = serve(folded, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) !=
+		`{"local_password":"local_admin","password_form":"folded","entries":[{"source":"acme","label":"Acme","url":"/api/v1/auth/sign-in/start?source=acme"}],`+refusals+`}` {
+		t.Fatalf("options with local_admin and a source = %d %s", rec.Code, rec.Body)
+	}
+	var round dto.SignInOptions
+	if err := json.Unmarshal(rec.Body.Bytes(), &round); err != nil || round.PasswordForm != "folded" || len(round.RefusalCodes) != 7 {
+		t.Fatalf("round trip = %+v %v", round, err)
 	}
 }
+
+// refusals is the refusal_codes member of every sign-in options answer.
+const refusals = `"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_INVALID","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]`
 
 // A completion redeems the ticket for the source the browser started with,
 // under the handle made for that source and binding, and each refusal lands
@@ -202,5 +225,112 @@ func TestSignInCompletionAsksForTheStartedSourceAndNamesEachRefusal(t *testing.T
 	src.set(map[featuregate.Key]featuregate.Availability{"fake.things": {Access: featuregate.Locked}})
 	if got := complete(router(fakeRedeemer{user: &store.User{ID: 7, Username: "alice", Role: "user"}}), started); got != "/login?code=IDENTITY_SOURCE_UNAVAILABLE" {
 		t.Fatalf("a source locked since the ticket was issued = %q", got)
+	}
+}
+
+// While the platform is limited, a module's sign-in routes (its entry's start
+// and the callbacks it declared) are served, since they are how a browser
+// signs in; the module's other public routes and its signed-in routes follow
+// the limit like any route.
+func TestALimitedPlatformServesOnlyTheDeclaredSignInRoutes(t *testing.T) {
+	limiter := newSwitchLimiter(featuregate.Full)
+	gate := mustGate(t, nil)
+	h := Router(Deps{Extensions: ExtensionDeps{Features: gate, Accounts: fakeRedeemer{}, Platform: limiter,
+		Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
+			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Community: true},
+			{Method: http.MethodPost, Pattern: "/x/fake/callback", Access: AccessPublic, Community: true},
+			{Method: http.MethodPost, Pattern: "/x/fake/hook", Access: AccessPublic, Community: true},
+			{Method: http.MethodPost, Pattern: "/x/fake/settings", Access: AccessAdmin, Community: true},
+		}}},
+		SignIns: []SignInOption{{Source: "acme", Label: "Acme", Start: "/x/fake/start", Module: "fake",
+			Callbacks: []SignInRoute{{Method: http.MethodPost, Pattern: "/x/fake/callback"}}}}}})
+	for _, tc := range []struct {
+		name, method, path string
+		full, locked       int
+	}{
+		{"the core's sign-in start", http.MethodGet, "/api/v1/auth/sign-in/start?source=acme", http.StatusFound, http.StatusFound},
+		{"the entry's start", http.MethodGet, "/api/v1/x/fake/start", http.StatusOK, http.StatusOK},
+		{"the declared callback", http.MethodPost, "/api/v1/x/fake/callback", http.StatusOK, http.StatusOK},
+		{"a public route no entry declares", http.MethodPost, "/api/v1/x/fake/hook", http.StatusOK, http.StatusUnauthorized},
+		{"a signed-in route", http.MethodPost, "/api/v1/x/fake/settings", http.StatusUnauthorized, http.StatusUnauthorized},
+	} {
+		for _, state := range []struct {
+			access featuregate.Access
+			want   int
+		}{{featuregate.Full, tc.full}, {featuregate.Locked, tc.locked}, {featuregate.ReadOnly, tc.locked}} {
+			limiter.set(PlatformLimit{Access: state.access})
+			req := httptestRequest(tc.method, tc.path, "")
+			req.RemoteAddr = "198.51.100.20:1"
+			if rec := serve(h, req); rec.Code != state.want {
+				t.Errorf("%s under %s = %d %s, want %d", tc.name, state.access, rec.Code, rec.Body, state.want)
+			}
+		}
+	}
+	// A callback that is not one of the module's public routes is refused
+	// when the router is built.
+	got := routerPanic(Deps{Extensions: ExtensionDeps{Features: gate, Accounts: fakeRedeemer{},
+		Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
+			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Community: true},
+			{Method: http.MethodPost, Pattern: "/x/fake/settings", Access: AccessAdmin, Community: true},
+		}}},
+		SignIns: []SignInOption{{Source: "acme", Start: "/x/fake/start", Module: "fake",
+			Callbacks: []SignInRoute{{Method: http.MethodPost, Pattern: "/x/fake/settings"}}}}}})
+	if !strings.Contains(got, "is not one of its AccessPublic routes") {
+		t.Fatalf("a signed-in route named as a callback = %q", got)
+	}
+}
+
+// A public route never reads or renews a session: a browser that sends a
+// valid session cookie reaches the handler with no claims, and the answer
+// sets no cookie, while the same cookie on a signed-in route is read and
+// renewed.
+func TestAPublicRouteNeitherReadsNorRenewsTheSession(t *testing.T) {
+	gate := mustGate(t, nil)
+	rig := newTokenRig(t, func(d *Deps) {
+		d.Extensions = ExtensionDeps{Features: gate, Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
+			{Method: http.MethodPost, Pattern: "/x/fake/callback", Access: AccessPublic, Community: true},
+			{Method: http.MethodPost, Pattern: "/x/fake/mine", Access: AccessRead, Community: true},
+		}}}}
+	})
+	admin, _ := rig.st.VerifyUser("admin", "gpuworks-test-password-2026")
+	raw, _, err := rig.st.CreateManagementSession(admin, time.Hour, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		req.AddCookie(&http.Cookie{Name: managementCookie, Value: raw})
+		return serve(rig.h, req)
+	}
+	rec := call("/api/v1/x/fake/callback")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"claims":false`) || len(rec.Header().Values("Set-Cookie")) != 0 {
+		t.Fatalf("public route with a session cookie = %d %s, cookies %q", rec.Code, rec.Body, rec.Header().Values("Set-Cookie"))
+	}
+	rec = call("/api/v1/x/fake/mine")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"claims":true`) || len(rec.Header().Values("Set-Cookie")) != 1 {
+		t.Fatalf("signed-in route with the same cookie = %d %s, cookies %q", rec.Code, rec.Body, rec.Header().Values("Set-Cookie"))
+	}
+}
+
+// A completion is limited per client address like the public routes: a burst
+// of 30, then 429 with Retry-After; another address has its own bucket.
+func TestSignInCompletionsAreLimitedPerAddress(t *testing.T) {
+	h := Router(Deps{})
+	call := func(ip string) *httptest.ResponseRecorder {
+		req := httptestRequest(http.MethodGet, "/api/v1/auth/complete?ticket=x", "")
+		req.RemoteAddr = ip + ":1234"
+		return serve(h, req)
+	}
+	for i := 0; i < 30; i++ {
+		if rec := call("198.51.100.30"); rec.Code != http.StatusFound {
+			t.Fatalf("completion %d within the burst = %d", i+1, rec.Code)
+		}
+	}
+	rec := call("198.51.100.30")
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" || codeOfBody(rec) != "TOO_MANY_REQUESTS" {
+		t.Fatalf("completion past the burst = %d %q %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+	}
+	if rec := call("203.0.113.30"); rec.Code != http.StatusFound {
+		t.Fatalf("another address = %d", rec.Code)
 	}
 }

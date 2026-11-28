@@ -174,18 +174,20 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 `GET /api/v1/auth/sign-in-options` 不需登录，返回：
 
 ```json
-{"local_password":"all","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}]}
+{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_INVALID","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}
 ```
 
 | 字段 | 含义 |
 |---|---|
 | `local_password` | `server.yaml` 的 `auth.local_password`：`all`，或 `local_admin`（只有本地管理员用密码登录，见[配置](configuration.md)） |
+| `password_form` | 登录页怎样放密码表单：`shown`，或 `folded`（`local_password` 为 `local_admin` 且有可用的连接器时，表单折叠在「以本地管理员身份用密码登录」之后） |
 | `entries[].source` | 连接器的来源名 |
 | `entries[].label` | 按钮文字，由连接器给出，原样显示 |
 | `entries[].icon` | 连接器给出的图标名，原样返回；这是预留字段，控制台目前不显示它 |
 | `entries[].url` | 按钮链接，即 server 的登录起点 |
+| `refusal_codes` | 登录页对 `/login?code=<码>` 显示文字的码：下表兑换本身的拒绝，加上连接器的 `SignIn` 拒绝里不带参数的码（`EXTERNAL_IDENTITY_INVALID`、`EXTERNAL_IDENTITY_TAKEN`、`IDENTITY_NOT_PROVISIONED` 等）。不在其中的码不显示 |
 
-所属功能被锁定或隐藏的连接器不出现在 `entries` 里。登录页只按这份列表渲染；`local_password` 为 `local_admin` 且有可用的连接器时，密码表单折叠在「以本地管理员身份用密码登录」之后。
+所属功能被锁定或隐藏的连接器不出现在 `entries` 里。登录页只按这份答复渲染：放不放、折不折密码表单，显示哪个码，都由 server 决定。
 
 一次登录的经过：
 
@@ -202,7 +204,9 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `USER_DISABLED` | 账号已停用 |
 | `SERVICE_UNAVAILABLE` | server 读写数据库失败，没能兑换票据或建立会话；错误记在 server 日志里，重新开始登录即可 |
 
-整台服务端被限制时，这三条路由与连接器的公开路由照常可用：它们是登录。
+`/api/v1/auth/complete` 按客户端地址限流，规则同扩展的 `public` 路由（每个地址每分钟 60 次、突发 30），超出返回 `429 TOO_MANY_REQUESTS` 并带 `Retry-After`。
+
+整台服务端被限制时，这三条路由，以及各登录入口声明的起始路由与回调路由照常可用：它们是登录。模块的其他 `public` 路由与其他路由一样受限制。
 
 ### 修改密码
 
@@ -2518,7 +2522,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 另行构建的服务端可以在 `/api/v1/x/<名称>/` 下挂载自己的管理路由（`api.Deps.Extensions`）。社区版不挂载任何扩展路由，路由清单与没有扩展时完全相同。
 
 - **命名空间与冲突**：扩展名须符合 `[a-z][a-z0-9_]{1,31}`；路由（相对 `/api/v1`）须为 `/x/<名称>` 或以 `/x/<名称>/` 开头。核心不在 `/api/v1/x/` 下注册任何路由，所以扩展名可以与核心路径段同名（如 `nodes`），`/api/v1/nodes` 仍是核心路由。命名空间越界、同一方法与路径重复注册，`Router` 都会在启动时直接 panic。
-- **鉴权**：扩展路由与核心路由走同一套管理鉴权（含会话的来源检查与续期）。按声明分四档：`read`（任何已登录用户与平台令牌，读令牌只能 GET/HEAD/OPTIONS）、`admin`（另需管理员，否则 `403 ADMINISTRATOR_REQUIRED`）、`admin-session`（管理员且只接受登录会话，平台令牌返回 `403 PLATFORM_TOKEN_NOT_ALLOWED`）、`public`（不鉴权、不读会话，按客户端地址限流：每条路由每个地址每分钟 60 次、突发 30，超出返回 `429 TOO_MANY_REQUESTS` 并带 `Retry-After`；用于身份连接器的起始与回调路由，整台服务端被限制时照常可用）。
+- **鉴权**：扩展路由与核心路由走同一套管理鉴权（含会话的来源检查与续期）。按声明分四档：`read`（任何已登录用户与平台令牌，读令牌只能 GET/HEAD/OPTIONS）、`admin`（另需管理员，否则 `403 ADMINISTRATOR_REQUIRED`）、`admin-session`（管理员且只接受登录会话，平台令牌返回 `403 PLATFORM_TOKEN_NOT_ALLOWED`）、`public`（不鉴权、不读会话，按客户端地址限流：每条路由每个地址每分钟 60 次、突发 30，超出返回 `429 TOO_MANY_REQUESTS` 并带 `Retry-After`；用于身份连接器的起始与回调路由；整台服务端被限制时，只有登录入口声明为起始或回调的路由照常可用）。
 - **功能可用性**：每条扩展路由要么属于一个功能（feature），要么明确标为社区路由，二者必居其一。功能的可用性为 `full`、`read_only`、`locked` 或 `hidden`，在 server 端执行：`read_only` 时只放行读请求（以及声明为只读时可写的路由），写请求返回 `403 FEATURE_READ_ONLY`；`locked` 时返回 `403 FEATURE_UNAVAILABLE`；`hidden` 时返回 `404 FEATURE_UNAVAILABLE`；没有组件回答可用性时按不可用处理，返回 `FEATURE_PROVIDER_ABSENT`。错误的 `params.feature` 是功能名。
 - **整台服务端的可用性**：另行构建的服务端可以把整台服务端设为 `read_only` 或 `locked`。`read_only` 时读请求、`/v1/*` 和 `/api/v1/playground/v1/*` 照常，改动返回 `403 PLATFORM_READ_ONLY`；`locked` 时读请求照常，登录、健康检查、控制台清单、已接入机器的连接、插件包管理、服务端升级、诊断包、只收回权限的账号操作（停用账号、删除账号的外部身份链接；启用账号与新增链接仍按改动拒绝）以及设置该限制的扩展自己的路由也可用，改动和 `/v1/*` 返回 `403 PLATFORM_LOCKED`。`/api/v1` 下的请求先鉴权再拒绝，未登录的请求得到的仍是 401；`/v1/*` 的拒绝是网关的错误形状，码相同。安装和升级插件包按改动拒绝。受限时 `GET /api/v1/console/manifest` 带 `platform`（`access`、`message`，以及只给管理员的 `link`）；社区版从不受限，清单里没有这个字段。
 - **AI 助手与 MCP**：扩展的 GET 路由默认不对 AI 助手和 MCP 开放，只有显式标记的才会出现在可读路由列表里并能被读取。
