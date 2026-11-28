@@ -339,3 +339,35 @@ func TestConnectorAccountLogsNeverNameTheSubject(t *testing.T) {
 		t.Fatalf("a subject reached the log:\n%s", buf.String())
 	}
 }
+
+// A sign-in's outcome is a ticket, a sign-in refusal shown as it is with its
+// params, or SERVICE_UNAVAILABLE for any other error, including a profile the
+// connector built wrong; a refusal at the identity source names the label.
+func TestASignInOutcomeIsATicketOrARefusalThePageCanShow(t *testing.T) {
+	if out := OutcomeOf("t", nil); out.Ticket != "t" || out.Refusal != "" {
+		t.Fatalf("a ticket = %+v", out)
+	}
+	taken := messages.NewProductError(messages.ErrorIdentityUsernameTaken, "taken", map[string]any{"username": "alice"})
+	if out := OutcomeOf("", taken); out.Refusal != messages.ErrorIdentityUsernameTaken || out.Params["username"] != "alice" || out.Err != taken {
+		t.Fatalf("a taken username = %+v", out)
+	}
+	for _, err := range []error{
+		messages.NewProductError(messages.ErrorExternalIdentityInvalid, "bad profile", nil),
+		messages.NewProductError(messages.ErrorIdentitySourceConflict, "not yours", map[string]any{"source": "x"}),
+		errors.New("database is locked"),
+	} {
+		if out := OutcomeOf("", err); out.Refusal != messages.ErrorServiceUnavailable || out.Params != nil || out.Err != err {
+			t.Fatalf("%v = %+v, want SERVICE_UNAVAILABLE", err, out)
+		}
+	}
+	cause := errors.New("state does not match")
+	if out := Refused("acme", "Acme ID", cause); out.Refusal != messages.ErrorIdentitySignInFailed ||
+		out.Params["label"] != "Acme ID" || out.Params["source"] != "acme" || out.Err != cause {
+		t.Fatalf("refused = %+v", out)
+	}
+	for _, code := range []string{messages.ErrorIdentityNotProvisioned, messages.ErrorUserDisabled, messages.ErrorIdentityTicketInvalid} {
+		if out := OutcomeOf("", messages.NewProductError(code, code, nil)); out.Refusal != code {
+			t.Fatalf("%s = %+v", code, out)
+		}
+	}
+}

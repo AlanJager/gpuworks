@@ -72,12 +72,7 @@ func (f fakeRedeemer) RedeemSignInTicket(_, source, handle string) (*store.User,
 	return f.user, f.err
 }
 func (fakeRedeemer) BindingKey() []byte { return []byte("k") }
-
-// SignInRefusals are those of package accounts, so the wire tests below show
-// what a server answers.
-func (fakeRedeemer) SignInRefusals() []string {
-	return []string{"IDENTITY_TICKET_INVALID", "EXTERNAL_IDENTITY_TAKEN", "IDENTITY_NOT_PROVISIONED", "USER_DISABLED"}
-}
+func (fakeRedeemer) RefusalKey() []byte { return []byte("r") }
 
 // A sign-in entry must start at one of its module's public GET routes, and
 // entries need a redeemer.
@@ -132,12 +127,12 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 		t.Fatalf("binding cookie = %+v", cookie)
 	}
 	rec = serve(h, httptestRequest(http.MethodGet, "/api/v1/auth/complete?ticket=x", ""))
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login?code=IDENTITY_TICKET_INVALID" {
-		t.Fatalf("completion without a binding = %d %q", rec.Code, rec.Header().Get("Location"))
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login" || refusalCookie(rec) == nil {
+		t.Fatalf("completion without a binding = %d %q, cookies %q", rec.Code, rec.Header().Get("Location"), rec.Header().Values("Set-Cookie"))
 	}
 	rec = serve(h, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) !=
-		`{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}` {
+		`{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme","url":"/api/v1/auth/sign-in/start?source=acme"}]}` {
 		t.Fatalf("options = %d %s", rec.Code, rec.Body)
 	}
 	for _, path := range []string{"/api/v1/auth/sign-in-options", "/api/v1/auth/sign-in/start?source=acme", "/api/v1/auth/complete?ticket=x"} {
@@ -148,12 +143,12 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 	// Without extensions there are no entries, the password form is all, and
 	// only the completion's own refusals are listed.
 	rec = serve(Router(Deps{}), httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"all","password_form":"shown","entries":[],`+coreRefusals+`}` {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"all","password_form":"shown","entries":[]}` {
 		t.Fatalf("community options = %d %s", rec.Code, rec.Body)
 	}
 	rec = serve(Router(Deps{}, auth.SessionPolicy{LocalPassword: auth.LocalPasswordLocalAdmin}),
 		httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","password_form":"shown","entries":[],`+coreRefusals+`}` {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","password_form":"shown","entries":[]}` {
 		t.Fatalf("options with local_password local_admin and no source = %d %s", rec.Code, rec.Body)
 	}
 	// Only local administrators use a password and a source is offered: the
@@ -165,22 +160,33 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 		auth.SessionPolicy{LocalPassword: auth.LocalPasswordLocalAdmin})
 	rec = serve(folded, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) !=
-		`{"local_password":"local_admin","password_form":"folded","entries":[{"source":"acme","label":"Acme","url":"/api/v1/auth/sign-in/start?source=acme"}],`+refusals+`}` {
+		`{"local_password":"local_admin","password_form":"folded","entries":[{"source":"acme","label":"Acme","url":"/api/v1/auth/sign-in/start?source=acme"}]}` {
 		t.Fatalf("options with local_admin and a source = %d %s", rec.Code, rec.Body)
 	}
 	var round dto.SignInOptions
-	if err := json.Unmarshal(rec.Body.Bytes(), &round); err != nil || round.PasswordForm != "folded" || strings.Join(round.RefusalCodes, ",") != "IDENTITY_TICKET_INVALID,IDENTITY_SOURCE_UNAVAILABLE,USER_DISABLED,SERVICE_UNAVAILABLE,EXTERNAL_IDENTITY_TAKEN,IDENTITY_NOT_PROVISIONED" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &round); err != nil || round.PasswordForm != "folded" || round.Refusal != nil || len(round.Entries) != 1 {
 		t.Fatalf("round trip = %+v %v", round, err)
+	}
+	// local_password all with a source keeps the form shown.
+	shown := Router(Deps{Extensions: ExtensionDeps{Features: gate, Accounts: fakeRedeemer{},
+		Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
+			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Community: true}}}},
+		SignIns: []SignInOption{{Source: "acme", Label: "Acme", Start: "/x/fake/start", Module: "fake"}}}},
+		auth.SessionPolicy{LocalPassword: auth.LocalPasswordAll})
+	if rec := serve(shown, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", "")); !strings.Contains(rec.Body.String(), `"password_form":"shown"`) {
+		t.Fatalf("options with all and a source = %s", rec.Body)
 	}
 }
 
-// coreRefusals is the refusal_codes member of a server without sign-in
-// entries: only the completion's own refusals.
-const coreRefusals = `"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE"]`
-
-// refusals is the refusal_codes member of a server with sign-in entries: the
-// completion's refusals, then the connectors' sign-in refusals.
-const refusals = `"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]`
+// refusalCookie is the refusal cookie a response sets, or nil.
+func refusalCookie(rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == signInRefusalCookie && c.MaxAge > 0 {
+			return c
+		}
+	}
+	return nil
+}
 
 // A completion redeems the ticket for the source the browser started with,
 // under the handle made for that source and binding, and each refusal lands
@@ -197,6 +203,8 @@ func TestSignInCompletionAsksForTheStartedSourceAndNamesEachRefusal(t *testing.T
 				{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Feature: "fake.things"}}}},
 			SignIns: []SignInOption{{Source: "acme", Label: "Acme", Start: "/x/fake/start", Module: "fake"}}}})
 	}
+	// complete answers where the completion sent the browser and, on the
+	// sign-in page, the refusal it shows: "/login CODE".
 	complete := func(h http.Handler, cookie string) string {
 		req := httptestRequest(http.MethodGet, "/api/v1/auth/complete?ticket=t", "")
 		req.AddCookie(&http.Cookie{Name: signInBindingCookie, Value: cookie})
@@ -204,7 +212,17 @@ func TestSignInCompletionAsksForTheStartedSourceAndNamesEachRefusal(t *testing.T
 		if rec.Code != http.StatusFound {
 			t.Fatalf("completion = %d %s", rec.Code, rec.Body)
 		}
-		return rec.Header().Get("Location")
+		loc := rec.Header().Get("Location")
+		if c := refusalCookie(rec); c != nil {
+			opts := httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", "")
+			opts.AddCookie(c)
+			var o dto.SignInOptions
+			if err := json.Unmarshal(serve(h, opts).Body.Bytes(), &o); err != nil || o.Refusal == nil {
+				t.Fatalf("the refusal cookie of %q reads as %+v %v", loc, o, err)
+			}
+			loc += " " + o.Refusal.Code
+		}
+		return loc
 	}
 
 	var source, handle string
@@ -215,33 +233,33 @@ func TestSignInCompletionAsksForTheStartedSourceAndNamesEachRefusal(t *testing.T
 	if !strings.HasPrefix(started, "acme.") {
 		t.Fatalf("binding cookie = %q, want it to name the source", started)
 	}
-	if got := complete(h, started); got != "/login?code=IDENTITY_TICKET_INVALID" || source != "acme" || handle != sent {
+	if got := complete(h, started); got != "/login IDENTITY_TICKET_INVALID" || source != "acme" || handle != sent {
 		t.Fatalf("completion asked for %q %q (handle sent %q), landed on %q", source, handle, sent, got)
 	}
 	// The same binding under another source's name: a source nobody offers
 	// is refused before any redemption, and its handle differs anyway.
 	_, binding, _ := strings.Cut(started, ".")
 	source = ""
-	if got := complete(h, "beta."+binding); got != "/login?code=IDENTITY_SOURCE_UNAVAILABLE" || source != "" {
+	if got := complete(h, "beta."+binding); got != "/login IDENTITY_SOURCE_UNAVAILABLE" || source != "" {
 		t.Fatalf("a binding renamed to beta = %q, redeemer asked for %q", got, source)
 	}
 	ah := &apiHandlers{d: Deps{Extensions: ExtensionDeps{Accounts: fakeRedeemer{}}}}
 	if ah.signInHandle("acme", binding) != sent || ah.signInHandle("beta", binding) == sent {
 		t.Fatal("the handle is not the source's and the binding's")
 	}
-	if got := complete(h, binding); got != "/login?code=IDENTITY_TICKET_INVALID" {
+	if got := complete(h, binding); got != "/login IDENTITY_TICKET_INVALID" {
 		t.Fatalf("a binding without a source = %q", got)
 	}
 
-	if got := complete(router(fakeRedeemer{err: store.ErrUserDisabled}), started); got != "/login?code=USER_DISABLED" {
+	if got := complete(router(fakeRedeemer{err: store.ErrUserDisabled}), started); got != "/login USER_DISABLED" {
 		t.Fatalf("a disabled account = %q", got)
 	}
-	if got := complete(router(fakeRedeemer{err: errors.New("database is locked")}), started); got != "/login?code=SERVICE_UNAVAILABLE" {
+	if got := complete(router(fakeRedeemer{err: errors.New("database is locked")}), started); got != "/login SERVICE_UNAVAILABLE" {
 		t.Fatalf("a store failure = %q", got)
 	}
 	src.set(map[featuregate.Key]featuregate.Availability{"fake.things": {Access: featuregate.Locked}})
 	source = ""
-	if got := complete(router(fakeRedeemer{user: &store.User{ID: 7, Username: "alice", Role: "user"}, source: &source, handle: &handle}), started); got != "/login?code=IDENTITY_SOURCE_UNAVAILABLE" || source != "" {
+	if got := complete(router(fakeRedeemer{user: &store.User{ID: 7, Username: "alice", Role: "user"}, source: &source, handle: &handle}), started); got != "/login IDENTITY_SOURCE_UNAVAILABLE" || source != "" {
 		t.Fatalf("a source locked since the ticket was issued = %q, redeemer asked for %q", got, source)
 	}
 }

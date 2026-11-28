@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -37,20 +36,11 @@ func TestAccountStoreErrorsBecomeProductCodes(t *testing.T) {
 	}
 }
 
-// The sign-in page's codes include every refusal a connector's sign-in passes
-// on that it can show, since the redeemer names them from package accounts,
-// and leave out the ones a connector answers itself: a refusal that names a
-// username or source, and a profile the connector built wrong.
-func TestTheRedeemerNamesTheConnectorsSignInRefusals(t *testing.T) {
-	got := signInRedeemer{}.SignInRefusals()
-	for _, want := range []string{messages.ErrorIdentityNotProvisioned, messages.ErrorExternalIdentityTaken, messages.ErrorUserDisabled} {
-		if !slices.Contains(got, want) {
-			t.Fatalf("sign-in refusals %v lack %s", got, want)
-		}
-	}
-	for _, kept := range []string{messages.ErrorExternalIdentityInvalid, messages.ErrorIdentityUsernameTaken, messages.ErrorIdentitySourceConflict} {
-		if slices.Contains(got, kept) {
-			t.Fatalf("sign-in refusals %v list %s, which the connector answers itself", got, kept)
-		}
+// The redeemer's two keys are its own and differ: a refusal cookie is not
+// signed with the key the binding handles are made with.
+func TestTheRedeemerKeysAreDistinct(t *testing.T) {
+	r := signInRedeemer{key: []byte("binding"), refusal: []byte("refusal")}
+	if string(r.BindingKey()) == string(r.RefusalKey()) {
+		t.Fatal("the binding key signs refusals too")
 	}
 }

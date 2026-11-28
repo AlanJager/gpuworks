@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -47,13 +46,13 @@ type SignInRoute struct {
 	Pattern string
 }
 
-// SignInRedeemer redeems a sign-in ticket for its account, answers the key
-// that derives browser-binding handles, and names the codes a connector's
-// sign-in refusal can carry that the sign-in page may show.
+// SignInRedeemer redeems a sign-in ticket for its account, and answers the
+// keys that derive browser-binding handles and sign refusal cookies, both
+// derived from the master key so every member of a cluster has the same.
 type SignInRedeemer interface {
 	RedeemSignInTicket(ticket, source, handle string) (*store.User, error)
 	BindingKey() []byte
-	SignInRefusals() []string
+	RefusalKey() []byte
 }
 
 const (
@@ -62,8 +61,8 @@ const (
 	signInBindingCookie = "gpuworks_sign_in"
 	signInBindingPath   = "/api/v1/auth"
 	signInBindingTTL    = 10 * time.Minute
-	// signInFailurePath is the console page a refused redemption lands on,
-	// with ?code=<CODE>; the sign-in page shows the code's text.
+	// signInFailurePath is the console page a refused sign-in lands on; the
+	// refusal travels in the refusal cookie, never in the URL.
 	signInFailurePath = "/login"
 )
 
@@ -101,32 +100,16 @@ func (a *apiHandlers) signInEntry(source string) (SignInOption, bool) {
 	return SignInOption{}, false
 }
 
-// signInRefusalCodes are the codes the sign-in page shows for
-// /login?code=<code>: the completion's own refusals, then the sign-in
-// refusals a connector passes on (SignInRedeemer.SignInRefusals), each once.
-func (a *apiHandlers) signInRefusalCodes() []string {
-	out := []string{messages.ErrorIdentityTicketInvalid, messages.ErrorIdentitySourceUnavailable, messages.ErrorUserDisabled, messages.ErrorServiceUnavailable}
-	if a.d.Extensions.Accounts == nil {
-		return out
-	}
-	for _, c := range a.d.Extensions.Accounts.SignInRefusals() {
-		if !slices.Contains(out, c) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 // Password form presentations of the sign-in options.
 const (
 	passwordFormShown  = "shown"
 	passwordFormFolded = "folded"
 )
 
-func (a *apiHandlers) signInOptions(w http.ResponseWriter, _ *http.Request) {
+func (a *apiHandlers) signInOptions(w http.ResponseWriter, r *http.Request) {
 	local := a.sessionPolicy.Normalized().LocalPassword
 	out := dto.SignInOptions{LocalPassword: local, PasswordForm: passwordFormShown, Entries: []dto.SignInEntry{},
-		RefusalCodes: a.signInRefusalCodes()}
+		Refusal: a.signInRefusal(r)}
 	for _, o := range a.d.Extensions.SignIns {
 		if !a.signInAvailable(o) {
 			continue
@@ -160,6 +143,8 @@ func (a *apiHandlers) signInStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	binding := hex.EncodeToString(raw[:])
+	// A new sign-in starts with no refusal of an earlier one on the page.
+	a.clearSignInRefusal(w, r)
 	http.SetCookie(w, &http.Cookie{Name: signInBindingCookie, Value: o.Source + "." + binding, Path: signInBindingPath, HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, Secure: a.managementCookieSecure(r), MaxAge: int(signInBindingTTL / time.Second),
 		Expires: time.Now().UTC().Add(signInBindingTTL)})
@@ -184,7 +169,7 @@ func (a *apiHandlers) signInHandle(source, binding string) string {
 // because the return from the identity source is a cross-site top-level GET
 // (ADR 0085 decision 3). The ticket must have been issued for the source the
 // browser started with. It answers by redirect, to the console on success and
-// to the sign-in page with ?code=<CODE> otherwise.
+// otherwise to the sign-in page, with the refusal in the refusal cookie.
 func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// The binding is spent whatever happens next.
@@ -192,7 +177,7 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode, Secure: a.managementCookieSecure(r), MaxAge: -1, Expires: time.Unix(0, 0)})
 	fail := func(code string) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
-		http.Redirect(w, r, signInFailurePath+"?code="+url.QueryEscape(code), http.StatusFound)
+		a.refuseSignIn(w, r, code, nil)
 	}
 	// A server with no sign-in entry has no Accounts; nothing can complete.
 	cookie, err := r.Cookie(signInBindingCookie)
@@ -231,6 +216,7 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setManagementCookie(w, r, credential, session.AbsoluteExpiresAt)
+	a.clearSignInRefusal(w, r)
 	a.usageCounters().Inc(usagereport.KindLogin, "ok")
 	http.Redirect(w, r, "/", http.StatusFound)
 }

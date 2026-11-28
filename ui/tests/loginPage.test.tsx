@@ -34,9 +34,9 @@ const { DEFAULT_LOGO, resetBrandingForTest } = await import("../src/branding.tsx
 const originalPrefetch = apiModule.api.prefetchUpdates;
 const originalBranding = apiModule.api.branding;
 const originalSignInOptions = apiModule.api.signInOptions;
-const refusal_codes = ["IDENTITY_TICKET_INVALID", "IDENTITY_SOURCE_UNAVAILABLE", "USER_DISABLED", "SERVICE_UNAVAILABLE", "EXTERNAL_IDENTITY_TAKEN", "IDENTITY_NOT_PROVISIONED"];
-const options = (local_password: "all" | "local_admin", password_form: "shown" | "folded", entries: { source: string; label: string; url: string }[]) =>
-  ({ local_password, password_form, entries, refusal_codes });
+type Refusal = { code: string; params?: Record<string, unknown>; message: string };
+const options = (local_password: "all" | "local_admin", password_form: "shown" | "folded", entries: { source: string; label: string; url: string }[], refusal?: Refusal) =>
+  ({ local_password, password_form, entries, ...(refusal ? { refusal } : {}) });
 const passwordOnly = async () => options("all", "shown", []);
 apiModule.api.signInOptions = passwordOnly;
 const originalFetch = globalThis.fetch;
@@ -265,38 +265,35 @@ test("local administrators keep the password form when no identity source is off
   assert.equal(screen.queryByRole("button", { name: "Sign in with a password as a local administrator" }), null);
 });
 
-test("a refused sign-in comes back with its code, and only the codes the server lists are shown", async () => {
+test("a refused sign-in shows the refusal the server reads back, with its params", async () => {
   apiModule.api.prefetchUpdates = async () => {};
-  window.history.replaceState(null, "", "/login?code=IDENTITY_TICKET_INVALID");
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme],
+    { code: "IDENTITY_USERNAME_TAKEN", params: { username: "alice" }, message: "another account already has this username" });
   const view = render(page());
   const alert = await screen.findByRole("alert");
-  assert.ok(alert.textContent?.includes(locale("common").apiError.IDENTITY_TICKET_INVALID));
+  assert.equal(alert.textContent, "Another account already has the username alice.");
   view.unmount();
 
-  window.history.replaceState(null, "", "/login?code=SERVICE_UNAVAILABLE");
-  const fault = render(page());
-  assert.ok((await screen.findByRole("alert")).textContent?.includes(locale("common").apiError.SERVICE_UNAVAILABLE));
-  fault.unmount();
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme],
+    { code: "IDENTITY_SIGN_IN_FAILED", params: { source: "acme", label: "Acme ID" }, message: "the identity source did not confirm this sign-in" });
+  const failed = render(page());
+  assert.equal((await screen.findByRole("alert")).textContent, "Acme ID did not confirm this sign-in. Try again, or sign in another way.");
+  failed.unmount();
 
-  window.history.replaceState(null, "", "/login?code=SOMETHING_ELSE");
-  render(page());
-  assert.ok(await screen.findByLabelText("Password"));
-  assert.ok(screen.queryByRole("alert") === null, "a code the server does not list is not shown");
-});
-
-test("the page shows a returned code only when the server lists it", async () => {
-  apiModule.api.prefetchUpdates = async () => {};
-  window.history.replaceState(null, "", "/login?code=IDENTITY_NOT_PROVISIONED");
+  // No refusal from the server: nothing is shown.
   apiModule.api.signInOptions = async () => options("all", "shown", [acme]);
-  const view = render(page());
-  assert.ok((await screen.findByRole("alert")).textContent?.includes(locale("common").apiError.IDENTITY_NOT_PROVISIONED), "a listed code is shown");
-  view.unmount();
-
-  // A code the page has text for but the server does not list is not shown.
-  window.history.replaceState(null, "", "/login?code=IDENTITY_USERNAME_TAKEN");
   render(page());
   assert.ok(await screen.findByRole("link", { name: "Acme ID" }), "the entry renders");
-  assert.ok(screen.queryByRole("alert") === null, "a code outside refusal_codes is not shown");
+  assert.ok(screen.queryByRole("alert") === null, "no refusal, no alert");
+});
+
+test("a code in the address bar shows nothing: only the server says what was refused", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  window.history.replaceState(null, "", "/login?code=USER_DISABLED");
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme]);
+  render(page());
+  assert.ok(await screen.findByRole("link", { name: "Acme ID" }), "the entry renders");
+  assert.ok(screen.queryByRole("alert") === null, "a code in the URL is not shown");
 });
 
 test("the password form follows the server: folded, or shown", async () => {

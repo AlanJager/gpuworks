@@ -3,6 +3,7 @@ import { Alert, Button, Form, Input, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
+import { productMessageText } from "../apiError";
 import type { SignInOptions } from "../api";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 import ForgotPasswordHint from "../components/ForgotPasswordHint";
@@ -44,12 +45,6 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-// The code a sign-in through an identity source sent the browser back with
-// (/login?code=<code>); the page shows it only if the server lists it.
-function codeFromLocation(): string {
-  return new URLSearchParams(window.location.search).get("code") ?? "";
-}
-
 /**
  * The password form and the identity sources the server offers, as
  * GET /api/v1/auth/sign-in-options says. Until it answers, or if it fails,
@@ -57,9 +52,9 @@ function codeFromLocation(): string {
  */
 function SignInMethods({ onLogin }: { onLogin: () => void }) {
   const { t } = useTranslation("auth");
+  const { t: tCommon } = useTranslation("common");
   const [options, setOptions] = useState<SignInOptions | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [code] = useState(codeFromLocation);
   useEffect(() => {
     let alive = true;
     api.signInOptions().then((o) => { if (alive) setOptions(o); }).catch(() => {});
@@ -67,13 +62,15 @@ function SignInMethods({ onLogin }: { onLogin: () => void }) {
   }, []);
 
   const entries = options?.entries ?? [];
-  const refusal = code !== "" && (options?.refusal_codes ?? []).includes(code) ? code : "";
+  // The refusal of this browser's last sign-in through an identity source,
+  // as the server reads it from its cookie; the address bar plays no part.
+  const refusal = options?.refusal;
   // The server folds the form when only local administrators use a password;
   // it stays one click away, since they must always be able to sign in.
   const passwordFolded = options?.password_form === "folded" && !showPassword;
   return (
     <>
-      {refusal && <p role="alert" className="mb-3 text-body text-fg-danger">{t(`apiError.${refusal}`, { ns: "common" })}</p>}
+      {refusal && <p role="alert" className="mb-3 text-body text-fg-danger">{productMessageText(tCommon, refusal)}</p>}
       {passwordFolded ? null : <LoginForm onLogin={onLogin} />}
       {entries.length > 0 && (
         <nav aria-label={t("signInWithOthers")} className="mt-4 flex flex-col gap-2">

@@ -49,6 +49,10 @@ type extensionSet struct {
 	// the sign-in entries they offer (extension_accounts.go).
 	accounts *accounts.Registry
 	signIns  []api.SignInOption
+	// finish is the API's sign-in finisher, set when the router is built
+	// (api.ExtensionDeps.Finish); Host.CompleteSignIn and RefuseSignIn use
+	// it while serving requests.
+	finish api.SignInFinisher
 }
 
 // holdPassFloor is the least time between two passes of the scheduling
@@ -123,13 +127,18 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		return err
 	}
 	deps.Extensions.Dynamic = set.routes
-	if len(set.signIns) > 0 {
+	if len(set.signIns) > 0 || set.accounts.Declared() {
 		binding, err := hkdf.Key(sha256.New, []byte(master), nil, "gpuworks sign-in binding", 32)
 		if err != nil {
 			return err
 		}
+		refusal, err := hkdf.Key(sha256.New, []byte(master), nil, "gpuworks sign-in refusal", 32)
+		if err != nil {
+			return err
+		}
 		deps.Extensions.SignIns = set.signIns
-		deps.Extensions.Accounts = signInRedeemer{st: a.store, key: binding}
+		deps.Extensions.Accounts = signInRedeemer{st: a.store, key: binding, refusal: refusal}
+		deps.Extensions.Finish = &set.finish
 	}
 	a.ext = set
 	return nil
@@ -159,11 +168,13 @@ func moduleService(a *App, name string, svc Service) func(context.Context) {
 }
 
 // signInRedeemer is the API's view of the sign-in tickets: the store's
-// redemption, and the key the browser-binding handles are derived with (from
-// the master key, so every member of a cluster derives the same).
+// redemption, and the keys the browser-binding handles and the refusal
+// cookies are made with (from the master key, so every member of a cluster
+// derives the same, each for its own purpose).
 type signInRedeemer struct {
-	st  *store.Store
-	key []byte
+	st      *store.Store
+	key     []byte
+	refusal []byte
 }
 
 func (r signInRedeemer) RedeemSignInTicket(ticket, source, handle string) (*store.User, error) {
@@ -172,4 +183,4 @@ func (r signInRedeemer) RedeemSignInTicket(ticket, source, handle string) (*stor
 
 func (r signInRedeemer) BindingKey() []byte { return r.key }
 
-func (signInRedeemer) SignInRefusals() []string { return accounts.SignInRefusals }
+func (r signInRedeemer) RefusalKey() []byte { return r.refusal }

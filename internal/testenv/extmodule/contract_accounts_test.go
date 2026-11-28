@@ -2,6 +2,7 @@ package extmodule
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -91,24 +92,26 @@ func (r fakeIdentityRoutes) Routes(mt api.Mounter) {
 		q := req.URL.Query()
 		handle := q.Get("handle")
 		r.m.lastHandle.Store(&handle)
-		ticket, err := r.m.accounts.SignIn(r.m.sources[0], q.Get("subject"),
-			accounts.Profile{Username: q.Get("username")}, handle)
+		if q.Get("refuse") != "" {
+			// The identity source said no: the connector refuses through
+			// the core.
+			r.m.host.RefuseSignIn(w, req, r.m.sources[0], errors.New("the identity source refused"))
+			return
+		}
+		profile := accounts.Profile{Username: q.Get("username")}
+		if q.Get("hold") == "" {
+			r.m.host.CompleteSignIn(w, req, r.m.sources[0], q.Get("subject"), profile, handle)
+			return
+		}
+		// Held: keep the ticket URL for the test to carry elsewhere.
+		ticket, err := r.m.accounts.SignIn(r.m.sources[0], q.Get("subject"), profile, handle)
 		if err != nil {
-			var pe *messages.ProductError
-			if errors.As(err, &pe) {
-				http.Error(w, pe.Code(), http.StatusForbidden)
-				return
-			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
 		target := "/api/v1/auth/complete?ticket=" + url.QueryEscape(ticket)
 		r.m.lastURL.Store(&target)
-		if q.Get("hold") != "" {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		http.Redirect(w, req, target, http.StatusFound)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 }
 
@@ -126,6 +129,30 @@ func browser(t *testing.T) *http.Client {
 		}
 		return nil
 	}}
+}
+
+// refusalOf is the refusal the sign-in page shows c now, read from the sign-in
+// options as the page reads it; "" for none.
+func refusalOf(t *testing.T, e *testenv.Env, c *http.Client) (code string, params map[string]any) {
+	t.Helper()
+	resp, err := c.Get(e.URL() + "/api/v1/auth/sign-in-options")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var o struct {
+		Refusal *struct {
+			Code   string         `json:"code"`
+			Params map[string]any `json:"params"`
+		} `json:"refusal"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&o); err != nil {
+		t.Fatal(err)
+	}
+	if o.Refusal == nil {
+		return "", nil
+	}
+	return o.Refusal.Code, o.Refusal.Params
 }
 
 // get answers the status, the Location and the body of a GET.
@@ -166,8 +193,7 @@ func TestAModuleSignsABrowserInThroughTheCore(t *testing.T) {
 	e := identityEnv(t, m, nil)
 
 	status, _, body := get(t, http.DefaultClient, e.URL()+"/api/v1/auth/sign-in-options")
-	want := `{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],` +
-		`"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}`
+	want := `{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}]}`
 	if status != http.StatusOK || strings.TrimSpace(body) != want {
 		t.Fatalf("options = %d %s, want %s", status, body, want)
 	}
@@ -239,8 +265,11 @@ func TestATicketOnlyCompletesInTheBrowserThatStartedIt(t *testing.T) {
 
 	victim := browser(t)
 	status, location, _ := get(t, victim, e.URL()+ticketURL)
-	if status != http.StatusFound || location != "/login?code="+messages.ErrorIdentityTicketInvalid {
+	if status != http.StatusFound || location != "/login" {
 		t.Fatalf("victim without a binding = %d %q", status, location)
+	}
+	if code, _ := refusalOf(t, e, victim); code != messages.ErrorIdentityTicketInvalid {
+		t.Fatalf("victim's sign-in page shows %q", code)
 	}
 	if signedIn(t, e, victim) {
 		t.Fatal("the victim was signed in to the attacker's account")
@@ -268,8 +297,11 @@ func TestATicketOnlyCompletesInTheBrowserThatStartedIt(t *testing.T) {
 		t.Fatalf("victim's own start = %d", status)
 	}
 	status, location, _ = get(t, victim, e.URL()+ticketURL)
-	if status != http.StatusFound || location != "/login?code="+messages.ErrorIdentityTicketInvalid {
+	if status != http.StatusFound || location != "/login" {
 		t.Fatalf("victim with another binding = %d %q", status, location)
+	}
+	if code, _ := refusalOf(t, e, victim); code != messages.ErrorIdentityTicketInvalid {
+		t.Fatalf("victim's sign-in page shows %q", code)
 	}
 	if signedIn(t, e, victim) {
 		t.Fatal("the victim was signed in to the attacker's account")
@@ -375,11 +407,17 @@ func TestIdentitySourcesAreExclusiveAndProvisioningIsTheSites(t *testing.T) {
 			q.Set("username", "stranger")
 			req.URL.RawQuery = q.Encode()
 		}
+		if req.URL.Path == "/login" {
+			return http.ErrUseLastResponse
+		}
 		return nil
 	}
-	status, _, body := get(t, c, e.URL()+"/api/v1/auth/sign-in/start?source=acme")
-	if status != http.StatusForbidden || strings.TrimSpace(body) != messages.ErrorIdentityNotProvisioned {
-		t.Fatalf("an unlinked sign-in under provision: existing = %d %s", status, body)
+	status, location, _ := get(t, c, e.URL()+"/api/v1/auth/sign-in/start?source=acme")
+	if status != http.StatusFound || location != "/login" {
+		t.Fatalf("an unlinked sign-in under provision: existing = %d %q", status, location)
+	}
+	if code, _ := refusalOf(t, e, c); code != messages.ErrorIdentityNotProvisioned {
+		t.Fatalf("the sign-in page shows %q under provision: existing", code)
 	}
 	if _, _, err := e.Store().LinkedAccount("acme", "stranger"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("an account was created: %v", err)
@@ -426,8 +464,11 @@ func TestATicketOfAnotherSourceDoesNotCompleteASignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, location, _ := get(t, victim, e.URL()+"/api/v1/auth/complete?ticket="+url.QueryEscape(ticket))
-	if status != http.StatusFound || location != "/login?code="+messages.ErrorIdentityTicketInvalid {
+	if status != http.StatusFound || location != "/login" {
 		t.Fatalf("another source's ticket = %d %q", status, location)
+	}
+	if code, _ := refusalOf(t, e, victim); code != messages.ErrorIdentityTicketInvalid {
+		t.Fatalf("the sign-in page shows %q", code)
 	}
 	if signedIn(t, e, victim) {
 		t.Fatal("the browser was signed in through a source it did not start with")
@@ -445,8 +486,11 @@ func TestACompletionRefusesAWithdrawnSourceAndADisabledAccount(t *testing.T) {
 	heldSignIn(t, e, c, "fakeid", "acme", "corp:5", "frank")
 	m.provide.Store(uint32(featuregate.Locked))
 	status, location, _ := get(t, c, e.URL()+*m.lastURL.Load())
-	if status != http.StatusFound || location != "/login?code="+messages.ErrorIdentitySourceUnavailable {
+	if status != http.StatusFound || location != "/login" {
 		t.Fatalf("completion after the feature was locked = %d %q", status, location)
+	}
+	if code, _ := refusalOf(t, e, c); code != messages.ErrorIdentitySourceUnavailable {
+		t.Fatalf("the sign-in page shows %q after the feature was locked", code)
 	}
 	if signedIn(t, e, c) {
 		t.Fatal("a withdrawn source opened a session")
@@ -467,8 +511,11 @@ func TestACompletionRefusesAWithdrawnSourceAndADisabledAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, location, _ = get(t, c, e.URL()+*m.lastURL.Load())
-	if status != http.StatusFound || location != "/login?code="+messages.ErrorUserDisabled {
+	if status != http.StatusFound || location != "/login" {
 		t.Fatalf("completion for a disabled account = %d %q", status, location)
+	}
+	if code, _ := refusalOf(t, e, c); code != messages.ErrorUserDisabled {
+		t.Fatalf("the sign-in page shows %q for a disabled account", code)
 	}
 	if signedIn(t, e, c) {
 		t.Fatal("a disabled account opened a session")
@@ -499,5 +546,51 @@ func TestATakenUsernameIsRefusedWithTheName(t *testing.T) {
 	}
 	if _, _, err := e.Store().LinkedAccount("acme", "corp:8"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a refused account left a link: %v", err)
+	}
+}
+
+// A connector's callback ends in CompleteSignIn or RefuseSignIn, and the
+// sign-in page shows what it refused with: a taken username names it, and a
+// refusal at the identity source names the entry's label.
+func TestTheSignInPageShowsAConnectorsRefusalWithItsParams(t *testing.T) {
+	m := newFakeIdentity("fakeid")
+	e := identityEnv(t, m, nil)
+	via := func(set func(q url.Values)) *http.Client {
+		c := browser(t)
+		c.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
+			if strings.HasSuffix(req.URL.Path, "/x/fakeid/start") {
+				q := req.URL.Query()
+				set(q)
+				req.URL.RawQuery = q.Encode()
+			}
+			if req.URL.Path == "/" || req.URL.Path == "/login" {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		}
+		return c
+	}
+	c := via(func(q url.Values) { q.Set("subject", "corp:8"); q.Set("username", "admin") })
+	if status, location, _ := get(t, c, e.URL()+"/api/v1/auth/sign-in/start?source=acme"); status != http.StatusFound || location != "/login" {
+		t.Fatalf("a taken username = %d %q", status, location)
+	}
+	if code, params := refusalOf(t, e, c); code != messages.ErrorIdentityUsernameTaken || params["username"] != "admin" {
+		t.Fatalf("the sign-in page shows %q %v for a taken username", code, params)
+	}
+
+	c = via(func(q url.Values) { q.Set("refuse", "1") })
+	if status, location, _ := get(t, c, e.URL()+"/api/v1/auth/sign-in/start?source=acme"); status != http.StatusFound || location != "/login" {
+		t.Fatalf("a refusal at the identity source = %d %q", status, location)
+	}
+	if code, params := refusalOf(t, e, c); code != messages.ErrorIdentitySignInFailed || params["label"] != "Acme ID" || params["source"] != "acme" {
+		t.Fatalf("the sign-in page shows %q %v for a refusal at the identity source", code, params)
+	}
+	// A new sign-in clears it.
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if status, _, _ := get(t, c, e.URL()+"/api/v1/auth/sign-in/start?source=acme"); status != http.StatusFound {
+		t.Fatalf("a new start = %d", status)
+	}
+	if code, _ := refusalOf(t, e, c); code != "" {
+		t.Fatalf("the sign-in page still shows %q after a new start", code)
 	}
 }

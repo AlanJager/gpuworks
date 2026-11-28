@@ -1,3 +1,5 @@
+import type { ProductMessage } from "../apiError";
+
 export interface AuthUser {
   id: number;
   username: string;
@@ -16,8 +18,8 @@ export interface SignInOptions {
   password_form: "shown" | "folded";
   /** Identity sources a user can sign in through now; empty for none. */
   entries: SignInEntry[];
-  /** The codes the page shows for /login?code=<code>; any other is not shown. */
-  refusal_codes: string[];
+  /** The refusal of this browser's last sign-in through an identity source, from its one-time cookie. */
+  refusal?: ProductMessage;
 }
 
 /** One "sign in with ..." button: url is the core's sign-in start. */

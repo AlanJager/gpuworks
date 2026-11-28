@@ -37,4 +37,35 @@ const (
 	// be used now: no extension of this server offers a sign-in through it,
 	// or its feature is locked or hidden.
 	ErrorIdentitySourceUnavailable = "IDENTITY_SOURCE_UNAVAILABLE"
+	// ErrorIdentitySignInFailed: an identity connector could not verify the
+	// sign-in at its identity source ({source}, shown as {label}): the
+	// source refused it, or what came back did not check out.
+	ErrorIdentitySignInFailed = "IDENTITY_SIGN_IN_FAILED"
 )
+
+// SignInRefusals are the refusals of a sign-in through an identity source
+// that the sign-in page shows the person signing in (ADR 0085 decision 6):
+// a closed set, each with text that speaks to that person. A sign-in refused
+// with any other code is logged and shown as ErrorServiceUnavailable.
+// ErrorExternalIdentityInvalid is not among them: it is a profile the
+// connector built wrong, which the person cannot fix, and its text describes
+// the source and subject format.
+var SignInRefusals = []string{
+	ErrorIdentityTicketInvalid,
+	ErrorIdentitySourceUnavailable,
+	ErrorUserDisabled,
+	ErrorIdentityNotProvisioned,
+	ErrorIdentityUsernameTaken,
+	ErrorIdentitySignInFailed,
+	ErrorServiceUnavailable,
+}
+
+// IsSignInRefusal reports whether code is one of SignInRefusals.
+func IsSignInRefusal(code string) bool {
+	for _, c := range SignInRefusals {
+		if c == code {
+			return true
+		}
+	}
+	return false
+}

@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,6 +34,42 @@ type SignInEntry struct {
 // declared (package accounts). It may be called at any time; its operations
 // refuse sources the module did not declare while Init ran.
 func (h *Host) Accounts() *accounts.Accounts { return h.reg.accounts.For(h.name) }
+
+// CompleteSignIn ends a connector's callback for a sign-in it verified: the
+// core finds or creates the account (Accounts().SignIn), then sends the
+// browser to the core's completion with the ticket, or to the sign-in page
+// with the refusal, which the page shows (ADR 0085 decision 6). A callback
+// ends in CompleteSignIn or RefuseSignIn and writes nothing after it.
+func (h *Host) CompleteSignIn(w http.ResponseWriter, r *http.Request, source, subject string, p accounts.Profile, handle string) {
+	h.finishSignIn(w, r, source, h.Accounts().Outcome(source, subject, p, handle))
+}
+
+// RefuseSignIn ends a connector's callback for a sign-in its identity source
+// refused or that did not check out (a state that does not match, an error
+// from the source): the browser lands on the sign-in page with
+// IDENTITY_SIGN_IN_FAILED, naming the entry's label. cause is logged.
+func (h *Host) RefuseSignIn(w http.ResponseWriter, r *http.Request, source string, cause error) {
+	label := source
+	for _, o := range h.reg.signIns {
+		if o.Source == source {
+			label = o.Label
+		}
+	}
+	if h.log != nil && cause != nil {
+		h.log.Info("an identity source refused a sign-in", "source", source, "err", cause)
+	}
+	h.finishSignIn(w, r, source, accounts.Refused(source, label, cause))
+}
+
+func (h *Host) finishSignIn(w http.ResponseWriter, r *http.Request, source string, out accounts.SignInOutcome) {
+	finish := h.reg.finish
+	if finish == nil {
+		// No sign-in source was declared, so the router has no finisher.
+		http.Error(w, "this server offers no sign-in through an identity source", http.StatusNotFound)
+		return
+	}
+	finish(w, r, source, api.SignInOutcome{Ticket: out.Ticket, Refusal: out.Refusal, Params: out.Params, Err: out.Err})
+}
 
 // DeclareIdentitySources claims identity source names (user_identities.source)
 // for this module. A name belongs to one module; claiming one another module

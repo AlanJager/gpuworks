@@ -44,11 +44,10 @@ type SignInOptions struct {
 	// Entries are the identity sources a user can sign in through now, in
 	// the order the extensions offered them; empty for none.
 	Entries []SignInEntry `json:"entries"`
-	// RefusalCodes are the codes the sign-in page shows when a sign-in
-	// sends the browser back to /login?code=<code>: those /auth/complete
-	// answers with, and those a connector's sign-in can be refused with that
-	// read without parameters. Any other code is not shown.
-	RefusalCodes []string `json:"refusal_codes"`
+	// Refusal is the refusal of this browser's last sign-in through an
+	// identity source, for the sign-in page to show, from its one-time
+	// cookie (ADR 0085 decision 6); absent when there is none.
+	Refusal *ProductMessage `json:"refusal,omitempty"`
 }
 
 // SignInEntry is one "sign in with ..." button: URL is the core's
