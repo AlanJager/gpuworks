@@ -218,11 +218,16 @@ func TestSignInCompletionAsksForTheStartedSourceAndNamesEachRefusal(t *testing.T
 	if got := complete(h, started); got != "/login?code=IDENTITY_TICKET_INVALID" || source != "acme" || handle != sent {
 		t.Fatalf("completion asked for %q %q (handle sent %q), landed on %q", source, handle, sent, got)
 	}
-	// The same binding under another source's name is another handle.
+	// The same binding under another source's name: a source nobody offers
+	// is refused before any redemption, and its handle differs anyway.
 	_, binding, _ := strings.Cut(started, ".")
-	complete(h, "beta."+binding)
-	if source != "beta" || handle == sent {
-		t.Fatalf("a binding renamed to beta was asked as %q with the acme handle", source)
+	source = ""
+	if got := complete(h, "beta."+binding); got != "/login?code=IDENTITY_SOURCE_UNAVAILABLE" || source != "" {
+		t.Fatalf("a binding renamed to beta = %q, redeemer asked for %q", got, source)
+	}
+	ah := &apiHandlers{d: Deps{Extensions: ExtensionDeps{Accounts: fakeRedeemer{}}}}
+	if ah.signInHandle("acme", binding) != sent || ah.signInHandle("beta", binding) == sent {
+		t.Fatal("the handle is not the source's and the binding's")
 	}
 	if got := complete(h, binding); got != "/login?code=IDENTITY_TICKET_INVALID" {
 		t.Fatalf("a binding without a source = %q", got)
@@ -235,8 +240,9 @@ func TestSignInCompletionAsksForTheStartedSourceAndNamesEachRefusal(t *testing.T
 		t.Fatalf("a store failure = %q", got)
 	}
 	src.set(map[featuregate.Key]featuregate.Availability{"fake.things": {Access: featuregate.Locked}})
-	if got := complete(router(fakeRedeemer{user: &store.User{ID: 7, Username: "alice", Role: "user"}}), started); got != "/login?code=IDENTITY_SOURCE_UNAVAILABLE" {
-		t.Fatalf("a source locked since the ticket was issued = %q", got)
+	source = ""
+	if got := complete(router(fakeRedeemer{user: &store.User{ID: 7, Username: "alice", Role: "user"}, source: &source, handle: &handle}), started); got != "/login?code=IDENTITY_SOURCE_UNAVAILABLE" || source != "" {
+		t.Fatalf("a source locked since the ticket was issued = %q, redeemer asked for %q", got, source)
 	}
 }
 
@@ -324,25 +330,35 @@ func TestAPublicRouteNeitherReadsNorRenewsTheSession(t *testing.T) {
 	}
 }
 
-// A completion is limited per client address like the public routes: a burst
-// of 30, then 429 with Retry-After; another address has its own bucket.
-func TestSignInCompletionsAreLimitedPerAddress(t *testing.T) {
+// Each sign-in route is limited per client address like the public routes:
+// a burst of 30, then 429 with Retry-After; another address has its own
+// bucket, and so has each route.
+func TestSignInRoutesAreLimitedPerAddress(t *testing.T) {
 	h := Router(Deps{})
-	call := func(ip string) *httptest.ResponseRecorder {
-		req := httptestRequest(http.MethodGet, "/api/v1/auth/complete?ticket=x", "")
-		req.RemoteAddr = ip + ":1234"
-		return serve(h, req)
-	}
-	for i := 0; i < 30; i++ {
-		if rec := call("198.51.100.30"); rec.Code != http.StatusFound {
-			t.Fatalf("completion %d within the burst = %d", i+1, rec.Code)
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/api/v1/auth/sign-in-options", http.StatusOK},
+		{"/api/v1/auth/sign-in/start?source=acme", http.StatusNotFound},
+		{"/api/v1/auth/complete?ticket=x", http.StatusFound},
+	} {
+		call := func(ip string) *httptest.ResponseRecorder {
+			req := httptestRequest(http.MethodGet, tc.path, "")
+			req.RemoteAddr = ip + ":1234"
+			return serve(h, req)
 		}
-	}
-	rec := call("198.51.100.30")
-	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" || codeOfBody(rec) != "TOO_MANY_REQUESTS" {
-		t.Fatalf("completion past the burst = %d %q %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
-	}
-	if rec := call("203.0.113.30"); rec.Code != http.StatusFound {
-		t.Fatalf("another address = %d", rec.Code)
+		for i := 0; i < 30; i++ {
+			if rec := call("198.51.100.30"); rec.Code != tc.want {
+				t.Fatalf("%s %d within the burst = %d", tc.path, i+1, rec.Code)
+			}
+		}
+		rec := call("198.51.100.30")
+		if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" || codeOfBody(rec) != "TOO_MANY_REQUESTS" {
+			t.Fatalf("%s past the burst = %d %q %s", tc.path, rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+		}
+		if rec := call("203.0.113.30"); rec.Code != tc.want {
+			t.Fatalf("%s from another address = %d", tc.path, rec.Code)
+		}
 	}
 }

@@ -71,10 +71,11 @@ const (
 func (a *apiHandlers) signInRoutes(mux interface {
 	Get(string, http.HandlerFunc)
 }) {
-	mux.Get("/auth/sign-in-options", a.signInOptions)
-	mux.Get("/auth/sign-in/start", a.signInStart)
-	// Redeeming opens a database transaction for anyone who asks, so it is
-	// limited per client address as the public routes are.
+	// Anyone may call them, so each is limited per client address as the
+	// public routes are; a completion would otherwise let anyone keep the
+	// store busy.
+	mux.Get("/auth/sign-in-options", a.publicLimit("core GET /auth/sign-in-options", http.HandlerFunc(a.signInOptions)).ServeHTTP)
+	mux.Get("/auth/sign-in/start", a.publicLimit("core GET /auth/sign-in/start", http.HandlerFunc(a.signInStart)).ServeHTTP)
 	mux.Get("/auth/complete", a.publicLimit("core GET /auth/complete", http.HandlerFunc(a.signInComplete)).ServeHTTP)
 }
 
@@ -204,6 +205,13 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 		fail(messages.ErrorIdentityTicketInvalid)
 		return
 	}
+	// The source's sign-in may have been withdrawn (its feature locked)
+	// since the ticket was issued; asked before redeeming, so a withdrawn
+	// source records no sign-in on the link and leaves the ticket to expire.
+	if _, ok := a.signInEntry(source); !ok {
+		fail(messages.ErrorIdentitySourceUnavailable)
+		return
+	}
 	u, err := a.d.Extensions.Accounts.RedeemSignInTicket(r.URL.Query().Get("ticket"), source, a.signInHandle(source, binding))
 	switch {
 	case errors.Is(err, store.ErrSignInTicketInvalid):
@@ -214,12 +222,6 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		a.signInFault(fail, "redeem a sign-in ticket", source, err)
-		return
-	}
-	// The source's sign-in may have been withdrawn (its feature locked)
-	// since the ticket was issued.
-	if _, ok := a.signInEntry(source); !ok {
-		fail(messages.ErrorIdentitySourceUnavailable)
 		return
 	}
 	policy := a.sessionPolicy.Normalized()

@@ -451,6 +451,10 @@ func TestACompletionRefusesAWithdrawnSourceAndADisabledAccount(t *testing.T) {
 	if signedIn(t, e, c) {
 		t.Fatal("a withdrawn source opened a session")
 	}
+	var link store.UserIdentity
+	if err := e.Store().DB().Where("source = ? AND subject = ?", "acme", "corp:5").First(&link).Error; err != nil || link.LastSignInAt != nil {
+		t.Fatalf("a withdrawn source recorded a sign-in: %+v %v", link, err)
+	}
 
 	m.provide.Store(uint32(featuregate.Full))
 	c = browser(t)
