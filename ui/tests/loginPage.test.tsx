@@ -17,10 +17,14 @@ class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
 Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, configurable: true });
 const closeChannels = trackMessageChannels();
 
-const locale = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/en/${ns}.json`, import.meta.url), "utf8"));
+const localeOf = (lng: string, ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lng}/${ns}.json`, import.meta.url), "utf8"));
+const locale = (ns: string) => localeOf("en", ns);
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({
-  lng: "en", fallbackLng: "en", resources: { en: { common: locale("common"), auth: locale("auth") } },
+  lng: "en", fallbackLng: "en", resources: {
+    en: { common: locale("common"), auth: locale("auth") },
+    zh: { common: localeOf("zh", "common"), auth: localeOf("zh", "auth") },
+  },
   defaultNS: "common", interpolation: { escapeValue: false },
 });
 
@@ -285,6 +289,23 @@ test("a refused sign-in shows the refusal the server reads back, with its params
   render(page());
   assert.ok(await screen.findByRole("link", { name: "Acme ID" }), "the entry renders");
   assert.ok(screen.queryByRole("alert") === null, "no refusal, no alert");
+});
+
+test("a sign-in the server could not complete reads in the page's language, with no English detail", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme], { code: "SERVICE_UNAVAILABLE", message: "" });
+  const view = render(page());
+  assert.equal((await screen.findByRole("alert")).textContent, "Service unavailable");
+  view.unmount();
+
+  await i18n.changeLanguage("zh");
+  try {
+    render(page());
+    assert.equal((await screen.findByRole("alert")).textContent, "服务暂不可用");
+  } finally {
+    cleanup();
+    await i18n.changeLanguage("en");
+  }
 });
 
 test("a code in the address bar shows nothing: only the server says what was refused", async () => {

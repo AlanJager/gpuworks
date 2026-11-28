@@ -25,9 +25,6 @@ const (
 	// is not cleared on read, since a page may ask for its options twice;
 	// the next start and a session clear it.
 	signInRefusalTTL = 60 * time.Second
-	// signInRefusalMaxParam bounds each string a refusal carries, so the
-	// cookie stays small whatever a connector puts in a param.
-	signInRefusalMaxParam = 128
 )
 
 // signInRefusalValue is the signed content of the refusal cookie.
@@ -58,8 +55,10 @@ func (a *apiHandlers) refuseSignIn(w http.ResponseWriter, r *http.Request, code 
 	http.Redirect(w, r, signInFailurePath, http.StatusFound)
 }
 
-// boundedParams keeps the string and number params of a refusal, each string
-// at most signInRefusalMaxParam bytes.
+// boundedParams keeps the string and number params of a refusal. They are
+// bounded where they are made: a username of at most 64 runes (the profile
+// rule), an entry's label of at most 64 runes and a source name of at most 32
+// bytes, so the cookie stays small and no text is cut.
 func boundedParams(params map[string]any) map[string]any {
 	if len(params) == 0 {
 		return nil
@@ -68,9 +67,6 @@ func boundedParams(params map[string]any) map[string]any {
 	for k, v := range params {
 		switch x := v.(type) {
 		case string:
-			if len(x) > signInRefusalMaxParam {
-				x = x[:signInRefusalMaxParam]
-			}
 			out[k] = x
 		case int, int64, uint, float64:
 			out[k] = x
@@ -115,8 +111,14 @@ func (a *apiHandlers) signInRefusal(r *http.Request) *dto.ProductMessage {
 	if json.Unmarshal(body, &v) != nil || !messages.IsSignInRefusal(v.Code) || time.Now().UTC().Unix() >= v.Expires {
 		return nil
 	}
-	pe := messages.NewProductError(v.Code, signInRefusalFallback[v.Code], v.Params)
-	return &dto.ProductMessage{Code: pe.Code(), Params: pe.Params(), Message: pe.Error()}
+	// SERVICE_UNAVAILABLE is a generic code: the console shows its own
+	// category text and adds the message as English detail, so it carries
+	// none.
+	message := signInRefusalFallback[v.Code]
+	if v.Code == messages.ErrorServiceUnavailable {
+		message = ""
+	}
+	return &dto.ProductMessage{Code: v.Code, Params: v.Params, Message: message}
 }
 
 func cut(s string) (string, string, bool) {
@@ -136,7 +138,6 @@ var signInRefusalFallback = map[string]string{
 	messages.ErrorIdentityNotProvisioned:    "no account is linked to this identity, and this server creates none",
 	messages.ErrorIdentityUsernameTaken:     "another account already has this username",
 	messages.ErrorIdentitySignInFailed:      "the identity source did not confirm this sign-in",
-	messages.ErrorServiceUnavailable:        "the server could not complete this sign-in",
 }
 
 // SignInFinisher sends a browser on from a connector's callback: to the

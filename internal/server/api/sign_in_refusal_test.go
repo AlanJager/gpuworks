@@ -90,8 +90,26 @@ func TestTheFinisherSendsATicketOnAndARefusalToTheSignInPage(t *testing.T) {
 	rec = httptest.NewRecorder()
 	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme",
 		messages.SignInOutcome{Refusal: messages.ErrorExternalIdentityInvalid, Params: map[string]any{"x": "y"}, Err: errors.New("bad profile")})
-	if got := optionsWith(h, refusalCookie(rec)); !strings.Contains(got, `"refusal":{"code":"SERVICE_UNAVAILABLE","message":"the server could not complete this sign-in"}`) {
+	// SERVICE_UNAVAILABLE carries no English detail: the console shows its
+	// own text for the generic code.
+	if got := optionsWith(h, refusalCookie(rec)); !strings.HasSuffix(got, `"refusal":{"code":"SERVICE_UNAVAILABLE","message":""}}`) {
 		t.Fatalf("an out-of-set refusal = %s", got)
+	}
+
+	// The longest params the core accepts round-trip intact: a 64-rune label
+	// and a 64-rune username in a script of three bytes a rune.
+	label, username := strings.Repeat("钉", 64), strings.Repeat("张", 64)
+	rec = httptest.NewRecorder()
+	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme",
+		messages.SignInOutcome{Refusal: messages.ErrorIdentitySignInFailed, Params: map[string]any{"source": "acme", "label": label}})
+	if got := optionsWith(h, refusalCookie(rec)); !strings.Contains(got, `"label":"`+label+`"`) {
+		t.Fatalf("a 64-rune label = %s", got)
+	}
+	rec = httptest.NewRecorder()
+	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme",
+		messages.SignInOutcome{Refusal: messages.ErrorIdentityUsernameTaken, Params: map[string]any{"username": username}})
+	if got := optionsWith(h, refusalCookie(rec)); !strings.Contains(got, `"username":"`+username+`"`) {
+		t.Fatalf("a 64-rune username = %s", got)
 	}
 }
 
