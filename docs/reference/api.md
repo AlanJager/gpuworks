@@ -174,7 +174,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 `GET /api/v1/auth/sign-in-options` 不需登录，返回：
 
 ```json
-{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}
+{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal":{"code":"IDENTITY_USERNAME_TAKEN","params":{"username":"alice"},"message":"another account already has this username"}}
 ```
 
 | 字段 | 含义 |
@@ -185,26 +185,31 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `entries[].label` | 按钮文字，由连接器给出，原样显示 |
 | `entries[].icon` | 连接器给出的图标名，原样返回；这是预留字段，控制台目前不显示它 |
 | `entries[].url` | 按钮链接，即 server 的登录起点 |
-| `refusal_codes` | 登录页对 `/login?code=<码>` 显示文字的码：下表兑换本身的拒绝，加上连接器的 `SignIn` 拒绝里文字不需要参数、对登录的人有意义的码（`EXTERNAL_IDENTITY_TAKEN`、`IDENTITY_NOT_PROVISIONED`、`USER_DISABLED`）。不在其中的码不显示，由连接器用自己的页面说明（见[扩展点](../dev/extensions.md#身份连接器)） |
+| `refusal` | 这个浏览器上一次经连接器登录被拒的原因，形状同错误答复的 `{code, params, message}`；没有时不出现。来自拒绝 Cookie（见下文），码只会是下表之一 |
 
-所属功能被锁定或隐藏的连接器不出现在 `entries` 里。登录页只按这份答复渲染：放不放、折不折密码表单，显示哪个码，都由 server 决定。
+所属功能被锁定或隐藏的连接器不出现在 `entries` 里。登录页只按这份答复渲染：放不放、折不折密码表单，显示什么拒绝，都由 server 决定；地址栏里的参数不起作用。
 
 一次登录的经过：
 
 1. 浏览器打开 `GET /api/v1/auth/sign-in/start?source=<来源>`。server 生成一个随机的浏览器绑定，连同来源名写进一次性 Cookie（`HttpOnly`、`SameSite=Lax`、10 分钟，路径 `/api/v1/auth`；`Secure` 与会话 Cookie 相同），再 302 到连接器的起始路由，查询参数 `handle` 是由来源与绑定派生、反推不出绑定的句柄。来源不存在或不可用时返回 `404 IDENTITY_SOURCE_UNAVAILABLE`（`params.source`），不会跳转到别处。
-2. 连接器把浏览器带去身份源，回来后自己校验，再向 server 换取绑定到 `handle` 的一次性票据（60 秒内有效，只能用一次，库里只存哈希）。
-3. 连接器把浏览器 302 到 `GET /api/v1/auth/complete?ticket=<票据>`。server 只核对票据与浏览器带来的绑定 Cookie 是否对应（票据须是为浏览器开始登录时的那个来源签发的），不看 `Origin` 与 `Sec-Fetch-Site`（经身份源跳回的这次请求本来就是跨站的）。对应且账号启用时建立会话、写会话 Cookie，302 到 `/`；绑定 Cookie 无论成败都被清除。
+2. 连接器把浏览器带去身份源，回来后自己校验，再由 server 签发绑定到 `handle` 的一次性票据（60 秒内有效，只能兑换一次，库里只存哈希），并把浏览器 302 到 `GET /api/v1/auth/complete?ticket=<票据>`。连接器被拒时（例如 `IDENTITY_NOT_PROVISIONED`），server 直接把浏览器送到登录页，带上拒绝。
+3. `/api/v1/auth/complete` 先确认该来源的登录仍可用，再兑换票据：只核对票据与浏览器带来的绑定 Cookie 是否对应（票据须是为浏览器开始登录时的那个来源签发的），不看 `Origin` 与 `Sec-Fetch-Site`（经身份源跳回的这次请求本来就是跨站的）。对应且账号启用时建立会话、写会话 Cookie，302 到 `/`；绑定 Cookie 无论成败都被清除。
 
-兑换不成时 302 到 `/login?code=<码>`，登录页显示该码的文字：
+票据只在进入兑换时作废：进入兑换的票据不论成败都被删除，在另一个浏览器里试过一次就不能再试；没有绑定 Cookie、或来源已不可用而没有进入兑换的请求不动票据，它仍绑定在原来的句柄上，60 秒后过期。两个请求同时兑换同一张票据时只有一个成功。
+
+登录被拒时，server 写一张一次性的拒绝 Cookie `gpuworks_sign_in_refusal`（属性同绑定 Cookie，60 秒；内容是码与参数，用 master key 为此单独派生的密钥签名），302 到不带参数的 `/login`。登录页读 `sign-in-options` 的 `refusal` 显示它：读取不清除它，下一次 `sign-in/start` 或任何一次登录成功时清除；签名不对、过期或码不在下表的 Cookie 当作没有。登录页可能显示的拒绝只有下表这些，其他原因记在 server 日志里，显示为 `SERVICE_UNAVAILABLE`：
 
 | 码 | 情况 |
 |---|---|
-| `IDENTITY_TICKET_INVALID` | 票据不存在、过期、已用过，不是为这个浏览器开始登录的来源签发的，或与这个浏览器的绑定不对应（例如在另一个浏览器打开了兑换链接）；试过一次的票据即作废 |
+| `IDENTITY_TICKET_INVALID` | 票据不存在、过期、已用过，不是为这个浏览器开始登录的来源签发的，或与这个浏览器的绑定不对应（例如在另一个浏览器打开了兑换链接） |
 | `IDENTITY_SOURCE_UNAVAILABLE` | 签发票据之后，该来源的登录已不可用（功能被锁定或隐藏） |
 | `USER_DISABLED` | 账号已停用 |
-| `SERVICE_UNAVAILABLE` | server 读写数据库失败，没能兑换票据或建立会话；错误记在 server 日志里，重新开始登录即可 |
+| `IDENTITY_NOT_PROVISIONED` | 这个外部身份没有链接账号，而 `auth.external.provision` 为 `existing` |
+| `IDENTITY_USERNAME_TAKEN` | 连接器要建的账号的用户名已被占用（`params.username`） |
+| `IDENTITY_SIGN_IN_FAILED` | 身份源没有确认这次登录：身份源拒绝了，或带回的结果校验不过（`params.source`、`params.label`，文字用 `label`） |
+| `SERVICE_UNAVAILABLE` | server 没能完成登录（例如读写数据库失败）；错误记在 server 日志里，重新开始登录即可 |
 
-`/api/v1/auth/complete` 按客户端地址限流，规则同扩展的 `public` 路由（每个地址每分钟 60 次、突发 30），超出返回 `429 TOO_MANY_REQUESTS` 并带 `Retry-After`。
+三条路由都按客户端地址限流，规则同扩展的 `public` 路由（每个地址每条路由每分钟 60 次、突发 30），超出返回 `429 TOO_MANY_REQUESTS` 并带 `Retry-After`。兑换先在只读连接上查票据，查不到不会占用唯一的写连接。
 
 整台服务端被限制时，这三条路由，以及各登录入口声明的起始路由与回调路由照常可用：它们是登录。模块的其他 `public` 路由与其他路由一样受限制。
 

@@ -83,6 +83,8 @@ type Service interface{ Run(ctx context.Context) error }
 | `DeclareIdentitySources(names...)` | 认领身份源的来源名（`user_identities.source`，`[a-z][a-z0-9_]{1,31}`），一个名字只属于一个模块，已被别的模块认领时返回 `IDENTITY_SOURCE_CONFLICT`，见[身份连接器](#身份连接器) |
 | `OfferSignIn(entry)` | 在登录页放一个登录入口（`app.SignInEntry{Source, Label, Icon, Start, Callbacks}`；`Icon` 是预留字段，控制台目前不显示；`Callbacks` 是这次登录要经过的本模块其他 `AccessPublic` 路由，如身份源的回调，与 `Start` 一起是整台 server 被限制时仍放行的模块路由）：来源须是本模块认领的，`Start` 须是本模块一条 `AccessPublic` 的 GET 路由 |
 | `Accounts()` | 本模块身份源的账号操作（`*accounts.Accounts`，包 `internal/server/accounts`），见[身份连接器](#身份连接器)；任何时候都可调用 |
+| `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `Accounts().SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝，见[身份连接器](#身份连接器) |
+| `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
 `Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
 
@@ -96,7 +98,7 @@ type Service interface{ Run(ctx context.Context) error }
 
 1. 在 `Init` 里 `DeclareIdentitySources("acme")` 认领来源名，挂一条 `AccessPublic` 的 GET 起始路由和身份源回调要用的 `AccessPublic` 路由，再 `OfferSignIn` 把起始路由放到登录页，并在 `Callbacks` 里列出回调路由。
 2. 用户点登录页的按钮时，浏览器先到核心的 `GET /api/v1/auth/sign-in/start?source=acme`：核心设一次性的浏览器绑定 Cookie，再把浏览器带到起始路由，查询参数 `handle` 是由来源与绑定派生的句柄。起始路由把 `handle` 留在服务端，以一个随机的 state id 为键（例如模块自己的表，随 10 分钟的绑定一起过期），只把这个 id 放进带去身份源的 `state`；`handle` 不放进 URL，也不记日志。原因：`handle` 会经身份源的 URL 进到浏览器历史、身份源与代理的日志里；在受害者的绑定 Cookie 还有效时拿到它的人，可以用自己的身份换一张绑到受害者浏览器的票据，把受害者登进自己的账号（登录 CSRF）。
-3. 回调路由按 `state` 取回 `handle`，自己校验身份源的结果，然后调 `Accounts().SignIn("acme", subject, accounts.Profile{Username: …}, handle)` 换一张票据，把浏览器 302 到 `/api/v1/auth/complete?ticket=<票据>`。核心只在持有对应绑定的浏览器里兑换它（[API 参考](../reference/api.md#通过身份连接器登录)）。`SignIn` 返回拒绝时，回调把浏览器 302 到 `/login?code=<码>`；登录页只显示 `sign-in-options` 的 `refusal_codes` 里列出的码。`IDENTITY_USERNAME_TAKEN` 带用户名参数、不在列表里：连接器换一个用户名再试，仍被占用时用自己的页面说明。`EXTERNAL_IDENTITY_INVALID` 也不在列表里：它说明连接器交给 `SignIn` 的资料不合规定（用户名为空、首尾有空格或超过 64 个字符，显示名或邮箱过长），登录的人改不了，连接器修正资料或用自己的页面说明。
+3. 回调路由按 `state` 取回 `handle`，自己校验身份源的结果，然后以 `CompleteSignIn(w, r, "acme", subject, accounts.Profile{Username: …}, handle)` 结尾；身份源拒绝了、或带回的结果校验不过（state 对不上、身份源报错）时以 `RefuseSignIn(w, r, "acme", cause)` 结尾。回调必须以这两者之一结尾，之后不再写响应。`CompleteSignIn` 成功时把浏览器 302 到核心的 `/api/v1/auth/complete?ticket=<票据>`，核心只在持有对应绑定的浏览器里兑换它（[API 参考](../reference/api.md#通过身份连接器登录)）；被拒时核心把拒绝写进一次性的拒绝 Cookie，把浏览器送到登录页显示。登录页能显示的拒绝是核心定的一个封闭集合，带参数（例如 `IDENTITY_USERNAME_TAKEN` 的用户名、`IDENTITY_SIGN_IN_FAILED` 的入口名）；其他原因记日志，显示为 `SERVICE_UNAVAILABLE`。`EXTERNAL_IDENTITY_INVALID` 不在集合里：它说明连接器交给核心的资料不合规定（用户名为空、首尾有空格或超过 64 个字符，显示名或邮箱过长），登录的人改不了，要修的是连接器。`Accounts().SignIn` 仍可直接调用，拿到票据或带码的拒绝，用于需要自己决定跳转的连接器。
 
 `*accounts.Accounts` 的每个操作都以来源名为范围，来源不是本模块认领的返回 `IDENTITY_SOURCE_CONFLICT`：
 

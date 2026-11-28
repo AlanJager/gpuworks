@@ -173,7 +173,7 @@ An identity connector is an extension module that integrates the site's identity
 `GET /api/v1/auth/sign-in-options` needs no sign-in and returns:
 
 ```json
-{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]}
+{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal":{"code":"IDENTITY_USERNAME_TAKEN","params":{"username":"alice"},"message":"another account already has this username"}}
 ```
 
 | Field | Meaning |
@@ -184,26 +184,31 @@ An identity connector is an extension module that integrates the site's identity
 | `entries[].label` | The button text, given by the connector and shown as is |
 | `entries[].icon` | The icon name the connector gave, returned as is; the field is reserved, and the console does not show it today |
 | `entries[].url` | The button's link: the server's sign-in start |
-| `refusal_codes` | The codes the sign-in page shows text for at `/login?code=<code>`: the redemption's own refusals in the table below, plus the codes of a connector's `SignIn` refusal whose text needs no parameter and means something to the person signing in (`EXTERNAL_IDENTITY_TAKEN`, `IDENTITY_NOT_PROVISIONED`, `USER_DISABLED`). A code outside it is not shown; the connector explains it on its own page (see [Extension Points](../dev/extensions.md#身份连接器)) |
+| `refusal` | Why this browser's last sign-in through a connector was refused, shaped like an error answer's `{code, params, message}`; absent when there is none. It comes from the refusal cookie (see below), and its code is always one in the table below |
 
-A connector whose feature is locked or hidden is not listed in `entries`. The sign-in page renders only this answer: whether the password form is shown or folded, and which code is shown, are the server's to decide.
+A connector whose feature is locked or hidden is not listed in `entries`. The sign-in page renders only this answer: whether the password form is shown or folded, and what refusal is shown, are the server's to decide; parameters in the address bar have no effect.
 
 How one sign-in goes:
 
 1. The browser opens `GET /api/v1/auth/sign-in/start?source=<source>`. The server makes a random browser binding, writes it with the source name into a one-time cookie (`HttpOnly`, `SameSite=Lax`, 10 minutes, path `/api/v1/auth`; `Secure` as for the session cookie) and redirects (302) to the connector's start route, with the query parameter `handle`: derived from the source and the binding, and impossible to turn back into the binding. An unknown or unavailable source returns `404 IDENTITY_SOURCE_UNAVAILABLE` (`params.source`) and never redirects anywhere else.
-2. The connector takes the browser to the identity source, checks the result when it comes back, then gets from the server a one-time ticket bound to `handle` (valid for 60 seconds, usable once, stored only as a hash).
-3. The connector redirects (302) the browser to `GET /api/v1/auth/complete?ticket=<ticket>`. The server only checks that the ticket matches the binding cookie the browser brings (the ticket must have been issued for the source the browser started with), and looks at neither `Origin` nor `Sec-Fetch-Site` (this request, returning through the identity source, is cross-site by nature). When they match and the account is enabled, it creates the session, writes the session cookie and redirects (302) to `/`; the binding cookie is cleared either way.
+2. The connector takes the browser to the identity source and checks the result when it comes back; the server then issues a one-time ticket bound to `handle` (valid for 60 seconds, redeemable once, stored only as a hash) and redirects (302) the browser to `GET /api/v1/auth/complete?ticket=<ticket>`. When the connector's sign-in is refused (for example `IDENTITY_NOT_PROVISIONED`), the server sends the browser straight to the sign-in page with the refusal.
+3. `/api/v1/auth/complete` first checks that sign-in through the source is still available, then redeems the ticket: it only checks that the ticket matches the binding cookie the browser brings (the ticket must have been issued for the source the browser started with), and looks at neither `Origin` nor `Sec-Fetch-Site` (this request, returning through the identity source, is cross-site by nature). When they match and the account is enabled, it creates the session, writes the session cookie and redirects (302) to `/`; the binding cookie is cleared either way.
 
-A redemption that does not go through redirects (302) to `/login?code=<code>`, and the sign-in page shows the code's text:
+A ticket is spent only when it reaches redemption: a ticket that reaches it is deleted whether or not it matches, so once tried in another browser it cannot be tried again; a request that does not reach redemption (no binding cookie, or a source no longer available) leaves the ticket alone, still bound to its handle, to expire after 60 seconds. When two requests redeem one ticket at once, only one succeeds.
+
+When a sign-in is refused, the server writes a one-time refusal cookie `gpuworks_sign_in_refusal` (attributes as for the binding cookie, 60 seconds; its content is the code and params, signed with a key derived from the master key for this purpose alone) and redirects (302) to `/login` with no parameters. The sign-in page shows it from `refusal` of `sign-in-options`: reading does not clear it; the next `sign-in/start`, or any successful sign-in, does. A cookie with a bad signature, past its time or with a code outside the table below counts as none. These are the only refusals the sign-in page can show; any other cause is logged on the server and shown as `SERVICE_UNAVAILABLE`:
 
 | Code | When |
 |---|---|
-| `IDENTITY_TICKET_INVALID` | The ticket does not exist, expired, was used, was not issued for the source this browser started with, or does not match this browser's binding (for example, the redemption link was opened in another browser); a ticket tried once is spent |
+| `IDENTITY_TICKET_INVALID` | The ticket does not exist, expired, was used, was not issued for the source this browser started with, or does not match this browser's binding (for example, the redemption link was opened in another browser) |
 | `IDENTITY_SOURCE_UNAVAILABLE` | Sign-in through the source became unavailable after the ticket was issued (its feature was locked or hidden) |
 | `USER_DISABLED` | The account is disabled |
-| `SERVICE_UNAVAILABLE` | The server failed to read or write the database and could not redeem the ticket or create the session; the error is in the server log, and starting the sign-in again is enough |
+| `IDENTITY_NOT_PROVISIONED` | No account is linked to the external identity, and `auth.external.provision` is `existing` |
+| `IDENTITY_USERNAME_TAKEN` | The username of the account the connector would create is taken (`params.username`) |
+| `IDENTITY_SIGN_IN_FAILED` | The identity source did not confirm the sign-in: it refused, or what came back did not check out (`params.source`, `params.label`; the text uses `label`) |
+| `SERVICE_UNAVAILABLE` | The server could not complete the sign-in (for example, a database read or write failed); the error is in the server log, and starting the sign-in again is enough |
 
-`/api/v1/auth/complete` is limited per client address with the rules of an extension's `public` route (60 a minute per address with bursts of 30), then `429 TOO_MANY_REQUESTS` with `Retry-After`.
+All three routes are limited per client address with the rules of an extension's `public` route (60 a minute per address per route with bursts of 30), then `429 TOO_MANY_REQUESTS` with `Retry-After`. Redemption first looks the ticket up on a read-only connection, so an unknown ticket never takes the single writer connection.
 
 While the whole server is limited, these three routes, and the start and callback routes each sign-in entry declares, keep working: they are signing in. A module's other `public` routes are limited like any other route.
 
@@ -2545,7 +2550,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 <!-- translation-source-sha256: 4342e04bfce6eab4362717ba8850c530848c154203552f228a69f8b87c66f971 ## Auth -->
 <!-- translation-source-sha256: dfc4613cc2a88f811c4b1d0c1db326b19ef7263ba6659098e9fa8812b0b44a23 ### Login Request and Response -->
-<!-- translation-source-sha256: b66e8bba903805d13dd841cf7cdcb0f55b7a47bc12005c719a3c501454df4d3b ### Signing In Through an Identity Connector -->
+<!-- translation-source-sha256: e06678f8e1e06d0b8dc4c05a4802243d8e40c315bbaaa0a5ea6213b47c7119c7 ### Signing In Through an Identity Connector -->
 <!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
 <!-- translation-source-sha256: 0567ae0b4b828c1e3b362f672b58365c8847feb841dd46ff763a72b9cd395ffe ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->

@@ -918,12 +918,16 @@ ADR 0085。`users.disabled_at` 不为空的账号：全部管理会话立即删�
 _Avoid_: 停用用户（同一概念，统一叫停用账号）、删除账号、锁定账号（锁定指登录限流）
 
 **登录票据 — Sign-in Ticket**:
-ADR 0085。[[身份连接器]]在身份源校验过一个人之后，经 `Accounts().SignIn` 从核心换到的一次性凭证：60 秒内有效、只能用一次、库里只存哈希（`sign_in_tickets`），绑定在发起登录的那个浏览器的[[浏览器绑定]]上。浏览器拿它到 `/api/v1/auth/complete`，核心兑换后建立会话。
+ADR 0085。[[身份连接器]]在身份源校验过一个人之后，经 `Accounts().SignIn` 从核心换到的一次性凭证：60 秒内有效、只能兑换一次、库里只存哈希（`sign_in_tickets`），绑定在发起登录的那个浏览器的[[浏览器绑定]]上。浏览器拿它到 `/api/v1/auth/complete`，核心兑换后建立会话。
 _Avoid_: 令牌（平台令牌与 API key 是长期凭证）、授权码（那是身份源发给连接器的）
 
 **浏览器绑定 — Browser Binding**:
 ADR 0085。经身份连接器登录时，核心在 `/api/v1/auth/sign-in/start` 连同来源名写进浏览器一次性 Cookie 的随机值；连接器只拿到由来源与它派生、反推不出它的句柄，[[登录票据]]绑定在句柄上，所以票据只能在开始登录的那个浏览器里、为开始时的那个来源兑换（挡住登录 CSRF 与跨来源的票据）。
 _Avoid_: state（那是连接器与身份源之间的参数）、来源检查（兑换不看 `Origin` 与 `Sec-Fetch-Site`）
+
+**登录拒绝 — Sign-in Refusal**:
+ADR 0085。经[[身份连接器]]的一次登录被拒的原因，登录页显示给登录的人：核心定的一个封闭集合里的码与参数（如 `IDENTITY_USERNAME_TAKEN` 的用户名、`IDENTITY_SIGN_IN_FAILED` 的入口名），集合外的原因显示为 `SERVICE_UNAVAILABLE`。它不放进 URL，而是写进核心签名的一次性 Cookie，登录页从 `sign-in-options` 的 `refusal` 读出；下一次开始登录或登录成功时清除。
+_Avoid_: 登录错误码（不是任意错误码都会显示）、`?code=`（地址栏里的码不起作用）
 
 ### 失败码与检查结果
 
