@@ -179,7 +179,8 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		a.refuseSignIn(w, r, code, nil)
 	}
-	// A server with no sign-in entry has no Accounts; nothing can complete.
+	// Accounts is nil only when no extension declared an identity source:
+	// nothing can complete.
 	cookie, err := r.Cookie(signInBindingCookie)
 	if err != nil || a.d.Extensions.Accounts == nil {
 		fail(messages.ErrorIdentityTicketInvalid)

@@ -140,8 +140,8 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 			t.Fatalf("POST %s = %d, want 405", path, rec.Code)
 		}
 	}
-	// Without extensions there are no entries, the password form is all, and
-	// only the completion's own refusals are listed.
+	// Without extensions there are no entries, the password form is shown,
+	// and there is no refusal.
 	rec = serve(Router(Deps{}), httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"all","password_form":"shown","entries":[]}` {
 		t.Fatalf("community options = %d %s", rec.Code, rec.Body)

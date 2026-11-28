@@ -128,16 +128,12 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	}
 	deps.Extensions.Dynamic = set.routes
 	if len(set.signIns) > 0 || set.accounts.Declared() {
-		binding, err := hkdf.Key(sha256.New, []byte(master), nil, "gpuworks sign-in binding", 32)
-		if err != nil {
-			return err
-		}
-		refusal, err := hkdf.Key(sha256.New, []byte(master), nil, "gpuworks sign-in refusal", 32)
+		red, err := newSignInRedeemer(a.store, master)
 		if err != nil {
 			return err
 		}
 		deps.Extensions.SignIns = set.signIns
-		deps.Extensions.Accounts = signInRedeemer{st: a.store, key: binding, refusal: refusal}
+		deps.Extensions.Accounts = red
 		deps.Extensions.Finish = &set.finish
 	}
 	a.ext = set
@@ -175,6 +171,21 @@ type signInRedeemer struct {
 	st      *store.Store
 	key     []byte
 	refusal []byte
+}
+
+// newSignInRedeemer derives the redeemer's keys from the master key, each
+// under its own purpose: a refusal cookie is never signed with the key the
+// binding handles are made with.
+func newSignInRedeemer(st *store.Store, master string) (signInRedeemer, error) {
+	binding, err := hkdf.Key(sha256.New, []byte(master), nil, "gpuworks sign-in binding", 32)
+	if err != nil {
+		return signInRedeemer{}, err
+	}
+	refusal, err := hkdf.Key(sha256.New, []byte(master), nil, "gpuworks sign-in refusal", 32)
+	if err != nil {
+		return signInRedeemer{}, err
+	}
+	return signInRedeemer{st: st, key: binding, refusal: refusal}, nil
 }
 
 func (r signInRedeemer) RedeemSignInTicket(ticket, source, handle string) (*store.User, error) {
