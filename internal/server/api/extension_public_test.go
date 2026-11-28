@@ -73,6 +73,12 @@ func (f fakeRedeemer) RedeemSignInTicket(_, source, handle string) (*store.User,
 }
 func (fakeRedeemer) BindingKey() []byte { return []byte("k") }
 
+// SignInRefusals are those of package accounts, so the wire tests below show
+// what a server answers.
+func (fakeRedeemer) SignInRefusals() []string {
+	return []string{"IDENTITY_TICKET_INVALID", "EXTERNAL_IDENTITY_INVALID", "EXTERNAL_IDENTITY_TAKEN", "IDENTITY_NOT_PROVISIONED", "USER_DISABLED"}
+}
+
 // A sign-in entry must start at one of its module's public GET routes, and
 // entries need a redeemer.
 func TestSignInEntriesMustStartAtAPublicGet(t *testing.T) {
@@ -139,14 +145,15 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 			t.Fatalf("POST %s = %d, want 405", path, rec.Code)
 		}
 	}
-	// Without extensions there are no entries and the password form is all.
+	// Without extensions there are no entries, the password form is all, and
+	// only the completion's own refusals are listed.
 	rec = serve(Router(Deps{}), httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"all","password_form":"shown","entries":[],`+refusals+`}` {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"all","password_form":"shown","entries":[],`+coreRefusals+`}` {
 		t.Fatalf("community options = %d %s", rec.Code, rec.Body)
 	}
 	rec = serve(Router(Deps{}, auth.SessionPolicy{LocalPassword: auth.LocalPasswordLocalAdmin}),
 		httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","password_form":"shown","entries":[],`+refusals+`}` {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","password_form":"shown","entries":[],`+coreRefusals+`}` {
 		t.Fatalf("options with local_password local_admin and no source = %d %s", rec.Code, rec.Body)
 	}
 	// Only local administrators use a password and a source is offered: the
@@ -167,7 +174,12 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 	}
 }
 
-// refusals is the refusal_codes member of every sign-in options answer.
+// coreRefusals is the refusal_codes member of a server without sign-in
+// entries: only the completion's own refusals.
+const coreRefusals = `"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE"]`
+
+// refusals is the refusal_codes member of a server with sign-in entries: the
+// completion's refusals, then the connectors' sign-in refusals.
 const refusals = `"refusal_codes":["IDENTITY_TICKET_INVALID","IDENTITY_SOURCE_UNAVAILABLE","USER_DISABLED","SERVICE_UNAVAILABLE","EXTERNAL_IDENTITY_INVALID","EXTERNAL_IDENTITY_TAKEN","IDENTITY_NOT_PROVISIONED"]`
 
 // A completion redeems the ticket for the source the browser started with,

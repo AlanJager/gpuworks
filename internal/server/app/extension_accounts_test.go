@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -33,5 +34,16 @@ func TestAccountStoreErrorsBecomeProductCodes(t *testing.T) {
 	}
 	if accountError(nil, "") != nil {
 		t.Fatal("nil became an error")
+	}
+}
+
+// The sign-in page's codes include every refusal a connector's sign-in passes
+// on that it can show, since the redeemer names them from package accounts.
+func TestTheRedeemerNamesTheConnectorsSignInRefusals(t *testing.T) {
+	got := signInRedeemer{}.SignInRefusals()
+	for _, want := range []string{messages.ErrorIdentityNotProvisioned, messages.ErrorExternalIdentityInvalid, messages.ErrorUserDisabled} {
+		if !slices.Contains(got, want) {
+			t.Fatalf("sign-in refusals %v lack %s", got, want)
+		}
 	}
 }

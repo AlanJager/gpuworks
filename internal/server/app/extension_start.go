@@ -171,3 +171,5 @@ func (r signInRedeemer) RedeemSignInTicket(ticket, source, handle string) (*stor
 }
 
 func (r signInRedeemer) BindingKey() []byte { return r.key }
+
+func (signInRedeemer) SignInRefusals() []string { return accounts.SignInRefusals }

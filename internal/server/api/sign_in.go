@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"gpuworks.ai/gpuworks/internal/server/accounts"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
@@ -48,11 +47,13 @@ type SignInRoute struct {
 	Pattern string
 }
 
-// SignInRedeemer redeems a sign-in ticket for its account and answers the
-// key that derives browser-binding handles.
+// SignInRedeemer redeems a sign-in ticket for its account, answers the key
+// that derives browser-binding handles, and names the codes a connector's
+// sign-in refusal can carry that the sign-in page may show.
 type SignInRedeemer interface {
 	RedeemSignInTicket(ticket, source, handle string) (*store.User, error)
 	BindingKey() []byte
+	SignInRefusals() []string
 }
 
 const (
@@ -101,16 +102,19 @@ func (a *apiHandlers) signInEntry(source string) (SignInOption, bool) {
 
 // signInRefusalCodes are the codes the sign-in page shows for
 // /login?code=<code>: the completion's own refusals, then the sign-in
-// refusals a connector passes on (accounts.SignInRefusals), each once.
-var signInRefusalCodes = func() []string {
+// refusals a connector passes on (SignInRedeemer.SignInRefusals), each once.
+func (a *apiHandlers) signInRefusalCodes() []string {
 	out := []string{messages.ErrorIdentityTicketInvalid, messages.ErrorIdentitySourceUnavailable, messages.ErrorUserDisabled, messages.ErrorServiceUnavailable}
-	for _, c := range accounts.SignInRefusals {
+	if a.d.Extensions.Accounts == nil {
+		return out
+	}
+	for _, c := range a.d.Extensions.Accounts.SignInRefusals() {
 		if !slices.Contains(out, c) {
 			out = append(out, c)
 		}
 	}
 	return out
-}()
+}
 
 // Password form presentations of the sign-in options.
 const (
@@ -121,7 +125,7 @@ const (
 func (a *apiHandlers) signInOptions(w http.ResponseWriter, _ *http.Request) {
 	local := a.sessionPolicy.Normalized().LocalPassword
 	out := dto.SignInOptions{LocalPassword: local, PasswordForm: passwordFormShown, Entries: []dto.SignInEntry{},
-		RefusalCodes: signInRefusalCodes}
+		RefusalCodes: a.signInRefusalCodes()}
 	for _, o := range a.d.Extensions.SignIns {
 		if !a.signInAvailable(o) {
 			continue
