@@ -28,6 +28,7 @@ import {
   transferRunning,
 } from "./images/ImagePageHelpers";
 import ImagesPageOverview, { type ImageSourceTab } from "./images/ImagesPageOverview";
+import { useImageDeepLink } from "./images/useImageDeepLink";
 import { createRefreshCoalescer } from "./evaluations/evaluationRefresh";
 
 type FetchMode = "peer" | string;
@@ -449,6 +450,14 @@ export default function ImagesPage() {
       setInspecting(null);
     }
   };
+  // An address naming a series (and a version) opens it on its own tab.
+  const deepLink = useImageDeepLink(data?.items, (row, versionID) => {
+    if (row.source === "official" || row.source === "community" || row.source === "custom") setSourceTab(row.source);
+    detailRef.current = row;
+    setDetail(row);
+    setSelectedVersionID(versionID);
+    void refreshDetail(row.id);
+  }, () => toast.error(t("page.linkedSeriesMissing")));
   // Until the detail answers, the drawer lists the series' versions from the
   // catalog list, which has counts but no node rows.
   const detailVersions =
@@ -511,6 +520,7 @@ export default function ImagesPage() {
           detailRef.current = null;
           setDetail(null);
           setSelectedVersionID(null);
+          deepLink.clear();
         }}
         detailVersions={detailVersions}
         nodesLoading={Boolean(detail && !detail.versions)}
