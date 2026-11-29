@@ -100,7 +100,7 @@
   "missing": [
     "MISSING: source Tabs with active engine/framework/enabled predicates, both interaction orders, replace/remove and reset; current case clears predicates before changing source",
     "MISSING: enabled switches combined with active filters/source changes; the standalone child off/on and parent disable/restore contract is implemented separately in image-catalog-enabled-cycle.json",
-    "MISSING: source-scoped summary cards (series/images/distributed/catalogSize/localSize) versus client-filtered table totals; independently derive each scope instead of assuming equality",
+    "MISSING: source-scoped summary cards (series/images/distributed) versus client-filtered table totals; independently derive each scope instead of assuming equality",
     "MISSING: image-series ResourceTable column width/visibility/order/reset and preference isolation; detail versions have separate page size 8 and node table its own pagination",
     "official catalog full predicate matrix",
     "other sortable-column/direction and stable-tie matrices (all actual page-size options and full ID traversals are covered separately)",

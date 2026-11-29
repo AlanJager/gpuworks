@@ -2,10 +2,10 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageSeries } from "../../api";
 import PageHeader from "../../components/PageHeader";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Tabs, TabsList, TabItem } from "../../components/ui/tabs";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { Notice } from "../../ui-kit/Notice";
 import ImageSeriesTable from "./ImageSeriesTable";
 import ImageSummaryCards from "./ImageSummaryCards";
 
@@ -25,7 +25,8 @@ type Props = {
   uploadingManifest: boolean;
   onUploadManifest: (file: File) => void;
   onOpenImport: () => void;
-  totalVersions: number;
+  seriesCount?: number;
+  totalVersions?: number;
   distributed?: number;
   sourceError: string | null;
   onDismissSourceError: () => void;
@@ -48,6 +49,7 @@ export default function ImagesPageOverview({
   uploadingManifest,
   onUploadManifest,
   onOpenImport,
+  seriesCount,
   totalVersions,
   distributed,
   sourceError,
@@ -58,6 +60,7 @@ export default function ImagesPageOverview({
   onDeleteSeries,
 }: Props) {
   const { t } = useTranslation("images");
+  const { t: tc } = useTranslation("common");
   const manifestInputRef = useRef<HTMLInputElement>(null);
 
   return (
@@ -89,7 +92,7 @@ export default function ImagesPageOverview({
           </TabsList>
         </Tabs>
         <ImageSummaryCards
-          seriesCount={series.length}
+          seriesCount={seriesCount}
           totalVersions={totalVersions}
           distributed={distributed}
         />
@@ -140,34 +143,42 @@ export default function ImagesPageOverview({
         </div>
       )}
       {sourceError && (
-        <Alert status="warning" className="mb-4">
-          <AlertTitle>{t("page.operationNotice")}</AlertTitle>
-          <AlertDescription>{sourceError}</AlertDescription>
-          <AlertAction>
+        <Notice
+          tone="warning"
+          className="mb-4"
+          title={t("page.operationNotice")}
+          action={
             <Button
               variant="ghost"
               size="sm"
               iconOnly
-              aria-label={t("common.cancel")}
+              aria-label={tc("actions.close")}
               onClick={onDismissSourceError}
             >
               <ConsoleIcon.close />
             </Button>
-          </AlertAction>
-        </Alert>
+          }
+        >
+          {sourceError}
+        </Notice>
       )}
       {error && (
-        <Alert status="danger" className="mb-4">
-          <AlertTitle>{t("page.loadFailed")}</AlertTitle>
-          <AlertDescription>{error.message}</AlertDescription>
-          <AlertAction>
+        <Notice
+          tone="danger"
+          className="mb-4"
+          title={t("page.loadFailed")}
+          action={
             <Button variant="secondary" size="sm" onClick={onRefresh}>
               {t("common.retry")}
             </Button>
-          </AlertAction>
-        </Alert>
+          }
+        >
+          {error.message}
+        </Notice>
       )}
+      {/* Each source tab starts with its own search and filters. */}
       <ImageSeriesTable
+        key={sourceTab}
         rows={series}
         loading={loading}
         updatedAt={updatedAt}

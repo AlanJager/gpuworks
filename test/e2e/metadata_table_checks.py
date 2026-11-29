@@ -22,7 +22,9 @@ def assert_page(page, declared, identities, size, number, common):
     expected = page_names(declared, number, size)
     rows = page.get_by_role('table').locator('tbody tr[data-row-key]')
     expect(rows).to_have_count(len(expected))
-    expect(rows.locator('td').filter(has=page.locator('button[data-slot="button"]')).get_by_role('button')).to_have_text(expected)
+    # The name cell holds one button, the series name; the action cell's
+    # details and delete buttons are Zeron buttons too.
+    expect(rows.locator('td.resource-table-name').get_by_role('button')).to_have_text(expected)
     same(rows.evaluate_all('es => es.map(e => Number(e.dataset.rowKey))'),
          [identities[name] for name in expected], 'exact visible row IDs/order')
     pager = pagination(page)

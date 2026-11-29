@@ -87,10 +87,16 @@ export default function ImagesPage() {
   // The uploaded catalog the channel's would replace, while the server waits to be asked for that.
   const [replacingUpload, setReplacingUpload] = useState<{ current?: string; latest?: string } | null>(null);
   const [uploadingManifest, setUploadingManifest] = useState(false);
-  const totalVersions =
-    allVersions.length ||
-    series.reduce((sum, item) => sum + item.version_count, 0);
+  // A count that has not been read, or whose last read failed, shows as
+  // unknown rather than as zero or a stale number beside the error.
+  const seriesReady = data !== undefined && data !== null && !error;
   const versionsReady = versions.data !== undefined && versions.data !== null && !versions.error;
+  const seriesCount = seriesReady ? series.length : undefined;
+  const totalVersions = versionsReady && allVersions.length
+    ? allVersions.length
+    : seriesReady
+      ? series.reduce((sum, item) => sum + item.version_count, 0)
+      : undefined;
   const distributed = versionsReady
     ? allVersions.reduce((sum, item) => sum + (item.present_nodes || 0), 0)
     : undefined;
@@ -484,6 +490,7 @@ export default function ImagesPage() {
           void applyCatalog(() => api.importImageCatalogFile(file), setUploadingManifest)
         }
         onOpenImport={() => setImportOpen(true)}
+        seriesCount={seriesCount}
         totalVersions={totalVersions}
         distributed={distributed}
         sourceError={sourceError}

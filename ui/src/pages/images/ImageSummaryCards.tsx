@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
 
 type Props = {
-  seriesCount: number;
-  totalVersions: number;
+  seriesCount?: number;
+  totalVersions?: number;
   distributed?: number;
 };
 
@@ -13,8 +13,8 @@ export default function ImageSummaryCards({
 }: Props) {
   const { t } = useTranslation("images");
   const items = [
-    { key: "series", value: seriesCount },
-    { key: "images", value: totalVersions },
+    { key: "series", value: seriesCount ?? "—" },
+    { key: "images", value: totalVersions ?? "—" },
     { key: "distributed", value: distributed ?? "—" },
   ];
 

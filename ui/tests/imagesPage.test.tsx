@@ -462,4 +462,9 @@ test("the series table search box and vendor filter narrow rows by vendor, serie
   await user.click(await screen.findByRole("checkbox", { name: "昆仑芯" }));
   assert.ok(screen.getByRole("button", { name: kunlunSeries.name }));
   assert.equal(screen.queryByRole("button", { name: systemSeries.name }), null);
+
+  // Another source tab starts without the last tab's search.
+  await user.type(screen.getByRole("searchbox", { name: z.seriesTable.searchPlaceholder }), "vllm");
+  await user.click(screen.getByRole("tab", { name: "自定义镜像" }));
+  assert.equal((screen.getByRole("searchbox", { name: z.seriesTable.searchPlaceholder }) as HTMLInputElement).value, "");
 });

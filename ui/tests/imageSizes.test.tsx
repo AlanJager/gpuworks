@@ -83,3 +83,15 @@ test("pending and failed version summaries do not claim zero node copies", async
   await waitFor(() => assert.ok(screen.getByRole("alert").textContent));
   assert.equal(within(summary("distributed")).getByTestId("image-summary-value").textContent, "—");
 });
+
+test("an unread or failed series list shows unknown counts, not zero", async () => {
+  let resolve!: (response: Response) => void;
+  renderPage((call) => call.method === "GET" && call.path === "/api/v1/images"
+    ? new Promise<Response>((done) => { resolve = done; }) : undefined);
+  await waitFor(() => assert.ok(resolve));
+  // The version count reads its own list; the series count waits for the series.
+  assert.equal(within(summary("series")).getByTestId("image-summary-value").textContent, "—");
+  resolve(json(500, { error: "catalog unavailable" }));
+  await waitFor(() => assert.ok(screen.getAllByRole("alert").some((node) => node.textContent?.includes("catalog unavailable"))));
+  assert.equal(within(summary("series")).getByTestId("image-summary-value").textContent, "—");
+});

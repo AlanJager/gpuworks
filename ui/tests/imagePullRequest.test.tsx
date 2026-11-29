@@ -72,6 +72,9 @@ test("a stale client's removed-registry error is shown in the user's language", 
   await waitFor(() => assert.ok(screen.queryAllByText(text).length > 0, "the localized text, not the English fallback"));
   assert.equal(screen.queryAllByText(/can no longer be named/).length, 0);
   assert.ok(screen.getByText(z.page.operationNotice), "the notice stays on the page until dismissed");
+  const notice = screen.getByText(z.page.operationNotice).closest('[data-slot="alert"]') as HTMLElement;
+  fireEvent.click(within(notice).getByRole("button", { name: zhCommon.actions.close, hidden: true }));
+  await waitFor(() => assert.equal(screen.queryByText(z.page.operationNotice), null));
 });
 
 test("a pull failure without a product code still shows the server's message", async () => {
