@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/download"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
@@ -37,7 +39,29 @@ const (
 	// imageArchiveConnections is the parallel range-request count, matching the
 	// model downloader.
 	imageArchiveConnections = 4
+	// imageArchiveAttempts is how many times one transfer tries the download
+	// before it fails: a connection that drops costs a pause, not the bytes
+	// already fetched, because each try continues the same partial file.
+	imageArchiveAttempts = 5
+	// imageArchivePartialMaxAge is how long the partial file of a failed
+	// download is kept for a later transfer of the same image to continue.
+	// Past it the file is disk nobody is coming back for.
+	imageArchivePartialMaxAge = 72 * time.Hour
+	// imageArchiveSweepInterval is how often the agent looks for such files
+	// by itself, so a node nothing is transferred to again still gives the
+	// disk back.
+	imageArchiveSweepInterval = 24 * time.Hour
 )
+
+// imageArchiveRetryDelay is the pause before download attempt n+1 (n counts
+// from 1). A variable so tests do not wait.
+var imageArchiveRetryDelay = func(n int) time.Duration {
+	d := 2 * time.Second << (n - 1)
+	if d > 30*time.Second {
+		d = 30 * time.Second
+	}
+	return d
+}
 
 // rpcImageLoadURL downloads an image archive published over plain HTTP and
 // loads it under the canonical catalog reference. It mirrors rpcImagePull:
@@ -126,20 +150,33 @@ func (i *nodeImages) loadImageArchiveURL(ctx context.Context, p proto.ImageLoadU
 		report(failed("image archive directory unavailable: " + err.Error()))
 		return
 	}
-	if err := checkImageArchiveSpace(dir, p.SizeBytes); err != nil {
+	archive := filepath.Join(dir, imageArchiveFileName(p)+".tar")
+	sweepStaleImageArchives(dir, archive, time.Now())
+	// This transfer continues what is at its path: say so on disk, so the
+	// periodic sweep does not take an old partial file from under it.
+	touchArchive(archive, time.Now())
+	// What an earlier, failed download of this archive left is space the
+	// transfer already holds, not space it still needs.
+	held := download.PartialBytes(archive)
+	if err := checkImageArchiveSpace(dir, p.SizeBytes, held); err != nil {
 		// Deliberately before any request: a node that cannot hold the archive
 		// must not spend bandwidth discovering that.
 		report(failed(err.Error()))
 		return
 	}
-	archive := filepath.Join(dir, imageArchiveFileName(p)+".tar")
-	status := i.fetchAndLoadImageArchive(ctx, d, loader, p, archive)
-	// The staged archive is deleted before the outcome is announced, on the
-	// success and the failure path alike: whatever reacts to the terminal state
-	// must never find the node still holding a full copy of a multi-gigabyte
-	// tar. A leftover from a killed process is swept up by the next attempt,
-	// which writes to the same deterministic path.
-	removeArchive(archive)
+	status, keepPartial := i.fetchAndLoadImageArchive(ctx, d, loader, p, archive)
+	// The staged archive is deleted before the outcome is announced: whatever
+	// reacts to the terminal state must never find the node still holding a
+	// full copy of a multi-gigabyte tar. The one thing kept is the partial
+	// file of a download that failed, so the next transfer of this image
+	// continues it instead of fetching those bytes again; it sits at the same
+	// deterministic path, and one nobody continues is swept after
+	// imageArchivePartialMaxAge.
+	if keepPartial {
+		_ = os.Remove(archive)
+	} else {
+		removeArchive(archive)
+	}
 	report(status)
 }
 
@@ -147,30 +184,62 @@ func (i *nodeImages) loadImageArchiveURL(ctx context.Context, p proto.ImageLoadU
 // canonical reference when the archive carried another one, and hydrates the
 // catalog metadata. Progress is reported as it goes; the returned status is
 // the terminal one, which the caller announces after the staged file is gone.
-func (i *nodeImages) fetchAndLoadImageArchive(ctx context.Context, d runtime.Driver, loader runtime.ImageFileLoader, p proto.ImageLoadURLParams, archive string) proto.ImageNodeStatus {
+// The second result says the download failed in a way a later transfer can
+// continue, so its partial file is to stay.
+func (i *nodeImages) fetchAndLoadImageArchive(ctx context.Context, d runtime.Driver, loader runtime.ImageFileLoader, p proto.ImageLoadURLParams, archive string) (proto.ImageNodeStatus, bool) {
 	failed := func(message string) proto.ImageNodeStatus {
 		return proto.ImageNodeStatus{ImageRef: p.CanonicalRef, State: "failed", TransferID: p.TransferID, Message: message}
 	}
 	i.deps.report(proto.ImageNodeStatus{ImageRef: p.CanonicalRef, State: "syncing", TransferID: p.TransferID, SizeBytes: p.SizeBytes, Message: "downloading " + archiveURLHost(p.ArchiveURL)})
-	net := i.deps.network()
-	err := download.Download(ctx, download.Options{
+	client := imageArchiveClient(httpClientFor(i.deps.network()))
+	opts := download.Options{
 		URL:          p.ArchiveURL,
 		Dest:         archive,
 		Concurrency:  imageArchiveConnections,
 		RateLimitKBs: p.RateLimitKBs,
-		Client:       imageArchiveClient(httpClientFor(net)),
-	}, func(progress download.Progress) {
-		total := progress.Total
-		if total <= 0 {
-			total = p.SizeBytes
+		Client:       client,
+		// The partial file continues only the file it was started from: a
+		// server that now serves other bytes at the address starts over.
+		ResumeKey: imageArchiveResumeKey(ctx, client, p.ArchiveURL),
+	}
+	// The size is the server's word until the download reports its own.
+	total := p.SizeBytes
+	onProgress := func(progress download.Progress) {
+		if progress.Total > 0 {
+			total = progress.Total
 		}
 		i.deps.report(proto.ImageNodeStatus{
 			ImageRef: p.CanonicalRef, State: "syncing", TransferID: p.TransferID, SizeBytes: total,
 			TransferredBytes: progress.Done, RateBPS: progress.RateBytesPerS,
 		})
-	})
+	}
+	var err error
+	for attempt := 1; ; attempt++ {
+		if err = download.Download(ctx, opts, onProgress); err == nil {
+			break
+		}
+		if attempt == imageArchiveAttempts || !imageDownloadRetryable(ctx, err) {
+			break
+		}
+		i.deps.log().Warn("image archive download interrupted; continuing it", "image", p.CanonicalRef, "attempt", attempt, "err", err)
+		i.deps.report(proto.ImageNodeStatus{ImageRef: p.CanonicalRef, State: "syncing", TransferID: p.TransferID, SizeBytes: total,
+			Message: fmt.Sprintf("connection to %s lost; continuing the download (attempt %d of %d)", archiveURLHost(p.ArchiveURL), attempt+1, imageArchiveAttempts)})
+		select {
+		case <-ctx.Done():
+		case <-time.After(imageArchiveRetryDelay(attempt)):
+		}
+	}
 	if err != nil {
-		return failed(fmt.Sprintf("download %s: %s", archiveURLHost(p.ArchiveURL), imageOperationError(ctx, err)))
+		message := fmt.Sprintf("download %s: %s", archiveURLHost(p.ArchiveURL), imageOperationError(ctx, err))
+		// A transfer the operator cancelled is given up; any other failure
+		// may be tried again, and continues from what is on disk.
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return failed(message), false
+		}
+		if held := download.PartialBytes(archive); held > 0 {
+			message += fmt.Sprintf("; %d of %d bytes are kept, and the next attempt continues from them", held, total)
+		}
+		return failed(message), true
 	}
 
 	i.deps.report(proto.ImageNodeStatus{ImageRef: p.CanonicalRef, State: "syncing", TransferID: p.TransferID, SizeBytes: p.SizeBytes, Message: "loading image archive"})
@@ -186,13 +255,120 @@ func (i *nodeImages) fetchAndLoadImageArchive(ctx context.Context, d runtime.Dri
 		},
 	})
 	if err != nil {
-		return failed(imageOperationError(ctx, err))
+		return failed(imageOperationError(ctx, err)), false
 	}
 	status.TransferID = p.TransferID
 	if info, statErr := os.Stat(archive); statErr == nil {
 		status.SizeBytes, status.TransferredBytes = info.Size(), info.Size()
 	}
-	return status
+	return status, false
+}
+
+// imageDownloadRetryable reports whether trying the download again can
+// help: not when the transfer was stopped, and not when the server answered
+// that the file is not to be had.
+func imageDownloadRetryable(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	var status *download.StatusError
+	if errors.As(err, &status) {
+		// 408, 429 and 5xx are a server in trouble; any other answer is its
+		// word on the file.
+		return status.Code == http.StatusRequestTimeout || status.Code == http.StatusTooManyRequests || status.Code >= 500
+	}
+	return true
+}
+
+// imageArchiveResumeKey names the bytes at url: the address together with
+// the validators the server gives for the file now. A partial file started
+// under another key is not continued, so an archive replaced on the server
+// between two attempts is fetched from its first byte. A server that gives
+// no validator, or does not answer HEAD, is trusted by address and size.
+func imageArchiveResumeKey(ctx context.Context, client *http.Client, url string) string {
+	headCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(headCtx, http.MethodHead, url, nil)
+	if err != nil {
+		return url
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return url
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return url
+	}
+	etag, modified := resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")
+	if etag == "" && modified == "" {
+		return url
+	}
+	return url + "\n" + etag + "\n" + modified
+}
+
+// sweepStaleImageArchives removes what failed downloads left in dir and
+// nobody continued within imageArchivePartialMaxAge. keep is the archive the
+// transfer about to start writes; its files are that transfer's to judge.
+func sweepStaleImageArchives(dir, keep string, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		if entry.IsDir() || (keep != "" && strings.HasPrefix(path, keep)) {
+			continue
+		}
+		info, err := entry.Info()
+		if err == nil && now.Sub(info.ModTime()) > imageArchivePartialMaxAge {
+			_ = os.Remove(path)
+		}
+	}
+}
+
+// touchArchive marks the files a download left at archive as in use now.
+func touchArchive(archive string, now time.Time) {
+	matches, _ := filepath.Glob(archive + "*")
+	for _, path := range matches {
+		_ = os.Chtimes(path, now, now)
+	}
+}
+
+// sweepArchives removes the partial files nobody continued, once when the
+// agent starts and then at every tick, for the life of ctx. A transfer sweeps
+// too when it starts, but a node may never see another transfer.
+func (i *nodeImages) sweepArchives(ctx context.Context, tick <-chan time.Time) {
+	for {
+		for _, dir := range i.imageArchiveDirs() {
+			sweepStaleImageArchives(dir, "", time.Now())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick:
+		}
+	}
+}
+
+// runArchiveSweep runs sweepArchives daily.
+func (i *nodeImages) runArchiveSweep(ctx context.Context) {
+	ticker := time.NewTicker(imageArchiveSweepInterval)
+	defer ticker.Stop()
+	i.sweepArchives(ctx, ticker.C)
+}
+
+// imageArchiveDirs are the directories a transfer may stage an archive in,
+// the preferred one first; none of them need exist.
+func (i *nodeImages) imageArchiveDirs() []string {
+	var dirs []string
+	for _, root := range []string{i.imageStoreRoot(), filepath.Join(i.deps.stateDir(), "images")} {
+		dir := filepath.Join(root, imageArchiveDirName)
+		if root != "" && !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 // imageArchiveFileName names the staged archive after the transfer it belongs
@@ -214,8 +390,9 @@ func imageArchiveFileName(p proto.ImageLoadURLParams) string {
 }
 
 // removeArchive deletes the staged archive and the downloader's resume
-// sidecars. It runs on both the success and the failure path: leaving a
-// multi-gigabyte tar behind would be a slow disk leak.
+// sidecars: after a load, whatever its outcome, and after a download the
+// operator cancelled. Leaving a multi-gigabyte tar behind would be a slow
+// disk leak.
 func removeArchive(path string) {
 	for _, name := range []string{path, path + ".part", path + ".part.state"} {
 		_ = os.Remove(name)
@@ -227,15 +404,8 @@ func removeArchive(path string) {
 // see one filesystem, and falls back to the agent state directory when that
 // store is not writable by this agent.
 func (i *nodeImages) imageArchiveDir() (string, error) {
-	roots := []string{i.imageStoreRoot(), filepath.Join(i.deps.stateDir(), "images")}
 	var firstErr error
-	seen := map[string]bool{}
-	for _, root := range roots {
-		if root == "" || seen[root] {
-			continue
-		}
-		seen[root] = true
-		dir := filepath.Join(root, imageArchiveDirName)
+	for _, dir := range i.imageArchiveDirs() {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -276,14 +446,19 @@ func runtimeImageStoreRoot(driver, modelsDir string) string {
 
 // checkImageArchiveSpace refuses a download the node cannot hold. A zero or
 // negative size means the server could not learn the archive's size, in which
-// case there is nothing to check and the download proceeds.
-func checkImageArchiveSpace(dir string, sizeBytes int64) error {
+// case there is nothing to check and the download proceeds. heldBytes is the
+// disk a partial file of this archive already occupies: it is in the
+// requirement and no longer in what is available, so it is taken off.
+func checkImageArchiveSpace(dir string, sizeBytes, heldBytes int64) error {
 	if sizeBytes <= 0 {
 		return nil
 	}
 	required := sizeBytes/imageArchiveSpaceDenominator*imageArchiveSpaceNumerator + imageArchiveSafetyMargin
 	if required < sizeBytes {
 		return fmt.Errorf("image archive size %d is out of range", sizeBytes)
+	}
+	if heldBytes > 0 && heldBytes <= sizeBytes {
+		required -= heldBytes
 	}
 	usage := statManagedPath("image", dir)
 	if usage.AvailableBytes <= 0 {
