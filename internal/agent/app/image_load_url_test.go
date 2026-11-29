@@ -783,8 +783,14 @@ func TestCheckImageArchiveSpaceRequiresRoomForTheExpansion(t *testing.T) {
 		t.Fatalf("requirement with %d bytes held = %d, without = %d (%v)", held, less, full, scanErr)
 	}
 	// A count that cannot be this archive's is not believed.
-	if bogus := checkImageArchiveSpace(dir, 1<<60, 1<<61); bogus == nil || bogus.Error() != err.Error() {
-		t.Fatalf("more held than the archive is large = %v, want %v", bogus, err)
+	// The free space in the message changes between two calls on a busy
+	// machine, so the requirement is what is compared.
+	bogus, ignored := checkImageArchiveSpace(dir, 1<<60, 1<<61), int64(0)
+	if bogus == nil {
+		t.Fatal("more held than the archive is large = no refusal")
+	}
+	if _, scanErr := fmt.Sscanf(bogus.Error()[strings.Index(bogus.Error(), "required="):], "required=%d", &ignored); scanErr != nil || ignored != full {
+		t.Fatalf("more held than the archive is large asks for %d, want %d (%v)", ignored, full, scanErr)
 	}
 	// The message has to explain the 2.2x headroom, not just the archive size.
 	if !strings.Contains(err.Error(), "expansion_and_margin") {
