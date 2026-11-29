@@ -87,10 +87,10 @@ type ResolvedLaunch struct {
 	Peers *PeersFile `json:"peers,omitempty"`
 
 	// APIPortUnstated says the launch runs a manual command that states no
-	// API port: its engine listens on its own default port, not on the one
-	// the platform assigned. The server decides it by the manual command
-	// contract; the agent names it as the likely cause when nothing answers
-	// on the API port. An agent that predates the field ignores it.
+	// API port: its engine likely listens on its own default port, not on
+	// the one the platform assigned. The server decides it by the manual
+	// command contract; the agent names it as a possible cause when nothing
+	// answers on the API port. An agent that predates the field ignores it.
 	APIPortUnstated bool `json:"api_port_unstated,omitempty"`
 }
 

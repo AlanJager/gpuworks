@@ -160,9 +160,9 @@ func TestStartupHealthWaitingUsesStableLastResultAndCancellationDoesNotFail(t *t
 	}
 }
 
-// A manual command that states no API port starts an engine on its own
-// default port: the start that then never answers on the assigned port says
-// so, in its failure code and its message. Without the server's word that
+// A manual command that states no API port may start an engine on its own
+// default port: the start that then never answers on the assigned port names
+// the missing port, in its failure code and its message. Without the server's word that
 // the command states no port, a refused port stays a plain timeout.
 //
 // go test ./internal/agent/engine -run '^TestStartupHealth(NamesAnUnstatedPort|KeepsTheTimeoutWhenThePortAnswers)|^TestAStalledStartOnAnUnstatedPort|^TestHealthWaitMessage|^TestUnstatedPortFailure' -count=1
@@ -191,7 +191,7 @@ func TestStartupHealthNamesAnUnstatedPortWhenNothingListens(t *testing.T) {
 				t.Fatalf("reports = %+v", log.snapshot())
 			}
 			f, message := failed[0].RuntimeFailure, failed[0].Message
-			note := fmt.Sprintf("the manual command states no API port, so the engine is not listening on the assigned port %d", port)
+			note := unstatedPortNote(port)
 			if !unstated {
 				if f.Code != proto.ErrorEngineHealthTimeout || f.Port != 0 || strings.Contains(message, note) {
 					t.Fatalf("failure = %+v, message %q", f, message)
@@ -269,7 +269,7 @@ func TestHealthWaitMessage(t *testing.T) {
 	marked := proto.InstanceDesiredState{APIPort: 30001}
 	marked.APIPortUnstated = true
 	target := "http://127.0.0.1:30001/health"
-	note := "the manual command states no API port, so the engine is not listening on the assigned port 30001"
+	note := unstatedPortNote(30001)
 	for _, tc := range []struct {
 		name   string
 		spec   proto.InstanceDesiredState
@@ -313,7 +313,7 @@ func TestUnstatedPortFailure(t *testing.T) {
 			want, wantMessage := in, "m"
 			if tc.replaced {
 				want.Code, want.Port = proto.ErrorEnginePortUnstated, 30001
-				wantMessage = "m; the manual command states no API port, so the engine is not listening on the assigned port 30001"
+				wantMessage = "m; nothing listens on the assigned port 30001 and the manual command states no API port: the engine may listen on its own default port, or may not have started listening yet"
 			}
 			if !reflect.DeepEqual(got, want) || message != wantMessage {
 				t.Fatalf("failure = %+v, message %q", got, message)

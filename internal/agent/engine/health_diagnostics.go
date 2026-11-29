@@ -44,7 +44,7 @@ func healthDiagnosticDetail(target, result string) string {
 
 // healthWaitMessage is the progress of a start that waits for its engine to
 // answer healthy: what the last probe saw and, where it found nothing on the
-// API port of a manual command that states none, that likely cause.
+// API port of a manual command that states none, that possible cause.
 func healthWaitMessage(spec proto.InstanceDesiredState, target, result string) string {
 	message := "waiting for engine health: " + healthDiagnosticDetail(target, result)
 	if unstatedPortRefused(spec, result) {
@@ -53,10 +53,11 @@ func healthWaitMessage(spec proto.InstanceDesiredState, target, result string) s
 	return message
 }
 
-// unstatedPortFailure names the likely cause of a start that ended without
-// its engine answering (it timed out, or stalled: an engine idle on another
-// port looks stalled) when the last probe found nothing on the API port of a
-// manual command that states none. Any other failure is returned as it is.
+// unstatedPortFailure names the missing port as a possible cause of a start
+// that ended without its engine answering (it timed out, or stalled: an
+// engine idle on another port looks stalled) when the last probe found
+// nothing on the API port of a manual command that states none. Any other
+// failure is returned as it is.
 func unstatedPortFailure(spec proto.InstanceDesiredState, lastResult string, failure proto.RuntimeFailure, message string) (proto.RuntimeFailure, string) {
 	if failure.Code != proto.ErrorEngineHealthTimeout && failure.Code != proto.ErrorEngineStartStalled || !unstatedPortRefused(spec, lastResult) {
 		return failure, message
@@ -66,12 +67,13 @@ func unstatedPortFailure(spec proto.InstanceDesiredState, lastResult string, fai
 }
 
 // unstatedPortRefused says the probe found nothing listening on the API port
-// of a launch whose manual command states no API port: the engine listens on
-// its own default port, and waiting does not bring it to the assigned one.
+// of a launch whose manual command states no API port. Either the engine
+// listens on its own default port, or it has not started listening yet (its
+// default port may be the assigned one); the agent cannot tell which.
 func unstatedPortRefused(spec proto.InstanceDesiredState, result string) bool {
 	return spec.APIPortUnstated && result == healthResultRefused
 }
 
 func unstatedPortNote(port int) string {
-	return fmt.Sprintf("the manual command states no API port, so the engine is not listening on the assigned port %d", port)
+	return fmt.Sprintf("nothing listens on the assigned port %d and the manual command states no API port: the engine may listen on its own default port, or may not have started listening yet", port)
 }
