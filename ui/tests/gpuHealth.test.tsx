@@ -156,6 +156,16 @@ test("the structured report is rendered in the reader's locale with evidence and
   assert.ok(screen.getByText("未安装"));
 });
 
+test("a card finding shows its recheck even when there is no probe command", () => {
+  wrap(<NodeDoctorReport report={{
+    ...structured,
+    findings: [{ code: "RUNTIME_UNUSABLE", status: "fail", targets: [{ index: 0, pcie_bdf: "0000:0f:00.0", recheck: "mx-smi -L" }] }],
+  }} />);
+  const findings = screen.getByRole("region", { name: "需要处理" });
+  assert.ok(within(findings).getByText("mx-smi -L"));
+  assert.equal(within(findings).queryByText(/mx-smi.* -i /), null);
+});
+
 test("a report with nothing to act on says so", () => {
   wrap(<NodeDoctorReport report={{ ...structured, findings: [] }} />);
   assert.ok(screen.getByText("未发现需要处理的问题。"));

@@ -1,9 +1,6 @@
 package accelerator
 
-import (
-	"strconv"
-	"strings"
-)
+import "strings"
 
 // metaxVendor is MetaX MXC. The MXC550 PCI identity was observed as
 // 9999:4000, class 0x0380, bound to the metax driver, in November 2026.
@@ -30,14 +27,16 @@ var metaxVendor = vendorSpec{
 
 	cardChecks: true,
 	checks:     []string{CheckRuntime},
-	healthProbe: func(target, _ string) string {
-		if target == "" {
-			return ""
-		}
-		return "mx-smi -L -i " + target
+	// There is no verified command that reproduces the host runtime check.
+	// The vendor CLI can still show the complete inventory for a recheck.
+	runtimeGuide: func(HealthCard) (HealthGuide, bool) {
+		return HealthGuide{Recheck: "mx-smi -L"}, true
 	},
 	healthGuide: func(card HealthCard, _ string, _ []HealthField) (HealthGuide, bool) {
-		return metaxHealthGuide(card.Code, card.Index)
+		if card.Code != HealthCLIUnanswered {
+			return HealthGuide{}, false
+		}
+		return HealthGuide{Recheck: "mx-smi -L"}, true
 	},
 }
 
@@ -47,18 +46,4 @@ func metaxFamily(archID string) string {
 		return strings.ToLower(id[2:])
 	}
 	return ""
-}
-
-func metaxHealthGuide(code string, index int) (HealthGuide, bool) {
-	if index < 0 {
-		return HealthGuide{}, false
-	}
-	switch code {
-	case HealthRuntimeUnusable:
-		card := strconv.Itoa(index)
-		return HealthGuide{Probe: "mx-smi -i " + card + " --show-unavailable-reason", Recheck: "mx-smi -L -i " + card}, true
-	case HealthCLIUnanswered:
-		return HealthGuide{Recheck: "mx-smi -L"}, true
-	}
-	return HealthGuide{}, false
 }
