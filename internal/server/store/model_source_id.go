@@ -117,3 +117,18 @@ func modelArtifactsBySourceIDsQuery(db *gorm.DB, ids []string) *gorm.DB {
 	return db.Model(&Model{}).Select("id", "source", "source_id", "revision", "artifact_subfolder").
 		Where("lower(source_id) IN ?", ids).Order("id desc")
 }
+
+// SetModelSourceURL records the address an HTTP directory model is now served
+// from. The model's identity, its files and their paths are unchanged: later
+// downloads read the new address.
+func (s *Store) SetModelSourceURL(id uint, sourceURL string) error {
+	result := s.db.Model(&Model{}).Where("id = ? AND lower(source) = ?", id, "url").Update("source_url", strings.TrimSpace(sourceURL))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	s.Bus.PublishChange("model", uintKey(id), "source_url")
+	return nil
+}

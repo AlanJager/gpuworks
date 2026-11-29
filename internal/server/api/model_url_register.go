@@ -96,6 +96,25 @@ func (a *apiHandlers) registerURLModel(w http.ResponseWriter, r *http.Request) {
 	if !validateName(w, name) {
 		return
 	}
+	// A model already registered under this id from another address is the
+	// same model only when the directory holds the same weights: a file server
+	// that moved or changed its port. Its address then follows the directory,
+	// so nodes that hold the files keep them and later downloads read the new
+	// address. Anything else is another model asking for a taken id.
+	if existing, err := a.d.Store.FindModelArtifact(sourceID, modelmeta.SourceURL, "", ""); err == nil && existing.SourceURL != preview.SourceURL {
+		if existing.WeightBytes <= 0 || existing.WeightBytes != preview.WeightBytes {
+			writeProductError(w, http.StatusConflict, ErrorModelSourceIDTaken,
+				"another model is registered under this source id from a different directory", map[string]any{"model_id": existing.ID})
+			return
+		}
+		if err := a.d.Store.SetModelSourceURL(existing.ID, preview.SourceURL); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	// A directory index has no commit history, so the revision stays empty and
 	// the artifact path keeps the unpinned identity. Everything else comes from
 	// the same metadata path a Hugging Face registration uses, with the
