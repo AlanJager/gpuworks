@@ -185,6 +185,13 @@ func WithMidStreamBreak(n int64) ArchiveServerOption {
 	return func(s *ArchiveServer) { s.breakAfter = n }
 }
 
+// SetBody replaces the archive the server holds from now on.
+func (s *ArchiveServer) SetBody(body []byte) {
+	s.mu.Lock()
+	s.body = body
+	s.mu.Unlock()
+}
+
 // SetMidStreamBreak changes where responses are cut from now on; 0 serves
 // them whole again, as a mirror that has recovered.
 func (s *ArchiveServer) SetMidStreamBreak(n int64) {
@@ -224,7 +231,10 @@ func (s *ArchiveServer) record(line string) {
 }
 
 func (s *ArchiveServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	total := int64(len(s.body))
+	s.mu.Lock()
+	body := s.body
+	s.mu.Unlock()
+	total := int64(len(body))
 	rangeHdr := r.Header.Get("Range")
 	s.record(r.Method + " " + r.URL.Path + " " + rangeHdr)
 	if r.URL.Path != "/image.tar" {
@@ -257,7 +267,7 @@ func (s *ArchiveServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			start, end, status = parsed, parsedEnd, http.StatusPartialContent
 			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, total))
 		}
-		payload := s.body[start : end+1]
+		payload := body[start : end+1]
 		if breakAfter > 0 && int64(len(payload)) > breakAfter {
 			// Announce the full length, then stop early: the client sees a
 			// truncated body rather than a clean short response.

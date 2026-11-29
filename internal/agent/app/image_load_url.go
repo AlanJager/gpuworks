@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,6 +47,10 @@ const (
 	// download is kept for a later transfer of the same image to continue.
 	// Past it the file is disk nobody is coming back for.
 	imageArchivePartialMaxAge = 72 * time.Hour
+	// imageArchiveSweepInterval is how often the agent looks for such files
+	// by itself, so a node nothing is transferred to again still gives the
+	// disk back.
+	imageArchiveSweepInterval = 24 * time.Hour
 )
 
 // imageArchiveRetryDelay is the pause before download attempt n+1 (n counts
@@ -147,6 +152,9 @@ func (i *nodeImages) loadImageArchiveURL(ctx context.Context, p proto.ImageLoadU
 	}
 	archive := filepath.Join(dir, imageArchiveFileName(p)+".tar")
 	sweepStaleImageArchives(dir, archive, time.Now())
+	// This transfer continues what is at its path: say so on disk, so the
+	// periodic sweep does not take an old partial file from under it.
+	touchArchive(archive, time.Now())
 	// What an earlier, failed download of this archive left is space the
 	// transfer already holds, not space it still needs.
 	held := download.PartialBytes(archive)
@@ -309,7 +317,7 @@ func sweepStaleImageArchives(dir, keep string, now time.Time) {
 	}
 	for _, entry := range entries {
 		path := filepath.Join(dir, entry.Name())
-		if entry.IsDir() || strings.HasPrefix(path, keep) {
+		if entry.IsDir() || (keep != "" && strings.HasPrefix(path, keep)) {
 			continue
 		}
 		info, err := entry.Info()
@@ -317,6 +325,50 @@ func sweepStaleImageArchives(dir, keep string, now time.Time) {
 			_ = os.Remove(path)
 		}
 	}
+}
+
+// touchArchive marks the files a download left at archive as in use now.
+func touchArchive(archive string, now time.Time) {
+	matches, _ := filepath.Glob(archive + "*")
+	for _, path := range matches {
+		_ = os.Chtimes(path, now, now)
+	}
+}
+
+// sweepArchives removes the partial files nobody continued, once when the
+// agent starts and then at every tick, for the life of ctx. A transfer sweeps
+// too when it starts, but a node may never see another transfer.
+func (i *nodeImages) sweepArchives(ctx context.Context, tick <-chan time.Time) {
+	for {
+		for _, dir := range i.imageArchiveDirs() {
+			sweepStaleImageArchives(dir, "", time.Now())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick:
+		}
+	}
+}
+
+// runArchiveSweep runs sweepArchives daily.
+func (i *nodeImages) runArchiveSweep(ctx context.Context) {
+	ticker := time.NewTicker(imageArchiveSweepInterval)
+	defer ticker.Stop()
+	i.sweepArchives(ctx, ticker.C)
+}
+
+// imageArchiveDirs are the directories a transfer may stage an archive in,
+// the preferred one first; none of them need exist.
+func (i *nodeImages) imageArchiveDirs() []string {
+	var dirs []string
+	for _, root := range []string{i.imageStoreRoot(), filepath.Join(i.deps.stateDir(), "images")} {
+		dir := filepath.Join(root, imageArchiveDirName)
+		if root != "" && !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 // imageArchiveFileName names the staged archive after the transfer it belongs
@@ -352,15 +404,8 @@ func removeArchive(path string) {
 // see one filesystem, and falls back to the agent state directory when that
 // store is not writable by this agent.
 func (i *nodeImages) imageArchiveDir() (string, error) {
-	roots := []string{i.imageStoreRoot(), filepath.Join(i.deps.stateDir(), "images")}
 	var firstErr error
-	seen := map[string]bool{}
-	for _, root := range roots {
-		if root == "" || seen[root] {
-			continue
-		}
-		seen[root] = true
-		dir := filepath.Join(root, imageArchiveDirName)
+	for _, dir := range i.imageArchiveDirs() {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			if firstErr == nil {
 				firstErr = err

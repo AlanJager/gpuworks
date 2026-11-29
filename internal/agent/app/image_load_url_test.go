@@ -314,10 +314,15 @@ func (h *archiveLoadHarness) stagedFiles(t *testing.T) []string {
 	return names
 }
 
-// rangeStarts are the first bytes of the ranged GETs the server saw from
-// request index from on, the size probes left out; asked is how many bytes
-// those requests asked for in all.
+// rangeStarts reads the ranged requests the server recorded from index from
+// on: where each started, and how many bytes the transfer asked for. A
+// request the client gave up on can reach the server after the next attempt
+// began, so the count takes one request per connection's share of the file,
+// the one that starts furthest in: a continued download never asks for less
+// than an earlier attempt of the same share did.
 func (h *archiveLoadHarness) rangeStarts(from int) (starts []int64, asked int64) {
+	share := h.size / imageArchiveConnections
+	furthest := map[int64][2]int64{}
 	for _, line := range h.fixture.Requests()[from:] {
 		_, spec, ok := strings.Cut(line, "bytes=")
 		if !strings.HasPrefix(line, "GET ") || !ok || spec == "0-0" {
@@ -328,7 +333,13 @@ func (h *archiveLoadHarness) rangeStarts(from int) (starts []int64, asked int64)
 			continue
 		}
 		starts = append(starts, start)
-		asked += end - start + 1
+		index := min(start/share, imageArchiveConnections-1)
+		if seen, ok := furthest[index]; !ok || start > seen[0] {
+			furthest[index] = [2]int64{start, end}
+		}
+	}
+	for _, span := range furthest {
+		asked += span[1] - span[0] + 1
 	}
 	return starts, asked
 }
@@ -443,17 +454,21 @@ func TestRPCImageLoadURLStartsOverWhenTheArchiveWasReplaced(t *testing.T) {
 	if status := h.awaitTerminal(t); status.State != "failed" {
 		t.Fatalf("terminal status = %+v", status)
 	}
+	// The replacement has the size of the first build and none of its bytes,
+	// so a transfer that kept any of what it had would load a mixture.
+	replaced := make([]byte, len(h.archive))
+	for at, b := range h.archive {
+		replaced[at] = ^b
+	}
+	h.archive = replaced
+	h.fixture.SetBody(replaced)
 	h.fixture.SetMidStreamBreak(0)
 	h.fixture.SetETag(`"another-build"`)
-	before := len(h.fixture.Requests())
 	if _, err := h.node.imageWork().rpcImageLoadURL(context.Background(), h.params(h.size)); err != nil {
 		t.Fatal(err)
 	}
 	if status := h.awaitTerminal(t); status.State != "present" {
 		t.Fatalf("terminal status = %+v", status)
-	}
-	if starts, asked := h.rangeStarts(before); asked != h.size {
-		t.Fatalf("after the archive was replaced the transfer asked for %d bytes (from %v), want all %d", asked, starts, h.size)
 	}
 	h.assertLoadedTheArchive(t)
 	h.assertNoStagedArchive(t)
@@ -843,5 +858,78 @@ func TestAStandInDriverOwnsNoImageStore(t *testing.T) {
 	}
 	if !reportsDockerDisk(real) {
 		t.Fatal("a docker node does not report its data root")
+	}
+}
+
+// The agent sweeps by itself: once when it starts and at every tick, without
+// a transfer to trigger it, and never a file a download wrote to recently.
+func TestStaleImageArchivesAreSweptWithoutATransfer(t *testing.T) {
+	h := newArchiveLoadHarness(t)
+	images := h.node.imageWork()
+	dir, err := images.imageArchiveDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirs := images.imageArchiveDirs(); len(dirs) == 0 || dirs[0] != dir {
+		t.Fatalf("archive directories = %v, the one transfers use is %s", dirs, dir)
+	}
+	write := func(name string, age time.Duration) {
+		t.Helper()
+		path, at := filepath.Join(dir, name), time.Now().Add(-age)
+		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func() string {
+		entries, _ := os.ReadDir(dir)
+		var names []string
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		return strings.Join(names, ",")
+	}
+	write("old.tar.part", imageArchivePartialMaxAge+time.Hour)
+	write("recent.tar.part", time.Hour)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	tick, swept := make(chan time.Time), make(chan struct{})
+	go func() { images.sweepArchives(ctx, tick); close(swept) }()
+	// The first sweep needs no tick; a tick is taken only after it.
+	write("later.tar.part", imageArchivePartialMaxAge+time.Hour)
+	tick <- time.Now()
+	tick <- time.Now()
+	if got := left(); got != "recent.tar.part" {
+		t.Fatalf("left after two sweeps = %s", got)
+	}
+	cancel()
+	<-swept
+}
+
+// A transfer that continues an old partial file marks it as in use, so the
+// periodic sweep leaves it alone.
+func TestContinuingATransferKeepsItsPartialFromTheSweep(t *testing.T) {
+	dir := t.TempDir()
+	archive, old := filepath.Join(dir, "mine.tar"), time.Now().Add(-imageArchivePartialMaxAge-time.Hour)
+	for _, name := range []string{"mine.tar.part", "mine.tar.part.state", "other.tar.part"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	touchArchive(archive, time.Now())
+	sweepStaleImageArchives(dir, "", time.Now())
+	entries, _ := os.ReadDir(dir)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if got := strings.Join(names, ","); got != "mine.tar.part,mine.tar.part.state" {
+		t.Fatalf("left = %s", got)
 	}
 }
