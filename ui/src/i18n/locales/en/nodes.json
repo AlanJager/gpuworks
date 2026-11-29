@@ -806,6 +806,10 @@
         "label": "Not checked: out of time",
         "summary": "The diagnosis ran out of time before these cards were checked. They are not counted as passed."
       },
+      "RUNTIME_CHECK_TIMED_OUT": {
+        "label": "No verdict: runtime check timed out",
+        "summary": "The runtime check ran past its timeout here, which is not a failure. The periodic check gives a timed-out card one more try with three times the budget before judging it, and scheduling follows that."
+      },
       "CARD_UNADDRESSABLE": {
         "label": "Not checked: no device number",
         "summary": "The vendor tool gave these cards no device number to check them by."
@@ -896,27 +900,19 @@
     }
   },
   "batchUpgrade": {
-    "targetHeading": "Target for this update",
-    "targetSource": "Provided by the current control plane. After updating, Agent versions will match the control plane.",
-    "versionDetails": "View version and updates",
     "selected": "Upgrade selected Agents",
     "selectedCount": "{{count}} nodes selected",
     "clearSelection": "Clear selection",
-    "scope": "This batch is limited to the nodes listed below. Refreshing the preview updates their status without adding other nodes.",
-    "previewTitle": "Review Agent upgrade",
+    "previewTitle": "Upgrade Agents to {{version}}",
     "target": "Target version: {{version}}",
-    "previewCounts": "{{eligible}} eligible of {{total}} nodes; {{skipped}} will be skipped.",
-    "disruption": "Agents will restart one at a time. Connections may be briefly interrupted.",
-    "versionWarning": "Updating replaces Agents with the target shown above. In-flight requests and long-running tasks may be interrupted. For multi-node or PD inference, select one node at a time and verify the model service before upgrading the next.",
-    "acknowledge": "I have arranged a maintenance window or confirmed that the affected workloads can be interrupted.",
-    "start": "Update to this version",
+    "start": "Upgrade {{count}} nodes",
     "refreshPreview": "Refresh preview",
     "close": "Close",
     "refresh": "Refresh upgrades",
     "loadingPreview": "Loading upgrade preview",
     "loadingRun": "Loading upgrade result",
     "loadingRuns": "Loading Agent upgrades",
-    "noEligible": "No nodes can be upgraded with this preview. Review the reasons below.",
+    "noEligible": "None of these nodes needs or can take an upgrade now; see the reasons below.",
     "empty": "No Agent upgrade batches yet.",
     "details": "View upgrade details",
     "history": "Recent Agent upgrades",
@@ -947,11 +943,11 @@
       "node": "Node",
       "from": "Original version",
       "current": "Observed version",
-      "platform": "Platform",
-      "result": "Eligibility",
       "reason": "Details",
       "phase": "Stage",
-      "time": "Started / finished"
+      "time": "Started → finished",
+      "status": "Status",
+      "version": "Current → target"
     },
     "runState": {
       "running": "Running",
@@ -963,6 +959,7 @@
     },
     "phase": {
       "queued": "Queued",
+      "draining": "Draining requests",
       "transferring": "Transferring / downloading",
       "waiting_registration": "Waiting for reconnection",
       "observing_recovery": "Observing recovery",
@@ -1011,14 +1008,13 @@
       "capabilities_changed": "The node capabilities changed after preview.",
       "transport_uncertain": "The transfer outcome is uncertain; settled automatically when the node reconnects.",
       "server_stopped": "The control plane stopped during this attempt.",
+      "drain_incomplete": "The drain ran out of time with requests still running; the agent restart cut them.",
       "agent_failed": "The Agent reported an upgrade failure.",
       "artifact_unavailable": "The fixed target artifact is unavailable.",
       "confirmation_timeout": "Did not confirm the upgrade in time; settled automatically when the node reconnects.",
       "target_registered": "A new Agent session confirmed the target version."
     },
     "activeBlock": "{{name}} is part of an active upgrade batch. Wait for it to finish or view its progress.",
-    "startedAt": "Started: {{at}}",
-    "finishedAt": "Finished: {{at}}",
     "verifiedAt": "Settled at {{at}}",
     "pausedRepeatedUnknown": "2 nodes in a row did not confirm their upgrade, so the batch is paused. Check them or the target version, then continue.",
     "pausedArtifact": "The Agent package is unavailable, so the batch is paused. Restore it, then continue.",
@@ -1038,11 +1034,17 @@
       "node_removed": "The node was removed from the platform, so no upgrade can still be running.",
       "reconnected_old_version": "The node later reconnected on its previous version, so the upgrade did not take effect.",
       "still_old_version": "The node stayed online on its previous version, so the upgrade did not take effect."
+    },
+    "summary": "{{eligible}} nodes will be upgraded; {{skipped}} skipped.",
+    "summaryAll": "{{eligible}} nodes will be upgraded.",
+    "warning": {
+      "interrupt": "The Agent restarts during the upgrade: deployments with a replica on another node are drained first, and in-flight requests of the others are cut. Upgrade multi-node and PD nodes one at a time."
     }
   },
   "cardScheduling": {
     "stoppedTag": "Scheduling disabled",
     "allowedTag": "Scheduling enabled",
+    "heldTag": "Held by an extension",
     "state": {
       "stopped": "Disabled by an administrator; remains disabled until enabled",
       "allowed": "Enabled by an administrator; remains enabled until disabled",
@@ -1102,6 +1104,7 @@
       "CARD_CHECK_SKIPPED_NOT_HELD": "Kubernetes has not lent this card to the platform",
       "CARD_CHECK_SKIPPED_UNAVAILABLE": "The host cannot be asked right now",
       "CARD_CHECK_SKIPPED_PROBE_FAILED": "The vendor tool did not answer this round",
+      "CARD_CHECK_SKIPPED_IN_PROGRESS": "Another runtime check on the node was in progress",
       "CARD_CHECK_NOT_RUN_YET": "Not run since the agent started"
     },
     "reason": {

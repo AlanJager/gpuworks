@@ -294,6 +294,7 @@
     "NODE_OFFLINE": "计算节点已离线。",
     "NODE_ENROLLMENT_REFUSED": "当前不能再接入新节点，未创建任何节点。",
     "NODE_SCHEDULING_HELD": "扩展模块将该节点保持在停止调度状态，现在不能恢复调度。节点上已运行的服务不受影响。",
+    "CARD_SCHEDULING_HELD": "扩展模块将该卡保持在停止调度状态，现在不能设为可调度，但仍可禁用调度。卡上已运行的服务不受影响。",
     "NODE_SCHEDULABLE": "请先停止调度或驱逐该节点，再强制撤下副本。",
     "NODE_RUNTIME_INVALID": "运行时必须是自动、Docker、nerdctl 或 runveil（API 值为 udocker）。",
     "NODE_RUNTIME_KUBE_NODE": "Kubernetes 节点的运行时由所在集群决定，不能切换。",
@@ -980,6 +981,7 @@
     "INSTANCE_OFFLINE": "实例 {{instance}} 已离线。",
     "MODEL_NOT_READY": "{{model}} 没有可连接的运行实例，请检查部署状态和节点连接。",
     "MODEL_NODE_OFFLINE": "{{model}} 的实例正在运行，但所在节点的 agent 当前未连接，请检查节点。",
+    "MODEL_BUSY": "{{model}} 的副本都已满载，而请求声明了繁忙时不等待。请稍后重发，或不带 X-GPUWorks-If-Busy 发送。",
     "DEPLOYMENT_START_FAILED": "{{model}} 的部署启动失败，请查看部署列表。",
     "PD_PLACEMENT_UNREADABLE": "无法读取该部署的 PD 放置信息。",
     "PD_PREFILL_UNAVAILABLE": "没有 prefill 实例能接收该请求（{{reason}}），请稍后重试。",
@@ -1123,7 +1125,14 @@
     "PROVIDER_HTTP_UNREACHABLE": "接口地址没有响应请求。",
     "PROVIDER_KIND_UNKNOWN": "未知的外部平台类型。",
     "PROVIDER_AUTH_FAILED": "平台拒绝了这组凭据。",
-    "PROVIDER_TEST_UNAVAILABLE": "连接测试未能完成，请稍后重试。"
+    "PROVIDER_TEST_UNAVAILABLE": "连接测试未能完成，请稍后重试。",
+    "USER_NOT_FOUND": "没有这个 id 的账号。",
+    "USER_DISABLED": "该账号已停用。管理员可以重新启用它。",
+    "LOCAL_PASSWORD_DISABLED": "此服务器通过身份源登录。只有本地管理员能用密码登录。",
+    "LAST_LOCAL_ADMIN": "这是最后一个启用的本地管理员。平台需要保留一个以免无法登录，所以不能停用它。",
+    "EXTERNAL_IDENTITY_INVALID": "来源名须符合 [a-z][a-z0-9_]{1,31}，主体须为 1 到 256 字节。",
+    "EXTERNAL_IDENTITY_TAKEN": "这个外部身份已经链接到一个账号。",
+    "EXTERNAL_IDENTITY_NOT_FOUND": "该账号没有这个 id 的外部身份。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {
@@ -1578,13 +1587,9 @@
       "development": "此构建来自开发／测试渠道，未标记为稳定发布。",
       "unknown": "目前发布信息不足，无法确认此构建是否为稳定版。"
     },
-    "builtAt": "构建时间：{{time}}",
-    "publishedAt": "发布时间：{{time}}",
-    "matched": "匹配发布版本：{{version}}",
     "unmatched": "目前没有可匹配的发布记录。",
     "details": "构建详情",
-    "commit": "Commit：{{commit}}",
-    "channel": "构建渠道：{{channel}}"
+    "commit": "Commit：{{commit}}"
   },
   "serverStorageFull": {
     "at": "服务端主机的磁盘已满，本次操作未能保存：数据目录 {{path}} 所在磁盘剩余 {{available}}（共 {{total}}）。请清理这块磁盘后重试。"

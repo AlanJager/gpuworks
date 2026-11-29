@@ -176,6 +176,7 @@
     "no_healthy_gpu": "节点自己的加速卡都不处于可用的健康级别；请先处理 GPU 告警或故障，或更换节点。",
     "no_owned_gpu": "节点没有归本机使用的加速卡（可能全部直通给虚拟机、未绑定驱动或被其他驱动持有）；请检查节点的加速卡列表或更换节点。",
     "gpus_held_outside_platform": "此部署可用的卡被平台外进程占用。请在节点上结束这些进程、对这些卡启用调度，或更换节点。",
+    "gpus_held": "此节点上的 GPU {{gpus}} 被扩展模块保持在停止调度状态，管理员不能对它们启用调度。节点 GPU 表里显示扩展给出的原因，请按原因处理，或更换节点。",
     "held_outside_platform_sleep": "此部署可共用的卡上还有平台外的进程，会休眠的部署在这些进程运行期间无法在那里唤醒。请关闭此部署的休眠或换一张卡。",
     "held_outside_platform_not_allowed": "此节点的 GPU {{gpus}} 有平台外进程，未启用调度。请在节点的 GPU 页签对它们启用调度，或为此部署手工选择这些卡。",
     "no_free_gpu": "所选节点没有空闲 GPU；请停止或休眠其他部署，或更换节点。",
@@ -183,6 +184,7 @@
     "engine_ports_exhausted": "节点 {{node}} 的引擎端口 {{start}}–{{end}} 已被实例或主机上的其他服务全部占用；请释放该范围内的端口或更换节点。",
     "pool_empty": "当前没有节点能承载副本：共 {{nodes}} 台节点，{{unmet}} 台不满足部署的节点条件，{{cordoned}} 台已停止调度，{{offline}} 台离线。请让节点上线或恢复调度、接入满足条件的节点，或放宽条件。",
     "node_cordoned": "节点 {{node}} 已停止调度，副本等它恢复调度后再启动；也可以在“调整副本”里换一台节点。",
+    "waiting_on_node": "副本已放置但还不能启动，等节点就绪后自动启动。",
     "pool_no_fit": "{{candidates}} 台候选节点中最合适的 {{tried}} 台都放不下一个副本；最合适的 {{node}} 的原因：{{first}}。请在该节点上释放资源、缩容其他部署，或增加节点。",
     "waiting_for_yield": "等待：{{holders}}。之后在 {{node}} 上放置副本。",
     "reserved_for_sleepers": "{{node}} 的 GPU {{gpus}} 为休眠中的 {{sleepers}}保留，不自动出让的部署不会放到这些卡上；请换一张卡，为本部署开启休眠并选能共卡的出让策略，或手动休眠占卡的部署。",
@@ -730,6 +732,7 @@
         "gpu_not_schedulable": "此 GPU 当前不可调度，请查看设备状态",
         "gpu_index_unavailable": "此 GPU 尚无有效设备编号",
         "gpus_held_outside_platform": "此 GPU 被平台外进程占用",
+        "gpus_held": "此 GPU 被扩展模块保持在停止调度状态",
         "held_outside_platform_sleep": "此 GPU 与平台外进程共用，会休眠的部署不能放在这里",
         "no_free_gpu": "此 GPU 当前没有空闲资源",
         "gpu_whole_allocated": "该 GPU 已被推理服务整卡占用",
@@ -1223,5 +1226,13 @@
       "no_storage_path": "候选复制源 {{source}} 与目标 {{target}} 之间没有允许承担存储同步的共同网络。请检查两端管理网或其他共同网络的存储同步角色。",
       "peer_transport_required": "节点间获取路径尚未通过，因为缺少允许承担存储同步的网络。请先处理前置的复制网络检查。"
     }
+  },
+  "waitingOnNode": {
+    "cache_eviction": "副本已落在节点 {{node}}，该节点正在清理模型缓存，清理完成后启动。",
+    "model_arriving": "副本已落在节点 {{node}}，等模型传到该节点后启动（可在模型页查看下载进度）。",
+    "node_offline": "副本所在节点 {{node}} 离线，节点重新连上后启动；也可以在“调整副本”里换一台节点。",
+    "previous_generation_leaving": "副本已落在节点 {{node}}，等它替换的上一代实例离开该节点后启动。",
+    "pool_unreadable": "读取该部署的候选节点失败，平台稍后重试；若一直如此，请查看服务端日志。",
+    "node_missing": "该副本指定的节点（{{node}}）已不在部署的放置中；请在“调整副本”里换一台节点。"
   }
 }

@@ -20,6 +20,8 @@ Up to 5 redirects are allowed. Each redirect for a model directory must also rem
 
 Directory URL sources download only from their own directories; site rules in pull settings do not apply to them. Node downloads still use the node's pull proxy. Directory sources have no revision concept. To retain a reproducible version, point to a directory that remains unchanged after publication.
 
+After the file server moves to a new address or port, register again with the new address and the original source ID. When the new directory has the same weight byte count as the registered model, the platform changes the address in the record to the new one, keeps the files nodes have already downloaded, and uses the new address for later downloads. When the byte counts differ, it is treated as another model: the request returns `MODEL_SOURCE_ID_TAKEN` and the existing record is unchanged.
+
 In strict mode, select **Automatically add this host to the allowlist** beside the directory address. The current host is appended only when you parse or confirm registration. Existing entries are preserved; changing the hostname requires selecting it again. Reserved addresses cannot be authorized. This permission also applies to other management-node source requests, and a failed registration does not revoke host permission that was explicitly saved.
 
 **Fetch metadata again** for an existing model, community repository cards, and **Test login** in the credential list also offer authorization within the current operation. Authorization is offered only when global strict mode is enabled and the target needs permission. With restrictions off or a target already allowed, the original operation runs directly without an allowlist write. A Hugging Face metadata refresh successfully read by the browser does not request additional management-node source permission.
@@ -57,7 +59,7 @@ and addresses already declared for the image, labeled by hostname. For either ch
 
 Before starting, choose a download path based on the node's connectivity:
 
-- **Direct connection**: If the node can access the archive, it downloads and loads the archive itself.
+- **Direct connection**: If the node can access the archive, it downloads and loads the archive itself. When the connection drops, the node continues the download by itself (up to 5 attempts within one transfer). If it still fails, what was downloaded stays on the node, and clicking **Pull** on the row again continues from there instead of downloading it again. An archive that was replaced at the source (the server answers another ETag or modification time) is downloaded from the start; cancelling a transfer discards what was downloaded; a partial download nobody continues within 72 hours is removed at the node's next daily cleanup (the agent also cleans up once when it starts).
 - **Management relay**: Use this if the node cannot reach the image source, or only the management node has internet access. The management node downloads the archive and streams it to the node, **without writing it to disk** on the server. This transfer cannot resume. Retrying after an interruption starts from the beginning, and progress shows the bytes transferred.
 
 1. Paste the archive URL (selecting a declared address prefills it and automatically resolves it once).
@@ -99,9 +101,9 @@ After import, the image is `present` on the node and is used directly during dep
 - Other acquisition methods and cache semantics: [Download, Cache, and Sync Models Between Nodes](download-and-sync-models.md)
 
 <!-- translation-source-sha256: af899cf664eb886631a58be2b9a68b545eae46de51406229183d04e5e45d9f42 # Import Models and Images from an HTTP File Server -->
-<!-- translation-source-sha256: 03ec11990a46bf07ce45927d99f99928f64c54edb41118028d8d8a6debc17037 ## Register a Model from an HTTP Directory -->
+<!-- translation-source-sha256: ea5ad4fa5a71073ba6bc493a1233b9e57997859238362db873d5867a3a4d1b92 ## Register a Model from an HTTP Directory -->
 <!-- translation-source-sha256: eb5b2d5cfd7710952d0f44b539d626ed197f613cff8552f66dfb2f3b74f974c8 ### Parsing Results and Directory Limits -->
 <!-- translation-source-sha256: 5931891ad4b793a219b8deb8cc42731c4c991d5da0385d734874c00da4abfa7d ## Import an Image Archive from a URL -->
-<!-- translation-source-sha256: c118e9cc216fb034107e12e804782d9d9519210c55b1bcac67d5ca35b72b808d ## Node Acquisition Methods: Direct Connection or Management Relay -->
+<!-- translation-source-sha256: 081f4d42adb13b36ea24018e56ee2c2193d6ff95da643c7a54fd10b705a77639 ## Node Acquisition Methods: Direct Connection or Management Relay -->
 <!-- translation-source-sha256: e72e94ecbb1f9cb3218e9c21b7d48f6140bd6189e35c26875d7cd857035f39a8 ## Common Errors -->
 <!-- translation-source-sha256: a7645b52988a03209f457b7d54f17af4a48d9723bb348af3395736d5a5d718e6 ## Related Information -->

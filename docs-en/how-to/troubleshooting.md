@@ -313,7 +313,8 @@ For the CLI, run `gpuworks-agent doctor` on the node; its exit code is always `0
 
 | Observed Result | Next Step |
 |---|---|
-| GPU count is 0, no vendor tool | On the node, check whether the driver and tool are installed and check the agent user's `PATH`; use `nvidia-smi`, `npu-smi info`, `ppu-smi`, or `hy-smi` according to the hardware |
+| GPU count is 0, no vendor tool | On the node, check whether the driver and tool are installed and check the agent user's `PATH`; use `nvidia-smi`, `npu-smi info`, `ppu-smi`, `hy-smi`, or `amd-smi list` as appropriate. On Kunlun P800, try `/usr/local/xpu/bin/xpu-smi -L`. SSH may omit the SDK directory from `PATH` |
+| Add Node GPU precheck shows `skip / CHECK_COMMAND_NOT_RUN` | On Linux, the GPU probe has a 10-second budget across all vendors. A busy driver can time out. The other checks continue. Run the vendor command as the same SSH user, check the elapsed time and card list, then retry |
 | **Vendor tool did not answer**, `gpu probe failed` | Run the corresponding tool on the node and check its duration and errors; if it remains stuck, check driver logs. Do not treat stale GPU memory readings as current capacity |
 | **Runtime cannot use it**, **Driver init failed** | Check the diagnostic evidence for that card and the results for other cards; restore the driver first, then run diagnosis again |
 | **Not readable** | Check whether the vendor tool is executable and returns a result; do not conclude from this alone that the hardware is faulty |
@@ -328,14 +329,9 @@ After taking action, run diagnosis again and confirm that card health and alloca
 
 If the driver or `nvidia-smi` is not installed or is not in `PATH`, the prober returns 0 GPUs without an error; the node is online but has no GPUs.
 
-**How the platform identifies the vendor**: the agent tries `hy-smi`, `npu-smi`, `ppu-smi`, and `nvidia-smi` in that order, selecting the first one that actually responds.
-For NVIDIA, `nvidia-smi --query-gpu=index` must succeed. NVIDIA is last because the PPU SDK includes
-a CUDA-compatible `nvidia-smi` (`/usr/local/PPU_SDK/CUDA_SDK/bin`) that responds normally with PPU cards presented as GPUs.
+**The Add Node SSH precheck** tries `nvidia-smi`, `npu-smi`, `ppu-smi`, `hy-smi`, and `amd-smi` in order, then checks Kunlun. Both Intel and Kunlun ship `xpu-smi`. The precheck requires the `/dev/xpuctrl` character device and runs `/usr/local/xpu/bin/xpu-smi -L` if executable. Otherwise it looks up `xpu-smi` in the SSH session's `PATH`. The command must succeed and list at least one card on an `XPU <number>:` line. A completed probe returns `CHECK_GPU_TOOL_MISSING` if all vendor checks fail.
 
-If none responds, the agent checks **vendor device files** (`/dev/davinci_manager`, `/dev/alixpu_ctl`, `/dev/nvidiactl`), then **which vendor's CLI is installed**
-(in the order `npu-smi`, `hy-smi`, `ppu-smi`, `nvidia-smi`, with NVIDIA last because hosts from other vendors often retain an outdated `nvidia-smi`);
-only if none is found is the node classified as having “no accelerator”, with an empty vendor. While the driver is still loading (after an Ascend host boots, the agent starts first, `npu-smi` has not yet responded,
-and the device files have not been created), the node therefore remains an Ascend node, and later probes can add its cards.
+**After registration, the agent's automatic detection** checks Hygon, Ascend, PPU, Kunlun, NVIDIA, Apple, and AMD in order. The Kunlun probe reads the card brand from `xpu-smi -q -x`. PPU precedes NVIDIA because the PPU SDK ships a CUDA-compatible tool that also answers `nvidia-smi`. If no probe is ready, the agent checks vendor control devices (including Kunlun's `/dev/xpuctrl`), then installed tools that identify a vendor, then PCI devices.
 
 **Temporarily 0 during Ascend startup**
 
@@ -413,9 +409,35 @@ runs the same check inside (about 0.45 s per card on PPU, container start includ
 This is done only on docker / nerdctl nodes; on udocker a container means unpacking or copying the whole image into a rootfs (27–61 s and 17 GB of disk each time for a 17 GB image on ext4),
 so udocker nodes are not checked this way. A container that does not start, or an image without the runtime or python, is a host problem, not a card failure. Apple has no check.
 
+**A card that times out is checked once more, automatically, with three times the budget.** When a check runs past its budget, is killed and returns, the card is checked again straight away with three times the budget, and that answer is the card's: if it passes, the card stays schedulable, with no failure counted and no backoff,
+and the agent log records a warning (card, time taken, both budgets), so a card that keeps needing the re-check is visible;
+only if it times out as well is the card judged `RUNTIME_UNUSABLE`, and the detail names both budgets. A definite error (such as `cuInit=101`) is not checked again: a driver that refuses a card usually says so within a second.
+The budgets depend on the vendor and on where the check runs ("wait to return" is how long a killed check is waited for; a check in a container returns only after its container is stopped and removed, which takes up to 30 s):
+
+| Vendor and where the check runs | First budget | Wait to return | Re-check budget |
+|---|---|---|---|
+| NVIDIA, on the host | 30 s | 5 s | 90 s |
+| Hygon, on the host | 30 s | 5 s | 90 s |
+| Ascend, Kubernetes node, on the host | 45 s | 5 s | 135 s |
+| Ascend, other nodes (on the host, or in a runner image container when the host has no CANN) | 75 s | 35 s | 225 s |
+| PPU, in a runner image container (not on Kubernetes nodes) | 75 s | 35 s | 225 s |
+
+If the killed check does not come back within that wait (it is stuck in the driver), there is no re-check and the first timeout stands; if it came back but its process has not exited, the re-check is refused without starting a process and the first timeout stands too; after that no new check starts until it exits, so processes do not pile up on the same driver lock.
+While the wait and the re-check run, another check of the same card (one triggered by an instance that failed to start, or a Recheck) is treated as in progress, not as a failure: Recheck shows the card as not checked because another runtime check on the node is in progress (`CARD_CHECK_SKIPPED_IN_PROGRESS`), and the re-check's answer comes with the next report.
+The runtime checks on a node (the periodic check, Recheck and Diagnose) take turns on the driver, and the time a check waits for its turn counts against its own budget; a check that never got its turn within its budget, and so started nothing, is not the card timing out: the periodic check skips the card for that round (also as another check in progress) and goes on to the next one, and Diagnose lists it as not checked. Neither counts a failure or a backoff.
+Once a card of a round has needed the re-check to pass, the rest of that round's cards are checked with three times the budget from the start, so eight slow cards do not each pay a timeout and a re-check, and a round still finishes within its 15 minutes; the cost is that a card later in that round that really hangs is judged `RUNTIME_UNUSABLE` only after the full three-times budget, and is not checked again.
+A card that passed only on the re-check, or took longer than the first budget when checked with three times it, is checked with three times the budget from the start in the following rounds, instead of timing out first every round; once it answers within the first budget again, or fails, it goes back to the first budget.
+Recheck on a single card gives the check its first budget, the wait and the re-check from the table, plus a minute to list the cards (about six and a half minutes in total for a check in a container, seven at most), and the server waits longer than that, so a re-check that runs its full budget still returns an answer;
+when the caller's time cannot fit the re-check, none is made and the first timeout stands, rather than the card showing as not checked, and the detail says there was no re-check and why (how much time the caller had left).
+Cards that are slow to create their first context, such as H20-3e, time out near 30 s; with the re-check they are no longer taken out of scheduling by mistake.
+The card's evidence has `Took` (how long the check ran) and, after a re-check, both budgets as `Timeout` and `Recheck Timeout`: timing out on both points to a driver that is stuck,
+while an error within a second is the driver refusing the card. A card that passed its re-check keeps the same fields in its check record.
+
 **Diagnose now runs the same per-card check (per die on Ascend) on NVIDIA, Ascend, Hygon and PPU, on demand.** Node details → Diagnose and `gpuworks-agent doctor` run the runtime check above once for each die this node owns
 (it is the same code as the periodic check, not a second implementation), so a die the periodic check has already marked `RUNTIME_UNUSABLE` always shows up in the diagnosis.
 A failing die is shown as “Runtime cannot use it” in the accelerator table, and **Action required** lists a `RUNTIME_UNUSABLE` item per die (result Failed, with the same evidence the periodic check records).
+Diagnose does not make the re-check above, so a die that times out gets no verdict: it is listed as not checked (`RUNTIME_CHECK_TIMED_OUT`, "No verdict: runtime check timed out"), with the timeout in its evidence and a note that its scheduling follows the periodic check;
+it is not a failure, is not marked as runtime unusable in the accelerator table, and is not recorded for the periodic check, so it does not take the card out of scheduling. A definite error and a pass are recorded as before.
 When the table already carries a more specific vendor verdict for the die (for example `RESET_REQUIRED`), the table keeps that one and `RUNTIME_UNUSABLE` is still listed on its own.
 The **Per-card runtime check** entry (`card_runtime`) under Information summarizes how many dies passed, failed and were not checked.
 NVIDIA also has whole-node CUDA, P2P and NCCL checks: the whole-node CUDA check sees every card at once and only says whether the driver initialises and the first visible card takes a context; each card's verdict comes from the per-card check.
@@ -560,7 +582,7 @@ the card stays schedulable, and only PD modes that move KV over RDMA stay off th
 | State | Meaning |
 |---|---|
 | Pass / Warning / Fail | What the check last found |
-| Not checked | It did not run last time, with the reason: the card is serving, used outside the platform, the platform does not yet know what the node runs, the host cannot be asked right now (the driver is not answering, the runtime is missing, an earlier check has not returned), the vendor tool did not answer this round, or it has not run since the agent started. Not checked is not a pass |
+| Not checked | It did not run last time, with the reason: the card is serving, used outside the platform, the platform does not yet know what the node runs, the host cannot be asked right now (the driver is not answering, the runtime is missing, an earlier check has not returned), another runtime check on the node is in progress, the vendor tool did not answer this round, or it has not run since the agent started. Not checked is not a pass |
 | Not applicable | The card has nothing for the check to look at (no NVLink, no AER reporting on the host); the cell has a dashed outline |
 | Stale | No report for more than two report periods (about 2.5 minutes), or the node is offline: the last known result is shown, not what holds now |
 
@@ -658,8 +680,8 @@ an unresponsive selected container runtime, accelerator tool execution failures,
 
 Each item is a failure, a warning or **not checked**. A check that should have run and did not is never left out: it is listed as not checked with a code saying why: the mount table could not be read (`MOUNT_TABLE_UNREADABLE`),
 the CUDA check did not pass so the multi-GPU checks were not run (`CUDA_CHECK_NOT_PASSED`), the host lacks something the check needs (`CHECK_PREREQUISITE_MISSING`, such as torch),
-the command it reads failed (`CHECK_TOOL_FAILED`), the diagnosis was cancelled or ran out of time (`CHECK_CANCELLED`, `CHECK_BUDGET_EXHAUSTED`), or a card has no device number (`CARD_UNADDRESSABLE`);
-the per-card check also uses the card health checks' skip reasons (the card is serving, used outside the platform, and so on). On a single-card host the multi-GPU checks do not apply and are not listed.
+the command it reads failed (`CHECK_TOOL_FAILED`), the diagnosis was cancelled or ran out of time (`CHECK_CANCELLED`, `CHECK_BUDGET_EXHAUSTED`), a card has no device number (`CARD_UNADDRESSABLE`), or a card's runtime check timed out (`RUNTIME_CHECK_TIMED_OUT`, its verdict follows the periodic check);
+the per-card check also uses the card health checks' skip reasons (the card is serving, used outside the platform, another runtime check on the node is in progress, and so on). On a single-card host the multi-GPU checks do not apply and are not listed.
 The verdict at the top of a diagnosis and each stage take their most serious item: failed, warning, not checked, passed in that order, so a stage with a check that did not run never reads as passed.
 
 There are five additional runtime and filesystem checks (see [Runtime Provisioning Failures and Filesystems on Container Nodes](#运行时初始化失败与容器节点的文件系统)):
@@ -939,14 +961,29 @@ Start from the code in `metadata_notice` or in the "fetch metadata" error. It te
 
 When a model is `failed` or `download_required` on a node, the deployment wait reason is `model_unavailable`, with the model, node, and error specified. Replicas with automatic node selection skip that node and try placement elsewhere.
 
+### A placed replica does not start
+
+When a replica already has a node but does not start, the deployment's scheduling reason is `waiting_on_node`, and the `stage` parameter says what it waits for:
+
+| stage | meaning | what to do |
+|---|---|---|
+| `cache_eviction` | the node is evicting model cache to make room for another model | wait for the eviction to finish (usually tens of seconds to minutes); if it hangs, check the node's cache operations and the agent log |
+| `model_arriving` | the model is still being transferred to that node | watch the node's download progress on the models page; for a failure see `model_unavailable` above |
+| `node_offline` | the node the replica names is offline | wait for it to reconnect, or pick another node under Adjust replicas |
+| `node_missing` | the node the replica names is no longer part of the placement | pick a node again under Adjust replicas |
+| `previous_generation_leaving` | the generation it replaces still holds the node's master port | wait for it to retire; if it does not, check that instance's events |
+| `pool_unreadable` | the candidate nodes could not be read | the platform retries shortly; if it persists, check the server log |
+
+These waits rewrite the scheduling event once per window; past the pending timeout the deployment shows as stalled in scheduling, and the reason says what to check.
+
 ### Long Downloads: Check Source Switching and Resume Progress
 
-Candidates consist of the alternative addresses in site rules and the site itself. The host in progress and failure messages identifies the source currently being tried and the reason for switching. See [How Nodes Try Sources in Sequence](configure-pull-settings.md#节点怎样依次尝试).
+Candidates consist of the alternative addresses in site rules and the site itself. The host in progress and failure messages identifies the source currently being tried and the reason for switching; while a download waits to retry the same address, progress shows the next attempt's number, the seconds until it, and the last failure, and it shows at most 99.9% until all files are in place. See [How Nodes Try Sources in Sequence](configure-pull-settings.md#节点怎样依次尝试).
 
 | Failure type | Automatic handling |
 |---|---|
 | File list retrieval fails | If the address is unreachable, returns an HTTP error, or provides an unparseable list, the current address enters a 30-minute cooldown and the next candidate is tried immediately; rate limiting (429, 503) is handled as in "Source rate limiting" below |
-| Source rate limiting | If the file list or a download returns 429 or 503, wait for the reset time in the response's `Retry-After` or `RateLimit` header (at least the backoff interval, at most 5 minutes and 1 second) and retry the same address; progress shows "rate limited by the source". These count toward the attempts in the next row, and only after they are exhausted does the address enter cooldown and switch; in the worst case, one file can wait about 75 minutes at the last candidate |
+| Source rate limiting | If the file list or a download returns 429 or 503, wait for the reset time in the response's `Retry-After` or `RateLimit` header (at least the backoff interval, at most 5 minutes and 1 second) and retry the same address; progress marks the wait as the source's. These count toward the attempts in the next row, and only after they are exhausted does the address enter cooldown and switch; in the worst case, one file can wait about 75 minutes at the last candidate |
 | Non-retryable source error | If a download returns another HTTP error (including 404 and 401/403), TLS certificate verification fails, or a similar error occurs, the original address is not retried. It enters a 30-minute cooldown and the next candidate is tried; the operation ends if there is no next candidate |
 | Retryable transfer error | For connection refusals or resets, TLS handshake timeouts, EOF, and similar download errors, retry the same address first: up to 6 attempts per file, or 16 for the last candidate, including the initial attempt. Backoff starts at 1 second and caps at 15 seconds. Only after all attempts fail does the address enter cooldown and switch |
 | Individual request times out | If one HTTP request lasts more than 15 minutes, disconnect and attempt to resume; this counts toward the address's total attempt limit |
@@ -1072,6 +1109,7 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 | `no_healthy_gpu` | None of the node's own cards has a health level that permits serving |
 | `no_owned_gpu` | The node has no cards available for its own use: it has none, or all are passed through to VMs, lack an available vendor driver, or are held by other drivers |
 | `gpus_held_outside_platform` | The cards themselves are healthy, but all usable cards (the named ones, when the request names cards) are occupied by processes outside the platform, and this deployment cannot share them: it takes whole cards, the outside processes' memory is unknown, or the node's agent is older |
+| `gpus_held` | The usable cards (the named ones, when the request names cards) are held out of scheduling by an extension module; params `gpus`, `count`, `node`. An administrator cannot enable scheduling on them, and each card shows the extension's reason in the node's GPU table; act on that reason on the extension's side, or pick another node |
 | `held_outside_platform_sleep` | Only cards shared with processes outside the platform could take this memory-limited deployment, but it sleeps: while those processes run, it could not be woken on that card once asleep. Fix: turn off sleep for this deployment, or pick another card |
 | `held_outside_platform_not_allowed` | Cards that could take this memory-limited deployment are used by processes outside the platform, and neither is scheduling enabled on those cards nor did this deployment pick them; params `gpus`, `count`, `node`. Also reported when the node has a clean card that is busy or too small. Fix: enable scheduling on those cards in the node's GPU table, or pick the card yourself |
 | `foreign_shared_gpus_used` | A plan note (not a refusal): `count` of the chosen cards are shared with processes outside the platform (up to `foreign_gib` GiB), because no clean card could take the deployment |
@@ -1255,11 +1293,14 @@ The gateway error body has the OpenAI shape: `{"error":{"message":"…","type":"
 | 404 | `MODEL_NOT_FOUND` | The model name is not the deployment's served name (list names with `GET /v1/models`), or the deployment has stopped |
 | 404 | `MODEL_ROUTE_NOT_EXPOSED` | Only the playground (`/api/v1/playground/v1/*`) performs contract checks and returns this error: the deployment's API contract does not include this endpoint (for example, calling `/v1/embeddings` on a Chat model). Use `GET /api/v1/playground/openapi.json` to view its declared endpoints. The public `/v1` does not perform this check; it forwards the request unchanged to the engine, which returns its own 404 or other response |
 | 404 | `ROUTE_NOT_FOUND` | The listener you accessed does not serve the inference API. Check `listen.gateway` |
+| 429 + `Retry-After: 1` | `MODEL_BUSY` | The request carried `X-GPUWorks-If-Busy: reject` and no replica of the model has a free run slot. Send it again later, or drop the header to let the request queue as usual, see [Busy Rejection](../reference/openai-gateway.md#繁忙婉拒) |
 | 503 | `MODEL_ASLEEP` | No awake replica is available to serve requests. Wake it in the console or call `POST /api/v1/deployments/{id}/wake`; a schedule or a waiting wake also wakes it, see the [Scheduling Analysis](scheduling-center.md). Once sleep intent is issued, selected instances stop accepting new requests |
 | 503 | `MODEL_NOT_READY`, `DEPLOYMENT_START_FAILED` | No running replica: it is still starting, has failed, or has been stopped. Check instance status |
 | 503 | `MODEL_NODE_OFFLINE` | A replica is running, but its node's agent is not connected. Check the node's connection state |
 | 503 | `DISTRIBUTED_NOT_READY`, `DISTRIBUTED_LEADER_OFFLINE` | A rank or the leader in a multi-node deployment is not ready |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `did not reattach within 5s`) | The node data lane did not reconnect within 5 seconds of disconnecting. **Retryable**; there is no fallback to the control lane |
+| 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `has no live agent session`) | The agent is reconnecting: its old session closed and no new one registered within 5 seconds. **Retryable**. A node that was already offline when the request was routed gets `MODEL_NODE_OFFLINE`; one that disconnected after routing and sent no heartbeat in the last 30 seconds is not waited for and gets a 502 `UPSTREAM_UNAVAILABLE` |
+| 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `agent session did not accept the stream within 5s`) | The node's session did not accept the stream within the 5-second budget (opening it on that session's control or data lane timed out). **Retryable**. Usually right after an agent reconnect; it also happens when a session is stuck without any reconnect |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `data lane closed under an open stream`) | The data lane disconnected after the request reached the node but before a response arrived. **Retryable**. If it disconnects after the response starts, the client receives a truncated response |
 | 503 + `Retry-After: 2` | `PD_PREFILL_UNAVAILABLE` | The PD deployment has no available prefill instance |
 | 502 | `UPSTREAM_UNAVAILABLE` | The tunnel or connection to the engine failed. Check node connectivity and engine logs |
@@ -1573,17 +1614,17 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: eff0f8cdc1fc6886c10dc53cd6c1f66d5c3447d6318015a3a7fa450ff2a50ed1 ### Reconnect Manually -->
 <!-- translation-source-sha256: 64e3842de1709fe48ffaf23670317d1da0b979ce090588bb8acef71a5e0de5b2 ### Resolve the Last Error -->
 <!-- translation-source-sha256: 108381a2d432f34b03b95ee5b8f83943512a95ae31ab0880187e387eee3f2e4e ### The Cloud Platform Changed the Connection Address -->
-<!-- translation-source-sha256: 4cb2a31ae8190359d18ee9d2c1bc63060937865e41802aa7e28d3140166e74cc ## GPU Not Detected or Vendor Tool Did Not Answer -->
-<!-- translation-source-sha256: 01d3dc422ad78b78fae551b18c06a077ef09938261b3e75bac1bc11c05e22052 ### GPU Count Is 0: Check Tools and Drivers First -->
+<!-- translation-source-sha256: 4f206b6067f403eb46d96dc113a00ebc2d489aef79cd5ba6ed1abbe891445e73 ## GPU Not Detected or Vendor Tool Did Not Answer -->
+<!-- translation-source-sha256: 7c0cbae4bad413115d729d80091059b5efd0bbc0e0312f0dc914d6dcfc084bc2 ### GPU Count Is 0: Check Tools and Drivers First -->
 <!-- translation-source-sha256: a53303c45629885919cc151f74fd4bb036c0e159c65ca4ef4d3aadff3c10def4 ### Vendor Tool Did Not Answer or Readings Are Stale -->
-<!-- translation-source-sha256: c40739d95375b5423c001d772cdeb5770f2f8c11f507b388a3810a77b6d18f98 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
+<!-- translation-source-sha256: 74b2722aad0df34ca6e673ef831a35a798f246c639a3dfd718e0a47d6b0afb58 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
 <!-- translation-source-sha256: 7ebf5c9174ef8583f382fdc9479446b523c3851af93fa26195569e89ad2a8a6c ### Host Sees the Card but Container Does Not -->
 <!-- translation-source-sha256: c82ecdd35a71817d12d7d211f000826eb7579542a79020dc17542ddaf09e7e33 ### Card Is Passed Through, Has an Unavailable Vendor Driver, or Is Held by Another Driver -->
-<!-- translation-source-sha256: 84ed9834f5fe373c63f23e0f1213537fc016979bcf791704b582f3665483b7e1 ### Card Health Checks -->
+<!-- translation-source-sha256: 59d4fd18ab6c3df62708bd59d220007ee7f82d925d5629e989bbb6fd9ae28ec8 ### Card Health Checks -->
 <!-- translation-source-sha256: f21b0e1066763e69c4b7a21b31d457963df4ad672a72d602f692c25d3260ec54 ### Enabling or Disabling Scheduling on a Card by Hand -->
 <!-- translation-source-sha256: ea953d23612e21c2dd6138b94e0c8e87f6b306c392842579fed602afacdcca64 ### Card Is in Use by Processes Outside the Platform -->
 <!-- translation-source-sha256: 13f5bcd92b822ca98eee304c3b8abb770dc00adaaf99922bfd175f416305b74f ### Diagnosis Finds an Unrecognized Accelerator -->
-<!-- translation-source-sha256: 4e4fcee6f19649faadd27b574a6029b4853563184f3943b86666f69048c0c995 ### Read the Diagnostic Report -->
+<!-- translation-source-sha256: ee757364d9f6ab51582b1385bf254d5a47bdb91fc5149888e0d78288ab0d7c4d ### Read the Diagnostic Report -->
 <!-- translation-source-sha256: 13b97b8ae33ac755d846e903ddc47768528d2a56aff80d40105d56844145d8a0 ## Accelerator Health States Such as “Reset Pending” and “Memory Fault” -->
 <!-- translation-source-sha256: ae1e7ae65061f59b3ccd96ad07ff82746825c0323d39a19b7259a60f1bb9a0dd ## Runtime Initialization Failures and Filesystems on Container Nodes -->
 <!-- translation-source-sha256: c39f990bfae3446ae07db51c1aa7e253e2cc65d35133caafa6bb63b3626f571a ### Identify the Affected Path First -->
@@ -1594,7 +1635,8 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 42fed8d49a7803ff38e5219e59e18fbd01e2d979874ce46b0f29cd76d6b78913 ## Model Downloads Stall, Fail, or Leave Incomplete Directories -->
 <!-- translation-source-sha256: 178536686b1efd8668c7e8d46049e9e86b9e70f96c29fb441228f7b2442ca5ff ### Check Completeness First -->
 <!-- translation-source-sha256: 013d23a93b7ad4aa7bca003a2fcbbfb97c6e17c6571ac8fa8df03ea0144fda27 ### Choose a Resolution Based on the Error -->
-<!-- translation-source-sha256: b97e97ab10808d30ba4bc280f167cd9bb320a6be2a37f6b73e16e14d34e70152 ### Long Downloads: Check Source Switching and Resume Progress -->
+<!-- translation-source-sha256: 94368dfd351ab7b7d77506dc1f74de9909e7769e9de5680d4c09e6fa4303814d ### A placed replica does not start -->
+<!-- translation-source-sha256: 5a7b086b91b907b2bfa866cb337a4c68fcc148c423d0ff3c9885d0f957d15aa1 ### Long Downloads: Check Source Switching and Resume Progress -->
 <!-- translation-source-sha256: 15199cdc0f07486d121b220a634cb7cbd7198b8935c85f1396a0eca8440eb136 ### Retry After the Fix and Confirm the Result -->
 <!-- translation-source-sha256: e0dfe8a8bfbb8a0f359c56d406e3618b4b7ea94111dbc7526470cc3e9f9a6848 ## Image Pull Failures -->
 <!-- translation-source-sha256: 99d6b5bf92e4ecb66476e5edc57763af51fdd33cdc42dca43de41335436208ad ### Identify the Failed Source First -->
@@ -1602,7 +1644,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 2e761edaeef85606c46762d1dc9680a3b996f61c30b4ae0b42ecf5b838256459 ### Why Candidates Switch and When Pulls Are Considered Stalled -->
 <!-- translation-source-sha256: 1032ac3a3086dc0bdfab0834acfa339935693f6e5b97faef8234bf02748ec5f1 ### Registry Rate Limits or Refused Connections -->
 <!-- translation-source-sha256: 28cfb7773daaae60e9e0285d967cb43b45bf53b7839887598260df0fb59f32ed ### Additional Checks for Digest References -->
-<!-- translation-source-sha256: 764137da3d8542c5e01b15a48e85178a7e7c8642536638ada09ff01b7905538e ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
+<!-- translation-source-sha256: 94afa58746779e032e7f720d30cdf437795e5688d923a8938624614b18ed8d9b ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
 <!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
 <!-- translation-source-sha256: 71da95ca5ab9db8518ad2524787a82835f8ca14f9d5ce4d4724e240444103463 ### Find the Cause of This Failure -->
 <!-- translation-source-sha256: 2767b9a17fd44ed4e114c17cf95320e87486bc057a517077bf2be5a2b2a58bfc ### Insufficient GPU Memory or an Incorrect Startup Command -->
@@ -1610,7 +1652,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
 <!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->
 <!-- translation-source-sha256: add832ec4ab268d576c36b2fc99eba23a41a9ba25040cceb7b68ff0583f0f8ab ### Retry After Fixing the Cause -->
-<!-- translation-source-sha256: b3621e999c44b86976534c6f5899fa03638f2c06386f8221e5a7d60e2d360e79 ## Gateway Returns 401, 404, or 503 -->
+<!-- translation-source-sha256: 9a0d3b26f07b18af50009812e57ba83c2151a2d170f03f4dad39c0699c395d42 ## Gateway Returns 401, 404, or 503 -->
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
 <!-- translation-source-sha256: 0e3041f49383f6df9bdad9e0f779abe9dad3c8fc082a5d108e8da5e178c515bc ## Sleep / Wake Failure -->
 <!-- translation-source-sha256: 6bed70deff3f0668d6c10fbbf64777d85d384d8c080f53cef873e0f3e0a97a34 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->

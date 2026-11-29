@@ -45,6 +45,8 @@ type Hub struct {
 	enginePorts func() proto.PortRange
 	// copies are the agents' latest copy progress frames; sessions own them.
 	copies *prepobs.Copies
+	// retries are the downloads waiting to ask their address again.
+	retries *prepobs.Retries
 
 	// Metrics/log ingest sinks (set by the app; decoupled from the
 	// tsdb/logstore packages).
@@ -97,6 +99,10 @@ type Hub struct {
 	// sessionWork is store work a session started. Close the store only after
 	// it finishes, or a write can recreate a WAL file under a directory removal.
 	sessionWork sessionLifetime
+
+	// waits wakes whoever waits for one node's session when that node's
+	// entry in sessions changes (session_waits.go).
+	waits sessionWaits
 }
 
 type reconnectState struct {
@@ -151,6 +157,7 @@ func New(st *store.Store, log *slog.Logger) *Hub {
 		touchQ:        newTouchQueue(log, st),
 		pushLimiter:   make(chan struct{}, initialPushConcurrency),
 		copies:        prepobs.NewCopies(),
+		retries:       prepobs.NewRetries(),
 	}
 	h.statusQ = newStatusQueue(h)
 	h.storageQ = newStorageQueue(h)
@@ -509,6 +516,7 @@ func (h *Hub) register(s *Session) {
 	h.sessions[s.NodeUUID] = s
 	h.noteReplacedLocked(s, old)
 	duplicate, flagged := h.duplicates.observe(s, old, h.now()) // under h.mu: in replacement order
+	h.waits.notify(s.NodeUUID)
 	h.mu.Unlock()
 	if flagged {
 		h.logDuplicateAgents(s, duplicate)
@@ -520,6 +528,7 @@ func (h *Hub) register(s *Session) {
 		old.fenceReports()
 	}
 	h.copies.ForgetNode(s.nodeID)
+	h.retries.ForgetNode(s.nodeID)
 	_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOnline)
 	_ = h.store.ClearNodeRecovery(s.NodeUUID)
 	h.trackSessionWork(func() { h.resumeDirectImageTransfers(s.NodeUUID) })
@@ -544,6 +553,7 @@ func (h *Hub) deregister(s *Session) {
 	h.mu.Lock()
 	if cur, ok := h.sessions[s.NodeUUID]; ok && cur == s {
 		delete(h.sessions, s.NodeUUID)
+		h.waits.notify(s.NodeUUID)
 		h.mu.Unlock()
 		h.statusQ.forget(s.NodeUUID) // a stale report would mark it online again
 		h.storageQ.forget(s.NodeUUID)
@@ -551,6 +561,7 @@ func (h *Hub) deregister(s *Session) {
 		// before its copy observations are dropped.
 		s.fenceReports()
 		h.copies.ForgetNode(s.nodeID)
+		h.retries.ForgetNode(s.nodeID)
 		_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOffline)
 		if h.onNodeGone != nil {
 			h.onNodeGone(s.NodeUUID)

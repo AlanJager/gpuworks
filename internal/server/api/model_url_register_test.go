@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
@@ -220,6 +221,81 @@ func TestRegisterURLModelStoresTheDirectoryAsTheModelsEndpoint(t *testing.T) {
 	}
 	if models, err := st.ListModels(); err != nil || len(models) != 1 {
 		t.Fatalf("re-registration produced %d models (err %v)", len(models), err)
+	}
+}
+
+// A file server that moved, or changed its port, serves the same model from a
+// new address: registering it again under the same id moves the model's
+// address and keeps what the nodes hold. A directory with other weights under
+// the same id is another model, and changes nothing.
+func TestRegisterURLModelFollowsTheSameWeightsToANewAddress(t *testing.T) {
+	weights := strings.Repeat("w", 9973)
+	directory := func(body string) string {
+		return newURLDirectoryFixture(t, "/Qwen/Qwen3-0.6B", map[string]string{"config.json": urlModelConfig, "model.safetensors": body}, nil)
+	}
+	first, moved, other := directory(weights), directory(weights), directory(weights+"more")
+	st := urlModelStore(t, "api_register_url_moved")
+	sizes := map[string]int64{first: 9973, moved: 9973, other: 9977}
+	h := apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, FetchModelMeta: func(_ context.Context, _, _, _, _ string, candidates []string) (*modelmeta.Meta, error) {
+		return &modelmeta.Meta{Arch: "Qwen3ForCausalLM", WeightBytes: sizes[candidates[0]], ConfigRaw: urlModelConfig}, nil
+	}}}
+	register := func(endpoint string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
+			strings.NewReader(fmt.Sprintf(`{"source_url":%q,"source_id":"Qwen/Qwen3-0.6B"}`, endpoint))))
+		return rec
+	}
+	stored := func() store.Model {
+		t.Helper()
+		models, err := st.ListModels()
+		if err != nil || len(models) != 1 {
+			t.Fatalf("models = %+v err = %v", models, err)
+		}
+		return models[0]
+	}
+
+	if rec := register(first); rec.Code != http.StatusCreated {
+		t.Fatalf("first registration = %d %s", rec.Code, rec.Body.String())
+	}
+	model := stored()
+	node, err := st.RegisterNode("node-holding-the-model", "token-hash", "holder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/Qwen/Qwen3-0.6B"}); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := register(moved + "/")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("registration from the new address = %d %s", rec.Code, rec.Body.String())
+	}
+	var wire struct {
+		ID        uint   `json:"id"`
+		SourceURL string `json:"source_url"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &wire); err != nil || wire.ID != model.ID || wire.SourceURL != moved {
+		t.Fatalf("answer = %s, want model %d at %s", rec.Body.String(), model.ID, moved)
+	}
+	if got := stored(); got.ID != model.ID || got.SourceURL != moved {
+		t.Fatalf("stored model = %d at %s, want %d at %s", got.ID, got.SourceURL, model.ID, moved)
+	}
+	files, err := st.ListModelFiles()
+	if err != nil || len(files) != 1 || files[0].ModelID != model.ID || files[0].State != proto.MFPresent {
+		t.Fatalf("files after the move = %+v err = %v", files, err)
+	}
+
+	rec = register(other)
+	var refusal struct {
+		Code   string         `json:"code"`
+		Params map[string]any `json:"params"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &refusal)
+	if rec.Code != http.StatusConflict || refusal.Code != ErrorModelSourceIDTaken || fmt.Sprint(refusal.Params["model_id"]) != fmt.Sprint(model.ID) {
+		t.Fatalf("other weights under the same id = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := stored(); got.SourceURL != moved || got.WeightBytes != 9973 {
+		t.Fatalf("a refused registration changed the model: %s, %d bytes", got.SourceURL, got.WeightBytes)
 	}
 }
 

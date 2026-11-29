@@ -20,11 +20,17 @@ import {
 } from "./helpers/imagesHarness.ts";
 import { I18nextProvider } from "react-i18next";
 
-const { MemoryRouter } = await import("react-router-dom");
+const { MemoryRouter, useLocation } = await import("react-router-dom");
+// WhereAmI shows the address the router is at, for the tests of links.
+function WhereAmI() {
+  const location = useLocation();
+  return <span data-testid="where">{location.pathname + location.search}</span>;
+}
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { message } = await import("antd");
 const { default: ImagesPage } = await import("../src/pages/ImagesPage.tsx");
+const { Toaster } = await import("../src/components/ui/toast.tsx");
 
 const z = zhImages;
 let restoreFetch = () => {};
@@ -34,7 +40,9 @@ afterEach(() => {
   restoreFetch();
 });
 
-function renderPage(...handlers: Handler[]) {
+function renderPage(...handlers: Handler[]) { return renderPageAt("/images", ...handlers); }
+
+function renderPageAt(entry: string, ...handlers: Handler[]) {
   const stub = installFetch(async (call) => {
     for (const handler of handlers) {
       const res = await handler(call);
@@ -43,7 +51,7 @@ function renderPage(...handlers: Handler[]) {
     return catalogRoutes(call);
   });
   restoreFetch = stub.restore;
-  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/images"]}><ImagesPage /></MemoryRouter></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[entry]}><ImagesPage /><WhereAmI /><Toaster aria-label="Notices" /></MemoryRouter></I18nextProvider>);
   return { calls: stub.calls, user: userEvent.setup({ document: dom.window.document }) };
 }
 
@@ -318,6 +326,41 @@ test("the catalog list carries counts only: version coverage and the summary rea
   await within(drawer).findByText("gpu-01");
   assert.ok(within(drawer).getByText("gpu-02"));
   assert.ok(within(drawer).getByText("gpu-03"));
+});
+
+test("an address naming a series and a version opens that version's nodes on the series' own tab", async () => {
+  const { calls, user } = renderPageAt(`/images?series=${communitySeries.id}&version=${nightlyVersion.id}`);
+  // No click: the drawer of the community series is open, though the page starts on the system tab.
+  const drawer = await screen.findByRole("dialog", { name: new RegExp(communitySeries.name) });
+  // The page behind the open drawer is hidden from assistive technology, not from this query.
+  assert.equal(screen.getByRole("tab", { name: "社区镜像", hidden: true }).getAttribute("aria-selected"), "true");
+  await waitFor(() => assert.ok(calls.some((call) => call.method === "GET" && call.path === "/api/v1/images/3")));
+  // The version is selected, so its node rows are shown without choosing it.
+  await expandNodeRows(user, drawer);
+  for (const name of ["gpu-01", "gpu-02", "gpu-03"]) assert.ok(within(drawer).getByText(name), name);
+  // Closing takes the names out of the address, so the drawer does not open again.
+  await user.click(within(drawer).getByRole("button", { name: /关闭|Close/ }));
+  await waitFor(() => assert.equal(screen.getByTestId("where").textContent, "/images"));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: new RegExp(communitySeries.name) }) === null, true));
+});
+
+test("an address naming only a series opens its drawer; one naming a series that is gone says so", async () => {
+  renderPageAt(`/images?series=${communitySeries.id}`);
+  await screen.findByRole("dialog", { name: new RegExp(communitySeries.name) });
+  cleanup();
+  restoreFetch();
+  renderPageAt("/images?series=987654&version=1");
+  await screen.findByText(z.page.linkedSeriesMissing);
+  await waitFor(() => assert.equal(screen.getByTestId("where").textContent, "/images"));
+  assert.equal(screen.queryByRole("dialog") === null, true, "no drawer opens for a series that is gone");
+  // Names that are not ids are not a link.
+  cleanup();
+  restoreFetch();
+  renderPageAt("/images?series=abc&version=-2");
+  await screen.findByRole("tab", { name: "社区镜像" });
+  assert.equal(screen.queryByRole("dialog") === null, true, "names that are not ids open nothing");
+  // A closing toast may stay in the DOM under jsdom, so the earlier one may still be there; no new one appears.
+  assert.equal(screen.queryAllByText(z.page.linkedSeriesMissing).length <= 1, true);
 });
 
 test("opening a series reads its node rows from GET /images/{series_id}", async () => {

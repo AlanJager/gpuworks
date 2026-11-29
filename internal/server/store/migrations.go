@@ -1385,6 +1385,15 @@ var migrations = []migration{
 	// review builds that recorded image_manual_selection: migrateDB skips
 	// recorded versions even when the migration name changes.
 	{Version: 250, Name: "image_auto_selection", Apply: migrateImageAutoSelection},
+	{Version: 251, Name: "gpu_scheduling_held_by", Apply: func(db *gorm.DB) error {
+		if !db.Migrator().HasTable(&GPU{}) || db.Migrator().HasColumn(&GPU{}, "SchedulingHeldBy") {
+			return nil
+		}
+		// Empty on every existing card: no card holder has answered for
+		// it yet, and the next report or hold pass asks them.
+		return db.Migrator().AddColumn(&GPU{}, "SchedulingHeldBy")
+	}},
+	{Version: 252, Name: "user_identities_and_disabled", Apply: addUserIdentities},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1689,7 +1698,7 @@ func applyMigration(db *gorm.DB, m migration) error {
 // AutoMigrateDev exposes the old schema convenience path for local development.
 func (s *Store) AutoMigrateDev() error {
 	return s.db.AutoMigrate(
-		&SchemaMigration{}, &Node{}, &GPU{}, &User{}, &APIKey{}, &APIKeyDeployment{}, &ManagementSession{},
+		&SchemaMigration{}, &Node{}, &GPU{}, &User{}, &UserIdentity{}, &APIKey{}, &APIKeyDeployment{}, &ManagementSession{},
 		&Model{}, &ModelFile{}, &Deployment{}, &Instance{}, &InstanceEvent{},
 		&Provider{}, &ProviderInstance{}, &ProviderBootstrapToken{}, &NodeSSHCredential{}, &Setting{}, &AIConfig{}, &Profile{}, &ImageSeries{}, &Image{}, &ImageNode{}, &Storage{}, &StorageNode{}, &StorageNodeState{}, &TerminalSession{}, &BenchmarkRun{}, &BenchmarkPoint{}, &InferenceModel{}, &InferenceSpecRow{}, &Network{}, &NetworkAttachment{}, &NetworkTestRun{}, &DeploymentNodeRequirement{}, &InstanceModelFile{}, &PlatformSSHKey{}, &PlatformToken{},
 		&PullSourceRule{}, &PullSourceRuleEndpoint{}, &PullSourceRuleRequirement{}, &SyncGroup{}, &SyncGroupRequirement{}, &SourceCredential{}, &PullProxy{}, &PullProxyRequirement{},

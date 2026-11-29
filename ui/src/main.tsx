@@ -8,9 +8,10 @@ import zhCN from "antd/locale/zh_CN";
 import { BrowserRouter } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import App from "./App";
-import consoleI18n from "./i18n";
+import consoleI18n, { consoleLanguageReady } from "./i18n";
 import { registerExtensionLocales } from "./extensions";
 import { darkPreview, themeConfig } from "./theme/tokens";
+import { provideFixedDarkSelection } from "./theme/terminalTheme";
 import "./app.css";
 import "./theme/layers.css";
 import "./pages/models/discovery/discovery.css";
@@ -36,13 +37,16 @@ function Root() {
   );
 }
 
+// The selection tint for stylesheet surfaces that stay dark in both themes.
+provideFixedDarkSelection(document.documentElement);
+
 // Console extensions bring their own translations (none in the community build).
 registerExtensionLocales(consoleI18n);
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+void consoleLanguageReady.then(() => ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <StyleProvider layer>
       <Root />
     </StyleProvider>
   </React.StrictMode>,
-);
+));

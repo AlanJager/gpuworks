@@ -288,7 +288,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	readAgent := func(name string) ([]byte, error) { return cfg.agents.Read(dlDir, name) }
 	provSvc.SetAgentBinaryReader(readAgent)
 	h.SetAgentBinaryReader(readAgent)
-	a.agentUpgrades, err = newAgentUpgrades(st, h, cfg.DataDir, cfg.agents, log)
+	a.agentUpgrades, err = newAgentUpgrades(st, h, px, cfg.DataDir, cfg.agents, log)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +359,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		NodeCaps:             h.NodeCaps,
 		Terminal:             webterm.New(st),
 		WakeHeld:             wakeHeldBy(px),
-		ProxyV1:              dataPlane(px.ModelsHandler(), batches.V1Handler(batchAuth(px)), px.Handler()),
+		ProxyV1:              dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px)), px.Handler()),
 		Batches:              batchConsole{batches},
 		PlaygroundV1:         px.PlaygroundHandler(box),
 		NodePrecheck:         nodePrechecker,
@@ -392,7 +392,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err
 	}
-	handler := a.apiRouter(apiDeps, auth.SessionPolicy{IdleTimeout: cfg.SessionIdleTimeout, MaxLifetime: cfg.SessionMaxLifetime, Proxies: proxies, Cookie: cfg.sessionCookie()})
+	handler := a.apiRouter(apiDeps, cfg.sessionPolicy(proxies))
 	a.scaleReplicas = planning.Scaling{Store: st, Resolve: networks.Resolve, Online: h.Online, UCXNetlinkHang: h.UCXNetlinkHang}.ScaleScheduled
 	handler = api.WithSecurityHeaders(proxies, accessLogHandlerFor(log, cfg.DataDir, a.routeByFunction(cfg.experienceGuard(handler))))
 

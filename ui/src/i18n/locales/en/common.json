@@ -294,6 +294,7 @@
     "NODE_OFFLINE": "The node is offline.",
     "NODE_ENROLLMENT_REFUSED": "A new node cannot join the fleet now; nothing was created.",
     "NODE_SCHEDULING_HELD": "An extension holds this node out of scheduling, so it cannot be made schedulable now. What already runs there keeps running.",
+    "CARD_SCHEDULING_HELD": "An extension holds this card out of scheduling, so it cannot be made schedulable now. You can still stop it. What already runs on it keeps running.",
     "NODE_SCHEDULABLE": "Cordon or drain the node before evicting its replicas.",
     "NODE_RUNTIME_INVALID": "Runtime must be auto, Docker, nerdctl, or runveil (API value udocker).",
     "NODE_RUNTIME_KUBE_NODE": "A Kubernetes node's runtime is its cluster's and cannot be switched.",
@@ -980,6 +981,7 @@
     "INSTANCE_OFFLINE": "Instance {{instance}} is offline.",
     "MODEL_NOT_READY": "No running instance of {{model}} is reachable. Check the deployment and node connection.",
     "MODEL_NODE_OFFLINE": "{{model}} has a running instance, but its node has no live agent connection. Check the node.",
+    "MODEL_BUSY": "Every replica of {{model}} is busy and the request asked not to wait. Send it again later or without X-GPUWorks-If-Busy.",
     "DEPLOYMENT_START_FAILED": "The deployment for {{model}} failed to start. See the deployment list.",
     "PD_PLACEMENT_UNREADABLE": "The deployment's PD placement cannot be read.",
     "PD_PREFILL_UNAVAILABLE": "No prefill instance could take the request ({{reason}}). Retry shortly.",
@@ -1123,7 +1125,14 @@
     "PROVIDER_HTTP_UNREACHABLE": "The endpoint did not answer the request.",
     "PROVIDER_KIND_UNKNOWN": "Unknown external platform type.",
     "PROVIDER_AUTH_FAILED": "The platform rejected the credentials.",
-    "PROVIDER_TEST_UNAVAILABLE": "The connection test could not be completed. Try again later."
+    "PROVIDER_TEST_UNAVAILABLE": "The connection test could not be completed. Try again later.",
+    "USER_NOT_FOUND": "No account has this id.",
+    "USER_DISABLED": "This account is disabled. An administrator can enable it again.",
+    "LOCAL_PASSWORD_DISABLED": "This server signs users in through an identity source. Only local administrators can sign in with a password.",
+    "LAST_LOCAL_ADMIN": "This is the last enabled local administrator. The platform keeps one so it stays reachable, so this account cannot be disabled.",
+    "EXTERNAL_IDENTITY_INVALID": "The source must match [a-z][a-z0-9_]{1,31} and the subject must be 1 to 256 bytes.",
+    "EXTERNAL_IDENTITY_TAKEN": "This external identity is already linked to an account.",
+    "EXTERNAL_IDENTITY_NOT_FOUND": "No external identity of this account has this id."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {
@@ -1578,13 +1587,9 @@
       "development": "Built for the development / test channel; it is not labelled as a stable release.",
       "unknown": "There is not enough release information to confirm whether this is a stable build."
     },
-    "builtAt": "Built: {{time}}",
-    "publishedAt": "Published: {{time}}",
-    "matched": "Matching release: {{version}}",
     "unmatched": "No matching release record is currently available.",
     "details": "Build details",
-    "commit": "Commit: {{commit}}",
-    "channel": "Build channel: {{channel}}"
+    "commit": "Commit: {{commit}}"
   },
   "serverStorageFull": {
     "at": "The server host's disk is full, so the change was not saved: the disk holding the data directory {{path}} has {{available}} of {{total}} left. Free space on it, then retry."

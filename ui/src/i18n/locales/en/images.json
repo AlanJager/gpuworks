@@ -16,6 +16,7 @@
     "stalled": "The node stopped reporting import progress. Check its connection and retry."
   },
   "page": {
+    "linkedSeriesMissing": "The image this link points to is no longer in the catalog.",
     "title": "Images",
     "description": "Manage GPUWorks runtime images by series, version, and node distribution",
     "breadcrumb": {

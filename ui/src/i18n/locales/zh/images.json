@@ -16,6 +16,7 @@
     "stalled": "节点停止上报镜像导入进度，请检查节点连接后重试。"
   },
   "page": {
+    "linkedSeriesMissing": "链接指向的镜像已不在目录里。",
     "title": "镜像",
     "description": "按系列、版本和节点分布管理 GPUWorks 运行镜像",
     "breadcrumb": {
