@@ -745,10 +745,11 @@ specs:
 # Speculative decoding (DSpark) was tried and is deliberately absent: it
 # accepted 2.2 to 2.7 tokens per iteration but lowered throughput on this
 # checkpoint, because the extra draft forwards cost more than the accepted
-# tokens save.
+# tokens save. A later 910B3 run confirmed it: with 3 draft tokens one stream
+# decoded 15% slower than without, and 32 or 64 concurrent requests were level.
 - name: w4a8-vllm-ascend-910b-tp8
-  display_name_zh_cn: 910B (A2) · W4A8 · 8 卡 · Engram 卸载
-  display_name_en: 910B (A2) · W4A8 · 8 cards · Engram offload
+  display_name_zh_cn: 910B (A2) · W4A8 · 8 卡 · Engram 卸载 · 1M 上下文
+  display_name_en: 910B (A2) · W4A8 · 8 cards · Engram offload · 1M context
   scenario: balanced
   engine: vllm
   image: quay.io/ascend/vllm-ascend@sha256:28351d337b7f9367073344240fa4e28d99794d549d577eaf317689950064150a
@@ -768,10 +769,15 @@ specs:
   shm_bytes: 34359738368
   memlock_unlimited: true
   start_timeout_sec: 10800
-  # 16 concurrent sequences is the largest value that still fits every request
-  # at the full 32768-token context: the engine reports a maximum concurrency
-  # of 17.95x for that length, and going above it makes long requests preempt
-  # one another.
+  # The full 1M context with 64 concurrent sequences. The KV pool holds about
+  # 3.1M tokens (2.95 requests at the full length), so many concurrent
+  # near-1M requests preempt one another; short and mid-length traffic does
+  # not: on a 910B3 a 1,006,693-token request completed, 64 concurrent 4K/1K
+  # requests gave 741 output tok/s, and the context length did not change the
+  # short-request numbers measured at 256K. Going from 16 to 64 sequences
+  # roughly doubled output throughput at 32 and 64 concurrent requests with no
+  # measurable cost below 32. --async-scheduling is left out: without it one
+  # stream decoded slightly faster (39.3 against 37.8 tok/s).
   args:
   - --trust-remote-code
   - --quantization
@@ -780,11 +786,11 @@ specs:
   - ${TP_SIZE}
   - --enable-expert-parallel
   - --max-model-len
-  - '32768'
+  - '1048576'
   - --max-num-batched-tokens
   - '8192'
   - --max-num-seqs
-  - '16'
+  - '64'
   - --gpu-memory-utilization
   - '0.92'
   - --enable-prefix-caching
@@ -802,7 +808,6 @@ specs:
   - --enable-auto-tool-choice
   - --compilation-config
   - '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
-  - --async-scheduling
   - --engram-config
   - '{"cpu_offload":true}'
   env:
