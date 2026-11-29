@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -73,6 +74,12 @@ func (h *Hub) watchDirectImageTransfer(imageID, nodeID uint) {
 		}()
 		ticker := time.NewTicker(checkEvery)
 		defer ticker.Stop()
+		// The node's inventory refreshes updated_at of a row in flight, so a
+		// download whose final report was lost (the server was down when the
+		// agent gave up) never looks silent by that time alone. Its byte count
+		// is the evidence that does not lie: the agent reports it every second
+		// while it downloads, so the watcher keeps its own clock for it.
+		lastBytes, lastMoved := initial.TransferredBytes, h.now()
 		for {
 			select {
 			case <-ctx.Done():
@@ -86,7 +93,14 @@ func (h *Hub) watchDirectImageTransfer(imageID, nodeID uint) {
 			if row.State != store.ImageStateSyncing || row.TransferID != transferID {
 				return // finished, or something else already moved it on
 			}
-			if (row.TransferErrorCode == messages.ErrorPeerRelayBusy && h.ownsImageSync(transferID)) || time.Since(row.UpdatedAt) < silentAfter {
+			if row.TransferredBytes != lastBytes {
+				lastBytes, lastMoved = row.TransferredBytes, h.now()
+			}
+			// Only the download phase of a known size: loading the archive
+			// reports nothing until it ends, and can take longer than this.
+			downloadFrozen := row.Source == imagecatalog.FetchSourceURL && row.SizeBytes > 0 &&
+				row.TransferredBytes < row.SizeBytes && h.now().Sub(lastMoved) >= silentAfter
+			if !downloadFrozen && ((row.TransferErrorCode == messages.ErrorPeerRelayBusy && h.ownsImageSync(transferID)) || time.Since(row.UpdatedAt) < silentAfter) {
 				continue
 			}
 			h.abandonDirectImageTransfer(ctx, imageID, nodeID, row)

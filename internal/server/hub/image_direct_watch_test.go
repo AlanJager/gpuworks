@@ -165,3 +165,122 @@ func TestWatchDirectImageTransferLeavesAQuietRegistryPull(t *testing.T) {
 		t.Fatalf("a quiet registry pull was called dead: %+v", current)
 	}
 }
+
+// frozenDownloadRow is a node download of a known size, part of the way in.
+func frozenDownloadRow(t *testing.T, name string, transferred int64) (*store.Store, *store.ImageNode) {
+	t.Helper()
+	st, err := store.Open("file:"+name+"?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	image, err := st.UpsertImage(&store.Image{ImageRef: "quay.io/team/runner:" + name, Engine: "vllm", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, _, err := st.CreateNodePending(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := st.UpsertImageNode(&store.ImageNode{
+		ImageVersionID: image.ID, ImageID: image.ID, NodeID: node.ID,
+		State: store.ImageStateSyncing, Source: "url", TransferID: "t-" + name,
+		SizeBytes: 1000, TransferredBytes: transferred, Message: "downloading image archive",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, row
+}
+
+// keepTouching refreshes updated_at the way the node's inventory does for a
+// row in flight, optionally moving the byte count as a live download would.
+// It writes well inside the stall window the tests set, so the row never looks
+// silent by updated_at, and well apart, so the watcher's compare-and-fail can
+// land between two writes as it does between two inventories.
+func keepTouching(t *testing.T, st *store.Store, rowID uint, advance bool) {
+	t.Helper()
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(stop); <-stopped })
+	go func() {
+		defer close(stopped)
+		for i := int64(1); ; i++ {
+			select {
+			case <-stop:
+				return
+			case <-time.After(150 * time.Millisecond):
+			}
+			updates := map[string]any{"updated_at": time.Now()}
+			if advance {
+				updates["transferred_bytes"] = 400 + i%500
+			}
+			_ = st.DB().Model(&store.ImageNode{}).Where("id = ? AND state = ?", rowID, store.ImageStateSyncing).Updates(updates).Error
+		}
+	}()
+}
+
+func shrinkStallWatch(t *testing.T, after time.Duration) {
+	t.Helper()
+	previousCheck, previousAfter := imageDirectStallCheck, imageDirectStallAfter
+	imageDirectStallCheck, imageDirectStallAfter = 5*time.Millisecond, after
+	t.Cleanup(func() { imageDirectStallCheck, imageDirectStallAfter = previousCheck, previousAfter })
+}
+
+// The agent gave up while the server was down, so its failure never arrived.
+// The node's inventory keeps refreshing the row, yet no byte moves: the
+// download is over and the row has to become retryable.
+func TestWatchDirectImageTransferAbandonsADownloadWhoseBytesStoppedMoving(t *testing.T) {
+	st, row := frozenDownloadRow(t, "hub_watch_frozen_download", 400)
+	keepTouching(t, st, row.ID, false)
+	shrinkStallWatch(t, 500*time.Millisecond)
+	h := New(st, slog.Default())
+	t.Cleanup(h.StopSessions)
+	h.watchDirectImageTransfer(row.ImageID, row.NodeID)
+
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		current, err := st.ImageNode(row.ImageID, row.NodeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.State == store.ImageStateFailed {
+			if !strings.Contains(current.Message, "stopped reporting progress") {
+				t.Fatalf("failure message = %q", current.Message)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the row stayed %q although no byte moved", current.State)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A download that moves, and an archive that is being loaded (every byte is
+// there and nothing is reported until the load ends), are both alive.
+func TestWatchDirectImageTransferLeavesAMovingDownloadAndALoadAlone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		transferred int64
+		advance     bool
+	}{
+		"moving":  {transferred: 400, advance: true},
+		"loading": {transferred: 1000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, row := frozenDownloadRow(t, "hub_watch_alive_"+name, tc.transferred)
+			keepTouching(t, st, row.ID, tc.advance)
+			shrinkStallWatch(t, 500*time.Millisecond)
+			h := New(st, slog.Default())
+			t.Cleanup(h.StopSessions)
+			h.watchDirectImageTransfer(row.ImageID, row.NodeID)
+			time.Sleep(1500 * time.Millisecond)
+			current, err := st.ImageNode(row.ImageID, row.NodeID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if current.State != store.ImageStateSyncing {
+				t.Fatalf("a live transfer was failed: %+v", current)
+			}
+		})
+	}
+}
