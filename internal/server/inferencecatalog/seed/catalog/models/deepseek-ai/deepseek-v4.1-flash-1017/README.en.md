@@ -25,7 +25,6 @@ The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes fo
 | `fp4-deepinfer-nvidia-blackwell-ep-multinode` | B200/B300, 4 or 8 per node, 2+ nodes | Expert parallel across nodes; needs a host-RDMA compute network |
 | `int8-vllm-ascend-a3-tp4-dp4` | A3/910C × 16 logical dies | 1017 W8A8, DP4 × TP4, 150K context, ~781.5 GB of weights; Engram tables in host memory |
 | `w4a8-vllm-ascend-910b-tp8` | 8× 910B (A2), 64 GiB each | 1017 W4A8 (Eco-Tech), TP8 + expert parallelism, 1M context, 64 concurrent sequences, no speculative decoding; Engram tables in host memory |
-| `w4a8-vllm-ascend-910b-tp8-512k` | 8× 910B (A2), 64 GiB each | Same weights, 512K context, 8 concurrent sequences |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark (GB10) × 4, 1 GPU per node, **RoCE switch** | pico-dgx-ds4 v2.0, TP4, 1M context, 16 session slots; speculative decoding, copy drafts and the `prediction` field; all four boxes on one RoCE switch (`--topology switch`) |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark (GB10) × 4, 1 GPU per node, **switchless ring** | The same engine and weights over pico's cabled ring (`--topology ring`): no switch, four point-to-point cables; the engine's switch-only settings (`DSGB10_RING_DIRECT`, `DSGB10_RING_RSBAL`) are left out. Unit-tested against pico's own ring fleet file, **not yet validated on hardware** |
 
@@ -64,8 +63,8 @@ measured at a 256K context and the rest at 1M; short requests gave the same numb
 Against the previous arguments (32K context, 16 concurrent sequences, `--async-scheduling`): one stream
 decodes at 39.4 instead of 37.8 tok/s, 64 streams give 741 instead of 387 tok/s, and 64 chat streams 921
 instead of 364 tok/s. DSpark (3 draft tokens) was 15% slower for one stream on these weights and level at
-32 and 64 streams, so it stays off. Numbers through a platform deployment (including runveil nodes) have
-not been measured yet.
+32 and 64 streams, so it stays off. These are figures from the engine run directly; a platform
+deployment has not been measured yet.
 
 ## DeepInfer prerequisites
 

@@ -25,7 +25,6 @@
 | `fp4-deepinfer-nvidia-blackwell-ep-multinode` | B200/B300，每节点 4 或 8 卡，2 节点及以上 | 专家并行跨节点；需要主机 RDMA 参数网络 |
 | `int8-vllm-ascend-a3-tp4-dp4` | A3/910C × 16 逻辑 die | 1017 W8A8，DP4 × TP4，150K 上下文，约 781.5 GB 权重；Engram 表放主机内存 |
 | `w4a8-vllm-ascend-910b-tp8` | 910B（A2）× 8，每卡 64 GiB | 1017 W4A8（Eco-Tech），TP8 + 专家并行，1M 上下文，64 个并发序列，不开投机解码；Engram 表放主机内存 |
-| `w4a8-vllm-ascend-910b-tp8-512k` | 910B（A2）× 8，每卡 64 GiB | 同一权重，512K 上下文，8 个并发序列 |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | pico-dgx-ds4 v2.0，TP4，1M 上下文，16 个会话槽；投机解码、copy drafts 与 `prediction` 字段；四台接在同一台 RoCE 交换机上（`--topology switch`） |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark（GB10）× 4，每节点 1 卡，**环形组网（无交换机）** | 同一引擎与权重，走 pico 的有线环形组网（`--topology ring`）：无交换机，4 根点对点线缆；不带引擎的两个仅交换机适用的开关（`DSGB10_RING_DIRECT`、`DSGB10_RING_RSBAL`）。已用 pico 自己的环形 fleet 文件做单元测试，**尚未在真机上验证** |
 
@@ -60,7 +59,7 @@ vLLM-Ascend v0.30.0rc2 A3 镜像。模板声明 512 GiB `/dev/shm` 和
 
 与改动前的参数（32K 上下文、16 个并发序列、`--async-scheduling`）相比：单路解码 37.8 → 39.4 tok/s，
 64 路总输出 387 → 741 tok/s，对话 64 路 364 → 921 tok/s。DSpark（3 个草稿 token）在这份权重上单路慢 15%，
-32 与 64 路持平，所以不开。经平台部署（包括 runveil 节点）后的数字尚未测量。
+32 与 64 路持平，所以不开。以上是直接运行引擎的结果，经平台部署后的数字尚未测量。
 
 ## DeepInfer 的部署前提
 
