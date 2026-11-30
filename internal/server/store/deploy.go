@@ -11,30 +11,9 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
-	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
 
 // ---- models ----
-
-func normalizeModelIdentity(m *Model) {
-	m.Source = strings.ToLower(strings.TrimSpace(m.Source))
-	m.SourceID = strings.TrimSpace(m.SourceID)
-	m.Revision = strings.TrimSpace(m.Revision)
-	if subfolder, err := modelrepo.NormalizeSubfolder(m.ArtifactSubfolder); err == nil {
-		m.ArtifactSubfolder = subfolder
-	}
-}
-
-// checkModelSubfolder reports a model whose artifact subfolder is not a
-// valid path inside its repository.
-func checkModelSubfolder(m *Model) error {
-	_, err := modelrepo.NormalizeSubfolder(m.ArtifactSubfolder)
-	return err
-}
-
-func modelIdentityQuery(db *gorm.DB, m *Model) *gorm.DB {
-	return db.Where("lower(source) = ? AND lower(source_id) = ? AND revision = ? AND artifact_subfolder = ?", strings.ToLower(m.Source), strings.ToLower(m.SourceID), m.Revision, m.ArtifactSubfolder)
-}
 
 // SetModelWeightBytes records the artifact size a catalog spec supplied for a
 // model row that had none. The weight total is an acquisition fact the model
@@ -51,7 +30,7 @@ func (s *Store) SetModelWeightBytes(modelID uint, weightBytes int64) error {
 // UpsertModel finds-or-creates a model by immutable artifact identity.
 func (s *Store) UpsertModel(m *Model) (*Model, error) {
 	normalizeModelIdentity(m)
-	if _, err := modelrepo.NormalizeSubfolder(m.ArtifactSubfolder); err != nil {
+	if err := checkModelSubfolder(m); err != nil {
 		return nil, err
 	}
 	var existing Model
@@ -79,28 +58,6 @@ func (s *Store) UpsertModel(m *Model) (*Model, error) {
 	// Keep its metadata and reuse the committed artifact instead of surfacing
 	// a unique-index error or overwriting the winner's fields.
 	return s.FindOrCreateModel(m)
-}
-
-// FindOrCreateModel registers an immutable artifact without changing metadata
-// that an earlier registration already committed. Unlike UpsertModel, this
-// remains read-only for the winning row under every concurrent lookup timing.
-func (s *Store) FindOrCreateModel(m *Model) (*Model, error) {
-	normalizeModelIdentity(m)
-	if _, err := modelrepo.NormalizeSubfolder(m.ArtifactSubfolder); err != nil {
-		return nil, err
-	}
-	result := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(m)
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	if result.RowsAffected == 0 {
-		var winner Model
-		if err := modelIdentityQuery(s.db, m).First(&winner).Error; err != nil {
-			return nil, err
-		}
-		return &winner, nil
-	}
-	return m, nil
 }
 
 // RegisterLocalModel creates or updates a local model and its registered file
@@ -239,7 +196,7 @@ func (s *Store) FindModelBySourceRevision(sourceID, source, revision string) (*M
 func (s *Store) FindModelArtifact(sourceID, source, revision, subfolder string) (*Model, error) {
 	identity := Model{Source: source, SourceID: sourceID, Revision: revision, ArtifactSubfolder: subfolder}
 	normalizeModelIdentity(&identity)
-	if _, err := modelrepo.NormalizeSubfolder(identity.ArtifactSubfolder); err != nil {
+	if err := checkModelSubfolder(&identity); err != nil {
 		return nil, err
 	}
 	var model Model
