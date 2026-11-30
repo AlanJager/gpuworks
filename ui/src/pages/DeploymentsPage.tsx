@@ -96,7 +96,6 @@ export default function DeploymentsPage() {
     return storedPageSize(DEPLOYMENT_TABLE_ID, DEPLOYMENT_PAGE_SIZE);
   });
   const [search, setSearch] = useState("");
-  // The state and node filters live in the address (?state=failed): the overview's failed count opens it filtered.
   const [{ state: states = [], node: nodes = [] }, setFilters] = useAddressFilters(["state", "node"]);
   const [sort, setSort] = useState<ServerSort | null>(null);
   const { data, refetch, refresh, loading, error, updatedAt, pagination } = usePagedList(api.deploymentsPage, {
@@ -128,7 +127,6 @@ export default function DeploymentsPage() {
   useEventPayload("instance", refreshUnlessProgress);
   useEventPayload("modelfile", refreshUnlessProgress);
   useEventPayload("node", (event) => { if (event.reason?.startsWith("state:")) eventRefresh.trigger(); });
-  // The drawer's address keeps the list's filters, so closing it returns to the same list.
   const openDetail = (id: number) => setSearchParams(withListParams(searchParams, ["deployment", "instance"], { deployment: [String(id)] }));
   const closeDetail = () => setSearchParams(withListParams(searchParams, ["deployment", "instance"], {}));
   const clone = async (dep: DeploymentListItem) => { try { await api.cloneDeployment(dep.id); message.success(t("page.cloneCreated")); refetch(); } catch (e) { message.error(t("page.cloneFailed", { detail: apiErrorText(tCommon, e) })); } };

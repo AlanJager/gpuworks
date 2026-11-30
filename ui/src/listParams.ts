@@ -23,7 +23,10 @@ export function withListParams(params: URLSearchParams, keys: readonly string[],
 /**
  * A list page's filters kept in its address: each of keys read as listParamValues
  * (absent when it has none), and set by writing them back with replace, so the
- * back button does not step through every filter change.
+ * back button does not step through every filter change. The overview's counts
+ * open their lists filtered through it (/deployments?state=failed), and a
+ * detail drawer that writes its own parameter with withListParams keeps the
+ * filters, so closing it returns to the same list.
  */
 export function useAddressFilters(keys: readonly string[]): [Record<string, string[]>, (next: Record<string, string[] | undefined>) => void] {
   const [searchParams, setSearchParams] = useSearchParams();
