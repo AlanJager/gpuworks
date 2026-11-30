@@ -1,6 +1,9 @@
 package slurmboot
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -130,6 +133,53 @@ func TestSetupWarnsThatLaterNodesNeedTheFiles(t *testing.T) {
 		w.controller("nfs", baseConf)
 		if r := w.runSetup(); strings.Contains(r.stdout, "added to the cluster later") {
 			t.Fatalf("a shared directory warned:\n%s", r.stdout)
+		}
+	})
+}
+
+// date counts whole seconds, so the second can turn over between the read
+// that starts the budget clock and the check before the first node: elapsed
+// then reads 1 at once. The first node is started all the same, as no budget
+// is spent before it; with a budget of 1 s this used to list every node as
+// time_cap. The fake date steps one second on every read, so the turn-over
+// happens on every run instead of now and then.
+func TestSetupStartsTheFirstNodeWhateverTheClockReads(t *testing.T) {
+	real, err := exec.LookPath("date")
+	if err != nil {
+		t.Skip("no date on this machine")
+	}
+	eachShell(t, func(t *testing.T, w *world) {
+		w.controller("ext4", baseConf)
+		w.onlyRemoteTools("ssh", "scp")
+		w.manyNodes(3)
+		w.env["GWKS_DIST_JOBS"] = "1"
+		w.env["GWKS_DIST_BUDGET"] = "1"
+		ticks := w.path("date-ticks")
+		// The world links the real date into its PATH: drop the link first,
+		// or writing the fake would follow it to the system's date.
+		link := filepath.Join(w.bin, "date")
+		if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		w.writeExec(link, `#!/bin/sh
+if [ "$1" = "+%s" ]; then
+	n=$(cat "`+ticks+`" 2>/dev/null || echo 1000)
+	echo $((n + 1)) > "`+ticks+`"
+	echo "$n"
+	exit 0
+fi
+exec "`+real+`" "$@"
+`)
+		r := w.runSetup()
+		if r.code != 0 {
+			t.Fatalf("exit %d\n%s", r.code, r.stdout)
+		}
+		byNode := map[string]map[string]string{}
+		for _, m := range markers(t, r.stdout, "distribute") {
+			byNode[m["node"]] = m
+		}
+		if byNode["cna"]["status"] != "ok" || byNode["cnb"]["reason"] != "time_cap" || byNode["cnc"]["reason"] != "time_cap" {
+			t.Fatalf("per node = %v", byNode)
 		}
 	})
 }

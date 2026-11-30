@@ -143,11 +143,16 @@ gwks_safe && (umask 022 && mkdir -p '$SCRIPT_DIR') && gwks_safe && (umask 077 &&
 		say "Copying with ssh to: $csv (at most $DIST_JOBS at a time)"
 		started=$(date +%s)
 		running=0
+		begun=''
 		for n in $NODES; do
-			if [ $(($(date +%s) - started)) -ge "$DIST_BUDGET" ]; then
+			# date counts whole seconds, so the elapsed time can read 1 at
+			# once when the second turns over between the two reads: the
+			# first node is always started, as no budget is spent before it.
+			if [ -n "$begun" ] && [ $(($(date +%s) - started)) -ge "$DIST_BUDGET" ]; then
 				echo failed time_cap >"$WORK/dist/$(clean "$n")"
 				continue
 			fi
+			begun=1
 			sync_node_ssh "$n" &
 			running=$((running + 1))
 			if [ "$running" -ge "$DIST_JOBS" ]; then
