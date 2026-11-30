@@ -12,6 +12,58 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
+func TestChiroTP8Profile(t *testing.T) {
+	const modelID = "chiro2001/deepseek-v4.1-flash-1017-w4a8-ascend"
+	_, spec := catalogSpec(t, modelID, "w4a8-vllm-ascend-910b-tp8-chiro-256k-rc2-r1")
+	_, tp4 := catalogSpec(t, modelID, "w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1")
+	if sources := spec.Weights.Sources; len(sources) != 1 || sources[0].RepoID != "chiro2001/DeepSeek-V4.1-Flash-1017-w4a8-Ascend" {
+		t.Fatalf("unexpected Chiro weight sources: %+v", sources)
+	}
+	if strings.TrimSpace(spec.PreStartScript) == "" || spec.PreStartScript != tp4.PreStartScript {
+		t.Error("Chiro TP8 must run the same Engram pre-start check as TP4")
+	}
+	if spec.ShmBytes != 512<<30 {
+		t.Errorf("Chiro TP8 shm_bytes = %d, want 512 GiB", spec.ShmBytes)
+	}
+	resolved, err := placement.Resolve(context.Background(), spec.Placement.Resolver,
+		placement.GPU{Count: 8, NNodes: 1, Vendor: "ascend", MinMemoryGiB: 64})
+	if err != nil || resolved.Reason != "" {
+		t.Fatalf("eight-card placement: %+v, %v", resolved, err)
+	}
+	engine, err := deploy.SelectEngine(spec.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
+		Engine: engine, Image: spec.Image, APIContract: spec.API, PlacementVariables: resolved.Variables,
+		Params: deploy.Params{ModelPath: "/model", ServedName: "deepseek", APIPort: 8000,
+			NNodes: 1, AssignedGPUs: 8, TensorParallel: 8, TemplateArgs: spec.Args, TemplateEnv: spec.Env},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for flag, want := range map[string]string{
+		"--tensor-parallel-size": "8", "--data-parallel-size": "1", "--max-model-len": "262144",
+		"--max-num-seqs": "32", "--max-num-batched-tokens": "8192",
+	} {
+		if got, ok := deploy.LaunchFlag(launch.Argv, flag); !ok || got != want {
+			t.Errorf("%s = %q, want %q", flag, got, want)
+		}
+	}
+	draft, ok := deploy.LaunchFlag(launch.Argv, "--speculative-config")
+	if !ok {
+		t.Fatal("Chiro TP8 is missing --speculative-config")
+	}
+	var config struct {
+		Method string `json:"method"`
+		Tokens int    `json:"num_speculative_tokens"`
+		Eager  bool   `json:"enforce_eager"`
+	}
+	if err := json.Unmarshal([]byte(draft), &config); err != nil || config.Method != "dspark" || config.Tokens != 3 || !config.Eager {
+		t.Errorf("unexpected DSpark configuration %q (%v)", draft, err)
+	}
+}
+
 // The 910B (A2) profiles for Qwen3.8-Flash-Next and GLM-5.3-Flash: each takes
 // only 64 GiB A2 cards in its own device count, launches that count as vLLM TP,
 // and the MTP profiles are the only ones that turn on speculative decoding.

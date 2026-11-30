@@ -1,6 +1,6 @@
 # Chiro DeepSeek V4.1 Flash 1017 W4A8
 
-This profile uses eight Ascend 910B cards on one node, with at least 64 GiB per card. Each deployment replica uses TP4 and DP2, with expert parallelism across all eight cards. The ARM64 image was verified with GPUWorks Runner `gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1`.
+Both profiles use eight Ascend 910B cards on one node, with at least 64 GiB per card, and the ARM64 image `gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1`. Expert parallelism spans all eight cards.
 
 ## Prepare the weights
 
@@ -15,21 +15,26 @@ The script verifies the shards and the reassembled files. In `engram_int8`, conf
 
 ## Deploy
 
-1. In the GPUWorks inference template catalog, open the Chiro DeepSeek V4.1 Flash 1017 W4A8 model and select `8×910B · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1`.
+1. In the GPUWorks inference template catalog, open the Chiro DeepSeek V4.1 Flash 1017 W4A8 model. For one eight-card instance, select **8×910B · W4A8 · TP8 · DSpark K=3 · 256K · RC2 r1** (`w4a8-vllm-ascend-910b-tp8-chiro-256k-rc2-r1`). For two four-card DP instances, select **8×910B · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1** (`w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1`).
 2. Select the registered model directory and allocate eight whole cards on one node to one replica. Allow about 206 GiB of host memory for the Engram tables, plus memory for processes, the page cache and the operating system. The template sets the container's shared memory size to 512 GiB.
 3. Once the service is ready, send a text request and a separate image request to `/v1/chat/completions` to check both input types.
 
 ## Serving parameters
 
-- The context limit is 262144 tokens. Each scheduler iteration has a 4096-token budget, each DP instance allows up to four running requests, and the GPU memory utilization setting is 0.90.
-- The two DP instances share the Engram tables in host memory. The main model uses `FULL_DECODE_ONLY`. DSpark proposes five tokens per step and runs the draft in eager mode.
-- Prefix caching is enabled. Each request can include up to four images. The performance measurements below used text-only requests. Image input was checked separately.
+| Profile | Context per request (input + output) | Active sequences per DP instance | Tokens per scheduler iteration | Device memory utilization |
+| --- | ---: | ---: | ---: | ---: |
+| TP4/DP2, DSpark K=5 | 262144 | 4 | 4096 | 0.90 |
+| TP8/DP1, DSpark K=3 | 262144 | 32 | 8192 | 0.92 |
+
+Both profiles offload Engram to host memory, use `FULL_DECODE_ONLY` for the main model, run the draft eagerly and enable prefix caching. DP2 shares the Engram tables between its two instances. The KV cache limits how many long requests can run together. Each request can include up to four images.
 
 ## Measured performance
 
-The profile was deployed on one node with eight 64 GiB Ascend 910B2 cards. After one warm-up request, two text-only requests were measured at each input length, at concurrency 1. Each request generated 220 tokens, with zero additional prefix-cache hits during measurement.
+The TP4/DP2 profile was deployed on one node with eight 64 GiB Ascend 910B2 cards. After one warm-up request, two text-only requests were measured at each input length, at concurrency 1. Each request generated 220 tokens, with zero additional prefix-cache hits during measurement.
 
 | Input tokens | Mean time to first token (TTFT) | Mean time per output token (TPOT) |
 | ---: | ---: | ---: |
 | 100,000 | 23.08 s | 27.78 ms/token |
 | 200,000 | 48.83 s | 25.55 ms/token |
+
+In a separate single-request run of the TP8/DP1 recipe on eight 910B2 cards, a text prompt of 198,853 tokens generated 8,192 tokens with zero cached prompt tokens. TTFT was 32.96 s and TPOT was 27.0 ms/token.

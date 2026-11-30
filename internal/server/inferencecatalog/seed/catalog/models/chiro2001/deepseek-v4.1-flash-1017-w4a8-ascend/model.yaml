@@ -6,7 +6,8 @@ context_length: 262144
 readme_zh_cn: README.zh-CN.md
 readme_en: README.en.md
 specs:
-- name: w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1
+- &chiro_910b
+  name: w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1
   display_name_zh_cn: 910B×8 · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1
   display_name_en: 8×910B · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1
   scenario: balanced
@@ -109,3 +110,63 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+- <<: *chiro_910b
+  name: w4a8-vllm-ascend-910b-tp8-chiro-256k-rc2-r1
+  display_name_zh_cn: 910B×8 · W4A8 · TP8 · DSpark K=3 · 256K · RC2 r1
+  display_name_en: 8×910B · W4A8 · TP8 · DSpark K=3 · 256K · RC2 r1
+  scenario: latency
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 8 or gpu.min_memory_gib < 64:
+              return reject("requires eight 64 GiB Ascend 910B devices on one node")
+          # 92% of one 64 GiB device, rounded down to whole MiB.
+          return accept(gpu_memory_mib_per_device=60293)
+  performance_tradeoffs:
+  - param: --speculative-config.enforce_eager
+    reason: hardware_plugin_requires
+    detail_en: The DSpark proposer uses the eager path validated on Ascend 910B2.
+    detail_zh: DSpark 草稿使用已在昇腾 910B2 上验证的即时执行路径。
+  args:
+  - --tensor-parallel-size
+  - '8'
+  - --data-parallel-size
+  - '1'
+  - --enable-expert-parallel
+  - --quantization
+  - ascend
+  - --dtype
+  - bfloat16
+  - --block-size
+  - '128'
+  - --max-model-len
+  - '262144'
+  - --max-num-batched-tokens
+  - '8192'
+  - --max-num-seqs
+  - '32'
+  - --gpu-memory-utilization
+  - '0.92'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --safetensors-load-strategy
+  - lazy
+  - --trust-remote-code
+  - --engram-config
+  - '{"cpu_offload":true}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --speculative-config
+  - '{"method":"dspark","num_speculative_tokens":3,"enforce_eager":true}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_dsa_cp":false}'
+  - --limit-mm-per-prompt
+  - '{"image":4,"video":0}'
+  - --tokenizer-mode
+  - deepseek_v41
+  - --reasoning-parser
+  - deepseek_v41
+  - --tool-call-parser
+  - deepseek_v41
+  - --enable-auto-tool-choice
