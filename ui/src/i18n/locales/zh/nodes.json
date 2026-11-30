@@ -940,7 +940,6 @@
       "active": "执行中 {{value}}"
     },
     "processingNotSuccess": "处理进度包含失败和跳过的节点；100% 不表示全部升级成功。",
-    "blocked": "{{name}} 没有在时限内确认升级结果，重新连接后平台会自动判定。这几分钟内暂不升级其他节点。",
     "stop": "停止后续升级",
     "stopConfirm": "停止尚未开始的节点升级？",
     "stopHelp": "正在传输、替换或等待重连的 Agent 仍会继续观察；此操作不会将其回滚。",
@@ -1026,6 +1025,13 @@
       "target_registered": "新的 Agent 会话已确认目标版本。"
     },
     "activeBlock": "{{name}} 所在升级批次尚未结束，请等待完成或查看进度。",
+    "slots": "正在升级（{{count}} 台，最多同时 {{limit}} 台）：",
+    "wait": {
+      "slots_full": "等待正在升级的节点完成。",
+      "conflicts_with": "等待 {{name}}：两者承载同一部署，不同时升级。",
+      "own_attempt_held": "等待本节点在批次 {{run}} 中的升级结果确定。",
+      "unknown": "等待开始。"
+    },
     "verifiedAt": "判定时间：{{at}}",
     "pausedRepeatedUnknown": "连续 2 台节点没有确认升级结果，批次已暂停。检查节点或目标版本后再继续。",
     "pausedArtifact": "Agent 安装包不可用，批次已暂停。恢复安装包后再继续。",
@@ -1049,7 +1055,7 @@
     "summary": "将升级 {{eligible}} 个节点，跳过 {{skipped}} 个。",
     "summaryAll": "将升级 {{eligible}} 个节点。",
     "warning": {
-      "interrupt": "升级时 Agent 会重启：在其他节点上有副本的部署先排空请求，其余部署进行中的推理请求会中断。多机推理和 PD 分离节点建议逐台升级。"
+      "interrupt": "多台节点同时升级，但承载同一部署的节点不会同时升级。升级时 Agent 会重启：在其他节点上有副本的部署先排空请求，其余部署进行中的推理请求会中断。"
     }
   },
   "cardScheduling": {

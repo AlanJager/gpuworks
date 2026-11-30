@@ -22,7 +22,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
   const refresh = () => { void runs.refresh(); };
   useEvents("agent_upgrade", refresh);
   useEffect(() => {
-    setWatch(!!runs.data?.blocked_by_item || !!runs.data?.items.some((run) => agentUpgradeRunning(run) || !!run.blocked_by_item));
+    setWatch(!!runs.data?.blocked_by_item || !!runs.data?.items.some(agentUpgradeRunning));
   }, [runs.data]);
   const [runID, setRunID] = useState<number>();
   const refreshRef = useRef(runs.refresh);
@@ -66,7 +66,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
     finally { setBusy(false); }
   });
   const latest = runs.data?.items.find(agentUpgradeRunning) ?? runs.data?.items[0];
-  const blocker = runs.data?.blocked_by_item ?? latest?.blocked_by_item;
+  const blocker = runs.data?.blocked_by_item;
   // A blocked fleet cannot start a batch; the history dialog names what blocks it.
   const upgradeAll = useRef(() => {});
   upgradeAll.current = () => { if (blocker) { setHistoryOpen(true); refresh(); } else loadPreview(undefined, true); };
@@ -84,7 +84,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
           {runs.loading && <Spinner label={t("batchUpgrade.loadingRuns")} />}
           {runs.error && <Notice tone="danger" title={runs.error.message} />}
-          {blocker && <Notice tone={blocker.reason === "unconfirmed" ? "info" : "warning"} title={t(blocker.reason === "unconfirmed" ? "batchUpgrade.blocked" : "batchUpgrade.activeBlock", { name: blocker.name || blocker.node_uuid })}
+          {blocker && <Notice tone="warning" title={t("batchUpgrade.activeBlock", { name: blocker.name || blocker.node_uuid })}
             action={<Button size="sm" variant="secondary" onClick={() => { setRunID(blocker.run_id); setHistoryOpen(false); }}>{t("batchUpgrade.details")}</Button>} />}
           {latest ? <>
             <div className="flex flex-wrap items-center gap-2">

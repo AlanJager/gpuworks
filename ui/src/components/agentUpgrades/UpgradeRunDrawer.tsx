@@ -50,7 +50,8 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
   const interval = watch ? 5000 : 0;
   const status = usePolling(() => api.agentUpgradeRun(runID), interval, [runID, interval]);
   const run: AgentUpgradeRun | null = status.data;
-  useEffect(() => { if (run) setWatch(agentUpgradeRunning(run) || run.blocked_by_item?.run_id === run.id); }, [run]);
+  // A finished batch is watched while one of its attempts still holds a slot: the server settles it by itself.
+  useEffect(() => { if (run) setWatch(agentUpgradeRunning(run) || !!run.slots?.holders.some((holder) => holder.run_id === run.id)); }, [run]);
   const [page, setPage] = useState(1);
   const [phase, setPhase] = useState(ALL);
   const filter = phase === ALL ? "" : phase;
@@ -85,7 +86,6 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
   const failure = error || status.error?.message || items.error?.message;
   const canStop = !!run && (run.counts.queued > 0 || run.counts.active > 0) && !run.stop_requested_at;
   const canContinue = !!run && run.counts.failed + run.counts.interrupted + run.counts.cancelled + run.counts.queued + run.counts.unconfirmed > 0 && (run.state === "paused" || !agentUpgradeRunning(run));
-  const continueBlocked = !!run?.blocked_by_item && !(["paused", "interrupted"].includes(run.state) && run.counts.active === 0 && run.blocked_by_item.run_id === run.id && run.blocked_by_item.reason === "active_run");
   return <SideDrawer open title={t("batchUpgrade.runTitle", { id: runID })} width={1280} onClose={onClose}>
     <div className="flex flex-col gap-4">
       {status.loading && !run && <Spinner label={t("batchUpgrade.loadingRun")} />}
@@ -97,12 +97,15 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
         </div>
         <UpgradeSummary counts={run.counts} />
         {run.state === "paused" && <Notice tone="warning" title={t(run.pause_reason === "repeated_unknown_outcome" ? "batchUpgrade.pausedRepeatedUnknown" : "batchUpgrade.pausedArtifact")} />}
-        {run.blocked_by_item && run.state !== "paused" && <Notice tone={run.blocked_by_item.reason === "unconfirmed" ? "info" : "warning"} title={t(run.blocked_by_item.reason === "unconfirmed" ? "batchUpgrade.blocked" : "batchUpgrade.activeBlock", { name: run.blocked_by_item.name || run.blocked_by_item.node_uuid })} />}
+        {!!run.slots?.holders.length && <div className="flex flex-wrap items-center gap-2" data-testid="upgrade-slots">
+          <span className="text-fg-default">{t("batchUpgrade.slots", { count: run.slots.holders.length, limit: run.slots.limit })}</span>
+          {run.slots.holders.map((holder) => <Badge key={`${holder.run_id}-${holder.node_uuid}`} size="sm" status="neutral" title={t(`batchUpgrade.phase.${holder.phase}`, { defaultValue: t("batchUpgrade.phase.unknown") })}>{holder.name || holder.node_uuid}</Badge>)}
+        </div>}
         {isAdmin && (canStop || canContinue) && <div className="flex flex-wrap gap-2">
           {canStop && <ConfirmPopover title={<span className="inline-flex items-center gap-1">{t("batchUpgrade.stopConfirm")}<HelpTip content={t("batchUpgrade.stopHelp")} /></span>}
             onConfirm={stop} confirmText={t("batchUpgrade.stop")} cancelText={t("batchUpgrade.close")}
             trigger={<Button variant="secondary" disabled={busy}>{t("batchUpgrade.stop")}</Button>} />}
-          {canContinue && <Button variant="secondary" disabled={busy || continueBlocked} onClick={() => onContinue(runID)}>{t("batchUpgrade.continue")}</Button>}
+          {canContinue && <Button variant="secondary" disabled={busy} onClick={() => onContinue(runID)}>{t("batchUpgrade.continue")}</Button>}
         </div>}
       </>}
       <div className="flex flex-wrap items-center gap-2">
@@ -139,7 +142,8 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
               : t(`batchUpgrade.phase.${item.phase}`, { defaultValue: t("batchUpgrade.phase.unknown") })}</Badge></TableCell>
             <TableCell>
               <div className="flex flex-col [overflow-wrap:anywhere]">
-                {!item.reason && !item.error && !item.verified_at && !item.verification_note && "—"}
+                {!item.reason && !item.error && !item.verified_at && !item.verification_note && !item.wait && "—"}
+                {item.wait && <span>{t(`batchUpgrade.wait.${item.wait.code}`, { name: item.wait.name || item.wait.node_uuid, run: item.wait.run_id, defaultValue: t("batchUpgrade.wait.unknown") })}</span>}
                 {item.reason && !(item.phase === "unconfirmed" && item.verified_at) && <span>{t(`batchUpgrade.reason.${item.reason}`, { defaultValue: t("batchUpgrade.reason.unavailable") })}</span>}
                 {/* A skip is fully said by its reason code; the server's English note would repeat it in red. */}
                 {item.error && !(item.phase === "skipped" && item.reason && i18n.exists(`nodes:batchUpgrade.reason.${item.reason}`)) && <span className="text-fg-danger">{item.error}</span>}
