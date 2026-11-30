@@ -1170,18 +1170,7 @@
   },
   "schedulePinnedHolder": {
     "entry": "{{deployment}} ({{state}})",
-    "separator": ", ",
-    "state": {
-      "pending": "pending",
-      "pulling": "pulling its image",
-      "starting": "starting",
-      "optimizing": "optimizing",
-      "running": "running",
-      "sleeping": "asleep",
-      "draining": "draining",
-      "removing": "being removed",
-      "pending-removal": "waiting to be removed"
-    }
+    "separator": ", "
   },
   "diagnostics": {
     "title": "Check details ({{count}})",

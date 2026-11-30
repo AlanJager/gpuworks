@@ -138,20 +138,20 @@ test("a source rule that forbids every image source names the node and the image
   assert.doesNotMatch(en + zh, /\{\{/);
 });
 
-test("a replica waiting on pinned cards other deployments hold names the node, the cards and each holder with its state in both languages", () => {
+test("a replica waiting on pinned cards other deployments hold names the node, the cards and each holder with its state, worded as common:states, in both languages", () => {
   const reason = {
     code: "pinned_gpus_unavailable",
-    params: { node: "gpu-a", gpus: [0, 1], holders: [{ deployment: "chat", state: "starting" }, { deployment: "embed", state: "sleeping" }] },
+    params: { node: "gpu-a", gpus: [0, 1], holders: [{ deployment: "chat", state: "starting" }, { deployment: "embed", state: "sleeping" }, { deployment: "old", state: "pending-removal" }] },
   };
   const en = i18n.getFixedT("en", "deploy") as never;
   const zh = i18n.getFixedT("zh", "deploy") as never;
   assert.equal(
     scheduleText(en, reason),
-    "GPU 0, 1 on gpu-a, which this deployment is pinned to, is held by chat (starting), embed (asleep). The replica waits for it; free the GPU, pin other GPUs, or switch the deployment to automatic placement to let the platform use free GPUs instead.",
+    "GPU 0, 1 on gpu-a, which this deployment is pinned to, is held by chat (Starting), embed (Sleeping), old (Pending removal). The replica waits for it; free the GPU, pin other GPUs, or switch the deployment to automatic placement to let the platform use free GPUs instead.",
   );
   assert.equal(
     scheduleText(zh, reason),
-    "本部署钉住的 gpu-a 上的 GPU 0, 1 正被 chat（启动中）、embed（休眠中） 占用，副本会一直等待；可以释放这张卡、改钉其他卡，或把部署的放置方式改为自动，平台就会改用空闲的卡。",
+    "本部署钉住的 gpu-a 上的 GPU 0, 1 正被 chat（启动中）、embed（休眠中）、old（等待移除） 占用，副本会一直等待；可以释放这张卡、改钉其他卡，或把部署的放置方式改为自动，平台就会改用空闲的卡。",
   );
 });
 

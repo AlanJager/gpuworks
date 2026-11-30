@@ -255,7 +255,10 @@ function pinnedHoldersText(t: TFunction<"deploy">, holders: unknown): string {
     .map((holder) => {
       const deployment = holder.deployment ?? "";
       if (!holder.state) return deployment;
-      const state = t(`schedulePinnedHolder.state.${holder.state}`, { defaultValue: holder.state });
+      // The instance states' names are common's; the wire's pending-removal
+      // is its pendingRemoval.
+      const key = holder.state === "pending-removal" ? "pendingRemoval" : holder.state;
+      const state = t(`states.${key}`, { ns: "common", defaultValue: holder.state });
       return t("schedulePinnedHolder.entry", { deployment, state });
     })
     .join(t("schedulePinnedHolder.separator"));

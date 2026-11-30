@@ -1170,18 +1170,7 @@
   },
   "schedulePinnedHolder": {
     "entry": "{{deployment}}（{{state}}）",
-    "separator": "、",
-    "state": {
-      "pending": "等待中",
-      "pulling": "正在拉取镜像",
-      "starting": "启动中",
-      "optimizing": "优化中",
-      "running": "运行中",
-      "sleeping": "休眠中",
-      "draining": "排空中",
-      "removing": "正在移除",
-      "pending-removal": "等待移除"
-    }
+    "separator": "、"
   },
   "diagnostics": {
     "title": "检查明细（{{count}} 项）",
