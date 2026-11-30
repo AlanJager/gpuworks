@@ -333,7 +333,7 @@ func TestTheUsernameIndexFailureIsATakenUsername(t *testing.T) {
 		t.Fatalf("the index failure reads as %v", got)
 	}
 	err = st.DB().Transaction(func(tx *gorm.DB) error {
-		return createExternalUserRow(tx, &User{Username: "admin", Role: "user"})
+		return createExternalUserRow(tx, &User{TenantID: DefaultTenantID, Username: "admin", Role: "user"})
 	})
 	if !errors.Is(err, ErrUsernameTaken) {
 		t.Fatalf("an account row meeting the username index = %v, want ErrUsernameTaken", err)

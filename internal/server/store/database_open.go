@@ -22,6 +22,11 @@ func Open(dsn string, b *bus.Bus, policies ...securefile.Policy) (*Store, error)
 	return OpenWith(dsn, b, OpenOptions{Policies: policies})
 }
 
+// openedHook, when set, sees each database handle OpenWith hands out, once
+// the migrations ran. Only this package's tests set it: they install the
+// tenant check of ADR 0089 decision 5 (tenant_guard_test.go).
+var openedHook func(*gorm.DB)
+
 // OpenOptions are what OpenWith takes beyond the database and the bus.
 type OpenOptions struct {
 	// Policies are the file policies Open takes.
@@ -122,6 +127,12 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	}
 	if err := migrateNamespaces(s.db, o.Extensions); err != nil {
 		return nil, err
+	}
+	if openedHook != nil {
+		openedHook(s.db)
+		if s.readDB != nil {
+			openedHook(s.readDB)
+		}
 	}
 	s.extensions = append([]MigrationSet(nil), o.Extensions...)
 	if err := verifyDatabase(dsn, policies...); err != nil {
