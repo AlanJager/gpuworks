@@ -66,8 +66,12 @@ func (l *sessionLifetime) stop() {
 }
 
 // StartSessions reopens session admission after the previous StopSessions has
-// drained. The App calls it before serving a new Run.
-func (h *Hub) StartSessions() { h.sessionWork.start() }
+// drained, and watches again the image transfers the previous run left in
+// flight. The App calls it before serving a new Run.
+func (h *Hub) StartSessions() {
+	h.sessionWork.start()
+	h.restoreImageTransferWatches()
+}
 
 // StopSessions refuses new connections, cancels even unauthenticated
 // handshakes, and waits for all their store/ingest work before the App closes

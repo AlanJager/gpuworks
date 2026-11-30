@@ -165,6 +165,32 @@ func (h *Hub) abandonDirectImageTransfer(ctx context.Context, imageID, nodeID ui
 	}
 }
 
+// restoreImageTransferWatches gives every transfer in flight its watcher back.
+// A watcher lives in memory, so a server restart leaves the rows of the
+// previous run unwatched: one whose final report was lost while the server was
+// down would otherwise stay in progress until someone cancelled it by hand.
+// It reads the store off the caller's path, which is the server's start.
+func (h *Hub) restoreImageTransferWatches() {
+	if h.store == nil {
+		return
+	}
+	_, done, ok := h.sessionWork.begin()
+	if !ok {
+		return
+	}
+	h.trackSessionWork(func() {
+		defer done()
+		rows, err := h.store.SyncingImageNodes()
+		if err != nil {
+			h.log.Warn("image transfers in flight could not be listed; they are not watched", "err", err)
+			return
+		}
+		for _, row := range rows {
+			h.watchDirectImageTransfer(row.ImageID, row.NodeID)
+		}
+	})
+}
+
 // WatchImageTransfer restores monitoring for a persisted transfer after a
 // server restart. Repeated reconciles share one watcher for the same attempt.
 func (h *Hub) WatchImageTransfer(imageID, nodeID uint) {

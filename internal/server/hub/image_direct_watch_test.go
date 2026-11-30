@@ -284,3 +284,30 @@ func TestWatchDirectImageTransferLeavesAMovingDownloadAndALoadAlone(t *testing.T
 		})
 	}
 }
+
+// The server was restarted while a node was downloading, and the agent's
+// failure was lost with it. No request starts a watcher for that row any more,
+// so the server's start has to: otherwise it stays in progress for good.
+func TestStartSessionsWatchesTheTransfersARestartLeftInFlight(t *testing.T) {
+	st, row := frozenDownloadRow(t, "hub_watch_restored", 400)
+	keepTouching(t, st, row.ID, false)
+	shrinkStallWatch(t, 500*time.Millisecond)
+	h := New(st, slog.Default())
+	t.Cleanup(h.StopSessions)
+	h.StartSessions()
+
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		current, err := st.ImageNode(row.ImageID, row.NodeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.State == store.ImageStateFailed {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the row stayed %q after the server started", current.State)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
