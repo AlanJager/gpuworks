@@ -48,18 +48,25 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
 /**
  * The password form and the identity sources the server offers, as
  * GET /api/v1/auth/sign-in-options says. Until it answers, or if it fails,
- * the password form alone is shown: the server decides who may use it.
+ * the password form alone is shown: the server decides who may use it. A
+ * failed read says so and can be retried, since the entries it would list
+ * may be the only way in for most people.
  */
 function SignInMethods({ onLogin }: { onLogin: () => void }) {
   const { t } = useTranslation("auth");
   const { t: tCommon } = useTranslation("common");
   const [options, setOptions] = useState<SignInOptions | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   useEffect(() => {
     let alive = true;
-    api.signInOptions().then((o) => { if (alive) setOptions(o); }).catch(() => {});
+    setFailed(false);
+    api.signInOptions()
+      .then((o) => { if (alive) setOptions(o); })
+      .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   const entries = options?.entries ?? [];
   // The refusal of this browser's last sign-in through an identity source,
@@ -70,7 +77,14 @@ function SignInMethods({ onLogin }: { onLogin: () => void }) {
   const passwordFolded = options?.password_form === "folded" && !showPassword;
   return (
     <>
+      {failed && (
+        <div role="alert" className="mb-3 flex items-center justify-between gap-2 text-body text-fg-danger">
+          <span>{t("signInOptionsFailed")}</span>
+          <ZButton variant="tertiary" size="sm" onClick={() => setAttempt((n) => n + 1)}>{t("retry")}</ZButton>
+        </div>
+      )}
       {refusal && <p role="alert" className="mb-3 text-body text-fg-danger">{productMessageText(tCommon, refusal)}</p>}
+      {options?.notice && <p role="status" className="mb-3 text-body text-fg-muted">{productMessageText(tCommon, options.notice)}</p>}
       {passwordFolded ? null : <LoginForm onLogin={onLogin} />}
       {entries.length > 0 && (
         <nav aria-label={t("signInWithOthers")} className="mt-4 flex flex-col gap-2">

@@ -39,8 +39,8 @@ const originalPrefetch = apiModule.api.prefetchUpdates;
 const originalBranding = apiModule.api.branding;
 const originalSignInOptions = apiModule.api.signInOptions;
 type Refusal = { code: string; params?: Record<string, unknown>; message: string };
-const options = (local_password: "all" | "local_admin", password_form: "shown" | "folded", entries: { source: string; label: string; url: string }[], refusal?: Refusal) =>
-  ({ local_password, password_form, entries, ...(refusal ? { refusal } : {}) });
+const options = (local_password: "all" | "local_admin", password_form: "shown" | "folded", entries: { source: string; label: string; url: string }[], refusal?: Refusal, notice?: Refusal) =>
+  ({ local_password, password_form, entries, ...(refusal ? { refusal } : {}), ...(notice ? { notice } : {}) });
 const passwordOnly = async () => options("all", "shown", []);
 apiModule.api.signInOptions = passwordOnly;
 const originalFetch = globalThis.fetch;
@@ -222,7 +222,40 @@ test("while the sign-in options load, and when they fail, the password form is a
   render(page());
   assert.ok(await screen.findByLabelText("Password"));
   assert.equal(screen.queryByRole("navigation"), null);
-  assert.equal(screen.queryByRole("alert"), null, "a failed options read is not an error the user can act on");
+});
+
+test("sign-in options that fail to load say so, and a retry lists the entries", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  let calls = 0;
+  apiModule.api.signInOptions = async () => {
+    calls++;
+    if (calls === 1) throw new Error("server unreachable");
+    return options("all", "shown", [acme]);
+  };
+  render(page());
+  const alert = await screen.findByRole("alert");
+  assert.match(alert.textContent ?? "", /The other ways to sign in could not be loaded\./);
+  assert.ok(screen.getByLabelText("Password"), "the password form stays while the options are missing");
+  assert.equal(screen.queryByRole("navigation"), null);
+  // Keyboard: the retry is a button reached by focus and pressed with Enter.
+  const user = userEvent.setup();
+  const retry = within(alert).getByRole("button", { name: "Retry" });
+  retry.focus();
+  await user.keyboard("{Enter}");
+  assert.ok(await screen.findByRole("link", { name: "Acme ID" }));
+  assert.equal(calls, 2);
+  assert.equal(screen.queryByRole("alert"), null, "the error is gone once the options load");
+});
+
+test("a retry that fails again keeps the error and the retry", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  let calls = 0;
+  apiModule.api.signInOptions = async () => { calls++; throw new Error("server unreachable"); };
+  render(page());
+  const user = userEvent.setup();
+  await user.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Retry" }));
+  await waitFor(() => assert.equal(calls, 2));
+  assert.ok(within(await screen.findByRole("alert")).getByRole("button", { name: "Retry" }));
 });
 
 test("the identity sources the server offers are links under the password form", async () => {
@@ -263,10 +296,27 @@ test("when only local administrators use a password, the form is one click away"
 
 test("local administrators keep the password form when no identity source is offered", async () => {
   apiModule.api.prefetchUpdates = async () => {};
-  apiModule.api.signInOptions = async () => options("local_admin", "shown", []);
+  apiModule.api.signInOptions = async () => options("local_admin", "shown", [], undefined,
+    { code: "IDENTITY_SOURCES_UNAVAILABLE", message: "only local administrators can sign in with a password, and no identity source can sign anyone in now" });
   render(page());
   await waitFor(() => assert.ok(screen.getByLabelText("Password")));
   assert.equal(screen.queryByRole("button", { name: "Sign in with a password as a local administrator" }), null);
+  // Everyone else is told why there is no way in for them, as the server says.
+  const notice = await screen.findByRole("status");
+  assert.match(notice.textContent ?? "", /only local administrators can sign in, with a password/);
+  assert.equal(screen.queryByRole("alert"), null, "the notice is not an error");
+});
+
+test("the notice reads in the page's language", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  apiModule.api.signInOptions = async () => options("local_admin", "shown", [], undefined, { code: "IDENTITY_SOURCES_UNAVAILABLE", message: "x" });
+  await i18n.changeLanguage("zh");
+  try {
+    render(page());
+    assert.match((await screen.findByRole("status")).textContent ?? "", /只有本地管理员能用密码登录/);
+  } finally {
+    await i18n.changeLanguage("en");
+  }
 });
 
 test("a refused sign-in shows the refusal the server reads back, with its params", async () => {
