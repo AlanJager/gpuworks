@@ -14,11 +14,20 @@ import (
 // nothing). The console lists them and offers the deletion of both only
 // when deletable_with_deployments says so.
 func deploymentReferenceParams(refs []store.DeploymentReference, allIdle bool) map[string]any {
+	params := deploymentReferenceList(refs)
+	params["deletable_with_deployments"] = allIdle
+	return params
+}
+
+// deploymentReferenceList is the deployments a refusal names, as params
+// deployments [{id, name, state, instances}] and count, for a refusal that
+// offers no deletion together with them (SLURM_CLUSTER_NODES_IN_USE).
+func deploymentReferenceList(refs []store.DeploymentReference) map[string]any {
 	deployments := make([]map[string]any, len(refs))
 	for i, ref := range refs {
 		deployments[i] = map[string]any{"id": ref.ID, "name": ref.Name, "state": string(ref.State), "instances": ref.Instances}
 	}
-	return map[string]any{"deployments": deployments, "count": len(deployments), "deletable_with_deployments": allIdle}
+	return map[string]any{"deployments": deployments, "count": len(deployments)}
 }
 
 // releaseDeletedDeploymentDirs releases the managed directories of

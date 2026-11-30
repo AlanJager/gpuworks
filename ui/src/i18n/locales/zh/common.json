@@ -1108,6 +1108,7 @@
     "SLURM_CLUSTER_SOURCE_TAKEN": "云集群 {{cluster}} 已经有接入条目。",
     "SLURM_CLUSTER_NODES_ONLINE": "不能连同节点一起删除集群：它的 {{count}} 个节点上的 agent 还在线。请先卸载 agent，等节点都离线后再连同节点删除。",
     "SLURM_CLUSTER_NODES_HAVE_INSTANCES": "不能连同节点一起删除集群：它的 {{count}} 个节点上还有实例。请先移除这些部署。",
+    "SLURM_CLUSTER_NODES_IN_USE": "不能连同节点一起删除集群：有 {{count}} 个部署指定了它的节点（包括已停止的）。请先删除这些部署。",
     "SLURM_APPLY_NOT_APPLICABLE": "平台不能代为配置这个集群：{{reason}}",
     "SLURM_APPLY_MANAGER_UNKNOWN": "云平台没有告知哪台实例是集群的 Slurm 管控节点，平台无处执行配置。请在 Slurm 管控节点上手动执行接入命令。",
     "SLURM_APPLY_PERMISSION_MISSING": "云账号的密钥无权调用 {{permission}}。请在该密钥的 RAM 策略里放行后重试，或在 Slurm 管控节点上手动执行接入命令。",

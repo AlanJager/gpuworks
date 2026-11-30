@@ -1108,6 +1108,7 @@
     "SLURM_CLUSTER_SOURCE_TAKEN": "An entry for the cloud cluster {{cluster}} already exists.",
     "SLURM_CLUSTER_NODES_ONLINE": "Deleting the cluster together with its nodes was refused: {{count}} of its nodes still have an agent connected. Uninstall the agents first; once they are offline the cluster can be deleted with its nodes.",
     "SLURM_CLUSTER_NODES_HAVE_INSTANCES": "Deleting the cluster together with its nodes was refused: {{count}} of its nodes still run instances. Remove those deployments first.",
+    "SLURM_CLUSTER_NODES_IN_USE": "Deleting the cluster together with its nodes was refused: {{count}} deployments name its nodes, stopped ones included. Delete those deployments first.",
     "SLURM_APPLY_NOT_APPLICABLE": "The platform cannot set this cluster up itself: {{reason}}",
     "SLURM_APPLY_MANAGER_UNKNOWN": "The cloud did not say which instance is the cluster's Slurm manager node, so the platform has nowhere to run the setup. Run the setup command on the Slurm manager node by hand.",
     "SLURM_APPLY_PERMISSION_MISSING": "The cloud account's key may not call {{permission}}. Allow it in the key's RAM policy and try again, or run the setup command on the Slurm manager node by hand.",

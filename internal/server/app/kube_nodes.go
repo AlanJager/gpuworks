@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -32,17 +33,31 @@ const (
 func (a *App) clusterNodeLoop(ctx context.Context) {
 	t := time.NewTicker(kubeNodeSweepInterval)
 	defer t.Stop()
-	strikes := map[string]bool{}
+	strikes, kept := map[string]bool{}, map[string]bool{}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			cutoff := time.Now().UTC().Add(-kubeNodeGoneAfter)
-			sweepGoneKubeNodes(ctx, a.log, a.store, a.hub.CallNode, a.hub.Kick, cutoff, strikes)
+			sweepGoneKubeNodes(ctx, a.log, a.store, a.hub.CallNode, a.hub.Kick, cutoff, strikes, kept)
 			a.slurmSweep.Sweep(ctx, cutoff)
 		}
 	}
+}
+
+// keptByDeployments is the names of the deployments a refused node deletion
+// names, when err is that refusal.
+func keptByDeployments(err error) ([]string, bool) {
+	var refused *store.NodeReferenceError
+	if !errors.As(err, &refused) {
+		return nil, false
+	}
+	names := make([]string, len(refused.Deployments))
+	for i, dep := range refused.Deployments {
+		names[i] = fmt.Sprintf("%s (#%d)", dep.Name, dep.ID)
+	}
+	return names, true
 }
 
 // nodeCaller is the hub's RPC to a node's agent.
@@ -51,8 +66,9 @@ type nodeCaller func(ctx context.Context, uuid, method string, params any) (json
 // sweepGoneKubeNodes removes a node only when two sweeps in a row find it
 // gone: one answer can catch an agent pod between the deletion and the
 // re-creation of a rolling update. strikes holds the nodes the last sweep
-// found gone.
-func sweepGoneKubeNodes(ctx context.Context, log *slog.Logger, st *store.Store, call nodeCaller, kick func(string), cutoff time.Time, strikes map[string]bool) {
+// found gone, and kept the gone nodes deployments keep, so that each is logged
+// once while it stays so.
+func sweepGoneKubeNodes(ctx context.Context, log *slog.Logger, st *store.Store, call nodeCaller, kick func(string), cutoff time.Time, strikes, kept map[string]bool) {
 	nodes, err := st.OfflineKubeNodes(cutoff)
 	if err != nil {
 		log.Warn("kubernetes node sweep failed", "err", err)
@@ -60,9 +76,11 @@ func sweepGoneKubeNodes(ctx context.Context, log *slog.Logger, st *store.Store, 
 	}
 	found := map[string]bool{}
 	defer func() {
-		for uuid := range strikes {
-			if !found[uuid] {
-				delete(strikes, uuid)
+		for _, marks := range []map[string]bool{strikes, kept} {
+			for uuid := range marks {
+				if !found[uuid] {
+					delete(marks, uuid)
+				}
 			}
 		}
 	}()
@@ -98,7 +116,12 @@ func sweepGoneKubeNodes(ctx context.Context, log *slog.Logger, st *store.Store, 
 		if err := st.DeleteNode(node.UUID); err != nil {
 			// A deployment that names the node keeps it, as its instances
 			// do: the operator decides what becomes of that deployment.
-			if !errors.Is(err, store.ErrReferenced) {
+			if names, ok := keptByDeployments(err); ok {
+				if !kept[node.UUID] {
+					kept[node.UUID] = true
+					log.Info("kept a node that left its Kubernetes cluster: deployments name it", "node", node.UUID, "kube_node", node.KubeNodeName, "deployments", names)
+				}
+			} else {
 				log.Warn("removing a node that left its Kubernetes cluster failed", "node", node.UUID, "err", err)
 			}
 			continue
