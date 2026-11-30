@@ -171,3 +171,22 @@ test("an operator's order is worded with its scope and names the user who gave i
     for (const code of ["REPLICAS_CHANGED", "SLEEP_ORDERED", "WAKE_ORDERED"]) assert.ok(events[code], `${lang} has text for ${code}`);
   }
 });
+
+// The server stored a deployment's priority switch off because its launch
+// never ran with it: the timeline says why, in the reader's language, from
+// the reason code and its params the event carries.
+test("a priority switch the server turned off names the reason on the timeline", async () => {
+  const bundle = (lang: string, ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lang}/${ns}.json`, import.meta.url), "utf8"));
+  for (const lang of ["en", "zh"] as const) {
+    const i18n = createInstance();
+    await i18n.init({ lng: lang, resources: { [lang]: { deployments: bundle(lang, "deployments"), common: bundle(lang, "common") } }, interpolation: { escapeValue: false } });
+    const text = instanceEventText(i18n.getFixedT(lang, "deployments") as never, i18n.getFixedT(lang, "common") as never, {
+      kind: "lifecycle",
+      code: "DEPLOYMENT_PRIORITY_SCHEDULING_OFF",
+      params: { reason: "PRIORITY_SCHEDULING_TARGET_UNVERIFIED", reason_params: { vendor: "Ascend" } },
+      created_at: "2026-12-01T00:00:00Z",
+    });
+    const reason = i18n.getFixedT(lang, "common")("apiError.PRIORITY_SCHEDULING_TARGET_UNVERIFIED", { vendor: "Ascend" });
+    assert.ok(text.includes(reason) && reason.includes("Ascend"), `${lang}: ${text}`);
+  }
+});

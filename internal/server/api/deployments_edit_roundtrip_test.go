@@ -11,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -74,7 +75,8 @@ func TestCreateNamingANodeJudgesPrioritySchedulingByTheNodesVendor(t *testing.T)
 // draft, sent back unchanged with its placement null, changes nothing and is
 // not refused - also when the deployment was stored with a priority switch
 // its launch never ran with (a deployment an earlier create stored on for
-// Ascend). The draft states the switch it runs with, which the edit takes.
+// Ascend): startup stores that switch off (GWKS-596 P-6), so the stored
+// switch, the draft's and the one the launch runs with are one value.
 func TestSleepingDeploymentDraftRoundTripsUnchanged(t *testing.T) {
 	for _, storedOn := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stored priority %v", storedOn), func(t *testing.T) {
@@ -82,6 +84,9 @@ func TestSleepingDeploymentDraftRoundTripsUnchanged(t *testing.T) {
 			if storedOn {
 				if err := st.DB().Model(&store.Deployment{}).Where("id = ?", id).Update("priority_scheduling", true).Error; err != nil {
 					t.Fatal(err)
+				}
+				if off, skipped, err := deployment.TurnOffUnrunPriorityScheduling(st); err != nil || off != 1 || len(skipped) != 0 {
+					t.Fatalf("startup turned off %d deployment(s), err=%v; want the one stored on", off, err)
 				}
 			}
 			draft, raw := getDraft(t, h, id)
@@ -115,7 +120,7 @@ func TestSleepingDeploymentDraftRoundTripsUnchanged(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if after.PriorityScheduling != storedOn || after.DesiredSleep != 1 {
+			if after.PriorityScheduling || after.DesiredSleep != 1 {
 				t.Fatalf("an unchanged edit moved priority=%v sleep=%d", after.PriorityScheduling, after.DesiredSleep)
 			}
 			if slices.Contains(deploymentEventCodes(t, st, id), store.EventDeploymentEdited) {
@@ -132,6 +137,27 @@ func TestSleepingDeploymentDraftRoundTripsUnchanged(t *testing.T) {
 				t.Fatalf("start_timeout_sec = %d, want 900", after.StartTimeoutSec)
 			}
 		})
+	}
+}
+
+// An edit that states the switch off stores it off, also on a row still
+// stored on where the launch leaves it out: no stored value is kept in place
+// of what the edit says (GWKS-571's "read back true after setting false").
+func TestEditStoresThePrioritySwitchItStates(t *testing.T) {
+	h, st, id := ascendSleepingFixture(t, "priority_stated")
+	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", id).Update("priority_scheduling", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	draft, _ := getDraft(t, h, id)
+	edited := draft.Deployment
+	off := false
+	edited.PriorityScheduling = &off
+	status, answer := putEdit(t, h, id, map[string]any{"deployment": edited, "base_revision": draft.Revision, "apply": "none"}, false)
+	if status != http.StatusOK {
+		t.Fatalf("edit = %d %s", status, answer)
+	}
+	if after, err := st.GetDeployment(id); err != nil || after.PriorityScheduling {
+		t.Fatalf("priority after an edit stating it off = %v err=%v", after.PriorityScheduling, err)
 	}
 }
 
