@@ -28,6 +28,10 @@ type providerKindsDTO struct {
 	Items      []provider.KindInfo   `json:"items"`
 	Total      int                   `json:"total"`
 	Categories []providerCategoryDTO `json:"categories"`
+	// States are the values GET /providers's state filter takes, in the order
+	// the platforms page offers them: an account's own, then a cluster
+	// entry's (providerListStates).
+	States []string `json:"states"`
 }
 
 type providerCategoryDTO struct {
@@ -45,7 +49,7 @@ func (a *apiHandlers) providerKinds(w http.ResponseWriter, r *http.Request) {
 	if a.d.Providers != nil {
 		kinds = a.d.Providers.AvailableKinds()
 	}
-	writeJSON(w, http.StatusOK, providerKindsDTO{Items: kinds, Total: len(kinds), Categories: providerCategories(kinds)})
+	writeJSON(w, http.StatusOK, providerKindsDTO{Items: kinds, Total: len(kinds), Categories: providerCategories(kinds), States: providerListStates()})
 }
 
 // providerCategories are the platform types in provider.Categories order,

@@ -2,8 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/provider"
 )
 
 // GET /providers with a state names the entries connected on their own that
@@ -51,6 +55,21 @@ func TestProviderListNamesTheStandaloneEntriesItsStateKeeps(t *testing.T) {
 	}
 	if got, want := "["+strings.Join(own, ",")+"]", standalone("/api/v1/providers?state=stalled"); got != want {
 		t.Fatalf("entry lists keep %s, /providers names %s", got, want)
+	}
+}
+
+// The platforms page offers the states the list's filter takes, from the
+// server: an account's own, then a cluster entry's.
+func TestProviderKindsSendTheListStates(t *testing.T) {
+	h := apiHandlers{d: Deps{Providers: provider.NewService(nil, nil)}}
+	rec := httptest.NewRecorder()
+	h.providerKinds(rec, httptest.NewRequest(http.MethodGet, "/api/v1/providers/kinds", nil))
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(body["states"]), `["valid","invalid","active","pending","stalled","revoked"]`; got != want {
+		t.Fatalf("states = %s, want %s", got, want)
 	}
 }
 

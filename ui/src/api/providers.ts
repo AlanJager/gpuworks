@@ -92,6 +92,8 @@ export interface ProviderCategoryInfo {
 /** GET /providers/kinds: the kinds an account can be added for, and the platform types to offer them under. */
 export interface ProviderKindList extends List<ProviderKindInfo> {
   categories: ProviderCategoryInfo[];
+  /** The values GET /providers's state filter takes, in the order to offer them. */
+  states?: string[];
 }
 
 /** GET /providers: the accounts; with a state filter, the UUIDs of the clusters connected on their own it keeps. */

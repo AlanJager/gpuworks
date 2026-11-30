@@ -49,8 +49,6 @@ import {
 } from "./platforms/platformRows";
 
 const PROVIDER_STATES: Record<string, "success" | "danger"> = { valid: "success", invalid: "danger" };
-// The states the platform list's ?state= takes (GET /providers): an account's own, then a cluster entry's.
-const PLATFORM_STATES = ["valid", "invalid", "active", "pending", "stalled", "revoked"];
 
 // One list for everything that hands machines over: the accounts of cloud
 // vendors, each row carrying the category and resources the server derives
@@ -95,6 +93,7 @@ export default function CloudProvidersPage() {
   const [instanceRefreshVersion, setInstanceRefreshVersion] = useState(0);
   const [kindInfos, setKindInfos] = useState<ProviderKindInfo[]>([]);
   const [categories, setCategories] = useState<ProviderCategoryInfo[]>([]);
+  const [listStates, setListStates] = useState<string[]>([]);
   const [testJob, setTestJob] = useState<{ run: ProviderTestRun } | null>(null);
   // The platform types a cluster connected on its own is added as, as the server offers them.
   const clusterCategory = clusterCategoryOf(categories, "kubernetes");
@@ -103,8 +102,8 @@ export default function CloudProvidersPage() {
   useEffect(() => {
     api
       .providerKinds()
-      .then((infos) => { setKindInfos(infos.items); setCategories(infos.categories ?? []); })
-      .catch(() => { setKindInfos([]); setCategories([]); });
+      .then((infos) => { setKindInfos(infos.items); setCategories(infos.categories ?? []); setListStates(infos.states ?? []); })
+      .catch(() => { setKindInfos([]); setCategories([]); setListStates([]); });
   }, []);
   const kindInfoOf = (kind: string) => kindInfos.find((info) => info.kind === kind);
   // An account is synced when its kind lists instances; a kind the server does not say otherwise of can be.
@@ -184,9 +183,9 @@ export default function CloudProvidersPage() {
   const kindsPresent = present(rows.map(rowKind), []);
   const categoriesPresent = present(rows.map(rowCategory), openedCategories);
   const resourcesPresent = present(rows.flatMap((row) => rowResources(row).map((resource) => resource.type)), openedResources);
-  // The status choices are every state GET /providers filters by, once there is a platform: the server filters the
-  // rows, so the choices cannot be read off the rows it returned without shrinking to the chosen one.
-  const statesPresent = rows.length || openedStates.length ? present(PLATFORM_STATES, openedStates) : [];
+  // The status choices are the states GET /providers filters by, as the server lists them, once there is a platform:
+  // the server filters the rows, so the choices cannot be read off the rows it returned.
+  const statesPresent = rows.length || openedStates.length ? present(listStates, openedStates) : [];
   const deleteProvider = async (provider: CloudProvider) => {
     try {
       await api.deleteProvider(provider.id);

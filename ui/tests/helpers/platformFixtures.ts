@@ -48,8 +48,11 @@ export function kindCategories(kinds: ProviderKindInfo[]): ProviderCategoryInfo[
 }
 
 /** GET /api/v1/providers/kinds: the kinds, and the platform types to offer them under. */
+/** The states GET /api/v1/providers's state filter takes, as /providers/kinds sends them (providerListStates). */
+export const LIST_STATES = ["valid", "invalid", "active", "pending", "stalled", "revoked"];
+
 export function kindList(kinds: ProviderKindInfo[], categories = kindCategories(kinds)): ProviderKindList {
-  return { ...list(kinds), categories };
+  return { ...list(kinds), categories, states: LIST_STATES };
 }
 
 /**
