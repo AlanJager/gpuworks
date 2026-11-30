@@ -40,6 +40,15 @@ type ExtensionDeps struct {
 	// own routes are served under any limit, so its page can lift it.
 	Platform      PlatformLimiter
 	PlatformOwner string
+	// SignIns are the sign-in entries the extensions offer
+	// (sign_in.go), and Accounts redeems their tickets; without them the
+	// sign-in page has the password form only.
+	SignIns  []SignInOption
+	Accounts SignInRedeemer
+	// Finish, when set, receives the router's SignInFinisher once the router
+	// is built, for app.Host to hand the modules (CompleteSignIn,
+	// RefuseSignIn).
+	Finish *SignInFinisher
 }
 
 // Extension is a set of management routes a separately built server mounts.
@@ -175,7 +184,11 @@ type extensionMounter struct {
 // after every core route, and keeps their menu entries for the manifest.
 func (a *apiHandlers) mountExtensions(r chi.Router) {
 	ext := a.d.Extensions
+	if ext.Finish != nil {
+		*ext.Finish = signInFinisher(a)
+	}
 	if len(ext.Extensions) == 0 {
+		a.checkSignIns()
 		return
 	}
 	m := &extensionMounter{a: a, r: r, seen: map[string]bool{}}
@@ -198,6 +211,7 @@ func (a *apiHandlers) mountExtensions(r chi.Router) {
 		}
 	}
 	m.name = "" // a Mounter kept past Routes mounts nothing
+	a.checkSignIns()
 }
 
 func (m *extensionMounter) Handle(spec RouteSpec, h http.Handler) {
