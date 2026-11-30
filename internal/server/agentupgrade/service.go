@@ -34,6 +34,12 @@ type Service struct {
 	// holds is, per attempt, the gateway preferences its drain took
 	// (drain.go, drain_holds.go).
 	holds drainHolds
+	// dispatches carry the claimed attempts, each on its own goroutine
+	// (dispatch.go).
+	dispatches dispatches
+	// sharing is the last read of which deployments the queued and in-flight
+	// nodes serve (slots.go).
+	sharing sharingCache
 }
 
 func New(st *store.Store, cfg Config) (*Service, error) {
@@ -55,6 +61,9 @@ func New(st *store.Store, cfg Config) (*Service, error) {
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = time.Second
 	}
+	if cfg.Slots <= 0 {
+		cfg.Slots = DefaultSlots
+	}
 	if cfg.UnconfirmedHold <= 0 {
 		cfg.UnconfirmedHold = 5 * time.Minute
 	}
@@ -74,6 +83,7 @@ func New(st *store.Store, cfg Config) (*Service, error) {
 		return nil, err
 	}
 	svc := &Service{st: st, cfg: cfg, wake: make(chan struct{}, 1), events: make(chan Observation, 256)}
+	svc.dispatches.log = func(err error) { cfg.Logger.Error("agent upgrade dispatch failed", "err", err) }
 	if err := svc.recoverArtifacts(); err != nil {
 		return nil, err
 	}
@@ -87,22 +97,15 @@ func (s *Service) notify() {
 	}
 }
 
+// blocker is what refuses a new batch now: another batch's queue
+// (store.CreateAgentUpgrade), nil when nothing does. Attempts in flight do
+// not: the new batch's nodes wait in its queue for a slot.
 func (s *Service) blocker() (*Blocker, error) {
-	item, err := s.st.AgentUpgradeBlocker(s.heldSince())
-	if err != nil {
-		return nil, err
-	}
-	if item != nil {
-		return &Blocker{RunID: item.RunID, NodeUUID: item.NodeUUID, Name: item.Name, Reason: item.Phase}, nil
-	}
 	queued, err := s.st.AgentUpgradeQueuedBlocker()
-	if err != nil {
+	if err != nil || queued == nil {
 		return nil, err
 	}
-	if queued != nil {
-		return &Blocker{RunID: queued.RunID, NodeUUID: queued.NodeUUID, Name: queued.Name, Reason: "active_run"}, nil
-	}
-	return nil, nil
+	return &Blocker{RunID: queued.RunID, NodeUUID: queued.NodeUUID, Name: queued.Name, Reason: "active_run"}, nil
 }
 
 func (s *Service) Preview(ctx context.Context, uuids []string) (Preview, error) {
@@ -230,7 +233,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (RunView, error
 		}
 		items = append(items, item)
 	}
-	saved, err := s.st.CreateAgentUpgrade(run, items, s.now(), s.heldSince())
+	saved, err := s.st.CreateAgentUpgrade(run, items, s.now())
 	if errors.Is(err, store.ErrAgentUpgradeRequestChanged) {
 		return RunView{}, &Error{Code: "AGENT_UPGRADE_REQUEST_CHANGED", Detail: err.Error()}
 	}
@@ -252,19 +255,29 @@ func (s *Service) UpgradeNode(ctx context.Context, uuid, actor string) (RunView,
 	return s.Create(ctx, CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: fmt.Sprintf("single-%s-%d", uuid, s.now().UnixNano()), RequestedBy: actor})
 }
 
-// serverUpgradeBlocker is what a server upgrade has to wait for: an attempt
-// that holds the slot (in flight, or unconfirmed within the hold; both end by
-// themselves within a bounded time), or a queue that will still be dispatched.
-// A queue whose batch is paused, interrupted or stopped is not waited for: it
-// dispatches nothing until an administrator continues it, and the upgrade
-// would otherwise wait on a decision nobody was asked to make.
+// serverUpgradeBlocker is what a server upgrade has to wait for: the
+// attempts that hold slots (in flight, or unconfirmed within the hold; both
+// end by themselves within a bounded time), or a queue that will still be
+// dispatched. A queue whose batch is paused, interrupted or stopped is not
+// waited for: it dispatches nothing until an administrator continues it, and
+// the upgrade would otherwise wait on a decision nobody was asked to make.
 func (s *Service) serverUpgradeBlocker() (*Blocker, error) {
-	item, err := s.st.AgentUpgradeBlocker(s.heldSince())
+	holders, err := s.st.AgentUpgradeSlotHolders(s.heldSince())
 	if err != nil {
 		return nil, err
 	}
-	if item != nil {
-		// In flight it holds the slot until its deadline and then, if still
+	// More nodes of a live batch are waiting: the server waits for the
+	// batch, not just for the attempts' minutes.
+	queue, err := s.liveQueue()
+	if err != nil || queue != nil || len(holders) == 0 {
+		return queue, err
+	}
+	// The wait is the longest hold: the attempt named is the one that ends
+	// last.
+	var held *Blocker
+	var longest time.Time
+	for _, item := range holders {
+		// In flight it holds its slot until its deadline and then, if still
 		// unconfirmed, for the hold; unconfirmed, for what is left of the hold.
 		until := s.now().Add(s.cfg.TransferTimeout + s.cfg.ConfirmTimeout + s.cfg.UnconfirmedHold)
 		if item.Phase == "unconfirmed" && item.FinishedAt != nil {
@@ -272,20 +285,14 @@ func (s *Service) serverUpgradeBlocker() (*Blocker, error) {
 		} else if item.DeadlineAt != nil {
 			until = item.DeadlineAt.Add(s.cfg.UnconfirmedHold)
 		}
-		minutes := int((until.Sub(s.now()) + time.Minute - 1) / time.Minute)
-		held := &Blocker{RunID: item.RunID, NodeUUID: item.NodeUUID, Name: item.Name, Reason: item.Phase, WaitMinutes: max(minutes, 1)}
-		// More nodes of a live batch are waiting behind this attempt: the
-		// server waits for the batch, not just for these minutes.
-		queue, err := s.liveQueue()
-		if err != nil {
-			return nil, err
+		if held == nil || until.After(longest) {
+			longest = until
+			held = &Blocker{RunID: item.RunID, NodeUUID: item.NodeUUID, Name: item.Name, Reason: item.Phase}
 		}
-		if queue != nil {
-			return queue, nil
-		}
-		return held, nil
 	}
-	return s.liveQueue()
+	minutes := int((longest.Sub(s.now()) + time.Minute - 1) / time.Minute)
+	held.WaitMinutes = max(minutes, 1)
+	return held, nil
 }
 
 // liveQueue is the first batch that will still dispatch nodes (not paused,
@@ -299,19 +306,11 @@ func (s *Service) liveQueue() (*Blocker, error) {
 	if err != nil {
 		return nil, err
 	}
-	live := map[uint]bool{}
-	for _, r := range runs {
-		live[r.ID] = r.PauseReason == "" && r.InterruptedReason == "" && r.StopRequestedAt == nil
-	}
 	var first *store.AgentUpgradeItem
 	queued := 0
-	for index := range pending {
-		i := &pending[index]
-		if i.Phase != "queued" || !live[i.RunID] {
-			continue
-		}
+	for _, i := range dispatchable(pending, runs) {
 		if first == nil {
-			first = i
+			first = &i
 		}
 		if i.RunID == first.RunID {
 			queued++

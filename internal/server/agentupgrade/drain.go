@@ -42,7 +42,8 @@ const ReasonDrainIncomplete = "drain_incomplete"
 // sibling that falls asleep or goes offline mid-wait only stops the wait for
 // that deployment.
 //
-// The wait is bounded (DrainTimeout): past the bound the upgrade goes ahead
+// Each drain runs on the goroutine that carries its attempt (dispatch.go), so
+// the nodes in flight drain at the same time. The wait is bounded (DrainTimeout): past the bound the upgrade goes ahead
 // and the attempt says so (ReasonDrainIncomplete). The preference stays on
 // through the dispatch, while the binary transfers and the agent restarts,
 // and ends when the attempt leaves its active phases or its dispatch fails.
@@ -76,18 +77,12 @@ func (s *Service) planDrain(node *store.Node) (drainSet, error) {
 	return set, nil
 }
 
-// drain claims the attempt into the draining stage, prefers other replicas
-// over the node's instances and waits for what runs on them. It reports
-// whether the attempt may be dispatched; when it may not, the attempt has
-// already been moved to where it belongs (queued, cancelled) or was never
-// claimed.
+// drain waits, for an attempt claimed into the draining stage whose
+// preferences are held (start), for what runs on the node. It reports whether
+// the attempt may be dispatched; when it may not, the attempt has already
+// been moved to where it belongs (cancelled) or is left in the stage for the
+// next pass to requeue.
 func (s *Service) drain(ctx context.Context, item *store.AgentUpgradeItem, set drainSet) (bool, error) {
-	claimed, err := s.st.ClaimAgentUpgradeDrain(item.ID, s.now(), s.heldSince())
-	if err != nil || !claimed {
-		return false, err
-	}
-	s.notify()
-	s.holds.take(item.ID, s.cfg.Gateway, set)
 	cut, err := s.waitDrain(ctx, item.ID, item.RunID, set)
 	if err != nil {
 		// A server that is stopping leaves the stage for startup recovery to
@@ -145,10 +140,10 @@ func (s *Service) waitDrain(ctx context.Context, itemID, runID uint, set drainSe
 }
 
 // requeueAbandonedDrains returns an attempt found in the draining stage with no
-// drain held here to the queue. The drain runs inside one pass, so anything
-// still in that stage when the next pass starts dispatched nothing; leaving it
-// there would hold the platform's slot — and the batch's next node, a new batch
-// and a server upgrade — until the server restarted.
+// drain held here to the queue. A drain holds its preferences from its claim
+// until it dispatches or gives up, so anything in that stage without them
+// dispatched nothing; leaving it there would hold its slot — and the nodes it
+// conflicts with, and a server upgrade — until the server restarted.
 func (s *Service) requeueAbandonedDrains(items []store.AgentUpgradeItem) error {
 	for index := range items {
 		i := &items[index]

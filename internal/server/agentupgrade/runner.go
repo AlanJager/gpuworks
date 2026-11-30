@@ -2,8 +2,6 @@ package agentupgrade
 
 import (
 	"context"
-	"errors"
-	"slices"
 	"sort"
 	"time"
 
@@ -27,6 +25,9 @@ func (s *Service) Run(ctx context.Context) {
 		return
 	}
 	defer s.running.Store(false)
+	// The attempts it started are carried on their own goroutines; they
+	// stop with ctx, and Run returns after them.
+	defer func() { _ = s.dispatches.wait() }()
 	ticker := time.NewTicker(s.cfg.PollInterval)
 	defer ticker.Stop()
 	for {
@@ -53,11 +54,10 @@ func (s *Service) reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// A drain lives inside one pass: end the gateway preferences of attempts
-	// that are no longer active, and return an attempt found in the draining
-	// stage with no drain held here to the queue — it dispatched nothing, and
-	// leaving it there would hold the platform's slot until the server
-	// restarted.
+	// End the gateway preferences of attempts that are no longer active, and
+	// return an attempt found in the draining stage with no drain held here to
+	// the queue — it dispatched nothing, and leaving it there would hold its
+	// slot until the server restarted.
 	active, pending := make(map[uint]bool, len(items)), make(map[uint]bool, len(items))
 	for _, i := range items {
 		pending[i.ID] = true
@@ -116,143 +116,7 @@ drained:
 			return err
 		}
 	}
-	if b, err := s.st.AgentUpgradeBlocker(s.heldSince()); err != nil || b != nil {
-		return err
-	}
-	runs, err := s.st.AgentUpgradeRuns()
-	if err != nil {
-		return err
-	}
-	byID := map[uint]store.AgentUpgradeRun{}
-	for _, r := range runs {
-		byID[r.ID] = r
-	}
-	for _, i := range items {
-		if i.Phase != "queued" {
-			continue
-		}
-		r := byID[i.RunID]
-		if r.PauseReason != "" || r.InterruptedReason != "" || r.StopRequestedAt != nil {
-			continue
-		}
-		return s.execute(ctx, r, i)
-	}
-	return nil
-}
-
-func (s *Service) execute(ctx context.Context, run store.AgentUpgradeRun, item store.AgentUpgradeItem) error {
-	conn, online := s.cfg.Transport.AgentUpgradeConnection(item.NodeUUID)
-	now := s.now()
-	skip := func(reason, detail string) error {
-		_, err := s.st.UpdateAgentUpgradeItem(item.ID, []string{"queued"}, map[string]any{"phase": "skipped", "reason": reason, "error": detail, "finished_at": now})
-		s.notify()
-		return err
-	}
-	if !online || conn.SessionID == "" {
-		return skip("offline", "node went offline before dispatch")
-	}
-	if conn.Version == run.TargetVersion {
-		return skip("already_current", "the agent already matches the target")
-	}
-	if item.Transport == "push" && !slices.Contains(conn.Caps, proto.CapUpgradePush) {
-		return skip("capabilities_changed", "agent capabilities changed; preview again")
-	}
-	node, err := s.st.NodeByUUID(item.NodeUUID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return skip("node_deleted", "node was deleted before dispatch")
-		}
-		return err
-	}
-	if proto.AgentBinaryName(node.OS, node.Arch) != item.ArtifactName {
-		return skip("platform_changed", "the agent platform changed; preview again")
-	}
-	if node.KubeClusterID != 0 && !slices.Contains(conn.Caps, proto.CapKubeBinaryUpgrade) {
-		return skip("kubernetes", "the agent could not start from the node's state directory and runs its image's own binary, which an upgrade cannot replace")
-	}
-	if item.Transport == "pull" && node.ConnectMode == "server_dial" {
-		return skip("legacy_unverified", "this older server-dial agent cannot prove a download address")
-	}
-	// The upgrade restarts the agent under whatever serves on the node: when
-	// its deployments are served elsewhere, let those requests finish first,
-	// routed there meanwhile (drain.go). What to wait for is read before the
-	// claim, so a failed read leaves the attempt queued.
-	set, err := s.planDrain(node)
-	if err != nil {
-		return err
-	}
-	if s.holds.requeues(item.ID) >= maxDrainRequeues {
-		// The node reconnected under every drain so far: waiting again would
-		// hold the platform's slot without ever upgrading it, so this
-		// dispatch does not wait.
-		set = nil
-	}
-	if len(set) > 0 {
-		ok, err := s.drain(ctx, &item, set)
-		if err != nil || !ok {
-			return err
-		}
-		// A node that reconnected, or went, while it drained is judged again
-		// from the queue, with the checks above, on its new session.
-		baseline := conn.SessionID
-		if conn, online = s.cfg.Transport.AgentUpgradeConnection(item.NodeUUID); !online || conn.SessionID != baseline {
-			return s.requeueDrain(item)
-		}
-		now = s.now()
-		if ok, err := s.dispatchDrained(&item, conn.SessionID, now, now.Add(s.cfg.TransferTimeout+s.cfg.ConfirmTimeout)); err != nil || !ok {
-			return err
-		}
-	} else {
-		deadline := now.Add(s.cfg.TransferTimeout + s.cfg.ConfirmTimeout)
-		claimed, err := s.st.ClaimAgentUpgrade(item.ID, conn.SessionID, now, deadline, s.heldSince())
-		if err != nil || !claimed {
-			return err
-		}
-		item.BaselineSessionID, item.StartedAt, item.DeadlineAt, item.Phase = conn.SessionID, &now, &deadline, "transferring"
-	}
-	m, err := s.loadManifest(run.ID)
-	if err != nil {
-		return s.artifactFailure(item, err)
-	}
-	a, ok := m[item.ArtifactName]
-	if !ok {
-		return s.artifactFailure(item, errors.New("the fixed artifact is missing from the manifest"))
-	}
-	binary, err := s.readArtifact(a)
-	if err != nil {
-		return s.artifactFailure(item, err)
-	}
-	transferCtx, cancel := context.WithTimeout(ctx, s.cfg.TransferTimeout)
-	defer cancel()
-	if item.Transport == "push" {
-		err = s.cfg.Transport.PushAgentUpgrade(transferCtx, item.NodeUUID, conn.SessionID, a.Name, binary)
-	} else {
-		err = s.cfg.Transport.RequestAgentUpgrade(transferCtx, item.NodeUUID, conn.SessionID)
-	}
-	if ctx.Err() != nil {
-		s.holds.release(item.ID)
-		_, saveErr := s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "observing_recovery", "reason": "server_stopped", "error": "server stopped while the upgrade outcome was pending"})
-		return saveErr
-	}
-	if err != nil {
-		var rejected *RejectedError
-		if errors.As(err, &rejected) && !rejected.Busy {
-			return s.finish(item, "failed", "agent_rejected", err.Error())
-		}
-		// The transfer failed: the agent most likely did not restart, and the
-		// node's instances serve on, so they are preferred again at once
-		// rather than for as long as the outcome stays open.
-		s.holds.release(item.ID)
-		_, saveErr := s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "observing_recovery", "reason": "transport_uncertain", "error": err.Error()})
-		s.notify()
-		return saveErr
-	}
-	if item.Transport == "push" {
-		confirmDeadline := s.now().Add(s.cfg.ConfirmTimeout)
-		_, err = s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "waiting_registration", "deadline_at": confirmDeadline})
-	}
-	s.notify()
-	return err
+	return s.dispatch(ctx, items)
 }
 
 func (s *Service) artifactFailure(i store.AgentUpgradeItem, err error) error {
@@ -273,9 +137,9 @@ func (s *Service) finish(i store.AgentUpgradeItem, phase, reason, detail string)
 // how this one node ended concerns only that node, and the platform settles
 // it by itself when the node is seen again (observeConnection,
 // backOnOldVersion, observeEvent) or is removed (settleRemovedNodes). The
-// attempt holds the slot for UnconfirmedHold (heldSince), after which
-// reconcile dispatches the batch's next node; nothing waits for an
-// administrator.
+// attempt holds its own slot for UnconfirmedHold (heldSince) — and with it
+// the nodes it serves a deployment with — while the other slots go on;
+// nothing waits for an administrator.
 func (s *Service) unconfirmed(i store.AgentUpgradeItem, reason, detail string) error {
 	if err := s.finish(i, "unconfirmed", reason, detail); err != nil {
 		return err
@@ -436,7 +300,7 @@ func (s *Service) settleRemovedNodes(items []store.AgentUpgradeItem) error {
 // node was removed from the platform.
 const ReasonNodeRemoved = "node_removed"
 
-// heldSince is the time from which an unconfirmed attempt still holds the
+// heldSince is the time from which an unconfirmed attempt still holds its
 // slot (store.upgradeOutstanding): one that missed its deadline longer than
 // UnconfirmedHold ago no longer does. By the deadline the agent has settled
 // the upgrade itself: a new binary that does not register within its own

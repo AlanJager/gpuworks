@@ -1,4 +1,5 @@
-// Package agentupgrade owns durable, serial Agent upgrade requests.
+// Package agentupgrade owns durable Agent upgrade requests, a bounded number
+// of nodes in flight at once (slots.go).
 package agentupgrade
 
 import (

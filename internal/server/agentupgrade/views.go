@@ -43,7 +43,8 @@ func (s *Service) view(run store.AgentUpgradeRun) (RunView, error) {
 		return RunView{}, err
 	}
 	v := runView(run, items)
-	v.BlockedByItem, err = s.blocker()
+	holders, err := s.st.AgentUpgradeSlotHolders(s.heldSince())
+	v.Slots = s.slotsView(holders)
 	return v, err
 }
 func runView(run store.AgentUpgradeRun, items []store.AgentUpgradeItem) RunView {
@@ -106,12 +107,13 @@ func (s *Service) List(ctx context.Context, page, size int) (RunPage, error) {
 	if err != nil {
 		return out, err
 	}
+	slots := s.slotsView(s.holders(all))
 	for _, r := range runs[start:end] {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
 		v := runView(r, byRun[r.ID])
-		v.BlockedByItem = out.BlockedByItem
+		v.Slots = slots
 		out.Items = append(out.Items, v)
 	}
 	return out, nil
@@ -140,11 +142,38 @@ func (s *Service) Items(ctx context.Context, id uint, page, size int, state stri
 	}
 	page, size, start, end := pageBounds(page, size, len(selected))
 	out := ItemPage{Items: []ItemView{}, Total: int64(len(selected)), Page: page, PageSize: size}
+	waits, err := s.queueWaits(selected[start:end])
+	if err != nil {
+		return out, err
+	}
 	for _, i := range selected[start:end] {
-		out.Items = append(out.Items, ItemView{Record: i, CurrentVersion: versions[i.NodeUUID]})
+		out.Items = append(out.Items, ItemView{Record: i, CurrentVersion: versions[i.NodeUUID], Wait: waits[i.ID]})
 	}
 	return out, ctx.Err()
 }
+
+// queueWaits is why the queued attempts among shown wait, judged over the
+// fleet's pending attempts as the next pass would; nothing is read when none
+// is queued.
+func (s *Service) queueWaits(shown []store.AgentUpgradeItem) (map[uint]*Wait, error) {
+	queued := false
+	for _, i := range shown {
+		queued = queued || i.Phase == "queued"
+	}
+	if !queued {
+		return nil, nil
+	}
+	pending, err := s.st.AgentUpgradePendingItems()
+	if err != nil {
+		return nil, err
+	}
+	runs, err := s.st.AgentUpgradeRuns()
+	if err != nil {
+		return nil, err
+	}
+	return s.waits(pending, runs)
+}
+
 func (s *Service) Stop(ctx context.Context, id uint, actor string) (RunView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
