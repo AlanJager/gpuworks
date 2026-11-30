@@ -35,7 +35,7 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
-const { MemoryRouter } = await import("react-router-dom");
+const { MemoryRouter, useLocation } = await import("react-router-dom");
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
@@ -84,12 +84,14 @@ const originals = { deploymentsPage: api.deploymentsPage, deployments: api.deplo
 afterEach(() => { cleanup(); Object.assign(api, originals); });
 after(() => { closeChannels(); dom.window.close(); });
 
-function renderPage(serve: (query: ListQuery) => Promise<DeploymentPage>) {
+let seenSearch = "";
+function LocationProbe() { seenSearch = useLocation().search; return null; }
+function renderPage(serve: (query: ListQuery) => Promise<DeploymentPage>, path = "/deployments") {
   api.deploymentsPage = serve;
   api.deployments = async () => { throw new Error("the list page fetched every deployment"); };
   api.nodes = async () => { throw new Error("the list page fetched every node without an open detail"); };
   api.routingPolicies = async () => list([]);
-  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/deployments"]}><DeploymentsPage /></MemoryRouter></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><DeploymentsPage /><LocationProbe /></MemoryRouter></I18nextProvider>);
 }
 
 const rowNames = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[0].textContent);
@@ -408,4 +410,40 @@ test("saved page size and widths keep the new default column order on upgrade", 
     localStorage.removeItem(key);
     localStorage.removeItem(`${key}.state-first`);
   }
+});
+
+// The overview's count of failed services opens /deployments?state=failed:
+// the server lists those rows, the filter shows as a chip, and removing it
+// lists every row and takes it out of the address.
+test("the address's state filter is the list's, shown as a chip that clears it", async () => {
+  const server = fakeServer(fleet);
+  renderPage(server.serve, "/deployments?state=failed");
+  await waitFor(() => assert.equal(rowNames().length, 15));
+  assert.deepEqual(server.queries[0].state, ["failed"]);
+  const failed = commonLocale.states.failed;
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`${deploymentsLocale.page.column.state}.*${failed}`) }));
+  await waitFor(() => assert.deepEqual(server.queries.at(-1)?.state, []));
+  await waitFor(() => assert.equal(seenSearch, ""));
+});
+
+test("a state chosen on the column goes into the address, and opening a row keeps it", async () => {
+  const server = fakeServer(fleet);
+  renderPage(server.serve);
+  await waitFor(() => assert.equal(rowNames().length, 20));
+  await userEvent.setup().click(screen.getByRole("button", { name: `Filter by ${deploymentsLocale.page.column.state}` }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: new RegExp(commonLocale.states.failed) }));
+  await waitFor(() => assert.equal(seenSearch, "?state=failed"));
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "svc-45" }));
+  await waitFor(() => assert.equal(seenSearch, "?state=failed&deployment=45"));
+});
+
+// A state the server refuses comes back as the list's error; the page never
+// lists every deployment instead.
+test("a state the server refuses shows its error, not the whole list", async () => {
+  const queries: ListQuery[] = [];
+  renderPage(async (query) => { queries.push(query); throw new Error("unknown state filter \"broken\""); }, "/deployments?state=broken");
+  await screen.findByText(/unknown state filter/);
+  assert.deepEqual(queries[0].state, ["broken"]);
+  assert.equal(screen.queryByText("svc-45"), null);
 });

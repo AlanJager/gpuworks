@@ -29,6 +29,7 @@ import type { LocalizedText } from "../i18n/localizedText";
 import { localizedText } from "../i18n/localizedText";
 import { kubeClusterNodesPath, platformNodesPath } from "../nodeSources";
 import { clusterCategoryOf } from "../platformClusters";
+import { listParamValues, withListParams } from "../listParams";
 import type { SlurmCluster } from "../slurmApi";
 import KubeEntryActions from "./kubernetes/KubeEntryActions";
 import KubeEntryStatus from "./kubernetes/KubeEntryStatus";
@@ -52,21 +53,19 @@ const PROVIDER_STATES: Record<string, "success" | "danger"> = { valid: "success"
 // vendors, each row carrying the category and resources the server derives
 // from its kind, and the Kubernetes and Slurm clusters connected on their own.
 // A cluster connected from an account is listed under that account.
-// ?category=<type> and ?resource=<type> open the list filtered, as the
-// overview's cloud counts and the old /zstack and /kubernetes addresses do;
+// ?category=, ?state= and ?resource= (comma separated, named as the list
+// APIs' parameters) open the list filtered, as the overview's counts and the
+// old /zstack and /kubernetes addresses do, and a filter changed on the list
+// is written back; a value no row has lists nothing, never everything;
 // ?open=<row> opens one row, with &cluster=<entry> bringing that cluster of
 // the account into view, as a compute node's source does.
 export default function CloudProvidersPage() {
   const { t, i18n } = useTranslation("providers");
   const isAdmin = useIsAdmin();
   const [searchParams, setSearchParams] = useSearchParams();
-  // A type the console has no name for is not a type: the list opens unfiltered.
-  const named = (param: string, prefix: string) => {
-    const value = searchParams.get(param);
-    return value && i18n.exists(`providers:${prefix}.${value}`) ? value : null;
-  };
-  const openedCategory = named("category", "category");
-  const openedResource = named("resource", "resource");
+  const openedCategories = listParamValues(searchParams, "category");
+  const openedStates = listParamValues(searchParams, "state");
+  const openedResources = listParamValues(searchParams, "resource");
   const openedRow = searchParams.get("open");
   const openedCluster = searchParams.get("cluster");
   const language = i18n.resolvedLanguage || i18n.language;
@@ -170,11 +169,21 @@ export default function CloudProvidersPage() {
 
   const kindLabel = (kind: string) => providerKindLabel(t, kind, kindInfoOf(kind)?.label, language);
   // No rows, no choices: a filter appears with the first platform. A filter the address opened is offered even before a row has it.
-  const present = (values: string[], opened: string | null) => [...new Set([...values.filter(Boolean), ...(opened ? [opened] : [])])];
-  const kindsPresent = present(rows.map(rowKind), null);
-  const categoriesPresent = present(rows.map(rowCategory), openedCategory);
-  const resourcesPresent = present(rows.flatMap((row) => rowResources(row).map((resource) => resource.type)), openedResource);
-  const statesPresent = present(rows.map(rowState), null);
+  const present = (values: string[], opened: string[]) => [...new Set([...values.filter(Boolean), ...opened])];
+  const kindsPresent = present(rows.map(rowKind), []);
+  const categoriesPresent = present(rows.map(rowCategory), openedCategories);
+  const resourcesPresent = present(rows.flatMap((row) => rowResources(row).map((resource) => resource.type)), openedResources);
+  // An account also stands in the states of the cluster entries connected from it, which are listed under its row.
+  const entryStates = useMemo(() => {
+    const out = new Map<number, Set<string>>();
+    for (const entry of [...(clusters.data?.items ?? []), ...(slurm.data?.items ?? [])]) {
+      const id = entry.source?.provider_id;
+      if (id != null) out.set(id, (out.get(id) ?? new Set()).add(entry.state));
+    }
+    return out;
+  }, [clusters.data, slurm.data]);
+  const inState = (row: PlatformRow, state: string) => rowState(row) === state || (row.type === "provider" && !!entryStates.get(row.provider.id)?.has(state));
+  const statesPresent = present([...rows.map(rowState), ...[...entryStates.values()].flatMap((states) => [...states])], openedStates);
   const deleteProvider = async (provider: CloudProvider) => {
     try {
       await api.deleteProvider(provider.id);
@@ -228,7 +237,7 @@ export default function CloudProvidersPage() {
       title: t("table.column.category"),
       width: 104,
       filters: categoriesPresent.length ? categoriesPresent.map((category) => ({ value: category, text: t(`category.${category}`, { defaultValue: category }) })) : undefined,
-      defaultFilteredValue: openedCategory ? [openedCategory] : null,
+      filteredValue: openedCategories,
       onFilter: (value, row) => rowCategory(row) === value,
       render: (_: unknown, row: PlatformRow) => rowCategory(row) ? t(`category.${rowCategory(row)}`, { defaultValue: rowCategory(row) }) : "—",
     },
@@ -239,7 +248,7 @@ export default function CloudProvidersPage() {
       label: t("table.column.resources"),
       width: 176,
       filters: resourcesPresent.length ? resourcesPresent.map((resource) => ({ value: resource, text: resourceTypeLabel(t, resource) })) : undefined,
-      defaultFilteredValue: openedResource ? [openedResource] : null,
+      filteredValue: openedResources,
       onFilter: (value, row) => rowResources(row).some((resource) => resource.type === value),
       render: (_: unknown, row: PlatformRow) => {
         const resources = rowResources(row);
@@ -266,7 +275,8 @@ export default function CloudProvidersPage() {
       title: t("table.column.status"),
       width: 108,
       filters: statesPresent.length ? statesPresent.map((state) => ({ value: state, text: t(`table.state.${state}`, { defaultValue: state }) })) : undefined,
-      onFilter: (value, row) => rowState(row) === value,
+      filteredValue: openedStates,
+      onFilter: (value, row) => inState(row, String(value)),
       render: (_: unknown, row: PlatformRow) => {
         if (row.type === "cluster") return <KubeEntryStatus cluster={row.cluster} />;
         if (row.type === "slurm") return <SlurmEntryStatus cluster={row.slurm} />;
@@ -377,8 +387,8 @@ export default function CloudProvidersPage() {
             </div>
           )}
           <ResourceTable<PlatformRow>
-            // A different filter or row in the address opens the list anew with it.
-            key={`${openedCategory ?? ""}|${openedResource ?? ""}|${openedRow ?? ""}|${openedCluster ?? ""}`}
+            // A different row in the address opens the list anew with it; the filters follow the address as they change.
+            key={`${openedRow ?? ""}|${openedCluster ?? ""}`}
             tableId="providers"
             rowKey="key"
             error={error}
@@ -390,6 +400,11 @@ export default function CloudProvidersPage() {
             emptyDescription={t("platforms.empty")}
             filteredEmptyDescription={t("platforms.filteredEmpty")}
             emptyKind="data"
+            onFilterStateChange={(filters) => {
+              // The Connects column is keyed resources; its address parameter stays the singular ?resource= links use.
+              const params = withListParams(searchParams, ["category", "state", "resource"], { ...filters, resource: filters.resources });
+              if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
+            }}
             toolbar={
               <div className="flex flex-wrap items-center gap-2 text-body text-fg-muted">
                 <Button variant="secondary" leadingIcon={ConsoleIcon.refresh} onClick={() => void doSyncAll()} loading={syncingAll} disabled={syncableCount === 0}>{t("page.syncAll")}</Button>
