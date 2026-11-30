@@ -62,7 +62,7 @@
 
 8. **本地登录与兜底。** 站点策略 `auth.local_password` 取 `all`（默认）或 `local_admin`。为 `local_admin` 时，只有 `users.local_admin` 为真的用户能用本地密码登录，其余人只能走外部身份；本地管理员的密码登录永远可用，与 ADR 0071 决策 11 一致，所以所有连接器都掉线时管理员仍能登录。
 
-9. **编译模块的 `public` 路由。** `api.RouteAccess` 增加 `AccessPublic`：不认证，按客户端地址限流（规则同插件路由的 `public`）；它的处理链从不读取也从不续期会话，处理函数拿不到调用者的身份，路由仍须指明功能或标为社区路由。整台服务端被限制时扩展的 `public` 路由怎样分类（按方法分读与写，只有声明为登录流程的路由照常可用），由前置的变更「扩展路由在平台受限时按声明分类」决定，连接器的起始路由与回调路由按它声明为登录路由。核心的三条登录路由（`sign-in-options`、`sign-in/start`、`complete`）也按客户端地址限流；兑换先在只读连接上查票据，查不到不占用唯一的写连接。
+9. **编译模块的 `public` 路由。** `api.RouteAccess` 增加 `AccessPublic`：不认证，按客户端地址限流（规则同插件路由的 `public`）；它的处理链从不读取也从不续期会话，处理函数拿不到调用者的身份，路由仍须指明功能或标为社区路由。整台服务端被限制时公开路由怎样分类由 [ADR 0088](0088-extension-public-routes-under-a-platform-limit.md) 决定：按方法分读与写，只有标为 `RouteSpec.SignIn` 的路由照常可用。连接器的起始路由与身份源回调的路由都标为 `SignIn`，登录入口的起始路由必须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查）。核心的三条登录路由（`sign-in-options`、`sign-in/start`、`complete`）也按客户端地址限流；兑换先在只读连接上查票据，查不到不占用唯一的写连接。
 
 10. **码。** `IDENTITY_TICKET_INVALID`（票据不存在、过期、已使用、来源不符，或与浏览器绑定不对应）、`IDENTITY_PROTECTED_USER`（连接器试图停用、恢复、改名或踢下线管理员）、`IDENTITY_NOT_PROVISIONED`、`IDENTITY_USERNAME_TAKEN{username}`、`IDENTITY_SOURCE_CONFLICT{source}`（来源名已被别的包或模块拥有）、`IDENTITY_SOURCE_UNAVAILABLE{source}`（这个来源现在不能登录：没有扩展经它提供登录、所属功能被锁定或隐藏，或密码式校验时身份源不可达）、`IDENTITY_SIGN_IN_FAILED{source, label}`（身份源没有确认这次登录：拒绝了，或带回的结果校验不过）、`USER_DISABLED`、`LOCAL_PASSWORD_DISABLED`。
 
@@ -89,9 +89,9 @@
 
 ## 实施状态
 
-第 1、2 步已实施（2026-11-27），只覆盖编译模块；第 3、4 步未实施。顺序，每一步都带契约测试（编译模块走 `internal/testenv/extmodule`，插件包走假插件进程，ADR 0071 决策 21）：
+第 1、2 步已实施（2026-11-27，第 2 步的 `api.AccessPublic` 与 `RouteSpec.SignIn` 由 [ADR 0088](0088-extension-public-routes-under-a-platform-limit.md) 实施），只覆盖编译模块；第 3、4 步未实施。顺序，每一步都带契约测试（编译模块走 `internal/testenv/extmodule`，插件包走假插件进程，ADR 0071 决策 21）：
 
 1. **已实施。** `user_identities`（迁移 252）与 `users.disabled_at`；停用的执行（会话、登录、平台令牌、API key）；管理员的停用、恢复、查看链接、链接与删除链接接口（`/api/v1/users…`，见 [API 参考](../reference/api.md#accounts账号与外部身份)）；`auth.local_password`。
-2. **已实施。** 浏览器绑定与 `GET /api/v1/auth/sign-in/start`；票据（迁移 253 的 `sign_in_tickets`，存在库里，集群任一成员都能兑换）与 `GET /api/v1/auth/complete`；登录被拒时写签名的一次性拒绝 Cookie、302 到 `/login`，`sign-in-options` 以 `refusal` 读回，可显示的拒绝是 `messages.SignInRefusals` 这个封闭集合；管理员不受连接器管辖的检查；`app.Host` 的 `DeclareIdentitySources`、`OfferSignIn`、`Accounts()`、`CompleteSignIn` 与 `RefuseSignIn`；`api.AccessPublic`；`GET /api/v1/auth/sign-in-options` 与登录页入口；`auth.external.provision`（见[扩展点](../dev/extensions.md#身份连接器)与 [API 参考](../reference/api.md#通过身份连接器登录)）。编译模块现在可以实现跳转式连接器。
+2. **已实施。** 浏览器绑定与 `GET /api/v1/auth/sign-in/start`；票据（迁移 253 的 `sign_in_tickets`，存在库里，集群任一成员都能兑换）与 `GET /api/v1/auth/complete`；登录被拒时写签名的一次性拒绝 Cookie、302 到 `/login`，`sign-in-options` 以 `refusal` 读回，可显示的拒绝是 `messages.SignInRefusals` 这个封闭集合；管理员不受连接器管辖的检查；`app.Host` 的 `DeclareIdentitySources`、`OfferSignIn`、`Accounts()`、`CompleteSignIn` 与 `RefuseSignIn`；连接器路由标为 `RouteSpec.SignIn`（`AccessPublic` 与平台受限时的分类见 ADR 0088）；`GET /api/v1/auth/sign-in-options` 与登录页入口；`auth.external.provision`（见[扩展点](../dev/extensions.md#身份连接器)与 [API 参考](../reference/api.md#通过身份连接器登录)）。编译模块现在可以实现跳转式连接器。
 3. 插件包的 `write:accounts` 权限、`host.accounts` 宿主接口与清单的 `sign_in` 声明。
 4. 密码式连接器的同步校验接口。

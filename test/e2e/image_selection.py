@@ -532,15 +532,15 @@ def test_community_prefill(page, server, artifacts, report, locale):
     report["last_step"] = "community-overview-statistics"
     # The summary row is addressed by its own test ids: the class names moved under this page once
     # already, and a summary that silently matches nothing would read as a passing empty set.
-    stats = page.locator('[data-testid^="image-summary-"]:not([data-testid="image-summary-value"]):not([data-testid="image-summary-info"])')
-    expect(stats).to_have_count(5, timeout=12000)
-    expect(stats.first).to_have_class(re.compile(r"\bimage-summary-card\b"))
-    # Each card is required to carry a rendered value, so five empty cards cannot pass as a summary.
+    stats = page.locator('[data-testid^="image-summary-"]:not([data-testid="image-summary-value"])')
+    expect(stats).to_have_count(3, timeout=12000)
+    expect(stats.first).to_have_class(re.compile(r"\bmodel-summary-item\b"))
+    # Each item is required to carry a rendered value, so three empty items cannot pass as a summary.
     values = page.get_by_test_id("image-summary-value")
-    expect(values).to_have_count(5, timeout=12000)
-    for index in range(5):
+    expect(values).to_have_count(3, timeout=12000)
+    for index in range(3):
         check(values.nth(index).inner_text().strip() != "",
-              f"summary card {index} rendered no value")
+              f"summary item {index} rendered no value")
     report["community_overview_statistics"] = True
     button(page, text["page"]["addCommunity"]).click()
     dialog = page.get_by_role("dialog")
@@ -684,7 +684,7 @@ def test_community_prefill(page, server, artifacts, report, locale):
     series_switch = page.get_by_role(
         "switch", name=text["seriesTable"]["enabledLabel"].replace("{{name}}", name), exact=True)
     expect(series_switch).to_have_count(1, timeout=12000)
-    expect(series_switch).to_have_class(re.compile(r"\bant-switch-small\b"))
+    expect(series_switch).to_be_visible()
     expect(series_switch).to_be_checked()
     report["community_series_switch"] = True
     button(page, name).click()
@@ -731,8 +731,8 @@ def test_archive_prefill(page, server, artifacts, report, locale):
     page.get_by_role("tab", name=text["page"]["tab"][source], exact=True).click()
     report["last_step"] = "archive-add-icon"
     add_custom = button(page, text["page"]["addCustom"])
-    expect(add_custom.locator(".ant-btn-icon")).to_have_count(1, timeout=12000)
-    expect(add_custom.locator(".ant-btn-icon")).to_have_class(re.compile(r"\bant-btn-icon\b"))
+    expect(add_custom.locator('[data-slot="button-leading-icon"]')).to_have_count(1, timeout=12000)
+    expect(add_custom.locator('[data-slot="button-leading-icon"]')).to_be_visible()
     report["archive_add_icon"] = True
     add_custom.click()
     dialog = page.get_by_role("dialog")

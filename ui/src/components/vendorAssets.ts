@@ -53,4 +53,5 @@ export const VENDOR_LOGO_HEIGHT: Record<string, number> = {
   amd: 12,
   apple: 16,
   thead: 16,
+  kunlunxin: 18,
 };

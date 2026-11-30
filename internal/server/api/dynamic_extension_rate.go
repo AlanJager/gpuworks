@@ -45,8 +45,8 @@ func (l *publicLimiter) take(route *DynamicRoute, ip string, now time.Time) time
 	return l.takeKey(route.Plugin+" "+route.Method+" "+route.Pattern, route.RatePerMinute, route.RateBurst, ip, now)
 }
 
-// takeKey is take for any public route, named by key; a rate of zero is the
-// default rate.
+// takeKey is take for any public route, named by route; a rate of zero is
+// the default rate.
 func (l *publicLimiter) takeKey(route string, perMinute, burst int, ip string, now time.Time) time.Duration {
 	if perMinute <= 0 || burst <= 0 {
 		perMinute, burst = defaultPublicPerMinute, defaultPublicBurst

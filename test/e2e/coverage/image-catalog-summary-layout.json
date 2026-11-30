@@ -1,6 +1,6 @@
 {
   "contract_id": "gpuworks/image-catalog/summary-layout",
-  "name": "镜像统计 / 等宽等高与统计口径 / 双语响应式布局",
+  "name": "镜像统计 / 页签同行内联摘要 / 双语响应式布局",
   "test_file": "test/e2e/image_summary_layout.py",
   "test_function": "test_image_summary_layout",
   "command": "python3 -B test/e2e/image_summary_layout.py --case summary-layout --locale en",
@@ -10,36 +10,33 @@
   "priority": "P1",
   "required_evidence": ["ui", "request", "persistence", "cleanup"],
   "runtime_evidence": {"status": "N/A", "reason": "Catalog metadata and browser layout only; no agent, pull, container or disk measurement claim."},
-  "crud": {"create": "MISSING: metadata setup uses API", "read": "PARTIAL: custom-source summary and tooltip", "update": "N/A: summary is read-only", "delete": "MISSING: scoped API teardown only"},
+  "crud": {"create": "MISSING: metadata setup uses API", "read": "PARTIAL: custom-source inline summary strip", "update": "N/A: summary is read-only", "delete": "MISSING: scoped API teardown only"},
   "components": [
-    {"id": "image-summary.cards", "type": "Statistic", "dimensions": ["five equal widths and heights", "desktop/tablet/mobile", "unknown archive versus zero local copies", "empty source"], "request": "GET /images and /images/versions", "persistence": "independent detail GET after setup and reload"},
-    {"id": "image-summary.info", "type": "Tooltip", "dimensions": ["catalog/local descriptions", "hover/focus/click", "Escape/outside click", "viewport bounds", "two-line auxiliary area"], "request": "N/A: presentation only", "persistence": "N/A: transient popup"},
+    {"id": "image-summary.strip", "type": "SummaryStrip", "dimensions": ["three inline metrics beside source tabs", "desktop/tablet/mobile", "zero node copies", "empty source"], "request": "GET /images and /images/versions", "persistence": "independent detail GET after setup and reload"},
     {"id": "image-source.tabs", "type": "Tabs", "dimensions": ["custom projection after reload"], "request": "N/A: client-side source projection", "persistence": "N/A: ephemeral"},
     {"id": "image-page.other-controls", "type": "Page", "dimensions": ["refresh", "official sync/upload", "community/custom import", "series table filters/sort/pagination/settings", "series details/enable/delete"], "request": "MISSING: separate existing catalog cases", "persistence": "MISSING: outside this layout regression"}
   ],
   "checklist_items": {
-    "13.1": "covered: both named help buttons open through hover, focus and click; Escape and outside click close them.",
-    "13.2": "Covered: both named help popups are opened by hover, focus and click at 1440 and 390 wide. Each one is measured against the viewport - x, y, right and bottom all fall inside it, so an edge-placed card's help stays on screen - and against every other help trigger that is actually visible at that width, which it must not overlap: covering the control the user needs next is the failure this item names, and staying inside the viewport alone does not catch it. Escape and outside click each close the popup and return focus to the trigger, which is then re-opened with the keyboard. A tall mutant popup that reaches the next card row is caught as 'the localSize help covers another help trigger'. There is no long list on this page - the summary is five fixed cards - so the end-of-list variant has no subject here; the last card plays that role, and a narrow viewport legitimately drops a card, so hidden triggers are skipped rather than counted as covered.",
-    "13.3": "N/A: informational help has no privileged action or disabled menu entry.",
-    "13.4": "covered: unknown version count remains visible with popup closed; keyboard focus opens the full statistical definition.",
+    "13.1": "N/A: inline summary strip has no popups or help tooltips.",
+    "13.2": "N/A: no transient popup on the summary strip.",
+    "13.3": "N/A: read-only summary has no privileged action.",
+    "13.4": "N/A: concise inline labels state catalog vs node copy scope directly.",
     "13.5": "N/A: no notification in this summary flow.",
-    "13.6": "N/A: help only opens on user interaction, with no notification producer.",
-    "17.1": "partial: empty and unknown archive versus real zero-copy total; loading/error/stale and positive local runtime totals remain RTL or separate runtime coverage.",
-    "17.2": "partial: independently declared one-series/three-version custom fixture produces exact counts, unknown archive and zero bytes; no time-range or measured runtime aggregation claim.",
-    "17.3": "partial: real help interaction and exact definitions; there are no legend/time controls.",
+    "13.6": "N/A: no notification producer.",
+    "17.1": "partial: populated custom source and empty source; loading/error states remain RTL.",
+    "17.2": "partial: independently declared one-series/three-version custom fixture produces exact catalog series, catalog version, and node copy counts.",
+    "17.3": "N/A: no legend or time controls.",
     "17.4": "partial: reload then custom-source selection retains exact values; delayed response races remain MISSING.",
     "17.5": "N/A: no GPU utilization, engine throughput or gateway metric.",
     "17.6": "N/A: no timeline.",
-    "17.7": "partial: exact card geometry, footer line budget, full visible labels/values and popup viewport at three widths in en/zh; very large values and backend errors remain MISSING.",
-    "22.5": "partial: explicit en/zh runs verify five localized titles, help and status; no global language-switch claim."
+    "17.7": "partial: inline tab-row geometry and viewport bounds verified at three widths in en/zh; very large values and backend errors remain MISSING.",
+    "22.5": "partial: explicit en/zh runs verify localized summary labels; no global language-switch claim."
   },
   "failure_oracles": [
-    "Unequal spans or intrinsic-height cards fail assert_layout geometry before any tooltip assertion.",
-    "Long inline help instead of bounded footer fails auxiliary height/text visibility or missing help button.",
-    "Unknown archive shown as zero fails exact rendered value against omitted fixture size_bytes.",
-    "Partial or incorrect help text fails the independent literal description assertion.",
-    "Stuck or inaccessible popup fails Escape/focus/click checks."
+    "Summary strip wrapping off the tab row on desktop or overflowing narrow viewports fails assert_layout.",
+    "Removed archive/local size cards reappearing fails the zero-count assertion.",
+    "Stale counts after reload or deletion fail exact rendered value assertions."
   ],
-  "missing": ["positive/partial/unknown local runtime measurements: targeted RTL only; no agent in this case", "known/partial archive totals: targeted RTL only", "loading/error/stale response races", "large values", "non-admin permissions", "other image-page controls listed in component inventory"],
+  "missing": ["positive node copy counts from live agents: RTL only", "loading/error response races", "large values", "non-admin permissions", "other image-page controls listed in component inventory"],
   "product_contracts": ["ui/src/pages/ImagesPage.tsx", "ui/src/pages/images/ImagesPageOverview.tsx", "ui/src/pages/images/ImageSummaryCards.tsx", "ui/src/pages/images/imageSummary.css"]
 }

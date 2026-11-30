@@ -26,24 +26,16 @@ import (
 // which redeems the ticket only in the browser that holds the binding.
 
 // SignInOption is a sign-in entry an extension offers (app.Host.OfferSignIn):
-// Start is one of its AccessPublic GET routes, relative to /api/v1, and the
-// entry follows that route's feature.
+// Start is one of its AccessPublic GET routes marked SignIn, relative to
+// /api/v1, and the entry follows that route's feature. The module marks the
+// routes its identity source calls back SignIn too; those are what a platform
+// limit keeps serving (RouteSpec.SignIn).
 type SignInOption struct {
 	Source string
 	Label  string
 	Icon   string
 	Start  string
-	// Callbacks are the module's other AccessPublic routes a sign-in passes
-	// through, such as the route an identity source returns to. With Start
-	// they are the only module routes served while the platform is limited.
-	Callbacks []SignInRoute
-	Module    string
-}
-
-// SignInRoute names one route by method and pattern (relative to /api/v1).
-type SignInRoute struct {
-	Method  string
-	Pattern string
+	Module string
 }
 
 // SignInRedeemer redeems a sign-in ticket for its account, and answers the
@@ -82,7 +74,7 @@ func (a *apiHandlers) signInRoutes(mux interface {
 // (full or read-only); a locked or hidden feature offers no sign-in. Every
 // option's start route is a public GET (checkSignIns).
 func (a *apiHandlers) signInAvailable(o SignInOption) bool {
-	spec := a.publicGets[o.Start]
+	spec := a.publicRoutes[http.MethodGet+" /api/v1"+o.Start]
 	if spec.Feature == "" {
 		return true
 	}

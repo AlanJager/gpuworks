@@ -28,6 +28,7 @@ import {
   transferRunning,
 } from "./images/ImagePageHelpers";
 import ImagesPageOverview, { type ImageSourceTab } from "./images/ImagesPageOverview";
+import { useImageDeepLink } from "./images/useImageDeepLink";
 import { createRefreshCoalescer } from "./evaluations/evaluationRefresh";
 
 type FetchMode = "peer" | string;
@@ -86,22 +87,18 @@ export default function ImagesPage() {
   // The uploaded catalog the channel's would replace, while the server waits to be asked for that.
   const [replacingUpload, setReplacingUpload] = useState<{ current?: string; latest?: string } | null>(null);
   const [uploadingManifest, setUploadingManifest] = useState(false);
-  const totalVersions =
-    allVersions.length ||
-    series.reduce((sum, item) => sum + item.version_count, 0);
-  const distributed = allVersions.reduce(
-    (sum, item) => sum + (item.present_nodes || 0),
-    0,
-  );
-  const sizesAvailable = versions.data !== undefined && versions.data !== null && !versions.error;
-  const catalogUnknown = allVersions.filter((item) => item.size_bytes == null).length;
-  const catalogBytes = sizesAvailable && (allVersions.length === 0 || catalogUnknown < allVersions.length)
-    ? allVersions.reduce((sum, item) => sum + (item.size_bytes ?? 0), 0)
-    : undefined;
-  const localKnown = allVersions.reduce((sum, item) => sum + (item.local_size_known_nodes ?? 0), 0);
-  const localUnknown = distributed - localKnown;
-  const localBytes = sizesAvailable && (distributed === 0 || localKnown > 0)
-    ? allVersions.reduce((sum, item) => sum + (item.local_runtime_size_bytes ?? 0), 0)
+  // A count that has not been read, or whose last read failed, shows as
+  // unknown rather than as zero or a stale number beside the error.
+  const seriesReady = data !== undefined && data !== null && !error;
+  const versionsReady = versions.data !== undefined && versions.data !== null && !versions.error;
+  const seriesCount = seriesReady ? series.length : undefined;
+  const totalVersions = versionsReady && allVersions.length
+    ? allVersions.length
+    : seriesReady
+      ? series.reduce((sum, item) => sum + item.version_count, 0)
+      : undefined;
+  const distributed = versionsReady
+    ? allVersions.reduce((sum, item) => sum + (item.present_nodes || 0), 0)
     : undefined;
   // "Check for updates" and a manifest upload change the system catalog the
   // same way, so both report the same four counts.
@@ -449,6 +446,14 @@ export default function ImagesPage() {
       setInspecting(null);
     }
   };
+  // An address naming a series (and a version) opens it on its own tab.
+  const deepLink = useImageDeepLink(data?.items, (row, versionID) => {
+    if (row.source === "official" || row.source === "community" || row.source === "custom") setSourceTab(row.source);
+    detailRef.current = row;
+    setDetail(row);
+    setSelectedVersionID(versionID);
+    void refreshDetail(row.id);
+  }, () => toast.error(t("page.linkedSeriesMissing")));
   // Until the detail answers, the drawer lists the series' versions from the
   // catalog list, which has counts but no node rows.
   const detailVersions =
@@ -485,12 +490,9 @@ export default function ImagesPage() {
           void applyCatalog(() => api.importImageCatalogFile(file), setUploadingManifest)
         }
         onOpenImport={() => setImportOpen(true)}
+        seriesCount={seriesCount}
         totalVersions={totalVersions}
         distributed={distributed}
-        catalogBytes={catalogBytes}
-        localBytes={localBytes}
-        catalogUnknown={sizesAvailable ? catalogUnknown : 0}
-        localUnknown={sizesAvailable ? localUnknown : 0}
         sourceError={sourceError}
         onDismissSourceError={() => setSourceError(null)}
         onRefresh={() => {
@@ -511,6 +513,7 @@ export default function ImagesPage() {
           detailRef.current = null;
           setDetail(null);
           setSelectedVersionID(null);
+          deepLink.clear();
         }}
         detailVersions={detailVersions}
         nodesLoading={Boolean(detail && !detail.versions)}

@@ -25,7 +25,7 @@ func signInRig(t *testing.T, red fakeRedeemer) (http.Handler, SignInFinisher) {
 	gate := mustGate(t, nil, featuregate.Feature{Key: "fake.things"})
 	h := Router(Deps{Extensions: ExtensionDeps{Features: gate, Accounts: red, Finish: &finish,
 		Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
-			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Community: true}}}},
+			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Community: true, SignIn: true}}}},
 		SignIns: []SignInOption{{Source: "acme", Label: "Acme ID", Start: "/x/fake/start", Module: "fake"}}}})
 	if finish == nil {
 		t.Fatal("the router handed no finisher")
@@ -163,7 +163,7 @@ func TestAStartAndASessionClearTheRefusal(t *testing.T) {
 		admin, _ = d.Store.VerifyUser("admin", "gpuworks-test-password-2026")
 		d.Extensions = ExtensionDeps{Features: mustGate(t, nil), Accounts: fakeRedeemer{user: admin},
 			Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
-				{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Community: true}}}},
+				{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Community: true, SignIn: true}}}},
 			SignIns: []SignInOption{{Source: "acme", Label: "Acme ID", Start: "/x/fake/start", Module: "fake"}}}
 	})
 	login := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"gpuworks-test-password-2026"}`))

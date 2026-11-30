@@ -20,11 +20,17 @@ import {
 } from "./helpers/imagesHarness.ts";
 import { I18nextProvider } from "react-i18next";
 
-const { MemoryRouter } = await import("react-router-dom");
+const { MemoryRouter, useLocation } = await import("react-router-dom");
+// WhereAmI shows the address the router is at, for the tests of links.
+function WhereAmI() {
+  const location = useLocation();
+  return <span data-testid="where">{location.pathname + location.search}</span>;
+}
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { message } = await import("antd");
 const { default: ImagesPage } = await import("../src/pages/ImagesPage.tsx");
+const { Toaster } = await import("../src/components/ui/toast.tsx");
 
 const z = zhImages;
 let restoreFetch = () => {};
@@ -34,7 +40,9 @@ afterEach(() => {
   restoreFetch();
 });
 
-function renderPage(...handlers: Handler[]) {
+function renderPage(...handlers: Handler[]) { return renderPageAt("/images", ...handlers); }
+
+function renderPageAt(entry: string, ...handlers: Handler[]) {
   const stub = installFetch(async (call) => {
     for (const handler of handlers) {
       const res = await handler(call);
@@ -43,7 +51,7 @@ function renderPage(...handlers: Handler[]) {
     return catalogRoutes(call);
   });
   restoreFetch = stub.restore;
-  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/images"]}><ImagesPage /></MemoryRouter></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[entry]}><ImagesPage /><WhereAmI /><Toaster aria-label="Notices" /></MemoryRouter></I18nextProvider>);
   return { calls: stub.calls, user: userEvent.setup({ document: dom.window.document }) };
 }
 
@@ -205,7 +213,6 @@ test("uploading a manifest posts the JSON as is and shares the result toast; an 
   assert.equal(posted[0].body, manifest);
 
   reply = json(400, { error: "invalid manifest", code: "IMAGE_MANIFEST_INVALID", params: { detail: "schema_version 1 is not supported" } });
-  // rc-upload replaces its input after every upload.
   const again = await waitFor(() => {
     const next = document.querySelector('input[type="file"]') as HTMLInputElement;
     assert.ok(next && !next.disabled);
@@ -285,13 +292,13 @@ test("an immutable system tag offers no pull again on a node that has it", async
 test("the catalog list carries counts only: version coverage and the summary read present_nodes / total_nodes", async () => {
   renderPage();
   await screen.findByRole("button", { name: systemSeries.name });
-  // Distributed: the official tab's versions hold 1 + 0 present copies; the
-  // local size is the reported runtime subtotal, independent of archive size.
-  const stat = (title: string) =>
-    [...document.querySelectorAll(".ant-statistic")].find((node) => node.querySelector(".ant-statistic-title")?.textContent === title)
-      ?.querySelector(".ant-statistic-content")?.textContent;
-  await waitFor(() => assert.equal(stat(z.page.summary.distributed), "1"));
-  assert.equal(stat(z.page.summary.localSize), "2.0 GiB");
+  // Distributed: the official tab's versions hold 1 + 0 present copies.
+  await waitFor(() =>
+    assert.equal(
+      within(screen.getByTestId("image-summary-distributed")).getByTestId("image-summary-value").textContent,
+      "1",
+    ),
+  );
 
   // Hold the detail so the drawer lists the series' versions from the catalog
   // list: the coverage column still reads the counts.
@@ -318,6 +325,41 @@ test("the catalog list carries counts only: version coverage and the summary rea
   await within(drawer).findByText("gpu-01");
   assert.ok(within(drawer).getByText("gpu-02"));
   assert.ok(within(drawer).getByText("gpu-03"));
+});
+
+test("an address naming a series and a version opens that version's nodes on the series' own tab", async () => {
+  const { calls, user } = renderPageAt(`/images?series=${communitySeries.id}&version=${nightlyVersion.id}`);
+  // No click: the drawer of the community series is open, though the page starts on the system tab.
+  const drawer = await screen.findByRole("dialog", { name: new RegExp(communitySeries.name) });
+  // The page behind the open drawer is hidden from assistive technology, not from this query.
+  assert.equal(screen.getByRole("tab", { name: "社区镜像", hidden: true }).getAttribute("aria-selected"), "true");
+  await waitFor(() => assert.ok(calls.some((call) => call.method === "GET" && call.path === "/api/v1/images/3")));
+  // The version is selected, so its node rows are shown without choosing it.
+  await expandNodeRows(user, drawer);
+  for (const name of ["gpu-01", "gpu-02", "gpu-03"]) assert.ok(within(drawer).getByText(name), name);
+  // Closing takes the names out of the address, so the drawer does not open again.
+  await user.click(within(drawer).getByRole("button", { name: /关闭|Close/ }));
+  await waitFor(() => assert.equal(screen.getByTestId("where").textContent, "/images"));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: new RegExp(communitySeries.name) }) === null, true));
+});
+
+test("an address naming only a series opens its drawer; one naming a series that is gone says so", async () => {
+  renderPageAt(`/images?series=${communitySeries.id}`);
+  await screen.findByRole("dialog", { name: new RegExp(communitySeries.name) });
+  cleanup();
+  restoreFetch();
+  renderPageAt("/images?series=987654&version=1");
+  await screen.findByText(z.page.linkedSeriesMissing);
+  await waitFor(() => assert.equal(screen.getByTestId("where").textContent, "/images"));
+  assert.equal(screen.queryByRole("dialog") === null, true, "no drawer opens for a series that is gone");
+  // Names that are not ids are not a link.
+  cleanup();
+  restoreFetch();
+  renderPageAt("/images?series=abc&version=-2");
+  await screen.findByRole("tab", { name: "社区镜像" });
+  assert.equal(screen.queryByRole("dialog") === null, true, "names that are not ids open nothing");
+  // A closing toast may stay in the DOM under jsdom, so the earlier one may still be there; no new one appears.
+  assert.equal(screen.queryAllByText(z.page.linkedSeriesMissing).length <= 1, true);
 });
 
 test("opening a series reads its node rows from GET /images/{series_id}", async () => {
@@ -398,4 +440,31 @@ test("an older version nothing references is labelled without a count", async ()
   assert.equal(within(drawer).queryByText(/个引用/), null);
   await user.hover(tag);
   await screen.findByText("目录 2026-10-08.1a2b3c4d 起已有更新的版本，这个版本只为仍在用它的部署和已拉取的节点保留");
+});
+
+test("the series table search box and vendor filter narrow rows by vendor, series, engine, or framework", async () => {
+  const kunlunSeries = { ...legacySeries, id: 9, name: "vllm-xre", framework: "xre" };
+  const { user } = renderPage((call) =>
+    call.method === "GET" && call.path === "/api/v1/images"
+      ? json(200, { items: [systemSeries, kunlunSeries] })
+      : undefined,
+  );
+  await screen.findByRole("button", { name: systemSeries.name });
+  const search = screen.getByRole("searchbox", { name: z.seriesTable.searchPlaceholder });
+  await user.type(search, "昆仑芯");
+  assert.ok(screen.getByRole("button", { name: kunlunSeries.name }));
+  assert.equal(screen.queryByRole("button", { name: systemSeries.name }), null);
+  await user.clear(search);
+  assert.ok(screen.getByRole("button", { name: systemSeries.name }));
+
+  const vendorHeader = screen.getByRole("columnheader", { name: new RegExp(z.seriesTable.column.vendor) });
+  await user.click(within(vendorHeader).getByRole("button"));
+  await user.click(await screen.findByRole("checkbox", { name: "昆仑芯" }));
+  assert.ok(screen.getByRole("button", { name: kunlunSeries.name }));
+  assert.equal(screen.queryByRole("button", { name: systemSeries.name }), null);
+
+  // Another source tab starts without the last tab's search.
+  await user.type(screen.getByRole("searchbox", { name: z.seriesTable.searchPlaceholder }), "vllm");
+  await user.click(screen.getByRole("tab", { name: "自定义镜像" }));
+  assert.equal((screen.getByRole("searchbox", { name: z.seriesTable.searchPlaceholder }) as HTMLInputElement).value, "");
 });
