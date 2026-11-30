@@ -129,6 +129,9 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 | GET | `/api/v1/auth/me` | 返回当前用户与实时权限；不延长空闲期限 | 管理会话或平台 API Token |
 | POST | `/api/v1/auth/activity` | 报告真实操作并延长空闲期限；无请求体，成功返回 204 | 管理会话 |
 | POST | `/api/v1/auth/password` | 修改当前登录用户自己的密码；成功后该用户的全部管理会话失效 | 管理会话 |
+| GET | `/api/v1/auth/sign-in-options` | 登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?}` | 无 |
+| GET | `/api/v1/auth/sign-in/start?source=<来源>` | 通过身份连接器登录的起点：设浏览器绑定 Cookie，302 到连接器的起始路由 | 无 |
+| GET | `/api/v1/auth/complete?ticket=<票据>` | 在开始登录的浏览器里兑换登录票据，建会话后 302 到控制台 | 无（浏览器绑定 Cookie） |
 
 ### 登录请求与响应
 
@@ -162,6 +165,54 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 按响应头 `Retry-After` 指定的秒数等待后重试。账号已停用返回 `403 USER_DISABLED`；`server.yaml` 的
 `auth.local_password` 为 `local_admin` 而该用户不是本地管理员时返回 `403 LOCAL_PASSWORD_DISABLED`
 （两者都在密码校验通过之后才判断，不向其他人透露账号状态）。其他错误见[常见 HTTP 状态与错误码](api-conventions.md#常见-http-状态与错误码)。
+
+### 通过身份连接器登录
+
+身份连接器是对接站点身份源（OIDC、SAML、办公平台的 OAuth2 等）的扩展模块；账号与会话仍由 server 建立
+（[ADR 0085](../adr/0085-external-identity-connectors.md)）。没有装任何连接器时，`entries` 为空，登录页只有密码登录。
+
+`GET /api/v1/auth/sign-in-options` 不需登录，返回：
+
+```json
+{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal":{"code":"IDENTITY_USERNAME_TAKEN","params":{"username":"alice"},"message":"another account already has this username"}}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `local_password` | `server.yaml` 的 `auth.local_password`：`all`，或 `local_admin`（只有本地管理员用密码登录，见[配置](configuration.md)） |
+| `password_form` | 登录页怎样放密码表单：`shown`，或 `folded`（`local_password` 为 `local_admin` 且有可用的连接器时，表单折叠在「以本地管理员身份用密码登录」之后） |
+| `entries[].source` | 连接器的来源名 |
+| `entries[].label` | 按钮文字，由连接器给出，原样显示 |
+| `entries[].icon` | 连接器给出的图标名，原样返回；这是预留字段，控制台目前不显示它 |
+| `entries[].url` | 按钮链接，即 server 的登录起点 |
+| `refusal` | 这个浏览器上一次经连接器登录被拒的原因，是一条产品消息 `{code, params, message}`（同评估接口的产品消息：`message` 是英文兜底文字，`SERVICE_UNAVAILABLE` 时为空，界面按 `code` 与 `params` 显示本地化文字）；没有时不出现。来自拒绝 Cookie（见下文），码只会是下表之一 |
+| `notice` | `local_password` 为 `local_admin` 而现在没有可用的连接器时，登录页说明除本地管理员外没人能登录的原因：连接器提供了入口但现在不可用（功能被锁定或隐藏）时为 `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}`，根本没有连接器提供入口时为 `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}`；其他时候不出现 |
+
+所属功能被锁定或隐藏的连接器不出现在 `entries` 里。登录页只按这份答复渲染：放不放、折不折密码表单，显示什么拒绝，都由 server 决定；地址栏里的参数不起作用。
+
+一次登录的经过：
+
+1. 浏览器打开 `GET /api/v1/auth/sign-in/start?source=<来源>`。server 生成一个随机的浏览器绑定，连同来源名写进一次性 Cookie（`HttpOnly`、`SameSite=Lax`、10 分钟，路径 `/api/v1/auth`；`Secure` 与会话 Cookie 相同），再 302 到连接器的起始路由，查询参数 `handle` 是由来源与绑定派生、反推不出绑定的句柄。来源不存在或不可用时同样走拒绝 Cookie 302 到 `/login`（见下），登录页显示 `IDENTITY_SOURCE_UNAVAILABLE`，来源是本服务端某个扩展提供了登录入口的时带 `params.source`；不会跳转到别处。
+2. 连接器把浏览器带去身份源，回来后自己校验，再由 server 签发绑定到 `handle` 的一次性票据（60 秒内有效，只能兑换一次，库里只存哈希），并把浏览器 302 到 `GET /api/v1/auth/complete?ticket=<票据>`。连接器被拒时（例如 `IDENTITY_NOT_PROVISIONED`），server 直接把浏览器送到登录页，带上拒绝。
+3. `/api/v1/auth/complete` 先确认该来源的登录仍可用，再兑换票据：只核对票据与浏览器带来的绑定 Cookie 是否对应（票据须是为浏览器开始登录时的那个来源签发的），不看 `Origin` 与 `Sec-Fetch-Site`（经身份源跳回的这次请求本来就是跨站的）。对应且账号启用时建立会话、写会话 Cookie，302 到 `/`；绑定 Cookie 无论成败都被清除。
+
+出示过的票据一律作废：不论兑换成败，也不论请求是否带了绑定 Cookie、Cookie 是否成形、来源是否仍可用，带来的票据都被删除，在另一个浏览器里试过一次就不能再试。两个请求同时兑换同一张票据时只有一个成功。
+
+登录被拒时，server 写一张一次性的拒绝 Cookie `gpuworks_sign_in_refusal`（属性同绑定 Cookie，60 秒；内容是码与参数，用 master key 为此单独派生的密钥签名），302 到不带参数的 `/login`。登录页读 `sign-in-options` 的 `refusal` 显示它：读取不清除它，下一次 `sign-in/start` 或任何一次登录成功时清除；签名不对、过期或码不在下表的 Cookie 当作没有。登录页可能显示的拒绝只有下表这些，其他原因记在 server 日志里，显示为 `SERVICE_UNAVAILABLE`：
+
+| 码 | 情况 |
+|---|---|
+| `IDENTITY_TICKET_INVALID` | 票据不存在、过期、已用过，不是为这个浏览器开始登录的来源签发的，或与这个浏览器的绑定不对应（例如在另一个浏览器打开了兑换链接） |
+| `IDENTITY_SOURCE_UNAVAILABLE` | 开始登录时，或签发票据之后，该来源的登录不可用（没有扩展经它提供登录，或功能被锁定、隐藏）；来源有登录入口时带 `params.source` |
+| `USER_DISABLED` | 账号已停用 |
+| `IDENTITY_NOT_PROVISIONED` | 这个外部身份没有链接账号，而 `auth.external.provision` 为 `existing` |
+| `IDENTITY_USERNAME_TAKEN` | 连接器要建的账号的用户名已被占用（`params.username`） |
+| `IDENTITY_SIGN_IN_FAILED` | 身份源没有确认这次登录：身份源拒绝了，或带回的结果校验不过（`params.source`、`params.label`，文字用 `label`） |
+| `SERVICE_UNAVAILABLE` | server 没能完成登录（例如读写数据库失败）；错误记在 server 日志里，重新开始登录即可 |
+
+三条路由都按客户端地址限流，超出返回 `429 TOO_MANY_REQUESTS` 并带 `Retry-After`。`sign-in/start` 与 `complete` 的规则同扩展的 `public` 路由（每个地址每条路由每分钟 60 次、突发 30）。`sign-in-options` 每个地址每分钟 1200 次、突发 600：一家公司的全部浏览器常常经同一个 NAT 地址到达，上班时几千人几乎同时打开登录页，每次打开读一次；这个应答只读内存，不碰数据库，宽的额度不让谁多占什么。兑换先在只读连接上查票据，查不到不会占用唯一的写连接。
+
+整台服务端被限制时，这三条路由，以及连接器标为 `SignIn` 的起始路由与回调路由照常可用：它们是登录。模块的其他 `public` 路由按方法分类（见 [ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。
 
 ### 修改密码
 

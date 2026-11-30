@@ -103,7 +103,10 @@ func superviseControllerFrom(ctx context.Context, held bool, observe func(contex
 				drain()
 				if onRole != nil {
 					if err := onRole(false); err != nil {
-						log.Debug("record scheduling leadership loss", "err", err)
+						// Bounded: the role could not be observed and the
+						// advance did not reach the database in time. This
+						// member stays fenced; the next leader advances.
+						log.Info("record scheduling leadership loss", "err", err)
 					}
 				}
 				// Do not reuse a role observed before the old work finished draining.

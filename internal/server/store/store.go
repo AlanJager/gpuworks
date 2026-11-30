@@ -88,6 +88,11 @@ type Store struct {
 	// again (event_retention.go). Same-package tests set it; nil in
 	// production.
 	eventRetentionBatchHook func(deleted int64)
+	// signInRedeemHook, when set, runs inside a redemption's transaction
+	// between reading the ticket and deleting it (sign_in_tickets.go). A
+	// same-package test removes the ticket there, as a concurrent redemption
+	// on another member can; nil in production.
+	signInRedeemHook func(tx *gorm.DB)
 	// schedulingDB is the local-only database connection for replicated
 	// scheduling decisions. SQLite single-member stores use db when nil.
 	schedulingDB          *gorm.DB
