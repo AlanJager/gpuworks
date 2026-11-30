@@ -3,7 +3,6 @@ import { Card as ZeronCard, CardHeader, CardAction, CardTitle, CardFooter } from
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Button,
-  Checkbox,
   Card,
   Descriptions,
   Flex,
@@ -36,6 +35,11 @@ import {
   type ModelCore,
 } from "../api";
 import { isModelFileReady } from "../storageTypes";
+import { HelpTip } from "../ui-kit/HelpTip";
+import { Notice } from "../ui-kit/Notice";
+import { message as feedback } from "../ui-kit/feedback";
+import { Checkbox } from "../components/ui/checkbox";
+import { localRegistrationErrorText, modelDirFindingsText } from "./models/localRegistrationError";
 import AIAssistant from "../components/AIAssistant";
 import MarkdownContent from "../components/MarkdownContent";
 import { formatBytes } from "../format";
@@ -342,13 +346,14 @@ export function RegisterPathModal({ model, onClose, onDone }: { model: Model | n
     setSubmitting(true);
     try {
       const result = force ? await api.registerModelPath(model.id, nodeUuid, path, localStorages.choose ? storageId : undefined, true) : await (localStorages.choose && storageId ? api.registerModelPath(model.id, nodeUuid, path, storageId) : api.registerModelPath(model.id, nodeUuid, path));
-      if (result?.registration_warning) message.warning(result.registration_warning, 10);
+      if (result?.registration_findings?.length) feedback.warning(<span style={{ whiteSpace: "pre-wrap" }}>{`${t("register.inspectionWarning")}\n${modelDirFindingsText(t, result.registration_findings)}`}</span>, 10);
       message.success(t("path.registered"));
       reset();
       onDone();
     } catch (e) {
-      setProblem((e as Error).message);
-      message.error(t("path.registerFailed", { detail: (e as Error).message }));
+      const detail = localRegistrationErrorText(t, e);
+      setProblem(detail);
+      message.error(t("path.registerFailed", { detail }));
     } finally {
       setSubmitting(false);
     }
@@ -358,9 +363,8 @@ export function RegisterPathModal({ model, onClose, onDone }: { model: Model | n
       {localStorages.choose && <Select aria-label={t("register.storage")} style={{ width: "100%" }} value={storageId} onChange={setStorageId} options={localStorages.options.map((s) => ({ value: s.id, label: s.name }))} />}
       <NodePicker style={{ width: "100%" }} aria-label={t("detail.node")} placeholder={t("register.selectOnlineNode")} value={nodeUuid} onChange={(v) => { setForce(false); setProblem(""); setNodeUuid(Array.isArray(v) ? v[0] : v); setEntries([]); }} filter={{ state: ["online"] }} optionLabel={(n) => `${nodeDisplayName(n)} · ${t("download.gpuCount", { count: n.gpu_count })}`} notFoundContent={t("download.noOnlineNodes")} />
       <Space.Compact style={{ width: "100%" }}><Input value={path} onChange={(e) => { setForce(false); setProblem(""); setPath(e.target.value); }} placeholder="/models/Qwen/Qwen3-8B" /><Button loading={listing} onClick={list} disabled={!nodeUuid || !path}>{t("path.listDirectory")}</Button></Space.Compact>
-      <Checkbox checked={force} onChange={(event) => setForce(event.target.checked)}>{t("register.forceDirectory")}</Checkbox>
-      <Typography.Text type="secondary">{t("register.forceHelp")}</Typography.Text>
-      {problem && <Typography.Text type="warning" style={{ whiteSpace: "pre-wrap" }}>{problem}</Typography.Text>}
+      <div className="flex items-center gap-1"><label className="flex items-center gap-2"><Checkbox checked={force} onCheckedChange={setForce} />{t("register.forceDirectory")}</label><HelpTip content={t("register.forceHelp")} /></div>
+      {problem && <Notice tone="warning" title={t("register.inspectionWarning")}><div style={{ whiteSpace: "pre-wrap" }}>{problem}</div></Notice>}
       {entries.length > 0 && <Table<FSEntry> rowKey="name" size="small" pagination={false} dataSource={entries} columns={[{ title: t("column.name"), dataIndex: "name", render: (name: string, entry: FSEntry) => (entry.is_dir ? `${name}/` : name) }, { title: t("path.type"), dataIndex: "is_dir", width: 90, render: (isDir: boolean) => t(isDir ? "path.directory" : "path.file") }, { title: t("detail.size"), dataIndex: "size", width: 120, render: (size: number, entry: FSEntry) => (entry.is_dir ? "—" : formatBytes(size)) }]} />}
     </Space>
   </Modal>;

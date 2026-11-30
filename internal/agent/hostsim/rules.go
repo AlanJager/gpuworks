@@ -22,7 +22,7 @@ var rpcRules = map[string]rule{
 	proto.RPCFSList:                    allowInDir,
 	proto.RPCFSReadFile:                allowInDir,
 	proto.RPCFSStat:                    allowInDir,
-	proto.RPCRegisterPath:              allowInDir,
+	proto.RPCModelInspectDir:           allowInDir,
 	proto.RPCPartitionReprobe:          allow,
 	proto.RPCModelCopyStop:             allow,
 	proto.RPCModelDownloadStop:         allow, // stops a task by key/attempt; no host filesystem or network access

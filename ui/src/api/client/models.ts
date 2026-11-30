@@ -1,4 +1,4 @@
-import type { ModelLocationRef } from "../../storageTypes";
+import type { ModelDirFinding, ModelLocationRef } from "../../storageTypes";
 import type { InferenceAPIOperation } from "../../inferenceApi";
 import { getJSON, listQueryString, sendJSON, type List, type ListQuery } from "../http";
 import type { LocalModelPreview, Model, ModelBatchDeleteRequest, ModelBatchDeleteResult, ModelPage, ModelPresenceSummary, URLModelPreview } from "../models";
@@ -107,7 +107,7 @@ export const modelsApi = {
       `/api/v1/models/${id}/nodes/${nodeUuid}/sync/cancel`,
     ),
   registerModelPath: (id: number, nodeUuid: string, path: string, storageId?: number, force?: boolean) =>
-    sendJSON<{ status: string; registration_warning?: string }>("POST", `/api/v1/models/${id}/register-path`, {
+    sendJSON<{ status: string; registration_findings?: ModelDirFinding[] }>("POST", `/api/v1/models/${id}/register-path`, {
       node_uuid: nodeUuid,
       ...(force ? { force: true } : {}),
       path,

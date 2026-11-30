@@ -250,7 +250,18 @@ type StorageImported struct {
 
 	ErrorDetail *ProductMessage `json:"error_detail,omitempty"`
 
-	RegistrationWarning string `json:"registration_warning,omitempty"`
+	// RegistrationFindings is what a forced import went past.
+	RegistrationFindings []ModelDirFinding `json:"registration_findings,omitempty"`
+}
+
+// ModelDirFinding is one finding of a node directory's registration check.
+// Status is fail for a finding that refused the registration and warn for
+// one a forced registration went past.
+type ModelDirFinding struct {
+	Check  string `json:"check"`
+	Status string `json:"status"`
+	Path   string `json:"path,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // StorageControlPlane is another gpuworks installation using a shared storage.

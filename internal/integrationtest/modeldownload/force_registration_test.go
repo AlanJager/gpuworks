@@ -13,6 +13,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/testenv"
 )
 
+// A forced registration goes past every finding of the directory check but
+// an empty directory and an unfinished download, and keeps the directory's
+// real size.
 func TestForceRegistrationThroughRealAgent(t *testing.T) {
 	env := testenv.New(t)
 	node := env.AddNode("forced-registration", testenv.WithDriverName("fake"))
@@ -40,70 +43,115 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 		}
 		return result
 	}
-	for name, files := range map[string]map[string]string{
-		"empty": {}, "partial": {"model.part": "partial"},
-		"broken-config": {"config.json": "{", "model.safetensors": "weights"},
+	write := func(t *testing.T, files map[string]string) (string, int64) {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "model")
+		var size int64
+		for name, content := range files {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			size += int64(len(content))
+		}
+		if len(files) == 0 {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir, size
+	}
+	unchanged := func(t *testing.T, dir string, files map[string]string) {
+		t.Helper()
+		for name, content := range files {
+			got, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil || string(got) != content {
+				t.Fatalf("registration changed %s", name)
+			}
+		}
+	}
+
+	// GPUWorks has no contract for two component classes this pipeline uses.
+	pipeline := map[string]string{
+		"model_index.json":                                `{"_class_name":"QwenImagePipeline","scheduler":["diffusers","FlowMatchEulerDiscreteScheduler"],"transformer":["diffusers","QwenImageTransformer2DModel"],"vae":["diffusers","AutoencoderKLQwenImage"],"processor":["transformers","Qwen3VLProcessor"],"text_encoder":["transformers","Qwen3VLForConditionalGeneration"]}`,
+		"scheduler/scheduler_config.json":                 `{"_class_name":"FlowMatchEulerDiscreteScheduler"}`,
+		"transformer/config.json":                         `{"_class_name":"QwenImageTransformer2DModel"}`,
+		"transformer/diffusion_pytorch_model.safetensors": "weights",
+		"vae/config.json":                                 `{"_class_name":"AutoencoderKLQwenImage"}`,
+		"vae/diffusion_pytorch_model.safetensors":         "weights",
+		"processor/preprocessor_config.json":              `{}`,
+		"text_encoder/config.json":                        `{"model_type":"qwen3_vl"}`,
+		"text_encoder/model.safetensors":                  "weights",
+	}
+	t.Run("rules only", func(t *testing.T) {
+		dir, size := write(t, pipeline)
+		refusal := post(dir, false, http.StatusBadRequest)
+		if refusal["code"] != "MODEL_DIRECTORY_REJECTED" {
+			t.Fatalf("ordinary refusal: %v", refusal)
+		}
+		result := post(dir, true, http.StatusCreated)
+		if !strings.Contains(fmt.Sprint(result["registration_findings"]), "unverified_component") {
+			t.Fatalf("findings lost: %v", result)
+		}
+		id := result["id"].(float64)
+		response, err := api.Get(fmt.Sprintf("/api/v1/models/%.0f", id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var detail struct {
+			Nodes []struct {
+				Path      string `json:"path"`
+				State     string `json:"state"`
+				SizeBytes int64  `json:"size_bytes"`
+			} `json:"nodes"`
+		}
+		err = json.NewDecoder(response.Body).Decode(&detail)
+		response.Body.Close()
+		if err != nil || len(detail.Nodes) != 1 || detail.Nodes[0].Path != dir || detail.Nodes[0].State != "registered" || detail.Nodes[0].SizeBytes != size {
+			t.Fatalf("want the directory's %d bytes: detail=%+v err=%v", size, detail, err)
+		}
+		if again := post(dir, true, http.StatusCreated); again["id"] != id {
+			t.Fatal("duplicate model")
+		}
+		unchanged(t, dir, pipeline)
+	})
+
+	for name, c := range map[string]struct {
+		files map[string]string
+		check string
+	}{
+		"index lists a missing shard": {map[string]string{"config.json": `{"model_type":"qwen3"}`, "model-00001-of-00002.safetensors": "weights",
+			"model.safetensors.index.json": `{"weight_map":{"a":"model-00001-of-00002.safetensors","b":"model-00002-of-00002.safetensors"}}`}, "declared_file_missing"},
+		"broken config": {map[string]string{"config.json": "{", "model.safetensors": "weights"}, "metadata_unreadable"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), name)
-			if err := os.Mkdir(dir, 0755); err != nil {
-				t.Fatal(err)
-			}
-			for name, content := range files {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
+			dir, _ := write(t, c.files)
 			post(dir, false, http.StatusBadRequest)
 			result := post(dir, true, http.StatusCreated)
-			if result["registration_warning"] == nil || result["registration_warning"] == "" {
-				t.Fatalf("missing warning: %v", result)
+			if !strings.Contains(fmt.Sprint(result["registration_findings"]), "check:"+c.check) {
+				t.Fatalf("findings lost: %v", result)
 			}
-			id := result["id"].(float64)
-			response, err := api.Get(fmt.Sprintf("/api/v1/models/%.0f", id))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var detail struct {
-				Nodes []struct {
-					Path      string `json:"path"`
-					State     string `json:"state"`
-					SizeBytes int64  `json:"size_bytes"`
-				} `json:"nodes"`
-			}
-			err = json.NewDecoder(response.Body).Decode(&detail)
-			response.Body.Close()
-			// The unchanged Agent stops at failed recognition, before measuring
-			// bytes. Registration keeps the existing unknown-size value.
-			if err != nil || len(detail.Nodes) != 1 || detail.Nodes[0].Path != dir || detail.Nodes[0].State != "registered" || detail.Nodes[0].SizeBytes != 0 {
-				t.Fatalf("detail=%+v err=%v", detail, err)
-			}
-			if again := post(dir, true, http.StatusCreated); again["id"] != id {
-				t.Fatal("duplicate model")
-			}
-			for name, content := range files {
-				got, err := os.ReadFile(filepath.Join(dir, name))
-				if err != nil || string(got) != content {
-					t.Fatalf("changed %s", name)
-				}
-			}
+			unchanged(t, dir, c.files)
 		})
 	}
-	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "config.json"), []byte(`{"model_type":"qwen3"}`), 0600); err != nil {
-		t.Fatal(err)
+	for name, c := range map[string]struct {
+		files map[string]string
+		check string
+	}{
+		"empty":   {map[string]string{}, "empty_model_directory"},
+		"partial": {map[string]string{"config.json": `{"model_type":"qwen3"}`, "model.safetensors": "weights", "model-2.safetensors.part": "partial"}, "unfinished_download"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, _ := write(t, c.files)
+			refusal := post(dir, true, http.StatusBadRequest)
+			if refusal["code"] != "MODEL_DIRECTORY_REJECTED" || !strings.Contains(fmt.Sprint(refusal["params"]), "check:"+c.check) || !strings.Contains(fmt.Sprint(refusal["params"]), "status:fail") {
+				t.Fatalf("forced refusal without the finding that refused it: %v", refusal)
+			}
+			unchanged(t, dir, c.files)
+		})
 	}
-	model := t.TempDir()
-	if err := os.Symlink(filepath.Join(outside, "config.json"), filepath.Join(model, "config.json")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(model, "model.safetensors"), []byte("weights"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	post(model, false, http.StatusBadRequest)
-	result := post(model, true, http.StatusCreated)
-	if !strings.Contains(fmt.Sprint(result["registration_warning"]), "config.json") {
-		t.Fatalf("existing diagnostic lost: %v", result)
-	}
-	post(filepath.Join(model, "missing"), true, http.StatusBadRequest)
+	post(filepath.Join(t.TempDir(), "missing"), true, http.StatusBadRequest)
 }

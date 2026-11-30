@@ -6,11 +6,13 @@ import { installFleet } from "./helpers/fakeFleet.ts";
 import { I18nextProvider } from "react-i18next";
 import { list } from "./helpers/listPage.ts";
 
-const { i18n, locale } = await createI18n(["models"]);
+const { i18n, locale } = await createI18n(["models", "storage"]);
 const models = locale.models;
 const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const apiModule = await import("../src/api.ts");
 const { RegisterPathModal } = await import("../src/pages/ModelsPageParts.tsx");
+const { FeedbackHost, message: feedback } = await import("../src/ui-kit/feedback");
+const { APIError } = await import("../src/apiError.ts");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");
 const { default: RegisterStorageModelModal } = await import("../src/pages/storage/RegisterStorageModelModal.tsx");
 
@@ -18,7 +20,7 @@ const api = apiModule.api;
 const original = { importStorage: api.importStorage, storages: api.storages, registerModelPath: api.registerModelPath, registerLocalModel: api.registerLocalModel, previewLocalModel: api.previewLocalModel, imageVersions: api.imageVersions, nodesPage: api.nodesPage, nodes: api.nodes };
 // The dialogs search nodes on the server (NodePicker); the fake answers as GET /nodes?page=… does,
 // and refuses a request for the whole fleet.
-afterEach(() => { cleanup(); Object.assign(api, original) });
+afterEach(() => { cleanup(); feedback.destroy(); Object.assign(api, original) });
 
 function storage(over: Record<string, unknown>) {
   return { id: 1, name: "default", type: "local", enabled: true, is_default: true, all_nodes: true, path: "/data", targets: [], nodes: { total: 1, ready: 1, problems: [] }, writable: true, model_count: 0, deployment_ids: [], ...over };
@@ -33,7 +35,7 @@ async function fillPath(path = "/models/qwen") {
   fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: path } });
 }
 function renderPath() {
-  return render(<I18nextProvider i18n={i18n}><RegisterPathModal model={model} onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
+  return render(<I18nextProvider i18n={i18n}><FeedbackHost /><RegisterPathModal model={model} onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
 }
 
 beforeEach(() => { installFleet(api as never, nodes as never); });
@@ -44,30 +46,34 @@ async function registerLocal(storages: unknown[]) {
   api.previewLocalModel = (async () => ({ node_uuid: "n1", path: "/models/qwen", source_id: "local/qwen", name: "qwen", weight_bytes: 1024, input_modalities: ["text"] })) as never;
   const bodies: unknown[] = [];
   api.registerLocalModel = (async (body: unknown) => { bodies.push(body); return {}; }) as never;
-  render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
   fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
   fireEvent.click(await screen.findByText(models.register.localPath));
   return bodies;
 }
 
-for (const problem of ["config.json: invalid JSON", "model directory holds no files", "unfinished download: model.part", "model check returned no report"]) {
-  test(`local force survives a failed preview and displays its result: ${problem}`, async () => {
-    const bodies = await registerLocal(oneLocal);
-    api.previewLocalModel = (async () => { throw new Error(problem); }) as never;
-    api.registerLocalModel = (async (body: unknown) => { bodies.push(body); return { registration_warning: problem }; }) as never;
-    fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.detail.node }));
-    fireEvent.click(await screen.findByText("gpu3"));
-    fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/models/custom" } });
-    fireEvent.click(screen.getByRole("button", { name: models.register.parsePreview }));
-    await screen.findByText(problem);
-    assert.equal(bodies.length, 0);
-    fireEvent.click(screen.getByRole("checkbox", { name: models.register.forceDirectory }));
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(`${models.register.forceConfirm}$`) }));
-    await waitFor(() => assert.equal(bodies.length, 1));
-    assert.equal((bodies[0] as { force: boolean }).force, true);
-    assert.ok((await screen.findAllByText(problem)).length > 0);
-  });
-}
+// What the server answers (internal/server/api/model_dir_admission.go): a
+// refusal lists every finding, a forced registration what it went past.
+const unverified = { check: "unverified_component", status: "warn", path: "text_encoder" };
+const refusal = () => new APIError("MODEL_DIRECTORY_REJECTED", { findings: [{ ...unverified, status: "fail" }] }, "rejected", 400);
+const unverifiedText = `text_encoder: ${locale.storage.scan.metadataIssue.unverified_component}`;
+
+test("local force survives a refused preview and shows what it went past", async () => {
+  const bodies = await registerLocal(oneLocal);
+  api.previewLocalModel = (async () => { throw refusal(); }) as never;
+  api.registerLocalModel = (async (body: unknown) => { bodies.push(body); return { registration_findings: [unverified] }; }) as never;
+  fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.detail.node }));
+  fireEvent.click(await screen.findByText("gpu3"));
+  fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/models/custom" } });
+  fireEvent.click(screen.getByRole("button", { name: models.register.parsePreview }));
+  await screen.findAllByText(new RegExp(`${unverifiedText} \\[${models.register.findingBlocking}\\]`));
+  assert.equal(bodies.length, 0);
+  fireEvent.click(screen.getByRole("checkbox", { name: models.register.forceDirectory }));
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`${models.register.forceConfirm}$`) }));
+  await waitFor(() => assert.equal(bodies.length, 1));
+  assert.equal((bodies[0] as { force: boolean }).force, true);
+  await screen.findAllByText((text) => text.includes(`- ${unverifiedText}`) && !text.includes(models.register.findingBlocking));
+});
 
 test("changing a local path clears force and stale diagnostics", async () => {
   await registerLocal(oneLocal);
@@ -75,33 +81,34 @@ test("changing a local path clears force and stale diagnostics", async () => {
   fireEvent.change(path, { target: { value: "/models/a" } });
   fireEvent.click(screen.getByRole("checkbox", { name: models.register.forceDirectory }));
   fireEvent.change(path, { target: { value: "/models/b" } });
-  assert.equal((screen.getByRole("checkbox", { name: models.register.forceDirectory }) as HTMLInputElement).checked, false);
+  assert.equal(screen.getByRole("checkbox", { name: models.register.forceDirectory }).getAttribute("aria-checked"), "false");
 });
 
-test("an existing model path sends force and displays the warning", async () => {
+test("an existing model path sends force and shows what it went past", async () => {
   api.storages = (async () => list(oneLocal)) as never;
   const calls: unknown[][] = [];
-  api.registerModelPath = (async (...args: unknown[]) => { calls.push(args); return { status: "registered", registration_warning: "missing shard" }; }) as never;
+  api.registerModelPath = (async (...args: unknown[]) => { calls.push(args); return { status: "registered", registration_findings: [unverified] }; }) as never;
   renderPath(); await fillPath();
   fireEvent.click(screen.getByRole("checkbox", { name: models.register.forceDirectory }));
   fireEvent.click(screen.getByRole("button", { name: models.register.forceConfirm }));
   await waitFor(() => assert.equal(calls.length, 1));
   assert.deepEqual(calls[0], [9, "n1", "/models/qwen", undefined, true]);
-  const warningVisible = Boolean(await screen.findByText("missing shard"));
-  assert.equal(warningVisible, true, "registration warning is visible");
+  await screen.findAllByText((text) => text.includes(`- ${unverifiedText}`));
 });
 
-test("manual storage registration can retry the same checked directory with force", async () => {
+test("manual storage registration shows the refusal and can retry the same directory with force", async () => {
   const calls: unknown[] = [];
   let registered = 0;
   api.importStorage = (async (_id: number, items: { force?: boolean }[]) => {
     calls.push(items);
-    return items[0].force ? { imported: [{ rel_path: "custom", model_id: 4, registration_warning: "missing weights" }], failed: [] } : { imported: [], failed: [{ rel_path: "custom", error: "missing weights" }] };
+    return items[0].force
+      ? { imported: [{ rel_path: "custom", model_id: 4, registration_findings: [unverified] }], failed: [] }
+      : { imported: [], failed: [{ rel_path: "custom", error: "rejected", error_detail: { code: "MODEL_DIRECTORY_REJECTED", params: { findings: [{ ...unverified, status: "fail" }] }, message: "rejected" } }] };
   }) as never;
-  render(<I18nextProvider i18n={i18n}><RegisterStorageModelModal storageId={3} onClose={() => {}} onRegistered={() => { registered++; }} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><RegisterStorageModelModal storageId={3} onClose={() => {}} onRegistered={() => { registered++; }} /></I18nextProvider>);
   fireEvent.change(screen.getByLabelText(models.register.relativePath), { target: { value: "custom" } });
   fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
-  await screen.findByText("missing weights");
+  await screen.findAllByText(new RegExp(`${unverifiedText} \\[${models.register.findingBlocking}\\]`));
   assert.equal(registered, 0);
   fireEvent.click(screen.getByRole("checkbox", { name: models.register.forceDirectory }));
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`${models.register.forceConfirm}$`) }));

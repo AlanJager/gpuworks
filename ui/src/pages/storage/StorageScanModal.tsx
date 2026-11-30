@@ -6,6 +6,7 @@ import { productMessageText } from "../../apiError";
 import type { Storage, StorageImportItem, StorageImportResult, StorageScanCandidate, StorageScanSkipped } from "../../storageTypes";
 import { storageErrorText } from "../../storageDisplay";
 import RegisterStorageModelModal from "./RegisterStorageModelModal";
+import { Button as ZeronButton } from "../../components/ui/button";
 import { formatBytes } from "../../format";
 
 const pageLimit = 200;
@@ -145,7 +146,7 @@ export default function StorageScanModal({ storage, onClose, onImported }: {
       width={980}
       destroyOnHidden
       footer={[
-        <Button key="manual" onClick={() => setManual(true)}>{tModels("register.manualDirectory")}</Button>,
+        <ZeronButton key="manual" type="button" variant="secondary" onClick={() => setManual(true)}>{tModels("register.manualDirectory")}</ZeronButton>,
         <Button key="close" onClick={onClose}>{t("scan.close")}</Button>,
         <Button key="import" type="primary" loading={importing} disabled={selectedCount === 0} onClick={() => void doImport()}>{t("scan.import", { count: selectedCount })}</Button>,
       ]}

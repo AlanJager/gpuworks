@@ -82,7 +82,7 @@ var rpcOwners = map[string]owner{
 	proto.RPCModelCopyStop:     ownModels,
 	proto.RPCModelEvict:        ownModels,
 	proto.RPCCacheEvict:        ownModels,
-	proto.RPCRegisterPath:      ownModels,
+	proto.RPCModelInspectDir:   ownModels,
 	proto.RPCSourceProbe:       ownModels,
 	proto.RPCModelSyncListen:   ownModels,
 	proto.RPCModelSyncSend:     ownModels,

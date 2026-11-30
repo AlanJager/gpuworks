@@ -723,12 +723,15 @@ The request for `POST /api/v1/models/{id}/register-path` is
 `storage_id` selects the storage to which the record belongs, rather than restricting the path. If omitted, it uses the storage of the model's existing copy on the node first, or the default local storage otherwise.
 This operation only registers existing files; it does not copy or move directories. To import a library from shared storage, use the storage scan/import endpoints.
 
-Returns `200 {"status":"registered"}` on success. The node checks that the directory is readable, contains non-empty files, and has no incomplete downloads;
-Metadata must identify exactly one complete model entry in the directory. Formats with embedded metadata, such as GGUF, do not require `config.json`; parent directories, non-model directories, and unknown layouts return 409. `registered` means the selected model directory has been registered;
+Returns `200 {"status":"registered"}` on success. The node inspects the directory (the agent's `model.inspect_dir`) and returns every finding; the management node decides whether to register it:
+the directory is registered only when it is readable, contains non-empty files, has no incomplete downloads, and its metadata identifies exactly one complete model entry. Formats with embedded metadata, such as GGUF, do not require `config.json`. `registered` means the selected model directory has been registered;
 it does not guarantee that the engine can load the model. Do not treat a request as invalid because the path is outside the storage root.
 
-An empty `path` returns 400; a missing target model returns 404. The node rejects missing or empty directories and directories containing unfinished `.part`/`.part.state` files (leftovers beside a file complete at the size `.part.state` records do not count);
-the endpoint returns 409 and does not replace the existing registration. If the agent cannot return directory recognition metadata, the endpoint returns `AGENT_UPGRADE_REQUIRED`; upgrade the agent first. Errors such as unavailable RPC to the actual node may also return 409; handle them according to the error details.
+`"force":true` is for a directory the recognition rules or code misjudge: apart from an empty directory (`empty_model_directory`) and an unfinished download (`unfinished_download`; delete the `.part` file when it is a leftover), no finding refuses the registration any longer, including no or several recognized models, an unknown component, missing files and unreadable files;
+the success response lists them in `registration_findings` (`status` is `warn`). A forced registration does not rewrite the model's existing metadata. `POST /api/v1/models/local` and each item of `POST /api/v1/storages/{id}/import` accept the same `force` with the same check and decision; an import item's findings are in `imported[].registration_findings` and a refusal is in `failed[].error_detail`.
+
+An empty `path` returns 400; a missing target model returns 404. A directory that fails the check returns 409 `MODEL_DIRECTORY_REJECTED`, with every finding in `params.findings` (`check`, `status`, `path`, `detail`; those that refused it are `fail`), and the existing registration is not replaced.
+`.part`/`.part.state` leftovers beside a file complete at the size `.part.state` records do not count as unfinished downloads. If the agent does not support `model.inspect_dir`, the endpoint returns `AGENT_UPGRADE_REQUIRED`; upgrade the agent first. Errors such as unavailable RPC to the actual node may also return 409; handle them according to the error details.
 
 ## Images / Storages (Image Catalog and Storage Policies)
 
@@ -3142,8 +3145,8 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 146f9e0fd42298bc13935db9fcbba8b68e20b2b467b335eef6ffad44fcc40eca ## Slurm (Cluster Connection) -->
 <!-- translation-source-sha256: 5a161260a094cd1743da27929ac7c644284eec5f1251c884ae3d30f1f1170202 ## Models -->
 <!-- translation-source-sha256: 03d6ca2dfb163e761628ea87dd54aa33c6095320907a8c4474ba399c25c63fee ### List Filtering and Presence Summary -->
-<!-- translation-source-sha256: 536c79e56bf4d787dec94eef14773f9e978accf7d42427e195db79e5fa0ac045 ### Register an Existing Node Path -->
-<!-- translation-source-sha256: 4b628882fb9f81e4e9c7522ee12c14411088823dc7a0595b0c86caf8fcdb8738 ## Images / Storages (Image Catalog and Storage Policies) -->
+<!-- translation-source-sha256: 5c86a1f170d525425da55d2580aabca84092662e8151dc4091802bf3ff8e56b5 ### Register an Existing Node Path -->
+<!-- translation-source-sha256: 502bf0bff5f492eec03d954bde5fd6d9bcf5febac3441deef8da3cf03ee9b3cf ## Images / Storages (Image Catalog and Storage Policies) -->
 <!-- translation-source-sha256: 5a937a0329b1aabd619bac36afbe45ff963584a7031b8588b3c6d1c9ebabdbe0 ### Register an image already on a node -->
 <!-- translation-source-sha256: 04f403145369bea2e0886af6fd3a84add59d07299152c9a53cc09ef3d598fdf0 ### Storage Configuration and Cache Status -->
 <!-- translation-source-sha256: 76495aa0a302fbe279f354b4207253de032639c11e8498c2041f1b8a373a248c ### Storage File Operation Scope and Errors -->

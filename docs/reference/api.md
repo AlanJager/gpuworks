@@ -725,12 +725,15 @@ macOS 忽略 `no_systemd`。
 `storage_id` 选择记录归属，不是路径范围限制；省略时优先采用该模型在节点上已有副本的存储，否则取默认本地存储。
 该操作只登记已有文件，不复制或搬迁目录。共享存储的库导入使用存储扫描/导入接口。
 
-成功返回 `200 {"status":"registered"}`。节点检查目录可读、有非空文件且没有未完成下载；
-目录元数据必须识别出恰好一个完整模型入口，GGUF 等自带元数据的格式不要求 `config.json`；父目录、非模型目录和未知布局返回 409。`registered` 表示调用方选定的模型目录已登记，
+成功返回 `200 {"status":"registered"}`。节点检查目录（agent 的 `model.inspect_dir`）并返回每条发现，是否登记由管理节点决定：
+目录可读、有非空文件且没有未完成下载，元数据识别出恰好一个完整模型入口时才登记；GGUF 等自带元数据的格式不要求 `config.json`。`registered` 表示调用方选定的模型目录已登记，
 不保证引擎可以加载该模型。不能用“路径在存储范围外”判断请求无效。
 
-空 `path` 返回 400；目标模型不存在返回 404；缺失、空目录或含未完成 `.part`/`.part.state` 的目录由节点拒绝（同名文件已完整、大小等于 `.part.state` 记录的残留不计），
-接口返回 409，已有登记不被替换。agent 过旧、无法返回目录元数据识别结果时，返回 `AGENT_UPGRADE_REQUIRED`，需先升级 agent。真实节点 RPC 不可用等错误也可能返回 409，调用方应结合错误内容处理。
+请求加 `"force":true` 用于识别规则或识别代码误判的目录：除空目录（`empty_model_directory`）和未完成的下载（`unfinished_download`，确认是残留时删除 `.part` 文件即可）外，任何检查发现都不再阻止登记，包括未识别出或识别出多个模型、未知组件、缺失的文件和无法读取的文件；
+成功响应带 `registration_findings` 列出这些发现（`status` 为 `warn`）。强制登记不改写模型已有的元数据。`POST /api/v1/models/local` 与 `POST /api/v1/storages/{id}/import` 的每个导入项接受同样的 `force`，检查与判定相同；导入项的发现在 `imported[].registration_findings`，拒绝原因在 `failed[].error_detail`。
+
+空 `path` 返回 400；目标模型不存在返回 404；目录未通过检查返回 409 `MODEL_DIRECTORY_REJECTED`，`params.findings` 列出全部发现（`check`、`status`、`path`、`detail`，阻止登记的为 `fail`），已有登记不被替换。
+同名文件已完整、大小等于 `.part.state` 记录的 `.part`/`.part.state` 残留不算未完成下载。agent 不支持 `model.inspect_dir` 时返回 `AGENT_UPGRADE_REQUIRED`，需先升级 agent。真实节点 RPC 不可用等错误也可能返回 409，调用方应结合错误内容处理。
 
 ## Images / Storages（镜像目录与存储策略）
 

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { Alert, Button, Card, Checkbox, Collapse, Descriptions, Form, Input, Modal, Select, message } from "antd";
+import { Alert, Button, Card, Collapse, Descriptions, Form, Input, Modal, Select, message } from "antd";
+import { Checkbox } from "../../components/ui/checkbox";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
@@ -18,7 +19,8 @@ import { Modalities } from "../ModelsPageParts";
 import { formatBytes } from "../../format";
 import { useLocalStorageChoice } from "./useStorages";
 import NodePicker from "../../nodes/NodePicker";
-import { localRegistrationErrorText } from "./localRegistrationError";
+import { localRegistrationErrorText, modelDirFindingsText } from "./localRegistrationError";
+import { HelpTip } from "../../ui-kit/HelpTip";
 import { OutboundHostAccess, useOutboundHostAccess } from "../../components/OutboundHostAccess";
 
 // The two-step sources are the ones whose identity cannot be typed from
@@ -151,7 +153,7 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
       // Registered without metadata: say why (the management node's rules
       // or reach), so the operator knows where to look.
       if (registered?.metadata_notice) message.warning(productMessageText((key, options) => i18n.t(key, { ns: "common", ...options }), registered.metadata_notice), 8);
-      if (registered?.registration_warning) message.warning(registered.registration_warning, 10);
+      if (registered?.registration_findings?.length) feedback.warning(<span style={{ whiteSpace: "pre-wrap" }}>{`${t("register.inspectionWarning")}\n${modelDirFindingsText(t, registered.registration_findings)}`}</span>, 10);
       reset();
       onDone();
     } catch (e) {
@@ -202,8 +204,8 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
         <Form.Item label={t("column.sourceID")} name="source_id" rules={[{ required: true, whitespace: true }]}><Input readOnly={fromCatalog} placeholder="Qwen/Qwen3-8B" /></Form.Item>
         <Collapse size="small" ghost items={[{ key: "advanced", label: t("register.advanced"), children: <Form.Item label={t("detail.revision")} name="revision" extra={t("register.revisionNote")}><Input readOnly={fromCatalog} placeholder={t("register.revisionPlaceholder")} /></Form.Item> }]} />
       </>}
-      {source === "local" && <Form.Item extra={t("register.forceHelp")}><Checkbox checked={force} onChange={(event) => setForce(event.target.checked)}>{t("register.forceDirectory")}</Checkbox></Form.Item>}
-      {source === "local" && problem && <Alert type="warning" showIcon message={t("register.inspectionWarning")} description={<div style={{ whiteSpace: "pre-wrap" }}>{problem}</div>} style={{ marginBottom: 16 }} />}
+      {source === "local" && <div className="mb-4 flex items-center gap-1"><label className="flex items-center gap-2"><Checkbox checked={force} onCheckedChange={setForce} />{t("register.forceDirectory")}</label><HelpTip content={t("register.forceHelp")} /></div>}
+      {source === "local" && problem && <Notice className="mb-4" tone="warning" title={t("register.inspectionWarning")}><div style={{ whiteSpace: "pre-wrap" }}>{problem}</div></Notice>}
       {source === "local" && preview && <Alert type="success" showIcon message={t("register.localParsed")} description={<Descriptions size="small" column={2}><Descriptions.Item label={t("register.path")} span={2}>{preview.path}</Descriptions.Item><Descriptions.Item label={t("detail.architecture")}>{preview.arch || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("detail.precision")}>{preview.precision || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.context")}>{preview.context_length?.toLocaleString() || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.directorySize")}>{formatBytes(preview.weight_bytes)}</Descriptions.Item><Descriptions.Item label={t("column.inputModalities")} span={2}><Modalities values={preview.input_modalities} /></Descriptions.Item></Descriptions>} style={{ marginBottom: 16 }} />}
       {source === "url" && urlPreview && <Alert type="success" showIcon message={t("register.urlParsed")} description={<Descriptions size="small" column={2}><Descriptions.Item label={t("register.directoryURLLabel")} span={2}>{urlPreview.source_url}</Descriptions.Item><Descriptions.Item label={t("detail.architecture")}>{urlPreview.arch || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("detail.precision")}>{urlPreview.precision || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.context")}>{urlPreview.context_length?.toLocaleString() || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.directorySize")}>{formatBytes(urlPreview.weight_bytes)}</Descriptions.Item><Descriptions.Item label={t("register.fileCount")} span={2}>{urlPreview.files_count}</Descriptions.Item><Descriptions.Item label={t("column.inputModalities")} span={2}><Modalities values={urlPreview.input_modalities} /></Descriptions.Item></Descriptions>} style={{ marginBottom: 16 }} />}
       {previewSources.has(source ?? "") && parsed && <>

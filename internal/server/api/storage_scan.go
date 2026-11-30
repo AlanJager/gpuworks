@@ -233,42 +233,26 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 	if !ok {
 		return result, errors.New("invalid relative path")
 	}
-	var reg registerPathResponse
-	var err error
-	if item.Force {
-		reg, result.RegistrationWarning, err = a.prepareForcedModelRegistration(ctx, node.UUID, host, row.ID)
-	} else {
-		reg, err = callNodeParseModelMetadata(ctx, a.d.CallNode, node.UUID, host, row.ID)
+	inspection, err := a.inspectModelDir(ctx, node.UUID, host, row.ID)
+	if err != nil {
+		return result, err
 	}
+	result.RegistrationFindings, err = admitModelDir(inspection, admissionModeFor(item.Force))
 	if err != nil {
 		return result, err
 	}
 	nestedEntry := false
-	if !item.Force {
-		if err := validateModelMetadata(reg.Metadata); err != nil {
-			return result, err
-		}
-	}
-	if reg.Metadata != nil && (!item.Force || len(reg.Metadata.Entries) == 1) {
-		if len(reg.Metadata.Entries) == 0 {
-			return result, errors.New("directory does not identify exactly one model entry")
-		}
+	if entries := inspection.Report.Entries; len(entries) == 1 {
 		// This directory is an entry inside a confirmed repository. It holds
 		// the entry's files directly, whereas a remote subfolder artifact keeps
 		// that subfolder beneath its root. Do not equate those two layouts.
-		nestedEntry = reg.Metadata.Entries[0].Path != "."
+		nestedEntry = entries[0].Path != "."
 		if nestedEntry {
 			item.Source, item.SourceID, item.Revision, item.Subfolder = "local", item.RelPath, "local", ""
 		}
 	}
-	var dir modelDir
-	if reg.Metadata != nil || !item.Force {
-		dir, err = a.modelDirFromMetadata(ctx, node.UUID, host, reg.Metadata)
-		if err != nil {
-			return result, err
-		}
-	}
-	item.SizeBytes = reg.SizeBytes
+	dir := modelDirFromReport(inspection.Report)
+	item.SizeBytes = inspection.SizeBytes
 	// The model already recorded at this path owns it, whatever its source id
 	// says now: a local model's source id can be renamed after import.
 	holder := a.modelRecordedAt(row.ID, item.RelPath)

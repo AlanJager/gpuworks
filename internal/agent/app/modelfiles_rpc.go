@@ -17,23 +17,15 @@ import (
 	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
 )
 
-type registerPathParams struct {
-	Path          string `json:"path"`
-	ParseMetadata bool   `json:"inspect_metadata,omitempty"`
-	StorageID     uint   `json:"storage_id,omitempty"`
+type inspectModelDirParams struct {
+	Path      string `json:"path"`
+	StorageID uint   `json:"storage_id,omitempty"`
 }
 
-type registerPathResult struct {
-	Path      string                `json:"path"`
-	SizeBytes int64                 `json:"size_bytes"`
-	Metadata  *modelmetadata.Report `json:"metadata,omitempty"`
-	// Revision is the commit a huggingface download left in the directory's
-	// metadata, when all its files share one (modelscan.HuggingFaceCommit).
-	Revision string `json:"revision,omitempty"`
-}
-
-func (n *NodeRuntime) rpcRegisterPath(ctx context.Context, params json.RawMessage) (any, error) {
-	var p registerPathParams
+// rpcInspectModelDir answers what a directory on this node holds, without
+// deciding whether it may be registered: that is the server's call.
+func (n *NodeRuntime) rpcInspectModelDir(ctx context.Context, params json.RawMessage) (any, error) {
+	var p inspectModelDirParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
 	}
@@ -41,59 +33,19 @@ func (n *NodeRuntime) rpcRegisterPath(ctx context.Context, params json.RawMessag
 	if p.Path == "." || p.Path == "" {
 		return nil, fmt.Errorf("path is required")
 	}
-	var result registerPathResult
-	var root string
-	if p.StorageID != 0 {
+	if p.StorageID == 0 {
+		return modelscan.InspectDir(ctx, "", p.Path)
+	}
+	root, _, err := n.storageWork().readyMount(p.StorageID)
+	if err != nil {
+		return nil, err
+	}
+	var result modelmetadata.DirInspection
+	err = n.storageDo(p.StorageID, "parse_metadata", 50*time.Second+n.storageTimeouts().scanGrace, func() error {
 		var err error
-		root, _, err = n.storageWork().readyMount(p.StorageID)
-		if err != nil {
-			return nil, err
-		}
-	}
-	readModelDirectory := func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		var report modelmetadata.Report
-		var err error
-		// Registration adopts a user-supplied directory rather than a verified
-		// download manifest. Recognize this exact directory before walking its
-		// bytes, even when the server already has metadata for the model.
-		if root != "" {
-			report, err = modelscan.ParseMetadataWithin(ctx, root, p.Path)
-		} else {
-			report, err = modelscan.ParseMetadata(ctx, p.Path)
-		}
-		if err != nil {
-			return err
-		}
-		if err := report.ValidateSingleEntry(); err != nil {
-			return err
-		}
-		if p.ParseMetadata {
-			result.Metadata = &report
-		}
-		info, err := os.Stat(p.Path)
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			return fmt.Errorf("path is not a directory: %s", p.Path)
-		}
-		size, err := validateModelDir(p.Path)
-		if err != nil {
-			return err
-		}
-		result.Path, result.SizeBytes = p.Path, size
-		result.Revision = modelscan.HuggingFaceCommit(p.Path)
-		return ctx.Err()
-	}
-	var err error
-	if p.StorageID != 0 {
-		err = n.storageDo(p.StorageID, "parse_metadata", 50*time.Second+n.storageTimeouts().scanGrace, readModelDirectory)
-	} else {
-		err = readModelDirectory()
-	}
+		result, err = modelscan.InspectDir(ctx, root, p.Path)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

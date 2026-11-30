@@ -1,4 +1,4 @@
-import type { ModelFetchRetry, ModelStoragePresence } from "../storageTypes";
+import type { ModelDirFinding, ModelFetchRetry, ModelStoragePresence } from "../storageTypes";
 import type { ProductMessage } from "../apiError";
 import type { InferenceAPIOperation } from "../inferenceApi";
 import type { ListPage } from "./http";
@@ -69,7 +69,8 @@ export interface Model {
   storages?: ModelStoragePresence[];
   /** On a registration's answer only: why the management node read no metadata. */
   metadata_notice?: ProductMessage;
-  registration_warning?: string;
+  /** On a forced registration's answer only: what it went past. */
+  registration_findings?: ModelDirFinding[];
 }
 
 export interface LocalModelPreview {
