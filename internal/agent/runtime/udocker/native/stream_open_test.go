@@ -17,7 +17,9 @@ import (
 // never runs (seen as a sidecar pull that wrote no tar under CI load).
 func TestStreamConsumerReadsABlobRenamedBeforeItRuns(t *testing.T) {
 	// One P, and no yield between starting the stream and the rename: a
-	// goroutine that opens the file itself is still queued when the name moves.
+	// goroutine that opens the file itself is almost always still queued when
+	// the name moves (the rename is a syscall, so the runtime may hand the P on
+	// now and then; the old code failed 49 or 50 runs in 50).
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	dir := t.TempDir()
 	payload := strings.Repeat("layer-bytes", 1024)
@@ -50,5 +52,34 @@ func TestStreamConsumerReadsABlobRenamedBeforeItRuns(t *testing.T) {
 		}
 	default:
 		t.Fatal("the consumer never ran: the blob was renamed before startStream's goroutine opened it")
+	}
+}
+
+// A blob whose temporary file cannot be opened gets a consumer that never runs:
+// finish and stop return at once, nothing is committed, and the download is
+// not failed by it.
+func TestStreamWhoseFileCannotBeOpenedNeverRunsItsConsumer(t *testing.T) {
+	growth := newGrowingFile(10, 10, 1)
+	growth.finish(nil)
+	called := false
+	d := &Downloader{Stream: func(context.Context, Descriptor, io.Reader) (func(bool), error) {
+		called = true
+		return func(bool) { t.Error("commit called for a consumer that never ran") }, nil
+	}}
+	missing := filepath.Join(t.TempDir(), "gone")
+	for _, end := range []string{"finish", "stop", "finish then stop"} {
+		handle := d.startStream(context.Background(), Descriptor{Digest: "sha256:y", Size: 10}, missing, growth)
+		switch end {
+		case "finish":
+			handle.finish()
+		case "stop":
+			handle.stop()
+		default:
+			handle.finish()
+			handle.stop()
+		}
+	}
+	if called {
+		t.Fatal("the consumer ran although its file could not be opened")
 	}
 }
