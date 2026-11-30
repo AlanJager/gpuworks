@@ -1372,7 +1372,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | `YIELD_POLICY_NEEDS_SLEEP` | 400 | 编辑部署时要关掉可休眠，但它的出让策略（`params.policy`）不是不自动出让；先把出让策略改为不自动出让 |
 | `NODE_REPLACEMENT_INVALID` | 400 | 重调度等待时间要是 0（从不）或 60–604800 秒 |
 | `REPLICAS_PLACE_ON_TOO_MANY` | 400 | `place_on` 的节点数超过本次增加的副本数 |
-| `PINNED_GPUS_TOO_FEW` | 400 | 手动放置的单机部署用 `placement.gpus` 钉了整卡，这些卡同时放不下所要的副本数：`params.gpus` 是钉住的卡号列表，`per_replica` 是每个副本至少用几张，`maximum` 是能同时放下的副本数，`replicas` 是所要的副本数。减少副本数、多钉几张卡，或改成自动放置；评估时这个错误显示在副本数旁 |
+| `PINNED_GPUS_TOO_FEW` | 400 | 手动放置的单机部署用 `placement.gpus` 钉了整卡，这些卡同时放不下所要的副本数：`params.gpus` 是钉住的卡号列表，`per_replica` 是每个副本至少用几张，`maximum` 是能同时放下的副本数，`replicas` 是所要的副本数。减少副本数、多钉几张卡，或改成自动放置；评估时这个错误显示在副本数旁。设了 dGPU 显存上限、或节点厂商按显存份额共卡（如 Apple）时不检查 |
 | `REPLICAS_PLACE_ON_REFUSED` | 409 | `place_on` 里的某个节点不能放新副本，`params.reason` 为 `unknown`（节点不存在）、`offline`、`cordoned`、`requirements`（不满足节点条件）或 `no_room`（试算放不下）；自动放置的多机部署还有 `no_group`（所写的节点凑不成一个放得下的副本：不同计算网络或架构，或卡不够） |
 
 **可能原因（agent 侧失败）**

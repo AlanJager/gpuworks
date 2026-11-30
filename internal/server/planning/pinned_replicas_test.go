@@ -98,3 +98,41 @@ func TestARefusedPreviewOfAPinnedReplicaKeepsItsStatedCount(t *testing.T) {
 		}
 	}
 }
+
+// On a node whose vendor shares the pinned card by memory (Apple: replicas
+// without a memory limit are admitted by their share of it, several on one
+// card), the cards' count bounds nothing and the shortfall is dropped; on a
+// whole-card vendor, on a node not known, or when the shared card is not one
+// of the pinned ones, it stands.
+func TestPinnedReplicaShortfallOnANodeThatSharesItsCardByMemory(t *testing.T) {
+	placement, err := ParsePlacement(`{"gpus":[0],"tp":1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := PinnedReplicaShortfallOf(placement, false, 2)
+	if short == nil {
+		t.Fatal("no shortfall on the cards' count")
+	}
+	mac := &store.Node{GPUs: []store.GPU{{Index: 0, Name: "Apple M4 Max", Vendor: "apple", ArchID: "M4 Max", MemoryTotal: 96 << 30}}}
+	nvidia := &store.Node{GPUs: []store.GPU{{Index: 0, Name: "NVIDIA A100-SXM4-80GB", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0"}}}
+	if got := short.On(mac); got != nil {
+		t.Fatalf("an Apple node that shares its card by memory was bounded: %+v", got)
+	}
+	if got := short.On(nvidia); got != short {
+		t.Fatalf("a whole-card node lost its shortfall: %+v", got)
+	}
+	if got := short.On(nil); got != short {
+		t.Fatalf("a node not known lost its shortfall: %+v", got)
+	}
+	other, err := ParsePlacement(`{"gpus":[1],"tp":1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := PinnedReplicaShortfallOf(other, false, 2).On(mac); got == nil {
+		t.Fatal("a shortfall on cards the node does not share was dropped")
+	}
+	var none *PinnedReplicaShortfall
+	if none.On(mac) != nil {
+		t.Fatal("no shortfall became one")
+	}
+}

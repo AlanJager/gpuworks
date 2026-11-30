@@ -3,6 +3,7 @@ package planning
 import (
 	"slices"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -67,6 +68,24 @@ func DeploymentPinnedReplicaShortfall(dep *store.Deployment, nodes []string, rep
 		return nil
 	}
 	return PinnedReplicaShortfallOf(placement, dep.VRAMLimitBytes > 0, replicas)
+}
+
+// On is the shortfall on the node the cards are pinned on: nil when its
+// vendor shares one of those cards by memory (accelerator.SharedByMemory),
+// where whole-card replicas without a memory limit are admitted by their
+// share of the card and several fit on one, so the cards' count bounds
+// nothing. What a vendor does is its definition's to say; a node not known
+// is judged on the cards' count alone.
+func (s *PinnedReplicaShortfall) On(node *store.Node) *PinnedReplicaShortfall {
+	if s == nil || node == nil {
+		return s
+	}
+	for _, gpu := range node.OwnedGPUs() {
+		if slices.Contains(s.GPUs, gpu.Index) && accelerator.SharedByMemory(node.VendorOf(gpu)) {
+			return nil
+		}
+	}
+	return s
 }
 
 // params are the shortfall's figures as both its product error and its

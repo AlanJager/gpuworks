@@ -1370,7 +1370,7 @@ See [Sleep / Wake](sleep-wake.md).
 | `YIELD_POLICY_NEEDS_SLEEP` | 400 | An edit turns sleep off while the deployment's yield policy (`params.policy`) is not never yield automatically; set the yield policy to never first |
 | `NODE_REPLACEMENT_INVALID` | 400 | The node-loss rescheduling wait must be 0 (never) or 60–604800 seconds |
 | `REPLICAS_PLACE_ON_TOO_MANY` | 400 | `place_on` names more nodes than the replicas being added |
-| `PINNED_GPUS_TOO_FEW` | 400 | A manually placed single-node deployment pins whole cards with `placement.gpus`, and those cards cannot hold the requested replicas at once: `params.gpus` is the list of pinned card indexes, `per_replica` the fewest cards each replica takes, `maximum` how many replicas fit at once, `replicas` how many were requested. Lower the replica count, pin more cards, or switch to automatic placement; an evaluation shows this error beside the replica count |
+| `PINNED_GPUS_TOO_FEW` | 400 | A manually placed single-node deployment pins whole cards with `placement.gpus`, and those cards cannot hold the requested replicas at once: `params.gpus` is the list of pinned card indexes, `per_replica` the fewest cards each replica takes, `maximum` how many replicas fit at once, `replicas` how many were requested. Lower the replica count, pin more cards, or switch to automatic placement; an evaluation shows this error beside the replica count. Not checked with a dGPU memory limit, or on a node whose vendor shares cards by memory share (Apple, for example) |
 | `REPLICAS_PLACE_ON_REFUSED` | 409 | A node in `place_on` cannot take a new replica; `params.reason` is `unknown` (no such node), `offline`, `cordoned`, `requirements` (does not satisfy the node requirements), or `no_room` (the trial plan does not fit); an automatically placed multi-node deployment also has `no_group` (the named nodes cannot form a replica that fits: different compute networks or architectures, or not enough cards) |
 
 **Possible causes (agent-side failures)**
@@ -1657,7 +1657,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: add832ec4ab268d576c36b2fc99eba23a41a9ba25040cceb7b68ff0583f0f8ab ### Retry After Fixing the Cause -->
 <!-- translation-source-sha256: 9a0d3b26f07b18af50009812e57ba83c2151a2d170f03f4dad39c0699c395d42 ## Gateway Returns 401, 404, or 503 -->
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
-<!-- translation-source-sha256: 31cae59785936c8cb7b87fa4efbefc6b774a194961d418e487fcdee46aeb1440 ## Sleep / Wake Failure -->
+<!-- translation-source-sha256: e6b55791476f8ab1165d856921d599f01181f2bd499f127b2a26e330931423c1 ## Sleep / Wake Failure -->
 <!-- translation-source-sha256: 6bed70deff3f0668d6c10fbbf64777d85d384d8c080f53cef873e0f3e0a97a34 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
 <!-- translation-source-sha256: b644afbe4321ae8504f06b77eb0b2273d535abb9bbc789682d32390b91efa3bb ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->

@@ -289,11 +289,12 @@ func (c *Controller) pickPoolNode(ctx context.Context, deployment *unitDeploymen
 // pinnedReplicaShortfall is the shortfall of a deployment whose replicas are
 // more than the cards an operator pinned them to on its one node hold, once
 // its replicas there take all the room those cards have
-// (planning.DeploymentPinnedReplicaShortfall); nil otherwise. It reads
-// nothing: the requirements and the replicas on the candidate are the pass's.
+// (planning.DeploymentPinnedReplicaShortfall) on the candidate's node; nil
+// otherwise. It reads nothing: the requirements, the candidate's node and its
+// replicas there are the pass's.
 func pinnedReplicaShortfall(deployment *unitDeployment, candidate *planning.PoolCandidate) *planning.PinnedReplicaShortfall {
 	dep := deployment.dep
-	short := planning.DeploymentPinnedReplicaShortfall(dep, deployment.requirements[nodelabel.KeyNode], max(dep.Replicas, 1))
+	short := planning.DeploymentPinnedReplicaShortfall(dep, deployment.requirements[nodelabel.KeyNode], max(dep.Replicas, 1)).On(candidate.Node)
 	if short == nil || short.Room < 1 || candidate.Replicas < short.Room {
 		return nil
 	}
