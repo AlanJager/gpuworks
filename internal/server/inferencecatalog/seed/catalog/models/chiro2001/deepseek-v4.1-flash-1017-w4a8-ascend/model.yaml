@@ -4,6 +4,7 @@ display_title: DeepSeek V4.1 Flash 1017 W4A8 Ascend (Chiro)
 input_modalities: [text, image]
 context_length: 262144
 readme_zh_cn: README.zh-CN.md
+readme_en: README.en.md
 specs:
 - name: w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1
   display_name_zh_cn: 910B×8 · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1

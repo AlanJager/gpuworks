@@ -1,6 +1,6 @@
 # Chiro DeepSeek V4.1 Flash 1017 W4A8
 
-适用于单机 8 张 Ascend 910B 系列卡，每卡至少 64 GiB。单个部署副本使用 TP4、DP2 和跨 8 张卡的专家并行。GPUworks Runner 使用 `gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1`，已验证 ARM64 镜像。
+适用于单机 8 张 Ascend 910B 系列卡，每卡至少 64 GiB。单个部署副本使用 TP4、DP2 和跨 8 张卡的专家并行。GPUWorks Runner 使用 `gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1`，已验证 ARM64 镜像。
 
 ## 准备权重
 
@@ -11,11 +11,11 @@ cd engram_int8
 bash ./reassemble_engram_weights.sh
 ```
 
-脚本会校验分片及重组后的文件。确认 `engram_int8` 中第 1 层和第 14 层的 `.weight.safetensors` 与 `.scale.safetensors` 都存在，然后在 GPUworks 中注册已准备好的本地模型目录。启动时平台将权重目录只读挂载，模板会检查这四个文件。
+脚本会校验分片及重组后的文件。确认 `engram_int8` 中第 1 层和第 14 层的 `.weight.safetensors` 与 `.scale.safetensors` 都存在，然后在 GPUWorks 中注册已准备好的本地模型目录。启动时平台将权重目录只读挂载，模板会检查这四个文件。
 
 ## 部署
 
-1. 在 GPUworks 的推理模板页面打开 Chiro DeepSeek V4.1 Flash 1017 W4A8，选择 `910B×8 · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1`。
+1. 在 GPUWorks 的推理模板页面打开 Chiro DeepSeek V4.1 Flash 1017 W4A8，选择 `910B×8 · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1`。
 2. 选择已注册的模型目录和单机整卡部署，给一个副本分配 8 张卡。主机需能容纳约 206 GiB 的 Engram 表，以及进程、页缓存和系统开销。部署的共享内存使用模板声明的 512 GiB。
 3. 服务就绪后，通过 `/v1/chat/completions` 分别发一条文本和一条带图请求，验证两种输入。
 

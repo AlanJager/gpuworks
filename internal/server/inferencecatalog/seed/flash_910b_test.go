@@ -126,10 +126,8 @@ func TestFlash910BProfilesPlaceAndLaunchTheirOwnShape(t *testing.T) {
 	}
 }
 
-// The eight-card W4A8 profile takes exactly eight A2 cards of 32 GiB or more, launches
-// them as TP8 with a published recipe's switches, and carries the four values
-// the 2026-11-23 measurement changed: 16 sequences, 8192 batched tokens,
-// decode graphs up to 64, and thinking off by default.
+// The Chiro profile matches the 910B family and requires eight cards on one
+// node with at least 64 GiB per card.
 func TestChiro910BProfileMatchesFamilyAndPlacement(t *testing.T) {
 	_, spec := catalogSpec(t, "chiro2001/deepseek-v4.1-flash-1017-w4a8-ascend",
 		"w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1")
@@ -167,6 +165,10 @@ func TestChiro910BProfileMatchesFamilyAndPlacement(t *testing.T) {
 	}
 }
 
+// The eight-card W4A8 profile takes exactly eight A2 cards of 32 GiB or more, launches
+// them as TP8 with a published recipe's switches, and carries the four values
+// the 2026-11-23 measurement changed: 16 sequences, 8192 batched tokens,
+// decode graphs up to 64, and thinking off by default.
 func TestQwen38EightCard910BProfileLaunchesThePublishedRecipe(t *testing.T) {
 	_, spec := catalogSpec(t, "qwen/qwen3.8-flash-next", "w4a8-vllm-910b-tp8-mtp")
 	_, fourCard := catalogSpec(t, "qwen/qwen3.8-flash-next", "w4a8-vllm-910b-tp4-mtp")
