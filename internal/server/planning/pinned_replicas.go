@@ -2,8 +2,6 @@ package planning
 
 import (
 	"slices"
-	"strconv"
-	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
@@ -74,12 +72,8 @@ func DeploymentPinnedReplicaShortfall(dep *store.Deployment, nodes []string, rep
 // params are the shortfall's figures as both its product error and its
 // scheduler reason state them.
 func (s PinnedReplicaShortfall) params() map[string]any {
-	gpus := make([]string, 0, len(s.GPUs))
-	for _, index := range s.GPUs {
-		gpus = append(gpus, strconv.Itoa(index))
-	}
 	return map[string]any{
-		"gpus": strings.Join(gpus, ", "), "per_replica": s.PerReplica, "replicas": s.Replicas, "maximum": s.Room,
+		"gpus": slices.Clone(s.GPUs), "per_replica": s.PerReplica, "replicas": s.Replicas, "maximum": s.Room,
 	}
 }
 

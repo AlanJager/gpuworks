@@ -4,7 +4,6 @@ import (
 	"slices"
 	"sort"
 	"strconv"
-	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -109,12 +108,11 @@ func (c *Controller) pinnedGPUsRefusal(dep *store.Deployment, pin pinnedCards) *
 		holders = append(holders, map[string]any{"deployment": name, "state": states[id]})
 	}
 	sort.SliceStable(holders, func(i, j int) bool { return holders[i]["deployment"].(string) < holders[j]["deployment"].(string) })
-	gpus := make([]string, 0, len(pin.gpus))
-	for _, index := range pin.gpus {
-		gpus = append(gpus, strconv.Itoa(index))
-	}
+	// The cards as a list, as every other reason that names cards states
+	// them; records written before were a joined text, which the console
+	// still reads.
 	return &scheduler.Reason{Code: scheduler.ReasonPinnedGPUsUnavailable, Params: map[string]any{
-		"node": pin.node.DisplayName(), "gpus": strings.Join(gpus, ", "), "holders": holders,
+		"node": pin.node.DisplayName(), "gpus": slices.Clone(pin.gpus), "holders": holders,
 	}}
 }
 

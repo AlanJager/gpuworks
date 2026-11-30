@@ -40,7 +40,7 @@ func TestAPinnedPDCardTakenNamesItsHolder(t *testing.T) {
 			continue
 		}
 		params, _ := reason["params"].(map[string]any)
-		want := map[string]any{"node": n1.DisplayName(), "gpus": "0", "holders": []any{map[string]any{"deployment": "chat-bot", "state": "running"}}}
+		want := map[string]any{"node": n1.DisplayName(), "gpus": []any{float64(0)}, "holders": []any{map[string]any{"deployment": "chat-bot", "state": "running"}}}
 		if !reflect.DeepEqual(params, want) {
 			t.Fatalf("params = %v, want %v", params, want)
 		}
@@ -90,7 +90,7 @@ func TestAPinnedReplicaNamesTheDeploymentHoldingItsCard(t *testing.T) {
 	}
 	events := eventCodes(t, st, dep.ID, store.EventDeploymentUnschedulable)
 	want := []map[string]any{{"scheduler": map[string]any{"code": "pinned_gpus_unavailable", "params": map[string]any{
-		"node": node.DisplayName(), "gpus": "0", "holders": []any{map[string]any{"deployment": "qa-holder", "state": "starting"}},
+		"node": node.DisplayName(), "gpus": []any{float64(0)}, "holders": []any{map[string]any{"deployment": "qa-holder", "state": "starting"}},
 	}}}}
 	if !reflect.DeepEqual(events, want) {
 		got, _ := json.Marshal(events)
@@ -209,7 +209,7 @@ func TestReplicasPastThePinnedCardsSayTheyNeverFit(t *testing.T) {
 	}
 	events := eventCodes(t, st, dep.ID, store.EventDeploymentUnschedulable)
 	want := []map[string]any{{"scheduler": map[string]any{"code": "pinned_gpus_too_few", "params": map[string]any{
-		"node": node.DisplayName(), "gpus": "0", "per_replica": float64(1), "replicas": float64(2), "maximum": float64(1),
+		"node": node.DisplayName(), "gpus": []any{float64(0)}, "per_replica": float64(1), "replicas": float64(2), "maximum": float64(1),
 	}}}}
 	if !reflect.DeepEqual(events, want) {
 		got, _ := json.Marshal(events)

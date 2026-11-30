@@ -59,7 +59,7 @@ func TestDeploymentPinnedReplicaShortfallStatesItsFigures(t *testing.T) {
 	if short == nil {
 		t.Fatal("no shortfall")
 	}
-	params := map[string]any{"gpus": "0", "per_replica": 1, "replicas": 2, "maximum": 1}
+	params := map[string]any{"gpus": []int{0}, "per_replica": 1, "replicas": 2, "maximum": 1}
 	if err := short.Error(); err.Code() != messages.ErrorPinnedGPUsTooFew || !reflect.DeepEqual(err.Params(), params) {
 		t.Fatalf("error = %s %v", err.Code(), err.Params())
 	}

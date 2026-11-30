@@ -100,7 +100,7 @@ func TestPinnedReplicaScaleReportsBusyAndPreservesDesiredCount(t *testing.T) {
 	}
 	event, found, err := env.Store().LatestScheduleEvent(dep.ID)
 	if err != nil || !found || event.Code != store.EventDeploymentUnschedulable ||
-		!strings.Contains(event.Data, `"gpus":"0, 1"`) || !strings.Contains(event.Data, `"holders":[{"deployment":"card-one-holder","state":"running"}]`) {
+		!strings.Contains(event.Data, `"gpus":[0,1]`) || !strings.Contains(event.Data, `"holders":[{"deployment":"card-one-holder","state":"running"}]`) {
 		t.Fatalf("missing refusal event: %+v found=%v err=%v", event, found, err)
 	}
 	status, data := scale(3)

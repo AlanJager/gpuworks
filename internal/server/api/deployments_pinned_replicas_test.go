@@ -24,7 +24,7 @@ func pinnedReplicasBody(modelID uint, shape string) string {
 // nothing is refused.
 func TestEvaluateAndCreateRefuseMoreReplicasThanThePinnedCardsHold(t *testing.T) {
 	h, st, modelID := twoCardFixture(t)
-	const wantParams = `{"gpus":"0, 1","maximum":2,"per_replica":1,"replicas":3}`
+	const wantParams = `{"gpus":[0,1],"maximum":2,"per_replica":1,"replicas":3}`
 
 	rec := httptest.NewRecorder()
 	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(pinnedReplicasBody(modelID, `,"replicas":3`))))
@@ -85,7 +85,7 @@ func TestScalingPastThePinnedCardsIsRefused(t *testing.T) {
 	if status, body := scale(3); status != http.StatusBadRequest {
 		t.Fatalf("scale to 3 = %d %s", status, body)
 	} else {
-		wantJSON(t, body, `{"code":"PINNED_GPUS_TOO_FEW","error":"the pinned GPUs hold fewer replicas than requested","params":{"gpus":"0, 1","maximum":2,"per_replica":1,"replicas":3}}`)
+		wantJSON(t, body, `{"code":"PINNED_GPUS_TOO_FEW","error":"the pinned GPUs hold fewer replicas than requested","params":{"gpus":[0,1],"maximum":2,"per_replica":1,"replicas":3}}`)
 	}
 	if status, body := scale(2); status != http.StatusOK || !strings.Contains(body, `"replicas":2`) {
 		t.Fatalf("scale to 2 = %d %s", status, body)

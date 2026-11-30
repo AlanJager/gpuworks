@@ -82,7 +82,9 @@ function scheduleParams(t: TFunction<"deploy">, code: string, params: Record<str
     case "held_by_non_yielding":
       return heldParams(t, params);
     case "pinned_gpus_unavailable":
-      return { ...params, holders: pinnedHoldersText(t, params?.holders) };
+      return { ...params, gpus: gpusText(params?.gpus), holders: pinnedHoldersText(t, params?.holders) };
+    case "pinned_gpus_too_few":
+      return { ...params, gpus: gpusText(params?.gpus) };
     case "held_outside_platform_not_allowed":
     case "external_resource_unavailable":
       return { ...params, gpus: listText(params?.gpus) };
@@ -281,4 +283,10 @@ function heldParams(t: TFunction<"deploy">, params: Record<string, unknown> | un
 
 function listText(values: unknown): string {
   return Array.isArray(values) ? values.join(", ") : "";
+}
+
+// gpusText is the cards a reason names: a list, or the joined text records
+// of pinned_gpus_unavailable carried before the list.
+function gpusText(values: unknown): string {
+  return typeof values === "string" ? values : listText(values);
 }
