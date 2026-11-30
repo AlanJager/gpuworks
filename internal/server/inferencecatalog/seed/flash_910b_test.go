@@ -130,6 +130,43 @@ func TestFlash910BProfilesPlaceAndLaunchTheirOwnShape(t *testing.T) {
 // them as TP8 with a published recipe's switches, and carries the four values
 // the 2026-11-23 measurement changed: 16 sequences, 8192 batched tokens,
 // decode graphs up to 64, and thinking off by default.
+func TestChiro910BProfileMatchesFamilyAndPlacement(t *testing.T) {
+	_, spec := catalogSpec(t, "chiro2001/deepseek-v4.1-flash-1017-w4a8-ascend",
+		"w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1")
+	predicate := chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name}
+	for name, want := range map[string]bool{
+		"Ascend 910B": true, "Ascend 910B1": true, "Ascend 910B2": true,
+		"Ascend 910B2C": true, "Ascend 910B3": true, "Ascend 910B4": true,
+		"Ascend 910B4-1": true, "ascend 910b4": true,
+		"Ascend 910A": false, "Ascend 910C": false, "Ascend 310P": false,
+	} {
+		if got := chipmatch.Evaluate(chipmatch.GPU{Vendor: "ascend", Name: name}, predicate).Matched; got != want {
+			t.Errorf("card %q matched=%t, want %t", name, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		count, nodes int
+		memory       float64
+		accepted     bool
+	}{
+		{count: 8, nodes: 1, memory: 64, accepted: true},
+		{count: 8, nodes: 1, memory: 32},
+		{count: 4, nodes: 1, memory: 64},
+		{count: 8, nodes: 2, memory: 64},
+	} {
+		got, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{
+			Count: tc.count, NNodes: tc.nodes, Vendor: "ascend", MinMemoryGiB: tc.memory,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.Reason == "") != tc.accepted {
+			t.Errorf("%d devices on %d nodes with %.0f GiB each: reason=%q, want accepted=%t",
+				tc.count, tc.nodes, tc.memory, got.Reason, tc.accepted)
+		}
+	}
+}
+
 func TestQwen38EightCard910BProfileLaunchesThePublishedRecipe(t *testing.T) {
 	_, spec := catalogSpec(t, "qwen/qwen3.8-flash-next", "w4a8-vllm-910b-tp8-mtp")
 	_, fourCard := catalogSpec(t, "qwen/qwen3.8-flash-next", "w4a8-vllm-910b-tp4-mtp")

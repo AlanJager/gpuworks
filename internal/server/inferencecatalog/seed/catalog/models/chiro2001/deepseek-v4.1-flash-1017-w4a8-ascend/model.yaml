@@ -1,0 +1,110 @@
+model_id: chiro2001/deepseek-v4.1-flash-1017-w4a8-ascend
+source: upstream
+display_title: DeepSeek V4.1 Flash 1017 W4A8 Ascend (Chiro)
+input_modalities: [text, image]
+context_length: 262144
+readme_zh_cn: README.zh-CN.md
+specs:
+- name: w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1
+  display_name_zh_cn: 910B×8 · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1
+  display_name_en: 8×910B · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: chiro2001/DeepSeek-V4.1-Flash-1017-w4a8-Ascend
+        revision: 18291cb3607cef10558c202d6ad8edd62288bab0
+  weight_bytes: 525654346114
+  shm_bytes: 549755813888
+  gpus:
+    vendor: ascend
+    name: '(?i)(^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 8 or gpu.min_memory_gib < 64:
+              return reject("this spec requires eight Ascend 910B devices with at least 64 GiB each on one node")
+          # 90% of 64 GiB, rounded down to whole MiB.
+          return accept(gpu_memory_mib_per_device=58982)
+  pre_start_script: |-
+    model_dir="${GPUWORKS_MODEL_PATH}"
+    for layer in 1 14; do
+      table="$model_dir/engram_int8/layers_${layer}_engram_embed"
+      if [ ! -s "$table.weight.safetensors" ] || [ ! -s "$table.scale.safetensors" ]; then
+        printf '%s\n' "Missing Engram files for layer $layer. Run engram_int8/reassemble_engram_weights.sh on the host and register the prepared model directory." >&2
+        exit 1
+      fi
+    done
+  performance_tradeoffs:
+  - param: --max-num-seqs
+    reason: memory_fit
+    detail_en: A limit of four running sequences per DP replica bounds KV cache and execution memory under long-context load on 64 GiB devices.
+    detail_zh: 每个 DP 副本最多运行 4 条序列，控制 64 GiB 卡上长上下文负载的 KV 和执行显存开销。
+  - param: --speculative-config.enforce_eager
+    reason: hardware_plugin_requires
+    detail_en: DSpark uses the eager proposer path validated on Ascend 910B2.
+    detail_zh: DSpark 草稿使用已在 Ascend 910B2 上验证的即时执行路径。
+  args:
+  - --tensor-parallel-size
+  - '4'
+  - --data-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --quantization
+  - ascend
+  - --dtype
+  - bfloat16
+  - --block-size
+  - '128'
+  - --max-model-len
+  - '262144'
+  - --max-num-batched-tokens
+  - '4096'
+  - --max-num-seqs
+  - '4'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --safetensors-load-strategy
+  - lazy
+  - --trust-remote-code
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":true}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --speculative-config
+  - '{"method":"dspark","num_speculative_tokens":5,"enforce_eager":true}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true}'
+  - --limit-mm-per-prompt
+  - '{"image":4,"video":0}'
+  - --tokenizer-mode
+  - deepseek_v41
+  - --reasoning-parser
+  - deepseek_v41
+  - --tool-call-parser
+  - deepseek_v41
+  - --enable-auto-tool-choice
+  - --api-server-count
+  - '1'
+  env:
+    OMP_NUM_THREADS: '1'
+    HCCL_BUFFSIZE: '1024'
+    HCCL_CONNECT_TIMEOUT: '1200'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_USE_V2_MODEL_RUNNER: '0'
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream

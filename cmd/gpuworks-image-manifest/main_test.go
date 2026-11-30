@@ -83,8 +83,11 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 55 {
-		t.Fatalf("versions = %d, want 55", len(versions))
+	if len(versions) != 56 {
+		t.Fatalf("versions = %d, want 56", len(versions))
+	}
+	if rc2 := versions["cann9.2-910b-vllm0.30.0rc2-r1"]; rc2.AutoSelect != "manual" {
+		t.Fatalf("Chiro's 910B RC2 runner must be retained for manual selection, got %+v", rc2)
 	}
 	// Out of the catalog: sglang 0.5.23 serves MiniCPM-V 4.6 models with a
 	// crash (GWKS-505). The build and the published tags stay; the catalog
