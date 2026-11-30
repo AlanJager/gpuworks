@@ -303,8 +303,8 @@ The instance list for the same cloud account is read at most once per round and 
 when the vendor tool first stopped responding (the first consecutive failure; cleared after a successful probe) and the specific error.
 
 > An accelerator probe failure **does not** take a node offline or change its connection status: a connected node is “Online”, and the terminal, diagnosis, and reconnect actions remain available—
-> a node with a stuck driver is precisely one you need to log in to investigate. When probing fails, information known only to the vendor tool (GPU memory, UUID, health) retains the last successful probe results,
-> marked by “Vendor tool did not answer”; which cards are in the machine and who owns them come from the PCI bus and are unaffected.
+> a node with a stuck driver is precisely one you need to log in to investigate. After a failed probe, memory and UUID retain their last readings. The PCI bus identifies the cards and their ownership.
+> A confirmed inventory timeout displays “GPU inventory timed out” on previously known, node-owned cards still identified by PCI. Cards already in error keep their fault. Newly discovered cards take their initial health from the probe.
 
 **Act on the check results**
 
@@ -1617,7 +1617,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: eff0f8cdc1fc6886c10dc53cd6c1f66d5c3447d6318015a3a7fa450ff2a50ed1 ### Reconnect Manually -->
 <!-- translation-source-sha256: 64e3842de1709fe48ffaf23670317d1da0b979ce090588bb8acef71a5e0de5b2 ### Resolve the Last Error -->
 <!-- translation-source-sha256: 108381a2d432f34b03b95ee5b8f83943512a95ae31ab0880187e387eee3f2e4e ### The Cloud Platform Changed the Connection Address -->
-<!-- translation-source-sha256: 4f206b6067f403eb46d96dc113a00ebc2d489aef79cd5ba6ed1abbe891445e73 ## GPU Not Detected or Vendor Tool Did Not Answer -->
+<!-- translation-source-sha256: 96530234bce830a8680e5cf093fe30059380d5cb9da65c083f09edab49e7615c ## GPU Not Detected or Vendor Tool Did Not Answer -->
 <!-- translation-source-sha256: 7c0cbae4bad413115d729d80091059b5efd0bbc0e0312f0dc914d6dcfc084bc2 ### GPU Count Is 0: Check Tools and Drivers First -->
 <!-- translation-source-sha256: a53303c45629885919cc151f74fd4bb036c0e159c65ca4ef4d3aadff3c10def4 ### Vendor Tool Did Not Answer or Readings Are Stale -->
 <!-- translation-source-sha256: 74b2722aad0df34ca6e673ef831a35a798f246c639a3dfd718e0a47d6b0afb58 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->

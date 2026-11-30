@@ -17,8 +17,8 @@ import (
 //
 // None of it touches the node's connection state. A node whose driver
 // stopped answering still has an agent on the other end — and is the one an
-// operator most needs a terminal on — so a failed probe only records that
-// what is shown is as the last successful probe left it.
+// operator most needs a terminal on. Its connection and its card health
+// are updated independently.
 
 // acceleratorProbeOK reports whether the agent could read its accelerators.
 // A report from an agent that predates the flag counts as a success, which
@@ -38,7 +38,7 @@ const (
 	// adoptPresence: the probe failed, but it still read the PCI bus, and
 	// about that it is authoritative: which cards are in the machine, who
 	// holds each one, where it sits. What only the vendor CLI can say —
-	// memory, identity, health — keeps the last answer the CLI gave.
+	// memory and identity — keeps the last answer the CLI gave.
 	adoptPresence
 	// adoptEverything: the probe succeeded and its report is the truth.
 	adoptEverything
@@ -117,7 +117,7 @@ func acceleratorReportUpdates(updates map[string]any, st proto.NodeStatus, now t
 // hold facts (CardHoldFacts) changed: a card added or removed, or one
 // whose index, vendor or ownership changed.
 func reconcileAcceleratorReport(tx *gorm.DB, nodeID uint, st proto.NodeStatus, adopt cardAdoption, holdOf func(*GPU) SchedulingSource) (cards cardReconcile, err error) {
-	cards, err = reconcileGPUs(tx, nodeID, st.GPUs, adopt, holdOf)
+	cards, err = reconcileGPUs(tx, nodeID, st.GPUs, adopt, st.GPUProbeTimedOut, holdOf)
 	if err != nil {
 		return cardReconcile{}, err
 	}
@@ -206,11 +206,9 @@ var cardReportColumns = append(append([]string(nil), cardRowColumns...), "Schedu
 //
 // Health travels with ownership rather than with the CLI's facts: a card
 // just handed to a virtual machine is no longer this node's to judge, and
-// leaving the old verdict on it would keep offering it. A card still this
-// node's keeps the health its last successful probe found — the reading
-// is stale, which the node's own probe error says, and a stale finding is
-// better than none.
-func presenceOnlyRow(old, fromPCI GPU) GPU {
+// leaving the old verdict on it would keep offering it. A timeout on a card
+// still owned by the node may warn, but cannot clear a known fault.
+func presenceOnlyRow(old, fromPCI GPU, probeTimedOut bool) GPU {
 	row := old
 	row.PCIeBDF = fromPCI.PCIeBDF
 	row.NUMANode = fromPCI.NUMANode
@@ -235,6 +233,10 @@ func presenceOnlyRow(old, fromPCI GPU) GPU {
 		// is that it could not ask.
 		row.HealthStatus = fromPCI.HealthStatus
 		row.HealthCode, row.HealthMessage = fromPCI.HealthCode, fromPCI.HealthMessage
+	case probeTimedOut && fromPCI.HealthCode == accelerator.HealthCLIUnanswered && accelerator.NormalizeHealthLevel(old.HealthStatus) != accelerator.HealthError:
+		row.HealthCode = accelerator.HealthProbeTimeout
+		row.HealthStatus = accelerator.HealthLevel(row.HealthCode)
+		row.HealthMessage = fromPCI.HealthMessage
 	}
 	row.HealthStatus = accelerator.NormalizeHealthLevel(row.HealthStatus)
 	return row
@@ -271,7 +273,7 @@ func cardIdent(g proto.GPUInfo) string {
 // every card after one that appears or goes. Keying on it is what used to
 // make this function juggle rows through negative indexes to get past its
 // own unique constraint.
-func reconcileGPUs(tx *gorm.DB, nodeID uint, gpus []proto.GPUInfo, adopt cardAdoption, holdOf func(*GPU) SchedulingSource) (out cardReconcile, err error) {
+func reconcileGPUs(tx *gorm.DB, nodeID uint, gpus []proto.GPUInfo, adopt cardAdoption, probeTimedOut bool, holdOf func(*GPU) SchedulingSource) (out cardReconcile, err error) {
 	var current []GPU
 	if err := tx.Where("node_id = ?", nodeID).Find(&current).Error; err != nil {
 		return cardReconcile{}, err
@@ -304,9 +306,7 @@ func reconcileGPUs(tx *gorm.DB, nodeID uint, gpus []proto.GPUInfo, adopt cardAdo
 			continue
 		}
 		if adopt == adoptPresence {
-			// The CLI could not be asked, so the card keeps what it last
-			// said about itself and takes only what PCI read.
-			row = presenceOnlyRow(old, row)
+			row = presenceOnlyRow(old, row, probeTimedOut)
 		} else if old.Index != g.Index {
 			out.renumbered = true
 		}

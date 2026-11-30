@@ -16,6 +16,7 @@ func TestLevelAndScheduling(t *testing.T) {
 		HealthMemoryErrorHistory:  {HealthOK, true, false},
 		HealthMemoryRepairPending: {HealthWarning, true, true},
 		HealthVendorWarning:       {HealthWarning, true, true},
+		HealthProbeTimeout:        {HealthWarning, true, true},
 		HealthMemoryUncorrectable: {HealthError, false, false},
 		HealthMemoryRemapFailed:   {HealthError, false, false},
 		HealthResetRequired:       {HealthError, false, false},

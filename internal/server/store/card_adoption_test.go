@@ -276,7 +276,7 @@ func TestAPresenceOnlyRowKeepsWhatOnlyTheCLIKnows(t *testing.T) {
 	// What a probe that could not ask the CLI carries: every CLI field
 	// empty or -1, and a PCI read that moved the card to another NUMA node.
 	fromPCI := newCardRow(7, stored.Ident, proto.GPUInfo{Index: -1, Vendor: "nvidia", PCIeBDF: "0000:3f:00.0", NUMANode: 1})
-	row := presenceOnlyRow(stored, fromPCI)
+	row := presenceOnlyRow(stored, fromPCI, false)
 
 	// Only the vendor's own tool can answer these; a PCI read cannot.
 	if row.Index != stored.Index || row.UUID != stored.UUID || row.MemoryTotal != stored.MemoryTotal ||
@@ -355,4 +355,79 @@ func TestADuplicateCardKeyDoesNotFailTheNodesReport(t *testing.T) {
 	if node.LastSeenAt == nil {
 		t.Fatal("the node's own status was rolled back with the card")
 	}
+}
+
+func TestInventoryTimeoutWarnsOnlyForAffectedKnownCards(t *testing.T) {
+	s := newTestStore(t)
+	const nodeID = "probe-timeout"
+	if _, err := s.RegisterNode(nodeID, HashToken("t"), nodeID); err != nil {
+		t.Fatal(err)
+	}
+	ok, failed := true, false
+	good := proto.GPUInfo{Index: 0, UUID: "GPU-a", Vendor: "nvidia", PCIeBDF: "0000:1c:00.0", MemoryTotalBytes: 24 << 30, Healthy: true}
+	degraded := proto.GPUInfo{Index: 1, UUID: "GPU-b", Vendor: "nvidia", PCIeBDF: "0000:1d:00.0", HealthStatus: accelerator.HealthWarning, HealthCode: accelerator.HealthPCIeLinkDegraded, HealthMessage: "width=x8"}
+	fault := proto.GPUInfo{Index: 2, UUID: "GPU-c", Vendor: "nvidia", PCIeBDF: "0000:1e:00.0", HealthStatus: accelerator.HealthError, HealthCode: accelerator.HealthPCIeFatal, HealthMessage: "fatal=1"}
+	readable := proto.GPUInfo{Index: 3, UUID: "GPU-d", Vendor: "nvidia", PCIeBDF: "0000:20:00.0", Healthy: true}
+	fullReport := proto.NodeStatus{GPUProbeOK: &ok, GPUs: []proto.GPUInfo{good, degraded, fault, readable}}
+	update := func(report proto.NodeStatus) map[string]GPU {
+		t.Helper()
+		if err := s.UpdateNodeStatus(nodeID, report); err != nil {
+			t.Fatal(err)
+		}
+		node, err := s.NodeWithGPUs(nodeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if node.State != NodeStateOnline || node.GPUProbeError != report.GPUProbeError {
+			t.Fatal("unexpected node probe status")
+		}
+		cards := make(map[string]GPU)
+		for _, card := range node.GPUs {
+			cards[card.PCIeBDF] = card
+		}
+		return cards
+	}
+	check := func(card GPU, status, code, message string) {
+		t.Helper()
+		if card.HealthStatus != status || card.HealthCode != code || card.HealthMessage != message {
+			t.Fatalf("%s: got %q/%q %q, want %q/%q %q", card.PCIeBDF, card.HealthStatus, card.HealthCode, card.HealthMessage, status, code, message)
+		}
+	}
+	fromPCI := func(bdf string) proto.GPUInfo {
+		return proto.GPUInfo{Index: -1, Vendor: "nvidia", PCIeBDF: bdf, HealthStatus: accelerator.HealthError, HealthCode: accelerator.HealthCLIUnanswered, HealthMessage: "Vendor CLI=did not answer"}
+	}
+	update(fullReport)
+	report := proto.NodeStatus{GPUProbeOK: &failed, GPUProbeError: "inventory unavailable", GPUs: []proto.GPUInfo{fromPCI(good.PCIeBDF), fromPCI(degraded.PCIeBDF), fromPCI(fault.PCIeBDF), readable}}
+	cards := update(report)
+	check(cards[good.PCIeBDF], accelerator.HealthOK, "", "")
+	check(cards[degraded.PCIeBDF], accelerator.HealthWarning, degraded.HealthCode, degraded.HealthMessage)
+	// A timed-out probe without a PCI roster cannot attribute the timeout to any card.
+	cards = update(proto.NodeStatus{GPUProbeOK: &failed, GPUProbeTimedOut: true, GPUProbeError: "inventory timed out"})
+	check(cards[good.PCIeBDF], accelerator.HealthOK, "", "")
+
+	report.GPUProbeTimedOut = true
+	report.GPUProbeError = "inventory timed out"
+	newCard := fromPCI("0000:1f:00.0")
+	report.GPUs = append(report.GPUs, newCard)
+	cards = update(report)
+	for _, c := range []proto.GPUInfo{good, degraded} {
+		row := cards[c.PCIeBDF]
+		check(row, accelerator.HealthWarning, accelerator.HealthProbeTimeout, report.GPUs[0].HealthMessage)
+		if !row.CanTakeWork() || row.Index != c.Index || row.UUID != c.UUID || row.MemoryTotal != c.MemoryTotalBytes {
+			t.Fatalf("timeout changed card identity, capacity or schedulability: %+v", row)
+		}
+	}
+	check(cards[fault.PCIeBDF], accelerator.HealthError, fault.HealthCode, fault.HealthMessage)
+	check(cards[newCard.PCIeBDF], accelerator.HealthError, newCard.HealthCode, newCard.HealthMessage)
+	check(cards[readable.PCIeBDF], accelerator.HealthOK, "", "")
+
+	report.GPUs[0].Ownership = accelerator.CardPassedThrough
+	cards = update(report)
+	if cards[good.PCIeBDF].CanTakeWork() || cards[good.PCIeBDF].HealthCode != "" {
+		t.Fatal("timeout warning on a passed-through card")
+	}
+	cards = update(fullReport)
+	check(cards[good.PCIeBDF], accelerator.HealthOK, "", "")
+	check(cards[degraded.PCIeBDF], accelerator.HealthWarning, degraded.HealthCode, degraded.HealthMessage)
+	check(cards[fault.PCIeBDF], accelerator.HealthError, fault.HealthCode, fault.HealthMessage)
 }

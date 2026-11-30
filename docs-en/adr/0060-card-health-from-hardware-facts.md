@@ -10,7 +10,8 @@ A card's health used to come only from the vendor tool's state fields (ECC count
 
 ## Decision
 
-1. **Only facts count**: only three things may change a card's health level — hardware error counters growing (AER, ECC, RAS), a recovery the vendor states explicitly (`gpu_recovery_action`, PPU's `xid.*` fields, the official "immediate action" class of an Xid), and a link negotiated below what both its ends support. Temperature, throttle reasons and utilization remain metrics and do not judge health.
+1. **Only facts count**: three types of evidence establish hardware faults or degradation — hardware error counters growing (AER, ECC, RAS), a recovery the vendor states explicitly (`gpu_recovery_action`, PPU's `xid.*` fields, the official "immediate action" class of an Xid), and a link negotiated below what both its ends support. Temperature, throttle reasons and utilization remain metrics and do not judge health.
+   A confirmed GPU inventory timeout can raise a collection warning (`GPU_PROBE_TIMEOUT`) on a previously known, node-owned card still identified on the PCI bus. An existing `Error` retains its cause and evidence. The next successful inventory updates the card from its readings.
 2. **Debouncing only filters sampling noise**: a degraded link is raised after 3 reports in a row and cleared after 3 good ones; link speed is judged only on a card one of this node's instances uses and that is not asleep, because idle cards and switch uplinks lower their speed on purpose. This is not threshold tuning but "when a reading means something".
 3. **State signals clear on the next normal reading**; **event signals need evidence of recovery**: a runtime check passing on the card after the event, or a host reboot or driver reload. Time passing is not evidence — the driver logs once when something happens, and no new log does not mean the card is well. Non-fatal, recovered errors (AER non-fatal) only warn for a while and need no evidence.
 4. **Operator decisions come first**: automatic verdicts are defaults. Explicitly enabling or disabling a card persists until an administrator changes the decision, across reports and server restarts, with no expiry. Health and outside use remain visible; passed-through or driverless cards still cannot be enabled. Cards without an explicit decision follow automatic verdicts. Node automatic stop/resume rules are unchanged, and the platform never lifts an operator's stop. (2026-11-18, GWKS-389: existing enable/disable actions replace the temporary card allowance window.)
@@ -23,5 +24,5 @@ A card's health used to come only from the vendor tool's state fields (ECC count
 
 <!-- translation-source-sha256: eecce64fc3697357f7e2c7848488978bfef0e7aa2a7d90fbf8beee12b7b9d7c1 # ADR 0060: A card's health is judged only from hardware facts; event-type errors need evidence of recovery, and operator decisions come first -->
 <!-- translation-source-sha256: 959b297e5f3839baaf0a9a431c0b3028884566852d59d38455e1d1ea25a18f8e ## Background -->
-<!-- translation-source-sha256: f1e13755a88cd487aeed72e295eab73b009dfd1f4f3962b11bc4c6957f67cdb0 ## Decision -->
+<!-- translation-source-sha256: 48244c98534ed2252938f46e73a197fba969b05a24cfc2de1e174aa5c721ed85 ## Decision -->
 <!-- translation-source-sha256: 6e4552129f36ddda58d245a8cc2a3d6064f629b755c851603d1f9e1e03e81a75 ## Trade-offs -->
