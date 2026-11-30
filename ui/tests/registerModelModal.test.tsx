@@ -316,3 +316,33 @@ test("a registration the source refuses stays in the dialog and is forced only o
   await waitFor(() => assert.equal(done, 1));
   assert.deepEqual(sent.map((body) => [body.source_id, body.force]), [["zai-org/glm-5", undefined], ["zai-org/glm-5x", undefined], ["zai-org/glm-5x", true]]);
 });
+
+// A model already registered under the identity is named by the server: the dialog says so where
+// the form is, reports nothing as registered, and offers to open that model (GWKS-559).
+test("a registration of a model already registered offers to open the existing one", async () => {
+  const { APIError } = await import("../src/apiError");
+  const { MemoryRouter } = await import("react-router-dom");
+  const fallback = "this model is already registered; open the existing model instead";
+  api.createModel = (async () => { throw new APIError("MODEL_ALREADY_REGISTERED", { id: 12, name: "kept" }, fallback, 409); }) as typeof api.createModel;
+  let done = 0;
+  let closed = 0;
+  render(<MemoryRouter initialEntries={["/models"]}><I18nextProvider i18n={i18n}><RegisterModal open onClose={() => { closed++; }} onDone={() => { done++; }} /></I18nextProvider></MemoryRouter>);
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
+  fireEvent.click(screen.getByText("ModelScope", { selector: ".ant-select-item-option-content" }));
+  fireEvent.change(await screen.findByRole("textbox", { name: models.column.sourceID }), { target: { value: "org/kept" } });
+  fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
+
+  const open = await screen.findByRole("link", { name: models.register.openExisting });
+  assert.ok(screen.getByText(fallback));
+  assert.equal(open.getAttribute("href"), "/models?detail=12", "the link opens the model the server named");
+  assert.equal(done, 0, "a refused registration is not reported as done");
+
+  // Editing the repository withdraws the notice about the previous one.
+  fireEvent.change(screen.getByRole("textbox", { name: models.column.sourceID }), { target: { value: "org/other" } });
+  await waitFor(() => assert.equal(screen.queryByRole("link", { name: models.register.openExisting }), null));
+
+  fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
+  fireEvent.click(await screen.findByRole("link", { name: models.register.openExisting }));
+  assert.equal(closed, 1, "opening the existing model closes the dialog");
+  assert.equal(done, 0);
+});

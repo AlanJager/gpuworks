@@ -1,10 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,7 +63,7 @@ func TestSweepRemovesOnlyNodesTheirClusterNoLongerHas(t *testing.T) {
 	var kicked []string
 	strikes := map[string]bool{}
 	sweep := func() {
-		sweepGoneKubeNodes(context.Background(), slog.New(slog.DiscardHandler), st, call, func(u string) { kicked = append(kicked, u) }, now.Add(-15*time.Minute), strikes)
+		sweepGoneKubeNodes(context.Background(), slog.New(slog.DiscardHandler), st, call, func(u string) { kicked = append(kicked, u) }, now.Add(-15*time.Minute), strikes, map[string]bool{})
 	}
 	// The first answer only marks them: a rolling update can be between
 	// deleting and re-creating a node's agent pod.
@@ -90,7 +92,7 @@ func TestSweepRemovesOnlyNodesTheirClusterNoLongerHas(t *testing.T) {
 	// Nobody to ask, or an agent that cannot answer: nothing is removed.
 	failing := func(context.Context, string, string, any) (json.RawMessage, error) { return nil, errors.New("offline") }
 	for range 2 {
-		sweepGoneKubeNodes(context.Background(), slog.New(slog.DiscardHandler), st, failing, func(string) {}, now.Add(-15*time.Minute), strikes)
+		sweepGoneKubeNodes(context.Background(), slog.New(slog.DiscardHandler), st, failing, func(string) {}, now.Add(-15*time.Minute), strikes, map[string]bool{})
 	}
 	if _, err := st.NodeByUUID(stillThere.UUID); err != nil {
 		t.Fatalf("a node was removed without an answer: %v", err)
@@ -134,9 +136,57 @@ func TestSweepNeedsTwoAnswersInARow(t *testing.T) {
 	}
 	strikes := map[string]bool{}
 	for range 3 {
-		sweepGoneKubeNodes(context.Background(), slog.New(slog.DiscardHandler), st, call, func(string) { t.Fatal("removed") }, now.Add(-15*time.Minute), strikes)
+		sweepGoneKubeNodes(context.Background(), slog.New(slog.DiscardHandler), st, call, func(string) { t.Fatal("removed") }, now.Add(-15*time.Minute), strikes, map[string]bool{})
 	}
 	if len(strikes) != 1 {
 		t.Fatalf("strikes = %v, want the last answer's mark", strikes)
+	}
+}
+
+// A node that left its cluster stays while a deployment names it: deleting
+// it would leave the deployment pointing at a node that no longer exists, and
+// what becomes of that deployment is the operator's to decide (GWKS-558).
+func TestSweepKeepsANodeADeploymentNames(t *testing.T) {
+	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	c, err := st.CreateKubeCluster(store.KubeCluster{Name: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	enroll := func(name, state string, seen time.Time) store.Node {
+		n, _, err := st.EnrollKubeNode(c.Token, "uid", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.DB().Model(&store.Node{}).Where("id = ?", n.ID).Updates(map[string]any{"state": state, "last_seen_at": seen}).Error; err != nil {
+			t.Fatal(err)
+		}
+		return *n
+	}
+	enroll("peer", store.NodeStateOnline, now)
+	gone := enroll("gone", store.NodeStateOffline, now.Add(-time.Hour))
+	if _, err := st.CreateDeployment(&store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: gone.ID, State: store.DeployStopped}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(context.Context, string, string, any) (json.RawMessage, error) {
+		return json.Marshal(proto.KubeNodeExistsResult{})
+	}
+	var kicked []string
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	strikes, kept := map[string]bool{}, map[string]bool{}
+	for range 5 {
+		sweepGoneKubeNodes(context.Background(), log, st, call, func(u string) { kicked = append(kicked, u) }, now.Add(-15*time.Minute), strikes, kept)
+	}
+	if _, err := st.NodeByUUID(gone.UUID); err != nil || len(kicked) != 0 {
+		t.Fatalf("node = %v, kicked %v; want it kept while the deployment names it", err, kicked)
+	}
+	// Said once, with the deployment that keeps it, and not as a failure.
+	if n := strings.Count(logs.String(), "kept a node that left its Kubernetes cluster"); n != 1 || !strings.Contains(logs.String(), "pinned (#") || strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("logs = %s; want one info naming the deployment", logs.String())
 	}
 }

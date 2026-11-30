@@ -76,8 +76,13 @@ export const nodesApi = {
     sendJSON<Node>("PUT", `/api/v1/nodes/${uuid}/labels`, { labels }),
   renameNode: (uuid: string, name: string) =>
     sendJSON<Node>("PATCH", `/api/v1/nodes/${uuid}/name`, { name }),
-  deleteNode: (uuid: string, force = false) =>
-    sendJSON<{ status: "deleted"; agent_uninstalled: boolean }>("DELETE", `/api/v1/nodes/${encodeURIComponent(uuid)}${force ? "?force=true" : ""}`),
+  deleteNode: (uuid: string, force = false, opts?: { withStoppedDeployments?: boolean }) => {
+    const query = new URLSearchParams();
+    if (force) query.set("force", "true");
+    if (opts?.withStoppedDeployments) query.set("delete_stopped_deployments", "true");
+    const search = query.toString();
+    return sendJSON<{ status: "deleted"; agent_uninstalled: boolean }>("DELETE", `/api/v1/nodes/${encodeURIComponent(uuid)}${search ? `?${search}` : ""}`);
+  },
   upgradeNode: (uuid: string) =>
     sendJSON<{ status: string; run_id?: number }>("POST", `/api/v1/nodes/${uuid}/upgrade`),
   precheckNode: (body: SSHPrecheckRequest) =>

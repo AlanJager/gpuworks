@@ -397,6 +397,16 @@ def finish(report, server, data, allowed_management):
         {"layer": "source", "audit": data["hub"].audit(), "scope": "actual metadata HTTP; no weight download, agent or GPU execution"}])
 
 
+def already_registered(page, labels, dialog, response, document, ident, name, server, token, data, source):
+    """A second registration of the same artifact is refused with the existing model named (GWKS-559):
+    nothing is written over, and the dialog offers to open that model."""
+    saved = read(server, token, ident)
+    check(response.status == 409 and document.get("code") == "MODEL_ALREADY_REGISTERED"
+          and document.get("params") == {"id": ident, "name": saved["name"]}, source + " duplicate was not refused naming the model")
+    check(len(listed(server, token, data)) == 1 and saved["name"] == name, source + " duplicate changed the registered model")
+    expect(dialog.get_by_role("link", name=labels["register"]["openExisting"], exact=True)).to_have_attribute("href", "/models?detail=" + str(ident))
+
+
 def wire(body, path=MODELS):
     return {"method": "POST", "path": path, "query": "", "body": body}
 
@@ -404,7 +414,8 @@ def wire(body, path=MODELS):
 # Contract: gpuworks/models/huggingface-browser-registration
 # Mainline: source rules select real local HF -> blank revision reads browser SHA/config/index ->
 # real 257-char name400, draft retained and zero records -> corrected201 -> same-artifact
-# duplicate201 reuses exactID -> refresh/detail independent exact metadata -> UI delete404.
+# duplicate409 names exactID and offers it, nothing rewritten -> refresh/detail independent
+# exact metadata -> UI delete404.
 def test_huggingface(page, context, server, artifacts, report, locale, data, token, holder):
     labels = begin(page, context, server, artifacts, report, locale)
     report["step"] = "Hugging Face invalid name and exact browser metadata"
@@ -430,7 +441,7 @@ def test_huggingface(page, context, server, artifacts, report, locale, data, tok
     facts(read(server, token, ident), data, "huggingface", SHA)
     dialog, submit = registration(page, labels, "huggingface", data["repo"], data["name"], report=report, server=server, token=token, data=data)
     response, duplicate = submit_create(page, submit, report)
-    check(response.status == 201 and duplicate["id"] == ident and len(listed(server, token, data)) == 1, "HF duplicate changed artifact identity")
+    already_registered(page, labels, dialog, response, duplicate, ident, data["name"], server, token, data, "HF")
     audit = data["hub"].audit()[offset:]
     expected_paths = {"/hf/" + data["repo"] + "/raw/main/" + f: hashlib.sha256(v.encode()).hexdigest()
         for f, v in (("README.md", README), ("config.json", CONFIG), ("model.safetensors.index.json", INDEX))}
@@ -440,7 +451,7 @@ def test_huggingface(page, context, server, artifacts, report, locale, data, tok
         check(request["origin"] == server.base and request["status"] == 200, "HF metadata did not come from real browser source")
         if expected_paths[request["target"]]:
             strict(request["sha256"], expected_paths[request["target"]], "HF fixture sent different authoritative bytes")
-    report["observations"] = {"created_id": ident, "duplicate_id": duplicate["id"], "saved": read(server, token, ident), "rejected": error}
+    report["observations"] = {"created_id": ident, "duplicate_id": duplicate["params"]["id"], "saved": read(server, token, ident), "rejected": error}
     saved_ui(page, server, labels, data, ident, "huggingface", SHA, token)
     delete_ui(page, server, labels, data, ident, token, report, locale)
     strict(report["requests"], [wire(dict(body, name="x" * 257)), wire(body), wire(body),
@@ -529,14 +540,15 @@ def test_huggingface(page, context, server, artifacts, report, locale, data, tok
     report["omitted_optional"] = {"request_name_omitted": True, "stored_name": data["repo"],
                                   "stored_revision": SHA}
     report["last_step"] = "hub-optional-stored"
-    finish(report, server, data, {MODELS: [400], MODELS + "/" + str(ident): [409]})
+    finish(report, server, data, {MODELS: [400, 409], MODELS + "/" + str(ident): [409]})
 
 
 # Contract: gpuworks/models/modelscope-registration-recovery
 # Mainline: 257-char name400 keeps the dialog and draft -> corrected name with
 # explicit main -> real server converts master; upstream503 still201 with
 # notice and unknown metadata -> UI refresh502 preserves same row -> source recovery
-# refresh200 exact bytes/sameID -> duplicate201 same artifact -> reload/delete404.
+# refresh200 exact bytes/sameID -> duplicate409 names the same artifact before any source
+# read -> reload/delete404.
 def test_modelscope(page, context, server, artifacts, report, locale, data, token, holder):
     labels = begin(page, context, server, artifacts, report, locale)
     data["hub"].available(False)
@@ -605,17 +617,18 @@ def test_modelscope(page, context, server, artifacts, report, locale, data, toke
     expect(detail).not_to_be_visible()
     dialog, submit = registration(page, labels, "modelscope", data["repo"], data["name"], "main", report=report, server=server, token=token, data=data)
     response, duplicate = submit_create(page, submit, report)
-    check(response.status == 201 and duplicate["id"] == ident and len(listed(server, token, data)) == 1, "MS duplicate did not reuse normalized artifact")
+    already_registered(page, labels, dialog, response, duplicate, ident, data["name"], server, token, data, "MS")
     reads = data["hub"].audit()[recovery_offset:]
     files = {f"/ms/models/{data['repo']}/resolve/master/{file}": value for file, value in
              (("config.json", CONFIG), ("README.md", README), ("model.safetensors.index.json", INDEX))}
     expected_targets = ["/ms/api/v1/models/" + data["repo"], *files]
-    strict(sorted(r["target"] for r in reads), sorted(expected_targets * 2), "MS exact recovery/duplicate protocol reads differ")
+    # The duplicate names a revision, so it is refused before any source read: only the refresh reads.
+    strict(sorted(r["target"] for r in reads), sorted(expected_targets), "MS exact recovery/duplicate protocol reads differ")
     for request in reads:
         check(request["origin"] == "" and request["status"] == 200, "MS metadata incorrectly fetched in browser")
         if request["target"] in files:
             strict(request["sha256"], hashlib.sha256(files[request["target"]].encode()).hexdigest(), "MS authority bytes drift")
-    report["observations"] = {"degraded": initial, "notice": notice, "refresh_error": failed.json(), "saved": read(server, token, ident), "duplicate_id": duplicate["id"]}
+    report["observations"] = {"degraded": initial, "notice": notice, "refresh_error": failed.json(), "saved": read(server, token, ident), "duplicate_id": duplicate["params"]["id"]}
     saved_ui(page, server, labels, data, ident, "modelscope", "master", token)
     delete_ui(page, server, labels, data, ident, token, report, locale)
     strict(report["requests"], [wire(rejected_body), wire(expected), wire(None, path), wire(None, path), wire(expected),
@@ -699,7 +712,7 @@ def test_modelscope(page, context, server, artifacts, report, locale, data, toke
     report["omitted_optional"] = {"request_name_omitted": True, "request_revision_empty": True,
                                   "stored_name": data["repo"], "stored_revision": SHA}
     report["last_step"] = "hub-optional-stored"
-    finish(report, server, data, {MODELS: [400], path: [502], MODELS + "/" + str(ident): [409]})
+    finish(report, server, data, {MODELS: [400, 409], path: [502], MODELS + "/" + str(ident): [409]})
 
 
 # Contract: gpuworks/models/template-quick-registration
