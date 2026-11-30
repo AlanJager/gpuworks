@@ -26,7 +26,7 @@ func (e *ModelReferenceError) AllIdle() bool { return allIdle(e.Deployments) }
 // modelReferences lists the deployments that name model id in tx, with each
 // one's instance rows counted.
 func modelReferences(tx *gorm.DB, id uint) ([]DeploymentReference, error) {
-	return deploymentReferences(tx, func(q *gorm.DB) *gorm.DB { return q.Where("model_id = ?", id) })
+	return deploymentReferences(tx, func(q *gorm.DB) *gorm.DB { return q.Where("model_id = ?", id) }, nil)
 }
 
 // DeleteModel removes an unused model and its derived node/profile rows. A

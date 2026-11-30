@@ -12,9 +12,11 @@ type DeploymentReference struct {
 	Name  string
 	State DeploymentState
 	// Instances counts the deployment's instance rows, whatever their state
-	// and wherever they run. A stopped deployment the controller has finished
-	// with has none: a row left, even a stopped or failed one, is a teardown
-	// the agent has not confirmed or a resource lease still being released
+	// and wherever they run, except those that go together with the thing
+	// being deleted (a deleted node's rows only waiting to be removed). A
+	// stopped deployment the controller has finished with has none: a row
+	// left, even a stopped or failed one, is a teardown the agent has not
+	// confirmed or a resource lease still being released
 	// (inferenceNodeHandler.AfterInstanceTerminal), which deleting the row
 	// here would orphan.
 	Instances int
@@ -40,8 +42,9 @@ func allIdle(refs []DeploymentReference) bool {
 
 // deploymentReferences reads the deployments selected by where (id order)
 // with each one's instance rows counted: two queries, however many
-// deployments there are.
-func deploymentReferences(tx *gorm.DB, where func(*gorm.DB) *gorm.DB) ([]DeploymentReference, error) {
+// deployments there are. counted, when not nil, narrows the instance rows
+// counted: rows that go together with the thing being deleted keep nothing.
+func deploymentReferences(tx *gorm.DB, where, counted func(*gorm.DB) *gorm.DB) ([]DeploymentReference, error) {
 	var deps []Deployment
 	if err := where(tx.Select("ID", "Name", "State", "CatalogSelectionSnapshot")).Order("id").Find(&deps).Error; err != nil {
 		return nil, err
@@ -57,9 +60,11 @@ func deploymentReferences(tx *gorm.DB, where func(*gorm.DB) *gorm.DB) ([]Deploym
 		DeploymentID uint
 		N            int
 	}
-	if err := tx.Model(&Instance{}).Select("deployment_id, COUNT(*) AS n").
-		Where("deployment_id IN ?", ids).
-		Group("deployment_id").Scan(&counts).Error; err != nil {
+	count := tx.Model(&Instance{}).Select("deployment_id, COUNT(*) AS n").Where("deployment_id IN ?", ids)
+	if counted != nil {
+		count = counted(count)
+	}
+	if err := count.Group("deployment_id").Scan(&counts).Error; err != nil {
 		return nil, err
 	}
 	rows := make(map[uint]int, len(counts))

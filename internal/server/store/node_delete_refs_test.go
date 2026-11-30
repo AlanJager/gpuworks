@@ -124,3 +124,57 @@ func jsonUintList(ids ...uint) string {
 	}
 	return out + "]"
 }
+
+// A dead node's rows only waiting to be removed go with it, so they do not
+// make the stopped deployment that owns them look busy: the deployment is
+// idle for this deletion and goes with the node and its rows. A leaving row
+// on another node still counts.
+func TestADeadNodesLeavingRowsDoNotKeepItsStoppedDeployment(t *testing.T) {
+	st := newTestStore(t)
+	dead, err := st.RegisterNode("dead-node", HashToken("dead"), "dead-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := st.RegisterNode("other-node", HashToken("other"), "other-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, _ := st.CreateDeployment(&Deployment{Name: "stuck", ServedName: "stuck", NodeID: dead.ID, NodeIDs: jsonUintList(dead.ID), State: DeployStopped})
+	for _, row := range []*Instance{
+		{UUID: "stuck-removing", DeploymentID: dep.ID, NodeID: dead.ID, State: "removing"},
+		{UUID: "stuck-pending", DeploymentID: dep.ID, NodeID: dead.ID, State: "pending-removal"},
+	} {
+		if _, err := st.CreateInstance(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refs, err := st.NodeDeploymentReferences(dead.ID)
+	if err != nil || len(refs) != 1 || refs[0].ID != dep.ID || refs[0].Instances != 0 || !refs[0].Idle() {
+		t.Fatalf("references = %+v, %v; want the stopped deployment, idle", refs, err)
+	}
+	// The same state on another node is a teardown that node has to confirm.
+	if _, err := st.CreateInstance(&Instance{UUID: "elsewhere-removing", DeploymentID: dep.ID, NodeID: other.ID, State: "removing"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DeleteNodeAndDeployments(dead.UUID, true); err == nil {
+		t.Fatal("a deployment still tearing down on another node went with the node")
+	}
+	if err := st.DeleteInstance("elsewhere-removing"); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := st.DeleteNodeAndDeployments(dead.UUID, true)
+	if err != nil || len(deleted) != 1 || deleted[0].ID != dep.ID {
+		t.Fatalf("delete = %+v, %v", deleted, err)
+	}
+	for _, uuid := range []string{"stuck-removing", "stuck-pending"} {
+		if _, err := st.InstanceByUUID(uuid); err == nil {
+			t.Fatalf("row %s outlived its node", uuid)
+		}
+	}
+	if _, err := st.GetDeployment(dep.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deployment = %v, want it gone", err)
+	}
+	if _, err := st.NodeByUUID(dead.UUID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("node = %v, want it gone", err)
+	}
+}

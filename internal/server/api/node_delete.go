@@ -53,7 +53,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if refused := (&store.NodeReferenceError{Deployments: refs}); len(refs) > 0 && (!withIdle || !refused.AllIdle()) {
-		writeNodeInUse(w, refused)
+		writeNodeInUse(w, refused, false)
 		return
 	}
 	instances, err := a.d.Store.InstancesForNode(node.ID)
@@ -98,6 +98,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	// node's to the cluster's health check; nothing here can uninstall either.
 	// The node comes back while the DaemonSet still selects it or the health
 	// check still runs (the cluster is where it is removed).
+	uninstalled := false
 	if !force && node.KubeClusterID == 0 && node.SlurmClusterID == 0 {
 		if !node.HasSSHCredential {
 			writeProductError(w, http.StatusConflict, ErrorNodeDeleteSSHRequired,
@@ -109,12 +110,16 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 				"agent uninstall over SSH was not confirmed; node and SSH credentials retained. Fix SSH and retry, or uninstall the agent manually and use force=true to remove only its management record: "+err.Error(), map[string]any{"detail": err.Error()})
 			return
 		}
+		uninstalled = true
 	}
 	deleted, err := a.d.Store.DeleteNodeAndDeployments(uuid, withIdle)
 	if err != nil {
 		var refused *store.NodeReferenceError
 		if errors.As(err, &refused) {
-			writeNodeInUse(w, refused)
+			// A deployment named the node while its agent was being
+			// uninstalled: the node stays, and the answer says the agent is
+			// gone so the operator retries with force.
+			writeNodeInUse(w, refused, uninstalled)
 			return
 		}
 		if !force {
@@ -142,11 +147,15 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeNodeInUse refuses a node deletion the deployments using the node keep,
-// naming them and whether they can all go with it.
-func writeNodeInUse(w http.ResponseWriter, refused *store.NodeReferenceError) {
+// naming them and whether they can all go with it. A refusal that comes after
+// the agent was uninstalled carries agent_uninstalled: true.
+func writeNodeInUse(w http.ResponseWriter, refused *store.NodeReferenceError, agentUninstalled bool) {
+	params := deploymentReferenceParams(refused.Deployments, refused.AllIdle())
+	if agentUninstalled {
+		params["agent_uninstalled"] = true
+	}
 	writeProductError(w, http.StatusConflict, ErrorNodeInUse,
-		"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments",
-		deploymentReferenceParams(refused.Deployments, refused.AllIdle()))
+		"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments", params)
 }
 
 func (a *apiHandlers) uninstallNode(ctx context.Context, node *store.Node) error {

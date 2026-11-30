@@ -32,22 +32,29 @@ func (e *NodeReferenceError) AllIdle() bool { return allIdle(e.Deployments) }
 // offline keeps its row until the node confirms) goes with the node.
 var nodeLeavingStates = []string{proto.InstRemoving, proto.InstPendingRemoval}
 
-// nodeReferences lists the deployments that use node n in tx: those with an
-// instance on it that is not only leaving, and those that name it among their
-// nodes. A deployment naming a node that no longer exists is one the
-// controller cannot reconcile, start or tear down any more
+// nodeReferences lists the deployments that use any of the nodes in db:
+// those with an instance on one that is not only leaving, and those that
+// name one among their nodes. A deployment naming a node that no longer
+// exists is one the controller cannot reconcile, start or tear down any more
 // (Controller.reconcileDeployment reads its node first), so naming is use
 // even when nothing runs. An unreadable node list names every node
-// (deploymentReferencesNode fails closed). Deleting a node is an operator's
-// action, not a per-event path; the deployments' node columns are read whole.
-func nodeReferences(tx *gorm.DB, n Node) ([]DeploymentReference, error) {
+// (deploymentReferencesNode fails closed). The nodes' own leaving rows are
+// not counted as the deployments' instances: they go with the nodes, so a
+// stopped deployment whose only row is one a dead node will never confirm
+// still goes with it. Deleting nodes is an operator's or a sweep's action,
+// not a per-event path; only deployments that can name a node (by node_id or
+// a node list) are read for their node columns.
+func nodeReferences(db *gorm.DB, nodeIDs []uint) ([]DeploymentReference, error) {
+	if len(nodeIDs) == 0 {
+		return nil, nil
+	}
 	var running []uint
-	if err := tx.Model(&Instance{}).Where("node_id = ? AND state NOT IN ?", n.ID, nodeLeavingStates).
+	if err := db.Model(&Instance{}).Where("node_id IN ? AND state NOT IN ?", nodeIDs, nodeLeavingStates).
 		Distinct().Pluck("deployment_id", &running).Error; err != nil {
 		return nil, err
 	}
 	var placed []Deployment
-	if err := tx.Select("ID", "NodeID", "NodeIDs").Find(&placed).Error; err != nil {
+	if err := db.Select("ID", "NodeID", "NodeIDs").Where("node_id IN ? OR node_ids <> ''", nodeIDs).Find(&placed).Error; err != nil {
 		return nil, err
 	}
 	using := map[uint]bool{}
@@ -55,8 +62,11 @@ func nodeReferences(tx *gorm.DB, n Node) ([]DeploymentReference, error) {
 		using[id] = true
 	}
 	for _, dep := range placed {
-		if deploymentReferencesNode(dep, n.ID) {
-			using[dep.ID] = true
+		for _, nodeID := range nodeIDs {
+			if deploymentReferencesNode(dep, nodeID) {
+				using[dep.ID] = true
+				break
+			}
 		}
 	}
 	if len(using) == 0 {
@@ -66,7 +76,11 @@ func nodeReferences(tx *gorm.DB, n Node) ([]DeploymentReference, error) {
 	for id := range using {
 		ids = append(ids, id)
 	}
-	return deploymentReferences(tx, func(q *gorm.DB) *gorm.DB { return q.Where("id IN ?", ids) })
+	return deploymentReferences(db,
+		func(q *gorm.DB) *gorm.DB { return q.Where("id IN ?", ids) },
+		func(q *gorm.DB) *gorm.DB {
+			return q.Where("NOT (node_id IN ? AND state IN ?)", nodeIDs, nodeLeavingStates)
+		})
 }
 
 // DeleteNode removes a node no deployment uses (DeleteNodeAndDeployments).
@@ -98,7 +112,7 @@ func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool) 
 		if err != nil {
 			return err
 		}
-		refs, err := nodeReferences(tx, n)
+		refs, err := nodeReferences(tx, []uint{n.ID})
 		if err != nil {
 			return err
 		}
@@ -196,14 +210,9 @@ func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool) 
 	return deleted, nil
 }
 
-// NodeDeploymentReferences lists the deployments that use node nodeID
-// (nodeReferences): what a deletion of the node would be refused for.
-func (s *Store) NodeDeploymentReferences(nodeID uint) ([]DeploymentReference, error) {
-	var out []DeploymentReference
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var err error
-		out, err = nodeReferences(tx, Node{ID: nodeID})
-		return err
-	})
-	return out, err
+// NodeDeploymentReferences lists the deployments that use any of the nodes
+// (nodeReferences): what a deletion of them would be refused for. It is a
+// read ahead of the deletion, which checks again in its own transaction.
+func (s *Store) NodeDeploymentReferences(nodeIDs ...uint) ([]DeploymentReference, error) {
+	return nodeReferences(s.db, nodeIDs)
 }

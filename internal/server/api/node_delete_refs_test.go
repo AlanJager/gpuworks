@@ -99,3 +99,61 @@ func TestDeletingANodeWithItsDeploymentsRequiresAuthentication(t *testing.T) {
 		t.Fatalf("an unauthenticated request deleted the node: %v", err)
 	}
 }
+
+// A dead node whose stopped deployment's row on it is stuck in removing (the
+// agent will never confirm) is deleted with force and the stopped
+// deployment: the row, the node and the deployment all go (GWKS-558 review).
+func TestForceDeletingADeadNodeTakesItsStoppedDeploymentAndStuckRow(t *testing.T) {
+	st, node := nodeDeleteFixture(t)
+	h := apiHandlers{d: Deps{Store: st, NodeInstaller: nodeUninstallerStub{uninstall: func(context.Context, provision.SSHProbeRequest) error {
+		t.Fatal("force uninstalled the agent")
+		return nil
+	}}}}
+	dep, err := st.CreateDeployment(&store.Deployment{Name: "stuck", ServedName: "stuck", NodeID: node.ID, NodeIDs: fmt.Sprintf("[%d]", node.ID), State: store.DeployStopped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&store.Instance{UUID: "stuck-1", DeploymentID: dep.ID, NodeID: node.ID, State: "removing"}); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployments":[{"id":%d,"instances":0,"name":"stuck","state":"stopped"}]}}`, dep.ID)
+	if rec := deleteNodeRequest(&h, node.UUID, "?force=true"); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
+	}
+	rec := deleteNodeRequest(&h, node.UUID, "?force=true&delete_stopped_deployments=true")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"status":"deleted","agent_uninstalled":false}` {
+		t.Fatalf("force delete with deployments = %d %s", rec.Code, rec.Body)
+	}
+	if _, err := st.InstanceByUUID("stuck-1"); err == nil {
+		t.Fatal("the stuck row outlived its node")
+	}
+	if _, err := st.GetDeployment(dep.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deployment = %v, want it gone", err)
+	}
+	if _, err := st.NodeByUUID(node.UUID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("node = %v, want it gone", err)
+	}
+}
+
+// A deployment that names the node while its agent is being uninstalled
+// keeps the node; the refusal says the agent is already gone.
+func TestANodeNamedDuringUninstallIsKeptAndSaysTheAgentIsGone(t *testing.T) {
+	st, node := nodeDeleteFixture(t)
+	var named *store.Deployment
+	h := apiHandlers{d: Deps{Store: st, NodeInstaller: nodeUninstallerStub{uninstall: func(context.Context, provision.SSHProbeRequest) error {
+		var err error
+		named, err = st.CreateDeployment(&store.Deployment{Name: "late", ServedName: "late", NodeID: node.ID, State: store.DeployActive})
+		return err
+	}}}}
+	rec := deleteNodeRequest(&h, node.UUID, "")
+	if named == nil {
+		t.Fatal("the uninstall did not run")
+	}
+	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"agent_uninstalled":true,"count":1,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"late","state":"active"}]}}`, named.ID)
+	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
+	}
+	if _, err := st.NodeByUUID(node.UUID); err != nil {
+		t.Fatalf("the node went: %v", err)
+	}
+}
