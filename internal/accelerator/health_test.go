@@ -35,6 +35,17 @@ func TestLevelAndScheduling(t *testing.T) {
 	}
 }
 
+func TestIncompleteInventoryOutranksTimeoutInEitherOrder(t *testing.T) {
+	for _, codes := range [][]string{
+		{HealthProbeTimeout, HealthInventoryIncomplete},
+		{HealthInventoryIncomplete, HealthProbeTimeout},
+	} {
+		if got := MostSevereHealth(codes...); got != HealthInventoryIncomplete {
+			t.Errorf("MostSevereHealth(%v) = %q, want %q", codes, got, HealthInventoryIncomplete)
+		}
+	}
+}
+
 func TestMostSevere(t *testing.T) {
 	if got := MostSevereHealth(); got != "" {
 		t.Fatalf("empty = %q", got)
