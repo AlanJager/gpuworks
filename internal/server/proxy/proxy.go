@@ -44,6 +44,35 @@ type Tunneler interface {
 	Online(nodeUUID string) bool
 }
 
+// reconnectingTunneler is a Tunneler that also knows a node whose agent is
+// reconnecting: no session at this moment, seen recently, so OpenTunnel waits
+// for its next session. The hub is one; a Tunneler without it never routes to
+// a node that is not online.
+type reconnectingTunneler interface {
+	Reconnecting(nodeUUID string) bool
+}
+
+// reconnecting reports a node OpenTunnel would wait for (reconnectingTunneler).
+func (p *Proxy) reconnecting(nodeUUID string) bool {
+	r, ok := p.hub.(reconnectingTunneler)
+	return ok && r.Reconnecting(nodeUUID)
+}
+
+// routable is the node test a pick among candidates uses: a connected node,
+// and only when none of the candidates is on one, also a node whose agent is
+// reconnecting. A replica on a connected node is always preferred, so a
+// deployment with one keeps sending requests there; a deployment whose every
+// replica sits on a reconnecting node sends the request into OpenTunnel's
+// bounded wait instead of refusing it as offline.
+func (p *Proxy) routable(candidates []candidate) func(string) bool {
+	for _, c := range candidates {
+		if p.hub.Online(c.nodeUUID) {
+			return p.hub.Online
+		}
+	}
+	return func(nodeUUID string) bool { return p.hub.Online(nodeUUID) || p.reconnecting(nodeUUID) }
+}
+
 // Proxy serves /v1/*.
 type Proxy struct {
 	// recorder keeps raw exchanges during a debug session (capture.go).

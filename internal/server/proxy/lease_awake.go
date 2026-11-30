@@ -67,9 +67,10 @@ func (p *Proxy) pickAwake(candidates []candidate, policy, affinity string, fresh
 	if !fresh {
 		accept = p.awake
 	}
+	online := p.routable(candidates)
 	l = leaseUntil(func(excluded map[string]bool) *lease {
 		var next *lease
-		next, busy = p.balancer.pickBy(policy, candidates, affinity, excluded, p.hub.Online, adm)
+		next, busy = p.balancer.pickBy(policy, candidates, affinity, excluded, online, adm)
 		return next
 	}, nil, accept)
 	return l, busy

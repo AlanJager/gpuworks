@@ -195,7 +195,13 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 			}
 			if !p.hub.Online(node.UUID) {
 				nodeOffline = true
-				continue
+				// A node whose agent is reconnecting stays a candidate of a
+				// plain deployment: the pick takes it only when no replica is
+				// on a connected node (routable), and the tunnel open then
+				// waits for the agent. PD routes pick their own roles.
+				if pd != nil || !p.reconnecting(node.UUID) {
+					continue
+				}
 			}
 			name, slots := instanceLaunchFacts(dep, &in, planning.HostTranslatesModelPaths(node.RuntimeDriver))
 			c := candidate{instanceID: in.ID, instanceUUID: in.UUID, nodeUUID: node.UUID, port: in.APIPort, modelName: name, uuidHash: fnv64([]byte(in.UUID)), slots: slots, prioritized: runsPriority(dep, &in)}
@@ -253,10 +259,21 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 	}
 	// The engine is up: telling the caller it may still be starting would
 	// send them to the deployment, which shows nothing wrong.
-	if nodeOffline && len(candidates) == 0 {
+	if nodeOffline && !p.anyOnline(candidates) {
 		return target{}, refuse(ErrorModelNodeOffline, map[string]any{"model": modelName}), false
 	}
 	return target{}, refuse(ErrorModelNotReady, map[string]any{"model": modelName}), false
+}
+
+// anyOnline reports a candidate on a connected node. A reconnecting node's
+// replica that could not be leased still leaves the deployment offline.
+func (p *Proxy) anyOnline(candidates []candidate) bool {
+	for _, c := range candidates {
+		if p.hub.Online(c.nodeUUID) {
+			return true
+		}
+	}
+	return false
 }
 
 // instancesGaveUp reports that this deployment stopped retrying. A pending,

@@ -341,3 +341,33 @@ func TestOpenTunnel_WaitsAcrossDeregisterThenRegister(t *testing.T) {
 		t.Fatalf("new session ctrl data-plane streams = %d, want 1", got)
 	}
 }
+
+// Reconnecting is the test the gateway asks before it routes to a node with no
+// session: the same one OpenTunnel's wait uses. A node seen within the window
+// is reconnecting; one gone longer, one that never reported, and one with a
+// session are not.
+func TestReconnectingMatchesTheTunnelWait(t *testing.T) {
+	h := newTestHub(t)
+	fresh, _ := newTestNode(t, h.store)
+	stale, _ := newTestNode(t, h.store)
+	never, _ := newTestNode(t, h.store)
+	live, _ := newTestNode(t, h.store)
+	now := time.Now()
+	if err := h.store.TouchNodesAt(map[string]time.Time{fresh: now.Add(-time.Second), stale: now.Add(-time.Minute), live: now}); err != nil {
+		t.Fatal(err)
+	}
+	registeredSession(t, h, live)
+	for _, tc := range []struct {
+		name, uuid string
+		want       bool
+	}{
+		{"seen a second ago, no session", fresh, true},
+		{"gone a minute, no session", stale, false},
+		{"never reported", never, false},
+		{"connected", live, false},
+	} {
+		if got := h.Reconnecting(tc.uuid); got != tc.want {
+			t.Errorf("%s: Reconnecting = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

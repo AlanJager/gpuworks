@@ -64,6 +64,16 @@ func (h *Hub) parked(site string) {
 	}
 }
 
+// Reconnecting reports a node whose agent has no session here at this moment
+// but was seen within nodeRecentlyOnlineWindow: OpenTunnel waits for its next
+// session (awaitSession). The gateway routes to such a node only when no
+// replica it could use is on a connected node, so the request takes that wait
+// instead of a refusal the reconnect is about to make unnecessary. It reads
+// the node's row; callers ask it only once nothing connected is left.
+func (h *Hub) Reconnecting(uuid string) bool {
+	return h.session(uuid) == nil && h.recentlyOnline(uuid)
+}
+
 // recentlyOnline reports whether the node heartbeat recently enough for a wait
 // to be worthwhile. A node that never reported, or has been gone for longer
 // than nodeRecentlyOnlineWindow, is not waited for.

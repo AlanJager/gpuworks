@@ -1,0 +1,222 @@
+package proxy
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
+	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// reconnectingHub behaves as the hub does while a node's agent reconnects:
+// the node has no session (Online is false) but was seen recently
+// (Reconnecting), and OpenTunnel waits for its next session for a bounded
+// budget. When the session registers in time the tunnel opens on it; when it
+// does not, OpenTunnel answers the hub's data-lane error.
+type reconnectingHub struct {
+	engine string // host:port the agent bridges the tunnel to
+	budget time.Duration
+
+	mu           sync.Mutex
+	online       map[string]bool
+	reconnecting map[string]bool
+	registered   chan struct{} // closed when the node's next session registers
+	opens        []string
+	reconnectAsk int
+}
+
+func (h *reconnectingHub) Online(uuid string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.online[uuid]
+}
+
+func (h *reconnectingHub) Reconnecting(uuid string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reconnectAsk++
+	return !h.online[uuid] && h.reconnecting[uuid]
+}
+
+func (h *reconnectingHub) register(uuid string) {
+	h.mu.Lock()
+	h.online[uuid] = true
+	h.reconnecting[uuid] = false
+	h.mu.Unlock()
+	close(h.registered)
+}
+
+func (h *reconnectingHub) OpenTunnel(ctx context.Context, uuid, _ string) (net.Conn, error) {
+	h.mu.Lock()
+	h.opens = append(h.opens, uuid)
+	online, waits := h.online[uuid], h.reconnecting[uuid]
+	h.mu.Unlock()
+	if !online {
+		if !waits {
+			return nil, fmt.Errorf("node not connected: %s", uuid)
+		}
+		select {
+		case <-h.registered:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(h.budget):
+			return nil, fmt.Errorf("%w: node %s has no live agent session", plane.ErrDataLaneUnavailable, uuid)
+		}
+	}
+	return net.Dial("tcp", h.engine)
+}
+
+func (h *reconnectingHub) seen() ([]string, int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.opens...), h.reconnectAsk
+}
+
+// reconnectFixture is one plain deployment with a running replica on each of
+// nodes, an engine answering every chat, and a gateway over hub.
+func reconnectFixture(t *testing.T, hub *reconnectingHub, nodes ...string) (*Proxy, string) {
+	t.Helper()
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[]}`)
+	}))
+	t.Cleanup(engine.Close)
+	hub.engine = strings.TrimPrefix(engine.URL, "http://")
+	st, err := store.Open("file:proxy_reconnect_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/reconnect", Revision: "main", Name: "reconnect"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dep *store.Deployment
+	for i, uuid := range nodes {
+		node, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dep == nil {
+			if dep, err = st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "reconnect", Engine: "vllm", State: "active"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := st.CreateInstance(&store.Instance{UUID: uuid + "-replica", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30001 + i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key, err := st.CreateAPIKey("reconnect", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(storeplane.New(st), storeNetworks(st), hub, slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
+	t.Cleanup(p.Close)
+	return p, key
+}
+
+func chatThrough(p *Proxy, key string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"reconnect"}`))
+	req.Header.Set("Authorization", "Bearer "+key)
+	rec := httptest.NewRecorder()
+	p.Handler()(rec, req)
+	return rec
+}
+
+// A deployment whose only replica is on a node whose agent is reconnecting is
+// routed there, and the request rides the hub's wait onto the node's next
+// session, instead of being refused at once as offline: the refusal the soak
+// counted 106 times in 7 s of one agent reconnect.
+func TestRequestRidesTheReconnectOfTheOnlyReplicasNode(t *testing.T) {
+	hub := &reconnectingHub{budget: 5 * time.Second, online: map[string]bool{}, reconnecting: map[string]bool{"solo": true}, registered: make(chan struct{})}
+	p, key := reconnectFixture(t, hub, "solo")
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		hub.register("solo")
+	}()
+	start := time.Now()
+	rec := chatThrough(p, key)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body %s, want the request served once the agent reconnected", rec.Code, rec.Body.String())
+	}
+	if took := time.Since(start); took < 250*time.Millisecond || took > 4*time.Second {
+		t.Fatalf("served after %s; want it to have waited for the reconnect and no longer than the budget", took)
+	}
+	if opens, _ := hub.seen(); len(opens) == 0 || opens[0] != "solo" {
+		t.Fatalf("tunnel opens = %v, want the reconnecting node", opens)
+	}
+}
+
+// When the agent does not come back within the hub's budget the client gets
+// the retryable data-lane 503 with its Retry-After, after one budget, not the
+// offline refusal and not a second wait.
+func TestRequestToAReconnectingNodeThatDoesNotComeBackGetsTheRetryable503(t *testing.T) {
+	hub := &reconnectingHub{budget: 300 * time.Millisecond, online: map[string]bool{}, reconnecting: map[string]bool{"solo": true}, registered: make(chan struct{})}
+	p, key := reconnectFixture(t, hub, "solo")
+	start := time.Now()
+	rec := chatThrough(p, key)
+	took := time.Since(start)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"DATA_LANE_UNAVAILABLE"`) {
+		t.Fatalf("status = %d body %s, want 503 DATA_LANE_UNAVAILABLE", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Fatal("the 503 carries no Retry-After")
+	}
+	if opens, _ := hub.seen(); len(opens) != 1 {
+		t.Fatalf("tunnel opens = %v, want one wait, not a resend after the budget was spent", opens)
+	}
+	if took > 3*hub.budget {
+		t.Fatalf("answered after %s, want about one %s budget", took, hub.budget)
+	}
+}
+
+// A replica on a connected node is always preferred: a deployment with one
+// keeps sending requests there and never waits on the reconnecting node.
+func TestAConnectedReplicaIsPreferredOverAReconnectingOne(t *testing.T) {
+	hub := &reconnectingHub{budget: 5 * time.Second, online: map[string]bool{"live": true}, reconnecting: map[string]bool{"back": true}, registered: make(chan struct{})}
+	p, key := reconnectFixture(t, hub, "back", "live")
+	for i := 0; i < 8; i++ {
+		if rec := chatThrough(p, key); rec.Code != http.StatusOK {
+			t.Fatalf("request %d: status = %d body %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	opens, asked := hub.seen()
+	for _, uuid := range opens {
+		if uuid != "live" {
+			t.Fatalf("tunnel opens = %v, want every request on the connected replica", opens)
+		}
+	}
+	if asked != 0 {
+		t.Fatalf("asked %d time(s) whether a node is reconnecting while a connected replica could serve", asked)
+	}
+}
+
+// A node gone longer than the hub waits for (not reconnecting) is refused as
+// offline at once, as before.
+func TestANodeGoneLongerThanTheWaitIsStillRefusedAsOffline(t *testing.T) {
+	hub := &reconnectingHub{budget: 5 * time.Second, online: map[string]bool{}, reconnecting: map[string]bool{}, registered: make(chan struct{})}
+	p, key := reconnectFixture(t, hub, "gone")
+	start := time.Now()
+	rec := chatThrough(p, key)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"MODEL_NODE_OFFLINE"`) {
+		t.Fatalf("status = %d body %s, want 503 MODEL_NODE_OFFLINE", rec.Code, rec.Body.String())
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("refused after %s, want at once", took)
+	}
+	if opens, _ := hub.seen(); len(opens) != 0 {
+		t.Fatalf("tunnel opens = %v, want none for a node not waited for", opens)
+	}
+}
