@@ -26,12 +26,18 @@ type streamHandle struct {
 func (d *Downloader) startStream(ctx context.Context, desc Descriptor, path string, growth *growingFile) *streamHandle {
 	streamCtx, cancel := context.WithCancel(ctx)
 	handle := &streamHandle{cancel: cancel, done: make(chan struct{})}
+	// Open here, not in the goroutine: the download renames path into the
+	// layer store as soon as the blob is verified, and a small blob over a
+	// fast link is verified before a goroutine started now may run. Opened
+	// afterwards, the name is gone and the consumer silently never runs; an
+	// open descriptor follows the file through the rename.
+	file, err := os.Open(path)
+	if err != nil {
+		close(handle.done)
+		return handle // a failed consumer is not a failed download
+	}
 	go func() {
 		defer close(handle.done)
-		file, err := os.Open(path)
-		if err != nil {
-			return
-		}
 		defer file.Close()
 		commit, err := d.Stream(streamCtx, desc, newPrefixReader(file, growth))
 		if err != nil {
