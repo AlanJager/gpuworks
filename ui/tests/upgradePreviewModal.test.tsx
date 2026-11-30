@@ -50,12 +50,12 @@ test("the table pages ten nodes at a time and keeps its columns where they were"
   const widths = () => [...table.querySelectorAll("thead th")].map((cell) => (cell as HTMLElement).style.width);
   const names = () => within(table).getAllByRole("row").slice(1).map((row) => row.textContent?.match(/node-\d+/)?.[0]);
   assert.ok(table.classList.contains("table-fixed"));
-  assert.deepEqual(widths().slice(1), ["280px", "130px", "180px"]);
+  assert.deepEqual(widths().slice(1), ["280px", "200px", "160px"]);
   assert.equal(names().length, 10, "a page holds ten nodes");
   assert.equal(names()[0], "node-0");
   await userEvent.setup().click(within(modal).getByRole("button", { name: locale.common.resourceTable.nextPage }));
   assert.deepEqual(names(), ["node-10", "node-11"], "the second page holds the rest");
-  assert.deepEqual(widths().slice(1), ["280px", "130px", "180px"], "the longer ids of page two do not move the columns");
+  assert.deepEqual(widths().slice(1), ["280px", "200px", "160px"], "the longer ids of page two do not move the columns");
   assert.equal(within(modal).getAllByText("a…0123456789").length, 2, "a long id keeps its first and last segments");
 });
 

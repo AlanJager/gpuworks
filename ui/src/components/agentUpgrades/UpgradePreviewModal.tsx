@@ -13,8 +13,12 @@ import { shortBuild } from "../../buildId";
 const kindTone: Record<string, Pick<BadgeProps, "status" | "color">> = { stable: { status: "success" }, prerelease: { status: "warning" }, development: { color: "orange" }, unknown: { color: "gray" } };
 
 const PAGE_SIZE = 10;
-/** Fixed widths keep the columns where they are from one page to the next. */
-const COLUMN_WIDTHS = { version: 280, action: 130, status: 180 };
+/**
+ * Fixed widths keep the columns where they are from one page to the next. The
+ * action column fits its longest label on one line in either language
+ * ("Replace with target build"); the node column takes the rest and truncates.
+ */
+const COLUMN_WIDTHS = { version: 280, action: 200, status: 160 };
 
 // The batch upgrades the nodes it can and records why it skips the rest, so
 // the dialog leads with what will happen and starts in one click.
