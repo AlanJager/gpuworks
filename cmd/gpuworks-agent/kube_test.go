@@ -173,22 +173,15 @@ func TestKubeStandByRestartsOnceASupportedAcceleratorAppears(t *testing.T) {
 	kubeReexec = func() error { reexecs++; return nil }
 	t.Cleanup(func() { kubeReexec = oldReexec })
 
-	var supported atomic.Bool
-	census := censusFunc(func() []proto.AcceleratorPresence {
-		if supported.Load() {
-			return []proto.AcceleratorPresence{{Vendor: "nvidia", Cards: 1}}
-		}
-		return nil
-	})
-	go func() {
-		time.Sleep(12 * time.Millisecond)
-		supported.Store(true)
-	}()
+	census, looks := cardOnSecondLook()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	stoodBy, err := kubeStandBy(ctx, discardLog(), t.TempDir(), census)
 	if !stoodBy || err != nil || reexecs != 1 {
 		t.Fatalf("kubeStandBy once an accelerator appears = %v, %v, reexecs=%d", stoodBy, err, reexecs)
+	}
+	if got := looks.Load(); got != 2 {
+		t.Fatalf("kubeStandBy looked at the bus %d times, want the first look and one poll", got)
 	}
 }
 
@@ -196,6 +189,21 @@ func TestKubeStandByRestartsOnceASupportedAcceleratorAppears(t *testing.T) {
 type censusFunc func() []proto.AcceleratorPresence
 
 func (f censusFunc) Vendors() []proto.AcceleratorPresence { return f() }
+
+// cardOnSecondLook is a bus that is empty at the first look and has a
+// supported card from the second look on. It counts looks rather than time:
+// a timer that adds the card could fire before kubeStandBy's first look on
+// a loaded host, and the node would then enroll at once instead of standing
+// by.
+func cardOnSecondLook() (kubeAcceleratorCensus, *atomic.Int32) {
+	var looks atomic.Int32
+	return censusFunc(func() []proto.AcceleratorPresence {
+		if looks.Add(1) > 1 {
+			return []proto.AcceleratorPresence{{Vendor: "nvidia", Cards: 1}}
+		}
+		return nil
+	}), &looks
+}
 
 // TestKubeStandByReturnsAnErrorWhenReexecFails: a failed restart is
 // reported rather than silently retried forever.
@@ -208,22 +216,15 @@ func TestKubeStandByReturnsAnErrorWhenReexecFails(t *testing.T) {
 	kubeReexec = func() error { return wantErr }
 	t.Cleanup(func() { kubeReexec = oldReexec })
 
-	var supported atomic.Bool
-	census := censusFunc(func() []proto.AcceleratorPresence {
-		if supported.Load() {
-			return []proto.AcceleratorPresence{{Vendor: "nvidia", Cards: 1}}
-		}
-		return nil
-	})
-	go func() {
-		time.Sleep(12 * time.Millisecond)
-		supported.Store(true)
-	}()
+	census, looks := cardOnSecondLook()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	stoodBy, err := kubeStandBy(ctx, discardLog(), t.TempDir(), census)
 	if !stoodBy || !errors.Is(err, wantErr) {
 		t.Fatalf("kubeStandBy when kubeReexec fails = %v, %v, want the reexec error", stoodBy, err)
+	}
+	if got := looks.Load(); got != 2 {
+		t.Fatalf("kubeStandBy looked at the bus %d times, want the first look and one poll", got)
 	}
 }
 

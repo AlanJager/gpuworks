@@ -129,6 +129,9 @@ Changes to pull credentials, networks and their attachments, node labels, storag
 | GET | `/api/v1/auth/me` | Return the current user and live permissions; does not extend the idle timeout | Management session or platform API token |
 | POST | `/api/v1/auth/activity` | Report real activity and extend the idle timeout; no request body; returns 204 on success | Management session |
 | POST | `/api/v1/auth/password` | Change the signed-in user's own password; on success all of that user's management sessions end | Management session |
+| GET | `/api/v1/auth/sign-in-options` | The sign-in page's ways to sign in: `{local_password, password_form, entries:[{source,label,icon,url}], refusal?}` | None |
+| GET | `/api/v1/auth/sign-in/start?source=<source>` | Start of a sign-in through an identity connector: sets the browser-binding cookie and redirects (302) to the connector's start route | None |
+| GET | `/api/v1/auth/complete?ticket=<ticket>` | Redeems the sign-in ticket in the browser that started the sign-in, creates the session and redirects (302) to the console | None (browser-binding cookie) |
 
 ### Login Request and Response
 
@@ -162,6 +165,53 @@ An incorrect username or password returns `401 INVALID_CREDENTIALS`; overly freq
 Wait for the number of seconds specified by the `Retry-After` response header before retrying. A disabled account returns `403 USER_DISABLED`; when
 `auth.local_password` in `server.yaml` is `local_admin` and the user is not a local administrator, it returns `403 LOCAL_PASSWORD_DISABLED`
 (both are judged only after the password checks out, so neither tells anyone else about the account's state). For other errors, see [Common HTTP Statuses and Error Codes](api-conventions.md#常见-http-状态与错误码).
+
+### Signing In Through an Identity Connector
+
+An identity connector is an extension module that integrates the site's identity source (OIDC, SAML, an office platform's OAuth2 and so on); the server still creates accounts and sessions ([ADR 0085](../adr/0085-external-identity-connectors.md)). With no connector installed, `entries` is empty and the sign-in page has password sign-in only.
+
+`GET /api/v1/auth/sign-in-options` needs no sign-in and returns:
+
+```json
+{"local_password":"all","password_form":"shown","entries":[{"source":"acme","label":"Acme ID","url":"/api/v1/auth/sign-in/start?source=acme"}],"refusal":{"code":"IDENTITY_USERNAME_TAKEN","params":{"username":"alice"},"message":"another account already has this username"}}
+```
+
+| Field | Meaning |
+|---|---|
+| `local_password` | `auth.local_password` of `server.yaml`: `all`, or `local_admin` (only local administrators sign in with a password; see [Configuration](configuration.md)) |
+| `password_form` | How the sign-in page shows the password form: `shown`, or `folded` (when `local_password` is `local_admin` and a connector is available, the form is folded behind "Sign in with a password as a local administrator") |
+| `entries[].source` | The connector's source name |
+| `entries[].label` | The button text, given by the connector and shown as is |
+| `entries[].icon` | The icon name the connector gave, returned as is; the field is reserved, and the console does not show it today |
+| `entries[].url` | The button's link: the server's sign-in start |
+| `refusal` | Why this browser's last sign-in through a connector was refused: a product message `{code, params, message}` (like the evaluation endpoints' product messages: `message` is the English fallback, empty for `SERVICE_UNAVAILABLE`, and the console shows localized text from `code` and `params`); absent when there is none. It comes from the refusal cookie (see below), and its code is always one in the table below |
+| `notice` | When `local_password` is `local_admin` and no connector is available now, why nobody but the local administrators can sign in, for the sign-in page to say: `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}` when connectors offer entries that are not available now (their feature is locked or hidden), `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}` when no connector offers one at all; absent otherwise |
+
+A connector whose feature is locked or hidden is not listed in `entries`. The sign-in page renders only this answer: whether the password form is shown or folded, and what refusal is shown, are the server's to decide; parameters in the address bar have no effect.
+
+How one sign-in goes:
+
+1. The browser opens `GET /api/v1/auth/sign-in/start?source=<source>`. The server makes a random browser binding, writes it with the source name into a one-time cookie (`HttpOnly`, `SameSite=Lax`, 10 minutes, path `/api/v1/auth`; `Secure` as for the session cookie) and redirects (302) to the connector's start route, with the query parameter `handle`: derived from the source and the binding, and impossible to turn back into the binding. An unknown or unavailable source also goes through the refusal cookie with a 302 to `/login` (see below), and the sign-in page shows `IDENTITY_SOURCE_UNAVAILABLE`, with `params.source` when an extension of this server offers a sign-in entry for the source; it never redirects anywhere else.
+2. The connector takes the browser to the identity source and checks the result when it comes back; the server then issues a one-time ticket bound to `handle` (valid for 60 seconds, redeemable once, stored only as a hash) and redirects (302) the browser to `GET /api/v1/auth/complete?ticket=<ticket>`. When the connector's sign-in is refused (for example `IDENTITY_NOT_PROVISIONED`), the server sends the browser straight to the sign-in page with the refusal.
+3. `/api/v1/auth/complete` first checks that sign-in through the source is still available, then redeems the ticket: it only checks that the ticket matches the binding cookie the browser brings (the ticket must have been issued for the source the browser started with), and looks at neither `Origin` nor `Sec-Fetch-Site` (this request, returning through the identity source, is cross-site by nature). When they match and the account is enabled, it creates the session, writes the session cookie and redirects (302) to `/`; the binding cookie is cleared either way.
+
+Every ticket presented is spent: whether or not redemption succeeds, and whether or not the request brought a binding cookie, a well-formed one, or a source still available, the ticket it carries is deleted, so once tried in another browser it cannot be tried again. When two requests redeem one ticket at once, only one succeeds.
+
+When a sign-in is refused, the server writes a one-time refusal cookie `gpuworks_sign_in_refusal` (attributes as for the binding cookie, 60 seconds; its content is the code and params, signed with a key derived from the master key for this purpose alone) and redirects (302) to `/login` with no parameters. The sign-in page shows it from `refusal` of `sign-in-options`: reading does not clear it; the next `sign-in/start`, or any successful sign-in, does. A cookie with a bad signature, past its time or with a code outside the table below counts as none. These are the only refusals the sign-in page can show; any other cause is logged on the server and shown as `SERVICE_UNAVAILABLE`:
+
+| Code | When |
+|---|---|
+| `IDENTITY_TICKET_INVALID` | The ticket does not exist, expired, was used, was not issued for the source this browser started with, or does not match this browser's binding (for example, the redemption link was opened in another browser) |
+| `IDENTITY_SOURCE_UNAVAILABLE` | Sign-in through the source is not available when the sign-in starts, or became unavailable after the ticket was issued (no extension offers a sign-in through it, or its feature is locked or hidden); `params.source` when the source has a sign-in entry |
+| `USER_DISABLED` | The account is disabled |
+| `IDENTITY_NOT_PROVISIONED` | No account is linked to the external identity, and `auth.external.provision` is `existing` |
+| `IDENTITY_USERNAME_TAKEN` | The username of the account the connector would create is taken (`params.username`) |
+| `IDENTITY_SIGN_IN_FAILED` | The identity source did not confirm the sign-in: it refused, or what came back did not check out (`params.source`, `params.label`; the text uses `label`) |
+| `SERVICE_UNAVAILABLE` | The server could not complete the sign-in (for example, a database read or write failed); the error is in the server log, and starting the sign-in again is enough |
+
+All three routes are limited per client address, then `429 TOO_MANY_REQUESTS` with `Retry-After`. `sign-in/start` and `complete` follow the rules of an extension's `public` route (60 a minute per address per route with bursts of 30). `sign-in-options` allows 1200 a minute per address with bursts of 600: all the browsers of a company often arrive through one NAT address, thousands of people open the sign-in page at almost the same time at the start of the day, and each opening reads it once; the answer is read from memory and touches no database, so the wide budget lets no one take up anything. Redemption first looks the ticket up on a read-only connection, so an unknown ticket never takes the single writer connection.
+
+While the whole server is limited, these three routes, and a connector's start and callback routes marked `SignIn`, keep working: they are signing in. A module's other `public` routes follow their method (see [ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)).
 
 ### Change Password
 
@@ -1031,7 +1081,7 @@ This endpoint does not simulate placement. Whether nodes that "appear to have fr
 {"deployment": {...}, "base_revision": "...", "apply": "rolling", "start": false, "wake": false}
 ```
 
-`deployment` is the modified draft. A `locked` field, when stated, must match the draft (omitted means unchanged); otherwise the response is 400 `DEPLOYMENT_FIELD_NOT_EDITABLE` (`params.field`). Other fields are validated by the create rules (parameter dictionary, node requirements, health checks, the "never fits" check `DEPLOYMENT_NEVER_FITS`, and so on). While the yield policy is not `never`, `sleepable` cannot be turned off (yielding is sleeping): 400 `YIELD_POLICY_NEEDS_SLEEP` (`params.policy`); set the policy back to `never` with `PUT /deployments/{id}/yield-policy` first.
+`deployment` is the modified draft. A `locked` field, when stated, must match the draft (omitted means unchanged); otherwise the response is 400 `DEPLOYMENT_FIELD_NOT_EDITABLE` (`params.field`). Other fields are validated by the create rules (parameter dictionary, node requirements, health checks, the "never fits" check `DEPLOYMENT_NEVER_FITS`, and so on). A single-node deployment whose edited replica count exceeds what its pinned whole cards hold at once is refused with 400 `PINNED_GPUS_TOO_FEW`; an edit that changes none of the cards, the parallelism, the node or the dGPU quota and does not raise the replica count (only lowering replicas, for example) is not subject to it. While the yield policy is not `never`, `sleepable` cannot be turned off (yielding is sleeping): 400 `YIELD_POLICY_NEEDS_SLEEP` (`params.policy`); set the policy back to `never` with `PUT /deployments/{id}/yield-policy` first.
 
 The launch configuration starts from the configuration the deployment stores and does not reapply the template: values sent back unchanged from the draft stay as they are, and only changed values are checked against the parameter dictionary's ranges. Template changes made after the deployment are not brought in by an edit, and dictionary defaults the deployment never had are not added.
 
@@ -1473,6 +1523,7 @@ For **single-node deployments**, submit the replica count: `{"replicas":N,"remov
 - `place_on` is optional and used only when adding replicas: a list of node UUIDs the new replicas start on first. It decides only the first placement, and the hint is kept in server memory. Naming more nodes than replicas added returns 400 `REPLICAS_PLACE_ON_TOO_MANY` (`params.count`, `maximum`); a node that cannot take a replica returns 409 `REPLICAS_PLACE_ON_REFUSED` (`params.node`, `reason`: `unknown`, `offline`, `cordoned`, `requirements`, `no_room`, with `detail` or `code` / `params` where relevant).
 - `remove` is optional and specifies which instances' replicas to remove when scaling down. These replicas enter `draining` and retire after finishing requests. If omitted, the server selects replicas, choosing unready replicas first, then the most recently created.
 - The count must satisfy 1 ≤ N ≤ the deployment's `max_replicas` (currently 1024); otherwise returns `REPLICAS_TOO_FEW` / `REPLICAS_TOO_MANY`.
+- A manually placed single-node deployment that pins whole cards with `placement.gpus` runs every replica on TP×PP of those cards; growing it to more replicas than those cards hold at once returns 400 `PINNED_GPUS_TOO_FEW` (`params.gpus`, `per_replica`, `replicas`, `maximum`). Scaling down is not limited. A deployment with a dGPU memory limit, or on a node whose vendor shares cards by memory share (Apple, for example), fits several replicas on one card and is not subject to this.
 - Returns 400 `REPLICAS_REMOVE_TOO_MANY` if `remove` contains more entries than the number of replicas being removed; returns 400 `REPLICAS_REMOVE_INVALID` if a specified instance is not serving a replica of this deployment.
 - If the replica count or specified instances change during the request, for example because of concurrent scaling or an instance that has just failed: 409 `REPLICAS_CHANGED`, with no changes written.
 
@@ -1555,7 +1606,7 @@ When no group fits, the request returns 409 `UNIT_PLACEMENT_NONE`, with `params`
 
 A successful evaluation carries `auto_placed: true` and previews the nodes picked now; creation picks again, so the two can differ. Creation does not submit the nodes evaluation selected, so it has none of single-node automatic placement's `AUTOMATIC_PLACEMENT_STALE`; when resources are taken after evaluation, the re-pick when the unit starts handles it. The deployment stores the nodes that were picked (in the multi-node `node_uuids` or in the PD units), and `placement_mode` in the detail is `auto`.
 
-When a unit starts, the controller plans its nodes against the current free cards. If all nodes are online and fit, it starts. If nodes were cordoned, no longer meet the node requirements, or would be refused by scheduling (another deployment holds the cards), only those ranks move to other nodes and `UNIT_PLACED` is recorded (`params`: `unit` (from 1), `role`, `from`, `to` (node names by rank), `reason`). With nowhere to go the unit keeps its nodes and waits, trying again about every minute. Offline nodes belong to node-loss rescheduling and draining nodes to drain, regardless of the placement mode. Manually placed units do not do this; when PD pinned cards are held by other deployments the scheduling reason is `pinned_gpus_unavailable` (`params`: `node`, `gpus`, `holders`).
+When a unit starts, the controller plans its nodes against the current free cards. If all nodes are online and fit, it starts. If nodes were cordoned, no longer meet the node requirements, or would be refused by scheduling (another deployment holds the cards), only those ranks move to other nodes and `UNIT_PLACED` is recorded (`params`: `unit` (from 1), `role`, `from`, `to` (node names by rank), `reason`). With nowhere to go the unit keeps its nodes and waits, trying again about every minute. Offline nodes belong to node-loss rescheduling and draining nodes to drain, regardless of the placement mode. Manually placed units do not do this; when pinned cards (of a PD unit or a single-node replica) are held by other deployments the scheduling reason is `pinned_gpus_unavailable` (`params`: `node`, `gpus`, `holders`, each holder a `deployment` with its instance `state`).
 
 `PUT /deployments/{id}/placement-mode` switches between automatic and manual; existing deployments are manual.
 
@@ -1605,7 +1656,7 @@ Independent request-level checks report their errors together. Request-level fie
   (for example, no runtime image is available), use this form. Clients must merge them into page-level
   messages and must not attach them to parameter controls.
 
-The rules cover replica shape (`REPLICAS_NEGATIVE`/`REPLICAS_TOO_MANY`/`DISTRIBUTED_REPLICA_COUNT`),
+The rules cover replica shape (`REPLICAS_NEGATIVE`/`REPLICAS_TOO_MANY`/`DISTRIBUTED_REPLICA_COUNT`, and `PINNED_GPUS_TOO_FEW` when the pinned whole cards hold fewer replicas than requested, on `replicas`),
 node requirements (`NODE_REQUIREMENTS_INVALID`/`NODE_REQUIREMENTS_UNMET`), placement strategy (`PLACEMENT_STRATEGY_INVALID`),
 named cards (`PLACEMENT_GPU_NOT_ON_NODE`: `placement.gpus` names an index the selected node does not have, `params.node`/`gpu_index`/`node_gpus`),
 vendor (`TARGET_VENDOR_INVALID`), engine (`ENGINE_INVALID`),
@@ -2513,8 +2564,9 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: bc212faa17263c00dd1605040cb5996ea0de5e568f58382b760188718e50c374 ### Nodes and Deployments: Pages, Filters, and Sorting -->
 <!-- translation-source-sha256: 07bbb1333fa351e29a815227a6849f59fad7ef2bedb4deeba1dfd62b5a75ac5d ### Real-Time Event Streams and Response Compression -->
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
-<!-- translation-source-sha256: dd05cb84569536c26f5469fce1e4dbc875e0c445cd676077ae3a32fc2320ee29 ## Auth -->
+<!-- translation-source-sha256: f868194ef6ff2a8ff6ba8e327e5551ba8ee183645c769957e7a4bfe0290bb8d7 ## Auth -->
 <!-- translation-source-sha256: dfc4613cc2a88f811c4b1d0c1db326b19ef7263ba6659098e9fa8812b0b44a23 ### Login Request and Response -->
+<!-- translation-source-sha256: ed97391f78d6fbecbfcbaac5ad97ff9f27da80ae87b6013e00aaa6d49ec3f156 ### Signing In Through an Identity Connector -->
 <!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
 <!-- translation-source-sha256: 0567ae0b4b828c1e3b362f672b58365c8847feb841dd46ff763a72b9cd395ffe ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
@@ -2547,7 +2599,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 7aff9daa4e6a9b4ecaf7fa4363118286281e51121801037f43f38cc5782235b6 ### Query Deployment Details -->
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
-<!-- translation-source-sha256: 1319b5d1601a10582fc3abacd3801c3c7bbb51d610511c40bbef7778e24a8d98 ### Edit a Deployment -->
+<!-- translation-source-sha256: 106b62a7d4f5bbddda995669792c4a8526b0b019434f86e82211b7087507d9ab ### Edit a Deployment -->
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 <!-- translation-source-sha256: 4d84620768f7334d6cfd9a5bdc9ed1360dff841208da5342b4162bdd5424339e ### Adjust the GPU Memory Limit -->
 <!-- translation-source-sha256: 7b3f7296ca76c39ca77a286b7fcaa02b91d889acf33dd181f7a0d3b6d664487b ### Suggest Nodes for a Multi-Node Replica -->
@@ -2560,12 +2612,12 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: a7d29b78e156a4d1b532197264538ec524451fdb7669a3c1b6d33ee5e7deec82 ### Residency Timeline -->
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
 <!-- translation-source-sha256: 8904b35f67e5b13cc1a29b2bafeb6871cd88e1c7b72122e119b43ce71671d46a ### 调度记录 -->
-<!-- translation-source-sha256: 1ae2b3bd9ab2cf28d28865c3107f97bd5e05203f266761927f774ce49d3960a1 ### Adjust Replicas for Regular Deployments -->
+<!-- translation-source-sha256: 027f2af8123b670d580d0b2e7dc3956d8894c04db69bf4964aa1c8aabae61aba ### Adjust Replicas for Regular Deployments -->
 <!-- translation-source-sha256: 78d17e39c2b506870d03fceafef3b739ee794a40aba7b1d2aafb3fbf73d6f0dd ### Configuration Fields for Evaluation and Creation -->
 <!-- translation-source-sha256: 6ddc68a02f5cb22b8e620e368c46524ef8c9626138d69e78a25e2a7a68fab526 ### Health Checks -->
-<!-- translation-source-sha256: e7d8e9be1155b1cfb96a1b2f3ce361296581c5a25ffcd642194d34d4e6790bf0 ### Automatically Placed Multi-Node and PD Deployments -->
+<!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
-<!-- translation-source-sha256: 71c3d64e6ba23ad708131380fac2b428ff13c37b49d77758531ad719255f10f1 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: b797cb49369be0831e78d66cd027a304ad1a72170b57da43526375a4a1d7c5ff ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 88cb849dfd035df08ee25bd8d0c73481757feb4d58dfb56df3c289608515e1b7 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: 12626c939c377f3d9b6d4039f0c8e5e179d8e8daecfc32db0218d7b5dcb4a510 ## Benchmarks -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->

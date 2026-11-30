@@ -64,12 +64,11 @@ func TestContainerTerminalCloseOwnsOnlyItsRemoteSession(t *testing.T) {
 		t.Cleanup(func() {
 			_ = input.Close()
 			_ = command.Process.Kill()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = closeSession(ctx)
+			// closeSession bounds itself (terminal_session.go); the test
+			// adds no tighter deadline of its own.
+			_ = closeSession(context.Background())
 		})
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
+		for t.Context().Err() == nil {
 			raw, err := os.ReadFile(pidFile)
 			if err == nil && len(raw) > 0 {
 				pid, err := strconv.Atoi(string(raw))
@@ -84,8 +83,13 @@ func TestContainerTerminalCloseOwnsOnlyItsRemoteSession(t *testing.T) {
 		return running{}
 	}
 	first, second := start("first"), start("second")
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel()
+	// A close is held to its own budget, not a shorter one of the test's: a
+	// loaded host runs the close's polls slower, and a test deadline under
+	// the close's would kill its docker exec ("signal: killed") although the
+	// close was still within what it promises. A shell that outlives a
+	// successful close is the failure; waiting for it is bounded by the
+	// test's own deadline.
+	ctx := t.Context()
 	if err := first.close(ctx); err != nil {
 		t.Fatal(err)
 	}

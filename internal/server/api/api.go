@@ -3,6 +3,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -13,11 +14,20 @@ import (
 
 // Router builds the top-level HTTP handler.
 func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
+	return routerAt(d, time.Now, policies...)
+}
+
+// routerAt is Router whose public route limits read the time from now.
+func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http.Handler {
 	policy := auth.SessionPolicy{}.Normalized()
 	if len(policies) > 0 {
 		policy = policies[0].Normalized()
 	}
 	a := &apiHandlers{d: d, sessionPolicy: policy, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	// One limiter for every route anyone may call (the core's sign-in
+	// routes and the extensions' AccessPublic routes), made before any
+	// request: a handler never creates it.
+	a.publicLimits, a.publicNow = newPublicLimiter(publicLimiterCapacity), now
 	a.slurm = slurmcluster.New()
 
 	r := chi.NewRouter()
@@ -69,6 +79,8 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 		r.Post("/slurm/enroll", a.slurmEnroll)
 		r.Post("/slurm/gpu-nodes", a.slurmReportGPUNodes)
 		r.Post("/auth/logout", a.logout)
+		// Signing in through an identity connector (sign_in.go).
+		a.signInRoutes(r)
 		// Open to the sign-in page; it reveals nothing (see prefetchUpdates).
 		r.Post("/updates/prefetch", a.prefetchUpdates)
 		// Open to the sign-in page, which shows the product name and logo.

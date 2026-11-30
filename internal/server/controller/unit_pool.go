@@ -32,6 +32,9 @@ type unitPool struct {
 	*planning.Pool
 	nodes int
 	need  int
+	// pinned are the cards an operator pinned the deployment's replicas to
+	// (planning.Placement.OperatorPinned), nil when the scheduler picks them.
+	pinned []int
 }
 
 // poolOf builds the deployment's candidate pool (planning.BuildPool) from
@@ -71,6 +74,9 @@ func (c *Controller) poolOf(deployment *unitDeployment, model *store.Model) (*un
 	})}
 	if err := admission.Err(); err != nil {
 		return nil, err
+	}
+	if placement.OperatorPinned() {
+		pool.pinned = placement.GPUIndexes
 	}
 	if others > 0 {
 		// The nodes left unread fail the node requirement, as BuildPool would
@@ -189,6 +195,8 @@ func (c *Controller) pickPoolNode(ctx context.Context, deployment *unitDeploymen
 	// closest are the candidates refused this pass, best first: what the
 	// deployment's status shows as the nodes nearest to running a replica.
 	var closest []map[string]any
+	// refusedFirst is the best refused candidate and its own refusal.
+	var refusedFirst pinnedCards
 	// yieldWait is the best candidate that fits once deployments sharing its
 	// cards give them up: taken only when none fits outright.
 	var yieldWait *scheduler.Reason
@@ -234,6 +242,9 @@ func (c *Controller) pickPoolNode(ctx context.Context, deployment *unitDeploymen
 			continue
 		}
 		c.pool.refuse(dep.ID, candidate.Node.ID, c.now())
+		if len(closest) == 0 {
+			refusedFirst = pinnedCards{node: candidate.Node, gpus: pool.pinned, refusal: *refusal}
+		}
 		if len(closest) < poolClosest {
 			closest = append(closest, map[string]any{"node": candidate.Node.UUID, "name": candidate.Node.DisplayName(), "reason": *refusal})
 		}
@@ -256,9 +267,38 @@ func (c *Controller) pickPoolNode(ctx context.Context, deployment *unitDeploymen
 		first := closest[0]["reason"].(scheduler.Reason)
 		params["node"], params["first"], params["first_reason"], params["closest"] = closest[0]["name"], first.Code, first, closest
 	}
-	c.recordUnschedulable(dep, scheduler.Reason{Code: scheduler.ReasonPoolNoFit, Params: params})
+	noFit := scheduler.Reason{Code: scheduler.ReasonPoolNoFit, Params: params}
+	switch {
+	case len(pool.Ranked) == 1 && len(closest) > 0:
+		// A pool of one node is a deployment pinned to it. When its cards
+		// are pinned too, the replicas past what they hold never start
+		// there (GWKS-572), and a replica within them waits for whoever
+		// holds them, whom the refusal names (GWKS-507).
+		if short := pinnedReplicaShortfall(deployment, &pool.Ranked[0]); short != nil {
+			c.recordUnschedulable(dep, short.Reason(pool.Ranked[0].Node))
+			break
+		}
+		c.recordPinnedRefusal(dep, noFit, nil, refusedFirst)
+	default:
+		c.recordUnschedulable(dep, noFit)
+	}
 	c.pool.wait(dep.ID, c.now())
 	return nil, false
+}
+
+// pinnedReplicaShortfall is the shortfall of a deployment whose replicas are
+// more than the cards an operator pinned them to on its one node hold, once
+// its replicas there take all the room those cards have
+// (planning.DeploymentPinnedReplicaShortfall) on the candidate's node; nil
+// otherwise. It reads nothing: the requirements, the candidate's node and its
+// replicas there are the pass's.
+func pinnedReplicaShortfall(deployment *unitDeployment, candidate *planning.PoolCandidate) *planning.PinnedReplicaShortfall {
+	dep := deployment.dep
+	short := planning.DeploymentPinnedReplicaShortfall(dep, deployment.requirements[nodelabel.KeyNode], max(dep.Replicas, 1)).On(candidate.Node)
+	if short == nil || short.Room < 1 || candidate.Replicas < short.Room {
+		return nil
+	}
+	return short
 }
 
 // trialPoolNode plans a replica on node as a preview: the estimate, the

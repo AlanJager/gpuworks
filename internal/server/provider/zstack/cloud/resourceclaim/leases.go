@@ -256,6 +256,17 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 	if err != nil {
 		return nil, err
 	}
+	handOver, released, err := s.settleOrphanedLeases(ctx, host, resource, ownership, gpuIDs, instanceUUID)
+	if err != nil {
+		return nil, err
+	}
+	if released {
+		// A release wrote the card back to Enabled and dropped this
+		// server's note: what follows decides on the card as it is now.
+		if resource, err = s.currentCloudHost(ctx, host, gpuIDs); err != nil {
+			return nil, err
+		}
+	}
 	for index, mutation := range mutations {
 		if _, err := s.gpuReservationShared(host, resource, mutation.ResourceID, instanceUUID, operationID+"/"+fmt.Sprint(index)); err != nil {
 			return nil, err
@@ -350,6 +361,7 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 		created = append(created, *lease)
 		acquired = append(acquired, *lease)
 	}
+	s.handOverOrphanedLeases(handOver)
 	return created, nil
 }
 
@@ -373,6 +385,15 @@ func (s *Service) ReleaseCloudResourceLease(ctx context.Context, leaseID uint) e
 }
 
 func (s *Service) releaseCloudResourceLease(ctx context.Context, leaseID uint) error {
+	return s.releaseCloudResourceLeaseFor(ctx, leaseID, "")
+}
+
+// releaseCloudResourceLeaseFor releases a lease; when the node the lease was
+// reserved for no longer exists, the ownership note is taken from
+// fallbackNodeUUID's server instead. Everything the release needs is read
+// before the lease is marked release_pending, so a lease is never left
+// pending by a read that could not succeed.
+func (s *Service) releaseCloudResourceLeaseFor(ctx context.Context, leaseID uint, fallbackNodeUUID string) error {
 	lease, err := s.cloudStore.CloudResourceLeaseByID(leaseID)
 	if err != nil {
 		return err
@@ -399,10 +420,10 @@ func (s *Service) releaseCloudResourceLease(ctx context.Context, leaseID uint) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := s.cloudStore.SetCloudResourceLeaseState(lease.ID, cloudstore.CloudLeaseReleasePending, ""); err != nil {
-		return err
-	}
 	ownership, err := s.gpuOwnershipDescription(lease.NodeUUID)
+	if errors.Is(err, store.ErrNotFound) && fallbackNodeUUID != "" {
+		ownership, err = s.gpuOwnershipDescription(fallbackNodeUUID)
+	}
 	if err != nil {
 		return err
 	}
@@ -413,6 +434,9 @@ func (s *Service) releaseCloudResourceLease(ctx context.Context, leaseID uint) e
 	inspector, ok := driver.(ResourceInspector)
 	if !ok {
 		return provider.ErrUnsupported
+	}
+	if err := s.cloudStore.SetCloudResourceLeaseState(lease.ID, cloudstore.CloudLeaseReleasePending, ""); err != nil {
+		return err
 	}
 	mutation := ResourceMutation{ResourceType: lease.ResourceType, ResourceID: lease.ResourceID, DesiredState: "Enabled"}
 	observation, err := inspector.InspectResource(ctx, creds, mutation)

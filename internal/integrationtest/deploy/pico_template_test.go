@@ -114,6 +114,16 @@ func TestPicoLikeTemplateResolvesEachRanksLaunch(t *testing.T) {
 		models, weightDirs, rows = append(models, model), append(weightDirs, dir), append(rows, row)
 	}
 
+	// The managed directory's admission adds the disk reserve to the 1 GiB
+	// the template declares. Without a stated reserve it is a tenth of the
+	// node's real disk up to 50 GiB, so on a host with less free space than
+	// that the launch this test checks is refused before it is resolved. The
+	// test states a small reserve, as an operator would in the storage
+	// settings; admission itself is covered in package planning.
+	if err := env.Store().SetStoragePolicy(store.StoragePolicy{ReserveFreeBytes: 1 << 20}); err != nil {
+		t.Fatal(err)
+	}
+
 	api := env.API(t)
 	call := func(method, path, contentType string, body []byte, want int) []byte {
 		t.Helper()

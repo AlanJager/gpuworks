@@ -1464,6 +1464,24 @@
       }
     },
     {
+      "term_en": "Sign-in Ticket",
+      "translations": {
+        "zh": "登录票据"
+      }
+    },
+    {
+      "term_en": "Browser Binding",
+      "translations": {
+        "zh": "浏览器绑定"
+      }
+    },
+    {
+      "term_en": "Sign-in Refusal",
+      "translations": {
+        "zh": "登录拒绝"
+      }
+    },
+    {
       "term_en": "Authority",
       "translations": {
         "zh": "权威"

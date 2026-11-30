@@ -138,17 +138,60 @@ test("a source rule that forbids every image source names the node and the image
   assert.doesNotMatch(en + zh, /\{\{/);
 });
 
-test("a pinned PD unit waiting on cards other deployments hold names the node, the cards and the holders in both languages", () => {
-  const reason = { code: "pinned_gpus_unavailable", params: { node: "gpu-a", gpus: "0, 1", holders: "chat, embed" } };
+test("a replica waiting on pinned cards other deployments hold names the node, the cards and each holder with its state, worded as common:states, in both languages", () => {
+  const reason = {
+    code: "pinned_gpus_unavailable",
+    params: { node: "gpu-a", gpus: [0, 1], holders: [{ deployment: "chat", state: "starting" }, { deployment: "embed", state: "sleeping" }, { deployment: "old", state: "pending-removal" }] },
+  };
   const en = i18n.getFixedT("en", "deploy") as never;
   const zh = i18n.getFixedT("zh", "deploy") as never;
   assert.equal(
     scheduleText(en, reason),
-    "GPU 0, 1 on gpu-a, which this unit is pinned to, is held by chat, embed. The unit waits for it; switch the deployment to automatic placement to let the platform use free GPUs instead.",
+    "GPU 0, 1 on gpu-a, which this deployment is pinned to, is held by chat (Starting), embed (Sleeping), old (Pending removal). The replica waits for it; free the GPU, pin other GPUs, or switch the deployment to automatic placement to let the platform use free GPUs instead.",
   );
   assert.equal(
     scheduleText(zh, reason),
-    "该单元钉住的 gpu-a 上的 GPU 0, 1 正被 chat, embed 占用，单元会一直等待；把部署的放置方式改为自动，平台就会改用空闲的卡。",
+    "本部署钉住的 gpu-a 上的 GPU 0, 1 正被 chat（启动中）、embed（休眠中）、old（等待移除） 占用，副本会一直等待；可以释放这张卡、改钉其他卡，或把部署的放置方式改为自动，平台就会改用空闲的卡。",
+  );
+});
+
+test("a pinned-card record written before the cards and holder states were lists still reads, and an unknown state reads as sent", () => {
+  const en = i18n.getFixedT("en", "deploy") as never;
+  assert.match(
+    scheduleText(en, { code: "pinned_gpus_unavailable", params: { node: "gpu-a", gpus: "0, 1", holders: "chat, embed" } }),
+    /^GPU 0, 1 on gpu-a, .* is held by chat, embed\. /,
+  );
+  assert.match(
+    scheduleText(en, { code: "pinned_gpus_unavailable", params: { node: "gpu-a", gpus: [0], holders: [{ deployment: "chat", state: "hibernating" }] } }),
+    /is held by chat \(hibernating\)\. /,
+  );
+});
+
+test("replicas past what their pinned cards hold say how many fit, in both languages", () => {
+  const reason = { code: "pinned_gpus_too_few", params: { node: "gpu-a", gpus: [0], per_replica: 1, replicas: 2, maximum: 1 } };
+  assert.equal(
+    scheduleText(i18n.getFixedT("en", "deploy") as never, reason),
+    "The GPUs 0 this deployment is pinned to on gpu-a have room for 1 of its 2 replicas (GPUs per replica: 1); the rest never start. Lower the replica count, pin more GPUs, or switch the deployment to automatic placement.",
+  );
+  assert.equal(
+    scheduleText(i18n.getFixedT("zh", "deploy") as never, reason),
+    "gpu-a 上钉住的 GPU 0 只够放 1 个副本（每个 1 张卡），部署要 2 个，多出的永远启动不了。请减少副本数、多钉几张卡或改为自动放置。",
+  );
+  assert.equal(
+    apiErrorText(i18n.getFixedT("zh", "common"), new APIError("PINNED_GPUS_TOO_FEW", { gpus: [0, 1], per_replica: 1, replicas: 3, maximum: 2 }, "fallback", 400)),
+    "指定的 GPU 0, 1 只够放 2 个副本（每个副本 1 张卡），而请求了 3 个。请减少副本数、多指定几张卡，或改为自动放置。",
+  );
+});
+
+test("a refused external reservation names the node and the cards, in both languages", () => {
+  const reason = { code: "external_resource_unavailable", params: { node: "cloud-a", gpus: [0, 1] } };
+  assert.equal(
+    scheduleText(i18n.getFixedT("en", "deploy") as never, reason),
+    "The platform cloud-a runs on did not reserve the resources behind GPU 0, 1 there, so the replica was not started; it is placed again shortly. If it keeps failing, check the node's GPU allocation on that platform.",
+  );
+  assert.equal(
+    scheduleText(i18n.getFixedT("zh", "deploy") as never, reason),
+    "cloud-a 所在的平台没有为它的 GPU 0, 1 预留底层资源，副本没有启动，稍后会重新放置。如果一直失败，请到该平台上检查这台节点的 GPU 分配。",
   );
 });
 
