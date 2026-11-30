@@ -83,11 +83,10 @@ func (s *Service) holders(items []store.AgentUpgradeItem) []store.AgentUpgradeIt
 // sharing is, for the nodes it was read for, the deployments with an
 // instance on each, and the other way round.
 type sharing struct {
-	asked     map[string]bool
-	byNode    map[string]map[uint]bool
-	byDeploy  map[uint][]string
-	readAt    time.Time
-	readAtGen uint64
+	asked    map[string]bool
+	byNode   map[string]map[uint]bool
+	byDeploy map[uint][]string
+	readAt   time.Time
 }
 
 // shares reports whether nodes a and b serve a deployment together.
@@ -120,16 +119,15 @@ func (sh *sharing) conflicts(node string) []string {
 	return out
 }
 
-// How long a read of the deployments on the queued and in-flight nodes is
-// used: while no instance or deployment changed (the bus generations), up to
-// sharingMaxAge; while they change, up to sharingMinAge, so a busy fleet is
-// read at most that often for a queue whose nodes wait on each other. A
-// replica placed on a node within that window is not seen until the next
-// read.
-const (
-	sharingMinAge = 5 * time.Second
-	sharingMaxAge = time.Minute
-)
+// sharingMaxAge is how long a read of the deployments on the queued and
+// in-flight nodes is used: a queue whose nodes wait on each other is read at
+// most that often, and a replica placed on a node within it is seen at the
+// next read. The age alone bounds it. The bus generations are not trusted to
+// say nothing changed: not every write that adds or removes an instance row
+// publishes one (a node's deletion removes its leaving instances without an
+// instance event), the bus is local to this process, and a write over another
+// database connection reaches no bus at all.
+const sharingMaxAge = 5 * time.Second
 
 // sharingCache keeps the last read; the runner and the views share it.
 type sharingCache struct {
@@ -138,16 +136,16 @@ type sharingCache struct {
 }
 
 // sharingOf is the deployments the nodes serve, read once for all of them
-// (store.DeploymentsOnNodes) unless the last read covers them and is fresh.
+// (store.DeploymentsOnNodes) unless the last read covers them and is younger
+// than sharingMaxAge.
 func (s *Service) sharingOf(nodes []string) (*sharing, error) {
-	gen := s.st.Bus.Generation("instance") + s.st.Bus.Generation("deployment")
 	now := s.now()
 	c := &s.sharing
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if last := c.last; last != nil {
 		age := now.Sub(last.readAt)
-		fresh := age >= 0 && (age < sharingMinAge || (gen == last.readAtGen && age < sharingMaxAge))
+		fresh := age >= 0 && age < sharingMaxAge
 		covered := true
 		for _, n := range nodes {
 			if !last.asked[n] {
@@ -163,7 +161,7 @@ func (s *Service) sharingOf(nodes []string) (*sharing, error) {
 	if err != nil {
 		return nil, err
 	}
-	sh := &sharing{asked: make(map[string]bool, len(nodes)), byNode: map[string]map[uint]bool{}, byDeploy: map[uint][]string{}, readAt: now, readAtGen: gen}
+	sh := &sharing{asked: make(map[string]bool, len(nodes)), byNode: map[string]map[uint]bool{}, byDeploy: map[uint][]string{}, readAt: now}
 	for _, n := range nodes {
 		sh.asked[n] = true
 	}

@@ -443,23 +443,12 @@ func TestASingleNodeUpgradeSharesTheSlots(t *testing.T) {
 }
 
 // The deployments the queued and in-flight nodes serve are read once for
-// all of them, and not again while nothing changed: no pass with every slot
-// held reads them, and a freed slot is scheduled from the last read until an
-// instance or a deployment changes.
+// all of them, and not again within sharingMaxAge: no pass with every slot
+// held reads them, and a freed slot is scheduled from the last read while it
+// is young.
 func TestSchedulingReadsTheDeploymentsOnlyWhenTheyCanChangeTheChoice(t *testing.T) {
 	f := newSlotsFixture(t, 5, true, 2)
-	var reads atomic.Int32
-	count := func(tx *gorm.DB) {
-		if strings.Contains(tx.Statement.SQL.String(), "UNION SELECT id, node_id FROM deployments") {
-			reads.Add(1)
-		}
-	}
-	if err := f.st.DB().Callback().Query().After("gorm:query").Register("test:count-sharing", count); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.st.DB().Callback().Row().After("gorm:row").Register("test:count-sharing-rows", count); err != nil {
-		t.Fatal(err)
-	}
+	reads := f.countSharingReads(t)
 	r := f.create(t, "five", nil, 0)
 	f.tick(t)
 	if got := reads.Load(); got != 1 {
@@ -477,14 +466,82 @@ func TestSchedulingReadsTheDeploymentsOnlyWhenTheyCanChangeTheChoice(t *testing.
 	if got := reads.Load(); got != 1 || !activePhase(f.item(t, r.Record.ID, "n4").Phase) {
 		t.Fatalf("reads = %d; want n4 scheduled from the last read", got)
 	}
-	f.servesOn(t, "n5", "late", 9)
-	f.now = f.now.Add(sharingMinAge)
+	f.now = f.now.Add(sharingMaxAge)
 	f.confirm("n3")
 	f.tick(t)
 	if got := reads.Load(); got != 2 {
-		t.Fatalf("reads = %d; want one more after an instance changed", got)
+		t.Fatalf("reads = %d; want one more once the read is %v old", got, sharingMaxAge)
 	}
-	if i := f.item(t, r.Record.ID, "n5"); !activePhase(i.Phase) {
-		t.Fatalf("n5 = %+v", i)
+}
+
+// An instance row that reaches the database without an instance event — a
+// node deletion's cleanup, another database connection — is still seen
+// within sharingMaxAge: nothing trusts the bus to say the conflicts did not
+// change, however long it has been quiet.
+func TestAConflictWrittenWithoutABusEventIsSeenWithinTheReadAge(t *testing.T) {
+	f := newSlotsFixture(t, 4, true, 3)
+	r := f.create(t, "four", nil, 0)
+	f.pastFirstNode(t, r.Record.ID, "n1")
+	if got := f.inFlight(t, r.Record.ID); strings.Join(got, ",") != "n2,n3,n4" {
+		t.Fatalf("in flight = %v", got)
 	}
+	reads := f.countSharingReads(t)
+	// A deployment comes to serve on n2 and on n3, written straight to the
+	// tables: no bus event, no generation change.
+	instanceGen, deploymentGen := f.st.Bus.Generation("instance"), f.st.Bus.Generation("deployment")
+	n2, _ := f.st.NodeByUUID("n2")
+	n3, _ := f.st.NodeByUUID("n3")
+	model := store.Model{Source: "huggingface", SourceID: "org/quiet", Revision: "main", Name: "quiet"}
+	if err := f.st.DB().Create(&model).Error; err != nil {
+		t.Fatal(err)
+	}
+	dep := store.Deployment{ModelID: model.ID, NodeID: n2.ID, ServedName: "quiet", Engine: "vllm", State: "active"}
+	if err := f.st.DB().Create(&dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	for uuid, node := range map[string]uint{"quiet-2": n2.ID, "quiet-3": n3.ID} {
+		if err := f.st.DB().Create(&store.Instance{UUID: uuid, DeploymentID: dep.ID, NodeID: node, State: proto.InstRunning}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.st.Bus.Generation("instance") != instanceGen || f.st.Bus.Generation("deployment") != deploymentGen {
+		t.Fatal("the fixture's write moved a bus generation; it must reach the tables only")
+	}
+	// The batch's second round: n2 and n4 go back to the queue as if they
+	// were still to do (a continued batch), n3 still in flight.
+	for _, n := range []string{"n2", "n4"} {
+		if _, err := f.st.UpdateAgentUpgradeItem(f.item(t, r.Record.ID, n).ID, []string{"waiting_registration"}, map[string]any{"phase": "queued", "started_at": nil, "deadline_at": nil, "baseline_session_id": ""}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.now = f.now.Add(sharingMaxAge)
+	f.tick(t)
+	if got := reads.Load(); got != 1 {
+		t.Fatalf("reads = %d; want the conflicts read again once the last read was %v old, with the bus quiet", got, sharingMaxAge)
+	}
+	if got := f.inFlight(t, r.Record.ID); strings.Join(got, ",") != "n3,n4" {
+		t.Fatalf("in flight = %v; want n2 held back by n3, which it now serves a deployment with", got)
+	}
+	if w := f.waitOf(t, r.Record.ID, "n2"); w == nil || w.Code != WaitConflictsWith || w.NodeUUID != "n3" {
+		t.Fatalf("n2 waits for %+v; want n3", w)
+	}
+}
+
+// countSharingReads counts the store's reads of where deployments run.
+func (f *fixture) countSharingReads(t *testing.T) *atomic.Int32 {
+	t.Helper()
+	var reads atomic.Int32
+	count := func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "UNION SELECT id, node_id FROM deployments") {
+			reads.Add(1)
+		}
+	}
+	name := fmt.Sprintf("test:count-sharing-%p", &reads)
+	if err := f.st.DB().Callback().Query().After("gorm:query").Register(name, count); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.DB().Callback().Row().After("gorm:row").Register(name+"-rows", count); err != nil {
+		t.Fatal(err)
+	}
+	return &reads
 }
