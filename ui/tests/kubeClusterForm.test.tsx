@@ -30,7 +30,7 @@ import type { KubeClusterPrefill } from "../src/pages/kubernetes/kubeClusterForm
 // What GET /api/v1/kube/defaults answers: the form shows these as hints and sends only what was typed.
 const DEFAULTS: KubeDefaults = {
   namespace: "gpuworks-system", state_dir: "/opt/gpuworks", engine_ports: "40000-42767", idle_return_seconds: 60, idle_return_keep: -1,
-  agent_image: "gpuworks/gpuworks-agent:v1", stalled_after_seconds: 300, agent_image_source: "dockerhub",
+  agent_image: "gpuworks/gpuworks-agent:v1", stalled_after_seconds: 600, agent_image_source: "dockerhub",
   agent_image_sources: [
     { id: "dockerhub", image: "gpuworks/gpuworks-agent:v1" },
     { id: "swr", image: "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-agent:v1" },

@@ -35,7 +35,7 @@ afterEach(() => { message.destroy(); cleanup(); Object.assign(api, originals); }
 
 const DEFAULTS: KubeDefaults = {
   namespace: "gpuworks-system", state_dir: "/opt/gpuworks", engine_ports: "40000-42767", idle_return_seconds: 60, idle_return_keep: -1,
-  agent_image: "gpuworks/gpuworks-agent:r1", stalled_after_seconds: 300, agent_image_source: "dockerhub",
+  agent_image: "gpuworks/gpuworks-agent:r1", stalled_after_seconds: 600, agent_image_source: "dockerhub",
   agent_image_sources: [{ id: "dockerhub", image: "gpuworks/gpuworks-agent:r1" }, { id: "swr", image: "swr.example/gpuworks-agent:r1" }],
   priority: 10000, priority_max: 1000000000, allow_preemption: false,
   check_codes: { precheck: ["OK", "IMAGE_PULL_FAILED", "SERVER_UNREACHABLE", "PULL_SECRET_MISSING", "NO_NODE_SELECTED", "NOT_SCHEDULED", "POD_CREATE_FAILED", "CONTAINER_FAILED", "STILL_STARTING", "APPLY_FAILED", "KUBECTL_MISSING", "KUBECTL_FAILED"], verify: ["OK", "IMAGE_PULL_FAILED", "NO_NODE_SELECTED", "NOT_SCHEDULED", "POD_CREATE_FAILED", "CONTAINER_FAILED", "STILL_STARTING", "DAEMONSET_MISSING", "KUBECTL_MISSING", "KUBECTL_FAILED"] },
