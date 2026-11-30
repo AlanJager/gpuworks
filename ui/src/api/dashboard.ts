@@ -82,4 +82,6 @@ export interface AttentionObject {
   name: string;
   /** The account a cluster entry was connected from. */
   provider_id?: number;
+  /** The object's own collection when it differs from the item's (a cluster connected on its own). */
+  list?: string;
 }

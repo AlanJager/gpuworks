@@ -38,8 +38,10 @@ export const attentionListLink = (item: AttentionItem) => withQuery(LIST_PAGES[i
 export function attentionObjectLink(item: AttentionItem, object: AttentionObject): { to: string; state?: { nodeUUID: string } } {
   const params = filterParams(item);
   const path = LIST_PAGES[item.list];
+  // A cluster connected on its own is a row of the platforms page, and its object says so.
+  const list = object.list && LIST_PAGES[object.list] ? object.list : item.list;
   if (!object.id) return { to: withQuery(path, params) };
-  switch (item.list) {
+  switch (list) {
     case "nodes":
       return { to: withQuery(path, params), state: { nodeUUID: object.id } };
     case "gpus":
@@ -57,7 +59,7 @@ export function attentionObjectLink(item: AttentionItem, object: AttentionObject
       if (object.provider_id != null) {
         params.set("open", `p${object.provider_id}`);
         params.set("cluster", object.id);
-      } else params.set("open", `${item.list === "slurm_clusters" ? "s" : "k"}${object.id}`);
+      } else params.set("open", `${list === "slurm_clusters" ? "s" : "k"}${object.id}`);
       break;
   }
   return { to: withQuery(path, params) };

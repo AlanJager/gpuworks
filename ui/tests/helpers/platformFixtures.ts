@@ -185,7 +185,7 @@ export function connectedCluster(id: string, name: string, entryUUID: string, ov
 // GET /api/v1/kube/defaults.
 export const KUBE_DEFAULTS: KubeDefaults = {
   namespace: "gpuworks-system", state_dir: "/opt/gpuworks", engine_ports: "40000-42767", idle_return_seconds: 60, idle_return_keep: -1,
-  agent_image: "gpuworks/gpuworks-agent:v1", stalled_after_seconds: 300, agent_image_source: "dockerhub",
+  agent_image: "gpuworks/gpuworks-agent:v1", stalled_after_seconds: 600, agent_image_source: "dockerhub",
   agent_image_sources: [{ id: "dockerhub", image: "gpuworks/gpuworks-agent:v1" }, { id: "swr", image: "swr.example/gpuworks-agent:v1" }],
   priority: 10000, priority_max: 1000000000, allow_preemption: false,
   check_codes: { precheck: ["OK", "IMAGE_PULL_FAILED", "SERVER_UNREACHABLE", "PULL_SECRET_MISSING", "NO_NODE_SELECTED", "NOT_SCHEDULED", "POD_CREATE_FAILED", "CONTAINER_FAILED", "STILL_STARTING", "APPLY_FAILED", "KUBECTL_MISSING", "KUBECTL_FAILED"], verify: ["OK", "IMAGE_PULL_FAILED", "NO_NODE_SELECTED", "NOT_SCHEDULED", "POD_CREATE_FAILED", "CONTAINER_FAILED", "STILL_STARTING", "DAEMONSET_MISSING", "KUBECTL_MISSING", "KUBECTL_FAILED"] },
@@ -238,6 +238,8 @@ export function ehpcEntry(overrides: Partial<SlurmCluster> = {}): SlurmCluster {
 export interface PlatformServer {
   /** How often each list was read. */
   reads: { providers: number; clusters: number };
+  /** The state filter each read of GET /api/v1/providers asked for. */
+  stateQueries: string[][];
   /** What the lists answer; replace a list with an Error to fail its next reads. */
   providers: CloudProvider[] | Error;
   clusters: KubeCluster[] | Error;
@@ -254,23 +256,28 @@ export interface PlatformServer {
  */
 export function servePlatforms(api: object, options: { providers?: CloudProvider[] | Error; clusters?: KubeCluster[] | Error; slurm?: SlurmCluster[] | Error; kinds?: ProviderKindInfo[] | Error; categories?: ProviderCategoryInfo[]; admin?: boolean } = {}): PlatformServer {
   const admin = options.admin !== false;
-  const server: PlatformServer = { reads: { providers: 0, clusters: 0 }, providers: options.providers ?? [], clusters: options.clusters ?? [], slurm: options.slurm ?? [] };
+  const server: PlatformServer = { reads: { providers: 0, clusters: 0 }, stateQueries: [], providers: options.providers ?? [], clusters: options.clusters ?? [], slurm: options.slurm ?? [] };
   const kinds = options.kinds ?? KINDS;
   Object.assign(api, {
     me: async () => ({ id: 1, username: admin ? "admin" : "viewer", role: admin ? "admin" : "viewer" }),
-    providers: async (): Promise<List<CloudProvider>> => {
+    // ?state= as the server answers it (GET /providers, /kube/clusters, /slurm/clusters): an account is kept in its
+    // own state or in the state of a cluster entry connected from it; an entry in its enrollment state.
+    providers: async (states: string[] = []): Promise<List<CloudProvider>> => {
       server.reads.providers += 1;
+      server.stateQueries.push(states);
       if (server.providers instanceof Error) throw server.providers;
-      return list(server.providers);
+      const entries = [...(server.clusters instanceof Error ? [] : server.clusters), ...(server.slurm instanceof Error ? [] : server.slurm)];
+      return list(server.providers.filter((provider) => !states.length || states.includes(provider.state)
+        || entries.some((entry) => entry.source?.provider_id === provider.id && states.includes(entry.state))));
     },
-    kubeClusters: async (): Promise<List<KubeCluster>> => {
+    kubeClusters: async (states: string[] = []): Promise<List<KubeCluster>> => {
       server.reads.clusters += 1;
       if (server.clusters instanceof Error) throw server.clusters;
-      return list(server.clusters.map((cluster) => admin ? cluster : { ...cluster, apply_command: undefined }));
+      return list(server.clusters.filter((cluster) => !states.length || states.includes(cluster.state)).map((cluster) => admin ? cluster : { ...cluster, apply_command: undefined }));
     },
-    slurmClusters: async (): Promise<List<SlurmCluster>> => {
+    slurmClusters: async (states: string[] = []): Promise<List<SlurmCluster>> => {
       if (server.slurm instanceof Error) throw server.slurm;
-      return list(server.slurm.map((entry) => admin ? entry : { ...entry, setup_command: undefined, check_command: undefined, remove_command: undefined, uninstall_agents_command: undefined }));
+      return list(server.slurm.filter((entry) => !states.length || states.includes(entry.state)).map((entry) => admin ? entry : { ...entry, setup_command: undefined, check_command: undefined, remove_command: undefined, uninstall_agents_command: undefined }));
     },
     slurmDefaults: async () => SLURM_DEFAULTS,
     providerKinds: async () => {

@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -10,7 +12,10 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/provider"
+	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -89,9 +94,52 @@ func (n *networkAPI) attention() dto.DashboardAttention {
 	return out
 }
 
+// platformRowsInState is what the external platforms page shows with state as
+// its filter: the account rows /providers returns, and the cluster entries
+// connected on their own that its two entry lists return. The page adds no
+// rule of its own; the count of a platforms item must equal these rows.
+func (n *networkAPI) platformRowsInState(state string) int {
+	n.t.Helper()
+	var accounts struct {
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(n.memberGet("/api/v1/providers?state="+state), &accounts); err != nil {
+		n.t.Fatal(err)
+	}
+	rows := accounts.Total
+	for _, path := range []string{"/api/v1/kube/clusters?state=", "/api/v1/slurm/clusters?state="} {
+		var entries struct {
+			Items []struct {
+				Source json.RawMessage `json:"source"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(n.memberGet(path+state), &entries); err != nil {
+			n.t.Fatal(err)
+		}
+		for _, entry := range entries.Items {
+			if len(entry.Source) == 0 {
+				rows++
+			}
+		}
+	}
+	return rows
+}
+
+// enrollmentStateIn are the enrollment states an item's filter names.
+func enrollmentStateIn(filter dto.ListFilter) string {
+	for _, value := range filter["state"] {
+		switch provider.EnrollmentState(value) {
+		case provider.EnrollmentActive, provider.EnrollmentPending, provider.EnrollmentStalled, provider.EnrollmentRevoked:
+			return value
+		}
+	}
+	return ""
+}
+
 // The count is the list: each item's filter, sent to the list it names,
-// lists exactly count things. Every kind of item is present, so no kind
-// passes by being absent.
+// lists exactly count things. A platforms item counts that page's rows: its
+// accounts, plus the entries connected on their own. Every kind of item is
+// present, so no kind passes by being absent.
 func TestDashboardAttentionCountIsTheListTotal(t *testing.T) {
 	n := attentionFixture(t)
 	got := n.attention()
@@ -105,6 +153,12 @@ func TestDashboardAttentionCountIsTheListTotal(t *testing.T) {
 			t.Fatalf("%s names list %q, which has no list API", item.Code, item.List)
 		}
 		query := item.Filter.Values()
+		if state := enrollmentStateIn(item.Filter); state != "" {
+			if rows := n.platformRowsInState(state); rows != item.Count {
+				t.Errorf("%s: the platforms page shows %d rows with state=%s, count = %d", item.Code, rows, state, item.Count)
+			}
+			continue
+		}
 		if target.paged {
 			query.Set("page", "1")
 			query.Set("page_size", "1")
@@ -121,7 +175,9 @@ func TestDashboardAttentionCountIsTheListTotal(t *testing.T) {
 	}
 	want := map[string]int{
 		messages.AttentionNodeOffline: 1, messages.AttentionGPUUnusable: 1, messages.AttentionDeploymentFailed: 1,
-		messages.AttentionCloudAccountInvalid: 2, messages.AttentionClusterEnrollmentStalled: 2,
+		// The stalled Kubernetes entry is its account's row; the Slurm one is
+		// a row of its own: two rows, not two entries.
+		messages.AttentionCloudAccountInvalid: 2, messages.AttentionClusterEnrollmentStalled: 1,
 	}
 	for code, items := range want {
 		if seen[code] != items {
@@ -157,7 +213,7 @@ func TestDashboardAttentionWireNamesFewThings(t *testing.T) {
 	want := `{"items":[` +
 		`{"code":"NODE_OFFLINE","count":1,"list":"nodes","filter":{"state":["offline"]},"objects":[{"id":"node-off","name":"node-off"}]},` +
 		`{"code":"CLOUD_ACCOUNT_INVALID","count":1,"list":"providers","filter":{"category":["private_cloud"],"state":["invalid"]},"objects":[{"id":"1","name":"zs"}]},` +
-		`{"code":"CLUSTER_ENROLLMENT_STALLED","count":1,"list":"kube_clusters","filter":{"state":["stalled"]},"objects":[{"id":"kube-1","name":"ack","provider_id":1}]}` +
+		`{"code":"CLUSTER_ENROLLMENT_STALLED","count":1,"list":"providers","filter":{"state":["stalled"]},"objects":[{"id":"1","name":"zs"}]}` +
 		`],"total":3,"unavailable":[]}`
 	if got := strings.TrimSpace(string(n.memberGet("/api/v1/dashboard/attention"))); got != want {
 		t.Fatalf("attention =\n%s\nwant\n%s", got, want)
@@ -214,13 +270,16 @@ func TestPlatformListFiltersRefuseUnknownValues(t *testing.T) {
 	}
 	for path, want := range map[string]string{
 		"/api/v1/providers":               "zstack-bad,runpod-bad,runpod-ok",
+		"/api/v1/providers?state=stalled": "zstack-bad",
 		"/api/v1/providers?state=invalid": "zstack-bad,runpod-bad",
 		"/api/v1/providers?" + url.Values{"state": {"valid,invalid"}, "category": {"public_cloud"}}.Encode(): "runpod-bad,runpod-ok",
 		"/api/v1/kube/clusters":                       "ack-stalled,kube-new",
 		"/api/v1/kube/clusters?state=pending":         "kube-new",
 		"/api/v1/kube/clusters?state=stalled,pending": "ack-stalled,kube-new",
-		"/api/v1/slurm/clusters?state=stalled":        "slurm-stalled",
-		"/api/v1/slurm/clusters?state=active":         "",
+		// An account's state is no entry's: the filter lists nothing rather than refusing a value the page sends to all its lists.
+		"/api/v1/kube/clusters?state=invalid":  "",
+		"/api/v1/slurm/clusters?state=stalled": "slurm-stalled",
+		"/api/v1/slurm/clusters?state=active":  "",
 	} {
 		if got := strings.Join(names(path), ","); got != want {
 			t.Errorf("GET %s = %q, want %q", path, got, want)
@@ -231,4 +290,100 @@ func TestPlatformListFiltersRefuseUnknownValues(t *testing.T) {
 func TestDashboardAttentionNeedsALogin(t *testing.T) {
 	n := newNetworkAPI(t)
 	n.expect("", http.MethodGet, "/api/v1/dashboard/attention", "", http.StatusUnauthorized)
+}
+
+// One account with two stalled entries is one row; an entry connected on its
+// own is another. The overview's count and the platforms page's rows are the
+// same number, from the same provider.Enrollment reading.
+func TestStalledClustersCountPlatformRows(t *testing.T) {
+	n := attentionFixture(t)
+	account, err := n.store.CreateProvider(&store.Provider{Name: "zs", Kind: "zstack", State: provider.AccountValid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().UTC().Add(-time.Hour)
+	for _, name := range []string{"ack-a", "ack-b"} {
+		c, err := n.store.CreateKubeCluster(store.KubeCluster{Name: name, Namespace: "gpuworks", ProviderID: &account.ID, ProviderClusterID: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.store.DB().Model(&store.KubeCluster{}).Where("id = ?", c.ID).Updates(map[string]any{"uuid": name, "created_at": old}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	standalone, err := n.store.CreateKubeCluster(store.KubeCluster{Name: "lab", Namespace: "lab"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.store.DB().Model(&store.KubeCluster{}).Where("id = ?", standalone.ID).Updates(map[string]any{"uuid": "lab", "created_at": old}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// The account's own state says valid; its entries decide its row.
+	got := n.attention()
+	found := map[string]dto.AttentionItem{}
+	for _, item := range got.Items {
+		found[item.Code+"|"+item.List+"|"+item.Filter.Values().Get("category")] = item
+	}
+	item, ok := found[messages.AttentionClusterEnrollmentStalled+"|providers|"]
+	if !ok {
+		t.Fatalf("no stalled item in %+v", got.Items)
+	}
+	// attentionFixture's own rows: its private account (ack-stalled), its
+	// standalone slurm entry, this account, and the lab cluster.
+	if want := 4; item.Count != want {
+		t.Fatalf("stalled count = %d, want %d", item.Count, want)
+	}
+	if rows := n.platformRowsInState("stalled"); rows != item.Count {
+		t.Fatalf("platforms rows = %d, count = %d", rows, item.Count)
+	}
+	if len(item.Objects) != 0 {
+		// Six rows in all with the fixture's other items: the total is past five, so nothing is named.
+		t.Fatalf("objects named past the limit: %+v", item.Objects)
+	}
+}
+
+// A kind whose read fails is listed in unavailable and does not count; the
+// others are still answered and the total is theirs.
+func TestDashboardAttentionReportsUnavailableKinds(t *testing.T) {
+	st, err := store.Open(":memory:", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.RegisterNode("node-off", store.HashToken("node-off"), "node-off"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetNodeState("node-off", store.NodeStateOffline); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProvider(&store.Provider{Name: "zs", Kind: "zstack", State: provider.AccountInvalid}); err != nil {
+		t.Fatal(err)
+	}
+	// The GPU inventory cannot be built without the latest metrics, so only
+	// the cards' kind fails.
+	h := &apiHandlers{d: Deps{Store: st, MetricsLatest: func(string, map[string]string, int64, ...int64) ([]MetricLatest, error) {
+		return nil, errors.New("metrics store unavailable")
+	}}, slurm: slurmcluster.New()}
+	rec := httptest.NewRecorder()
+	h.dashboardAttention(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/attention", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("attention = %d: %s", rec.Code, rec.Body.String())
+	}
+	var got dto.DashboardAttention
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Unavailable) != 1 || got.Unavailable[0] != messages.AttentionGPUUnusable {
+		t.Fatalf("unavailable = %v, want [%s]", got.Unavailable, messages.AttentionGPUUnusable)
+	}
+	total := 0
+	for _, item := range got.Items {
+		if item.Code == messages.AttentionGPUUnusable {
+			t.Fatalf("an unavailable kind is an item: %+v", item)
+		}
+		total += item.Count
+	}
+	if total != 2 || got.Total != total {
+		t.Fatalf("total = %d, items sum to %d, want 2 (the offline node and the invalid account)", got.Total, total)
+	}
 }

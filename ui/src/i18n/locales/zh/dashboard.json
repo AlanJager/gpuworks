@@ -202,15 +202,10 @@
         }
       },
       "CLUSTER_ENROLLMENT_STALLED": {
-        "kube_clusters": {
-          "group": "长时间未接入的 Kubernetes 集群 {{count}} 个",
-          "kind": "Kubernetes 集群",
-          "reason": "长时间未接入"
-        },
-        "slurm_clusters": {
-          "group": "长时间未接入的 Slurm 集群 {{count}} 个",
-          "kind": "Slurm 集群",
-          "reason": "长时间未接入"
+        "providers": {
+          "group": "长时间未接入的集群 {{count}} 个",
+          "kind": "外部平台",
+          "reason": "集群长时间未接入"
         }
       }
     },

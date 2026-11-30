@@ -14,6 +14,10 @@ import (
 // (comma separated), and an absent one matches every account.
 type providerListFilter struct {
 	states, categories map[string]bool
+	// entries are the accounts' cluster entries, read only when states names
+	// an enrollment state: an account's row stands for the entries connected
+	// from it, so it is listed when one of them is in that state.
+	entries []platformClusterEntry
 }
 
 // providerListCategories are the platform types an account is filed under
@@ -28,24 +32,60 @@ func providerListCategories() []string {
 	return out
 }
 
-// providerListFilterOf reads state (provider.AccountStates) and category
+// providerListStates are the states GET /providers takes: an account's own
+// (provider.AccountStates) and its cluster entries' (provider.EnrollmentStates),
+// so one filter finds the account rows of the platforms page whichever of
+// their things is in that state.
+func providerListStates() []string {
+	out := provider.AccountStates()
+	for _, state := range provider.EnrollmentStates() {
+		out = append(out, string(state))
+	}
+	return out
+}
+
+// providerListFilterOf reads state (providerListStates) and category
 // (providerListCategories); a value outside them is refused, as an unknown
 // node state is, rather than matching every account.
 func providerListFilterOf(values url.Values) (providerListFilter, error) {
 	var f providerListFilter
 	var err error
-	if f.states, err = listValuesOf(values, "state", provider.AccountStates()); err != nil {
+	if f.states, err = listValuesOf(values, "state", providerListStates()); err != nil {
 		return f, err
 	}
 	f.categories, err = listValuesOf(values, "category", providerListCategories())
 	return f, err
 }
 
+// usesEnrollmentState reports whether states asks about a cluster entry's
+// state, which is the only case that needs the entries read.
+func (f providerListFilter) usesEnrollmentState() bool {
+	for _, state := range provider.EnrollmentStates() {
+		if f.states[string(state)] {
+			return true
+		}
+	}
+	return false
+}
+
 // matches reports whether GET /providers with the filter lists the account
-// p: the list and the overview's count of invalid accounts ask it.
+// p, as the platforms page shows its row: the account itself is in one of
+// states (or states is empty), or one of its cluster entries is. The list and
+// the overview's counts ask it.
 func (f providerListFilter) matches(p *store.Provider) bool {
 	in := func(set map[string]bool, value string) bool { return len(set) == 0 || set[value] }
-	return in(f.states, p.State) && in(f.categories, string(provider.CategoryOf(p.Kind)))
+	if !in(f.categories, string(provider.CategoryOf(p.Kind))) {
+		return false
+	}
+	if len(f.states) == 0 || f.states[p.State] {
+		return true
+	}
+	for _, entry := range entriesOfAccount(f.entries, p.ID) {
+		if f.states[string(entry.State)] {
+			return true
+		}
+	}
+	return false
 }
 
 // listProviders answers GET /providers: every account, or those state and
@@ -60,6 +100,12 @@ func (a *apiHandlers) listProviders(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	if filter.usesEnrollmentState() {
+		if filter.entries, err = a.platformClusterEntries(time.Now().UTC()); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	ps := make([]store.Provider, 0, len(all))
 	for i := range all {

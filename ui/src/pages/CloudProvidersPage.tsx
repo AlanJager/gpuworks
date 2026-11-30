@@ -43,11 +43,13 @@ import RowActions from "./platforms/RowActions";
 import StandaloneClusterDetail from "./platforms/StandaloneClusterDetail";
 import StandaloneSlurmDetail from "./platforms/StandaloneSlurmDetail";
 import {
-  platformRows, providerRowKey, rowCategory, rowClusterUUID, rowKind, rowName, rowNodeCount, rowResources, rowState, rowUpdatedAt,
+  platformRows, providerRowKey, rowCategory, rowClusterUUID, rowKind, rowName, rowNodeCount, rowResources, rowUpdatedAt,
   type PlatformRow,
 } from "./platforms/platformRows";
 
 const PROVIDER_STATES: Record<string, "success" | "danger"> = { valid: "success", invalid: "danger" };
+// The states the platform list's ?state= takes (GET /providers): an account's own, then a cluster entry's.
+const PLATFORM_STATES = ["valid", "invalid", "active", "pending", "stalled", "revoked"];
 
 // One list for everything that hands machines over: the accounts of cloud
 // vendors, each row carrying the category and resources the server derives
@@ -69,9 +71,13 @@ export default function CloudProvidersPage() {
   const openedRow = searchParams.get("open");
   const openedCluster = searchParams.get("cluster");
   const language = i18n.resolvedLanguage || i18n.language;
-  const { data: providers, refetch, loading, error } = usePolling<List<CloudProvider>>(api.providers, 15000);
-  const clusters = usePolling<List<KubeCluster>>(api.kubeClusters, 15000);
-  const slurm = usePolling<List<SlurmCluster>>(api.slurmClusters, 15000);
+  // The state filter is the server's: /providers keeps an account in one of these states or with a cluster entry
+  // that is, and the two entry lists keep the entries. The page adds no rule of its own, so the rows it shows are
+  // the ones the server listed.
+  const stateKey = openedStates.join(",");
+  const { data: providers, refetch, loading, error } = usePolling<List<CloudProvider>>(() => api.providers(openedStates), 15000, [stateKey]);
+  const clusters = usePolling<List<KubeCluster>>(() => api.kubeClusters(openedStates), 15000, [stateKey]);
+  const slurm = usePolling<List<SlurmCluster>>(() => api.slurmClusters(openedStates), 15000, [stateKey]);
   const data = providers?.items ?? [];
   const rows = useMemo(() => platformRows(providers?.items ?? [], clusters.data?.items ?? [], slurm.data?.items ?? []), [providers, clusters.data, slurm.data]);
   const entries = useMemo(() => Object.fromEntries((clusters.data?.items ?? []).map((cluster) => [cluster.uuid, cluster])), [clusters.data]);
@@ -173,17 +179,9 @@ export default function CloudProvidersPage() {
   const kindsPresent = present(rows.map(rowKind), []);
   const categoriesPresent = present(rows.map(rowCategory), openedCategories);
   const resourcesPresent = present(rows.flatMap((row) => rowResources(row).map((resource) => resource.type)), openedResources);
-  // An account also stands in the states of the cluster entries connected from it, which are listed under its row.
-  const entryStates = useMemo(() => {
-    const out = new Map<number, Set<string>>();
-    for (const entry of [...(clusters.data?.items ?? []), ...(slurm.data?.items ?? [])]) {
-      const id = entry.source?.provider_id;
-      if (id != null) out.set(id, (out.get(id) ?? new Set()).add(entry.state));
-    }
-    return out;
-  }, [clusters.data, slurm.data]);
-  const inState = (row: PlatformRow, state: string) => rowState(row) === state || (row.type === "provider" && !!entryStates.get(row.provider.id)?.has(state));
-  const statesPresent = present([...rows.map(rowState), ...[...entryStates.values()].flatMap((states) => [...states])], openedStates);
+  // The status choices are every state GET /providers filters by, once there is a platform: the server filters the
+  // rows, so the choices cannot be read off the rows it returned without shrinking to the chosen one.
+  const statesPresent = rows.length || openedStates.length ? present(PLATFORM_STATES, openedStates) : [];
   const deleteProvider = async (provider: CloudProvider) => {
     try {
       await api.deleteProvider(provider.id);
@@ -276,7 +274,9 @@ export default function CloudProvidersPage() {
       width: 108,
       filters: statesPresent.length ? statesPresent.map((state) => ({ value: state, text: t(`table.state.${state}`, { defaultValue: state }) })) : undefined,
       filteredValue: openedStates,
-      onFilter: (value, row) => inState(row, String(value)),
+      // The server filtered the rows by state (an account also stands for its entries' states), so the choice is
+      // the filter in use, not a second, local test of it.
+      onFilter: () => true,
       render: (_: unknown, row: PlatformRow) => {
         if (row.type === "cluster") return <KubeEntryStatus cluster={row.cluster} />;
         if (row.type === "slurm") return <SlurmEntryStatus cluster={row.slurm} />;

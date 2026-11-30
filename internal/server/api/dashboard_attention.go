@@ -80,7 +80,9 @@ func (a *apiHandlers) attentionOfflineNodes() ([]attentionFound, error) {
 	if err != nil {
 		return nil, err
 	}
-	nodes, err := a.d.Store.FleetNodes()
+	// The node list reads FreshFleetNodes; the count reads the same, so the
+	// two never disagree about a node written since the snapshot was built.
+	nodes, err := a.d.Store.FreshFleetNodes()
 	if err != nil {
 		return nil, err
 	}
@@ -165,34 +167,34 @@ func (a *apiHandlers) attentionInvalidAccounts() ([]attentionFound, error) {
 	return out, nil
 }
 
-// attentionStalledClusters: GET /kube/clusters?state=stalled and GET
-// /slurm/clusters?state=stalled, one item per kind of cluster, each by the
-// list's own enrollment (provider.Enrollment).
+// attentionStalledClusters: GET /providers?state=stalled, the platforms
+// page's rows with a cluster entry no node joined for long: an account whose
+// entry is stalled, and an entry connected on its own, each a row of that
+// page. The row count and the page's list both take it from
+// platformClusterEntries, so they cannot disagree.
 func (a *apiHandlers) attentionStalledClusters(now time.Time) ([]attentionFound, error) {
 	filter := dto.ListFilter{"state": {string(provider.EnrollmentStalled)}}
-	states, err := enrollmentFilterOf(filter.Values())
+	accountFilter, err := providerListFilterOf(filter.Values())
 	if err != nil {
 		return nil, err
 	}
-	kube, err := a.d.Store.KubeClusters()
+	if accountFilter.entries, err = a.platformClusterEntries(now); err != nil {
+		return nil, err
+	}
+	accounts, err := a.d.Store.ListProviders()
 	if err != nil {
 		return nil, err
 	}
-	kubeFound := attentionFound{list: "kube_clusters", filter: filter}
-	for _, c := range kubeClustersIn(kube, states, now) {
-		kubeFound.objects = append(kubeFound.objects, dto.AttentionObject{ID: c.UUID, Name: c.Name, ProviderID: c.ProviderID})
+	found := attentionFound{list: "providers", filter: filter}
+	for i := range accounts {
+		if accountFilter.matches(&accounts[i]) {
+			found.objects = append(found.objects, dto.AttentionObject{ID: strconv.FormatUint(uint64(accounts[i].ID), 10), Name: accounts[i].Name})
+		}
 	}
-	slurm, err := a.d.Store.SlurmClusters()
-	if err != nil {
-		return nil, err
+	for _, entry := range entriesIn(accountFilter.entries, accountFilter.states) {
+		if entry.Account == 0 {
+			found.objects = append(found.objects, dto.AttentionObject{ID: entry.UUID, Name: entry.Name, List: entry.Kind})
+		}
 	}
-	kept, err := a.slurmClustersIn(slurm, states)
-	if err != nil {
-		return nil, err
-	}
-	slurmFound := attentionFound{list: "slurm_clusters", filter: filter}
-	for _, c := range kept {
-		slurmFound.objects = append(slurmFound.objects, dto.AttentionObject{ID: c.UUID, Name: c.Name, ProviderID: c.ProviderID})
-	}
-	return []attentionFound{kubeFound, slurmFound}, nil
+	return []attentionFound{found}, nil
 }

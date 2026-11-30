@@ -44,6 +44,10 @@ type AttentionObject struct {
 	// ProviderID is the platform account a cluster entry was connected
 	// from, under whose row it is listed; absent for every other thing.
 	ProviderID *uint `json:"provider_id,omitempty"`
+	// List is the object's own collection when it differs from the item's:
+	// a cluster connected on its own is a row of the platforms page, and its
+	// object says it is a kube_clusters or slurm_clusters entry.
+	List string `json:"list,omitempty"`
 }
 
 // ListFilter is a list's filter as query parameters: each names one

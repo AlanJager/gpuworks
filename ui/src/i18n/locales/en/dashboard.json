@@ -202,15 +202,10 @@
         }
       },
       "CLUSTER_ENROLLMENT_STALLED": {
-        "kube_clusters": {
-          "group": "Kubernetes clusters not connected for long {{count}}",
-          "kind": "Kubernetes cluster",
-          "reason": "Not connected for long"
-        },
-        "slurm_clusters": {
-          "group": "Slurm clusters not connected for long {{count}}",
-          "kind": "Slurm cluster",
-          "reason": "Not connected for long"
+        "providers": {
+          "group": "Clusters not connected for long {{count}}",
+          "kind": "External platform",
+          "reason": "Cluster not connected for long"
         }
       }
     },

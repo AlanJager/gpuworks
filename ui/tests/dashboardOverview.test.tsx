@@ -322,8 +322,8 @@ test("attention stays below the page header and links each named thing to its de
     item("NODE_OFFLINE", "nodes", { state: ["offline"] }, 1, [{ id: "node-3", name: "host3" }]),
     item("GPU_UNUSABLE", "gpus", { allocation_state: ["unusable"] }, 1, [{ id: "gpu-1", name: "H100" }]),
     item("DEPLOYMENT_FAILED", "deployments", { state: ["failed"] }, 1, [{ id: "7", name: "service7" }]),
-    item("CLOUD_ACCOUNT_INVALID", "providers", { category: ["private_cloud"], state: ["invalid"] }, 1, [{ id: "4", name: "zs" }]),
-    item("CLUSTER_ENROLLMENT_STALLED", "kube_clusters", { state: ["stalled"] }, 1, [{ id: "k-1", name: "ack", provider_id: 4 }]),
+    // The platforms page's rows: an account whose cluster is stalled, and a cluster connected on its own.
+    item("CLUSTER_ENROLLMENT_STALLED", "providers", { state: ["stalled"] }, 2, [{ id: "4", name: "zs" }, { id: "k-1", name: "lab", list: "kube_clusters" }]),
   ]);
   renderPage();
   await waitFor(() => ok(strip()?.textContent?.includes("Needs attention 5")));
@@ -336,8 +336,8 @@ test("attention stays below the page header and links each named thing to its de
   assert.deepEqual(seenState, { nodeUUID: "node-3" });
   const targets = [
     [/service7/, "/deployments?state=failed&deployment=7"],
-    [/zs/, "/providers?category=private_cloud&state=invalid&open=p4"],
-    [/ack/, "/providers?state=stalled&open=p4&cluster=k-1"],
+    [/zs/, "/providers?state=stalled&open=p4"],
+    [/lab/, "/providers?state=stalled&open=kk-1"],
   ] as const;
   for (const [name, to] of targets) {
     fireEvent.click(screen.getByRole("button", { name: "3 more" }));
@@ -354,19 +354,18 @@ test("many things read as one count per kind, each opening its list with the ser
     item("DEPLOYMENT_FAILED", "deployments", { state: ["failed"] }, 60),
     item("CLOUD_ACCOUNT_INVALID", "providers", { state: ["invalid"], category: ["public_cloud"] }, 20),
     item("CLOUD_ACCOUNT_INVALID", "providers", { state: ["invalid"], category: ["private_cloud"] }, 20),
-    item("CLUSTER_ENROLLMENT_STALLED", "kube_clusters", { state: ["stalled"] }, 3),
-    item("CLUSTER_ENROLLMENT_STALLED", "slurm_clusters", { state: ["stalled"] }, 2),
+    item("CLUSTER_ENROLLMENT_STALLED", "providers", { state: ["stalled"] }, 5),
   ]);
   renderPage();
-  await waitFor(() => ok(screen.getByRole("button", { name: "5 more categories" })));
-  ok(strip()!.textContent?.includes("Needs attention 7 categories"));
+  await waitFor(() => ok(screen.getByRole("button", { name: "4 more categories" })));
+  ok(strip()!.textContent?.includes("Needs attention 6 categories"));
   assert.deepEqual(stripLinks(), [["Offline nodes 400", "/nodes?state=offline"], ["Unavailable GPUs 80", "/gpus?allocation_state=unusable"]]);
-  fireEvent.click(screen.getByRole("button", { name: "5 more categories" }));
-  const labels = ["Failed inference services 60", "Public cloud issues 20", "Private cloud issues 20", "Kubernetes clusters not connected for long 3", "Slurm clusters not connected for long 2"];
+  fireEvent.click(screen.getByRole("button", { name: "4 more categories" }));
+  const labels = ["Failed inference services 60", "Public cloud issues 20", "Private cloud issues 20", "Clusters not connected for long 5"];
   await waitFor(() => assert.deepEqual(screen.getAllByRole("menuitem").map((entry) => entry.textContent), labels));
-  const targets = ["/deployments?state=failed", "/providers?state=invalid&category=public_cloud", "/providers?state=invalid&category=private_cloud", "/providers?state=stalled", "/providers?state=stalled"];
+  const targets = ["/deployments?state=failed", "/providers?state=invalid&category=public_cloud", "/providers?state=invalid&category=private_cloud", "/providers?state=stalled"];
   for (const [index, to] of targets.entries()) {
-    if (index) fireEvent.click(screen.getByRole("button", { name: "5 more categories" }));
+    if (index) fireEvent.click(screen.getByRole("button", { name: "4 more categories" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: labels[index] }));
     await waitFor(() => assert.equal(seenPath, to));
   }
