@@ -492,7 +492,7 @@ test("delete lives behind the More dropdown and asks for confirmation", async ()
   const menuItem = await waitFor(() => screen.getByRole("menuitem", { name: /Delete/ }));
   menuItem.click();
   await waitFor(() => assert.ok(deleteModal()));
-  assert.ok(screen.getByText("Stop deployment instances on this node first."));
+  assert.ok(screen.getByText("If deployments use the node, you will see which ones."));
   assert.ok(screen.getByText("Normal removal uninstalls the agent over SSH before deleting the node record."));
   assert.ok(screen.getByRole("checkbox", { name: /Force removal/ }));
   // Cancel must leave the node untouched. (Whether the dialog's leave motion
@@ -621,6 +621,63 @@ test("uninstall failure keeps the dialog open and allows an explicit force retry
   (screen.getByRole("checkbox", { name: /Force removal/ }) as HTMLInputElement).click();
   within(deleteModal()).getByRole("button", { name: "Delete", exact: true }).click();
   await waitFor(() => assert.deepEqual(requests, [false, true]));
+});
+
+// A node deployments use is refused with them named (GWKS-558). When the server says they are all
+// stopped and empty, the console offers to delete them with the node, keeping the force choice the
+// operator made; otherwise it only lists them, each linked to its deployment.
+test("a node deployments use names them and offers deleting the stopped ones with it", async () => {
+  stubApi([onlineNode]);
+  const requests: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.method, "DELETE");
+    const url = String(input);
+    requests.push(url);
+    if (url.includes("delete_stopped_deployments=true")) return Response.json({ status: "deleted", agent_uninstalled: false });
+    return new Response('{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployments":[{"id":7,"instances":0,"name":"pinned","state":"stopped"}]}}', { status: 409, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  renderPage();
+  await waitFor(() => screen.getByText("gpu-a100-node-01"));
+  rowOf("gpu-a100-node-01").getByRole("button", { name: "More" }).click();
+  (await waitFor(() => screen.getByRole("menuitem", { name: /Delete/ }))).click();
+  const confirm = within(await waitFor(() => deleteModal()));
+  (confirm.getByRole("checkbox", { name: /Force removal/ }) as HTMLInputElement).click();
+  confirm.getByRole("button", { name: "Delete", exact: true }).click();
+
+  const dialog = within(await screen.findByRole("dialog", { name: "“gpu-a100-node-01” is used by deployments" }));
+  assert.ok(dialog.getByText("These 1 deployments are stopped with no instances left."));
+  assert.equal(dialog.getByRole("link", { name: "pinned" }).getAttribute("href"), "/deployments?deployment=7");
+  assert.ok(dialog.getByText("stopped · instances: 0"));
+  // Toasts of earlier deletions may still be leaving; only a new one counts.
+  const previousMessages = new Set(screen.queryAllByText("Management records deleted; the agent may still be running"));
+  dialog.getByRole("button", { name: "Delete the node and these 1 deployments" }).click();
+  await waitFor(() => assert.deepEqual(requests, [
+    `/api/v1/nodes/${onlineNode.uuid}?force=true`,
+    `/api/v1/nodes/${onlineNode.uuid}?force=true&delete_stopped_deployments=true`,
+  ]));
+  await waitFor(() => assert.ok(screen.queryAllByText("Management records deleted; the agent may still be running")
+    .some((element) => !previousMessages.has(element)), "the deletion with its deployments reported success"));
+});
+
+test("a node a running deployment uses is only explained, with nothing offered to delete", async () => {
+  stubApi([onlineNode]);
+  const requests: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requests.push(String(input));
+    return new Response('{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":2,"deletable_with_deployments":false,"deployments":[{"id":7,"instances":0,"name":"pinned","state":"stopped"},{"id":9,"instances":1,"name":"live","state":"active"}]}}', { status: 409, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  renderPage();
+  await waitFor(() => screen.getByText("gpu-a100-node-01"));
+  rowOf("gpu-a100-node-01").getByRole("button", { name: "More" }).click();
+  (await waitFor(() => screen.getByRole("menuitem", { name: /Delete/ }))).click();
+  within(await waitFor(() => deleteModal())).getByRole("button", { name: "Delete", exact: true }).click();
+
+  const dialog = within(await screen.findByRole("dialog", { name: "“gpu-a100-node-01” is used by deployments" }));
+  assert.ok(dialog.getByText("Some are still running or tearing down; stop or delete them first."));
+  assert.equal(dialog.getByRole("link", { name: "live" }).getAttribute("href"), "/deployments?deployment=9");
+  assert.ok(dialog.getByText("running · instances: 1"));
+  assert.equal(dialog.queryByRole("button", { name: /Delete the node/ }), null, "nothing is offered the server did not allow");
+  assert.deepEqual(requests, [`/api/v1/nodes/${onlineNode.uuid}`]);
 });
 
 test("the delete dialog prevents duplicate submissions while SSH uninstall is pending", async () => {

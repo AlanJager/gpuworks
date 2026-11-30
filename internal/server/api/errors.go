@@ -30,6 +30,7 @@ const (
 	ErrorCardChecksUnsupported                  = messages.ErrorCardChecksUnsupported
 	ErrorNodeAcceleratorHasInstances            = "NODE_ACCELERATOR_HAS_INSTANCES"
 	ErrorNodeDeleteHasInstances                 = "NODE_DELETE_HAS_INSTANCES"
+	ErrorNodeInUse                              = "NODE_IN_USE"
 	ErrorNodeDeleteCacheBusy                    = "NODE_DELETE_CACHE_BUSY"
 	ErrorNodeDeleteSSHRequired                  = "NODE_DELETE_SSH_REQUIRED"
 	ErrorNodeUninstallUnconfirmed               = "NODE_UNINSTALL_UNCONFIRMED"

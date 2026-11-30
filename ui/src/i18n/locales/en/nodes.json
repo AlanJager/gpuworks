@@ -92,9 +92,21 @@
     "doctorFailed": "Diagnostics failed: {{detail}}",
     "forceDeleted": "Management records deleted; the agent may still be running"
   },
+  "inUse": {
+    "title": "“{{name}}” is used by deployments",
+    "idle": "These {{count}} deployments are stopped with no instances left.",
+    "running": "Some are still running or tearing down; stop or delete them first.",
+    "row": "{{state}} · instances: {{count}}",
+    "deleteWith": "Delete the node and these {{count}} deployments",
+    "state": {
+      "active": "running",
+      "stopped": "stopped",
+      "deleting": "deleting"
+    }
+  },
   "delete": {
     "confirm": "Delete this node?",
-    "description": "Stop deployment instances on this node first.",
+    "description": "If deployments use the node, you will see which ones.",
     "uninstallDescription": "Normal removal uninstalls the agent over SSH before deleting the node record.",
     "noSSHDescription": "This node has no saved SSH credentials. Configure SSH credentials for normal deletion, or uninstall the agent manually and then select Force removal to delete its management record.",
     "force": "Force removal: only delete management records",

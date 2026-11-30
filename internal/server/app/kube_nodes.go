@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -95,7 +96,11 @@ func sweepGoneKubeNodes(ctx context.Context, log *slog.Logger, st *store.Store, 
 		}
 		delete(strikes, node.UUID)
 		if err := st.DeleteNode(node.UUID); err != nil {
-			log.Warn("removing a node that left its Kubernetes cluster failed", "node", node.UUID, "err", err)
+			// A deployment that names the node keeps it, as its instances
+			// do: the operator decides what becomes of that deployment.
+			if !errors.Is(err, store.ErrReferenced) {
+				log.Warn("removing a node that left its Kubernetes cluster failed", "node", node.UUID, "err", err)
+			}
 			continue
 		}
 		kick(node.UUID)

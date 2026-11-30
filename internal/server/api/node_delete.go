@@ -33,10 +33,27 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	withIdle, ok := singleBoolQuery(w, r, "delete_stopped_deployments")
+	if !ok {
+		return
+	}
 	uuid := chi.URLParam(r, "uuid")
 	node, err := a.d.Store.NodeByUUID(uuid)
 	if err != nil {
 		a.writeNodeDeleteError(w, err)
+		return
+	}
+	// The deployments that use the node are named before anything is
+	// uninstalled: one that names it would be left pointing at a node that
+	// no longer exists (GWKS-558). Stopped, empty ones may go with it when
+	// asked; anything else keeps the node.
+	refs, err := a.d.Store.NodeDeploymentReferences(node.ID)
+	if err != nil {
+		a.writeNodeDeleteError(w, err)
+		return
+	}
+	if refused := (&store.NodeReferenceError{Deployments: refs}); len(refs) > 0 && (!withIdle || !refused.AllIdle()) {
+		writeNodeInUse(w, refused)
 		return
 	}
 	instances, err := a.d.Store.InstancesForNode(node.ID)
@@ -45,7 +62,8 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A row only waiting to be removed (a replica moved away while the node
-	// was offline) does not keep the node: it goes with it.
+	// was offline) does not keep the node: it goes with it. Any other row
+	// belongs to a deployment listed above, or to none left.
 	running := 0
 	for _, inst := range instances {
 		if inst.State != proto.InstRemoving && inst.State != proto.InstPendingRemoval {
@@ -92,7 +110,13 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.d.Store.DeleteNode(uuid); err != nil {
+	deleted, err := a.d.Store.DeleteNodeAndDeployments(uuid, withIdle)
+	if err != nil {
+		var refused *store.NodeReferenceError
+		if errors.As(err, &refused) {
+			writeNodeInUse(w, refused)
+			return
+		}
 		if !force {
 			err = wrapProductError(ErrorNodeDeleteCleanupFailed,
 				"agent uninstalled, but node record cleanup failed: "+err.Error(), map[string]any{"detail": err.Error()}, err)
@@ -100,6 +124,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		a.writeNodeDeleteError(w, err)
 		return
 	}
+	a.releaseDeletedDeploymentDirs(deleted)
 	if a.d.CardHealth != nil {
 		a.d.CardHealth.ForgetNode(uuid, node.ID)
 	}
@@ -114,6 +139,14 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		a.d.KickNode(uuid)
 	}
 	writeJSON(w, http.StatusOK, nodeDeleteResponse{Status: "deleted", AgentUninstalled: !force})
+}
+
+// writeNodeInUse refuses a node deletion the deployments using the node keep,
+// naming them and whether they can all go with it.
+func writeNodeInUse(w http.ResponseWriter, refused *store.NodeReferenceError) {
+	writeProductError(w, http.StatusConflict, ErrorNodeInUse,
+		"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments",
+		deploymentReferenceParams(refused.Deployments, refused.AllIdle()))
 }
 
 func (a *apiHandlers) uninstallNode(ctx context.Context, node *store.Node) error {

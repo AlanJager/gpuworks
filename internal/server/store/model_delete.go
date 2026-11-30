@@ -7,33 +7,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// ModelReference is a deployment that names a model: what keeps the model
-// from being deleted, and what an operator needs to see to act on it.
-type ModelReference struct {
-	ID    uint
-	Name  string
-	State DeploymentState
-	// Instances counts the deployment's instance rows, whatever their state.
-	// A stopped deployment the controller has finished with has none: a row
-	// left, even a stopped or failed one, is a teardown the agent has not
-	// confirmed or a resource lease still being released
-	// (inferenceNodeHandler.AfterInstanceTerminal), which deleting the row
-	// here would orphan.
-	Instances int
-	// CatalogSelectionSnapshot is the deployment's, for what a caller that
-	// deletes it must release besides its rows (its managed directories).
-	CatalogSelectionSnapshot string
-}
-
-// Idle reports whether the deployment is stopped and the controller has
-// finished with it (no instance row at all), so deleting it together with
-// its model skips no teardown and orphans no lease.
-func (r ModelReference) Idle() bool { return r.State == DeployStopped && r.Instances == 0 }
-
 // ModelReferenceError is a refused model deletion: the deployments that name
 // the model. errors.Is(err, ErrReferenced) holds.
 type ModelReferenceError struct {
-	Deployments []ModelReference
+	Deployments []DeploymentReference
 }
 
 func (e *ModelReferenceError) Error() string {
@@ -43,49 +20,13 @@ func (e *ModelReferenceError) Error() string {
 func (e *ModelReferenceError) Unwrap() error { return ErrReferenced }
 
 // AllIdle reports whether every deployment that names the model is stopped
-// with no instance row left (ModelReference.Idle).
-func (e *ModelReferenceError) AllIdle() bool {
-	for _, ref := range e.Deployments {
-		if !ref.Idle() {
-			return false
-		}
-	}
-	return len(e.Deployments) > 0
-}
+// with no instance row left (DeploymentReference.Idle).
+func (e *ModelReferenceError) AllIdle() bool { return allIdle(e.Deployments) }
 
 // modelReferences lists the deployments that name model id in tx, with each
-// one's instance rows counted: two queries, however many deployments there
-// are.
-func modelReferences(tx *gorm.DB, id uint) ([]ModelReference, error) {
-	var deps []Deployment
-	if err := tx.Select("ID", "Name", "State", "CatalogSelectionSnapshot").Where("model_id = ?", id).Order("id").Find(&deps).Error; err != nil {
-		return nil, err
-	}
-	if len(deps) == 0 {
-		return nil, nil
-	}
-	ids := make([]uint, len(deps))
-	for i, dep := range deps {
-		ids[i] = dep.ID
-	}
-	var counts []struct {
-		DeploymentID uint
-		N            int
-	}
-	if err := tx.Model(&Instance{}).Select("deployment_id, COUNT(*) AS n").
-		Where("deployment_id IN ?", ids).
-		Group("deployment_id").Scan(&counts).Error; err != nil {
-		return nil, err
-	}
-	live := make(map[uint]int, len(counts))
-	for _, c := range counts {
-		live[c.DeploymentID] = c.N
-	}
-	out := make([]ModelReference, len(deps))
-	for i, dep := range deps {
-		out[i] = ModelReference{ID: dep.ID, Name: dep.Name, State: dep.State, Instances: live[dep.ID], CatalogSelectionSnapshot: dep.CatalogSelectionSnapshot}
-	}
-	return out, nil
+// one's instance rows counted.
+func modelReferences(tx *gorm.DB, id uint) ([]DeploymentReference, error) {
+	return deploymentReferences(tx, func(q *gorm.DB) *gorm.DB { return q.Where("model_id = ?", id) })
 }
 
 // DeleteModel removes an unused model and its derived node/profile rows. A
@@ -95,9 +36,9 @@ func modelReferences(tx *gorm.DB, id uint) ([]ModelReference, error) {
 // transaction, when every one of them is stopped and has no instance row left;
 // any other still refuses the whole deletion (GWKS-530). It returns the deployments
 // it deleted.
-func (s *Store) DeleteModel(id uint, withIdleDeployments bool) ([]ModelReference, error) {
+func (s *Store) DeleteModel(id uint, withIdleDeployments bool) ([]DeploymentReference, error) {
 	var gone map[uint]deletedDeployment
-	var deleted []ModelReference
+	var deleted []DeploymentReference
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var model Model
 		if err := tx.First(&model, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
