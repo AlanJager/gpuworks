@@ -7,6 +7,7 @@ import {
   type KubeCluster,
   type List,
   type ProviderCategoryInfo,
+  type ProviderList,
   type ProviderKindInfo,
 } from "../api";
 import PageHeader from "../components/PageHeader";
@@ -71,15 +72,19 @@ export default function CloudProvidersPage() {
   const openedRow = searchParams.get("open");
   const openedCluster = searchParams.get("cluster");
   const language = i18n.resolvedLanguage || i18n.language;
-  // The state filter is the server's: /providers keeps an account in one of these states or with a cluster entry
-  // that is, and the two entry lists keep the entries. The page adds no rule of its own, so the rows it shows are
-  // the ones the server listed.
+  // The state filter is the server's: /providers keeps an account in one of the states or with a cluster entry that
+  // is, and names the entries connected on their own it keeps. The entry lists are read whole, for each account's
+  // clusters and the delete confirmation. The page adds no rule of its own: its rows are the ones the server kept.
   const stateKey = openedStates.join(",");
-  const { data: providers, refetch, loading, error } = usePolling<List<CloudProvider>>(() => api.providers(openedStates), 15000, [stateKey]);
-  const clusters = usePolling<List<KubeCluster>>(() => api.kubeClusters(openedStates), 15000, [stateKey]);
-  const slurm = usePolling<List<SlurmCluster>>(() => api.slurmClusters(openedStates), 15000, [stateKey]);
+  const { data: providers, refetch, loading, error } = usePolling<ProviderList>(() => api.providers(openedStates), 15000, [stateKey]);
+  const clusters = usePolling<List<KubeCluster>>(api.kubeClusters, 15000);
+  const slurm = usePolling<List<SlurmCluster>>(api.slurmClusters, 15000);
   const data = providers?.items ?? [];
-  const rows = useMemo(() => platformRows(providers?.items ?? [], clusters.data?.items ?? [], slurm.data?.items ?? []), [providers, clusters.data, slurm.data]);
+  const rows = useMemo(() => {
+    const kept = providers?.standalone_entries && new Set(providers.standalone_entries);
+    const own = <T extends { uuid: string; source?: unknown }>(items: T[] = []) => kept ? items.filter((entry) => entry.source || kept.has(entry.uuid)) : items;
+    return platformRows(providers?.items ?? [], own(clusters.data?.items), own(slurm.data?.items));
+  }, [providers, clusters.data, slurm.data]);
   const entries = useMemo(() => Object.fromEntries((clusters.data?.items ?? []).map((cluster) => [cluster.uuid, cluster])), [clusters.data]);
   const refetchAll = () => { void refetch(); void clusters.refetch(); void slurm.refetch(); };
   const [modalOpen, setModalOpen] = useState(false);

@@ -20,8 +20,7 @@ async function kubeClusterOperation(uuid: string, op: "apply" | "remove", dryRun
 }
 
 export const kubeApi = {
-  /** states keeps the entries in those enrollment states (active, pending, stalled, revoked), comma separated. */
-  kubeClusters: (states: string[] = []) => getJSON<List<KubeCluster>>(`/api/v1/kube/clusters${states.length ? `?state=${encodeURIComponent(states.join(","))}` : ""}`),
+  kubeClusters: () => getJSON<List<KubeCluster>>("/api/v1/kube/clusters"),
   kubeDefaults: () => getJSON<KubeDefaults>("/api/v1/kube/defaults"),
   /** Replaces the node pools a cloud entry holds; the cluster follows when the manifest is applied again. */
   setKubeClusterPools: (uuid: string, poolIds: string[], confirmDropInstances?: boolean) =>

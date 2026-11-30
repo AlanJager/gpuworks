@@ -3,8 +3,7 @@ import { getJSON, sendJSON, type List } from "../http";
 import { getText } from "./transport";
 
 export const slurmApi = {
-  /** states keeps the entries in those enrollment states (active, pending, stalled, revoked), comma separated. */
-  slurmClusters: (states: string[] = []) => getJSON<List<SlurmCluster>>(`/api/v1/slurm/clusters${states.length ? `?state=${encodeURIComponent(states.join(","))}` : ""}`),
+  slurmClusters: () => getJSON<List<SlurmCluster>>("/api/v1/slurm/clusters"),
   slurmDefaults: () => getJSON<SlurmDefaults>("/api/v1/slurm/defaults"),
   createSlurmCluster: (body: SlurmClusterRequest) => sendJSON<SlurmCluster>("POST", "/api/v1/slurm/clusters", body),
   updateSlurmCluster: (uuid: string, body: SlurmClusterUpdate) => sendJSON<SlurmClusterEdit>("PUT", `/api/v1/slurm/clusters/${encodeURIComponent(uuid)}`, body),

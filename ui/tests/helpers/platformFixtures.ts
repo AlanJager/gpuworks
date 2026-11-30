@@ -4,7 +4,7 @@
 // its platform type and the resources it connects; a cluster entry carries
 // its pools and what the server allows on it; an instance carries the
 // actions the server allows on it, and a cloud's cluster its GPU node pools.
-import type { CloudProvider, KubeCluster, KubeClusterState, KubeDefaults, ProviderCapabilities, ProviderCategoryInfo, ProviderCluster, ProviderClusterPool, ProviderHPCCluster, ProviderHPCClusterList, ProviderInstance, ProviderKindInfo, ProviderKindList, List } from "../../src/api";
+import type { CloudProvider, KubeCluster, KubeClusterState, KubeDefaults, ProviderCapabilities, ProviderCategoryInfo, ProviderCluster, ProviderClusterPool, ProviderHPCCluster, ProviderHPCClusterList, ProviderInstance, ProviderKindInfo, ProviderKindList, ProviderList, List } from "../../src/api";
 import type { SlurmCluster, SlurmClusterState, SlurmDefaults } from "../../src/slurmApi";
 import { list } from "./listPage.ts";
 
@@ -260,24 +260,28 @@ export function servePlatforms(api: object, options: { providers?: CloudProvider
   const kinds = options.kinds ?? KINDS;
   Object.assign(api, {
     me: async () => ({ id: 1, username: admin ? "admin" : "viewer", role: admin ? "admin" : "viewer" }),
-    // ?state= as the server answers it (GET /providers, /kube/clusters, /slurm/clusters): an account is kept in its
-    // own state or in the state of a cluster entry connected from it; an entry in its enrollment state.
-    providers: async (states: string[] = []): Promise<List<CloudProvider>> => {
+    // ?state= as GET /providers answers it: an account is kept in its own state or in the state of a cluster entry
+    // connected from it, and standalone_entries names the entries connected on their own in the state.
+    providers: async (states: string[] = []): Promise<ProviderList> => {
       server.reads.providers += 1;
       server.stateQueries.push(states);
       if (server.providers instanceof Error) throw server.providers;
       const entries = [...(server.clusters instanceof Error ? [] : server.clusters), ...(server.slurm instanceof Error ? [] : server.slurm)];
-      return list(server.providers.filter((provider) => !states.length || states.includes(provider.state)
-        || entries.some((entry) => entry.source?.provider_id === provider.id && states.includes(entry.state))));
+      if (!states.length) return list(server.providers);
+      return {
+        ...list(server.providers.filter((provider) => states.includes(provider.state)
+          || entries.some((entry) => entry.source?.provider_id === provider.id && states.includes(entry.state)))),
+        standalone_entries: entries.filter((entry) => !entry.source && states.includes(entry.state)).map((entry) => entry.uuid),
+      };
     },
-    kubeClusters: async (states: string[] = []): Promise<List<KubeCluster>> => {
+    kubeClusters: async (): Promise<List<KubeCluster>> => {
       server.reads.clusters += 1;
       if (server.clusters instanceof Error) throw server.clusters;
-      return list(server.clusters.filter((cluster) => !states.length || states.includes(cluster.state)).map((cluster) => admin ? cluster : { ...cluster, apply_command: undefined }));
+      return list(server.clusters.map((cluster) => admin ? cluster : { ...cluster, apply_command: undefined }));
     },
-    slurmClusters: async (states: string[] = []): Promise<List<SlurmCluster>> => {
+    slurmClusters: async (): Promise<List<SlurmCluster>> => {
       if (server.slurm instanceof Error) throw server.slurm;
-      return list(server.slurm.filter((entry) => !states.length || states.includes(entry.state)).map((entry) => admin ? entry : { ...entry, setup_command: undefined, check_command: undefined, remove_command: undefined, uninstall_agents_command: undefined }));
+      return list(server.slurm.map((entry) => admin ? entry : { ...entry, setup_command: undefined, check_command: undefined, remove_command: undefined, uninstall_agents_command: undefined }));
     },
     slurmDefaults: async () => SLURM_DEFAULTS,
     providerKinds: async () => {

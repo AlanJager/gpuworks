@@ -159,5 +159,29 @@ func (a *apiHandlers) listProviders(w http.ResponseWriter, r *http.Request) {
 			UpdatedAt:     p.UpdatedAt.UTC().Format(time.RFC3339),
 		})
 	}
-	writeJSON(w, http.StatusOK, dto.NewList(out))
+	list := providerListDTO[providerDTO]{List: dto.NewList(out)}
+	if len(filter.states) > 0 {
+		// The platforms page lists the entries connected on their own as rows
+		// beside the accounts; the same filter says which of them it keeps,
+		// so the page reads every entry (to show each account's clusters) and
+		// decides no row itself. Only an enrollment state keeps any: no entry
+		// is in an account's state.
+		kept := []string{}
+		for _, entry := range entriesIn(filter.entries, filter.states) {
+			if entry.Account == 0 {
+				kept = append(kept, entry.UUID)
+			}
+		}
+		list.StandaloneEntries = &kept
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// providerListDTO is GET /providers: the accounts, and with a state filter
+// the UUIDs of the cluster entries connected on their own (Kubernetes or
+// Slurm) the filter keeps, which the platforms page lists as rows of their
+// own. Absent without a state filter, where every entry is a row.
+type providerListDTO[T any] struct {
+	dto.List[T]
+	StandaloneEntries *[]string `json:"standalone_entries,omitempty"`
 }

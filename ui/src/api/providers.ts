@@ -94,6 +94,11 @@ export interface ProviderKindList extends List<ProviderKindInfo> {
   categories: ProviderCategoryInfo[];
 }
 
+/** GET /providers: the accounts; with a state filter, the UUIDs of the clusters connected on their own it keeps. */
+export interface ProviderList extends List<CloudProvider> {
+  standalone_entries?: string[];
+}
+
 /** A managed Kubernetes cluster of a cloud account (dto.ProviderCluster), listed live. */
 export interface ProviderCluster {
   external_id: string;

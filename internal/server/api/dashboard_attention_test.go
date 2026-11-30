@@ -96,33 +96,21 @@ func (n *networkAPI) attention() dto.DashboardAttention {
 
 // platformRowsInState is what the external platforms page shows with state as
 // its filter: the account rows /providers returns, and the cluster entries
-// connected on their own that its two entry lists return. The page adds no
+// connected on their own it names in standalone_entries. The page adds no
 // rule of its own; the count of a platforms item must equal these rows.
 func (n *networkAPI) platformRowsInState(state string) int {
 	n.t.Helper()
 	var accounts struct {
-		Total int `json:"total"`
+		Total             int       `json:"total"`
+		StandaloneEntries *[]string `json:"standalone_entries"`
 	}
 	if err := json.Unmarshal(n.memberGet("/api/v1/providers?state="+state), &accounts); err != nil {
 		n.t.Fatal(err)
 	}
-	rows := accounts.Total
-	for _, path := range []string{"/api/v1/kube/clusters?state=", "/api/v1/slurm/clusters?state="} {
-		var entries struct {
-			Items []struct {
-				Source json.RawMessage `json:"source"`
-			} `json:"items"`
-		}
-		if err := json.Unmarshal(n.memberGet(path+state), &entries); err != nil {
-			n.t.Fatal(err)
-		}
-		for _, entry := range entries.Items {
-			if len(entry.Source) == 0 {
-				rows++
-			}
-		}
+	if accounts.StandaloneEntries == nil {
+		n.t.Fatalf("GET /providers?state=%s has no standalone_entries", state)
 	}
-	return rows
+	return accounts.Total + len(*accounts.StandaloneEntries)
 }
 
 // enrollmentStateIn are the enrollment states an item's filter names.
