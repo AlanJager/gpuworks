@@ -245,6 +245,9 @@ func TestReservationFailsWhenOrphanCannotBeReleasedAndTheNextOneResumes(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The card drifted back to enabled, so the orphan must be released on
+	// the Cloud before the card is reserved again.
+	f.driver.gpus["gpu-3"].State = "Enabled"
 	f.backdate(t, gone[0].ID, orphanLeaseGrace+time.Minute)
 	f.driver.writeErr = errors.New("cloud unavailable")
 	writes := len(f.driver.writes)
@@ -312,5 +315,38 @@ func TestReservationReleasesOrphanOfDeletedNodeAfterReenrollment(t *testing.T) {
 	}
 	if gpu.State != "Disabled" || gpu.Description != ownership {
 		t.Fatalf("Cloud GPU = %+v, want Disabled with one ownership note", gpu)
+	}
+}
+
+// The usual state after a force delete: the Cloud still shows the card
+// disabled under this server's note. The reservation shares the card with the
+// orphan as with any holder, writes nothing to the Cloud, and then releases
+// the orphan in the ledger. Releasing first would have written the card
+// enabled and disabled again, with a window in which the Cloud could give it
+// to a virtual machine.
+func TestReservationHandsOverOrphanOfCardStillHeldWithoutCloudWrites(t *testing.T) {
+	f := newOrphanFixture(t)
+	gone, err := f.reserve("removed-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.backdate(t, gone[0].ID, orphanLeaseGrace+time.Minute)
+	writes := len(f.driver.writes)
+
+	leases, err := f.reserve("new-instance")
+	if err != nil {
+		t.Fatalf("reservation of a card still held under this server: %v", err)
+	}
+	if len(f.driver.writes) != writes {
+		t.Fatalf("Cloud writes during the hand-over = %+v, want none", f.driver.writes[writes:])
+	}
+	if len(leases) != 1 || leases[0].InstanceUUID != "new-instance" || leases[0].State != cloudstore.CloudLeaseReserved {
+		t.Fatalf("new lease = %+v", leases)
+	}
+	if got := f.leaseState(t, gone[0].ID); got != cloudstore.CloudLeaseReleased {
+		t.Fatalf("handed-over orphan = %q, want released", got)
+	}
+	if gpu := f.driver.gpus["gpu-3"]; gpu.State != "Disabled" {
+		t.Fatalf("Cloud GPU = %+v, want still Disabled", gpu)
 	}
 }

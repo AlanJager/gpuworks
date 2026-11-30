@@ -248,9 +248,6 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 		seen[mutation.ResourceID] = true
 		gpuIDs[index] = mutation.ResourceID
 	}
-	if err := s.releaseOrphanedLeases(ctx, host, gpuIDs, instanceUUID); err != nil {
-		return nil, err
-	}
 	resource, err := s.currentCloudHost(ctx, host, gpuIDs)
 	if err != nil {
 		return nil, err
@@ -258,6 +255,17 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 	ownership, err := s.gpuOwnershipDescription(nodeUUID)
 	if err != nil {
 		return nil, err
+	}
+	handOver, released, err := s.settleOrphanedLeases(ctx, host, resource, ownership, gpuIDs, instanceUUID)
+	if err != nil {
+		return nil, err
+	}
+	if released {
+		// A release wrote the card back to Enabled and dropped this
+		// server's note: what follows decides on the card as it is now.
+		if resource, err = s.currentCloudHost(ctx, host, gpuIDs); err != nil {
+			return nil, err
+		}
 	}
 	for index, mutation := range mutations {
 		if _, err := s.gpuReservationShared(host, resource, mutation.ResourceID, instanceUUID, operationID+"/"+fmt.Sprint(index)); err != nil {
@@ -353,6 +361,7 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 		created = append(created, *lease)
 		acquired = append(acquired, *lease)
 	}
+	s.handOverOrphanedLeases(handOver)
 	return created, nil
 }
 
