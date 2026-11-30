@@ -248,6 +248,9 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 		seen[mutation.ResourceID] = true
 		gpuIDs[index] = mutation.ResourceID
 	}
+	if err := s.releaseOrphanedLeases(ctx, host, gpuIDs, instanceUUID); err != nil {
+		return nil, err
+	}
 	resource, err := s.currentCloudHost(ctx, host, gpuIDs)
 	if err != nil {
 		return nil, err
