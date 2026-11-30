@@ -368,7 +368,9 @@ func TestInventoryTimeoutWarnsOnlyForAffectedKnownCards(t *testing.T) {
 	degraded := proto.GPUInfo{Index: 1, UUID: "GPU-b", Vendor: "nvidia", PCIeBDF: "0000:1d:00.0", HealthStatus: accelerator.HealthWarning, HealthCode: accelerator.HealthPCIeLinkDegraded, HealthMessage: "width=x8"}
 	fault := proto.GPUInfo{Index: 2, UUID: "GPU-c", Vendor: "nvidia", PCIeBDF: "0000:1e:00.0", HealthStatus: accelerator.HealthError, HealthCode: accelerator.HealthPCIeFatal, HealthMessage: "fatal=1"}
 	readable := proto.GPUInfo{Index: 3, UUID: "GPU-d", Vendor: "nvidia", PCIeBDF: "0000:20:00.0", Healthy: true}
-	fullReport := proto.NodeStatus{GPUProbeOK: &ok, GPUs: []proto.GPUInfo{good, degraded, fault, readable}}
+	history := proto.GPUInfo{Index: 4, UUID: "GPU-e", Vendor: "nvidia", PCIeBDF: "0000:21:00.0", Healthy: true, HealthCode: accelerator.HealthMemoryErrorHistory, HealthMessage: "ecc.errors.uncorrected.aggregate.total=1"}
+	repair := proto.GPUInfo{Index: 5, UUID: "GPU-f", Vendor: "nvidia", PCIeBDF: "0000:22:00.0", HealthStatus: accelerator.HealthWarning, HealthCode: accelerator.HealthMemoryRepairPending, HealthMessage: "remapped_rows.pending=Yes"}
+	fullReport := proto.NodeStatus{GPUProbeOK: &ok, GPUs: []proto.GPUInfo{good, degraded, fault, readable, history, repair}}
 	update := func(report proto.NodeStatus) map[string]GPU {
 		t.Helper()
 		if err := s.UpdateNodeStatus(nodeID, report); err != nil {
@@ -397,7 +399,7 @@ func TestInventoryTimeoutWarnsOnlyForAffectedKnownCards(t *testing.T) {
 		return proto.GPUInfo{Index: -1, Vendor: "nvidia", PCIeBDF: bdf, HealthStatus: accelerator.HealthError, HealthCode: accelerator.HealthCLIUnanswered, HealthMessage: "Vendor CLI=did not answer"}
 	}
 	update(fullReport)
-	report := proto.NodeStatus{GPUProbeOK: &failed, GPUProbeError: "inventory unavailable", GPUs: []proto.GPUInfo{fromPCI(good.PCIeBDF), fromPCI(degraded.PCIeBDF), fromPCI(fault.PCIeBDF), readable}}
+	report := proto.NodeStatus{GPUProbeOK: &failed, GPUProbeError: "inventory unavailable", GPUs: []proto.GPUInfo{fromPCI(good.PCIeBDF), fromPCI(degraded.PCIeBDF), fromPCI(fault.PCIeBDF), readable, fromPCI(history.PCIeBDF), fromPCI(repair.PCIeBDF)}}
 	cards := update(report)
 	check(cards[good.PCIeBDF], accelerator.HealthOK, "", "")
 	check(cards[degraded.PCIeBDF], accelerator.HealthWarning, degraded.HealthCode, degraded.HealthMessage)
@@ -410,7 +412,7 @@ func TestInventoryTimeoutWarnsOnlyForAffectedKnownCards(t *testing.T) {
 	newCard := fromPCI("0000:1f:00.0")
 	report.GPUs = append(report.GPUs, newCard)
 	cards = update(report)
-	for _, c := range []proto.GPUInfo{good, degraded} {
+	for _, c := range []proto.GPUInfo{good, history} {
 		row := cards[c.PCIeBDF]
 		check(row, accelerator.HealthWarning, accelerator.HealthProbeTimeout, report.GPUs[0].HealthMessage)
 		if !row.CanTakeWork() || row.Index != c.Index || row.UUID != c.UUID || row.MemoryTotal != c.MemoryTotalBytes {
@@ -418,6 +420,8 @@ func TestInventoryTimeoutWarnsOnlyForAffectedKnownCards(t *testing.T) {
 		}
 	}
 	check(cards[fault.PCIeBDF], accelerator.HealthError, fault.HealthCode, fault.HealthMessage)
+	check(cards[repair.PCIeBDF], accelerator.HealthWarning, repair.HealthCode, repair.HealthMessage)
+	check(cards[degraded.PCIeBDF], accelerator.HealthWarning, degraded.HealthCode, degraded.HealthMessage)
 	check(cards[newCard.PCIeBDF], accelerator.HealthError, newCard.HealthCode, newCard.HealthMessage)
 	check(cards[readable.PCIeBDF], accelerator.HealthOK, "", "")
 
@@ -427,6 +431,7 @@ func TestInventoryTimeoutWarnsOnlyForAffectedKnownCards(t *testing.T) {
 		t.Fatal("timeout warning on a passed-through card")
 	}
 	cards = update(fullReport)
+	check(cards[history.PCIeBDF], accelerator.HealthOK, history.HealthCode, history.HealthMessage)
 	check(cards[good.PCIeBDF], accelerator.HealthOK, "", "")
 	check(cards[degraded.PCIeBDF], accelerator.HealthWarning, degraded.HealthCode, degraded.HealthMessage)
 	check(cards[fault.PCIeBDF], accelerator.HealthError, fault.HealthCode, fault.HealthMessage)

@@ -305,7 +305,7 @@ SSH 恢复通常执行 `systemctl restart gpuworks-agent`，没有 unit 时用 n
 
 > 加速卡探测失败**不会**让节点离线或变成别的状态：节点连着就是「在线」，终端、诊断、重连都照常可用——
 > 驱动卡住的节点恰恰最需要登上去看。探测失败时，显存、UUID 等信息沿用上次读数，卡的存在和归属由 PCI 总线确认。
-> 如果清单采集确认超时，仍能识别的本机已有卡显示「GPU 采集超时」。原本为故障的卡保留原原因，首次发现的卡按本轮探测结果处理。
+> 清单采集确认超时时，仍可识别、上次健康为正常的本机已有卡显示「GPU 采集超时」。已有告警或故障的卡保留原原因和证据。
 
 **按检查结果处理**
 
@@ -488,10 +488,12 @@ agent 不会再启动第二个检查去排在同一把驱动锁后面。这期�
 这类卡仍然出现在加速卡列表里（卡插在机器上是既定事实，agent 直接读 sysfs 枚举 PCI，毫秒级，不依赖驱动），
 只是不可调度，型号取自 `pci.ids`。这类主机上 CUDA 往往整体不可用，部署前先在节点上确认，必要时复位这些卡。
 
-**`VENDOR_CLI_UNANSWERED`：暂时读不到卡的信息**
+**PCI 能识别卡，但厂商工具没有应答**
 
-某张卡健康是「读不到信息」（`VENDOR_CLI_UNANSWERED`）：卡绑定着厂商驱动，但本轮厂商 CLI 根本没应答
-（超时，或没装），除 PCI 标识外一无所知——这不等于卡坏了。看节点的 GPU 探测错误，并在节点上手动跑一次 CLI。
+- 首次发现这张卡时，如果已绑定厂商驱动，但工具没有应答，卡显示「读不到信息」（`VENDOR_CLI_UNANSWERED`，故障），默认暂停新调度。此时仅确认了卡的 PCI 身份。
+- 原本健康的本机卡遇到确认的清单采集超时，显示「GPU 采集超时」（`GPU_PROBE_TIMEOUT`，告警），默认仍可调度。已有其他告警或故障的卡继续显示原原因，例如「待复位」。
+
+节点详情记录探测错误和开始时间。可在节点上手动运行厂商工具复核。
 
 ### 宿主看得到卡，容器看不到
 
@@ -706,7 +708,7 @@ CUDA 检查没通过所以没跑多卡检查（`CUDA_CHECK_NOT_PASSED`）、宿�
 | 级别 | 调度 | 含义 |
 |---|---|---|
 | 正常 | 照常 | 无发现，或只有已处理的历史错误（`MEMORY_ERROR_HISTORY`） |
-| 告警 | 照常，但健康卡不够时才用（评估结果带 `degraded_gpus_used`） | `MEMORY_REPAIR_PENDING`（待复位）、`VENDOR_HEALTH_WARNING`（厂商工具 Warning）、`PCIE_LINK_DEGRADED`（PCIe 链路降级）、`PCIE_ERRORS`（PCIe 可恢复错误）、`NVLINK_DOWN`（NVLink 掉线） |
+| 告警 | 照常，但健康卡不够时才用（评估结果带 `degraded_gpus_used`） | `MEMORY_REPAIR_PENDING`（待复位）、`GPU_PROBE_TIMEOUT`（GPU 采集超时）、`VENDOR_HEALTH_WARNING`（厂商工具 Warning）、`PCIE_LINK_DEGRADED`（PCIe 链路降级）、`PCIE_ERRORS`（PCIe 可恢复错误）、`NVLINK_DOWN`（NVLink 掉线） |
 | 故障 | 停止 | `MEMORY_UNCORRECTABLE_ERRORS`、`MEMORY_REMAP_FAILED`、`RESET_REQUIRED`、`REBOOT_REQUIRED`、`POWER_CYCLE_REQUIRED`、`VENDOR_HEALTH_FAULT`、`RUNTIME_UNUSABLE`（运行时用不了这张卡）、`DRIVER_INIT_FAILED`（驱动没带起来）、`VENDOR_CLI_UNANSWERED`（厂商 CLI 没应答，读不到信息）、`PCIE_FATAL_ERRORS`（PCIe 致命错误） |
 
 「能不能用」是一个结论，由 server 在存卡时判定一次（健康等级、卡的归属、平台外占用三者合一），

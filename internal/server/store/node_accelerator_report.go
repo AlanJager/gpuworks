@@ -206,8 +206,8 @@ var cardReportColumns = append(append([]string(nil), cardRowColumns...), "Schedu
 //
 // Health travels with ownership rather than with the CLI's facts: a card
 // just handed to a virtual machine is no longer this node's to judge, and
-// leaving the old verdict on it would keep offering it. A timeout on a card
-// still owned by the node may warn, but cannot clear a known fault.
+// leaving the old verdict on it would keep offering it. On a card still owned
+// by the node, a timeout raises a warning only if its last level was OK.
 func presenceOnlyRow(old, fromPCI GPU, probeTimedOut bool) GPU {
 	row := old
 	row.PCIeBDF = fromPCI.PCIeBDF
@@ -233,7 +233,7 @@ func presenceOnlyRow(old, fromPCI GPU, probeTimedOut bool) GPU {
 		// is that it could not ask.
 		row.HealthStatus = fromPCI.HealthStatus
 		row.HealthCode, row.HealthMessage = fromPCI.HealthCode, fromPCI.HealthMessage
-	case probeTimedOut && fromPCI.HealthCode == accelerator.HealthCLIUnanswered && accelerator.NormalizeHealthLevel(old.HealthStatus) != accelerator.HealthError:
+	case probeTimedOut && fromPCI.HealthCode == accelerator.HealthCLIUnanswered && accelerator.NormalizeHealthLevel(old.HealthStatus) == accelerator.HealthOK:
 		row.HealthCode = accelerator.HealthProbeTimeout
 		row.HealthStatus = accelerator.HealthLevel(row.HealthCode)
 		row.HealthMessage = fromPCI.HealthMessage

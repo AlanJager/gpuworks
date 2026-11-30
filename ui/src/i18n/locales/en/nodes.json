@@ -404,7 +404,7 @@
   },
   "gpuProbeFailed": {
     "tag": "Vendor tool did not answer",
-    "detail": "The vendor tool has not returned a result since {{at}}: {{detail}}\n\nCards owned by this node retain their last reported memory and UUID. Known cards still identified on the PCI bus show a warning on a confirmed inventory timeout. Cards with an existing fault keep its cause."
+    "detail": "The vendor tool has not returned a result since {{at}}: {{detail}}\n\nCards owned by this node retain their last reported memory and UUID. On an inventory timeout, known cards still identified on the PCI bus show “GPU inventory timed out” if previously healthy and retain any existing warning or fault otherwise."
   },
   "ssh": {
     "title": "Out-of-band SSH connection",

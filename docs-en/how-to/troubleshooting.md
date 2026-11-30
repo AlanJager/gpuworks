@@ -304,7 +304,7 @@ when the vendor tool first stopped responding (the first consecutive failure; cl
 
 > An accelerator probe failure **does not** take a node offline or change its connection status: a connected node is “Online”, and the terminal, diagnosis, and reconnect actions remain available—
 > a node with a stuck driver is precisely one you need to log in to investigate. After a failed probe, memory and UUID retain their last readings. The PCI bus identifies the cards and their ownership.
-> A confirmed inventory timeout displays “GPU inventory timed out” on previously known, node-owned cards still identified by PCI. Cards already in error keep their fault. Newly discovered cards take their initial health from the probe.
+> A confirmed inventory timeout displays “GPU inventory timed out” on a previously healthy, node-owned card that PCI still identifies. Cards already at Warning or Error retain their cause and evidence.
 
 **Act on the check results**
 
@@ -486,10 +486,12 @@ but is missing from the cards listed by `nvidia-smi`, usually because the driver
 These cards still appear in the accelerator list (their physical presence is a fact; the agent reads sysfs directly to enumerate PCI in milliseconds, independently of the driver),
 but cannot be scheduled; the model name comes from `pci.ids`. CUDA is often unusable across such a host. Check on the node before deploying, and reset these cards if necessary.
 
-**`VENDOR_CLI_UNANSWERED`: card information is temporarily unreadable**
+**PCI identifies the card, but the vendor tool did not answer**
 
-A card's health is “Not readable” (`VENDOR_CLI_UNANSWERED`): the card is bound to its vendor driver, but the vendor CLI did not respond at all in this round
-(timed out or is not installed), so nothing is known beyond its PCI identity. This does not mean the card is faulty. Check the node's GPU probe error and run the CLI manually on the node.
+- When a card is first discovered with its vendor driver bound and the tool does not answer, it shows “Not readable” (`VENDOR_CLI_UNANSWERED`, Error). New placements are blocked by default. Only its PCI identity has been confirmed.
+- A previously healthy, node-owned card shows “GPU inventory timed out” (`GPU_PROBE_TIMEOUT`, Warning) on a confirmed inventory timeout. It remains schedulable by default. A card already reporting a warning or fault keeps that finding, such as a pending reset.
+
+Check the probe error and its start time in the node details. Run the vendor tool on the node to verify the current readings.
 
 ### Host Sees the Card but Container Does Not
 
@@ -704,7 +706,7 @@ There are five additional runtime and filesystem checks (see [Runtime Provisioni
 | Level | Scheduling | Meaning |
 |---|---|---|
 | OK | As usual | No findings, or only resolved historical errors (`MEMORY_ERROR_HISTORY`) |
-| Warning | As usual, but used only when there are not enough healthy cards (evaluation results include `degraded_gpus_used`) | `MEMORY_REPAIR_PENDING` (reset pending), `VENDOR_HEALTH_WARNING` (vendor tool Warning), `PCIE_LINK_DEGRADED` (PCIe link degraded), `pcie_errors` (recovered PCIe errors), `NVLINK_DOWN` (NVLink down) |
+| Warning | As usual, but used only when there are not enough healthy cards (evaluation results include `degraded_gpus_used`) | `MEMORY_REPAIR_PENDING` (reset pending), `GPU_PROBE_TIMEOUT` (GPU inventory timed out), `VENDOR_HEALTH_WARNING` (vendor tool Warning), `PCIE_LINK_DEGRADED` (PCIe link degraded), `pcie_errors` (recovered PCIe errors), `NVLINK_DOWN` (NVLink down) |
 | Fault | Stopped | `MEMORY_UNCORRECTABLE_ERRORS`, `MEMORY_REMAP_FAILED`, `RESET_REQUIRED`, `REBOOT_REQUIRED`, `POWER_CYCLE_REQUIRED`, `VENDOR_HEALTH_FAULT`, `RUNTIME_UNUSABLE` (the runtime cannot use this card), `DRIVER_INIT_FAILED` (the driver did not bring it up), `VENDOR_CLI_UNANSWERED` (the vendor CLI did not respond, so information is unreadable), `PCIE_FATAL_ERRORS` (fatal PCIe errors) |
 
 Whether a card is usable is a conclusion the server determines once when saving the card (combining health level, card ownership, and usage outside the platform).
@@ -1617,10 +1619,10 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: eff0f8cdc1fc6886c10dc53cd6c1f66d5c3447d6318015a3a7fa450ff2a50ed1 ### Reconnect Manually -->
 <!-- translation-source-sha256: 64e3842de1709fe48ffaf23670317d1da0b979ce090588bb8acef71a5e0de5b2 ### Resolve the Last Error -->
 <!-- translation-source-sha256: 108381a2d432f34b03b95ee5b8f83943512a95ae31ab0880187e387eee3f2e4e ### The Cloud Platform Changed the Connection Address -->
-<!-- translation-source-sha256: 96530234bce830a8680e5cf093fe30059380d5cb9da65c083f09edab49e7615c ## GPU Not Detected or Vendor Tool Did Not Answer -->
+<!-- translation-source-sha256: b993d4028da035a596397246a4cabb21732b9b5cdcfe47b75bec434ddc893414 ## GPU Not Detected or Vendor Tool Did Not Answer -->
 <!-- translation-source-sha256: 7c0cbae4bad413115d729d80091059b5efd0bbc0e0312f0dc914d6dcfc084bc2 ### GPU Count Is 0: Check Tools and Drivers First -->
 <!-- translation-source-sha256: a53303c45629885919cc151f74fd4bb036c0e159c65ca4ef4d3aadff3c10def4 ### Vendor Tool Did Not Answer or Readings Are Stale -->
-<!-- translation-source-sha256: 74b2722aad0df34ca6e673ef831a35a798f246c639a3dfd718e0a47d6b0afb58 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
+<!-- translation-source-sha256: da7a6e8eb97d9f08321f8f288b0ec7a45565fdf3f78935fef17ca97deb3abfd5 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
 <!-- translation-source-sha256: 7ebf5c9174ef8583f382fdc9479446b523c3851af93fa26195569e89ad2a8a6c ### Host Sees the Card but Container Does Not -->
 <!-- translation-source-sha256: c82ecdd35a71817d12d7d211f000826eb7579542a79020dc17542ddaf09e7e33 ### Card Is Passed Through, Has an Unavailable Vendor Driver, or Is Held by Another Driver -->
 <!-- translation-source-sha256: 59d4fd18ab6c3df62708bd59d220007ee7f82d925d5629e989bbb6fd9ae28ec8 ### Card Health Checks -->
@@ -1628,7 +1630,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: ea953d23612e21c2dd6138b94e0c8e87f6b306c392842579fed602afacdcca64 ### Card Is in Use by Processes Outside the Platform -->
 <!-- translation-source-sha256: 13f5bcd92b822ca98eee304c3b8abb770dc00adaaf99922bfd175f416305b74f ### Diagnosis Finds an Unrecognized Accelerator -->
 <!-- translation-source-sha256: ee757364d9f6ab51582b1385bf254d5a47bdb91fc5149888e0d78288ab0d7c4d ### Read the Diagnostic Report -->
-<!-- translation-source-sha256: 13b97b8ae33ac755d846e903ddc47768528d2a56aff80d40105d56844145d8a0 ## Accelerator Health States Such as “Reset Pending” and “Memory Fault” -->
+<!-- translation-source-sha256: c8865a67f6678d369e606c49ca98e560181cea85028a99000935765e7f41b88e ## Accelerator Health States Such as “Reset Pending” and “Memory Fault” -->
 <!-- translation-source-sha256: ae1e7ae65061f59b3ccd96ad07ff82746825c0323d39a19b7259a60f1bb9a0dd ## Runtime Initialization Failures and Filesystems on Container Nodes -->
 <!-- translation-source-sha256: c39f990bfae3446ae07db51c1aa7e253e2cc65d35133caafa6bb63b3626f571a ### Identify the Affected Path First -->
 <!-- translation-source-sha256: 0ccb8c8d028b71eee54152777e38affca320afe31e9df7f88a7295123f3d6d28 ### Resolve the Specific Error -->
