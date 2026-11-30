@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -120,31 +122,66 @@ func TestAPinnedReplicaNamesASleepingHolder(t *testing.T) {
 	}
 }
 
-// The holder's names are read only when the refusal is written: a pass
-// refused the same way within the window reads nothing to name them, and a
-// rewrite that finds no other holder keeps the scheduler's reason.
-func TestPinnedRefusalRewritesOnlyWhenItWrites(t *testing.T) {
-	c, st, dep, node := pinnedSingleNode(t, "pinned_rewrite_lazily", proto.InstStarting, 0)
-	rewrites := 0
-	base := scheduler.Reason{Code: scheduler.ReasonPoolNoFit, Params: map[string]any{"first": scheduler.ReasonNoFreeGPU}}
-	rewrite := &refusalRewrite{code: scheduler.ReasonPinnedGPUsUnavailable, rewrite: func(reason scheduler.Reason) scheduler.Reason {
-		rewrites++
-		if named := c.pinnedGPUsRefusal(dep, pinnedCards{node: node, gpus: []int{0}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}); named != nil {
-			return *named
+// countHolderReads counts the reads pinnedGPUsRefusal makes to name the
+// holders of pinned cards: the node's instances, then the holders' names.
+func countHolderReads(t *testing.T, st *store.Store) *holderReads {
+	t.Helper()
+	reads := &holderReads{}
+	const name = "test:count_holder_reads"
+	err := st.DB().Callback().Query().Before("gorm:query").Register(name, func(tx *gorm.DB) {
+		switch tx.Statement.Table {
+		case "instances":
+			reads.instances++
+		case "deployments":
+			reads.deployments++
 		}
-		return reason
-	}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Callback().Query().Remove(name) })
+	return reads
+}
+
+type holderReads struct{ instances, deployments int }
+
+// The holders of pinned cards are read only when the refusal is written:
+// two refusals inside one window read them once, through the production
+// recordPinnedRefusal; once the window has passed the refusal is written
+// again and they are read again. A pinned card nobody else holds keeps the
+// scheduler's reason.
+func TestPinnedRefusalReadsTheHoldersOnlyWhenItWrites(t *testing.T) {
+	c, st, dep, registered := pinnedSingleNode(t, "pinned_rewrite_lazily", proto.InstStarting, 0)
+	node, err := st.NodeWithGPUs(registered.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now()
 	c.now = func() time.Time { return now }
-	c.recordRefusalAs(dep, base, nil, nil, rewrite)
-	c.recordRefusalAs(dep, base, nil, nil, rewrite)
-	if rewrites != 1 {
-		t.Fatalf("rewrites = %d, want 1: the repeat within the window must not read the holders", rewrites)
+	noFit := scheduler.Reason{Code: scheduler.ReasonPoolNoFit, Params: map[string]any{"first": scheduler.ReasonNoFreeGPU}}
+	pin := pinnedCards{node: node, gpus: []int{0}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}
+
+	reads := countHolderReads(t, st)
+	c.recordPinnedRefusal(dep, noFit, nil, pin)
+	now = now.Add(time.Second)
+	c.recordPinnedRefusal(dep, noFit, nil, pin)
+	if *reads != (holderReads{instances: 1, deployments: 1}) {
+		t.Fatalf("holder reads = %+v, want one of each for two refusals in one window", *reads)
 	}
 	got := eventCodes(t, st, dep.ID, store.EventDeploymentUnschedulable)
 	if len(got) != 1 || got[0]["scheduler"].(map[string]any)["code"] != scheduler.ReasonPinnedGPUsUnavailable {
 		t.Fatalf("events = %v", got)
 	}
+
+	now = now.Add(st.DeploymentPolicy().PendingTimeout())
+	c.recordPinnedRefusal(dep, noFit, nil, pin)
+	if reads.instances != 2 {
+		t.Fatalf("holder reads = %+v, want a second read once the window passed", *reads)
+	}
+	if got := eventCodes(t, st, dep.ID, store.EventDeploymentUnschedulable); len(got) != 2 {
+		t.Fatalf("events after the window = %v", got)
+	}
+
 	// Card 1 is held by nobody: naming its holders finds none and the
 	// scheduler's reason stands.
 	if named := c.pinnedGPUsRefusal(dep, pinnedCards{node: node, gpus: []int{1}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}); named != nil {

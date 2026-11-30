@@ -252,6 +252,10 @@ func (c *Controller) recordRefusalAs(dep *store.Deployment, reason scheduler.Rea
 		// whole window. The same refusal again is the noise this throttles.
 		// refusalChangeFloor still spaces two different refusals, so a
 		// deployment flapping between two never writes a row per pass.
+		// A rewritten refusal is compared by its code alone, because what it
+		// would say is read only when it is written: within one window the
+		// recorded holders of pinned cards may therefore lag (A recorded
+		// while B holds them now). We accept that; the next window says B.
 		since := c.now().Sub(last.CreatedAt)
 		same := sameRefusal(last.Data, reason, at) ||
 			(rewrite != nil && sameRefusal(last.Data, scheduler.Reason{Code: rewrite.code}, at))
