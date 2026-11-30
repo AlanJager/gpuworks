@@ -234,9 +234,12 @@ func TestReservationKeepsPendingLeaseOfRemovedInstance(t *testing.T) {
 	}
 }
 
-// A release the Cloud refuses leaves the orphan for the next attempt and fails
-// this reservation with the cause, instead of disabling the card under it.
-func TestReservationFailsWhenOrphanCannotBeReleased(t *testing.T) {
+// A release the Cloud refuses fails this reservation with its cause, writes
+// nothing for the new instance, and leaves the orphan release_pending; the
+// next reservation resumes that release and takes the card. Nothing else
+// resumes a pending release, so judging only settled reservations would lock
+// the card for good.
+func TestReservationFailsWhenOrphanCannotBeReleasedAndTheNextOneResumes(t *testing.T) {
 	f := newOrphanFixture(t)
 	gone, err := f.reserve("removed-instance")
 	if err != nil {
@@ -255,5 +258,59 @@ func TestReservationFailsWhenOrphanCannotBeReleased(t *testing.T) {
 	}
 	if _, err := f.cloud.CloudResourceLeaseByOperation("new-instance/0"); !errors.Is(err, cloudstore.ErrNotFound) {
 		t.Fatalf("new lease after a failed release: %v", err)
+	}
+	if got := f.leaseState(t, gone[0].ID); got != cloudstore.CloudLeaseReleasePending {
+		t.Fatalf("orphan after a failed release = %q, want release_pending", got)
+	}
+
+	f.driver.writeErr = nil
+	leases, err := f.reserve("new-instance")
+	if err != nil {
+		t.Fatalf("reservation after the Cloud recovered: %v", err)
+	}
+	if len(leases) != 1 || leases[0].InstanceUUID != "new-instance" || leases[0].State != cloudstore.CloudLeaseReserved {
+		t.Fatalf("new lease = %+v", leases)
+	}
+	if got := f.leaseState(t, gone[0].ID); got != cloudstore.CloudLeaseReleased {
+		t.Fatalf("orphan after the resumed release = %q, want released", got)
+	}
+	if gpu := f.driver.gpus["gpu-3"]; gpu.State != "Disabled" {
+		t.Fatalf("Cloud GPU after the new reservation = %+v, want Disabled", gpu)
+	}
+}
+
+// A node delete removes the node row; the host enrolled again is a new node.
+// The orphan's release takes its ownership note from the new node (the note
+// names only the server), instead of failing on the missing node and leaving
+// the lease pending.
+func TestReservationReleasesOrphanOfDeletedNodeAfterReenrollment(t *testing.T) {
+	f := newOrphanFixture(t)
+	gpu := f.driver.gpus["gpu-3"]
+	ownership, err := f.service.gpuOwnershipDescription(f.node.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gpu.State, gpu.Description = "Disabled", ownership
+	orphan, err := f.cloud.CreateCloudResourceLease(&cloudstore.CloudResourceLease{
+		OperationID: "removed-instance/0", ProviderID: f.host.ProviderID, CloudHostID: f.host.ID, NodeUUID: "deleted-node",
+		InstanceUUID: "removed-instance", ResourceType: "gpu", ResourceID: "gpu-3", Amount: 1, Unit: "device", State: cloudstore.CloudLeaseReserved,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.backdate(t, orphan.ID, orphanLeaseGrace+time.Minute)
+
+	leases, err := f.reserve("new-instance")
+	if err != nil {
+		t.Fatalf("reservation after the node was deleted and enrolled again: %v", err)
+	}
+	if len(leases) != 1 || leases[0].NodeUUID != f.node.UUID || leases[0].State != cloudstore.CloudLeaseReserved {
+		t.Fatalf("new lease = %+v", leases)
+	}
+	if got := f.leaseState(t, orphan.ID); got != cloudstore.CloudLeaseReleased {
+		t.Fatalf("orphan of the deleted node = %q, want released", got)
+	}
+	if gpu.State != "Disabled" || gpu.Description != ownership {
+		t.Fatalf("Cloud GPU = %+v, want Disabled with one ownership note", gpu)
 	}
 }

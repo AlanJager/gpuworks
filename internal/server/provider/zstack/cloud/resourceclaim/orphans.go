@@ -12,9 +12,10 @@ import (
 
 // orphanLeaseGrace is how old a lease must be before a missing instance row
 // makes it an orphan. BeforeCreate reserves before the controller writes the
-// instance rows, so a younger lease may belong to an instance still being
-// created; a force delete re-syncs the node at once, and this also gives its
-// agent time to tear the container down before the card is handed on.
+// instance rows (controller/unit_launch.go), so a younger lease may belong to
+// an instance still being created. It counts from the reservation, not from
+// the instance's removal, so it gives a removed instance's container no time
+// of its own.
 const orphanLeaseGrace = 10 * time.Minute
 
 // releaseOrphanedLeases releases the leases on these GPUs whose instance no
@@ -42,7 +43,11 @@ func (s *Service) releaseOrphanedLeases(ctx context.Context, host *cloudstore.Cl
 			if !orphan {
 				continue
 			}
-			if err := s.releaseCloudResourceLease(ctx, holder.ID); err != nil {
+			// The orphan's node may have been deleted and the host enrolled again
+			// under a new node: its ownership note is this node's (the note
+			// names only the server), so the release does not depend on a node
+			// row that is gone.
+			if err := s.releaseCloudResourceLeaseFor(ctx, holder.ID, host.NodeUUID); err != nil {
 				return fmt.Errorf("release Cloud resource lease %d of removed instance %s: %w", holder.ID, holder.InstanceUUID, err)
 			}
 		}
@@ -50,12 +55,19 @@ func (s *Service) releaseOrphanedLeases(ctx context.Context, host *cloudstore.Cl
 	return nil
 }
 
-// orphaned reports whether a lease is a settled reservation of an instance
-// that no longer exists. A pending reservation or release is not judged here:
-// its outcome on the provider is unknown, and it stays protected until it is
+// orphaned reports whether a lease belongs to an instance that no longer
+// exists. A settled reservation qualifies, and so does a release a refused or
+// unanswered Cloud write left pending: nothing else resumes it, and the card
+// would stay locked behind it. A pending reservation is not judged: whether
+// the Cloud disabled the card is unknown, and it stays protected until it is
 // observed.
 func (s *Service) orphaned(lease cloudstore.CloudResourceLease, instanceUUID string, cutoff time.Time) (bool, error) {
-	if lease.State != cloudstore.CloudLeaseReserved || lease.InstanceUUID == "" || lease.InstanceUUID == instanceUUID || lease.CreatedAt.After(cutoff) {
+	switch lease.State {
+	case cloudstore.CloudLeaseReserved, cloudstore.CloudLeaseReleasePending:
+	default:
+		return false, nil
+	}
+	if lease.InstanceUUID == "" || lease.InstanceUUID == instanceUUID || lease.CreatedAt.After(cutoff) {
 		return false, nil
 	}
 	_, err := s.store.InstanceByUUID(lease.InstanceUUID)
