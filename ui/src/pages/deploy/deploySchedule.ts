@@ -84,6 +84,7 @@ function scheduleParams(t: TFunction<"deploy">, code: string, params: Record<str
     case "pinned_gpus_unavailable":
       return { ...params, holders: pinnedHoldersText(t, params?.holders) };
     case "held_outside_platform_not_allowed":
+    case "external_resource_unavailable":
       return { ...params, gpus: listText(params?.gpus) };
     case "runtime_unsupported":
     case "runtime_unreported":

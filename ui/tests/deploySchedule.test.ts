@@ -183,6 +183,18 @@ test("replicas past what their pinned cards hold say how many fit, in both langu
   );
 });
 
+test("a refused external reservation names the node and the cards, in both languages", () => {
+  const reason = { code: "external_resource_unavailable", params: { node: "cloud-a", gpus: [0, 1] } };
+  assert.equal(
+    scheduleText(i18n.getFixedT("en", "deploy") as never, reason),
+    "The platform cloud-a runs on did not reserve the resources behind GPU 0, 1 there, so the replica was not started; it is placed again shortly. If it keeps failing, check the node's GPU allocation on that platform.",
+  );
+  assert.equal(
+    scheduleText(i18n.getFixedT("zh", "deploy") as never, reason),
+    "cloud-a 所在的平台没有为它的 GPU 0, 1 预留底层资源，副本没有启动，稍后会重新放置。如果一直失败，请到该平台上检查这台节点的 GPU 分配。",
+  );
+});
+
 test("a replica waiting for holders to yield names each one and its terms", async () => {
   const reason = {
     code: "waiting_for_yield",

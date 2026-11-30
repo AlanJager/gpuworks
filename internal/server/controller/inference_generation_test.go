@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/provider"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 type generationInferenceHandler struct {
@@ -57,8 +58,19 @@ func TestGenerationResourceReservationsFollowPersistence(t *testing.T) {
 			c := New(st, hub, nil)
 			c.SetInferenceNodeLifecycleHandler(handler)
 			err := c.reconcileDeployment(t.Context(), dep.ID)
-			if wantErr := tc.rejectResource || tc.rejectWrite || tc.rejectPush; (err != nil) != wantErr {
+			// A refused reservation is a refusal the deployment records, not
+			// a failed pass (GWKS-507).
+			if wantErr := tc.rejectWrite || tc.rejectPush; (err != nil) != wantErr {
 				t.Fatalf("reconcile error = %v, want error %v", err, wantErr)
+			}
+			if tc.rejectResource {
+				events := eventCodes(t, st, dep.ID, store.EventDeploymentUnschedulable)
+				want := []map[string]any{{"rank": float64(1), "node": nodes[1].UUID, "scheduler": map[string]any{
+					"code": "external_resource_unavailable", "params": map[string]any{"node": nodes[1].DisplayName(), "gpus": []any{float64(0)}},
+				}}}
+				if !reflect.DeepEqual(events, want) {
+					t.Fatalf("events = %v, want %v", events, want)
+				}
 			}
 			if len(handler.creates) != 2 {
 				t.Fatalf("reservation requests = %+v, want both ranks", handler.creates)

@@ -86,12 +86,17 @@ const (
 	// ({gpus}) hold at once ({maximum}, {per_replica} cards each); the rest
 	// never start there.
 	ReasonPinnedGPUsTooFew = "pinned_gpus_too_few"
-	ReasonTopologyNVLink   = "topology_nvlink"
-	ReasonTopologyNUMA     = "topology_numa"
-	ReasonTopologyCross    = "topology_cross"
-	ReasonTopologySingle   = "topology_single"
-	ReasonPacking          = "packing"
-	ReasonTightFit         = "tight_fit"
+	// ReasonExternalResourceUnavailable: the platform the node runs on (a
+	// cloud's GPU leases) refused to reserve the resources behind the cards
+	// the replica was planned on ({node}, {gpus}); nothing was started, and
+	// the replica is placed again later.
+	ReasonExternalResourceUnavailable = "external_resource_unavailable"
+	ReasonTopologyNVLink              = "topology_nvlink"
+	ReasonTopologyNUMA                = "topology_numa"
+	ReasonTopologyCross               = "topology_cross"
+	ReasonTopologySingle              = "topology_single"
+	ReasonPacking                     = "packing"
+	ReasonTightFit                    = "tight_fit"
 	// ReasonPlacementPreference: the catalog's placement contract ranked this
 	// candidate above the others it accepted ({preference}, {count}). Emitted
 	// only when the contract stated a non-zero preference.

@@ -167,7 +167,7 @@ func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeplo
 		}
 		launches = append(launches, *launch)
 	}
-	return true, c.persistGeneration(ctx, dep, launches)
+	return c.persistGeneration(ctx, dep, launches)
 }
 
 // refuseSharedNode refuses a generation that would put two of its ranks on one
@@ -213,8 +213,13 @@ func rankAt(rank planning.GroupRank, node *store.Node) *rankPlace {
 }
 
 // persistGeneration writes a planned generation's instances in one
-// transaction, then starts each on its node and re-queues the deployment.
-func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deployment, launches []rankLaunch) (err error) {
+// transaction, then starts each on its node and re-queues the deployment. It
+// reports whether the generation was written: a rank whose node's external
+// resources (a cloud platform's GPU leases, provider.
+// InferenceNodeLifecycleHandler) cannot be reserved leaves nothing written,
+// the ranks reserved before it released, and the refusal recorded
+// (recordReservationRefused).
+func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deployment, launches []rankLaunch) (launched bool, err error) {
 	insts := make([]*store.Instance, 0, len(launches))
 	reads := make([][]store.InstanceModelFile, 0, len(launches))
 	observation := c.observationFor(dep)
@@ -229,7 +234,7 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		}
 		inst, err := scheduledInstance(dep, launch.plan, launch.port, launch.modelHostPath, startTimeout, launch.node, launch.extras, observation)
 		if err != nil {
-			return err
+			return false, err
 		}
 		insts = append(insts, inst)
 	}
@@ -249,12 +254,17 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	for index, inst := range insts {
 		launch := launches[index]
 		if reserveErr := c.inferenceNodeHandlerBeforeCreate(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, inst.UUID); reserveErr != nil {
-			return fmt.Errorf("deployment %d external resource reservation: %w", dep.ID, reserveErr)
+			if ctx.Err() != nil {
+				// The pass was cancelled, not refused.
+				return false, fmt.Errorf("deployment %d external resource reservation: %w", dep.ID, reserveErr)
+			}
+			c.recordReservationRefused(dep, launches, index, reserveErr)
+			return false, nil
 		}
 		reserved++
 	}
 	if err := c.store.CreateInstances(insts, reads); err != nil {
-		return err
+		return false, err
 	}
 	persisted = true
 	c.waits.Done(dep.ID)
@@ -274,7 +284,7 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	// commit). Explicitly queue the deployment after a successful push so a
 	// replicas>1 deployment cannot stall forever after its first replica.
 	c.q.add(depKey(dep.ID))
-	return errors.Join(pushErrs...)
+	return true, errors.Join(pushErrs...)
 }
 
 // planRank assembles and checks one rank of an ordinary or multi-node
