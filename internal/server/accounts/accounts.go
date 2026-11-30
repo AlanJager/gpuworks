@@ -1,0 +1,394 @@
+// Package accounts holds the rules for accounts reached through external
+// identities (ADR 0085): which extension owns an identity source, what a sign-in
+// through a source does (find the linked account, or create one when the site
+// provisions accounts), and what an identity connector may do to the accounts
+// of its sources. Administrators are out of a connector's reach; the store
+// enforces that in the transaction that writes. The package keeps no state
+// beyond the source owners its Registry records while the extensions start;
+// reads and writes go through the narrow Store it declares.
+package accounts
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/serverconfig"
+)
+
+// TicketTTL is how long a sign-in ticket can be redeemed (ADR 0085 decision 3).
+const TicketTTL = 60 * time.Second
+
+// MaxPage bounds one page of Accounts.List.
+const MaxPage = 500
+
+// Profile is what an identity connector says about a user. It names no role:
+// an external identity never makes anyone an administrator.
+type Profile struct {
+	Username    string
+	DisplayName string
+	Email       string
+}
+
+// Account is one account linked through a source, as its connector sees it.
+type Account struct {
+	Subject  string
+	UserID   uint
+	Username string
+	// Protected says the account is an administrator: the connector cannot
+	// disable, enable, rename or sign it out.
+	Protected bool
+	Disabled  bool
+}
+
+// User is an account as the rules need it.
+type User struct {
+	ID       uint
+	Username string
+	// Admin: role admin, the local administrators among them.
+	Admin    bool
+	Disabled bool
+}
+
+// ErrNotLinked: no account is linked to the external identity.
+var ErrNotLinked = errors.New("no account is linked to the external identity")
+
+// Store is what the rules read and write. LinkedAccount answers ErrNotLinked
+// for an identity without a link; every other refusal is a
+// *messages.ProductError carrying the code a connector reads
+// (EXTERNAL_IDENTITY_NOT_FOUND, EXTERNAL_IDENTITY_TAKEN,
+// EXTERNAL_IDENTITY_INVALID, IDENTITY_PROTECTED_USER or
+// IDENTITY_USERNAME_TAKEN). A disabled account is refused by SignIn, not by
+// the Store. The writes through a source refuse an administrator in the
+// transaction that writes, so an account promoted a moment earlier is never
+// written as an ordinary one.
+type Store interface {
+	LinkedAccount(source, subject string) (u User, linkID uint, err error)
+	CreateExternalUser(username, source, subject string) (u User, linkID uint, err error)
+	RenameLinkedAccount(source, subject, username string) (User, error)
+	DisableLinkedAccount(source, subject string) (User, error)
+	EnableLinkedAccount(source, subject string) (User, error)
+	// RevokeLinkedAccountSessions answers the account and how many of its
+	// sessions ended.
+	RevokeLinkedAccountSessions(source, subject string) (u User, ended int, err error)
+	// AccountsBySource pages through the accounts linked through source in
+	// link order: those after the link id after, at most limit; next is the
+	// after of the next page, 0 after the last.
+	AccountsBySource(source string, after uint, limit int) (accounts []Account, next uint, err error)
+	IssueSignInTicket(userID, linkID uint, source, handle string, ttl time.Duration) (string, error)
+}
+
+var sourceName = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
+
+// Registry records which extension owns each identity source
+// (user_identities.source) and hands each extension its Accounts. Sources are
+// declared while the extensions start, before any request; afterwards the
+// registry is only read.
+type Registry struct {
+	st        Store
+	provision string
+	owner     map[string]string
+	entries   []Offered
+	log       *slog.Logger
+}
+
+// NewRegistry is the registry of a server whose site policy for unlinked
+// identities is provision (server.yaml auth.external.provision; empty is
+// serverconfig.ProvisionAuto). Every account a connector changes is logged to
+// log (nil logs nothing).
+func NewRegistry(st Store, provision string, log *slog.Logger) *Registry {
+	if provision == "" {
+		provision = serverconfig.ProvisionAuto
+	}
+	return &Registry{st: st, provision: provision, owner: map[string]string{}, log: log}
+}
+
+// Declare claims sources for owner. A name belongs to one owner; claiming one
+// another owner claimed is IDENTITY_SOURCE_CONFLICT, and nothing is claimed.
+func (r *Registry) Declare(owner string, sources ...string) error {
+	for _, s := range sources {
+		if !sourceName.MatchString(s) {
+			return fmt.Errorf("extension %s: identity source %q does not match [a-z][a-z0-9_]{1,31}", owner, s)
+		}
+		if prev, ok := r.owner[s]; ok && prev != owner {
+			return messages.NewProductError(messages.ErrorIdentitySourceConflict,
+				fmt.Sprintf("identity source %s belongs to extension %s", s, prev), map[string]any{"source": s})
+		}
+	}
+	for _, s := range sources {
+		r.owner[s] = owner
+	}
+	return nil
+}
+
+// Declared reports whether any extension declared a source.
+func (r *Registry) Declared() bool { return len(r.owner) > 0 }
+
+// Owns reports whether owner declared source.
+func (r *Registry) Owns(owner, source string) bool { return r.owner[source] == owner }
+
+// For is owner's view of the accounts of its sources.
+func (r *Registry) For(owner string) *Accounts { return &Accounts{owner: owner, r: r} }
+
+// Accounts is one extension's view of the accounts linked through the identity
+// sources it declared. Every operation takes a source and refuses one the
+// extension does not own (IDENTITY_SOURCE_CONFLICT); none can make an
+// administrator, and none can disable, enable, rename or sign one out
+// (IDENTITY_PROTECTED_USER). It is safe for concurrent use; its methods do I/O
+// and must not be called from a hook.
+type Accounts struct {
+	owner string
+	r     *Registry
+}
+
+// Actions an account change is logged with.
+const (
+	actionCreate         = "create"
+	actionRename         = "rename"
+	actionDisable        = "disable"
+	actionEnable         = "enable"
+	actionRevokeSessions = "revoke_sessions"
+)
+
+// changed logs a change a connector made to an account, as the account
+// administration logs an administrator's (api.logAccountChange): which
+// extension, through which source, to which account. The subject is never
+// logged: it is an identity source's id for a person.
+func (a *Accounts) changed(action, source string, target uint) {
+	if a.r.log == nil {
+		return
+	}
+	a.r.log.Info("account changed", "action", action, "actor_module", a.owner, "source", source, "target_user_id", target)
+}
+
+func (a *Accounts) owns(source string) error {
+	if !a.r.Owns(a.owner, source) {
+		return messages.NewProductError(messages.ErrorIdentitySourceConflict,
+			fmt.Sprintf("extension %s does not own identity source %s", a.owner, source), map[string]any{"source": source})
+	}
+	return nil
+}
+
+func validProfile(p Profile) error {
+	if u := strings.TrimSpace(p.Username); u == "" || u != p.Username || utf8.RuneCountInString(u) > 64 {
+		return messages.NewProductError(messages.ErrorExternalIdentityInvalid, "a profile needs a username of 1-64 characters without surrounding spaces", nil)
+	}
+	if utf8.RuneCountInString(p.DisplayName) > 128 || utf8.RuneCountInString(p.Email) > 254 {
+		return messages.NewProductError(messages.ErrorExternalIdentityInvalid, "the profile's display name or email is too long", nil)
+	}
+	if !plainText(p.Username, true) {
+		return messages.NewProductError(messages.ErrorExternalIdentityInvalid,
+			"a profile's username must be valid text without control or invisible characters", nil)
+	}
+	if !plainText(p.DisplayName, false) || !plainText(p.Email, false) {
+		return messages.NewProductError(messages.ErrorExternalIdentityInvalid,
+			"a profile's display name and email must be valid text without control characters", nil)
+	}
+	return nil
+}
+
+// plainText applies the character rules of every text field the console
+// accepts (deployment.TextFieldError: valid UTF-8, no control characters).
+// For a username it refuses invisible format characters too (zero-width
+// spaces and joiners, direction marks), so a connector cannot create an
+// account whose name looks like another's in the user list. A display name
+// keeps them: they are how combined emoji and some scripts (a Persian
+// name's zero-width non-joiner) are written, and refusing them would keep
+// those people from ever signing in.
+func plainText(v string, username bool) bool {
+	if !utf8.ValidString(v) {
+		return false
+	}
+	for _, r := range v {
+		if unicode.IsControl(r) || (username && unicode.Is(unicode.Cf, r)) {
+			return false
+		}
+	}
+	return true
+}
+
+// Outcome is SignIn's answer as a SignInOutcome: a ticket, or the
+// refusal the sign-in page shows. A product error whose code is a sign-in refusal is
+// shown as it is; any other error is shown as SERVICE_UNAVAILABLE.
+func (a *Accounts) Outcome(source, subject string, p Profile, handle string) SignInOutcome {
+	ticket, err := a.SignIn(source, subject, p, handle)
+	return OutcomeOf(ticket, err)
+}
+
+// OutcomeOf is the outcome of a sign-in that answered ticket or err.
+func OutcomeOf(ticket string, err error) SignInOutcome {
+	if err == nil {
+		return SignInOutcome{Ticket: ticket}
+	}
+	var pe *messages.ProductError
+	if errors.As(err, &pe) && messages.IsSignInRefusal(pe.Code()) {
+		return SignInOutcome{Refusal: pe.Code(), Params: pe.Params(), Err: err}
+	}
+	return SignInOutcome{Refusal: messages.ErrorServiceUnavailable, Err: err}
+}
+
+// refused is the outcome of a sign-in the connector could not verify at its
+// identity source: IDENTITY_SIGN_IN_FAILED, naming the source and the label
+// the sign-in page shows for it.
+func refused(source, label string, cause error) SignInOutcome {
+	return SignInOutcome{Refusal: messages.ErrorIdentitySignInFailed,
+		Params: map[string]any{"source": source, "label": label}, Err: cause}
+}
+
+// SignIn is a verified sign-in through source: the core finds the account
+// linked to subject, or creates one when the site provisions accounts
+// (auth.external.provision: auto), and answers a one-time ticket bound to
+// handle, the browser binding the core gave the connector's start route. The
+// connector then sends the browser to /api/v1/auth/complete?ticket=<ticket>.
+// An account is never found by username or email, and a sign-in never renames
+// one: the username changes only through Upsert.
+func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (string, error) {
+	if err := a.owns(source); err != nil {
+		return "", err
+	}
+	if !validHandle(handle) {
+		return "", messages.NewProductError(messages.ErrorIdentityTicketInvalid, "the sign-in did not start at the core's sign-in route", nil)
+	}
+	if err := validProfile(p); err != nil {
+		return "", err
+	}
+	u, link, err := a.r.st.LinkedAccount(source, subject)
+	if errors.Is(err, ErrNotLinked) {
+		if a.r.provision == serverconfig.ProvisionExisting {
+			return "", messages.NewProductError(messages.ErrorIdentityNotProvisioned,
+				"no account is linked to this identity, and this server creates none", map[string]any{"source": source})
+		}
+		if u, link, err = a.r.st.CreateExternalUser(p.Username, source, subject); err == nil {
+			a.changed(actionCreate, source, u.ID)
+		} else if raced(err) {
+			// A sign-in of the same person that arrived at the same time
+			// created the link first: sign in to the account it made.
+			// A read that fails is that failure, not the collision.
+			switch again, againLink, againErr := a.r.st.LinkedAccount(source, subject); {
+			case againErr == nil:
+				u, link, err = again, againLink, nil
+			case !errors.Is(againErr, ErrNotLinked):
+				err = againErr
+			}
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	if u.Disabled {
+		return "", messages.NewProductError(messages.ErrorUserDisabled, "this account is disabled", nil)
+	}
+	return a.r.st.IssueSignInTicket(u.ID, link, source, handle, TicketTTL)
+}
+
+// Upsert is a directory sync of one member: it creates the account linked to
+// subject (whatever the provisioning policy says: the directory is the site's
+// own) or renames the linked account to p.Username. Renaming an administrator
+// is IDENTITY_PROTECTED_USER.
+func (a *Accounts) Upsert(source, subject string, p Profile) (Account, error) {
+	if err := a.owns(source); err != nil {
+		return Account{}, err
+	}
+	if err := validProfile(p); err != nil {
+		return Account{}, err
+	}
+	u, _, err := a.r.st.LinkedAccount(source, subject)
+	action := ""
+	switch {
+	case errors.Is(err, ErrNotLinked):
+		u, _, err = a.r.st.CreateExternalUser(p.Username, source, subject)
+		action = actionCreate
+	case err == nil && u.Username != p.Username:
+		u, err = a.r.st.RenameLinkedAccount(source, subject, p.Username)
+		action = actionRename
+	}
+	if err != nil {
+		return Account{}, err
+	}
+	if action != "" {
+		a.changed(action, source, u.ID)
+	}
+	return Account{Subject: subject, UserID: u.ID, Username: u.Username, Protected: u.Admin, Disabled: u.Disabled}, nil
+}
+
+// Disable disables the account linked to subject (ADR 0085 decision 7).
+func (a *Accounts) Disable(source, subject string) error {
+	if err := a.owns(source); err != nil {
+		return err
+	}
+	u, err := a.r.st.DisableLinkedAccount(source, subject)
+	if err != nil {
+		return err
+	}
+	a.changed(actionDisable, source, u.ID)
+	return nil
+}
+
+// Enable enables the account linked to subject again.
+func (a *Accounts) Enable(source, subject string) error {
+	if err := a.owns(source); err != nil {
+		return err
+	}
+	u, err := a.r.st.EnableLinkedAccount(source, subject)
+	if err != nil {
+		return err
+	}
+	a.changed(actionEnable, source, u.ID)
+	return nil
+}
+
+// RevokeSessions ends every management session of the account linked to
+// subject, as a sign-out at the identity source asks. It answers how many
+// ended.
+func (a *Accounts) RevokeSessions(source, subject string) (int, error) {
+	if err := a.owns(source); err != nil {
+		return 0, err
+	}
+	u, n, err := a.r.st.RevokeLinkedAccountSessions(source, subject)
+	if err != nil {
+		return 0, err
+	}
+	a.changed(actionRevokeSessions, source, u.ID)
+	return n, nil
+}
+
+// List pages through the accounts linked through source, for a full
+// directory sync's reconciliation. cursor is 0 for the first page and then
+// the next List answered; next is 0 after the last page.
+func (a *Accounts) List(source string, cursor uint, limit int) (accounts []Account, next uint, err error) {
+	if err := a.owns(source); err != nil {
+		return nil, 0, err
+	}
+	if limit <= 0 || limit > MaxPage {
+		return nil, 0, messages.NewProductError(messages.ErrorAccountsPageLimitInvalid,
+			fmt.Sprintf("a page of accounts holds 1 to %d accounts, not %d", MaxPage, limit), map[string]any{"limit": limit, "max": MaxPage})
+	}
+	return a.r.st.AccountsBySource(source, cursor, limit)
+}
+
+// raced reports whether a create was refused because the link, or the
+// username it asked for, came into being meanwhile.
+func raced(err error) bool {
+	var pe *messages.ProductError
+	return errors.As(err, &pe) && (pe.Code() == messages.ErrorExternalIdentityTaken || pe.Code() == messages.ErrorIdentityUsernameTaken)
+}
+
+// validHandle: a handle the core minted is 64 lowercase hex characters.
+func validHandle(h string) bool {
+	if len(h) != 64 {
+		return false
+	}
+	for i := 0; i < len(h); i++ {
+		c := h[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}

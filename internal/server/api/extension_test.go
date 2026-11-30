@@ -108,6 +108,8 @@ func TestExtensionMountRefusesBadRegistrations(t *testing.T) {
 		{"both", []Extension{fakeExtension{name: "fake", routes: []RouteSpec{{Method: http.MethodGet, Pattern: "/x/fake", Feature: "fake.things", Community: true}}}}, "choose one"},
 		{"undeclared feature", []Extension{fakeExtension{name: "fake", routes: []RouteSpec{{Method: http.MethodGet, Pattern: "/x/fake", Feature: "fake.other"}}}}, "undeclared feature"},
 		{"readable write", []Extension{fakeExtension{name: "fake", routes: []RouteSpec{{Method: http.MethodPost, Pattern: "/x/fake", Community: true, AIReadable: true}}}}, "only a GET route"},
+		{"readable public", []Extension{fakeExtension{name: "fake", routes: []RouteSpec{{Method: http.MethodGet, Pattern: "/x/fake", Access: AccessPublic, Community: true, AIReadable: true}}}}, "a public route cannot be AIReadable"},
+		{"unknown access", []Extension{fakeExtension{name: "fake", routes: []RouteSpec{{Method: http.MethodGet, Pattern: "/x/fake", Access: AccessPublic + 1, Community: true}}}}, "unknown access"},
 		{"nil handler", []Extension{fakeExtension{name: "fake", nilH: true, routes: []RouteSpec{get("/x/fake")}}}, "has no handler"},
 		{"menu entry", []Extension{fakeNavExtension{fakeExtension{name: "fake", nav: []dto.NavContribution{{ID: "x", Group: "g", LabelKey: "k", Route: "no-slash"}}}}}, "needs an id"},
 		{"menu entry twice", []Extension{fakeNavExtension{fakeExtension{name: "fake", nav: []dto.NavContribution{{ID: "x", Group: "g", LabelKey: "k", Route: "/x"}, {ID: "x", Group: "g", LabelKey: "k", Route: "/y"}}}}}, "added twice"},
