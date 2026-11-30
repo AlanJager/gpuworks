@@ -43,10 +43,11 @@ const ReasonDrainIncomplete = "drain_incomplete"
 // that deployment.
 //
 // Each drain runs on the goroutine that carries its attempt (dispatch.go), so
-// the nodes in flight drain at the same time. The wait is bounded (DrainTimeout): past the bound the upgrade goes ahead
-// and the attempt says so (ReasonDrainIncomplete). The preference stays on
-// through the dispatch, while the binary transfers and the agent restarts,
-// and ends when the attempt leaves its active phases or its dispatch fails.
+// the nodes in flight drain at the same time. The wait is bounded
+// (DrainTimeout): past the bound the upgrade goes ahead and the attempt says
+// so (ReasonDrainIncomplete). The preference stays on through the dispatch,
+// while the binary transfers and the agent restarts, and ends when the
+// attempt leaves its active phases or its dispatch fails.
 // It lives only in memory, so a server that restarts routes as before; a
 // draining attempt it finds dispatched nothing and goes back to the queue
 // (store.RecoverAgentUpgrades).

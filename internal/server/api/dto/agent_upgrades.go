@@ -104,8 +104,8 @@ type AgentUpgradeSlotHolder struct {
 }
 
 // AgentUpgradeWait is why a queued node of a live batch is not dispatched
-// yet: slots_full, or conflicts_with / own_attempt_held with the attempt it
-// waits for.
+// yet: slots_full, or conflicts_with / own_attempt_held / first_node_pending
+// with the attempt it waits for.
 type AgentUpgradeWait struct {
 	Code     string `json:"code"`
 	RunID    uint   `json:"run_id,omitempty"`

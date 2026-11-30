@@ -7,8 +7,10 @@ import "sync"
 // active phases. Each release is the gateway's own token, so releasing one
 // attempt's hold cannot undo another holder's. It lives only in memory.
 //
-// The runner's one goroutine takes and releases holds; the lock keeps that
-// true for a settle path that runs from another one.
+// The reconcile pass takes a hold when it claims an attempt into its drain,
+// and releases holds of attempts that left their active phases; the
+// goroutine carrying each attempt (dispatch.go) drops and releases its own.
+// The lock keeps the map consistent between them.
 type drainHolds struct {
 	mu     sync.Mutex
 	byItem map[uint]map[uint]func()

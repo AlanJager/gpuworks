@@ -208,9 +208,12 @@ func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeIte
 // AgentUpgradeSlots is the rule an attempt is claimed under. At most Limit
 // attempts hold a slot (upgradeOutstanding at HeldSince), and none of them
 // may be on one of Conflicts — the nodes that serve a deployment with the
-// claimed node — or on the claimed node itself.
+// claimed node — or on the claimed node itself. RunLimit, when set, is how
+// many attempts of the claimed one's own batch may hold a slot: 1 while the
+// batch has no success yet (AgentUpgradeRunsWithSuccess).
 type AgentUpgradeSlots struct {
 	Limit     int
+	RunLimit  int
 	HeldSince time.Time
 	Conflicts []string
 }
@@ -260,12 +263,35 @@ func (s *Store) claimAgentUpgrade(itemID uint, slots AgentUpgradeSlots, values m
 	if len(slots.Conflicts) > 0 {
 		q = q.Where("NOT EXISTS (?)", upgradeOutstanding(s.db.Model(&AgentUpgradeItem{}).Select("1"), slots.HeldSince).Where("node_uuid IN ?", slots.Conflicts))
 	}
+	if slots.RunLimit > 0 {
+		inRun := upgradeOutstanding(s.db.Table("agent_upgrade_items AS sibling").Select("COUNT(*)"), slots.HeldSince).Where("sibling.run_id = agent_upgrade_items.run_id")
+		q = q.Where("(?) < ?", inRun, slots.RunLimit)
+	}
 	r := q.Updates(values)
 	claimed := r.Error == nil && r.RowsAffected == 1
 	if claimed {
 		s.Bus.PublishChange("agent_upgrade", "", values["phase"].(string))
 	}
 	return claimed, r.Error
+}
+
+// AgentUpgradeRunsWithSuccess is which of the batches have a node known to
+// be on the target: succeeded, or unconfirmed and later seen on the target
+// on a new formal session. One query over the items' run index; nothing is
+// read for no batch.
+func (s *Store) AgentUpgradeRunsWithSuccess(runIDs []uint) (map[uint]bool, error) {
+	out := map[uint]bool{}
+	if len(runIDs) == 0 {
+		return out, nil
+	}
+	var ids []uint
+	err := s.reader().Model(&AgentUpgradeItem{}).Distinct("run_id").
+		Where("run_id IN ? AND (phase = ? OR (phase = ? AND verification_code = ?))", runIDs, "succeeded", "unconfirmed", "target_registered").
+		Pluck("run_id", &ids).Error
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, err
 }
 
 // UpdateAgentUpgradeItem is a compare-and-set transition, so late workers

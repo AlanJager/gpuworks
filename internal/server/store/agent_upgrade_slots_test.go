@@ -185,14 +185,14 @@ func TestDeploymentsOnNodesReadsOnlyTheNodesAskedAbout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment := func(name string) uint {
-		d, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: a.ID, ServedName: name, Engine: "vllm", State: "active"})
+	deployment := func(name string, node uint) uint {
+		d, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: node, ServedName: name, Engine: "vllm", State: "active"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return d.ID
 	}
-	spread, pd := deployment("spread"), deployment("pd")
+	spread, pd := deployment("spread", a.ID), deployment("pd", c.ID)
 	for index, i := range []Instance{
 		{DeploymentID: spread, NodeID: a.ID, State: "running"},
 		{DeploymentID: spread, NodeID: b.ID, State: "running"},
@@ -220,5 +220,98 @@ func TestDeploymentsOnNodesReadsOnlyTheNodesAskedAbout(t *testing.T) {
 	}
 	if got, err := st.DeploymentsOnNodes(nil); err != nil || len(got) != 0 {
 		t.Fatalf("no nodes = %+v, %v; want nothing read", got, err)
+	}
+}
+
+// A batch whose first node has not succeeded yet is claimed under a limit of
+// its own: one attempt of the batch in flight, whatever the fleet's slots
+// allow, an unconfirmed attempt within its hold included; other batches are
+// not held by it.
+func TestAgentUpgradeClaimHoldsABatchToItsOwnLimit(t *testing.T) {
+	st := newTestStore(t)
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	run, ids := queuedAgentUpgrade(t, st, "canary", "n1", "n2", "n3")
+	canary := AgentUpgradeSlots{Limit: 8, RunLimit: 1, HeldSince: now}
+	if ok, err := st.ClaimAgentUpgrade(ids["n1"], "s1", now, now.Add(time.Minute), canary); err != nil || !ok {
+		t.Fatalf("claim the first node = %v, %v", ok, err)
+	}
+	if ok, err := st.ClaimAgentUpgradeDrain(ids["n2"], now, canary); err != nil || ok {
+		t.Fatalf("claim a second node of the batch = %v, %v; want refused", ok, err)
+	}
+	if _, err := st.UpdateAgentUpgradeItem(ids["n1"], []string{"transferring"}, map[string]any{"phase": "unconfirmed", "finished_at": now}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.ClaimAgentUpgrade(ids["n2"], "s2", now, now.Add(time.Minute), canary); err != nil || ok {
+		t.Fatalf("claim beside an unconfirmed first node within its hold = %v, %v; want refused", ok, err)
+	}
+	if successes, err := st.AgentUpgradeRunsWithSuccess([]uint{run}); err != nil || successes[run] {
+		t.Fatalf("successes = %v, %v; an unconfirmed attempt is not a success", successes, err)
+	}
+	if _, err := st.VerifyAgentUpgrade(ids["n1"], now, "system", "target_registered", ""); err != nil {
+		t.Fatal(err)
+	}
+	if successes, err := st.AgentUpgradeRunsWithSuccess([]uint{run, run + 1}); err != nil || !successes[run] || successes[run+1] {
+		t.Fatalf("successes = %v, %v; want the batch, seen later on its target, opened", successes, err)
+	}
+	opened := AgentUpgradeSlots{Limit: 8, HeldSince: now}
+	if ok, err := st.ClaimAgentUpgrade(ids["n2"], "s2", now, now.Add(time.Minute), opened); err != nil || !ok {
+		t.Fatalf("claim n2 = %v, %v", ok, err)
+	}
+	if ok, err := st.ClaimAgentUpgrade(ids["n3"], "s3", now, now.Add(time.Minute), opened); err != nil || !ok {
+		t.Fatalf("claim n3 beside n2 once the batch is open = %v, %v", ok, err)
+	}
+	if successes, err := st.AgentUpgradeRunsWithSuccess(nil); err != nil || len(successes) != 0 {
+		t.Fatalf("no runs = %v, %v; want nothing read", successes, err)
+	}
+}
+
+// The nodes a deployment names — its node, and the nodes its replica units
+// or ranks are stored on — count as serving it even with no instance row
+// there: a stopped or pending multi-node deployment keeps its nodes apart.
+// A list that does not decode is ignored, not an error for the whole read.
+func TestDeploymentsOnNodesIncludesTheNodesADeploymentNames(t *testing.T) {
+	st := newTestStore(t)
+	node := func(uuid string) *Node {
+		n, err := st.RegisterNode(uuid, HashToken(uuid), uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	a, b, c, d := node("a"), node("b"), node("c"), node("d")
+	model, err := st.UpsertModel(&Model{Source: "huggingface", SourceID: "org/m", Revision: "main", Name: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: a.ID, NodeIDs: fmt.Sprintf("[%d,%d]", a.ID, b.ID), ServedName: "stopped", Engine: "vllm", State: "stopped", NNodes: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	single, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: c.ID, ServedName: "single", Engine: "vllm", State: "pending"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: d.ID, NodeIDs: "not json", ServedName: "broken", Engine: "vllm", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.DeploymentsOnNodes([]string{"a", "b", "c", "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[DeploymentOnNode]bool{{DeploymentID: stopped.ID, NodeUUID: "a"}: true, {DeploymentID: stopped.ID, NodeUUID: "b"}: true, {DeploymentID: single.ID, NodeUUID: "c"}: true}
+	seen := map[DeploymentOnNode]bool{}
+	for _, g := range got {
+		seen[g] = true
+	}
+	for w := range want {
+		if !seen[w] {
+			t.Fatalf("got %+v; want %v among them", got, want)
+		}
+	}
+	if len(got) != len(seen) {
+		t.Fatalf("got %+v; want each pair once", got)
+	}
+	if got, err := st.DeploymentsOnNodes([]string{"b"}); err != nil || len(got) != 1 || got[0] != (DeploymentOnNode{DeploymentID: stopped.ID, NodeUUID: "b"}) {
+		t.Fatalf("b alone = %+v, %v; want only the deployment that names it", got, err)
 	}
 }

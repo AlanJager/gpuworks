@@ -35,7 +35,7 @@ export interface AgentUpgradeSlots {
   holders: AgentUpgradeSlotHolder[];
 }
 
-/** Why a queued node is not dispatched yet: "slots_full", or "conflicts_with" / "own_attempt_held" with the attempt it waits for. */
+/** Why a queued node is not dispatched yet: "slots_full", or "conflicts_with" / "own_attempt_held" / "first_node_pending" with the attempt it waits for. */
 export interface AgentUpgradeWait {
   code: string;
   run_id?: number;

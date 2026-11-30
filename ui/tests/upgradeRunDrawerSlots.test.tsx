@@ -50,6 +50,7 @@ test("several nodes in flight are shown together, and each queued node says what
     item("d", "queued", { wait: { code: "conflicts_with", run_id: 47, node_uuid: "a", name: "gpu-a" } }),
     item("e", "queued", { wait: { code: "slots_full" } }),
     item("f", "queued", { wait: { code: "own_attempt_held", run_id: 40, node_uuid: "f", name: "gpu-f" } }),
+    item("g", "queued", { wait: { code: "first_node_pending", run_id: 47, node_uuid: "a", name: "gpu-a" } }),
   ]);
   mount();
   const drawer = await screen.findByRole("dialog", { name: i18n.t("nodes:batchUpgrade.runTitle", { id: 47 }) });
@@ -61,6 +62,7 @@ test("several nodes in flight are shown together, and each queued node says what
   assert.ok(within(row("gpu-d")).getByText(i18n.t("nodes:batchUpgrade.wait.conflicts_with", { name: "gpu-a" })));
   assert.ok(within(row("gpu-e")).getByText(k.wait.slots_full));
   assert.ok(within(row("gpu-f")).getByText(i18n.t("nodes:batchUpgrade.wait.own_attempt_held", { run: 40 })));
+  assert.ok(within(row("gpu-g")).getByText(i18n.t("nodes:batchUpgrade.wait.first_node_pending", { name: "gpu-a" })), "a batch still on its first node says which node it waits for");
   assert.equal(within(row("gpu-a")).queryByText(k.wait.slots_full), null, "a node in flight waits for nothing");
   assert.equal(within(drawer).queryByText(/one at a time|逐台/), null, "nothing says the nodes go one by one");
 });

@@ -75,7 +75,7 @@ func (s *Service) reconcile(ctx context.Context) error {
 	for index := range items {
 		i := &items[index]
 		// A draining attempt has no deadline until it is dispatched: its wait
-		// is bounded by DrainTimeout, inside this runner's pass.
+		// is bounded by DrainTimeout, on the goroutine carrying it.
 		if i.Phase != "draining" && activePhase(i.Phase) && (i.DeadlineAt == nil || !s.now().Before(*i.DeadlineAt)) {
 			if err := s.unconfirmed(*i, "confirmation_timeout", "the agent upgrade was not confirmed before its deadline"); err != nil {
 				return err

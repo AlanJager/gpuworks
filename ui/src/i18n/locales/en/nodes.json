@@ -1030,10 +1030,11 @@
       "slots_full": "Waiting for one of the nodes being upgraded to finish.",
       "conflicts_with": "Waiting for {{name}}: the two serve the same deployment, so they are not upgraded together.",
       "own_attempt_held": "Waiting for this node's upgrade in batch {{run}} to settle.",
+      "first_node_pending": "Waiting for {{name}}: the batch upgrades one node first and goes on with several at once after it succeeds.",
       "unknown": "Waiting to start."
     },
     "verifiedAt": "Settled at {{at}}",
-    "pausedRepeatedUnknown": "2 nodes in a row did not confirm their upgrade, so the batch is paused. Check them or the target version, then continue.",
+    "pausedRepeatedUnknown": "The 2 most recently started nodes did not confirm their upgrade, so the batch is paused. Check them or the target version, then continue.",
     "pausedArtifact": "The Agent package is unavailable, so the batch is paused. Restore it, then continue.",
     "settled": {
       "target_registered": "Upgraded",

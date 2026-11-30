@@ -1030,10 +1030,11 @@
       "slots_full": "等待正在升级的节点完成。",
       "conflicts_with": "等待 {{name}}：两者承载同一部署，不同时升级。",
       "own_attempt_held": "等待本节点在批次 {{run}} 中的升级结果确定。",
+      "first_node_pending": "等待 {{name}}：批次先升级一台，成功后再同时升级多台。",
       "unknown": "等待开始。"
     },
     "verifiedAt": "判定时间：{{at}}",
-    "pausedRepeatedUnknown": "连续 2 台节点没有确认升级结果，批次已暂停。检查节点或目标版本后再继续。",
+    "pausedRepeatedUnknown": "最近开始的 2 台节点未确认升级结果，批次已暂停。检查节点或目标版本后继续。",
     "pausedArtifact": "Agent 安装包不可用，批次已暂停。恢复安装包后再继续。",
     "settled": {
       "target_registered": "已升级",
