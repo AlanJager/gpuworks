@@ -298,6 +298,7 @@ for (const code of translatedWarningCodes) {
 // UI translation, and locale resources must not retain orphan scheduler codes.
 const schedulerSourceFiles = [
   path.join(root, "internal/server/scheduler/scheduler.go"),
+  path.join(root, "internal/server/scheduler/reasons.go"),
   path.join(root, "internal/server/scheduler/filter.go"),
   path.join(root, "internal/server/scheduler/gpuplan.go"),
   path.join(root, "internal/server/scheduler/scorer.go"),

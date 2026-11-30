@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/provider"
+	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -92,7 +93,10 @@ func TestCacheLaunchPinsReadyFilesUntilReadersPersist(t *testing.T) {
 				}
 				select {
 				case err := <-done:
-					if (err != nil) != (outcome != "success") {
+					// A refused reservation is a refusal the deployment
+					// records, not a failed pass (GWKS-507); only a
+					// cancelled pass fails.
+					if (err != nil) != (outcome == "cancelled") {
 						t.Fatalf("reconcile error = %v, outcome %s", err, outcome)
 					}
 				case <-time.After(10 * time.Second):
@@ -111,6 +115,15 @@ func TestCacheLaunchPinsReadyFilesUntilReadersPersist(t *testing.T) {
 				}
 				if (readers > 0) != (outcome == "success") {
 					t.Fatalf("persisted readers = %d for %s", readers, outcome)
+				}
+				if outcome == "reservation_error" {
+					events := eventCodes(t, c.store, dep.ID, store.EventDeploymentUnschedulable)
+					if len(events) != 1 || events[0]["scheduler"].(map[string]any)["code"] != scheduler.ReasonExternalResourceUnavailable {
+						t.Fatalf("refusal events = %v, want one external_resource_unavailable", events)
+					}
+					if !c.pool.waitingRecently(dep.ID, c.now()) {
+						t.Fatal("a refused reservation left no pool wait backoff")
+					}
 				}
 			})
 		}

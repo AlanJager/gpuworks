@@ -34,17 +34,7 @@ export function scheduleText(
     // schedule.* holds the scheduler's own codes (the i18n check ties it to
     // the scheduler source), worded for replicas that exist.
     const key = `schedule.${code}`;
-    const params = code === "waiting_for_yield"
-      ? { ...value.params, holders: holdersText(t, value.params?.holders) }
-      : code === "reserved_for_sleepers"
-        ? { ...value.params, sleepers: sleepersText(t, value.params?.sleepers), gpus: listText(value.params?.gpus) }
-        : code === "does_not_wait_for_yield" || code === "held_by_non_yielding"
-          ? heldParams(t, value.params)
-          : code === "held_outside_platform_not_allowed"
-            ? { ...value.params, gpus: listText(value.params?.gpus) }
-            : code === "runtime_unsupported" || code === "runtime_unreported"
-              ? { ...value.params, required: hostRequirement(value.params) }
-              : value.params;
+    const params = scheduleParams(t, code, value.params);
     const translated = t(key, { ...params, defaultValue: "" });
     if (translated && translated !== key) return translated + scheduleNote(t, value);
   }
@@ -78,6 +68,32 @@ export function placementRefusalText(
     if (translated && translated !== key) return translated + scheduleNote(t, value);
   }
   return scheduleText(t, value);
+}
+
+// scheduleParams words the params of a reason whose lists the server states
+// as data; any other reason's params interpolate as they are.
+function scheduleParams(t: TFunction<"deploy">, code: string, params: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  switch (code) {
+    case "waiting_for_yield":
+      return { ...params, holders: holdersText(t, params?.holders) };
+    case "reserved_for_sleepers":
+      return { ...params, sleepers: sleepersText(t, params?.sleepers), gpus: listText(params?.gpus) };
+    case "does_not_wait_for_yield":
+    case "held_by_non_yielding":
+      return heldParams(t, params);
+    case "pinned_gpus_unavailable":
+      return { ...params, gpus: gpusText(params?.gpus), holders: pinnedHoldersText(t, params?.holders) };
+    case "pinned_gpus_too_few":
+      return { ...params, gpus: gpusText(params?.gpus) };
+    case "held_outside_platform_not_allowed":
+    case "external_resource_unavailable":
+      return { ...params, gpus: listText(params?.gpus) };
+    case "runtime_unsupported":
+    case "runtime_unreported":
+      return { ...params, required: hostRequirement(params) };
+    default:
+      return params;
+  }
 }
 
 // Detail a reason carries only sometimes goes in a note rather than the message
@@ -223,6 +239,31 @@ function policyEntryText(t: TFunction<"deploy">, entry: PolicyEntry): string {
   });
 }
 
+// A deployment holding cards a replica was pinned to, with the state of its
+// instance there, as the server states it.
+interface PinnedHolder {
+  deployment?: string;
+  state?: string;
+}
+
+// pinnedHoldersText names who holds the pinned cards, each with its state.
+// Records written before the states were stated carry the names as one text.
+function pinnedHoldersText(t: TFunction<"deploy">, holders: unknown): string {
+  if (typeof holders === "string") return holders;
+  const list = Array.isArray(holders) ? (holders as PinnedHolder[]) : [];
+  return list
+    .map((holder) => {
+      const deployment = holder.deployment ?? "";
+      if (!holder.state) return deployment;
+      // The instance states' names are common's; the wire's pending-removal
+      // is its pendingRemoval.
+      const key = holder.state === "pending-removal" ? "pendingRemoval" : holder.state;
+      const state = t(`states.${key}`, { ns: "common", defaultValue: holder.state });
+      return t("schedulePinnedHolder.entry", { deployment, state });
+    })
+    .join(t("schedulePinnedHolder.separator"));
+}
+
 function namesText(t: TFunction<"deploy">, values: unknown): string {
   return policyEntries(values).map((entry) => entry.deployment ?? "").join(t("scheduleHeld.separator"));
 }
@@ -245,4 +286,10 @@ function heldParams(t: TFunction<"deploy">, params: Record<string, unknown> | un
 
 function listText(values: unknown): string {
   return Array.isArray(values) ? values.join(", ") : "";
+}
+
+// gpusText is the cards a reason names: a list, or the joined text records
+// of pinned_gpus_unavailable carried before the list.
+function gpusText(values: unknown): string {
+  return typeof values === "string" ? values : listText(values);
 }

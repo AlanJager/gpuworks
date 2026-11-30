@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -18,11 +19,12 @@ type Service struct {
 	store      *store.Store
 	cloudStore *cloudstore.Store
 	providers  *provider.Service
+	now        func() time.Time
 }
 
 // New binds an application-scoped lease service to its store and provider drivers.
 func New(st *store.Store, providers *provider.Service) *Service {
-	return &Service{store: st, cloudStore: st.CloudLedger(), providers: providers}
+	return &Service{store: st, cloudStore: st.CloudLedger(), providers: providers, now: func() time.Time { return time.Now().UTC() }}
 }
 
 func (s *Service) driverCreds(providerID uint) (provider.Driver, provider.Credentials, error) {

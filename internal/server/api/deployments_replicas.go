@@ -127,6 +127,12 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Replicas past what the operator's pinned cards hold at once would never
+	// start: growing past them is refused here, with the figures.
+	if err := a.deployments().CheckPinnedReplicaGrowth(dep, current, replicas); err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
 	// This records desired state, including for stopped deployments. Capacity
 	// is checked by the controller for each launch: pinned cards remain pinned,
 	// and a replica waiting for them is explained by placement_status/events.

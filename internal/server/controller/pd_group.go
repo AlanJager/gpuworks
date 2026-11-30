@@ -7,7 +7,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/planning"
-	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -92,7 +91,7 @@ func (c *Controller) launchPDGeneration(ctx context.Context, deployment *unitDep
 		return false, err
 	}
 	if launch == nil {
-		c.recordRankRefusal(dep, refusal, leader.rank, nodes[0])
+		c.recordPinnedRankRefusal(dep, refusal, leader.rank, nodes[0])
 		return false, nil
 	}
 	launches := []rankLaunch{*launch}
@@ -114,12 +113,12 @@ func (c *Controller) launchPDGeneration(ctx context.Context, deployment *unitDep
 			return false, err
 		}
 		if launch == nil {
-			c.recordRankRefusal(dep, refusal, follower.rank, node)
+			c.recordPinnedRankRefusal(dep, refusal, follower.rank, node)
 			return false, nil
 		}
 		launches = append(launches, *launch)
 	}
-	return true, c.persistGeneration(ctx, dep, launches)
+	return c.persistGeneration(ctx, dep, launches)
 }
 
 // portBlock lists size consecutive ports from first.
@@ -133,8 +132,10 @@ func portBlock(first, size int) []int {
 
 // planPDRank assembles and checks one rank of a PD unit with the ports its
 // caller reserved, without writing it, and returns the record it launches
-// with. A nil launch means the rank cannot start now (see planRank).
-func (c *Controller) planPDRank(ctx context.Context, deployment *unitDeployment, node *store.Node, model *store.Model, launch pdRankLaunch) (*rankLaunch, planning.PDRecord, *scheduler.Reason, error) {
+// with. A nil launch means the rank cannot start now (see planRank); a
+// refusal of a rank pinned to cards carries them, so recording it can name
+// who holds them.
+func (c *Controller) planPDRank(ctx context.Context, deployment *unitDeployment, node *store.Node, model *store.Model, launch pdRankLaunch) (*rankLaunch, planning.PDRecord, *pdRankRefusal, error) {
 	dep, pd := deployment.dep, deployment.pd
 	files, ready, err := c.ensureDeploymentModelsPresent(ctx, node, dep, model, 0) // PD refuses rank-scoped weights
 	if err != nil || !ready {
@@ -154,11 +155,11 @@ func (c *Controller) planPDRank(ctx context.Context, deployment *unitDeployment,
 	}
 	pd.placement.RankLaunch(pd.mode, launch.role, launch.unit, launch.rank.Rank, topology, launch.ports).Apply(&req)
 	plan, refusal, err := c.planInstanceLaunch(ctx, dep, node, req, templateLayer)
-	if err != nil || refusal != nil {
-		if refusal != nil {
-			refusal = c.pinnedGPUsRefusal(dep, node, req.Placement.GPUIndexes, refusal)
-		}
-		return nil, planning.PDRecord{}, refusal, err
+	if err != nil {
+		return nil, planning.PDRecord{}, nil, err
+	}
+	if refusal != nil {
+		return nil, planning.PDRecord{}, &pdRankRefusal{reason: *refusal, pinned: req.Placement.GPUIndexes}, nil
 	}
 	record := launch.pd
 	record.Address, record.Port, record.MasterPort = topology.NodeAddress, launch.ports.SideChannel, launch.ports.Master
