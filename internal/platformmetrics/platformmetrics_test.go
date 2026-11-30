@@ -22,9 +22,10 @@ var metricLiteral = regexp.MustCompile(`^gpuworks_[a-z0-9]+(_[a-z0-9]+)*$`)
 
 // notMetrics are gpuworks_-prefixed literals that are not series names.
 var notMetrics = map[string]string{
-	"gpuworks_session":  "the management session cookie",
-	"gpuworks_sign_in":  "the browser-binding cookie of a sign-in through an identity connector",
-	"gpuworks_callable": "the callable adapter's metric prefix, which the agent maps through inferencemetrics",
+	"gpuworks_session":         "the management session cookie",
+	"gpuworks_sign_in":         "the browser-binding cookie of a sign-in through an identity connector",
+	"gpuworks_sign_in_refusal": "the cookie that carries a refused sign-in to the sign-in page",
+	"gpuworks_callable":        "the callable adapter's metric prefix, which the agent maps through inferencemetrics",
 }
 
 // knownSeries is every series name the two vocabularies define, with the
