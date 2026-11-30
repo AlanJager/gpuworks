@@ -1,0 +1,168 @@
+package scheduler
+
+// Reason is the shared explanation unit (feeds instance_events and the topo graph).
+type Reason struct {
+	Code    string         `json:"code,omitempty"`
+	Params  map[string]any `json:"params,omitempty"`
+	Message string         `json:"message,omitempty"` // legacy persisted fallback
+	Score   int            `json:"score,omitempty"`
+}
+
+// Stable reason codes are part of the server/frontend wire contract. Product
+// text for these codes lives in the UI locale resources.
+const (
+	// ReasonRuntimeUnavailable is no longer produced — a node whose runtime
+	// cannot use its cards is cordoned instead (store.Node.RuntimeGPUBlocked)
+	// — but it stays defined because recorded refusals carry it.
+	ReasonRuntimeUnavailable                 = "runtime_unavailable"
+	ReasonRuntimeUnsupported                 = "runtime_unsupported"
+	ReasonLaunchFeaturesUnknown              = "launch_features_unknown"
+	ReasonRuntimeUnreported                  = "runtime_unreported"
+	ReasonAcceleratorFeatureUnsupported      = "accelerator_feature_unsupported"
+	ReasonAcceleratorDeviceSelectionRequired = "accelerator_device_selection_required"
+	ReasonServingUnavailable                 = "serving_unavailable"
+	ReasonDtypeUnsupported                   = "dtype_unsupported"
+	ReasonDtypeUnsupportedDetail             = "dtype_unsupported_detail"
+	ReasonPartitionUnavailable               = "partition_unavailable"
+	ReasonInsufficientDisk                   = "insufficient_disk"
+	// The node's vendor does not provide a feature the deployment asks for
+	// ({vendor}): engine sleep, ranks on several nodes, a KV disk tier.
+	ReasonSleepUnsupportedOnNode     = "sleep_unsupported_on_node"
+	ReasonMultiNodeUnsupportedOnNode = "multi_node_unsupported_on_node"
+	ReasonPDUnsupportedOnNode        = "pd_unsupported_on_node"
+	ReasonKVDiskUnsupportedOnNode    = "kv_disk_unsupported_on_node"
+	// ReasonKVBackendUnsupportedOnNode: the node's vendor cannot run the
+	// deployment's KV offload backend (ADR 0069).
+	ReasonKVBackendUnsupportedOnNode = "kv_backend_unsupported_on_node"
+	ReasonInsufficientRuntimeDisk    = "insufficient_runtime_disk"
+	// ReasonInsufficientManagedDirDisk: the disk the node keeps managed
+	// directories on cannot hold the template's declared directories on top
+	// of the disk reserve (and the image and weights when they share it).
+	ReasonInsufficientManagedDirDisk = "insufficient_managed_dir_disk"
+	// ReasonAgentCapabilityMissing: the launch uses a platform facility only
+	// the node's agent provides (a template's dirs, the peers file a template
+	// references), and the agent does not announce it (Params capability,
+	// node): it is older than the facility. Planning decides it from the
+	// resolved launch (planning.agentCapabilityRefusal).
+	ReasonAgentCapabilityMissing = "agent_capability_missing"
+	// No card takes work, and why, from the operator's side: the node has
+	// no card of its own (none at all, or all lent to virtual machines or
+	// held by another driver), its cards are held by processes outside the
+	// platform, or none is at a health level that serves.
+	ReasonNoOwnedGPU              = "no_owned_gpu"
+	ReasonGPUsHeldOutsidePlatform = "gpus_held_outside_platform"
+	// ReasonHeldOutsidePlatformSleep: the only cards that could take the
+	// partition are shared with processes outside the platform, and a
+	// deployment that sleeps could not be woken there while they run.
+	ReasonHeldOutsidePlatformSleep = "held_outside_platform_sleep"
+	// ReasonHeldOutsidePlatformNotAllowed: cards that could take the
+	// partition ({gpus}, {count} on {node}) are shared with processes
+	// outside the platform, and no operator enabled scheduling on them or
+	// chose them for this deployment.
+	ReasonHeldOutsidePlatformNotAllowed = "held_outside_platform_not_allowed"
+	// ReasonGPUsHeld: the cards that could take the request ({gpus},
+	// {count} on {node}) are held out of scheduling by an extension, which
+	// an operator cannot lift; each card's own view says why
+	// (store.Store.CardHoldOf).
+	ReasonGPUsHeld = "gpus_held"
+	// ReasonForeignSharedGPUsUsed: the chosen group includes cards shared
+	// with processes outside the platform ({gpus}, {count}, up to
+	// {foreign_gib}) because no card free of them could take the request.
+	ReasonForeignSharedGPUsUsed     = "foreign_shared_gpus_used"
+	ReasonNoHealthyGPU              = "no_healthy_gpu"
+	ReasonNoFreeGPU                 = "no_free_gpu"
+	ReasonFiltersPassed             = "filters_passed"
+	ReasonNoFit                     = "no_fit"
+	ReasonSleepResidueBlocksStartup = "sleep_residue_blocks_startup"
+	ReasonTPHeadCountNotDivisible   = "tp_head_count_not_divisible"
+	ReasonInsufficientSharedGPUs    = "insufficient_shared_gpus"
+	ReasonInsufficientEmptyGPUs     = "insufficient_empty_gpus"
+	// ReasonPinnedGPUsUnavailable: other deployments ({holders}) hold the
+	// GPUs an operator pinned a rank to on the node ({node}, {gpus}); the
+	// deployment waits for them.
+	ReasonPinnedGPUsUnavailable = "pinned_gpus_unavailable"
+	ReasonTopologyNVLink        = "topology_nvlink"
+	ReasonTopologyNUMA          = "topology_numa"
+	ReasonTopologyCross         = "topology_cross"
+	ReasonTopologySingle        = "topology_single"
+	ReasonPacking               = "packing"
+	ReasonTightFit              = "tight_fit"
+	// ReasonPlacementPreference: the catalog's placement contract ranked this
+	// candidate above the others it accepted ({preference}, {count}). Emitted
+	// only when the contract stated a non-zero preference.
+	ReasonPlacementPreference = "placement_preference"
+	// ReasonDegradedGPUsUsed: the chosen group includes GPUs at warning level
+	// ({gpus}, {count}) because the fully healthy GPUs could not take the
+	// request.
+	ReasonDegradedGPUsUsed     = "degraded_gpus_used"
+	ReasonPlacementRejected    = "placement_rejected"
+	ReasonEnginePortsExhausted = "engine_ports_exhausted"
+	ReasonImageDeliveryFailed  = "image_delivery_failed"
+	ReasonImageDeliveryWaiting = "image_delivery_waiting"
+	// ReasonImageSourceForbidden: the pull source rules that apply to the
+	// node ({node}) leave it nothing to pull the image ({image}) from.
+	ReasonImageSourceForbidden = "image_source_forbidden"
+	// ReasonWeightsFetchForbidden: the pull source rules that apply to the
+	// node ({node}) leave nowhere to download the model ({model}) from, and
+	// no peer or storage has it for the node.
+	ReasonWeightsFetchForbidden = "weights_fetch_forbidden"
+	ReasonInvalidRequest        = "invalid_request"
+	// ReasonPoolEmpty: no node of the deployment's candidate pool can take a
+	// replica now - the counts say how many nodes there are ({nodes}), how
+	// many its node requirements exclude ({unmet}), how many are cordoned or
+	// draining ({cordoned}) and how many are offline ({offline}).
+	ReasonPoolEmpty = "pool_empty"
+	// ReasonNodeCordoned: a replica that names its node ({node}) waits while
+	// an operator has stopped scheduling on it.
+	ReasonNodeCordoned = "node_cordoned"
+	// ReasonWaitingOnNode: placed on {node}, but waiting there ({stage}).
+	ReasonWaitingOnNode = "waiting_on_node"
+	// ReasonPoolNoFit: the pool's best candidates ({tried} of {candidates})
+	// were each planned and none had room; {node} and {first} are the best
+	// one and why it refused.
+	ReasonPoolNoFit = "pool_no_fit"
+	// ReasonWaitingForYield: the replica fits on {node} once deployments
+	// sharing its cards by yield policy give them up ({holders}: each one's
+	// {deployment} and the terms it gives way on: {at_once}, or once idle
+	// {idle_sec} or, taking turns, at the end of {max_serve_sec}); the
+	// residency arbiter puts them to sleep by those terms.
+	ReasonWaitingForYield = "waiting_for_yield"
+	// ReasonDGPUStartupMemory remains a wire code for persisted scheduling history.
+	ReasonDGPUStartupMemory = "dgpu_startup_memory"
+	// ReasonReservedForSleepers: the replica would fit on {node}'s cards
+	// {gpus} but deployments asleep there ({sleepers}: each one's {deployment}
+	// and yield {policy}) keep them for a request's wake, and the replica's
+	// deployment does not share cards with them (its policy is never).
+	ReasonReservedForSleepers = "reserved_for_sleepers"
+	// ReasonDoesNotWaitForYield: the replica would fit on {node}'s cards
+	// {gpus} were the awake deployments there asleep, but its deployment
+	// never yields, so it waits for none of them: {holders} would give way
+	// to one that shares cards, {blockers} never yield (each one's
+	// {deployment} and yield {policy}). Only the deploy form's evaluation
+	// states it.
+	ReasonDoesNotWaitForYield = "does_not_wait_for_yield"
+	// ReasonHeldByNonYielding: the replica would fit on {node}'s cards {gpus}
+	// were the awake deployments there asleep, but {blockers} do not yield to
+	// its deployment (each one's {deployment} and yield {policy}); {holders}
+	// would, each with its {policy} and the terms of waiting_for_yield. Only
+	// the deploy form's evaluation states it.
+	ReasonHeldByNonYielding = "held_by_non_yielding"
+	// ReasonModelUnavailable: a model the replica reads ({model}) is stuck on
+	// its node ({node}) - its acquisition failed or waits for an operator to
+	// choose a source ({state}, {detail}).
+	ReasonModelUnavailable = "model_unavailable"
+	// ReasonStorageUnavailable: the storage the model would come from does
+	// not apply to the node or is not ready there ({storage}, {reason}).
+	ReasonStorageUnavailable = "storage_unavailable"
+	// ReasonModelExceedsCacheLimit: the model alone is larger than the node's
+	// cache cap for an nfs_cache storage.
+	ReasonModelExceedsCacheLimit = "model_exceeds_cache_limit"
+	// ReasonCacheFullInUse: the node's cache cap is taken by models that
+	// cannot be evicted, typically ones running deployments read.
+	ReasonCacheFullInUse = "cache_full_in_use"
+	// ReasonModelMissingInStorage: a shared storage does not hold the model.
+	ReasonModelMissingInStorage = "model_missing_in_storage"
+	// ReasonStorageDisabled: the node lacks the model and the storage is
+	// read-only, so nothing can be put there.
+	ReasonStorageDisabled = "storage_disabled"
+)
