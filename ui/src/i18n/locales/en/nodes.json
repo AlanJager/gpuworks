@@ -955,7 +955,8 @@
       "phase": "Stage",
       "time": "Started → finished",
       "status": "Status",
-      "version": "Current → target"
+      "version": "Current → target",
+      "action": "Action"
     },
     "runState": {
       "running": "Running",

@@ -219,6 +219,22 @@ func (c *Controller) recordUnschedulableRank(dep *store.Deployment, reason sched
 // refusal that waits for holders to yield waits for (LaunchPlan.YieldWait),
 // nil for any other.
 func (c *Controller) recordRefusal(dep *store.Deployment, reason scheduler.Reason, yield *planning.LaunchYield, at *rankPlace) {
+	c.recordRefusalAs(dep, reason, yield, at, nil)
+}
+
+// refusalRewrite is a refusal whose recorded form needs reads the pass did
+// not make (who holds the cards an operator pinned): rewrite turns the
+// refusal into it, and runs only when the refusal is written. code is the
+// code rewrite may give, so a pass refused the same way as the record the
+// last rewrite wrote is a repeat the throttle keeps out.
+type refusalRewrite struct {
+	code    string
+	rewrite func(scheduler.Reason) scheduler.Reason
+}
+
+// recordRefusalAs is recordRefusal for a refusal recorded as rewrite makes
+// it; a nil rewrite records the refusal as it is.
+func (c *Controller) recordRefusalAs(dep *store.Deployment, reason scheduler.Reason, yield *planning.LaunchYield, at *rankPlace, rewrite *refusalRewrite) {
 	c.noteYieldWait(dep, reason, yield)
 	if c.agentsReconnecting(reason) {
 		// Just after the server starts, a node counts offline until its
@@ -227,11 +243,6 @@ func (c *Controller) recordRefusal(dep *store.Deployment, reason scheduler.Reaso
 		c.q.addAfter(depKey(dep.ID), reconnectRecheck)
 		return
 	}
-	payload := map[string]any{"scheduler": reason}
-	if at != nil {
-		payload["rank"], payload["node"] = at.Rank, at.Node.UUID
-	}
-
 	policy := c.store.DeploymentPolicy()
 	window := policy.PendingTimeout()
 	if last, found, err := c.store.LatestScheduleEvent(dep.ID); err == nil && found {
@@ -241,8 +252,14 @@ func (c *Controller) recordRefusal(dep *store.Deployment, reason scheduler.Reaso
 		// whole window. The same refusal again is the noise this throttles.
 		// refusalChangeFloor still spaces two different refusals, so a
 		// deployment flapping between two never writes a row per pass.
+		// A rewritten refusal is compared by its code alone, because what it
+		// would say is read only when it is written: within one window the
+		// recorded holders of pinned cards may therefore lag (A recorded
+		// while B holds them now). We accept that; the next window says B.
 		since := c.now().Sub(last.CreatedAt)
-		if since < window && sameRefusal(last.Data, reason, at) {
+		same := sameRefusal(last.Data, reason, at) ||
+			(rewrite != nil && sameRefusal(last.Data, scheduler.Reason{Code: rewrite.code}, at))
+		if since < window && same {
 			c.q.addAfter(depKey(dep.ID), window-since)
 			return
 		}
@@ -250,6 +267,13 @@ func (c *Controller) recordRefusal(dep *store.Deployment, reason scheduler.Reaso
 			c.q.addAfter(depKey(dep.ID), refusalChangeFloor-since)
 			return
 		}
+	}
+	if rewrite != nil {
+		reason = rewrite.rewrite(reason)
+	}
+	payload := map[string]any{"scheduler": reason}
+	if at != nil {
+		payload["rank"], payload["node"] = at.Rank, at.Node.UUID
 	}
 	// The Reason is stored whole: it is already the structured, locale-neutral
 	// form (stable Code + Params), so the human-readable text stays the

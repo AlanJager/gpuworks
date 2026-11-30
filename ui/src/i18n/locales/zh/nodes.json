@@ -955,7 +955,8 @@
       "phase": "阶段",
       "time": "开始 → 结束",
       "status": "状态",
-      "version": "当前 → 目标"
+      "version": "当前 → 目标",
+      "action": "动作"
     },
     "runState": {
       "running": "执行中",

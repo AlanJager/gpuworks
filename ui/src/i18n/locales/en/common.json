@@ -386,6 +386,7 @@
     "LAUNCH_CONFIG_UNSET_CONFLICT": "{{key}} is disabled in the form but is also set by {{source}}. Remove that value or enable the layer.",
     "REPLICAS_NEGATIVE": "The replica count cannot be negative.",
     "REPLICAS_TOO_MANY": "The replica count cannot exceed {{maximum}}.",
+    "PINNED_GPUS_TOO_FEW": "The pinned GPUs {{gpus}} have room for {{maximum}} of the {{replicas}} replicas requested (GPUs per replica: {{per_replica}}). Lower the replica count, pin more GPUs, or switch to automatic placement.",
     "ROUTING_POLICY_INVALID": "The routing policy is invalid.",
     "DISTRIBUTED_REPLICA_COUNT": "Distributed deployments require exactly {{required}} replica.",
     "SLEEP_NOT_ENABLED": "Sleep mode was not enabled for this deployment. Redeploy with sleep mode enabled to use it.",
@@ -1139,7 +1140,17 @@
     "LAST_LOCAL_ADMIN": "This is the last enabled local administrator. The platform keeps one so it stays reachable, so this account cannot be disabled.",
     "EXTERNAL_IDENTITY_INVALID": "The source must match [a-z][a-z0-9_]{1,31} and the subject must be 1 to 256 bytes.",
     "EXTERNAL_IDENTITY_TAKEN": "This external identity is already linked to an account.",
-    "EXTERNAL_IDENTITY_NOT_FOUND": "No external identity of this account has this id."
+    "EXTERNAL_IDENTITY_NOT_FOUND": "No account is linked to this external identity, or the link is not this account's.",
+    "IDENTITY_SOURCES_UNAVAILABLE": "Signing in through this site's identity source is not available right now, so only local administrators can sign in, with a password. Try again later, or ask an administrator.",
+    "IDENTITY_SOURCES_NOT_CONFIGURED": "This server has no identity source to sign in through, so only local administrators can sign in, with a password. Ask an administrator to set one up.",
+    "ACCOUNTS_PAGE_LIMIT_INVALID": "A page of accounts holds 1 to {{max}} accounts; {{limit}} were asked for.",
+    "IDENTITY_TICKET_INVALID": "This sign-in could not be completed. It may have expired or been started in another browser. Start the sign-in again.",
+    "IDENTITY_PROTECTED_USER": "An identity connector cannot disable, enable, rename or sign out an administrator. An administrator manages this account.",
+    "IDENTITY_NOT_PROVISIONED": "No account is linked to this identity, and this server creates none. Ask an administrator to link your account.",
+    "IDENTITY_USERNAME_TAKEN": "Another account already has the username {{username}}.",
+    "IDENTITY_SOURCE_CONFLICT": "The identity source {{source}} belongs to another extension, or this extension did not declare it.",
+    "IDENTITY_SOURCE_UNAVAILABLE": "Signing in through this identity source is not available now. Sign in another way, or ask an administrator.",
+    "IDENTITY_SIGN_IN_FAILED": "{{label}} did not confirm this sign-in. Try again, or sign in another way."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {

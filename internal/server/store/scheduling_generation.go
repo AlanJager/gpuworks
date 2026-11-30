@@ -68,6 +68,16 @@ func (s *Store) SchedulingGeneration(ctx context.Context) (uint64, error) {
 // NoteSchedulingLeadership pins the epoch while this process is the leader and
 // advances it when that leadership is lost. Later scheduling transactions are
 // fenced against the pinned epoch.
+//
+// The loss is bounded like every other scheduling write. This member's
+// scheduling pool connects only to its own database node, so once another
+// member leads, a write through it retries opening a connection until this
+// member leads again; the caller's context is the supervisor's and has no
+// deadline. When another member is known to lead, the write is skipped: that
+// member's acquisition advances the generation (its owner token differs), and
+// this member is already fenced by the flag set below. When the role cannot be
+// observed, this member may still lead, so the advance is still attempted,
+// within schedulingTransactionTimeout.
 func (s *Store) NoteSchedulingLeadership(ctx context.Context, leader bool) error {
 	state := s.schedulingEpochState()
 	if !leader {
@@ -80,6 +90,11 @@ func (s *Store) NoteSchedulingLeadership(ctx context.Context, leader bool) error
 		state.owner = ""
 		state.lossSeq++
 		state.mu.Unlock()
+		ctx, cancel := context.WithTimeout(ctx, schedulingTransactionTimeout)
+		defer cancel()
+		if err := s.rejectKnownRemoteSchedulingLeader(ctx); errors.Is(err, ErrStaleSchedulingGeneration) {
+			return nil
+		}
 		if _, err := s.AdvanceSchedulingGeneration(ctx); err != nil {
 			return err
 		}

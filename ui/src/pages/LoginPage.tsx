@@ -3,9 +3,12 @@ import { Alert, Button, Form, Input, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
+import { productMessageText } from "../apiError";
+import type { SignInOptions } from "../api";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 import ForgotPasswordHint from "../components/ForgotPasswordHint";
 import { BrandMark, useBranding, useDocumentBranding } from "../branding";
+import { Button as ZButton } from "../components/ui/button";
 
 const { Title } = Typography;
 
@@ -35,10 +38,68 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
         <section className="auth-form-panel">
           <CloudServerOutlined style={{ color: "#005bd4", fontSize: 24, marginBottom: 16 }} aria-hidden="true" />
           <Title level={2} className="auth-title">{t("title")}</Title>
-          <LoginForm onLogin={onLogin} />
+          <SignInMethods onLogin={onLogin} />
         </section>
       </div>
     </main>
+  );
+}
+
+/**
+ * The password form and the identity sources the server offers, as
+ * GET /api/v1/auth/sign-in-options says. Until it answers, or if it fails,
+ * the password form alone is shown: the server decides who may use it. A
+ * failed read says so and can be retried, since the entries it would list
+ * may be the only way in for most people.
+ */
+function SignInMethods({ onLogin }: { onLogin: () => void }) {
+  const { t } = useTranslation("auth");
+  const { t: tCommon } = useTranslation("common");
+  const [options, setOptions] = useState<SignInOptions | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [showPassword, setShowPassword] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setFailed(false);
+    api.signInOptions()
+      .then((o) => { if (alive) setOptions(o); })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [attempt]);
+
+  const entries = options?.entries ?? [];
+  // The refusal of this browser's last sign-in through an identity source,
+  // as the server reads it from its cookie; the address bar plays no part.
+  const refusal = options?.refusal;
+  // The server folds the form when only local administrators use a password;
+  // it stays one click away, since they must always be able to sign in.
+  const passwordFolded = options?.password_form === "folded" && !showPassword;
+  return (
+    <>
+      {failed && (
+        <div role="alert" className="mb-3 flex items-center justify-between gap-2 text-body text-fg-danger">
+          <span>{t("signInOptionsFailed")}</span>
+          <ZButton variant="tertiary" size="sm" onClick={() => setAttempt((n) => n + 1)}>{t("retry")}</ZButton>
+        </div>
+      )}
+      {refusal && <p role="alert" className="mb-3 text-body text-fg-danger">{productMessageText(tCommon, refusal)}</p>}
+      {options?.notice && <p role="status" className="mb-3 text-body text-fg-muted">{productMessageText(tCommon, options.notice)}</p>}
+      {passwordFolded ? null : <LoginForm onLogin={onLogin} />}
+      {entries.length > 0 && (
+        <nav aria-label={t("signInWithOthers")} className="mt-4 flex flex-col gap-2">
+          {!passwordFolded && <p className="text-label text-fg-muted text-center">{t("signInWithOthers")}</p>}
+          {entries.map((e) => (
+            <ZButton key={e.source} asChild variant="tertiary" size="lg">
+              <a href={e.url}>{e.label}</a>
+            </ZButton>
+          ))}
+        </nav>
+      )}
+      {passwordFolded && (
+        <ZButton variant="link" size="md" className="mt-3 w-full" onClick={() => setShowPassword(true)}>{t("localAdminSignIn")}</ZButton>
+      )}
+    </>
   );
 }
 

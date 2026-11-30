@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/accounts"
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/holdpass"
@@ -42,6 +45,13 @@ type extensionSet struct {
 	plugins api.PluginAdmin
 	// routes serves the installed plugin packages' routes.
 	routes *api.DynamicExtension
+	// accounts are the identity sources the modules declared and the
+	// sign-in entries they offer (extension_accounts.go).
+	accounts *accounts.Registry
+	// finish is the API's sign-in finisher, set when the router is built
+	// (api.ExtensionDeps.Finish); Host.CompleteSignIn and RefuseSignIn use
+	// it while serving requests.
+	finish api.SignInFinisher
 }
 
 // holdPassFloor is the least time between two passes of the scheduling
@@ -74,7 +84,8 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 			a.proxy.Close()
 		}
 	}()
-	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.store), a.log.With("component", "scheduling_holds"), holdPassFloor)}
+	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.store), a.log.With("component", "scheduling_holds"), holdPassFloor),
+		accounts: accounts.NewRegistry(accountStore{a.store}, cfg.AuthExternalProvision, a.log.With("component", "accounts"))}
 	section := serverconfig.File{Extensions: cfg.Sections}
 	plugins := &pluginsModule{cfg: cfg, st: a.store}
 	for _, m := range append(slices.Clip(cfg.Extensions.Modules), Module(plugins)) {
@@ -115,6 +126,19 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		return err
 	}
 	deps.Extensions.Dynamic = set.routes
+	// An entry is offered only for a declared source.
+	if set.accounts.Declared() {
+		red, err := newSignInRedeemer(a.store, master)
+		if err != nil {
+			return err
+		}
+		for _, o := range set.accounts.Entries() {
+			deps.Extensions.SignIns = append(deps.Extensions.SignIns,
+				api.SignInOption{Source: o.Source, Label: o.Label, Icon: o.Icon, Start: o.Start, Module: o.Module})
+		}
+		deps.Extensions.Accounts = red
+		deps.Extensions.Finish = &set.finish
+	}
 	a.ext = set
 	return nil
 }
@@ -141,3 +165,40 @@ func moduleService(a *App, name string, svc Service) func(context.Context) {
 		}
 	}
 }
+
+// signInRedeemer is the API's view of the sign-in tickets: the store's
+// redemption, and the keys the browser-binding handles and the refusal
+// cookies are made with (from the master key, so every member of a cluster
+// derives the same, each for its own purpose).
+type signInRedeemer struct {
+	st      *store.Store
+	key     []byte
+	refusal []byte
+}
+
+// newSignInRedeemer derives the redeemer's keys from the master key, each
+// under its own purpose: a refusal cookie is never signed with the key the
+// binding handles are made with.
+func newSignInRedeemer(st *store.Store, master string) (signInRedeemer, error) {
+	binding, err := hkdf.Key(sha256.New, []byte(master), nil, "gpuworks sign-in binding", 32)
+	if err != nil {
+		return signInRedeemer{}, err
+	}
+	refusal, err := hkdf.Key(sha256.New, []byte(master), nil, "gpuworks sign-in refusal", 32)
+	if err != nil {
+		return signInRedeemer{}, err
+	}
+	return signInRedeemer{st: st, key: binding, refusal: refusal}, nil
+}
+
+func (r signInRedeemer) RedeemSignInTicket(ticket, source, handle string) (*store.User, error) {
+	return r.st.RedeemSignInTicket(ticket, source, handle)
+}
+
+func (r signInRedeemer) DiscardSignInTicket(ticket string) error {
+	return r.st.DiscardSignInTicket(ticket)
+}
+
+func (r signInRedeemer) BindingKey() []byte { return r.key }
+
+func (r signInRedeemer) RefusalKey() []byte { return r.refusal }
