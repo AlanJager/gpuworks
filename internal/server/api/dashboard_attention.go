@@ -80,9 +80,13 @@ func (a *apiHandlers) attentionOfflineNodes() ([]attentionFound, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The node list reads FreshFleetNodes; the count reads the same, so the
-	// two never disagree about a node written since the snapshot was built.
-	nodes, err := a.d.Store.FreshFleetNodes()
+	// The shared fleet snapshot, not FreshFleetNodes: this is polled by every
+	// open overview and refreshed on every node event, and a rebuild reads
+	// every node. The snapshot is rebuilt on the next read after a change a
+	// node event announces, so the count agrees with the node list (which
+	// rebuilds on every read) except for up to fleetNodesMaxAge after a write
+	// that announces nothing.
+	nodes, err := a.d.Store.FleetNodes()
 	if err != nil {
 		return nil, err
 	}

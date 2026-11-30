@@ -88,6 +88,7 @@ func TestDashboardAndStateFilterReadTheSnapshotStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = f.st.DB().Callback().Query().Remove("test:dashboard_table_reads") })
+	f.st.EnableFleetNodeSnapshot(nil)
 	for _, path := range []string{"/api/v1/dashboard/summary", "/api/v1/dashboard/attention", "/api/v1/deployments?page=1&page_size=50&state=running", "/api/v1/deployments?page=1&page_size=50&sort=-state"} {
 		serve, plainServe := f.handler.dashboardSummary, plain.dashboardSummary
 		switch {
@@ -107,6 +108,25 @@ func TestDashboardAndStateFilterReadTheSnapshotStates(t *testing.T) {
 		if n := tableReads.Load(); n != 0 {
 			t.Fatalf("%s: 3 unchanged requests read every deployment or instance %d times, want 0", path, n)
 		}
+	}
+}
+
+// The overview polls attention every 15 s per open session and refreshes it on
+// every node event, so its offline count reads the fleet snapshot: unchanged
+// requests read the node table no more than once between them.
+func TestDashboardAttentionReadsTheFleetSnapshot(t *testing.T) {
+	f := newListFixture(t, 3)
+	f.handler.d.Lists = deployment.NewLists(f.st, nil, nil)
+	f.handler.slurm = slurmcluster.New()
+	f.st.EnableFleetNodeSnapshot(nil)
+	nodeReads := countWholeNodeReads(t, f.st)
+	f.get(t, f.handler.dashboardAttention, "/api/v1/dashboard/attention")
+	nodeReads.Store(0)
+	for range 5 {
+		f.get(t, f.handler.dashboardAttention, "/api/v1/dashboard/attention")
+	}
+	if n := nodeReads.Load(); n != 0 {
+		t.Fatalf("5 unchanged attention requests read every node %d times, want 0", n)
 	}
 }
 
