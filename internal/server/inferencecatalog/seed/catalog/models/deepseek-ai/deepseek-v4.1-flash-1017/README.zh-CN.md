@@ -24,6 +24,7 @@
 | `fp4-deepinfer-nvidia-blackwell-ep` | B200/B300 × 4 或 8（单机） | 专家并行 = 卡数，注意力数据并行 = 卡数；自动放置时优先整机 8 卡；不需要 RDMA 网卡 |
 | `fp4-deepinfer-nvidia-blackwell-ep-multinode` | B200/B300，每节点 4 或 8 卡，2 节点及以上 | 专家并行跨节点；需要主机 RDMA 参数网络 |
 | `int8-vllm-ascend-a3-tp4-dp4` | A3/910C × 16 逻辑 die | 1017 W8A8，DP4 × TP4，150K 上下文，约 781.5 GB 权重；Engram 表放主机内存 |
+| `w4a8-vllm-ascend-910b-tp8` | 910B（A2）× 8，每卡 64 GiB | 1017 W4A8（Eco-Tech），TP8 + 专家并行，1M 上下文，64 个并发序列，不开投机解码；Engram 表放主机内存 |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | pico-dgx-ds4 v2.0，TP4，1M 上下文，16 个会话槽；投机解码、copy drafts 与 `prediction` 字段；四台接在同一台 RoCE 交换机上（`--topology switch`） |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark（GB10）× 4，每节点 1 卡，**环形组网（无交换机）** | 同一引擎与权重，走 pico 的有线环形组网（`--topology ring`）：无交换机，4 根点对点线缆；不带引擎的两个仅交换机适用的开关（`DSGB10_RING_DIRECT`、`DSGB10_RING_RSBAL`）。已用 pico 自己的环形 fleet 文件做单元测试，**尚未在真机上验证** |
 
@@ -39,6 +40,26 @@ vLLM-Ascend v0.30.0rc2 A3 镜像。模板声明 512 GiB `/dev/shm` 和
 
 2026-10-23，该档在 910C × 16 的原生 Docker 环境通过平台 health、`/v1/models`
 和真实 chat；该结果不外推到 runveil。
+
+## Ascend 910B（A2）的实测
+
+2026-11-29，在一台 8×910B3（64 GiB，全 HCCS）上直接运行引擎（vLLM 0.30.0 + vLLM-Ascend 0.30.0rc2，
+不经容器运行时），权重与 `w4a8-vllm-ascend-910b-tp8` 相同。输入是用平台内置对话数据拼成的真实文本，
+输出长度固定；"对话"一行用内置数据集的原始多轮对话，输出按自然结束。前两行在 256K 上下文下测得，其余在 1M 下测得；
+两种上下文下的短请求数字一致（64 路 4K 为 755 与 741 tok/s）。
+
+| 场景 | 首 token p50 | TPOT p50 | 总输出 tok/s |
+| --- | --- | --- | --- |
+| 8K 输入 / 1K 输出，1 路 | 1.11 s | 25.4 ms | 38 |
+| 4K / 1K，16 路 | 4.21 s | 36.9 ms | 387 |
+| 4K / 1K，64 路 | 17.6 s | 68.4 ms | 741 |
+| 对话，64 路 | 1.67 s | 52.2 ms | 921 |
+| 200K / 1K，1 路 | 34.9 s | 28.1 ms | — |
+| 1,006,693 token 输入，1 路 | 326 s | 39.9 ms | — |
+
+与改动前的参数（32K 上下文、16 个并发序列、`--async-scheduling`）相比：单路解码 37.8 → 39.4 tok/s，
+64 路总输出 387 → 741 tok/s，对话 64 路 364 → 921 tok/s。DSpark（3 个草稿 token）在这份权重上单路慢 15%，
+32 与 64 路持平，所以不开。以上是直接运行引擎的结果，经平台部署后的数字尚未测量。
 
 ## DeepInfer 的部署前提
 
