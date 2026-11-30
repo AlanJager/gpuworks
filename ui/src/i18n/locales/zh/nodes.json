@@ -92,9 +92,21 @@
     "doctorFailed": "诊断失败：{{detail}}",
     "forceDeleted": "管理记录已删除，节点上的 agent 可能仍在运行"
   },
+  "inUse": {
+    "title": "“{{name}}”正被部署使用",
+    "idle": "这 {{count}} 个部署都已停止，也没有实例了。",
+    "running": "有的部署仍在运行或清理，请先停止或删除。",
+    "row": "{{state}} · 实例：{{count}}",
+    "deleteWith": "删除节点及这 {{count}} 个部署",
+    "state": {
+      "active": "运行中",
+      "stopped": "已停止",
+      "deleting": "删除中"
+    }
+  },
   "delete": {
     "confirm": "确认删除该计算节点？",
-    "description": "请先停止该计算节点上的部署实例。",
+    "description": "若有部署在使用该计算节点，会列出是哪些。",
     "uninstallDescription": "普通移除会先通过 SSH 卸载 agent，再删除节点记录。",
     "noSSHDescription": "该节点未保存 SSH 凭据。普通删除需要先配置 SSH 凭据，也可在节点上手动卸载 agent 后勾选“强制移除”删除管理记录。",
     "force": "强制移除：仅删除管理记录",
@@ -911,7 +923,9 @@
     "noEligible": "所选节点都无需或暂时无法升级，原因见下表。",
     "empty": "暂无 Agent 升级批次。",
     "details": "查看升级详情",
-    "history": "最近 Agent 升级",
+    "history": "Agent 升级记录",
+    "historyTitle": "最近的 Agent 升级记录",
+    "selectBatch": "选择升级批次",
     "historyItem": "批次 {{id}} · {{version}}",
     "runTitle": "Agent 升级批次 {{id}}",
     "processed": "已处理 {{processed}} / {{total}} 个节点",

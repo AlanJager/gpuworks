@@ -21,6 +21,11 @@ const (
 	// was asked for, but some of the nodes have instances: remove those first.
 	// Param count is the nodes that do.
 	ErrorSlurmClusterNodesHaveInstances = "SLURM_CLUSTER_NODES_HAVE_INSTANCES"
+	// ErrorSlurmClusterNodesInUse: deleting the cluster with its nodes was
+	// asked for, but deployments name some of the nodes, even stopped ones:
+	// delete them first. Params deployments [{id, name, state, instances}] and count, the
+	// deployments that do.
+	ErrorSlurmClusterNodesInUse = "SLURM_CLUSTER_NODES_IN_USE"
 	// ErrorSlurmClusterSourceTaken: an entry was already made from the cloud
 	// account's cluster. Param cluster.
 	ErrorSlurmClusterSourceTaken = "SLURM_CLUSTER_SOURCE_TAKEN"

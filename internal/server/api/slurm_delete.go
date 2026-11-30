@@ -17,8 +17,9 @@ import (
 // it only brings them back. After the agents were uninstalled
 // (docs/how-to/connect-slurm-nodes.md) the nodes are offline for good, and
 // with_offline_nodes=true deletes the entry together with them, provided none
-// is online and none has instances (SLURM_CLUSTER_NODES_ONLINE,
-// SLURM_CLUSTER_NODES_HAVE_INSTANCES); the entry's DTO says beforehand.
+// is online, none has instances and no deployment names one
+// (SLURM_CLUSTER_NODES_ONLINE, SLURM_CLUSTER_NODES_HAVE_INSTANCES,
+// SLURM_CLUSTER_NODES_IN_USE); the entry's DTO says the first two beforehand.
 func (a *apiHandlers) deleteSlurmCluster(w http.ResponseWriter, r *http.Request) {
 	withNodes := false
 	if values, present := r.URL.Query()["with_offline_nodes"]; present {
@@ -60,9 +61,9 @@ func (a *apiHandlers) deleteSlurmCluster(w http.ResponseWriter, r *http.Request)
 }
 
 // deleteSlurmNodes deletes the nodes of the entry c, answering the request
-// itself and returning false when some cannot go: an agent is online, or a
-// node has instances. Nothing is deleted then. Otherwise the entry is revoked
-// first, then the nodes are deleted.
+// itself and returning false when some cannot go: an agent is online, a node
+// has instances, or a deployment names a node. Nothing is revoked or deleted
+// then. Otherwise the entry is revoked first, then the nodes are deleted.
 func (a *apiHandlers) deleteSlurmNodes(w http.ResponseWriter, c store.SlurmCluster) bool {
 	blockers, err := a.d.Store.SlurmClusterDeleteBlockers(c.ID)
 	if err != nil {
@@ -79,6 +80,27 @@ func (a *apiHandlers) deleteSlurmNodes(w http.ResponseWriter, c store.SlurmClust
 			"some nodes of the cluster have instances: stop their deployments first", map[string]any{"count": b.Instances})
 		return false
 	}
+	nodes, err := a.d.Store.SlurmClusterNodes(c.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return false
+	}
+	ids := make([]uint, len(nodes))
+	for i, n := range nodes {
+		ids[i] = n.ID
+	}
+	// A node a deployment names is not deleted (GWKS-558): say which
+	// deployments before the entry is revoked or any node goes.
+	refs, err := a.d.Store.NodeDeploymentReferences(ids...)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return false
+	}
+	if len(refs) > 0 {
+		writeProductError(w, http.StatusConflict, messages.ErrorSlurmClusterNodesInUse,
+			"deployments name nodes of the cluster: delete them first", deploymentReferenceList(refs))
+		return false
+	}
 	// Revoke before anything is deleted: a node deleted while the token still
 	// works is enrolled again by the next health check run, and the entry
 	// then has nodes it cannot be deleted with. The entry stays revoked if a
@@ -91,13 +113,14 @@ func (a *apiHandlers) deleteSlurmNodes(w http.ResponseWriter, c store.SlurmClust
 		}
 		return false
 	}
-	nodes, err := a.d.Store.SlurmClusterNodes(c.ID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return false
-	}
 	for _, n := range nodes {
 		if err := a.d.Store.DeleteNode(n.UUID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			// A deployment that named the node since the check above.
+			var refused *store.NodeReferenceError
+			if errors.As(err, &refused) {
+				writeNodeInUse(w, refused, false)
+				return false
+			}
 			a.writeNodeDeleteError(w, err)
 			return false
 		}

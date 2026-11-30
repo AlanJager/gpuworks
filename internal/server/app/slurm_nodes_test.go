@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"testing"
 	"time"
@@ -153,5 +154,41 @@ func TestSweepRemovesTheLastNodeOfACloudEntryTheCloudNoLongerHas(t *testing.T) {
 	}
 	if counts[cloudEntry.ID] != 0 {
 		t.Fatalf("the cloud entry still lists %d GPU nodes", counts[cloudEntry.ID])
+	}
+}
+
+// The sweep's store keeps a node deployments name with the sweep's own
+// refusal, naming them; any other node goes as before.
+func TestSlurmSweepStoreKeepsANodeADeploymentNames(t *testing.T) {
+	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	c, err := st.CreateSlurmCluster(store.SlurmCluster{Name: "hpc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, _, err := st.EnrollSlurmNode(c.Token, "demo", "named")
+	if err != nil {
+		t.Fatal(err)
+	}
+	free, _, err := st.EnrollSlurmNode(c.Token, "demo", "free")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: named.ID, State: store.DeployStopped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept *slurmsweep.KeptError
+	if err := (slurmSweepStore{st}).DeleteNode(named.UUID); !errors.As(err, &kept) || len(kept.Deployments) != 1 || kept.Deployments[0] != fmt.Sprintf("pinned (#%d)", dep.ID) {
+		t.Fatalf("err = %v, want the deployment named", err)
+	}
+	if _, err := st.NodeByUUID(named.UUID); err != nil {
+		t.Fatalf("the named node went: %v", err)
+	}
+	if err := (slurmSweepStore{st}).DeleteNode(free.UUID); err != nil {
+		t.Fatalf("free node: %v", err)
 	}
 }

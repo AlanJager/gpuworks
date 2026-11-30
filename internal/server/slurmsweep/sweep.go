@@ -4,6 +4,7 @@ package slurmsweep
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 )
@@ -43,9 +44,17 @@ type Store interface {
 	OfflineCloudNodes(cutoff time.Time) ([]Node, error)
 	// HasInstances: instances still belong to the node.
 	HasInstances(nodeID uint) (bool, error)
-	// DeleteNode removes the node, and takes it off its entry's list.
+	// DeleteNode removes the node, and takes it off its entry's list. A node
+	// deployments name is kept with a *KeptError.
 	DeleteNode(uuid string) error
 }
+
+// KeptError is a node deletion refused because deployments name the node:
+// what becomes of them is the operator's to decide, so the sweep leaves the
+// node. Deployments are their names, for the log.
+type KeptError struct{ Deployments []string }
+
+func (e *KeptError) Error() string { return "deployments name the node" }
 
 // Cloud lists the compute nodes the cloud has in the cluster an entry was
 // made from. An error means the list is not known whole; then none of the
@@ -62,13 +71,16 @@ type Sweeper struct {
 	cloud   Cloud // nil asks no cloud
 	kick    func(nodeUUID string)
 	strikes map[string]bool
+	// kept holds the gone nodes deployments keep, so that each is logged
+	// once while it stays so.
+	kept map[string]bool
 }
 
 // New is a Sweeper that asks cloud about the nodes of entries made from a
 // cloud cluster (nil asks none) and disconnects a removed node's agent with
 // kick.
 func New(log *slog.Logger, st Store, cloud Cloud, kick func(nodeUUID string)) *Sweeper {
-	return &Sweeper{log: log, store: st, cloud: cloud, kick: kick, strikes: map[string]bool{}}
+	return &Sweeper{log: log, store: st, cloud: cloud, kick: kick, strikes: map[string]bool{}, kept: map[string]bool{}}
 }
 
 // Sweep removes the nodes that have been offline since before cutoff, are no
@@ -89,6 +101,11 @@ func (s *Sweeper) Sweep(ctx context.Context, cutoff time.Time) {
 				delete(s.strikes, uuid)
 			}
 		}
+		for uuid := range s.kept {
+			if !found[uuid] {
+				delete(s.kept, uuid)
+			}
+		}
 	}()
 	for _, node := range nodes {
 		if has, err := s.store.HasInstances(node.ID); err != nil || has {
@@ -101,7 +118,16 @@ func (s *Sweeper) Sweep(ctx context.Context, cutoff time.Time) {
 		}
 		delete(s.strikes, node.UUID)
 		if err := s.store.DeleteNode(node.UUID); err != nil {
-			s.log.Warn("removing a node that left its Slurm cluster failed", "node", node.UUID, "err", err)
+			var kept *KeptError
+			switch {
+			case errors.As(err, &kept):
+				if !s.kept[node.UUID] {
+					s.kept[node.UUID] = true
+					s.log.Info("kept a node that left its Slurm cluster: deployments name it", "node", node.UUID, "slurm_node", node.SlurmNode, "deployments", kept.Deployments)
+				}
+			default:
+				s.log.Warn("removing a node that left its Slurm cluster failed", "node", node.UUID, "err", err)
+			}
 			continue
 		}
 		s.kick(node.UUID)

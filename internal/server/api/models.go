@@ -5,14 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 
 	"github.com/go-chi/chi/v5"
 
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
@@ -93,6 +91,20 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 	if !validateName(w, req.Name) {
 		return
 	}
+	// Registering is creating: a model already registered under the same
+	// identity is named back, not written over (GWKS-559). With a revision
+	// asked for, the identity is known before any remote metadata read, so
+	// the refusal does not wait for one; without, the revision the site pins
+	// decides it, and RegisterModel below is the authoritative check.
+	if req.Revision != "" {
+		if existing, err := a.d.Store.FindModelArtifact(req.SourceID, req.Source, req.Revision, ""); err == nil {
+			writeModelAlreadyRegistered(w, existing)
+			return
+		} else if !errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	entity := &store.Model{
 		Source: req.Source, SourceID: req.SourceID, Revision: req.Revision,
 		Name: req.Name, Arch: req.Arch,
@@ -131,7 +143,12 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	initRegisteredModelContract(entity)
-	m, err := a.d.Store.UpsertModel(entity)
+	m, err := a.d.Store.RegisterModel(entity)
+	var registered *store.ModelRegisteredError
+	if errors.As(err, &registered) {
+		writeModelAlreadyRegistered(w, registered.Model)
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -141,24 +158,23 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, out)
 }
 
+// writeModelAlreadyRegistered refuses a registration of an identity a model
+// already holds, naming that model so the caller can open it.
+func writeModelAlreadyRegistered(w http.ResponseWriter, existing *store.Model) {
+	writeProductError(w, http.StatusConflict, ErrorModelAlreadyRegistered,
+		"this model is already registered; open the existing model instead",
+		map[string]any{"id": existing.ID, "name": existing.Name})
+}
+
 func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	if id == 0 {
 		writeProductError(w, http.StatusBadRequest, ErrorModelIDInvalid, "invalid model id", nil)
 		return
 	}
-	withIdle := false
-	if values, present := r.URL.Query()["delete_stopped_deployments"]; present {
-		var err error
-		if len(values) != 1 {
-			withIdle, err = false, strconv.ErrSyntax
-		} else {
-			withIdle, err = strconv.ParseBool(values[0])
-		}
-		if err != nil {
-			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "delete_stopped_deployments must be a boolean", map[string]any{"field": "delete_stopped_deployments", "detail": "boolean"})
-			return
-		}
+	withIdle, ok := singleBoolQuery(w, r, "delete_stopped_deployments")
+	if !ok {
+		return
 	}
 	deleted, err := a.d.Store.DeleteModel(id, withIdle)
 	if err != nil {
@@ -175,27 +191,14 @@ func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	// The deployments deleted with the model go the way a force delete's do:
-	// they ran nothing, so only their managed directories are left (ADR 0077).
-	if releaser, ok := a.d.NodeSync.(interface{ ReleaseDeploymentDirs(uint) int }); ok {
-		for _, dep := range deleted {
-			if deploy.SnapshotDeclaresManagedDirs(dep.CatalogSelectionSnapshot) {
-				releaser.ReleaseDeploymentDirs(dep.ID)
-			}
-		}
-	}
+	a.releaseDeletedDeploymentDirs(deleted)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // modelInUseParams says which deployments keep a model, and whether they can
-// all go with it (every one stopped and running nothing): the console lists
-// them and offers the deletion of both only then.
+// all go with it (every one stopped and running nothing).
 func modelInUseParams(refused *store.ModelReferenceError) map[string]any {
-	deployments := make([]map[string]any, len(refused.Deployments))
-	for i, ref := range refused.Deployments {
-		deployments[i] = map[string]any{"id": ref.ID, "name": ref.Name, "state": string(ref.State), "instances": ref.Instances}
-	}
-	return map[string]any{"deployments": deployments, "count": len(deployments), "deletable_with_deployments": refused.AllIdle()}
+	return deploymentReferenceParams(refused.Deployments, refused.AllIdle())
 }
 
 // updateModelInferenceConfig stores the model's editable operation contract

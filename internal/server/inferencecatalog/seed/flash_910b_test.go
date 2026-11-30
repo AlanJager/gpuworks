@@ -126,6 +126,45 @@ func TestFlash910BProfilesPlaceAndLaunchTheirOwnShape(t *testing.T) {
 	}
 }
 
+// The Chiro profile matches the 910B family and requires eight cards on one
+// node with at least 64 GiB per card.
+func TestChiro910BProfileMatchesFamilyAndPlacement(t *testing.T) {
+	_, spec := catalogSpec(t, "chiro2001/deepseek-v4.1-flash-1017-w4a8-ascend",
+		"w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1")
+	predicate := chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name}
+	for name, want := range map[string]bool{
+		"Ascend 910B": true, "Ascend 910B1": true, "Ascend 910B2": true,
+		"Ascend 910B2C": true, "Ascend 910B3": true, "Ascend 910B4": true,
+		"Ascend 910B4-1": true, "ascend 910b4": true,
+		"Ascend 910A": false, "Ascend 910C": false, "Ascend 310P": false,
+	} {
+		if got := chipmatch.Evaluate(chipmatch.GPU{Vendor: "ascend", Name: name}, predicate).Matched; got != want {
+			t.Errorf("card %q matched=%t, want %t", name, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		count, nodes int
+		memory       float64
+		accepted     bool
+	}{
+		{count: 8, nodes: 1, memory: 64, accepted: true},
+		{count: 8, nodes: 1, memory: 32},
+		{count: 4, nodes: 1, memory: 64},
+		{count: 8, nodes: 2, memory: 64},
+	} {
+		got, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{
+			Count: tc.count, NNodes: tc.nodes, Vendor: "ascend", MinMemoryGiB: tc.memory,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.Reason == "") != tc.accepted {
+			t.Errorf("%d devices on %d nodes with %.0f GiB each: reason=%q, want accepted=%t",
+				tc.count, tc.nodes, tc.memory, got.Reason, tc.accepted)
+		}
+	}
+}
+
 // The eight-card W4A8 profile takes exactly eight A2 cards of 32 GiB or more, launches
 // them as TP8 with a published recipe's switches, and carries the four values
 // the 2026-11-23 measurement changed: 16 sequences, 8192 batched tokens,

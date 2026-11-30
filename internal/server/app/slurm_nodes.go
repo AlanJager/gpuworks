@@ -35,6 +35,16 @@ func (s slurmSweepStore) OfflineCloudNodes(cutoff time.Time) ([]slurmsweep.Node,
 	return out, err
 }
 
+// DeleteNode deletes a node no deployment uses; one that deployments name is
+// kept with the sweep's *slurmsweep.KeptError naming them.
+func (s slurmSweepStore) DeleteNode(uuid string) error {
+	err := s.Store.DeleteNode(uuid)
+	if names, ok := keptByDeployments(err); ok {
+		return &slurmsweep.KeptError{Deployments: names}
+	}
+	return err
+}
+
 // slurmSweepListingAge is how old the account's listing of its clusters may
 // be when the sweep finds a cluster's region in it: regions do not move.
 const slurmSweepListingAge = time.Hour

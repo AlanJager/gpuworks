@@ -290,6 +290,20 @@ test("empty selection cannot open a preview and history remains available withou
   assert.ok(await screen.findByText(k.empty));
 });
 
+test("the Chinese Agent upgrade history button opens the records without starting an upgrade", async () => {
+  const { i18n: zh } = await createI18n(["nodes"], "zh");
+  const state = backend([run()]);
+  render(<I18nextProvider i18n={zh}><AgentUpgradeManager isAdmin selectedNodeUUIDs={[]} /></I18nextProvider>);
+
+  await userEvent.setup().click(screen.getByRole("button", { name: "Agent 升级记录" }));
+  const dialog = await screen.findByRole("dialog", { name: "最近的 Agent 升级记录" });
+  const batchPicker = await within(dialog).findByRole("combobox");
+  assert.equal(batchPicker.getAttribute("aria-label"), "选择升级批次");
+  assert.equal(batchPicker.textContent, "选择升级批次");
+  assert.equal(state.previews.length, 0);
+  assert.equal(state.created.length, 0);
+});
+
 test("refresh keeps the reviewed selection even when the list selection changes", async () => {
   const state = backend(); const user = userEvent.setup();
   const selected = ["node-0", "node-7"];
