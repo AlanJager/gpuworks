@@ -24,10 +24,12 @@ func signInTicketsDB(t *testing.T) *gorm.DB {
 	if err := migrateDB(db, []migration{migrationByName(t, "user_identities_and_disabled")}); err != nil {
 		t.Fatal(err)
 	}
-	if db.Migrator().HasIndex(&UserIdentity{}, "idx_user_identities_source") {
-		// Migration 252 runs AutoMigrate on today's entity; drop the index
-		// so the table has the shape 252 first gave it.
-		if err := db.Migrator().DropIndex(&UserIdentity{}, "idx_user_identities_source"); err != nil {
+	if db.Migrator().HasIndex(&UserIdentity{}, tenantIdentitySourceIndex) {
+		// Migration 252 runs AutoMigrate on today's entity; drop the
+		// per-source index so the table has the shape 252 first gave it.
+		// Migrations 252 and 253 build today's index, the one migration 254
+		// later gives every database (ADR 0089).
+		if err := db.Migrator().DropIndex(&UserIdentity{}, tenantIdentitySourceIndex); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -55,8 +57,8 @@ func TestSignInTicketsMigrationAddsTheTableAndIndex(t *testing.T) {
 	if db.Migrator().HasColumn("sign_in_tickets", "created_at") {
 		t.Fatal("sign_in_tickets.created_at exists")
 	}
-	if !db.Migrator().HasIndex(&UserIdentity{}, "idx_user_identities_source") {
-		t.Fatal("idx_user_identities_source is missing")
+	if !db.Migrator().HasIndex(&UserIdentity{}, tenantIdentitySourceIndex) {
+		t.Fatalf("%s is missing", tenantIdentitySourceIndex)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)
@@ -83,8 +85,8 @@ func TestSignInTicketsMigrationRollsBackItsStepAndMarker(t *testing.T) {
 	if db.Migrator().HasTable("sign_in_tickets") {
 		t.Fatal("sign_in_tickets survived the rollback")
 	}
-	if db.Migrator().HasIndex(&UserIdentity{}, "idx_user_identities_source") {
-		t.Fatal("idx_user_identities_source survived the rollback")
+	if db.Migrator().HasIndex(&UserIdentity{}, tenantIdentitySourceIndex) {
+		t.Fatalf("%s survived the rollback", tenantIdentitySourceIndex)
 	}
 	var markers int64
 	if err := db.Model(&SchemaMigration{}).Where("version = ?", m.Version).Count(&markers).Error; err != nil || markers != 0 {

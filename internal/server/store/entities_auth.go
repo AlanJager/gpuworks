@@ -4,10 +4,13 @@ import "time"
 
 // User is a platform account. A single admin is bootstrapped at startup.
 type User struct {
-	ID           uint   `gorm:"primaryKey"`
-	Username     string `gorm:"uniqueIndex;size:64"`
-	PasswordHash string `gorm:"size:256"` // argon2id
-	Role         string `gorm:"size:16"`  // admin | user
+	ID uint `gorm:"primaryKey"`
+	// TenantID is the tenant the account belongs to (ADR 0089); the username
+	// is unique within it.
+	TenantID     TenantID `gorm:"not null;default:1;uniqueIndex:idx_users_tenant_username,priority:1"`
+	Username     string   `gorm:"size:64;uniqueIndex:idx_users_tenant_username,priority:2"`
+	PasswordHash string   `gorm:"size:256"` // argon2id
+	Role         string   `gorm:"size:16"`  // admin | user
 	// LocalAdmin marks the break-glass floor of the plugin host (ADR 0071,
 	// decision 11). It counts only while Role is admin and the request comes
 	// from a login session (auth.Claims.LocalAdmin): a demoted user loses it
@@ -26,18 +29,23 @@ type User struct {
 }
 
 // UserIdentity links a user to an identity in an outside identity source
-// (ADR 0085): one row per (source, subject). Subject is the identity source's
-// own immutable id, never a username or an email. The source is named by the
-// extension (a plugin package or a compiled module) that owns it.
+// (ADR 0085): one row per (tenant, source, subject) (ADR 0089). Subject is the
+// identity source's own immutable id, never a username or an email. The
+// source is named by the extension (a plugin package or a compiled module)
+// that owns it.
 type UserIdentity struct {
 	ID     uint `gorm:"primaryKey"`
 	UserID uint `gorm:"index;not null"`
+	// TenantID is the tenant of the linked account (ADR 0089), the same as
+	// the user's, so a lookup by (source, subject) never leaves the tenant.
+	// idx_user_identities_tenant_source orders one source's links by id (the
+	// rowid every SQLite index carries), for the connector's paged reads
+	// (TenantStore.AccountsBySource).
+	TenantID TenantID `gorm:"not null;default:1;uniqueIndex:idx_user_identities_tenant_source_subject,priority:1;index:idx_user_identities_tenant_source,priority:1"`
 	// Source is the extension's source name, [a-z][a-z0-9_]{1,31}.
-	// idx_user_identities_source orders one source's links by id, for the
-	// connector's paged reads (Store.AccountsBySource).
-	Source string `gorm:"size:32;not null;uniqueIndex:idx_user_identities_source_subject,priority:1;index:idx_user_identities_source"`
+	Source string `gorm:"size:32;not null;uniqueIndex:idx_user_identities_tenant_source_subject,priority:2;index:idx_user_identities_tenant_source,priority:2"`
 	// Subject is the identity source's id for this user.
-	Subject string `gorm:"size:256;not null;uniqueIndex:idx_user_identities_source_subject,priority:2"`
+	Subject string `gorm:"size:256;not null;uniqueIndex:idx_user_identities_tenant_source_subject,priority:3"`
 	// CreatedAt is when the link was made; LastSignInAt the last sign-in
 	// through it (empty before the first).
 	CreatedAt    time.Time

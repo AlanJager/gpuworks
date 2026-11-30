@@ -213,7 +213,7 @@ func (s *Store) RevokeLinkedAccountSessions(source, subject string) (*User, int,
 
 // AccountsBySource pages through the accounts linked through source, in link
 // order: the links whose id is above after, at most limit of them (a range
-// read on idx_user_identities_source, then the accounts by id). next is the
+// read on idx_user_identities_tenant_source, then the accounts by id). next is the
 // last link id read, the after of the next page; 0 when there is no more.
 func (s *Store) AccountsBySource(source string, after uint, limit int) (accounts []SourceAccount, next uint, err error) {
 	if !identitySourcePattern.MatchString(source) || limit <= 0 {
