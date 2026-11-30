@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // A controller that loses the database leadership to another member records
@@ -72,9 +74,25 @@ func TestControllerLeadershipLossToAnotherMemberReturnsOnRealVoters(t *testing.T
 		t.Fatal(err)
 	}
 
-	if err := f.databases[leader].Transfer(ctx, f.databases[other].ID); err != nil {
-		t.Fatalf("hand the leadership to member %d: %v", other, err)
+	// handTo has member to take the leadership, as the product hands it over,
+	// asking again until it leads: on a loaded machine a single transfer can
+	// fail while a member catches up. Every member then names it.
+	handTo := func(to int) {
+		t.Helper()
+		removalWait(t, ctx, "the handover", func() bool {
+			return store.TakeDatabaseLeadership(ctx, f.databases[to]) == nil
+		})
+		removalWait(t, ctx, "every member naming the new leader", func() bool {
+			for _, db := range f.databases {
+				l, err := db.Leader(ctx)
+				if err != nil || l.ID != f.databases[to].ID {
+					return false
+				}
+			}
+			return true
+		})
 	}
+	handTo(other)
 	select {
 	case err := <-losses:
 		if err != nil {
@@ -87,9 +105,7 @@ func TestControllerLeadershipLossToAnotherMemberReturnsOnRealVoters(t *testing.T
 		t.Fatal("after the loss the former leader may still schedule")
 	}
 
-	if err := f.databases[other].Transfer(ctx, f.databases[leader].ID); err != nil {
-		t.Fatalf("hand the leadership back: %v", err)
-	}
+	handTo(leader)
 	wait("the controller starting again on the regained leader", starts, 10*time.Second)
 	got, err := st.SchedulingGeneration(ctx)
 	if err != nil {
