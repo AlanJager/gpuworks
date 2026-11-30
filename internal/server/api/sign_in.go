@@ -124,12 +124,16 @@ func (a *apiHandlers) signInOptions(w http.ResponseWriter, r *http.Request) {
 	// Only local administrators use a password, and everyone else has a
 	// source to sign in through: the form folds behind their link.
 	// With no source available, the form stays open for them, and the page
-	// says why nobody else has a way in.
+	// says why nobody else has a way in: waiting helps when sources are
+	// offered and withdrawn for now, not when none is offered at all.
 	if local == auth.LocalPasswordLocalAdmin && len(out.Entries) > 0 {
 		out.PasswordForm = passwordFormFolded
-	} else if local == auth.LocalPasswordLocalAdmin {
+	} else if local == auth.LocalPasswordLocalAdmin && len(a.d.Extensions.SignIns) > 0 {
 		out.Notice = &dto.ProductMessage{Code: messages.ErrorIdentitySourcesUnavailable,
 			Message: "only local administrators can sign in with a password, and no identity source can sign anyone in now"}
+	} else if local == auth.LocalPasswordLocalAdmin {
+		out.Notice = &dto.ProductMessage{Code: messages.ErrorIdentitySourcesNotConfigured,
+			Message: "only local administrators can sign in with a password, and this server offers no identity source"}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
@@ -145,11 +149,13 @@ func (a *apiHandlers) signInStart(w http.ResponseWriter, r *http.Request) {
 		// A top-level navigation from the sign-in page: the refusal goes to
 		// the page, like every other refusal, never anywhere else. A source
 		// nobody offers is not named back; one whose feature is withdrawn is.
+		// Only a known source's failure counts as a failed sign-in, so
+		// requests for made-up sources cannot inflate the count.
 		var params map[string]any
 		if a.signInSourceKnown(source) {
 			params = map[string]any{"source": source}
+			a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		}
-		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		a.refuseSignIn(w, r, messages.ErrorIdentitySourceUnavailable, params)
 		return
 	}

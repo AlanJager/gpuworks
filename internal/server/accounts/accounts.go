@@ -182,26 +182,31 @@ func validProfile(p Profile) error {
 	if utf8.RuneCountInString(p.DisplayName) > 128 || utf8.RuneCountInString(p.Email) > 254 {
 		return messages.NewProductError(messages.ErrorExternalIdentityInvalid, "the profile's display name or email is too long", nil)
 	}
-	for _, v := range []string{p.Username, p.DisplayName, p.Email} {
-		if !plainText(v) {
-			return messages.NewProductError(messages.ErrorExternalIdentityInvalid,
-				"a profile's username, display name and email must be valid text without control or invisible characters", nil)
-		}
+	if !plainText(p.Username, true) {
+		return messages.NewProductError(messages.ErrorExternalIdentityInvalid,
+			"a profile's username must be valid text without control or invisible characters", nil)
+	}
+	if !plainText(p.DisplayName, false) || !plainText(p.Email, false) {
+		return messages.NewProductError(messages.ErrorExternalIdentityInvalid,
+			"a profile's display name and email must be valid text without control characters", nil)
 	}
 	return nil
 }
 
-// plainText applies the character rules every account name the console
-// creates follows (deployment.TextFieldError: valid UTF-8, no control
-// characters) and refuses invisible format characters too (zero-width
+// plainText applies the character rules of every text field the console
+// accepts (deployment.TextFieldError: valid UTF-8, no control characters).
+// For a username it refuses invisible format characters too (zero-width
 // spaces and joiners, direction marks), so a connector cannot create an
-// account whose name looks like another's in the user list.
-func plainText(v string) bool {
+// account whose name looks like another's in the user list. A display name
+// keeps them: they are how combined emoji and some scripts (a Persian
+// name's zero-width non-joiner) are written, and refusing them would keep
+// those people from ever signing in.
+func plainText(v string, username bool) bool {
 	if !utf8.ValidString(v) {
 		return false
 	}
 	for _, r := range v {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		if unicode.IsControl(r) || (username && unicode.Is(unicode.Cf, r)) {
 			return false
 		}
 	}
@@ -264,8 +269,12 @@ func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (str
 		} else if raced(err) {
 			// A sign-in of the same person that arrived at the same time
 			// created the link first: sign in to the account it made.
-			if again, againLink, againErr := a.r.st.LinkedAccount(source, subject); againErr == nil {
+			// A read that fails is that failure, not the collision.
+			switch again, againLink, againErr := a.r.st.LinkedAccount(source, subject); {
+			case againErr == nil:
 				u, link, err = again, againLink, nil
+			case !errors.Is(againErr, ErrNotLinked):
+				err = againErr
 			}
 		}
 	}

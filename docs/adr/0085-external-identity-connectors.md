@@ -64,7 +64,7 @@
 
 9. **编译模块的 `public` 路由。** `api.RouteAccess` 增加 `AccessPublic`：不认证，按客户端地址限流（规则同插件路由的 `public`）；它的处理链从不读取也从不续期会话，处理函数拿不到调用者的身份，路由仍须指明功能或标为社区路由。整台服务端被限制时公开路由怎样分类由 [ADR 0088](0088-extension-public-routes-under-a-platform-limit.md) 决定：按方法分读与写，只有标为 `RouteSpec.SignIn` 的路由照常可用。连接器的起始路由与身份源回调的路由都标为 `SignIn`，登录入口的起始路由必须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查）。核心的三条登录路由（`sign-in-options`、`sign-in/start`、`complete`）也按客户端地址限流；兑换先在只读连接上查票据，查不到不占用唯一的写连接。
 
-10. **码。** `IDENTITY_TICKET_INVALID`（票据不存在、过期、已使用、来源不符，或与浏览器绑定不对应）、`IDENTITY_PROTECTED_USER`（连接器试图停用、恢复、改名或踢下线管理员）、`IDENTITY_NOT_PROVISIONED`、`IDENTITY_USERNAME_TAKEN{username}`、`IDENTITY_SOURCE_CONFLICT{source}`（来源名已被别的包或模块拥有）、`IDENTITY_SOURCE_UNAVAILABLE{source}`（这个来源现在不能登录：没有扩展经它提供登录、所属功能被锁定或隐藏，或密码式校验时身份源不可达）、`IDENTITY_SIGN_IN_FAILED{source, label}`（身份源没有确认这次登录：拒绝了，或带回的结果校验不过）、`USER_DISABLED`、`LOCAL_PASSWORD_DISABLED`、`ACCOUNTS_PAGE_LIMIT_INVALID{limit, max}`（分页读账号时 `limit` 不在 1 到 500 之间）、`IDENTITY_SOURCES_UNAVAILABLE`（只有本地管理员用密码登录，而现在没有可用的身份源：登录页的说明，不是拒绝）。
+10. **码。** `IDENTITY_TICKET_INVALID`（票据不存在、过期、已使用、来源不符，或与浏览器绑定不对应）、`IDENTITY_PROTECTED_USER`（连接器试图停用、恢复、改名或踢下线管理员）、`IDENTITY_NOT_PROVISIONED`、`IDENTITY_USERNAME_TAKEN{username}`、`IDENTITY_SOURCE_CONFLICT{source}`（来源名已被别的包或模块拥有）、`IDENTITY_SOURCE_UNAVAILABLE{source}`（这个来源现在不能登录：没有扩展经它提供登录、所属功能被锁定或隐藏，或密码式校验时身份源不可达）、`IDENTITY_SIGN_IN_FAILED{source, label}`（身份源没有确认这次登录：拒绝了，或带回的结果校验不过）、`USER_DISABLED`、`LOCAL_PASSWORD_DISABLED`、`ACCOUNTS_PAGE_LIMIT_INVALID{limit, max}`（分页读账号时 `limit` 不在 1 到 500 之间）、`IDENTITY_SOURCES_UNAVAILABLE`（只有本地管理员用密码登录，而身份源现在不可用）与 `IDENTITY_SOURCES_NOT_CONFIGURED`（只有本地管理员用密码登录，而根本没有身份源）：两者都是登录页的说明，不是拒绝。
 
 ## 扩展等级
 

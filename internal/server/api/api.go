@@ -3,6 +3,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -13,6 +14,11 @@ import (
 
 // Router builds the top-level HTTP handler.
 func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
+	return routerAt(d, time.Now, policies...)
+}
+
+// routerAt is Router whose public route limits read the time from now.
+func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http.Handler {
 	policy := auth.SessionPolicy{}.Normalized()
 	if len(policies) > 0 {
 		policy = policies[0].Normalized()
@@ -21,7 +27,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 	// One limiter for every route anyone may call (the core's sign-in
 	// routes and the extensions' AccessPublic routes), made before any
 	// request: a handler never creates it.
-	a.publicLimits = newPublicLimiter(publicLimiterCapacity)
+	a.publicLimits, a.publicNow = newPublicLimiter(publicLimiterCapacity), now
 	a.slurm = slurmcluster.New()
 
 	r := chi.NewRouter()

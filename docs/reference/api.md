@@ -186,7 +186,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `entries[].icon` | 连接器给出的图标名，原样返回；这是预留字段，控制台目前不显示它 |
 | `entries[].url` | 按钮链接，即 server 的登录起点 |
 | `refusal` | 这个浏览器上一次经连接器登录被拒的原因，是一条产品消息 `{code, params, message}`（同评估接口的产品消息：`message` 是英文兜底文字，`SERVICE_UNAVAILABLE` 时为空，界面按 `code` 与 `params` 显示本地化文字）；没有时不出现。来自拒绝 Cookie（见下文），码只会是下表之一 |
-| `notice` | `local_password` 为 `local_admin` 而现在没有可用的连接器时为 `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}`：除本地管理员外没人能登录，登录页说明原因；其他时候不出现 |
+| `notice` | `local_password` 为 `local_admin` 而现在没有可用的连接器时，登录页说明除本地管理员外没人能登录的原因：连接器提供了入口但现在不可用（功能被锁定或隐藏）时为 `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}`，根本没有连接器提供入口时为 `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}`；其他时候不出现 |
 
 所属功能被锁定或隐藏的连接器不出现在 `entries` 里。登录页只按这份答复渲染：放不放、折不折密码表单，显示什么拒绝，都由 server 决定；地址栏里的参数不起作用。
 

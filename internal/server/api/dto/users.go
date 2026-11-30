@@ -48,9 +48,11 @@ type SignInOptions struct {
 	// identity source, for the sign-in page to show, from its one-time
 	// cookie (ADR 0085 decision 6); absent when there is none.
 	Refusal *ProductMessage `json:"refusal,omitempty"`
-	// Notice says why the page offers no way in to most people:
-	// IDENTITY_SOURCES_UNAVAILABLE when only local administrators use a
-	// password and no identity source is available now; absent otherwise.
+	// Notice says why the page offers most people no way in, when only
+	// local administrators use a password and no identity source can sign
+	// anyone in: IDENTITY_SOURCES_UNAVAILABLE when sources are
+	// offered but withdrawn for now, IDENTITY_SOURCES_NOT_CONFIGURED when
+	// none is offered at all; absent otherwise.
 	Notice *ProductMessage `json:"notice,omitempty"`
 }
 

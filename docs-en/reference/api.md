@@ -185,7 +185,7 @@ An identity connector is an extension module that integrates the site's identity
 | `entries[].icon` | The icon name the connector gave, returned as is; the field is reserved, and the console does not show it today |
 | `entries[].url` | The button's link: the server's sign-in start |
 | `refusal` | Why this browser's last sign-in through a connector was refused: a product message `{code, params, message}` (like the evaluation endpoints' product messages: `message` is the English fallback, empty for `SERVICE_UNAVAILABLE`, and the console shows localized text from `code` and `params`); absent when there is none. It comes from the refusal cookie (see below), and its code is always one in the table below |
-| `notice` | `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}` when `local_password` is `local_admin` and no connector is available now: nobody but the local administrators can sign in, and the sign-in page says why; absent otherwise |
+| `notice` | When `local_password` is `local_admin` and no connector is available now, why nobody but the local administrators can sign in, for the sign-in page to say: `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}` when connectors offer entries that are not available now (their feature is locked or hidden), `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}` when no connector offers one at all; absent otherwise |
 
 A connector whose feature is locked or hidden is not listed in `entries`. The sign-in page renders only this answer: whether the password form is shown or folded, and what refusal is shown, are the server's to decide; parameters in the address bar have no effect.
 
@@ -2551,7 +2551,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 <!-- translation-source-sha256: f868194ef6ff2a8ff6ba8e327e5551ba8ee183645c769957e7a4bfe0290bb8d7 ## Auth -->
 <!-- translation-source-sha256: dfc4613cc2a88f811c4b1d0c1db326b19ef7263ba6659098e9fa8812b0b44a23 ### Login Request and Response -->
-<!-- translation-source-sha256: a32d77d234a0c23d8705f7de590d09ec5aa5a52784aa919f3ce4cfb86527fac9 ### Signing In Through an Identity Connector -->
+<!-- translation-source-sha256: ed97391f78d6fbecbfcbaac5ad97ff9f27da80ae87b6013e00aaa6d49ec3f156 ### Signing In Through an Identity Connector -->
 <!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
 <!-- translation-source-sha256: 0567ae0b4b828c1e3b362f672b58365c8847feb841dd46ff763a72b9cd395ffe ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->

@@ -165,8 +165,8 @@ func TestAConnectorSignsInWhileThePlatformIsLimited(t *testing.T) {
 		b.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
 			if strings.HasSuffix(req.URL.Path, "/x/fakeid/start") {
 				q := req.URL.Query()
-				q.Set("subject", "corp:"+string(c.access))
-				q.Set("username", "user-"+string(c.access))
+				q.Set("subject", "corp:"+c.access.String())
+				q.Set("username", "user-"+c.access.String())
 				req.URL.RawQuery = q.Encode()
 			}
 			if req.URL.Path == "/" || req.URL.Path == "/login" {

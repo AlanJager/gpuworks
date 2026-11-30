@@ -45,6 +45,11 @@ const (
 	// source can sign anyone else in now. The sign-in page shows it as a
 	// notice, not a refusal.
 	ErrorIdentitySourcesUnavailable = "IDENTITY_SOURCES_UNAVAILABLE"
+	// ErrorIdentitySourcesNotConfigured: only local administrators sign in
+	// with a password, and no extension of this server offers a sign-in
+	// through an identity source at all, so waiting does not help. The
+	// sign-in page shows it as a notice.
+	ErrorIdentitySourcesNotConfigured = "IDENTITY_SOURCES_NOT_CONFIGURED"
 	// ErrorIdentitySignInFailed: an identity connector could not verify the
 	// sign-in at its identity source ({source}, shown as {label}): the
 	// source refused it, or what came back did not check out.

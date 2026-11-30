@@ -20,7 +20,7 @@ export interface SignInOptions {
   entries: SignInEntry[];
   /** The refusal of this browser's last sign-in through an identity source, from its one-time cookie. */
   refusal?: ProductMessage;
-  /** Why the page offers most people no way in now (IDENTITY_SOURCES_UNAVAILABLE); absent otherwise. */
+  /** Why the page offers most people no way in now (IDENTITY_SOURCES_UNAVAILABLE, or IDENTITY_SOURCES_NOT_CONFIGURED when none is offered); absent otherwise. */
   notice?: ProductMessage;
 }
 

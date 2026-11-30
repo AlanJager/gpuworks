@@ -5,14 +5,17 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/server/usagereport"
 )
 
 // fakeRedeemer answers every redemption with user and err (no user and
@@ -128,11 +131,26 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 	}
 	rec = serve(Router(Deps{}, auth.SessionPolicy{LocalPassword: auth.LocalPasswordLocalAdmin}),
 		httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
-	// Only local administrators use a password and no source is available:
-	// the form stays shown, and the page is told why nobody else has a way in.
+	// Only local administrators use a password and no source is offered at
+	// all: the form stays shown, and the page is told that waiting will not
+	// help.
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","password_form":"shown","entries":[],`+
+		`"notice":{"code":"IDENTITY_SOURCES_NOT_CONFIGURED","message":"only local administrators can sign in with a password, and this server offers no identity source"}}` {
+		t.Fatalf("options with local_password local_admin and no source = %d %s", rec.Code, rec.Body)
+	}
+	// A source is offered but its feature is locked for now: the page is
+	// told that no source can sign anyone in now.
+	lockedSrc := &switchSource{}
+	lockedSrc.set(map[featuregate.Key]featuregate.Availability{"fake.things": {Access: featuregate.Locked}})
+	withdrawn := Router(Deps{Extensions: ExtensionDeps{Features: mustGate(t, lockedSrc, featuregate.Feature{Key: "fake.things"}), Accounts: fakeRedeemer{},
+		Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
+			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Feature: "fake.things", SignIn: true}}}},
+		SignIns: []SignInOption{{Source: "acme", Label: "Acme", Start: "/x/fake/start", Module: "fake"}}}},
+		auth.SessionPolicy{LocalPassword: auth.LocalPasswordLocalAdmin})
+	rec = serve(withdrawn, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","password_form":"shown","entries":[],`+
 		`"notice":{"code":"IDENTITY_SOURCES_UNAVAILABLE","message":"only local administrators can sign in with a password, and no identity source can sign anyone in now"}}` {
-		t.Fatalf("options with local_password local_admin and no source = %d %s", rec.Code, rec.Body)
+		t.Fatalf("options with local_password local_admin and a withdrawn source = %d %s", rec.Code, rec.Body)
 	}
 	// Only local administrators use a password and a source is offered: the
 	// server folds the form behind their link.
@@ -293,9 +311,10 @@ func TestATicketThatCannotBeRedeemedHereIsSpent(t *testing.T) {
 
 // Each sign-in route is limited per client address like the public routes:
 // a burst of 30, then 429 with Retry-After; another address has its own
-// bucket, and so has each route.
+// bucket, and so has each route. The clock stands still, so the burst
+// refills nothing however long the requests take.
 func TestSignInRoutesAreLimitedPerAddress(t *testing.T) {
-	h := Router(Deps{})
+	h := routerAt(Deps{}, fixedClock)
 	for _, tc := range []struct {
 		path  string
 		want  int
@@ -330,8 +349,9 @@ func TestSignInRoutesAreLimitedPerAddress(t *testing.T) {
 // A router without any AccessPublic route still limits its sign-in routes,
 // with one limiter made when the router is built: concurrent first requests
 // share it (run with -race; a limiter made lazily in the handler races).
+// The clock stands still, so exactly the burst is served.
 func TestSignInRoutesShareOneLimiterFromTheStart(t *testing.T) {
-	h := Router(Deps{})
+	h := routerAt(Deps{}, fixedClock)
 	var wg sync.WaitGroup
 	codes := make([]int, signInOptionsBurst+100)
 	for i := range codes {
@@ -352,5 +372,44 @@ func TestSignInRoutesShareOneLimiterFromTheStart(t *testing.T) {
 	}
 	if ok != signInOptionsBurst {
 		t.Fatalf("%d of %d concurrent requests from one address were served, want the burst of %d: the requests did not share one limiter", ok, len(codes), signInOptionsBurst)
+	}
+}
+
+// fixedClock is a clock that never moves.
+func fixedClock() time.Time { return time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC) }
+
+// A start for a source this server offers counts as a failed sign-in when
+// the source is withdrawn; a start for a source nobody offers does not
+// count, so made-up sources cannot inflate the failed sign-ins.
+func TestOnlyAKnownSourcesFailedStartCounts(t *testing.T) {
+	src := &switchSource{}
+	src.set(map[featuregate.Key]featuregate.Availability{"fake.things": {Access: featuregate.Locked}})
+	usage := &fakeUsageReport{}
+	h := routerAt(Deps{UsageReport: usage, Extensions: ExtensionDeps{Features: mustGate(t, src, featuregate.Feature{Key: "fake.things"}), Accounts: fakeRedeemer{},
+		Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
+			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Feature: "fake.things", SignIn: true}}}},
+		SignIns: []SignInOption{{Source: "acme", Label: "Acme", Start: "/x/fake/start", Module: "fake"}}}}, fixedClock)
+	failed := func() int {
+		n := 0
+		for _, c := range usage.counters.Drain()[usagereport.KindLogin] {
+			if c.Name == "failed" {
+				n += c.N
+			}
+		}
+		return n
+	}
+	for _, source := range []string{"made_up", "https://example.com", ""} {
+		if rec := serve(h, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in/start?source="+url.QueryEscape(source), "")); rec.Code != http.StatusFound {
+			t.Fatalf("start of %q = %d", source, rec.Code)
+		}
+	}
+	if n := failed(); n != 0 {
+		t.Fatalf("starts of unknown sources counted %d failed sign-ins", n)
+	}
+	if rec := serve(h, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in/start?source=acme", "")); rec.Code != http.StatusFound {
+		t.Fatalf("start of a withdrawn source = %d", rec.Code)
+	}
+	if n := failed(); n != 1 {
+		t.Fatalf("a withdrawn source's start counted %d failed sign-ins, want 1", n)
 	}
 }

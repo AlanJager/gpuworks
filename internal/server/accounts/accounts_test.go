@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,12 +112,14 @@ func TestASignInChecksItsHandleAndProfileFirst(t *testing.T) {
 // fakeStore answers from linked (by subject) and records the calls it got;
 // err, when set, is every write's answer. A write on an unlinked subject is
 // refused as the core refuses it (EXTERNAL_IDENTITY_NOT_FOUND). raced holds
-// the accounts another sign-in links while a create is refused with err.
+// the accounts another sign-in links while a create is refused with err;
+// rereadErr, when set, is what a read after a refused create answers.
 type fakeStore struct {
-	linked map[string]User
-	raced  map[string]User
-	err    error
-	calls  []string
+	linked    map[string]User
+	raced     map[string]User
+	err       error
+	rereadErr error
+	calls     []string
 }
 
 func (f *fakeStore) find(subject string) (User, error) {
@@ -132,6 +135,9 @@ func (f *fakeStore) find(subject string) (User, error) {
 
 func (f *fakeStore) LinkedAccount(_, subject string) (User, uint, error) {
 	f.calls = append(f.calls, "linked")
+	if f.rereadErr != nil && slices.Contains(f.calls, "create") {
+		return User{}, 0, f.rereadErr
+	}
 	u, ok := f.linked[subject]
 	if !ok {
 		return User{}, 0, ErrNotLinked
@@ -152,10 +158,10 @@ func (f *fakeStore) CreateExternalUser(username, _, subject string) (User, uint,
 
 func (f *fakeStore) RenameLinkedAccount(_, subject, username string) (User, error) {
 	f.calls = append(f.calls, "rename")
-	if f.err != nil {
-		return User{}, f.err
+	u, err := f.find(subject)
+	if err != nil {
+		return User{}, err
 	}
-	u := f.linked[subject]
 	u.Username = username
 	return u, nil
 }
@@ -377,8 +383,31 @@ func TestAFirstSignInThatLosesARaceSignsInToTheWinnersAccount(t *testing.T) {
 	}
 }
 
-// A profile is text a person reads in the user list: invalid UTF-8, control
-// characters and invisible characters are refused before the store is asked.
+// When the read after a lost race fails, the sign-in fails with that read's
+// error (shown as SERVICE_UNAVAILABLE), not with the collision it followed.
+func TestAFailedReadAfterALostRaceIsThatFailure(t *testing.T) {
+	broken := errors.New("database is locked")
+	st := &fakeStore{
+		linked:    map[string]User{},
+		err:       messages.NewProductError(messages.ErrorIdentityUsernameTaken, "taken", map[string]any{"username": "carol"}),
+		rereadErr: broken,
+	}
+	r := NewRegistry(st, serverconfig.ProvisionAuto, nil)
+	if err := r.Declare("m", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.For("m").SignIn("acme", "corp:new", Profile{Username: "carol"}, strings.Repeat("a", 64))
+	if !errors.Is(err, broken) {
+		t.Fatalf("a failed read after a lost race = %v, want the read's error", err)
+	}
+	if out := OutcomeOf("", err); out.Refusal != messages.ErrorServiceUnavailable {
+		t.Fatalf("the sign-in page shows %s", out.Refusal)
+	}
+}
+
+// A profile is text: invalid UTF-8 and control characters are refused
+// before the store is asked, and so are invisible characters in a username,
+// the name the user list shows.
 func TestAProfileIsPlainText(t *testing.T) {
 	handle := strings.Repeat("a", 64)
 	st := &fakeStore{}
@@ -391,7 +420,9 @@ func TestAProfileIsPlainText(t *testing.T) {
 		"invalid UTF-8 username":  {Username: "al\xffice"},
 		"newline in the username": {Username: "alice\nadmin"},
 		"zero-width in username":  {Username: "a\u200bdmin"},
-		"direction mark in name":  {Username: "alice", DisplayName: "Alice\u202e"},
+		"direction mark in name":  {Username: "alice\u202e"},
+		"newline in display name": {Username: "alice", DisplayName: "Alice\nAdmin"},
+		"invalid UTF-8 display":   {Username: "alice", DisplayName: "Al\xffice"},
 		"tab in the email":        {Username: "alice", Email: "alice@example.com\t"},
 	} {
 		if _, err := a.SignIn("acme", "corp:1", p, handle); code(err) != messages.ErrorExternalIdentityInvalid {
@@ -406,6 +437,26 @@ func TestAProfileIsPlainText(t *testing.T) {
 	}
 	if _, err := a.Upsert("acme", "corp:1", Profile{Username: "李雷", DisplayName: "Zoë Ångström"}); err != nil {
 		t.Fatalf("a profile in other scripts was refused: %v", err)
+	}
+}
+
+// A display name an identity source sends never keeps its person out:
+// combined emoji (joined by U+200D) and names written with a zero-width
+// non-joiner (U+200C, Persian) sign in.
+func TestADisplayNameWithJoinersSignsIn(t *testing.T) {
+	handle := strings.Repeat("a", 64)
+	st := &fakeStore{linked: map[string]User{"corp:1": {ID: 1, Username: "alice"}}}
+	r := NewRegistry(st, serverconfig.ProvisionAuto, nil)
+	if err := r.Declare("m", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	for name, display := range map[string]string{
+		"a ZWJ emoji": "Alice \U0001F469\u200D\U0001F4BB",
+		"a ZWNJ name": "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
+	} {
+		if _, err := r.For("m").SignIn("acme", "corp:1", Profile{Username: "alice", DisplayName: display}, handle); err != nil {
+			t.Errorf("a display name with %s = %v", name, err)
+		}
 	}
 }
 
