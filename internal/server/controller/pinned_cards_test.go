@@ -183,3 +183,36 @@ func TestPinnedCardsMayBeHeldOnlyForWantOfFreeCards(t *testing.T) {
 		}
 	}
 }
+
+// GWKS-572: a deployment pinned to one whole card with two replicas starts
+// the one the card holds, and the other says why it never will - the cards,
+// how many replicas they hold and how many were asked for - instead of a
+// pool_no_fit that reads as if the node were busy.
+func TestReplicasPastThePinnedCardsSayTheyNeverFit(t *testing.T) {
+	st, hub, nodes, model := poolFixture(t, "pinned_too_few", 1, 2)
+	node := nodes[0]
+	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{
+		Name: "qa-scaled", ModelID: model.ID, NodeID: node.ID, ServedName: "qa-scaled", Engine: "vllm",
+		Placement: `{"gpus":[0],"tp":1}`, QuickParams: `{"max_model_len":512}`, Replicas: 2,
+	}, map[string][]string{"gpuworks.ai/node": {node.UUID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(st, hub, nil)
+	for range 2 {
+		if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := replicaNodes(t, st, dep.ID); got[node.ID] != 1 {
+		t.Fatalf("replicas on the node = %v, want the one its pinned card holds", got)
+	}
+	events := eventCodes(t, st, dep.ID, store.EventDeploymentUnschedulable)
+	want := []map[string]any{{"scheduler": map[string]any{"code": "pinned_gpus_too_few", "params": map[string]any{
+		"node": node.DisplayName(), "gpus": "0", "per_replica": float64(1), "replicas": float64(2), "maximum": float64(1),
+	}}}}
+	if !reflect.DeepEqual(events, want) {
+		got, _ := json.Marshal(events)
+		t.Fatalf("events = %s", got)
+	}
+}

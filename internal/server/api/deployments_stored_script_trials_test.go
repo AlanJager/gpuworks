@@ -24,7 +24,10 @@ func TestScaleReplicasTrialsAStoredMismatchedScriptAsItLaunches(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := *read
-	stale.Placement = `{"gpus":[0,1],"tp":2}`
+	// Two cards the scheduler picks: two replicas pinned to the node's only
+	// two cards could never run at once (PINNED_GPUS_TOO_FEW), which is not
+	// what this case is about.
+	stale.Placement = `{"tp":2}`
 	if err := st.EditDeployment(read, reqs, store.DeploymentEdit{Next: &stale, Apply: store.EditApplyNone}); err != nil {
 		t.Fatal(err)
 	}

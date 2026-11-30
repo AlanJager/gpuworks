@@ -181,6 +181,9 @@ func (r *evaluateState) finish() bool {
 	// Checked once the ranks are previewed, so the form shows the refusal
 	// beside the launches and the draft that would satisfy it.
 	r.errs.add(fieldContainerCmd, checkManualCommandRanks(r.req))
+	// One replica's preview fits; the replicas past what the pinned cards
+	// hold would never start (GWKS-572).
+	r.errs.add("replicas", RequestPinnedReplicas(r.req))
 	// A headless rank binds no API port; which ranks are headless is the
 	// rule the ranks were previewed with (planning.PreviewRankTopology), of
 	// which only the role is read here.

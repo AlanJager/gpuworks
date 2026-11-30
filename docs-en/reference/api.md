@@ -1459,6 +1459,7 @@ For **single-node deployments**, submit the replica count: `{"replicas":N,"remov
 - `place_on` is optional and used only when adding replicas: a list of node UUIDs the new replicas start on first. It decides only the first placement, and the hint is kept in server memory. Naming more nodes than replicas added returns 400 `REPLICAS_PLACE_ON_TOO_MANY` (`params.count`, `maximum`); a node that cannot take a replica returns 409 `REPLICAS_PLACE_ON_REFUSED` (`params.node`, `reason`: `unknown`, `offline`, `cordoned`, `requirements`, `no_room`, with `detail` or `code` / `params` where relevant).
 - `remove` is optional and specifies which instances' replicas to remove when scaling down. These replicas enter `draining` and retire after finishing requests. If omitted, the server selects replicas, choosing unready replicas first, then the most recently created.
 - The count must satisfy 1 ≤ N ≤ the deployment's `max_replicas` (currently 1024); otherwise returns `REPLICAS_TOO_FEW` / `REPLICAS_TOO_MANY`.
+- A manually placed single-node deployment that pins whole cards with `placement.gpus` runs every replica on TP×PP of those cards; growing it to more replicas than those cards hold at once returns 400 `PINNED_GPUS_TOO_FEW` (`params.gpus`, `per_replica`, `replicas`, `maximum`). Scaling down is not limited.
 - Returns 400 `REPLICAS_REMOVE_TOO_MANY` if `remove` contains more entries than the number of replicas being removed; returns 400 `REPLICAS_REMOVE_INVALID` if a specified instance is not serving a replica of this deployment.
 - If the replica count or specified instances change during the request, for example because of concurrent scaling or an instance that has just failed: 409 `REPLICAS_CHANGED`, with no changes written.
 
@@ -1591,7 +1592,7 @@ Independent request-level checks report their errors together. Request-level fie
   (for example, no runtime image is available), use this form. Clients must merge them into page-level
   messages and must not attach them to parameter controls.
 
-The rules cover replica shape (`REPLICAS_NEGATIVE`/`REPLICAS_TOO_MANY`/`DISTRIBUTED_REPLICA_COUNT`),
+The rules cover replica shape (`REPLICAS_NEGATIVE`/`REPLICAS_TOO_MANY`/`DISTRIBUTED_REPLICA_COUNT`, and `PINNED_GPUS_TOO_FEW` when the pinned whole cards hold fewer replicas than requested, on `replicas`),
 node requirements (`NODE_REQUIREMENTS_INVALID`/`NODE_REQUIREMENTS_UNMET`), placement strategy (`PLACEMENT_STRATEGY_INVALID`),
 named cards (`PLACEMENT_GPU_NOT_ON_NODE`: `placement.gpus` names an index the selected node does not have, `params.node`/`gpu_index`/`node_gpus`),
 vendor (`TARGET_VENDOR_INVALID`), engine (`ENGINE_INVALID`),
@@ -2545,12 +2546,12 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: a7d29b78e156a4d1b532197264538ec524451fdb7669a3c1b6d33ee5e7deec82 ### Residency Timeline -->
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
 <!-- translation-source-sha256: 8904b35f67e5b13cc1a29b2bafeb6871cd88e1c7b72122e119b43ce71671d46a ### 调度记录 -->
-<!-- translation-source-sha256: 1ae2b3bd9ab2cf28d28865c3107f97bd5e05203f266761927f774ce49d3960a1 ### Adjust Replicas for Regular Deployments -->
+<!-- translation-source-sha256: fd6a024a680040587781beab84edd361d41f59197d85c9ddc79b3135dfbc8650 ### Adjust Replicas for Regular Deployments -->
 <!-- translation-source-sha256: 78d17e39c2b506870d03fceafef3b739ee794a40aba7b1d2aafb3fbf73d6f0dd ### Configuration Fields for Evaluation and Creation -->
 <!-- translation-source-sha256: 6ddc68a02f5cb22b8e620e368c46524ef8c9626138d69e78a25e2a7a68fab526 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
-<!-- translation-source-sha256: 71c3d64e6ba23ad708131380fac2b428ff13c37b49d77758531ad719255f10f1 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: b797cb49369be0831e78d66cd027a304ad1a72170b57da43526375a4a1d7c5ff ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 88cb849dfd035df08ee25bd8d0c73481757feb4d58dfb56df3c289608515e1b7 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: 12626c939c377f3d9b6d4039f0c8e5e179d8e8daecfc32db0218d7b5dcb4a510 ## Benchmarks -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->

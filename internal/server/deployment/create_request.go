@@ -26,6 +26,9 @@ func (c *createState) checkRequest() error {
 	if err := ValidateReplicaShape(c.req); err != nil {
 		return invalid(err)
 	}
+	if err := RequestPinnedReplicas(c.req); err != nil {
+		return invalid(err)
+	}
 	if err := ValidateStartTimeout(c.req); err != nil {
 		return invalid(err)
 	}

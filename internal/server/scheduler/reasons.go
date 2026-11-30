@@ -81,12 +81,17 @@ const (
 	// GPUs an operator pinned a rank to on the node ({node}, {gpus}); the
 	// deployment waits for them.
 	ReasonPinnedGPUsUnavailable = "pinned_gpus_unavailable"
-	ReasonTopologyNVLink        = "topology_nvlink"
-	ReasonTopologyNUMA          = "topology_numa"
-	ReasonTopologyCross         = "topology_cross"
-	ReasonTopologySingle        = "topology_single"
-	ReasonPacking               = "packing"
-	ReasonTightFit              = "tight_fit"
+	// ReasonPinnedGPUsTooFew: the deployment's replicas ({replicas}) are
+	// more than the whole cards an operator pinned them to on {node}
+	// ({gpus}) hold at once ({maximum}, {per_replica} cards each); the rest
+	// never start there.
+	ReasonPinnedGPUsTooFew = "pinned_gpus_too_few"
+	ReasonTopologyNVLink   = "topology_nvlink"
+	ReasonTopologyNUMA     = "topology_numa"
+	ReasonTopologyCross    = "topology_cross"
+	ReasonTopologySingle   = "topology_single"
+	ReasonPacking          = "packing"
+	ReasonTightFit         = "tight_fit"
 	// ReasonPlacementPreference: the catalog's placement contract ranked this
 	// candidate above the others it accepted ({preference}, {count}). Emitted
 	// only when the contract stated a non-zero preference.

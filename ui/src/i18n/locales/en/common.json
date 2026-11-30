@@ -385,6 +385,7 @@
     "LAUNCH_CONFIG_UNSET_CONFLICT": "{{key}} is disabled in the form but is also set by {{source}}. Remove that value or enable the layer.",
     "REPLICAS_NEGATIVE": "The replica count cannot be negative.",
     "REPLICAS_TOO_MANY": "The replica count cannot exceed {{maximum}}.",
+    "PINNED_GPUS_TOO_FEW": "The pinned GPUs {{gpus}} have room for {{maximum}} of the {{replicas}} replicas requested (GPUs per replica: {{per_replica}}). Lower the replica count, pin more GPUs, or switch to automatic placement.",
     "ROUTING_POLICY_INVALID": "The routing policy is invalid.",
     "DISTRIBUTED_REPLICA_COUNT": "Distributed deployments require exactly {{required}} replica.",
     "SLEEP_NOT_ENABLED": "Sleep mode was not enabled for this deployment. Redeploy with sleep mode enabled to use it.",

@@ -167,6 +167,22 @@ test("a pinned-card record written before holder states were stated still reads,
   );
 });
 
+test("replicas past what their pinned cards hold say how many fit, in both languages", () => {
+  const reason = { code: "pinned_gpus_too_few", params: { node: "gpu-a", gpus: "0", per_replica: 1, replicas: 2, maximum: 1 } };
+  assert.equal(
+    scheduleText(i18n.getFixedT("en", "deploy") as never, reason),
+    "The GPUs 0 this deployment is pinned to on gpu-a have room for 1 of its 2 replicas (GPUs per replica: 1); the rest never start. Lower the replica count, pin more GPUs, or switch the deployment to automatic placement.",
+  );
+  assert.equal(
+    scheduleText(i18n.getFixedT("zh", "deploy") as never, reason),
+    "gpu-a 上钉住的 GPU 0 只够放 1 个副本（每个 1 张卡），部署要 2 个，多出的永远启动不了。请减少副本数、多钉几张卡或改为自动放置。",
+  );
+  assert.equal(
+    i18n.getFixedT("zh", "common")("apiError.PINNED_GPUS_TOO_FEW", { gpus: "0, 1", per_replica: 1, replicas: 3, maximum: 2 }),
+    "指定的 GPU 0, 1 只够放 2 个副本（每个副本 1 张卡），而请求了 3 个。请减少副本数、多指定几张卡，或改为自动放置。",
+  );
+});
+
 test("a replica waiting for holders to yield names each one and its terms", async () => {
   const reason = {
     code: "waiting_for_yield",

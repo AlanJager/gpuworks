@@ -268,15 +268,36 @@ func (c *Controller) pickPoolNode(ctx context.Context, deployment *unitDeploymen
 		params["node"], params["first"], params["first_reason"], params["closest"] = closest[0]["name"], first.Code, first, closest
 	}
 	noFit := scheduler.Reason{Code: scheduler.ReasonPoolNoFit, Params: params}
-	if len(pool.Ranked) == 1 && len(closest) > 0 {
-		// A pool of one node is a deployment pinned to it: when its cards are
-		// pinned too, the refusal names who holds them (GWKS-507).
+	switch {
+	case len(pool.Ranked) == 1 && len(closest) > 0:
+		// A pool of one node is a deployment pinned to it. When its cards
+		// are pinned too, the replicas past what they hold never start
+		// there (GWKS-572), and a replica within them waits for whoever
+		// holds them, whom the refusal names (GWKS-507).
+		if short := pinnedReplicaShortfall(deployment, &pool.Ranked[0]); short != nil {
+			c.recordUnschedulable(dep, short.Reason(pool.Ranked[0].Node))
+			break
+		}
 		c.recordPinnedRefusal(dep, noFit, nil, refusedFirst)
-	} else {
+	default:
 		c.recordUnschedulable(dep, noFit)
 	}
 	c.pool.wait(dep.ID, c.now())
 	return nil, false
+}
+
+// pinnedReplicaShortfall is the shortfall of a deployment whose replicas are
+// more than the cards an operator pinned them to on its one node hold, once
+// its replicas there take all the room those cards have
+// (planning.DeploymentPinnedReplicaShortfall); nil otherwise. It reads
+// nothing: the requirements and the replicas on the candidate are the pass's.
+func pinnedReplicaShortfall(deployment *unitDeployment, candidate *planning.PoolCandidate) *planning.PinnedReplicaShortfall {
+	dep := deployment.dep
+	short := planning.DeploymentPinnedReplicaShortfall(dep, deployment.requirements[nodelabel.KeyNode], max(dep.Replicas, 1))
+	if short == nil || short.Room < 1 || candidate.Replicas < short.Room {
+		return nil
+	}
+	return short
 }
 
 // trialPoolNode plans a replica on node as a preview: the estimate, the
