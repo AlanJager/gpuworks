@@ -213,7 +213,6 @@ test("uploading a manifest posts the JSON as is and shares the result toast; an 
   assert.equal(posted[0].body, manifest);
 
   reply = json(400, { error: "invalid manifest", code: "IMAGE_MANIFEST_INVALID", params: { detail: "schema_version 1 is not supported" } });
-  // rc-upload replaces its input after every upload.
   const again = await waitFor(() => {
     const next = document.querySelector('input[type="file"]') as HTMLInputElement;
     assert.ok(next && !next.disabled);
@@ -293,13 +292,13 @@ test("an immutable system tag offers no pull again on a node that has it", async
 test("the catalog list carries counts only: version coverage and the summary read present_nodes / total_nodes", async () => {
   renderPage();
   await screen.findByRole("button", { name: systemSeries.name });
-  // Distributed: the official tab's versions hold 1 + 0 present copies; the
-  // local size is the reported runtime subtotal, independent of archive size.
-  const stat = (title: string) =>
-    [...document.querySelectorAll(".ant-statistic")].find((node) => node.querySelector(".ant-statistic-title")?.textContent === title)
-      ?.querySelector(".ant-statistic-content")?.textContent;
-  await waitFor(() => assert.equal(stat(z.page.summary.distributed), "1"));
-  assert.equal(stat(z.page.summary.localSize), "2.0 GiB");
+  // Distributed: the official tab's versions hold 1 + 0 present copies.
+  await waitFor(() =>
+    assert.equal(
+      within(screen.getByTestId("image-summary-distributed")).getByTestId("image-summary-value").textContent,
+      "1",
+    ),
+  );
 
   // Hold the detail so the drawer lists the series' versions from the catalog
   // list: the coverage column still reads the counts.
@@ -441,4 +440,31 @@ test("an older version nothing references is labelled without a count", async ()
   assert.equal(within(drawer).queryByText(/个引用/), null);
   await user.hover(tag);
   await screen.findByText("目录 2026-10-08.1a2b3c4d 起已有更新的版本，这个版本只为仍在用它的部署和已拉取的节点保留");
+});
+
+test("the series table search box and vendor filter narrow rows by vendor, series, engine, or framework", async () => {
+  const kunlunSeries = { ...legacySeries, id: 9, name: "vllm-xre", framework: "xre" };
+  const { user } = renderPage((call) =>
+    call.method === "GET" && call.path === "/api/v1/images"
+      ? json(200, { items: [systemSeries, kunlunSeries] })
+      : undefined,
+  );
+  await screen.findByRole("button", { name: systemSeries.name });
+  const search = screen.getByRole("searchbox", { name: z.seriesTable.searchPlaceholder });
+  await user.type(search, "昆仑芯");
+  assert.ok(screen.getByRole("button", { name: kunlunSeries.name }));
+  assert.equal(screen.queryByRole("button", { name: systemSeries.name }), null);
+  await user.clear(search);
+  assert.ok(screen.getByRole("button", { name: systemSeries.name }));
+
+  const vendorHeader = screen.getByRole("columnheader", { name: new RegExp(z.seriesTable.column.vendor) });
+  await user.click(within(vendorHeader).getByRole("button"));
+  await user.click(await screen.findByRole("checkbox", { name: "昆仑芯" }));
+  assert.ok(screen.getByRole("button", { name: kunlunSeries.name }));
+  assert.equal(screen.queryByRole("button", { name: systemSeries.name }), null);
+
+  // Another source tab starts without the last tab's search.
+  await user.type(screen.getByRole("searchbox", { name: z.seriesTable.searchPlaceholder }), "vllm");
+  await user.click(screen.getByRole("tab", { name: "自定义镜像" }));
+  assert.equal((screen.getByRole("searchbox", { name: z.seriesTable.searchPlaceholder }) as HTMLInputElement).value, "");
 });

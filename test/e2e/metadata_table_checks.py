@@ -22,7 +22,9 @@ def assert_page(page, declared, identities, size, number, common):
     expected = page_names(declared, number, size)
     rows = page.get_by_role('table').locator('tbody tr[data-row-key]')
     expect(rows).to_have_count(len(expected))
-    expect(rows.locator('td').filter(has=page.locator('button.ant-btn-link')).get_by_role('button')).to_have_text(expected)
+    # The name cell holds one button, the series name; the action cell's
+    # details and delete buttons are Zeron buttons too.
+    expect(rows.locator('td.resource-table-name').get_by_role('button')).to_have_text(expected)
     same(rows.evaluate_all('es => es.map(e => Number(e.dataset.rowKey))'),
          [identities[name] for name in expected], 'exact visible row IDs/order')
     pager = pagination(page)
@@ -357,7 +359,7 @@ def exercise(parent, server, artifacts, report, locale, text, engines, framework
                 ident = identities[deleted]
                 row = page.locator('tr[data-row-key="' + str(ident) + '"]')
                 row.get_by_role('button', name=text['common']['delete'], exact=True).click()
-                confirm = page.locator('.ant-popconfirm').filter(visible=True)
+                confirm = page.locator('[data-slot="popover-content"]').filter(visible=True)
                 expect(confirm).to_have_count(1)
                 expect(confirm.get_by_text(text['seriesTable']['deleteTitle'].replace('{{name}}', deleted), exact=True)).to_be_visible()
                 with page.expect_response(lambda r: r.request.method == 'DELETE' and urlsplit(r.url).path == '/api/v1/image-series/' + str(ident)) as removed:
