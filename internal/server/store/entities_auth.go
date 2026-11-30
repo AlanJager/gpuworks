@@ -70,9 +70,10 @@ type SignInTicket struct {
 	IdentityID uint `gorm:"not null"`
 	// Source is the identity source the ticket was issued for, and Handle
 	// the browser binding's handle it is bound to.
-	Source    string    `gorm:"size:32;not null"`
-	Handle    string    `gorm:"size:64;not null"`
-	CreatedAt time.Time `gorm:"not null"`
+	Source string `gorm:"size:32;not null"`
+	Handle string `gorm:"size:64;not null"`
+	// ExpiresAt is the one time a ticket keeps: it lives a minute
+	// (accounts.TicketTTL), so its creation time adds nothing.
 	ExpiresAt time.Time `gorm:"not null;index"`
 }
 

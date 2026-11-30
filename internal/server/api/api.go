@@ -18,6 +18,10 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 		policy = policies[0].Normalized()
 	}
 	a := &apiHandlers{d: d, sessionPolicy: policy, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	// One limiter for every route anyone may call (the core's sign-in
+	// routes and the extensions' AccessPublic routes), made before any
+	// request: a handler never creates it.
+	a.publicLimits = newPublicLimiter(publicLimiterCapacity)
 	a.slurm = slurmcluster.New()
 
 	r := chi.NewRouter()

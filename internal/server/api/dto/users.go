@@ -48,6 +48,10 @@ type SignInOptions struct {
 	// identity source, for the sign-in page to show, from its one-time
 	// cookie (ADR 0085 decision 6); absent when there is none.
 	Refusal *ProductMessage `json:"refusal,omitempty"`
+	// Notice says why the page offers no way in to most people:
+	// IDENTITY_SOURCES_UNAVAILABLE when only local administrators use a
+	// password and no identity source is available now; absent otherwise.
+	Notice *ProductMessage `json:"notice,omitempty"`
 }
 
 // SignInEntry is one "sign in with ..." button: URL is the core's

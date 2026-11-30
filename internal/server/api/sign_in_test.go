@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -22,6 +23,8 @@ type fakeRedeemer struct {
 	err    error
 	source *string
 	handle *string
+	// discarded records the tickets DiscardSignInTicket was asked to spend.
+	discarded *[]string
 }
 
 func (f fakeRedeemer) RedeemSignInTicket(_, source, handle string) (*store.User, error) {
@@ -32,6 +35,12 @@ func (f fakeRedeemer) RedeemSignInTicket(_, source, handle string) (*store.User,
 		return nil, store.ErrSignInTicketInvalid
 	}
 	return f.user, f.err
+}
+func (f fakeRedeemer) DiscardSignInTicket(ticket string) error {
+	if f.discarded != nil {
+		*f.discarded = append(*f.discarded, ticket)
+	}
+	return nil
 }
 func (fakeRedeemer) BindingKey() []byte { return []byte("k") }
 func (fakeRedeemer) RefusalKey() []byte { return []byte("r") }
@@ -68,7 +77,8 @@ func TestSignInEntriesMustStartAtAPublicSignInGet(t *testing.T) {
 }
 
 // Without a binding cookie a completion is refused on the sign-in page, and
-// a start for a source nobody offers is 404 with a code, never a redirect.
+// a start for a source nobody offers lands on the sign-in page, never
+// anywhere else.
 func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 	gate := mustGate(t, nil, featuregate.Feature{Key: "fake.things"})
 	h := Router(Deps{Extensions: ExtensionDeps{Features: gate, Accounts: fakeRedeemer{},
@@ -76,10 +86,15 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Community: true, SignIn: true}}}},
 		SignIns: []SignInOption{{Source: "acme", Label: "Acme", Start: "/x/fake/start", Module: "fake"}}}})
 
+	// A source nobody offers sends the browser to the sign-in page, never
+	// anywhere it names, with IDENTITY_SOURCE_UNAVAILABLE and no params: a
+	// made-up name is not echoed back.
 	rec := serve(h, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in/start?source=//evil.example.com", ""))
-	if rec.Code != http.StatusNotFound || rec.Header().Get("Location") != "" ||
-		strings.TrimSpace(rec.Body.String()) != `{"code":"IDENTITY_SOURCE_UNAVAILABLE","error":"no sign-in through this identity source is available","params":{"source":"//evil.example.com"}}` {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login" {
 		t.Fatalf("unknown source = %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body)
+	}
+	if got := optionsWith(h, refusalCookie(rec)); !strings.HasSuffix(got, `"refusal":{"code":"IDENTITY_SOURCE_UNAVAILABLE","message":"signing in through this identity source is not available now"}}`) {
+		t.Fatalf("unknown source's refusal = %s", got)
 	}
 	rec = serve(h, httptestRequest(http.MethodGet, "/api/v1/auth/sign-in/start?source=acme", ""))
 	loc := rec.Header().Get("Location")
@@ -113,7 +128,10 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 	}
 	rec = serve(Router(Deps{}, auth.SessionPolicy{LocalPassword: auth.LocalPasswordLocalAdmin}),
 		httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", ""))
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","password_form":"shown","entries":[]}` {
+	// Only local administrators use a password and no source is available:
+	// the form stays shown, and the page is told why nobody else has a way in.
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"local_password":"local_admin","password_form":"shown","entries":[],`+
+		`"notice":{"code":"IDENTITY_SOURCES_UNAVAILABLE","message":"only local administrators can sign in with a password, and no identity source can sign anyone in now"}}` {
 		t.Fatalf("options with local_password local_admin and no source = %d %s", rec.Code, rec.Body)
 	}
 	// Only local administrators use a password and a source is offered: the
@@ -129,7 +147,7 @@ func TestSignInRefusalsAreCodesAndNeverRedirectElsewhere(t *testing.T) {
 		t.Fatalf("options with local_admin and a source = %d %s", rec.Code, rec.Body)
 	}
 	var round dto.SignInOptions
-	if err := json.Unmarshal(rec.Body.Bytes(), &round); err != nil || round.PasswordForm != "folded" || round.Refusal != nil || len(round.Entries) != 1 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &round); err != nil || round.PasswordForm != "folded" || round.Refusal != nil || round.Notice != nil || len(round.Entries) != 1 {
 		t.Fatalf("round trip = %+v %v", round, err)
 	}
 	// local_password all with a source keeps the form shown.
@@ -227,6 +245,50 @@ func TestSignInCompletionAsksForTheStartedSourceAndNamesEachRefusal(t *testing.T
 	if got := complete(router(fakeRedeemer{user: &store.User{ID: 7, Username: "alice", Role: "user"}, source: &source, handle: &handle}), started); got != "/login IDENTITY_SOURCE_UNAVAILABLE" || source != "" {
 		t.Fatalf("a source locked since the ticket was issued = %q, redeemer asked for %q", got, source)
 	}
+	// It names the source.
+	req := httptestRequest(http.MethodGet, "/api/v1/auth/complete?ticket=t", "")
+	req.AddCookie(&http.Cookie{Name: signInBindingCookie, Value: started})
+	h = router(fakeRedeemer{})
+	if got := optionsWith(h, refusalCookie(serve(h, req))); !strings.Contains(got, `"refusal":{"code":"IDENTITY_SOURCE_UNAVAILABLE","params":{"source":"acme"}`) {
+		t.Fatalf("a withdrawn source's refusal = %s", got)
+	}
+	// A binding cookie naming a source nobody offers does not get the name
+	// echoed back on the sign-in page.
+	req = httptestRequest(http.MethodGet, "/api/v1/auth/complete?ticket=t", "")
+	req.AddCookie(&http.Cookie{Name: signInBindingCookie, Value: "made_up." + binding})
+	if got := optionsWith(h, refusalCookie(serve(h, req))); !strings.Contains(got, `"refusal":{"code":"IDENTITY_SOURCE_UNAVAILABLE","message":`) {
+		t.Fatalf("an unknown source's refusal = %s", got)
+	}
+}
+
+// A ticket presented where it cannot be redeemed is spent: without a binding
+// cookie, with a malformed one, or for a withdrawn source, the completion
+// asks the redeemer to discard it.
+func TestATicketThatCannotBeRedeemedHereIsSpent(t *testing.T) {
+	src := &switchSource{}
+	src.set(map[featuregate.Key]featuregate.Availability{"fake.things": {Access: featuregate.Full}})
+	gate := mustGate(t, src, featuregate.Feature{Key: "fake.things"})
+	var discarded []string
+	h := Router(Deps{Extensions: ExtensionDeps{Features: gate, Accounts: fakeRedeemer{discarded: &discarded},
+		Extensions: []Extension{fakeExtension{name: "fake", routes: []RouteSpec{
+			{Method: http.MethodGet, Pattern: "/x/fake/start", Access: AccessPublic, Feature: "fake.things", SignIn: true}}}},
+		SignIns: []SignInOption{{Source: "acme", Label: "Acme", Start: "/x/fake/start", Module: "fake"}}}})
+	complete := func(ticket string, cookie *http.Cookie) {
+		req := httptestRequest(http.MethodGet, "/api/v1/auth/complete?ticket="+ticket, "")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		if rec := serve(h, req); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login" {
+			t.Fatalf("completion of %s = %d %q", ticket, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	complete("no-cookie", nil)
+	complete("bad-cookie", &http.Cookie{Name: signInBindingCookie, Value: "nodot"})
+	src.set(map[featuregate.Key]featuregate.Availability{"fake.things": {Access: featuregate.Locked}})
+	complete("withdrawn", &http.Cookie{Name: signInBindingCookie, Value: "acme.b"})
+	if strings.Join(discarded, ",") != "no-cookie,bad-cookie,withdrawn" {
+		t.Fatalf("discarded = %v, want every ticket presented", discarded)
+	}
 }
 
 // Each sign-in route is limited per client address like the public routes:
@@ -235,19 +297,22 @@ func TestSignInCompletionAsksForTheStartedSourceAndNamesEachRefusal(t *testing.T
 func TestSignInRoutesAreLimitedPerAddress(t *testing.T) {
 	h := Router(Deps{})
 	for _, tc := range []struct {
-		path string
-		want int
+		path  string
+		want  int
+		burst int
 	}{
-		{"/api/v1/auth/sign-in-options", http.StatusOK},
-		{"/api/v1/auth/sign-in/start?source=acme", http.StatusNotFound},
-		{"/api/v1/auth/complete?ticket=x", http.StatusFound},
+		// The options only read memory: a whole office behind one address
+		// fits in their budget.
+		{"/api/v1/auth/sign-in-options", http.StatusOK, signInOptionsBurst},
+		{"/api/v1/auth/sign-in/start?source=acme", http.StatusFound, 30},
+		{"/api/v1/auth/complete?ticket=x", http.StatusFound, 30},
 	} {
 		call := func(ip string) *httptest.ResponseRecorder {
 			req := httptestRequest(http.MethodGet, tc.path, "")
 			req.RemoteAddr = ip + ":1234"
 			return serve(h, req)
 		}
-		for i := 0; i < 30; i++ {
+		for i := 0; i < tc.burst; i++ {
 			if rec := call("198.51.100.30"); rec.Code != tc.want {
 				t.Fatalf("%s %d within the burst = %d", tc.path, i+1, rec.Code)
 			}
@@ -259,5 +324,33 @@ func TestSignInRoutesAreLimitedPerAddress(t *testing.T) {
 		if rec := call("203.0.113.30"); rec.Code != tc.want {
 			t.Fatalf("%s from another address = %d", tc.path, rec.Code)
 		}
+	}
+}
+
+// A router without any AccessPublic route still limits its sign-in routes,
+// with one limiter made when the router is built: concurrent first requests
+// share it (run with -race; a limiter made lazily in the handler races).
+func TestSignInRoutesShareOneLimiterFromTheStart(t *testing.T) {
+	h := Router(Deps{})
+	var wg sync.WaitGroup
+	codes := make([]int, signInOptionsBurst+100)
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			req := httptestRequest(http.MethodGet, "/api/v1/auth/sign-in-options", "")
+			req.RemoteAddr = "198.51.100.77:1234"
+			codes[i] = serve(h, req).Code
+		}(i)
+	}
+	wg.Wait()
+	ok := 0
+	for _, c := range codes {
+		if c == http.StatusOK {
+			ok++
+		}
+	}
+	if ok != signInOptionsBurst {
+		t.Fatalf("%d of %d concurrent requests from one address were served, want the burst of %d: the requests did not share one limiter", ok, len(codes), signInOptionsBurst)
 	}
 }

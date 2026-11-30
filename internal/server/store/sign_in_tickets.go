@@ -34,7 +34,7 @@ func (s *Store) IssueSignInTicket(userID, identityID uint, source, handle string
 			return err
 		}
 		return tx.Create(&SignInTicket{TokenHash: HashToken(raw), UserID: userID, IdentityID: identityID,
-			Source: source, Handle: handle, CreatedAt: now, ExpiresAt: now.Add(ttl)}).Error
+			Source: source, Handle: handle, ExpiresAt: now.Add(ttl)}).Error
 	})
 	if err != nil {
 		return "", err
@@ -42,11 +42,30 @@ func (s *Store) IssueSignInTicket(userID, identityID uint, source, handle string
 	return raw, nil
 }
 
+// DiscardSignInTicket spends a ticket presented where it cannot be redeemed
+// (no binding cookie, a malformed one, a source withdrawn): such a ticket was
+// carried somewhere it should not have been, so it must not stay redeemable
+// in the browser it was bound to. The read pool answers first, so an unknown
+// ticket never takes the writer.
+func (s *Store) DiscardSignInTicket(ticket string) error {
+	if ticket == "" {
+		return nil
+	}
+	hash := HashToken(ticket)
+	var seen int64
+	if err := s.reader().Model(&SignInTicket{}).Where("token_hash = ?", hash).Count(&seen).Error; err != nil {
+		return err
+	}
+	if seen == 0 {
+		return nil
+	}
+	return s.db.Where("token_hash = ?", hash).Delete(&SignInTicket{}).Error
+}
+
 // RedeemSignInTicket uses a ticket once. A ticket that reaches redemption is
 // deleted whether or not it matches, so a ticket tried in the wrong browser
-// cannot be tried again; a request that never reaches redemption (no binding
-// cookie, a source no longer offered) leaves it, still bound to its handle,
-// to expire. It answers the ticket's account when the ticket is unexpired,
+// cannot be tried again; one presented where it cannot reach redemption is
+// spent by DiscardSignInTicket. Every ticket presented is spent. It answers the ticket's account when the ticket is unexpired,
 // was issued for source and bound to handle, and the account is enabled; a
 // disabled account is ErrUserDisabled, anything else ErrSignInTicketInvalid.
 // A redeemed ticket records the sign-in on its identity link. Any other error

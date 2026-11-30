@@ -16,7 +16,6 @@ import (
 func (a *apiHandlers) notePublic(spec RouteSpec) {
 	if a.publicRoutes == nil {
 		a.publicRoutes = map[string]RouteSpec{}
-		a.publicLimits = newPublicLimiter(publicLimiterCapacity)
 	}
 	a.publicRoutes[spec.Method+" /api/v1"+spec.Pattern] = spec
 }
@@ -35,14 +34,12 @@ func (a *apiHandlers) publicRouteLimit(spec RouteSpec, h http.Handler) http.Hand
 	})
 }
 
-// publicLimit serves one of the core's own sign-in routes within the default
-// public rate per client address, counted under key.
-func (a *apiHandlers) publicLimit(key string, h http.Handler) http.Handler {
+// publicLimit serves one of the core's own sign-in routes within perMinute
+// and burst per client address (zero is the default public rate), counted
+// under key. The limiter is the router's, made before any request.
+func (a *apiHandlers) publicLimit(key string, perMinute, burst int, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.publicLimits == nil {
-			a.publicLimits = newPublicLimiter(publicLimiterCapacity)
-		}
-		if wait := a.publicLimits.takeKey(key, 0, 0, a.loginClientIP(r), time.Now().UTC()); wait > 0 {
+		if wait := a.publicLimits.takeKey(key, perMinute, burst, a.loginClientIP(r), time.Now().UTC()); wait > 0 {
 			retryAfter(w, int((wait+time.Second-1)/time.Second))
 			writeProductError(w, http.StatusTooManyRequests, messages.ErrorTooManyRequests, "too many requests to this route; try again later", nil)
 			return

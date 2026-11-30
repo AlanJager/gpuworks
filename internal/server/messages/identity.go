@@ -15,6 +15,9 @@ const (
 	// ErrorExternalIdentityNotFound: no account is linked to the external
 	// identity, or the link named is not the account's.
 	ErrorExternalIdentityNotFound = "EXTERNAL_IDENTITY_NOT_FOUND"
+	// ErrorAccountsPageLimitInvalid: a page of an identity source's accounts
+	// asked for {limit} accounts, outside 1 to {max}.
+	ErrorAccountsPageLimitInvalid = "ACCOUNTS_PAGE_LIMIT_INVALID"
 
 	// ErrorIdentityTicketInvalid: a sign-in ticket does not exist, expired,
 	// was used, belongs to another identity source, or does not match the
@@ -37,6 +40,11 @@ const (
 	// be used now: no extension of this server offers a sign-in through it,
 	// or its feature is locked or hidden.
 	ErrorIdentitySourceUnavailable = "IDENTITY_SOURCE_UNAVAILABLE"
+	// ErrorIdentitySourcesUnavailable: only local administrators sign in
+	// with a password (auth.local_password: local_admin), and no identity
+	// source can sign anyone else in now. The sign-in page shows it as a
+	// notice, not a refusal.
+	ErrorIdentitySourcesUnavailable = "IDENTITY_SOURCES_UNAVAILABLE"
 	// ErrorIdentitySignInFailed: an identity connector could not verify the
 	// sign-in at its identity source ({source}, shown as {label}): the
 	// source refused it, or what came back did not check out.
@@ -68,16 +76,4 @@ func IsSignInRefusal(code string) bool {
 		}
 	}
 	return false
-}
-
-// SignInOutcome is how a sign-in through an identity source ends: a ticket to
-// redeem at /api/v1/auth/complete, or a refusal (one of SignInRefusals) with
-// its params for the sign-in page. Package accounts makes it, and the API's
-// sign-in finisher (api.SignInFinisher) turns it into the browser's next
-// stop. Err is what the sign-in answered, for the log.
-type SignInOutcome struct {
-	Ticket  string
-	Refusal string
-	Params  map[string]any
-	Err     error
 }

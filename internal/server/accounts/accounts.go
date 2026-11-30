@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -93,6 +94,7 @@ type Registry struct {
 	st        Store
 	provision string
 	owner     map[string]string
+	entries   []Offered
 	log       *slog.Logger
 }
 
@@ -180,34 +182,57 @@ func validProfile(p Profile) error {
 	if utf8.RuneCountInString(p.DisplayName) > 128 || utf8.RuneCountInString(p.Email) > 254 {
 		return messages.NewProductError(messages.ErrorExternalIdentityInvalid, "the profile's display name or email is too long", nil)
 	}
+	for _, v := range []string{p.Username, p.DisplayName, p.Email} {
+		if !plainText(v) {
+			return messages.NewProductError(messages.ErrorExternalIdentityInvalid,
+				"a profile's username, display name and email must be valid text without control or invisible characters", nil)
+		}
+	}
 	return nil
 }
 
-// Outcome is SignIn's answer as a messages.SignInOutcome: a ticket, or the
+// plainText applies the character rules every account name the console
+// creates follows (deployment.TextFieldError: valid UTF-8, no control
+// characters) and refuses invisible format characters too (zero-width
+// spaces and joiners, direction marks), so a connector cannot create an
+// account whose name looks like another's in the user list.
+func plainText(v string) bool {
+	if !utf8.ValidString(v) {
+		return false
+	}
+	for _, r := range v {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// Outcome is SignIn's answer as a SignInOutcome: a ticket, or the
 // refusal the sign-in page shows. A product error whose code is a sign-in refusal is
 // shown as it is; any other error is shown as SERVICE_UNAVAILABLE.
-func (a *Accounts) Outcome(source, subject string, p Profile, handle string) messages.SignInOutcome {
+func (a *Accounts) Outcome(source, subject string, p Profile, handle string) SignInOutcome {
 	ticket, err := a.SignIn(source, subject, p, handle)
 	return OutcomeOf(ticket, err)
 }
 
 // OutcomeOf is the outcome of a sign-in that answered ticket or err.
-func OutcomeOf(ticket string, err error) messages.SignInOutcome {
+func OutcomeOf(ticket string, err error) SignInOutcome {
 	if err == nil {
-		return messages.SignInOutcome{Ticket: ticket}
+		return SignInOutcome{Ticket: ticket}
 	}
 	var pe *messages.ProductError
 	if errors.As(err, &pe) && messages.IsSignInRefusal(pe.Code()) {
-		return messages.SignInOutcome{Refusal: pe.Code(), Params: pe.Params(), Err: err}
+		return SignInOutcome{Refusal: pe.Code(), Params: pe.Params(), Err: err}
 	}
-	return messages.SignInOutcome{Refusal: messages.ErrorServiceUnavailable, Err: err}
+	return SignInOutcome{Refusal: messages.ErrorServiceUnavailable, Err: err}
 }
 
-// Refused is the outcome of a sign-in the connector could not verify at its
+// refused is the outcome of a sign-in the connector could not verify at its
 // identity source: IDENTITY_SIGN_IN_FAILED, naming the source and the label
 // the sign-in page shows for it.
-func Refused(source, label string, cause error) messages.SignInOutcome {
-	return messages.SignInOutcome{Refusal: messages.ErrorIdentitySignInFailed,
+func refused(source, label string, cause error) SignInOutcome {
+	return SignInOutcome{Refusal: messages.ErrorIdentitySignInFailed,
 		Params: map[string]any{"source": source, "label": label}, Err: cause}
 }
 
@@ -236,6 +261,12 @@ func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (str
 		}
 		if u, link, err = a.r.st.CreateExternalUser(p.Username, source, subject); err == nil {
 			a.changed(actionCreate, source, u.ID)
+		} else if raced(err) {
+			// A sign-in of the same person that arrived at the same time
+			// created the link first: sign in to the account it made.
+			if again, againLink, againErr := a.r.st.LinkedAccount(source, subject); againErr == nil {
+				u, link, err = again, againLink, nil
+			}
 		}
 	}
 	if err != nil {
@@ -326,9 +357,17 @@ func (a *Accounts) List(source string, cursor uint, limit int) (accounts []Accou
 		return nil, 0, err
 	}
 	if limit <= 0 || limit > MaxPage {
-		return nil, 0, fmt.Errorf("accounts: limit %d is outside 1-%d", limit, MaxPage)
+		return nil, 0, messages.NewProductError(messages.ErrorAccountsPageLimitInvalid,
+			fmt.Sprintf("a page of accounts holds 1 to %d accounts, not %d", MaxPage, limit), map[string]any{"limit": limit, "max": MaxPage})
 	}
 	return a.r.st.AccountsBySource(source, cursor, limit)
+}
+
+// raced reports whether a create was refused because the link, or the
+// username it asked for, came into being meanwhile.
+func raced(err error) bool {
+	var pe *messages.ProductError
+	return errors.As(err, &pe) && (pe.Code() == messages.ErrorExternalIdentityTaken || pe.Code() == messages.ErrorIdentityUsernameTaken)
 }
 
 // validHandle: a handle the core minted is 64 lowercase hex characters.

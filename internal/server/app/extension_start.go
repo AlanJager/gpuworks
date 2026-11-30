@@ -45,10 +45,9 @@ type extensionSet struct {
 	plugins api.PluginAdmin
 	// routes serves the installed plugin packages' routes.
 	routes *api.DynamicExtension
-	// accounts are the identity sources the modules declared, and signIns
-	// the sign-in entries they offer (extension_accounts.go).
+	// accounts are the identity sources the modules declared and the
+	// sign-in entries they offer (extension_accounts.go).
 	accounts *accounts.Registry
-	signIns  []api.SignInOption
 	// finish is the API's sign-in finisher, set when the router is built
 	// (api.ExtensionDeps.Finish); Host.CompleteSignIn and RefuseSignIn use
 	// it while serving requests.
@@ -127,12 +126,16 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		return err
 	}
 	deps.Extensions.Dynamic = set.routes
-	if len(set.signIns) > 0 || set.accounts.Declared() {
+	// An entry is offered only for a declared source.
+	if set.accounts.Declared() {
 		red, err := newSignInRedeemer(a.store, master)
 		if err != nil {
 			return err
 		}
-		deps.Extensions.SignIns = set.signIns
+		for _, o := range set.accounts.Entries() {
+			deps.Extensions.SignIns = append(deps.Extensions.SignIns,
+				api.SignInOption{Source: o.Source, Label: o.Label, Icon: o.Icon, Start: o.Start, Module: o.Module})
+		}
 		deps.Extensions.Accounts = red
 		deps.Extensions.Finish = &set.finish
 	}
@@ -190,6 +193,10 @@ func newSignInRedeemer(st *store.Store, master string) (signInRedeemer, error) {
 
 func (r signInRedeemer) RedeemSignInTicket(ticket, source, handle string) (*store.User, error) {
 	return r.st.RedeemSignInTicket(ticket, source, handle)
+}
+
+func (r signInRedeemer) DiscardSignInTicket(ticket string) error {
+	return r.st.DiscardSignInTicket(ticket)
 }
 
 func (r signInRedeemer) BindingKey() []byte { return r.key }

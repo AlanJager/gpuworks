@@ -2,14 +2,10 @@ package app
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"gpuworks.ai/gpuworks/internal/server/accounts"
-	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -51,35 +47,28 @@ func (h *Host) CompleteSignIn(w http.ResponseWriter, r *http.Request, source, su
 // operation does; for another's source the refusal is logged and the browser
 // lands on the sign-in page with SERVICE_UNAVAILABLE, naming no source.
 func (h *Host) RefuseSignIn(w http.ResponseWriter, r *http.Request, source string, cause error) {
-	if !h.reg.accounts.Owns(h.name, source) {
-		if h.log != nil {
+	out, owned := h.reg.accounts.Refusal(h.name, source, cause)
+	if h.log != nil {
+		switch {
+		case !owned:
+			// The outcome carries no error, so the finisher does not log the
+			// same event again as a failed sign-in.
 			h.log.Error("an extension refused a sign-in through an identity source it did not declare", "source", source, "err", cause)
-		}
-		// The line above names the reason; the outcome carries no error, so
-		// the finisher does not log the same event again as a failed sign-in.
-		h.finishSignIn(w, r, source, messages.SignInOutcome{Refusal: messages.ErrorServiceUnavailable})
-		return
-	}
-	label := source
-	for _, o := range h.reg.signIns {
-		if o.Source == source && o.Module == h.name {
-			label = o.Label
+		case cause != nil:
+			h.log.Info("an identity source refused a sign-in", "source", source, "err", cause)
 		}
 	}
-	if h.log != nil && cause != nil {
-		h.log.Info("an identity source refused a sign-in", "source", source, "err", cause)
-	}
-	h.finishSignIn(w, r, source, accounts.Refused(source, label, cause))
+	h.finishSignIn(w, r, source, out)
 }
 
-func (h *Host) finishSignIn(w http.ResponseWriter, r *http.Request, source string, out messages.SignInOutcome) {
+func (h *Host) finishSignIn(w http.ResponseWriter, r *http.Request, source string, out accounts.SignInOutcome) {
 	finish := h.reg.finish
 	if finish == nil {
 		// No sign-in source was declared, so the router has no finisher.
 		http.Error(w, "this server offers no sign-in through an identity source", http.StatusNotFound)
 		return
 	}
-	finish(w, r, source, out)
+	finish(w, r, source, out.Ticket, out.Refusal, out.Params, out.Err)
 }
 
 // DeclareIdentitySources claims identity source names (user_identities.source)
@@ -100,23 +89,7 @@ func (h *Host) OfferSignIn(e SignInEntry) error {
 	if h.reg.closed {
 		return ErrHostClosed
 	}
-	if !h.reg.accounts.Owns(h.name, e.Source) {
-		return messages.NewProductError(messages.ErrorIdentitySourceConflict,
-			fmt.Sprintf("extension %s did not declare identity source %s", h.name, e.Source), map[string]any{"source": e.Source})
-	}
-	if strings.TrimSpace(e.Label) == "" || utf8.RuneCountInString(e.Label) > 64 {
-		return fmt.Errorf("extension %s: sign-in entry %s needs a label of 1-64 characters", h.name, e.Source)
-	}
-	if !strings.HasPrefix(e.Start, "/x/"+h.name+"/") && e.Start != "/x/"+h.name {
-		return fmt.Errorf("extension %s: sign-in entry %s starts at %q, outside /x/%s", h.name, e.Source, e.Start, h.name)
-	}
-	for _, prev := range h.reg.signIns {
-		if prev.Source == e.Source {
-			return fmt.Errorf("extension %s: identity source %s offers a sign-in twice", h.name, e.Source)
-		}
-	}
-	h.reg.signIns = append(h.reg.signIns, api.SignInOption{Source: e.Source, Label: e.Label, Icon: e.Icon, Start: e.Start, Module: h.name})
-	return nil
+	return h.reg.accounts.Offer(h.name, accounts.Entry{Source: e.Source, Label: e.Label, Icon: e.Icon, Start: e.Start})
 }
 
 // accountStore adapts the server store to accounts.Store: the store's rows

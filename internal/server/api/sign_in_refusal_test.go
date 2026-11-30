@@ -57,14 +57,14 @@ func signedRefusal(key []byte, v signInRefusalValue) string {
 func TestTheFinisherSendsATicketOnAndARefusalToTheSignInPage(t *testing.T) {
 	h, finish := signInRig(t, fakeRedeemer{})
 	rec := httptest.NewRecorder()
-	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme", messages.SignInOutcome{Ticket: "t+1"})
+	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme", "t+1", "", nil, nil)
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/api/v1/auth/complete?ticket=t%2B1" || refusalCookie(rec) != nil {
 		t.Fatalf("a ticket = %d %q %q", rec.Code, rec.Header().Get("Location"), rec.Header().Values("Set-Cookie"))
 	}
 
 	rec = httptest.NewRecorder()
 	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme",
-		messages.SignInOutcome{Refusal: messages.ErrorIdentityUsernameTaken, Params: map[string]any{"username": "alice"}})
+		"", messages.ErrorIdentityUsernameTaken, map[string]any{"username": "alice"}, nil)
 	c := refusalCookie(rec)
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login" || c == nil || !c.HttpOnly ||
 		c.SameSite != http.SameSiteLaxMode || c.Path != "/api/v1/auth" || c.MaxAge != 60 {
@@ -89,7 +89,7 @@ func TestTheFinisherSendsATicketOnAndARefusalToTheSignInPage(t *testing.T) {
 	// SERVICE_UNAVAILABLE without params.
 	rec = httptest.NewRecorder()
 	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme",
-		messages.SignInOutcome{Refusal: messages.ErrorExternalIdentityInvalid, Params: map[string]any{"x": "y"}, Err: errors.New("bad profile")})
+		"", messages.ErrorExternalIdentityInvalid, map[string]any{"x": "y"}, errors.New("bad profile"))
 	// SERVICE_UNAVAILABLE carries no English detail: the console shows its
 	// own text for the generic code.
 	if got := optionsWith(h, refusalCookie(rec)); !strings.HasSuffix(got, `"refusal":{"code":"SERVICE_UNAVAILABLE","message":""}}`) {
@@ -101,13 +101,13 @@ func TestTheFinisherSendsATicketOnAndARefusalToTheSignInPage(t *testing.T) {
 	label, username := strings.Repeat("钉", 64), strings.Repeat("张", 64)
 	rec = httptest.NewRecorder()
 	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme",
-		messages.SignInOutcome{Refusal: messages.ErrorIdentitySignInFailed, Params: map[string]any{"source": "acme", "label": label}})
+		"", messages.ErrorIdentitySignInFailed, map[string]any{"source": "acme", "label": label}, nil)
 	if got := optionsWith(h, refusalCookie(rec)); !strings.Contains(got, `"label":"`+label+`"`) {
 		t.Fatalf("a 64-rune label = %s", got)
 	}
 	rec = httptest.NewRecorder()
 	finish(rec, httptestRequest(http.MethodGet, "/api/v1/x/fake/callback", ""), "acme",
-		messages.SignInOutcome{Refusal: messages.ErrorIdentityUsernameTaken, Params: map[string]any{"username": username}})
+		"", messages.ErrorIdentityUsernameTaken, map[string]any{"username": username}, nil)
 	if got := optionsWith(h, refusalCookie(rec)); !strings.Contains(got, `"username":"`+username+`"`) {
 		t.Fatalf("a 64-rune username = %s", got)
 	}

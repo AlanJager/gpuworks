@@ -185,30 +185,31 @@ An identity connector is an extension module that integrates the site's identity
 | `entries[].icon` | The icon name the connector gave, returned as is; the field is reserved, and the console does not show it today |
 | `entries[].url` | The button's link: the server's sign-in start |
 | `refusal` | Why this browser's last sign-in through a connector was refused: a product message `{code, params, message}` (like the evaluation endpoints' product messages: `message` is the English fallback, empty for `SERVICE_UNAVAILABLE`, and the console shows localized text from `code` and `params`); absent when there is none. It comes from the refusal cookie (see below), and its code is always one in the table below |
+| `notice` | `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}` when `local_password` is `local_admin` and no connector is available now: nobody but the local administrators can sign in, and the sign-in page says why; absent otherwise |
 
 A connector whose feature is locked or hidden is not listed in `entries`. The sign-in page renders only this answer: whether the password form is shown or folded, and what refusal is shown, are the server's to decide; parameters in the address bar have no effect.
 
 How one sign-in goes:
 
-1. The browser opens `GET /api/v1/auth/sign-in/start?source=<source>`. The server makes a random browser binding, writes it with the source name into a one-time cookie (`HttpOnly`, `SameSite=Lax`, 10 minutes, path `/api/v1/auth`; `Secure` as for the session cookie) and redirects (302) to the connector's start route, with the query parameter `handle`: derived from the source and the binding, and impossible to turn back into the binding. An unknown or unavailable source returns `404 IDENTITY_SOURCE_UNAVAILABLE` (`params.source`) and never redirects anywhere else.
+1. The browser opens `GET /api/v1/auth/sign-in/start?source=<source>`. The server makes a random browser binding, writes it with the source name into a one-time cookie (`HttpOnly`, `SameSite=Lax`, 10 minutes, path `/api/v1/auth`; `Secure` as for the session cookie) and redirects (302) to the connector's start route, with the query parameter `handle`: derived from the source and the binding, and impossible to turn back into the binding. An unknown or unavailable source also goes through the refusal cookie with a 302 to `/login` (see below), and the sign-in page shows `IDENTITY_SOURCE_UNAVAILABLE`, with `params.source` when an extension of this server offers a sign-in entry for the source; it never redirects anywhere else.
 2. The connector takes the browser to the identity source and checks the result when it comes back; the server then issues a one-time ticket bound to `handle` (valid for 60 seconds, redeemable once, stored only as a hash) and redirects (302) the browser to `GET /api/v1/auth/complete?ticket=<ticket>`. When the connector's sign-in is refused (for example `IDENTITY_NOT_PROVISIONED`), the server sends the browser straight to the sign-in page with the refusal.
 3. `/api/v1/auth/complete` first checks that sign-in through the source is still available, then redeems the ticket: it only checks that the ticket matches the binding cookie the browser brings (the ticket must have been issued for the source the browser started with), and looks at neither `Origin` nor `Sec-Fetch-Site` (this request, returning through the identity source, is cross-site by nature). When they match and the account is enabled, it creates the session, writes the session cookie and redirects (302) to `/`; the binding cookie is cleared either way.
 
-A ticket is spent only when it reaches redemption: a ticket that reaches it is deleted whether or not it matches, so once tried in another browser it cannot be tried again; a request that does not reach redemption (no binding cookie, or a source no longer available) leaves the ticket alone, still bound to its handle, to expire after 60 seconds. When two requests redeem one ticket at once, only one succeeds.
+Every ticket presented is spent: whether or not redemption succeeds, and whether or not the request brought a binding cookie, a well-formed one, or a source still available, the ticket it carries is deleted, so once tried in another browser it cannot be tried again. When two requests redeem one ticket at once, only one succeeds.
 
 When a sign-in is refused, the server writes a one-time refusal cookie `gpuworks_sign_in_refusal` (attributes as for the binding cookie, 60 seconds; its content is the code and params, signed with a key derived from the master key for this purpose alone) and redirects (302) to `/login` with no parameters. The sign-in page shows it from `refusal` of `sign-in-options`: reading does not clear it; the next `sign-in/start`, or any successful sign-in, does. A cookie with a bad signature, past its time or with a code outside the table below counts as none. These are the only refusals the sign-in page can show; any other cause is logged on the server and shown as `SERVICE_UNAVAILABLE`:
 
 | Code | When |
 |---|---|
 | `IDENTITY_TICKET_INVALID` | The ticket does not exist, expired, was used, was not issued for the source this browser started with, or does not match this browser's binding (for example, the redemption link was opened in another browser) |
-| `IDENTITY_SOURCE_UNAVAILABLE` | Sign-in through the source became unavailable after the ticket was issued (its feature was locked or hidden) |
+| `IDENTITY_SOURCE_UNAVAILABLE` | Sign-in through the source is not available when the sign-in starts, or became unavailable after the ticket was issued (no extension offers a sign-in through it, or its feature is locked or hidden); `params.source` when the source has a sign-in entry |
 | `USER_DISABLED` | The account is disabled |
 | `IDENTITY_NOT_PROVISIONED` | No account is linked to the external identity, and `auth.external.provision` is `existing` |
 | `IDENTITY_USERNAME_TAKEN` | The username of the account the connector would create is taken (`params.username`) |
 | `IDENTITY_SIGN_IN_FAILED` | The identity source did not confirm the sign-in: it refused, or what came back did not check out (`params.source`, `params.label`; the text uses `label`) |
 | `SERVICE_UNAVAILABLE` | The server could not complete the sign-in (for example, a database read or write failed); the error is in the server log, and starting the sign-in again is enough |
 
-All three routes are limited per client address with the rules of an extension's `public` route (60 a minute per address per route with bursts of 30), then `429 TOO_MANY_REQUESTS` with `Retry-After`. Redemption first looks the ticket up on a read-only connection, so an unknown ticket never takes the single writer connection.
+All three routes are limited per client address, then `429 TOO_MANY_REQUESTS` with `Retry-After`. `sign-in/start` and `complete` follow the rules of an extension's `public` route (60 a minute per address per route with bursts of 30). `sign-in-options` allows 1200 a minute per address with bursts of 600: all the browsers of a company often arrive through one NAT address, thousands of people open the sign-in page at almost the same time at the start of the day, and each opening reads it once; the answer is read from memory and touches no database, so the wide budget lets no one take up anything. Redemption first looks the ticket up on a read-only connection, so an unknown ticket never takes the single writer connection.
 
 While the whole server is limited, these three routes, and a connector's start and callback routes marked `SignIn`, keep working: they are signing in. A module's other `public` routes follow their method (see [ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)).
 
@@ -2550,7 +2551,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 <!-- translation-source-sha256: f868194ef6ff2a8ff6ba8e327e5551ba8ee183645c769957e7a4bfe0290bb8d7 ## Auth -->
 <!-- translation-source-sha256: dfc4613cc2a88f811c4b1d0c1db326b19ef7263ba6659098e9fa8812b0b44a23 ### Login Request and Response -->
-<!-- translation-source-sha256: e2fb4c739c391b38bb30b2f7e2f55542dcba9ed2e1360ca57ae07b19c6e993a4 ### Signing In Through an Identity Connector -->
+<!-- translation-source-sha256: a32d77d234a0c23d8705f7de590d09ec5aa5a52784aa919f3ce4cfb86527fac9 ### Signing In Through an Identity Connector -->
 <!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
 <!-- translation-source-sha256: 0567ae0b4b828c1e3b362f672b58365c8847feb841dd46ff763a72b9cd395ffe ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->

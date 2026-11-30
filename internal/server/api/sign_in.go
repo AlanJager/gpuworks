@@ -38,11 +38,13 @@ type SignInOption struct {
 	Module string
 }
 
-// SignInRedeemer redeems a sign-in ticket for its account, and answers the
-// keys that derive browser-binding handles and sign refusal cookies, both
-// derived from the master key so every member of a cluster has the same.
+// SignInRedeemer redeems a sign-in ticket for its account, spends one that
+// cannot be redeemed here, and answers the keys that derive browser-binding
+// handles and sign refusal cookies, both derived from the master key so
+// every member of a cluster has the same.
 type SignInRedeemer interface {
 	RedeemSignInTicket(ticket, source, handle string) (*store.User, error)
+	DiscardSignInTicket(ticket string) error
 	BindingKey() []byte
 	RefusalKey() []byte
 }
@@ -56,18 +58,28 @@ const (
 	// signInFailurePath is the console page a refused sign-in lands on; the
 	// refusal travels in the refusal cookie, never in the URL.
 	signInFailurePath = "/login"
+	// signInOptionsPerMinute and signInOptionsBurst are the per-address
+	// budget of GET /auth/sign-in-options: 20 a second sustained, 600 at once.
+	// One NAT address of a 2,000-seat office loading the sign-in page within
+	// a few minutes stays inside it; the answer costs microseconds of memory
+	// reads, so the limit only stops a runaway client.
+	signInOptionsPerMinute = 1200
+	signInOptionsBurst     = 600
 )
 
 // signInRoutes mounts the sign-in routes, unauthenticated.
 func (a *apiHandlers) signInRoutes(mux interface {
 	Get(string, http.HandlerFunc)
 }) {
-	// Anyone may call them, so each is limited per client address as the
-	// public routes are; a completion would otherwise let anyone keep the
-	// store busy.
-	mux.Get("/auth/sign-in-options", a.publicLimit("core GET /auth/sign-in-options", http.HandlerFunc(a.signInOptions)).ServeHTTP)
-	mux.Get("/auth/sign-in/start", a.publicLimit("core GET /auth/sign-in/start", http.HandlerFunc(a.signInStart)).ServeHTTP)
-	mux.Get("/auth/complete", a.publicLimit("core GET /auth/complete", http.HandlerFunc(a.signInComplete)).ServeHTTP)
+	// Anyone may call them, so each is limited per client address. The start
+	// and the completion keep the public routes' rate: the completion
+	// reaches the store. The options only read memory and every sign-in page
+	// asks for them, and a whole office behind one NAT address loads that
+	// page at once in the morning, so their budget is twenty times wider
+	// (signInOptionsPerMinute).
+	mux.Get("/auth/sign-in-options", a.publicLimit("core GET /auth/sign-in-options", signInOptionsPerMinute, signInOptionsBurst, http.HandlerFunc(a.signInOptions)).ServeHTTP)
+	mux.Get("/auth/sign-in/start", a.publicLimit("core GET /auth/sign-in/start", 0, 0, http.HandlerFunc(a.signInStart)).ServeHTTP)
+	mux.Get("/auth/complete", a.publicLimit("core GET /auth/complete", 0, 0, http.HandlerFunc(a.signInComplete)).ServeHTTP)
 }
 
 // signInAvailable reports whether o's start route's feature is available
@@ -111,8 +123,13 @@ func (a *apiHandlers) signInOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only local administrators use a password, and everyone else has a
 	// source to sign in through: the form folds behind their link.
+	// With no source available, the form stays open for them, and the page
+	// says why nobody else has a way in.
 	if local == auth.LocalPasswordLocalAdmin && len(out.Entries) > 0 {
 		out.PasswordForm = passwordFormFolded
+	} else if local == auth.LocalPasswordLocalAdmin {
+		out.Notice = &dto.ProductMessage{Code: messages.ErrorIdentitySourcesUnavailable,
+			Message: "only local administrators can sign in with a password, and no identity source can sign anyone in now"}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
@@ -125,8 +142,15 @@ func (a *apiHandlers) signInStart(w http.ResponseWriter, r *http.Request) {
 	source := r.URL.Query().Get("source")
 	o, ok := a.signInEntry(source)
 	if !ok {
-		writeProductError(w, http.StatusNotFound, messages.ErrorIdentitySourceUnavailable,
-			"no sign-in through this identity source is available", map[string]any{"source": source})
+		// A top-level navigation from the sign-in page: the refusal goes to
+		// the page, like every other refusal, never anywhere else. A source
+		// nobody offers is not named back; one whose feature is withdrawn is.
+		var params map[string]any
+		if a.signInSourceKnown(source) {
+			params = map[string]any{"source": source}
+		}
+		a.usageCounters().Inc(usagereport.KindLogin, "failed")
+		a.refuseSignIn(w, r, messages.ErrorIdentitySourceUnavailable, params)
 		return
 	}
 	var raw [32]byte
@@ -167,36 +191,57 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 	// The binding is spent whatever happens next.
 	http.SetCookie(w, &http.Cookie{Name: signInBindingCookie, Value: "", Path: signInBindingPath, HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, Secure: a.managementCookieSecure(r), MaxAge: -1, Expires: time.Unix(0, 0)})
-	fail := func(code string) {
+	fail := func(code string, params map[string]any) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
-		a.refuseSignIn(w, r, code, nil)
+		a.refuseSignIn(w, r, code, params)
 	}
 	// Accounts is nil only when no extension declared an identity source:
 	// nothing can complete.
+	if a.d.Extensions.Accounts == nil {
+		fail(messages.ErrorIdentityTicketInvalid, nil)
+		return
+	}
+	ticket := r.URL.Query().Get("ticket")
+	// A ticket presented here is spent whether or not it reaches redemption:
+	// one carried in a browser without the binding (a link someone was sent)
+	// must not stay redeemable in the browser it was bound to.
+	spend := func() {
+		if err := a.d.Extensions.Accounts.DiscardSignInTicket(ticket); err != nil && a.d.Log != nil {
+			a.d.Log.Error("sign-in through an identity source failed", "step", "discard a sign-in ticket", "err", err)
+		}
+	}
 	cookie, err := r.Cookie(signInBindingCookie)
-	if err != nil || a.d.Extensions.Accounts == nil {
-		fail(messages.ErrorIdentityTicketInvalid)
+	if err != nil {
+		spend()
+		fail(messages.ErrorIdentityTicketInvalid, nil)
 		return
 	}
 	source, binding, ok := strings.Cut(cookie.Value, ".")
 	if !ok || source == "" || binding == "" {
-		fail(messages.ErrorIdentityTicketInvalid)
+		spend()
+		fail(messages.ErrorIdentityTicketInvalid, nil)
 		return
 	}
 	// The source's sign-in may have been withdrawn (its feature locked)
 	// since the ticket was issued; asked before redeeming, so a withdrawn
-	// source records no sign-in on the link and leaves the ticket to expire.
+	// source records no sign-in on the link.
 	if _, ok := a.signInEntry(source); !ok {
-		fail(messages.ErrorIdentitySourceUnavailable)
+		spend()
+		// Named only when it is a source this server offers, as at the start.
+		var params map[string]any
+		if a.signInSourceKnown(source) {
+			params = map[string]any{"source": source}
+		}
+		fail(messages.ErrorIdentitySourceUnavailable, params)
 		return
 	}
-	u, err := a.d.Extensions.Accounts.RedeemSignInTicket(r.URL.Query().Get("ticket"), source, a.signInHandle(source, binding))
+	u, err := a.d.Extensions.Accounts.RedeemSignInTicket(ticket, source, a.signInHandle(source, binding))
 	switch {
 	case errors.Is(err, store.ErrSignInTicketInvalid):
-		fail(messages.ErrorIdentityTicketInvalid)
+		fail(messages.ErrorIdentityTicketInvalid, nil)
 		return
 	case errors.Is(err, store.ErrUserDisabled):
-		fail(messages.ErrorUserDisabled)
+		fail(messages.ErrorUserDisabled, nil)
 		return
 	case err != nil:
 		a.signInFault(fail, "redeem a sign-in ticket", source, err)
@@ -217,9 +262,20 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 // signInFault is a completion the server could not carry out: it is logged and
 // the browser lands on the sign-in page with SERVICE_UNAVAILABLE, as a password
 // sign-in answers 503 when the store fails.
-func (a *apiHandlers) signInFault(fail func(string), step, source string, err error) {
+func (a *apiHandlers) signInFault(fail func(string, map[string]any), step, source string, err error) {
 	if a.d.Log != nil {
 		a.d.Log.Error("sign-in through an identity source failed", "step", step, "source", source, "err", err)
 	}
-	fail(messages.ErrorServiceUnavailable)
+	fail(messages.ErrorServiceUnavailable, nil)
+}
+
+// signInSourceKnown reports whether some extension offers a sign-in through
+// source, available or not.
+func (a *apiHandlers) signInSourceKnown(source string) bool {
+	for _, o := range a.d.Extensions.SignIns {
+		if o.Source == source {
+			return true
+		}
+	}
+	return false
 }

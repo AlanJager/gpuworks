@@ -46,10 +46,14 @@ func TestSignInTicketsMigrationAddsTheTableAndIndex(t *testing.T) {
 	if !db.Migrator().HasTable("sign_in_tickets") {
 		t.Fatal("sign_in_tickets is missing")
 	}
-	for _, col := range []string{"TokenHash", "UserID", "IdentityID", "Source", "Handle", "CreatedAt", "ExpiresAt"} {
-		if !db.Migrator().HasColumn(&SignInTicket{}, col) {
+	for _, col := range []string{"token_hash", "user_id", "identity_id", "source", "handle", "expires_at"} {
+		if !db.Migrator().HasColumn("sign_in_tickets", col) {
 			t.Fatalf("sign_in_tickets.%s is missing", col)
 		}
+	}
+	// A ticket lives a minute; no creation time is kept.
+	if db.Migrator().HasColumn("sign_in_tickets", "created_at") {
+		t.Fatal("sign_in_tickets.created_at exists")
 	}
 	if !db.Migrator().HasIndex(&UserIdentity{}, "idx_user_identities_source") {
 		t.Fatal("idx_user_identities_source is missing")
@@ -286,10 +290,11 @@ func TestRevokeLinkedAccountSessionsEndsOnlyThatAccountsSessions(t *testing.T) {
 	}
 }
 
-// Concurrent sign-ups of one new identity create one account: the writer
+// Concurrent creates of one new identity make one account: the writer
 // connection serializes them, and every later one gets a typed error, never a
-// raw constraint failure.
-func TestConcurrentExternalSignUpsCreateOneAccount(t *testing.T) {
+// raw constraint failure, which a first sign-in reads as "linked meanwhile"
+// (extmodule TestConcurrentExternalSignUpsCreateOneAccount).
+func TestConcurrentExternalCreatesAreRefusedWithTypedErrors(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	errs := make(chan error, 8)
 	for i := 0; i < 8; i++ {
@@ -476,5 +481,32 @@ func TestARedemptionWhoseTicketWasDeletedMeanwhileIsRefused(t *testing.T) {
 	var signedIn UserIdentity
 	if err := st.DB().First(&signedIn, link.ID).Error; err != nil || signedIn.LastSignInAt != nil {
 		t.Fatalf("the refused redemption recorded a sign-in: %+v %v", signedIn, err)
+	}
+}
+
+// A discarded ticket is gone, so it cannot be redeemed afterwards even in the
+// browser it was bound to; discarding a ticket that does not exist is no
+// error and reaches no row.
+func TestADiscardedTicketCannotBeRedeemed(t *testing.T) {
+	st, u, link := openSignInFileStore(t)
+	ticket, err := st.IssueSignInTicket(u.ID, link.ID, "acme", testHandle, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := st.IssueSignInTicket(u.ID, link.ID, "acme", testHandle, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DiscardSignInTicket(ticket); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DiscardSignInTicket("no-such-ticket"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RedeemSignInTicket(ticket, "acme", testHandle); !errors.Is(err, ErrSignInTicketInvalid) {
+		t.Fatalf("a discarded ticket redeems: %v", err)
+	}
+	if _, err := st.RedeemSignInTicket(other, "acme", testHandle); err != nil {
+		t.Fatalf("another ticket was discarded with it: %v", err)
 	}
 }

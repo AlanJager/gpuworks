@@ -23,12 +23,12 @@
 
 3. **两种连接器形状。**
    - **跳转式**（OIDC、SAML、OAuth2 办公平台）：
-     1. 登录页列出入口（决策 6），用户点击后先到核心的 `GET /api/v1/auth/sign-in/start?source=…`。核心生成一个随机的**浏览器绑定**：连同来源名存进一次性的 `HttpOnly`、`Secure`、`SameSite=Lax`、10 分钟有效的 Cookie，再把浏览器重定向到连接器声明的 `start` 路由，查询参数里带一个由来源与绑定派生、不能反推出绑定的句柄（以 master key 派生的密钥做 HMAC）；
+     1. 登录页列出入口（决策 6），用户点击后先到核心的 `GET /api/v1/auth/sign-in/start?source=…`。核心生成一个随机的**浏览器绑定**：连同来源名存进一次性的 `HttpOnly`、`SameSite=Lax`、10 分钟有效的 Cookie（`Secure` 与会话 Cookie 一样随 `managementCookieSecure`：请求经 TLS 到达，或管理地址是 `https` 时设置），再把浏览器重定向到连接器声明的 `start` 路由，查询参数里带一个由来源与绑定派生、不能反推出绑定的句柄（以 master key 派生的密钥做 HMAC）；
      2. 连接器把浏览器带去身份源，句柄随自己的 state 往返；身份源带回结果到连接器的 `public` 回调路由，连接器自己校验（state、nonce、签名、换取令牌）；
      3. 连接器调用宿主的 `accounts.sign_in`（决策 4），交出 `{source, subject, profile, handle}`；核心按链接找到或建立用户（决策 5），返回一个绑定到这个句柄的一次性登录票据；
      4. 连接器把浏览器重定向到核心的 `GET /api/v1/auth/complete?ticket=…`。核心核对票据与浏览器带来的绑定 Cookie 是否对应：票据须是为 Cookie 里的来源签发、绑定到由它算出的句柄，一致才建立会话、设置会话 Cookie，再删掉绑定 Cookie、跳到控制台。
 
-     票据 60 秒内有效、只能兑换一次、只存哈希，绑定签发时的来源与句柄。票据只在进入兑换时作废：进入兑换的不论成败都被删除，没进入兑换的（没有绑定 Cookie、来源已不可用）不动，它仍绑定在原来的句柄上，到期作废；同时兑换同一张票据的两个请求只有一个成功。兑换**只认浏览器绑定**，不看 `Sec-Fetch-Site` 与 `Origin`：经身份源跳回的这次顶层 GET 本来就是跨站的，`managementOriginAllowed` 会拒绝它；而顶层 GET 不带 `Origin`，那个检查也绑定不了任何东西。绑定挡住登录 CSRF：攻击者用自己的身份换到的票据绑定在攻击者的浏览器上，诱导受害者打开兑换链接时，受害者的浏览器没有对应的 Cookie，兑换以 `IDENTITY_TICKET_INVALID` 拒绝。连接器的路由不需要设置核心 Cookie，自己的 state Cookie 照常经 `Cookies` 设置。
+     票据 60 秒内有效、只能兑换一次、只存哈希，绑定签发时的来源与句柄。被出示过的票据一律作废：进入兑换的不论成败都被删除；没进入兑换的（没有绑定 Cookie、绑定 Cookie 不成形、来源已不可用）也按哈希删除，先在只读连接上查到它才去写，查不到不占用写连接。票据出现在 URL 里，可能经历史记录、日志或 `Referer` 泄露，出示过一次就不再能兑换，泄露的票据因此用不了；同时兑换同一张票据的两个请求只有一个成功。兑换**只认浏览器绑定**，不看 `Sec-Fetch-Site` 与 `Origin`：经身份源跳回的这次顶层 GET 本来就是跨站的，`managementOriginAllowed` 会拒绝它；而顶层 GET 不带 `Origin`，那个检查也绑定不了任何东西。绑定挡住登录 CSRF：攻击者用自己的身份换到的票据绑定在攻击者的浏览器上，诱导受害者打开兑换链接时，受害者的浏览器没有对应的 Cookie，兑换以 `IDENTITY_TICKET_INVALID` 拒绝。连接器的路由不需要设置核心 Cookie，自己的 state Cookie 照常经 `Cookies` 设置。
    - **密码式**（LDAP）：登录时核心查到用户名链接到某个密码式来源，就在登录请求里同步调用该连接器的校验接口（`POST /gwx/v1/accounts/verify`，超时 5 秒），只得到「通过、不通过、身份源不可达」三种结果。这正是 ADR 0071 决策 3 允许的那一处同步调用。没有链接的用户照常校验本地密码；身份源不可达时，本地用户与已有会话不受影响，不做离线校验缓存（ADR 0071 决策 19）。
 
 4. **宿主能力 `host.accounts`。** 插件包在清单里请求权限 `write:accounts`（风险 `high`），只有发布者证书授予了它的包才能用；编译模块经 `app.Host.Accounts()` 得到同一组操作。操作都以连接器自己的来源名为范围：
@@ -64,7 +64,7 @@
 
 9. **编译模块的 `public` 路由。** `api.RouteAccess` 增加 `AccessPublic`：不认证，按客户端地址限流（规则同插件路由的 `public`）；它的处理链从不读取也从不续期会话，处理函数拿不到调用者的身份，路由仍须指明功能或标为社区路由。整台服务端被限制时公开路由怎样分类由 [ADR 0088](0088-extension-public-routes-under-a-platform-limit.md) 决定：按方法分读与写，只有标为 `RouteSpec.SignIn` 的路由照常可用。连接器的起始路由与身份源回调的路由都标为 `SignIn`，登录入口的起始路由必须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查）。核心的三条登录路由（`sign-in-options`、`sign-in/start`、`complete`）也按客户端地址限流；兑换先在只读连接上查票据，查不到不占用唯一的写连接。
 
-10. **码。** `IDENTITY_TICKET_INVALID`（票据不存在、过期、已使用、来源不符，或与浏览器绑定不对应）、`IDENTITY_PROTECTED_USER`（连接器试图停用、恢复、改名或踢下线管理员）、`IDENTITY_NOT_PROVISIONED`、`IDENTITY_USERNAME_TAKEN{username}`、`IDENTITY_SOURCE_CONFLICT{source}`（来源名已被别的包或模块拥有）、`IDENTITY_SOURCE_UNAVAILABLE{source}`（这个来源现在不能登录：没有扩展经它提供登录、所属功能被锁定或隐藏，或密码式校验时身份源不可达）、`IDENTITY_SIGN_IN_FAILED{source, label}`（身份源没有确认这次登录：拒绝了，或带回的结果校验不过）、`USER_DISABLED`、`LOCAL_PASSWORD_DISABLED`。
+10. **码。** `IDENTITY_TICKET_INVALID`（票据不存在、过期、已使用、来源不符，或与浏览器绑定不对应）、`IDENTITY_PROTECTED_USER`（连接器试图停用、恢复、改名或踢下线管理员）、`IDENTITY_NOT_PROVISIONED`、`IDENTITY_USERNAME_TAKEN{username}`、`IDENTITY_SOURCE_CONFLICT{source}`（来源名已被别的包或模块拥有）、`IDENTITY_SOURCE_UNAVAILABLE{source}`（这个来源现在不能登录：没有扩展经它提供登录、所属功能被锁定或隐藏，或密码式校验时身份源不可达）、`IDENTITY_SIGN_IN_FAILED{source, label}`（身份源没有确认这次登录：拒绝了，或带回的结果校验不过）、`USER_DISABLED`、`LOCAL_PASSWORD_DISABLED`、`ACCOUNTS_PAGE_LIMIT_INVALID{limit, max}`（分页读账号时 `limit` 不在 1 到 500 之间）、`IDENTITY_SOURCES_UNAVAILABLE`（只有本地管理员用密码登录，而现在没有可用的身份源：登录页的说明，不是拒绝）。
 
 ## 扩展等级
 

@@ -141,26 +141,27 @@ var signInRefusalFallback = map[string]string{
 }
 
 // SignInFinisher sends a browser on from a connector's callback: to the
-// core's completion with a ticket, or to the sign-in page with a refusal.
-// It is the one place a sign-in's outcome becomes the browser's next stop;
-// compiled modules reach it through app.Host, and a plugin package's
-// response would go through the same.
-type SignInFinisher func(w http.ResponseWriter, r *http.Request, source string, out messages.SignInOutcome)
+// core's completion with ticket, or to the sign-in page with refusal (one of
+// messages.SignInRefusals) and its params. cause is what the sign-in
+// answered, for the log. It is the one place a sign-in's outcome
+// (accounts.SignInOutcome) becomes the browser's next stop; compiled modules
+// reach it through app.Host, and a plugin package's response would go through
+// the same.
+type SignInFinisher func(w http.ResponseWriter, r *http.Request, source, ticket, refusal string, params map[string]any, cause error)
 
 // signInFinisher is the router's finisher; Router hands it to
 // ExtensionDeps.Finish.
 func signInFinisher(a *apiHandlers) SignInFinisher {
-	return func(w http.ResponseWriter, r *http.Request, source string, out messages.SignInOutcome) {
-		if out.Ticket != "" && out.Refusal == "" {
+	return func(w http.ResponseWriter, r *http.Request, source, ticket, refusal string, params map[string]any, cause error) {
+		if ticket != "" && refusal == "" {
 			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, "/api/v1/auth/complete?ticket="+url.QueryEscape(out.Ticket), http.StatusFound)
+			http.Redirect(w, r, "/api/v1/auth/complete?ticket="+url.QueryEscape(ticket), http.StatusFound)
 			return
 		}
-		code := out.Refusal
-		if out.Err != nil && a.d.Log != nil && (code == messages.ErrorServiceUnavailable || !messages.IsSignInRefusal(code)) {
-			a.d.Log.Error("sign-in through an identity source failed", "step", "connector sign-in", "source", source, "err", out.Err)
+		if cause != nil && a.d.Log != nil && (refusal == messages.ErrorServiceUnavailable || !messages.IsSignInRefusal(refusal)) {
+			a.d.Log.Error("sign-in through an identity source failed", "step", "connector sign-in", "source", source, "err", cause)
 		}
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
-		a.refuseSignIn(w, r, code, out.Params)
+		a.refuseSignIn(w, r, refusal, params)
 	}
 }
