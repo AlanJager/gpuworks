@@ -107,6 +107,14 @@ func (w *world) writeExec(path, body string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		w.t.Fatal(err)
 	}
+	// The world links real tools into its PATH; writing over one of those
+	// names would follow the link to the system's binary (and succeed when
+	// the tests run as root). A fake replaces the link, never its target.
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if err := os.Remove(path); err != nil {
+			w.t.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
 		w.t.Fatal(err)
 	}

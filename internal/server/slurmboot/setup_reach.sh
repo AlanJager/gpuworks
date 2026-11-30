@@ -112,11 +112,15 @@ reach_nodes() {
 		REACH_SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new"
 		started=$(date +%s)
 		running=0
+		begun=''
 		for n in $GPU_NODES; do
-			if [ $(($(date +%s) - started)) -ge "$DIST_BUDGET" ]; then
+			# As in sync_nodes: whole seconds can read 1 at once, and no
+			# budget is spent before the first node, so it is always asked.
+			if [ -n "$begun" ] && [ $(($(date +%s) - started)) -ge "$DIST_BUDGET" ]; then
 				: >"$WORK/reach/$(clean "$n")"
 				continue
 			fi
+			begun=1
 			reach_node_ssh "$n" &
 			running=$((running + 1))
 			if [ "$running" -ge "$DIST_JOBS" ]; then
