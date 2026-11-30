@@ -114,6 +114,7 @@ func TestExtensionPublicRoutesUnderALimitFollowTheirMethod(t *testing.T) {
 		dynRoute("GET", "/hook", DynamicPublic, func(r *DynamicRoute) { r.RatePerMinute, r.RateBurst = 600, 600 }),
 		dynRoute("POST", "/hook", DynamicPublic, func(r *DynamicRoute) { r.RatePerMinute, r.RateBurst = 600, 600 }),
 		dynRoute("POST", "/concealed", DynamicPublic, func(r *DynamicRoute) { r.Feature, r.RatePerMinute, r.RateBurst = "acme.hidden", 600, 600 }),
+		dynRoute("POST", "/backup", DynamicPublic, func(r *DynamicRoute) { r.Feature, r.RatePerMinute, r.RateBurst = "acme.backup", 600, 600 }),
 		dynRoute("POST", "/items", DynamicMember),
 	}, func(d *Deps) {
 		d.Extensions.Platform = limiter
@@ -122,6 +123,7 @@ func TestExtensionPublicRoutesUnderALimitFollowTheirMethod(t *testing.T) {
 			{Method: http.MethodPost, Pattern: "/x/fake/hook", Access: AccessPublic, Community: true},
 			{Method: http.MethodPost, Pattern: "/x/fake/acs", Access: AccessPublic, SignIn: true, Community: true},
 			{Method: http.MethodPost, Pattern: "/x/fake/concealed", Access: AccessPublic, Feature: "acme.hidden"},
+			{Method: http.MethodPost, Pattern: "/x/fake/backup", Access: AccessPublic, Feature: "acme.backup"},
 			{Method: http.MethodPost, Pattern: "/x/fake/things", Community: true},
 		}}}
 	})
@@ -147,6 +149,10 @@ func TestExtensionPublicRoutesUnderALimitFollowTheirMethod(t *testing.T) {
 		{"a package's change that needs a session, without one", "", "POST", "/api/v1/x/acme_fake/items", want{code: 401}, want{code: 401}, want{code: 401}},
 		{"a module's public change of a hidden feature", "", "POST", "/api/v1/x/fake/concealed", want{code: 404}, want{code: 404}, want{code: 404}},
 		{"a package's public change of a hidden feature", "", "POST", "/api/v1/x/acme_fake/concealed", want{code: 404}, want{code: 404}, want{code: 404}},
+		// Only a hidden feature lets the change through to its 404: a public
+		// change of an available feature is refused like any other.
+		{"a module's public change of an available feature", "", "POST", "/api/v1/x/fake/backup", served, want{403, readOnly}, want{403, locked}},
+		{"a package's public change of an available feature", "", "POST", "/api/v1/x/acme_fake/backup", served, want{403, readOnly}, want{403, locked}},
 		{"a module's public path by a method it does not declare", "", "DELETE", "/api/v1/x/fake/start", want{code: 401}, want{code: 401}, want{code: 401}},
 		{"a package's public path by a method it does not declare", "", "DELETE", "/api/v1/x/acme_fake/hook", want{code: 401}, want{code: 401}, want{code: 401}},
 	} {

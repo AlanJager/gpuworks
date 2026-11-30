@@ -32,6 +32,9 @@ A plugin package's public routes (callable without signing in, `access: public`)
 
 - This tightens the behaviour of GWKS-477 (`02852bd00`): under a limit a plugin package's public POST is no longer served; its public GET still is. This build embeds no project root key yet, and no trusted plugin package has been published.
 - An identity connector's (ADR 0085) start and callback routes all set `SignIn`.
+- "A limit tells no one it exists" holds only relative to an unlimited server. A hidden feature's public route answers 404 `FEATURE_UNAVAILABLE` (its params name the feature key) and is rate-limited like any public route, so it can answer 429; a path that does not exist answers 401 and never 429. An anonymous caller can therefore tell "a hidden feature has a public route here" from "this path does not exist". That is so on an unlimited server too, and plugin packages' public routes have always been so. Making the two indistinguishable would require a public route's 404 to look like an unknown path, which conflicts with "a public route is public anyway"; it is left to ADR 0085 step 3, to decide together with plugin packages' public routes.
+- The guard hands a hidden feature's public route back to the chain, whose feature gate answers 404. The guard and the feature gate each read the feature's availability (on the plugin side, each matches the route), so if the feature turns from hidden to available (or the package is replaced) between the two reads, that one write runs on a server that is still limited. The window is within one request and needs an administrator's action at the same moment; ADR 0085 step 3 has the guard write that 404 itself and keep the plugin side's match.
+- Compiled modules' and plugin packages' public routes share one per-address rate table of at most 10,000 addresses, least recently used first out. A caller that rotates enough addresses (for example many /64s inside one IPv6 /48) keeps getting fresh bursts and pushes others' buckets out; memory stays bounded. To tighten it, split the capacity per route or group IPv6 by a wider prefix.
 
 ## Implementation status
 
@@ -42,5 +45,5 @@ Implemented: `api.AccessPublic`, `RouteSpec.SignIn`, the mount-time checks, the 
 <!-- translation-source-sha256: fd395d392c6c57317bd46eca37ac0b864fe7694f49d0c08755fffa13637c282c ## Decision -->
 <!-- translation-source-sha256: 0f8d8d3042b02a5252342703452b17a470de574c313e0bd76da663214c5aa148 ## Extension level -->
 <!-- translation-source-sha256: e7ca6fa6225b3cfc4c99bc84786998b3219e180998af4dd6650882fac3a40fb7 ## Trade-offs -->
-<!-- translation-source-sha256: d5eb37330b5e35c7434176780fed2b6c895adfe95d5521e090cc82e6c39c5857 ## Consequences -->
+<!-- translation-source-sha256: 1f52ceccca6199d9dfb71d1a6c890b07f6c327a503546183cfb98f869b44257c ## Consequences -->
 <!-- translation-source-sha256: b27a8ec0313beda07a6dddfe8c0b725ee5307d9578769a9b63ba2170c6ccff57 ## Implementation status -->
