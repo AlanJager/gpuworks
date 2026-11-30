@@ -50,12 +50,12 @@ test("the table pages ten nodes at a time and keeps its columns where they were"
   const widths = () => [...table.querySelectorAll("thead th")].map((cell) => (cell as HTMLElement).style.width);
   const names = () => within(table).getAllByRole("row").slice(1).map((row) => row.textContent?.match(/node-\d+/)?.[0]);
   assert.ok(table.classList.contains("table-fixed"));
-  assert.deepEqual(widths().slice(1), ["320px", "200px"]);
+  assert.deepEqual(widths().slice(1), ["280px", "130px", "180px"]);
   assert.equal(names().length, 10, "a page holds ten nodes");
   assert.equal(names()[0], "node-0");
   await userEvent.setup().click(within(modal).getByRole("button", { name: locale.common.resourceTable.nextPage }));
   assert.deepEqual(names(), ["node-10", "node-11"], "the second page holds the rest");
-  assert.deepEqual(widths().slice(1), ["320px", "200px"], "the longer ids of page two do not move the columns");
+  assert.deepEqual(widths().slice(1), ["280px", "130px", "180px"], "the longer ids of page two do not move the columns");
   assert.equal(within(modal).getAllByText("a…0123456789").length, 2, "a long id keeps its first and last segments");
 });
 
@@ -114,4 +114,17 @@ test("loading and error states render without a preview", () => {
   mount(null, () => {}, { error: "artifact unreadable" });
   assert.ok(screen.getByText("artifact unreadable"));
   assert.ok(screen.getByRole("dialog", { name: k.selected }));
+});
+
+test("what happens to each node is a column of its own, so an upgradable row is one line", () => {
+  mount(preview({ target_version: "b64e92b7-ee.4935a06-agentupg3", nodes: [
+    { node_uuid: "c", name: "Eligible C", from_version: "1c9a7b6a-ee.4935a06-agentupg2", os: "linux", arch: "amd64", transport: "push", eligibility: "eligible", version_change: "different_build" },
+    { node_uuid: "a", name: "Offline A", from_version: "v26.11.0", os: "linux", arch: "amd64", transport: "", eligibility: "offline" },
+  ], node_uuids: ["c", "a"], counts: { eligible: 1, offline: 1 } }));
+  const table = screen.getByRole("dialog").querySelector("table")!;
+  const headers = [...table.querySelectorAll("thead th")].map((cell) => cell.textContent);
+  assert.deepEqual(headers, [k.columns.node, k.columns.version, k.columns.action, k.columns.status]);
+  const [eligible, offline] = within(table).getAllByRole("row").slice(1).map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent));
+  assert.deepEqual(eligible, ["Eligible C", "1c9a7b6a…agentupg2 → b64e92b7…agentupg3", locale.nodes.fleet.replaceBuild, k.eligibility.eligible]);
+  assert.deepEqual(offline, ["Offline A", "v26.11.0", "—", k.eligibility.offline], "a skipped node has no action");
 });

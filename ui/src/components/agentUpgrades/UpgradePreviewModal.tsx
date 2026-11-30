@@ -14,7 +14,7 @@ const kindTone: Record<string, Pick<BadgeProps, "status" | "color">> = { stable:
 
 const PAGE_SIZE = 10;
 /** Fixed widths keep the columns where they are from one page to the next. */
-const COLUMN_WIDTHS = { version: 320, status: 200 };
+const COLUMN_WIDTHS = { version: 280, action: 130, status: 180 };
 
 // The batch upgrades the nodes it can and records why it skips the rest, so
 // the dialog leads with what will happen and starts in one click.
@@ -61,6 +61,7 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
               <TableRow>
                 <TableHead>{t("batchUpgrade.columns.node")}</TableHead>
                 <TableHead style={{ width: COLUMN_WIDTHS.version }}>{t("batchUpgrade.columns.version")}</TableHead>
+                <TableHead style={{ width: COLUMN_WIDTHS.action }}>{t("batchUpgrade.columns.action")}</TableHead>
                 <TableHead style={{ width: COLUMN_WIDTHS.status }}>{t("batchUpgrade.columns.status")}</TableHead>
               </TableRow>
             </TableHeader>
@@ -72,11 +73,14 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
                   <TableCell className="text-fg-default">
                     {/* Both ends of each id stay readable on one line; the full pair is on hover. */}
                     {upgrades
-                      ? <div className="flex flex-col items-start gap-1">
-                          <span className="whitespace-nowrap" title={`${node.from_version} → ${preview.target_version}`}>{shortBuild(node.from_version)} → {shortBuild(preview.target_version)}</span>
-                          <Badge size="sm" status="neutral">{t(node.downgrade ? "fleet.status.downgrade" : node.version_change === "upgrade" ? "fleet.willUpgrade" : "fleet.replaceBuild")}</Badge>
-                        </div>
-                      : <span className="whitespace-nowrap" title={node.from_version}>{shortBuild(node.from_version) || "—"}</span>}
+                      ? <span className="block truncate whitespace-nowrap" title={`${node.from_version} → ${preview.target_version}`}>{shortBuild(node.from_version)} → {shortBuild(preview.target_version)}</span>
+                      : <span className="block truncate whitespace-nowrap" title={node.from_version}>{shortBuild(node.from_version) || "—"}</span>}
+                  </TableCell>
+                  {/* What the batch does to the node has its own column, so an upgradable row stays one line tall. */}
+                  <TableCell className="text-fg-default">
+                    {upgrades
+                      ? <Badge size="sm" status="neutral">{t(node.downgrade ? "fleet.status.downgrade" : node.version_change === "upgrade" ? "fleet.willUpgrade" : "fleet.replaceBuild")}</Badge>
+                      : <span className="text-fg-muted">—</span>}
                   </TableCell>
                   <TableCell className="text-fg-default">
                     {upgrades
