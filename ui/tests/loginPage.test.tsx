@@ -17,10 +17,14 @@ class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
 Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, configurable: true });
 const closeChannels = trackMessageChannels();
 
-const locale = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/en/${ns}.json`, import.meta.url), "utf8"));
+const localeOf = (lng: string, ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lng}/${ns}.json`, import.meta.url), "utf8"));
+const locale = (ns: string) => localeOf("en", ns);
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({
-  lng: "en", fallbackLng: "en", resources: { en: { common: locale("common"), auth: locale("auth") } },
+  lng: "en", fallbackLng: "en", resources: {
+    en: { common: locale("common"), auth: locale("auth") },
+    zh: { common: localeOf("zh", "common"), auth: localeOf("zh", "auth") },
+  },
   defaultNS: "common", interpolation: { escapeValue: false },
 });
 
@@ -33,6 +37,12 @@ const { DEFAULT_LOGO, resetBrandingForTest } = await import("../src/branding.tsx
 
 const originalPrefetch = apiModule.api.prefetchUpdates;
 const originalBranding = apiModule.api.branding;
+const originalSignInOptions = apiModule.api.signInOptions;
+type Refusal = { code: string; params?: Record<string, unknown>; message: string };
+const options = (local_password: "all" | "local_admin", password_form: "shown" | "folded", entries: { source: string; label: string; url: string }[], refusal?: Refusal, notice?: Refusal) =>
+  ({ local_password, password_form, entries, ...(refusal ? { refusal } : {}), ...(notice ? { notice } : {}) });
+const passwordOnly = async () => options("all", "shown", []);
+apiModule.api.signInOptions = passwordOnly;
 const originalFetch = globalThis.fetch;
 const defaultBranding = async () => ({ product_name: "", console_title: "", login_description: "", logo: "" });
 apiModule.api.branding = defaultBranding;
@@ -40,10 +50,12 @@ afterEach(() => {
   cleanup();
   apiModule.api.prefetchUpdates = originalPrefetch;
   apiModule.api.branding = defaultBranding;
+  apiModule.api.signInOptions = passwordOnly;
   globalThis.fetch = originalFetch;
+  window.history.replaceState(null, "", "/");
   resetBrandingForTest();
 });
-after(() => { apiModule.api.branding = originalBranding; });
+after(() => { apiModule.api.branding = originalBranding; apiModule.api.signInOptions = originalSignInOptions; });
 after(() => closeChannels());
 
 function page(onLogin: () => void = () => {}) {
@@ -190,4 +202,183 @@ test("invalid credentials retain their specific sign-in guidance", async () => {
   await user.type(await screen.findByLabelText("Username"), "admin");
   await user.type(screen.getByLabelText("Password"), "password{Enter}");
   assert.ok((await screen.findByRole("alert")).textContent?.includes("Incorrect username or password. Check your credentials and try again."));
+});
+
+const acme = { source: "acme", label: "Acme ID", url: "/api/v1/auth/sign-in/start?source=acme" };
+
+test("while the sign-in options load, and when they fail, the password form is all there is", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  let resolve!: (v: Awaited<ReturnType<typeof passwordOnly>>) => void;
+  apiModule.api.signInOptions = () => new Promise((r) => { resolve = r; });
+  const view = render(page());
+  assert.ok(await screen.findByRole("button", { name: "Sign in" }));
+  assert.equal(screen.queryByRole("navigation"), null);
+  resolve(options("all", "shown", []));
+  await waitFor(() => assert.ok(screen.getByLabelText("Password")));
+  assert.equal(screen.queryByRole("navigation"), null, "no entries, no list");
+  view.unmount();
+
+  apiModule.api.signInOptions = async () => { throw new Error("server unreachable"); };
+  render(page());
+  assert.ok(await screen.findByLabelText("Password"));
+  assert.equal(screen.queryByRole("navigation"), null);
+});
+
+test("sign-in options that fail to load say so, and a retry lists the entries", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  let calls = 0;
+  apiModule.api.signInOptions = async () => {
+    calls++;
+    if (calls === 1) throw new Error("server unreachable");
+    return options("all", "shown", [acme]);
+  };
+  render(page());
+  const alert = await screen.findByRole("alert");
+  assert.match(alert.textContent ?? "", /The other ways to sign in could not be loaded\./);
+  assert.ok(screen.getByLabelText("Password"), "the password form stays while the options are missing");
+  assert.equal(screen.queryByRole("navigation"), null);
+  // Keyboard: the retry is a button reached by focus and pressed with Enter.
+  const user = userEvent.setup();
+  const retry = within(alert).getByRole("button", { name: "Retry" });
+  retry.focus();
+  await user.keyboard("{Enter}");
+  assert.ok(await screen.findByRole("link", { name: "Acme ID" }));
+  assert.equal(calls, 2);
+  assert.equal(screen.queryByRole("alert"), null, "the error is gone once the options load");
+});
+
+test("a retry that fails again keeps the error and the retry", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  let calls = 0;
+  apiModule.api.signInOptions = async () => { calls++; throw new Error("server unreachable"); };
+  render(page());
+  const user = userEvent.setup();
+  await user.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Retry" }));
+  await waitFor(() => assert.equal(calls, 2));
+  assert.ok(within(await screen.findByRole("alert")).getByRole("button", { name: "Retry" }));
+});
+
+test("the identity sources the server offers are links under the password form", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme]);
+  render(page());
+  const nav = await screen.findByRole("navigation", { name: "Or sign in with" });
+  const link = within(nav).getByRole("link", { name: "Acme ID" });
+  assert.equal(link.getAttribute("href"), "/api/v1/auth/sign-in/start?source=acme");
+  assert.ok(screen.getByLabelText("Password"), "the password form stays for everyone");
+  // Keyboard: the entry is the next stop after the password form's last
+  // control, and Enter follows it.
+  const user = userEvent.setup();
+  screen.getByRole("button", { name: "Forgot password?" }).focus();
+  await user.tab();
+  assert.ok(document.activeElement === link, "one Tab from the password form reaches the entry");
+  await user.tab({ shift: true });
+  assert.ok(document.activeElement === screen.getByRole("button", { name: "Forgot password?" }), "Shift+Tab goes back to the form");
+  link.focus();
+  let followed = "";
+  link.addEventListener("click", (e) => { followed = link.getAttribute("href") ?? ""; e.preventDefault(); });
+  await user.keyboard("{Enter}");
+  assert.equal(followed, "/api/v1/auth/sign-in/start?source=acme");
+});
+
+test("when only local administrators use a password, the form is one click away", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  apiModule.api.signInOptions = async () => options("local_admin", "folded", [acme]);
+  render(page());
+  assert.ok(await screen.findByRole("link", { name: "Acme ID" }));
+  assert.equal(screen.queryByLabelText("Password"), null);
+  const user = userEvent.setup();
+  const reveal = screen.getByRole("button", { name: "Sign in with a password as a local administrator" });
+  reveal.focus();
+  await user.keyboard("{Enter}");
+  assert.ok(await screen.findByLabelText("Password"));
+});
+
+test("local administrators keep the password form when no identity source is offered", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  apiModule.api.signInOptions = async () => options("local_admin", "shown", [], undefined,
+    { code: "IDENTITY_SOURCES_UNAVAILABLE", message: "only local administrators can sign in with a password, and no identity source can sign anyone in now" });
+  render(page());
+  await waitFor(() => assert.ok(screen.getByLabelText("Password")));
+  assert.equal(screen.queryByRole("button", { name: "Sign in with a password as a local administrator" }), null);
+  // Everyone else is told why there is no way in for them, as the server says.
+  const notice = await screen.findByRole("status");
+  assert.match(notice.textContent ?? "", /only local administrators can sign in, with a password/);
+  assert.equal(screen.queryByRole("alert"), null, "the notice is not an error");
+});
+
+test("the notice reads in the page's language", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  apiModule.api.signInOptions = async () => options("local_admin", "shown", [], undefined, { code: "IDENTITY_SOURCES_UNAVAILABLE", message: "x" });
+  await i18n.changeLanguage("zh");
+  try {
+    render(page());
+    assert.match((await screen.findByRole("status")).textContent ?? "", /只有本地管理员能用密码登录/);
+  } finally {
+    await i18n.changeLanguage("en");
+  }
+});
+
+test("a refused sign-in shows the refusal the server reads back, with its params", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme],
+    { code: "IDENTITY_USERNAME_TAKEN", params: { username: "alice" }, message: "another account already has this username" });
+  const view = render(page());
+  const alert = await screen.findByRole("alert");
+  assert.equal(alert.textContent, "Another account already has the username alice.");
+  view.unmount();
+
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme],
+    { code: "IDENTITY_SIGN_IN_FAILED", params: { source: "acme", label: "Acme ID" }, message: "the identity source did not confirm this sign-in" });
+  const failed = render(page());
+  assert.equal((await screen.findByRole("alert")).textContent, "Acme ID did not confirm this sign-in. Try again, or sign in another way.");
+  failed.unmount();
+
+  // No refusal from the server: nothing is shown.
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme]);
+  render(page());
+  assert.ok(await screen.findByRole("link", { name: "Acme ID" }), "the entry renders");
+  assert.ok(screen.queryByRole("alert") === null, "no refusal, no alert");
+});
+
+test("a sign-in the server could not complete reads in the page's language, with no English detail", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme], { code: "SERVICE_UNAVAILABLE", message: "" });
+  const view = render(page());
+  assert.equal((await screen.findByRole("alert")).textContent, "Service unavailable");
+  view.unmount();
+
+  await i18n.changeLanguage("zh");
+  try {
+    render(page());
+    assert.equal((await screen.findByRole("alert")).textContent, "服务暂不可用");
+  } finally {
+    cleanup();
+    await i18n.changeLanguage("en");
+  }
+});
+
+test("a code in the address bar shows nothing: only the server says what was refused", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  window.history.replaceState(null, "", "/login?code=USER_DISABLED");
+  apiModule.api.signInOptions = async () => options("all", "shown", [acme]);
+  render(page());
+  assert.ok(await screen.findByRole("link", { name: "Acme ID" }), "the entry renders");
+  assert.ok(screen.queryByRole("alert") === null, "a code in the URL is not shown");
+});
+
+test("the password form follows the server: folded, or shown", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  // local_admin with a source, but the server says shown: the form is there.
+  apiModule.api.signInOptions = async () => options("local_admin", "shown", [acme]);
+  const view = render(page());
+  assert.ok(await screen.findByRole("link", { name: "Acme ID" }), "the entry renders");
+  assert.ok(screen.queryByLabelText("Password"), "the server says shown, so the form is there");
+  assert.ok(screen.queryByRole("button", { name: "Sign in with a password as a local administrator" }) === null, "no fold link when shown");
+  view.unmount();
+
+  apiModule.api.signInOptions = async () => options("all", "folded", [acme]);
+  render(page());
+  assert.ok(await screen.findByRole("button", { name: "Sign in with a password as a local administrator" }), "the fold link renders");
+  assert.ok(screen.queryByLabelText("Password") === null, "the server says folded, so the form is folded");
 });
