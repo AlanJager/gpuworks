@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -88,7 +89,9 @@ func stillHeldFor(resource inventory.CloudResource, gpuID, ownership string) boo
 // reservation itself has succeeded and is not undone for it.
 func (s *Service) handOverOrphanedLeases(ids []uint) {
 	for _, id := range ids {
-		_ = s.cloudStore.SetCloudResourceLeaseState(id, cloudstore.CloudLeaseReleased, "")
+		if err := s.cloudStore.SetCloudResourceLeaseState(id, cloudstore.CloudLeaseReleased, ""); err != nil {
+			slog.Default().Warn("hand over a Cloud resource lease of a removed instance", "lease", id, "err", err)
+		}
 	}
 }
 
