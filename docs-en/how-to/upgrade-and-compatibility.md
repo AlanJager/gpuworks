@@ -189,7 +189,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 <!-- translation-source-sha256: 006279c75b0c7cea32c9c904f4ecd0d9626b2ce2978f50c9a381b625703ef5cb ### Upgrade Through the Command Line -->
 <!-- translation-source-sha256: e90327acb77fca6e3aa7955d4195c7cbd27106f7e0781aa5b0275184eb93df22 ### Upgrade With an Offline Package -->
 <!-- translation-source-sha256: 8f070582853b5303f26d38723ed582351984b74bb030e70937f7bb55edf3c3f8 ## Upgrade the Agent -->
-<!-- translation-source-sha256: 9b267f314ff861579198fd0867c8cf5ebcb0a87d852e73e8022688e3c960c366 ### Upgrade Through the Console -->
+<!-- translation-source-sha256: 47c995ebb46bbd9af691696d0a97ace452c031efb5a6d3d1f45c2066d396b86a ### Upgrade Through the Console -->
 <!-- translation-source-sha256: 568d3ff0ac17a9ed890209d30fdc8e9f9f32eeb426f71fc62a24fbf71f9c94da ### Nodes of a Kubernetes Cluster -->
 <!-- translation-source-sha256: 0edcca9f1f69dc90201e8fe0fd9766b1cfe3ebfabd1411daac65883c83463959 ### Nodes of a Slurm Cluster -->
 <!-- translation-source-sha256: 055276d2e625869088ff0f0825c15cbdbb8030295aabe009de531bd40f76917e ### Rerun the Installation Script on the Node -->

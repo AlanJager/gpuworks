@@ -924,6 +924,8 @@
     "empty": "No Agent upgrade batches yet.",
     "details": "View upgrade details",
     "history": "Recent Agent upgrades",
+    "historyTitle": "Recent Agent upgrades",
+    "selectBatch": "Select an upgrade batch",
     "historyItem": "Batch {{id}} · {{version}}",
     "runTitle": "Agent upgrade batch {{id}}",
     "processed": "Processed {{processed}} / {{total}} nodes",
