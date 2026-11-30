@@ -38,11 +38,5 @@ export function rowResources(row: PlatformRow): KindResource[] {
   return (row.type === "provider" ? row.provider.resources : row.type === "cluster" ? row.cluster.resources : row.slurm.resources) ?? [];
 }
 
-/**
- * The row's state as the status filter names it: an account's own state
- * (valid, invalid), or where the server says a cluster's entry stands.
- */
-export const rowState = (row: PlatformRow): string => row.type === "provider" ? row.provider.state : row.type === "cluster" ? row.cluster.state : row.slurm.state;
-
 /** The entry's UUID of a row that is a cluster connected on its own; the node list filters by it. */
 export const rowClusterUUID = (row: Exclude<PlatformRow, { type: "provider" }>): string => row.type === "cluster" ? row.cluster.uuid : row.slurm.uuid;

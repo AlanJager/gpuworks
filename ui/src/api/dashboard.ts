@@ -52,3 +52,36 @@ export interface DashboardSummary {
   label_key: string;
   by_label: CapacityGroup[];
 }
+
+/**
+ * GET /dashboard/attention: the kinds of thing needing someone, each counted
+ * by the server with the filter of the list that shows exactly those things.
+ */
+export interface DashboardAttention {
+  items: AttentionItem[];
+  /** The sum of the items' counts. */
+  total: number;
+  /** Codes of the kinds the server could not count this time. */
+  unavailable: string[];
+}
+
+export interface AttentionItem {
+  code: string;
+  count: number;
+  /** The collection the things are in: nodes, gpus, deployments, providers, kube_clusters, slurm_clusters. */
+  list: string;
+  /** The query parameters that collection's list takes to list exactly them (values joined by commas). */
+  filter: Record<string, string[]>;
+  /** The things, on every item when there are few in all. */
+  objects?: AttentionObject[];
+}
+
+export interface AttentionObject {
+  /** What the list's detail opens by; empty for a thing without a detail. */
+  id: string;
+  name: string;
+  /** The account a cluster entry was connected from. */
+  provider_id?: number;
+  /** The object's own collection when it differs from the item's (a cluster connected on its own). */
+  list?: string;
+}

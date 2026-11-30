@@ -1,6 +1,6 @@
 import { getJSON, sendJSON, type List } from "../http";
 import type { ConnectionCheckEvent, ProviderTestOverride, ProviderTestRequest } from "../connectionTest";
-import type { CloudProvider, ProviderCluster, ProviderEditConfig, ProviderHPCClusterList, ProviderInstallRequest, ProviderInstallResponse, ProviderInstance, ProviderKindList } from "../providers";
+import type { ProviderCluster, ProviderEditConfig, ProviderHPCClusterList, ProviderInstallRequest, ProviderInstallResponse, ProviderInstance, ProviderKindList, ProviderList } from "../providers";
 import { streamConnectionTest } from "./transport";
 
 export const providersApi = {
@@ -9,7 +9,8 @@ export const providersApi = {
   providerHPCClusters: (id: number, fresh = false) => getJSON<ProviderHPCClusterList>(`/api/v1/providers/${id}/hpc-clusters${fresh ? "?fresh=1" : ""}`),
 
   providerKinds: () => getJSON<ProviderKindList>("/api/v1/providers/kinds"),
-  providers: () => getJSON<List<CloudProvider>>("/api/v1/providers"),
+  /** states narrows the accounts as the platforms page shows their rows: the account's own state, or one of its cluster entries' (valid, invalid, active, pending, stalled, revoked). */
+  providers: (states: string[] = []) => getJSON<ProviderList>(`/api/v1/providers${states.length ? `?state=${encodeURIComponent(states.join(","))}` : ""}`),
   provider: (id: number) => getJSON<ProviderEditConfig>(`/api/v1/providers/${id}`),
   addProvider: (body: {
     kind: string;

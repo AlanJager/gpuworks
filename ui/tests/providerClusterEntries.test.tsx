@@ -307,6 +307,33 @@ test("when the kind schema cannot be loaded an administrator still reaches an ac
   await waitFor(async () => assert.ok(await findRowAction(group, k.actions.revoke)));
 });
 
+// The overview's invalid-account link (CLOUD_ACCOUNT_INVALID) opens /providers?state=invalid&open=p<id>. The state
+// filters the rows, by the server; the account's clusters are its own whatever their state, so its expanded row
+// still shows each with where it stands and its actions, and deleting it still counts every one of them.
+test("?state=invalid&open=p3 keeps the account's clusters, their status and actions, and the delete question counts them all", async () => {
+  const broken = account(3, "ali-prod", "aliyun", { state: "invalid" });
+  const server = servePlatforms(api, { providers: [broken, account(4, "Fine", "runpod")], clusters: [joined, waiting, kubeEntry({ id: 9, uuid: "c-9", name: "lab" })] });
+  Object.assign(api, { providerClusters: async () => list([connectedCluster("c-gpu", "ack-gpu", "e-1"), connectedCluster("c-lab", "ack-lab", "e-2")]) });
+  renderPage("/providers?state=invalid&open=p3");
+  const gpu = await groupOf("ack-gpu");
+  assert.deepEqual(server.stateQueries.at(-1), ["invalid"], "the rows are the server's");
+  assert.equal(screen.queryAllByText("lab", { selector: "td" }).length, 0, "the cluster connected on its own is in no invalid state");
+  assert.equal(screen.queryAllByText("Fine", { selector: "td" }).length, 0);
+  await waitFor(async () => assert.equal((await clusterHeader(gpu)).standing, k.status.active));
+  assert.equal((await clusterHeader(await groupOf("ack-lab"))).standing, groupCopy.en.waiting);
+  assert.deepEqual(await actionsIn(gpu), entryActions());
+  assert.ok(within(await factValue(gpu, p.clusters.column.gpuPools)).getByRole("button", { name: p.clusters.editPools }));
+
+  const u = user();
+  const row = (await screen.findByText("ali-prod", { selector: "td" })).closest("tr") as HTMLElement;
+  await u.click(within(row).getByRole("button", { name: "Delete" }));
+  const asking = await screen.findByRole("dialog", { name: en.i18n.t("table.deleteConfirm", { ns: "providers", name: "ali-prod" }) });
+  assert.deepEqual([...asking.querySelectorAll("p")].map((paragraph) => paragraph.textContent), [p.table.deleteConsequence, p.table.deleteClusterConsequence.replace("{{count}}", "2")]);
+  // The confirmation is the console's, outside this page: close it so it does not stay for the next test.
+  await u.click(within(asking).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => assert.equal(screen.queryAllByRole("dialog").length, 0));
+});
+
 test("an account that already holds an entry shows its clusters even when neither its kind nor its row says it connects Kubernetes; the account beside it is ungrouped", async () => {
   // The account's kind is unknown to this console's schema and its row lists no resources.
   servePlatforms(api, { providers: [account(3, "ali-prod", "newcloud"), account(4, "Other", "newcloud")], clusters: [gone] });

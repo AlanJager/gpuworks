@@ -120,6 +120,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/nodes", a.listNodes)
 			r.Get("/nodes/facets", a.nodeFacets)
 			r.Get("/dashboard/summary", a.dashboardSummary)
+			r.Get("/dashboard/attention", a.dashboardAttention)
 			r.With(a.managementAdmin).Post("/nodes", a.createNode)
 			r.Get("/kube/clusters", a.listKubeClusters)
 			r.Get("/kube/defaults", a.kubeDefaults)

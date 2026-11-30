@@ -28,7 +28,8 @@ export const gib = (value?: number) => value == null ? "—" : `${(value / GIB).
 const gibText = (value: number) => `${wholeNumber.format(value)} GiB`;
 
 export type StorageRow = { id: number; name: string; total?: number; available?: number; problems: number };
-export type AttentionEntry = { to: string; title: string; content: ReactNode };
+/** One link of the attention strip; state is the router state its page opens a detail from (a node's drawer). */
+export type AttentionEntry = { to: string; state?: unknown; title: string; content: ReactNode };
 
 /** One of the page's big blocks: a section title above a grey tray of white panels. */
 export function Block({ title, hint, extra, className, children }: { title: string; hint?: string; extra?: ReactNode; className?: string; children: ReactNode }) {
@@ -97,8 +98,8 @@ export function AttentionBanner({ entries, grouped, count }: { entries: Attentio
   const moreLabel = (amount: number) => t(grouped ? "overview.moreCategories" : "overview.moreIssues", { count: amount });
   return <div className="dashboard-overview-attention"><Notice tone="warning" title={<div ref={contentRef} className="dashboard-overview-attention-content">
     <span className="dashboard-overview-attention-heading">{t("overview.attention")}{" "}<Badge status="warning" className="dashboard-overview-attention-count">{grouped ? t("overview.attentionCategories", { count }) : count}</Badge></span>
-    <div className="dashboard-overview-attention-items">{entries.slice(0, shown).map((entry, index) => <Link key={index} to={entry.to} title={entry.title} className="dashboard-overview-attention-link">{entry.content}</Link>)}</div>
-    {hidden.length > 0 && <DropdownMenu><DropdownTrigger render={<Button variant="ghost" size="sm" className="dashboard-overview-attention-more">{moreLabel(hidden.length)}</Button>} /><DropdownContent align="end">{hidden.map((entry, index) => <MenuItem key={index} index={index} onSelect={() => navigate(entry.to)} label={entry.title} />)}</DropdownContent></DropdownMenu>}
+    <div className="dashboard-overview-attention-items">{entries.slice(0, shown).map((entry, index) => <Link key={index} to={entry.to} state={entry.state} title={entry.title} className="dashboard-overview-attention-link">{entry.content}</Link>)}</div>
+    {hidden.length > 0 && <DropdownMenu><DropdownTrigger render={<Button variant="ghost" size="sm" className="dashboard-overview-attention-more">{moreLabel(hidden.length)}</Button>} /><DropdownContent align="end">{hidden.map((entry, index) => <MenuItem key={index} index={index} onSelect={() => navigate(entry.to, { state: entry.state })} label={entry.title} />)}</DropdownContent></DropdownMenu>}
     <div className="dashboard-overview-attention-measure" aria-hidden="true">{entries.map((entry, index) => <span key={index} className="dashboard-overview-attention-measure-entry">{entry.content}</span>)}{entries.map((_, index) => <Button key={index} variant="ghost" size="sm" tabIndex={-1} className="dashboard-overview-attention-more dashboard-overview-attention-measure-more">{moreLabel(index + 1)}</Button>)}</div>
   </div>} /></div>;
 }

@@ -1,0 +1,83 @@
+package api
+
+import (
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/provider"
+)
+
+// platformClusterEntry is one Kubernetes or Slurm entry as the external
+// platforms page reads it: it is a row of its own when it was connected by
+// hand, and part of its account's row when it was made from the account.
+type platformClusterEntry struct {
+	// Account is the account it was connected from; 0 for an entry connected
+	// on its own.
+	Account    uint
+	Kind       string
+	UUID, Name string
+	State      provider.EnrollmentState
+}
+
+// The kinds of cluster entry and the list API each is read from.
+const (
+	platformEntryKube  = "kube_clusters"
+	platformEntrySlurm = "slurm_clusters"
+)
+
+// platformClusterEntries is where every cluster entry stands, each by its own
+// enrollment (provider.Enrollment), read from the small entries' tables and
+// the Slurm memory the entry list uses. It is the one place the platforms
+// page's account rows and the overview's stalled count learn an entry's
+// state.
+func (a *apiHandlers) platformClusterEntries(now time.Time) ([]platformClusterEntry, error) {
+	kube, err := a.d.Store.KubeClusters()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]platformClusterEntry, 0, len(kube))
+	for _, c := range kube {
+		entry := platformClusterEntry{Kind: platformEntryKube, UUID: c.UUID, Name: c.Name, State: kubeEnrollment(c).State(now)}
+		if c.ProviderID != nil {
+			entry.Account = *c.ProviderID
+		}
+		out = append(out, entry)
+	}
+	slurm, err := a.d.Store.SlurmClusters()
+	if err != nil {
+		return nil, err
+	}
+	states, err := a.slurm.States(a.d.Store, slurm)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range slurm {
+		entry := platformClusterEntry{Kind: platformEntrySlurm, UUID: c.UUID, Name: c.Name, State: states[c.ID]}
+		if c.ProviderID != nil {
+			entry.Account = *c.ProviderID
+		}
+		out = append(out, entry)
+	}
+	return out, nil
+}
+
+// entriesIn are the entries of entries whose state is set.
+func entriesIn(entries []platformClusterEntry, set map[string]bool) []platformClusterEntry {
+	var out []platformClusterEntry
+	for _, entry := range entries {
+		if set[string(entry.State)] {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// entriesOfAccount are the entries an account's row stands for.
+func entriesOfAccount(entries []platformClusterEntry, account uint) []platformClusterEntry {
+	var out []platformClusterEntry
+	for _, entry := range entries {
+		if entry.Account == account {
+			out = append(out, entry)
+		}
+	}
+	return out
+}

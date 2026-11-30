@@ -545,7 +545,7 @@ test("a ?category= no platform has yet still shows as the filter in use, so it c
   await waitFor(() => assert.deepEqual(listed(), ["Pods"]));
 });
 
-for (const address of ["/providers?category=", "/providers?category=nonsense", "/providers?other=private_cloud"]) {
+for (const address of ["/providers?category=", "/providers?other=private_cloud"]) {
   test(`${address} names no platform type, so the whole list opens`, async () => {
     serve([pods, hosts]);
     renderPage("en", address);
@@ -554,6 +554,18 @@ for (const address of ["/providers?category=", "/providers?category=nonsense", "
     assert.deepEqual((await typeOptions()).map((option) => option.getAttribute("aria-checked")), ["false", "false"]);
   });
 }
+
+// A type the console has no word for is still the filter the address asks
+// for: the list says nothing matches and offers to clear it, never listing
+// every platform as if it had no filter.
+test("?category=nonsense lists nothing and shows the filter, so it can be cleared", async () => {
+  serve([pods, hosts]);
+  renderPage("en", "/providers?category=nonsense");
+  await screen.findByText("No external platform matches the filters");
+  assert.equal(screen.queryAllByText("Pods").length, 0);
+  fireEvent.click(screen.getByRole("button", { name: /Clear filter: Platform type.*nonsense/ }));
+  await waitFor(() => assert.deepEqual(listed(), ["Pods", "Hosts"]));
+});
 
 test("a platform whose kind declares no type shows — and stays out of the type filter", async () => {
   serve([pods, { ...account(4, "Lab", "newcloud"), category: "" as never }]);

@@ -38,7 +38,7 @@ const gpus = read("gpus");
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { gpus, common: read("common"), nodes: read("nodes") } }, defaultNS: "gpus", interpolation: { escapeValue: false } });
 
-const { MemoryRouter } = await import("react-router-dom");
+const { MemoryRouter, useLocation } = await import("react-router-dom");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { api } = await import("../src/api.ts");
@@ -75,8 +75,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); Object.assign(api, originals); globalThis.fetch = originalFetch; });
 after(() => { closeChannels(); dom.window.close(); });
 
+let seenSearch = "";
+function LocationProbe() { seenSearch = useLocation().search; return null; }
 function renderPage(path = "/gpus") {
-  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><GPUPage /></MemoryRouter></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><GPUPage /><LocationProbe /></MemoryRouter></I18nextProvider>);
 }
 
 // A card on a node nobody can reach is still listed, and is counted as
@@ -184,4 +186,41 @@ test("unknown capacity stays unknown while measured zero usage remains visible",
     const capacity = labels.find((label) => label.textContent === "VRAM");
     assert.equal(capacity?.parentElement?.querySelector(".ant-descriptions-item-content")?.textContent, "—");
   });
+});
+
+// The overview's count of unusable cards opens /gpus?allocation_state=unusable:
+// the list asks the server with that filter, shows it as a chip, and removing
+// the chip lists every card and takes the filter out of the address.
+test("the address's allocation filter is the list's, shown as a chip that clears it", async () => {
+  renderPage("/gpus?allocation_state=unusable");
+  await waitFor(() => assert.equal(screen.getAllByRole("row").slice(1).length, 6));
+  assert.deepEqual(queries[0].extra, { allocation_state: ["unusable"] });
+  const chip = screen.getByRole("button", { name: new RegExp(`${gpus.column.allocationState}.*${gpus.allocation.unusable}`) });
+  fireEvent.click(chip);
+  await waitFor(() => assert.deepEqual(queries.at(-1)?.extra, {}));
+  await waitFor(() => assert.equal(screen.getAllByRole("row").slice(1).length, 20));
+  assert.equal(seenSearch, "");
+});
+
+test("a filter chosen on the column is written into the address, beside the other parameters", async () => {
+  renderPage("/gpus?vendor=nvidia");
+  await waitFor(() => assert.ok(queries.length > 0));
+  assert.deepEqual(queries[0].extra, { vendor: ["nvidia"] });
+  await userEvent.setup().click(screen.getByRole("button", { name: `Filter by ${gpus.column.allocationState}` }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: new RegExp(gpus.allocation.unusable) }));
+  await waitFor(() => assert.equal(seenSearch, "?vendor=nvidia&allocation_state=unusable"));
+  assert.deepEqual(queries.at(-1)?.extra, { vendor: ["nvidia"], allocation_state: ["unusable"] });
+});
+
+// A value the server refuses is sent as written; the list shows the server's
+// error, never every card.
+test("an allocation state the server refuses shows its error, not the whole list", async () => {
+  api.gpusPage = async (query: ListQuery) => {
+    queries.push(query);
+    throw new Error("unknown allocation_state filter \"broken\"");
+  };
+  renderPage("/gpus?allocation_state=broken");
+  await waitFor(() => assert.deepEqual(queries[0]?.extra, { allocation_state: ["broken"] }));
+  await screen.findByText(/unknown allocation_state filter/);
+  assert.equal(screen.queryAllByText("NVIDIA H100").length, 0);
 });

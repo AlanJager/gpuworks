@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -89,7 +90,7 @@ func TestViewsReadTheStoreOnceForAllEntries(t *testing.T) {
 	if len(st.calls) != 7 || !reflect.DeepEqual(st.seenAsked, []uint{3}) {
 		t.Fatalf("reads = %v, last seen asked of %v", st.calls, st.seenAsked)
 	}
-	if v := views[3]; v.ListAsOf == nil || !v.ListAsOf.Equal(seen) || v.State != StateActive {
+	if v := views[3]; v.ListAsOf == nil || !v.ListAsOf.Equal(seen) || v.State != string(provider.EnrollmentActive) {
 		t.Fatalf("an entry with its agents offline = %+v", v)
 	}
 	if v := views[1]; v.ListAsOf != nil || v.Nodes != 2 || v.Online != 1 || v.GPUNodes != 2 {
@@ -132,7 +133,7 @@ func TestViewOfAnEntry(t *testing.T) {
 	if v.GPUNodes != 4 || v.Missing != 2 || !reflect.DeepEqual(v.MissingNodes, want) || !v.HasSharedStorage || v.DeleteAllowed || v.DeleteBlocker != BlockerOnline || v.Waiting.Reason != "" {
 		t.Fatalf("entry with nodes = %+v", v)
 	}
-	if v := views[2]; v.DeleteBlocker != BlockerInstances || v.Waiting.Reason != WaitingNoComputeNodes || v.State != StateStalled {
+	if v := views[2]; v.DeleteBlocker != BlockerInstances || v.Waiting.Reason != WaitingNoComputeNodes || v.State != string(provider.EnrollmentStalled) {
 		t.Fatalf("entry without nodes = %+v", v)
 	}
 	if v := views[3]; v.Missing != MissingNodesLimit+5 || len(v.MissingNodes) != MissingNodesLimit || !v.DeleteAllowed {
@@ -140,5 +141,44 @@ func TestViewOfAnEntry(t *testing.T) {
 	}
 	if !reflect.DeepEqual(asked, []uint{2}) {
 		t.Fatalf("the cloud was asked about %v; only an entry with no node needs it", asked)
+	}
+}
+
+// States says what Views says of each entry, and reads the node counts only
+// when an entry could be stalled.
+func TestStatesAreTheViewsStates(t *testing.T) {
+	m, now := atClock(t)
+	start := *now
+	revoked := start
+	rows := []store.SlurmCluster{
+		{ID: 1, SlurmClusterName: "c", CreatedAt: start},
+		{ID: 2, RevokedAt: &revoked, CreatedAt: start},
+		{ID: 3, CreatedAt: start},
+		{ID: 4, CreatedAt: start},
+	}
+	*now = start.Add(provider.EnrollmentStalledAfter + 5*time.Minute)
+	m.SetupRan(4)
+	*now = now.Add(time.Minute)
+	st := &fakeViewStore{counts: map[uint]store.SlurmNodeCounts{1: {Enrolled: 1, Online: 1}}}
+	states, err := m.States(st, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[uint]provider.EnrollmentState{1: provider.EnrollmentActive, 2: provider.EnrollmentRevoked, 3: provider.EnrollmentStalled, 4: provider.EnrollmentPending}
+	if !reflect.DeepEqual(states, want) {
+		t.Fatalf("states = %v, want %v", states, want)
+	}
+	views, err := m.Views(st, rows, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, state := range states {
+		if views[id].State != string(state) {
+			t.Errorf("entry %d: States %q, Views %q", id, state, views[id].State)
+		}
+	}
+	st.calls = nil
+	if _, err := m.States(st, rows[:2]); err != nil || st.calls["counts"] != 0 {
+		t.Fatalf("entries that cannot be stalled read the node counts %d times (%v)", st.calls["counts"], err)
 	}
 }

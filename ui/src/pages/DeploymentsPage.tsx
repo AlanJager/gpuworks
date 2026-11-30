@@ -35,6 +35,7 @@ import { deploymentSubjects } from "../assistant/pageSubjects";
 import ResourceTable, { storedPageSize, type ResourceColumn, type ServerSort } from "../components/resourceTable/ResourceTable";
 import { formatTime } from "../i18n/datetime";
 import { usePagedList } from "../pagedList";
+import { useAddressFilters, withListParams } from "../listParams";
 import PageHeader from "../components/PageHeader";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -95,8 +96,7 @@ export default function DeploymentsPage() {
     return storedPageSize(DEPLOYMENT_TABLE_ID, DEPLOYMENT_PAGE_SIZE);
   });
   const [search, setSearch] = useState("");
-  const [states, setStates] = useState<string[]>([]);
-  const [nodes, setNodes] = useState<string[]>([]);
+  const [{ state: states = [], node: nodes = [] }, setFilters] = useAddressFilters(["state", "node"]);
   const [sort, setSort] = useState<ServerSort | null>(null);
   const { data, refetch, refresh, loading, error, updatedAt, pagination } = usePagedList(api.deploymentsPage, {
     filters: { q: search, state: states, ...(nodes.length ? { extra: { node: nodes } } : {}), ...(sort ? { sort: `${sort.order === "desc" ? "-" : ""}${sort.key}` } : {}) },
@@ -127,8 +127,8 @@ export default function DeploymentsPage() {
   useEventPayload("instance", refreshUnlessProgress);
   useEventPayload("modelfile", refreshUnlessProgress);
   useEventPayload("node", (event) => { if (event.reason?.startsWith("state:")) eventRefresh.trigger(); });
-  const openDetail = (id: number) => setSearchParams({ deployment: String(id) });
-  const closeDetail = () => setSearchParams({});
+  const openDetail = (id: number) => setSearchParams(withListParams(searchParams, ["deployment", "instance"], { deployment: [String(id)] }));
+  const closeDetail = () => setSearchParams(withListParams(searchParams, ["deployment", "instance"], {}));
   const clone = async (dep: DeploymentListItem) => { try { await api.cloneDeployment(dep.id); message.success(t("page.cloneCreated")); refetch(); } catch (e) { message.error(t("page.cloneFailed", { detail: apiErrorText(tCommon, e) })); } };
   const benchmark = (dep: DeploymentListItem) => navigate(`/evaluations?create=saturation&deployment_id=${dep.id}`);
   const openTerminal = async (deployment: DeploymentListItem) => {
@@ -317,7 +317,7 @@ export default function DeploymentsPage() {
           pagination={pagination}
           sort={sort}
           onSortChange={setSort}
-          onFiltersChange={(filters) => { setStates(filters.state ?? []); setNodes(filters.node ?? []); }}
+          onFiltersChange={setFilters}
           toolbar={
             <Input.Search
               allowClear

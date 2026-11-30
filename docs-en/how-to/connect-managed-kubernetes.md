@@ -320,7 +320,7 @@ This section corresponds to steps 2 to 4 of the overview and moves back and fort
 
 ### Step 2: Create the Cluster Entry and Copy the Command
 
-1. Open “External Platforms” under “Compute” in the left navigation, click “Add External Platform” at the top right, and under “External platform” choose “Kubernetes cluster” (a self-managed cluster, and a cluster on a cloud that has no account to connect, both go this way); the “Kubernetes cluster” card under “Quick Connect” (shown to administrators only) opens the same dialog with this already chosen. Each cluster connected this way takes one row in the “Connected external platforms” list, with “—” in the “Vendor” column and Kubernetes in the “Platform type” column, and the “Actions” column shows “Edit” and “Copy connect command” directly, with the rest in the “More” menu: “View manifest”, then below a rule “Uninstall” (gpuworks cannot reach such a cluster, so “Uninstall” lists the `kubectl` commands for you to run), “Revoke”, and “Delete” (for a cluster created more than 5 minutes ago with no node joined yet, “Troubleshoot” appears next to “Not connected yet” in the “Status” column; see [When No Node Appears](#没有节点出现时)):
+1. Open “External Platforms” under “Compute” in the left navigation, click “Add External Platform” at the top right, and under “External platform” choose “Kubernetes cluster” (a self-managed cluster, and a cluster on a cloud that has no account to connect, both go this way); the “Kubernetes cluster” card under “Quick Connect” (shown to administrators only) opens the same dialog with this already chosen. Each cluster connected this way takes one row in the “Connected external platforms” list, with “—” in the “Vendor” column and Kubernetes in the “Platform type” column, and the “Actions” column shows “Edit” and “Copy connect command” directly, with the rest in the “More” menu: “View manifest”, then below a rule “Uninstall” (gpuworks cannot reach such a cluster, so “Uninstall” lists the `kubectl` commands for you to run), “Revoke”, and “Delete” (for a cluster created more than 10 minutes ago with no node joined yet, “Troubleshoot” appears next to “Not connected yet” in the “Status” column; see [When No Node Appears](#没有节点出现时)):
 
    ![The “External Platforms” page: the “Kubernetes cluster” card under “Quick Connect”, and the cluster's row in the “Connected external platforms” list (its actions are “Edit”, “Copy connect command”, and “More”)](../assets/screenshots/k8s-clusters.png)
 
@@ -366,7 +366,7 @@ kubectl -n gpuworks-system get daemonset,pods -o wide
 
 ## When No Node Appears
 
-If no node has joined 5 minutes after the cluster is created, this cluster's row reads “Not connected for long”, with “Troubleshoot” next to it, of the “External Platforms” page; click it for the commands to run and common causes:
+If no node has joined 10 minutes after the cluster is created, this cluster's row reads “Not connected for long”, with “Troubleshoot” next to it, of the “External Platforms” page; click it for the commands to run and common causes:
 
 ![The commands and common causes shown by clicking “Troubleshoot”](../assets/screenshots/k8s-troubleshoot.png)
 
@@ -434,10 +434,10 @@ When you finish, clean up in this order:
 <!-- translation-source-sha256: 9c63a2be74432cd77916fc1a8266f98ad8b72a194a8bdb2e641aaf1d9ca21ee0 ### Nebius Container Registry -->
 <!-- translation-source-sha256: 99f06310f8f0b82e43d5ec69478b86ed8a152be3e8e5078dfad7de5213ba9f84 ### Enter Your Own Image in gpuworks -->
 <!-- translation-source-sha256: ffcf048cf4b6f6e4ff5ce46192918daf4be7423f5bcd7de76892279fe243aa6f ## Create the Cluster in gpuworks and Apply -->
-<!-- translation-source-sha256: c6fd8cabd5eaa24881703f94d603c25acc0e4a62ad5c11d17370b6648cb5cb1c ### Step 2: Create the Cluster Entry and Copy the Command -->
+<!-- translation-source-sha256: 4d292f790927df1f0fed1edf4d0c8e77a1d2bd2c8c1a9a872ffb74daebd101e1 ### Step 2: Create the Cluster Entry and Copy the Command -->
 <!-- translation-source-sha256: 5bded225e9861af934332d97d35ba29e660ea246d4a630128c8930b8de161063 ### Step 3: Run the Command in the Cluster -->
 <!-- translation-source-sha256: 4736c3e75fefd67c7ad8cdc603494bb757a7d3ae26380951915b1ae20462cb65 ### Step 4: Confirm the Node Appears and Deploy a Small Model -->
-<!-- translation-source-sha256: f3fc3ae7e752195166898643698eb76d6a5bb9f4ec2c56baf0cba30f55b14aa9 ## When No Node Appears -->
+<!-- translation-source-sha256: 0fc357b1b06bd9da055f6251ed64e3a7edec94caee9efd6427a79e0e3e1dbc1b ## When No Node Appears -->
 <!-- translation-source-sha256: 42b29102c6e0ad63b8c0777f35597fcb4fd413d0dff3dcb22d01af277cd4d451 ## Clean Up When Done -->
 <!-- translation-localized-code-block: b7a73eb10fc136f938785809b639e7ec679d51075eacb6dfcb35379772600676 81fc1cee646b858a48fd5d1d4f83625ff0e776959c2448cc61597e2c8c4c115a Reviewed localization of visible diagram labels, prose formulas, writing template, or directory annotations; executable examples remain unchanged. -->
 <!-- translation-localized-code-block: b60643ded580c41606bf4b1e2e2c785e8c3458104c6fd48caf7b4f349c590c2c 471063cbb2243b40082b9c42839c25ace1c2c2b25ee1ee3e4115d7cb76fc03ea Reviewed localization of visible diagram labels, prose formulas, writing template, or directory annotations; executable examples remain unchanged. -->

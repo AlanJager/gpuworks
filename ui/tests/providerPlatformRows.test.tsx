@@ -12,7 +12,7 @@ import { account, cloudEntry, kubeEntry, servePlatforms } from "./helpers/platfo
 // is left of it when the cluster list cannot be read.
 
 const languages = { en: (await createI18n(["providers", "kubernetes"], "en")).i18n, zh: (await createI18n(["providers", "kubernetes"], "zh")).i18n };
-const { MemoryRouter } = await import("react-router-dom");
+const { MemoryRouter, useLocation } = await import("react-router-dom");
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { default: CloudProvidersPage } = await import("../src/pages/CloudProvidersPage.tsx");
@@ -34,8 +34,10 @@ const prod = kubeEntry();
 const lab = kubeEntry({ id: 2, uuid: "c-2", name: "lab", cluster_uid: "", node_count: 0 });
 const everything = { providers: [ali, pods, hosts], clusters: [prod, ack, lab] };
 
+let seenSearch = "";
+function LocationProbe() { seenSearch = useLocation().search; return null; }
 function renderPage(address = "/providers", language: keyof typeof languages = "en") {
-  const view = render(<I18nextProvider i18n={languages[language]}><MemoryRouter initialEntries={[address]}><CloudProvidersPage /></MemoryRouter></I18nextProvider>);
+  const view = render(<I18nextProvider i18n={languages[language]}><MemoryRouter initialEntries={[address]}><CloudProvidersPage /><LocationProbe /></MemoryRouter></I18nextProvider>);
   return { view, user: userEvent.setup({ document: dom.window.document }) };
 }
 
@@ -219,7 +221,7 @@ test("a ?resource= nothing in the list connects yet still shows as the filter in
   await waitFor(() => assert.deepEqual(listed(), ["Pods"]));
 });
 
-for (const address of ["/providers?resource=", "/providers?resource=nonsense", "/providers?kind=kubernetes"]) {
+for (const address of ["/providers?resource=", "/providers?kind=kubernetes"]) {
   test(`${address} names no resource, so the whole list opens`, async () => {
     servePlatforms(api, everything);
     renderPage(address);
@@ -290,16 +292,22 @@ test("a cluster's status and the status filter follow the state the server sends
   assert.ok(status.getByRole("button", { name: "Troubleshoot" }), "stalled, with the way to find out why");
   assert.equal(cell("early", "Status").textContent, "Active");
   const options = await filterOptions("Status");
-  assert.deepEqual(names(options), ["Not connected for long", "Active"]);
-  fireEvent.click(options[0]);
+  fireEvent.click(options[names(options).indexOf("Not connected for long")]);
   await waitFor(() => assert.deepEqual(listed(), ["late"]));
 });
 
-test("a list without a revoked or waiting cluster does not offer those states", async () => {
+// The server filters the rows by state, so the choices are every state it takes, not the ones the rows it returned
+// happen to have: choosing one would otherwise leave only that one to choose.
+test("the status choices are every state the list's filter takes, and stay put once one is chosen", async () => {
   servePlatforms(api, { providers: [ali], clusters: [prod] });
   renderPage();
   await screen.findByText("prod-gpu");
-  assert.deepEqual(names(await filterOptions("Status")), ["Valid", "Active"]);
+  const every = ["Valid", "Error", "Active", "Not connected yet", "Not connected for long", "Revoked"];
+  const options = await filterOptions("Status");
+  assert.deepEqual(names(options), every);
+  fireEvent.click(options[2]);
+  await waitFor(() => assert.deepEqual(listed(), ["prod-gpu"]));
+  assert.deepEqual(names(within(screen.getByRole("group", { name: "Filter by Status" })).getAllByRole("checkbox")), every);
 });
 
 test("clusters connected on their own are listed when there is no account, and the list is not called empty", async () => {
@@ -359,3 +367,61 @@ for (const language of ["en", "zh"] as const) {
     assert.ok(screen.getByText(copy.after));
   });
 }
+
+test("?resource=nonsense lists nothing and shows the filter, so it can be cleared", async () => {
+  servePlatforms(api, everything);
+  renderPage("/providers?resource=nonsense");
+  await screen.findByText("No external platform matches the filters");
+  fireEvent.click(screen.getByRole("button", { name: /Clear filter: Connects.*nonsense/ }));
+  await waitFor(() => assert.deepEqual(listed(), ["ali-prod", "Pods", "Hosts", "prod-gpu", "lab"]));
+  assert.equal(seenSearch, "");
+});
+
+// The overview's count of invalid accounts opens
+// /providers?state=invalid&category=public_cloud: both filters are the list's,
+// shown as chips, and each chip clears its own and leaves the address.
+test("?state= and ?category= are the list's filters, each a chip that clears itself from the address", async () => {
+  const broken = account(5, "Broken", "runpod", { state: "invalid" });
+  const down = account(6, "Down", "zstack", { state: "invalid" });
+  servePlatforms(api, { providers: [ali, pods, broken, down], clusters: [prod] });
+  renderPage("/providers?state=invalid&category=public_cloud");
+  await waitFor(() => assert.deepEqual(listed(), ["Broken"]));
+  assert.ok(screen.getByRole("button", { name: "Clear filter: Status Error" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clear filter: Platform type Public cloud" }));
+  await waitFor(() => assert.deepEqual(listed(), ["Broken", "Down"]));
+  assert.equal(seenSearch, "?state=invalid");
+  fireEvent.click(screen.getByRole("button", { name: "Clear filter: Status Error" }));
+  await waitFor(() => assert.deepEqual(listed(), ["ali-prod", "Pods", "Broken", "Down", "prod-gpu"]));
+  assert.equal(seenSearch, "");
+});
+
+test("a status chosen on the column is written into the address", async () => {
+  const broken = account(5, "Broken", "runpod", { state: "invalid" });
+  servePlatforms(api, { providers: [ali, broken], clusters: [prod] });
+  renderPage();
+  await screen.findByText("prod-gpu");
+  const options = await filterOptions("Status");
+  fireEvent.click(options[names(options).indexOf("Error")]);
+  await waitFor(() => assert.deepEqual(listed(), ["Broken"]));
+  assert.equal(seenSearch, "?state=invalid");
+});
+
+// ?state=stalled lists the rows the server keeps: an account whose connected
+// cluster is stalled (the server's /providers answer), and a cluster connected
+// on its own that is. The page sends the filter to the server and adds no rule:
+// the account's own status still reads Valid.
+test("?state=stalled shows the rows the server kept, asking the server with the state", async () => {
+  const doks = kubeEntry({ id: 4, uuid: "c-4", name: "doks", cluster_uid: "", node_count: 0, stalled: true, state: "stalled" });
+  const late = { ...ack, state: "stalled" as const, stalled: true, cluster_uid: "" };
+  const lateToo = { ...late, id: 9, uuid: "e-9", name: "ack-two" };
+  const server = servePlatforms(api, { providers: [ali, pods], clusters: [prod, late, lateToo, doks] });
+  renderPage("/providers?state=stalled");
+  await waitFor(() => assert.deepEqual(listed(), ["ali-prod", "doks"]));
+  assert.deepEqual(server.stateQueries.at(-1), ["stalled"]);
+  assert.equal(cell("ali-prod", "Status").textContent, "Valid");
+  assert.ok(screen.getByRole("button", { name: "Clear filter: Status Not connected for long" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clear filter: Status Not connected for long" }));
+  await waitFor(() => assert.deepEqual(listed(), ["ali-prod", "Pods", "prod-gpu", "doks"]));
+  assert.deepEqual(server.stateQueries.at(-1), []);
+  assert.equal(seenSearch, "");
+});
