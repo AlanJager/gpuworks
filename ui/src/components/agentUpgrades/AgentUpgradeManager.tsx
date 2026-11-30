@@ -80,7 +80,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
     </div>
     <Dialog open={historyOpen} onOpenChange={(next) => { if (!next) setHistoryOpen(false); }}>
       <DialogContent size="lg" closeButtonLabel={t("batchUpgrade.close")} className="flex max-h-[calc(100dvh-32px)] w-[min(850px,calc(100vw-32px))] max-w-none flex-col gap-4">
-        <DialogHeader><DialogTitle>{t("batchUpgrade.history")}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{t("batchUpgrade.historyTitle")}</DialogTitle></DialogHeader>
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
           {runs.loading && <Spinner label={t("batchUpgrade.loadingRuns")} />}
           {runs.error && <Notice tone="danger" title={runs.error.message} />}
@@ -95,7 +95,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
             <UpgradeSummary counts={latest.counts} />
           </> : !runs.loading && !runs.error && <EmptyState compact description={t("batchUpgrade.empty")} />}
           {!!runs.data?.items.length && <div className="w-[260px]">
-            <OptionSelect aria-label={t("batchUpgrade.history")} placeholder={t("batchUpgrade.history")} value={runID === undefined ? undefined : String(runID)}
+            <OptionSelect aria-label={t("batchUpgrade.selectBatch")} placeholder={t("batchUpgrade.selectBatch")} value={runID === undefined ? undefined : String(runID)}
               onChange={(id) => { if (id) { setRunID(Number(id)); setHistoryOpen(false); } }}
               options={runs.data.items.map((run) => ({ value: String(run.id), label: t("batchUpgrade.historyItem", { id: run.id, version: run.target_version }) }))} />
           </div>}
