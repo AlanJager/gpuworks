@@ -102,6 +102,8 @@ specs:
     - type: openai.audio.speech
       endpoint: /v1/audio/speech
       mode: sync
+      example_input:
+        ref_audio: "@reference.wav"
       inputs:
       - name: ref_audio
         label:
