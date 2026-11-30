@@ -14,10 +14,13 @@ import (
 
 // EnsureAdmin creates the admin user if none exists, returning (username,
 // generatedPassword, created). When created is false the password is "".
-// The administrator it creates is a local administrator (User.LocalAdmin).
+// The administrator it creates is a local administrator (User.LocalAdmin) of
+// the default tenant, where every account is until tenants can be created
+// (ADR 0089).
 func (s *Store) EnsureAdmin(username, password string) (string, string, bool, error) {
+	t := s.defaultTenant()
 	var count int64
-	if err := s.db.Model(&User{}).Count(&count).Error; err != nil {
+	if err := t.users(s.db).Count(&count).Error; err != nil {
 		return "", "", false, err
 	}
 	if count > 0 {
@@ -37,7 +40,7 @@ func (s *Store) EnsureAdmin(username, password string) (string, string, bool, er
 	if err != nil {
 		return "", "", false, err
 	}
-	u := &User{Username: username, PasswordHash: hash, Role: "admin", LocalAdmin: true}
+	u := &User{TenantID: t.id, Username: username, PasswordHash: hash, Role: "admin", LocalAdmin: true}
 	if err := s.db.Create(u).Error; err != nil {
 		return "", "", false, err
 	}
@@ -50,10 +53,16 @@ func (s *Store) VerifyUser(username, password string) (*User, bool) {
 	return u, err == nil
 }
 
-// AuthenticateUser distinguishes rejected credentials from storage failures.
+// AuthenticateUser is TenantStore.AuthenticateUser in the default tenant: a
+// password sign-in does not name a tenant yet (ADR 0089).
 func (s *Store) AuthenticateUser(username, password string) (*User, error) {
+	return s.defaultTenant().AuthenticateUser(username, password)
+}
+
+// AuthenticateUser distinguishes rejected credentials from storage failures.
+func (t *TenantStore) AuthenticateUser(username, password string) (*User, error) {
 	var u User
-	if err := s.db.Where("username = ?", username).First(&u).Error; err != nil {
+	if err := t.users(t.s.db).Where("username = ?", username).First(&u).Error; err != nil {
 		return nil, sessionLookupError(err)
 	}
 	if !auth.VerifyPassword(password, u.PasswordHash) {
@@ -72,21 +81,23 @@ func (s *Store) AuthenticateUser(username, password string) (*User, error) {
 // row's own copy is what counts, and a cache in another process reaches it when
 // its TTL runs out (ADR 0085 decision 7). A key without an account row (the
 // historical user 0 keys of ADR 0073, or an owner deleted outside the API) is
-// not disabled: only an account that exists can be disabled.
+// not disabled: only an account that exists can be disabled. A key does not
+// record its tenant yet, so its owner is read in the default tenant, where
+// every account is (ADR 0089).
 func userDisabled(db *gorm.DB, userID uint) (bool, error) {
 	if userID == 0 {
 		return false, nil
 	}
 	var disabled int64
-	if err := db.Model(&User{}).Where("id = ? AND disabled_at IS NOT NULL", userID).Count(&disabled).Error; err != nil {
+	if err := tenantUsers(db, DefaultTenantID).Where("id = ? AND disabled_at IS NOT NULL", userID).Count(&disabled).Error; err != nil {
 		return false, err
 	}
 	return disabled > 0, nil
 }
 
-// SetUserPassword replaces a user's password hash.
+// SetUserPassword replaces a user's password hash, in the default tenant.
 func (s *Store) SetUserPassword(username, password string) error {
-	return s.setUserPassword(username, password, false)
+	return s.defaultTenant().setUserPassword(username, password, false)
 }
 
 // RecoverUserPassword is SetUserPassword for the offline reset-password
@@ -95,10 +106,10 @@ func (s *Store) SetUserPassword(username, password string) error {
 // always manage plugins again. A user who is not an administrator keeps the
 // flag as it was; it counts only for administrators.
 func (s *Store) RecoverUserPassword(username, password string) error {
-	return s.setUserPassword(username, password, true)
+	return s.defaultTenant().setUserPassword(username, password, true)
 }
 
-func (s *Store) setUserPassword(username, password string, restoreFloor bool) error {
+func (t *TenantStore) setUserPassword(username, password string, restoreFloor bool) error {
 	if err := auth.ValidatePassword(password); err != nil {
 		return err
 	}
@@ -107,15 +118,15 @@ func (s *Store) setUserPassword(username, password string, restoreFloor bool) er
 		return err
 	}
 	var user User
-	err = s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("username = ?", username).First(&user).Error; err != nil {
+	err = t.s.db.Transaction(func(tx *gorm.DB) error {
+		if err := t.users(tx).Where("username = ?", username).First(&user).Error; err != nil {
 			return sessionLookupError(err)
 		}
-		if err := tx.Model(&user).Update("password_hash", hash).Error; err != nil {
+		if err := t.users(tx).Where("id = ?", user.ID).Update("password_hash", hash).Error; err != nil {
 			return err
 		}
 		if restoreFloor && user.Role == "admin" {
-			if err := tx.Model(&user).Update("local_admin", true).Error; err != nil {
+			if err := t.users(tx).Where("id = ?", user.ID).Update("local_admin", true).Error; err != nil {
 				return err
 			}
 		}
@@ -124,7 +135,7 @@ func (s *Store) setUserPassword(username, password string, restoreFloor bool) er
 	if err != nil {
 		return err
 	}
-	s.publishManagementSession(strconv.FormatUint(uint64(user.ID), 10), "password-changed")
+	t.s.publishManagementSession(strconv.FormatUint(uint64(user.ID), 10), "password-changed")
 	return nil
 }
 

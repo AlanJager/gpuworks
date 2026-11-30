@@ -119,7 +119,9 @@ func (s *Store) RedeemSignInTicket(ticket, source, handle string) (*User, error)
 			outcome = ErrSignInTicketInvalid
 			return nil
 		}
-		if err := tx.First(&user, t.UserID).Error; err != nil {
+		// A ticket does not record its tenant yet; its account and link are
+		// read in the default tenant, where every account is (ADR 0089).
+		if err := tenantUsers(tx, DefaultTenantID).First(&user, t.UserID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				outcome = ErrSignInTicketInvalid
 				return nil
@@ -130,7 +132,7 @@ func (s *Store) RedeemSignInTicket(ticket, source, handle string) (*User, error)
 			outcome = ErrUserDisabled
 			return nil
 		}
-		return tx.Model(&UserIdentity{}).Where("id = ? AND user_id = ?", t.IdentityID, t.UserID).Update("last_sign_in_at", now).Error
+		return tenantIdentities(tx, DefaultTenantID).Where("id = ? AND user_id = ?", t.IdentityID, t.UserID).Update("last_sign_in_at", now).Error
 	})
 	if err != nil {
 		return nil, err

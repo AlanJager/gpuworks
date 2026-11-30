@@ -98,7 +98,7 @@ func (s *Store) IssueClusterInvitationWithOrigin(ctx context.Context, clusterID 
 			return err
 		}
 		var administrator User
-		err := tx.Where("id = ? AND role = ?", issuedBy, "admin").First(&administrator).Error
+		err := tenantUsers(tx, DefaultTenantID).Where("id = ? AND role = ?", issuedBy, "admin").First(&administrator).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrClusterAdministratorRequired
 		}

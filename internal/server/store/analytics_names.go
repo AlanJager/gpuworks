@@ -81,14 +81,15 @@ func (s *Store) NodeNamesByUUID(uuids []string) (map[string]NodeName, error) {
 	return out, nil
 }
 
-// UserNames names the users of ids.
+// UserNames names the users of ids, accounts of the default tenant: usage
+// records do not carry a tenant yet (ADR 0089).
 func (s *Store) UserNames(ids []uint) (map[uint]string, error) {
 	out := make(map[uint]string, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
 	var users []User
-	if err := s.reader().Select("ID", "Username").Where("id IN ?", ids).Find(&users).Error; err != nil {
+	if err := tenantUsers(s.reader(), DefaultTenantID).Select("ID", "Username").Where("id IN ?", ids).Find(&users).Error; err != nil {
 		return nil, err
 	}
 	for _, u := range users {

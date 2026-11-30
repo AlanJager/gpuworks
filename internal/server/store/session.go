@@ -24,8 +24,10 @@ func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duratio
 	}
 	var session ManagementSession
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		// A session does not record its tenant yet, so it is made only for
+		// an account of the default tenant, where every account is (ADR 0089).
 		var current User
-		if err := tx.Where("id = ? AND password_hash = ?", user.ID, user.PasswordHash).First(&current).Error; err != nil {
+		if err := tenantUsers(tx, DefaultTenantID).Where("id = ? AND password_hash = ?", user.ID, user.PasswordHash).First(&current).Error; err != nil {
 			return sessionLookupError(err)
 		}
 		now := time.Now().UTC()
@@ -70,8 +72,10 @@ func managementSessionByHash(db *gorm.DB, hash string, now time.Time) (*User, *M
 	if err := db.Where("token_hash = ? AND expires_at > ? AND absolute_expires_at > ?", hash, now, now).First(&session).Error; err != nil {
 		return nil, nil, sessionLookupError(err)
 	}
+	// A session does not record its tenant yet; its account is read in the
+	// default tenant, where every account is (ADR 0089).
 	var user User
-	if err := db.First(&user, session.UserID).Error; err != nil {
+	if err := tenantUsers(db, DefaultTenantID).First(&user, session.UserID).Error; err != nil {
 		return nil, nil, sessionLookupError(err)
 	}
 	// Disabling deletes the sessions in the same transaction, so this covers
