@@ -7,12 +7,9 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/kubemanifest"
+	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
-
-// kubeStalledAfter is how long a cluster may wait for its first node before
-// the list calls it stalled (dto.KubeCluster.Stalled).
-const kubeStalledAfter = 5 * time.Minute
 
 // kubeCloudListAge is how old the cloud's cluster listing may be when the
 // entries' list consults it for whether an API server is private. The list is
@@ -37,7 +34,7 @@ func (a *apiHandlers) kubeDefaults(w http.ResponseWriter, r *http.Request) {
 		Namespace: kubeDefaultNamespace, StateDir: kubeDefaultStateDir,
 		EnginePorts: kubeDefaultEnginePorts, IdleReturnSeconds: store.KubeDefaultIdleReturnSeconds,
 		IdleReturnKeep: store.KubeKeepCards, AgentImage: kubemanifest.AgentImage(kubemanifest.DefaultAgentImageSource),
-		StalledAfterSeconds: int(kubeStalledAfter / time.Second),
+		StalledAfterSeconds: int(provider.EnrollmentStalledAfter / time.Second),
 		AgentImageSource:    kubemanifest.DefaultAgentImageSource, AgentImageSources: kubeAgentImageSourceList(),
 		Priority: store.KubeDefaultPriority, PriorityMax: kubemanifest.PriorityMax, AllowPreemption: false,
 		CheckCodes: kubeCheckCodes(),
@@ -54,9 +51,10 @@ func kubeAgentImageSourceList() []dto.KubeAgentImageSource {
 	return out
 }
 
-// kubeClusterStalled: no node has joined for longer than kubeStalledAfter.
-func kubeClusterStalled(c store.KubeCluster, now time.Time) bool {
-	return c.ClusterUID == "" && c.RevokedAt == nil && now.Sub(c.CreatedAt) > kubeStalledAfter
+// kubeEnrollment is the cluster's enrollment as every cluster kind states it:
+// a node joining binds the cluster's UID.
+func kubeEnrollment(c store.KubeCluster) provider.Enrollment {
+	return provider.Enrollment{CreatedAt: c.CreatedAt, Enrolled: c.ClusterUID != "", Revoked: c.RevokedAt != nil}
 }
 
 // kubePrivateAPIClusters names the entries whose cluster the cloud says has no

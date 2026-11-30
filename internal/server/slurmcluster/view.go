@@ -3,26 +3,13 @@ package slurmcluster
 import (
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
-
-// StalledAfter is how long an entry may wait for its first node before the
-// list calls it stalled: the administrator has to run the setup command
-// first, and the health check needs a node to register or a reconfigure to
-// fire.
-const StalledAfter = 10 * time.Minute
 
 // MissingNodesLimit bounds the missing nodes a view lists; the count is of
 // all of them.
 const MissingNodesLimit = 100
-
-// The states an entry is in, the one value the console shows and filters by.
-const (
-	StateRevoked = "revoked"
-	StateStalled = "stalled"
-	StatePending = "pending"
-	StateActive  = "active"
-)
 
 // The reasons a listed node has no agent online.
 const (
@@ -47,7 +34,7 @@ type View struct {
 	// ListAsOf is how old the list can be when no agent is online to report
 	// it; nil otherwise.
 	ListAsOf *time.Time
-	// Stalled and State: see StalledAfter and the State* values.
+	// Stalled and State: the entry's provider.Enrollment at the view's time.
 	Stalled bool
 	State   string
 	// Waiting is why an entry with no node, not revoked, has none.
@@ -81,23 +68,11 @@ type ViewStore interface {
 	SlurmClustersLastSeen(clusterIDs ...uint) (map[uint]time.Time, error)
 }
 
-// Stalled says no node has enrolled in the entry c for longer than
-// StalledAfter before now, while it was not joining.
-func Stalled(c store.SlurmCluster, now time.Time, joining bool) bool {
-	return c.SlurmClusterName == "" && c.RevokedAt == nil && now.Sub(c.CreatedAt) > StalledAfter && !joining
-}
-
-// State is where the entry c stands.
-func State(c store.SlurmCluster, stalled bool) string {
-	switch {
-	case c.RevokedAt != nil:
-		return StateRevoked
-	case stalled:
-		return StateStalled
-	case c.SlurmClusterName == "":
-		return StatePending
-	}
-	return StateActive
+// Enrollment is the entry c's enrollment as every cluster kind states it: the
+// first node binds Slurm's ClusterName, and an entry whose setup just ran
+// (joining) is not stalled.
+func Enrollment(c store.SlurmCluster, joining bool) provider.Enrollment {
+	return provider.Enrollment{CreatedAt: c.CreatedAt, Enrolled: c.SlurmClusterName != "", Revoked: c.RevokedAt != nil, Joining: joining}
 }
 
 // Views derives the view of each entry of rows, in a fixed number of grouped
@@ -170,8 +145,9 @@ func (m *Memory) Views(st ViewStore, rows []store.SlurmCluster, computeNodes fun
 			}
 			v.Waiting = m.Waiting(c, cloud)
 		}
-		v.Stalled = Stalled(c, now, v.Waiting.Joining)
-		v.State = State(c, v.Stalled)
+		enrollment := Enrollment(c, v.Waiting.Joining)
+		v.Stalled = enrollment.Stalled(now)
+		v.State = string(enrollment.State(now))
 		b := blockers[c.ID]
 		v.DeleteAllowed = b == (store.SlurmDeleteBlockers{})
 		switch {

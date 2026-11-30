@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -89,7 +90,7 @@ func TestViewsReadTheStoreOnceForAllEntries(t *testing.T) {
 	if len(st.calls) != 7 || !reflect.DeepEqual(st.seenAsked, []uint{3}) {
 		t.Fatalf("reads = %v, last seen asked of %v", st.calls, st.seenAsked)
 	}
-	if v := views[3]; v.ListAsOf == nil || !v.ListAsOf.Equal(seen) || v.State != StateActive {
+	if v := views[3]; v.ListAsOf == nil || !v.ListAsOf.Equal(seen) || v.State != string(provider.EnrollmentActive) {
 		t.Fatalf("an entry with its agents offline = %+v", v)
 	}
 	if v := views[1]; v.ListAsOf != nil || v.Nodes != 2 || v.Online != 1 || v.GPUNodes != 2 {
@@ -132,7 +133,7 @@ func TestViewOfAnEntry(t *testing.T) {
 	if v.GPUNodes != 4 || v.Missing != 2 || !reflect.DeepEqual(v.MissingNodes, want) || !v.HasSharedStorage || v.DeleteAllowed || v.DeleteBlocker != BlockerOnline || v.Waiting.Reason != "" {
 		t.Fatalf("entry with nodes = %+v", v)
 	}
-	if v := views[2]; v.DeleteBlocker != BlockerInstances || v.Waiting.Reason != WaitingNoComputeNodes || v.State != StateStalled {
+	if v := views[2]; v.DeleteBlocker != BlockerInstances || v.Waiting.Reason != WaitingNoComputeNodes || v.State != string(provider.EnrollmentStalled) {
 		t.Fatalf("entry without nodes = %+v", v)
 	}
 	if v := views[3]; v.Missing != MissingNodesLimit+5 || len(v.MissingNodes) != MissingNodesLimit || !v.DeleteAllowed {

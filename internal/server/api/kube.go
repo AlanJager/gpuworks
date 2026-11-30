@@ -53,6 +53,7 @@ func kubeManifestURL(c store.KubeCluster) string {
 }
 
 func kubeClusterDTO(c store.KubeCluster, v kubeEntryView) dto.KubeCluster {
+	enrollment, now := kubeEnrollment(c), time.Now().UTC()
 	out := dto.KubeCluster{
 		ID: c.ID, UUID: c.UUID, Name: c.Name, Namespace: c.Namespace, ServerURL: c.ServerURL, AgentImage: c.AgentImage,
 		AgentImageSource: firstNonEmpty(c.AgentImageSource, kubemanifest.AgentImageDockerHub), EffectiveAgentImage: kubeAgentImage(c),
@@ -61,10 +62,10 @@ func kubeClusterDTO(c store.KubeCluster, v kubeEntryView) dto.KubeCluster {
 		EnginePorts: c.EnginePorts, IdleReturnSeconds: c.IdleReturnSeconds, ClusterUID: c.ClusterUID,
 		Priority: c.Priority, AllowPreemption: c.AllowPreemption,
 		Revoked: c.RevokedAt != nil, NodeCount: v.nodes, Vendors: v.vendors, Source: v.source, CreatedAt: c.CreatedAt.UTC(),
-		Stalled: kubeClusterStalled(c, time.Now().UTC()), PoolIDs: append([]string{}, v.poolIDs...),
+		Stalled: enrollment.Stalled(now), PoolIDs: append([]string{}, v.poolIDs...),
 		NamespaceSharedWith: append([]string{}, v.sharedNS...),
 	}
-	out.State = kubeClusterState(c, out.Stalled)
+	out.State = string(enrollment.State(now))
 	out.Category, out.Resources = kubeClusterCategory()
 	out.CanApply, out.CanRemove, out.OperationBlocked = kubeClusterOperations(c, v.privateAPI)
 	if v.admin && c.RevokedAt == nil {
@@ -75,21 +76,6 @@ func kubeClusterDTO(c store.KubeCluster, v kubeEntryView) dto.KubeCluster {
 		out.RemoveCommands = kubemanifest.RemoveCommands(c.Namespace)
 	}
 	return out
-}
-
-// kubeClusterState is where an entry stands, the one value the console shows
-// and filters by: revoked, stalled (no node joined for too long), pending (no
-// node yet) or active (a node joined).
-func kubeClusterState(c store.KubeCluster, stalled bool) string {
-	switch {
-	case c.RevokedAt != nil:
-		return "revoked"
-	case stalled:
-		return "stalled"
-	case c.ClusterUID == "":
-		return "pending"
-	}
-	return "active"
 }
 
 // kubeClusterCategory is the platform type a cluster connected on its own is

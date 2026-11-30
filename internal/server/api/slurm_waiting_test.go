@@ -298,7 +298,7 @@ func TestSlurmDefaultsSayTheQuickTunnelAddress(t *testing.T) {
 }
 
 // oldSlurmEntry is an entry created an hour ago, so older than
-// slurmcluster.StalledAfter, and the handlers reading it with the clock of what the
+// provider.EnrollmentStalledAfter, and the handlers reading it with the clock of what the
 // server saw in the returned time, which a test moves. watchedFrom is when the
 // server began watching relative to now.
 func oldSlurmEntry(t *testing.T, watchedFrom time.Duration) (*apiHandlers, *store.SlurmCluster, *time.Time) {
