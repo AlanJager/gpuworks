@@ -56,7 +56,6 @@ func TestTerminalReapingHelper(t *testing.T) {
 	// This models a cooperative parent that is not scheduled to wait in the
 	// same instant as its child dies, without relying on a fixed delay.
 	gate := path + "-allow-reap"
-	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if _, err = os.Stat(gate); err == nil {
 			break
@@ -64,7 +63,7 @@ func TestTerminalReapingHelper(t *testing.T) {
 		if !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
-		if time.Now().After(deadline) {
+		if t.Context().Err() != nil {
 			t.Fatal("reap barrier never released")
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -151,13 +150,11 @@ func TestTerminalCloseWaitsForParentsToReapBeforeAscending(t *testing.T) {
 							time.Sleep(10 * time.Millisecond)
 						}
 					}
-					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-					defer cancel()
-					if err := closeSession(ctx); err != nil {
+					// closeSession bounds itself (terminal_session.go).
+					if err := closeSession(context.Background()); err != nil {
 						t.Errorf("scoped harness cleanup: %v", err)
 					}
 				}()
-				deadline := time.Now().Add(3 * time.Second)
 				for index := depth; index >= 0; index-- {
 					path := filepath.Join(directory, "child-"+strconv.Itoa(index))
 					for {
@@ -179,7 +176,7 @@ func TestTerminalCloseWaitsForParentsToReapBeforeAscending(t *testing.T) {
 							starts[pid] = identity[19]
 							break
 						}
-						if time.Now().After(deadline) {
+						if t.Context().Err() != nil {
 							t.Fatal("owned child not ready")
 						}
 						time.Sleep(10 * time.Millisecond)
@@ -217,9 +214,11 @@ func TestTerminalCloseWaitsForParentsToReapBeforeAscending(t *testing.T) {
 					}
 				}()
 				defer func() { close(stopMonitor); <-monitorDone }()
-				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				defer cancel()
-				if err = closeSession(ctx); err != nil {
+				// The close is held to its own budget, not a shorter one of
+				// the test's: on a loaded host its polls run slower, and a
+				// test deadline under the close's would kill its docker exec
+				// ("signal: killed") while the close was within its promise.
+				if err = closeSession(t.Context()); err != nil {
 					for _, pid := range children {
 						raw, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 						t.Logf("owned child before any external Wait4: %s", raw)
