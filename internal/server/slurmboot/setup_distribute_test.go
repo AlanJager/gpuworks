@@ -1,7 +1,6 @@
 package slurmboot
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -154,22 +153,7 @@ func TestSetupStartsTheFirstNodeWhateverTheClockReads(t *testing.T) {
 		w.manyNodes(3)
 		w.env["GWKS_DIST_JOBS"] = "1"
 		w.env["GWKS_DIST_BUDGET"] = "1"
-		ticks := w.path("date-ticks")
-		// The world links the real date into its PATH: drop the link first,
-		// or writing the fake would follow it to the system's date.
-		link := filepath.Join(w.bin, "date")
-		if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
-		w.writeExec(link, `#!/bin/sh
-if [ "$1" = "+%s" ]; then
-	n=$(cat "`+ticks+`" 2>/dev/null || echo 1000)
-	echo $((n + 1)) > "`+ticks+`"
-	echo "$n"
-	exit 0
-fi
-exec "`+real+`" "$@"
-`)
+		w.steppingDate(t, real)
 		r := w.runSetup()
 		if r.code != 0 {
 			t.Fatalf("exit %d\n%s", r.code, r.stdout)
@@ -182,4 +166,21 @@ exec "`+real+`" "$@"
 			t.Fatalf("per node = %v", byNode)
 		}
 	})
+}
+
+// steppingDate replaces date in the world's PATH with one whose +%s steps a
+// second on every read, so a whole second turns over between any two reads;
+// every other use goes to the real date.
+func (w *world) steppingDate(t *testing.T, real string) {
+	t.Helper()
+	ticks := w.path("date-ticks")
+	w.writeExec(filepath.Join(w.bin, "date"), `#!/bin/sh
+if [ "$1" = "+%s" ]; then
+	n=$(cat "`+ticks+`" 2>/dev/null || echo 1000)
+	echo $((n + 1)) > "`+ticks+`"
+	echo "$n"
+	exit 0
+fi
+exec "`+real+`" "$@"
+`)
 }

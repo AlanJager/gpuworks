@@ -94,6 +94,7 @@ set -u
 DEFAULT_INTERVAL=300
 # Copying to the nodes: at most this many at once, and no new node is started
 # once the budget (seconds) is spent; the rest is listed for copying by hand.
+# The first node is always started: nothing is spent before it.
 DIST_JOBS=${GWKS_DIST_JOBS:-16}
 DIST_BUDGET=${GWKS_DIST_BUDGET:-180}
 DIST_NODE_TIMEOUT=${GWKS_DIST_NODE_TIMEOUT:-60}
