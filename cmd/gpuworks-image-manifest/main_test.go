@@ -86,9 +86,7 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if len(versions) != 56 {
 		t.Fatalf("versions = %d, want 56", len(versions))
 	}
-	if rc2 := versions["cann9.2-910b-vllm0.30.0rc2-r1"]; rc2.AutoSelect != "manual" {
-		t.Fatalf("Chiro's 910B RC2 runner must be retained for manual selection, got %+v", rc2)
-	}
+	checkTemplateRunnerSelection(t, matrix, versions)
 	// Out of the catalog: sglang 0.5.23 serves MiniCPM-V 4.6 models with a
 	// crash (GWKS-505). The build and the published tags stay; the catalog
 	// does not offer the image.
@@ -150,6 +148,56 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	again, err := generate(matrix, options{Registry: DefaultRegistry, Date: "2026-10-08"})
 	if err != nil || !bytes.Equal(again, out) {
 		t.Fatalf("generation is not reproducible: err=%v", err)
+	}
+}
+
+// A template may keep an older release in the catalog. Its pin must not
+// change which release the matrix selects automatically for each platform.
+func checkTemplateRunnerSelection(t *testing.T, data []byte, versions map[string]manifest.ManifestVersion) {
+	t.Helper()
+	var matrix matrixFile
+	if err := yaml.Unmarshal(data, &matrix); err != nil {
+		t.Fatal(err)
+	}
+	var candidates []manifest.ManifestVersion
+	for _, item := range matrix.Items {
+		if item.ManualOnly || (item.Catalog != nil && !*item.Catalog) {
+			continue
+		}
+		version, _, err := versionFromItem(item, matrix.Defaults.Platforms, DefaultRegistry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		candidates = append(candidates, version)
+	}
+	winners, err := latestPlatformVersions(candidates, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	automatic := make(map[string]string, len(winners))
+	for _, winner := range winners {
+		automatic[winner.Name] = winner.AutoSelect
+	}
+	pins, err := templateRunnerTags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pins) == 0 {
+		t.Fatal("no GPUWorks runner tags found in the built-in templates")
+	}
+	for tag := range pins {
+		version, ok := versions[tag]
+		if !ok {
+			t.Errorf("generated catalog is missing template runner %q", tag)
+			continue
+		}
+		want, wins := automatic[tag]
+		if !wins {
+			want = "manual"
+		}
+		if version.AutoSelect != want {
+			t.Errorf("template runner %q: auto_select = %q, want %q", tag, version.AutoSelect, want)
+		}
 	}
 }
 
