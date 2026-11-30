@@ -458,6 +458,7 @@
     "EVENT_LIMIT_INVALID": "事件分页大小无效。",
     "LIST_PAGE_INVALID": "{{name}} 的值“{{value}}”无效：页码从 1 开始，每页 1 到 {{max_page_size}} 行。",
     "LIST_FILTER_INVALID": "未知的 {{name}} 筛选值“{{value}}”。",
+    "MODEL_ALREADY_REGISTERED": "该模型已登记为“{{name}}”，请直接打开已有模型。",
     "MODEL_IN_USE": "模型正被部署引用，请先删除相关部署。",
     "MODEL_INFERENCE_CONFIG_INVALID": "模型推理能力或输入模态无效：{{detail}}",
     "MODEL_SOURCE_ID_INVALID": "来源 ID 无效：{{detail}}",

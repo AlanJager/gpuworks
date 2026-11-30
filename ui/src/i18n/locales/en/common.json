@@ -458,6 +458,7 @@
     "EVENT_LIMIT_INVALID": "The event page size is invalid.",
     "LIST_PAGE_INVALID": "Invalid {{name}} \"{{value}}\": pages start at 1 and a page holds 1 to {{max_page_size}} rows.",
     "LIST_FILTER_INVALID": "Unknown {{name}} filter \"{{value}}\".",
+    "MODEL_ALREADY_REGISTERED": "This model is already registered as “{{name}}”. Open the existing model instead.",
     "MODEL_IN_USE": "The model is referenced by a deployment. Delete the related deployments first.",
     "MODEL_INFERENCE_CONFIG_INVALID": "The model inference operation or input modality is invalid: {{detail}}",
     "MODEL_SOURCE_ID_INVALID": "The source ID is invalid: {{detail}}",

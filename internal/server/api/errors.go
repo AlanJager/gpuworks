@@ -149,6 +149,7 @@ const (
 	ErrorListPageInvalid                        = "LIST_PAGE_INVALID"
 	ErrorListFilterInvalid                      = "LIST_FILTER_INVALID"
 	ErrorModelInUse                             = "MODEL_IN_USE"
+	ErrorModelAlreadyRegistered                 = "MODEL_ALREADY_REGISTERED"
 	ErrorModelInferenceConfigInvalid            = "MODEL_INFERENCE_CONFIG_INVALID"
 	ErrorModelSourceIDInvalid                   = "MODEL_SOURCE_ID_INVALID"
 	ErrorModelSourceIDFixed                     = "MODEL_SOURCE_ID_FIXED"

@@ -93,6 +93,20 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 	if !validateName(w, req.Name) {
 		return
 	}
+	// Registering is creating: a model already registered under the same
+	// identity is named back, not written over (GWKS-559). With a revision
+	// asked for, the identity is known before any remote metadata read, so
+	// the refusal does not wait for one; without, the revision the site pins
+	// decides it, and RegisterModel below is the authoritative check.
+	if req.Revision != "" {
+		if existing, err := a.d.Store.FindModelArtifact(req.SourceID, req.Source, req.Revision, ""); err == nil {
+			writeModelAlreadyRegistered(w, existing)
+			return
+		} else if !errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	entity := &store.Model{
 		Source: req.Source, SourceID: req.SourceID, Revision: req.Revision,
 		Name: req.Name, Arch: req.Arch,
@@ -131,7 +145,12 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	initRegisteredModelContract(entity)
-	m, err := a.d.Store.UpsertModel(entity)
+	m, err := a.d.Store.RegisterModel(entity)
+	var registered *store.ModelRegisteredError
+	if errors.As(err, &registered) {
+		writeModelAlreadyRegistered(w, registered.Model)
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -139,6 +158,14 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 	out := a.modelDTO(m, true)
 	out.MetadataNotice = notice
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// writeModelAlreadyRegistered refuses a registration of an identity a model
+// already holds, naming that model so the caller can open it.
+func writeModelAlreadyRegistered(w http.ResponseWriter, existing *store.Model) {
+	writeProductError(w, http.StatusConflict, ErrorModelAlreadyRegistered,
+		"this model is already registered; open the existing model instead",
+		map[string]any{"id": existing.ID, "name": existing.Name})
 }
 
 func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {

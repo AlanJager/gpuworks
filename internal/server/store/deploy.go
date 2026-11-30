@@ -25,6 +25,13 @@ func normalizeModelIdentity(m *Model) {
 	}
 }
 
+// checkModelSubfolder reports a model whose artifact subfolder is not a
+// valid path inside its repository.
+func checkModelSubfolder(m *Model) error {
+	_, err := modelrepo.NormalizeSubfolder(m.ArtifactSubfolder)
+	return err
+}
+
 func modelIdentityQuery(db *gorm.DB, m *Model) *gorm.DB {
 	return db.Where("lower(source) = ? AND lower(source_id) = ? AND revision = ? AND artifact_subfolder = ?", strings.ToLower(m.Source), strings.ToLower(m.SourceID), m.Revision, m.ArtifactSubfolder)
 }
