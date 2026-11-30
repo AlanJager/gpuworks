@@ -57,6 +57,21 @@ func kubeEnrollment(c store.KubeCluster) provider.Enrollment {
 	return provider.Enrollment{CreatedAt: c.CreatedAt, Enrolled: c.ClusterUID != "", Revoked: c.RevokedAt != nil}
 }
 
+// kubeClustersIn are the entries of rows whose enrollment at now the filter
+// keeps.
+func kubeClustersIn(rows []store.KubeCluster, filter enrollmentFilter, now time.Time) []store.KubeCluster {
+	if len(filter) == 0 {
+		return rows
+	}
+	out := make([]store.KubeCluster, 0, len(rows))
+	for _, c := range rows {
+		if filter.matches(kubeEnrollment(c).State(now)) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // kubePrivateAPIClusters names the entries whose cluster the cloud says has no
 // public API server. It reads the cloud through a cache and gives up after
 // kubeCloudListWait; an entry the cloud could not be asked about is absent, as

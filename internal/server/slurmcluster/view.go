@@ -75,6 +75,48 @@ func Enrollment(c store.SlurmCluster, joining bool) provider.Enrollment {
 	return provider.Enrollment{CreatedAt: c.CreatedAt, Enrolled: c.SlurmClusterName != "", Revoked: c.RevokedAt != nil, Joining: joining}
 }
 
+// waitingOf is why the entry c, with enrolled nodes, has none: the zero
+// Waiting for an entry that is revoked or has a node. computeNodes is asked
+// only of an entry with none.
+func (m *Memory) waitingOf(c store.SlurmCluster, enrolled int, computeNodes func(store.SlurmCluster) *int) Waiting {
+	if c.RevokedAt != nil || enrolled > 0 {
+		return Waiting{}
+	}
+	var cloud *int
+	if computeNodes != nil {
+		cloud = computeNodes(c)
+	}
+	return m.Waiting(c, cloud)
+}
+
+// StateStore is the store as States uses it.
+type StateStore interface {
+	SlurmClusterNodeCounts() (map[uint]store.SlurmNodeCounts, error)
+}
+
+// States is where each entry of rows stands, as its view says (Views): the
+// same enrollment, read without the views' other queries. The node counts are
+// read only when an entry could be stalled, which is the one state they can
+// change, so a fleet whose entries all enrolled reads nothing.
+func (m *Memory) States(st StateStore, rows []store.SlurmCluster) (map[uint]provider.EnrollmentState, error) {
+	out := make(map[uint]provider.EnrollmentState, len(rows))
+	now := m.clock()
+	var nodes map[uint]store.SlurmNodeCounts
+	for _, c := range rows {
+		// An entry that is not stalled while not joining is not stalled at all.
+		if nodes == nil && Enrollment(c, false).Stalled(now) {
+			var err error
+			if nodes, err = st.SlurmClusterNodeCounts(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, c := range rows {
+		out[c.ID] = Enrollment(c, m.waitingOf(c, nodes[c.ID].Enrolled, nil).Joining).State(now)
+	}
+	return out, nil
+}
+
 // Views derives the view of each entry of rows, in a fixed number of grouped
 // queries however many entries and nodes there are. computeNodes says how
 // many compute nodes the cloud lists for an entry's cluster (nil when it does
@@ -138,13 +180,7 @@ func (m *Memory) Views(st ViewStore, rows []store.SlurmCluster, computeNodes fun
 		if seen, ok := lastSeen[c.ID]; ok {
 			v.ListAsOf = &seen
 		}
-		if c.RevokedAt == nil && v.Nodes == 0 {
-			var cloud *int
-			if computeNodes != nil {
-				cloud = computeNodes(c)
-			}
-			v.Waiting = m.Waiting(c, cloud)
-		}
+		v.Waiting = m.waitingOf(c, v.Nodes, computeNodes)
 		enrollment := Enrollment(c, v.Waiting.Joining)
 		v.Stalled = enrollment.Stalled(now)
 		v.State = string(enrollment.State(now))

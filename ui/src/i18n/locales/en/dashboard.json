@@ -189,7 +189,53 @@
     "hardwarePanel": "Hardware",
     "usagePanel": "Usage",
     "usageTag": "Now",
-    "requests": "Requests"
+    "requests": "Requests",
+    "attentionItems": {
+      "NODE_OFFLINE": {
+        "nodes": {
+          "group": "Offline nodes {{count}}",
+          "kind": "Compute node",
+          "reason": "Offline"
+        }
+      },
+      "GPU_UNUSABLE": {
+        "gpus": {
+          "group": "Unavailable GPUs {{count}}",
+          "kind": "GPU",
+          "reason": "Unavailable"
+        }
+      },
+      "DEPLOYMENT_FAILED": {
+        "deployments": {
+          "group": "Failed inference services {{count}}",
+          "kind": "Inference service",
+          "reason": "Failed"
+        }
+      },
+      "CLOUD_ACCOUNT_INVALID": {
+        "providers": {
+          "group": "{{category}} issues {{count}}",
+          "kind": "{{category}}",
+          "reason": "Error"
+        }
+      },
+      "CLUSTER_ENROLLMENT_STALLED": {
+        "kube_clusters": {
+          "group": "Kubernetes clusters not connected for long {{count}}",
+          "kind": "Kubernetes cluster",
+          "reason": "Not connected for long"
+        },
+        "slurm_clusters": {
+          "group": "Slurm clusters not connected for long {{count}}",
+          "kind": "Slurm cluster",
+          "reason": "Not connected for long"
+        }
+      }
+    },
+    "attentionCategory": {
+      "public_cloud": "Public cloud",
+      "private_cloud": "Private cloud"
+    }
   },
   "health": {
     "attention": "The platform has {{count}} item requiring attention",

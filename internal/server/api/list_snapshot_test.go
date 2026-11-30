@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -69,14 +70,15 @@ func TestDeploymentAndInstanceListsShareTheSnapshot(t *testing.T) {
 	}
 }
 
-// The dashboard counts the deployments by the snapshot's states: with nothing
-// changed it reads no deployment or instance row, and its counts are those
-// the per-request read gives. The list's state filter and state order read
+// The dashboard's summary and its attention items count the deployments by
+// the snapshot's states: with nothing changed they read no deployment or
+// instance row, and their counts are those the per-request read gives. The list's state filter and state order read
 // the same states.
 func TestDashboardAndStateFilterReadTheSnapshotStates(t *testing.T) {
 	f := newListFixture(t, 3)
-	plain := &apiHandlers{d: Deps{Store: f.st}}
+	plain := &apiHandlers{d: Deps{Store: f.st}, slurm: slurmcluster.New()}
 	f.handler.d.Lists = deployment.NewLists(f.st, nil, nil)
+	f.handler.slurm = slurmcluster.New()
 	var tableReads atomic.Int64
 	if err := f.st.DB().Callback().Query().After("gorm:query").Register("test:dashboard_table_reads", func(tx *gorm.DB) {
 		if wholeListRead.MatchString(strings.TrimSpace(tx.Statement.SQL.String())) {
@@ -86,10 +88,13 @@ func TestDashboardAndStateFilterReadTheSnapshotStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = f.st.DB().Callback().Query().Remove("test:dashboard_table_reads") })
-	for _, path := range []string{"/api/v1/dashboard/summary", "/api/v1/deployments?page=1&page_size=50&state=running", "/api/v1/deployments?page=1&page_size=50&sort=-state"} {
+	for _, path := range []string{"/api/v1/dashboard/summary", "/api/v1/dashboard/attention", "/api/v1/deployments?page=1&page_size=50&state=running", "/api/v1/deployments?page=1&page_size=50&sort=-state"} {
 		serve, plainServe := f.handler.dashboardSummary, plain.dashboardSummary
-		if strings.Contains(path, "/deployments") {
+		switch {
+		case strings.Contains(path, "/deployments"):
 			serve, plainServe = f.handler.listDeployments, plain.listDeployments
+		case strings.Contains(path, "/attention"):
+			serve, plainServe = f.handler.dashboardAttention, plain.dashboardAttention
 		}
 		f.get(t, serve, path)
 		want := f.get(t, plainServe, path)

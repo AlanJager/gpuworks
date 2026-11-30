@@ -134,7 +134,7 @@ func (s *Service) Update(ctx context.Context, providerID uint, name string, cred
 	if err != nil {
 		return nil, err
 	}
-	updated, err := s.store.UpdateProvider(providerID, name, cipher, "valid")
+	updated, err := s.store.UpdateProvider(providerID, name, cipher, AccountValid)
 	if err == nil {
 		// What was listed with the old credentials says nothing about the new ones.
 		s.ForgetAccount(providerID)
@@ -312,10 +312,10 @@ func (s *Service) Sync(ctx context.Context, providerID uint) ([]Instance, error)
 	}
 	insts, err := drv.ListInstances(ctx, creds)
 	if err != nil {
-		_ = s.store.SetProviderState(providerID, "invalid")
+		_ = s.store.SetProviderState(providerID, AccountInvalid)
 		return nil, err
 	}
-	_ = s.store.SetProviderState(providerID, "valid")
+	_ = s.store.SetProviderState(providerID, AccountValid)
 	rows, err := instanceRows(providerID, insts)
 	if err != nil {
 		return nil, err

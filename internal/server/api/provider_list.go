@@ -1,0 +1,117 @@
+package api
+
+import (
+	"net/http"
+	"net/url"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/provider"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// providerListFilter is GET /providers's filters: each names alternatives
+// (comma separated), and an absent one matches every account.
+type providerListFilter struct {
+	states, categories map[string]bool
+}
+
+// providerListCategories are the platform types an account is filed under
+// (provider.Categories without the cluster types, which no account has).
+func providerListCategories() []string {
+	var out []string
+	for _, c := range provider.Categories() {
+		if !c.KubeCluster && c.ClusterKind == "" {
+			out = append(out, string(c.ID))
+		}
+	}
+	return out
+}
+
+// providerListFilterOf reads state (provider.AccountStates) and category
+// (providerListCategories); a value outside them is refused, as an unknown
+// node state is, rather than matching every account.
+func providerListFilterOf(values url.Values) (providerListFilter, error) {
+	var f providerListFilter
+	var err error
+	if f.states, err = listValuesOf(values, "state", provider.AccountStates()); err != nil {
+		return f, err
+	}
+	f.categories, err = listValuesOf(values, "category", providerListCategories())
+	return f, err
+}
+
+// matches reports whether GET /providers with the filter lists the account
+// p: the list and the overview's count of invalid accounts ask it.
+func (f providerListFilter) matches(p *store.Provider) bool {
+	in := func(set map[string]bool, value string) bool { return len(set) == 0 || set[value] }
+	return in(f.states, p.State) && in(f.categories, string(provider.CategoryOf(p.Kind)))
+}
+
+// listProviders answers GET /providers: every account, or those state and
+// category (each comma separated) keep.
+func (a *apiHandlers) listProviders(w http.ResponseWriter, r *http.Request) {
+	filter, err := providerListFilterOf(r.URL.Query())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	all, err := a.d.Store.ListProviders()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	ps := make([]store.Provider, 0, len(all))
+	for i := range all {
+		if filter.matches(&all[i]) {
+			ps = append(ps, all[i])
+		}
+	}
+	type providerDTO struct {
+		ID   uint   `json:"id"`
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+		// Category is derived from the kind on every read, never stored.
+		Category      provider.Category `json:"category"`
+		State         string            `json:"state"`
+		InstanceCount int               `json:"instance_count"`
+		// Resources are what the account's kind connects (provider.ResourcesOf).
+		Resources []provider.KindResource `json:"resources"`
+		// NodeCount is the compute nodes that joined through the account, on
+		// its instances or through its clusters.
+		NodeCount int `json:"node_count"`
+		// SyncedAt is when the account's instances were last listed; absent before the first sync.
+		SyncedAt  string `json:"synced_at,omitempty"`
+		CreatedAt string `json:"created_at"`
+		UpdatedAt string `json:"updated_at"`
+	}
+	// Every account's counts are read in two grouped queries, however many accounts and instances there are.
+	instances, err := a.d.Store.AccountInstanceCounts()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// The same derivation as the node list's source filter, so "nodes joined" is what that filter lists.
+	nodes, err := a.d.Store.NodeCountsByProvider()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := make([]providerDTO, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, providerDTO{
+			ID:            p.ID,
+			Name:          p.Name,
+			Kind:          p.Kind,
+			Category:      provider.CategoryOf(p.Kind),
+			State:         p.State,
+			InstanceCount: instances[p.ID],
+			Resources:     provider.ResourcesOf(p.Kind),
+			NodeCount:     nodes[p.ID],
+			SyncedAt:      syncedAt(p.SyncedAt),
+			CreatedAt:     p.CreatedAt.UTC().Format(time.RFC3339),
+			UpdatedAt:     p.UpdatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	writeJSON(w, http.StatusOK, dto.NewList(out))
+}

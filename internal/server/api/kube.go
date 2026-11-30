@@ -118,12 +118,20 @@ func kubeManifestParams(c store.KubeCluster, pools []store.KubeClusterPool) (kub
 	}, nil
 }
 
+// listKubeClusters answers GET /kube/clusters: every entry, or those in the
+// enrollment states state names (comma separated).
 func (a *apiHandlers) listKubeClusters(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.d.Store.KubeClusters()
+	filter, err := enrollmentFilterOf(r.URL.Query())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	all, err := a.d.Store.KubeClusters()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	rows := kubeClustersIn(all, filter, time.Now().UTC())
 	claims, _ := a.claimsFromRequest(r)
 	// The assistant reads this list as the asking administrator but never
 	// gets the apply command: it carries the enrollment token.

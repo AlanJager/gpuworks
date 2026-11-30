@@ -189,7 +189,53 @@
     "hardwarePanel": "已有硬件",
     "usagePanel": "使用情况",
     "usageTag": "当前",
-    "requests": "请求数"
+    "requests": "请求数",
+    "attentionItems": {
+      "NODE_OFFLINE": {
+        "nodes": {
+          "group": "离线节点 {{count}} 台",
+          "kind": "计算节点",
+          "reason": "离线"
+        }
+      },
+      "GPU_UNUSABLE": {
+        "gpus": {
+          "group": "不可分配 GPU {{count}} 张",
+          "kind": "GPU",
+          "reason": "不可分配"
+        }
+      },
+      "DEPLOYMENT_FAILED": {
+        "deployments": {
+          "group": "失败的推理服务 {{count}} 个",
+          "kind": "推理服务",
+          "reason": "失败"
+        }
+      },
+      "CLOUD_ACCOUNT_INVALID": {
+        "providers": {
+          "group": "{{category}}异常 {{count}} 个",
+          "kind": "{{category}}",
+          "reason": "异常"
+        }
+      },
+      "CLUSTER_ENROLLMENT_STALLED": {
+        "kube_clusters": {
+          "group": "长时间未接入的 Kubernetes 集群 {{count}} 个",
+          "kind": "Kubernetes 集群",
+          "reason": "长时间未接入"
+        },
+        "slurm_clusters": {
+          "group": "长时间未接入的 Slurm 集群 {{count}} 个",
+          "kind": "Slurm 集群",
+          "reason": "长时间未接入"
+        }
+      }
+    },
+    "attentionCategory": {
+      "public_cloud": "公有云",
+      "private_cloud": "专有云"
+    }
   },
   "health": {
     "attention": "平台有 {{count}} 项需要关注",

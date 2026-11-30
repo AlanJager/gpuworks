@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -48,6 +49,12 @@ type gpuListFilter struct {
 	nodes, vendors, models, allocation map[string]bool
 }
 
+// gpuListMatches reports whether a paged GET /gpus with query and filter
+// lists gpu: the list and the overview's count of unusable cards ask it.
+func gpuListMatches(query listQuery, filter gpuListFilter, gpu *dto.PhysicalGPU) bool {
+	return query.matchesSearch(gpu.NodeName, gpu.NodeUUID, gpu.Name, gpu.UUID, gpu.PCIeBDF) && filter.matches(gpu)
+}
+
 func (f gpuListFilter) matches(gpu *dto.PhysicalGPU) bool {
 	in := func(set map[string]bool, value string) bool { return len(set) == 0 || set[value] }
 	return in(f.nodes, gpu.NodeUUID) && in(f.vendors, gpu.Vendor) && in(f.models, gpu.Name) &&
@@ -57,7 +64,12 @@ func (f gpuListFilter) matches(gpu *dto.PhysicalGPU) bool {
 // listValues reads a comma-separated filter. With known values, one outside
 // them is refused, as an unknown state is.
 func listValues(r *http.Request, name string, known []string) (map[string]bool, error) {
-	raw, ok := listParam(r.URL.Query(), name)
+	return listValuesOf(r.URL.Query(), name, known)
+}
+
+// listValuesOf is listValues of the query parameters values.
+func listValuesOf(values url.Values, name string, known []string) (map[string]bool, error) {
+	raw, ok := listParam(values, name)
 	if !ok || raw == "" {
 		return nil, nil
 	}
@@ -73,6 +85,11 @@ func listValues(r *http.Request, name string, known []string) (map[string]bool, 
 }
 
 func parseGPUListFilter(r *http.Request) (gpuListFilter, error) {
+	return gpuListFilterOf(r.URL.Query())
+}
+
+// gpuListFilterOf is parseGPUListFilter of the query parameters values.
+func gpuListFilterOf(values url.Values) (gpuListFilter, error) {
 	var f gpuListFilter
 	var err error
 	for _, field := range []struct {
@@ -83,7 +100,7 @@ func parseGPUListFilter(r *http.Request) (gpuListFilter, error) {
 		{"node", nil, &f.nodes}, {"vendor", nil, &f.vendors}, {"model", nil, &f.models},
 		{"allocation_state", gpuAllocationStates, &f.allocation},
 	} {
-		if *field.set, err = listValues(r, field.name, field.known); err != nil {
+		if *field.set, err = listValuesOf(values, field.name, field.known); err != nil {
 			return f, err
 		}
 	}
@@ -112,7 +129,7 @@ func gpuPage(inventory dto.GPUListResponse, query listQuery, filter gpuListFilte
 			seenVendor[gpu.Vendor] = true
 			facets.Vendors = append(facets.Vendors, gpu.Vendor)
 		}
-		if query.matchesSearch(gpu.NodeName, gpu.NodeUUID, gpu.Name, gpu.UUID, gpu.PCIeBDF) && filter.matches(gpu) {
+		if gpuListMatches(query, filter, gpu) {
 			matched = append(matched, *gpu)
 		}
 	}

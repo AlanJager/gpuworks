@@ -143,3 +143,42 @@ func TestViewOfAnEntry(t *testing.T) {
 		t.Fatalf("the cloud was asked about %v; only an entry with no node needs it", asked)
 	}
 }
+
+// States says what Views says of each entry, and reads the node counts only
+// when an entry could be stalled.
+func TestStatesAreTheViewsStates(t *testing.T) {
+	m, now := atClock(t)
+	start := *now
+	revoked := start
+	rows := []store.SlurmCluster{
+		{ID: 1, SlurmClusterName: "c", CreatedAt: start},
+		{ID: 2, RevokedAt: &revoked, CreatedAt: start},
+		{ID: 3, CreatedAt: start},
+		{ID: 4, CreatedAt: start},
+	}
+	*now = start.Add(provider.EnrollmentStalledAfter + 5*time.Minute)
+	m.SetupRan(4)
+	*now = now.Add(time.Minute)
+	st := &fakeViewStore{counts: map[uint]store.SlurmNodeCounts{1: {Enrolled: 1, Online: 1}}}
+	states, err := m.States(st, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[uint]provider.EnrollmentState{1: provider.EnrollmentActive, 2: provider.EnrollmentRevoked, 3: provider.EnrollmentStalled, 4: provider.EnrollmentPending}
+	if !reflect.DeepEqual(states, want) {
+		t.Fatalf("states = %v, want %v", states, want)
+	}
+	views, err := m.Views(st, rows, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, state := range states {
+		if views[id].State != string(state) {
+			t.Errorf("entry %d: States %q, Views %q", id, state, views[id].State)
+		}
+	}
+	st.calls = nil
+	if _, err := m.States(st, rows[:2]); err != nil || st.calls["counts"] != 0 {
+		t.Fatalf("entries that cannot be stalled read the node counts %d times (%v)", st.calls["counts"], err)
+	}
+}
