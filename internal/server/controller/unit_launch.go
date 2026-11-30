@@ -200,11 +200,16 @@ func (c *Controller) recordRankWait(dep *store.Deployment, refusal *scheduler.Re
 	if refusal == nil {
 		return
 	}
-	var at *rankPlace
+	c.recordRefusal(dep, *refusal, yield, rankAt(rank, node))
+}
+
+// rankAt is where a refusal of rank on node is recorded: the rank of a
+// multi-node generation, nil for a single-node replica.
+func rankAt(rank planning.GroupRank, node *store.Node) *rankPlace {
 	if rank.Ranks > 1 {
-		at = &rankPlace{Rank: rank.Rank, Node: node}
+		return &rankPlace{Rank: rank.Rank, Node: node}
 	}
-	c.recordRefusal(dep, *refusal, yield, at)
+	return nil
 }
 
 // persistGeneration writes a planned generation's instances in one

@@ -138,17 +138,32 @@ test("a source rule that forbids every image source names the node and the image
   assert.doesNotMatch(en + zh, /\{\{/);
 });
 
-test("a pinned PD unit waiting on cards other deployments hold names the node, the cards and the holders in both languages", () => {
-  const reason = { code: "pinned_gpus_unavailable", params: { node: "gpu-a", gpus: "0, 1", holders: "chat, embed" } };
+test("a replica waiting on pinned cards other deployments hold names the node, the cards and each holder with its state in both languages", () => {
+  const reason = {
+    code: "pinned_gpus_unavailable",
+    params: { node: "gpu-a", gpus: "0, 1", holders: [{ deployment: "chat", state: "starting" }, { deployment: "embed", state: "sleeping" }] },
+  };
   const en = i18n.getFixedT("en", "deploy") as never;
   const zh = i18n.getFixedT("zh", "deploy") as never;
   assert.equal(
     scheduleText(en, reason),
-    "GPU 0, 1 on gpu-a, which this unit is pinned to, is held by chat, embed. The unit waits for it; switch the deployment to automatic placement to let the platform use free GPUs instead.",
+    "GPU 0, 1 on gpu-a, which this deployment is pinned to, is held by chat (starting), embed (asleep). The replica waits for it; free the GPU, pin other GPUs, or switch the deployment to automatic placement to let the platform use free GPUs instead.",
   );
   assert.equal(
     scheduleText(zh, reason),
-    "该单元钉住的 gpu-a 上的 GPU 0, 1 正被 chat, embed 占用，单元会一直等待；把部署的放置方式改为自动，平台就会改用空闲的卡。",
+    "本部署钉住的 gpu-a 上的 GPU 0, 1 正被 chat（启动中）、embed（休眠中） 占用，副本会一直等待；可以释放这张卡、改钉其他卡，或把部署的放置方式改为自动，平台就会改用空闲的卡。",
+  );
+});
+
+test("a pinned-card record written before holder states were stated still reads, and an unknown state reads as sent", () => {
+  const en = i18n.getFixedT("en", "deploy") as never;
+  assert.match(
+    scheduleText(en, { code: "pinned_gpus_unavailable", params: { node: "gpu-a", gpus: "0", holders: "chat, embed" } }),
+    /is held by chat, embed\. /,
+  );
+  assert.match(
+    scheduleText(en, { code: "pinned_gpus_unavailable", params: { node: "gpu-a", gpus: "0", holders: [{ deployment: "chat", state: "hibernating" }] } }),
+    /is held by chat \(hibernating\)\. /,
   );
 });
 

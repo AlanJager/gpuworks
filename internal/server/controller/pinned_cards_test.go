@@ -1,0 +1,185 @@
+package controller
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/scheduler"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// A PD unit an operator pinned to a card another deployment holds waits for
+// it, and its refusal says which card and who holds it, not only how many
+// free cards there are; the unit that pinned nothing takes the free card.
+func TestAPinnedPDCardTakenNamesItsHolder(t *testing.T) {
+	f := newPDFixture(t, "pinned-holder", twoPrefillOneDecode)
+	n1 := f.nodes["n1"]
+	other, err := createTestDeployment(t, f.st, &store.Deployment{Name: "chat-bot", ModelID: f.dep.ModelID, NodeID: n1.ID, ServedName: "chat-bot", Engine: "vllm", State: "active", Replicas: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.CreateInstance(&store.Instance{UUID: "chat-bot-1", DeploymentID: other.ID, NodeID: n1.ID, State: proto.InstRunning, GPUIndexes: "[0]"}); err != nil {
+		t.Fatal(err)
+	}
+	insts := f.reconcile(t)
+	for _, inst := range insts {
+		if inst.Role == "prefill" && strings.Contains(inst.GPUIndexes, "0") {
+			t.Fatalf("the pinned prefill started on the taken card: %+v", inst)
+		}
+	}
+	events := eventCodes(t, f.st, f.dep.ID, store.EventDeploymentUnschedulable)
+	var found bool
+	for _, event := range events {
+		reason, _ := event["scheduler"].(map[string]any)
+		if reason["code"] != scheduler.ReasonPinnedGPUsUnavailable {
+			continue
+		}
+		params, _ := reason["params"].(map[string]any)
+		want := map[string]any{"node": n1.DisplayName(), "gpus": "0", "holders": []any{map[string]any{"deployment": "chat-bot", "state": "running"}}}
+		if !reflect.DeepEqual(params, want) {
+			t.Fatalf("params = %v, want %v", params, want)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("events = %v, want pinned_gpus_unavailable", events)
+	}
+}
+
+// pinnedSingleNode is a one-node pool with two cards, a deployment pinned by
+// its operator to card 0 of it, and another deployment whose instance holds
+// card 0 in state.
+func pinnedSingleNode(t *testing.T, name, state string, sleepLevel int) (*Controller, *store.Store, *store.Deployment, *store.Node) {
+	t.Helper()
+	st, hub, nodes, model := poolFixture(t, name, 1, 2)
+	node := nodes[0]
+	holder, err := createTestDeployment(t, st, &store.Deployment{Name: "qa-holder", ModelID: model.ID, NodeID: node.ID, ServedName: "qa-holder", Engine: "vllm", State: "active", Replicas: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&store.Instance{UUID: "qa-holder-1", DeploymentID: holder.ID, NodeID: node.ID, State: state, SleepLevel: sleepLevel, GPUIndexes: "[0]"}); err != nil {
+		t.Fatal(err)
+	}
+	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{
+		Name: "qa-pinned", ModelID: model.ID, NodeID: node.ID, ServedName: "qa-pinned", Engine: "vllm",
+		Placement: `{"gpus":[0],"tp":1}`, QuickParams: `{"max_model_len":512}`, Replicas: 1,
+	}, map[string][]string{"gpuworks.ai/node": {node.UUID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(st, hub, nil), st, dep, node
+}
+
+// A single-node deployment pinned to a card another deployment holds says
+// so: the node, the card, and the holder with the state of its instance
+// there - not the pool's count of free cards, which reads as if the node
+// were full while its other card is idle (GWKS-507). The record is written
+// once per window: the next pass, refused the same way, writes nothing.
+func TestAPinnedReplicaNamesTheDeploymentHoldingItsCard(t *testing.T) {
+	c, st, dep, node := pinnedSingleNode(t, "pinned_single_starting", proto.InstStarting, 0)
+	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	if insts, _ := st.InstancesForDeployment(dep.ID); len(insts) != 0 {
+		t.Fatalf("the pinned replica started on its taken card: %+v", insts)
+	}
+	events := eventCodes(t, st, dep.ID, store.EventDeploymentUnschedulable)
+	want := []map[string]any{{"scheduler": map[string]any{"code": "pinned_gpus_unavailable", "params": map[string]any{
+		"node": node.DisplayName(), "gpus": "0", "holders": []any{map[string]any{"deployment": "qa-holder", "state": "starting"}},
+	}}}}
+	if !reflect.DeepEqual(events, want) {
+		got, _ := json.Marshal(events)
+		t.Fatalf("events = %s", got)
+	}
+	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	if again := eventCodes(t, st, dep.ID, store.EventDeploymentUnschedulable); len(again) != 1 {
+		t.Fatalf("a repeat of the same refusal was written again: %v", again)
+	}
+}
+
+// A holder asleep on the pinned card is named as asleep, so the operator
+// knows the card is waiting on a sleeper rather than on a starting engine.
+func TestAPinnedReplicaNamesASleepingHolder(t *testing.T) {
+	c, st, dep, _ := pinnedSingleNode(t, "pinned_single_sleeping", proto.InstRunning, 1)
+	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	event, found, err := st.LatestScheduleEvent(dep.ID)
+	if err != nil || !found {
+		t.Fatalf("event found=%v err=%v", found, err)
+	}
+	if !strings.Contains(event.Data, `"code":"pinned_gpus_unavailable"`) || !strings.Contains(event.Data, `"holders":[{"deployment":"qa-holder","state":"sleeping"}]`) {
+		t.Fatalf("event = %s", event.Data)
+	}
+}
+
+// The holder's names are read only when the refusal is written: a pass
+// refused the same way within the window reads nothing to name them, and a
+// rewrite that finds no other holder keeps the scheduler's reason.
+func TestPinnedRefusalRewritesOnlyWhenItWrites(t *testing.T) {
+	c, st, dep, node := pinnedSingleNode(t, "pinned_rewrite_lazily", proto.InstStarting, 0)
+	rewrites := 0
+	base := scheduler.Reason{Code: scheduler.ReasonPoolNoFit, Params: map[string]any{"first": scheduler.ReasonNoFreeGPU}}
+	rewrite := &refusalRewrite{code: scheduler.ReasonPinnedGPUsUnavailable, rewrite: func(reason scheduler.Reason) scheduler.Reason {
+		rewrites++
+		if named := c.pinnedGPUsRefusal(dep, pinnedCards{node: node, gpus: []int{0}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}); named != nil {
+			return *named
+		}
+		return reason
+	}}
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	c.recordRefusalAs(dep, base, nil, nil, rewrite)
+	c.recordRefusalAs(dep, base, nil, nil, rewrite)
+	if rewrites != 1 {
+		t.Fatalf("rewrites = %d, want 1: the repeat within the window must not read the holders", rewrites)
+	}
+	got := eventCodes(t, st, dep.ID, store.EventDeploymentUnschedulable)
+	if len(got) != 1 || got[0]["scheduler"].(map[string]any)["code"] != scheduler.ReasonPinnedGPUsUnavailable {
+		t.Fatalf("events = %v", got)
+	}
+	// Card 1 is held by nobody: naming its holders finds none and the
+	// scheduler's reason stands.
+	if named := c.pinnedGPUsRefusal(dep, pinnedCards{node: node, gpus: []int{1}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}); named != nil {
+		t.Fatalf("a free pinned card was named held: %+v", named)
+	}
+}
+
+// Only a refusal for want of free cards, of cards healthy and inside the
+// platform, can be the pin being held; any other keeps its own reason
+// without a read.
+func TestPinnedCardsMayBeHeldOnlyForWantOfFreeCards(t *testing.T) {
+	st, _, nodes, _ := poolFixture(t, "pinned_may_be_held", 1, 2)
+	node, err := st.NodeWithGPUs(nodes[0].UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := *node
+	foreign.GPUs = append([]store.GPU(nil), node.GPUs...)
+	foreign.GPUs[0].ForeignProcesses = `[{"pid":7}]`
+	cases := []struct {
+		name string
+		pin  pinnedCards
+		want bool
+	}{
+		{"no free gpu", pinnedCards{node: node, gpus: []int{0}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}, true},
+		{"insufficient empty", pinnedCards{node: node, gpus: []int{0}, refusal: scheduler.Reason{Code: scheduler.ReasonInsufficientEmptyGPUs}}, true},
+		{"memory", pinnedCards{node: node, gpus: []int{0}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFit}}, false},
+		{"nothing pinned", pinnedCards{node: node, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}, false},
+		{"card held outside the platform", pinnedCards{node: &foreign, gpus: []int{0}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}, false},
+		{"other card held outside the platform", pinnedCards{node: &foreign, gpus: []int{1}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}, true},
+		{"no node", pinnedCards{gpus: []int{0}, refusal: scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}}, false},
+	}
+	for _, tc := range cases {
+		if got := tc.pin.mayBeHeld(); got != tc.want {
+			t.Errorf("%s: mayBeHeld = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
