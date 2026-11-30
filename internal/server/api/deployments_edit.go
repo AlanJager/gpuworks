@@ -16,7 +16,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
-	"gpuworks.ai/gpuworks/internal/server/nodelabel"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
@@ -279,7 +278,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		}
 		// The replicas, the pinned cards and their parallelism are edited
 		// together: the result is judged as a create is (GWKS-572).
-		if err := deployment.CheckEditedPinnedReplicas(dep, &next, nextReqs[nodelabel.KeyNode]); err != nil {
+		if err := deployment.CheckEditedPinnedReplicas(dep, &next, nextReqs); err != nil {
 			return bad(err)
 		}
 	}

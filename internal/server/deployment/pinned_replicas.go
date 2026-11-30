@@ -53,13 +53,13 @@ func (s *Service) CheckPinnedReplicaGrowth(dep *store.Deployment, from, to int) 
 // CheckEditedPinnedReplicas refuses an edit that leaves a single-node
 // deployment running more replicas than the cards an operator pinned it to
 // hold at once (planning.DeploymentPinnedReplicaShortfall), judged on the
-// deployment as the edit leaves it (next, with its node requirements' named
-// nodes). An edit that changes neither the cards, the parallelism, the node
+// deployment as the edit leaves it (next, with the node requirements it then
+// has). An edit that changes neither the cards, the parallelism, the node
 // nor the memory limit and does not raise the replicas is not refused: a
 // deployment already past its cards may still come down, or be edited
 // otherwise, without first fixing that.
-func CheckEditedPinnedReplicas(was, next *store.Deployment, nodes []string) error {
-	shortfall := planning.DeploymentPinnedReplicaShortfall(next, nodes, max(next.Replicas, 1))
+func CheckEditedPinnedReplicas(was, next *store.Deployment, reqs map[string][]string) error {
+	shortfall := planning.DeploymentPinnedReplicaShortfall(next, reqs[nodelabel.KeyNode], max(next.Replicas, 1))
 	if shortfall == nil || shortfall.Room < 1 {
 		return nil
 	}
