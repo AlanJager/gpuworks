@@ -2,13 +2,20 @@ package conn
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
+
+	"github.com/libp2p/go-yamux/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -115,6 +122,49 @@ func TestTunnelDiagnostics(t *testing.T) {
 	}
 }
 
+// The HTTP client leaves the upload direction open after sending Content-Length.
+// The engine finishes its reply and closes first, while the agent is still reading the tunnel.
+func TestTunnelDiagnosticsHTTPReplyBeforeUploadEOF(t *testing.T) {
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || string(body) != "ping" {
+			http.Error(w, "incomplete request", http.StatusBadRequest)
+			return
+		}
+		// A close-delimited reply makes the client wait for EOF from the agent.
+		w.Header().Set("Transfer-Encoding", "identity")
+		_, _ = io.WriteString(w, "reply")
+	}))
+	defer engine.Close()
+
+	rig := newStorageStreamRig(t)
+	logs := &tunnelLog{}
+	rig.conn.log = slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	stream, done := rig.open(t, proto.StreamHeader{Kind: proto.StreamTunnel, Dst: engine.Listener.Addr().String()})
+	defer stream.Close()
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return stream, nil
+		},
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	resp, err := client.Post(engine.URL, "text/plain", strings.NewReader("ping"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK || resp.ContentLength != -1 || string(body) != "reply" {
+		t.Fatalf("unexpected HTTP reply: status=%d length=%d body=%q err=%v", resp.StatusCode, resp.ContentLength, body, err)
+	}
+	waitDone(t, done)
+	if events := logs.records(t); len(events) != 0 {
+		t.Fatalf("agent logged its own tunnel teardown: %v", events)
+	}
+}
+
 func TestTunnelDiagnosticsIdentifyReplyWriteFailure(t *testing.T) {
 	rig := newStorageStreamRig(t)
 	logs := &tunnelLog{}
@@ -145,10 +195,34 @@ func TestTunnelDiagnosticsIdentifyReplyWriteFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitDone(t, done)
-	for _, e := range logs.records(t) {
-		if e["dst"] == ln.Addr().String() && e["side"] == "tunnel" && e["operation"] == "write" && e["err"] != nil && e["err"] != "EOF" {
-			return
+	var sawReset, sawFailedWrite bool
+	events := logs.records(t)
+	for _, e := range events {
+		if e["msg"] != "tunnel copy ended" || e["dst"] != ln.Addr().String() || e["side"] != "tunnel" || e["err"] == nil || e["err"] == "EOF" {
+			continue
+		}
+		switch e["operation"] {
+		case "read":
+			sawReset = true
+		case "write":
+			sawFailedWrite = true
 		}
 	}
-	t.Fatalf("missing tunnel write error: %v", logs.records(t))
+	if !sawReset || !sawFailedWrite {
+		t.Fatalf("missing remote reset or reply write error: %v", events)
+	}
+}
+
+// A peer reset may already be pending when the upload resumes during local teardown.
+func TestTunnelDiagnosticsRemoteResetDuringTeardown(t *testing.T) {
+	logs := &tunnelLog{}
+	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	diag := &tunnelDiagnostics{log: log, dst: "engine-address"}
+	diag.closing.Store(true)
+	reset := &yamux.StreamError{Remote: true}
+	diag.forward(io.Discard, iotest.ErrReader(reset), "tunnel", "engine")
+	events := logs.records(t)
+	if len(events) != 1 || events[0]["err"] != reset.Error() || events[0]["operation"] != "read" || events[0]["side"] != "tunnel" {
+		t.Fatalf("missing remote reset: %v", events)
+	}
 }

@@ -216,12 +216,15 @@ While a session is active and below its size limit, debug files retain repeated 
 
 A request JSONL's `end` record describes the gateway's observations. An upstream EOF before response headers retains `read_error` (for example, `EOF`) and `outcome=upstream_error`; a normal response must not record body EOF as an error. For streamed responses actually returned within the capture limits, inspect `upstream` / `client` data for `finish_reason` and `data: [DONE]`. The gateway's prepared request snapshot does not prove the engine received it, and a missing `[DONE]` alone cannot locate the disconnection.
 
-To investigate a tunnel failure, check agent debug logs for the reproduction time, node and engine address.
+The agent checks the debug level when each tunnel opens. For a temporary capture, confirm that the node is recording before sending a new request to reproduce the issue. Tunnels opened with debug disabled keep that setting for their lifetime.
+
+Check agent debug logs for the reproduction time, node and engine address.
 
 - `tunnel dial failed` records the elapsed time and error when connecting to the engine port fails.
-- In `tunnel copy ended`, `side=engine, operation=read, bytes=0, err=EOF` means the port was reachable but the engine connection ended before returning any bytes. A failure with `side=tunnel, operation=write` occurred while the agent was writing back to the gateway. A normal upload or a clean end after reply data produces no such entry.
+- In `tunnel copy ended`, `side=engine, operation=read, bytes=0, err=EOF` means the engine port was reachable and the agent read no reply bytes. This can happen if the engine closes early or if the client cancels first and the engine subsequently closes the connection.
+- `side=tunnel, operation=write` means the agent failed to write reply data back to the gateway. This can also happen when the client disconnects mid-response and the gateway closes the tunnel. A normal end of upload and the expected errors from the agent closing both endpoints after the reply ends produce no diagnostic entry.
 
-Under concurrency, an agent error and a gateway 502 in the same time window may belong to different requests. Requests on a direct serving network bypass the agent tunnel.
+Use gateway and engine logs to investigate which side disconnected first. Under concurrency, an agent error and a gateway 502 in the same time window may belong to different requests. Requests on a direct serving network bypass the agent tunnel.
 
 ## Set the Engine Log Level
 
@@ -249,5 +252,5 @@ For startup methods without automatic injection, reasons multi-GPU logs may stil
 <!-- translation-source-sha256: 20f57df85784d9abef676e890be3828bbb9ee6110699342e44023e5a6e88dcca ## 3. View Instance Events and Live Logs -->
 <!-- translation-source-sha256: d2ffb34ff581b92d76de436caf9b1a862e414904a40536cf5996749228dfaf92 ## 4. Search on the Logs Page -->
 <!-- translation-source-sha256: 0f7502c9232e1679e490c2d8f3e5937a9bfedb258bda5e794df677355392beb0 ### The server's and agent's own logs -->
-<!-- translation-source-sha256: f742e987f83dee2e959c2e707c00cdb4b8d1e90cdc12f58c9ff267fba74e5d98 ### Temporarily Capture Debug Logs and Raw Requests -->
+<!-- translation-source-sha256: c211db93161389e5f2f71e582de41220fa702701cfc1b261a6da9b8dcf80c238 ### Temporarily Capture Debug Logs and Raw Requests -->
 <!-- translation-source-sha256: df7a1348374cbacf29af3e4695ef25df770b7074163d166ea8a5c53d5cdc65db ## Set the Engine Log Level -->

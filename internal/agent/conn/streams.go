@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/libp2p/go-yamux/v5"
@@ -79,7 +80,6 @@ func (c *Conn) handleStream(ctx context.Context, stream *yamux.Stream) {
 // handleTunnel bridges a data-plane stream to a local address (the inference
 // engine's 127.0.0.1:port).
 func (c *Conn) handleTunnel(dst string, stream *yamux.Stream) {
-	defer stream.Close()
 	debug := c.log.Enabled(context.Background(), slog.LevelDebug)
 	var started time.Time
 	if debug {
@@ -90,36 +90,54 @@ func (c *Conn) handleTunnel(dst string, stream *yamux.Stream) {
 		if debug {
 			c.log.Debug("tunnel dial failed", "dst", dst, "duration", time.Since(started), "err", err)
 		}
+		_ = stream.Close()
 		return
 	}
-	defer local.Close()
-	forward := func(writer io.Writer, reader io.Reader, readSide, writeSide string) {
-		if !debug {
-			_, _ = io.Copy(writer, reader)
-			return
-		}
-		copyTunnelDebug(c.log, dst, writer, reader, readSide, writeSide)
+	var diag *tunnelDiagnostics
+	if debug {
+		diag = &tunnelDiagnostics{log: c.log, dst: dst, uploadDone: make(chan struct{})}
 	}
-	done := make(chan struct{})
 	// The request body commonly reaches EOF long before a non-streaming
 	// inference response. Do not close the tunnel when that direction finishes;
 	// only the local response EOF terminates the stream.
 	go func() {
-		forward(local, stream, "tunnel", "engine")
+		if diag != nil {
+			defer close(diag.uploadDone)
+		}
+		diag.forward(local, stream, "tunnel", "engine")
 		if half, ok := local.(interface{ CloseWrite() error }); ok {
-			if err := half.CloseWrite(); err != nil && debug {
+			if err := half.CloseWrite(); err != nil && diag != nil {
+				if diag.closing.Load() && errors.Is(err, net.ErrClosed) {
+					return
+				}
 				c.log.Debug("tunnel half-close failed", "dst", dst, "side", "engine", "err", err)
 			}
 		}
 	}()
-	go func() {
-		forward(stream, local, "engine", "tunnel")
-		close(done)
-	}()
-	<-done
+	diag.forward(stream, local, "engine", "tunnel")
+	// Closing both endpoints unblocks an upload waiting in Read or Write.
+	if diag != nil {
+		diag.closing.Store(true)
+	}
+	_ = local.Close()
+	_ = stream.Close()
+	if diag != nil {
+		<-diag.uploadDone
+	}
 }
 
-func copyTunnelDebug(log *slog.Logger, addr string, dst io.Writer, src io.Reader, readSide, writeSide string) {
+type tunnelDiagnostics struct {
+	log        *slog.Logger
+	dst        string
+	closing    atomic.Bool
+	uploadDone chan struct{}
+}
+
+func (d *tunnelDiagnostics) forward(dst io.Writer, src io.Reader, readSide, writeSide string) {
+	if d == nil {
+		_, _ = io.Copy(dst, src)
+		return
+	}
 	writer := tunnelWriter{Writer: dst}
 	n, err := io.Copy(&writer, struct{ io.Reader }{src})
 	if err == nil {
@@ -129,12 +147,18 @@ func copyTunnelDebug(log *slog.Logger, addr string, dst io.Writer, src io.Reader
 			return
 		}
 		err = io.EOF
+	} else if d.closing.Load() {
+		// CloseRead returns the bare yamux sentinel. A peer Reset sends a
+		// typed StreamError that also matches errors.Is(err, ErrStreamReset).
+		if (!writer.failed && err == yamux.ErrStreamReset) || (writer.failed && errors.Is(err, net.ErrClosed)) {
+			return
+		}
 	}
 	side, op := readSide, "read"
 	if writer.failed {
 		side, op = writeSide, "write"
 	}
-	log.Debug("tunnel copy ended", "dst", addr, "side", side, "operation", op, "bytes", n, "err", err)
+	d.log.Debug("tunnel copy ended", "dst", d.dst, "side", side, "operation", op, "bytes", n, "err", err)
 }
 
 type tunnelWriter struct {
