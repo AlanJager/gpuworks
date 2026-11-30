@@ -362,20 +362,16 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	next.TokenizeDisabled = req.TokenizeEnabled != nil && !*req.TokenizeEnabled
 	// An edit that says nothing keeps the deployment's switch, as far as the
 	// edited launch still allows it; turning it on is asked for explicitly.
-	// The draft states the switch the deployment runs with (off where its
-	// launch does not allow it), so an edit that sends that back keeps the
-	// stored switch rather than recording a change the launch never sees.
+	// What is stored is the switch the launch runs with, the value the
+	// draft states (deployment.TurnOffUnrunPriorityScheduling).
 	priority := deployment.PrioritySchedulingForCommand(engine.Name(), req.TargetVendor, shape == deploymentShapePD, launch.TemplateResidual, launch.UserResidual, overrides, snapshot.Entrypoint)
-	runs := dep.PriorityScheduling && priority.OK
 	requested := req.PriorityScheduling
 	if requested == nil {
-		requested = &runs
+		kept := dep.PriorityScheduling && priority.OK
+		requested = &kept
 	}
 	if next.PriorityScheduling, err = deployment.ResolvePriorityScheduling(requested, priority); err != nil {
 		return bad(err)
-	}
-	if next.PriorityScheduling == runs {
-		next.PriorityScheduling = dep.PriorityScheduling
 	}
 	next.StartTimeoutSec = req.StartTimeoutSec
 	next.RoutingPolicy = req.RoutingPolicy

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -24,6 +25,13 @@ func applyStartupState(cfg Config, st *store.Store, catalogPackages *packages.St
 	// configuration that is missing values nobody merges in any more.
 	if err := normalizeLaunchConfigs(st); err != nil {
 		return err
+	}
+	// The stored priority switch is the one the deployment runs with; rows an
+	// earlier create stored on where the launch leaves it out are turned off.
+	if off, err := deployment.TurnOffUnrunPriorityScheduling(st); err != nil {
+		return err
+	} else if off > 0 {
+		log.Info("stored priority scheduling off where the launch leaves it out", "deployments", off)
 	}
 	// Materialize the exact package embedded in this binary before updating the
 	// database projection. A later server version then keeps this directory as

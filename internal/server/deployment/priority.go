@@ -1,9 +1,12 @@
 package deployment
 
 import (
+	"fmt"
+
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/nodelabel"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -76,4 +79,50 @@ func engineNameOf(name string) string {
 		return engine.Name()
 	}
 	return name
+}
+
+// PrioritySchedulingStore is what TurnOffUnrunPriorityScheduling reads and
+// writes (*store.Store satisfies it).
+type PrioritySchedulingStore interface {
+	DeploymentsWithPrioritySchedulingOn() ([]store.Deployment, error)
+	DeploymentRequirementsFor(ids []uint) (map[uint]nodelabel.Requirements, error)
+	TurnOffDeploymentPriorityScheduling(ids []uint) (int64, error)
+}
+
+// TurnOffUnrunPriorityScheduling stores the priority switch off on every
+// deployment whose launch leaves it out (StoredPriorityScheduling), so the
+// stored switch is the one the deployment runs with. Create and edit store
+// only that value; rows an earlier create judged without the named node's
+// vendor (an Ascend deployment stored on) are brought to it once, at
+// startup, and an edit then compares against what really runs. It is
+// idempotent and returns how many deployments it turned off.
+func TurnOffUnrunPriorityScheduling(st PrioritySchedulingStore) (int64, error) {
+	deps, err := st.DeploymentsWithPrioritySchedulingOn()
+	if err != nil || len(deps) == 0 {
+		return 0, err
+	}
+	ids := make([]uint, len(deps))
+	for index := range deps {
+		ids[index] = deps[index].ID
+	}
+	reqs, err := st.DeploymentRequirementsFor(ids)
+	if err != nil {
+		return 0, err
+	}
+	var off []uint
+	for index := range deps {
+		dep := &deps[index]
+		pd, err := planning.PDOf(dep.Placement)
+		if err != nil {
+			return 0, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
+		}
+		runs, err := StoredPriorityScheduling(dep, planning.RequirementVendor(reqs[dep.ID]), pd != nil)
+		if err != nil {
+			return 0, fmt.Errorf("deployment %d launch: %w", dep.ID, err)
+		}
+		if !runs {
+			off = append(off, dep.ID)
+		}
+	}
+	return st.TurnOffDeploymentPriorityScheduling(off)
 }
