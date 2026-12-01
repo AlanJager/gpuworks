@@ -100,4 +100,4 @@ Numbers increase by creation time and are never reused once assigned. Some recor
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
 
-<!-- translation-source-sha256: 828c5d3be4c07d61728c2504f26292a71c4f77315401fddc531799c6c357c46d # Architecture Decision Records (ADRs) -->
+<!-- translation-source-sha256: 5d85e3414e21b640e3ad6b73a2131bd92ec65f02076d06d826965f58ec370454 # Architecture Decision Records (ADRs) -->

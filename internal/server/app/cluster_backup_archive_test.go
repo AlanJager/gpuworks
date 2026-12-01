@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/api"
 )
 
 // backupFixture is a member's data directory with every file an archive
@@ -353,5 +355,31 @@ func TestClusterBackupDiskFullChild(t *testing.T) {
 	}
 	if !errors.Is(err, syscall.EFBIG) {
 		t.Fatalf("write past the limit: %v", err)
+	}
+}
+
+// A logo writer's leftover temporary file is not a logo: no model refers to
+// it, so the backup leaves it out.
+func TestClusterBackupSkipsStrayModelLogoTemporaries(t *testing.T) {
+	dataDir := t.TempDir()
+	for name, body := range map[string]string{"model-logos/logo.png": "logo", "model-logos/" + api.ModelLogoTemporaryPrefix + "123456": "torn"} {
+		path := filepath.Join(dataDir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := clusterBackupMaterial(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.name)
+	}
+	if got := strings.Join(names, " "); got != "data/model-logos/logo.png" {
+		t.Fatalf("archived material = %s", got)
 	}
 }

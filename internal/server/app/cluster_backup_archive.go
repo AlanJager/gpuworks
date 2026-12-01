@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/api"
 )
 
 // ClusterBackupFormat is the archive layout this executable writes and reads.
@@ -138,6 +140,9 @@ func clusterBackupMaterial(dataDir string) ([]clusterBackupEntry, error) {
 			}
 			if entry.IsDir() {
 				return nil
+			}
+			if directory == "model-logos" && api.IsModelLogoTemporary(entry.Name()) {
+				return nil // a crashed logo writer's leftover; no model refers to it
 			}
 			if !entry.Type().IsRegular() {
 				return fmt.Errorf("cluster backup refuses %s: not a regular file", current)

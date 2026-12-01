@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -194,5 +195,33 @@ func TestModelLogoCacheReplacesWrongBytesAtItsName(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(logoDir, name)); err != nil || string(got) != png {
 		t.Fatalf("logo bytes = %q %v", got, err)
+	}
+}
+
+// A writer that crashed between creating its temporary file and removing it
+// leaves a .logo-* file behind. Startup removes such files and nothing else.
+func TestRemoveStrayModelLogoTemporariesKeepsLogos(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{".logo-123456": "torn", "logo.png": "logo", ".logo-keep.png": "a name a writer never makes"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, ".logo-789"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStrayModelLogoTemporaries(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".logo-123456")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stray temporary logo file survived: %v", err)
+	}
+	for _, kept := range []string{"logo.png", ".logo-keep.png", ".logo-789"} {
+		if _, err := os.Lstat(filepath.Join(dir, kept)); err != nil {
+			t.Fatalf("%s was removed: %v", kept, err)
+		}
+	}
+	if err := RemoveStrayModelLogoTemporaries(filepath.Join(dir, "absent")); err != nil {
+		t.Fatalf("a missing logo directory failed the cleanup: %v", err)
 	}
 }

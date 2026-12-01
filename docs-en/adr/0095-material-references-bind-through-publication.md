@@ -40,11 +40,11 @@ The writer had problems of its own. A fetched logo was named after a hash of its
 
 - Registering a model with a logo no longer closes members. Until the leader's next full pass the logo exists only on the leader. Business is served by the leader, so users see no difference; if a failover happens meanwhile, the logo endpoint on the new leader returns 404 until the pass completes.
 - A source's self-check no longer closes the member for added or removed logos; other classes are unchanged.
-- Existing logos named after a hash of their URL are not renamed. The first refresh after the upgrade writes a new file named by content even when the content did not change, the model row is changed to reference it, and the old file stays where it is; every later change of content adds one more file. These files are not cleaned up yet. Any later cleanup must not delete a file that is still listed in some source's current published manifest, or members close on missing published bytes.
+- Existing logos named after a hash of their URL are not renamed. The first refresh after the upgrade writes a new file named by content even when the content did not change, the model row is changed to reference it, and the old file stays where it is; every later change of content adds one more file. These files are not cleaned up yet. Any later cleanup must not delete a file that is still listed in some source's current published manifest, or members close on missing published bytes; and since naming by content lets models with the same image share one file, it must also count references, so that deleting one model never deletes a logo another model still uses. A writer's temporary file left by a crash (`.logo-` followed by digits) is not a logo: the backup skips such files and the server removes them at startup.
 - Until step 2 is implemented, running a benchmark, uploading an offline image or installing a catalog package in a cluster can still close members.
 
 <!-- translation-source-sha256: 1a656013e2b655c32c787c1b0141b9178296f42289b54a1e91ad9fee236c5498 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 <!-- translation-source-sha256: 8077c4bfee90d816c9b419d4eef8fd79c005638f2e9c726324a89d5564ae9fe0 ## Decision -->
 <!-- translation-source-sha256: a833e52955daccc0ec9e81a28eb970e70af3dff26220759f0ab236e87f2555e3 ## Trade-offs -->
-<!-- translation-source-sha256: 9cdf2219e806acbd00d2310898363c2b99d10902f0065496236a7c6ae4dfe363 ## Consequences -->
+<!-- translation-source-sha256: 4aad5d5b1539e0b18af9d84162f32edc21e680f3c5317ba407cd075e59883af9 ## Consequences -->
