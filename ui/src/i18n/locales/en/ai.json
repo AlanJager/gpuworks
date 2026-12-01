@@ -30,8 +30,16 @@
       "fix": "Lower --max-model-len, raise the GPU memory utilization, or use a larger tensor-parallel size."
     },
     "KV_OFFLOAD_UNSUPPORTED": {
-      "title": "KV offload not supported by this image",
-      "fix": "Turn KV offload off, choose an image whose engine supports this tier, or add --disable-hybrid-kv-cache-manager when the engine asks for it."
+      "title": "This image's engine cannot run KV offload",
+      "fix": "Turn KV offload off, or choose another image."
+    },
+    "KV_DISK_TIER_UNSUPPORTED": {
+      "title": "This image's engine has no KV disk tier",
+      "fix": "Turn the KV disk tier off, or choose another image."
+    },
+    "KV_OFFLOAD_HMA_CONFLICT": {
+      "title": "This image needs HMA off for KV offload",
+      "fix": "Add --disable-hybrid-kv-cache-manager. If the template keeps HMA on, turn KV offload off instead."
     },
     "CUDA_OOM": {
       "title": "Out of GPU memory",

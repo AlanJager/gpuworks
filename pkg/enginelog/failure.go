@@ -15,6 +15,8 @@ const (
 	CodeDGPUMemoryLimit         = "DGPU_MEMORY_LIMIT_EXCEEDED"
 	CodeKVCacheInsufficient     = "KV_CACHE_INSUFFICIENT"
 	CodeKVOffloadUnsupported    = "KV_OFFLOAD_UNSUPPORTED"
+	CodeKVDiskTierUnsupported   = "KV_DISK_TIER_UNSUPPORTED"
+	CodeKVOffloadHMAConflict    = "KV_OFFLOAD_HMA_CONFLICT"
 	CodeCUDAOOM                 = "CUDA_OOM"
 	CodeSHMInsufficient         = "SHM_INSUFFICIENT"
 	CodeNCCLFailure             = "NCCL_FAILURE"
@@ -155,14 +157,27 @@ var signatures = []signature{
 		hypothesis: "The KV cache does not fit what is left after the weights: max_model_len (or the requested sequence length) needs more KV cache than the GPU memory budget leaves. Check the weight size, max_model_len and gpu_memory_utilization; fixes are a smaller --max-model-len, a higher memory utilization, or a larger tensor-parallel size.",
 	},
 	{
-		// The engine build in the image lacks the KV offload tier the launch
-		// asks for. vLLM says so far from the setting: an assertion on the
-		// KV cache layout a platform plugin hands the connector (vllm_hcu),
-		// a spec name the build never registered, or the hybrid KV cache
-		// manager the connector cannot run beside.
+		// The engine build's offloading connector rejects the KV cache the
+		// model runner registers: a platform plugin (vllm_hcu on Hygon)
+		// lays it out other than one tensor per layer, so no tier of KV
+		// offload can start with this image.
 		code:       CodeKVOffloadUnsupported,
-		match:      re(`assert isinstance\(layer_kv_cache, torch\.Tensor\)|Unsupported spec type: \w*OffloadingSpec|Connector OffloadingConnector does not support HMA`),
-		hypothesis: "The engine build in this image cannot run the KV offload tier the deployment asks for (kv_offloading_size, kv_disk_offload): its offloading connector rejects the KV cache layout, the tier's spec is not registered, or the hybrid KV cache manager has to be disabled first. Check the engine version and platform plugin in the image; fixes are turning KV offload off, an image whose engine supports that tier, or --disable-hybrid-kv-cache-manager when the engine asks for it.",
+		match:      re(`assert isinstance\(layer_kv_cache, torch\.Tensor\)`),
+		hypothesis: "The engine build in this image cannot run KV offload at all: its offloading connector rejects the KV cache layout the model runner registers (a platform plugin such as vllm_hcu lays it out differently). Check the engine version and platform plugin in the image; fixes are turning KV offload off or an image whose engine supports it.",
+	},
+	{
+		// The disk tier's spec, the one the platform renders for
+		// kv_disk_offload, is not registered in this engine build.
+		code:       CodeKVDiskTierUnsupported,
+		match:      re(`Unsupported spec type: TieringOffloadingSpec`),
+		hypothesis: "The engine build in this image has no KV disk tier: TieringOffloadingSpec, which the deployment's kv_disk_offload asks for, is not registered. Fixes are turning the KV disk tier off or an image whose engine registers that spec.",
+	},
+	{
+		// The image can run the tier, but its offloading connector cannot
+		// run beside the hybrid KV cache manager the engine turned on.
+		code:       CodeKVOffloadHMAConflict,
+		match:      re(`Connector OffloadingConnector does not support HMA`),
+		hypothesis: "This image's engine runs KV offload only with the hybrid KV cache manager (HMA) off, and the engine says so: it asks for --disable-hybrid-kv-cache-manager. Check whether the deployment's template states --no-disable-hybrid-kv-cache-manager: then the model needs HMA and KV offload has to be turned off instead; otherwise adding --disable-hybrid-kv-cache-manager lets the engine start.",
 	},
 	{
 		code:       CodeCUDAOOM,
