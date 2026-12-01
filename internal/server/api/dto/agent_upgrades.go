@@ -40,6 +40,8 @@ type AgentFleetSummary struct {
 	RunID          uint   `json:"run_id,omitempty"`
 }
 
+// AgentUpgradeBlocker is what refuses a new batch now: another batch's
+// queue (reason active_run).
 type AgentUpgradeBlocker struct {
 	RunID    uint   `json:"run_id"`
 	NodeUUID string `json:"node_uuid"`
@@ -71,18 +73,36 @@ type AgentUpgradeCounts struct {
 }
 
 type AgentUpgradeRun struct {
-	ID                uint                 `json:"id"`
-	RequestedBy       string               `json:"requested_by"`
-	CreatedAt         time.Time            `json:"created_at"`
-	TargetVersion     string               `json:"target_version"`
-	SourceRunID       uint                 `json:"source_run_id,omitempty"`
-	StopRequestedBy   string               `json:"stop_requested_by,omitempty"`
-	StopRequestedAt   *time.Time           `json:"stop_requested_at,omitempty"`
-	PauseReason       string               `json:"pause_reason,omitempty"`
-	InterruptedReason string               `json:"interrupted_reason,omitempty"`
-	State             string               `json:"state"`
-	Counts            AgentUpgradeCounts   `json:"counts"`
-	BlockedByItem     *AgentUpgradeBlocker `json:"blocked_by_item"`
+	ID                uint               `json:"id"`
+	RequestedBy       string             `json:"requested_by"`
+	CreatedAt         time.Time          `json:"created_at"`
+	TargetVersion     string             `json:"target_version"`
+	SourceRunID       uint               `json:"source_run_id,omitempty"`
+	StopRequestedBy   string             `json:"stop_requested_by,omitempty"`
+	StopRequestedAt   *time.Time         `json:"stop_requested_at,omitempty"`
+	PauseReason       string             `json:"pause_reason,omitempty"`
+	InterruptedReason string             `json:"interrupted_reason,omitempty"`
+	State             string             `json:"state"`
+	Counts            AgentUpgradeCounts `json:"counts"`
+	// Slots is the platform's upgrade slots, not this batch's.
+	Slots AgentUpgradeSlots `json:"slots"`
+}
+
+// AgentUpgradeSlots is how many upgrades may hold a slot at once, and how
+// many do across the platform.
+type AgentUpgradeSlots struct {
+	Limit int `json:"limit"`
+	InUse int `json:"in_use"`
+}
+
+// AgentUpgradeWait is why a queued node of a running batch is not
+// dispatched yet: own_attempt_held, first_node_pending, conflicts_with or
+// slots_full, with the upgrade it waits for when the code names one.
+type AgentUpgradeWait struct {
+	Code     string `json:"code"`
+	RunID    uint   `json:"run_id,omitempty"`
+	NodeUUID string `json:"node_uuid,omitempty"`
+	Name     string `json:"name,omitempty"`
 }
 
 type AgentUpgradeRunPage struct {
@@ -115,6 +135,8 @@ type AgentUpgradeItem struct {
 	VerifiedBy       string     `json:"verified_by,omitempty"`
 	VerificationCode string     `json:"verification_code,omitempty"`
 	VerificationNote string     `json:"verification_note,omitempty"`
+	// Wait is set on a queued node that waits for something.
+	Wait *AgentUpgradeWait `json:"wait,omitempty"`
 }
 
 type AgentUpgradeItemPage struct {

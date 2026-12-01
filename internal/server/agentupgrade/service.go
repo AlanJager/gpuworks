@@ -249,40 +249,52 @@ func (s *Service) UpgradeNode(ctx context.Context, uuid, actor string) (RunView,
 	return s.Create(ctx, CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: fmt.Sprintf("single-%s-%d", uuid, s.now().UnixNano()), RequestedBy: actor})
 }
 
-// serverUpgradeBlocker is what a server upgrade has to wait for: an attempt
-// that holds the slot (in flight, or unconfirmed within the hold; both end by
-// themselves within a bounded time), or a queue that will still be dispatched.
-// A queue whose batch is paused, interrupted or stopped is not waited for: it
-// dispatches nothing until an administrator continues it, and the upgrade
-// would otherwise wait on a decision nobody was asked to make.
+// serverUpgradeBlocker is what a server upgrade has to wait for: a queue
+// that will still be dispatched, or else the upgrades that hold slots (in
+// flight, or unknown within the hold; both end by themselves within a bounded
+// time). A queue whose batch is paused, interrupted or stopped is not waited
+// for: it dispatches nothing until an administrator continues it, and the
+// upgrade would otherwise wait on a decision nobody was asked to make.
 func (s *Service) serverUpgradeBlocker() (*Blocker, error) {
-	item, err := s.st.AgentUpgradeBlocker(s.heldSince())
-	if err != nil {
+	queue, err := s.liveQueue()
+	if err != nil || queue != nil {
+		return queue, err
+	}
+	holders, err := s.st.AgentUpgradeSlotHolders(s.heldSince())
+	if err != nil || len(holders) == 0 {
 		return nil, err
 	}
-	if item != nil {
-		// In flight it holds the slot until its deadline and then, if still
-		// unconfirmed, for the hold; unconfirmed, for what is left of the hold.
-		until := s.now().Add(s.cfg.TransferTimeout + s.cfg.ConfirmTimeout + s.cfg.UnconfirmedHold)
-		if item.Phase == "unconfirmed" && item.FinishedAt != nil {
-			until = item.FinishedAt.Add(s.cfg.UnconfirmedHold)
-		} else if item.DeadlineAt != nil {
-			until = item.DeadlineAt.Add(s.cfg.UnconfirmedHold)
+	var held *Blocker
+	var latest time.Time
+	for _, item := range holders {
+		until := s.slotHeldUntil(item)
+		if held == nil || until.After(latest) {
+			latest = until
+			held = &Blocker{RunID: item.RunID, NodeUUID: item.NodeUUID, Name: item.Name, Reason: item.Phase}
 		}
-		minutes := int((until.Sub(s.now()) + time.Minute - 1) / time.Minute)
-		held := &Blocker{RunID: item.RunID, NodeUUID: item.NodeUUID, Name: item.Name, Reason: item.Phase, WaitMinutes: max(minutes, 1)}
-		// More nodes of a live batch are waiting behind this attempt: the
-		// server waits for the batch, not just for these minutes.
-		queue, err := s.liveQueue()
-		if err != nil {
-			return nil, err
-		}
-		if queue != nil {
-			return queue, nil
-		}
-		return held, nil
 	}
-	return s.liveQueue()
+	minutes := int((latest.Sub(s.now()) + time.Minute - 1) / time.Minute)
+	held.WaitMinutes, held.Count = max(minutes, 1), len(holders)
+	return held, nil
+}
+
+// slotHeldUntil is the latest the upgrade can still hold its slot (ADR 0090,
+// the server-upgrade refusal): in flight, its deadline and then the hold;
+// still draining with no deadline yet, the drain limit, the transfer, the
+// confirmation and the hold from its start; unknown, the hold from when it
+// became so.
+func (s *Service) slotHeldUntil(item store.AgentUpgradeItem) time.Time {
+	switch {
+	case item.Phase == "unconfirmed" && item.FinishedAt != nil:
+		return item.FinishedAt.Add(s.cfg.UnconfirmedHold)
+	case item.DeadlineAt != nil:
+		return item.DeadlineAt.Add(s.cfg.UnconfirmedHold)
+	}
+	from := s.now()
+	if item.StartedAt != nil {
+		from = *item.StartedAt
+	}
+	return from.Add(s.cfg.DrainTimeout + s.cfg.TransferTimeout + s.cfg.ConfirmTimeout + s.cfg.UnconfirmedHold)
 }
 
 // liveQueue is the first batch that will still dispatch nodes (not paused,

@@ -727,8 +727,8 @@ func TestRemovedNodeSettlesItsAttemptOnlyAfterTheDeadline(t *testing.T) {
 	if i := f.item(t, r.Record.ID, "n1"); !activePhase(i.Phase) || i.VerifiedAt != nil {
 		t.Fatalf("an attempt in flight was settled before its deadline: %+v", i)
 	}
-	if b, err := f.st.AgentUpgradeBlocker(f.s.heldSince()); err != nil || b == nil {
-		t.Fatalf("the slot was freed before the deadline: %v", err)
+	if h, err := f.st.AgentUpgradeSlotHolders(f.s.heldSince()); err != nil || len(h) != 1 {
+		t.Fatalf("the slot was freed before the deadline: %+v, %v", h, err)
 	}
 	f.now = f.now.Add(3 * time.Minute)
 	f.tick(t)
@@ -921,7 +921,7 @@ func TestServerUpgradeWaitsOnlyForUpgradesThatAreGoingOn(t *testing.T) {
 	}
 	// n1 is in flight and two more nodes wait behind it: the server waits
 	// for the batch, so the refusal must not promise n1's few minutes.
-	if _, run, queued, _, ok := refusal.ServerUpgradeWait(); !ok || run != r.Record.ID || queued != 2 {
+	if _, run, queued, _, _, ok := refusal.ServerUpgradeWait(); !ok || run != r.Record.ID || queued != 2 {
 		t.Fatalf("in flight with a queue waits for run=%d queued=%d ok=%v; want the batch with 2 queued", run, queued, ok)
 	}
 
@@ -934,7 +934,7 @@ func TestServerUpgradeWaitsOnlyForUpgradesThatAreGoingOn(t *testing.T) {
 	if !errors.As(err, &refusal) {
 		t.Fatalf("within the hold = %v; want a refusal", err)
 	}
-	if _, run, queued, _, ok := refusal.ServerUpgradeWait(); !ok || run != r.Record.ID || queued != 2 {
+	if _, run, queued, _, _, ok := refusal.ServerUpgradeWait(); !ok || run != r.Record.ID || queued != 2 {
 		t.Fatalf("within the hold with a queue waits for run=%d queued=%d ok=%v; want the batch with 2 queued", run, queued, ok)
 	}
 
@@ -945,7 +945,7 @@ func TestServerUpgradeWaitsOnlyForUpgradesThatAreGoingOn(t *testing.T) {
 	if !errors.As(err, &refusal) {
 		t.Fatalf("live queue = %v; want a refusal", err)
 	}
-	if _, run, queued, _, ok := refusal.ServerUpgradeWait(); !ok || run != r.Record.ID || queued != 2 {
+	if _, run, queued, _, _, ok := refusal.ServerUpgradeWait(); !ok || run != r.Record.ID || queued != 2 {
 		t.Fatalf("live queue waits for run=%d queued=%d ok=%v; want %d with 2 queued", run, queued, ok, r.Record.ID)
 	}
 
@@ -1012,7 +1012,7 @@ func TestServerUpgradeRefusalNamesTheLastNodeAndHowLongItCanLast(t *testing.T) {
 	// The push has been handed over, so the attempt waits ConfirmTimeout for
 	// the agent to register, then holds the slot for the hold.
 	want := int((f.s.cfg.ConfirmTimeout + f.s.cfg.UnconfirmedHold + time.Minute - 1) / time.Minute)
-	if node, run, queued, minutes, ok := refusal.ServerUpgradeWait(); !ok || node != "n1" || run != r.Record.ID || queued != 0 || minutes != want {
+	if node, run, queued, minutes, count, ok := refusal.ServerUpgradeWait(); !ok || node != "n1" || run != r.Record.ID || queued != 0 || minutes != want || count != 1 {
 		t.Fatalf("in flight waits for node=%q run=%d queued=%d minutes=%d ok=%v; want n1 for %d minutes", node, run, queued, minutes, ok, want)
 	}
 	f.tr.mu.Lock()
@@ -1024,7 +1024,7 @@ func TestServerUpgradeRefusalNamesTheLastNodeAndHowLongItCanLast(t *testing.T) {
 	if !errors.As(err, &refusal) {
 		t.Fatalf("within the hold = %v; want a refusal", err)
 	}
-	if node, _, queued, minutes, ok := refusal.ServerUpgradeWait(); !ok || node != "n1" || queued != 0 || minutes != 5 {
+	if node, _, queued, minutes, count, ok := refusal.ServerUpgradeWait(); !ok || node != "n1" || queued != 0 || minutes != 5 || count != 1 {
 		t.Fatalf("within the hold waits for node=%q queued=%d minutes=%d ok=%v; want n1 for 5 minutes", node, queued, minutes, ok)
 	}
 	f.now = f.now.Add(f.s.cfg.UnconfirmedHold + time.Second)

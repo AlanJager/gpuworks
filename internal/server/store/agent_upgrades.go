@@ -136,17 +136,6 @@ func (s *Store) AgentUpgradeSlotHolders(heldSince time.Time) ([]AgentUpgradeItem
 	return items, err
 }
 
-// AgentUpgradeBlocker is the first attempt that holds the slot
-// (upgradeOutstanding), nil when none does.
-func (s *Store) AgentUpgradeBlocker(heldSince time.Time) (*AgentUpgradeItem, error) {
-	var item AgentUpgradeItem
-	err := upgradeOutstanding(s.reader(), heldSince).Order("id").First(&item).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
-	return &item, err
-}
-
 // CreateAgentUpgrade atomically creates a batch and its queue. One queue
 // exists at a time: another batch's queued nodes refuse it, unless the new
 // batch continues that paused or interrupted one, whose old queue it then
