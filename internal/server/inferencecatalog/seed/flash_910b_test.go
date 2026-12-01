@@ -14,7 +14,7 @@ import (
 
 func TestChiroTP8Profile(t *testing.T) {
 	const modelID = "chiro2001/deepseek-v4.1-flash-1017-w4a8-ascend"
-	_, spec := catalogSpec(t, modelID, "w4a8-vllm-ascend-910b-tp8-chiro-256k-rc2-r1")
+	_, spec := catalogSpec(t, modelID, "w4a8-vllm-ascend-910b2-tp8-ep8-dspark3-rc2-r1")
 	_, tp4 := catalogSpec(t, modelID, "w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1")
 	if sources := spec.Weights.Sources; len(sources) != 1 || sources[0].RepoID != "chiro2001/DeepSeek-V4.1-Flash-1017-w4a8-Ascend" {
 		t.Fatalf("unexpected Chiro weight sources: %+v", sources)

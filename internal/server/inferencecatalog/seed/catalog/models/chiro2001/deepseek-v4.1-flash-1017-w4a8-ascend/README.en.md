@@ -15,7 +15,7 @@ The script verifies the shards and the reassembled files. In `engram_int8`, conf
 
 ## Deploy
 
-1. In the GPUWorks inference template catalog, open the Chiro DeepSeek V4.1 Flash 1017 W4A8 model. For one eight-card instance, select **8×910B · W4A8 · TP8 · DSpark K=3 · 256K · RC2 r1** (`w4a8-vllm-ascend-910b-tp8-chiro-256k-rc2-r1`). For two four-card DP instances, select **8×910B · W4A8 · TP4/EP8/DP2 · DSpark K=5 · RC2 r1** (`w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1`).
+1. In the GPUWorks inference template catalog, open the Chiro DeepSeek V4.1 Flash 1017 W4A8 model. For one eight-card instance, select **8×910B · W4A8 · TP8 · DSpark K=3 · 256K · RC2 r1** (`w4a8-vllm-ascend-910b2-tp8-ep8-dspark3-rc2-r1`). For two four-card DP instances, select **8×910B · W4A8 · TP4/EP8/DP2 · DSpark K=5 · 256K · RC2 r1** (`w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1`).
 2. Select the registered model directory and allocate eight whole cards on one node to one replica. Allow about 206 GiB of host memory for the Engram tables, plus memory for processes, the page cache and the operating system. The template sets the container's shared memory size to 512 GiB.
 3. Once the service is ready, send a text request and a separate image request to `/v1/chat/completions` to check both input types.
 
@@ -38,3 +38,5 @@ The TP4/DP2 profile was deployed on one node with eight 64 GiB Ascend 910B2 card
 | 200,000 | 48.83 s | 25.55 ms/token |
 
 In a separate single-request run of the TP8/DP1 recipe on eight 910B2 cards, a text prompt of 198,853 tokens generated 8,192 tokens with zero cached prompt tokens. TTFT was 32.96 s and TPOT was 27.0 ms/token.
+
+This measurement comes from the archived Phase H run. Both the archived command and this profile set `--max-num-seqs 32` and `enable_dsa_cp: false`. The archived container launch script supplied the model path, API bind address, port and served model name. GPUWorks supplies these at deployment. This profile has not been redeployed on 64 GiB 910B hardware for this change.
