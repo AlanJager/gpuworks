@@ -115,8 +115,10 @@ func TestInstallRunsAPendingStoppedStepWithTheServiceStoppedAfterASnapshot(t *te
 
 	h.mustInstall(req)
 
-	if step.checks != 1 || step.checkedBin != "old binary" {
-		t.Fatalf("checks = %d, binary at check = %q; want one check before the binary is replaced", step.checks, step.checkedBin)
+	// Once before the stop, once after the snapshot; both before the binary
+	// is replaced.
+	if step.checks != 2 || step.checkedBin != "old binary" {
+		t.Fatalf("checks = %d, binary at last check = %q; want two checks before the binary is replaced", step.checks, step.checkedBin)
 	}
 	if step.applies != 1 {
 		t.Fatalf("applies = %d", step.applies)

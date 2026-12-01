@@ -283,6 +283,9 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 		return InstallReport{}, err
 	}
 	started = true
+	if stoppedWork {
+		i.forgetSnapshot()
+	}
 	probe, err := healthURL(probeAddr(config.Listen))
 	if err != nil {
 		return InstallReport{}, err

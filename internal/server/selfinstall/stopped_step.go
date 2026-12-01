@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // ServiceStoppedStep is a step a separately built server adds to install
@@ -74,16 +73,26 @@ func (i *Installer) checkStoppedSteps(ctx context.Context) (bool, error) {
 	return pending, nil
 }
 
+// pendingInstallName is the record, in backups/, of the snapshot a
+// stopped-service install took before it changed anything: the way back
+// while that install has not succeeded. It is removed once the service has
+// started; it records no fact about the installation.
+const pendingInstallName = ".pending-install"
+
 // stopForStoppedSteps stops the installation's service, confirms nothing
 // still serves its addresses, and makes sure there is a snapshot to go back
 // to. On a refusal the service is started again when it was running, and
 // nothing has changed.
 //
-// When the installed binary already is this one (a run of this install
-// that failed before), the snapshot taken now would hold this binary, not the
-// release to go back to; the newest snapshot of another release (the first
-// run's) is named instead. Without one, the snapshot is taken and its note
-// says the way back to the earlier release is the cold backup.
+// When the installed binary already is this one, an earlier run of this
+// install replaced it and failed later: a snapshot taken now would hold this
+// binary, not the release to go back to. The snapshot that run recorded is
+// named instead. Without a record, the snapshot is taken and the failure
+// text says the way back is the cold backup.
+//
+// Once the snapshot is written the steps are checked again: writing it may
+// have used up what a step needs (free space). A refusal then restarts the
+// service and removes the snapshot.
 func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installation, hasPrevious bool) (stoppedSnapshot, error) {
 	var svc *Service
 	if hasPrevious {
@@ -113,9 +122,9 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 		}
 	}
 	if i.installedIsSelf() {
-		if earlier := i.newestSnapshotNotOf(previous.ReleaseID); earlier != "" {
-			i.io.Say("this release is already installed by an earlier run of this install; the way back is %s", earlier)
-			return stoppedSnapshot{path: earlier}, nil
+		if recorded := i.recordedSnapshot(); recorded != "" {
+			i.io.Say("this release is already installed by an earlier run of this install; the way back is %s", recorded)
+			return stoppedSnapshot{path: recorded}, nil
 		}
 	}
 	i.io.Say("backing up the database, master key, server.yaml and current binary")
@@ -124,13 +133,62 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 		restart()
 		return stoppedSnapshot{}, fmt.Errorf("create the pre-install snapshot: %w; nothing was changed", err)
 	}
-	return stoppedSnapshot{path: path, holdsThisBinary: i.installedIsSelf()}, nil
+	for n, step := range i.stoppedSteps {
+		if _, err := step.Check(ctx, i.deps.Run, i.layout); err != nil {
+			_ = os.Remove(path)
+			restart()
+			return stoppedSnapshot{}, fmt.Errorf("install step %d with the service stopped (%T), checked again after the snapshot: %w; nothing was changed", n+1, step, err)
+		}
+	}
+	snap := stoppedSnapshot{path: path, holdsThisBinary: i.installedIsSelf()}
+	if !snap.holdsThisBinary {
+		if err := i.recordSnapshot(path); err != nil {
+			_ = os.Remove(path)
+			restart()
+			return stoppedSnapshot{}, fmt.Errorf("record the pre-install snapshot: %w; nothing was changed", err)
+		}
+	}
+	return snap, nil
+}
+
+// recordSnapshot writes the pending-install record naming path.
+func (i *Installer) recordSnapshot(path string) error {
+	record := filepath.Join(i.layout.BackupsDir, pendingInstallName)
+	tmp := record + ".next"
+	if err := os.WriteFile(tmp, []byte(filepath.Base(path)+"\n"), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, record)
+}
+
+// recordedSnapshot is the snapshot the pending-install record names, when
+// the record and the snapshot both exist; "" otherwise.
+func (i *Installer) recordedSnapshot() string {
+	raw, err := os.ReadFile(filepath.Join(i.layout.BackupsDir, pendingInstallName))
+	if err != nil {
+		return ""
+	}
+	name := strings.TrimSpace(string(raw))
+	if name == "" || name != filepath.Base(name) || !strings.HasSuffix(name, backupSuffix) {
+		return ""
+	}
+	path := filepath.Join(i.layout.BackupsDir, name)
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return path
+}
+
+// forgetSnapshot removes the pending-install record once the service has
+// started.
+func (i *Installer) forgetSnapshot() {
+	_ = os.Remove(filepath.Join(i.layout.BackupsDir, pendingInstallName))
 }
 
 // stoppedSnapshot is the way back a failed stopped-service install names.
 type stoppedSnapshot struct {
 	path string
-	// holdsThisBinary: no snapshot of an earlier release was found, and this
+	// holdsThisBinary: no snapshot was recorded by an earlier run, and this
 	// one holds the binary being installed.
 	holdsThisBinary bool
 }
@@ -141,7 +199,7 @@ func (i *Installer) leftStopped(err error, snap stoppedSnapshot) error {
 	back := fmt.Sprintf("restore the snapshot %s (bin/gpuworks to %s, data/* to %s, server.yaml to %s) and follow recovery.txt in any operation directory the step names, then start the service",
 		snap.path, i.layout.Binary(), i.layout.DataDir, i.layout.ConfigPath())
 	if snap.holdsThisBinary {
-		back = fmt.Sprintf("restore the cold backup taken before the first run of this install: no snapshot of an earlier release is in %s, and %s holds this release's binary",
+		back = fmt.Sprintf("restore the cold backup taken before the first run of this install: no earlier run recorded its snapshot in %s, and %s holds this release's binary",
 			i.layout.BackupsDir, snap.path)
 	}
 	return fmt.Errorf("%w; the service was left stopped. To go back, %s; or fix the cause and run install again", err, back)
@@ -170,32 +228,6 @@ func fileSum(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// newestSnapshotNotOf is the newest snapshot in backups/ of a release other
-// than releaseID, or "".
-func (i *Installer) newestSnapshotNotOf(releaseID string) string {
-	entries, err := os.ReadDir(i.layout.BackupsDir)
-	if err != nil {
-		return ""
-	}
-	own := sanitizeReleaseID(releaseID) + "-"
-	var newest string
-	var newestAt time.Time
-	for _, e := range entries {
-		name := e.Name()
-		if !e.Type().IsRegular() || !strings.HasSuffix(name, backupSuffix) || strings.HasPrefix(name, own) {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		if newest == "" || info.ModTime().After(newestAt) {
-			newest, newestAt = filepath.Join(i.layout.BackupsDir, name), info.ModTime()
-		}
-	}
-	return newest
 }
 
 // checkSnapshotSpace refuses when the snapshot (the members upgrade's
@@ -249,7 +281,11 @@ func (i *Installer) serviceAccount(cfg UnitConfig) (ServiceAccount, error) {
 	name := cfg.ServiceUser
 	switch name {
 	case "":
-		return ServiceAccount{Name: currentUserName(), UID: uint32(i.deps.Euid()), GID: uint32(os.Getegid())}, nil
+		egid := os.Getegid
+		if i.deps.Egid != nil {
+			egid = i.deps.Egid
+		}
+		return ServiceAccount{Name: currentUserName(), UID: uint32(i.deps.Euid()), GID: uint32(egid())}, nil
 	case "root":
 		return ServiceAccount{Name: "root"}, nil
 	}

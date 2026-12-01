@@ -27,38 +27,43 @@ func accountEnv() []string {
 	return []string{"PATH=" + accountPath, "HOME=/", "LANG=C"}
 }
 
-// sudoAccountArgs are sudo's arguments for running path as account.
+// sudoAccountArgs are sudo's arguments for running path as account. No -g:
+// sudo then gives the account its primary group (and, by initgroups, its
+// supplementary ones), which every sudoers rule allowing the account allows;
+// a -g other than the primary group is refused by the usual (ALL) ALL rule.
+// The files the command creates are owner-only, and install hands the tree
+// to the service group afterwards. env -i drops the variables sudo adds.
 func sudoAccountArgs(account ServiceAccount, path string, args []string) []string {
-	out := []string{"-u", "#" + strconv.FormatUint(uint64(account.UID), 10), "-g", "#" + strconv.FormatUint(uint64(account.GID), 10), "--", "env", "-i"}
+	out := []string{"-u", "#" + strconv.FormatUint(uint64(account.UID), 10), "--", "env", "-i"}
 	out = append(out, accountEnv()...)
 	out = append(out, path)
 	return append(out, args...)
 }
 
-// execAs runs cmd as cmd.As: directly when this process already is that
-// account, with the process credentials when it is root, and otherwise
-// through sudo naming the account by number. Supplementary groups are empty.
-func (r ExecRunner) execAs(ctx context.Context, cmd Command, stdout, stderr io.Writer) error {
+// accountCmd is the process that runs cmd as cmd.As for a caller whose
+// effective uid is euid: as is when that already is the account, with the
+// process credentials (no supplementary groups) when it is root, and
+// otherwise through sudo.
+func accountCmd(ctx context.Context, euid int, cmd Command) *exec.Cmd {
 	as := *cmd.As
-	path, args := cmd.Path, cmd.Args
-	euid := r.euid()
 	var c *exec.Cmd
 	switch {
 	case euid == int(as.UID):
-		c = exec.CommandContext(ctx, path, args...)
+		c = exec.CommandContext(ctx, cmd.Path, cmd.Args...)
 	case euid == 0:
-		c = exec.CommandContext(ctx, path, args...)
+		c = exec.CommandContext(ctx, cmd.Path, cmd.Args...)
 		setCredential(c, as)
 	default:
-		// sudo sets variables of its own (SUDO_*, USER, a secure_path PATH);
-		// env -i gives the command exactly accountEnv, as the other branches
-		// do. -g names the service group, which install makes the service
-		// account's primary group, so a sudoers rule without a group list
-		// still allows it.
-		c = exec.CommandContext(ctx, "sudo", sudoAccountArgs(as, path, args)...)
+		c = exec.CommandContext(ctx, "sudo", sudoAccountArgs(as, cmd.Path, cmd.Args)...)
 	}
 	c.Dir = cmd.Dir
 	c.Env = accountEnv()
+	return c
+}
+
+// execAs runs cmd as cmd.As (see accountCmd).
+func (r ExecRunner) execAs(ctx context.Context, cmd Command, stdout, stderr io.Writer) error {
+	c := accountCmd(ctx, r.euid(), cmd)
 	c.Stdin = cmd.Stdin
 	c.Stdout = stdout
 	c.Stderr = stderr
