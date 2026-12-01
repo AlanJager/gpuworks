@@ -133,9 +133,12 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
   键名大小写不敏感，和解码时一样。不会静默丢掉，也不会当成请求体不是 JSON。一个请求里有多个未知字段时，
   只报按键名排序后的第一个。
 - **类型不对的字段**同样带上路径：回 400 `REQUEST_FIELD_TYPE`，`params.field` 是路径，`params.expected` 是该处应有的 JSON 类型
-  （`string`、`number`、`boolean`、`array`、`object`）。
-- 类型为 `any`、`map[string]any` 或 `json.RawMessage` 的字段是开放的（如部署的 `placement`、`quick_params`、
-  `container_overrides`），里面的键由接口按自己的规则判断，例如 `placement.pd` 同样拒收未知字段，报 `PD_` 开头的码。
+  （`string`、`number`、`boolean`、`array`、`object`）；要整数的地方给了小数时为 `integer`。
+- 有具名类型的子对象逐层按同样的规则读，例如部署的 `placement`：`placement.nnodes` 报 `REQUEST_FIELD_UNKNOWN`，
+  `placement.pd.roles.decode.replicas` 同样带完整路径。
+- 类型为 `any`、`map[string]any` 或 `json.RawMessage` 的字段是开放的（如部署的 `quick_params`、`container_overrides`），
+  里面的键由接口按自己的规则判断。放错地方的键回 400 `REQUEST_FIELD_MISPLACED`，`params.field` 是它在请求里的路径，
+  `params.use` 是应写的字段，例如 `quick_params.tensor_parallel_size` 应写成 `placement.tp`。
 - **只读字段不回写**：响应里的字段不一定能出现在请求里。`id`、`created_at`、派生的状态（如部署的 `sleep_wakes_on_request`、
   `sleep_held`）等不属于任何写请求，原样回写会被当作未知字段拒收。按「读出 → 修改 → 写回」设计的接口，
   读接口返回的就是写请求的形状，可以原样回写：例如部署编辑用 `GET /deployments/{id}/draft` 的 `deployment` 作为

@@ -124,7 +124,12 @@ func WriteHTTPError(w http.ResponseWriter, status int, err error) {
 // params.expected, when present, the JSON type the request takes there
 // (string, number, integer, boolean, array or object; integer where a
 // whole number is taken and the body has a fraction).
+//
+// ErrorRequestFieldMisplaced is a key that belongs elsewhere in the body:
+// params.field is where the request has it and params.use the field that
+// states it (quick_params.tensor_parallel_size → placement.tp).
 const (
-	ErrorRequestFieldUnknown = "REQUEST_FIELD_UNKNOWN"
-	ErrorRequestFieldType    = "REQUEST_FIELD_TYPE"
+	ErrorRequestFieldUnknown   = "REQUEST_FIELD_UNKNOWN"
+	ErrorRequestFieldType      = "REQUEST_FIELD_TYPE"
+	ErrorRequestFieldMisplaced = "REQUEST_FIELD_MISPLACED"
 )

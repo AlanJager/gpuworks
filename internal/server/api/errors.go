@@ -379,6 +379,7 @@ const (
 	ErrorFieldInvalid                 = messages.ErrorFieldInvalid
 	ErrorRequestFieldUnknown          = messages.ErrorRequestFieldUnknown
 	ErrorRequestFieldType             = messages.ErrorRequestFieldType
+	ErrorRequestFieldMisplaced        = messages.ErrorRequestFieldMisplaced
 	ErrorEngineInvalid                = messages.ErrorEngineInvalid
 	ErrorExtraArgsInvalid             = messages.ErrorExtraArgsInvalid
 	// ErrorExtraArgsJSONInvalid answers a JSON-valued engine flag typed into
@@ -416,8 +417,10 @@ const (
 	ErrorAutoPlacementTPRequired  = messages.ErrorAutoPlacementTPRequired
 	ErrorAutoPlacementPDMultiNode = messages.ErrorAutoPlacementPDMultiNode
 	ErrorPlacementGPUNotOnNode    = messages.ErrorPlacementGPUNotOnNode
-	// A request's placement numbers (planning.RequestPlacementNumbers).
-	ErrorPlacementNumberInvalid = messages.ErrorPlacementNumberInvalid
+	// A request's placement numbers and the cards they must fit
+	// (planning.RequestPlacementNumbers, planning.CheckPinnedParallelism).
+	ErrorPlacementNumberInvalid         = messages.ErrorPlacementNumberInvalid
+	ErrorPlacementParallelCardsMismatch = messages.ErrorPlacementParallelCardsMismatch
 	// ErrorPlacementModeShape: PUT /deployments/{id}/placement-mode on a
 	// single-node deployment, which states its placement in its node
 	// requirements.

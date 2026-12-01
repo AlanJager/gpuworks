@@ -338,6 +338,19 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	}
 	next.QuickParams = keepEquivalentJSON(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick))
 	next.ExtraArgs = deploy.FormatArgsText(launch.UserResidual)
+	// The create's rule on the pinned cards (GWKS-582/589), judged when the
+	// edit changes the placement or the launch that sets the data-parallel
+	// degree: an edit of other fields still saves a deployment stored
+	// before the rule.
+	if next.Placement != dep.Placement || next.QuickParams != dep.QuickParams || next.ExtraArgs != dep.ExtraArgs {
+		dp, err := deploy.PlacementDataParallel(engine.Name(), launch.Quick.DP, launch.TemplateResidual, launch.UserResidual)
+		if err != nil {
+			return bad(err)
+		}
+		if err := deployment.CheckRequestPinnedParallelism(req, dp); err != nil {
+			return bad(err)
+		}
+	}
 	next.ContainerOverrides = keepEquivalentJSON(dep.ContainerOverrides, jsonStr(req.ContainerOverrides))
 	if image := strings.TrimSpace(req.Image); image != "" {
 		// The snapshot keeps the template's image: its pull sources apply

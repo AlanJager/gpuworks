@@ -119,5 +119,11 @@ func (r *evaluateState) materializeLaunch() bool {
 		r.writeFieldErrors()
 		return false
 	}
+	// The create's rule on the pinned cards, on the degree field it names.
+	if dp, err := deploy.PlacementDataParallel(r.eng.Name(), r.quick.DP, r.launch.TemplateResidual, r.launch.UserResidual); err == nil &&
+		r.errs.add("placement.tp", CheckRequestPinnedParallelism(r.req, dp)) {
+		r.writeFieldErrors()
+		return false
+	}
 	return true
 }
