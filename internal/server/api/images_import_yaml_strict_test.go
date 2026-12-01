@@ -56,3 +56,44 @@ func TestImageImportReadsItsYAMLBodyStrictly(t *testing.T) {
 		t.Fatalf("a runtime image selection's keys = %d %v, want them declared in YAML too", status, answer)
 	}
 }
+
+// yaml.v3 names a line, not a column. On a line holding several candidates
+// (flow style) the path is not guessed: a refusal that cannot be placed is
+// answered on body, never on a field it is not about (#289 review).
+func TestImageImportDoesNotGuessAYAMLPathOnAnAmbiguousLine(t *testing.T) {
+	run := newImageImportRun(t, "image_import_yaml_ambiguous")
+	post := func(body string) (int, map[string]any) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/images/import", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/yaml")
+		req.Header.Set("Authorization", "Bearer "+run.admin)
+		rec := httptest.NewRecorder()
+		run.router.ServeHTTP(rec, req)
+		var answer map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &answer)
+		return rec.Code, answer
+	}
+	const series = `{series: [{name: a, engine: vllm, source: custom, versions: [`
+	for _, tc := range []struct{ name, body, code, field, expected string }{
+		// The reviewer's probes: the last match on the line was series[1],
+		// the first scalar on the line was series[0].name.
+		{"the same unknown key in two series", `{series: [{name: a, engine: vllm, source: custom, versions: [{image_ref: example/a:1, tag: t}]}, {name: b, engine: vllm, source: custom, versions: [{image_ref: example/b:1, tag: t}]}]}`, ErrorRequestFieldUnknown, "body", ""},
+		{"a wrong type beside other scalars", series + `{image_ref: example/a:1}, {image_ref: example/b:1, rolling_tag: maybe}]}]}`, ErrorRequestFieldType, "series[0].versions[1].rolling_tag", "boolean"},
+		{"a wrong type whose text two scalars share", series + `{image_ref: maybe, rolling_tag: maybe}]}]}`, ErrorRequestFieldType, "body", ""},
+		{"a wrong type yaml.v3 quotes cut short", series + `{image_ref: example/a:1, rolling_tag: definitely-not}]}]}`, ErrorRequestFieldType, "series[0].versions[0].rolling_tag", "boolean"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, answer := post(tc.body)
+			params, _ := answer["params"].(map[string]any)
+			expected, _ := params["expected"].(string)
+			if status != http.StatusBadRequest || answer["code"] != tc.code || params["field"] != tc.field || expected != tc.expected {
+				t.Fatalf("= %d %v, want 400 %s on %s (expected %q)", status, answer, tc.code, tc.field, tc.expected)
+			}
+		})
+	}
+	// A flow line with one candidate is not ambiguous: its path is named.
+	status, answer := post(`{series: [{name: a, engine: vllm, source: custom, versions: [{image_ref: example/a:1}]}], surprise: 1}`)
+	if params, _ := answer["params"].(map[string]any); status != http.StatusBadRequest || params["field"] != "surprise" {
+		t.Fatalf("one candidate on the line = %d %v, want surprise named", status, answer)
+	}
+}

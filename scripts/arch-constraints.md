@@ -742,12 +742,12 @@ grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_te
 ```sh
 grep -rnE '[A-Za-z_]\.Body\b' internal/server/api --include='*.go' | grep -v '_test\.go' \
   | grep -v '^internal/server/api/request_body\.go:' \
-  | grep -vE '\b(resp|res|response|upstream|file|document)\.Body\b' \
+  | grep -vE '\b(resp|file|document)\.Body\b' \
   | grep -vE '\.Body = |\.Body == nil|\.Body != nil' | grep -c .
 ```
 
 排除：`*_test.go`；`request_body.go`（helper 自身）；给请求体套上限的赋值行与判空行（它们后面那一行才是读）；
-名字表明不是请求体的 `.Body`（上游响应 `resp`/`res`/`response`/`upstream`、批量任务的文件 `file`、报告的
+名字表明不是请求体的 `.Body`（上游响应 `resp`、批量任务的文件 `file`、报告的
 `document`）。不按变量名 `r` 匹配，所以 handler 把请求写成 `req` 也数得到（#289 复审，实测仍为 15）。
 剩下的 15 处都不是按字段宽松读 JSON：推理模板目录 3 处（导入、评估是 YAML，官方包是 tar.gz）；升级 2 处
 （选择走自带键白名单的 `readUpgradeSelection`，上传是归档）；插件安装与升级 2 处（包流）；评测 2 处（tokenizer

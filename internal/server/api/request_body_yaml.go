@@ -36,14 +36,18 @@ func decodeYAMLBodyStrictly(raw []byte, dest any) (field jsonFieldError, refused
 // duplicated key and a value of the wrong type. Reading them is the adapter
 // boundary of the YAML library, which has no typed error per entry (ADR
 // 0067, boundary classification); an entry that matches none is not mapped.
+// A wrong-type entry quotes the scalar, cut to seven characters and "..."
+// past ten.
 var (
 	yamlUnknownField = regexp.MustCompile(`^line (\d+): field (.+) not found in type `)
 	yamlDuplicateKey = regexp.MustCompile(`^line (\d+): mapping key "(.+)" already defined at line \d+$`)
-	yamlWrongType    = regexp.MustCompile("^line (\\d+): cannot unmarshal !!\\w+ `.*` into (.+)$")
+	yamlWrongType    = regexp.MustCompile("^line (\\d+): cannot unmarshal !!\\w+ `(.*)` into (.+)$")
 )
 
 // yamlFieldError maps one TypeError entry onto the key or value it names,
-// found by its line in the document.
+// found by its line in the document. yaml.v3 names a line, not a column, so
+// a line holding more than one candidate (flow style) is not guessed: the
+// refusal is answered on body, without an expected type it cannot place.
 func yamlFieldError(root *yaml.Node, entry string) (jsonFieldError, bool) {
 	if match := yamlUnknownField.FindStringSubmatch(entry); match != nil {
 		path, ok := yamlKeyPath(root, atoi(match[1]), match[2])
@@ -54,33 +58,57 @@ func yamlFieldError(root *yaml.Node, entry string) (jsonFieldError, bool) {
 		return jsonFieldError{Field: path, Duplicate: true}, ok
 	}
 	if match := yamlWrongType.FindStringSubmatch(entry); match != nil {
-		path, ok := yamlValuePath(root, atoi(match[1]))
-		return jsonFieldError{Field: path, Expected: yamlExpectedType(match[2])}, ok
+		path, ok := yamlValuePath(root, atoi(match[1]), match[2])
+		if path == "body" {
+			return jsonFieldError{Field: path}, ok
+		}
+		return jsonFieldError{Field: path, Expected: yamlExpectedType(match[3])}, ok
 	}
 	return jsonFieldError{}, false
 }
 
-// yamlKeyPath is the path of the mapping key named key on line; with a
-// duplicated key, the last statement on that line.
+// yamlKeyPath is the path of the mapping key named key on line.
 func yamlKeyPath(root *yaml.Node, line int, key string) (string, bool) {
-	var found string
+	candidates := map[string]bool{}
 	walkYAML(root, "", func(path string, keyNode, _ *yaml.Node) {
 		if keyNode != nil && keyNode.Line == line && keyNode.Value == key {
-			found = path
+			candidates[path] = true
 		}
 	})
-	return found, found != ""
+	return onlyYAMLPath(candidates)
 }
 
-// yamlValuePath is the path of the scalar value on line.
-func yamlValuePath(root *yaml.Node, line int) (string, bool) {
-	var found string
+// yamlValuePath is the path of the scalar on line that yaml.v3 quoted.
+func yamlValuePath(root *yaml.Node, line int, quoted string) (string, bool) {
+	candidates := map[string]bool{}
 	walkYAML(root, "", func(path string, _, value *yaml.Node) {
-		if found == "" && value.Kind == yaml.ScalarNode && value.Line == line && path != "" {
-			found = path
+		if value.Kind == yaml.ScalarNode && value.Line == line && path != "" && yamlQuotes(quoted, value.Value) {
+			candidates[path] = true
 		}
 	})
-	return found, found != ""
+	return onlyYAMLPath(candidates)
+}
+
+// yamlQuotes reports whether quoted is how yaml.v3 quotes value.
+func yamlQuotes(quoted, value string) bool {
+	if len(value) > 10 {
+		return quoted == value[:7]+"..."
+	}
+	return quoted == value
+}
+
+// onlyYAMLPath is the one candidate path, or body when the line holds
+// several.
+func onlyYAMLPath(candidates map[string]bool) (string, bool) {
+	switch len(candidates) {
+	case 0:
+		return "", false
+	case 1:
+		for path := range candidates {
+			return path, true
+		}
+	}
+	return "body", true
 }
 
 // walkYAML visits every value of the document with its path and, for a

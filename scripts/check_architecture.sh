@@ -380,7 +380,7 @@ measure() {
   api_raw_request_body_reads)
     grep -rnE '[A-Za-z_]\.Body\b' internal/server/api --include='*.go' 2>/dev/null \
       | grep -v '_test\.go' | grep -v '^internal/server/api/request_body\.go:' \
-      | grep -vE '\b(resp|res|response|upstream|file|document)\.Body\b' \
+      | grep -vE '\b(resp|file|document)\.Body\b' \
       | grep -vE '\.Body = |\.Body == nil|\.Body != nil' | grep -c . || true
     ;;
   store_domain_imports)
