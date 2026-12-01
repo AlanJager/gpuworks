@@ -42,7 +42,7 @@ A single-member replicated database used to exist only on cluster members instal
    }
    ```
 
-   - `ServiceAccount` is the user the service runs as: its name, its uid, and the gid of the unit's `Group=` (the user's primary group without one; 0 for a root service; whoever runs `install` for a detached one). `Check` gets no account: on a fresh install the service account is created after `Check`.
+   - `ServiceAccount` is the user the service runs as: its name, its uid, and the gid of the unit's `Group=` (used by the process-credentials branch; for sudo see decision 4) (the user's primary group without one; 0 for a root service; whoever runs `install` for a detached one). `Check` gets no account: on a fresh install the service account is created after `Check`.
    - Steps run in the order registered.
    - Both methods must be idempotent, because running `install` again after a failure repeats them.
    - A build that registers no stopped-service step has the same command-line behaviour as before.
@@ -53,7 +53,7 @@ A single-member replicated database used to exist only on cluster members instal
    3. **Stop and confirm.** Only when a step reports `pending` does `install` stop the service. It first confirms the snapshot fits (the sizes of its members within the free space of the filesystem holding `backups/`), then stops the existing installation's service, using the service mode that installation recorded. With no installation on record (a database in the data directory but no `server.yaml`), preflight's address check stands in for the stop; when `--skip-check` skipped it, install refuses. After the stop it confirms that the listen addresses in `server.yaml` are released, as `upgrade`'s `checkAddrsReleased` does. If they are not, it refuses and starts the service that was running again.
    4. **Snapshot.** The same snapshot `upgrade` takes, written to `backups/` and named after the installed release (`unknown` with no installation on record): the old binary, `gpuworks.db` with its `-wal` and `-shm`, `master.key`, and `server.yaml`. Nothing has changed yet, so the snapshot is a complete way back, also from an in-place migration of an older schema later.
 
-      When the installed binary is byte for byte the one running, an earlier `install` already replaced it and failed later. A snapshot taken now would hold this release's binary and is no way back: `install` takes none and names the newest snapshot in `backups/` of another release (that earlier run's). Without one it takes the snapshot as usual, and the failure says the way back is the cold backup taken before.
+      Once the snapshot is written, `install` records its file name in `backups/.pending-install` (not a fact in the database; removed once the service has started) and runs every step's `Check` again: writing the snapshot may have used up space a step needs. When the second check refuses, `install` removes that snapshot and starts the service that was running again; nothing has changed. When the installed binary is byte for byte the one running, an earlier `install` already replaced it and failed later. A snapshot taken now would hold this release's binary and is no way back: `install` takes none and names the snapshot in the record. Without a record it takes the snapshot as usual, and the failure says the way back is the cold backup taken before.
    5. **Install as usual.** Replace the binary, write `server.yaml`, run the install hooks, write the service definition, hand the tree to the service account.
    6. **`Apply`, then start.** Before the service starts, `Apply` runs with the `ServiceAccount`.
 
@@ -69,7 +69,7 @@ A single-member replicated database used to exist only on cluster members instal
 4. **Running as the service account: `Command.As`.** `selfinstall.Command` gains `As *ServiceAccount`, and `ExecRunner` then runs the command with that uid and gid:
    - when the effective user is root, by setting the process credentials, with no supplementary groups;
    - when the effective user is that account, as it is;
-   - otherwise through `sudo -u '#<uid>' -g '#<gid>' -- env -i <environment> <command>`. `-g` is the service group, which `install` makes the service account's primary group when it creates it, so a sudoers rule without a group list (`(ALL)`) allows it too; for a custom service account whose primary group is not the service group such a rule refuses `-g`, and `install` has to run as root. sudo gives the account its own supplementary groups (initgroups), not none.
+   - otherwise through `sudo -u '#<uid>' -- env -i <environment> <command>`, with no `-g`: sudo gives the account its own primary group and its supplementary groups from the group database (initgroups). Whatever the account's primary group, a sudoers rule that allows running as that account (the usual `(ALL) ALL` included) allows this; a `-g` other than the primary group is refused by such rules. The native files the conversion writes are owner-only, so their group does not matter, and the hand-over afterwards gives the whole tree to the service group.
 
    A command with `As` gets a fixed minimal environment (`PATH`, `HOME=/`, `LANG=C`), and its working directory is the one the caller names (the conversion step uses the data directory). Through sudo, `env -i` clears the variables sudo adds, so the child sees the same environment whether root runs it directly or it goes through sudo, and nothing of the caller's, such as `GPUWORKS_DQLITE_BIN` or `GPUWORKS_MASTER_SECRET`, reaches it.
 
@@ -106,7 +106,7 @@ A single-member replicated database used to exist only on cluster members instal
 
    `ConvertRuntimeSQLite` runs as the service account. It first checks that the data directory is its own (`install` hands the tree to the service account before `Apply`; when the service account is root or the service is detached it does not, and an owner mismatch is refused with `ConversionOwner`). Then, when the source lacks any migration this build knows, it migrates it in place to the current schema with the SQLite backend, and finally hands it to `ImportRuntimeSQLite`. A source with every migration is never opened for writing, so on a failure it is unchanged byte for byte; a migrated source has `install`'s snapshot as its way back. On success it returns the operation directory; on failure a `*RuntimeConversionError` with the database path and the operation directory.
 
-   Failure codes and their text belong to the build that registers the step: the command line has no locale, and the core only provides the typed results with parameters.
+   Failure codes and their text belong to the build that registers the step: the command line has no locale, and the core only provides the typed results with parameters. The values of `RuntimeConversionReason` are internal selectors, never on the wire; the build maps each to its own UPPER_SNAKE product code (ADR 0067).
 
 ## Extension level
 
@@ -145,7 +145,7 @@ Implemented: `ServiceStoppedStep`, `cli.Options.ServiceStoppedSteps`, the points
 
 <!-- translation-source-sha256: 6e5d63080e3ef6f3b489a2b6ddbeb37d8877a0484159e357817b564d4ae9663c # ADR 0089: A Separately Built Server Can Add Install Steps That Run With the Service Stopped; a Build With the Cluster Runtime Uses One to Convert a SQLite Main Database to a Single-Member Replicated Database -->
 <!-- translation-source-sha256: 2aa6fa56bd0e9b0c7b9a88fff813838be32334521e96f05ff064697b8c6e5761 ## Background -->
-<!-- translation-source-sha256: a66f4cd7e07c7ee38f2e9e47a2aa170ec1e36a995c2755070b9bffb65431f1af ## Decision -->
+<!-- translation-source-sha256: f22162c75012360b9dc4e5601db55f946f5fcd873476ec258bf4fa47e53f2c15 ## Decision -->
 <!-- translation-source-sha256: 4541b6e4d966f7922ef47681a2549af118ae35bcc4ddcd8030971acc26945951 ## Extension level -->
 <!-- translation-source-sha256: 56f80d2b4813c5297353e9a46f1f12367e22708c9392b22fa4e02bbdd4d97c74 ## Trade-offs -->
 <!-- translation-source-sha256: 2441bfce42ccb48d0159a76d4c33463fa8462d5af167c8108f156649b960933f ## Consequences -->
