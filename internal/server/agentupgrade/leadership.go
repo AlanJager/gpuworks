@@ -4,23 +4,27 @@ import (
 	"context"
 	"sync"
 	"time"
-
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // RunBeside runs Run beside other under one context and returns once both
 // have. The app gives it, as one loop, to the leader supervision the
 // controller runs under (ADR 0090 decision 10): the two share one leader
-// observation, and losing leadership ends both. A single server, which has
-// no such supervision, runs it directly.
+// observation, and losing leadership ends both. Either loop ending on its
+// own ends the other too, so the supervisor sees the pair exit and starts
+// it again rather than leaving one loop running alone. A single server,
+// which has no such supervision, runs it directly.
 func (s *Service) RunBeside(ctx context.Context, other func(context.Context)) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		defer cancel()
 		s.Run(ctx)
 	}()
 	other(ctx)
+	cancel()
 	wg.Wait()
 }
 
@@ -38,11 +42,15 @@ func (s *Service) beginLeadership(context.Context) error {
 }
 
 // endLeadership drops what this Run kept in memory: the gateway preferences
-// its drains took, and the requeue counts. The next Run, here or on another
+// its drains took, the requeue counts, the read of where deployments sit and
+// the watch of nodes back on their old version. It runs after every attempt's
+// goroutine has ended, so nothing else touches oldVersion then. The next Run, here or on another
 // member, starts from the persisted stages alone.
 func (s *Service) endLeadership() {
 	s.holds.releaseAll()
 	s.holds.forgetRequeues(nil)
+	s.sharing.discard()
+	s.oldVersion = nil
 }
 
 // beginLeadershipUntil retries beginLeadership until it succeeds or ctx
@@ -60,10 +68,4 @@ func (s *Service) beginLeadershipUntil(ctx context.Context) bool {
 		case <-time.After(s.cfg.PollInterval):
 		}
 	}
-}
-
-// serialSlots is the claim rule of one attempt at a time across the
-// platform, which the dispatch still keeps; the store's claim enforces it.
-func (s *Service) serialSlots() store.AgentUpgradeSlots {
-	return store.AgentUpgradeSlots{Limit: 1, RunLimit: 1, HeldSince: s.heldSince()}
 }

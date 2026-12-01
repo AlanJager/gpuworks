@@ -179,3 +179,64 @@ func waitPhase(t *testing.T, f *fixture, run uint, uuid, phase string) store.Age
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// When either loop ends while the context lives — the controller exiting
+// on its own, or Run, already running elsewhere in the process, returning at
+// once — RunBeside ends the other and returns, so the supervisor that runs
+// it sees the exit and starts the pair again instead of leaving one loop
+// running alone.
+func TestRunBesideEndsBothWhenEitherExitsOnItsOwn(t *testing.T) {
+	t.Run("the other loop exits", func(t *testing.T) {
+		f := newFixture(t, 1, true)
+		returned := make(chan struct{})
+		go func() {
+			defer close(returned)
+			f.s.RunBeside(context.Background(), func(context.Context) {})
+		}()
+		select {
+		case <-returned:
+		case <-time.After(5 * time.Second):
+			t.Fatal("RunBeside kept Run going after the other loop exited")
+		}
+		if !f.s.running.CompareAndSwap(false, true) {
+			t.Fatal("Run was still running after RunBeside returned")
+		}
+		f.s.running.Store(false)
+	})
+	t.Run("Run exits", func(t *testing.T) {
+		f := newFixture(t, 1, true)
+		// Run is already running: a second Run returns at once.
+		f.s.running.Store(true)
+		defer f.s.running.Store(false)
+		otherEnded := make(chan struct{})
+		returned := make(chan struct{})
+		go func() {
+			defer close(returned)
+			f.s.RunBeside(context.Background(), func(ctx context.Context) {
+				<-ctx.Done()
+				close(otherEnded)
+			})
+		}()
+		select {
+		case <-returned:
+		case <-time.After(5 * time.Second):
+			t.Fatal("RunBeside kept the other loop going after Run exited")
+		}
+		select {
+		case <-otherEnded:
+		default:
+			t.Fatal("RunBeside returned before the other loop ended")
+		}
+	})
+}
+
+// endLeadership drops everything the Run kept in memory, the old-version
+// watch included.
+func TestEndLeadershipDropsTheOldVersionWatch(t *testing.T) {
+	f := newFixture(t, 1, true)
+	f.s.oldVersion = map[uint]oldVersionSession{7: {session: "s", at: f.now}}
+	f.s.endLeadership()
+	if len(f.s.oldVersion) != 0 {
+		t.Fatalf("oldVersion = %v after the leadership ended; want nothing kept", f.s.oldVersion)
+	}
+}

@@ -25,6 +25,9 @@ type Config struct {
 	// upgrade is dispatched, and DrainPoll is how often the wait looks.
 	DrainTimeout time.Duration
 	DrainPoll    time.Duration
+	// Slots is how many upgrades hold a slot at once, DefaultSlots when zero.
+	// Only tests set it: N is a server constant (ADR 0090 decision 1).
+	Slots int
 	// UnconfirmedHold is how long an attempt that missed its deadline keeps
 	// holding the slot; OldVersionSettle how long a node back on its old
 	// version is watched before its attempt is settled (see runner.go).

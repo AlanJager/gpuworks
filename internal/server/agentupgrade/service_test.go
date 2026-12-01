@@ -22,6 +22,9 @@ type testTransport struct {
 	pullErr     error
 	push        func(context.Context) error
 	onPush      func()
+	// failFor fails the transfer to one node, as a broken link or a
+	// refusing agent would.
+	failFor map[string]error
 }
 
 func (f *testTransport) AgentUpgradeConnection(uuid string) (Connection, bool) {
@@ -34,6 +37,9 @@ func (f *testTransport) PushAgentUpgrade(ctx context.Context, uuid, session, nam
 	f.mu.Lock()
 	f.calls = append(f.calls, "push:"+uuid)
 	err, fn, onPush := f.pushErr, f.push, f.onPush
+	if failed, ok := f.failFor[uuid]; ok {
+		err, fn = failed, nil
+	}
 	f.mu.Unlock()
 	if onPush != nil {
 		onPush()
@@ -73,7 +79,14 @@ type fixture struct {
 	deployments map[uint]uint
 }
 
+// newFixture is count nodes upgraded through one slot, the serial case;
+// newSlotsFixture gives them more.
 func newFixture(t *testing.T, count int, push bool) *fixture {
+	t.Helper()
+	return newSlotsFixture(t, count, push, 1)
+}
+
+func newSlotsFixture(t *testing.T, count int, push bool, slots int) *fixture {
 	t.Helper()
 	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
 	if err != nil {
@@ -96,7 +109,7 @@ func newFixture(t *testing.T, count int, push bool) *fixture {
 		}
 		f.tr.set(uuid, Connection{SessionID: "old-" + uuid, Version: "old", Ready: true, Caps: caps})
 	}
-	f.cfg = Config{TargetVersion: "target", ArtifactDir: filepath.Join(t.TempDir(), "artifacts"), Transport: f.tr, Gateway: f.gw, ReadBinary: func(string) ([]byte, error) { return []byte("verified-agent-binary"), nil }, Now: func() time.Time { return f.now }, TransferTimeout: time.Minute, ConfirmTimeout: time.Minute, PollInterval: time.Millisecond, DrainTimeout: time.Minute, DrainPoll: time.Millisecond}
+	f.cfg = Config{TargetVersion: "target", ArtifactDir: filepath.Join(t.TempDir(), "artifacts"), Transport: f.tr, Gateway: f.gw, ReadBinary: func(string) ([]byte, error) { return []byte("verified-agent-binary"), nil }, Now: func() time.Time { return f.now }, TransferTimeout: time.Minute, ConfirmTimeout: time.Minute, PollInterval: time.Millisecond, DrainTimeout: time.Minute, DrainPoll: time.Millisecond, Slots: slots}
 	f.s, err = New(st, f.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +192,10 @@ func TestUpgradeRunUsesFullSnapshotAndWaitsForNewFormalSession(t *testing.T) {
 	}
 }
 
-func TestUnconfirmedBlocksEveryNodeAndLateProofReleasesWithoutRewritingHistory(t *testing.T) {
+// With one slot, an unconfirmed attempt holds it: a later batch is created
+// and queued, and its node waits until a late proof settles the attempt
+// without rewriting its history.
+func TestUnconfirmedHoldsItsSlotAndLateProofReleasesWithoutRewritingHistory(t *testing.T) {
 	f := newFixture(t, 2, true)
 	r := f.create(t, "first", []string{"n1"}, 0)
 	f.tick(t)
@@ -188,11 +204,10 @@ func TestUnconfirmedBlocksEveryNodeAndLateProofReleasesWithoutRewritingHistory(t
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "unconfirmed" {
 		t.Fatalf("item=%+v", i)
 	}
-	p, _ := f.s.Preview(context.Background(), []string{"n2"})
-	_, err := f.s.Create(context.Background(), CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "second"})
-	var refusal *Error
-	if !errors.As(err, &refusal) || refusal.Code != "AGENT_UPGRADE_ACTIVE" {
-		t.Fatalf("uncertain reservation bypass=%v", err)
+	second := f.create(t, "second", []string{"n2"}, 0)
+	f.tick(t)
+	if i := f.item(t, second.Record.ID, "n2"); i.Phase != "queued" || f.tr.count() != 1 {
+		t.Fatalf("n2=%+v calls=%v; want it queued behind the held slot", i, f.tr.callList())
 	}
 	f.tr.set("n1", Connection{SessionID: "new-n1", Version: "target", Ready: true})
 	f.tick(t)
@@ -200,7 +215,9 @@ func TestUnconfirmedBlocksEveryNodeAndLateProofReleasesWithoutRewritingHistory(t
 	if i.Phase != "unconfirmed" || i.VerifiedAt == nil || i.VerificationCode != "target_registered" {
 		t.Fatalf("late proof=%+v", i)
 	}
-	f.create(t, "second", []string{"n2"}, 0)
+	if n2 := f.item(t, second.Record.ID, "n2"); !activePhase(n2.Phase) {
+		t.Fatalf("n2=%+v; want it dispatched once the proof freed the slot", n2)
+	}
 }
 
 func TestStopCancelsQueueAndKeepsInFlightObserved(t *testing.T) {
@@ -724,14 +741,16 @@ func TestUnconfirmedAttemptHoldsTheSlotOnlyForAWhile(t *testing.T) {
 	f.tr.mu.Lock()
 	delete(f.tr.connections, "n1")
 	f.tr.mu.Unlock()
-	p, _ := f.s.Preview(context.Background(), []string{"n2"})
-	_, err := f.s.Create(context.Background(), CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "early"})
-	var refusal *Error
-	if !errors.As(err, &refusal) || refusal.Code != "AGENT_UPGRADE_ACTIVE" {
-		t.Fatalf("within the hold = %v; want the slot held", err)
-	}
 	if _, err := f.s.BeginServerUpgrade(); err == nil {
 		t.Fatal("the server upgrade went ahead within the hold")
+	}
+	second := f.create(t, "second", []string{"n2"}, 0)
+	f.tick(t)
+	if i := f.item(t, second.Record.ID, "n2"); i.Phase != "queued" {
+		t.Fatalf("n2 took the slot within the hold: %+v", i)
+	}
+	if err := f.st.StopAgentUpgrade(second.Record.ID, f.now, "admin"); err != nil {
+		t.Fatal(err)
 	}
 	f.now = f.now.Add(f.s.cfg.UnconfirmedHold + time.Second)
 	if done, err := f.s.BeginServerUpgrade(); err != nil {
@@ -739,7 +758,7 @@ func TestUnconfirmedAttemptHoldsTheSlotOnlyForAWhile(t *testing.T) {
 	} else {
 		done(false)
 	}
-	second := f.create(t, "second", []string{"n2"}, 0)
+	second = f.create(t, "third", []string{"n2"}, 0)
 	f.tick(t)
 	if i := f.item(t, second.Record.ID, "n2"); !activePhase(i.Phase) {
 		t.Fatalf("another node was not upgraded after the hold: %+v", i)

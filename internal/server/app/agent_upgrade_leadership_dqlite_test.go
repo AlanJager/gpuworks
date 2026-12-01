@@ -36,7 +36,7 @@ func TestAgentUpgradeRunFollowsTheSchedulingLeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	run, err := st.CreateAgentUpgrade(&store.AgentUpgradeRun{IdempotencyKey: "mid-batch", RequestFingerprint: "mid-batch", TargetVersion: "target"}, []store.AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now, time.Time{})
+	run, err := st.CreateAgentUpgrade(&store.AgentUpgradeRun{IdempotencyKey: "mid-batch", RequestFingerprint: "mid-batch", TargetVersion: "target"}, []store.AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
