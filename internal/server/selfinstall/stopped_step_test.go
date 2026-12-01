@@ -407,10 +407,13 @@ func TestInstallRerunNamesTheRecordedSnapshotNotTheNewest(t *testing.T) {
 // A successful install forgets the recorded snapshot: a later failed run
 // takes its own.
 func TestInstallForgetsTheRecordedSnapshotOnSuccess(t *testing.T) {
-	step := &fakeStoppedStep{pending: true}
-	h, req := existingWithStep(t, step)
+	h, req, step, _ := failedFirstRun(t, true)
+	if _, err := os.Stat(filepath.Join(h.layout.DataDir, pendingInstallName)); err != nil {
+		t.Fatalf("the failed run left no record: %v", err)
+	}
+	step.failApp = nil
 	h.mustInstall(req)
-	if _, err := os.Stat(filepath.Join(h.layout.BackupsDir, pendingInstallName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(h.layout.DataDir, pendingInstallName)); !os.IsNotExist(err) {
 		t.Fatalf("the record outlived a successful install: %v", err)
 	}
 }
@@ -474,4 +477,85 @@ func (r *recheckStep) Check(ctx context.Context, run Runner, layout Layout) (boo
 		return false, errors.New("no space left after the snapshot")
 	}
 	return pending, nil
+}
+
+// failedFirstRun runs install once with a step whose Apply fails, and
+// returns the snapshot it took; the installed binary is then this one.
+// sameRelease makes the new binary report the old release id, as an
+// open-source build and a separately built server of one tag do.
+func failedFirstRun(t *testing.T, sameRelease bool) (*harness, InstallRequest, *fakeStoppedStep, string) {
+	t.Helper()
+	step := &fakeStoppedStep{pending: true, failApp: errors.New("conversion failed")}
+	h, req := existingWithStep(t, step)
+	if _, err := h.installer.Install(context.Background(), req); err == nil {
+		t.Fatal("first run succeeded")
+	}
+	first := onlyBackup(t, h.layout.BackupsDir)
+	if got := snapshotMembers(t, first)["bin/gpuworks"]; got != "old binary" {
+		t.Fatalf("first snapshot holds %q", got)
+	}
+	if !sameRelease {
+		h.reportsRelease("v2.0.0")
+	}
+	return h, req, step, first
+}
+
+// Old and new binaries of one release id: the rerun still names the first
+// run's snapshot and takes no other.
+func TestInstallRerunOfTheSameReleaseNamesTheFirstSnapshot(t *testing.T) {
+	h, req, _, first := failedFirstRun(t, true)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the snapshot "+first) || strings.Contains(err.Error(), "cold backup") {
+		t.Fatalf("err = %v, want %s", err, first)
+	}
+	if got := onlyBackup(t, h.layout.BackupsDir); got != first {
+		t.Fatalf("snapshots = %s", got)
+	}
+}
+
+// One release id and an older upgrade snapshot in backups/: the rerun names
+// the first run's snapshot, never the older one, which would lose data.
+func TestInstallRerunOfTheSameReleaseIgnoresAnOlderUpgradeSnapshot(t *testing.T) {
+	h, req, _, first := failedFirstRun(t, true)
+	older := filepath.Join(h.layout.BackupsDir, "v0.9.0-20250101T000000Z.tar.gz")
+	writeFile(t, older, "an older upgrade's snapshot", 0o600)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the snapshot "+first) || strings.Contains(err.Error(), older) {
+		t.Fatalf("err = %v, want %s", err, first)
+	}
+}
+
+// The recorded snapshot was removed: the rerun does not guess another one;
+// it names the cold backup.
+func TestInstallRerunWhoseRecordedSnapshotIsGoneNamesTheColdBackup(t *testing.T) {
+	h, req, _, first := failedFirstRun(t, false)
+	older := filepath.Join(h.layout.BackupsDir, "v0.9.0-20250101T000000Z.tar.gz")
+	writeFile(t, older, "an older upgrade's snapshot", 0o600)
+	if err := os.Remove(first); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the cold backup") || strings.Contains(err.Error(), older) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// The record names the binary its snapshot holds; a record whose snapshot
+// holds this very binary is no way back.
+func TestInstallRerunIgnoresARecordOfThisBinary(t *testing.T) {
+	h, req, _, first := failedFirstRun(t, true)
+	self, err := fileSum(h.installer.self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h.layout.DataDir, pendingInstallName),
+		`{"snapshot":"`+first+`","replaced_sha256":"`+self+`"}`, 0o600)
+
+	_, err = h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the cold backup") {
+		t.Fatalf("err = %v", err)
+	}
 }
