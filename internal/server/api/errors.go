@@ -427,6 +427,7 @@ const (
 	// A request's placement numbers and the cards they must fit
 	// (planning.RequestPlacementNumbers, planning.CheckPinnedParallelism).
 	ErrorPlacementNumberInvalid         = messages.ErrorPlacementNumberInvalid
+	ErrorPlacementGPUDuplicate          = messages.ErrorPlacementGPUDuplicate
 	ErrorPlacementParallelCardsMismatch = messages.ErrorPlacementParallelCardsMismatch
 	// ErrorPlacementModeShape: PUT /deployments/{id}/placement-mode on a
 	// single-node deployment, which states its placement in its node
