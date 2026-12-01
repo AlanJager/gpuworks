@@ -328,7 +328,7 @@ func TestInstallRefusesAStoppedStepWithoutSpaceForTheSnapshot(t *testing.T) {
 	req.SkipCheck = true // preflight's own 2 GiB check would refuse first
 
 	_, err := h.installer.Install(context.Background(), req)
-	if err == nil || !strings.Contains(err.Error(), "pre-install snapshot needs") || !strings.Contains(err.Error(), "nothing was changed") {
+	if err == nil || !strings.Contains(err.Error(), "pre-install snapshot needs") || !strings.Contains(err.Error(), "this run changed nothing") {
 		t.Fatalf("err = %v", err)
 	}
 	if h.run.ran("sudo systemctl stop gpuworks") || readFile(t, h.layout.Binary()) != "old binary" {
@@ -374,7 +374,7 @@ func TestInstallRestartsTheServiceWhenTheSnapshotFails(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(h.layout.BackupsDir, 0o700) })
 
 	_, err := h.installer.Install(context.Background(), req)
-	if err == nil || !strings.Contains(err.Error(), "create the pre-install snapshot") || !strings.Contains(err.Error(), "nothing was changed") {
+	if err == nil || !strings.Contains(err.Error(), "create the pre-install snapshot") || !strings.Contains(err.Error(), "this run changed nothing") {
 		t.Fatalf("err = %v", err)
 	}
 	if !h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo systemctl restart gpuworks") {
@@ -455,7 +455,7 @@ func TestInstallChecksAgainAfterTheSnapshot(t *testing.T) {
 	h.installer.WithServiceStoppedSteps(step)
 
 	_, err := h.installer.Install(context.Background(), req)
-	if err == nil || !strings.Contains(err.Error(), "no space left after the snapshot") || !strings.Contains(err.Error(), "nothing was changed") {
+	if err == nil || !strings.Contains(err.Error(), "no space left after the snapshot") || !strings.Contains(err.Error(), "this run changed nothing") {
 		t.Fatalf("err = %v", err)
 	}
 	if step.checks != 2 || step.applies != 0 || readFile(t, h.layout.Binary()) != "old binary" {
@@ -625,17 +625,29 @@ func TestInstallRerunAfterAManualRestoreTakesAFreshSnapshot(t *testing.T) {
 	}
 }
 
-// A rerun with this binary installed and no record changed nothing itself,
-// but an earlier run replaced the binary: a refusal says so instead of
-// claiming nothing was changed.
+// A refusal claims only what is true: this run changed nothing, and when a
+// pending install is on record, an earlier run already replaced the binary
+// and the way back is that run's snapshot.
 func TestInstallRefusalOnARerunSaysAnEarlierRunReplacedTheBinary(t *testing.T) {
-	step := &fakeStoppedStep{pending: true, failChk: errors.New("master.key is missing")}
-	h, req := existingWithStep(t, step)
-	writeFile(t, h.layout.Binary(), "new binary", 0o755)
+	h, req, step, first := failedFirstRun(t, false)
+	step.failApp = nil
+	step.failChk = errors.New("master.key is missing")
 
 	_, err := h.installer.Install(context.Background(), req)
 	if err == nil || strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), "this run changed nothing") ||
-		!strings.Contains(err.Error(), "already replaced") {
+		!strings.Contains(err.Error(), "already replaced") || !strings.Contains(err.Error(), first) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Without a record a refusal still says only what this run did.
+func TestInstallRefusalWithoutARecordClaimsOnlyThisRun(t *testing.T) {
+	step := &fakeStoppedStep{pending: true, failChk: errors.New("master.key is missing")}
+	h, req := existingWithStep(t, step)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), "this run changed nothing") ||
+		strings.Contains(err.Error(), "already replaced") {
 		t.Fatalf("err = %v", err)
 	}
 }

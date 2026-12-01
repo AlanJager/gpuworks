@@ -66,7 +66,7 @@ func (i *Installer) checkStoppedSteps(ctx context.Context) (bool, error) {
 	for n, step := range i.stoppedSteps {
 		work, err := step.Check(ctx, i.deps.Run, i.layout)
 		if err != nil {
-			return false, fmt.Errorf("install step %d with the service stopped (%T): %w; nothing was changed", n+1, step, err)
+			return false, fmt.Errorf("install step %d with the service stopped (%T): %w; %s", n+1, step, err, i.unchanged())
 		}
 		pending = pending || work
 	}
@@ -88,17 +88,23 @@ type pendingInstall struct {
 }
 
 // stopForStoppedSteps stops the installation's service, confirms nothing
-// still serves its addresses, and makes sure there is a snapshot to go back
-// to. On a refusal the service is started again when it was running, and
-// nothing has changed.
+// still serves its addresses, and settles the way back. On a refusal the
+// service is started again when it was running, and this run has changed
+// nothing.
 //
-// When the installed binary already is this one, an earlier run of this
-// install replaced it and failed later: a snapshot taken now would hold this
-// binary, not the release to go back to. The snapshot that run recorded is
-// named instead. Without a record, the snapshot is taken and the failure
-// text says the way back is the cold backup.
+// The way back follows the pending-install record, never release ids:
+//   - no record: take a snapshot and record it, with the sha256 of the binary
+//     it holds. When that binary already is this one (an earlier run replaced
+//     it without a record), the snapshot is no way back: it is not recorded,
+//     and the way back is the cold backup;
+//   - a record whose binary is the installed one: the operator restored it by
+//     hand; take a fresh snapshot (it has the newest data) and record it;
+//   - a record whose snapshot exists and whose binary is not the installed
+//     one: an earlier run replaced it; that snapshot stays the way back,
+//     whatever build runs now, and no snapshot is taken;
+//   - a record whose snapshot is gone: the way back is the cold backup.
 //
-// Once the snapshot is written the steps are checked again: writing it may
+// Once a snapshot is written the steps are checked again: writing it may
 // have used up what a step needs (free space). A refusal then restarts the
 // service and removes the snapshot.
 func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installation, hasPrevious bool) (stoppedSnapshot, error) {
@@ -116,7 +122,7 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 		}
 	}
 	if err := i.checkSnapshotSpace(); err != nil {
-		return stoppedSnapshot{}, fmt.Errorf("%w; nothing was changed", err)
+		return stoppedSnapshot{}, fmt.Errorf("%w; %s", err, i.unchanged())
 	}
 	if svc != nil {
 		wasActive = svc.Active(ctx)
@@ -126,79 +132,100 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 		}
 		if err := i.checkAddrsReleased(ctx, previous.Config, "install"); err != nil {
 			restart()
-			return stoppedSnapshot{}, fmt.Errorf("%w; nothing was changed", err)
+			return stoppedSnapshot{}, fmt.Errorf("%w; %s", err, i.unchanged())
 		}
 	}
-	if i.installedIsSelf() {
-		if recorded := i.recordedSnapshot(); recorded != "" {
-			i.io.Say("this release is already installed by an earlier run of this install; the way back is %s", recorded)
-			return stoppedSnapshot{path: recorded}, nil
-		}
+	switch way := i.pendingWayBack(); {
+	case way.snapshot != "":
+		i.io.Say("an earlier run of install already replaced the binary; the way back is %s", way.snapshot)
+		return stoppedSnapshot{path: way.snapshot}, nil
+	case way.gone:
+		i.io.Warn("warning: the snapshot an earlier run of install recorded is gone; the way back is the cold backup")
+		return stoppedSnapshot{coldBackup: true, gone: way.recorded}, nil
 	}
+	unchanged := i.unchanged()
 	i.io.Say("backing up the database, master key, server.yaml and current binary")
 	path, err := i.createBackup(ctx, previous.ReleaseID)
 	if err != nil {
 		restart()
-		return stoppedSnapshot{}, fmt.Errorf("create the pre-install snapshot: %w; nothing was changed", err)
+		return stoppedSnapshot{}, fmt.Errorf("create the pre-install snapshot: %w; %s", err, unchanged)
 	}
 	for n, step := range i.stoppedSteps {
 		if _, err := step.Check(ctx, i.deps.Run, i.layout); err != nil {
 			_ = os.Remove(path)
 			restart()
-			return stoppedSnapshot{}, fmt.Errorf("install step %d with the service stopped (%T), checked again after the snapshot: %w; nothing was changed", n+1, step, err)
+			return stoppedSnapshot{}, fmt.Errorf("install step %d with the service stopped (%T), checked again after the snapshot: %w; %s", n+1, step, err, unchanged)
 		}
 	}
-	snap := stoppedSnapshot{path: path, holdsThisBinary: i.installedIsSelf()}
-	if !snap.holdsThisBinary {
-		if err := i.recordSnapshot(ctx, path); err != nil {
-			_ = os.Remove(path)
-			restart()
-			return stoppedSnapshot{}, fmt.Errorf("record the pre-install snapshot: %w; nothing was changed", err)
-		}
+	if i.installedIsSelf() {
+		return stoppedSnapshot{path: path, coldBackup: true}, nil
 	}
-	return snap, nil
+	if err := i.recordSnapshot(ctx, path); err != nil {
+		_ = os.Remove(path)
+		restart()
+		return stoppedSnapshot{}, fmt.Errorf("record the pre-install snapshot: %w; %s", err, unchanged)
+	}
+	return stoppedSnapshot{path: path}, nil
 }
 
 // recordSnapshot writes the pending-install record: path and the sha256 of
 // the installed binary it holds.
 func (i *Installer) recordSnapshot(ctx context.Context, path string) error {
-	replaced, err := fileSum(i.layout.Binary())
+	held, err := fileSum(i.layout.Binary())
 	if err != nil {
 		return err
 	}
-	raw, err := json.Marshal(pendingInstall{Snapshot: path, ReplacedSHA256: replaced})
+	raw, err := json.Marshal(pendingInstall{Snapshot: path, ReplacedSHA256: held})
 	if err != nil {
 		return err
 	}
 	return i.writeInstalled(ctx, filepath.Join(i.layout.DataDir, pendingInstallName), raw, 0o600)
 }
 
-// recordedSnapshot is the snapshot the pending-install record names, when
-// the record parses, its snapshot is a regular file in backups/, and the
-// binary it holds is not this one; "" otherwise.
-func (i *Installer) recordedSnapshot() string {
+// pendingWay is what the pending-install record says about the way back.
+type pendingWay struct {
+	// snapshot is the recorded snapshot when it is still the way back.
+	snapshot string
+	// gone: the record's binary is not the installed one, but its snapshot
+	// is no longer in backups/; recorded is the path it named.
+	gone     bool
+	recorded string
+}
+
+// pendingWayBack reads the record (see stopForStoppedSteps). A missing or
+// unreadable record, or one whose binary is the installed one, says nothing.
+func (i *Installer) pendingWayBack() pendingWay {
 	raw, err := os.ReadFile(filepath.Join(i.layout.DataDir, pendingInstallName))
 	if err != nil {
-		return ""
+		return pendingWay{}
 	}
 	var record pendingInstall
 	if err := json.Unmarshal(raw, &record); err != nil || record.Snapshot == "" || record.ReplacedSHA256 == "" {
-		return ""
+		return pendingWay{}
 	}
-	if filepath.Dir(filepath.Clean(record.Snapshot)) != filepath.Clean(i.layout.BackupsDir) {
-		return ""
+	installed, err := fileSum(i.layout.Binary())
+	if err != nil || installed == record.ReplacedSHA256 {
+		return pendingWay{}
 	}
-	if info, err := os.Lstat(record.Snapshot); err != nil || !info.Mode().IsRegular() {
-		return ""
+	if filepath.Dir(filepath.Clean(record.Snapshot)) == filepath.Clean(i.layout.BackupsDir) {
+		if info, err := os.Lstat(record.Snapshot); err == nil && info.Mode().IsRegular() {
+			return pendingWay{snapshot: record.Snapshot}
+		}
 	}
-	self, err := i.selfPath()
-	if err != nil {
-		return ""
+	return pendingWay{gone: true, recorded: record.Snapshot}
+}
+
+// unchanged says what a refusal before any change can claim: this run
+// changed nothing, and, when the record shows an earlier run replaced the
+// binary, where the way back is.
+func (i *Installer) unchanged() string {
+	switch way := i.pendingWayBack(); {
+	case way.snapshot != "":
+		return "this run changed nothing, but an earlier run of install already replaced the binary; the way back is the snapshot " + way.snapshot
+	case way.gone:
+		return "this run changed nothing, but an earlier run of install already replaced the binary, and its snapshot " + way.recorded + " is gone; the way back is the cold backup"
 	}
-	if sum, err := fileSum(self); err != nil || sum == record.ReplacedSHA256 {
-		return ""
-	}
-	return record.Snapshot
+	return "this run changed nothing"
 }
 
 // forgetSnapshot removes the pending-install record once the install has
@@ -210,9 +237,11 @@ func (i *Installer) forgetSnapshot() {
 // stoppedSnapshot is the way back a failed stopped-service install names.
 type stoppedSnapshot struct {
 	path string
-	// holdsThisBinary: no snapshot was recorded by an earlier run, and this
-	// one holds the binary being installed.
-	holdsThisBinary bool
+	// coldBackup: the way back is the cold backup taken before the first run
+	// of this install. path, when set, is a snapshot that holds this release's
+	// binary; gone, when set, is the recorded snapshot that no longer exists.
+	coldBackup bool
+	gone       string
 }
 
 // leftStopped explains a failure after the service was stopped: it stays
@@ -220,9 +249,11 @@ type stoppedSnapshot struct {
 func (i *Installer) leftStopped(err error, snap stoppedSnapshot) error {
 	back := fmt.Sprintf("restore the snapshot %s (bin/gpuworks to %s, data/* to %s, server.yaml to %s) and follow recovery.txt in any operation directory the step names, then start the service",
 		snap.path, i.layout.Binary(), i.layout.DataDir, i.layout.ConfigPath())
-	if snap.holdsThisBinary {
-		back = fmt.Sprintf("restore the cold backup taken before the first run of this install: no earlier run recorded its snapshot in %s, and %s holds this release's binary",
-			i.layout.BackupsDir, snap.path)
+	switch {
+	case snap.coldBackup && snap.gone != "":
+		back = fmt.Sprintf("restore the cold backup taken before the first run of this install: the snapshot an earlier run recorded, %s, is gone", snap.gone)
+	case snap.coldBackup:
+		back = fmt.Sprintf("restore the cold backup taken before the first run of this install: no earlier run recorded its snapshot, and %s holds this release's binary", snap.path)
 	}
 	return fmt.Errorf("%w; the service was left stopped. To go back, %s; or fix the cause and run install again", err, back)
 }
