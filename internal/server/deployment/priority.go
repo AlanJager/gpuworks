@@ -108,8 +108,9 @@ type PrioritySchedulingStore interface {
 // It runs at the start of a server that owns its store (applyStartupState),
 // before anything reads the rows, until it has run once on the database; a
 // business generation of a multi-member cluster skips the startup steps, as
-// it does normalizeLaunchConfigs, so it does not run there: its writes and its record are one transaction, and
-// once the record is there it reads nothing. A fresh database has it
+// it does normalizeLaunchConfigs, so it does not run there. Its writes and
+// its record are one transaction, and once the record is there it reads
+// nothing. A fresh database has it
 // recorded by its migration, with nothing to judge. A row whose placement or
 // launch cannot be read is left as stored and returned in skipped with why,
 // for the caller to log; the step still completes - an edit of that row

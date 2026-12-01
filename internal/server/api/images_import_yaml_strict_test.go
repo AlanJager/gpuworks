@@ -79,7 +79,16 @@ func TestImageImportDoesNotGuessAYAMLPathOnAnAmbiguousLine(t *testing.T) {
 		// the first scalar on the line was series[0].name.
 		{"the same unknown key in two series", `{series: [{name: a, engine: vllm, source: custom, versions: [{image_ref: example/a:1, tag: t}]}, {name: b, engine: vllm, source: custom, versions: [{image_ref: example/b:1, tag: t}]}]}`, ErrorRequestFieldUnknown, "body", ""},
 		{"a wrong type beside other scalars", series + `{image_ref: example/a:1}, {image_ref: example/b:1, rolling_tag: maybe}]}]}`, ErrorRequestFieldType, "series[0].versions[1].rolling_tag", "boolean"},
-		{"a wrong type whose text two scalars share", series + `{image_ref: maybe, rolling_tag: maybe}]}]}`, ErrorRequestFieldType, "body", ""},
+		// The Go type yaml.v3 names tells the scalars apart: image_ref takes
+		// text, so only rolling_tag can refuse "maybe" as a boolean.
+		{"a wrong type whose text two scalars share", series + `{image_ref: maybe, rolling_tag: maybe}]}]}`, ErrorRequestFieldType, "series[0].versions[0].rolling_tag", "boolean"},
+		{"the same wrong type in two versions", series + `{image_ref: example/a:1, rolling_tag: maybe}, {image_ref: example/b:1, rolling_tag: maybe}]}]}`, ErrorRequestFieldType, "body", ""},
+		// A list or a mapping where a scalar goes: yaml.v3 quotes no value,
+		// so the node is found by its kind and Go type on the line.
+		{"a list where text goes", "series: [{name: [a], engine: vllm, source: custom, versions: [{image_ref: example/a:1}]}]", ErrorRequestFieldType, "series[0].name", "string"},
+		{"a list where text goes, twice", "series: [{name: [a], engine: vllm, versions: [{image_ref: example/a:1}]}, {name: [b], engine: vllm, versions: [{image_ref: example/b:1}]}]", ErrorRequestFieldType, "body", ""},
+		{"a list where text goes, block style", "series:\n  - name: [a]\n    engine: vllm\n    versions:\n      - image_ref: example/a:1\n", ErrorRequestFieldType, "series[0].name", "string"},
+		{"a mapping where text goes, block style", "series:\n  - name: {a: 1}\n    engine: vllm\n    versions:\n      - image_ref: example/a:1\n", ErrorRequestFieldType, "series[0].name", "string"},
 		{"a wrong type yaml.v3 quotes cut short", series + `{image_ref: example/a:1, rolling_tag: definitely-not}]}]}`, ErrorRequestFieldType, "series[0].versions[0].rolling_tag", "boolean"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 )
 
 func TestCompletePrioritySchedulingStepWritesOnlyRowsStoredOn(t *testing.T) {
-	st := newTestStore(t)
+	st := newRunStore(t)
 	if err := st.db.Where("name = ?", DataStepPriorityScheduling).Delete(&DataStep{}).Error; err != nil {
 		t.Fatal(err)
 	}

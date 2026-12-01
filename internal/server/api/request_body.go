@@ -61,6 +61,13 @@ func decodeJSONBodyAs(w http.ResponseWriter, r *http.Request, dest any, rule jso
 	return decodeJSONBytes(w, raw, dest, rule)
 }
 
+// rawRequestBody is the rule for a body a handler reads as bytes and hands
+// on whole (a setting's value, a JSON-RPC message): up to 1 MiB, empty
+// allowed, and a body it cannot read is 400 BAD_REQUEST.
+var rawRequestBody = jsonBody{Limit: 1 << 20, Optional: true, Invalid: func(w http.ResponseWriter, err error) {
+	writeErr(w, http.StatusBadRequest, err)
+}}
+
 // readJSONBody reads the body within rule's limit. It answers nil for an
 // empty optional body, and writes the response and returns false when the
 // body is too large, unreadable, or empty but required.

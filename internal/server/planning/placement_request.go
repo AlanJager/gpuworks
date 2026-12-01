@@ -132,13 +132,16 @@ func placementNumberInvalid(field string, value, minimum int) error {
 // leniently read as every reader of the column does (ParsePlacement), so
 // keys and values no reader uses are left out rather than echoed. The card
 // list keeps its spelling, since only "gpus" is the operator's choice. A
-// row that places nothing is nil.
+// card a stored rank pins twice is read once, in every multi-node and PD
+// unit as in the placement's own cards (placementIndexes), so an edit of
+// another field is not refused for it; a request stating it twice still is
+// (RequestPlacementNumbers). A row that places nothing is nil.
 func StoredPlacementDocument(stored string) (*placement.Document, error) {
 	p, err := ParsePlacement(stored)
 	if err != nil {
 		return nil, err
 	}
-	doc := &placement.Document{Units: p.Units}
+	doc := &placement.Document{Units: storedUnits(p.Units)}
 	if p.TP > 0 {
 		doc.TP = &p.TP
 	}
@@ -154,10 +157,41 @@ func StoredPlacementDocument(stored string) (*placement.Document, error) {
 	}
 	if p.PD != nil {
 		pd := placement.PD(*p.PD)
+		pd.Roles = make(map[string]placement.Role, len(p.PD.Roles))
+		for name, role := range p.PD.Roles {
+			role.Units = storedUnits(role.Units)
+			pd.Roles[name] = role
+		}
 		doc.PD = &pd
 	}
 	if doc.TP == nil && doc.PP == nil && doc.GPUs == nil && doc.GPUIndexes == nil && doc.PD == nil && len(doc.Units) == 0 {
 		return nil, nil
 	}
 	return doc, nil
+}
+
+// storedUnits copies stored units with each rank's cards read once.
+func storedUnits(units []placement.Unit) []placement.Unit {
+	if units == nil {
+		return nil
+	}
+	out := make([]placement.Unit, len(units))
+	for u, unit := range units {
+		out[u] = placement.Unit{NodeUUID: unit.NodeUUID, GPUIndexes: storedCards(unit.GPUIndexes)}
+		if unit.Followers != nil {
+			out[u].Followers = make([]placement.Rank, len(unit.Followers))
+			for f, rank := range unit.Followers {
+				out[u].Followers[f] = placement.Rank{NodeUUID: rank.NodeUUID, GPUIndexes: storedCards(rank.GPUIndexes)}
+			}
+		}
+	}
+	return out
+}
+
+// storedCards is one rank's cards, each once, in the order first stated.
+func storedCards(cards []int) []int {
+	if cards == nil {
+		return nil
+	}
+	return placementIndexes(cards)
 }

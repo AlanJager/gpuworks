@@ -3,11 +3,31 @@ package store
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/bus"
 )
+
+// sharedMemoryDSN names a shared-cache memory database for this run of the
+// test alone: a fixed name outlives the test while a connection stays open,
+// so a second run (-count=2) would find the first run's tables.
+func sharedMemoryDSN(t *testing.T, name string) string {
+	return fmt.Sprintf("file:%s-%s-%x?mode=memory&cache=shared", t.Name(), name, rand.Uint64())
+}
+
+// newRunStore is a store for this run of the test alone (sharedMemoryDSN).
+func newRunStore(t *testing.T) *Store {
+	t.Helper()
+	st, err := Open(sharedMemoryDSN(t, "store"), bus.New())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	return st
+}
 
 // Migration 254 creates data_steps. A database with no deployment stored
 // with priority scheduling on (a fresh install among them) has nothing for
@@ -16,7 +36,7 @@ import (
 func TestDataStepsMigration(t *testing.T) {
 	open := func(name string, priorityOn bool) *gorm.DB {
 		t.Helper()
-		db, err := gorm.Open(sqlite.Open("file:"+name+"?mode=memory&cache=shared"), &gorm.Config{})
+		db, err := gorm.Open(sqlite.Open(sharedMemoryDSN(t, name)), &gorm.Config{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +96,7 @@ func TestDataStepsMigration(t *testing.T) {
 	}
 	// A database without a deployments table (an upgrade path that starts
 	// from a partial schema) has nothing stored on either.
-	bare, err := gorm.Open(sqlite.Open("file:data-steps-bare?mode=memory&cache=shared"), &gorm.Config{})
+	bare, err := gorm.Open(sqlite.Open(sharedMemoryDSN(t, "data-steps-bare")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +129,7 @@ func TestDataStepsMigration(t *testing.T) {
 
 // A fresh database has the priority step recorded without running it.
 func TestAFreshStoreHasThePriorityStepDone(t *testing.T) {
-	st := newTestStore(t)
+	st := newRunStore(t)
 	if ok, err := st.DataStepDone(DataStepPriorityScheduling); err != nil || !ok {
 		t.Fatalf("done = %v err=%v", ok, err)
 	}
@@ -122,7 +142,7 @@ func TestAFreshStoreHasThePriorityStepDone(t *testing.T) {
 // middle leaves the rows, their events and the record as they were, and the
 // next start does the work.
 func TestThePriorityStepRollsBackWholeAndIsRedone(t *testing.T) {
-	st := newTestStore(t)
+	st := newRunStore(t)
 	if err := st.db.Where("name = ?", DataStepPriorityScheduling).Delete(&DataStep{}).Error; err != nil {
 		t.Fatal(err)
 	}

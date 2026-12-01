@@ -49,7 +49,11 @@ type imageInput struct {
 // adaptation keys (vendors, supported_gpus, unsupported_gpus) and the launch
 // defaults ADR 0031 moved off the catalog. They are declared so the strict
 // JSON and YAML readers take such a file, and never read: the import keeps
-// the version facts and the keys reach nothing.
+// the version facts, the keys reach nothing, and the answer names each one a
+// file stated (ignored_keys), so a key written expecting it to apply is not
+// dropped without a word. They are kept until the releases before ADR 0031
+// leave support; then these declarations go and the keys are
+// REQUEST_FIELD_UNKNOWN like any other.
 type retiredImageVersionKeys struct {
 	Vendors           any `json:"vendors,omitempty" yaml:"vendors,omitempty"`
 	SupportedGPUs     any `json:"supported_gpus,omitempty" yaml:"supported_gpus,omitempty"`
@@ -61,6 +65,25 @@ type retiredImageVersionKeys struct {
 	Env               any `json:"env,omitempty" yaml:"env,omitempty"`
 	DockerArgs        any `json:"docker_args,omitempty" yaml:"docker_args,omitempty"`
 	ExtraMounts       any `json:"extra_mounts,omitempty" yaml:"extra_mounts,omitempty"`
+}
+
+// stated is the retired keys the version states, in declaration order.
+func (k retiredImageVersionKeys) stated() []string {
+	var out []string
+	for _, key := range []struct {
+		name  string
+		value any
+	}{
+		{"vendors", k.Vendors}, {"supported_gpus", k.SupportedGPUs}, {"unsupported_gpus", k.UnsupportedGPUs},
+		{"command_mode", k.CommandMode}, {"model_mount_path", k.ModelMountPath},
+		{"entrypoint_display", k.EntrypointDisplay}, {"cmd_display", k.CmdDisplay},
+		{"env", k.Env}, {"docker_args", k.DockerArgs}, {"extra_mounts", k.ExtraMounts},
+	} {
+		if key.value != nil {
+			out = append(out, key.name)
+		}
+	}
+	return out
 }
 
 type manifestSeriesInput struct {
@@ -75,13 +98,32 @@ type manifestSeriesInput struct {
 	CommonEnv  []dto.ImageCommonEnv `json:"common_env" yaml:"common_env"`
 	Versions   []imageInput         `json:"versions" yaml:"versions"`
 	// Vendors is the older adaptation key a series stated
-	// (retiredImageVersionKeys); declared and never read.
+	// (retiredImageVersionKeys); declared, never read, named back in
+	// ignored_keys.
 	Vendors any `json:"vendors,omitempty" yaml:"vendors,omitempty"`
 }
 
 type imageImportPayload struct {
 	RuntimeImage *selectedNodeImage    `json:"runtime_image,omitempty" yaml:"runtime_image,omitempty"`
 	Series       []manifestSeriesInput `json:"series" yaml:"series"`
+}
+
+// ignoredKeys is the path of every retired key the payload states, in file
+// order; empty, never nil, when it states none.
+func (p imageImportPayload) ignoredKeys() []string {
+	out := []string{}
+	for s, series := range p.Series {
+		prefix := "series[" + strconv.Itoa(s) + "]"
+		if series.Vendors != nil {
+			out = append(out, prefix+".vendors")
+		}
+		for v, version := range series.Versions {
+			for _, key := range version.stated() {
+				out = append(out, prefix+".versions["+strconv.Itoa(v)+"]."+key)
+			}
+		}
+	}
+	return out
 }
 
 // importImages accepts two bodies. A versioned manifest is the
@@ -124,7 +166,7 @@ func (a *apiHandlers) importImages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.RuntimeImage != nil {
-		a.registerRuntimeImage(w, r, *req.RuntimeImage, inputs)
+		a.registerRuntimeImage(w, r, *req.RuntimeImage, inputs, req.ignoredKeys())
 		return
 	}
 	result, err := a.upsertImageInputs(inputs)
@@ -132,7 +174,7 @@ func (a *apiHandlers) importImages(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.NewList(a.imageSeriesResult(result)))
+	writeJSON(w, http.StatusOK, dto.NewImageImportResult(a.imageSeriesResult(result), req.ignoredKeys()))
 }
 
 // imageImportMaxBytes bounds an uploaded catalog body. The system manifest is

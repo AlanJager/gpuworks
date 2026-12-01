@@ -64,7 +64,7 @@ api_opaque_response_fields	44	max
 api_deps_fields	64	max
 api_goroutines	5	max
 api_handwritten_json_decoders	4	max
-api_raw_request_body_reads	15	max
+api_raw_request_body_reads	17	max
 store_domain_imports	7	max
 agent_direct_exec	3	max
 bare_time_now_ctrl_hub	13	max
