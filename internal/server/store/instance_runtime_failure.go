@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -125,6 +126,10 @@ func (s *Store) setInstanceState(uuid, state, message string, failure *proto.Run
 		return err
 	}
 	updates := map[string]any{"state": state, "message": message, "runtime_failure": storedRuntimeFailure(failure)}
+	if state == proto.InstFailed {
+		// A row failed again keeps the time it first failed.
+		updates["failed_at"] = gorm.Expr("CASE WHEN state = ? THEN failed_at ELSE ? END", proto.InstFailed, time.Now().UTC())
+	}
 	cleared := false
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&Instance{}).Where("id = ?", inst.ID).Updates(updates).Error; err != nil {

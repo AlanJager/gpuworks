@@ -1395,6 +1395,7 @@ var migrations = []migration{
 	}},
 	{Version: 252, Name: "user_identities_and_disabled", Apply: addUserIdentities},
 	{Version: 253, Name: "sign_in_tickets", Apply: addSignInTickets},
+	{Version: 255, Name: "instance_failed_at", Apply: addInstanceFailedAt},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

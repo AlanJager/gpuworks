@@ -11,7 +11,6 @@
 //	reset-password  change an admin password
 //	support-bundle  collect diagnostics without the server running
 //	migrate         apply database migrations and exit
-//	host-identity   write the host facts only root may read (run by systemd)
 //	plugin          install, verify, enable and uninstall plugin packages; import trust
 //	expose          publish this server through a Cloudflare quick tunnel
 //	version         print version
@@ -42,6 +41,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/experiencelaunch"
 	"gpuworks.ai/gpuworks/internal/server/expose"
+	"gpuworks.ai/gpuworks/internal/server/hostidentity"
 	"gpuworks.ai/gpuworks/internal/server/installcred"
 	"gpuworks.ai/gpuworks/internal/server/pluginexec"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
@@ -63,7 +63,7 @@ func Main(args []string, opt Options) int {
 var builtinCommands = []string{
 	"serve", "version", "-v", "--version", "database-migration", selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
 	"install", "upgrade", "uninstall", "restart", "stop", "support-bundle",
-	"reset-password", "migrate", "plugin", "expose", hostIdentityCommand, experiencelaunch.Command, pluginexec.Command,
+	"reset-password", "migrate", "plugin", "expose", experiencelaunch.Command, pluginexec.Command,
 	"help", "-h", "--help",
 }
 
@@ -152,13 +152,6 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 			log.Error("expose failed", "err", err)
 			return 1
 		}
-	case hostIdentityCommand:
-		// systemd runs this as root before every start (the host identity
-		// drop-in), never a person.
-		if err := runHostIdentity(rest, stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("host identity failed", "err", err)
-			return 1
-		}
 	case pluginexec.Command:
 		// The server starts every plugin through this, never a person; on
 		// success the process becomes the plugin and this does not return.
@@ -222,6 +215,11 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	if *supervise {
 		return superviseServe(log, *configPath, args)
 	}
+	// Read the host identity now, just after the unit's root steps made the
+	// copies, and keep it for the life of the process: whatever later
+	// happens to the copies cannot take the facts away from a running
+	// server (docs/adr/0092-host-identity-root-steps-run-system-tools.md).
+	hostidentity.Local()
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	legacy := readLegacyEnv()

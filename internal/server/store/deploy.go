@@ -647,6 +647,10 @@ func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) er
 	updates := map[string]any{}
 	if st.State != "" {
 		updates["state"] = st.State
+		if st.State == proto.InstFailed {
+			// The update leaves a row that already failed alone (blockedStates).
+			updates["failed_at"] = time.Now().UTC()
+		}
 		updates["container_id"] = st.ContainerID
 		updates["message"] = st.Message
 		updates["runtime_failure"] = storedRuntimeFailure(st.RuntimeFailure)

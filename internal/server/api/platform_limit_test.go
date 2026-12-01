@@ -82,6 +82,11 @@ func TestEveryRouteIsClassifiedForAPlatformLimit(t *testing.T) {
 			}
 		}
 	}
+	for key := range platformReducingWrites {
+		if !seen[key] {
+			t.Errorf("platform_limit_reducing.go names %q, which is not a route", key)
+		}
+	}
 	for _, prefix := range platformRecoveryPrefixes {
 		found := false
 		for key := range seen {
@@ -159,7 +164,7 @@ func TestPlatformLimitRoutesAreTheKnownOnes(t *testing.T) {
 		if class == platformChange && byMethod == platformChange {
 			continue
 		}
-		name := map[platformClass]string{platformChange: "change", platformRead: "read", platformServe: "serve", platformRecovery: "recovery"}[class]
+		name := map[platformClass]string{platformChange: "change", platformRead: "read", platformServe: "serve", platformRecovery: "recovery", platformReducing: "reducing"}[class]
 		got = append(got, name+" "+method+" "+pattern)
 	}
 	sort.Strings(got)

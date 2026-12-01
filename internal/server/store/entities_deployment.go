@@ -175,12 +175,19 @@ type Instance struct {
 	// What was observed (host facts, exit status, the engine's last output)
 	// cannot be reconstructed once the container and its logs are gone.
 	RuntimeFailure string `gorm:"type:text"`
-	Phase          string `gorm:"size:32"`
-	Progress       float64
-	BytesDone      int64
-	BytesTotal     int64
-	RateBPS        int64
-	SleepLevel     int
+	// FailedAt is when the instance last became failed, read only while it
+	// is failed; nil on a row that never failed and on rows that failed
+	// before the column existed. It is written once per failure: UpdatedAt
+	// moves with every later write to a failed row (the end of a failed
+	// sleep's claim, a rewritten observation), and which later launch
+	// recovered a failure is read from when it failed (planning.Unrecovered).
+	FailedAt   *time.Time
+	Phase      string `gorm:"size:32"`
+	Progress   float64
+	BytesDone  int64
+	BytesTotal int64
+	RateBPS    int64
+	SleepLevel int
 	// SleepResidueBytes is the per-GPU memory the agent measured the engine
 	// still holding after its last sleep, 0 when it could not measure (the
 	// card was shared, or the agent predates the measurement): the ledger

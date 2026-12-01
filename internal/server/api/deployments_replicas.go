@@ -54,6 +54,14 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusConflict, ErrorDeploymentDeleting, "the deployment is being deleted", nil)
 		return
 	}
+	if refusal := platformReducingRefusal(r.Context()); refusal != nil && !replicasShrink(dep, req) {
+		// Served under a limit as a reducing write (ADR 0091): only fewer
+		// replicas are. The count is compared with the one read here, and
+		// the write below happens only while the stored count is still that
+		// one, so no concurrent write turns this into a growth.
+		writeErr(w, http.StatusForbidden, refusal)
+		return
+	}
 	if dep.NNodes > 1 {
 		if dep.UnitsAuto && len(req.Units) == 0 && req.Replicas != nil {
 			// The platform places this deployment: a count, with nodes
@@ -156,6 +164,16 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a.deploymentDTO(updated, true))
+}
+
+// replicasShrink reports whether req asks a single-node deployment for fewer
+// replicas than it wants now. A multi-node deployment's replicas are written
+// as a list of units without comparing the stored count, so whether a
+// request lowers them is not decided at the write: it never counts as a
+// shrink here.
+func replicasShrink(dep *store.Deployment, req replicasRequest) bool {
+	return dep.NNodes <= 1 && req.Replicas != nil && len(req.Units) == 0 && len(req.PlaceOn) == 0 &&
+		*req.Replicas >= 1 && *req.Replicas < max(dep.Replicas, 1)
 }
 
 // setReplicaUnits writes a multi-node deployment's listed replicas and

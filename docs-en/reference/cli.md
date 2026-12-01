@@ -39,7 +39,6 @@ To specify another installation directory, append `--dir /path/to/installation` 
 | | [`migrate`](#gpuworks-migrate) | Run migrations and seed the built-in catalog in the specified SQLite database, then exit | Operators/developers, for offline checks or database premigration |
 | | [`reset-password`](#gpuworks-reset-password) | Reset the administrator account password | Operators, when the password is forgotten |
 | | [`plugin`](#gpuworks-plugin) | Verify, install, list, enable, disable and uninstall plugin packages, show pushed state, import trust and package indexes, check compatibility before a downgrade, correct the plugin clock and release restriction tables offline | Operators; works with the server stopped; enable, disable, uninstall, clock reset and pstate clear require it |
-| | [`host-identity`](#gpuworks-host-identity) | As root, read the host identity facts only root may read and write them to `/run/gpuworks/host-identity.json` | systemd runs it before every start of the server; not run by hand |
 | | `version` | Print the version | Anyone |
 | | `edition` | Print the build edition (`community` for the community build); the `version` output does not include it | Anyone; to confirm which build is installed when troubleshooting |
 | | `console-upgrade-protocol` | Print the console upgrade protocol number supported by this version (currently `1`); versions predating console upgrades do not have this subcommand | Before a console upgrade, the server invokes it on the new binary to be installed |
@@ -309,17 +308,6 @@ Every subcommand takes `--data DIR` (by default found the same way as for `reset
 At every start, after loading pushed state and before starting any plugin, the server applies each entry in order through the same path a running server uses: a clock correction through `State.CorrectClock`, a clear through `State.ClearTable`; each applied entry writes one `audit=true` log line with `op`, `by` and `reason`. Once every entry applied, the journal is emptied. When an entry fails, it stops there: that entry and the ones after it stay in the journal for the next start, the entries applied before it are removed, and the administrator banner `PLUGIN_MAINTENANCE_FAILED` (`op` and the code of the failure: `op` is the entry's `clock_reset` or `pstate_clear`, `journal` when the journal itself cannot be read, or `unknown` for a line that does not decode or names an operation this build does not know; the code is `BAD_REQUEST` for an entry it cannot read) is shown until the next start.
 
 This build compiles in no project root, so for now only packages certified by an issuer trusted in `server.yaml` install; a fork puts in its own roots through `cli.Options.PluginRoots` in its build.
-
-## gpuworks host-identity
-
-`gpuworks host-identity --write PATH [--group GROUP]` reads the facts that name the server's machine and writes the two the kernel lets only root read (the system UUID and the board serial), with the other two, to `PATH`, so that a server running as its service account can complete its [host identity](../dev/extensions.md#管理-server-的主机身份). The systemd drop-in that the command-line `gpuworks install` and `gpuworks upgrade` write as root in systemd mode has systemd run it as root before every start (a console upgrade does not write the drop-in) (see [Control plane installation layout](install-layout.md#systemd-单元)); it is not run by hand. Root uses the protected `host-identity-exec` copy in the systemd unit directory; the main program remains service-writable for console upgrades. Only explicit command-line install/upgrade refreshes that copy. A console upgrade never copies the writable main program into the root execution path.
-
-| flag | Description |
-|---|---|
-| `--write PATH` | Required; an absolute, clean path, normally `/run/gpuworks/host-identity.json`; a relative path is refused |
-| `--group GROUP` | The group that may read the file (the service group); without it only root can read it |
-
-It runs only as root, and otherwise refuses and writes nothing. The directory of `PATH` must be owned by root with mode 0755: a missing one is created that way, and an existing one with another owner or mode is refused. The file is first written to a new temporary file in that directory (`O_CREAT|O_EXCL|O_NOFOLLOW`, so a planted symlink is never followed), given `root:<GROUP>` and mode 0440 through its descriptor and synced, then renamed over the old file; the service account can read it but can neither change its mode nor replace it.
 
 ## gpuworks support-bundle
 
@@ -664,7 +652,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 201e0a433d652e54297fff0d12494ee8e9e067fc4a58c576efa1babb109cc7a2 # CLI Reference -->
 <!-- translation-source-sha256: e48f15361d91f7b2f52f08c0c47cc942c26fcef3931465b0068745f4003f3da5 ## Example: Restart the Control Plane -->
-<!-- translation-source-sha256: bb615178833ddff62a14109e42bdbb10743f24b153ebff4bfb5e4e7c6672c03f ## Command Overview -->
+<!-- translation-source-sha256: 39c06d0ef0df18edd98f148325e25fd2d2401d0b5b17c2c720144ebea941cf5a ## Command Overview -->
 <!-- translation-source-sha256: 6efa0dc39ed623596311374b02d588ba30012b6035e4c6a84eaf19beed2bf6e5 ## gpuworks serve -->
 <!-- translation-source-sha256: 9354558496572bea467e9a0059214f586dfbea9ed5f2044628f2c64796e28c63 ### Process Behavior of `--supervise` -->
 <!-- translation-source-sha256: cb414f74ad1e64b356b7ec05057876c418cbe8db889307de5f6453704978900d ## gpuworks install -->
@@ -677,7 +665,6 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 01a05a53a113b047e5fc58e261e66d64ec1fb44fd74f7f3683fdf00f31c18693 ## gpuworks reset-password -->
 <!-- translation-source-sha256: 3971e0f58259c786cafecb857f1d3b3756b975ea7be8103bc4b90ef33446cb53 ## gpuworks plugin -->
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
-<!-- translation-source-sha256: 9a164d00b28c9de9331829caf45f211142a51aaf4f906caca6c0798dc0328add ## gpuworks host-identity -->
 <!-- translation-source-sha256: ff08fffb84d7ac34e6702296b4f31aa2791a12bad5ff36a3c0695e640c73c677 ## gpuworks support-bundle -->
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
 <!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->
