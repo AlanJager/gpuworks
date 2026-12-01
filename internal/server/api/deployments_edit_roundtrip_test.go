@@ -85,6 +85,11 @@ func TestSleepingDeploymentDraftRoundTripsUnchanged(t *testing.T) {
 				if err := st.DB().Model(&store.Deployment{}).Where("id = ?", id).Update("priority_scheduling", true).Error; err != nil {
 					t.Fatal(err)
 				}
+				// A database an earlier server wrote this row in: the
+				// one-time step has not run on it yet.
+				if err := st.DB().Where("name = ?", store.DataStepPriorityScheduling).Delete(&store.DataStep{}).Error; err != nil {
+					t.Fatal(err)
+				}
 				if off, skipped, err := deployment.TurnOffUnrunPriorityScheduling(st); err != nil || off != 1 || len(skipped) != 0 {
 					t.Fatalf("startup turned off %d deployment(s), err=%v; want the one stored on", off, err)
 				}
