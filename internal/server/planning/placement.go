@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -111,12 +112,20 @@ func (p Placement) ParallelismOnDP(nodeGPUs []int, dp int) (parallelism.Spec, er
 // still in a document after it moved to the node requirements (migration 120
 // leaves one it could not move) must never turn into an unconstrained
 // placement.
+//
+// A request's typed document (*placement.Document) is read as stated: the
+// shape was checked when the body was decoded, and a number below its
+// minimum is refused here (RequestPlacementNumbers), never read as unset.
 func ParsePlacement(value any) (Placement, error) {
 	switch typed := value.(type) {
 	case nil:
 		return Placement{}, nil
 	case Placement:
 		return typed, nil
+	case *placement.Document:
+		return placementFromRequest(typed)
+	case placement.Document:
+		return placementFromRequest(&typed)
 	case map[string]any:
 		return placementFromDocument(typed)
 	case string:

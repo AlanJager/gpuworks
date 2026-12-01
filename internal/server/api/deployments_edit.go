@@ -264,7 +264,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := planning.ParsePlacement(placement); err != nil {
 			return bad(err)
 		}
-		next.Placement = keepEquivalentJSON(dep.Placement, jsonStr(placement))
+		next.Placement = keepStoredPlacement(dep.Placement, jsonStr(placement))
 		// Only a card choice the edit makes is judged: an edit of other
 		// fields still saves after a pinned card stops being reported.
 		if next.NodeID != dep.NodeID || next.Placement != dep.Placement {
@@ -329,7 +329,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := a.deployments().PrepareDistributedDeployRequest(req, dp); err != nil {
 			return bad(err)
 		}
-		next.Placement = keepEquivalentJSON(dep.Placement, jsonStr(deployment.StoredPlacement(req.Placement, false)))
+		next.Placement = keepStoredPlacement(dep.Placement, jsonStr(deployment.StoredPlacement(req.Placement, false)))
 	}
 	if shape == deploymentShapePD {
 		if err := planning.CheckPDArgs(engine.Name(), launch.TemplateResidual, launch.UserResidual); err != nil {

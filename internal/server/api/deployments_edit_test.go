@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -279,7 +280,8 @@ func TestEditDeploymentRefusals(t *testing.T) {
 	served := draft.Deployment
 	served.ServedName = "renamed"
 	big := draft.Deployment
-	big.Placement = map[string]any{"tp": 8}
+	eight := 8
+	big.Placement = &placement.Document{TP: &eight}
 	for name, c := range map[string]struct {
 		body   any
 		status int

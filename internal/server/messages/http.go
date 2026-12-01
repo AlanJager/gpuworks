@@ -121,7 +121,8 @@ func WriteHTTPError(w http.ResponseWriter, status int, err error) {
 // section): a key of a management JSON body that the request does not
 // declare, and a value of the wrong JSON type. params.field is the key's path in the body;
 // params.expected, when present, the JSON type the request takes there
-// (string, number, boolean, array or object).
+// (string, number, integer, boolean, array or object; integer where a
+// whole number is taken and the body has a fraction).
 //
 // ErrorRequestFieldDuplicate is a key stated twice in one object (a request
 // field matched case-insensitively, as decoding matches it; a map key

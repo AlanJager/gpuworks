@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
 // A clone keeps what the request sent - empty maps stay empty, numbers keep
@@ -15,7 +16,7 @@ func TestCloneRequestKeepsEmptyValuesAndSharesNothing(t *testing.T) {
 	req := dto.DeployRequest{
 		QuickParams:        map[string]any{},
 		NodeRequirements:   map[string][]string{"pool": {"a"}},
-		Placement:          map[string]any{"pd": map[string]any{"tp": 2}},
+		Placement:          &placement.Document{TP: degree(2), PD: &placement.PD{Roles: map[string]placement.Role{"decode": {TP: 2}}}},
 		ContainerOverrides: map[string]any{},
 		NodeUUIDs:          []string{},
 		TokenizeEnabled:    &healthy,
@@ -27,13 +28,11 @@ func TestCloneRequestKeepsEmptyValuesAndSharesNothing(t *testing.T) {
 	if clone.QuickParams == nil || clone.ContainerOverrides == nil || clone.NodeUUIDs == nil {
 		t.Fatal("an empty value became nil")
 	}
-	if _, isInt := clone.Placement["pd"].(map[string]any)["tp"].(int); !isInt {
-		t.Fatal("a number changed type")
-	}
 	clone.NodeRequirements["pool"][0] = "changed"
-	clone.Placement["pd"].(map[string]any)["tp"] = 4
+	*clone.Placement.TP = 4
+	clone.Placement.PD.Roles["decode"] = placement.Role{TP: 4}
 	*clone.TokenizeEnabled = false
-	if req.NodeRequirements["pool"][0] != "a" || req.Placement["pd"].(map[string]any)["tp"] != 2 || !*req.TokenizeEnabled {
+	if req.NodeRequirements["pool"][0] != "a" || *req.Placement.TP != 2 || req.Placement.PD.Roles["decode"].TP != 2 || !*req.TokenizeEnabled {
 		t.Fatal("the clone shares state with the request")
 	}
 }

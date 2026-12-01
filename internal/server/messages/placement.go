@@ -33,4 +33,9 @@ const (
 	// ErrorPlacementGPUNotOnNode: the request names GPU index {gpu_index},
 	// which node {node} ({node_gpus} usable GPUs) does not have.
 	ErrorPlacementGPUNotOnNode = "PLACEMENT_GPU_NOT_ON_NODE"
+	// ErrorPlacementNumberInvalid: a number the request's placement states at
+	// {field} ({value}) is below {minimum}: a parallel degree is at least
+	// one, a GPU index at least zero. An unstated degree is left out, never
+	// written as zero.
+	ErrorPlacementNumberInvalid = "PLACEMENT_NUMBER_INVALID"
 )

@@ -423,6 +423,8 @@ const (
 	ErrorAutoPlacementTPRequired  = messages.ErrorAutoPlacementTPRequired
 	ErrorAutoPlacementPDMultiNode = messages.ErrorAutoPlacementPDMultiNode
 	ErrorPlacementGPUNotOnNode    = messages.ErrorPlacementGPUNotOnNode
+	// A request's placement numbers (planning.RequestPlacementNumbers).
+	ErrorPlacementNumberInvalid = messages.ErrorPlacementNumberInvalid
 	// ErrorPlacementModeShape: PUT /deployments/{id}/placement-mode on a
 	// single-node deployment, which states its placement in its node
 	// requirements.

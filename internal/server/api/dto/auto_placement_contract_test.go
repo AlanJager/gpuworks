@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
 func TestAutomaticPlacementRequestAndResponseWireContract(t *testing.T) {
+	two := 2
 	request := DeployRequest{
 		ModelID: 7, PlacementMode: "auto", TargetVendor: "nvidia",
-		NodeUUID: "node-confirmed", Placement: map[string]any{"gpus": []int{2, 4}, "tp": 2},
+		NodeUUID: "node-confirmed", Placement: &placement.Document{GPUs: []int{2, 4}, TP: &two},
 	}
 	raw, err := json.Marshal(request)
 	if err != nil {

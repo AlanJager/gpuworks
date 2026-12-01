@@ -273,8 +273,17 @@ func walkJSONFields(doc any, t reflect.Type, path string, unknown bool) (jsonFie
 			return wrong()
 		}
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
-		reflect.Float32, reflect.Float64:
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		number, ok := doc.(json.Number)
+		if !ok {
+			return wrong()
+		}
+		// A fraction where a whole number goes (placement.tp 1.5) is named
+		// as such: "must be a JSON number" would not say what is wrong.
+		if _, err := number.Int64(); err != nil {
+			return jsonFieldError{Field: fieldPathOrBody(path), Expected: "integer"}, true
+		}
+	case reflect.Float32, reflect.Float64:
 		if _, ok := doc.(json.Number); !ok {
 			return wrong()
 		}

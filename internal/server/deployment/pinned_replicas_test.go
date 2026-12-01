@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -37,7 +38,7 @@ func TestPinnedReplicaLimitSkipsCardsSharedByMemory(t *testing.T) {
 	register("a100", proto.GPUInfo{Index: 0, Name: "NVIDIA A100-SXM4-80GB", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotalBytes: 80 << 30, Healthy: true}, "cuda")
 	s := New(Deps{Store: st})
 	request := func(node string) *dto.DeployRequest {
-		return &dto.DeployRequest{NodeUUID: node, Replicas: 2, Placement: map[string]any{"gpus": []any{float64(0)}, "tp": float64(1)}}
+		return &dto.DeployRequest{NodeUUID: node, Replicas: 2, Placement: &placement.Document{GPUs: []int{0}, TP: degree(1)}}
 	}
 	if node, _ := st.NodeWithGPUs("mac"); node == nil || len(node.GPUs) != 1 || node.VendorOf(node.GPUs[0]) != "apple" {
 		t.Fatalf("the Apple fixture does not read as an Apple card: %+v", node)

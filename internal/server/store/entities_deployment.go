@@ -43,7 +43,7 @@ type Deployment struct {
 	SMLimitPct       int
 	Sleepable        bool
 	DesiredSleep     int    // 0 awake, 1 L1, 2 L2
-	Placement        string `gorm:"type:text"` // JSON planning.Placement
+	Placement        string `gorm:"type:text"` // JSON placement.Document
 	DistGroup        string `gorm:"size:64;index"`
 	DistRole         string `gorm:"size:16"` // leader | follower
 	NNodes           int

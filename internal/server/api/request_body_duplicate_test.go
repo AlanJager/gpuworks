@@ -2,8 +2,11 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 )
 
 // A key stated twice in one object is refused with its path, never read as
@@ -41,5 +44,26 @@ func TestDecodeJSONBodyRefusesADuplicateKeyByPath(t *testing.T) {
 	// An agent's body is read leniently, duplicates included.
 	if rec, _, ok := decodeProbe(t, `{"name":"a","name":"b"}`, jsonBody{FromAgent: true}); !ok {
 		t.Fatalf("an agent body was refused: %s", rec.Body)
+	}
+}
+
+// The deploy request, through the real type: the shapes the review probed.
+func TestDeployRequestRefusesADuplicatePlacementKey(t *testing.T) {
+	for body, field := range map[string]string{
+		`{"placement":{"tp":1,"tp":2}}`:                                "placement.tp",
+		`{"placement":{"tp":1,"TP":2}}`:                                "placement.TP",
+		`{"name":"a","Name":"b"}`:                                      "Name",
+		`{"quick_params":{"max_model_len":1,"max_model_len":2}}`:       "quick_params.max_model_len",
+		`{"placement":{"pd":{"roles":{"decode":{"tp":1,"Tp":2}}}}}`:    "placement.pd.roles.decode.Tp",
+		`{"container_overrides":{"env":{"A":"1","A":"2"}},"name":"x"}`: "container_overrides.env.A",
+	} {
+		rec := httptest.NewRecorder()
+		var req dto.DeployRequest
+		if decodeJSONBody(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), &req) {
+			t.Fatalf("%s decoded, want 400 %s on %s", body, ErrorRequestFieldDuplicate, field)
+		}
+		if answer := answerOf(t, rec); answer.Code != ErrorRequestFieldDuplicate || answer.Params["field"] != field {
+			t.Fatalf("%s: answer %+v, want %s on %s", body, answer, ErrorRequestFieldDuplicate, field)
+		}
 	}
 }

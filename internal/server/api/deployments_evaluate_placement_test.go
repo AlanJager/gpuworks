@@ -305,7 +305,7 @@ func TestManualCreateKeepsTheOrdinaryRequirementError(t *testing.T) {
 
 // A create stores where the deployment may run as its requirements: the
 // stated ones, the vendor, and for a manual placement the node it names. The
-// keys an older form put in the placement are refused or dropped, never
+// keys an older form put in the placement are refused by their path, never
 // stored as if they meant something.
 func TestCreateStoresNodeRequirements(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
@@ -323,7 +323,13 @@ func TestCreateStoresNodeRequirements(t *testing.T) {
 		return rec.Code, got, rec.Body.String()
 	}
 
-	status, manual, body := create(`{"name":"manual","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"manual","node_uuid":"auto-labelled","target_vendor":"NVIDIA","placement_strategy":"binpack","node_requirements":{"pool":["inference"]},"placement":{"mode":"manual","node_uuid":"auto-labelled","tp":1},"quick_params":{}}`)
+	for _, key := range []string{"mode", "node_uuid"} {
+		status, _, body := create(`{"name":"manual","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"manual","node_uuid":"auto-labelled","placement":{"` + key + `":"x","tp":1},"quick_params":{}}`)
+		if want := `"params":{"field":"placement.` + key + `"}`; status != http.StatusBadRequest || !strings.Contains(body, want) {
+			t.Fatalf("placement.%s = %d %s, want 400 %s", key, status, body, want)
+		}
+	}
+	status, manual, body := create(`{"name":"manual","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"manual","node_uuid":"auto-labelled","target_vendor":"NVIDIA","placement_strategy":"binpack","node_requirements":{"pool":["inference"]},"placement":{"tp":1},"quick_params":{}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("manual create = %d %s", status, body)
 	}
@@ -336,7 +342,7 @@ func TestCreateStoresNodeRequirements(t *testing.T) {
 		t.Fatal(err)
 	}
 	if stored.Placement != `{"tp":1}` {
-		t.Fatalf("stored placement = %s, want the dead keys dropped", stored.Placement)
+		t.Fatalf("stored placement = %s, want the degree as stated", stored.Placement)
 	}
 
 	// A create that leaves the vendor unstated gets the vendor of the node
@@ -350,7 +356,7 @@ func TestCreateStoresNodeRequirements(t *testing.T) {
 	}
 
 	for name, c := range map[string]struct{ body, code string }{
-		"a selector still in the placement":          {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","placement":{"node_labels":{"pool":"inference"}},"quick_params":{}}`, "node_requirements"},
+		"a selector still in the placement":          {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","placement":{"node_labels":{"pool":"inference"}},"quick_params":{}}`, `"code":"REQUEST_FIELD_UNKNOWN","error":"request body field placement.node_labels is not part of this request","params":{"field":"placement.node_labels"}`},
 		"a misspelt system key":                      {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","node_requirements":{"gpuworks.ai/gpu_model":["H100"]},"quick_params":{}}`, ErrorNodeRequirementsInvalid},
 		"the named node outside a stated node list":  {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","node_requirements":{"gpuworks.ai/node":["auto-big"]},"quick_params":{}}`, ErrorNodeRequirementsInvalid},
 		"a vendor that disagrees with target_vendor": {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","target_vendor":"nvidia","node_requirements":{"gpuworks.ai/vendor":["ascend"]},"quick_params":{}}`, ErrorNodeRequirementsInvalid},

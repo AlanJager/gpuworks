@@ -41,7 +41,8 @@ func TestPoolStrategyByEligibilityAndReplicaShape(t *testing.T) {
 					req := request(w)
 					req.PlacementStrategy = string(strategy)
 					if shape == "tp2" {
-						req.Placement["tp"] = 2
+						two := 2
+						req.Placement.TP = &two
 					}
 					if shape == "partition" {
 						req.VRAMLimitGiB = 16

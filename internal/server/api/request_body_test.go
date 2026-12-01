@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -175,5 +176,46 @@ func TestDecodeJSONBodyFromAnAgentIgnoresKeysTheServerPredates(t *testing.T) {
 	rec, _, ok = decodeProbe(t, `{"added_later":1,"name":2}`, jsonBody{FromAgent: true})
 	if ok || answerOf(t, rec).Code != ErrorRequestFieldType || answerOf(t, rec).Params["field"] != "name" {
 		t.Fatalf("a wrong type from an agent = %v %s", ok, rec.Body)
+	}
+}
+
+// A deploy request's placement is a typed document (placement.Document), so
+// the walker names its keys and values at every depth, PD roles included,
+// and a fraction where a degree goes is named as the integer it must be
+// (GWKS-582/589/596).
+func TestDeployRequestPlacementIsReadByFieldPath(t *testing.T) {
+	for _, tc := range []struct {
+		body, code, field, expected string
+	}{
+		{`{"placement":{"gpus":[0],"nnodes":2}}`, ErrorRequestFieldUnknown, "placement.nnodes", ""},
+		{`{"placement":{"tp":"2"}}`, ErrorRequestFieldType, "placement.tp", "number"},
+		{`{"placement":{"tp":1.5}}`, ErrorRequestFieldType, "placement.tp", "integer"},
+		{`{"placement":{"gpus":[0,"1"]}}`, ErrorRequestFieldType, "placement.gpus[1]", "number"},
+		{`{"placement":{"pd":{"mode":"vllm-nixl","roles":{"decode":{"replicas":1,"units":[]}}}}}`, ErrorRequestFieldUnknown, "placement.pd.roles.decode.replicas", ""},
+		{`{"placement":{"units":[{"node_uuid":"a","followers":[{"node":"b"}]}]}}`, ErrorRequestFieldUnknown, "placement.units[0].followers[0].node", ""},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			var req dto.DeployRequest
+			if decodeJSONBody(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body)), &req) || rec.Code != http.StatusBadRequest {
+				t.Fatalf("%s decoded (%d %s), want 400", tc.body, rec.Code, rec.Body)
+			}
+			answer := answerOf(t, rec)
+			if answer.Code != tc.code || answer.Params["field"] != tc.field {
+				t.Fatalf("answer %+v, want %s on %s", answer, tc.code, tc.field)
+			}
+			if expected, _ := answer.Params["expected"].(string); expected != tc.expected {
+				t.Fatalf("expected = %q, want %q", expected, tc.expected)
+			}
+		})
+	}
+	var req dto.DeployRequest
+	rec := httptest.NewRecorder()
+	body := `{"placement":{"gpus":[0,1],"gpu_indexes":[2],"tp":2,"pp":1,"units":[{"node_uuid":"a"}]}}`
+	if !decodeJSONBody(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), &req) {
+		t.Fatalf("a placement of declared keys was refused: %s", rec.Body)
+	}
+	if req.Placement == nil || *req.Placement.TP != 2 || *req.Placement.PP != 1 || len(req.Placement.GPUs) != 2 || len(req.Placement.Units) != 1 {
+		t.Fatalf("decoded placement = %+v", req.Placement)
 	}
 }
