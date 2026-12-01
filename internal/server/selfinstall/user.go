@@ -254,9 +254,13 @@ func (i *Installer) keepNativeDatabasePrivate(ctx context.Context) error {
 		}
 	}
 	for _, dir := range private {
+		// find -P follows no link, the starting point included, and the
+		// type filter keeps a link out of chmod, which would follow it. As
+		// for chownTree's own pass, an entry swapped between find and chmod
+		// is not covered.
 		for _, cmd := range []Command{
-			{Path: "chmod", Args: []string{"-R", "go-rwx", dir}, Sudo: true},
-			{Path: "find", Args: []string{dir, "-type", "d", "-exec", "chmod", "g-s", "{}", "+"}, Sudo: true},
+			{Path: "find", Args: []string{"-P", dir, "(", "-type", "d", "-o", "-type", "f", ")", "-exec", "chmod", "go-rwx", "{}", "+"}, Sudo: true},
+			{Path: "find", Args: []string{"-P", dir, "-type", "d", "-exec", "chmod", "g-s", "{}", "+"}, Sudo: true},
 		} {
 			if err := i.deps.Run.Run(ctx, cmd); err != nil {
 				return err

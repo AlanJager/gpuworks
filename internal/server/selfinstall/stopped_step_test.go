@@ -352,3 +352,32 @@ func TestInstallRefusesAStoppedStepWithoutAnInstallationUnderSkipCheck(t *testin
 		t.Fatal("the binary was installed")
 	}
 }
+
+// A snapshot that fails to write starts the previous service again and
+// changes nothing.
+func TestInstallRestartsTheServiceWhenTheSnapshotFails(t *testing.T) {
+	step := &fakeStoppedStep{pending: true}
+	h, req := existingWithStep(t, step)
+	// backups/ that cannot be written to: the snapshot fails after the stop.
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	if err := os.MkdirAll(h.layout.BackupsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(h.layout.BackupsDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(h.layout.BackupsDir, 0o700) })
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "create the pre-install snapshot") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("err = %v", err)
+	}
+	if !h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo systemctl restart gpuworks") {
+		t.Fatalf("the previous service was not started again: %v", h.run.executed())
+	}
+	if readFile(t, h.layout.Binary()) != "old binary" || step.applies != 0 {
+		t.Fatalf("binary = %q, applies = %d", readFile(t, h.layout.Binary()), step.applies)
+	}
+}

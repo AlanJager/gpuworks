@@ -48,7 +48,7 @@ func TestInstallKeepsTheNativeDatabaseOwnerOnly(t *testing.T) {
 	h.mustInstall(req)
 
 	for _, dir := range []string{native, operation} {
-		if !h.run.ranInOrder("sudo chmod -R g+rwX", "sudo chmod -R go-rwx "+dir, "sudo find "+dir+" -type d -exec chmod g-s {} +") {
+		if !h.run.ranInOrder("sudo chmod -R g+rwX", "sudo find -P "+dir+" ( -type d -o -type f ) -exec chmod go-rwx {} +", "sudo find -P "+dir+" -type d -exec chmod g-s {} +") {
 			t.Fatalf("%s was left shared with the group: %v", dir, h.run.executed())
 		}
 	}
