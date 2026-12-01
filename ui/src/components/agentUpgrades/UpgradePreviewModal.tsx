@@ -56,7 +56,7 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
         {loading && <Spinner label={t("batchUpgrade.loadingPreview")} />}
         {error && <Notice tone="danger" title={error} />}
         {preview && <>
-          {preview.blocked_by_item && <Notice tone={preview.blocked_by_item.reason === "unconfirmed" ? "info" : "warning"} title={t(preview.blocked_by_item.reason === "unconfirmed" ? "batchUpgrade.blocked" : "batchUpgrade.activeBlock", { name: preview.blocked_by_item.name || preview.blocked_by_item.node_uuid })} />}
+          {preview.blocked_by_item && <Notice tone="warning" title={t("batchUpgrade.activeBlock", { name: preview.blocked_by_item.name || preview.blocked_by_item.node_uuid })} />}
           {eligible > 0
             ? <Notice tone="warning" title={<>{t(skipped > 0 ? "batchUpgrade.summary" : "batchUpgrade.summaryAll", { eligible, skipped })} {t("batchUpgrade.warning.interrupt")}</>} />
             : <Notice tone="info" title={t("batchUpgrade.noEligible")} />}
