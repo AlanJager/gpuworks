@@ -19,6 +19,7 @@ export type GPUHealthFacts = Pick<
 const knownCodes = new Set([
   "DRIVER_INIT_FAILED",
   "VENDOR_CLI_UNANSWERED",
+  "GPU_PROBE_TIMEOUT",
   "INVENTORY_IDENTITY_INVALID",
   "INVENTORY_INCOMPLETE",
   "TELEMETRY_UNAVAILABLE",
@@ -90,8 +91,12 @@ export function gpuStateReason(t: TFunction, gpu: GPUHealthFacts & Partial<Pick<
   return "";
 }
 
+function findingText(t: TFunction, code: string, field: "label" | "summary" | "action"): string {
+  return t(`gpuHealth.code.${code}.${field}`, { ns: ["common", "nodes"] });
+}
+
 export function gpuHealthLabel(t: TFunction, status: string, code?: string): string {
-  if (code && knownCodes.has(code)) return t(`gpuHealth.code.${code}.label`);
+  if (code && knownCodes.has(code)) return findingText(t, code, "label");
   return t(`gpuHealth.status.${status}`);
 }
 
@@ -196,7 +201,7 @@ export function GPUHealthDetail({ status, code, takesWork, evidence, guide, extr
 }) {
   const { t } = useTranslation("common");
   const known = !!code && knownCodes.has(code);
-  const action = known ? t(`gpuHealth.code.${code}.action`) : "";
+  const action = known ? findingText(t, code, "action") : "";
   return (
     <Space direction="vertical" size={8} style={{ maxWidth: commandsOnly ? undefined : 520 }}>
       {!commandsOnly && <GPUHealthSummary status={status} code={code} takesWork={takesWork} />}
@@ -231,10 +236,10 @@ export function GPUHealthSummary({ status, code, takesWork, withAction = false }
   // no card to ask — a doctor finding, not a stored card — and the level
   // is then all there is to go on.
   const impact = takesWork === false || status === "Error" ? "stopped" : status === "Warning" ? "degraded" : "ok";
-  const action = known ? t(`gpuHealth.code.${code}.action`) : "";
+  const action = known ? findingText(t, code, "action") : "";
   return (
     <>
-      <Typography.Text>{known ? t(`gpuHealth.code.${code}.summary`) : t("gpuHealth.unknownSummary")}</Typography.Text>
+      <Typography.Text>{known ? findingText(t, code, "summary") : t("gpuHealth.unknownSummary")}</Typography.Text>
       <Section title={t("gpuHealth.impact")}>
         <Typography.Text>{t(`gpuHealth.schedulable.${impact}`)}</Typography.Text>
       </Section>

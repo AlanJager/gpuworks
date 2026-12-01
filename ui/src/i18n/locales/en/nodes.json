@@ -393,9 +393,18 @@
     "copied": "Commands copied",
     "manualCopyTitle": "Copy the commands"
   },
+  "gpuHealth": {
+    "code": {
+      "GPU_PROBE_TIMEOUT": {
+        "label": "GPU inventory timed out",
+        "summary": "The GPU inventory timed out. The PCI bus still identifies this card.",
+        "action": "Check the probe error and its start time in the node details. The next successful inventory updates the card status."
+      }
+    }
+  },
   "gpuProbeFailed": {
     "tag": "Vendor tool did not answer",
-    "detail": "Since {{at}} the vendor tool has not answered, so for this node's own cards anything only that tool knows — memory, UUID, health — is still what it last reported: {{detail}}\n\nWhich cards are in the machine, whose they are and where they sit comes from the PCI bus and is unaffected."
+    "detail": "The vendor tool has not returned a result since {{at}}: {{detail}}\n\nCards owned by this node retain their last reported memory and UUID. On an inventory timeout, known cards still identified on the PCI bus show “GPU inventory timed out” if previously healthy and retain any existing warning or fault otherwise."
   },
   "ssh": {
     "title": "Out-of-band SSH connection",

@@ -242,3 +242,11 @@ test("incomplete driver inventory is visible without disabling verified cards", 
  await waitFor(() => assert.equal(screen.queryByText(/驱动报告的卡数与设备清单行数不一致/) !== null, true));
  assert.equal(screen.queryByText("已停止调度。") === null, true);
 });
+
+test("a known card with an inventory timeout shows a schedulable warning", async () => {
+  wrap(<GPUHealthTag gpu={{ schedulable: true, health_status: "Warning", health_code: "GPU_PROBE_TIMEOUT" }} />);
+  assert.equal(screen.queryByText("GPU 采集超时") !== null, true);
+  fireEvent.click(screen.getByRole("button", { name: "查看健康详情" }));
+  await waitFor(() => assert.equal(screen.queryByText(/本轮 GPU 清单采集超时/) !== null, true));
+  assert.equal(screen.queryByText("可正常使用；调度时优先选择其他健康的加速卡。") !== null, true);
+});

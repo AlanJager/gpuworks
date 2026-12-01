@@ -549,6 +549,9 @@ type NodeStatus struct {
 	// UCXNetlinkHang is set while the host's kernel hangs UCX (NIXL), absent
 	// otherwise; every report states it afresh, so absent clears it.
 	UCXNetlinkHang *UCXNetlinkHang `json:"ucx_netlink_hang,omitempty"`
+
+	// GPUProbeTimedOut distinguishes a timed-out inventory from other failed probes.
+	GPUProbeTimedOut bool `json:"gpu_probe_timed_out,omitempty"`
 }
 
 // PeerRelayReady is consumed by the coordinator before forwarding TLS bytes.

@@ -498,6 +498,7 @@ func (c *Conn) reportStatus(ctx context.Context) {
 		}
 	}
 	st := proto.NodeStatus{Sys: sys, GPUs: gpus, GPUProbeOK: &probeOK, GPUProbeError: probeError, Images: images, PathUsage: pathUsage, Network: &network}
+	st.GPUProbeTimedOut = !probeOK && gpu.IsCLIUnresponsive(probeErr)
 	if cliAnswered {
 		st.TopoRaw = c.prober.Topology(ctx)
 	}

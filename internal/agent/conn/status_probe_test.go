@@ -2,6 +2,8 @@ package conn
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -11,11 +13,13 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-// stalledProber is a prober whose vendor CLI stopped answering.
-type stalledProber struct{ gpu.FixedProber }
+type inventoryProbe struct {
+	gpu.FixedProber
+	err error
+}
 
-func (*stalledProber) Probe(context.Context) ([]proto.GPUInfo, error) {
-	return nil, fmt.Errorf("nvidia-smi: no answer within 10s: %w", gpu.ErrCLIUnresponsive)
+func (p *inventoryProbe) Probe(context.Context) ([]proto.GPUInfo, error) {
+	return p.GPUs, p.err
 }
 
 type partitionProbeHandlers struct {
@@ -42,7 +46,7 @@ func TestReportStatusKeepsPartitionProbesWhileGPUProbeFails(t *testing.T) {
 	h := &partitionProbeHandlers{}
 
 	ctrl := &nopRWC{}
-	c := New(Credentials{NodeUUID: "node-1"}, nil, h, &stalledProber{gpu.FixedProber{VendorName: "nvidia", GPUs: gpus}}, slog.Default())
+	c := New(Credentials{NodeUUID: "node-1"}, nil, h, &inventoryProbe{FixedProber: gpu.FixedProber{VendorName: "nvidia"}, err: fmt.Errorf("nvidia-smi: no answer within 10s: %w", gpu.ErrCLIUnresponsive)}, slog.Default())
 	c.ctrl = ctrl
 	c.reportStatus(context.Background())
 	got := string(ctrl.BytesCopy())
@@ -61,5 +65,49 @@ func TestReportStatusKeepsPartitionProbesWhileGPUProbeFails(t *testing.T) {
 	c.reportStatus(context.Background())
 	if len(h.probed) != 1 || len(h.probed[0]) != 1 || h.cached != 1 || !strings.Contains(string(ctrl.BytesCopy()), `"backend":"fresh"`) {
 		t.Fatalf("recovered probe: PartitionProbes calls=%v cached calls=%d status=%s", h.probed, h.cached, ctrl.BytesCopy())
+	}
+}
+
+func TestReportStatusMarksOnlyInventoryTimeouts(t *testing.T) {
+	for _, tc := range []struct {
+		name, vendor string
+		err          error
+		timeout      bool
+	}{
+		{"NVIDIA timeout", "nvidia", fmt.Errorf("inventory: %w", gpu.ErrCLIUnresponsive), true},
+		{"Ascend timeout", "ascend", gpu.ErrCLIUnresponsive, true},
+		{"ordinary error", "ascend", errors.New("timeout mentioned in CLI output"), false},
+		{"cancelled", "nvidia", context.Canceled, false},
+		{"successful inventory", "nvidia", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			card := proto.GPUInfo{Vendor: tc.vendor, PCIeBDF: "0000:1c:00.0"}
+			p := &inventoryProbe{FixedProber: gpu.FixedProber{VendorName: tc.vendor, GPUs: []proto.GPUInfo{card}}, err: tc.err}
+			ctrl := &nopRWC{}
+			c := New(Credentials{NodeUUID: "node-1"}, nil, &inboundHandlers{}, p, slog.Default())
+			c.ctrl = ctrl
+			c.reportStatus(context.Background())
+			var env proto.Envelope
+			if err := json.Unmarshal(ctrl.BytesCopy(), &env); err != nil {
+				t.Fatal(err)
+			}
+			var wire struct {
+				OK       *bool `json:"gpu_probe_ok"`
+				TimedOut *bool `json:"gpu_probe_timed_out"`
+			}
+			if err := json.Unmarshal(env.D, &wire); err != nil {
+				t.Fatal(err)
+			}
+			if wire.OK == nil || *wire.OK != (tc.err == nil) {
+				t.Fatal("incorrect inventory success flag")
+			}
+			if tc.timeout {
+				if wire.TimedOut == nil || !*wire.TimedOut {
+					t.Fatal("inventory timeout missing from status")
+				}
+			} else if wire.TimedOut != nil {
+				t.Fatal("unexpected timeout flag")
+			}
+		})
 	}
 }
