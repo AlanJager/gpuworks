@@ -125,7 +125,7 @@ test("a reply that is an SVG image can be previewed, and a reply cut off at its 
   await waitFor(() => assert.equal(screen.queryAllByRole("button", { name: preview.open }).length, 1));
   assert.equal(screen.queryByText(pane.truncated), null);
   await user.click(screen.getByRole("button", { name: preview.open }));
-  await waitFor(() => assert.ok(screen.getByRole("dialog", { name: preview.title }).querySelector("iframe")));
+  await waitFor(() => assert.ok(screen.getByRole("dialog", { name: preview.titleSvg }).querySelector("iframe")));
 
   await sendPrompt(user, "draw more");
   cut.push("<svg><path d=\"M0 0");
