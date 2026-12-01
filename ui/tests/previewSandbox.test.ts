@@ -6,7 +6,7 @@ const parserWindow = new JSDOM("").window;
 Object.defineProperty(globalThis, "DOMParser", { value: parserWindow.DOMParser, configurable: true });
 
 const {
-  blockedTarget, buildPreviewDocument, linkToOpen, looksLikeHTMLDocument, parsePreviewMessage,
+  blockedTarget, buildPreviewDocument, linkToOpen, documentPreviewLanguage, parsePreviewMessage,
   PREVIEW_MESSAGE_SOURCE, RESTRICTED_CSP,
 } = await import("../src/pages/playground/previewSandbox.ts");
 
@@ -177,10 +177,17 @@ test("links open only over http(s); blocked targets are named by host", () => {
   assert.equal(blockedTarget("inline"), "inline");
 });
 
-test("a reply that is itself an HTML document is recognized", () => {
-  assert.equal(looksLikeHTMLDocument("<!DOCTYPE html>\n<html><body>x</body></html>"), true);
-  assert.equal(looksLikeHTMLDocument("  \n<html lang=\"en\"><body>x</body></html>"), true);
-  assert.equal(looksLikeHTMLDocument("<html>"), true);
-  assert.equal(looksLikeHTMLDocument("Here is a page:\n```html\n<html></html>\n```"), false);
-  assert.equal(looksLikeHTMLDocument("<htmlx>"), false);
+test("a reply that is itself an HTML document or an SVG image is recognized", () => {
+  assert.equal(documentPreviewLanguage("<!DOCTYPE html>\n<html><body>x</body></html>"), "html");
+  assert.equal(documentPreviewLanguage("  \n<html lang=\"en\"><body>x</body></html>"), "html");
+  assert.equal(documentPreviewLanguage("<html>"), "html");
+  assert.equal(documentPreviewLanguage("Here is a page:\n```html\n<html></html>\n```"), undefined);
+  assert.equal(documentPreviewLanguage("<htmlx>"), undefined);
+  // A reply that is an SVG image previews as one, with or without an XML
+  // declaration and doctype in front (image-to-SVG models answer this way).
+  assert.equal(documentPreviewLanguage("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><rect width=\"8\" height=\"8\"/></svg>"), "svg");
+  assert.equal(documentPreviewLanguage("\n<svg>"), "svg");
+  assert.equal(documentPreviewLanguage("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x.dtd\">\n<svg width=\"1\">"), "svg");
+  assert.equal(documentPreviewLanguage("<svgx>"), undefined);
+  assert.equal(documentPreviewLanguage("The SVG is <svg></svg>"), undefined);
 });

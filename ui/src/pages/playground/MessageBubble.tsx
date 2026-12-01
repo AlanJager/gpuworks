@@ -1,3 +1,4 @@
+import { Notice } from "../../ui-kit/Notice";
 import { safeErrorText } from "./errors";
 import { Alert, Collapse, Space, Spin, Tag, Tooltip, Typography } from "antd";
 import { memo } from "react";
@@ -7,7 +8,7 @@ import MarkdownContent from "../../components/MarkdownContent";
 import { ABORTED_ERROR } from "./conversations/streams";
 import { STREAM_INTERRUPTED_ERROR } from "./api";
 import { PreviewAction } from "./HtmlPreview";
-import { looksLikeHTMLDocument, PREVIEW_LANGUAGES } from "./previewSandbox";
+import { documentPreviewLanguage, PREVIEW_LANGUAGES } from "./previewSandbox";
 import type { ChatMessage } from "./types";
 import { assistantText } from "./assistantText";
 
@@ -28,13 +29,14 @@ const MessageBubble = memo(function MessageBubble({ message: item }: { message: 
   const cacheHit = typeof cachedTokens === "number"
     ? promptTokens ? `${cachedTokens.toLocaleString()} (${Math.round((cachedTokens / promptTokens) * 100)}%)` : cachedTokens.toLocaleString()
     : undefined;
+  const documentLanguage = item.role === "assistant" ? documentPreviewLanguage(content) : undefined;
   return (
     <article className={`playground-message is-${item.role}`}>
       {item.role === "assistant" && (
         <div className="playground-message-meta">
           <Typography.Text strong>{item.model || t("pane.model")}</Typography.Text>
           <Space size={2}>
-            {looksLikeHTMLDocument(content) && <PreviewAction previewKey={`${item.id}:document`} language="html" code={content} complete={!item.streaming} />}
+            {documentLanguage && <PreviewAction previewKey={`${item.id}:document`} language={documentLanguage} code={content} complete={!item.streaming} />}
             {item.streaming ? <Spin size="small" /> : content && <CopyButton size="small" label={t("pane.copyReply")} text={content} />}
           </Space>
         </div>
@@ -50,6 +52,7 @@ const MessageBubble = memo(function MessageBubble({ message: item }: { message: 
         />
       ) : item.streaming ? <span className="playground-stream-cursor" /> : null}
       {item.interrupted && <Alert type="info" showIcon message={t("pane.interrupted")} />}
+      {item.truncated && <Notice tone="warning" title={t("pane.truncated")} />}
       {item.error && <Alert type={item.error === ABORTED_ERROR ? "info" : "error"} showIcon message={errorText} />}
       {metrics && (
         <div className="playground-metrics">

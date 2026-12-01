@@ -1,6 +1,7 @@
 package inferenceapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -348,5 +349,71 @@ func TestDecisionExampleIsACompleteSystemOneRequest(t *testing.T) {
 	}
 	if !strings.Contains(example.Curl, "/v1/systemone") || !strings.Contains(example.Curl, `"questions"`) {
 		t.Fatalf("curl = %s", example.Curl)
+	}
+}
+
+// A chat operation's example_input names the first user message's text, and
+// its usage example carries that text and the operation's request_defaults:
+// the example is a request that works for a model needing a fixed prompt and
+// sampling (Unlimited-SVG's "<image> SVG:" at temperature 0).
+func TestChatExampleCarriesTheExampleMessageAndRequestDefaults(t *testing.T) {
+	contract, err := NormalizeContract(Contract{Operations: []Operation{{
+		Type: OperationChat, Mode: "stream",
+		ExampleInput:    map[string]string{"message": "<image> SVG:"},
+		RequestDefaults: map[string]any{"temperature": 0, "max_tokens": 30000, "repetition_penalty": 1},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	example, err := BuildExample(contract.Operations[0], "svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"max_tokens":30000,"messages":[{"content":"<image> SVG:","role":"user"}],"model":"svg","repetition_penalty":1,"stream":true,"temperature":0}`
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, example.Request.Body); err != nil || compact.String() != want {
+		t.Fatalf("example body = %s, want %s", example.Request.Body, want)
+	}
+	// Without a declared message the example keeps the generic one.
+	plain, err := BuildExample(Operation{Type: OperationChat, Mode: "sync"}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact.Reset()
+	_ = json.Compact(&compact, plain.Request.Body)
+	if compact.String() != `{"messages":[{"content":"Hello","role":"user"}],"model":"m","stream":false}` {
+		t.Fatalf("plain example body = %s", plain.Request.Body)
+	}
+	for name, op := range map[string]Operation{
+		"prompt on chat":         {Type: OperationChat, ExampleInput: map[string]string{"prompt": "hi"}},
+		"message on completions": {Type: OperationCompletions, ExampleInput: map[string]string{"message": "hi"}},
+		"empty message":          {Type: OperationChat, ExampleInput: map[string]string{"message": "  "}},
+	} {
+		if _, err := NormalizeContract(Contract{Operations: []Operation{op}}); err == nil || !strings.Contains(err.Error(), "example_input") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+// Embedding and rerank examples carry request_defaults like every other
+// composed example.
+func TestVectorExamplesCarryRequestDefaults(t *testing.T) {
+	for _, op := range []Operation{
+		{Type: OperationEmbeddings, RequestDefaults: map[string]any{"dimensions": 256}},
+		{Type: OperationRerank, RequestDefaults: map[string]any{"top_n": 1}},
+	} {
+		example, err := BuildExample(op, "m")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(example.Request.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range op.RequestDefaults {
+			if body[key] != float64(value.(int)) {
+				t.Errorf("%s example body = %s, want %s", op.Type, example.Request.Body, key)
+			}
+		}
 	}
 }

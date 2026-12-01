@@ -1,3 +1,4 @@
+import { useExampleInput } from "./exampleInput";
 import UnsupportedModel from "./UnsupportedModel";
 import RequestDrawer from "./RequestDrawer";
 import { composeRequest } from "./compose";
@@ -24,7 +25,7 @@ export default function VectorPage({ catalog }: { catalog: PlaygroundCatalog }) 
   const modelID = requested || models[0]?.id || "";
   const model = models.find((item) => item.id === modelID);
   const operation = operationOf(model, operationType);
-  const [input, setInput] = useState("GPU inference");
+  const [input, setInput] = useExampleInput(operation?.example_input?.[kind === "embedding" ? "input" : "query"], "GPU inference");
   const [documents, setDocuments] = useState("GPU inference runs on accelerators.\nThis document is unrelated.");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<unknown>();

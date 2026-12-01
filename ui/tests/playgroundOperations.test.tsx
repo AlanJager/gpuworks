@@ -870,3 +870,29 @@ test("Decision page sends uploaded images as data URLs only to a model that take
   assert.equal(bodies[1].model, "text-decision-model");
   assert.equal("images" in bodies[1], false);
 });
+
+test("Every operation page starts from the text its model declares and the generic text otherwise", async () => {
+  globalThis.fetch = (async () => jsonResponse({})) as typeof fetch;
+  const declared: PlaygroundCatalog = { ...catalog, models: [
+    model("vector-model", [
+      { ...operation("openai.embeddings", "/v1/embeddings", "vector", "json"), example_input: { input: "query: GPU" } },
+      { ...operation("openai.rerank", "/v1/rerank", "rerank", "json"), example_input: { query: "Which GPU?" } },
+    ]),
+    model("image-model", [{ ...operation("openai.image.generate", "/v1/images/generations", "image", "image"), example_input: { prompt: "A cat, line art" } }]),
+    model("video-model", [{ ...operation("openai.video.generate", "/v1/videos", "video", "video", "async"), async: asyncVideo, example_input: { prompt: "A wave, slow motion" } }]),
+    model("audio-model", [{ ...operation("openai.audio.speech", "/v1/audio/speech", "audio", "audio"), example_input: { input: "Speaker 1: hi" } }]),
+  ] };
+  for (const [page, path, text] of [
+    [<VectorPage catalog={declared} />, "/playground/vector", "query: GPU"],
+    [<VectorPage catalog={declared} />, "/playground/vector?operation=openai.rerank", "Which GPU?"],
+    [<ImagePage catalog={declared} />, "/playground/image", "A cat, line art"],
+    [<VideoPage catalog={declared} />, "/playground/video", "A wave, slow motion"],
+    [<AudioPage catalog={declared} />, "/playground/audio?operation=openai.audio.speech", "Speaker 1: hi"],
+    [<ImagePage catalog={catalog} />, "/playground/image", "A sunrise over mountains"],
+    [<AudioPage catalog={catalog} />, "/playground/audio?operation=openai.audio.speech", "Hello from GPUWorks"],
+  ] as const) {
+    renderAt(page, path);
+    assert.ok(await screen.findByDisplayValue(text), `${path} starts from ${text}`);
+    cleanup();
+  }
+});
