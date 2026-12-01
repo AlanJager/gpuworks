@@ -1476,6 +1476,30 @@
       }
     },
     {
+      "term_en": "Tenant",
+      "translations": {
+        "zh": "租户"
+      }
+    },
+    {
+      "term_en": "Default Tenant",
+      "translations": {
+        "zh": "默认租户"
+      }
+    },
+    {
+      "term_en": "Tenant-Owned Data",
+      "translations": {
+        "zh": "租户数据"
+      }
+    },
+    {
+      "term_en": "Platform-Owned Data",
+      "translations": {
+        "zh": "平台数据"
+      }
+    },
+    {
       "term_en": "Sign-in Ticket",
       "translations": {
         "zh": "登录票据"
