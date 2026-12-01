@@ -63,6 +63,8 @@ type RecoveryError struct {
 
 // NodeSSHCredential stores only the SSH endpoint in clear text. Authentication
 // material is an AES-GCM ciphertext encrypted with the server master key.
+//
+// Ownership: platform.
 type NodeSSHCredential struct {
 	NodeID      uint   `gorm:"primaryKey"`
 	Host        string `gorm:"size:255"`

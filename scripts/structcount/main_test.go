@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The fixture holds every way of hiding state the line-matching ratchet let
 // through: several names on one line, a lock by pointer, sync.Map, a map type
@@ -46,5 +49,142 @@ func TestCountRefusesWhatItCannotMeasure(t *testing.T) {
 		if _, err := count(tc.dir, tc.typ, tc.measure); err == nil {
 			t.Errorf("count(%q, %q, %q) succeeded", tc.dir, tc.typ, tc.measure)
 		}
+	}
+}
+
+// Every spelling of a global unique key on a text column counts, and only a
+// key that has the tenant_id column is held with the tenant. A line-matching
+// count missed several names on one line, a tenant-named index without the
+// tenant, a text primary key, an embedded struct and a type in another file;
+// it also exempted any field called Hash. Here only the listed Type.Field
+// pairs are exempt.
+func TestUniqueKeysCountEveryGlobalTextKey(t *testing.T) {
+	for _, tc := range []struct {
+		typ, exempt string
+		want        int
+	}{
+		// A B C D E F G H
+		{"Spellings", "", 8},
+		// Both Misnamed (Name has the tenant; Both counts once)
+		{"Scoping", "", 2},
+		// Email Phone Left Right Login Hash Token Nickname (Counter is an id)
+		{"Shapes", "", 8},
+		{"Shapes", "Shapes.Token", 7},
+		// Slug Raw
+		{"Elsewhere", "", 2},
+		{"Spellings,Scoping,Shapes,Elsewhere", "Shapes.Token", 19},
+		// ByHandle ByAlias ByNull OldPrimary UniqueOne TypeUnique ByPointer
+		// Extra.Nick Pointed.Tag
+		{"More", "", 9},
+		// ID is the implicit primary key, and text
+		{"ImplicitID", "", 1},
+		// Code has the tenant through column:tenant_id; Other does not, the
+		// TenantID beside it is ignored by GORM
+		{"TenantColumn", "", 1},
+		// name, code, ref, slug, legacy_code and serial, each through one
+		// form of DDL: lower case, across lines, quotes escaped in a Go
+		// string, a table UNIQUE and a column UNIQUE in a rebuild's
+		// temporary table (legacy_code only the DDL has, typed by its SQL
+		// type), and a table-level primary key; not the index with
+		// tenant_id, the integer keys, or other tables
+		{"Ledger", "", 6},
+		// Migration and Unknown; Gone and GoneAll are not columns
+		{"Ignore", "", 2},
+		// Code is the primary key through type:
+		{"TypePrimary", "", 1},
+		// owner_handle and buyer_handle: prefixed, and embedded twice
+		{"Prefixed", "", 2},
+		// both indexes merge with the tenant
+		{"Merged", "", 0},
+		// nick (tag and DDL, once), mail, phone; not role_id
+		{"Units", "", 3},
+		// concatenated and schema-qualified DDL
+		{"Joined", "", 2},
+		// Email through the unique index its unnamed index merges with
+		{"UnnamedMerge", "", 1},
+		// Nick's unnamed unique index merges with the tenant's index
+		{"UnnamedTenant", "", 0},
+		// a TableName that returns a + of a constant and a literal
+		{"Gadget", "", 1},
+		// another type's unreadable TableName does not stop this one
+		{"Spellings", "", 8},
+		// Name, once, though Loop embeds itself
+		{"Loop", "", 1},
+		// code, through DDL on a table named by a constant of a constant
+		{"Chain", "", 1},
+		// Twin.Name, TwinView.Name and Alias; twinFrozen is not measured
+		{"Twin,TwinView", "", 3},
+	} {
+		got, err := countWith("testdata/accounts", tc.typ, "uniquekeys", splitSet(tc.exempt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("uniquekeys(%s, exempt %q) = %d, want %d", tc.typ, tc.exempt, got, tc.want)
+		}
+	}
+	// What it cannot read it refuses: a missing type, a type that is not a
+	// struct, an embedded struct of another package or an embedded name that
+	// is no type of the package, a unique key on a column it cannot classify,
+	// a DDL key on a column neither the type nor the DDL types, another
+	// exported type on a measured table, and an exemption that names no
+	// column.
+	for _, tc := range []struct{ typ, exempt string }{
+		{"Builtin", ""},
+		{"Phantom", ""},
+		{"Twin", ""},
+		{"Missing", ""},
+		{"notAStruct", ""},
+		{"Spellings,Missing", ""},
+		{"Foreign", ""},
+		{"Opaque", ""},
+		{"Shapes", "Shapes.Tokn"},
+		// an exemption for a column that no unique key holds is stale
+		{"Spellings", "Spellings.NotUnique"},
+	} {
+		if _, err := countWith("testdata/accounts", tc.typ, "uniquekeys", splitSet(tc.exempt)); err == nil {
+			t.Errorf("uniquekeys(%s, exempt %q) succeeded", tc.typ, tc.exempt)
+		}
+	}
+	if _, err := count("testdata/badtable", "Account", "uniquekeys"); err == nil {
+		t.Error("uniquekeys succeeded with a TableName that is not a constant")
+	}
+	if _, err := count("testdata/accounts", "Widget", "uniquekeys"); err == nil {
+		t.Error("uniquekeys succeeded for a measured type whose TableName is not a constant")
+	}
+}
+
+// The ownership measure counts every entity type whose `// Ownership:` line
+// is missing or disagrees with the lists, every entity in neither list, and
+// every listed name that is no entity; types without a GORM tag and
+// unexported types are not entities.
+func TestOwnershipCountsMissingWrongAndUnlistedEntities(t *testing.T) {
+	set := func(names ...string) map[string]bool {
+		out := map[string]bool{}
+		for _, n := range names {
+			out[n] = true
+		}
+		return out
+	}
+	var found []string
+	n, err := ownership("testdata/ownership",
+		set("Account", "Session", "Token", "Gone"),
+		set("Node", "Grouped"),
+		func(line string) { found = append(found, line) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"Gone: listed, but no such entity type in testdata/ownership",
+		"Orphan: in neither list of ADR 0094 decision 9",
+		"Session: says platform, the list says tenant",
+		"Token: no `// Ownership: tenant.` line",
+	}
+	if n != len(want) || strings.Join(found, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("ownership = %d\n%s\nwant %d\n%s", n, strings.Join(found, "\n"), len(want), strings.Join(want, "\n"))
+	}
+	// Listed in both is an error of the lists themselves.
+	if n, err := ownership("testdata/ownership", set("Account", "Session", "Token", "Orphan", "Node"), set("Node", "Grouped"), func(string) {}); err != nil || n != 3 {
+		t.Fatalf("with Node in both lists = %d (%v), want 3 (Node in both, Session wrong, Token missing)", n, err)
 	}
 }

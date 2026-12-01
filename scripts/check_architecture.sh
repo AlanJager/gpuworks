@@ -186,6 +186,18 @@ controller_struct_count() {
 }
 
 # --- measurements ----------------------------------------------------------
+
+# The closed lists of ADR 0094 decision 9: which core entity types are tenant
+# data (decided, and those classified in step 2, treated as tenant data until
+# then) and which are platform data, per package (store, store/zstack/cloud,
+# store/pstate). store_entities_without_ownership compares
+# each entity's `// Ownership:` line with them. A new entity type goes into a
+# list here, into the ADR, and gets its comment, in the same change.
+ownership_tenant="User,UserIdentity,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,SignInTicket,Deployment,DeploymentNodeRequirement,DeletedDeployment,Instance,InstanceEvent,InstanceModelFile,LifecycleSchedule,Model,ModelFile,InferenceModel,InferenceSpecRow,Image,ImageNode,ImageSeries,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,Batch,BatchFile,BatchMetadata,BenchmarkRun,BenchmarkPoint,UsageHourly,UsageDaily,UsageRolledDay,UsageRollupState,NoticeRead,ClientRequestClaim,TerminalSession"
+ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,NamespaceMigration,Profile"
+ownership_cloud="CloudHost,CloudResourceLease"
+ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,NoticeParam,Down,Override,Clock,Marker"
+
 measure() {
   key="$1"
   case "$key" in
@@ -290,6 +302,41 @@ measure() {
   store_db_accessor_callers)
     grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' 2>/dev/null \
       | grep -v '_test\.go' | grep -v '^internal/server/store/' | grep -c . || true
+    ;;
+  store_entities_without_ownership)
+    # Exported GORM entity types of store, store/zstack/cloud and store/pstate
+    # whose doc comment lacks its `// Ownership:` line or disagrees with ADR
+    # 0094 decision 9's closed lists (above). Intent:
+    # scripts/arch-constraints.md.
+    a=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure ownership \
+      -tenant "$ownership_tenant" -platform "$ownership_platform" 2>/dev/null) || a=NOTFOUND
+    b=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/zstack/cloud -measure ownership \
+      -platform "$ownership_cloud" 2>/dev/null) || b=NOTFOUND
+    c=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -measure ownership \
+      -platform "$ownership_pstate" 2>/dev/null) || c=NOTFOUND
+    if [ "$a" = NOTFOUND ] || [ "$b" = NOTFOUND ] || [ "$c" = NOTFOUND ]; then echo NOTFOUND; else echo $((a + b + c)); fi
+    ;;
+  store_global_unique_account_keys)
+    # Text columns of the account entities that a unique key holds without
+    # the tenant, from their GORM tags and from raw DDL on their tables, read
+    # from the syntax tree (ADR 0094 decision 9.2). When it refuses input it
+    # cannot read, its reason goes to stderr and REFUSED fails the check.
+    # Intent: scripts/arch-constraints.md.
+    # The tool is built first, so a build failure (BROKEN) is told apart from
+    # a refusal; stdout carries only the number, and stderr is shown only
+    # when either fails.
+    uk_dir=$(mktemp -d)
+    if ! CGO_ENABLED=0 go build -o "$uk_dir/structcount" ./scripts/structcount 2>"$uk_dir/err"; then
+      sed 's/^/    /' "$uk_dir/err" >&2
+      echo BROKEN
+    elif ! "$uk_dir/structcount" -dir internal/server/store \
+      -type User,UserIdentity,SignInTicket,APIKey,APIKeyDeployment,ManagementSession,PlatformToken \
+      -measure uniquekeys \
+      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash 2>"$uk_dir/err"; then
+      sed 's/^/    /' "$uk_dir/err" >&2
+      echo REFUSED
+    fi
+    rm -rf "$uk_dir"
     ;;
   controller_struct_fields)
     # One per field line (a, b int is one), embedded fields included.
@@ -640,6 +687,16 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
   if [ "$measured" = "NOTFOUND" ]; then
     echo "  FAIL: $key: the declaration it measures was not found; move the measurement with it" >&2
+    failures=$((failures + 1))
+    continue
+  fi
+  if [ "$measured" = "BROKEN" ]; then
+    echo "  FAIL: $key: the measuring tool did not build (errors above)" >&2
+    failures=$((failures + 1))
+    continue
+  fi
+  if [ "$measured" = "REFUSED" ]; then
+    echo "  FAIL: $key: the measurement refused input it cannot read (reason above); fix the code it names" >&2
     failures=$((failures + 1))
     continue
   fi

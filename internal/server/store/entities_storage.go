@@ -4,6 +4,8 @@ import "time"
 
 // Storage is where model files live. Its type decides where the authoritative
 // copy is and how a node gets a readable path to it (see proto.Storage*).
+//
+// Ownership: platform.
 type Storage struct {
 	ID   uint   `gorm:"primaryKey"`
 	Name string `gorm:"size:128;uniqueIndex"`
@@ -36,6 +38,8 @@ type Storage struct {
 
 // StorageNode applies a storage to a node or to every node carrying a label,
 // and carries a node's overrides. OverrideOnly rows never grant membership.
+//
+// Ownership: platform.
 type StorageNode struct {
 	ID         uint   `gorm:"primaryKey"`
 	StorageID  uint   `gorm:"index:idx_storage_node,priority:1"`
@@ -57,6 +61,8 @@ type StorageNode struct {
 
 // StorageNodeState is a node's latest report for one storage. It is written
 // only when a reported value changes.
+//
+// Ownership: platform.
 type StorageNodeState struct {
 	ID        uint   `gorm:"primaryKey"`
 	StorageID uint   `gorm:"index:idx_storage_node_state,unique,priority:1"`

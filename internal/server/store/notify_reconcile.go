@@ -11,6 +11,7 @@ import (
 
 var ErrNotifyConflict = errors.New("notification request conflicts with a committed resource")
 
+// Ownership: platform.
 type CommittedNotification struct {
 	RequestKey string `gorm:"primaryKey;size:128"`
 	ResourceID string `gorm:"size:64;not null;uniqueIndex:idx_notify_topic_resource,priority:2"`

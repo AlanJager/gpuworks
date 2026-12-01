@@ -6,6 +6,8 @@ import (
 )
 
 // Deployment is the desired state of a served model (user-facing config).
+//
+// Ownership: tenant.
 type Deployment struct {
 	ID                       uint   `gorm:"primaryKey"`
 	Name                     string `gorm:"size:128;index"`
@@ -133,6 +135,8 @@ func (d *Deployment) NodeIDList() []uint {
 }
 
 // Instance is one running replica (runtime state).
+//
+// Ownership: tenant.
 type Instance struct {
 	ID           uint   `gorm:"primaryKey"`
 	UUID         string `gorm:"uniqueIndex;size:64"`
@@ -240,6 +244,8 @@ type Instance struct {
 // carries its own identity: InstanceUUID is what the API addresses instances by,
 // and DeploymentID is what groups an instance's history plus any scheduling
 // entries that were recorded before an instance existed at all.
+//
+// Ownership: tenant.
 type InstanceEvent struct {
 	ID           uint      `gorm:"primaryKey"`
 	InstanceID   uint      `gorm:"index"` // 0 when the event predates any instance (e.g. scheduling)
