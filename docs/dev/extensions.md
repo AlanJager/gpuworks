@@ -139,6 +139,7 @@ type Service interface{ Run(ctx context.Context) error }
 - `NodeFleetWork(ctx)`：`NodeFleet` 的事实再加每个节点的活动实例数 `ActiveInstances`（`store.NodeWork`，按 id 排序）。活动实例就是占着节点的卡的实例（`proto.InstanceClaimsCards`，调度账本按同一条规则计卡）：除 `stopped` 与 `failed` 外的所有状态都算，包括正在起来的（`pending`、`pulling`、`starting`、`optimizing`）、`running`（休眠中的实例保持原来的状态，通常是 `running`，休眠只记在它的级别 `SleepLevel` 上）以及正在离开的（`draining`、`pending-removal`、`removing`），因为在 agent 确认引擎退出之前它可能还占着卡；`failed` 只有休眠或唤醒指令失败（阶段为 `sleep`）时算，此时引擎可能仍占着卡。没有放到节点上的实例不计入任何节点。它是读池上的一次查询：按主键顺序读节点，每个节点用 `idx_instances_node_id` 数自己的实例，没有排序、没有临时 B 树、不扫描实例表（`TestNodeWorkQueryPlans`，1000 个节点、3000 个实例）。和 `NodeFleet` 一样只用于启动时与合并后的重算，不在钩子里调用。
 - 这个数不在 `NodeHoldFacts` 里：`NodeHoldFacts` 是每次状态上报在写事务里从节点行构造、交给 `Hold` 的，带上它就要在每次上报里多一次查询。`Hold` 因此看不到它；保持者在重建快照时读 `NodeFleetWork`，把结论放进快照，`Hold` 仍只查快照。
 - `NodeWorkChanged`：第一次调用 `NodeFleetWork` 时 server 记下哪些节点有活动实例，此后在实例变化之后（总线 `instance` 主题的代数，进度上报不推动它）至多每 2 秒（`store.NodeWorkFloor`）重读一次这个集合，一个节点从没有活动实例变为有、或从有变为没有时在 `store.NodeFleetTopic` 上发一个 `NodeWorkChanged`；同一个节点多一个或少一个实例而仍非零时不发，两次重读之间从没有变为有、又变回没有的节点也不发：保持者按哪些节点现在运行着工作行事，而这个节点的状态与上次读到的相同。重读是一次查询：按主键读节点，每个节点用同一个索引找第一个活动实例。没有实例事件的写（另一个进程的写）至迟一分钟（`store.NodeWorkMaxAge`）后被读到。读失败时记日志，从 2 秒起加倍退避重试，不丢掉上次读到的集合，所以漏掉的变化由下一次成功的读发出。没有模块调用 `NodeFleetWork` 的 server 不做这些读。所以先订阅主题、再第一次读，收到任何事件就合并后重读 `NodeFleetWork`，与其他事件一样处理。
+- 恢复可以让零变回非零。被保持节点上一个副本的实例失败或丢失后，它不再占卡，不算活动实例，这台节点可能读成 0 并收到 `NodeWorkChanged`；控制器随后在这台节点上原地恢复这个副本（保持不挡原地恢复，见[钩子与调用线程](#钩子与调用线程)），节点又有了活动实例，再收到一个 `NodeWorkChanged`，其间节点一直被保持，不经过新调度。哪些失败还会被原地恢复，由控制器每次调和时按部署的单元、重试预算和此后的启动推算，不是实例行上的事实，所以不计入 `ActiveInstances`。按容量保持的保持者因此不能把读成 0 的被保持节点当作已经腾空、把它那一份容量让给别处：只要还保持着它，原来在它上面运行的副本就可能回来。契约测试 `TestAHeldNodeGetsItsWorkBackByRecoveryInPlace` 钉住这一行为。
 
 ## 按卡的保持者
 
@@ -215,7 +216,7 @@ type Service interface{ Run(ctx context.Context) error }
 | `BannerSource.Banners` | 每次控制台清单请求 | 每请求 |
 | `Service.Run` | 后台循环 | 常驻 |
 
-插入守卫拒绝时，API 以 403 返回守卫的码；租机与 provider 安装路径会先做一次不占写锁的预检查，不会先租机再拒绝。保持者保持的节点停止调度、从不驱逐，运维不能恢复调度（409，带保持者的码），但仍可停止调度或驱逐；按卡的保持者保持的卡同样不接新工作、从不驱逐，运维不能把它设为可调度（409，带保持者的码），但仍可停用它。
+插入守卫拒绝时，API 以 403 返回守卫的码；租机与 provider 安装路径会先做一次不占写锁的预检查，不会先租机再拒绝。保持者保持的节点停止调度、从不驱逐，运维不能恢复调度（409，带保持者的码），但仍可停止调度或驱逐。保持不挡已有副本的原地恢复（`store.Node.RecoversReplicas`）：节点上已有副本的实例失败或丢失后，在同一台节点上重新创建，用的卡不多于它原来的（原来的卡空闲时就用原来的），节点失联重调度撤回、写回原节点的单元也在原节点上启动，但只在这个单元仍按撤回时的样子启动时算恢复：部署停止过又再启动，或这个单元启动所依据的配置被编辑过（它的节点与卡、副本数、启动配置），这个单元的启动就是新调度，被保持的节点拒绝它，部署行上与它启动无关的写入（另一个单元的撤回、休眠指令、路由策略）则不影响；server 重启后，撤回以来部署行的任何写入都结束恢复；新增副本、新部署和要从别的节点放过来的副本仍被拒绝；缩容拿走的副本不再恢复，它失败的尝试随之撤下，之后扩容加回的副本是新调度。运维的停止调度或驱逐同样挡住恢复（[ADR 0070](../adr/0070-extension-tiers-and-edition-boundary.md) 决策 8 的修订，契约测试 `TestAHeldNodeRecoversItsReplicasInPlace` 与 `TestAHeldNodeGetsItsWorkBackByRecoveryInPlace`）。按卡的保持者保持的卡同样不接新工作、从不驱逐，运维不能把它设为可调度（409，带保持者的码），但仍可停用它。
 
 ## 纯函数规则
 

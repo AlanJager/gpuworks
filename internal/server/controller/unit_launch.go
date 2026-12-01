@@ -84,7 +84,7 @@ type rankLaunch struct {
 // whose follower has nowhere to go, no failed attempt against the retry budget
 // - and records why, so the replica waits for room. It reports whether the
 // generation was written.
-func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeployment, model *store.Model, slot planning.UnitSlot, nodes []*store.Node, attempt int) (bool, error) {
+func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeployment, model *store.Model, slot planning.UnitSlot, nodes []*store.Node, attempt int, rec *replicaRecovery) (bool, error) {
 	if refused := c.refuseSharedNode(deployment.dep, nodes); refused {
 		return false, nil
 	}
@@ -157,7 +157,7 @@ func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeplo
 		if index == 0 {
 			unit = &planning.UnitRecord{Key: slot.Key, Followers: slot.Unit.FollowersKey()}
 		}
-		launch, refusal, yield, err := c.planRank(ctx, dep, node, model, group, rank, unit)
+		launch, refusal, yield, err := c.planRank(ctx, dep, node, model, group, rank, unit, rec)
 		if err != nil {
 			return false, err
 		}
@@ -291,7 +291,7 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 // deployment without writing it. A nil launch means the rank cannot start
 // now: refusal says why, or is nil while the rank's model is still arriving;
 // yield is what a refusal that waits for holders to yield waits for.
-func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *store.Node, model *store.Model, group netplan.Group, rank planning.GroupRank, unit *planning.UnitRecord) (*rankLaunch, *scheduler.Reason, *planning.LaunchYield, error) {
+func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *store.Node, model *store.Model, group netplan.Group, rank planning.GroupRank, unit *planning.UnitRecord, rec *replicaRecovery) (*rankLaunch, *scheduler.Reason, *planning.LaunchYield, error) {
 	files, ready, err := c.ensureDeploymentModelsPresent(ctx, node, dep, model, rank.Rank)
 	if err != nil {
 		return nil, nil, nil, err
@@ -337,7 +337,7 @@ func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *
 		}
 	}
 	req.APIPort, req.MetricsPort = port, metricsPort
-	plan, refusal, err := c.planInstanceLaunch(ctx, dep, node, req, templateLayer)
+	plan, refusal, err := c.planRecovered(ctx, dep, node, req, templateLayer, rec, rank.Rank == 0)
 	if err != nil || refusal != nil {
 		return nil, refusal, plan.YieldWait(refusal), err
 	}
