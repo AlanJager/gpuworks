@@ -102,8 +102,8 @@ test("releases short enough to read are shown whole", () => {
 });
 
 test("a fleet blocked by another upgrade keeps the start button but disabled, with the reason on top", () => {
-  mount(preview({ blocked_by_item: { run_id: 3, node_uuid: "x", name: "busy-node", reason: "unconfirmed" } }));
-  assert.ok(screen.getByText(k.blocked.replace("{{name}}", "busy-node")));
+  mount(preview({ blocked_by_item: { run_id: 3, node_uuid: "x", name: "busy-node", reason: "active_run" } }));
+  assert.ok(screen.getByText(k.activeBlock.replace("{{name}}", "busy-node")));
   assert.equal((screen.getByRole("button", { name: i18n.t("nodes:batchUpgrade.start", { count: 1 }) }) as HTMLButtonElement).disabled, true);
 });
 
