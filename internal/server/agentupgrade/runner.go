@@ -211,7 +211,7 @@ func (s *Service) execute(ctx context.Context, run store.AgentUpgradeRun, item s
 		}
 	} else {
 		deadline := now.Add(s.cfg.TransferTimeout + s.cfg.ConfirmTimeout)
-		claimed, err := s.st.ClaimAgentUpgrade(item.ID, conn.SessionID, now, deadline, s.heldSince())
+		claimed, err := s.st.ClaimAgentUpgrade(item.ID, conn.SessionID, now, deadline, s.serialSlots())
 		if err != nil || !claimed {
 			return err
 		}

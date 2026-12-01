@@ -82,7 +82,7 @@ func (s *Service) planDrain(node *store.Node) (drainSet, error) {
 // already been moved to where it belongs (queued, cancelled) or was never
 // claimed.
 func (s *Service) drain(ctx context.Context, item *store.AgentUpgradeItem, set drainSet) (bool, error) {
-	claimed, err := s.st.ClaimAgentUpgradeDrain(item.ID, s.now(), s.heldSince())
+	claimed, err := s.st.ClaimAgentUpgradeDrain(item.ID, s.now(), s.serialSlots())
 	if err != nil || !claimed {
 		return false, err
 	}

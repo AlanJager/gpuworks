@@ -305,7 +305,7 @@ func TestServerUpgradeUsesAgentUpgradeGate(t *testing.T) {
 			t.Fatalf("no queued item in %+v", items)
 		}
 		now := time.Now().UTC()
-		if claimed, err := r.store.ClaimAgentUpgrade(queued.ID, "old-"+queued.NodeUUID, now, now.Add(17*time.Minute), now.Add(-5*time.Minute)); err != nil || !claimed {
+		if claimed, err := r.store.ClaimAgentUpgrade(queued.ID, "old-"+queued.NodeUUID, now, now.Add(17*time.Minute), store.AgentUpgradeSlots{Limit: 1, RunLimit: 1, HeldSince: now.Add(-5 * time.Minute)}); err != nil || !claimed {
 			t.Fatalf("claim = %v, %v", claimed, err)
 		}
 		// Stopping cancels the node still queued and leaves the one in flight
