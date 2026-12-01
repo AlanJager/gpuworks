@@ -90,25 +90,39 @@ func readJSONBody(w http.ResponseWriter, r *http.Request, rule jsonBody) ([]byte
 // decodeJSONBytes decodes a body readJSONBody read into dest by rule,
 // writing the response and returning false when it is refused.
 func decodeJSONBytes(w http.ResponseWriter, raw []byte, dest any, rule jsonBody) bool {
-	err := decodeJSONValue(raw, dest, !rule.FromAgent)
-	if err == nil {
-		// encoding/json keeps the last of a key stated twice; a strict body
-		// is refused instead (duplicateJSONField). An agent's body is read
-		// leniently, as for unknown keys.
-		if !rule.FromAgent {
-			if field, found := duplicateJSONField(raw, reflect.TypeOf(dest)); found {
-				writeJSONFieldError(w, jsonFieldError{Field: field, Duplicate: true})
-				return false
-			}
-		}
-		return true
-	}
-	if field, ok := jsonFieldErrorOf(raw, dest, err); ok {
+	field, refused, err := decodeJSONBodyBytes(raw, dest, !rule.FromAgent)
+	switch {
+	case refused:
 		writeJSONFieldError(w, field)
 		return false
+	case err != nil:
+		rule.invalid(w, err)
+		return false
 	}
-	rule.invalid(w, err)
-	return false
+	return true
+}
+
+// decodeJSONBodyBytes decodes raw into dest by the request body rules, for a
+// handler that holds the body's bytes itself (a body it also reads another
+// way, as the image import does its YAML form). refused is a key or value
+// refused by its path (field); err is a body that is not one JSON value.
+// strict refuses undeclared and duplicated keys; without it (an agent's
+// body) they are read as encoding/json reads them.
+func decodeJSONBodyBytes(raw []byte, dest any, strict bool) (field jsonFieldError, refused bool, err error) {
+	if err := decodeJSONValue(raw, dest, strict); err != nil {
+		if field, ok := jsonFieldErrorOf(raw, dest, err); ok {
+			return field, true, nil
+		}
+		return jsonFieldError{}, false, err
+	}
+	// encoding/json keeps the last of a key stated twice; a strict body is
+	// refused instead (duplicateJSONField).
+	if strict {
+		if path, found := duplicateJSONField(raw, reflect.TypeOf(dest)); found {
+			return jsonFieldError{Field: path, Duplicate: true}, true, nil
+		}
+	}
+	return jsonFieldError{}, false, nil
 }
 
 func (rule jsonBody) invalid(w http.ResponseWriter, err error) {

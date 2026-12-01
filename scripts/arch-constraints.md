@@ -732,6 +732,26 @@ grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_te
 `CLUSTER_REQUEST_INVALID`）；`server_versions.go` 读升级选择，自带键白名单。目标保持不升；
 新的写接口用 helper。
 
+### api_raw_request_body_reads（初值 15）
+
+意图：补上 `api_handwritten_json_decoders` 的盲区。handler 先用 `io.ReadAll(r.Body)` 之类把请求体读成字节，再用
+`json.Unmarshal` 解码，这样不经过 `json.NewDecoder`，上一项数不到，未知键同样被静默丢掉（GWKS-596 复审 #281：
+镜像导入的 JSON 分支就是这样）。这里数 handler 直接碰 `r.Body` 的行；读成字节后的 JSON 要交给
+`decodeJSONBodyBytes`（`request_body.go`）按请求体规则解码。
+
+```sh
+grep -rnE '\br\.Body\b' internal/server/api --include='*.go' | grep -v '_test\.go' \
+  | grep -v '^internal/server/api/request_body\.go:' | grep -vE 'r\.Body = |r\.Body == nil' | grep -c .
+```
+
+排除：`*_test.go`；`request_body.go`（helper 自身）；给 `r.Body` 套上限的赋值行与判空行（它们后面那一行才是读）。
+剩下的 15 处都不是按字段宽松读 JSON：推理模板目录 3 处（导入、评估是 YAML，官方包是 tar.gz）；升级 2 处
+（选择走自带键白名单的 `readUpgradeSelection`，上传是归档）；插件安装与升级 2 处（包流）；评测 2 处（tokenizer
+原始文件、JSONL 数据集）；`provider.go` 的 `readAll`（`PUT /settings/{key}` 等按 key 原样保存的设置）；扩展路由
+代理 1 处（原样转给插件）；镜像导入 1 处（JSON 走 `decodeJSONBodyBytes`，YAML 走自己的解析）；存储文件上传
+1 处（流）；批量任务拒收后丢弃上传 1 处；集群注册 1 处（同时计入上一项）。目标保持不升；新的写接口用 helper，
+确需自己读字节的，JSON 部分交给 `decodeJSONBodyBytes`。
+
 ### store_domain_imports（初值 9）
 
 意图：store 因替 hub 装配 `DesiredState` 而引入领域包（计划 B5）。目标 0。
