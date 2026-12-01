@@ -212,6 +212,32 @@
     "filtered": "没有匹配搜索或所选标签的计算节点",
     "inBatch": "升级批次正在执行，批次内的节点暂不在此筛选下显示"
   },
+  "serverURLEdit": {
+    "edit": "编辑",
+    "title": "编辑管理节点接入地址",
+    "label": "管理节点接入地址",
+    "hint": "SSH 带外恢复和重装命令用这个地址。",
+    "required": "请填写管理节点接入地址",
+    "save": "保存",
+    "cancel": "取消",
+    "saved": "管理节点接入地址已改为 {{address}}",
+    "saveFailed": "修改管理节点接入地址失败：{{detail}}",
+    "agentDials": "Agent 当前连接 {{address}}",
+    "adopt": "采用",
+    "adoptConfirm": "采用 {{address}}？SSH 恢复会让 agent 连接它。"
+  },
+  "serverDialAddressEdit": {
+    "edit": "编辑",
+    "title": "编辑计算节点接入地址",
+    "label": "计算节点接入地址",
+    "hint": "只填主机时使用 agent 的监听端口 {{port}}；有端口映射时填「主机:端口」。",
+    "hintNoPort": "只填主机时使用 agent 的监听端口；有端口映射时填「主机:端口」。",
+    "required": "请填写计算节点接入地址",
+    "save": "保存",
+    "cancel": "取消",
+    "saved": "计算节点接入地址已改为 {{address}}",
+    "saveFailed": "修改计算节点接入地址失败：{{detail}}"
+  },
   "connection": {
     "serverDial": "Server 发起连接",
     "serverDialAddress": "Server 发起连接 · {{address}}",

@@ -212,6 +212,32 @@
     "filtered": "No nodes match the search or the selected labels",
     "inBatch": "An upgrade batch is running; its nodes are not listed under this filter"
   },
+  "serverURLEdit": {
+    "edit": "Edit",
+    "title": "Edit management node address",
+    "label": "Management node address",
+    "hint": "SSH recovery and reinstall commands use this address.",
+    "required": "Enter the management node address",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Management node address changed to {{address}}",
+    "saveFailed": "Could not change the management node address: {{detail}}",
+    "agentDials": "The agent connects to {{address}}",
+    "adopt": "Adopt",
+    "adoptConfirm": "Adopt {{address}}? SSH recovery will point the agent at it."
+  },
+  "serverDialAddressEdit": {
+    "edit": "Edit",
+    "title": "Edit compute node address",
+    "label": "Compute node address",
+    "hint": "A bare host uses the agent's listen port {{port}}; enter “host:port” behind a port mapping.",
+    "hintNoPort": "A bare host uses the agent's listen port; enter “host:port” behind a port mapping.",
+    "required": "Enter the compute node address",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Compute node address changed to {{address}}",
+    "saveFailed": "Could not change the compute node address: {{detail}}"
+  },
   "connection": {
     "serverDial": "Server-initiated connection",
     "serverDialAddress": "Server-initiated connection · {{address}}",

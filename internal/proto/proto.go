@@ -263,6 +263,9 @@ type Hello struct {
 	// HostSystemUUID is the host's firmware system UUID, normalized with
 	// NormalizeHostSystemUUID (see host_system_uuid.go for when it is empty).
 	HostSystemUUID string `json:"host_system_uuid,omitempty"`
+	// ServerURL is the control-plane address this connection dialed,
+	// normalized with NormalizeServerURL (see server_url.go).
+	ServerURL string `json:"server_url,omitempty"`
 	// ManagedDirGroups are the managed directory groups on the node
 	// (ManagedDirGroupKey), so the server can name the ones whose deployment
 	// is gone in its replay (DesiredState.ReleasedDirGroups).

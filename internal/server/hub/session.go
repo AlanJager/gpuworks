@@ -82,6 +82,12 @@ type Session struct {
 	// instanceID and hostname are the agent process's, from its hello;
 	// written before register publishes the session (duplicate_agents.go).
 	instanceID, hostname string
+	// dialedServerURL is the server address the agent reported dialing for
+	// this connection (proto.Hello.ServerURL, normalized), written with
+	// instanceID. It is shown to an operator who may adopt it as the node's
+	// server_url; it is never stored on its own, since anyone holding the
+	// node's token could report any address.
+	dialedServerURL string
 	// runtimeProxy is the container runtime daemon's proxy as the agent last
 	// reported it (proto.NodeStatus.RuntimeProxy). It is not stored: the next
 	// report after a server restart brings it back.
@@ -272,6 +278,9 @@ func (s *Session) handshake() error {
 		s.instanceID = id
 	}
 	s.hostname = hello.Hostname
+	if hello.ConnectMode != "server_dial" {
+		s.dialedServerURL = proto.NormalizeServerURL(hello.ServerURL)
+	}
 	s.hub.register(s)
 	if err := s.send(proto.TRegistered, 0, proto.Registered{NodeUUID: n.UUID, NodeToken: registeredToken, Proto: negotiated, SessionID: s.sessionID}); err != nil {
 		return err

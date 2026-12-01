@@ -6,6 +6,14 @@ type nodeSyncCallbacks struct {
 	request func(string)
 	network func(string)
 	kube    func(uint)
+	redial  func(string)
+}
+
+func (c nodeSyncCallbacks) ResetServerDialBackoff(uuid string) {
+	if c.redial == nil {
+		panic("unexpected server_dial redial")
+	}
+	c.redial(uuid)
 }
 
 func (c nodeSyncCallbacks) RequestSync(uuid string) {

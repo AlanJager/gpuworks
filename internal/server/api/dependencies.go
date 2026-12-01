@@ -284,6 +284,9 @@ type NodeRuntimeHooks interface {
 	UCXNetlinkHang(uuid string) *proto.UCXNetlinkHang
 	RuntimeProxy(uuid string) *proto.RuntimeProxyStatus
 	RestartRuntime(ctx context.Context, uuid string) (*proto.RuntimeProxyStatus, error)
+	// DialedServerURL is the server address the node's agent reported dialing
+	// for its live connection, "" when unknown; live, never stored.
+	DialedServerURL(uuid string) string
 }
 type apiHandlers struct {
 	sessionPolicy        auth.SessionPolicy

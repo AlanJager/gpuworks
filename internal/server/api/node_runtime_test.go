@@ -27,6 +27,14 @@ type fakeNodeRuntime struct {
 	// afterRestart is what the daemon reports once restarted, per node.
 	afterRestart map[string]*proto.RuntimeProxyStatus
 	failWith     error
+	// dialed is the server address each connected agent reported dialing.
+	dialed map[string]string
+}
+
+func (f *fakeNodeRuntime) DialedServerURL(uuid string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dialed[uuid]
 }
 
 func (f *fakeNodeRuntime) NVIDIAIsolation(uuid string) *proto.NVIDIAIsolation {

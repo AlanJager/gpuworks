@@ -208,6 +208,12 @@ Linux 上以非 root 用户运行 agent 时，使用 runveil 需要该用户能�
 
 不能出公网的节点装好 agent 后，仍然不能从公网下载镜像和模型，导入办法见[离线环境部署：节点不能出公网](deploy-offline.md#节点不能出公网)。
 
+## 更换接入地址
+
+**server 地址变了（Agent 发起连接）。** agent 连接的地址记在各节点的 `<state>/gpuworks-agent.conf`（`SERVER=`）里。在节点上用新地址重新执行安装命令，或用 [`gpuworks-agent configure`](../reference/cli.md#gpuworks-agent-configure) 重写配置后重启 agent。平台另记一份**管理节点接入地址**（节点详情「网络」），SSH 带外恢复和重装命令用它，它不随 agent 自动变化：agent 用新地址连上后，这一栏下方提示「Agent 当前连接 …」，确认是自己的 server 后点**采用**；也可以点**编辑**直接填写。平台不自动采用 agent 报告的地址，因为持有节点 token 的人可以报告任意地址，而恢复会以 root 在节点上按它重装 agent。较早的 agent 不报告当前地址，只能编辑；Server 发起连接、Kubernetes、Slurm 接入的节点没有这项记录。
+
+**节点地址变了（Server 发起连接）。** server 主动连接这类节点，节点换了 IP 或端口映射后 server 无从得知。在节点详情「网络」的**计算节点接入地址**旁点**编辑**，填新的地址（只填主机时沿用 agent 的监听端口，`主机:端口` 表示前面有端口映射）。节点离线时，server 在下一轮重连（默认 10 秒一轮）就按新地址连接，不再等待原地址的重试间隔；节点在线时当前连接不受影响，断开后按新地址重连。CompShare、Vast、RunPod 租用的节点，带外恢复会按云厂商当前的端口映射改写这个地址。接口见 [`PUT /api/v1/nodes/{uuid}/server-dial-address`](../reference/api.md#修改-server-发起连接节点的地址)。
+
 ## 升级
 
 单节点升级也按服务端给出的资格显示：当前构建已一致时显示“已是目标版本”且不可重复发起；版本名相同但构建不同仍可对齐。点击前重新预览该节点，资格已变化或有阻塞项时不创建升级批次。普通用户不显示升级入口。

@@ -208,6 +208,7 @@ func (a *apiHandlers) getNode(w http.ResponseWriter, r *http.Request) {
 	a.fillResolvedNodeFields([]store.Node{*n}, views, nil)
 	a.fillNodeGPUIsolation(views)
 	a.fillNodeUCXNetlinkHang(views)
+	a.fillNodeAgentServerURL(views)
 	writeJSON(w, http.StatusOK, views[0])
 }
 

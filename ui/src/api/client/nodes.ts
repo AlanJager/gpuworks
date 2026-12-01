@@ -114,6 +114,12 @@ export const nodesApi = {
       probe?: boolean;
     },
   ) => sendJSON<SSHCredentialInfo>("PUT", `/api/v1/nodes/${uuid}/ssh`, body),
+  /** Records the server address a node's agent dials (admin). */
+  putNodeServerURL: (uuid: string, serverURL: string) =>
+    sendJSON<Node>("PUT", `/api/v1/nodes/${uuid}/server-url`, { server_url: serverURL }),
+  /** Changes where the server dials a server_dial node (admin). */
+  putNodeServerDialAddress: (uuid: string, hostAddress: string) =>
+    sendJSON<Node>("PUT", `/api/v1/nodes/${uuid}/server-dial-address`, { host_address: hostAddress }),
   deleteNodeSSH: (uuid: string) =>
     sendJSON<{ status: string }>("DELETE", `/api/v1/nodes/${uuid}/ssh`),
   probeNodeRecovery: (uuid: string) =>

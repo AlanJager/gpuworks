@@ -480,6 +480,8 @@ PUT /api/v1/nodes/{uuid}/labels
 PUT /api/v1/nodes/{uuid}/management-roles
 PUT /api/v1/nodes/{uuid}/network
 PUT /api/v1/nodes/{uuid}/scheduling
+PUT /api/v1/nodes/{uuid}/server-dial-address
+PUT /api/v1/nodes/{uuid}/server-url
 PUT /api/v1/nodes/{uuid}/ssh
 PUT /api/v1/priority-classes/{name}
 PUT /api/v1/priority-classes/{name}/default
