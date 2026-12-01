@@ -1,6 +1,6 @@
 # ADR 0090: Agent 升级改为有上限的并发，承载同一部署的节点不同时升级
 
-日期：2026-12-01 · 状态：提议中（取代 GWKS-162 批量升级「全平台只有一个执行名额、逐台升级」的规则；成功判定、持久化进度、结果未知的占用与固定制品不变）
+日期：2026-12-01 · 状态：已接受，尚未合入（取代 GWKS-162 批量升级「全平台只有一个执行名额、逐台升级」的规则；成功判定、持久化进度、结果未知的占用与固定制品不变）
 
 ## 背景
 
@@ -15,13 +15,12 @@
 2. **承载同一部署的节点不同时升级。** 两台节点只要同一个部署「落在」两台上就互相冲突；占用名额的节点与和它冲突的节点之间至多一台占用名额，节点自己上一次升级仍占用名额时它也不会再开始。没有部署的节点之间不冲突。落点来自三处，任何状态都算：
    - 该部署在节点上的实例行（`instances.node_id`），包括分布在多台节点上的单机副本、多机推理的各 rank、PD 的各角色单元；
    - 部署记录的 `node_id`；
-   - 部署记录的 `node_ids` 列表。写入它的路径会写下所有落点：创建时为 `[node_id]` 或多机、PD 的全部节点（`deployment/create.go` 的 `NodeIDs`；PD 的节点来自 `deployment/pd.go:preparePDDeployRequest` 读出的 `PDPlacement.NodeUUIDs`，自动放置先由 `deployment/auto_units.go:autoPlacePD` 填好每个单元的节点，`create_nodes.go:resolveNodes` 再以第一个为 `node_id`、其余为 `distNodes`）；PD 按角色扩缩（`planning/replica_scaling.go` 经 `ApplyPDUpdate` 写 `SetDeploymentPlacement`）和节点故障迁移（`controller/node_failover_plan.go:writeUnits`）写新放置的 `NodeUUIDs`；多机副本单元（`planning/replica_units.go:PlanReplicaUnits` → `SetDeploymentReplicaUnits`）写全部单元的节点。所以停止或待调度、还没有实例行的多机或 PD 部署也会让它的节点互相冲突。
+   - 部署记录的 `node_ids` 列表。写入它的路径会写下所有落点：创建时为 `[node_id]` 或多机、PD 的全部节点（`deployment/create.go` 的 `NodeIDs`；PD 的节点来自 `deployment/pd.go:preparePDDeployRequest` 读出的 `PDPlacement.NodeUUIDs`，自动放置先由 `deployment/auto_units.go:autoPlacePD` 填好每个单元的节点，`create_nodes.go:resolveNodes` 再以第一个为 `node_id`、其余为 `distNodes`）；PD 按角色扩缩（`planning/replica_scaling.go` 经 `ApplyPDUpdate` 写 `SetDeploymentPlacement`）和节点故障迁移（`controller/node_failover_plan.go:writeUnits`）写新放置的 `NodeUUIDs`；多机副本单元（`planning/replica_units.go:PlanReplicaUnits` → `SetDeploymentReplicaUnits`）写全部单元的节点。所以停止或待调度、还没有实例行的多机或 PD 部署也会让它的节点互相冲突。编辑可以改写 `placement.units` 而不更新 `node_ids`（`store.EditDeployment` 不写它），但控制器只在 `node_ids` 列出的节点上启动多机副本：`controller/unit_nodes.go:deploymentNodes` 只取 `NodeIDList()` 的节点，`controller/units.go:unitNodes` 选节点时跳过不在其中的节点（`deployment.nodes[uuid] == nil` 即 `continue`）。所以只出现在编辑后 `units` 里的节点永远不会有实例，也不是副本能落下的地方；这种不一致是部署编辑的缺陷，由 GWKS-602 另行修复。
 
    单机部署的 `node_id` 是请求的 `node_uuid`（`create_nodes.go:resolveNodes` → `RequestNode`），自动放置时是预览选中的节点；它的副本之后可能跑在别处，这台节点仍被当作落点，这是有意的保守。
 
    **不覆盖的情形**，都只会让该部署暂时少一层保护：
-   - 调度方读取的窗口内（不超过 5 秒，见决策 5）新放到某节点上的实例；最坏情况是新一代实例在正在升级的节点上启动失败，由控制器重试。
-   - 编辑多机部署：编辑接口只对 PD 部署锁定 `placement`（`api/deployments_draft.go:lockedFields`），多机部署的编辑把发来的 `placement` 原样写入（`api/deployments_edit.go`，`store.EditDeployment` 不写 `node_ids`），而 `placement.units` 决定副本的节点（`planning/replica_units.go:ReplicaUnitsOf`）。编辑改了单元节点后，新节点要等控制器在那里建了实例行才计入。
+   - 调度方读取的窗口内（不超过 5 秒，见决策 5）新放到某节点上的实例；最坏情况是新一代实例在正在升级的节点上启动失败，由控制器重试。节点故障迁移的替换（`controller/node_failover_drain.go:drainNamedUnits`）在启动时就在替换节点上建实例行，那时它的节点还不在 `node_ids` 里，所以同样属于这个窗口。
    - 存储的节点列表解码失败（决策 5）。
 
 3. **顺序不变，冲突不让名额空着。** 队列仍按条目顺序（创建时预览的节点顺序）给名额；轮到的节点被决策 2 或决策 9 挡住时，名额交给后面第一台没有被挡住的节点。
@@ -42,13 +41,14 @@
 
    读取结果最多复用 5 秒，只看读取的年龄，不看总线代际：并非每个增删实例行的写入都发布实例事件（`store/node_delete.go` 删除节点时清掉其离开中的实例而不发布 `instance` 事件），总线只在本进程内，经外部数据库连接的写入也不经过总线。复用前还要检查上次读取覆盖了这次要问的全部节点（批次推进时节点减少，新建批次时会加入新节点），没覆盖到就重读。
 
-6. **每个在途升级在自己的协程里推进。** 调度轮同步完成资格检查、领取，以及排空偏好的登记（与串行时相同，偏好只在本进程内存里，见决策 10），然后把排空等待与传输交给该条目自己的协程；一台节点排空 60 秒或传输几分钟只占它自己的名额。协程的写入都是按阶段比较后写入（`UpdateAgentUpgradeItem`），先结算的一方生效。协程与读取缓存由 `agentupgrade` 自己的类型持有，`app` 只负责接线（`app/business_workers.go:startBusinessWorkers` 启动 `Service.Run`），不新增 `Run` 里的协程（ADR 0066 的「状态按所有者与生命周期成组」，`app_run_goroutines` 预算不变）。
+6. **每个在途升级在自己的协程里推进。** 调度轮同步完成资格检查、领取，以及排空偏好的登记（与串行时相同，偏好只在本进程内存里，见决策 10），然后把排空等待与传输交给该条目自己的协程；一台节点排空 60 秒或传输几分钟只占它自己的名额。协程的写入都是按阶段比较后写入（`UpdateAgentUpgradeItem`），先结算的一方生效。协程与读取缓存由 `agentupgrade` 自己的类型持有，`app` 只负责接线：在与控制器相同的领导者监督下启动 `Service.Run`（决策 10），不新增 `Run` 里的协程（ADR 0066 的「状态按所有者与生命周期成组」，`app_run_goroutines` 预算不变）。
 
 7. **新建批次与单节点升级只被另一个批次的队列拒绝。** `CreateAgentUpgrade` 照旧在另一个批次还有排队节点时拒绝（包括已暂停的批次；继续暂停或中断的批次除外），单节点升级同样返回 `AGENT_UPGRADE_ACTIVE`。正在占用名额的升级不再拒绝新建：新批次的节点排队等名额。停止批次（`store.StopAgentUpgrade`）照旧取消它排队与仍在排空的节点（这两种都还没有下发任何东西），已下发的至多 N 台继续观察到结束。排队时节点被删除的，轮到时按串行时的规则跳过（`runner.go:execute` 的 `node_deleted`）；已下发的节点被删除的，照旧过了确认截止时间才判定（`runner.go:settleRemovedNodes`），在那之前占着名额。
 
 8. **视图给出名额与等待原因，由服务端判断。**
    - 批次对象去掉 `blocked_by_item`，改为 `slots: {limit, in_use}`：`limit` 是 N，`in_use` 是全平台占用（决策 1）。批次列表与预览顶层的 `blocked_by_item` 保留，只表示阻止新建批次的另一个批次的队列（`reason` 为 `active_run`）。
    - 只有运行中（未暂停、停止或中断）批次的排队节点带 `wait`，每个节点只给一个原因，优先级为：`own_attempt_held`（本节点上一次升级仍占用名额，带那次的 `run_id`）> `first_node_pending`（批次还在先行阶段，带在途的那台）> `conflicts_with`（带与它冲突、正占用名额的那台）> `slots_full`。下一轮就会开始的排队节点没有 `wait`。
+   - 批次在先行阶段且没有先行节点在途时（候选先行节点被冲突或已满的名额挡住），候选节点显示它自己的原因，其他排队节点显示不带节点的 `first_node_pending`。与多个占用名额的节点冲突时，`conflicts_with` 给出开始最早的那台。
    - 视图从不自己读部署分布：用调度方最近一次读取（不超过 5 秒）；没有读取时不给 `conflicts_with`。
    - `wait` 是调度轮的近似：调度轮会跳过离线或已变化的节点并把名额交给下一台，视图不预判这些。
 
@@ -59,12 +59,17 @@
    - 上限按批次计。单节点升级是只有一台的批次。继续暂停的批次会新建批次（`service.go:Create` 带 `SourceRunID`），新批次重新从先行节点开始。一个批次的成功不放开另一个批次，因为另一个批次可能固定了不同的制品，或是在目标变化后才创建。
    - 批次的熔断改为按结算顺序：批次里最近结算的 2 台（已开始且不在在途阶段，按 `finished_at` 排序）都是结果未知（`unconfirmed` 且未核实为 `target_registered`）时暂停，原因 `repeated_unknown_outcome`；在途的节点不计。N = 1 时结算顺序就是开始顺序，与原来的规则（`runner.go:pauseOnRepeatedUnknownOutcome` 按 `started_at` 取最后两台）相同。
 
-10. **重启、领导者变化与取消。** 每个条目的协程使用 `Run` 的上下文。`Run` 退出时取消全部协程，并等每个协程最后一次按阶段比较的写入，但不等传输完成：传输随上下文取消而结束（`hub/agent_upgrade.go:pushAgentUpgrade` 在上下文结束时关闭流，`hub/agent_upgrade_transport.go:RequestAgentUpgrade` 经 `Session.Call(ctx, …)`）。此后每个条目按持久化的阶段处理，与串行时完全相同：
-    - `transferring` 中被取消的写为 `observing_recovery`，原因 `server_stopped`（串行时 `runner.go:execute` 的同一分支）；
-    - `draining` 中被取消的，协程放弃偏好后留在 `draining`，由下一轮的 `drain.go:requeueAbandonedDrains` 放回队列；server 重启时由 `store.RecoverAgentUpgrades` 放回队列；
-    - 等待注册与观察中的条目按存储的截止时间判定（`runner.go:reconcile`）。server 重启时 `RecoverAgentUpgrades`（`service.go:New` 调用）把 `transferring`、`waiting_registration` 改为 `observing_recovery`；成员不重启而成为领导者时不运行它，它的调度轮按找到的阶段与截止时间判定，与串行时相同。
-
-    新的领导者不接管任何协程。名额由阶段计数，所以领导者变化前后的占用相同。调度轮先结算某个条目时（截止时间到记为结果未知、观察到成功或 Agent 报告失败、批次停止），同时取消该条目的协程。排空偏好只在取得它的进程内存里（`drain.go` 的说明）：重启或领导者变化后不重新登记，网关照常路由，与串行时相同。
+10. **只在调度领导者上派发；重启、领导者变化与取消。**
+    - **前提：派发轮只在本成员是调度领导者时运行。** `Service.Run` 与控制器在同一个领导者监督下启动（`app/ha_runtime.go:runController` → `app/controller_leadership.go:runLeaderController`），失去领导者身份就等于 `Run` 退出。单机 server 没有这层监督，行为不变。不另起监督者：`ha.runController` 传入的 `run` 同时启动 `ctrl.Run` 与 `agentUpgrades.Run`，两者共用同一次领导者观察、同一个 `BeginSchedulingLeadership` 和同一个恢复后的调度开关（`restoredSchedulingOpen`）；`business_workers.go` 不再单独启动 `agentUpgrades.Run`。同一个 `Service` 每成为一次领导者就运行一次 `Run`；每次 `Run` 退出时丢弃本次的读取缓存、排空偏好和回队计数。
+    - **`RecoverAgentUpgrades` 在 `Run` 每次以领导者身份启动时运行一次，不在 `New` 里运行**，所以跟随者组装自己的业务代时不会改写领导者的升级。
+    - 按 master 的代码，每个成员都在跑派发轮，串行设计同样如此：`Service.Run` 由 `app/business_workers.go:startBusinessWorkers` 直接启动，没有领导者监督，`agentupgrade` 里也不检查领导者。由代码推断（尚待 soak 复现）：跟随者自己的 Hub 不持有 agent 的会话（成员把会话接到领导者，`member_business_activation_dqlite.go` 的 `routeClusterMemberSessions`）时，会把轮到的排队节点跳过为 `offline`（`runner.go:execute`）；每次成员激活业务代都会重新组装业务（`member_runtime_dqlite.go` 调用 `assembleBusiness` → `app.go` 的 `newAgentUpgrades` → `service.go:New`），`New` 里的 `RecoverAgentUpgrades` 会把领导者正在传输、等待注册的升级改为 `observing_recovery`，并把正在排空的放回队列。
+    - **每个进程里每个升级至多一个协程。** 协程按阶段比较后写入失败（批次已停止、已被结算或已放回队列）时，放弃排空偏好并立即退出；领取一个在本进程里仍有协程的升级时，先取消那个协程。
+    - 每个协程使用 `Run` 的上下文。`Run` 退出时取消全部协程，并等每个协程最后一次按阶段比较的写入。推送方式下不等传输完成：传输随上下文取消而结束（`hub/agent_upgrade.go:pushAgentUpgrade` 在上下文结束时关闭流）。下载方式（`hub/agent_upgrade_transport.go:RequestAgentUpgrade`，经 `Session.Call(ctx, …)`）取消只结束对 RPC 回答的等待：agent 自己去下载，结果照常经 `observing_recovery` 观察。
+    - 此后每个升级按持久化的阶段处理，与串行时相同：
+      - `transferring` 中被取消的写为 `observing_recovery`，原因 `server_stopped`（串行时 `runner.go:execute` 的同一分支）；
+      - `draining` 中被取消的，协程放弃偏好后留在 `draining`，下一次以领导者身份启动的 `RecoverAgentUpgrades`，或下一轮的 `drain.go:requeueAbandonedDrains` 把它放回队列；
+      - 等待注册与观察中的升级按存储的截止时间判定（`runner.go:reconcile`）；`RecoverAgentUpgrades` 把 `transferring`、`waiting_registration` 改为 `observing_recovery`。
+    - 新的领导者不接管任何协程。名额由阶段计数，所以领导者变化前后的占用相同。调度轮先结算某个升级时（截止时间到记为结果未知、观察到成功或 Agent 报告失败、批次停止），同时取消它的协程。排空偏好只在取得它的进程内存里（`drain.go` 的说明）：重启或领导者变化后不重新登记，网关照常路由，与串行时相同。
 
 ## 取舍
 
@@ -79,12 +84,24 @@
 - **先行节点结果未知时等保留期结束再放下一台（未采纳，用户 2026-12-01 决定）。** 一台连不上的先行节点会把整批拖到传输加确认再加保留期（约 22 分钟）；结果未知的节点在保留期内仍占着自己的节点与全平台计数，提前放下一台不会让它被重复升级。
 - **控制台可调 N（不做）。** N 是服务端常量。
 
+## 验证
+
+领导者监督扩大了范围，高可用的行为须有测试证明：跟随者从不派发、从不恢复；批次进行中领导者变化，占用不变。
+
+- **进程内测试**（不带标签，`agentupgrade` 包，一个 SQLite store 上的两个 `Service`）：
+  - `New` 不改写任何升级：在领导者的 `transferring`、`waiting_registration`、`draining` 升级旁再构造一个 `Service`，这些升级的阶段与字段都不变；只有调用 `Run` 才执行一次 `RecoverAgentUpgrades`；
+  - 批次进行中取消前一个领导者的 `Run`：每个协程以按阶段比较的写入收尾，新领导者启动后先恢复再派发，前后的全平台占用与批次占用相同，不重复传输；
+  - 每个升级至多一个协程：写入失败的协程放弃偏好并退出，领取仍有协程的升级先取消它；下载方式取消后经 `observing_recovery` 判定。
+- **不带标签的 `app` 接线测试**：注入一个假的 `haRuntime`，断言 `agentUpgrades.Run` 只在它的 `runController` 传入的 `run` 里启动，`run` 的上下文结束后 `Run` 退出；`a.ha == nil`（单机）时照旧直接启动。
+- **带 `dqlite` 标签的进程内测试**（`make test-dqlite-engine`，需要辅助程序）：经 `superviseControllerFrom` 注入领导者观察，`Service.Run` 只在领导者上运行，失去领导者即退出；成员重新激活业务代不改写升级。
+- **三成员高可用 soak 主机**上的真实运行：真实 agent 的批次进行中切换领导者（停掉领导者进程、网络隔离），核对跟随者没有留下 `offline` 跳过、没有升级被改写、占用前后相同、没有重复传输，结果都由新领导者观察到。agent 的版本低于 server；不重复传输的依据是每个升级的 `started_at` 只写一次，以及 server 日志里每个升级只有一次推送或下载请求；跟随者没有留下 `offline` 跳过的依据是 soak 前后的数据库副本。
+
 ## 后果
 
 - 17 台的批次先升级一台，成功后大约再 2 轮完成。先行节点一直连不上时，批次最多被它挡住传输超时加确认超时（默认约 17 分钟），之后下一台作为先行节点开始；批次放开之后，一台连不上的节点只占它自己的名额。
 - 坏构建的影响面：先行阶段一个批次最多同时影响 1 台，最近结算的两台先行节点都结果未知时暂停（默认约 34 分钟后）；批次放开之后，坏构建（例如只在部分机型上失败）在熔断暂停前最多同时影响 N 台节点。
 - N 台的传输共用 server 的出口带宽，传输超时不变，所以慢链路上可能出现更多结果未知。
-- **不兼容的接口变化**：批次对象（`GET /api/v1/agent-upgrades/{id}`、批次列表的每一项、创建与停止的返回）不再有 `blocked_by_item`，改为 `slots: {limit, in_use}`；逐节点结果的排队项多出 `wait`。读取 `blocked_by_item` 的 API 令牌与 MCP 客户端需要改读批次列表或预览顶层的 `blocked_by_item`（它们保留）。发布说明写明这一点。`SERVER_UPGRADE_WAITS_FOR_AGENT` 的参数加上 `count`（全平台占用数），`node` 改为名额最晚释放的那台，en/zh 文案同时更新。
+- **不兼容的接口变化**：批次对象（`GET /api/v1/agent-upgrades/{id}`、批次列表的每一项、创建与停止的返回）不再有 `blocked_by_item`，改为 `slots: {limit, in_use}`；逐节点结果的排队项多出 `wait`。读取 `blocked_by_item` 的 API 令牌与 MCP 客户端需要改读批次列表或预览顶层的 `blocked_by_item`（它们保留）。发布说明写明这一点。升级 server 的拒绝：还有会继续派发的队列时，照旧返回 `SERVER_UPGRADE_WAITS_FOR_AGENT_BATCH`，与 master 相同；只剩占用名额的升级时，返回 `SERVER_UPGRADE_WAITS_FOR_AGENT`。参数尽量不变：保留 `api/agent_upgrades.go` 现有的 `node`、`run_id` 与 `minutes`，名字与含义不变（`run_id` 是 `node` 那次升级所在的批次，`minutes` 是下面的上界），只新增 `count`（全平台占用数）。等待是每个占用者的上界：在途的是 `deadline_at` 加保留期；还在排空、尚无截止时间的是 `started_at` 加排空上限、传输超时、确认超时与保留期（加上了 master 的 `service.go:serverUpgradeBlocker` 漏掉的排空上限）；结果未知的是 `finished_at` 加保留期。`node` 是上界最晚的那台，`minutes` 是这个上界，是最长的等待，不是估计。en/zh 文案同时更新。
 - 新建批次只被队列拒绝，所以两个批次同时钉住旧式 `/dl` 下载路径（`agentupgrade/artifacts.go:DownloadBinary`，较早的 agent 以下载方式升级时使用）的时间窗口比逐台时宽：两批的制品不同时下载返回冲突错误，与原来窗口内的行为相同，只是更可能遇到。
 - 预览不再提示「多机推理和 PD 节点逐台升级」，系统自己保证（覆盖范围见决策 2）；用安装脚本或离线包手工升级时仍应逐台进行。
 - Agent 不需要任何改动。
