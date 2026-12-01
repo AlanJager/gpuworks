@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -34,4 +35,25 @@ func TestPlacementOwnedQuickParamsAreRefusedOnRequestsOnly(t *testing.T) {
 
 func containsKey(document, key string) bool {
 	return strings.Contains(document, `"`+key+`"`)
+}
+
+// The engine dictionary the deploy form reads states the placement degrees'
+// rule, so the form's TP/PP inputs restate nothing: whole numbers of at
+// least one, on every engine and target.
+func TestProfilesStateThePlacementDegrees(t *testing.T) {
+	for _, engine := range EngineNames() {
+		for _, vendor := range []string{"", "ascend"} {
+			profile, err := ProfileForTarget(engine, vendor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(profile.PlacementDegrees)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := `[{"key":"tp","type":"integer","min":1,"step":1},{"key":"pp","type":"integer","min":1,"step":1}]`; string(encoded) != want {
+				t.Fatalf("%s/%s placement_degrees = %s, want %s", engine, vendor, encoded, want)
+			}
+		}
+	}
 }

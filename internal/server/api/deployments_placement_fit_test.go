@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // The evaluation judges the create's rule on the pinned cards and answers it
@@ -45,7 +46,8 @@ func TestEvaluateJudgesTheDegreeAgainstThePinnedCards(t *testing.T) {
 }
 
 // An edit judges the rule when it changes the placement; an edit of other
-// fields saves a deployment whatever its pins.
+// fields saves a deployment whatever its pins, one stored with pins its
+// degree does not fit included.
 func TestEditJudgesTheDegreeAgainstThePinnedCards(t *testing.T) {
 	h, st, modelID := twoCardFixture(t)
 	status, body := createOnTwoCards(t, h, fmt.Sprintf(`{"name":"fit-edit","model_id":%d,"engine":"vllm","node_uuid":"two-card","image":"example/vllm:test","placement":{"gpus":[0,1],"tp":2},"quick_params":{}}`, modelID))
@@ -76,9 +78,18 @@ func TestEditJudgesTheDegreeAgainstThePinnedCards(t *testing.T) {
 	if row, err := st.GetDeployment(created.ID); err != nil || row.Placement != `{"gpus":[0,1],"tp":2}` {
 		t.Fatalf("a refused edit stored %s (%v)", row.Placement, err)
 	}
+	// A row stored before the rule with pins its degree does not fit (one
+	// card under tp 2) still takes an edit of another field.
+	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", created.ID).Update("placement", `{"gpus":[0],"tp":2}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	draft, _ = getDraft(t, h, created.ID)
 	other := draft.Deployment
 	other.StartTimeoutSec = 900
 	if status, answer := putEdit(t, h, created.ID, map[string]any{"deployment": other, "base_revision": draft.Revision, "apply": "none"}, false); status != http.StatusOK {
-		t.Fatalf("edit of start_timeout_sec = %d %s", status, answer)
+		t.Fatalf("edit of start_timeout_sec on a row whose pins do not fit = %d %s", status, answer)
+	}
+	if row, err := st.GetDeployment(created.ID); err != nil || row.StartTimeoutSec != 900 || row.Placement != `{"gpus":[0],"tp":2}` {
+		t.Fatalf("after the edit: timeout %d placement %s (%v)", row.StartTimeoutSec, row.Placement, err)
 	}
 }

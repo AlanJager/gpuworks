@@ -2437,5 +2437,19 @@
     "trust_remote_code",
     "enforce_eager"
   ],
-  "kv_disk_min_kernel": "5.14"
+  "kv_disk_min_kernel": "5.14",
+  "placement_degrees": [
+    {
+      "key": "tp",
+      "type": "integer",
+      "min": 1,
+      "step": 1
+    },
+    {
+      "key": "pp",
+      "type": "integer",
+      "min": 1,
+      "step": 1
+    }
+  ]
 }

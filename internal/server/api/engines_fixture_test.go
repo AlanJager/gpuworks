@@ -43,6 +43,7 @@ var enginesFixtureKeys = map[string]bool{
 	"param_dict":           true,
 	"param_specs":          true,
 	"pd_modes":             true,
+	"placement_degrees":    true,
 	"quick_form_keys":      true,
 	"shm_bytes":            true,
 	"sleep":                true,
