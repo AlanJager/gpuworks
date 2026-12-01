@@ -141,8 +141,8 @@ func drainingAttempt(t *testing.T) (*Store, uint) {
 func TestDrainingAttemptHoldsTheSlotAndReturnsToTheQueueOnRestart(t *testing.T) {
 	st, runID := drainingAttempt(t)
 	now := time.Date(2026, 11, 27, 9, 5, 0, 0, time.UTC)
-	if blocker, err := st.AgentUpgradeBlocker(time.Time{}); err != nil || blocker == nil || blocker.NodeUUID != "n1" || blocker.Phase != "draining" {
-		t.Fatalf("draining attempt = %+v, %v; want it holding the slot", blocker, err)
+	if holders, err := st.AgentUpgradeSlotHolders(time.Time{}); err != nil || len(holders) != 1 || holders[0].NodeUUID != "n1" || holders[0].Phase != "draining" {
+		t.Fatalf("draining attempt = %+v, %v; want it holding a slot", holders, err)
 	}
 	pending, err := st.AgentUpgradePendingItems()
 	if err != nil || len(pending) != 1 || pending[0].Phase != "draining" {
@@ -344,9 +344,9 @@ func TestAgentUpgradeRetentionPreservesUnresolvedReservations(t *testing.T) {
 	if err != nil || len(runs) != 21 {
 		t.Fatalf("runs=%d err=%v", len(runs), err)
 	}
-	blocker, err := st.AgentUpgradeBlocker(time.Time{})
-	if err != nil || blocker == nil || blocker.NodeUUID != "0" {
-		t.Fatalf("unresolved history removed=%+v %v", blocker, err)
+	holders, err := st.AgentUpgradeSlotHolders(time.Time{})
+	if err != nil || len(holders) != 1 || holders[0].NodeUUID != "0" {
+		t.Fatalf("unresolved history removed=%+v %v", holders, err)
 	}
 }
 
@@ -358,11 +358,11 @@ func TestUnconfirmedAttemptHoldsTheSlotFromHeldSince(t *testing.T) {
 	if _, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: "u", RequestFingerprint: "u", TargetVersion: "t"}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "unconfirmed", FinishedAt: &now}}, now); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := st.AgentUpgradeBlocker(now); err != nil || b == nil {
-		t.Fatalf("at the moment it became unconfirmed: %v, %v; want held", b, err)
+	if h, err := st.AgentUpgradeSlotHolders(now); err != nil || len(h) != 1 || !h[0].HoldsSlot(now) {
+		t.Fatalf("at the moment it became unconfirmed: %v, %v; want held", h, err)
 	}
-	if b, err := st.AgentUpgradeBlocker(now.Add(time.Second)); err != nil || b != nil {
-		t.Fatalf("after its hold: %+v, %v; want free", b, err)
+	if h, err := st.AgentUpgradeSlotHolders(now.Add(time.Second)); err != nil || len(h) != 0 {
+		t.Fatalf("after its hold: %+v, %v; want free", h, err)
 	}
 	run, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: "v", RequestFingerprint: "v", TargetVersion: "t"}, []AgentUpgradeItem{{NodeUUID: "n2", Phase: "queued"}}, now)
 	if err != nil {

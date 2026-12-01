@@ -73,10 +73,10 @@ func writeAgentUpgradeError(w http.ResponseWriter, err error) {
 		}
 	}
 	var waits interface {
-		ServerUpgradeWait() (node string, run uint, queued, minutes int, ok bool)
+		ServerUpgradeWait() (node string, run uint, queued, minutes, count int, ok bool)
 	}
 	if errors.As(err, &waits) {
-		if node, run, queued, minutes, ok := waits.ServerUpgradeWait(); ok {
+		if node, run, queued, minutes, count, ok := waits.ServerUpgradeWait(); ok {
 			if queued > 0 {
 				writeProductError(w, status, ErrorServerUpgradeWaitsForAgentBatch,
 					fmt.Sprintf("Agent upgrade batch %d still has %d node(s) queued; wait for it to finish or stop its remaining nodes, then upgrade the server", run, queued),
@@ -84,8 +84,8 @@ func writeAgentUpgradeError(w http.ResponseWriter, err error) {
 				return
 			}
 			writeProductError(w, status, ErrorServerUpgradeWaitsForAgent,
-				fmt.Sprintf("the Agent upgrade on node %s has not ended; the server can be upgraded in at most %d minute(s)", node, minutes),
-				map[string]any{"reason": reason, "node": node, "run_id": run, "minutes": minutes})
+				fmt.Sprintf("%d Agent upgrade(s) still hold slots, the last ending on node %s; the server can be upgraded in at most %d minute(s)", count, node, minutes),
+				map[string]any{"reason": reason, "node": node, "run_id": run, "minutes": minutes, "count": count})
 			return
 		}
 	}
