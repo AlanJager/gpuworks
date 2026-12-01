@@ -608,7 +608,7 @@
     "BENCHMARK_URL_REQUIRED": "Enter the benchmark endpoint URL.",
     "BENCHMARK_MODELS_EMPTY": "The endpoint returned no models.",
     "BENCHMARK_DATASET_EMPTY": "The dataset contains no samples.",
-    "BENCHMARK_DATASET_TOO_LARGE": "The {{samples}} imported samples come to {{bytes}} bytes as a benchmark carries them, more than the {{limit}} a benchmark takes. Import fewer samples.",
+    "BENCHMARK_DATASET_TOO_LARGE": "The {{samples}} imported samples come to {{bytes}} as a benchmark carries them, more than the {{limit}} a benchmark takes. Import fewer samples.",
     "BENCHMARK_ARTIFACT_DIR_UNAVAILABLE": "The benchmark artifact directory is unavailable.",
     "BENCHMARK_TOKENIZER_EMPTY": "The tokenizer file is empty.",
     "BENCHMARK_TOKENIZER_UNSUPPORTED": "The file is not a supported tokenizer.json.",

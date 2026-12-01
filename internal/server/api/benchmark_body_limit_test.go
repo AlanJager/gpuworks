@@ -117,13 +117,16 @@ func TestABenchmarkDatasetThatImportsAlsoCreates(t *testing.T) {
 		return b.String()
 	}
 	formats := map[string]func(int) string{
+		// Code and HTML prompts: the browser sends < > & as they are, so the
+		// import counts them that way (SetEscapeHTML(false)).
+		"html":       func(i int) string { return fmt.Sprintf("%s %d", strings.Repeat("<a&b>", 12), i) },
 		"messages":   func(i int) string { return fmt.Sprintf(`{"messages":[{"role":"user","content":"q%d"}]}`, i) },
 		"prompt":     func(i int) string { return fmt.Sprintf(`{"prompt":"p%d"}`, i) },
 		"plain text": func(i int) string { return fmt.Sprintf("line %d", i) },
 	}
 	// Both outcomes are reached: a large plain-text file answers more than a
 	// create takes and is refused at the import, a 1 MiB one creates.
-	refusedAtImport := map[string]bool{"plain text 5238784": true, "plain text 1048576": false, "messages 5238784": false}
+	refusedAtImport := map[string]bool{"plain text 5238784": true, "plain text 1048576": false, "messages 5238784": false, "html 5238784": false}
 	for name, line := range formats {
 		for _, size := range []int{1 << 20, benchmarkDatasetImportLimit - 4096} {
 			t.Run(fmt.Sprintf("%s %d bytes", name, size), func(t *testing.T) {
@@ -149,6 +152,25 @@ func TestABenchmarkDatasetThatImportsAlsoCreates(t *testing.T) {
 					t.Fatalf("imported %d bytes of %s into %d, and the create of %d bytes = %d %.200s", size, name, imported.Body.Len(), len(body), rec.Code, rec.Body)
 				}
 			})
+		}
+	}
+}
+
+// What the import measures is an upper bound on what the browser sends back
+// (JSON.stringify of the parsed answer): < > & are counted as written, as
+// JSON.stringify writes them, while U+2028, U+2029 and invalid UTF-8 stay
+// escaped as six bytes, more than the raw character the browser writes.
+func TestABenchmarkDatasetAnswerCountsTheBytesTheBrowserSends(t *testing.T) {
+	h := &apiHandlers{}
+	rec := httptest.NewRecorder()
+	h.importBenchmarkDataset(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("<b> & </b>\nline\u2028sep\nbad \xff byte\n")))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("import = %d %s", rec.Code, rec.Body)
+	}
+	answer := rec.Body.String()
+	for _, want := range []string{`"content":"<b> & </b>"`, `line\u2028sep`, `bad \ufffd byte`} {
+		if !strings.Contains(answer, want) {
+			t.Fatalf("answer lacks %s: %s", want, answer)
 		}
 	}
 }
