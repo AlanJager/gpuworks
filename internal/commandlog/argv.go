@@ -18,14 +18,19 @@ type Argv []string
 // LogValue implements slog.LogValuer.
 func (a Argv) LogValue() slog.Value { return slog.StringValue(ShellWords(a)) }
 
+// String is the same words for whatever prints the vector without resolving
+// it as a LogValuer (%v, %s, a handler that formats values itself).
+func (a Argv) String() string { return ShellWords(a) }
+
 var plainShellWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
 // ShellWords writes argv as a shell command line: words a shell reads as
-// themselves stay as they are, every other one is single-quoted.
+// themselves stay as they are, every other one is single-quoted. A word that
+// starts with "=" is quoted too: zsh expands a bare =cmd to a path.
 func ShellWords(argv []string) string {
 	words := make([]string, len(argv))
 	for i, arg := range argv {
-		if plainShellWord.MatchString(arg) {
+		if plainShellWord.MatchString(arg) && !strings.HasPrefix(arg, "=") {
 			words[i] = arg
 			continue
 		}

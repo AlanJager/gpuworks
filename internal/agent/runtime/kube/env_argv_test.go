@@ -37,3 +37,17 @@ func TestInstancePodKeepsEachEnvironmentValueWhole(t *testing.T) {
 		}
 	}
 }
+
+// docker run -e takes its value verbatim: quotes in it are part of the value,
+// so the pod's env keeps them, where --gpus' own quoting is still undone.
+func TestTranslateDockerArgsKeepsEnvValuesVerbatim(t *testing.T) {
+	tr, err := translateDockerArgs([]string{"-e", `C="quoted"`, "--env=D='single'", "-e", `E=it's`, "--gpus", `"device=1"`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{"C": `"quoted"`, "D": "'single'", "E": "it's", "NVIDIA_VISIBLE_DEVICES": "1"} {
+		if tr.Env[key] != want {
+			t.Errorf("env %s = %q, want %q", key, tr.Env[key], want)
+		}
+	}
+}

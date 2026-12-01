@@ -2,6 +2,7 @@ package commandlog
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"os/exec"
 	"slices"
@@ -66,5 +67,33 @@ func TestArgvIsOneStringInAJSONLog(t *testing.T) {
 	slog.New(slog.NewJSONHandler(&buf, nil)).Info("runtime command", "args", Argv([]string{"-e", "A=x y"}))
 	if !strings.Contains(buf.String(), `"args":"-e 'A=x y'"`) {
 		t.Fatalf("JSON record = %s", buf.String())
+	}
+}
+
+// zsh expands a bare word that starts with "=" (=cmd is the path of cmd), so
+// such a word is quoted for a line an operator pastes into either shell.
+func TestShellWordsQuotesALeadingEquals(t *testing.T) {
+	if got := ShellWords([]string{"=x", "a=b", "--flag=v"}); got != "'=x' a=b --flag=v" {
+		t.Fatalf("ShellWords = %q", got)
+	}
+}
+
+func TestArgvPrintsAsShellWordsWithoutBeingResolved(t *testing.T) {
+	argv := Argv{"-e", "A=x y"}
+	if got := fmt.Sprint(argv); got != "-e 'A=x y'" {
+		t.Fatalf("fmt.Sprint = %q", got)
+	}
+	if got := fmt.Sprintf("%s|%v", argv, argv); got != "-e 'A=x y'|-e 'A=x y'" {
+		t.Fatalf("fmt verbs = %q", got)
+	}
+}
+
+// udocker writes the environment as one --env=K=V argument: a credential's
+// whole value is redacted, including what follows a space in it.
+func TestRedactArgvRedactsTheWholeValueOfAnEnvOption(t *testing.T) {
+	in := []string{"run", "--env=HF_TOKEN=a b", "--env=A=x y", "-e", "HF_TOKEN=c d", "--env=API_KEY="}
+	want := []string{"run", "--env=HF_TOKEN=" + Redacted, "--env=A=x y", "-e", "HF_TOKEN=" + Redacted, "--env=API_KEY=" + Redacted}
+	if got := RedactArgv(in); !slices.Equal(got, want) {
+		t.Fatalf("RedactArgv = %q, want %q", got, want)
 	}
 }

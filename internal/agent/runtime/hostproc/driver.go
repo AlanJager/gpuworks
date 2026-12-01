@@ -245,7 +245,7 @@ func (d *Driver) RunWithProgress(ctx context.Context, spec runtime.WorkloadSpec,
 	cmd.Stdout = logf
 	cmd.Stderr = logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	slog.Info("runtime command", "runtime", DriverName, "path", plan.Path, "args", commandlog.Argv(plan.Args))
+	slog.Info("runtime command", "runtime", DriverName, "path", plan.Path, "args", commandlog.Argv(commandlog.RedactArgv(plan.Args)))
 	if err := cmd.Start(); err != nil {
 		logf.Close()
 		return "", fmt.Errorf("start %s: %w", plan.Path, err)
