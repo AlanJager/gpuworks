@@ -113,9 +113,9 @@ func (r *evaluateState) materializeLaunch() bool {
 	r.resp.TemplateParams = r.launch.TemplateParams
 	r.resp.TemplateResidualArgs = r.launch.TemplateResidual
 	// The form values are already answered, so the deployer sees the share
-	// the refusal is about and can lower it. An edit is not asked: the
-	// deployment's own engine already holds the host memory in question.
-	if r.base == nil && r.errs.add("sleepable", r.s.sleepHostBacking(r.eng.Name(), r.req, r.quick, r.profileNode)) {
+	// the refusal is about and can lower it. An edit preview is asked as the
+	// edit is: only when it turns sleep on (CheckEditSleepHostBacking).
+	if r.errs.add("sleepable", r.s.CheckEditSleepHostBacking(r.eng.Name(), r.req, r.quick, r.base.stored(), r.profileNode)) {
 		r.writeFieldErrors()
 		return false
 	}

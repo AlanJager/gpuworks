@@ -44,3 +44,18 @@ func (s *Service) sleepHostBacking(engine string, req *dto.DeployRequest, quick 
 	}
 	return nil
 }
+
+// CheckEditSleepHostBacking is the create's host-backing rule for an edit of
+// stored, with quick the launch configuration req materializes to: judged
+// when the edit turns sleep on, since the engine then starts holding host
+// memory it did not hold (GWKS-622). An edit of a deployment that already
+// sleeps is not asked again: its own engine holds the host memory the node
+// no longer reports available, so asking would refuse what runs. nodes are
+// the nodes the edited deployment runs on. The edit and its preview
+// (Evaluate with a deployment id) decide with this one function.
+func (s *Service) CheckEditSleepHostBacking(engine string, req *dto.DeployRequest, quick deploy.LaunchConfig, stored *store.Deployment, nodes ...*store.Node) error {
+	if stored != nil && stored.Sleepable {
+		return nil
+	}
+	return s.sleepHostBacking(engine, req, quick, nodes...)
+}

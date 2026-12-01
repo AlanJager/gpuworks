@@ -370,6 +370,17 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		return bad(sleepErr)
 	}
 	next.Sleepable = req.Sleepable
+	// Turning sleep on is judged on the host memory behind it, as a create
+	// is: refused, not saved and restarted into an engine the kernel kills.
+	if next.Sleepable && !dep.Sleepable {
+		nodes, err := a.editedDeploymentNodes(dep, shape, node)
+		if err != nil {
+			return internal(err)
+		}
+		if err := a.deployments().CheckEditSleepHostBacking(engine.Name(), req, launch.Quick, dep, nodes...); err != nil {
+			return nil, nil, http.StatusConflict, err
+		}
+	}
 	// A yield policy that gives way needs the sleep it gives way by, as on
 	// create (planning.YieldPolicyRefusal); the policy is changed on its own
 	// route, so the edit is refused rather than the policy dropped.
@@ -416,6 +427,31 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		}
 	}
 	return &next, nextReqs, 0, nil
+}
+
+// editedDeploymentNodes are the nodes an edited deployment runs on: a
+// single-node deployment's node (the pin, or where it runs; none while it is
+// unplaced), a multi-node or PD deployment's stored ranks.
+func (a *apiHandlers) editedDeploymentNodes(dep *store.Deployment, shape string, node *store.Node) ([]*store.Node, error) {
+	if shape == deploymentShapeSingle {
+		return []*store.Node{node}, nil
+	}
+	ids, err := dep.StoredNodeIDs()
+	if err != nil {
+		return nil, err
+	}
+	nodes := make([]*store.Node, 0, len(ids))
+	for _, id := range ids {
+		ranked, err := a.d.Store.NodeByID(id)
+		if err != nil {
+			return nil, err
+		}
+		if withGPUs, err := a.d.Store.NodeWithGPUs(ranked.UUID); err == nil {
+			ranked = withGPUs
+		}
+		nodes = append(nodes, ranked)
+	}
+	return nodes, nil
 }
 
 func nodeUUIDOf(st *store.Store, id uint) string {

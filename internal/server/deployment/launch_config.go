@@ -307,7 +307,7 @@ type editLaunchBase struct {
 	Args  deploy.StoredLaunchConfig
 	// Stored is the row the edit starts from, which the rules an edit judges
 	// only when it changes their inputs compare against
-	// (CheckEditPinnedParallelism).
+	// (CheckEditPinnedParallelism, CheckEditSleepHostBacking).
 	Stored *store.Deployment
 }
 
