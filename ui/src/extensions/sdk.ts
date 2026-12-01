@@ -69,6 +69,10 @@ export type {
 } from "./types";
 export type { FeatureAccess } from "../consoleManifest";
 export { LockedFeature } from "./LockedFeature";
+// Re-reads the console manifest after a page changed what the server makes
+// available: menus, locked pages, banners and the notice above every page then
+// follow the new answer without a reload. A failed read keeps the last answer.
+export { loadConsoleManifest as refreshConsoleManifest } from "./featureAccess";
 // A viewer's acknowledgements of console banners (ack_key), shared with the banners above every page.
 export { useBannerAck } from "./bannerAck";
 export type { BannerAck } from "./bannerAck";
