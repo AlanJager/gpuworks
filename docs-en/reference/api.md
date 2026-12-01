@@ -1770,7 +1770,7 @@ Scripts and third-party clients cannot directly reuse vLLM parameters for SGLang
 | POST | `/api/v1/benchmarks` | Create a benchmark task; the optional `priority_class` is the request priority class every request asks the gateway for (not case-sensitive), allowed only for a managed deployment measured from the server, otherwise 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`, 400 `PRIORITY_CLASS_NOT_FOUND` for a class that does not exist and 403 when the caller is not an administrator; the task object returns it (omitted when none), and the per-request detail's `priority_class` is the class the gateway ran the request at | JWT |
 | POST | `/api/v1/benchmarks/probe` | Probe an external benchmark target (connectivity/authentication) | JWT |
 | POST | `/api/v1/benchmarks/models` | List models available for benchmarking | JWT |
-| POST | `/api/v1/benchmarks/datasets/import` | Import a benchmark dataset (JSONL, up to 5 MiB); the dataset it returns goes into a benchmark create's `dataset` as it is, and a benchmark create takes a body of up to 15 MiB, which holds the largest import's answer | JWT |
+| POST | `/api/v1/benchmarks/datasets/import` | Import a benchmark dataset (JSONL, up to 5 MiB). Each line may be plain text, `{"prompt":...}`, a messages array or `{"messages":...}`, and is answered in the messages format; the dataset it returns goes into a benchmark create's `dataset` as it is (a create takes up to 15 MiB). An answer that would exceed 15 MiB less 256 KiB is not returned: 400 `BENCHMARK_DATASET_TOO_LARGE` (`params.bytes` the converted size, `limit` the limit, `samples` the sample count), so a dataset that imports always creates | JWT |
 | POST | `/api/v1/benchmarks/tokenizers/import` | Import a benchmark tokenizer | JWT |
 | GET | `/api/v1/benchmarks/{id}` | Benchmark task details | JWT |
 | GET | `/api/v1/benchmarks/{id}/curve` | Benchmark load curve data | JWT |
@@ -2621,7 +2621,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 <!-- translation-source-sha256: b797cb49369be0831e78d66cd027a304ad1a72170b57da43526375a4a1d7c5ff ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 88cb849dfd035df08ee25bd8d0c73481757feb4d58dfb56df3c289608515e1b7 ### PD Disaggregation Deployments (`placement.pd`) -->
-<!-- translation-source-sha256: 8052ab40fec6e682c21fe1cb1ee00d22ea664a79ecc4b37df92e2ecb34a2f783 ## Benchmarks -->
+<!-- translation-source-sha256: 78b6c4a0d5861daf7f7b77e193ce728917a367ba1ad375da7aac3df59db5d1ae ## Benchmarks -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->
 <!-- translation-source-sha256: 8b6ffd2276631c3b7fd5394a404f9e78f11a9def77a00e19cf643435700e77c5 ### GPU Filters and Allocation States -->
 <!-- translation-source-sha256: b4dc52b015553f925e0f7f1675b1373ebdad131f022a17361e56f2bc72978e9b ## API Keys (Gateway Keys) -->

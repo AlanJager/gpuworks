@@ -608,6 +608,7 @@
     "BENCHMARK_URL_REQUIRED": "请输入压测端点 URL。",
     "BENCHMARK_MODELS_EMPTY": "端点没有返回任何模型。",
     "BENCHMARK_DATASET_EMPTY": "数据集中没有样本。",
+    "BENCHMARK_DATASET_TOO_LARGE": "导入的 {{samples}} 条样本放进评测后有 {{bytes}} 字节，超过评测能接受的 {{limit}} 字节。请减少样本数后重新导入。",
     "BENCHMARK_ARTIFACT_DIR_UNAVAILABLE": "压测产物目录不可用。",
     "BENCHMARK_TOKENIZER_EMPTY": "Tokenizer 文件为空。",
     "BENCHMARK_TOKENIZER_UNSUPPORTED": "该文件不是受支持的 tokenizer.json。",
