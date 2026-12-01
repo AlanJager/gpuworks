@@ -194,10 +194,10 @@ test("a failed first read hides every feature-keyed entry; a failed refresh keep
 
   featureAccess.resetConsoleManifestForTest();
   serveManifest(async () => new Response(manifestWire));
-  await featureAccess.loadConsoleManifest();
+  assert.equal(await featureAccess.loadConsoleManifest(), true, "a read that answers says so");
   await waitFor(() => assert.deepEqual(result.current("audit.log"), { access: "full" }));
   serveManifest(async () => { throw new TypeError("network down"); });
-  await featureAccess.loadConsoleManifest();
+  assert.equal(await featureAccess.loadConsoleManifest(), false, "a read that fails says so, and does not reject");
   assert.deepEqual(result.current("audit.log"), { access: "full" }, "a refresh that fails changes nothing");
 });
 
@@ -208,11 +208,25 @@ test("a refresh replaces the answer, and a slower earlier read cannot overwrite 
   await waitFor(() => assert.deepEqual(result.current("audit.log"), { access: "pending" }));
   const slow = release;
   serveManifest(async () => new Response(`{"edition":"x","features":[{"key":"audit.log","access":"locked"}],"nav":[],"banners":[]}`));
-  await featureAccess.loadConsoleManifest();
+  assert.equal(await featureAccess.loadConsoleManifest(), true);
   await waitFor(() => assert.deepEqual(result.current("audit.log"), { access: "locked" }));
   slow(new Response(manifestWire));
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(result.current("audit.log"), { access: "locked" }, "the stale read is dropped");
+});
+
+test("a refresh replaced by a newer one resolves to false, though its read answered", async () => {
+  const answers: ((response: Response) => void)[] = [];
+  serveManifest(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+  const older = featureAccess.loadConsoleManifest();
+  const newer = featureAccess.loadConsoleManifest();
+  await waitFor(() => assert.equal(answers.length, 2));
+  answers[1](new Response(`{"edition":"x","features":[{"key":"audit.log","access":"locked"}],"nav":[],"banners":[]}`));
+  answers[0](new Response(manifestWire));
+  assert.equal(await newer, true);
+  assert.equal(await older, false, "the older answer is not the one shown");
+  const { result } = renderHook(() => featureAccess.useFeatureResolver(true));
+  assert.deepEqual(result.current("audit.log"), { access: "locked" });
 });
 
 // An overlay with an account menu entry and admin-only entries of every kind.

@@ -46,23 +46,29 @@ function subscribe(listener: () => void) {
  * the console (the banners and each feature-keyed extension entry) shares this
  * one read. A failed first read hides every feature-keyed entry (fail closed)
  * and shows no banners; a failed refresh keeps the last answer.
+ *
+ * It resolves to true when this read's answer became the console's answer,
+ * and to false when the read failed or a newer read replaced it; it never
+ * rejects.
  */
-export function loadConsoleManifest(): Promise<void> {
+export function loadConsoleManifest(): Promise<boolean> {
   const mine = ++generation;
   if (snapshot.status !== "ready") publish({ ...snapshot, status: "loading" });
   return consoleManifestApi.manifest().then(
     (manifest) => {
-      if (mine !== generation) return;
+      if (mine !== generation) return false;
       publish({
         status: "ready",
         features: new Map((manifest.features ?? []).map((feature) => [feature.key, feature])),
         banners: manifest.banners ?? NO_BANNERS,
         platform: knownPlatform(manifest.platform),
       });
+      return true;
     },
     () => {
-      if (mine !== generation) return;
+      if (mine !== generation) return false;
       if (snapshot.status !== "ready") publish({ status: "failed", features: new Map(), banners: NO_BANNERS });
+      return false;
     },
   );
 }
