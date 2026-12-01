@@ -9,7 +9,7 @@ const DeploymentChangePriorityScheduling = "priority_scheduling"
 // EventDeploymentPrioritySchedulingOff: the server stored the deployment's
 // priority scheduling switch off because its launch never ran with it.
 // Params: reason (the messages.ErrorPriorityScheduling* code the launch is
-// refused with).
+// refused with) and, when that refusal has any, reason_params.
 const EventDeploymentPrioritySchedulingOff = "DEPLOYMENT_PRIORITY_SCHEDULING_OFF"
 
 // DeploymentsWithPrioritySchedulingOn are the deployments stored with the
@@ -20,12 +20,19 @@ func (s *Store) DeploymentsWithPrioritySchedulingOn() ([]Deployment, error) {
 	return out, err
 }
 
+// PriorityOffReason is why a deployment's launch leaves priority scheduling
+// out: the refusal's code and its params, which the timeline event carries.
+type PriorityOffReason struct {
+	Code   string
+	Params map[string]any
+}
+
 // TurnOffDeploymentPriorityScheduling stores the priority scheduling switch
 // off on the deployments reasons names, each with a lifecycle event on its
 // timeline saying why (its reason), in one transaction. A deployment already
 // off or gone is left as it is and gets no event; the result is how many
 // rows changed.
-func (s *Store) TurnOffDeploymentPriorityScheduling(reasons map[uint]string) (int64, error) {
+func (s *Store) TurnOffDeploymentPriorityScheduling(reasons map[uint]PriorityOffReason) (int64, error) {
 	if len(reasons) == 0 {
 		return 0, nil
 	}
@@ -47,7 +54,11 @@ func (s *Store) TurnOffDeploymentPriorityScheduling(reasons map[uint]string) (in
 		}
 		for _, id := range changed {
 			event := &InstanceEvent{DeploymentID: id}
-			if err := addEventTo(tx, event, EventKindLifecycle, EventDeploymentPrioritySchedulingOff, map[string]any{"reason": reasons[id]}); err != nil {
+			params := map[string]any{"reason": reasons[id].Code}
+			if len(reasons[id].Params) > 0 {
+				params["reason_params"] = reasons[id].Params
+			}
+			if err := addEventTo(tx, event, EventKindLifecycle, EventDeploymentPrioritySchedulingOff, params); err != nil {
 				return err
 			}
 		}

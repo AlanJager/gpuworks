@@ -14,7 +14,7 @@ type priorityStoreFake struct {
 	deps                     []store.Deployment
 	reqs                     map[uint]nodelabel.Requirements
 	listErr, reqsErr, offErr error
-	turnedOff                map[uint]string
+	turnedOff                map[uint]store.PriorityOffReason
 }
 
 func (f *priorityStoreFake) DeploymentsWithPrioritySchedulingOn() ([]store.Deployment, error) {
@@ -25,7 +25,7 @@ func (f *priorityStoreFake) DeploymentRequirementsFor([]uint) (map[uint]nodelabe
 	return f.reqs, f.reqsErr
 }
 
-func (f *priorityStoreFake) TurnOffDeploymentPriorityScheduling(reasons map[uint]string) (int64, error) {
+func (f *priorityStoreFake) TurnOffDeploymentPriorityScheduling(reasons map[uint]store.PriorityOffReason) (int64, error) {
 	if f.offErr != nil {
 		return 0, f.offErr
 	}
@@ -57,9 +57,21 @@ func TestTurnOffUnrunPrioritySchedulingTurnsOffOnlyWhatTheLaunchLeavesOut(t *tes
 	// Each row is turned off with the reason its launch leaves the switch
 	// out, which its timeline event carries.
 	want := map[uint]string{2: messages.ErrorPrioritySchedulingTargetUnverified, 3: messages.ErrorPrioritySchedulingPDUnsupported, 4: messages.ErrorPrioritySchedulingLaunchUnsupported}
-	if off != 3 || !maps.Equal(fake.turnedOff, want) {
+	if off != 3 || !maps.Equal(reasonCodes(fake.turnedOff), want) {
 		t.Fatalf("turned off %d %v, want %v", off, fake.turnedOff, want)
 	}
+	// The refusal's params travel with its code, for the timeline's text.
+	if fake.turnedOff[2].Params["vendor"] == nil {
+		t.Fatalf("the unverified vendor's reason lost its params: %+v", fake.turnedOff[2])
+	}
+}
+
+func reasonCodes(reasons map[uint]store.PriorityOffReason) map[uint]string {
+	out := map[uint]string{}
+	for id, reason := range reasons {
+		out[id] = reason.Code
+	}
+	return out
 }
 
 func TestTurnOffUnrunPrioritySchedulingStopsOnAnError(t *testing.T) {
@@ -90,7 +102,7 @@ func TestTurnOffUnrunPrioritySchedulingStopsOnAnError(t *testing.T) {
 		reqs: map[uint]nodelabel.Requirements{9: {nodelabel.KeyVendor: {"ascend"}}},
 	}
 	off, skipped, err := TurnOffUnrunPriorityScheduling(broken)
-	if err != nil || off != 1 || !maps.Equal(broken.turnedOff, map[uint]string{9: messages.ErrorPrioritySchedulingTargetUnverified}) {
+	if err != nil || off != 1 || !maps.Equal(reasonCodes(broken.turnedOff), map[uint]string{9: messages.ErrorPrioritySchedulingTargetUnverified}) {
 		t.Fatalf("unreadable rows: off=%d turned off %v err=%v", off, broken.turnedOff, err)
 	}
 	if len(skipped) != 2 || skipped[7] == nil || skipped[8] == nil {

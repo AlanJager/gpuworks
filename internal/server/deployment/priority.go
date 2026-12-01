@@ -93,7 +93,7 @@ func engineNameOf(name string) string {
 type PrioritySchedulingStore interface {
 	DeploymentsWithPrioritySchedulingOn() ([]store.Deployment, error)
 	DeploymentRequirementsFor(ids []uint) (map[uint]nodelabel.Requirements, error)
-	TurnOffDeploymentPriorityScheduling(reasons map[uint]string) (int64, error)
+	TurnOffDeploymentPriorityScheduling(reasons map[uint]store.PriorityOffReason) (int64, error)
 }
 
 // TurnOffUnrunPriorityScheduling stores the priority switch off on every
@@ -122,7 +122,7 @@ func TurnOffUnrunPriorityScheduling(st PrioritySchedulingStore) (int64, map[uint
 	if err != nil {
 		return 0, nil, err
 	}
-	off := map[uint]string{}
+	off := map[uint]store.PriorityOffReason{}
 	skipped := map[uint]error{}
 	for index := range deps {
 		dep := &deps[index]
@@ -137,7 +137,7 @@ func TurnOffUnrunPriorityScheduling(st PrioritySchedulingStore) (int64, map[uint
 			continue
 		}
 		if refusal != nil {
-			off[dep.ID] = refusal.Code
+			off[dep.ID] = store.PriorityOffReason{Code: refusal.Code, Params: refusal.Params}
 		}
 	}
 	changed, err := st.TurnOffDeploymentPriorityScheduling(off)

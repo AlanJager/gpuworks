@@ -32,7 +32,7 @@ func TestTurnOffDeploymentPrioritySchedulingWritesOnlyRowsStoredOn(t *testing.T)
 	sub := st.Bus.Subscribe(8, "deployment")
 	defer sub.Close()
 	// One already off, one gone: only the row stored on changes.
-	changed, err := st.TurnOffDeploymentPriorityScheduling(map[uint]string{ids[1]: "R1", ids[2]: "PRIORITY_SCHEDULING_TARGET_UNVERIFIED", 9999: "R3"})
+	changed, err := st.TurnOffDeploymentPriorityScheduling(map[uint]PriorityOffReason{ids[1]: {Code: "R1"}, ids[2]: {Code: "PRIORITY_SCHEDULING_TARGET_UNVERIFIED", Params: map[string]any{"vendor": "Ascend"}}, 9999: {Code: "R3"}})
 	if err != nil || changed != 1 {
 		t.Fatalf("changed = %d err=%v, want 1", changed, err)
 	}
@@ -56,7 +56,7 @@ func TestTurnOffDeploymentPrioritySchedulingWritesOnlyRowsStoredOn(t *testing.T)
 			}
 			continue
 		}
-		if len(events) != 1 || events[0].Kind != EventKindLifecycle || events[0].Data != `{"reason":"PRIORITY_SCHEDULING_TARGET_UNVERIFIED"}` {
+		if len(events) != 1 || events[0].Kind != EventKindLifecycle || events[0].Data != `{"reason":"PRIORITY_SCHEDULING_TARGET_UNVERIFIED","reason_params":{"vendor":"Ascend"}}` {
 			t.Fatalf("events = %+v, want one lifecycle event with the reason", events)
 		}
 	}
@@ -67,7 +67,7 @@ func TestTurnOffDeploymentPrioritySchedulingWritesOnlyRowsStoredOn(t *testing.T)
 		}
 	}
 	// Idempotent: a second run changes nothing and publishes nothing.
-	if changed, err := st.TurnOffDeploymentPriorityScheduling(map[uint]string{ids[2]: "PRIORITY_SCHEDULING_TARGET_UNVERIFIED"}); err != nil || changed != 0 {
+	if changed, err := st.TurnOffDeploymentPriorityScheduling(map[uint]PriorityOffReason{ids[2]: {Code: "PRIORITY_SCHEDULING_TARGET_UNVERIFIED"}}); err != nil || changed != 0 {
 		t.Fatalf("rerun changed = %d err=%v", changed, err)
 	}
 	select {
