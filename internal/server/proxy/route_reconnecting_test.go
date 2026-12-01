@@ -87,6 +87,11 @@ func (h *reconnectingHub) seen() ([]string, int) {
 // reconnectFixture is one plain deployment with a running replica on each of
 // nodes, an engine answering every chat, and a gateway over hub.
 func reconnectFixture(t *testing.T, hub *reconnectingHub, nodes ...string) (*Proxy, string) {
+	p, key, _ := reconnectFixtureStore(t, hub, nodes...)
+	return p, key
+}
+
+func reconnectFixtureStore(t *testing.T, hub *reconnectingHub, nodes ...string) (*Proxy, string, *store.Deployment) {
 	t.Helper()
 	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -122,9 +127,15 @@ func reconnectFixture(t *testing.T, hub *reconnectingHub, nodes ...string) (*Pro
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := New(storeplane.New(st), storeNetworks(st), hub, slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
+	dep, err = st.GetDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Through the production wrapper: the gateway gets storeplane.Tunnels(hub),
+	// as app.go builds it, never the hub itself.
+	p := New(storeplane.New(st), storeNetworks(st), storeplane.Tunnels(hub), slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
 	t.Cleanup(p.Close)
-	return p, key
+	return p, key, dep
 }
 
 func chatThrough(p *Proxy, key string) *httptest.ResponseRecorder {
@@ -218,5 +229,86 @@ func TestANodeGoneLongerThanTheWaitIsStillRefusedAsOffline(t *testing.T) {
 	}
 	if opens, _ := hub.seen(); len(opens) != 0 {
 		t.Fatalf("tunnel opens = %v, want none for a node not waited for", opens)
+	}
+}
+
+// The same holds where route selection reads the rows itself (no route
+// snapshot yet, or one an instance change has passed): the only replica's
+// reconnecting node is the target.
+func TestRowsReadForTheRequestAlsoRouteToAReconnectingNode(t *testing.T) {
+	hub := &reconnectingHub{budget: 5 * time.Second, online: map[string]bool{}, reconnecting: map[string]bool{"solo": true}, registered: make(chan struct{})}
+	p, _, dep := reconnectFixtureStore(t, hub, "solo")
+	tgt, rejection, _ := p.selectDeploymentInstances(dep, "reconnect", "", admission{})
+	if rejection != nil {
+		t.Fatalf("refused %d %q, want the reconnecting node as the target", rejection.status(), rejection.message())
+	}
+	if tgt.nodeUUID != "solo" {
+		t.Fatalf("target node = %q, want the reconnecting one", tgt.nodeUUID)
+	}
+	tgt.lease.release(outcomeCanceled)
+}
+
+// Where the rows are read, a deployment with a replica on a connected node
+// routes there and never asks whether the other node is reconnecting: that
+// question costs a read of the node's row.
+func TestRowsReadForTheRequestNeverAskWhileAConnectedReplicaServes(t *testing.T) {
+	hub := &reconnectingHub{budget: 5 * time.Second, online: map[string]bool{"live": true}, reconnecting: map[string]bool{"back": true}, registered: make(chan struct{})}
+	p, _, dep := reconnectFixtureStore(t, hub, "back", "live")
+	tgt, rejection, _ := p.selectDeploymentInstances(dep, "reconnect", "", admission{})
+	if rejection != nil {
+		t.Fatalf("refused %d %q", rejection.status(), rejection.message())
+	}
+	tgt.lease.release(outcomeCanceled)
+	if tgt.nodeUUID != "live" {
+		t.Fatalf("target node = %q, want the connected replica", tgt.nodeUUID)
+	}
+	if _, asked := hub.seen(); asked != 0 {
+		t.Fatalf("asked %d time(s) whether a node is reconnecting while a connected replica could serve", asked)
+	}
+}
+
+// reconnectingPDHub is the PD harness's hub with its node's agent
+// reconnecting: no session, Reconnecting true.
+type reconnectingPDHub struct {
+	*portHub
+	mu    sync.Mutex
+	opens int
+}
+
+func (h *reconnectingPDHub) Online(string) bool       { return false }
+func (h *reconnectingPDHub) Reconnecting(string) bool { return true }
+func (h *reconnectingPDHub) OpenTunnel(ctx context.Context, node, dst string) (net.Conn, error) {
+	h.mu.Lock()
+	h.opens++
+	h.mu.Unlock()
+	return h.portHub.OpenTunnel(ctx, node, dst)
+}
+
+// A PD deployment picks its prefill and decode roles on connected nodes: its
+// node's agent reconnecting does not route either role there. Routing the
+// decode alone would skip the prefill (sequential mode) or refuse for want of
+// one (concurrent mode); the request is refused as offline, as before.
+func TestPDDeploymentDoesNotRouteToAReconnectingNode(t *testing.T) {
+	for _, mode := range []string{"vllm-nixl", "sglang-mooncake"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newPDHarnessMode(t, mode, 1, "")
+			hub := &reconnectingPDHub{portHub: h.hub}
+			p := New(storeplane.New(h.st), storeNetworks(h.st), storeplane.Tunnels(hub), slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
+			t.Cleanup(p.Close)
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(pdChat))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+h.key)
+			p.Handler()(rec, req)
+			if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"MODEL_NODE_OFFLINE"`) {
+				t.Fatalf("status = %d body %s, want 503 MODEL_NODE_OFFLINE", rec.Code, rec.Body.String())
+			}
+			hub.mu.Lock()
+			opens := hub.opens
+			hub.mu.Unlock()
+			if opens != 0 {
+				t.Fatalf("opened %d tunnel(s) to a PD node whose agent is reconnecting", opens)
+			}
+		})
 	}
 }

@@ -29,6 +29,7 @@ func (h readinessTestHub) OpenTunnel(context.Context, string, string) (net.Conn,
 	return nil, nil
 }
 func (h readinessTestHub) Online(uuid string) bool { return h.online[uuid] }
+func (readinessTestHub) Reconnecting(string) bool  { return false }
 
 func TestExtractModelJSONRestoresBody(t *testing.T) {
 	body := `{"model":"qwen","messages":[{"role":"user","content":"hello"}]}`
@@ -186,7 +187,8 @@ type dialTestHub struct{ addr string }
 func (h dialTestHub) OpenTunnel(context.Context, string, string) (net.Conn, error) {
 	return net.Dial("tcp", h.addr)
 }
-func (h dialTestHub) Online(string) bool { return true }
+func (h dialTestHub) Online(string) bool     { return true }
+func (dialTestHub) Reconnecting(string) bool { return false }
 
 type flushingRecorder struct {
 	*httptest.ResponseRecorder

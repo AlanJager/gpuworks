@@ -172,7 +172,8 @@ func (h *countingHub) OpenTunnel(context.Context, string, string) (net.Conn, err
 	h.tunnels.Add(1)
 	return net.Dial("tcp", h.addr)
 }
-func (h *countingHub) Online(string) bool { return true }
+func (h *countingHub) Online(string) bool     { return true }
+func (*countingHub) Reconnecting(string) bool { return false }
 
 func TestProxyReachesInstancesOverTheServingNetwork(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

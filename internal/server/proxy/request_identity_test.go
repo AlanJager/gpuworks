@@ -208,7 +208,8 @@ func (h *flakyHub) OpenTunnel(context.Context, string, string) (net.Conn, error)
 	}
 	return net.Dial("tcp", h.addr)
 }
-func (h *flakyHub) Online(string) bool { return true }
+func (h *flakyHub) Online(string) bool     { return true }
+func (*flakyHub) Reconnecting(string) bool { return false }
 
 // A retried request reaches the replica that answers with the same trace
 // header the failed attempt carried: the retry is part of the gateway span.

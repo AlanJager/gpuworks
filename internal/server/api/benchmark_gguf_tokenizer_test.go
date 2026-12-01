@@ -346,6 +346,7 @@ func testBenchmarkGGUFTokenizerViaAPI(t *testing.T, tc ggufTokenizerCase) {
 type ggufTokenizerTunnel struct{ node, addr string }
 
 func (t ggufTokenizerTunnel) Online(node string) bool { return node == t.node }
+func (ggufTokenizerTunnel) Reconnecting(string) bool  { return false }
 
 func (t ggufTokenizerTunnel) OpenTunnel(ctx context.Context, node, dst string) (net.Conn, error) {
 	if node != t.node || dst != "127.0.0.1:30000" {

@@ -65,7 +65,8 @@ type midRequestFailHub struct{ readErr error }
 func (h midRequestFailHub) OpenTunnel(context.Context, string, string) (net.Conn, error) {
 	return newMidRequestFailConn(h.readErr), nil
 }
-func (midRequestFailHub) Online(string) bool { return true }
+func (midRequestFailHub) Online(string) bool       { return true }
+func (midRequestFailHub) Reconnecting(string) bool { return false }
 
 // newMidRequestProxy is a one-instance deployment behind a proxy whose tunnels
 // fail the way hub describes; one instance leaves the retry transport no other

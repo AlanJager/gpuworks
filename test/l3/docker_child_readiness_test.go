@@ -39,7 +39,8 @@ func (childReadinessNetworks) ServingEndpoints() (map[string]network.ServingEndp
 
 type childReadinessTunnel struct{}
 
-func (childReadinessTunnel) Online(string) bool { return true }
+func (childReadinessTunnel) Online(string) bool       { return true }
+func (childReadinessTunnel) Reconnecting(string) bool { return false }
 func (childReadinessTunnel) OpenTunnel(ctx context.Context, _ string, dst string) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "tcp", dst)
 }

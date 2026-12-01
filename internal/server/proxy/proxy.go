@@ -42,35 +42,40 @@ const dataLaneUnavailableRetryAfterSeconds = 2
 type Tunneler interface {
 	OpenTunnel(ctx context.Context, nodeUUID, dst string) (net.Conn, error)
 	Online(nodeUUID string) bool
-}
-
-// reconnectingTunneler is a Tunneler that also knows a node whose agent is
-// reconnecting: no session at this moment, seen recently, so OpenTunnel waits
-// for its next session. The hub is one; a Tunneler without it never routes to
-// a node that is not online.
-type reconnectingTunneler interface {
+	// Reconnecting reports a node whose agent has no session at this moment
+	// but is one OpenTunnel waits for: seen recently, so its next session is
+	// expected within the tunnel budget. It may read the node's row.
 	Reconnecting(nodeUUID string) bool
 }
 
-// reconnecting reports a node OpenTunnel would wait for (reconnectingTunneler).
-func (p *Proxy) reconnecting(nodeUUID string) bool {
-	r, ok := p.hub.(reconnectingTunneler)
-	return ok && r.Reconnecting(nodeUUID)
-}
-
-// routable is the node test a pick among candidates uses: a connected node,
-// and only when none of the candidates is on one, also a node whose agent is
-// reconnecting. A replica on a connected node is always preferred, so a
-// deployment with one keeps sending requests there; a deployment whose every
-// replica sits on a reconnecting node sends the request into OpenTunnel's
-// bounded wait instead of refusing it as offline.
-func (p *Proxy) routable(candidates []candidate) func(string) bool {
+// routable is the node test a pick among candidates uses. It is a connected
+// node, and — for a plain deployment (waitReconnecting) none of whose
+// candidates is on a connected node — also a node whose agent is
+// reconnecting: the request then rides OpenTunnel's bounded wait instead of
+// being refused as offline. A replica on a connected node is always
+// preferred, and Reconnecting is never asked while one exists. A node's answer
+// is kept for the pick, which may look at a node more than once.
+func (p *Proxy) routable(candidates []candidate, waitReconnecting bool) func(string) bool {
+	if !waitReconnecting {
+		return p.hub.Online
+	}
 	for _, c := range candidates {
 		if p.hub.Online(c.nodeUUID) {
 			return p.hub.Online
 		}
 	}
-	return func(nodeUUID string) bool { return p.hub.Online(nodeUUID) || p.reconnecting(nodeUUID) }
+	seen := map[string]bool{}
+	return func(nodeUUID string) bool {
+		if p.hub.Online(nodeUUID) {
+			return true
+		}
+		reconnecting, ok := seen[nodeUUID]
+		if !ok {
+			reconnecting = p.hub.Reconnecting(nodeUUID)
+			seen[nodeUUID] = reconnecting
+		}
+		return reconnecting
+	}
 }
 
 // Proxy serves /v1/*.
