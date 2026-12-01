@@ -52,6 +52,10 @@ type Options struct {
 	// order (reversed on uninstall), after the core's own (the host
 	// identity drop-in); see selfinstall.InstallHook.
 	InstallHooks []selfinstall.InstallHook
+	// ServiceStoppedSteps are steps install runs on the installation's data
+	// with the service stopped, in this order; upgrade runs none. See
+	// selfinstall.ServiceStoppedStep.
+	ServiceStoppedSteps []selfinstall.ServiceStoppedStep
 	// Commands are extra subcommands, dispatched after the built-in ones and
 	// listed in the usage after them, in this order. A name that a built-in
 	// subcommand or another extra command already uses makes Run panic: two
@@ -117,6 +121,11 @@ func (o Options) validate() {
 			panic(fmt.Sprintf("cli: install hook %d is nil", n+1))
 		}
 	}
+	for n, step := range o.ServiceStoppedSteps {
+		if step == nil {
+			panic(fmt.Sprintf("cli: service-stopped step %d is nil", n+1))
+		}
+	}
 	seen := map[string]bool{}
 	for _, c := range o.Commands {
 		switch {
@@ -149,11 +158,11 @@ func (o Options) installDeps(stderr io.Writer) selfinstall.Deps {
 	return deps
 }
 
-// installer is the installer install and upgrade run: the build's profile
-// and install hooks, after the core's own (installHooks), over the
-// production dependencies.
+// installer is the installer install and upgrade run: the build's profile,
+// install hooks after the core's own (installHooks) and stopped-service
+// steps, over the production dependencies.
 func (o Options) installer(layout selfinstall.Layout, stderr io.Writer, streams *selfinstall.IO) *selfinstall.Installer {
-	return selfinstall.New(layout, o.installDeps(stderr), streams).WithHooks(o.installHooks(layout)...)
+	return selfinstall.New(layout, o.installDeps(stderr), streams).WithHooks(o.installHooks(layout)...).WithServiceStoppedSteps(o.ServiceStoppedSteps...)
 }
 
 // command is the extra command named name, or nil.

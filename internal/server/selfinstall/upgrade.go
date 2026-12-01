@@ -351,6 +351,8 @@ func (i *Installer) rollback(ctx context.Context, svc Service, serviceUser, back
 
 // finishUpgrade records the new version in the audit log.
 func (i *Installer) finishUpgrade(ctx context.Context, req UpgradeRequest, report *UpgradeReport) {
+	// The new release runs: no stopped-service install is pending.
+	i.forgetSnapshot()
 	if err := i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
 		Action: ActionUpgrade, Result: "ok", ReleaseID: report.To,
 		PreviousReleaseID: report.From, Backup: report.Backup, Mode: report.Mode,

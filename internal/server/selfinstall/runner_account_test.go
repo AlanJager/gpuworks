@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -70,6 +71,26 @@ func TestExecRunnerRunsAnotherAccountThroughSudo(t *testing.T) {
 		"/opt/gpuworks/server/gpuworks", "convert-sqlite", "--data-dir", "/opt/gpuworks/server/data"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("sudo args = %q, want %q", got, want)
+	}
+}
+
+// The account is resolved from the unit's user and group: the uid of the
+// service user, the gid of the service group the unit runs with.
+func TestServiceAccountIsTheUnitsUserAndGroup(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	account, err := h.installer.serviceAccount(h.installer.unitConfig(DefaultServiceUser, ModeSystemd))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if account.Name != DefaultServiceUser || strconv.Itoa(int(account.UID)) != strconv.Itoa(os.Getuid()) || int(account.GID) != os.Getegid() {
+		t.Fatalf("account = %+v", account)
+	}
+	detached, err := h.installer.serviceAccount(h.installer.unitConfig("", ModeNohup))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detached.UID != 1000 {
+		t.Fatalf("a detached service runs as whoever runs install (euid 1000): %+v", detached)
 	}
 }
 
@@ -143,5 +164,16 @@ func TestKeepNativeDatabasePrivateSetsTheBits(t *testing.T) {
 	}
 	if info, _ := os.Stat(outside); info.Mode().Perm() != 0o664 {
 		t.Fatalf("chmod followed a link: outside is %v", info.Mode())
+	}
+}
+
+// A detached service runs as whoever runs install: its group comes from the
+// injected effective gid, not the process's.
+func TestServiceAccountOfADetachedServiceUsesTheInjectedGid(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.installer.deps.Egid = func() int { return 4321 }
+	got, err := h.installer.serviceAccount(h.installer.unitConfig("", ModeNohup))
+	if err != nil || got.UID != 1000 || got.GID != 4321 {
+		t.Fatalf("account = %+v, %v", got, err)
 	}
 }
