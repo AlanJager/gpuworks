@@ -34,6 +34,9 @@ type Service struct {
 	// holds is, per attempt, the gateway preferences its drain took
 	// (drain.go, drain_holds.go).
 	holds drainHolds
+	// sharing is the dispatch's last read of where deployments sit, which
+	// the views reuse (slots.go).
+	sharing sharingCache
 }
 
 func New(st *store.Store, cfg Config) (*Service, error) {
@@ -54,6 +57,9 @@ func New(st *store.Store, cfg Config) (*Service, error) {
 	}
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = time.Second
+	}
+	if cfg.Slots <= 0 {
+		cfg.Slots = DefaultSlots
 	}
 	if cfg.UnconfirmedHold <= 0 {
 		cfg.UnconfirmedHold = 5 * time.Minute
@@ -82,22 +88,16 @@ func (s *Service) notify() {
 	}
 }
 
+// blocker is what refuses a new batch now: another batch's queue
+// (store.CreateAgentUpgrade), nil when nothing does. Upgrades holding slots
+// do not: the new batch's nodes wait in its queue for a slot (ADR 0090
+// decision 7).
 func (s *Service) blocker() (*Blocker, error) {
-	item, err := s.st.AgentUpgradeBlocker(s.heldSince())
-	if err != nil {
-		return nil, err
-	}
-	if item != nil {
-		return &Blocker{RunID: item.RunID, NodeUUID: item.NodeUUID, Name: item.Name, Reason: item.Phase}, nil
-	}
 	queued, err := s.st.AgentUpgradeQueuedBlocker()
-	if err != nil {
+	if err != nil || queued == nil {
 		return nil, err
 	}
-	if queued != nil {
-		return &Blocker{RunID: queued.RunID, NodeUUID: queued.NodeUUID, Name: queued.Name, Reason: "active_run"}, nil
-	}
-	return nil, nil
+	return &Blocker{RunID: queued.RunID, NodeUUID: queued.NodeUUID, Name: queued.Name, Reason: "active_run"}, nil
 }
 
 func (s *Service) Preview(ctx context.Context, uuids []string) (Preview, error) {
@@ -225,7 +225,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (RunView, error
 		}
 		items = append(items, item)
 	}
-	saved, err := s.st.CreateAgentUpgrade(run, items, s.now(), s.heldSince())
+	saved, err := s.st.CreateAgentUpgrade(run, items, s.now())
 	if errors.Is(err, store.ErrAgentUpgradeRequestChanged) {
 		return RunView{}, &Error{Code: "AGENT_UPGRADE_REQUEST_CHANGED", Detail: err.Error()}
 	}

@@ -7,7 +7,7 @@ import (
 	"gorm.io/gorm"
 )
 
-var ErrAgentUpgradeConflict = errors.New("another agent upgrade is active or unconfirmed")
+var ErrAgentUpgradeConflict = errors.New("another agent upgrade batch still has nodes queued")
 var ErrAgentUpgradeRequestChanged = errors.New("idempotency key was used for a different upgrade request")
 
 // AgentUpgradeRun retains user intent and immutable target artifacts. Counts
@@ -147,10 +147,12 @@ func (s *Store) AgentUpgradeBlocker(heldSince time.Time) (*AgentUpgradeItem, err
 	return &item, err
 }
 
-// CreateAgentUpgrade atomically reserves the global upgrade slot and, when
-// continuing a paused run, closes its old queue before creating the new one.
-// heldSince is as for upgradeOutstanding.
-func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeItem, now, heldSince time.Time) (*AgentUpgradeRun, error) {
+// CreateAgentUpgrade atomically creates a batch and its queue. One queue
+// exists at a time: another batch's queued nodes refuse it, unless the new
+// batch continues that paused or interrupted one, whose old queue it then
+// closes. Attempts holding slots do not refuse it: its nodes wait in the
+// queue for a slot (ADR 0090 decision 7).
+func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeItem, now time.Time) (*AgentUpgradeRun, error) {
 	var saved AgentUpgradeRun
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		err := tx.Where("idempotency_key = ?", run.IdempotencyKey).First(&saved).Error
@@ -162,13 +164,6 @@ func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeIte
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
-		}
-		var count int64
-		if err := upgradeOutstanding(tx.Model(&AgentUpgradeItem{}), heldSince).Count(&count).Error; err != nil {
-			return err
-		}
-		if count != 0 {
-			return ErrAgentUpgradeConflict
 		}
 		if run.SourceRunID != 0 {
 			var source AgentUpgradeRun

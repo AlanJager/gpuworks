@@ -76,18 +76,12 @@ func (s *Service) planDrain(node *store.Node) (drainSet, error) {
 	return set, nil
 }
 
-// drain claims the attempt into the draining stage, prefers other replicas
-// over the node's instances and waits for what runs on them. It reports
-// whether the attempt may be dispatched; when it may not, the attempt has
-// already been moved to where it belongs (queued, cancelled) or was never
-// claimed.
+// drain waits, for an attempt already claimed into the draining stage whose
+// preferences are held (start), for what runs on the node. It reports whether
+// the attempt may be dispatched; when it may not, the attempt has already been
+// moved to where it belongs (cancelled) or is left in the stage for the next
+// pass to requeue.
 func (s *Service) drain(ctx context.Context, item *store.AgentUpgradeItem, set drainSet) (bool, error) {
-	claimed, err := s.st.ClaimAgentUpgradeDrain(item.ID, s.now(), s.serialSlots())
-	if err != nil || !claimed {
-		return false, err
-	}
-	s.notify()
-	s.holds.take(item.ID, s.cfg.Gateway, set)
 	cut, err := s.waitDrain(ctx, item.ID, item.RunID, set)
 	if err != nil {
 		// A server that is stopping leaves the stage for startup recovery to

@@ -12,13 +12,13 @@ import (
 
 // queuedAgentUpgrade creates a batch whose nodes are all queued and returns
 // its id and the item id of each node.
-func queuedAgentUpgrade(t *testing.T, st *Store, key string, heldSince time.Time, nodes ...string) (uint, map[string]uint) {
+func queuedAgentUpgrade(t *testing.T, st *Store, key string, nodes ...string) (uint, map[string]uint) {
 	t.Helper()
 	items := make([]AgentUpgradeItem, 0, len(nodes))
 	for _, n := range nodes {
 		items = append(items, AgentUpgradeItem{NodeUUID: n, Name: "host-" + n, Phase: "queued"})
 	}
-	run, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: key, RequestFingerprint: key, TargetVersion: "target"}, items, time.Now().UTC(), heldSince)
+	run, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: key, RequestFingerprint: key, TargetVersion: "target"}, items, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestAgentUpgradeClaimsKeepAtMostTheSlotLimit(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	nodes := []string{"n1", "n2", "n3", "n4", "n5", "n6"}
-	_, ids := queuedAgentUpgrade(t, st, "six", time.Time{}, nodes...)
+	_, ids := queuedAgentUpgrade(t, st, "six", nodes...)
 	slots := AgentUpgradeSlots{Limit: 3, RunLimit: 3}
 	var wg sync.WaitGroup
 	results := make(chan bool, len(nodes))
@@ -113,7 +113,7 @@ func TestAgentUpgradeClaimsKeepAtMostTheSlotLimit(t *testing.T) {
 func TestAgentUpgradeClaimRefusesANodeThatConflictsWithAHolder(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	_, ids := queuedAgentUpgrade(t, st, "three", time.Time{}, "n1", "n2", "n3")
+	_, ids := queuedAgentUpgrade(t, st, "three", "n1", "n2", "n3")
 	open := AgentUpgradeSlots{Limit: 8, RunLimit: 8}
 	if ok, err := st.ClaimAgentUpgrade(ids["n1"], "s1", now, now.Add(time.Minute), open); err != nil || !ok {
 		t.Fatalf("claim n1 = %v, %v", ok, err)
@@ -144,7 +144,7 @@ func TestAgentUpgradeClaimRefusesANodeThatConflictsWithAHolder(t *testing.T) {
 func TestAgentUpgradeClaimRefusesANodeWhoseEarlierUpgradeHoldsItsSlot(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	first, ids := queuedAgentUpgrade(t, st, "first", time.Time{}, "n1", "n2")
+	first, ids := queuedAgentUpgrade(t, st, "first", "n1", "n2")
 	if ok, err := st.ClaimAgentUpgrade(ids["n1"], "s1", now, now.Add(time.Minute), AgentUpgradeSlots{Limit: 8, RunLimit: 8}); err != nil || !ok {
 		t.Fatalf("claim = %v, %v", ok, err)
 	}
@@ -154,7 +154,7 @@ func TestAgentUpgradeClaimRefusesANodeWhoseEarlierUpgradeHoldsItsSlot(t *testing
 	if _, err := st.UpdateAgentUpgradeItem(ids["n1"], []string{"transferring"}, map[string]any{"phase": "unconfirmed", "finished_at": now}); err != nil {
 		t.Fatal(err)
 	}
-	_, later := queuedAgentUpgrade(t, st, "second", now.Add(time.Second), "n1", "n3")
+	_, later := queuedAgentUpgrade(t, st, "second", "n1", "n3")
 	slots := AgentUpgradeSlots{Limit: 8, RunLimit: 8, HeldSince: now}
 	if ok, err := st.ClaimAgentUpgrade(later["n1"], "s1b", now, now.Add(time.Minute), slots); err != nil || ok {
 		t.Fatalf("claim n1 again within its earlier hold = %v, %v; want refused", ok, err)
@@ -175,7 +175,7 @@ func TestAgentUpgradeClaimRefusesANodeWhoseEarlierUpgradeHoldsItsSlot(t *testing
 func TestAgentUpgradeClaimHoldsABatchToItsOwnLimit(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	run, ids := queuedAgentUpgrade(t, st, "canary", time.Time{}, "n1", "n2", "n3")
+	run, ids := queuedAgentUpgrade(t, st, "canary", "n1", "n2", "n3")
 	first := AgentUpgradeSlots{Limit: 2, RunLimit: 1, HeldSince: now}
 	if ok, err := st.ClaimAgentUpgrade(ids["n1"], "s1", now, now.Add(time.Minute), first); err != nil || !ok {
 		t.Fatalf("claim the first node = %v, %v", ok, err)
@@ -209,7 +209,7 @@ func TestAgentUpgradeRunsWithSuccess(t *testing.T) {
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	settle := func(key, phase, code string) uint {
 		t.Helper()
-		run, ids := queuedAgentUpgrade(t, st, key, time.Time{}, "n-"+key)
+		run, ids := queuedAgentUpgrade(t, st, key, "n-"+key)
 		id := ids["n-"+key]
 		if ok, err := st.ClaimAgentUpgrade(id, "s", now, now.Add(time.Minute), AgentUpgradeSlots{Limit: 8, RunLimit: 8}); err != nil || !ok {
 			t.Fatalf("claim %s = %v, %v", key, ok, err)

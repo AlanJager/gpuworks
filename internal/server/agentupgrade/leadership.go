@@ -4,8 +4,6 @@ import (
 	"context"
 	"sync"
 	"time"
-
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // RunBeside runs Run beside other under one context and returns once both
@@ -38,11 +36,12 @@ func (s *Service) beginLeadership(context.Context) error {
 }
 
 // endLeadership drops what this Run kept in memory: the gateway preferences
-// its drains took, and the requeue counts. The next Run, here or on another
+// its drains took, the requeue counts and the read of where deployments sit. The next Run, here or on another
 // member, starts from the persisted stages alone.
 func (s *Service) endLeadership() {
 	s.holds.releaseAll()
 	s.holds.forgetRequeues(nil)
+	s.sharing.discard()
 }
 
 // beginLeadershipUntil retries beginLeadership until it succeeds or ctx
@@ -60,10 +59,4 @@ func (s *Service) beginLeadershipUntil(ctx context.Context) bool {
 		case <-time.After(s.cfg.PollInterval):
 		}
 	}
-}
-
-// serialSlots is the claim rule of one attempt at a time across the
-// platform, which the dispatch still keeps; the store's claim enforces it.
-func (s *Service) serialSlots() store.AgentUpgradeSlots {
-	return store.AgentUpgradeSlots{Limit: 1, RunLimit: 1, HeldSince: s.heldSince()}
 }
