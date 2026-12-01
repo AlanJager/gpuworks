@@ -305,6 +305,18 @@ func DeployTargetCards(node *store.Node, placement any) []deploy.CardFacts {
 type editLaunchBase struct {
 	Quick deploy.LaunchConfig
 	Args  deploy.StoredLaunchConfig
+	// Stored is the row the edit starts from, which the rules an edit judges
+	// only when it changes their inputs compare against
+	// (CheckEditPinnedParallelism).
+	Stored *store.Deployment
+}
+
+// stored is the row an edit preview starts from; nil for a create preview.
+func (b *editLaunchBase) stored() *store.Deployment {
+	if b == nil {
+		return nil
+	}
+	return b.Stored
 }
 
 // evaluationLaunchBase keeps deployment_id's historical missing-ID behavior:
@@ -325,7 +337,7 @@ func (s *Service) evaluationLaunchBase(id uint) (*editLaunchBase, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &editLaunchBase{Quick: quick, Args: deploy.StoredLaunchConfig{Engine: stored.Engine, ExtraArgsText: stored.ExtraArgs}}, nil
+	return &editLaunchBase{Quick: quick, Args: deploy.StoredLaunchConfig{Engine: stored.Engine, ExtraArgsText: stored.ExtraArgs}, Stored: stored}, nil
 }
 
 // StoredLaunchConfig decodes the typed configuration used by both the edit

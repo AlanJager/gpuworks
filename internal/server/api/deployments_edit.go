@@ -264,7 +264,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := planning.ParsePlacement(placement); err != nil {
 			return bad(err)
 		}
-		next.Placement = keepStoredPlacement(dep.Placement, jsonStr(placement))
+		next.Placement = deployment.KeepStoredPlacement(dep.Placement, placement)
 		// Only a card choice the edit makes is judged: an edit of other
 		// fields still saves after a pinned card stops being reported.
 		if next.NodeID != dep.NodeID || next.Placement != dep.Placement {
@@ -329,7 +329,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := a.deployments().PrepareDistributedDeployRequest(req, dp); err != nil {
 			return bad(err)
 		}
-		next.Placement = keepStoredPlacement(dep.Placement, jsonStr(deployment.StoredPlacement(req.Placement, false)))
+		next.Placement = deployment.KeepStoredPlacement(dep.Placement, deployment.StoredPlacement(req.Placement, false))
 	}
 	if shape == deploymentShapePD {
 		if err := planning.CheckPDArgs(engine.Name(), launch.TemplateResidual, launch.UserResidual); err != nil {
@@ -338,18 +338,10 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	}
 	next.QuickParams = keepEquivalentJSON(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick))
 	next.ExtraArgs = deploy.FormatArgsText(launch.UserResidual)
-	// The create's rule on the pinned cards (GWKS-582/589), judged when the
-	// edit changes the placement or the launch that sets the data-parallel
-	// degree: an edit of other fields still saves a deployment stored
-	// before the rule.
-	if next.Placement != dep.Placement || next.QuickParams != dep.QuickParams || next.ExtraArgs != dep.ExtraArgs {
-		dp, err := deploy.PlacementDataParallel(engine.Name(), launch.Quick.DP, launch.TemplateResidual, launch.UserResidual)
-		if err != nil {
-			return bad(err)
-		}
-		if err := deployment.CheckRequestPinnedParallelism(req, dp); err != nil {
-			return bad(err)
-		}
+	// The create's rule on the pinned cards, judged as the edit preview
+	// judges it: only when the edit changes what the rule reads.
+	if err := deployment.CheckEditPinnedParallelism(engine.Name(), req, launch, dep); err != nil {
+		return bad(err)
 	}
 	next.ContainerOverrides = keepEquivalentJSON(dep.ContainerOverrides, jsonStr(req.ContainerOverrides))
 	if image := strings.TrimSpace(req.Image); image != "" {

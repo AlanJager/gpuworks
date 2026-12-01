@@ -119,9 +119,11 @@ func (r *evaluateState) materializeLaunch() bool {
 		r.writeFieldErrors()
 		return false
 	}
-	// The create's rule on the pinned cards, on the degree field it names.
-	if dp, err := deploy.PlacementDataParallel(r.eng.Name(), r.quick.DP, r.launch.TemplateResidual, r.launch.UserResidual); err == nil &&
-		r.errs.add("placement.tp", CheckRequestPinnedParallelism(r.req, dp)) {
+	// The create's rule on the pinned cards, on the degree field it names;
+	// an edit preview judges it as the edit does (CheckEditPinnedParallelism).
+	// A data-parallel degree that cannot be read is reported on its own field.
+	if _, dpErr := deploy.PlacementDataParallel(r.eng.Name(), r.quick.DP, r.launch.TemplateResidual, r.launch.UserResidual); dpErr == nil &&
+		r.errs.add("placement.tp", CheckEditPinnedParallelism(r.eng.Name(), r.req, r.launch, r.base.stored())) {
 		r.writeFieldErrors()
 		return false
 	}

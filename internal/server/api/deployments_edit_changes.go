@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
-	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -14,22 +13,6 @@ import (
 // the same thing, so an edit that did not touch it does not rewrite it.
 func keepEquivalentJSON(stored, edited string) string {
 	if sameJSON(stored, edited) {
-		return stored
-	}
-	return edited
-}
-
-// keepStoredPlacement is keepEquivalentJSON for the placement column, judged
-// on what the stored placement means (planning.StoredPlacementDocument, the
-// draft's reading of it) rather than its text: a row an older server stored
-// with keys or values the document leaves out, sent back unchanged as its
-// draft, keeps its column and plans no change (GWKS-596).
-func keepStoredPlacement(stored, edited string) string {
-	if sameJSON(stored, edited) {
-		return stored
-	}
-	doc, err := planning.StoredPlacementDocument(stored)
-	if err == nil && sameJSON(jsonStr(doc), edited) {
 		return stored
 	}
 	return edited
