@@ -1,0 +1,143 @@
+# ADR 0089: 单独构建的 server 可以给 install 加停服步骤；带集群运行时的构建用它把 SQLite 主库转成单成员副本库
+
+日期：2026-12-01 · 状态：已接受，尚未实施（补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 的 `cli.Options` 扩展点，用于 [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md) 的集群运行时；不改变 `InstallHook` 的契约）
+
+## 背景
+
+单独构建的 server 经 `cli.Options` 给命令行加东西：模块、追加子命令、安装钩子（`selfinstall.InstallHook`）。安装钩子是主机步骤：`install` 在写服务定义、启动服务之前执行它，`upgrade` 在新版本暂存之后、停服之前执行它。两种情况下，原来的服务都可能还在运行。
+
+带集群运行时（`linux && dqlite`）的构建，单机的主库是单成员副本库（`gpuworks.db.dqlite`）。它遇到已有的 SQLite 主库（`gpuworks.db`）时拒绝启动，不会自己转换（`store/runtime_dqlite.go`）。离线转换函数 `store.ImportRuntimeSQLite` 已经实现：就地转换，留一份一致的数据库备份，并把源文件归档。但没有任何命令或安装步骤调用它，所以一台 SQLite 单机换成带集群运行时的构建后，服务起不来。
+
+转换有一组前提，现有的安装钩子一条也满足不了：
+
+- 服务必须停着：转换要独占数据库，而旧二进制不遵守运行时锁。
+- 必须以服务运行时的用户执行：副本库目录的属主必须是运行服务的 uid（`runtime_dqlite.go`），而 `install` 以 root 运行。
+- 源库必须是当前结构：较旧的库要先用 SQLite 后端迁移。
+- 原来的 `master.key` 必须在：转换不会生成新的密钥。
+- 数据目录里不能有没做完的恢复或转换。
+
+这一步只能由新构建自己的二进制来做。`upgrade` 跑的是已安装的旧二进制：
+
+- 它只从升级包里取出名为 `gpuworks` 的成员（`stageUpgradeBinary`）；
+- 它自己启动新二进制，在 60 秒内探活，不通就恢复快照。
+
+在这条路上，新构建的代码在探活之前只执行了 `serve`。`serve` 旁边没有数据库辅助程序 `gpuworks-dqlite`，因为旧 `upgrade` 不会放它。即使有，一次超过 60 秒的转换也会被快照恢复盖在半途的目录上。
+
+单成员副本库此前只出现在经 `cluster install` 安装的集群成员上，普通命令行还把数据目录当作装着 SQLite 文件来处理：
+
+- `install`、`upgrade` 与回滚交还属主时，对数据目录整体执行 `chmod -R g+rwX`，并给目录加 setgid（`selfinstall/user.go:104-107`）。可副本库目录只能由属主访问（`store/runtime_options.go:146-147`），所以经 `install` 装好的单成员副本库，服务下一次启动就被拒绝。
+- `reset-password`、`migrate`、插件命令与追加子命令只认 `gpuworks.db`，并用 SQLite 打开它。
+- `upgrade` 与控制台升级的快照只为 SQLite 设计。
+
+## 决策
+
+1. **停服步骤：`selfinstall.ServiceStoppedStep`，经 `cli.Options.ServiceStoppedSteps` 注册。**
+
+   ```go
+   type ServiceStoppedStep interface {
+       // Check 只读；pending 表示 Apply 有事要做。
+       Check(ctx context.Context, run Runner, layout Layout, account Account) (pending bool, err error)
+       // Apply 在服务停着时执行。
+       Apply(ctx context.Context, run Runner, layout Layout, account Account) error
+   }
+   ```
+
+   - `Account` 是服务运行时的用户：uid、gid、名字。
+   - 各步骤按注册顺序执行。
+   - 两个方法都必须幂等，因为 `install` 失败后重跑会重复执行它们。
+   - 不注册停服步骤的构建，命令行行为与原来相同。
+
+2. **`install` 中的顺序。** 只适用于注册了停服步骤的构建。
+   1. **集群成员。** 数据目录属于控制面集群成员（`selfinstall.ClusterMember`）时，`install` 拒绝，什么都不动。成员由集群命令安装和升级。
+   2. **`Check`。** 在预检查之后、替换二进制、写 `server.yaml` 或数据之前执行，拒绝时这些都不动。遗留共享根目录的迁移与布局变更记录发生在预检查之前，与原来相同。
+   3. **停服并核实。** 只有当某个步骤报告 `pending` 时，`install` 才停掉已有安装的服务，包括当前的服务方式，以及与之不同的上一次服务方式。停服后核实 `server.yaml` 的监听地址都已释放，与 `upgrade` 的 `checkAddrsReleased` 相同。没有释放时拒绝，并把原来在跑的服务重新启动。
+   4. **快照。** 用 `upgrade` 的同一种快照写进 `backups/`，命名为已安装的 release，内容是旧二进制、`gpuworks.db` 及其 `-wal` 与 `-shm`、`master.key`、`server.yaml`。这时还没有任何东西被改动，所以快照就是完整的退路，之后就地迁移旧结构也不怕。
+   5. **照常安装。** 替换二进制、写 `server.yaml`、执行安装钩子、写服务定义、交还属主。
+   6. **`Apply`，然后启动。** 在服务启动之前，以 `Account` 执行 `Apply`。
+
+   `Apply` 失败时，`install` 不启动服务，立即返回，服务保持停止。错误写明三件事：失败原因、快照路径、用快照恢复的步骤（服务停着，把快照里的 `bin/gpuworks`、`data/*`、`server.yaml` 放回原处，再按转换操作目录里的 `recovery.txt` 处理半途的转换）。`install` 不会自动换回原版本：转换失败时服务停着、数据不动，由操作者决定退回还是改正后重跑。
+
+   没有步骤报告 `pending` 时（例如修复一台已经是副本库的安装），`install` 与原来一样：不停服、不做快照，最后重启服务。
+
+3. **`upgrade` 与控制台升级不执行停服步骤。**
+   - 执行 `upgrade` 的是已安装的二进制，它的步骤属于旧版本。从开源版或旧版发起时它根本没有步骤，所以由它来检查，挡不住需要挡的那些升级。
+   - 在 `upgrade` 里转换也不安全。`upgrade` 起不来时恢复的快照只有 SQLite 那一组文件：在 `upgrade` 里转换、随后又回滚，就会在恢复回来的 `gpuworks.db` 旁边留下已经发布的副本库目录，下一次转换拒绝。转换也不该受 60 秒探活时限的约束。
+   - 所以需要停服才能做的数据变更只在 `install` 里做。升级到带集群运行时的构建、遇到 SQLite 主库时：新 server 起不来，`upgrade` 照常自动回滚，日志里的拒绝（决策 7）指明要执行的 `install`。
+
+4. **以服务账户执行：`Command.Account`。** `selfinstall.Command` 增加 `Account *Account`，`ExecRunner` 据此以那个 uid 和 gid 运行命令，补充组为空：
+   - 当前有效用户是 root：直接设进程凭据；
+   - 当前有效用户就是那个账户：原样执行；
+   - 否则经 `sudo -u '#<uid>' -g '#<gid>'` 执行。
+
+   带 `Account` 的命令使用固定的最小环境（`PATH`、`HOME=/`、`LANG=C`），工作目录为数据目录。所以以 root 直接运行与经 sudo 运行时，子进程看到的环境相同，调用者的 `GPUWORKS_DQLITE_BIN` 之类的变量不会被带进去。
+
+   动数据库的停服步骤用它重新执行已安装的二进制，数据库的工作在那个子进程里完成，新文件生来就属于服务账户。子进程运行的正是马上要提供服务的那个二进制，所以数据库迁移到的结构就是它要用的结构。
+
+5. **副本库目录也算已有数据库。** 数据目录里只有 `gpuworks.db.dqlite`、没有 `gpuworks.db` 时，`install` 同样按已有数据库处理：不询问、也不写初始管理员密码。
+
+6. **交还属主时，副本库只有属主可访问。**
+   - `install`、`upgrade` 与回滚交还属主时，仍对数据目录整体做组共享。
+   - 之后，对 `gpuworks.db.dqlite` 与转换操作目录（`.gpuworks-sqlite-import-*`，里面有 `master.key` 的副本）执行 `chmod -R go-rwx`，并去掉其中目录的 setgid。
+   - 属主照常改为服务账户。
+
+   这一条对所有构建都生效：没有副本库目录的数据目录不受影响。
+
+7. **带集群运行时的构建拒绝 SQLite 主库时，指明解决办法。**
+   - 拒绝的错误是 `*store.SQLiteConversionRequiredError`，带数据库路径与安装目录。
+   - 英文原文：解开这个版本的发布包，用包里的二进制执行 `install --dir <安装目录>`，它会在服务启动前转换数据库；源文件未被改动。
+   - 这个错误只进 server 日志与启动失败的输出，所以没有产品码。
+
+8. **转换的判定与执行只有一处，在 `linux && dqlite` 后。** `store.InspectRuntimeSQLite(dataDir)` 只读，给 `Check` 用；`store.ConvertRuntimeSQLite(ctx, dataDir)` 给 `Apply` 用。两者共用同一张判定表，结果都带类型，调用方用 `errors.As` 区分：
+
+   | 数据目录 | 结果 |
+   |---|---|
+   | 有 `gpuworks.db.maintenance`（上一次转换没做完）或恢复标记 | `*RuntimeConversionInterruptedError`，什么都不动 |
+   | `gpuworks.db` 与 `gpuworks.db.dqlite` 都在 | `*RuntimeConversionConflictError`，什么都不动 |
+   | 只有 `gpuworks.db.dqlite` | 不需要转换 |
+   | 都没有 | 不需要转换（全新安装） |
+   | 只有 `gpuworks.db` | 需要转换 |
+
+   需要转换时，`InspectRuntimeSQLite` 先核对会让转换失败的条件。任何一条不满足，就返回 `*RuntimeConversionPreconditionError`，带原因与参数：
+   - `master.key` 存在且非空；
+   - 源库的结构版本不高于本构建；
+   - 数据目录所在文件系统的空闲空间，至少是 `gpuworks.db` 加 `-wal` 大小的 3 倍。一份是一致备份 `backup.db`；副本库目录最多两份，因为导入的行先写进 Raft 日志，dqlite 之后再为它们做一次快照，两者会同时存在一段时间。源文件靠改名归档，不占额外空间。
+   - 安装不会交还属主时（服务账户是 root，或独立运行），数据目录的属主就是运行服务的用户。其他情况下，`install` 在 `Apply` 之前就把属主交给了服务账户。
+
+   `ConvertRuntimeSQLite` 先用 SQLite 后端把源库就地迁移到当前结构，再交给 `ImportRuntimeSQLite`。成功时返回操作目录；失败时返回 `*RuntimeConversionError`，带数据库路径与操作目录。
+
+   失败码与文案归注册步骤的构建：命令行没有 locale，核心只给带参数的类型。
+
+## 扩展等级
+
+- 现状：安装期的扩展只有安装钩子，在服务仍在运行时执行。它们编译进同一个二进制、经 `cli.Options` 注册，是单一接缝，即 L1（[ADR 0084](0084-extension-levels-and-table-kind-registry.md) 决策 1）。
+- 目标：停服步骤同样是 L1。由核心决定：
+  - 它在什么时刻执行；
+  - 执行时服务处于什么状态，有没有快照；
+  - 以谁的身份运行。
+
+  构建只决定做什么。不开放到 L2、L3，所以不需要逐条回答准则。没有注册停服步骤的构建，行为不变。
+
+## 取舍
+
+- **在 `install` 里转换 vs 在 `serve` 启动时转换。** 启动时转换能覆盖由旧二进制发起的 `upgrade`，但那条路上没有数据库辅助程序；而且一次超过 60 秒探活时限的转换，会被快照恢复盖在半途的目录上，不安全。在 `install` 里转换，要求操作者用新包里的二进制执行 `install`：多一条命令，换来没有时限、失败时服务停着、有快照可退。
+- **新扩展点 vs 让安装钩子自己停服。** 钩子不知道服务方式（systemd、nohup、launchd），也不知道服务账户。让它停服，就得把核心的服务管理复制一份。由核心停服、核实、做快照、降权，构建只写数据步骤。
+- **以服务账户执行 vs 以 root 执行再改属主。** 以 root 转换后再改属主，要知道副本库的全部文件。辅助程序自己决定文件布局，核心不该替它枚举。以服务账户运行，文件生来就对。
+- **进程凭据或 `sudo -u` vs `setpriv`。** `setpriv` 在精简系统上可能没有；以 root 运行时，它还会把调用者的整个环境带进子进程。`install` 本来就依赖 root 或 sudo，不另加依赖。
+- **自动换回原版本 vs 停住。** 自动换回最省事，但转换失败时的做法已经定为：服务停着、数据不动，输出写明原因与恢复步骤。有了快照，「换回」就是几条有据可查的命令，不必只靠操作前的冷备份。
+
+## 后果
+
+- 注册了停服步骤的构建，`install` 在有事要做时停服。停服时间包括快照与转换，长短取决于数据库的大小。没有事要做时与原来一样。
+- 停服后的核实只看监听地址。手工启动在别的地址上、又不遵守运行时锁的旧 server 进程看不到；安装手册要求操作者先停掉所有 server 进程。
+- **单成员副本库在普通命令行上还有三处缺口，工单 GWKS-603、GWKS-604、GWKS-605、GWKS-606，各写一份 ADR。** 在它们解决之前，不能把普通单机的发行构建换成带集群运行时的构建。
+  1. **维护命令只按 SQLite 打开数据库**（`reset-password` 是 GWKS-603，其余是 GWKS-604；两张单的修法都建议由 `store` 按构建给出服务后端）。
+     - `reset-password` 只认 `gpuworks.db`，所以副本库上无法重置管理员密码（`cli/main.go:455-476`）。
+     - `migrate`、插件命令、追加子命令（`cli.Env.OpenMaintenanceStore`）与 `uninstall` 的资源清单都用 SQLite 打开 `gpuworks.db`（`cli/maintenance_store.go:15-16`、`cli/plugin.go:137`、`cli/uninstall.go:104`）。这会在副本库旁边新建一个空的 SQLite 文件，下一次启动因此被拒绝。
+  2. **控制台升级的快照没有为副本库设计**（GWKS-605）。 它对当前连接执行 `VACUUM INTO`（`store/snapshot.go:30`），恢复时写回 `data/gpuworks.db`（`selfinstall/inservice.go:135-146`）。这条路径从未在副本库上验证过，恢复后还会在副本库旁边多出一个 SQLite 文件。
+  3. **`upgrade` 的快照成员只有 SQLite 那一组文件**（GWKS-606）（`selfinstall/backup.go:31-39`）。主库是副本库时，升级起不来后的自动回滚不会换回数据库。
+- `upgrade` 不替换数据库辅助程序。辅助程序的协议版本（`cluster.HelperProtocolVersion`）不变时没有影响。
+- 由不认识停服步骤的二进制发起、目标是带集群运行时的构建的 `upgrade`，没有提前检查，失败要等 60 秒探活。另一种做法是在 `upgrade` 里询问暂存的新二进制能否打开这个数据目录，与询问它的版本线、控制台升级协议同一种做法。本 ADR 不做。
+
+## 实施状态
+
+未实施。
