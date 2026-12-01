@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // RunBeside runs Run beside other under one context and returns once both
@@ -58,4 +60,10 @@ func (s *Service) beginLeadershipUntil(ctx context.Context) bool {
 		case <-time.After(s.cfg.PollInterval):
 		}
 	}
+}
+
+// serialSlots is the claim rule of one attempt at a time across the
+// platform, which the dispatch still keeps; the store's claim enforces it.
+func (s *Service) serialSlots() store.AgentUpgradeSlots {
+	return store.AgentUpgradeSlots{Limit: 1, RunLimit: 1, HeldSince: s.heldSince()}
 }

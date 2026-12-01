@@ -71,11 +71,11 @@ func TestAgentUpgradeGlobalReservationIdempotencyAndCAS(t *testing.T) {
 		t.Fatalf("overlap=%v", err)
 	}
 	items, _ := st.AgentUpgradeItems(r.ID)
-	ok, err := st.ClaimAgentUpgrade(items[0].ID, "session", now, now.Add(time.Minute), time.Time{})
+	ok, err := st.ClaimAgentUpgrade(items[0].ID, "session", now, now.Add(time.Minute), AgentUpgradeSlots{Limit: 1, RunLimit: 1})
 	if err != nil || !ok {
 		t.Fatalf("claim=%v %v", ok, err)
 	}
-	ok, err = st.ClaimAgentUpgrade(items[0].ID, "another", now, now.Add(time.Minute), time.Time{})
+	ok, err = st.ClaimAgentUpgrade(items[0].ID, "another", now, now.Add(time.Minute), AgentUpgradeSlots{Limit: 1, RunLimit: 1})
 	if err != nil || ok {
 		t.Fatalf("double claim=%v %v", ok, err)
 	}
@@ -113,10 +113,10 @@ func drainingAttempt(t *testing.T) (*Store, uint) {
 	if err != nil || len(items) != 1 {
 		t.Fatalf("items=%+v err=%v", items, err)
 	}
-	if ok, err := st.ClaimAgentUpgradeDrain(items[0].ID, now, time.Time{}); err != nil || !ok {
+	if ok, err := st.ClaimAgentUpgradeDrain(items[0].ID, now, AgentUpgradeSlots{Limit: 1, RunLimit: 1}); err != nil || !ok {
 		t.Fatalf("claim the drain=%v %v", ok, err)
 	}
-	if ok, err := st.ClaimAgentUpgradeDrain(items[0].ID, now, time.Time{}); err != nil || ok {
+	if ok, err := st.ClaimAgentUpgradeDrain(items[0].ID, now, AgentUpgradeSlots{Limit: 1, RunLimit: 1}); err != nil || ok {
 		t.Fatalf("second drain claim=%v %v; want refused", ok, err)
 	}
 	return st, run.ID
@@ -263,7 +263,7 @@ func TestAgentUpgradeContinueHandoffIsAtomic(t *testing.T) {
 	if items[0].Phase != "cancelled" || items[0].Reason != "superseded" {
 		t.Fatalf("old=%+v", items)
 	}
-	if ok, err := st.ClaimAgentUpgrade(items[0].ID, "late", now, now.Add(time.Minute), time.Time{}); err != nil || ok {
+	if ok, err := st.ClaimAgentUpgrade(items[0].ID, "late", now, now.Add(time.Minute), AgentUpgradeSlots{Limit: 1, RunLimit: 1}); err != nil || ok {
 		t.Fatalf("old runner claimed after handoff: %v %v", ok, err)
 	}
 	nextItems, _ := st.AgentUpgradeItems(next.ID)
