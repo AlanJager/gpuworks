@@ -92,6 +92,12 @@ func reconnectFixture(t *testing.T, hub *reconnectingHub, nodes ...string) (*Pro
 }
 
 func reconnectFixtureStore(t *testing.T, hub *reconnectingHub, nodes ...string) (*Proxy, string, *store.Deployment) {
+	return reconnectFixtureVia(t, hub, hub, nodes...)
+}
+
+// reconnectFixtureVia is reconnectFixtureStore with the gateway built over
+// tunnels, a hub that may wrap hub.
+func reconnectFixtureVia(t *testing.T, hub *reconnectingHub, tunnels storeplane.AgentTunnels, nodes ...string) (*Proxy, string, *store.Deployment) {
 	t.Helper()
 	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -133,7 +139,7 @@ func reconnectFixtureStore(t *testing.T, hub *reconnectingHub, nodes ...string) 
 	}
 	// Through the production wrapper: the gateway gets storeplane.Tunnels(hub),
 	// as app.go builds it, never the hub itself.
-	p := New(storeplane.New(st), storeNetworks(st), storeplane.Tunnels(hub), slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
+	p := New(storeplane.New(st), storeNetworks(st), storeplane.Tunnels(tunnels), slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
 	t.Cleanup(p.Close)
 	return p, key, dep
 }
@@ -311,4 +317,80 @@ func TestPDDeploymentDoesNotRouteToAReconnectingNode(t *testing.T) {
 			}
 		})
 	}
+}
+
+// lockProbeHub is a reconnectingHub whose Reconnecting checks whether the
+// gateway's balancer lock is free while it runs: the real one reads the
+// node's row, and that lock is what every pick and release of every
+// deployment takes.
+type lockProbeHub struct {
+	*reconnectingHub
+	p        *Proxy
+	heldOnce bool
+}
+
+func (h *lockProbeHub) Reconnecting(uuid string) bool {
+	if h.p != nil && !h.p.balancer.mu.TryLock() {
+		h.heldOnce = true
+	} else if h.p != nil {
+		h.p.balancer.mu.Unlock()
+	}
+	return h.reconnectingHub.Reconnecting(uuid)
+}
+
+// Asking whether a node is reconnecting never happens under the balancer's
+// lock, on either route path: the question may read a row, and while it did
+// under the lock every other deployment's picks and request completions
+// waited for it.
+func TestReconnectingIsNeverAskedUnderTheBalancerLock(t *testing.T) {
+	inner := &reconnectingHub{budget: 5 * time.Second, online: map[string]bool{}, reconnecting: map[string]bool{"solo": true}, registered: make(chan struct{})}
+	probe := &lockProbeHub{reconnectingHub: inner}
+	q, _, dep := reconnectFixtureVia(t, inner, probe, "solo")
+	probe.p = q
+	tgt, rejection, _ := q.selectDeploymentInstances(dep, "reconnect", "", admission{})
+	if rejection != nil {
+		t.Fatalf("refused %d %q, want the reconnecting node", rejection.status(), rejection.message())
+	}
+	tgt.lease.release(outcomeCanceled)
+	if _, asked := inner.seen(); asked == 0 {
+		t.Fatal("never asked whether the node is reconnecting")
+	}
+	if probe.heldOnce {
+		t.Fatal("Reconnecting was asked while the balancer lock was held")
+	}
+}
+
+// A draining replica is not routed to whatever its node's state: when the
+// only replica drains on a reconnecting node, the request gets the answer a
+// draining replica on a connected node gets (held as if the deployment slept),
+// not the offline refusal and not a tunnel to the node.
+func TestADrainingReplicaOnAReconnectingNodeIsAnsweredAsDraining(t *testing.T) {
+	answer := func(t *testing.T, online, reconnecting map[string]bool) (int, string, int) {
+		hub := &reconnectingHub{budget: 5 * time.Second, online: online, reconnecting: reconnecting, registered: make(chan struct{})}
+		p, _, dep := reconnectFixtureStore(t, hub, "solo")
+		p.SetDraining(dep.ID, []string{"solo-replica"}, true)
+		_, rejection, _ := p.selectDeploymentInstances(dep, "reconnect", "", admission{})
+		opens, _ := hub.seen()
+		if rejection == nil {
+			return 0, "", len(opens)
+		}
+		return rejection.status(), rejection.message(), len(opens)
+	}
+	var wantStatus int
+	var wantMsg string
+	t.Run("connected", func(t *testing.T) {
+		wantStatus, wantMsg, _ = answer(t, map[string]bool{"solo": true}, map[string]bool{})
+		if wantStatus == 0 {
+			t.Fatal("a draining only replica on a connected node was routed to")
+		}
+	})
+	t.Run("reconnecting", func(t *testing.T) {
+		status, msg, opens := answer(t, map[string]bool{}, map[string]bool{"solo": true})
+		if status != wantStatus || msg != wantMsg {
+			t.Fatalf("got %d %q, want what a draining replica on a connected node gets: %d %q", status, msg, wantStatus, wantMsg)
+		}
+		if opens != 0 {
+			t.Fatalf("opened %d tunnel(s) to a draining replica", opens)
+		}
+	})
 }

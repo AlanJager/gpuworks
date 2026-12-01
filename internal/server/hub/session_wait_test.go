@@ -371,3 +371,31 @@ func TestReconnectingMatchesTheTunnelWait(t *testing.T) {
 		}
 	}
 }
+
+// Reconnecting keeps its answer for reconnectingAnswerTTL, so a deployment
+// whose node is gone does not read the node's row on every request; past the
+// TTL it reads again.
+func TestReconnectingKeepsItsAnswerBriefly(t *testing.T) {
+	h := newTestHub(t)
+	uuid, _ := newTestNode(t, h.store)
+	clock := time.Now()
+	h.now = func() time.Time { return clock }
+	if err := h.store.TouchNodesAt(map[string]time.Time{uuid: clock.Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if h.Reconnecting(uuid) {
+		t.Fatal("a node gone a minute is reconnecting")
+	}
+	// The row now says it was seen a second ago; within the TTL the answer
+	// is the kept one, past it the row is read again.
+	if err := h.store.TouchNodesAt(map[string]time.Time{uuid: clock.Add(-time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	if h.Reconnecting(uuid) {
+		t.Fatal("the answer was not kept within the TTL")
+	}
+	clock = clock.Add(reconnectingAnswerTTL)
+	if !h.Reconnecting(uuid) {
+		t.Fatal("past the TTL the row was not read again")
+	}
+}

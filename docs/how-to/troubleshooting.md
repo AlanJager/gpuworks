@@ -1303,7 +1303,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | 503 | `MODEL_NODE_OFFLINE` | 副本在运行，但所在节点的 agent 没有连接，且 30 秒内没有心跳（刚断开、正在重连的节点会先等它重连，见下面的 `DATA_LANE_UNAVAILABLE`）；看节点连接状态 |
 | 503 | `DISTRIBUTED_NOT_READY`、`DISTRIBUTED_LEADER_OFFLINE` | 多机部署的 rank 或 leader 没就绪 |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `did not reattach within 5s`） | 节点数据通道断开后 5 秒内没重连；**可重试**，不会回落到控制通道 |
-| 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `has no live agent session`） | agent 正在重连：旧会话已关、5 秒内新会话没注册上；**可重试**。部署的副本都不在已连接的节点上、而其中一个节点 30 秒内有过心跳时，请求也会路由过去等它重连，等不到同样回这个 503；30 秒内没有心跳的节点不等：路由时就回 `MODEL_NODE_OFFLINE`，路由之后才断开的回 502 `UPSTREAM_UNAVAILABLE`。有副本在已连接的节点上时，请求总是先发给它 |
+| 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `has no live agent session`） | agent 正在重连：旧会话已关、5 秒内新会话没注册上；**可重试**。部署的副本都不在已连接的节点上、而其中一个节点 30 秒内有过心跳时，请求也会路由过去等它重连，等不到同样回这个 503；30 秒内没有心跳的节点不等：路由时就回 `MODEL_NODE_OFFLINE`，路由之后才断开的回 502 `UPSTREAM_UNAVAILABLE`。有副本在已连接的节点上时，请求总是先发给它。只有单机、非 PD 的部署会这样等；PD 部署照旧直接回 `MODEL_NODE_OFFLINE`，多机部署回 `DISTRIBUTED_*`，试验场指定实例的请求回 `INSTANCE_OFFLINE`；唯一副本正在排空的，和在已连接节点上一样按休眠处理 |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `agent session did not accept the stream within 5s`） | 节点的会话在 5 秒预算内没有接受这条流（在它的控制通道或数据通道上开流超时）；**可重试**。多见于 agent 刚重连；没有重连、但会话卡住时也会出现 |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `data lane closed under an open stream`） | 请求已经发到节点、还没收到响应时数据通道断开；**可重试**。响应开始返回之后才断开的，客户端看到的是被截断的响应 |
 | 503 + `Retry-After: 2` | `PD_PREFILL_UNAVAILABLE` | PD 部署没有可用的 prefill 实例 |

@@ -53,8 +53,12 @@ type Tunneler interface {
 // candidates is on a connected node — also a node whose agent is
 // reconnecting: the request then rides OpenTunnel's bounded wait instead of
 // being refused as offline. A replica on a connected node is always
-// preferred, and Reconnecting is never asked while one exists. A node's answer
-// is kept for the pick, which may look at a node more than once.
+// preferred, and Reconnecting is never asked while one exists.
+//
+// Reconnecting may read the node's row, and the balancer calls the test while
+// it holds its lock, which every pick and every release of the gateway takes.
+// So each distinct node is asked here, before the pick, and the test the
+// balancer gets only reads those answers.
 func (p *Proxy) routable(candidates []candidate, waitReconnecting bool) func(string) bool {
 	if !waitReconnecting {
 		return p.hub.Online
@@ -64,18 +68,13 @@ func (p *Proxy) routable(candidates []candidate, waitReconnecting bool) func(str
 			return p.hub.Online
 		}
 	}
-	seen := map[string]bool{}
-	return func(nodeUUID string) bool {
-		if p.hub.Online(nodeUUID) {
-			return true
+	reconnecting := make(map[string]bool, len(candidates))
+	for _, c := range candidates {
+		if _, asked := reconnecting[c.nodeUUID]; !asked {
+			reconnecting[c.nodeUUID] = p.hub.Reconnecting(c.nodeUUID)
 		}
-		reconnecting, ok := seen[nodeUUID]
-		if !ok {
-			reconnecting = p.hub.Reconnecting(nodeUUID)
-			seen[nodeUUID] = reconnecting
-		}
-		return reconnecting
 	}
+	return func(nodeUUID string) bool { return p.hub.Online(nodeUUID) || reconnecting[nodeUUID] }
 }
 
 // Proxy serves /v1/*.

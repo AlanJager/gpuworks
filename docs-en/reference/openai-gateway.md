@@ -282,7 +282,7 @@ Every `/v1` response, including a request refused before forwarding, carries `X-
 | `INSTANCE_NOT_RUNNING` | 503 | `server_error` | — | The pinned instance is not running |
 | `INSTANCE_OFFLINE` | 503 | `server_error` | — | The pinned instance's node is offline |
 | `MODEL_NOT_READY` | 503 | `server_error` | — | No running instance is reachable; check deployment status and node connectivity. This alone does not mean the engine is starting |
-| `MODEL_NODE_OFFLINE` | 503 | `server_error` | — | An instance is running and awake, but its node's agent is not connected now and sent no heartbeat in the last 30 seconds (a reconnecting node is waited for first); check the node connection. The engine itself needs no restart |
+| `MODEL_NODE_OFFLINE` | 503 | `server_error` | — | An instance is running and awake, but its node's agent is not connected now and sent no heartbeat in the last 30 seconds (for a single-node, non-PD deployment with no replica on a connected node, a reconnecting node is waited for first); check the node connection. The engine itself needs no restart |
 | `DEPLOYMENT_START_FAILED` | 503 | `server_error` | — | The deployment stopped retrying its start; see the deployment list |
 | `DISTRIBUTED_NOT_READY` | 503 | `server_error` | — | No replica of the multi-node deployment has every rank running on an online node |
 | `DISTRIBUTED_LEADER_OFFLINE` | 503 | `server_error` | — | The node of the multi-node deployment's rank 0 is offline |
@@ -334,6 +334,6 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 <!-- translation-source-sha256: 9c37d4f05b6f03c9e6aff79e566c378a64251aaa8a9fdb9a0f2af24fb3a2745d ### Obtain Usage for Streaming Requests -->
 <!-- translation-source-sha256: b1aad95e9d7e77247af93d91aabebaafbbdcd7f28bfb207c6b8fec973a997271 ### Usage for Messages and Responses -->
 <!-- translation-source-sha256: 1e99cb203865e1dc47e85e652d668709bf98e039c55d60b02f03d99d54a77696 ### Source of Cache Hit Counts in PD Disaggregation Deployments -->
-<!-- translation-source-sha256: 0ae733bdd0bc546864adad748eec01d700c8a13f1c82b3fbb16b21d82d39471f ## Errors -->
+<!-- translation-source-sha256: 91e2cd34ec29ed966358e42906ea32edcb8445a8acff7539df6b799cef27f86d ## Errors -->
 <!-- translation-source-sha256: 8ae89817b16c25868b3a33ebd10d60695c312cb82bf517b25aef2b73b85182c8 ## Playground -->
 <!-- translation-source-sha256: 9923f454eda93d5f4500f52ff744daba8ddd4870a4f1564e373d004af15c11b7 ## Differences and Troubleshooting -->

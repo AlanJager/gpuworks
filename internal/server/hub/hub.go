@@ -103,6 +103,8 @@ type Hub struct {
 	// waits wakes whoever waits for one node's session when that node's
 	// entry in sessions changes (session_waits.go).
 	waits sessionWaits
+	// recent keeps Reconnecting's answers briefly (session_wait.go).
+	recent reconnectingAnswers
 }
 
 type reconnectState struct {
