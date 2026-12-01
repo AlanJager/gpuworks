@@ -41,7 +41,9 @@ func (s *Service) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.reconcile(ctx); err != nil {
+		// A pass cut short by the context's end is this Run ending, not a
+		// failure.
+		if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
 			s.cfg.Logger.Error("agent upgrade reconcile failed", "err", err)
 		}
 		select {

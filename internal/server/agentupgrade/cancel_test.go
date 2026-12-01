@@ -1,8 +1,14 @@
 package agentupgrade
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
+
+	"gorm.io/gorm"
 )
 
 // claimedSince is how many of the batch's nodes left the queue for a slot.
@@ -57,8 +63,8 @@ func TestACancelledPassClaimsNothing(t *testing.T) {
 }
 
 // A context that ends in the middle of a pass stops it at the next claim:
-// the nodes claimed before the cancel go on as usual, none after it is
-// claimed.
+// none after the cancel is claimed, and one claimed just before it goes back
+// to the queue before it is sent anything.
 func TestACancelMidPassStopsAtTheNextClaim(t *testing.T) {
 	f := newSlotsFixture(t, 5, true, 4)
 	r := f.create(t, "five", nil, 0)
@@ -78,11 +84,13 @@ func TestACancelMidPassStopsAtTheNextClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.s.attempts.wait()
-	if got := f.claimedSince(t, r.Record.ID); got != 1 {
-		t.Fatalf("claimed %d node(s) around the cancel: %v; want only n2, claimed before it", got, f.phases(t, r.Record.ID))
+	// n2, claimed before the cancel, is returned to the queue before it is
+	// sent anything; the nodes after the cancel are never claimed.
+	if p := f.phases(t, r.Record.ID); p["n2"] != "queued" || p["n3"] != "queued" || p["n4"] != "queued" || p["n5"] != "queued" {
+		t.Fatalf("phases = %v; want every node back in, or left in, the queue", p)
 	}
-	if p := f.phases(t, r.Record.ID); p["n3"] != "queued" || p["n4"] != "queued" || p["n5"] != "queued" {
-		t.Fatalf("phases = %v; want the nodes after the cancel left queued", p)
+	if f.tr.count() != 1 {
+		t.Fatalf("calls = %v; want only the first node's push", f.tr.callList())
 	}
 }
 
@@ -114,5 +122,68 @@ func TestACancelledDrainIsNotDispatched(t *testing.T) {
 	}
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "queued" || i.StartedAt != nil {
 		t.Fatalf("n1 after recovery = %+v; want it queued and unclaimed", i)
+	}
+}
+
+// The reviewer's probe: the context ends right after the claim's UPDATE has
+// committed, before anything is sent. The node goes back to the queue,
+// unclaimed, rather than into server_stopped and an unknown outcome: nothing
+// was sent to it (ADR 0090 decision 10).
+func TestAContextEndedJustAfterTheClaimSendsNothing(t *testing.T) {
+	f := newSlotsFixture(t, 1, true, 3)
+	r := f.create(t, "one", nil, 0)
+	// A push on an ended context fails, as the hub's stream does.
+	f.tr.mu.Lock()
+	f.tr.push = func(ctx context.Context) error { return ctx.Err() }
+	f.tr.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := f.st.DB().Callback().Update().After("gorm:update").Register("test:cancel-after-claim", func(tx *gorm.DB) {
+		for _, v := range tx.Statement.Vars {
+			if v == "transferring" {
+				cancel()
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.reconcile(ctx); err != nil && ctx.Err() == nil {
+		t.Fatal(err)
+	}
+	f.s.attempts.wait()
+	i := f.item(t, r.Record.ID, "n1")
+	if i.Phase != "queued" || i.StartedAt != nil || i.DeadlineAt != nil || i.BaselineSessionID != "" || i.Reason != "" {
+		t.Fatalf("n1 = %+v; want it back in the queue, unclaimed, not server_stopped", i)
+	}
+	if f.tr.count() != 0 {
+		t.Fatalf("calls = %v; nothing may be sent on the ended context", f.tr.callList())
+	}
+}
+
+// A Run whose context ends in the middle of a pass is losing its leadership
+// or stopping: the pass's context error is not a failure to report.
+func TestARunEndingMidPassLogsNoFailure(t *testing.T) {
+	f := newSlotsFixture(t, 3, true, 3)
+	var logged bytes.Buffer
+	f.s.cfg.Logger = slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	r := f.create(t, "three", nil, 0)
+	f.firstNodeConfirmed(t, r.Record.ID, "n1")
+	ctx, cancel := context.WithCancel(context.Background())
+	f.tr.mu.Lock()
+	f.tr.onConnection = func(uuid string) {
+		if uuid == "n2" {
+			cancel()
+		}
+	}
+	f.tr.mu.Unlock()
+	done := make(chan struct{})
+	go func() { defer close(done); f.s.Run(ctx) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return after its context ended")
+	}
+	if strings.Contains(logged.String(), "reconcile failed") {
+		t.Fatalf("an ended context was logged as a failure:\n%s", logged.String())
 	}
 }

@@ -195,6 +195,15 @@ func (s *Service) carry(ctx context.Context, run store.AgentUpgradeRun, item sto
 // transfer sends the dispatched attempt its fixed artifact, or asks its agent
 // to fetch it, and records what is known of the outcome.
 func (s *Service) transfer(ctx context.Context, run store.AgentUpgradeRun, item store.AgentUpgradeItem, conn Connection) error {
+	// A context that ended after the claim and before anything was sent
+	// returns the attempt to the queue, unclaimed: it was sent nothing, so
+	// it is no unknown outcome (ADR 0090 decision 10).
+	if ctx.Err() != nil {
+		s.holds.release(item.ID)
+		_, err := s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "queued", "reason": "", "started_at": nil, "deadline_at": nil, "baseline_session_id": ""})
+		s.notify()
+		return errors.Join(ctx.Err(), err)
+	}
 	m, err := s.loadManifest(run.ID)
 	if err != nil {
 		return s.artifactFailure(item, err)
