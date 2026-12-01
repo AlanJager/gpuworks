@@ -1,9 +1,10 @@
 package api
 
 // platformLimitRoutes is what a limited server treats other than as a
-// change: every route it serves as a read, as the data plane or as
-// recovery, and the GETs it refuses like a change. A route that is not
-// here is refused while read-only and while locked.
+// change: every route it serves as a read, as the data plane, as recovery
+// or as a reducing write (served when its body, where it is judged, asks
+// only for a reduction), and the GETs it refuses like a change. A route
+// that is not here is refused while read-only and while locked.
 //
 // A new route that reads appears in TestPlatformLimitRoutesAreTheKnownOnes
 // as a difference from this list. Before adding it, check that it changes
@@ -236,6 +237,12 @@ recovery POST /api/v1/updates/server/upload
 recovery POST /api/v1/users/{id}/disable
 recovery PUT /api/v1/updates/auto-check
 recovery PUT /api/v1/updates/channel
+reducing DELETE /api/v1/deployments/{id}
+reducing DELETE /api/v1/nodes/{uuid}
+reducing POST /api/v1/deployments/{id}/stop
+reducing PUT /api/v1/deployments/{id}/replicas
+reducing PUT /api/v1/nodes/{uuid}/gpus/scheduling
+reducing PUT /api/v1/nodes/{uuid}/scheduling
 serve CONNECT /api/v1/playground/v1/*
 serve CONNECT /v1/*
 serve DELETE /api/v1/playground/v1/*

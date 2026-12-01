@@ -1392,6 +1392,12 @@
       }
     },
     {
+      "term_en": "Reducing Write",
+      "translations": {
+        "zh": "缩减写入"
+      }
+    },
+    {
       "term_en": "Extension-Held Card",
       "translations": {
         "zh": "扩展保持的卡"

@@ -869,6 +869,10 @@ _Avoid_: 商品项、SKU（谁决定、为什么决定是功能来源的事）
 功能来源（`featuregate.Source`）对一个[[功能键]]给出的当前答复：完整（full）、只读（read_only）、锁定（locked，界面显示但不能用）或隐藏（hidden），可附限额、链接与带码的说明。server 在扩展路由上按它放行或拒绝（只读放行读与声明为放宽的写；锁定 403；隐藏 404），控制台按 `GET /api/v1/console/manifest` 渲染，自己不推导。正在运行的负载从不因可用性变化而中断。
 _Avoid_: 功能来源内部的状态词（谁决定、为什么是功能来源的事，开源代码只说可用性）
 
+**缩减写入 — Reducing Write**:
+整台服务端受限（只读或锁定）时仍放行的写入：只降低 server 正在运行的、或可供新工作使用的东西，让运维能降低占用、腾出并更换硬件（ADR 0091）。它是 `internal/server/api/platform_limit_reducing.go` 里逐条点名的封闭清单：停止与删除部署、单机部署减少副本、删除节点、节点停止调度或驱逐、卡停止调度；效果取决于请求体的按请求体判断，读不出或不是缩减就按改动拒绝。同一资源上增加或扩大的写入（创建、启动、扩容、接入、恢复调度）不是缩减写入。
+_Avoid_: 按方法推断（不是所有 DELETE 都缩减）、把恢复面或只收回权限的账号操作叫作缩减写入
+
 **节点身份 — Node Identity**:
 认出「同一台机器、同一批卡」的加盐摘要，由核心算出、原始值不出核心（`app.Host.NodeIdentity`）：主机部分摘的是 agent 在 hello 里上报的主机系统 UUID（固件的 DMI/SMBIOS `product_uuid` 或 macOS 的 `IOPlatformUUID`，存于 `nodes.host_system_uuid`），卡部分摘的是本节点可用的卡中带硬件序列号的那些（`accelerator.CardSerial`；昇腾按序号编出的标识不算）。每项是以调用方的盐为密钥的 HMAC-SHA256 前 8 字节，外加原始值末 4 位供人核对。它描述硬件而不是节点：同一台机器上的两个逻辑节点主机部分相同、卡各归各；节点 UUID 才是节点在平台里的身份（`docs/dev/extensions.md`）。
 _Avoid_: 节点 UUID、节点 token（那是平台发的身份，换硬件不变）、机器指纹（只有主机系统 UUID 与卡序列号，不采集别的机器特征）
