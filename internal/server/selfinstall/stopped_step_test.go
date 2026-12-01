@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeStoppedStep is a ServiceStoppedStep that records what it saw: the
@@ -572,5 +573,69 @@ func TestInstallKeepsTheRecordWhenTheServiceNeverBecomesHealthy(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(h.layout.DataDir, pendingInstallName)); err != nil {
 		t.Fatalf("the record was removed: %v", err)
+	}
+}
+
+// A different build installed over a pending install (B failed, then B.1):
+// the record still names the snapshot of the binary B replaced, and B.1's
+// failure names it, not a snapshot of B.
+func TestInstallOfAnotherBuildOverAPendingInstallKeepsTheRecord(t *testing.T) {
+	h, req, step, first := failedFirstRun(t, false)
+	h.installSelf("newer binary")
+	h.installer.WithServiceStoppedSteps(step)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the snapshot "+first) {
+		t.Fatalf("err = %v, want %s", err, first)
+	}
+	if got := onlyBackup(t, h.layout.BackupsDir); got != first {
+		t.Fatalf("snapshots = %s, want only %s", got, first)
+	}
+}
+
+// The operator restored the recorded snapshot by hand: the installed binary
+// is the one it holds again, so the rerun takes a fresh snapshot (it has
+// the newest data) and records that one.
+func TestInstallRerunAfterAManualRestoreTakesAFreshSnapshot(t *testing.T) {
+	h, req, _, first := failedFirstRun(t, false)
+	writeFile(t, h.layout.Binary(), "old binary", 0o755)
+	h.reportsRelease("v1.0.0")
+	h.now = h.now.Add(time.Hour)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || strings.Contains(err.Error(), "restore the snapshot "+first) || strings.Contains(err.Error(), "cold backup") {
+		t.Fatalf("err = %v, want a fresh snapshot", err)
+	}
+	backups, _ := filepath.Glob(filepath.Join(h.layout.BackupsDir, "*.tar.gz"))
+	var fresh string
+	for _, b := range backups {
+		if b != first {
+			fresh = b
+		}
+	}
+	if len(backups) != 2 || fresh == "" || !strings.Contains(err.Error(), "restore the snapshot "+fresh) {
+		t.Fatalf("snapshots = %v, err = %v", backups, err)
+	}
+	if got := snapshotMembers(t, fresh)["bin/gpuworks"]; got != "old binary" {
+		t.Fatalf("the fresh snapshot holds %q", got)
+	}
+	raw := readFile(t, filepath.Join(h.layout.DataDir, pendingInstallName))
+	if !strings.Contains(raw, fresh) {
+		t.Fatalf("record = %s, want it to name %s", raw, fresh)
+	}
+}
+
+// A rerun with this binary installed and no record changed nothing itself,
+// but an earlier run replaced the binary: a refusal says so instead of
+// claiming nothing was changed.
+func TestInstallRefusalOnARerunSaysAnEarlierRunReplacedTheBinary(t *testing.T) {
+	step := &fakeStoppedStep{pending: true, failChk: errors.New("master.key is missing")}
+	h, req := existingWithStep(t, step)
+	writeFile(t, h.layout.Binary(), "new binary", 0o755)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), "this run changed nothing") ||
+		!strings.Contains(err.Error(), "already replaced") {
+		t.Fatalf("err = %v", err)
 	}
 }
