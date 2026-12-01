@@ -2,6 +2,8 @@ package planning
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,7 +51,9 @@ func placementFromRequest(doc *placement.Document) (Placement, error) {
 // RequestPlacementNumbers refuses a number a request's placement states
 // below its minimum (PLACEMENT_NUMBER_INVALID, params.field the path): a
 // tensor or pipeline parallel degree is at least one, a card index at least
-// zero. A degree the request leaves out is nil, so a zero is always one the
+// zero. A card one rank's list pins twice is PLACEMENT_GPU_DUPLICATE on the
+// second statement, in the placement's own cards and in every multi-node and
+// PD unit's. A degree the request leaves out is nil, so a zero is always one the
 // request wrote. The shape itself - unknown keys, a fraction or text where a
 // number goes - was refused when the body was decoded.
 func RequestPlacementNumbers(doc *placement.Document) error {
@@ -64,14 +68,54 @@ func RequestPlacementNumbers(doc *placement.Document) error {
 			return placementNumberInvalid(degree.field, *degree.value, placement.MinDegree)
 		}
 	}
-	for _, list := range []struct {
+	lists := []struct {
 		field  string
 		values []int
-	}{{"placement.gpus", doc.GPUs}, {"placement.gpu_indexes", doc.GPUIndexes}} {
-		for i, index := range list.values {
-			if index < 0 {
-				return placementNumberInvalid(list.field+"["+strconv.Itoa(i)+"]", index, 0)
+	}{{"placement.gpus", doc.GPUs}, {"placement.gpu_indexes", doc.GPUIndexes}}
+	for u, unit := range doc.Units {
+		lists = append(lists, struct {
+			field  string
+			values []int
+		}{fmt.Sprintf("placement.units[%d].gpus", u), unit.GPUIndexes})
+		for f, rank := range unit.Followers {
+			lists = append(lists, struct {
+				field  string
+				values []int
+			}{fmt.Sprintf("placement.units[%d].followers[%d].gpus", u, f), rank.GPUIndexes})
+		}
+	}
+	if doc.PD != nil {
+		for _, role := range slices.Sorted(maps.Keys(doc.PD.Roles)) {
+			for u, unit := range doc.PD.Roles[role].Units {
+				prefix := fmt.Sprintf("placement.pd.roles.%s.units[%d]", role, u)
+				lists = append(lists, struct {
+					field  string
+					values []int
+				}{prefix + ".gpus", unit.GPUIndexes})
+				for f, rank := range unit.Followers {
+					lists = append(lists, struct {
+						field  string
+						values []int
+					}{fmt.Sprintf("%s.followers[%d].gpus", prefix, f), rank.GPUIndexes})
+				}
 			}
+		}
+	}
+	// Each list is the cards of one rank's node: a card is pinned once in
+	// it, and the same index on two ranks is two cards.
+	for _, list := range lists {
+		seen := map[int]bool{}
+		for i, index := range list.values {
+			field := list.field + "[" + strconv.Itoa(i) + "]"
+			if index < 0 {
+				return placementNumberInvalid(field, index, 0)
+			}
+			if seen[index] {
+				return messages.NewProductError(messages.ErrorPlacementGPUDuplicate,
+					fmt.Sprintf("%s pins card %d a second time", field, index),
+					map[string]any{"field": field, "gpu": index})
+			}
+			seen[index] = true
 		}
 	}
 	return nil
