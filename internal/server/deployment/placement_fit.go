@@ -36,14 +36,26 @@ func CheckRequestPinnedParallelism(req *dto.DeployRequest, dp int) error {
 // (GWKS-582/589). The edit and its preview (Evaluate with a deployment id)
 // decide with this one function.
 func CheckEditPinnedParallelism(engine string, req *dto.DeployRequest, launch deploy.Materialized, stored *store.Deployment) error {
+	fitErr, dpErr := checkEditPinnedParallelism(engine, req, launch, stored)
+	if dpErr != nil {
+		return dpErr
+	}
+	return fitErr
+}
+
+// checkEditPinnedParallelism is CheckEditPinnedParallelism with its two
+// failures apart: the rule's refusal, and a data-parallel degree the launch
+// states that cannot be read (the rule is then not judged). The data-parallel
+// degree is read from launch alone.
+func checkEditPinnedParallelism(engine string, req *dto.DeployRequest, launch deploy.Materialized, stored *store.Deployment) (fitErr, dpErr error) {
 	if !editChangesPinnedParallelism(req, launch, stored) {
-		return nil
+		return nil, nil
 	}
 	dp, err := deploy.PlacementDataParallel(engine, launch.Quick.DP, launch.TemplateResidual, launch.UserResidual)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return CheckRequestPinnedParallelism(req, dp)
+	return CheckRequestPinnedParallelism(req, dp), nil
 }
 
 // editChangesPinnedParallelism reports whether an edit of stored changes

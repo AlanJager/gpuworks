@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
@@ -43,26 +41,26 @@ type imageInput struct {
 	CommonEnv               []dto.ImageCommonEnv `json:"common_env" yaml:"common_env"`
 	Notes                   string               `json:"notes" yaml:"notes"`
 	Enabled                 *bool                `json:"enabled" yaml:"enabled"`
-	retiredImageVersionKeys `yaml:"-"`
+	retiredImageVersionKeys `yaml:",inline"`
 }
 
 // retiredImageVersionKeys are keys an import file written for an older
 // release states per version, which a version no longer carries: the
 // adaptation keys (vendors, supported_gpus, unsupported_gpus) and the launch
 // defaults ADR 0031 moved off the catalog. They are declared so the strict
-// JSON reader takes such a file, and never read: the import keeps the
-// version facts and the keys reach nothing.
+// JSON and YAML readers take such a file, and never read: the import keeps
+// the version facts and the keys reach nothing.
 type retiredImageVersionKeys struct {
-	Vendors           json.RawMessage `json:"vendors,omitempty" yaml:"-"`
-	SupportedGPUs     json.RawMessage `json:"supported_gpus,omitempty" yaml:"-"`
-	UnsupportedGPUs   json.RawMessage `json:"unsupported_gpus,omitempty" yaml:"-"`
-	CommandMode       json.RawMessage `json:"command_mode,omitempty" yaml:"-"`
-	ModelMountPath    json.RawMessage `json:"model_mount_path,omitempty" yaml:"-"`
-	EntrypointDisplay json.RawMessage `json:"entrypoint_display,omitempty" yaml:"-"`
-	CmdDisplay        json.RawMessage `json:"cmd_display,omitempty" yaml:"-"`
-	Env               json.RawMessage `json:"env,omitempty" yaml:"-"`
-	DockerArgs        json.RawMessage `json:"docker_args,omitempty" yaml:"-"`
-	ExtraMounts       json.RawMessage `json:"extra_mounts,omitempty" yaml:"-"`
+	Vendors           any `json:"vendors,omitempty" yaml:"vendors,omitempty"`
+	SupportedGPUs     any `json:"supported_gpus,omitempty" yaml:"supported_gpus,omitempty"`
+	UnsupportedGPUs   any `json:"unsupported_gpus,omitempty" yaml:"unsupported_gpus,omitempty"`
+	CommandMode       any `json:"command_mode,omitempty" yaml:"command_mode,omitempty"`
+	ModelMountPath    any `json:"model_mount_path,omitempty" yaml:"model_mount_path,omitempty"`
+	EntrypointDisplay any `json:"entrypoint_display,omitempty" yaml:"entrypoint_display,omitempty"`
+	CmdDisplay        any `json:"cmd_display,omitempty" yaml:"cmd_display,omitempty"`
+	Env               any `json:"env,omitempty" yaml:"env,omitempty"`
+	DockerArgs        any `json:"docker_args,omitempty" yaml:"docker_args,omitempty"`
+	ExtraMounts       any `json:"extra_mounts,omitempty" yaml:"extra_mounts,omitempty"`
 }
 
 type manifestSeriesInput struct {
@@ -78,7 +76,7 @@ type manifestSeriesInput struct {
 	Versions   []imageInput         `json:"versions" yaml:"versions"`
 	// Vendors is the older adaptation key a series stated
 	// (retiredImageVersionKeys); declared and never read.
-	Vendors json.RawMessage `json:"vendors,omitempty" yaml:"-"`
+	Vendors any `json:"vendors,omitempty" yaml:"vendors,omitempty"`
 }
 
 type imageImportPayload struct {
@@ -207,7 +205,11 @@ func decodeImageImport(body []byte, contentType string, out any) (field jsonFiel
 		}
 		payload = imageImportPayload{}
 	}
-	if err := yaml.Unmarshal(body, &payload); err != nil {
+	field, refused, err = decodeYAMLBodyStrictly(body, &payload)
+	if refused {
+		return field, true, nil
+	}
+	if err != nil {
 		if jsonErr != nil {
 			detail := fmt.Sprintf("json: %v; yaml: %v", jsonErr, err)
 			return jsonFieldError{}, false, wrapProductError(ErrorImageImportInvalid, "invalid image import JSON/YAML: "+detail, map[string]any{"detail": detail}, err)

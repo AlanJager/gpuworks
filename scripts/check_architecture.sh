@@ -378,9 +378,10 @@ measure() {
       | grep -v '_test\.go' | grep -v '^internal/server/api/request_body\.go:' | grep -c . || true
     ;;
   api_raw_request_body_reads)
-    grep -rnE '\br\.Body\b' internal/server/api --include='*.go' 2>/dev/null \
+    grep -rnE '[A-Za-z_]\.Body\b' internal/server/api --include='*.go' 2>/dev/null \
       | grep -v '_test\.go' | grep -v '^internal/server/api/request_body\.go:' \
-      | grep -vE 'r\.Body = |r\.Body == nil' | grep -c . || true
+      | grep -vE '\b(resp|res|response|upstream|file|document)\.Body\b' \
+      | grep -vE '\.Body = |\.Body == nil|\.Body != nil' | grep -c . || true
     ;;
   store_domain_imports)
     grep -rnE '"gpuworks\.ai/gpuworks/(pkg/bench|pkg/topoparse|pkg/modelrepo|internal/server/imagecatalog/manifest|internal/server/monitor)' \
