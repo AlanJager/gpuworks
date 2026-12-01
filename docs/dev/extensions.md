@@ -75,6 +75,7 @@ type Service interface{ Run(ctx context.Context) error }
 | `ReapplySchedulingHolds()` | 保持者的答案变了：请求对全部节点（及其卡）重新应用一次保持，不等各节点的下次状态上报 |
 | `ReapplySchedulingHoldsFor(ids)` | 同上，但只对答案变了的那些节点（按节点 id）及其卡重新应用 |
 | `NodeFleet(ctx)` | 全部节点的保持事实（`store.NodeHoldFacts`），按 id（加入顺序）排序，读池上一次查询 |
+| `NodeFleetWork(ctx)` | 同 `NodeFleet`，另带每个节点的活动实例数（`store.NodeWork`），读池上一次查询；第一次调用后，节点的活动实例数在零与非零之间变化时在 `store.NodeFleetTopic` 上发 `NodeWorkChanged`，见[保持者的重新应用与节点集合](#保持者的重新应用与节点集合) |
 | `CardFleet(ctx)` | 全部卡的保持事实（`store.CardHoldFacts`），按节点 id、再按卡的身份排序，读池上一次查询 |
 | `NodeIdentity(ctx, ids, salt)` | 指定节点的加盐硬件身份（`store.NodeIdentity`），原始序列号不出核心，见[节点身份与节点清单](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | 按加入顺序分页的节点清单（`store.NodeInventoryPage`）：名称、加入时间、自己的卡（序号、型号、有无序列号） |
@@ -87,7 +88,7 @@ type Service interface{ Run(ctx context.Context) error }
 | `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `Accounts().SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝，见[身份连接器](#身份连接器) |
 | `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
-`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
+`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
 
 扩展路由挂在 `/api/v1/x/<名>/` 下：`api.RouteSpec.Pattern` 相对 `/api/v1`，是 `/x/<名>` 或以 `/x/<名>/` 开头，且是规整的路径（没有 `.`、`..`、`//` 与结尾的 `/`）；越出自己的命名空间、路径不规整，或同一方法下两个模式只差参数名（`{id}` 与 `{name}`），都在路由构建时 panic。核心不在 `/api/v1/x/` 下注册任何路由，所以模块名可以与核心路径段同名（如 `nodes`），也不会与核心将来新增的路径冲突。
 
@@ -131,7 +132,13 @@ type Service interface{ Run(ctx context.Context) error }
 答案取决于整个节点集合的保持者（例如按加入顺序挑选节点），用下面两样了解集合，而不是在 `Hold` 里记下见过的节点：
 
 - `NodeFleet(ctx)`：全部节点的保持事实，读池上一次查询。只用于启动时和节点集合变化之后合并执行的重算，不在每次上报或每个事件里调用，也不在钩子里调用。先订阅下面的主题再第一次读取，二者之间的变化就不会漏掉。
-- 总线主题 `store.NodeFleetTopic`：节点插入（三条插入路径）、删除，以及改变了保持事实（卡数或厂商；id、UUID、加入时间与所属 Kubernetes 集群不会变；或某张卡的保持事实：卡的增减，卡的序号、厂商或归属变化）的状态上报，各发一个事件，以节点 id 为键；用 `store.NodeFleetChangeOf(ev)` 读出 `{NodeID, Kind}`（`NodeInserted`、`NodeDeleted`、`NodeFactsChanged`），不要解析 `node` 主题的原因文本。没有改变保持事实的例行上报不发事件，所以发布方的开销不变。和所有总线主题一样，跟不上的订阅者只收到每个节点最新的一个事件，所以订阅者把任何事件都当作「这个节点、因而集合变了」，合并后从 `NodeFleet` 重算，不数事件。节点 id 删除后不再复用。
+- 总线主题 `store.NodeFleetTopic`：节点插入（三条插入路径）、删除，以及改变了保持事实（卡数或厂商；id、UUID、加入时间与所属 Kubernetes 集群不会变；或某张卡的保持事实：卡的增减，卡的序号、厂商或归属变化）的状态上报，各发一个事件，以节点 id 为键；有模块调用过 `NodeFleetWork` 之后，节点的活动实例数在零与非零之间变化时也发一个（见下）。用 `store.NodeFleetChangeOf(ev)` 读出 `{NodeID, Kind}`（`NodeInserted`、`NodeDeleted`、`NodeFactsChanged`、`NodeWorkChanged`），不要解析 `node` 主题的原因文本。没有改变保持事实的例行上报不发事件，所以发布方的开销不变。和所有总线主题一样，跟不上的订阅者只收到每个节点最新的一个事件，所以订阅者把任何事件都当作「这个节点、因而集合变了」，合并后从 `NodeFleet` 重算，不数事件。节点 id 删除后不再复用。
+
+保持被保持节点上已运行的工作（保持从不驱逐）的保持者，例如要让「可调度节点的卡加上仍在运行实例的被保持节点的卡」不超过某个容量的保持者，重建被保持的集合时要先放运行着实例的节点，否则改了自己的偏好就可能把一个正在跑工作的节点挤到容量之外。它用下面两样了解哪些节点在运行工作：
+
+- `NodeFleetWork(ctx)`：`NodeFleet` 的事实再加每个节点的活动实例数 `ActiveInstances`（`store.NodeWork`，按 id 排序）。活动实例就是占着节点的卡的实例（`proto.InstanceClaimsCards`，调度账本按同一条规则计卡）：除 `stopped` 与 `failed` 外的所有状态都算，包括正在起来的（`pending`、`pulling`、`starting`、`optimizing`）、`running`（休眠中的实例保持原来的状态，通常是 `running`，休眠只记在它的级别 `SleepLevel` 上）以及正在离开的（`draining`、`pending-removal`、`removing`），因为在 agent 确认引擎退出之前它可能还占着卡；`failed` 只有休眠或唤醒指令失败（阶段为 `sleep`）时算，此时引擎可能仍占着卡。没有放到节点上的实例不计入任何节点。它是读池上的一次查询：按主键顺序读节点，每个节点用 `idx_instances_node_id` 数自己的实例，没有排序、没有临时 B 树、不扫描实例表（`TestNodeWorkQueryPlans`，1000 个节点、3000 个实例）。和 `NodeFleet` 一样只用于启动时与合并后的重算，不在钩子里调用。
+- 这个数不在 `NodeHoldFacts` 里：`NodeHoldFacts` 是每次状态上报在写事务里从节点行构造、交给 `Hold` 的，带上它就要在每次上报里多一次查询。`Hold` 因此看不到它；保持者在重建快照时读 `NodeFleetWork`，把结论放进快照，`Hold` 仍只查快照。
+- `NodeWorkChanged`：第一次调用 `NodeFleetWork` 时 server 记下哪些节点有活动实例，此后在实例变化之后（总线 `instance` 主题的代数，进度上报不推动它）至多每 2 秒（`store.NodeWorkFloor`）重读一次这个集合，一个节点从没有活动实例变为有、或从有变为没有时在 `store.NodeFleetTopic` 上发一个 `NodeWorkChanged`；同一个节点多一个或少一个实例而仍非零时不发，两次重读之间从没有变为有、又变回没有的节点也不发：保持者按哪些节点现在运行着工作行事，而这个节点的状态与上次读到的相同。重读是一次查询：按主键读节点，每个节点用同一个索引找第一个活动实例。没有实例事件的写（另一个进程的写）至迟一分钟（`store.NodeWorkMaxAge`）后被读到。读失败时记日志，从 2 秒起加倍退避重试，不丢掉上次读到的集合，所以漏掉的变化由下一次成功的读发出。没有模块调用 `NodeFleetWork` 的 server 不做这些读。所以先订阅主题、再第一次读，收到任何事件就合并后重读 `NodeFleetWork`，与其他事件一样处理。
 
 ## 按卡的保持者
 

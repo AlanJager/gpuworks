@@ -326,6 +326,19 @@ func InstanceFillsReplica(state string) bool {
 	return true
 }
 
+// InstanceClaimsCards reports whether an instance in this state and phase
+// holds a claim on its node's cards, awake or asleep: every state but
+// stopped, on its way up (pending to optimizing) and on its way out
+// (draining, pending removal, removing) alike, since its engine may own the
+// cards until the agent confirms it is gone. A failed generation is the
+// controller's to remove and holds none, except a failed sleep or wake order
+// (phase PhaseSleep): its engine may still own the cards until the agent
+// confirms it stopped. It is the one definition of the set; the placement
+// ledger and the count of a node's active instances derive from it.
+func InstanceClaimsCards(state, phase string) bool {
+	return state != InstStopped && (state != InstFailed || phase == PhaseSleep)
+}
+
 // Instance lifecycle phases the agent reports while it works on an instance.
 // These are wire values: the server stores them, events carry them and the UI
 // renders them. The agent reports them, so they are named here once instead of

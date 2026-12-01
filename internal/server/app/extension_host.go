@@ -293,6 +293,23 @@ func (h *Host) NodeFleet(ctx context.Context) ([]store.NodeHoldFacts, error) {
 	return h.st.NodeFleet(ctx)
 }
 
+// NodeFleetWork is NodeFleet with each node's active instances
+// (store.NodeWork, store.NodeFleetWork): the instances that hold a claim on
+// its cards, in every state but stopped and failed (a failed sleep or wake
+// order counts), so a holder can place the nodes that run work first.
+// It is one query on the read pool, for the same coalesced recomputes as
+// NodeFleet and never from inside a hook. The first call also has the
+// server announce, on store.NodeFleetTopic as store.NodeWorkChanged, every
+// node whose active instances go from none to some or from some to none
+// after it (at most once per store.NodeWorkFloor, at least once per
+// store.NodeWorkMaxAge); subscribe before the first read, as for NodeFleet.
+func (h *Host) NodeFleetWork(ctx context.Context) ([]store.NodeWork, error) {
+	if err := h.reg.work.Arm(ctx); err != nil {
+		return nil, err
+	}
+	return h.st.NodeFleetWork(ctx)
+}
+
 // CardFleet is every card's hold facts (store.CardHoldFacts), ordered by
 // node id and then card identity, read in one query on the read pool
 // (store.CardFleet). It is NodeFleet for a card holder that derives its

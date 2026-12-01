@@ -1398,6 +1398,12 @@
       }
     },
     {
+      "term_en": "Node Active Instances",
+      "translations": {
+        "zh": "节点的活动实例"
+      }
+    },
+    {
       "term_en": "Extension Module",
       "translations": {
         "zh": "扩展模块"
