@@ -133,6 +133,11 @@ func TestKeepNativeDatabasePrivateSetsTheBits(t *testing.T) {
 	operation := filepath.Join(layout.DataDir, ".gpuworks-sqlite-import-1")
 	outside := filepath.Join(t.TempDir(), "outside")
 	writeFile(t, outside, "x", 0o664)
+	// The umask may have narrowed the mode; set it so a chmod through the
+	// link would show.
+	if err := os.Chmod(outside, 0o664); err != nil {
+		t.Fatal(err)
+	}
 	for _, d := range []string{native, operation} {
 		if err := os.MkdirAll(d, 0o770); err != nil {
 			t.Fatal(err)
