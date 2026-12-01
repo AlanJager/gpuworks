@@ -94,10 +94,14 @@ func (h *Hub) Reconnecting(uuid string) bool {
 // reconnectingAnswerTTL is how long Reconnecting keeps an answer.
 const reconnectingAnswerTTL = time.Second
 
-// reconnectingAnswers are Reconnecting's recent answers per node.
+// reconnectingAnswers are Reconnecting's recent answers per node. A node's
+// answer is dropped when its session registers or goes (forget): either one
+// changes the node's recency, and a kept answer would contradict the wait
+// OpenTunnel makes from the row.
 type reconnectingAnswers struct {
 	mu      sync.Mutex
 	answers map[string]reconnectingAnswer
+	swept   time.Time
 }
 
 type reconnectingAnswer struct {
@@ -121,14 +125,23 @@ func (a *reconnectingAnswers) put(uuid string, reconnecting bool, now time.Time)
 	if a.answers == nil {
 		a.answers = map[string]reconnectingAnswer{}
 	}
-	// Drop what has expired so a fleet's worth of gone nodes does not
-	// accumulate.
-	for k, v := range a.answers {
-		if now.Sub(v.at) >= reconnectingAnswerTTL {
-			delete(a.answers, k)
+	// Drop what has expired, at most once a TTL, so a fleet's worth of gone
+	// nodes neither accumulates nor costs a full scan on every miss.
+	if now.Sub(a.swept) >= reconnectingAnswerTTL || now.Before(a.swept) {
+		for k, v := range a.answers {
+			if now.Sub(v.at) >= reconnectingAnswerTTL {
+				delete(a.answers, k)
+			}
 		}
+		a.swept = now
 	}
 	a.answers[uuid] = reconnectingAnswer{reconnecting: reconnecting, at: now}
+}
+
+func (a *reconnectingAnswers) forget(uuid string) {
+	a.mu.Lock()
+	delete(a.answers, uuid)
+	a.mu.Unlock()
 }
 
 // recentlyOnline reports whether the node heartbeat recently enough for a wait

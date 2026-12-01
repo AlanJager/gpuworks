@@ -399,3 +399,42 @@ func TestReconnectingKeepsItsAnswerBriefly(t *testing.T) {
 		t.Fatal("past the TTL the row was not read again")
 	}
 }
+
+// A node's kept answer does not outlive a change of its session: an agent
+// that registers (and so writes its heartbeat) and drops again within the TTL
+// is reconnecting at once, as OpenTunnel's wait sees it, not the kept "gone".
+func TestReconnectingForgetsItsAnswerWhenTheSessionChanges(t *testing.T) {
+	h := newTestHub(t)
+	uuid, _ := newTestNode(t, h.store)
+	if err := h.store.TouchNodesAt(map[string]time.Time{uuid: time.Now().Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if h.Reconnecting(uuid) {
+		t.Fatal("a node gone a minute is reconnecting")
+	}
+	sess := registeredSession(t, h, uuid) // registering writes last_seen_at
+	h.deregister(sess)
+	if !h.Reconnecting(uuid) {
+		t.Fatal("a node whose agent just registered and dropped is not reconnecting: the kept answer outlived the session change")
+	}
+}
+
+// Sweeping expired answers happens at most once a TTL, not on every miss.
+func TestReconnectingAnswersSweepAtMostOnceATTL(t *testing.T) {
+	var a reconnectingAnswers
+	now := time.Now()
+	a.put("old", false, now.Add(-2*reconnectingAnswerTTL))
+	a.put("first", true, now)
+	if _, ok := a.answers["old"]; ok {
+		t.Fatal("the first put past the TTL did not sweep")
+	}
+	a.answers["stale"] = reconnectingAnswer{at: now.Add(-2 * reconnectingAnswerTTL)}
+	a.put("second", true, now.Add(time.Millisecond))
+	if _, ok := a.answers["stale"]; !ok {
+		t.Fatal("a put within a TTL of the last sweep swept again")
+	}
+	a.put("third", true, now.Add(reconnectingAnswerTTL))
+	if _, ok := a.answers["stale"]; ok {
+		t.Fatal("a put a TTL after the last sweep did not sweep")
+	}
+}
