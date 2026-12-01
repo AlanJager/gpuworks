@@ -22,6 +22,8 @@ import (
 
 // UsageHourly is one hour of a key's use of a deployment. Counts add up as
 // rollup's deltas arrive; see rollup.Usage for what each one counts.
+//
+// Ownership: tenant.
 type UsageHourly struct {
 	HourMS       int64 `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_key,priority:2"`
 	APIKeyID     uint  `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_key,priority:1"`
@@ -36,6 +38,8 @@ func (UsageHourly) TableName() string { return "usage_hourly" }
 
 // UsageDaily is one day (YYYYMMDD in the statistics time zone) of a key's use
 // of a deployment, rolled up from its hours.
+//
+// Ownership: tenant.
 type UsageDaily struct {
 	Day          int32 `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_key,priority:2"`
 	APIKeyID     uint  `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_key,priority:1"`
@@ -66,6 +70,8 @@ func (c UsageCounts) Rollup() rollup.Usage {
 }
 
 // UsageRolledDay records a day whose usage rows are rolled up.
+//
+// Ownership: tenant.
 type UsageRolledDay struct {
 	Day int32 `gorm:"primaryKey;autoIncrement:false"`
 }
@@ -75,6 +81,8 @@ func (UsageRolledDay) TableName() string { return "usage_rolled_days" }
 // UsageRollupState is the single row saying when live accumulation began
 // (LiveSinceMS: requests that ended before it are only known from the
 // one-off fill out of the request log) and how far that fill got.
+//
+// Ownership: tenant.
 type UsageRollupState struct {
 	ID                uint `gorm:"primaryKey"`
 	LiveSinceMS       int64
@@ -86,6 +94,8 @@ func (UsageRollupState) TableName() string { return "usage_rollup_state" }
 
 // DeletedDeployment remembers a deleted deployment's names for the usage and
 // statistics it leaves behind; written in the transaction that deletes it.
+//
+// Ownership: tenant.
 type DeletedDeployment struct {
 	ID         uint   `gorm:"primaryKey;autoIncrement:false"`
 	Name       string `gorm:"size:128"`

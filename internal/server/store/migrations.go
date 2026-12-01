@@ -15,6 +15,8 @@ import (
 )
 
 // SchemaMigration records an applied application-schema migration.
+//
+// Ownership: platform.
 type SchemaMigration struct {
 	Version   int    `gorm:"primaryKey"`
 	Name      string `gorm:"size:128"`

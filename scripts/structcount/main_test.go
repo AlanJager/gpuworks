@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The fixture holds every way of hiding state the line-matching ratchet let
 // through: several names on one line, a lock by pointer, sync.Map, a map type
@@ -136,5 +139,40 @@ func TestUniqueKeysCountEveryGlobalTextKey(t *testing.T) {
 	}
 	if _, err := count("testdata/accounts", "Widget", "uniquekeys"); err == nil {
 		t.Error("uniquekeys succeeded for a measured type whose TableName is not a constant")
+	}
+}
+
+// The ownership measure counts every entity type whose `// Ownership:` line
+// is missing or disagrees with the lists, every entity in neither list, and
+// every listed name that is no entity; types without a GORM tag and
+// unexported types are not entities.
+func TestOwnershipCountsMissingWrongAndUnlistedEntities(t *testing.T) {
+	set := func(names ...string) map[string]bool {
+		out := map[string]bool{}
+		for _, n := range names {
+			out[n] = true
+		}
+		return out
+	}
+	var found []string
+	n, err := ownership("testdata/ownership",
+		set("Account", "Session", "Token", "Gone"),
+		set("Node", "Grouped"),
+		func(line string) { found = append(found, line) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"Gone: listed, but no such entity type in testdata/ownership",
+		"Orphan: in neither list of ADR 0094 decision 9",
+		"Session: says platform, the list says tenant",
+		"Token: no `// Ownership: tenant.` line",
+	}
+	if n != len(want) || strings.Join(found, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("ownership = %d\n%s\nwant %d\n%s", n, strings.Join(found, "\n"), len(want), strings.Join(want, "\n"))
+	}
+	// Listed in both is an error of the lists themselves.
+	if n, err := ownership("testdata/ownership", set("Account", "Session", "Token", "Orphan", "Node"), set("Node", "Grouped"), func(string) {}); err != nil || n != 3 {
+		t.Fatalf("with Node in both lists = %d (%v), want 3 (Node in both, Session wrong, Token missing)", n, err)
 	}
 }

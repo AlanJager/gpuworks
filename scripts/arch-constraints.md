@@ -498,6 +498,25 @@ go run ./scripts/structcount -dir internal/server/store \
 测不到的写法：账号实体放进上面七个之外的新类型（新增账号实体时把它加进 `-type`）、代码里先计数再插入的唯一性检查（如 `external_accounts.go` 按 `username` 计数）、
 `internal/server/store` 之外的 SQL 与 `.sql` 文件、运行时拼出的语句（`fmt.Sprintf`、循环里拼接），以及先建成别的表名、再改名成这七张表之一的 DDL（临时名不以表名加 `_` 开头时）；这几种由评审看。
 
+### store_entities_without_ownership（初值 0，2026-12-01）
+
+意图：每个核心实体类型都写明归属（ADR 0094 决策 9.1），并且与决策 9 的三份封闭清单一致。
+数的是 `internal/server/store`、`internal/server/store/zstack/cloud` 与 `internal/server/store/pstate` 里带 GORM 标签的导出结构体：文档注释里没有 `// Ownership: tenant.` 或 `// Ownership: platform.` 一行、或这行与清单不符、或类型不在任何一份清单里、或同时在两份里的，各算一个；清单上写了却找不到这个类型的，也算一个。
+
+```sh
+CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure ownership \
+  -tenant "$ownership_tenant" -platform "$ownership_platform"
+CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/zstack/cloud -measure ownership \
+  -platform "$ownership_cloud"
+CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -measure ownership \
+  -platform "$ownership_pstate"
+```
+
+清单按包写在 `check_architecture.sh` 的 `ownership_tenant`、`ownership_platform`、`ownership_cloud`、`ownership_pstate` 里，与 ADR 0094 决策 9 的三份清单一一对应：租户数据（步骤已定的与第 2 步分类、在那之前按租户数据对待的）、`store` 的平台数据、`store/zstack/cloud` 的 `CloudHost` 与 `CloudResourceLease`（平台数据），以及 `pstate.Models()` 的推送状态表（都是平台数据）。每个包只传它自己的清单，清单上的名字在这个包里找不到也算一个。
+加 `-v` 逐个打印不符的类型。新增核心实体类型时，把它加进清单、写进 ADR，并给它写这行注释，三者在同一个改动里。
+ADR 平台数据清单里的 `Tenant`（`tenants` 表）由第 1 步建立，到那时才加进 `ownership_platform`。
+不算实体的：没有 GORM 标签的结构体（DTO、扫描目标），以及未导出的类型（如迁移里冻结的旧表形状）。
+
 ### Controller、planning、app 三个枢纽（2026-11-14，初值取当日主线 0a0b5fa6c 实测）
 
 意图：这三个包是每个功能都要改的地方（架构评审 R-20）。拆分工作见总单 GWKS-313（子单 GWKS-303 至 GWKS-312）；

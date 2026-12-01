@@ -4,6 +4,8 @@ import "time"
 
 // ImageSeries is the stable, user-facing family of runtime images. Concrete
 // tags are stored as Image rows in image_versions.
+//
+// Ownership: tenant.
 type ImageSeries struct {
 	ID              uint   `gorm:"primaryKey"`
 	Name            string `gorm:"size:128;uniqueIndex"`
@@ -23,6 +25,8 @@ type ImageSeries struct {
 // Image is a catalog entry for a runtime image. The image itself lives in the
 // node's container runtime; this table owns only distribution metadata and
 // compatibility facts, never launch configuration (ADR 0031).
+//
+// Ownership: tenant.
 type Image struct {
 	ID                uint   `gorm:"primaryKey"`
 	SeriesID          uint   `gorm:"index"`
@@ -67,6 +71,8 @@ type ImageVersion = Image
 func (Image) TableName() string { return "image_versions" }
 
 // ImageNode is the node-local presence and transfer state for a catalog image.
+//
+// Ownership: tenant.
 type ImageNode struct {
 	// RuntimeSizeBytes is a nullable runtime observation, separate from transfer SizeBytes.
 	RuntimeSizeBytes *int64

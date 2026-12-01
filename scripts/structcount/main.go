@@ -20,6 +20,12 @@
 //	                  text columns some unique key holds without the tenant,
 //	                  over the comma-separated -type list, less the
 //	                  Type.Field pairs in -exempt (see uniquekeys.go)
+//	-measure ownership
+//	                  exported GORM entity types of -dir whose doc comment
+//	                  lacks the `// Ownership: tenant.` or `platform.` line of
+//	                  ADR 0094 decision 9.1, or disagrees with -tenant and
+//	                  -platform, the comma-separated closed lists of
+//	                  decision 9 (see ownership.go); -v prints each one
 //
 // A field of a named struct type counts once: moving state into a type of
 // its own is how it leaves the composition root.
@@ -39,10 +45,23 @@ import (
 func main() {
 	dir := flag.String("dir", "", "package directory")
 	typ := flag.String("type", "", "struct type name")
-	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs | uniquekeys")
+	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs | uniquekeys | ownership")
 	exempt := flag.String("exempt", "", "uniquekeys: comma-separated Type.Field pairs not counted")
+	tenant := flag.String("tenant", "", "ownership: comma-separated tenant-owned types")
+	platform := flag.String("platform", "", "ownership: comma-separated platform-owned types")
+	verbose := flag.Bool("v", false, "ownership: print each type that fails on stderr")
 	flag.Parse()
-	n, err := countWith(*dir, *typ, *measure, splitSet(*exempt))
+	var n int
+	var err error
+	if *measure == "ownership" {
+		report := func(string) {}
+		if *verbose {
+			report = func(line string) { fmt.Fprintln(os.Stderr, "  "+line) }
+		}
+		n, err = ownership(*dir, splitSet(*tenant), splitSet(*platform), report)
+	} else {
+		n, err = countWith(*dir, *typ, *measure, splitSet(*exempt))
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "structcount:", err)
 		os.Exit(1)

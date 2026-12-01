@@ -25,6 +25,8 @@ import (
 // changes them through the methods below.
 
 // PluginTrustRoot is a project root that a trust update added or retired.
+//
+// Ownership: platform.
 type PluginTrustRoot struct {
 	KeyID string `gorm:"primaryKey;size:64"`
 	// Alg and PublicKey are the key; empty for a retired root that was
@@ -44,6 +46,8 @@ func (PluginTrustRoot) TableName() string { return "plugin_trust_roots" }
 // list applies under ("gwroot" for the project roots, "host:<keyid>" for an
 // issuer the host operator trusts); an entry by manifest digest applies under
 // every anchor.
+//
+// Ownership: platform.
 type PluginRevocation struct {
 	ID          uint   `gorm:"primaryKey"`
 	Anchor      string `gorm:"size:80;not null;uniqueIndex:idx_plugin_revocations_entry"`
@@ -63,6 +67,8 @@ func (PluginRevocation) TableName() string { return "plugin_trust_revocations" }
 
 // PluginTrustSerial is the highest serial applied from one issuer of trust
 // updates or revocation lists; a lower or equal one is a replay.
+//
+// Ownership: platform.
 type PluginTrustSerial struct {
 	Issuer    string `gorm:"primaryKey;size:128"`
 	Serial    uint64
@@ -74,6 +80,8 @@ func (PluginTrustSerial) TableName() string { return "plugin_trust_serials" }
 
 // PluginFloor is the lowest version a package may be installed, upgraded or
 // rolled back to. It only rises; uninstalling the package keeps it.
+//
+// Ownership: platform.
 type PluginFloor struct {
 	ID         string `gorm:"primaryKey;size:32"`
 	MinVersion string `gorm:"size:128;not null"`
@@ -86,6 +94,8 @@ func (PluginFloor) TableName() string { return "plugin_floors" }
 // PluginMarker is a persisted version marker (extapi.Marker): the format
 // version of one kind of stored plugin state and the server version that
 // wrote it. A server that finds one newer than it knows refuses to start.
+//
+// Ownership: platform.
 type PluginMarker struct {
 	Name      string `gorm:"primaryKey;size:96"`
 	Version   int    `gorm:"not null"`

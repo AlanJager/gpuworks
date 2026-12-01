@@ -5,6 +5,8 @@ import "time"
 // InferenceModel is the flat catalog's original model row.  Executable
 // configurations are stored in InferenceSpecRow; no compatibility/evidence
 // entities are involved in this schema.
+//
+// Ownership: tenant.
 type InferenceModel struct {
 	ID              uint   `gorm:"primaryKey"`
 	ModelID         string `gorm:"size:255;not null;uniqueIndex"`
@@ -39,6 +41,8 @@ func (InferenceModel) TableName() string { return "inference_models" }
 // InferenceSpecRow is one complete, deployable model configuration. JSON fields
 // intentionally remain opaque to SQL; model/spec identity and model metadata
 // are the relational portions of this two-table catalog.
+//
+// Ownership: tenant.
 type InferenceSpecRow struct {
 	ID                 uint   `gorm:"primaryKey"`
 	ModelID            uint   `gorm:"not null;index;uniqueIndex:idx_inference_spec_identity,priority:1"`

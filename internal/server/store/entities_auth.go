@@ -3,6 +3,8 @@ package store
 import "time"
 
 // User is a platform account. A single admin is bootstrapped at startup.
+//
+// Ownership: tenant.
 type User struct {
 	ID           uint   `gorm:"primaryKey"`
 	Username     string `gorm:"uniqueIndex;size:64"`
@@ -29,6 +31,8 @@ type User struct {
 // (ADR 0085): one row per (source, subject). Subject is the identity source's
 // own immutable id, never a username or an email. The source is named by the
 // extension (a plugin package or a compiled module) that owns it.
+//
+// Ownership: tenant.
 type UserIdentity struct {
 	ID     uint `gorm:"primaryKey"`
 	UserID uint `gorm:"index;not null"`
@@ -61,6 +65,8 @@ func (u User) IsAdmin() bool { return u.Role == "admin" }
 // the browser that started the sign-in, then deletes it. Only the ticket's
 // hash is kept. Rows live 60 seconds; every issue sweeps the expired ones, so
 // the table holds the sign-ins of the last minute.
+//
+// Ownership: tenant.
 type SignInTicket struct {
 	// TokenHash is HashToken of the ticket the connector was handed.
 	TokenHash string `gorm:"primaryKey;size:64"`
@@ -87,6 +93,8 @@ func (SignInTicket) TableName() string { return "sign_in_tickets" }
 // Restricted false lets the key reach every deployment. True limits it to the
 // deployments granted in api_key_deployments; a restricted key whose grants
 // are all gone (the deployments were deleted) reaches none.
+//
+// Ownership: tenant.
 type APIKey struct {
 	ID         uint   `gorm:"primaryKey"`
 	Name       string `gorm:"size:128"`
@@ -109,6 +117,8 @@ type APIKey struct {
 // APIKeyDeployment grants a restricted API key one deployment. Rows go with
 // the deployment when it is deleted, so a later deployment that happens to
 // reuse its ID is never granted by accident.
+//
+// Ownership: tenant.
 type APIKeyDeployment struct {
 	APIKeyID     uint `gorm:"primaryKey;autoIncrement:false"`
 	DeploymentID uint `gorm:"primaryKey;autoIncrement:false;index"`
@@ -116,6 +126,8 @@ type APIKeyDeployment struct {
 
 // ManagementSession stores only the hash of a browser or management credential.
 // Deleting the row revokes every JWT or Cookie bound to that login.
+//
+// Ownership: tenant.
 type ManagementSession struct {
 	TokenHash         string `gorm:"primaryKey;size:64"`
 	UserID            uint   `gorm:"index"`

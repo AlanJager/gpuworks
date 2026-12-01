@@ -9,6 +9,8 @@ import (
 // CardHealthEpisode is one stretch in which a card check warned or failed
 // (cardhealth.Tracker). Only problems are stored: a check's passing states
 // live in memory and come again with every status report.
+//
+// Ownership: platform.
 type CardHealthEpisode struct {
 	ID     uint `gorm:"primaryKey"`
 	NodeID uint `gorm:"not null;index:idx_card_health_node_started,priority:1"`

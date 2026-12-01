@@ -14,6 +14,8 @@ package pstate
 
 // Owner is one owner's record of one kind (pstate_owner): the push the core
 // holds for it. Generation increases strictly per owner and kind.
+//
+// Ownership: platform.
 type Owner struct {
 	Owner      string `gorm:"primaryKey;size:64"`
 	Kind       string `gorm:"primaryKey;size:32"`
@@ -29,6 +31,8 @@ func (Owner) TableName() string { return "pstate_owner" }
 // AvailabilityTable is an owner's availability table header
 // (pstate_availability): the down grace it pushed, in seconds, 0 for the
 // core's default.
+//
+// Ownership: platform.
 type AvailabilityTable struct {
 	Owner      string `gorm:"primaryKey;size:64"`
 	DownGraceS int    `gorm:"not null"`
@@ -38,6 +42,8 @@ type AvailabilityTable struct {
 func (AvailabilityTable) TableName() string { return "pstate_availability" }
 
 // AvailabilityRow is one feature key's row (pstate_availability_row).
+//
+// Ownership: platform.
 type AvailabilityRow struct {
 	Owner      string `gorm:"primaryKey;size:64"`
 	Feature    string `gorm:"primaryKey;size:100"`
@@ -50,6 +56,8 @@ func (AvailabilityRow) TableName() string { return "pstate_availability_row" }
 // AvailabilityStep is one step of a feature key's timeline
 // (pstate_availability_step), Step counting from 0. AtMS is 0 for a first
 // step without a time.
+//
+// Ownership: platform.
 type AvailabilityStep struct {
 	Owner      string `gorm:"primaryKey;size:64"`
 	Feature    string `gorm:"primaryKey;size:100"`
@@ -65,6 +73,8 @@ func (AvailabilityStep) TableName() string { return "pstate_availability_step" }
 
 // AvailabilityLimit is one limit of a step (pstate_availability_limit):
 // Max when Unlimited is false.
+//
+// Ownership: platform.
 type AvailabilityLimit struct {
 	Owner     string `gorm:"primaryKey;size:64"`
 	Feature   string `gorm:"primaryKey;size:100"`
@@ -79,6 +89,8 @@ func (AvailabilityLimit) TableName() string { return "pstate_availability_limit"
 
 // FleetCapacity is an owner's fleet capacity table (pstate_fleet_capacity):
 // the selection rule and the codes of its three notices.
+//
+// Ownership: platform.
 type FleetCapacity struct {
 	Owner          string `gorm:"primaryKey;size:64"`
 	Select         string `gorm:"size:32;not null"`
@@ -92,6 +104,8 @@ func (FleetCapacity) TableName() string { return "pstate_fleet_capacity" }
 
 // CapacityStep is one step of the caps (pstate_fleet_capacity_step); a nil
 // cap is unlimited.
+//
+// Ownership: platform.
 type CapacityStep struct {
 	Owner             string `gorm:"primaryKey;size:64"`
 	Step              int    `gorm:"primaryKey;autoIncrement:false"`
@@ -105,6 +119,8 @@ func (CapacityStep) TableName() string { return "pstate_fleet_capacity_step" }
 
 // CapacityKeep is one node an owner's fleet capacity table keeps first
 // (pstate_fleet_capacity_keep).
+//
+// Ownership: platform.
 type CapacityKeep struct {
 	Owner  string `gorm:"primaryKey;size:64"`
 	NodeID int64  `gorm:"primaryKey;autoIncrement:false"`
@@ -114,6 +130,8 @@ type CapacityKeep struct {
 func (CapacityKeep) TableName() string { return "pstate_fleet_capacity_keep" }
 
 // NodeHold is one node an owner holds from scheduling (pstate_node_hold).
+//
+// Ownership: platform.
 type NodeHold struct {
 	Owner  string `gorm:"primaryKey;size:64"`
 	NodeID int64  `gorm:"primaryKey;autoIncrement:false"`
@@ -124,6 +142,8 @@ type NodeHold struct {
 func (NodeHold) TableName() string { return "pstate_node_hold" }
 
 // Banner is one banner of an owner (pstate_banner).
+//
+// Ownership: platform.
 type Banner struct {
 	Owner    string `gorm:"primaryKey;size:64"`
 	BannerID string `gorm:"primaryKey;size:64"`
@@ -134,6 +154,8 @@ type Banner struct {
 func (Banner) TableName() string { return "pstate_banner" }
 
 // BannerStep is one step of a banner (pstate_banner_step).
+//
+// Ownership: platform.
 type BannerStep struct {
 	Owner      string `gorm:"primaryKey;size:64"`
 	BannerID   string `gorm:"primaryKey;size:64"`
@@ -150,6 +172,8 @@ func (BannerStep) TableName() string { return "pstate_banner_step" }
 
 // Attestation is one opaque statement (pstate_attestation); Blob is the
 // statement's bytes as pushed, never interpreted.
+//
+// Ownership: platform.
 type Attestation struct {
 	Owner   string `gorm:"primaryKey;size:64"`
 	Name    string `gorm:"primaryKey;size:64"`
@@ -174,6 +198,8 @@ const (
 // Kind and Entry name the row the notice belongs to (the feature key, the
 // node id in decimal, the banner id, or "" for fleet_capacity), Slot the
 // notice within it. Exactly one of Str, Int and Bool is set.
+//
+// Ownership: platform.
 type NoticeParam struct {
 	Owner string `gorm:"primaryKey;size:64"`
 	Kind  string `gorm:"primaryKey;size:32"`
@@ -190,6 +216,8 @@ func (NoticeParam) TableName() string { return "pstate_notice_param" }
 
 // Down records since when an installed owner has been down
 // (pstate_down), so a restart never renews its grace.
+//
+// Ownership: platform.
 type Down struct {
 	Owner   string `gorm:"primaryKey;size:64"`
 	SinceMS int64  `gorm:"not null"`
@@ -207,6 +235,8 @@ const (
 // Override is an administrator's release of one restriction entry
 // (pstate_override), bound to the owner's generation of the kind when it
 // was made. Value is the loosened cap for OverrideLoosen.
+//
+// Ownership: platform.
 type Override struct {
 	ID         int64  `gorm:"primaryKey;autoIncrement"`
 	Owner      string `gorm:"size:64;not null;index:idx_pstate_override_owner"`
@@ -224,6 +254,8 @@ type Override struct {
 func (Override) TableName() string { return "pstate_override" }
 
 // Clock is extclock's persisted high-water mark (pstate_clock, one row).
+//
+// Ownership: platform.
 type Clock struct {
 	ID    int   `gorm:"primaryKey;autoIncrement:false"`
 	HWMMS int64 `gorm:"not null"`
@@ -238,6 +270,8 @@ const ClockID = 1
 // Marker is a version marker of persisted state (pstate_marker), compared
 // with extapi.CheckMarkers so an older core refuses to start on state a
 // newer core wrote.
+//
+// Ownership: platform.
 type Marker struct {
 	Name      string `gorm:"primaryKey;size:128"`
 	Version   int    `gorm:"not null"`
