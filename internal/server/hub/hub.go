@@ -103,6 +103,8 @@ type Hub struct {
 	// waits wakes whoever waits for one node's session when that node's
 	// entry in sessions changes (session_waits.go).
 	waits sessionWaits
+	// recent keeps Reconnecting's answers briefly (session_wait.go).
+	recent reconnectingAnswers
 }
 
 type reconnectState struct {
@@ -517,6 +519,7 @@ func (h *Hub) register(s *Session) {
 	h.noteReplacedLocked(s, old)
 	duplicate, flagged := h.duplicates.observe(s, old, h.now()) // under h.mu: in replacement order
 	h.waits.notify(s.NodeUUID)
+	h.recent.forget(s.NodeUUID)
 	h.mu.Unlock()
 	if flagged {
 		h.logDuplicateAgents(s, duplicate)
@@ -554,6 +557,7 @@ func (h *Hub) deregister(s *Session) {
 	if cur, ok := h.sessions[s.NodeUUID]; ok && cur == s {
 		delete(h.sessions, s.NodeUUID)
 		h.waits.notify(s.NodeUUID)
+		h.recent.forget(s.NodeUUID)
 		h.mu.Unlock()
 		h.statusQ.forget(s.NodeUUID) // a stale report would mark it online again
 		h.storageQ.forget(s.NodeUUID)

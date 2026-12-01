@@ -341,3 +341,100 @@ func TestOpenTunnel_WaitsAcrossDeregisterThenRegister(t *testing.T) {
 		t.Fatalf("new session ctrl data-plane streams = %d, want 1", got)
 	}
 }
+
+// Reconnecting is the test the gateway asks before it routes to a node with no
+// session: the same one OpenTunnel's wait uses. A node seen within the window
+// is reconnecting; one gone longer, one that never reported, and one with a
+// session are not.
+func TestReconnectingMatchesTheTunnelWait(t *testing.T) {
+	h := newTestHub(t)
+	fresh, _ := newTestNode(t, h.store)
+	stale, _ := newTestNode(t, h.store)
+	never, _ := newTestNode(t, h.store)
+	live, _ := newTestNode(t, h.store)
+	now := time.Now()
+	if err := h.store.TouchNodesAt(map[string]time.Time{fresh: now.Add(-time.Second), stale: now.Add(-time.Minute), live: now}); err != nil {
+		t.Fatal(err)
+	}
+	registeredSession(t, h, live)
+	for _, tc := range []struct {
+		name, uuid string
+		want       bool
+	}{
+		{"seen a second ago, no session", fresh, true},
+		{"gone a minute, no session", stale, false},
+		{"never reported", never, false},
+		{"connected", live, false},
+	} {
+		if got := h.Reconnecting(tc.uuid); got != tc.want {
+			t.Errorf("%s: Reconnecting = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Reconnecting keeps its answer for reconnectingAnswerTTL, so a deployment
+// whose node is gone does not read the node's row on every request; past the
+// TTL it reads again.
+func TestReconnectingKeepsItsAnswerBriefly(t *testing.T) {
+	h := newTestHub(t)
+	uuid, _ := newTestNode(t, h.store)
+	clock := time.Now()
+	h.now = func() time.Time { return clock }
+	if err := h.store.TouchNodesAt(map[string]time.Time{uuid: clock.Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if h.Reconnecting(uuid) {
+		t.Fatal("a node gone a minute is reconnecting")
+	}
+	// The row now says it was seen a second ago; within the TTL the answer
+	// is the kept one, past it the row is read again.
+	if err := h.store.TouchNodesAt(map[string]time.Time{uuid: clock.Add(-time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	if h.Reconnecting(uuid) {
+		t.Fatal("the answer was not kept within the TTL")
+	}
+	clock = clock.Add(reconnectingAnswerTTL)
+	if !h.Reconnecting(uuid) {
+		t.Fatal("past the TTL the row was not read again")
+	}
+}
+
+// A node's kept answer does not outlive a change of its session: an agent
+// that registers (and so writes its heartbeat) and drops again within the TTL
+// is reconnecting at once, as OpenTunnel's wait sees it, not the kept "gone".
+func TestReconnectingForgetsItsAnswerWhenTheSessionChanges(t *testing.T) {
+	h := newTestHub(t)
+	uuid, _ := newTestNode(t, h.store)
+	if err := h.store.TouchNodesAt(map[string]time.Time{uuid: time.Now().Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if h.Reconnecting(uuid) {
+		t.Fatal("a node gone a minute is reconnecting")
+	}
+	sess := registeredSession(t, h, uuid) // registering writes last_seen_at
+	h.deregister(sess)
+	if !h.Reconnecting(uuid) {
+		t.Fatal("a node whose agent just registered and dropped is not reconnecting: the kept answer outlived the session change")
+	}
+}
+
+// Sweeping expired answers happens at most once a TTL, not on every miss.
+func TestReconnectingAnswersSweepAtMostOnceATTL(t *testing.T) {
+	var a reconnectingAnswers
+	now := time.Now()
+	a.put("old", false, now.Add(-2*reconnectingAnswerTTL))
+	a.put("first", true, now)
+	if _, ok := a.answers["old"]; ok {
+		t.Fatal("the first put past the TTL did not sweep")
+	}
+	a.answers["stale"] = reconnectingAnswer{at: now.Add(-2 * reconnectingAnswerTTL)}
+	a.put("second", true, now.Add(time.Millisecond))
+	if _, ok := a.answers["stale"]; !ok {
+		t.Fatal("a put within a TTL of the last sweep swept again")
+	}
+	a.put("third", true, now.Add(reconnectingAnswerTTL))
+	if _, ok := a.answers["stale"]; ok {
+		t.Fatal("a put a TTL after the last sweep did not sweep")
+	}
+}

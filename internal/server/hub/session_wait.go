@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -62,6 +63,85 @@ func (h *Hub) parked(site string) {
 	if h != nil && h.waits.parkedHook != nil {
 		h.waits.parkedHook(site)
 	}
+}
+
+// Reconnecting reports a node whose agent has no session here at this moment
+// but was seen within nodeRecentlyOnlineWindow: OpenTunnel waits for its next
+// session (awaitSession). The gateway routes to such a node only when no
+// replica it could use is on a connected node, so the request takes that wait
+// instead of a refusal the reconnect is about to make unnecessary.
+//
+// The recency comes from the node's row, which every member shares, so a
+// member that never held the node's session (after a leader change) answers
+// the same. The answer is kept for reconnectingAnswerTTL: a deployment whose
+// node is gone asks on every request, and one read a second per node is the
+// cost instead of one per request. Staleness is bounded by the TTL against a
+// window of nodeRecentlyOnlineWindow, and a node that registers a session is
+// online and never asked.
+func (h *Hub) Reconnecting(uuid string) bool {
+	if h.session(uuid) != nil {
+		return false
+	}
+	now := h.now()
+	if answer, ok := h.recent.get(uuid, now); ok {
+		return answer
+	}
+	answer := h.recentlyOnline(uuid)
+	h.recent.put(uuid, answer, now)
+	return answer
+}
+
+// reconnectingAnswerTTL is how long Reconnecting keeps an answer.
+const reconnectingAnswerTTL = time.Second
+
+// reconnectingAnswers are Reconnecting's recent answers per node. A node's
+// answer is dropped when its session registers or goes (forget): either one
+// changes the node's recency, and a kept answer would contradict the wait
+// OpenTunnel makes from the row.
+type reconnectingAnswers struct {
+	mu      sync.Mutex
+	answers map[string]reconnectingAnswer
+	swept   time.Time
+}
+
+type reconnectingAnswer struct {
+	reconnecting bool
+	at           time.Time
+}
+
+func (a *reconnectingAnswers) get(uuid string, now time.Time) (bool, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	got, ok := a.answers[uuid]
+	if !ok || now.Sub(got.at) >= reconnectingAnswerTTL || now.Before(got.at) {
+		return false, false
+	}
+	return got.reconnecting, true
+}
+
+func (a *reconnectingAnswers) put(uuid string, reconnecting bool, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.answers == nil {
+		a.answers = map[string]reconnectingAnswer{}
+	}
+	// Drop what has expired, at most once a TTL, so a fleet's worth of gone
+	// nodes neither accumulates nor costs a full scan on every miss.
+	if now.Sub(a.swept) >= reconnectingAnswerTTL || now.Before(a.swept) {
+		for k, v := range a.answers {
+			if now.Sub(v.at) >= reconnectingAnswerTTL {
+				delete(a.answers, k)
+			}
+		}
+		a.swept = now
+	}
+	a.answers[uuid] = reconnectingAnswer{reconnecting: reconnecting, at: now}
+}
+
+func (a *reconnectingAnswers) forget(uuid string) {
+	a.mu.Lock()
+	delete(a.answers, uuid)
+	a.mu.Unlock()
 }
 
 // recentlyOnline reports whether the node heartbeat recently enough for a wait

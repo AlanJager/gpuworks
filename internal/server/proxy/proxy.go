@@ -42,6 +42,39 @@ const dataLaneUnavailableRetryAfterSeconds = 2
 type Tunneler interface {
 	OpenTunnel(ctx context.Context, nodeUUID, dst string) (net.Conn, error)
 	Online(nodeUUID string) bool
+	// Reconnecting reports a node whose agent has no session at this moment
+	// but is one OpenTunnel waits for: seen recently, so its next session is
+	// expected within the tunnel budget. It may read the node's row.
+	Reconnecting(nodeUUID string) bool
+}
+
+// routable is the node test a pick among candidates uses. It is a connected
+// node, and — for a plain deployment (waitReconnecting) none of whose
+// candidates is on a connected node — also a node whose agent is
+// reconnecting: the request then rides OpenTunnel's bounded wait instead of
+// being refused as offline. A replica on a connected node is always
+// preferred, and Reconnecting is never asked while one exists.
+//
+// Reconnecting may read the node's row, and the balancer calls the test while
+// it holds its lock, which every pick and every release of the gateway takes.
+// So each distinct node is asked here, before the pick, and the test the
+// balancer gets only reads those answers.
+func (p *Proxy) routable(candidates []candidate, waitReconnecting bool) func(string) bool {
+	if !waitReconnecting {
+		return p.hub.Online
+	}
+	for _, c := range candidates {
+		if p.hub.Online(c.nodeUUID) {
+			return p.hub.Online
+		}
+	}
+	reconnecting := make(map[string]bool, len(candidates))
+	for _, c := range candidates {
+		if _, asked := reconnecting[c.nodeUUID]; !asked {
+			reconnecting[c.nodeUUID] = p.hub.Reconnecting(c.nodeUUID)
+		}
+	}
+	return func(nodeUUID string) bool { return p.hub.Online(nodeUUID) || reconnecting[nodeUUID] }
 }
 
 // Proxy serves /v1/*.

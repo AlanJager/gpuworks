@@ -62,14 +62,20 @@ func (p *Proxy) awake(l *lease) bool {
 // reading the rows, which tells asleep from not ready. busy is true when no
 // lease was taken because every candidate left had no free run slot for adm
 // (hasRoom); one found asleep on the way is not counted.
-func (p *Proxy) pickAwake(candidates []candidate, policy, affinity string, fresh bool, adm admission) (l *lease, busy bool) {
+//
+// waitReconnecting lets a plain single-node deployment pick a replica whose
+// node's agent is reconnecting when none is on a connected node (routable);
+// PD and multi-node routes, which pick their roles and ranks on connected
+// nodes, pass false.
+func (p *Proxy) pickAwake(candidates []candidate, policy, affinity string, fresh, waitReconnecting bool, adm admission) (l *lease, busy bool) {
 	accept := func(*lease) bool { return true }
 	if !fresh {
 		accept = p.awake
 	}
+	online := p.routable(candidates, waitReconnecting)
 	l = leaseUntil(func(excluded map[string]bool) *lease {
 		var next *lease
-		next, busy = p.balancer.pickBy(policy, candidates, affinity, excluded, p.hub.Online, adm)
+		next, busy = p.balancer.pickBy(policy, candidates, affinity, excluded, online, adm)
 		return next
 	}, nil, accept)
 	return l, busy

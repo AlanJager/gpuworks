@@ -40,7 +40,8 @@ func (h *portHub) OpenTunnel(_ context.Context, _ string, dst string) (net.Conn,
 	}
 	return net.Dial("tcp", addr)
 }
-func (h *portHub) Online(string) bool { return true }
+func (h *portHub) Online(string) bool     { return true }
+func (*portHub) Reconnecting(string) bool { return false }
 
 // fakePrefill answers like vLLM's NixlConnector producer (evidence
 // wire/vllm-0.25.1-nixl.json): a one-token completion carrying the

@@ -90,13 +90,13 @@ func (a *avoidSet) of(deploymentID uint) map[string]bool {
 // keeps every candidate, and its retries prefer the same way (avoidedFirst),
 // so a retry after the preferred replica failed can still reach the avoided
 // one.
-func (p *Proxy) pickAvoiding(candidates []candidate, avoided map[string]bool, policy, affinity string, fresh bool, adm admission) (*lease, bool) {
+func (p *Proxy) pickAvoiding(candidates []candidate, avoided map[string]bool, policy, affinity string, fresh, waitReconnecting bool, adm admission) (*lease, bool) {
 	if preferred := p.preferOthers(candidates, avoided); len(preferred) < len(candidates) {
-		if l, _ := p.pickAwake(preferred, policy, affinity, fresh, adm); l != nil {
+		if l, _ := p.pickAwake(preferred, policy, affinity, fresh, waitReconnecting, adm); l != nil {
 			return l, false
 		}
 	}
-	return p.pickAwake(candidates, policy, affinity, fresh, adm)
+	return p.pickAwake(candidates, policy, affinity, fresh, waitReconnecting, adm)
 }
 
 // preferOthers is candidates less the avoided ones, when one of the rest can

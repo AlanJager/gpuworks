@@ -38,7 +38,8 @@ func (h *firstTunnelFailsHub) OpenTunnel(_ context.Context, nodeUUID, _ string) 
 	return net.Dial("tcp", h.addr)
 }
 
-func (h *firstTunnelFailsHub) Online(string) bool { return true }
+func (h *firstTunnelFailsHub) Online(string) bool     { return true }
+func (*firstTunnelFailsHub) Reconnecting(string) bool { return false }
 
 // Two flagless host replicas answer under their own nodes' model paths. When
 // the replica a request was routed to cannot be reached, the gateway retries

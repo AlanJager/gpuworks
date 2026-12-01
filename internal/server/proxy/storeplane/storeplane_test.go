@@ -259,6 +259,7 @@ func (h *fakeHub) OpenTunnel(_ context.Context, nodeUUID, dst string) (net.Conn,
 }
 
 func (h *fakeHub) Online(nodeUUID string) bool { return h.online[nodeUUID] }
+func (*fakeHub) Reconnecting(string) bool      { return false }
 
 func TestTunnelsOpenThroughTheHub(t *testing.T) {
 	h := &fakeHub{online: map[string]bool{"n1": true}}
