@@ -41,7 +41,7 @@ func main() {
 - `Extensions.UI` 替换内嵌的社区版控制台，布局与 `internal/server/webui/dist` 相同；为空时服务内嵌构建。
 - `Distribution` 是该构建自己的发布通道：版本检查、通知、目录更新与升级都读它，签名索引里的版本名不符即拒绝。它的版本名必须与 `Edition` 相同，否则启动即 panic。
 - `InstallHooks` 在 `install`、`upgrade` 时依次执行，`uninstall` 时倒序执行，用于设备权限之类必须由 root 完成的主机步骤。核心自己的钩子（[主机身份](#管理-server-的主机身份)的 systemd drop-in）排在它们之前，所以安装时先执行、卸载时最后执行。钩子拿到的 `Layout.UnitDir` 只在 systemd 模式下非空，没有它时主机身份钩子什么也不做；控制台升级不执行钩子。
-- `ServiceStoppedSteps` 是 `install` 在服务停止时对安装的数据执行的步骤，例如带集群运行时的构建把 SQLite 主库转换为单成员副本库（[ADR 0089](../adr/0089-install-steps-with-the-service-stopped.md)）。每个步骤的 `Check` 在 `install` 替换二进制或写 `server.yaml` 之前只读执行；注册了停服步骤的构建，`install` 一律拒绝控制面集群成员；有步骤报告有事要做时，`install` 停服、核实监听地址已释放、做与 `upgrade` 相同的快照（记在 `backups/.pending-install`，上一次失败的 `install` 已换过二进制时改为指明记录里的那份），写好快照后再检查一遍，最后在服务启动前以服务账户（`selfinstall.Command.As`）执行 `Apply`。停服之后的任何失败都让服务保持停止，错误里写明快照与恢复步骤。没有步骤有事要做时，`install` 与原来一样。`upgrade` 与控制台升级不执行这些步骤。
+- `ServiceStoppedSteps` 是 `install` 在服务停止时对安装的数据执行的步骤，例如带集群运行时的构建把 SQLite 主库转换为单成员副本库（[ADR 0089](../adr/0089-install-steps-with-the-service-stopped.md)）。每个步骤的 `Check` 在 `install` 替换二进制或写 `server.yaml` 之前只读执行；注册了停服步骤的构建，`install` 一律拒绝控制面集群成员；有步骤报告有事要做时，`install` 停服、核实监听地址已释放、做与 `upgrade` 相同的快照（快照路径与被替换二进制的 sha256 记在数据目录的 `.gpuworks-pending-install.json`；上一次失败的 `install` 已换过二进制时改为指明记录里的那份，没有可用记录时指明冷备份），写好快照后再检查一遍，最后在服务启动前以服务账户（`selfinstall.Command.As`）执行 `Apply`。停服之后的任何失败都让服务保持停止，错误里写明快照与恢复步骤。没有步骤有事要做时，`install` 与原来一样。`upgrade` 与控制台升级不执行这些步骤。
 
 官方构建传零值。`Edition` 与 `Distribution` 的按版本名作用域只服务分叉构建，官方发布流程不再扩展它们（ADR 0071）。
 
