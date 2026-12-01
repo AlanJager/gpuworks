@@ -28,12 +28,18 @@ type testTransport struct {
 	// onPushNode is told which node each push is for; pull answers pulls.
 	onPushNode func(string)
 	pull       func(context.Context) error
+	// onConnection is told each node whose connection is read.
+	onConnection func(string)
 }
 
 func (f *testTransport) AgentUpgradeConnection(uuid string) (Connection, bool) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	c, ok := f.connections[uuid]
+	hook := f.onConnection
+	f.mu.Unlock()
+	if hook != nil {
+		hook(uuid)
+	}
 	return c, ok
 }
 func (f *testTransport) PushAgentUpgrade(ctx context.Context, uuid, session, name string, b []byte) error {

@@ -124,6 +124,9 @@ func (s *Service) waitDrain(ctx context.Context, itemID, runID uint, set drainSe
 			}
 			inFlight += s.cfg.Gateway.InstancesInFlight(list)
 		}
+		if err := ctx.Err(); err != nil {
+			return inFlight, err
+		}
 		if inFlight == 0 || !s.now().Before(deadline) {
 			return inFlight, nil
 		}

@@ -55,6 +55,12 @@ func (s *Service) dispatch(ctx context.Context, items []store.AgentUpgradeItem) 
 		byID[r.ID] = r
 	}
 	for _, i := range queue {
+		// A pass whose context ended claims nothing more: the slots are the
+		// next leader's, and an upgrade sent on this context could only fail
+		// into server_stopped (ADR 0090 decision 10).
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if sc.full() {
 			return nil
 		}
@@ -121,6 +127,9 @@ func (s *Service) start(ctx context.Context, run store.AgentUpgradeRun, item sto
 	// At most one goroutine per upgrade: one left from an earlier claim of
 	// it (its drain requeued it) ends before this claim.
 	s.attempts.cancelAndWait(item.ID)
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if s.holds.requeues(item.ID) >= maxDrainRequeues {
 		// The node reconnected under every drain so far: waiting again would
 		// hold its slot without ever upgrading it, so this dispatch does not
@@ -160,6 +169,13 @@ func (s *Service) carry(ctx context.Context, run store.AgentUpgradeRun, item sto
 		ok, err := s.drain(ctx, &item, set)
 		if err != nil || !ok {
 			return err
+		}
+		// A context that ended while it drained dispatches nothing: the
+		// attempt stays draining, without its preference, for the next
+		// leader's recovery to requeue.
+		if ctx.Err() != nil {
+			s.holds.release(item.ID)
+			return ctx.Err()
 		}
 		// A node that reconnected, or went, while it drained is judged again
 		// from the queue, with the checks of start, on its new session.

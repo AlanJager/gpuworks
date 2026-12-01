@@ -118,8 +118,8 @@ func TestASlowTransferHoldsOnlyItsOwnSlot(t *testing.T) {
 // When Run exits — leadership lost, the server stopping — every attempt's
 // goroutine is cancelled and Run returns only after each one's last
 // compare-and-set write: a push in progress ends with its context and is
-// observed as server_stopped, a drain is left in its stage for recovery,
-// and nothing is pushed again (ADR 0090 decision 10).
+// observed as server_stopped, a drain dispatches nothing, and nothing is
+// pushed again (ADR 0090 decision 10).
 func TestRunExitCancelsEveryAttemptAndWaitsForItsLastWrite(t *testing.T) {
 	f := newSlotsFixture(t, 5, true, 3)
 	f.servesOn(t, "n4", "a4", 1)
@@ -143,9 +143,15 @@ func TestRunExitCancelsEveryAttemptAndWaitsForItsLastWrite(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not return after its context ended")
 	}
+	// The cancelled drain dispatched nothing: it stays draining for the next
+	// leader's recovery, or a pass already under way puts it back in the
+	// queue (decision 10); either way it was never sent.
 	p := f.phases(t, r.Record.ID)
-	if p["n2"] != "observing_recovery" || p["n3"] != "observing_recovery" || p["n4"] != "draining" {
-		t.Fatalf("phases = %v; want the pushes observed and the drain left for recovery", p)
+	if p["n2"] != "observing_recovery" || p["n3"] != "observing_recovery" || (p["n4"] != "draining" && p["n4"] != "queued") {
+		t.Fatalf("phases = %v; want the pushes observed and the drain dispatching nothing", p)
+	}
+	if b.count("n4") != 0 || f.item(t, r.Record.ID, "n4").Reason == "server_stopped" {
+		t.Fatalf("n4 pushed %d time(s), reason %q; a cancelled drain is sent nothing", b.count("n4"), f.item(t, r.Record.ID, "n4").Reason)
 	}
 	if i := f.item(t, r.Record.ID, "n2"); i.Reason != "server_stopped" {
 		t.Fatalf("n2 = %+v; want it observed as server_stopped", i)
