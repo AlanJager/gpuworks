@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -671,5 +672,130 @@ func TestInstallDropsTheRecordWhenNoStepHasWork(t *testing.T) {
 	h.mustInstall(req)
 	if _, err := os.Stat(record); !os.IsNotExist(err) {
 		t.Fatalf("the record outlived a run with no work: %v", err)
+	}
+}
+
+// readRecord is the pending-install record, or the zero record.
+func readRecord(t *testing.T, h *harness) pendingInstall {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(h.layout.DataDir, pendingInstallName))
+	if err != nil {
+		return pendingInstall{}
+	}
+	var record pendingInstall
+	if err := json.Unmarshal(raw, &record); err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+func sumOf(t *testing.T, content string) string {
+	t.Helper()
+	return sha256Hex([]byte(content))
+}
+
+// Row: no record, the installed binary is not this one. A fresh snapshot,
+// recorded with the binary it holds, the one this run installs, and the
+// database as it is.
+func TestRecordRowNoRecordFreshSnapshotIsRecorded(t *testing.T) {
+	step := &fakeStoppedStep{pending: true, failApp: errors.New("conversion failed")}
+	h, req := existingWithStep(t, step)
+	if _, err := h.installer.Install(context.Background(), req); err == nil {
+		t.Fatal("install succeeded")
+	}
+	record := readRecord(t, h)
+	if record.Snapshot != onlyBackup(t, h.layout.BackupsDir) || record.ReplacedSHA256 != sumOf(t, "old binary") ||
+		record.InstalledSHA256 != sumOf(t, "new binary") || record.Data == "" {
+		t.Fatalf("record = %+v", record)
+	}
+}
+
+// Row: a record, its snapshot present, the installed binary is the one the
+// failing run put in place, the data unchanged: reuse, and record this
+// run's binary as the installed one before replacing it.
+func TestRecordRowReuseRewritesTheInstalledBinary(t *testing.T) {
+	h, req, step, first := failedFirstRun(t, false)
+	h.installSelf("newer binary")
+	h.installer.WithServiceStoppedSteps(step)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the snapshot "+first) {
+		t.Fatalf("err = %v", err)
+	}
+	record := readRecord(t, h)
+	if record.Snapshot != first || record.ReplacedSHA256 != sumOf(t, "old binary") || record.InstalledSHA256 != sumOf(t, "newer binary") {
+		t.Fatalf("record = %+v", record)
+	}
+	// And the rerun of that build reuses it again.
+	if _, err := h.installer.Install(context.Background(), req); err == nil || !strings.Contains(err.Error(), "restore the snapshot "+first) {
+		t.Fatalf("rerun of the newer build: %v", err)
+	}
+}
+
+// Row: a record whose snapshot is gone, the installed binary the one the
+// failing run put in place: the cold backup, no snapshot of that binary.
+func TestRecordRowSnapshotGoneNamesTheColdBackupWithoutASnapshot(t *testing.T) {
+	h, req, _, first := failedFirstRun(t, false)
+	if err := os.Remove(first); err != nil {
+		t.Fatal(err)
+	}
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the cold backup") {
+		t.Fatalf("err = %v", err)
+	}
+	if backups, _ := filepath.Glob(filepath.Join(h.layout.BackupsDir, "*.tar.gz")); len(backups) != 0 {
+		t.Fatalf("a snapshot of the failed build was taken: %v", backups)
+	}
+}
+
+// Row: a record, but the database changed since (something served on it):
+// the recorded snapshot is out of date; take a fresh one.
+func TestRecordRowChangedDataTakesAFreshSnapshot(t *testing.T) {
+	h, req, _, first := failedFirstRun(t, true)
+	writeFile(t, filepath.Join(h.layout.DataDir, "gpuworks.db"), "newer database", 0o600)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || strings.Contains(err.Error(), first) {
+		t.Fatalf("err = %v, want a fresh snapshot, not %s", err, first)
+	}
+}
+
+// The reviewer's first scenario: B fails, the operator restores A by hand,
+// upgrades to another release D that runs for months, then installs E. E
+// takes a fresh snapshot of D's data and records it; snap1 is never named.
+func TestRecordRestoreThenUpgradeThenInstallTakesAFreshSnapshot(t *testing.T) {
+	h, req, step, first := failedFirstRun(t, false)
+	writeFile(t, h.layout.Binary(), "release D", 0o755)
+	writeFile(t, filepath.Join(h.layout.DataDir, "gpuworks.db"), "months of newer data", 0o600)
+	h.reportsRelease("v1.5.0")
+	h.now = h.now.Add(90 * 24 * time.Hour)
+	h.installSelf("release E")
+	h.installer.WithServiceStoppedSteps(step)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || strings.Contains(err.Error(), first) {
+		t.Fatalf("err = %v names the stale %s", err, first)
+	}
+	record := readRecord(t, h)
+	if record.Snapshot == first || record.ReplacedSHA256 != sumOf(t, "release D") || record.InstalledSHA256 != sumOf(t, "release E") {
+		t.Fatalf("record = %+v", record)
+	}
+	members := snapshotMembers(t, record.Snapshot)
+	if members["data/gpuworks.db"] != "months of newer data" || members["bin/gpuworks"] != "release D" {
+		t.Fatalf("the fresh snapshot holds %v", members)
+	}
+}
+
+// A successful upgrade leaves no install pending: it clears the record.
+func TestRecordIsClearedByASuccessfulUpgrade(t *testing.T) {
+	h, _, step, _ := failedFirstRun(t, false)
+	step.pending = false
+	h.offline()
+	archive := h.writeArchive("v3.0.0", []byte("release F"))
+	if _, err := h.installer.Upgrade(context.Background(), archiveReq(archive)); err != nil {
+		t.Fatalf("upgrade: %v (stderr: %s)", err, h.errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(h.layout.DataDir, pendingInstallName)); !os.IsNotExist(err) {
+		t.Fatalf("the record outlived a successful upgrade: %v", err)
 	}
 }
