@@ -2,11 +2,14 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -118,5 +121,78 @@ func TestModelLogoEndpointRejectsPathTraversal(t *testing.T) {
 	h.getModelLogo(rec, req)
 	if rec.Code != http.StatusNotFound || model.ID == 0 {
 		t.Fatalf("status=%d", rec.Code)
+	}
+}
+
+// A logo path, once a model references it, never gets other bytes: the name is
+// the content's digest, so a source that now serves a different image yields a
+// new file and leaves the referenced one alone. Every member treats a
+// referenced path as immutable published material (ADR 0095).
+func TestModelLogoCacheNamesBytesByContent(t *testing.T) {
+	served := "first avatar"
+	logoServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte(served))
+	}))
+	defer logoServer.Close()
+	logoDir := t.TempDir()
+	h := &apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, ModelLogoDir: logoDir}}
+	digest := func(body string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(body))) }
+	first := h.cacheModelLogo(context.Background(), logoServer.URL+"/avatar")
+	if first != digest("first avatar")+".jpg" {
+		t.Fatalf("fetched logo name = %q, want the content digest", first)
+	}
+	served = "changed avatar"
+	second := h.cacheModelLogo(context.Background(), logoServer.URL+"/avatar")
+	if second != digest("changed avatar")+".jpg" {
+		t.Fatalf("refetched logo name = %q, want the new content digest", second)
+	}
+	if got, err := os.ReadFile(filepath.Join(logoDir, first)); err != nil || string(got) != "first avatar" {
+		t.Fatalf("referenced logo bytes changed: %q %v", got, err)
+	}
+	before, err := os.Lstat(filepath.Join(logoDir, second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again := h.cacheModelLogo(context.Background(), logoServer.URL+"/avatar"); again != second {
+		t.Fatalf("same bytes got another name: %q", again)
+	}
+	after, err := os.Lstat(filepath.Join(logoDir, second))
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatalf("same bytes replaced the published file: %v", err)
+	}
+	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\x00"
+	uploaded := h.cacheUploadedModelLogo("data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(png)))
+	if uploaded != digest(png)+".png" {
+		t.Fatalf("uploaded logo name = %q", uploaded)
+	}
+	entries, err := os.ReadDir(logoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if want := []string{first, second, uploaded}; !slices.Equal(slices.Sorted(slices.Values(names)), slices.Sorted(slices.Values(want))) {
+		t.Fatalf("logo directory = %q, want only %q (no temporary files)", names, want)
+	}
+}
+
+// A file already at a content-addressed name with other bytes is not the
+// logo; it is replaced as a whole, never appended to or trusted.
+func TestModelLogoCacheReplacesWrongBytesAtItsName(t *testing.T) {
+	logoDir := t.TempDir()
+	h := &apiHandlers{d: Deps{ModelLogoDir: logoDir}}
+	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\x01"
+	name := fmt.Sprintf("%x.png", sha256.Sum256([]byte(png)))
+	if err := os.WriteFile(filepath.Join(logoDir, name), []byte("torn"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.cacheUploadedModelLogo("data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(png))); got != name {
+		t.Fatalf("uploaded logo name = %q", got)
+	}
+	if got, err := os.ReadFile(filepath.Join(logoDir, name)); err != nil || string(got) != png {
+		t.Fatalf("logo bytes = %q %v", got, err)
 	}
 }
