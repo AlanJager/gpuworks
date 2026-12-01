@@ -29,6 +29,9 @@ func (s *Service) Run(ctx context.Context) {
 	}
 	defer s.running.Store(false)
 	defer s.endLeadership()
+	// Before the leadership's memory goes: every attempt's goroutine ends,
+	// with its last compare-and-set write (ADR 0090 decision 10).
+	defer s.attempts.stopAll()
 	if !s.beginLeadershipUntil(ctx) {
 		return
 	}
@@ -72,6 +75,9 @@ func (s *Service) reconcile(ctx context.Context) error {
 	}
 	s.holds.releaseInactive(active)
 	s.holds.forgetRequeues(pending)
+	// A pass that found an attempt settled, or cancelled by a stop, ends its
+	// goroutine.
+	s.attempts.cancelInactive(active)
 	if err := s.requeueAbandonedDrains(items); err != nil {
 		return err
 	}
@@ -132,6 +138,7 @@ func (s *Service) artifactFailure(i store.AgentUpgradeItem, err error) error {
 }
 func (s *Service) finish(i store.AgentUpgradeItem, phase, reason, detail string) error {
 	now := s.now()
+	s.attempts.cancel(i.ID)
 	s.holds.release(i.ID)
 	_, err := s.st.UpdateAgentUpgradeItem(i.ID, []string{"transferring", "waiting_registration", "observing_recovery"}, map[string]any{"phase": phase, "reason": reason, "error": detail, "finished_at": now})
 	s.notify()
@@ -206,6 +213,7 @@ func (s *Service) observeConnection(i store.AgentUpgradeItem) error {
 		_, err = s.st.VerifyAgentUpgrade(i.ID, now, "system", "target_registered", "the original upgrade later reached the fixed target on a new formal session")
 		return err
 	}
+	s.attempts.cancel(i.ID)
 	s.holds.release(i.ID)
 	_, err = s.st.UpdateAgentUpgradeItem(i.ID, []string{"transferring", "waiting_registration", "observing_recovery"}, map[string]any{"phase": "succeeded", "reason": "target_registered", "registered_at": now, "observed_version": conn.Version, "finished_at": now})
 	s.notify()

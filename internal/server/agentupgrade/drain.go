@@ -84,9 +84,9 @@ func (s *Service) planDrain(node *store.Node) (drainSet, error) {
 func (s *Service) drain(ctx context.Context, item *store.AgentUpgradeItem, set drainSet) (bool, error) {
 	cut, err := s.waitDrain(ctx, item.ID, item.RunID, set)
 	if err != nil {
-		// A server that is stopping leaves the stage for startup recovery to
-		// requeue; the next pass of a runner that goes on does it instead
-		// (requeueAbandonedDrains).
+		// A Run that is ending leaves the stage for the next leader's
+		// recovery to requeue (beginLeadership); a pass of a Run that goes on
+		// does it instead (requeueAbandonedDrains).
 		s.holds.release(item.ID)
 		return false, err
 	}

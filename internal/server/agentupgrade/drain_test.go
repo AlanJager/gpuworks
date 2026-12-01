@@ -1,9 +1,12 @@
 package agentupgrade
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,8 +139,14 @@ func TestADrainedDispatchThatCannotBeRecordedIsRetried(t *testing.T) {
 		}
 		return 0
 	}
-	if err := f.s.reconcile(context.Background()); err == nil {
-		t.Fatal("reconcile hid the failed dispatch write")
+	var logged bytes.Buffer
+	f.s.cfg.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+	if err := f.s.pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The write failed on the attempt's own goroutine, which says so.
+	if !strings.Contains(logged.String(), "agent upgrade dispatch failed") {
+		t.Fatalf("the failed dispatch write was not reported:\n%s", logged.String())
 	}
 	if f.tr.count() != 0 || f.gw.avoiding() != 0 {
 		t.Fatalf("calls=%v avoiding=%d; want nothing sent and nothing avoided", f.tr.callList(), f.gw.avoiding())
@@ -226,7 +235,7 @@ func TestADrainPlanThatCannotBeReadLeavesTheAttemptQueued(t *testing.T) {
 	if err := f.st.DB().Exec("ALTER TABLE instances RENAME TO instances_away").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.reconcile(context.Background()); err == nil {
+	if err := f.s.pass(context.Background()); err == nil {
 		t.Fatal("reconcile hid the failed read")
 	}
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "queued" || i.StartedAt != nil || i.BaselineSessionID != "" {
@@ -351,8 +360,8 @@ func TestADrainCancelledByShutdownIsRequeuedOnRestart(t *testing.T) {
 		return 4
 	}
 	f.s.cfg.DrainTimeout = time.Minute
-	if err := f.s.reconcile(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("reconcile = %v; want the cancellation", err)
+	if err := f.s.pass(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("reconcile = %v", err)
 	}
 	if f.tr.count() != 0 || f.gw.avoiding() != 0 {
 		t.Fatalf("calls=%v avoiding=%d; want nothing dispatched and nothing avoided", f.tr.callList(), f.gw.avoiding())
@@ -368,7 +377,7 @@ func TestADrainCancelledByShutdownIsRequeuedOnRestart(t *testing.T) {
 		t.Fatalf("item after a restart = %+v; want it queued and unclaimed", i)
 	}
 	f.gw.inflight = func([]string) int { return 0 }
-	if err := restarted.reconcile(context.Background()); err != nil {
+	if err := restarted.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if f.tr.count() != 1 {

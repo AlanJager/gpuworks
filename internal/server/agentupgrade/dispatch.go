@@ -118,6 +118,9 @@ func (s *Service) start(ctx context.Context, run store.AgentUpgradeRun, item sto
 	if err != nil {
 		return false, err
 	}
+	// At most one goroutine per upgrade: one left from an earlier claim of
+	// it (its drain requeued it) ends before this claim.
+	s.attempts.cancelAndWait(item.ID)
 	if s.holds.requeues(item.ID) >= maxDrainRequeues {
 		// The node reconnected under every drain so far: waiting again would
 		// hold its slot without ever upgrading it, so this dispatch does not
@@ -140,12 +143,18 @@ func (s *Service) start(ctx context.Context, run store.AgentUpgradeRun, item sto
 		}
 		item.BaselineSessionID, item.StartedAt, item.DeadlineAt, item.Phase = conn.SessionID, &now, &deadline, "transferring"
 	}
-	return true, s.carry(ctx, run, item, conn, set)
+	s.attempts.start(ctx, item.ID, func(ctx context.Context) error {
+		return s.carry(ctx, run, item, conn, set)
+	}, func(err error) {
+		s.cfg.Logger.Error("agent upgrade dispatch failed", "node", item.NodeUUID, "err", err)
+	})
+	return true, nil
 }
 
 // carry takes a claimed attempt through its drain, when it has one, and its
-// transfer. Its writes are compare-and-set on the stage, so whichever side
-// settles the attempt first wins.
+// transfer, on the attempt's own goroutine (attempts). Its writes are
+// compare-and-set on the stage, so whichever side settles the attempt first
+// wins; when its own write fails it drops the drain preference and returns.
 func (s *Service) carry(ctx context.Context, run store.AgentUpgradeRun, item store.AgentUpgradeItem, conn Connection, set drainSet) error {
 	if len(set) > 0 {
 		ok, err := s.drain(ctx, &item, set)
@@ -209,8 +218,15 @@ func (s *Service) transfer(ctx context.Context, run store.AgentUpgradeRun, item 
 	}
 	if item.Transport == "push" {
 		confirmDeadline := s.now().Add(s.cfg.ConfirmTimeout)
-		_, err = s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "waiting_registration", "deadline_at": confirmDeadline})
+		changed, err := s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "waiting_registration", "deadline_at": confirmDeadline})
+		if err == nil && !changed {
+			// Settled meanwhile (seen on the target, or failed): the
+			// preference ends with this goroutine.
+			s.holds.release(item.ID)
+		}
+		s.notify()
+		return err
 	}
 	s.notify()
-	return err
+	return nil
 }

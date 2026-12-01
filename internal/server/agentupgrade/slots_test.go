@@ -80,15 +80,21 @@ func (f *fixture) instanceOn(t *testing.T, uuid, instance string, dep uint, shap
 	}
 }
 
-// pastFirstNode upgrades the batch's first node alone and confirms it, so
-// the batch is open to its full share of the slots.
-func (f *fixture) pastFirstNode(t *testing.T, runID uint, first string) {
+// firstNodeConfirmed upgrades the batch's first node alone and makes it
+// come back on the target; the next pass opens the batch.
+func (f *fixture) firstNodeConfirmed(t *testing.T, runID uint, first string) {
 	t.Helper()
 	f.tick(t)
 	if got := f.inFlight(t, runID); got != first {
 		t.Fatalf("in flight = %q; want %s alone, the batch's first node", got, first)
 	}
 	f.confirm(first)
+}
+
+// pastFirstNode is firstNodeConfirmed and the pass that opens the batch.
+func (f *fixture) pastFirstNode(t *testing.T, runID uint, first string) {
+	t.Helper()
+	f.firstNodeConfirmed(t, runID, first)
 	f.tick(t)
 }
 
