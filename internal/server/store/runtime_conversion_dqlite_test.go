@@ -45,7 +45,7 @@ func sqliteInstallation(t *testing.T, key string) (dataDir, nodeUUID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := box.Encrypt(`{"api_key":"cloud-secret"}`)
+	sealed, err := box.Encrypt([]byte(`{"api_key":"cloud-secret"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

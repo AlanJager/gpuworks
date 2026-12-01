@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -107,6 +108,9 @@ func (i *Installer) chownTree(ctx context.Context, name string) error {
 		if err := run(ctx, Command{Path: "find", Args: []string{root, "-type", "d", "-exec", "chmod", "g+s", "{}", "+"}, Sudo: true}); err != nil {
 			return err
 		}
+	}
+	if err := i.keepNativeDatabasePrivate(ctx); err != nil {
+		return err
 	}
 	if err := i.rootOwnSharedBinary(ctx); err != nil {
 		return err
@@ -225,4 +229,32 @@ func currentUserName() string {
 		return u.Username
 	}
 	return "unknown"
+}
+
+// keepNativeDatabasePrivate takes the group share back from the replicated
+// database's directory and from SQLite import operation directories (they
+// hold a copy of master.key): the native open refuses a directory anyone but
+// its owner can reach (docs/adr/0089). Their owner stays the service account.
+func (i *Installer) keepNativeDatabasePrivate(ctx context.Context) error {
+	private := []string{filepath.Join(i.layout.DataDir, "gpuworks.db.dqlite")}
+	operations, err := filepath.Glob(filepath.Join(i.layout.DataDir, ".gpuworks-sqlite-import-*"))
+	if err != nil {
+		return err
+	}
+	private = append(private, operations...)
+	for _, dir := range private {
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		for _, cmd := range []Command{
+			{Path: "chmod", Args: []string{"-R", "go-rwx", dir}, Sudo: true},
+			{Path: "find", Args: []string{dir, "-type", "d", "-exec", "chmod", "g-s", "{}", "+"}, Sudo: true},
+		} {
+			if err := i.deps.Run.Run(ctx, cmd); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -51,7 +51,7 @@ func TestUpgradeTakesAllowEditionChange(t *testing.T) {
 
 type nopStoppedStep struct{}
 
-func (nopStoppedStep) Check(context.Context, selfinstall.Runner, selfinstall.Layout, selfinstall.ServiceAccount) (bool, error) {
+func (nopStoppedStep) Check(context.Context, selfinstall.Runner, selfinstall.Layout) (bool, error) {
 	return false, nil
 }
 func (nopStoppedStep) Apply(context.Context, selfinstall.Runner, selfinstall.Layout, selfinstall.ServiceAccount) error {

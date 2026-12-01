@@ -30,10 +30,9 @@ type fakeStoppedStep struct {
 	account      ServiceAccount
 }
 
-func (f *fakeStoppedStep) Check(_ context.Context, _ Runner, layout Layout, account ServiceAccount) (bool, error) {
+func (f *fakeStoppedStep) Check(_ context.Context, _ Runner, layout Layout) (bool, error) {
 	f.checks++
 	f.checkedBin = readFileIfExists(layout.Binary())
-	f.account = account
 	return f.pending, f.failChk
 }
 
@@ -257,4 +256,3 @@ func TestUpgradeRunsNoStoppedStep(t *testing.T) {
 		t.Fatalf("checks = %d, applies = %d", step.checks, step.applies)
 	}
 }
-

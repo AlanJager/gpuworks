@@ -64,7 +64,7 @@ func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, exist
 		return nil, errors.New("dqlite runtime requires a database filesystem path, not a SQLite URI or in-memory DSN")
 	}
 	if _, err := os.Stat(path); err == nil {
-		return nil, fmt.Errorf("existing SQLite database %q requires explicit import and archival before starting dqlite; source left unchanged", path)
+		return nil, sqliteConversionRequired(path)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -279,4 +279,22 @@ func checkExistingNativeFiles(dir string) error {
 		}
 	}
 	return errors.New("existing native database has no persisted Raft log or snapshot; explicit recovery is required")
+}
+
+// SQLiteConversionRequiredError is the replicated runtime refusing a SQLite
+// main database. It is converted by the install of a build with the cluster
+// runtime, before the service starts (docs/adr/0089); the source is left as
+// it was. InstallDir is where this executable is installed.
+type SQLiteConversionRequiredError struct{ Database, InstallDir string }
+
+func (e *SQLiteConversionRequiredError) Error() string {
+	return fmt.Sprintf("existing SQLite database %q must be converted before this server can start: unpack this release and run its `gpuworks install --dir %s`, which converts it before the service starts; source left unchanged", e.Database, e.InstallDir)
+}
+
+func sqliteConversionRequired(path string) error {
+	dir := "<install directory>"
+	if exe, err := os.Executable(); err == nil {
+		dir = filepath.Dir(exe)
+	}
+	return &SQLiteConversionRequiredError{Database: path, InstallDir: dir}
 }

@@ -151,6 +151,10 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 	for _, warning := range pf.Warnings {
 		i.io.Warn("warning: %s", warning)
 	}
+	stoppedWork, err := i.checkStoppedSteps(ctx)
+	if err != nil {
+		return InstallReport{}, err
+	}
 
 	// Resolving the password may prompt, so it happens before anything is
 	// written: aborting here leaves the host untouched. A database that
@@ -158,7 +162,7 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 	// entirely — asking for a password that would then be ignored would be
 	// misleading; an explicit --password still earns the warning below.
 	var password, source string
-	if fileExists(filepath.Join(i.layout.DataDir, "gpuworks.db")) {
+	if hasDatabase(i.layout.DataDir) {
 		if req.Password != "" {
 			i.io.Warn("warning: --password is ignored: the database in %s already has an admin account (use gpuworks reset-password to change it)", i.layout.DataDir)
 		}
@@ -170,6 +174,12 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 		}
 	}
 
+	var snapshot string
+	if stoppedWork {
+		if snapshot, err = i.stopForStoppedSteps(ctx, previous, hasPrevious); err != nil {
+			return InstallReport{}, err
+		}
+	}
 	if err := i.prepareDirs(ctx); err != nil {
 		return InstallReport{}, err
 	}
@@ -250,6 +260,11 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 	}
 	if err := i.chownTree(ctx, pf.ServiceUser); err != nil {
 		return InstallReport{}, err
+	}
+	if stoppedWork {
+		if err := i.applyStoppedSteps(ctx, cfg, snapshot); err != nil {
+			return InstallReport{}, err
+		}
 	}
 	if err := svc.Start(ctx); err != nil {
 		return InstallReport{}, err
@@ -397,4 +412,14 @@ func (i *Installer) previousInstall(ctx context.Context) (installation, bool) {
 		return installation{}, false
 	}
 	return inst, true
+}
+
+// hasDatabase reports whether dataDir holds a main database: the SQLite file
+// or the replicated database's directory.
+func hasDatabase(dataDir string) bool {
+	if fileExists(filepath.Join(dataDir, "gpuworks.db")) {
+		return true
+	}
+	info, err := os.Lstat(filepath.Join(dataDir, "gpuworks.db.dqlite"))
+	return err == nil && info.IsDir()
 }
