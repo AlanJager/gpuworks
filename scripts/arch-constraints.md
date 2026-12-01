@@ -824,7 +824,7 @@ grep -rn 'time\.Now()' internal/server/controller internal/server/hub --include=
 排除：`*_test.go`。store 的 `time.Now().UTC()` 是写库时间戳，明确不在本预算范围内，
 由 `scripts/check_time_policy.sh` 单独守护（计划 §4）。
 
-### files_over_600（当前 13）
+### files_over_600（当前 7）
 
 意图：CLAUDE.md 规定单文件 > 600 行触发拆分（计划 D1）。目标 0。
 
@@ -836,6 +836,9 @@ find internal pkg cmd -type f -name '*.go' ! -name '*_test.go' \
 排除：`*_test.go`。计划 §4 声明 `internal/testenv` 与 `templateprobe` 的超长文件另行安排，
 但它们是**非测试**文件，仍计入本预算（`internal/testenv/testenv.go` 755 行）；收敛时可以
 在计划里显式记为取舍，但不从计数里悄悄抠掉。
+
+- 收紧 8→7（GWKS-596 复审 #281）：评测数据集导入的上限与自测（`benchmarkDataset*Limit`、`importBenchmarkDataset`）
+  从 `api/benchmarks.go` 拆到 `api/benchmark_dataset_import.go`，`benchmarks.go` 回到 600 行以下。
 
 ### milestone_named_files（初值 7）
 

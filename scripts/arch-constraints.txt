@@ -67,7 +67,7 @@ api_handwritten_json_decoders	4	max
 store_domain_imports	7	max
 agent_direct_exec	3	max
 bare_time_now_ctrl_hub	13	max
-files_over_600	8	max
+files_over_600	7	max
 milestone_named_files	0	max
 process_name_refs	0	max
 dto_test_lines_min	81	min
