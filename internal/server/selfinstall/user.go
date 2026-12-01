@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -107,6 +108,9 @@ func (i *Installer) chownTree(ctx context.Context, name string) error {
 		if err := run(ctx, Command{Path: "find", Args: []string{root, "-type", "d", "-exec", "chmod", "g+s", "{}", "+"}, Sudo: true}); err != nil {
 			return err
 		}
+	}
+	if err := i.keepNativeDatabasePrivate(ctx); err != nil {
+		return err
 	}
 	if err := i.rootOwnSharedBinary(ctx); err != nil {
 		return err
@@ -225,4 +229,43 @@ func currentUserName() string {
 		return u.Username
 	}
 	return "unknown"
+}
+
+// keepNativeDatabasePrivate takes the group share back from the replicated
+// database's directory and from SQLite import operation directories (they
+// hold a copy of master.key): the native open refuses a directory anyone but
+// its owner can reach (docs/adr/0093). Their owner stays the service account.
+func (i *Installer) keepNativeDatabasePrivate(ctx context.Context) error {
+	entries, err := os.ReadDir(i.layout.DataDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var private []string
+	for _, e := range entries {
+		// A directory, not a link to one: chmod would follow it.
+		if !e.IsDir() {
+			continue
+		}
+		if name := e.Name(); name == "gpuworks.db.dqlite" || strings.HasPrefix(name, ".gpuworks-sqlite-import-") {
+			private = append(private, filepath.Join(i.layout.DataDir, name))
+		}
+	}
+	for _, dir := range private {
+		// find -P follows no link, the starting point included, and the
+		// type filter keeps a link out of chmod, which would follow it. As
+		// for chownTree's own pass, an entry swapped between find and chmod
+		// is not covered.
+		for _, cmd := range []Command{
+			{Path: "find", Args: []string{"-P", dir, "(", "-type", "d", "-o", "-type", "f", ")", "-exec", "chmod", "go-rwx", "{}", "+"}, Sudo: true},
+			{Path: "find", Args: []string{"-P", dir, "-type", "d", "-exec", "chmod", "g-s", "{}", "+"}, Sudo: true},
+		} {
+			if err := i.deps.Run.Run(ctx, cmd); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -298,7 +298,10 @@ func ConfirmStart(layout Layout, pending PendingUpgrade, mode string, now time.T
 	if err := os.Remove(layout.PendingUpgradePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	(&Installer{layout: layout}).pruneBackups(keep, pending.Backup)
+	installer := &Installer{layout: layout}
+	installer.pruneBackups(keep, pending.Backup)
+	// The new release runs: no stopped-service install is pending.
+	installer.forgetSnapshot()
 	if historyErr != nil {
 		return fmt.Errorf("%w: %w", ErrHistoryNotRecorded, historyErr)
 	}

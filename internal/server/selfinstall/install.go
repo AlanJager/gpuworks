@@ -92,7 +92,7 @@ type InstallReport struct {
 // It never touches an existing database, master key or admin account: running
 // it again on an existing installation repairs the binary and the service
 // definition around the data that is already there.
-func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallReport, error) {
+func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallReport, resultErr error) {
 	if _, err := i.layout.sharedConfig(); err != nil && !isLegacySharedRoot(err) {
 		return InstallReport{}, err
 	}
@@ -151,6 +151,26 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 	for _, warning := range pf.Warnings {
 		i.io.Warn("warning: %s", warning)
 	}
+	stoppedWork, err := i.checkStoppedSteps(ctx)
+	if err != nil {
+		return InstallReport{}, err
+	}
+	if len(i.stoppedSteps) > 0 && !stoppedWork {
+		// Nothing left to change with the service stopped. A record an
+		// earlier run left stays the way back until this run completes
+		// with a healthy service (its Apply may have succeeded and its
+		// start failed); then no install is pending any more.
+		defer func() {
+			if resultErr == nil {
+				i.forgetSnapshot()
+			}
+		}()
+	}
+	if stoppedWork && !hasPrevious && req.SkipCheck {
+		// Preflight's address check is what stands in for stopping a
+		// service there is no record of; it was skipped.
+		return InstallReport{}, fmt.Errorf("%s holds a database to change with the service stopped but no installation records a service for it, and --skip-check skipped the address check; stop every server using it and run install without --skip-check; nothing was changed", i.layout.DataDir)
+	}
 
 	// Resolving the password may prompt, so it happens before anything is
 	// written: aborting here leaves the host untouched. A database that
@@ -158,7 +178,7 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 	// entirely — asking for a password that would then be ignored would be
 	// misleading; an explicit --password still earns the warning below.
 	var password, source string
-	if fileExists(filepath.Join(i.layout.DataDir, "gpuworks.db")) {
+	if hasDatabase(i.layout.DataDir) {
 		if req.Password != "" {
 			i.io.Warn("warning: --password is ignored: the database in %s already has an admin account (use gpuworks reset-password to change it)", i.layout.DataDir)
 		}
@@ -170,6 +190,28 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 		}
 	}
 
+	started := false
+	if stoppedWork {
+		snap, err := i.stopForStoppedSteps(ctx, previous, hasPrevious)
+		if err != nil {
+			return InstallReport{}, err
+		}
+		// From here until the service starts, a failure leaves it stopped;
+		// every one says so and names the way back.
+		defer func() {
+			switch {
+			case resultErr != nil && !started:
+				// The rerun recognises the database as this run left it.
+				i.refreshRecordData(ctx)
+				resultErr = i.leftStopped(resultErr, snap)
+			case resultErr == nil:
+				// The install completed: the record's way back is no
+				// longer needed. A service that started but never became
+				// healthy keeps it for the next run.
+				i.forgetSnapshot()
+			}
+		}()
+	}
 	if err := i.prepareDirs(ctx); err != nil {
 		return InstallReport{}, err
 	}
@@ -251,9 +293,15 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 	if err := i.chownTree(ctx, pf.ServiceUser); err != nil {
 		return InstallReport{}, err
 	}
+	if stoppedWork {
+		if err := i.applyStoppedSteps(ctx, cfg); err != nil {
+			return InstallReport{}, err
+		}
+	}
 	if err := svc.Start(ctx); err != nil {
 		return InstallReport{}, err
 	}
+	started = true
 	probe, err := healthURL(probeAddr(config.Listen))
 	if err != nil {
 		return InstallReport{}, err
@@ -397,4 +445,14 @@ func (i *Installer) previousInstall(ctx context.Context) (installation, bool) {
 		return installation{}, false
 	}
 	return inst, true
+}
+
+// hasDatabase reports whether dataDir holds a main database: the SQLite file
+// or the replicated database's directory.
+func hasDatabase(dataDir string) bool {
+	if fileExists(filepath.Join(dataDir, "gpuworks.db")) {
+		return true
+	}
+	info, err := os.Lstat(filepath.Join(dataDir, "gpuworks.db.dqlite"))
+	return err == nil && info.IsDir()
 }
