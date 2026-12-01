@@ -254,11 +254,17 @@ func TestScriptKeepStaysOnNohupForANohupInstall(t *testing.T) {
 	if out, err := h.run(nil, "--server", "http://gw:8800", "--token", "t", "--supervisor", "nohup"); err != nil {
 		t.Fatalf("install = %v\n%s", err, out)
 	}
-	_ = os.Remove(h.calls)
+	// Each install returns before the background agent records its run.
+	runCall := "agent run --state " + h.stateDir
+	h.waitForCall(runCall)
+	if err := os.Remove(h.calls); err != nil {
+		t.Fatal(err)
+	}
 	out, err := h.run(nil, "--server", "http://gw:8800", "--token", "t", "--supervisor", "keep")
 	if err != nil || !strings.Contains(out, "started via nohup") || strings.Contains(h.read(h.calls), "tee") {
 		t.Fatalf("keep moved a nohup install off nohup: %v\n%s\n%s", err, out, h.read(h.calls))
 	}
+	h.waitForCall(runCall)
 }
 
 // Replacing the agent another server installed says so, whether the unit or
