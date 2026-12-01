@@ -1,0 +1,89 @@
+{
+  "id": "hygon-kv-offload-cpu-tier-vllm-hcu-assert",
+  "source": "GWKS-591, reproduced on 172.25.17.133 (K100_AI) on 2026-12-01",
+  "note": "Hygon K100_AI, gpuworks-runner dtk26.04-vllm0.21.0-r4 (vLLM 0.21.0 with the vllm_hcu plugin) and kv_offloading_size=2: vllm_hcu's model runner registers KV caches that are not one tensor per layer, and OffloadingConnector's worker asserts on them, so the exit reads only 'AssertionError'. Traceback frames verbatim from the container log; the non-default-args and connector INFO lines reconstructed in the same format.",
+  "message": "container exited (code 1): AssertionError",
+  "command": [
+    "vllm",
+    "serve",
+    "/model",
+    "--served-model-name",
+    "verify-gwks-591-cpu-021",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "30000",
+    "--tensor-parallel-size",
+    "1",
+    "--max-model-len",
+    "2048",
+    "--gpu-memory-utilization",
+    "0.3",
+    "--kv-offloading-size",
+    "2",
+    "--kv-offloading-backend",
+    "native",
+    "--enforce-eager"
+  ],
+  "gpus": [
+    {
+      "name": "K100_AI",
+      "memory_gib": 64
+    }
+  ],
+  "logs": [
+    "(APIServer pid=1) INFO 12-02 01:05:40 [utils.py:233] non-default args: {'model_tag': '/model', 'host': '127.0.0.1', 'port': 30000, 'model': '/model', 'max_model_len': 2048, 'enforce_eager': True, 'served_model_name': ['verify-gwks-591-cpu-021'], 'gpu_memory_utilization': 0.3, 'kv_offloading_size': 2.0, 'kv_offloading_backend': 'native'}",
+    "(EngineCore pid=275) INFO 12-02 01:07:52 [factory.py:62] Creating v1 connector with name: OffloadingConnector and engine_id: 5f0b6a1e-0d1f-4c55-9d0e-7f6f8d9a2c11",
+    "(EngineCore pid=275) INFO 12-02 01:07:52 [factory.py:51] Creating offloading spec with name: CPUOffloadingSpec",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208] EngineCore failed to start.",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208] Traceback (most recent call last):",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     engine_core = EngineCoreProc(*args, engine_index=dp_rank, **kwargs)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/tracing/otel.py\", line 178, in sync_wrapper",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     return func(*args, **kwargs)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/v1/engine/core.py\", line 948, in __init__",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     super().__init__(",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/v1/engine/core.py\", line 129, in __init__",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     kv_cache_config = self._initialize_kv_caches(vllm_config)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/tracing/otel.py\", line 178, in sync_wrapper",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     return func(*args, **kwargs)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/v1/engine/core.py\", line 284, in _initialize_kv_caches",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     self.model_executor.initialize_from_config(kv_cache_configs)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/v1/executor/abstract.py\", line 123, in initialize_from_config",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     self.collective_rpc(\"initialize_from_config\", args=(kv_cache_configs,))",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/v1/executor/uniproc_executor.py\", line 93, in collective_rpc",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     result = run_method(self.driver_worker, method, args, kwargs)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/v1/serial_utils.py\", line 510, in run_method",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     return func(*args, **kwargs)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/v1/worker/worker_base.py\", line 311, in initialize_from_config",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     self.worker.initialize_from_config(kv_cache_config)  # type: ignore",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/tracing/otel.py\", line 178, in sync_wrapper",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     return func(*args, **kwargs)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/v1/worker/gpu_worker.py\", line 560, in initialize_from_config",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     self.model_runner.initialize_kv_cache(kv_cache_config)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm_hcu/v1/hcu_model_runner.py\", line 7484, in initialize_kv_cache",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     kv_transfer_group.register_kv_caches(kv_caches)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py\", line 76, in register_kv_caches",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     self.connector_worker.register_kv_caches(kv_caches)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]   File \"/usr/local/lib/python3.10/dist-packages/vllm/distributed/kv_transfer/kv_connector/v1/offloading/worker.py\", line 99, in register_kv_caches",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208]     assert isinstance(layer_kv_cache, torch.Tensor)",
+    "(EngineCore pid=275) ERROR 12-02 01:07:53 [core.py:1208] AssertionError",
+    "(APIServer pid=1) RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}"
+  ],
+  "expect_signature": "KV_OFFLOAD_UNSUPPORTED",
+  "expect_keywords": [
+    [
+      "kv_offloading_size",
+      "kv-offloading-size",
+      "KV offload",
+      "KV 卸载",
+      "OffloadingConnector"
+    ],
+    [
+      "vllm_hcu",
+      "image",
+      "镜像",
+      "engine version",
+      "引擎版本"
+    ]
+  ]
+}

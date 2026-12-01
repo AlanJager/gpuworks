@@ -29,6 +29,10 @@
       "title": "KV cache 放不下",
       "fix": "降低 --max-model-len、调高显存利用率，或增大张量并行。"
     },
+    "KV_OFFLOAD_UNSUPPORTED": {
+      "title": "镜像不支持该 KV Offload 层",
+      "fix": "关闭 KV Offload，换用引擎支持该层的镜像；引擎提示时在自定义参数里加 --disable-hybrid-kv-cache-manager。"
+    },
     "CUDA_OOM": {
       "title": "显存不足",
       "fix": "确认权重按每卡份额放得下、同卡没有其他进程占用显存，再降低 --max-model-len 或增大张量并行。"

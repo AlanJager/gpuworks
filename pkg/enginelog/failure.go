@@ -14,6 +14,7 @@ const (
 	CodeGLIBCTooOld             = "GLIBC_TOO_OLD"
 	CodeDGPUMemoryLimit         = "DGPU_MEMORY_LIMIT_EXCEEDED"
 	CodeKVCacheInsufficient     = "KV_CACHE_INSUFFICIENT"
+	CodeKVOffloadUnsupported    = "KV_OFFLOAD_UNSUPPORTED"
 	CodeCUDAOOM                 = "CUDA_OOM"
 	CodeSHMInsufficient         = "SHM_INSUFFICIENT"
 	CodeNCCLFailure             = "NCCL_FAILURE"
@@ -152,6 +153,16 @@ var signatures = []signature{
 		code:       CodeKVCacheInsufficient,
 		match:      re(`larger than the maximum number of tokens that can be stored in KV cache|KV cache is needed, which is larger than the available KV cache memory|No available memory for the cache blocks|Insufficient memory for KV cache|increase --mem-fraction-static|not enough memory.*kv cache`),
 		hypothesis: "The KV cache does not fit what is left after the weights: max_model_len (or the requested sequence length) needs more KV cache than the GPU memory budget leaves. Check the weight size, max_model_len and gpu_memory_utilization; fixes are a smaller --max-model-len, a higher memory utilization, or a larger tensor-parallel size.",
+	},
+	{
+		// The engine build in the image lacks the KV offload tier the launch
+		// asks for. vLLM says so far from the setting: an assertion on the
+		// KV cache layout a platform plugin hands the connector (vllm_hcu),
+		// a spec name the build never registered, or the hybrid KV cache
+		// manager the connector cannot run beside.
+		code:       CodeKVOffloadUnsupported,
+		match:      re(`assert isinstance\(layer_kv_cache, torch\.Tensor\)|Unsupported spec type: \w*OffloadingSpec|Connector OffloadingConnector does not support HMA`),
+		hypothesis: "The engine build in this image cannot run the KV offload tier the deployment asks for (kv_offloading_size, kv_disk_offload): its offloading connector rejects the KV cache layout, the tier's spec is not registered, or the hybrid KV cache manager has to be disabled first. Check the engine version and platform plugin in the image; fixes are turning KV offload off, an image whose engine supports that tier, or --disable-hybrid-kv-cache-manager when the engine asks for it.",
 	},
 	{
 		code:       CodeCUDAOOM,
