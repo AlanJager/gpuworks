@@ -121,11 +121,11 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 	if err != nil {
 		return Materialized{}, err
 	}
-	// A request states its degrees in its placement. A stored row is not
-	// refused for a key an older server dropped: the startup normalization
-	// reads it, and nothing launches from that key.
+	// A request states its degrees in its placement and its name in
+	// served_name. A stored row is not refused for such a key: the startup
+	// normalization reads it, and nothing launches from a degree key.
 	if !legacy {
-		if err := refusePlacementOwnedParams(in.Raw); err != nil {
+		if err := refuseFieldOwnedParams(in.Raw); err != nil {
 			return Materialized{}, err
 		}
 	}

@@ -1099,7 +1099,7 @@ This endpoint does not simulate placement. Whether nodes that "appear to have fr
 
 `GET /api/v1/deployments/{id}/draft` returns `{"deployment": {...}, "revision": "...", "locked": [...]}`:
 
-- `deployment` has the same shape as the `POST /api/v1/deployments` request. `quick_params` is the complete launch configuration the deployment stores. A manual placement of a single-node deployment is written as `placement_mode: "manual"` with `node_uuid`, and the vendor as `target_vendor`; neither appears in `node_requirements`.
+- `deployment` has the same shape as the `POST /api/v1/deployments` request. `quick_params` is the complete launch configuration the deployment stores, less the keys a request states in a field of its own: the engine-name marker a deployment created without a served name keeps is not in the draft, and an edit keeps it. A manual placement of a single-node deployment is written as `placement_mode: "manual"` with `node_uuid`, and the vendor as `target_vendor`; neither appears in `node_requirements`.
 - For a template deployment, `model_source.provider` is the weight source the deployment mounted, provided the template spec declares it. A spec is satisfied by any ready copy of its repository, and a model imported into a storage has the source `local`, which is not a choice the spec offers: the draft then states no `provider` and the evaluation picks the ready copy again (stating it would have the evaluation refuse it with `ACQUISITION_CANDIDATE_STALE`, and the field cannot change in an edit).
 - `revision` identifies the configuration the draft was read from. Send it back as `base_revision` when editing. It is a fingerprint of the draft's content, not a version number: once the configuration returns to what it was when the draft was read, the old revision matches the current one again.
 - `locked` lists the request fields this deployment cannot edit: model, template, engine, vendor, name and served model name, weight source, and node count. Multi-node and PD deployments also lock the per-rank nodes, replica count, dGPU quota, and related fields (change them with [Replica Adjustment for Regular Deployments](#普通部署的副本调整) and the PD API); a PD deployment's `placement` is locked too. To change these fields, clone the deployment.
@@ -1569,7 +1569,7 @@ For **single-node deployments**, submit the replica count: `{"replicas":N,"remov
 
 | Field | Semantics |
 |---|---|
-| `quick_params` | Submit values in the types declared by the `/engines` parameter dictionary; explicit `false` differs from omission |
+| `quick_params` | Submit values in the types declared by the `/engines` parameter dictionary; explicit `false` differs from omission. The model name the engine serves under is `served_name`: `quick_params.served_model_name` returns 400 `REQUEST_FIELD_MISPLACED` (`params.field` is the key's path, `params.use` is `served_name`), on evaluate, create and edit alike |
 | `quick_params_unset` | Array of parameter keys explicitly excluded from inheritance in this request, preventing template backfill; not written to persistent configuration |
 | `placement_mode` | `auto` lets the server select nodes; `manual` uses explicit nodes. Defaults to `manual` if omitted. Single-node: only request terminology, the deployment does not store this field, and manual placement is stored as node requirement `gpuworks.ai/node: [node_uuid]`; an automatically placed create may omit `node_uuid`, in which case the server first picks a node by the same rules as evaluation and then creates as usual, answering 409 `AUTOMATIC_PLACEMENT_UNAVAILABLE` when no node fits (`params.candidates` is the number of candidate nodes, `reasons` each candidate's reason code); a create that carries the `node_uuid` evaluation selected is re-checked as before and answers `AUTOMATIC_PLACEMENT_STALE` when resources changed. Multi-node and PD: with `auto` the server picks nodes for the ranks or units the request leaves out at creation (see [Automatically Placed Multi-Node and PD Deployments](#自动放置多机与-pd-部署)), the deployment is stored as automatically placed, and `placement_mode` in the detail is `auto` |
 | `target_vendor` | Evaluation and creation use the same accelerator vendor; stored as node requirement `gpuworks.ai/vendor`. If omitted, creation fills it in using the destination node's vendor |
@@ -2635,7 +2635,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 2c51c27615111c694bd73ca778bbdb5fcfdb217c1c047334fbff2cbf8f8e93f5 ### Query Deployment Details -->
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
-<!-- translation-source-sha256: 1e93059779c83294d3bca21c437e559de5a0fa5dc9d6bc2e44181d75a65c5ef6 ### Edit a Deployment -->
+<!-- translation-source-sha256: a4d401fe20d4e8a48a60a07318650dff07b4959c2bfd7997297860c23224eb04 ### Edit a Deployment -->
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 <!-- translation-source-sha256: 4d84620768f7334d6cfd9a5bdc9ed1360dff841208da5342b4162bdd5424339e ### Adjust the GPU Memory Limit -->
 <!-- translation-source-sha256: 7b3f7296ca76c39ca77a286b7fcaa02b91d889acf33dd181f7a0d3b6d664487b ### Suggest Nodes for a Multi-Node Replica -->
@@ -2649,7 +2649,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
 <!-- translation-source-sha256: 9707e2a4bb4efa973a746d329b7a39a18a953dab01b9bd9f598acb7f8adefd38 ### 调度记录 -->
 <!-- translation-source-sha256: 1b8a1d11bf3a8befff73eb9bf32b7fc1f55acd1831414e05383716569f1f4bac ### Adjust Replicas for Regular Deployments -->
-<!-- translation-source-sha256: 0e84e338c95e59da9a83907ed7f19f1ceb155f26cf74d3496243394632410b14 ### Configuration Fields for Evaluation and Creation -->
+<!-- translation-source-sha256: 4fb82cc0707651eaaf59c0e8cdc23e94af9edba77951875a5948c1cde1811c40 ### Configuration Fields for Evaluation and Creation -->
 <!-- translation-source-sha256: 99cec27f97b0cba35ae587c6f8f1d0e4db3140bf5d2c66f33b077d36ccae5d92 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->

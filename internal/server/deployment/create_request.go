@@ -88,6 +88,6 @@ func (c *createState) resolveTemplate() error {
 	if err != nil {
 		return invalid(err)
 	}
-	preserveEngineModelName(c.req)
+	trimServedName(c.req)
 	return nil
 }

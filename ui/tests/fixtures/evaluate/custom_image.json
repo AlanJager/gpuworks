@@ -475,8 +475,7 @@
     "extra_args": "--load-format safetensors",
     "gpu_memory_utilization": 0.9,
     "kv_cache_dtype": "auto",
-    "performance_mode": "balanced",
-    "served_model_name": ""
+    "performance_mode": "balanced"
   },
   "defaults": {
     "model_mount": "/model",
@@ -488,8 +487,7 @@
     "enable_cache_report": true,
     "gpu_memory_utilization": 0.9,
     "kv_cache_dtype": "auto",
-    "performance_mode": "balanced",
-    "served_model_name": ""
+    "performance_mode": "balanced"
   },
   "engine_decides_param_keys": [
     "enable_request_metrics",

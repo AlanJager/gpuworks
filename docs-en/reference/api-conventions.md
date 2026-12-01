@@ -143,7 +143,7 @@ The JSON bodies of management API writes (`POST`, `PUT`, `PATCH`) are read by on
 - Fields typed `any`, `map[string]any` or `json.RawMessage` are open (such as a deployment's `quick_params` and
   `container_overrides`): the endpoint judges the keys inside them by its own rules. A key in the wrong place is answered
   400 `REQUEST_FIELD_MISPLACED`, with `params.field` its path in the request and `params.use` the field that states it:
-  `quick_params.tensor_parallel_size`, for example, is written `placement.tp`.
+  `quick_params.tensor_parallel_size`, for example, is written `placement.tp`, and `quick_params.served_model_name` is written `served_name`.
 - **Read-only fields are not written back**: not every response field may appear in a request. `id`, `created_at` and derived state (such as a deployment's `sleep_wakes_on_request` and
   `sleep_held`) belong to no write request, and sending them back is refused as an unknown field. Endpoints designed for "read, modify, write back"
   return the write request's shape from their read endpoint, which can be sent back unchanged: a deployment edit, for example, uses the `deployment` of `GET /deployments/{id}/draft` as the
@@ -235,7 +235,7 @@ This check is included in `make test-unit`.
 <!-- translation-source-sha256: b2b28f9336d8fdf644052737b8bc8b5ee59c2c607cfd8436b6e796987801f4fa ## Field Naming -->
 <!-- translation-source-sha256: 91f772294d3153eda1852c479296e5d88259cadd4a779ade09b249f546cda4f2 ## Collections -->
 <!-- translation-source-sha256: f48d1e262baadf4e58cd76b542e243659f052e731b0b0c9089ff9ec9f5f92d51 ## Opaque Fields -->
-<!-- translation-source-sha256: 1b0fbe102576751925e6616ac18ec043f7afafc32b7c3782915260ccf7339cbf ## Request Bodies -->
+<!-- translation-source-sha256: b914988104aa3378521c54592deb82c43f1494aaeaa30220d0b2cfedf5252a10 ## Request Bodies -->
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
 <!-- translation-source-sha256: b4be1c364c1875528438f18781fcea469dd9c83b8b6ed38bf6d72ee8bfb26f80 ### Common HTTP Statuses and Error Codes -->
 <!-- translation-source-sha256: bdd75ee5112cec32ed080569cff9a49c8a785efea72efb8951bb812243add9a4 ## Checks -->

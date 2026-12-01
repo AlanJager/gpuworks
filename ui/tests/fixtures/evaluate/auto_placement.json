@@ -556,8 +556,7 @@
     "gpu_memory_utilization": 0.9,
     "kv_cache_dtype": "auto",
     "max_model_len": -1,
-    "performance_mode": "balanced",
-    "served_model_name": ""
+    "performance_mode": "balanced"
   },
   "defaults": {
     "model_mount": "/model",
@@ -571,8 +570,7 @@
     "gpu_memory_utilization": 0.9,
     "kv_cache_dtype": "auto",
     "max_model_len": -1,
-    "performance_mode": "balanced",
-    "served_model_name": ""
+    "performance_mode": "balanced"
   },
   "yield_policy_eligible": {
     "ok": false,
