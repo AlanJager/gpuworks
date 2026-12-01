@@ -278,3 +278,63 @@ func TestReplicatedRuntimeRefusalNamesInstall(t *testing.T) {
 		t.Fatal("the refusal changed the source")
 	}
 }
+
+// The conversion runs as the service account: a data directory owned by
+// another user is refused before anything changes, since the service could
+// not open the native files it would create.
+func TestConvertRuntimeSQLiteRefusesAnotherOwner(t *testing.T) {
+	ctx := dqliteTestContext(t)
+	dataDir, _ := sqliteInstallation(t, "the-original-master-key")
+	before := fileSum(t, filepath.Join(dataDir, "gpuworks.db"))
+	saved := conversionEuid
+	conversionEuid = func() uint32 { return uint32(os.Geteuid()) + 1 }
+	t.Cleanup(func() { conversionEuid = saved })
+
+	_, err := ConvertRuntimeSQLite(ctx, dataDir)
+	var refused *RuntimeConversionPreconditionError
+	if !errors.As(err, &refused) || refused.Reason != ConversionOwner || refused.Owner != uint32(os.Geteuid()) || refused.Account != uint32(os.Geteuid())+1 {
+		t.Fatalf("err = %v (%+v)", err, refused)
+	}
+	if got := fileSum(t, filepath.Join(dataDir, "gpuworks.db")); got != before {
+		t.Fatal("the refusal changed the source")
+	}
+	if ops, _ := filepath.Glob(filepath.Join(dataDir, ".gpuworks-sqlite-import-*")); len(ops) != 0 {
+		t.Fatalf("the refusal started an operation: %v", ops)
+	}
+}
+
+// A database written by an older release (its newest migration not applied
+// yet) is migrated in place first, then converted: the import alone accepts
+// only the current schema.
+func TestConvertRuntimeSQLiteMigratesAnOlderSchemaFirst(t *testing.T) {
+	ctx := dqliteTestContext(t)
+	dataDir, nodeUUID := sqliteInstallation(t, "the-original-master-key")
+	dbPath := filepath.Join(dataDir, "gpuworks.db")
+	st, err := OpenRuntime(ctx, dbPath, bus.New(), RuntimeBackend{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := latestMigrationVersion()
+	if err := st.db.Exec("DELETE FROM schema_migrations WHERE version = ?", latest).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if version, err := sqliteSchemaVersion(dbPath); err != nil || version >= latest {
+		t.Fatalf("fixture schema = %d, %v; want older than %d", version, err, latest)
+	}
+
+	result, err := ConvertRuntimeSQLite(ctx, dataDir)
+	if err != nil || result.Outcome != RuntimeConversionConverted {
+		t.Fatalf("convert an older schema = %+v, %v", result, err)
+	}
+	native, err := OpenRuntime(ctx, dbPath, bus.New(), ReplicatedBackend())
+	if err != nil {
+		t.Fatalf("open the converted database: %v", err)
+	}
+	defer native.Close()
+	if node, err := native.NodeByUUID(nodeUUID); err != nil || node.Hostname != "nested-mn-5-5-48" {
+		t.Fatalf("node = %+v, %v", node, err)
+	}
+}

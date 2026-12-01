@@ -121,6 +121,9 @@ var conversionFreeBytes = func(dir string) (uint64, error) {
 	return st.Bavail * uint64(st.Bsize), nil
 }
 
+// conversionEuid is the user the conversion runs as; tests replace it.
+var conversionEuid = func() uint32 { return uint32(os.Geteuid()) }
+
 // InspectRuntimeSQLite reports, without changing anything, whether dataDir
 // holds a SQLite main database to convert, and refuses what would make the
 // conversion fail: an unfinished conversion or restore, both databases, no
@@ -202,8 +205,8 @@ func ConvertRuntimeSQLite(ctx context.Context, dataDir string) (RuntimeConversio
 	if err != nil {
 		return RuntimeConversion{}, err
 	}
-	if owner, ok := info.Sys().(*syscall.Stat_t); ok && owner.Uid != uint32(os.Geteuid()) {
-		return RuntimeConversion{}, &RuntimeConversionPreconditionError{Reason: ConversionOwner, Owner: owner.Uid, Account: uint32(os.Geteuid())}
+	if owner, ok := info.Sys().(*syscall.Stat_t); ok && owner.Uid != conversionEuid() {
+		return RuntimeConversion{}, &RuntimeConversionPreconditionError{Reason: ConversionOwner, Owner: owner.Uid, Account: conversionEuid()}
 	}
 	version, err := sqliteSchemaVersion(dbPath)
 	if err != nil {
