@@ -66,10 +66,10 @@ A single-member replicated database used to exist only on cluster members instal
    - Converting inside `upgrade` is not safe either. The snapshot `upgrade` restores when the new release does not start holds only the SQLite files: converting inside `upgrade` and then rolling back leaves a published replicated directory beside the restored `gpuworks.db`, which the next conversion refuses. Nor should a conversion be bound by the 60-second probe.
    - So data changes that need the service stopped happen only in `install`. An upgrade to a build with the cluster runtime over a SQLite main database ends with the new server not starting and `upgrade` rolling back as usual; the refusal in the log (decision 7) names the `install` to run.
 
-4. **Running as the service account: `Command.As`.** `selfinstall.Command` gains `As *ServiceAccount`, and `ExecRunner` then runs the command with that uid and gid and no supplementary groups:
-   - when the effective user is root, by setting the process credentials;
+4. **Running as the service account: `Command.As`.** `selfinstall.Command` gains `As *ServiceAccount`, and `ExecRunner` then runs the command with that uid and gid:
+   - when the effective user is root, by setting the process credentials, with no supplementary groups;
    - when the effective user is that account, as it is;
-   - otherwise through `sudo -u '#<uid>' -g '#<gid>' -- env -i <environment> <command>`. `-g` is the service group, which `install` makes the service account's primary group when it creates it, so a sudoers rule without a group list (`(ALL)`) allows it too.
+   - otherwise through `sudo -u '#<uid>' -g '#<gid>' -- env -i <environment> <command>`. `-g` is the service group, which `install` makes the service account's primary group when it creates it, so a sudoers rule without a group list (`(ALL)`) allows it too; for a custom service account whose primary group is not the service group such a rule refuses `-g`, and `install` has to run as root. sudo gives the account its own supplementary groups (initgroups), not none.
 
    A command with `As` gets a fixed minimal environment (`PATH`, `HOME=/`, `LANG=C`), and its working directory is the one the caller names (the conversion step uses the data directory). Through sudo, `env -i` clears the variables sudo adds, so the child sees the same environment whether root runs it directly or it goes through sudo, and nothing of the caller's, such as `GPUWORKS_DQLITE_BIN` or `GPUWORKS_MASTER_SECRET`, reaches it.
 
@@ -145,7 +145,7 @@ Implemented: `ServiceStoppedStep`, `cli.Options.ServiceStoppedSteps`, the points
 
 <!-- translation-source-sha256: 6e5d63080e3ef6f3b489a2b6ddbeb37d8877a0484159e357817b564d4ae9663c # ADR 0089: A Separately Built Server Can Add Install Steps That Run With the Service Stopped; a Build With the Cluster Runtime Uses One to Convert a SQLite Main Database to a Single-Member Replicated Database -->
 <!-- translation-source-sha256: 2aa6fa56bd0e9b0c7b9a88fff813838be32334521e96f05ff064697b8c6e5761 ## Background -->
-<!-- translation-source-sha256: cfe01b11d460d3090c9d06b9ae332243a2f1a7141360fef621c1b1b45d86225b ## Decision -->
+<!-- translation-source-sha256: a66f4cd7e07c7ee38f2e9e47a2aa170ec1e36a995c2755070b9bffb65431f1af ## Decision -->
 <!-- translation-source-sha256: 4541b6e4d966f7922ef47681a2549af118ae35bcc4ddcd8030971acc26945951 ## Extension level -->
 <!-- translation-source-sha256: 56f80d2b4813c5297353e9a46f1f12367e22708c9392b22fa4e02bbdd4d97c74 ## Trade-offs -->
 <!-- translation-source-sha256: 2441bfce42ccb48d0159a76d4c33463fa8462d5af167c8108f156649b960933f ## Consequences -->

@@ -66,10 +66,10 @@
    - 在 `upgrade` 里转换也不安全。`upgrade` 起不来时恢复的快照只有 SQLite 那一组文件：在 `upgrade` 里转换、随后又回滚，就会在恢复回来的 `gpuworks.db` 旁边留下已经发布的副本库目录，下一次转换拒绝。转换也不该受 60 秒探活时限的约束。
    - 所以需要停服才能做的数据变更只在 `install` 里做。升级到带集群运行时的构建、遇到 SQLite 主库时：新 server 起不来，`upgrade` 照常自动回滚，日志里的拒绝（决策 7）指明要执行的 `install`。
 
-4. **以服务账户执行：`Command.As`。** `selfinstall.Command` 增加 `As *ServiceAccount`，`ExecRunner` 据此以那个 uid 和 gid 运行命令，补充组为空：
-   - 当前有效用户是 root：直接设进程凭据；
+4. **以服务账户执行：`Command.As`。** `selfinstall.Command` 增加 `As *ServiceAccount`，`ExecRunner` 据此以那个 uid 和 gid 运行命令：
+   - 当前有效用户是 root：直接设进程凭据，补充组为空；
    - 当前有效用户就是那个账户：原样执行；
-   - 否则经 `sudo -u '#<uid>' -g '#<gid>' -- env -i <环境> <命令>` 执行。`-g` 是服务组；`install` 建服务账户时把它设为该账户的主组，所以 sudoers 规则不带组列表（`(ALL)`）时也允许。
+   - 否则经 `sudo -u '#<uid>' -g '#<gid>' -- env -i <环境> <命令>` 执行。`-g` 是服务组；`install` 建服务账户时把它设为该账户的主组，所以 sudoers 规则不带组列表（`(ALL)`）时也允许；自定义的服务账户主组不是服务组时，这类规则会拒绝 `-g`，要以 root 执行 `install`。sudo 按账户自己的组数据库设补充组（initgroups），不是空的。
 
    带 `As` 的命令使用固定的最小环境（`PATH`、`HOME=/`、`LANG=C`），工作目录由调用方给出（转换步骤用数据目录）。经 sudo 时由 `env -i` 清掉 sudo 自己加的变量，所以以 root 直接运行与经 sudo 运行时，子进程看到的环境相同，调用者的 `GPUWORKS_DQLITE_BIN`、`GPUWORKS_MASTER_SECRET` 之类的变量都不会被带进去。
 
