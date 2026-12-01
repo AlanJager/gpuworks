@@ -155,6 +155,12 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 	if err != nil {
 		return InstallReport{}, err
 	}
+	if len(i.stoppedSteps) > 0 && !stoppedWork {
+		// Nothing left to change with the service stopped: a record an
+		// earlier run left (its service started but never became healthy)
+		// names no way back any more.
+		i.forgetSnapshot()
+	}
 	if stoppedWork && !hasPrevious && req.SkipCheck {
 		// Preflight's address check is what stands in for stopping a
 		// service there is no record of; it was skipped.
