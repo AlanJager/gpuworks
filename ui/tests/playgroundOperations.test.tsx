@@ -15,7 +15,34 @@ for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElemen
 Object.defineProperty(globalThis, "sessionStorage", { value: dom.window.sessionStorage, configurable: true });
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
-Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
+// matchMedia answers width queries from a settable window width and, like a
+// browser, tells a list's listeners when its answer flips.
+let viewportWidth = 1440;
+type MediaListener = (event: { matches: boolean; media: string }) => void;
+const mediaLists = new Set<{ media: string; last: boolean; listeners: Set<MediaListener> }>();
+const matchesQuery = (query: string) => {
+  const max = /max-width:\s*(\d+(?:\.\d+)?)px/.exec(query);
+  return max ? viewportWidth <= Number(max[1]) : false;
+};
+Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: (media: string) => {
+  const list = { media, last: matchesQuery(media), listeners: new Set<MediaListener>() };
+  mediaLists.add(list);
+  return {
+    get matches() { return matchesQuery(media); }, media,
+    addListener: (listener: MediaListener) => list.listeners.add(listener), removeListener: (listener: MediaListener) => list.listeners.delete(listener),
+    addEventListener: (_type: string, listener: MediaListener) => list.listeners.add(listener), removeEventListener: (_type: string, listener: MediaListener) => list.listeners.delete(listener),
+    dispatchEvent: () => false,
+  };
+} });
+function resizeTo(width: number) {
+  viewportWidth = width;
+  for (const list of mediaLists) {
+    const matches = matchesQuery(list.media);
+    if (matches === list.last) continue;
+    list.last = matches;
+    for (const listener of [...list.listeners]) listener({ matches, media: list.media });
+  }
+}
 Object.defineProperty(dom.window, "requestAnimationFrame", { configurable: true, value: (callback: FrameRequestCallback) => dom.window.setTimeout(() => callback(performance.now()), 0) });
 Object.defineProperty(dom.window, "cancelAnimationFrame", { configurable: true, value: (id: number) => dom.window.clearTimeout(id) });
 Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: dom.window.requestAnimationFrame });
@@ -124,6 +151,9 @@ const catalog: PlaygroundCatalog = {
 afterEach(() => {
   cleanup();
   dom.window.sessionStorage.clear();
+  dom.window.localStorage.clear();
+  mediaLists.clear();
+  viewportWidth = 1440;
   globalThis.fetch = originalFetch;
   WebSocketStub.instances = [];
 });
@@ -176,6 +206,38 @@ test("Chat sends an SSE request selected from the declared operation", async () 
   assert.equal(requests[0].body.model, "chat-model");
   assert.equal(requests[0].body.stream, true);
   assert.deepEqual(requests[0].body.messages, [{ role: "user", content: "hello" }]);
+});
+
+test("Opening the conversation list on a narrow screen is temporary and keeps the wide-screen choice", async () => {
+  globalThis.fetch = (async (input) => me(input) ?? new Response("{}", { headers: { "Content-Type": "application/json" } })) as typeof fetch;
+  const user = userEvent.setup();
+  renderAt(<ChatPage catalog={catalog} onCatalogChanged={() => undefined} />, "/playground/chat");
+  await user.click(await screen.findByRole("button", { name: "Collapse conversations" }));
+  assert.ok(screen.getByRole("button", { name: "Expand conversations" }));
+  assert.equal(localStorage.getItem("gpuworks.playground.sidebar-collapsed"), "1", "a wide-screen collapse is the user's choice");
+
+  act(() => resizeTo(700));
+  const expand = screen.getByRole("button", { name: "Expand conversations" });
+  expand.focus();
+  await user.keyboard("{Enter}");
+  assert.ok(await screen.findByRole("button", { name: "Collapse conversations" }), "the list still opens on a narrow screen");
+  assert.equal(localStorage.getItem("gpuworks.playground.sidebar-collapsed"), "1", "opening it there over the chat is not a new choice");
+
+  act(() => resizeTo(1440));
+  assert.ok(await screen.findByRole("button", { name: "Expand conversations" }), "widening shows the wide-screen choice again");
+});
+
+test("A narrow screen starts with the conversation list folded even when the wide-screen choice is open", async () => {
+  globalThis.fetch = (async (input) => me(input) ?? new Response("{}", { headers: { "Content-Type": "application/json" } })) as typeof fetch;
+  localStorage.setItem("gpuworks.playground.sidebar-collapsed", "0");
+  act(() => resizeTo(700));
+  renderAt(<ChatPage catalog={catalog} onCatalogChanged={() => undefined} />, "/playground/chat");
+  assert.ok(await screen.findByRole("button", { name: "Expand conversations" }), "the open list would cover the chat");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Expand conversations" }));
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Collapse conversations" }));
+  assert.equal(localStorage.getItem("gpuworks.playground.sidebar-collapsed"), "0");
+  act(() => resizeTo(1440));
+  assert.ok(await screen.findByRole("button", { name: "Collapse conversations" }), "the wide-screen choice is still open");
 });
 
 test("Vector page intersects models with embedding and rerank operations and sends their exact fields", async () => {
