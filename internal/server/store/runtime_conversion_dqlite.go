@@ -61,7 +61,7 @@ type RuntimeConversionPreconditionError struct {
 func (e *RuntimeConversionPreconditionError) Error() string {
 	switch e.Reason {
 	case ConversionMasterKeyMissing:
-		return fmt.Sprintf("%s is missing or empty: the conversion keeps the original master key and never makes a new one", e.Path)
+		return fmt.Sprintf("%s is missing or empty: the conversion keeps the original master key and never makes a new one (a key given only in GPUWORKS_MASTER_SECRET does not reach it: put it in this file)", e.Path)
 	case ConversionSchemaNewer:
 		return fmt.Sprintf("the SQLite database is at schema %d, newer than this build's %d: install a release at least as new as the one that wrote it", e.Version, e.Current)
 	case ConversionDiskSpace:
@@ -208,11 +208,11 @@ func ConvertRuntimeSQLite(ctx context.Context, dataDir string) (RuntimeConversio
 	if owner, ok := info.Sys().(*syscall.Stat_t); ok && owner.Uid != conversionEuid() {
 		return RuntimeConversion{}, &RuntimeConversionPreconditionError{Reason: ConversionOwner, Owner: owner.Uid, Account: conversionEuid()}
 	}
-	version, err := sqliteSchemaVersion(dbPath)
+	missing, err := sqliteMissingMigrations(dbPath)
 	if err != nil {
 		return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, Err: err}
 	}
-	if version < latestMigrationVersion() {
+	if missing > 0 {
 		st, err := OpenRuntimeForMigration(ctx, dbPath, bus.New(), RuntimeBackend{})
 		if err != nil {
 			return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, Err: fmt.Errorf("migrate the SQLite database to the current schema: %w", err)}
@@ -248,6 +248,46 @@ func sqliteSchemaVersion(path string) (int, error) {
 		return 0, fmt.Errorf("read the SQLite schema version: %w", err)
 	}
 	return int(version.Int64), nil
+}
+
+// sqliteMissingMigrations counts the core migrations this build knows that a
+// SQLite database does not record; the import accepts only a database that
+// records every one.
+func sqliteMissingMigrations(path string) (int, error) {
+	db, err := openSQLiteImportReader(context.Background(), path, false)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	recorded := map[int]bool{}
+	var tables int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").Scan(&tables); err != nil {
+		return 0, fmt.Errorf("read the SQLite migrations: %w", err)
+	}
+	if tables > 0 {
+		rows, err := db.Query("SELECT version FROM schema_migrations")
+		if err != nil {
+			return 0, fmt.Errorf("read the SQLite migrations: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var version int
+			if err := rows.Scan(&version); err != nil {
+				return 0, err
+			}
+			recorded[version] = true
+		}
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+	}
+	missing := 0
+	for _, m := range migrations {
+		if !recorded[m.Version] {
+			missing++
+		}
+	}
+	return missing, nil
 }
 
 // latestMigrationVersion is the newest core migration this build knows.

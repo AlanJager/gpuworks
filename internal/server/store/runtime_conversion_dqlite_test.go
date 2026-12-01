@@ -314,15 +314,22 @@ func TestConvertRuntimeSQLiteMigratesAnOlderSchemaFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	latest := latestMigrationVersion()
-	if err := st.db.Exec("DELETE FROM schema_migrations WHERE version = ?", latest).Error; err != nil {
+	// Undo migration 253 (sign_in_tickets), its effect as well as its
+	// marker, so the source really lacks it whatever came after.
+	if !st.db.Migrator().HasTable(&SignInTicket{}) {
+		t.Fatal("the current schema has no sign-in ticket table to undo")
+	}
+	if err := st.db.Migrator().DropTable(&SignInTicket{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.Exec("DELETE FROM schema_migrations WHERE version = 253").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version, err := sqliteSchemaVersion(dbPath); err != nil || version >= latest {
-		t.Fatalf("fixture schema = %d, %v; want older than %d", version, err, latest)
+	if missing, err := sqliteMissingMigrations(dbPath); err != nil || missing != 1 {
+		t.Fatalf("fixture misses %d migrations (%v); want 1", missing, err)
 	}
 
 	result, err := ConvertRuntimeSQLite(ctx, dataDir)
@@ -336,5 +343,8 @@ func TestConvertRuntimeSQLiteMigratesAnOlderSchemaFirst(t *testing.T) {
 	defer native.Close()
 	if node, err := native.NodeByUUID(nodeUUID); err != nil || node.Hostname != "nested-mn-5-5-48" {
 		t.Fatalf("node = %+v, %v", node, err)
+	}
+	if !native.db.Migrator().HasTable(&SignInTicket{}) {
+		t.Fatal("the converted database lacks the table migration 253 adds")
 	}
 }
