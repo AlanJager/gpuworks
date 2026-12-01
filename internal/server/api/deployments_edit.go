@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,10 +32,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body dto.DeploymentEditRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil {
-		writeJSONBodyError(w, err)
+	if !decodeJSONBody(w, r, &body) {
 		return
 	}
 	if dep.State == store.DeployDeleting {
@@ -268,7 +264,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := planning.ParsePlacement(placement); err != nil {
 			return bad(err)
 		}
-		next.Placement = keepEquivalentJSON(dep.Placement, jsonStr(placement))
+		next.Placement = keepStoredPlacement(dep.Placement, jsonStr(placement))
 		// Only a card choice the edit makes is judged: an edit of other
 		// fields still saves after a pinned card stops being reported.
 		if next.NodeID != dep.NodeID || next.Placement != dep.Placement {
@@ -333,7 +329,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := a.deployments().PrepareDistributedDeployRequest(req, dp); err != nil {
 			return bad(err)
 		}
-		next.Placement = keepEquivalentJSON(dep.Placement, jsonStr(deployment.StoredPlacement(req.Placement, false)))
+		next.Placement = keepStoredPlacement(dep.Placement, jsonStr(deployment.StoredPlacement(req.Placement, false)))
 	}
 	if shape == deploymentShapePD {
 		if err := planning.CheckPDArgs(engine.Name(), launch.TemplateResidual, launch.UserResidual); err != nil {
@@ -342,6 +338,19 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	}
 	next.QuickParams = keepEquivalentJSON(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick))
 	next.ExtraArgs = deploy.FormatArgsText(launch.UserResidual)
+	// The create's rule on the pinned cards (GWKS-582/589), judged when the
+	// edit changes the placement or the launch that sets the data-parallel
+	// degree: an edit of other fields still saves a deployment stored
+	// before the rule.
+	if next.Placement != dep.Placement || next.QuickParams != dep.QuickParams || next.ExtraArgs != dep.ExtraArgs {
+		dp, err := deploy.PlacementDataParallel(engine.Name(), launch.Quick.DP, launch.TemplateResidual, launch.UserResidual)
+		if err != nil {
+			return bad(err)
+		}
+		if err := deployment.CheckRequestPinnedParallelism(req, dp); err != nil {
+			return bad(err)
+		}
+	}
 	next.ContainerOverrides = keepEquivalentJSON(dep.ContainerOverrides, jsonStr(req.ContainerOverrides))
 	if image := strings.TrimSpace(req.Image); image != "" {
 		// The snapshot keeps the template's image: its pull sources apply
@@ -366,6 +375,8 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	next.TokenizeDisabled = req.TokenizeEnabled != nil && !*req.TokenizeEnabled
 	// An edit that says nothing keeps the deployment's switch, as far as the
 	// edited launch still allows it; turning it on is asked for explicitly.
+	// What is stored is the switch the launch runs with, the value the
+	// draft states (deployment.TurnOffUnrunPriorityScheduling).
 	priority := deployment.PrioritySchedulingForCommand(engine.Name(), req.TargetVendor, shape == deploymentShapePD, launch.TemplateResidual, launch.UserResidual, overrides, snapshot.Entrypoint)
 	requested := req.PriorityScheduling
 	if requested == nil {

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -65,8 +64,7 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 		NodeUUIDs []string `json:"node_uuids"`
 		StorageID uint     `json:"storage_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	m, err := a.d.Store.GetModel(id)
@@ -221,8 +219,7 @@ func (a *apiHandlers) copyModel(w http.ResponseWriter, r *http.Request) {
 		Target       locationRequest `json:"target"`
 		RateLimitKiB *int            `json:"rate_limit_kib_s"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 64 << 10}) {
 		return
 	}
 	src, err := a.locationRef(modelID, req.Source)

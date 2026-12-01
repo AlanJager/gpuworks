@@ -121,6 +121,14 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 	if err != nil {
 		return Materialized{}, err
 	}
+	// A request states its degrees in its placement. A stored row is not
+	// refused for a key an older server dropped: the startup normalization
+	// reads it, and nothing launches from that key.
+	if !legacy {
+		if err := refusePlacementOwnedParams(in.Raw); err != nil {
+			return Materialized{}, err
+		}
+	}
 	params := capDefaultsToCards(engineParams(engine.Name()), in.Cards)
 	// A caller without a concrete engine command cannot establish that the
 	// image supports native context fitting. Stored rows and legacy callers

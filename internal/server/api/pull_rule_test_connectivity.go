@@ -27,10 +27,7 @@ const sourceRuleTestTimeout = 20 * time.Second
 // arrives. Nothing is stored.
 func (a *apiHandlers) testSourceRule(w http.ResponseWriter, r *http.Request) {
 	var req dto.SourceRuleTest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	bases, source, err := planning.DraftSiteBases(req.Match, req.Endpoints, req.AllowUpstream)

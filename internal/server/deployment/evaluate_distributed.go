@@ -5,6 +5,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -68,11 +69,12 @@ func (r *evaluateState) prepareDistributed() bool {
 			// Keep suggested degrees in the summary. Echoing them as form inputs
 			// would pin them when a model or node changes.
 			r.req.Placement = normalized.Placement
+			tp, pp := statedDegrees(normalized.Placement)
 			if !recommend || r.placement.TP > 0 {
-				r.resp.FormValues["tp"] = normalized.Placement["tp"]
+				r.resp.FormValues["tp"] = tp
 			}
 			if !recommend || r.placement.PP > 0 {
-				r.resp.FormValues["pp"] = normalized.Placement["pp"]
+				r.resp.FormValues["pp"] = pp
 			}
 			r.placement = evaluationPlacement(r.req)
 		}
@@ -87,4 +89,19 @@ func (r *evaluateState) prepareDistributed() bool {
 		}
 	}
 	return true
+}
+
+// statedDegrees are the degrees the placement states, as form values: nil
+// (the field left blank) for one it does not state.
+func statedDegrees(doc *placement.Document) (tp, pp any) {
+	if doc == nil {
+		return nil, nil
+	}
+	if doc.TP != nil {
+		tp = *doc.TP
+	}
+	if doc.PP != nil {
+		pp = *doc.PP
+	}
+	return tp, pp
 }

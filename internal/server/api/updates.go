@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -221,8 +220,14 @@ func (a *apiHandlers) putUpdateAutoCheck(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil || req.Enabled == nil {
+	invalid := func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorUpdateAutoCheckInvalid, "enabled must be true or false", nil)
+	}
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, Invalid: invalid}) {
+		return
+	}
+	if req.Enabled == nil {
+		invalid(w, nil)
 		return
 	}
 	if err := a.serverSettings().SetAutoCheckUpdates(*req.Enabled); err != nil {
@@ -447,8 +452,9 @@ func (a *apiHandlers) putUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Channel string `json:"channel"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, Invalid: func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorUpdateChannelInvalid, "invalid update channel request", map[string]any{"channel": ""})
+	}}) {
 		return
 	}
 	if !a.lockServerUpgrade(w) {

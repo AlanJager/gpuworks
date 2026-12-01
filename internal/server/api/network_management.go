@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -118,8 +117,7 @@ func remoteHost(raw string) string {
 // the resulting list.
 func (a *apiHandlers) patchManagementRoles(w http.ResponseWriter, r *http.Request) {
 	var req dto.ManagementRolesBatchRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if len(req.NodeUUIDs) == 0 {
@@ -148,8 +146,7 @@ func (a *apiHandlers) patchManagementRoles(w http.ResponseWriter, r *http.Reques
 func (a *apiHandlers) putNodeManagementRoles(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
 	var req dto.ManagementRolesRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if err := a.networks().SetManagementRolesOff(uuid, req.RolesOff); err != nil {

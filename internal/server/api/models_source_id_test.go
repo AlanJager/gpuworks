@@ -135,7 +135,8 @@ func TestUpdateModelSourceIDRefusals(t *testing.T) {
 	}{
 		{"empty", local.ID, `{"source_id":"  / "}`, http.StatusBadRequest, ErrorModelSourceIDInvalid},
 		{"missing", local.ID, `{}`, http.StatusBadRequest, ErrorModelSourceIDInvalid},
-		{"unknown field", local.ID, `{"source_id":"x","name":"y"}`, http.StatusBadRequest, ErrorModelSourceIDInvalid},
+		// Named by its path, as on every management write.
+		{"unknown field", local.ID, `{"source_id":"x","name":"y"}`, http.StatusBadRequest, ErrorRequestFieldUnknown},
 		{"malformed", local.ID, `{"source_id":`, http.StatusBadRequest, ErrorModelSourceIDInvalid},
 		{"control character", local.ID, `{"source_id":"a\u0007b"}`, http.StatusBadRequest, ErrorModelSourceIDInvalid},
 		{"too long", local.ID, `{"source_id":"` + strings.Repeat("a", 256) + `"}`, http.StatusBadRequest, ErrorModelSourceIDInvalid},

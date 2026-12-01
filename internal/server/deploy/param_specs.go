@@ -193,6 +193,17 @@ func technicalOptions(values ...string) []ParamOption {
 	return out
 }
 
+// placementOwnedParams are launch settings a deploy request states in its
+// placement rather than in quick_params, keyed by the quick_params name a
+// client reaches for: the engine adapter writes their flags from the
+// placement's degrees (--tensor-parallel-size from placement.tp), so they
+// have no dictionary row. Data parallel is a dictionary row of its own
+// (data_parallel_size) and is not here.
+var placementOwnedParams = map[string]string{
+	"tensor_parallel_size":   "placement.tp",
+	"pipeline_parallel_size": "placement.pp",
+}
+
 var parameterDefinitions = []paramDefinition{
 	{ParamDefinition: ParamDefinition{Key: "log_level", Type: "enum", Control: "select", Group: "performance", Default: "info", Options: technicalOptions("debug", "info", "warning", "error", "critical", "notset"), Layout: "quick", Order: 36}, Flags: map[string]flagPair{EngineSGLang: {On: "--log-level"}}, Aliases: map[string]string{"warn": "warning", "fatal": "critical"}},
 	// Defaults on where the server takes it: SGLang's diffusion server only

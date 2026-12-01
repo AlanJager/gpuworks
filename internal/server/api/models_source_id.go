@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -25,10 +24,9 @@ func (a *apiHandlers) updateModel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SourceID *string `json:"source_id"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 64 << 10, Invalid: func(w http.ResponseWriter, err error) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelSourceIDInvalid, "invalid model update JSON", map[string]any{"detail": err.Error()})
+	}}) {
 		return
 	}
 	if req.SourceID == nil {

@@ -100,8 +100,8 @@ func TestCheckManualCommandRanks(t *testing.T) {
 		{"multi-node blind", dto.DeployRequest{NNodes: 2, ContainerOverrides: manual("vllm serve --node-rank ${NODE_RANK}")}, "[GPUWORKS_NODE_RANK]"},
 		{"multi-node by rank", dto.DeployRequest{NNodes: 2, ContainerOverrides: manual("vllm serve --node-rank ${GPUWORKS_NODE_RANK}")}, ""},
 		{"multi-node by headless", dto.DeployRequest{NNodes: 2, ContainerOverrides: manual(`case "${GPUWORKS_HEADLESS}" in 1) exec a;; esac`)}, ""},
-		{"pd with a multi-node unit", dto.DeployRequest{Placement: pdMultiNode, ContainerOverrides: manual("vllm serve ${GPUWORKS_PD_ROLE}")}, "[GPUWORKS_NODE_RANK]"},
-		{"pd blind", dto.DeployRequest{Placement: pdMultiNode, ContainerOverrides: manual("vllm serve")}, "[GPUWORKS_PD_ROLE GPUWORKS_NODE_RANK]"},
+		{"pd with a multi-node unit", dto.DeployRequest{Placement: placementOf(pdMultiNode), ContainerOverrides: manual("vllm serve ${GPUWORKS_PD_ROLE}")}, "[GPUWORKS_NODE_RANK]"},
+		{"pd blind", dto.DeployRequest{Placement: placementOf(pdMultiNode), ContainerOverrides: manual("vllm serve")}, "[GPUWORKS_PD_ROLE GPUWORKS_NODE_RANK]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := checkManualCommandRanks(&tc.req)
@@ -201,7 +201,7 @@ func TestCheckCommandOverrideOfSeveralRanks(t *testing.T) {
 	}{
 		{"multi-node engine", dto.DeployRequest{NNodes: 2, ContainerOverrides: map[string]any{"cmd_display": `["vllm","serve"]`}}},
 		{"multi-node image-entry", dto.DeployRequest{NNodes: 2, ContainerOverrides: map[string]any{"command_mode": "image-entry", "cmd_display": `["serve"]`}}},
-		{"pd engine", dto.DeployRequest{Placement: pd, ContainerOverrides: map[string]any{"cmd_display": `["vllm","serve","${GPUWORKS_PD_ROLE}"]`}}},
+		{"pd engine", dto.DeployRequest{Placement: placementOf(pd), ContainerOverrides: map[string]any{"cmd_display": `["vllm","serve","${GPUWORKS_PD_ROLE}"]`}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var product *messages.ProductError

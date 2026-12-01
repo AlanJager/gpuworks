@@ -128,13 +128,13 @@ func TestDataRetentionRoutes(t *testing.T) {
 
 	// The setting is replaced whole: a missing, unknown or mistyped value is
 	// refused before it reaches the service.
-	for _, tc := range []struct{ body, field string }{
-		{strings.Replace(retentionBody, `"gpu":false,`, ``, 1), "gpu"},
-		{strings.Replace(retentionBody, `}`, `,"extra":1}`, 1), "extra"},
-		{strings.Replace(retentionBody, `"logs_hours":48`, `"logs_hours":"48"`, 1), "logs_hours"},
+	for _, tc := range []struct{ body, code, field string }{
+		{strings.Replace(retentionBody, `"gpu":false,`, ``, 1), ErrorFieldInvalid, "gpu"},
+		{strings.Replace(retentionBody, `}`, `,"extra":1}`, 1), ErrorRequestFieldUnknown, "extra"},
+		{strings.Replace(retentionBody, `"logs_hours":48`, `"logs_hours":"48"`, 1), ErrorRequestFieldType, "logs_hours"},
 	} {
 		code, body := call(http.MethodPut, "/api/v1/data-retention", rig.session, tc.body)
-		if code != http.StatusBadRequest || !strings.Contains(body, `"code":"FIELD_INVALID"`) || !strings.Contains(body, `"field":"`+tc.field+`"`) {
+		if code != http.StatusBadRequest || !strings.Contains(body, `"code":"`+tc.code+`"`) || !strings.Contains(body, `"field":"`+tc.field+`"`) {
 			t.Errorf("%s: %d %s", tc.field, code, body)
 		}
 	}

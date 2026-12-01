@@ -8,6 +8,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -42,16 +43,24 @@ func setNodeParallelism(req *dto.DeployRequest, nodes []*store.Node, placement p
 // setDistributedDegrees writes back the parallelism that takes effect, so the
 // stored deployment always states it.
 func setDistributedDegrees(req *dto.DeployRequest, tp, pp int) {
-	if req.Placement == nil {
-		req.Placement = map[string]any{}
+	doc := req.Placement.Clone()
+	if doc == nil {
+		doc = &placement.Document{}
 	}
-	req.Placement["tp"], req.Placement["pp"] = tp, pp
+	doc.TP, doc.PP = &tp, &pp
+	req.Placement = doc
 }
 
 func nodeParallelism(nodes []*store.Node, placement planning.Placement, dp int) (planning.ParallelismSpec, error) {
+	// Cards the placement pins are what each node gives (every rank runs on
+	// its node's pins), so an unstated degree is derived from them, not from
+	// every card the node has.
 	gpuCounts := make([]int, len(nodes))
 	for i, n := range nodes {
 		gpuCounts[i] = n.GPUCount
+		if pinned := len(placement.GPUIndexes); pinned > 0 {
+			gpuCounts[i] = pinned
+		}
 	}
 	// An unstated TP and PP default from the nodes; what takes effect is
 	// written back, so the stored deployment always states its parallelism.

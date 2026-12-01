@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -132,8 +131,9 @@ func (a *apiHandlers) getServerListen(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiHandlers) putServerListen(w http.ResponseWriter, r *http.Request) {
 	var update dto.ServerListenUpdate
-	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+	if !decodeJSONBodyAs(w, r, &update, jsonBody{Invalid: func(w http.ResponseWriter, err error) {
 		writeProductError(w, http.StatusBadRequest, ErrorServerListenInvalid, "invalid listen configuration", map[string]any{"reason": err.Error()})
+	}}) {
 		return
 	}
 	local := ""

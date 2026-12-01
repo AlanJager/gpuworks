@@ -19,7 +19,10 @@ func needsDistributedRecommendation(req *dto.DeployRequest, autoPlaced bool) boo
 		return false
 	}
 	p, err := requestPlacement(req)
-	return err == nil && (p.TP <= 0 || p.PP <= 0)
+	// Cards the operator pinned decide the layout: the degrees left out are
+	// derived from them (nodeParallelism), not searched over free cards,
+	// which could leave some of the pinned cards idle (GWKS-589).
+	return err == nil && len(p.GPUIndexes) == 0 && (p.TP <= 0 || p.PP <= 0)
 }
 
 // rankRefusal is why one rank cannot run a candidate layout: a scheduler

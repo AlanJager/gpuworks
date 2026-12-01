@@ -18,9 +18,9 @@ import (
 // storage (each node gets the model when it starts, from a node of its sync
 // group or by downloading it) and starts exactly one download through a
 // writer node for a shared storage that does not hold the model yet. The
-// per-deployment network choice of the earlier form is gone: a request that
-// still carries one is accepted, and the task carries no route of its own, so
-// the node's own network settings apply.
+// per-deployment network choice of the earlier form is gone (a request that
+// still carries one is refused by that field), and the task carries no route
+// of its own, so the node's own network settings apply.
 func TestCreateDeploymentSavingToAStorage(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		t.Run(fmt.Sprintf("shared=%t", shared), func(t *testing.T) {
@@ -55,8 +55,7 @@ func TestCreateDeploymentSavingToAStorage(t *testing.T) {
 				}
 			}
 			router := Router(h.d)
-			// "network" and "kind" are keys of the earlier form; they are ignored.
-			body := fmt.Sprintf(`{"name":"save-to","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","model_source":{"kind":"public","storage_id":%d,"provider":"huggingface","network":{"mode":"direct"}}}`, modelID, storageID)
+			body := fmt.Sprintf(`{"name":"save-to","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","model_source":{"storage_id":%d,"provider":"huggingface"}}`, modelID, storageID)
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))
 			req.Header.Set("Authorization", "Bearer "+token)
 			rec := httptest.NewRecorder()

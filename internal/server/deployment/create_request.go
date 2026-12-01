@@ -6,6 +6,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 )
 
 // checkRequest applies the rules the request alone answers, places automatic
@@ -17,6 +18,11 @@ func (c *createState) checkRequest() error {
 	}
 	if strings.TrimSpace(c.req.TargetVendor) != "" && accelerator.NormalizeVendor(c.req.TargetVendor) == "" {
 		return invalid(productError(messages.ErrorTargetVendorInvalid, "target_vendor is not supported", map[string]any{"vendor": c.req.TargetVendor}))
+	}
+	// A degree below one or a negative card index is refused by its path,
+	// never read as unset (GWKS-582/589).
+	if err := planning.RequestPlacementNumbers(c.req.Placement); err != nil {
+		return invalid(err)
 	}
 	c.unitsAuto, err = c.s.autoPlaceRequest(c.req)
 	if err != nil {

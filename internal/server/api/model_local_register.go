@@ -73,8 +73,7 @@ func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) 
 		NodeUUID string `json:"node_uuid"`
 		Path     string `json:"path"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	preview, err := a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path)
@@ -245,8 +244,7 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		Path      string `json:"path"`
 		StorageID uint   `json:"storage_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	req.Path = strings.TrimSpace(req.Path)

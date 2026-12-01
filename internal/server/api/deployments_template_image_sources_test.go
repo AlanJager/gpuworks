@@ -171,41 +171,22 @@ func TestEvaluateWithAnImageOverrideForecastsNoTemplateSources(t *testing.T) {
 }
 
 // The request no longer chooses an image source: a stale client that still
-// sends an image_pull choice is ignored (naming a source the template declared
-// and one it did not alike), the deployment is not a departure from the
-// template, and the node plans its pull from the template's sources and the
-// pull settings as if nothing had been sent.
-func TestCreateIgnoresALegacyImagePullChoice(t *testing.T) {
+// sends an image_pull choice is refused by that field (naming a source the
+// template declared and one it did not alike), and nothing is created.
+func TestCreateRefusesALegacyImagePullChoice(t *testing.T) {
 	for name, provider := range map[string]string{"declared": imageSourcesNJU, "undeclared": "elsewhere.example/org/runner:v1"} {
 		t.Run(name, func(t *testing.T) {
 			rig := newImageSourcesRig(t, "create_legacy_"+name)
 			status, body := rig.create(t, fmt.Sprintf(`,"image_pull":{"image":%q,"kind":"public","provider":%q,"network":{"mode":"direct"}}`, imageSourcesUpstream, provider))
-			if status != http.StatusCreated {
-				t.Fatalf("create = %d: %s", status, body)
+			if status != http.StatusBadRequest || !strings.Contains(body, `"code":"REQUEST_FIELD_UNKNOWN"`) || !strings.Contains(body, `"field":"image_pull"`) {
+				t.Fatalf("create = %d: %s, want 400 REQUEST_FIELD_UNKNOWN on image_pull", status, body)
 			}
-			dep, selection := rig.storedSelection(t, body)
-			if dep.TemplateDeviated || len(selection.DeviatedFields) != 0 {
-				t.Fatalf("a legacy choice deviated: deployment=%v fields=%v", dep.TemplateDeviated, selection.DeviatedFields)
-			}
-			if dep.Image != imageSourcesUpstream || selection.Image != imageSourcesUpstream {
-				t.Fatalf("image = %q / %q: the sources do not replace the template's identity", dep.Image, selection.Image)
-			}
-			if want := []string{imageSourcesSWR, imageSourcesNJU}; !reflect.DeepEqual(selection.ImageSources, want) {
-				t.Fatalf("snapshot image sources = %v, want %v", selection.ImageSources, want)
-			}
-			if strings.Contains(dep.CatalogSelectionSnapshot, "acquisition") || strings.Contains(dep.CatalogSelectionSnapshot, "elsewhere.example") {
-				t.Fatalf("the legacy choice reached the snapshot: %s", dep.CatalogSelectionSnapshot)
-			}
-			node, err := rig.st.NodeByUUID(rig.nodeUUID)
+			deployments, err := rig.st.ListDeployments()
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := planning.ImagePullPlanFor(rig.st, nil, planning.LaunchSourceFromDeployment(dep), node, selection)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(plan.Refs(), []string{imageSourcesSWR, imageSourcesNJU, imageSourcesUpstream}) {
-				t.Fatalf("plan = %+v, want the full declared chain", plan)
+			if len(deployments) != 0 {
+				t.Fatalf("a refused create stored %d deployments", len(deployments))
 			}
 		})
 	}

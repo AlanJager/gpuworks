@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"sort"
@@ -42,10 +41,7 @@ func parseNodeScheduling(name string) (store.NodeScheduling, bool) {
 // schedulable (409 with the holder's code); it can be cordoned or drained.
 func (a *apiHandlers) setNodeScheduling(w http.ResponseWriter, r *http.Request) {
 	var req dto.NodeSchedulingRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	scheduling, ok := parseNodeScheduling(req.Scheduling)
@@ -77,10 +73,7 @@ func (a *apiHandlers) setNodeScheduling(w http.ResponseWriter, r *http.Request) 
 // cards included, as GET /nodes/{uuid} returns it.
 func (a *apiHandlers) setCardScheduling(w http.ResponseWriter, r *http.Request) {
 	var req dto.CardSchedulingRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	to := store.CardScheduling(req.Scheduling)

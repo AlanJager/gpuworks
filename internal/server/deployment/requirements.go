@@ -8,6 +8,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -159,27 +160,16 @@ func (s *Service) resolveForRequirements(nodes []*store.Node, reqs map[string][]
 	return planning.LoadNodeFacts(s.d.Store, s.networks().Resolve, rows, reqs)
 }
 
-// StoredPlacement is the placement document a deployment keeps. The two
-// top-level keys nothing reads - "mode" and "node_uuid", left over from an
-// older form - are dropped, so they are never persisted as if they meant
-// something; the nested node_uuid of PD and multi-node units is kept. An
-// automatic single-node create states the cards its evaluation chose only so
-// the create can recheck them: its replicas let the scheduler pick cards on
-// whichever node they land, so the cards are not kept either - even when its
-// requirements name one node, which would otherwise read as a pin.
-func StoredPlacement(placement map[string]any, automatic bool) map[string]any {
-	if placement == nil {
-		return nil
-	}
-	out := make(map[string]any, len(placement))
-	for key, value := range placement {
-		if key == "mode" || key == "node_uuid" {
-			continue
-		}
-		if automatic && (key == "gpus" || key == "gpu_indexes") {
-			continue
-		}
-		out[key] = value
+// StoredPlacement is the placement document a deployment keeps: the
+// request's, as stated. An automatic single-node create states the cards its
+// evaluation chose only so the create can recheck them: its replicas let the
+// scheduler pick cards on whichever node they land, so the cards are not
+// kept - even when its requirements name one node, which would otherwise
+// read as a pin.
+func StoredPlacement(doc *placement.Document, automatic bool) *placement.Document {
+	out := doc.Clone()
+	if out != nil && automatic {
+		out.GPUs, out.GPUIndexes = nil, nil
 	}
 	return out
 }

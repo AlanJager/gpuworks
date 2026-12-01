@@ -91,6 +91,10 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return FieldContainerShm
 	case deploy.ErrorAscendSleepWeightNZConflict:
 		return fieldExtraArgs
+	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorRequestFieldMisplaced:
+		if field, ok := productErr.Params()["field"].(string); ok && field != "" {
+			return field
+		}
 	}
 	return fallback
 }

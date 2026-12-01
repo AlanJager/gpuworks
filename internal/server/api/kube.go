@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -154,8 +153,7 @@ func kubeInvalid(w http.ResponseWriter, field, reason string) {
 
 func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) {
 	var req dto.KubeClusterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	c := store.KubeCluster{
@@ -343,8 +341,7 @@ func (a *apiHandlers) kubeClusterOfToken(w http.ResponseWriter, r *http.Request)
 // kubeEnroll trades an enrollment token for the calling node's node token.
 func (a *apiHandlers) kubeEnroll(w http.ResponseWriter, r *http.Request) {
 	var req dto.KubeEnrollRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, FromAgent: true}) {
 		return
 	}
 	node, cluster, err := a.d.Store.EnrollKubeNode(req.Token, req.ClusterUID, req.NodeName)

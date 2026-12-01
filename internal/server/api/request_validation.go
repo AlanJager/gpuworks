@@ -1,9 +1,6 @@
 package api
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"unicode"
@@ -49,28 +46,4 @@ func containsControl(value string) bool {
 		}
 	}
 	return false
-}
-
-// decodeJSONBody bounds small management writes and rejects concatenated JSON
-// values rather than silently applying only the first one.
-func decodeJSONBody(w http.ResponseWriter, r *http.Request, dest any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err := dec.Decode(dest); err != nil {
-		writeJSONBodyError(w, err)
-		return false
-	}
-	if err := dec.Decode(new(any)); err != io.EOF {
-		writeJSONBodyError(w, err)
-		return false
-	}
-	return true
-}
-
-func writeJSONBodyError(w http.ResponseWriter, err error) {
-	status := http.StatusBadRequest
-	var oversized *http.MaxBytesError
-	if errors.As(err, &oversized) {
-		status = http.StatusRequestEntityTooLarge
-	}
-	writeProductError(w, status, ErrorFieldInvalid, "request body must contain one valid JSON object within the size limit", map[string]any{"field": "body", "detail": "request body must contain one valid JSON object within the size limit"})
 }

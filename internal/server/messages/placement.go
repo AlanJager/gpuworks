@@ -33,4 +33,15 @@ const (
 	// ErrorPlacementGPUNotOnNode: the request names GPU index {gpu_index},
 	// which node {node} ({node_gpus} usable GPUs) does not have.
 	ErrorPlacementGPUNotOnNode = "PLACEMENT_GPU_NOT_ON_NODE"
+	// ErrorPlacementNumberInvalid: a number the request's placement states at
+	// {field} ({value}) is below {minimum}: a parallel degree is at least
+	// one, a GPU index at least zero. An unstated degree is left out, never
+	// written as zero.
+	ErrorPlacementNumberInvalid = "PLACEMENT_NUMBER_INVALID"
+	// ErrorPlacementParallelCardsMismatch: the stated degrees need {required}
+	// GPUs (TP {tp} × PP {pp} × DP {dp}), which does not fit the {gpus} cards
+	// the placement pins on each of {nnodes} nodes ({pinned} in all): across
+	// nodes the degrees must use every pinned card, and on one node one
+	// replica must fit in the pinned cards. {field} is placement.tp.
+	ErrorPlacementParallelCardsMismatch = "PLACEMENT_PARALLEL_CARDS_MISMATCH"
 )

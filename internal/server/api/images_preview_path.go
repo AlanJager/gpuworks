@@ -21,8 +21,7 @@ import (
 // version exists. The same path may name different archives on other nodes.
 func (a *apiHandlers) previewImageArchivePath(w http.ResponseWriter, r *http.Request) {
 	var req proto.ImagePreviewPathParams
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 64 << 10}) {
 		return
 	}
 	req.ArchivePath = strings.TrimSpace(req.ArchivePath)

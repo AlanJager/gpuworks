@@ -1,9 +1,7 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -32,17 +30,14 @@ func (a *apiHandlers) getServerOutboundPolicy(w http.ResponseWriter, r *http.Req
 
 func (a *apiHandlers) putServerOutboundPolicy(w http.ResponseWriter, r *http.Request) {
 	var update dto.ServerOutboundPolicyUpdate
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	decoder.DisallowUnknownFields()
-	err := decoder.Decode(&update)
-	if err == nil {
-		var extra any
-		if decoder.Decode(&extra) != io.EOF {
-			err = errors.New("trailing JSON")
-		}
-	}
-	if err != nil || update.RestrictPrivateHosts == nil || update.AllowPrivateHosts == nil || update.Revision == "" {
+	invalid := func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorServerOutboundPolicyInvalid, "provide a restriction mode, a private-host list and the current revision", nil)
+	}
+	if !decodeJSONBodyAs(w, r, &update, jsonBody{Limit: 64 << 10, Invalid: invalid}) {
+		return
+	}
+	if update.RestrictPrivateHosts == nil || update.AllowPrivateHosts == nil || update.Revision == "" {
+		invalid(w, nil)
 		return
 	}
 	manager, ok := a.serverSettings().(OutboundPolicyManager)

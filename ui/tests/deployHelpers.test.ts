@@ -970,3 +970,27 @@ test("the yield policy chosen is stated, with its parameters, whenever it left n
   assert.equal(policy({ yield_preset: "online" }), undefined);
   assert.equal((buildPayload({ ...base, yield_policy: idle }).payload as Record<string, unknown>).service_level, undefined);
 });
+
+// The server reads placement strictly (GWKS-582/589): only the keys it
+// declares, and the degrees in placement rather than quick_params. A
+// multi-node manual draft with pinned cards is the shape QA sent.
+test("a multi-node draft states its degrees and cards only in the keys placement declares", () => {
+  const { payload, placement } = buildPayload({
+    engine: "vllm",
+    nnodes: 2,
+    tp: 2,
+    pp: 2,
+    gpu_indexes: [1, 2],
+    distributed_nodes: ["a", "b"],
+    units_placement: "manual",
+  });
+  assert.deepEqual(placement, { tp: 2, pp: 2, gpus: [1, 2] });
+  const declared = new Set(["gpus", "gpu_indexes", "tp", "pp", "pd", "units"]);
+  for (const key of Object.keys(payload.placement as Record<string, unknown>))
+    assert.ok(declared.has(key), `placement.${key} is not a key the server takes`);
+  const quick = (payload.quick_params ?? {}) as Record<string, unknown>;
+  for (const key of ["tensor_parallel_size", "pipeline_parallel_size", "nnodes"])
+    assert.equal(key in quick, false, `quick_params.${key} is stated in placement`);
+  assert.equal(payload.nnodes, 2);
+  assert.deepEqual(payload.node_uuids, ["a", "b"]);
+});

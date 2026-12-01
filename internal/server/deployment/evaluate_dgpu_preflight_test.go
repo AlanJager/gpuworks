@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -47,7 +48,7 @@ func dgpuPreflightRig(t *testing.T, name string, cards int, engine, image, args 
 		t.Fatal(err)
 	}
 	return New(Deps{Store: st, Online: func(string) bool { return true }}), dto.DeployRequest{Name: "dgpu", ModelID: model.ID, TemplateID: template.ID,
-		TemplateSpecSource: "upstream", TemplateSpecName: "fp8-balanced", NodeUUID: "dgpu-node", Placement: map[string]any{}, QuickParams: map[string]any{}, VRAMLimitGiB: 20}
+		TemplateSpecSource: "upstream", TemplateSpecName: "fp8-balanced", NodeUUID: "dgpu-node", Placement: &placement.Document{}, QuickParams: map[string]any{}, VRAMLimitGiB: 20}
 }
 
 // A dGPU memory limit lets the scheduler place a draft on one shared card
@@ -62,7 +63,7 @@ func TestEvaluateRunsTheCreateLaunchPreflight(t *testing.T) {
 	ctx := context.Background()
 	t.Run("stated tp conflicts with the template", func(t *testing.T) {
 		s, req := dgpuPreflightRig(t, "conflict", 1, "vllm", "vllm/vllm-openai:latest", `["--max-model-len","32768","--tensor-parallel-size","1"]`)
-		req.Placement["tp"] = 2
+		req.Placement.TP = degree(2)
 		_, createErr := s.Create(ctx, req)
 		if createErr == nil || KindOf(createErr) != KindInvalid {
 			t.Fatalf("create = %v; want an invalid request", createErr)
@@ -82,7 +83,7 @@ func TestEvaluateRunsTheCreateLaunchPreflight(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, req := dgpuPreflightRig(t, tc.engine+fmt.Sprint(tc.tp), 2, tc.engine, tc.image, tc.args)
 			if tc.tp > 0 {
-				req.Placement["tp"] = tc.tp
+				req.Placement.TP = degree(tc.tp)
 			}
 			resp, err := s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
 			if err != nil || !resp.OK || len(resp.Errors) != 0 {

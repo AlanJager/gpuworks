@@ -1,0 +1,119 @@
+package planning
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
+)
+
+// placementFromRequest reads a request's typed placement document. Every
+// number it states is checked first (RequestPlacementNumbers): a degree of 0
+// or below, or a negative card index, is refused with its path rather than
+// read as unset the way a stored hint is.
+func placementFromRequest(doc *placement.Document) (Placement, error) {
+	if doc == nil {
+		return Placement{}, nil
+	}
+	if err := RequestPlacementNumbers(doc); err != nil {
+		return Placement{}, err
+	}
+	out := Placement{
+		TP:         placement.Degree(doc.TP),
+		PP:         placement.Degree(doc.PP),
+		GPUIndexes: append([]int(nil), doc.Pinned()...),
+		// The deploy form's "gpus" are the operator's choice; the echoed
+		// plan's "gpu_indexes" are not (OperatorPinned).
+		operatorChose: doc.GPUs != nil,
+		Units:         doc.Clone().Units,
+	}
+	if doc.PD != nil {
+		pd := PDPlacement(*doc.PD.Clone())
+		pd.Mode = strings.TrimSpace(pd.Mode)
+		for role, shape := range pd.Roles {
+			for i := range shape.Units {
+				shape.Units[i].NodeUUID = strings.TrimSpace(shape.Units[i].NodeUUID)
+				for j := range shape.Units[i].Followers {
+					shape.Units[i].Followers[j].NodeUUID = strings.TrimSpace(shape.Units[i].Followers[j].NodeUUID)
+				}
+			}
+			pd.Roles[role] = shape
+		}
+		out.PD = &pd
+	}
+	return out, nil
+}
+
+// RequestPlacementNumbers refuses a number a request's placement states
+// below its minimum (PLACEMENT_NUMBER_INVALID, params.field the path): a
+// tensor or pipeline parallel degree is at least one, a card index at least
+// zero. A degree the request leaves out is nil, so a zero is always one the
+// request wrote. The shape itself - unknown keys, a fraction or text where a
+// number goes - was refused when the body was decoded.
+func RequestPlacementNumbers(doc *placement.Document) error {
+	if doc == nil {
+		return nil
+	}
+	for _, degree := range []struct {
+		field string
+		value *int
+	}{{"placement.tp", doc.TP}, {"placement.pp", doc.PP}} {
+		if degree.value != nil && *degree.value < placement.MinDegree {
+			return placementNumberInvalid(degree.field, *degree.value, placement.MinDegree)
+		}
+	}
+	for _, list := range []struct {
+		field  string
+		values []int
+	}{{"placement.gpus", doc.GPUs}, {"placement.gpu_indexes", doc.GPUIndexes}} {
+		for i, index := range list.values {
+			if index < 0 {
+				return placementNumberInvalid(list.field+"["+strconv.Itoa(i)+"]", index, 0)
+			}
+		}
+	}
+	return nil
+}
+
+func placementNumberInvalid(field string, value, minimum int) error {
+	return messages.NewProductError(messages.ErrorPlacementNumberInvalid,
+		fmt.Sprintf("%s must be at least %d, not %d", field, minimum, value),
+		map[string]any{"field": field, "value": value, "minimum": minimum})
+}
+
+// StoredPlacementDocument is a stored placement read back as the document a
+// request states (the edit draft): what the deployment's placement means,
+// leniently read as every reader of the column does (ParsePlacement), so
+// keys and values no reader uses are left out rather than echoed. The card
+// list keeps its spelling, since only "gpus" is the operator's choice. A
+// row that places nothing is nil.
+func StoredPlacementDocument(stored string) (*placement.Document, error) {
+	p, err := ParsePlacement(stored)
+	if err != nil {
+		return nil, err
+	}
+	doc := &placement.Document{Units: p.Units}
+	if p.TP > 0 {
+		doc.TP = &p.TP
+	}
+	if p.PP > 0 {
+		doc.PP = &p.PP
+	}
+	if len(p.GPUIndexes) > 0 {
+		if p.operatorChose {
+			doc.GPUs = p.GPUIndexes
+		} else {
+			doc.GPUIndexes = p.GPUIndexes
+		}
+	}
+	if p.PD != nil {
+		pd := placement.PD(*p.PD)
+		doc.PD = &pd
+	}
+	if doc.TP == nil && doc.PP == nil && doc.GPUs == nil && doc.GPUIndexes == nil && doc.PD == nil && len(doc.Units) == 0 {
+		return nil, nil
+	}
+	return doc, nil
+}

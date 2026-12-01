@@ -18,9 +18,13 @@ func (c *createState) materializeLaunch() error {
 	// The same materialization the deploy form previewed. What is stored from
 	// here on is the launch configuration itself, never the four inputs it was
 	// assembled from.
+	// A request that names a node but no vendor targets the node's vendor,
+	// which is the one the deployment is stored with (resolveImage): every
+	// rule judged by vendor here, priority scheduling among them, judges
+	// that one, as an edit of the deployment later does.
 	c.targetVendor = accelerator.NormalizeVendor(c.req.TargetVendor)
 	if c.targetVendor == "" {
-		c.targetVendor = planning.RequirementVendor(c.reqs)
+		c.targetVendor = planning.RequirementVendor(planning.WithNodeVendor(c.reqs, c.profileNode))
 	}
 	cards := requestTargetCards(c.profileNode, c.req)
 	version := c.s.requestEngineVersion(c.eng.Name(), c.req, c.selection, c.targetVendor, c.profileNode)
@@ -36,6 +40,11 @@ func (c *createState) materializeLaunch() error {
 	// Settle distributed parallelism before preflight and persistence.
 	c.dp, err = deploy.PlacementDataParallel(c.eng.Name(), c.launch.Quick.DP, c.launch.TemplateResidual, c.launch.UserResidual)
 	if err != nil {
+		return invalid(err)
+	}
+	// Every pinned card runs one rank (GWKS-582/589): a degree that leaves
+	// some idle, or needs more, is refused before anything is placed.
+	if err := CheckRequestPinnedParallelism(c.req, c.dp); err != nil {
 		return invalid(err)
 	}
 	if c.req.NNodes > 1 {

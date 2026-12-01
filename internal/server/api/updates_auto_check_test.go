@@ -173,11 +173,17 @@ func TestPutUpdateAutoCheck(t *testing.T) {
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"enabled":true}` {
 		t.Fatalf("switch on = %d %s", rec.Code, rec.Body.String())
 	}
-	for _, body := range []string{`{}`, `{"enabled":"yes"}`, `not json`} {
+	for _, body := range []string{`{}`, `not json`} {
 		rec := run.do(http.MethodPut, "/api/v1/updates/auto-check", "application/json", body)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), ErrorUpdateAutoCheckInvalid) {
 			t.Fatalf("PUT %s = %d %s", body, rec.Code, rec.Body.String())
 		}
+	}
+	// A value of the wrong JSON type is named by its path (request body
+	// convention), as on every management write.
+	if rec := run.do(http.MethodPut, "/api/v1/updates/auto-check", "application/json", `{"enabled":"yes"}`); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), `"code":"`+ErrorRequestFieldType+`"`) || !strings.Contains(rec.Body.String(), `"field":"enabled"`) {
+		t.Fatalf(`PUT {"enabled":"yes"} = %d %s`, rec.Code, rec.Body.String())
 	}
 	if len(server.saves) != 2 {
 		t.Fatalf("rejected requests were saved: %v", server.saves)

@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -32,7 +33,7 @@ func TestPrepareDistributedDeployRequestDerivesLeaderAndValidatesTP(t *testing.T
 	}
 	req := dto.DeployRequest{
 		NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2,
-		Placement: map[string]any{"tp": float64(2)},
+		Placement: &placement.Document{TP: degree(2)},
 	}
 	h := Service{d: Deps{Store: st}}
 	nodes, err := h.PrepareDistributedDeployRequest(&req, 1)
@@ -60,7 +61,7 @@ func TestPrepareDistributedDeployRequestRequiresANetworkForComputeTraffic(t *tes
 			t.Fatal(err)
 		}
 	}
-	req := dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, Placement: map[string]any{"tp": float64(2)}}
+	req := dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, Placement: &placement.Document{TP: degree(2)}}
 	// Neither node reported a management address or is on a compute network.
 	_, err = (New(Deps{Store: st})).PrepareDistributedDeployRequest(&req, 1)
 	var product interface{ Code() string }
@@ -83,13 +84,13 @@ func TestPrepareDistributedDeployRequestRejectsInvalidPortAndCapacity(t *testing
 		}
 	}
 	h := Service{d: Deps{Store: st}}
-	req := dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, MasterPort: 80, Placement: map[string]any{"tp": float64(2)}}
+	req := dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, MasterPort: 80, Placement: &placement.Document{TP: degree(2)}}
 	if _, err := h.PrepareDistributedDeployRequest(&req, 1); err == nil || !strings.Contains(err.Error(), "master_port") {
 		t.Fatalf("port error = %v", err)
 	}
 	req.MasterPort = 29500
 	// TP 4 over two nodes is two GPUs on each; these nodes have one.
-	req.Placement["tp"] = float64(4)
+	req.Placement.TP = degree(4)
 	if _, err := h.PrepareDistributedDeployRequest(&req, 1); err == nil || !strings.Contains(err.Error(), "has 1 GPUs, the parallelism needs 2 per node") {
 		t.Fatalf("capacity error = %v", err)
 	}
@@ -120,7 +121,7 @@ func TestPrepareDistributedDeployRequestFallsBackToTheManagementNetwork(t *testi
 		t.Fatal(err)
 	}
 	h := New(Deps{Store: st})
-	req := dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, Placement: map[string]any{"tp": float64(2)}}
+	req := dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, Placement: &placement.Document{TP: degree(2)}}
 	if _, err := h.PrepareDistributedDeployRequest(&req, 1); err != nil || req.MasterAddr != "172.25.0.1" {
 		t.Fatalf("fallback = %q, %v", req.MasterAddr, err)
 	}
@@ -137,7 +138,7 @@ func TestPrepareDistributedDeployRequestFallsBackToTheManagementNetwork(t *testi
 	if err := st.SetNodeManagementRolesOff("node-1", []string{netplan.RoleCompute}); err != nil {
 		t.Fatal(err)
 	}
-	req = dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, Placement: map[string]any{"tp": float64(2)}}
+	req = dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, Placement: &placement.Document{TP: degree(2)}}
 	_, err = h.PrepareDistributedDeployRequest(&req, 1)
 	var product interface{ Code() string }
 	if !errors.As(err, &product) || product.Code() != messages.ErrorComputeNetworkMixed {

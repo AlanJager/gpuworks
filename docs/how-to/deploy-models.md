@@ -129,6 +129,7 @@ model_list:
 | `UNIT_PLACEMENT_NONE` | 自动放置的多机或 PD 请求现在没有一组节点放得下（HTTP 409）。参数给出节点总数，以及各项检查各排除了多少台（`unmet` 不满足节点条件、`cordoned` 已停止调度、`offline` 离线、`busy` 空闲卡不够、`no_network` 没有可用的计算网络），`largest` 是同一计算网络、同一架构里最大的一组有几台可用节点（少于 rank 数，所以凑不成一个副本）。按数字最大的一项补齐条件，或改手动指定节点 |
 | `AUTO_PLACEMENT_TP_REQUIRED` | 自动放置的多机请求没写 `placement.tp`，平台不知道每台节点要多少张卡；填上 TP（和 PP） |
 | `AUTO_PLACEMENT_PD_MULTI_NODE` | 自动放置的 PD 单元必须一台节点放得下；某个角色的单元带了 `followers`（跨节点），给它写明节点，或不要用自动 |
+| `PLACEMENT_PARALLEL_CARDS_MISMATCH` | 写的 TP 与钉的卡对不上：多机时 TP×PP×DP 要等于每节点钉的卡数 × 节点数；单机时一个副本的 TP×PP×DP 不能超过钉的卡数。改并行度或钉的卡，或不写 TP |
 | `PLACEMENT_GPU_NOT_ON_NODE` | 请求写的 GPU 序号在所选节点上没有（`params` 给出节点 `node`、序号 `gpu_index` 和节点可用卡数 `node_gpus`），常见于换节点后沿用了原节点的卡。重新选卡，或不指定卡由调度器挑 |
 | `AUTOMATIC_PLACEMENT_STALE` | 评估之后资源被占走（比如其它部署占满了显存），或所选节点不再满足节点条件，自动放置的结果失效了。服务端不会悄悄换节点，回到部署页重新评估再提交 |
 | `ACQUISITION_CANDIDATE_STALE` | 请求指定的保存存储已不存在，或所选权重来源（Hugging Face / ModelScope）已不在模板里。重新评估后再提交，服务端不会替换 |

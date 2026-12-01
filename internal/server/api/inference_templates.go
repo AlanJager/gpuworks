@@ -208,8 +208,7 @@ func (a *apiHandlers) cloneInferenceTemplate(w http.ResponseWriter, r *http.Requ
 		ModelID       string `json:"model_id"`
 		DisplayTitle  string `json:"display_title"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &input) {
 		return
 	}
 	source, err := a.d.Store.InferenceModelByModelID(input.SourceModelID)

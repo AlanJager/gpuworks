@@ -99,11 +99,17 @@ func TestExperienceRoutes(t *testing.T) {
 		t.Fatalf("calls = %s", got)
 	}
 
-	for _, body := range []string{`{}`, `{"enabled":"yes"}`, `nope`, `{"enabled":null}`} {
+	for _, body := range []string{`{}`, `nope`, `{"enabled":null}`} {
 		rec := run.do(http.MethodPut, "/api/v1/experience/enabled", "application/json", body)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"`+ErrorExperienceInvalid+`"`) {
 			t.Fatalf("PUT %s = %d %s", body, rec.Code, rec.Body.String())
 		}
+	}
+	// A value of the wrong JSON type is named by its path (request body
+	// convention), as on every management write.
+	if rec := run.do(http.MethodPut, "/api/v1/experience/enabled", "application/json", `{"enabled":"yes"}`); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), `"code":"`+ErrorRequestFieldType+`"`) || !strings.Contains(rec.Body.String(), `"field":"enabled"`) {
+		t.Fatalf(`PUT {"enabled":"yes"} = %d %s`, rec.Code, rec.Body.String())
 	}
 	if len(exp.calls) != 4 {
 		t.Fatalf("rejected requests reached the launcher: %v", exp.calls)

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -50,8 +49,7 @@ func (a *apiHandlers) slurmReportGPUNodes(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req dto.SlurmGPUNodeReport
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, slurmReportBodyMax)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: slurmReportBodyMax, FromAgent: true}) {
 		return
 	}
 	req.Digest, req.StateDigest = strings.TrimSpace(req.Digest), strings.TrimSpace(req.StateDigest)

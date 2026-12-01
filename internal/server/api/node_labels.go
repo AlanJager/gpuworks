@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -14,8 +13,7 @@ func (a *apiHandlers) updateNodeLabels(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Labels map[string]string `json:"labels"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if req.Labels == nil {
