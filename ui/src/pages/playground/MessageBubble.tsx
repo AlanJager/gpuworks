@@ -1,3 +1,4 @@
+import { Notice } from "../../ui-kit/Notice";
 import { safeErrorText } from "./errors";
 import { Alert, Collapse, Space, Spin, Tag, Tooltip, Typography } from "antd";
 import { memo } from "react";
@@ -7,7 +8,7 @@ import MarkdownContent from "../../components/MarkdownContent";
 import { ABORTED_ERROR } from "./conversations/streams";
 import { STREAM_INTERRUPTED_ERROR } from "./api";
 import { PreviewAction } from "./HtmlPreview";
-import { looksLikeHTMLDocument, PREVIEW_LANGUAGES } from "./previewSandbox";
+import { documentPreviewLanguage, PREVIEW_LANGUAGES } from "./previewSandbox";
 import type { ChatMessage } from "./types";
 import { assistantText } from "./assistantText";
 
@@ -28,13 +29,13 @@ const MessageBubble = memo(function MessageBubble({ message: item }: { message: 
   const cacheHit = typeof cachedTokens === "number"
     ? promptTokens ? `${cachedTokens.toLocaleString()} (${Math.round((cachedTokens / promptTokens) * 100)}%)` : cachedTokens.toLocaleString()
     : undefined;
+  const documentLanguage = item.role === "assistant" ? documentPreviewLanguage(content) : undefined;
   return (
     <article className={`playground-message is-${item.role}`}>
       {item.role === "assistant" && (
         <div className="playground-message-meta">
           <Typography.Text strong>{item.model || t("pane.model")}</Typography.Text>
           <Space size={2}>
-            {looksLikeHTMLDocument(content) && <PreviewAction previewKey={`${item.id}:document`} language="html" code={content} complete={!item.streaming} />}
             {item.streaming ? <Spin size="small" /> : content && <CopyButton size="small" label={t("pane.copyReply")} text={content} />}
           </Space>
         </div>
@@ -43,13 +44,16 @@ const MessageBubble = memo(function MessageBubble({ message: item }: { message: 
       {reasoning && <Collapse ghost size="small" defaultActiveKey={["reasoning"]} items={[{ key: "reasoning", label: t("pane.reasoning"), children: <MarkdownContent content={reasoning} /> }]} />}
       {content ? (
         <MarkdownContent
-          content={content}
+          content={documentLanguage ? fencedDocument(content, documentLanguage) : content}
           codeBlockActions={(block) => PREVIEW_LANGUAGES.has(block.language) && (
-            <PreviewAction previewKey={`${item.id}:${block.startOffset}`} language={block.language} code={block.code} complete={block.closed || !item.streaming} />
+            // The fence around a whole-document reply is ours, so it is closed
+            // from the start; that reply is complete only once it finishes.
+            <PreviewAction previewKey={`${item.id}:${block.startOffset}`} language={block.language} code={block.code} complete={(!documentLanguage && block.closed) || !item.streaming} />
           )}
         />
       ) : item.streaming ? <span className="playground-stream-cursor" /> : null}
       {item.interrupted && <Alert type="info" showIcon message={t("pane.interrupted")} />}
+      {item.truncated && <Notice tone="warning" title={t("pane.truncated")} />}
       {item.error && <Alert type={item.error === ABORTED_ERROR ? "info" : "error"} showIcon message={errorText} />}
       {metrics && (
         <div className="playground-metrics">
@@ -67,6 +71,18 @@ const MessageBubble = memo(function MessageBubble({ message: item }: { message: 
 });
 
 export default MessageBubble;
+
+/**
+ * fencedDocument shows a reply that is itself an HTML document or an SVG
+ * image the way a fenced block of that language shows: in a code block whose
+ * header carries the language and the preview button. The fence is longer
+ * than any backtick run in the reply, so nothing in it can close the block.
+ */
+function fencedDocument(content: string, language: string): string {
+  const longest = Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}${language}\n${content.trim()}\n${fence}`;
+}
 
 function Metric({ label, value, help }: { label: string; value: string; help?: string }) {
   const body = <span><small>{label}</small><strong>{value}</strong></span>;

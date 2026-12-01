@@ -43,7 +43,12 @@ func BuildExample(operation Operation, model string) (Example, error) {
 	switch operation.Type {
 	case OperationChat:
 		request.ContentType = "application/json"
-		request.Body = mustJSON(map[string]any{"model": model, "messages": []any{map[string]any{"role": "user", "content": "Hello"}}, "stream": operation.Mode == "stream"})
+		messages := []any{map[string]any{"role": "user", "content": exampleText(operation, ChatExampleInput, "Hello")}}
+		body, composeErr := ComposeRequest(operation, model, map[string]any{"messages": messages, "stream": operation.Mode == "stream"}, exampleInputs(operation), nil)
+		if composeErr != nil {
+			return Example{}, composeErr
+		}
+		request.Body = body
 	case OperationCompletions:
 		request.ContentType = "application/json"
 		body, composeErr := ComposeRequest(operation, model, map[string]any{"prompt": exampleText(operation, "prompt", "The capital of France is"), "max_tokens": 256, "stream": operation.Mode == "stream"}, exampleInputs(operation), nil)
@@ -53,10 +58,18 @@ func BuildExample(operation Operation, model string) (Example, error) {
 		request.Body = body
 	case OperationEmbeddings:
 		request.ContentType = "application/json"
-		request.Body = mustJSON(map[string]any{"model": model, "input": exampleText(operation, "input", "GPU inference")})
+		body, composeErr := ComposeRequest(operation, model, map[string]any{"input": exampleText(operation, "input", "GPU inference")}, exampleInputs(operation), nil)
+		if composeErr != nil {
+			return Example{}, composeErr
+		}
+		request.Body = body
 	case OperationRerank:
 		request.ContentType = "application/json"
-		request.Body = mustJSON(map[string]any{"model": model, "query": exampleText(operation, "query", "GPU inference"), "documents": []string{"Document one", "Document two"}})
+		body, composeErr := ComposeRequest(operation, model, map[string]any{"query": exampleText(operation, "query", "GPU inference"), "documents": []string{"Document one", "Document two"}}, exampleInputs(operation), nil)
+		if composeErr != nil {
+			return Example{}, composeErr
+		}
+		request.Body = body
 	case OperationAudioTranscribe:
 		request.ContentType = "multipart/form-data"
 		request.Form = map[string]string{"model": model, "file": "@audio.wav"}

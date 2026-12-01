@@ -594,7 +594,7 @@ api:
     - {name: seconds, kind: number}
     - {name: size, kind: select, options: [640x360, 1280x720]}
     - {name: input_reference, kind: image, encoding: data_url}
-    example_input:                # 可选：文本主输入（prompt / input / query）的可用示例值
+    example_input:                # 可选：文本主输入（prompt / input / query；chat 为 message）的可用示例值
       prompt: "A sunrise over mountains"
 ```
 
@@ -610,8 +610,10 @@ api:
 `/v1/audio/speech` 不认片段时长）。`inputs` 的 `name` 不得用保留字 `model`。
 
 `example_input` 给需要特定格式的模型（如 `pfnet/plamo-2-translate` 的标签提示词）提供一个能直接跑通的值：
-模板页「调用方法」的 curl / Python 示例和试验场的初始输入用它代替通用示例，按原样保留（多行、结尾换行都不改）。
-它只影响示例和初始值，从不改写实际请求；键只能是该操作的文本主输入，值不能为空。示例同时带上 `request_defaults`。
+模板页「调用方法」的 curl / Python 示例和试验场各页面的初始输入用它代替通用示例，按原样保留（多行、结尾换行都不改）。
+它只影响示例和初始值，从不改写实际请求；键只能是该操作的文本主输入，值不能为空。`openai.chat` 的主输入 `messages` 是列表，它只接受 `message` 一个键：第一条用户消息的文本（如 `baidu/unlimited-svg` 的 `<image> SVG:`），试验场在空会话里预填它。示例同时带上 `request_defaults`。
+
+`request_defaults` 在试验场里按页面合并（[ADR 0015](../adr/0015-playground-request-composition.md)）：表单类页面把它固定合并进请求；对话页用它初始化参数面板，面板有的项勾选并填入，其余写进「额外参数」，用户可以改。它不改写直接调用 API 的请求，服务端默认采样写在引擎参数里（vLLM 用 `--override-generation-config`）。
 
 `max_reference_images` 只能用在 `openai.image.edit` 上，声明一次编辑最多接受几张参考图（正整数，缺省为 1；平台不设上限，按引擎实际支持的张数填写）。每张参考图都是 multipart 请求里的一个 `image` 部分，按上传顺序排列；试验场据此允许多选、显示顺序并限制张数。
 
