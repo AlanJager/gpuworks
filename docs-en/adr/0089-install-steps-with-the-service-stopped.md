@@ -53,7 +53,36 @@ A single-member replicated database used to exist only on cluster members instal
    3. **Stop and confirm.** Only when a step reports `pending` does `install` stop the service. It first confirms the snapshot fits (the sizes of its members within the free space of the filesystem holding `backups/`), then stops the existing installation's service, using the service mode that installation recorded. With no installation on record (a database in the data directory but no `server.yaml`), preflight's address check stands in for the stop; when `--skip-check` skipped it, install refuses. After the stop it confirms that the listen addresses in `server.yaml` are released, as `upgrade`'s `checkAddrsReleased` does. If they are not, it refuses and starts the service that was running again.
    4. **Snapshot.** The same snapshot `upgrade` takes, written to `backups/` and named after the installed release (`unknown` with no installation on record): the old binary, `gpuworks.db` with its `-wal` and `-shm`, `master.key`, and `server.yaml`. Nothing has changed yet, so the snapshot is a complete way back, also from an in-place migration of an older schema later.
 
-      The way back follows `.gpuworks-pending-install.json` in the data directory and is never guessed from release ids (an open-source build and a separately built server of one tag report the same one). The record holds the snapshot path and the sha256 of the binary inside the snapshot; it is not a fact about the installation, is removed once `install` completes (the service started and passed its health check), and is kept when the service started but never became healthy, until a later `install` finds no step reporting work. After the stop there are four cases, by the record and the installed binary's sha256. With no record, take a snapshot and record it; when the installed binary already is the one running (an earlier run replaced it without leaving a record), that snapshot is no way back, is not recorded, and the way back is the cold backup taken before. With a record whose binary is the installed one, the operator restored it by hand: take a fresh snapshot (it has the newest data) and overwrite the record. With a record whose snapshot still exists and whose binary is not the installed one, an earlier run already replaced the binary: that snapshot stays the way back whatever build runs now, and no snapshot is taken. With a record whose snapshot is gone, the way back is the cold backup. Once a snapshot is taken, every step's `Check` runs again, since writing it may have used up space a step needs; a refusal then removes the snapshot and starts the service that was running again. These refusals around the stop claim only that this run changed nothing; when the record shows an earlier run already replaced the binary, they say so and name the way back.
+      **The way-back record.** The way back follows `.gpuworks-pending-install.json` in the data directory and is never guessed from release ids, because an open-source build and a separately built server of one tag report the same one. The record is not a fact about the installation. It describes one install that has not completed, in four fields:
+      - `snapshot`: the snapshot that install took before it changed anything;
+      - `replaced_sha256`: the sha256 of the binary inside that snapshot (the one being replaced);
+      - `installed_sha256`: the sha256 of the binary that install put in place;
+      - `data`: a fingerprint of the database files, that is the size and modification time of `gpuworks.db` and its `-wal` and `-shm`, and whether the replicated database exists. It is refreshed to what a failure after the stop left.
+
+      After the stop, `install` follows this table. "The one the recorded install put in place, database unchanged" means the installed binary's sha256 equals `installed_sha256` and the database fingerprint equals `data`.
+
+      | Record | Snapshot | Installed binary and database | Action | Record becomes |
+      |---|---|---|---|---|
+      | present | present | the one the recorded install put in place, database unchanged | reuse the recorded snapshot, take none | `installed_sha256` set to this binary, `data` to the current one |
+      | present | absent | the one the recorded install put in place, database unchanged | the way back is the cold backup; take none (it would hold the failed build) | as above |
+      | present | any | `replaced_sha256` (A restored by hand) | fresh snapshot | a new record |
+      | present | any | anything else (D upgraded to since, or a changed database) | fresh snapshot | a new record |
+      | absent | — | not this binary | fresh snapshot | a new record |
+      | any | — | this binary, outside the first two rows | fresh snapshot (keeps the newest data); the way back is the cold backup, since that snapshot holds this release's binary | removed |
+
+      A new record is `{the fresh snapshot, the binary it holds, this binary, the database now}`. After a fresh snapshot every step's `Check` runs again, since writing it may have used up space a step needs. A refusal then removes that snapshot and starts the service that was running again. Refusals around the stop claim only that this run changed nothing; when the record shows an earlier run already replaced the binary, they say so and name the way back.
+
+      The record is removed after any of these events, because no install is pending any more:
+      - `install` completes (the service started and passed its health check);
+      - an `install` finds no step reporting work;
+      - a command-line `upgrade` succeeds;
+      - a console upgrade is confirmed.
+
+      A record that was not removed cannot make `install` reuse an out-of-date snapshot. This covers an upgrade or install by an older binary that does not know the record, and a service that started but never became healthy:
+      - a binary installed since differs from `installed_sha256`;
+      - a server that ran on the database changed its fingerprint.
+
+      If either does not match, the table falls through to "anything else" and takes a fresh snapshot.
    5. **Install as usual.** Replace the binary, write `server.yaml`, run the install hooks, write the service definition, hand the tree to the service account.
    6. **`Apply`, then start.** Before the service starts, `Apply` runs with the `ServiceAccount`.
 
@@ -145,7 +174,7 @@ Implemented: `ServiceStoppedStep`, `cli.Options.ServiceStoppedSteps`, the points
 
 <!-- translation-source-sha256: 6e5d63080e3ef6f3b489a2b6ddbeb37d8877a0484159e357817b564d4ae9663c # ADR 0089: A Separately Built Server Can Add Install Steps That Run With the Service Stopped; a Build With the Cluster Runtime Uses One to Convert a SQLite Main Database to a Single-Member Replicated Database -->
 <!-- translation-source-sha256: 2aa6fa56bd0e9b0c7b9a88fff813838be32334521e96f05ff064697b8c6e5761 ## Background -->
-<!-- translation-source-sha256: 97add055e7bd01543a7582690f670fa304f1055bdc83d1fad5c283ed2f844777 ## Decision -->
+<!-- translation-source-sha256: 3d0b81b6493f7f9b0bd8431971b96544740a235945c3f0d90e856623adca4c88 ## Decision -->
 <!-- translation-source-sha256: 4541b6e4d966f7922ef47681a2549af118ae35bcc4ddcd8030971acc26945951 ## Extension level -->
 <!-- translation-source-sha256: 56f80d2b4813c5297353e9a46f1f12367e22708c9392b22fa4e02bbdd4d97c74 ## Trade-offs -->
 <!-- translation-source-sha256: 2441bfce42ccb48d0159a76d4c33463fa8462d5af167c8108f156649b960933f ## Consequences -->
