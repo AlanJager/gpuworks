@@ -158,7 +158,7 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 	// entirely — asking for a password that would then be ignored would be
 	// misleading; an explicit --password still earns the warning below.
 	var password, source string
-	if fileExists(filepath.Join(i.layout.DataDir, "gpuworks.db")) {
+	if hasDatabase(i.layout.DataDir) {
 		if req.Password != "" {
 			i.io.Warn("warning: --password is ignored: the database in %s already has an admin account (use gpuworks reset-password to change it)", i.layout.DataDir)
 		}
@@ -397,4 +397,14 @@ func (i *Installer) previousInstall(ctx context.Context) (installation, bool) {
 		return installation{}, false
 	}
 	return inst, true
+}
+
+// hasDatabase reports whether dataDir holds a main database: the SQLite file
+// or the replicated database's directory.
+func hasDatabase(dataDir string) bool {
+	if fileExists(filepath.Join(dataDir, "gpuworks.db")) {
+		return true
+	}
+	info, err := os.Lstat(filepath.Join(dataDir, "gpuworks.db.dqlite"))
+	return err == nil && info.IsDir()
 }
