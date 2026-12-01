@@ -1398,6 +1398,7 @@ var migrations = []migration{
 	{Version: 252, Name: "user_identities_and_disabled", Apply: addUserIdentities},
 	{Version: 253, Name: "sign_in_tickets", Apply: addSignInTickets},
 	{Version: 255, Name: "instance_failed_at", Apply: addInstanceFailedAt},
+	{Version: 256, Name: "data_steps", Apply: addDataSteps},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1707,7 +1708,7 @@ func (s *Store) AutoMigrateDev() error {
 		&Provider{}, &ProviderInstance{}, &ProviderBootstrapToken{}, &NodeSSHCredential{}, &Setting{}, &AIConfig{}, &Profile{}, &ImageSeries{}, &Image{}, &ImageNode{}, &Storage{}, &StorageNode{}, &StorageNodeState{}, &TerminalSession{}, &BenchmarkRun{}, &BenchmarkPoint{}, &InferenceModel{}, &InferenceSpecRow{}, &Network{}, &NetworkAttachment{}, &NetworkTestRun{}, &DeploymentNodeRequirement{}, &InstanceModelFile{}, &PlatformSSHKey{}, &PlatformToken{},
 		&PullSourceRule{}, &PullSourceRuleEndpoint{}, &PullSourceRuleRequirement{}, &SyncGroup{}, &SyncGroupRequirement{}, &SourceCredential{}, &PullProxy{}, &PullProxyRequirement{},
 		&NoticeRead{}, &LifecycleSchedule{}, &BatchFile{}, &Batch{}, &BatchMetadata{},
-		&UsageHourly{}, &UsageDaily{}, &UsageRolledDay{}, &UsageRollupState{}, &DeletedDeployment{}, &DeletedNode{},
+		&UsageHourly{}, &UsageDaily{}, &UsageRolledDay{}, &UsageRollupState{}, &DeletedDeployment{}, &DeletedNode{}, &DataStep{},
 	)
 }
 
