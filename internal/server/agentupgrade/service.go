@@ -70,14 +70,9 @@ func New(st *store.Store, cfg Config) (*Service, error) {
 	if err := os.MkdirAll(cfg.ArtifactDir, 0o700); err != nil {
 		return nil, err
 	}
-	if err := st.RecoverAgentUpgrades(cfg.TargetVersion); err != nil {
-		return nil, err
-	}
-	svc := &Service{st: st, cfg: cfg, wake: make(chan struct{}, 1), events: make(chan Observation, 256)}
-	if err := svc.recoverArtifacts(); err != nil {
-		return nil, err
-	}
-	return svc, nil
+	// New writes nothing: recovery is the leader's, when Run starts
+	// (beginLeadership).
+	return &Service{st: st, cfg: cfg, wake: make(chan struct{}, 1), events: make(chan Observation, 256)}, nil
 }
 func (s *Service) now() time.Time { return s.cfg.Now().UTC() }
 func (s *Service) notify() {

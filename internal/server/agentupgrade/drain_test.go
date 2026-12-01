@@ -359,7 +359,7 @@ func TestADrainCancelledByShutdownIsRequeuedOnRestart(t *testing.T) {
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "draining" {
 		t.Fatalf("item = %+v; want the stage it stopped in", i)
 	}
-	restarted, err := New(f.st, f.cfg)
+	restarted, err := f.restart(f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +421,7 @@ func TestAStopTheDrainMissedLeavesNothingQueued(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.tick(t)
-	if _, err := New(f.st, f.cfg); err != nil {
+	if _, err := f.restart(f.cfg); err != nil {
 		t.Fatal(err)
 	}
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "cancelled" {

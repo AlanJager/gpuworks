@@ -22,11 +22,18 @@ func (s *Service) Observe(o Observation) {
 	}
 }
 
+// Run is the dispatch loop. It runs only while this member is the scheduling
+// leader (RunBeside): it recovers once as it starts, then passes until ctx
+// ends, and leaves nothing of its own in memory when it returns.
 func (s *Service) Run(ctx context.Context) {
 	if !s.running.CompareAndSwap(false, true) {
 		return
 	}
 	defer s.running.Store(false)
+	defer s.endLeadership()
+	if !s.beginLeadershipUntil(ctx) {
+		return
+	}
 	ticker := time.NewTicker(s.cfg.PollInterval)
 	defer ticker.Stop()
 	for {
