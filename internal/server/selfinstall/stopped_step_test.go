@@ -559,3 +559,18 @@ func TestInstallRerunIgnoresARecordOfThisBinary(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A service that starts but never becomes healthy keeps the record, so the
+// next run still names the first snapshot.
+func TestInstallKeepsTheRecordWhenTheServiceNeverBecomesHealthy(t *testing.T) {
+	step := &fakeStoppedStep{pending: true}
+	h, req := existingWithStep(t, step)
+	h.healthErr = errors.New("connection refused")
+
+	if _, err := h.installer.Install(context.Background(), req); err == nil {
+		t.Fatal("install succeeded with an unhealthy service")
+	}
+	if _, err := os.Stat(filepath.Join(h.layout.DataDir, pendingInstallName)); err != nil {
+		t.Fatalf("the record was removed: %v", err)
+	}
+}

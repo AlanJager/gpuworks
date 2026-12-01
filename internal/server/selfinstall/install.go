@@ -188,8 +188,14 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 		// From here until the service starts, a failure leaves it stopped;
 		// every one says so and names the way back.
 		defer func() {
-			if resultErr != nil && !started {
+			switch {
+			case resultErr != nil && !started:
 				resultErr = i.leftStopped(resultErr, snap)
+			case resultErr == nil:
+				// The install completed: the record's way back is no
+				// longer needed. A service that started but never became
+				// healthy keeps it for the next run.
+				i.forgetSnapshot()
 			}
 		}()
 	}
@@ -283,9 +289,6 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 		return InstallReport{}, err
 	}
 	started = true
-	if stoppedWork {
-		i.forgetSnapshot()
-	}
 	probe, err := healthURL(probeAddr(config.Listen))
 	if err != nil {
 		return InstallReport{}, err

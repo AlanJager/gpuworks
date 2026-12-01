@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 )
 
 // ServiceStoppedStep is a step a separately built server adds to install
@@ -73,11 +73,19 @@ func (i *Installer) checkStoppedSteps(ctx context.Context) (bool, error) {
 	return pending, nil
 }
 
-// pendingInstallName is the record, in backups/, of the snapshot a
-// stopped-service install took before it changed anything: the way back
-// while that install has not succeeded. It is removed once the service has
-// started; it records no fact about the installation.
-const pendingInstallName = ".pending-install"
+// pendingInstallName is the record, in the data directory, of the snapshot a
+// stopped-service install took before it changed anything, and the sha256 of
+// the binary that snapshot holds (the one being replaced): the way back while
+// that install has not succeeded. It is removed once the install completes.
+// It records no fact about the installation, and nothing guesses a way back
+// from release ids: without a usable record the way back is the cold backup.
+const pendingInstallName = ".gpuworks-pending-install.json"
+
+// pendingInstall is the record's content.
+type pendingInstall struct {
+	Snapshot       string `json:"snapshot"`
+	ReplacedSHA256 string `json:"replaced_sha256"`
+}
 
 // stopForStoppedSteps stops the installation's service, confirms nothing
 // still serves its addresses, and makes sure there is a snapshot to go back
@@ -142,7 +150,7 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 	}
 	snap := stoppedSnapshot{path: path, holdsThisBinary: i.installedIsSelf()}
 	if !snap.holdsThisBinary {
-		if err := i.recordSnapshot(path); err != nil {
+		if err := i.recordSnapshot(ctx, path); err != nil {
 			_ = os.Remove(path)
 			restart()
 			return stoppedSnapshot{}, fmt.Errorf("record the pre-install snapshot: %w; nothing was changed", err)
@@ -151,38 +159,52 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 	return snap, nil
 }
 
-// recordSnapshot writes the pending-install record naming path.
-func (i *Installer) recordSnapshot(path string) error {
-	record := filepath.Join(i.layout.BackupsDir, pendingInstallName)
-	tmp := record + ".next"
-	if err := os.WriteFile(tmp, []byte(filepath.Base(path)+"\n"), 0o600); err != nil {
+// recordSnapshot writes the pending-install record: path and the sha256 of
+// the installed binary it holds.
+func (i *Installer) recordSnapshot(ctx context.Context, path string) error {
+	replaced, err := fileSum(i.layout.Binary())
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, record)
+	raw, err := json.Marshal(pendingInstall{Snapshot: path, ReplacedSHA256: replaced})
+	if err != nil {
+		return err
+	}
+	return i.writeInstalled(ctx, filepath.Join(i.layout.DataDir, pendingInstallName), raw, 0o600)
 }
 
 // recordedSnapshot is the snapshot the pending-install record names, when
-// the record and the snapshot both exist; "" otherwise.
+// the record parses, its snapshot is a regular file in backups/, and the
+// binary it holds is not this one; "" otherwise.
 func (i *Installer) recordedSnapshot() string {
-	raw, err := os.ReadFile(filepath.Join(i.layout.BackupsDir, pendingInstallName))
+	raw, err := os.ReadFile(filepath.Join(i.layout.DataDir, pendingInstallName))
 	if err != nil {
 		return ""
 	}
-	name := strings.TrimSpace(string(raw))
-	if name == "" || name != filepath.Base(name) || !strings.HasSuffix(name, backupSuffix) {
+	var record pendingInstall
+	if err := json.Unmarshal(raw, &record); err != nil || record.Snapshot == "" || record.ReplacedSHA256 == "" {
 		return ""
 	}
-	path := filepath.Join(i.layout.BackupsDir, name)
-	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+	if filepath.Dir(filepath.Clean(record.Snapshot)) != filepath.Clean(i.layout.BackupsDir) {
 		return ""
 	}
-	return path
+	if info, err := os.Lstat(record.Snapshot); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	self, err := i.selfPath()
+	if err != nil {
+		return ""
+	}
+	if sum, err := fileSum(self); err != nil || sum == record.ReplacedSHA256 {
+		return ""
+	}
+	return record.Snapshot
 }
 
-// forgetSnapshot removes the pending-install record once the service has
-// started.
+// forgetSnapshot removes the pending-install record once the install has
+// completed.
 func (i *Installer) forgetSnapshot() {
-	_ = os.Remove(filepath.Join(i.layout.BackupsDir, pendingInstallName))
+	_ = os.Remove(filepath.Join(i.layout.DataDir, pendingInstallName))
 }
 
 // stoppedSnapshot is the way back a failed stopped-service install names.
