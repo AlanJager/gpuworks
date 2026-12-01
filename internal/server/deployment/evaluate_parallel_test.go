@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -25,18 +26,18 @@ func TestDistributedRequestStatesItsParallelism(t *testing.T) {
 	}
 	h := New(Deps{Store: st})
 	for _, tc := range []struct {
-		placement map[string]any
+		placement *placement.Document
 		tp, pp    int
 	}{
 		{nil, 2, 2},
-		{map[string]any{"pp": float64(1)}, 4, 1},
-		{map[string]any{"tp": float64(2)}, 2, 1},
+		{&placement.Document{PP: degree(1)}, 4, 1},
+		{&placement.Document{TP: degree(2)}, 2, 1},
 	} {
 		req := dto.DeployRequest{NodeUUIDs: []string{"par-a", "par-b"}, NNodes: 2, Placement: tc.placement}
 		if _, err := h.PrepareDistributedDeployRequest(&req, 1); err != nil {
 			t.Fatalf("%v: %v", tc.placement, err)
 		}
-		if req.Placement["tp"] != tc.tp || req.Placement["pp"] != tc.pp {
+		if tp, pp := statedTPPP(req.Placement); tp != tc.tp || pp != tc.pp {
 			t.Fatalf("%v stored as %v, want tp %d pp %d", tc.placement, req.Placement, tc.tp, tc.pp)
 		}
 	}
@@ -59,7 +60,7 @@ func TestDistributedDPDefaultsTPAfterCountingReplicas(t *testing.T) {
 	if _, err := h.PrepareDistributedDeployRequest(&req, 2); err != nil {
 		t.Fatal(err)
 	}
-	if req.Placement["tp"] != 1 || req.Placement["pp"] != 2 {
+	if tp, pp := statedTPPP(req.Placement); tp != 1 || pp != 2 {
 		t.Fatalf("wrong per-copy topology: %v", req.Placement)
 	}
 }
@@ -79,7 +80,7 @@ func TestDistributedDPRequiresReplicaCardsOnEachNode(t *testing.T) {
 		}
 	}
 	h := New(Deps{Store: st})
-	req := dto.DeployRequest{NodeUUIDs: []string{"dp-a", "dp-b"}, NNodes: 2, Placement: map[string]any{"tp": float64(2)}}
+	req := dto.DeployRequest{NodeUUIDs: []string{"dp-a", "dp-b"}, NNodes: 2, Placement: &placement.Document{TP: degree(2)}}
 	_, err = h.PrepareDistributedDeployRequest(&req, 2)
 	var refusal *messages.ProductError
 	if !errors.As(err, &refusal) || refusal.Code() != messages.ErrorDistributedGPUCount || refusal.Params()["required"] != 2 || refusal.Params()["available"] != 1 {

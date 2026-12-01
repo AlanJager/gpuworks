@@ -8,17 +8,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
 )
 
-// Ranks is the unit's ranks in rank order: the leader (rank 0) and then its
-// followers. A single-node unit has one.
-func (u PDUnit) Ranks() []PDRank {
-	out := make([]PDRank, 0, 1+len(u.Followers))
-	out = append(out, PDRank{NodeUUID: u.NodeUUID, GPUIndexes: u.GPUIndexes})
-	return append(out, u.Followers...)
-}
-
-// MultiNode reports whether the unit spans nodes.
-func (u PDUnit) MultiNode() bool { return len(u.Followers) > 0 }
-
 // Parallelism is what one unit of the role runs: the role's TP and PP over
 // the unit's ranks.
 func (p *PDPlacement) Parallelism(role string, unit PDUnit) parallelism.Spec {

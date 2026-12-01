@@ -180,12 +180,13 @@ func TestEvaluateCollectsFieldErrorsInsteadOfRejecting(t *testing.T) {
 			body: fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","quick_params":{"kv_offloading_size":19},"container_overrides":{"shm_bytes":17179869184}}`, model.ID),
 			want: dto.FieldError{Field: deployment.FieldContainerShm, Code: "SHM_BELOW_KV_CPU_TIER", Params: map[string]any{"shm_gib": 16, "tier_gib": 19}},
 		},
-		// A selector inside the placement is refused, never ignored: it
-		// moved to node_requirements, and reading past it would widen the
-		// draft's candidates.
-		"placement still carries a selector": {
-			body: fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","placement":{"node_labels":{"pool":"a"}}}`, model.ID),
-			want: dto.FieldError{Field: "placement", Code: ErrorFieldInvalid},
+		// A degree below one is answered on its field, never read as unset
+		// (GWKS-582/589). A selector inside the placement, which moved to
+		// node_requirements, is a key the placement does not take: the body
+		// is refused before the evaluation (TestEvaluateRefusesAPlacementKeyItDoesNotTake).
+		"placement states a degree below one": {
+			body: fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","placement":{"tp":0}}`, model.ID),
+			want: dto.FieldError{Field: "placement.tp", Code: ErrorPlacementNumberInvalid, Params: map[string]any{"field": "placement.tp", "value": 0, "minimum": 1}},
 		},
 		"node requirement names an unknown system key": {
 			body: fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","node_requirements":{"gpuworks.ai/gpu_model":["A100"]}}`, model.ID),
@@ -222,6 +223,22 @@ func TestEvaluateCollectsFieldErrorsInsteadOfRejecting(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A key the placement does not declare - node_labels, which moved to
+// node_requirements, or a client's nnodes - is refused with its path before
+// anything is evaluated, never read past (that would widen the draft's
+// candidates).
+func TestEvaluateRefusesAPlacementKeyItDoesNotTake(t *testing.T) {
+	h := &apiHandlers{}
+	for _, key := range []string{"node_labels", "nnodes", "mode"} {
+		rec := httptest.NewRecorder()
+		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":1,"engine":"vllm","placement":{"%s":{}}}`, key))))
+		want := fmt.Sprintf(`{"code":"REQUEST_FIELD_UNKNOWN","error":"request body field placement.%s is not part of this request","params":{"field":"placement.%s"}}`, key, key)
+		if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != want {
+			t.Errorf("placement.%s = %d %s, want 400 %s", key, rec.Code, rec.Body, want)
+		}
 	}
 }
 

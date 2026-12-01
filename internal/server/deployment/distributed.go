@@ -8,6 +8,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -42,10 +43,12 @@ func setNodeParallelism(req *dto.DeployRequest, nodes []*store.Node, placement p
 // setDistributedDegrees writes back the parallelism that takes effect, so the
 // stored deployment always states it.
 func setDistributedDegrees(req *dto.DeployRequest, tp, pp int) {
-	if req.Placement == nil {
-		req.Placement = map[string]any{}
+	doc := req.Placement.Clone()
+	if doc == nil {
+		doc = &placement.Document{}
 	}
-	req.Placement["tp"], req.Placement["pp"] = tp, pp
+	doc.TP, doc.PP = &tp, &pp
+	req.Placement = doc
 }
 
 func nodeParallelism(nodes []*store.Node, placement planning.Placement, dp int) (planning.ParallelismSpec, error) {

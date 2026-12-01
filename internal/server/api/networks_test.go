@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -327,7 +328,7 @@ func TestPrepareDistributedDeployRequestUsesComputeNetworks(t *testing.T) {
 	eth, _ := n.store.CreateNetwork(&store.Network{Name: "eth-b", Type: netplan.TypeHostEthernet, CIDR: "10.20.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	h := apiHandlers{d: Deps{Store: n.store}}
 	prepare := func(uuids ...string) (dto.DeployRequest, error) {
-		req := dto.DeployRequest{NodeUUIDs: uuids, NNodes: len(uuids), Placement: map[string]any{"tp": float64(len(uuids))}}
+		req := dto.DeployRequest{NodeUUIDs: uuids, NNodes: len(uuids), Placement: &placement.Document{TP: intp(len(uuids))}}
 		_, err := h.deployments().PrepareDistributedDeployRequest(&req, 1)
 		return req, err
 	}

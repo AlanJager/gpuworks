@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -435,7 +436,7 @@ func templateArgsJSON(shape launchShape) string {
 // same body.
 func (f *worldFixture) request(w acquisitionWorld) dto.DeployRequest {
 	req := dto.DeployRequest{Name: "property", TemplateID: f.template.ID,
-		TemplateSpecSource: "upstream", TemplateSpecName: "fp8-balanced", QuickParams: map[string]any{}, Placement: map[string]any{}}
+		TemplateSpecSource: "upstream", TemplateSpecName: "fp8-balanced", QuickParams: map[string]any{}, Placement: &placement.Document{}}
 	if w.NamesModel {
 		req.ModelID = f.selected.ID
 	}
@@ -455,10 +456,10 @@ func (f *worldFixture) request(w acquisitionWorld) dto.DeployRequest {
 		req.Replicas = shape.Replicas
 	}
 	if shape.QuickTP > 0 {
-		req.Placement["tp"] = shape.QuickTP
+		req.Placement.TP = degree(shape.QuickTP)
 	}
 	if shape.QuickPP > 0 {
-		req.Placement["pp"] = shape.QuickPP
+		req.Placement.PP = degree(shape.QuickPP)
 	}
 	if shape.QuickDP > 0 {
 		req.QuickParams["data_parallel_size"] = shape.QuickDP

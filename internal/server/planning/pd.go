@@ -19,46 +19,25 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // PDPlacement is a PD deployment's roles: which mode, and for each role its
-// tensor parallel degree and one unit per instance.
-type PDPlacement struct {
-	Mode  string            `json:"mode"`
-	Roles map[string]PDRole `json:"roles"`
-	// KVLoadFailure is the decode engine's policy when pulling KV fails
-	// (pdmode.KVLoad*); empty is the default.
-	KVLoadFailure string `json:"kv_load_failure,omitempty"`
-	// Fallback is the gateway's behaviour when no prefill instance can take
-	// a request (pdmode.Fallback*); empty is the default.
-	Fallback string `json:"fallback,omitempty"`
-}
+// tensor parallel degree and one unit per instance. It is the placement
+// document's PD section (placement.PD) with the rules planning reads it by.
+type PDPlacement placement.PD
 
 // PDRole is one role's shape. TP and PP are degrees over one instance
 // (package parallelism); every unit of the role runs them.
-type PDRole struct {
-	TP    int      `json:"tp,omitempty"`
-	PP    int      `json:"pp,omitempty"`
-	Units []PDUnit `json:"units"`
-}
+type PDRole = placement.Role
 
-// PDUnit is one instance: the node its leader runs on and, optionally, the
-// GPUs it is pinned to. Without GPUs the scheduler picks the rank's share on
-// the node. Followers make the instance a multi-node group: each is one more
-// headless rank on its own node, in rank order (plan stage 4c). The leader is
-// what the gateway and the other role talk to.
-type PDUnit struct {
-	NodeUUID   string   `json:"node_uuid"`
-	GPUIndexes []int    `json:"gpus,omitempty"`
-	Followers  []PDRank `json:"followers,omitempty"`
-}
+// PDUnit is one instance: the node its leader runs on, optionally the GPUs
+// it is pinned to, and the follower ranks of a multi-node group.
+type PDUnit = placement.Unit
 
 // PDRank is one follower rank of a multi-node unit.
-type PDRank struct {
-	NodeUUID   string `json:"node_uuid"`
-	GPUIndexes []int  `json:"gpus,omitempty"`
-}
+type PDRank = placement.Rank
 
 // parsePD reads the "pd" object of a placement document. A PD section that
 // cannot be read is an error, never an ordinary deployment: silently dropping

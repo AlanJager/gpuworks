@@ -480,21 +480,59 @@ func TestDistributedRecommendationFollowsManualCommandCheck(t *testing.T) {
 	}
 }
 
-// A degree the placement reader cannot use reads as unset, as it does for a
-// fixed layout: the draft gets the recommendation a blank one gets.
-func TestDistributedRecommendationReadsUnusableDegreeAsBlank(t *testing.T) {
-	evaluate, modelID := newParallelEvaluate(t)
-	body := func(placement string) string {
-		return fmt.Sprintf(`{"model_id":%d,"engine":"vllm","nnodes":2,"node_uuids":["par-a","par-b"]%s}`, modelID, placement)
+// A degree below one is answered on its own field, never read as unset and
+// replaced by the recommendation a blank one gets (GWKS-582/589); a fraction
+// is refused when the body is decoded, by the same path.
+func TestDistributedEvaluationRefusesAnUnusableDegreeByItsPath(t *testing.T) {
+	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
 	}
-	blank := evaluate(body(""))
-	if !blank.OK || blank.Parallelism == nil {
-		t.Fatalf("blank: %+v", blank)
+	t.Cleanup(func() { _ = st.Close() })
+	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/parallel", Revision: "main", Name: "parallel", WeightBytes: 1 << 30})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, placement := range []string{`{"tp":1,"pp":-1}`, `{"tp":0,"pp":2}`, `{"pp":1.5}`} {
-		out := evaluate(body(`,"placement":` + placement))
-		if !out.OK || len(out.Errors) != 0 || out.Parallelism == nil || *out.Parallelism != *blank.Parallelism {
-			t.Errorf("%s: want %+v, got %+v errors=%+v", placement, *blank.Parallelism, out.Parallelism, out.Errors)
+	for i, uuid := range []string{"par-a", "par-b"} {
+		launchConfigNode(t, st, uuid)
+		if err := st.UpdateNodeStatus(uuid, nodeStatusTwoGPUs(uuid, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	h := &apiHandlers{d: Deps{Store: st}}
+	for _, tc := range []struct {
+		placement, code, field string
+		status                 int
+	}{
+		{`{"tp":1,"pp":-1}`, ErrorPlacementNumberInvalid, "placement.pp", http.StatusOK},
+		{`{"tp":0,"pp":2}`, ErrorPlacementNumberInvalid, "placement.tp", http.StatusOK},
+		{`{"pp":1.5}`, ErrorRequestFieldType, "placement.pp", http.StatusBadRequest},
+	} {
+		rec := httptest.NewRecorder()
+		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","nnodes":2,"node_uuids":["par-a","par-b"],"placement":%s}`, model.ID, tc.placement))))
+		if rec.Code != tc.status {
+			t.Fatalf("%s: status %d %s, want %d", tc.placement, rec.Code, rec.Body, tc.status)
+		}
+		var out struct {
+			OK     bool `json:"ok"`
+			Code   string
+			Params map[string]any
+			Errors []struct {
+				Field, Code string
+			}
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if tc.status != http.StatusOK {
+			if out.Code != tc.code || out.Params["field"] != tc.field {
+				t.Errorf("%s: %s, want %s on %s", tc.placement, rec.Body, tc.code, tc.field)
+			}
+			continue
+		}
+		if out.OK || len(out.Errors) == 0 || out.Errors[0].Code != tc.code || out.Errors[0].Field != tc.field {
+			t.Errorf("%s: %s, want %s on %s", tc.placement, rec.Body, tc.code, tc.field)
 		}
 	}
 }
