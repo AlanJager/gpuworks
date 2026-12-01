@@ -41,7 +41,10 @@ import (
 //   - what it cannot read it refuses rather than skips: a unique key on a
 //     column whose type cannot be classified, an embedded struct of another
 //     package, a measured type whose TableName is not a string constant
-//     (other types' TableName is not read), a DDL key on a column the type
+//     (other types' TableName is read only to find the next case), another
+//     exported type whose TableName is one of the measured tables (its keys
+//     are on the same table, so it must be measured too; unexported types
+//     are the frozen shapes migrations use), a DDL key on a column the type
 //     does not have, and an exemption that names no column or a column no
 //     unique key holds
 //
@@ -53,7 +56,11 @@ func uniqueKeys(files []*ast.File, typs string, exempt map[string]bool) (int, er
 	ddl := uniqueDDL(files, consts)
 	used := map[string]bool{}
 	n := 0
-	for _, typ := range splitList(typs) {
+	measured := splitList(typs)
+	if err := sameTableElsewhere(measured, names); err != nil {
+		return 0, err
+	}
+	for _, typ := range measured {
 		spec, ok := types[typ]
 		if !ok {
 			return 0, fmt.Errorf("type %s not found", typ)
@@ -92,6 +99,38 @@ func uniqueKeys(files []*ast.File, typs string, exempt map[string]bool) (int, er
 }
 
 var naming = schema.NamingStrategy{}
+
+// sameTableElsewhere refuses an exported type outside measured whose
+// TableName returns the table of a measured type: its tags declare keys on
+// the same table, which the budget would otherwise miss.
+func sameTableElsewhere(measured []string, names map[string]string) error {
+	tables := map[string]string{}
+	isMeasured := map[string]bool{}
+	for _, typ := range measured {
+		isMeasured[typ] = true
+		name, declared := names[typ]
+		if !declared {
+			name = naming.TableName(typ)
+		}
+		if name != "" {
+			tables[name] = typ
+		}
+	}
+	others := make([]string, 0, len(names))
+	for typ := range names {
+		others = append(others, typ)
+	}
+	sort.Strings(others)
+	for _, typ := range others {
+		if isMeasured[typ] || !ast.IsExported(typ) {
+			continue
+		}
+		if owner, ok := tables[names[typ]]; ok {
+			return fmt.Errorf("%s.TableName is %q, the table of %s; measure %s too", typ, names[typ], owner, typ)
+		}
+	}
+	return nil
+}
 
 type column struct {
 	field   string

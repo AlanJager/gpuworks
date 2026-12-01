@@ -108,6 +108,12 @@ func TestUniqueKeysCountEveryGlobalTextKey(t *testing.T) {
 		{"Gadget", "", 1},
 		// another type's unreadable TableName does not stop this one
 		{"Spellings", "", 8},
+		// Name, once, though Loop embeds itself
+		{"Loop", "", 1},
+		// code, through DDL on a table named by a constant of a constant
+		{"Chain", "", 1},
+		// Twin.Name, TwinView.Name and Alias; twinFrozen is not measured
+		{"Twin,TwinView", "", 3},
 	} {
 		got, err := countWith("testdata/accounts", tc.typ, "uniquekeys", splitSet(tc.exempt))
 		if err != nil {
@@ -118,9 +124,15 @@ func TestUniqueKeysCountEveryGlobalTextKey(t *testing.T) {
 		}
 	}
 	// What it cannot read it refuses: a missing type, a type that is not a
-	// struct, an embedded struct of another package, a unique key on a
-	// column it cannot classify, and an exemption that names no column.
+	// struct, an embedded struct of another package or an embedded name that
+	// is no type of the package, a unique key on a column it cannot classify,
+	// a DDL key on a column neither the type nor the DDL types, another
+	// exported type on a measured table, and an exemption that names no
+	// column.
 	for _, tc := range []struct{ typ, exempt string }{
+		{"Builtin", ""},
+		{"Phantom", ""},
+		{"Twin", ""},
 		{"Missing", ""},
 		{"notAStruct", ""},
 		{"Spellings,Missing", ""},

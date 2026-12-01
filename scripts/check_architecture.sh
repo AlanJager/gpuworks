@@ -322,17 +322,21 @@ measure() {
     # from the syntax tree (ADR 0094 decision 9.2). When it refuses input it
     # cannot read, its reason goes to stderr and REFUSED fails the check.
     # Intent: scripts/arch-constraints.md.
-    # stdout carries only the number; stderr (go's own download notes too)
-    # is shown only when the measurement refuses.
-    uk_err=$(mktemp)
-    if ! CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store \
+    # The tool is built first, so a build failure (BROKEN) is told apart from
+    # a refusal; stdout carries only the number, and stderr is shown only
+    # when either fails.
+    uk_dir=$(mktemp -d)
+    if ! CGO_ENABLED=0 go build -o "$uk_dir/structcount" ./scripts/structcount 2>"$uk_dir/err"; then
+      sed 's/^/    /' "$uk_dir/err" >&2
+      echo BROKEN
+    elif ! "$uk_dir/structcount" -dir internal/server/store \
       -type User,UserIdentity,SignInTicket,APIKey,APIKeyDeployment,ManagementSession,PlatformToken \
       -measure uniquekeys \
-      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash 2>"$uk_err"; then
-      sed 's/^/    /' "$uk_err" >&2
+      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash 2>"$uk_dir/err"; then
+      sed 's/^/    /' "$uk_dir/err" >&2
       echo REFUSED
     fi
-    rm -f "$uk_err"
+    rm -rf "$uk_dir"
     ;;
   controller_struct_fields)
     # One per field line (a, b int is one), embedded fields included.
@@ -683,6 +687,11 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
   if [ "$measured" = "NOTFOUND" ]; then
     echo "  FAIL: $key: the declaration it measures was not found; move the measurement with it" >&2
+    failures=$((failures + 1))
+    continue
+  fi
+  if [ "$measured" = "BROKEN" ]; then
+    echo "  FAIL: $key: the measuring tool did not build (errors above)" >&2
     failures=$((failures + 1))
     continue
   fi
