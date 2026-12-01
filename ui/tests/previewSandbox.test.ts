@@ -39,6 +39,11 @@ test("the restrictive policy puts charset, CSP and bootstrap ahead of everything
   }
   const svgDoc = parse(buildPreviewDocument(cases.svg, restricted));
   assert.ok(svgDoc.body.querySelector("svg rect"), "a bare svg lands in the body");
+  // ...and is scaled into the frame; a page with its own markup is left as it is.
+  assert.match(svgDoc.head.lastElementChild?.textContent ?? "", /body>svg\{display:block;width:100%;height:100%\}/);
+  for (const source of [cases.document, cases.fragment, "<p>Here:</p><svg></svg>"]) {
+    assert.equal(parse(buildPreviewDocument(source, restricted)).head.querySelector("style"), null, source);
+  }
   const page = parse(buildPreviewDocument(cases.document, restricted));
   assert.equal(page.title, "Page");
   assert.equal(page.body.querySelector("h1")?.textContent, "Hi");

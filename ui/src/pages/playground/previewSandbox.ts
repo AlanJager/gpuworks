@@ -127,6 +127,15 @@ export function buildPreviewDocument(source: string, { allowNetwork }: { allowNe
   script.textContent = bootstrapScript(!allowNetwork);
   injected.push(script);
   doc.head.prepend(...injected);
+  // A bare <svg> (an image-to-SVG model's whole reply) carries its own pixel
+  // size, often larger than the drawer: scale it into the frame by its
+  // viewBox instead of making the reader scroll around it.
+  const [only, ...rest] = [...doc.body.children];
+  if (only?.tagName.toLowerCase() === "svg" && !rest.length) {
+    const fit = doc.createElement("style");
+    fit.textContent = "html,body{margin:0;height:100%}body>svg{display:block;width:100%;height:100%}";
+    doc.head.append(fit);
+  }
   return `<!doctype html>\n${doc.documentElement.outerHTML}`;
 }
 
