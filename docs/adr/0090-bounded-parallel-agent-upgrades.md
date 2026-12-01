@@ -36,7 +36,7 @@
 5. **一轮调度批量读部署分布，名额占满时不读。** 调度轮先看名额：全平台占用已到 N 时不再读任何东西。否则批量读出排队与占用名额的节点上的部署（不按节点逐个查询）：
    - 按 uuid 索引读出这些节点；
    - 按节点索引读出其上的实例与以之为 `node_id` 的部署；
-   - 读出 `node_ids NOT IN ('', 'null', '[]') AND node_ids <> '[' || node_id || ']'` 的部署（只取 `id` 与 `node_ids`），在 Go 里用 `Deployment.StoredNodeIDs` 解码。`node_ids` 为 NULL 的旧行不满足条件。这个条件对漏读是精确的，与写入方的编码无关：两台以上的列表不可能与 `'[' || node_id || ']'` 逐字节相等，所以一定被读出；被跳过的只有字面等于 `[node_id]` 的列表，它的唯一节点就是已读过的 `node_id`。写入方都用 `encoding/json` 编码 `[]uint`（`deployment/json.go:jsonStr`、`json.Marshal`），一台的列表正是 `[5]` 这样的字节，所以单机部署全部被跳过，不会每轮读全部部署。条件里没有 SQLite JSON 函数（`store_sql_json_lines`）。
+   - 读出 `node_ids NOT IN ('', 'null', '[]') AND node_ids <> '[' || node_id || ']'` 的部署（只取 `id` 与 `node_ids`），在 Go 里用 `Deployment.StoredNodeIDs` 解码。`node_ids` 为 NULL 的旧行不满足条件。这个条件对漏读是精确的，与写入方的编码无关：两台以上的列表不可能与 `'[' || node_id || ']'` 逐字节相等，所以一定被读出；被跳过的只有字面等于 `[node_id]` 的列表，它的唯一节点就是已读过的 `node_id`。写入方都用 `encoding/json` 编码 `[]uint`（`deployment/json.go:jsonStr`、`json.Marshal`），一台的列表正是 `[5]` 这样的字节，所以返回的行里没有单机部署。这个条件用不上索引，SQLite 仍要整表扫描 `deployments`（`SCAN deployments`）；它只在有空闲名额且有排队节点时发生，最多每 5 秒一次。实测 3000 个部署（其中 150 个多机）、1000 个节点时，这次扫描约 9 ms，整个 `DeploymentsOnNodes` 约 8 ms，返回 150 行。条件里没有 SQLite JSON 函数（`store_sql_json_lines`）。
    - 解码失败的列表不提供节点，它的节点因此不互相冲突；服务端为每个这样的部署每进程记一次 Warn 日志，不每轮重复。
 
    读取结果最多复用 5 秒，只看读取的年龄，不看总线代际：并非每个增删实例行的写入都发布实例事件（`store/node_delete.go` 删除节点时清掉其离开中的实例而不发布 `instance` 事件），总线只在本进程内，经外部数据库连接的写入也不经过总线。复用前还要检查上次读取覆盖了这次要问的全部节点（批次推进时节点减少，新建批次时会加入新节点），没覆盖到就重读。
