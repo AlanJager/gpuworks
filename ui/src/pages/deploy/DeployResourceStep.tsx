@@ -136,6 +136,7 @@ export default function DeployResourceStep({
         </Col>
         <DeployParallelFields
           result={result}
+          profile={profile}
           multi={nnodes > 1}
           autoPlaced={nnodes > 1 && groupAuto}
           tpLabel={t("resource.tensorParallel")}

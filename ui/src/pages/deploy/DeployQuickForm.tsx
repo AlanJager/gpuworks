@@ -275,6 +275,7 @@ export default function DeployQuickForm({
       {nodeMode === "multi" && (
         <DeployParallelRow
           result={result}
+          profile={profile}
           disabled={!selectedModel}
           autoPlaced={unitsPlacement !== "manual"}
         />
@@ -333,6 +334,7 @@ export default function DeployQuickForm({
             {nodeMode !== "multi" && !pdMode && (
               <DeployParallelFields
                 result={result}
+                profile={profile}
                 multi={false}
                 tpLabel={
                   <Space size={5}>

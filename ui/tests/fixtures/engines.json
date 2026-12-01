@@ -4,6 +4,20 @@
     "health_path": "/health",
     "metric_prefix": "gpuworks_callable",
     "name": "callable",
+    "placement_degrees": [
+      {
+        "key": "tp",
+        "type": "integer",
+        "min": 1,
+        "step": 1
+      },
+      {
+        "key": "pp",
+        "type": "integer",
+        "min": 1,
+        "step": 1
+      }
+    ],
     "shm_bytes": 17179869184,
     "sleep": {
       "supported": false
@@ -1387,6 +1401,20 @@
         ],
         "kv_load_failures": [],
         "first_request_compiles": true
+      }
+    ],
+    "placement_degrees": [
+      {
+        "key": "tp",
+        "type": "integer",
+        "min": 1,
+        "step": 1
+      },
+      {
+        "key": "pp",
+        "type": "integer",
+        "min": 1,
+        "step": 1
       }
     ],
     "quick_form_keys": [
@@ -3550,6 +3578,20 @@
           "fail"
         ],
         "kv_load_failures": []
+      }
+    ],
+    "placement_degrees": [
+      {
+        "key": "tp",
+        "type": "integer",
+        "min": 1,
+        "step": 1
+      },
+      {
+        "key": "pp",
+        "type": "integer",
+        "min": 1,
+        "step": 1
       }
     ],
     "quick_form_keys": [

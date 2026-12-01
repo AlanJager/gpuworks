@@ -91,6 +91,16 @@ export interface EngineProfile {
   // card per entry from these fields alone and holds no backend of its own.
   kv_backends?: KVBackendProfile[];
   multi_node_supported?: boolean;
+  // The parallel degrees a placement states, with their type and least value;
+  // the deploy form's TP/PP inputs read their rule from here.
+  placement_degrees?: PlacementDegreeSpec[];
+}
+
+export interface PlacementDegreeSpec {
+  key: string;
+  type: string;
+  min: number;
+  step: number;
 }
 
 // KVBackendProfile is one selectable KV offload backend: its id (the value of

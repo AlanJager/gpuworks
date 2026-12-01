@@ -52,9 +52,15 @@ func setDistributedDegrees(req *dto.DeployRequest, tp, pp int) {
 }
 
 func nodeParallelism(nodes []*store.Node, placement planning.Placement, dp int) (planning.ParallelismSpec, error) {
+	// Cards the placement pins are what each node gives (every rank runs on
+	// its node's pins), so an unstated degree is derived from them, not from
+	// every card the node has.
 	gpuCounts := make([]int, len(nodes))
 	for i, n := range nodes {
 		gpuCounts[i] = n.GPUCount
+		if pinned := len(placement.GPUIndexes); pinned > 0 {
+			gpuCounts[i] = pinned
+		}
 	}
 	// An unstated TP and PP default from the nodes; what takes effect is
 	// written back, so the stored deployment always states its parallelism.

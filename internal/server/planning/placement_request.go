@@ -60,8 +60,8 @@ func RequestPlacementNumbers(doc *placement.Document) error {
 		field string
 		value *int
 	}{{"placement.tp", doc.TP}, {"placement.pp", doc.PP}} {
-		if degree.value != nil && *degree.value < 1 {
-			return placementNumberInvalid(degree.field, *degree.value, 1)
+		if degree.value != nil && *degree.value < placement.MinDegree {
+			return placementNumberInvalid(degree.field, *degree.value, placement.MinDegree)
 		}
 	}
 	for _, list := range []struct {

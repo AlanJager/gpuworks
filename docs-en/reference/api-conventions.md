@@ -133,12 +133,16 @@ The JSON bodies of management API writes (`POST`, `PUT`, `PATCH`) are read by on
   Key names match case-insensitively, as when decoding. Such a key is neither dropped silently nor reported as a body that is not JSON. When a request carries several unknown fields,
   only the first in key order is reported.
 - **A field of the wrong type** is answered with its path too: 400 `REQUEST_FIELD_TYPE`, with `params.field` the path and `params.expected` the JSON type the endpoint takes there
-  (`string`, `number`, `boolean`, `array`, `object`).
+  (`string`, `number`, `boolean`, `array`, `object`); `integer` where a whole number is taken and the body has a fraction.
 - **A key stated twice** is refused too, never read as its last value: 400 `REQUEST_FIELD_DUPLICATE`, with `params.field` the path of
   the second statement, at any depth. A field the endpoint declares is compared case-insensitively, as decoding matches it (`tp` and
   `TP` are the same field); the keys of a map (such as the variable names of `container_overrides.env`) and of an open field are compared as written. Bodies agents send (below) are not checked.
-- Fields typed `any`, `map[string]any` or `json.RawMessage` are open (such as a deployment's `placement`, `quick_params` and
-  `container_overrides`): the endpoint judges the keys inside them by its own rules; `placement.pd`, for example, also refuses unknown fields, with codes starting `PD_`.
+- A sub-object with a named type is read by the same rules at every level, such as a deployment's `placement`:
+  `placement.nnodes` is answered `REQUEST_FIELD_UNKNOWN`, and `placement.pd.roles.decode.replicas` carries its full path too.
+- Fields typed `any`, `map[string]any` or `json.RawMessage` are open (such as a deployment's `quick_params` and
+  `container_overrides`): the endpoint judges the keys inside them by its own rules. A key in the wrong place is answered
+  400 `REQUEST_FIELD_MISPLACED`, with `params.field` its path in the request and `params.use` the field that states it:
+  `quick_params.tensor_parallel_size`, for example, is written `placement.tp`.
 - **Read-only fields are not written back**: not every response field may appear in a request. `id`, `created_at` and derived state (such as a deployment's `sleep_wakes_on_request` and
   `sleep_held`) belong to no write request, and sending them back is refused as an unknown field. Endpoints designed for "read, modify, write back"
   return the write request's shape from their read endpoint, which can be sent back unchanged: a deployment edit, for example, uses the `deployment` of `GET /deployments/{id}/draft` as the
@@ -230,7 +234,7 @@ This check is included in `make test-unit`.
 <!-- translation-source-sha256: b2b28f9336d8fdf644052737b8bc8b5ee59c2c607cfd8436b6e796987801f4fa ## Field Naming -->
 <!-- translation-source-sha256: 91f772294d3153eda1852c479296e5d88259cadd4a779ade09b249f546cda4f2 ## Collections -->
 <!-- translation-source-sha256: f48d1e262baadf4e58cd76b542e243659f052e731b0b0c9089ff9ec9f5f92d51 ## Opaque Fields -->
-<!-- translation-source-sha256: ef203776068fda6d79fe86f69d18b15754b77a6e239eaa185d370068853bcd83 ## Request Bodies -->
+<!-- translation-source-sha256: e369fbb4f846942494dc2441683cc559e30342a3b9af7af722b074681e88c079 ## Request Bodies -->
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
 <!-- translation-source-sha256: b4be1c364c1875528438f18781fcea469dd9c83b8b6ed38bf6d72ee8bfb26f80 ### Common HTTP Statuses and Error Codes -->
 <!-- translation-source-sha256: bdd75ee5112cec32ed080569cff9a49c8a785efea72efb8951bb812243add9a4 ## Checks -->

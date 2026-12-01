@@ -11,6 +11,7 @@ import (
 	enginenames "gpuworks.ai/gpuworks/internal/engines"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
 // Engine names. These re-export internal/engines so server code has one place
@@ -64,6 +65,10 @@ type Profile struct {
 	// select besides the engine's own offload (ADR 0069); absent when there
 	// are none. A target's profile lists those that run on its vendor.
 	KVBackends []KVBackendProfile `json:"kv_backends,omitempty"`
+	// PlacementDegrees are the parallel degrees a deploy request states in its
+	// placement (and a PD role in its own), with their type and least value
+	// (placement.DegreeSpecs), so the form's inputs read the rule from here.
+	PlacementDegrees []placement.DegreeSpec `json:"placement_degrees,omitempty"`
 	// MultiNodeSupported is set only when a target-specific capability policy
 	// overrides the engine profile. Nil leaves the engine's existing behavior
 	// intact; a pointer allows an explicit false to reach clients.
@@ -355,6 +360,7 @@ func ProfileForEngine(name string) (Profile, error) {
 	profile := profileWithOverrides(e)
 	profile.PDModes = pdModeProfiles(profile.Name)
 	profile.KVBackends = kvBackendProfiles(profile.Name, "")
+	profile.PlacementDegrees = placement.DegreeSpecs()
 	return profile, nil
 }
 

@@ -42,6 +42,11 @@ func (c *createState) materializeLaunch() error {
 	if err != nil {
 		return invalid(err)
 	}
+	// Every pinned card runs one rank (GWKS-582/589): a degree that leaves
+	// some idle, or needs more, is refused before anything is placed.
+	if err := CheckRequestPinnedParallelism(c.req, c.dp); err != nil {
+		return invalid(err)
+	}
 	if c.req.NNodes > 1 {
 		if needsDistributedRecommendation(c.req, c.unitsAuto) {
 			preview := c.selection

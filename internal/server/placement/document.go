@@ -166,3 +166,27 @@ func cloneInts(values []int) []int {
 	}
 	return append([]int(nil), values...)
 }
+
+// MinDegree is the smallest parallel degree a placement states.
+const MinDegree = 1
+
+// DegreeSpec is one parallel degree a placement states, as the deploy form's
+// dictionary describes it (deploy.Profile.PlacementDegrees): its key in the
+// placement, the JSON type it takes and its least value, so a client renders
+// the input from it and does not restate the rule.
+type DegreeSpec struct {
+	Key  string `json:"key"`
+	Type string `json:"type"`
+	Min  int    `json:"min"`
+	Step int    `json:"step"`
+}
+
+// DegreeSpecs are the degrees a placement states: tensor and pipeline
+// parallel, whole numbers of at least MinDegree. A PD role states the same
+// two for its own instances.
+func DegreeSpecs() []DegreeSpec {
+	return []DegreeSpec{
+		{Key: "tp", Type: "integer", Min: MinDegree, Step: 1},
+		{Key: "pp", Type: "integer", Min: MinDegree, Step: 1},
+	}
+}

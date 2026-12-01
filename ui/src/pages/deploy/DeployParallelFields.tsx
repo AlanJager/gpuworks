@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Form, InputNumber, Typography } from "antd";
 import { useTranslation } from "react-i18next";
-import type { EvaluateResponse } from "../../api";
+import type { EngineProfile, EvaluateResponse } from "../../api";
+import { degreeInputProps } from "./deployPlacementDegrees";
 
 interface Props {
   result: EvaluateResponse | null;
@@ -13,6 +14,8 @@ interface Props {
   disabled?: boolean;
   /** The platform picks the nodes: it needs the TP to know how many GPUs each rank takes. */
   autoPlaced?: boolean;
+  /** The engine profile, whose dictionary states the degrees' rule. */
+  profile?: EngineProfile;
 }
 
 /**
@@ -21,7 +24,7 @@ interface Props {
  * multi-node draft starts from, come from the server's evaluation (its
  * form_values and parallelism summary), never from arithmetic here.
  */
-export default function DeployParallelFields({ result, multi, tpLabel, ppLabel, wrap = (field) => field, disabled, autoPlaced }: Props) {
+export default function DeployParallelFields({ result, multi, tpLabel, ppLabel, wrap = (field) => field, disabled, autoPlaced, profile }: Props) {
   const { t } = useTranslation("deploy");
   const form = Form.useFormInstance();
   const tp = Form.useWatch("tp", { form, preserve: true });
@@ -39,13 +42,13 @@ export default function DeployParallelFields({ result, multi, tpLabel, ppLabel, 
     <>
       {wrap(
         <Form.Item label={tpLabel} name="tp" extra={<Typography.Text type="secondary">{hint}</Typography.Text>}>
-          <InputNumber min={1} disabled={disabled} placeholder={t("workbench.automatic")} style={{ width: "100%" }} />
+          <InputNumber {...degreeInputProps(profile, "tp")} disabled={disabled} placeholder={t("workbench.automatic")} style={{ width: "100%" }} />
         </Form.Item>,
         "tp",
       )}
       {wrap(
         <Form.Item label={ppLabel} name="pp">
-          <InputNumber min={1} disabled={disabled} placeholder={multi && !autoPlaced ? t("workbench.automatic") : "1"} style={{ width: "100%" }} />
+          <InputNumber {...degreeInputProps(profile, "pp")} disabled={disabled} placeholder={multi && !autoPlaced ? t("workbench.automatic") : "1"} style={{ width: "100%" }} />
         </Form.Item>,
         "pp",
       )}
@@ -58,7 +61,7 @@ export default function DeployParallelFields({ result, multi, tpLabel, ppLabel, 
  * multi-node form shows it as its own row with the nodes, above the image and
  * the weights.
  */
-export function DeployParallelRow({ result, disabled, autoPlaced }: { result: EvaluateResponse | null; disabled?: boolean; autoPlaced?: boolean }) {
+export function DeployParallelRow({ result, disabled, autoPlaced, profile }: { result: EvaluateResponse | null; disabled?: boolean; autoPlaced?: boolean; profile?: EngineProfile }) {
   const { t } = useTranslation("deploy");
   return (
     <div className="deploy-workbench-row">
@@ -72,6 +75,7 @@ export function DeployParallelRow({ result, disabled, autoPlaced }: { result: Ev
             ppLabel={t("workbench.resource.pp")}
             disabled={disabled}
             autoPlaced={autoPlaced}
+            profile={profile}
           />
         </div>
       </div>
