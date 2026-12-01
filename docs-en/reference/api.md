@@ -335,6 +335,8 @@ The only account is the administrator created at installation by default. Admini
 | GET | `/api/v1/nodes/{uuid}/ssh` | View the node's SSH credential configuration (without plaintext keys) | JWT |
 | PUT | `/api/v1/nodes/{uuid}/ssh` | Write the node's SSH credentials (for offline recovery) | JWT(admin) |
 | DELETE | `/api/v1/nodes/{uuid}/ssh` | Delete the node's SSH credentials | JWT(admin) |
+| PUT | `/api/v1/nodes/{uuid}/server-url` | Change the node's recorded management node address, see [below](#修改管理节点接入地址) | JWT(admin) |
+| PUT | `/api/v1/nodes/{uuid}/server-dial-address` | Change the address of a node the server dials, see [below](#修改-server-发起连接节点的地址) | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/recovery/probe` | Manually trigger one recovery probe for an offline node; when it does nothing, `skipped_code` (`RECOVERY_SKIPPED_*`) says why, and on failure `error_code` is the same code recorded on the node; `skipped_reason` and `error` are the English text | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/token/regenerate` | Regenerate the node token (disconnects the current connection) | JWT(admin) |
 | DELETE | `/api/v1/nodes/{uuid}` | By default, uninstall the agent using saved SSH credentials (Kubernetes nodes are not uninstalled: the agent belongs to the cluster's DaemonSet and re-enrolls as long as the DaemonSet still selects the node), delete the record after confirming completion, and return `{"status":"deleted","agent_uninstalled":true}`. If no SSH credentials are saved, return 409 `NODE_DELETE_SSH_REQUIRED`, retain the node, and suggest configuring SSH and retrying, or manually uninstalling the agent before using `?force=true`. If uninstallation is not confirmed, return 409 `NODE_UNINSTALL_UNCONFIRMED`, retain the node and SSH credentials, and suggest fixing SSH and retrying, or manually uninstalling before force removal. Explicitly specifying `?force=true` skips uninstallation, deletes only the record, and returns `agent_uninstalled:false`. When deployments use the node (an instance on it, or the node among their nodes), both modes return 409 `NODE_IN_USE` before uninstalling anything; `params.deployments` lists each `{id, name, state, instances}`, and `deletable_with_deployments` tells whether they are all stopped with no instance record left; then `?delete_stopped_deployments=true` deletes those deployments and the node in one transaction, and any still running refuses the whole deletion; the node's own instance rows only waiting to be removed are not counted (they go with the node). A refusal that comes only after the SSH uninstall finished, because a deployment named the node meanwhile, also carries `agent_uninstalled: true`; the node stays, and a retry with `force=true` removes it. A non-boolean force value or repeated parameter returns 400; a nonexistent node returns 404 | JWT |
@@ -450,11 +452,34 @@ The report excludes SSH passwords, private keys, node tokens, complete configura
 
 - **`agent_dial` (the default for `connect_mode`)**: The request body must include `server_url`, the address the agent dials; the UI prefills it with the current browser address.
   If missing, returns 400 `SERVER_URL_REQUIRED`. It must be an absolute http(s) address without credentials, query, or fragment; otherwise, returns 400 `SERVER_URL_INVALID`.
+  After enrollment, `server_url` is the address the platform keeps, which SSH out-of-band recovery and reinstall commands use; only an administrator changes it ([below](#修改管理节点接入地址)). An online agent reports the address it actually dials in its handshake (whether it came from the configuration file, the environment or a flag; diagnostic smoke handshakes do not count), and the node detail gives it as `agent_server_url` when it differs from the record, for an administrator to adopt; the server neither stores it nor adopts it on its own.
 - **`server_dial`**: The agent never connects to the server, so `server_url` can be omitted and is not saved if provided; `server_url` in the response is empty.
   `install_command` returns a command for the [offline package](../how-to/connect-nodes.md#离线包): `sh gpuworks-agent.run --token '…' --connect-mode server_dial --listen '…'`.
 - **Listen address**: `server_dial_listen` defaults to `0.0.0.0:18800`; it must be a valid `host:port` / `:port` with a port between 1 and 65535; otherwise, returns 400 `SERVER_DIAL_LISTEN_INVALID` (`address`).
 
 **Enrollment limits**: the server can register node enrollment guards (for extension modules, such as a site's node cap). When a guard refuses a new node, `POST /api/v1/nodes`, `POST /api/v1/nodes/install`, `POST /api/v1/providers/{id}/install` and `POST /api/v1/providers/{id}/instances` answer 403 with the guard's `code` and `params` (`NODE_ENROLLMENT_REFUSED` when the guard gives no code) and create no node; SSH installs, cloud instance installs and instance rentals check before they start. A refused Kubernetes agent gets 403 `KUBE_ENROLL_REFUSED` from `/api/v1/kube/enroll` (`params.reason: enrollment_refused`, `params.refusal_code` the guard's code, the guard's other params alongside), which the agent treats as final; a refused Slurm agent gets 403 `SLURM_ENROLL_REFUSED` from `/api/v1/slurm/enroll` with the same `params`. A node that enrolled before is never refused when it enrolls again. An `apply` of a cluster entry no node has joined through yet checks first as well. With no guard registered these endpoints behave as before.
+
+### Change the Management Node Address
+
+`PUT /api/v1/nodes/{uuid}/server-url` (administrators) changes the node's recorded `server_url`, the address SSH out-of-band recovery reinstalls the agent with and reinstall commands name; the agent's configuration on the node is unchanged. The body is `{"server_url": "…"}`, with the same requirements as on node creation. The node detail's `server_url_editable` is true when it can be changed: the agent dials the server and an address was recorded at enrollment (nodes the server dials and nodes joined through Kubernetes or Slurm have none). Success returns 200 with the node detail (without the token).
+
+| Case | Response |
+|---|---|
+| The node does not exist | 404 |
+| The node keeps no address to change | 409 `SERVER_URL_NOT_APPLICABLE` |
+| `server_url` is empty | 400 `SERVER_URL_REQUIRED` |
+| Not an absolute http(s) address without credentials, query or fragment | 400 `SERVER_URL_INVALID` (`url`) |
+
+### Change the Address of a Server-Dialed Node
+
+`PUT /api/v1/nodes/{uuid}/server-dial-address` (administrators) changes the address the server dials a `server_dial` node at, for a node whose IP or port mapping changed: the agent never connects to the server, so the server cannot learn the new address. The body is `{"host_address": "…"}`, written as on node creation: a bare host gets the node's listen port (`server_dial_listen`) added, and `host:port` is used as given (a port mapping). Success returns 200 with the node detail (without the token), whose `server_dial_address` is the saved address; the server then forgets the node's earlier failed redials: while the node is offline it dials the new address on the next reconnect round (every 10 seconds by default); while it is online the current connection stays and the new address is used after it drops. For nodes rented from CompShare, Vast or RunPod, out-of-band recovery rewrites this address from the provider's current port mapping. The node detail's `server_dial_address_editable` is true when the address can be changed, that is, for a `server_dial` node.
+
+| Case | Response |
+|---|---|
+| The node does not exist | 404 |
+| The agent dials the server (`agent_dial`) | 409 `SERVER_DIAL_ADDRESS_NOT_APPLICABLE` |
+| `host_address` is empty | 400 `HOST_ADDRESS_REQUIRED` |
+| The address or port is invalid | 400 `HOST_ADDRESS_INVALID` (`address`) |
 
 ### SSH Checks and Installation
 
@@ -2573,13 +2598,15 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 0567ae0b4b828c1e3b362f672b58365c8847feb841dd46ff763a72b9cd395ffe ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
 <!-- translation-source-sha256: 9d82cb1593ceb3f1d28993edc8749294c8ec9623b512c0cda75f4397b94a919a ## Accounts (Accounts and External Identities) -->
-<!-- translation-source-sha256: d99dddf260bca471f56283f4a09d1d874a42ae548b05bed8f8703e79a624550e ## Nodes (Node Connection) -->
+<!-- translation-source-sha256: c02dfdc235e636e5285a16c8c59a800aa0a59244516519e443d8f6dc80e415c2 ## Nodes (Node Connection) -->
 <!-- translation-source-sha256: 1ae3a0719a72437f95ec918d60876a342fac4c10ec80a3e8626d12b9fb9bd5cf ### Bulk Agent Upgrades -->
 <!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
 <!-- translation-source-sha256: 0a68e7fac638afa42ac575a6cebd0ec317977c52eaca8dcbebf9022482a36c64 ### Dashboard Summary Response Fields -->
 <!-- translation-source-sha256: d2312562723f9c4da6da1cf0f6a40ecec12992034cc9da48b43ba765245317a7 ### Needs attention -->
 <!-- translation-source-sha256: 91c4e30202699e8b96b74000ae5a84ba54ccfead4c98283a0e6f5cfa7cc011b1 ### Node Connection Diagnostics -->
-<!-- translation-source-sha256: 1e218fa4ed22e19d4acdccb182ab42acaa348646fd2a0b9c73b5c86fd49583ae ### Connection Parameters for Node Creation -->
+<!-- translation-source-sha256: 0e91626c9bbddd83c53c3302196572740ef93407e91db8579d75eaf158bb2979 ### Connection Parameters for Node Creation -->
+<!-- translation-source-sha256: 7e0e5ac2a4d5d4d48a7a029e0d2800a700aa47c593c4d6abaf43f8e2b30a13a9 ### Change the Management Node Address -->
+<!-- translation-source-sha256: 96787df8c0b929736a27c091821dc3f9357db3edc9c8205d82fb5faf2b93db61 ### Change the Address of a Server-Dialed Node -->
 <!-- translation-source-sha256: fce169a4cb7bee2f56727bb980cfdae24b94c38dfa145e356f59cd220e7c594a ### SSH Checks and Installation -->
 <!-- translation-source-sha256: d1df756ee6141067f1e5ed35e426c832cc7f226960a30cfbc053e12b1d1c6b1b ### Node Scheduling and Accelerator Switching -->
 <!-- translation-source-sha256: b4e11dbe33d4099c767c7382b562dcb10ba534decc2f13323aff9b76eaaa6000 ### Node Labels: Written and Generated -->

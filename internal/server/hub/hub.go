@@ -338,7 +338,7 @@ func (h *Hub) dialAgentWithSecret(ctx context.Context, addr, secret string, tcpT
 		return ctx.Err()
 	}
 	if sess.NodeUUID != "" {
-		if err := h.store.SetNodeServerDialAddress(sess.NodeUUID, addr); err != nil {
+		if err := h.store.FillNodeServerDialAddress(sess.NodeUUID, addr); err != nil {
 			h.log.Warn("persist server_dial address failed", "node", sess.NodeUUID, "addr", addr, "err", err)
 		}
 	}

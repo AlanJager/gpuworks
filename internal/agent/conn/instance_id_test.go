@@ -117,3 +117,48 @@ func TestHelloCarriesTheCredentialsHostSystemUUID(t *testing.T) {
 // first; neither is what these tests are about. stop itself fails the test
 // when Run does not return.
 func stopAfterHello(stop func() error) { _ = stop() }
+
+// The hello reports the server address this agent dials, whatever set it, so
+// the server records the address that works; an agent the server dials
+// reports none.
+func TestHelloCarriesTheDialedServerURL(t *testing.T) {
+	s := &laneTestServer{sessionID: "sess-1"}
+	var want string
+	_, stop := runAgainstWith(t, s, false, func(c *Conn) { want = c.creds.ServerURL })
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.mu.Lock()
+		n := len(s.agentHellos)
+		var got string
+		if n > 0 {
+			got = s.agentHellos[0].ServerURL
+		}
+		s.mu.Unlock()
+		if n > 0 {
+			if want == "" || got != want {
+				t.Fatalf("hello server_url = %q, want %q", got, want)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no hello reached the server")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stopAfterHello(stop)
+
+	for _, tc := range []struct {
+		creds Credentials
+		want  string
+	}{
+		{Credentials{ServerURL: "http://172.18.30.154:8800/"}, "http://172.18.30.154:8800"},
+		{Credentials{ServerURL: "https://gw.example.com/route=prefix", ConnectMode: "agent_dial"}, "https://gw.example.com/route=prefix"},
+		{Credentials{ServerURL: "http://user:secret@gw:8800"}, ""},
+		{Credentials{ServerURL: "http://gw:8800", ConnectMode: "server_dial"}, ""},
+		{Credentials{}, ""},
+	} {
+		if got := helloServerURL(tc.creds); got != tc.want {
+			t.Errorf("helloServerURL(%+v) = %q, want %q", tc.creds, got, tc.want)
+		}
+	}
+}

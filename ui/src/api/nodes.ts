@@ -225,6 +225,12 @@ export interface Node {
   server_url?: string;
   connect_mode?: string;
   server_dial_address?: string;
+  /** The server dials this node, so an operator can change server_dial_address. */
+  server_dial_address_editable?: boolean;
+  /** An administrator can change server_url: the node was enrolled with one. */
+  server_url_editable?: boolean;
+  /** The server address the agent dials right now, only when it differs from server_url. */
+  agent_server_url?: string;
   server_dial_listen?: string;
   agent_version?: string;
   agent_eligibility?: string;

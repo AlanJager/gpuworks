@@ -201,29 +201,41 @@ type Node struct {
 	// ComputeNetwork / ComputeAddress name the network the node would use
 	// for compute traffic on its own (its compute network, else the
 	// management network) and its address there.
-	ComputeNetwork     string        `json:"compute_network,omitempty"`
-	ComputeAddress     string        `json:"compute_address,omitempty"`
-	ServerURL          string        `json:"server_url,omitempty"`
-	ConnectMode        string        `json:"connect_mode,omitempty"`
-	ServerDialAddress  string        `json:"server_dial_address,omitempty"`
-	ServerDialListen   string        `json:"server_dial_listen,omitempty"`
-	AgentVersionChange string        `json:"agent_version_change,omitempty"`
-	AgentEligibility   string        `json:"agent_eligibility,omitempty"`
-	AgentVersion       string        `json:"agent_version,omitempty"`
-	Caps               []string      `json:"caps,omitempty"`
-	LastRemoteAddr     string        `json:"last_remote_addr,omitempty"`
-	LastRejectReason   string        `json:"last_reject_reason,omitempty"`
-	LastRejectAt       *time.Time    `json:"last_reject_at,omitempty"`
-	LastSeenAt         *time.Time    `json:"last_seen_at,omitempty"`
-	RecoveryPhase      string        `json:"recovery_phase,omitempty"`
-	RecoveryAttempts   int           `json:"recovery_attempts,omitempty"`
-	LastProbeAt        *time.Time    `json:"last_probe_at,omitempty"`
-	LastRecoveryError  string        `json:"last_recovery_error,omitempty"`
-	LastRecoveryCode   string        `json:"last_recovery_code,omitempty"` // names LastRecoveryError; absent on errors recorded before codes
-	HasSSHCredential   bool          `json:"has_ssh_credential"`
-	CreatedAt          time.Time     `json:"created_at"`
-	GPUs               []GPU         `json:"gpus"`
-	Topology           *NodeTopology `json:"topology,omitempty"`
+	ComputeNetwork string `json:"compute_network,omitempty"`
+	ComputeAddress string `json:"compute_address,omitempty"`
+	ServerURL      string `json:"server_url,omitempty"`
+	// ServerURLEditable says an administrator can change ServerURL (PUT
+	// /nodes/{uuid}/server-url): the node was enrolled with one for an
+	// agent that dials the server.
+	ServerURLEditable bool `json:"server_url_editable,omitempty"`
+	// AgentServerURL is the server address the node's agent reports dialing
+	// right now, given in the node detail only when it differs from ServerURL
+	// so an administrator can adopt it. It is never adopted on its own.
+	AgentServerURL    string `json:"agent_server_url,omitempty"`
+	ConnectMode       string `json:"connect_mode,omitempty"`
+	ServerDialAddress string `json:"server_dial_address,omitempty"`
+	// ServerDialAddressEditable says the operator can change
+	// ServerDialAddress (PUT /nodes/{uuid}/server-dial-address): the server
+	// dials this node.
+	ServerDialAddressEditable bool          `json:"server_dial_address_editable,omitempty"`
+	ServerDialListen          string        `json:"server_dial_listen,omitempty"`
+	AgentVersionChange        string        `json:"agent_version_change,omitempty"`
+	AgentEligibility          string        `json:"agent_eligibility,omitempty"`
+	AgentVersion              string        `json:"agent_version,omitempty"`
+	Caps                      []string      `json:"caps,omitempty"`
+	LastRemoteAddr            string        `json:"last_remote_addr,omitempty"`
+	LastRejectReason          string        `json:"last_reject_reason,omitempty"`
+	LastRejectAt              *time.Time    `json:"last_reject_at,omitempty"`
+	LastSeenAt                *time.Time    `json:"last_seen_at,omitempty"`
+	RecoveryPhase             string        `json:"recovery_phase,omitempty"`
+	RecoveryAttempts          int           `json:"recovery_attempts,omitempty"`
+	LastProbeAt               *time.Time    `json:"last_probe_at,omitempty"`
+	LastRecoveryError         string        `json:"last_recovery_error,omitempty"`
+	LastRecoveryCode          string        `json:"last_recovery_code,omitempty"` // names LastRecoveryError; absent on errors recorded before codes
+	HasSSHCredential          bool          `json:"has_ssh_credential"`
+	CreatedAt                 time.Time     `json:"created_at"`
+	GPUs                      []GPU         `json:"gpus"`
+	Topology                  *NodeTopology `json:"topology,omitempty"`
 	// GPUIsolation is set while the node's NVIDIA instance pods are kept to
 	// their own card by CUDA alone (soft isolation); absent when strict, and
 	// while the node is offline.

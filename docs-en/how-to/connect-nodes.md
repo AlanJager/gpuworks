@@ -208,6 +208,12 @@ If the node can reach the server but the server cannot reach the node (the node 
 
 A node without outbound internet access still cannot download images or models from the internet after the agent is installed. For import methods, see [Offline Deployment: Nodes Without Internet Access](deploy-offline.md#节点不能出公网).
 
+## Change Connection Addresses
+
+**The server address changed (agent-initiated connection).** The address the agent dials is kept in each node's `<state>/gpuworks-agent.conf` (`SERVER=`). Run the install command again on the node with the new address, or rewrite the configuration with [`gpuworks-agent configure`](../reference/cli.md#gpuworks-agent-configure) and restart the agent. The platform keeps its own **Management node address** (node details, "Network"), which SSH out-of-band recovery and reinstall commands use, and it does not follow the agent by itself: once the agent connects with the new address, the row shows "The agent connects to …"; after confirming that is your server, click **Adopt**, or click **Edit** to enter the address directly. The platform never adopts the agent's report on its own, because anyone holding the node token could report any address, and recovery reinstalls the agent as root on the node with it. Older agents do not report their current address, so the record can only be edited; nodes the server dials and nodes joined through Kubernetes or Slurm keep no such record.
+
+**The node address changed (server-initiated connection).** The server dials these nodes, so it cannot learn a new IP or port mapping on its own. In the node details under "Network", click **Edit** next to the **Compute node address** and enter the new address (a bare host keeps the agent's listen port; `host:port` means a port mapping sits in front of it). While the node is offline, the server dials the new address on its next reconnect round (every 10 seconds by default) instead of waiting out the old address's retry interval; while it is online the current connection is untouched and the new address is used after it drops. For nodes rented from CompShare, Vast or RunPod, out-of-band recovery rewrites this address from the provider's current port mapping. The endpoint is [`PUT /api/v1/nodes/{uuid}/server-dial-address`](../reference/api.md#修改-server-发起连接节点的地址).
+
 ## Upgrade
 
 Single-node upgrades use server-reported eligibility too: a node already on the target build shows “Already at target” and cannot start a redundant upgrade; matching release names with different builds can still be aligned. Clicking rechecks the selected node before starting. Changed eligibility or a blocking item prevents batch creation. Upgrade controls are hidden from non-administrators.
@@ -277,6 +283,7 @@ On Linux, the command stops the corresponding systemd service or nohup process, 
 <!-- translation-source-sha256: ee9fe1fc6a84207b5c3ceddf8853cf71295551a3019db3f074f5753c6f970cde ## Multiple Accelerator Vendors on One Host -->
 <!-- translation-source-sha256: 32317f522ffd7f03daa22e3af19c18a6a508eba94e32184e3e863ce8449c9a9b ## Connect the Same Host Again -->
 <!-- translation-source-sha256: 893bc80691f2a99a74b4855d8271f84634da5f9fba2c71873ecd6277375dc0ad ## No Network Connectivity Between Node and Server -->
+<!-- translation-source-sha256: 920417c2a0f5b2ebf396db0bfed0463b6f5d5285c09ebd3c5daf1e6f3b4c3215 ## Change Connection Addresses -->
 <!-- translation-source-sha256: 7e05b36f14a539b43cc881416ab42916acaf7824b633a2e5fbab025fe9c77df1 ## Upgrade -->
 <!-- translation-source-sha256: 464c3fcebce334672d28375b1c31dde5d5c7e7c1ea825d7a3ccf108bbed8ecb4 ## Maintain Nodes: Cordon and Drain -->
 <!-- translation-source-sha256: f6b289f75bac457265c7c4182609b9c6fb220f353dd8f6d11740fdb33f6d0198 ## Uninstall -->

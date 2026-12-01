@@ -186,6 +186,8 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/nodes/{uuid}/ssh", a.getNodeSSH)
 			r.With(a.managementAdmin).Put("/nodes/{uuid}/ssh", a.putNodeSSH)
 			r.With(a.managementAdmin).Delete("/nodes/{uuid}/ssh", a.deleteNodeSSH)
+			r.With(a.managementAdmin).Put("/nodes/{uuid}/server-dial-address", a.putNodeServerDialAddress)
+			r.With(a.managementAdmin).Put("/nodes/{uuid}/server-url", a.putNodeServerURL)
 			r.With(a.managementAdmin).Post("/nodes/{uuid}/recovery/probe", a.probeNodeRecovery)
 			r.With(a.managementAdmin).Post("/nodes/{uuid}/connection-diagnostics", a.nodeConnectionDiagnostics)
 			r.With(a.managementAdmin).Post("/nodes/{uuid}/token/regenerate", a.regenerateNodeToken)

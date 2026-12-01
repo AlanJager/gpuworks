@@ -55,6 +55,7 @@ const (
 	ErrorExternalIdentityNotFound               = messages.ErrorExternalIdentityNotFound
 	ErrorHostAddressRequired                    = "HOST_ADDRESS_REQUIRED"
 	ErrorHostAddressInvalid                     = "HOST_ADDRESS_INVALID"
+	ErrorServerDialAddressNotApplicable         = "SERVER_DIAL_ADDRESS_NOT_APPLICABLE"
 	ErrorServerOutboundPolicyInvalid            = "SERVER_OUTBOUND_POLICY_INVALID"
 	ErrorServerOutboundPolicyConflict           = "SERVER_OUTBOUND_POLICY_CONFLICT"
 	ErrorServerOutboundPolicyReadOnly           = "SERVER_OUTBOUND_POLICY_READ_ONLY"
@@ -205,6 +206,7 @@ const (
 	ErrorBenchmarkServerOriginUnavailable = "BENCHMARK_SERVER_ORIGIN_UNAVAILABLE"
 	ErrorServerURLRequired                = "SERVER_URL_REQUIRED"
 	ErrorServerURLInvalid                 = "SERVER_URL_INVALID"
+	ErrorServerURLNotApplicable           = "SERVER_URL_NOT_APPLICABLE"
 	ErrorServerDialListenInvalid          = "SERVER_DIAL_LISTEN_INVALID"
 	ErrorInstallDirInvalid                = "INSTALL_DIR_INVALID"
 	ErrorInstanceRestartRequired          = "INSTANCE_RESTART_REQUIRED"
