@@ -7,18 +7,23 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
 )
 
-// CheckPinnedParallelism refuses stated degrees that do not fit the cards
-// the placement pins (PLACEMENT_PARALLEL_CARDS_MISMATCH on placement.tp), so
-// a pinned card is never left idle without a word and a degree never needs
-// more cards than are pinned. Before, a degree smaller than the pins ran on
-// a subset of them, and a larger one came back from the engine as a
-// topology error.
+// CheckPinnedParallelism refuses stated degrees that need more cards than
+// the placement pins, or, across nodes, do not use exactly the pinned cards
+// (PLACEMENT_PARALLEL_CARDS_MISMATCH on placement.tp). Before, a degree
+// larger than the pins came back from the engine as a topology error, and
+// across nodes a smaller one ran on a subset of each node's pins and left
+// the rest idle without a word (GWKS-582/589).
 //
 // Across nodes every rank runs on its node's pins: TP×PP×DP over the whole
-// deployment must equal the cards pinned on each node times nnodes. On one
-// node the pins are the pool the replicas take their cards from, one
-// replica's TP×PP×DP each (GWKS-572, PinnedReplicaShortfallOf bounds how
-// many): the pinned count must be a whole number of replicas' worth.
+// deployment must equal the cards pinned on each node times nnodes.
+//
+// On one node the pins are a pool, not a reservation: each replica takes
+// TP×PP×DP cards from it, so one replica must fit (required ≤ pinned), and
+// a spare pinned card is allowed. How many replicas the pool holds is
+// GWKS-572's rule (PinnedReplicaShortfallOf). The user chose this over
+// requiring a whole number of replicas' worth on 2026-12-01: divisibility
+// did not keep cards from idling (four pins under tp 1 with one replica
+// passed it) and refused legitimate spare-card pins.
 //
 // Nothing is judged without pinned cards, without a stated TP (the degree
 // is then derived from the pins), or for a PD placement, whose roles carry
@@ -33,7 +38,7 @@ func CheckPinnedParallelism(p Placement, nnodes, dp int) error {
 	required := spec.TP * spec.PP * spec.DP
 	fits := required == pinned*spec.NNodes
 	if spec.NNodes == 1 {
-		fits = pinned%required == 0
+		fits = required <= pinned
 	}
 	if fits {
 		return nil

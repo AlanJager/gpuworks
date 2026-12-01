@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -91,5 +93,49 @@ func TestEditJudgesTheDegreeAgainstThePinnedCards(t *testing.T) {
 	}
 	if row, err := st.GetDeployment(created.ID); err != nil || row.StartTimeoutSec != 900 || row.Placement != `{"gpus":[0],"tp":2}` {
 		t.Fatalf("after the edit: timeout %d placement %s (%v)", row.StartTimeoutSec, row.Placement, err)
+	}
+}
+
+// On one node the pinned cards are a pool, not a reservation (user decision
+// 2026-12-01, option B): a degree that fits within them is accepted with a
+// spare card - three pinned, tp 2, one replica - and how many replicas the
+// pool holds stays GWKS-572's PINNED_GPUS_TOO_FEW. A degree that needs more
+// cards than are pinned is still refused.
+func TestASingleNodeDegreeNeedsNoMoreThanThePinnedCards(t *testing.T) {
+	h, st, modelID := twoCardFixture(t)
+	card := func(index int) proto.GPUInfo {
+		return proto.GPUInfo{Index: index, Name: "NVIDIA RTX 4090", Vendor: "nvidia", ArchID: "sm_89", ComputeCapability: "8.9", MemoryTotalBytes: 24 << 30, Healthy: true}
+	}
+	if err := st.UpdateNodeStatus("two-card", proto.NodeStatus{
+		Sys:  proto.SysInfo{Hostname: "two-card", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4"},
+		GPUs: []proto.GPUInfo{card(0), card(1), card(2)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := func(name, placement, shape string) string {
+		return fmt.Sprintf(`{"name":%q,"served_name":%q,"model_id":%d,"engine":"vllm","node_uuid":"two-card","image":"example/vllm:test","placement":%s,"quick_params":{}%s}`, name, name, modelID, placement, shape)
+	}
+	if status, answer := createOnTwoCards(t, h, body("spare-card", `{"gpus":[0,1,2],"tp":2}`, `,"replicas":1`)); status != http.StatusCreated {
+		t.Fatalf("three pins, tp 2, one replica = %d %s, want 201", status, answer)
+	}
+	refusal := func(status int, answer string) (string, map[string]any) {
+		t.Helper()
+		var out struct {
+			Code   string         `json:"code"`
+			Params map[string]any `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(answer), &out); err != nil || status != http.StatusBadRequest {
+			t.Fatalf("= %d %s, want 400", status, answer)
+		}
+		return out.Code, out.Params
+	}
+	// Two replicas of tp 2 need four of the three pinned cards: GWKS-572.
+	if code, _ := refusal(createOnTwoCards(t, h, body("spare-two", `{"gpus":[0,1,2],"tp":2}`, `,"replicas":2`))); code != messages.ErrorPinnedGPUsTooFew {
+		t.Fatalf("two replicas over three pins: code %s, want %s", code, messages.ErrorPinnedGPUsTooFew)
+	}
+	// One replica of tp 4 needs more than the two pinned cards.
+	code, params := refusal(createOnTwoCards(t, h, body("short", `{"gpus":[0,1],"tp":4}`, "")))
+	if code != ErrorPlacementParallelCardsMismatch || params["field"] != "placement.tp" || params["required"] != float64(4) || params["gpus"] != float64(2) {
+		t.Fatalf("two pins, tp 4: %s %v, want %s on placement.tp", code, params, ErrorPlacementParallelCardsMismatch)
 	}
 }

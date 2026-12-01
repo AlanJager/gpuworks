@@ -41,8 +41,7 @@ const (
 	// ErrorPlacementParallelCardsMismatch: the stated degrees need {required}
 	// GPUs (TP {tp} × PP {pp} × DP {dp}), which does not fit the {gpus} cards
 	// the placement pins on each of {nnodes} nodes ({pinned} in all): across
-	// nodes the degrees must use every pinned card, and on one node the
-	// pinned cards must be a whole number of replicas' worth. {field} is
-	// placement.tp.
+	// nodes the degrees must use every pinned card, and on one node one
+	// replica must fit in the pinned cards. {field} is placement.tp.
 	ErrorPlacementParallelCardsMismatch = "PLACEMENT_PARALLEL_CARDS_MISMATCH"
 )

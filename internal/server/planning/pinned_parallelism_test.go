@@ -20,7 +20,11 @@ func TestCheckPinnedParallelism(t *testing.T) {
 		{"single node: degree uses every pin", Placement{GPUIndexes: []int{0, 1}, TP: 2}, 1, 1, false, 0},
 		{"single node: pins hold two replicas", Placement{GPUIndexes: []int{0, 1}, TP: 1}, 1, 1, false, 0},
 		{"single node: degree needs more than pinned", Placement{GPUIndexes: []int{0}, TP: 2}, 1, 1, true, 2},
-		{"single node: a pin no replica can use", Placement{GPUIndexes: []int{0, 1, 2}, TP: 2}, 1, 1, true, 2},
+		// The pins are a pool, not a reservation (user decision 2026-12-01):
+		// a spare pinned card is allowed; how many replicas the pool holds
+		// is GWKS-572's PinnedReplicaShortfallOf.
+		{"single node: a spare pinned card", Placement{GPUIndexes: []int{0, 1, 2}, TP: 2}, 1, 1, false, 0},
+		{"single node: degree needs more than two pins", Placement{GPUIndexes: []int{0, 1}, TP: 4}, 1, 1, true, 4},
 		{"single node: dp counts", Placement{GPUIndexes: []int{0, 1}, TP: 1}, 1, 2, false, 0},
 		{"single node: dp needs more", Placement{GPUIndexes: []int{0, 1}, TP: 2}, 1, 2, true, 4},
 		{"two nodes: every pin used", Placement{GPUIndexes: []int{0, 1}, TP: 4}, 2, 1, false, 0},
