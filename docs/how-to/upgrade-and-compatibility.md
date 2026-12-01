@@ -153,6 +153,7 @@ server 和 agent 目前没有强制的最低发行版本检查，**能连接不�
 |---|---|
 | 页面提示升级超时 | 先核对实际运行版本、在线状态及日志。server 页面等待 5 分钟，agent 页面等待 2 分钟；页面超时不等于升级失败或已回滚。控制面按[安装篇排查](install-server.md#排查)检查，节点查看 `agent.log` |
 | 升级报错、服务没有恢复，或新版运行异常 | 查看错误与日志，按下面的回退说明处理；不要仅凭“已回滚”提示判断恢复成功 |
+| 升级或回滚后，插件或诊断信息收集里管理 server 的系统 UUID、主板序列号未知 | server 照常运行，只是 root 没能把这两项复制给服务账户。按[控制面安装布局](../reference/install-layout.md#systemd-单元)的顺序排查：常见原因是主机缺 `/usr/bin/install`，或降级后旧版读不到新 drop-in 的副本（见下面回滚的第 7 步） |
 
 ### 回滚
 
@@ -169,6 +170,7 @@ server 和 agent 目前没有强制的最低发行版本检查，**能连接不�
 4. **只在旧版不支持现有 `ux.db` 时处理观测库。** 若日志提示 `uxstore: file schema version N is newer than M`，在停服状态下把实际数据目录中的 `ux.db` 及存在的 `ux.db-wal`、`ux.db-shm` 移到独立目录保留。它们不在升级备份中，自动回滚也不会处理；旧版将新建空观测库，原有请求观测记录不会显示在新库中。兼容时无需移动。
 5. **只在旧版不支持现有 `stats.db` 时处理统计库。** 若日志提示 `stats.db was written by a newer release (schema N, this release reads M)`，旧版会拒绝启动；在停服状态下把实际数据目录中的 `stats.db` 及存在的 `stats.db-wal`、`stats.db-shm` 移到独立目录保留。它们不在升级备份中，自动回滚也不会处理：新版已经升级过统计库时，自动回滚恢复的旧版同样起不来，需按本步骤处理后再启动。旧版将新建空统计库：用量分析里的 GPU 利用率与卡时历史、[调度分析](scheduling-center.md)里 24 小时之前的历史不会显示在新库中；用量分析的服务质量按 `ux.db` 仍保留的天数重新填入；按令牌的 token 用量在主数据库里，随备份恢复。从 26.11 升到 26.12 后回滚属于这种情况。兼容时无需移动。
 6. 执行 `./gpuworks restart`，检查 `/healthz` 的 `version` 为目标旧版；登录控制台，确认节点在线和模型响应恢复。
+7. **只在 systemd 模式下、旧版的主机身份 drop-in 还是以 root 执行 `host-identity-exec` 的那一代时处理。** 旧 server 只读 `/run/gpuworks/host-identity.json`，而留下的新 drop-in 不写它，系统 UUID 与主板序列号因此未知，服务本身不受影响。以 root 执行一次 `./gpuworks install`，`--dir`、`--service-user` 与原安装相同（保留既有 `server.yaml` 的值），换回旧版自己的 drop-in，再执行 `./gpuworks restart`（[控制面安装布局](../reference/install-layout.md#systemd-单元)）。
 
 </details>
 

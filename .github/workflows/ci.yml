@@ -129,6 +129,17 @@ jobs:
         run: |
           packages=$(CGO_ENABLED=0 ./scripts/go_package_shard.sh ${{ matrix.shard }}/3 ./...)
           CGO_ENABLED=0 go test -timeout 30m -coverprofile=coverage-core-${{ matrix.shard }}.out $packages
+      # As in GitLab's core-test, which runs as root: the host identity
+      # drop-in's root steps run here as systemd runs them, and an
+      # unprivileged account checks its rights on the copies. The runner
+      # account builds the test binary, so root writes nothing into its Go
+      # caches; strict mode turns a skip (no root) into a failure.
+      - name: Host identity drop-in as root
+        if: matrix.shard == 1
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/cli.test" ./internal/server/cli
+          cd internal/server/cli
+          sudo GPUWORKS_TEST_STRICT=1 "$RUNNER_TEMP/cli.test" -test.count=1 -test.run '^TestHostIdentityDropInAsRoot$' -test.v
 
   # Everything else in the core gate that is not the unit suite, in one job:
   # each step takes seconds to a few minutes, and a job of its own per step

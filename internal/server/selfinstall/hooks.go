@@ -141,6 +141,13 @@ func (l Layout) DropInPath(name string) string {
 // reads it at the next daemon-reload, which install and upgrade do after the
 // hooks when they write the unit. Without a UnitDir (the service is not
 // under systemd) it does nothing.
+//
+// A step a drop-in has systemd run as root (ExecStartPre=+...) runs only a
+// system tool on fixed paths, as the core's host identity drop-in does
+// (docs/adr/0092-host-identity-root-steps-run-system-tools.md): never
+// Layout.Binary(), which in a dedicated install directory belongs to the
+// service account, so it could rewrite it and have it run as root at the
+// next start, nor any other program or path the service account can change.
 func WriteDropIn(ctx context.Context, run Runner, layout Layout, name, content string) error {
 	if !dropInName.MatchString(name) {
 		return fmt.Errorf("drop-in name %q must be lowercase letters, digits, - and _", name)
