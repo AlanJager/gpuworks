@@ -218,3 +218,19 @@ func TestMaterialUnpublishedInventoryIsPendingOnlyAlone(t *testing.T) {
 		t.Fatal("a verdict joined to unpublished inventory was hidden")
 	}
 }
+
+// A pending reference is one no publication of this member covers. A path its
+// own published manifest lists and that is gone locally is lost material.
+func TestMaterialPendingReferenceListedInOwnPublicationIsLost(t *testing.T) {
+	published := materialManifest{Files: []materialManifestFile{
+		{Class: MaterialMasterSecret, Path: "master.key"},
+		{Class: MaterialModelLogo, Path: "model-logos/published.png"},
+	}}
+	if err := checkMaterialPendingUnpublished([]string{"model-logos/new.jpg"}, published); err != nil {
+		t.Fatalf("an unpublished pending reference was rejected: %v", err)
+	}
+	err := checkMaterialPendingUnpublished([]string{"model-logos/new.jpg", "model-logos/published.png"}, published)
+	if err == nil || !materialReplicationFailureInvalidates(err) || !strings.Contains(err.Error(), "model-logos/published.png") {
+		t.Fatalf("a lost published logo was left pending: %v", err)
+	}
+}

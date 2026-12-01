@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,5 +117,23 @@ func TestNativeRegisteredModelLogoStaysPendingUntilItsSourcePublishes(t *testing
 		if err := selfCheck(i); err != nil {
 			t.Fatalf("member %d self-check after every member published the logo: %v", i, err)
 		}
+	}
+
+	// The source then loses the logo it published while the reference stays.
+	// That is lost material, not pending replication: a forced pass, which
+	// runs without the self-check, must not republish without it.
+	republished := pointer(0)
+	if err := os.Remove(filepath.Join(f.bundles[0].dataDir, "model-logos", name)); err != nil {
+		t.Fatal(err)
+	}
+	err := pass(0, "")
+	if err == nil || !materialReplicationFailureInvalidates(err) || !strings.Contains(err.Error(), "published model-logo material model-logos/"+name+" is missing locally") {
+		t.Fatalf("source pass after losing its published logo closes=%v: %v", materialReplicationFailureInvalidates(err), err)
+	}
+	if got := pointer(0); got.Digest != republished.Digest {
+		t.Fatal("source republished without the logo it had published")
+	}
+	if err := selfCheck(0); err == nil || errors.Is(err, errMaterialInventoryUnpublished) || !materialReplicationFailureInvalidates(err) {
+		t.Fatalf("source self-check after losing its published logo: %v", err)
 	}
 }

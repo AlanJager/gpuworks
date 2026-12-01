@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -162,6 +163,9 @@ func checkLocalRestartMaterial(ctx context.Context, dataDir string, st *store.St
 	if err != nil {
 		return err
 	}
+	if err := checkMaterialPendingUnpublished(inventory.Pending, manifest); err != nil {
+		return err
+	}
 	unpublished, err := materialInventoryOnlyUnpublished(dataDir, inventory, manifest)
 	if err != nil {
 		return err
@@ -213,6 +217,57 @@ func checkLocalRestartMaterial(ctx context.Context, dataDir string, st *store.St
 		return errMaterialInventoryUnpublished
 	}
 	return nil
+}
+
+// checkMaterialPendingUnpublished rejects a pending reference this member's
+// own published manifest already lists. Such a path is published material
+// that this member lost, which stays a verdict (ADR 0095 decision 1).
+func checkMaterialPendingUnpublished(pending []string, published materialManifest) error {
+	if len(pending) == 0 {
+		return nil
+	}
+	listed := make(map[string]MaterialClass, len(published.Files))
+	for _, file := range published.Files {
+		listed[file.Path] = file.Class
+	}
+	for _, path := range pending {
+		if class, ok := listed[path]; ok {
+			return fmt.Errorf("published %s material %s is missing locally", class, path)
+		}
+	}
+	return nil
+}
+
+// checkOwnPublishedMaterialPending applies checkMaterialPendingUnpublished to
+// the manifest this source currently publishes. It reads that manifest only
+// when something is pending; without a publication nothing can be lost.
+func checkOwnPublishedMaterialPending(ctx context.Context, dataDir string, st *store.Store, sourceID uint64, sourceKey string, expected store.ClusterIdentity, pending []string) error {
+	if len(pending) == 0 {
+		return nil
+	}
+	pointer, err := st.MaterialManifestBySource(ctx, int64(sourceID))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if pointer.ClusterID != expected.ClusterID || pointer.SourceKey != sourceKey || !validMaterialDigest(pointer.Digest) || pointer.Bytes <= 0 || pointer.Bytes > maxMaterialManifestBytes {
+		return errors.New("published material manifest differs from current sender")
+	}
+	root, err := filepath.EvalSymlinks(dataDir)
+	if err != nil {
+		return err
+	}
+	raw, err := readReceivedMaterial(ctx, filepath.Join(root, "material-replicas", pointer.Digest[:2], pointer.Digest), pointer.Digest, pointer.Bytes)
+	if err != nil {
+		return fmt.Errorf("read own published material manifest: %w", err)
+	}
+	manifest, err := parseMaterialManifest(raw, expected, sourceID, sourceKey)
+	if err != nil {
+		return err
+	}
+	return checkMaterialPendingUnpublished(pending, manifest)
 }
 
 // materialInventoryOnlyUnpublished reports whether the current inventory
