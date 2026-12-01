@@ -124,6 +124,9 @@ func (s *Service) start(ctx context.Context, run store.AgentUpgradeRun, item sto
 	if err != nil {
 		return false, err
 	}
+	// At most one goroutine per upgrade: one left from an earlier claim of
+	// it (its drain requeued it) ends before this claim.
+	s.attempts.cancelAndWait(item.ID)
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -149,17 +152,30 @@ func (s *Service) start(ctx context.Context, run store.AgentUpgradeRun, item sto
 		}
 		item.BaselineSessionID, item.StartedAt, item.DeadlineAt, item.Phase = conn.SessionID, &now, &deadline, "transferring"
 	}
-	return true, s.carry(ctx, run, item, conn, set)
+	s.attempts.start(ctx, item.ID, func(ctx context.Context) error {
+		return s.carry(ctx, run, item, conn, set)
+	}, func(err error) {
+		s.cfg.Logger.Error("agent upgrade dispatch failed", "node", item.NodeUUID, "err", err)
+	})
+	return true, nil
 }
 
 // carry takes a claimed attempt through its drain, when it has one, and its
-// transfer. Its writes are compare-and-set on the stage, so whichever side
-// settles the attempt first wins.
+// transfer, on the attempt's own goroutine (attempts). Its writes are
+// compare-and-set on the stage, so whichever side settles the attempt first
+// wins; when its own write fails it drops the drain preference and returns.
 func (s *Service) carry(ctx context.Context, run store.AgentUpgradeRun, item store.AgentUpgradeItem, conn Connection, set drainSet) error {
 	if len(set) > 0 {
 		ok, err := s.drain(ctx, &item, set)
 		if err != nil || !ok {
 			return err
+		}
+		// A context that ended while it drained dispatches nothing: the
+		// attempt stays draining, without its preference, for the next
+		// leader's recovery to requeue.
+		if ctx.Err() != nil {
+			s.holds.release(item.ID)
+			return ctx.Err()
 		}
 		// A node that reconnected, or went, while it drained is judged again
 		// from the queue, with the checks of start, on its new session.
@@ -179,6 +195,15 @@ func (s *Service) carry(ctx context.Context, run store.AgentUpgradeRun, item sto
 // transfer sends the dispatched attempt its fixed artifact, or asks its agent
 // to fetch it, and records what is known of the outcome.
 func (s *Service) transfer(ctx context.Context, run store.AgentUpgradeRun, item store.AgentUpgradeItem, conn Connection) error {
+	// A context that ended after the claim and before anything was sent
+	// returns the attempt to the queue, unclaimed: it was sent nothing, so
+	// it is no unknown outcome (ADR 0090 decision 10).
+	if ctx.Err() != nil {
+		s.holds.release(item.ID)
+		_, err := s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "queued", "reason": "", "started_at": nil, "deadline_at": nil, "baseline_session_id": ""})
+		s.notify()
+		return errors.Join(ctx.Err(), err)
+	}
 	m, err := s.loadManifest(run.ID)
 	if err != nil {
 		return s.artifactFailure(item, err)
@@ -218,8 +243,15 @@ func (s *Service) transfer(ctx context.Context, run store.AgentUpgradeRun, item 
 	}
 	if item.Transport == "push" {
 		confirmDeadline := s.now().Add(s.cfg.ConfirmTimeout)
-		_, err = s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "waiting_registration", "deadline_at": confirmDeadline})
+		changed, err := s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "waiting_registration", "deadline_at": confirmDeadline})
+		if err == nil && !changed {
+			// Settled meanwhile (seen on the target, or failed): the
+			// preference ends with this goroutine.
+			s.holds.release(item.ID)
+		}
+		s.notify()
+		return err
 	}
 	s.notify()
-	return err
+	return nil
 }

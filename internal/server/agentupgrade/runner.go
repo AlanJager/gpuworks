@@ -29,6 +29,9 @@ func (s *Service) Run(ctx context.Context) {
 	}
 	defer s.running.Store(false)
 	defer s.endLeadership()
+	// Before the leadership's memory goes: every attempt's goroutine ends,
+	// with its last compare-and-set write (ADR 0090 decision 10).
+	defer s.attempts.stopAll()
 	if !s.beginLeadershipUntil(ctx) {
 		return
 	}
@@ -38,7 +41,9 @@ func (s *Service) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.reconcile(ctx); err != nil {
+		// A pass cut short by the context's end is this Run ending, not a
+		// failure.
+		if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
 			s.cfg.Logger.Error("agent upgrade reconcile failed", "err", err)
 		}
 		select {
@@ -58,11 +63,10 @@ func (s *Service) reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// A drain lives inside one pass: end the gateway preferences of attempts
-	// that are no longer active, and return an attempt found in the draining
-	// stage with no drain held here to the queue — it dispatched nothing, and
-	// leaving it there would hold the platform's slot until the server
-	// restarted.
+	// End the gateway preferences of attempts that are no longer active, and
+	// return an attempt found in the draining stage with no drain held here
+	// to the queue — it dispatched nothing, and leaving it there would hold
+	// its slot until the next leader's recovery.
 	active, pending := make(map[uint]bool, len(items)), make(map[uint]bool, len(items))
 	for _, i := range items {
 		pending[i.ID] = true
@@ -72,6 +76,9 @@ func (s *Service) reconcile(ctx context.Context) error {
 	}
 	s.holds.releaseInactive(active)
 	s.holds.forgetRequeues(pending)
+	// A pass that found an attempt settled, or cancelled by a stop, ends its
+	// goroutine.
+	s.attempts.cancelInactive(active)
 	if err := s.requeueAbandonedDrains(items); err != nil {
 		return err
 	}
@@ -80,7 +87,7 @@ func (s *Service) reconcile(ctx context.Context) error {
 	for index := range items {
 		i := &items[index]
 		// A draining attempt has no deadline until it is dispatched: its wait
-		// is bounded by DrainTimeout, inside this runner's pass.
+		// is bounded by DrainTimeout, on the goroutine carrying it.
 		if i.Phase != "draining" && activePhase(i.Phase) && (i.DeadlineAt == nil || !s.now().Before(*i.DeadlineAt)) {
 			if err := s.unconfirmed(*i, "confirmation_timeout", "the agent upgrade was not confirmed before its deadline"); err != nil {
 				return err
@@ -132,6 +139,7 @@ func (s *Service) artifactFailure(i store.AgentUpgradeItem, err error) error {
 }
 func (s *Service) finish(i store.AgentUpgradeItem, phase, reason, detail string) error {
 	now := s.now()
+	s.attempts.cancel(i.ID)
 	s.holds.release(i.ID)
 	_, err := s.st.UpdateAgentUpgradeItem(i.ID, []string{"transferring", "waiting_registration", "observing_recovery"}, map[string]any{"phase": phase, "reason": reason, "error": detail, "finished_at": now})
 	s.notify()
@@ -206,6 +214,7 @@ func (s *Service) observeConnection(i store.AgentUpgradeItem) error {
 		_, err = s.st.VerifyAgentUpgrade(i.ID, now, "system", "target_registered", "the original upgrade later reached the fixed target on a new formal session")
 		return err
 	}
+	s.attempts.cancel(i.ID)
 	s.holds.release(i.ID)
 	_, err = s.st.UpdateAgentUpgradeItem(i.ID, []string{"transferring", "waiting_registration", "observing_recovery"}, map[string]any{"phase": "succeeded", "reason": "target_registered", "registered_at": now, "observed_version": conn.Version, "finished_at": now})
 	s.notify()

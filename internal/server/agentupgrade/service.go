@@ -37,6 +37,8 @@ type Service struct {
 	// sharing is the dispatch's last read of where deployments sit, which
 	// the views reuse (slots.go).
 	sharing sharingCache
+	// attempts are the goroutines carrying claimed upgrades (attempts.go).
+	attempts attempts
 }
 
 func New(st *store.Store, cfg Config) (*Service, error) {

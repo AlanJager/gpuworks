@@ -25,22 +25,34 @@ type testTransport struct {
 	// failFor fails the transfer to one node, as a broken link or a
 	// refusing agent would.
 	failFor map[string]error
+	// onPushNode is told which node each push is for; pull answers pulls.
+	onPushNode func(string)
+	pull       func(context.Context) error
+	// onConnection is told each node whose connection is read.
+	onConnection func(string)
 }
 
 func (f *testTransport) AgentUpgradeConnection(uuid string) (Connection, bool) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	c, ok := f.connections[uuid]
+	hook := f.onConnection
+	f.mu.Unlock()
+	if hook != nil {
+		hook(uuid)
+	}
 	return c, ok
 }
 func (f *testTransport) PushAgentUpgrade(ctx context.Context, uuid, session, name string, b []byte) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, "push:"+uuid)
-	err, fn, onPush := f.pushErr, f.push, f.onPush
+	err, fn, onPush, onNode := f.pushErr, f.push, f.onPush, f.onPushNode
 	if failed, ok := f.failFor[uuid]; ok {
 		err, fn = failed, nil
 	}
 	f.mu.Unlock()
+	if onNode != nil {
+		onNode(uuid)
+	}
 	if onPush != nil {
 		onPush()
 	}
@@ -49,11 +61,15 @@ func (f *testTransport) PushAgentUpgrade(ctx context.Context, uuid, session, nam
 	}
 	return err
 }
-func (f *testTransport) RequestAgentUpgrade(_ context.Context, uuid, session string) error {
+func (f *testTransport) RequestAgentUpgrade(ctx context.Context, uuid, session string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.calls = append(f.calls, "pull:"+uuid)
-	return f.pullErr
+	err, fn := f.pullErr, f.pull
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx)
+	}
+	return err
 }
 func (f *testTransport) set(uuid string, c Connection) {
 	f.mu.Lock()
@@ -143,9 +159,18 @@ func (f *fixture) create(t *testing.T, key string, uuids []string, source uint) 
 }
 func (f *fixture) tick(t *testing.T) {
 	t.Helper()
-	if err := f.s.reconcile(context.Background()); err != nil {
+	if err := f.s.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// pass is one reconcile pass and the attempts it started, carried to their
+// end: what the runner does between two ticks, in order, so the tests' clock
+// is never read by an attempt while a test moves it.
+func (s *Service) pass(ctx context.Context) error {
+	err := s.reconcile(ctx)
+	s.attempts.wait()
+	return err
 }
 func (f *fixture) item(t *testing.T, id uint, uuid string) store.AgentUpgradeItem {
 	t.Helper()
@@ -277,14 +302,14 @@ func TestRestartObservesPendingAttemptWithoutResending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.reconcile(context.Background()); err != nil {
+	if err := restarted.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if f.tr.count() != 1 {
 		t.Fatal("restart resent uncertain upgrade")
 	}
 	f.tr.set("n1", Connection{SessionID: "new", Version: "target", Ready: true})
-	if err := restarted.reconcile(context.Background()); err != nil {
+	if err := restarted.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "succeeded" {
@@ -450,7 +475,7 @@ func TestShutdownDoesNotResendPotentiallyAcceptedUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.reconcile(context.Background()); err != nil {
+	if err := restarted.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if f.tr.count() != 1 {
@@ -516,7 +541,7 @@ func TestRestartWithChangedArtifactsInterruptsQueueAndLegacyPin(t *testing.T) {
 				t.Fatalf("changed build served pinned bytes: %v %v", handled, err)
 			}
 			f.tr.set("n1", Connection{SessionID: "target-after-restart", Version: "target", Ready: true})
-			if err := restarted.reconcile(context.Background()); err != nil {
+			if err := restarted.pass(context.Background()); err != nil {
 				t.Fatal(err)
 			}
 			if f.tr.count() != 1 || f.item(t, r.Record.ID, "n2").Phase != "queued" {
@@ -960,7 +985,7 @@ func TestBatchPausedForVerificationByAnOlderServerGoesOn(t *testing.T) {
 	if err != nil || run.Record.PauseReason != "" || run.State != "running" {
 		t.Fatalf("run = %+v, %v; want it going on", run, err)
 	}
-	if err := restarted.reconcile(context.Background()); err != nil {
+	if err := restarted.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if i := f.item(t, old.Record.ID, "n1"); !activePhase(i.Phase) {
