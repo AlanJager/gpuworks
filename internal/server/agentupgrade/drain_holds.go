@@ -93,6 +93,9 @@ func (h *drainHolds) held(itemID uint) bool {
 	return ok
 }
 
+// releaseAll ends every hold.
+func (h *drainHolds) releaseAll() { h.releaseInactive(nil) }
+
 // releaseInactive ends the holds of attempts not in active.
 func (h *drainHolds) releaseInactive(active map[uint]bool) {
 	h.mu.Lock()

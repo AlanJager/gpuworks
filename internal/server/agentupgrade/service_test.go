@@ -104,6 +104,16 @@ func newFixture(t *testing.T, count int, push bool) *fixture {
 	return f
 }
 
+// restart is a server that starts again on the fixture's store and leads:
+// New, then the recovery Run does as it starts.
+func (f *fixture) restart(cfg Config) (*Service, error) {
+	s, err := New(f.st, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return s, s.beginLeadership(context.Background())
+}
+
 // deploymentID is the store id of the fixture's deployment numbered dep.
 func (f *fixture) deploymentID(dep uint) uint { return f.deployments[dep] }
 func (f *fixture) create(t *testing.T, key string, uuids []string, source uint) RunView {
@@ -227,7 +237,7 @@ func TestLegacyPinOutlivesFinishedRunAndRefusesChangedTarget(t *testing.T) {
 	}
 	cfg := f.cfg
 	cfg.TargetVersion = "another-server-build"
-	restarted, err := New(f.st, cfg)
+	restarted, err := f.restart(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +256,7 @@ func TestRestartObservesPendingAttemptWithoutResending(t *testing.T) {
 	f := newFixture(t, 1, true)
 	r := f.create(t, "one", nil, 0)
 	f.tick(t)
-	restarted, err := New(f.st, f.cfg)
+	restarted, err := f.restart(f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +429,7 @@ func TestShutdownDoesNotResendPotentiallyAcceptedUpgrade(t *testing.T) {
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "observing_recovery" {
 		t.Fatalf("shutdown=%+v", i)
 	}
-	restarted, err := New(f.st, f.cfg)
+	restarted, err := f.restart(f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +487,7 @@ func TestRestartWithChangedArtifactsInterruptsQueueAndLegacyPin(t *testing.T) {
 				}
 				return []byte("different-agent-same-version"), nil
 			}
-			restarted, err := New(f.st, cfg)
+			restarted, err := f.restart(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -923,7 +933,7 @@ func TestBatchPausedForVerificationByAnOlderServerGoesOn(t *testing.T) {
 	if err := f.st.PauseAgentUpgrade(old.Record.ID, "confirmation_required"); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := New(f.st, f.cfg)
+	restarted, err := f.restart(f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -941,7 +951,7 @@ func TestBatchPausedForVerificationByAnOlderServerGoesOn(t *testing.T) {
 	if err := f.st.PauseAgentUpgrade(old.Record.ID, "artifact_unavailable"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(f.st, f.cfg); err != nil {
+	if _, err := f.restart(f.cfg); err != nil {
 		t.Fatal(err)
 	}
 	if run, err := f.st.AgentUpgradeRun(old.Record.ID); err != nil || run.PauseReason != "artifact_unavailable" {
@@ -1041,7 +1051,7 @@ func TestTwoUnknownOutcomesInARowPauseTheBatch(t *testing.T) {
 		}
 		// The pause is this server's own decision, not the older rule's:
 		// a restart does not undo it.
-		if _, err := New(f.st, f.cfg); err != nil {
+		if _, err := f.restart(f.cfg); err != nil {
 			t.Fatal(err)
 		}
 		if saved, err := f.st.AgentUpgradeRun(r.Record.ID); err != nil || saved.PauseReason != PauseRepeatedUnknownOutcome {

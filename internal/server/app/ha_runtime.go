@@ -39,8 +39,8 @@ type haRuntime interface {
 	// A later failure that must end Run is sent on failed. stop is called
 	// once, after Run has drained business.
 	start(ctx context.Context, a *App, failed chan<- error) (stop func(), err error)
-	// runController runs the controller only while this member is the
-	// local scheduling leader, until ctx ends.
+	// runController runs the controller and the Agent upgrade loop only
+	// while this member is the local scheduling leader, until ctx ends.
 	runController(ctx context.Context, a *App, run func(context.Context))
 	// beforeClose withdraws what still uses the store. While it fails the
 	// App keeps its store and its runtime lease, and Close reports the error.
@@ -81,12 +81,15 @@ func (a *App) startMember(ctx context.Context, failed chan<- error) (func(), err
 	return stop, nil
 }
 
-// runController reconciles deployments into instances. Among members only
-// the local scheduling leader does.
+// runController reconciles deployments into instances and dispatches Agent
+// upgrades. Among members only the local scheduling leader does: both loops
+// run in the one run the leader supervision is given, and share its leader
+// observation (ADR 0090 decision 10).
 func (a *App) runController(ctx context.Context) {
+	run := func(ctx context.Context) { a.agentUpgrades.RunBeside(ctx, a.ctrl.Run) }
 	if a.ha == nil {
-		a.ctrl.Run(ctx)
+		run(ctx)
 		return
 	}
-	a.ha.runController(ctx, a, a.ctrl.Run)
+	a.ha.runController(ctx, a, run)
 }
