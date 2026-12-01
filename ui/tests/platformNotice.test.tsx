@@ -122,18 +122,18 @@ test("a page that lifts the limit refreshes the manifest through the SDK, and th
 
   // The server is still limited, but the refresh fails: the notice stays.
   stub(new Error("offline"));
-  await refreshConsoleManifest();
+  assert.equal(await refreshConsoleManifest(), false, "the caller learns the refresh failed");
   assert.ok(screen.getByRole("alert").textContent?.includes(c.apiError.PLATFORM_LOCKED), "a failed refresh keeps the last answer");
 
   // Read-only now: the notice changes in place.
   stub(readOnly({ link: "/x/acme", action: { code: "ACME_RENEW", message: "Renew" } }));
-  await refreshConsoleManifest();
+  assert.equal(await refreshConsoleManifest(), true);
   await waitFor(() => assert.ok(screen.getByRole("status").textContent?.includes(c.apiError.PLATFORM_READ_ONLY)));
   assert.equal(screen.queryByRole("alert"), null);
 
   // Unlimited: no notice at all, and the page is still there.
   stub(undefined);
-  await refreshConsoleManifest();
+  assert.equal(await refreshConsoleManifest(), true);
   await waitFor(() => assert.equal(screen.queryByRole("status"), null));
   assert.equal(screen.queryByRole("alert"), null);
   assert.ok(screen.getByRole("heading", { name: "page" }));
