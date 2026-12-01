@@ -27,6 +27,14 @@ func accountEnv() []string {
 	return []string{"PATH=" + accountPath, "HOME=/", "LANG=C"}
 }
 
+// sudoAccountArgs are sudo's arguments for running path as account.
+func sudoAccountArgs(account ServiceAccount, path string, args []string) []string {
+	out := []string{"-u", "#" + strconv.FormatUint(uint64(account.UID), 10), "-g", "#" + strconv.FormatUint(uint64(account.GID), 10), "--", "env", "-i"}
+	out = append(out, accountEnv()...)
+	out = append(out, path)
+	return append(out, args...)
+}
+
 // execAs runs cmd as cmd.As: directly when this process already is that
 // account, with the process credentials when it is root, and otherwise
 // through sudo naming the account by number. Supplementary groups are empty.
@@ -42,8 +50,12 @@ func (r ExecRunner) execAs(ctx context.Context, cmd Command, stdout, stderr io.W
 		c = exec.CommandContext(ctx, path, args...)
 		setCredential(c, as)
 	default:
-		sudoArgs := []string{"-u", "#" + strconv.FormatUint(uint64(as.UID), 10), "-g", "#" + strconv.FormatUint(uint64(as.GID), 10), "--", path}
-		c = exec.CommandContext(ctx, "sudo", append(sudoArgs, args...)...)
+		// sudo sets variables of its own (SUDO_*, USER, a secure_path PATH);
+		// env -i gives the command exactly accountEnv, as the other branches
+		// do. -g names the service group, which install makes the service
+		// account's primary group, so a sudoers rule without a group list
+		// still allows it.
+		c = exec.CommandContext(ctx, "sudo", sudoAccountArgs(as, path, args)...)
 	}
 	c.Dir = cmd.Dir
 	c.Env = accountEnv()

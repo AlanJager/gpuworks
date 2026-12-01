@@ -236,17 +236,24 @@ func currentUserName() string {
 // hold a copy of master.key): the native open refuses a directory anyone but
 // its owner can reach (docs/adr/0089). Their owner stays the service account.
 func (i *Installer) keepNativeDatabasePrivate(ctx context.Context) error {
-	private := []string{filepath.Join(i.layout.DataDir, "gpuworks.db.dqlite")}
-	operations, err := filepath.Glob(filepath.Join(i.layout.DataDir, ".gpuworks-sqlite-import-*"))
+	entries, err := os.ReadDir(i.layout.DataDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	private = append(private, operations...)
-	for _, dir := range private {
-		info, err := os.Lstat(dir)
-		if err != nil || !info.IsDir() {
+	var private []string
+	for _, e := range entries {
+		// A directory, not a link to one: chmod would follow it.
+		if !e.IsDir() {
 			continue
 		}
+		if name := e.Name(); name == "gpuworks.db.dqlite" || strings.HasPrefix(name, ".gpuworks-sqlite-import-") {
+			private = append(private, filepath.Join(i.layout.DataDir, name))
+		}
+	}
+	for _, dir := range private {
 		for _, cmd := range []Command{
 			{Path: "chmod", Args: []string{"-R", "go-rwx", dir}, Sudo: true},
 			{Path: "find", Args: []string{dir, "-type", "d", "-exec", "chmod", "g-s", "{}", "+"}, Sudo: true},

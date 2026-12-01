@@ -2,9 +2,15 @@ package selfinstall
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // ServiceStoppedStep is a step a separately built server adds to install
@@ -69,9 +75,16 @@ func (i *Installer) checkStoppedSteps(ctx context.Context) (bool, error) {
 }
 
 // stopForStoppedSteps stops the installation's service, confirms nothing
-// still serves its addresses, and snapshots it. On a refusal the service is
-// started again when it was running, and nothing has changed.
-func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installation, hasPrevious bool) (string, error) {
+// still serves its addresses, and makes sure there is a snapshot to go back
+// to. On a refusal the service is started again when it was running, and
+// nothing has changed.
+//
+// When the installed binary already is this one (a run of this install
+// that failed before), the snapshot taken now would hold this binary, not the
+// release to go back to; the newest snapshot of another release (the first
+// run's) is named instead. Without one, the snapshot is taken and its note
+// says the way back to the earlier release is the cold backup.
+func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installation, hasPrevious bool) (stoppedSnapshot, error) {
 	var svc *Service
 	if hasPrevious {
 		s := i.service(previous.Mode, previous.ServiceUser, i.unitConfig(previous.ServiceUser, previous.Mode))
@@ -85,39 +98,145 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 			}
 		}
 	}
+	if err := i.checkSnapshotSpace(); err != nil {
+		return stoppedSnapshot{}, fmt.Errorf("%w; nothing was changed", err)
+	}
 	if svc != nil {
 		wasActive = svc.Active(ctx)
 		i.io.Say("stopping the service: this install changes its data while it is stopped")
 		if err := svc.Stop(ctx); err != nil {
-			return "", fmt.Errorf("stop the service: %w", err)
+			return stoppedSnapshot{}, fmt.Errorf("stop the service: %w", err)
 		}
 		if err := i.checkAddrsReleased(ctx, previous.Config, "install"); err != nil {
 			restart()
-			return "", fmt.Errorf("%w; nothing was changed", err)
+			return stoppedSnapshot{}, fmt.Errorf("%w; nothing was changed", err)
+		}
+	}
+	if i.installedIsSelf() {
+		if earlier := i.newestSnapshotNotOf(previous.ReleaseID); earlier != "" {
+			i.io.Say("this release is already installed by an earlier run of this install; the way back is %s", earlier)
+			return stoppedSnapshot{path: earlier}, nil
 		}
 	}
 	i.io.Say("backing up the database, master key, server.yaml and current binary")
-	snapshot, err := i.createBackup(ctx, previous.ReleaseID)
+	path, err := i.createBackup(ctx, previous.ReleaseID)
 	if err != nil {
 		restart()
-		return "", fmt.Errorf("create the pre-install snapshot: %w; nothing was changed", err)
+		return stoppedSnapshot{}, fmt.Errorf("create the pre-install snapshot: %w; nothing was changed", err)
 	}
-	return snapshot, nil
+	return stoppedSnapshot{path: path, holdsThisBinary: i.installedIsSelf()}, nil
 }
 
-// applyStoppedSteps runs every step's Apply as the service account; the
-// service stays stopped when one fails.
-func (i *Installer) applyStoppedSteps(ctx context.Context, cfg UnitConfig, snapshot string) error {
+// stoppedSnapshot is the way back a failed stopped-service install names.
+type stoppedSnapshot struct {
+	path string
+	// holdsThisBinary: no snapshot of an earlier release was found, and this
+	// one holds the binary being installed.
+	holdsThisBinary bool
+}
+
+// leftStopped explains a failure after the service was stopped: it stays
+// stopped, and how to go back.
+func (i *Installer) leftStopped(err error, snap stoppedSnapshot) error {
+	back := fmt.Sprintf("restore the snapshot %s (bin/gpuworks to %s, data/* to %s, server.yaml to %s) and follow recovery.txt in any operation directory the step names, then start the service",
+		snap.path, i.layout.Binary(), i.layout.DataDir, i.layout.ConfigPath())
+	if snap.holdsThisBinary {
+		back = fmt.Sprintf("restore the cold backup taken before the first run of this install: no snapshot of an earlier release is in %s, and %s holds this release's binary",
+			i.layout.BackupsDir, snap.path)
+	}
+	return fmt.Errorf("%w; the service was left stopped. To go back, %s; or fix the cause and run install again", err, back)
+}
+
+// installedIsSelf reports whether the installed binary has the same bytes
+// as the one running this install.
+func (i *Installer) installedIsSelf() bool {
+	self, err := i.selfPath()
+	if err != nil {
+		return false
+	}
+	a, errA := fileSum(self)
+	b, errB := fileSum(i.layout.Binary())
+	return errA == nil && errB == nil && a == b
+}
+
+func fileSum(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// newestSnapshotNotOf is the newest snapshot in backups/ of a release other
+// than releaseID, or "".
+func (i *Installer) newestSnapshotNotOf(releaseID string) string {
+	entries, err := os.ReadDir(i.layout.BackupsDir)
+	if err != nil {
+		return ""
+	}
+	own := sanitizeReleaseID(releaseID) + "-"
+	var newest string
+	var newestAt time.Time
+	for _, e := range entries {
+		name := e.Name()
+		if !e.Type().IsRegular() || !strings.HasSuffix(name, backupSuffix) || strings.HasPrefix(name, own) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if newest == "" || info.ModTime().After(newestAt) {
+			newest, newestAt = filepath.Join(i.layout.BackupsDir, name), info.ModTime()
+		}
+	}
+	return newest
+}
+
+// checkSnapshotSpace refuses when the snapshot (the members upgrade's
+// snapshot takes) would not fit where it is written.
+func (i *Installer) checkSnapshotSpace() error {
+	var need uint64
+	for _, member := range i.backupMembers() {
+		if info, err := os.Stat(member); err == nil && info.Mode().IsRegular() {
+			need += uint64(info.Size())
+		}
+	}
+	probe := i.layout.BackupsDir
+	for !fileExists(probe) {
+		parent := filepath.Dir(probe)
+		if parent == probe {
+			break
+		}
+		probe = parent
+	}
+	if i.deps.FreeBytes == nil {
+		return nil
+	}
+	free, err := i.deps.FreeBytes(probe)
+	if err != nil {
+		return nil //nolint:nilerr // Free-space measurement is advisory on unsupported filesystems, as in preflight.
+	}
+	if free < need {
+		return fmt.Errorf("the pre-install snapshot needs %d bytes in %s, %d are free", need, probe, free)
+	}
+	return nil
+}
+
+// applyStoppedSteps runs every step's Apply as the service account.
+func (i *Installer) applyStoppedSteps(ctx context.Context, cfg UnitConfig) error {
 	account, err := i.serviceAccount(cfg)
 	if err != nil {
-		return fmt.Errorf("%w; the service was left stopped (snapshot: %s)", err, snapshot)
+		return err
 	}
 	for n, step := range i.stoppedSteps {
 		if err := step.Apply(ctx, i.deps.Run, i.layout, account); err != nil {
-			return fmt.Errorf("install step %d with the service stopped (%T): %w; the service was left stopped. "+
-				"To go back, restore the snapshot %s (bin/gpuworks to %s, data/* to %s, server.yaml to %s) and follow recovery.txt in any operation directory the step names, then start the service; "+
-				"or fix the cause and run install again",
-				n+1, step, err, snapshot, i.layout.Binary(), i.layout.DataDir, i.layout.ConfigPath())
+			return fmt.Errorf("install step %d with the service stopped (%T): %w", n+1, step, err)
 		}
 	}
 	return nil

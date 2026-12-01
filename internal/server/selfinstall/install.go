@@ -92,7 +92,7 @@ type InstallReport struct {
 // It never touches an existing database, master key or admin account: running
 // it again on an existing installation repairs the binary and the service
 // definition around the data that is already there.
-func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallReport, error) {
+func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallReport, resultErr error) {
 	if _, err := i.layout.sharedConfig(); err != nil && !isLegacySharedRoot(err) {
 		return InstallReport{}, err
 	}
@@ -155,6 +155,11 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 	if err != nil {
 		return InstallReport{}, err
 	}
+	if stoppedWork && !hasPrevious && req.SkipCheck {
+		// Preflight's address check is what stands in for stopping a
+		// service there is no record of; it was skipped.
+		return InstallReport{}, fmt.Errorf("%s holds a database to change with the service stopped but no installation records a service for it, and --skip-check skipped the address check; stop every server using it and run install without --skip-check; nothing was changed", i.layout.DataDir)
+	}
 
 	// Resolving the password may prompt, so it happens before anything is
 	// written: aborting here leaves the host untouched. A database that
@@ -174,11 +179,19 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 		}
 	}
 
-	var snapshot string
+	started := false
 	if stoppedWork {
-		if snapshot, err = i.stopForStoppedSteps(ctx, previous, hasPrevious); err != nil {
+		snap, err := i.stopForStoppedSteps(ctx, previous, hasPrevious)
+		if err != nil {
 			return InstallReport{}, err
 		}
+		// From here until the service starts, a failure leaves it stopped;
+		// every one says so and names the way back.
+		defer func() {
+			if resultErr != nil && !started {
+				resultErr = i.leftStopped(resultErr, snap)
+			}
+		}()
 	}
 	if err := i.prepareDirs(ctx); err != nil {
 		return InstallReport{}, err
@@ -262,13 +275,14 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 		return InstallReport{}, err
 	}
 	if stoppedWork {
-		if err := i.applyStoppedSteps(ctx, cfg, snapshot); err != nil {
+		if err := i.applyStoppedSteps(ctx, cfg); err != nil {
 			return InstallReport{}, err
 		}
 	}
 	if err := svc.Start(ctx); err != nil {
 		return InstallReport{}, err
 	}
+	started = true
 	probe, err := healthURL(probeAddr(config.Listen))
 	if err != nil {
 		return InstallReport{}, err

@@ -65,7 +65,8 @@ func TestExecRunnerRunsAnotherAccountThroughSudo(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Fields(readFile(t, record))
-	want := []string{"-u", "#4242", "-g", "#4343", "--", "/opt/gpuworks/server/gpuworks", "convert-sqlite", "--data-dir", "/opt/gpuworks/server/data"}
+	want := []string{"-u", "#4242", "-g", "#4343", "--", "env", "-i", "PATH=" + accountPath, "HOME=/", "LANG=C",
+		"/opt/gpuworks/server/gpuworks", "convert-sqlite", "--data-dir", "/opt/gpuworks/server/data"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("sudo args = %q, want %q", got, want)
 	}

@@ -124,7 +124,7 @@ func TestInstallRunsAPendingStoppedStepWithTheServiceStoppedAfterASnapshot(t *te
 	if step.account.Name != DefaultServiceUser || step.account.UID != uint32(os.Getuid()) || step.account.GID != uint32(os.Getegid()) {
 		t.Fatalf("account = %+v, want the service account with the service group", step.account)
 	}
-	if !h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo systemctl daemon-reload", "sudo chown -R", "stopped-step apply", "sudo systemctl restart gpuworks") {
+	if !h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo systemctl daemon-reload", "sudo chown -R", "(as gpuworks) stopped-step apply", "sudo systemctl restart gpuworks") {
 		t.Fatalf("order: %v", h.run.executed())
 	}
 	for _, cmd := range step.appliedAfter {
@@ -254,5 +254,101 @@ func TestUpgradeRunsNoStoppedStep(t *testing.T) {
 	}
 	if step.checks != 0 || step.applies != 0 {
 		t.Fatalf("checks = %d, applies = %d", step.checks, step.applies)
+	}
+}
+
+// A run of install that failed after it replaced the binary leaves this
+// binary installed. The next run must not offer a snapshot of it as the way
+// back: it names the first run's snapshot of the earlier release, and takes
+// no new one.
+func TestInstallRerunNamesTheFirstRunsSnapshot(t *testing.T) {
+	step := &fakeStoppedStep{pending: true, failApp: errors.New("conversion failed")}
+	h, req := existingWithStep(t, step)
+	if _, err := h.installer.Install(context.Background(), req); err == nil {
+		t.Fatal("first run succeeded")
+	}
+	first := onlyBackup(t, h.layout.BackupsDir)
+	if got := readFile(t, h.layout.Binary()); got != "new binary" {
+		t.Fatalf("installed binary after the failed run = %q", got)
+	}
+	// The installed binary now answers as the new release.
+	h.reportsRelease("v2.0.0")
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the snapshot "+first) {
+		t.Fatalf("err = %v, want the first run's snapshot %s", err, first)
+	}
+	if got := onlyBackup(t, h.layout.BackupsDir); got != first {
+		t.Fatalf("snapshots = %s, want only the first run's", got)
+	}
+	if members := snapshotMembers(t, first); members["bin/gpuworks"] != "old binary" {
+		t.Fatalf("the named snapshot holds %q", members["bin/gpuworks"])
+	}
+}
+
+// Without a snapshot of an earlier release, the way back is the cold backup,
+// and the message says so instead of naming a snapshot of this binary.
+func TestInstallRerunWithoutAnEarlierSnapshotNamesTheColdBackup(t *testing.T) {
+	step := &fakeStoppedStep{pending: true, failApp: errors.New("conversion failed")}
+	h, req := existingWithStep(t, step)
+	writeFile(t, h.layout.Binary(), "new binary", 0o755)
+	h.reportsRelease("v2.0.0")
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the cold backup") || strings.Contains(err.Error(), "restore the snapshot") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Any failure after the stop, not only the step's, leaves the service
+// stopped and says how to go back.
+func TestInstallFailureAfterTheStopNamesTheWayBack(t *testing.T) {
+	step := &fakeStoppedStep{pending: true}
+	h, req := existingWithStep(t, step)
+	h.installer.WithHooks(&fakeHook{name: "ukey", log: &hookLog{}, failInstall: errors.New("no udev on this host")})
+
+	_, err := h.installer.Install(context.Background(), req)
+	snapshot := onlyBackup(t, h.layout.BackupsDir)
+	if err == nil || !strings.Contains(err.Error(), "no udev on this host") || !strings.Contains(err.Error(), "left stopped") || !strings.Contains(err.Error(), snapshot) {
+		t.Fatalf("err = %v", err)
+	}
+	if step.applies != 0 || h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo systemctl restart gpuworks") {
+		t.Fatalf("applies = %d, commands = %v", step.applies, h.run.executed())
+	}
+}
+
+// A snapshot that would not fit is refused before the service is stopped.
+func TestInstallRefusesAStoppedStepWithoutSpaceForTheSnapshot(t *testing.T) {
+	step := &fakeStoppedStep{pending: true}
+	h, req := existingWithStep(t, step)
+	h.installer.deps.FreeBytes = func(string) (uint64, error) { return 4, nil }
+	req.SkipCheck = true // preflight's own 2 GiB check would refuse first
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "pre-install snapshot needs") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("err = %v", err)
+	}
+	if h.run.ran("sudo systemctl stop gpuworks") || readFile(t, h.layout.Binary()) != "old binary" {
+		t.Fatalf("commands = %v", h.run.executed())
+	}
+}
+
+// With no installation on record, preflight's address check is the only
+// thing standing in for the stop; --skip-check skips it, so install refuses.
+func TestInstallRefusesAStoppedStepWithoutAnInstallationUnderSkipCheck(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.installSelf("new binary")
+	writeFile(t, filepath.Join(h.layout.DataDir, "gpuworks.db"), "hand-made database", 0o600)
+	step := &fakeStoppedStep{pending: true, t: t, h: h}
+	h.installer.WithServiceStoppedSteps(step)
+	req := h.quiet()
+	req.SkipCheck = true
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "--skip-check") || step.applies != 0 {
+		t.Fatalf("err = %v, applies = %d", err, step.applies)
+	}
+	if fileExists(h.layout.Binary()) {
+		t.Fatal("the binary was installed")
 	}
 }
