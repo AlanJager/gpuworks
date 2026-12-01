@@ -2,7 +2,6 @@ package deployment
 
 import (
 	"encoding/json"
-	"reflect"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -56,7 +55,7 @@ func editChangesPinnedParallelism(req *dto.DeployRequest, launch deploy.Material
 	}
 	edited := StoredPlacement(req.Placement, IsAutomaticPlacement(req) && req.NNodes <= 1)
 	return !SameStoredPlacement(stored.Placement, edited) ||
-		!sameJSONText(stored.QuickParams, LaunchConfigJSON(launch.Quick)) ||
+		!SameJSON(stored.QuickParams, LaunchConfigJSON(launch.Quick)) ||
 		deploy.FormatArgsText(launch.UserResidual) != stored.ExtraArgs
 }
 
@@ -65,13 +64,38 @@ func editChangesPinnedParallelism(req *dto.DeployRequest, launch deploy.Material
 // reads it as (planning.StoredPlacementDocument), so a row an older server
 // stored with keys or values the document leaves out, sent back unchanged
 // as its draft, is no change (GWKS-596).
+//
+// Both sides are compared as the save writes a multi-node placement: the
+// save fills in a pipeline degree the placement leaves out (one per group,
+// PrepareDistributedDeployRequest) before it compares, so an unstated pp
+// and pp 1 are the same placement there, and a row an older server stored
+// without pp is unchanged when its draft comes back with it.
 func SameStoredPlacement(stored string, edited *placement.Document) bool {
 	text := documentJSON(edited)
-	if sameJSONText(stored, text) {
+	if SameJSON(stored, text) {
 		return true
 	}
 	doc, err := planning.StoredPlacementDocument(stored)
-	return err == nil && sameJSONText(documentJSON(doc), text)
+	if err != nil {
+		return false
+	}
+	if SameJSON(documentJSON(doc), text) {
+		return true
+	}
+	return SameJSON(documentJSON(withStatedPipeline(doc)), documentJSON(withStatedPipeline(edited)))
+}
+
+// withStatedPipeline is a multi-node placement (it lists units) with an
+// unstated pipeline degree stated as one, as the save writes it; any other
+// placement as it is.
+func withStatedPipeline(doc *placement.Document) *placement.Document {
+	if doc == nil || len(doc.Units) == 0 || doc.PP != nil || doc.TP == nil {
+		return doc
+	}
+	out := doc.Clone()
+	one := 1
+	out.PP = &one
+	return out
 }
 
 // KeepStoredPlacement is the placement column an edit stores: the stored
@@ -99,25 +123,38 @@ func documentJSON(doc *placement.Document) string {
 	return string(encoded)
 }
 
-// sameJSONText compares two JSON documents by what they say; an empty or
-// null document is the same as none. Text that is not JSON is compared as
-// written.
-func sameJSONText(a, b string) bool {
-	decode := func(text string) (any, bool) {
-		text = strings.TrimSpace(text)
-		if text == "" || text == "null" {
-			return nil, true
+// SameJSON compares two JSON documents (text) or values by what they say: an
+// empty, null or empty-object document is the same as none, and text that
+// is not JSON is compared as written. It is the one comparison an edit
+// uses to tell whether a stored column changed.
+func SameJSON(a, b any) bool {
+	left, _ := json.Marshal(normalizeJSON(a))
+	right, _ := json.Marshal(normalizeJSON(b))
+	return string(left) == string(right)
+}
+
+func normalizeJSON(value any) any {
+	var raw []byte
+	switch typed := value.(type) {
+	case string:
+		raw = []byte(strings.TrimSpace(typed))
+	case nil:
+		return nil
+	default:
+		var err error
+		if raw, err = json.Marshal(typed); err != nil {
+			return value
 		}
-		var out any
-		if err := json.Unmarshal([]byte(text), &out); err != nil {
-			return nil, false
-		}
-		return out, true
 	}
-	left, okLeft := decode(a)
-	right, okRight := decode(b)
-	if !okLeft || !okRight {
-		return strings.TrimSpace(a) == strings.TrimSpace(b)
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
 	}
-	return reflect.DeepEqual(left, right)
+	var out any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return string(raw)
+	}
+	if object, ok := out.(map[string]any); ok && len(object) == 0 {
+		return nil
+	}
+	return out
 }

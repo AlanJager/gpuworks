@@ -3,9 +3,9 @@ package api
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -19,42 +19,8 @@ func keepEquivalentJSON(stored, edited string) string {
 }
 
 // sameJSON compares two JSON documents (or their decoded values) by what
-// they say; an empty or null document is the same as none.
-func sameJSON(a, b any) bool {
-	return equalDecoded(normalizeJSON(a), normalizeJSON(b))
-}
-
-func normalizeJSON(value any) any {
-	var raw []byte
-	switch typed := value.(type) {
-	case string:
-		raw = []byte(strings.TrimSpace(typed))
-	case nil:
-		return nil
-	default:
-		var err error
-		if raw, err = json.Marshal(typed); err != nil {
-			return value
-		}
-	}
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil
-	}
-	var out any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return string(raw)
-	}
-	if object, ok := out.(map[string]any); ok && len(object) == 0 {
-		return nil
-	}
-	return out
-}
-
-func equalDecoded(a, b any) bool {
-	left, _ := json.Marshal(a)
-	right, _ := json.Marshal(b)
-	return string(left) == string(right)
-}
+// they say (deployment.SameJSON, the one comparison the edit uses).
+func sameJSON(a, b any) bool { return deployment.SameJSON(a, b) }
 
 // sameRequirementSets compares two requirement sets as sets.
 func sameRequirementSets(a, b map[string][]string) bool {
