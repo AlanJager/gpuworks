@@ -104,7 +104,9 @@ type PrioritySchedulingStore interface {
 // deployment stored on) are brought to it here.
 //
 // It runs at every server start, before anything reads the rows, and is
-// idempotent: once a row is off it is not read again. A row whose placement
+// idempotent: a row it turns off is not read again. A row that runs with the
+// switch stays on and is read and judged at every start, one filtered query
+// and one parse of its launch each. A row whose placement
 // or launch cannot be read is left as stored and returned in skipped with
 // why, so one such row does not keep the server from starting; the error is
 // for the store failing. The first result is how many deployments it turned

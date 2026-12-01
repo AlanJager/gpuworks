@@ -150,8 +150,6 @@ func decodeJSONValue(raw []byte, dest any, strict bool) error {
 	return nil
 }
 
-// writeJSONBodyError answers a body that is not one JSON value within its
-// size limit: 413 when it is too large, 400 otherwise.
 // jsonTokenDecoder reads raw token by token with numbers kept as written: the
 // one decoder the body checks beside decodeJSONValue build (duplicateJSONField).
 func jsonTokenDecoder(raw []byte) *json.Decoder {
@@ -160,6 +158,8 @@ func jsonTokenDecoder(raw []byte) *json.Decoder {
 	return dec
 }
 
+// writeJSONBodyError answers a body that is not one JSON value within its
+// size limit: 413 when it is too large, 400 otherwise.
 func writeJSONBodyError(w http.ResponseWriter, err error) {
 	status := http.StatusBadRequest
 	var oversized *http.MaxBytesError
@@ -212,9 +212,9 @@ func jsonFieldErrorOf(raw []byte, dest any, err error) (jsonFieldError, bool) {
 	var typeErr *json.UnmarshalTypeError
 	isType := errors.As(err, &typeErr)
 	unknown, isUnknown := unknownJSONField(err)
-	if !isType && !isUnknown {
-		return jsonFieldError{}, false
-	}
+	// Any other error the walk may still blame on a value by its path (a
+	// ,string field given a number: encoding/json names no field for it),
+	// looking at types only.
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var doc any
@@ -227,6 +227,9 @@ func jsonFieldErrorOf(raw []byte, dest any, err error) (jsonFieldError, bool) {
 	// it): name what encoding/json named.
 	if isUnknown {
 		return jsonFieldError{Field: unknown, Unknown: true}, true
+	}
+	if !isType {
+		return jsonFieldError{}, false
 	}
 	field := typeErr.Field
 	if field == "" {
@@ -341,6 +344,12 @@ func walkJSONFields(doc any, t reflect.Type, path string, unknown bool) (jsonFie
 				return jsonFieldError{Field: joinFieldPath(path, key), Unknown: true}, true
 			}
 			if field.quoted {
+				// A ,string field takes its value as a JSON string (or null).
+				if value := object[key]; value != nil {
+					if _, isString := value.(string); !isString {
+						return jsonFieldError{Field: joinFieldPath(path, key), Expected: "string"}, true
+					}
+				}
 				continue
 			}
 			if found, ok := walkJSONFields(object[key], field.typ, joinFieldPath(path, key), unknown); ok {

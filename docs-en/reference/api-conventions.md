@@ -127,7 +127,8 @@ Prefer named DTOs for new endpoints. The existing count is constrained by the `a
 The JSON bodies of management API writes (`POST`, `PUT`, `PATCH`) are read by one set of rules:
 
 - A body is one JSON value within the endpoint's limit (the general limit is 1 MiB). A body that is not valid JSON, holds several
-  concatenated values, or is missing where the endpoint requires one is answered 400 `FIELD_INVALID` with `params.field` `body`; one over the limit is answered 413 with the same code.
+  concatenated values, or is missing where the endpoint requires one is answered 400 `FIELD_INVALID` with `params.field` `body`; one over the limit is answered 413 with the same code. Some endpoints answer such a body with their own code
+  (for example `EXPERIENCE_INVALID` and `USAGE_REPORT_INVALID` on the on/off switches), as the [API reference](api.md) states for each; a problem with a field (an unknown key, a wrong type, a key stated twice) is still answered with the codes below.
 - **Unknown fields are not accepted**: a key the endpoint does not declare is answered 400 `REQUEST_FIELD_UNKNOWN`, with `params.field` the key's path in the body:
   object keys joined by `.`, array elements written `[i]`, for example `deployment.wake_on_request` or `roles.prefill.units[0].node`.
   Key names match case-insensitively, as when decoding. Such a key is neither dropped silently nor reported as a body that is not JSON. When a request carries several unknown fields,
@@ -234,7 +235,7 @@ This check is included in `make test-unit`.
 <!-- translation-source-sha256: b2b28f9336d8fdf644052737b8bc8b5ee59c2c607cfd8436b6e796987801f4fa ## Field Naming -->
 <!-- translation-source-sha256: 91f772294d3153eda1852c479296e5d88259cadd4a779ade09b249f546cda4f2 ## Collections -->
 <!-- translation-source-sha256: f48d1e262baadf4e58cd76b542e243659f052e731b0b0c9089ff9ec9f5f92d51 ## Opaque Fields -->
-<!-- translation-source-sha256: e369fbb4f846942494dc2441683cc559e30342a3b9af7af722b074681e88c079 ## Request Bodies -->
+<!-- translation-source-sha256: 1b0fbe102576751925e6616ac18ec043f7afafc32b7c3782915260ccf7339cbf ## Request Bodies -->
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
 <!-- translation-source-sha256: b4be1c364c1875528438f18781fcea469dd9c83b8b6ed38bf6d72ee8bfb26f80 ### Common HTTP Statuses and Error Codes -->
 <!-- translation-source-sha256: bdd75ee5112cec32ed080569cff9a49c8a785efea72efb8951bb812243add9a4 ## Checks -->
