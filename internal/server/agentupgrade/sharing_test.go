@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -188,5 +190,44 @@ func TestWaitsGiveOneReasonByPrecedence(t *testing.T) {
 		if w := f.waitOf(t, r.Record.ID, n); w == nil || *w != (Wait{Code: WaitFirstNode}) {
 			t.Fatalf("%s waits for %+v; want a first node, naming none, behind the candidate n3", n, w)
 		}
+	}
+}
+
+// A view asking for the last read is not held up by a read in progress: the
+// dispatch reads where deployments sit without the cache's lock.
+func TestAViewIsNotHeldUpByARead(t *testing.T) {
+	f := newSlotsFixture(t, 2, true, 2)
+	f.create(t, "two", nil, 0)
+	if _, err := f.s.sharingOf([]string{"n1", "n2"}); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	name := "test:hold-sharing-read"
+	var once sync.Once
+	if err := f.st.DB().Callback().Row().Before("gorm:row").Register(name, func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "UNION SELECT id, node_id FROM deployments") {
+			once.Do(func() { close(entered); <-release })
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(sharingMaxAge)
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.s.sharingOf([]string{"n1", "n2"})
+		done <- err
+	}()
+	<-entered
+	viewed := make(chan struct{})
+	go func() { f.s.recentSharing(); close(viewed) }()
+	select {
+	case <-viewed:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("a view waited for the read in progress")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

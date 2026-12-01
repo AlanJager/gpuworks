@@ -114,13 +114,16 @@ func (s *Service) recentSharing() *sharing {
 
 // sharingOf is where deployments sit on the nodes, read once for all of them
 // (store.DeploymentsOnNodes) unless the last read covers them and is younger
-// than sharingMaxAge.
+// than sharingMaxAge. The read is done without the cache's lock, so a view
+// asking recentSharing meanwhile is not held up by it; only the dispatch pass
+// reads.
 func (s *Service) sharingOf(nodes []string) (*sharing, error) {
 	now := s.now()
 	c := &s.sharing
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if last := c.last; last != nil {
+	last := c.last
+	c.mu.Unlock()
+	if last != nil {
 		age := now.Sub(last.readAt)
 		covered := true
 		for _, n := range nodes {
@@ -137,16 +140,6 @@ func (s *Service) sharingOf(nodes []string) (*sharing, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, id := range unreadable {
-		if c.warned[id] {
-			continue
-		}
-		if c.warned == nil {
-			c.warned = map[uint]bool{}
-		}
-		c.warned[id] = true
-		s.cfg.Logger.Warn("agent upgrade: a deployment's stored node list does not decode; its nodes are not kept apart", "deployment", id)
-	}
 	sh := &sharing{asked: make(map[string]bool, len(nodes)), byNode: map[string]map[uint]bool{}, byDeploy: map[uint][]string{}, readAt: now}
 	for _, n := range nodes {
 		sh.asked[n] = true
@@ -158,7 +151,22 @@ func (s *Service) sharingOf(nodes []string) (*sharing, error) {
 		sh.byNode[r.NodeUUID][r.DeploymentID] = true
 		sh.byDeploy[r.DeploymentID] = append(sh.byDeploy[r.DeploymentID], r.NodeUUID)
 	}
+	var report []uint
+	c.mu.Lock()
+	for _, id := range unreadable {
+		if !c.warned[id] {
+			if c.warned == nil {
+				c.warned = map[uint]bool{}
+			}
+			c.warned[id] = true
+			report = append(report, id)
+		}
+	}
 	c.last = sh
+	c.mu.Unlock()
+	for _, id := range report {
+		s.cfg.Logger.Warn("agent upgrade: a deployment's stored node list does not decode; its nodes are not kept apart", "deployment", id)
+	}
 	return sh, nil
 }
 

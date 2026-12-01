@@ -61,11 +61,10 @@ func (s *Service) reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// A drain lives inside one pass: end the gateway preferences of attempts
-	// that are no longer active, and return an attempt found in the draining
-	// stage with no drain held here to the queue — it dispatched nothing, and
-	// leaving it there would hold the platform's slot until the server
-	// restarted.
+	// End the gateway preferences of attempts that are no longer active, and
+	// return an attempt found in the draining stage with no drain held here
+	// to the queue — it dispatched nothing, and leaving it there would hold
+	// its slot until the next leader's recovery.
 	active, pending := make(map[uint]bool, len(items)), make(map[uint]bool, len(items))
 	for _, i := range items {
 		pending[i.ID] = true
@@ -86,7 +85,7 @@ func (s *Service) reconcile(ctx context.Context) error {
 	for index := range items {
 		i := &items[index]
 		// A draining attempt has no deadline until it is dispatched: its wait
-		// is bounded by DrainTimeout, inside this runner's pass.
+		// is bounded by DrainTimeout, on the goroutine carrying it.
 		if i.Phase != "draining" && activePhase(i.Phase) && (i.DeadlineAt == nil || !s.now().Before(*i.DeadlineAt)) {
 			if err := s.unconfirmed(*i, "confirmation_timeout", "the agent upgrade was not confirmed before its deadline"); err != nil {
 				return err

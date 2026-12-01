@@ -142,10 +142,11 @@ func (s *Service) waitDrain(ctx context.Context, itemID, runID uint, set drainSe
 }
 
 // requeueAbandonedDrains returns an attempt found in the draining stage with no
-// drain held here to the queue. The drain runs inside one pass, so anything
-// still in that stage when the next pass starts dispatched nothing; leaving it
-// there would hold the platform's slot — and the batch's next node, a new batch
-// and a server upgrade — until the server restarted.
+// drain held here to the queue. An attempt's drain holds its preference from
+// its claim until it dispatches or gives up (holds.held), on the attempt's own
+// goroutine, so one in that stage with no hold dispatched nothing; leaving it
+// there would hold its slot — and the nodes it conflicts with, and a server
+// upgrade — until the next leader's recovery.
 func (s *Service) requeueAbandonedDrains(items []store.AgentUpgradeItem) error {
 	for index := range items {
 		i := &items[index]
