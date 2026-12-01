@@ -81,13 +81,16 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, plan)
 		return
 	}
-	if len(changes) == 0 {
-		writeJSON(w, http.StatusOK, dto.DeploymentEditResult{Plan: plan, Deployment: a.deploymentDTO(dep, true)})
-		return
-	}
+	// How the edit asks to reach the instances is judged whether or not it
+	// changes anything: an apply, wake or start the plan does not offer is
+	// refused, not answered as a no-op (GWKS-593).
 	edit, refusal := editApply(plan, body)
 	if refusal != nil {
 		writeErr(w, http.StatusBadRequest, refusal)
+		return
+	}
+	if len(changes) == 0 && !edit.Start {
+		writeJSON(w, http.StatusOK, dto.DeploymentEditResult{Plan: plan, Deployment: a.deploymentDTO(dep, true)})
 		return
 	}
 	if edit.Apply != store.EditApplyNone {
@@ -111,13 +114,16 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	fields := make([]string, 0, len(changes))
-	for _, change := range changes {
-		fields = append(fields, change.Field)
+	if len(changes) > 0 {
+		// A start with nothing changed is no edit to record.
+		fields := make([]string, 0, len(changes))
+		for _, change := range changes {
+			fields = append(fields, change.Field)
+		}
+		a.d.Store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentEdited, map[string]any{
+			"fields": strings.Join(fields, ", "), "count": len(fields), "apply": string(edit.Apply),
+		})
 	}
-	a.d.Store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentEdited, map[string]any{
-		"fields": strings.Join(fields, ", "), "count": len(fields), "apply": string(edit.Apply),
-	})
 	updated, err := a.d.Store.GetDeployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
