@@ -173,7 +173,12 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 		}
 	}
 	held, err := fileSum(i.layout.Binary())
-	if err != nil || held == self {
+	if err != nil {
+		_ = os.Remove(path)
+		restart()
+		return stoppedSnapshot{}, fmt.Errorf("read the installed binary: %w; %s", err, unchanged)
+	}
+	if held == self {
 		// The snapshot holds this binary: no way back to record.
 		i.forgetSnapshot()
 		return stoppedSnapshot{path: path, coldBackup: true}, nil
