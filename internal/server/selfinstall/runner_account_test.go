@@ -4,7 +4,9 @@ package selfinstall
 
 import (
 	"context"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -65,7 +67,7 @@ func TestExecRunnerRunsAnotherAccountThroughSudo(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Fields(readFile(t, record))
-	want := []string{"-u", "#4242", "-g", "#4343", "--", "env", "-i", "PATH=" + accountPath, "HOME=/", "LANG=C",
+	want := []string{"-u", "#4242", "--", "env", "-i", "PATH=" + accountPath, "HOME=/", "LANG=C",
 		"/opt/gpuworks/server/gpuworks", "convert-sqlite", "--data-dir", "/opt/gpuworks/server/data"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("sudo args = %q, want %q", got, want)
@@ -89,5 +91,84 @@ func TestServiceAccountIsTheUnitsUserAndGroup(t *testing.T) {
 	}
 	if detached.UID != 1000 {
 		t.Fatalf("a detached service runs as whoever runs install (euid 1000): %+v", detached)
+	}
+}
+
+// The command for each identity: root sets the credentials with no
+// supplementary groups; the account itself runs as is; anyone else goes
+// through sudo with env -i and no -g (sudo gives the account its primary
+// group; install hands the files to the service group afterwards).
+func TestAccountCommandForEachIdentity(t *testing.T) {
+	as := ServiceAccount{Name: "gpuworks", UID: 990, GID: 991}
+	cmd := Command{Path: "/opt/gpuworks/server/gpuworks", Args: []string{"convert-sqlite"}, Dir: "/data", As: &as}
+
+	root := accountCmd(context.Background(), 0, cmd)
+	cred := root.SysProcAttr.Credential
+	if root.Path != cmd.Path || cred == nil || cred.Uid != 990 || cred.Gid != 991 || cred.Groups == nil || len(cred.Groups) != 0 {
+		t.Fatalf("root: %v %+v", root.Args, cred)
+	}
+	self := accountCmd(context.Background(), 990, cmd)
+	if self.Path != cmd.Path || self.SysProcAttr != nil {
+		t.Fatalf("self: %v %+v", self.Args, self.SysProcAttr)
+	}
+	other := accountCmd(context.Background(), 1000, cmd)
+	want := []string{"sudo", "-u", "#990", "--", "env", "-i", "PATH=" + accountPath, "HOME=/", "LANG=C", cmd.Path, "convert-sqlite"}
+	if !slices.Equal(other.Args, want) || other.SysProcAttr != nil {
+		t.Fatalf("other: %q, want %q", other.Args, want)
+	}
+	for _, c := range []*exec.Cmd{root, self, other} {
+		if c.Dir != "/data" || !slices.Equal(c.Env, accountEnv()) {
+			t.Fatalf("dir %q env %q", c.Dir, c.Env)
+		}
+	}
+}
+
+// The owner-only pass, run for real: the native database and an operation
+// directory end owner-only without setgid, and a link inside does not take
+// chmod outside.
+func TestKeepNativeDatabasePrivateSetsTheBits(t *testing.T) {
+	dir := t.TempDir()
+	layout := NewLayout(dir, "", "")
+	native := filepath.Join(layout.DataDir, "gpuworks.db.dqlite")
+	operation := filepath.Join(layout.DataDir, ".gpuworks-sqlite-import-1")
+	outside := filepath.Join(t.TempDir(), "outside")
+	writeFile(t, outside, "x", 0o664)
+	for _, d := range []string{native, operation} {
+		if err := os.MkdirAll(d, 0o770); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(d, 0o2770); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(d, "file"), "y", 0o660)
+		if err := os.Symlink(outside, filepath.Join(d, "link")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inst := New(layout, Deps{Run: ExecRunner{Euid: func() int { return 0 }}}, &IO{Out: io.Discard, Err: io.Discard})
+	if err := inst.keepNativeDatabasePrivate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{native, operation} {
+		if info, _ := os.Stat(d); info.Mode()&os.ModePerm != 0o700 || info.Mode()&os.ModeSetgid != 0 {
+			t.Fatalf("%s mode %v", d, info.Mode())
+		}
+		if info, _ := os.Stat(filepath.Join(d, "file")); info.Mode().Perm() != 0o600 {
+			t.Fatalf("%s/file mode %v", d, info.Mode())
+		}
+	}
+	if info, _ := os.Stat(outside); info.Mode().Perm() != 0o664 {
+		t.Fatalf("chmod followed a link: outside is %v", info.Mode())
+	}
+}
+
+// A detached service runs as whoever runs install: its group comes from the
+// injected effective gid, not the process's.
+func TestServiceAccountOfADetachedServiceUsesTheInjectedGid(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.installer.deps.Egid = func() int { return 4321 }
+	got, err := h.installer.serviceAccount(h.installer.unitConfig("", ModeNohup))
+	if err != nil || got.UID != 1000 || got.GID != 4321 {
+		t.Fatalf("account = %+v, %v", got, err)
 	}
 }

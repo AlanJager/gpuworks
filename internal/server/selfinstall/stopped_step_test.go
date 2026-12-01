@@ -381,3 +381,95 @@ func TestInstallRestartsTheServiceWhenTheSnapshotFails(t *testing.T) {
 		t.Fatalf("binary = %q, applies = %d", readFile(t, h.layout.Binary()), step.applies)
 	}
 }
+
+// The way back named on a rerun is the snapshot the first run recorded, not
+// whichever snapshot of another release is newest in backups/.
+func TestInstallRerunNamesTheRecordedSnapshotNotTheNewest(t *testing.T) {
+	step := &fakeStoppedStep{pending: true, failApp: errors.New("conversion failed")}
+	h, req := existingWithStep(t, step)
+	if _, err := h.installer.Install(context.Background(), req); err == nil {
+		t.Fatal("first run succeeded")
+	}
+	first := onlyBackup(t, h.layout.BackupsDir)
+	// A snapshot of yet another release, newer on disk.
+	other := filepath.Join(h.layout.BackupsDir, "v0.9.0-20991231T000000Z.tar.gz")
+	writeFile(t, other, "an unrelated snapshot", 0o600)
+	h.reportsRelease("v2.0.0")
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "restore the snapshot "+first) || strings.Contains(err.Error(), other) {
+		t.Fatalf("err = %v, want the recorded snapshot %s", err, first)
+	}
+}
+
+// A successful install forgets the recorded snapshot: a later failed run
+// takes its own.
+func TestInstallForgetsTheRecordedSnapshotOnSuccess(t *testing.T) {
+	step := &fakeStoppedStep{pending: true}
+	h, req := existingWithStep(t, step)
+	h.mustInstall(req)
+	if _, err := os.Stat(filepath.Join(h.layout.BackupsDir, pendingInstallName)); !os.IsNotExist(err) {
+		t.Fatalf("the record outlived a successful install: %v", err)
+	}
+}
+
+// Every failure point between the stop and the start leaves the service
+// stopped and names the way back.
+func TestInstallEveryFailureAfterTheStopNamesTheWayBack(t *testing.T) {
+	for _, fail := range []string{"sudo useradd", "sudo systemctl daemon-reload", "sudo chown", "sudo hook-ukey"} {
+		t.Run(fail, func(t *testing.T) {
+			step := &fakeStoppedStep{pending: true}
+			h, req := existingWithStep(t, step)
+			if fail == "sudo useradd" {
+				// The account is missing; useradd and its busybox fallback fail.
+				h.users[DefaultServiceUser] = false
+				h.run.fail["sudo adduser"] = errors.New("injected sudo useradd")
+			}
+			h.installer.WithHooks(&fakeHook{name: "ukey", log: &hookLog{}})
+			h.run.fail[fail] = errors.New("injected " + fail)
+
+			_, err := h.installer.Install(context.Background(), req)
+			if err == nil || !strings.Contains(err.Error(), "injected "+fail) || !strings.Contains(err.Error(), "left stopped") ||
+				!strings.Contains(err.Error(), onlyBackup(t, h.layout.BackupsDir)) {
+				t.Fatalf("err = %v", err)
+			}
+			if step.applies != 0 || h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo systemctl restart gpuworks") {
+				t.Fatalf("applies = %d, commands = %v", step.applies, h.run.executed())
+			}
+		})
+	}
+}
+
+// The checks run again once the snapshot is written, so a step whose
+// precondition the snapshot used up (free space) refuses before anything
+// is replaced: the service is started again and the new snapshot removed.
+func TestInstallChecksAgainAfterTheSnapshot(t *testing.T) {
+	step := &recheckStep{fakeStoppedStep: fakeStoppedStep{pending: true}}
+	h, req := existingWithStep(t, &step.fakeStoppedStep)
+	h.installer.WithServiceStoppedSteps(step)
+
+	_, err := h.installer.Install(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "no space left after the snapshot") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("err = %v", err)
+	}
+	if step.checks != 2 || step.applies != 0 || readFile(t, h.layout.Binary()) != "old binary" {
+		t.Fatalf("checks = %d, applies = %d, binary = %q", step.checks, step.applies, readFile(t, h.layout.Binary()))
+	}
+	if !h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo systemctl restart gpuworks") {
+		t.Fatalf("the service was not started again: %v", h.run.executed())
+	}
+	if backups, _ := filepath.Glob(filepath.Join(h.layout.BackupsDir, "*.tar.gz")); len(backups) != 0 {
+		t.Fatalf("snapshots left: %v", backups)
+	}
+}
+
+// recheckStep passes its first check and refuses the second.
+type recheckStep struct{ fakeStoppedStep }
+
+func (r *recheckStep) Check(ctx context.Context, run Runner, layout Layout) (bool, error) {
+	pending, _ := r.fakeStoppedStep.Check(ctx, run, layout)
+	if r.checks == 2 {
+		return false, errors.New("no space left after the snapshot")
+	}
+	return pending, nil
+}
