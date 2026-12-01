@@ -92,6 +92,15 @@ func readJSONBody(w http.ResponseWriter, r *http.Request, rule jsonBody) ([]byte
 func decodeJSONBytes(w http.ResponseWriter, raw []byte, dest any, rule jsonBody) bool {
 	err := decodeJSONValue(raw, dest, !rule.FromAgent)
 	if err == nil {
+		// encoding/json keeps the last of a key stated twice; a strict body
+		// is refused instead (duplicateJSONField). An agent's body is read
+		// leniently, as for unknown keys.
+		if !rule.FromAgent {
+			if field, found := duplicateJSONField(raw, reflect.TypeOf(dest)); found {
+				writeJSONFieldError(w, jsonFieldError{Field: field, Duplicate: true})
+				return false
+			}
+		}
 		return true
 	}
 	if field, ok := jsonFieldErrorOf(raw, dest, err); ok {
@@ -129,6 +138,14 @@ func decodeJSONValue(raw []byte, dest any, strict bool) error {
 
 // writeJSONBodyError answers a body that is not one JSON value within its
 // size limit: 413 when it is too large, 400 otherwise.
+// jsonTokenDecoder reads raw token by token with numbers kept as written: the
+// one decoder the body checks beside decodeJSONValue build (duplicateJSONField).
+func jsonTokenDecoder(raw []byte) *json.Decoder {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return dec
+}
+
 func writeJSONBodyError(w http.ResponseWriter, err error) {
 	status := http.StatusBadRequest
 	var oversized *http.MaxBytesError
@@ -143,12 +160,19 @@ func writeJSONBodyError(w http.ResponseWriter, err error) {
 // (deployment.wake_on_request, roles.prefill.units[0].gpus). Expected is
 // the JSON type the request type takes there, for a value of the wrong type.
 type jsonFieldError struct {
-	Field    string
-	Unknown  bool
-	Expected string
+	Field     string
+	Unknown   bool
+	Duplicate bool
+	Expected  string
 }
 
 func writeJSONFieldError(w http.ResponseWriter, field jsonFieldError) {
+	if field.Duplicate {
+		writeProductError(w, http.StatusBadRequest, ErrorRequestFieldDuplicate,
+			"request body field "+field.Field+" is stated more than once",
+			map[string]any{"field": field.Field})
+		return
+	}
 	if field.Unknown {
 		writeProductError(w, http.StatusBadRequest, ErrorRequestFieldUnknown,
 			"request body field "+field.Field+" is not part of this request",

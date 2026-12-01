@@ -709,6 +709,7 @@
     "FIELD_INVALID": "无效的值：{{detail}}",
     "REQUEST_FIELD_UNKNOWN": "此请求不接受 {{field}}，删掉后重新提交。",
     "REQUEST_FIELD_TYPE": "请求中的 {{field}} 必须是 JSON {{expected}}。",
+    "REQUEST_FIELD_DUPLICATE": "请求里 {{field}} 出现了不止一次，只保留一个后重新提交。",
     "REQUEST_FIELD_MISPLACED": "请求里的 {{field}} 不在这里填写，请改用 {{use}} 后重新提交。",
     "ENGINE_INVALID": "未知引擎“{{engine}}”。",
     "EXTRA_ARGS_INVALID": "额外参数无法解析：{{detail}}",

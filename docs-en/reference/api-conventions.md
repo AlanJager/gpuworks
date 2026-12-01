@@ -134,6 +134,9 @@ The JSON bodies of management API writes (`POST`, `PUT`, `PATCH`) are read by on
   only the first in key order is reported.
 - **A field of the wrong type** is answered with its path too: 400 `REQUEST_FIELD_TYPE`, with `params.field` the path and `params.expected` the JSON type the endpoint takes there
   (`string`, `number`, `boolean`, `array`, `object`); `integer` where a whole number is taken and the body has a fraction.
+- **A key stated twice** is refused too, never read as its last value: 400 `REQUEST_FIELD_DUPLICATE`, with `params.field` the path of
+  the second statement, at any depth. A field the endpoint declares is compared case-insensitively, as decoding matches it (`tp` and
+  `TP` are the same field); the keys of a map (such as the variable names of `container_overrides.env`) and of an open field are compared as written. Bodies agents send (below) are not checked.
 - A sub-object with a named type is read by the same rules at every level, such as a deployment's `placement`:
   `placement.nnodes` is answered `REQUEST_FIELD_UNKNOWN`, and `placement.pd.roles.decode.replicas` carries its full path too.
 - Fields typed `any`, `map[string]any` or `json.RawMessage` are open (such as a deployment's `quick_params` and
@@ -192,7 +195,7 @@ The following table lists common management API cases. The HTTP status indicates
 | HTTP Status | Common `code` | Meaning and Action |
 |---|---|---|
 | `400` | `FIELD_INVALID` | A request field or the JSON request body does not meet requirements. Check `params.field` and `error`. |
-| `400` | `REQUEST_FIELD_UNKNOWN` / `REQUEST_FIELD_TYPE` | The body carries a field the endpoint does not take, or a field of the wrong JSON type; see [Request Bodies](#请求体). `params.field` is the field's path |
+| `400` | `REQUEST_FIELD_UNKNOWN` / `REQUEST_FIELD_TYPE` / `REQUEST_FIELD_DUPLICATE` | The body carries a field the endpoint does not take, a field of the wrong JSON type, or a key stated twice; see [Request Bodies](#请求体). `params.field` is the field's path |
 | `400` | `LIST_PAGE_INVALID` / `LIST_FILTER_INVALID` | Invalid pagination parameters, filter values, or sort fields. Adjust them to the range supported by the endpoint. |
 | `401` | `INVALID_CREDENTIALS` | The sign-in username or password is incorrect. Check the credentials. |
 | `401` | `AUTHENTICATION_REQUIRED` | Management credentials are missing, invalid, or expired. Sign in again or use a valid platform token. |
@@ -231,8 +234,8 @@ This check is included in `make test-unit`.
 <!-- translation-source-sha256: b2b28f9336d8fdf644052737b8bc8b5ee59c2c607cfd8436b6e796987801f4fa ## Field Naming -->
 <!-- translation-source-sha256: 91f772294d3153eda1852c479296e5d88259cadd4a779ade09b249f546cda4f2 ## Collections -->
 <!-- translation-source-sha256: f48d1e262baadf4e58cd76b542e243659f052e731b0b0c9089ff9ec9f5f92d51 ## Opaque Fields -->
-<!-- translation-source-sha256: e6cf7748d3b4fef9be440d3134bdceaa76515ce820c3134fcb6f429077531d91 ## Request Bodies -->
+<!-- translation-source-sha256: e369fbb4f846942494dc2441683cc559e30342a3b9af7af722b074681e88c079 ## Request Bodies -->
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
-<!-- translation-source-sha256: 71d71dddd73c3c2baf87b9ae640882ebfaefd2194e69d15a2007b7915d4d3968 ### Common HTTP Statuses and Error Codes -->
+<!-- translation-source-sha256: b4be1c364c1875528438f18781fcea469dd9c83b8b6ed38bf6d72ee8bfb26f80 ### Common HTTP Statuses and Error Codes -->
 <!-- translation-source-sha256: bdd75ee5112cec32ed080569cff9a49c8a785efea72efb8951bb812243add9a4 ## Checks -->
 <!-- translation-localized-code-block: bae0e4c7d262a34ee3ef790d5e20acb056000102304e33d31fffd72989b4b11c 575be17f25555cdcb9a913a995f63b3814eab0f2391908631ca49f5fa2d37787 Translate password input prompt -->

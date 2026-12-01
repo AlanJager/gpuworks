@@ -134,6 +134,9 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
   只报按键名排序后的第一个。
 - **类型不对的字段**同样带上路径：回 400 `REQUEST_FIELD_TYPE`，`params.field` 是路径，`params.expected` 是该处应有的 JSON 类型
   （`string`、`number`、`boolean`、`array`、`object`）；要整数的地方给了小数时为 `integer`。
+- **同一个键写两次**同样拒收，不取后一个值：回 400 `REQUEST_FIELD_DUPLICATE`，`params.field` 是第二次出现的路径，
+  任意层级都查。接口声明的字段按解码时的大小写不敏感规则比较（`tp` 与 `TP` 是同一个字段）；map 的键（如
+  `container_overrides.env` 的变量名）与开放字段里的键按原样比较。agent 发来的请求体（见下）不查。
 - 有具名类型的子对象逐层按同样的规则读，例如部署的 `placement`：`placement.nnodes` 报 `REQUEST_FIELD_UNKNOWN`，
   `placement.pd.roles.decode.replicas` 同样带完整路径。
 - 类型为 `any`、`map[string]any` 或 `json.RawMessage` 的字段是开放的（如部署的 `quick_params`、`container_overrides`），
@@ -191,7 +194,7 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
 | HTTP 状态 | 常见 `code` | 含义与处理 |
 |---|---|---|
 | `400` | `FIELD_INVALID` | 请求字段或 JSON 请求体不符合要求，检查 `params.field` 和 `error` |
-| `400` | `REQUEST_FIELD_UNKNOWN` / `REQUEST_FIELD_TYPE` | 请求体里有接口不接受的字段，或字段的 JSON 类型不对，见[请求体](#请求体)；`params.field` 是字段路径 |
+| `400` | `REQUEST_FIELD_UNKNOWN` / `REQUEST_FIELD_TYPE` / `REQUEST_FIELD_DUPLICATE` | 请求体里有接口不接受的字段、字段的 JSON 类型不对，或同一个键写了两次，见[请求体](#请求体)；`params.field` 是字段路径 |
 | `400` | `LIST_PAGE_INVALID` / `LIST_FILTER_INVALID` | 分页参数、筛选值或排序字段不合法，按接口支持的范围修改 |
 | `401` | `INVALID_CREDENTIALS` | 登录的用户名或密码错误，核对凭据 |
 | `401` | `AUTHENTICATION_REQUIRED` | 管理凭据缺失、无效或已过期，重新登录或更换有效平台令牌 |

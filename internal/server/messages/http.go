@@ -125,6 +125,10 @@ func WriteHTTPError(w http.ResponseWriter, status int, err error) {
 // (string, number, integer, boolean, array or object; integer where a
 // whole number is taken and the body has a fraction).
 //
+// ErrorRequestFieldDuplicate is a key stated twice in one object (a request
+// field matched case-insensitively, as decoding matches it; a map key
+// exactly): params.field is the path of the second statement.
+//
 // ErrorRequestFieldMisplaced is a key that belongs elsewhere in the body:
 // params.field is where the request has it and params.use the field that
 // states it (quick_params.tensor_parallel_size → placement.tp).
@@ -132,4 +136,5 @@ const (
 	ErrorRequestFieldUnknown   = "REQUEST_FIELD_UNKNOWN"
 	ErrorRequestFieldType      = "REQUEST_FIELD_TYPE"
 	ErrorRequestFieldMisplaced = "REQUEST_FIELD_MISPLACED"
+	ErrorRequestFieldDuplicate = "REQUEST_FIELD_DUPLICATE"
 )

@@ -380,6 +380,7 @@ const (
 	ErrorRequestFieldUnknown          = messages.ErrorRequestFieldUnknown
 	ErrorRequestFieldType             = messages.ErrorRequestFieldType
 	ErrorRequestFieldMisplaced        = messages.ErrorRequestFieldMisplaced
+	ErrorRequestFieldDuplicate        = messages.ErrorRequestFieldDuplicate
 	ErrorEngineInvalid                = messages.ErrorEngineInvalid
 	ErrorExtraArgsInvalid             = messages.ErrorExtraArgsInvalid
 	// ErrorExtraArgsJSONInvalid answers a JSON-valued engine flag typed into
