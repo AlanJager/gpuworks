@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
@@ -106,10 +107,11 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 				}
 			}
 			if ready && !fresh {
-				// An adopted sleepable engine is running only at a known
-				// level: reporting one the agent has not learned would let
-				// the next order wake it the wrong way.
-				if target, result, learned := e.learnAdoptedSleepLevel(ctx, spec); !learned {
+				// A sleepable engine this probe did not start (adopted, or
+				// brought back by readiness recovery) is running only at a
+				// known level: reporting one the agent has not learned would
+				// let the next order wake it the wrong way.
+				if target, result, learned := e.learnSleepLevelNotStartedHere(ctx, spec); !learned {
 					ready, lastTarget, lastResult = false, target, result
 				}
 			}
@@ -159,32 +161,62 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 	return false
 }
 
-// adoptedEngineAnswers says whether the engine of an adopted container
-// answers healthy now, with one retry. One that does has served; one that
-// does not is still loading (its API server is not up yet).
-func (e *Engine) adoptedEngineAnswers(ctx context.Context, spec proto.InstanceDesiredState) bool {
-	resp, err := probeEngineHealth(ctx, spec, &http.Client{Timeout: engineHealthTimeout}, engineHealthRetryInterval, engineHealthRetryInterval)
+// adoptedEngineLoading says whether the engine of an adopted container is
+// still loading: nothing answers on its API port yet. It is asked once,
+// retried when no attempt reached the engine. Any answer (503 included) or
+// a timeout means its API server is up, so it may be serving and must not be
+// put through the cold sleep/wake prewarm.
+func (e *Engine) adoptedEngineLoading(ctx context.Context, spec proto.InstanceDesiredState) bool {
+	req, err := engineHealthRequest(ctx, spec)
 	if err != nil {
 		return false
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	resp.Body.Close()
-	return true
+	client := &http.Client{Timeout: engineHealthTimeout}
+	for attempt := 1; ; attempt++ {
+		resp, err := client.Do(req.Clone(ctx))
+		if err == nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			return false
+		}
+		if ctx.Err() != nil || !apiServerAbsent(err) {
+			return false
+		}
+		if attempt == 2 {
+			return true
+		}
+		timer := time.NewTimer(engineHealthRetryInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+	}
 }
 
-// learnAdoptedSleepLevel learns the sleep level of a sleepable engine that
-// answers healthy and was not started by this attempt. Nothing is asked when
-// the level is known (a level this agent applied is exact; the probe is only
-// a boolean) or when the prewarm in reportHealthy is about to set it. On a
+// apiServerAbsent says a health request found no API server: the port is
+// not bound, or a proxy in front of it (a published container port)
+// accepted the connection and closed it without an answer.
+func apiServerAbsent(err error) bool {
+	return healthTransportResult(err) == healthResultRefused ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
+}
+
+// learnSleepLevelNotStartedHere learns the sleep level of a sleepable engine
+// that answers healthy and that this startup probe did not start: an adopted
+// container, or one readiness recovery brings back. Nothing is asked when the
+// level is known (a level this agent applied is exact; the probe is only a
+// boolean) or when the prewarm in reportHealthy is about to set it. On a
 // failed probe it returns what the startup probe shows as its last answer.
-func (e *Engine) learnAdoptedSleepLevel(ctx context.Context, spec proto.InstanceDesiredState) (target, result string, learned bool) {
+func (e *Engine) learnSleepLevelNotStartedHere(ctx context.Context, spec proto.InstanceDesiredState) (target, result string, learned bool) {
 	if !spec.Sleepable {
 		return "", "", true
 	}
 	e.mu.Lock()
 	process := e.processOfLocked(spec.UUID)
 	e.mu.Unlock()
-	if process.sleepKnown || spec.DesiredSleep == 0 && !process.prewarmed {
+	if process.sleepKnown || (spec.DesiredSleep == 0 && !process.prewarmed) {
 		return "", "", true
 	}
 	err := e.adoptSleepLevel(ctx, spec)

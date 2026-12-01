@@ -15,7 +15,7 @@ type processFacts struct {
 	sleepLevel int
 	sleepKnown bool
 	// prewarmed: the cold sleep/wake prewarm is done, or not wanted (an
-	// adopted engine that answered healthy at adoption has already served;
+	// adopted engine whose API server was up at adoption may have served;
 	// one still loading is prewarmed when it turns healthy).
 	prewarmed bool
 	// l1HostHeld: the engine completed an L1 sleep since its container

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,15 +24,30 @@ type adoptEngine struct {
 	asleep        bool
 	sleepFailures int
 	sleepBroken   bool
-	calls         []string
+	// healthStalls /health requests are held until the client gives up (an
+	// event loop busy with a long batch); healthBusy more answer 503.
+	healthStalls int
+	healthBusy   int
+	calls        []string
 }
 
 func (a *adoptEngine) serve(t *testing.T) int {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
-		defer a.mu.Unlock()
 		a.calls = append(a.calls, r.Method+" "+r.URL.RequestURI())
+		if r.URL.Path == "/health" && !a.loading && a.healthStalls > 0 {
+			a.healthStalls--
+			a.mu.Unlock()
+			<-r.Context().Done()
+			return
+		}
+		defer a.mu.Unlock()
+		if r.URL.Path == "/health" && !a.loading && a.healthBusy > 0 {
+			a.healthBusy--
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if a.loading {
 			conn, _, err := w.(http.Hijacker).Hijack()
 			if err == nil {
@@ -219,6 +235,36 @@ func TestAdoptedHealthySleepableEngineKeepsItsState(t *testing.T) {
 		}
 		noReport(t, log, proto.InstOptimizing, proto.InstFailed)
 	})
+	// Only an API server that is not there yet means loading. An engine
+	// that is slow to answer or answers 503 at adoption is up and may be
+	// serving, so a cold sleep/wake would cut its requests in flight.
+	for _, tc := range []struct {
+		name string
+		set  func(*adoptEngine)
+	}{
+		{"health times out once", func(a *adoptEngine) { a.healthStalls = 1 }},
+		{"health answers 503 twice", func(a *adoptEngine) { a.healthBusy = 2 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine := &adoptEngine{}
+			tc.set(engine)
+			spec := runningSpec("adopt-slow-"+strings.ReplaceAll(tc.name, " ", "-"), engine.serve(t))
+			spec.Sleepable = true
+			e, _, log := adoptRunning(t, spec)
+			log.waitFor(t, proto.InstRunning, 1)
+			waitWatched(t, e, spec.UUID)
+			if n := engine.called("POST /sleep") + engine.called("POST /wake_up"); n != 0 {
+				t.Fatalf("a serving engine slow to answer at adoption was prewarmed again: %v", engine.calls)
+			}
+			e.mu.Lock()
+			process := e.processOfLocked(spec.UUID)
+			e.mu.Unlock()
+			if !process.sleepKnown || process.sleepLevel != 0 || !process.prewarmed {
+				t.Fatalf("process facts after adoption = %+v", process)
+			}
+			noReport(t, log, proto.InstOptimizing, proto.InstFailed)
+		})
+	}
 	t.Run("known L2 kept on a re-adopt", func(t *testing.T) {
 		engine := &adoptEngine{asleep: true}
 		spec := runningSpec("adopt-known-l2", engine.serve(t))
@@ -292,4 +338,24 @@ func TestAdoptedHealthySleepableEngineSleepProbeFailure(t *testing.T) {
 			t.Fatal("the failed instance's container was not reclaimed")
 		}
 	})
+}
+
+// An API port nothing is bound to yet (vLLM before its server starts) is
+// refused: that, too, is an engine still loading.
+func TestAdoptedEngineOnARefusedPortIsLoading(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+	e, _ := newLivenessEngine(t, newLivenessDriver())
+	if !e.adoptedEngineLoading(context.Background(), runningSpec("refused", port)) {
+		t.Fatal("a refused API port was taken for an engine that has served")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if e.adoptedEngineLoading(ctx, runningSpec("refused", port)) {
+		t.Fatal("a cancelled adoption decided the engine is loading")
+	}
 }

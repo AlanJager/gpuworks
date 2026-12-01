@@ -349,16 +349,17 @@ func (e *Engine) startOrAdoptEpoch(ctx context.Context, spec proto.InstanceDesir
 	if st.Exists {
 		if st.Running {
 			// A running deterministic container is being adopted: after an
-			// agent restart, or on any full state sync. An engine that answers
-			// healthy has already served traffic, so repeating the cold
-			// sleep/wake prewarm would create an avoidable 503 window. One
-			// still loading has served nothing; it stays under the startup
+			// agent restart, or on any full state sync. An engine whose API
+			// server is up may have served traffic, even when it is slow to
+			// answer or answers 503, so repeating the cold sleep/wake prewarm
+			// would cut its requests in flight. One still loading has no API
+			// server yet and has served nothing; it stays under the startup
 			// probe below, which prewarms it and learns its sleep level once
 			// it turns healthy, as for a fresh start.
 			e.mu.Lock()
 			prewarmed := e.processOfLocked(spec.UUID).prewarmed
 			e.mu.Unlock()
-			if !prewarmed && (!spec.Sleepable || spec.Headless || e.adoptedEngineAnswers(ctx, spec)) {
+			if !prewarmed && (!spec.Sleepable || spec.Headless || !e.adoptedEngineLoading(ctx, spec)) {
 				e.mu.Lock()
 				e.processLocked(spec.UUID).prewarmed = true
 				e.mu.Unlock()
