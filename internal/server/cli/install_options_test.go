@@ -48,3 +48,34 @@ func TestUpgradeTakesAllowEditionChange(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+type nopStoppedStep struct{}
+
+func (nopStoppedStep) Check(context.Context, selfinstall.Runner, selfinstall.Layout, selfinstall.ServiceAccount) (bool, error) {
+	return false, nil
+}
+func (nopStoppedStep) Apply(context.Context, selfinstall.Runner, selfinstall.Layout, selfinstall.ServiceAccount) error {
+	return nil
+}
+
+func TestRunPanicsOnANilServiceStoppedStep(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(r.(string), "service-stopped step 2 is nil") {
+			t.Fatalf("recover = %v", r)
+		}
+	}()
+	Run(discardLog(), nil, &bytes.Buffer{}, Options{ServiceStoppedSteps: []selfinstall.ServiceStoppedStep{nopStoppedStep{}, nil}})
+}
+
+// The build's stopped-service steps reach the installer install runs, in
+// order; the zero Options have none.
+func TestInstallerCarriesTheBuildsServiceStoppedSteps(t *testing.T) {
+	if got := (Options{}).installer(testLayout(t), &bytes.Buffer{}, selfinstall.NewIO()).ServiceStoppedSteps(); len(got) != 0 {
+		t.Fatalf("community steps = %v", got)
+	}
+	first, second := nopStoppedStep{}, &nopStoppedStep{}
+	got := Options{ServiceStoppedSteps: []selfinstall.ServiceStoppedStep{first, second}}.installer(testLayout(t), &bytes.Buffer{}, selfinstall.NewIO()).ServiceStoppedSteps()
+	if len(got) != 2 || got[0] != selfinstall.ServiceStoppedStep(first) || got[1] != selfinstall.ServiceStoppedStep(second) {
+		t.Fatalf("steps = %v", got)
+	}
+}
