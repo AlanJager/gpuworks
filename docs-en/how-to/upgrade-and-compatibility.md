@@ -133,11 +133,12 @@ With a **new server + old agent**, each feature uses the following conditions. I
 
 - **Web terminal**: The agent must declare host terminal capability; container terminals also require container terminal capability for the relevant runtime. Without the corresponding capability, the terminal cannot open and prompts that it is unsupported or that you must upgrade the agent.
 - **Pull images and load images from URLs**: The agent must support the corresponding operation. Otherwise, pulling or loading fails with a prompt to upgrade the agent.
+- **Register existing node model directories, preview local models, and import models from shared storage**: The agent must support `model.inspect_dir`. Otherwise, the request returns `AGENT_UPGRADE_REQUIRED`; upgrade the relevant node's agent first. Both ordinary and forced registration require this capability. Automatic shared-storage scanning remains available, but importing its results requires the agent upgrade.
 - **Download models from HTTP directories**: A parseable release version must be at least `1.0.0`. Older versions are rejected with `MODEL_SOURCE_REQUIRES_NEWER_AGENT`. Unparseable versions such as `dev` or bare commits are not rejected by this threshold; the actual download result still determines success.
 - **Tokenizer file probing for evaluations**: If the agent does not support file checks, the recorded path is still tried. If loading fails, a tokenizer warning appears, and workloads that permit estimation continue in estimation mode.
 - **dGPU**: The agent must report the required safety capabilities or partition probe results in the current format. Without the required report, dGPU is shown as unavailable with a prompt to upgrade the agent. Even after reporting, it must still pass the corresponding backend capability checks.
 
-With an **old server + new agent**, new features may not be available. Avoid keeping this combination long term; upgrade the server first.
+With an **old server + new agent**, new features may not be available. Avoid keeping this combination long term; upgrade the server first. New agents have removed `model.register_path`, so a server that still calls that RPC cannot register node model directories or import shared-storage models. During a rolling control-plane upgrade, finish upgrading all control-plane members before upgrading agents; pause these registration and import operations while versions are mixed.
 
 The node list shows **Agent version** by default. Users with a saved layout can enable it in column settings. An offline Agent shows its stored version with a **Last known version** badge. If it has never reported a version, it shows only a **Not reported** badge. Reconnecting updates the classification.
 
@@ -196,7 +197,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 <!-- translation-source-sha256: 0edcca9f1f69dc90201e8fe0fd9766b1cfe3ebfabd1411daac65883c83463959 ### Nodes of a Slurm Cluster -->
 <!-- translation-source-sha256: 055276d2e625869088ff0f0825c15cbdbb8030295aabe009de531bd40f76917e ### Rerun the Installation Script on the Node -->
 <!-- translation-source-sha256: b5ab0107e2535151e567e4efbd1b31c757bffd26351231b62c5b96cf27896339 ## Verify the Results -->
-<!-- translation-source-sha256: a4aaf97e7e76648751a2b5dc730a0381a61e4fb22d618e74d9dd2e3d64bc7478 ## What Happens When Versions Differ -->
+<!-- translation-source-sha256: 53aa679c8b88f450a387dd5ce6bc5e83e2e45a3289e625611c108abbb060f3d9 ## What Happens When Versions Differ -->
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
 <!-- translation-source-sha256: f81dbe6f6c9b81da1b57d49252215267465be1d163365ceab15564c303d63e66 ### Rollback -->
 <!-- translation-localized-code-block: 3922c94b253dd971ff8ee6ae0ddcc7cfd4f7c28127fe2cdc7a322efe51808c1c 4afd6537a965876c65d49343fb5e1f684063bc8ac4f4c50eda0eac4ed077140b Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
