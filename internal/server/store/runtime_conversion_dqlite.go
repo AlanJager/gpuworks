@@ -91,16 +91,24 @@ func (e *RuntimeConversionConflictError) Error() string {
 
 // RuntimeConversionError is a conversion that failed after it started.
 // OperationDir, when set, holds the recovery notes.
+// Migrated says the source was migrated in place to the current schema
+// before the import failed, so it is no longer the file it was: going back
+// means restoring the database too, not only the binary.
 type RuntimeConversionError struct {
 	Database, OperationDir string
+	Migrated               bool
 	Err                    error
 }
 
 func (e *RuntimeConversionError) Error() string {
-	if e.OperationDir == "" {
-		return fmt.Sprintf("convert %s: %v", e.Database, e.Err)
+	msg := fmt.Sprintf("convert %s: %v", e.Database, e.Err)
+	if e.OperationDir != "" {
+		msg += fmt.Sprintf(" (operation directory %s)", e.OperationDir)
 	}
-	return fmt.Sprintf("convert %s: %v (operation directory %s)", e.Database, e.Err, e.OperationDir)
+	if e.Migrated {
+		msg += "; the database was migrated to this release's schema first, so restore it from the snapshot with the binary"
+	}
+	return msg
 }
 
 func (e *RuntimeConversionError) Unwrap() error { return e.Err }
@@ -223,7 +231,7 @@ func ConvertRuntimeSQLite(ctx context.Context, dataDir string) (RuntimeConversio
 	}
 	operation, err := ImportRuntimeSQLite(ctx, dataDir, dbPath)
 	if err != nil {
-		return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, OperationDir: operation, Err: err}
+		return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, OperationDir: operation, Migrated: missing > 0, Err: err}
 	}
 	return RuntimeConversion{Outcome: RuntimeConversionConverted, OperationDir: operation}, nil
 }

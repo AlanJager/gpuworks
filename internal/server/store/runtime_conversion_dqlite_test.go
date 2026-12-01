@@ -146,7 +146,7 @@ func TestConvertRuntimeSQLiteLeavesTheSourceWhenItFailsMidway(t *testing.T) {
 
 	_, err := ConvertRuntimeSQLite(ctx, dataDir)
 	var failed *RuntimeConversionError
-	if !errors.As(err, &failed) || failed.Database != dbPath || failed.OperationDir == "" {
+	if !errors.As(err, &failed) || failed.Database != dbPath || failed.OperationDir == "" || failed.Migrated {
 		t.Fatalf("err = %v, want a RuntimeConversionError naming the database and the operation", err)
 	}
 	if got := fileSum(t, dbPath); got != before {
@@ -346,5 +346,34 @@ func TestConvertRuntimeSQLiteMigratesAnOlderSchemaFirst(t *testing.T) {
 	}
 	if !native.db.Migrator().HasTable(&SignInTicket{}) {
 		t.Fatal("the converted database lacks the table migration 253 adds")
+	}
+}
+
+// An import that fails after the in-place migration says the source was
+// migrated, so going back restores the database as well as the binary.
+func TestConvertRuntimeSQLiteSaysTheSourceWasMigratedWhenItFails(t *testing.T) {
+	ctx := dqliteTestContext(t)
+	dataDir, _ := sqliteInstallation(t, "the-original-master-key")
+	dbPath := filepath.Join(dataDir, "gpuworks.db")
+	st, err := OpenRuntime(ctx, dbPath, bus.New(), RuntimeBackend{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.Migrator().DropTable(&SignInTicket{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.Exec("DELETE FROM schema_migrations WHERE version = 253").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "master.key"), []byte("a-different-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = ConvertRuntimeSQLite(ctx, dataDir)
+	var failed *RuntimeConversionError
+	if !errors.As(err, &failed) || !failed.Migrated || !strings.Contains(err.Error(), "restore it from the snapshot with the binary") {
+		t.Fatalf("err = %v", err)
 	}
 }
