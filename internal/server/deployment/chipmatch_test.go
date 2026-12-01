@@ -1,10 +1,15 @@
 package deployment
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -40,6 +45,62 @@ func TestSelectInferenceSpecByNameDoesNotRequirePreviewHardware(t *testing.T) {
 	spec, selection, err := selectInferenceSpec(flatMatchModel(), "", "ada-fp8", chipmatch.GPU{}, "vllm", "balanced")
 	if err != nil || spec == nil || spec.Name != "ada-fp8" || !selection.Matched || selection.MatchedBy != "spec-name" {
 		t.Fatalf("spec=%+v selection=%+v err=%v", spec, selection, err)
+	}
+}
+
+func TestQwen3VL4BSGLangRTX3090Profile(t *testing.T) {
+	const modelID = "qwen/qwen3-vl-4b-instruct"
+	const dedicated = "bf16-sglang-nvidia-rtx-3090"
+	catalog, err := seed.Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := slices.IndexFunc(catalog.Models, func(m inferencecatalog.InferenceModel) bool { return m.ModelID == modelID })
+	if index < 0 {
+		t.Fatalf("built-in catalog is missing %s", modelID)
+	}
+	rows, err := inferencecatalog.ToFlatStoreModels(inferencecatalog.FlatCatalog{Models: catalog.Models[index : index+1]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := rows[0]
+
+	for _, name := range []string{"GeForce RTX 3090", "GA102 [GeForce RTX 3090]"} {
+		t.Run(name, func(t *testing.T) {
+			gpu := chipmatch.ReportedGPU(name, "nvidia", "", "8.6")
+			spec, _, err := selectInferenceSpec(model, "upstream", "", gpu, deploy.EngineSGLang, "balanced")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.Name != dedicated {
+				t.Fatalf("selected %s, want %s", spec.Name, dedicated)
+			}
+			var args []string
+			if err := json.Unmarshal([]byte(spec.Args), &args); err != nil {
+				t.Fatal(err)
+			}
+			config, err := deploy.Materialize(deploy.MaterializeInput{Engine: spec.Engine, TemplateArgs: args})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := config.Quick.GPUMemUtil; got != 0.80 {
+				t.Errorf("static memory fraction = %v, want 0.80", got)
+			}
+		})
+	}
+
+	for _, card := range []struct{ name, cc string }{
+		{"GeForce RTX 3090 Ti", "8.6"},
+		{"GeForce RTX 4090", "8.9"},
+		{"NVIDIA A100-SXM4-80GB", "8.0"},
+	} {
+		t.Run(card.name, func(t *testing.T) {
+			gpu := chipmatch.ReportedGPU(card.name, "nvidia", "", card.cc)
+			spec, match, err := selectInferenceSpec(model, "upstream", dedicated, gpu, deploy.EngineSGLang, "balanced")
+			if err == nil || match.Matched || spec != nil {
+				t.Errorf("%s accepted on %s", dedicated, card.name)
+			}
+		})
 	}
 }
 
