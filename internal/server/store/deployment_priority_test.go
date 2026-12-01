@@ -32,7 +32,7 @@ func TestTurnOffDeploymentPrioritySchedulingWritesOnlyRowsStoredOn(t *testing.T)
 	sub := st.Bus.Subscribe(8, "deployment")
 	defer sub.Close()
 	// One already off, one gone: only the row stored on changes.
-	changed, err := st.TurnOffDeploymentPriorityScheduling([]uint{ids[1], ids[2], 9999})
+	changed, err := st.TurnOffDeploymentPriorityScheduling(map[uint]string{ids[1]: "R1", ids[2]: "PRIORITY_SCHEDULING_TARGET_UNVERIFIED", 9999: "R3"})
 	if err != nil || changed != 1 {
 		t.Fatalf("changed = %d err=%v, want 1", changed, err)
 	}
@@ -44,6 +44,22 @@ func TestTurnOffDeploymentPrioritySchedulingWritesOnlyRowsStoredOn(t *testing.T)
 	case <-time.After(time.Second):
 		t.Fatal("no event after the commit")
 	}
+	// The row turned off says why on its timeline; the others carry nothing.
+	for i, id := range ids {
+		events, err := st.DeploymentEventsByCode(id, []string{EventDeploymentPrioritySchedulingOff}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i != 2 {
+			if len(events) != 0 {
+				t.Fatalf("deployment %d has %d priority events", i, len(events))
+			}
+			continue
+		}
+		if len(events) != 1 || events[0].Kind != EventKindLifecycle || events[0].Data != `{"reason":"PRIORITY_SCHEDULING_TARGET_UNVERIFIED"}` {
+			t.Fatalf("events = %+v, want one lifecycle event with the reason", events)
+		}
+	}
 	for i, want := range []bool{true, false, false, true} {
 		dep, err := st.GetDeployment(ids[i])
 		if err != nil || dep.PriorityScheduling != want {
@@ -51,7 +67,7 @@ func TestTurnOffDeploymentPrioritySchedulingWritesOnlyRowsStoredOn(t *testing.T)
 		}
 	}
 	// Idempotent: a second run changes nothing and publishes nothing.
-	if changed, err := st.TurnOffDeploymentPriorityScheduling([]uint{ids[2]}); err != nil || changed != 0 {
+	if changed, err := st.TurnOffDeploymentPriorityScheduling(map[uint]string{ids[2]: "PRIORITY_SCHEDULING_TARGET_UNVERIFIED"}); err != nil || changed != 0 {
 		t.Fatalf("rerun changed = %d err=%v", changed, err)
 	}
 	select {
@@ -61,5 +77,8 @@ func TestTurnOffDeploymentPrioritySchedulingWritesOnlyRowsStoredOn(t *testing.T)
 	}
 	if changed, err := st.TurnOffDeploymentPriorityScheduling(nil); err != nil || changed != 0 {
 		t.Fatalf("no ids: changed = %d err=%v", changed, err)
+	}
+	if events, _ := st.DeploymentEventsByCode(ids[2], []string{EventDeploymentPrioritySchedulingOff}, 10); len(events) != 1 {
+		t.Fatalf("a rerun wrote %d events, want the first one only", len(events))
 	}
 }

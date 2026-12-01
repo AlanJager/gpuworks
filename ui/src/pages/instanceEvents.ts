@@ -22,7 +22,8 @@ const knownInstanceEventCodes = new Set<string>(instanceEventCodes);
 /**
  * Deployment lifecycle timeline entries: the server's own PD handoff check on
  * a prefill instance (ADR 0028), an operator's restart of the deployment or
- * of one replica, an edit of its configuration, a change of its dGPU memory
+ * of one replica, an edit of its configuration, the server storing its
+ * priority scheduling off where the launch never ran with it, a change of its dGPU memory
  * limit, a template component the create downloads into a shared storage
  * (ADR 0062), a replica giving up
  * after its retry budget or being retried (ADR 0029) or rebuilt within it, and a rolling restart waiting on a replica that gave
@@ -40,6 +41,7 @@ export const lifecycleEventCodes = [
   "DEPLOYMENT_ROLLING_STALLED",
   "DEPLOYMENT_DGPU_QUOTA_CHANGED",
   "DEPLOYMENT_EDITED",
+  "DEPLOYMENT_PRIORITY_SCHEDULING_OFF",
   "DEPLOYMENT_COMPONENT_DOWNLOAD",
   "REPLICA_RESTARTED",
   "UNIT_RETRY_EXHAUSTED",

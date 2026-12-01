@@ -27,11 +27,18 @@ func applyStartupState(cfg Config, st *store.Store, catalogPackages *packages.St
 		return err
 	}
 	// The stored priority switch is the one the deployment runs with; rows an
-	// earlier create stored on where the launch leaves it out are turned off.
-	if off, err := deployment.TurnOffUnrunPriorityScheduling(st); err != nil {
+	// earlier create stored on where the launch leaves it out are turned off,
+	// each with a timeline event. A row that cannot be read is logged and
+	// left as stored: it does not keep the server from starting.
+	off, skipped, err := deployment.TurnOffUnrunPriorityScheduling(st)
+	if err != nil {
 		return err
-	} else if off > 0 {
+	}
+	if off > 0 {
 		log.Info("stored priority scheduling off where the launch leaves it out", "deployments", off)
+	}
+	for id, cause := range skipped {
+		log.Warn("priority scheduling of a deployment left as stored: it cannot be read", "deployment", id, "error", cause)
 	}
 	// Materialize the exact package embedded in this binary before updating the
 	// database projection. A later server version then keeps this directory as

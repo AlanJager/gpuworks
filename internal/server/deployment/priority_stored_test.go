@@ -2,9 +2,10 @@ package deployment
 
 import (
 	"errors"
-	"slices"
+	"maps"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -13,7 +14,7 @@ type priorityStoreFake struct {
 	deps                     []store.Deployment
 	reqs                     map[uint]nodelabel.Requirements
 	listErr, reqsErr, offErr error
-	turnedOff                []uint
+	turnedOff                map[uint]string
 }
 
 func (f *priorityStoreFake) DeploymentsWithPrioritySchedulingOn() ([]store.Deployment, error) {
@@ -24,12 +25,12 @@ func (f *priorityStoreFake) DeploymentRequirementsFor([]uint) (map[uint]nodelabe
 	return f.reqs, f.reqsErr
 }
 
-func (f *priorityStoreFake) TurnOffDeploymentPriorityScheduling(ids []uint) (int64, error) {
+func (f *priorityStoreFake) TurnOffDeploymentPriorityScheduling(reasons map[uint]string) (int64, error) {
 	if f.offErr != nil {
 		return 0, f.offErr
 	}
-	f.turnedOff = append(f.turnedOff, ids...)
-	return int64(len(ids)), nil
+	f.turnedOff = reasons
+	return int64(len(reasons)), nil
 }
 
 // Startup turns the switch off exactly where the launch leaves it out: an
@@ -49,11 +50,14 @@ func TestTurnOffUnrunPrioritySchedulingTurnsOffOnlyWhatTheLaunchLeavesOut(t *tes
 			2: {nodelabel.KeyVendor: {"ascend"}},
 		},
 	}
-	off, err := TurnOffUnrunPriorityScheduling(fake)
-	if err != nil {
-		t.Fatal(err)
+	off, skipped, err := TurnOffUnrunPriorityScheduling(fake)
+	if err != nil || len(skipped) != 0 {
+		t.Fatalf("err=%v skipped=%v", err, skipped)
 	}
-	if want := []uint{2, 3, 4}; off != 3 || !slices.Equal(fake.turnedOff, want) {
+	// Each row is turned off with the reason its launch leaves the switch
+	// out, which its timeline event carries.
+	want := map[uint]string{2: messages.ErrorPrioritySchedulingTargetUnverified, 3: messages.ErrorPrioritySchedulingPDUnsupported, 4: messages.ErrorPrioritySchedulingLaunchUnsupported}
+	if off != 3 || !maps.Equal(fake.turnedOff, want) {
 		t.Fatalf("turned off %d %v, want %v", off, fake.turnedOff, want)
 	}
 }
@@ -69,19 +73,31 @@ func TestTurnOffUnrunPrioritySchedulingStopsOnAnError(t *testing.T) {
 		{"write", &priorityStoreFake{deps: []store.Deployment{{ID: 1, Engine: "vllm", PriorityScheduling: true}}, reqs: map[uint]nodelabel.Requirements{1: {nodelabel.KeyVendor: {"ascend"}}}, offErr: want}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := TurnOffUnrunPriorityScheduling(tc.fake); !errors.Is(err, want) {
+			if _, _, err := TurnOffUnrunPriorityScheduling(tc.fake); !errors.Is(err, want) {
 				t.Fatalf("err = %v, want the injected one", err)
 			}
 		})
 	}
-	// A row whose launch cannot be read aborts with its id, rather than
-	// being guessed off or on.
-	broken := &priorityStoreFake{deps: []store.Deployment{{ID: 7, Engine: "vllm", PriorityScheduling: true, ExtraArgs: `--a "unterminated`}}}
-	if _, err := TurnOffUnrunPriorityScheduling(broken); err == nil || len(broken.turnedOff) != 0 {
-		t.Fatalf("unreadable launch: err=%v turned off %v", err, broken.turnedOff)
+	// A row whose launch cannot be read is left as stored and reported, not
+	// guessed off or on; the rows after it are still judged, and the server
+	// still starts.
+	broken := &priorityStoreFake{
+		deps: []store.Deployment{
+			{ID: 7, Engine: "vllm", PriorityScheduling: true, ExtraArgs: `--a "unterminated`},
+			{ID: 8, Engine: "vllm", PriorityScheduling: true, Placement: `{"pd":`},
+			{ID: 9, Engine: "vllm", PriorityScheduling: true},
+		},
+		reqs: map[uint]nodelabel.Requirements{9: {nodelabel.KeyVendor: {"ascend"}}},
+	}
+	off, skipped, err := TurnOffUnrunPriorityScheduling(broken)
+	if err != nil || off != 1 || !maps.Equal(broken.turnedOff, map[uint]string{9: messages.ErrorPrioritySchedulingTargetUnverified}) {
+		t.Fatalf("unreadable rows: off=%d turned off %v err=%v", off, broken.turnedOff, err)
+	}
+	if len(skipped) != 2 || skipped[7] == nil || skipped[8] == nil {
+		t.Fatalf("skipped = %v, want rows 7 and 8 with their errors", skipped)
 	}
 	// Nothing stored on: nothing is read or written.
-	if off, err := TurnOffUnrunPriorityScheduling(&priorityStoreFake{reqsErr: want}); err != nil || off != 0 {
+	if off, _, err := TurnOffUnrunPriorityScheduling(&priorityStoreFake{reqsErr: want}); err != nil || off != 0 {
 		t.Fatalf("empty: off=%d err=%v", off, err)
 	}
 }
