@@ -91,6 +91,18 @@ func (a *apiHandlers) downloadBenchmarkDetail(w http.ResponseWriter, r *http.Req
 	}
 	writeErr(w, 404, store.ErrNotFound)
 }
+
+// benchmarkDatasetImportLimit bounds the JSONL a dataset import reads.
+const benchmarkDatasetImportLimit = 5 << 20
+
+// benchmarkCreateBodyLimit bounds a benchmark create. The create carries the
+// dataset an import answered (the console sends it back whole), and that
+// answer is the samples re-encoded with their field names, larger than the
+// JSONL it came from (about 1.5 times for one-word samples);
+// TestBenchmarkCreateTakesTheDatasetAnImportAnswers pins that the largest
+// import fits.
+const benchmarkCreateBodyLimit = 3 * benchmarkDatasetImportLimit
+
 func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name            string          `json:"name"`
@@ -118,7 +130,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		// the gateway for; only a run whose requests go through it may name one.
 		PriorityClass string `json:"priority_class"`
 	}
-	if !decodeJSONBody(w, r, &req) {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: benchmarkCreateBodyLimit}) {
 		return
 	}
 	if !validateName(w, req.Name) {
@@ -524,7 +536,7 @@ func writeBenchmarkProbeError(w http.ResponseWriter, err error, normalizedURL st
 }
 
 func (a *apiHandlers) importBenchmarkDataset(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 5<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, benchmarkDatasetImportLimit)
 	samples, err := dataset.ImportJSONL(r.Body)
 	if err != nil {
 		writeErr(w, 400, err)
