@@ -1552,7 +1552,7 @@
     "recentMean": "近 {{count}} 次中 {{ok}} 次在阈值内回复，平均 {{time}}",
     "recentNone": "近 {{count}} 次都没有在阈值内回复",
     "every": "每分钟检查一次，阈值 {{seconds}} 秒",
-    "noReplicaHelp": "没有醒着在运行的副本，没有发送检查",
+    "noReplicaHelp": "现在没有醒着在运行的副本，暂停检查",
     "enable": "开启健康检查",
     "threshold": "阈值",
     "seconds": "秒",

@@ -67,12 +67,13 @@ func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duratio
 		return dto.MonitorDeployment{}, err
 	}
 
+	ready := monitor.ReadyReplicas(dep, instances)
 	return dto.MonitorDeployment{
 		AsOf:  timeMillis(snap.AsOf),
 		Stale: snap.Stale,
 		Deployment: dto.MonitorDeploymentSummary{
 			ID: dep.ID, Name: dep.Name, Engine: dep.Engine, Placement: deploymentPlacement(dep, instances, nodeNames),
-			Replicas: dto.MonitorReplicaCount{Ready: monitor.ReadyReplicas(dep, instances), Desired: dep.ReplicasDesired},
+			Replicas: dto.MonitorReplicaCount{Ready: ready, Desired: dep.ReplicasDesired},
 		},
 		Alignment:     alignment,
 		TTFTBreakdown: ttftBreakdownDTO(snap.Window),
@@ -81,7 +82,7 @@ func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duratio
 		LogInstances:  logInstances,
 		PD:            s.withPrefillStageP95(ctx, id, now, pdDTO(snap.Window.PD)),
 		Sources:       sourcesDTO(snap.Sources),
-		Health:        s.Health(id, dep.HealthCheck, dep.HealthCheckThresholdSec),
+		Health:        s.Health(id, dep.HealthCheck, dep.HealthCheckThresholdSec, &ready),
 	}, nil
 }
 

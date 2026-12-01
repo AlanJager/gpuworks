@@ -1597,7 +1597,7 @@ The `health` field in deployment details, deployment lists, and the monitoring s
 
 | Field | Meaning |
 |---|---|
-| `status` | `ok` (responded within the threshold), `timeout` (no response within the threshold), `failed` (returned an error, or the gateway could not connect to the replica), `off` (not enabled), `no_replica` (no replica available to check; no request sent), `pending` (enabled but not yet checked) |
+| `status` | `ok` (responded within the threshold), `timeout` (no response within the threshold), `failed` (returned an error, or the gateway could not connect to the replica), `off` (not enabled), `no_replica` (no replica available to check; no request sent. Also shown when the latest check succeeded but no replica is ready now; that check stays in `last`), `pending` (enabled but not yet checked) |
 | `threshold_sec` | Threshold |
 | `last` | Most recent check, `{at_ms, status, latency_ms, http_status?, instance_uuid?, message?}`: `instance_uuid` identifies the replica that responded; `message` is the beginning of the error response or the reason for no response. For timeouts, `latency_ms` is recorded as the threshold. `null` if no check exists |
 | `recent` | Up to 10 most recent checks, oldest first |
@@ -2643,7 +2643,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 8904b35f67e5b13cc1a29b2bafeb6871cd88e1c7b72122e119b43ce71671d46a ### 调度记录 -->
 <!-- translation-source-sha256: 027f2af8123b670d580d0b2e7dc3956d8894c04db69bf4964aa1c8aabae61aba ### Adjust Replicas for Regular Deployments -->
 <!-- translation-source-sha256: 0ab88acb7776f29be0246e8dafa8fd90cf566bbc63e906a8edb9d12d88f867ca ### Configuration Fields for Evaluation and Creation -->
-<!-- translation-source-sha256: 6ddc68a02f5cb22b8e620e368c46524ef8c9626138d69e78a25e2a7a68fab526 ### Health Checks -->
+<!-- translation-source-sha256: 99cec27f97b0cba35ae587c6f8f1d0e4db3140bf5d2c66f33b077d36ccae5d92 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 <!-- translation-source-sha256: b797cb49369be0831e78d66cd027a304ad1a72170b57da43526375a4a1d7c5ff ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->

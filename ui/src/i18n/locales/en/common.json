@@ -1552,7 +1552,7 @@
     "recentMean": "{{ok}} of the last {{count}} answered in time, {{time}} on average",
     "recentNone": "None of the last {{count}} answered in time",
     "every": "Checked every minute, threshold {{seconds}} s",
-    "noReplicaHelp": "No replica is running awake, so no check was sent",
+    "noReplicaHelp": "No replica is running awake now, so checks are paused",
     "enable": "Health check",
     "threshold": "Threshold",
     "seconds": "s",
