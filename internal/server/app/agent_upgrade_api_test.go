@@ -69,7 +69,7 @@ func TestAgentUpgradeAPIAdapterPreservesScopeAuditAndWire(t *testing.T) {
 		t.Fatalf("created=%+v err=%v", run, err)
 	}
 	loaded, err := adapter.Get(ctx, run.ID)
-	if err != nil || loaded.ID != run.ID || loaded.BlockedByItem == nil {
+	if err != nil || loaded.ID != run.ID || loaded.Slots.Limit != agentupgrade.DefaultSlots || loaded.Slots.InUse != 0 {
 		t.Fatalf("get=%+v err=%v", loaded, err)
 	}
 	page, err := adapter.List(ctx, 1, 1)

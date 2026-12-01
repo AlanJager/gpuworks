@@ -44,7 +44,7 @@ export default function AgentUpgradeButton({
       setChecked(next === "already_current" ? next : undefined);
       if (preview.blocked_by_item) {
         const blocker = preview.blocked_by_item;
-        setNotice(t(blocker.reason === "unconfirmed" ? "batchUpgrade.blocked" : "batchUpgrade.activeBlock", { name: blocker.name || blocker.node_uuid }));
+        setNotice(t("batchUpgrade.activeBlock", { name: blocker.name || blocker.node_uuid }));
       } else if (next !== "eligible" && next !== "already_current") {
         setNotice(t(`batchUpgrade.reason.${candidate?.reason || next}`, {
           defaultValue: candidate?.reason || t(`batchUpgrade.reason.${next}`, { defaultValue: t("batchUpgrade.eligibility.unavailable") }),

@@ -76,23 +76,17 @@ func (s *Service) planDrain(node *store.Node) (drainSet, error) {
 	return set, nil
 }
 
-// drain claims the attempt into the draining stage, prefers other replicas
-// over the node's instances and waits for what runs on them. It reports
-// whether the attempt may be dispatched; when it may not, the attempt has
-// already been moved to where it belongs (queued, cancelled) or was never
-// claimed.
+// drain waits, for an attempt already claimed into the draining stage whose
+// preferences are held (start), for what runs on the node. It reports whether
+// the attempt may be dispatched; when it may not, the attempt has already been
+// moved to where it belongs (cancelled) or is left in the stage for the next
+// pass to requeue.
 func (s *Service) drain(ctx context.Context, item *store.AgentUpgradeItem, set drainSet) (bool, error) {
-	claimed, err := s.st.ClaimAgentUpgradeDrain(item.ID, s.now(), s.heldSince())
-	if err != nil || !claimed {
-		return false, err
-	}
-	s.notify()
-	s.holds.take(item.ID, s.cfg.Gateway, set)
 	cut, err := s.waitDrain(ctx, item.ID, item.RunID, set)
 	if err != nil {
-		// A server that is stopping leaves the stage for startup recovery to
-		// requeue; the next pass of a runner that goes on does it instead
-		// (requeueAbandonedDrains).
+		// A Run that is ending leaves the stage for the next leader's
+		// recovery to requeue (beginLeadership); a pass of a Run that goes on
+		// does it instead (requeueAbandonedDrains).
 		s.holds.release(item.ID)
 		return false, err
 	}
@@ -130,6 +124,9 @@ func (s *Service) waitDrain(ctx context.Context, itemID, runID uint, set drainSe
 			}
 			inFlight += s.cfg.Gateway.InstancesInFlight(list)
 		}
+		if err := ctx.Err(); err != nil {
+			return inFlight, err
+		}
 		if inFlight == 0 || !s.now().Before(deadline) {
 			return inFlight, nil
 		}
@@ -145,10 +142,11 @@ func (s *Service) waitDrain(ctx context.Context, itemID, runID uint, set drainSe
 }
 
 // requeueAbandonedDrains returns an attempt found in the draining stage with no
-// drain held here to the queue. The drain runs inside one pass, so anything
-// still in that stage when the next pass starts dispatched nothing; leaving it
-// there would hold the platform's slot — and the batch's next node, a new batch
-// and a server upgrade — until the server restarted.
+// drain held here to the queue. An attempt's drain holds its preference from
+// its claim until it dispatches or gives up (holds.held), on the attempt's own
+// goroutine, so one in that stage with no hold dispatched nothing; leaving it
+// there would hold its slot — and the nodes it conflicts with, and a server
+// upgrade — until the next leader's recovery.
 func (s *Service) requeueAbandonedDrains(items []store.AgentUpgradeItem) error {
 	for index := range items {
 		i := &items[index]

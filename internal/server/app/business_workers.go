@@ -40,9 +40,9 @@ func (a *App) startBusinessWorkers(ctx context.Context) *businessWorkers {
 	goBG(func() { a.hub.RunNodeQueues(ctx) }) // persist reports queued off the read loops
 	// Background: the independent SSH path after ordinary reconnects exhaust.
 	goBG(func() { a.recovery.Run(ctx) })
-	// Background: reconcile deployments → instances.
+	// Background: reconcile deployments → instances, and dispatch Agent
+	// upgrades, both only on the scheduling leader.
 	goBG(func() { a.runController(ctx) })
-	goBG(func() { a.agentUpgrades.Run(ctx) })
 	// Background: verify each PD prefill instance's KV handoff once.
 	goBG(func() { runPDVerifier(ctx, a.store, a.proxy, a.obs.TSDB()) })
 	// Background: schedules, waiting wakes, residency.

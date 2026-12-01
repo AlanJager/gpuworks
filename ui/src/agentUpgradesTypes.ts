@@ -13,11 +13,26 @@ export interface AgentUpgradeCounts {
   active: number;
 }
 
+/** What refuses a new batch now: another batch's queue (reason "active_run"). */
 export interface AgentUpgradeBlocker {
   run_id: number;
   node_uuid: string;
   name?: string;
   reason: string;
+}
+
+/** The platform's upgrade slots: how many upgrades may hold one at once, and how many do. */
+export interface AgentUpgradeSlots {
+  limit: number;
+  in_use: number;
+}
+
+/** Why a queued node is not dispatched yet, as the server judged it; the node it waits for when the code names one. */
+export interface AgentUpgradeWait {
+  code: string;
+  run_id?: number;
+  node_uuid?: string;
+  name?: string;
 }
 
 export type AgentVersionChange = "upgrade" | "downgrade" | "different_build";
@@ -58,7 +73,7 @@ export interface AgentUpgradeRun {
   target_version: string;
   state: string;
   counts: AgentUpgradeCounts;
-  blocked_by_item?: AgentUpgradeBlocker | null;
+  slots?: AgentUpgradeSlots;
   requested_by?: string;
   created_at?: string;
   source_run_id?: number;
@@ -86,6 +101,7 @@ export interface AgentUpgradeItem {
   verified_by?: string;
   verification_code?: string;
   verification_note?: string;
+  wait?: AgentUpgradeWait;
 }
 
 export interface AgentUpgradePage<T> {
