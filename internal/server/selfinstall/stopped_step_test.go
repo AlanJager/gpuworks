@@ -651,3 +651,25 @@ func TestInstallRefusalWithoutARecordClaimsOnlyThisRun(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A record outlives a run whose service started but never became healthy;
+// once no step reports work any more, the next install drops it.
+func TestInstallDropsTheRecordWhenNoStepHasWork(t *testing.T) {
+	step := &fakeStoppedStep{pending: true}
+	h, req := existingWithStep(t, step)
+	h.healthErr = errors.New("connection refused")
+	if _, err := h.installer.Install(context.Background(), req); err == nil {
+		t.Fatal("install succeeded with an unhealthy service")
+	}
+	record := filepath.Join(h.layout.DataDir, pendingInstallName)
+	if _, err := os.Stat(record); err != nil {
+		t.Fatalf("no record after the unhealthy run: %v", err)
+	}
+	h.healthErr = nil
+	step.pending = false
+
+	h.mustInstall(req)
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Fatalf("the record outlived a run with no work: %v", err)
+	}
+}
