@@ -48,3 +48,93 @@ func TestCountRefusesWhatItCannotMeasure(t *testing.T) {
 		}
 	}
 }
+
+// Every spelling of a global unique key on a text column counts, and only a
+// key that has the tenant_id column is held with the tenant. A line-matching
+// count missed several names on one line, a tenant-named index without the
+// tenant, a text primary key, an embedded struct and a type in another file;
+// it also exempted any field called Hash. Here only the listed Type.Field
+// pairs are exempt.
+func TestUniqueKeysCountEveryGlobalTextKey(t *testing.T) {
+	for _, tc := range []struct {
+		typ, exempt string
+		want        int
+	}{
+		// A B C D E F G H
+		{"Spellings", "", 8},
+		// Both Misnamed (Name has the tenant; Both counts once)
+		{"Scoping", "", 2},
+		// Email Phone Left Right Login Hash Token Nickname (Counter is an id)
+		{"Shapes", "", 8},
+		{"Shapes", "Shapes.Token", 7},
+		// Slug Raw
+		{"Elsewhere", "", 2},
+		{"Spellings,Scoping,Shapes,Elsewhere", "Shapes.Token", 19},
+		// ByHandle ByAlias ByNull OldPrimary UniqueOne TypeUnique ByPointer
+		// Extra.Nick Pointed.Tag
+		{"More", "", 9},
+		// ID is the implicit primary key, and text
+		{"ImplicitID", "", 1},
+		// Code has the tenant through column:tenant_id; Other does not, the
+		// TenantID beside it is ignored by GORM
+		{"TenantColumn", "", 1},
+		// name, code, ref, slug, legacy_code and serial, each through one
+		// form of DDL: lower case, across lines, quotes escaped in a Go
+		// string, a table UNIQUE and a column UNIQUE in a rebuild's
+		// temporary table (legacy_code only the DDL has, typed by its SQL
+		// type), and a table-level primary key; not the index with
+		// tenant_id, the integer keys, or other tables
+		{"Ledger", "", 6},
+		// Migration and Unknown; Gone and GoneAll are not columns
+		{"Ignore", "", 2},
+		// Code is the primary key through type:
+		{"TypePrimary", "", 1},
+		// owner_handle and buyer_handle: prefixed, and embedded twice
+		{"Prefixed", "", 2},
+		// both indexes merge with the tenant
+		{"Merged", "", 0},
+		// nick (tag and DDL, once), mail, phone; not role_id
+		{"Units", "", 3},
+		// concatenated and schema-qualified DDL
+		{"Joined", "", 2},
+		// Email through the unique index its unnamed index merges with
+		{"UnnamedMerge", "", 1},
+		// Nick's unnamed unique index merges with the tenant's index
+		{"UnnamedTenant", "", 0},
+		// a TableName that returns a + of a constant and a literal
+		{"Gadget", "", 1},
+		// another type's unreadable TableName does not stop this one
+		{"Spellings", "", 8},
+	} {
+		got, err := countWith("testdata/accounts", tc.typ, "uniquekeys", splitSet(tc.exempt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("uniquekeys(%s, exempt %q) = %d, want %d", tc.typ, tc.exempt, got, tc.want)
+		}
+	}
+	// What it cannot read it refuses: a missing type, a type that is not a
+	// struct, an embedded struct of another package, a unique key on a
+	// column it cannot classify, and an exemption that names no column.
+	for _, tc := range []struct{ typ, exempt string }{
+		{"Missing", ""},
+		{"notAStruct", ""},
+		{"Spellings,Missing", ""},
+		{"Foreign", ""},
+		{"Opaque", ""},
+		{"Shapes", "Shapes.Tokn"},
+		// an exemption for a column that no unique key holds is stale
+		{"Spellings", "Spellings.NotUnique"},
+	} {
+		if _, err := countWith("testdata/accounts", tc.typ, "uniquekeys", splitSet(tc.exempt)); err == nil {
+			t.Errorf("uniquekeys(%s, exempt %q) succeeded", tc.typ, tc.exempt)
+		}
+	}
+	if _, err := count("testdata/badtable", "Account", "uniquekeys"); err == nil {
+		t.Error("uniquekeys succeeded with a TableName that is not a constant")
+	}
+	if _, err := count("testdata/accounts", "Widget", "uniquekeys"); err == nil {
+		t.Error("uniquekeys succeeded for a measured type whose TableName is not a constant")
+	}
+}

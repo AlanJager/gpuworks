@@ -16,6 +16,10 @@
 //	                  value type names the type or that sits in a function
 //	                  taking the type. A method of another type that does
 //	                  not take the type is not looked into
+//	-measure uniquekeys
+//	                  text columns some unique key holds without the tenant,
+//	                  over the comma-separated -type list, less the
+//	                  Type.Field pairs in -exempt (see uniquekeys.go)
 //
 // A field of a named struct type counts once: moving state into a type of
 // its own is how it leaves the composition root.
@@ -35,9 +39,10 @@ import (
 func main() {
 	dir := flag.String("dir", "", "package directory")
 	typ := flag.String("type", "", "struct type name")
-	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs")
+	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs | uniquekeys")
+	exempt := flag.String("exempt", "", "uniquekeys: comma-separated Type.Field pairs not counted")
 	flag.Parse()
-	n, err := count(*dir, *typ, *measure)
+	n, err := countWith(*dir, *typ, *measure, splitSet(*exempt))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "structcount:", err)
 		os.Exit(1)
@@ -46,11 +51,17 @@ func main() {
 }
 
 func count(dir, typ, measure string) (int, error) {
+	return countWith(dir, typ, measure, nil)
+}
+
+func countWith(dir, typ, measure string, exempt map[string]bool) (int, error) {
 	files, err := parsePackage(dir)
 	if err != nil {
 		return 0, err
 	}
 	switch measure {
+	case "uniquekeys":
+		return uniqueKeys(files, typ, exempt)
 	case "methods":
 		return countMethods(files, typ), nil
 	case "rpcs":
@@ -69,6 +80,16 @@ func count(dir, typ, measure string) (int, error) {
 		return 0, fmt.Errorf("%s is not a struct", typ)
 	}
 	return countFields(st, measure, types), nil
+}
+
+func splitSet(list string) map[string]bool {
+	out := map[string]bool{}
+	for _, item := range strings.Split(list, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out[item] = true
+		}
+	}
+	return out
 }
 
 func parsePackage(dir string) ([]*ast.File, error) {

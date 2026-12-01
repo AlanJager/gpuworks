@@ -291,6 +291,24 @@ measure() {
     grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' 2>/dev/null \
       | grep -v '_test\.go' | grep -v '^internal/server/store/' | grep -c . || true
     ;;
+  store_global_unique_account_keys)
+    # Text columns of the account entities that a unique key holds without
+    # the tenant, from their GORM tags and from raw DDL on their tables, read
+    # from the syntax tree (ADR 0094 decision 9.2). When it refuses input it
+    # cannot read, its reason goes to stderr and REFUSED fails the check.
+    # Intent: scripts/arch-constraints.md.
+    # stdout carries only the number; stderr (go's own download notes too)
+    # is shown only when the measurement refuses.
+    uk_err=$(mktemp)
+    if ! CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store \
+      -type User,UserIdentity,SignInTicket,APIKey,APIKeyDeployment,ManagementSession,PlatformToken \
+      -measure uniquekeys \
+      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash 2>"$uk_err"; then
+      sed 's/^/    /' "$uk_err" >&2
+      echo REFUSED
+    fi
+    rm -f "$uk_err"
+    ;;
   controller_struct_fields)
     # One per field line (a, b int is one), embedded fields included.
     controller_struct_count '^[[:blank:]][*A-Za-z_]'
@@ -640,6 +658,11 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
   if [ "$measured" = "NOTFOUND" ]; then
     echo "  FAIL: $key: the declaration it measures was not found; move the measurement with it" >&2
+    failures=$((failures + 1))
+    continue
+  fi
+  if [ "$measured" = "REFUSED" ]; then
+    echo "  FAIL: $key: the measurement refused input it cannot read (reason above); fix the code it names" >&2
     failures=$((failures + 1))
     continue
   fi
