@@ -321,19 +321,19 @@ func expandLifecycleEndpoint(template, endpoint string) string {
 }
 
 func speechOutputFilename(audioFiles map[string]string) string {
-	output := "speech.wav"
+	candidate := "speech.wav"
 	for i := 2; ; i++ {
 		var conflicts bool
 		for _, filename := range audioFiles {
-			if strings.EqualFold(output, filename) {
+			if strings.EqualFold(candidate, filename) {
 				conflicts = true
 				break
 			}
 		}
 		if !conflicts {
-			return output
+			return candidate
 		}
-		output = fmt.Sprintf("speech-%d.wav", i)
+		candidate = fmt.Sprintf("speech-%d.wav", i)
 	}
 }
 
