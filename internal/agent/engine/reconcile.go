@@ -348,20 +348,20 @@ func (e *Engine) startOrAdoptEpoch(ctx context.Context, spec proto.InstanceDesir
 	}
 	if st.Exists {
 		if st.Running {
-			// A running deterministic container is being adopted after an agent
-			// restart. It has already served traffic, so repeating the cold
-			// sleep/wake prewarm would create an avoidable 503 window.
+			// A running deterministic container is being adopted: after an
+			// agent restart, or on any full state sync. An engine that answers
+			// healthy has already served traffic, so repeating the cold
+			// sleep/wake prewarm would create an avoidable 503 window. One
+			// still loading has served nothing; it stays under the startup
+			// probe below, which prewarms it and learns its sleep level once
+			// it turns healthy, as for a fresh start.
 			e.mu.Lock()
-			e.processLocked(spec.UUID).prewarmed = true
+			prewarmed := e.processOfLocked(spec.UUID).prewarmed
 			e.mu.Unlock()
-			if spec.Sleepable {
-				// Keep an exact level already applied by this agent. The engine
-				// probe only reports a boolean, so overwriting a known L2 value
-				// with 1 would make the next wake use the unsafe one-step path.
-				if err := e.adoptSleepLevel(ctx, spec); err != nil {
-					e.reportState(spec, proto.InstOptimizing, name, "", "sleep state probe failed: "+err.Error())
-					return
-				}
+			if !prewarmed && (!spec.Sleepable || spec.Headless || e.adoptedEngineAnswers(ctx, spec)) {
+				e.mu.Lock()
+				e.processLocked(spec.UUID).prewarmed = true
+				e.mu.Unlock()
 			}
 			e.collectAndPublishRuntimeObservation(ctx, spec, name, "", epoch)
 			e.probeAndWatch(ctx, spec, name, epoch)

@@ -14,8 +14,9 @@ type processFacts struct {
 	// remember).
 	sleepLevel int
 	sleepKnown bool
-	// prewarmed: the cold sleep/wake prewarm is done, or not wanted (an engine
-	// adopted after an agent restart has already served).
+	// prewarmed: the cold sleep/wake prewarm is done, or not wanted (an
+	// adopted engine that answered healthy at adoption has already served;
+	// one still loading is prewarmed when it turns healthy).
 	prewarmed bool
 	// l1HostHeld: the engine completed an L1 sleep since its container
 	// started, so it keeps that pinned host memory (holdsL1HostBuffer).

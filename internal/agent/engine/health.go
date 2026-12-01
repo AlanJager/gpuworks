@@ -3,9 +3,11 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -103,6 +105,14 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 					loadResult = requestStrataLoad(ctx, client, spec.APIPort)
 				}
 			}
+			if ready && !fresh {
+				// An adopted sleepable engine is running only at a known
+				// level: reporting one the agent has not learned would let
+				// the next order wake it the wrong way.
+				if target, result, learned := e.learnAdoptedSleepLevel(ctx, spec); !learned {
+					ready, lastTarget, lastResult = false, target, result
+				}
+			}
 			if ready {
 				return e.reportHealthy(ctx, client, spec, id, fresh, readLogs, healthStarted)
 			}
@@ -147,6 +157,46 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 	}
 	e.failHealthTimeout(ctx, spec, id, fresh, healthStarted, lastObservedAt, lastTarget, lastResult, stall)
 	return false
+}
+
+// adoptedEngineAnswers says whether the engine of an adopted container
+// answers healthy now, with one retry. One that does has served; one that
+// does not is still loading (its API server is not up yet).
+func (e *Engine) adoptedEngineAnswers(ctx context.Context, spec proto.InstanceDesiredState) bool {
+	resp, err := probeEngineHealth(ctx, spec, &http.Client{Timeout: engineHealthTimeout}, engineHealthRetryInterval, engineHealthRetryInterval)
+	if err != nil {
+		return false
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	resp.Body.Close()
+	return true
+}
+
+// learnAdoptedSleepLevel learns the sleep level of a sleepable engine that
+// answers healthy and was not started by this attempt. Nothing is asked when
+// the level is known (a level this agent applied is exact; the probe is only
+// a boolean) or when the prewarm in reportHealthy is about to set it. On a
+// failed probe it returns what the startup probe shows as its last answer.
+func (e *Engine) learnAdoptedSleepLevel(ctx context.Context, spec proto.InstanceDesiredState) (target, result string, learned bool) {
+	if !spec.Sleepable {
+		return "", "", true
+	}
+	e.mu.Lock()
+	process := e.processOfLocked(spec.UUID)
+	e.mu.Unlock()
+	if process.sleepKnown || spec.DesiredSleep == 0 && !process.prewarmed {
+		return "", "", true
+	}
+	err := e.adoptSleepLevel(ctx, spec)
+	if err == nil {
+		return "", "", true
+	}
+	result = "sleep state probe failed: " + err.Error()
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		result = "sleep state probe " + healthTransportResult(err)
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d/is_sleeping", spec.APIPort), result, false
 }
 
 // strataChildReady reads a strata supervisor's healthy answer: its engine
