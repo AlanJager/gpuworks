@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -250,21 +251,38 @@ func (i *Installer) refreshRecordData(ctx context.Context) {
 	}
 }
 
-// dataFingerprint names the main database files as they are: size and
-// modification time of gpuworks.db and its -wal and -shm, and whether the
-// replicated database exists.
+// dataFingerprint is the content of the main database: the sha256 of
+// gpuworks.db and of its -wal (a missing -wal counts as an empty one), and
+// whether the replicated database exists. -shm is left out: it is SQLite's
+// shared-memory index, which a read-only open rewrites, not data; and
+// metadata such as mtime is left out because a read-only open touches it.
+// install reads the whole database for its snapshot anyway, so hashing it
+// costs about the same again.
 func (i *Installer) dataFingerprint() string {
 	var b strings.Builder
-	for _, name := range []string{"gpuworks.db", "gpuworks.db-wal", "gpuworks.db-shm", "gpuworks.db.dqlite"} {
-		info, err := os.Lstat(filepath.Join(i.layout.DataDir, name))
-		if err != nil {
-			fmt.Fprintf(&b, "%s:-;", name)
-			continue
+	for _, name := range []string{"gpuworks.db", "gpuworks.db-wal"} {
+		sum, err := fileSum(filepath.Join(i.layout.DataDir, name))
+		switch {
+		case err == nil:
+		case errors.Is(err, os.ErrNotExist) && name == "gpuworks.db-wal":
+			sum = emptySHA256
+		case errors.Is(err, os.ErrNotExist):
+			sum = "-"
+		default:
+			sum = "unreadable"
 		}
-		fmt.Fprintf(&b, "%s:%d:%d;", name, info.Size(), info.ModTime().UnixNano())
+		fmt.Fprintf(&b, "%s:%s;", name, sum)
+	}
+	if info, err := os.Lstat(filepath.Join(i.layout.DataDir, "gpuworks.db.dqlite")); err == nil && info.IsDir() {
+		b.WriteString("gpuworks.db.dqlite:dir;")
+	} else {
+		b.WriteString("gpuworks.db.dqlite:-;")
 	}
 	return b.String()
 }
+
+// emptySHA256 is the sha256 of no bytes.
+const emptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 // selfSum is the sha256 of the binary running this install.
 func (i *Installer) selfSum() (string, error) {

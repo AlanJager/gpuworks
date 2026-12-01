@@ -57,7 +57,7 @@ A single-member replicated database used to exist only on cluster members instal
       - `snapshot`: the snapshot that install took before it changed anything;
       - `replaced_sha256`: the sha256 of the binary inside that snapshot (the one being replaced);
       - `installed_sha256`: the sha256 of the binary that install put in place;
-      - `data`: a fingerprint of the database files, that is the size and modification time of `gpuworks.db` and its `-wal` and `-shm`, and whether the replicated database exists. It is refreshed to what a failure after the stop left.
+      - `data`: a fingerprint of the database content, that is the sha256 of `gpuworks.db` and of its `-wal` (a missing `-wal` counts as an empty one), and whether the replicated database exists. It is refreshed to what a failure after the stop left. `-shm` and modification times are left out: a step's `Check` that opens the database read-only rewrites `-shm` and, after a clean close, creates an empty `-wal`, and neither is a change of data. `install` reads the whole database for its snapshot anyway, so the hash costs about the same (around 150 MiB/s on a loaded build machine).
 
       After the stop, `install` follows this table. "The one the recorded install put in place, database unchanged" means the installed binary's sha256 equals `installed_sha256` and the database fingerprint equals `data`.
 
@@ -74,7 +74,7 @@ A single-member replicated database used to exist only on cluster members instal
 
       The record is removed after any of these events, because no install is pending any more:
       - `install` completes (the service started and passed its health check);
-      - an `install` finds no step reporting work;
+      - an `install` finds no step reporting work and completes with a healthy service (when an `Apply` succeeded but the service did not start, the recorded snapshot is still the way back);
       - a command-line `upgrade` succeeds;
       - a console upgrade is confirmed.
 
@@ -174,7 +174,7 @@ Implemented: `ServiceStoppedStep`, `cli.Options.ServiceStoppedSteps`, the points
 
 <!-- translation-source-sha256: 6e5d63080e3ef6f3b489a2b6ddbeb37d8877a0484159e357817b564d4ae9663c # ADR 0089: A Separately Built Server Can Add Install Steps That Run With the Service Stopped; a Build With the Cluster Runtime Uses One to Convert a SQLite Main Database to a Single-Member Replicated Database -->
 <!-- translation-source-sha256: 2aa6fa56bd0e9b0c7b9a88fff813838be32334521e96f05ff064697b8c6e5761 ## Background -->
-<!-- translation-source-sha256: 3d0b81b6493f7f9b0bd8431971b96544740a235945c3f0d90e856623adca4c88 ## Decision -->
+<!-- translation-source-sha256: 4fb9838f94c863075d0a8429b04787968f9b8299b335ea54e55b145f4da41a74 ## Decision -->
 <!-- translation-source-sha256: 4541b6e4d966f7922ef47681a2549af118ae35bcc4ddcd8030971acc26945951 ## Extension level -->
 <!-- translation-source-sha256: 56f80d2b4813c5297353e9a46f1f12367e22708c9392b22fa4e02bbdd4d97c74 ## Trade-offs -->
 <!-- translation-source-sha256: 2441bfce42ccb48d0159a76d4c33463fa8462d5af167c8108f156649b960933f ## Consequences -->
