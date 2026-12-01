@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -17,10 +16,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
-
-func readAll(r *http.Request) ([]byte, error) {
-	return io.ReadAll(io.LimitReader(r.Body, 1<<20))
-}
 
 // providerKindsDTO lists the kinds an account can be added for, and the
 // platform types to offer them under, in order, each naming its kinds.
@@ -444,11 +439,13 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "security is set through PATCH /api/v1/security/settings", map[string]any{"setting": key, "route": "/api/v1/security/settings"})
 		return
 	}
-	body, err := readAll(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	// A setting's value is JSON whose shape the key decides, so it is read
+	// as bytes and decoded per key below; an empty body stores an empty value.
+	body, ok := readJSONBody(w, r, rawRequestBody)
+	if !ok {
 		return
 	}
+	var err error
 	if key == "image_community_catalog" {
 		var cfg community.Catalog
 		if !decodeJSONBytes(w, body, &cfg, jsonBody{Invalid: func(w http.ResponseWriter, _ error) {
