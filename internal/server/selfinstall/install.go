@@ -196,6 +196,8 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 		defer func() {
 			switch {
 			case resultErr != nil && !started:
+				// The rerun recognises the database as this run left it.
+				i.refreshRecordData(ctx)
 				resultErr = i.leftStopped(resultErr, snap)
 			case resultErr == nil:
 				// The install completed: the record's way back is no

@@ -753,10 +753,24 @@ func TestRecordRowSnapshotGoneNamesTheColdBackupWithoutASnapshot(t *testing.T) {
 func TestRecordRowChangedDataTakesAFreshSnapshot(t *testing.T) {
 	h, req, _, first := failedFirstRun(t, true)
 	writeFile(t, filepath.Join(h.layout.DataDir, "gpuworks.db"), "newer database", 0o600)
+	h.now = h.now.Add(time.Hour)
 
 	_, err := h.installer.Install(context.Background(), req)
 	if err == nil || strings.Contains(err.Error(), first) {
 		t.Fatalf("err = %v, want a fresh snapshot, not %s", err, first)
+	}
+	// The fresh snapshot holds this (failed) build with the newest data: it
+	// keeps the data, and the way back to the earlier release is the cold
+	// backup.
+	backups, _ := filepath.Glob(filepath.Join(h.layout.BackupsDir, "*.tar.gz"))
+	var fresh string
+	for _, b := range backups {
+		if b != first {
+			fresh = b
+		}
+	}
+	if fresh == "" || snapshotMembers(t, fresh)["data/gpuworks.db"] != "newer database" || !strings.Contains(err.Error(), "restore the cold backup") {
+		t.Fatalf("snapshots = %v, err = %v", backups, err)
 	}
 }
 
@@ -797,5 +811,22 @@ func TestRecordIsClearedByASuccessfulUpgrade(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(h.layout.DataDir, pendingInstallName)); !os.IsNotExist(err) {
 		t.Fatalf("the record outlived a successful upgrade: %v", err)
+	}
+}
+
+// A confirmed console upgrade clears the record too.
+func TestRecordIsClearedByAConfirmedConsoleUpgrade(t *testing.T) {
+	h, _ := stageForGuard(t)
+	record := filepath.Join(h.layout.DataDir, pendingInstallName)
+	writeFile(t, record, `{"snapshot":"x","replaced_sha256":"a","installed_sha256":"b","data":"c"}`, 0o600)
+	guard, err := GuardStart(h.layout, "v2.0.0", ModeSystemd, time.Now())
+	if err != nil || guard.Pending == nil {
+		t.Fatal(guard, err)
+	}
+	if err := ConfirmStart(h.layout, *guard.Pending, ModeSystemd, time.Now(), DefaultBackupKeep); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Fatalf("the record outlived a confirmed console upgrade: %v", err)
 	}
 }
