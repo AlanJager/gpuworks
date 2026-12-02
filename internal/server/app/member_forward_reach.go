@@ -163,9 +163,19 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 	}
 }
 
-// askReach sends one probe on the forward transport. reached is a 204 from
-// the leader. answered is false when the reply says only that the member
-// reached no longer leads: the leader observation is behind, which the next
+// askReach sends one probe on the forward transport. Only a probe that got
+// no answer, or a server error, says the route does not carry: a failed
+// dial, TLS handshake or exchange, a timeout, a 5xx. Any other answer came
+// back over the route, so it carries:
+//   - 204 is the leader's own yes;
+//   - a leader whose executable predates the probe answers its unknown path
+//     400 or 404, as it answers any request it cannot place (a rolling
+//     upgrade that reaches the followers first);
+//   - 403 is the leader's verdict on this member's admission, which the
+//     material proof acts on, not a fact about the route.
+//
+// answered is false when the reply says only that the member reached no
+// longer leads: the leader observation is behind, which the next
 // observation corrects, and says nothing about the route.
 func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReverseProxy, address string) (reached, answered bool) {
 	if address == "" {
@@ -182,11 +192,8 @@ func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReversePro
 		return false, true
 	}
 	response.Body.Close()
-	if response.StatusCode == http.StatusNoContent {
-		return true, true
-	}
 	if response.Header.Get(businessRefusalHeader) == refusalNotTheLeader {
 		return false, false
 	}
-	return false, true
+	return response.StatusCode < http.StatusInternalServerError, true
 }

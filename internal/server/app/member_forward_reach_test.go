@@ -33,8 +33,11 @@ type cutProxy struct {
 	ln     net.Listener
 	target string
 	cut    atomic.Bool
-	mu     sync.Mutex
-	conns  []*cutConn
+	// refuseNew closes every connection accepted from now on at once and
+	// leaves the open ones relaying, as a peer that stopped accepting does.
+	refuseNew atomic.Bool
+	mu        sync.Mutex
+	conns     []*cutConn
 }
 
 type cutConn struct {
@@ -71,6 +74,10 @@ func (p *cutProxy) serve() {
 		client, err := p.ln.Accept()
 		if err != nil {
 			return
+		}
+		if p.refuseNew.Load() {
+			_ = client.Close()
+			continue
 		}
 		c := &cutConn{client: client}
 		c.dead.Store(p.cut.Load())
@@ -213,6 +220,8 @@ func TestNoKnownLeaderLeavesReadinessAlone(t *testing.T) {
 // long answer streaming from the leader through the follower goes on.
 func TestFailedRouteProbeLeavesStreamsOpen(t *testing.T) {
 	c := newForwardCluster(t, 1, 2)
+	proxy := newCutProxy(t, c.members[1].route.Addr().String())
+	c.members[2].forward.SetMemberRoute(1, proxy.addr())
 	c.lead(1)
 	follower, leader := c.members[2], c.members[1]
 	resp, err := http.Get(follower.public.URL + "/stream")
@@ -235,9 +244,12 @@ func TestFailedRouteProbeLeavesStreamsOpen(t *testing.T) {
 			t.Fatal("the leader never served the stream")
 		}
 	}
-	// The stream's connection was admitted when it opened; the probe's new
-	// connections are not, so every probe fails from now on.
-	leader.admit.Store(false)
+	// The route stops taking new connections and keeps the stream's. With
+	// the idle ones closed, every probe has to dial, and fails.
+	proxy.refuseNew.Store(true)
+	if transport, ok := follower.forward.proxyTo(1).Transport.(*http.Transport); ok {
+		transport.CloseIdleConnections()
+	}
 	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 20*time.Second)
 	if err := streamed.Context().Err(); err != nil {
 		t.Fatalf("the stream's request ended when probes failed: %v", err)
@@ -421,5 +433,46 @@ func TestFollowerWithoutARouteToTheLeaderEndsTheAgentSessionsItRelays(t *testing
 	}
 	if got := leader.attached.Load(); got != attached+1 {
 		t.Fatalf("the leader end saw %d attachments after recovery, want %d", got, attached+1)
+	}
+}
+
+// oldLeaderRoute is the member route of a leader whose executable predates
+// the probe: it admits the member's certificate and, knowing no reach path,
+// answers it as any request without a forwarded client address: 400.
+func oldLeaderRoute(t *testing.T, c *forwardCluster, id uint64) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := c.certificate(fmt.Sprintf("member-%d", id), int64(id)+10)
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forwarded request names no client address", http.StatusBadRequest)
+	})}
+	config := &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: c.pool, MinVersion: tls.VersionTLS13}
+	go func() { _ = server.Serve(tls.NewListener(ln, config)) }()
+	t.Cleanup(func() { _ = server.Close() })
+	return ln.Addr().String()
+}
+
+// In a rolling upgrade the followers may run the probe before the leader
+// knows it. Such a leader answers the probe, as it answers any request it
+// cannot place, with 400: the route carries, so the follower stays ready
+// and keeps the agent sessions it relays.
+func TestFollowerStaysReadyWithALeaderThatPredatesTheProbe(t *testing.T) {
+	c := newForwardCluster(t, 2)
+	follower := c.members[2]
+	follower.forward.SetMemberRoute(9, oldLeaderRoute(t, c, 9))
+	relayAgentsThrough(follower, &fakeLeaderSessions{})
+	c.lead(9)
+	agent, _ := dialAgent(t, follower)
+	if !agent.connected(3 * memberReachInterval) {
+		t.Fatal("a relayed agent session was ended while an older leader answered the probe")
+	}
+	if status, refusal := readyz(t, follower); status != http.StatusOK {
+		t.Fatalf("readyz with a leader that predates the probe = %d %q; want 200", status, refusal)
+	}
+	if reach := follower.forward.reach.Load(); reach == nil || reach.down || reach.failures != 0 {
+		t.Fatalf("the probe verdict on a leader that predates it = %+v; want reachable", reach)
 	}
 }
