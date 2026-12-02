@@ -524,6 +524,7 @@
     "OFFICIAL_CATALOG_NEEDS_NEWER_SERVER": "This inference template catalog requires the latest server. Error: {{error}}",
     "SERVER_UPGRADE_UNAVAILABLE": "This server cannot be upgraded from the console ({{reason}}); run gpuworks upgrade on its host.",
     "SERVER_UPGRADE_ARCHIVE_INVALID": "Not a gpuworks release archive this server can use: {{detail}}",
+    "SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD": "{{release}} does not speak console upgrade protocol {{required}}, so it cannot be installed from this server's console. Nothing was changed. Install this archive from the command line on the server host.",
     "SERVER_ALREADY_AT_RELEASE": "The server already runs {{release}}; there is nothing to upgrade.",
     "SERVER_EDITION_MISMATCH": "{{release}} is the {{release_edition}} edition, but this server runs the {{edition}} edition. Run gpuworks upgrade with --allow-edition-change on the server host.",
     "SERVER_NEWER_THAN_RELEASE": "The server runs {{current}}, which is newer than {{release}} in this channel; it will not be downgraded.",

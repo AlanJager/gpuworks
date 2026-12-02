@@ -127,7 +127,7 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 			}
 		}
 	}
-	if err := i.checkSnapshotSpace(); err != nil {
+	if err := i.checkSnapshotSpace("pre-install"); err != nil {
 		return stoppedSnapshot{}, fmt.Errorf("%w; %s", err, i.unchanged())
 	}
 	if svc != nil {
@@ -349,14 +349,21 @@ func fileSum(path string) (string, error) {
 }
 
 // checkSnapshotSpace refuses when the snapshot (the members upgrade's
-// snapshot takes) would not fit where it is written.
-func (i *Installer) checkSnapshotSpace() error {
+// snapshot takes, the replicated database's directory included) would not
+// fit where it is written. Sizes are uncompressed, so the estimate is
+// conservative.
+func (i *Installer) checkSnapshotSpace(label string) error {
 	var need uint64
 	for _, member := range i.backupMembers() {
 		if info, err := os.Stat(member); err == nil && info.Mode().IsRegular() {
 			need += uint64(info.Size())
 		}
 	}
+	replica, err := replicaSize(i.layout)
+	if err != nil {
+		return err
+	}
+	need += uint64(replica)
 	probe := i.layout.BackupsDir
 	for !fileExists(probe) {
 		parent := filepath.Dir(probe)
@@ -373,7 +380,7 @@ func (i *Installer) checkSnapshotSpace() error {
 		return nil //nolint:nilerr // Free-space measurement is advisory on unsupported filesystems, as in preflight.
 	}
 	if free < need {
-		return fmt.Errorf("the pre-install snapshot needs %d bytes in %s, %d are free", need, probe, free)
+		return fmt.Errorf("the %s snapshot needs %d bytes in %s, %d are free", label, need, probe, free)
 	}
 	return nil
 }
