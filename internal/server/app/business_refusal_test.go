@@ -148,7 +148,7 @@ func TestGateAndMemberHandlerRefusalsNameTheirReason(t *testing.T) {
 		{"gate without a generation", gate, "/api/v1/nodes", 503, refusalNoGeneration, true, "member business service is not ready"},
 		{"gate without a generation, readiness probe", gate, "/api/v1/readyz", 503, refusalNoGeneration, false, "member business service is not ready"},
 		{"gate closed for a cluster upgrade", upgrading, "/api/v1/nodes", 503, refusalClusterUpgrade, true, "CLUSTER_UPGRADE_IN_PROGRESS"},
-		{"gate liveness", gate, "/healthz", 200, "", false, ""},
+		{"gate liveness", gate, "/healthz", 200, "", false, `"status":"ok"`},
 		{"member handler without business", func(b *businessRefusals) http.Handler { return memberServiceHandler(nil, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, "member business service is not ready"},
 		{"member handler without a member", func(b *businessRefusals) http.Handler { return memberServiceHandler(ok, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, "member business service is not ready"},
 		{"member handler liveness", func(b *businessRefusals) http.Handler { return memberServiceHandler(ok, nil, b) }, "/healthz", 200, "", false, ""},

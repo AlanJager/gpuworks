@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,20 +21,38 @@ import (
 	"gpuworks.ai/gpuworks/internal/version"
 )
 
+// healthCountWait bounds the node count /healthz reads. The probe reports a
+// live process; a database that stalls must not keep it, or a drain that
+// waits on it, from finishing.
+var healthCountWait = time.Second
+
 func (a *apiHandlers) health(w http.ResponseWriter, r *http.Request) {
-	nodes, _ := a.d.Store.CountNodes()
+	ctx, cancel := context.WithTimeout(r.Context(), healthCountWait)
+	defer cancel()
+	nodes, err := a.d.Store.CountNodesContext(ctx)
+	if err != nil {
+		// No count is better than a false one: the answer is liveness alone,
+		// as a control-plane member whose business is closed gives it.
+		WriteLiveness(w)
+		return
+	}
 	sessions := 0
 	if a.d.SessionCount != nil {
 		sessions = a.d.SessionCount()
 	}
-	writeJSON(w, http.StatusOK, dto.Health{
-		Status:   "ok",
-		Version:  version.Version,
-		Edition:  version.Edition,
-		Nodes:    nodes,
-		Sessions: sessions,
-	})
+	writeJSON(w, http.StatusOK, dto.Health{Liveness: Liveness(), Nodes: nodes, Sessions: sessions})
 }
+
+// Liveness is what /healthz says of a live process whatever the state of its
+// business: status ok, and the build's version and edition.
+func Liveness() dto.Liveness {
+	return dto.Liveness{Status: "ok", Version: version.Version, Edition: version.Edition}
+}
+
+// WriteLiveness answers /healthz with Liveness alone, for a handler in front
+// of the router while the business service is closed (a control-plane
+// member's business gate).
+func WriteLiveness(w http.ResponseWriter) { writeJSON(w, http.StatusOK, Liveness()) }
 
 func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
