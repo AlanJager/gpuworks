@@ -68,11 +68,7 @@ func (h *Hub) startImageSync(ctx context.Context, imageID uint, targetNodeUUID, 
 	if err != nil {
 		return nil, err
 	}
-	// One wait budget for both nodes: the agents behind a stopped member
-	// reconnect together, so the source may be reconnecting too.
-	waitCtx, cancelWait := context.WithTimeout(ctx, h.tunnelWaitBudget())
-	defer cancelWait()
-	if !h.awaitReconnect(ctx, waitCtx, target.UUID) {
+	if !h.Online(target.UUID) {
 		return nil, errors.New("target node is offline")
 	}
 	if existing, err := h.store.ImageNode(image.ID, target.ID); err == nil {
@@ -94,8 +90,6 @@ func (h *Hub) startImageSync(ctx context.Context, imageID uint, targetNodeUUID, 
 			return existing, nil
 		}
 	}
-	// Whether the source made it back is read below, with its row.
-	h.awaitReconnect(ctx, waitCtx, requestedSourceNodeUUID)
 	var source *store.ImageNode
 	rows, err := h.store.ImageNodesForImage(image.ID)
 	if err != nil {

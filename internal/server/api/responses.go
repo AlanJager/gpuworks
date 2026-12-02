@@ -42,8 +42,8 @@ func writeErr(w http.ResponseWriter, code int, err error) { writeErrWith(w, code
 func writeErrWith(w http.ResponseWriter, code int, err error, extra map[string]any) {
 	// Both mean "not here, now": a closed member, or a follower asked for a
 	// write only the scheduling leader may commit. Nothing committed, so 503
-	// lets the edge try the next member instead of surfacing a server error
-	// for a healthy cluster.
+	// tells the client it may send the request again, instead of surfacing a
+	// server error for a healthy cluster; the entry does not replay it.
 	if errors.Is(err, store.ErrBusinessWritesClosed) || errors.Is(err, store.ErrStaleSchedulingGeneration) {
 		code = http.StatusServiceUnavailable
 	}
@@ -55,8 +55,9 @@ func writeErrWith(w http.ResponseWriter, code int, err error, extra map[string]a
 		code = http.StatusInsufficientStorage
 	}
 	// Both mean "not here, now": a closed member, or a follower asked for a
-	// write only the scheduling leader may commit. 503 lets the edge try the
-	// next member instead of surfacing a server error for a healthy cluster.
+	// write only the scheduling leader may commit. 503 tells the client it may
+	// send the request again instead of surfacing a server error for a healthy
+	// cluster; the entry does not replay it.
 	if errors.Is(err, store.ErrBusinessWritesClosed) || errors.Is(err, store.ErrStaleSchedulingGeneration) {
 		code = http.StatusServiceUnavailable
 	}

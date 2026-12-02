@@ -291,22 +291,6 @@ func (h *Hub) awaitSession(ctx, waitCtx context.Context, uuid string, except *Se
 	}
 }
 
-// awaitReconnect reports whether the node has a session, first giving one
-// whose agent is reconnecting (no session here, seen within
-// nodeRecentlyOnlineWindow) until waitCtx or ctx ends to register its next
-// one. A node with a session, or not seen recently, is answered at once.
-//
-// An action an operator starts on a node (an image pull or copy) takes this
-// wait, as a tunnel does, instead of answering "offline" in the seconds an
-// agent needs to reconnect, for example through another control-plane member
-// after the one it dialled stopped. Make waitCtx with tunnelWaitBudget; an
-// action that needs two nodes passes both the same waitCtx, so it waits one
-// budget in all.
-func (h *Hub) awaitReconnect(ctx, waitCtx context.Context, uuid string) bool {
-	_, _, err := h.awaitSession(ctx, waitCtx, uuid, nil)
-	return err == nil
-}
-
 // awaitSessionID returns the node's session when it presents sessionID,
 // waiting up to budget, or until ctx ends, for one to register. A session
 // registered under another id ends the wait at once: the presented id names a

@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -12,11 +13,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// An image request names a node whose agent has just lost its session and is
-// reconnecting, as it does when the control-plane member it dialled through
-// stops (GWKS-631). The request waits for the agent's next session, within the
-// same budget a tunnel waits, instead of answering "target node is offline"
-// for a node that is about to be back.
+// An operator's image request names a node whose agent has just lost its
+// session and is reconnecting, as it does when the control-plane member it
+// dialled through stops. The request waits for the agent's next session,
+// within the same budget a tunnel waits, instead of answering "target node is
+// offline" for a node that is about to be back (image_request_wait.go).
 
 // pullingSession is an agent session for uuid that answers every image pull
 // with "pulling" and reports each pull it was sent.
@@ -58,7 +59,7 @@ func TestPullImageWaitsForAReconnectingTarget(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		row, err := h.PullImage(context.Background(), image.ID, target.UUID, imagecatalog.FetchRequest{Source: imagecatalog.SourceDefault})
+		row, err := h.PullImageForRequest(context.Background(), image.ID, target.UUID, imagecatalog.FetchRequest{Source: imagecatalog.SourceDefault})
 		done <- result{row, err}
 	}()
 	parked(waitSiteSession)
@@ -91,7 +92,7 @@ func TestPullImageGivesUpOnAReconnectingTargetAfterTheBudget(t *testing.T) {
 	h.waits.tunnelBudget = 100 * time.Millisecond
 
 	start := time.Now()
-	_, err := h.PullImage(context.Background(), image.ID, target.UUID, imagecatalog.FetchRequest{Source: imagecatalog.SourceDefault})
+	_, err := h.PullImageForRequest(context.Background(), image.ID, target.UUID, imagecatalog.FetchRequest{Source: imagecatalog.SourceDefault})
 	elapsed := time.Since(start)
 	if err == nil || !strings.Contains(err.Error(), "target node is offline") {
 		t.Fatalf("err = %v, want the unchanged target-offline answer", err)
@@ -111,7 +112,7 @@ func TestPullImageAnswersAGoneTargetAtOnce(t *testing.T) {
 	}
 
 	start := time.Now()
-	_, err := h.PullImage(context.Background(), image.ID, target.UUID, imagecatalog.FetchRequest{Source: imagecatalog.SourceDefault})
+	_, err := h.PullImageForRequest(context.Background(), image.ID, target.UUID, imagecatalog.FetchRequest{Source: imagecatalog.SourceDefault})
 	if err == nil || !strings.Contains(err.Error(), "target node is offline") {
 		t.Fatalf("err = %v, want the target-offline answer", err)
 	}
@@ -134,7 +135,7 @@ func TestPeerImageSyncWaitsForAReconnectingTargetAndSource(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := h.SyncImageFromRate(context.Background(), image.ID, target.UUID, source.UUID, 0)
+		_, err := h.SyncImageFromRateForRequest(context.Background(), image.ID, target.UUID, source.UUID, 0)
 		done <- err
 	}()
 	parked(waitSiteSession)
@@ -163,12 +164,147 @@ func TestPeerImageSyncGivesUpOnAReconnectingTargetAfterTheBudget(t *testing.T) {
 	dropSession(h, target.UUID)
 
 	start := time.Now()
-	_, err := h.SyncImageFromRate(context.Background(), image.ID, target.UUID, source.UUID, 0)
+	_, err := h.SyncImageFromRateForRequest(context.Background(), image.ID, target.UUID, source.UUID, 0)
 	elapsed := time.Since(start)
 	if err == nil || !strings.Contains(err.Error(), "target node is offline") {
 		t.Fatalf("err = %v, want the unchanged target-offline answer", err)
 	}
 	if elapsed < 100*time.Millisecond || elapsed > 2*time.Second {
 		t.Fatalf("gave up after %v, want the 100ms budget", elapsed)
+	}
+}
+
+// The controller's queues have one worker each, so its image calls never wait
+// for a reconnecting agent: a source or target that dropped a moment ago is
+// answered at once, as before, and the next reconcile tries again.
+func TestControllerImageCallsAnswerAReconnectingNodeAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		drop func(source, target *store.Node) string
+		call func(h *Hub, image *store.Image, source, target *store.Node) error
+	}{
+		{"direct copy, source dropped", func(s, _ *store.Node) string { return s.UUID }, func(h *Hub, image *store.Image, s, tg *store.Node) error {
+			_, err := h.SyncImageDirectFrom(context.Background(), image.ID, tg.UUID, s.UUID, 0)
+			return err
+		}},
+		{"relayed copy, source dropped", func(s, _ *store.Node) string { return s.UUID }, func(h *Hub, image *store.Image, s, tg *store.Node) error {
+			_, err := h.SyncImageFromRate(context.Background(), image.ID, tg.UUID, s.UUID, 0)
+			return err
+		}},
+		{"relayed copy, target dropped", func(_, tg *store.Node) string { return tg.UUID }, func(h *Hub, image *store.Image, s, tg *store.Node) error {
+			_, err := h.SyncImageFromRate(context.Background(), image.ID, tg.UUID, s.UUID, 0)
+			return err
+		}},
+		{"pull, target dropped", func(_, tg *store.Node) string { return tg.UUID }, func(h *Hub, image *store.Image, _, tg *store.Node) error {
+			_, err := h.PullImage(context.Background(), image.ID, tg.UUID, imagecatalog.FetchRequest{Source: imagecatalog.SourceDefault})
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, image, source, target, _ := relayWiringFixture(t, "controller_at_once_"+strings.ReplaceAll(tc.name, " ", "_"))
+			dropSession(h, tc.drop(source, target))
+			start := time.Now()
+			err := tc.call(h, image, source, target)
+			if err == nil || !strings.Contains(err.Error(), "offline") {
+				t.Fatalf("err = %v, want the node-offline answer", err)
+			}
+			if elapsed := time.Since(start); elapsed > time.Second {
+				t.Fatalf("answered after %v, want at once", elapsed)
+			}
+		})
+	}
+}
+
+// A retry waits for the source its row records, as well as for the target.
+func TestPeerImageRetryWaitsForTheRecordedSource(t *testing.T) {
+	h, image, source, target, sent := relayWiringFixture(t, "peer_retry_waits_for_source")
+	if _, err := h.store.UpsertImageNode(&store.ImageNode{ImageID: image.ID, NodeID: target.ID, SourceNodeID: source.ID, Source: "peer", State: store.ImageStateFailed}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.RLock()
+	sourceSession := h.sessions[source.UUID]
+	h.mu.RUnlock()
+	dropSession(h, source.UUID)
+	parked := parkSignal(t, h)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.RetryImageSyncForRequest(context.Background(), image.ID, target.UUID)
+		done <- err
+	}()
+	parked(waitSiteSession)
+	h.register(sourceSession)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("retry while the source's agent reconnects: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("retry never went on once the source reconnected")
+	}
+	select {
+	case <-sent:
+	case <-time.After(time.Second):
+		t.Fatal("the retried copy did not reach the source's new session")
+	}
+}
+
+// A request whose caller goes away while it waits ends with the caller's own
+// error, not with "target node is offline": the node was never found offline.
+func TestImageRequestCancelledWhileWaitingKeepsTheCallersError(t *testing.T) {
+	h, image, source, target, _ := relayWiringFixture(t, "request_cancelled_while_waiting")
+	dropSession(h, target.UUID)
+	for _, tc := range []struct {
+		name string
+		call func(ctx context.Context) error
+	}{
+		{"pull", func(ctx context.Context) error {
+			_, err := h.PullImageForRequest(ctx, image.ID, target.UUID, imagecatalog.FetchRequest{Source: imagecatalog.SourceDefault})
+			return err
+		}},
+		{"copy", func(ctx context.Context) error {
+			_, err := h.SyncImageFromRateForRequest(ctx, image.ID, target.UUID, source.UUID, 0)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parked := parkSignal(t, h)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- tc.call(ctx) }()
+			parked(waitSiteSession)
+			cancel()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("err = %v, want context.Canceled", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("the request kept waiting after its caller went away")
+			}
+		})
+	}
+}
+
+// StopSessions does not wait out a request's reconnect wait: the request ends
+// at once with errSessionsStopped. The fixture has no session at all, so no
+// session's own work holds StopSessions either.
+func TestImageRequestWaitEndsWithStopSessions(t *testing.T) {
+	h, image, source, target := imageStallFixture(t, "request_wait_stop_sessions")
+	parked := parkSignal(t, h)
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.SyncImageFromRateForRequest(context.Background(), image.ID, target.UUID, source.UUID, 0)
+		done <- err
+	}()
+	parked(waitSiteSession)
+
+	start := time.Now()
+	h.StopSessions()
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("StopSessions took %v, held by the request's wait", elapsed)
+	}
+	if err := <-done; !errors.Is(err, errSessionsStopped) {
+		t.Fatalf("err = %v, want errSessionsStopped", err)
 	}
 }

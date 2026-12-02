@@ -47,10 +47,7 @@ func (h *Hub) PullImage(ctx context.Context, imageID uint, targetNodeUUID string
 	if err != nil {
 		return nil, err
 	}
-	waitCtx, cancelWait := context.WithTimeout(ctx, h.tunnelWaitBudget())
-	online := h.awaitReconnect(ctx, waitCtx, target.UUID)
-	cancelWait()
-	if !online {
+	if !h.Online(target.UUID) {
 		return nil, errors.New("target node is offline")
 	}
 	if fetch.RuntimeImage != nil {
