@@ -92,16 +92,14 @@ func ReadUninstallInventoryWith(ctx context.Context, path string, o OpenOptions)
 	err := readMaintenanceWith(start, path, o, func(ctx context.Context, db *gorm.DB) error {
 		read, cancel := context.WithTimeout(ctx, uninstallReadTimeout)
 		defer cancel()
-		pool, err := db.DB()
-		if err != nil {
-			return err
+		// One snapshot for every query, on the guarded pool: the queries
+		// only read.
+		tx := db.WithContext(read).Begin()
+		if tx.Error != nil {
+			return tx.Error
 		}
-		tx, err := pool.BeginTx(read, nil)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-		items = uninstallInventoryFrom(read, tx)
+		defer tx.Rollback()
+		items = uninstallInventoryFrom(read, tx.Statement.ConnPool)
 		return nil
 	})
 	if err != nil {

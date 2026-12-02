@@ -197,7 +197,7 @@ func (k hostSetupHook) Install(ctx context.Context, run selfinstall.Runner, l se
 			p.config = cfg
 		}
 		h, st, err := k.opt.openHost(p)
-		if err != nil && k.opt.servingBackend().Replicated() {
+		if err != nil && k.opt.servingBackend().Replicated() && replicatedReadRefused(err) {
 			// A replicated database belongs to the running server while
 			// install and upgrade run this hook. Applying nothing with
 			// prune would remove every package's host setup, and failing

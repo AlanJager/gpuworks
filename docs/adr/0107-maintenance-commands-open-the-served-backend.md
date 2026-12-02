@@ -45,6 +45,7 @@
 3. **成员只有一种判定，在 `server.lock` 下做。**
    - 判定沿用 `install` 与 `support-bundle` 已在用的 `selfinstall.ClusterMember`：已登记（`cluster-enrollment/config.json`）、加入中、多成员都算成员。成员一律由集群命令维护，包括只有一个成员的已登记种子。
    - 副本库路径的顺序：先做决策 2 第 1 步的只读判定，再取 `server.lock`（`requireServerStopped`，插件生命周期命令已在用），再判定成员，最后交给决策 2 取租约。没有副本库的目录在第 1 步就被拒绝，所以连 `server.lock` 都不会出现。集群命令并不都取 `server.lock`，所以成员判定可能与它们并发；决策 2 第 3 步在租约下的复查，才是挡住成员目录的那一道。
+   - **锁文件不是通往别的文件的路。** 数据目录属于服务账户，root 却在里面取锁。所以 `server.lock` 与 `<db>.runtime.lock` 都以 `O_NOFOLLOW` 打开，打开后核对是只有一个名字的普通文件（不是符号链接，也不是硬链接），否则拒绝。root 只把自己刚建、属于 root 的锁文件交给数据目录的属主，已属于别的账户的文件一律不再 chown。
    - 顺序与 `serve` 相同：先 `server.lock`，后租约。维护命令执行期间重启的 `serve` 会等 `server.lock`（最多 10 秒），不会立即因租约失败退出。两把锁都由 `Store.Close` 释放：`OpenOptions` 增加一个释放函数，`cli` 用它挂上 `server.lock`。
 
 4. **数据库进程只以副本库的属主运行：root 执行时，只给数据库进程降权。**
@@ -104,7 +105,7 @@
 
 | 层 | 内容 | 在哪里跑 |
 |---|---|---|
-| 不带标签、封闭 | `store.OpenWith` 遇到副本库目录时拒绝，什么都不创建；`support-bundle` 在副本库目录上不创建任何文件；社区构建的 `compat` 拒绝而不是通过；租约前判定按顺序（第 1 步只读判定 → `server.lock` → 成员判定 → 租约）执行，缺数据目录、缺副本库目录时什么都不创建（没有目录，没有 `server.lock`，也没有租约文件）；`reset-password` 的解析函数按后端判断；主机步骤钩子在读取被拒时不调用 `Apply`；`clock reset`、`pstate clear` 仍要求 root 并记 `SUDO_USER`；`uninstall --json` 的 `code` 按原因取值，三个码在 `messages` 里各有 en/zh 文案（覆盖测试）；降权目标的选择：符号链接或非目录时拒绝，`.dqlite` 与数据目录属主不同时拒绝（数据目录不属于 root 时绝不以 root 启动），非 root 非属主时拒绝；降权时的数据库进程环境只有固定的几个变量；`maintenanceDatabasePolicy` 按数据目录匹配；SQLite 下各命令的已有用例不变 | `make test`，开源 CI |
+| 不带标签、封闭 | `store.OpenWith` 遇到副本库目录时拒绝，什么都不创建；`support-bundle` 在副本库目录上不创建任何文件；社区构建的 `compat` 拒绝而不是通过；租约前判定按顺序（第 1 步只读判定 → `server.lock` → 成员判定 → 租约）执行，缺数据目录、缺副本库目录时什么都不创建（没有目录，没有 `server.lock`，也没有租约文件）；`reset-password` 的解析函数按后端判断；主机步骤钩子在读取被拒时不调用 `Apply`；`clock reset`、`pstate clear` 仍要求 root 并记 `SUDO_USER`；`uninstall --json` 的 `code` 按原因取值，三个码在 `messages` 里各有 en/zh 文案（覆盖测试）；`server.lock` 与租约文件是符号链接或硬链接时拒绝且目标文件不变，root 只交出自己属主的锁文件；降权目标的选择：符号链接或非目录时拒绝，`.dqlite` 与数据目录属主不同时拒绝（数据目录不属于 root 时绝不以 root 启动），非 root 非属主时拒绝；降权时的数据库进程环境只有固定的几个变量；`maintenanceDatabasePolicy` 按数据目录匹配；SQLite 下各命令的已有用例不变 | `make test`，开源 CI |
 | 带标签、真实数据库进程 | `OpenMaintenance` 的正常路径（核心与扩展迁移，不关闭遗留终端会话）；各种拒绝：租约被占、有 `gpuworks.db`、加入、维护、恢复标记、两成员的 `cluster.yaml`、空的副本库目录、属主不符（经注入的有效用户）；`migrate` 与 `reset-password` 在副本库上端到端成功，且在 master 上失败（`reset-password` 报库不存在，`migrate` 新建 `gpuworks.db`）；两个只读入口；维护命令持锁期间 `serve` 等待而不是失败；放宽只随降权生效：以注入的 root 有效用户执行 `serve` 打开属于别人的副本库仍被拒绝，`serve` 与集群命令构造的数据库进程命令凭据为空，非 root 非属主在取任何租约、启动数据库进程之前就被拒绝 | 本地 `GPUWORKS_DQLITE_BIN=<数据库进程> GPUWORKS_TEST_STRICT=1`，按用例名 `-run`；开源 CI 只编译（`make check-tagged-build`），完整运行在带数据库进程的构建的 CI 里，对着钉住的开源提交执行 `make test-dqlite-engine` |
 | 手工（Linux 主机，跨账户） | 以 root 执行 `gpuworks reset-password`，副本库属于另一个无特权账户：数据库进程以属主运行（`/proc/<pid>/status`）；之后副本库下所有文件都属于属主，以属主重新打开数据完整；对父进程 `kill -9` 后数据库进程随之退出；`/proc/<pid>/environ` 里只有固定的几个变量；服务组里的操作员不带 `sudo` 执行时得到 `DatabaseOwnerError` | 合并请求里写明执行的主机型号、内核、日期与结果 |
 

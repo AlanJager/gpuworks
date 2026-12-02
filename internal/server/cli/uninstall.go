@@ -21,6 +21,7 @@ type uninstallRunner func(context.Context, selfinstall.Layout, selfinstall.Unins
 func uninstallCommand(ctx context.Context, args []string, opt Options) error {
 	return runUninstallCLI(ctx, args, selfinstall.NewIO(), func(ctx context.Context, layout selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
 		deps := opt.installDeps(streams.Err)
+		req.Resources = opt.uninstallResources
 		var removed []string
 		report, err := selfinstall.New(layout, deps, streams).WithHooks(opt.installHooks(layout)...).Uninstall(ctx, req, func(ctx context.Context, actual selfinstall.Layout) error {
 			var closeErr error
@@ -102,7 +103,7 @@ func runUninstallCLI(ctx context.Context, args []string, streams *selfinstall.IO
 	}
 	layout := selfinstall.NewLayout(dir, "", "")
 	req.Resources = func(ctx context.Context, actual selfinstall.Layout) []uninstallcheck.Item {
-		return uninstallInventory(ctx, filepath.Join(actual.DataDir, "gpuworks.db"), servingBackend())
+		return Options{}.uninstallResources(ctx, actual)
 	}
 	report, err := run(ctx, layout, req, streams)
 	if err == nil && !jsonOutput {
@@ -113,6 +114,12 @@ func runUninstallCLI(ctx context.Context, args []string, streams *selfinstall.IO
 		}
 	}
 	return finish(report, err)
+}
+
+// uninstallResources is the resource checklist of the installation at
+// actual, on the backend o serves.
+func (o Options) uninstallResources(ctx context.Context, actual selfinstall.Layout) []uninstallcheck.Item {
+	return uninstallInventory(ctx, filepath.Join(actual.DataDir, "gpuworks.db"), o.servingBackend())
 }
 
 // uninstallInventory is the resource checklist of the database at path, read

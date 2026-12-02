@@ -92,7 +92,10 @@ func sqliteConversionRequired(path string) error {
 // converting it is how a replicated database replaces it.
 func refuseBesideReplica(dsn string) error {
 	path, err := DatabaseFilePath(dsn)
-	if err != nil || path == "" {
+	if err != nil {
+		return err
+	}
+	if path == "" {
 		return nil
 	}
 	if _, err := os.Lstat(path); err == nil {

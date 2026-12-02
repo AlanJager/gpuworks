@@ -123,27 +123,6 @@ func inspectMaintenanceReplica(path string) (*cluster.HelperAccount, error) {
 	return maintenanceAccount(dir, native, path+".dqlite", effectiveUID())
 }
 
-// refuseMemberDatabase refuses, under the runtime lease, the native
-// directory of a cluster member: one with a second member or with a
-// transport identity. A single server's database has neither.
-func refuseMemberDatabase(path string) error {
-	expanded, err := HasExpandedRuntime(path)
-	if err != nil {
-		return err
-	}
-	if expanded {
-		return &ClusterMemberDatabaseError{Path: path, Reason: "a second member"}
-	}
-	for _, name := range []string{".transport-required", ".transport"} {
-		if _, err := os.Lstat(filepath.Join(path+".dqlite", name)); err == nil {
-			return &ClusterMemberDatabaseError{Path: path, Reason: "a member transport identity"}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	return nil
-}
-
 // readMaintenanceWith opens the replicated database at path for a
 // maintenance read and hands read its connection; o.Release runs once the
 // database has closed, or when the open fails.

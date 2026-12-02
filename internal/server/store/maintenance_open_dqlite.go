@@ -5,6 +5,8 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 
 	"gorm.io/gorm"
 
@@ -65,4 +67,25 @@ func openMaintenanceReplica(ctx context.Context, path string, b *bus.Bus, o Open
 		return nil, errors.Join(err, st.Close())
 	}
 	return st, nil
+}
+
+// refuseMemberDatabase refuses, under the runtime lease, the native
+// directory of a cluster member: one with a second member or with a
+// transport identity. A single server's database has neither.
+func refuseMemberDatabase(path string) error {
+	expanded, err := HasExpandedRuntime(path)
+	if err != nil {
+		return err
+	}
+	if expanded {
+		return &ClusterMemberDatabaseError{Path: path, Reason: "a second member"}
+	}
+	for _, name := range []string{".transport-required", ".transport"} {
+		if _, err := os.Lstat(filepath.Join(path+".dqlite", name)); err == nil {
+			return &ClusterMemberDatabaseError{Path: path, Reason: "a member transport identity"}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }

@@ -138,6 +138,11 @@ func (c DatabaseConfig) validate() error {
 	if _, err := storagetier.Parse(string(c.StorageTier)); err != nil {
 		return err
 	}
+	// Another account runs only a single member without transport: this
+	// process writes the transport files, which that account could not read.
+	if c.RunAs != nil && (c.ListenTLS != nil || c.DialTLS != nil || len(c.Seeds) != 0) {
+		return errors.New("a database process run as another account serves a single member without transport or seeds")
+	}
 	secured := c.ListenTLS != nil && c.DialTLS != nil
 	if (c.ListenTLS == nil) != (c.DialTLS == nil) {
 		return errors.New("both listening and dialing TLS configurations are required")

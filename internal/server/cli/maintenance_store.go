@@ -80,15 +80,19 @@ func lockReplicatedDatabase(dbPath string, backend store.RuntimeBackend, lockHel
 	return release, nil
 }
 
-// replicatedReadRefused reports a maintenance read that a replicated
-// database refused, for the callers that report it instead of failing.
+// replicatedReadRefused reports that a replicated database refused a
+// maintenance open for what it is or who holds it: a running server, another
+// process, no database, another owner, a cluster member, or a SQLite file
+// still to convert. The install-time host setup step reports these instead
+// of failing; any other error (server.yaml, the package host) still fails.
 func replicatedReadRefused(err error) bool {
 	var running *serverRunningError
 	var inUse *store.DatabaseInUseError
 	var none *store.NoDatabaseError
 	var owner *store.DatabaseOwnerError
 	var member *store.ClusterMemberDatabaseError
-	return errors.As(err, &running) || errors.As(err, &inUse) || errors.As(err, &none) || errors.As(err, &owner) || errors.As(err, &member)
+	var convert *store.SQLiteConversionRequiredError
+	return errors.As(err, &running) || errors.As(err, &inUse) || errors.As(err, &none) || errors.As(err, &owner) || errors.As(err, &member) || errors.As(err, &convert)
 }
 
 // logNamespaceVersions reports, after migrate, the schema version of each of
