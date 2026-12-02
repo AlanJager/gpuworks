@@ -121,15 +121,13 @@ func TestPullImageAnswersAGoneTargetAtOnce(t *testing.T) {
 	}
 }
 
-// The agents behind one stopped member drop together, so a copy's source can
-// be reconnecting as well as its target. The copy waits for both within one
-// budget and is then sent on the source's new session.
-func TestPeerImageSyncWaitsForAReconnectingTargetAndSource(t *testing.T) {
+// A copy waits for its target's agent to reconnect and is then sent on the
+// source's session.
+func TestPeerImageSyncWaitsForAReconnectingTarget(t *testing.T) {
 	h, image, source, target, sent := relayWiringFixture(t, "peer_sync_waits_for_reconnect")
 	h.mu.RLock()
-	sourceSession, targetSession := h.sessions[source.UUID], h.sessions[target.UUID]
+	targetSession := h.sessions[target.UUID]
 	h.mu.RUnlock()
-	dropSession(h, source.UUID)
 	dropSession(h, target.UUID)
 	parked := parkSignal(t, h)
 
@@ -140,21 +138,19 @@ func TestPeerImageSyncWaitsForAReconnectingTargetAndSource(t *testing.T) {
 	}()
 	parked(waitSiteSession)
 	h.register(targetSession)
-	parked(waitSiteSession)
-	h.register(sourceSession)
 
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("peer sync while both agents reconnect: %v", err)
+			t.Fatalf("peer sync while the target's agent reconnects: %v", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("peer sync never went on once both agents reconnected")
+		t.Fatal("peer sync never went on once the target reconnected")
 	}
 	select {
 	case <-sent:
 	case <-time.After(time.Second):
-		t.Fatal("the copy did not reach the source's new session")
+		t.Fatal("the copy did not reach the source")
 	}
 }
 
@@ -215,16 +211,16 @@ func TestControllerImageCallsAnswerAReconnectingNodeAtOnce(t *testing.T) {
 	}
 }
 
-// A retry waits for the source its row records, as well as for the target.
-func TestPeerImageRetryWaitsForTheRecordedSource(t *testing.T) {
-	h, image, source, target, sent := relayWiringFixture(t, "peer_retry_waits_for_source")
+// A retry waits for its target's agent to reconnect, as a first copy does.
+func TestPeerImageRetryWaitsForAReconnectingTarget(t *testing.T) {
+	h, image, source, target, sent := relayWiringFixture(t, "peer_retry_waits_for_target")
 	if _, err := h.store.UpsertImageNode(&store.ImageNode{ImageID: image.ID, NodeID: target.ID, SourceNodeID: source.ID, Source: "peer", State: store.ImageStateFailed}); err != nil {
 		t.Fatal(err)
 	}
 	h.mu.RLock()
-	sourceSession := h.sessions[source.UUID]
+	targetSession := h.sessions[target.UUID]
 	h.mu.RUnlock()
-	dropSession(h, source.UUID)
+	dropSession(h, target.UUID)
 	parked := parkSignal(t, h)
 
 	done := make(chan error, 1)
@@ -233,19 +229,19 @@ func TestPeerImageRetryWaitsForTheRecordedSource(t *testing.T) {
 		done <- err
 	}()
 	parked(waitSiteSession)
-	h.register(sourceSession)
+	h.register(targetSession)
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("retry while the source's agent reconnects: %v", err)
+			t.Fatalf("retry while the target's agent reconnects: %v", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("retry never went on once the source reconnected")
+		t.Fatal("retry never went on once the target reconnected")
 	}
 	select {
 	case <-sent:
 	case <-time.After(time.Second):
-		t.Fatal("the retried copy did not reach the source's new session")
+		t.Fatal("the retried copy did not reach the source")
 	}
 }
 
@@ -306,5 +302,41 @@ func TestImageRequestWaitEndsWithStopSessions(t *testing.T) {
 	}
 	if err := <-done; !errors.Is(err, errSessionsStopped) {
 		t.Fatalf("err = %v, want errSessionsStopped", err)
+	}
+}
+
+// The node a copy is for is its target; the source is the operator's choice
+// among the nodes that hold the image. A source with no session is refused at
+// once, so the operator can choose another, even when its agent was heard
+// from a moment ago: a stopped agent looks just like a reconnecting one.
+func TestPeerImageRequestAnswersADroppedSourceAtOnce(t *testing.T) {
+	h, image, source, target, _ := relayWiringFixture(t, "peer_request_dropped_source")
+	if _, err := h.store.UpsertImageNode(&store.ImageNode{ImageID: image.ID, NodeID: target.ID, SourceNodeID: source.ID, Source: "peer", State: store.ImageStateFailed}); err != nil {
+		t.Fatal(err)
+	}
+	dropSession(h, source.UUID)
+	for _, tc := range []struct {
+		name string
+		call func() error
+	}{
+		{"sync", func() error {
+			_, err := h.SyncImageFromRateForRequest(context.Background(), image.ID, target.UUID, source.UUID, 0)
+			return err
+		}},
+		{"retry", func() error {
+			_, err := h.RetryImageSyncForRequest(context.Background(), image.ID, target.UUID)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Now()
+			err := tc.call()
+			if err == nil || !strings.Contains(err.Error(), "selected source node is offline") {
+				t.Fatalf("err = %v, want the source-offline answer", err)
+			}
+			if elapsed := time.Since(start); elapsed > time.Second {
+				t.Fatalf("a dropped source took %v to be refused, want at once", elapsed)
+			}
+		})
 	}
 }
