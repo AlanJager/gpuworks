@@ -37,7 +37,7 @@ func (s *Store) EnsureAdmin(username, password string) (string, string, bool, er
 	if err != nil {
 		return "", "", false, err
 	}
-	u := &User{Username: username, PasswordHash: hash, Role: "admin", LocalAdmin: true}
+	u := &User{TenantID: DefaultTenantID, Username: username, PasswordHash: hash, Role: "admin", LocalAdmin: true}
 	if err := s.db.Create(u).Error; err != nil {
 		return "", "", false, err
 	}

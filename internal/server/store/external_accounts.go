@@ -45,11 +45,11 @@ func (s *Store) CreateExternalUser(username, source, subject string) (*User, *Us
 		if n > 0 {
 			return ErrUsernameTaken
 		}
-		u = User{Username: username, Role: "user"}
+		u = User{TenantID: DefaultTenantID, Username: username, Role: "user"}
 		if err := createExternalUserRow(tx, &u); err != nil {
 			return err
 		}
-		link = UserIdentity{UserID: u.ID, Source: source, Subject: subject, CreatedAt: time.Now().UTC()}
+		link = UserIdentity{UserID: u.ID, TenantID: u.TenantID, Source: source, Subject: subject, CreatedAt: time.Now().UTC()}
 		return identityWriteError(tx.Create(&link).Error)
 	})
 	if err != nil {

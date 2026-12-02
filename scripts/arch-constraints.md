@@ -469,7 +469,7 @@ grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' \
 建立时实测 0：ZStack Cloud 的三处调用改走 `CloudLedger()`，`scripts/seeddemo` 改为按节点接入的真实路径写入
 （`RegisterNode` + `UpdateNodeStatus`，拓扑以 `nvidia-smi topo -m` 文本给出）。
 
-### store_global_unique_account_keys（初值 3，2026-11-30）
+### store_global_unique_account_keys（初值 3，2026-11-30；收紧到 0，2026-12-01）
 
 意图：账号实体上不新增全局唯一键（ADR 0094 决策 9.2）。账号按租户各自独立，用户名与外部身份将来只在租户内唯一；
 每多一个全局唯一键，引入租户时就多一处要改成复合键的地方。账号实体是这七个类型：`User`、`UserIdentity`、`SignInTicket`、
@@ -492,7 +492,7 @@ go run ./scripts/structcount -dir internal/server/store \
 - 测不了就拒绝，检查报 REFUSED 失败，并把原因打出来，而不是少算：七个类型里任一个找不到、嵌入别的包的结构体、唯一键落在分不出类型的列上、七个类型之一的 `TableName()` 返回的不是字符串常量（字面量、包内常量与它们的 `+` 拼接）、本包另一个导出类型的 `TableName()` 返回这七张表之一（它的标签在同一张表上声明键，要一起测；未导出的类型是迁移里冻结的旧表形状，不算）、DDL 的唯一键落在类型没有、DDL 也没给类型的列上，以及豁免清单里的 `Type.Field` 不存在或没有任何唯一键持有它（拼错、改名或已经失效）。
 - 豁免是显式的 `Type.Field` 清单，只给随机生成的凭证列（key 前缀、令牌哈希），不按字段名猜。新增豁免改这里的命令与 `check_architecture.sh`，在评审里写明它为什么是随机生成的。
 
-建立时实测 3：`User.Username` 与 `UserIdentity` 的 `(Source, Subject)` 两列；账号带租户（ADR 0094 第 1 步）后，这三列都进带 `tenant_id` 的复合键，降到 0。
+建立时实测 3：`User.Username` 与 `UserIdentity` 的 `(Source, Subject)` 两列。账号带租户（ADR 0094 第 1 步，迁移 257）后，这三列都进带 `tenant_id` 的复合键，收紧到 0。
 不加豁免时是 7（多出 `APIKey.Prefix`、`PlatformToken.Hash` 与两个 `TokenHash` 主键）。
 
 测不到的写法：账号实体放进上面七个之外的新类型（新增账号实体时把它加进 `-type`）、`db.Table("users")` 配别的结构体建表或建索引、整数列上的全局唯一键（如工号：它同样违反决策 9.2，但预算只数文本列）、代码里先计数再插入的唯一性检查（如 `external_accounts.go` 按 `username` 计数）、
@@ -514,8 +514,7 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -me
 
 清单按包写在 `check_architecture.sh` 的 `ownership_tenant`、`ownership_platform`、`ownership_cloud`、`ownership_pstate` 里，与 ADR 0094 决策 9 的三份清单一一对应：租户数据（步骤已定的与第 2 步分类、在那之前按租户数据对待的）、`store` 的平台数据、`store/zstack/cloud` 的 `CloudHost` 与 `CloudResourceLease`（平台数据），以及 `pstate.Models()` 的推送状态表（都是平台数据）。每个包只传它自己的清单，清单上的名字在这个包里找不到也算一个。
 加 `-v` 逐个打印不符的类型。新增核心实体类型时，把它加进清单、写进 ADR，并给它写这行注释，三者在同一个改动里。
-ADR 平台数据清单里的 `Tenant`（`tenants` 表）由第 1 步建立，到那时才加进 `ownership_platform`。
-不算实体的：没有 GORM 标签的结构体（DTO、扫描目标），以及未导出的类型（如迁移里冻结的旧表形状）。
+不算实体的：没有 GORM 标签的结构体（DTO、扫描目标），以及未导出的类型（如迁移里冻结的旧表形状 `usersBaseline`、`userIdentitiesV252`）。
 
 ### Controller、planning、app 三个枢纽（2026-11-14，初值取当日主线 0a0b5fa6c 实测）
 

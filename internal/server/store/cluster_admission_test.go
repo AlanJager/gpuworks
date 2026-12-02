@@ -29,7 +29,7 @@ func admissionFixture(t *testing.T) (*Store, ClusterIdentity, uint) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	administrator := User{Username: "cluster-admin", Role: "admin"}
+	administrator := User{TenantID: DefaultTenantID, Username: "cluster-admin", Role: "admin"}
 	if err := st.db.Create(&administrator).Error; err != nil {
 		t.Fatal(err)
 	}

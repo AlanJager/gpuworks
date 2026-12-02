@@ -180,6 +180,9 @@ func importSQLiteSnapshot(ctx context.Context, target *gorm.DB, source *sql.DB, 
 }
 
 func copySQLiteImportTable(ctx context.Context, source *sql.DB, tx *gorm.DB, table sqliteImportTable) error {
+	if err := writesTenant(table.name, table.columns); err != nil {
+		return fmt.Errorf("copy import table %q: %w", table.name, err)
+	}
 	quoted := make([]string, len(table.columns))
 	selects := make([]string, len(table.columns))
 	for i, name := range table.columns {

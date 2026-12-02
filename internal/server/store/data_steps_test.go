@@ -200,20 +200,27 @@ func TestThePriorityStepRollsBackWholeAndIsRedone(t *testing.T) {
 }
 
 // A database already migrated by a build whose last migration is 255 (no
-// data_steps yet) takes data_steps on the next start and is then at the
-// head of the list for every reader that compares the markers as the
-// list's ordered prefix (cluster upgrade, backup restore). That is why
-// data_steps is numbered after 255: slotted in below a shipped version, it
-// would make such a database's markers differ from the list.
+// data_steps yet) takes data_steps, and the migrations numbered after it, on
+// the next start and is then at the head of the list for every reader that
+// compares the markers as the list's ordered prefix (cluster upgrade,
+// backup restore). That is why data_steps is numbered after 255: slotted in
+// below a shipped version, it would make such a database's markers differ
+// from the list.
 func TestDataStepsMigrationFollowsADatabaseAlreadyAt255(t *testing.T) {
 	var shipped []migration
+	after := 0
 	for _, m := range migrations {
-		if m.Name != "data_steps" {
+		if m.Version <= 255 {
 			shipped = append(shipped, m)
+		} else {
+			after++
 		}
 	}
-	if last := shipped[len(shipped)-1].Version; last != 255 {
-		t.Fatalf("the list without data_steps ends at %d, want 255", last)
+	if last := shipped[len(shipped)-1]; last.Version != 255 || last.Name == "data_steps" {
+		t.Fatalf("the list up to 255 ends at %d %q, want 255 without data_steps", last.Version, last.Name)
+	}
+	if ds := migrationByName(t, "data_steps"); ds.Version <= 255 {
+		t.Fatalf("data_steps is migration %d, want one after 255", ds.Version)
 	}
 	db, err := gorm.Open(sqlite.Open(sharedMemoryDSN(t, "at-255")), &gorm.Config{})
 	if err != nil {
@@ -222,8 +229,8 @@ func TestDataStepsMigrationFollowsADatabaseAlreadyAt255(t *testing.T) {
 	if err := migrateDB(db, shipped); err != nil {
 		t.Fatalf("migrate to 255: %v", err)
 	}
-	if pending, err := pendingMigrationsOf(db, migrations); err != nil || pending != 1 {
-		t.Fatalf("a database at 255 = %d pending (%v), want data_steps alone", pending, err)
+	if pending, err := pendingMigrationsOf(db, migrations); err != nil || pending != after {
+		t.Fatalf("a database at 255 = %d pending (%v), want the %d after it, data_steps first", pending, err, after)
 	}
 	if err := migrateDB(db, migrations); err != nil {
 		t.Fatalf("migrate from 255: %v", err)

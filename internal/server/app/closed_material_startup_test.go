@@ -198,7 +198,7 @@ func TestClosedMaterialStartupTransitionsToRealReceiver(t *testing.T) {
 	if _, err := st.InitializeClusterSeedAdmission(t.Context(), s.expected.ClusterID, f.serverKey, "127.0.0.1:9910"); err != nil {
 		t.Fatal(err)
 	}
-	admin := store.User{Username: "startup-admin", Role: "admin"}
+	admin := store.User{TenantID: store.DefaultTenantID, Username: "startup-admin", Role: "admin"}
 	if err := st.DB().Create(&admin).Error; err != nil {
 		t.Fatal(err)
 	}

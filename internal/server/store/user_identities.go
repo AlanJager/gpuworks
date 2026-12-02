@@ -107,7 +107,7 @@ func (s *Store) LinkIdentity(userID uint, source, subject string) (*UserIdentity
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		out = UserIdentity{UserID: userID, Source: source, Subject: subject, CreatedAt: time.Now().UTC()}
+		out = UserIdentity{UserID: userID, TenantID: u.TenantID, Source: source, Subject: subject, CreatedAt: time.Now().UTC()}
 		return identityWriteError(tx.Create(&out).Error)
 	})
 	if err != nil {

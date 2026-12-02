@@ -149,7 +149,7 @@ func newRestartMaterialFixture(t *testing.T, fault string) *restartMaterialFixtu
 	if _, err := f.st.InitializeClusterSeedAdmission(t.Context(), clusterID, f.members[0].KeyFingerprint, f.members[0].Address); err != nil {
 		t.Fatal(err)
 	}
-	admin := store.User{Username: "restart-fixture-admin", Role: "admin"}
+	admin := store.User{TenantID: store.DefaultTenantID, Username: "restart-fixture-admin", Role: "admin"}
 	if err := f.st.DB().Create(&admin).Error; err != nil {
 		t.Fatal(err)
 	}

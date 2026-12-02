@@ -22,8 +22,8 @@ func TestInferenceKeyManagementUsesTheAuthenticatedOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	userA := store.User{Username: "key-owner-a", PasswordHash: admin.PasswordHash, Role: "user"}
-	userB := store.User{Username: "key-owner-b", PasswordHash: admin.PasswordHash, Role: "user"}
+	userA := store.User{TenantID: store.DefaultTenantID, Username: "key-owner-a", PasswordHash: admin.PasswordHash, Role: "user"}
+	userB := store.User{TenantID: store.DefaultTenantID, Username: "key-owner-b", PasswordHash: admin.PasswordHash, Role: "user"}
 	for _, user := range []*store.User{&userA, &userB} {
 		if err := rig.st.DB().Create(user).Error; err != nil {
 			t.Fatal(err)
