@@ -330,5 +330,5 @@ func memberHealthEntry(t *testing.T, st *store.Store, signer *auth.TokenSigner, 
 	t.Helper()
 	member := &App{store: st}
 	member.ha = &memberRuntime{business: member, refusals: refusals}
-	return member, member.memberHandler(api.Router(api.Deps{Store: st, AuthSigner: signer, MemberAnswers: member.memberHealthAnswers()}))
+	return member, member.memberHandler(api.Router(api.Deps{Store: st, AuthSigner: signer, Health: api.HealthHooks{MemberAnswers: member.memberHealthAnswers()}}))
 }

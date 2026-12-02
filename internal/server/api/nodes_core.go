@@ -41,11 +41,11 @@ func (a *apiHandlers) health(w http.ResponseWriter, r *http.Request) {
 // and, on a control-plane cluster member, the member's own answers, built
 // here from their values so the answer is the same however it is encoded.
 func (a *apiHandlers) managementHealth(w http.ResponseWriter, r *http.Request) {
-	if a.d.MemberAnswers == nil {
+	if a.d.Health.MemberAnswers == nil {
 		a.health(w, r)
 		return
 	}
-	health := dto.MemberHealth{Liveness: Liveness(), MemberAnswers: a.d.MemberAnswers(r.Context())}
+	health := dto.MemberHealth{Liveness: Liveness(), MemberAnswers: a.d.Health.MemberAnswers(r.Context())}
 	if nodes, sessions, counted := a.healthCounts(r); counted {
 		health.Nodes, health.Sessions = &nodes, &sessions
 	}
@@ -64,8 +64,8 @@ func (a *apiHandlers) healthCounts(r *http.Request) (nodes, sessions int, counte
 	if err != nil {
 		return 0, 0, false
 	}
-	if a.d.SessionCount != nil {
-		sessions = a.d.SessionCount()
+	if a.d.Health.SessionCount != nil {
+		sessions = a.d.Health.SessionCount()
 	}
 	return nodes, sessions, true
 }

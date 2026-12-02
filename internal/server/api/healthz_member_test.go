@@ -48,8 +48,8 @@ func TestManagementHealthCarriesTheMemberAnswersInEveryEncoding(t *testing.T) {
 	setEdition(t, "community")
 	asked := 0
 	r := newTokenRig(t, func(d *Deps) {
-		d.SessionCount = func() int { return 2 }
-		d.MemberAnswers = func(context.Context) dto.MemberAnswers {
+		d.Health.SessionCount = func() int { return 2 }
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers {
 			asked++
 			return dto.MemberAnswers{Live: true, BusinessReady: true, EntryCandidate: true, BusinessRefusals: map[string]uint64{"no_known_leader": 3}}
 		}
@@ -73,7 +73,7 @@ func TestManagementHealthCarriesTheMemberAnswersInEveryEncoding(t *testing.T) {
 
 	// No refusal yet: the key is absent, every answer is still there.
 	r = newTokenRig(t, func(d *Deps) {
-		d.MemberAnswers = func(context.Context) dto.MemberAnswers { return dto.MemberAnswers{Live: true, Schedulable: true} }
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers { return dto.MemberAnswers{Live: true, Schedulable: true} }
 	})
 	if _, body := memberHealthGet(t, r, r.session, "gzip"); body != `{"status":"ok","version":"v9.9.9","edition":"community","nodes":0,"sessions":0,"live":true,"business_ready":false,"schedulable":true,"entry_candidate":false}`+"\n" {
 		t.Fatalf("member without refusals: %q", body)
