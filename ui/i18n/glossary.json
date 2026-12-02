@@ -1572,6 +1572,24 @@
       }
     },
     {
+      "term_en": "Count Limit",
+      "translations": {
+        "zh": "计数上限"
+      }
+    },
+    {
+      "term_en": "Resource Scope",
+      "translations": {
+        "zh": "资源范围"
+      }
+    },
+    {
+      "term_en": "Owning Party",
+      "translations": {
+        "zh": "归属方"
+      }
+    },
+    {
       "term_en": "Sign-in Ticket",
       "translations": {
         "zh": "登录票据"
