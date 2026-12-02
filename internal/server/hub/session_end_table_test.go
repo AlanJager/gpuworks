@@ -1,0 +1,375 @@
+package hub
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/libp2p/go-yamux/v5"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// Every way an agent session ends, against whether the agent declared lane
+// retirement and what data lanes the session has, over a real WebSocket and
+// real go-yamux on both lanes. For each cell the table says what becomes of
+// the session's current lane (retired with a reason, or closed), of a lane
+// already retiring, of the session in the hub and of the node's stored state.
+//
+// The table holds only cells the code meets, asserted unconditionally. The
+// cells open work will add are listed in the comment at the end of this file.
+//
+//	go test ./internal/server/hub -count=1 -run '^TestEverySessionEndLeavesItsLanesOnce$'
+
+// The session's lanes when it ends.
+const (
+	lanesNone     = "no data lane"
+	lanesAttached = "data lane attached"
+	lanesDetached = "data lane gone before the end"
+	// lanesRetiring is an attached lane beside an earlier one that is still
+	// retiring with a tunnel open; only an agent that declared retirement
+	// has one.
+	lanesRetiring = "data lane attached, an earlier one retiring"
+)
+
+// What the end does to the current lane.
+type lanePolicy struct {
+	// retire is the reason the lane is retired for; empty closes it. A
+	// retired lane gets one lane.retire notice and one start line naming the
+	// reason; a closed one gets neither.
+	retire string
+	// stopped is the end of the session work: the lane closes, after at most
+	// one notice.
+	stopped bool
+}
+
+var (
+	closesLane = lanePolicy{}
+	stopsLane  = lanePolicy{stopped: true}
+	retires    = func(reason string) lanePolicy { return lanePolicy{retire: reason} }
+)
+
+type sessionEndWant struct {
+	lane lanePolicy
+	// earlierDrains: a lane that was already retiring carries its tunnel to
+	// the end; otherwise it closes with the session.
+	earlierDrains bool
+	// replaced: a new session holds the node afterwards; otherwise none does.
+	replaced bool
+	// node is the node's stored state afterwards; empty is not asserted.
+	node string
+}
+
+// sessionEnd is one way a session ends. old is the session that ends; the
+// fixture holds the agent's ends of its connections.
+type sessionEnd struct {
+	name string
+	end  func(t *testing.T, f *sessionEndFixture, old *Session)
+}
+
+var (
+	endAgentGone = sessionEnd{name: "session_closed: the agent's ctrl connection ends", end: func(t *testing.T, f *sessionEndFixture, _ *Session) {
+		_ = f.ctrl.Close()
+	}}
+	endWriteFailed = sessionEnd{name: "ctrl_write_failed: a ctrl write fails", end: func(t *testing.T, _ *sessionEndFixture, old *Session) {
+		old.writeMu.Lock()
+		old.ctrl = failingCtrlWrites{old.ctrl}
+		old.writeMu.Unlock()
+		if err := old.writeCtrl([]byte("{}\n")); err == nil {
+			t.Fatal("the ctrl write did not fail")
+		}
+	}}
+	endKick = sessionEnd{name: "kick: the node is kicked", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
+		f.h.Kick(f.uuid)
+	}}
+	endLeaderChanged = sessionEnd{name: "leader_changed: the member stops leading", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
+		f.h.DropSessions()
+	}}
+	endReplaced = sessionEnd{name: "session_replaced: the agent connects again", end: func(t *testing.T, f *sessionEndFixture, _ *Session) {
+		_, _, synced := dialCtrlLaneWithCaps(t, f.srv, f.token, f.caps)
+		<-synced
+	}}
+	endStopped = sessionEnd{name: "stopped: the hub stops its sessions", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
+		f.h.StopSessions()
+	}}
+)
+
+var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endKick, endLeaderChanged, endReplaced, endStopped}
+
+type sessionEndCell struct {
+	end      sessionEnd
+	declared bool
+	lanes    string
+	want     sessionEndWant
+}
+
+// sessionEndTable is the table: end, then declared, then lanes.
+var sessionEndTable = func() []sessionEndCell {
+	var cells []sessionEndCell
+	row := func(end sessionEnd, declared bool, want sessionEndWant, lanes ...string) {
+		for _, l := range lanes {
+			cells = append(cells, sessionEndCell{end: end, declared: declared, lanes: l, want: want})
+		}
+	}
+	offline, online := store.NodeStateOffline, store.NodeStateOnline
+	all := []string{lanesNone, lanesAttached, lanesDetached}
+	withRetiring := append(append([]string{}, all...), lanesRetiring)
+
+	// Declared: the lane outlives the session only to finish its streams.
+	row(endAgentGone, true, sessionEndWant{lane: retires(retireSessionClosed), earlierDrains: true, node: offline}, withRetiring...)
+	row(endLeaderChanged, true, sessionEndWant{lane: retires(retireLeaderChanged), earlierDrains: true}, withRetiring...)
+	row(endReplaced, true, sessionEndWant{lane: retires(retireSessionReplaced), earlierDrains: true, replaced: true, node: online}, withRetiring...)
+	row(endStopped, true, sessionEndWant{lane: stopsLane, node: offline}, withRetiring...)
+
+	// Not declared: the lane closes with the session, whatever ends it.
+	row(endAgentGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endWriteFailed, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endKick, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endLeaderChanged, false, sessionEndWant{lane: closesLane}, all...)
+	row(endReplaced, false, sessionEndWant{lane: closesLane, replaced: true, node: online}, all...)
+	row(endStopped, false, sessionEndWant{lane: stopsLane, node: offline}, all...)
+	return cells
+}()
+
+func TestEverySessionEndLeavesItsLanesOnce(t *testing.T) {
+	for _, cell := range sessionEndTable {
+		name := fmt.Sprintf("%s/%s/%s", cell.end.name, map[bool]string{true: "declared", false: "not declared"}[cell.declared], cell.lanes)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSessionEndFixture(t, cell.declared, cell.lanes)
+			old := f.h.session(f.uuid)
+			if old == nil {
+				t.Fatal("no session holds the node before the end")
+			}
+			cell.end.end(t, f, old)
+			f.check(t, old, cell.want)
+		})
+	}
+}
+
+// Each end has a cell for both answers to the capability, and every cell's
+// lanes are a lane state; a lane already retiring needs the capability.
+func TestSessionEndTableNamesItsCells(t *testing.T) {
+	seen := map[string]bool{}
+	for _, cell := range sessionEndTable {
+		key := fmt.Sprintf("%s|%t|%s", cell.end.name, cell.declared, cell.lanes)
+		if seen[key] {
+			t.Fatalf("cell %s is listed twice", key)
+		}
+		seen[key] = true
+		switch cell.lanes {
+		case lanesNone, lanesAttached, lanesDetached:
+		case lanesRetiring:
+			if !cell.declared {
+				t.Fatalf("cell %s: only an agent that declared retirement has a retiring lane", key)
+			}
+		default:
+			t.Fatalf("cell %s: %q is not a lane state", key, cell.lanes)
+		}
+	}
+	for _, end := range sessionEnds {
+		if !seen[fmt.Sprintf("%s|%t|%s", end.name, false, lanesAttached)] {
+			t.Errorf("end %q has no cell", end.name)
+		}
+	}
+}
+
+// failingCtrlWrites is a ctrl stream whose writes fail, as on a stream the
+// peer closed; reads and Close reach the real stream.
+type failingCtrlWrites struct{ io.ReadWriteCloser }
+
+func (failingCtrlWrites) Write([]byte) (int, error) { return 0, errors.New("ctrl stream closed") }
+
+type sessionEndFixture struct {
+	h     *Hub
+	log   *retireLog
+	srv   *httptest.Server
+	uuid  string
+	token string
+	caps  []string
+	ctrl  *yamux.Session
+	reg   proto.Registered
+	// lane is the session's current lane at the end, nil without one.
+	lane  *yamux.Session
+	agent *laneAgent
+	// earlier is the lane already retiring, with tunnel open on it.
+	earlier      *yamux.Session
+	tunnel       net.Conn
+	agentTunnel  *yamux.Stream
+	retiringSeen int
+}
+
+func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEndFixture {
+	t.Helper()
+	shortRetirePoll(t)
+	f := &sessionEndFixture{h: newTestHub(t), log: &retireLog{}}
+	f.h.log = slog.New(slog.NewTextHandler(f.log, nil))
+	f.uuid, f.token = newTestNode(t, f.h.store)
+	f.srv = httptest.NewServer(http.HandlerFunc(f.h.ServeWS))
+	t.Cleanup(f.srv.Close)
+	t.Cleanup(f.h.StopSessions)
+	if declared {
+		f.caps = []string{proto.CapDataLaneRetire}
+	}
+	var synced <-chan struct{}
+	f.ctrl, f.reg, synced = dialCtrlLaneWithCaps(t, f.srv, f.token, f.caps)
+	select {
+	case <-synced:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no desired-state replay on the ctrl stream")
+	}
+	attach := func() (*yamux.Session, *laneAgent) {
+		t.Helper()
+		lane := dialDataLane(t, f.srv, proto.DataHello{NodeToken: f.token, SessionID: f.reg.SessionID})
+		agent := serveLaneAgent(lane)
+		waitFor(t, 5*time.Second, func() bool {
+			s := f.h.session(f.uuid)
+			if s == nil {
+				return false
+			}
+			s.dataMu.Lock()
+			defer s.dataMu.Unlock()
+			return s.data != nil && !s.data.IsClosed() && len(s.lanes) > 0
+		}, "the data lane to attach")
+		return lane, agent
+	}
+	switch lanes {
+	case lanesNone:
+	case lanesAttached:
+		f.lane, f.agent = attach()
+	case lanesDetached:
+		lane, _ := attach()
+		_ = lane.Close()
+		waitFor(t, 5*time.Second, func() bool { return f.h.DataLaneState(f.uuid) == "detached" }, "the data lane to detach")
+	case lanesRetiring:
+		var earlierAgent *laneAgent
+		f.earlier, earlierAgent = attach()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var err error
+		if f.tunnel, err = f.h.session(f.uuid).openStream(ctx, proto.StreamHeader{Kind: proto.StreamTunnel, Dst: "127.0.0.1:1"}); err != nil {
+			t.Fatal(err)
+		}
+		f.agentTunnel = <-earlierAgent.tunnels
+		f.lane, f.agent = attach()
+		waitFor(t, 5*time.Second, func() bool { return earlierAgent.notices.Load() == 1 }, "the earlier lane's lane.retire notice")
+		f.retiringSeen = 1
+		if f.earlier.IsClosed() {
+			t.Fatal("the earlier lane closed under its open tunnel")
+		}
+	default:
+		t.Fatalf("unknown lane state %q", lanes)
+	}
+	return f
+}
+
+func (f *sessionEndFixture) check(t *testing.T, old *Session, want sessionEndWant) {
+	t.Helper()
+	select {
+	case <-old.closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the session did not end")
+	}
+	retiring := func() []string {
+		var mine []string
+		for _, line := range f.log.lines("data lane retiring") {
+			if strings.Contains(line, "session_id="+f.reg.SessionID) {
+				mine = append(mine, line)
+			}
+		}
+		return mine
+	}
+	if f.lane != nil {
+		if !waitClosed(f.lane) {
+			waitFor(t, 5*time.Second, f.lane.IsClosed, "the session's data lane to end")
+		}
+		// The ending session's goroutines have run by the time its lane is
+		// closed; a second end of the same lane would show by now.
+		time.Sleep(5 * time.Duration(laneRetirePoll.Load()))
+		notices, lines := f.agent.notices.Load(), retiring()[f.retiringSeen:]
+		switch {
+		case want.lane.stopped:
+			if notices > 1 || len(lines) > 1 {
+				t.Fatalf("the stopped session's lane got %d notices and %d retirement lines, want at most one", notices, len(lines))
+			}
+		case want.lane.retire != "":
+			if notices != 1 || len(lines) != 1 || !strings.Contains(lines[0], "reason="+want.lane.retire) {
+				t.Fatalf("the lane was not retired once for %s: %d notices, lines %q", want.lane.retire, notices, lines)
+			}
+		default:
+			if notices != 0 || len(lines) != 0 {
+				t.Fatalf("the lane was retired, want closed: %d notices, lines %q", notices, lines)
+			}
+		}
+	} else if lines := retiring()[f.retiringSeen:]; len(lines) != 0 {
+		t.Fatalf("a session without a current lane retired one: %q", lines)
+	}
+
+	if f.earlier != nil {
+		if want.earlierDrains {
+			// The engine's next part arrives, the client's bytes reach the
+			// agent, and the lane closes only once the tunnel ends.
+			if _, err := io.WriteString(f.agentTunnel, "part\n"); err != nil {
+				t.Fatalf("agent write on the retiring lane's tunnel: %v", err)
+			}
+			if line, err := bufio.NewReader(f.tunnel).ReadString('\n'); err != nil || line != "part\n" {
+				t.Fatalf("tunnel on the retiring lane = %q, %v", line, err)
+			}
+			if f.earlier.IsClosed() {
+				t.Fatal("the retiring lane closed under its open tunnel")
+			}
+			_ = f.agentTunnel.Close()
+			_ = f.tunnel.Close()
+		}
+		waitFor(t, 5*time.Second, f.earlier.IsClosed, "the earlier lane to close")
+	}
+
+	waitFor(t, 5*time.Second, func() bool {
+		cur := f.h.session(f.uuid)
+		if want.replaced {
+			return cur != nil && cur != old
+		}
+		return cur == nil
+	}, "the hub's table to settle")
+	if want.node != "" {
+		waitFor(t, 5*time.Second, func() bool {
+			node, err := f.h.store.NodeByUUID(f.uuid)
+			return err == nil && node.State == want.node
+		}, "the node to be "+want.node)
+	}
+}
+
+// Cells open work will add, each in the change that makes it true, failing
+// before that change. This list is documentation; nothing reads it.
+//
+//   - GWKS-655 (ADR 0110), "ctrl_write_failed" declared, every lane state:
+//     the lane is retired (ctrl_write_failed), and a lane already retiring
+//     drains. Today writeCtrl ends the session with Close, which closes it.
+//   - ADR 0110, "ctrl_write_timeout": the 30 s write deadline closes the
+//     lane, declared or not, and a lane already retiring drains.
+//   - ADR 0110, "handshake_failed", including the refusal of a hub that
+//     does not hold sessions: the session never holds the node, a lane is
+//     closed, and the node's state is not written.
+//   - ADR 0110, a lane that attaches after the end, on serveDataLane and on
+//     the server_dial dial path: the end's policy applies to it.
+//   - ADR 0110, the end of 1000 sessions on a leader change with a blocking
+//     store: every ctrl and lane ends within a second.
+//   - ADR 0110, the offline write: none for leader_changed, session_replaced
+//     and handshake_failed; for the rest, only while the hub holds sessions,
+//     after one Superseded() wait on a cluster hub. The leader_changed cells
+//     leave the node's state unasserted until then.
+//   - ADR 0110 removes Hub.Kick; its row goes, and "kick" declared is not
+//     added.
+//   - ADR 0110, a relayed session's ends (AgentRelay moving to another
+//     member, AgentRelay.Close, DropAll) and the server_dial ctrl end, all
+//     session_closed.
