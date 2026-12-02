@@ -86,9 +86,10 @@ func failureCauseMessage(c proto.FailureCause) dto.ProductMessage {
 	return dto.ProductMessage{Code: c.Code, Params: params, Message: aihelper.CauseFallback(c)}
 }
 
-// eventRuntimeFailure replaces the structured reason a failed transition's
-// event stores with the product message the client renders; the event's
-// detail param stays its English fallback.
+// eventRuntimeFailure replaces the structured reason an event stores (a
+// failed transition's, or the failed attempt of a rebuild or give-up entry)
+// with the product message the client renders; the event's English text
+// stays its fallback: a transition's detail param, an attempt entry's reason.
 func eventRuntimeFailure(params map[string]any) {
 	if _, ok := params["failure"]; !ok {
 		return
@@ -98,6 +99,9 @@ func eventRuntimeFailure(params map[string]any) {
 		delete(params, "failure")
 		return
 	}
-	detail, _ := params["detail"].(string)
-	params["failure"] = runtimeFailureMessage(*failure, detail)
+	fallback, _ := params["detail"].(string)
+	if fallback == "" {
+		fallback, _ = params["reason"].(string)
+	}
+	params["failure"] = runtimeFailureMessage(*failure, fallback)
 }

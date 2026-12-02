@@ -78,9 +78,11 @@ func storedRuntimeFailure(failure *proto.RuntimeFailure) string {
 	return string(mustJSON(failure.Bounded().Normalized()))
 }
 
-// withEventFailure adds the reason of a failed transition to its event's
-// params, so the timeline renders it from its code.
-func withEventFailure(params map[string]any, failure *proto.RuntimeFailure) map[string]any {
+// WithEventFailure adds the coded reason of a failure to its event's params:
+// a failed transition's, or the failed attempt a rebuild or a give-up entry
+// is about. The timeline and the scheduling history render it from its code;
+// the event's English text stays the fallback.
+func WithEventFailure(params map[string]any, failure *proto.RuntimeFailure) map[string]any {
 	if failure != nil && failure.Code != "" {
 		params[eventFailureParam] = failure.Bounded().Normalized()
 	}
@@ -154,7 +156,7 @@ func (s *Store) setInstanceState(uuid, state, message string, failure *proto.Run
 		return err
 	}
 	s.Bus.Advance("instance") // announced after the event row; see Bus.Advance
-	params := withEventFailure(map[string]any{"state": state, "detail": message}, failure)
+	params := WithEventFailure(map[string]any{"state": state, "detail": message}, failure)
 	if cleared && inst.Phase != "" && inst.Phase != proto.PhaseSleep {
 		// The phase this failure ends is gone from the row, so the report
 		// that later ends the row has nothing to summarize: its summary goes

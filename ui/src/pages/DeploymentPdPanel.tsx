@@ -9,6 +9,7 @@ import DeploymentPdScaleModal from "./DeploymentPdScaleModal";
 import { replicaCount } from "./DeploymentReplicaActions";
 import { RoleSleepActions } from "./DeploymentSleepControls";
 import { UnitRetryAlert } from "./OrderDialogs";
+import { attemptFailureText } from "../runtimeFailure";
 
 // pdStateBadge maps the derived PD state (never persisted, see ADR 0028) to
 // the same Badge status vocabulary the ordinary deployment state column uses.
@@ -63,6 +64,7 @@ export default function DeploymentPdPanel({ dep, onChanged }: { dep: Deployment;
 // budget back without touching the others (ADR 0029).
 function PdExhaustedUnits({ dep, onChanged }: { dep: Deployment; onChanged: () => void }) {
   const { t } = useTranslation("deployments");
+  const { t: tCommon } = useTranslation(["common", "ai"]);
   const units = (dep.pd?.roles ?? []).flatMap((role) =>
     role.units.map((unit, index) => ({ role: role.role, index, unit })).filter((item) => item.unit.retry_exhausted),
   );
@@ -76,7 +78,7 @@ function PdExhaustedUnits({ dep, onChanged }: { dep: Deployment; onChanged: () =
             index: index + 1,
             node: unit.node_name || unit.node_uuid,
             attempts: unit.failed_attempts ?? 0,
-            reason: unit.last_failure ?? "",
+            reason: attemptFailureText(tCommon, unit.last_runtime_failure, unit.last_failure),
           })}
           retry={() => api.retryDeploymentUnit(dep.id, { role, index })}
           onDone={onChanged}

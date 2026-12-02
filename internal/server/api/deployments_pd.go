@@ -82,5 +82,5 @@ func pdStateOf(view replicaView, facts deployment.Facts) string {
 // the newest failure, and whether the controller gave up on it.
 func unitAttempts(rows deployment.Rows, item *dto.DeploymentPDUnit, slot planning.UnitSlot, attempts []store.Instance) {
 	spent := spentAttempts(rows, slot, attempts)
-	item.FailedAttempts, item.LastFailure, item.RetryExhausted = spent.count, spent.lastFailure, spent.exhausted
+	item.FailedAttempts, item.LastFailure, item.LastRuntimeFailure, item.RetryExhausted = spent.count, spent.lastFailure, spent.lastRuntimeFailure, spent.exhausted
 }

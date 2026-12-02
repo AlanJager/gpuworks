@@ -816,7 +816,7 @@ func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) er
 	// of the phase it ends, so the timeline says more with twenty rows than the
 	// old one said with seventy thousand.
 	if st.State != "" && (prev != st.State || prevPhase != st.Phase) {
-		params := withEventFailure(map[string]any{
+		params := WithEventFailure(map[string]any{
 			"state": st.State, "phase": st.Phase, "detail": st.Message,
 			"progress": st.Progress, "bytes_done": st.BytesDone, "bytes_total": st.BytesTotal, "rate_bps": st.RateBPS,
 		}, st.RuntimeFailure)

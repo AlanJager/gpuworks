@@ -7,7 +7,7 @@ import { isOperatorEvent, operatorEventText } from "./operatorEvents.ts";
 import { stateLabel } from "./state.ts";
 import { formatBytes as formatSize } from "../format";
 import { storageStateLabel } from "../storageDisplay";
-import { isProductMessage, runtimeFailureText } from "../runtimeFailure";
+import { attemptFailureText, isProductMessage, runtimeFailureText } from "../runtimeFailure";
 
 export const instanceEventCodes = [
   "INSTANCE_CREATED",
@@ -59,13 +59,16 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
   const fromBytes = numberParam(event, "from_bytes");
   const toBytes = numberParam(event, "to_bytes");
   const transport = paramText(event, "transport");
+  // A rebuild or give-up entry's reason: its failed attempt's coded reason
+  // when the entry carries one, else the English message it recorded.
+  const reason = attemptFailureText(tCommon, event.params?.failure, paramText(event, "reason"));
   const text = t(`instance.event.${code}`, {
     transport: transport ? t(`instance.pdTransport.${transport}`, { defaultValue: transport }) : "",
     bytes: bytes != null ? formatSize(bytes, { compact: true }) : "",
     rdmaBytes: rdmaBytes != null ? formatSize(rdmaBytes, { compact: true }) : "",
     from: fromBytes != null ? formatSize(fromBytes, { compact: true }) : "",
     to: toBytes != null ? formatSize(toBytes, { compact: true }) : "",
-    reason: paramText(event, "reason"),
+    reason,
     what: paramText(event, "what"),
     instances: numberParam(event, "instances") ?? "",
     live: numberParam(event, "live") ?? "",
@@ -75,7 +78,7 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
     instance: paramText(event, "instance").slice(0, 8),
     attempts: numberParam(event, "attempts") ?? "",
     attempt: numberParam(event, "attempt") ?? "",
-    reasonNote: paramText(event, "reason") ? t("instance.reasonNote", { reason: paramText(event, "reason") }) : "",
+    reasonNote: reason ? t("instance.reasonNote", { reason }) : "",
     storage: paramText(event, "storage"),
     node: paramText(event, "node"),
     component: paramText(event, "component"),
