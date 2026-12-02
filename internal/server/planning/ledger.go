@@ -415,10 +415,11 @@ func nodeSnapshot(st *store.Store, node *store.Node, dtypeOK bool, dtypeReason s
 		Vendor:   vendor,
 		GPUs:     gpus,
 		Topology: st.NodeTopology(node.ID),
-		// A node whose runtime cannot hand a container its accelerators is
-		// not refused here: the platform cordons it (Node.RuntimeGPUBlocked),
-		// because the operator must be able to override that, and a gate
-		// in the snapshot they could not.
+		// A node whose runtime cannot run instances (it cannot hand a
+		// container the accelerators, or never came up) is not refused
+		// here: the platform cordons it (Node.RuntimeGPUBlocked), because
+		// the operator must be able to override that, and a gate in the
+		// snapshot they could not.
 		DtypeSupported:        dtypeOK,
 		DtypeReason:           dtypeReason,
 		DiskAvailBytes:        modelDiskAvailable(node),

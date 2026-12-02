@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // RoutingDeployments returns the active deployment rows needed by the proxy's
@@ -144,4 +146,19 @@ func recentScheduleEventsQuery(db *gorm.DB, firstID uint) *gorm.DB {
 	latest := db.Model(&InstanceEvent{}).Select("MAX(id)").
 		Where("kind = ? AND deployment_id <> 0 AND id >= ?", EventKindSchedule, firstID).Group("deployment_id")
 	return db.Where("id IN (?)", latest)
+}
+
+// NodesWithoutRuntime is those of nodeIDs whose agent reports that the
+// runtime it was told to use never came up (proto.RuntimeUnavailable, ADR
+// 0097), with their identity and the code, in one query however many nodes
+// are asked about.
+func (s *Store) NodesWithoutRuntime(nodeIDs []uint) ([]Node, error) {
+	if len(nodeIDs) == 0 {
+		return nil, nil
+	}
+	var nodes []Node
+	err := s.reader().Select(append(append([]string(nil), nodeIdentityColumns...), "runtime_driver", "runtime_gpu_blocked")).
+		Where("id IN ? AND runtime_gpu_blocked IN ?", nodeIDs, proto.RuntimeUnavailableCodes()).
+		Find(&nodes).Error
+	return nodes, err
 }

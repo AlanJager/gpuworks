@@ -161,6 +161,7 @@ kubectl -n <namespace> logs ds/gpuworks-agent
 | agent Pod 在运行，但节点不出现，agent 日志反复连接失败 | `kubectl -n <namespace> logs ds/gpuworks-agent` 里的连接错误；节点上能否访问「管理节点接入地址」 | 地址必须是集群节点能解析、能访问的（agent 用节点自己的 DNS，不能写集群内的 Service 名；agent 主动外连，不需要节点入站端口）。地址在条目创建后不能改，要改就删掉条目重建，见[接入](connect-kubernetes.md#接入)；连通性的通用检查见上一节 |
 | agent Pod 在运行、已连上 server，但节点不出现，或出现后又消失 | `describe pod <agent-pod>` 的 Events 里有 Warning `GpuworksEnrollRefused`：注册被拒绝，事件里写明原因（`node_taken`、`unknown_token`、`other_cluster`）和处理办法；没有这条事件、日志里也没有拒绝时，多半是节点没有受支持的加速卡，agent 待命不注册 | `node_taken`：同集群的另一个条目占着这个节点，等它在该节点离线超过 15 分钟，或调整两个条目的节点选择器；`unknown_token`：接入令牌被吊销，重新创建条目；`other_cluster`：令牌属于另一个集群。详见[加速卡厂商：自动识别](connect-kubernetes.md#加速卡厂商自动识别)。事件需要 manifest 的 Role 里有 `events` 的 `create`，旧 manifest 重新应用后才有，没有时只是看不到事件 |
 | 节点在线，GPU 设备上有「GPU 设备为软隔离」标签 | 节点详情「基础信息」里的标签和下面的原因、命令 | 不是故障：集群用 HAMi 等 device plugin 取代了 NVIDIA 的，NVIDIA 容器工具包又处在 CDI 模式，实例能跑，但 Pod 看得到节点的全部 GPU 设备、只有 CUDA 被 `CUDA_VISIBLE_DEVICES` 限制。需要严格隔离时按标签里的命令改，见[加速卡厂商：自动识别](connect-kubernetes.md#加速卡厂商自动识别) |
+| 节点在线，但被平台停止调度，悬停「已停止调度」说 agent 连不上容器运行时（`runtime_unreachable`）或运行时没能准备好（`runtime_setup_failed`）；新部署评估为 `node_cordoned`，节点上的实例提示无法启动、检查或删除，删除一直停在「删除中」 | agent 日志里的 `kube runtime unavailable` 及其错误：`runtime_unreachable` 是连不上 API server 或它返回 5xx / 429（在节点上试 `kubectl get --raw /readyz`，或 `curl -k https://<API server>/readyz`）；`runtime_setup_failed` 是 API server 拒绝（如 403，ServiceAccount 的 RBAC 不全）、API server 的证书 Pod 不信任、Pod 缺 `GPUWORKS_KUBE_*` 环境变量、kubelet 用的不是 containerd，或准备主机工具失败 | 两种情况 agent 都一直在重试（间隔从 5 秒翻倍到 1 分钟，带随机抖动），探测通过后自动重启并装上运行时，下一次上报平台自动恢复调度，等待中的删除随之完成，不用手动重启。`runtime_unreachable`：恢复集群的 API server。`runtime_setup_failed`：按日志里的错误修好（RBAC 随 manifest 下发，重新应用即可）；缺环境变量时要重新应用 manifest，Pod 重建后才生效。运行时恢复之前删除不会被确认，因为 Pod 可能还在不通的 API 后面运行；确定节点上已没有该实例的 Pod 时，可以强制删除部署 |
 | 实例起来了，但经网关访问不通、端口像被「吃掉」，或集群里有 NodePort 服务 | 条目的引擎端口段（默认 `40000-42767`）是否与集群的 NodePort 范围（默认 `30000-32767`，由 API server 的 `--service-node-port-range` 决定）重叠 | kube-proxy 会把发往本机地址的 NodePort 流量转走。编辑条目改引擎端口段，保存后立即生效，已在跑的实例保持原端口、之后分配的端口用新范围，保存响应会列出落在新范围之外的运行中实例（`KUBE_ENGINE_PORTS_OUTSIDE`），见[接入](connect-kubernetes.md#接入)与[修改集群条目](connect-kubernetes.md#修改集群条目) |
 
 修好后确认节点出现在「计算节点」页且在线。以上都对不上时，保留 `describe pod` 的 Events 与 agent 日志，见本页末尾「仍未解决？」。
@@ -545,6 +546,8 @@ socket 属于本机自己的组（如 gid 999），目录服务里的同名组�
 指定了运行时（或昇腾节点）而运行时给不了容器加速卡时（`gpu_plugin_missing` / `gpu_runtime_unconfigured`），
 平台会自动停止该节点的调度：节点列表里「已停止调度」标记悬停可看原因，节点详情的「运行时插件」一行标出缺失的插件并可复制安装命令；
 原因没解决就手动恢复调度时，界面会先警告该原因，下一次上报时平台还会再次停止调度；
+
+指定的运行时根本没起来时（如 Kubernetes 节点连不上 API server），agent 上报 `runtime_unreachable` 或 `runtime_setup_failed`，平台同样停止调度，处理见 [Kubernetes 节点不加入或不上线](#kubernetes-节点不加入或不上线)。
 
 原因消失（插件装好，或 agent 换到不需要插件的运行时）后的第一次上报，平台自动恢复调度。
 平台记录停止调度是谁设的，只解除自己设的：运维手动停止的节点（包括在平台停止之后又手动停止的）不会被自动恢复。

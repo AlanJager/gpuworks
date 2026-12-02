@@ -600,11 +600,13 @@
     "title": "Scheduling on {{node}}",
     "current": "Scheduling:",
     "blocked": {
-      "title": "This node's runtime cannot use its accelerators",
-      "description": "{{reason}}\n\nEvery deployment placed here would fail when its container starts. The platform cordoned the node for this reason and will do so again on its next report unless the cause is fixed.",
+      "title": "This node's container runtime cannot run instances",
+      "description": "{{reason}}\n\nNo deployment placed here could start. The platform cordoned the node for this reason and will do so again on its next report unless the cause is fixed.",
       "reason": {
         "gpu_plugin_missing": "The container runtime {{runtime}} needs the vendor GPU plugin {{plugin}}, which is not installed, so a container cannot be given this node's accelerators.",
-        "gpu_runtime_unconfigured": "{{runtime}} has no GPU support configured, so a container cannot be given this node's accelerators. Point {{runtime}} at the vendor plugin (NVIDIA: nvidia-ctk runtime configure --runtime=docker, then restart Docker)."
+        "gpu_runtime_unconfigured": "{{runtime}} has no GPU support configured, so a container cannot be given this node's accelerators. Point {{runtime}} at the vendor plugin (NVIDIA: nvidia-ctk runtime configure --runtime=docker, then restart Docker).",
+        "runtime_unreachable": "The agent cannot reach its container runtime (on Kubernetes, the API server does not answer). It keeps asking and recovers on its own once the runtime answers.",
+        "runtime_setup_failed": "The agent's container runtime could not be set up; the agent log says why. The agent recovers on its own once it is fixed; missing Pod environment variables need the manifest reapplied."
       }
     },
     "recordon": {

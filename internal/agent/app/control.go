@@ -208,6 +208,8 @@ func (n *NodeRuntime) OnStateSync(ctx context.Context, ds proto.DesiredState) {
 			// no per-instance report for a container no deployment refers to.
 			n.log.Warn("orphan container cleanup failed; leaked containers may remain", "driver", n.RuntimeDriverName(), "err", err)
 		}
+	} else {
+		n.runtimeChoice.answerWithoutRuntime(n.log, ds.Instances, nil, n.reportInstance)
 	}
 	if n.bench != nil {
 		n.bench.SetDesiredFull(ctx, ds.Benchmarks)
@@ -242,6 +244,8 @@ func (n *NodeRuntime) OnStateUpdate(ctx context.Context, su proto.StateUpdate) b
 		n.engine.ApplyUpdate(ctx, su.Instances, su.RemovedInstances)
 		n.engine.UpdateObservations(su.Observations)
 		n.engine.ReleaseManagedDirDeployments(su.ReleasedDirDeployments)
+	} else {
+		n.runtimeChoice.answerWithoutRuntime(n.log, su.Instances, su.RemovedInstances, n.reportInstance)
 	}
 	if n.bench != nil {
 		n.bench.ApplyUpdate(ctx, su.Benchmarks, su.RemovedBenchmarks)
