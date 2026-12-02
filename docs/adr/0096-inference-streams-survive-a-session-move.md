@@ -98,3 +98,4 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 - 文档：`docs/explanation/control-plane-cluster.md` 与 `docs-en` 对应页（含 translation-source-sha256），`docs/adr/README.md` 索引。
 - 一个节点在一段时间内可能同时有一条当前数据通道和若干条退役通道，后者不在 hub 的会话表里，不影响节点连接状态（ADR 0074）与期望状态下发。
 - 推理请求记录（`ux.db`，每个成员各自一份、不复制）由实际转发请求的成员写入：退役通道上的请求记在旧 leader 上，与今天在 leader 变化前已经转发的请求一样。
+- [ADR 0110](0110-session-migration.md) 实施后，会话的结束路径统一为一个 `End(reason)`：决策 1 的四种情形改由 0110 决策 2 的结束原因表决定（另加写 ctrl 失败 `ctrl_write_failed`、通道晚于会话结束才挂上两种），决策 6 的原因加 `ctrl_write_failed`，`DropSessions` 由领导处理器在状态边沿上调用的 `EndSessions` 取代（ADR 0109）。
