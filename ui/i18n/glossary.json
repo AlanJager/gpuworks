@@ -1512,6 +1512,36 @@
       }
     },
     {
+      "term_en": "Account State",
+      "translations": {
+        "zh": "账号状态"
+      }
+    },
+    {
+      "term_en": "Locked Account",
+      "translations": {
+        "zh": "锁定账号"
+      }
+    },
+    {
+      "term_en": "Login Throttle",
+      "translations": {
+        "zh": "登录限流"
+      }
+    },
+    {
+      "term_en": "Disabled Tenant",
+      "translations": {
+        "zh": "停用租户"
+      }
+    },
+    {
+      "term_en": "State Reason",
+      "translations": {
+        "zh": "状态原因"
+      }
+    },
+    {
       "term_en": "Sign-in Ticket",
       "translations": {
         "zh": "登录票据"

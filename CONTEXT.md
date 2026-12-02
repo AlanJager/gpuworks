@@ -943,11 +943,31 @@ _Avoid_: 平台句柄（与[[平台数据]]混淆：跨租户句柄读的是租�
 
 **停用账号 — Disabled Account**:
 ADR 0085。`users.disabled_at` 不为空的账号：全部管理会话立即删除，登录、平台令牌与推理 API key 一律以 `USER_DISABLED` 拒绝；数据与 key 保留，重新启用后照常可用，已提交的批处理照常完成。只由管理员或身份连接器的明确停用产生，连接器掉线不会停用任何人；最后一个启用的本地管理员（`users.local_admin` 为真的管理员）不能停用（`LAST_LOCAL_ADMIN`）。
-_Avoid_: 停用用户（同一概念，统一叫停用账号）、删除账号、锁定账号（锁定指登录限流）
+_Avoid_: 停用用户（同一概念，统一叫停用账号）、删除账号、锁定账号（另一种[[账号状态]]，见[[锁定账号]]）
 
 **租户子表 — Tenant Child Table**:
 ADR 0099（尚未实施）。不存 `tenant_id`、租户取父行的[[租户数据]]表（如 `instance_events` 取部署的租户，部署删掉后取 `DeletedDeployment` 的）；只能经先在租户内读出父行、或带着句柄读出的父行 id 的句柄方法读写，两层检查按子表到父表的映射核对。实体注释写 `// Ownership: tenant, from <父类型>.`。
 _Avoid_: 派生租户表、弱实体、从表
+
+**账号状态 — Account State**:
+ADR 0100（尚未实施）。账号有三种状态：启用、[[锁定账号|锁定]]、[[停用账号|停用]]；每种只由它拒绝什么来定义，锁定与停用互相独立，同时成立时按停用拒绝。
+_Avoid_: 账号状态机、active/inactive、冻结
+
+**锁定账号 — Locked Account**:
+ADR 0100（尚未实施）。`users.locked_at` 不为空、且 `locked_until` 为空或晚于当前 UTC 时间的账号：登录（密码、连接器、票据兑换）在密码校验之后以 `ACCOUNT_LOCKED` 拒绝，已有管理会话立即删除，平台令牌被拒；推理 API key 照常可用。原因取[[状态原因]]之一；过期的锁读作未锁定，不写库。
+_Avoid_: 登录限流（那是 `LOGIN_THROTTLED`）、冻结、暂停
+
+**登录限流 — Login Throttle**:
+ADR 0100 定名（机制已存在）。`api/auth_throttle.go` 的 `loginThrottle`：进程内按客户端地址与账号名计失败次数，超过就回 429 `LOGIN_THROTTLED`，30 分钟不活动就忘掉。不落库，不是[[账号状态]]，也从不写锁定。
+_Avoid_: 锁定、锁定账号
+
+**停用租户 — Disabled Tenant**:
+ADR 0100（尚未实施）。`tenants.disabled_at` 不为空的[[租户]]：账号登录、管理会话、平台令牌与 API key 都以 `TENANT_DISABLED` 拒绝，新的工作被拒绝；运行中的实例与已提交的批处理照常继续，账号的行不改写。[[默认租户]]不能停用（`TENANT_DEFAULT_PROTECTED`）。
+_Avoid_: 暂停租户、冻结租户、删除租户
+
+**状态原因 — State Reason**:
+ADR 0100（尚未实施）。锁定账号与停用租户时记下的原因码，取封闭集合 `admin`、`policy`、`security`；`admin` 只由核心管理接口写入，控制台按码显示文案，不存自由文字。
+_Avoid_: 备注、说明文字
 
 **登录票据 — Sign-in Ticket**:
 ADR 0085。[[身份连接器]]在身份源校验过一个人之后，经 `Accounts().SignIn` 从核心换到的一次性凭证：60 秒内有效、只能兑换一次、库里只存哈希（`sign_in_tickets`），绑定在发起登录的那个浏览器的[[浏览器绑定]]上。浏览器拿它到 `/api/v1/auth/complete`，核心兑换后建立会话。
