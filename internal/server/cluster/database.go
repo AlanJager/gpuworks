@@ -46,7 +46,18 @@ type DatabaseConfig struct {
 	// process was told, so nothing outside the node follows it: commands
 	// tell the process and leave this empty.
 	StorageTier storagetier.Tier
+	// RunAs starts the database process as that account instead of this
+	// process's. Only a maintenance command run by root sets it, to the
+	// owner of an existing single-member directory (docs/adr/0107): files
+	// the process writes then stay readable by the service that owns them.
+	// nil, for serve and the cluster commands, keeps this process's account
+	// and environment.
+	RunAs *HelperAccount
 }
+
+// HelperAccount is the account a database process runs as. It is only ever
+// the owner of the directory it serves; supplementary groups are dropped.
+type HelperAccount struct{ UID, GID uint32 }
 
 type Member struct {
 	ID      uint64
@@ -126,6 +137,11 @@ func (c DatabaseConfig) validate() error {
 	}
 	if _, err := storagetier.Parse(string(c.StorageTier)); err != nil {
 		return err
+	}
+	// Another account runs only a single member without transport: this
+	// process writes the transport files, which that account could not read.
+	if c.RunAs != nil && (c.ListenTLS != nil || c.DialTLS != nil || len(c.Seeds) != 0) {
+		return errors.New("a database process run as another account serves a single member without transport or seeds")
 	}
 	secured := c.ListenTLS != nil && c.DialTLS != nil
 	if (c.ListenTLS == nil) != (c.DialTLS == nil) {

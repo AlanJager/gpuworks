@@ -163,6 +163,14 @@ func helperBinary() (string, error) {
 }
 
 func helperCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
+	return helperCommandAs(ctx, nil, args...)
+}
+
+// helperCommandAs is helperCommand for a database process run as as. Such a
+// process gets helperAccountEnvironment instead of this one's: an account
+// can read its own processes' environments, and root's must not reach the
+// service account that way. nil is helperCommand.
+func helperCommandAs(ctx context.Context, as *HelperAccount, args ...string) (*exec.Cmd, error) {
 	bin, err := helperBinary()
 	if err != nil {
 		return nil, err
@@ -175,15 +183,32 @@ func helperCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	}
 	// The child must not outlive a server that was killed outright.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if as != nil {
+		// The kernel applies the parent-death signal after the credentials
+		// change, so the child still dies with this process.
+		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: as.UID, Gid: as.GID, Groups: []uint32{}}
+		cmd.Env = helperAccountEnvironment()
+	}
 	return cmd, nil
 }
 
+// helperAccountEnvironment is the whole environment of a database process
+// run as another account: a search path, a neutral home and locale, and the
+// one variable the server process sets for it (startHelperAs).
+func helperAccountEnvironment() []string {
+	return []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/", "LANG=C", roleRecordsEnv + "=1"}
+}
+
 func startHelperUntilReady(ctx context.Context, args []string) (*helperProcess, helperIdentity, error) {
+	return startHelperUntilReadyAs(ctx, args, nil)
+}
+
+func startHelperUntilReadyAs(ctx context.Context, args []string, as *HelperAccount) (*helperProcess, helperIdentity, error) {
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, helperIdentity{}, err
 		}
-		process, info, err := startHelper(ctx, args)
+		process, info, err := startHelperAs(ctx, args, as)
 		if err == nil {
 			return process, info, nil
 		}
@@ -221,8 +246,12 @@ func checkHelperProtocol(reported int) error {
 // startHelper starts the child and waits for its identity line. The child is
 // not bound to ctx after that: only stop ends it.
 func startHelper(ctx context.Context, args []string) (*helperProcess, helperIdentity, error) {
+	return startHelperAs(ctx, args, nil)
+}
+
+func startHelperAs(ctx context.Context, args []string, as *HelperAccount) (*helperProcess, helperIdentity, error) {
 	var info helperIdentity
-	cmd, err := helperCommand(nil, args...)
+	cmd, err := helperCommandAs(nil, as, args...)
 	if err != nil {
 		return nil, info, err
 	}
@@ -234,8 +263,12 @@ func startHelper(ctx context.Context, args []string) (*helperProcess, helperIden
 	cmd.Stderr = notes
 	// Tells the database process that this server files its role records.
 	// One that is not told keeps them to itself, so a server without this
-	// code still finds a start error at the head of standard error.
-	cmd.Env = append(os.Environ(), roleRecordsEnv+"=1")
+	// code still finds a start error at the head of standard error. A
+	// process run as another account already has it in its fixed
+	// environment.
+	if as == nil {
+		cmd.Env = append(os.Environ(), roleRecordsEnv+"=1")
+	}
 	process, err := spawnHelper(cmd)
 	if err != nil {
 		return nil, info, err

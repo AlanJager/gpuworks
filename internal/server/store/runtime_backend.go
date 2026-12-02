@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
@@ -33,6 +35,13 @@ type runtimeDatabase interface {
 	// openLegacyExpanded reopens a multi-member database of the schema
 	// before coordinated migration.
 	openLegacyExpanded(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error)
+	// openMaintenance is the open of a maintenance command
+	// (OpenMaintenance).
+	openMaintenance(ctx context.Context, path string, b *bus.Bus, o OpenOptions) (*Store, error)
+	// readMaintenance opens an existing database the way openMaintenance
+	// does, without migrating or checking its schema, and hands read its
+	// connection.
+	readMaintenance(ctx context.Context, path string, o OpenOptions, read func(context.Context, *gorm.DB) error) error
 	leaderUnavailable(err error) bool
 	readInterrupted(err error) bool
 }
@@ -43,6 +52,9 @@ func (b RuntimeBackend) runtimeDatabase() runtimeDatabase {
 	}
 	return b.database
 }
+
+// Replicated reports whether this backend is the replicated database of a server built with the cluster runtime; the zero value (SQLite) is not.
+func (b RuntimeBackend) Replicated() bool { return b.database != nil }
 
 // ReplicatedLeaderUnavailable reports a dial that found no elected leader.
 // It is always false on SQLite: a local connection has no leader to elect.

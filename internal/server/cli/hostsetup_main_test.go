@@ -10,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/extpkg/hostsetup"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // TestMain points host setup at empty directories of its own, so no test
@@ -24,6 +25,11 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// The command-line fixtures of this package are SQLite databases, in
+	// every build: a build with the cluster runtime would otherwise refuse
+	// each of them as a file to convert. The tests of a replicated database
+	// choose that backend themselves (useServedBackend).
+	servingBackend = func() store.RuntimeBackend { return store.RuntimeBackend{} }
 	newHostSetupHost = func(selfinstall.Runner) hostsetup.Host {
 		return hostsetup.Host{
 			RulesDir: filepath.Join(root, "rules.d"),

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -313,6 +314,11 @@ func ReadPluginMarkers(dsn string) ([]extapi.Marker, error) {
 	if path == "" {
 		return nil, errors.New("plugin markers are read from a database file")
 	}
+	// No SQLite file is not "no markers" when the database is replicated:
+	// this build cannot read it, and saying so is the check's answer.
+	if err := refuseBesideReplica(dsn); err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
@@ -330,6 +336,29 @@ func ReadPluginMarkers(dsn string) ([]extapi.Marker, error) {
 		return nil, nil
 	}
 	return readPluginMarkers(gdb)
+}
+
+// ReadPluginMarkersWith is ReadPluginMarkers on o.Backend. A replicated
+// database is opened the way a maintenance command opens it (OpenMaintenance,
+// o.Release included), but neither migrated nor checked: a newer schema is
+// what an older binary is asked about.
+func ReadPluginMarkersWith(ctx context.Context, dsn string, o OpenOptions) ([]extapi.Marker, error) {
+	if !o.Backend.Replicated() {
+		if o.Release != nil {
+			defer o.Release()
+		}
+		return ReadPluginMarkers(dsn)
+	}
+	var markers []extapi.Marker
+	err := readMaintenanceWith(ctx, dsn, o, func(_ context.Context, db *gorm.DB) error {
+		if !db.Migrator().HasTable(&PluginMarker{}) {
+			return nil
+		}
+		var err error
+		markers, err = readPluginMarkers(db)
+		return err
+	})
+	return markers, err
 }
 
 // SetPluginMarker records m, replacing the marker of the same name.

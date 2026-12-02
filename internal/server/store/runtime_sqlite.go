@@ -94,3 +94,19 @@ func (sqliteRuntimeDatabase) leaderUnavailable(error) bool { return false }
 // readInterrupted is always false: a local SQLite read has no leadership
 // transfer to retry across.
 func (sqliteRuntimeDatabase) readInterrupted(error) bool { return false }
+
+// openMaintenance is OpenWith: a maintenance command opens SQLite the way it
+// always has, and OpenWith refuses to create a file beside a replicated
+// database.
+func (sqliteRuntimeDatabase) openMaintenance(ctx context.Context, path string, b *bus.Bus, o OpenOptions) (*Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return OpenWith(path, b, o)
+}
+
+// readMaintenance is never reached: the SQLite reads of a maintenance
+// command keep their own read-only openers.
+func (sqliteRuntimeDatabase) readMaintenance(context.Context, string, OpenOptions, func(context.Context, *gorm.DB) error) error {
+	return errors.New("maintenance reads of SQLite use their own read-only openers")
+}

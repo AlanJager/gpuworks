@@ -186,3 +186,29 @@ func TestProcessExclusionAndReleaseAfterExit(t *testing.T) {
 		})
 	}
 }
+
+// A lock in a directory another account owns is not a way to reach another
+// file: a symbolic or hard link at the lock's path is refused, and the file
+// it names keeps its mode.
+func TestAcquireRefusesALinkedLockFile(t *testing.T) {
+	for name, plant := range map[string]func(string, string) error{"symbolic link": os.Symlink, "hard link": os.Link} {
+		t.Run(name, func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "victim")
+			if err := os.WriteFile(target, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			lock := filepath.Join(t.TempDir(), "db.runtime.lock")
+			if err := plant(target, lock); err != nil {
+				t.Fatal(err)
+			}
+			if release, err := Acquire(lock); err == nil {
+				release()
+				t.Fatal("locked through a linked file")
+			}
+			info, err := os.Stat(target)
+			if err != nil || info.Mode().Perm() != 0o644 {
+				t.Fatalf("the linked file changed: %v, %v", info.Mode(), err)
+			}
+		})
+	}
+}

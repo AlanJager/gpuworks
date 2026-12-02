@@ -86,8 +86,14 @@ type Env struct {
 
 // OpenMaintenanceStore opens the database of an installation for a
 // maintenance command: with the permission policy the built-in maintenance
-// commands use, and with the build's extension migrations. dbPath empty is
-// gpuworks.db in dataDir.
+// commands use, with the build's extension migrations, and on the backend
+// the build serves (docs/adr/0107). dbPath empty is gpuworks.db in dataDir.
+// A replicated database is refused while a server runs on it
+// (*serverRunningError's text, or *store.DatabaseInUseError), when it does
+// not exist (*store.NoDatabaseError), when the command runs as neither root
+// nor its owner (*store.DatabaseOwnerError), and for a cluster member
+// (*store.ClusterMemberDatabaseError); the data directory's server.lock is
+// held until the Store closes.
 func (e Env) OpenMaintenanceStore(dataDir, dbPath string) (*store.Store, error) {
 	if dbPath == "" {
 		dbPath = filepath.Join(dataDir, "gpuworks.db")
@@ -96,7 +102,7 @@ func (e Env) OpenMaintenanceStore(dataDir, dbPath string) (*store.Store, error) 
 	if err != nil {
 		return nil, err
 	}
-	return Options{Extensions: e.Extensions}.openMaintenanceStore(dbPath, policy)
+	return Options{Extensions: e.Extensions}.openMaintenanceStore(dbPath, policy, false)
 }
 
 // pluginRoots are the plugin roots of the build.
