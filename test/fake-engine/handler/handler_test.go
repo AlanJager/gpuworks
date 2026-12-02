@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -457,4 +458,94 @@ func waitingGauge(t *testing.T, base string) string {
 	}
 	t.Fatalf("metrics lack the waiting gauge: %s", body)
 	return ""
+}
+
+func TestEmbeddingInputsAndBatchResponse(t *testing.T) {
+	server := httptest.NewServer(New(Options{Model: "vector"}))
+	defer server.Close()
+	for _, input := range []string{`[]`, `null`, `42`, `""`, `["a",2]`, `[[],[1]]`, `[1,-2]`, `[1.5]`} {
+		res := post(t, server.URL+"/v1/embeddings", "application/json", strings.NewReader(`{"input":`+input+`}`))
+		res.Body.Close()
+		if res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("input %s: status %d", input, res.StatusCode)
+		}
+	}
+	type row struct {
+		Index     int
+		Embedding [4]float64
+	}
+	read := func(url, input string, tokens int) []row {
+		t.Helper()
+		res := post(t, url+"/v1/embeddings", "application/json", strings.NewReader(`{"input":`+input+`}`))
+		defer res.Body.Close()
+		var body struct {
+			Data  []row
+			Usage map[string]int
+		}
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil || res.StatusCode != 200 || len(body.Data) == 0 {
+			t.Fatalf("input %s, status %d: %v", input, res.StatusCode, err)
+		}
+		if body.Usage["prompt_tokens"] != tokens || body.Usage["total_tokens"] != tokens {
+			t.Fatalf("input %s: usage %v, want %d tokens", input, body.Usage, tokens)
+		}
+		return body.Data
+	}
+	first, second := read(server.URL, `"你好"`, 6)[0], read(server.URL, `"beta"`, 4)[0]
+	batch := read(server.URL, `["你好","beta","你好"]`, 16)
+	if first.Embedding == second.Embedding || len(batch) != 3 || batch[0] != first || batch[1] != (row{1, second.Embedding}) || batch[2] != (row{2, first.Embedding}) {
+		t.Fatalf("wrong vectors or indices: %v", batch)
+	}
+	tokens := read(server.URL, `[1,2]`, 2)
+	if batch := read(server.URL, `[[3],[1,2]]`, 3); len(tokens) != 1 || len(batch) != 2 || batch[1] != (row{1, tokens[0].Embedding}) {
+		t.Fatalf("token batches: %v / %v", tokens, batch)
+	}
+	reversed := httptest.NewServer(New(Options{Model: "vector", ReverseEmbeddings: true}))
+	defer reversed.Close()
+	out := read(reversed.URL, `["你好","beta","你好"]`, 16)
+	if len(out) != 3 || out[0] != batch[2] || out[1] != batch[1] || out[2] != batch[0] {
+		t.Fatalf("opt-in reversed batch: %v", out)
+	}
+}
+
+func TestRerankDialectsAndTopN(t *testing.T) {
+	const vllm = `{"id":"fake-engine-rerank","model":"rank","usage":{"prompt_tokens":5,"total_tokens":5},"results":%s}`
+	vllmFirst := `{"index":1,"relevance_score":0.8010681315327688,"document":{"text":"bc","multi_modal":null}}`
+	vllmSecond := `{"index":0,"relevance_score":0.13885709925993744,"document":{"text":"a","multi_modal":null}}`
+	sglangFirst := `{"index":1,"score":0.8010681315327688,"document":"bc","meta_info":null}`
+	sglangSecond := `{"index":0,"score":0.13885709925993744,"document":"a","meta_info":null}`
+	for _, tc := range []struct{ name, dialect, fields, want string }{
+		{"vllm default", "vllm", "", fmt.Sprintf(vllm, "["+vllmFirst+","+vllmSecond+"]")},
+		{"vllm top one", "vllm", `,"top_n":1`, fmt.Sprintf(vllm, "["+vllmFirst+"]")},
+		{"vllm zero returns all", "vllm", `,"top_n":0`, fmt.Sprintf(vllm, "["+vllmFirst+","+vllmSecond+"]")},
+		{"vllm negative", "vllm", `,"top_n":-1`, ""},
+		{"sglang default", "sglang", "", "[" + sglangFirst + "," + sglangSecond + "]"},
+		{"sglang top one", "sglang", `,"top_n":1`, "[" + sglangFirst + "]"},
+		{"sglang beyond count", "sglang", `,"top_n":3`, "[" + sglangFirst + "," + sglangSecond + "]"},
+		{"sglang suppress document", "sglang", `,"top_n":1,"return_documents":false`, `[{"index":1,"score":0.8010681315327688,"meta_info":null,"document":null}]`},
+		{"sglang zero", "sglang", `,"top_n":0`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"query":"q","documents":["a","bc"]` + tc.fields + "}"
+			response := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/v1/rerank", strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			rerankHandler(Options{Model: "rank", Dialect: tc.dialect})(response, request)
+			if tc.want == "" {
+				if response.Code != http.StatusBadRequest {
+					t.Fatalf("unexpected status %d", response.Code)
+				}
+				return
+			}
+			var got, want any
+			if err := json.Unmarshal([]byte(tc.want), &want); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != http.StatusOK || !reflect.DeepEqual(got, want) {
+				t.Fatalf("HTTP %d: %s", response.Code, response.Body.String())
+			}
+		})
+	}
 }
