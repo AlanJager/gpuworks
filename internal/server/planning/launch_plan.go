@@ -235,6 +235,17 @@ func PlanLaunch(ctx context.Context, st *store.Store, networks Networks, req Lau
 	}
 
 	gpus, assigned, parallel := previewPlacement(req, plan.Output, input.Parallel)
+	if (!plan.Output.Result.OK || plan.Output.Result.Plan == nil) && input.PlacementResolver != "" && !input.Parallel.Stated() && len(req.Placement.GPUIndexes) == 0 {
+		// The template's placement resolver supplies the tensor-parallel size
+		// and nothing settled it: the schedule did not fit and the request
+		// names neither a parallel degree nor cards. The preview keeps the
+		// count unknown, as the create preflight does, instead of one card at
+		// TP1, which would judge the template's --data-parallel-size against a
+		// TP the resolver never got to supply and answer with a topology error
+		// in place of the schedule's own reason. Without a resolver the engine
+		// does run TP1, and a DP degree beyond the cards is the right answer.
+		assigned, parallel.TP = 0, 0
+	}
 	if !(req.Preview && req.AllowUnresolvedImage && strings.TrimSpace(req.Source.Image) == "") {
 		imagePull, err := ImagePullPlanFor(st, nodeResolverOf(networks), req.Source, req.Node, req.Selection)
 		if err != nil {

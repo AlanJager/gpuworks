@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -115,5 +117,93 @@ func TestMultiNodeCreateUsesTheEvaluatedDataParallelOverride(t *testing.T) {
 	var quick map[string]any
 	if err := json.Unmarshal([]byte(dep.QuickParams), &quick); err != nil || quick["data_parallel_size"] != float64(1) {
 		t.Fatalf("stored quick=%s, %v", dep.QuickParams, err)
+	}
+}
+
+// installPlacedDPTemplate is a template whose tensor-parallel size lives
+// where every catalog recipe keeps it, in the placement resolver
+// (TP_SIZE 4 on eight cards), while its arguments state only the
+// data-parallel degree: two TP4 replicas.
+func installPlacedDPTemplate(t *testing.T, r *autoRig) uint {
+	t.Helper()
+	resolver := `{"language":"starlark","resolver":"def resolve(gpu):\n    if gpu.count != 8:\n        return reject(\"this recipe runs on exactly 8 GPUs\")\n    return {\"GPU_COUNT\": 8, \"TP_SIZE\": 4, \"SP_DEGREE\": 1}\n"}`
+	model := store.InferenceModel{ModelID: "org/auto", DisplayTitle: "DP recipe", Source: "upstream",
+		Specs: []store.InferenceSpecRow{{Name: "dp2-tp4", Engine: "vllm", Scenario: "throughput",
+			Image: "vllm/vllm-openai:v0.25.1", Quantization: "bf16", WeightBytes: 1 << 30,
+			WeightSources: `[{"provider":"huggingface","repo_id":"org/auto","revision":"main"}]`,
+			GPUs:          `{"vendor":"nvidia"}`, Args: `["--data-parallel-size","2"]`, Placement: resolver}}}
+	if err := r.st.ReconcileInferenceCatalog([]store.InferenceModel{model}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := r.st.InferenceModelByModelID(model.ModelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stored.ID
+}
+
+func eightGPUNode(t *testing.T, r *autoRig, uuid string) {
+	t.Helper()
+	status := nodeStatusTwoGPUs(uuid, 1)
+	status.GPUs = nil
+	for index := 0; index < 8; index++ {
+		status.GPUs = append(status.GPUs, proto.GPUInfo{Index: index, Name: "NVIDIA H200", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 141 << 30, Healthy: true})
+	}
+	if err := r.st.UpdateNodeStatus(uuid, status); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A template that states only --data-parallel-size takes its tensor-parallel
+// size from its placement resolver, like every other recipe. The checks made
+// before placement must not read the missing TP flag as TP1 and refuse the
+// request; the launch gets the resolver's TP4 next to the template's DP2.
+func TestTemplateDataParallelTakesTensorParallelFromPlacement(t *testing.T) {
+	r := newAutoRig(t, 1)
+	eightGPUNode(t, r, "au-1")
+	templateID := installPlacedDPTemplate(t, r)
+	body := fmt.Sprintf(`{"name":"placed-dp","served_name":"placed-dp","template_id":%d,"template_spec_name":"dp2-tp4","placement_mode":"auto","quick_params":{}}`, templateID)
+
+	rec := r.do(r.session, http.MethodPost, "/api/v1/evaluate", body)
+	var preview dto.EvaluateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil || rec.Code != http.StatusOK || !preview.OK {
+		t.Fatalf("evaluate=%d %s, %v", rec.Code, rec.Body.String(), err)
+	}
+	command := strings.Join(preview.Argv, " ")
+	for _, want := range []string{"--tensor-parallel-size 4", "--data-parallel-size 2"} {
+		if !strings.Contains(command, want) {
+			t.Fatalf("launch %q lacks %s", command, want)
+		}
+	}
+	r.mustCreate(t, body)
+}
+
+// When the recipe does not fit, the answer is the schedule's own reason (the
+// eight cards are too small), not a topology error made up by previewing the
+// launch on one card at TP1 against the template's --data-parallel-size.
+func TestTemplateDataParallelThatDoesNotFitSaysWhy(t *testing.T) {
+	r := newAutoRig(t, 1)
+	eightGPUNode(t, r, "au-1")
+	templateID := installPlacedDPTemplate(t, r)
+	for _, table := range []string{"inference_specs", "models"} {
+		if err := r.st.DB().Exec("UPDATE "+table+" SET weight_bytes = ?", int64(626)<<30).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := fmt.Sprintf(`{"name":"placed-dp","served_name":"placed-dp","template_id":%d,"template_spec_name":"dp2-tp4","placement_mode":"auto","quick_params":{}}`, templateID)
+	rec := r.do(r.session, http.MethodPost, "/api/v1/deployments", body)
+	var refusal struct {
+		Code   string         `json:"code"`
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusBadRequest || refusal.Code != "DEPLOYMENT_NEVER_FITS" {
+		t.Fatalf("create = %d %s, want DEPLOYMENT_NEVER_FITS", rec.Code, rec.Body)
+	}
+	reasonParams, _ := refusal.Params["reason_params"].(map[string]any)
+	if refusal.Params["reason"] != "no_fit" || reasonParams["gpus"] != float64(8) {
+		t.Fatalf("refusal = %s, want the eight-card set the resolver accepted, refused for memory", rec.Body)
 	}
 }
