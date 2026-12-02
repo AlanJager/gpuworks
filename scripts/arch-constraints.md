@@ -469,7 +469,7 @@ grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' \
 建立时实测 0：ZStack Cloud 的三处调用改走 `CloudLedger()`，`scripts/seeddemo` 改为按节点接入的真实路径写入
 （`RegisterNode` + `UpdateNodeStatus`，拓扑以 `nvidia-smi topo -m` 文本给出）。
 
-### store_global_unique_account_keys（初值 3，2026-11-30）
+### store_global_unique_account_keys（初值 3，2026-11-30；收紧到 0，2026-12-01）
 
 意图：账号实体上不新增全局唯一键（ADR 0094 决策 9.2）。账号按租户各自独立，用户名与外部身份将来只在租户内唯一；
 每多一个全局唯一键，引入租户时就多一处要改成复合键的地方。账号实体是这七个类型：`User`、`UserIdentity`、`SignInTicket`、
@@ -492,7 +492,7 @@ go run ./scripts/structcount -dir internal/server/store \
 - 测不了就拒绝，检查报 REFUSED 失败，并把原因打出来，而不是少算：七个类型里任一个找不到、嵌入别的包的结构体、唯一键落在分不出类型的列上、七个类型之一的 `TableName()` 返回的不是字符串常量（字面量、包内常量与它们的 `+` 拼接）、本包另一个导出类型的 `TableName()` 返回这七张表之一（它的标签在同一张表上声明键，要一起测；未导出的类型是迁移里冻结的旧表形状，不算）、DDL 的唯一键落在类型没有、DDL 也没给类型的列上，以及豁免清单里的 `Type.Field` 不存在或没有任何唯一键持有它（拼错、改名或已经失效）。
 - 豁免是显式的 `Type.Field` 清单，只给随机生成的凭证列（key 前缀、令牌哈希），不按字段名猜。新增豁免改这里的命令与 `check_architecture.sh`，在评审里写明它为什么是随机生成的。
 
-建立时实测 3：`User.Username` 与 `UserIdentity` 的 `(Source, Subject)` 两列；账号带租户（ADR 0094 第 1 步）后，这三列都进带 `tenant_id` 的复合键，降到 0。
+建立时实测 3：`User.Username` 与 `UserIdentity` 的 `(Source, Subject)` 两列。账号带租户（ADR 0094 第 1 步，迁移 257）后，这三列都进带 `tenant_id` 的复合键，收紧到 0。
 不加豁免时是 7（多出 `APIKey.Prefix`、`PlatformToken.Hash` 与两个 `TokenHash` 主键）。
 
 测不到的写法：账号实体放进上面七个之外的新类型（新增账号实体时把它加进 `-type`）、`db.Table("users")` 配别的结构体建表或建索引、整数列上的全局唯一键（如工号：它同样违反决策 9.2，但预算只数文本列）、代码里先计数再插入的唯一性检查（如 `external_accounts.go` 按 `username` 计数）、
@@ -514,8 +514,72 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -me
 
 清单按包写在 `check_architecture.sh` 的 `ownership_tenant`、`ownership_platform`、`ownership_cloud`、`ownership_pstate` 里，与 ADR 0094 决策 9 的三份清单一一对应：租户数据（步骤已定的与第 2 步分类、在那之前按租户数据对待的）、`store` 的平台数据、`store/zstack/cloud` 的 `CloudHost` 与 `CloudResourceLease`（平台数据），以及 `pstate.Models()` 的推送状态表（都是平台数据）。每个包只传它自己的清单，清单上的名字在这个包里找不到也算一个。
 加 `-v` 逐个打印不符的类型。新增核心实体类型时，把它加进清单、写进 ADR，并给它写这行注释，三者在同一个改动里。
-ADR 平台数据清单里的 `Tenant`（`tenants` 表）由第 1 步建立，到那时才加进 `ownership_platform`。
-不算实体的：没有 GORM 标签的结构体（DTO、扫描目标），以及未导出的类型（如迁移里冻结的旧表形状）。
+不算实体的：没有 GORM 标签的结构体（DTO、扫描目标），以及未导出的类型（如迁移里冻结的旧表形状 `usersBaseline`、`userIdentitiesV252`）。
+
+### store_tenant_tables_outside_handles（初值 0，2026-12-01）
+
+意图：生产代码只经租户句柄（`Store.InTenant`，`tenant_store.go`）或跨租户句柄（`cross_tenant.go`）读写租户数据表（ADR 0094 决策 5 的静态一层）。
+租户数据表今天是 `users` 与 `user_identities`。数两部分之和：
+
+- 文本里点名租户数据表的地方：`Table("users"…)`，以及读写这两张表的 SQL 文本（关键字不分大小写，含 `FROM`、`JOIN` 列表里逗号之后的表）；
+- 经 GORM 模型或目标读、改、删 `User`、`UserIdentity` 的语句（`First`、`Find`、`Count`、`Update`、`Delete`、`Save` 等）：目标或链上 `Model(…)` 的类型是这两个实体（本身、指针、切片，或字段），而链上没有调用任一租户辅助函数（句柄的 `users`、`identities`，`tenantUsers`、`tenantIdentities`、`credentialOwners`、`credentialOwnerLinks`）。链从局部变量开始时，追到赋给它的每一个值，有一个不经辅助函数就算；参数一律算作不经辅助函数。按 go/types 读，默认构建与 `dqlite` 构建各读一遍，同一处只算一次。
+
+```sh
+skip='^(tenant_store|cross_tenant|tenant_guard[a-z_]*|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*)\.go$'
+find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -vE "/${skip#^}" \
+  | xargs grep -nHiE 'Table\("[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|JOIN)[^"`]*,[[:space:]]*[`"]?(users|user_identities)([^a-z0-9_]|$)' \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c .
+CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure tenantqueries \
+  -type User,UserIdentity -tags dqlite -skip "$skip" \
+  -helpers users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks -v
+```
+
+排除：两个句柄的文件本身；`tenant_guard*.go`（动态检查，只编进测试）；迁移（`migration*.go`、`migrations.go`，在两层检查之前运行）；导入（`import_sqlite*.go`，整表复制，写入时必须带 `tenant_id`，见 `writesTenant`）。
+插入不在其中：句柄在行上写好租户，忘了写的由动态检查与列上的 `CHECK` 拒绝（决策 6）。
+宁可多算的：链从多返回值赋给的变量开始时，算作不经辅助函数。
+测不到的写法：运行时拼出的 SQL 文本（`fmt.Sprintf`、字符串拼接），以及只在默认与 `dqlite` 之外的构建标签下编译的文件；这些由动态检查兜底（构建标签 `tenantguard`，`make test` 与 CI 都带它）。
+
+### store_default_tenant_uses（初值 22，2026-12-01）
+
+意图：在第 3 步让调用方带上租户之前，store 里不新增「因为输入不带租户而在默认租户里做」的地方（ADR 0094 决策 4）。
+计数的是 `tenant_store.go` 之外对 `defaultTenant()` 的调用，22 处分两类（按文件与函数）：
+
+- `Store` 上保持旧签名、转给默认租户的方法，18 处：`auth.go` 的 `AuthenticateUser`、`SetUserPassword`、`RecoverUserPassword`；`external_accounts.go` 的 `AccountsBySource`、`CreateExternalUser`、`DisableLinkedAccount`、`EnableLinkedAccount`、`LinkedAccount`、`RenameLinkedAccount`、`RevokeLinkedAccountSessions`；`user_identities.go` 的 `UserByID`、`ListUsers`、`FindUserByIdentity`、`ExternalIdentities`、`LinkIdentity`、`UnlinkIdentity`、`DisableUser`、`EnableUser`。第 3 步把调用方移到 `InTenant` 上，它们随之删掉。
+- 按设计就属于默认租户的，4 处：`user_identities.go` `disableUserTx` 的本地管理员兜底计数（本地管理员只能是默认租户的账号，由 `CHECK (local_admin = 0 OR tenant_id = 1)` 保证）、`cluster_admission.go` `IssueClusterInvitationWithOrigin` 签发邀请的管理员、`auth.go` `EnsureAdmin` 启动时建立的管理员、`business_readiness.go` `CheckBusinessReads` 就绪探针读的一行账号（它只证明账号表可读，读哪个租户都一样）。
+
+```sh
+find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/tenant_store\.go$' \
+  | xargs grep -hE 'defaultTenant\(\)' | grep -vE '^[[:space:]]*//' | grep -c .
+```
+
+第 3 步把账号方法的调用方移到 `InTenant` 上，转发随之删掉，预算降到只剩按设计属于默认租户的几处。
+
+### store_credential_owner_reads（初值 6，2026-12-01）
+
+意图：凭证还不带租户时，按凭证读出它的账号一律在默认租户里读，并把租户谓词写出来（ADR 0094 决策 4）；这样的地方只减不增。
+计数的是 `tenant_store.go` 之外对 `credentialOwners(`、`credentialOwnerLinks(` 的调用，6 处：`session.go` 的 `CreateManagementSession` 与 `managementSessionByHash`、`platform_tokens.go` `VerifyPlatformToken`、`sign_in_tickets.go` `RedeemSignInTicket` 的两处（账号与它记下最近登录的外部身份）、`auth.go` `apiKeyOwnerRefused`（API key 的属主是否停用）。
+
+```sh
+find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/tenant_store\.go$' \
+  | xargs grep -hE 'credentialOwner(s|Links)\(' | grep -vE '^[[:space:]]*//' | grep -c .
+```
+
+API key 在第 2 步带上租户，它的那一处随之改为按 key 的租户读；会话、平台令牌与登录票据在第 3 步。
+
+### 跨租户句柄的调用点（清单，不是预算，2026-12-01）
+
+跨租户句柄（ADR 0094 决策 5，`cross_tenant.go` 的 `acrossTenants`）的调用点在三步里会增加，所以不用只减不增的预算，而是逐个列在这里。
+`make check-architecture` 比对代码与清单：用了它却没列出、或列出了却不再用、或没写种类，都失败。每一项写函数所在的文件、函数名与种类：
+
+- （a）跨租户视图，方法名以 `AcrossTenants` 结尾；
+- （b）在知道租户之前按凭证找到凭证行本身：按前缀找 API key，按哈希找管理会话、平台令牌或登录票据；
+- （c）整台安装的维护与平台流程，如启动时的种子、按时间的清扫。迁移与内存库的 schema 回放在两层检查之外，不用句柄。
+
+第 1 步只有账号与外部身份是租户数据，所以清单只含碰这两张表的调用点。凭证表还不是租户数据，按凭证找行不经这个句柄；按凭证读出账号是决策 4 的默认租户读取，由预算 `store_credential_owner_reads` 计数，只有 API key 的属主在默认租户里找不到时，才经这个句柄分辨它在别的租户还是根本不存在。
+
+- `analytics_names.go` `UserNamesAcrossTenants`（a）：用量按用户 id 取名字；用量记录在第 2 步才带租户。
+- `auth.go` `EnsureAdmin`（c）：启动时判断整台安装有没有任何账号。
+- `auth.go` `apiKeyOwnerRefused`（b）：API key 的属主不在默认租户时，分出属主在别的租户（拒绝这把 key）与根本没有这一行（历史上 user 0 的 key、在接口之外删掉的属主，不拒绝）；key 在第 2 步带上租户之后改为按 key 的租户读。
 
 ### Controller、planning、app 三个枢纽（2026-11-14，初值取当日主线 0a0b5fa6c 实测）
 

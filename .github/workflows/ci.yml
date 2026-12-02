@@ -128,7 +128,8 @@ jobs:
       - name: go test (shard ${{ matrix.shard }}/3)
         run: |
           packages=$(CGO_ENABLED=0 ./scripts/go_package_shard.sh ${{ matrix.shard }}/3 ./...)
-          CGO_ENABLED=0 go test -timeout 30m -coverprofile=coverage-core-${{ matrix.shard }}.out $packages
+          # tenantguard compiles in the store's tenant check (ADR 0094 decision 5).
+          CGO_ENABLED=0 go test -tags tenantguard -timeout 30m -coverprofile=coverage-core-${{ matrix.shard }}.out $packages
       # As in GitLab's core-test, which runs as root: the host identity
       # drop-in's root steps run here as systemd runs them, and an
       # unprivileged account checks its rights on the copies. The runner

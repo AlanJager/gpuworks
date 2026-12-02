@@ -38,7 +38,8 @@ func (s *Store) CheckBusinessReads(ctx context.Context) error {
 		return err
 	}
 	var users []User
-	if err := scoped.db.Limit(1).Find(&users).Error; err != nil {
+	t := scoped.defaultTenant()
+	if err := t.users(t.db()).Limit(1).Find(&users).Error; err != nil {
 		return err
 	}
 	return ctx.Err()

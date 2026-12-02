@@ -160,10 +160,10 @@ func TestLocalAdminOnNewDatabaseAndPasswordRecovery(t *testing.T) {
 	if _, _, created, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil || !created {
 		t.Fatalf("EnsureAdmin = %v, %v", created, err)
 	}
-	if err := st.DB().Create(&User{Username: "ops", Role: "admin"}).Error; err != nil {
+	if err := st.DB().Create(&User{TenantID: DefaultTenantID, Username: "ops", Role: "admin"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&User{Username: "alice", Role: "user"}).Error; err != nil {
+	if err := st.DB().Create(&User{TenantID: DefaultTenantID, Username: "alice", Role: "user"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if got := localAdmins(t, st.DB()); !got["admin"] || got["ops"] || got["alice"] {

@@ -19,7 +19,7 @@ var ownershipLine = regexp.MustCompile(`(?m)^Ownership: (tenant|platform)\.$`)
 // carry a GORM tag and whose doc comment has no `// Ownership: tenant.` or
 // `// Ownership: platform.` line, or one that disagrees with the closed
 // lists of ADR 0094 decision 9: tenant names the types that are tenant data
-// (decided or to be classified in step 2), platform the platform data. A
+// (decided or to be classified in step 2 of ADR 0094), platform the platform data. A
 // type in neither list, or in both, counts too. It prints each finding on
 // stderr when verbose is set.
 //

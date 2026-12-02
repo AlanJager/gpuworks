@@ -270,7 +270,7 @@ func TestResetPasswordRestoresTheLocalAdministratorFloor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.User{Username: "member", Role: "user", PasswordHash: hash}).Error; err != nil {
+	if err := st.DB().Create(&store.User{TenantID: store.DefaultTenantID, Username: "member", Role: "user", PasswordHash: hash}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Exec(`UPDATE users SET local_admin = 0`).Error; err != nil {

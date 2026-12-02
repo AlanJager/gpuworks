@@ -144,7 +144,10 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 
 // DB exposes the raw handle to tests. Production code outside the store goes
 // through Store's methods (or CloudLedger); the architecture check holds its
-// non-test callers at zero (store_db_accessor_callers).
+// non-test callers at zero (store_db_accessor_callers). It is the store's own
+// handle, not a copy, so a test that swaps its pool or callbacks changes the
+// store's; the dynamic tenant check (ADR 0094 decision 5) leaves alone the
+// statements a test file issues on it.
 func (s *Store) DB() *gorm.DB { return s.db }
 
 // Close releases the underlying SQLite connection pool. Applications usually

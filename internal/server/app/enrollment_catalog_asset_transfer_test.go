@@ -235,7 +235,7 @@ func startCatalogTransferMember(t *testing.T) catalogTransferMember {
 	if _, err := st.InitializeClusterSeedAdmission(t.Context(), clusterID, serverFP, "127.0.0.1:9920"); err != nil {
 		t.Fatal(err)
 	}
-	admin := store.User{Username: "admin", Role: "admin"}
+	admin := store.User{TenantID: store.DefaultTenantID, Username: "admin", Role: "admin"}
 	if err := st.DB().Create(&admin).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -85,6 +85,53 @@ store_prod_files() {
   find internal/server/store -type f -name '*.go' ! -name '*_test.go' | sort
 }
 
+# tenant_table_skip matches the production store files that both static
+# measures of the tenant handles leave out (ADR 0094 decision 5):
+# tenant_store.go and cross_tenant.go (the handles themselves),
+# tenant_guard*.go (the dynamic check), the migrations (migration*.go,
+# migrations.go, which run before the checks) and the import
+# (import_sqlite*.go, which copies whole tables and must write tenant_id).
+tenant_table_skip='^(tenant_store|cross_tenant|tenant_guard[a-z_]*|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*)\.go$'
+
+# tenant_table_hits prints "file:line:text" for every production store line
+# that names a tenant-owned table (users, user_identities) in text outside
+# the tenant and cross-tenant handles: Table("users"...), or SQL text that
+# reads or writes either table, in any case and after a comma of a FROM or
+# JOIN list. Statements that reach the tables through a GORM model or
+# destination are counted by type instead (structcount -measure
+# tenantqueries).
+tenant_table_hits() {
+  store_prod_files \
+    | grep -vE "/${tenant_table_skip#^}" \
+    | xargs grep -nHiE 'Table\("[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|JOIN)[^"`]*,[[:space:]]*[`"]?(users|user_identities)([^a-z0-9_]|$)' 2>/dev/null \
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true
+}
+
+# cross_tenant_sites prints "file function" for every production store
+# function that uses the cross-tenant handle (acrossTenants), cross_tenant.go
+# itself excluded; each function counts once however many calls it makes.
+cross_tenant_sites() {
+  store_prod_files | grep -v '/cross_tenant\.go$' | while read -r f; do
+    awk -v file="$(basename "$f")" '
+      /^func / { fn = $0; sub(/^func (\([^)]*\) )?/, "", fn); sub(/[[(].*/, "", fn) }
+      /acrossTenants\(/ && !/^[[:space:]]*\/\// { print file " " fn }
+    ' "$f"
+  done | sort -u
+}
+
+# cross_tenant_inventory prints "file function" for every entry of the
+# inventory in scripts/arch-constraints.md ("### 跨租户句柄的调用点"), and
+# "MALFORMED <line>" for an entry without its kind.
+cross_tenant_inventory() {
+  sed -n '/^### 跨租户句柄的调用点/,/^### /p' scripts/arch-constraints.md | grep '^- `' | while read -r line; do
+    if printf '%s\n' "$line" | grep -qE '^- `[a-z0-9_]+\.go` `[A-Za-z0-9_]+`（[abc]）'; then
+      printf '%s\n' "$line" | sed -E 's/^- `([^`]+)` `([^`]+)`.*/\1 \2/'
+    else
+      printf 'MALFORMED %s\n' "$line"
+    fi
+  done | sort -u
+}
+
 # store_json_column_lines prints "<documented|undocumented>\t<file>:<line>" for
 # every store column that can hold JSON: each struct field whose gorm tag says
 # type:text, plus each other gorm-tagged struct field whose comment declares
@@ -194,7 +241,7 @@ controller_struct_count() {
 # each entity's `// Ownership:` line with them. A new entity type goes into a
 # list here, into the ADR, and gets its comment, in the same change.
 ownership_tenant="User,UserIdentity,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,SignInTicket,Deployment,DeploymentNodeRequirement,DeletedDeployment,Instance,InstanceEvent,InstanceModelFile,LifecycleSchedule,Model,ModelFile,InferenceModel,InferenceSpecRow,Image,ImageNode,ImageSeries,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,Batch,BatchFile,BatchMetadata,BenchmarkRun,BenchmarkPoint,UsageHourly,UsageDaily,UsageRolledDay,UsageRollupState,NoticeRead,ClientRequestClaim,TerminalSession"
-ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile"
+ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant"
 ownership_cloud="CloudHost,CloudResourceLease"
 ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,NoticeParam,Down,Override,Clock,Marker"
 
@@ -298,6 +345,36 @@ measure() {
       | grep -v '^gpuworks\.ai/gpuworks/internal/integrationtest/gpuallocation/internal/fixtures[[:space:]]' \
       | awk -F'\t' '$2 ~ /gpuworks\/internal\/server\/store( |$)/ {print $1}' \
       | sort -u | grep -c . || true
+    ;;
+  store_tenant_tables_outside_handles)
+    # ADR 0094 decision 5, static layer: statements on a tenant-owned table
+    # outside the handles, named in text (tenant_table_hits) or reached
+    # through a GORM model or destination of User or UserIdentity, found
+    # with go/types in the default and the dqlite build. Intent and the
+    # -v command that lists them: scripts/arch-constraints.md.
+    text=$(tenant_table_hits | grep -c . || true)
+    tq_err=$(mktemp)
+    if typed=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure tenantqueries \
+      -type User,UserIdentity -tags dqlite -skip "$tenant_table_skip" \
+      -helpers users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks 2>"$tq_err"); then
+      echo $((text + typed))
+    else
+      sed 's/^/    /' "$tq_err" >&2
+      echo REFUSED
+    fi
+    rm -f "$tq_err"
+    ;;
+  store_credential_owner_reads)
+    # ADR 0094 decision 4: the account behind a credential read in the
+    # default tenant until the credential stores its tenant.
+    store_prod_files | grep -v '/tenant_store\.go$' \
+      | xargs grep -hE 'credentialOwner(s|Links)\(' 2>/dev/null \
+      | grep -vE '^[[:space:]]*//' | grep -c . || true
+    ;;
+  store_default_tenant_uses)
+    store_prod_files | grep -v '/tenant_store\.go$' \
+      | xargs grep -hE 'defaultTenant\(\)' 2>/dev/null \
+      | grep -vE '^[[:space:]]*//' | grep -c . || true
     ;;
   store_db_accessor_callers)
     grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' 2>/dev/null \
@@ -1214,6 +1291,32 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   else
     echo "  ok: no tracked console overlay under ui/src/extensions/"
   fi
+fi
+
+# --- cross-tenant handle --------------------------------------------------------
+# The cross-tenant handle (ADR 0094 decision 5) is not a budget: its call
+# sites grow over the steps of the ADR. Each one is listed with its kind in
+# scripts/arch-constraints.md instead, and the list must name exactly the
+# functions that use it.
+echo "cross-tenant handle:"
+cross_tenant_code=$(cross_tenant_sites)
+cross_tenant_doc=$(cross_tenant_inventory)
+malformed=$(printf '%s\n' "$cross_tenant_doc" | grep '^MALFORMED ' || true)
+cross_tenant_doc=$(printf '%s\n' "$cross_tenant_doc" | grep -v '^MALFORMED ' | grep . || true)
+cross_tenant_tmp=$(mktemp -d)
+printf '%s\n' "$cross_tenant_code" | grep . > "$cross_tenant_tmp/code" || true
+printf '%s\n' "$cross_tenant_doc" | grep . > "$cross_tenant_tmp/doc" || true
+unlisted=$(comm -23 "$cross_tenant_tmp/code" "$cross_tenant_tmp/doc")
+stale=$(comm -13 "$cross_tenant_tmp/code" "$cross_tenant_tmp/doc")
+rm -rf "$cross_tenant_tmp"
+if [ -n "$malformed$unlisted$stale" ]; then
+  echo "  FAIL: the cross-tenant handle's call sites must match the inventory in scripts/arch-constraints.md (### 跨租户句柄的调用点)" >&2
+  if [ -n "$malformed" ]; then printf '%s\n' "$malformed" | sed 's/^MALFORMED /    entry without its kind (a, b or c): /' >&2; fi
+  if [ -n "$unlisted" ]; then printf '%s\n' "$unlisted" | sed 's/^/    uses it but is not listed: /' >&2; fi
+  if [ -n "$stale" ]; then printf '%s\n' "$stale" | sed 's/^/    listed but no longer uses it: /' >&2; fi
+  failures=$((failures + 1))
+else
+  echo "  ok: $(printf '%s\n' "$cross_tenant_code" | grep -c .) function(s) use the cross-tenant handle, each listed with its kind"
 fi
 
 # --- verdict ---------------------------------------------------------------

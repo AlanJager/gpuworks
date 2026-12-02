@@ -1,6 +1,6 @@
 # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant
 
-Date: 2026-12-01 · Status: Accepted, not yet implemented; the four constraints of decision 9 are in effect (revises [ADR 0085](0085-external-identity-connectors.md) decision 2, adds to its decisions 4 and 5 and to [ADR 0071](0071-installable-extensions.md) decisions 11 and 16; the extension level terms are in [ADR 0084](0084-extension-levels-and-table-kind-registry.md))
+Date: 2026-12-01 · Status: Accepted, step 1 implemented, steps 2 and 3 not yet implemented; the four constraints of decision 9 are in effect (revises [ADR 0085](0085-external-identity-connectors.md) decision 2, adds to its decisions 4 and 5 and to [ADR 0071](0071-installable-extensions.md) decisions 11 and 16; the extension level terms are in [ADR 0084](0084-extension-levels-and-table-kind-registry.md))
 
 ## Background
 
@@ -119,12 +119,19 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 
 ## Implementation status
 
-- The four constraints of decision 9 are in effect: item 1 is checked by the new budget `store_entities_without_ownership` (0), item 2 is counted by the new budget `store_global_unique_account_keys` (initially 3), the "nothing outside the store takes a `*gorm.DB`" part of item 3 by the existing budget `store_db_accessor_callers` (0), and the rest is enforced in review.
-- Steps 1, 2 and 3 are not yet implemented.
+- The four constraints of decision 9 are in effect: item 1 is checked by the budget `store_entities_without_ownership` (0), item 2 is counted by the budget `store_global_unique_account_keys` (initially 3, 0 after step 1), the "nothing outside the store takes a `*gorm.DB`" part of item 3 by the existing budget `store_db_accessor_callers` (0), and the rest is enforced in review.
+- Step 1 is implemented:
+  - Migration 257 creates `tenants` and writes the default tenant, and rebuilds `users` and `user_identities` from the current entities: `tenant_id` is `NOT NULL` with `CHECK (tenant_id > 0)` and no default; `users` also has the table constraint `CHECK (local_admin = 0 OR tenant_id = 1)`; the unique keys are (tenant, username) and (tenant, source, subject), the per-source paging index leads with the tenant, and an index on `(tenant_id)` lists a tenant's accounts in id order without a sort; the old rows are copied over with `tenant_id = 1`, together with the AUTOINCREMENT record (`sqlite_sequence`), so the id of a deleted account is never given to a new one. The baseline and migrations 252 and 253 create the account tables in their frozen pre-tenant shapes (`migration_account_shapes.go`), and after upgrading from a legacy database and from migrations 40, 251, 252, 253, 255 and 256 the table definitions are exactly those of a new database; `Store.AutoMigrateDev` is removed.
+  - The same migration writes the core marker `tenancy` (version 1, see 7.4) in its transaction, which this build knows (`compat.CoreMarkers`), and never lowers a higher version already there; a release from v26.12.0 on that is older than step 1 refuses to start on it with `PLUGIN_STATE_TOO_NEW`. [Upgrade and compatibility](../how-to/upgrade-and-compatibility.md) and the [CLI reference](../reference/cli.md#gpuworks-upgrade) explain what it means.
+  - `Store.InTenant(id)` returns a tenant handle: every read, update and delete on accounts and external identities carries the tenant predicate, and inserts write the tenant on the row. The `Store`'s existing methods keep their signatures and answer in the default tenant (budget `store_default_tenant_uses`). The account behind a credential is read in the default tenant with the predicate written out (budget `store_credential_owner_reads`).
+  - Each call site of the cross-tenant handle (`cross_tenant.go`) is listed in `scripts/arch-constraints.md`, and `make check-architecture` compares the code with the list; step 1 has three: the usage cross-tenant view, the startup count of accounts, and, when an API key's owner is not in the default tenant, telling one of another tenant (which refuses the key, as it refuses a session or platform token) from one that does not exist.
+  - The static budget `store_tenant_tables_outside_handles` (0, counting the places whose SQL text names a tenant-owned table, and the reads, updates and deletes that go/types finds with `User` or `UserIdentity` as their model or destination and no tenant helper); the dynamic check is compiled into tests with the `tenantguard` build tag, which `make test`, the integration tests, the dqlite engine tests and both CI pipelines pass.
+  - `Tenant`, the entity of `tenants`, states `// Ownership: platform.` and joins the platform list of decision 9 (66 platform: 47 in `store`, 2 in `store/zstack/cloud`, 17 in `store/pstate`; 41 tenant).
+- Steps 2 and 3 are not yet implemented.
 
-<!-- translation-source-sha256: 8fcb117bb440a5f6c47a3f93d7ec428727c49e8eb3591126d8b1f1654f50432d # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
+<!-- translation-source-sha256: a787478f0839a0c1241a5d98dea9836c0f913b35f78895d2ad60a05f2acccde6 # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
 <!-- translation-source-sha256: b3cfcd22563824d9a49b1d0bc5e2869f8db87c5f9cf019d26c002295cc92ddb5 ## Decision -->
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 <!-- translation-source-sha256: 2c034a754ca957ed3cb8868d44fc72b2b8860ffaeee106ed7a102a3a846c965f ## Trade-offs -->
-<!-- translation-source-sha256: 5177549db24323e6ca11d919e7dc897ea274a36fba18fe82f44215a31e1df797 ## Implementation status -->
+<!-- translation-source-sha256: 6dead191ab812ebc266aa7836786df4df5f51af2ea76bc4fda373516d822d4c9 ## Implementation status -->

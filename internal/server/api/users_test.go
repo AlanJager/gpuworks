@@ -26,7 +26,7 @@ func disabledAccountUser(t *testing.T, rig *tokenRig, username string) (store.Us
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := store.User{Username: username, PasswordHash: admin.PasswordHash, Role: "user"}
+	user := store.User{TenantID: store.DefaultTenantID, Username: username, PasswordHash: admin.PasswordHash, Role: "user"}
 	if err := rig.st.DB().Create(&user).Error; err != nil {
 		t.Fatal(err)
 	}

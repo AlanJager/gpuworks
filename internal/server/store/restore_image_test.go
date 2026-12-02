@@ -38,13 +38,16 @@ func restoreImageFixture(t *testing.T) string {
 }
 
 // emptyRestoreTarget is a store on a database without any object, which is
-// what a new private database member is before an image is loaded.
+// what a new private database member is before an image is loaded. Like
+// every database the store opens, it is watched, so under the tenantguard
+// tag the tenant check is installed on it.
 func emptyRestoreTarget(t *testing.T) *Store {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "target.db")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	watchDatabase(db)
 	pool, err := db.DB()
 	if err != nil {
 		t.Fatal(err)

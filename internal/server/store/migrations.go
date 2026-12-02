@@ -89,7 +89,7 @@ var migrations = []migration{
 			// The baseline is intentionally explicit but uses GORM's idempotent
 			// table/column creation for legacy v1 databases.
 			return autoMigratePreservingGPUIndexes(db,
-				&Node{}, &GPU{}, &User{}, &APIKey{},
+				&Node{}, &GPU{}, &usersBaseline{}, &APIKey{},
 				&Model{}, &ModelFile{}, &Deployment{}, &Instance{}, &InstanceEvent{},
 				&Provider{}, &ProviderInstance{}, &ProviderBootstrapToken{}, &Setting{}, &AIConfig{}, &legacyJob{}, &Profile{},
 			)
@@ -1399,6 +1399,7 @@ var migrations = []migration{
 	{Version: 253, Name: "sign_in_tickets", Apply: addSignInTickets},
 	{Version: 255, Name: "instance_failed_at", Apply: addInstanceFailedAt},
 	{Version: 256, Name: "data_steps", Apply: addDataSteps},
+	{Version: 257, Name: "tenants", Apply: addTenants},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1649,10 +1650,14 @@ func (s *Store) migrate() error {
 	return migrateDB(s.db, migrations)
 }
 
+// Migrations run before either check of ADR 0094 decision 5 applies: they
+// change the schema the checks rely on, and they move every row at once.
+
 // migrateDB applies an explicit migration list. Keeping the list as an
 // argument makes the marker-skip/idempotence contract testable without
 // executing every historical production migration.
 func migrateDB(db *gorm.DB, migrationList []migration) error {
+	db = uncheckedDB(db)
 	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
 		return err
 	}
@@ -1698,18 +1703,6 @@ func applyMigration(db *gorm.DB, m migration) error {
 		}
 		return tx.Create(&SchemaMigration{Version: m.Version, Name: m.Name, AppliedAt: time.Now().UTC()}).Error
 	})
-}
-
-// AutoMigrateDev exposes the old schema convenience path for local development.
-func (s *Store) AutoMigrateDev() error {
-	return s.db.AutoMigrate(
-		&SchemaMigration{}, &Node{}, &GPU{}, &User{}, &UserIdentity{}, &SignInTicket{}, &APIKey{}, &APIKeyDeployment{}, &ManagementSession{},
-		&Model{}, &ModelFile{}, &Deployment{}, &Instance{}, &InstanceEvent{},
-		&Provider{}, &ProviderInstance{}, &ProviderBootstrapToken{}, &NodeSSHCredential{}, &Setting{}, &AIConfig{}, &Profile{}, &ImageSeries{}, &Image{}, &ImageNode{}, &Storage{}, &StorageNode{}, &StorageNodeState{}, &TerminalSession{}, &BenchmarkRun{}, &BenchmarkPoint{}, &InferenceModel{}, &InferenceSpecRow{}, &Network{}, &NetworkAttachment{}, &NetworkTestRun{}, &DeploymentNodeRequirement{}, &InstanceModelFile{}, &PlatformSSHKey{}, &PlatformToken{},
-		&PullSourceRule{}, &PullSourceRuleEndpoint{}, &PullSourceRuleRequirement{}, &SyncGroup{}, &SyncGroupRequirement{}, &SourceCredential{}, &PullProxy{}, &PullProxyRequirement{},
-		&NoticeRead{}, &LifecycleSchedule{}, &BatchFile{}, &Batch{}, &BatchMetadata{},
-		&UsageHourly{}, &UsageDaily{}, &UsageRolledDay{}, &UsageRollupState{}, &DeletedDeployment{}, &DeletedNode{}, &DataStep{},
-	)
 }
 
 // LatestMigration is the database schema shipped by this build.
