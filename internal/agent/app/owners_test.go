@@ -156,6 +156,7 @@ var streamOwners = map[string]owner{
 	proto.StreamCtrl:             ownElsewhere,
 	proto.StreamAgentUpgrade:     ownElsewhere,
 	proto.StreamTelemetry:        ownElsewhere,
+	proto.StreamLaneRetire:       ownElsewhere, // served by the connection (agent/conn)
 }
 
 // stateOwners is the owner of every field the server syncs

@@ -57,7 +57,7 @@
 下面这些是这一版的限制。
 
 - **进行中的流不续传**。故障切换时，已经打开的流式回答、镜像或模型传输随持有它的成员断开；客户端需要重新发起。请求被转发之后发生的失败不会被重试。
-- **leader 变化时 agent 保持连接，进行中的推理请求中断**。agent 的连接留在接受它的成员上，由该成员把它接到 leader；leader 换到另一个成员后，这个成员改接到新的 leader，agent 只会再收到一次完整的期望状态。这段时间（实测约一秒到数秒）节点可能短暂显示为连接中，经过该节点的推理请求返回 503，等待回答的调用和已打开的流（日志跟随、终端、传输）中断。接受 agent 连接的那个成员本身停止时，agent 重新连接。运行中的实例不受影响。全部业务流量经过一个成员，集群提供的是可用性，不增加容量。
+- **leader 变化时 agent 保持连接，进行中的推理请求跑完为止，其余的流中断**。agent 的连接留在接受它的成员上，由该成员把它接到 leader；leader 换到另一个成员后，这个成员改接到新的 leader，agent 只会再收到一次完整的期望状态。已经在转发的推理请求（`/v1`）留在原来的数据通道上照常跑到结束：原来的 leader 不再在这条通道上开新的流，等上面的推理流全部结束才关闭它，agent 同时向新的 leader 重新建立数据通道（[ADR 0096](../adr/0096-inference-streams-survive-a-session-move.md)）。这要求 agent 开着数据通道（默认如此）且不是 `server_dial` 接入；更早版本的 agent、`--data-lane=false` 与 `server_dial` 的节点上，进行中的推理请求仍然中断。切换的这段时间（实测约一秒到数秒）节点可能短暂显示为连接中，新到的推理请求可能返回 503，等待回答的调用和其余已打开的流（日志跟随、终端、传输）中断。接受 agent 连接的那个成员本身停止时，agent 重新连接，经过它的流随之中断。运行中的实例不受影响。全部业务流量经过一个成员，集群提供的是可用性，不增加容量。
 - **成员密钥只在从备份恢复时被吊销**。这一版没有在运行中吊销单个成员的命令。恢复要求所有成员停机，恢复出来的那个成员从启动起就拒绝被吊销密钥的数据库连接；运行中的成员不会在运行期把吊销加进自己的数据库连接策略。被吊销的成员自己，写入立即被拒绝，业务在它下一次资格确认时关闭（几秒）。
 - **没有恢复时间保证**。故障后恢复写入需要一次 leader 选举和成员重新开放业务，耗时取决于存储的同步写延迟和网络。慢盘上会明显变长；这里不给出任何保证的秒数。安装时确定的[存储档位](#存储档位)决定选举等待时间，它列出的是恢复目标，不是保证。
 - **成员不能用单机的命令升级、重启或停止**。`gpuworks upgrade`、`gpuworks restart`、`gpuworks stop` 和控制台里的升级只作用于一台 server，不认识成员自己的服务单元、它的数据库辅助程序和其他成员；在集群成员的安装目录上它们会直接拒绝，不做任何改动。集群用提供集群的发行版的 `gpuworks cluster upgrade` 升级；成员的启停通过它自己的服务单元进行。
@@ -86,7 +86,7 @@
 - `cluster database role event`：数据库进程的一条角色记录。`observed_at` 是事情发生的时间（数据库进程的时钟，纳秒），日志行自己的时间晚不到一秒。
 - `cluster database leader changed`：本成员认到了新的 leader。写明原来的 leader（`old_leader`）、新的 leader（`new_leader`，成员 id）、任期（`term`）、本成员是不是新的 leader（`leads`）、本成员看到的原因（`reason`）和本成员没有 leader 的时长（`without_leader_ms`，按数据库进程的单调时钟量，不受校时影响）。
 - `cluster database leader kept after a campaign`：本成员发起过选举，但随后跟随的还是原来的 leader（`leader`），任期没有变。它不是 leader 变化，查 leader 变化时只看上一条。同一个成员丢掉 leader 又重新当选是一次变化：上一条里 `old_leader` 与 `new_leader` 相同，`old_term` 与 `term` 不同。
-- `business follows a new database leader`：本成员的业务层开始把请求发给另一个 leader。`agent_sessions_closed` 是它为了让 agent 会话向新的 leader 登记而关掉的会话数。
+- `business follows a new database leader`：本成员的业务层开始把请求发给另一个 leader。`agent_sessions_closed` 是它为了让 agent 会话向新的 leader 登记而关掉的会话数。声明了 `datalane.retire` 的 agent 的数据通道不随会话关闭，而是退役：上面的推理流跑完后才关闭，开始与结束各记一行 `data lane retiring`、`data lane retired`（`reason=leader_changed`，带退役时的 `tunnel_streams` 与结束时的 `duration`）。
 
 `event` 的取值：
 

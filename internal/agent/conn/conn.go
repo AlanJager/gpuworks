@@ -153,7 +153,8 @@ type Conn struct {
 	// dataMu guards the current data-lane yamux session (nil when detached).
 	dataMu   sync.Mutex
 	dataSess *yamux.Session
-	dataEver bool // guarded by dataMu; true only after an actual setDataSess
+	dataEver bool           // guarded by dataMu; true only after an actual setDataSess
+	lanes    laneRetirement // the lanes it retires (datalane_retire.go)
 	tel      telemetry
 
 	// localMu guards the local end of the connection to the server and whether
@@ -585,16 +586,4 @@ func (c *Conn) handleRPC(ctx context.Context, env proto.Envelope) {
 		resp = rpcErrorBody(err)
 	}
 	_ = c.send(proto.TRPCResp, env.ID, resp)
-}
-
-func (c *Conn) writeStreamHeader(h proto.StreamHeader) error {
-	b, err := json.Marshal(h)
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.ctrl.Write(b)
-	return err
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -38,6 +39,9 @@ const (
 // caller and tries again.
 func (c *Conn) runDataLane(ctx context.Context) {
 	attempt := 0
+	// fastUntil ends the quick retries that follow a lane the server retired
+	// (ADR 0096); zero when the last lane did not end that way.
+	var fastUntil time.Time
 	for {
 		if ctx.Err() != nil {
 			return
@@ -46,7 +50,16 @@ func (c *Conn) runDataLane(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err != nil {
+		var delay time.Duration
+		switch {
+		case errors.Is(err, errDataLaneRetired):
+			// The server retired the lane; it keeps serving its tunnels
+			// while the replacement is dialed after a short random wait, so
+			// a fleet notified at once does not dial in lockstep.
+			err, attempt = nil, 0
+			fastUntil = time.Now().Add(retireFastRetryWindow)
+			delay = retireRedialDelay()
+		case err != nil:
 			var rej *RejectError
 			if errors.As(err, &rej) {
 				// A reject is expected transient state (the ctrl session id the
@@ -56,13 +69,19 @@ func (c *Conn) runDataLane(ctx context.Context) {
 			} else {
 				c.log.Debug("data lane ended", "err", safeConnectionError(err))
 			}
-			attempt++
-		} else {
+			if time.Now().Before(fastUntil) && retireRetryable(err) {
+				// A member's view of the new leader may lag the retirement:
+				// retry quickly for about as long as that view stays fresh.
+				delay = retireFastRetryDelay()
+			} else {
+				attempt++
+				delay = dataLaneBackoff(attempt)
+			}
+		default:
 			// A clean return means the lane served for a while and then closed;
 			// reset backoff so a transient drop recovers promptly.
-			attempt = 0
+			attempt, fastUntil = 0, time.Time{}
 		}
-		delay := dataLaneBackoff(attempt)
 		if err != nil {
 			c.emitDataConnectionFailure(err, time.Now().Add(delay))
 		}
@@ -81,7 +100,7 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	stage := "dial"
 	attempt := fmt.Sprintf("%016x%016x", time.Now().UnixNano(), connectionAttemptSequence.Add(1))
 	defer func() {
-		if err != nil {
+		if err != nil && !errors.Is(err, errDataLaneRetired) {
 			observed := observation.current()
 			if stage == "dial" && observed != "" {
 				stage = observed
@@ -108,10 +127,17 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	}
 	ws.SetReadLimit(-1)
 	netConn := wsconn.Wrap(websocket.NetConn(context.Background(), ws, websocket.MessageBinary))
-	defer netConn.Close()
-
+	// Until the yamux session owns the connection, this attempt closes it on
+	// return and when the ctrl connection ends.
+	owned := false
+	defer func() {
+		if !owned {
+			_ = netConn.Close()
+		}
+	}()
 	stopClose := make(chan struct{})
-	defer close(stopClose)
+	stopHandshake := sync.OnceFunc(func() { close(stopClose) })
+	defer stopHandshake()
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -155,25 +181,57 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 
 	stage = "yamux"
 	ycfg := laneYamuxConfig(proto.LaneData, io.Discard)
+	stopHandshake()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	data, err := yamux.Client(netConn, ycfg, nil)
 	if err != nil {
 		return err
 	}
+	// The lane may outlive this attempt as a retiring lane (ADR 0096), so
+	// from here only the lane's own close closes the connection.
+	owned = true
+	retired := c.watchLaneRetire(data)
 	c.setDataSess(data)
-	defer c.clearDataSess(data)
 	c.log.Info("data lane connected")
 	stage = "session"
 
-	// Serve server-initiated data-plane streams on the data lane until it closes.
-	for {
-		stream, err := data.AcceptStream()
-		if err != nil {
-			if ctx.Err() == nil {
-				c.emitDataConnectionFailure(&connectionFailure{reason: "transport", cause: err, stage: stage, attempt: attempt}, time.Time{})
+	// Serve server-initiated data-plane streams on the lane until it closes,
+	// also after it retires: its tunnels and any open already on its way
+	// are served to their end.
+	closed := make(chan error, 1)
+	go func() {
+		for {
+			stream, err := data.AcceptStream()
+			if err != nil {
+				closed <- err
+				return
 			}
-			return nil // lane closed; caller decides whether to reconnect
+			go c.handleStream(ctx, stream)
 		}
-		go c.handleStream(ctx, stream)
+	}()
+	select {
+	case err := <-closed:
+		select {
+		case <-retired:
+			// The notice came first; the retired lane then closed with no
+			// stream left on it.
+			return errDataLaneRetired
+		default:
+		}
+		c.clearDataSess(data)
+		if ctx.Err() == nil {
+			c.emitDataConnectionFailure(&connectionFailure{reason: "transport", cause: err, stage: stage, attempt: attempt}, time.Time{})
+		}
+		return nil // lane closed; caller decides whether to reconnect
+	case <-retired:
+		return errDataLaneRetired
+	case <-ctx.Done():
+		// The ctrl connection ended: the lane retires instead of closing
+		// with it, and the next connection dials its own.
+		c.retireDataLane(data)
+		return nil
 	}
 }
 
@@ -199,8 +257,9 @@ func (c *Conn) clearDataSess(s *yamux.Session) {
 	_ = s.Close()
 }
 
-// closeDataLane tears down any live data lane. Called when the ctrl connection
-// ends so the data lane never outlives its parent.
+// closeDataLane tears down any live data lane. Called when a server_dial ctrl
+// connection ends so its data lane never outlives its parent; an agent_dial
+// connection retires its lane instead (endDataLane).
 func (c *Conn) closeDataLane() {
 	c.dataMu.Lock()
 	s := c.dataSess
