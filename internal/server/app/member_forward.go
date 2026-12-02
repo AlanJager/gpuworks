@@ -235,6 +235,14 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "member is not admitted", http.StatusForbidden)
 		return
 	}
+	// A member-only path is for the member's own requests, which never carry
+	// a client's address; a forwarded client request always does (the
+	// proxy's Rewrite sets it). Refuse it here as well, whatever the
+	// forwarding member's public listener let through.
+	if memberRoutePath(r) && r.Header.Get(memberForwardRemoteHeader) != "" {
+		http.NotFound(w, r)
+		return
+	}
 	// A question to a module is answered here, by whichever member it
 	// reaches (member_ask.go).
 	if strings.HasPrefix(r.URL.Path, memberAskPrefix) {
