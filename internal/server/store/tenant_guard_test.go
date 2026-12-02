@@ -5,6 +5,8 @@ package store
 import (
 	"errors"
 	"testing"
+
+	"gorm.io/gorm"
 )
 
 // Run with the tag that compiles the check in, as make test does:
@@ -202,4 +204,32 @@ func TestTenantGuardLeavesATestFilesOwnStatementsAlone(t *testing.T) {
 	if err := st.DB().Raw("SELECT count(*) FROM users").Scan(&n).Error; err != nil || n != 2 {
 		t.Fatalf("a test file's raw count on Store.DB() = %d (%v), want 2", n, err)
 	}
+}
+
+// A mark takes a db that has not started a statement, so the tagged mark (a
+// Session) and the untagged one (db itself) behave the same: the store's
+// db, a transaction and another mark are accepted, a db carrying conditions
+// is refused.
+func TestTenantMarksTakeOnlyAFreshDB(t *testing.T) {
+	st := openUserIdentitiesStore(t)
+	mustPanic := func(what string, mark func()) {
+		t.Helper()
+		defer func() {
+			if recover() == nil {
+				t.Errorf("%s did not panic", what)
+			}
+		}()
+		mark()
+	}
+	_ = markTenant(st.db, DefaultTenantID)
+	_ = markParentIDs(markTenant(st.reader(), DefaultTenantID), "users", "id = ?", 1)
+	if err := st.db.Transaction(func(tx *gorm.DB) error {
+		_ = markAcrossTenants(tx)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mustPanic("markTenant on a chain", func() { markTenant(st.db.Where("id = ?", 1), DefaultTenantID) })
+	mustPanic("markAcrossTenants on a model", func() { markAcrossTenants(st.db.Model(&User{})) })
+	mustPanic("markParentIDs on a table", func() { markParentIDs(st.db.Table("users"), "users", "id = ?", 1) })
 }
