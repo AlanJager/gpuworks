@@ -22,10 +22,12 @@
 //	                  Type.Field pairs in -exempt (see uniquekeys.go)
 //	-measure ownership
 //	                  exported GORM entity types of -dir whose doc comment
-//	                  lacks the `// Ownership: tenant.` or `platform.` line of
-//	                  ADR 0094 decision 9.1, or disagrees with -tenant and
-//	                  -platform, the comma-separated closed lists of
-//	                  decision 9 (see ownership.go); -v prints each one
+//	                  lacks the `// Ownership:` line of ADR 0094 decision
+//	                  9.1, or disagrees with -tenant, -child and -platform,
+//	                  the comma-separated closed lists of decision 9 as ADR
+//	                  0099 decision 1 classifies them; a child's line names
+//	                  parents on -tenant (see ownership.go); -v prints each
+//	                  one
 //	-measure tenantqueries
 //	                  reads, updates and deletes of the -type entities in
 //	                  -dir (type-checked, also with -tags when set) whose
@@ -56,7 +58,8 @@ func main() {
 	typ := flag.String("type", "", "struct type name")
 	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs | uniquekeys | ownership | tenantqueries")
 	exempt := flag.String("exempt", "", "uniquekeys: comma-separated Type.Field pairs not counted")
-	tenant := flag.String("tenant", "", "ownership: comma-separated tenant-owned types")
+	tenant := flag.String("tenant", "", "ownership: comma-separated tenant-owned types that store their tenant")
+	child := flag.String("child", "", "ownership: comma-separated tenant child types, which take the tenant from a parent")
 	platform := flag.String("platform", "", "ownership: comma-separated platform-owned types")
 	helpers := flag.String("helpers", "", "tenantqueries: comma-separated functions and methods that scope a statement to a tenant")
 	skip := flag.String("skip", "", "tenantqueries: regular expression of file base names not read")
@@ -71,7 +74,7 @@ func main() {
 	}
 	switch *measure {
 	case "ownership":
-		n, err = ownership(*dir, splitSet(*tenant), splitSet(*platform), report)
+		n, err = ownership(*dir, splitSet(*tenant), splitSet(*child), splitSet(*platform), report)
 	case "tenantqueries":
 		var skipFiles *regexp.Regexp
 		if *skip != "" {

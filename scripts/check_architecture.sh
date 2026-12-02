@@ -234,14 +234,17 @@ controller_struct_count() {
 
 # --- measurements ----------------------------------------------------------
 
-# The closed lists of ADR 0094 decision 9: which core entity types are tenant
-# data (decided, and those classified in step 2, treated as tenant data until
-# then) and which are platform data, per package (store, store/zstack/cloud,
-# store/pstate). store_entities_without_ownership compares
-# each entity's `// Ownership:` line with them. A new entity type goes into a
-# list here, into the ADR, and gets its comment, in the same change.
-ownership_tenant="User,UserIdentity,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,SignInTicket,Deployment,DeploymentNodeRequirement,DeletedDeployment,Instance,InstanceEvent,InstanceModelFile,LifecycleSchedule,Model,ModelFile,InferenceModel,InferenceSpecRow,Image,ImageNode,ImageSeries,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,Batch,BatchFile,BatchMetadata,BenchmarkRun,BenchmarkPoint,UsageHourly,UsageDaily,UsageRolledDay,UsageRollupState,NoticeRead,TerminalSession"
-ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant"
+# The closed lists of ADR 0094 decision 9, classified by ADR 0099 decision 1,
+# per package (store, store/zstack/cloud, store/pstate): the tenant data
+# that stores tenant_id, the tenant child tables (which take the tenant from
+# a parent row and name it in `// Ownership: tenant, from <parent>.`), and
+# the platform data. store_entities_without_ownership compares each entity's
+# `// Ownership:` line with them, and a child's parents with the tenant list.
+# A new entity type goes into a list here, into the ADRs, and gets its
+# comment, in the same change.
+ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignInTicket,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily"
+ownership_tenant_child="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,BenchmarkPoint,BatchMetadata,APIKeyDeployment,NoticeRead"
+ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession"
 ownership_cloud="CloudHost,CloudResourceLease"
 ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,NoticeParam,Down,Override,Clock,Marker"
 
@@ -382,11 +385,11 @@ measure() {
     ;;
   store_entities_without_ownership)
     # Exported GORM entity types of store, store/zstack/cloud and store/pstate
-    # whose doc comment lacks its `// Ownership:` line or disagrees with ADR
-    # 0094 decision 9's closed lists (above). Intent:
-    # scripts/arch-constraints.md.
+    # whose doc comment lacks its `// Ownership:` line or disagrees with the
+    # closed lists (above), and children whose parents are not on the tenant
+    # list. Intent: scripts/arch-constraints.md.
     a=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure ownership \
-      -tenant "$ownership_tenant" -platform "$ownership_platform" 2>/dev/null) || a=NOTFOUND
+      -tenant "$ownership_tenant" -child "$ownership_tenant_child" -platform "$ownership_platform" 2>/dev/null) || a=NOTFOUND
     b=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/zstack/cloud -measure ownership \
       -platform "$ownership_cloud" 2>/dev/null) || b=NOTFOUND
     c=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -measure ownership \

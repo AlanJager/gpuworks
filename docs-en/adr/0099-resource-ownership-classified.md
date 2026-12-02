@@ -112,7 +112,12 @@ Current level: L1. Ownership has one definition: the entities' ownership comment
 
 ## Implementation status
 
-Not implemented. Order:
+Steps 1 and 7 are implemented; steps 2 to 6 are not.
+
+- Step 1: the 18 types that become platform-owned say `// Ownership: platform.`; the 8 child tables say `// Ownership: tenant, from <parent type>.`, and with two parents `APIKeyDeployment` says `from APIKey and Deployment` (two foreign keys, each to its own parent table) and `InstanceEvent` says `from Deployment or DeletedDeployment` (one foreign key whose parent row is in either of two tables). In `scripts/check_architecture.sh` the lists of `store` are split into `ownership_tenant` (storing the tenant, 14), `ownership_tenant_child` (child tables, 8) and `ownership_platform` (66); `structcount -measure ownership` reads the child form and checks that each parent type it names is an entity of the package on `ownership_tenant`. `ClientRequestClaim` and `ErrClientRequestOperationMismatch` are deleted.
+- Step 7: "租户数据", "平台数据" and "租户子表" in `CONTEXT.md` are updated together with step 1.
+
+Order:
 
 1. The classification in code: the comments of the 18 types that become platform-owned (including `UsageRolledDay` and `UsageRollupState`) change to `// Ownership: platform.`, and child tables carry `// Ownership: tenant, from <parent type>.`; `scripts/check_architecture.sh` splits into three lists, and `store_entities_without_ownership` stays 0; `ClientRequestClaim` is deleted. The same change adds the child form to item (1) of 「为租户留门」 in `CLAUDE.md` and to ADR 0094 decision 9.1. No schema change.
 2. The framework for child tables and the checks, verified only on fixture tables in tests: the map from child table to parent table (a child may have two parents); the dynamic check recognises parent ids and subqueries and joins to the parent table, and reads the parent rows to verify them; `markTenant` and `markAcrossTenants` do nothing without the `tenantguard` tag. This step does not add the real tables to `store_tenant_tables_outside_handles` or to the dynamic check's lists: they have no column and no handle methods yet, and the checks would fail. The check's own tests: a child statement without a parent predicate is refused, one naming another tenant's parent is refused, a subquery with the parent table's tenant predicate passes, raw SQL is verified by its bound ids, and a child with two parents is verified through each foreign key.
@@ -127,4 +132,4 @@ Not implemented. Order:
 <!-- translation-source-sha256: bee810c88e56019b69f7af6e64197a9dbdd022e3e6a0659c0179260c89a73282 ## Decision -->
 <!-- translation-source-sha256: 6cc2add327fcf658ad1ab4dbaef8d8500298737468f2fee2c88096cd658141fb ## Extension level -->
 <!-- translation-source-sha256: 20a6296580dd979968faa96094266c04e46a0d8ac47e18d4e28b7a97d8bd494a ## Trade-offs -->
-<!-- translation-source-sha256: 448ca190b27c6ac343608fdf52e2afadeb446331ccb37b108683010d9f17adeb ## Implementation status -->
+<!-- translation-source-sha256: fe9c6bc6135c7b439a440aff21d731622a1700812e6ebee28308f5afde708fcc ## Implementation status -->

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -158,8 +159,9 @@ func TestUniqueKeysCountEveryGlobalTextKey(t *testing.T) {
 }
 
 // The ownership measure counts every entity type whose `// Ownership:` line
-// is missing or disagrees with the lists, every entity in neither list, and
-// every listed name that is no entity; types without a GORM tag and
+// is missing, malformed or disagrees with the lists, every child whose
+// parents are not entities on the tenant list, every entity in no list or in
+// two, and every listed name that is no entity; types without a GORM tag and
 // unexported types are not entities.
 func TestOwnershipCountsMissingWrongAndUnlistedEntities(t *testing.T) {
 	set := func(names ...string) map[string]bool {
@@ -169,26 +171,51 @@ func TestOwnershipCountsMissingWrongAndUnlistedEntities(t *testing.T) {
 		}
 		return out
 	}
+	tenant := set("Account", "Session", "Token", "Gone", "Ledger")
+	child := set("Entry", "Grant", "Link", "Event", "Nested", "Step", "Twin", "Odd", "Bare")
+	platform := set("Node", "Grouped")
 	var found []string
-	n, err := ownership("testdata/ownership",
-		set("Account", "Session", "Token", "Gone"),
-		set("Node", "Grouped"),
+	n, err := ownership("testdata/ownership", tenant, child, platform,
 		func(line string) { found = append(found, line) })
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
+		"Bare: no `// Ownership: tenant, from <parent>.` line",
+		"Event: parent Missing is no entity type in testdata/ownership",
 		"Gone: listed, but no such entity type in testdata/ownership",
-		"Orphan: in neither list of ADR 0094 decision 9",
+		"Ledger: says tenant, from Account, the list says tenant",
+		"Link: parent Node is not on the tenant list (a child takes its tenant from a row that stores one)",
+		"Nested: parent Entry is not on the tenant list (a child takes its tenant from a row that stores one)",
+		"Odd: `// Ownership: tenant, from account.` is none of the ownership forms",
+		"Orphan: in no ownership list (ADR 0094 decision 9, ADR 0099 decision 1)",
 		"Session: says platform, the list says tenant",
+		"Step: says tenant, the list says tenant, from its parent",
 		"Token: no `// Ownership: tenant.` line",
+		"Twin: names the parent Account twice",
 	}
 	if n != len(want) || strings.Join(found, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ownership = %d\n%s\nwant %d\n%s", n, strings.Join(found, "\n"), len(want), strings.Join(want, "\n"))
 	}
-	// Listed in both is an error of the lists themselves.
-	if n, err := ownership("testdata/ownership", set("Account", "Session", "Token", "Orphan", "Node"), set("Node", "Grouped"), func(string) {}); err != nil || n != 3 {
-		t.Fatalf("with Node in both lists = %d (%v), want 3 (Node in both, Session wrong, Token missing)", n, err)
+	// Entry (one parent) and Grant (two, by "and") pass; so does a child
+	// whose parent is right, whatever its connective.
+	for _, ok := range []string{"Entry", "Grant"} {
+		for _, line := range found {
+			if strings.HasPrefix(line, ok+":") {
+				t.Errorf("%s was counted: %s", ok, line)
+			}
+		}
+	}
+	// Listed twice is an error of the lists themselves.
+	found = nil
+	if _, err := ownership("testdata/ownership", set("Account", "Session", "Token", "Orphan", "Node", "Ledger"), set("Entry", "Account"), platform,
+		func(line string) { found = append(found, line) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"Node: in the tenant and the platform list", "Account: in the tenant and the child list"} {
+		if !slices.Contains(found, line) {
+			t.Errorf("listed twice: %q missing from\n%s", line, strings.Join(found, "\n"))
+		}
 	}
 }
 

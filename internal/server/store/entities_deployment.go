@@ -245,7 +245,7 @@ type Instance struct {
 // and DeploymentID is what groups an instance's history plus any scheduling
 // entries that were recorded before an instance existed at all.
 //
-// Ownership: tenant.
+// Ownership: tenant, from Deployment or DeletedDeployment.
 type InstanceEvent struct {
 	ID           uint      `gorm:"primaryKey"`
 	InstanceID   uint      `gorm:"index"` // 0 when the event predates any instance (e.g. scheduling)

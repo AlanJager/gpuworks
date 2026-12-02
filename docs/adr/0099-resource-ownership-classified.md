@@ -112,7 +112,12 @@ ADR 0094 决策 1 要求每一行租户数据都存 `tenant_id`。照字面做�
 
 ## 实施状态
 
-未实施。顺序：
+第 1 步与第 7 步已实施，第 2 至 6 步尚未实施。
+
+- 第 1 步：改归平台的 18 个类型写 `// Ownership: platform.`；8 个子表写 `// Ownership: tenant, from <父类型>.`，两个父行时 `APIKeyDeployment` 写 `from APIKey and Deployment`（两个外键，各到一个父表），`InstanceEvent` 写 `from Deployment or DeletedDeployment`（一个外键，父行在两张表之一）。`scripts/check_architecture.sh` 里 `store` 的清单分为 `ownership_tenant`（存租户的，14 个）、`ownership_tenant_child`（子表，8 个）与 `ownership_platform`（66 个）；`structcount -measure ownership` 认识子表的写法，并核对点名的父类型是本包里在 `ownership_tenant` 上的实体。`ClientRequestClaim` 与 `ErrClientRequestOperationMismatch` 已删除。
+- 第 7 步：`CONTEXT.md` 的「租户数据」「平台数据」与「租户子表」已随第 1 步更新。
+
+顺序：
 
 1. 分类落到代码：改归平台的 18 个类型（含 `UsageRolledDay`、`UsageRollupState`）的注释改为 `// Ownership: platform.`，子表写 `// Ownership: tenant, from <父类型>.`；`scripts/check_architecture.sh` 分成三份清单，`store_entities_without_ownership` 保持 0；删除 `ClientRequestClaim`。同一改动给 `CLAUDE.md`「为租户留门」第（1）条与 ADR 0094 决策 9.1 补上子表的写法。不改 schema。
 2. 子表与检查的框架，只用测试里的夹具表验证：子表到父表的映射（可以有两个父表）；动态检查认识父行 id 与到父表的子查询、join，并读出父行核对；`markTenant`、`markAcrossTenants` 在没有 `tenantguard` 标签时不做任何事。这一步不把真实的表加进 `store_tenant_tables_outside_handles` 或动态检查的清单：那时它们还没有列，也没有句柄方法，加进去检查就会失败。检查自己的测试：子表语句没有父行谓词被拒绝，点名别的租户的父行被拒绝，带父表租户谓词的子查询放行，原生 SQL 按绑定的 id 核对，两个父表的子表按各自的外键核对。
