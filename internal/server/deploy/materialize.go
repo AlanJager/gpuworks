@@ -139,9 +139,18 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 		params["max_model_len"] = spec
 	}
 	unset := make(map[string]struct{}, len(in.Unset))
+	// An edit may unset a key a field of the request owns (fieldOwnedParams)
+	// that the stored configuration still holds: an older server let a
+	// request store it, the draft does not state it, and this is how the
+	// edit removes it. A create has nothing stored to unset.
+	dropped := map[string]struct{}{}
 	for _, rawKey := range in.Unset {
 		key := strings.TrimSpace(rawKey)
 		if _, known := params[key]; !known {
+			if _, owned := fieldOwnedParams[key]; owned && in.Base != nil {
+				dropped[key] = struct{}{}
+				continue
+			}
 			return Materialized{}, paramErrorf(ParamFieldQuickParamsUnset, "invalid quick_params_unset: unknown key %q", rawKey)
 		}
 		unset[key] = struct{}{}
@@ -150,6 +159,9 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 	base, baseOther, err := baseValues(params, in.Base)
 	if err != nil {
 		return Materialized{}, err
+	}
+	for key := range dropped {
+		delete(baseOther, key)
 	}
 	explicit := map[string]any{}
 	values := map[string]any{}

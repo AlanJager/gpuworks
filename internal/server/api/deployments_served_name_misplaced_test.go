@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 type productRefusal struct {
@@ -124,5 +125,64 @@ func TestAliaslessDeploymentDraftRoundTripsWithoutTheEngineNameMarker(t *testing
 	launch := engine.Build(deploy.Params{ModelPath: "/model", ServedName: after.ServedName, Quick: quick})
 	if got := deploy.ServedModelName(proto.ResolvedLaunch{Entrypoint: launch.Entrypoint, Argv: launch.Argv}); got != "/model" {
 		t.Fatalf("after an edit the engine answers as %q, want the model mount; quick_params=%s", got, after.QuickParams)
+	}
+}
+
+// Before the key was refused, an edit could store an engine name of its own
+// in quick_params.served_model_name, behind a served_name that no longer
+// matched it. The draft does not state the key, so such a row is repaired by
+// an edit that unsets it: the engine is then named after served_name again.
+// Unsetting it is an edit's only; a create has nothing stored to unset.
+func TestEditUnsetsAServedModelNameAnOlderServerStored(t *testing.T) {
+	h, st := automaticPlacementFixture(t)
+	modelID := automaticPlacementModel(t, st)
+	dep := editableDeployment(t, h, modelID)
+	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).
+		Update("quick_params", `{"dtype":"auto","gpu_memory_utilization":0.9,"served_model_name":"alias-old"}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	draft, raw := getDraft(t, h, dep.ID)
+	if strings.Contains(raw, "alias-old") {
+		t.Fatalf("the draft states the stored engine name: %s", raw)
+	}
+	edit := draft.Deployment
+	edit.QuickParamsUnset = []string{"served_model_name"}
+	// The edit's preview takes the same request.
+	preview, err := json.Marshal(edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wire := evaluateWire(t, h, fmt.Sprintf(`%s,"deployment_id":%d}`, strings.TrimSuffix(string(preview), "}"), dep.ID)); strings.Contains(string(wire["errors"]), "quick_params_unset") {
+		t.Fatalf("edit preview errors = %s", wire["errors"])
+	}
+	status, body := putEdit(t, h, dep.ID, dto.DeploymentEditRequest{Deployment: edit, BaseRevision: draft.Revision}, false)
+	if status != http.StatusOK {
+		t.Fatalf("edit unsetting served_model_name = %d %s", status, body)
+	}
+	if changes := decodeEditResult(t, body).Plan.Changes; len(changes) != 1 || changes[0].Field != "quick_params.served_model_name" || changes[0].From != "alias-old" {
+		t.Fatalf("changes = %+v, want the stored engine name removed", changes)
+	}
+	row, err := st.GetDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(row.QuickParams, "served_model_name") {
+		t.Fatalf("quick_params after the edit = %s", row.QuickParams)
+	}
+	var quick deploy.LaunchConfig
+	if err := json.Unmarshal([]byte(row.QuickParams), &quick); err != nil {
+		t.Fatal(err)
+	}
+	engine, _ := deploy.SelectEngine(row.Engine)
+	launch := engine.Build(deploy.Params{ModelPath: "/model", ServedName: row.ServedName, Quick: quick})
+	if got := deploy.ServedModelName(proto.ResolvedLaunch{Entrypoint: launch.Entrypoint, Argv: launch.Argv}); got != row.ServedName {
+		t.Fatalf("engine answers as %q, want served_name %q", got, row.ServedName)
+	}
+
+	body = fmt.Sprintf(`{"name":"unset-create","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","quick_params_unset":["served_model_name"]}`, modelID)
+	rec := httptest.NewRecorder()
+	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("create unsetting served_model_name = %d %s, want 400", rec.Code, rec.Body)
 	}
 }
