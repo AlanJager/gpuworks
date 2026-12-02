@@ -52,10 +52,6 @@ type Config struct {
 	// connections (default true via the CLI flag). server_dial and smoke never
 	// open one.
 	DataLane bool
-	// NoLaneRetire connects as an agent from before ADR 0096 does: a data
-	// lane, but no proto.CapDataLaneRetire (conn.Credentials.NoLaneRetire).
-	// Mixed-version tests set it.
-	NoLaneRetire bool
 	// DCGM controls the optional per-tick "dcgmi dmon" probe (plan §4.1). It
 	// is opt-in and defaults to "off" (also what "" means): only the explicit
 	// value "auto" enables it, and only when dcgmi is also found on PATH.
@@ -259,7 +255,6 @@ func (a *Agent) Run(ctx context.Context) error {
 			NodeToken:      nodeToken,
 			ConnectMode:    connectMode(a.cfg.ConnectMode),
 			DataLane:       a.cfg.DataLane,
-			NoLaneRetire:   a.cfg.NoLaneRetire,
 			Simulated:      a.cfg.SimulatedHost,
 			HostSystemUUID: a.cfg.HostSystemUUID,
 			EnginePorts:    a.cfg.EnginePorts,
