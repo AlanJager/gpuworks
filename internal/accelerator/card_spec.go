@@ -17,9 +17,13 @@ const (
 	PrecisionINT8 Precision = "int8"
 )
 
-// Precisions lists every precision a card spec accounts for, in the order
+// precisions lists every precision a card spec accounts for, in the order
 // they are shown.
-var Precisions = []Precision{PrecisionBF16, PrecisionFP16, PrecisionFP8, PrecisionINT8, PrecisionTF32, PrecisionFP32}
+var precisions = []Precision{PrecisionBF16, PrecisionFP16, PrecisionFP8, PrecisionINT8, PrecisionTF32, PrecisionFP32}
+
+// Precisions lists every precision a card spec accounts for, in the order
+// they are shown. The slice is the caller's own.
+func Precisions() []Precision { return slices.Clone(precisions) }
 
 // DefaultPrecision is the precision a compute total is shown in until the
 // viewer picks another: the format models are served in most often.
@@ -73,11 +77,23 @@ type SpecFact string
 
 // The facts of a card spec, each of which some source must cover.
 const (
-	FactCompute               SpecFact = "compute"
-	FactMemoryBandwidth       SpecFact = "memory_bandwidth"
-	FactInterconnect          SpecFact = "interconnect"
-	FactInterconnectDirection SpecFact = "interconnect_direction"
+	FactCompute         SpecFact = "compute"
+	FactMemoryBandwidth SpecFact = "memory_bandwidth"
 )
+
+// FactInterconnect is one kind of link's bandwidth and generation. Each
+// kind needs its own source: a page that states one link's figure says
+// nothing about another's.
+func FactInterconnect(kind InterconnectKind) SpecFact {
+	return SpecFact("interconnect/" + string(kind))
+}
+
+// FactInterconnectDirection is whether one kind of link's figure counts
+// one direction or both. A document that states this for PCIe does not
+// state it for NVLink, so each kind is vouched for on its own.
+func FactInterconnectDirection(kind InterconnectKind) SpecFact {
+	return SpecFact("interconnect_direction/" + string(kind))
+}
 
 // SpecSource is a vendor document a card spec's figures come from.
 type SpecSource struct {
@@ -105,7 +121,7 @@ type CardSpec struct {
 	// Name is the model as the platform stores it: the vendor tool's name
 	// with the brand word dropped (NormalizeGPUName).
 	Name string
-	// Peaks and Unsupported account for every precision in Precisions
+	// Peaks and Unsupported account for every precision in Precisions()
 	// between them, so a missing rate never reads as unknown.
 	Peaks       []Peak
 	Unsupported []Precision

@@ -48,6 +48,10 @@ _Avoid_: 芯片家族、把芯片族当 ABI 硬约束
 入库前经 `accelerator.NormalizeGPUName` 规范化的卡型号：去掉开头的厂商词（`NVIDIA `/`Ascend ` 等）、首尾空白去掉、中间空白合并。它是 server 侧唯一的型号写法，推理目录的名字谓词、PD 同型号检查、系统标签 `gpuworks.ai/gpu-model`、界面都读它；原始名字只留在 agent（`doctor`、日志）与已有 benchmark 快照里。
 _Avoid_: 在读取方各自去前缀、按驱动版本的两种写法分支、改写历史 benchmark 快照
 
+**卡型规格 — Card Spec**:
+厂商定义里为一个[[GPU 型号名]]声明的厂商公布数字：各精度的峰值算力（按文档原样抄写，标明是否含稀疏，读时折成稠密值）、显存带宽、每种互联的带宽及其按单向还是双向计（`accelerator.CardSpec`，经 `CardSpecOf` 按型号名逐字查询）。每个数字要有厂商文档出处，互联按种类各自有出处；型号名要有真机工具输出为证。没有声明的型号就是没有规格，不用相近型号代填，也不是实测值。
+_Avoid_: 按相近型号或同芯片代填、把规格当实测带宽、用第三方汇总站作出处
+
 **架构身份 — GPU Architecture Identity**:
 一张卡的架构，由 `accelerator.GPUArch` 从存储的原始事实（厂商、`arch_id`、compute capability）读时算出，含两部分：**arch id** 是最具体的身份（NVIDIA 的 `sm_XY`、昇腾 `910B4`/`910C`、海光 `K100AI`、PPU `ZW810E`），**架构代际**是厂商内的世代、小写（`turing`/`ampere`/`ada`/`hopper`/`blackwell`、`910b`/`910c`/`310p`、`k100`/`bw1000`、`beethoven`），认不出为空。只存原始事实：NVIDIA 存 compute capability（`sm_XY` 由它推导、不入库），其他厂商在 `arch_id` 存能确定的最具体身份（海光只报系列时存系列级 id，不留空）。dtype 支持表、显存预留估算、芯片匹配、调度、API DTO 的 `arch_family`/`arch_id` 与界面都调同一个函数。
 _Avoid_: 把代际落库（曾经的 `gpus.arch_family` 列）、读取方各自从名字猜代际、信任 agent 上报的 `arch_family`（server 忽略该字段）
