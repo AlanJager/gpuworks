@@ -1542,6 +1542,36 @@
       }
     },
     {
+      "term_en": "Action",
+      "translations": {
+        "zh": "动作"
+      }
+    },
+    {
+      "term_en": "Role Ceiling",
+      "translations": {
+        "zh": "角色上限"
+      }
+    },
+    {
+      "term_en": "Platform Administrator",
+      "translations": {
+        "zh": "平台管理员"
+      }
+    },
+    {
+      "term_en": "Tenant Administrator",
+      "translations": {
+        "zh": "租户管理员"
+      }
+    },
+    {
+      "term_en": "Action Restriction",
+      "translations": {
+        "zh": "动作收紧"
+      }
+    },
+    {
       "term_en": "Sign-in Ticket",
       "translations": {
         "zh": "登录票据"
