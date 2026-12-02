@@ -50,6 +50,11 @@ func (s *State) ClearTable(ctx context.Context, owner, kind string) error {
 	if !restricts(kind) {
 		return NotARestriction(owner, kind)
 	}
+	return s.clearOp(ctx, owner, kind)
+}
+
+// clearOp removes owner's table of kind and its overrides in one commit.
+func (s *State) clearOp(ctx context.Context, owner, kind string) error {
 	k := ownerKind{owner, kind}
 	return s.enqueue(ctx, &op{
 		clear: &pstate.OwnerKind{Owner: owner, Kind: kind},

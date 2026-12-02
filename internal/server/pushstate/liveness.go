@@ -28,13 +28,14 @@ func (s *State) OwnerUp(owner string, generation uint64) {
 }
 
 // OwnerDown records that owner is down (crashed, crash looping, disabled,
-// stopped) from now on, unless it already was: the earliest start is kept
+// stopped) from now on, unless it already was or is a compiled module,
+// which runs in the server's process: the earliest start is kept
 // and persisted, so neither the core's restart nor the plugin's restarts
 // renew the grace. What it restricted stays in force; its grants narrow
 // once the grace has passed.
 func (s *State) OwnerDown(owner string) {
 	s.mu.Lock()
-	if _, down := s.down[owner]; down {
+	if _, down := s.down[owner]; down || s.reg.module(owner) {
 		s.mu.Unlock()
 		return
 	}
@@ -68,6 +69,13 @@ func (s *State) Ready(owner string, generation uint64) bool {
 	return true
 }
 
+// isModule reports whether owner is a compiled module.
+func (s *State) isModule(owner string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reg.module(owner)
+}
+
 // changed recombines after an in-memory change made under the lock,
 // releases it, wakes the writer tick for what it must persist and runs the
 // effects.
@@ -84,6 +92,11 @@ func (s *State) changed() {
 // becomes schedulable again. The caller has already dropped the package
 // from SetPackages, so it can push nothing more.
 func (s *State) Uninstall(ctx context.Context, owner string) error {
+	if s.isModule(owner) {
+		// A package that a module's id was taken from (PLUGIN_ID_TAKEN)
+		// is uninstalled; what the module pushed stays.
+		return nil
+	}
 	return s.enqueue(ctx, &op{
 		build: func(b *pstate.Batch) error {
 			b.Uninstall = append(b.Uninstall, owner)

@@ -64,6 +64,9 @@ type Config struct {
 	FleetTopic string
 	// Packages are the installed packages at boot.
 	Packages []Package
+	// Modules are the compiled modules that push tables in process; they
+	// stay beside every set of installed packages (SetPackages).
+	Modules []Module
 	// MaxDownGrace is the site's ceiling on any owner's down grace; zero
 	// leaves the owners' own (ADR 0071 decision 9: a site may only lower
 	// it).
@@ -180,7 +183,7 @@ func New(cfg Config) *State {
 	}
 	s := &State{
 		cfg: cfg, log: cfg.Log, wake: make(chan struct{}, 1),
-		reg: newRegistry(cfg.Packages), parts: map[ownerKind]*part{}, pending: map[ownerKind]*pendingPush{}, inflight: map[ownerKind]uint64{},
+		reg: newRegistry(modulePackages(cfg.Modules), cfg.Packages), parts: map[ownerKind]*part{}, pending: map[ownerKind]*pendingPush{}, inflight: map[ownerKind]uint64{},
 		spawn: map[string]uint64{}, ready: map[string]uint64{}, down: map[string]int64{}, downDirty: map[string]bool{},
 		overrides: map[int64]*Override{}, superseded: map[int64]supersededOverride{}, heldByCap: map[uint]bool{},
 	}
@@ -248,11 +251,14 @@ func (s *State) Load(ctx context.Context) error {
 			s.log.Warn("pushed state of a package that is not installed is left out", "owner", o.Owner, "kind", o.Kind)
 		}
 	}
+	// A compiled module runs in the server's process: it is never down.
 	for _, d := range snap.Down {
-		s.down[d.Owner] = d.SinceMS
+		if !s.reg.module(d.Owner) {
+			s.down[d.Owner] = d.SinceMS
+		}
 	}
 	for k := range s.parts {
-		if _, ok := s.down[k.owner]; !ok {
+		if _, ok := s.down[k.owner]; !ok && !s.reg.module(k.owner) {
 			s.down[k.owner] = now
 			s.downDirty[k.owner] = true
 		}
@@ -307,7 +313,7 @@ func (s *State) flushBootLocked(ctx context.Context) error {
 // longer listed stay stored but are left out until Uninstall removes them.
 func (s *State) SetPackages(pkgs []Package) {
 	s.mu.Lock()
-	s.reg = newRegistry(pkgs)
+	s.reg = newRegistry(s.reg.modules, pkgs)
 	s.partsDirty = true
 	s.changed()
 }

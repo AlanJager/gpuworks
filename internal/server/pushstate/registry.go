@@ -87,18 +87,29 @@ type decl struct {
 	bare      bool
 }
 
-// registry is the installed packages and the feature keys they declare.
+// registry is the installed packages and the compiled modules that push
+// tables (Module.Package), and the feature keys they declare.
 type registry struct {
 	pkgs  map[string]Package
 	decls map[featuregate.Key]decl
+	// modules are the compiled modules among pkgs, which are never down.
+	modules []Package
 }
 
-// newRegistry indexes pkgs. A declaration outside its publisher's feature
-// namespaces, or of a key another package (by lower id) already declared,
-// is left out: the verifier refuses such packages, and this keeps a bad one
-// from answering for another's key.
-func newRegistry(pkgs []Package) *registry {
-	r := &registry{pkgs: make(map[string]Package, len(pkgs)), decls: map[featuregate.Key]decl{}}
+// newRegistry indexes the compiled modules mods, then the packages pkgs. A
+// declaration outside its publisher's feature namespaces, or of a key a
+// module or another package (by lower id) already declared, is left out:
+// the verifier refuses such packages, and this keeps a bad one from
+// answering for another's key. A package with a module's id (one a module
+// added in a later build took) is left out too.
+func newRegistry(mods, pkgs []Package) *registry {
+	r := &registry{pkgs: make(map[string]Package, len(mods)+len(pkgs)), decls: map[featuregate.Key]decl{}, modules: mods}
+	r.add(mods)
+	r.add(pkgs)
+	return r
+}
+
+func (r *registry) add(pkgs []Package) {
 	sorted := slices.Clone(pkgs)
 	slices.SortFunc(sorted, func(a, b Package) int { return strings.Compare(a.ID, b.ID) })
 	for _, p := range sorted {
@@ -118,7 +129,11 @@ func newRegistry(pkgs []Package) *registry {
 			r.decls[k] = decl{pkg: p.ID, gate: f.Gate, presentation: f.Presentation, authority: p.Grants.AuthorityID, bare: ns == ""}
 		}
 	}
-	return r
+}
+
+// module reports whether id is a compiled module.
+func (r *registry) module(id string) bool {
+	return slices.ContainsFunc(r.modules, func(m Package) bool { return m.ID == id })
 }
 
 // namespaceOf is the feature namespace a key declared by publisher lies in:

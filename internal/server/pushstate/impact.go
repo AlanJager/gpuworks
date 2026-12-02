@@ -184,9 +184,9 @@ func bannerOf(b Banner, owner string) bool {
 func (r *registry) without(id string) *registry {
 	pkgs := make([]Package, 0, len(r.pkgs))
 	for pid, p := range r.pkgs {
-		if pid != id {
+		if pid != id && !r.module(pid) {
 			pkgs = append(pkgs, p)
 		}
 	}
-	return newRegistry(pkgs)
+	return newRegistry(r.modules, pkgs)
 }
