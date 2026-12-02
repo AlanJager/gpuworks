@@ -245,8 +245,8 @@ func TestTenantQueriesCountStatementsOutsideTheHelpers(t *testing.T) {
 	sort.Strings(want)
 	entities := map[string]bool{"User": true, "UserIdentity": true}
 	helpers := map[string]bool{"users": true, "credentialOwners": true}
-	children := map[string]bool{"Event": true}
-	childHelpers := map[string]bool{"events": true}
+	children := map[string]bool{"Event": true, "Point": true}
+	childHelpers := map[string]map[string]bool{"Event": {"events": true}, "Point": {"points": true}}
 	var got []string
 	n, err := tenantQueries("testdata/tenantqueries", entities, helpers, children, childHelpers, nil, "", func(line string) {
 		file, rest, _ := strings.Cut(line, ":")
@@ -265,8 +265,24 @@ func TestTenantQueriesCountStatementsOutsideTheHelpers(t *testing.T) {
 	if n, err := tenantQueries("testdata/tenantqueries", entities, map[string]bool{}, children, childHelpers, nil, "", func(string) {}); err != nil || n <= len(want) {
 		t.Fatalf("with no helpers = %d (%v), want more than %d", n, err, len(want))
 	}
-	if n, err := tenantQueries("testdata/tenantqueries", entities, helpers, children, nil, nil, "", func(string) {}); err != nil || n != len(want)+2 {
-		t.Fatalf("with no child-table helpers = %d (%v), want %d", n, err, len(want)+2)
+	if n, err := tenantQueries("testdata/tenantqueries", entities, helpers, children, nil, nil, "", func(string) {}); err != nil || n != len(want)+3 {
+		t.Fatalf("with no child-table helpers = %d (%v), want %d", n, err, len(want)+3)
+	}
+	// A helper given to every child would scope the statement on Point that
+	// goes through Event's helper.
+	if n, err := tenantQueries("testdata/tenantqueries", entities, helpers, children,
+		map[string]map[string]bool{"Event": {"events": true, "points": true}, "Point": {"points": true, "events": true}}, nil, "", func(string) {}); err != nil || n != len(want)-1 {
+		t.Fatalf("with each child's helpers given to both = %d (%v), want %d", n, err, len(want)-1)
+	}
+	if _, err := tenantQueries("testdata/tenantqueries", entities, helpers, children,
+		map[string]map[string]bool{"User": {"users": true}}, nil, "", func(string) {}); err == nil {
+		t.Fatal("child-table helpers for a type that is not a child were not an error")
+	}
+	if _, err := splitPairs("Event:events,points"); err == nil {
+		t.Fatal("a -childhelpers item without its type was accepted")
+	}
+	if got, err := splitPairs("Event:events, Point:points,Event:more"); err != nil || len(got["Event"]) != 2 || !got["Point"]["points"] {
+		t.Fatalf("splitPairs = %v (%v)", got, err)
 	}
 	// A skipped file is not read; an entity the package lacks is an error,
 	// and so is a type on both lists.

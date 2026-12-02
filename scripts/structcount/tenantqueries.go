@@ -38,15 +38,21 @@ var gormFinishers = map[string]bool{
 //
 // Tenant child tables (ADR 0099 decision 2) are in children: they store no
 // tenant, so a helper that adds `tenant_id = ?` does not scope them. A
-// statement on a child counts unless its chain calls one of childHelpers,
-// the handle methods that bind the parent rows the handle read.
+// statement on a child counts unless its chain calls one of that child's
+// helpers in childHelpers (by type), the handle methods that bind the parent
+// rows the handle read: a helper of one child does not scope another.
 //
 // This is the static layer of ADR 0094 decision 5 for the GORM forms that
 // do not name the table in text: `tx.First(&u, id)`, `Find(&users)`,
 // `Model(&user).Update(...)`. Table names written in SQL text or in Table()
 // are counted by text (scripts/check_architecture.sh, tenant_table_hits).
-func tenantQueries(dir string, entities, helpers, children, childHelpers map[string]bool, skip *regexp.Regexp, tags string, report func(string)) (int, error) {
+func tenantQueries(dir string, entities, helpers, children map[string]bool, childHelpers map[string]map[string]bool, skip *regexp.Regexp, tags string, report func(string)) (int, error) {
 	found := map[string]bool{}
+	for typ := range childHelpers {
+		if !children[typ] {
+			return 0, fmt.Errorf("child-table helpers for %s, which is not a child type", typ)
+		}
+	}
 	builds := []string{""}
 	if tags != "" {
 		builds = append(builds, tags)
@@ -113,9 +119,10 @@ type queryScan struct {
 	pkg      *packages.Package
 	entities map[string]bool
 	helpers  map[string]bool
-	// children are the tenant child tables, scoped only by childHelpers.
+	// children are the tenant child tables, each scoped only by its own
+	// helpers in childHelpers.
 	children     map[string]bool
-	childHelpers map[string]bool
+	childHelpers map[string]map[string]bool
 	// assigned is every value assigned to each local variable of the file.
 	assigned map[types.Object][]ast.Expr
 }
@@ -141,7 +148,7 @@ func (q *queryScan) unscoped(call *ast.CallExpr) string {
 	}
 	helpers, which := q.helpers, "tenant"
 	if q.children[entity] {
-		helpers, which = q.childHelpers, "child-table"
+		helpers, which = q.childHelpers[entity], entity+" child-table"
 	}
 	if q.scoped(sel.X, map[types.Object]bool{}, helpers) {
 		return ""

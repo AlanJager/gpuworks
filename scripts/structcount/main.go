@@ -34,7 +34,8 @@
 //	                  GORM chain calls none of the -helpers, in files whose
 //	                  base name does not match -skip; statements on the
 //	                  -child types (tenant child tables, ADR 0099) count
-//	                  unless the chain calls one of -childhelpers: the
+//	                  unless the chain calls one of that type's helpers in
+//	                  -childhelpers, Type:helper pairs: the
 //	                  static layer of ADR 0094 decision 5 for statements
 //	                  that do not name the table in text (see
 //	                  tenantqueries.go); -v prints each one
@@ -62,7 +63,7 @@ func main() {
 	exempt := flag.String("exempt", "", "uniquekeys: comma-separated Type.Field pairs not counted")
 	tenant := flag.String("tenant", "", "ownership: comma-separated tenant-owned types that store their tenant")
 	child := flag.String("child", "", "ownership, tenantqueries: comma-separated tenant child types, which take the tenant from a parent")
-	childHelpers := flag.String("childhelpers", "", "tenantqueries: comma-separated functions and methods that scope a statement on a child type to its parent rows")
+	childHelpers := flag.String("childhelpers", "", "tenantqueries: comma-separated Type:helper pairs, the functions and methods that scope a statement on that child type to its parent rows")
 	platform := flag.String("platform", "", "ownership: comma-separated platform-owned types")
 	helpers := flag.String("helpers", "", "tenantqueries: comma-separated functions and methods that scope a statement to a tenant")
 	skip := flag.String("skip", "", "tenantqueries: regular expression of file base names not read")
@@ -85,7 +86,11 @@ func main() {
 				break
 			}
 		}
-		n, err = tenantQueries(*dir, splitSet(*typ), splitSet(*helpers), splitSet(*child), splitSet(*childHelpers), skipFiles, *tags, report)
+		var pairs map[string]map[string]bool
+		if pairs, err = splitPairs(*childHelpers); err != nil {
+			break
+		}
+		n, err = tenantQueries(*dir, splitSet(*typ), splitSet(*helpers), splitSet(*child), pairs, skipFiles, *tags, report)
 	default:
 		n, err = countWith(*dir, *typ, *measure, splitSet(*exempt))
 	}
@@ -136,6 +141,25 @@ func splitSet(list string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// splitPairs reads comma-separated Type:name pairs into the names per type.
+func splitPairs(list string) (map[string]map[string]bool, error) {
+	out := map[string]map[string]bool{}
+	for _, item := range strings.Split(list, ",") {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		typ, name, ok := strings.Cut(item, ":")
+		if !ok || typ == "" || name == "" {
+			return nil, fmt.Errorf("%q is not a Type:helper pair", item)
+		}
+		if out[typ] == nil {
+			out[typ] = map[string]bool{}
+		}
+		out[typ][name] = true
+	}
+	return out, nil
 }
 
 func parsePackage(dir string) ([]*ast.File, error) {

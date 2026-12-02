@@ -97,8 +97,8 @@ tenant_table_skip='^(tenant_store|cross_tenant|tenant_guard[a-z_]*|migrations|mi
 # check (ADR 0094 decision 5): tenant_handle_tables store tenant_id and are
 # scoped by the tenant helpers; tenant_handle_child_tables are tenant child
 # tables (ADR 0099 decision 2), which store no tenant and are scoped only by
-# the child-table helpers, the handle methods that bind the parent rows they
-# read. Each list grows with the tables a commit moves onto the handles, in
+# their own child-table helpers, the handle methods that bind the parent rows
+# they read, given as Type:helper pairs (InstanceEvent:events). Each list grows with the tables a commit moves onto the handles, in
 # that commit; the dynamic check's lists (tenantOwnedTables and
 # tenantChildTables in internal/server/store/entities_tenant.go) grow with it.
 tenant_handle_tables="users,user_identities"
