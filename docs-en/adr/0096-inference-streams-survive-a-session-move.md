@@ -27,6 +27,8 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
    - The same node's control lane registers again and `hub.register` replaces the old session, including when the relay, after its link between members dropped, reconnects to the same leader under the same session id (`relay_replaced.go`).
    - The same session redials its data lane and `attachData` replaces the old lane.
 
+   Addendum (2026-12-02): when the control lane ends by itself while the data lane is still the session's, the data lane is retired as well (reason `session_closed`); a session that does not declare the capability closes it (`endLaneOfEndedSession` in `hub/lane_retire.go`). After the leader changes, the relay rechecks the serving member every 250 ms and may close its end towards the old leader before the old leader's own observation, every 500 ms, runs; the session on the old leader then deregisters by itself and the `DropSessions` that follows does not find it. The data lane does not go through the relay, and it used to be neither retired nor closed: the agent was told nothing, kept using a lane bound to a session that no longer exists and never redialled, so the session on the new leader never had a data lane and requests that need one (storage file transfers, for example) kept answering 503. The data lane is a child resource of the control session (ADR 0024) and does not outlive it.
+
 2. **Only for agents that declare the capability.** The agent declares `datalane.retire` in `Hello.Caps` (new constant `proto.CapDataLaneRetire`), meaning it will do its part of decision 3. The agent declares it when the data lane is enabled (`--data-lane` on, and not connected through `server_dial`). A `server_dial` node's data lane is dialled by the server (`hub.runServerDialDataLane`) and reconnected by the server, without the relay or member forwarding, so the notice and redial of this ADR do not apply to it and it keeps today's behaviour; the Hello goes out before the data lane exists, so the capability means only "uses a data lane and handles retirement", not that the lane can connect. Sessions that do not declare it (old agents, `--data-lane=false`, `server_dial`) keep today's `Close`.
 
    The server does not need to announce a capability to the agent: the relay hands the agent only the first member's hello (`agent_relay.go:attachOnce`), so the agent never sees what later members say; the retirement notice is sent only when the agent has declared the capability, so receiving one means the other end supports it.
@@ -49,7 +51,7 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
 
    The new code goes into new files (`hub/lane_retire.go`, `agent/conn/datalane_retire.go`): `hub.go` (586 lines), `session.go` (593 lines) and `agent/conn/conn.go` (600 lines) are at or close to 600 lines, so no new logic goes into them. The implementation added only one field to `session.go` (594 lines), the one that records retired lanes, and moved one function each out of `hub.go` and `conn.go` unchanged into new files (572 and 593 lines).
 
-6. **Observation.** One Info line when a retirement starts and one when it ends (logged by the retired lane's own waiting goroutine, so no set is needed): node, session id, reason (`leader_changed` / `session_replaced` / `lane_replaced`), the number of `tunnel` streams at retirement, and at the end how long it took. No new metric or table. Connection diagnostics (`node.connection_diagnostics`) do not show retiring lanes.
+6. **Observation.** One Info line when a retirement starts and one when it ends (logged by the retired lane's own waiting goroutine, so no set is needed): node, session id, reason (`leader_changed` / `session_replaced` / `lane_replaced` / `session_closed`), the number of `tunnel` streams at retirement, and at the end how long it took. No new metric or table. Connection diagnostics (`node.connection_diagnostics`) do not show retiring lanes.
 
 7. **Mixed versions.**
    | Retiring server | Agent | Result |
@@ -98,7 +100,7 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
 
 <!-- translation-source-sha256: 7887b4b732f608a5524077b3bc6c4a3f7da487abe94ec3c9a7e484d8a9f4361c # ADR 0096: A Replaced Data Lane Is Retired Instead of Closed, and Inference Streams in Flight Run to Their End -->
 <!-- translation-source-sha256: e57b607e7191e92c029e43e1f1cc497c7dbac85750ac6e2710f679e91fad6bd3 ## Background -->
-<!-- translation-source-sha256: 48a64ee52a6733df0e2e31fedc319224da66be619a1323b584f667e12302546b ## Decision -->
+<!-- translation-source-sha256: f47279aa4729330fab3221590c042745605eaadca3d0a9da8c9b45f5af6f5838 ## Decision -->
 <!-- translation-source-sha256: fb461dce0b5dcc038b264333b9a40feed847f845bddff19fe9a696b28770caf1 ## Not in scope -->
 <!-- translation-source-sha256: 32d5eabcd608b15c74e1ce00e011e553c3aa7cc931ba608b5b7ffbf59d499f08 ## Trade-offs -->
 <!-- translation-source-sha256: f230c04d1ab2d3d620eb438069ad326f5a8394c0f0e1824549a42ac7d7f20736 ## Verification -->

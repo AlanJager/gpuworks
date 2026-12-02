@@ -167,10 +167,12 @@ func (s *Session) attachData(data *yamux.Session) {
 
 // watchData clears the data pointer once the lane closes, but only if it is
 // still the current one (a replacement must not be detached by the old watcher).
+// When the ctrl session ends first, the lane ends with it (lane_retire.go).
 func (s *Session) watchData(data *yamux.Session) {
 	select {
 	case <-data.CloseChan():
 	case <-s.closed:
+		s.endLaneOfEndedSession(data)
 		return
 	}
 	s.dataMu.Lock()

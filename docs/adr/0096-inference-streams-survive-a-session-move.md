@@ -27,6 +27,8 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
    - 同一节点的控制通道重新登记，`hub.register` 替换旧会话，包括中继在成员间链路断开后以同一个会话 id 重新接到同一个 leader 的情形（`relay_replaced.go`）。
    - 同一会话重拨数据通道，`attachData` 替换旧通道。
 
+   补充（2026-12-02）：控制通道自己先结束、数据通道还挂在会话上时，数据通道同样退役（原因 `session_closed`），没有声明能力的会话关闭它（`hub/lane_retire.go` 的 `endLaneOfEndedSession`）。leader 换了以后，中继每 250 ms 复查一次服务成员，可能先于旧 leader 自己每 500 ms 一次的观察，关掉它到旧 leader 的那一端；旧 leader 上的会话于是自行注销，随后的 `DropSessions` 找不到它。数据通道不经过中继，原先既不退役也不关闭：agent 没有收到任何通知，一直用着这条绑在已不存在的会话上的通道，不会重拨，新 leader 上的会话就一直没有数据通道，需要它的请求（如存储文件传输）持续 503。数据通道是控制会话的子资源（ADR 0024），不比会话活得长。
+
 2. **只对声明了能力的 agent 这样做。** agent 在 `Hello.Caps` 里声明 `datalane.retire`（新增常量 `proto.CapDataLaneRetire`），表示它会配合决策 3。agent 在启用了数据通道（`--data-lane` 开着、且不是 `server_dial` 接入）时声明。`server_dial` 节点的数据通道由 server 拨出（`hub.runServerDialDataLane`），重连由 server 发起，不经过中继与成员转发，本 ADR 的通知与重拨对它不适用，留在今天的行为；Hello 在数据通道建立之前发出，所以这个能力只表示「会用数据通道并会处理退役」，不保证通道连得上。没有声明的会话（旧 agent、`--data-lane=false`、`server_dial`）保持今天的 `Close`。
 
    server 不需要再向 agent 宣告能力：中继只把第一个成员的 hello 交给 agent（`agent_relay.go:attachOnce`），后来的成员说什么 agent 都看不到；退役通知只在 agent 声明了能力时才发，agent 收到就说明对端支持。
@@ -49,7 +51,7 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 
    新代码放在新文件里（`hub/lane_retire.go`、`agent/conn/datalane_retire.go`）：`hub.go`（586 行）、`session.go`（593 行）与 `agent/conn/conn.go`（600 行）都已接近或达到 600 行，不在里面写新逻辑。实现时 `session.go` 只加了记录退役通道的一个字段（594 行），`hub.go` 与 `conn.go` 各把一个函数原样移到新文件（572 行、593 行）。
 
-6. **观察。** 退役开始与结束各记一行 Info 日志（由退役通道自己的等待协程记，不需要集合）：节点、会话 id、原因（`leader_changed` / `session_replaced` / `lane_replaced`）、退役时 `tunnel` 流数，结束时加上退役时长。不新增指标或表。连接诊断（`node.connection_diagnostics`）不显示退役中的通道。
+6. **观察。** 退役开始与结束各记一行 Info 日志（由退役通道自己的等待协程记，不需要集合）：节点、会话 id、原因（`leader_changed` / `session_replaced` / `lane_replaced` / `session_closed`）、退役时 `tunnel` 流数，结束时加上退役时长。不新增指标或表。连接诊断（`node.connection_diagnostics`）不显示退役中的通道。
 
 7. **混合版本。**
    | 退役方 server | agent | 结果 |

@@ -515,13 +515,13 @@ func (s *Session) flushCtrlBeforeClose() {
 }
 
 // Close tears down the session's yamux connection. The data lane is a child of
-// the ctrl session, so it is closed here too.
+// the ctrl session, so it is closed here too, and taken off first.
 func (s *Session) Close() {
-	s.markClosed()
 	s.dataMu.Lock()
 	data := s.data
 	s.data = nil
 	s.dataMu.Unlock()
+	s.markClosed()
 	if data != nil {
 		_ = data.Close()
 	}
