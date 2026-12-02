@@ -87,7 +87,7 @@ No installation has a second tenant today, and no code can create one. Until one
    | Interfaces to create, disable and manage tenants | Step 3 | With one tenant there is nothing to manage |
    | One database per tenant | Not done, unless physical isolation is a hard requirement | Platform-owned data must span tenants, so it could only be a hybrid of "tenant-owned data in separate databases, platform-owned data shared", decided at installation time, not switched at runtime; with isolation at the Store boundary it is just an implementation behind the handle |
 
-9. **The constraints apply to all new code from this ADR on**, regardless of implementation progress. Every existing core entity type (87 in `internal/server/store`, plus `Tenant` from step 1; 2 in `store/zstack/cloud`; plus the pushed-state tables of `store/pstate`) is in exactly one of the three lists below, and the lists are closed:
+9. **The constraints apply to all new code from this ADR on**, regardless of implementation progress. Every existing core entity type (87 in `internal/server/store`, plus `Tenant` from step 1; 2 in `store/zstack/cloud`; plus the pushed-state tables of `store/pstate`) is in exactly one of the three lists below, and the lists are closed ([ADR 0099](0099-resource-ownership-classified.md) decision 1 has classified the types "classified in step 2": `APIKeyDeployment` and 7 other types became child tables that take their tenant from the parent row, 18 became platform-owned data, and `ClientRequestClaim` was deleted; the current lists by type are in `scripts/check_architecture.sh`, 88 types in `store` today; the lists below are kept as this ADR wrote them):
    - **Tenant-owned data, step decided**: `User`, `UserIdentity` (step 1); `APIKey`, `APIKeyDeployment` (step 2); `ManagementSession`, `PlatformToken`, `SignInTicket` (step 3).
    - **Platform-owned data**:
      - Nodes, hardware and access to nodes: `Node`, `GPU`, `CardHealthEpisode`, `DeletedNode`, `AgentUpgradeRun`, `AgentUpgradeItem`, `NodeSSHCredential`, `PlatformSSHKey`.
@@ -131,7 +131,7 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 
 <!-- translation-source-sha256: 555f8c4000cb65ec2691d832d28ae695c976c88603dea377316c994ac36a3b0b # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
-<!-- translation-source-sha256: 11f10a4f30e0a0fb206970631c29109bf37ab01c369cb0a49ae623395bd780b1 ## Decision -->
+<!-- translation-source-sha256: abc562c298137af16e8907f07dcf3a0719249bf52d78b729852a30b0a4a3fa5a ## Decision -->
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 <!-- translation-source-sha256: 2c034a754ca957ed3cb8868d44fc72b2b8860ffaeee106ed7a102a3a846c965f ## Trade-offs -->
 <!-- translation-source-sha256: 6dead191ab812ebc266aa7836786df4df5f51af2ea76bc4fda373516d822d4c9 ## Implementation status -->

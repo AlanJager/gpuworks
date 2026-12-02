@@ -87,7 +87,7 @@ GPUWorks 跑在 SQLite 与 dqlite 上，没有行级安全，隔离只能做在 
    | 租户的创建、停用与管理接口 | 第 3 步 | 只有一个租户时没有可管理的对象 |
    | 一个租户一个数据库 | 不做，除非有物理隔离的硬要求 | 平台数据必须跨租户，只能是「租户数据分库、平台数据共用」的混合形态，而且是装机时的决定，不是运行期开关；隔离做在 Store 边界后，它只是句柄背后的实现 |
 
-9. **约束从本 ADR 起对所有新代码生效**，与实施进度无关。现有的每个核心实体类型（`internal/server/store` 里 87 个，第 1 步再加上 `Tenant`；`store/zstack/cloud` 里 2 个，加上 `store/pstate` 的推送状态表）都在下面三份清单之一里，清单是封闭的：
+9. **约束从本 ADR 起对所有新代码生效**，与实施进度无关。现有的每个核心实体类型（`internal/server/store` 里 87 个，第 1 步再加上 `Tenant`；`store/zstack/cloud` 里 2 个，加上 `store/pstate` 的推送状态表）都在下面三份清单之一里，清单是封闭的（[ADR 0099](0099-resource-ownership-classified.md) 决策 1 已把「第 2 步分类」的类型分好：`APIKeyDeployment` 与另外 7 个类型成为从父行得出租户的子表，18 个改归平台数据，`ClientRequestClaim` 删除；按类型的现行清单在 `scripts/check_architecture.sh`，`store` 里今天是 88 个类型；下面保留本 ADR 当时的清单）：
    - **租户数据，步骤已定**：`User`、`UserIdentity`（第 1 步）；`APIKey`、`APIKeyDeployment`（第 2 步）；`ManagementSession`、`PlatformToken`、`SignInTicket`（第 3 步）。
    - **平台数据**：
      - 节点、硬件与节点上的访问：`Node`、`GPU`、`CardHealthEpisode`、`DeletedNode`、`AgentUpgradeRun`、`AgentUpgradeItem`、`NodeSSHCredential`、`PlatformSSHKey`；

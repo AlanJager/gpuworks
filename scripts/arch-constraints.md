@@ -538,6 +538,7 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure t
   -child "" -childhelpers "" -tags dqlite -skip "$skip" -v
 ```
 
+子表上的原生 SQL（只有带 `markParentIDs` 绑定的句柄方法能发出，ADR 0099 决策 2）在文本里点名子表，所以它写在两层静态度量跳过的句柄文件里（`skip` 匹配的文件，今天是 `tenant_store.go`）；写在别处就算进这里。
 排除：两个句柄的文件本身；`tenant_guard*.go`（动态检查，只编进测试）；迁移（`migration*.go`、`migrations.go`，在两层检查之前运行）；导入（`import_sqlite*.go`，整表复制，写入时必须带 `tenant_id`，见 `writesTenant`）。
 插入不在其中：句柄在行上写好租户，忘了写的由动态检查与列上的 `CHECK` 拒绝（决策 6）；子表的插入由动态检查读出新行的父行、核对它们的租户（ADR 0099 决策 2）。
 宁可多算的：链从多返回值赋给的变量开始时，算作不经辅助函数。

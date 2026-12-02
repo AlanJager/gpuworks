@@ -958,7 +958,7 @@ ADR 0085。`users.disabled_at` 不为空的账号：全部管理会话立即删�
 _Avoid_: 停用用户（同一概念，统一叫停用账号）、删除账号、锁定账号（另一种[[账号状态]]，见[[锁定账号]]）
 
 **租户子表 — Tenant Child Table**:
-ADR 0099（分类与两层检查的框架已实施；真实的表在第 3 步逐组接入检查）。不存 `tenant_id`、租户取父行的[[租户数据]]表（如 `instance_events` 取部署的租户，部署删掉后取 `DeletedDeployment` 的）；只能经先在租户内读出父行、或带着句柄读出的父行 id 的句柄方法读写，两层检查按子表到父表的映射核对。实体注释写 `// Ownership: tenant, from <父类型>.`。
+ADR 0099（分类与两层检查的框架已实施；真实的表在第 3 步逐组接入检查）。不存 `tenant_id`、租户取父行的[[租户数据]]表（如 `instance_events` 取部署的租户，部署删掉后取 `DeletedDeployment` 的）；只能经先在租户内读出父行、或带着句柄读出的父行 id 的句柄方法读写，两层检查按子表到父表的映射核对。实体注释写 `// Ownership: tenant, from <父类型>.`；两个父表时，两个外键各到一个父表写 `from P and Q`（如 `APIKeyDeployment` 的 `from APIKey and Deployment`），一个外键、父行在两张表之一写 `from P or Q`（如 `InstanceEvent` 的 `from Deployment or DeletedDeployment`）。
 _Avoid_: 派生租户表、弱实体、从表
 
 **账号状态 — Account State**:
