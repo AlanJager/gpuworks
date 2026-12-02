@@ -42,6 +42,8 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 5. **新增的内存结构。** 本决策需要以下只在内存里的结构，都无法由现有数据得出：
    - 每条数据通道记下上面开着的非 `tunnel` 流（server 开出的，以及 server 经 `acceptDataStreams` 接受的遥测流），只记流本身、不记种类，用于退役时把它们 reset。yamux 只知道流的编号，不知道种类；`laneStream` 包装与 `acceptDataStreams` 是现成的挂点。
    - agent 进程持有退役中的通道集合（决策 3、4）。
+   - agent 每条遥测流另记一份可不加锁读取的当前流（`telemetryStream.live`）：退役时要关掉通道上的遥测流，而一次被流控卡住的写正持有这条流的锁，关流才能让它返回；等锁最长要等写超时（30 秒）。
+   - agent 每次连接记一个退役通知信号（`laneRetirement.notice`），由当前通道上的 `lane.retire` 关闭，唤醒正在服务这条通道的那次拨号，让它转去重拨；哪条是当前通道由已有的 `dataSess` 得出，不另记。
    - 零流判断用 go-yamux 的 `NumStreams()`，在退役中的通道上每秒查一次，不另建计数。
 
    新代码放在新文件里（`hub/lane_retire.go`、`agent/conn/datalane_retire.go`）：`hub.go`（586 行）与 `session.go`（593 行）已接近 600 行，`agent/conn/conn.go` 正好 600 行，都不再加代码。
@@ -79,7 +81,7 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 - agent 单元测试：收到 `lane.retire` 后重拨、退役通道上的流继续、遥测流关闭并在新通道上重开、退役通道在零流时关闭；控制通道重连时旧数据通道退役而非关闭（现有 `datalane_test.go`「data lane outlived Run」相应改写）。
 - 经真实组件链的测试：真实 `AgentRelay` + `memberForward`（`linux && dqlite`）+ 真实 hub 与真实 agent 连接；一个慢流开着时让 leader 换到另一个成员，流完整结束，新请求走新通道；同一会话 id 重新登记到同一 leader 时 agent 重拨数据通道。
 - 退役上限：连续 5 次退役时最早一条关闭并记 Warn。
-- 规模（CLAUDE.md 的 1000 节点目标与 fleet 守门）：在 fleet 进程用例里以 `GPUWORKS_FLEET_NODES=200` 让 server 一次退役全部数据通道（经测试钩子模拟旧 leader 退役全部会话；仓库里没有三成员加 agent 的 fleet 环境，leader 切换本身在组件链测试与 soak 里验证），对比改动前同样一次关闭全部会话时的 server CPU 秒数、`NodeByTokenHash` 调用次数和全部 agent 重新接上数据通道所需的时间；改动后不得更差。基线（改动前一次关闭全部会话）与改动后在同一台机器、同一次运行里测，不和历史数字比。
+- 规模（CLAUDE.md 的 1000 节点目标与 fleet 守门）：在 fleet 进程内用例（`internal/integrationtest/fleet` 的 `TestFleetLaneRetireCostsNoMoreThanClosing`，`GPUWORKS_TEST_PERF=1`）里以 `GPUWORKS_FLEET_NODES=200` 让 server 一次退役全部数据通道（直接调用 `Hub.DropSessions` 模拟旧 leader 退役全部会话；仓库里没有三成员加 agent 的 fleet 环境，leader 切换本身在组件链测试与 soak 里验证），对比同一批节点不声明 `datalane.retire`（`testenv.WithoutLaneRetire`，让 agent 按本 ADR 之前的版本接入）时一次关闭全部会话的 CPU 秒数、`NodeByTokenHash` 调用次数和全部节点重新接上数据通道所需的时间；改动后不得更差，容差写在用例里。基线与改动后在同一台机器、同一次运行里测，不和历史数字比。fleet 与 server 在同一个进程里，CPU 秒数是两者合计，不单是 server 的。
 - 遥测：`lane_replaced` 与 `leader_changed` 之后，新通道上的日志与指标批次照常送达（server 按接受顺序读同一类批次流，旧通道上的遥测流必须已被 reset）。
 - `agent/conn` 的错误路径：退役通知到达时重拨失败、退役中的通道被对端关闭、进程退出时退役中的通道关闭（CLAUDE.md 要求 `conn` 覆盖超时、断线、取消与错误传播）。
 - 实现 PR 跑 `make test`、`make test-l2`（由 GitHub CI 跑全量），`linux && dqlite` 的组件链测试另行注明在哪里跑。

@@ -27,14 +27,14 @@ import (
 // entry that hands a data lane to the hub leading when it is dialed and
 // leaves it there.
 //
-// What stands in for production: the entry's data-lane hand-over is a direct
-// call into the leading hub's ServeWS, where a member that does not lead
-// would pass the WebSocket on through memberForward.proxyTo over the mutual
-// TLS member route; and the relay reaches a hub through an in-process pipe,
-// where member_agent_relay.go dials the member route. memberForward itself is
-// built only with linux && dqlite and needs the clustered store; the
-// leader change it observes is the test calling the old hub's DropSessions
-// and pointing the relay and the entry at the new one.
+// What stands in for production here: the entry's data-lane hand-over is a
+// direct call into the leading hub's ServeWS, and the relay reaches a hub
+// through an in-process pipe; the leader change is the test calling the old
+// hub's DropSessions. The same chain through memberForward.proxyTo and the
+// relay's dial over the mutual-TLS member route is
+// TestLeaderChangeThroughTheMemberRouteKeepsTheOpenInferenceStream
+// (internal/server/app, linux && dqlite); this one also covers the relay
+// coming back with the same session id, which that fixture cannot cut.
 type retireChain struct {
 	t      *testing.T
 	hubs   map[uint64]*Hub

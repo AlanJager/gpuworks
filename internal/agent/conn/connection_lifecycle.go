@@ -93,6 +93,11 @@ func (c *Conn) wantsDataLane() bool {
 	return c.creds.DataLane && !c.creds.Smoke && c.creds.ConnectMode != "server_dial"
 }
 
+// retiresDataLane reports whether this connection retires the data lanes it
+// stops using (ADR 0096) rather than closing them: it opens its own lane and
+// is not set to behave as an older agent.
+func (c *Conn) retiresDataLane() bool { return c.wantsDataLane() && !c.creds.NoLaneRetire }
+
 // RunAccepted authenticates a server-initiated raw TCP connection, then serves
 // the same yamux ctrl protocol used by the normal agent_dial WebSocket path.
 func (c *Conn) RunAccepted(ctx context.Context, netConn net.Conn) (err error) {
@@ -166,7 +171,7 @@ func (c *Conn) runYamuxClient(ctx context.Context, netConn net.Conn, lane string
 	defer c.closeTelemetry()
 	// Runs first: retiring the lane closes the telemetry streams on it, and
 	// closing it does too, either releasing a telemetry write blocked on it.
-	defer c.endDataLane(wantData)
+	defer c.endDataLane(c.retiresDataLane())
 
 	// Bind the persistent handlers to this connection's sender so the engine and
 	// downloader can report status; unbind when the connection ends.
@@ -186,7 +191,7 @@ func (c *Conn) runYamuxClient(ctx context.Context, netConn net.Conn, lane string
 	if wantData && c.sessionID != "" {
 		dctx, dcancel := context.WithCancel(ctx)
 		defer dcancel()
-		defer c.endDataLane(true)
+		defer c.endDataLane(c.retiresDataLane())
 		go c.runDataLane(dctx)
 	}
 
@@ -211,7 +216,7 @@ func (c *Conn) handshake() error {
 	if h, ok := c.handlers.(containerTerminalCapabilities); ok {
 		hello.Caps = append(hello.Caps, validatedContainerCaps(runtimeName(c.handlers), h.ContainerTerminalCapabilities())...)
 	}
-	if c.wantsDataLane() {
+	if c.retiresDataLane() {
 		// This connection opens its data lane itself, so it can redial one
 		// when the server retires it (ADR 0096).
 		hello.Caps = append(hello.Caps, proto.CapDataLaneRetire)

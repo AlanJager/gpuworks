@@ -113,6 +113,20 @@ func (s *laneTestServer) currentData() *yamux.Session {
 	return s.dataSess
 }
 
+// waitServerLane waits for the server's end of a live data lane other than
+// not and returns it. The agent can see its lane attached before the server
+// has recorded its own end, so a test that drives the server's end waits for
+// it here rather than reading it at once.
+func waitServerLane(t *testing.T, s *laneTestServer, not *yamux.Session) *yamux.Session {
+	t.Helper()
+	var lane *yamux.Session
+	waitFor(t, "the server's end of the data lane", func() bool {
+		lane = s.currentData()
+		return lane != nil && lane != not && !lane.IsClosed()
+	})
+	return lane
+}
+
 // fastRetiring returns a process set that looks at its lanes every 20ms.
 func fastRetiring(log *slog.Logger) *RetiringLanes {
 	r := NewRetiringLanes(log)
@@ -158,7 +172,7 @@ func TestDataLaneRetire_NoticeRedialsWhileTheTunnelFinishes(t *testing.T) {
 	s := &laneTestServer{sessionID: "sess-1"}
 	c, set, _ := runRetiring(t, s)
 	waitDataLane(t, c, true)
-	old := s.currentData()
+	old := waitServerLane(t, s, nil)
 	engine := newSlowEngine(t)
 	tun, r := startTunnel(t, old, engine)
 
@@ -171,7 +185,7 @@ func TestDataLaneRetire_NoticeRedialsWhileTheTunnelFinishes(t *testing.T) {
 	if gap := s.helloTimestamps()[1].Sub(sent); gap > time.Second {
 		t.Fatalf("redial came %v after the notice, want within the 0-250ms jitter", gap)
 	}
-	waitFor(t, "the new lane", func() bool { cur := s.currentData(); return cur != nil && cur != old })
+	fresh := waitServerLane(t, s, old)
 	waitDataLane(t, c, true)
 	c.dataMu.Lock()
 	current := c.dataSess
@@ -188,7 +202,7 @@ func TestDataLaneRetire_NoticeRedialsWhileTheTunnelFinishes(t *testing.T) {
 	finishTunnel(t, tun, r)
 	waitFor(t, "the retired lane to close", old.IsClosed)
 	waitFor(t, "the set to forget it", func() bool { return set.count() == 0 })
-	if s.currentData().IsClosed() {
+	if fresh.IsClosed() {
 		t.Fatal("closing the retired lane closed the new one")
 	}
 }
@@ -198,11 +212,11 @@ func TestDataLaneRetire_EmptyLaneClosesAtOnce(t *testing.T) {
 	s := &laneTestServer{sessionID: "sess-1"}
 	c, _, _ := runRetiring(t, s)
 	waitDataLane(t, c, true)
-	old := s.currentData()
+	old := waitServerLane(t, s, nil)
 	retireLane(t, old)
 	waitFor(t, "the empty retired lane to close", old.IsClosed)
 	waitHellos(s, 2, 5*time.Second)
-	waitFor(t, "the new lane", func() bool { cur := s.currentData(); return cur != nil && cur != old })
+	waitServerLane(t, s, old)
 }
 
 // The telemetry streams on the retired lane close with it, and the next batch
@@ -211,7 +225,7 @@ func TestDataLaneRetire_TelemetryMovesToTheNewLane(t *testing.T) {
 	s := &laneTestServer{sessionID: "sess-1", caps: []string{proto.CapTelemetryStream}}
 	c, _, _ := runRetiring(t, s)
 	waitDataLane(t, c, true)
-	old := s.currentData()
+	old := waitServerLane(t, s, nil)
 	send := c.handlerSend(t.Context())
 	if err := send(proto.TLogs, logBatch("before")); err != nil {
 		t.Fatal(err)
@@ -219,7 +233,7 @@ func TestDataLaneRetire_TelemetryMovesToTheNewLane(t *testing.T) {
 	waitFor(t, "the first batch", func() bool { return slices.Equal(s.logLines(), []string{"before"}) })
 
 	retireLane(t, old)
-	waitFor(t, "the new lane", func() bool { cur := s.currentData(); return cur != nil && cur != old })
+	waitServerLane(t, s, old)
 	waitDataLane(t, c, true)
 	// The agent closed its stream on the retired lane; with the server's end
 	// closed too nothing is left on it, so it closes.
@@ -242,7 +256,7 @@ func TestDataLaneRetire_RefusedRedialRetriesQuicklyThenBacksOff(t *testing.T) {
 			s := &laneTestServer{sessionID: "sess-1"}
 			c, _, _ := runRetiring(t, s)
 			waitDataLane(t, c, true)
-			old := s.currentData()
+			old := waitServerLane(t, s, nil)
 			s.mu.Lock()
 			if refusal == "503" {
 				s.dataStatus = 503
@@ -300,7 +314,7 @@ func TestDataLaneRetire_CtrlReconnectRetiresTheLane(t *testing.T) {
 	s := &laneTestServer{sessionID: "sess-1"}
 	c, set, stop := runRetiring(t, s)
 	waitDataLane(t, c, true)
-	old := s.currentData()
+	old := waitServerLane(t, s, nil)
 	engine := newSlowEngine(t)
 	tun, r := startTunnel(t, old, engine)
 	if err := stop(); err != nil {
@@ -323,7 +337,7 @@ func TestDataLaneRetire_NoticeOnALaneAlreadyLeft(t *testing.T) {
 	s := &laneTestServer{sessionID: "sess-1"}
 	c, set, stop := runRetiring(t, s)
 	waitDataLane(t, c, true)
-	old := s.currentData()
+	old := waitServerLane(t, s, nil)
 	engine := newSlowEngine(t)
 	tun, r := startTunnel(t, old, engine)
 	_ = stop()
@@ -450,4 +464,39 @@ func TestRetiringLanes_CloseEndsThemAll(t *testing.T) {
 	if !late.IsClosed() {
 		t.Fatal("a lane retired after the process stopped stayed open")
 	}
+}
+
+// An agent set to behave as one from before ADR 0096 opens its data lane but
+// does not declare the capability, and closes the lane with its ctrl
+// connection: a tunnel on it ends with it.
+func TestDataLaneRetire_OlderAgentClosesItsLane(t *testing.T) {
+	s := &laneTestServer{sessionID: "sess-1"}
+	set := fastRetiring(slog.Default())
+	t.Cleanup(set.Close)
+	c, run := runAgainstWith(t, s, true, func(c *Conn) {
+		c.creds.NoLaneRetire = true
+		c.SetRetiringLanes(set)
+	})
+	stop := sync.OnceValue(run)
+	t.Cleanup(func() { _ = stop() })
+	waitDataLane(t, c, true)
+	old := waitServerLane(t, s, nil)
+	s.mu.Lock()
+	caps := s.agentHellos[0].Caps
+	s.mu.Unlock()
+	if slices.Contains(caps, proto.CapDataLaneRetire) {
+		t.Fatal("an agent set to behave as an older one declared datalane.retire")
+	}
+	engine := newSlowEngine(t)
+	tun, _ := startTunnel(t, old, engine)
+	_ = stop()
+	waitFor(t, "the lane to close with the ctrl connection", old.IsClosed)
+	if set.count() != 0 {
+		t.Fatal("an older agent kept a retiring lane")
+	}
+	_ = tun.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := tun.Read(make([]byte, 8)); err == nil {
+		t.Fatal("the tunnel outlived the closed lane")
+	}
+	close(engine.release)
 }

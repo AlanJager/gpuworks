@@ -53,6 +53,7 @@ type nodeOptions struct {
 	disableRuntimeInjection bool
 	serverURL               string
 	dataLaneDisabled        bool
+	noLaneRetire            bool
 	probeGate               <-chan struct{}
 	hostSystemUUID          string
 }
@@ -128,6 +129,12 @@ func WithShapedLink(link *ShapedLink) NodeOption {
 // dials a single adaptive lane (no ?lane param) exactly like a legacy agent.
 func WithDataLaneDisabled() NodeOption {
 	return func(o *nodeOptions) { o.dataLaneDisabled = true }
+}
+
+// WithoutLaneRetire starts the in-process agent as one from before ADR 0096:
+// a data lane, but no datalane.retire, so the server closes a replaced lane.
+func WithoutLaneRetire() NodeOption {
+	return func(o *nodeOptions) { o.noLaneRetire = true }
 }
 
 // WithProbeGate holds the node's GPU probe until gate is closed, so the first
@@ -556,8 +563,8 @@ type Node struct {
 	// preserves it.
 	serverURL string
 	// dataLane records whether the agent opens a data lane (default true).
-	// RestartNode preserves it.
-	dataLane bool
+	// RestartNode preserves it, and noLaneRetire (WithoutLaneRetire) too.
+	dataLane, noLaneRetire bool
 	// address is the node's simulated management address.
 	address string
 	// hostSystemUUID is the firmware UUID the node's agent reports; empty
@@ -655,10 +662,10 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 	if address == "" {
 		address = "127.0.0.1"
 	}
-	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, address: address, hostSystemUUID: o.hostSystemUUID}
+	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, noLaneRetire: o.noLaneRetire, address: address, hostSystemUUID: o.hostSystemUUID}
 	ag := agentapp.New(agentapp.Config{
 		ServerURL: serverURL, Token: token, StateDir: state, Driver: d,
-		ForceDriver: o.driverName, Prober: p, DataLane: dataLane,
+		ForceDriver: o.driverName, Prober: p, DataLane: dataLane, NoLaneRetire: o.noLaneRetire,
 		NetworkInterfaceResolver: fakeNetworkInterfaceResolver,
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
@@ -826,7 +833,7 @@ func (e *Env) RestartNode(t testing.TB, name string) {
 	}
 	ag := agentapp.New(agentapp.Config{
 		ServerURL: serverURL, Token: n.Token, StateDir: n.stateDir,
-		Driver: n.Runtime, ForceDriver: force, Prober: n.Prober, DataLane: n.dataLane,
+		Driver: n.Runtime, ForceDriver: force, Prober: n.Prober, DataLane: n.dataLane, NoLaneRetire: n.noLaneRetire,
 		NetworkInterfaceResolver: fakeNetworkInterfaceResolver,
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,

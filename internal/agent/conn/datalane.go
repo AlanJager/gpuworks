@@ -192,7 +192,7 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	// The lane may outlive this attempt as a retiring lane (ADR 0096), so
 	// from here only the lane's own close closes the connection.
 	owned = true
-	retired := c.watchLaneRetire(data)
+	retired := c.watchLaneRetire()
 	c.setDataSess(data)
 	c.log.Info("data lane connected")
 	stage = "session"
@@ -229,8 +229,13 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 		return errDataLaneRetired
 	case <-ctx.Done():
 		// The ctrl connection ended: the lane retires instead of closing
-		// with it, and the next connection dials its own.
-		c.retireDataLane(data)
+		// with it, and the next connection dials its own. An agent set to
+		// behave as an older one closes it.
+		if !c.retiresDataLane() {
+			c.clearDataSess(data)
+			return nil
+		}
+		c.retireDataLane(data, false)
 		return nil
 	}
 }

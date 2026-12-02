@@ -324,10 +324,7 @@ func TestDataLane_OpensWithSessionIDAndFlag(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	lane := s.currentData()
-	if lane == nil {
-		t.Fatal("the server holds no data lane")
-	}
+	lane := waitServerLane(t, s, nil)
 	if err := stop(); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run: %v", err)
 	}

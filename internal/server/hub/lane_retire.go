@@ -41,10 +41,11 @@ const (
 	retireLaneReplaced    = "lane_replaced"
 )
 
-// laneRetireNoticeTimeout bounds opening the lane.retire stream. A lane that
-// cannot take one within it is not healthy; it is still retired and ends
-// when its keepalive fails or its streams do.
-const laneRetireNoticeTimeout = 10 * time.Second
+// laneRetireNoticeTimeout bounds opening the lane.retire stream, which comes
+// before the lane's other streams are reset. Opening a stream on a healthy
+// lane takes one round trip; one that cannot within it is not healthy, is
+// still retired, and ends when its keepalive fails or its streams do.
+const laneRetireNoticeTimeout = 2 * time.Second
 
 // laneRetirePoll is how often a retired lane is checked for open streams; a
 // test shortens it.
@@ -57,12 +58,12 @@ func init() { laneRetirePoll.Store(int64(time.Second)) }
 type laneStreamResetter interface{ Reset() error }
 
 // laneRecord is what a session keeps about one of its data lanes beyond the
-// yamux session: the non-tunnel streams open on it (without their kinds;
-// yamux only knows stream ids) and whether it is retired. Guarded by the
-// session's dataMu.
+// yamux session: the non-tunnel streams open on it, without their kinds
+// (yamux only knows stream ids). A recorded lane that is no longer the
+// session's data lane takes no new stream: it is retired, or closing.
+// Guarded by the session's dataMu.
 type laneRecord struct {
-	open    map[laneStreamResetter]struct{}
-	retired bool
+	open map[laneStreamResetter]struct{}
 }
 
 // laneRecords maps each data lane of a session to its record.
@@ -87,7 +88,7 @@ func (s *Session) forgetLane(lane *yamux.Session) {
 }
 
 // noteLaneStream records a non-tunnel stream open on lane. It reports false
-// when the lane is already retired: the caller resets the stream instead.
+// when the lane is no longer the session's: the caller resets the stream.
 func (s *Session) noteLaneStream(lane *yamux.Session, stream laneStreamResetter) bool {
 	s.dataMu.Lock()
 	defer s.dataMu.Unlock()
@@ -95,7 +96,7 @@ func (s *Session) noteLaneStream(lane *yamux.Session, stream laneStreamResetter)
 	if rec == nil {
 		return true // not a lane this session attached; it lives and dies with it
 	}
-	if rec.retired {
+	if s.data != lane {
 		return false
 	}
 	rec.open[stream] = struct{}{}
@@ -111,12 +112,12 @@ func (s *Session) dropLaneStream(lane *yamux.Session, stream laneStreamResetter)
 	s.dataMu.Unlock()
 }
 
-// laneRetired reports whether lane is a retired lane of this session.
+// laneRetired reports whether lane is a lane of this session that is no
+// longer its data lane: retired, or closing.
 func (s *Session) laneRetired(lane *yamux.Session) bool {
 	s.dataMu.Lock()
 	defer s.dataMu.Unlock()
-	rec := s.lanes[lane]
-	return rec != nil && rec.retired
+	return s.lanes[lane] != nil && s.data != lane
 }
 
 // newLaneStream wraps a stream openStream opened on a data lane. A tunnel is
@@ -130,7 +131,7 @@ func (s *Session) newLaneStream(conn net.Conn, lane *yamux.Session, kind string)
 	}
 	if !s.noteLaneStream(lane, ls) {
 		_ = ls.Reset()
-		return nil, fmt.Errorf("%w: node %s data lane retired while the stream opened", ErrDataLaneUnavailable, s.NodeUUID)
+		return nil, fmt.Errorf("%w: node %s data lane retired or replaced while the stream opened", ErrDataLaneUnavailable, s.NodeUUID)
 	}
 	ls.tracked = true
 	return ls, nil
@@ -142,8 +143,8 @@ func (s *Session) retiresLanes() bool { return s.HasCap(proto.CapDataLaneRetire)
 
 // closeRetiringData closes the session as Close does, except that its data
 // lane is retired when the agent declared the capability. DropSessions runs
-// it every observation while a session remains, so it is idempotent: a lane
-// already taken off is not retired twice.
+// it every observation while a session remains, so it is idempotent: only
+// the caller that takes the lane off the session retires it.
 func (s *Session) closeRetiringData(reason string) {
 	if s.retiresLanes() {
 		s.dataMu.Lock()
@@ -170,9 +171,10 @@ func (s *Session) endReplacedLane(old *yamux.Session) {
 	_ = old.Close()
 }
 
-// retireLane retires a lane already taken off the session (see the file
-// comment). The notice, the resets and the wait run on the lane's own
-// goroutine; callers may hold the hub's lock.
+// retireLane retires a lane its caller took off the session (see the file
+// comment); each lane is taken off once, so it is retired once. The notice,
+// the resets and the wait run on the lane's own goroutine, counted in the
+// session work; callers may hold the hub's lock.
 func (s *Session) retireLane(lane *yamux.Session, reason string) {
 	if lane.IsClosed() {
 		return
@@ -180,11 +182,6 @@ func (s *Session) retireLane(lane *yamux.Session, reason string) {
 	s.dataMu.Lock()
 	s.recordLaneLocked(lane)
 	rec := s.lanes[lane]
-	if rec.retired {
-		s.dataMu.Unlock()
-		return
-	}
-	rec.retired = true
 	open := make([]laneStreamResetter, 0, len(rec.open))
 	for stream := range rec.open {
 		open = append(open, stream)
@@ -192,7 +189,19 @@ func (s *Session) retireLane(lane *yamux.Session, reason string) {
 	rec.open = map[laneStreamResetter]struct{}{}
 	s.dataMu.Unlock()
 	tunnels := max(lane.NumStreams()-len(open), 0)
-	go s.drainRetiredLane(lane, open, tunnels, reason)
+	// Counted like the session's other work, through begin rather than
+	// trackSessionWork: DropSessions runs on the member's leader observation,
+	// outside any counted parent. Once StopSessions has begun nothing is
+	// kept, and the lane closes with the rest.
+	_, done, ok := s.hub.sessionWork.begin()
+	if !ok {
+		_ = lane.Close()
+		return
+	}
+	go func() {
+		defer done()
+		s.drainRetiredLane(lane, open, tunnels, reason)
+	}()
 }
 
 // drainRetiredLane notifies the agent, resets the lane's non-tunnel streams,

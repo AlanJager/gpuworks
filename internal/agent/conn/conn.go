@@ -38,8 +38,12 @@ type Credentials struct {
 	// DataLane enables the dedicated high-throughput data lane on agent_dial
 	// connections (default true). server_dial and smoke never open one; against
 	// an old server that issues no SessionID the agent silently stays single-lane.
-	DataLane   bool
-	BinaryPath string
+	DataLane bool
+	// NoLaneRetire makes the connection behave as an agent from before ADR
+	// 0096: it opens its data lane without declaring proto.CapDataLaneRetire
+	// and closes that lane with its ctrl connection. Mixed-version tests set it.
+	NoLaneRetire bool
+	BinaryPath   string
 	// ResumeArgs are the arguments the manual upgrade command restarts `run`
 	// with (after "run"). The RPC upgrade path leaves this empty and preserves
 	// os.Args verbatim.

@@ -66,9 +66,20 @@ type forwardMember struct {
 	// no answer, as during a storage stall.
 	unanswered atomic.Int64
 	seen       chan *http.Request
+	// agentConnect, when set before the member serves, takes the agent
+	// connect path of its business handler: the member's own hub.
+	agentConnect http.Handler
 }
 
 func newForwardCluster(t *testing.T, ids ...uint64) *forwardCluster {
+	t.Helper()
+	return newForwardClusterWith(t, nil, ids...)
+}
+
+// newForwardClusterWith is newForwardCluster with setup applied to each
+// member before its routes serve, so what the member's loops read is set
+// before they start.
+func newForwardClusterWith(t *testing.T, setup func(*forwardMember), ids ...uint64) *forwardCluster {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -89,6 +100,9 @@ func newForwardCluster(t *testing.T, ids ...uint64) *forwardCluster {
 	c.pool.AddCert(ca)
 	for _, id := range ids {
 		c.members[id] = c.newMember(id)
+		if setup != nil {
+			setup(c.members[id])
+		}
 	}
 	for _, member := range c.members {
 		for _, peer := range c.members {
@@ -135,6 +149,10 @@ func (c *forwardCluster) newMember(id uint64) *forwardMember {
 		func() int { return int(m.sessions.Load()) },
 		func() { m.dropped.Add(1); m.sessions.Store(0) })
 	business := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if m.agentConnect != nil && r.URL.Path == agentConnectPath {
+			m.agentConnect.ServeHTTP(w, r)
+			return
+		}
 		select {
 		case m.seen <- r:
 		default:

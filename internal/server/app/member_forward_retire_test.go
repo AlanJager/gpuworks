@@ -58,9 +58,10 @@ func retireEngine(t *testing.T) (string, chan struct{}) {
 
 // A member that stops leading drops its agent sessions on every observation
 // while any remain. Through the real memberForward and a real hub with real
-// agents: the agent that declared datalane.retire keeps its open inference
-// stream to the end, however many observations drop its sessions again;
-// the agent without a data lane has it cut, as before.
+// agents, one of each kind: the agent that declared datalane.retire keeps
+// its open inference stream to the end, however many observations drop its
+// sessions again; an older agent with a data lane but without the
+// capability, and an agent without a data lane, have it cut, as before.
 func TestMemberThatDoesNotLeadRetiresTheDataLanesOfAgentsThatDeclareIt(t *testing.T) {
 	st, err := store.Open(fmt.Sprintf("file:member_retire_%d?mode=memory&cache=shared", retireStoreSeq.Add(1)), bus.New())
 	if err != nil {
@@ -73,7 +74,7 @@ func TestMemberThatDoesNotLeadRetiresTheDataLanesOfAgentsThatDeclareIt(t *testin
 	type agent struct {
 		uuid string
 	}
-	start := func(name string, dataLane bool) agent {
+	start := func(name string, dataLane, noRetire bool) agent {
 		n, token, err := st.CreateNodePending(name)
 		if err != nil {
 			t.Fatal(err)
@@ -84,7 +85,7 @@ func TestMemberThatDoesNotLeadRetiresTheDataLanesOfAgentsThatDeclareIt(t *testin
 		go func() {
 			defer close(done)
 			for ctx.Err() == nil {
-				c := agentconn.New(agentconn.Credentials{ServerURL: server.URL, NodeUUID: n.UUID, NodeToken: token, DataLane: dataLane}, nil, nil, gpu.NoAccelerator{}, slog.Default())
+				c := agentconn.New(agentconn.Credentials{ServerURL: server.URL, NodeUUID: n.UUID, NodeToken: token, DataLane: dataLane, NoLaneRetire: noRetire}, nil, nil, gpu.NoAccelerator{}, slog.Default())
 				c.SetRetiringLanes(set)
 				_ = c.Run(ctx)
 				select {
@@ -96,12 +97,13 @@ func TestMemberThatDoesNotLeadRetiresTheDataLanesOfAgentsThatDeclareIt(t *testin
 		t.Cleanup(func() { cancel(); <-done; set.Close() })
 		return agent{uuid: n.UUID}
 	}
-	declared := start("declared", true)
-	legacy := start("no-data-lane", false)
+	declared := start("declared", true, false)
+	legacy := start("no-data-lane", false, false)
+	older := start("data-lane-without-the-capability", true, true)
 	deadline := time.Now().Add(10 * time.Second)
-	for h.DataLaneState(declared.uuid) != "attached" || !h.Online(legacy.uuid) {
+	for h.DataLaneState(declared.uuid) != "attached" || h.DataLaneState(older.uuid) != "attached" || !h.Online(legacy.uuid) {
 		if time.Now().After(deadline) {
-			t.Fatalf("agents not connected: declared %s, legacy online %v", h.DataLaneState(declared.uuid), h.Online(legacy.uuid))
+			t.Fatalf("agents not connected: declared %s, older %s, legacy online %v", h.DataLaneState(declared.uuid), h.DataLaneState(older.uuid), h.Online(legacy.uuid))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -126,11 +128,12 @@ func TestMemberThatDoesNotLeadRetiresTheDataLanesOfAgentsThatDeclareIt(t *testin
 	}
 	kept, keptIn := open(declared.uuid)
 	cut, cutIn := open(legacy.uuid)
+	closed, closedIn := open(older.uuid)
 
 	// Another member leads: each observation drops what this hub holds.
 	forward := newMemberForward(nil, nil, func(context.Context) (uint64, error) { return 2, nil }, h.SessionCount, h.DropSessions)
 	forward.observeLeaderOnce(context.Background())
-	if h.Online(declared.uuid) || h.Online(legacy.uuid) {
+	if h.Online(declared.uuid) || h.Online(legacy.uuid) || h.Online(older.uuid) {
 		t.Fatal("the member that does not lead kept an agent session")
 	}
 	for range 3 {
@@ -144,6 +147,10 @@ func TestMemberThatDoesNotLeadRetiresTheDataLanesOfAgentsThatDeclareIt(t *testin
 	if line, err := cutIn.ReadString('\n'); err == nil {
 		t.Fatalf("the stream of the agent without a data lane survived: %q", line)
 	}
+	_ = closed.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if line, err := closedIn.ReadString('\n'); err == nil {
+		t.Fatalf("the stream of the agent with a data lane but without the capability survived: %q", line)
+	}
 	close(release)
 	_ = kept.SetReadDeadline(time.Now().Add(10 * time.Second))
 	if line, err := keptIn.ReadString('\n'); err != nil || line != "part2\n" {
@@ -154,4 +161,5 @@ func TestMemberThatDoesNotLeadRetiresTheDataLanesOfAgentsThatDeclareIt(t *testin
 	}
 	_ = kept.Close()
 	_ = cut.Close()
+	_ = closed.Close()
 }

@@ -88,6 +88,9 @@ func NewRetiringLanes(log *slog.Logger) *RetiringLanes {
 
 // add starts retiring lane; adding a lane already retiring does nothing.
 func (r *RetiringLanes) add(lane *yamux.Session) {
+	if lane.IsClosed() {
+		return // nothing left to keep; it must not take a live lane's place
+	}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -162,12 +165,12 @@ func (r *RetiringLanes) Close() {
 }
 
 // laneRetirement is one connection's part in retiring lanes: the process'
-// set, and the notice that wakes the attempt serving the current lane.
+// set, and the notice that wakes the attempt serving the current data lane
+// (c.dataSess), which a lane.retire stream on that lane closes.
 type laneRetirement struct {
-	mu      sync.Mutex
-	set     *RetiringLanes
-	current *yamux.Session
-	notice  chan struct{}
+	mu     sync.Mutex
+	set    *RetiringLanes
+	notice chan struct{}
 }
 
 // SetRetiringLanes makes the connection keep the lanes it retires in r,
@@ -189,47 +192,49 @@ func (c *Conn) retiringLanes() *RetiringLanes {
 }
 
 // watchLaneRetire returns a channel closed when a lane.retire notice retires
-// lane, which becomes the lane this connection serves.
-func (c *Conn) watchLaneRetire(lane *yamux.Session) <-chan struct{} {
+// the lane the calling attempt is about to make current.
+func (c *Conn) watchLaneRetire() <-chan struct{} {
 	c.lanes.mu.Lock()
 	defer c.lanes.mu.Unlock()
-	c.lanes.current, c.lanes.notice = lane, make(chan struct{})
+	c.lanes.notice = make(chan struct{})
 	return c.lanes.notice
 }
 
 // handleLaneRetire serves a lane.retire stream: the lane it arrived on
 // retires. When it is the current lane, the attempt serving it returns and
 // a new lane is dialed; when the agent already left it, it only retires.
+// The stream closes last, so the lane carries it until the attempt has been
+// told: an attempt never sees a lane with no stream close before the notice.
 func (c *Conn) handleLaneRetire(stream *yamux.Stream) {
+	defer stream.Close()
 	lane := stream.Session()
-	_ = stream.Close()
 	if lane == nil || lane == c.ysess {
 		return // the ctrl lane does not retire
 	}
-	// Wake the attempt serving the lane before it retires: a lane with no
-	// stream left closes at once in the set, and the attempt must see the
-	// notice rather than a lane that merely dropped.
-	c.lanes.mu.Lock()
-	if c.lanes.current == lane && c.lanes.notice != nil {
-		close(c.lanes.notice)
-		c.lanes.notice = nil
-	}
-	c.lanes.mu.Unlock()
-	if c.retireDataLane(lane) {
+	if c.retireDataLane(lane, true) {
 		c.log.Info("the server retired the data lane; dialing a new one")
 	}
 }
 
 // retireDataLane moves lane into the retiring set. When it was the current
-// lane it stops being current, and its telemetry streams close (their
-// batches go again on the next lane); it reports whether it was current.
-func (c *Conn) retireDataLane(lane *yamux.Session) bool {
+// lane it stops being current, notify wakes the attempt serving it, and its
+// telemetry streams close (their batches go again on the next lane); it
+// reports whether it was current.
+func (c *Conn) retireDataLane(lane *yamux.Session, notify bool) bool {
 	c.dataMu.Lock()
 	current := c.dataSess == lane
 	if current {
 		c.dataSess = nil
 	}
 	c.dataMu.Unlock()
+	if current && notify {
+		c.lanes.mu.Lock()
+		if c.lanes.notice != nil {
+			close(c.lanes.notice)
+			c.lanes.notice = nil
+		}
+		c.lanes.mu.Unlock()
+	}
 	if current {
 		c.closeTelemetryOn(lane)
 	}
@@ -249,7 +254,7 @@ func (c *Conn) endDataLane(retire bool) {
 	lane := c.dataSess
 	c.dataMu.Unlock()
 	if lane != nil {
-		c.retireDataLane(lane)
+		c.retireDataLane(lane, false)
 	}
 }
 
