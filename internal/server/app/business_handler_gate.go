@@ -68,8 +68,10 @@ func (g *businessHandlerGate) refuse(w http.ResponseWriter, r *http.Request, rea
 // refusal code a business request is refused with.
 func (g *businessHandlerGate) serveClosed(w http.ResponseWriter, r *http.Request, reason string) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
-		w.WriteHeader(http.StatusOK)
+	if livenessProbe(r) {
+		// Liveness holds in every state; a closed member says what its
+		// build says and counts nothing, having no business to count with.
+		api.WriteLiveness(w)
 		return
 	}
 	if g.clusterUpgrade.Load() && wantsUpgradePage(r) {
@@ -90,19 +92,21 @@ func (g *businessHandlerGate) serveClosed(w http.ResponseWriter, r *http.Request
 	http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
 }
 
+// livenessProbe is the public GET /healthz. It answers 200 in either state:
+// an open member's business service answers it, as a single server does, and
+// a closed member's gate answers it from the build.
+func livenessProbe(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == "/healthz"
+}
+
 func (g *businessHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// The public probe reports process liveness in either state.
-	if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
-		g.serveClosed(w, r, refusalNoGeneration)
-		return
-	}
 	if g.upgradeProgress != nil && r.URL.Path == ClusterUpgradeProgressPath {
 		g.upgradeProgress.serve(w, r, g.businessOpen())
 		return
 	}
 	if g.materialRequired.Load() {
 		ready, reason, _ := g.materialEligibility.Load().eligibleForResult(0)
-		if !ready && r.URL.Path != "/api/v1/readyz" {
+		if !ready && r.URL.Path != "/api/v1/readyz" && !livenessProbe(r) {
 			// Probes report the current state immediately; business requests
 			// may wait out a transient closure.
 			g.awaitTransientReopen(r.Context(), businessTransientReopenWait)

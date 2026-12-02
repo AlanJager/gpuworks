@@ -26,14 +26,19 @@ func (a *apiHandlers) health(w http.ResponseWriter, r *http.Request) {
 	if a.d.SessionCount != nil {
 		sessions = a.d.SessionCount()
 	}
-	writeJSON(w, http.StatusOK, dto.Health{
-		Status:   "ok",
-		Version:  version.Version,
-		Edition:  version.Edition,
-		Nodes:    nodes,
-		Sessions: sessions,
-	})
+	writeJSON(w, http.StatusOK, dto.Health{Liveness: Liveness(), Nodes: nodes, Sessions: sessions})
 }
+
+// Liveness is what /healthz says of a live process whatever the state of its
+// business: status ok, and the build's version and edition.
+func Liveness() dto.Liveness {
+	return dto.Liveness{Status: "ok", Version: version.Version, Edition: version.Edition}
+}
+
+// WriteLiveness answers /healthz with Liveness alone, for a handler in front
+// of the router while the business service is closed (a control-plane
+// member's business gate).
+func WriteLiveness(w http.ResponseWriter) { writeJSON(w, http.StatusOK, Liveness()) }
 
 func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 	var req struct {

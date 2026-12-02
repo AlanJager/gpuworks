@@ -263,14 +263,23 @@ type SystemLabel struct {
 	DisplayCode string `json:"display_code,omitempty"`
 }
 
-// Health is the /healthz payload. Edition is the build's edition
-// (version.Edition), shown for support; it never changes what the server does.
+// Liveness is the part of the /healthz payload a live server process gives
+// from its build alone. It is the whole answer of a control-plane member
+// whose business is closed, which has no business service to count with.
+// Edition is the build's edition (version.Edition), shown for support; it
+// never changes what the server does.
+type Liveness struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+	Edition string `json:"edition"`
+}
+
+// Health is the /healthz payload of a server whose business is open: its
+// liveness and what the business service counts.
 type Health struct {
-	Status   string `json:"status"`
-	Version  string `json:"version"`
-	Edition  string `json:"edition"`
-	Nodes    int    `json:"nodes"`
-	Sessions int    `json:"sessions"`
+	Liveness
+	Nodes    int `json:"nodes"`
+	Sessions int `json:"sessions"`
 }
 
 // CardSchedulingRequest sets whether one card of a node takes new work: the
