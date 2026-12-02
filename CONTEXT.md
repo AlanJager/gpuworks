@@ -930,7 +930,7 @@ ADR 0094。迁移 257 建立、永不删除的那个[[租户]]（id 1，slug `de
 _Avoid_: 根租户、系统租户（[[平台数据]]不属于任何租户，也不属于默认租户）
 
 **租户数据 — Tenant-Owned Data**:
-ADR 0094（今天带 `tenant_id` 的是 `users` 与 `user_identities`）。属于某一个[[租户]]的核心表行，例如账号与外部身份；归属存在该行的 `tenant_id` 列上。新的核心表在实体文档注释里写 `// Ownership: tenant.`。
+ADR 0094（今天带 `tenant_id` 的是 `users` 与 `user_identities`）。属于某一个[[租户]]的核心表行，例如账号与外部身份；归属存在该行的 `tenant_id` 列上，[[租户子表]]的行不存这一列、取父行的租户（ADR 0099，尚未实施）。新的核心表在实体文档注释里写 `// Ownership: tenant.`。
 _Avoid_: 租户表（会和 `tenants` 表混淆）
 
 **平台数据 — Platform-Owned Data**:
@@ -943,7 +943,111 @@ _Avoid_: 平台句柄（与[[平台数据]]混淆：跨租户句柄读的是租�
 
 **停用账号 — Disabled Account**:
 ADR 0085。`users.disabled_at` 不为空的账号：全部管理会话立即删除，登录、平台令牌与推理 API key 一律以 `USER_DISABLED` 拒绝；数据与 key 保留，重新启用后照常可用，已提交的批处理照常完成。只由管理员或身份连接器的明确停用产生，连接器掉线不会停用任何人；最后一个启用的本地管理员（`users.local_admin` 为真的管理员）不能停用（`LAST_LOCAL_ADMIN`）。
-_Avoid_: 停用用户（同一概念，统一叫停用账号）、删除账号、锁定账号（锁定指登录限流）
+_Avoid_: 停用用户（同一概念，统一叫停用账号）、删除账号、锁定账号（另一种[[账号状态]]，见[[锁定账号]]）
+
+**租户子表 — Tenant Child Table**:
+ADR 0099（尚未实施）。不存 `tenant_id`、租户取父行的[[租户数据]]表（如 `instance_events` 取部署的租户，部署删掉后取 `DeletedDeployment` 的）；只能经先在租户内读出父行、或带着句柄读出的父行 id 的句柄方法读写，两层检查按子表到父表的映射核对。实体注释写 `// Ownership: tenant, from <父类型>.`。
+_Avoid_: 派生租户表、弱实体、从表
+
+**账号状态 — Account State**:
+ADR 0100（尚未实施）。账号有三种状态：启用、[[锁定账号|锁定]]、[[停用账号|停用]]；每种只由它拒绝什么来定义，锁定与停用互相独立，同时成立时按停用拒绝。
+_Avoid_: 账号状态机、active/inactive、冻结
+
+**锁定账号 — Locked Account**:
+ADR 0100（尚未实施）。`users.locked_at` 不为空、且 `locked_until` 为空或晚于当前 UTC 时间的账号：登录（密码、连接器、票据兑换）在密码校验之后以 `ACCOUNT_LOCKED` 拒绝，已有管理会话立即删除，平台令牌被拒；推理 API key 照常可用。原因取[[状态原因]]之一；过期的锁读作未锁定，不写库。
+_Avoid_: 登录限流（那是 `LOGIN_THROTTLED`）、冻结、暂停
+
+**登录限流 — Login Throttle**:
+ADR 0100 定名（机制已存在）。`api/auth_throttle.go` 的 `loginThrottle`：进程内按客户端地址与账号名计失败次数，超过就回 429 `LOGIN_THROTTLED`，30 分钟不活动就忘掉。不落库，不是[[账号状态]]，也从不写锁定。
+_Avoid_: 锁定、锁定账号
+
+**停用租户 — Disabled Tenant**:
+ADR 0100（尚未实施）。`tenants.disabled_at` 不为空的[[租户]]：账号登录、管理会话、平台令牌与 API key 都以 `TENANT_DISABLED` 拒绝，新的工作被拒绝；运行中的实例与已提交的批处理照常继续，账号的行不改写。[[默认租户]]不能停用（`TENANT_DEFAULT_PROTECTED`）。
+_Avoid_: 暂停租户、冻结租户、删除租户
+
+**状态原因 — State Reason**:
+ADR 0100（尚未实施）。锁定账号与停用租户时记下的原因码，取封闭集合 `admin`、`policy`、`security`；`admin` 只由核心管理接口写入，控制台按码显示文案，不存自由文字。
+_Avoid_: 备注、说明文字
+
+**动作 — Action**:
+ADR 0101（尚未实施）。一条路由或处理器里一次判断做的事，写作 `<资源>.<动词>`（核心的封闭词汇，只增不改）或 `<扩展>.<动词>`；每个动作在代码里带范围（租户、目录、平台）与级别（成员、管理员）。
+_Avoid_: 权限（指插件清单的 permissions）、操作（泛指）、scope（已指 `APIKeyScope`）
+
+**角色上限 — Role Ceiling**:
+ADR 0101（尚未实施）。核心按（角色、是否[[默认租户]]、[[动作]]的范围与级别）算出的、一个调用方最多能做的动作；默认租户的成员等于今天的权利，扩展只能在它之内收紧（[[动作收紧]]）。
+_Avoid_: 默认权限、角色权限表
+
+**平台管理员 — Platform Administrator**:
+ADR 0094、ADR 0101（尚未实施）。[[默认租户]]里 role 为 admin 的账号：能做全部[[动作]]，经跨租户视图作用于每个租户，不受[[动作收紧]]约束。
+_Avoid_: 超级管理员、root
+
+**租户管理员 — Tenant Administrator**:
+ADR 0094、ADR 0101（尚未实施）。非默认租户里 role 为 admin 的账号：能做本租户内租户范围的全部[[动作]]与目录读，不能做平台动作。
+_Avoid_: 租户 owner、组织管理员
+
+**动作收紧 — Action Restriction**:
+ADR 0101（尚未实施）。推送表 `actions.restrictions` 的一行：给一个租户（`user_id` 为 0）或一个账号、在一个命名空间（核心或一个扩展）里列出允许的[[动作]]；有效集合 = [[角色上限]] ∩ 租户行 ∩ 账号行，没有行即为上限。
+_Avoid_: 禁用动作、拒绝列表、权限授予
+
+**计数上限 — Count Limit**:
+ADR 0102（尚未实施）。限制类推送表 `count_limits` 的一行：某租户或（租户、账号）在一个封闭维度上的上限，多个推送方取最小；核心自己数用量，在意图、启动与网关处只拒绝新工作，从不驱逐。
+_Avoid_: 配额（易与可用性的 limits 混淆）、限流（只指网关的两个维度）
+
+**资源范围 — Resource Scope**:
+ADR 0102（尚未实施）。限制类推送表 `resource_scope`：一个租户的部署能用的节点、模型、镜像与优先级类，按类取交集；某一类没写即全部可用，只收窄，范围变化不移动运行中的实例。
+_Avoid_: 资源池、可见范围（它不决定谁看得见什么）
+
+**归属方 — Owning Party**:
+ADR 0102（尚未实施）。被[[计数上限]]限住的一方：租户，或（租户、账号）；部署按它的 `owner_account_id` 计入。与推送方（推表的扩展，`pushstate` 代码里叫 owner）区分。
+_Avoid_: 所有者（在 pushstate 里指推送方）、主体（ADR 0081 指登录主体）
+
+**计量事实 — Metering Fact**:
+ADR 0103（尚未实施）。核心在主库里按使用时的归属记下的用量：token（`usage_hourly`、`usage_daily`）与[[卡时]]（`card_time_hourly`、`card_time_daily`）；口径由核心定义，扩展只读关闭的[[计量周期]]，定价不在核心。
+_Avoid_: 账单数据；把 `stats.db` 的卡时或 `ux.db` 的请求记录当计量事实
+
+**计量周期 — Metering Period**:
+ADR 0103（尚未实施）。一个整点小时（`metering_periods` 的一行，带当小时的卡时采样次数）：还有进程可能往里加时是开着的；每个活着的[[计量写出者]]的水位都越过这一小时之后，由调度 leader 的写出把它关闭。关闭后永不改、不回填，迟到的增量计入第一个开着的小时。
+_Avoid_: 账期、结算周期
+
+**计量写出者 — Metering Writer**:
+ADR 0103（尚未实施）。往主库写 token 增量的一个 server 进程，在 `metering_writers` 里有一行：启动时生成的随机 id、所在成员、它已完整写出到哪一小时（水位）与最近一次写出时间。最近 5 分钟内写出过的才算活着；正常停止时删掉自己的行。
+_Avoid_: 采样者（卡时只由调度 leader 采样）、成员（一个成员可以有多个进程）
+
+**跨租户读授予 — Cross-Tenant Read Grant**:
+ADR 0103（尚未实施）。扩展按调用请求读租户数据之外、跨所有租户读的权利：编译模块编进构建即有，用名字以 `AcrossTenants` 结尾的 Host 方法；插件包要 `read:<对象>_across_tenants` 权限，且只有发布者证书的 `grants.reads` 授予时才能持有（开放给插件包时引入）。没有调用请求、也没有这项授予的读以 `HOST_READ_CALLER_REQUIRED` 拒绝。
+_Avoid_: 全量读、管理员读
+
+**卡时 — Card Time**:
+ADR 0055、ADR 0103（计量部分尚未实施）。部署持卡的时长，每分钟采样一次，精度一分钟；dGPU 按显存份额折算，另有整卡时长与实例时长。`stats.db` 里的一份供分析、可以关闭；主库里的一份是[[计量事实]]，按租户与部署的所属账号记。
+_Avoid_: GPU 小时、算力时
+
+**审计事件 — Audit Event**:
+ADR 0104（尚未实施）。核心在一次管理写入的同一事务里追加到 `audit_events` 的一行：[[操作者]]、所在租户、对象、[[动作]]、结果（`ok`、`refused`、`failed`）与码；只追加，按数据保留期修剪。成功的写入是完整的，拒绝与写入之外的效果是尽力的。
+_Avoid_: 操作日志、审计日志（后者指进程日志里带 `"audit", true` 的行）
+
+**操作者 — Actor**:
+ADR 0104（尚未实施）。[[审计事件]]里做这次写入的一方，`actor_kind` 为 `session`、`platform_token`、`api_key`、`system`（来源是封闭集合）或 `extension`。
+_Avoid_: 主体（指插件路由的 `Principal`）、用户（操作者不一定是用户）
+
+**代为发起方 — On Behalf Of**:
+ADR 0104（尚未实施）。替用户发起写入的代理：`assistant`、`mcp` 或扩展 id；为空表示用户自己。
+_Avoid_: 委托、代理人
+
+**受控动作 — Holdable Action**:
+ADR 0105（尚未实施）。核心封闭清单上的一个写入[[动作]]（部署的创建与增长、模型注册、API key 的创建与范围放宽、批处理与基准测试），有一个具名请求快照类型，调用可以先记为[[待批操作]]。
+_Avoid_: 审批流、挂起请求（网关为唤醒挂起请求是另一回事）、可审批的任意路由
+
+**待批操作 — Held Action**:
+ADR 0105（尚未实施）。[[受控动作]]的一次被挡住的调用，记在 `held_actions` 的一行里（租户数据），等[[裁决]]、取消或过期；批准后核心以原请求人的身份重新运行同一个用例，并重新检查授权、上限、范围与状态。
+_Avoid_: 暂扣的写入、草稿、在批准时执行存下来的结果
+
+**批准规则 — Approval Rule**:
+ADR 0105（尚未实施）。推送表 `held_actions.rules` 的一行（租户、账号或 0、[[受控动作]]），限制类，按并集合并；没有行时什么都不挂起。
+_Avoid_: 用 `actions.restrictions` 表达「要批准」
+
+**裁决 — Approval Decision**:
+ADR 0105（尚未实施）。对一个[[待批操作]]的批准或拒绝：推送表 `held_actions.verdicts` 的一行（授权类、特权，按 `held_id` 独占，在推送 tick 里消费一次），或核心路由 `POST /api/v1/held-actions/{id}/decide`；请求人不能裁决自己的操作。
+_Avoid_: [[判定]]（指基准测试 Run 的结论）、同步确认（插件批准哈希）、Host 判定方法
 
 **登录票据 — Sign-in Ticket**:
 ADR 0085。[[身份连接器]]在身份源校验过一个人之后，经 `Accounts().SignIn` 从核心换到的一次性凭证：60 秒内有效、只能兑换一次、库里只存哈希（`sign_in_tickets`），绑定在发起登录的那个浏览器的[[浏览器绑定]]上。浏览器拿它到 `/api/v1/auth/complete`，核心兑换后建立会话。

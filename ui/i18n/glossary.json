@@ -1506,6 +1506,162 @@
       }
     },
     {
+      "term_en": "Tenant Child Table",
+      "translations": {
+        "zh": "租户子表"
+      }
+    },
+    {
+      "term_en": "Account State",
+      "translations": {
+        "zh": "账号状态"
+      }
+    },
+    {
+      "term_en": "Locked Account",
+      "translations": {
+        "zh": "锁定账号"
+      }
+    },
+    {
+      "term_en": "Login Throttle",
+      "translations": {
+        "zh": "登录限流"
+      }
+    },
+    {
+      "term_en": "Disabled Tenant",
+      "translations": {
+        "zh": "停用租户"
+      }
+    },
+    {
+      "term_en": "State Reason",
+      "translations": {
+        "zh": "状态原因"
+      }
+    },
+    {
+      "term_en": "Action",
+      "translations": {
+        "zh": "动作"
+      }
+    },
+    {
+      "term_en": "Role Ceiling",
+      "translations": {
+        "zh": "角色上限"
+      }
+    },
+    {
+      "term_en": "Platform Administrator",
+      "translations": {
+        "zh": "平台管理员"
+      }
+    },
+    {
+      "term_en": "Tenant Administrator",
+      "translations": {
+        "zh": "租户管理员"
+      }
+    },
+    {
+      "term_en": "Action Restriction",
+      "translations": {
+        "zh": "动作收紧"
+      }
+    },
+    {
+      "term_en": "Count Limit",
+      "translations": {
+        "zh": "计数上限"
+      }
+    },
+    {
+      "term_en": "Resource Scope",
+      "translations": {
+        "zh": "资源范围"
+      }
+    },
+    {
+      "term_en": "Owning Party",
+      "translations": {
+        "zh": "归属方"
+      }
+    },
+    {
+      "term_en": "Metering Fact",
+      "translations": {
+        "zh": "计量事实"
+      }
+    },
+    {
+      "term_en": "Metering Period",
+      "translations": {
+        "zh": "计量周期"
+      }
+    },
+    {
+      "term_en": "Metering Writer",
+      "translations": {
+        "zh": "计量写出者"
+      }
+    },
+    {
+      "term_en": "Cross-Tenant Read Grant",
+      "translations": {
+        "zh": "跨租户读授予"
+      }
+    },
+    {
+      "term_en": "Card Time",
+      "translations": {
+        "zh": "卡时"
+      }
+    },
+    {
+      "term_en": "Audit Event",
+      "translations": {
+        "zh": "审计事件"
+      }
+    },
+    {
+      "term_en": "Actor",
+      "translations": {
+        "zh": "操作者"
+      }
+    },
+    {
+      "term_en": "On Behalf Of",
+      "translations": {
+        "zh": "代为发起方"
+      }
+    },
+    {
+      "term_en": "Holdable Action",
+      "translations": {
+        "zh": "受控动作"
+      }
+    },
+    {
+      "term_en": "Held Action",
+      "translations": {
+        "zh": "待批操作"
+      }
+    },
+    {
+      "term_en": "Approval Rule",
+      "translations": {
+        "zh": "批准规则"
+      }
+    },
+    {
+      "term_en": "Approval Decision",
+      "translations": {
+        "zh": "裁决"
+      }
+    },
+    {
       "term_en": "Sign-in Ticket",
       "translations": {
         "zh": "登录票据"
