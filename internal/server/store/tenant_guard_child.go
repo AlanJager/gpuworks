@@ -213,29 +213,64 @@ func topLevelConditions(st *gorm.Statement) (exprs []clause.Expression, ok bool)
 
 var andWord = regexp.MustCompile(`(?i)\s+and\s+`)
 
-// splitAnds splits a condition written as `a = ? AND b = ?` into its parts,
-// each with its own arguments, so a key predicate inside it is read like one
-// given on its own. Only a condition with no parenthesis and no OR is split:
-// its ANDs are then at the top of the WHERE.
+// splitAnds splits the conditions ANDed at the top of a WHERE into their
+// parts, so a key predicate among them is read like one given on its own: a
+// condition written as `a = ? AND b = ?`, each part with its own arguments,
+// when it has no parenthesis and no OR; and a group of conditions (a struct
+// or map with several fields, a nested Where) when no OR stands in it.
 func splitAnds(exprs []clause.Expression) []clause.Expression {
 	var out []clause.Expression
 	for _, e := range exprs {
-		x, ok := e.(clause.Expr)
-		if !ok || strings.ContainsAny(x.SQL, "()") || orWord.MatchString(x.SQL) || x.WithoutParentheses {
+		switch x := e.(type) {
+		case clause.AndConditions:
+			if groupHasOr(x.Exprs) {
+				out = append(out, e)
+			} else {
+				out = append(out, splitAnds(x.Exprs)...)
+			}
+		case clause.Expr:
+			out = append(out, splitExpr(x)...)
+		default:
 			out = append(out, e)
-			continue
 		}
-		parts := andWord.Split(x.SQL, -1)
-		if len(parts) < 2 || strings.Count(x.SQL, "?") != len(x.Vars) {
-			out = append(out, e)
-			continue
+	}
+	return out
+}
+
+// groupHasOr reports whether an OR stands among a group's conditions, which
+// GORM writes in one pair of parentheses.
+func groupHasOr(exprs []clause.Expression) bool {
+	for _, e := range exprs {
+		switch x := e.(type) {
+		case clause.OrConditions:
+			return true
+		case clause.Expr:
+			if orOutsideParentheses(x.SQL, len(exprs)) {
+				return true
+			}
+		case clause.NamedExpr:
+			if orOutsideParentheses(x.SQL, len(exprs)) {
+				return true
+			}
 		}
-		vars := x.Vars
-		for _, p := range parts {
-			n := strings.Count(p, "?")
-			out = append(out, clause.Expr{SQL: p, Vars: vars[:n:n]})
-			vars = vars[n:]
-		}
+	}
+	return false
+}
+
+func splitExpr(x clause.Expr) []clause.Expression {
+	if strings.ContainsAny(x.SQL, "()") || orWord.MatchString(x.SQL) || x.WithoutParentheses {
+		return []clause.Expression{x}
+	}
+	parts := andWord.Split(x.SQL, -1)
+	if len(parts) < 2 || strings.Count(x.SQL, "?") != len(x.Vars) {
+		return []clause.Expression{x}
+	}
+	var out []clause.Expression
+	vars := x.Vars
+	for _, p := range parts {
+		n := strings.Count(p, "?")
+		out = append(out, clause.Expr{SQL: p, Vars: vars[:n:n]})
+		vars = vars[n:]
 	}
 	return out
 }

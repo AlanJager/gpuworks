@@ -25,6 +25,7 @@ type fixtureDeployment struct {
 	ID       uint
 	TenantID TenantID
 	State    string
+	Events   []fixtureEvent `gorm:"foreignKey:DeploymentID"`
 }
 
 type fixtureDeletedDeployment struct {
