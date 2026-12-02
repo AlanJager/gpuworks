@@ -184,7 +184,7 @@ func TestSessionEndTableNamesItsCells(t *testing.T) {
 // failingCtrlWrites is a ctrl stream whose writes fail as they do once the
 // relay in front of the agent tears down its end of the connection
 // (GWKS-655): go-yamux resets every stream of the closed session with
-// ErrStreamReset wrapping the connection's error (session.go, exitErr). A
+// ErrStreamReset wrapping the connection's error (session.go, Session.close). A
 // peer's FIN alone does not fail a write. Reads and Close reach the real
 // stream.
 type failingCtrlWrites struct{ io.ReadWriteCloser }
