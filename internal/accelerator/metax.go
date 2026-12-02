@@ -26,14 +26,8 @@ var metaxVendor = vendorSpec{
 	ownCatalogImage: true,
 
 	cardChecks: true,
-	checks:     []string{CheckRuntime},
-	// There is no verified command that reproduces the host runtime check.
-	// The vendor CLI can still show the complete inventory for a recheck.
-	runtimeGuide: func(HealthCard) (HealthGuide, bool) {
-		return HealthGuide{Recheck: "mx-smi -L"}, true
-	},
 	healthGuide: func(card HealthCard, _ string, _ []HealthField) (HealthGuide, bool) {
-		if card.Code != HealthCLIUnanswered {
+		if card.Code != HealthCLIUnanswered && card.Code != HealthVendorFault {
 			return HealthGuide{}, false
 		}
 		return HealthGuide{Recheck: "mx-smi -L"}, true

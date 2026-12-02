@@ -69,12 +69,3 @@ func TestMetaXMetricsWritesOutputInHostNamespace(t *testing.T) {
 		t.Fatalf("metrics=%+v err=%v", metrics, err)
 	}
 }
-
-func TestMetaXSmokePrerequisiteFindsHostRuntime(t *testing.T) {
-	withHostRoot(t, "/usr/bin/python3", "/opt/maca/lib/libmcruntime.so")
-	t.Setenv("PATH", t.TempDir())
-	t.Setenv("MACA_PATH", "")
-	if reason := MetaXSmokePrerequisite(); reason != "" {
-		t.Fatalf("host runtime not found: %s", reason)
-	}
-}

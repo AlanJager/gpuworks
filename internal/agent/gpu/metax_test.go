@@ -48,20 +48,30 @@ func TestParseMetaXList(t *testing.T) {
 	}
 }
 
-// A card the driver lists but cannot use is a runtime finding, not a silent
-// healthy card, and the driver's own words are the evidence.
+// No unavailable output has been captured on hardware; these rows are synthetic.
 func TestParseMetaXListGradesUnavailableCard(t *testing.T) {
-	out := "mx-smi  version: 3.100.0\n" +
-		"GPU#0    MXC550      0000:0f:00.0   Unavailable (UUID: GPU-1, reason: ECC)\n"
-	gpus := parseMetaXList(out)
-	if len(gpus) != 1 {
-		t.Fatalf("parsed %d cards", len(gpus))
+	out := "GPU#0 MXC550 0000:0f:00.0 Unavailable (UUID: GPU-1, reason: ECC fault)\n" +
+		"GPU#1 MXC550 0000:34:00.0 Available (UUID: GPU-2)\n" +
+		"GPU#2 MXC550 0000:48:00.0 Unavailable (UUID: GPU-3)\n"
+	gpus, ok := validatedMetaXList(out)
+	if !ok || len(gpus) != 3 {
+		t.Fatalf("inventory = %+v, valid=%v", gpus, ok)
 	}
-	if gpus[0].HealthCode != accelerator.HealthRuntimeUnusable {
-		t.Fatalf("health code = %q, want %q", gpus[0].HealthCode, accelerator.HealthRuntimeUnusable)
+	if gpus[0].HealthCode != accelerator.HealthVendorFault || gpus[0].UUID != "GPU-1" {
+		t.Fatalf("unavailable card = %+v", gpus[0])
 	}
-	if gpus[0].UUID != "GPU-1" {
-		t.Fatalf("uuid = %q; the UUID is identity, not part of the state", gpus[0].UUID)
+	fields := accelerator.ParseHealthEvidence(gpus[0].HealthMessage)
+	if len(fields) != 2 || fields[0].Name != "state" || fields[0].Value != "Unavailable" || fields[1].Name != "reason" || fields[1].Value != "ECC fault" {
+		t.Fatalf("evidence = %+v", fields)
+	}
+	if strings.Contains(gpus[0].HealthMessage, "GPU-1") {
+		t.Fatalf("UUID leaked into health evidence: %q", gpus[0].HealthMessage)
+	}
+	if gpus[1].HealthCode != "" || !gpus[1].Healthy || gpus[1].UUID != "GPU-2" {
+		t.Fatalf("adjacent healthy card = %+v", gpus[1])
+	}
+	if gpus[2].HealthCode != accelerator.HealthVendorFault || gpus[2].UUID != "GPU-3" || gpus[2].HealthMessage != "state=Unavailable" {
+		t.Fatalf("unavailable card without reason = %+v", gpus[2])
 	}
 }
 

@@ -63,6 +63,29 @@ test("a failed replacement stops scheduling and names no command to run", async 
   assert.equal(screen.queryByText(/ppu-smi -r/) === null, true);
 });
 
+test("a vendor-reported unavailable card shows its evidence without claiming a runtime attempt", async () => {
+  const gpu = {
+    schedulable: false, health_status: "Error", health_code: "VENDOR_HEALTH_FAULT",
+    health_evidence: [{ name: "state", value: "Unavailable" }, { name: "reason", value: "ECC fault" }],
+    health_guide: { recheck: "mx-smi -L" },
+  };
+  wrap(<GPUHealthTag gpu={gpu} />);
+  fireEvent.click(screen.getByRole("button", { name: "查看健康详情" }));
+  await screen.findByText("ECC fault");
+  assert.ok(screen.getByText("厂商报告该卡存在故障，详见记录的证据。"));
+  assert.ok(screen.getByText("mx-smi -L"));
+  assert.equal(screen.queryByText(/创建上下文失败/), null);
+  cleanup();
+
+  const en = (await createI18n(["nodes"], "en")).i18n;
+  render(<I18nextProvider i18n={en}><GPUHealthTag gpu={gpu} /></I18nextProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Show health details" }));
+  await screen.findByText("ECC fault");
+  assert.ok(screen.getByText("The vendor reports a card fault; see the recorded evidence."));
+  assert.ok(screen.getByText("mx-smi -L"));
+  assert.equal(screen.queryByText(/creating a context on it failed/), null);
+});
+
 test("a row from an older agent falls back to its level and raw sentence", async () => {
   wrap(<GPUHealthTag gpu={{ schedulable: true, health_status: "Warning", health_code: "ppu_pending_repair", health_message: "remapped rows pending" }} />);
   assert.ok(screen.getByText("告警"));
@@ -159,7 +182,7 @@ test("the structured report is rendered in the reader's locale with evidence and
 test("a card finding shows its recheck even when there is no probe command", () => {
   wrap(<NodeDoctorReport report={{
     ...structured,
-    findings: [{ code: "RUNTIME_UNUSABLE", status: "fail", targets: [{ index: 0, pcie_bdf: "0000:0f:00.0", recheck: "mx-smi -L" }] }],
+    findings: [{ code: "VENDOR_HEALTH_FAULT", status: "fail", targets: [{ index: 0, pcie_bdf: "0000:0f:00.0", recheck: "mx-smi -L" }] }],
   }} />);
   const findings = screen.getByRole("region", { name: "需要处理" });
   assert.ok(within(findings).getByText("mx-smi -L"));

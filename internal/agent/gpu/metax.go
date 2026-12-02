@@ -56,15 +56,6 @@ var _ Prober = (*MetaXProber)(nil)
 
 func (p *MetaXProber) Vendor() string { return accelerator.VendorMetaX }
 
-func (p *MetaXProber) HostRuntimeCheck() HostRuntimeCheck {
-	return HostRuntimeCheck{
-		CLI:          "mx-smi",
-		Prerequisite: MetaXSmokePrerequisite,
-		Visible:      func(g proto.GPUInfo) (string, bool) { return g.PCIeBDF, g.PCIeBDF != "" },
-		Try:          MetaXRuntimeSmokeOn,
-	}
-}
-
 func (p *MetaXProber) matchesBaseline(gpus []proto.GPUInfo) bool {
 	previous := p.seen.all()
 	if previous == nil {
@@ -261,10 +252,8 @@ func parseMetaXSummary(out string) map[string]metaxCardDetail {
 //
 //	GPU#0    MXC550      0000:0f:00.0   Available (UUID: <redacted>)
 //
-// The third field is the driver's state, the only word the card's health
-// turns on: "Available" is the driver having brought it up, and anything else
-// is a card it cannot use. The parenthesis after it is identity (the UUID),
-// never health.
+// The state determines health. UUID is identity, never health; a separately
+// labeled reason on an unavailable line is retained as health evidence.
 func parseMetaXList(out string) []proto.GPUInfo {
 	var gpus []proto.GPUInfo
 	for _, line := range strings.Split(out, "\n") {
@@ -284,7 +273,7 @@ func parseMetaXList(out string) []proto.GPUInfo {
 			Index: idx, Name: name, PCIeBDF: bdf, Vendor: accelerator.VendorMetaX,
 			ArchID: name, UUID: parseMetaXUUID(line),
 		}
-		code, evidence := metaxHealth(state)
+		code, evidence := metaxHealth(state, line)
 		SetCardFinding(&gpu, code, evidence)
 		gpus = append(gpus, gpu)
 	}
@@ -325,6 +314,7 @@ func validatedMetaXList(out string) ([]proto.GPUInfo, bool) {
 var metaxBDFPattern = regexp.MustCompile(`^[0-9a-f]{4,}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$`)
 
 var metaxUUIDPattern = regexp.MustCompile(`UUID:\s*([0-9A-Za-z-]+)`)
+var metaxReasonPattern = regexp.MustCompile(`(?i)(?:\(|,)\s*reason:\s*([^,)]*)`)
 
 func parseMetaXUUID(line string) string {
 	match := metaxUUIDPattern.FindStringSubmatch(line)
@@ -334,21 +324,20 @@ func parseMetaXUUID(line string) string {
 	return strings.TrimSpace(match[1])
 }
 
-// metaxHealth judges the state word mx-smi prints for a card. "Available" is
-// the driver having brought the card up; anything else is a card the driver
-// cannot use, which is HealthRuntimeUnusable's meaning (present, listed, not
-// usable) rather than a fault the card itself reported.
-//
-// The word is carried as the evidence, so whoever looks at the card reads
-// the driver's own state instead of a summary of it.
-func metaxHealth(state string) (string, []accelerator.HealthField) {
+// metaxHealth records the state and any labeled reason mx-smi prints. The
+// vendor's unavailable state does not imply a runtime check was attempted.
+func metaxHealth(state, line string) (string, []accelerator.HealthField) {
 	state = strings.TrimSpace(state)
 	if state == "" || strings.EqualFold(state, "Available") {
 		return "", nil
 	}
-	return accelerator.HealthRuntimeUnusable, []accelerator.HealthField{
-		{Name: "mx-smi state", Value: state},
+	evidence := []accelerator.HealthField{{Name: "state", Value: state}}
+	if match := metaxReasonPattern.FindStringSubmatch(line); match != nil {
+		if reason := strings.TrimSpace(match[1]); reason != "" {
+			evidence = append(evidence, accelerator.HealthField{Name: "reason", Value: reason})
+		}
 	}
+	return accelerator.HealthVendorFault, evidence
 }
 
 func (p *MetaXProber) DriverVersion(ctx context.Context) string {

@@ -363,6 +363,7 @@
       "nvidia": "NVIDIA",
       "ascend": "Ascend",
       "hygon": "Hygon",
+      "metax": "MetaX",
       "ppu": "T-Head PPU",
       "kunlunxin": "Kunlunxin"
     },

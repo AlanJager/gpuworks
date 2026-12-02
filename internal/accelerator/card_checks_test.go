@@ -76,6 +76,11 @@ func TestEveryCheckHasAProbe(t *testing.T) {
 }
 
 func TestMetaXHasNoUnverifiedCardCheckProbe(t *testing.T) {
+	for _, check := range CardChecks(VendorMetaX) {
+		if check.ID == CheckRuntime {
+			t.Fatal("MetaX exposes a runtime check that cannot run")
+		}
+	}
 	for _, check := range []string{CheckVendorHealth, CheckRuntime} {
 		card := HealthCard{Vendor: VendorMetaX, BDF: "0000:0f:00.0", Index: 0}
 		if got := CardCheckProbe(check, card); got != "" {

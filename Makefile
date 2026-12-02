@@ -736,6 +736,11 @@ test-l3-kind:
 	$(MAKE) fake-engine-image
 	GPUWORKS_KIND_AGENT_IMAGE=$(KIND_AGENT_IMAGE) CGO_ENABLED=0 $(GO) test -count=1 -v -tags=kind -timeout=30m ./test/l3kind/
 
+.PHONY: test-l4-metax-pool-inventory-processes
+## test-l4-metax-pool-inventory-processes: read-only MetaX inventory, processes and metrics; requires GPUWORKS_REAL_METAX=1 on an authorized host
+test-l4-metax-pool-inventory-processes:
+	GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 $(GO) test $(GO_TEST_FLAGS) -v -count=1 -tags=l4 -run '^TestL4MetaXPoolInventoryProcesses$$' -timeout=5m ./test/l4
+
 .PHONY: test-l4-runpod-node-onboarding
 test-l4-runpod-node-onboarding: cross-agents
 	GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 $(GO) test $(GO_TEST_FLAGS) -v -tags=cloudgpu,runpod -run '^TestRunpodNodeOnboarding$$' -timeout=25m ./test/l4
