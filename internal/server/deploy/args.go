@@ -209,13 +209,20 @@ func ParseArgsText(input string) ([]string, error) {
 
 // parseArgvText is the one reading of argv typed as text, shared by the
 // extra_args box and the command and entrypoint overrides: a JSON string
-// array as written, otherwise words split on whitespace where single quotes
-// group literally, double quotes group with backslash escapes, and a
-// backslash outside quotes escapes the next character. Its errors name key,
-// the field the text came from.
+// array as written, otherwise words split on whitespace with POSIX sh
+// quoting and no expansion. Single quotes keep every character. Inside double
+// quotes a backslash escapes only \, ", $, ` and a newline, and before
+// anything else it is an ordinary character, so "^\d+$" stays a regex.
+// Outside quotes a backslash escapes the next character. A backslash and a
+// newline outside single quotes are a line continuation: both go, so text
+// written over several lines with shell continuations reads as one line. Its
+// errors name key, the field the text came from.
 func parseArgvText(key, input string) ([]string, error) {
-	input = strings.TrimSpace(input)
-	if input == "" {
+	// Only leading blanks are trimmed: the loop reads trailing ones as
+	// separators, and a backslash ending the last line is a continuation,
+	// not an escape at the end of the text.
+	input = strings.TrimLeftFunc(input, unicode.IsSpace)
+	if strings.TrimSpace(input) == "" {
 		return nil, nil
 	}
 	if strings.HasPrefix(input, "[") {
@@ -241,14 +248,21 @@ func parseArgvText(key, input string) ([]string, error) {
 	}
 	for _, char := range input {
 		if escaped {
-			current.WriteRune(char)
-			hasToken = true
 			escaped = false
+			if char == '\n' {
+				// A line continuation, in or out of double quotes: it
+				// joins the lines and starts no word of its own.
+				continue
+			}
+			hasToken = true
+			if quote == '"' && !strings.ContainsRune(`\"$`+"`", char) {
+				current.WriteRune('\\') // not an escape inside double quotes
+			}
+			current.WriteRune(char)
 			continue
 		}
 		if char == '\\' && quote != '\'' {
 			escaped = true
-			hasToken = true
 			continue
 		}
 		if quote != 0 {
@@ -298,7 +312,10 @@ func quoteArgument(arg string) string {
 	if arg == "" {
 		return "''"
 	}
-	if !strings.ContainsAny(arg, " \t\n\r'\"\\") {
+	// Quoted: every character the tokenizer splits on (unicode.IsSpace, not
+	// only ASCII blanks), the quotes and the backslash, and a leading "[",
+	// which as the first token would make the text read as a JSON array.
+	if !strings.ContainsAny(arg, `'"\`) && strings.IndexFunc(arg, unicode.IsSpace) < 0 && !strings.HasPrefix(arg, "[") {
 		return arg
 	}
 	// Close the quoted run, emit an escaped quote, reopen: the parser reads a
