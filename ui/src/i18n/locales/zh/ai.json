@@ -29,6 +29,18 @@
       "title": "KV cache 放不下",
       "fix": "降低 --max-model-len、调高显存利用率，或增大张量并行。"
     },
+    "KV_OFFLOAD_UNSUPPORTED": {
+      "title": "镜像的引擎不支持 KV 卸载",
+      "fix": "关闭 KV 卸载，或换用其他镜像。"
+    },
+    "KV_DISK_TIER_UNSUPPORTED": {
+      "title": "镜像的引擎不支持 KV 磁盘层",
+      "fix": "关闭 KV 磁盘层，或换用其他镜像。"
+    },
+    "KV_OFFLOAD_HMA_CONFLICT": {
+      "title": "该镜像开 KV 卸载需关闭 HMA",
+      "fix": "加 --disable-hybrid-kv-cache-manager；模板要求开启 HMA 时，改为关闭 KV 卸载。"
+    },
     "CUDA_OOM": {
       "title": "显存不足",
       "fix": "确认权重按每卡份额放得下、同卡没有其他进程占用显存，再降低 --max-model-len 或增大张量并行。"

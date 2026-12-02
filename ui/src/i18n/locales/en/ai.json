@@ -29,6 +29,18 @@
       "title": "KV cache does not fit",
       "fix": "Lower --max-model-len, raise the GPU memory utilization, or use a larger tensor-parallel size."
     },
+    "KV_OFFLOAD_UNSUPPORTED": {
+      "title": "This image's engine cannot run KV offload",
+      "fix": "Turn KV offload off, or choose another image."
+    },
+    "KV_DISK_TIER_UNSUPPORTED": {
+      "title": "This image's engine has no KV disk tier",
+      "fix": "Turn the KV disk tier off, or choose another image."
+    },
+    "KV_OFFLOAD_HMA_CONFLICT": {
+      "title": "This image needs HMA off for KV offload",
+      "fix": "Add --disable-hybrid-kv-cache-manager. If the template keeps HMA on, turn KV offload off instead."
+    },
     "CUDA_OOM": {
       "title": "Out of GPU memory",
       "fix": "Check that the weights fit each GPU's share, that no other process holds memory on the GPU, and lower --max-model-len or raise the tensor-parallel size."
