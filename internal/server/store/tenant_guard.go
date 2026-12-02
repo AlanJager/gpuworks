@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -28,7 +29,9 @@ import (
 //     from the cross-tenant handle (cross_tenant.go);
 //   - an insert into a tenant-owned table comes from a tenant handle, and
 //     every row's tenant is that handle's; an identity link's tenant is its
-//     user's;
+//     user's; an upsert that updates on conflict names tenant_id in its
+//     conflict target (every key column on a child), or it could update
+//     another tenant's row (upsertReason);
 //   - no raw SQL, join (by table or by association), subquery or table
 //     expression other than the bare table name (an alias, a list)
 //     reaches a tenant-owned table;
@@ -371,6 +374,10 @@ func checkTenantCreate(tx *gorm.DB) {
 		}
 		return
 	}
+	if r := upsertReason(st, table, child, isChild); r != "" {
+		refuseStatement(tx, r)
+		return
+	}
 	if isChild {
 		checkChildCreate(tx, child, want)
 		return
@@ -386,6 +393,51 @@ func checkTenantCreate(tx *gorm.DB) {
 			return
 		}
 	}
+}
+
+// upsertReason refuses an insert whose conflict turns into an update that
+// could land on another tenant's row: the conflicting row is not the one
+// inserted, and nothing reads it before it changes. The conflict target must
+// pin the tenant: tenant_id on a tenant-owned table, every key column on a
+// child (whose parents checkChildCreate reads). DO NOTHING changes no row.
+// With UpdateAll and no target GORM conflicts on the primary key.
+func upsertReason(st *gorm.Statement, table string, child tenantChildTable, isChild bool) string {
+	c, ok := st.Clauses["ON CONFLICT"]
+	if !ok {
+		return ""
+	}
+	oc, ok := c.Expression.(clause.OnConflict)
+	if !ok {
+		return "an insert into " + table + " with an ON CONFLICT the check cannot read"
+	}
+	if oc.DoNothing || (!oc.UpdateAll && len(oc.DoUpdates) == 0) {
+		return ""
+	}
+	if oc.OnConstraint != "" {
+		return "an upsert into " + table + " on the constraint " + oc.OnConstraint + ", which does not show its columns"
+	}
+	var target []string
+	for _, col := range oc.Columns {
+		target = append(target, col.Name)
+	}
+	if len(target) == 0 && oc.UpdateAll && st.Schema != nil {
+		for _, f := range st.Schema.PrimaryFields {
+			target = append(target, f.DBName)
+		}
+	}
+	need := []string{"tenant_id"}
+	if isChild {
+		need = need[:0]
+		for _, k := range child.keys {
+			need = append(need, k.column)
+		}
+	}
+	for _, col := range need {
+		if !slices.Contains(target, col) {
+			return fmt.Sprintf("an upsert into %s whose conflict target (%s) lacks %s: it could update another tenant's row", table, strings.Join(target, ", "), col)
+		}
+	}
+	return ""
 }
 
 // checkLinkTenant refuses an identity link whose tenant is not its user's

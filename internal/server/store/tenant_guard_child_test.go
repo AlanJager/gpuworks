@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Run with the tag that compiles the check in, as make test does:
@@ -365,5 +366,60 @@ func TestTenantChildTablesAreCheckedWhenTheCheckStarts(t *testing.T) {
 	}
 	if _, err := newGuardTables(owned, []tenantChildTable{{table: "fixture_events", keys: []tenantParentKey{key("deployment_id", "fixture_deployments"), key("user_id", "users")}}}); err != nil {
 		t.Errorf("a child of two parents: %v", err)
+	}
+}
+
+// An upsert that turns a conflict into an update could overwrite a row of
+// another tenant: the conflicting row is not the inserted one, and nothing
+// above reads it. From a tenant handle such an upsert is accepted only when
+// its conflict target pins the tenant: tenant_id on a tenant-owned table,
+// every key column on a child. DO NOTHING changes no row and stays allowed.
+func TestTenantGuardRefusesUpsertsThatCouldOverwriteAnotherTenant(t *testing.T) {
+	st, first, second := openChildFixture(t)
+	h := probeTenantGuard(first.db())
+	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var theirs fixtureEvent
+	if err := st.DB().Where("deployment_id = ?", 2).First(&theirs).Error; err != nil {
+		t.Fatal(err)
+	}
+	byID := []clause.Column{{Name: "id"}}
+
+	// A tenant-owned table: a conflict on the primary key alone lands on
+	// whichever tenant's row holds that id.
+	refused(t, "a user upsert on id with UpdateAll", h.Clauses(clause.OnConflict{Columns: byID, UpdateAll: true}).
+		Create(&User{ID: carol.ID, TenantID: DefaultTenantID, Username: "taken", Role: "user"}).Error)
+	refused(t, "a user upsert on id with DoUpdates", h.Clauses(clause.OnConflict{Columns: byID, DoUpdates: clause.AssignmentColumns([]string{"username"})}).
+		Create(&User{ID: carol.ID, TenantID: DefaultTenantID, Username: "taken", Role: "user"}).Error)
+	refused(t, "a user upsert with UpdateAll and no target", h.Clauses(clause.OnConflict{UpdateAll: true}).
+		Create(&User{ID: carol.ID, TenantID: DefaultTenantID, Username: "taken", Role: "user"}).Error)
+	refused(t, "a user upsert on a named constraint", h.Clauses(clause.OnConflict{OnConstraint: "idx_users_tenant_username", UpdateAll: true}).
+		Create(&User{TenantID: DefaultTenantID, Username: "admin", Role: "user"}).Error)
+	passed(t, "a user upsert on (tenant_id, username)", h.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "username"}}, DoUpdates: clause.AssignmentColumns([]string{"role"}),
+	}).Create(&User{TenantID: DefaultTenantID, Username: "admin", Role: "admin"}).Error)
+	passed(t, "a user insert that does nothing on conflict", h.Clauses(clause.OnConflict{Columns: byID, DoNothing: true}).
+		Create(&User{ID: carol.ID, TenantID: DefaultTenantID, Username: "ignored", Role: "user"}).Error)
+
+	// A child: a conflict on its own id lands on another tenant's event.
+	refused(t, "an event upsert on id", h.Clauses(clause.OnConflict{Columns: byID, UpdateAll: true}).
+		Create(&fixtureEvent{ID: theirs.ID, DeploymentID: 1, Kind: "x"}).Error)
+	passed(t, "an event insert that does nothing on conflict", h.Clauses(clause.OnConflict{Columns: byID, DoNothing: true}).
+		Create(&fixtureEvent{ID: theirs.ID, DeploymentID: 1, Kind: "x"}).Error)
+	// A grant's primary key is both its keys, so its default target pins
+	// both parents.
+	passed(t, "a grant upsert on its primary key", h.Clauses(clause.OnConflict{UpdateAll: true}).
+		Create(&fixtureGrant{KeyID: 1, DeploymentID: 1}).Error)
+	refused(t, "a grant upsert on one key", h.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key_id"}}, DoUpdates: clause.AssignmentColumns([]string{"deployment_id"})}).
+		Create(&fixtureGrant{KeyID: 1, DeploymentID: 1}).Error)
+
+	var after User
+	if err := st.DB().First(&after, carol.ID).Error; err != nil || after.TenantID != 2 || after.Username != "carol" {
+		t.Fatalf("carol after the upserts = %+v (%v), want her row unchanged", after, err)
+	}
+	if err := st.DB().First(&theirs, theirs.ID).Error; err != nil || theirs.DeploymentID != 2 || theirs.Kind != "a" {
+		t.Fatalf("the second tenant's event after the upserts = %+v (%v), want it unchanged", theirs, err)
 	}
 }
