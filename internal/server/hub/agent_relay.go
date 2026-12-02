@@ -531,3 +531,20 @@ func relaySplice(from *yamux.Stream, open func(context.Context) (*yamux.Stream, 
 	_ = from.Close()
 	_ = to.Close()
 }
+
+// DropAll ends every connection the relay holds now and returns how many.
+// Unlike Close it keeps accepting, and it does not wait: each connection
+// leaves Count once its own serving goroutine has unwound. The agents dial
+// again, and the relay serves the connections they open as before.
+func (r *AgentRelay) DropAll() int {
+	r.mu.Lock()
+	conns := make([]*relayedAgent, 0, len(r.conns))
+	for c := range r.conns {
+		conns = append(conns, c)
+	}
+	r.mu.Unlock()
+	for _, c := range conns {
+		c.close()
+	}
+	return len(conns)
+}

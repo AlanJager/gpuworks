@@ -293,7 +293,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/pull/sync-groups": "同步组列表：`{id, name, node_requirements, rate_limit_kib_s, matched_nodes}`",
 
-	"/api/v1/readyz": "业务就绪检查（无需登录，供负载均衡与集群入口探测）：就绪时 200，正文固定为 `{\"status\":\"ready\"}`；业务库不可读或成员尚未开放业务时 503；响应不含任何配置、身份或计数",
+	"/api/v1/readyz": "业务就绪检查（无需登录，供负载均衡与集群入口探测）：就绪时 200，正文固定为 `{\"status\":\"ready\"}`；业务库不可读或成员尚未开放业务时 503；控制面集群中不是 leader 的成员到 leader 的成员通道被判定不通时也是 503（拒绝代码 `leader_unreachable`）；响应不含任何配置、身份或计数",
 
 	"/api/v1/routing-policies": "服务端下发的多副本路由策略及本地化说明",
 
