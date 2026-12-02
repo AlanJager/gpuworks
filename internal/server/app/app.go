@@ -169,9 +169,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	if err != nil {
 		return nil, err
 	}
-	// Besides the listed proxies, the public entry point's connector on this
-	// host while `gpuworks expose` has it enabled (ADR 0049).
-	proxies, invalidProxies := auth.NewProxyTrust(cfg.TrustedProxies, expose.NewStore(cfg.DataDir).WatchEnabled().Enabled)
+	proxies, invalidProxies := publicProxyTrust(cfg)
 	for _, raw := range invalidProxies {
 		log.Warn("invalid trusted proxy, ignored", "value", raw)
 	}
@@ -399,11 +397,12 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	}
 	handler := a.apiRouter(apiDeps, cfg.sessionPolicy(proxies))
 	a.scaleReplicas = planning.Scaling{Store: st, Resolve: networks.Resolve, Online: h.Online, UCXNetlinkHang: h.UCXNetlinkHang}.ScaleScheduled
-	handler = api.WithSecurityHeaders(proxies, accessLogHandlerFor(log, cfg.DataDir, a.routeByFunction(cfg.experienceGuard(handler))))
+	handler = businessChain(proxies, log, cfg.DataDir, cfg.experienceGuard(handler))
+	handler = publicHandler(handler, a.memberHandler, notServedAnswer(proxies, log, cfg.DataDir), generation)
 
 	// No read/write timeouts: the agent WS and SSE are long-lived. The WS
 	// route bypasses these via hijacking; SSE flushes keepalives.
-	a.http = &http.Server{Handler: a.memberHandler(handler)}
+	a.http = &http.Server{Handler: handler}
 	return a, nil
 }
 
