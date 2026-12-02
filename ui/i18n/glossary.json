@@ -1590,6 +1590,36 @@
       }
     },
     {
+      "term_en": "Metering Fact",
+      "translations": {
+        "zh": "计量事实"
+      }
+    },
+    {
+      "term_en": "Metering Period",
+      "translations": {
+        "zh": "计量周期"
+      }
+    },
+    {
+      "term_en": "Metering Writer",
+      "translations": {
+        "zh": "计量写出者"
+      }
+    },
+    {
+      "term_en": "Cross-Tenant Read Grant",
+      "translations": {
+        "zh": "跨租户读授予"
+      }
+    },
+    {
+      "term_en": "Card Time",
+      "translations": {
+        "zh": "卡时"
+      }
+    },
+    {
       "term_en": "Sign-in Ticket",
       "translations": {
         "zh": "登录票据"
