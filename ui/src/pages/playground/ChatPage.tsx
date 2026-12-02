@@ -17,6 +17,7 @@ import { api as platformAPI } from "../../api";
 import { usePlaygroundPriorityClasses } from "./priorityClasses";
 import ChatPane from "./ChatPane";
 import ConversationSidebar from "./ConversationSidebar";
+import { useConversationListCollapse } from "./useConversationListCollapse";
 import { isEmpty, MAX_COLUMNS, type ConversationMode } from "./conversations/model";
 import type { SendResult } from "./conversations/store";
 import { useConversations } from "./conversations/useConversations";
@@ -27,18 +28,6 @@ import { HTTP1_STREAM_LIMIT, MULTIPLEXED_STREAM_LIMIT } from "./streamLimit";
 import type { Attachment, PlaygroundCatalog } from "./types";
 import { useTranslation } from "react-i18next";
 
-const COLLAPSED_KEY = "gpuworks.playground.sidebar-collapsed";
-
-// The list starts collapsed on narrow screens, where it would cover the chat.
-function readCollapsed(): boolean {
-  try {
-    const saved = localStorage.getItem(COLLAPSED_KEY);
-    if (saved) return saved === "1";
-  } catch {
-    // Blocked storage only loses the preference.
-  }
-  return typeof window !== "undefined" && window.innerWidth <= 768;
-}
 
 export default function ChatPage({ catalog, onCatalogChanged }: { catalog: PlaygroundCatalog; onCatalogChanged: () => void }) {
   const { t } = useTranslation("playground");
@@ -48,7 +37,7 @@ export default function ChatPage({ catalog, onCatalogChanged }: { catalog: Playg
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [limited, setLimited] = useState<Extract<SendResult, { status: "limited" }>>();
   const [pendingMode, setPendingMode] = useState<ConversationMode>();
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [collapsed, collapse] = useConversationListCollapse();
   // One follow state for the whole page: scrolling up in any column means
   // the user is reading, so every column stops jumping to the newest token.
   const [follow, setFollow] = useState(true);
@@ -97,10 +86,6 @@ export default function ChatPage({ catalog, onCatalogChanged }: { catalog: Playg
     }
   }, [state.status, current, firstModel, queryModel, searchParams, setSearchParams, store, switchParameters]);
 
-  const collapse = (next: boolean) => {
-    setCollapsed(next);
-    try { localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0"); } catch { /* only the preference is lost */ }
-  };
   const supportsInput = (modality: string) => !!current?.columns.every((column) =>
     supportsChatInput(chatModels.find((model) => model.id === column.model), modality));
   const inputWarning = (modelID: string, modality: string) => {
