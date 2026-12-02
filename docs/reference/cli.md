@@ -166,7 +166,7 @@ gpuworks restarted (systemd)
 - 版本类型（edition）不变：发布通道只接受本版本类型的签名索引（索引不写版本类型即社区版）；下载或解出的新二进制在停服前用 `edition` 子命令问一遍版本类型（不认识该子命令的旧版本算社区版），与已安装的二进制不同就拒绝、不做任何修改，加 `--allow-edition-change` 才安装，并提示之后再跑一次新二进制的 `install` 补上它自己的安装步骤。控制台升级没有这个开关，遇到不同版本类型一律拒绝（`SERVER_EDITION_MISMATCH`）。
 - `--source`、`--base-url`、`--archive` 三者互斥；`--channel` 只能与发布通道（默认或 `--source`）一起用。
 - 渠道里的版本比当前构建旧时（例如从 nightly 切到 release）不降级，打印提示并以 0 退出；加 `--force` 才安装。
-- 发布通道：同时请求所有源的 `<channel>/index.json`，用第一个签名校验通过的（ed25519，公钥编在二进制里，源本身不需要可信）；压缩包先从该源下载，失败或 30 秒没有新数据就换下一个源并用 Range 续传，最后按索引里的大小与 sha256 校验。输出里写明来自哪个源。内置源是阿里云 OSS（`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`）、华为云 OBS（`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`）与 Cloudflare R2（`https://dl.gpuworks.ai`）。
+- 发布通道：同时请求所有源的 `<channel>/index.json`，用第一个签名校验通过的（ed25519，公钥编在二进制里，源本身不需要可信）；压缩包先从该源下载，失败或 30 秒没有新数据就换下一个源并用 Range 续传，最后按索引里的大小与 sha256 校验。输出里写明来自哪个源。内置源是阿里云 OSS（`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`）、华为云 OBS（`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`）与 Cloudflare R2（`https://dl.gpuworks.ai`）。社区版以外的版本类型没有配置自己的源时没有发布通道：不加 `--source` 的升级不请求任何源，报错并提示改用 `--archive` 或 `--source`。
 - `--base-url`：发布站的清单不签名，信任来自站点的 TLS，压缩包按清单里的 sha256 校验；用于内网发布站。
 - `--archive`：从包里解出 `gpuworks` 到 `<dir>/tmp/`，先执行一次它的 `version`，以输出里的 release id 作为目标版本，之后与在线路径相同。解不出、架构不对（先读 ELF 头比对，不靠试运行，装了 qemu binfmt 的主机也拦得住）、跑不起来或报不出 release id（本地构建）的包在停服前就被拒绝；发布包本身原样保留。完整性靠 gzip 自带校验，sha256 请拷到主机后用发布包的 `SHA256SUMS` 自行核对。
 - 用 `<dir>/.upgrade.lock` 互斥，并发升级直接失败；备份含数据库、`master.key`、`server.yaml` 和二进制。

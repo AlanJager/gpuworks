@@ -520,6 +520,7 @@
     "UPDATE_SOURCES_UNAVAILABLE": "No distribution source served a valid index: {{detail}}. Nothing was changed.",
     "UPDATE_DOWNLOAD_FAILED": "The index is valid, but no distribution source served {{file}} as the index lists it: {{detail}}. Nothing was changed.",
     "UPDATE_NOT_PUBLISHED": "The current channel does not publish this item ({{kind}}).",
+    "UPDATE_NO_CHANNEL": "This edition has no online update channel. Update the server and the official catalogs by uploading their files.",
     "UPDATE_CATALOG_INCOMPATIBLE": "The published inference template catalog uses schema {{schema_version}}; this server supports up to {{supported}}. Upgrade the server first.",
     "OFFICIAL_CATALOG_PACKAGE_REQUIRED": "An official inference template catalog must be a .tar.gz catalog package.",
     "OFFICIAL_CATALOG_NEEDS_NEWER_SERVER": "This inference template catalog requires the latest server. Error: {{error}}",

@@ -520,6 +520,7 @@
     "UPDATE_SOURCES_UNAVAILABLE": "没有一个发布源返回可用的发布索引：{{detail}}。没有做任何修改。",
     "UPDATE_DOWNLOAD_FAILED": "发布索引正常，但没有一个发布源提供与索引一致的 {{file}}：{{detail}}。没有做任何修改。",
     "UPDATE_NOT_PUBLISHED": "当前渠道没有发布这一项（{{kind}}）。",
+    "UPDATE_NO_CHANNEL": "当前版本类型没有在线更新渠道。请上传文件更新服务端、系统镜像目录与推理模板目录。",
     "UPDATE_CATALOG_INCOMPATIBLE": "发布的推理模板目录使用 schema {{schema_version}}，当前 server 只支持到 {{supported}}，请先升级 server。",
     "OFFICIAL_CATALOG_PACKAGE_REQUIRED": "官方推理模板目录必须是 .tar.gz 目录包。",
     "OFFICIAL_CATALOG_NEEDS_NEWER_SERVER": "该版本推理模板依赖最新版本服务端，报错：{{error}}",

@@ -802,6 +802,7 @@ Failures leave the catalog unchanged. Handle the following errors:
 
 - All release sources are unreachable: 502 `UPDATE_SOURCES_UNAVAILABLE`; an index exists but no catalog file matches it: 502 `UPDATE_DOWNLOAD_FAILED`.
 - The channel has not published a catalog: 404 `UPDATE_NOT_PUBLISHED`.
+- The edition has no online channel: 409 `UPDATE_NO_CHANNEL`; upload the catalog file instead.
 - Invalid content: 400 `IMAGE_MANIFEST_INVALID`; a name or ref conflicts with a community/custom row: 400 `IMAGE_IMPORT_CONFLICT`.
 - Uploading the compatibility catalog for older servers returns 400 `IMAGE_MANIFEST_LEGACY_PROJECTION`. The response parameter `params.path` names the signed index entry `image_catalog_v4.path`. Download the file it points to and upload that file.
 
@@ -2038,9 +2039,9 @@ The latest internal test reports failed node pairs in `latest_test.failed_count`
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/updates` | Check for updates to the server, image catalog, and template catalog. `refresh=true` forces a new check; without a forced check, `auto_check=false` reads only the previous result. Returns `update_available`; the server also includes `self_upgrade` and `self_upgrade_blocker`. Still returns 200 and `available=false` when no source is available, with `unavailable_reason` set to `unpublished/invalid/unreachable`. See [Update Check Results](#更新检查结果) | JWT(admin) |
-| POST | `/api/v1/updates/prefetch` | The login page asks the server to start checking for updates in the background: requires no login, always returns an empty 204 response, and reveals no results. Does nothing if a recent check exists (a success within 1 hour or a failure within 5 minutes), a check is already running, or automatic checks are disabled. The number of outbound checks made by the server therefore stays the same regardless of call frequency | None |
-| PUT | `/api/v1/updates/channel` | Switch the update channel with `{"channel":"release"\|"nightly"}`: writes `update_channel` to `server.yaml` and takes effect immediately; returns `{channel}`. Returns 409 `UPDATE_CHANNEL_READ_ONLY` if server.yaml does not exist, or 400 `UPDATE_CHANNEL_INVALID` for other values | JWT(admin) |
+| GET | `/api/v1/updates` | Check for updates to the server, image catalog, and template catalog. `refresh=true` forces a new check; without a forced check, `auto_check=false` reads only the previous result. Returns `update_available`; the server also includes `self_upgrade` and `self_upgrade_blocker`. Still returns 200 and `available=false` when no source is available, with `unavailable_reason` set to `unpublished/invalid/unreachable`; it is `no_channel`, and no source is queried, when the edition has no online channel. See [Update Check Results](#更新检查结果) | JWT(admin) |
+| POST | `/api/v1/updates/prefetch` | The login page asks the server to start checking for updates in the background: requires no login, always returns an empty 204 response, and reveals no results. Does nothing if a recent check exists (a success within 1 hour or a failure within 5 minutes), a check is already running, automatic checks are disabled, or the edition has no online channel. The number of outbound checks made by the server therefore stays the same regardless of call frequency | None |
+| PUT | `/api/v1/updates/channel` | Switch the update channel with `{"channel":"release"\|"nightly"}`: writes `update_channel` to `server.yaml` and takes effect immediately; returns `{channel}`. Returns 409 `UPDATE_CHANNEL_READ_ONLY` if server.yaml does not exist, 400 `UPDATE_CHANNEL_INVALID` for other values, or 409 `UPDATE_NO_CHANNEL` when the edition has no online channel | JWT(admin) |
 | PUT | `/api/v1/updates/auto-check` | Enable or disable automatic checks for new versions with `{"enabled":true\|false}`: writes `auto_check_updates` to `server.yaml` (removes the key when enabled) and takes effect immediately; returns `{enabled}`. When disabled, `prefetch` no longer checks for updates or fetches notices. Automatic checks include the installation ID, server version, and agent version distribution; node counts and GPU models are included only when `usage_report` is enabled (see [Configuration](configuration.md#镜像目录与镜像拉取)). Returns 409 `UPDATE_AUTO_CHECK_READ_ONLY` if server.yaml does not exist, or 400 `UPDATE_AUTO_CHECK_INVALID` if the value is missing or null or the body is not valid JSON, and 400 `REQUEST_FIELD_TYPE` (`params.field` `enabled`) if it is not Boolean | JWT(admin) |
 | GET | `/api/v1/usage-report` | User Experience Improvement Program status `{enabled, editable, last_day?, last_attempt?: {at, day, ok, error?}, next_due_at?}`: whether you participate (`usage_report` in `server.yaml`), whether you can change participation in the console, the UTC day covered by the most recently delivered report, this process's latest delivery attempt, and the estimated time of the next report ([User Experience Improvement Program](usage-report.md)) | JWT(admin) |
 | PUT | `/api/v1/usage-report/enabled` | Join or leave with `{"enabled":true\|false}`: writes `usage_report` to `server.yaml` (removes the key when joining), takes effect immediately, and returns the status. Returns 409 `USAGE_REPORT_READ_ONLY` if server.yaml does not exist, or 400 `USAGE_REPORT_INVALID` if the value is missing or null or the body is not valid JSON, and 400 `REQUEST_FIELD_TYPE` (`params.field` `enabled`) if it is not Boolean | JWT(admin) |
@@ -2105,6 +2106,7 @@ Sync-group create and rename require an exact case-sensitive unique name after t
 `GET /api/v1/updates` queries release sources concurrently and uses the first index whose signature passes verification. Results for the same channel are reused for 1 hour; `refresh=true` checks again immediately.
 
 - `channel`, `channel_editable`: the current channel and whether switching is allowed.
+- `has_channel`: whether the server's edition has an online channel. When `false`, no source is queried and nothing is reported, `channel_editable` is `false` and `unavailable_reason` is `no_channel`; the server and both catalogs are updated only by uploading files (or with `gpuworks upgrade --archive` on the host).
 - `auto_check`: the automatic check switch. When `false`, returns only the result of the last manual check; if no check has ever run, returns an empty response without `sources` or `unavailable_reason`. A forced refresh still performs a check.
 - Source information: the winning source and `{url,ok,latency_ms,error}` for sources that have responded. Slow sources that have not responded are omitted; the UI does not display source details.
 - `server`, `image_catalog`, `template_catalog`: each includes `current`, `latest`, and `update_available`. `image_catalog` also has `uploaded: true` when the catalog in force was uploaded by hand, and `update_available` is then always `false`; when the channel's catalog differs from it there is also `replaces_upload: true`, meaning that applying the channel's catalog replaces the upload. Templates also include `compatible`; the server also includes `installable`, `self_upgrade`, `self_upgrade_blocker`, and `install_dir` (the installation directory containing `server.yaml`; omitted when there is no such directory).
@@ -2118,6 +2120,7 @@ When no source is available, the response is still 200 with `available=false`; `
 - `unpublished`: a source is reachable, but the channel has no index.
 - `invalid`: content fails signature verification or parsing, for example, because a login gateway intercepts it.
 - `unreachable`: no source responds, for example, due to network, proxy, DNS, timeout, or server errors.
+- `no_channel`: the server's edition has no online channel; no source was queried.
 
 ### Server Upgrade Restrictions
 
@@ -2128,6 +2131,7 @@ Online update checks, version choices and installation requests use the same ord
 - 409 `SERVER_UPGRADE_UNAVAILABLE`: self-upgrade is unavailable; `reason` is `no_service_manager`, `not_installed`, `not_installed_binary`, `cluster_member` (a control-plane cluster member is not upgraded from the console), or `not_writable`.
 - 409 `SERVER_ALREADY_AT_RELEASE`: already at the target version; 409 `SERVER_NEWER_THAN_RELEASE`: the target build is not newer than the current version.
 - 404 `UPDATE_NOT_PUBLISHED`: the channel has no package for the current platform.
+- 409 `UPDATE_NO_CHANNEL`: the edition has no online channel; upload a release archive or use `gpuworks upgrade --archive` instead. `GET /api/v1/updates/server/versions` returns the same error.
 - 502 `UPDATE_DOWNLOAD_FAILED`: no source provides a package matching the size and SHA-256 in the index. `file` identifies the file, and `detail` gives each source's failure reason; the running service is not replaced.
 
 ### Trace Export Settings and Status
@@ -2621,7 +2625,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 5a937a0329b1aabd619bac36afbe45ff963584a7031b8588b3c6d1c9ebabdbe0 ### Register an image already on a node -->
 <!-- translation-source-sha256: 04f403145369bea2e0886af6fd3a84add59d07299152c9a53cc09ef3d598fdf0 ### Storage Configuration and Cache Status -->
 <!-- translation-source-sha256: 76495aa0a302fbe279f354b4207253de032639c11e8498c2041f1b8a373a248c ### Storage File Operation Scope and Errors -->
-<!-- translation-source-sha256: b86012415544ff715e6a2bb1731ae68aa7766087f5021f8ab337c6bd1b856394 ### Catalog Import Results -->
+<!-- translation-source-sha256: 669c6d7aa4027f5eaac22fb9b97aa3c0b01eb353174d5dbbd245387c3e30995b ### Catalog Import Results -->
 <!-- translation-source-sha256: 0ff3fe24b03ecc7778481ff8a63bf46f7f3be79608de3891c7aed28acb9622ea ## Inference Templates (Inference Catalog/Templates) -->
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 <!-- translation-source-sha256: f3c254df3774c7c48ee5ebf7cc4861e55fd88aed33f8cc457ecb4190f5c41377 ## Deployments / Instances (Deployments and Instances) -->
@@ -2662,9 +2666,9 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 4a41e54a2a7691fc464f2c3bff6c62ff401cee25b2e8ede1d1511164ab86791e ### Cloud Instance Installation and Restart Confirmation -->
 <!-- translation-source-sha256: dff84f5e2e143ca7701c66cd40683e1ca6428f5d803325e20c3a4e6b759a19ae ## Web Terminal -->
 <!-- translation-source-sha256: 7858bdfd14670c6316f95db08d7f9198accf3451a7e655c9513ff13cf428941c ## Networks -->
-<!-- translation-source-sha256: 0ae5b6a9d70c3a8e42291935cccdb26383850981b174afaa5e8a78b9aad02f9e ## Settings / Network Presets -->
-<!-- translation-source-sha256: 038c6c78a2109d083298dc87a8d825a73e5ab65a52b7af2761a11158c38bcd86 ### Update Check Results -->
-<!-- translation-source-sha256: 6a2f4c31e2dfea4c513c4797f08b399d92f1eadc9b78e63a5d68b84324fb88ec ### Server Upgrade Restrictions -->
+<!-- translation-source-sha256: 4f754cfc41e831973803f596a19045587eb0fb3d602408b98697c4cfaa78bccc ## Settings / Network Presets -->
+<!-- translation-source-sha256: 7fc45037d44ddd8a6302af90e46748cc927b369a8419d1f1d640741c89191390 ### Update Check Results -->
+<!-- translation-source-sha256: 14ffd85971cc0fe2de1dd13c63b66a3e49a17f9067c4f3aba82d35440258c6ba ### Server Upgrade Restrictions -->
 <!-- translation-source-sha256: 407e22173bef80c6affe537b15efce4491e1e75938bc45fc92a2c73d4679d528 ### Trace Export Settings and Status -->
 <!-- translation-source-sha256: 63ec2229bea726b68dd009f914f6f8e306163df675d1f05e3c10b6615073a778 ### Source Rule Connectivity Test -->
 <!-- translation-source-sha256: 56f04dff8dd311893b721ecd43218c92e9c3c7678bd8f1200d8507f7a051c5ec ### Removed Settings Endpoints -->

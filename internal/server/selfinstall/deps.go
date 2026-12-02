@@ -134,8 +134,9 @@ func (d Deps) channelClient(sources []string) (*distribution.Client, error) {
 			return nil, err
 		}
 		// A mirror copies the channel tree, so the edition and its keys
-		// still apply; it is the operator's, not a published source.
-		client.Sources, client.Published = normalized, false
+		// still apply; it is the operator's, not a published source, and it
+		// is a channel even for an edition that publishes none.
+		client.Sources, client.Published, client.NoChannel = normalized, false, false
 	}
 	return client, nil
 }
