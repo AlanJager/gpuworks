@@ -780,6 +780,47 @@ grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_te
 `CLUSTER_REQUEST_INVALID`）；`server_versions.go` 读升级选择，自带键白名单。目标保持不升；
 新的写接口用 helper。
 
+### api_raw_request_body_reads（初值 18）
+
+意图：补上 `api_handwritten_json_decoders` 的盲区。handler 先用 `io.ReadAll(r.Body)` 之类把请求体读成字节，再用
+`json.Unmarshal` 解码，这样不经过 `json.NewDecoder`，上一项数不到，未知键同样被静默丢掉（GWKS-596 复审 #281：
+镜像导入的 JSON 分支就是这样）。这里数 handler 把请求体读成字节的行：直接碰 `.Body` 的行，加上调用
+`readJSONBody`（`request_body.go` 里唯一交出原始字节的 helper）的行。读成字节后的 JSON 要交给
+`decodeJSONBytes` / `decodeJSONBodyBytes`（`request_body.go`）按请求体规则解码。
+
+```sh
+grep -rnE '[A-Za-z_]\.Body\b|\breadJSONBody\(' internal/server/api --include='*.go' | grep -v '_test\.go' \
+  | grep -v '^internal/server/api/request_body\.go:' \
+  | grep -vE '\b(resp|file|document)\.Body\b' \
+  | grep -vE '\.Body = |\.Body == nil|\.Body != nil' | grep -c .
+```
+
+排除：`*_test.go`；`request_body.go`（helper 自身）；给请求体套上限的赋值行与判空行（它们后面那一行才是读）；
+名字表明不是请求体的 `.Body`（上游响应 `resp`、批量任务的文件 `file`、报告的 `document`）。`.Body` 前不限变量名，
+请求写成 `req` 也数得到。api 包里不再有别的读请求体字节的 helper：原来 `provider.go` 的 `readAll(r)` 只按定义
+数了 1 处，设置与 MCP 两个调用方漏数（#289 复审），已删掉，两处改走 `readJSONBody`。新加的读字节 helper 要放进
+`request_body.go`，并把它的名字加进上面的模式。
+
+剩下的 18 处都不是按字段宽松读 JSON：
+
+- 推理模板目录 3 处（导入、评估是 YAML，官方包是 tar.gz）；
+- 升级 2 处（选择走自带键白名单的 `readUpgradeSelection`，上传是归档）；
+- 插件安装与升级 2 处（包流）；
+- 评测 2 处（tokenizer 原始文件、JSONL 数据集）；
+- `readJSONBody` 3 处：
+  - `PUT /settings/{key}`（`provider.go`）：值的形状由 key 决定，逐 key 用 `decodeJSONBytes` 或按标量解码；
+  - `POST /mcp`（`mcp.go`）：JSON-RPC 消息原样交给 MCP 服务器，由它回协议错误；
+  - `PUT /data-retention`（`analytics.go`）：`decodeJSONBytes` 严格解码后，再用同一份字节核对字段是否给全；
+- 扩展路由代理 1 处（原样转给插件）；
+- 平台限额下的缩减判定 1 处（`platform_limit_reducing.go`）：判定函数读出请求体判断这次写是否在缩减，再把同一份字节放回，
+  由 handler 按请求体规则严格解码；
+- 镜像导入 1 处（JSON 走 `decodeJSONBodyBytes`，YAML 走自己的严格解析）；
+- 存储文件上传 1 处（流）；
+- 批量任务拒收后丢弃上传 1 处；
+- 集群注册 1 处（同时计入上一项）。
+
+目标保持不升；新的写接口用 helper，确需自己读字节的，JSON 部分交给 `decodeJSONBytes` / `decodeJSONBodyBytes`。
+
 ### store_domain_imports（初值 9）
 
 意图：store 因替 hub 装配 `DesiredState` 而引入领域包（计划 B5）。目标 0。
@@ -872,7 +913,7 @@ grep -rn 'time\.Now()' internal/server/controller internal/server/hub --include=
 排除：`*_test.go`。store 的 `time.Now().UTC()` 是写库时间戳，明确不在本预算范围内，
 由 `scripts/check_time_policy.sh` 单独守护（计划 §4）。
 
-### files_over_600（当前 13）
+### files_over_600（当前 7）
 
 意图：CLAUDE.md 规定单文件 > 600 行触发拆分（计划 D1）。目标 0。
 
@@ -884,6 +925,9 @@ find internal pkg cmd -type f -name '*.go' ! -name '*_test.go' \
 排除：`*_test.go`。计划 §4 声明 `internal/testenv` 与 `templateprobe` 的超长文件另行安排，
 但它们是**非测试**文件，仍计入本预算（`internal/testenv/testenv.go` 755 行）；收敛时可以
 在计划里显式记为取舍，但不从计数里悄悄抠掉。
+
+- 收紧 8→7（GWKS-596 复审 #281）：评测数据集导入的上限与自测（`benchmarkDataset*Limit`、`importBenchmarkDataset`）
+  从 `api/benchmarks.go` 拆到 `api/benchmark_dataset_import.go`，`benchmarks.go` 回到 600 行以下。
 
 ### milestone_named_files（初值 7）
 

@@ -194,7 +194,7 @@ controller_struct_count() {
 # each entity's `// Ownership:` line with them. A new entity type goes into a
 # list here, into the ADR, and gets its comment, in the same change.
 ownership_tenant="User,UserIdentity,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,SignInTicket,Deployment,DeploymentNodeRequirement,DeletedDeployment,Instance,InstanceEvent,InstanceModelFile,LifecycleSchedule,Model,ModelFile,InferenceModel,InferenceSpecRow,Image,ImageNode,ImageSeries,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,Batch,BatchFile,BatchMetadata,BenchmarkRun,BenchmarkPoint,UsageHourly,UsageDaily,UsageRolledDay,UsageRollupState,NoticeRead,ClientRequestClaim,TerminalSession"
-ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,NamespaceMigration,Profile"
+ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile"
 ownership_cloud="CloudHost,CloudResourceLease"
 ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,NoticeParam,Down,Override,Clock,Marker"
 
@@ -423,6 +423,12 @@ measure() {
   api_handwritten_json_decoders)
     grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' 2>/dev/null \
       | grep -v '_test\.go' | grep -v '^internal/server/api/request_body\.go:' | grep -c . || true
+    ;;
+  api_raw_request_body_reads)
+    grep -rnE '[A-Za-z_]\.Body\b|\breadJSONBody\(' internal/server/api --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go' | grep -v '^internal/server/api/request_body\.go:' \
+      | grep -vE '\b(resp|file|document)\.Body\b' \
+      | grep -vE '\.Body = |\.Body == nil|\.Body != nil' | grep -c . || true
     ;;
   store_domain_imports)
     grep -rnE '"gpuworks\.ai/gpuworks/(pkg/bench|pkg/topoparse|pkg/modelrepo|internal/server/imagecatalog/manifest|internal/server/monitor)' \

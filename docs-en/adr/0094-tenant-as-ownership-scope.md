@@ -97,7 +97,7 @@ No installation has a second tenant today, and no code can create one. Until one
      - Scheduling policy and whole-installation settings: `PriorityClass`, `Setting`, `AIConfig`.
      - Plugin trust, version markers and pushed state: `PluginFloor`, `PluginMarker`, `PluginRevocation`, `PluginTrustRoot`, `PluginTrustSerial`, and every pushed-state table listed by `pstate.Models()` (the table kinds extensions push, such as `node_holds` and `availability`).
      - The tenant itself: `Tenant` (the `tenants` table, created in step 1; each row is a tenant and belongs to no tenant).
-     - Migration records and retired tables: `SchemaMigration`, `NamespaceMigration`, `Profile`.
+     - Migration records and retired tables: `SchemaMigration`, `DataStep` (the record of one-time data steps), `NamespaceMigration`, `Profile`.
    - **Classified in step 2, treated as tenant-owned data until then**: `Deployment`, `DeploymentNodeRequirement`, `DeletedDeployment`, `Instance`, `InstanceEvent`, `InstanceModelFile`, `LifecycleSchedule`, `Model`, `ModelFile`, `InferenceModel`, `InferenceSpecRow`, `Image`, `ImageNode`, `ImageSeries`, `PullSourceRule`, `PullSourceRuleEndpoint`, `PullSourceRuleRequirement`, `PullProxy`, `PullProxyRequirement`, `SyncGroup`, `SyncGroupRequirement`, `SourceCredential`, `Batch`, `BatchFile`, `BatchMetadata`, `BenchmarkRun`, `BenchmarkPoint`, `UsageHourly`, `UsageDaily`, `UsageRolledDay`, `UsageRollupState`, `NoticeRead`, `ClientRequestClaim`, `TerminalSession` (each row records the user who opened the terminal; step 2 decides whether it follows the user into the tenant, or stays with the platform as an audit record bounded by the caller).
    - An extension's own tables (`Host.Tables()`, tables created by namespace migrations) are not core tables and are not in these lists: the extension that owns them states their ownership, and one that stores tenant-owned data stores it by tenant id.
    - The part of `settings` that will belong to a tenant (such as the sign-in policy) is split out in step 3.
@@ -124,7 +124,7 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 
 <!-- translation-source-sha256: 8fcb117bb440a5f6c47a3f93d7ec428727c49e8eb3591126d8b1f1654f50432d # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
-<!-- translation-source-sha256: e3e9ab516a501162332161843321d8e1d8c07857a6e7196609b0b8c56d9d902e ## Decision -->
+<!-- translation-source-sha256: b3cfcd22563824d9a49b1d0bc5e2869f8db87c5f9cf019d26c002295cc92ddb5 ## Decision -->
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 <!-- translation-source-sha256: 2c034a754ca957ed3cb8868d44fc72b2b8860ffaeee106ed7a102a3a846c965f ## Trade-offs -->
 <!-- translation-source-sha256: 5177549db24323e6ca11d919e7dc897ea274a36fba18fe82f44215a31e1df797 ## Implementation status -->

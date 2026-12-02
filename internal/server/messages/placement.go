@@ -44,4 +44,7 @@ const (
 	// nodes the degrees must use every pinned card, and on one node one
 	// replica must fit in the pinned cards. {field} is placement.tp.
 	ErrorPlacementParallelCardsMismatch = "PLACEMENT_PARALLEL_CARDS_MISMATCH"
+	// ErrorPlacementGPUDuplicate: the request's placement pins card {gpu}
+	// twice at {field} (the second statement); a card is pinned once.
+	ErrorPlacementGPUDuplicate = "PLACEMENT_GPU_DUPLICATE"
 )
