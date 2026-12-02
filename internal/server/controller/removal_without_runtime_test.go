@@ -22,7 +22,7 @@ func TestARemovalOnANodeWithoutItsRuntimeWaitsWithTheReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	node, err := st.RegisterNode("no-runtime-node", store.HashToken("no-runtime-token"), "zaku-gpu-3")
+	node, err := st.RegisterNode("no-runtime-node", store.HashToken("no-runtime-token"), "kube-gpu-node")
 	if err != nil {
 		t.Fatal(err)
 	}

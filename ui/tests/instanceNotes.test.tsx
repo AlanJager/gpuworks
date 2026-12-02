@@ -42,12 +42,12 @@ test("unknown memory and several notes each render; an unknown code shows its co
 // whether it waits in pending or may still run there unseen.
 test("an instance on a node without its runtime says the node cannot start, check or remove it", () => {
   show([
-    { code: "INSTANCE_NODE_RUNTIME_UNREACHABLE", params: { node: "zaku-gpu-3" } },
+    { code: "INSTANCE_NODE_RUNTIME_UNREACHABLE", params: { node: "kube-gpu-node" } },
     { code: "INSTANCE_NODE_RUNTIME_SETUP_FAILED", params: { node: "broken" } },
   ]);
   assert.ok(text.INSTANCE_NODE_RUNTIME_UNREACHABLE, "copy for the unreachable runtime");
   assert.ok(text.INSTANCE_NODE_RUNTIME_SETUP_FAILED, "copy for the runtime that could not be set up");
-  assert.ok(screen.getByText(text.INSTANCE_NODE_RUNTIME_UNREACHABLE.replace("{{node}}", "zaku-gpu-3")));
+  assert.ok(screen.getByText(text.INSTANCE_NODE_RUNTIME_UNREACHABLE.replace("{{node}}", "kube-gpu-node")));
   assert.ok(screen.getByText(text.INSTANCE_NODE_RUNTIME_SETUP_FAILED.replace("{{node}}", "broken")));
   assert.equal(screen.queryByText("INSTANCE_NODE_RUNTIME_UNREACHABLE"), null, "the raw code is not shown");
 });
