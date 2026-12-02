@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { apiResponseError } from "../../apiError";
 import type { PlaygroundOperation } from "./types";
 
-export default function RequestDrawer({ operation, model, body, onSend }: { operation?: PlaygroundOperation; model: string; body: Record<string, unknown>; onSend: (raw: string) => void }) {
+export default function RequestDrawer({ operation, model, body, onSend, description }: { description?: string; operation?: PlaygroundOperation; model: string; body: Record<string, unknown>; onSend: (raw: string) => void }) {
   const [open, setOpen] = useState(false);
   const [raw, setRaw] = useState("");
   const presetKey = `playground.presets.${model}.${operation?.type || ""}`;
@@ -29,7 +29,7 @@ export default function RequestDrawer({ operation, model, body, onSend }: { oper
     } catch (error) { message.error((error as Error).message); }
   };
   return <><Button onClick={() => setOpen(true)} aria-label="Request">Request</Button><Drawer open={open} title="Request" width={680} onClose={() => setOpen(false)} extra={<Space><Button onClick={skeleton}>OpenAPI skeleton</Button><Button onClick={savePreset}>Save preset</Button><Button onClick={loadPreset}>Load preset</Button><Button type="primary" onClick={() => { onSend(raw); setOpen(false); }}>Send Request</Button></Space>}>
-    <Space direction="vertical" style={{ width: "100%" }}><Space><Tag>{operation.mode === "realtime" ? "GET" : "POST"}</Tag><code>{operation.endpoint}</code></Space><Input.TextArea aria-label="Raw request body" value={raw} onChange={(event) => setRaw(event.target.value)} autoSize={{ minRows: 16 }} /></Space>
+    <Space direction="vertical" style={{ width: "100%" }}><Space><Tag>{operation.mode === "realtime" ? "GET" : "POST"}</Tag><code>{operation.endpoint}</code></Space>{description && <p>{description}</p>}<Input.TextArea aria-label="Raw request body" value={raw} onChange={(event) => setRaw(event.target.value)} autoSize={{ minRows: 16 }} /></Space>
   </Drawer></>;
 }
 

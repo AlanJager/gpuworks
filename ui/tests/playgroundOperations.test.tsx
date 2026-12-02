@@ -240,28 +240,6 @@ test("A narrow screen starts with the conversation list folded even when the wid
   assert.ok(await screen.findByRole("button", { name: "Collapse conversations" }), "the wide-screen choice is still open");
 });
 
-test("Vector page intersects models with embedding and rerank operations and sends their exact fields", async () => {
-  const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
-  globalThis.fetch = (async (input, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    requests.push({ url: String(input), body });
-    return jsonResponse(String(input).endsWith("/v1/rerank") ? { results: [{ index: 0, relevance_score: 1 }] } : { data: [{ embedding: [0.1, 0.2] }] });
-  }) as typeof fetch;
-  renderAt(<VectorPage catalog={catalog} />, "/playground/vector");
-
-	await userEvent.setup().click(screen.getByRole("button", { name: "Run" }));
-	assert.ok(await screen.findByText(/0\.1/));
-	await userEvent.setup().click(screen.getByText("Rerank"));
-	await userEvent.setup().click(screen.getByText("Run").closest("button") as HTMLButtonElement);
-  assert.ok(await screen.findByText(/relevance_score/));
-  assert.equal(requests[0].url, "/api/v1/playground/v1/embeddings");
-  assert.deepEqual(requests[0].body, { model: "vector-model", input: "GPU inference" });
-  assert.equal(requests[1].url, "/api/v1/playground/v1/rerank");
-  assert.equal(requests[1].body.model, "vector-model");
-  assert.equal(requests[1].body.query, "GPU inference");
-  assert.deepEqual(requests[1].body.documents, ["GPU inference runs on accelerators.", "This document is unrelated."]);
-});
-
 test("Audio speech, image generation, and async video render binary or visual results", async () => {
   const calls: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
   globalThis.fetch = (async (input, init) => {

@@ -275,3 +275,14 @@
 .playground-reference-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .playground-reference-title { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .playground-reference-hint { margin: 0 0 8px; color: var(--fg-muted); font-size: 12px; }
+
+.playground-vector-line { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.playground-vector-docs h5, .playground-vector-scores p { margin: 0; }
+.playground-vector-list, .playground-vector-field { display: grid; gap: 8px; }
+.playground-vector-list { margin-top: 8px; max-height: 32rem; overflow-y: auto; padding: 3px; }
+.playground-vector-list textarea { width: 100%; resize: vertical; }
+.playground-vector-scores { list-style: none; padding: 0; margin: 0; }
+.playground-vector-scores li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.playground-vector-scores span { font-variant-numeric: tabular-nums; }
+.playground-vector-scores p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.playground-vector-grid details summary { cursor: pointer; color: var(--foreground); }
