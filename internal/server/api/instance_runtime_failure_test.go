@@ -212,3 +212,21 @@ func TestInstanceEventCarriesTheFailure(t *testing.T) {
 		t.Fatalf("event failure = %s\nwant %s", failed, want)
 	}
 }
+
+// The other ranks' output on a multi-node failure reaches the client as
+// params.peers: rank, node and evidence per rank, in the wire's own keys; a
+// failure without peers has no such param (ADR 0057, 2026-12-02 revision).
+func TestRuntimeFailureMessageCarriesPeers(t *testing.T) {
+	got := runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout, Phase: proto.PhaseHealthCheck,
+		Peers: []proto.PeerOutput{{Rank: 1, Node: "gpu-b", Evidence: []string{"SymmMemCommunicator: Device capability 8.6 not supported"}}}}, "health check timed out")
+	wire, err := json.Marshal(got.Params["peers"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[{"rank":1,"node":"gpu-b","evidence":["SymmMemCommunicator: Device capability 8.6 not supported"]}]`; string(wire) != want {
+		t.Fatalf("peers = %s\nwant    %s", wire, want)
+	}
+	if got := runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout}, ""); got.Params["peers"] != nil {
+		t.Fatalf("a failure without peers = %v", got.Params)
+	}
+}

@@ -78,6 +78,12 @@ func storedRuntimeFailure(failure *proto.RuntimeFailure) string {
 	return string(mustJSON(failure.Bounded().Normalized()))
 }
 
+// failedTransitionParams are the params of a state transition's event: the
+// state, its detail (the English fallback) and the reason when it has one.
+func failedTransitionParams(state, detail string, failure *proto.RuntimeFailure) map[string]any {
+	return WithEventFailure(map[string]any{"state": state, "detail": detail}, failure)
+}
+
 // WithEventFailure adds the coded reason of a failure to its event's params:
 // a failed transition's, or the failed attempt a rebuild or a give-up entry
 // is about. The timeline and the scheduling history render it from its code;
@@ -156,7 +162,7 @@ func (s *Store) setInstanceState(uuid, state, message string, failure *proto.Run
 		return err
 	}
 	s.Bus.Advance("instance") // announced after the event row; see Bus.Advance
-	params := WithEventFailure(map[string]any{"state": state, "detail": message}, failure)
+	params := failedTransitionParams(state, message, failure)
 	if cleared && inst.Phase != "" && inst.Phase != proto.PhaseSleep {
 		// The phase this failure ends is gone from the row, so the report
 		// that later ends the row has nothing to summarize: its summary goes
@@ -166,4 +172,37 @@ func (s *Store) setInstanceState(uuid, state, message string, failure *proto.Run
 	s.AddInstanceEventCode(inst, "state", instanceEventStateChanged, params)
 	s.Bus.PublishChange("instance", uuid, state)
 	return nil
+}
+
+// AddFailurePeers puts the other ranks' last output on the failure of a
+// multi-node leader that failed by itself, during startup, before the server
+// retired its followers (ADR 0057, 2026-12-02 revision). It changes only a
+// failed row whose failure carries no peers yet. Events are appended, never
+// rewritten, so the failure with the peers goes on the timeline as a failed
+// transition's event, as SetInstanceFailed writes one when the server fails
+// a generation. It reports whether it wrote.
+func (s *Store) AddFailurePeers(uuid string, peers []proto.PeerOutput) (bool, error) {
+	if len(peers) == 0 {
+		return false, nil
+	}
+	inst, err := s.InstanceByUUID(uuid)
+	if err != nil {
+		return false, err
+	}
+	failure := decodeRuntimeFailure(inst.RuntimeFailure)
+	if inst.State != proto.InstFailed || failure == nil || len(failure.Peers) > 0 {
+		return false, nil
+	}
+	failure.Peers = peers
+	// The row is changed only as it was read: a report or a retry in between
+	// keeps what it wrote.
+	res := s.db.Model(&Instance{}).Where("id = ? AND state = ? AND runtime_failure = ?", inst.ID, proto.InstFailed, inst.RuntimeFailure).
+		Update("runtime_failure", storedRuntimeFailure(failure))
+	if res.Error != nil || res.RowsAffected == 0 {
+		return false, res.Error
+	}
+	s.Bus.Advance("instance") // announced after the event row; see Bus.Advance
+	s.AddInstanceEventCode(inst, "state", instanceEventStateChanged, failedTransitionParams(inst.State, inst.Message, failure))
+	s.Bus.PublishChange("instance", uuid, proto.InstFailed)
+	return true, nil
 }

@@ -59,7 +59,7 @@ func TestRollingRestartKeepsAReplicaWhoseReplacementTheHeldCardWouldRefuse(t *te
 			}
 			hub := &distributedTestHub{online: map[string]bool{node.UUID: true}, updates: map[string][]proto.StateUpdate{}}
 			c := New(st, hub, nil)
-			c.SetDrainProbe(fakeDrainProbe{})
+			c.SetInstanceViews(fakeDrainProbe{}, nil)
 			if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 				t.Fatal(err)
 			}

@@ -33,7 +33,7 @@ func TestRollingRestartHoldsWhileAReplicaIsUnavailable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.ctrl.SetDrainProbe(fakeDrainProbe{})
+	f.ctrl.SetInstanceViews(fakeDrainProbe{}, nil)
 	if err := f.st.RequestRollingRestart(f.dep.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}

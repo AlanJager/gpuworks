@@ -1447,6 +1447,12 @@ For the rules and the undo, see [Reschedule Replicas on Node Loss](node-failover
    it does **not** silently fall back to TCP.
 4. The wrong HCA is selected, or the link has error counts. Check `link_downed`, `symbol_error`, and other values in `gpuworks_node_rdma_events_per_sec`.
 5. The node list is invalid or a node is offline: `DISTRIBUTED_NODE_COUNT` (the number of `node_uuids` must equal `nnodes`), `DISTRIBUTED_DUPLICATE_NODE`, or `DISTRIBUTED_NODE_OFFLINE`.
+6. A replica's nodes span GPU vendors: create, evaluate and editing the node list return `DISTRIBUTED_VENDOR_MISMATCH`, and editing the replica list returns `REPLICA_UNIT_VENDOR_MISMATCH`.
+   The params name the rank, the node, and the vendor on each side. Vendors use different collective libraries, so such a group cannot start; use nodes of one vendor.
+7. One vendor, different GPU architectures (for example H20 and RTX 3090): evaluate returns the `DISTRIBUTED_ARCH_MIXED` warning and does not refuse.
+   Tensor parallelism across architectures is known to hang during engine initialization: on vLLM 0.34 the sm_86 rank prints `SymmMemCommunicator: Device capability 8.6 not supported`,
+   the sm_90 rank keeps waiting for it, and the leader stays at `waiting for engine health … result=connection_refused` until the start timeout fails it.
+   Use nodes of one architecture, or split the model by pipeline parallelism only.
 
 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests
 
@@ -1671,7 +1677,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: e6b55791476f8ab1165d856921d599f01181f2bd499f127b2a26e330931423c1 ## Sleep / Wake Failure -->
 <!-- translation-source-sha256: 6bed70deff3f0668d6c10fbbf64777d85d384d8c080f53cef873e0f3e0a97a34 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
-<!-- translation-source-sha256: b644afbe4321ae8504f06b77eb0b2273d535abb9bbc789682d32390b91efa3bb ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
+<!-- translation-source-sha256: 96ed37d6947f20add6ccdbc4b3bc793162ca81cf119771342c205b9cb01db5e4 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
 <!-- translation-source-sha256: 81e18958b5bcfae45dda667e516faaf018d2cb221db969636794a3ff6ac384e8 ## An Operation Reports "The Server Host's Disk Is Full" -->
 <!-- translation-source-sha256: b0834e1bb1b00d344ab133dd87553f7399555d48589d4f1005833f1b338f7d74 ## Forgotten Admin Password -->

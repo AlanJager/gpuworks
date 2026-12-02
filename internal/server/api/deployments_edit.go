@@ -326,7 +326,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if err != nil {
 			return bad(err)
 		}
-		if _, err := a.deployments().PrepareDistributedDeployRequest(req, dp); err != nil {
+		if _, err := a.deployments().PrepareDistributedEdit(req, dp, dep.ID); err != nil {
 			return bad(err)
 		}
 		next.Placement = deployment.KeepStoredPlacement(dep.Placement, deployment.StoredPlacement(req.Placement, false))

@@ -1449,6 +1449,12 @@ server 停机错过的计划只补 12 小时内最新的一次。计划的 `next
    **不会**悄悄退回 TCP。
 4. HCA 选错或链路有错误计数：看 `gpuworks_node_rdma_events_per_sec` 的 `link_downed`、`symbol_error` 等。
 5. 节点列表不合法或有节点离线：`DISTRIBUTED_NODE_COUNT`（`node_uuids` 数量须等于 `nnodes`）、`DISTRIBUTED_DUPLICATE_NODE`、`DISTRIBUTED_NODE_OFFLINE`。
+6. 一个副本的节点跨了 GPU 厂商：创建、评估和修改节点列表返回 `DISTRIBUTED_VENDOR_MISMATCH`，修改副本列表返回 `REPLICA_UNIT_VENDOR_MISMATCH`。
+   参数写明哪个 rank、哪台节点、两边各是什么厂商。各厂商的集合通信库不同，这样的组起不来，换成同一厂商的节点。
+7. 同一厂商、不同 GPU 架构（例如 H20 与 RTX 3090）：评估给出 `DISTRIBUTED_ARCH_MIXED` 提醒，不拦截。
+   跨架构的张量并行已知会卡在引擎初始化：vLLM 0.34 上 sm_86 的 rank 打印 `SymmMemCommunicator: Device capability 8.6 not supported`，
+   sm_90 的 rank 一直等它，leader 停在 `waiting for engine health … result=connection_refused`，直到启动超时才失败。
+   换成同一架构的节点，或只用流水线并行切分模型。
 
 ## 反代后流式输出被攒批，或长请求被截断
 

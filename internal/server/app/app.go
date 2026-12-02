@@ -198,7 +198,6 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	h.SetEnginePorts(ctrl.EnginePorts)
 	px := proxy.New(storeplane.New(st), networks, storeplane.Tunnels(h), log, cfg.ProxyMaxBodyBytes)
 	a.proxy = px
-	ctrl.SetDrainProbe(px)
 
 	// Credential encryption for cloud providers (master secret persisted in data dir).
 	box, err := auth.NewSecretbox(master)
@@ -236,6 +235,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		return nil, err
 	}
 	a.obs = obs
+	ctrl.SetInstanceViews(px, obs)
 	diag := newDiagnostics(cfg, st, h, obs, px, log)
 	obs.SetDeploymentResolver(obsingest.WrapDeploymentLookup(func(instanceUUID string) (uint, error) {
 		inst, err := st.InstanceByUUID(instanceUUID)

@@ -120,6 +120,29 @@ for (const language of ["en", "zh"]) {
   });
 }
 
+for (const language of ["en", "zh"]) {
+  // ADR 0057, 2026-12-02 revision: a multi-node generation that failed while
+  // starting carries the other ranks' last lines; the newest of each is shown
+  // after the failing rank's own text, named by its rank and node.
+  test(`a multi-node failure shows the other ranks' last output in ${language}`, async () => {
+    const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
+    const i18n = createInstance();
+    await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+    const t = i18n.getFixedT(language, "common");
+    const params = { ...wireParams, rank: undefined, evidence: ["vLLM is using nccl==2.31.2"],
+      peers: [{ rank: 1, node: "gpu-b", evidence: ["world_size=2 rank=1", "SymmMemCommunicator: Device capability 8.6 not supported"] }] };
+    const text = runtimeFailureText(t, { code: "ENGINE_HEALTH_TIMEOUT", params, message: "x" });
+    assert.match(text, /vLLM is using nccl==2\.31\.2/, text);
+    assert.match(text, /gpu-b/, text);
+    // Every line the server kept shows, the root cause among them.
+    assert.match(text, /world_size=2 rank=1 · SymmMemCommunicator: Device capability 8\.6 not supported$/, text);
+    assert.doesNotMatch(text, /\{\{|runtimeFailure\./, text);
+    // A peer without lines adds nothing, and neither does a failure without peers.
+    const silent = runtimeFailureText(t, { code: "ENGINE_HEALTH_TIMEOUT", params: { ...params, peers: [{ rank: 1, node: "gpu-b" }] }, message: "x" });
+    assert.doesNotMatch(silent, /gpu-b/, silent);
+  });
+}
+
 test("an unknown future failure code keeps the server's English fallback", async () => {
   const t = await translator("zh");
   assert.equal(runtimeFailureText(t, { code: "FUTURE_FAILURE", params: {}, message: "future diagnostic" }), "future diagnostic");

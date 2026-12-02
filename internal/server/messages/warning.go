@@ -58,6 +58,12 @@ const (
 	// their own, but not all share it, so the group runs over the management
 	// network.
 	WarningComputeNetworkFallback = "COMPUTE_NETWORK_FALLBACK"
+	// WarningDistributedArchMixed: the ranks of a manual multi-node replica
+	// are of one vendor but not one GPU architecture (the key automatic
+	// placement groups by). Not refused: tensor parallelism across
+	// architectures is known to hang at initialization, pipeline parallelism
+	// may work. Params: rank, node, arch, expected_arch.
+	WarningDistributedArchMixed = "DISTRIBUTED_ARCH_MIXED"
 	// WarningPlanningKVBelowContext is an uncertain KV capacity prediction,
 	// not a startup/resource refusal. Params: kv_tokens, max_model_len.
 	WarningPlanningKVBelowContext = "PLANNING_KV_BELOW_CONTEXT"

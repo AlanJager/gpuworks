@@ -94,3 +94,12 @@ test("the startup timeline's failed stage shows the event's coded reason", async
   assert.ok(rows.length >= 1);
   assert.equal(screen.queryByText("health check timed out: from=node"), null);
 });
+
+// A multi-node failure shows the other ranks' last lines after its own.
+test("a failed multi-node leader shows what the other ranks printed last", () => {
+  api.instanceEvents = async () => cursorPage([]);
+  globalThis.fetch = (async () => new Response("[]")) as typeof fetch;
+  renderPanel({ ...failed, runtime_failure: { code: "ENGINE_HEALTH_TIMEOUT", message: "health check timed out",
+    params: { phase: "health_check", evidence: ["vLLM is using nccl==2.31.2"], peers: [{ rank: 1, node: "gpu-b", evidence: ["world_size=2 rank=1", "SymmMemCommunicator: Device capability 8.6 not supported"] }] } } });
+  assert.ok(screen.getByText(/Last output: Rank 1 on gpu-b: world_size=2 rank=1 · SymmMemCommunicator: Device capability 8\.6 not supported$/));
+});
