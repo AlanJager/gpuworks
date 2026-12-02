@@ -90,6 +90,8 @@ func failureCauseMessage(c proto.FailureCause) dto.ProductMessage {
 // failed transition's, or the failed attempt of a rebuild or give-up entry)
 // with the product message the client renders; the event's English text
 // stays its fallback: a transition's detail param, an attempt entry's reason.
+// An event carries one of the two, never both, so the order does not choose
+// between them.
 func eventRuntimeFailure(params map[string]any) {
 	if _, ok := params["failure"]; !ok {
 		return

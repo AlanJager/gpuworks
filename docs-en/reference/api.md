@@ -1519,7 +1519,7 @@ When a failed replica is rebuilt, the controller records `REPLICA_REBUILT` (depl
 | `role` | The role of a PD deployment |
 | `attempt` | Which attempt this is |
 | `reason` | The message of the previous failed attempt, cut off after 200 characters; the English fallback of `failure` |
-| `failure` | The previous attempt's structured failure reason (the shape of an instance's `runtime_failure`), which the console words from its code; omitted when the attempt's row has none (an older agent's report) |
+| `failure` | The previous attempt's structured failure reason (the shape of an instance's `runtime_failure`), which the console words from its code; its `message` is the `reason` above, cut off after 200 characters; omitted when the attempt's row has none (an older agent's report) |
 | `node` | The name of the node of the new attempt's leader |
 | `node_uuids` | The UUID of the same node (a list) |
 
@@ -2647,7 +2647,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: f41bc12a0e1a8256a187bf5ea66d0701060de0861a75853414ca52bd6a0ea72b ### Scheduling Overview -->
 <!-- translation-source-sha256: a7d29b78e156a4d1b532197264538ec524451fdb7669a3c1b6d33ee5e7deec82 ### Residency Timeline -->
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
-<!-- translation-source-sha256: ccac2bf9cf3f4d3c0793d572d6d27a8e99f9cdc60d31cc27039f2f26d4190b8b ### 调度记录 -->
+<!-- translation-source-sha256: 9707e2a4bb4efa973a746d329b7a39a18a953dab01b9bd9f598acb7f8adefd38 ### 调度记录 -->
 <!-- translation-source-sha256: b901fd95c44a9fc7810c5993cef4a7cf1523d70a38c281c69c940dc2dd1b0316 ### Adjust Replicas for Regular Deployments -->
 <!-- translation-source-sha256: 0e84e338c95e59da9a83907ed7f19f1ceb155f26cf74d3496243394632410b14 ### Configuration Fields for Evaluation and Creation -->
 <!-- translation-source-sha256: 99cec27f97b0cba35ae587c6f8f1d0e4db3140bf5d2c66f33b077d36ccae5d92 ### Health Checks -->

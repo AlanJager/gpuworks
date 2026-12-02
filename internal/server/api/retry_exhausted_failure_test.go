@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -56,31 +57,31 @@ func TestRetryExhaustedCarriesTheNewestAttemptsCodedFailure(t *testing.T) {
 	newest := failedAttempts(t, st, store.Instance{UUID: "plain-attempt", DeploymentID: plain.ID, NodeID: plain.NodeID}, 3, true)
 	st.AddInstanceEventCode(newest, store.EventKindSchedule, store.EventUnitRetryExhausted, map[string]any{"attempts": 3})
 
-	raw, _ := json.Marshal(h.deploymentDTO(mustDeployment(t, st, plain.ID), true))
-	want := `"retry_exhausted":{"index":0,"failed_attempts":3,"last_failure":"container exited (code 1): AssertionError 2",` +
-		`"last_runtime_failure":{"code":"CONTAINER_EXITED","params":{`
-	if !strings.Contains(string(raw), want) {
-		t.Fatalf("wire deployment = %s\nwant it to contain %s", raw, want)
+	view := h.deploymentDTO(mustDeployment(t, st, plain.ID), true)
+	// The whole object, literally: the coded reason is the shape of an
+	// instance's runtime_failure, and its message is last_failure.
+	got, _ := json.Marshal(view.RetryExhausted)
+	if want := `{"index":0,"failed_attempts":3,"last_failure":"container exited (code 1): AssertionError 2",` +
+		`"last_runtime_failure":` + codedFailureWire + `}`; string(got) != want {
+		t.Fatalf("wire retry_exhausted\n got %s\nwant %s", got, want)
 	}
-	var out struct {
-		RetryExhausted struct {
-			LastRuntimeFailure struct {
-				Code    string         `json:"code"`
-				Message string         `json:"message"`
-				Params  map[string]any `json:"params"`
-			} `json:"last_runtime_failure"`
-		} `json:"retry_exhausted"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
+	// It round-trips: a client reading it back gets the same object.
+	var back dto.DeploymentRetryExhausted
+	if err := json.Unmarshal(got, &back); err != nil {
 		t.Fatal(err)
 	}
-	failure := out.RetryExhausted.LastRuntimeFailure
-	causes, _ := failure.Params["causes"].([]any)
-	if failure.Message != "container exited (code 1): AssertionError 2" || failure.Params["exit_code"] != float64(1) || len(causes) != 1 ||
-		causes[0].(map[string]any)["code"] != "KV_OFFLOAD_UNSUPPORTED" {
-		t.Fatalf("last_runtime_failure = %+v", failure)
+	if again, _ := json.Marshal(back); string(again) != string(got) {
+		t.Fatalf("round trip = %s, want %s", again, got)
 	}
 }
+
+// codedFailureWire is the newest coded attempt failedAttempts writes, as the
+// wire carries it.
+const codedFailureWire = `{"code":"CONTAINER_EXITED","params":{"arch":"",` +
+	`"causes":[{"code":"KV_OFFLOAD_UNSUPPORTED","message":"kv offload unsupported"}],` +
+	`"detail":"","exit_code":1,"feature":"","node":"","os":"","phase":"health_check",` +
+	`"required_arch":"","required_os":"","required_runtime":"","resource":"","runtime":"","vendor":""},` +
+	`"message":"container exited (code 1): AssertionError 2"}`
 
 // An attempt without a coded reason (an older agent's report) gives a notice
 // with its message only: last_runtime_failure is absent, not empty.
@@ -116,10 +117,10 @@ func TestPDUnitAttemptsCarryTheNewestCodedFailure(t *testing.T) {
 
 	unit := h.deploymentDTO(dep, true).PD.Roles[1].Units[1]
 	raw, _ := json.Marshal(unit)
-	for _, key := range []string{`"last_failure":"container exited (code 1): AssertionError 2"`, `"last_runtime_failure":{"code":"CONTAINER_EXITED"`, `"retry_exhausted":true`} {
-		if !strings.Contains(string(raw), key) {
-			t.Fatalf("wire unit %s lacks %s", raw, key)
-		}
+	if want := `{"node_uuid":"pd-a","node_name":"pd-a","gpus":[1],"failed_attempts":3,` +
+		`"last_failure":"container exited (code 1): AssertionError 2","last_runtime_failure":` + codedFailureWire +
+		`,"retry_exhausted":true}`; string(raw) != want {
+		t.Fatalf("wire unit\n got %s\nwant %s", raw, want)
 	}
 	if healthy, _ := json.Marshal(h.deploymentDTO(dep, true).PD.Roles[1].Units[0]); strings.Contains(string(healthy), "last_runtime_failure") {
 		t.Fatalf("a unit without failed attempts carries a failure: %s", healthy)

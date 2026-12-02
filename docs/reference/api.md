@@ -1532,7 +1532,7 @@ curl --fail-with-body -sS \
 | `role` | PD 部署的角色 |
 | `attempt` | 这是第几次尝试 |
 | `reason` | 上一次尝试失败的消息，超过 200 个字符截断；是 `failure` 的英文 fallback |
-| `failure` | 上一次尝试的结构化失败原因（形状同实例的 `runtime_failure`），界面按它的码显示；尝试行没有结构化原因（老 agent 上报）时省略 |
+| `failure` | 上一次尝试的结构化失败原因（形状同实例的 `runtime_failure`），界面按它的码显示；它的 `message` 即上面截断到 200 个字符的 `reason`；尝试行没有结构化原因（老 agent 上报）时省略 |
 | `node` | 新一次尝试的 leader 所在节点名称 |
 | `node_uuids` | 同一节点的 UUID（列表） |
 
