@@ -86,6 +86,8 @@ func (a *apiHandlers) schedulingHistory(w http.ResponseWriter, r *http.Request) 
 		if params[i] == nil {
 			params[i] = map[string]any{}
 		}
+		// A failed attempt's coded reason, worded as the timeline words it.
+		eventRuntimeFailure(params[i])
 		note(ev.DeploymentID)
 		note(store.EventForDeployment(ev.Data))
 	}

@@ -1047,7 +1047,7 @@ Do not uniformly treat absent optional fields as `0` or empty arrays. Use the fo
   Reason parameters include counts by category, up to 3 closest candidates, and rejection reasons; at most one event is recorded per waiting timeout window.
 - `placement_mode` appears only on multi-node and PD deployments: `auto` means the platform picks the nodes (at creation from free cards, and again when a unit starts and no longer fits), `manual` means the operator wrote them; deployments that existed before the upgrade are all `manual`. Single-node deployments do not carry this field; their placement is in the node requirements (`placement_mode` and `node_uuid` in `GET /deployments/{id}/draft`).
 - `max_replicas` is the upper limit when adjusting replica counts; `restart_requested_at` appears only while a rolling restart is in progress.
-- For regular deployments, `retry_exhausted{index,failed_attempts,last_failure}` identifies replicas that have exhausted their retries; use `units/retry` to retry them. For multi-node deployments, `units[]` gives each replica's leader and `followers[]`. See [Adjust Replicas for Regular Deployments](#普通部署的副本调整) for adjustment methods.
+- For regular deployments, `retry_exhausted{index,failed_attempts,last_failure,last_runtime_failure}` identifies replicas that have exhausted their retries; use `units/retry` to retry them. `last_runtime_failure` is the newest failed attempt's structured reason (the shape of an instance's `runtime_failure`; the console words it from its code), and `last_failure` is its English fallback; an older row without a structured reason has `last_failure` only. For multi-node deployments, `units[]` gives each replica's leader and `followers[]`. See [Adjust Replicas for Regular Deployments](#普通部署的副本调整) for adjustment methods.
 
 For a request example, see [Query Details of One Deployment](api-conventions.md#3-查询一个部署的详情).
 
@@ -1487,7 +1487,7 @@ curl --fail-with-body -sS \
 | `instance` | The instance UUID when the event hangs on an instance, otherwise omitted |
 | `kind`, `code` | The event kind (`schedule` / `automation`) and the event code |
 | `category` | `auto`: the platform acted on its own settings or schedules; `failure`: something went wrong and the platform is dealing with it or has given up; `manual`: an operator's order |
-| `params` | The event code's params, as on the deployment timeline |
+| `params` | The event code's params, as on the deployment timeline; an entry reporting a failed attempt (`REPLICA_REBUILT`, `UNIT_RETRY_EXHAUSTED`) carries that attempt's structured failure reason in `failure`, the shape of an instance's `runtime_failure` |
 | `actor` | The user who gave the order; present only on `manual` events whose request carried an identity, and also in `params.actor` |
 | `nodes` | The nodes the event concerns, `[{uuid?, name}]`, from the first of these that yields any: the nodes the event's params recorded (`node_uuids`; an older event's `node` is a node UUID or name, its `nodes` are names), and the nodes the instances the event names (`instance`, `instances`, or the instance the event is on) are on now; the whole field is omitted when there are none. Only a node the server still knows carries `uuid` (the UI opens its drawer by it); for a node that no longer exists `name` is the first 8 characters of its UUID, and an older event that kept only a name gives that name. The nodes of a whole page are found in one query |
 | `target` | The deployment the event acted for, `{id, name?, deleted?}`, taken from `params.for_deployment` (for example the deployment a yield gave the cards to); the whole field is omitted when there is none. A deleted deployment carries `deleted: true` with the name taken from what it left behind, and `name` is omitted when not even a name is known. The UI uses it to show a clickable yield target next to the deployment name |
@@ -1511,14 +1511,15 @@ An order an operator gives through the API leaves an event on the deployment tim
 
 The platform's own actions (the controller, the automation) carry no `actor`.
 
-When a failed replica is rebuilt, the controller records `REPLICA_REBUILT` (deployment timeline, `kind` `schedule`), one per rebuild, so their number is bounded by the retry budget (see [Retry After a Fix](../how-to/troubleshooting.md#修复后重试)):
+When a failed replica is rebuilt, the controller records `REPLICA_REBUILT` (deployment timeline, `kind` `schedule`), one per rebuild, so their number is bounded by the retry budget (see [Retry After a Fix](../how-to/troubleshooting.md#修复后重试)); when the budget runs out it records `UNIT_RETRY_EXHAUSTED` (`attempts`, `reason`, and `failure` with the same meaning):
 
 | Param | Meaning |
 |---|---|
 | `replica` | The replica number, counting from 1 |
 | `role` | The role of a PD deployment |
 | `attempt` | Which attempt this is |
-| `reason` | The message of the previous failed attempt, cut off after 200 characters |
+| `reason` | The message of the previous failed attempt, cut off after 200 characters; the English fallback of `failure` |
+| `failure` | The previous attempt's structured failure reason (the shape of an instance's `runtime_failure`), which the console words from its code; its `message` is the `reason` above, cut off after 200 characters; omitted when the attempt's row has none (an older agent's report) |
 | `node` | The name of the node of the new attempt's leader |
 | `node_uuids` | The UUID of the same node (a list) |
 
@@ -1786,7 +1787,7 @@ Scripts and third-party clients cannot directly reuse vLLM parameters for SGLang
   `fixes` (`[{code, commands[]}]`, the same as the node's `fixes`) and `fix` (the first fix command).
 - The `pd` field in deployment details contains `mode`, `fallback`, `kv_load_failure`, `state` (`not_ready|partial|running`), `short`,
   and `roles[]` (`role`, `tp`, `pp`, `desired`, `ready`, `may_be_empty` (the mode allows this role to be empty, meaning it can sleep independently), and `units[]`, including `followers[]`). Instances carry `role`.
-  Each unit also has `failed_attempts`, `last_failure`, and `retry_exhausted` (the controller has given up rebuilding it; use the retry endpoint above to retry).
+  Each unit also has `failed_attempts`, `last_failure`, `last_runtime_failure` (the newest failure's structured reason, the shape of an instance's `runtime_failure`; `last_failure` is its English fallback), and `retry_exhausted` (the controller has given up rebuilding it; use the retry endpoint above to retry).
 - The `POST /api/v1/evaluate` response also includes `pd.roles[].units[]`: placement, addresses, GPU memory breakdown, and commands for each replica's leader and its `followers[]`.
 
 ## Benchmarks
@@ -2631,7 +2632,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: be7f4ef895c9074499fde3ddda35ee71a03f81ba6eb1c317a3436922c6fd0699 ## Deployments / Instances (Deployments and Instances) -->
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
 <!-- translation-source-sha256: 3338bc9ecd8619b8b4794888aa8b6581e080e20b0aa4ed8e06bfddf20796d893 ### Deployment List Filters and Response Fields -->
-<!-- translation-source-sha256: 360b39df363f711df9e62ab05ac2d9c9c4509152df39e558d3244ab76fa7fc42 ### Query Deployment Details -->
+<!-- translation-source-sha256: 2c51c27615111c694bd73ca778bbdb5fcfdb217c1c047334fbff2cbf8f8e93f5 ### Query Deployment Details -->
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
 <!-- translation-source-sha256: 106b62a7d4f5bbddda995669792c4a8526b0b019434f86e82211b7087507d9ab ### Edit a Deployment -->
@@ -2646,14 +2647,14 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: f41bc12a0e1a8256a187bf5ea66d0701060de0861a75853414ca52bd6a0ea72b ### Scheduling Overview -->
 <!-- translation-source-sha256: a7d29b78e156a4d1b532197264538ec524451fdb7669a3c1b6d33ee5e7deec82 ### Residency Timeline -->
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
-<!-- translation-source-sha256: 8904b35f67e5b13cc1a29b2bafeb6871cd88e1c7b72122e119b43ce71671d46a ### 调度记录 -->
+<!-- translation-source-sha256: 9707e2a4bb4efa973a746d329b7a39a18a953dab01b9bd9f598acb7f8adefd38 ### 调度记录 -->
 <!-- translation-source-sha256: b901fd95c44a9fc7810c5993cef4a7cf1523d70a38c281c69c940dc2dd1b0316 ### Adjust Replicas for Regular Deployments -->
 <!-- translation-source-sha256: 0e84e338c95e59da9a83907ed7f19f1ceb155f26cf74d3496243394632410b14 ### Configuration Fields for Evaluation and Creation -->
 <!-- translation-source-sha256: 99cec27f97b0cba35ae587c6f8f1d0e4db3140bf5d2c66f33b077d36ccae5d92 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 <!-- translation-source-sha256: e8843a3727545fad9ca146da48de60cc662bba98f79a3a2e33425b066a1663b0 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
-<!-- translation-source-sha256: 88cb849dfd035df08ee25bd8d0c73481757feb4d58dfb56df3c289608515e1b7 ### PD Disaggregation Deployments (`placement.pd`) -->
+<!-- translation-source-sha256: 9f8a3516a280d1a3e2a18af49c40a46805afee81b24826d73adb33ecc7a1fac3 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: 78b6c4a0d5861daf7f7b77e193ce728917a367ba1ad375da7aac3df59db5d1ae ## Benchmarks -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->
 <!-- translation-source-sha256: 8b6ffd2276631c3b7fd5394a404f9e78f11a9def77a00e19cf643435700e77c5 ### GPU Filters and Allocation States -->

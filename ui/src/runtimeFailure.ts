@@ -41,3 +41,12 @@ export function runtimeFailureText(t: APIErrorTranslator, failure: ProductMessag
 export function isProductMessage(value: unknown): value is ProductMessage {
   return typeof value === "object" && value !== null && typeof (value as ProductMessage).code === "string" && typeof (value as ProductMessage).message === "string";
 }
+
+/**
+ * attemptFailureText words a failed attempt as a give-up notice or a rebuild
+ * entry carries it: from its coded reason when the server sent one, else its
+ * English message (an older row's or entry's only reason).
+ */
+export function attemptFailureText(t: APIErrorTranslator, failure: unknown, message: string | undefined): string {
+  return (isProductMessage(failure) ? runtimeFailureText(t, failure) : message ?? "").trim();
+}

@@ -451,7 +451,8 @@ func (c *Controller) failGeneration(dep *store.Deployment, insts []store.Instanc
 // recordUnitExhausted says once, on the unit's newest failed attempt, that
 // the unit spent its retry budget and is no longer rebuilt: the timeline
 // shows it, and the deployment response reads it (the unit waits for an
-// operator's retry, ADR 0029).
+// operator's retry, ADR 0029). It carries the attempt's coded reason, the
+// English message as its fallback (ADR 0067).
 func (c *Controller) recordUnitExhausted(dep *store.Deployment, unit planning.Unit, attempts []store.Instance) {
 	newest := planning.NewestAttempt(attempts)
 	recorded, err := c.store.InstancesWithEvent(store.EventUnitRetryExhausted, []string{newest.UUID})
@@ -459,7 +460,8 @@ func (c *Controller) recordUnitExhausted(dep *store.Deployment, unit planning.Un
 		return
 	}
 	c.log.Warn("unit gave up after repeated failures", "dep", dep.ID, "role", unit.Role, "unit", unit.Index, "failed", len(attempts))
-	c.store.AddInstanceEventCode(&newest, store.EventKindSchedule, store.EventUnitRetryExhausted, map[string]any{"attempts": len(attempts), "reason": newest.Message})
+	params := store.WithEventFailure(map[string]any{"attempts": len(attempts), "reason": newest.Message}, newest.Failure())
+	c.store.AddInstanceEventCode(&newest, store.EventKindSchedule, store.EventUnitRetryExhausted, params)
 }
 
 // rebuildReasonRunes bounds the failed attempt's message a REPLICA_REBUILT
@@ -467,7 +469,8 @@ func (c *Controller) recordUnitExhausted(dep *store.Deployment, unit planning.Un
 const rebuildReasonRunes = 200
 
 // recordReplicaRebuilt says on the deployment's timeline that a replica was
-// started again after its previous attempt failed, and why it failed. The
+// started again after its previous attempt failed, and why it failed: the
+// attempt's coded reason, with its bounded message as the fallback. The
 // entry is written on the failed attempt, so it names the instance whose
 // output says the rest.
 func (c *Controller) recordReplicaRebuilt(dep *store.Deployment, unit planning.Unit, attempts []store.Instance, leader *store.Node) {
@@ -476,8 +479,8 @@ func (c *Controller) recordReplicaRebuilt(dep *store.Deployment, unit planning.U
 	if len(reason) > rebuildReasonRunes {
 		reason = append(reason[:rebuildReasonRunes], '…')
 	}
-	params := map[string]any{"replica": unit.Index + 1, "attempt": len(attempts) + 1, "reason": string(reason), "node": leader.DisplayName(),
-		store.EventParamNodeUUIDs: []string{leader.UUID}}
+	params := store.WithEventFailure(map[string]any{"replica": unit.Index + 1, "attempt": len(attempts) + 1, "reason": string(reason), "node": leader.DisplayName(),
+		store.EventParamNodeUUIDs: []string{leader.UUID}}, failed.Failure())
 	if unit.Role != "" {
 		params["role"] = unit.Role
 	}

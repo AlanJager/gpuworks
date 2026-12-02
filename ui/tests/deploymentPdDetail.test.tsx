@@ -294,6 +294,24 @@ test("a failed retry is reported and the unit stays offered for retry", async ()
   assert.ok(await screen.findByRole("button", { name: new RegExp(`${deploymentsLocale.detail.retry.action}$`) }));
 });
 
+// A unit's give-up notice words its newest failure from the code the server
+// sent, not from the English message beside it.
+test("a unit that gave up words its newest failure from its code", async () => {
+  const base = exhaustedDeployment(true) as { pd: { roles: Array<{ units: Array<Record<string, unknown>> }> } };
+  Object.assign(base.pd.roles[1].units[0], {
+    last_failure: "container exited (code 1): AssertionError",
+    last_runtime_failure: { code: "CONTAINER_EXITED", params: { exit_code: 1 }, message: "container exited (code 1): AssertionError" },
+  });
+  stub("deploymentsPage", async () => listPage([pdDeploymentBase]));
+  stub("deployment", async () => base);
+  await openDetail();
+  const text = deploymentsLocale.detail.pd.retry.exhausted
+    .replace("{{role}}", "Prefill").replace("{{index}}", "1").replace("{{node}}", "Prefill Node")
+    .replace("{{attempts}}", "3").replace("{{reason}}", "The container exited with code 1.");
+  await waitFor(() => assert.ok(screen.getByText(text)));
+  assert.equal(screen.queryByText(/AssertionError/), null);
+});
+
 test("a unit with failures that has not given up offers no retry", async () => {
   stub("deploymentsPage", async () => listPage([pdDeploymentBase]));
   stub("deployment", async () => exhaustedDeployment(false));
