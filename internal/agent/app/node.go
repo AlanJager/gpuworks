@@ -315,6 +315,7 @@ func newNodeRuntime(log *slog.Logger, driver runtime.Driver, modelsDir, forceDri
 		selection := detectDriverWaiting(log, filepath.Dir(modelsDir), forceDriver, prober, daemonStartWait)
 		driver = selection.driver
 		n.runtimeChoice.reset(strings.TrimSpace(forceDriver) == "", selection.fallback)
+		n.runtimeChoice.setMissing(selection.missing)
 	}
 	n.kubeNode = forceDriver == kube.DriverName || (driver != nil && driver.Name() == kube.DriverName)
 	n.puller = n.newPuller(log, injected, registries)

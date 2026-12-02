@@ -12,8 +12,9 @@ type Reason struct {
 // text for these codes lives in the UI locale resources.
 const (
 	// ReasonRuntimeUnavailable is no longer produced — a node whose runtime
-	// cannot use its cards is cordoned instead (store.Node.RuntimeGPUBlocked)
-	// — but it stays defined because recorded refusals carry it.
+	// cannot run instances (it cannot use the cards, or never came up) is
+	// cordoned instead (store.Node.RuntimeGPUBlocked) — but it stays defined
+	// because recorded refusals carry it.
 	ReasonRuntimeUnavailable                 = "runtime_unavailable"
 	ReasonRuntimeUnsupported                 = "runtime_unsupported"
 	ReasonLaunchFeaturesUnknown              = "launch_features_unknown"

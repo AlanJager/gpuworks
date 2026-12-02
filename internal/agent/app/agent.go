@@ -181,6 +181,12 @@ func (a *Agent) Run(ctx context.Context) error {
 		// gets its own short-lived context instead of reusing it.
 		defer releaseUnselectedKubeCards(kd)
 	}
+	if a.cfg.Driver == nil {
+		// A kube node whose API server did not answer keeps asking and
+		// restarts once it does (runtime_missing.go). An injected driver
+		// means a test.
+		node.runtimeChoice.watchForced(ctx, a.log, strings.ToLower(strings.TrimSpace(a.cfg.ForceDriver)), node.stateDir, prober)
+	}
 	// What the server of the current connection accepts, for the Slurm
 	// rebinding of an instance to the cards Slurm gave.
 	var serverAccepts atomic.Pointer[func(string) bool]

@@ -600,11 +600,13 @@
     "title": "{{node}} 的调度",
     "current": "调度状态：",
     "blocked": {
-      "title": "该节点的运行时无法使用加速卡",
-      "description": "{{reason}}\n\n放到这里的部署都会在容器启动时失败。平台因此停止了该节点的调度，如果原因未解决，下一次上报时还会再次停止。",
+      "title": "该节点的容器运行时无法运行实例",
+      "description": "{{reason}}\n\n放到这里的部署都无法启动。平台因此停止了该节点的调度，如果原因未解决，下一次上报时还会再次停止。",
       "reason": {
         "gpu_plugin_missing": "容器运行时 {{runtime}} 需要厂商 GPU 插件 {{plugin}}，而它没有安装，因此容器拿不到这台节点的加速卡。",
-        "gpu_runtime_unconfigured": "{{runtime}} 没有配置 GPU 支持，容器拿不到加速卡。请让 {{runtime}} 用上厂商插件（NVIDIA：nvidia-ctk runtime configure --runtime=docker，再重启 Docker）。"
+        "gpu_runtime_unconfigured": "{{runtime}} 没有配置 GPU 支持，容器拿不到加速卡。请让 {{runtime}} 用上厂商插件（NVIDIA：nvidia-ctk runtime configure --runtime=docker，再重启 Docker）。",
+        "runtime_unreachable": "agent 连不上指定的容器运行时（Kubernetes 节点上是 API server 不应答）。agent 会持续重试，应答后自动恢复。",
+        "runtime_setup_failed": "指定的容器运行时没能准备好，原因见 agent 日志。修好后 agent 自动恢复；缺 Pod 环境变量时需重新应用 manifest。"
       }
     },
     "recordon": {

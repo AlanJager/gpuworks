@@ -141,9 +141,11 @@ type Node struct {
 	// absent when they need none. It is what gpu_plugin_missing is missing.
 	RuntimeGPUPlugin string `json:"runtime_gpu_plugin,omitempty"`
 	// RuntimeGPUBlocked is the code for why this node's container runtime
-	// cannot give a container its accelerators: the vendor plugin is not
-	// installed (gpu_plugin_missing), or the daemon that has it was never
-	// configured to use it (gpu_runtime_unconfigured). While it is set the
+	// cannot run instances: the vendor plugin is not installed
+	// (gpu_plugin_missing), the daemon that has it was never configured to
+	// use it (gpu_runtime_unconfigured), or the runtime the agent was told
+	// to use never came up: it does not answer (runtime_unreachable) or
+	// could not be set up (runtime_setup_failed). While it is set the
 	// platform keeps the node cordoned, and turning scheduling back on is
 	// shown as going against it. A client renders the code in its own
 	// language, naming the plugin from RuntimeGPUPlugin.
