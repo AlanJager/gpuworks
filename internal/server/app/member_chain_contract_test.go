@@ -228,7 +228,9 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		business := &App{store: st, hub: m.hub, log: log, memberState: memberState{materialEligibility: eligibility}}
 		m.runtime = &memberRuntime{business: business, borrowed: true, refusals: refusals}
 		business.ha = m.runtime
-		router := api.Router(api.Deps{Store: st, AuthSigner: signer, SessionCount: m.hub.SessionCount, AgentConnect: m.hub.ServeWS})
+		// The member's answers come from the router, as New wires them.
+		router := api.Router(api.Deps{Store: st, AuthSigner: signer, AgentConnect: m.hub.ServeWS,
+			Health: api.HealthHooks{SessionCount: m.hub.SessionCount, MemberAnswers: business.memberHealthAnswers()}})
 		handler := business.memberHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(chainServedByHeader, fmt.Sprint(id))
 			router.ServeHTTP(w, r)

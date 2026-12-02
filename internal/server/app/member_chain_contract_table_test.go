@@ -172,27 +172,29 @@ func closedCells(refusal string) map[string]chainWant {
 // chainExpectations is the table: state, then path class.
 var chainExpectations = map[string]map[string]chainWant{
 	stateLeader: {
-		"public healthz":     liveOpen(1),
-		"member ask":         notPublic,
-		"member route path":  notPublic,
-		"member healthz":     memberHealth(1, true),
-		"readyz":             ready(1),
-		"upgrade progress":   progress(true),
-		"agent ctrl connect": {agentOn: 1},
-		"agent data connect": {agentOn: 1},
-		"auth":               me(1),
-		"business read":      listed(1),
-		"business write":     created(1),
-		chainInvariant:       holds,
+		"public healthz":       liveOpen(1),
+		"member ask":           notPublic,
+		"member route path":    notPublic,
+		"member healthz":       memberHealth(1, true),
+		"member healthz, gzip": memberHealth(1, true),
+		"readyz":               ready(1),
+		"upgrade progress":     progress(true),
+		"agent ctrl connect":   {agentOn: 1},
+		"agent data connect":   {agentOn: 1},
+		"auth":                 me(1),
+		"business read":        listed(1),
+		"business write":       created(1),
+		chainInvariant:         holds,
 	},
 	stateFollower: {
 		"public healthz":    liveOpen(1),
 		"member ask":        notPublic,
 		"member route path": notPublic,
 		// Probes are answered by the member they ask about.
-		"member healthz":   memberHealth(1, true),
-		"readyz":           ready(1),
-		"upgrade progress": progress(true),
+		"member healthz":       memberHealth(1, true),
+		"member healthz, gzip": memberHealth(1, true),
+		"readyz":               ready(1),
+		"upgrade progress":     progress(true),
 		// The ctrl lane stays with this member's relay, attached to the
 		// leader's hub; the data lane is forwarded to the leader.
 		"agent ctrl connect": {agentOn: 2},
@@ -229,14 +231,15 @@ var chainExpectations = map[string]map[string]chainWant{
 		// take every member out of the entry. Business is refused until a
 		// leader is observed. The state is the one named exception to the
 		// readiness invariant, so it has no invariant cell.
-		"member healthz":     memberHealth(1, true),
-		"readyz":             ready(1),
-		"upgrade progress":   progress(true),
-		"agent ctrl connect": {agentNowhere: true},
-		"agent data connect": notReady(refusalNoKnownLeader),
-		"auth":               notReady(refusalNoKnownLeader),
-		"business read":      notReady(refusalNoKnownLeader),
-		"business write":     notReady(refusalNoKnownLeader),
+		"member healthz":       memberHealth(1, true),
+		"member healthz, gzip": memberHealth(1, true),
+		"readyz":               ready(1),
+		"upgrade progress":     progress(true),
+		"agent ctrl connect":   {agentNowhere: true},
+		"agent data connect":   notReady(refusalNoKnownLeader),
+		"auth":                 notReady(refusalNoKnownLeader),
+		"business read":        notReady(refusalNoKnownLeader),
+		"business write":       notReady(refusalNoKnownLeader),
 	},
 	stateForwardUnreachable: {
 		"public healthz":     liveOpen(1),
@@ -266,14 +269,9 @@ type chainGap struct {
 // no invalidation, so the gate refuses on the proof alone, as it does in the
 // moment before a member withdraws its generation.
 var chainGaps = []chainGap{
-	// GWKS-659: member healthz keeps the member answers for a client that
-	// takes gzip; today the router compresses the body before they are
-	// added, and they are lost.
-	{stateLeader, "member healthz, gzip", "GWKS-659"},
-	{stateFollower, "member healthz, gzip", "GWKS-659"},
-	{stateLeaderUnknown, "member healthz, gzip", "GWKS-659"},
-	// Also needs GWKS-633: business_ready false.
-	{stateForwardUnreachable, "member healthz, gzip", "GWKS-659"},
+	// GWKS-633 as well as GWKS-659 (merged): with the route down,
+	// business_ready false for a client that takes gzip too.
+	{stateForwardUnreachable, "member healthz, gzip", "GWKS-633"},
 
 	// GWKS-633 (ADR 0106): a follower whose route to the leader is down says
 	// so in readyz (503 leader_unreachable), member healthz (business_ready
