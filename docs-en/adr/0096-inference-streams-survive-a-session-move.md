@@ -98,6 +98,7 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
 - Docs: `docs/explanation/control-plane-cluster.md` and its `docs-en` page (with translation-source-sha256), and the `docs/adr/README.md` index.
 - For a while a node can have one current data lane and some retiring ones; the retiring ones are not in the hub's session table, so they do not affect the node's connection state (ADR 0074) or desired-state pushes.
 - Inference request records (`ux.db`, one per member, not replicated) are written by the member that actually forwarded the request: requests on a retiring lane are recorded on the old leader, like requests forwarded before a leader change today.
+- Once [ADR 0110](0110-session-migration.md) is implemented, the session's end paths become one `End(reason)`. The four situations of decision 1 are then decided by the end-reason table of 0110 decision 2 (which adds a failed ctrl write, `ctrl_write_failed`, and a lane that attaches after its session ended). Decision 6 gains the reason `ctrl_write_failed`. `DropSessions` is replaced by `EndSessions`, which the leadership handler calls on a state edge (ADR 0109).
 
 <!-- translation-source-sha256: 7887b4b732f608a5524077b3bc6c4a3f7da487abe94ec3c9a7e484d8a9f4361c # ADR 0096: A Replaced Data Lane Is Retired Instead of Closed, and Inference Streams in Flight Run to Their End -->
 <!-- translation-source-sha256: e57b607e7191e92c029e43e1f1cc497c7dbac85750ac6e2710f679e91fad6bd3 ## Background -->
@@ -105,4 +106,4 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
 <!-- translation-source-sha256: fb461dce0b5dcc038b264333b9a40feed847f845bddff19fe9a696b28770caf1 ## Not in scope -->
 <!-- translation-source-sha256: d7c2980aa7fb6316ddd89dd591dfe6e7a151241c4e3bdc6221215414679816b7 ## Trade-offs -->
 <!-- translation-source-sha256: 685802143357abeaded0d334153b083edc76c888f695ba7b9b32799be1a8d814 ## Verification -->
-<!-- translation-source-sha256: c18f347f0a7f22680703c0535c89ae22a3833d932e1c57dfabcee5298a85b551 ## Consequences -->
+<!-- translation-source-sha256: 130d6112bc5779283f1155c140ba5ac72ebbe1628a75d8b0e2812c01f46aea13 ## Consequences -->
