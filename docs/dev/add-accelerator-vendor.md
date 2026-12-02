@@ -62,7 +62,7 @@ var exampleVendor = vendorSpec{
 
 ### 卡型规格（可选）
 
-定义里的 `cardSpecs`（类型 `CardSpec`，见 `card_spec.go`）声明这家各卡型厂商公布的峰值算力、显存带宽与互联带宽。`CardSpecOf(厂商, 型号名)` 按平台存的型号名逐字查询，定义里没有声明的型号查不到。不写也能接入。规格条目放在 `internal/accelerator/<厂商>_card_specs.go`，照 `nvidia_card_specs.go` 写。
+定义里的 `cardSpecs`（类型 `CardSpec`，见 `card_spec.go`）声明这家各卡型厂商公布的峰值算力、显存带宽与互联带宽。`CardSpecOf(厂商, 型号名)` 按平台存的型号名逐字查询，定义里没有声明的型号查不到。不写也能接入。规格条目放在 `internal/accelerator/<厂商>_card_specs.go`，各字段的写法见 `card_spec.go` 里 `CardSpec` 的说明。
 
 每一条要满足：
 

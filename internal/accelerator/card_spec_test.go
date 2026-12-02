@@ -13,21 +13,32 @@ import (
 // figure shown as a card's peak must meet: each figure is vouched for by a
 // vendor document, the name was read off real hardware, and no precision is
 // left unaccounted for, so an absent rate can only mean the card lacks it.
+// TestCardSpecChecksCatchEachBrokenRule shows the checks bite, so this one
+// is not vacuous while a vendor's table is short or empty.
 func TestCardSpecsAreTraceable(t *testing.T) {
 	today := time.Now().UTC().Format(time.DateOnly)
 	for _, vendor := range vendorSpecs {
-		seen := map[string]bool{}
-		for _, card := range vendor.cardSpecs {
-			where := vendor.id + "/" + card.Name
-			if seen[card.Name] {
-				t.Errorf("%s: listed twice", where)
-			}
-			seen[card.Name] = true
-			for _, problem := range cardSpecProblems(card, today) {
-				t.Errorf("%s: %s", where, problem)
-			}
+		for _, problem := range cardSpecTableProblems(vendor.cardSpecs, today) {
+			t.Errorf("%s/%s", vendor.id, problem)
 		}
 	}
+}
+
+// cardSpecTableProblems lists the ways one vendor's table breaks the
+// traceability rules, each prefixed with the card's name.
+func cardSpecTableProblems(cards []CardSpec, today string) []string {
+	var problems []string
+	seen := map[string]bool{}
+	for _, card := range cards {
+		if seen[card.Name] {
+			problems = append(problems, card.Name+": listed twice")
+		}
+		seen[card.Name] = true
+		for _, problem := range cardSpecProblems(card, today) {
+			problems = append(problems, card.Name+": "+problem)
+		}
+	}
+	return problems
 }
 
 // cardSpecProblems lists the ways one card spec breaks the traceability
@@ -108,54 +119,98 @@ func cardSpecProblems(card CardSpec, today string) []string {
 	return problems
 }
 
-// TestCardSpecCheckWantsEachLinkSourcedOnItsOwn: a source for one link's
-// figure or direction does not stand in for another link's, so a spec
-// whose NVLink direction rests only on a PCIe statement fails.
-func TestCardSpecCheckWantsEachLinkSourcedOnItsOwn(t *testing.T) {
-	source := func(facts ...SpecFact) SpecSource {
-		return SpecSource{URL: "https://example.com/x100", Title: "X100", Version: "v1", Retrieved: "2026-01-02", Covers: facts}
+// fixtureCardSpec is a made-up card that meets every rule: the tests of the
+// checks and of the lookup use it, so neither depends on what a vendor's
+// table holds today.
+func fixtureCardSpec() CardSpec {
+	source := func(version string, facts ...SpecFact) SpecSource {
+		return SpecSource{URL: "https://example.com/x100", Title: "X100 datasheet", Version: version, Retrieved: "2026-01-02", Covers: facts}
 	}
-	card := CardSpec{
-		Name:        "X100",
-		NameSeen:    "test",
-		Unsupported: Precisions(),
+	return CardSpec{
+		Name: "X100 80GB",
+		Peaks: []Peak{
+			{Precision: PrecisionBF16, Stated: 1000, Sparse: true},
+			{Precision: PrecisionFP16, Stated: 1000, Sparse: true},
+			{Precision: PrecisionTF32, Stated: 250},
+			{Precision: PrecisionFP32, Stated: 60},
+		},
+		Unsupported:         []Precision{PrecisionFP8, PrecisionINT8},
+		MemoryBandwidthGBps: 3000,
 		Interconnects: []Interconnect{
 			{Kind: InterconnectNVLink, Generation: 4, GBps: 900, Bidirectional: true},
 			{Kind: InterconnectPCIe, Generation: 5, GBps: 128, Bidirectional: true},
 		},
+		Sources: []SpecSource{
+			source("table 1", FactCompute, FactMemoryBandwidth, FactInterconnect(InterconnectNVLink), FactInterconnect(InterconnectPCIe)),
+			source("p. 12", FactInterconnectDirection(InterconnectPCIe)),
+			source("p. 47", FactInterconnectDirection(InterconnectNVLink)),
+		},
+		NameSeen: "nvidia-smi -L on a test fixture",
 	}
-	complete := []SpecFact{
-		FactCompute,
-		FactInterconnect(InterconnectNVLink), FactInterconnectDirection(InterconnectNVLink),
-		FactInterconnect(InterconnectPCIe), FactInterconnectDirection(InterconnectPCIe),
+}
+
+// TestCardSpecChecksCatchEachBrokenRule breaks the fixture one rule at a
+// time and wants the problem that rule names, so the traceability
+// test proves something about whatever the vendor tables hold.
+func TestCardSpecChecksCatchEachBrokenRule(t *testing.T) {
+	const today = "2026-12-02"
+	if problems := cardSpecTableProblems([]CardSpec{fixtureCardSpec()}, today); len(problems) != 0 {
+		t.Fatalf("the fixture breaks a rule: %v", problems)
 	}
-	card.Sources = []SpecSource{source(complete...)}
-	if problems := cardSpecProblems(card, "2026-12-02"); len(problems) != 0 {
-		t.Fatalf("a fully sourced spec has problems: %v", problems)
-	}
-	for _, missing := range complete {
-		var rest []SpecFact
-		for _, fact := range complete {
-			if fact != missing {
-				rest = append(rest, fact)
+	dropFact := func(fact SpecFact) func(*CardSpec) {
+		return func(c *CardSpec) {
+			for i := range c.Sources {
+				c.Sources[i].Covers = slices.DeleteFunc(c.Sources[i].Covers, func(f SpecFact) bool { return f == fact })
 			}
 		}
-		card.Sources = []SpecSource{source(rest...)}
-		problems := cardSpecProblems(card, "2026-12-02")
-		if len(problems) != 1 || !strings.Contains(problems[0], string(missing)) {
-			t.Errorf("without %s: problems %v, want exactly one naming it", missing, problems)
+	}
+	for _, tc := range []struct {
+		name   string
+		breaks func(*CardSpec)
+		want   string
+	}{
+		{"brand word in the name", func(c *CardSpec) { c.Name = "NVIDIA X100 80GB" }, "name must be the stored form"},
+		{"no NameSeen", func(c *CardSpec) { c.NameSeen = "" }, "no record of the hardware"},
+		{"http source", func(c *CardSpec) { c.Sources[0].URL = "http://example.com/x100" }, "not an https address"},
+		{"source without version", func(c *CardSpec) { c.Sources[0].Version = "" }, "lacks a title or version"},
+		{"retrieved in the future", func(c *CardSpec) { c.Sources[0].Retrieved = "2026-12-03" }, "want a past YYYY-MM-DD"},
+		{"source vouching for nothing", func(c *CardSpec) { c.Sources[1].Covers = nil }, "vouches for nothing"},
+		{"precision left out", func(c *CardSpec) { c.Unsupported = c.Unsupported[:1] }, "int8 is stated 0 times"},
+		{"precision twice", func(c *CardSpec) { c.Unsupported = append(c.Unsupported, PrecisionBF16) }, "bf16 is stated 2 times"},
+		{"unknown precision", func(c *CardSpec) { c.Unsupported = append(c.Unsupported, "fp4") }, `"fp4" is not a precision`},
+		{"zero peak", func(c *CardSpec) { c.Peaks[0].Stated = 0 }, "bf16 peak 0 is not positive"},
+		{"negative memory bandwidth", func(c *CardSpec) { c.MemoryBandwidthGBps = -1 }, "negative memory bandwidth"},
+		{"unknown link", func(c *CardSpec) { c.Interconnects[0].Kind = "infinity" }, `unknown interconnect "infinity"`},
+		{"zero link bandwidth", func(c *CardSpec) { c.Interconnects[1].GBps = 0 }, "pcie bandwidth 0 is not positive"},
+		{"compute unsourced", dropFact(FactCompute), "no source covers compute"},
+		{"memory bandwidth unsourced", dropFact(FactMemoryBandwidth), "no source covers memory_bandwidth"},
+		{"NVLink figure unsourced", dropFact(FactInterconnect(InterconnectNVLink)), "no source covers interconnect/nvlink"},
+		{"PCIe figure unsourced", dropFact(FactInterconnect(InterconnectPCIe)), "no source covers interconnect/pcie"},
+		// A source for the PCIe direction must not stand in for NVLink's.
+		{"NVLink direction unsourced", dropFact(FactInterconnectDirection(InterconnectNVLink)), "no source covers interconnect_direction/nvlink"},
+		{"PCIe direction unsourced", dropFact(FactInterconnectDirection(InterconnectPCIe)), "no source covers interconnect_direction/pcie"},
+	} {
+		card := fixtureCardSpec()
+		tc.breaks(&card)
+		problems := cardSpecTableProblems([]CardSpec{card}, today)
+		if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, tc.want) }) {
+			t.Errorf("%s: problems %q, want one containing %q", tc.name, problems, tc.want)
 		}
+	}
+	if problems := cardSpecTableProblems([]CardSpec{fixtureCardSpec(), fixtureCardSpec()}, today); len(problems) != 1 || !strings.Contains(problems[0], "listed twice") {
+		t.Errorf("a card listed twice: problems %q, want one naming it", problems)
 	}
 }
 
 func TestCardSpecOfMatchesTheStoredNameExactly(t *testing.T) {
-	vendor := vendorSpec{id: "spec-test", cardSpecs: []CardSpec{{Name: "X100 80GB"}}}
+	vendor := vendorSpec{id: "spec-test", cardSpecs: []CardSpec{fixtureCardSpec()}}
 	for _, tc := range []struct {
 		name string
 		want bool
 	}{
 		{"X100 80GB", true},
 		{"  X100   80GB ", true},
+		{"NVIDIA X100 80GB", true}, // the brand word the tool prints
 		{"X100", false},
 		{"X100 80GB PCIe", false},
 		{"x100 80gb", false},
@@ -165,31 +220,23 @@ func TestCardSpecOfMatchesTheStoredNameExactly(t *testing.T) {
 			t.Errorf("cardSpec(%q) = %q, %v; want found=%v", tc.name, got.Name, ok, tc.want)
 		}
 	}
-	if _, ok := CardSpecOf("no-such-vendor", nvidiaCardSpecs[0].Name); ok {
+	if _, ok := CardSpecOf("no-such-vendor", "X100 80GB"); ok {
 		t.Error("an unknown vendor found a card")
 	}
 }
 
-func TestCardSpecOfStripsTheBrandWordTheToolPrints(t *testing.T) {
-	for _, card := range nvidiaCardSpecs {
-		if _, ok := CardSpecOf(VendorNVIDIA, "NVIDIA "+card.Name); !ok {
-			t.Errorf("CardSpecOf(nvidia, %q) not found", "NVIDIA "+card.Name)
-		}
-		if _, ok := CardSpecOf(VendorAMD, card.Name); ok {
-			t.Errorf("CardSpecOf(amd, %q) found an NVIDIA card", card.Name)
-		}
-	}
-}
-
 func TestCardSpecOfReturnsACopy(t *testing.T) {
-	card, ok := CardSpecOf(VendorNVIDIA, nvidiaCardSpecs[0].Name)
+	vendor := vendorSpec{id: "spec-test", cardSpecs: []CardSpec{fixtureCardSpec()}}
+	card, ok := vendor.cardSpec("X100 80GB")
 	if !ok {
 		t.Fatal("not found")
 	}
 	card.Peaks[0].Stated = -1
+	card.Unsupported[0] = "changed"
+	card.Interconnects[0].GBps = -1
 	card.Sources[0].Covers[0] = "changed"
-	again, _ := CardSpecOf(VendorNVIDIA, nvidiaCardSpecs[0].Name)
-	if again.Peaks[0].Stated == -1 || again.Sources[0].Covers[0] == "changed" {
+	again, _ := vendor.cardSpec("X100 80GB")
+	if again.Peaks[0].Stated == -1 || again.Unsupported[0] == "changed" || again.Interconnects[0].GBps == -1 || again.Sources[0].Covers[0] == "changed" {
 		t.Fatal("a caller's change reached the definition")
 	}
 }

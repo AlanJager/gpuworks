@@ -62,7 +62,7 @@ There is one rule: **not declared means not supported.**
 
 ### Card Specs (Optional)
 
-`cardSpecs` in the definition (type `CardSpec`, see `card_spec.go`) declares the peak compute, memory bandwidth and interconnect bandwidth the vendor publishes for its card models. `CardSpecOf(vendor, name)` looks one up by the model name the platform stores, matched exactly; a model the definition does not declare is not found. A vendor can be added without them. Put the entries in `internal/accelerator/<vendor>_card_specs.go`, written like `nvidia_card_specs.go`.
+`cardSpecs` in the definition (type `CardSpec`, see `card_spec.go`) declares the peak compute, memory bandwidth and interconnect bandwidth the vendor publishes for its card models. `CardSpecOf(vendor, name)` looks one up by the model name the platform stores, matched exactly; a model the definition does not declare is not found. A vendor can be added without them. Put the entries in `internal/accelerator/<vendor>_card_specs.go`; how to fill each field is in the comments on `CardSpec` in `card_spec.go`.
 
 Each entry must meet these rules:
 
@@ -202,7 +202,7 @@ grep -n 'probeCards(' internal/agent/gpu/<vendor>*.go | grep -v '_test\.go'
 <!-- translation-source-sha256: 70761906f3f9d64cc518f65d6f2a068e4d3bc5f680e70d2d14dff422aa3f3bd2 # Adding a New Accelerator Vendor -->
 <!-- translation-source-sha256: 0be45eaa9e5040ee6ba442767d3febf2e6818f5309910f0ffeece6f340946e2a ## Files to Touch -->
 <!-- translation-source-sha256: 72f35532382ae1f8b24c0827fa855a5c43bf367873e2e75b1910e2509f73face ## Step 1: The Vendor Definition -->
-<!-- translation-source-sha256: 61848c1846554f6703b775f8312462c45da53a14ab9eed2946a6f0eb2101efdd ### Card Specs (Optional) -->
+<!-- translation-source-sha256: 161137d84a84a278105605bad323bbb9a107594754f18484283e54417709ff8e ### Card Specs (Optional) -->
 <!-- translation-source-sha256: f87115249ebd97728701ece1fbf0b11cebb5e1ca1db5ed142eea0cab744d0030 ## Step 2: The Driver -->
 <!-- translation-source-sha256: 8fa3cafc245b6882ec70b3edaff7eee36df16d04a1e496ebe3a2502d1294761d ### Granting Devices -->
 <!-- translation-source-sha256: 78d3739634eae66535d388435344994d7005d2d16ad271250e6eb6e4d251ae22 ## Step 3: Fixtures and Tests -->
