@@ -1,6 +1,7 @@
 package pushstate
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -53,6 +54,17 @@ var availabilityKind = &tableKind{
 	combine: func(s *State, c *Combined, e *combineEnv) { c.avail = s.combineAvailabilityLocked(e.now, e.soon) },
 	changed: func(_ *State, prev, c *Combined) ([]uint, bool) {
 		return nil, prev == nil || !sameAvailability(prev.avail, c.avail)
+	},
+	// The keys that answer now and would be locked.
+	impact: func(_ *State, with, without *Combined, im *Impact) {
+		for _, k := range slices.Sorted(maps.Keys(with.avail)) {
+			if with.avail[k].Access == featuregate.Locked {
+				continue
+			}
+			if av, ok := without.avail[k]; !ok || av.Access == featuregate.Locked {
+				im.Features = append(im.Features, string(k))
+			}
+		}
 	},
 }
 

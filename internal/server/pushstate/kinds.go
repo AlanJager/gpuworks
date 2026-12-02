@@ -79,6 +79,12 @@ type tableKind struct {
 	// entryValue is the value of one entry of t that a new push must
 	// change for an override of it to be superseded; nil with override.
 	entryValue func(t extapi.Table, entry string) any
+	// impact adds to im what uninstalling an owner would change of the
+	// kind: with and without are every kind combined with the owner and
+	// without it (UninstallImpact). Nodes may be added in any order and
+	// more than once; nil for a kind whose uninstall changes nothing
+	// enforced.
+	impact func(s *State, with, without *Combined, im *Impact)
 }
 
 // merge is how several owners' tables of one kind combine (ADR 0071

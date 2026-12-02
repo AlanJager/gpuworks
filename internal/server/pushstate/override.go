@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -213,13 +211,4 @@ func (s *State) Overrides() []Override {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
-}
-
-func sortAttestations(list []OwnedAttestation) {
-	slices.SortFunc(list, func(a, b OwnedAttestation) int {
-		if c := strings.Compare(a.Owner, b.Owner); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
 }

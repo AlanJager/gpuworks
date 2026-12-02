@@ -1,7 +1,12 @@
 package pushstate
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/fleetcap"
@@ -102,5 +107,72 @@ func TestMergeHelpersOnlyTighten(t *testing.T) {
 		if got := tighter(c.cur, c.next); got != c.want {
 			t.Errorf("tighter(%+v, %+v) = %v", c.cur, c.next, got)
 		}
+	}
+}
+
+// The framework names no kind's code: outside the kind_*.go descriptor
+// files, no file of the package refers to anything declared in one, apart
+// from kinds.go registering the descriptors (ADR 0084 decision 5). The
+// budget pushstate_kind_refs_outside_descriptors counts the kind constants
+// and body types; this catches a kind's functions, types and constants.
+func TestTheFrameworkNamesNoKindCode(t *testing.T) {
+	fset := token.NewFileSet()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kindDecls := map[string]string{} // name -> declaring file
+	var framework []*ast.File
+	var names []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(name, "kind_") {
+			framework, names = append(framework, f), append(names, name)
+			continue
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				kindDecls[d.Name.Name] = name
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch spec := spec.(type) {
+					case *ast.TypeSpec:
+						kindDecls[spec.Name.Name] = name
+					case *ast.ValueSpec:
+						for _, n := range spec.Names {
+							kindDecls[n.Name] = name
+						}
+					}
+				}
+			}
+		}
+	}
+	if len(kindDecls) == 0 || len(framework) == 0 {
+		t.Fatal("no descriptor or framework file was read")
+	}
+	for i, f := range framework {
+		ast.Inspect(f, func(n ast.Node) bool {
+			var id *ast.Ident
+			switch n := n.(type) {
+			case *ast.SelectorExpr:
+				id = n.Sel
+			case *ast.Ident:
+				id = n
+			default:
+				return true
+			}
+			from, ok := kindDecls[id.Name]
+			if ok && !(names[i] == "kinds.go" && strings.HasSuffix(id.Name, "Kind")) {
+				t.Errorf("%s: %s refers to %s, declared in %s", names[i], fset.Position(id.Pos()), id.Name, from)
+			}
+			return true
+		})
 	}
 }

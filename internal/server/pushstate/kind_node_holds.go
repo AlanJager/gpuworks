@@ -99,6 +99,14 @@ var nodeHoldsKind = &tableKind{
 		}
 		return changedHolds(was, c.holds), false
 	},
+	// The nodes held now that no other owner holds.
+	impact: func(_ *State, with, without *Combined, im *Impact) {
+		for id := range with.holds {
+			if _, still := without.holds[id]; !still {
+				im.Nodes = append(im.Nodes, id)
+			}
+		}
+	},
 	override: func(p *part, req OverrideRequest, _ int64) *messages.ProductError {
 		if _, ok := p.table.(*extapi.NodeHoldsV1).Nodes[req.Entry]; !ok {
 			return overrideRejected(req, "no_entry", "the plugin does not hold that node")

@@ -1,7 +1,9 @@
 package pushstate
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
 	"gpuworks.ai/gpuworks/pkg/extapi"
@@ -81,4 +83,13 @@ func (s *State) Attestations(publisher string) []OwnedAttestation {
 	}
 	sortAttestations(out)
 	return out
+}
+
+func sortAttestations(list []OwnedAttestation) {
+	slices.SortFunc(list, func(a, b OwnedAttestation) int {
+		if c := strings.Compare(a.Owner, b.Owner); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
 }

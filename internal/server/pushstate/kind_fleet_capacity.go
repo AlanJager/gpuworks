@@ -108,6 +108,28 @@ var fleetCapacityKind = &tableKind{
 	},
 	override:   overrideCapacity,
 	entryValue: capacityEntry,
+	impact:     capacityImpact,
+}
+
+// capacityImpact adds the nodes held for capacity that are released when
+// no cap is left (a node another owner holds explicitly stays held), and
+// the caps lifted or loosened.
+func capacityImpact(s *State, with, without *Combined, im *Impact) {
+	if with.caps.Limited() && !without.caps.Limited() {
+		if snap := s.cur.Load().capacity; snap != nil {
+			for id, n := range snap.nodes {
+				if _, explicit := without.holds[id]; n.held && !explicit {
+					im.Nodes = append(im.Nodes, id)
+				}
+			}
+		}
+	}
+	if with.caps.NodesWithCards.Limited && without.caps.NodesWithCards != with.caps.NodesWithCards {
+		im.Caps = append(im.Caps, EntryMaxNodesWithCards)
+	}
+	if with.caps.Cards.Limited && without.caps.Cards != with.caps.Cards {
+		im.Caps = append(im.Caps, EntryMaxCards)
+	}
 }
 
 // Override entries of a fleet capacity table: its two caps.
