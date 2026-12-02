@@ -423,3 +423,65 @@ func TestTenantGuardRefusesUpsertsThatCouldOverwriteAnotherTenant(t *testing.T) 
 		t.Fatalf("the second tenant's event after the upserts = %+v (%v), want it unchanged", theirs, err)
 	}
 }
+
+// A guarded table reached anywhere in a statement, not only in its WHERE
+// and one subquery deep, is refused: in a subquery nested in a subquery, in
+// the selected columns, the FROM clause, GROUP BY and HAVING, and ORDER BY,
+// on statements of other tables, of tenant-owned tables and of children.
+// Each would read rows the statement's own scope does not cover.
+func TestTenantGuardRefusesGuardedTablesAnywhereInAStatement(t *testing.T) {
+	_, first, _ := openChildFixture(t)
+	h := probeTenantGuard(first.db())
+	users := func() *gorm.DB { return h.Model(&User{}).Select("id") }
+	events := func() *gorm.DB { return h.Model(&fixtureEvent{}).Select("deployment_id") }
+	nodes := func(inner *gorm.DB) *gorm.DB { return h.Model(&Node{}).Select("id").Where("id IN (?)", inner) }
+	var n int64
+
+	for _, inner := range []struct {
+		name string
+		db   func() *gorm.DB
+	}{{"users", users}, {"a child", events}} {
+		// Nested subqueries, two and three levels down.
+		refused(t, "a subquery on "+inner.name+" two levels down", h.Model(&Node{}).Where("id IN (?)", nodes(inner.db())).Count(&n).Error)
+		refused(t, "a subquery on "+inner.name+" three levels down", h.Model(&Node{}).Where("id IN (?)", nodes(nodes(inner.db()))).Count(&n).Error)
+		refused(t, "a subquery on "+inner.name+" in a subquery's join", h.Model(&Node{}).Where("id IN (?)",
+			h.Model(&Node{}).Select("nodes.id").Joins("JOIN (?) AS x ON x.id = nodes.id", inner.db())).Count(&n).Error)
+		refused(t, "a subquery on "+inner.name+" in a subquery's table expression", h.Model(&Node{}).Where("id IN (?)",
+			h.Table("(?) AS x", nodes(inner.db())).Select("id")).Count(&n).Error)
+		refused(t, "a subquery on "+inner.name+" in a join's subquery", h.Model(&Node{}).
+			Joins("JOIN (?) AS x ON x.id = nodes.id", nodes(inner.db())).Count(&n).Error)
+		refused(t, "a subquery on "+inner.name+" under a parent subquery", h.Where("deployment_id IN (?)",
+			h.Model(&fixtureDeployment{}).Select("id").Where("tenant_id = ?", DefaultTenantID).Where("id IN (?)", nodes(inner.db()))).Find(&[]fixtureEvent{}).Error)
+		refused(t, "a subquery on "+inner.name+" in a selected column", h.Model(&Node{}).Select("id, (?) AS x", inner.db()).Find(&[]Node{}).Error)
+		refused(t, "a subquery on "+inner.name+" in ORDER BY", h.Model(&Node{}).Order(clause.OrderBy{Expression: clause.Expr{SQL: "(?)", Vars: []any{inner.db()}}}).Find(&[]Node{}).Error)
+		refused(t, "a subquery on "+inner.name+" in HAVING", h.Model(&Node{}).Group("id").Having("count(*) > (?)", inner.db()).Find(&[]Node{}).Error)
+	}
+
+	// Table names in text in the other clauses.
+	for what, q := range map[string]*gorm.DB{
+		"a selected column naming users":   h.Model(&Node{}).Select("id, (SELECT count(*) FROM users) AS n"),
+		"a selected column naming a child": h.Model(&Node{}).Select("id, (SELECT count(*) FROM fixture_events) AS n"),
+		"ORDER BY naming users":            h.Model(&Node{}).Order("(SELECT max(id) FROM users)"),
+		"GROUP BY naming a child":          h.Model(&Node{}).Group("(SELECT max(id) FROM fixture_events)"),
+		"HAVING naming users":              h.Model(&Node{}).Group("id").Having("count(*) > (SELECT count(*) FROM users)"),
+		"a FROM clause naming users":       h.Model(&Node{}).Clauses(clause.From{Tables: []clause.Table{{Name: "nodes"}, {Name: "users"}}}),
+		"a FROM clause joining a child": h.Model(&Node{}).Clauses(clause.From{Tables: []clause.Table{{Name: "nodes"}},
+			Joins: []clause.Join{{Table: clause.Table{Name: "fixture_events"}}}}),
+		"a scoped users read selecting from users":         first.users(h).Select("id, (SELECT count(*) FROM users) AS n"),
+		"a scoped users read ordered by another tenant's":  first.users(h).Order("(SELECT max(id) FROM users)"),
+		"a child read selecting from users":                h.Model(&fixtureEvent{}).Where("deployment_id = ?", 1).Select("id, (SELECT count(*) FROM users) AS n"),
+		"a child read ordered by another child":            h.Model(&fixtureEvent{}).Where("deployment_id = ?", 1).Order("(SELECT max(key_id) FROM fixture_grants)"),
+		"a child read grouped by a parent it did not join": h.Model(&fixtureEvent{}).Where("deployment_id = ?", 1).Group("(SELECT max(id) FROM fixture_deployments)"),
+	} {
+		refused(t, what, q.Find(&[]map[string]any{}).Error)
+	}
+
+	// Columns of the statement's own table, or of a joined parent, are
+	// not another table.
+	passed(t, "a users read ordered by its own column", first.users(h).Order("users.id").Find(&[]User{}).Error)
+	passed(t, "a child read selecting its own and its joined parent's columns", h.Model(&fixtureEvent{}).
+		Joins("JOIN fixture_deployments ON fixture_deployments.id = fixture_events.deployment_id").
+		Where("fixture_deployments.tenant_id = ?", DefaultTenantID).
+		Select("fixture_events.id, fixture_deployments.state").Order("fixture_deployments.state").Find(&[]map[string]any{}).Error)
+	passed(t, "a node read with subqueries on nodes", h.Model(&Node{}).Where("id IN (?)", nodes(h.Model(&Node{}).Select("id"))).Order("id").Count(&n).Error)
+}

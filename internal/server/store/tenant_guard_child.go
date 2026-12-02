@@ -4,6 +4,7 @@ package store
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -311,21 +312,15 @@ func childWhere(tx *gorm.DB, child tenantChildTable, want TenantID) string {
 	if !named {
 		return fmt.Sprintf("a statement on %s without its parent at the top of its WHERE (%s)", child.table, child.forms())
 	}
-	// The other conditions may name the child itself and a joined parent,
-	// which the join's tenant predicate scopes, but no other guarded table.
-	var others []string
-	for name := range guarded().owned {
-		if _, isJoined := joined[name]; !isJoined {
-			others = append(others, name)
-		}
+	// The other parts may name columns of the child itself and of a joined
+	// parent, which the join's tenant predicate scopes, but read no guarded
+	// table.
+	r := reacher{g: guarded(), own: append([]string{child.table}, slices.Collect(maps.Keys(joined))...)}
+	if reason := r.exprs(rest); reason != "" {
+		return reason
 	}
-	for name := range guarded().children {
-		if name != child.table {
-			others = append(others, name)
-		}
-	}
-	if r := exprsReach(rest, tableNamePattern(others)); r != "" {
-		return r
+	if reason := r.clauses(st); reason != "" {
+		return reason
 	}
 	for _, key := range child.keys {
 		if r := verifyParents(tx, child, key, ids[key.column], want); r != "" {
@@ -373,16 +368,12 @@ func parentSubquery(sub *gorm.DB, key tenantParentKey, want TenantID) string {
 	if len(st.Joins) > 0 {
 		return "joins another table"
 	}
-	exprs, _ := topLevelConditions(st)
-	var rest []clause.Expression
-	for _, e := range exprs {
-		if x, ok := e.(clause.Expr); ok && isTenantPredicate(table, x.SQL) {
-			continue
-		}
-		rest = append(rest, e)
+	r := reacher{g: guarded(), own: []string{table}}
+	if reason := r.exprs(whereExprs(st)); reason != "" {
+		return "has " + reason
 	}
-	if r := exprsReachTenantTable(rest); r != "" {
-		return "has " + r
+	if reason := r.clauses(st); reason != "" {
+		return "has " + reason
 	}
 	return ""
 }

@@ -23,7 +23,10 @@ type guardTables struct {
 	children  map[string]tenantChildTable
 	ownedName *regexp.Regexp
 	anyName   *regexp.Regexp
+	// childName finds one child's name; qualified a column qualified by
+	// one guarded table (`users.id`), which names a column, not a read.
 	childName map[string]*regexp.Regexp
+	qualified map[string]*regexp.Regexp
 }
 
 var guardTablesNow atomic.Pointer[guardTables]
@@ -42,6 +45,17 @@ func guarded() *guardTables { return guardTablesNow.Load() }
 func (g *guardTables) guards(name string) bool {
 	_, child := g.children[name]
 	return g.owned[name] || child
+}
+
+// mentions reports whether sql names a guarded table other than in a
+// column qualified by one of own (`users.id` in a statement on users).
+func (g *guardTables) mentions(sql string, own []string) bool {
+	for _, t := range own {
+		if re := g.qualified[t]; re != nil {
+			sql = re.ReplaceAllString(sql, "$1")
+		}
+	}
+	return g.anyName.MatchString(sql)
 }
 
 // childrenNamedIn lists the child tables sql names, by name.
@@ -72,7 +86,8 @@ func tableNamePattern(names []string) *regexp.Regexp {
 // distinct columns, and every parent is a tenant-owned table: a child takes
 // its tenant from a row that stores one.
 func newGuardTables(owned []string, children []tenantChildTable) (*guardTables, error) {
-	g := &guardTables{owned: map[string]bool{}, children: map[string]tenantChildTable{}, childName: map[string]*regexp.Regexp{}}
+	g := &guardTables{owned: map[string]bool{}, children: map[string]tenantChildTable{},
+		childName: map[string]*regexp.Regexp{}, qualified: map[string]*regexp.Regexp{}}
 	for _, t := range owned {
 		g.owned[t] = true
 	}
@@ -112,5 +127,8 @@ func newGuardTables(owned []string, children []tenantChildTable) (*guardTables, 
 	}
 	g.ownedName = tableNamePattern(owned)
 	g.anyName = tableNamePattern(all)
+	for _, t := range all {
+		g.qualified[t] = regexp.MustCompile("(?i)(^|[^a-z0-9_])[`\"\\[]?" + regexp.QuoteMeta(t) + "[`\"\\]]?\\.[`\"\\[]?[a-z0-9_*]+[`\"\\]]?")
+	}
 	return g, nil
 }

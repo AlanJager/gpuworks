@@ -34,7 +34,10 @@ import (
 //     another tenant's row (upsertReason);
 //   - no raw SQL, join (by table or by association), subquery or table
 //     expression other than the bare table name (an alias, a list)
-//     reaches a tenant-owned table;
+//     reaches a tenant-owned table, in any part of the statement (its
+//     WHERE, selected columns, FROM clause, GROUP BY, HAVING or ORDER BY)
+//     and in a subquery however deeply nested; a column qualified by the
+//     statement's own table is not a read of it (reacher);
 //   - a statement on a tenant child table, which stores no tenant, names
 //     its parent rows and every one is the handle's tenant's
 //     (tenant_guard_child.go, ADR 0099 decision 2).
@@ -183,101 +186,6 @@ func statementTable(st *gorm.Statement) (table, reason string) {
 		return table, "a table expression with " + r
 	}
 	return table, ""
-}
-
-// reachesTenantTable names a join, a subquery or a WHERE expression that
-// reaches a tenant-owned table: none of them can be scoped by the outer
-// statement's predicate.
-func reachesTenantTable(st *gorm.Statement) string {
-	g := guarded()
-	for _, j := range st.Joins {
-		if isTenantTable(st.Table) || g.anyName.MatchString(j.Name) {
-			return "a join on " + st.Table + " reaching a tenant-owned table"
-		}
-		// Joins("User") names an association, not a table.
-		if st.Schema != nil {
-			if rel, ok := st.Schema.Relationships.Relations[j.Name]; ok && rel.FieldSchema != nil && g.guards(rel.FieldSchema.Table) {
-				return "a join of the association " + j.Name + " on " + rel.FieldSchema.Table
-			}
-		}
-		if r := varsReachTenantTable(j.Conds); r != "" {
-			return "a join with " + r
-		}
-	}
-	c, ok := st.Clauses["WHERE"]
-	if !ok {
-		return ""
-	}
-	w, ok := c.Expression.(clause.Where)
-	if !ok {
-		return ""
-	}
-	return exprsReachTenantTable(w.Exprs)
-}
-
-func exprsReachTenantTable(exprs []clause.Expression) string {
-	return exprsReach(exprs, guarded().anyName)
-}
-
-// exprsReach names an expression that names a table name matches, or a
-// subquery on a guarded table.
-func exprsReach(exprs []clause.Expression, name *regexp.Regexp) string {
-	for _, e := range exprs {
-		switch e := e.(type) {
-		case clause.Expr:
-			if name.MatchString(e.SQL) {
-				return "a WHERE expression naming a tenant-owned table: " + e.SQL
-			}
-			if r := varsReachTenantTable(e.Vars); r != "" {
-				return r
-			}
-		case clause.NamedExpr:
-			if name.MatchString(e.SQL) {
-				return "a WHERE expression naming a tenant-owned table: " + e.SQL
-			}
-			if r := varsReachTenantTable(e.Vars); r != "" {
-				return r
-			}
-		case clause.AndConditions:
-			if r := exprsReach(e.Exprs, name); r != "" {
-				return r
-			}
-		case clause.OrConditions:
-			if r := exprsReach(e.Exprs, name); r != "" {
-				return r
-			}
-		case clause.NotConditions:
-			if r := exprsReach(e.Exprs, name); r != "" {
-				return r
-			}
-		}
-	}
-	return ""
-}
-
-func varsReachTenantTable(vars []any) string {
-	for _, v := range vars {
-		sub, ok := v.(*gorm.DB)
-		if !ok || sub == nil || sub.Statement == nil {
-			continue
-		}
-		if table := subqueryTable(sub); guarded().guards(table) {
-			return "a subquery on " + table
-		}
-	}
-	return ""
-}
-
-// subqueryTable is the table a subquery reads, parsing its model when GORM
-// has not yet.
-func subqueryTable(sub *gorm.DB) string {
-	table := sub.Statement.Table
-	if table == "" && sub.Statement.Model != nil {
-		if err := sub.Statement.Parse(sub.Statement.Model); err == nil {
-			table = sub.Statement.Table
-		}
-	}
-	return table
 }
 
 // whereHasTenant reports whether the WHERE has, at its top level, the
