@@ -3,7 +3,6 @@ package hub
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -48,14 +47,10 @@ type lanePolicy struct {
 	// retired lane gets one lane.retire notice and one start line naming the
 	// reason; a closed one gets neither.
 	retire string
-	// stopped is the end of the session work: the lane closes, after at most
-	// one notice.
-	stopped bool
 }
 
 var (
 	closesLane = lanePolicy{}
-	stopsLane  = lanePolicy{stopped: true}
 	retires    = func(reason string) lanePolicy { return lanePolicy{retire: reason} }
 )
 
@@ -129,7 +124,9 @@ var sessionEndTable = func() []sessionEndCell {
 	row(endAgentGone, true, sessionEndWant{lane: retires(retireSessionClosed), earlierDrains: true, node: offline}, withRetiring...)
 	row(endLeaderChanged, true, sessionEndWant{lane: retires(retireLeaderChanged), earlierDrains: true}, withRetiring...)
 	row(endReplaced, true, sessionEndWant{lane: retires(retireSessionReplaced), earlierDrains: true, replaced: true, node: online}, withRetiring...)
-	row(endStopped, true, sessionEndWant{lane: stopsLane, node: offline}, withRetiring...)
+	// Stopping cancels the session work first, so the lane is closed rather
+	// than retired, even for an agent that declared retirement.
+	row(endStopped, true, sessionEndWant{lane: closesLane, node: offline}, withRetiring...)
 
 	// Not declared: the lane closes with the session, whatever ends it.
 	row(endAgentGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
@@ -137,7 +134,7 @@ var sessionEndTable = func() []sessionEndCell {
 	row(endKick, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endLeaderChanged, false, sessionEndWant{lane: closesLane}, all...)
 	row(endReplaced, false, sessionEndWant{lane: closesLane, replaced: true, node: online}, all...)
-	row(endStopped, false, sessionEndWant{lane: stopsLane, node: offline}, all...)
+	row(endStopped, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	return cells
 }()
 
@@ -184,11 +181,17 @@ func TestSessionEndTableNamesItsCells(t *testing.T) {
 	}
 }
 
-// failingCtrlWrites is a ctrl stream whose writes fail, as on a stream the
-// peer closed; reads and Close reach the real stream.
+// failingCtrlWrites is a ctrl stream whose writes fail as they do once the
+// relay in front of the agent tears down its end of the connection
+// (GWKS-655): go-yamux resets every stream of the closed session with
+// ErrStreamReset wrapping the connection's error (session.go, Session.close). A
+// peer's FIN alone does not fail a write. Reads and Close reach the real
+// stream.
 type failingCtrlWrites struct{ io.ReadWriteCloser }
 
-func (failingCtrlWrites) Write([]byte) (int, error) { return 0, errors.New("ctrl stream closed") }
+func (failingCtrlWrites) Write([]byte) (int, error) {
+	return 0, fmt.Errorf("%w: connection closed: %w", yamux.ErrStreamReset, io.EOF)
+}
 
 type sessionEndFixture struct {
 	h     *Hub
@@ -298,10 +301,6 @@ func (f *sessionEndFixture) check(t *testing.T, old *Session, want sessionEndWan
 		time.Sleep(5 * time.Duration(laneRetirePoll.Load()))
 		notices, lines := f.agent.notices.Load(), retiring()[f.retiringSeen:]
 		switch {
-		case want.lane.stopped:
-			if notices > 1 || len(lines) > 1 {
-				t.Fatalf("the stopped session's lane got %d notices and %d retirement lines, want at most one", notices, len(lines))
-			}
 		case want.lane.retire != "":
 			if notices != 1 || len(lines) != 1 || !strings.Contains(lines[0], "reason="+want.lane.retire) {
 				t.Fatalf("the lane was not retired once for %s: %d notices, lines %q", want.lane.retire, notices, lines)
