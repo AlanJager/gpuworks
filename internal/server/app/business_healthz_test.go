@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -157,5 +158,55 @@ func TestPublicHealthzThroughTheMemberGate(t *testing.T) {
 	})
 	if counts := refusals.snapshot(); len(counts) != 0 {
 		t.Fatalf("liveness probes were counted as refusals: %v", counts)
+	}
+}
+
+// A probe the gate admits whose proof runs out before the business service
+// takes it is refused by the generation's own recheck, with the same closed
+// answer and no refusal counted. The clock is sampled once by the gate's
+// entry check and once by the recheck; it runs out between the two.
+func TestPublicHealthzRefusedAfterAdmissionAnswersAsClosed(t *testing.T) {
+	base := time.Now().UTC()
+	var samples, expireAfter atomic.Int32
+	expireAfter.Store(-1)
+	clock := func() time.Time {
+		n := samples.Add(1)
+		if after := expireAfter.Load(); after >= 0 && n > after {
+			return base.Add(materialEligibilityWindow)
+		}
+		return base
+	}
+	eligibility := newMaterialEligibility(clock, func(context.Context) (bool, error) { return true, nil }, time.Hour)
+	if ready, err := eligibility.Reprove(t.Context()); err != nil || !ready {
+		t.Fatalf("material proof: ready=%t err=%v", ready, err)
+	}
+	refusals, _ := newTestRefusals(time.Nanosecond)
+	gate := newBusinessHandlerGate()
+	gate.refusals = refusals
+	gate.requireMaterialEligibility()
+	gate.setMaterialEligibility(eligibility)
+	var served atomic.Int32
+	gate.setBusinessHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		served.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","nodes":1,"sessions":1}` + "\n"))
+	}))
+
+	before := samples.Load()
+	expireAfter.Store(before + 1)
+	rec := httptest.NewRecorder()
+	gate.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	closedBody := `{"status":"ok","version":"` + version.Version + `","edition":"` + version.Edition + `"}` + "\n"
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" || rec.Body.String() != closedBody {
+		t.Fatalf("refused after admission: %d %q %q, want 200 application/json %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String(), closedBody)
+	}
+	if got := samples.Load() - before; got != 2 || served.Load() != 0 {
+		t.Fatalf("clock sampled %d times and business served %d, want the entry admission and the recheck's refusal (2, 0)", got, served.Load())
+	}
+	if got := rec.Header().Get(businessRefusalHeader); got != "" {
+		t.Fatalf("liveness carried refusal %q", got)
+	}
+	if counts := refusals.snapshot(); len(counts) != 0 {
+		t.Fatalf("the probe was counted as a refusal: %v", counts)
 	}
 }

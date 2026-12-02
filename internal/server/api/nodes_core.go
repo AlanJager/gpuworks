@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +21,21 @@ import (
 	"gpuworks.ai/gpuworks/internal/version"
 )
 
+// healthCountWait bounds the node count /healthz reads. The probe reports a
+// live process; a database that stalls must not keep it, or a drain that
+// waits on it, from finishing.
+var healthCountWait = time.Second
+
 func (a *apiHandlers) health(w http.ResponseWriter, r *http.Request) {
-	nodes, _ := a.d.Store.CountNodes()
+	ctx, cancel := context.WithTimeout(r.Context(), healthCountWait)
+	defer cancel()
+	nodes, err := a.d.Store.CountNodesContext(ctx)
+	if err != nil {
+		// No count is better than a false one: the answer is liveness alone,
+		// as a control-plane member whose business is closed gives it.
+		WriteLiveness(w)
+		return
+	}
 	sessions := 0
 	if a.d.SessionCount != nil {
 		sessions = a.d.SessionCount()
