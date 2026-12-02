@@ -1620,6 +1620,24 @@
       }
     },
     {
+      "term_en": "Audit Event",
+      "translations": {
+        "zh": "审计事件"
+      }
+    },
+    {
+      "term_en": "Actor",
+      "translations": {
+        "zh": "操作者"
+      }
+    },
+    {
+      "term_en": "On Behalf Of",
+      "translations": {
+        "zh": "代为发起方"
+      }
+    },
+    {
       "term_en": "Sign-in Ticket",
       "translations": {
         "zh": "登录票据"
