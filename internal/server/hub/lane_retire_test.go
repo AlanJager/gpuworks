@@ -92,6 +92,22 @@ func (a *laneAgent) openTelemetry(t *testing.T) *yamux.Stream {
 	return stream
 }
 
+// refusedTelemetry opens a telemetry stream from the agent's end and reports
+// whether the server reset it: the reset may land before the header write
+// finishes (the write fails) or after it (the next read fails).
+func (a *laneAgent) refusedTelemetry(t *testing.T) bool {
+	t.Helper()
+	stream, err := a.lane.OpenStream(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr, _ := json.Marshal(proto.StreamHeader{Kind: proto.StreamTelemetry, Ref: proto.TMetrics})
+	if _, err := stream.Write(append(hdr, '\n')); err != nil {
+		return true
+	}
+	return readFails(stream)
+}
+
 // retireFixture is a session with one data lane, the agent serving its end,
 // a tunnel, a log tail and a telemetry stream open on it.
 type retireFixture struct {
@@ -204,7 +220,7 @@ func (f *retireFixture) expectRetired(t *testing.T, reason string) {
 	if !readFails(f.tel) {
 		t.Fatal("the telemetry stream on the retired lane was not reset")
 	}
-	if !readFails(f.agent.openTelemetry(t)) {
+	if !f.agent.refusedTelemetry(t) {
 		t.Fatal("a stream the agent opened on the retired lane was not reset")
 	}
 	f.sess.dataMu.Lock()
@@ -368,5 +384,59 @@ func TestRetiredLaneRefusesANonTunnelStreamOpenedDuringTheRetirement(t *testing.
 	}
 	if _, err := f.sess.newLaneStream(tconn, f.lane, proto.StreamTunnel); err != nil {
 		t.Fatalf("a tunnel racing the retirement was refused: %v", err)
+	}
+}
+
+// A session that did not declare the capability keeps today's behaviour for
+// a lane that is no longer its data lane (between a replacement taking the
+// pointer and closing the old lane): a stream opened on it is handed out and
+// fails with the lane, rather than being refused as unavailable, and a stream
+// the agent opens on it is not reset at accept. A session that declared it
+// refuses both.
+func TestALaneOffTheSessionIsRefusedOnlyForTheCapability(t *testing.T) {
+	for _, retires := range []bool{false, true} {
+		f := &retireFixture{h: newTestHub(t), log: &retireLog{}}
+		uuid, _ := newTestNode(t, f.h.store)
+		sess := f.newSession(t, uuid, "sess-a", retires)
+		lane, _ := f.attachLane(t, sess)
+		sess.dataMu.Lock()
+		sess.data = nil // off routing, not yet closed
+		sess.dataMu.Unlock()
+		conn, _, err := writeStreamHeader(context.Background(), lane, proto.StreamHeader{Kind: proto.StreamLogtail})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = sess.newLaneStream(conn, lane, proto.StreamLogtail)
+		if refused := err != nil; refused != retires {
+			t.Fatalf("declared=%v: stream on a lane off the session refused=%v (%v)", retires, refused, err)
+		}
+		if got := sess.laneRetired(lane); got != retires {
+			t.Fatalf("declared=%v: laneRetired = %v", retires, got)
+		}
+	}
+}
+
+// StopSessions closes a retired lane from the drain itself, whether or not
+// the lane's connection is bound to the session work elsewhere (here it is
+// a bare pipe, not a ServeWS WebSocket).
+func TestStopSessionsClosesARetiredLaneWithAnOpenTunnel(t *testing.T) {
+	f := newRetireFixture(t, true)
+	f.h.mu.Lock()
+	f.h.sessions[f.sess.NodeUUID] = f.sess
+	f.h.mu.Unlock()
+	f.h.DropSessions()
+	waitFor(t, 5*time.Second, func() bool { return f.agent.notices.Load() == 1 }, "the lane.retire notice")
+	if f.lane.IsClosed() {
+		t.Fatal("the retired lane closed under its open tunnel before StopSessions")
+	}
+	stopped := make(chan struct{})
+	go func() { f.h.StopSessions(); close(stopped) }()
+	if !waitClosed(f.lane) {
+		t.Fatal("StopSessions left the retired lane open")
+	}
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("StopSessions did not return after closing the retired lane")
 	}
 }
