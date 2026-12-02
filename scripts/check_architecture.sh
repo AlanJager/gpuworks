@@ -588,6 +588,15 @@ measure() {
     # given as a feature declaration's Key in a file importing featuregate.
     feature_key_literal_hits | grep -c . || true
     ;;
+  pushstate_kind_refs_outside_descriptors)
+    # A pushed table kind is described once, in its descriptor file
+    # (internal/server/pushstate/kind_*.go, ADR 0084 decision 5); the rest
+    # of the package reads kinds through the descriptors and names none.
+    # Counts every reference to an extapi.Kind* constant there, whatever
+    # the construct (a switch case, a map key, an argument).
+    grep -rnoE 'extapi\.Kind[A-Z][A-Za-z0-9]*' internal/server/pushstate --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -vE '^internal/server/pushstate/kind_[a-z0-9_]+\.go:' | grep -c . || true
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares
