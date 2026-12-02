@@ -122,9 +122,13 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if dep.VRAMLimitBytes > 0 {
 		req.VRAMLimitGiB = float64(dep.VRAMLimitBytes) / (1 << 30)
 	}
-	if req.QuickParams, err = storedObject(dep.QuickParams); err != nil {
+	stored, err := storedObject(dep.QuickParams)
+	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
+	// As a request states it: what the server keeps for a field of its own
+	// (an alias-less engine name) is not sent back, and the edit keeps it.
+	req.QuickParams = deploy.RequestQuickParams(stored)
 	if req.QuickParams == nil {
 		req.QuickParams = map[string]any{}
 	}

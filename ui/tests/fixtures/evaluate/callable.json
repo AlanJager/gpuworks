@@ -368,16 +368,12 @@
     }
   ],
   "form_values": {
-    "extra_args": "",
-    "served_model_name": ""
+    "extra_args": ""
   },
   "defaults": {
     "model_mount": "/model",
     "master_port": 29500,
     "engine": "vllm"
-  },
-  "effective_params": {
-    "served_model_name": ""
   },
   "template_residual_args": [
     "--model",

@@ -9,7 +9,7 @@ This guide explains how to put an entire deployment, selected replicas, or a PD 
 - The deployment uses vLLM and has **Sleep Capable** enabled at creation. Single-node and regular multi-node replicas are supported; SGLang is not.
 - A PD deployment can sleep when KV transfer uses Ethernet. If KV transfer uses host RDMA networking, sleep capability cannot be enabled (`PD_SLEEP_RDMA_UNSUPPORTED`). This restriction does not apply to regular multi-node deployments using RDMA for collective communication.
 - L1 requires enough host memory to hold the offloaded weights. If the available host memory minus headroom cannot hold them, the platform refuses L1 (409 `SLEEP_HOST_MEMORY_INSUFFICIENT`); choose L2 instead and ensure that the original model directory remains readable when waking.
-- On Hygon nodes, starting a sleep-capable vLLM deployment needs host memory to back the GPU memory pool. If the latest memory sample shows insufficient space, deployment evaluation explains why and creation returns 409 `SLEEP_HOST_BACKING_INSUFFICIENT`. Lower GPU memory utilization or the slice quota, or disable sleep capability.
+- On Hygon nodes, starting a sleep-capable vLLM deployment needs host memory to back the GPU memory pool. If the latest memory sample shows insufficient space, deployment evaluation explains why, and creation and a sleep-capable edit return 409 `SLEEP_HOST_BACKING_INSUFFICIENT`. An edit of a deployment that is already sleep-capable, stays on its node and does not grow its share is not checked again; moving it to another node or raising GPU memory utilization or the slice quota is checked. Lower GPU memory utilization or the slice quota, or disable sleep capability.
 - For the complete procedure for deploying multiple models on the same GPU, see [Run Two Models on One GPU](../tutorials/one-gpu-two-models.md). For boundaries such as custom images, see [Limitations](#限制).
 
 ## Two Levels
@@ -179,7 +179,7 @@ When one instance fails to sleep, only its own desired state and any still-activ
   Reassess this requirement if the deployment architecture changes.
 - Stopping an instance differs from sleep: stop actually stops and removes the running container. Click **Start** in deployment details (`POST /api/v1/deployments/{id}/start`) to recover.
 
-<!-- translation-source-sha256: f1177a474558410adc28371f87acc53605bed45b34251329525f30dede739674 # Sleep and Wake Operations -->
+<!-- translation-source-sha256: e8eda787e61ce3a43cc43fc6791832d4761d203283de1244a2276ead49d93c4d # Sleep and Wake Operations -->
 <!-- translation-source-sha256: aee82febe4ad2bb01f40b34913247a7259ce9e47b7c8713a61fbe612d04287a6 ## Two Levels -->
 <!-- translation-source-sha256: 57d4b8d83c57417d18ea01e14b781a6bf53fdd6c6d3a468d9117805d2d91389b ## What Happens to In-Flight Requests During Sleep -->
 <!-- translation-source-sha256: 511172006e1d718c4b0d3f3fc2ecc3ca4a89a385af612e4795a5042b9a8f6cf4 ## Put an Entire Deployment to Sleep -->

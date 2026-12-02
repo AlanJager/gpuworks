@@ -118,6 +118,7 @@ func (c *createState) resolveModel() error {
 	}
 	c.selection.ExtraArgs = c.launch.TemplateResidual
 	c.quick, c.userExtraArgs = c.launch.Quick, deploy.FormatArgsText(c.launch.UserResidual)
+	namedAfterModelMount(c.req, &c.quick)
 	c.served = c.req.ServedName
 	if c.served == "" {
 		c.served = c.model.Name
