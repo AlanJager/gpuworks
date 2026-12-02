@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -125,5 +126,146 @@ func TestDataLaneEndsWhenItsCtrlConnectionEndsBeforeTheLeaderChangeDrop(t *testi
 				t.Fatalf("an agent without the capability got %d lane.retire notices", n)
 			}
 		})
+	}
+}
+
+// TestHubSessionCleanupEndsTheDataLane covers a ctrl teardown that never runs
+// the session's read loop: the hub's own cleanup of an accepted session (a
+// server_dial whose caller gave up, for one). Whoever ends the ctrl
+// connection, the lane must not outlive the session.
+func TestHubSessionCleanupEndsTheDataLane(t *testing.T) {
+	h := newTestHub(t)
+	t.Cleanup(h.StopSessions)
+	_, token := newTestNode(t, h.store)
+	serverEnd, agentEnd := net.Pipe()
+	t.Cleanup(func() { _ = serverEnd.Close(); _ = agentEnd.Close() })
+	go func() {
+		agent, err := yamux.Client(agentEnd, laneYamuxConfig(proto.LaneCtrl, io.Discard), nil)
+		if err != nil {
+			return
+		}
+		ctrl, err := agent.OpenStream(context.Background())
+		if err != nil {
+			return
+		}
+		hdr, _ := json.Marshal(proto.StreamHeader{Kind: proto.StreamCtrl})
+		_, _ = ctrl.Write(append(hdr, '\n'))
+		hello, _ := json.Marshal(proto.Envelope{T: proto.THello, D: mustJSON(t, proto.Hello{ProtoMin: 1, ProtoMax: 1, NodeToken: token})})
+		_, _ = ctrl.Write(append(hello, '\n'))
+		_, _ = io.Copy(io.Discard, ctrl)
+	}()
+	sess, cleanup, err := h.acceptYamuxServer(serverEnd, proto.LaneCtrl, "192.0.2.10:40000")
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	lane, _ := yamuxPairData(t)
+	sess.attachData(lane)
+
+	cleanup()
+
+	if !waitClosed(lane) {
+		t.Fatal("the data lane is still open after the hub cleaned up its ctrl session")
+	}
+}
+
+// TestCloseClosesTheLaneOfARetiringSessionOnce pins the order inside Close: it
+// takes the lane off before it marks the session closed. Marked closed first,
+// the lane's watcher would see a session that ended with its lane still on it
+// and retire the lane (session_closed) while Close closes it: two ends for one
+// lane, and a retirement where Close means close. The test holds the lane
+// lock while Close runs, so the old order shows as the session marked closed
+// before Close could take the lane off.
+func TestCloseClosesTheLaneOfARetiringSessionOnce(t *testing.T) {
+	shortRetirePoll(t)
+	f := &retireFixture{h: newTestHub(t), log: &retireLog{}}
+	f.h.log = slog.New(slog.NewTextHandler(f.log, nil))
+	uuid, _ := newTestNode(t, f.h.store)
+	sess := f.newSession(t, uuid, "sess-a", true)
+	lane, agent := f.attachLane(t, sess)
+
+	sess.dataMu.Lock()
+	closed := make(chan struct{})
+	go func() {
+		sess.Close()
+		close(closed)
+	}()
+	select {
+	case <-sess.closed:
+		sess.dataMu.Unlock()
+		t.Fatal("Close marked the session closed before it took the data lane off")
+	case <-time.After(200 * time.Millisecond):
+	}
+	sess.dataMu.Unlock()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return")
+	}
+
+	if !waitClosed(lane) {
+		t.Fatal("Close left the data lane open")
+	}
+	time.Sleep(5 * time.Duration(laneRetirePoll.Load()))
+	if n := agent.notices.Load(); n != 0 {
+		t.Fatalf("Close retired the lane as well: %d lane.retire notices", n)
+	}
+	if lines := f.log.lines("data lane retiring"); len(lines) != 0 {
+		t.Fatalf("Close retired the lane as well: %q", lines)
+	}
+}
+
+// TestReplayedSessionTakesANewLaneAfterTheOldOneEnded follows GWKS-645 to its
+// recovery inside one hub: the relay's ctrl connection ends, the old lane is
+// retired, the relay replays the agent's hello under the same session id, and
+// the lane the agent dials again with that id attaches to the replayed session.
+func TestReplayedSessionTakesANewLaneAfterTheOldOneEnded(t *testing.T) {
+	shortRetirePoll(t)
+	h := newTestHub(t)
+	uuid, token := newTestNode(t, h.store)
+	const relayed = "relayed-session-id"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("lane") == proto.LaneCtrl {
+			r = r.WithContext(WithRelayedSessionID(r.Context(), relayed))
+		}
+		h.ServeWS(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(h.StopSessions)
+	caps := []string{proto.CapDataLaneRetire}
+
+	ctrl, reg, synced := dialCtrlLaneWithCaps(t, srv, token, caps)
+	if reg.SessionID != relayed {
+		t.Fatalf("session id = %q, want the relayed %q", reg.SessionID, relayed)
+	}
+	old := dialDataLane(t, srv, proto.DataHello{NodeToken: token, SessionID: relayed})
+	oldAgent := serveLaneAgent(old)
+	waitFor(t, 5*time.Second, func() bool { return h.DataLaneState(uuid) == "attached" }, "the first data lane to attach")
+	<-synced
+	first := h.session(uuid)
+
+	_ = ctrl.Close()
+	waitFor(t, 5*time.Second, func() bool { return oldAgent.notices.Load() == 1 }, "the old lane's lane.retire notice")
+
+	_, replay, _ := dialCtrlLaneWithCaps(t, srv, token, caps)
+	if replay.SessionID != relayed {
+		t.Fatalf("replayed session id = %q, want %q", replay.SessionID, relayed)
+	}
+	next := h.session(uuid)
+	if next == nil || next == first {
+		t.Fatal("the replayed session did not take the node")
+	}
+	if got := next.DataLaneState(); got != "none" {
+		t.Fatalf("the replayed session's lane = %q before the agent dials one, want none", got)
+	}
+	fresh := dialDataLane(t, srv, proto.DataHello{NodeToken: token, SessionID: relayed})
+	serveLaneAgent(fresh)
+	waitFor(t, 5*time.Second, func() bool { return next.DataLaneState() == "attached" }, "the new lane to attach to the replayed session")
+	select {
+	case <-old.CloseChan():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the old lane did not close once it carried no stream")
+	}
+	if fresh.IsClosed() {
+		t.Fatal("the new lane closed with the old one")
 	}
 }

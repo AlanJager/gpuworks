@@ -14,7 +14,7 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 
 ## 决策
 
-1. **退役代替关闭。** server 换下一条数据通道（下面三种情形）时，不再调用 `Close`，而是让它退役：
+1. **退役代替关闭。** server 换下一条数据通道（下面四种情形）时，不再调用 `Close`，而是让它退役：
    - 不再在上面开新流：退役通道从会话里摘掉，`dataLaneRoute` 看不到它。不发 yamux GoAway：go-yamux v5 收到正常 GoAway 时 `handleGoAway` 返回 `ErrRemoteGoAway`，`recv` 随即关闭整个会话（`session.go:691-695, 829-833`），会把要保住的流一起关掉。agent 在退役通道上新开的流（遥测流）由 server 直接 reset：`acceptDataStreams`（`hub/telemetry.go`）今天照常接收，需要加上「所在通道已退役」的判断。
    - 上面已经开着的 `tunnel` 流照常转发，直到它自己结束（引擎写完、客户端断开或任一端 reset）。PD 的 KV 引导（`pd_bootstrap.go`）也走 `tunnel`，同样保留。
    - 其余所有种类的流按白名单处理：只有 `tunnel` 保留，`tunnel` 以外的数据通道 kind 一律 reset，以后新增的 kind 也如此，除非修订本 ADR（现有的有：`logtail`、`model.*`、`image.*`、`file.large_read`、`peer.relay.*`、`storage.*`、`agent.upgrade`、`diagnostics.read` 以及遥测流）。它们本来允许中断，且日志跟随这类流没有自然结束点，留着会让通道永远退不完。
@@ -22,18 +22,19 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
    - 上面一个流都不剩时关闭 yamux。没有时限，与 2026-11-13 的决定一致；yamux 自己的 keepalive 照旧工作，对端真的不在了，通道会因 keepalive 失败而关闭，流随之结束。
    - 业务代际停止（`StopSessions`）与进程退出时，退役通道与当前通道一起关闭，不需要单独的集合：每条数据通道的 WebSocket 由 `ServeWS` 绑在会话工作的 ctx 上（`websocket.go`，`AfterFunc`），退役时 `serveDataLane` 继续停在这条通道的 `CloseChan` 上、留在会话工作里，业务代际停止取消 ctx 就会关掉它。
 
-   三种情形：
+   四种情形：
    - 成员不再领导数据库（`observeLeaderOnce` 里原来的 `DropSessions`；它在有会话时每 500 ms 运行一次，退役必须幂等）。会话照旧从本成员的 hub 表里移除、控制面那一端照旧关闭，只有数据通道改为退役。
    - 同一节点的控制通道重新登记，`hub.register` 替换旧会话，包括中继在成员间链路断开后以同一个会话 id 重新接到同一个 leader 的情形（`relay_replaced.go`）。
    - 同一会话重拨数据通道，`attachData` 替换旧通道。
+   - 控制通道自己先结束、数据通道还挂在会话上（2026-12-02 补充，原因 `session_closed`）：数据通道同样退役，没有声明能力的会话关闭它（`hub/lane_retire.go` 的 `endLaneOfEndedSession`）。
 
-   补充（2026-12-02）：控制通道自己先结束、数据通道还挂在会话上时，数据通道同样退役（原因 `session_closed`），没有声明能力的会话关闭它（`hub/lane_retire.go` 的 `endLaneOfEndedSession`）。leader 换了以后，中继每 250 ms 复查一次服务成员，可能先于旧 leader 自己每 500 ms 一次的观察，关掉它到旧 leader 的那一端；旧 leader 上的会话于是自行注销，随后的 `DropSessions` 找不到它。数据通道不经过中继，原先既不退役也不关闭：agent 没有收到任何通知，一直用着这条绑在已不存在的会话上的通道，不会重拨，新 leader 上的会话就一直没有数据通道，需要它的请求（如存储文件传输）持续 503。数据通道是控制会话的子资源（ADR 0024），不比会话活得长。
+   第四种情形的依据（2026-12-02 补充）：这一点放在会话自身：控制通道无论由谁结束（中继换成员、中继整体丢弃连接、读循环出错、hub 清理会话或握手失败），会话都标记为已关闭，数据通道随之结束，不依赖具体的调用方。leader 换了以后，中继每 250 ms 复查一次服务成员，可能先于旧 leader 自己每 500 ms 一次的观察，关掉它到旧 leader 的那一端；旧 leader 上的会话于是自行注销，随后的 `DropSessions` 找不到它。数据通道不经过中继，原先既不退役也不关闭：agent 没有收到任何通知，一直用着这条绑在已不存在的会话上的通道，不会重拨，新 leader 上的会话就一直没有数据通道，需要它的请求（如存储文件传输）持续 503。数据通道是控制会话的子资源（ADR 0024），不比会话活得长。
 
 2. **只对声明了能力的 agent 这样做。** agent 在 `Hello.Caps` 里声明 `datalane.retire`（新增常量 `proto.CapDataLaneRetire`），表示它会配合决策 3。agent 在启用了数据通道（`--data-lane` 开着、且不是 `server_dial` 接入）时声明。`server_dial` 节点的数据通道由 server 拨出（`hub.runServerDialDataLane`），重连由 server 发起，不经过中继与成员转发，本 ADR 的通知与重拨对它不适用，留在今天的行为；Hello 在数据通道建立之前发出，所以这个能力只表示「会用数据通道并会处理退役」，不保证通道连得上。没有声明的会话（旧 agent、`--data-lane=false`、`server_dial`）保持今天的 `Close`。
 
    server 不需要再向 agent 宣告能力：中继只把第一个成员的 hello 交给 agent（`agent_relay.go:attachOnce`），后来的成员说什么 agent 都看不到；退役通知只在 agent 声明了能力时才发，agent 收到就说明对端支持。
 
-3. **每次退役都由被退役的通道自己通知 agent。** server 退役一条通道之前，先在这条通道上开一个新种类的流 `lane.retire`（`proto.LaneFor` 映射到数据通道，server 开、agent 收，没有负载）。三种情形一律如此：中继以同一个会话 id 重新登记时，agent 看不到任何断开，只有这个通知能让它知道要重拨。agent 收到后：
+3. **每次退役都由被退役的通道自己通知 agent。** server 退役一条通道之前，先在这条通道上开一个新种类的流 `lane.retire`（`proto.LaneFor` 映射到数据通道，server 开、agent 收，没有负载）。四种情形一律如此：中继以同一个会话 id 重新登记时，agent 看不到任何断开，只有这个通知能让它知道要重拨。agent 收到后：
    - 退役的是**通知到达的那条通道**。它若是 agent 当前的数据通道，agent 把它移入「退役中」，关闭它上面的遥测流（日志批次在 agent 侧有界缓冲，遥测流重新绑定时与之后每 2 秒重发，没有回执，ADR 0064），并用当前会话 id 重拨一条新的数据通道（`DataHello` 不变），首次重拨前等 0–250 ms 的随机时间（与控制通道快速重连的 `fastReconnectJitter` 同一量级）；它若已不是当前通道（agent 自己先重连了），只把它移入「退役中」。
    - 退役中的通道继续接受 server 开来的流（避免已经在途的开流请求悬空；server 不会再主动开新流），继续处理已开的 `tunnel` 流，一个流都不剩时由 agent 关闭。`handleTunnel` 不依赖连接的 ctx，流只随它的 yamux 会话结束。
    - 新通道经负载均衡入口到达某个成员，由它转发给它眼中的 leader。中继在新 leader 上用同一个会话 id 重放了 hello，新通道按 id 接上；新 leader 还没登记这个会话时，ADR 0024 补充的 3 秒 hello 等待覆盖这段先后。转发成员对 leader 的看法过时时，新通道可能被拒：旧 leader 以 `not_the_leader`、或转发成员以 `no_known_leader` 回 503（原因只在 `X-Gpuworks-Refusal` 头里，`business_refusal.go`），或者新 leader 的 3 秒 hello 等待以 `stale_session` 结束。对因通知而退役后发起的重拨，agent 遇到 503 或 `stale_session` 不按通常的退避等待，每次隔 200 ms 加 0–200 ms 的随机抖动再试，持续约 3 秒（与成员对 leader 看法的 3 秒新鲜度窗口相当），之后回到通常的退避。慢盘上 leader 观察本身会变慢，3 秒后仍可能被拒，这时退回通常的退避，数据面请求在这段时间按 `none` 态走控制通道（见取舍）。agent 不必区分 503 的具体原因。抖动的理由：一次 leader 切换会让全部声明能力的 agent 几乎同时收到通知，每次重拨到达 leader 都要按令牌读一次库（`hub/node_auth.go` → `store.NodeByTokenHash`），新 leader 还没登记会话时还要占一个最长 3 秒的 hello 等待，而这正是 leader 刚换、存储可能还在卡顿的时候；不加抖动，整个 fleet 会同步重拨。今天数据通道干净结束后立即重拨、不加抖动（`datalane.go` 中 `dataLaneBackoff(0)` 为 0），所以这一条比现状更平缓。
@@ -75,12 +76,12 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 
 - **不设时限。** 一个永远不结束的 `tunnel` 流（例如实例自带的 WebSocket 页面）会让一条退役通道一直留到流结束、agent 重启或被决策 4 的上限挤掉。这是 2026-11-13「不设排空时限」的直接后果；决策 6 的日志让它可见。
 - **只修数据通道。** 也可以让中继在换 leader 时保留旧端直到旧端没有流（中继按 yamux 流拼接），但中继上只有控制通道的流，推理流不在那里，单靠它没有用。
-- **由被退役方通知，而不是新 leader 通知。** 新 leader 也能在控制通道上让 agent 重拨数据通道，但它不知道旧通道上还剩什么，中继以同一会话 id 重连同一 leader 时也没有「新 leader」；由退役的那条通道自己通知，三种情形用同一个机制，消息也不经过中继。
+- **由被退役方通知，而不是新 leader 通知。** 新 leader 也能在控制通道上让 agent 重拨数据通道，但它不知道旧通道上还剩什么，中继以同一会话 id 重连同一 leader 时也没有「新 leader」；由退役的那条通道自己通知，四种情形用同一个机制，消息也不经过中继。
 - **新 leader 接上数据通道之前的请求。** 新 leader 上重放出来的会话还没有接上过数据通道，按 ADR 0024 属于 `none` 态，这段时间（一次重拨，加上可能的 3 秒 hello 等待与决策 3 的快速重试，最长约数秒）的数据面请求经控制通道和中继转发，与今天相同。不把这类会话预先标为双通道：Hello 无法知道数据通道将来连不连得上，预先标记会让数据通道总被拒绝的 agent 的每个请求都等 5 秒后 503，违背 ADR 0024 2026-11-27 补充接受的代价。
 
 ## 验证
 
-- hub 单元测试（真实 go-yamux，不用假会话）：三种情形下，声明能力的会话的旧通道不再接受新流、已开的 `tunnel` 流读写完成、其他种类的流被 reset、最后一个流结束后 yamux 关闭；未声明能力的会话行为与今天相同（现有 `TestSession_CloseClosesData`、`TestSession_AttachDetachReplace`、`TestMemberThatDoesNotLeadClosesItsAgentSessions` 改为分两种会话断言）。
+- hub 单元测试（真实 go-yamux，不用假会话）：四种情形下，声明能力的会话的旧通道不再接受新流、已开的 `tunnel` 流读写完成、其他种类的流被 reset、最后一个流结束后 yamux 关闭；未声明能力的会话行为与今天相同（现有 `TestSession_CloseClosesData`、`TestSession_AttachDetachReplace`、`TestMemberThatDoesNotLeadClosesItsAgentSessions` 改为分两种会话断言）。
 - agent 单元测试：收到 `lane.retire` 后重拨、退役通道上的流继续、遥测流关闭并在新通道上重开、退役通道在零流时关闭；控制通道重连时旧数据通道退役而非关闭（现有 `datalane_test.go`「data lane outlived Run」相应改写）。
 - 经真实组件链的测试：真实 `AgentRelay` + `memberForward`（`linux && dqlite`）+ 真实 hub 与真实 agent 连接；一个慢流开着时让 leader 换到另一个成员，流完整结束，新请求走新通道；同一会话 id 重新登记到同一 leader 时 agent 重拨数据通道。
 - 退役上限：连续 5 次退役时最早一条关闭并记 Warn。

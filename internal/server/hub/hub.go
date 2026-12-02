@@ -457,11 +457,15 @@ func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, remo
 		// go-yamux does not flush queued frames on Close; give the agent a
 		// chance to read the reject/smoke reply written during handshake.
 		sess.flushCtrlBeforeClose()
+		sess.markClosed() // a lane already attached ends with it (watchData)
 		h.deregister(sess)
 		_ = ysess.Close()
 		return nil, nil, err
 	}
+	// Every ctrl teardown passes here or through the read loop; both mark
+	// the session closed, which ends its data lane (watchData).
 	cleanup := func() {
+		sess.markClosed()
 		h.deregister(sess)
 		_ = ysess.Close()
 		_ = netConn.Close()
