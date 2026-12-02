@@ -151,7 +151,7 @@ func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
 	c := &Controller{
 		store: st, networks: network.New(st, network.StoreCatalog{Store: st}), hub: hub, log: log, q: newWorkq(300 * time.Millisecond), cacheQ: newWorkq(300 * time.Millisecond),
 		retryBackoff: 15 * time.Second, offlineGrace: 2 * time.Minute,
-		maxAttempts: 3,
+		maxAttempts: planning.UnitAttempts,
 		now:         time.Now, observation: newObservationRefresh(), evictions: prepobs.NewPhases[store.FileRef](),
 		waits: placewait.New(), imageRefsNotify: make(chan struct{}, 1), orders: &lifecycle.Orders{},
 	}

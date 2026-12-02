@@ -44,16 +44,17 @@ func (r *replicaRecovery) rankNode(rank int) (string, bool) {
 }
 
 // recoveryOf is the recovery the slot's launch makes, nil when it makes none:
-// the newest failure of the slot's key that no launch replaced yet and no
-// other slot of the key recovers this pass, or a unit moved back to a node
-// that returned (nodeFailover.returnedTo).
+// the newest failure of the slot's key it may still recover
+// (planning.Recoverable: no launch replaced it yet, and the key's retry
+// budget is not spent) that no other slot of the key recovers this pass, or
+// a unit moved back to a node that returned (nodeFailover.returnedTo).
 func (c *Controller) recoveryOf(deployment *unitDeployment, slot planning.UnitSlot, attempts []store.Instance) *replicaRecovery {
 	if deployment.recoveries == nil {
 		deployment.recoveries = map[string][]store.Instance{}
 	}
 	left, read := deployment.recoveries[slot.Key]
 	if !read && len(attempts) > 0 {
-		left = planning.Unrecovered(slot.Key, attempts, deployment.insts)
+		left = planning.Recoverable(slot.Key, attempts, deployment.insts, c.maxAttempts)
 	}
 	if len(left) > 0 {
 		deployment.recoveries[slot.Key] = left[1:]
