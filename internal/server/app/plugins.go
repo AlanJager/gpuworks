@@ -122,7 +122,7 @@ func (m *pluginsModule) Init(ctx context.Context, h *Host) error {
 	}
 	h.AddBannerSource(hooks.Banners())
 	h.AddBannerSource(&healthBanners{list: b.HealthBanners})
-	h.reg.state = b.State()
+	h.reg.state.Store(b.State())
 	m.bridge = b
 	return nil
 }

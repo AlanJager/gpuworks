@@ -130,7 +130,7 @@ func (h *Host) WithdrawState(ctx context.Context, kind string) error {
 }
 
 func (h *Host) pusher() (*modulePusher, *pushstate.State, error) {
-	state := h.reg.state
+	state := h.reg.state.Load()
 	if state == nil {
 		return nil, nil, ErrStateNotOpen
 	}
