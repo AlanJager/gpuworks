@@ -930,7 +930,7 @@ ADR 0094。迁移 257 建立、永不删除的那个[[租户]]（id 1，slug `de
 _Avoid_: 根租户、系统租户（[[平台数据]]不属于任何租户，也不属于默认租户）
 
 **租户数据 — Tenant-Owned Data**:
-ADR 0094（今天带 `tenant_id` 的是 `users` 与 `user_identities`）。属于某一个[[租户]]的核心表行，例如账号与外部身份；归属存在该行的 `tenant_id` 列上。新的核心表在实体文档注释里写 `// Ownership: tenant.`。
+ADR 0094（今天带 `tenant_id` 的是 `users` 与 `user_identities`）。属于某一个[[租户]]的核心表行，例如账号与外部身份；归属存在该行的 `tenant_id` 列上，[[租户子表]]的行不存这一列、取父行的租户（ADR 0099，尚未实施）。新的核心表在实体文档注释里写 `// Ownership: tenant.`。
 _Avoid_: 租户表（会和 `tenants` 表混淆）
 
 **平台数据 — Platform-Owned Data**:
@@ -944,6 +944,10 @@ _Avoid_: 平台句柄（与[[平台数据]]混淆：跨租户句柄读的是租�
 **停用账号 — Disabled Account**:
 ADR 0085。`users.disabled_at` 不为空的账号：全部管理会话立即删除，登录、平台令牌与推理 API key 一律以 `USER_DISABLED` 拒绝；数据与 key 保留，重新启用后照常可用，已提交的批处理照常完成。只由管理员或身份连接器的明确停用产生，连接器掉线不会停用任何人；最后一个启用的本地管理员（`users.local_admin` 为真的管理员）不能停用（`LAST_LOCAL_ADMIN`）。
 _Avoid_: 停用用户（同一概念，统一叫停用账号）、删除账号、锁定账号（锁定指登录限流）
+
+**租户子表 — Tenant Child Table**:
+ADR 0099（尚未实施）。不存 `tenant_id`、租户取父行的[[租户数据]]表（如 `instance_events` 取部署的租户，部署删掉后取 `DeletedDeployment` 的）；只能经先在租户内读出父行、或带着句柄读出的父行 id 的句柄方法读写，两层检查按子表到父表的映射核对。实体注释写 `// Ownership: tenant, from <父类型>.`。
+_Avoid_: 派生租户表、弱实体、从表
 
 **登录票据 — Sign-in Ticket**:
 ADR 0085。[[身份连接器]]在身份源校验过一个人之后，经 `Accounts().SignIn` 从核心换到的一次性凭证：60 秒内有效、只能兑换一次、库里只存哈希（`sign_in_tickets`），绑定在发起登录的那个浏览器的[[浏览器绑定]]上。浏览器拿它到 `/api/v1/auth/complete`，核心兑换后建立会话。
