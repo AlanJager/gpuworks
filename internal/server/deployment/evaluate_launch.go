@@ -114,7 +114,9 @@ func (r *evaluateState) materializeLaunch() bool {
 	r.resp.TemplateResidualArgs = r.launch.TemplateResidual
 	// The form values are already answered, so the deployer sees the share
 	// the refusal is about and can lower it. An edit preview is asked as the
-	// edit is: only when it turns sleep on (CheckEditSleepHostBacking).
+	// edit is (CheckEditSleepHostBacking): a deployment that already sleeps
+	// is not asked again while it stays on its nodes at a share that does
+	// not grow.
 	if r.errs.add("sleepable", r.s.CheckEditSleepHostBacking(r.eng.Name(), r.req, r.quick, r.base.stored(), r.profileNode)) {
 		r.writeFieldErrors()
 		return false
