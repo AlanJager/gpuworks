@@ -27,20 +27,47 @@ import (
 var healthCountWait = time.Second
 
 func (a *apiHandlers) health(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), healthCountWait)
-	defer cancel()
-	nodes, err := a.d.Store.CountNodesContext(ctx)
-	if err != nil {
+	nodes, sessions, counted := a.healthCounts(r)
+	if !counted {
 		// No count is better than a false one: the answer is liveness alone,
 		// as a control-plane member whose business is closed gives it.
 		WriteLiveness(w)
 		return
 	}
-	sessions := 0
+	writeJSON(w, http.StatusOK, dto.Health{Liveness: Liveness(), Nodes: nodes, Sessions: sessions})
+}
+
+// managementHealth is the authenticated /api/v1/healthz: the public health
+// and, on a control-plane cluster member, the member's own answers, built
+// here from their values so the answer is the same however it is encoded.
+func (a *apiHandlers) managementHealth(w http.ResponseWriter, r *http.Request) {
+	if a.d.MemberAnswers == nil {
+		a.health(w, r)
+		return
+	}
+	health := dto.MemberHealth{Liveness: Liveness(), MemberAnswers: a.d.MemberAnswers(r.Context())}
+	if nodes, sessions, counted := a.healthCounts(r); counted {
+		health.Nodes, health.Sessions = &nodes, &sessions
+	}
+	// The answers change with the member's state; no cache may keep them.
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, health)
+}
+
+// healthCounts reads the node count, bounded by healthCountWait and the
+// request, and the agent connections; counted is false when the nodes could
+// not be counted.
+func (a *apiHandlers) healthCounts(r *http.Request) (nodes, sessions int, counted bool) {
+	ctx, cancel := context.WithTimeout(r.Context(), healthCountWait)
+	defer cancel()
+	nodes, err := a.d.Store.CountNodesContext(ctx)
+	if err != nil {
+		return 0, 0, false
+	}
 	if a.d.SessionCount != nil {
 		sessions = a.d.SessionCount()
 	}
-	writeJSON(w, http.StatusOK, dto.Health{Liveness: Liveness(), Nodes: nodes, Sessions: sessions})
+	return nodes, sessions, true
 }
 
 // Liveness is what /healthz says of a live process whatever the state of its

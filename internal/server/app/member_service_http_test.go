@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -34,10 +35,9 @@ func TestHealthyFollowerAcceptsTheEngineCatalog(t *testing.T) {
 	leader := false
 	st.SetLocalSchedulingLeader(func(context.Context) (bool, error) { return leader, nil })
 	signer, token := memberAdminSession(t, st, "member-service-entry")
-	member := &App{store: st}
 	refusals := &businessRefusals{recoveryEvery: time.Nanosecond}
 	refusals.log.Store(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	entry := memberServiceHandler(api.Router(api.Deps{Store: st, AuthSigner: signer}), member, refusals)
+	member, entry := memberHealthEntry(t, st, signer, refusals)
 
 	public := requestMemberEntry(entry, http.MethodGet, "/healthz", "")
 	if public.Code != http.StatusOK {
@@ -184,8 +184,8 @@ func TestFailedEntryCheckLeavesTheCandidateSet(t *testing.T) {
 	leader := false
 	st.SetLocalSchedulingLeader(func(context.Context) (bool, error) { return leader, nil })
 	signer, token := memberAdminSession(t, st, "entry-check")
-	member := &App{store: st}
-	entry := memberServiceHandler(api.Router(api.Deps{Store: st, AuthSigner: signer}), member, nil)
+	refusals, _ := newTestRefusals(time.Nanosecond)
+	member, entry := memberHealthEntry(t, st, signer, refusals)
 
 	public := requestMemberEntry(entry, http.MethodGet, "/healthz", "")
 	if public.Code != http.StatusOK || strings.Contains(public.Body.String(), "entry_candidate") {
@@ -322,4 +322,13 @@ type memberHealthWire struct {
 	BusinessReady  *bool  `json:"business_ready"`
 	Schedulable    *bool  `json:"schedulable"`
 	EntryCandidate *bool  `json:"entry_candidate"`
+}
+
+// memberHealthEntry is a business-ready member's handler in front of its API
+// router, wired as the member's business App is.
+func memberHealthEntry(t *testing.T, st *store.Store, signer *auth.TokenSigner, refusals *businessRefusals) (*App, http.Handler) {
+	t.Helper()
+	member := &App{store: st}
+	member.ha = &memberRuntime{business: member, refusals: refusals}
+	return member, member.memberHandler(api.Router(api.Deps{Store: st, AuthSigner: signer, MemberAnswers: member.memberHealthAnswers()}))
 }

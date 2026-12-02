@@ -115,10 +115,13 @@ type NodeDoctor interface {
 type Deps struct {
 	NodeDoctor NodeDoctor
 
-	Store         *store.Store
-	Bus           *bus.Bus
-	Log           *slog.Logger
-	SessionCount  func() int       // from hub
+	Store        *store.Store
+	Bus          *bus.Bus
+	Log          *slog.Logger
+	SessionCount func() int // from hub
+	// MemberAnswers is what a control-plane cluster member says of itself on
+	// the authenticated /api/v1/healthz; nil on a server that is no member.
+	MemberAnswers func(context.Context) dto.MemberAnswers
 	AgentConnect  http.HandlerFunc // hub.ServeWS
 	InstallSh     http.HandlerFunc // install script
 	RecentRejects func() []dto.AgentReject
