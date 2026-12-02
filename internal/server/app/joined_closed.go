@@ -77,11 +77,12 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 	gate := newBusinessHandlerGate(log)
 	gate.refusals = runtime.refusals
 	gate.requireMaterialEligibility()
+	// What an address serves is decided in front of the gate, open or
+	// closed; a generation installed behind it is composed without a check
+	// of its own (publicHandler).
+	proxies, _ := publicProxyTrust(member.cfg)
 	a := &App{cfg: member.cfg, log: log, bus: member.events, selfLog: member.cfg.SelfLog, ha: runtime,
-		// The gate never forwards, but what an address serves is still
-		// decided before it: closed or open, a member answers a path its
-		// address does not serve with the same 404.
-		http: &http.Server{Handler: routeByFunction(gate)}}
+		http: &http.Server{Handler: listenerEntry(notServedAnswer(proxies, log, member.cfg.DataDir), gate)}}
 	a.joinedClosed, a.legacyClosed = true, true
 	a.joinedRaft, a.businessHTTP = session, gate
 	if source, ok := session.(clusterUpgradeProgressSource); ok {

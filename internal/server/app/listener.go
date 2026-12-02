@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/expose"
 	"gpuworks.ai/gpuworks/internal/server/proxy"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 )
@@ -92,18 +95,6 @@ func connFunctions(ctx context.Context, c net.Conn) context.Context {
 	return ctx
 }
 
-// routeByFunction answers 404 for a path whose function this socket does not
-// serve, as if the route did not exist.
-func routeByFunction(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if fn, served := servedHere(r); !served {
-			notServedHere(w, r, fn)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // servedHere classifies r by its path and reports whether the socket that
 // accepted it serves that function. A request without a socket's tag, such as
 // one another member forwarded, was classified where it arrived.
@@ -113,21 +104,54 @@ func servedHere(r *http.Request) (fn string, served bool) {
 	return fn, !ok || fn == "" || slices.Contains(fns, fn)
 }
 
-// listenerEntry is a server's public handler. What an address serves is
-// decided on the member that accepted the connection, before anything else:
-// a path the address does not serve goes to refuse, which answers it (New
-// passes its business chain, whose routeByFunction answers under the access
-// log), and never reaches member, which may forward the request to the
-// leader or relay an agent's connection. The leader cannot decide it: a
-// forwarded request no longer carries the address it arrived on.
-func listenerEntry(refuse, member http.Handler) http.Handler {
+// listenerEntry is the outermost handler of a public listener: what the
+// address serves is decided once, on the member that accepted the
+// connection, before anything else. A path the address does not serve goes
+// to refuse and never reaches next, which may forward the request to the
+// leader, relay an agent's connection, or answer it as business, open or
+// closed. The leader cannot decide it: a forwarded request no longer carries
+// the address it arrived on.
+func listenerEntry(refuse, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, served := servedHere(r); !served {
 			refuse.ServeHTTP(w, r)
 			return
 		}
-		member.ServeHTTP(w, r)
+		next.ServeHTTP(w, r)
 	})
+}
+
+// businessChain is what every public answer passes through: the security
+// headers and the access log around next.
+func businessChain(proxies *auth.ProxyTrust, log *slog.Logger, dataDir string, next http.Handler) http.Handler {
+	return api.WithSecurityHeaders(proxies, accessLogHandlerFor(log, dataDir, next))
+}
+
+// notServedAnswer answers a path the address does not serve through the
+// same chain as any business answer.
+func notServedAnswer(proxies *auth.ProxyTrust, log *slog.Logger, dataDir string) http.Handler {
+	return businessChain(proxies, log, dataDir, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fn, _ := servedHere(r)
+		notServedHere(w, r, fn)
+	}))
+}
+
+// publicProxyTrust is whom a server's public listeners trust to say who the
+// client is: the listed proxies, and the public entry point's connector on
+// this host while `gpuworks expose` has it enabled (ADR 0049).
+func publicProxyTrust(cfg Config) (*auth.ProxyTrust, []string) {
+	return auth.NewProxyTrust(cfg.TrustedProxies, expose.NewStore(cfg.DataDir).WatchEnabled().Enabled)
+}
+
+// publicHandler composes a business App's public handler: the member layer
+// in front of the business chain, and the listener-function check in front
+// of both. A generation of a closed member is installed behind that member's
+// gate, whose listenerEntry has already decided, so it gets no second check.
+func publicHandler(chain http.Handler, member func(http.Handler) http.Handler, refuse http.Handler, generation bool) http.Handler {
+	if generation {
+		return member(chain)
+	}
+	return listenerEntry(refuse, member(chain))
 }
 
 // notServedHere answers 404 for a path whose function this socket does not
