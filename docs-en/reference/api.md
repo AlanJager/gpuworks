@@ -2605,7 +2605,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 0567ae0b4b828c1e3b362f672b58365c8847feb841dd46ff763a72b9cd395ffe ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
 <!-- translation-source-sha256: 9d82cb1593ceb3f1d28993edc8749294c8ec9623b512c0cda75f4397b94a919a ## Accounts (Accounts and External Identities) -->
-<!-- translation-source-sha256: 4d50342d3ebe593799328e3f7de3466711b693c64d03bd75b049612c3da45504 ## Nodes (Node Connection) -->
+<!-- translation-source-sha256: 60f305deecb8f5d18fe9ef25fadc672d8153c6b5425b3a3cd4878c9ef6b609b7 ## Nodes (Node Connection) -->
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 <!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
 <!-- translation-source-sha256: 0a68e7fac638afa42ac575a6cebd0ec317977c52eaca8dcbebf9022482a36c64 ### Dashboard Summary Response Fields -->

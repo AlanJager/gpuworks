@@ -605,10 +605,11 @@ func TestALeaderKillDoesNotEndRelayedSessionsBeforeTheElection(t *testing.T) {
 	agent, _ := dialAgent(t, follower)
 	old.waitProbes(t, 1)
 	old.kill()
-	killed := time.Now()
 	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 10*time.Second)
-	if down := time.Since(killed); down >= memberReachDropAfter() {
-		t.Fatalf("the route was judged down %s after the kill, not inside the drop window %s", down, memberReachDropAfter())
+	// The drop window counts from when the route was judged down; the test
+	// is meaningful only while it is still open.
+	if reach := follower.forward.reach.Load(); reach == nil || !reach.down || time.Since(reach.downSince) >= memberReachDropAfter() {
+		t.Fatalf("the route was not judged down inside the drop window %s: %+v", memberReachDropAfter(), reach)
 	}
 	if n := follower.forward.agents.relay.Count(); n != 1 {
 		t.Fatalf("the follower relays %d agent sessions once the route is judged down, want 1", n)
