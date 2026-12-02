@@ -18,7 +18,7 @@ import (
 // route it is served only to an admitted member's certificate; unlike a
 // forwarded business request it is answered by the member it reaches,
 // whether or not that member leads.
-const memberAskPrefix = "/_member/ask/"
+const memberAskPrefix = memberRoutePrefix + "ask/"
 
 // serveAsk answers a peer's question to the module named in the path.
 func (f *memberForward) serveAsk(w http.ResponseWriter, r *http.Request) {
