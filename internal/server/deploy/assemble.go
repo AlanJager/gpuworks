@@ -206,7 +206,7 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	manualScript := manualScriptOf(overrides)
 	var commandArgv []string
 	if manualScript == "" {
-		commandArgv, err = parseOptionalCommand(overrides.CmdDisplay)
+		commandArgv, err = parseOptionalCommand(ParamFieldContainerCmd, overrides.CmdDisplay)
 		if err != nil {
 			return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch command: %w", err)
 		}
@@ -484,11 +484,11 @@ func reservedMountTarget(target string, reserved []string) error {
 	return nil
 }
 
-func parseOptionalCommand(value string) ([]string, error) {
+func parseOptionalCommand(field, value string) ([]string, error) {
 	if strings.TrimSpace(value) == "" {
 		return nil, nil
 	}
-	return ParseCommandDisplay(value)
+	return ParseCommandDisplay(field, value)
 }
 
 func cloneVariables(values map[string]any) map[string]any {

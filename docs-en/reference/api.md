@@ -1690,7 +1690,7 @@ The rules cover replica shape (`REPLICAS_NEGATIVE`/`REPLICAS_TOO_MANY`/`DISTRIBU
 node requirements (`NODE_REQUIREMENTS_INVALID`/`NODE_REQUIREMENTS_UNMET`), placement strategy (`PLACEMENT_STRATEGY_INVALID`),
 named cards (`PLACEMENT_GPU_NOT_ON_NODE`: `placement.gpus` names an index the selected node does not have, `params.node`/`gpu_index`/`node_gpus`),
 vendor (`TARGET_VENDOR_INVALID`), engine (`ENGINE_INVALID`),
-extra_args parsing (`EXTRA_ARGS_INVALID`), mounts (`MOUNT_CONTAINER_PATH`/`MOUNT_HOST_PATH`/
+extra_args parsing (`EXTRA_ARGS_INVALID`), command and entrypoint override text (`FIELD_INVALID`, `params.field` is `container_overrides.cmd_display` or `container_overrides.entrypoint_display`, attributed to `container_cmd`/`container_entrypoint`), mounts (`MOUNT_CONTAINER_PATH`/`MOUNT_HOST_PATH`/
 `MOUNT_TARGET_DUPLICATE`/`MOUNT_TARGET_NESTED`/`MOUNT_VOLUME_INVALID`), JSON parameters (`QUICK_PARAM_JSON_INVALID`),
 container path parameters (`QUICK_PARAM_PATH_INVALID`), Docker arguments that duplicate platform-managed settings or dedicated fields
 (`DOCKER_ARG_PLATFORM_MANAGED`/`DOCKER_ARG_USE_SHM_FIELD`/`DOCKER_ARG_USE_ENV_FIELD`/
@@ -2652,7 +2652,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 99cec27f97b0cba35ae587c6f8f1d0e4db3140bf5d2c66f33b077d36ccae5d92 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
-<!-- translation-source-sha256: b797cb49369be0831e78d66cd027a304ad1a72170b57da43526375a4a1d7c5ff ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: e8843a3727545fad9ca146da48de60cc662bba98f79a3a2e33425b066a1663b0 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 88cb849dfd035df08ee25bd8d0c73481757feb4d58dfb56df3c289608515e1b7 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: 78b6c4a0d5861daf7f7b77e193ce728917a367ba1ad375da7aac3df59db5d1ae ## Benchmarks -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->
