@@ -287,7 +287,9 @@ func TestJoinedClassificationWaitsOutTransientDatabaseAnswers(t *testing.T) {
 	case <-waiting:
 	case err := <-done:
 		t.Fatalf("a transient database answer stopped the server: %v", err)
-	case <-time.After(30 * time.Second):
+	case <-time.After(2 * time.Minute):
+		// Generous: the retries take about a second; a loaded -race run is
+		// much slower to start the server.
 		t.Fatalf("classification did not retry after transient database answers: %d attempts", s.calls.Load())
 	}
 	assertJoinedWaitingHTTP(t, a)

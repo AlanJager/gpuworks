@@ -304,19 +304,31 @@ func (a *App) prepareJoinedMaterialRuntime(ctx context.Context) error {
 	return a.assembleClosedMemberMaterials(ctx, bundle, joinErr == nil)
 }
 
-// installJoinedCatalog installs the verified joined catalog, waiting out a
-// transient answer of the database. A repeat is safe: a package already in
-// place is loaded, not published again.
+// installJoinedCatalog installs the verified joined catalog. Its two
+// database reads wait out a transient answer of the database; reading and
+// publishing the packages on disk do not, so a damaged package still fails
+// startup at once.
 func (a *App) installJoinedCatalog(ctx context.Context) error {
-	return a.retryStartupRead(ctx, "joined_catalog", func() error { return installVerifiedJoinedCatalog(ctx, a.cfg, a.store) })
+	return installVerifiedJoinedCatalogReading(ctx, a.cfg, a.store, func(op func() error) error {
+		return a.retryStartupRead(ctx, "joined_catalog", op)
+	})
 }
 
 // installVerifiedJoinedCatalog publishes the packages received during join to
 // their consumer directory before the material sender scans current references.
 // It does not open business admission or replace a missing material proof.
-func installVerifiedJoinedCatalog(ctx context.Context, cfg Config, st *store.Store) (resultErr error) {
-	phase, err := st.ReadMaintenancePhase(ctx)
-	if err != nil || phase.Phase != store.MaintenanceServing {
+func installVerifiedJoinedCatalog(ctx context.Context, cfg Config, st *store.Store) error {
+	return installVerifiedJoinedCatalogReading(ctx, cfg, st, func(op func() error) error { return op() })
+}
+
+// installVerifiedJoinedCatalogReading is installVerifiedJoinedCatalog with
+// its database reads made through read.
+func installVerifiedJoinedCatalogReading(ctx context.Context, cfg Config, st *store.Store, read func(func() error) error) (resultErr error) {
+	var phase store.MaintenancePhaseState
+	if err := read(func() (err error) {
+		phase, err = st.ReadMaintenancePhase(ctx)
+		return err
+	}); err != nil || phase.Phase != store.MaintenanceServing {
 		return err
 	}
 	root, err := os.OpenRoot(cfg.DataDir)
@@ -350,8 +362,11 @@ func installVerifiedJoinedCatalog(ctx context.Context, cfg Config, st *store.Sto
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	digests, err := st.CompleteCatalogPackageReferences(ctx)
-	if err != nil {
+	var digests []string
+	if err := read(func() (err error) {
+		digests, err = st.CompleteCatalogPackageReferences(ctx)
+		return err
+	}); err != nil {
 		return err
 	}
 	for _, digest := range digests {

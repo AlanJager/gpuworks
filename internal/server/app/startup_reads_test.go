@@ -254,3 +254,42 @@ func TestJoinedCatalogInstallWaitsOutTransientAnswers(t *testing.T) {
 		t.Fatalf("a real failure was waited on for %s", took)
 	}
 }
+
+// Only the catalog install's database reads wait. A package received at
+// join whose files are damaged (an empty manifest, as a crash mid-write
+// leaves) is a finding about this member's disk: the install fails on the
+// first attempt and says so, even though the YAML decoder reports it as EOF.
+func TestJoinedCatalogInstallFailsAtOnceOnADamagedPackage(t *testing.T) {
+	st := classifiedStore(t, "serving")
+	digest := strings.Repeat("ab", 32)
+	if err := st.DB().Create(&store.InferenceModel{ModelID: "org/model", Source: "user", PackageDigest: digest}).Error; err != nil {
+		t.Fatal(err)
+	}
+	a := joinedClassificationApp(t, &classifiedJoinedSession{})
+	if err := os.Chmod(a.cfg.DataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cached := filepath.Join(a.cfg.DataDir, "gpuworks.db.join", "catalog-packages", digest)
+	if err := os.MkdirAll(cached, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cached, "manifest.yaml"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.store = st
+	var logged syncBuffer
+	a.log = slog.New(slog.NewTextHandler(&logged, nil))
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	started := time.Now()
+	err := a.installJoinedCatalog(ctx)
+	if err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("installing a damaged join package = %v; want its failure", err)
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("a damaged package was waited on for %s", took)
+	}
+	if out := logged.String(); strings.Contains(out, startupWaitLine) {
+		t.Fatalf("a damaged package was reported as the database not answering:\n%s", out)
+	}
+}
