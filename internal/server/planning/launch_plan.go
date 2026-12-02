@@ -414,6 +414,7 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 		YieldPolicy:          req.YieldPolicy,
 		ExplainHolders:       req.ExplainHolders,
 		Parallel:             parallel,
+		ExpertParallel:       deploy.ExpertParallelAcrossReplicas(req.Engine, req.Selection.ExtraArgs, req.ExtraArgs),
 		GPUIndexes:           req.Placement.GPUIndexes,
 		Consent:              scheduler.Consent{CardsChosen: req.Placement.OperatorPinned()},
 		VRAMLimitBytes:       req.VRAMLimitBytes,
