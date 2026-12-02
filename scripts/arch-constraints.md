@@ -516,6 +516,63 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -me
 加 `-v` 逐个打印不符的类型。新增核心实体类型时，把它加进清单、写进 ADR，并给它写这行注释，三者在同一个改动里。
 不算实体的：没有 GORM 标签的结构体（DTO、扫描目标），以及未导出的类型（如迁移里冻结的旧表形状 `usersBaseline`、`userIdentitiesV252`）。
 
+### store_tenant_tables_outside_handles（初值 0，2026-12-01）
+
+意图：生产代码只经租户句柄（`Store.InTenant`，`tenant_store.go`）或跨租户句柄（`cross_tenant.go`）读写租户数据表（ADR 0094 决策 5 的静态一层）。
+租户数据表今天是 `users` 与 `user_identities`。
+
+```sh
+find internal/server/store -type f -name '*.go' ! -name '*_test.go' \
+  | grep -vE '/(tenant_store|cross_tenant|tenant_guard|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*)\.go$' \
+  | xargs grep -nHE 'Model\(&(User|UserIdentity)\{\}\)|Table\("(users|user_identities)"|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[`"]?(users|user_identities)([`" ]|$)' \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c .
+```
+
+排除：两个句柄的文件本身；`tenant_guard.go`（动态检查，只编进测试）；迁移（`migration*.go`、`migrations.go`，在两层检查之前运行）；导入（`import_sqlite*.go`，整表复制，写入时必须带 `tenant_id`，见 `writesTenant`）。
+测不到的写法：以 `User` 变量为目标、不写 `Model` 的语句（如 `tx.First(&u, id)`），由动态检查兜底（构建标签 `tenantguard`，`make test` 与 CI 都带它）。
+
+### store_default_tenant_uses（初值 22，2026-12-01）
+
+意图：在第 3 步让调用方带上租户之前，store 里不新增「因为输入不带租户而在默认租户里做」的地方（ADR 0094 决策 4）。
+计数的是 `tenant_store.go` 之外对 `defaultTenant()` 的调用，22 处分两类（按文件与函数）：
+
+- `Store` 上保持旧签名、转给默认租户的方法，18 处：`auth.go` 的 `AuthenticateUser`、`SetUserPassword`、`RecoverUserPassword`；`external_accounts.go` 的 `AccountsBySource`、`CreateExternalUser`、`DisableLinkedAccount`、`EnableLinkedAccount`、`LinkedAccount`、`RenameLinkedAccount`、`RevokeLinkedAccountSessions`；`user_identities.go` 的 `UserByID`、`ListUsers`、`FindUserByIdentity`、`ExternalIdentities`、`LinkIdentity`、`UnlinkIdentity`、`DisableUser`、`EnableUser`。第 3 步把调用方移到 `InTenant` 上，它们随之删掉。
+- 按设计就属于默认租户的，4 处：`user_identities.go` `disableUserTx` 的本地管理员兜底计数（本地管理员只能是默认租户的账号，由 `CHECK (local_admin = 0 OR tenant_id = 1)` 保证）、`cluster_admission.go` `IssueClusterInvitationWithOrigin` 签发邀请的管理员、`auth.go` `EnsureAdmin` 启动时建立的管理员、`business_readiness.go` `CheckBusinessReads` 就绪探针读的一行账号（它只证明账号表可读，读哪个租户都一样）。
+
+```sh
+find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/tenant_store\.go$' \
+  | xargs grep -hE 'defaultTenant\(\)' | grep -vE '^[[:space:]]*//' | grep -c .
+```
+
+第 3 步把账号方法的调用方移到 `InTenant` 上，转发随之删掉，预算降到只剩按设计属于默认租户的几处。
+
+### store_credential_owner_reads（初值 6，2026-12-01）
+
+意图：凭证还不带租户时，按凭证读出它的账号一律在默认租户里读，并把租户谓词写出来（ADR 0094 决策 4）；这样的地方只减不增。
+计数的是 `tenant_store.go` 之外对 `credentialOwners(`、`credentialOwnerLinks(` 的调用，6 处：`session.go` 的 `CreateManagementSession` 与 `managementSessionByHash`、`platform_tokens.go` `VerifyPlatformToken`、`sign_in_tickets.go` `RedeemSignInTicket` 的两处（账号与它记下最近登录的外部身份）、`auth.go` `apiKeyOwnerRefused`（API key 的属主是否停用）。
+
+```sh
+find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/tenant_store\.go$' \
+  | xargs grep -hE 'credentialOwner(s|Links)\(' | grep -vE '^[[:space:]]*//' | grep -c .
+```
+
+API key 在第 2 步带上租户，它的那一处随之改为按 key 的租户读；会话、平台令牌与登录票据在第 3 步。
+
+### 跨租户句柄的调用点（清单，不是预算，2026-12-01）
+
+跨租户句柄（ADR 0094 决策 5，`cross_tenant.go` 的 `acrossTenants`）的调用点在三步里会增加，所以不用只减不增的预算，而是逐个列在这里。
+`make check-architecture` 比对代码与清单：用了它却没列出、或列出了却不再用、或没写种类，都失败。每一项写函数所在的文件、函数名与种类：
+
+- （a）跨租户视图，方法名以 `AcrossTenants` 结尾；
+- （b）在知道租户之前按凭证找到凭证行本身：按前缀找 API key，按哈希找管理会话、平台令牌或登录票据；
+- （c）整台安装的维护与平台流程，如启动时的种子、按时间的清扫。迁移与内存库的 schema 回放在两层检查之外，不用句柄。
+
+第 1 步只有账号与外部身份是租户数据，所以清单只含碰这两张表的调用点。凭证表还不是租户数据，按凭证找行不经这个句柄；按凭证读出账号是决策 4 的默认租户读取，由预算 `store_credential_owner_reads` 计数，只有 API key 的属主在默认租户里找不到时，才经这个句柄分辨它在别的租户还是根本不存在。
+
+- `analytics_names.go` `UserNamesAcrossTenants`（a）：用量按用户 id 取名字；用量记录在第 2 步才带租户。
+- `auth.go` `EnsureAdmin`（c）：启动时判断整台安装有没有任何账号。
+- `auth.go` `apiKeyOwnerRefused`（b）：API key 的属主不在默认租户时，分出属主在别的租户（拒绝这把 key）与根本没有这一行（历史上 user 0 的 key、在接口之外删掉的属主，不拒绝）；key 在第 2 步带上租户之后改为按 key 的租户读。
+
 ### Controller、planning、app 三个枢纽（2026-11-14，初值取当日主线 0a0b5fa6c 实测）
 
 意图：这三个包是每个功能都要改的地方（架构评审 R-20）。拆分工作见总单 GWKS-313（子单 GWKS-303 至 GWKS-312）；
