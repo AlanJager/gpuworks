@@ -71,6 +71,9 @@ type UpgradeReport struct {
 	AheadOfChannel bool
 	Checked        bool
 	RolledBack     bool
+	// FinishedRestore is the snapshot of an interrupted rollback this run
+	// finished instead of upgrading (docs/adr/0108 decision 7).
+	FinishedRestore string
 }
 
 // Upgrade replaces the installed binary with the release the channel (or a
@@ -100,6 +103,13 @@ func (i *Installer) Upgrade(ctx context.Context, req UpgradeRequest) (UpgradeRep
 		return UpgradeReport{}, err
 	}
 	defer unlock()
+	// A rollback that was interrupted is finished before anything else: the
+	// data directory is mid-restore and no server will open it.
+	if journal, err := readRestoreJournal(i.layout.DataDir); err != nil {
+		return UpgradeReport{}, err
+	} else if journal != nil {
+		return i.finishInterruptedRestore(ctx, inst, journal.Archive)
+	}
 
 	// Whatever the source staged is never wanted once this returns: on success
 	// it has been moved into place, otherwise it must not linger.
@@ -201,6 +211,9 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	// changed instead of producing a backup that cannot be restored and then
 	// re-keying the installation.
 	if err := i.checkSnapshotMembers(); err != nil {
+		return fmt.Errorf("%w; %s", err, i.changedSoFar())
+	}
+	if err := i.checkSnapshotSpace("pre-upgrade"); err != nil {
 		return fmt.Errorf("%w; %s", err, i.changedSoFar())
 	}
 	if err := i.preflightSensitiveFiles(ctx); err != nil {
@@ -320,6 +333,18 @@ func (i *Installer) applyAndCheck(ctx context.Context, svc Service, staged, addr
 // the failure in the audit log.
 func (i *Installer) rollback(ctx context.Context, svc Service, serviceUser, backup, addr string, report *UpgradeReport, cause error) {
 	i.io.Warn("upgrade failed: %v", cause)
+	// A new version that started but never became healthy still holds the
+	// database; a replicated one cannot be put back under it (docs/adr/0108).
+	// When it cannot be stopped nothing is restored and nothing is started.
+	if err := svc.Stop(ctx); err != nil {
+		i.io.Warn("could not stop the new version, so %s was not restored and the service was not started: %v; stop it, then restore the snapshot", backup, err)
+		_ = i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
+			Action: ActionUpgrade, Result: "failed", ReleaseID: report.To,
+			PreviousReleaseID: report.From, Backup: backup, Mode: report.Mode,
+			By: currentUserName(), At: stampNow(i.deps.now()), Error: cause.Error(),
+		}, 0o600)
+		return
+	}
 	i.io.Warn("restoring %s", backup)
 	report.RolledBack = true
 	restoreErr := i.restoreBackup(backup)
@@ -386,4 +411,28 @@ func installedProbeAddr(cfg serverconfig.File) string {
 // the one permission the operator is guaranteed to have.
 func replaceBinary(staged, target string) error {
 	return os.Rename(staged, target)
+}
+
+// finishInterruptedRestore completes a rollback whose restore was cut short,
+// hands the tree back and starts the service. It installs nothing. Root runs
+// it where the service account cannot finish the restore itself (the legacy
+// shared root, whose binary stays root's).
+func (i *Installer) finishInterruptedRestore(ctx context.Context, inst installation, archive string) (UpgradeReport, error) {
+	report := UpgradeReport{From: inst.ReleaseID, Mode: inst.Mode, Backup: archive, FinishedRestore: archive}
+	cfg := i.unitConfig(inst.ServiceUser, inst.Mode)
+	svc := i.service(inst.Mode, inst.ServiceUser, cfg)
+	if err := svc.Stop(ctx); err != nil {
+		return report, fmt.Errorf("an interrupted restore of %s is pending, and the service could not be stopped to finish it: %w", archive, err)
+	}
+	i.io.Say("finishing the interrupted restore of %s", archive)
+	if err := i.restoreBackup(archive); err != nil {
+		return report, fmt.Errorf("finish the interrupted restore of %s: %w", archive, err)
+	}
+	if err := i.chownTree(ctx, inst.ServiceUser); err != nil {
+		return report, err
+	}
+	if err := svc.Start(ctx); err != nil {
+		return report, err
+	}
+	return report, nil
 }

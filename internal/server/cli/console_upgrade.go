@@ -29,11 +29,22 @@ func guardConsoleUpgrade(cfg app.Config, log *slog.Logger) (*selfinstall.Pending
 	layout := selfinstall.NewLayout(selfinstall.DirOfConfig(cfg.ConfigPath), cfg.DataDir, "")
 	guard, err := selfinstall.GuardStart(layout, version.Version, serviceMode(), time.Now())
 	if err != nil {
+		// The snapshot lacks the replicated database, or a restore of it is
+		// half done: opening the database now could migrate the only copy
+		// (docs/adr/0108 decision 5). The service manager starts us again.
+		if guard.Hold {
+			log.Error("console upgrade guard; the database is not opened", "error", err)
+			return nil, layout, fmt.Errorf("console upgrade guard: %w", err)
+		}
 		log.Error("console upgrade guard", "error", err)
 	}
 	if d := guard.Discarded; d != nil {
 		log.Warn("removed a console upgrade marker left for another release; this binary was installed some other way",
 			"marker_to", d.To, "marker_from", d.From, "running", version.Version)
+	}
+	if guard.RolledBack && guard.Pending == nil {
+		log.Error("finished an interrupted restore; exiting so the restored version starts", "backup", guard.Finished)
+		return nil, layout, fmt.Errorf("finished the interrupted restore of %s", guard.Finished)
 	}
 	if guard.RolledBack {
 		log.Error("console upgrade did not come up; the previous version and its database are restored",

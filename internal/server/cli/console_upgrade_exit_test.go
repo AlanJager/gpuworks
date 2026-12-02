@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 )
 
@@ -54,5 +56,40 @@ func TestTheReasonForExitingAfterAFailedConsoleUpgradeIsInTheLogFile(t *testing.
 	}
 	if got := strings.Count(atExit, "what the server did before it gave up"); got != 200 {
 		t.Fatalf("the log file had %d of the 200 records before the exit", got)
+	}
+}
+
+// docs/adr/0108 decision 5: while a restore of the replicated database is
+// half done (or the snapshot does not hold it yet), a guard error stops serve
+// before the database is opened. Other guard errors are only logged.
+func TestConsoleUpgradeGuardErrorsThatHoldTheDatabaseStopServe(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(filepath.Join(dir, "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := app.Config{ConfigPath: filepath.Join(dir, "server.yaml"), DataDir: dataDir}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	// An unreadable marker: logged, serve goes on.
+	marker := filepath.Join(dir, "tmp", "upgrade-pending.json")
+	if err := os.WriteFile(marker, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := guardConsoleUpgrade(cfg, log); err != nil {
+		t.Fatalf("an unreadable marker stopped serve: %v", err)
+	}
+	_ = os.Remove(marker)
+
+	// A journaled restore whose snapshot is gone: serve stops.
+	journal := filepath.Join(dataDir, selfinstall.RestorePendingFile)
+	if err := os.WriteFile(journal, []byte(`{"kind":"upgrade-snapshot","archive":"`+filepath.Join(dir, "backups", "gone.tar.gz")+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := guardConsoleUpgrade(cfg, log); err == nil || !strings.Contains(err.Error(), "interrupted restore") {
+		t.Fatalf("err = %v; serve must not open a database mid-restore", err)
 	}
 }

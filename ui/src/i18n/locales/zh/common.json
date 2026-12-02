@@ -524,6 +524,7 @@
     "OFFICIAL_CATALOG_NEEDS_NEWER_SERVER": "该版本推理模板依赖最新版本服务端，报错：{{error}}",
     "SERVER_UPGRADE_UNAVAILABLE": "这台服务端不能在控制台里升级（{{reason}}），请在主机上执行 gpuworks upgrade。",
     "SERVER_UPGRADE_ARCHIVE_INVALID": "不是这台服务端可用的 gpuworks 发布包：{{detail}}",
+    "SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD": "{{release}} 不支持控制台升级协议 {{required}}，不能在这台服务端的控制台里安装，什么都没改。请在服务端主机上用命令行安装这个升级包。",
     "SERVER_ALREADY_AT_RELEASE": "服务端已经是 {{release}}，不需要升级。",
     "SERVER_EDITION_MISMATCH": "{{release}} 是 {{release_edition}} 版，本服务端是 {{edition}} 版。请在主机上执行 gpuworks upgrade 并加 --allow-edition-change。",
     "SERVER_NEWER_THAN_RELEASE": "服务端当前的 {{current}} 比渠道里的 {{release}} 更新，不会降级。",
