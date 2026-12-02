@@ -85,18 +85,25 @@ store_prod_files() {
   find internal/server/store -type f -name '*.go' ! -name '*_test.go' | sort
 }
 
+# tenant_table_skip matches the production store files that both static
+# measures of the tenant handles leave out (ADR 0094 decision 5):
+# tenant_store.go and cross_tenant.go (the handles themselves),
+# tenant_guard*.go (the dynamic check), the migrations (migration*.go,
+# migrations.go, which run before the checks) and the import
+# (import_sqlite*.go, which copies whole tables and must write tenant_id).
+tenant_table_skip='^(tenant_store|cross_tenant|tenant_guard[a-z_]*|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*)\.go$'
+
 # tenant_table_hits prints "file:line:text" for every production store line
-# that names a tenant-owned table (users, user_identities) outside the tenant
-# and cross-tenant handles (ADR 0094 decision 5): a GORM model of User or
-# UserIdentity, Table("users"...), or SQL text that reads or writes either
-# table. Excluded by file: tenant_store.go and cross_tenant.go (the handles
-# themselves), tenant_guard.go (the dynamic check, compiled only into tests),
-# the migrations (migration*.go, migrations.go, which run before
-# the checks) and the import (import_sqlite*.go, which copies whole tables).
+# that names a tenant-owned table (users, user_identities) in text outside
+# the tenant and cross-tenant handles: Table("users"...), or SQL text that
+# reads or writes either table, in any case and after a comma of a FROM or
+# JOIN list. Statements that reach the tables through a GORM model or
+# destination are counted by type instead (structcount -measure
+# tenantqueries).
 tenant_table_hits() {
   store_prod_files \
-    | grep -vE '/(tenant_store|cross_tenant|tenant_guard|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*)\.go$' \
-    | xargs grep -nHE 'Model\(&(User|UserIdentity)\{\}\)|Table\("(users|user_identities)"|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[`"]?(users|user_identities)([`" ]|$)' 2>/dev/null \
+    | grep -vE "/${tenant_table_skip#^}" \
+    | xargs grep -nHiE 'Table\("[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|JOIN)[^"`]*,[[:space:]]*[`"]?(users|user_identities)([^a-z0-9_]|$)' 2>/dev/null \
     | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true
 }
 
@@ -340,7 +347,22 @@ measure() {
       | sort -u | grep -c . || true
     ;;
   store_tenant_tables_outside_handles)
-    tenant_table_hits | grep -c . || true
+    # ADR 0094 decision 5, static layer: statements on a tenant-owned table
+    # outside the handles, named in text (tenant_table_hits) or reached
+    # through a GORM model or destination of User or UserIdentity, found
+    # with go/types in the default and the dqlite build. Intent and the
+    # -v command that lists them: scripts/arch-constraints.md.
+    text=$(tenant_table_hits | grep -c . || true)
+    tq_err=$(mktemp)
+    if typed=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure tenantqueries \
+      -type User,UserIdentity -tags dqlite -skip "$tenant_table_skip" \
+      -helpers users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks 2>"$tq_err"); then
+      echo $((text + typed))
+    else
+      sed 's/^/    /' "$tq_err" >&2
+      echo REFUSED
+    fi
+    rm -f "$tq_err"
     ;;
   store_credential_owner_reads)
     # ADR 0094 decision 4: the account behind a credential read in the

@@ -26,6 +26,14 @@
 //	                  ADR 0094 decision 9.1, or disagrees with -tenant and
 //	                  -platform, the comma-separated closed lists of
 //	                  decision 9 (see ownership.go); -v prints each one
+//	-measure tenantqueries
+//	                  reads, updates and deletes of the -type entities in
+//	                  -dir (type-checked, also with -tags when set) whose
+//	                  GORM chain calls none of the -helpers, in files whose
+//	                  base name does not match -skip: the static layer of
+//	                  ADR 0094 decision 5 for statements that do not name
+//	                  the table in text (see tenantqueries.go); -v prints
+//	                  each one
 //
 // A field of a named struct type counts once: moving state into a type of
 // its own is how it leaves the composition root.
@@ -39,27 +47,40 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
 func main() {
 	dir := flag.String("dir", "", "package directory")
 	typ := flag.String("type", "", "struct type name")
-	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs | uniquekeys | ownership")
+	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs | uniquekeys | ownership | tenantqueries")
 	exempt := flag.String("exempt", "", "uniquekeys: comma-separated Type.Field pairs not counted")
 	tenant := flag.String("tenant", "", "ownership: comma-separated tenant-owned types")
 	platform := flag.String("platform", "", "ownership: comma-separated platform-owned types")
-	verbose := flag.Bool("v", false, "ownership: print each type that fails on stderr")
+	helpers := flag.String("helpers", "", "tenantqueries: comma-separated functions and methods that scope a statement to a tenant")
+	skip := flag.String("skip", "", "tenantqueries: regular expression of file base names not read")
+	tags := flag.String("tags", "", "tenantqueries: build tags of a second build to read")
+	verbose := flag.Bool("v", false, "ownership, tenantqueries: print each finding on stderr")
 	flag.Parse()
 	var n int
 	var err error
-	if *measure == "ownership" {
-		report := func(string) {}
-		if *verbose {
-			report = func(line string) { fmt.Fprintln(os.Stderr, "  "+line) }
-		}
+	report := func(string) {}
+	if *verbose {
+		report = func(line string) { fmt.Fprintln(os.Stderr, "  "+line) }
+	}
+	switch *measure {
+	case "ownership":
 		n, err = ownership(*dir, splitSet(*tenant), splitSet(*platform), report)
-	} else {
+	case "tenantqueries":
+		var skipFiles *regexp.Regexp
+		if *skip != "" {
+			if skipFiles, err = regexp.Compile(*skip); err != nil {
+				break
+			}
+		}
+		n, err = tenantQueries(*dir, splitSet(*typ), splitSet(*helpers), skipFiles, *tags, report)
+	default:
 		n, err = countWith(*dir, *typ, *measure, splitSet(*exempt))
 	}
 	if err != nil {

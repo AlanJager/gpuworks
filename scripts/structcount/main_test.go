@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -186,5 +189,53 @@ func TestOwnershipCountsMissingWrongAndUnlistedEntities(t *testing.T) {
 	// Listed in both is an error of the lists themselves.
 	if n, err := ownership("testdata/ownership", set("Account", "Session", "Token", "Orphan", "Node"), set("Node", "Grouped"), func(string) {}); err != nil || n != 3 {
 		t.Fatalf("with Node in both lists = %d (%v), want 3 (Node in both, Session wrong, Token missing)", n, err)
+	}
+}
+
+// The tenantqueries measure counts exactly the statements of the fixture
+// marked "counted": every read, update and delete of a tenant-owned entity
+// whose chain calls no helper (a destination or a Model of the entity, a
+// field of it, a variable one of whose values is unscoped, a parameter),
+// and none of the scoped forms, inserts or other entities.
+//
+//	CGO_ENABLED=0 go test -run TestTenantQueriesCountStatementsOutsideTheHelpers ./scripts/structcount/
+func TestTenantQueriesCountStatementsOutsideTheHelpers(t *testing.T) {
+	src, err := os.ReadFile("testdata/tenantqueries/queries.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []int
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.HasSuffix(line, "// counted") {
+			want = append(want, i+1)
+		}
+	}
+	var got []int
+	n, err := tenantQueries("testdata/tenantqueries", map[string]bool{"User": true, "UserIdentity": true},
+		map[string]bool{"users": true, "credentialOwners": true}, nil, "", func(line string) {
+			var at int
+			if _, err := fmt.Sscanf(strings.TrimPrefix(line, "queries.go:"), "%d:", &at); err != nil {
+				t.Fatalf("finding %q: %v", line, err)
+			}
+			got = append(got, at)
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != len(want) || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("tenantqueries = %d at lines %v, want %d at %v", n, got, len(want), want)
+	}
+	// Without the helper every statement on the entities counts.
+	if n, err := tenantQueries("testdata/tenantqueries", map[string]bool{"User": true, "UserIdentity": true},
+		map[string]bool{}, nil, "", func(string) {}); err != nil || n <= len(want) {
+		t.Fatalf("with no helpers = %d (%v), want more than %d", n, err, len(want))
+	}
+	// A skipped file is not read; an entity the package lacks is an error.
+	if n, err := tenantQueries("testdata/tenantqueries", map[string]bool{"User": true}, map[string]bool{"users": true},
+		regexp.MustCompile(`^queries\.go$`), "", func(string) {}); err != nil || n != 0 {
+		t.Fatalf("with the file skipped = %d (%v), want 0", n, err)
+	}
+	if _, err := tenantQueries("testdata/tenantqueries", map[string]bool{"Account": true}, nil, nil, "", func(string) {}); err == nil {
+		t.Fatal("an entity type the package lacks was not an error")
 	}
 }
