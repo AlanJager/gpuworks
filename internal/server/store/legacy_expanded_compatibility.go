@@ -57,6 +57,10 @@ func classifyJoinedSchemaClass(ctx context.Context, tx *gorm.DB, expected Cluste
 				return 0, currentErr
 			}
 			pending, err := pendingSchemaMigrations(tx)
+			if err != nil && retryableClassificationRead(err) {
+				// Not observed: the schema behind may well be pending.
+				return 0, err
+			}
 			if err != nil || pending == 0 {
 				return 0, currentErr
 			}

@@ -86,7 +86,9 @@ var (
 	// away. The caller begins the read again. Its own cancellation and an
 	// identity that is not the database's stay verdicts; a corrupt database,
 	// a schema mismatch and anything unknown carry none of these causes and
-	// stay findings.
+	// stay findings. A join is not split (AnyCause): one of these causes
+	// anywhere in it is enough, unless a verdict is also there. Only reads
+	// are repeated on it: an interrupted or lost COMMIT is never replayed.
 	StartupClassificationUnanswered = AnswerPolicy{
 		NoAnswer: CauseWriterBusy | CauseInterrupted | CauseNoLeader | CauseObservationTimeout | CauseBadConn |
 			CauseEOF | CauseUnexpectedEOF | CauseLostConnection,

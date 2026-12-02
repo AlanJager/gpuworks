@@ -264,12 +264,16 @@ func TestJoinedClassificationWaitsOutTransientDatabaseAnswers(t *testing.T) {
 	if err := st.DB().Exec("UPDATE maintenance_phase SET phase = 'frozen', revision = revision + 1 WHERE id = 1").Error; err != nil {
 		t.Fatal(err)
 	}
-	entered := make(chan struct{})
+	waiting, release, entered := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	s := &classifiedJoinedSession{}
 	s.classify = func(ctx context.Context, b *bus.Bus) (*store.Store, bool, error) {
 		if call := int(s.calls.Load()); call <= len(transient) {
 			return nil, false, transient[call-1]
 		}
+		// Still classifying after the transient answers: the member is up
+		// and not ready while the test looks.
+		close(waiting)
+		<-release
 		close(entered)
 		return st, false, nil
 	}
@@ -280,12 +284,18 @@ func TestJoinedClassificationWaitsOutTransientDatabaseAnswers(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
 	select {
-	case <-entered:
+	case <-waiting:
 	case err := <-done:
 		t.Fatalf("a transient database answer stopped the server: %v", err)
 	case <-time.After(30 * time.Second):
 		t.Fatalf("classification did not retry after transient database answers: %d attempts", s.calls.Load())
 	}
+	assertJoinedWaitingHTTP(t, a)
+	if status := readyzStatus(t, a); status != http.StatusServiceUnavailable {
+		t.Fatalf("readyz while classification waits = %d, want 503", status)
+	}
+	close(release)
+	<-entered
 	assertJoinedWaitingHTTP(t, a)
 	select {
 	case err := <-done:
@@ -299,8 +309,11 @@ func TestJoinedClassificationWaitsOutTransientDatabaseAnswers(t *testing.T) {
 	if a.store != st || s.calls.Load() != int32(len(transient)+1) {
 		t.Fatalf("store taken %t after %d classifications; want it after %d", a.store == st, s.calls.Load(), len(transient)+1)
 	}
-	if out := logged.String(); !strings.Contains(out, "database is locked") || !strings.Contains(out, "classif") {
-		t.Fatalf("waiting was not logged with its cause:\n%s", out)
+	out := logged.String()
+	for _, want := range []string{startupWaitLine, startupAnsweredLine, "step=classification", "database is locked"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("the log does not say %q:\n%s", want, out)
+		}
 	}
 	if err := a.Close(); err != nil {
 		t.Fatal(err)

@@ -116,7 +116,9 @@ func TestNativeStartupClassificationReadsPastAHeldWriter(t *testing.T) {
 }
 
 // beginFailures fails the first begins of a pool with the given errors and
-// records the options of every begin.
+// records the options of every begin. With read set, a begun transaction's
+// reads are first offered to read, with the transaction's number from 1 and
+// the query; an error it returns is the read's.
 type beginFailures struct {
 	gorm.ConnPool
 	mu       sync.Mutex
@@ -124,7 +126,28 @@ type beginFailures struct {
 	repeat   error
 	begins   int
 	readOnly []bool
+	read     func(begin int, query string) error
+	// production counts transactions whose reads went through the pool's
+	// own read-only transaction (readOnlyTx).
+	production int
 }
+
+// readFailingTx is a begun transaction whose reads are offered to fail
+// first. It completes as the transaction it wraps.
+type readFailingTx struct {
+	gorm.ConnPool
+	fail func(query string) error
+}
+
+func (t *readFailingTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if err := t.fail(query); err != nil {
+		return nil, err
+	}
+	return t.ConnPool.QueryContext(ctx, query, args...)
+}
+
+func (t *readFailingTx) Commit() error   { return t.ConnPool.(gorm.TxCommitter).Commit() }
+func (t *readFailingTx) Rollback() error { return t.ConnPool.(gorm.TxCommitter).Rollback() }
 
 func (p *beginFailures) BeginTx(ctx context.Context, options *sql.TxOptions) (gorm.ConnPool, error) {
 	p.mu.Lock()
@@ -140,7 +163,19 @@ func (p *beginFailures) BeginTx(ctx context.Context, options *sql.TxOptions) (go
 	if err != nil {
 		return nil, err
 	}
-	return p.ConnPool.(gorm.ConnPoolBeginner).BeginTx(ctx, options)
+	tx, err := p.ConnPool.(gorm.ConnPoolBeginner).BeginTx(ctx, options)
+	if err != nil || p.read == nil {
+		return tx, err
+	}
+	p.mu.Lock()
+	begin := p.begins
+	if watched, ok := tx.(*watchedTx); ok {
+		if _, ok := watched.watchedPool.ConnPool.(readOnlyTx); ok {
+			p.production++
+		}
+	}
+	p.mu.Unlock()
+	return &readFailingTx{ConnPool: tx, fail: func(query string) error { return p.read(begin, query) }}, nil
 }
 
 func (p *beginFailures) attempts() (int, []bool) {
@@ -230,5 +265,102 @@ func TestNativeStartupClassificationRealBeginFailureIsFatal(t *testing.T) {
 		if begins, _ := pool.attempts(); begins != 1 {
 			t.Fatalf("under %v began %d times; want one", failure, begins)
 		}
+	}
+}
+
+// A busy or interrupted answer arrives just as well on the snapshot's first
+// read, since its begin is deferred; there it comes back inside the schema
+// check's ErrSchemaIncompatible. That read was not observed: the snapshot is
+// read again and qualifies.
+func TestNativeStartupClassificationRetriesATransientSnapshotRead(t *testing.T) {
+	f := newClassificationFixture(t)
+	answers := []error{
+		dqlitedriver.Error{Code: dqlitedriver.ErrBusyRecovery, Message: "database is locked"},
+		dqlitedriver.Error{Code: 9, Message: "interrupted"},
+	}
+	pool := &beginFailures{read: func(begin int, query string) error {
+		if begin <= len(answers) && strings.Contains(query, "schema_migrations") {
+			return answers[begin-1]
+		}
+		return nil
+	}}
+	ctx, cancel := context.WithTimeout(dqliteTestContext(t), 30*time.Second)
+	defer cancel()
+	legacy, err := f.observe(ctx, withBeginFailures(f.st.db, pool))
+	if err != nil || legacy {
+		t.Fatalf("classification after transient reads = legacy %t, %v; want the current schema", legacy, err)
+	}
+	if begins, _ := pool.attempts(); begins != len(answers)+1 {
+		t.Fatalf("began %d times, want %d", begins, len(answers)+1)
+	}
+	if pool.production != len(answers)+1 {
+		t.Fatalf("%d of the transactions read through the pool's read-only transaction, want all %d", pool.production, len(answers)+1)
+	}
+}
+
+// A schema check that fails on something other than the database's answer
+// is a finding at once, though it comes back as the same wrapped
+// ErrSchemaIncompatible.
+func TestNativeStartupClassificationFailedSnapshotReadIsFatal(t *testing.T) {
+	f := newClassificationFixture(t)
+	unreadable := errors.New("no such column: name")
+	pool := &beginFailures{read: func(_ int, query string) error {
+		if strings.Contains(query, "schema_migrations") {
+			return unreadable
+		}
+		return nil
+	}}
+	ctx, cancel := context.WithTimeout(dqliteTestContext(t), 30*time.Second)
+	defer cancel()
+	_, err := f.observe(ctx, withBeginFailures(f.st.db, pool))
+	if !errors.Is(err, ErrSchemaIncompatible) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("classification with an unreadable schema = %v; want ErrSchemaIncompatible at once", err)
+	}
+	if begins, _ := pool.attempts(); begins != 1 {
+		t.Fatalf("began %d times; want one", begins)
+	}
+}
+
+// A schema behind this executable (a rolling upgrade, a staggered start) is
+// read three times: the legacy check, the current check, then the pending
+// migrations. A transient answer on that last read leaves the schema
+// unobserved; it is read again and found pending, not incompatible.
+func TestNativeStartupClassificationRetriesATransientPendingRead(t *testing.T) {
+	f := newClassificationFixture(t)
+	head := migrations[len(migrations)-1]
+	if err := f.st.db.Exec(`DELETE FROM schema_migrations WHERE version = ?`, head.Version).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(dqliteTestContext(t), 30*time.Second)
+	defer cancel()
+	// Which of the transaction's schema reads is the pending one: the last.
+	var seen []int
+	record := &beginFailures{read: func(_ int, query string) error {
+		if strings.Contains(query, "schema_migrations") {
+			seen = append(seen, 1)
+		}
+		return nil
+	}}
+	if _, err := f.observe(ctx, withBeginFailures(f.st.db, record)); !errors.Is(err, ErrSchemaUpgradePending) {
+		t.Fatalf("a schema one migration behind = %v; want ErrSchemaUpgradePending", err)
+	}
+	last := len(seen)
+	if last < 2 {
+		t.Fatalf("the classification read the migration markers %d times; want the legacy, current and pending reads", last)
+	}
+	n := 0
+	pool := &beginFailures{read: func(begin int, query string) error {
+		if begin == 1 && strings.Contains(query, "schema_migrations") {
+			if n++; n == last {
+				return dqlitedriver.Error{Code: dqlitedriver.ErrBusy, Message: "database is locked"}
+			}
+		}
+		return nil
+	}}
+	if _, err := f.observe(ctx, withBeginFailures(f.st.db, pool)); !errors.Is(err, ErrSchemaUpgradePending) || errors.Is(err, ErrSchemaIncompatible) {
+		t.Fatalf("a schema behind with a busy pending read = %v; want ErrSchemaUpgradePending after a retry", err)
+	}
+	if begins, _ := pool.attempts(); begins != 2 {
+		t.Fatalf("began %d times, want 2", begins)
 	}
 }

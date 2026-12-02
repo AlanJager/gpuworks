@@ -79,7 +79,9 @@ const (
 	CauseWriterBusy
 	// CauseInterrupted is a statement the database interrupted before it
 	// finished (SQLITE_INTERRUPT): its connection or leader closed under it,
-	// or the request was interrupted. The statement had no effect.
+	// or the request was interrupted. A begin or a read that was interrupted
+	// changed nothing; an interrupted COMMIT's outcome is unknown, so only a
+	// read may be repeated on it.
 	CauseInterrupted
 	// CauseFailureResponse is a failure response of the database, which is
 	// not told apart from the leftover bytes of a leadership transfer.

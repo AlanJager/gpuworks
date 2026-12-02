@@ -51,7 +51,7 @@ func (a *App) classifyJoinedStore(ctx context.Context) error {
 		}
 	}
 	announced := false
-	waiting := classificationWait{log: a.log}
+	waiting := classificationWait{log: a.log, step: "classification"}
 	for {
 		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
 		st, legacy, err := classifier.OpenClassifiedStore(attempt, b)
@@ -76,16 +76,21 @@ func (a *App) classifyJoinedStore(ctx context.Context) error {
 				// The classified store opened without this server's extension
 				// schemas. A member applies none itself: it waits for the
 				// cluster upgrade to apply the ones that are missing.
+				adopting := classificationWait{log: a.log, step: "extension_schemas"}
 				for {
 					err := a.adoptExtensionSchemas(ctx)
 					if err == nil {
+						adopting.done()
 						break
 					}
-					if !errors.Is(err, store.ErrExtensionSchemaNotApplied) {
-						return err
+					if errors.Is(err, store.ErrExtensionSchemaNotApplied) {
+						if !a.waitForClusterUpgrade(ctx, &announced) {
+							return ctx.Err()
+						}
+						continue
 					}
-					if !a.waitForClusterUpgrade(ctx, &announced) {
-						return ctx.Err()
+					if !store.StartupClassificationUnanswered.Unanswered(err) || !adopting.wait(ctx, err) {
+						return err
 					}
 				}
 				// Say which executable this member runs now, so an upgrade
@@ -121,10 +126,11 @@ func (a *App) classifyJoinedStore(ctx context.Context) error {
 	}
 }
 
-// classificationWait paces and reports a member's repeated startup
-// classification while the database cannot answer it yet.
+// classificationWait paces and reports one of a member's startup reads
+// (step) repeated while the database cannot answer it yet.
 type classificationWait struct {
 	log      *slog.Logger
+	step     string
 	attempts int
 	since    time.Time
 	reported time.Time
@@ -146,8 +152,8 @@ func (w *classificationWait) wait(ctx context.Context, err error) bool {
 	}
 	if w.reported.IsZero() || now.Sub(w.reported) >= classificationReportEvery {
 		w.reported = now
-		w.log.Warn("cluster database cannot classify this member yet; business stays closed and the member retries",
-			"attempts", w.attempts, "waiting", now.Sub(w.since).Round(time.Millisecond).String(), "err", err)
+		w.log.Warn("cluster database cannot answer this member's startup read yet; business stays closed and the member retries",
+			"step", w.step, "attempts", w.attempts, "waiting", now.Sub(w.since).Round(time.Millisecond).String(), "err", err)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		w.pause = 0
@@ -164,11 +170,28 @@ func (w *classificationWait) wait(ctx context.Context, err error) bool {
 	}
 }
 
-// done reports a classification that succeeded after waiting.
+// done reports a read that succeeded after waiting.
 func (w *classificationWait) done() {
 	if w.attempts > 0 {
-		w.log.Info("cluster database classified this member after waiting",
-			"attempts", w.attempts+1, "waited", time.Since(w.since).Round(time.Millisecond).String())
+		w.log.Info("cluster database answered this member's startup read after waiting",
+			"step", w.step, "attempts", w.attempts+1, "waited", time.Since(w.since).Round(time.Millisecond).String())
+	}
+}
+
+// retryStartupRead runs op until it succeeds or fails with something other
+// than a transient answer of the database (StartupClassificationUnanswered),
+// pausing and reporting as the classification does. step names op in the log.
+func (a *App) retryStartupRead(ctx context.Context, step string, op func() error) error {
+	waiting := classificationWait{log: a.log, step: step}
+	for {
+		err := op()
+		if err == nil {
+			waiting.done()
+			return nil
+		}
+		if !store.StartupClassificationUnanswered.Unanswered(err) || !waiting.wait(ctx, err) {
+			return err
+		}
 	}
 }
 
@@ -238,8 +261,11 @@ func (a *App) prepareJoinedMaterialRuntime(ctx context.Context) error {
 		return nil
 	}
 	for {
-		phase, err := a.store.ReadMaintenancePhase(ctx)
-		if err != nil {
+		var phase store.MaintenancePhaseState
+		if err := a.retryStartupRead(ctx, "maintenance_phase", func() (err error) {
+			phase, err = a.store.ReadMaintenancePhase(ctx)
+			return err
+		}); err != nil {
 			return err
 		}
 		if a.businessHTTP != nil {
@@ -261,7 +287,7 @@ func (a *App) prepareJoinedMaterialRuntime(ctx context.Context) error {
 		case <-timer.C:
 		}
 	}
-	if err := installVerifiedJoinedCatalog(ctx, a.cfg, a.store); err != nil {
+	if err := a.installJoinedCatalog(ctx); err != nil {
 		return err
 	}
 	bundle, err := readEnrollmentBundle(a.cfg.DataDir, false)
@@ -276,6 +302,13 @@ func (a *App) prepareJoinedMaterialRuntime(ctx context.Context) error {
 		return joinErr
 	}
 	return a.assembleClosedMemberMaterials(ctx, bundle, joinErr == nil)
+}
+
+// installJoinedCatalog installs the verified joined catalog, waiting out a
+// transient answer of the database. A repeat is safe: a package already in
+// place is loaded, not published again.
+func (a *App) installJoinedCatalog(ctx context.Context) error {
+	return a.retryStartupRead(ctx, "joined_catalog", func() error { return installVerifiedJoinedCatalog(ctx, a.cfg, a.store) })
 }
 
 // installVerifiedJoinedCatalog publishes the packages received during join to
