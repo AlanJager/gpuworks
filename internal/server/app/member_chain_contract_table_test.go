@@ -153,6 +153,7 @@ var (
 func closedCells(refusal string) map[string]chainWant {
 	refused := notReady(refusal)
 	return map[string]chainWant{
+		"public healthz":       liveClosed,
 		"member healthz":       refused,
 		"member healthz, gzip": refused,
 		"readyz":               refused,
@@ -171,6 +172,9 @@ func closedCells(refusal string) map[string]chainWant {
 // chainExpectations is the table: state, then path class.
 var chainExpectations = map[string]map[string]chainWant{
 	stateLeader: {
+		"public healthz":     liveOpen(1),
+		"member ask":         notPublic,
+		"member route path":  notPublic,
 		"member healthz":     memberHealth(1, true),
 		"readyz":             ready(1),
 		"upgrade progress":   progress(true),
@@ -182,6 +186,9 @@ var chainExpectations = map[string]map[string]chainWant{
 		chainInvariant:       holds,
 	},
 	stateFollower: {
+		"public healthz":    liveOpen(1),
+		"member ask":        notPublic,
+		"member route path": notPublic,
 		// Probes are answered by the member they ask about.
 		"member healthz":   memberHealth(1, true),
 		"readyz":           ready(1),
@@ -200,6 +207,7 @@ var chainExpectations = map[string]map[string]chainWant{
 	// admission it closed is then missing.
 	stateProofLapsed: closedCells(refusalProofExpired + "|" + refusalProofMissing),
 	stateClusterUpgrade: {
+		"public healthz":       liveClosed,
 		"member healthz":       upgradeRefusal,
 		"member healthz, gzip": upgradeRefusal,
 		"readyz":               upgradeRefusal,
@@ -214,6 +222,9 @@ var chainExpectations = map[string]map[string]chainWant{
 		chainInvariant:         holds,
 	},
 	stateLeaderUnknown: {
+		"public healthz":    liveOpen(1),
+		"member ask":        notPublic,
+		"member route path": notPublic,
 		// An observation that went stale says nothing about the cluster, so
 		// readiness and the member's answers stay as a follower's (ADR 0106
 		// decision 2, kept by ADR 0109): an ordinary slow election does not
@@ -230,6 +241,9 @@ var chainExpectations = map[string]map[string]chainWant{
 		"business write":     notReady(refusalNoKnownLeader),
 	},
 	stateForwardUnreachable: {
+		"public healthz":     liveOpen(1),
+		"member ask":         notPublic,
+		"member route path":  notPublic,
 		"agent ctrl connect": {agentNowhere: true},
 		"agent data connect": notReady(refusalLeaderUnreachable),
 		"auth":               notReady(refusalLeaderUnreachable),
@@ -241,13 +255,6 @@ var chainExpectations = map[string]map[string]chainWant{
 // Cells open tickets will add, each in the change that fixes it, failing on
 // the code before that change. This list is documentation; nothing reads it.
 //
-//   - GWKS-652 (PR #325), "public healthz" in every state: liveOpen(1) in
-//     leader, follower, leader unknown and route unreachable; liveClosed in
-//     the three closed states. Today the gate answers 200 with no body.
-//   - GWKS-641 (PR #330), "member ask" and "member route path" in leader,
-//     follower, leader unknown and route unreachable: notPublic, with no
-//     member's route asked. Today a follower forwards them and the leader's
-//     route answers the question.
 //   - GWKS-633 (ADR 0106), route unreachable: "member healthz"
 //     memberHealth(1, false), "readyz" notReady(refusalLeaderUnreachable),
 //     "upgrade progress" progress(false), and the invariant cell. Its change
@@ -260,6 +267,7 @@ var chainExpectations = map[string]map[string]chainWant{
 //     follower and leader unknown; memberHealth(1, false) in route
 //     unreachable, which needs GWKS-633 as well. Today the member answers
 //     are lost when the router compresses the body.
-//   - ADR 0109's listener function axis (a gateway-only listener answers
-//     /api/ business with 404 on every member, and does not forward it):
-//     a second axis of path classes, with its own ticket.
+//   - GWKS-660 (PR #335), the listener function axis: on an address that
+//     does not serve a function, its paths are 404 on every member, open or
+//     closed, and never forwarded (business /api/ on a gateway-only address,
+//     /v1 on a console-only one, agent connect without agent).
