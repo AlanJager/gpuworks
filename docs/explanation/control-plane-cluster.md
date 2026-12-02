@@ -106,6 +106,7 @@
 | `slow_step` | 每个成员 | 数据库进程主循环里的一步用了 `took_ms` 毫秒（达到 100 毫秒才写）：`step` 是 `recv`（处理一条消息）、`tick`、`apply`（应用已提交的日志，`entries` 条）、`fsm_apply`（其中一条）、`snapshot_begin`、`snapshot_restore`。这一步进行时本成员既不发心跳也不应答 leader |
 | `loop_late` | 每个成员 | 数据库进程的主循环晚了 `late_ms` 才轮到（进程没被调度，或循环里有一步太久）；达到 250 毫秒才写 |
 | `slow_log_write` | 每个成员 | 一次 Raft 日志落盘用了 `ms` 毫秒；达到 500 毫秒才写 |
+| `local_append_failed`、`failstop` | 写本地日志失败的成员 | 从 `index` 起的一次 Raft 日志落盘失败（`code` 是 Raft 的错误码，磁盘满是 22，其他 I/O 错误是 18），而其他投票成员已经提交了其中的条目（`commit`，本成员已落盘到 `last_stored`）。这些条目本成员既不能丢，也存不下，于是停止参与集群（`failstop`），数据库进程以状态 75 退出，server 随之退出并写一条 `dqlite helper stopped code=CLUSTER_DATABASE_LOCAL_WRITE_FAILED`，带数据目录 `path` 和它所在文件系统的 `available_bytes`、`total_bytes`。服务单元重新拉起这个成员后，它从磁盘上已有的日志接着向 leader 追。两条都按错误记录，不占每分钟 240 条的上限（见下文）；一次停止可能有几条 `local_append_failed`（每个待完成的写一条），`failstop` 只有一条 |
 | `peer_connect_failed`、`peer_send_failed` | 每个成员 | 到另一个成员（`peer`、`peer_address`）的连接失败（第 `attempts` 次）、发送失败 |
 | `peer_connected`、`peer_accepted`、`peer_disconnected` | 每个成员 | 到另一个成员的连接建立（试了 `attempts` 次，用时 `took_ms`）、接受了它连过来的连接、连接断开（`dir=out` 是本成员连出去的，`dir=in` 是对方连进来的） |
 | `peer_io` | 原 leader；发起选举的成员 | 每条记录最多两个成员，成员多时连写几条；数据库进程记住最先见到的八个成员。紧跟 `step_down reason=no_majority_contact`（`trigger=step_down`）和 `election_start reason=election_timeout`（`trigger=election_start`）：每个其他成员 `id:send=…:sent=…:recv=…:out=<状态>/<毫秒>:in=<条数>/<毫秒>`。`send` 是上一条给它的消息交给连接距今多少毫秒，`sent` 是上一次写完成距今，`recv` 是上一次从它读到消息距今（`-1` 为从未）；`out` 是连出去的连接的状态（`up`、`trying`、`down`）和进入该状态多久，`in` 是它连进来的连接数和上次变化多久 |
@@ -115,7 +116,7 @@
 | `proxy_closed` | 每个成员 | 一条经本成员到它自己数据库节点的连接没有道别就断了；健康的集群每秒有好几条，所以每 10 分钟只写一条并带略去的条数 |
 | `dropped` | 每个成员 | 有记录没写出来：`reason=reader_behind` 是 server 没来得及读，`library_queue_full` 是数据库进程内的队列满了 |
 
-重复出现的情况（`loop_late`、`slow_log_write`、`slow_step`、同一个成员的连接失败、同一条 `app` 告警）每 10 秒只写一条，`suppressed` 是其间略去的条数。一个与其他成员失联的成员每个选举超时发起一次选举：`election_start`、`election_retry`、`pre_vote_won`、对同一个候选成员的 `vote_reply`、候选与跟随之间的 `state`、角色变化后的 `health`，每一种先照常写 6 条，之后同样每 10 秒一条；安静满一分钟后重新计。server 另有自己的上限：一个数据库进程一分钟最多记 240 条，超出的只计数，下一分钟写一行 `cluster database role events suppressed suppressed=…`。`step_down`、`election_won`、`following`、`dropped`、进入或离开 `LEADER` 的 `state`、紧跟让位、选举和角色变化的 `peer_io` 与 `tcp`，以及 leader 变化的汇总不占这个上限，另有自己的上限：每分钟 1200 条，每一种的第一条必写，超出的同样只计数，下一分钟写一行带 `kind=leadership` 的 `cluster database role events suppressed`。连接的建立与断开（`peer_connected`、`peer_accepted`、`peer_disconnected`，按成员和方向分别计）先照常写 6 条，之后每 10 秒一条。数据库进程每 0.2 秒把攒下的记录交出一次，所以相邻几行在日志里的先后可能与发生的先后差零点几秒，要排先后时按 `observed_at`。数据库进程把记录放进内存里的定长队列，另一个线程写出；写不出去时丢记录并计数，Raft 的主循环不等它。
+重复出现的情况（`loop_late`、`slow_log_write`、`slow_step`、同一个成员的连接失败、同一条 `app` 告警）每 10 秒只写一条，`suppressed` 是其间略去的条数。一个与其他成员失联的成员每个选举超时发起一次选举：`election_start`、`election_retry`、`pre_vote_won`、对同一个候选成员的 `vote_reply`、候选与跟随之间的 `state`、角色变化后的 `health`，每一种先照常写 6 条，之后同样每 10 秒一条；安静满一分钟后重新计。server 另有自己的上限：一个数据库进程一分钟最多记 240 条，超出的只计数，下一分钟写一行 `cluster database role events suppressed suppressed=…`。`step_down`、`election_won`、`following`、`dropped`、`local_append_failed`、`failstop`、进入或离开 `LEADER` 的 `state`、紧跟让位、选举和角色变化的 `peer_io` 与 `tcp`，以及 leader 变化的汇总不占这个上限，另有自己的上限：每分钟 1200 条，每一种的第一条必写，超出的同样只计数，下一分钟写一行带 `kind=leadership` 的 `cluster database role events suppressed`。连接的建立与断开（`peer_connected`、`peer_accepted`、`peer_disconnected`，按成员和方向分别计）先照常写 6 条，之后每 10 秒一条。数据库进程每 0.2 秒把攒下的记录交出一次，所以相邻几行在日志里的先后可能与发生的先后差零点几秒，要排先后时按 `observed_at`。数据库进程把记录放进内存里的定长队列，另一个线程写出；写不出去时丢记录并计数，Raft 的主循环不等它。
 
 **怎么读一次 leader 变化**：先在三个成员的日志里找同一时刻的 `cluster database leader changed`，`reason` 说的是这个成员自己看到的；说 `not seen by this member` 时到另外两个成员的日志里看。然后按下面对照：
 
@@ -129,6 +130,7 @@
 | 原 leader：`transfer_start`，目标成员：`election_start reason=transfer_requested` | 有人要求交接（升级命令，或成员正常停止） |
 | 某个成员的数据库进程刚启动：`following` 之后不到一秒出现 `slow_step step=apply entries=<N> took_ms=<几千>`，随后 `loop_late` | 重启的成员在第一次听到 leader 时，把上一次快照之后的全部日志（最多约 1024 条）在主循环里一次应用完，这几秒里它不应答。用时随条数增长，与数据库总大小无关。此时若另一个成员也不在，leader 会因为收不到多数应答而让位 |
 | 原 leader 的日志在那一刻中断，重新开始于 `state old=UNAVAILABLE` | 原 leader 的进程退出或被重启 |
+| 原 leader 中断前最后是 `local_append_failed` 与 `failstop`，随后 `dqlite helper stopped code=CLUSTER_DATABASE_LOCAL_WRITE_FAILED` | 原 leader 写不进自己的日志（`code=22` 是磁盘满），停下并退出。看 `available_bytes`；清出空间后服务单元拉起的成员自己追上，不需要别的操作。另外两个成员照常选出新 leader，已确认的写入都在 |
 
 例子（三个成员，原 leader 的数据库进程被冻结 2 秒）。跟随成员的 `health` 里自己的循环正常（`loop_late_max_ms=23`），原 leader 恢复后的第一条记录是 `loop_late late_ms=1990`：问题在原 leader 自己这一侧。
 
@@ -151,6 +153,8 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" o
 ## 数据库辅助程序的协议版本
 
 server 启动辅助程序时读它的一行就绪声明，其中 `protocol` 是辅助程序实现的协议版本。server 只接受自己支持的版本；版本不同或声明里没有版本时拒绝启动数据库，错误信息写出两边的版本。辅助程序与 server 要成对安装。
+
+辅助程序运行中退出时 server 跟着退出，由服务单元把两者一起拉起。辅助程序因写本地日志失败而停下时以状态 75 退出（见上面的 `failstop`）；认得这个状态的 server 退出时写明失败码 `CLUSTER_DATABASE_LOCAL_WRITE_FAILED` 和数据目录，不认得的 server 把它当作一次普通的意外退出。这个状态不属于协议版本：两边版本不同不影响启动。
 
 ## 升级集群的表结构
 

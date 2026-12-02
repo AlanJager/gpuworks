@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/canonical/go-dqlite/v3/client"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // fakeHelper installs a shell script as the database process. Each script
@@ -218,6 +220,36 @@ func TestHelperDeathIsReportedOnlyWhileGuarded(t *testing.T) {
 	case <-died:
 	case <-time.After(time.Second):
 		t.Fatal("guard missed an exit that happened before it")
+	}
+}
+
+// A child that stopped its node after its own log write failed is reported
+// with the code and the directory it serves, so the server's last words name
+// the disk; the exit status stays reachable under the code.
+func TestHelperLocalWriteStopIsReportedWithItsDirectory(t *testing.T) {
+	died := expectHelperDeath(t)
+	dir := t.TempDir()
+	fakeHelper(t, fakeReady+`sleep 0.2; exit 75`)
+	process, _, err := startHelperUntilReady(t.Context(), []string{"--dir", dir, "--address", "127.0.0.1:9001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process.guard()
+	select {
+	case err := <-died:
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != messages.ErrorClusterDatabaseLocalWriteFailed || product.Params()["path"] != dir {
+			t.Fatalf("death=%v", err)
+		}
+		if _, ok := product.Params()["available_bytes"]; !ok {
+			t.Fatalf("statfs of %s was not read: %v", dir, product.Params())
+		}
+		var exit interface{ ExitCode() int }
+		if !errors.As(err, &exit) || exit.ExitCode() != HelperExitLocalWriteFailed {
+			t.Fatalf("exit status lost: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("unexpected exit was not reported")
 	}
 }
 
