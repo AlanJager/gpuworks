@@ -46,9 +46,6 @@ const chainServedByHeader = "X-Test-Served-By"
 
 var chainClient = &http.Client{Transport: &http.Transport{DisableCompression: true}}
 
-// memberRoutePrefixForChain starts the paths only the member route answers.
-const memberRoutePrefixForChain = "/_member/"
-
 // The outer chain of a cluster member, through the real components, against
 // the table in member_chain_contract_table_test.go. Each member is assembled
 // as a closed member and its business generation are:
@@ -123,33 +120,56 @@ func requireChainDatabaseHelper(t *testing.T) {
 	t.Skip("GPUWORKS_DQLITE_BIN does not name the gpuworks-dqlite executable")
 }
 
-// Every row is a state and every cell a path class or the invariant; a path
-// class is listed once.
-func TestMemberOuterChainTableNamesItsCells(t *testing.T) {
-	names := map[string]bool{chainInvariant: true}
+// Every state has exactly one entry for every path class and for its
+// readiness invariant: a cell in the table, or a gap naming the ticket or ADR
+// whose change adds it. A cell dropped from the table without a gap fails.
+func TestMemberOuterChainTableIsComplete(t *testing.T) {
+	names := []string{chainInvariant}
 	for _, path := range chainPaths {
-		if names[path.name] {
+		if slices.Contains(names, path.name) {
 			t.Fatalf("path class %q is listed twice", path.name)
 		}
-		names[path.name] = true
+		names = append(names, path.name)
 	}
 	if len(chainExpectations) != len(chainStates) {
 		t.Fatalf("%d rows for %d states", len(chainExpectations), len(chainStates))
 	}
-	for state, cells := range chainExpectations {
+	seen := map[[2]string]string{}
+	place := func(state, name, where string) {
+		t.Helper()
 		if !slices.Contains(chainStates, state) {
-			t.Fatalf("row %q is not a state", state)
+			t.Fatalf("%s: %q is not a state", where, state)
 		}
+		if !slices.Contains(names, name) {
+			t.Fatalf("%s: state %q names %q, which is not a path class", where, state, name)
+		}
+		key := [2]string{state, name}
+		if before, ok := seen[key]; ok {
+			t.Fatalf("state %q, %q is both %s and %s", state, name, before, where)
+		}
+		seen[key] = where
+	}
+	for state, cells := range chainExpectations {
 		for name := range cells {
-			if !names[name] {
-				t.Fatalf("state %q has a cell for %q, which is not a path class", state, name)
+			place(state, name, "in the table")
+		}
+	}
+	for _, gap := range chainGaps {
+		if !strings.HasPrefix(gap.ticket, "GWKS-") && !strings.HasPrefix(gap.ticket, "ADR ") {
+			t.Fatalf("gap %q/%q names no ticket or ADR: %q", gap.state, gap.path, gap.ticket)
+		}
+		place(gap.state, gap.path, "a gap for "+gap.ticket)
+	}
+	for _, state := range chainStates {
+		for _, name := range names {
+			if _, ok := seen[[2]string{state, name}]; !ok {
+				t.Errorf("state %q has neither a cell nor a gap for %q", state, name)
 			}
 		}
 	}
 }
 
 type chainCluster struct {
-	t       *testing.T
 	members map[uint64]*chainMember
 	nodes   atomic.Int64
 	st      *store.Store
@@ -175,7 +195,7 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 	t.Helper()
 	authority := newForwardCluster(t)
 	log := slog.New(slog.DiscardHandler)
-	c := &chainCluster{t: t, members: map[uint64]*chainMember{}, st: st}
+	c := &chainCluster{members: map[uint64]*chainMember{}, st: st}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	for _, id := range []uint64{1, 2} {
@@ -197,7 +217,13 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		m.gate.refusals = refusals
 		m.gate.requireMaterialEligibility()
 		m.gate.setMaterialEligibility(eligibility)
-		m.gate.upgradeProgress = newClusterUpgradeProgress(&fakeUpgradeProgress{status: upgradeFacts(store.MaintenanceServing, 1, 1)})
+		// The upgrade facts agree with the member's state: an upgrade window
+		// while its business is closed for one, serving otherwise.
+		phase := store.MaintenanceServing
+		if id == 1 && state == stateClusterUpgrade {
+			phase = store.MaintenanceFrozen
+		}
+		m.gate.upgradeProgress = newClusterUpgradeProgress(&fakeUpgradeProgress{status: upgradeFacts(phase, 1, 1)})
 		m.hub = hub.New(st, log)
 		business := &App{store: st, hub: m.hub, log: log, memberState: memberState{materialEligibility: eligibility}}
 		m.runtime = &memberRuntime{business: business, borrowed: true, refusals: refusals}
@@ -371,7 +397,7 @@ func (c *chainCluster) checkCell(t *testing.T, token string, path chainPath, wan
 		resp, body := c.send(t, token, path)
 		checkAnswer(resp, body, want, report)
 	}
-	if strings.HasPrefix(path.path, memberRoutePrefixForChain) {
+	if strings.HasPrefix(path.path, memberRoutePrefix) {
 		// Only this state's member route cells send one, so a count is theirs.
 		for _, m := range c.members {
 			if n := m.asked.Load(); n != 0 {

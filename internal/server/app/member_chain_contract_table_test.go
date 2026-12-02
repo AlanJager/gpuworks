@@ -10,8 +10,10 @@ import "net/http"
 // and checks each cell, and then the readiness invariant of the state.
 //
 // The table holds only cells the code meets, each asserted unconditionally.
-// The cells open tickets will add are listed in the comment at the end of
-// this file; each fixing change adds its own, failing before its fix.
+// Every other state x path pair is in chainGaps, naming the ticket or ADR
+// whose change adds it; that change moves the pair into the table, failing
+// before its fix. Gaps are never run; TestMemberOuterChainTableIsComplete
+// requires the table and the gaps together to cover every pair once.
 
 // chainPath is one class of path a client, an entry layer or an agent sends
 // to a member's public listener.
@@ -25,7 +27,7 @@ type chainPath struct {
 	// header is sent as well.
 	header map[string]string
 	// agent is set on the agent connect paths: the cell is checked by an
-	// agent's own connection code (agentServed), or by the handshake's
+	// agent's own connection code (checkAgent), or by the handshake's
 	// answer when the member refuses it.
 	agent string
 }
@@ -158,8 +160,6 @@ func closedCells(refusal string) map[string]chainWant {
 		"member healthz, gzip": refused,
 		"readyz":               refused,
 		"upgrade progress":     progress(false),
-		"member ask":           refused,
-		"member route path":    refused,
 		"agent ctrl connect":   refused,
 		"agent data connect":   refused,
 		"auth":                 refused,
@@ -212,8 +212,6 @@ var chainExpectations = map[string]map[string]chainWant{
 		"member healthz, gzip": upgradeRefusal,
 		"readyz":               upgradeRefusal,
 		"upgrade progress":     progress(false),
-		"member ask":           upgradeRefusal,
-		"member route path":    upgradeRefusal,
 		"agent ctrl connect":   upgradeRefusal,
 		"agent data connect":   upgradeRefusal,
 		"auth":                 upgradeRefusal,
@@ -252,22 +250,58 @@ var chainExpectations = map[string]map[string]chainWant{
 	},
 }
 
-// Cells open tickets will add, each in the change that fixes it, failing on
-// the code before that change. This list is documentation; nothing reads it.
+// chainGap is a state x path pair the table does not assert yet. It names
+// the ticket or ADR whose change adds the cell; the expected answer is in
+// that change's design, not here, and a gap is never run.
+type chainGap struct {
+	state, path, ticket string
+}
+
+// chainGaps are the pairs open work adds. Beside these, two cells assert
+// less than their ticket will: "agent ctrl connect" with the leader unknown
+// or the route unreachable only requires that no hub holds the session;
+// ADR 0109 and GWKS-633 refuse it at once with the business code.
 //
-//   - GWKS-633 (ADR 0106), route unreachable: "member healthz"
-//     memberHealth(1, false), "readyz" notReady(refusalLeaderUnreachable),
-//     "upgrade progress" progress(false), and the invariant cell. Its change
-//     also refuses a new ctrl connect with leader_unreachable, which
-//     tightens that state's "agent ctrl connect" cell.
-//   - ADR 0109 (member serving state), leader unknown: "agent ctrl connect"
-//     becomes notReady(refusalNoKnownLeader), refused at once rather than
-//     held by the relay.
-//   - GWKS-659, "member healthz, gzip": memberHealth(1, true) in leader,
-//     follower and leader unknown; memberHealth(1, false) in route
-//     unreachable, which needs GWKS-633 as well. Today the member answers
-//     are lost when the router compresses the body.
-//   - GWKS-660 (PR #335), the listener function axis: on an address that
-//     does not serve a function, its paths are 404 on every member, open or
-//     closed, and never forwarded (business /api/ on a gateway-only address,
-//     /v1 on a console-only one, agent connect without agent).
+// In the proof-lapsed state the generation stays installed: the test wires
+// no invalidation, so the gate refuses on the proof alone, as it does in the
+// moment before a member withdraws its generation.
+var chainGaps = []chainGap{
+	// GWKS-659: member healthz keeps the member answers for a client that
+	// takes gzip; today the router compresses the body before they are
+	// added, and they are lost.
+	{stateLeader, "member healthz, gzip", "GWKS-659"},
+	{stateFollower, "member healthz, gzip", "GWKS-659"},
+	{stateLeaderUnknown, "member healthz, gzip", "GWKS-659"},
+	// Also needs GWKS-633: business_ready false.
+	{stateForwardUnreachable, "member healthz, gzip", "GWKS-659"},
+
+	// GWKS-633 (ADR 0106): a follower whose route to the leader is down says
+	// so in readyz (503 leader_unreachable), member healthz (business_ready
+	// false) and upgrade progress (business_open false), and then agrees
+	// with business.
+	{stateForwardUnreachable, "member healthz", "GWKS-633"},
+	{stateForwardUnreachable, "readyz", "GWKS-633"},
+	{stateForwardUnreachable, "upgrade progress", "GWKS-633"},
+	{stateForwardUnreachable, chainInvariant, "GWKS-633"},
+
+	// ADR 0109 decision 4: no /_member/ path is answered on a public
+	// listener in any state, so a closed member answers 404 too; today it
+	// gives its closed refusal.
+	{stateNoGeneration, "member ask", "ADR 0109"},
+	{stateNoGeneration, "member route path", "ADR 0109"},
+	{stateProofLapsed, "member ask", "ADR 0109"},
+	{stateProofLapsed, "member route path", "ADR 0109"},
+	{stateClusterUpgrade, "member ask", "ADR 0109"},
+	{stateClusterUpgrade, "member route path", "ADR 0109"},
+
+	// ADR 0109 (ADR 0106 decision 2): with the leader unknown readyz stays
+	// 200 while business is refused. This is the one intended exception to
+	// the invariant; the cell stays a gap for as long as the ADR keeps it.
+	{stateLeaderUnknown, chainInvariant, "ADR 0109"},
+}
+
+// GWKS-660 (PR #335) adds a second axis, the listener function, rather than
+// cells: on an address that does not serve a function, its paths are 404 on
+// every member, open or closed, and never forwarded (business /api/ on a
+// gateway-only address, /v1 on a console-only one, agent connect without
+// agent).
