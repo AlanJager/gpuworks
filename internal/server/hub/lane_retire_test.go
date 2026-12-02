@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -375,7 +376,7 @@ func TestRetiredLaneRefusesANonTunnelStreamOpenedDuringTheRetirement(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.sess.newLaneStream(conn, f.lane, proto.StreamLogtail); err == nil || !strings.Contains(err.Error(), "retired") {
+	if _, err := f.sess.newLaneStream(conn, f.lane, proto.StreamLogtail); !errors.Is(err, ErrDataLaneUnavailable) {
 		t.Fatalf("a log tail opened on a retired lane: %v", err)
 	}
 	tconn, _, err := writeStreamHeader(context.Background(), f.lane, proto.StreamHeader{Kind: proto.StreamTunnel})
@@ -438,5 +439,35 @@ func TestStopSessionsClosesARetiredLaneWithAnOpenTunnel(t *testing.T) {
 	case <-stopped:
 	case <-time.After(10 * time.Second):
 		t.Fatal("StopSessions did not return after closing the retired lane")
+	}
+}
+
+// A data-stream RPC whose stream a retirement resets returns at once, though
+// the lane stays up for its tunnels and no reply comes over ctrl: the lane
+// replaced case, where the session itself does not close.
+func TestCallOnDataStreamEndsWhenARetirementResetsItsStream(t *testing.T) {
+	f := newRetireFixture(t, true)
+	result := make(chan error, 1)
+	opened := make(chan struct{})
+	go func() {
+		_, err := f.sess.CallOnDataStream(context.Background(), proto.StreamPeerRelaySend, proto.RPCImageSyncSend, nil, func(net.Conn) error {
+			close(opened)
+			return nil
+		})
+		result <- err
+	}()
+	<-opened
+	<-f.agent.others // the agent accepted the RPC stream and will not answer
+	f.attachLane(t, f.sess)
+	select {
+	case err := <-result:
+		if !errors.Is(err, ErrDataLaneUnavailable) {
+			t.Fatalf("call ended with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call kept waiting after the retirement reset its stream")
+	}
+	if f.lane.IsClosed() {
+		t.Fatal("the retired lane closed while its tunnel was open")
 	}
 }

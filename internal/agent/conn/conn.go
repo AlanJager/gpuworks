@@ -41,7 +41,9 @@ type Credentials struct {
 	DataLane bool
 	// NoLaneRetire makes the connection behave as an agent from before ADR
 	// 0096: it opens its data lane without declaring proto.CapDataLaneRetire
-	// and closes that lane with its ctrl connection. Mixed-version tests set it.
+	// and closes that lane with its ctrl connection. Test use only: the
+	// mixed-version tests set it; no flag, environment variable or config
+	// file reaches it, so an operator cannot.
 	NoLaneRetire bool
 	BinaryPath   string
 	// ResumeArgs are the arguments the manual upgrade command restarts `run`

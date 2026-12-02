@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 
 	"github.com/libp2p/go-yamux/v5"
 )
@@ -32,7 +33,16 @@ type laneStream struct {
 	// tracked is set for a non-tunnel stream the session records on its
 	// lane, so a retirement of the lane resets it (lane_retire.go).
 	tracked bool
+	// reset is closed once Reset has run, so a caller waiting for a reply
+	// that arrives elsewhere (CallOnDataStream reads it from ctrl) learns
+	// that a retirement aborted its stream while the lane itself lives on.
+	resetOnce sync.Once
+	reset     chan struct{}
 }
+
+// resetDone is closed after the stream was reset; nil-safe for a stream
+// built without the channel.
+func (c *laneStream) resetDone() <-chan struct{} { return c.reset }
 
 // Close closes the stream and forgets it on its lane.
 func (c *laneStream) Close() error {
@@ -67,6 +77,9 @@ func (c *laneStream) CloseWrite() error {
 func (c *laneStream) Reset() error {
 	if c.tracked {
 		c.sess.dropLaneStream(c.ysess, c)
+	}
+	if c.reset != nil {
+		c.resetOnce.Do(func() { close(c.reset) })
 	}
 	if r, ok := c.Conn.(interface{ Reset() error }); ok {
 		return r.Reset()

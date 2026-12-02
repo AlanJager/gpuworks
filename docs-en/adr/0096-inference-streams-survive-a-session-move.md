@@ -18,6 +18,7 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
    - No new streams are opened on it: the retired lane is taken off the session, so `dataLaneRoute` no longer sees it. No yamux GoAway is sent: on a normal GoAway, go-yamux v5's `handleGoAway` returns `ErrRemoteGoAway` and `recv` then closes the whole session (`session.go:691-695, 829-833`), which would close the very streams this keeps. Streams the agent opens on a retired lane (telemetry streams) are reset by the server at once: `acceptDataStreams` (`hub/telemetry.go`) accepts them as usual today and needs a "this lane is retired" check.
    - `tunnel` streams already open on it keep forwarding until they end on their own (the engine finishes, the client disconnects, or either end resets). PD KV bootstrap (`pd_bootstrap.go`) also uses `tunnel`, so it is kept too.
    - Every other kind of stream is handled by an allow list: only `tunnel` is kept, every data-lane kind other than `tunnel` is reset, and so is any kind added later unless this ADR is revised (the existing ones: `logtail`, `model.*`, `image.*`, `file.large_read`, `peer.relay.*`, `storage.*`, `agent.upgrade`, `diagnostics.read`, and the telemetry streams). They may break anyway, and streams such as log follow have no natural end, so keeping them would stop the lane from ever finishing its retirement.
+   - A non-`tunnel` stream the server has already half-closed (`Close`) and that only waits for the agent's end is no longer recorded, so it is not reset and ends on its own, for example an `image.write` the server closed after writing while the agent is still running docker load. Such streams all have a natural end, so they cannot keep the lane from ever finishing its retirement.
    - The yamux is closed when no stream is left on it. There is no time limit, in line with the 2026-11-13 decision; yamux's own keepalive keeps working, so if the other end is really gone the lane closes on a keepalive failure and its streams end with it.
    - When the business generation stops (`StopSessions`) and when the process exits, retired lanes are closed together with the current one, with no separate set: each data lane's WebSocket is tied by `ServeWS` to the session work's ctx (`websocket.go`, `AfterFunc`); on retirement `serveDataLane` keeps waiting on this lane's `CloseChan` inside the session work, so cancelling the ctx when the business generation stops closes it.
 
@@ -46,7 +47,7 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
    - Each agent connection keeps one retirement notice signal (`laneRetirement.notice`), closed by a `lane.retire` on the current lane, which wakes the attempt serving that lane so it dials again; which lane is current comes from the existing `dataSess` and is not recorded separately.
    - Zero streams is detected with go-yamux's `NumStreams()`, checked once a second on a retiring lane; no separate counter.
 
-   The new code goes into new files (`hub/lane_retire.go`, `agent/conn/datalane_retire.go`): `hub.go` (586 lines) and `session.go` (593 lines) are close to 600 lines and `agent/conn/conn.go` was exactly 600 (593 after the implementation moved one function out), so none of them gets more code.
+   The new code goes into new files (`hub/lane_retire.go`, `agent/conn/datalane_retire.go`): `hub.go` (586 lines), `session.go` (593 lines) and `agent/conn/conn.go` (600 lines) are at or close to 600 lines, so no new logic goes into them. The implementation added only one field to `session.go` (594 lines), the one that records retired lanes, and moved one function each out of `hub.go` and `conn.go` unchanged into new files (572 and 593 lines).
 
 6. **Observation.** One Info line when a retirement starts and one when it ends (logged by the retired lane's own waiting goroutine, so no set is needed): node, session id, reason (`leader_changed` / `session_replaced` / `lane_replaced`), the number of `tunnel` streams at retirement, and at the end how long it took. No new metric or table. Connection diagnostics (`node.connection_diagnostics`) do not show retiring lanes.
 
@@ -97,7 +98,7 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
 
 <!-- translation-source-sha256: 7887b4b732f608a5524077b3bc6c4a3f7da487abe94ec3c9a7e484d8a9f4361c # ADR 0096: A Replaced Data Lane Is Retired Instead of Closed, and Inference Streams in Flight Run to Their End -->
 <!-- translation-source-sha256: e57b607e7191e92c029e43e1f1cc497c7dbac85750ac6e2710f679e91fad6bd3 ## Background -->
-<!-- translation-source-sha256: d3f1eeab66965b722c4466b35f8bc32192e60251abe7745b250d76bb7b698daa ## Decision -->
+<!-- translation-source-sha256: 48a64ee52a6733df0e2e31fedc319224da66be619a1323b584f667e12302546b ## Decision -->
 <!-- translation-source-sha256: fb461dce0b5dcc038b264333b9a40feed847f845bddff19fe9a696b28770caf1 ## Not in scope -->
 <!-- translation-source-sha256: 32d5eabcd608b15c74e1ce00e011e553c3aa7cc931ba608b5b7ffbf59d499f08 ## Trade-offs -->
 <!-- translation-source-sha256: f230c04d1ab2d3d620eb438069ad326f5a8394c0f0e1824549a42ac7d7f20736 ## Verification -->

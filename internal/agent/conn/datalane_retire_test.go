@@ -265,13 +265,19 @@ func TestDataLaneRetire_RefusedRedialRetriesQuicklyThenBacksOff(t *testing.T) {
 			}
 			s.mu.Unlock()
 			retireLane(t, old)
-			// Quick retries, each 200-400ms after the last: more than a
-			// backoff from 1s would allow inside the window.
+			// Quick retries: six hellos within 5s is more than the usual
+			// backoff from 1s allows (about three), so the count proves the
+			// quick window without timing each gap from above, which a
+			// loaded machine or -race would stretch. Each gap still keeps
+			// the 200ms floor of the quick retry.
 			waitHellos(s, 6, 5*time.Second)
 			times := s.helloTimestamps()
+			if len(times) < 6 {
+				t.Fatalf("%d redials within 5s of the notice, want at least 6 (the quick window)", len(times))
+			}
 			for i := 2; i < 6; i++ {
-				if gap := times[i].Sub(times[i-1]); gap < 150*time.Millisecond || gap > 700*time.Millisecond {
-					t.Fatalf("retry %d came %v after the previous, want about 200-400ms", i, gap)
+				if gap := times[i].Sub(times[i-1]); gap < 150*time.Millisecond {
+					t.Fatalf("retry %d came %v after the previous, want at least about 200ms", i, gap)
 				}
 			}
 			// Past the window the usual backoff takes over.

@@ -18,6 +18,7 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
    - 不再在上面开新流：退役通道从会话里摘掉，`dataLaneRoute` 看不到它。不发 yamux GoAway：go-yamux v5 收到正常 GoAway 时 `handleGoAway` 返回 `ErrRemoteGoAway`，`recv` 随即关闭整个会话（`session.go:691-695, 829-833`），会把要保住的流一起关掉。agent 在退役通道上新开的流（遥测流）由 server 直接 reset：`acceptDataStreams`（`hub/telemetry.go`）今天照常接收，需要加上「所在通道已退役」的判断。
    - 上面已经开着的 `tunnel` 流照常转发，直到它自己结束（引擎写完、客户端断开或任一端 reset）。PD 的 KV 引导（`pd_bootstrap.go`）也走 `tunnel`，同样保留。
    - 其余所有种类的流按白名单处理：只有 `tunnel` 保留，`tunnel` 以外的数据通道 kind 一律 reset，以后新增的 kind 也如此，除非修订本 ADR（现有的有：`logtail`、`model.*`、`image.*`、`file.large_read`、`peer.relay.*`、`storage.*`、`agent.upgrade`、`diagnostics.read` 以及遥测流）。它们本来允许中断，且日志跟随这类流没有自然结束点，留着会让通道永远退不完。
+   - server 已经半关（`Close`）、只等 agent 那端结束的非 `tunnel` 流不再记录，也就不被 reset，按它自己的结束退出，例如 server 写完后关闭、agent 还在 docker load 的 `image.write`。这类流都有自然的结束点，不会让通道永远退不完。
    - 上面一个流都不剩时关闭 yamux。没有时限，与 2026-11-13 的决定一致；yamux 自己的 keepalive 照旧工作，对端真的不在了，通道会因 keepalive 失败而关闭，流随之结束。
    - 业务代际停止（`StopSessions`）与进程退出时，退役通道与当前通道一起关闭，不需要单独的集合：每条数据通道的 WebSocket 由 `ServeWS` 绑在会话工作的 ctx 上（`websocket.go`，`AfterFunc`），退役时 `serveDataLane` 继续停在这条通道的 `CloseChan` 上、留在会话工作里，业务代际停止取消 ctx 就会关掉它。
 
@@ -46,7 +47,7 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
    - agent 每次连接记一个退役通知信号（`laneRetirement.notice`），由当前通道上的 `lane.retire` 关闭，唤醒正在服务这条通道的那次拨号，让它转去重拨；哪条是当前通道由已有的 `dataSess` 得出，不另记。
    - 零流判断用 go-yamux 的 `NumStreams()`，在退役中的通道上每秒查一次，不另建计数。
 
-   新代码放在新文件里（`hub/lane_retire.go`、`agent/conn/datalane_retire.go`）：`hub.go`（586 行）与 `session.go`（593 行）已接近 600 行，`agent/conn/conn.go` 原为 600 行（实现时把一个函数移出后为 593 行），都不再加代码。
+   新代码放在新文件里（`hub/lane_retire.go`、`agent/conn/datalane_retire.go`）：`hub.go`（586 行）、`session.go`（593 行）与 `agent/conn/conn.go`（600 行）都已接近或达到 600 行，不在里面写新逻辑。实现时 `session.go` 只加了记录退役通道的一个字段（594 行），`hub.go` 与 `conn.go` 各把一个函数原样移到新文件（572 行、593 行）。
 
 6. **观察。** 退役开始与结束各记一行 Info 日志（由退役通道自己的等待协程记，不需要集合）：节点、会话 id、原因（`leader_changed` / `session_replaced` / `lane_replaced`）、退役时 `tunnel` 流数，结束时加上退役时长。不新增指标或表。连接诊断（`node.connection_diagnostics`）不显示退役中的通道。
 

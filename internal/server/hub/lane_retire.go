@@ -131,7 +131,7 @@ func (s *Session) laneRetired(lane *yamux.Session) bool {
 // on a lane retired meanwhile is reset and reported unavailable, as a lane
 // gone before the open would be.
 func (s *Session) newLaneStream(conn net.Conn, lane *yamux.Session, kind string) (net.Conn, error) {
-	ls := &laneStream{Conn: conn, sess: s, ysess: lane}
+	ls := &laneStream{Conn: conn, sess: s, ysess: lane, reset: make(chan struct{})}
 	if kind == proto.StreamTunnel {
 		return ls, nil
 	}
