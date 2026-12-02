@@ -105,13 +105,6 @@ type SpecSource struct {
 	Covers    []SpecFact
 }
 
-// covering is the source vouching for the given facts of one card spec: a
-// document shared by several specs supports different figures of each.
-func (s SpecSource) covering(facts ...SpecFact) SpecSource {
-	s.Covers = facts
-	return s
-}
-
 // CardSpec is one card model's published peak figures. Every figure comes
 // from the vendor's own documents (Sources); the name it is found by was
 // read off real hardware (NameSeen), because a name written from a
