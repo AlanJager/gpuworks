@@ -89,6 +89,10 @@ func translateDockerArgs(args []string) (dockerTranslation, error) {
 			i++
 			val = args[i]
 		}
+		// An environment value is the variable's, quotes included, as
+		// docker run -e passes it; other values lose the quotes their
+		// option's own syntax allows (--gpus '"device=1,3"').
+		raw := val
 		val = strings.Trim(val, `"'`)
 		switch opt {
 		case "--gpus":
@@ -143,7 +147,7 @@ func translateDockerArgs(args []string) (dockerTranslation, error) {
 			}
 			t.Volumes = append(t.Volumes, runtime.Mount{Source: parts[0], Target: parts[1], ReadOnly: len(parts) == 3 && parts[2] == "ro"})
 		case "-e", "--env":
-			k, v, _ := strings.Cut(val, "=")
+			k, v, _ := strings.Cut(raw, "=")
 			t.Env[k] = v
 		default:
 			return t, fmt.Errorf("docker option %s has no Kubernetes equivalent", opt)

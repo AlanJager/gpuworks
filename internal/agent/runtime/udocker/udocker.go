@@ -25,6 +25,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/agent/runtime/procgroup"
 	"gpuworks.ai/gpuworks/internal/agent/runtime/udocker/native"
 	"gpuworks.ai/gpuworks/internal/assets"
+	"gpuworks.ai/gpuworks/internal/commandlog"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -285,7 +286,7 @@ func (d *Driver) ensureOwned(ctx context.Context, root string) error {
 			return err
 		}
 		if !owned {
-			slog.Info("runtime command", "runtime", "udocker", "args", []string{"chown", "-R", d.runUser + ":" + d.runUser, target})
+			slog.Info("runtime command", "runtime", "udocker", "args", commandlog.Argv([]string{"chown", "-R", d.runUser + ":" + d.runUser, target}))
 			if out, err := exec.CommandContext(ctx, "chown", "-R", d.runUser+":"+d.runUser, target).CombinedOutput(); err != nil {
 				return fmt.Errorf("chown -R %s %s: %w: %s", d.runUser, target, err, strings.TrimSpace(string(out)))
 			}
@@ -384,7 +385,7 @@ func (d *Driver) RunWithProgress(ctx context.Context, spec runtime.WorkloadSpec,
 		cmd.Dir = processDir
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // own process group
 	}
-	slog.Info("runtime command", "runtime", d.launcherName(), "args", args)
+	slog.Info("runtime command", "runtime", d.launcherName(), "args", commandlog.Argv(commandlog.RedactArgv(args)))
 	cmd.Stdout = logf
 	cmd.Stderr = logf
 	// Claimed before the launch exists, so an engine process that outlives
@@ -392,7 +393,7 @@ func (d *Driver) RunWithProgress(ctx context.Context, spec runtime.WorkloadSpec,
 	// <defunct> entry under an init that does not reap.
 	procgroup.AdoptOrphans()
 	if err := cmd.Start(); err != nil {
-		slog.Warn("runtime command failed", "runtime", "udocker", "args", args, "err", err)
+		slog.Warn("runtime command failed", "runtime", "udocker", "args", commandlog.Argv(commandlog.RedactArgv(args)), "err", err)
 		logf.Close()
 		return "", err
 	}

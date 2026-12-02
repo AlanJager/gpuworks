@@ -16,6 +16,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/agent/runtime/udocker/native"
+	"gpuworks.ai/gpuworks/internal/commandlog"
 )
 
 // ImageExists checks the udocker local image list.
@@ -263,7 +264,7 @@ func (d *Driver) cliPull(ctx context.Context, image string, onLine func(string))
 			return fmt.Errorf("resolve pinned udocker image %q: %w", image, err)
 		}
 	}
-	slog.Info("runtime command", "runtime", "udocker", "args", []string{"pull", cliImage})
+	slog.Info("runtime command", "runtime", "udocker", "args", commandlog.Argv([]string{"pull", cliImage}))
 	cmd := d.cliPullCommand(ctx, cliImage)
 	baselineBytes := directoryFileBytes(filepath.Join(d.udockerDir, "layers"))
 	stdout, err := cmd.StdoutPipe()
