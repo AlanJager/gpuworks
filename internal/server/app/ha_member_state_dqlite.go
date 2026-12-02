@@ -35,6 +35,9 @@ type memberState struct {
 	// without completing, so that the state is reported once and not on
 	// every pass.
 	materialPending materialPendingNotice
+	// materialReferencesPending says since when full passes have found
+	// database references this member has not received (ADR 0095).
+	materialReferencesPending materialReferencePendingNotice
 
 	// entryCheck observes whether this process may hold the cluster entry.
 	// Nil leaves a business-ready member in the candidate set.

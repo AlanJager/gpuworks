@@ -177,6 +177,16 @@ func newRestartMaterialFixture(t *testing.T, fault string) *restartMaterialFixtu
 			t.Fatal(err)
 		}
 	}
+	if fault == "published-logo" {
+		// A model logo the source already published, as after a completed
+		// pass that followed the model's registration.
+		body := []byte("restart published model logo")
+		name := materialTestDigest(body) + ".png"
+		bodies["model-logos/"+name] = body
+		if err := f.st.DB().Create(&store.Model{Source: "modelscope", SourceID: "restart/published-logo", Revision: "main", Name: "published-logo", LogoPath: name}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, body := range bodies {
 		write(filepath.Join(f.root, name), body)
 	}

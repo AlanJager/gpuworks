@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -46,7 +47,8 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 		}
 		return err
 	}
-	err := replicateRequiredMaterialsWithYield(ctx, a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, func() { a.invalidateCandidateMaterialEligibility(closeMaterialInstalled) }, a.log, a.yieldWarmMaterialBatch)
+	err := replicateRequiredMaterialsObserving(ctx, a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, func() { a.invalidateCandidateMaterialEligibility(closeMaterialInstalled) }, a.log, a.yieldWarmMaterialBatch,
+		func(pending []string) { a.materialReferencesPendingObserved(time.Now(), pending) })
 	if rejected != nil {
 		return errors.Join(rejected, err)
 	}
