@@ -32,6 +32,16 @@ const (
 	memberReachFailuresDown = 2
 )
 
+// memberReachDropAfter is how long the route to the same leader must stay
+// down before the agent sessions this member relays are ended: longer than
+// an election can keep a dead leader looking fresh (memberLeaderFresh,
+// stretched by the tier), plus one probe. Until then the relay may yet move
+// the sessions to a new leader by itself.
+func memberReachDropAfter() time.Duration {
+	tier := cluster.ProcessStorageTier()
+	return tier.Stretch(memberLeaderFresh) + tier.Stretch(memberReachInterval)
+}
+
 // memberReach is the verdict on the route to one leader. A leader with no
 // verdict yet counts as reachable: a new leader is probed at once, and an
 // election does not by itself take a member out of readiness.
@@ -39,6 +49,10 @@ type memberReach struct {
 	leader   uint64
 	failures int
 	down     bool
+	// downSince is when the route went down; dropped says the relayed
+	// sessions were ended for this outage.
+	downSince time.Time
+	dropped   bool
 }
 
 // leaderUnreachable reports that the route to leader is judged down.
@@ -102,11 +116,35 @@ func (f *memberForward) probeLeaderRoute(ctx context.Context) {
 			continue
 		}
 		// A new leader is probed at once, the same one on the interval.
-		if leader == probed && time.Since(last) < interval {
-			continue
+		if leader != probed || time.Since(last) >= interval {
+			probed, last = leader, time.Now()
+			f.probeLeaderOnce(ctx, leader)
 		}
-		probed, last = leader, time.Now()
-		f.probeLeaderOnce(ctx, leader)
+		f.dropRelayedSessionsAfterOutage(leader)
+	}
+}
+
+// dropRelayedSessionsAfterOutage ends the agent sessions this member relays
+// once the route to leader, still the leader observed, has stayed down for
+// memberReachDropAfter. The agents cannot reach the leader through this
+// member, and an entry layer that marks the member down leaves their
+// sessions open; ended, they dial the entry again, and new ones are refused
+// here while the route stays down. A leader observed in between starts a
+// new verdict, which cancels the drop: the relay moves the sessions itself.
+func (f *memberForward) dropRelayedSessionsAfterOutage(leader uint64) {
+	reach := f.reach.Load()
+	if f.agents == nil || reach == nil || reach.leader != leader || !reach.down || reach.dropped ||
+		time.Since(reach.downSince) < memberReachDropAfter() {
+		return
+	}
+	next := *reach
+	next.dropped = true
+	f.reach.Store(&next)
+	dropped := f.agents.relay.DropAll()
+	if f.log != nil {
+		f.log.Warn("ended the agent sessions relayed to a database leader this member cannot reach",
+			"leader", leader, "this_member", f.memberID(), "agent_sessions_closed", dropped,
+			"down_for_ms", time.Since(reach.downSince).Milliseconds())
 	}
 }
 
@@ -129,13 +167,17 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 		*next = *previous
 	}
 	if reached {
-		next.failures, next.down = 0, false
+		next.failures, next.down, next.downSince, next.dropped = 0, false, time.Time{}, false
 	} else {
 		next.failures++
-		next.down = next.failures >= memberReachFailuresDown
+		if !next.down && next.failures >= memberReachFailuresDown {
+			next.down, next.downSince = true, time.Now()
+		}
 		if proxy != nil {
 			// Business must not land on a connection the route no longer
-			// carries. Requests in flight keep theirs.
+			// carries, and a member the leader did not admit on this
+			// connection asks again on a new one (admission is decided once
+			// per connection). Requests in flight keep theirs.
 			if transport, ok := proxy.Transport.(*http.Transport); ok {
 				transport.CloseIdleConnections()
 			}
@@ -143,40 +185,32 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 	}
 	f.reach.Store(next)
 	wasDown := previous != nil && previous.leader == leader && previous.down
-	dropped := 0
-	if next.down && !wasDown && f.agents != nil {
-		// The agents this member relays cannot reach the leader either, and
-		// an entry layer that marks the member down leaves their sessions
-		// open. End them once, on this transition, so they dial the entry
-		// again; new ones are refused while the route stays down.
-		dropped = f.agents.relay.DropAll()
-	}
 	if f.log == nil {
 		return
 	}
 	switch {
 	case next.down && !wasDown:
 		f.log.Warn("route to the database leader is down; this member is not ready and refuses business until it carries again",
-			"leader", leader, "this_member", f.memberID(), "failed_probes", next.failures, "agent_sessions_closed", dropped)
+			"leader", leader, "this_member", f.memberID(), "failed_probes", next.failures)
 	case !next.down && wasDown:
 		f.log.Info("route to the database leader carries again; this member is ready", "leader", leader, "this_member", f.memberID())
 	}
 }
 
-// askReach sends one probe on the forward transport. Only a probe that got
-// no answer, or a server error, says the route does not carry: a failed
-// dial, TLS handshake or exchange, a timeout, a 5xx. Any other answer came
-// back over the route, so it carries:
-//   - 204 is the leader's own yes;
-//   - a leader whose executable predates the probe answers its unknown path
-//     400 or 404, as it answers any request it cannot place (a rolling
-//     upgrade that reaches the followers first);
-//   - 403 is the leader's verdict on this member's admission, which the
-//     material proof acts on, not a fact about the route.
-//
-// answered is false when the reply says only that the member reached no
-// longer leads: the leader observation is behind, which the next
-// observation corrects, and says nothing about the route.
+// askReach sends one probe on the forward transport and classifies the
+// answer as ADR 0109 decision 1 (Route) does:
+//   - no answer (a failed dial, TLS handshake or exchange, a timeout) is a
+//     failure: the route does not carry;
+//   - 403 is a failure too: the leader does not admit
+//     this member on the route, so business forwarded on it gets 403;
+//   - a 503 with a refusal code says only that the member reached does not
+//     lead or does not know who does: answered is false and the last
+//     verdict stands, so a leader whose own observation went stale does
+//     not take every follower down with it;
+//   - any other answer came back over the route, so it carries: 204 is the
+//     leader's yes, and a leader whose executable predates the probe
+//     answers its unknown path 400 or 404 (a rolling upgrade that reaches
+//     the followers first).
 func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReverseProxy, address string) (reached, answered bool) {
 	if address == "" {
 		return false, true
@@ -192,8 +226,12 @@ func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReversePro
 		return false, true
 	}
 	response.Body.Close()
-	if response.Header.Get(businessRefusalHeader) == refusalNotTheLeader {
+	switch {
+	case response.StatusCode == http.StatusForbidden:
+		return false, true
+	case response.StatusCode == http.StatusServiceUnavailable && response.Header.Get(businessRefusalHeader) != "":
 		return false, false
+	default:
+		return true, true
 	}
-	return response.StatusCode < http.StatusInternalServerError, true
 }

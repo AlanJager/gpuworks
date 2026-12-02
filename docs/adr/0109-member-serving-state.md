@@ -36,7 +36,7 @@
    | `LeaderHeld` | `now - ObservedAt` 不超过持有期 `HoldWindow` = 10 s × 档位（决策 2） | 同一个定时器 | 0 |
    | `DatabaseRole` | `Leader == Self && LeaderFresh`：本成员此刻按领导者行事 | 由上面几行派生 | 不超过新鲜期 |
    | `RoleEpoch` | `DatabaseRole` 每由真变假一次加一 | 同上 | — |
-   | `Route` | 到 `Leader` 的成员通道：`unknown`、`up`、`down` | ADR 0106 决策 3 的探测，判定规则不变（2 s，连续 2 次失败判不通，1 次成功判通，随档位放大），改由所有者运行；**混跑修正**：leader 的任何 HTTP 回答都说明通道通，带拒绝代码的 503（如 `not_the_leader`）不计成败，只有传输错误与 403（未被接纳）算失败。0106 原来把非 204 一律算失败，先升级的 follower 会在约 4 s 后把还没升级的 leader 判为不通（旧 leader 对 `/_member/reach` 回 400）| 约 4–6 s，随档位放大 |
+   | `Route` | 到 `Leader` 的成员通道：`unknown`、`up`、`down` | ADR 0106 决策 3 的探测，判定规则不变（2 s，连续 2 次失败判不通，1 次成功判通，随档位放大），改由所有者运行；**混跑修正**：leader 的任何 HTTP 回答都说明通道通，带拒绝代码的 503（如 `not_the_leader`）不计成败，只有传输错误与 403（未被接纳）算失败。0106 最初的实现把非 204 一律算失败（合入前已按本行修正），先升级的 follower 会在约 4 s 后把还没升级的 leader 判为不通（旧 leader 对 `/_member/reach` 回 400）| 约 4–6 s，随档位放大 |
    | `Generation` | 业务代际是否已装上，及其序号 | 代际装配与撤回处，装上、撤下时各发布一次 | 0 |
    | `ProofValidUntil`、`ProofRefusal` | 资格确认的有效期截止；最近一次否定结论的拒绝代码 | `materialEligibility`（成功后最多 4 s 续期一次），每次续期成功或失效时发布 | 发布即生效；相对真实情况最多约 10 s（15 s 有效期减 5 s 余量） |
    | `Maintenance` | `serving`、`upgrading` 等维护阶段 | 两个生产者，阶段不重叠：启动期（业务开放之前）读维护阶段的循环；业务开放期间由资格确认的写入失败带回（`store/cluster_serving_write.go:37`） | 1 s / 最多约 10 s |

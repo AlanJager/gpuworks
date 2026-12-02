@@ -412,8 +412,9 @@ func TestFollowerWithoutARouteToTheLeaderEndsTheAgentSessionsItRelays(t *testing
 
 	proxy.setCut(true)
 	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 20*time.Second)
-	if agent.connected(5 * time.Second) {
-		t.Fatal("the relayed agent session stayed open after the route to the leader went down")
+	// The sessions end once the route has stayed down past an election.
+	if agent.connected(memberReachDropAfter() + 3*time.Second) {
+		t.Fatal("the relayed agent session stayed open after the route to the leader stayed down")
 	}
 	for deadline := time.Now().Add(10 * time.Second); follower.forward.agents.relay.Count() != 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -436,43 +437,189 @@ func TestFollowerWithoutARouteToTheLeaderEndsTheAgentSessionsItRelays(t *testing
 	}
 }
 
-// oldLeaderRoute is the member route of a leader whose executable predates
-// the probe: it admits the member's certificate and, knowing no reach path,
-// answers it as any request without a forwarded client address: 400.
-func oldLeaderRoute(t *testing.T, c *forwardCluster, id uint64) string {
+// fakeLeaderRoute is a leader's member route that answers every request
+// with what answer says now, behind the member's certificate check. kill
+// stops it as a killed process does: the listener and every connection
+// close, and new dials are refused.
+type fakeLeaderRoute struct {
+	addr   string
+	answer atomic.Pointer[routeAnswer]
+	probes chan struct{}
+	server *http.Server
+	ln     net.Listener
+}
+
+type routeAnswer struct {
+	status  int
+	refusal string
+}
+
+func newFakeLeaderRoute(t *testing.T, c *forwardCluster, id uint64, status int, refusal string) *fakeLeaderRoute {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	r := &fakeLeaderRoute{addr: ln.Addr().String(), probes: make(chan struct{}, 64), ln: ln}
+	r.set(status, refusal)
 	cert := c.certificate(fmt.Sprintf("member-%d", id), int64(id)+10)
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "forwarded request names no client address", http.StatusBadRequest)
+	r.server = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == memberReachPath {
+			select {
+			case r.probes <- struct{}{}:
+			default:
+			}
+		}
+		answer := r.answer.Load()
+		if answer.refusal != "" {
+			w.Header().Set(businessRefusalHeader, answer.refusal)
+		}
+		w.WriteHeader(answer.status)
 	})}
 	config := &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: c.pool, MinVersion: tls.VersionTLS13}
-	go func() { _ = server.Serve(tls.NewListener(ln, config)) }()
-	t.Cleanup(func() { _ = server.Close() })
-	return ln.Addr().String()
+	go func() { _ = r.server.Serve(tls.NewListener(ln, config)) }()
+	t.Cleanup(r.kill)
+	return r
 }
 
-// In a rolling upgrade the followers may run the probe before the leader
-// knows it. Such a leader answers the probe, as it answers any request it
-// cannot place, with 400: the route carries, so the follower stays ready
-// and keeps the agent sessions it relays.
-func TestFollowerStaysReadyWithALeaderThatPredatesTheProbe(t *testing.T) {
+func (r *fakeLeaderRoute) set(status int, refusal string) {
+	r.answer.Store(&routeAnswer{status: status, refusal: refusal})
+}
+
+func (r *fakeLeaderRoute) kill() { _ = r.server.Close() }
+
+// waitProbes waits for n more probes to reach the route.
+func (r *fakeLeaderRoute) waitProbes(t *testing.T, n int) {
+	t.Helper()
+	for range n {
+		select {
+		case <-r.probes:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the follower stopped probing the leader's route")
+		}
+	}
+}
+
+// probedVerdict is the follower's verdict on the route to leader: "up",
+// "down" or "unknown" (no verdict yet).
+func probedVerdict(m *forwardMember, leader uint64) string {
+	reach := m.forward.reach.Load()
+	switch {
+	case reach == nil || reach.leader != leader:
+		return "unknown"
+	case reach.down:
+		return "down"
+	default:
+		return "up"
+	}
+}
+
+// The probe classifies the leader's answers as ADR 0109 decision 1 (Route)
+// says: no answer at all or 403 (this member not admitted on the route) is
+// a failure; a 503 with a refusal code (the member reached does not lead or
+// does not know who leads) counts neither way and the last verdict stands;
+// any other answer came back over the route, so the route carries. A leader
+// whose executable predates the probe answers it 400; one that does not
+// know a path 404; both carry.
+func TestRouteProbeClassifiesTheLeadersAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  int
+		refusal string
+		want    string
+	}{
+		{"leader yes", http.StatusNoContent, "", "up"},
+		{"leader that predates the probe", http.StatusBadRequest, "", "up"},
+		{"path not found", http.StatusNotFound, "", "up"},
+		{"server error without a refusal code", http.StatusInternalServerError, "", "up"},
+		{"not admitted", http.StatusForbidden, refusalPeerNotAdmitted, "down"},
+		{"not the leader", http.StatusServiceUnavailable, refusalNotTheLeader, "unknown"},
+		{"leader that lost its own observation", http.StatusServiceUnavailable, refusalNoKnownLeader, "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newForwardCluster(t, 2)
+			follower := c.members[2]
+			route := newFakeLeaderRoute(t, c, 9, tc.status, tc.refusal)
+			follower.forward.SetMemberRoute(9, route.addr)
+			c.lead(9)
+			route.waitProbes(t, memberReachFailuresDown+1)
+			time.Sleep(200 * time.Millisecond)
+			if got := probedVerdict(follower, 9); got != tc.want {
+				t.Fatalf("verdict after %d probes answered %d %q = %s, want %s", memberReachFailuresDown+1, tc.status, tc.refusal, got, tc.want)
+			}
+			wantReady := http.StatusOK
+			if tc.want == "down" {
+				wantReady = http.StatusServiceUnavailable
+			}
+			if status, refusal := readyz(t, follower); status != wantReady {
+				t.Fatalf("readyz = %d %q, want %d", status, refusal, wantReady)
+			}
+		})
+	}
+}
+
+// A refusal-coded answer leaves the last verdict as it was, either way. When
+// the leader's own observation goes stale while the followers still see it
+// lead, both followers must not go down together; and a route already down
+// does not come up because the leader says it does not lead.
+func TestRefusalCodedAnswerKeepsTheLastVerdict(t *testing.T) {
 	c := newForwardCluster(t, 2)
 	follower := c.members[2]
-	follower.forward.SetMemberRoute(9, oldLeaderRoute(t, c, 9))
-	relayAgentsThrough(follower, &fakeLeaderSessions{})
+	route := newFakeLeaderRoute(t, c, 9, http.StatusNoContent, "")
+	follower.forward.SetMemberRoute(9, route.addr)
+	c.lead(9)
+	route.waitProbes(t, 1)
+	route.set(http.StatusServiceUnavailable, refusalNoKnownLeader)
+	route.waitProbes(t, memberReachFailuresDown+1)
+	time.Sleep(200 * time.Millisecond)
+	if got := probedVerdict(follower, 9); got != "up" {
+		t.Fatalf("a route that carried, then answered %q, is %s; want up", refusalNoKnownLeader, got)
+	}
+	route.set(http.StatusForbidden, refusalPeerNotAdmitted)
+	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 20*time.Second)
+	route.set(http.StatusServiceUnavailable, refusalNotTheLeader)
+	route.waitProbes(t, memberReachFailuresDown+1)
+	time.Sleep(200 * time.Millisecond)
+	if got := probedVerdict(follower, 9); got != "down" {
+		t.Fatalf("a route that was down, then answered %q, is %s; want down", refusalNotTheLeader, got)
+	}
+	route.set(http.StatusNoContent, "")
+	waitReadyz(t, follower, http.StatusOK, "", 20*time.Second)
+}
+
+// When the leader is killed, its route stops answering at once, while the
+// followers still see it lead until the election ends (in the field the new
+// leader was observed about 2.4 s after a kill). The probes can judge the
+// route down before then; the relayed agent sessions must not be ended for
+// it: once the new leader is observed the relay attaches them to it by
+// itself. The test observes the new leader right after the route is judged
+// down, the case where ending the sessions on that judgement would end them.
+func TestALeaderKillDoesNotEndRelayedSessionsBeforeTheElection(t *testing.T) {
+	c := newForwardCluster(t, 2, 3)
+	follower := c.members[2]
+	old := newFakeLeaderRoute(t, c, 9, http.StatusNoContent, "")
+	follower.forward.SetMemberRoute(9, old.addr)
+	leader := &fakeLeaderSessions{}
+	relayAgentsThrough(follower, leader)
 	c.lead(9)
 	agent, _ := dialAgent(t, follower)
-	if !agent.connected(3 * memberReachInterval) {
-		t.Fatal("a relayed agent session was ended while an older leader answered the probe")
+	old.waitProbes(t, 1)
+	old.kill()
+	killed := time.Now()
+	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 10*time.Second)
+	if down := time.Since(killed); down >= memberReachDropAfter() {
+		t.Fatalf("the route was judged down %s after the kill, not inside the drop window %s", down, memberReachDropAfter())
 	}
-	if status, refusal := readyz(t, follower); status != http.StatusOK {
-		t.Fatalf("readyz with a leader that predates the probe = %d %q; want 200", status, refusal)
+	if n := follower.forward.agents.relay.Count(); n != 1 {
+		t.Fatalf("the follower relays %d agent sessions once the route is judged down, want 1", n)
 	}
-	if reach := follower.forward.reach.Load(); reach == nil || reach.down || reach.failures != 0 {
-		t.Fatalf("the probe verdict on a leader that predates it = %+v; want reachable", reach)
+	follower.leader.Store(3)
+	c.members[3].leader.Store(3)
+	if !agent.connected(memberReachDropAfter() + 2*time.Second) {
+		t.Fatal("the relayed agent session was ended during the election; the relay should have moved it to the new leader")
 	}
+	if n := follower.forward.agents.relay.Count(); n != 1 {
+		t.Fatalf("the follower relays %d agent sessions after the election, want 1", n)
+	}
+	waitReadyz(t, follower, http.StatusOK, "", 20*time.Second)
 }
