@@ -78,6 +78,22 @@ var (
 		Joined:       NotJoined,
 	}
 
+	// StartupClassificationUnanswered: a member's startup classification
+	// read nothing it could judge the member by. The database answered busy
+	// (its writer stayed taken, or SQLite was recovering its WAL index) or
+	// interrupted the statement, which is what a member recovering or members
+	// starting staggered give; or it had no leader, or the connection went
+	// away. The caller begins the read again. Its own cancellation and an
+	// identity that is not the database's stay verdicts; a corrupt database,
+	// a schema mismatch and anything unknown carry none of these causes and
+	// stay findings.
+	StartupClassificationUnanswered = AnswerPolicy{
+		NoAnswer: CauseWriterBusy | CauseInterrupted | CauseNoLeader | CauseObservationTimeout | CauseBadConn |
+			CauseEOF | CauseUnexpectedEOF | CauseLostConnection,
+		UnlessFile: CauseLostConnection,
+		Verdict:    CauseCanceled | CauseIdentityConflict,
+	}
+
 	// PeerUnreachable: a request to another member that itself failed and
 	// delivered no answer. A failed certificate or identity check is not
 	// among these, and neither is the same network error outside a request.

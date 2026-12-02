@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -50,6 +51,7 @@ func (a *App) classifyJoinedStore(ctx context.Context) error {
 		}
 	}
 	announced := false
+	waiting := classificationWait{log: a.log}
 	for {
 		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
 		st, legacy, err := classifier.OpenClassifiedStore(attempt, b)
@@ -64,6 +66,7 @@ func (a *App) classifyJoinedStore(ctx context.Context) error {
 			if st == nil {
 				return errors.New("joined classification returned no owned Store")
 			}
+			waiting.done()
 			// Even cancellation after successful transfer cannot discard the
 			// Store: Close now owns it, rather than a replacement runtime.
 			st.SetLogger(a.log)
@@ -107,9 +110,65 @@ func (a *App) classifyJoinedStore(ctx context.Context) error {
 			}
 			continue
 		}
-		if !errors.Is(err, context.DeadlineExceeded) {
+		if !errors.Is(err, context.DeadlineExceeded) && !store.StartupClassificationUnanswered.Unanswered(err) {
 			return err
 		}
+		// No majority yet, or a transient answer of the database: the member
+		// stays up with its business closed and classifies again.
+		if !waiting.wait(ctx, err) {
+			return err
+		}
+	}
+}
+
+// classificationWait paces and reports a member's repeated startup
+// classification while the database cannot answer it yet.
+type classificationWait struct {
+	log      *slog.Logger
+	attempts int
+	since    time.Time
+	reported time.Time
+	pause    time.Duration
+}
+
+// classificationReportEvery is how often a member that is still waiting
+// says so again.
+const classificationReportEvery = 30 * time.Second
+
+// wait reports err and waits before the next attempt: an attempt that used
+// its whole deadline is repeated at once, a transient answer after a pause
+// that doubles up to five seconds. It returns false when ctx ended.
+func (w *classificationWait) wait(ctx context.Context, err error) bool {
+	now := time.Now()
+	w.attempts++
+	if w.attempts == 1 {
+		w.since = now
+	}
+	if w.reported.IsZero() || now.Sub(w.reported) >= classificationReportEvery {
+		w.reported = now
+		w.log.Warn("cluster database cannot classify this member yet; business stays closed and the member retries",
+			"attempts", w.attempts, "waiting", now.Sub(w.since).Round(time.Millisecond).String(), "err", err)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		w.pause = 0
+		return ctx.Err() == nil
+	}
+	w.pause = min(max(2*w.pause, 250*time.Millisecond), 5*time.Second)
+	timer := time.NewTimer(w.pause)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// done reports a classification that succeeded after waiting.
+func (w *classificationWait) done() {
+	if w.attempts > 0 {
+		w.log.Info("cluster database classified this member after waiting",
+			"attempts", w.attempts+1, "waited", time.Since(w.since).Round(time.Millisecond).String())
 	}
 }
 
