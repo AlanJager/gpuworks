@@ -1500,6 +1500,12 @@
       }
     },
     {
+      "term_en": "Cross-Tenant Handle",
+      "translations": {
+        "zh": "跨租户句柄"
+      }
+    },
+    {
       "term_en": "Sign-in Ticket",
       "translations": {
         "zh": "登录票据"

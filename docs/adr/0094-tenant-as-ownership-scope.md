@@ -1,6 +1,6 @@
 # ADR 0094: 租户是核心数据的归属边界，账号按租户各自独立
 
-日期：2026-12-01 · 状态：已接受，尚未实施；决策 9 的四条约束已生效（修订 [ADR 0085](0085-external-identity-connectors.md) 决策 2，补充其决策 4、5 与 [ADR 0071](0071-installable-extensions.md) 决策 11、16；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
+日期：2026-12-01 · 状态：已接受，第 1 步已实施，第 2、3 步尚未实施；决策 9 的四条约束已生效（修订 [ADR 0085](0085-external-identity-connectors.md) 决策 2，补充其决策 4、5 与 [ADR 0071](0071-installable-extensions.md) 决策 11、16；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
 
 ## 背景
 
@@ -119,5 +119,12 @@ GPUWorks 跑在 SQLite 与 dqlite 上，没有行级安全，隔离只能做在 
 
 ## 实施状态
 
-- 决策 9 的四条约束已生效：第 1 条由新预算 `store_entities_without_ownership`（0）检查，第 2 条由新预算 `store_global_unique_account_keys`（初值 3）计数，第 3 条中「store 之外不拿 `*gorm.DB`」由已有预算 `store_db_accessor_callers`（0）计数，其余由评审执行。
-- 第 1、2、3 步尚未实施。
+- 决策 9 的四条约束已生效：第 1 条由预算 `store_entities_without_ownership`（0）检查，第 2 条由预算 `store_global_unique_account_keys` 计数（初值 3，第 1 步后为 0），第 3 条中「store 之外不拿 `*gorm.DB`」由已有预算 `store_db_accessor_callers`（0）计数，其余由评审执行。
+- 第 1 步已实施：
+  - 迁移 257 建 `tenants` 并写入默认租户，并按当前实体重建 `users` 与 `user_identities`：`tenant_id` 为 `NOT NULL` 并带 `CHECK (tenant_id > 0)`，没有默认值；`users` 另有表约束 `CHECK (local_admin = 0 OR tenant_id = 1)`；唯一键为（租户、用户名）与（租户、来源、主体），按来源分页的索引以租户开头，另有按租户列出账号的索引 `(tenant_id)`，按 id 列出时不必排序；旧行以 `tenant_id = 1` 复制过去，自增序列（`sqlite_sequence`）一并带过去，删掉的账号的 id 不会再发给新账号。基线、迁移 252 与 253 按冻结的租户前形状建账号表（`migration_account_shapes.go`），从 legacy 库与迁移 40、251、252、253、255、256 升级之后的表定义与新库完全相同；`Store.AutoMigrateDev` 已删。
+  - 同一个迁移在同一个事务里写核心标记 `tenancy`（版本 1，见 7.4），本构建认识它（`compat.CoreMarkers`），已有更高版本时不降低；从 v26.12.0 起、早于第 1 步的版本遇到它以 `PLUGIN_STATE_TOO_NEW` 拒绝启动。[升级与兼容](../how-to/upgrade-and-compatibility.md)与 [CLI 参考](../reference/cli.md#gpuworks-upgrade)写明了它的意思。
+  - `Store.InTenant(id)` 返回租户句柄，账号与外部身份的读、改、删都带租户谓词，插入在行上写好租户；`Store` 上的旧方法保持签名、在默认租户里回答（预算 `store_default_tenant_uses`）。按凭证读出的账号在默认租户里读，并写出租户谓词（预算 `store_credential_owner_reads`）。
+  - 跨租户句柄（`cross_tenant.go`）的调用点逐个列在 `scripts/arch-constraints.md`，`make check-architecture` 比对代码与清单；第 1 步有三处：用量的跨租户视图、启动时数账号，以及 API key 的属主在默认租户里找不到时分辨它在别的租户（拒绝这把 key，与会话、平台令牌一致）还是根本不存在。
+  - 静态预算 `store_tenant_tables_outside_handles`（0，数 SQL 文本里点名租户数据表的地方，以及按 go/types 找出的、以 `User`、`UserIdentity` 为模型或目标而不经租户辅助函数的读、改、删）；动态检查用构建标签 `tenantguard` 编进测试，`make test`、集成测试、dqlite 引擎测试与两条 CI 都带它。
+  - `tenants` 的实体 `Tenant` 写明 `// Ownership: platform.`，加进决策 9 的平台清单（平台数据共 66 个：`store` 47 个、`store/zstack/cloud` 2 个、`store/pstate` 17 个；租户数据 41 个）。
+- 第 2、3 步尚未实施。
