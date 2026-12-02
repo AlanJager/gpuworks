@@ -161,6 +161,13 @@
       "forbidden": {}
     },
     {
+      "term_en": "Card Spec",
+      "translations": {
+        "zh": "卡型规格"
+      },
+      "forbidden": {}
+    },
+    {
       "term_en": "GPU Architecture Identity",
       "translations": {
         "zh": "架构身份"
