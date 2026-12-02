@@ -442,6 +442,7 @@
       "container_launch": "Starting Container",
       "health_check": "Waiting for Engine Readiness",
       "optimizing": "Optimizing",
+      "headless_up": "Container up; rank 0 decides when the group is ready",
       "sleep": "Sleep / wake failed",
       "image_pull_retry": "Image Source Failed",
       "default": "Preparing"

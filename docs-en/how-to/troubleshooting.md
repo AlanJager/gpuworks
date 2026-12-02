@@ -1454,6 +1454,22 @@ For the rules and the undo, see [Reschedule Replicas on Node Loss](node-failover
    the sm_90 rank keeps waiting for it, and the leader stays at `waiting for engine health … result=connection_refused` until the start timeout fails it.
    Use nodes of one architecture, or split the model by pipeline parallelism only.
 
+### Multi-Node Leader Keeps Waiting for Its Health Check During Startup
+
+**Symptoms**: The follower shows "Container up", while the leader stays at `waiting for engine health … result=connection_refused` for a long time;
+the leader's log prints `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds` every 60 seconds.
+
+**What it means**: A follower's "Container up" says only that its container is running, not that the group is ready; the group is ready when rank 0's health check passes.
+The `shm_broadcast` line is a vLLM INFO log: rank 0 wants to broadcast the next step while some rank is still compiling or capturing CUDA graphs and has not read the previous block.
+It is not a shortage of shared memory; a larger `/dev/shm` or `--ipc=host` does not change it.
+
+**Confirm and resolve**
+
+- Open each rank's log and find the slowest one: it is usually still in `torch.compile` or `Capturing CUDA graphs`. Across nodes, every CUDA graph size communicates between nodes, which is much slower than on one node.
+- Compare with a single-node start of the same model on that node. If it is slow there too, the node itself is the problem (a GPU in a bad state, an unresponsive driver); fix the node first.
+- To shorten startup, turn on `enforce_eager` to skip CUDA graph capture.
+- While it keeps progressing within the start timeout, keep waiting. When the timeout ends the generation, its failure carries the other ranks' last output; act on the error shown there.
+
 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests
 
 **Symptoms**: A `stream: true` response arrives all at once (time to first token equals the total generation time); long generations disconnect after a fixed duration;
@@ -1678,6 +1694,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 6bed70deff3f0668d6c10fbbf64777d85d384d8c080f53cef873e0f3e0a97a34 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
 <!-- translation-source-sha256: 96ed37d6947f20add6ccdbc4b3bc793162ca81cf119771342c205b9cb01db5e4 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
+<!-- translation-source-sha256: 81701fc8d27605089f58b9aaad7a4f413fdd4918b551235f82604ad3f9fe0dc1 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
 <!-- translation-source-sha256: 81e18958b5bcfae45dda667e516faaf018d2cb221db969636794a3ff6ac384e8 ## An Operation Reports "The Server Host's Disk Is Full" -->
 <!-- translation-source-sha256: b0834e1bb1b00d344ab133dd87553f7399555d48589d4f1005833f1b338f7d74 ## Forgotten Admin Password -->

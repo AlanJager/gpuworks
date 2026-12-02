@@ -353,6 +353,11 @@ const (
 	PhaseContainerPrepare = "container_prepare"
 	PhaseContainerLaunch  = "container_launch"
 	PhaseHealthCheck      = "health_check"
+	// PhaseHeadlessUp goes with the running report of a multi-node follower
+	// (a headless rank): its container is up and stayed up. It says nothing
+	// about the group: the group is ready when its leader is healthy and the
+	// server sees every rank running.
+	PhaseHeadlessUp = "headless_up"
 )
 
 // InstanceStatus is reported by the agent (status.instance).

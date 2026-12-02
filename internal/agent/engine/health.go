@@ -390,7 +390,7 @@ func (e *Engine) probeHeadlessAndReport(ctx context.Context, spec proto.Instance
 				e.log.Info("headless worker stable", "uuid", spec.UUID, "rank", spec.NodeRank)
 				e.report(proto.InstanceStatus{
 					UUID: spec.UUID, State: proto.InstRunning, ContainerID: id,
-					Message: fmt.Sprintf("headless rank %d ready", spec.NodeRank),
+					Phase: proto.PhaseHeadlessUp,
 				})
 				return true
 			}
