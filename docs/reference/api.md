@@ -1703,7 +1703,7 @@ PD 请求（`placement.pd`）：单元可以不写 `node_uuid`，写了的单元
 节点条件（`NODE_REQUIREMENTS_INVALID`/`NODE_REQUIREMENTS_UNMET`）、放置策略（`PLACEMENT_STRATEGY_INVALID`）、
 指定的卡（`PLACEMENT_GPU_NOT_ON_NODE`：`placement.gpus` 写了所选节点没有的序号，`params.node`/`gpu_index`/`node_gpus`）、
 厂商（`TARGET_VENDOR_INVALID`）、引擎（`ENGINE_INVALID`）、
-extra_args 解析（`EXTRA_ARGS_INVALID`）、挂载（`MOUNT_CONTAINER_PATH`/`MOUNT_HOST_PATH`/
+extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文本解析（`FIELD_INVALID`，`params.field` 为 `container_overrides.cmd_display` 或 `container_overrides.entrypoint_display`，归到 `container_cmd`/`container_entrypoint`）、挂载（`MOUNT_CONTAINER_PATH`/`MOUNT_HOST_PATH`/
 `MOUNT_TARGET_DUPLICATE`/`MOUNT_TARGET_NESTED`/`MOUNT_VOLUME_INVALID`）、json 型参数（`QUICK_PARAM_JSON_INVALID`）、
 容器路径型参数（`QUICK_PARAM_PATH_INVALID`）、docker 参数与平台托管项或正式字段重复
 （`DOCKER_ARG_PLATFORM_MANAGED`/`DOCKER_ARG_USE_SHM_FIELD`/`DOCKER_ARG_USE_ENV_FIELD`/

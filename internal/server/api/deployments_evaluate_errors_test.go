@@ -112,6 +112,16 @@ func TestEvaluateCollectsFieldErrorsInsteadOfRejecting(t *testing.T) {
 			body: fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","extra_args":"--foo 'bar"}`, model.ID),
 			want: dto.FieldError{Field: "extra_args", Code: ErrorExtraArgsInvalid},
 		},
+		// The command and entrypoint text boxes read text with the extra_args
+		// rules, and what they cannot read lands on their own control (GWKS-627).
+		"unterminated quote in the command override": {
+			body: fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","container_overrides":{"cmd_display":"vllm serve /model --served-model-name \"my model"}}`, model.ID),
+			want: dto.FieldError{Field: "container_cmd", Code: ErrorFieldInvalid, Params: map[string]any{"field": "container_overrides.cmd_display", "detail": "argument text has an unterminated quote"}},
+		},
+		"unterminated quote in the entrypoint override": {
+			body: fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","container_overrides":{"entrypoint_display":"python3 -c 'import vllm"}}`, model.ID),
+			want: dto.FieldError{Field: "container_entrypoint", Code: ErrorFieldInvalid, Params: map[string]any{"field": "container_overrides.entrypoint_display", "detail": "argument text has an unterminated quote"}},
+		},
 		"unknown engine": {
 			body: fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"nosuchengine"}`, model.ID),
 			want: dto.FieldError{Field: "engine", Code: ErrorEngineInvalid, Params: map[string]any{"engine": "nosuchengine"}},

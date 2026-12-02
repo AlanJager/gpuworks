@@ -187,11 +187,16 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 	for _, tc := range []struct {
 		name, overrides string
 		// quick is extra quick_params JSON; code is the product error code
-		// the 400 must carry when the case is about one.
-		quick, code string
+		// the 400 must carry when the case is about one, and field the
+		// params.field it names, if any.
+		quick, code, field string
 	}{
 		{name: "model mount conflict", overrides: `{"extra_mounts":[{"container_path":"/model","host_path":"/elsewhere"}]}`},
 		{name: "bad entrypoint", overrides: `{"entrypoint_display":"[bad"}`},
+		// Command text is read like extra_args; text it cannot read is
+		// refused with the request path that holds it.
+		{name: "entrypoint with an unterminated quote", overrides: `{"entrypoint_display":"python3 -c 'import vllm"}`, code: ErrorFieldInvalid, field: "container_overrides.entrypoint_display"},
+		{name: "command with an unterminated quote", overrides: `{"cmd_display":"vllm serve /model --served-model-name \"my model"}`, code: ErrorFieldInvalid, field: "container_overrides.cmd_display"},
 		{name: "bad environment", overrides: `{"env":{"KEY":23}}`},
 		// 16 GiB under a 19 GiB CPU tier can never start.
 		{name: "shared memory below the CPU tier", overrides: `{"shm_bytes":17179869184}`, quick: `{"kv_offloading_size":19}`, code: "SHM_BELOW_KV_CPU_TIER"},
@@ -233,7 +238,11 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 				if err := json.Unmarshal(rec.Body.Bytes(), &wire); err != nil {
 					t.Fatal(err)
 				}
-				if wire.Code != tc.code || fmt.Sprint(wire.Params["shm_gib"]) != "16" || fmt.Sprint(wire.Params["tier_gib"]) != "19" {
+				if tc.field != "" {
+					if wire.Code != tc.code || wire.Params["field"] != tc.field {
+						t.Fatalf("create body = %s, want code %s on field %s", rec.Body.String(), tc.code, tc.field)
+					}
+				} else if wire.Code != tc.code || fmt.Sprint(wire.Params["shm_gib"]) != "16" || fmt.Sprint(wire.Params["tier_gib"]) != "19" {
 					t.Fatalf("create body = %s, want code %s with shm_gib 16 and tier_gib 19", rec.Body.String(), tc.code)
 				}
 			}

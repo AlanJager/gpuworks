@@ -204,6 +204,16 @@ func looksLikeNegativeNumber(value string) bool {
 // ParseArgsText parses the expert text escape hatch without flattening quoted
 // JSON or values containing spaces. A JSON string array is accepted directly.
 func ParseArgsText(input string) ([]string, error) {
+	return parseArgvText(ParamFieldExtraArgs, input)
+}
+
+// parseArgvText is the one reading of argv typed as text, shared by the
+// extra_args box and the command and entrypoint overrides: a JSON string
+// array as written, otherwise words split on whitespace where single quotes
+// group literally, double quotes group with backslash escapes, and a
+// backslash outside quotes escapes the next character. Its errors name key,
+// the field the text came from.
+func parseArgvText(key, input string) ([]string, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
 		return nil, nil
@@ -211,7 +221,7 @@ func ParseArgsText(input string) ([]string, error) {
 	if strings.HasPrefix(input, "[") {
 		var args []string
 		if err := json.Unmarshal([]byte(input), &args); err != nil {
-			return nil, &ParamError{Key: ParamFieldExtraArgs, Err: fmt.Errorf("parse argument JSON array: %w", err)}
+			return nil, &ParamError{Key: key, Err: fmt.Errorf("parse argument JSON array: %w", err)}
 		}
 		return args, nil
 	}
@@ -263,18 +273,19 @@ func ParseArgsText(input string) ([]string, error) {
 		hasToken = true
 	}
 	if escaped {
-		return nil, paramErrorf(ParamFieldExtraArgs, "argument text ends with an escape")
+		return nil, paramErrorf(key, "argument text ends with an escape")
 	}
 	if quote != 0 {
-		return nil, paramErrorf(ParamFieldExtraArgs, "argument text has an unterminated quote")
+		return nil, paramErrorf(key, "argument text has an unterminated quote")
 	}
 	flush()
 	return args, nil
 }
 
 // FormatArgsText renders argv tokens back into the expert text box format
-// ParseArgsText reads. A token that would not survive the round trip is single
-// quoted, which is the same quoting the parser accepts.
+// ParseArgsText and ParseCommandDisplay read. A token that would not survive
+// the round trip is single quoted, which is the same quoting the parser
+// accepts.
 func FormatArgsText(args []string) string {
 	parts := make([]string, 0, len(args))
 	for _, arg := range args {
