@@ -10,6 +10,54 @@ kv_bytes_per_token:
   vllm: 44032
   sglang: 44032
 specs:
+- name: int8-sglang-hygon-k100-tp8
+  display_name_zh_cn: 海光 K100 · INT8 W8A8 · TP8
+  display_name_en: Hygon K100 · INT8 W8A8 · TP8
+  scenario: balanced
+  engine: sglang
+  image: harbor.sourcefind.cn:5443/dcu/admin/base/custom:sglang0.5.15-deepseek-v4-flash-k100ai-20260814
+  weights:
+    quantization: int8
+    sources:
+    - modelscope:
+        repo_id: hygon/DeepSeek-V4-Flash-Channel-INT8-w8a8
+        revision: 80015b23f337a3b4c9e341166cd8ca4a6807b594
+  weight_bytes: 294346442368
+  shm_bytes: 17179869184
+  gpus:
+    vendor: hygon
+    name: '^K100([ _-]?AI)?$'
+  args:
+  - --tp-size
+  - '8'
+  - --context-length
+  - '32768'
+  - --mem-fraction-static
+  - '0.8'
+  - --attention-backend
+  - dsv4
+  - --page-size
+  - '256'
+  - --log-level
+  - info
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    SGLANG_OPT_SWIGLU_CLAMP_FUSION: '0'
+    SGLANG_OPT_USE_JIT_KERNEL_FUSED_TOPK: '0'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count not in (4, 8):
+              return reject("TP8 requires four or eight K100 GPUs per node")
+          return {}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 - name: fp8-vllm-ppu-pp4-60d8d707
   display_name_zh_cn: PPU · FP8 · 4 卡
   display_name_en: PPU · FP8 · 4 GPUs

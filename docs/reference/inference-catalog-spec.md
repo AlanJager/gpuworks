@@ -166,10 +166,11 @@ vLLM 是否支持由部署者确认；KV 精度两边
 厂商引擎构建的硬性要求同样逐 spec 写进 `args`，平台不按 vendor 注入。例：海光 DTK 的 SGLang
 构建，其 flash-attention 内核只接受 64 token 的分页 KV 块；SGLang 默认的 `--page-size 1`
 能完成加载、graph 捕获并通过 `/health`，却在第一次 `forward_extend` 报
-`Paged KV cache block size must be 64` 并 VMFault，且容器进程不退出。DCU 上不写
-`--attention-backend` 也会自动选 fa3，所以每个 hygon（或 DTK 镜像）的 sglang spec 都必须恰好
-带一个 `--page-size 64`；`internal/server/inferencecatalog/seed/hygon_sglang_test.go` 对内置目录
-按 spec 全量校验。用户在部署表单显式给的 `--page-size` 优先于模板，启动命令里该 flag 仍只出现一次。
+`Paged KV cache block size must be 64` 并 VMFault，且容器进程不退出。使用 fa3 的海光档位需写
+`--page-size 64`，包括镜像自动选择 fa3 的情况。K100 上的 DeepSeek V4 Flash 专用镜像
+选择 `dsv4` 后端，使用 256 token 的 KV 页，对应档位写 `--attention-backend dsv4 --page-size 256`。
+`internal/server/inferencecatalog/seed/hygon_sglang_test.go` 按后端检查每个海光档位恰好指定一次页大小。
+用户在部署表单显式给的 `--page-size` 优先于模板。
 
 ### weights.sources：紧凑单键形式
 
