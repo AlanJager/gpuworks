@@ -149,6 +149,7 @@ type Session struct {
 	data         *yamux.Session
 	dataEver     bool
 	dataChangeCh chan struct{}
+	lanes        laneRecords // each data lane's open streams and retirement (lane_retire.go)
 
 	// ctrlDataPlaneStreams is a diagnostics-only counter: it counts every
 	// data-plane-kind stream opened on s.ysess (the ctrl session), which only
@@ -392,7 +393,7 @@ func (s *Session) openStream(ctx context.Context, hdr proto.StreamHeader) (net.C
 	conn, dead, err := writeStreamHeaderFn(ctx, ysess, hdr)
 	if err == nil {
 		if usedData {
-			return &laneStream{Conn: conn, sess: s, ysess: ysess}, nil
+			return s.newLaneStream(conn, ysess, hdr.Kind)
 		}
 		return conn, nil
 	}
@@ -424,7 +425,7 @@ func (s *Session) openStream(ctx context.Context, hdr proto.StreamHeader) (net.C
 	}
 	conn, dead, err = writeStreamHeaderFn(ctx, retry, hdr)
 	if err == nil {
-		return &laneStream{Conn: conn, sess: s, ysess: retry}, nil
+		return s.newLaneStream(conn, retry, hdr.Kind)
 	}
 	if !dead {
 		// Same reasoning as above: a failure that leaves the lane healthy

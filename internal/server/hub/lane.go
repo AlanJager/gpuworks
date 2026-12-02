@@ -144,7 +144,8 @@ func (s *Session) DataLaneState() string {
 }
 
 // attachData binds a freshly negotiated data-lane yamux session to this ctrl
-// session, replacing (and closing) any prior one. A watcher goroutine detaches
+// session, replacing any prior one: closed, or retired for an agent that
+// declared proto.CapDataLaneRetire (lane_retire.go). A watcher goroutine detaches
 // it when it closes so DataLaneState falls back to "detached" and data-plane
 // stream opens wait (awaitDataLane) for the agent to reconnect the lane,
 // rather than sliding onto ctrl.
@@ -153,10 +154,11 @@ func (s *Session) attachData(data *yamux.Session) {
 	old := s.data
 	s.data = data
 	s.dataEver = true
+	s.recordLaneLocked(data)
 	s.notifyDataChangeLocked()
 	s.dataMu.Unlock()
 	if old != nil && old != data {
-		_ = old.Close()
+		s.endReplacedLane(old) // retired or closed (lane_retire.go)
 	}
 	s.hub.log.Info("data lane attached", "node", s.NodeUUID)
 	s.hub.trackSessionWork(func() { s.watchData(data) })
@@ -178,6 +180,7 @@ func (s *Session) watchData(data *yamux.Session) {
 		detached = true
 		s.notifyDataChangeLocked()
 	}
+	delete(s.lanes, data) // the lane is closed: nothing of it is left to record
 	s.dataMu.Unlock()
 	if detached {
 		s.hub.log.Info("data lane detached", "node", s.NodeUUID)
