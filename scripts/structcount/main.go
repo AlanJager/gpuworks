@@ -32,10 +32,12 @@
 //	                  reads, updates and deletes of the -type entities in
 //	                  -dir (type-checked, also with -tags when set) whose
 //	                  GORM chain calls none of the -helpers, in files whose
-//	                  base name does not match -skip: the static layer of
-//	                  ADR 0094 decision 5 for statements that do not name
-//	                  the table in text (see tenantqueries.go); -v prints
-//	                  each one
+//	                  base name does not match -skip; statements on the
+//	                  -child types (tenant child tables, ADR 0099) count
+//	                  unless the chain calls one of -childhelpers: the
+//	                  static layer of ADR 0094 decision 5 for statements
+//	                  that do not name the table in text (see
+//	                  tenantqueries.go); -v prints each one
 //
 // A field of a named struct type counts once: moving state into a type of
 // its own is how it leaves the composition root.
@@ -59,7 +61,8 @@ func main() {
 	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs | uniquekeys | ownership | tenantqueries")
 	exempt := flag.String("exempt", "", "uniquekeys: comma-separated Type.Field pairs not counted")
 	tenant := flag.String("tenant", "", "ownership: comma-separated tenant-owned types that store their tenant")
-	child := flag.String("child", "", "ownership: comma-separated tenant child types, which take the tenant from a parent")
+	child := flag.String("child", "", "ownership, tenantqueries: comma-separated tenant child types, which take the tenant from a parent")
+	childHelpers := flag.String("childhelpers", "", "tenantqueries: comma-separated functions and methods that scope a statement on a child type to its parent rows")
 	platform := flag.String("platform", "", "ownership: comma-separated platform-owned types")
 	helpers := flag.String("helpers", "", "tenantqueries: comma-separated functions and methods that scope a statement to a tenant")
 	skip := flag.String("skip", "", "tenantqueries: regular expression of file base names not read")
@@ -82,7 +85,7 @@ func main() {
 				break
 			}
 		}
-		n, err = tenantQueries(*dir, splitSet(*typ), splitSet(*helpers), skipFiles, *tags, report)
+		n, err = tenantQueries(*dir, splitSet(*typ), splitSet(*helpers), splitSet(*child), splitSet(*childHelpers), skipFiles, *tags, report)
 	default:
 		n, err = countWith(*dir, *typ, *measure, splitSet(*exempt))
 	}

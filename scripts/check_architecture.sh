@@ -93,17 +93,33 @@ store_prod_files() {
 # (import_sqlite*.go, which copies whole tables and must write tenant_id).
 tenant_table_skip='^(tenant_store|cross_tenant|tenant_guard[a-z_]*|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*)\.go$'
 
+# The tables and entity types both static measures of the tenant handles
+# check (ADR 0094 decision 5): tenant_handle_tables store tenant_id and are
+# scoped by the tenant helpers; tenant_handle_child_tables are tenant child
+# tables (ADR 0099 decision 2), which store no tenant and are scoped only by
+# the child-table helpers, the handle methods that bind the parent rows they
+# read. Each list grows with the tables a commit moves onto the handles, in
+# that commit; the dynamic check's lists (tenantOwnedTables and
+# tenantChildTables in internal/server/store/entities_tenant.go) grow with it.
+tenant_handle_tables="users,user_identities"
+tenant_handle_types="User,UserIdentity"
+tenant_handle_helpers="users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks"
+tenant_handle_child_tables=""
+tenant_handle_child_types=""
+tenant_handle_child_helpers=""
+
 # tenant_table_hits prints "file:line:text" for every production store line
-# that names a tenant-owned table (users, user_identities) in text outside
-# the tenant and cross-tenant handles: Table("users"...), or SQL text that
-# reads or writes either table, in any case and after a comma of a FROM or
+# that names a table of tenant_handle_tables or tenant_handle_child_tables in
+# text outside the tenant and cross-tenant handles: Table("users"...), or SQL
+# text that reads or writes one, in any case and after a comma of a FROM or
 # JOIN list. Statements that reach the tables through a GORM model or
 # destination are counted by type instead (structcount -measure
 # tenantqueries).
 tenant_table_hits() {
+  tenant_tables_re=$(printf '%s,%s' "$tenant_handle_tables" "$tenant_handle_child_tables" | tr ',' '\n' | grep . | paste -sd'|' -)
   store_prod_files \
     | grep -vE "/${tenant_table_skip#^}" \
-    | xargs grep -nHiE 'Table\("[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|JOIN)[^"`]*,[[:space:]]*[`"]?(users|user_identities)([^a-z0-9_]|$)' 2>/dev/null \
+    | xargs grep -nHiE "Table\(\"[\`\"]?($tenant_tables_re)([^a-z0-9_]|\$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[\`\"]?($tenant_tables_re)([^a-z0-9_]|\$)|(FROM|JOIN)[^\"\`]*,[[:space:]]*[\`\"]?($tenant_tables_re)([^a-z0-9_]|\$)" 2>/dev/null \
     | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true
 }
 
@@ -351,15 +367,17 @@ measure() {
     ;;
   store_tenant_tables_outside_handles)
     # ADR 0094 decision 5, static layer: statements on a tenant-owned table
-    # outside the handles, named in text (tenant_table_hits) or reached
-    # through a GORM model or destination of User or UserIdentity, found
-    # with go/types in the default and the dqlite build. Intent and the
-    # -v command that lists them: scripts/arch-constraints.md.
+    # or a tenant child table outside the handles, named in text
+    # (tenant_table_hits) or reached through a GORM model or destination of
+    # their entity types (tenant_handle_types, tenant_handle_child_types),
+    # found with go/types in the default and the dqlite build. Intent and
+    # the -v command that lists them: scripts/arch-constraints.md.
     text=$(tenant_table_hits | grep -c . || true)
     tq_err=$(mktemp)
     if typed=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure tenantqueries \
-      -type User,UserIdentity -tags dqlite -skip "$tenant_table_skip" \
-      -helpers users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks 2>"$tq_err"); then
+      -type "$tenant_handle_types" -helpers "$tenant_handle_helpers" \
+      -child "$tenant_handle_child_types" -childhelpers "$tenant_handle_child_helpers" \
+      -tags dqlite -skip "$tenant_table_skip" 2>"$tq_err"); then
       echo $((text + typed))
     else
       sed 's/^/    /' "$tq_err" >&2

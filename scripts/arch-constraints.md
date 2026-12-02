@@ -521,24 +521,25 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -me
 
 ### store_tenant_tables_outside_handles（初值 0，2026-12-01）
 
-意图：生产代码只经租户句柄（`Store.InTenant`，`tenant_store.go`）或跨租户句柄（`cross_tenant.go`）读写租户数据表（ADR 0094 决策 5 的静态一层）。
-租户数据表今天是 `users` 与 `user_identities`。数两部分之和：
+意图：生产代码只经租户句柄（`Store.InTenant`，`tenant_store.go`）或跨租户句柄（`cross_tenant.go`）读写租户数据表与租户子表（ADR 0094 决策 5 的静态一层，子表见 ADR 0099 决策 2）。
+表与实体类型写在 `check_architecture.sh` 的两组变量里：存 `tenant_id` 的 `tenant_handle_tables`、`tenant_handle_types` 与它们的租户辅助函数 `tenant_handle_helpers`；租户子表的 `tenant_handle_child_tables`、`tenant_handle_child_types` 与子表辅助函数 `tenant_handle_child_helpers`（绑定句柄读出的父行的句柄方法）。今天前一组是 `users` 与 `user_identities`，子表一组是空的：真实的子表在 ADR 0099 第 3 步逐组加入，与动态检查的清单（`entities_tenant.go` 的 `tenantOwnedTables`、`tenantChildTables`）在同一个提交里。数两部分之和：
 
-- 文本里点名租户数据表的地方：`Table("users"…)`，以及读写这两张表的 SQL 文本（关键字不分大小写，含 `FROM`、`JOIN` 列表里逗号之后的表）；
-- 经 GORM 模型或目标读、改、删 `User`、`UserIdentity` 的语句（`First`、`Find`、`Count`、`Update`、`Delete`、`Save` 等）：目标或链上 `Model(…)` 的类型是这两个实体（本身、指针、切片，或字段），而链上没有调用任一租户辅助函数（句柄的 `users`、`identities`，`tenantUsers`、`tenantIdentities`、`credentialOwners`、`credentialOwnerLinks`）。链从局部变量开始时，追到赋给它的每一个值，有一个不经辅助函数就算；参数一律算作不经辅助函数。按 go/types 读，默认构建与 `dqlite` 构建各读一遍，同一处只算一次。
+- 文本里点名这些表的地方：`Table("users"…)`，以及读写它们的 SQL 文本（关键字不分大小写，含 `FROM`、`JOIN` 列表里逗号之后的表）；
+- 经 GORM 模型或目标读、改、删这些实体的语句（`First`、`Find`、`Count`、`Update`、`Delete`、`Save` 等）：目标或链上 `Model(…)` 的类型是这些实体（本身、指针、切片，或字段），而链上没有调用对应的辅助函数：存租户的实体要租户辅助函数（句柄的 `users`、`identities`，`tenantUsers`、`tenantIdentities`、`credentialOwners`、`credentialOwnerLinks`），子表的实体只认子表辅助函数（只加 `tenant_id = ?` 的租户辅助函数管不到没有这一列的表）。链从局部变量开始时，追到赋给它的每一个值，有一个不经辅助函数就算；参数一律算作不经辅助函数。按 go/types 读，默认构建与 `dqlite` 构建各读一遍，同一处只算一次。
 
 ```sh
 skip='^(tenant_store|cross_tenant|tenant_guard[a-z_]*|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*)\.go$'
+tables='users|user_identities'   # tenant_handle_tables 与 tenant_handle_child_tables，以 | 连接
 find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -vE "/${skip#^}" \
-  | xargs grep -nHiE 'Table\("[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|JOIN)[^"`]*,[[:space:]]*[`"]?(users|user_identities)([^a-z0-9_]|$)' \
+  | xargs grep -nHiE "Table\(\"[\`\"]?($tables)([^a-z0-9_]|\$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[\`\"]?($tables)([^a-z0-9_]|\$)|(FROM|JOIN)[^\"\`]*,[[:space:]]*[\`\"]?($tables)([^a-z0-9_]|\$)" \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c .
 CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure tenantqueries \
-  -type User,UserIdentity -tags dqlite -skip "$skip" \
-  -helpers users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks -v
+  -type User,UserIdentity -helpers users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks \
+  -child "" -childhelpers "" -tags dqlite -skip "$skip" -v
 ```
 
 排除：两个句柄的文件本身；`tenant_guard*.go`（动态检查，只编进测试）；迁移（`migration*.go`、`migrations.go`，在两层检查之前运行）；导入（`import_sqlite*.go`，整表复制，写入时必须带 `tenant_id`，见 `writesTenant`）。
-插入不在其中：句柄在行上写好租户，忘了写的由动态检查与列上的 `CHECK` 拒绝（决策 6）。
+插入不在其中：句柄在行上写好租户，忘了写的由动态检查与列上的 `CHECK` 拒绝（决策 6）；子表的插入由动态检查读出新行的父行、核对它们的租户（ADR 0099 决策 2）。
 宁可多算的：链从多返回值赋给的变量开始时，算作不经辅助函数。
 测不到的写法：运行时拼出的 SQL 文本（`fmt.Sprintf`、字符串拼接），以及只在默认与 `dqlite` 之外的构建标签下编译的文件；这些由动态检查兜底（构建标签 `tenantguard`，`make test` 与 CI 都带它）。
 

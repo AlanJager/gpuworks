@@ -112,9 +112,10 @@ Current level: L1. Ownership has one definition: the entities' ownership comment
 
 ## Implementation status
 
-Steps 1 and 7 are implemented; steps 2 to 6 are not.
+Steps 1, 2 and 7 are implemented; steps 3 to 6 are not.
 
 - Step 1: the 18 types that become platform-owned say `// Ownership: platform.`; the 8 child tables say `// Ownership: tenant, from <parent type>.`, and with two parents `APIKeyDeployment` says `from APIKey and Deployment` (two foreign keys, each to its own parent table) and `InstanceEvent` says `from Deployment or DeletedDeployment` (one foreign key whose parent row is in either of two tables). In `scripts/check_architecture.sh` the lists of `store` are split into `ownership_tenant` (storing the tenant, 14), `ownership_tenant_child` (child tables, 8) and `ownership_platform` (66); `structcount -measure ownership` reads the child form and checks that each parent type it names is an entity of the package on `ownership_tenant`. `ClientRequestClaim` and `ErrClientRequestOperationMismatch` are deleted.
+- Step 2: the map from child table to parent table is `tenantChildTables` in `store/entities_tenant.go` (the child, a foreign key column and the parent tables it may point into; one key may have several parent tables, one child two keys), checked at start to name only parents on `tenantOwnedTables`; today it is empty. The dynamic check (`tenant_guard_child.go`, `tenantguard` tag) requires a statement on a child to carry, at the top of its `WHERE` and not under an OR, the key column's `= ?` or `IN ?` (struct and map conditions too), or a subquery that carries the parent table's tenant predicate and selects only the parent's id, or `JOIN <parent> ON <parent>.id = <child>.<key>` together with `<parent>.tenant_id = ?`; parent rows named by id are read by a statement of the check's own, and a missing one or one of another tenant is refused. An insert checks every key's parent on every row, an update that sets a key checks the new parent, and raw SQL on a child passes only when a handle method bound the parent ids it filters by with `markParentIDs` and those ids are among its arguments. Without the tag, `markTenant`, `markAcrossTenants` and `markParentIDs` return their db as it is and allocate nothing (`tenant_guard_off_test.go`, which runs only without the tag). The static layer: `tenant_handle_child_tables`, `tenant_handle_child_types` and `tenant_handle_child_helpers` in `scripts/check_architecture.sh`, and `structcount -measure tenantqueries -child`, which accepts only child-table helpers; all three are empty today. The check and the measure are verified on fixture tables in tests only (`fixture_events` and `fixture_grants` in `tenant_guard_child_test.go`, `scripts/structcount/testdata/tenantqueries/children.go`).
 - Step 7: "租户数据", "平台数据" and "租户子表" in `CONTEXT.md` are updated together with step 1.
 
 Order:
@@ -132,4 +133,4 @@ Order:
 <!-- translation-source-sha256: bee810c88e56019b69f7af6e64197a9dbdd022e3e6a0659c0179260c89a73282 ## Decision -->
 <!-- translation-source-sha256: 6cc2add327fcf658ad1ab4dbaef8d8500298737468f2fee2c88096cd658141fb ## Extension level -->
 <!-- translation-source-sha256: 20a6296580dd979968faa96094266c04e46a0d8ac47e18d4e28b7a97d8bd494a ## Trade-offs -->
-<!-- translation-source-sha256: fe9c6bc6135c7b439a440aff21d731622a1700812e6ebee28308f5afde708fcc ## Implementation status -->
+<!-- translation-source-sha256: f4c2272af88bfdaa6d75bdb850337f2258b0ad52c4ec60a045f0e492f483a0b2 ## Implementation status -->

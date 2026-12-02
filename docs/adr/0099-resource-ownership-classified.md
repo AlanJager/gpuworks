@@ -112,9 +112,10 @@ ADR 0094 决策 1 要求每一行租户数据都存 `tenant_id`。照字面做�
 
 ## 实施状态
 
-第 1 步与第 7 步已实施，第 2 至 6 步尚未实施。
+第 1、2 步与第 7 步已实施，第 3 至 6 步尚未实施。
 
 - 第 1 步：改归平台的 18 个类型写 `// Ownership: platform.`；8 个子表写 `// Ownership: tenant, from <父类型>.`，两个父行时 `APIKeyDeployment` 写 `from APIKey and Deployment`（两个外键，各到一个父表），`InstanceEvent` 写 `from Deployment or DeletedDeployment`（一个外键，父行在两张表之一）。`scripts/check_architecture.sh` 里 `store` 的清单分为 `ownership_tenant`（存租户的，14 个）、`ownership_tenant_child`（子表，8 个）与 `ownership_platform`（66 个）；`structcount -measure ownership` 认识子表的写法，并核对点名的父类型是本包里在 `ownership_tenant` 上的实体。`ClientRequestClaim` 与 `ErrClientRequestOperationMismatch` 已删除。
+- 第 2 步：子表到父表的映射是 `store/entities_tenant.go` 的 `tenantChildTables`（子表、外键列与它可指向的父表；一个外键可以有几张父表，一个子表可以有两个外键），启动时核对父表都在 `tenantOwnedTables` 上；今天它是空的。动态检查（`tenant_guard_child.go`，`tenantguard` 标签）对子表上的语句要求 `WHERE` 顶层、不在 OR 之下有外键列的 `= ?` 或 `IN ?`（也认结构体与 map 条件），或者带父表租户谓词、只选出父表 id 的子查询，或者 `JOIN <父表> ON <父表>.id = <子表>.<外键>` 加上 `<父表>.tenant_id = ?`；按 id 点名的父行由检查自己的语句读出，缺失或属于别的租户都拒绝。插入核对每一行每个外键的父行，改到外键的更新核对新的父行；子表上的原生 SQL 只在句柄方法用 `markParentIDs` 绑定了它过滤用的父行 id、且这些 id 在语句参数里时放行。`markTenant`、`markAcrossTenants`、`markParentIDs` 在没有标签的构建里原样返回、不分配（`tenant_guard_off_test.go`，只在不带标签时运行）。静态的一层：`scripts/check_architecture.sh` 的 `tenant_handle_child_tables`、`tenant_handle_child_types` 与 `tenant_handle_child_helpers`，`structcount -measure tenantqueries -child` 只认子表辅助函数；今天三者都是空的。检查与度量都只用测试里的夹具表验证（`tenant_guard_child_test.go` 的 `fixture_events`、`fixture_grants`，`scripts/structcount/testdata/tenantqueries/children.go`）。
 - 第 7 步：`CONTEXT.md` 的「租户数据」「平台数据」与「租户子表」已随第 1 步更新。
 
 顺序：
