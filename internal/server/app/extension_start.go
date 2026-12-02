@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/holdpass"
+	"gpuworks.ai/gpuworks/internal/server/pushstate"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
@@ -55,6 +56,11 @@ type extensionSet struct {
 	// work announces the nodes whose active instances went between none
 	// and some, once a module reads Host.NodeFleetWork.
 	work *store.NodeWorkWatch
+	// pushers are the modules that declared pushed state, by name
+	// (Host.DeclarePushedState); state is pushed state, which the plugins
+	// module opens after every other module's Init.
+	pushers map[string]*modulePusher
+	state   *pushstate.State
 }
 
 // holdPassFloor is the least time between two passes of the scheduling
