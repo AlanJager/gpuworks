@@ -79,8 +79,11 @@ func TestInterruptedRootRestoreIsFinishedByTheServiceAccount(t *testing.T) {
 				t.Fatalf("the interrupted root restore left entries the service account does not own: %v", rootOwned)
 			}
 
-			// The service account's next start finishes it.
-			cmd := exec.Command(os.Args[0], "-test.run", "^TestFinishRestoreAsServiceAccount$", "-test.v")
+			// The service account's next start finishes it, running a copy of
+			// this test binary it can reach: the original may sit under a home
+			// directory only its builder can enter.
+			cmd := exec.Command(reachableTestBinary(t), "-test.run", "^TestFinishRestoreAsServiceAccount$", "-test.v")
+			cmd.Dir = filepath.Dir(cmd.Path)
 			cmd.Env = append(os.Environ(), "GPUWORKS_ROOT_RESTORE_CHILD=1",
 				"GPUWORKS_ROOT_RESTORE_DIR="+h.layout.Dir, "GPUWORKS_ROOT_RESTORE_ARCHIVE="+archive)
 			cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: restoreServiceID, Gid: restoreServiceID}}
@@ -90,6 +93,31 @@ func TestInterruptedRootRestoreIsFinishedByTheServiceAccount(t *testing.T) {
 			assertRestored(t, h, before)
 		})
 	}
+}
+
+// reachableTestBinary copies the running test binary into a fresh directory
+// every account can traverse, mode 0755, and returns the copy.
+func reachableTestBinary(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, d := range []string{filepath.Dir(dir), dir} {
+		if err := os.Chmod(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "selfinstall.test")
+	if err := os.WriteFile(path, raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // TestFinishRestoreAsServiceAccount is the child the root test starts as the
