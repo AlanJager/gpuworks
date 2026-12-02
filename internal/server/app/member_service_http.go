@@ -5,28 +5,26 @@ package app
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
+
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 )
 
 // memberServiceHandler is the health and admission entry in front of the
 // ordinary API router. Public GET /healthz stays the process liveness payload.
-// Authenticated GET /api/v1/healthz keeps its token check and adds the three
-// member answers plus entry candidacy. Any other route is admitted when the
-// member is business-ready, including a healthy follower that is not the scheduler.
+// Authenticated GET /api/v1/healthz keeps its token check; the router adds the
+// member's answers (memberHealthAnswers). Both are answered whether or not
+// business is ready. Any other route is admitted when the member is
+// business-ready, including a healthy follower that is not the scheduler.
 func memberServiceHandler(next http.Handler, member *App, refusals *businessRefusals) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if next == nil {
 			refusals.refuse(w, r, refusalNoHandler)
 			return
 		}
-		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+		if r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/api/v1/healthz") {
 			next.ServeHTTP(w, r)
-			return
-		}
-		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/healthz" {
-			serveMemberHealth(w, r, next, member, refusals)
 			return
 		}
 		if service := member.memberService(r.Context(), false); !service.BusinessReady {
@@ -104,38 +102,27 @@ func (a *App) sessionsRoutable() bool {
 // would mark every target stale together.
 func (a *App) targetsCurrent() bool { return true }
 
-func serveMemberHealth(w http.ResponseWriter, r *http.Request, next http.Handler, member *App, refusals *businessRefusals) {
-	rec := &capturingResponse{}
-	next.ServeHTTP(rec, r)
-	if member == nil || rec.status != http.StatusOK {
-		rec.replay(w)
-		return
+// memberHealthAnswers is what the API router's /api/v1/healthz adds on a
+// cluster member: the member's answers and refusal counts, read from their
+// values on each request. nil on an App with no member runtime.
+func (a *App) memberHealthAnswers() func(context.Context) dto.MemberAnswers {
+	runtime, ok := a.ha.(*memberRuntime)
+	if !ok {
+		return nil
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(rec.body.Bytes(), &payload); err != nil || payload == nil {
-		rec.replay(w)
-		return
+	return func(ctx context.Context) dto.MemberAnswers {
+		service := a.memberService(ctx, true)
+		answers := dto.MemberAnswers{
+			Live:           service.Live,
+			BusinessReady:  service.BusinessReady,
+			Schedulable:    service.Schedulable,
+			EntryCandidate: a.entryCandidate(ctx, service.BusinessReady),
+		}
+		if refused := runtime.refusals.snapshot(); len(refused) != 0 {
+			answers.BusinessRefusals = refused
+		}
+		return answers
 	}
-	service := member.memberService(r.Context(), true)
-	payload["live"] = service.Live
-	payload["business_ready"] = service.BusinessReady
-	payload["schedulable"] = service.Schedulable
-	payload["entry_candidate"] = member.entryCandidate(r.Context(), service.BusinessReady)
-	if refused := refusals.snapshot(); len(refused) != 0 {
-		payload["business_refusals"] = refused
-	}
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		rec.replay(w)
-		return
-	}
-	header := rec.Header().Clone()
-	header.Set("Content-Type", "application/json")
-	header.Set("Cache-Control", "no-store")
-	header.Del("Content-Length")
-	copyHeader(w.Header(), header)
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(append(encoded, '\n'))
 }
 
 type capturingResponse struct {

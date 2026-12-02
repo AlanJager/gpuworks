@@ -113,7 +113,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		r.Group(func(r chi.Router) {
 			r.Use(a.managementAuth, readTokensRead)
 			r.Use(compressJSON)
-			r.Get("/healthz", a.health)
+			r.Get("/healthz", a.managementHealth)
 			r.Get("/peer-transfers", a.peerTransferSnapshot)
 			r.Get("/engines", a.engines)
 			r.Get("/accelerator-vendors", a.acceleratorVendors)

@@ -10,6 +10,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
@@ -29,7 +30,7 @@ func stalledHealthRig(t *testing.T) (http.Handler, <-chan struct{}) {
 	if _, _, err := st.CreateNodePending("node-a"); err != nil {
 		t.Fatal(err)
 	}
-	h := Router(Deps{Store: st, SessionCount: func() int { return 2 }})
+	h := Router(Deps{Store: st, Health: HealthHooks{SessionCount: func() int { return 2 }}})
 	pool, err := st.DB().DB()
 	if err != nil {
 		t.Fatal(err)
@@ -115,5 +116,59 @@ func TestHealthzReturnsWhenItsRequestEndsDuringTheCount(t *testing.T) {
 	rec := serveWithin(t, h, httptest.NewRequest(http.MethodGet, "/healthz", nil).WithContext(ctx), 10*time.Second)
 	if rec.Code != http.StatusOK || rec.Body.String() != `{"status":"ok","version":"`+version.Version+`","edition":"`+version.Edition+`"}`+"\n" {
 		t.Fatalf("canceled during the count: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// A member whose node count cannot be read still gives its own answers on
+// /api/v1/healthz; only the counts are left out, as on the public probe.
+func TestMemberHealthKeepsTheAnswersWhenTheCountFails(t *testing.T) {
+	saved := healthCountWait
+	t.Cleanup(func() { healthCountWait = saved })
+	healthCountWait = 50 * time.Millisecond
+	r := newTokenRig(t, func(d *Deps) {
+		d.Health.SessionCount = func() int { return 2 }
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers {
+			return dto.MemberAnswers{Live: true, BusinessReady: true, EntryCandidate: true}
+		}
+	})
+	// Hold the read pool's connections so the count waits, as behind a
+	// database that stalls; the session check before it has already run.
+	hold := func() {
+		pool, err := r.st.DB().DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var held []*sql.Conn
+		for range 8 {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			conn, err := pool.Conn(ctx)
+			cancel()
+			if err != nil {
+				break
+			}
+			held = append(held, conn)
+		}
+		t.Cleanup(func() {
+			for _, conn := range held {
+				_ = conn.Close()
+			}
+		})
+	}
+	name := "test:member_health_count_stall:" + t.Name()
+	if err := r.st.DB().Callback().Query().Before("gorm:query").Register(name, func(tx *gorm.DB) {
+		if tx.Statement.Table == "nodes" {
+			hold()
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.st.DB().Callback().Query().Remove(name) })
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/healthz", nil)
+	req.Header.Set("Authorization", "Bearer "+r.session)
+	rec := serveWithin(t, r.h, req, 10*time.Second)
+	want := `{"status":"ok","version":"` + version.Version + `","edition":"` + version.Edition + `","live":true,"business_ready":true,"schedulable":false,"entry_candidate":true}` + "\n"
+	if rec.Code != http.StatusOK || rec.Body.String() != want || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("member with a failed count: %d %q %v, want %q", rec.Code, rec.Body.String(), rec.Header(), want)
 	}
 }

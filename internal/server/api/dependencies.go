@@ -118,7 +118,7 @@ type Deps struct {
 	Store         *store.Store
 	Bus           *bus.Bus
 	Log           *slog.Logger
-	SessionCount  func() int       // from hub
+	Health        HealthHooks
 	AgentConnect  http.HandlerFunc // hub.ServeWS
 	InstallSh     http.HandlerFunc // install script
 	RecentRejects func() []dto.AgentReject
@@ -249,6 +249,15 @@ type Deps struct {
 	AuthSigner           *auth.TokenSigner
 	AISecretbox          *auth.Secretbox
 	BenchmarkArtifactDir string
+}
+
+// HealthHooks are what /healthz and /api/v1/healthz read besides the store.
+type HealthHooks struct {
+	// SessionCount is the agent connections this process holds (the hub).
+	SessionCount func() int
+	// MemberAnswers is what a control-plane cluster member says of itself on
+	// the authenticated /api/v1/healthz; nil on a server that is no member.
+	MemberAnswers func(context.Context) dto.MemberAnswers
 }
 
 // PeerSyncHooks groups explicitly sourced model/image operations

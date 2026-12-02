@@ -282,6 +282,28 @@ type Health struct {
 	Sessions int `json:"sessions"`
 }
 
+// MemberAnswers is what a control-plane cluster member says of itself: live,
+// business-ready, the scheduling leader, a candidate for the cluster entry,
+// and, once it refused business, the refusals per code since it started.
+type MemberAnswers struct {
+	Live             bool              `json:"live"`
+	BusinessReady    bool              `json:"business_ready"`
+	Schedulable      bool              `json:"schedulable"`
+	EntryCandidate   bool              `json:"entry_candidate"`
+	BusinessRefusals map[string]uint64 `json:"business_refusals,omitempty"`
+}
+
+// MemberHealth is the authenticated /api/v1/healthz payload of a
+// control-plane cluster member: the server's health and the member's
+// answers. The counts are absent when they could not be read, as in the
+// public liveness answer.
+type MemberHealth struct {
+	Liveness
+	Nodes    *int `json:"nodes,omitempty"`
+	Sessions *int `json:"sessions,omitempty"`
+	MemberAnswers
+}
+
 // CardSchedulingRequest sets whether one card of a node takes new work: the
 // card is named by its PCI address (pcie_bdf), or by its UUID when it has
 // none; scheduling is stopped or schedulable.

@@ -63,7 +63,7 @@ func TestPublicHealthzThroughTheMemberGate(t *testing.T) {
 	// front of the API router, inside the generation's context.
 	business := &App{store: st}
 	business.ha = &memberRuntime{business: business, refusals: refusals}
-	router := api.Router(api.Deps{Store: st, SessionCount: func() int { return 3 }})
+	router := api.Router(api.Deps{Store: st, Health: api.HealthHooks{SessionCount: func() int { return 3 }}})
 	generation, endGeneration := context.WithCancel(t.Context())
 	t.Cleanup(endGeneration)
 	installed := withinGeneration(generation, business.memberHandler(router))
