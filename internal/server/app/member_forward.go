@@ -235,6 +235,14 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "member is not admitted", http.StatusForbidden)
 		return
 	}
+	// A member-only path is for the member's own requests, which never carry
+	// a client's address; a forwarded client request always does (the
+	// proxy's Rewrite sets it). Refuse it here as well, whatever the
+	// forwarding member's public listener let through.
+	if memberRoutePath(r) && r.Header.Get(memberForwardRemoteHeader) != "" {
+		http.NotFound(w, r)
+		return
+	}
 	// A question to a module is answered here, by whichever member it
 	// reaches (member_ask.go).
 	if strings.HasPrefix(r.URL.Path, memberAskPrefix) {
@@ -282,6 +290,12 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 		r.Header.Del(memberForwardRemoteHeader)
 		r.Header.Del(memberForwardTLSHeader)
 		r.Header.Del(memberForwardSessionHeader)
+		if memberRoutePath(r) {
+			// Only the member route answers these; forwarding one would let
+			// a client reach the leader's route as this member.
+			http.NotFound(w, r)
+			return
+		}
 		if memberProbe(r) {
 			next.ServeHTTP(w, r)
 			return
@@ -302,6 +316,15 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 		}
 		proxy.ServeHTTP(w, r)
 	})
+}
+
+// memberRoutePrefix starts every path the member route answers itself
+// rather than forwarding. A member's public listener answers none of them.
+const memberRoutePrefix = "/_member/"
+
+// memberRoutePath reports a path only the member route answers.
+func memberRoutePath(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, memberRoutePrefix)
 }
 
 // memberProbe reports a request that asks about this member itself.
