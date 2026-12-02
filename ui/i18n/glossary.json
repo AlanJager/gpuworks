@@ -1638,6 +1638,30 @@
       }
     },
     {
+      "term_en": "Holdable Action",
+      "translations": {
+        "zh": "受控动作"
+      }
+    },
+    {
+      "term_en": "Held Action",
+      "translations": {
+        "zh": "待批操作"
+      }
+    },
+    {
+      "term_en": "Approval Rule",
+      "translations": {
+        "zh": "批准规则"
+      }
+    },
+    {
+      "term_en": "Approval Decision",
+      "translations": {
+        "zh": "裁决"
+      }
+    },
+    {
       "term_en": "Sign-in Ticket",
       "translations": {
         "zh": "登录票据"
