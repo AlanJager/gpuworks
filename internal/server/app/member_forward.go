@@ -312,7 +312,10 @@ func memberProbe(r *http.Request) bool {
 // forwardTarget decides one request. forward is false when this member
 // serves it: it leads, or the route is not in use. A nil proxy with forward
 // set means no leader is known now, and the request is refused as a closed
-// member refuses it, for the entry layer to retry.
+// member refuses it: a 503 with nothing committed, which the client may send
+// again. An entry that passes TCP through (the configuration the cluster guide
+// gives) never replays a request it has sent; it only connects to another
+// member when a connection cannot be established.
 func (f *memberForward) forwardTarget() (proxy *httputil.ReverseProxy, forward bool) {
 	f.mu.Lock()
 	id, serving, peerTLS := f.id, f.server != nil, f.peerTLS

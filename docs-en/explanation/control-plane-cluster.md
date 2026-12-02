@@ -16,8 +16,8 @@ The community distribution carries neither the cluster runtime nor any cluster c
 - **One member lost**: the other two keep serving. The entry should forward requests to members that answer 200 on `GET /api/v1/readyz`.
 - **The majority lost**: the remaining member refuses management writes with 503; it does not shrink the membership to keep writing.
 - **Scheduling follows the database leader**: only the member that holds the database leader runs the scheduling and control loops; after the leader changes, the new leader takes over. There is no separate scheduling lease.
-- **Business is served by the member that leads the database.** Any other member that receives a business request (management API, console, `/v1` inference, an agent connecting) hands it over unchanged on the mutual-TLS channel between members, so the answer through the entry is the same whichever member it lands on. `/healthz` and `/api/v1/readyz` are answered by the member that received them. A member that cannot observe a leader for the moment answers business requests with 503, which the entry may retry.
-- **A write sent to a member that cannot commit it**: it answers 503, nothing is committed, and the entry can send the request to another member.
+- **Business is served by the member that leads the database.** Any other member that receives a business request (management API, console, `/v1` inference, an agent connecting) hands it over unchanged on the mutual-TLS channel between members, so the answer through the entry is the same whichever member it lands on. `/healthz` and `/api/v1/readyz` are answered by the member that received them. A member that cannot observe a leader for the moment answers business requests with 503 and commits nothing, so the client may send the request again; the entry does not replay a request it has sent, and only connects to another member when a connection cannot be established.
+- **A write sent to a member that cannot commit it**: it answers 503, nothing is committed, and the client may send the request again.
 - **A member that has not opened business** (just started, cut off from the majority, or with materials not yet verified): business requests and `/api/v1/readyz` both answer 503 with the body `member business service is not ready`.
 - **Why a member refused a request**: the 503 above, and the 403 the leader gives a request forwarded by a member it does not admit, carry the response header `X-Gpuworks-Refusal`, whose value is one of the codes below. It is given before authentication and holds the code only, no address and no identity. Once a refusal has happened, `GET /api/v1/healthz` with a token has one more field, `business_refusals`: the count per code since the process started. Both are diagnostics for operators and collectors; the codes may change between releases, and clients must not depend on them.
 
@@ -176,7 +176,7 @@ Current limits:
 
 <!-- translation-source-sha256: d893a7614f922930a0120a0577e4098bee4fbdbc0a805c47575855a11736c20c # Control-Plane Cluster Behaviour and Limits -->
 <!-- translation-source-sha256: 759f9f888c6cdaa0e610709be4e93ac8423ae04edf6c39dc34a64a1eae8fa022 ## Composition -->
-<!-- translation-source-sha256: 4fa9dbe8d00097990bcb6121109aab698738e89d3b3c8755dd8bf1e0a77c7a84 ## Behaviour on Failure -->
+<!-- translation-source-sha256: eee629fc17db3f8c831ad347be7a29b4c21eff58ad4ec6b967d92b8412124f74 ## Behaviour on Failure -->
 <!-- translation-source-sha256: a4257e92b6e0869dee5d95723a02e832f65dd08c8952f3ff3dcc9ebf4b7377b9 ## Limits -->
 <!-- translation-source-sha256: 9e89485ec3a2abdb08f0d3078725abc743c57e8b2ccd468f545b1e19926fb1d6 ## Storage Tiers -->
 <!-- translation-source-sha256: 2c90514ce4193c07afc490ce1109c29b1f4d085b1dff67e1c9474d689b28f655 ## Why the Database Leader Changed: Role Records -->

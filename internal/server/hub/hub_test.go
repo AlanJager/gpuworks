@@ -52,6 +52,11 @@ func TestPushAndPullImageRejectDisconnectedNodeWithStableError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Gone for a minute, not reconnecting: PullImage answers at once instead
+	// of waiting for the agent's next session.
+	if err := st.TouchNodesAt(map[string]time.Time{node.UUID: time.Now().Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
 	h := New(st, slog.Default())
 	if err := h.PushToNode(node.UUID, proto.StateUpdate{}); err == nil || !strings.Contains(err.Error(), "node not connected: "+node.UUID) {
 		t.Fatalf("PushToNode error = %v", err)
