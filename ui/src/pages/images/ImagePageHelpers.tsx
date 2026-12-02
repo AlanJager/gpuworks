@@ -1,4 +1,4 @@
-import { Tag } from "antd";
+import { Badge, type BadgeStatus } from "../../components/ui/badge";
 import type { TFunction } from "i18next";
 import type { ImageCatalogEntry, ImageNode } from "../../api";
 import { hasLiveAgent } from "../../peerSync";
@@ -33,17 +33,17 @@ export function bytes(value?: number) {
 }
 
 export function stateTag(t: TFunction, state: string) {
-  const colors: Record<string, string> = {
-    present: "green",
-    pulling: "blue",
-    syncing: "blue",
-    failed: "red",
-    absent: "default",
+  const statuses: Record<string, BadgeStatus> = {
+    present: "success",
+    pulling: "info",
+    syncing: "info",
+    failed: "danger",
+    absent: "neutral",
   };
   return (
-    <Tag color={colors[state] || "default"}>
+    <Badge size="sm" status={statuses[state] || "neutral"}>
       {t(`state.${state}`, { defaultValue: state })}
-    </Tag>
+    </Badge>
   );
 }
 
@@ -141,11 +141,11 @@ export function imageSourceOptions(registrySources?: string[], t?: TFunction) {
 }
 
 export function rollingTag(t: TFunction, row: ImageCatalogEntry) {
-  return row.rolling_tag ? <Tag color="gold">{t("tag.rolling")}</Tag> : null;
+  return row.rolling_tag ? <Badge size="sm" status="warning">{t("tag.rolling")}</Badge> : null;
 }
 
 export function upstreamGoneTag(t: TFunction, row: ImageCatalogEntry) {
-  return row.upstream_gone ? <Tag color="red">{t("tag.upstreamGone")}</Tag> : null;
+  return row.upstream_gone ? <Badge size="sm" status="danger">{t("tag.upstreamGone")}</Badge> : null;
 }
 
 /**

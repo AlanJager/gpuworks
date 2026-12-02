@@ -5,7 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { createI18n } from "./helpers/dom.ts";
 import type { PeerTransferSnapshot } from "../src/peerTransferTypes.ts";
 
-const { i18n, locale } = await createI18n(["common"]);
+const { i18n, locale } = await createI18n(["common", "images"]);
 const copy = locale.common.peerTransfer;
 const { cleanup, render, screen } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
@@ -22,7 +22,18 @@ const wire = `{
   "active":[{"transfer_id":"a/b","kind":"model","operation":"copy","source_node_uuid":"source","target_node_uuid":"target","transport":"relay","phase":"transferring","fallback_reason":"direct_dial_failed","source_to_target_bytes":1048576,"target_to_source_bytes":128,"effective_rate_limit_bps":33554432,"server_rate_bps":8388608,"rate_window_seconds":5,"rate_wait_ms":1500}]
 }`;
 const snapshot = (): PeerTransferSnapshot => JSON.parse(wire);
-function show() { return render(<I18nextProvider i18n={i18n}><PeerTransferDetails transferId="a/b" /></I18nextProvider>); }
+function show(props: Omit<React.ComponentProps<typeof PeerTransferDetails>, "transferId"> = {}) {
+  return render(<I18nextProvider i18n={i18n}><PeerTransferDetails transferId="a/b" {...props} /></I18nextProvider>);
+}
+
+function observationFields() {
+  const region = screen.getByRole("region", { name: copy.title });
+  return Object.fromEntries(Array.from(region.querySelectorAll("dt"), term => {
+    const value = term.nextElementSibling;
+    assert.equal(value?.tagName, "DD", `Missing definition for ${term.textContent}`);
+    return [term.textContent, value?.textContent];
+  }));
+}
 
 test("peer observation client reads the snapshot route and encodes its attempt filter", async () => {
   const seen: string[] = [];
@@ -39,7 +50,13 @@ test("loading becomes an observed relay with separate forwarding accounting", as
   let resolve!: (value: PeerTransferSnapshot) => void;
   api.peerTransfers = () => new Promise((done) => { resolve = done; });
   show(); assert.ok(screen.getByText(copy.loading));
-  resolve(snapshot()); await screen.findByText(copy.relay);
+  const data = snapshot();
+  data.active[0].updated_at = new Date(2026, 10, 11, 11, 27).toISOString();
+  resolve(data); await screen.findByText(copy.relay);
+  const fields = observationFields();
+  assert.equal(fields[copy.transport], copy.relay);
+  assert.equal(fields[copy.phase], copy.phases.transferring);
+  assert.equal(fields[copy.observedAt], "2026-11-11 11:27");
   for (const value of [copy.phases.transferring, copy.reasons.direct_dial_failed, "8.0 MiB/s", "1.0 MiB", "128 B", "32.0 MiB/s", copy.history]) assert.ok(screen.getByText(value));
   // What the server counters measure is behind the help mark beside the budget.
   assert.equal(screen.queryByText(copy.accountingHelp), null);
@@ -50,7 +67,41 @@ test("loading becomes an observed relay with separate forwarding accounting", as
 test("missing evidence remains unknown and does not invent zero progress", async () => {
   api.peerTransfers = async () => ({ ...snapshot(), active: [] });
   show(); await screen.findByText(copy.unknown);
+  assert.deepEqual(observationFields(), {});
   for (const value of [copy.relay, "0 B/s", copy.forwarded]) assert.equal(screen.queryByText(value), null);
+});
+
+for (const { scenario, hint, active } of [
+  { scenario: "registry pull", hint: locale.images.nodeTable.registryObservationHint, active: [] },
+  { scenario: "peer transfer with only another attempt observed", hint: copy.unknown,
+    active: [{ ...snapshot().active[0], transfer_id: "different-attempt", updated_at: "2026-11-11T03:52:00Z" }] },
+]) {
+  test(`image observations retain unknown fields for a ${scenario}`, async () => {
+    api.peerTransfers = async () => ({ ...snapshot(), active });
+
+    show({ emptyDetailsHint: hint });
+    assert.equal((await screen.findByText(hint)).getAttribute("role"), "status");
+    assert.deepEqual(observationFields(), {
+      [copy.transport]: "—",
+      [copy.phase]: "—",
+      [copy.observedAt]: "—",
+    });
+    assert.equal(screen.queryByText(copy.relay), null);
+  });
+}
+
+test("a persisted busy image shows waiting only in the phase definition", async () => {
+  api.peerTransfers = async () => ({ ...snapshot(), active: [] });
+  show({ transferErrorCode: "PEER_RELAY_BUSY", emptyDetailsHint: copy.unknown });
+  const waiting = await screen.findByText(copy.phaseWaiting);
+  assert.equal(waiting.getAttribute("role"), "status");
+  assert.deepEqual(observationFields(), {
+    [copy.transport]: "—",
+    [copy.phase]: copy.phaseWaiting,
+    [copy.observedAt]: "—",
+  });
+  assert.equal(screen.queryByText(copy.unknown), null);
+  assert.equal(screen.queryByText(copy.relay), null);
 });
 
 test("direct transport does not show server traffic as model progress", async () => {
