@@ -43,8 +43,12 @@ const (
 	ErrorDeploymentNodeInvalid                  = "DEPLOYMENT_NODE_INVALID"
 	ErrorAutomaticPlacementUnavailable          = "AUTOMATIC_PLACEMENT_UNAVAILABLE"
 	ErrorAutomaticPlacementStale                = "AUTOMATIC_PLACEMENT_STALE"
-	ErrorTargetVendorInvalid                    = "TARGET_VENDOR_INVALID"
-	ErrorModelSourceRequiresNewerAgent          = "MODEL_SOURCE_REQUIRES_NEWER_AGENT"
+	// ErrorImageDriverTooOld: a create or an edit would run the platform's
+	// own CUDA image ({image}) on a node ({node}) whose driver ({driver}) is
+	// below the image's floor ({minimum_driver}); see WarningImageDriverTooOld.
+	ErrorImageDriverTooOld             = "IMAGE_DRIVER_TOO_OLD"
+	ErrorTargetVendorInvalid           = "TARGET_VENDOR_INVALID"
+	ErrorModelSourceRequiresNewerAgent = "MODEL_SOURCE_REQUIRES_NEWER_AGENT"
 	// ErrorFieldInvalid carries a request error that is attributable to a form
 	// field but has no more specific stable code; the detail param holds the
 	// rule's English fallback.

@@ -108,6 +108,12 @@ const (
 	ReasonDegradedGPUsUsed     = "degraded_gpus_used"
 	ReasonPlacementRejected    = "placement_rejected"
 	ReasonEnginePortsExhausted = "engine_ports_exhausted"
+	// ReasonImageDriverTooOld: the node's NVIDIA driver ({driver}) is below
+	// the floor ({minimum_driver}) of the platform's own CUDA image the
+	// deployment runs ({image}, {framework} {framework_version}); the image
+	// cannot start there, so the node is not a candidate (ADR 0019,
+	// 2026-12-02 amendment). Params also name the node.
+	ReasonImageDriverTooOld    = "image_driver_too_old"
 	ReasonImageDeliveryFailed  = "image_delivery_failed"
 	ReasonImageDeliveryWaiting = "image_delivery_waiting"
 	// ReasonImageSourceForbidden: the pull source rules that apply to the

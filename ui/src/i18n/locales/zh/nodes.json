@@ -1518,5 +1518,9 @@
     "copy": "复制命令",
     "copied": "命令已复制",
     "manualCopyTitle": "复制命令"
+  },
+  "terminalPage": {
+    "title": "终端 · {{label}} — {{product}}",
+    "loading": "正在加载终端…"
   }
 }

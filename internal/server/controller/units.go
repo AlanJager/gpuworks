@@ -44,6 +44,9 @@ type unitDeployment struct {
 	// recover (planning.Unrecovered), read when a unit of the key first
 	// needs a node and used up one per unit.
 	recoveries map[string][]store.Instance
+	// driverFloor is the image's driver floor, read when a unit first needs
+	// a node (Controller.driverFloor).
+	driverFloor unitDriverFloor
 }
 
 // pdDeployment is what a PD deployment adds: its mode, its placement and the

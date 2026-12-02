@@ -224,7 +224,8 @@ whose content changes with upstream updates:
 ## Automatic Image Selection, Pull Addresses, and Command Modes
 
 Series do not have a dedicated default field. After matching vendor, framework, engine, and architecture, automatic deployment selects the latest
-version among enabled, non-deprecated versions with non-rolling tags. The driver/framework compatibility matrix is used only for ranking and warnings; it cannot replace actual hardware facts and does not prevent you from explicitly selecting an image.
+version among enabled, non-deprecated versions with non-rolling tags. The driver/framework compatibility matrix is used only for ranking and warnings (`IMAGE_DRIVER_COMPATIBILITY`, whose parameters give the node driver `driver` and the image requirement `driver_requirement`); it cannot replace actual hardware facts and does not prevent you from explicitly selecting an image.
+The one exception is the platform's own CUDA images (catalog source `official`, framework `cuda`): when the node's reported NVIDIA driver parses and is below the minimum driver of the CUDA major version (12 → 525, 13 → 580), evaluation, creation and an edit that changes the image or node refuse it (`IMAGE_DRIVER_TOO_OLD`), and automatic placement does not choose such a node (reason code `image_driver_too_old`). A CUDA image you register yourself is still only warned about; automatic placement prefers nodes that meet its floor and places on a node below it only when none does, recording `DEPLOYMENT_DRIVER_BELOW_FLOOR` on the deployment timeline. An unknown driver or a non-NVIDIA node is not judged against a CUDA floor. See [ADR 0019](../adr/0019-image-catalog-runtime-compatibility.md).
 The chip family likewise only orders the choice: it is derived from the Ascend model segment of the tag (`910b` is the 910B series, `a3` is 910C, `310p` is 310P); on the node side it is the family detected for the selected (or first) card.
 An image built for the node's family comes first, a generic image without a model segment next, and an image built for another family (for example the `a3` build on a 910B4 node) last, below an image with a driver compatibility warning;
 it stays among the selectable images, and specifying it manually works as usual. When either family is unknown (including `950` cards for now, whose family exists only once their chip identity is detected), the family does not affect the order.
@@ -259,5 +260,5 @@ runtime explanation.
 <!-- translation-source-sha256: da92f9dfca846e8a1b55ab4708a4b1f01f97ccd6dd44145d4619b20fd54ee18e ## Community Images -->
 <!-- translation-source-sha256: 77522a45a9d473abc1fd18744cbf1bd083213fe1c1c54f96fe725d892d366f57 ## Custom Images -->
 <!-- translation-source-sha256: 805025bcb72e52bd5d6cb9496e9072b968df6e5021ac6078fd9fad2a474dd203 ## Rolling Tags -->
-<!-- translation-source-sha256: 742e7f615036b822e5ef95a1f1bd9050876ecbf7c9cbc7bd221682d7a78b7748 ## Automatic Image Selection, Pull Addresses, and Command Modes -->
+<!-- translation-source-sha256: eff4065c85d5b58f38e21931185a3f262f24e12f18759dd2f58fdc8d14b48ef2 ## Automatic Image Selection, Pull Addresses, and Command Modes -->
 <!-- translation-localized-code-block: 20758ce1e6109bfe09d69c6cf104f6aab15bd20ce96ee93a9c41d47557a4adad c245b1b21a10fa51d3d810cc9c8b30acc7b4d0e0ed6391111086f7685a9354a4 -->

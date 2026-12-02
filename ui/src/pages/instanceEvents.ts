@@ -28,7 +28,8 @@ const knownInstanceEventCodes = new Set<string>(instanceEventCodes);
  * (ADR 0062), a replica giving up
  * after its retry budget or being retried (ADR 0029) or rebuilt within it, and a rolling restart waiting on a replica that gave
  * up, and the shared storage the deployment reads its weights from becoming
- * unavailable on an instance's node or recovering. PD_GROUP_RESTARTED is
+ * unavailable on an instance's node or recovering, and a replica placed below
+ * the driver floor of a user's CUDA image because no node met it. PD_GROUP_RESTARTED is
  * what restarts wrote before they covered every deployment shape.
  */
 export const lifecycleEventCodes = [
@@ -49,6 +50,7 @@ export const lifecycleEventCodes = [
   "REPLICA_REBUILT",
   "STORAGE_UNAVAILABLE",
   "STORAGE_RECOVERED",
+  "DEPLOYMENT_DRIVER_BELOW_FLOOR",
 ] as const;
 
 const knownLifecycleEventCodes = new Set<string>(lifecycleEventCodes);
@@ -78,6 +80,9 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
     reasonNote: paramText(event, "reason") ? t("instance.reasonNote", { reason: paramText(event, "reason") }) : "",
     storage: paramText(event, "storage"),
     node: paramText(event, "node"),
+    image: paramText(event, "image"),
+    driver: paramText(event, "driver"),
+    minimum_driver: numberParam(event, "minimum_driver") ?? "",
     component: paramText(event, "component"),
     model: paramText(event, "model"),
     fields: paramText(event, "fields"),

@@ -1518,5 +1518,9 @@
     "copy": "Copy command",
     "copied": "Command copied",
     "manualCopyTitle": "Copy command"
+  },
+  "terminalPage": {
+    "title": "Terminal · {{label}} — {{product}}",
+    "loading": "Loading terminal…"
   }
 }

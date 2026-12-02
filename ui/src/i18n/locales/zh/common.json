@@ -5,10 +5,6 @@
     "proxies": "设置“{{setting}}”已移除；请在 设置 → 镜像与模型拉取 中配置代理和来源规则。",
     "credentials": "设置“{{setting}}”已移除；请在 设置 → 镜像与模型拉取 中配置主机凭据。"
   },
-  "terminalPage": {
-    "title": "终端 · {{label}} — {{product}}",
-    "loading": "正在加载终端…"
-  },
   "vendor": {
     "nvidia": "NVIDIA",
     "ascend": "昇腾",
@@ -1161,7 +1157,8 @@
     "IDENTITY_USERNAME_TAKEN": "已有账号使用用户名 {{username}}。",
     "IDENTITY_SOURCE_CONFLICT": "身份源 {{source}} 属于另一个扩展，或者不是本扩展声明的。",
     "IDENTITY_SOURCE_UNAVAILABLE": "现在不能通过这个身份源登录。请换一种方式登录，或联系管理员。",
-    "IDENTITY_SIGN_IN_FAILED": "{{label}} 未确认这次登录。请重试，或换一种方式登录。"
+    "IDENTITY_SIGN_IN_FAILED": "{{label}} 未确认这次登录。请重试，或换一种方式登录。",
+    "IMAGE_DRIVER_TOO_OLD": "节点 {{node}} 的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像无法在该节点启动。请升级节点驱动或更换节点。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {
@@ -1667,7 +1664,8 @@
     "busyPerRank": "{{n}} 个空闲 GPU 不足 {{per_rank}} 张",
     "no_network": "{{n}} 个没有参数网络",
     "ucx_netlink_hang": "{{n}} 个内核会让 NIXL 使用的 UCX 卡住（{{names}}）",
-    "largest": "同网络同架构最多 {{n}} 个节点"
+    "largest": "同网络同架构最多 {{n}} 个节点",
+    "image_driver_too_old": "{{n}} 个节点的 NVIDIA 驱动低于镜像要求的 {{minimum_driver}}（{{names}}）"
   },
   "peerTransfer": {
     "title": "节点传输观测",

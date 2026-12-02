@@ -131,11 +131,18 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   return text;
 }
 
-const placementChecks = ["unmet", "cordoned", "offline", "busy", "no_network", "ucx_netlink_hang"] as const;
+const placementChecks = ["unmet", "cordoned", "offline", "busy", "no_network", "ucx_netlink_hang", "image_driver_too_old"] as const;
 
-// The first few nodes left out for a kernel that hangs UCX, as the server names them.
-function ucxNetlinkNames(params: Record<string, unknown>): string {
-  const names = params.ucx_netlink_nodes;
+// The first few nodes a check left out, as the server names them: those whose
+// kernel hangs UCX, or whose driver is below the image's floor.
+const placementCheckNames: Partial<Record<(typeof placementChecks)[number], string>> = {
+  ucx_netlink_hang: "ucx_netlink_nodes",
+  image_driver_too_old: "image_driver_too_old_nodes",
+};
+
+function placementNames(params: Record<string, unknown>, check: (typeof placementChecks)[number]): string {
+  const key = placementCheckNames[check];
+  const names = key ? params[key] : undefined;
   return Array.isArray(names) ? names.filter((name): name is string => typeof name === "string").join(", ") : "";
 }
 
@@ -146,7 +153,7 @@ function ucxNetlinkNames(params: Record<string, unknown>): string {
 export function placementShortfall(t: APIErrorTranslator, params: Record<string, unknown>): string {
   const parts = placementChecks
     .filter((check) => Number(params[check]) > 0)
-    .map((check) => t(`placementShortfall.${check === "busy" && params.per_rank != null ? "busyPerRank" : check}`, { n: params[check], per_rank: params.per_rank, names: ucxNetlinkNames(params) }));
+    .map((check) => t(`placementShortfall.${check === "busy" && params.per_rank != null ? "busyPerRank" : check}`, { n: params[check], per_rank: params.per_rank, names: placementNames(params, check), minimum_driver: params.minimum_driver }));
   if (params.largest != null) parts.push(t("placementShortfall.largest", { n: params.largest }));
   return parts.join(" · ");
 }

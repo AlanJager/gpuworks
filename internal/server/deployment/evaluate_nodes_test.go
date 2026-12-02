@@ -88,7 +88,7 @@ func TestEvaluateEligibleNodesFilterAMDFeatureRequirements(t *testing.T) {
 	features := []accelerator.Feature{accelerator.FeatureMultiNode, accelerator.FeaturePD, accelerator.FeatureDataParallel}
 	nodes, _, _ := h.evaluateEligibleNodes(templateSelection{}, nil, nil, true, func(node *store.Node) map[int]planning.TargetCardRequest {
 		return eligibleRequestsForTest(node, planning.TargetRequest{Features: features, CommandKnown: true})
-	})
+	}, nil)
 	byUUID := make(map[string]struct {
 		eligible bool
 		reasons  map[string]bool
@@ -121,7 +121,7 @@ func TestEvaluateEligibleNodesSkipsAMDFeatureWorkWithoutOwnedAMD(t *testing.T) {
 	h.evaluateEligibleNodes(templateSelection{}, nil, nil, true, func(node *store.Node) map[int]planning.TargetCardRequest {
 		called = true
 		return eligibleRequestsForTest(node, planning.TargetRequest{Features: []accelerator.Feature{accelerator.FeatureMultiNode}, CommandKnown: true})
-	})
+	}, nil)
 	if !called {
 		t.Fatal("resolved launch features were not evaluated for owned cards")
 	}

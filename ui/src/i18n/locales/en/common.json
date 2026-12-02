@@ -5,10 +5,6 @@
     "proxies": "Setting “{{setting}}” has been removed; use Settings → Image & model pulls to configure proxies and source rules.",
     "credentials": "Setting “{{setting}}” has been removed; use Settings → Image & model pulls to configure host credentials."
   },
-  "terminalPage": {
-    "title": "Terminal · {{label}} — {{product}}",
-    "loading": "Loading terminal…"
-  },
   "vendor": {
     "nvidia": "NVIDIA",
     "ascend": "Ascend",
@@ -1161,7 +1157,8 @@
     "IDENTITY_USERNAME_TAKEN": "Another account already has the username {{username}}.",
     "IDENTITY_SOURCE_CONFLICT": "The identity source {{source}} belongs to another extension, or this extension did not declare it.",
     "IDENTITY_SOURCE_UNAVAILABLE": "Signing in through this identity source is not available now. Sign in another way, or ask an administrator.",
-    "IDENTITY_SIGN_IN_FAILED": "{{label}} did not confirm this sign-in. Try again, or sign in another way."
+    "IDENTITY_SIGN_IN_FAILED": "{{label}} did not confirm this sign-in. Try again, or sign in another way.",
+    "IMAGE_DRIVER_TOO_OLD": "Node {{node}} has NVIDIA driver {{driver}}, older than {{minimum_driver}}, which the platform's {{framework}} {{framework_version}} image {{image}} needs; it cannot start there. Upgrade the node's driver or choose another node."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {
@@ -1667,7 +1664,8 @@
     "busyPerRank": "{{n}} lack {{per_rank}} free GPU(s)",
     "no_network": "{{n}} without a compute network",
     "ucx_netlink_hang": "{{n}} have a kernel that hangs UCX, which NIXL uses ({{names}})",
-    "largest": "largest group sharing a network and GPU architecture: {{n}}"
+    "largest": "largest group sharing a network and GPU architecture: {{n}}",
+    "image_driver_too_old": "{{n}} have an NVIDIA driver older than {{minimum_driver}}, which the image needs ({{names}})"
   },
   "peerTransfer": {
     "title": "Peer transfer observation",
