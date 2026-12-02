@@ -413,6 +413,7 @@ func nodeSnapshot(st *store.Store, node *store.Node, dtypeOK bool, dtypeReason s
 	return scheduler.NodeSnapshot{
 		UUID:     node.UUID,
 		Vendor:   vendor,
+		Kernel:   node.Kernel,
 		GPUs:     gpus,
 		Topology: st.NodeTopology(node.ID),
 		// A node whose runtime cannot run instances (it cannot hand a

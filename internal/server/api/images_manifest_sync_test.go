@@ -379,12 +379,21 @@ func TestChannelUsesSelectionAwareCatalogForStatusAndSync(t *testing.T) {
 }
 
 func TestUploadLegacyProjectionLeavesActiveCatalogUntouched(t *testing.T) {
+	for name, project := range map[string]func([]byte) ([]byte, error){"schema 3": manifest.LegacyCatalog, "schema 4": manifest.SelectionCatalog} {
+		t.Run(name, func(t *testing.T) { uploadLegacyProjection(t, project) })
+	}
+}
+
+// A projection for older servers leaves out what they cannot read: applied
+// here it would drop the selection policy or the KV offload declarations
+// (ADR 0098), so it is refused and the upload is pointed at the full one.
+func uploadLegacyProjection(t *testing.T, project func([]byte) ([]byte, error)) {
 	run := newImageManifestRun(t)
 	if err := run.store.RecordImageCatalogImport("before", false); err != nil {
 		t.Fatal(err)
 	}
 	before := run.versionCount()
-	body, err := manifest.LegacyCatalog(imagecatalog.SeedJSON())
+	body, err := project(imagecatalog.SeedJSON())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +405,7 @@ func TestUploadLegacyProjectionLeavesActiveCatalogUntouched(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusBadRequest || response.Code != "IMAGE_MANIFEST_LEGACY_PROJECTION" || len(response.Params) != 1 || response.Params["path"] != "image_catalog_v4.path" {
+	if rec.Code != http.StatusBadRequest || response.Code != "IMAGE_MANIFEST_LEGACY_PROJECTION" || len(response.Params) != 1 || response.Params["path"] != "image_catalog_v5.path" {
 		t.Fatalf("rejection %d: %s", rec.Code, rec.Body.String())
 	}
 	state, err := run.store.OfficialCatalogState()

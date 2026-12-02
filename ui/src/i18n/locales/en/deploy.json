@@ -170,6 +170,7 @@
     "pd_unsupported_on_node": "PD disaggregation is not supported on {{vendor}} nodes. Select other nodes.",
     "kv_disk_unsupported_on_node": "{{vendor}} nodes have no KV disk tier. Turn off the KV disk tier or select another node.",
     "kv_backend_unsupported_on_node": "{{vendor}} nodes cannot run the selected KV offload backend. Choose another KV offload or select another node.",
+    "kv_disk_kernel_too_old": "The image's KV disk tier needs kernel {{min_kernel}} or later; this node runs {{kernel}}. Turn off the KV disk tier or select another node.",
     "storage_unavailable": "The storages that can serve this model are not ready on this node. Check the storages' node status or select another node.",
     "model_exceeds_cache_limit": "The model is larger than this node's cache limit for the storage. Raise the cache limit or use a storage that reads in place.",
     "cache_full_in_use": "This node's cache for the storage is full of models that are in use, so no room can be made. Raise the cache limit or stop the deployments that use those models.",
@@ -1243,5 +1244,15 @@
     "previous_generation_leaving": "Node {{node}} has the replica; it starts once the generation it replaces has left that node.",
     "pool_unreadable": "The deployment's candidate nodes could not be read; the platform tries again shortly. If this stays, check the server log.",
     "node_missing": "The node this replica names ({{node}}) is no longer part of the deployment's placement; pick another node under Adjust replicas."
+  },
+  "kvTier": {
+    "memory": "KV memory tier",
+    "disk": "KV disk tier"
+  },
+  "hmaSource": {
+    "user": "your arguments",
+    "template": "the inference template",
+    "pd": "PD for this model with recurrent layers",
+    "command": "the launch command"
   }
 }

@@ -60,8 +60,18 @@ type Image struct {
 	// such rows; a node can re-pull them.
 	RollingTag   bool `gorm:"index"`
 	UpstreamGone bool `gorm:"index"`
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// KVMemoryTier, KVDiskTier, KVNeedsHMAOff and KVDiskMinKernel are what the
+	// image's engine build declares about the engine's native KV offload
+	// (ADR 0098): the tiers are engines.KVTierSupport values and the floor
+	// a "major.minor" kernel release, empty when not declared. A system row
+	// takes them from the image manifest on every catalog sync; community and
+	// custom rows declare nothing.
+	KVMemoryTier    string `gorm:"column:kv_memory_tier;size:16;not null;default:''"`
+	KVDiskTier      string `gorm:"column:kv_disk_tier;size:16;not null;default:''"`
+	KVNeedsHMAOff   bool   `gorm:"column:kv_needs_hma_off;not null;default:false"`
+	KVDiskMinKernel string `gorm:"column:kv_disk_min_kernel;size:16;not null;default:''"`
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // ImageVersion is the descriptive name for Image in new code. The alias keeps

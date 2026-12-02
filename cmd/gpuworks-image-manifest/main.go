@@ -142,6 +142,17 @@ type matrixItem struct {
 	// has run on real hardware and an inference template names it. Absent
 	// means listed. The id is still validated either way.
 	Catalog *bool `yaml:"catalog"`
+	// KVOffload is what the item's engine build does with the engine's
+	// native KV offload (ADR 0098). Each declaration is backed by a run on
+	// real hardware the item's note names.
+	KVOffload *matrixKVOffload `yaml:"kv_offload"`
+}
+
+type matrixKVOffload struct {
+	MemoryTier    string `yaml:"memory_tier"`
+	DiskTier      string `yaml:"disk_tier"`
+	NeedsHMAOff   bool   `yaml:"needs_hma_off"`
+	DiskMinKernel string `yaml:"disk_min_kernel"`
 }
 
 // parsedTag is what an id says about an image. The matrix's own engine and
@@ -198,6 +209,9 @@ func generate(data []byte, opt options) ([]byte, error) {
 		}
 		if item.ManualOnly {
 			version.AutoSelect = "manual"
+		}
+		if kv := item.KVOffload; kv != nil {
+			version.KVOffload = &manifest.KVOffload{MemoryTier: kv.MemoryTier, DiskTier: kv.DiskTier, NeedsHMAOff: kv.NeedsHMAOff, DiskMinKernel: kv.DiskMinKernel}
 		}
 		name := seriesName(tag.Engine, tag.Backend)
 		series := seriesByName[name]
