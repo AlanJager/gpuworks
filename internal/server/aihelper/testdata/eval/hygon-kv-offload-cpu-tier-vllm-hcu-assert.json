@@ -1,6 +1,6 @@
 {
   "id": "hygon-kv-offload-cpu-tier-vllm-hcu-assert",
-  "source": "GWKS-591, reproduced on 172.25.17.133 (K100_AI) on 2026-12-02",
+  "source": "GWKS-591, reproduced on a Hygon K100_AI node on 2026-12-02",
   "note": "Hygon K100_AI, gpuworks-runner dtk26.04-vllm0.21.0-r4 (vLLM 0.21.0 with the vllm_hcu plugin) and kv_offloading_size=2: vllm_hcu's model runner registers KV caches that are not one tensor per layer, and OffloadingConnector's worker asserts on them, so the exit reads only 'AssertionError'. Every line is verbatim from the container log: the API server's arguments, the connector and spec creation, then everything from 'EngineCore failed to start' to the API server's exit. The load, compile and profiling lines in between are left out.",
   "message": "container exited (code 1): AssertionError",
   "command": [
