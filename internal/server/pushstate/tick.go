@@ -200,7 +200,7 @@ func (s *State) commit(ctx context.Context) {
 
 	s.mu.Lock()
 	results := s.applyLocked(b, w, res, err)
-	s.holdsDirty = s.holdsDirty || err == nil
+	s.partsDirty = s.partsDirty || err == nil
 	holds, features := s.recombineLocked()
 	s.mu.Unlock()
 	// Effects first, so a waiter that returns sees everything its commit
@@ -355,32 +355,4 @@ func (s *State) heldGen(k ownerKind) uint64 {
 		return p.gen
 	}
 	return 0
-}
-
-// entryValue is the value of one override entry in a restriction table:
-// what a new push must change for the override to be superseded.
-func entryValue(t extapi.Table, entry string) any {
-	switch t := t.(type) {
-	case *extapi.NodeHoldsV1:
-		n, ok := t.Nodes[entry]
-		if !ok {
-			return nil
-		}
-		return n
-	case *extapi.FleetCapacityV1:
-		type point struct {
-			at  int64
-			max *int64
-		}
-		var out []point
-		for _, st := range t.Steps {
-			v := st.MaxCards
-			if entry == EntryMaxNodesWithCards {
-				v = st.MaxNodesWithCards
-			}
-			out = append(out, point{timeMS(st.At), v})
-		}
-		return out
-	}
-	return nil
 }

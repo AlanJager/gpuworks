@@ -1,8 +1,12 @@
 package pushstate
 
 import (
+	"math"
+	"slices"
 	"strconv"
 
+	"gpuworks.ai/gpuworks/internal/server/featuregate"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
@@ -16,6 +20,7 @@ var availabilityKind = &tableKind{
 	name:      extapi.KindAvailability,
 	class:     extapi.Grant,
 	access:    accessByRow,
+	merge:     mergeExclusive,
 	owns:      ownsAvailability,
 	count:     func(t extapi.Table) int { return len(t.(*extapi.AvailabilityV1).Rows) },
 	normalize: normalizeAvailability,
@@ -26,9 +31,51 @@ var availabilityKind = &tableKind{
 		}
 		return out
 	},
-	rows:  availabilityRows,
-	empty: func() extapi.Table { return &extapi.AvailabilityV1{} },
-	load:  loadAvailability,
+	rows:    availabilityRows,
+	empty:   func() extapi.Table { return &extapi.AvailabilityV1{} },
+	load:    loadAvailability,
+	compile: func(_ string, t extapi.Table) any { return compileAvailability(t.(*extapi.AvailabilityV1)) },
+	next: func(p *part, now int64) int64 {
+		next := int64(math.MaxInt64)
+		if a := availOf(p); a != nil {
+			for _, row := range a.rows {
+				next = min(next, nextAfter(len(row.steps), func(i int) int64 { return row.steps[i].at }, now))
+			}
+		}
+		return next
+	},
+	grace: func(p *part) int {
+		if a := availOf(p); a != nil {
+			return a.downGraceS
+		}
+		return 0
+	},
+	combine: func(s *State, c *Combined, e *combineEnv) { c.avail = s.combineAvailabilityLocked(e.now, e.soon) },
+	changed: func(_ *State, prev, c *Combined) ([]uint, bool) {
+		return nil, prev == nil || !sameAvailability(prev.avail, c.avail)
+	},
+}
+
+type availPart struct {
+	downGraceS int
+	rows       []availRow
+}
+
+type availRow struct {
+	key        featuregate.Key
+	downAccess featuregate.Access
+	steps      []availStep
+}
+
+type availStep struct {
+	at int64
+	av featuregate.Availability
+}
+
+// availOf is p's compiled availability, nil for a part of another kind.
+func availOf(p *part) *availPart {
+	a, _ := p.compiled.(*availPart)
+	return a
 }
 
 func ownsAvailability(o *ownership, table extapi.Table) *extapi.WireError {
@@ -141,4 +188,93 @@ func loadAvailability(r *pstate.Rows, l *loader) {
 		st := &t.Rows[i].Steps[lim.Step]
 		st.Limits = append(st.Limits, limit)
 	}
+}
+
+// accessOf is the gate's access for a wire access level.
+func accessOf(s string) featuregate.Access {
+	switch s {
+	case extapi.AccessFull:
+		return featuregate.Full
+	case extapi.AccessReadOnly:
+		return featuregate.ReadOnly
+	case extapi.AccessLocked:
+		return featuregate.Locked
+	}
+	return featuregate.Hidden
+}
+
+func compileAvailability(t *extapi.AvailabilityV1) *availPart {
+	out := &availPart{downGraceS: t.DownGraceS, rows: make([]availRow, 0, len(t.Rows))}
+	for _, r := range t.Rows {
+		row := availRow{key: featuregate.Key(r.Feature), downAccess: accessOf(r.DownAccess), steps: make([]availStep, 0, len(r.Steps))}
+		for _, s := range r.Steps {
+			av := featuregate.Availability{Access: accessOf(s.Access), Notice: productError(s.Notice, "feature "+r.Feature), Link: s.Link}
+			for _, l := range s.Limits {
+				limit := featuregate.Limit{Dim: l.Dim, Unlimited: l.Unlimited}
+				if l.Max != nil {
+					limit.Max = *l.Max
+				}
+				av.Limits = append(av.Limits, limit)
+			}
+			row.steps = append(row.steps, availStep{at: timeMS(s.At), av: av})
+		}
+		out.rows = append(out.rows, row)
+	}
+	return out
+}
+
+// combineAvailabilityLocked is every declared key's availability at now:
+// the row of the owner that answers for the key (mergeExclusive), at the
+// step in force, narrowed to the row's down access once its owner has been
+// down past its grace; a key no row answers for is locked as absent, and a
+// key declared without a gate is full.
+func (s *State) combineAvailabilityLocked(now int64, soon func(int64)) map[featuregate.Key]featuregate.Availability {
+	out := make(map[featuregate.Key]featuregate.Availability, len(s.reg.decls))
+	for k, d := range s.reg.decls {
+		if d.gate == extapi.GateNone {
+			out[k] = featuregate.Availability{Access: featuregate.Full}
+			continue
+		}
+		out[k] = featuregate.Availability{Access: featuregate.Locked, Notice: messages.NewProductError(messages.ErrorFeatureProviderAbsent,
+			"nothing on this server answers for feature "+string(k), map[string]any{"feature": string(k)})}
+	}
+	for _, p := range s.sortedParts(extapi.KindAvailability, true) {
+		pkg := s.reg.pkgs[p.owner]
+		clampAt := s.clampAtLocked(p.owner)
+		soon(clampAt)
+		for _, row := range availOf(p).rows {
+			if !s.reg.answers(p.owner, pkg.Publisher, row.key) {
+				continue
+			}
+			steps := row.steps
+			at := func(i int) int64 { return steps[i].at }
+			soon(nextAfter(len(steps), at, now))
+			i := stepAt(len(steps), at, now)
+			if i < 0 {
+				continue
+			}
+			av := steps[i].av
+			if now >= clampAt && av.Access > row.downAccess {
+				av.Access = row.downAccess
+				av.Notice = messages.NewProductError(messages.ErrorPluginUnavailable,
+					"feature "+string(row.key)+" is limited because plugin "+p.owner+" has been down longer than its grace",
+					map[string]any{"plugin": p.owner, "feature": string(row.key)})
+			}
+			out[row.key] = av
+		}
+	}
+	return out
+}
+
+func sameAvailability(a, b map[featuregate.Key]featuregate.Availability) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, x := range a {
+		y, ok := b[k]
+		if !ok || x.Access != y.Access || x.Link != y.Link || !slices.Equal(x.Limits, y.Limits) || !sameNotice(x.Notice, y.Notice) {
+			return false
+		}
+	}
+	return true
 }

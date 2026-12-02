@@ -4,12 +4,13 @@ import (
 	"slices"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/fleetcap"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
 // Every kind the wire contract defines has exactly one descriptor, of the
 // same class, and the descriptor fills everything the framework reads; a
-// kind without one would be refused at decode yet persisted by nobody.
+// kind without one would be decoded yet persisted and enforced by nobody.
 func TestEveryKindHasADescriptor(t *testing.T) {
 	var names []string
 	for _, k := range kindList {
@@ -19,6 +20,22 @@ func TestEveryKindHasADescriptor(t *testing.T) {
 		}
 		if k.access == 0 || k.count == nil || k.normalize == nil || k.entries == nil || k.rows == nil || k.empty == nil || k.load == nil {
 			t.Errorf("%s: the descriptor leaves a function the framework calls unset", k.name)
+		}
+		// A merge only tightens (ADR 0071 decision 8): the rule a kind
+		// follows is one its class allows, and only a kind that is
+		// combined has a combine.
+		if !slices.Contains(mergesOf[k.class], k.merge) {
+			t.Errorf("%s: a %d kind may not merge by %d", k.name, k.class, k.merge)
+		}
+		if (k.merge == mergeNone) != (k.combine == nil) || (k.compile == nil) != (k.combine == nil) {
+			t.Errorf("%s: compiled and combined exactly when it merges", k.name)
+		}
+		// Only a restriction is overridden, only a grant sets a grace.
+		if (k.override != nil || k.entryValue != nil) && k.class != extapi.Restrict || (k.override == nil) != (k.entryValue == nil) {
+			t.Errorf("%s: an override rule needs a restriction and both of its functions", k.name)
+		}
+		if k.grace != nil && k.class != extapi.Grant {
+			t.Errorf("%s: only a grant narrows after a down grace", k.name)
 		}
 		if got := k.empty().TableKind(); got != k.name {
 			t.Errorf("%s: its empty table is of kind %s", k.name, got)
@@ -65,5 +82,25 @@ func TestAccessNamesWhatThePusherLacks(t *testing.T) {
 	other := &Pusher{ID: "acme_fake", Grants: extapi.CertGrants{AuthorityID: "acme_other"}}
 	if ok, _ := accessAuthority.allows(other, "attestations"); ok {
 		t.Fatal("a pusher that is not the named authority pushed attestations")
+	}
+}
+
+// The merge helpers tighten: the first owner keeps an entry two name, and a
+// cap only ever moves down.
+func TestMergeHelpersOnlyTighten(t *testing.T) {
+	held := map[uint]Hold{}
+	unionFirst(held, 7, Hold{Code: "ACME_FIRST"})
+	unionFirst(held, 7, Hold{Code: "ACME_SECOND"})
+	if held[7].Code != "ACME_FIRST" {
+		t.Fatalf("a later owner replaced the first one's entry: %+v", held[7])
+	}
+	none, five, three := fleetcap.Limit{}, fleetcap.Limit{Limited: true, Max: 5}, fleetcap.Limit{Limited: true, Max: 3}
+	for _, c := range []struct {
+		cur, next fleetcap.Limit
+		want      bool
+	}{{none, five, true}, {five, three, true}, {three, five, false}, {five, five, false}, {five, none, false}, {none, none, false}} {
+		if got := tighter(c.cur, c.next); got != c.want {
+			t.Errorf("tighter(%+v, %+v) = %v", c.cur, c.next, got)
+		}
 	}
 }

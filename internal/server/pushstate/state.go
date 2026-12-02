@@ -133,9 +133,11 @@ type State struct {
 	// boot extension. It is not persisted, so a restarted server computes
 	// the extension again from the persisted down start.
 	ready map[string]uint64
-	// holdsDirty marks the explicit holds for recombination: a commit, an
-	// installed package set or a load changed what they are built from.
-	holdsDirty bool
+	// partsDirty marks the parts for recombination: a commit, an installed
+	// package set or a load changed them or who owns them, so a kind whose
+	// combination does not follow the clock (the explicit holds) combines
+	// them again rather than reuse its last combination.
+	partsDirty bool
 
 	// The capacity selection's own state, touched only by its pass.
 	fleet      []fleetcap.Node
@@ -271,7 +273,7 @@ func (s *State) Load(ctx context.Context) error {
 	if err := s.flushBootLocked(ctx); err != nil {
 		return err
 	}
-	s.holdsDirty = true
+	s.partsDirty = true
 	s.recombineLocked()
 	if s.cur.Load().caps.Limited() && s.cfg.Fleet != nil {
 		fleet, err := s.cfg.Fleet(ctx)
@@ -306,7 +308,7 @@ func (s *State) flushBootLocked(ctx context.Context) error {
 func (s *State) SetPackages(pkgs []Package) {
 	s.mu.Lock()
 	s.reg = newRegistry(pkgs)
-	s.holdsDirty = true
+	s.partsDirty = true
 	s.changed()
 }
 
@@ -326,32 +328,6 @@ func (s *State) Held(owner string) []extapi.HeldState {
 
 // Now is extclock now.
 func (s *State) Now() time.Time { return time.UnixMilli(s.clock.nowMS()).UTC() }
-
-// OwnedAttestation is one attestation and the package that pushed it.
-type OwnedAttestation struct {
-	Owner string
-	extapi.Attestation
-}
-
-// Attestations are the attestations pushed by installed packages of
-// publisher, for relaying to that publisher's packages; never interpreted.
-func (s *State) Attestations(publisher string) []OwnedAttestation {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []OwnedAttestation
-	for k, p := range s.parts {
-		pkg, ok := s.reg.pkgs[k.owner]
-		t, isAtt := p.table.(*extapi.AttestationsV1)
-		if !ok || !isAtt || pkg.Publisher != publisher || !pkg.Verified {
-			continue
-		}
-		for _, a := range t.Attestations {
-			out = append(out, OwnedAttestation{Owner: k.owner, Attestation: a})
-		}
-	}
-	sortAttestations(out)
-	return out
-}
 
 func nodeKey(id uint) string { return strconv.FormatUint(uint64(id), 10) }
 

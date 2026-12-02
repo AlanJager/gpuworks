@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/fleetcap"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
@@ -27,6 +29,8 @@ type tableKind struct {
 	class extapi.Class
 	// access is who may push the kind at all.
 	access access
+	// merge is the rule the kind's combine follows across owners.
+	merge merge
 
 	// owns checks every row of t names only what the pusher answers for
 	// (o); nil when access alone decides.
@@ -49,6 +53,92 @@ type tableKind struct {
 	empty func() extapi.Table
 	// load fills the tables in l from the typed rows of r.
 	load func(r *pstate.Rows, l *loader)
+
+	// compile builds the form owner's table t is combined from (part's
+	// compiled); nil for a kind that is never combined.
+	compile func(owner string, t extapi.Table) any
+	// next is the earliest instant after now at which one of p's
+	// timelines takes a step, or math.MaxInt64; nil for a kind without
+	// timelines.
+	next func(p *part, now int64) int64
+	// grace is the down grace in seconds p sets for its owner's grants, 0
+	// for the default; nil for a kind that sets none.
+	grace func(p *part) int
+	// combine fills the kind's fields of c from every owner's parts at
+	// e.now, following merge, and names the instants it next changes at
+	// through e.soon; nil for a kind that is never combined.
+	combine func(s *State, c *Combined, e *combineEnv)
+	// changed compares the kind's fields of c with prev's (nil at the
+	// first combination) once c is published: the nodes whose hold
+	// changed, and whether what the console shows changed.
+	changed func(s *State, prev, c *Combined) (nodes []uint, shown bool)
+	// override checks an administrator's override of one entry of p, a
+	// restriction (ADR 0071 decision 10); nil for a kind with no entry an
+	// override can name.
+	override func(p *part, req OverrideRequest, now int64) *messages.ProductError
+	// entryValue is the value of one entry of t that a new push must
+	// change for an override of it to be superseded; nil with override.
+	entryValue func(t extapi.Table, entry string) any
+}
+
+// merge is how several owners' tables of one kind combine (ADR 0071
+// decision 8): a merge only ever tightens what an owner restricted, so
+// installing a package never loosens another's restriction.
+type merge uint8
+
+const (
+	// mergeUnion keeps every owner's entries; on an entry two owners name
+	// (a node), the owner first by id keeps its own (unionFirst).
+	mergeUnion merge = iota + 1
+	// mergeMin takes, per limit, the tightest; on a tie the owner first
+	// by id (tighter).
+	mergeMin
+	// mergeExclusive takes, per key, only the row of the owner that
+	// answers for the key (registry.answers).
+	mergeExclusive
+	// mergeNone never combines the kind: it is stored and relayed.
+	mergeNone
+)
+
+// mergesOf are the merge rules a kind of each class may follow: a
+// restriction only tightens, a grant has one answer per key, display is
+// shown whole, and opaque rows are never combined.
+var mergesOf = map[extapi.Class][]merge{
+	extapi.Restrict:     {mergeUnion, mergeMin},
+	extapi.Grant:        {mergeExclusive},
+	extapi.DisplayClass: {mergeUnion},
+	extapi.Opaque:       {mergeNone},
+}
+
+// unionFirst adds entry k with v to out unless an owner before already
+// added it (mergeUnion over parts in owner order).
+func unionFirst[K comparable, V any](out map[K]V, k K, v V) {
+	if _, ok := out[k]; !ok {
+		out[k] = v
+	}
+}
+
+// tighter reports whether next binds tighter than cur (mergeMin): it is a
+// limit, and cur is none or a higher one. An equal limit is not tighter,
+// so the owner first by id keeps it.
+func tighter(cur, next fleetcap.Limit) bool {
+	return next.Limited && (!cur.Limited || next.Max < cur.Max)
+}
+
+// combineEnv is what one combination gives each kind's combine.
+type combineEnv struct {
+	// now is the extclock instant combined at; soon names a later instant
+	// at which the combination changes on its own.
+	now  int64
+	soon func(at int64)
+	// prev is the snapshot published before, nil at the first.
+	prev *Combined
+	// overrides are the overrides in force by owner and kind, then entry.
+	overrides map[ownerKind]map[string]*Override
+	// dirty is set when a commit, the installed packages or a load
+	// changed the parts since prev: a kind whose combination does not
+	// follow the clock reuses prev's otherwise.
+	dirty bool
 }
 
 // access is who may push a kind at all, before its rows are checked.

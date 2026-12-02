@@ -1,6 +1,7 @@
 package pushstate
 
 import (
+	"math"
 	"strconv"
 
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
@@ -13,6 +14,7 @@ var bannersKind = &tableKind{
 	name:   extapi.KindBanners,
 	class:  extapi.DisplayClass,
 	access: accessApproved,
+	merge:  mergeUnion,
 	owns: func(o *ownership, table extapi.Table) *extapi.WireError {
 		t := table.(*extapi.BannersV1)
 		for i, b := range t.Banners {
@@ -82,4 +84,65 @@ var bannersKind = &tableKind{
 			})
 		}
 	},
+	compile: func(owner string, t extapi.Table) any { return compileBanners(owner, t.(*extapi.BannersV1)) },
+	next: func(p *part, now int64) int64 {
+		next := int64(math.MaxInt64)
+		for _, b := range bannerParts(p) {
+			next = min(next, nextAfter(len(b.steps), func(i int) int64 { return b.steps[i].at }, now))
+		}
+		return next
+	},
+	// Every owner's banners at the step in force, unioned (their ids
+	// carry the owner); the core adds its own and orders them
+	// (combine.go).
+	combine: func(s *State, c *Combined, e *combineEnv) {
+		for _, p := range s.sortedParts(extapi.KindBanners, false) {
+			for _, b := range bannerParts(p) {
+				steps := b.steps
+				at := func(i int) int64 { return steps[i].at }
+				e.soon(nextAfter(len(steps), at, e.now))
+				i := stepAt(len(steps), at, e.now)
+				if i < 0 || steps[i].banner.ID == "" {
+					continue
+				}
+				c.bannersAdmin = append(c.bannersAdmin, steps[i].banner)
+				if !b.admin {
+					c.bannersAll = append(c.bannersAll, steps[i].banner)
+				}
+			}
+		}
+	},
+}
+
+type bannerPart struct {
+	id    string
+	admin bool
+	steps []bannerStep
+}
+
+type bannerStep struct {
+	at     int64
+	banner Banner
+}
+
+// bannerParts is p's compiled banners, nil for a part of another kind.
+func bannerParts(p *part) []bannerPart {
+	b, _ := p.compiled.([]bannerPart)
+	return b
+}
+
+func compileBanners(owner string, t *extapi.BannersV1) []bannerPart {
+	out := make([]bannerPart, 0, len(t.Banners))
+	for _, b := range t.Banners {
+		bp := bannerPart{id: owner + "." + b.ID, admin: b.Audience == extapi.AudienceAdmin}
+		for _, s := range b.Steps {
+			step := bannerStep{at: timeMS(s.At)}
+			if !s.Hidden {
+				step.banner = Banner{ID: bp.id, Severity: s.Severity, Link: s.Link, Notice: productError(s.Notice, "plugin "+owner)}
+			}
+			bp.steps = append(bp.steps, step)
+		}
+		out = append(out, bp)
+	}
+	return out
 }

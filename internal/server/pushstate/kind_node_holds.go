@@ -1,9 +1,11 @@
 package pushstate
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
@@ -15,6 +17,7 @@ var nodeHoldsKind = &tableKind{
 	name:   extapi.KindNodeHolds,
 	class:  extapi.Restrict,
 	access: accessApproved,
+	merge:  mergeUnion,
 	owns: func(o *ownership, table extapi.Table) *extapi.WireError {
 		t := table.(*extapi.NodeHoldsV1)
 		for _, id := range sortedNodeIDs(t) {
@@ -68,6 +71,91 @@ var nodeHoldsKind = &tableKind{
 			}
 		}
 	},
+	compile: func(owner string, table extapi.Table) any {
+		t := table.(*extapi.NodeHoldsV1)
+		holds := make(map[uint]Hold, len(t.Nodes))
+		for id, n := range t.Nodes {
+			v, err := strconv.ParseUint(id, 10, 0)
+			if err != nil {
+				continue
+			}
+			holds[uint(v)] = holdOf(&n, "the node is held out of scheduling by plugin "+owner)
+		}
+		return holds
+	},
+	combine: func(s *State, c *Combined, e *combineEnv) {
+		// Explicit holds do not follow the clock: a recombination for a
+		// step, a grace or an owner going down reuses them.
+		if e.prev != nil && !e.dirty {
+			c.holds = e.prev.holds
+			return
+		}
+		c.holds = s.combineHoldsLocked(e.overrides)
+	},
+	changed: func(_ *State, prev, c *Combined) ([]uint, bool) {
+		var was map[uint]Hold
+		if prev != nil {
+			was = prev.holds
+		}
+		return changedHolds(was, c.holds), false
+	},
+	override: func(p *part, req OverrideRequest, _ int64) *messages.ProductError {
+		if _, ok := p.table.(*extapi.NodeHoldsV1).Nodes[req.Entry]; !ok {
+			return overrideRejected(req, "no_entry", "the plugin does not hold that node")
+		}
+		if req.Action != OverrideDelete || req.Value != nil {
+			return overrideRejected(req, "action", "a node hold can only be deleted")
+		}
+		return nil
+	},
+	entryValue: func(t extapi.Table, entry string) any {
+		n, ok := t.(*extapi.NodeHoldsV1).Nodes[entry]
+		if !ok {
+			return nil
+		}
+		return n
+	},
+}
+
+// holdsOf is p's compiled node holds, nil for a part of another kind.
+func holdsOf(p *part) map[uint]Hold {
+	h, _ := p.compiled.(map[uint]Hold)
+	return h
+}
+
+// combineHoldsLocked is every owner's held nodes unioned (mergeUnion), the
+// owner first by id keeping its notice on a node two hold, less the nodes
+// an override released.
+func (s *State) combineHoldsLocked(overrides map[ownerKind]map[string]*Override) map[uint]Hold {
+	out := map[uint]Hold{}
+	for _, p := range s.sortedParts(extapi.KindNodeHolds, false) {
+		ov := overrides[ownerKind{p.owner, extapi.KindNodeHolds}]
+		for id, h := range holdsOf(p) {
+			if _, released := ov[nodeKey(id)]; released {
+				continue
+			}
+			unionFirst(out, id, h)
+		}
+	}
+	return out
+}
+
+// changedHolds are the nodes whose explicit hold differs between a and b,
+// ascending; nil when none does.
+func changedHolds(a, b map[uint]Hold) []uint {
+	var out []uint
+	for id, h := range a {
+		if o, ok := b[id]; !ok || !sameHold(h, o) {
+			out = append(out, id)
+		}
+	}
+	for id := range b {
+		if _, ok := a[id]; !ok {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // sortedNodeIDs are the node ids t holds, sorted as strings.

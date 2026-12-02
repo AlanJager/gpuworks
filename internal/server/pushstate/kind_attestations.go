@@ -14,6 +14,7 @@ var attestationsKind = &tableKind{
 	name:   extapi.KindAttestations,
 	class:  extapi.Opaque,
 	access: accessAuthority,
+	merge:  mergeNone,
 	owns: func(o *ownership, table extapi.Table) *extapi.WireError {
 		t := table.(*extapi.AttestationsV1)
 		for i, a := range t.Attestations {
@@ -54,4 +55,30 @@ var attestationsKind = &tableKind{
 			}
 		}
 	},
+}
+
+// OwnedAttestation is one attestation and the package that pushed it.
+type OwnedAttestation struct {
+	Owner string
+	extapi.Attestation
+}
+
+// Attestations are the attestations pushed by installed packages of
+// publisher, for relaying to that publisher's packages; never interpreted.
+func (s *State) Attestations(publisher string) []OwnedAttestation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []OwnedAttestation
+	for k, p := range s.parts {
+		pkg, ok := s.reg.pkgs[k.owner]
+		t, isAtt := p.table.(*extapi.AttestationsV1)
+		if !ok || !isAtt || pkg.Publisher != publisher || !pkg.Verified {
+			continue
+		}
+		for _, a := range t.Attestations {
+			out = append(out, OwnedAttestation{Owner: k.owner, Attestation: a})
+		}
+	}
+	sortAttestations(out)
+	return out
 }
