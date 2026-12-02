@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"gpuworks.ai/gpuworks/internal/logging"
 )
@@ -54,10 +57,23 @@ const (
 // The pools cannot be repaired in place, so the server exits and its service
 // manager restarts both processes. Tests replace it.
 var helperDied = func(err error) {
+	if record := helperExitRecord(err); record != nil {
+		slog.Error("dqlite helper stopped", append(record, "err", err.Error())...)
+	}
 	// The records that lead up to this are still queued for the log file.
 	logging.Flush()
 	fmt.Fprintf(os.Stderr, "dqlite helper exited unexpectedly: %v\n", err)
 	os.Exit(1)
+}
+
+// helperFilesystemUsage reads the size and free room of a filesystem with
+// statfs, which writes nothing and so still answers on a full disk.
+func helperFilesystemUsage(path string) (total, avail int64, err error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(path, &st); err != nil {
+		return 0, 0, err
+	}
+	return int64(st.Blocks) * int64(st.Bsize), int64(st.Bavail) * int64(st.Bsize), nil
 }
 
 // helperIdentity is the single JSON line the child prints once it listens.
@@ -69,7 +85,10 @@ type helperIdentity struct {
 }
 
 type helperProcess struct {
-	cmd      *exec.Cmd
+	cmd *exec.Cmd
+	// dir is the raft directory the child serves, "" for a command without
+	// one.
+	dir      string
 	reap     chan struct{}
 	reapOnce sync.Once
 	exited   chan struct{}
@@ -86,7 +105,7 @@ type helperProcess struct {
 // healthy server. The caller must call release once it has finished reading
 // the child's pipes.
 func spawnHelper(cmd *exec.Cmd) (*helperProcess, error) {
-	p := &helperProcess{cmd: cmd, reap: make(chan struct{}), exited: make(chan struct{})}
+	p := &helperProcess{cmd: cmd, dir: argumentAfter(cmd.Args, "--dir"), reap: make(chan struct{}), exited: make(chan struct{})}
 	started := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
@@ -100,13 +119,19 @@ func spawnHelper(cmd *exec.Cmd) (*helperProcess, error) {
 		p.waitErr = cmd.Wait()
 		close(p.exited)
 		if p.guarded.Load() && !p.stopping.Load() {
-			helperDied(p.waitErr)
+			helperDied(p.exitError())
 		}
 	}()
 	if err := <-started; err != nil {
 		return nil, fmt.Errorf("start dqlite helper: %w", err)
 	}
 	return p, nil
+}
+
+// exitError is how the child ended, with the code of an exit the server
+// recognises.
+func (p *helperProcess) exitError() error {
+	return explainHelperExit(p.waitErr, p.dir, helperFilesystemUsage)
 }
 
 // release lets the owning thread collect the child. Wait closes the child's
@@ -262,7 +287,7 @@ func (p *helperProcess) guard() {
 	select {
 	case <-p.exited:
 		if !p.stopping.Load() {
-			helperDied(p.waitErr)
+			helperDied(p.exitError())
 		}
 	default:
 	}

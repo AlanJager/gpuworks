@@ -264,6 +264,7 @@
     "SERVER_LISTEN_LOCKOUT": "You are connected through {{address}}, which would no longer serve the console after a restart. Keep it in the console addresses.",
     "SERVER_LISTEN_READ_ONLY": "The listen addresses cannot be changed from the console on this server.",
     "SERVER_RESTART_MANUAL": "Nothing restarts this server automatically. Run on its host: {{command}}",
+    "CLUSTER_DATABASE_LOCAL_WRITE_FAILED": "This member stopped because it could not write its database log in {{path}}. If that disk is full, free space on it; the service starts the member again and it catches up with the cluster.",
     "SERVER_STORAGE_FULL": "The server host's disk is full, so the change was not saved. Free space on the disk holding the server's data directory, then retry.",
     "NODE_LABELS_INVALID": "Invalid node labels: {{detail}}",
     "NODE_REQUIREMENTS_INVALID": "The node requirements are invalid: {{detail}}",
