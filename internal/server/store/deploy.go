@@ -644,6 +644,14 @@ func (s *Store) UpdateInstanceStatusFromNode(nodeID uint, st proto.InstanceStatu
 }
 
 func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) error {
+	if st.RuntimeFailure != nil && st.RuntimeFailure.Peers != nil {
+		// Only the server puts the other ranks' output on a failure
+		// (AddFailurePeers, the controller's generation failure): an
+		// agent's report of them is dropped.
+		reported := *st.RuntimeFailure
+		reported.Peers = nil
+		st.RuntimeFailure = &reported
+	}
 	updates := map[string]any{}
 	if st.State != "" {
 		updates["state"] = st.State

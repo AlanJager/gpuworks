@@ -442,6 +442,7 @@
       "container_launch": "启动容器",
       "health_check": "等待引擎就绪",
       "optimizing": "优化中",
+      "headless_up": "容器已启动，整组是否就绪看 rank 0",
       "sleep": "休眠/唤醒失败",
       "image_pull_retry": "镜像来源失败",
       "default": "准备中"

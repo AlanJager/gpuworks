@@ -80,8 +80,9 @@ type Controller struct {
 	startTimeout int
 	// syncs are the peer model syncs this controller runs (model_sync_runs.go).
 	syncs modelSyncRuns
-	// drainProbe and drainClocks time the instances being drained (drain.go).
-	drainProbe  DrainProbe
+	// views are what other subsystems know of instances (instance_views.go);
+	// drainClocks time the instances being drained (drain.go).
+	views       instanceViews
 	drainClocks drainClocks
 	// sleepPushes is the sleep intent last pushed per instance (sleep.go).
 	sleepPushes sleepPushes

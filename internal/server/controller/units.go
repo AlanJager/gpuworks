@@ -95,6 +95,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 	if moved, err := c.completeDrainSurge(deployment, match); moved || err != nil {
 		return err
 	}
+	c.recordOrphanOutput(deployment, insts, match.Orphans)
 	if err := c.retire(dep, insts, match.Orphans, "unit generation has no leader any more"); err != nil {
 		return err
 	}
@@ -416,6 +417,7 @@ func (c *Controller) checkGeneration(dep *store.Deployment, deployment *unitDepl
 		}
 		rank := index
 		failure.Rank = &rank
+		failure.Peers = c.generationPeers(deployment, slot, ranks, index, failure)
 		return c.failGeneration(dep, insts, slot, failure, fmt.Sprintf("rank %d on %s failed: %s", index, nodeName, reason))
 	}
 	return nil

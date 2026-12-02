@@ -110,6 +110,7 @@
     "TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH": "该模板会在容器内修补引擎，补丁按它自己的镜像 {{image}} 编写。{{requested}} 可能启动失败；除非确认补丁适用于另一镜像，否则请用 {{image}}。",
     "MANUAL_DRAFT_UNAVAILABLE": "本部署的各 rank 有平台变量表达不了的差异（例如两个节点的 RDMA 设备名不同），无法用一段脚本启动所有 rank，因此不能编辑命令。下方分别展示各 rank 的实际启动配置。",
     "COMPUTE_NETWORK_FALLBACK": "所选节点中有的在参数网络上，但不全在同一个参数网络上，因此本部署将走管理网。如需避免，请让所有节点加载同一个参数网络，或在这些节点上关闭管理网可承担参数同步。",
+    "DISTRIBUTED_ARCH_MIXED": "节点“{{node}}”（rank {{rank}}）是 {{arch}} 架构，rank 0 是 {{expected_arch}}，跨架构的张量并行会卡在引擎初始化。请换同架构的节点，或只用流水线并行。",
     "IMAGE_DIGEST_UNVERIFIED": "所选镜像 {{image}} 使用摘要固定版本。节点将使用本地实际摘要，请在确认页核对。",
     "IMAGE_CATALOG_NO_MATCH": "镜像目录中没有匹配当前节点的启用条目，已回退到引擎默认镜像。",
     "IMAGE_CATALOG_NO_MATCH_DOMESTIC": "国产卡没有匹配当前节点的兼容镜像目录条目，已阻止自动回退到 latest；请导入匹配镜像或手动指定经过验证的私有镜像后重试。",

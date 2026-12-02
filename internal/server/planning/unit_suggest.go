@@ -11,7 +11,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 
-	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
@@ -267,7 +266,7 @@ func freeCards(nodes []PoolCandidate) int {
 // vendor, so two vendors' families never meet in one group; a node mixing
 // architectures is its own kind ("mixed:" and the families).
 func nodeArch(node *store.Node) string {
-	vendor := accelerator.NormalizeVendor(node.GPUVendor)
+	vendor := nodeVendor(node)
 	families := map[string]bool{}
 	for _, gpu := range node.OwnedGPUs() {
 		if gpu.CanTakeWork() {

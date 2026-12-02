@@ -53,6 +53,11 @@ func runtimeFailureMessage(failure proto.RuntimeFailure, message string) *dto.Pr
 	if len(failure.Evidence) > 0 {
 		params["evidence"] = failure.Evidence
 	}
+	if len(failure.Peers) > 0 {
+		// The other ranks' last lines (ADR 0057, 2026-12-02 revision), in
+		// proto.PeerOutput's own wire keys.
+		params["peers"] = failure.Peers
+	}
 	if len(failure.Causes) > 0 {
 		causes := make([]dto.ProductMessage, len(failure.Causes))
 		for i, c := range failure.Causes {

@@ -1550,7 +1550,7 @@ curl --fail-with-body -sS \
 - 不能指定 GPU，否则报 `REPLICA_UNIT_GPUS`。
 - 不同副本的 leader 不能在同一台节点，否则报 `REPLICA_LEADER_SHARED`；原因是 leader 监听部署的 master 端口。
 - 同一节点上列出的所有 rank，不论属于哪个副本，所需 GPU 总数不能超过该节点的卡数，否则报 `REPLICA_UNIT_GPUS_INSUFFICIENT`。
-- 新增或换了节点的副本还须在线（`REPLICA_UNIT_NODE_OFFLINE`）并满足部署的节点条件（`REPLICA_UNIT_REQUIREMENTS`）。已列出且节点与顺序都不变的副本原样保留，不因节点掉线或标签变化而挡住整个列表的修改。
+- 新增或换了节点的副本还须在线（`REPLICA_UNIT_NODE_OFFLINE`）、满足部署的节点条件（`REPLICA_UNIT_REQUIREMENTS`），且各 rank 是同一 GPU 厂商（`REPLICA_UNIT_VENDOR_MISMATCH`）。已列出且节点与顺序都不变的副本原样保留，不因节点掉线或标签变化而挡住整个列表的修改。
 - 换了首个副本的 leader 时，部署上存的 master 地址随之清空；每个副本在自己 leader 的参数网络地址上汇合。
 - 从列表去掉的副本排空后退役；新副本各自成组，在自己的 leader 上汇合。响应的 `units` 列出当前副本及其重试情况。
 

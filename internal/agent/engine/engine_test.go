@@ -688,6 +688,13 @@ func TestHeadlessWorkerUsesContainerReadinessWithoutHTTP(t *testing.T) {
 	if st.State != proto.InstRunning || st.DirectAddr != "" || len(st.Ports) != 0 || len(st.Measured) != 0 {
 		t.Fatalf("headless status = %+v", st)
 	}
+	// A follower's running report says only that its container is up, as a
+	// code the UI localizes: whether the group is ready is the leader's
+	// health with the server's all-ranks gate (GWKS-615). No English
+	// "ready" text goes with it.
+	if st.Phase != proto.PhaseHeadlessUp || st.Message != "" {
+		t.Fatalf("headless running report = phase %q message %q, want phase %q and no message", st.Phase, st.Message, proto.PhaseHeadlessUp)
+	}
 	if driver.calls < 2 {
 		t.Fatalf("status calls = %d, want sustained readiness checks", driver.calls)
 	}

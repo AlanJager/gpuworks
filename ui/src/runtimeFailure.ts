@@ -5,8 +5,9 @@ import { productMessageText, type APIErrorTranslator, type ProductMessage } from
  * proto.RuntimeFailure as a product message) in the reader's language: the
  * sentence for its code, the known failures the output showed, the engine's
  * root-cause line when the output had one, and the rank it happened on when
- * it ended a multi-node generation. t must resolve the common namespace and
- * the ai namespace's finding titles ("ai:finding.<CODE>.title").
+ * it ended a multi-node generation, then the other ranks' last lines. t must
+ * resolve the common namespace and the ai namespace's finding titles
+ * ("ai:finding.<CODE>.title").
  */
 // A line that names an error, as the agent picks an output's root cause
 // (pkg/enginelog errorLineRE). The failure's evidence is either that one
@@ -34,8 +35,22 @@ export function runtimeFailureText(t: APIErrorTranslator, failure: ProductMessag
   if (typeof params.rank === "number" && !failure.code.startsWith("UNIT_RANK_")) {
     text = t("runtimeFailure.rank", { rank: params.rank, node: params.node ?? "", text, defaultValue: text });
   }
+  // The other ranks' last lines on a multi-node failure during startup (ADR
+  // 0057, 2026-12-02 revision), every line the server kept (at most three per
+  // rank): the root cause is often not the newest of them. Each rank's lines
+  // are named by the rank's own sentence and shown as its last output.
+  for (const peer of Array.isArray(params.peers) ? (params.peers as PeerOutput[]) : []) {
+    const lines = (Array.isArray(peer?.evidence) ? peer.evidence : []).map((line) => String(line ?? "").trim()).filter(Boolean);
+    if (lines.length === 0 || typeof peer.rank !== "number") continue;
+    const output = lines.join(" · ");
+    const named = t("runtimeFailure.rank", { rank: peer.rank, node: peer.node ?? "", text: output, defaultValue: output });
+    text = t("runtimeFailure.lastOutput", { text, evidence: named, defaultValue: `${text} ${named}` });
+  }
   return text;
 }
+
+/** PeerOutput is one other rank's last lines (proto.PeerOutput on the wire). */
+type PeerOutput = { rank?: number; node?: string; evidence?: string[] };
 
 /** isProductMessage says a wire value (an event param) is a product message. */
 export function isProductMessage(value: unknown): value is ProductMessage {

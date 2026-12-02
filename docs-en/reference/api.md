@@ -1537,7 +1537,7 @@ For **manually placed multi-node deployments**, submit all desired replicas: `{"
 - GPUs cannot be specified; otherwise returns `REPLICA_UNIT_GPUS`.
 - Leaders of different replicas cannot be on the same node; otherwise returns `REPLICA_LEADER_SHARED`. This is because leaders listen on the deployment's master port.
 - The total number of GPUs required by all ranks listed on a node, regardless of which replica they belong to, cannot exceed that node's GPU count; otherwise returns `REPLICA_UNIT_GPUS_INSUFFICIENT`.
-- Nodes for new replicas or replicas whose nodes have changed must also be online (`REPLICA_UNIT_NODE_OFFLINE`) and meet the deployment's node requirements (`REPLICA_UNIT_REQUIREMENTS`). Already listed replicas whose nodes and order remain unchanged are retained as-is, so offline nodes or changed labels do not block changes to the entire list.
+- Nodes for new replicas or replicas whose nodes have changed must also be online (`REPLICA_UNIT_NODE_OFFLINE`), meet the deployment's node requirements (`REPLICA_UNIT_REQUIREMENTS`), and have ranks of one GPU vendor (`REPLICA_UNIT_VENDOR_MISMATCH`). Already listed replicas whose nodes and order remain unchanged are retained as-is, so offline nodes or changed labels do not block changes to the entire list.
 - When the first replica's leader changes, the master address stored on the deployment is cleared; each replica rendezvouses at its own leader's parameter-network address.
 - Replicas removed from the list drain and then retire. New replicas form separate groups and rendezvous at their own leaders. The response's `units` lists current replicas and their retry status.
 
@@ -2648,7 +2648,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: a7d29b78e156a4d1b532197264538ec524451fdb7669a3c1b6d33ee5e7deec82 ### Residency Timeline -->
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
 <!-- translation-source-sha256: 9707e2a4bb4efa973a746d329b7a39a18a953dab01b9bd9f598acb7f8adefd38 ### 调度记录 -->
-<!-- translation-source-sha256: b901fd95c44a9fc7810c5993cef4a7cf1523d70a38c281c69c940dc2dd1b0316 ### Adjust Replicas for Regular Deployments -->
+<!-- translation-source-sha256: 1b8a1d11bf3a8befff73eb9bf32b7fc1f55acd1831414e05383716569f1f4bac ### Adjust Replicas for Regular Deployments -->
 <!-- translation-source-sha256: 0e84e338c95e59da9a83907ed7f19f1ceb155f26cf74d3496243394632410b14 ### Configuration Fields for Evaluation and Creation -->
 <!-- translation-source-sha256: 99cec27f97b0cba35ae587c6f8f1d0e4db3140bf5d2c66f33b077d36ccae5d92 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->

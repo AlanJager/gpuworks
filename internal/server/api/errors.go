@@ -138,6 +138,7 @@ const (
 	ErrorMasterPortInvalid                      = messages.ErrorMasterPortInvalid
 	ErrorDistributedDuplicateNode               = messages.ErrorDistributedDuplicateNode
 	ErrorDistributedNodeOffline                 = messages.ErrorDistributedNodeOffline
+	ErrorDistributedVendorMismatch              = messages.ErrorDistributedVendorMismatch
 	ErrorDistributedGPUCount                    = messages.ErrorDistributedGPUCount
 	ErrorDistributedParallelIndivisible         = messages.ErrorDistributedParallelIndivisible
 	ErrorDistributedPartitionBackendUnavailable = messages.ErrorDistributedPartitionBackendUnavailable
@@ -488,6 +489,7 @@ const (
 	ErrorReplicaUnitGPUs             = messages.ErrorReplicaUnitGPUs
 	ErrorReplicaUnitGPUsInsufficient = messages.ErrorReplicaUnitGPUsInsufficient
 	ErrorReplicaUnitRequirements     = messages.ErrorReplicaUnitRequirements
+	ErrorReplicaUnitVendorMismatch   = messages.ErrorReplicaUnitVendorMismatch
 	ErrorReplicaLeaderShared         = messages.ErrorReplicaLeaderShared
 	ErrorInstanceNotServing          = messages.ErrorInstanceNotServing
 	ErrorSleepRoleCannotEmpty        = messages.ErrorSleepRoleCannotEmpty

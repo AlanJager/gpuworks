@@ -237,7 +237,7 @@ func TestPDReconcileDrainsInstancesWithoutUnit(t *testing.T) {
 		_ = f.st.SetInstanceState(inst.UUID, proto.InstRunning, "")
 	}
 	probe := fakeDrainProbe{extra: 1}
-	f.ctrl.SetDrainProbe(probe)
+	f.ctrl.SetInstanceViews(probe, nil)
 	oneEach := fmt.Sprintf(`{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"units":[{"node_uuid":%q,"gpus":[0]}]},"decode":{"units":[{"node_uuid":%q}]}}}}`, f.nodes["n1"].UUID, f.nodes["n2"].UUID)
 	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.dep.ID).Update("placement", oneEach).Error; err != nil {
 		t.Fatal(err)
@@ -273,7 +273,7 @@ func TestPDReconcileDrainsInstancesWithoutUnit(t *testing.T) {
 
 func TestPDDrainGivesUpAfterTheBound(t *testing.T) {
 	c := New(nil, nil, nil)
-	c.SetDrainProbe(fakeDrainProbe{"busy": 5})
+	c.SetInstanceViews(fakeDrainProbe{"busy": 5}, nil)
 	excess := []store.Instance{{UUID: "busy"}}
 	if got := c.drainedUnits(1, excess); len(got) != 0 {
 		t.Fatal("removed on first sight")
@@ -291,7 +291,7 @@ func TestPDDrainGivesUpAfterTheBound(t *testing.T) {
 // and go with the deployment.
 func TestDrainClocksFollowTheDrainingInstances(t *testing.T) {
 	c := New(nil, nil, nil)
-	c.SetDrainProbe(fakeDrainProbe{"a": 1, "b": 1})
+	c.SetInstanceViews(fakeDrainProbe{"a": 1, "b": 1}, nil)
 	c.drainedUnits(1, []store.Instance{{UUID: "a"}, {UUID: "b"}})
 	c.drainedUnits(2, []store.Instance{{UUID: "c"}})
 	// b left draining some other way (the deployment restarted it at once).
