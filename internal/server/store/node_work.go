@@ -6,15 +6,19 @@ import (
 	"sync"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-// NodeWork is a node's hold facts and how many of its instances are
-// active: those that hold a claim on its cards (proto.InstanceClaimsCards),
-// starting, running, asleep or still on their way out. It is not part of
-// NodeHoldFacts, which every status report builds from the node row inside
-// the writer's transaction: counting the instances there would cost a query
-// on every report.
+// NodeWork is a node's hold facts and how much work it has: how many of its
+// instances are active, those that hold a claim on its cards
+// (proto.InstanceClaimsCards), starting, running, asleep or still on their
+// way out, and how many of its failed instances the controller may still
+// recover in place. The node runs work when either is above zero. It is not
+// part of NodeHoldFacts, which every status report builds from the node row
+// inside the writer's transaction: counting the instances there would cost a
+// query on every report.
 type NodeWork struct {
 	NodeHoldFacts
 	// ActiveInstances counts the node's instances in every state but
@@ -22,7 +26,24 @@ type NodeWork struct {
 	// failed (phase sleep), whose engine may still own the cards. A held
 	// node keeps them: holds never evict.
 	ActiveInstances int
+	// RecoverableInstances counts the node's failed instances that the
+	// controller may still start again on this node: a replica's failed
+	// leader whose deployment is active and still has the replica, whose
+	// unit has not spent its retry budget, and that no later launch
+	// replaced (planning.Recoverable, counted by
+	// planning.RecoverableByNode). A hold does not stop that recovery, so a
+	// held node with only such instances gets work back without new
+	// scheduling. It is not counted in ActiveInstances: a failed instance
+	// holds no claim on the cards. It drops to 0 when the recovery starts
+	// (the new instance is active), when the retry budget runs out, when the
+	// deployment stops or loses the replica, or when the replica is placed
+	// on another node.
+	RecoverableInstances int
 }
+
+// Working says the node runs work: an active instance, or a failed one the
+// controller may still recover in place.
+func (w NodeWork) Working() bool { return w.ActiveInstances > 0 || w.RecoverableInstances > 0 }
 
 // activeInstanceWhere is the SQL test of an active instance over the
 // instances table, with its arguments: proto.InstanceClaimsCards written in
@@ -49,21 +70,40 @@ type nodeWorkRow struct {
 	ActiveInstances int
 }
 
-// NodeFleetWork is NodeFleet with each node's active instances
-// (NodeWork.ActiveInstances), ordered by id, in one query on the read pool.
-// It is for a holder that ranks the nodes it holds by whether they run
-// work: at boot, and for a recompute after NodeFleetTopic events,
-// coalesced; never per status report or per event, and never from inside a
-// hook (SchedulingHolder.Hold, a NodeEnrollmentGuard).
-func (s *Store) NodeFleetWork(ctx context.Context) ([]NodeWork, error) {
+// NodeFleetWork is NodeFleet with each node's active and recoverable
+// instances (NodeWork), ordered by id, read in one transaction on the read
+// pool: the nodes with their active instances in one query, then the rows
+// recoverable counts the recoverable instances from (RecoveryRows) in up to
+// three more. A nil recoverable counts none and reads nothing more. It is for a
+// holder that ranks the nodes it holds by whether they run work: at boot,
+// and for a recompute after NodeFleetTopic events, coalesced; never per
+// status report or per event, and never from inside a hook
+// (SchedulingHolder.Hold, a NodeEnrollmentGuard).
+func (s *Store) NodeFleetWork(ctx context.Context, recoverable RecoverableCount) ([]NodeWork, error) {
 	query, args := nodeFleetWorkQuery()
 	var rows []nodeWorkRow
-	if err := s.reader().WithContext(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
+	var recovery RecoveryRows
+	err := s.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+			return err
+		}
+		if recoverable == nil {
+			return nil
+		}
+		var err error
+		recovery, err = readRecoveryRows(tx)
+		return err
+	})
+	if err != nil {
 		return nil, err
+	}
+	var counts map[uint]int
+	if recoverable != nil {
+		counts = recoverable(recovery)
 	}
 	out := make([]NodeWork, len(rows))
 	for i := range rows {
-		out[i] = NodeWork{NodeHoldFacts: nodeHoldFacts(&rows[i].Node), ActiveInstances: rows[i].ActiveInstances}
+		out[i] = NodeWork{NodeHoldFacts: nodeHoldFacts(&rows[i].Node), ActiveInstances: rows[i].ActiveInstances, RecoverableInstances: counts[rows[i].ID]}
 	}
 	return out, nil
 }
@@ -76,16 +116,37 @@ func busyNodesQuery() (string, []any) {
 	return `SELECT nodes.id FROM nodes WHERE EXISTS (SELECT 1 FROM instances WHERE instances.node_id = nodes.id AND ` + where + `)`, args
 }
 
-// busyNodes is the set of nodes that have an active instance.
-func (s *Store) busyNodes(ctx context.Context) (map[uint]bool, error) {
+// busyNodes is the set of nodes that run work (NodeWork.Working): those that
+// have an active instance and those recoverable counts a recoverable one
+// on, read in one transaction as NodeFleetWork reads them.
+func (s *Store) busyNodes(ctx context.Context, recoverable RecoverableCount) (map[uint]bool, error) {
 	query, args := busyNodesQuery()
 	var ids []uint
-	if err := s.reader().WithContext(ctx).Raw(query, args...).Scan(&ids).Error; err != nil {
+	var recovery RecoveryRows
+	err := s.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Raw(query, args...).Scan(&ids).Error; err != nil {
+			return err
+		}
+		if recoverable == nil {
+			return nil
+		}
+		var err error
+		recovery, err = readRecoveryRows(tx)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	out := make(map[uint]bool, len(ids))
 	for _, id := range ids {
 		out[id] = true
+	}
+	if recoverable != nil {
+		for id, n := range recoverable(recovery) {
+			if n > 0 && id != 0 {
+				out[id] = true
+			}
+		}
 	}
 	return out, nil
 }
@@ -102,23 +163,30 @@ const (
 )
 
 // NodeWorkWatch announces, on NodeFleetTopic as NodeWorkChanged, every node
-// whose active instances went from none to some or from some to none. It
-// reads nothing until it is armed (Arm, which Host.NodeFleetWork calls
-// before its first read), so a server whose modules never ask for the work
-// of the fleet spends nothing on it. Once armed, Run reads the set of busy
-// nodes after instance changes (the bus's "instance" generation, which
-// progress counters never move), at most once per floor, and at least once
-// per maxAge; it compares the set with the last one it read, so a node
-// that gains a second instance, or loses one of two, is not announced, and
-// neither is one that goes from none to some and back to none between two
-// reads: a holder acts on which nodes run work now, which that node never
-// changed.
+// whose work (NodeWork.Working: its active instances and the failed ones the
+// controller may still recover in place) went from none to some or from
+// some to none. It reads nothing until it is armed (Arm, which
+// Host.NodeFleetWork calls before its first read), so a server whose modules
+// never ask for the work of the fleet spends nothing on it. Once armed, Run
+// reads the set of busy nodes after instance changes (the bus's "instance"
+// generation, which progress counters never move), at most once per floor,
+// and at least once per maxAge; it compares the set with the last one it
+// read, so a node that gains a second instance, or loses one of two, is not
+// announced, and neither is one that goes from none to some and back to
+// none between two reads: a holder acts on which nodes run work now, which
+// that node never changed. A replica that fails and may be recovered in
+// place keeps its node busy, so neither the failure nor the recovery is
+// announced; the node is announced once the recovery can no longer happen.
+// That always follows a write (a launch elsewhere, the failure that spends
+// the retry budget, a stop or a scale-down the controller retires the
+// attempts for), and a write with no instance event, such as another
+// process's, is read within maxAge.
 type NodeWorkWatch struct {
 	st            *Store
 	log           *slog.Logger
 	floor, maxAge time.Duration
-	// read is the busy set's read (Store.busyNodes; a test injects a
-	// failing one).
+	// read is the busy set's read (Store.busyNodes with the watch's
+	// recoverable count; a test injects a failing one).
 	read func(context.Context) (map[uint]bool, error)
 
 	// mu guards what the last read saw: the busy set, the instance
@@ -131,12 +199,15 @@ type NodeWorkWatch struct {
 }
 
 // NewNodeWorkWatch is the watch of st's nodes' work, reading at most once
-// per floor and at least once per maxAge once armed.
-func NewNodeWorkWatch(st *Store, log *slog.Logger, floor, maxAge time.Duration) *NodeWorkWatch {
+// per floor and at least once per maxAge once armed, with recoverable
+// counting the recoverable instances as NodeFleetWork does (nil counts
+// none).
+func NewNodeWorkWatch(st *Store, log *slog.Logger, floor, maxAge time.Duration, recoverable RecoverableCount) *NodeWorkWatch {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &NodeWorkWatch{st: st, log: log, floor: floor, maxAge: maxAge, read: st.busyNodes}
+	read := func(ctx context.Context) (map[uint]bool, error) { return st.busyNodes(ctx, recoverable) }
+	return &NodeWorkWatch{st: st, log: log, floor: floor, maxAge: maxAge, read: read}
 }
 
 // Arm reads the busy set the first announcements are measured against,
@@ -187,7 +258,7 @@ func (w *NodeWorkWatch) Run(ctx context.Context) {
 				if ctx.Err() != nil {
 					return
 				}
-				w.log.Warn("read which nodes run instances", "err", err, "retry_in", backoff)
+				w.log.Warn("read which nodes run work", "err", err, "retry_in", backoff)
 				retryAt = now.Add(backoff)
 				backoff = min(2*backoff, w.maxAge)
 				continue

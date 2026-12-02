@@ -772,8 +772,12 @@ _Avoid_: 用运维停止调度代替（运维可以随手解除）、驱逐被�
 _Avoid_: 用管理员禁用调度代替（管理员可以随手启用）、驱逐被保持的卡上的实例
 
 **节点的活动实例 — Node Active Instances**:
-节点上占着它的卡的实例数（`store.NodeWork.ActiveInstances`，规则是 `proto.InstanceClaimsCards`，与调度账本计卡的规则相同）：除 `stopped` 与 `failed` 外的所有状态都算，`failed` 只在休眠或唤醒指令失败（阶段 `sleep`）时算。扩展模块经 `Host.NodeFleetWork` 读它，在重建被保持的集合时先放运行着工作的节点；它在零与非零之间变化时 `store.NodeFleetTopic` 发 `NodeWorkChanged`（`docs/dev/extensions.md`）。它不在每次上报交给保持者的 `NodeHoldFacts` 里。
+节点上占着它的卡的实例数（`store.NodeWork.ActiveInstances`，规则是 `proto.InstanceClaimsCards`，与调度账本计卡的规则相同）：除 `stopped` 与 `failed` 外的所有状态都算，`failed` 只在休眠或唤醒指令失败（阶段 `sleep`）时算。扩展模块经 `Host.NodeFleetWork` 读它与[[节点的可恢复实例]]，在重建被保持的集合时先放运行着工作（两者之一非零）的节点；节点的工作在零与非零之间变化时 `store.NodeFleetTopic` 发 `NodeWorkChanged`（`docs/dev/extensions.md`）。它不在每次上报交给保持者的 `NodeHoldFacts` 里。
 _Avoid_: 用 `running` 一个状态代替（漏掉正在起来、正在离开与休眠失败的实例）、在 `Hold` 里查实例表
+
+**节点的可恢复实例 — Node Recoverable Instances**:
+节点上控制器还可能在这台节点上重新启动的失败实例数（`store.NodeWork.RecoverableInstances`，规则是 `planning.Recoverable`，控制器原地恢复副本用的同一条）：副本的 leader 失败了，部署仍是 `active`、仍有这个副本，单元的重试预算没用完，此后也没有别的启动替代它。保持不挡原地恢复，所以只有可恢复实例的被保持节点仍算运行着工作；恢复不再可能时（预算用完、停止、缩容、副本放到了别处）才归零。失败实例不占卡，不计入[[节点的活动实例]]。
+_Avoid_: 保持者自己用计时器猜副本会不会回来（server 重启就丢了）、把只有可恢复实例的被保持节点当作已腾空
 
 **驱逐 — Node Drain**:
 停止调度，并把这台节点上的副本迁走，每个部署一次迁一个，服务副本数不低于驱逐前。候选池放来的副本先在别的节点起好替代副本、替代副本运行后才进入排空并退役；多机与 PD 的副本同样先在其他节点起替代（同计算网络、同 GPU 架构、卡空闲），运行后放置才改写过去、旧副本再排空。没有节点可去时副本留在原处等待，继续服务。钉在这台节点上的单机副本不迁；强制驱逐不等替代，立即撤下全部副本（不计入重试次数）。

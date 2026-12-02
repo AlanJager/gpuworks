@@ -29,7 +29,7 @@ func workInstance(t *testing.T, s *Store, node uint, uuid, state, phase string) 
 // instance that is not placed on a node counts for none.
 func TestNodeFleetWorkCountsTheInstancesThatClaimCards(t *testing.T) {
 	s := newTestStore(t)
-	if got, err := s.NodeFleetWork(context.Background()); err != nil || len(got) != 0 {
+	if got, err := s.NodeFleetWork(context.Background(), nil); err != nil || len(got) != 0 {
 		t.Fatalf("empty fleet = %+v, %v", got, err)
 	}
 	busy := newHoldNode(t, s, "work-busy")
@@ -50,7 +50,7 @@ func TestNodeFleetWorkCountsTheInstancesThatClaimCards(t *testing.T) {
 	workInstance(t, s, ended.ID, "ended-failed", proto.InstFailed, proto.PhaseImagePull)
 	workInstance(t, s, 0, "unplaced", proto.InstPending, "")
 
-	got, err := s.NodeFleetWork(context.Background())
+	got, err := s.NodeFleetWork(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,10 +81,10 @@ func TestNodeFleetWorkCountsTheInstancesThatClaimCards(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := s.NodeFleetWork(ctx); err == nil {
+	if _, err := s.NodeFleetWork(ctx, nil); err == nil {
 		t.Fatal("a cancelled read succeeded")
 	}
-	if _, err := s.busyNodes(ctx); err == nil {
+	if _, err := s.busyNodes(ctx, nil); err == nil {
 		t.Fatal("a cancelled busy read succeeded")
 	}
 }
@@ -131,22 +131,34 @@ func TestActiveInstanceWhereIsTheClaimRule(t *testing.T) {
 // At the scale the platform targets (1000 nodes, 3000 instances) both
 // reads walk the nodes by their primary key and look each one's instances
 // up by idx_instances_node_id: no sort, no temporary b-tree, no scan of the
-// instances.
+// instances. What the recovery rule reads finds the failed instances by
+// idx_instances_state, their deployments by primary key, and those
+// deployments' instances by idx_instances_deployment_id, with no scan of the
+// instances either.
 //
 //	go test ./internal/server/store -run TestNodeWorkQueryPlans -v
 func TestNodeWorkQueryPlans(t *testing.T) {
 	s := newTestStore(t)
-	const nodes, instances = 1000, 3000
+	const nodes, instances, deployments = 1000, 3000, 600
 	db := s.DB()
 	for i := 1; i <= nodes; i++ {
 		if err := db.Exec("INSERT INTO nodes (id, uuid, gpu_count) VALUES (?, ?, 8)", i, fmt.Sprintf("plan-%d", i)).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
+	for i := 1; i <= deployments; i++ {
+		state := DeployActive
+		if i%5 == 0 {
+			state = DeployStopped
+		}
+		if err := db.Exec("INSERT INTO deployments (id, name, node_id, desired_state) VALUES (?, ?, ?, ?)", i, fmt.Sprintf("plan-dep-%d", i), i%nodes+1, state).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	states := proto.InstanceStates()
 	for i := 0; i < instances; i++ {
-		if err := db.Exec("INSERT INTO instances (uuid, node_id, state, phase) VALUES (?, ?, ?, '')",
-			fmt.Sprintf("plan-inst-%d", i), i%nodes+1, states[i%len(states)]).Error; err != nil {
+		if err := db.Exec("INSERT INTO instances (uuid, node_id, deployment_id, state, phase) VALUES (?, ?, ?, ?, '')",
+			fmt.Sprintf("plan-inst-%d", i), i%nodes+1, i%deployments+1, states[i%len(states)]).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -155,10 +167,20 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 	}
 	fleetQuery, fleetArgs := nodeFleetWorkQuery()
 	busyQuery, busyArgs := busyNodesQuery()
+	depQuery, depArgs := recoveryDeploymentsQuery()
+	instQuery, instArgs := recoveryInstancesQuery([]uint{1, 2, 3, 7, 11})
+	nodesQuery, nodesArgs := recoveryNodesQuery([]uint{1, 5, 9})
 	for name, q := range map[string]struct {
-		sql  string
-		args []any
-	}{"fleet": {fleetQuery, fleetArgs}, "busy": {busyQuery, busyArgs}} {
+		sql   string
+		args  []any
+		index []string
+	}{
+		"fleet":                 {fleetQuery, fleetArgs, []string{"idx_instances_node_id"}},
+		"busy":                  {busyQuery, busyArgs, []string{"idx_instances_node_id"}},
+		"recovery deployments":  {depQuery, depArgs, []string{"idx_instances_state"}},
+		"recovery instances":    {instQuery, instArgs, []string{"idx_instances_deployment_id"}},
+		"recovery listed nodes": {nodesQuery, nodesArgs, nil},
+	} {
 		var rows []struct{ Detail string }
 		if err := db.Raw("EXPLAIN QUERY PLAN "+q.sql, q.args...).Scan(&rows).Error; err != nil {
 			t.Fatal(err)
@@ -169,17 +191,25 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 		}
 		plan := strings.Join(details, "; ")
 		t.Logf("%s: %s", name, plan)
-		if strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "SCAN instances") ||
-			!strings.Contains(plan, "idx_instances_node_id") {
+		if strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "SCAN instances") || strings.Contains(plan, "SCAN deployments") {
 			t.Fatalf("%s plan = %s", name, plan)
+		}
+		for _, index := range q.index {
+			if !strings.Contains(plan, index) {
+				t.Fatalf("%s plan does not use %s: %s", name, index, plan)
+			}
 		}
 	}
 	start := time.Now()
-	got, err := s.NodeFleetWork(context.Background())
+	counted := 0
+	got, err := s.NodeFleetWork(context.Background(), func(rows RecoveryRows) map[uint]int {
+		counted = len(rows.Deployments)
+		return nil
+	})
 	if err != nil || len(got) != nodes {
 		t.Fatalf("fleet = %d nodes, %v", len(got), err)
 	}
-	busy, err := s.busyNodes(context.Background())
+	busy, err := s.busyNodes(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +225,18 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 	if active != instances*8/10 {
 		t.Fatalf("active instances = %d, want %d", active, instances*8/10)
 	}
+	// The deployments the rule reads are the active ones (four in five)
+	// with a failed instance.
+	withFailure := map[int]bool{}
+	for i := 0; i < instances; i++ {
+		if d := i%deployments + 1; states[i%len(states)] == proto.InstFailed && d%5 != 0 {
+			withFailure[d] = true
+		}
+	}
+	want := len(withFailure)
+	if counted != want || want == 0 {
+		t.Fatalf("the recovery rule read %d deployments, want %d", counted, want)
+	}
 }
 
 // The watch announces a node when its active instances go from none to
@@ -205,7 +247,7 @@ func TestNodeWorkWatchAnnouncesANodeStartingAndEndingWork(t *testing.T) {
 	a := newHoldNode(t, s, "watch-a").row()
 	b := newHoldNode(t, s, "watch-b").row()
 	next := fleetEvents(t, s)
-	w := NewNodeWorkWatch(s, nil, time.Millisecond, time.Hour)
+	w := NewNodeWorkWatch(s, nil, time.Millisecond, time.Hour, nil)
 	ctx := context.Background()
 	now := time.Now()
 	step := func() []NodeFleetChange {
@@ -252,7 +294,7 @@ func TestNodeWorkWatchSurvivesFailedReads(t *testing.T) {
 	s := newTestStore(t)
 	n := newHoldNode(t, s, "watch-fail").row()
 	next := fleetEvents(t, s)
-	w := NewNodeWorkWatch(s, nil, time.Millisecond, time.Minute)
+	w := NewNodeWorkWatch(s, nil, time.Millisecond, time.Minute, nil)
 	broken := errors.New("read pool unavailable")
 	var fail atomic.Bool
 	var reads atomic.Int32
@@ -261,7 +303,7 @@ func TestNodeWorkWatchSurvivesFailedReads(t *testing.T) {
 		if fail.Load() {
 			return nil, broken
 		}
-		return s.busyNodes(ctx)
+		return s.busyNodes(ctx, nil)
 	}
 	ctx := context.Background()
 
@@ -315,13 +357,13 @@ func TestNodeWorkWatchRunAnnouncesAndStops(t *testing.T) {
 	n := newHoldNode(t, s, "watch-run").row()
 	sub := s.Bus.Subscribe(16, NodeFleetTopic)
 	defer sub.Close()
-	w := NewNodeWorkWatch(s, nil, 10*time.Millisecond, time.Hour)
+	w := NewNodeWorkWatch(s, nil, 10*time.Millisecond, time.Hour, nil)
 	var failures atomic.Int32
 	w.read = func(ctx context.Context) (map[uint]bool, error) {
 		if failures.Add(1) <= 3 && failures.Load() > 1 {
 			return nil, errors.New("busy read failed")
 		}
-		return s.busyNodes(ctx)
+		return s.busyNodes(ctx, nil)
 	}
 	if err := w.Arm(context.Background()); err != nil {
 		t.Fatal(err)
