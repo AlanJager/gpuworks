@@ -530,3 +530,51 @@ func TestUpgradeRollbackDoesNotRestoreUnderARunningServer(t *testing.T) {
 		t.Fatalf("restarts = %d; the old version may not be started over the new one", got)
 	}
 }
+
+// Killed after the journal is written but before it has its name, a restore
+// leaves no journal at all, so nothing reads as someone else's restore and
+// the next run starts over.
+func TestReplicaRestoreKilledWhileWritingTheJournal(t *testing.T) {
+	h, archive, before := replicaRollbackFixture(t)
+	crashAt(t, stepJournalWritten)
+	if err := h.installer.restoreBackup(archive); err == nil {
+		t.Fatal("no crash")
+	}
+	if _, err := os.Lstat(filepath.Join(h.layout.DataDir, RestorePendingFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a journal is left after a crash before it was complete: %v", err)
+	}
+	// What a killed process would leave: the temporary journal.
+	writeFile(t, filepath.Join(h.layout.DataDir, RestorePendingFile+".new"), `{"kind":"upgrade-`, 0o600)
+	restoreCrash = nil
+	if err := h.installer.restoreBackup(archive); err != nil {
+		t.Fatal(err)
+	}
+	assertRestored(t, h, before)
+	if _, err := os.Lstat(filepath.Join(h.layout.DataDir, RestorePendingFile+".new")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the temporary journal is left behind")
+	}
+}
+
+// A marker that appears between looking for one and writing ours is not
+// replaced: the restore is refused and the marker is left as it was.
+func TestReplicaRestoreDoesNotReplaceAMarkerThatAppears(t *testing.T) {
+	h, archive, _ := replicaRollbackFixture(t)
+	marker := filepath.Join(h.layout.DataDir, RestorePendingFile)
+	restoreCrash = func(at string) error {
+		if at == stepJournalWritten {
+			writeFile(t, marker, "", 0o600)
+		}
+		return nil
+	}
+	t.Cleanup(func() { restoreCrash = nil })
+	var foreign *ForeignRestoreError
+	if err := h.installer.restoreBackup(archive); !errors.As(err, &foreign) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := readFile(t, marker); got != "" {
+		t.Fatalf("the marker was replaced: %q", got)
+	}
+	if got := readFile(t, h.layout.Binary()); got != "new binary" {
+		t.Fatalf("binary = %q; nothing may change", got)
+	}
+}

@@ -57,12 +57,6 @@ type ServerSettings interface {
 	Upgrade(ctx context.Context, archive io.Reader, by string, target dto.ServerUpgradeSelection) (dto.ServerUpgradeStarted, error)
 }
 
-// ErrorServerUpgradeConsoleProtocolTooOld is a release that cannot take part
-// in a console upgrade over this database: params release and the protocol
-// it would have to speak, required (docs/adr/0108). The rest of the
-// SERVER_UPGRADE_* codes are in errors.go.
-const ErrorServerUpgradeConsoleProtocolTooOld = "SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD"
-
 // ServerSettingsError is a rejected change, carried to the client as a
 // product error.
 type ServerSettingsError struct {

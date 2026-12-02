@@ -123,7 +123,7 @@ func (s *serverSettings) Upgrade(ctx context.Context, archive io.Reader, by stri
 	var protocolErr *selfinstall.ConsoleProtocolError
 	switch {
 	case errors.As(err, &protocolErr):
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: api.ErrorServerUpgradeConsoleProtocolTooOld, Fallback: err.Error(),
+		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerUpgradeConsoleProtocolTooOld, Fallback: err.Error(),
 			Params: map[string]any{"release": protocolErr.Release, "required": protocolErr.Required}}
 	case errors.As(err, &editionErr):
 		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerEditionMismatch, Fallback: err.Error(),

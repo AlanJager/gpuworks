@@ -155,7 +155,7 @@ func TestSelfUpgradeRefusals(t *testing.T) {
 		"local build":    {archive: releaseArchive(t, "dev"), code: api.ErrorServerUpgradeArchiveInvalid},
 		"not an archive": {archive: []byte("<html>"), code: api.ErrorServerUpgradeArchiveInvalid},
 		// It would never confirm or roll back its own start; the CLI installs it.
-		"release from before console upgrades": {archive: legacyReleaseArchive(t, "v0.9.0"), code: api.ErrorServerUpgradeConsoleProtocolTooOld},
+		"release from before console upgrades": {archive: legacyReleaseArchive(t, "v0.9.0"), code: messages.ErrorServerUpgradeConsoleProtocolTooOld},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings, dir, restarts := installedTree(t)
@@ -341,7 +341,7 @@ func TestSelfUpgradeOnTheReplicatedDatabase(t *testing.T) {
 	settings.snapshot = func(string) error { t.Fatal("a live snapshot was taken of the replicated database"); return nil }
 	_, err := settings.Upgrade(context.Background(), bytes.NewReader(releaseArchive(t, "v2.0.0")), "admin", dto.ServerUpgradeSelection{})
 	var settingsErr *api.ServerSettingsError
-	if !errors.As(err, &settingsErr) || settingsErr.Code != api.ErrorServerUpgradeConsoleProtocolTooOld ||
+	if !errors.As(err, &settingsErr) || settingsErr.Code != messages.ErrorServerUpgradeConsoleProtocolTooOld ||
 		settingsErr.Params["release"] != "v2.0.0" || settingsErr.Params["required"] != 2 {
 		t.Fatalf("protocol 1 over the replica: err = %v", err)
 	}

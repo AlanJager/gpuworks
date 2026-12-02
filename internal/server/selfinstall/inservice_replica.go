@@ -11,6 +11,13 @@ import (
 	"strings"
 )
 
+// Points of the console copy a crash can follow: in the middle of the copy,
+// and after the rewritten archive is in place but before the marker says so.
+const (
+	stepReplicaCopying = "replica-copying"
+	stepReplicaCopied  = "replica-copied"
+)
+
 // completeReplicaSnapshot copies the stopped replicated database into the
 // console upgrade's snapshot at the new release's first start, before the
 // database is opened (docs/adr/0108 decision 5). The previous server and its
@@ -66,7 +73,18 @@ func (i *Installer) completeReplicaSnapshot(archive string) error {
 	if err != nil {
 		return err
 	}
-	return i.writeBackupEntries(archive, i.deps.now(), append(replica, members...))
+	if err := crashPoint(stepReplicaCopying); err != nil {
+		return err
+	}
+	if err := i.writeBackupEntries(archive, i.deps.now(), append(replica, members...)); err != nil {
+		return err
+	}
+	// The rewritten archive must be in place for good before the marker says
+	// the snapshot holds the database.
+	if err := syncDir(i.layout.BackupsDir); err != nil {
+		return err
+	}
+	return crashPoint(stepReplicaCopied)
 }
 
 // backupMemberSizes sums the regular members of archive outside the replica.

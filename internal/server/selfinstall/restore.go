@@ -27,13 +27,16 @@ func crashPoint(step string) error {
 
 // Restore steps a crash can follow (docs/adr/0108 decision 6).
 const (
-	stepJournal   = "journal"
-	stepExtracted = "extracted"
-	stepAside     = "aside"
-	stepSwapped   = "swapped"
-	stepData      = "data"
-	stepBinary    = "binary"
-	stepCleaned   = "cleaned"
+	// stepJournalWritten: the journal is written under its temporary name
+	// and not yet linked to its own.
+	stepJournalWritten = "journal-written"
+	stepJournal        = "journal"
+	stepExtracted      = "extracted"
+	stepAside          = "aside"
+	stepSwapped        = "swapped"
+	stepData           = "data"
+	stepBinary         = "binary"
+	stepCleaned        = "cleaned"
 )
 
 // backupInventory is what one read of an archive found in it.

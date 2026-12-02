@@ -20,8 +20,9 @@ const restoreServiceID = 65534
 // hands the tree back, it leaves the journal, the staged replica and the
 // swapped-in replica behind; every one of them was created owned like its
 // directory, so the service account finishes the restore on its next start
-// without root. It needs root, so no CI job runs it; it is a manual check,
-// with a test binary the developer builds and sudo runs:
+// without root. It needs root: GitHub's test job (first shard) runs it in
+// strict mode as a test binary the runner account builds and sudo runs, as
+// for the host identity root test:
 //
 //	go test -c -o selfinstall.test ./internal/server/selfinstall
 //	sudo GPUWORKS_TEST_STRICT=1 ./selfinstall.test -test.count=1 -test.run '^TestInterruptedRootRestoreIsFinishedByTheServiceAccount$' -test.v

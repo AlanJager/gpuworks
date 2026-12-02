@@ -59,37 +59,48 @@ func readRestoreJournal(dataDir string) (*restoreJournal, error) {
 	return &journal, nil
 }
 
-// createRestoreJournal writes the journal for archive. It never replaces a
-// marker: one that appeared since it was looked for refuses the restore.
+// createRestoreJournal writes the journal for archive. The journal appears
+// complete or not at all: it is written and synced under a temporary name,
+// then linked to its own, so a crash never leaves an empty marker that would
+// read as someone else's. Linking never replaces a marker: one that appeared
+// since it was looked for refuses the restore.
 func createRestoreJournal(dataDir, archive string) error {
 	raw, err := json.Marshal(restoreJournal{Kind: restoreJournalKind, Archive: archive})
 	if err != nil {
 		return err
 	}
 	path := restoreJournalPath(dataDir)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return &ForeignRestoreError{Path: path}
+	tmp := path + ".new"
+	// A temporary journal left by a crash was never the journal.
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = os.Remove(tmp) }()
 	if err := ownLikeParent(f, true); err != nil {
 		f.Close()
-		_ = os.Remove(path)
 		return err
 	}
 	if _, err := f.Write(raw); err != nil {
 		f.Close()
-		_ = os.Remove(path)
 		return err
 	}
 	if err := f.Sync(); err != nil {
 		f.Close()
-		_ = os.Remove(path)
 		return err
 	}
 	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := crashPoint(stepJournalWritten); err != nil {
+		return err
+	}
+	if err := os.Link(tmp, path); errors.Is(err, os.ErrExist) {
+		return &ForeignRestoreError{Path: path}
+	} else if err != nil {
 		return err
 	}
 	return syncDir(dataDir)

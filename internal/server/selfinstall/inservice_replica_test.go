@@ -298,3 +298,86 @@ func TestPendingUpgradeWithoutTheReplicaFlag(t *testing.T) {
 		t.Fatalf("marker = %+v", p)
 	}
 }
+
+// killAt makes the process "die" at step: the seam panics, and the test
+// recovers as if the service manager had started the binary again.
+type killed struct{ step string }
+
+func killAt(t *testing.T, step string) {
+	t.Helper()
+	restoreCrash = func(at string) error {
+		if at == step {
+			panic(killed{at})
+		}
+		return nil
+	}
+	t.Cleanup(func() { restoreCrash = nil })
+}
+
+func (h *harness) guardKilled(running string) (died bool, guard StartGuard, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(killed); !ok {
+				panic(r)
+			}
+			died = true
+		}
+	}()
+	guard, err = h.guard(running)
+	return false, guard, err
+}
+
+// docs/adr/0108 decision 5: the start is on disk before the copy begins. A
+// release killed in the middle of every copy therefore uses up its starts and
+// is rolled back, instead of being restarted forever.
+func TestConsoleUpgradeKilledDuringEveryCopyRunsOutOfStarts(t *testing.T) {
+	h, _, before := stageReplica(t)
+	killAt(t, stepReplicaCopying)
+	for start := 1; start <= maxUpgradeStarts; start++ {
+		died, guard, err := h.guardKilled("v2.0.0")
+		if !died {
+			t.Fatalf("start %d was not killed: %+v, %v", start, guard, err)
+		}
+		marker := pendingOf(t, h.layout)
+		if marker == nil || marker.Starts != start || !marker.ReplicaPending {
+			t.Fatalf("after the kill at start %d the marker on disk is %+v; want starts=%d and replica_pending", start, marker, start)
+		}
+	}
+	died, guard, err := h.guardKilled("v2.0.0")
+	if died || err != nil || !guard.RolledBack {
+		t.Fatalf("the start after the last = died %v, %+v, %v", died, guard, err)
+	}
+	if got := readFile(t, h.layout.Binary()); got != "old binary" {
+		t.Fatalf("binary = %q", got)
+	}
+	if got := readReplica(t, h.layout); !sameFiles(got, before) {
+		t.Fatal("the replica changed although it was never opened")
+	}
+	entries, _ := ReadHistory(h.layout.HistoryPath())
+	if len(entries) != 1 || !entries[0].ConfirmedRollback() || !strings.Contains(entries[0].Error, "never completed") {
+		t.Fatalf("history = %+v", entries)
+	}
+}
+
+// Killed after the rewritten archive is in place and before the marker says
+// so, the next start copies again from the rewritten archive: one replica.
+func TestConsoleUpgradeKilledAfterTheCopyCopiesOnce(t *testing.T) {
+	h, up, _ := stageReplica(t)
+	killAt(t, stepReplicaCopied)
+	if died, _, _ := h.guardKilled("v2.0.0"); !died {
+		t.Fatal("not killed")
+	}
+	if p := pendingOf(t, h.layout); !p.ReplicaPending || p.Starts != 1 {
+		t.Fatalf("marker = %+v", p)
+	}
+	restoreCrash = nil
+	if guard, err := h.guard("v2.0.0"); err != nil || guard.Pending == nil || guard.Pending.ReplicaPending {
+		t.Fatalf("next start = %+v, %v", guard, err)
+	}
+	seen := map[string]int{}
+	for _, name := range archiveOrder(t, up.Backup) {
+		if seen[name]++; seen[name] > 1 {
+			t.Fatalf("%s is in the archive twice", name)
+		}
+	}
+}
