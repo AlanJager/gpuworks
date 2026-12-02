@@ -53,19 +53,27 @@ func (s *State) ClearTable(ctx context.Context, owner, kind string) error {
 	return s.clearOp(ctx, owner, kind)
 }
 
-// clearOp removes owner's table of kind and its overrides in one commit.
-func (s *State) clearOp(ctx context.Context, owner, kind string) error {
-	k := ownerKind{owner, kind}
-	return s.enqueue(ctx, &op{
-		clear: &pstate.OwnerKind{Owner: owner, Kind: kind},
-		build: func(*pstate.Batch) error { return nil },
-		after: func(_ pstate.Result, err error) {
-			if err != nil {
-				return
-			}
-			delete(s.parts, k)
-			for id, o := range s.overrides {
-				if o.Owner == owner && o.Kind == kind {
+// clearOp removes owner's tables of kinds and their overrides in one
+// commit.
+func (s *State) clearOp(ctx context.Context, owner string, kinds ...string) error {
+	return s.enqueue(ctx, s.clearingOp(owner, kinds))
+}
+
+// clearingOp is the op that removes owner's tables of kinds and their
+// overrides.
+func (s *State) clearingOp(owner string, kinds []string) *op {
+	o := &op{build: func(*pstate.Batch) error { return nil }}
+	for _, kind := range kinds {
+		o.clear = append(o.clear, pstate.OwnerKind{Owner: owner, Kind: kind})
+	}
+	o.after = func(_ pstate.Result, err error) {
+		if err != nil {
+			return
+		}
+		for _, kind := range kinds {
+			delete(s.parts, ownerKind{owner, kind})
+			for id, ov := range s.overrides {
+				if ov.Owner == owner && ov.Kind == kind {
 					delete(s.overrides, id)
 				}
 			}
@@ -74,6 +82,7 @@ func (s *State) clearOp(ctx context.Context, owner, kind string) error {
 					delete(s.superseded, id)
 				}
 			}
-		},
-	})
+		}
+	}
+	return o
 }

@@ -57,6 +57,16 @@ func TestContractModuleAndPluginHoldsMerge(t *testing.T) {
 	waitFor(t, "every node held", func() bool {
 		return heldByPlugins(t, st, a.UUID) && heldByPlugins(t, st, b.UUID) && heldByPlugins(t, st, c.UUID)
 	})
+	// A node both hold shows the notice of the owner first by id.
+	for uuid, want := range map[string]string{a.UUID: "HOLDMOD_HELD", b.UUID: "ACME_MAINTENANCE", c.UUID: "ACME_MAINTENANCE"} {
+		n, err := st.NodeByUUID(uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := st.HoldOf(n).Code; got != want {
+			t.Fatalf("node %s held with %q, want %q", n.Name, got, want)
+		}
+	}
 
 	// The module withdraws: only the node it alone held is released.
 	if err := mod.host.WithdrawState(ctx, extapi.KindNodeHolds); err != nil {

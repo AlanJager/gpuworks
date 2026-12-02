@@ -67,6 +67,8 @@ type OwnedAttestation struct {
 
 // Attestations are the attestations pushed by installed packages of
 // publisher, for relaying to that publisher's packages; never interpreted.
+// A compiled module's are never relayed: it is the authority of its own
+// keys only, not of its publisher's namespace.
 func (s *State) Attestations(publisher string) []OwnedAttestation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -74,7 +76,7 @@ func (s *State) Attestations(publisher string) []OwnedAttestation {
 	for k, p := range s.parts {
 		pkg, ok := s.reg.pkgs[k.owner]
 		t, isAtt := p.table.(*extapi.AttestationsV1)
-		if !ok || !isAtt || pkg.Publisher != publisher || !pkg.Verified {
+		if !ok || !isAtt || pkg.Publisher != publisher || !pkg.Verified || s.reg.module(k.owner) {
 			continue
 		}
 		for _, a := range t.Attestations {

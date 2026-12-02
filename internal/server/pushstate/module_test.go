@@ -18,6 +18,9 @@ var holdMod = Module{Name: "holdmod", Tables: []string{extapi.KindNodeHolds, ext
 	Features: []extapi.FeatureDecl{{Key: "holdmod.reports", Presentation: extapi.PresentationPromote, Gate: extapi.GateSelf}},
 	Codes:    []string{"HOLDMOD_HELD"}}
 
+// holdsOnly declares node holds alone.
+var holdsOnly = Module{Name: "holdsonly", Tables: []string{extapi.KindNodeHolds}, Codes: []string{"HOLDMOD_HELD"}}
+
 func withModules(mods ...Module) func(*Config) {
 	return func(c *Config) { c.Modules = mods }
 }
@@ -26,7 +29,7 @@ func withModules(mods ...Module) func(*Config) {
 // as a plugin's push is: the kinds it declared, its own key and codes, and
 // nothing else.
 func TestAModulePushesOnlyWhatItDeclared(t *testing.T) {
-	h := newHarness(t, openStore(t, ""), newFakeClock("2026-12-01T00:00:00Z"), withModules(holdMod)).load().run()
+	h := newHarness(t, openStore(t, ""), newFakeClock("2026-12-01T00:00:00Z"), withModules(holdMod, holdsOnly)).load().run()
 	m := holdMod.Pusher()
 	h.push(m, extapi.KindNodeHolds, 1, `{"nodes":{"7":{"code":"HOLDMOD_HELD","params":{"ticket":"OPS-7"}}}}`)
 	if hold := h.s.Hold(7, 8); hold.Code != "HOLDMOD_HELD" || hold.Params["ticket"] != "OPS-7" {
@@ -56,6 +59,33 @@ func TestAModulePushesOnlyWhatItDeclared(t *testing.T) {
 		if w == nil || w.Code != c.code || w.Params[c.field] != c.want {
 			t.Fatalf("module push of %s = %+v, want %s with %s=%s", c.kind, w, c.code, c.field, c.want)
 		}
+	}
+
+	// Availability is checked row by row for a plugin, but a module that
+	// did not declare it may not push or withdraw it at all, even for a
+	// row with no key it does not own.
+	only := holdsOnly.Pusher()
+	if _, w := h.try(only, extapi.KindAvailability, 1, `{"rows":[]}`); w == nil || w.Code != messages.ErrorPluginStateNotPermitted || w.Params["needs"] != "push:availability" {
+		t.Fatalf("an undeclared availability push = %+v", w)
+	}
+	var pe *messages.ProductError
+	if err := h.s.Withdraw(context.Background(), only, extapi.KindAvailability); !errors.As(err, &pe) || pe.Code() != messages.ErrorPluginStateNotPermitted || pe.Params()["needs"] != "push:availability" {
+		t.Fatalf("an undeclared availability withdraw = %v", err)
+	}
+	h.push(only, extapi.KindNodeHolds, 1, `{"nodes":{"8":{"code":"HOLDMOD_HELD"}}}`)
+
+	// A module that declares attestations answers for its own keys only,
+	// and what it attests is not relayed to the project publisher's
+	// packages.
+	attest := Module{Name: "attest", Tables: []string{extapi.KindAttestations},
+		Features: []extapi.FeatureDecl{{Key: "attest.audit", Presentation: extapi.PresentationPromote, Gate: extapi.GateSelf}}}
+	ha := newHarness(t, openStore(t, "file:"+t.Name()+"_attest?mode=memory&cache=shared"), newFakeClock("2026-12-01T00:00:00Z"), withModules(attest)).load().run()
+	ha.push(attest.Pusher(), extapi.KindAttestations, 1, `{"attestations":[{"name":"own","feature":"attest.audit","format":"attest.v1","blob":"eA=="}]}`)
+	if _, w := ha.try(attest.Pusher(), extapi.KindAttestations, 2, `{"attestations":[{"name":"other","feature":"audit","format":"attest.v1","blob":"eA=="}]}`); w == nil || w.Code != messages.ErrorPluginStateNotOwner {
+		t.Fatalf("a module attesting the namespace's key = %+v", w)
+	}
+	if got := ha.s.Attestations(extapi.ProjectPublisher); len(got) != 0 {
+		t.Fatalf("a module's attestations were relayed: %+v", got)
 	}
 }
 
@@ -204,10 +234,135 @@ func TestAModuleDeclarationAndIdentity(t *testing.T) {
 		"key twice":      {Features: append(key("holdmod.reports", extapi.GateSelf, extapi.PresentationPromote), key("holdmod.reports", extapi.GateNone, extapi.PresentationPromote)...)},
 		"code twice":     {Codes: []string{"HOLDMOD_HELD", "HOLDMOD_HELD"}},
 		"empty code":     {Codes: []string{""}},
+		"not a code":     {Codes: []string{"holdmod-held"}},
+		"one word":       {Codes: []string{"HELD"}},
 	} {
 		m.Name = "holdmod"
 		if err := m.Check(); err == nil {
 			t.Errorf("%s: the declaration was accepted", name)
 		}
+	}
+}
+
+// A package that held a module's id before the module took it
+// (PLUGIN_ID_TAKEN) left tables under that name. The module adopts only
+// the kinds it declares; the others are left out at boot, still stored, and
+// deleted when the package is uninstalled, with its down record.
+func TestAModuleLeavesOutWhatThePackageBeforeItPushed(t *testing.T) {
+	dsn := durableDSN(t)
+	clk := newFakeClock("2026-12-01T00:00:00Z")
+	squatter := Package{ID: "holdmod", Publisher: "acme", Grants: acmeGrants, Verified: true}
+	{
+		h := newHarness(t, openStore(t, dsn), clk, func(c *Config) { c.Packages = append([]Package{squatter}, allPackages...) }).load().run()
+		p := pusherOf(squatter, "push:node_holds", "push:banners")
+		h.push(p, extapi.KindNodeHolds, 1, `{"nodes":{"7":{"code":"ACME_MAINTENANCE"}}}`)
+		h.push(p, extapi.KindBanners, 1, `{"banners":[{"id":"left","audience":"all","steps":[{"severity":"warning","notice":{"code":"ACME_GRACE"}}]}]}`)
+		h.s.OwnerDown("holdmod")
+		h.stop()
+	}
+	owners := func(h *harness) []string {
+		snap, err := h.st.LoadPushedState(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, o := range snap.Owners {
+			if o.Owner == "holdmod" {
+				out = append(out, o.Kind)
+			}
+		}
+		for _, d := range snap.Down {
+			if d.Owner == "holdmod" {
+				out = append(out, "down")
+			}
+		}
+		return out
+	}
+
+	h := newHarness(t, openStore(t, dsn), clk, withModules(holdMod), func(c *Config) {
+		c.Packages = append([]Package{squatter}, allPackages...)
+	}).load().run()
+	for _, b := range h.s.Banners(true) {
+		if strings.HasPrefix(b.ID, "holdmod.") {
+			t.Fatalf("the package's banner is shown as the module's: %+v", b)
+		}
+	}
+	if hold := h.s.Hold(7, 8); hold.Code != "ACME_MAINTENANCE" {
+		t.Fatalf("a kind the module declares is its own, held as pushed: %+v", hold)
+	}
+	if r := h.s.OwnerReport("holdmod"); len(r.Tables) != 1 || r.Tables[0].Kind != extapi.KindNodeHolds || !r.DownSince.IsZero() {
+		t.Fatalf("module report = %+v", r)
+	}
+	if got := strings.Join(owners(h), ","); got != "banners,node_holds,down" {
+		t.Fatalf("stored before the uninstall: %s", got)
+	}
+	// The module's own push replaces what it adopted.
+	h.push(holdMod.Pusher(), extapi.KindNodeHolds, 2, `{"nodes":{"9":{"code":"HOLDMOD_HELD"}}}`)
+	if h.s.Hold(7, 8).Code != "" || h.s.Hold(9, 8).Code != "HOLDMOD_HELD" {
+		t.Fatal("the module's push did not replace the adopted holds")
+	}
+
+	if err := h.s.Uninstall(context.Background(), "holdmod"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(owners(h), ","); got != "node_holds" {
+		t.Fatalf("stored after the uninstall: %s", got)
+	}
+	if h.s.Hold(9, 8).Code != "HOLDMOD_HELD" {
+		t.Fatal("uninstalling the package released the module's hold")
+	}
+}
+
+// A withdraw takes a push of the kind still waiting for its commit with
+// it: a waiter still waiting is answered superseded, and one whose wait
+// ended (its context) does not commit after the withdraw.
+func TestAWithdrawCancelsAPendingPush(t *testing.T) {
+	h := newHarness(t, openStore(t, ""), newFakeClock("2026-12-01T00:00:00Z"), withModules(holdMod)).load()
+	m := holdMod.Pusher()
+	pending := func() bool {
+		h.s.mu.Lock()
+		defer h.s.mu.Unlock()
+		return h.s.pending[ownerKind{"holdmod", extapi.KindNodeHolds}] != nil
+	}
+	withdrawn := make(chan error, 1)
+
+	// A waiter still waiting: the tick does not run until the withdraw has
+	// taken the push.
+	acks := make(chan *extapi.StateAck, 1)
+	go func() {
+		ack, w := h.try(m, extapi.KindNodeHolds, 1, `{"nodes":{"7":{"code":"HOLDMOD_HELD"}}}`)
+		if w != nil {
+			t.Errorf("push = %+v", w)
+		}
+		acks <- ack
+	}()
+	h.waitFor("the push to queue", pending)
+	go func() { withdrawn <- h.s.Withdraw(context.Background(), m, extapi.KindNodeHolds) }()
+	ack := <-acks
+	if ack == nil || ack.Generation != 1 || ack.SupersededBy != 2 || ack.AppliedAt != nil || ack.Validate() != nil {
+		t.Fatalf("the withdrawn push's ack = %+v", ack)
+	}
+
+	// A push whose caller stopped waiting is withdrawn too.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, w := h.s.Push(ctx, m, &extapi.StatePush{Kind: extapi.KindNodeHolds, Schema: 1, Generation: 2,
+		Body: []byte(`{"nodes":{"8":{"code":"HOLDMOD_HELD"}}}`)}); w == nil || w.Reason != extapi.ReasonCancelled {
+		t.Fatalf("the abandoned push = %+v", w)
+	}
+	if !pending() {
+		t.Fatal("the abandoned push is not pending")
+	}
+	go func() { withdrawn <- h.s.Withdraw(context.Background(), m, extapi.KindNodeHolds) }()
+	h.waitFor("the withdraw to take the push", func() bool { return !pending() })
+
+	h.run()
+	for range 2 {
+		if err := <-withdrawn; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h.s.Hold(7, 8).Code != "" || h.s.Hold(8, 8).Code != "" || len(h.s.Held("holdmod")) != 0 {
+		t.Fatal("a withdrawn push committed")
 	}
 }

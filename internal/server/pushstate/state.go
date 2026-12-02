@@ -183,7 +183,7 @@ func New(cfg Config) *State {
 	}
 	s := &State{
 		cfg: cfg, log: cfg.Log, wake: make(chan struct{}, 1),
-		reg: newRegistry(modulePackages(cfg.Modules), cfg.Packages), parts: map[ownerKind]*part{}, pending: map[ownerKind]*pendingPush{}, inflight: map[ownerKind]uint64{},
+		reg: newRegistry(modulesByName(cfg.Modules), cfg.Packages), parts: map[ownerKind]*part{}, pending: map[ownerKind]*pendingPush{}, inflight: map[ownerKind]uint64{},
 		spawn: map[string]uint64{}, ready: map[string]uint64{}, down: map[string]int64{}, downDirty: map[string]bool{},
 		overrides: map[int64]*Override{}, superseded: map[int64]supersededOverride{}, heldByCap: map[uint]bool{},
 	}
@@ -236,6 +236,13 @@ func (s *State) Load(ctx context.Context) error {
 	s.hwmSaved = hwm
 	for _, o := range snap.Owners {
 		k := ownerKind{o.Owner, o.Kind}
+		if s.reg.foreign(o.Owner, o.Kind) {
+			// Not the module's: left out, and kept stored, so a build
+			// without the module enforces it again; uninstalling the
+			// package the id was taken from deletes it.
+			s.log.Warn("pushed state under a compiled module's name, of a kind it does not declare, is left out", "owner", o.Owner, "kind", o.Kind)
+			continue
+		}
 		t := tables[k]
 		if err := t.Validate(); err != nil {
 			if restricts(o.Kind) {

@@ -69,11 +69,12 @@ func (s *State) Ready(owner string, generation uint64) bool {
 	return true
 }
 
-// isModule reports whether owner is a compiled module.
-func (s *State) isModule(owner string) bool {
+// moduleNamed is the compiled module named owner, if one is.
+func (s *State) moduleNamed(owner string) (Module, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.reg.module(owner)
+	m, ok := s.reg.modules[owner]
+	return m, ok
 }
 
 // changed recombines after an in-memory change made under the lock,
@@ -90,12 +91,21 @@ func (s *State) changed() {
 // record, in one commit, and releases its holds in one pass of the
 // scheduling holds. Running work is never touched: a released node only
 // becomes schedulable again. The caller has already dropped the package
-// from SetPackages, so it can push nothing more.
+// from SetPackages, so it can push nothing more. For an owner that is a
+// compiled module (a package whose id the module took is uninstalled) it
+// removes only the tables of kinds the module does not declare.
 func (s *State) Uninstall(ctx context.Context, owner string) error {
-	if s.isModule(owner) {
-		// A package that a module's id was taken from (PLUGIN_ID_TAKEN)
-		// is uninstalled; what the module pushed stays.
-		return nil
+	if m, ok := s.moduleNamed(owner); ok {
+		// The package a module's id was taken from (PLUGIN_ID_TAKEN) is
+		// uninstalled: what it left of the kinds the module does not
+		// declare goes, and its down record, which Load never counted;
+		// what the module pushed stays.
+		o := s.clearingOp(owner, foreignKinds(m))
+		o.build = func(b *pstate.Batch) error {
+			b.Up = append(b.Up, owner)
+			return nil
+		}
+		return s.enqueue(ctx, o)
 	}
 	return s.enqueue(ctx, &op{
 		build: func(b *pstate.Batch) error {

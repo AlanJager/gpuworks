@@ -16,8 +16,9 @@ import (
 
 // PushedStateDecl is what a module pushes as tables (Host.DeclarePushedState):
 // the kinds, the feature keys its availability rows answer for, and the
-// codes its notices use. It is all a module may push: see pushstate.Module
-// for the rule.
+// codes its notices use. It is all a module may push: a kind not in Tables
+// is refused by PushState and WithdrawState (PLUGIN_STATE_NOT_PERMITTED),
+// whatever its access for a plugin; see pushstate.Module for the rule.
 type PushedStateDecl struct {
 	// Tables are the table kinds it pushes (extapi.KindNodeHolds, ...).
 	Tables []string
@@ -25,8 +26,8 @@ type PushedStateDecl struct {
 	// rows: gate self (it answers) or none (always full). They are not
 	// declared again with DeclareFeatures.
 	Features []extapi.FeatureDecl
-	// Codes are the product codes its notices use, beside the core's
-	// feature codes; each has console text like any other code.
+	// Codes are the product codes (UPPER_SNAKE) its notices use, beside
+	// the core's feature codes; each has console text like any other code.
 	Codes []string
 }
 

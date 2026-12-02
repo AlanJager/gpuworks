@@ -62,6 +62,9 @@ type Pusher struct {
 	// Generation is the spawn generation of the process: a push from a
 	// process the supervisor has since replaced is refused as stale.
 	Generation uint64
+	// Module is set for a compiled module (Module.Pusher): it may push only
+	// the kinds its Permissions name, whatever a kind's access.
+	Module bool
 }
 
 // coreNoticeCodes are core codes a pushed notice may use without listing
@@ -92,8 +95,9 @@ type decl struct {
 type registry struct {
 	pkgs  map[string]Package
 	decls map[featuregate.Key]decl
-	// modules are the compiled modules among pkgs, which are never down.
-	modules []Package
+	// modules are the compiled modules among pkgs, by name: they are never
+	// down, and own only the kinds they declared.
+	modules map[string]Module
 }
 
 // newRegistry indexes the compiled modules mods, then the packages pkgs. A
@@ -102,9 +106,13 @@ type registry struct {
 // the verifier refuses such packages, and this keeps a bad one from
 // answering for another's key. A package with a module's id (one a module
 // added in a later build took) is left out too.
-func newRegistry(mods, pkgs []Package) *registry {
+func newRegistry(mods map[string]Module, pkgs []Package) *registry {
 	r := &registry{pkgs: make(map[string]Package, len(mods)+len(pkgs)), decls: map[featuregate.Key]decl{}, modules: mods}
-	r.add(mods)
+	mpkgs := make([]Package, 0, len(mods))
+	for _, m := range mods {
+		mpkgs = append(mpkgs, m.Package())
+	}
+	r.add(mpkgs)
 	r.add(pkgs)
 	return r
 }
@@ -133,7 +141,17 @@ func (r *registry) add(pkgs []Package) {
 
 // module reports whether id is a compiled module.
 func (r *registry) module(id string) bool {
-	return slices.ContainsFunc(r.modules, func(m Package) bool { return m.ID == id })
+	_, ok := r.modules[id]
+	return ok
+}
+
+// foreign reports whether owner is a compiled module that did not declare
+// kind: what is held under its name of that kind was pushed by a package
+// that held the id before the module took it (PLUGIN_ID_TAKEN), and is not
+// the module's.
+func (r *registry) foreign(owner, kind string) bool {
+	m, ok := r.modules[owner]
+	return ok && !slices.Contains(m.Tables, kind)
 }
 
 // namespaceOf is the feature namespace a key declared by publisher lies in:

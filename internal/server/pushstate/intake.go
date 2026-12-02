@@ -123,6 +123,9 @@ func permitted(p *Pusher, kind string) *extapi.WireError {
 		return nil
 	}
 	ok, needs := k.access.allows(p, kind)
+	if ok && p.Module {
+		ok, needs = p.hasPermission("push:"+kind), "push:"+kind
+	}
 	if ok {
 		return nil
 	}

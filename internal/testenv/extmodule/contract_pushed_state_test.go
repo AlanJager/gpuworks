@@ -139,6 +139,17 @@ func (sv *pushServer) access(t *testing.T, key string) string {
 	return ""
 }
 
+// hold is what the scheduling holders answer for node uuid, as the node's
+// page shows it.
+func (sv *pushServer) hold(t *testing.T, uuid string) store.NodeHold {
+	t.Helper()
+	n, err := sv.a.Store().NodeByUUID(uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sv.a.Store().HoldOf(n)
+}
+
 func (sv *pushServer) held(t *testing.T, uuid string) bool {
 	t.Helper()
 	n, err := sv.a.Store().NodeByUUID(uuid)
@@ -267,6 +278,11 @@ func TestAModulePushesTablesLikeAPlugin(t *testing.T) {
 	reportOn(t, st, b.UUID, 2)
 	if !sv.held(t, a.UUID) || sv.held(t, b.UUID) {
 		t.Fatal("after the restart, a must stay held and b not")
+	}
+	// The status report reached the module's hold through the scheduling
+	// holder hook, with its code and parameters.
+	if h := sv.hold(t, a.UUID); h.Code != "PUSHER_HELD" || h.Params["ticket"] != "OPS-7" {
+		t.Fatalf("node a's hold after the restart = %+v", h)
 	}
 	if got := sv.access(t, "pusher.reports"); got != "read_only" {
 		t.Fatalf("after the restart pusher.reports = %q", got)
