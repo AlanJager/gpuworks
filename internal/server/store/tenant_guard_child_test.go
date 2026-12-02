@@ -305,35 +305,76 @@ func TestTenantGuardChecksATwoParentChildByEachKey(t *testing.T) {
 }
 
 // Raw SQL on a child is accepted only from a handle method that bound the
-// parent ids it filters by, with them among its arguments; the check reads
-// the bound parents.
-func TestTenantGuardChecksRawChildSQLByItsBoundParents(t *testing.T) {
+// exact condition it filters the child by and the parent ids that condition
+// may take: the condition must stand ANDed at the top of the WHERE of every
+// read of the child, with arguments among the bound ids, and the check
+// reads the bound parents. Each refused form below reads or changes rows of
+// another tenant with the bound ids alone among its arguments, or names the
+// child where no binding can scope it.
+func TestTenantGuardChecksRawChildSQLByItsBoundCondition(t *testing.T) {
 	st, first, _ := openChildFixture(t)
 	h := probeTenantGuard(first.db())
 	const q = "SELECT * FROM fixture_events WHERE deployment_id = ? ORDER BY id DESC"
+	one := markParentIDs(h, "fixture_events", "deployment_id = ?", 1)
 	var evs []fixtureEvent
 
-	passed(t, "raw SQL bound to the handle's deployment", markParentIDs(h, "fixture_events", "deployment_id", 1).Raw(q, 1).Scan(&evs).Error)
+	passed(t, "raw SQL with its bound condition", one.Raw(q, 1).Scan(&evs).Error)
 	if len(evs) != 1 || evs[0].DeploymentID != 1 {
 		t.Fatalf("raw read = %v, want the event of deployment 1", evs)
 	}
-	passed(t, "raw SQL bound to a deleted deployment", markParentIDs(h, "fixture_events", "deployment_id", 3).Raw(q, 3).Scan(&evs).Error)
-	passed(t, "raw SQL bound to a list", markParentIDs(h, "fixture_events", "deployment_id", 1, 3).
+	passed(t, "raw SQL bound to a deleted deployment", markParentIDs(h, "fixture_events", "deployment_id = ?", 3).Raw(q, 3).Scan(&evs).Error)
+	passed(t, "raw SQL with a bound IN list", markParentIDs(h, "fixture_events", "deployment_id IN ?", 1, 3).
 		Raw("SELECT * FROM fixture_events WHERE deployment_id IN ?", []uint{1, 3}).Scan(&evs).Error)
+	passed(t, "raw SQL with part of a bound IN list", markParentIDs(h, "fixture_events", "deployment_id IN ?", 1, 3).
+		Raw("SELECT * FROM fixture_events WHERE deployment_id IN ?", []uint{3}).Scan(&evs).Error)
+	passed(t, "raw SQL that ANDs more conditions, a literal with OR and parentheses included", one.
+		Raw("SELECT * FROM fixture_events WHERE kind <> 'x OR (1 = 1)' AND deployment_id = ? AND (id > ? OR id < ?)", 1, 0, 0).Scan(&evs).Error)
+	passed(t, "raw SQL with its own qualified columns and an alias-free nested window", one.Raw(`SELECT id, deployment_id FROM (
+		SELECT fixture_events.id, fixture_events.deployment_id, LEAD(kind) OVER (ORDER BY id) AS next_kind
+		FROM fixture_events WHERE deployment_id = ?
+	) WHERE (next_kind IS NULL OR next_kind <> 'z') AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?`, 1, 0, 0, 10).Scan(&evs).Error)
+	passed(t, "a raw update with its bound condition", one.Exec("UPDATE fixture_events SET kind = ? WHERE deployment_id = ?", "r", 1).Error)
+	passed(t, "a raw delete with its bound condition", markParentIDs(h, "fixture_events", "deployment_id = ?", 3).Exec("DELETE FROM fixture_events WHERE deployment_id = ?", 3).Error)
 
-	refused(t, "raw SQL without a binding", h.Raw(q, 1).Scan(&evs).Error)
-	refused(t, "raw SQL bound to another tenant's deployment", markParentIDs(h, "fixture_events", "deployment_id", 2).Raw(q, 2).Scan(&evs).Error)
-	refused(t, "raw SQL whose argument is not the bound id", markParentIDs(h, "fixture_events", "deployment_id", 1).Raw(q, 2).Scan(&evs).Error)
-	refused(t, "raw SQL that does not filter by the bound key", markParentIDs(h, "fixture_events", "deployment_id", 1).
-		Raw("SELECT * FROM fixture_events WHERE id > ?", 1).Scan(&evs).Error)
-	refused(t, "raw SQL bound to another child", markParentIDs(h, "fixture_grants", "deployment_id", 1).Raw(q, 1).Scan(&evs).Error)
-	refused(t, "raw SQL bound to no ids", markParentIDs(h, "fixture_events", "deployment_id").Raw(q, 1).Scan(&evs).Error)
-	refused(t, "raw SQL on a child outside a handle", markParentIDs(probeTenantGuard(st.db), "fixture_events", "deployment_id", 1).Raw(q, 1).Scan(&evs).Error)
-	refused(t, "raw SQL on a child and users", markParentIDs(h, "fixture_events", "deployment_id", 1).
-		Raw("SELECT fixture_events.* FROM fixture_events, users WHERE deployment_id = ?", 1).Scan(&evs).Error)
-	refused(t, "raw SQL on two children with one bound", markParentIDs(h, "fixture_events", "deployment_id", 1).
-		Raw("SELECT fixture_events.* FROM fixture_events JOIN fixture_grants USING (deployment_id) WHERE deployment_id = ?", 1).Scan(&evs).Error)
+	// The bound ids among the arguments are not enough: the condition must
+	// be the one bound, ANDed at the top.
+	refused(t, "an OR of the bound condition and another id", one.Raw("SELECT * FROM fixture_events WHERE deployment_id = ? OR deployment_id = ?", 1, 2).Scan(&evs).Error)
+	refused(t, "an OR that undoes the bound condition", one.Raw("SELECT * FROM fixture_events WHERE deployment_id = ? OR 1 = 1", 1).Scan(&evs).Error)
+	refused(t, "an OR after the bound condition and another", one.Raw("SELECT * FROM fixture_events WHERE deployment_id = ? AND kind = 'a' OR 1 = 1", 1).Scan(&evs).Error)
+	refused(t, "a negated key", one.Raw("SELECT * FROM fixture_events WHERE deployment_id <> ?", 1).Scan(&evs).Error)
+	refused(t, "a NOT before the bound condition", one.Raw("SELECT * FROM fixture_events WHERE NOT deployment_id = ?", 1).Scan(&evs).Error)
+	refused(t, "the bound condition inside parentheses with an OR", one.Raw("SELECT * FROM fixture_events WHERE (deployment_id = ? OR kind = 'a')", 1).Scan(&evs).Error)
+	refused(t, "another comparison on the key", one.Raw("SELECT * FROM fixture_events WHERE deployment_id > ?", 1).Scan(&evs).Error)
+	refused(t, "no WHERE", one.Raw("SELECT * FROM fixture_events ORDER BY id", 1).Scan(&evs).Error)
+	refused(t, "the condition only in another query level", one.Raw("SELECT * FROM fixture_events WHERE id IN (SELECT id FROM nodes WHERE deployment_id = ?)", 1).Scan(&evs).Error)
+	refused(t, "a second read of the child without the condition", one.
+		Raw("SELECT * FROM fixture_events WHERE deployment_id = ? UNION SELECT * FROM fixture_events WHERE id > ?", 1, 0).Scan(&evs).Error)
+	refused(t, "an argument the handle did not bind", one.Raw(q, 2).Scan(&evs).Error)
+	refused(t, "an IN list with an id the handle did not bind", markParentIDs(h, "fixture_events", "deployment_id IN ?", 1, 3).
+		Raw("SELECT * FROM fixture_events WHERE deployment_id IN ?", []uint{1, 2}).Scan(&evs).Error)
+	refused(t, "a text argument at the bound condition", one.Raw(q, "1").Scan(&evs).Error)
+	refused(t, "a binding of another tenant's deployment", markParentIDs(h, "fixture_events", "deployment_id = ?", 2).Raw(q, 2).Scan(&evs).Error)
+	refused(t, "a binding of no ids", markParentIDs(h, "fixture_events", "deployment_id = ?").Raw(q, 1).Scan(&evs).Error)
+	refused(t, "a binding on a column that is not a key", markParentIDs(h, "fixture_events", "kind = ?", 1).Raw("SELECT * FROM fixture_events WHERE kind = ?", 1).Scan(&evs).Error)
+	refused(t, "a binding that is not = or IN", markParentIDs(h, "fixture_events", "deployment_id <> ?", 1).Raw("SELECT * FROM fixture_events WHERE deployment_id <> ?", 1).Scan(&evs).Error)
+	refused(t, "a binding for another child", markParentIDs(h, "fixture_grants", "deployment_id = ?", 1).Raw(q, 1).Scan(&evs).Error)
+	refused(t, "no binding", h.Raw(q, 1).Scan(&evs).Error)
 	refused(t, "a raw delete without a binding", h.Exec("DELETE FROM fixture_events WHERE deployment_id = ?", 1).Error)
+
+	// Places a binding cannot scope.
+	refused(t, "the child after a comma", one.Raw("SELECT fixture_events.* FROM nodes, fixture_events WHERE deployment_id = ?", 1).Scan(&evs).Error)
+	refused(t, "the child named by its schema", one.Raw("SELECT * FROM main.fixture_events WHERE deployment_id = ?", 1).Scan(&evs).Error)
+	refused(t, "a comment that hides an OR from the scan", one.Raw("SELECT * FROM fixture_events WHERE deployment_id = ? AND id > 0 -- '\nOR 1 = 1", 1).Scan(&evs).Error)
+	refused(t, "a raw insert", one.Exec("INSERT INTO fixture_events (deployment_id, kind) VALUES (?, 'i')", 1).Error)
+	refused(t, "raw SQL outside a handle", markParentIDs(probeTenantGuard(st.db), "fixture_events", "deployment_id = ?", 1).Raw(q, 1).Scan(&evs).Error)
+	refused(t, "raw SQL on a child and users", one.Raw("SELECT fixture_events.* FROM fixture_events, users WHERE deployment_id = ?", 1).Scan(&evs).Error)
+	refused(t, "raw SQL on two children with one bound", one.
+		Raw("SELECT fixture_events.* FROM fixture_events JOIN fixture_grants USING (deployment_id) WHERE deployment_id = ?", 1).Scan(&evs).Error)
+
+	var kinds []string
+	if err := st.DB().Model(&fixtureEvent{}).Order("deployment_id").Pluck("kind", &kinds).Error; err != nil || strings.Join(kinds, ",") != "r,a,a" {
+		t.Fatalf("events after the raw writes = %v (%v), want r,a,a: deployment 1's renamed, 3's deleted, the second tenant's untouched", kinds, err)
+	}
 }
 
 // The mapping is checked when the check starts: a child is not tenant-owned

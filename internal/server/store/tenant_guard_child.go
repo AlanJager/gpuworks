@@ -34,8 +34,8 @@ import (
 // An insert from a tenant handle names, on every row, every key's parent,
 // and each is the handle's tenant's; an update that sets a key checks the
 // new parent the same way. Raw SQL on a child is accepted only from a
-// handle method that bound the parent ids it filters by (markParentIDs),
-// with those ids among its arguments; the check reads the bound parents.
+// handle method that bound the exact condition it filters the child by and
+// the parent ids it may take (markParentIDs, tenant_guard_raw.go).
 // The cross-tenant handle reads, updates and deletes child rows as it does
 // tenant-owned ones, and never inserts.
 
@@ -499,57 +499,6 @@ func checkChildCreate(tx *gorm.DB, child tenantChildTable, want TenantID) {
 	for _, key := range child.keys {
 		if r := verifyParents(tx, child, key, ids[key.column], want); r != "" {
 			refuseStatement(tx, "an insert: "+r)
-			return
-		}
-	}
-}
-
-// checkChildRaw accepts raw SQL on child tables only from a tenant handle
-// method that bound the parent ids it filters by: for every child it names,
-// a binding whose key column the SQL names and whose ids are among its
-// arguments, each read and found of the handle's tenant.
-func checkChildRaw(tx *gorm.DB, sql string, children []tenantChildTable) {
-	want, ok := handleTenant(tx)
-	if !ok {
-		refuseStatement(tx, "raw SQL on a tenant child table outside a tenant handle: "+sql)
-		return
-	}
-	var bound []parentBinding
-	if v, ok := tx.Get(tenantGuardParents); ok {
-		bound, _ = v.([]parentBinding)
-	}
-	var args []uint64
-	for _, v := range tx.Statement.Vars {
-		if ids, ok := idValues(v); ok {
-			args = append(args, ids...)
-		}
-	}
-	for _, child := range children {
-		bindings := 0
-		for _, b := range bound {
-			if b.table != child.table {
-				continue
-			}
-			key, ok := child.key(b.column)
-			if !ok || !regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(b.column)+`\b`).MatchString(sql) || len(b.ids) == 0 {
-				refuseStatement(tx, fmt.Sprintf("raw SQL on %s bound to %s, which it does not filter by: %s", child.table, b.column, sql))
-				return
-			}
-			ids := make([]uint64, len(b.ids))
-			for i, id := range b.ids {
-				if ids[i] = uint64(id); !slices.Contains(args, ids[i]) {
-					refuseStatement(tx, fmt.Sprintf("raw SQL on %s bound to %s = %d without that id among its arguments: %s", child.table, b.column, id, sql))
-					return
-				}
-			}
-			if r := verifyParents(tx, child, key, ids, want); r != "" {
-				refuseStatement(tx, "raw SQL: "+r)
-				return
-			}
-			bindings++
-		}
-		if bindings == 0 {
-			refuseStatement(tx, "raw SQL on "+child.table+" without the parent ids it filters by (markParentIDs): "+sql)
 			return
 		}
 	}

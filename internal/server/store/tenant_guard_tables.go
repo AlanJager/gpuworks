@@ -27,6 +27,13 @@ type guardTables struct {
 	// one guarded table (`users.id`), which names a column, not a read.
 	childName map[string]*regexp.Regexp
 	qualified map[string]*regexp.Regexp
+	// For raw SQL on a child (tenant_guard_raw.go), over lowercased SQL:
+	// childRef a reference to it as a table after FROM, JOIN or UPDATE (the
+	// name is group 1), childBare every word that is its name, childInsert
+	// an insert into it.
+	childRef    map[string]*regexp.Regexp
+	childBare   map[string]*regexp.Regexp
+	childInsert map[string]*regexp.Regexp
 }
 
 var guardTablesNow atomic.Pointer[guardTables]
@@ -87,7 +94,8 @@ func tableNamePattern(names []string) *regexp.Regexp {
 // its tenant from a row that stores one.
 func newGuardTables(owned []string, children []tenantChildTable) (*guardTables, error) {
 	g := &guardTables{owned: map[string]bool{}, children: map[string]tenantChildTable{},
-		childName: map[string]*regexp.Regexp{}, qualified: map[string]*regexp.Regexp{}}
+		childName: map[string]*regexp.Regexp{}, qualified: map[string]*regexp.Regexp{},
+		childRef: map[string]*regexp.Regexp{}, childBare: map[string]*regexp.Regexp{}, childInsert: map[string]*regexp.Regexp{}}
 	for _, t := range owned {
 		g.owned[t] = true
 	}
@@ -123,6 +131,10 @@ func newGuardTables(owned []string, children []tenantChildTable) (*guardTables, 
 		}
 		g.children[c.table] = c
 		g.childName[c.table] = tableNamePattern([]string{c.table})
+		name := regexp.QuoteMeta(strings.ToLower(c.table))
+		g.childRef[c.table] = regexp.MustCompile(`\b(?:from|join|update)\s+[` + "`" + `"]?(` + name + `)[` + "`" + `"]?(?:[^a-z0-9_.` + "`" + `"]|$)`)
+		g.childBare[c.table] = regexp.MustCompile(`\b` + name + `\b`)
+		g.childInsert[c.table] = regexp.MustCompile(`\b(?:insert|replace)\b[^;]*\binto\s+[` + "`" + `"]?` + name + `\b`)
 		all = append(all, c.table)
 	}
 	g.ownedName = tableNamePattern(owned)
