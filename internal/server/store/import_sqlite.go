@@ -118,8 +118,13 @@ func createSQLiteImportBackup(ctx context.Context, source *sql.DB, path string) 
 	return nil
 }
 
+// importSQLiteSnapshot copies a whole database into an empty one: it creates
+// every table, tenant-owned ones included, and copies their rows whole, so
+// it runs outside the dynamic tenant check of ADR 0094 decision 5, as the
+// migrations do. An account table is copied only with its tenant_id
+// (writesTenant).
 func importSQLiteSnapshot(ctx context.Context, target *gorm.DB, source *sql.DB, schema sqliteImportSchema) error {
-	return target.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return uncheckedDB(target).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var count int64
 		if err := tx.Raw("SELECT count(*) FROM sqlite_schema").Scan(&count).Error; err != nil {
 			return fmt.Errorf("inspect import target: %w", err)

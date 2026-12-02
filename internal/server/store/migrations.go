@@ -1650,10 +1650,14 @@ func (s *Store) migrate() error {
 	return migrateDB(s.db, migrations)
 }
 
+// Migrations run before either check of ADR 0094 decision 5 applies: they
+// change the schema the checks rely on, and they move every row at once.
+
 // migrateDB applies an explicit migration list. Keeping the list as an
 // argument makes the marker-skip/idempotence contract testable without
 // executing every historical production migration.
 func migrateDB(db *gorm.DB, migrationList []migration) error {
+	db = uncheckedDB(db)
 	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
 		return err
 	}

@@ -25,6 +25,8 @@ make test-integration
 make test-coverage-report
 ```
 
+构建标签 `tenantguard`（Makefile 的 `TEST_TAGS`）把 store 的动态租户检查编进测试（ADR 0094 决策 5）：一条语句读写租户数据表却离开了它的租户时，测试进程打印语句与调用栈后退出。带它的是 `make test`（单元测试）、`make test-integration`、dqlite 引擎测试、`make test-coverage-report`、`make lint`，以及两条 CI 的核心 Go 单元测试；直接跑 `go test` 时同样加 `-tags tenantguard`。不带它的是以独立进程起 server 的用例（L2、L3 与 fleet 性能用例里的 server 按生产方式构建，不含检查）、`make vet`（它检查不带标签的构建），以及提交前手动跑的 `go test -race`（加 `-tags tenantguard` 才带上检查）。`TEST_TAGS=` 设为空就关掉检查，只用于排查检查本身。
+
 提交前还要对相关包运行 `go test -race`、对带显式 build tag 的测试集做 compile-only（只编译、不执行）、运行
 `make vet` 和 `git diff --check`。缺少外部能力时普通测试才可 `t.Skip`；
 `GPUWORKS_TEST_STRICT=1` 下关键依赖缺失应失败。

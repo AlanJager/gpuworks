@@ -210,8 +210,14 @@ i18n-review:
 ## known-issues T54.)
 UNIT_TIMEOUT ?= 30m
 
+## TEST_TAGS: the build tags every Go test lane compiles in. tenantguard adds
+## the store's dynamic tenant check (ADR 0094 decision 5): a statement on a
+## tenant-owned table that leaves its tenant ends the test process. Production
+## builds never set it.
+TEST_TAGS ?= tenantguard
+
 .PHONY: test-unit
-## test-unit: build the embedded UI first, then run the untagged Go suite.
+## test-unit: build the embedded UI first, then run the Go suite with TEST_TAGS.
 ## `go test ./...` cannot compile webui without the generated embed tree.
 test-unit: check-change-record
 	$(MAKE) test-unit-checked
@@ -220,7 +226,7 @@ test-unit: check-change-record
 # the change-record gate succeeds.
 .PHONY: test-unit-checked
 test-unit-checked: ui test-seed-catalog-build check-time-policy check-architecture check-api-conventions check-ci-yaml check-artifacts githooks check-doc-links check-translations test-host-env-adapters test-e2e-coverage-check test-inference-template-assets test-strata-queue-assets test-sglang-video-cancel-assets test-runner-image-scripts
-	CGO_ENABLED=0 $(GO) test -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) ./...
+	CGO_ENABLED=0 $(GO) test -tags='$(TEST_TAGS)' -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) ./...
 	cd build/runtime-assets/hygon-vdev-helper && CGO_ENABLED=0 $(GO) test $(GO_TEST_FLAGS) ./...
 	$(MAKE) test-extapi
 	$(MAKE) test-pluginsdk
@@ -302,7 +308,7 @@ DQLITE_ENGINE_PKGS ?= ./internal/server/... ./internal/testenv/...
 .PHONY: test-dqlite-engine
 test-dqlite-engine:
 	@if [ -n "$$GPUWORKS_DQLITE_BIN" ] && [ -f "$$GPUWORKS_DQLITE_BIN" ] && [ -x "$$GPUWORKS_DQLITE_BIN" ]; then \
-		CGO_ENABLED=0 $(GO) test -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) -count=1 -tags='dqlite,nosqlite3' $(DQLITE_ENGINE_PKGS); \
+		CGO_ENABLED=0 $(GO) test -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) -count=1 -tags='dqlite,nosqlite3,$(TEST_TAGS)' $(DQLITE_ENGINE_PKGS); \
 	elif [ "$$GPUWORKS_TEST_STRICT" = 1 ]; then \
 		echo "test-dqlite-engine: GPUWORKS_DQLITE_BIN must name the gpuworks-dqlite executable" >&2; exit 1; \
 	else \
@@ -484,13 +490,15 @@ test-fleet-gateway-load-processes:
 .PHONY: test-integration
 ## test-integration: fast product-level tests that use fake agents/runtimes.
 test-integration: ui
-	CGO_ENABLED=0 $(GO) test -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) ./internal/integrationtest/... ./internal/testenv/...
+	CGO_ENABLED=0 $(GO) test -tags='$(TEST_TAGS)' -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) ./internal/integrationtest/... ./internal/testenv/...
 
 .PHONY: test-coverage-report
 ## test-coverage-report: emit a machine-readable coverage profile for the
-## untagged suite. Tagged suites have separate CI jobs and reports.
+## suite with TEST_TAGS, as test-unit runs it, so the tenant check
+## (tenant_guard.go) is in the report. Other tagged suites have separate CI
+## jobs and reports.
 test-coverage-report: ui
-	CGO_ENABLED=0 $(GO) test -coverprofile=coverage.out ./...
+	CGO_ENABLED=0 $(GO) test -tags='$(TEST_TAGS)' -coverprofile=coverage.out ./...
 
 .PHONY: test
 test: check-change-record
