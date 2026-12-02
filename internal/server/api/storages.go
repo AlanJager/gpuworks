@@ -325,8 +325,7 @@ func (a *apiHandlers) storageTargets(in []dto.StorageTarget) ([]store.StorageNod
 // can write to is saved disabled (read-only), as the plan requires.
 func (a *apiHandlers) createStorage(w http.ResponseWriter, r *http.Request) {
 	var req dto.StorageRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	row, targets, err := a.storageFromRequest(req)
@@ -367,8 +366,7 @@ func (a *apiHandlers) createStorage(w http.ResponseWriter, r *http.Request) {
 func (a *apiHandlers) patchStorage(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	var req dto.StorageRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	current, err := a.d.Store.StorageByID(id)

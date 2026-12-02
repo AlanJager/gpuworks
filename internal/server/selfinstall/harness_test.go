@@ -245,6 +245,10 @@ type harness struct {
 	binaries      map[string]bool
 	now           time.Time
 	stdin         string
+	// reserved are the addresses freeAddr handed out. They are closed again
+	// at once, so the kernel may give one to the next listener on port 0;
+	// useSite keeps the release site off them.
+	reserved map[string]bool
 }
 
 func newHarness(t *testing.T, dir string) *harness {
@@ -331,8 +335,21 @@ func (r *scriptedInput) Read(p []byte) (int, error) {
 }
 
 // useSite publishes a release and points the installer's HTTP client at it.
+// The site never takes an address freeAddr reserved: upgrade binds the
+// installation's address after stopping its service, and finds it held when
+// the site happens to listen there.
 func (h *harness) useSite(releaseID string, binary []byte) *site {
-	h.site = newSite(h.t, releaseID, binary)
+	h.t.Helper()
+	for attempt := 0; ; attempt++ {
+		h.site = newSite(h.t, releaseID, binary)
+		if !h.reserved[h.site.Listener.Addr().String()] {
+			break
+		}
+		h.site.Close()
+		if attempt == 10 {
+			h.t.Fatalf("the release site keeps landing on a reserved address")
+		}
+	}
 	h.deps.Client = h.site.Client()
 	h.installer = New(h.layout, h.deps, h.io)
 	return h.site
@@ -368,7 +385,12 @@ func (h *harness) freeAddr() string {
 		h.t.Fatalf("reserve a port: %v", err)
 	}
 	defer ln.Close()
-	return ln.Addr().String()
+	addr := ln.Addr().String()
+	if h.reserved == nil {
+		h.reserved = map[string]bool{}
+	}
+	h.reserved[addr] = true
+	return addr
 }
 
 // unitFile is the unit content install handed to systemd, whether the process

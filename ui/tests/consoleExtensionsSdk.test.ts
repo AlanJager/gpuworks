@@ -20,7 +20,7 @@ test("the overlay SDK exports exactly the pinned runtime names", () => {
     "Textarea",
     "MetricCard", "Navigate", "Notice", "PageHeader", "Progress", "Result", "SDK_MAJOR", "SideDrawer", "Spinner", "Switch", "TabItem", "TabPanel",
     "Table", "TableBody", "TableCell", "TableHead", "TableHeader", "TableRow", "Tabs", "TabsList", "Timeline", "Tooltip", "Trans",
-    "apiErrorText", "confirm", "createContext", "createElement", "downloadFile", "getJSON", "message", "productMessageText", "saveBlob",
+    "apiErrorText", "confirm", "createContext", "createElement", "downloadFile", "getJSON", "message", "productMessageText", "refreshConsoleManifest", "saveBlob",
     "sendForm", "sendJSON", "useCallback", "useContext", "useCopy", "useEffect", "useId", "useLocation", "useMemo", "useNavigate",
     "useBannerAck", "useParams", "useReducer", "useRef", "useSearchParams", "useState", "useTranslation",
   ].sort());

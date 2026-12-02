@@ -2463,5 +2463,19 @@
         "recompute"
       ]
     }
+  ],
+  "placement_degrees": [
+    {
+      "key": "tp",
+      "type": "integer",
+      "min": 1,
+      "step": 1
+    },
+    {
+      "key": "pp",
+      "type": "integer",
+      "min": 1,
+      "step": 1
+    }
   ]
 }

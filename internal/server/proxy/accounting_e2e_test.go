@@ -334,7 +334,8 @@ type dialErrorHub struct{}
 func (dialErrorHub) OpenTunnel(context.Context, string, string) (net.Conn, error) {
 	return nil, errors.New("dial refused")
 }
-func (dialErrorHub) Online(string) bool { return true }
+func (dialErrorHub) Online(string) bool       { return true }
+func (dialErrorHub) Reconnecting(string) bool { return false }
 
 // dataLaneUnavailableHub simulates the hub's tunnel open failing because the
 // node's data lane is detached and did not reattach within its wait budget —
@@ -346,7 +347,8 @@ type dataLaneUnavailableHub struct{}
 func (dataLaneUnavailableHub) OpenTunnel(context.Context, string, string) (net.Conn, error) {
 	return nil, fmt.Errorf("%w: node data-lane-unavailable-node did not reattach within 5s", plane.ErrDataLaneUnavailable)
 }
-func (dataLaneUnavailableHub) Online(string) bool { return true }
+func (dataLaneUnavailableHub) Online(string) bool       { return true }
+func (dataLaneUnavailableHub) Reconnecting(string) bool { return false }
 
 func TestProxyAccountingUpstreamConnectionErrorCountedAs5xx(t *testing.T) {
 	st, err := store.Open("file:proxy_acct_dialerr?mode=memory&cache=shared", bus.New())

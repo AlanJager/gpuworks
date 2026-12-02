@@ -5,6 +5,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/pkg/localization"
 )
 
@@ -474,8 +475,11 @@ type DeployRequest struct {
 	YieldPolicy   *YieldPolicyRequest `json:"yield_policy,omitempty"`
 	Replicas      int                 `json:"replicas,omitempty"`
 	RoutingPolicy string              `json:"routing_policy,omitempty"`
-	Placement     map[string]any      `json:"placement"`
-	VRAMLimitGiB  float64             `json:"vram_limit_gib"` // >0 = dGPU memory limit (shareable GPU)
+	// Placement is the cards, degrees and replica shape the request states
+	// (placement.Document), read strictly: a key it does not declare or a
+	// degree below one is refused with its path.
+	Placement    *placement.Document `json:"placement"`
+	VRAMLimitGiB float64             `json:"vram_limit_gib"` // >0 = dGPU memory limit (shareable GPU)
 	// StartTimeoutSec is how long a started instance may take to answer its
 	// health check before the start counts as failed. Zero (or absent) states
 	// none: each launch resolves an automatic budget, with the cluster default

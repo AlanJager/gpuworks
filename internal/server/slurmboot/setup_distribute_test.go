@@ -1,6 +1,8 @@
 package slurmboot
 
 import (
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -132,4 +134,53 @@ func TestSetupWarnsThatLaterNodesNeedTheFiles(t *testing.T) {
 			t.Fatalf("a shared directory warned:\n%s", r.stdout)
 		}
 	})
+}
+
+// date counts whole seconds, so the second can turn over between the read
+// that starts the budget clock and the check before the first node: elapsed
+// then reads 1 at once. The first node is started all the same, as no budget
+// is spent before it; with a budget of 1 s this used to list every node as
+// time_cap. The fake date steps one second on every read, so the turn-over
+// happens on every run instead of now and then.
+func TestSetupStartsTheFirstNodeWhateverTheClockReads(t *testing.T) {
+	real, err := exec.LookPath("date")
+	if err != nil {
+		t.Skip("no date on this machine")
+	}
+	eachShell(t, func(t *testing.T, w *world) {
+		w.controller("ext4", baseConf)
+		w.onlyRemoteTools("ssh", "scp")
+		w.manyNodes(3)
+		w.env["GWKS_DIST_JOBS"] = "1"
+		w.env["GWKS_DIST_BUDGET"] = "1"
+		w.steppingDate(t, real)
+		r := w.runSetup()
+		if r.code != 0 {
+			t.Fatalf("exit %d\n%s", r.code, r.stdout)
+		}
+		byNode := map[string]map[string]string{}
+		for _, m := range markers(t, r.stdout, "distribute") {
+			byNode[m["node"]] = m
+		}
+		if byNode["cna"]["status"] != "ok" || byNode["cnb"]["reason"] != "time_cap" || byNode["cnc"]["reason"] != "time_cap" {
+			t.Fatalf("per node = %v", byNode)
+		}
+	})
+}
+
+// steppingDate replaces date in the world's PATH with one whose +%s steps a
+// second on every read, so a whole second turns over between any two reads;
+// every other use goes to the real date.
+func (w *world) steppingDate(t *testing.T, real string) {
+	t.Helper()
+	ticks := w.path("date-ticks")
+	w.writeExec(filepath.Join(w.bin, "date"), `#!/bin/sh
+if [ "$1" = "+%s" ]; then
+	n=$(cat "`+ticks+`" 2>/dev/null || echo 1000)
+	echo $((n + 1)) > "`+ticks+`"
+	echo "$n"
+	exit 0
+fi
+exec "`+real+`" "$@"
+`)
 }

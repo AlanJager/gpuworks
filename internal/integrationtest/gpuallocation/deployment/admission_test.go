@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 )
 
@@ -25,8 +26,9 @@ func service(t *testing.T, w fixtures.World, afterPick func(string)) *deployment
 }
 
 func request(w fixtures.World) dto.DeployRequest {
+	one := 1
 	return dto.DeployRequest{Name: "newcomer", ServedName: "newcomer", ModelID: w.Model.ID, Engine: "vllm", Image: "example/vllm:test", TargetVendor: "nvidia",
-		PlacementMode: "auto", Placement: map[string]any{"tp": 1}, QuickParams: map[string]any{"max_model_len": 256, "gpu_memory_utilization": 0.9}}
+		PlacementMode: "auto", Placement: &placement.Document{TP: &one}, QuickParams: map[string]any{"max_model_len": 256, "gpu_memory_utilization": 0.9}}
 }
 
 type admissionRow struct {
@@ -76,7 +78,7 @@ func (r admissionRow) arrange(t *testing.T, w fixtures.World) (dto.DeployRequest
 		req.NodeUUID = w.Node.UUID
 	}
 	if r.mode != "auto" {
-		req.Placement["gpus"] = []int{0}
+		req.Placement.GPUs = []int{0}
 	}
 	return req, existing
 }

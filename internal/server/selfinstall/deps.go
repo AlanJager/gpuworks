@@ -38,6 +38,8 @@ type Deps struct {
 	StartDetached func(ctx context.Context, cmd Command) (int, error)
 	// Euid reports the effective uid.
 	Euid func() int
+	// Egid reports the effective gid; nil is os.Getegid.
+	Egid func() int
 	// LookupUser reports whether a local account exists.
 	LookupUser func(name string) bool
 	// LookupAccount resolves a local account's uid and groups; a missing
@@ -77,6 +79,7 @@ func NewDeps(stderr io.Writer) Deps {
 		Sleep:          sleepCtx,
 		StartDetached:  startDetached,
 		Euid:           os.Geteuid,
+		Egid:           os.Getegid,
 		LookupUser:     userExists,
 		LookupAccount:  lookupAccount,
 		LookupGroup:    user.LookupGroup,
@@ -131,8 +134,9 @@ func (d Deps) channelClient(sources []string) (*distribution.Client, error) {
 			return nil, err
 		}
 		// A mirror copies the channel tree, so the edition and its keys
-		// still apply; it is the operator's, not a published source.
-		client.Sources, client.Published = normalized, false
+		// still apply; it is the operator's, not a published source, and it
+		// is a channel even for an edition that publishes none.
+		client.Sources, client.Published, client.NoChannel = normalized, false, false
 	}
 	return client, nil
 }

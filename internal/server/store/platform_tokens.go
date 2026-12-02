@@ -179,7 +179,8 @@ func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, bo
 		if err := s.db.Where("hash = ?", hash).First(&v.token).Error; err != nil {
 			return nil, nil, false
 		}
-		if err := s.db.First(&v.user, v.token.UserID).Error; err != nil {
+		// A token does not record its tenant until step 3 of ADR 0094.
+		if err := credentialOwners(s.db).First(&v.user, v.token.UserID).Error; err != nil {
 			return nil, nil, false
 		}
 		v.until = now.Add(platformTokenCacheTTL)

@@ -23,13 +23,18 @@ type Command struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+	// As runs the command as that account, with a fixed environment (see
+	// ServiceAccount); Sudo and Env are ignored then.
+	As *ServiceAccount
 }
 
 // String renders the command the way an operator would type it, for logs and
 // error messages.
 func (c Command) String() string {
-	parts := make([]string, 0, len(c.Args)+2)
-	if c.Sudo {
+	parts := make([]string, 0, len(c.Args)+4)
+	if c.As != nil {
+		parts = append(parts, "(as "+c.As.Name+")")
+	} else if c.Sudo {
 		parts = append(parts, "sudo")
 	}
 	parts = append(parts, c.Path)
@@ -92,6 +97,12 @@ func (r ExecRunner) euid() int {
 func (r ExecRunner) exec(ctx context.Context, cmd Command, stdout, stderr io.Writer) error {
 	if strings.TrimSpace(cmd.Path) == "" {
 		return fmt.Errorf("empty command path")
+	}
+	if cmd.As != nil {
+		if err := r.execAs(ctx, cmd, stdout, stderr); err != nil {
+			return fmt.Errorf("%s (as %s): %w", cmd, cmd.As.Name, err)
+		}
+		return nil
 	}
 	path, args := cmd.Path, cmd.Args
 	if cmd.Sudo && r.euid() != 0 {

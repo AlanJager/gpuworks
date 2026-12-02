@@ -259,6 +259,13 @@
           "engine_version": "0.30.0rc2"
         },
         {
+          "image": "gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "vllm",
+          "engine_version": "0.30.0rc2"
+        },
+        {
           "image": "gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r1",
           "reason": "catalog_match",
           "compatible": true,

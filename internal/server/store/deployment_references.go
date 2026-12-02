@@ -1,0 +1,79 @@
+package store
+
+import (
+	"gorm.io/gorm"
+)
+
+// DeploymentReference is a deployment that keeps something from being
+// deleted (a model it serves, a node it names or runs on), with what an
+// operator needs to see to act on it.
+type DeploymentReference struct {
+	ID    uint
+	Name  string
+	State DeploymentState
+	// Instances counts the deployment's instance rows, whatever their state
+	// and wherever they run, except those that go together with the thing
+	// being deleted (a deleted node's rows only waiting to be removed). A
+	// stopped deployment the controller has finished with has none: a row
+	// left, even a stopped or failed one, is a teardown the agent has not
+	// confirmed or a resource lease still being released
+	// (inferenceNodeHandler.AfterInstanceTerminal), which deleting the row
+	// here would orphan.
+	Instances int
+	// CatalogSelectionSnapshot is the deployment's, for what a caller that
+	// deletes it must release besides its rows (its managed directories).
+	CatalogSelectionSnapshot string
+}
+
+// Idle reports whether the deployment is stopped and the controller has
+// finished with it (no instance row at all), so deleting it together with
+// what it references skips no teardown and orphans no lease.
+func (r DeploymentReference) Idle() bool { return r.State == DeployStopped && r.Instances == 0 }
+
+// allIdle reports whether there are references and every one is Idle.
+func allIdle(refs []DeploymentReference) bool {
+	for _, ref := range refs {
+		if !ref.Idle() {
+			return false
+		}
+	}
+	return len(refs) > 0
+}
+
+// deploymentReferences reads the deployments selected by where (id order)
+// with each one's instance rows counted: two queries, however many
+// deployments there are. counted, when not nil, narrows the instance rows
+// counted: rows that go together with the thing being deleted keep nothing.
+func deploymentReferences(tx *gorm.DB, where, counted func(*gorm.DB) *gorm.DB) ([]DeploymentReference, error) {
+	var deps []Deployment
+	if err := where(tx.Select("ID", "Name", "State", "CatalogSelectionSnapshot")).Order("id").Find(&deps).Error; err != nil {
+		return nil, err
+	}
+	if len(deps) == 0 {
+		return nil, nil
+	}
+	ids := make([]uint, len(deps))
+	for i, dep := range deps {
+		ids[i] = dep.ID
+	}
+	var counts []struct {
+		DeploymentID uint
+		N            int
+	}
+	count := tx.Model(&Instance{}).Select("deployment_id, COUNT(*) AS n").Where("deployment_id IN ?", ids)
+	if counted != nil {
+		count = counted(count)
+	}
+	if err := count.Group("deployment_id").Scan(&counts).Error; err != nil {
+		return nil, err
+	}
+	rows := make(map[uint]int, len(counts))
+	for _, c := range counts {
+		rows[c.DeploymentID] = c.N
+	}
+	out := make([]DeploymentReference, len(deps))
+	for i, dep := range deps {
+		out[i] = DeploymentReference{ID: dep.ID, Name: dep.Name, State: dep.State, Instances: rows[dep.ID], CatalogSelectionSnapshot: dep.CatalogSelectionSnapshot}
+	}
+	return out, nil
+}

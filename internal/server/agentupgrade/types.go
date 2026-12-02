@@ -25,6 +25,9 @@ type Config struct {
 	// upgrade is dispatched, and DrainPoll is how often the wait looks.
 	DrainTimeout time.Duration
 	DrainPoll    time.Duration
+	// Slots is how many upgrades hold a slot at once, DefaultSlots when zero.
+	// Only tests set it: N is a server constant (ADR 0090 decision 1).
+	Slots int
 	// UnconfirmedHold is how long an attempt that missed its deadline keeps
 	// holding the slot; OldVersionSettle how long a node back on its old
 	// version is watched before its attempt is settled (see runner.go).
@@ -51,9 +54,11 @@ type Blocker struct {
 	// Queued is how many nodes the batch still has to dispatch, set when a
 	// server upgrade waits for a queue (Reason "active_run").
 	Queued int
-	// WaitMinutes is how long at most the attempt still holds the slot,
-	// rounded up, set when a server upgrade waits for an attempt.
+	// WaitMinutes is how long at most the slot holders still hold their
+	// slots, rounded up, and Count how many there are, set when a server
+	// upgrade waits for them.
 	WaitMinutes int
+	Count       int
 }
 
 type Preview struct {
@@ -88,10 +93,18 @@ type Counts struct {
 }
 
 type RunView struct {
-	Record        store.AgentUpgradeRun
-	State         string
-	Counts        Counts
-	BlockedByItem *Blocker
+	Record store.AgentUpgradeRun
+	State  string
+	Counts Counts
+	// Slots is the platform's slots: how many upgrades may hold one at
+	// once, and how many do (ADR 0090 decision 8).
+	Slots Slots
+}
+
+// Slots is N and the platform occupancy (decision 1).
+type Slots struct {
+	Limit int
+	InUse int
 }
 
 type RunPage struct {
@@ -104,6 +117,9 @@ type RunPage struct {
 type ItemView struct {
 	Record         store.AgentUpgradeItem
 	CurrentVersion string
+	// Wait is why a queued node of a running batch is not dispatched yet;
+	// nil for any other node, and for one the next pass would start.
+	Wait *Wait
 }
 
 type ItemPage struct {
@@ -127,16 +143,17 @@ func (e *Error) Error() string { return e.Detail }
 func (e *Error) UpgradeErrorCode() string { return e.Code }
 
 // ServerUpgradeWait is what a refused server upgrade waits for. A batch with
-// nodes still to dispatch has queued > 0; otherwise it is one node's attempt,
-// which stops holding the slot by itself within minutes at most. ok is false
-// when the refusal has another cause.
-func (e *Error) ServerUpgradeWait() (node string, run uint, queued, minutes int, ok bool) {
+// nodes still to dispatch has queued > 0; otherwise it is the count upgrades
+// that hold slots, which stop holding them by themselves within minutes at
+// most: node, of batch run, is the one whose slot is released last. ok is
+// false when the refusal has another cause.
+func (e *Error) ServerUpgradeWait() (node string, run uint, queued, minutes, count int, ok bool) {
 	if e.Blocker == nil {
-		return "", 0, 0, 0, false
+		return "", 0, 0, 0, 0, false
 	}
 	node = e.Blocker.Name
 	if node == "" {
 		node = e.Blocker.NodeUUID
 	}
-	return node, e.Blocker.RunID, e.Blocker.Queued, e.Blocker.WaitMinutes, true
+	return node, e.Blocker.RunID, e.Blocker.Queued, e.Blocker.WaitMinutes, e.Blocker.Count, true
 }

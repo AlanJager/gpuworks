@@ -2,10 +2,8 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -244,8 +242,8 @@ func (a *apiHandlers) cacheUploadedModelLogo(dataURL string) string {
 	if ext == "" {
 		return ""
 	}
-	name := fmt.Sprintf("%x%s", sha256.Sum256(body), ext)
-	if err := os.WriteFile(filepath.Join(a.d.ModelLogoDir, name), body, 0o644); err != nil {
+	name, err := storeModelLogo(a.d.ModelLogoDir, body, ext)
+	if err != nil {
 		return ""
 	}
 	return name
@@ -274,8 +272,7 @@ func (a *apiHandlers) refreshModelMetadata(w http.ResponseWriter, r *http.Reques
 		LogoData        string `json:"logo_data"`
 		BrowserMetadata bool   `json:"browser_metadata"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10<<20)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 10 << 20, Optional: true}) {
 		return
 	}
 	if req.BrowserMetadata && strings.EqualFold(strings.TrimSpace(entity.Source), "huggingface") {
@@ -357,8 +354,8 @@ func (a *apiHandlers) cacheModelLogo(ctx context.Context, rawURL string) string 
 	if ext == "" {
 		return ""
 	}
-	name := fmt.Sprintf("%x%s", sha256.Sum256([]byte(parsedURL.String())), ext)
-	if err := os.WriteFile(filepath.Join(a.d.ModelLogoDir, name), body, 0o644); err != nil {
+	name, err := storeModelLogo(a.d.ModelLogoDir, body, ext)
+	if err != nil {
 		return ""
 	}
 	return name

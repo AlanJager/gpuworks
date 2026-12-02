@@ -25,15 +25,26 @@ const (
 
 // failoverMove is one rank a lost node made the controller move, kept until
 // the unit runs on its new node: if the lost node returns first, the move is
-// undone. It lives in memory; a server that has just started reads it back
-// from the NODE_REPLACED events (node_failover_restore.go).
+// undone. An undone move is kept, returned, until the unit runs on its node
+// again: the unit is then recovered there, which a scheduling hold on the
+// node does not stop (unit_recovery.go). It is that recovery only while the
+// unit would start as the undoing left it: a stop drops it (forgetStopped),
+// and so does an edit of what the unit starts with (returned_launch.go);
+// other writes of the deployment's row do not. It lives in memory; a server
+// that has just started reads it back from the NODE_REPLACED and
+// NODE_REPLACE_REVERTED events (node_failover_restore.go).
 type failoverMove struct {
 	Role      string
 	Unit      int
 	Rank      int
 	From, To  string // node UUIDs
 	MovedAt   time.Time
-	unitAfter planning.PDUnit
+	unitAfter planning.PDUnit // the unit as the move (or, returned, its undoing) wrote it
+	returned  bool
+	// undone is, for a returned move, what the unit starts with by the
+	// deployment's row as its undoing left it; nil when that could not be
+	// read, which no row matches.
+	undone *returnedLaunch
 }
 
 // nodeFailover is the controller's memory of node replacement.
@@ -48,20 +59,31 @@ type nodeFailover struct {
 
 // forgetStopped drops what node replacement keeps about a deployment's
 // running units: its drain surges, which are worked out again from its units,
-// and the times that space out its no-candidate events and re-picks, so a
-// deployment started again reports and re-picks at once.
+// the times that space out its no-candidate events and re-picks, so a
+// deployment started again reports and re-picks at once, and its undone
+// moves. An undone move is a recovery only while the deployment runs: a unit
+// a stopped deployment starts again is new scheduling, which a hold on its
+// node refuses (ADR 0070, decision 8).
 func (f *nodeFailover) forgetStopped(dep uint) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.noneSince, dep)
 	delete(f.drains, dep)
 	delete(f.repicked, dep)
+	if moves, ok := f.moves[dep]; ok {
+		kept := slices.DeleteFunc(slices.Clone(moves), func(m failoverMove) bool { return m.returned })
+		if len(kept) == 0 {
+			delete(f.moves, dep)
+		} else {
+			f.moves[dep] = kept
+		}
+	}
 }
 
-// forgetMoves drops a deployment's moves. They are kept while it is stopped:
-// it starts again where they put its ranks, and reading them back from its
-// events (restoreFailovers) only goes so far back and misses a move whose
-// event was not written.
+// forgetMoves drops a deployment's moves. Those not undone are kept while it
+// is stopped: it starts again where they put its ranks, and reading them back
+// from its events (restoreFailovers) only goes so far back and misses a move
+// whose event was not written.
 func (f *nodeFailover) forgetMoves(dep uint) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -73,6 +95,27 @@ func (f *nodeFailover) get(dep uint) []failoverMove {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]failoverMove(nil), f.moves[dep]...)
+}
+
+// returnedTo are, by rank, the nodes (UUIDs) a unit of the deployment was
+// moved back to when they came back and has not run on since, while it would
+// start as the undoing left it; nil when none. A stop since, or an edit of
+// what the unit starts with, makes its start new scheduling. The unit's own
+// ranks and cards were compared by this pass's revertFailovers, which runs
+// before any unit starts; dep is compared here again.
+func (f *nodeFailover) returnedTo(dep *store.Deployment, role string, unit int) map[int]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out map[int]string
+	for _, move := range f.moves[dep.ID] {
+		if move.returned && move.Role == role && move.Unit == unit && move.undone.rowAsBefore(dep) {
+			if out == nil {
+				out = map[int]string{}
+			}
+			out[move.Rank] = move.From
+		}
+	}
+	return out
 }
 
 func (f *nodeFailover) set(dep uint, moves []failoverMove) {
@@ -241,16 +284,15 @@ func (c *Controller) failoverNamedUnits(ctx context.Context, deployment *unitDep
 
 // revertFailovers undoes a move whose lost node is back online while the
 // moved unit has not run on its new node yet, and forgets a move once the
-// unit runs there. It reports whether it rewrote the placement.
+// unit runs there; an undone move is forgotten once the unit runs on its
+// node again, or what it starts with is edited (returnedLaunch). It reports
+// whether it rewrote the placement.
 func (c *Controller) revertFailovers(dep *store.Deployment, deployment *unitDeployment, match planning.UnitMatch) (bool, error) {
-	units := map[string][]planning.PDUnit{}
+	var pd *planning.PDPlacement
 	if deployment.pd != nil {
-		for _, role := range deployment.pd.mode.Roles {
-			units[role] = append([]planning.PDUnit(nil), deployment.pd.placement.Units(role)...)
-		}
-	} else {
-		units[""] = planning.ReplicaUnitsOf(dep, deploymentNodeOrder(deployment))
+		pd = deployment.pd.placement
 	}
+	units := placedUnits(dep, deployment, pd)
 	c.restoreFailovers(dep, deployment, units)
 	moves := c.failover.get(dep.ID)
 	if len(moves) == 0 {
@@ -262,10 +304,13 @@ func (c *Controller) revertFailovers(dep *store.Deployment, deployment *unitDepl
 		if move.Unit >= len(list) || !sameUnit(list[move.Unit], move.unitAfter) {
 			continue // the unit was edited since: the move is history
 		}
-		if unitRunning(match, move.Role, move.Unit) {
-			continue // it runs on its new node: no going back
+		if move.returned && !move.undone.startsAsBefore(dep, list[move.Unit]) {
+			continue // what the unit starts with was edited since its undoing: no recovery any more
 		}
-		if !c.hub.Online(move.From) {
+		if unitRunning(match, move.Role, move.Unit) {
+			continue // it runs on its new node (or, returned, on its own): no going back
+		}
+		if move.returned || !c.hub.Online(move.From) {
 			keep = append(keep, move)
 			continue
 		}
@@ -281,7 +326,14 @@ func (c *Controller) revertFailovers(dep *store.Deployment, deployment *unitDepl
 		c.failover.set(dep.ID, append(keep, reverted...))
 		return false, nil
 	}
+	written, writtenUnits := c.writtenUnits(dep.ID, deployment)
 	for _, move := range reverted {
+		returned := move
+		returned.returned, returned.unitAfter = true, units[move.Role][move.Unit]
+		if list := writtenUnits[move.Role]; move.Unit < len(list) {
+			returned.undone = returnedLaunchOf(written, list[move.Unit])
+		}
+		keep = append(keep, returned)
 		params := map[string]any{"from": c.nodeName(deployment, move.To), "to": c.nodeName(deployment, move.From), "unit": move.Unit + 1, "rank": move.Rank,
 			store.EventParamNodeUUIDs: nodeUUIDList(move.To, move.From)}
 		if move.Role != "" {
@@ -292,6 +344,36 @@ func (c *Controller) revertFailovers(dep *store.Deployment, deployment *unitDepl
 	c.failover.set(dep.ID, keep)
 	c.q.add(depKey(dep.ID))
 	return true, nil
+}
+
+// placedUnits are, by role, the units of the deployment's row dep; pd is its
+// PD placement, nil for an ordinary multi-node deployment.
+func placedUnits(dep *store.Deployment, deployment *unitDeployment, pd *planning.PDPlacement) map[string][]planning.PDUnit {
+	units := map[string][]planning.PDUnit{}
+	if deployment.pd != nil {
+		for _, role := range deployment.pd.mode.Roles {
+			units[role] = append([]planning.PDUnit(nil), pd.Units(role)...)
+		}
+	} else {
+		units[""] = planning.ReplicaUnitsOf(dep, deploymentNodeOrder(deployment))
+	}
+	return units
+}
+
+// writtenUnits reads the deployment's row back after a write of its units,
+// with its units by role, as the next pass reads them; nil when it cannot.
+func (c *Controller) writtenUnits(depID uint, deployment *unitDeployment) (*store.Deployment, map[string][]planning.PDUnit) {
+	written, err := c.store.GetDeployment(depID)
+	if err != nil {
+		return nil, nil
+	}
+	var pd *planning.PDPlacement
+	if deployment.pd != nil {
+		if pd, err = planning.PDOf(written.Placement); err != nil || pd == nil {
+			return nil, nil
+		}
+	}
+	return written, placedUnits(written, deployment, pd)
 }
 
 // unitRunning reports whether the unit at index of role has a running leader.

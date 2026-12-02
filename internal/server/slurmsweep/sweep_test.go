@@ -1,10 +1,12 @@
 package slurmsweep
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -184,5 +186,24 @@ func TestAFailedCloudReadKeepsTheListsVerdicts(t *testing.T) {
 	s.Sweep(context.Background(), time.Now())
 	if !slices.Equal(f.deleted, []string{"a"}) {
 		t.Fatalf("deleted %v", f.deleted)
+	}
+}
+
+// A gone node that deployments name is kept, and said so once while it stays
+// so; it is not logged as a failure every sweep.
+func TestANodeDeploymentsNameIsKeptAndSaidOnce(t *testing.T) {
+	f := &fakeStore{nodes: []Node{{ID: 1, UUID: "kept", ClusterID: 1, SlurmNode: "gpu-1"}},
+		deleteErr: map[string]error{"kept": &KeptError{Deployments: []string{"pinned (#7)"}}}}
+	var kicked []string
+	var logs bytes.Buffer
+	s := New(slog.New(slog.NewTextHandler(&logs, nil)), f, nil, func(u string) { kicked = append(kicked, u) })
+	for range 5 {
+		s.Sweep(context.Background(), time.Now())
+	}
+	if len(f.deleted) != 0 || len(kicked) != 0 {
+		t.Fatalf("deleted %v, kicked %v", f.deleted, kicked)
+	}
+	if n := strings.Count(logs.String(), "kept a node that left its Slurm cluster"); n != 1 || !strings.Contains(logs.String(), "pinned (#7)") || strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("logs = %s; want one info naming the deployment", logs.String())
 	}
 }

@@ -1,13 +1,17 @@
 package agentupgrade
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // drainFixture is two nodes serving deployment 7, which the gateway serves on
@@ -135,8 +139,14 @@ func TestADrainedDispatchThatCannotBeRecordedIsRetried(t *testing.T) {
 		}
 		return 0
 	}
-	if err := f.s.reconcile(context.Background()); err == nil {
-		t.Fatal("reconcile hid the failed dispatch write")
+	var logged bytes.Buffer
+	f.s.cfg.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+	if err := f.s.pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The write failed on the attempt's own goroutine, which says so.
+	if !strings.Contains(logged.String(), "agent upgrade dispatch failed") {
+		t.Fatalf("the failed dispatch write was not reported:\n%s", logged.String())
 	}
 	if f.tr.count() != 0 || f.gw.avoiding() != 0 {
 		t.Fatalf("calls=%v avoiding=%d; want nothing sent and nothing avoided", f.tr.callList(), f.gw.avoiding())
@@ -163,7 +173,7 @@ func TestAHeldDrainIsNotExpired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claimed, err := f.st.ClaimAgentUpgradeDrain(item.ID, f.now, f.s.heldSince()); err != nil || !claimed {
+	if claimed, err := f.st.ClaimAgentUpgradeDrain(item.ID, f.now, store.AgentUpgradeSlots{Limit: 1, RunLimit: 1, HeldSince: f.s.heldSince()}); err != nil || !claimed {
 		t.Fatalf("claim the drain: %v, %v", claimed, err)
 	}
 	f.s.holds.take(item.ID, f.gw, drainSet{f.deploymentID(7): {"inst-1"}})
@@ -225,7 +235,7 @@ func TestADrainPlanThatCannotBeReadLeavesTheAttemptQueued(t *testing.T) {
 	if err := f.st.DB().Exec("ALTER TABLE instances RENAME TO instances_away").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.reconcile(context.Background()); err == nil {
+	if err := f.s.pass(context.Background()); err == nil {
 		t.Fatal("reconcile hid the failed read")
 	}
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "queued" || i.StartedAt != nil || i.BaselineSessionID != "" {
@@ -350,8 +360,8 @@ func TestADrainCancelledByShutdownIsRequeuedOnRestart(t *testing.T) {
 		return 4
 	}
 	f.s.cfg.DrainTimeout = time.Minute
-	if err := f.s.reconcile(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("reconcile = %v; want the cancellation", err)
+	if err := f.s.pass(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("reconcile = %v", err)
 	}
 	if f.tr.count() != 0 || f.gw.avoiding() != 0 {
 		t.Fatalf("calls=%v avoiding=%d; want nothing dispatched and nothing avoided", f.tr.callList(), f.gw.avoiding())
@@ -359,7 +369,7 @@ func TestADrainCancelledByShutdownIsRequeuedOnRestart(t *testing.T) {
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "draining" {
 		t.Fatalf("item = %+v; want the stage it stopped in", i)
 	}
-	restarted, err := New(f.st, f.cfg)
+	restarted, err := f.restart(f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +377,7 @@ func TestADrainCancelledByShutdownIsRequeuedOnRestart(t *testing.T) {
 		t.Fatalf("item after a restart = %+v; want it queued and unclaimed", i)
 	}
 	f.gw.inflight = func([]string) int { return 0 }
-	if err := restarted.reconcile(context.Background()); err != nil {
+	if err := restarted.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if f.tr.count() != 1 {
@@ -414,14 +424,14 @@ func TestAStopTheDrainMissedLeavesNothingQueued(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claimed, err := f.st.ClaimAgentUpgradeDrain(item.ID, f.now, f.s.heldSince()); err != nil || !claimed {
+	if claimed, err := f.st.ClaimAgentUpgradeDrain(item.ID, f.now, store.AgentUpgradeSlots{Limit: 1, RunLimit: 1, HeldSince: f.s.heldSince()}); err != nil || !claimed {
 		t.Fatalf("claim the drain: %v, %v", claimed, err)
 	}
 	if _, err := f.s.Stop(context.Background(), r.Record.ID, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	f.tick(t)
-	if _, err := New(f.st, f.cfg); err != nil {
+	if _, err := f.restart(f.cfg); err != nil {
 		t.Fatal(err)
 	}
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "cancelled" {
@@ -444,7 +454,7 @@ func TestAbandonedDrainingAttemptReturnsToTheQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claimed, err := f.st.ClaimAgentUpgradeDrain(item.ID, f.now, f.s.heldSince()); err != nil || !claimed {
+	if claimed, err := f.st.ClaimAgentUpgradeDrain(item.ID, f.now, store.AgentUpgradeSlots{Limit: 1, RunLimit: 1, HeldSince: f.s.heldSince()}); err != nil || !claimed {
 		t.Fatalf("claim the drain: %v, %v", claimed, err)
 	}
 	f.now = f.now.Add(2 * time.Hour)

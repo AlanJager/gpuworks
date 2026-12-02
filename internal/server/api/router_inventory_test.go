@@ -128,7 +128,10 @@ GET /api/v1/analytics/key-usage
 GET /api/v1/analytics/quality
 GET /api/v1/analytics/usage
 GET /api/v1/apikeys
+GET /api/v1/auth/complete
 GET /api/v1/auth/me
+GET /api/v1/auth/sign-in-options
+GET /api/v1/auth/sign-in/start
 GET /api/v1/batches
 GET /api/v1/batches/dictionary
 GET /api/v1/batches/{id}
@@ -142,6 +145,7 @@ GET /api/v1/benchmarks/{id}/points/{seq}/timeline
 GET /api/v1/benchmarks/{id}/report
 GET /api/v1/branding
 GET /api/v1/console/manifest
+GET /api/v1/dashboard/attention
 GET /api/v1/dashboard/summary
 GET /api/v1/data-retention
 GET /api/v1/data-retention/status
@@ -476,6 +480,8 @@ PUT /api/v1/nodes/{uuid}/labels
 PUT /api/v1/nodes/{uuid}/management-roles
 PUT /api/v1/nodes/{uuid}/network
 PUT /api/v1/nodes/{uuid}/scheduling
+PUT /api/v1/nodes/{uuid}/server-dial-address
+PUT /api/v1/nodes/{uuid}/server-url
 PUT /api/v1/nodes/{uuid}/ssh
 PUT /api/v1/priority-classes/{name}
 PUT /api/v1/priority-classes/{name}/default

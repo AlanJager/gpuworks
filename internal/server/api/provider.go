@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -18,16 +17,16 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-func readAll(r *http.Request) ([]byte, error) {
-	return io.ReadAll(io.LimitReader(r.Body, 1<<20))
-}
-
 // providerKindsDTO lists the kinds an account can be added for, and the
 // platform types to offer them under, in order, each naming its kinds.
 type providerKindsDTO struct {
 	Items      []provider.KindInfo   `json:"items"`
 	Total      int                   `json:"total"`
 	Categories []providerCategoryDTO `json:"categories"`
+	// States are the values GET /providers's state filter takes, in the order
+	// the platforms page offers them: an account's own, then a cluster
+	// entry's (providerListStates).
+	States []string `json:"states"`
 }
 
 type providerCategoryDTO struct {
@@ -45,7 +44,7 @@ func (a *apiHandlers) providerKinds(w http.ResponseWriter, r *http.Request) {
 	if a.d.Providers != nil {
 		kinds = a.d.Providers.AvailableKinds()
 	}
-	writeJSON(w, http.StatusOK, providerKindsDTO{Items: kinds, Total: len(kinds), Categories: providerCategories(kinds)})
+	writeJSON(w, http.StatusOK, providerKindsDTO{Items: kinds, Total: len(kinds), Categories: providerCategories(kinds), States: providerListStates()})
 }
 
 // providerCategories are the platform types in provider.Categories order,
@@ -76,61 +75,6 @@ func providerCategories(kinds []provider.KindInfo) []providerCategoryDTO {
 		out = append(out, providerCategoryDTO{CategoryInfo: provider.CategoryInfo{ID: providerCategoryOther}, Kinds: names})
 	}
 	return append(out, clusters...)
-}
-
-func (a *apiHandlers) listProviders(w http.ResponseWriter, r *http.Request) {
-	ps, err := a.d.Store.ListProviders()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	type providerDTO struct {
-		ID   uint   `json:"id"`
-		Name string `json:"name"`
-		Kind string `json:"kind"`
-		// Category is derived from the kind on every read, never stored.
-		Category      provider.Category `json:"category"`
-		State         string            `json:"state"`
-		InstanceCount int               `json:"instance_count"`
-		// Resources are what the account's kind connects (provider.ResourcesOf).
-		Resources []provider.KindResource `json:"resources"`
-		// NodeCount is the compute nodes that joined through the account, on
-		// its instances or through its clusters.
-		NodeCount int `json:"node_count"`
-		// SyncedAt is when the account's instances were last listed; absent before the first sync.
-		SyncedAt  string `json:"synced_at,omitempty"`
-		CreatedAt string `json:"created_at"`
-		UpdatedAt string `json:"updated_at"`
-	}
-	// Every account's counts are read in two grouped queries, however many accounts and instances there are.
-	instances, err := a.d.Store.AccountInstanceCounts()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	// The same derivation as the node list's source filter, so "nodes joined" is what that filter lists.
-	nodes, err := a.d.Store.NodeCountsByProvider()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	out := make([]providerDTO, 0, len(ps))
-	for _, p := range ps {
-		out = append(out, providerDTO{
-			ID:            p.ID,
-			Name:          p.Name,
-			Kind:          p.Kind,
-			Category:      provider.CategoryOf(p.Kind),
-			State:         p.State,
-			InstanceCount: instances[p.ID],
-			Resources:     provider.ResourcesOf(p.Kind),
-			NodeCount:     nodes[p.ID],
-			SyncedAt:      syncedAt(p.SyncedAt),
-			CreatedAt:     p.CreatedAt.UTC().Format(time.RFC3339),
-			UpdatedAt:     p.UpdatedAt.UTC().Format(time.RFC3339),
-		})
-	}
-	writeJSON(w, http.StatusOK, dto.NewList(out))
 }
 
 // getProvider exposes an explicit edit projection, never the credential object.
@@ -347,8 +291,7 @@ func (a *apiHandlers) powerProviderInstance(w http.ResponseWriter, r *http.Reque
 	var req struct {
 		Action string `json:"action"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	var on bool
@@ -375,8 +318,7 @@ func (a *apiHandlers) resizeProviderInstance(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var req provider.ResizeInstanceRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	err := a.d.Providers.ResizeInstance(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "externalID"), req)
@@ -497,15 +439,18 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "security is set through PATCH /api/v1/security/settings", map[string]any{"setting": key, "route": "/api/v1/security/settings"})
 		return
 	}
-	body, err := readAll(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	// A setting's value is JSON whose shape the key decides, so it is read
+	// as bytes and decoded per key below; an empty body stores an empty value.
+	body, ok := readJSONBody(w, r, rawRequestBody)
+	if !ok {
 		return
 	}
+	var err error
 	if key == "image_community_catalog" {
 		var cfg community.Catalog
-		if err := json.Unmarshal(body, &cfg); err != nil {
+		if !decodeJSONBytes(w, body, &cfg, jsonBody{Invalid: func(w http.ResponseWriter, _ error) {
 			writeProductError(w, http.StatusBadRequest, ErrorCommunityCatalogJSONInvalid, "image_community_catalog must be valid JSON", nil)
+		}}) {
 			return
 		}
 		if err := community.ValidateRepos(cfg.Repos); err != nil {
@@ -543,8 +488,7 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		// Start from the defaults so a partial body keeps documented values
 		// instead of silently zeroing a limit.
 		cfg := store.DefaultTerminalSettings()
-		if err := json.Unmarshal(body, &cfg); err != nil {
-			writeErr(w, http.StatusBadRequest, err)
+		if !decodeJSONBytes(w, body, &cfg, jsonBody{}) {
 			return
 		}
 		if err := store.ValidateTerminalSettings(cfg); err != nil {

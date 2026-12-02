@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -39,10 +38,7 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req replicasRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	pd, err := planning.PDOf(dep.Placement)
@@ -56,6 +52,14 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 	}
 	if dep.State == store.DeployDeleting {
 		writeProductError(w, http.StatusConflict, ErrorDeploymentDeleting, "the deployment is being deleted", nil)
+		return
+	}
+	if refusal := platformReducingRefusal(r.Context()); refusal != nil && !replicasShrink(dep, req) {
+		// Served under a limit as a reducing write (ADR 0091): only fewer
+		// replicas are. The count is compared with the one read here, and
+		// the write below happens only while the stored count is still that
+		// one, so no concurrent write turns this into a growth.
+		writeErr(w, http.StatusForbidden, refusal)
 		return
 	}
 	if dep.NNodes > 1 {
@@ -127,6 +131,12 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Replicas past what the operator's pinned cards hold at once would never
+	// start: growing past them is refused here, with the figures.
+	if err := a.deployments().CheckPinnedReplicaGrowth(dep, current, replicas); err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
 	// This records desired state, including for stopped deployments. Capacity
 	// is checked by the controller for each launch: pinned cards remain pinned,
 	// and a replica waiting for them is explained by placement_status/events.
@@ -154,6 +164,16 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a.deploymentDTO(updated, true))
+}
+
+// replicasShrink reports whether req asks a single-node deployment for fewer
+// replicas than it wants now. A multi-node deployment's replicas are written
+// as a list of units without comparing the stored count, so whether a
+// request lowers them is not decided at the write: it never counts as a
+// shrink here.
+func replicasShrink(dep *store.Deployment, req replicasRequest) bool {
+	return dep.NNodes <= 1 && req.Replicas != nil && len(req.Units) == 0 && len(req.PlaceOn) == 0 &&
+		*req.Replicas >= 1 && *req.Replicas < max(dep.Replicas, 1)
 }
 
 // setReplicaUnits writes a multi-node deployment's listed replicas and

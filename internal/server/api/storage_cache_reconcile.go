@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -24,10 +23,7 @@ func (a *apiHandlers) reconcileStorageCache(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var req dto.StorageCacheReconcileRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if req.Mode != "trim" && req.Mode != "clear" || len(req.NodeUUIDs) == 0 || len(req.NodeUUIDs) > 10000 {

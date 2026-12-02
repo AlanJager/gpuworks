@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -321,7 +322,7 @@ func TestDistributedDeployOnAscendNeedsAnAcceleratorNetwork(t *testing.T) {
 	h := apiHandlers{d: Deps{Store: n.store}}
 	prepare := func(uuids ...string) (dto.DeployRequest, string, map[string]any) {
 		t.Helper()
-		req := dto.DeployRequest{NodeUUIDs: uuids, NNodes: len(uuids), Placement: map[string]any{"tp": float64(len(uuids))}}
+		req := dto.DeployRequest{NodeUUIDs: uuids, NNodes: len(uuids), Placement: &placement.Document{TP: intp(len(uuids))}}
 		_, err := h.deployments().PrepareDistributedDeployRequest(&req, 1)
 		var product *messages.ProductError
 		if errors.As(err, &product) {

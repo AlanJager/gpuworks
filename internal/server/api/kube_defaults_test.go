@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/kubemanifest"
+	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
 )
@@ -19,7 +20,7 @@ func TestKubeDefaultsDictionaryOnTheWire(t *testing.T) {
 	rig := newTokenRig(t)
 	rec := rig.do(rig.session, http.MethodGet, "/api/v1/kube/defaults", "")
 	want := `{"namespace":"gpuworks-system","state_dir":"/opt/gpuworks","engine_ports":"40000-42767",` +
-		`"idle_return_seconds":60,"idle_return_keep":-1,"agent_image":"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-agent:r1","stalled_after_seconds":300,` +
+		`"idle_return_seconds":60,"idle_return_keep":-1,"agent_image":"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-agent:r1","stalled_after_seconds":600,` +
 		`"agent_image_source":"swr","agent_image_sources":[{"id":"swr","image":"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-agent:r1"},` +
 		`{"id":"dockerhub","image":"gpuworks/gpuworks-agent:r1"},{"id":"quay","image":"quay.io/gpuworks/gpuworks-agent:r1"}],"priority":10000,"priority_max":1000000000,"allow_preemption":false,` +
 		`"check_codes":{"precheck":["OK","IMAGE_PULL_FAILED","SERVER_UNREACHABLE","PULL_SECRET_MISSING","NO_NODE_SELECTED","NOT_SCHEDULED","POD_CREATE_FAILED","CONTAINER_FAILED","STILL_STARTING","APPLY_FAILED","KUBECTL_MISSING","KUBECTL_FAILED"],` +
@@ -62,9 +63,14 @@ func TestKubeDefaultsAreWhatAnEmptyRequestTakes(t *testing.T) {
 		t.Errorf("manifest of a bare entry = %d, want it to run %v:\n%s", manifest.Code, dict["agent_image"], manifest.Body)
 	}
 	// An entry names no vendor: a RuntimeClass is kept for whichever of its
-	// nodes are NVIDIA's, and a vendor in the request is ignored.
+	// nodes are NVIDIA's, and a vendor in the request is refused by name.
+	refused := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
+		`{"name":"rc","server_url":"https://gw.example","vendor":"ascend","runtime_class":"special"}`)
+	if refused.Code != http.StatusBadRequest || !strings.Contains(refused.Body.String(), `"code":"REQUEST_FIELD_UNKNOWN"`) || !strings.Contains(refused.Body.String(), `"field":"vendor"`) {
+		t.Errorf("a vendor in the request = %d %s, want 400 REQUEST_FIELD_UNKNOWN on vendor", refused.Code, refused.Body)
+	}
 	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
-		`{"name":"rc","server_url":"https://gw.example","vendor":"ascend","runtime_class":"special"}`))
+		`{"name":"rc","server_url":"https://gw.example","runtime_class":"special"}`))
 	if created["runtime_class"] != "special" {
 		t.Errorf("runtime_class = %v, want it kept", created["runtime_class"])
 	}
@@ -145,9 +151,9 @@ func TestKubeClusterStalledIsComputedByTheServer(t *testing.T) {
 	}
 	fresh := make("fresh")
 	waiting := make("waiting")
-	age(waiting, kubeStalledAfter+time.Minute)
+	age(waiting, provider.EnrollmentStalledAfter+time.Minute)
 	almost := make("almost")
-	age(almost, kubeStalledAfter-time.Minute)
+	age(almost, provider.EnrollmentStalledAfter-time.Minute)
 	enrolled := make("enrolled")
 	age(enrolled, time.Hour)
 	if _, _, err := rig.st.EnrollKubeNode(enrolled.Token, "uid-1", "gpu-1"); err != nil {

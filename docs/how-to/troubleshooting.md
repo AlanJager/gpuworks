@@ -304,8 +304,8 @@ SSH 恢复通常执行 `systemctl restart gpuworks-agent`，没有 unit 时用 n
 厂商工具从什么时候起没有返回（连续失败的第一次，探测成功后清除）和具体错误。
 
 > 加速卡探测失败**不会**让节点离线或变成别的状态：节点连着就是「在线」，终端、诊断、重连都照常可用——
-> 驱动卡住的节点恰恰最需要登上去看。探测失败时，只有厂商工具才知道的信息（显存、UUID、健康）保留上一次成功探测的结果，
-> 并由「厂商工具未响应」标出；哪些卡在机器里、归谁，来自 PCI 总线，不受影响。
+> 驱动卡住的节点恰恰最需要登上去看。探测失败时，显存、UUID 等信息沿用上次读数，卡的存在和归属由 PCI 总线确认。
+> 清单采集确认超时时，仍可识别、上次健康为正常的本机已有卡显示「GPU 采集超时」。已有告警或故障的卡保留原原因和证据。
 
 **按检查结果处理**
 
@@ -488,10 +488,12 @@ agent 不会再启动第二个检查去排在同一把驱动锁后面。这期�
 这类卡仍然出现在加速卡列表里（卡插在机器上是既定事实，agent 直接读 sysfs 枚举 PCI，毫秒级，不依赖驱动），
 只是不可调度，型号取自 `pci.ids`。这类主机上 CUDA 往往整体不可用，部署前先在节点上确认，必要时复位这些卡。
 
-**`VENDOR_CLI_UNANSWERED`：暂时读不到卡的信息**
+**PCI 能识别卡，但厂商工具没有应答**
 
-某张卡健康是「读不到信息」（`VENDOR_CLI_UNANSWERED`）：卡绑定着厂商驱动，但本轮厂商 CLI 根本没应答
-（超时，或没装），除 PCI 标识外一无所知——这不等于卡坏了。看节点的 GPU 探测错误，并在节点上手动跑一次 CLI。
+- 首次发现这张卡时，如果已绑定厂商驱动，但工具没有应答，卡显示「读不到信息」（`VENDOR_CLI_UNANSWERED`，故障），默认暂停新调度。此时仅确认了卡的 PCI 身份。
+- 原本健康的本机卡遇到确认的清单采集超时，显示「GPU 采集超时」（`GPU_PROBE_TIMEOUT`，告警），默认仍可调度。已有其他告警或故障的卡继续显示原原因，例如「待复位」。
+
+节点详情记录探测错误和开始时间。可在节点上手动运行厂商工具复核。
 
 ### 宿主看得到卡，容器看不到
 
@@ -706,7 +708,7 @@ CUDA 检查没通过所以没跑多卡检查（`CUDA_CHECK_NOT_PASSED`）、宿�
 | 级别 | 调度 | 含义 |
 |---|---|---|
 | 正常 | 照常 | 无发现，或只有已处理的历史错误（`MEMORY_ERROR_HISTORY`） |
-| 告警 | 照常，但健康卡不够时才用（评估结果带 `degraded_gpus_used`） | `MEMORY_REPAIR_PENDING`（待复位）、`VENDOR_HEALTH_WARNING`（厂商工具 Warning）、`PCIE_LINK_DEGRADED`（PCIe 链路降级）、`PCIE_ERRORS`（PCIe 可恢复错误）、`NVLINK_DOWN`（NVLink 掉线） |
+| 告警 | 照常，但健康卡不够时才用（评估结果带 `degraded_gpus_used`） | `MEMORY_REPAIR_PENDING`（待复位）、`GPU_PROBE_TIMEOUT`（GPU 采集超时）、`VENDOR_HEALTH_WARNING`（厂商工具 Warning）、`PCIE_LINK_DEGRADED`（PCIe 链路降级）、`PCIE_ERRORS`（PCIe 可恢复错误）、`NVLINK_DOWN`（NVLink 掉线） |
 | 故障 | 停止 | `MEMORY_UNCORRECTABLE_ERRORS`、`MEMORY_REMAP_FAILED`、`RESET_REQUIRED`、`REBOOT_REQUIRED`、`POWER_CYCLE_REQUIRED`、`VENDOR_HEALTH_FAULT`、`RUNTIME_UNUSABLE`（运行时用不了这张卡）、`DRIVER_INIT_FAILED`（驱动没带起来）、`VENDOR_CLI_UNANSWERED`（厂商 CLI 没应答，读不到信息）、`PCIE_FATAL_ERRORS`（PCIe 致命错误） |
 
 「能不能用」是一个结论，由 server 在存卡时判定一次（健康等级、卡的归属、平台外占用三者合一），
@@ -1079,6 +1081,8 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 |---|---|---|
 | `AUTOMATIC_PLACEMENT_STALE` | 409 | 评估之后资源被占走或节点不再满足节点条件；重新评估 |
 | `NODE_REQUIREMENTS_UNMET` | 400 | 所选节点不满足部署的节点条件；`params.detail` 写明哪个键、要求哪些值 |
+| `PLACEMENT_GPU_DUPLICATE` | 400 | `placement.gpus`（或多机、PD 单元的 `gpus`）里同一张卡写了两次（`params.field` 为第二次出现的路径，`params.gpu` 为卡号）。每张卡只写一次 |
+| `PLACEMENT_PARALLEL_CARDS_MISMATCH` | 400 | 写了 TP 又用 `placement.gpus` 钉了卡，并行度与钉的卡对不上（`params.field` 为 `placement.tp`，另有 `tp`、`pp`、`dp`、`gpus`、`nnodes`、`required`、`pinned`）：多机时 TP×PP×DP 必须等于每节点钉的卡数 × 节点数；单机时一个副本的 TP×PP×DP 不能超过钉的卡数（多钉的卡可以备用）。改并行度或钉的卡，或不写 TP 由钉的卡推出 |
 | `PLACEMENT_GPU_NOT_ON_NODE` | 400 | 创建、编辑或评估写的 GPU 序号在所选节点上没有（`params.node`、`params.gpu_index`、`params.node_gpus`）；序号只对一台节点有意义，换节点后重新选卡或不指定卡 |
 | `UNIT_PLACEMENT_NONE` | 409 | 自动放置的多机或 PD 请求（创建、评估、扩容）现在没有一组节点放得下；`params` 给出节点总数 `nodes`，以及各项检查排除的台数：`unmet`（不满足节点条件）、`cordoned`（已停止调度）、`offline`、`busy`（空闲卡不够）、`no_network`（没有可用的计算网络），`largest` 是最大的一组有几台。按最大的一项补齐条件，或改手动指定节点 |
 | `AUTO_PLACEMENT_TP_REQUIRED` | 400 | 自动放置的多机请求没写 `placement.tp`，平台不知道每台节点要几张空闲卡；填 TP（和 PP） |
@@ -1102,7 +1106,9 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 |---|---|
 | `no_fit` | 每卡启动固定需求 > 可用显存；参数含 `required_gib`、`available_gib`、`tp`、`gpu_memory_utilization`，卡与平台外进程共用时另带 `foreign_gib`（外部进程占用）与 `foreign_headroom_gib`（留出的余量；部署策略不留余量时不带，大小在「设置 › 节点与部署 › 部署」调整） |
 | `insufficient_empty_gpus` / `insufficient_shared_gpus` | 空闲整卡 / 可共享的卡不够 |
-| `pinned_gpus_unavailable` | 手动放置的 PD 实例钉住的卡被其他部署占着；参数给出 `node`、`gpus`（钉住的卡号）和 `holders`（占卡的部署）。实例不会改用同节点的其他空卡，而是等钉住的卡空出来：停掉或迁走占卡的部署，或把这个部署切成自动放置（`PUT /deployments/{id}/placement-mode`），由平台改用空闲的卡。钉住的卡被平台外进程占着、不健康或空着仍放不下时，仍是对应的原因码 |
+| `external_resource_unavailable` | 节点所在的平台（例如 ZStack Cloud 的 GPU 租约）没有为副本要用的卡预留底层资源，副本没有启动；参数给出 `node` 和 `gpus`（多机部署另有 `rank`）。平台返回的原文写在 server 日志 `external resource reservation refused` 里。控制器会退避后再试（这台节点排到候选末尾约 2 分钟，节点状态上报约 20 秒内不再触发这个部署），同样的拒绝在等待窗口内只记一次。一直失败时到该平台上检查这台节点的 GPU 分配 |
+| `pinned_gpus_too_few` | 手动放置的单机部署钉住的整卡同时放不下它的副本数（例如在扩容功能加上这项检查之前扩的容）：能放下的副本已在运行，其余的永远启动不了。参数同 `PINNED_GPUS_TOO_FEW`，另有 `node`。减少副本数、多钉几张卡，或改成自动放置 |
+| `pinned_gpus_unavailable` | 手动放置的部署（单机副本或 PD 实例）钉住的卡被其他部署占着；参数给出 `node`、`gpus`（钉住的卡号列表）和 `holders`（占卡的部署，每项是部署名 `deployment` 和它在这些卡上的实例状态 `state`，如 `starting`、`running`、`sleeping`、`removing`；较早的记录里 `gpus` 与 `holders` 都是逗号分隔的文本）。副本不会改用同节点的其他空卡，而是等钉住的卡空出来：停掉或迁走占卡的部署、改钉其他卡，或把这个部署改成自动放置（PD 用 `PUT /deployments/{id}/placement-mode`），由平台改用空闲的卡。钉住的卡被平台外进程占着、不健康或空着仍放不下时，仍是对应的原因码 |
 | `waiting_for_yield` | 副本在共卡的部署按出让策略让出卡后放得下，正在等它们让卡；参数给出 `node`、`holders`（占卡的部署，各带 `at_once`，或 `idle_sec` 与按时自动出让的 `max_serve_sec`：它按什么条件把卡让给这个部署）和 `instances`。占卡者睡下后自行解决，见[新部署怎样放到共用的卡上](scheduling-center.md#新部署怎样放到共用的卡上)；不自动出让的占卡者从不被要求让卡 |
 | `reserved_for_sleepers` | 只因为休眠中的部署为请求唤醒留着卡，这个部署放不下；参数给出 `node`、`gpus`（它本来会用的卡）和 `sleepers`（休眠者，每项 `deployment` 与它的出让策略 `policy`）。共卡的休眠部署在请求能唤醒它时才留卡；你或定时计划下的休眠（保持休眠）不留卡。处理：换一张卡，为本部署开启可休眠并选能共卡的出让策略，或手动休眠占卡的部署，见[新部署怎样放到共用的卡上](scheduling-center.md#新部署怎样放到共用的卡上) |
 | `does_not_wait_for_yield` | 仅部署表单预览：占卡的部署都睡下就放得下，但本部署不自动出让，不等它们让卡；参数给出 `node`、`gpus`、`holders`（会让给共卡部署的占卡者）和 `blockers`（不自动出让的占卡者），每项 `deployment` 与出让策略 `policy`。处理：为本部署开启可休眠并选能共卡的出让策略；有 `blockers` 时还要换一张卡或为它们开启能共卡的出让策略 |
@@ -1188,7 +1194,7 @@ agent 会等待超时的 `run` 返回并删除它创建的容器；最多等待 
 预算从实例启动后等待健康检查时使用；值在实例创建时确定，修改只影响之后启动的实例。
 超过预算就判本次启动失败，按下方规则重建。
 
-引擎日志显示已在服务，实例消息却一直是 `waiting for engine health: … result=connection_refused`：多半是手工命令没写 `--port`，引擎监听的是自己的默认端口，而健康检查访问的是平台分配的端口，调大预算没有用。在命令里加上 `--port ${GPUWORKS_API_PORT}` 后重新部署，见[手工命令的端口与平台变量](../explanation/launch-config.md#手工命令的端口与平台变量)。
+引擎日志显示已在服务，实例消息却一直是 `waiting for engine health: … result=connection_refused`：多半是手工命令没写 `--port`，引擎监听的是自己的默认端口，而健康检查访问的是平台分配的端口，调大预算没有用。平台判断出手工命令没写 API 端口时，实例消息会直接说明这一点，这次启动也以 `ENGINE_PORT_UNSTATED` 失败，而不是超时或卡死。在命令里加上 `--port ${GPUWORKS_API_PORT}` 后重新部署，见[手工命令的端口与平台变量](../explanation/launch-config.md#手工命令的端口与平台变量)。
 
 **启动卡死：`engine start stalled`**
 
@@ -1298,10 +1304,10 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | 429 + `Retry-After: 1` | `MODEL_BUSY` | 请求带了 `X-GPUWorks-If-Busy: reject`，而模型的副本都没有空闲运行位；稍后重发，或去掉这个头让请求照常排队，见[繁忙婉拒](../reference/openai-gateway.md#繁忙婉拒) |
 | 503 | `MODEL_ASLEEP` | 没有可服务的清醒副本；在控制台或调用 `POST /api/v1/deployments/{id}/wake` 唤醒，定时计划或等位中的唤醒也会唤醒它，见[调度分析](scheduling-center.md)。休眠意图发出后，所选实例即不再接收新请求 |
 | 503 | `MODEL_NOT_READY`、`DEPLOYMENT_START_FAILED` | 没有 running 副本：还在启动、失败或被停止；看实例状态 |
-| 503 | `MODEL_NODE_OFFLINE` | 副本在运行，但所在节点的 agent 没有连接；看节点连接状态 |
+| 503 | `MODEL_NODE_OFFLINE` | 副本在运行，但所在节点的 agent 没有连接，且 30 秒内没有心跳（刚断开、正在重连的节点会先等它重连，见下面的 `DATA_LANE_UNAVAILABLE`）；看节点连接状态 |
 | 503 | `DISTRIBUTED_NOT_READY`、`DISTRIBUTED_LEADER_OFFLINE` | 多机部署的 rank 或 leader 没就绪 |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `did not reattach within 5s`） | 节点数据通道断开后 5 秒内没重连；**可重试**，不会回落到控制通道 |
-| 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `has no live agent session`） | agent 正在重连：旧会话已关、5 秒内新会话没注册上；**可重试**。路由时节点已经离线的，直接回 `MODEL_NODE_OFFLINE`；路由之后才断开、且 30 秒内没有心跳的节点不等，回 502 `UPSTREAM_UNAVAILABLE` |
+| 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `has no live agent session`） | agent 正在重连：旧会话已关、5 秒内新会话没注册上；**可重试**。部署的副本都不在已连接的节点上、而其中一个节点 30 秒内有过心跳时，请求也会路由过去等它重连，等不到同样回这个 503；30 秒内没有心跳的节点不等：路由时就回 `MODEL_NODE_OFFLINE`，路由之后才断开的回 502 `UPSTREAM_UNAVAILABLE`。有副本在已连接的节点上时，请求总是先发给它。只有单机、非 PD 的部署会这样等；PD 部署照旧直接回 `MODEL_NODE_OFFLINE`，多机部署回 `DISTRIBUTED_*`，试验场指定实例的请求回 `INSTANCE_OFFLINE`；唯一副本正在排空的，和在已连接节点上一样按休眠处理 |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `agent session did not accept the stream within 5s`） | 节点的会话在 5 秒预算内没有接受这条流（在它的控制通道或数据通道上开流超时）；**可重试**。多见于 agent 刚重连；没有重连、但会话卡住时也会出现 |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `data lane closed under an open stream`） | 请求已经发到节点、还没收到响应时数据通道断开；**可重试**。响应开始返回之后才断开的，客户端看到的是被截断的响应 |
 | 503 + `Retry-After: 2` | `PD_PREFILL_UNAVAILABLE` | PD 部署没有可用的 prefill 实例 |
@@ -1370,6 +1376,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | `YIELD_POLICY_NEEDS_SLEEP` | 400 | 编辑部署时要关掉可休眠，但它的出让策略（`params.policy`）不是不自动出让；先把出让策略改为不自动出让 |
 | `NODE_REPLACEMENT_INVALID` | 400 | 重调度等待时间要是 0（从不）或 60–604800 秒 |
 | `REPLICAS_PLACE_ON_TOO_MANY` | 400 | `place_on` 的节点数超过本次增加的副本数 |
+| `PINNED_GPUS_TOO_FEW` | 400 | 手动放置的单机部署用 `placement.gpus` 钉了整卡，这些卡同时放不下所要的副本数：`params.gpus` 是钉住的卡号列表，`per_replica` 是每个副本至少用几张，`maximum` 是能同时放下的副本数，`replicas` 是所要的副本数。减少副本数、多钉几张卡，或改成自动放置；评估时这个错误显示在副本数旁。设了 dGPU 显存上限、或节点厂商按显存份额共卡（如 Apple）时不检查 |
 | `REPLICAS_PLACE_ON_REFUSED` | 409 | `place_on` 里的某个节点不能放新副本，`params.reason` 为 `unknown`（节点不存在）、`offline`、`cordoned`、`requirements`（不满足节点条件）或 `no_room`（试算放不下）；自动放置的多机部署还有 `no_group`（所写的节点凑不成一个放得下的副本：不同计算网络或架构，或卡不够） |
 
 **可能原因（agent 侧失败）**

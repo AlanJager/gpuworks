@@ -23,9 +23,11 @@ func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duratio
 		return "", nil, errors.New("could not generate management session credential")
 	}
 	var session ManagementSession
+	// A session does not record its tenant until step 3 of ADR 0094, so it is
+	// made only for an account its later reads can find.
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var current User
-		if err := tx.Where("id = ? AND password_hash = ?", user.ID, user.PasswordHash).First(&current).Error; err != nil {
+		if err := credentialOwners(tx).Where("id = ? AND password_hash = ?", user.ID, user.PasswordHash).First(&current).Error; err != nil {
 			return sessionLookupError(err)
 		}
 		now := time.Now().UTC()
@@ -70,8 +72,9 @@ func managementSessionByHash(db *gorm.DB, hash string, now time.Time) (*User, *M
 	if err := db.Where("token_hash = ? AND expires_at > ? AND absolute_expires_at > ?", hash, now, now).First(&session).Error; err != nil {
 		return nil, nil, sessionLookupError(err)
 	}
+	// A session does not record its tenant until step 3 of ADR 0094.
 	var user User
-	if err := db.First(&user, session.UserID).Error; err != nil {
+	if err := credentialOwners(db).First(&user, session.UserID).Error; err != nil {
 		return nil, nil, sessionLookupError(err)
 	}
 	// Disabling deletes the sessions in the same transaction, so this covers

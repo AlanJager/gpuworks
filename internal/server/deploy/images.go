@@ -118,20 +118,26 @@ func IsEngineDefaultImage(engine, ref string) bool {
 // the final fallback so older databases and incomplete manifests keep working.
 func ResolveImageCatalog(t ImageTarget, candidates []ImageCandidate) ImageResolution {
 	if override := strings.TrimSpace(t.Override); override != "" {
+		candidate, inCatalog := findCandidateByRef(candidates, override)
 		// An audited template cannot make an incompatible binary executable.
-		if candidate, ok := findCandidateByRef(candidates, override); ok && !imagePlatformCompatible(t, candidate) {
+		if inCatalog && !imagePlatformCompatible(t, candidate) {
 			return ImageResolution{Image: override, Source: "override", Blocking: true, Warnings: []messages.Warning{
 				messages.NewWarning(messages.WarningImageOverrideIncompatible, map[string]any{"image": override}),
 			}}
 		}
 		if t.TrustedOverride {
-			return ImageResolution{Image: override, Source: "catalog-spec"}
+			res := ImageResolution{Image: override, Source: "catalog-spec"}
+			if inCatalog {
+				res.Warnings = append(res.Warnings, overrideDriverWarnings(t, candidate)...)
+			}
+			return res
 		}
 		res := ImageResolution{Image: override, Source: "override"}
-		if candidate, ok := findCandidateByRef(candidates, override); ok {
+		if inCatalog {
 			if !candidateCompatible(t, candidate) {
 				res.Warnings = append(res.Warnings, messages.NewWarning(messages.WarningImageOverrideIncompatible, map[string]any{"image": override}))
 			}
+			res.Warnings = append(res.Warnings, overrideDriverWarnings(t, candidate)...)
 		} else if IsEngineDefaultImage(t.Engine, override) {
 			if engineDefaultImageIncompatible(t, override) {
 				res.Warnings = append(res.Warnings, messages.NewWarning(messages.WarningImageEngineDefaultIncompatible, map[string]any{"image": override}))
@@ -209,6 +215,31 @@ func engineDefaultImageIncompatible(t ImageTarget, ref string) bool {
 	// name its vendor.
 	vendor := accelerator.VendorKey(t.Vendor)
 	return vendor != "" && vendor != accelerator.VendorNVIDIA && IsEngineDefaultImage(t.Engine, ref)
+}
+
+// overrideDriverWarnings is the driver advisory for an explicitly chosen
+// catalog image, the template's own image included (ADR 0019: explicit
+// choices keep the driver warning). It reports CheckDriverCompat's warning
+// level, the same one automatic selection reports; an unknown level says
+// nothing about a pinned image. The node's driver is only compared with the
+// image's framework when both belong to the same runtime: a CUDA image on an
+// Ascend or Hygon node is already reported as incompatible, and its HDK or
+// DTK version is not a CUDA driver.
+func overrideDriverWarnings(t ImageTarget, candidate ImageCandidate) []messages.Warning {
+	framework := normalizeKey(candidate.Framework)
+	if target := normalizeKey(t.Framework); target != "" && framework != "" && target != framework {
+		return nil
+	}
+	if imageVendor, targetVendor := accelerator.FrameworkVendor(framework), accelerator.VendorKey(t.Vendor); imageVendor != "" && targetVendor != "" && imageVendor != targetVendor {
+		return nil
+	}
+	level, reason := accelerator.CheckDriverCompat(t.DriverVersion, candidate.Framework, candidate.FrameworkVersion)
+	if level != accelerator.CompatWarning {
+		return nil
+	}
+	return []messages.Warning{messages.NewWarning(messages.WarningImageDriverCompatibility, map[string]any{
+		"framework": candidate.Framework, "framework_version": candidate.FrameworkVersion, "level": string(level), "reason": reason,
+	})}
 }
 
 func findCandidateByRef(candidates []ImageCandidate, ref string) (ImageCandidate, bool) {

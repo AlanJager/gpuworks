@@ -20,6 +20,8 @@ const (
 // sleep at SleepLevel, wake, or run Replicas replicas. Each occurrence runs
 // once: LastFiredAt is the scheduled time of the newest occurrence that was
 // handled, so a manual order in between is not overridden again.
+//
+// Ownership: tenant.
 type LifecycleSchedule struct {
 	ID           uint   `gorm:"primaryKey"`
 	DeploymentID uint   `gorm:"index;not null"`

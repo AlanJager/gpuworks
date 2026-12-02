@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -73,6 +74,12 @@ func (h *Hub) watchDirectImageTransfer(imageID, nodeID uint) {
 		}()
 		ticker := time.NewTicker(checkEvery)
 		defer ticker.Stop()
+		// The node's inventory refreshes updated_at of a row in flight, so a
+		// download whose final report was lost (the server was down when the
+		// agent gave up) never looks silent by that time alone. Its byte count
+		// is the evidence that does not lie: the agent reports it every second
+		// while it downloads, so the watcher keeps its own clock for it.
+		lastBytes, lastMoved := initial.TransferredBytes, h.now()
 		for {
 			select {
 			case <-ctx.Done():
@@ -86,7 +93,14 @@ func (h *Hub) watchDirectImageTransfer(imageID, nodeID uint) {
 			if row.State != store.ImageStateSyncing || row.TransferID != transferID {
 				return // finished, or something else already moved it on
 			}
-			if (row.TransferErrorCode == messages.ErrorPeerRelayBusy && h.ownsImageSync(transferID)) || time.Since(row.UpdatedAt) < silentAfter {
+			if row.TransferredBytes != lastBytes {
+				lastBytes, lastMoved = row.TransferredBytes, h.now()
+			}
+			// Only the download phase of a known size: loading the archive
+			// reports nothing until it ends, and can take longer than this.
+			downloadFrozen := row.Source == imagecatalog.FetchSourceURL && row.SizeBytes > 0 &&
+				row.TransferredBytes < row.SizeBytes && h.now().Sub(lastMoved) >= silentAfter
+			if !downloadFrozen && ((row.TransferErrorCode == messages.ErrorPeerRelayBusy && h.ownsImageSync(transferID)) || time.Since(row.UpdatedAt) < silentAfter) {
 				continue
 			}
 			h.abandonDirectImageTransfer(ctx, imageID, nodeID, row)
@@ -149,6 +163,32 @@ func (h *Hub) abandonDirectImageTransfer(ctx context.Context, imageID, nodeID ui
 	if imageErr == nil && nodeErr == nil {
 		h.stopImageTransfer(ctx, image, node, row)
 	}
+}
+
+// restoreImageTransferWatches gives every transfer in flight its watcher back.
+// A watcher lives in memory, so a server restart leaves the rows of the
+// previous run unwatched: one whose final report was lost while the server was
+// down would otherwise stay in progress until someone cancelled it by hand.
+// It reads the store off the caller's path, which is the server's start.
+func (h *Hub) restoreImageTransferWatches() {
+	if h.store == nil {
+		return
+	}
+	_, done, ok := h.sessionWork.begin()
+	if !ok {
+		return
+	}
+	h.trackSessionWork(func() {
+		defer done()
+		rows, err := h.store.SyncingImageNodes()
+		if err != nil {
+			h.log.Warn("image transfers in flight could not be listed; they are not watched", "err", err)
+			return
+		}
+		for _, row := range rows {
+			h.watchDirectImageTransfer(row.ImageID, row.NodeID)
+		}
+	})
 }
 
 // WatchImageTransfer restores monitoring for a persisted transfer after a

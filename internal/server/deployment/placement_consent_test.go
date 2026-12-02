@@ -6,6 +6,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -17,10 +18,10 @@ func TestEvaluationPlacementConsentsOnlyForManualCards(t *testing.T) {
 		req  dto.DeployRequest
 		want bool
 	}{
-		{"manual, gpus", dto.DeployRequest{PlacementMode: "manual", Placement: map[string]any{"gpus": []any{float64(0)}}}, true},
-		{"manual, echoed gpu_indexes", dto.DeployRequest{PlacementMode: "manual", Placement: map[string]any{"gpu_indexes": []any{float64(0)}}}, false},
-		{"automatic, gpus", dto.DeployRequest{PlacementMode: "auto", Placement: map[string]any{"gpus": []any{float64(0)}}}, false},
-		{"manual, no cards", dto.DeployRequest{PlacementMode: "manual", Placement: map[string]any{"tp": float64(1)}}, false},
+		{"manual, gpus", dto.DeployRequest{PlacementMode: "manual", Placement: &placement.Document{GPUs: []int{0}}}, true},
+		{"manual, echoed gpu_indexes", dto.DeployRequest{PlacementMode: "manual", Placement: &placement.Document{GPUIndexes: []int{0}}}, false},
+		{"automatic, gpus", dto.DeployRequest{PlacementMode: "auto", Placement: &placement.Document{GPUs: []int{0}}}, false},
+		{"manual, no cards", dto.DeployRequest{PlacementMode: "manual", Placement: &placement.Document{TP: degree(1)}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := evaluationPlacement(&tc.req).OperatorPinned(); got != tc.want {
@@ -50,7 +51,7 @@ func TestCreatePreflightPlacementConsentsOnlyForManualCards(t *testing.T) {
 		{"automatic", "auto", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := dto.DeployRequest{PlacementMode: tc.mode, ServedName: "consent", Placement: map[string]any{"tp": float64(1), "gpus": []any{float64(0)}}}
+			req := dto.DeployRequest{PlacementMode: tc.mode, ServedName: "consent", Placement: &placement.Document{TP: degree(1), GPUs: []int{0}}}
 			preflight, err := s.prepareLaunchPreflight(nil, &req, templateSelection{}, deploy.Materialized{}, 1, "nvidia", nil, nil)
 			if err != nil {
 				t.Fatal(err)

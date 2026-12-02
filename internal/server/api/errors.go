@@ -30,6 +30,7 @@ const (
 	ErrorCardChecksUnsupported                  = messages.ErrorCardChecksUnsupported
 	ErrorNodeAcceleratorHasInstances            = "NODE_ACCELERATOR_HAS_INSTANCES"
 	ErrorNodeDeleteHasInstances                 = "NODE_DELETE_HAS_INSTANCES"
+	ErrorNodeInUse                              = "NODE_IN_USE"
 	ErrorNodeDeleteCacheBusy                    = "NODE_DELETE_CACHE_BUSY"
 	ErrorNodeDeleteSSHRequired                  = "NODE_DELETE_SSH_REQUIRED"
 	ErrorNodeUninstallUnconfirmed               = "NODE_UNINSTALL_UNCONFIRMED"
@@ -46,14 +47,15 @@ const (
 	ErrorManagementOriginRejected               = "MANAGEMENT_ORIGIN_REJECTED"
 	ErrorAdministratorRequired                  = "ADMINISTRATOR_REQUIRED"
 	ErrorUserNotFound                           = "USER_NOT_FOUND"
-	ErrorUserDisabled                           = "USER_DISABLED"
+	ErrorUserDisabled                           = messages.ErrorUserDisabled
 	ErrorLocalPasswordDisabled                  = "LOCAL_PASSWORD_DISABLED"
 	ErrorLastLocalAdmin                         = "LAST_LOCAL_ADMIN"
-	ErrorExternalIdentityInvalid                = "EXTERNAL_IDENTITY_INVALID"
-	ErrorExternalIdentityTaken                  = "EXTERNAL_IDENTITY_TAKEN"
-	ErrorExternalIdentityNotFound               = "EXTERNAL_IDENTITY_NOT_FOUND"
+	ErrorExternalIdentityInvalid                = messages.ErrorExternalIdentityInvalid
+	ErrorExternalIdentityTaken                  = messages.ErrorExternalIdentityTaken
+	ErrorExternalIdentityNotFound               = messages.ErrorExternalIdentityNotFound
 	ErrorHostAddressRequired                    = "HOST_ADDRESS_REQUIRED"
 	ErrorHostAddressInvalid                     = "HOST_ADDRESS_INVALID"
+	ErrorServerDialAddressNotApplicable         = "SERVER_DIAL_ADDRESS_NOT_APPLICABLE"
 	ErrorServerOutboundPolicyInvalid            = "SERVER_OUTBOUND_POLICY_INVALID"
 	ErrorServerOutboundPolicyConflict           = "SERVER_OUTBOUND_POLICY_CONFLICT"
 	ErrorServerOutboundPolicyReadOnly           = "SERVER_OUTBOUND_POLICY_READ_ONLY"
@@ -149,6 +151,7 @@ const (
 	ErrorListPageInvalid                        = "LIST_PAGE_INVALID"
 	ErrorListFilterInvalid                      = "LIST_FILTER_INVALID"
 	ErrorModelInUse                             = "MODEL_IN_USE"
+	ErrorModelAlreadyRegistered                 = "MODEL_ALREADY_REGISTERED"
 	ErrorModelInferenceConfigInvalid            = "MODEL_INFERENCE_CONFIG_INVALID"
 	ErrorModelSourceIDInvalid                   = "MODEL_SOURCE_ID_INVALID"
 	ErrorModelSourceIDFixed                     = "MODEL_SOURCE_ID_FIXED"
@@ -203,6 +206,7 @@ const (
 	ErrorBenchmarkServerOriginUnavailable = "BENCHMARK_SERVER_ORIGIN_UNAVAILABLE"
 	ErrorServerURLRequired                = "SERVER_URL_REQUIRED"
 	ErrorServerURLInvalid                 = "SERVER_URL_INVALID"
+	ErrorServerURLNotApplicable           = "SERVER_URL_NOT_APPLICABLE"
 	ErrorServerDialListenInvalid          = "SERVER_DIAL_LISTEN_INVALID"
 	ErrorInstallDirInvalid                = "INSTALL_DIR_INVALID"
 	ErrorInstanceRestartRequired          = "INSTANCE_RESTART_REQUIRED"
@@ -297,15 +301,19 @@ const (
 	// ErrorBenchmarkPriorityClassGateway: a run names a request priority
 	// class but its requests do not go through the gateway (an external
 	// target, a node origin or a single instance), so no class applies.
-	ErrorBenchmarkPriorityClassGateway          = "BENCHMARK_PRIORITY_CLASS_GATEWAY"
-	ErrorBenchmarkExternalURLRequired           = "BENCHMARK_EXTERNAL_URL_REQUIRED"
-	ErrorBenchmarkServerActive                  = "BENCHMARK_SERVER_ACTIVE"
-	ErrorBenchmarkRunConflict                   = "BENCHMARK_RUN_CONFLICT"
-	ErrorBenchmarkAgentRPCUnavailable           = "BENCHMARK_AGENT_RPC_UNAVAILABLE"
-	ErrorBenchmarkCancelUnconfirmed             = "BENCHMARK_CANCEL_UNCONFIRMED"
-	ErrorBenchmarkURLRequired                   = "BENCHMARK_URL_REQUIRED"
-	ErrorBenchmarkModelsEmpty                   = "BENCHMARK_MODELS_EMPTY"
-	ErrorBenchmarkDatasetEmpty                  = "BENCHMARK_DATASET_EMPTY"
+	ErrorBenchmarkPriorityClassGateway = "BENCHMARK_PRIORITY_CLASS_GATEWAY"
+	ErrorBenchmarkExternalURLRequired  = "BENCHMARK_EXTERNAL_URL_REQUIRED"
+	ErrorBenchmarkServerActive         = "BENCHMARK_SERVER_ACTIVE"
+	ErrorBenchmarkRunConflict          = "BENCHMARK_RUN_CONFLICT"
+	ErrorBenchmarkAgentRPCUnavailable  = "BENCHMARK_AGENT_RPC_UNAVAILABLE"
+	ErrorBenchmarkCancelUnconfirmed    = "BENCHMARK_CANCEL_UNCONFIRMED"
+	ErrorBenchmarkURLRequired          = "BENCHMARK_URL_REQUIRED"
+	ErrorBenchmarkModelsEmpty          = "BENCHMARK_MODELS_EMPTY"
+	ErrorBenchmarkDatasetEmpty         = "BENCHMARK_DATASET_EMPTY"
+	// ErrorBenchmarkDatasetTooLarge: the imported dataset, answered as the
+	// create carries it, is {bytes} bytes, over the {limit} a create takes;
+	// {samples} is how many samples it holds.
+	ErrorBenchmarkDatasetTooLarge               = "BENCHMARK_DATASET_TOO_LARGE"
 	ErrorBenchmarkArtifactDirUnavailable        = "BENCHMARK_ARTIFACT_DIR_UNAVAILABLE"
 	ErrorBenchmarkTokenizerEmpty                = "BENCHMARK_TOKENIZER_EMPTY"
 	ErrorBenchmarkTokenizerUnsupported          = "BENCHMARK_TOKENIZER_UNSUPPORTED"
@@ -375,6 +383,10 @@ const (
 	ErrorDataParallelGPUCount         = "DATA_PARALLEL_GPU_COUNT"
 	ErrorDataParallelAttentionDivisor = "DATA_PARALLEL_ATTENTION_DIVISOR"
 	ErrorFieldInvalid                 = messages.ErrorFieldInvalid
+	ErrorRequestFieldUnknown          = messages.ErrorRequestFieldUnknown
+	ErrorRequestFieldType             = messages.ErrorRequestFieldType
+	ErrorRequestFieldMisplaced        = messages.ErrorRequestFieldMisplaced
+	ErrorRequestFieldDuplicate        = messages.ErrorRequestFieldDuplicate
 	ErrorEngineInvalid                = messages.ErrorEngineInvalid
 	ErrorExtraArgsInvalid             = messages.ErrorExtraArgsInvalid
 	// ErrorExtraArgsJSONInvalid answers a JSON-valued engine flag typed into
@@ -412,6 +424,11 @@ const (
 	ErrorAutoPlacementTPRequired  = messages.ErrorAutoPlacementTPRequired
 	ErrorAutoPlacementPDMultiNode = messages.ErrorAutoPlacementPDMultiNode
 	ErrorPlacementGPUNotOnNode    = messages.ErrorPlacementGPUNotOnNode
+	// A request's placement numbers and the cards they must fit
+	// (planning.RequestPlacementNumbers, planning.CheckPinnedParallelism).
+	ErrorPlacementNumberInvalid         = messages.ErrorPlacementNumberInvalid
+	ErrorPlacementGPUDuplicate          = messages.ErrorPlacementGPUDuplicate
+	ErrorPlacementParallelCardsMismatch = messages.ErrorPlacementParallelCardsMismatch
 	// ErrorPlacementModeShape: PUT /deployments/{id}/placement-mode on a
 	// single-node deployment, which states its placement in its node
 	// requirements.

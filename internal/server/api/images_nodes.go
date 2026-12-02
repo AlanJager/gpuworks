@@ -12,7 +12,11 @@ import (
 // Per-node image actions: fetch, peer sync, retry, cancel, remove, inspect.
 
 func (a *apiHandlers) syncImageToNode(w http.ResponseWriter, r *http.Request) {
-	a.fetchImageForNode(w, r, decodeImageNodeSyncRequest(r), "load")
+	req, ok := decodeImageNodeSyncRequest(w, r)
+	if !ok {
+		return
+	}
+	a.fetchImageForNode(w, r, req, "load")
 }
 
 func (a *apiHandlers) probeImageToNode(w http.ResponseWriter, r *http.Request) {
@@ -20,7 +24,10 @@ func (a *apiHandlers) probeImageToNode(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorImageSyncUnavailable, "image peer probe is not configured", nil)
 		return
 	}
-	req := decodeImageNodeSyncRequest(r)
+	req, ok := decodeImageNodeSyncRequest(w, r)
+	if !ok {
+		return
+	}
 	if req.SourceNode == "" {
 		writeProductError(w, http.StatusBadRequest, ErrorImageSyncUnavailable, "source_node is required for image peer probe", nil)
 		return
@@ -46,7 +53,10 @@ func (a *apiHandlers) probeImageToNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) retryImageToNode(w http.ResponseWriter, r *http.Request) {
-	req := decodeImageNodeSyncRequest(r)
+	req, ok := decodeImageNodeSyncRequest(w, r)
+	if !ok {
+		return
+	}
 	if req.ArchivePath != "" || (imagecatalog.FetchRequest{Source: req.Source}).IsLocalFetch() {
 		a.fetchImageForNode(w, r, req, "retry")
 		return

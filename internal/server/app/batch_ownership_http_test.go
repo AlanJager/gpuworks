@@ -146,7 +146,7 @@ func TestConsoleBatchesAreReadableByTheirUsersHTTPKeys(t *testing.T) {
 		t.Errorf("restricted batch execution=%d %s", code, raw)
 	}
 
-	other := store.User{Username: "other-owner", PasswordHash: owner.PasswordHash, Role: "user"}
+	other := store.User{TenantID: store.DefaultTenantID, Username: "other-owner", PasswordHash: owner.PasswordHash, Role: "user"}
 	if err := st.DB().Create(&other).Error; err != nil {
 		t.Fatal(err)
 	}

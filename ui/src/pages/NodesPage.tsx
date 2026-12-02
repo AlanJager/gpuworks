@@ -26,6 +26,9 @@ import { useTranslation } from "react-i18next";
 import ResourceTable, { storedPageSize, type ServerSort } from "../components/resourceTable/ResourceTable";
 import { NODE_TABLE_ID, nodeColumns } from "./nodes/nodeColumns";
 import NodeDetailDrawer, { type NodeDetailTab } from "./nodes/NodeDetailDrawer";
+import NodeInUseDialog from "./nodes/NodeInUseDialog";
+import { deploymentReferences, type DeploymentReference } from "../deploymentReferences";
+import { APIError } from "../apiError";
 import { usePagedList } from "../pagedList";
 import PageHeader from "../components/PageHeader";
 import AddNodeDrawer from "../components/AddNodeDrawer";
@@ -111,6 +114,7 @@ export default function NodesPage() {
   const [confirmingDelete, setConfirmingDelete] = useState<Node | null>(null);
   const [forceDelete, setForceDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [inUse, setInUse] = useState<{ node: Node; force: boolean; deployments: DeploymentReference[]; deletable: boolean } | null>(null);
   const [editingLabels, setEditingLabels] = useState<Node | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const onUpgradeEvent = (event: UpgradeEvent) => {
@@ -182,17 +186,28 @@ export default function NodesPage() {
     [data?.labels],
   );
 
-  const deleteNode = async (node: Node) => {
+  const deleteNode = async (node: Node, force = forceDelete, withStoppedDeployments = false) => {
     setDeleting(true);
     try {
-      const result = await api.deleteNode(node.uuid, forceDelete);
-      const agentUninstalled = result?.agent_uninstalled ?? !forceDelete;
+      const result = await api.deleteNode(node.uuid, force, { withStoppedDeployments });
+      const agentUninstalled = result?.agent_uninstalled ?? !force;
       message.success(t(agentUninstalled ? "message.deleted" : "message.forceDeleted"));
       setConfirmingDelete(null);
+      setInUse(null);
       setSelectedNodeUUIDs((current) => current.filter((uuid) => uuid !== node.uuid));
       if (detail?.uuid === node.uuid) setDetail(null);
       refetch();
     } catch (e) {
+      // The deployments that keep it are named, with the deletion of both
+      // offered when the server says they are all stopped (GWKS-558).
+      if (e instanceof APIError && e.code === "NODE_IN_USE") {
+        const refs = deploymentReferences(e.params);
+        if (refs.deployments.length > 0) {
+          setConfirmingDelete(null);
+          setInUse({ node, force, ...refs });
+          return;
+        }
+      }
       message.error(
         t("message.deleteFailed", { detail: (e as Error).message }),
       );
@@ -357,6 +372,8 @@ export default function NodesPage() {
         </Checkbox>
         {forceDelete && <p role="alert">{t("delete.forceWarning")}</p>}
       </Modal>
+      {inUse && <NodeInUseDialog name={nodeDisplayName(inUse.node)} deployments={inUse.deployments} deletable={inUse.deletable}
+        onDeleteWith={() => deleteNode(inUse.node, inUse.force, true)} onClose={() => setInUse(null)} />}
       {scheduling && (
         <NodeSchedulingModal node={scheduling} onClose={() => setScheduling(null)} onChanged={() => refetch()} />
       )}

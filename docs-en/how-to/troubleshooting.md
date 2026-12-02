@@ -303,8 +303,8 @@ The instance list for the same cloud account is read at most once per round and 
 when the vendor tool first stopped responding (the first consecutive failure; cleared after a successful probe) and the specific error.
 
 > An accelerator probe failure **does not** take a node offline or change its connection status: a connected node is “Online”, and the terminal, diagnosis, and reconnect actions remain available—
-> a node with a stuck driver is precisely one you need to log in to investigate. When probing fails, information known only to the vendor tool (GPU memory, UUID, health) retains the last successful probe results,
-> marked by “Vendor tool did not answer”; which cards are in the machine and who owns them come from the PCI bus and are unaffected.
+> a node with a stuck driver is precisely one you need to log in to investigate. After a failed probe, memory and UUID retain their last readings. The PCI bus identifies the cards and their ownership.
+> A confirmed inventory timeout displays “GPU inventory timed out” on a previously healthy, node-owned card that PCI still identifies. Cards already at Warning or Error retain their cause and evidence.
 
 **Act on the check results**
 
@@ -486,10 +486,12 @@ but is missing from the cards listed by `nvidia-smi`, usually because the driver
 These cards still appear in the accelerator list (their physical presence is a fact; the agent reads sysfs directly to enumerate PCI in milliseconds, independently of the driver),
 but cannot be scheduled; the model name comes from `pci.ids`. CUDA is often unusable across such a host. Check on the node before deploying, and reset these cards if necessary.
 
-**`VENDOR_CLI_UNANSWERED`: card information is temporarily unreadable**
+**PCI identifies the card, but the vendor tool did not answer**
 
-A card's health is “Not readable” (`VENDOR_CLI_UNANSWERED`): the card is bound to its vendor driver, but the vendor CLI did not respond at all in this round
-(timed out or is not installed), so nothing is known beyond its PCI identity. This does not mean the card is faulty. Check the node's GPU probe error and run the CLI manually on the node.
+- When a card is first discovered with its vendor driver bound and the tool does not answer, it shows “Not readable” (`VENDOR_CLI_UNANSWERED`, Error). New placements are blocked by default. Only its PCI identity has been confirmed.
+- A previously healthy, node-owned card shows “GPU inventory timed out” (`GPU_PROBE_TIMEOUT`, Warning) on a confirmed inventory timeout. It remains schedulable by default. A card already reporting a warning or fault keeps that finding, such as a pending reset.
+
+Check the probe error and its start time in the node details. Run the vendor tool on the node to verify the current readings.
 
 ### Host Sees the Card but Container Does Not
 
@@ -704,7 +706,7 @@ There are five additional runtime and filesystem checks (see [Runtime Provisioni
 | Level | Scheduling | Meaning |
 |---|---|---|
 | OK | As usual | No findings, or only resolved historical errors (`MEMORY_ERROR_HISTORY`) |
-| Warning | As usual, but used only when there are not enough healthy cards (evaluation results include `degraded_gpus_used`) | `MEMORY_REPAIR_PENDING` (reset pending), `VENDOR_HEALTH_WARNING` (vendor tool Warning), `PCIE_LINK_DEGRADED` (PCIe link degraded), `pcie_errors` (recovered PCIe errors), `NVLINK_DOWN` (NVLink down) |
+| Warning | As usual, but used only when there are not enough healthy cards (evaluation results include `degraded_gpus_used`) | `MEMORY_REPAIR_PENDING` (reset pending), `GPU_PROBE_TIMEOUT` (GPU inventory timed out), `VENDOR_HEALTH_WARNING` (vendor tool Warning), `PCIE_LINK_DEGRADED` (PCIe link degraded), `pcie_errors` (recovered PCIe errors), `NVLINK_DOWN` (NVLink down) |
 | Fault | Stopped | `MEMORY_UNCORRECTABLE_ERRORS`, `MEMORY_REMAP_FAILED`, `RESET_REQUIRED`, `REBOOT_REQUIRED`, `POWER_CYCLE_REQUIRED`, `VENDOR_HEALTH_FAULT`, `RUNTIME_UNUSABLE` (the runtime cannot use this card), `DRIVER_INIT_FAILED` (the driver did not bring it up), `VENDOR_CLI_UNANSWERED` (the vendor CLI did not respond, so information is unreadable), `PCIE_FATAL_ERRORS` (fatal PCIe errors) |
 
 Whether a card is usable is a conclusion the server determines once when saving the card (combining health level, card ownership, and usage outside the platform).
@@ -1077,6 +1079,8 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 |---|---|---|
 | `AUTOMATIC_PLACEMENT_STALE` | 409 | Resources have been occupied since evaluation, or nodes no longer meet the node requirements; evaluate again |
 | `NODE_REQUIREMENTS_UNMET` | 400 | The selected node does not meet the deployment's node requirements; `params.detail` identifies the key and required values |
+| `PLACEMENT_GPU_DUPLICATE` | 400 | `placement.gpus` (or a multi-node or PD unit's `gpus`) states the same card twice (`params.field` the path of the second statement, `params.gpu` the card). State each card once |
+| `PLACEMENT_PARALLEL_CARDS_MISMATCH` | 400 | A stated TP does not fit the cards `placement.gpus` pins (`params.field` is `placement.tp`, with `tp`, `pp`, `dp`, `gpus`, `nnodes`, `required` and `pinned`): across nodes TP×PP×DP must equal the cards pinned per node × the node count; on one node one replica's TP×PP×DP must not exceed the pinned cards (spare pinned cards are allowed). Change the degrees or the pinned cards, or leave TP out to derive it from the pins |
 | `PLACEMENT_GPU_NOT_ON_NODE` | 400 | A create, edit, or evaluation names a GPU index the selected node does not have (`params.node`, `params.gpu_index`, `params.node_gpus`); an index means a card on one node only, so after a node change choose cards again or name none |
 | `UNIT_PLACEMENT_NONE` | 409 | No group of nodes can take an automatically placed multi-node or PD request (create, evaluate, or scale) now. `params` gives the node total `nodes` and how many each check left out: `unmet` (node requirements not met), `cordoned`, `offline`, `busy` (not enough free cards), `no_network` (no usable compute network); `largest` is how many nodes the largest group has. Satisfy the item with the largest count, or place manually |
 | `AUTO_PLACEMENT_TP_REQUIRED` | 400 | An automatic multi-node request has no `placement.tp`, so the platform does not know how many free cards each node needs; fill in TP (and PP) |
@@ -1100,7 +1104,9 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 |---|---|
 | `no_fit` | Fixed startup requirement per card > available GPU memory; parameters include `required_gib`, `available_gib`, `tp`, and `gpu_memory_utilization`, plus `foreign_gib` (what outside processes hold) and `foreign_headroom_gib` (the headroom kept beside them; absent when the deployment policy keeps none, and adjusted under Settings › Nodes & deployments › Deployment) on a card shared with processes outside the platform |
 | `insufficient_empty_gpus` / `insufficient_shared_gpus` | Not enough idle whole cards / shareable cards |
-| `pinned_gpus_unavailable` | The cards a manually placed PD instance is pinned to are held by other deployments; the parameters give `node`, `gpus` (the pinned card indexes), and `holders` (the deployments holding them). The instance does not switch to other free cards on the node but waits for the pinned cards: stop or move the deployments holding them, or switch this deployment to automatic placement (`PUT /deployments/{id}/placement-mode`) so the platform uses free cards. When a pinned card is held outside the platform, is not healthy, or is free but still does not fit, the corresponding reason code applies |
+| `external_resource_unavailable` | The platform the node runs on (for example ZStack Cloud's GPU leases) did not reserve the resources behind the cards the replica would use, so the replica was not started; the parameters give `node` and `gpus` (plus `rank` for a multi-node deployment). What the platform returned is in the server log line `external resource reservation refused`. The controller tries again after a backoff (the node goes to the back of the candidates for about 2 minutes, and node status reports do not re-trigger the deployment for about 20 seconds), and the same refusal is recorded once per waiting window. If it keeps failing, check the node's GPU allocation on that platform |
+| `pinned_gpus_too_few` | The whole cards a manually placed single-node deployment is pinned to cannot hold its replica count at once (for example, scaled before scaling checked this): the replicas that fit are running and the rest never start. The parameters are those of `PINNED_GPUS_TOO_FEW`, plus `node`. Lower the replica count, pin more cards, or switch to automatic placement |
+| `pinned_gpus_unavailable` | The cards a manually placed deployment (a single-node replica or a PD instance) is pinned to are held by other deployments; the parameters give `node`, `gpus` (the list of pinned card indexes), and `holders` (the deployments holding them, each with its name `deployment` and the `state` of its instance on those cards, such as `starting`, `running`, `sleeping` or `removing`; in older records `gpus` and `holders` are both comma-separated text). The replica does not switch to other free cards on the node but waits for the pinned cards: stop or move the deployments holding them, pin other cards, or switch this deployment to automatic placement (for PD, `PUT /deployments/{id}/placement-mode`) so the platform uses free cards. When a pinned card is held outside the platform, is not healthy, or is free but still does not fit, the corresponding reason code applies |
 | `waiting_for_yield` | The replica fits once deployments sharing its cards by yield policy give them up, and waits for them; the parameters give `node`, `holders` (each holding deployment with `at_once`, or `idle_sec` and for yield-on-a-turn `max_serve_sec`: the terms it gives way to this deployment on) and `instances`. It resolves by itself when the holders sleep; see [How a New Deployment Gets onto a Shared Card](scheduling-center.md#新部署怎样放到共用的卡上). A holder with never yield is never asked to give way |
 | `reserved_for_sleepers` | The deployment does not fit only because sleeping deployments keep their cards for a request's wake; the parameters give `node`, `gpus` (the cards it would have used) and `sleepers` (each sleeper with `deployment` and its yield policy `policy`). A sleeping deployment that shares cards keeps them only when a request can wake it; a sleep you or a schedule ordered (a held sleep) keeps none. Fix: pick another card, turn on sleep for this deployment with a yield policy that can share cards, or put the deployment holding the cards to sleep by hand; see [How a New Deployment Gets onto a Shared Card](scheduling-center.md#新部署怎样放到共用的卡上) |
 | `does_not_wait_for_yield` | Deployment form preview only: it fits once the deployments holding its cards sleep, but this deployment never yields and does not wait for them; the parameters give `node`, `gpus`, `holders` (holders that give way to a deployment sharing cards) and `blockers` (holders that never yield), each with `deployment` and its yield policy `policy`. Fix: turn on sleep for this deployment with a yield policy that can share cards; with `blockers`, also pick another card or give them a yield policy that can share cards |
@@ -1186,7 +1192,7 @@ For the order of the four (cluster default → template → raised to the engine
 The budget applies while waiting for health checks after instance startup. Its value is determined when the instance is created; changes affect only instances started afterward.
 Exceeding the budget fails the startup attempt and triggers recreation according to the rules below.
 
-When the engine log shows it serving but the instance message stays `waiting for engine health: … result=connection_refused`, the manual command most likely states no `--port`: the engine listens on its own default port while the health check dials the port the platform assigned, and a larger budget does not help. Add `--port ${GPUWORKS_API_PORT}` to the command and deploy again; see [Ports and Platform Variables in a Manual Command](../explanation/launch-config.md#手工命令的端口与平台变量).
+When the engine log shows it serving but the instance message stays `waiting for engine health: … result=connection_refused`, the manual command most likely states no `--port`: the engine listens on its own default port while the health check dials the port the platform assigned, and a larger budget does not help. When the platform can tell that the manual command states no API port, the instance message says so, and the start fails with `ENGINE_PORT_UNSTATED` rather than a timeout or a stall. Add `--port ${GPUWORKS_API_PORT}` to the command and deploy again; see [Ports and Platform Variables in a Manual Command](../explanation/launch-config.md#手工命令的端口与平台变量).
 
 **Start stalled: `engine start stalled`**
 
@@ -1296,10 +1302,10 @@ The gateway error body has the OpenAI shape: `{"error":{"message":"…","type":"
 | 429 + `Retry-After: 1` | `MODEL_BUSY` | The request carried `X-GPUWorks-If-Busy: reject` and no replica of the model has a free run slot. Send it again later, or drop the header to let the request queue as usual, see [Busy Rejection](../reference/openai-gateway.md#繁忙婉拒) |
 | 503 | `MODEL_ASLEEP` | No awake replica is available to serve requests. Wake it in the console or call `POST /api/v1/deployments/{id}/wake`; a schedule or a waiting wake also wakes it, see the [Scheduling Analysis](scheduling-center.md). Once sleep intent is issued, selected instances stop accepting new requests |
 | 503 | `MODEL_NOT_READY`, `DEPLOYMENT_START_FAILED` | No running replica: it is still starting, has failed, or has been stopped. Check instance status |
-| 503 | `MODEL_NODE_OFFLINE` | A replica is running, but its node's agent is not connected. Check the node's connection state |
+| 503 | `MODEL_NODE_OFFLINE` | A replica is running, but its node's agent is not connected and sent no heartbeat in the last 30 seconds (a node that just disconnected and is reconnecting is waited for first; see `DATA_LANE_UNAVAILABLE` below). Check the node's connection state |
 | 503 | `DISTRIBUTED_NOT_READY`, `DISTRIBUTED_LEADER_OFFLINE` | A rank or the leader in a multi-node deployment is not ready |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `did not reattach within 5s`) | The node data lane did not reconnect within 5 seconds of disconnecting. **Retryable**; there is no fallback to the control lane |
-| 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `has no live agent session`) | The agent is reconnecting: its old session closed and no new one registered within 5 seconds. **Retryable**. A node that was already offline when the request was routed gets `MODEL_NODE_OFFLINE`; one that disconnected after routing and sent no heartbeat in the last 30 seconds is not waited for and gets a 502 `UPSTREAM_UNAVAILABLE` |
+| 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `has no live agent session`) | The agent is reconnecting: its old session closed and no new one registered within 5 seconds. **Retryable**. When none of the deployment's replicas is on a connected node and one of them is on a node that sent a heartbeat in the last 30 seconds, the request is also routed there to wait for the reconnect, and gets this 503 if it does not come; a node with no heartbeat in the last 30 seconds is not waited for: `MODEL_NODE_OFFLINE` when it was already offline at routing, a 502 `UPSTREAM_UNAVAILABLE` when it disconnected after routing. A replica on a connected node is always tried first. Only single-node, non-PD deployments wait like this; a PD deployment still gets `MODEL_NODE_OFFLINE` at once, a multi-node one `DISTRIBUTED_*`, and a Playground request pinned to an instance `INSTANCE_OFFLINE`; a sole replica that is draining is held as if the deployment slept, as on a connected node |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `agent session did not accept the stream within 5s`) | The node's session did not accept the stream within the 5-second budget (opening it on that session's control or data lane timed out). **Retryable**. Usually right after an agent reconnect; it also happens when a session is stuck without any reconnect |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `data lane closed under an open stream`) | The data lane disconnected after the request reached the node but before a response arrived. **Retryable**. If it disconnects after the response starts, the client receives a truncated response |
 | 503 + `Retry-After: 2` | `PD_PREFILL_UNAVAILABLE` | The PD deployment has no available prefill instance |
@@ -1368,6 +1374,7 @@ See [Sleep / Wake](sleep-wake.md).
 | `YIELD_POLICY_NEEDS_SLEEP` | 400 | An edit turns sleep off while the deployment's yield policy (`params.policy`) is not never yield automatically; set the yield policy to never first |
 | `NODE_REPLACEMENT_INVALID` | 400 | The node-loss rescheduling wait must be 0 (never) or 60–604800 seconds |
 | `REPLICAS_PLACE_ON_TOO_MANY` | 400 | `place_on` names more nodes than the replicas being added |
+| `PINNED_GPUS_TOO_FEW` | 400 | A manually placed single-node deployment pins whole cards with `placement.gpus`, and those cards cannot hold the requested replicas at once: `params.gpus` is the list of pinned card indexes, `per_replica` the fewest cards each replica takes, `maximum` how many replicas fit at once, `replicas` how many were requested. Lower the replica count, pin more cards, or switch to automatic placement; an evaluation shows this error beside the replica count. Not checked with a dGPU memory limit, or on a node whose vendor shares cards by memory share (Apple, for example) |
 | `REPLICAS_PLACE_ON_REFUSED` | 409 | A node in `place_on` cannot take a new replica; `params.reason` is `unknown` (no such node), `offline`, `cordoned`, `requirements` (does not satisfy the node requirements), or `no_room` (the trial plan does not fit); an automatically placed multi-node deployment also has `no_group` (the named nodes cannot form a replica that fits: different compute networks or architectures, or not enough cards) |
 
 **Possible causes (agent-side failures)**
@@ -1614,10 +1621,10 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: eff0f8cdc1fc6886c10dc53cd6c1f66d5c3447d6318015a3a7fa450ff2a50ed1 ### Reconnect Manually -->
 <!-- translation-source-sha256: 64e3842de1709fe48ffaf23670317d1da0b979ce090588bb8acef71a5e0de5b2 ### Resolve the Last Error -->
 <!-- translation-source-sha256: 108381a2d432f34b03b95ee5b8f83943512a95ae31ab0880187e387eee3f2e4e ### The Cloud Platform Changed the Connection Address -->
-<!-- translation-source-sha256: 4f206b6067f403eb46d96dc113a00ebc2d489aef79cd5ba6ed1abbe891445e73 ## GPU Not Detected or Vendor Tool Did Not Answer -->
+<!-- translation-source-sha256: b993d4028da035a596397246a4cabb21732b9b5cdcfe47b75bec434ddc893414 ## GPU Not Detected or Vendor Tool Did Not Answer -->
 <!-- translation-source-sha256: 7c0cbae4bad413115d729d80091059b5efd0bbc0e0312f0dc914d6dcfc084bc2 ### GPU Count Is 0: Check Tools and Drivers First -->
 <!-- translation-source-sha256: a53303c45629885919cc151f74fd4bb036c0e159c65ca4ef4d3aadff3c10def4 ### Vendor Tool Did Not Answer or Readings Are Stale -->
-<!-- translation-source-sha256: 74b2722aad0df34ca6e673ef831a35a798f246c639a3dfd718e0a47d6b0afb58 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
+<!-- translation-source-sha256: da7a6e8eb97d9f08321f8f288b0ec7a45565fdf3f78935fef17ca97deb3abfd5 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
 <!-- translation-source-sha256: 7ebf5c9174ef8583f382fdc9479446b523c3851af93fa26195569e89ad2a8a6c ### Host Sees the Card but Container Does Not -->
 <!-- translation-source-sha256: c82ecdd35a71817d12d7d211f000826eb7579542a79020dc17542ddaf09e7e33 ### Card Is Passed Through, Has an Unavailable Vendor Driver, or Is Held by Another Driver -->
 <!-- translation-source-sha256: 59d4fd18ab6c3df62708bd59d220007ee7f82d925d5629e989bbb6fd9ae28ec8 ### Card Health Checks -->
@@ -1625,7 +1632,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: ea953d23612e21c2dd6138b94e0c8e87f6b306c392842579fed602afacdcca64 ### Card Is in Use by Processes Outside the Platform -->
 <!-- translation-source-sha256: 13f5bcd92b822ca98eee304c3b8abb770dc00adaaf99922bfd175f416305b74f ### Diagnosis Finds an Unrecognized Accelerator -->
 <!-- translation-source-sha256: ee757364d9f6ab51582b1385bf254d5a47bdb91fc5149888e0d78288ab0d7c4d ### Read the Diagnostic Report -->
-<!-- translation-source-sha256: 13b97b8ae33ac755d846e903ddc47768528d2a56aff80d40105d56844145d8a0 ## Accelerator Health States Such as “Reset Pending” and “Memory Fault” -->
+<!-- translation-source-sha256: c8865a67f6678d369e606c49ca98e560181cea85028a99000935765e7f41b88e ## Accelerator Health States Such as “Reset Pending” and “Memory Fault” -->
 <!-- translation-source-sha256: ae1e7ae65061f59b3ccd96ad07ff82746825c0323d39a19b7259a60f1bb9a0dd ## Runtime Initialization Failures and Filesystems on Container Nodes -->
 <!-- translation-source-sha256: c39f990bfae3446ae07db51c1aa7e253e2cc65d35133caafa6bb63b3626f571a ### Identify the Affected Path First -->
 <!-- translation-source-sha256: 0ccb8c8d028b71eee54152777e38affca320afe31e9df7f88a7295123f3d6d28 ### Resolve the Specific Error -->
@@ -1644,17 +1651,17 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 2e761edaeef85606c46762d1dc9680a3b996f61c30b4ae0b42ecf5b838256459 ### Why Candidates Switch and When Pulls Are Considered Stalled -->
 <!-- translation-source-sha256: 1032ac3a3086dc0bdfab0834acfa339935693f6e5b97faef8234bf02748ec5f1 ### Registry Rate Limits or Refused Connections -->
 <!-- translation-source-sha256: 28cfb7773daaae60e9e0285d967cb43b45bf53b7839887598260df0fb59f32ed ### Additional Checks for Digest References -->
-<!-- translation-source-sha256: 94afa58746779e032e7f720d30cdf437795e5688d923a8938624614b18ed8d9b ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
+<!-- translation-source-sha256: 30a791a3a807914dbb4fbbd94884a24c8b4578f843826e1b885d5ff127457f15 ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
 <!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
 <!-- translation-source-sha256: 71da95ca5ab9db8518ad2524787a82835f8ca14f9d5ce4d4724e240444103463 ### Find the Cause of This Failure -->
 <!-- translation-source-sha256: 2767b9a17fd44ed4e114c17cf95320e87486bc057a517077bf2be5a2b2a58bfc ### Insufficient GPU Memory or an Incorrect Startup Command -->
-<!-- translation-source-sha256: 81decddc5fe96b88875b257ebba3fd413d9756bb3e7cb5811312dba3e2e54551 ### Distinguish the Two Startup Timeouts -->
+<!-- translation-source-sha256: 29b39160ec92c3f3d14b7054f3017365c1182710bc4442cffb190b1b6c5da517 ### Distinguish the Two Startup Timeouts -->
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
 <!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->
 <!-- translation-source-sha256: add832ec4ab268d576c36b2fc99eba23a41a9ba25040cceb7b68ff0583f0f8ab ### Retry After Fixing the Cause -->
-<!-- translation-source-sha256: 9a0d3b26f07b18af50009812e57ba83c2151a2d170f03f4dad39c0699c395d42 ## Gateway Returns 401, 404, or 503 -->
+<!-- translation-source-sha256: be5e4b2aeb95d3afa4a18ee996c9a1e467f7775bf9b72800a738204d215d37b8 ## Gateway Returns 401, 404, or 503 -->
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
-<!-- translation-source-sha256: 0e3041f49383f6df9bdad9e0f779abe9dad3c8fc082a5d108e8da5e178c515bc ## Sleep / Wake Failure -->
+<!-- translation-source-sha256: e6b55791476f8ab1165d856921d599f01181f2bd499f127b2a26e330931423c1 ## Sleep / Wake Failure -->
 <!-- translation-source-sha256: 6bed70deff3f0668d6c10fbbf64777d85d384d8c080f53cef873e0f3e0a97a34 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
 <!-- translation-source-sha256: b644afbe4321ae8504f06b77eb0b2273d535abb9bbc789682d32390b91efa3bb ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->

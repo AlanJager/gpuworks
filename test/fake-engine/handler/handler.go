@@ -46,10 +46,10 @@ type Options struct {
 	// to the log store, so the fixture must produce them too. Nil disables.
 	Logf func(format string, args ...any)
 
-	// Dialect selects which family of Prometheus metric names /metrics
-	// exposes: "vllm" (the default when empty) or "sglang". It mirrors the
-	// --dialect argv main.go already validates.
+	// Dialect selects the metric and rerank response formats: vllm (default) or sglang.
 	Dialect string
+	// ReverseEmbeddings exercises consumers that must match batched rows by index.
+	ReverseEmbeddings bool
 	// MetricsObservationsPerScrape is how many identical-value observations
 	// each histogram family (and how many PromptTokens/CompletionTokens worth
 	// of new tokens each counter) gains on every /metrics scrape (default 1
@@ -201,45 +201,8 @@ func New(opts Options) *Engine {
 		writeJSON(w, map[string]any{"object": "list", "data": data})
 	})
 	registerCompletions(mux, opts, &stats, sleep, logf)
-	mux.HandleFunc("/v1/embeddings", func(w http.ResponseWriter, r *http.Request) {
-		if !requireMethod(w, r, http.MethodPost) {
-			return
-		}
-		var request struct {
-			Input any `json:"input"`
-		}
-		if err := decodeJSON(r, &request); err != nil {
-			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
-			return
-		}
-		if request.Input == nil {
-			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "input is required")
-			return
-		}
-		writeJSON(w, map[string]any{"object": "list", "data": []any{map[string]any{"object": "embedding", "index": 0, "embedding": []float64{0.125, -0.25, 0.5}}}, "model": opts.Model, "usage": map[string]int{"prompt_tokens": 1, "total_tokens": 1}})
-	})
-	mux.HandleFunc("/v1/rerank", func(w http.ResponseWriter, r *http.Request) {
-		if !requireMethod(w, r, http.MethodPost) {
-			return
-		}
-		var request struct {
-			Query     string            `json:"query"`
-			Documents []json.RawMessage `json:"documents"`
-		}
-		if err := decodeJSON(r, &request); err != nil {
-			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
-			return
-		}
-		if strings.TrimSpace(request.Query) == "" || len(request.Documents) == 0 {
-			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "query and documents are required")
-			return
-		}
-		results := make([]map[string]any, len(request.Documents))
-		for index := range request.Documents {
-			results[index] = map[string]any{"index": index, "relevance_score": 1.0 / float64(index+1)}
-		}
-		writeJSON(w, map[string]any{"id": "fake-engine-rerank", "model": opts.Model, "results": results})
-	})
+	mux.HandleFunc("/v1/embeddings", embeddingsHandler(opts))
+	mux.HandleFunc("/v1/rerank", rerankHandler(opts))
 	mux.HandleFunc("/v1/audio/transcriptions", func(w http.ResponseWriter, r *http.Request) {
 		if !requireMethod(w, r, http.MethodPost) {
 			return

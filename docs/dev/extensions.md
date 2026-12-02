@@ -40,7 +40,8 @@ func main() {
 - `Extensions.Modules` 交给 `serve`；`migrate`、`reset-password`、`support-bundle` 与追加子命令打开数据库时也带上模块的迁移（追加子命令用 `cli.Env.OpenMaintenanceStore`）。
 - `Extensions.UI` 替换内嵌的社区版控制台，布局与 `internal/server/webui/dist` 相同；为空时服务内嵌构建。
 - `Distribution` 是该构建自己的发布通道：版本检查、通知、目录更新与升级都读它，签名索引里的版本名不符即拒绝。它的版本名必须与 `Edition` 相同，否则启动即 panic。
-- `InstallHooks` 在 `install`、`upgrade` 时依次执行，`uninstall` 时倒序执行，用于设备权限之类必须由 root 完成的主机步骤。核心自己的钩子（[主机身份](#管理-server-的主机身份)的 systemd drop-in）排在它们之前，所以安装时先执行、卸载时最后执行。钩子拿到的 `Layout.UnitDir` 只在 systemd 模式下非空，没有它时主机身份钩子什么也不做；控制台升级不执行钩子。
+- `InstallHooks` 在 `install`、`upgrade` 时依次执行，`uninstall` 时倒序执行，用于设备权限之类必须由 root 完成的主机步骤。核心自己的钩子（[主机身份](#管理-server-的主机身份)的 systemd drop-in）排在它们之前，所以安装时先执行、卸载时最后执行。钩子拿到的 `Layout.UnitDir` 只在 systemd 模式下非空，没有它时主机身份钩子什么也不做；控制台升级不执行钩子。钩子写进单元、由 systemd 以 root 执行的步骤（`ExecStartPre=+…`）只运行固定路径上的系统工具，就像核心的主机身份 drop-in 那样（[ADR 0092](../adr/0092-host-identity-root-steps-run-system-tools.md)）：不执行 `Layout.Binary()`，专用安装目录里的主程序属于服务账户，服务账户改写它之后的下一次启动就以 root 执行它；也不执行服务账户能改的其他程序或路径。
+- `ServiceStoppedSteps` 是 `install` 在服务停止时对安装的数据执行的步骤，例如带集群运行时的构建把 SQLite 主库转换为单成员副本库（[ADR 0093](../adr/0093-install-steps-with-the-service-stopped.md)）。每个步骤的 `Check` 在 `install` 替换二进制或写 `server.yaml` 之前只读执行；注册了停服步骤的构建，`install` 一律拒绝控制面集群成员；有步骤报告有事要做时，`install` 停服、核实监听地址已释放、做与 `upgrade` 相同的快照（快照、它装的二进制、换上的二进制与数据库指纹记在数据目录的 `.gpuworks-pending-install.json`，按 ADR 0093 决策 2 的表决定沿用、重拍还是指明冷备份），写好快照后再检查一遍，最后在服务启动前以服务账户（`selfinstall.Command.As`）执行 `Apply`。停服之后的任何失败都让服务保持停止，错误里写明快照与恢复步骤。没有步骤有事要做时，`install` 与原来一样。`upgrade` 与控制台升级不执行这些步骤。
 
 官方构建传零值。`Edition` 与 `Distribution` 的按版本名作用域只服务分叉构建，官方发布流程不再扩展它们（ADR 0071）。
 
@@ -74,18 +75,50 @@ type Service interface{ Run(ctx context.Context) error }
 | `ReapplySchedulingHolds()` | 保持者的答案变了：请求对全部节点（及其卡）重新应用一次保持，不等各节点的下次状态上报 |
 | `ReapplySchedulingHoldsFor(ids)` | 同上，但只对答案变了的那些节点（按节点 id）及其卡重新应用 |
 | `NodeFleet(ctx)` | 全部节点的保持事实（`store.NodeHoldFacts`），按 id（加入顺序）排序，读池上一次查询 |
+| `NodeFleetWork(ctx)` | 同 `NodeFleet`，另带每个节点的活动实例数（`store.NodeWork`），读池上一次查询；第一次调用后，节点的活动实例数在零与非零之间变化时在 `store.NodeFleetTopic` 上发 `NodeWorkChanged`，见[保持者的重新应用与节点集合](#保持者的重新应用与节点集合) |
 | `CardFleet(ctx)` | 全部卡的保持事实（`store.CardHoldFacts`），按节点 id、再按卡的身份排序，读池上一次查询 |
 | `NodeIdentity(ctx, ids, salt)` | 指定节点的加盐硬件身份（`store.NodeIdentity`），原始序列号不出核心，见[节点身份与节点清单](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | 按加入顺序分页的节点清单（`store.NodeInventoryPage`）：名称、加入时间、自己的卡（序号、型号、有无序列号） |
 | `NodeNamesByID(ctx, ids)` | 指定节点的显示名，以 id 为键（`map[uint]string`），读池上一次查询 |
 | `ClusterObservation(ctx, timeout)` | 本 server 所在控制面集群的一次观测（`app.ClusterObservation`）：成员、角色、谁在回应、能否再失去一个成员；与 `cluster-status` 报告同源。单机或不含集群运行时的构建回答 `Clustered: false`。只读，可在 `Init` 之后、服务请求时调用；每个探测以 `timeout` 为限并依次进行 |
 | `HostIdentity(salt)` | 管理 server 所在机器的加盐身份（`hostidentity.Salted`），见[管理 server 的主机身份](#管理-server-的主机身份) |
+| `DeclareIdentitySources(names...)` | 认领身份源的来源名（`user_identities.source`，`[a-z][a-z0-9_]{1,31}`），一个名字只属于一个模块，已被别的模块认领时返回 `IDENTITY_SOURCE_CONFLICT`，见[身份连接器](#身份连接器) |
+| `OfferSignIn(entry)` | 在登录页放一个登录入口（`app.SignInEntry{Source, Label, Icon, Start}`；`Icon` 是预留字段，控制台目前不显示）：来源须是本模块认领的，`Start` 须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查） |
+| `Accounts()` | 本模块身份源的账号操作（`*accounts.Accounts`，包 `internal/server/accounts`），见[身份连接器](#身份连接器)；任何时候都可调用 |
+| `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `Accounts().SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝，见[身份连接器](#身份连接器) |
+| `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
-`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID` 与 `HostIdentity` 不是注册，任何时候都可调用）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
+`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
 
 扩展路由挂在 `/api/v1/x/<名>/` 下：`api.RouteSpec.Pattern` 相对 `/api/v1`，是 `/x/<名>` 或以 `/x/<名>/` 开头，且是规整的路径（没有 `.`、`..`、`//` 与结尾的 `/`）；越出自己的命名空间、路径不规整，或同一方法下两个模式只差参数名（`{id}` 与 `{name}`），都在路由构建时 panic。核心不在 `/api/v1/x/` 下注册任何路由，所以模块名可以与核心路径段同名（如 `nodes`），也不会与核心将来新增的路径冲突。
 
+路由的访问级别（`api.RouteSpec.Access`）有四档：`AccessRead`（任意登录用户与平台令牌，读令牌只能读）、`AccessAdmin`（管理员，会话或平台令牌）、`AccessAdminSession`（管理员的登录会话）与 `AccessPublic`（不认证）。公开路由按客户端地址限流，规则与插件包的 `public` 路由相同（默认每分钟 60 次、突发 30，超出回 429 `TOO_MANY_REQUESTS` 与 `Retry-After`）；这条链路从不读取、也从不续期会话，处理函数拿不到调用方是谁；它不能对 AI 助手可读。`RouteSpec.SignIn` 标明一条公开路由属于登录流程（身份连接器的起始与回调，包括 SAML 回传结果的 POST），只有 `AccessPublic` 的路由能设，否则挂载时 panic；整台服务端受限时它照常放行（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。
+
 所有 `Init` 结束后，server 先释放本构建没有任何模块认领的扩展停止调度与卡的保持（换了构建或去掉了模块时，它们不会一直留着），有保持者（节点或卡）时再对全部节点及其卡应用一次保持，然后构建功能门（`featuregate.New`）并交给 API。
+
+## 身份连接器
+
+身份连接器与站点的身份源（OIDC、SAML、办公平台的 OAuth2 等）对话；账号、会话与停用都在核心，连接器读不到用户表，也不设置会话 Cookie（[ADR 0085](../adr/0085-external-identity-connectors.md)）。编译模块这样做一个跳转式连接器：
+
+1. 在 `Init` 里 `DeclareIdentitySources("acme")` 认领来源名，挂一条 `AccessPublic` 的 GET 起始路由和身份源回调要用的 `AccessPublic` 路由，都标 `SignIn: true`（例如 `api.RouteSpec{Method: http.MethodGet, Pattern: "/x/acme/start", Access: api.AccessPublic, SignIn: true, Feature: "acme.sign_in"}`，回调同理），整台 server 被限制时它们照常可用（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）；再 `OfferSignIn` 把起始路由放到登录页。
+2. 用户点登录页的按钮时，浏览器先到核心的 `GET /api/v1/auth/sign-in/start?source=acme`：核心设一次性的浏览器绑定 Cookie，再把浏览器带到起始路由，查询参数 `handle` 是由来源与绑定派生的句柄。起始路由把 `handle` 留在服务端，以一个随机的 state id 为键（例如模块自己的表，随 10 分钟的绑定一起过期），只把这个 id 放进带去身份源的 `state`；`handle` 不放进 URL，也不记日志。原因：`handle` 会经身份源的 URL 进到浏览器历史、身份源与代理的日志里；在受害者的绑定 Cookie 还有效时拿到它的人，可以用自己的身份换一张绑到受害者浏览器的票据，把受害者登进自己的账号（登录 CSRF）。
+
+   核心自己这一跳也把 `handle` 放在查询参数里：到起始路由的 302 是同源的，这个 URL 只进入发起登录的那个浏览器的历史和站点自己的反向代理日志，不经过身份源。这可以接受，因为单有 `handle` 换不来登录：用它换到的票据只在带着对应绑定 Cookie 的浏览器里兑换得了，攻击者还得让受害者的浏览器在 10 分钟的绑定有效期内打开自己的兑换链接；在别的浏览器里出示过的票据当场作废。
+3. 回调路由按 `state` 取回 `handle`，自己校验身份源的结果，然后以 `CompleteSignIn(w, r, "acme", subject, accounts.Profile{Username: …}, handle)` 结尾；身份源拒绝了、或带回的结果校验不过（state 对不上、身份源报错）时以 `RefuseSignIn(w, r, "acme", cause)` 结尾。回调必须以这两者之一结尾，之后不再写响应。`CompleteSignIn` 成功时把浏览器 302 到核心的 `/api/v1/auth/complete?ticket=<票据>`，核心只在持有对应绑定的浏览器里兑换它（[API 参考](../reference/api.md#通过身份连接器登录)）；被拒时核心把拒绝写进一次性的拒绝 Cookie，把浏览器送到登录页显示。登录页能显示的拒绝是核心定的一个封闭集合，带参数（例如 `IDENTITY_USERNAME_TAKEN` 的用户名、`IDENTITY_SIGN_IN_FAILED` 的入口名）；其他原因记日志，显示为 `SERVICE_UNAVAILABLE`。`EXTERNAL_IDENTITY_INVALID` 不在集合里：它说明连接器交给核心的资料不合规定（用户名为空、首尾有空格或超过 64 个字符，显示名或邮箱过长；任一项含非法 UTF-8 或控制字符；用户名含零宽、方向标记之类看不见的字符。显示名里的这类字符照常接受：组合 emoji 和一些文字的正常写法要用到它们），登录的人改不了，要修的是连接器。浏览器的回调只能这样结尾：连接器自己跳转无法让登录页显示拒绝。`Accounts().SignIn` 直接返回票据或带码的拒绝，供不经浏览器的场合使用（例如测试）。
+
+`*accounts.Accounts` 的每个操作都以来源名为范围，来源不是本模块认领的返回 `IDENTITY_SOURCE_CONFLICT`：
+
+| 方法 | 作用 |
+|---|---|
+| `SignIn(source, subject, profile, handle)` | 按 `(source, subject)` 找链接的账号；没有时按 `server.yaml` 的 `auth.external.provision`：`auto`（默认）建一个角色为 `user`、没有本地密码的账号，`existing` 拒绝（`IDENTITY_NOT_PROVISIONED`）。返回绑定到 `handle` 的一次性票据（60 秒）。从不按用户名或邮箱找账号，也从不改已链接账号的用户名 |
+| `Upsert(source, subject, profile)` | 目录同步一位成员：没有链接时建账号（不看 `provision`，目录是站点自己的），有链接时把用户名改成 `profile.Username` |
+| `Disable` / `Enable(source, subject)` | 停用、恢复链接的账号（停用的效果见[API 参考](../reference/api.md#会话什么时候失效)） |
+| `RevokeSessions(source, subject)` | 结束链接账号的全部管理会话，返回结束了几个；平台令牌与 API key 不受影响 |
+| `List(source, cursor, limit)` | 按链接顺序分页读本来源的账号（`accounts.Account{Subject, UserID, Username, Protected, Disabled}`），`limit` 为 1 到 500，超出返回 `ACCOUNTS_PAGE_LIMIT_INVALID`（`params.limit`、`params.max`）；`next` 为 0 时没有下一页 |
+
+`profile`（`accounts.Profile`）只有用户名、显示名与邮箱，不带角色：外部身份永远不能让谁成为管理员。管理员（角色为 `admin`，本地管理员也在其中）不受连接器管辖：对他们的 `Disable`、`Enable`、`RevokeSessions` 与会改用户名的 `Upsert` 一律返回 `IDENTITY_PROTECTED_USER`，这项检查在写入的同一事务里读角色，`SignIn` 照常（管理员显式链接过外部身份后可以用它登录）。用户名被占用返回 `IDENTITY_USERNAME_TAKEN`（`params.username`），核心不自动改名，由连接器换一个再试。每次写成功（`SignIn` 建账号、`Upsert` 建账号或改名、`Disable`、`Enable`、`RevokeSessions`），server 记一条 `account changed` 日志：`action`、`actor_module`（模块名）、`source`、`target_user_id`，不记 subject。这些方法读写数据库，不能在钩子里调用。
+
+插件包的连接器（`write:accounts` 权限、`host.accounts` 宿主接口与清单的 `sign_in`）与密码式连接器（LDAP）还没有实现。
 
 ## 保持者的重新应用与节点集合
 
@@ -99,7 +132,14 @@ type Service interface{ Run(ctx context.Context) error }
 答案取决于整个节点集合的保持者（例如按加入顺序挑选节点），用下面两样了解集合，而不是在 `Hold` 里记下见过的节点：
 
 - `NodeFleet(ctx)`：全部节点的保持事实，读池上一次查询。只用于启动时和节点集合变化之后合并执行的重算，不在每次上报或每个事件里调用，也不在钩子里调用。先订阅下面的主题再第一次读取，二者之间的变化就不会漏掉。
-- 总线主题 `store.NodeFleetTopic`：节点插入（三条插入路径）、删除，以及改变了保持事实（卡数或厂商；id、UUID、加入时间与所属 Kubernetes 集群不会变；或某张卡的保持事实：卡的增减，卡的序号、厂商或归属变化）的状态上报，各发一个事件，以节点 id 为键；用 `store.NodeFleetChangeOf(ev)` 读出 `{NodeID, Kind}`（`NodeInserted`、`NodeDeleted`、`NodeFactsChanged`），不要解析 `node` 主题的原因文本。没有改变保持事实的例行上报不发事件，所以发布方的开销不变。和所有总线主题一样，跟不上的订阅者只收到每个节点最新的一个事件，所以订阅者把任何事件都当作「这个节点、因而集合变了」，合并后从 `NodeFleet` 重算，不数事件。节点 id 删除后不再复用。
+- 总线主题 `store.NodeFleetTopic`：节点插入（三条插入路径）、删除，以及改变了保持事实（卡数或厂商；id、UUID、加入时间与所属 Kubernetes 集群不会变；或某张卡的保持事实：卡的增减，卡的序号、厂商或归属变化）的状态上报，各发一个事件，以节点 id 为键；有模块调用过 `NodeFleetWork` 之后，节点的活动实例数在零与非零之间变化时也发一个（见下）。用 `store.NodeFleetChangeOf(ev)` 读出 `{NodeID, Kind}`（`NodeInserted`、`NodeDeleted`、`NodeFactsChanged`、`NodeWorkChanged`），不要解析 `node` 主题的原因文本。没有改变保持事实的例行上报不发事件，所以发布方的开销不变。和所有总线主题一样，跟不上的订阅者只收到每个节点最新的一个事件，所以订阅者把任何事件都当作「这个节点、因而集合变了」，合并后从 `NodeFleet` 重算，不数事件。节点 id 删除后不再复用。
+
+保持被保持节点上已运行的工作（保持从不驱逐）的保持者，例如要让「可调度节点的卡加上仍在运行实例的被保持节点的卡」不超过某个容量的保持者，重建被保持的集合时要先放运行着实例的节点，否则改了自己的偏好就可能把一个正在跑工作的节点挤到容量之外。它用下面两样了解哪些节点在运行工作：
+
+- `NodeFleetWork(ctx)`：`NodeFleet` 的事实再加每个节点的活动实例数 `ActiveInstances`（`store.NodeWork`，按 id 排序）。活动实例就是占着节点的卡的实例（`proto.InstanceClaimsCards`，调度账本按同一条规则计卡）：除 `stopped` 与 `failed` 外的所有状态都算，包括正在起来的（`pending`、`pulling`、`starting`、`optimizing`）、`running`（休眠中的实例保持原来的状态，通常是 `running`，休眠只记在它的级别 `SleepLevel` 上）以及正在离开的（`draining`、`pending-removal`、`removing`），因为在 agent 确认引擎退出之前它可能还占着卡；`failed` 只有休眠或唤醒指令失败（阶段为 `sleep`）时算，此时引擎可能仍占着卡。没有放到节点上的实例不计入任何节点。它是读池上的一次查询：按主键顺序读节点，每个节点用 `idx_instances_node_id` 数自己的实例，没有排序、没有临时 B 树、不扫描实例表（`TestNodeWorkQueryPlans`，1000 个节点、3000 个实例）。和 `NodeFleet` 一样只用于启动时与合并后的重算，不在钩子里调用。
+- 这个数不在 `NodeHoldFacts` 里：`NodeHoldFacts` 是每次状态上报在写事务里从节点行构造、交给 `Hold` 的，带上它就要在每次上报里多一次查询。`Hold` 因此看不到它；保持者在重建快照时读 `NodeFleetWork`，把结论放进快照，`Hold` 仍只查快照。
+- `NodeWorkChanged`：第一次调用 `NodeFleetWork` 时 server 记下哪些节点有活动实例，此后在实例变化之后（总线 `instance` 主题的代数，进度上报不推动它）至多每 2 秒（`store.NodeWorkFloor`）重读一次这个集合，一个节点从没有活动实例变为有、或从有变为没有时在 `store.NodeFleetTopic` 上发一个 `NodeWorkChanged`；同一个节点多一个或少一个实例而仍非零时不发，两次重读之间从没有变为有、又变回没有的节点也不发：保持者按哪些节点现在运行着工作行事，而这个节点的状态与上次读到的相同。重读是一次查询：按主键读节点，每个节点用同一个索引找第一个活动实例。没有实例事件的写（另一个进程的写）至迟一分钟（`store.NodeWorkMaxAge`）后被读到。读失败时记日志，从 2 秒起加倍退避重试，不丢掉上次读到的集合，所以漏掉的变化由下一次成功的读发出。没有模块调用 `NodeFleetWork` 的 server 不做这些读。所以先订阅主题、再第一次读，收到任何事件就合并后重读 `NodeFleetWork`，与其他事件一样处理。
+- 恢复可以让零变回非零。被保持节点上一个副本的实例失败或丢失后，它不再占卡，不算活动实例，这台节点可能读成 0 并收到 `NodeWorkChanged`；控制器随后在这台节点上原地恢复这个副本（保持不挡原地恢复，见[钩子与调用线程](#钩子与调用线程)），节点又有了活动实例，再收到一个 `NodeWorkChanged`，其间节点一直被保持，不经过新调度。哪些失败还会被原地恢复，由控制器每次调和时按部署的单元、重试预算和此后的启动推算，不是实例行上的事实，所以不计入 `ActiveInstances`。按容量保持的保持者因此不能把读成 0 的被保持节点当作已经腾空、把它那一份容量让给别处：只要还保持着它，原来在它上面运行的副本就可能回来。契约测试 `TestAHeldNodeGetsItsWorkBackByRecoveryInPlace` 钉住这一行为。
 
 ## 按卡的保持者
 
@@ -144,11 +184,11 @@ type Service interface{ Run(ctx context.Context) error }
 
 ### 管理 server 的主机身份
 
-`HostIdentity(salt)` 返回 server 自己这台机器的加盐身份 `hostidentity.Salted{SystemUUID, BoardSerial, MachineID, RootFSUUID}`，每一项是 `hwident.IdentityPart`（与节点身份同一种摘要与尾部，读不到时为零值）。系统 UUID 按节点 `Host` 的同一种类（`hwident.KindHost`）做摘要，所以同一个盐下它等于运行在 server 这台机器上的节点的 `Host.H`。盐为 1 到 256 字节，否则 `store.ErrIdentitySalt`。事实每个进程只读一次（`hostidentity.Local`）。
+`HostIdentity(salt)` 返回 server 自己这台机器的加盐身份 `hostidentity.Salted{SystemUUID, BoardSerial, MachineID, RootFSUUID}`，每一项是 `hwident.IdentityPart`（与节点身份同一种摘要与尾部，读不到时为零值）。系统 UUID 按节点 `Host` 的同一种类（`hwident.KindHost`）做摘要，所以同一个盐下它等于运行在 server 这台机器上的节点的 `Host.H`。盐为 1 到 256 字节，否则 `store.ErrIdentitySalt`。事实每个进程只读一次，在 server 启动时（`hostidentity.Local`），之后副本怎样变化都不影响这个进程。
 
 - 来源（`internal/server/hostidentity`）：Linux 上读 `/sys/class/dmi/id/product_uuid`、`board_serial`、`/etc/machine-id`，并按 `/proc/self/mountinfo` 与 `/dev/disk/by-uuid` 找出 `/` 的文件系统 UUID；macOS 上用 `ioreg` 读 `IOPlatformUUID` 与整机序列号。空值、固件占位值、全 0 或全 F 视为未知。
-- 内核只让 root 读系统 UUID 与主板序列号，而 server 以服务账户运行：核心安装钩子在 systemd 模式下（以 root 运行的命令行 `install`、`upgrade`；控制台升级不执行安装钩子，独立运行模式下钩子拿到的 `Layout.UnitDir` 为空）写 systemd drop-in，让 systemd 每次启动前以 root 执行 [`gpuworks host-identity`](../reference/cli.md#gpuworks-host-identity)，把这两项写进 `/run/gpuworks/host-identity.json`（`root:<服务组>`，0440，所在目录 root 所有、0755）。`hostidentity.Load` 只用这个文件补自己读不到的这两项，直接读到的值永远优先，`MachineID` 与 `RootFSUUID` 只来自直接读取；文件缺失、超过 4 KiB 或不合格式时什么也不补。`/run` 是内存文件系统，把数据目录拷到另一台机器不会带走原来那台的身份。
-- root 启动前步骤只执行单元目录中受保护的 `host-identity-exec`，不执行服务账户可写的主程序。命令行安装/升级从正在运行的安装器映像发布副本并检查整个路径的所有者、权限和 ACL；控制台升级保留既有副本。副本写出的身份文件格式必须与后续 server 版本保持兼容。
+- 内核只让 root 读系统 UUID 与主板序列号（`product_uuid`、`board_serial`，0400 root；同目录的 `product_serial`、`chassis_serial` 也是，但不读），而 server 以服务账户运行：核心安装钩子在 systemd 模式下（以 root 运行的命令行 `install`、`upgrade`；控制台升级不执行安装钩子，独立运行模式下钩子拿到的 `Layout.UnitDir` 为空）写 systemd drop-in，让 systemd 每次启动前以 root 用 `/usr/bin/install` 把 `/run/gpuworks/` 建成 root 所有、0755，用 `/bin/rm -rf` 删掉 `gpuworks.service` 的副本目录 `/run/gpuworks/host-identity.gpuworks.service/` 处原有的东西（符号链接只删链接本身、不跟随）再把它重新建成 root 所有、0755，然后把这两个文件原样复制进去（`root:<服务组>`，0440；内容见[控制面安装布局](../reference/install-layout.md#systemd-单元)）。单元名在渲染时直接写入，不用 systemd 的 specifier；副本目录按单元分开，这个 drop-in 只删、只建 `gpuworks.service` 自己的，同一个 drop-in 用 `Environment=GPUWORKS_HOST_IDENTITY_DIR=/run/gpuworks/host-identity.gpuworks.service` 告诉 server 读哪一个（`hostidentity.CopyDirFrom` 只接受 `/run/gpuworks/` 里这种形式的一级目录，没有或不合规时用 `gpuworks.service` 的）。服务账户能读副本，不能改写、替换或删除，也不能在目录里另放文件。`hostidentity.Load` 只用副本补自己读不到的这两项，而且只用只有 root 能放到那里的副本：普通文件，它和从 `/run/gpuworks/` 到它的各级目录都属 root、组和其他人都不可写，所以 `/run/gpuworks/` 曾属于服务账户时留下的伪造文件不算数；直接读到的值永远优先，`MachineID` 与 `RootFSUUID` 只来自直接读取；副本缺失（硬件没有这个文件时复制失败，`-` 让 server 照常启动）、读不了、过长或是占位值时这一项未知。`/run` 是内存文件系统，把数据目录拷到另一台机器不会带走原来那台的身份。源路径与副本的文件名只在 `hostidentity.RootOnlyFiles` 一处，drop-in 由它渲染。
+- root 步骤只运行固定路径上的系统工具，从不执行 server 二进制（[ADR 0092](../adr/0092-host-identity-root-steps-run-system-tools.md)）。更早的版本让 root 执行 drop-in 旁边的 server 二进制副本 `host-identity-exec`，写 `/run/gpuworks/host-identity.json`；本版本或更新版本以 root 执行命令行 `install`、`upgrade` 时，钩子先用新 drop-in 覆盖旧的，再删掉这个副本，卸载时删除 drop-in 与这个副本。控制台升级不执行钩子，命令行 `upgrade` 执行的是正在运行的那个二进制的钩子，所以在那之前旧 drop-in 照旧写这个文件，`hostidentity.Load` 在副本之后仍读它（第 1 版格式，可信条件与副本相同，旧写入器写的文件属 root、0440，满足条件）。新 drop-in 不写也不删这个文件。卸载不删 `/run/gpuworks/` 里的副本：只有 root 和服务组能读，重启即清除。
 - 插件经宿主接口 `POST /host/v1/host-identity` 读同样的事实（线上格式见[插件协议](../reference/plugin-protocol.md#主机身份)），需要 `read:host_identity` 权限与 `host.host_identity@1` 能力；盐与节点读取一样由 `pluginhost.IdentityKey` 绑定到包 id。
 - 诊断信息收集（控制台与 `gpuworks support-bundle`）带上 `server/host-identity.json`：用固定的密钥 `core\0support_bundle` 加盐的同一组事实，所以同一台机器在不同的收集里摘要相同，原始值不进压缩包。
 
@@ -176,7 +216,7 @@ type Service interface{ Run(ctx context.Context) error }
 | `BannerSource.Banners` | 每次控制台清单请求 | 每请求 |
 | `Service.Run` | 后台循环 | 常驻 |
 
-插入守卫拒绝时，API 以 403 返回守卫的码；租机与 provider 安装路径会先做一次不占写锁的预检查，不会先租机再拒绝。保持者保持的节点停止调度、从不驱逐，运维不能恢复调度（409，带保持者的码），但仍可停止调度或驱逐；按卡的保持者保持的卡同样不接新工作、从不驱逐，运维不能把它设为可调度（409，带保持者的码），但仍可停用它。
+插入守卫拒绝时，API 以 403 返回守卫的码；租机与 provider 安装路径会先做一次不占写锁的预检查，不会先租机再拒绝。保持者保持的节点停止调度、从不驱逐，运维不能恢复调度（409，带保持者的码），但仍可停止调度或驱逐。保持不挡已有副本的原地恢复（`store.Node.RecoversReplicas`）：节点上已有副本的实例失败或丢失后，在同一台节点上重新创建，用的卡不多于它原来的（原来的卡空闲时就用原来的），节点失联重调度撤回、写回原节点的单元也在原节点上启动，但只在这个单元仍按撤回时的样子启动时算恢复：部署停止过又再启动，或这个单元启动所依据的配置被编辑过（它的节点与卡、副本数、启动配置），这个单元的启动就是新调度，被保持的节点拒绝它，部署行上与它启动无关的写入（另一个单元的撤回、休眠指令、路由策略）则不影响；server 重启后，撤回以来部署行的任何写入都结束恢复；新增副本、新部署和要从别的节点放过来的副本仍被拒绝；缩容拿走的副本不再恢复，它失败的尝试随之撤下，之后扩容加回的副本是新调度。运维的停止调度或驱逐同样挡住恢复（[ADR 0070](../adr/0070-extension-tiers-and-edition-boundary.md) 决策 8 的修订，契约测试 `TestAHeldNodeRecoversItsReplicasInPlace` 与 `TestAHeldNodeGetsItsWorkBackByRecoveryInPlace`）。按卡的保持者保持的卡同样不接新工作、从不驱逐，运维不能把它设为可调度（409，带保持者的码），但仍可停用它。
 
 ## 纯函数规则
 
@@ -193,7 +233,7 @@ type Service interface{ Run(ctx context.Context) error }
 
 开源代码只说可用性：功能来源对每个功能键给出完整、只读、锁定或隐藏，可附限额、链接与带码的说明。
 
-- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能。
+- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能，登录路由在行末加 `[sign-in]`。
 - 完整：放行。只读：放行读，以及标记 `WriteWhenReadOnly` 的写（只做删除或放宽的写）；其他写返回 403 `FEATURE_READ_ONLY`。锁定：403 `FEATURE_UNAVAILABLE`。隐藏，或声明为隐藏呈现的功能被锁定：404。功能来源给了自己的说明时，返回它的码。
 - 没有模块提供功能来源时，所有声明过的功能都是锁定（`FEATURE_PROVIDER_ABSENT`）。
 - 社区路径从不查询功能门；正在运行的负载从不因可用性变化而中断。核心代码不以字面量点名功能键：交给功能门的键形字面量、`featuregate.Key("…")` 转换、赋给 `featuregate.Key` 常量的字面量、功能声明的 `Key: "…"`（`featuregate.Feature{Key: …}`）与路由的 `Feature: "…"`，在非测试代码里由架构预算 `feature_key_literals_in_core`（上限 0）守护。
@@ -203,9 +243,10 @@ type Service interface{ Run(ctx context.Context) error }
 
 一个模块可以用 `Host.LimitPlatform` 给整台 server 定可用性（`api.PlatformLimiter`）：完整、只读或锁定。没有模块这样做时，server 从不受限；社区版没有这个来源。
 
-- 只读：读请求和数据面（`/v1/*` 与控制台调试台的 `/api/v1/playground/v1/*`）照常，改动一律返回 403 `PLATFORM_READ_ONLY`。锁定：读请求和恢复面照常，改动和数据面返回 403 `PLATFORM_LOCKED`；数据面的拒绝用网关的错误形状（`{"error":{"message","type","code"}}`），码相同。来源给了自己的说明时，返回它的码。来源答“隐藏”按锁定处理。
+- 只读：读请求和数据面（`/v1/*` 与控制台调试台的 `/api/v1/playground/v1/*`）照常，改动返回 403 `PLATFORM_READ_ONLY`。锁定：读请求和恢复面照常，改动和数据面返回 403 `PLATFORM_LOCKED`；数据面的拒绝用网关的错误形状（`{"error":{"message","type","code"}}`），码相同。只缩减占用的写入两种限制下都放行（见下）。来源给了自己的说明时，返回它的码。来源答“隐藏”按锁定处理。
 - 恢复面在任何限制下都放行：登录与会话、健康检查、控制台清单与品牌、已接入机器的连接与健康检查脚本、Kubernetes 与 Slurm 的接入接口（已接入集群里重建的节点凭它取回原来的身份；新节点是一次节点插入，由设限模块的插入守卫拒绝）、已安装插件包的管理（停用、重启、回滚、卸载；安装和升级插件包会带进新代码，按改动拒绝）、server 自身的升级、诊断包，以及注册该来源的模块自己的路由（这样它的页面才能解除限制）。
-- 限制在任何处理函数之前生效，按路由的模式分类而不是按路径猜。`/api/v1` 下的请求先鉴权再拒绝：未登录的调用方得到的是不受限时的 401，看不出有哪些路由、server 是否受限；数据面和发放接入材料的地址用的是守卫无法核对的凭据，对任何人都拒绝。已安装插件包里不需要登录的路由（`public`）和登录一样在任何限制下放行，提供登录的插件包因此照常工作。`/api/v1` 下的路由默认按方法分为读和改动；不存任何业务状态、也不改动节点的 POST（助手问答、模型与部署的预览、未保存的云凭据与助手模型的测试、压测目标探测、待接入机器的 SSH 预检查、通知已读，共十一条）是读，逐个点名；会让节点开监听或挂载的检查（部署前的网络预检、存储探测）按改动拒绝；发放接入材料或打开交互会话的 GET 归为改动，在任何限制下都被拒绝；不改动任何东西、但要到 server 之外取数的 GET（节点文件与镜像列表、实例日志流、存储与批处理文件下载、云账号的实例与集群列表、镜像仓库标签）是读，照常放行，并在 `platform_limit.go` 里逐个点名；`/api/v1` 之外的新路由必须在 `internal/server/api/platform_limit.go` 里点名，否则在任何限制下都被拒绝。受限时放行的每一条路由都列在 `platform_limit_routes_test.go` 里：`/api/v1` 下新增的 GET 默认是读，测试会因为它不在清单里而失败，加入清单之前要确认它不改动、不启动任何东西，也不发放接入材料。
+- 限制在任何处理函数之前生效，按路由的模式分类而不是按路径猜。`/api/v1` 下的请求先鉴权再拒绝：未登录的调用方得到的是不受限时的 401，看不出有哪些路由、server 是否受限；数据面和发放接入材料的地址用的是守卫无法核对的凭据，对任何人都拒绝。扩展里不需要登录的路由（编译模块的 `AccessPublic`、插件包的 `public`）同样按方法分类：读照常，改动在只读和锁定时都拒绝，而且直接回 403 与限制的码，不先要求认证（公开路由本来就对所有人公开）；只有编译模块声明了 `SignIn` 的路由和登录一样在任何限制下放行，不论方法。插件包还不能声明登录路由，它要升清单 schema，随 ADR 0085 第 3 步实施（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。`/api/v1` 下的路由默认按方法分为读和改动；不存任何业务状态、也不改动节点的 POST（助手问答、模型与部署的预览、未保存的云凭据与助手模型的测试、压测目标探测、待接入机器的 SSH 预检查、通知已读，共十一条）是读，逐个点名；会让节点开监听或挂载的检查（部署前的网络预检、存储探测）按改动拒绝；发放接入材料或打开交互会话的 GET 归为改动，在任何限制下都被拒绝；不改动任何东西、但要到 server 之外取数的 GET（节点文件与镜像列表、实例日志流、存储与批处理文件下载、云账号的实例与集群列表、镜像仓库标签）是读，照常放行，并在 `platform_limit.go` 里逐个点名；`/api/v1` 之外的新路由必须在 `internal/server/api/platform_limit.go` 里点名，否则在任何限制下都被拒绝。受限时放行的每一条路由都列在 `platform_limit_routes_test.go` 里：`/api/v1` 下新增的 GET 默认是读，测试会因为它不在清单里而失败，加入清单之前要确认它不改动、不启动任何东西，也不发放接入材料。
+- 只缩减占用的写入在任何限制下放行（[ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md)），让运维能降低占用、腾出并更换硬件。这是 `internal/server/api/platform_limit_reducing.go` 里逐条点名的封闭清单：停止部署（`POST /api/v1/deployments/{id}/stop`）、删除部署（`DELETE /api/v1/deployments/{id}`）、单机部署减少副本（`PUT /api/v1/deployments/{id}/replicas`）、删除节点（`DELETE /api/v1/nodes/{uuid}`）、节点停止调度或驱逐（`PUT /api/v1/nodes/{uuid}/scheduling` 的 `cordoned`、`draining`）、卡停止调度（`PUT /api/v1/nodes/{uuid}/gpus/scheduling` 的 `stopped`）。效果取决于请求体的三条，守卫先鉴权（未登录回 401，请求体不读），再在处理函数之前读请求体（至多 256 KiB），按处理函数的规则严格解码（重复的键与尾随的第二个 JSON 值也拒绝），读不出、解码不了、带了判断函数没点名的字段或不是缩减（包括空请求体）就按改动拒绝；副本数只说明它是一个数，是否少于现在想要的由处理函数与存着的值比较，写入是比较并设置。多机部署的缩放与强制驱逐不在清单上。驱逐不增加期望副本数，但替代副本会先在别的节点上起来，被驱逐的才退出，所以按卡计量的设限方会看到短暂高于限制的占用，容量要留出这一段。同一资源上增加或扩大的写入（创建、启动、扩容、添加节点、恢复节点或卡的调度）仍按改动拒绝。放行后照常走鉴权与权限。设限的扩展可以依赖契约测试 `internal/testenv/extmodule/contract_reducing_test.go:TestReducingWritesAreServedUnderAnyPlatformLimit`。
 - 来源在每个请求上被调用，遵守纯函数规则：一次原子读，不做 I/O，不加锁，不分配。
 - 限制只作用于新的请求：不停止、不驱逐、不重启正在运行的负载，已接入的机器保持连接。
 
@@ -228,6 +269,8 @@ type Service interface{ Run(ctx context.Context) error }
 横幅：链接指向当前页面（不计查询与片段）的横幅，在那个页面上不显示，由页面自己说明。
 
 横幅来源可以给一条横幅带 `AckKey`，让看到它的人确认它：控制台在这条横幅上显示「已知晓」，用过之后不再向这个用户显示带同一个键的横幅。哪些横幅可以确认、键是什么都由来源决定；同一件事需要再次提醒时（进入新的阶段、换了截止时间），来源给出新的键，横幅就重新出现。键须符合 `api.BannerAckKeyPattern`：1 到 128 个字符，只含字母、数字与 `._:-`，以字母或数字开头；键里的时间写成 UTC、以 `Z` 结尾（如 `2027-01-01T00:00:00Z`），带时区偏移的 `+` 不在字符集里。不符合时清单不报错，直接去掉它，横幅照常显示但不能确认。确认只记在浏览器里（按用户分开），server 不存储，所以换一个浏览器或清除站点数据后会再显示一次。控制台在知道登录的是谁之前（刚登录、`/auth/me` 还没回来）不显示带键的横幅，也不记录确认。叠加层页面经 SDK 的 `useBannerAck` 读写同一份记录（`ready` 为 false 时同样不提供确认），在页面上确认同一件事，页顶的横幅也随之消失。插件推送的横幅（`table.banners@1`）不带确认键。
+
+控制台在第一次需要时读一次清单，此后整个页面共用这份结果，不轮询。叠加层页面做了会改变可用性的操作之后（例如设限模块自己的页面解除了限制），调用 SDK 的 `refreshConsoleManifest` 重新读取：这个标签页的菜单、锁定页、横幅与页面上方的提示随新的结果更新，不需要重新加载页面；同一浏览器的其他标签页和其他用户的控制台仍显示原来的结果，重新加载后才会更新。它返回的 Promise 在新的结果显示出来时为 `true`，读取失败（保留上一次的结果）或被较新的读取取代时为 `false`，从不 reject；较早发出、较晚返回的读取不会覆盖较新的结果。在清单已经返回之后调用（叠加层页面显示时总是如此）：第一次读取还没返回时调用，会取代那次读取，要是这次又失败，控制台就没有任何结果，所有带功能键的入口都按隐藏处理。
 
 SDK 带主版本号 `SDK_MAJOR`（当前为 1），只在删掉或改变某个导出的含义时加一；新增导出不改版本，`ui/tests/consoleExtensionsSdk.test.ts` 固定导出清单。文件收发用 SDK 的 `downloadFile`、`saveBlob` 与 `sendForm`：
 

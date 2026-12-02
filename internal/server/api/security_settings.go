@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -27,8 +26,7 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 		PlaygroundPreviewNetwork *bool `json:"playground_preview_network"`
 		InferenceOpenAccess      *bool `json:"inference_open_access"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	policy, err := a.d.Store.ReadSecurityPolicy()

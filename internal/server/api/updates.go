@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -32,7 +31,7 @@ const updatesTimeout = 2 * time.Minute
 // runs in the background, one at a time, and the cache bounds how often the
 // sources are asked however often this is called (distribution.CheckTTL).
 func (a *apiHandlers) prefetchUpdates(w http.ResponseWriter, _ *http.Request) {
-	if auto, _ := a.serverSettings().AutoCheckUpdates(); auto {
+	if auto, _ := a.serverSettings().AutoCheckUpdates(); auto && a.d.Outside.channel().HasChannel() {
 		a.updates.Prefetch(a.d.Outside.channel(), a.channelName(), updatesTimeout, a.fleetReporter())
 		a.refreshNotices()
 	}
@@ -79,9 +78,9 @@ func (a *apiHandlers) fleetReport() url.Values {
 }
 
 // refreshNotices fetches the publisher's notices with the update check: the
-// same channel, asked on the same occasions.
+// same channel, asked on the same occasions, and never without one.
 func (a *apiHandlers) refreshNotices() {
-	if a.d.Notices != nil {
+	if a.d.Notices != nil && a.d.Outside.channel().HasChannel() {
 		a.d.Notices.Refresh()
 	}
 }
@@ -91,18 +90,33 @@ func (a *apiHandlers) channelName() string {
 	return channel
 }
 
+// requireChannel answers the request itself when this server's edition
+// publishes no online channel (distribution.ErrNoChannel): there is nothing
+// to read, switch or download, and the sources are not to blame.
+func (a *apiHandlers) requireChannel(w http.ResponseWriter) bool {
+	if a.d.Outside.channel().HasChannel() {
+		return true
+	}
+	writeProductError(w, http.StatusConflict, ErrorUpdateNoChannel,
+		"this edition publishes no online update channel; update from files: upload them in the console, or run gpuworks upgrade --archive on the server host", nil)
+	return false
+}
+
 // getUpdates reports what the distribution channel offers next to what this
 // server runs (ADR 0040). Every source is asked and waited for (or the probe
 // is reused, see distribution.CheckTTL); a channel nobody serves is still a 200 with
-// available=false and the reasons.
+// available=false and the reasons. An edition with no online channel is
+// answered at once with no_channel: nobody is asked and nothing is reported.
 func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), updatesTimeout)
 	defer cancel()
 	channel, editable := a.serverSettings().UpdateChannel()
 	auto, _ := a.serverSettings().AutoCheckUpdates()
+	hasChannel := a.d.Outside.channel().HasChannel()
 	status := dto.UpdateStatus{
 		Channel:         channel,
-		ChannelEditable: editable,
+		ChannelEditable: editable && hasChannel,
+		HasChannel:      hasChannel,
 		AutoCheck:       auto,
 		Sources:         []dto.UpdateSourceStatus{},
 		Server:          dto.ServerUpdate{Current: version.Version, CurrentBuild: serverBuildInfo(version.Version, nil)},
@@ -122,6 +136,11 @@ func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status.TemplateCatalog = dto.CatalogUpdate{Current: a.inferenceCatalogVersion(currentDigest), Compatible: true}
+	if !hasChannel {
+		status.UnavailableReason = distribution.ReasonNoChannel
+		writeJSON(w, http.StatusOK, status)
+		return
+	}
 
 	refresh, _ := strconv.ParseBool(r.URL.Query().Get("refresh"))
 	// With automatic checks off the sources are asked only when an
@@ -221,8 +240,14 @@ func (a *apiHandlers) putUpdateAutoCheck(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil || req.Enabled == nil {
+	invalid := func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorUpdateAutoCheckInvalid, "enabled must be true or false", nil)
+	}
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, Invalid: invalid}) {
+		return
+	}
+	if req.Enabled == nil {
+		invalid(w, nil)
 		return
 	}
 	if err := a.serverSettings().SetAutoCheckUpdates(*req.Enabled); err != nil {
@@ -251,6 +276,9 @@ func (a *apiHandlers) inferenceCatalogVersion(digest string) string {
 // channelIndex reads the channel's index for an update action, answering the
 // request itself when no source serves one.
 func (a *apiHandlers) channelIndex(ctx context.Context, w http.ResponseWriter) (*distribution.Fetched, bool) {
+	if !a.requireChannel(w) {
+		return nil, false
+	}
 	fetched, err := a.d.Outside.channel().FetchIndex(ctx, a.channelName())
 	if err != nil {
 		writeProductError(w, http.StatusBadGateway, ErrorUpdateSourcesUnavailable, err.Error(), map[string]any{"detail": err.Error()})
@@ -286,6 +314,9 @@ const serverDownloadTimeout = 10 * time.Minute
 // release (checked against the index) and upgrades the server with it. The
 // answer comes before the restart; the console then waits for the new version.
 func (a *apiHandlers) upgradeServerFromChannel(w http.ResponseWriter, r *http.Request) {
+	if !a.requireChannel(w) {
+		return
+	}
 	if !a.lockServerUpgrade(w) {
 		return
 	}
@@ -442,13 +473,18 @@ func writeServerUpgradeUnavailable(w http.ResponseWriter, reason string) {
 }
 
 // putUpdateChannel switches the channel this server follows; it is kept in
-// server.yaml, so `gpuworks upgrade` on the host follows it too.
+// server.yaml, so `gpuworks upgrade` on the host follows it too. An edition
+// with no online channel has none to switch.
 func (a *apiHandlers) putUpdateChannel(w http.ResponseWriter, r *http.Request) {
+	if !a.requireChannel(w) {
+		return
+	}
 	var req struct {
 		Channel string `json:"channel"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, Invalid: func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorUpdateChannelInvalid, "invalid update channel request", map[string]any{"channel": ""})
+	}}) {
 		return
 	}
 	if !a.lockServerUpgrade(w) {

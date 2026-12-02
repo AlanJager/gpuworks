@@ -1,5 +1,6 @@
 // Package placement evaluates the deterministic, I/O-free GPU topology
-// resolver embedded in an executable inference spec.
+// resolver embedded in an executable inference spec, and declares the
+// placement document a deployment states and stores (Document).
 package placement
 
 import (

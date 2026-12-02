@@ -107,11 +107,17 @@ func TestUsageReportRoutes(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"enabled":false`) || len(usage.saves) != 1 || usage.saves[0] {
 		t.Fatalf("switch off = %d %s, saves %v", rec.Code, rec.Body.String(), usage.saves)
 	}
-	for _, body := range []string{`{}`, `{"enabled":"no"}`, `nope`, `{"enabled":null}`} {
+	for _, body := range []string{`{}`, `nope`, `{"enabled":null}`} {
 		rec := run.do(http.MethodPut, "/api/v1/usage-report/enabled", "application/json", body)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"`+ErrorUsageReportInvalid+`"`) {
 			t.Fatalf("PUT %s = %d %s", body, rec.Code, rec.Body.String())
 		}
+	}
+	// A value of the wrong JSON type is named by its path (request body
+	// convention), as on every management write.
+	if rec := run.do(http.MethodPut, "/api/v1/usage-report/enabled", "application/json", `{"enabled":"no"}`); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), `"code":"`+ErrorRequestFieldType+`"`) || !strings.Contains(rec.Body.String(), `"field":"enabled"`) {
+		t.Fatalf(`PUT {"enabled":"no"} = %d %s`, rec.Code, rec.Body.String())
 	}
 	if len(usage.saves) != 1 {
 		t.Fatalf("rejected requests were saved: %v", usage.saves)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -25,8 +24,9 @@ import (
 // never downloaded: the server reads its headers and its tail.
 func (a *apiHandlers) previewImageArchiveURL(w http.ResponseWriter, r *http.Request) {
 	var req dto.ImageArchivePreviewRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 64 << 10, Invalid: func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorImageArchiveURLRequired, "an image archive URL is required", nil)
+	}}) {
 		return
 	}
 	normalized, err := imagecatalog.NormalizeArchiveURL(req.URL)
@@ -89,11 +89,14 @@ func writeArchivePeekError(w http.ResponseWriter, normalized string, err error) 
 		map[string]any{"host": host, "detail": "the image archive could not be read"})
 }
 
-// decodeImageNodeSyncRequest reads the distribution request body. A missing or
-// unreadable body is a plain pull, so decoding never fails the call.
-func decodeImageNodeSyncRequest(r *http.Request) dto.ImageNodeSyncRequest {
+// decodeImageNodeSyncRequest reads the distribution request body. An empty
+// body is a plain pull; a body that is not a sync request is refused, and the
+// response written, with ok false.
+func decodeImageNodeSyncRequest(w http.ResponseWriter, r *http.Request) (dto.ImageNodeSyncRequest, bool) {
 	var req dto.ImageNodeSyncRequest
-	_ = json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 64 << 10, Optional: true}) {
+		return req, false
+	}
 	req.Source = strings.TrimSpace(req.Source)
 	if strings.EqualFold(req.Source, "default") {
 		req.Source = ""
@@ -104,7 +107,7 @@ func decodeImageNodeSyncRequest(r *http.Request) dto.ImageNodeSyncRequest {
 	}
 	req.ArchiveURL = strings.TrimSpace(req.ArchiveURL)
 	req.ArchivePath = strings.TrimSpace(req.ArchivePath)
-	return req
+	return req, true
 }
 
 // fetchImageForNode starts one distribution request: a copy from a named node,

@@ -71,33 +71,24 @@ func (a *apiHandlers) putDataRetention(w http.ResponseWriter, r *http.Request) {
 	}
 	// The setting is replaced whole: a value left out would silently become
 	// zero or off, so every one must be there and nothing else.
-	var raw map[string]json.RawMessage
-	if !decodeJSONBody(w, r, &raw) {
+	body, ok := readJSONBody(w, r, jsonBody{})
+	if !ok {
 		return
 	}
-	known := dataRetentionFields()
-	for name := range raw {
-		if !known[name] {
-			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "unknown field "+name, map[string]any{"field": name, "detail": "unknown field"})
-			return
-		}
+	var req dto.DataRetention
+	if !decodeJSONBytes(w, body, &req, jsonBody{}) {
+		return
 	}
-	for name := range known {
-		if _, ok := raw[name]; !ok {
+	var stated map[string]json.RawMessage
+	if err := json.Unmarshal(body, &stated); err != nil {
+		writeJSONBodyError(w, err)
+		return
+	}
+	for name := range dataRetentionFields() {
+		if _, ok := stated[name]; !ok {
 			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, name+" is required", map[string]any{"field": name, "detail": "required"})
 			return
 		}
-	}
-	var req dto.DataRetention
-	b, _ := json.Marshal(raw)
-	if err := json.Unmarshal(b, &req); err != nil {
-		field := ""
-		var typeErr *json.UnmarshalTypeError
-		if errors.As(err, &typeErr) {
-			field = typeErr.Field
-		}
-		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "a value has the wrong type", map[string]any{"field": field, "detail": "wrong type"})
-		return
 	}
 	view, err := a.d.Analytics.SetRetention(req)
 	var invalid *store.DataRetentionError

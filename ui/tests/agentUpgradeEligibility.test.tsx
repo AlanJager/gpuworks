@@ -105,7 +105,7 @@ test("a global blocker on another node can be retried after release without chan
   let checks = 0;
   api.agentUpgradePreview = async () => {
     checks++;
-    return { ...preview("eligible"), blocked_by_item: blocked ? { run_id: 7, node_uuid: "other-node", name: "other-host", reason: "active" } : null };
+    return { ...preview("eligible"), blocked_by_item: blocked ? { run_id: 7, node_uuid: "other-node", name: "other-host", reason: "active_run" } : null };
   };
   const h = await mount("eligible");
   fireEvent.click(screen.getByRole("button", { name: /Upgrade Agent/ }));

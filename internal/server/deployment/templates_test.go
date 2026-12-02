@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -180,7 +181,7 @@ func TestFlatTemplateSelectionSnapshotAndModelRegistration(t *testing.T) {
 	}
 	model, _ := st.InferenceModelByModelID(fixture.ModelID)
 	h := New(Deps{Store: st})
-	req := dto.DeployRequest{TemplateID: model.ID, NodeUUID: "node", Placement: map[string]any{}}
+	req := dto.DeployRequest{TemplateID: model.ID, NodeUUID: "node", Placement: &placement.Document{}}
 	selection, err := h.applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "GeForce RTX 4090", Vendor: "nvidia", CC: 8.9}, HBMBytes: 24 << 30, CardCount: 1})
 	if err != nil {
 		t.Fatal(err)

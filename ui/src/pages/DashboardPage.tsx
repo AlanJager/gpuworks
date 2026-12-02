@@ -6,42 +6,20 @@ import { Tooltip } from "../components/ui/tooltip";
 import { Notice } from "../ui-kit/Notice";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { api, useEvents, usePolling, type CloudProvider, type GPUListResponse, type Health, type List, type ModelListItem, type ModelPage, type MonitorOverview, type NodePage, type Storage } from "../api";
+import { api, useEvents, usePolling, type CloudProvider, type DashboardAttention, type GPUListResponse, type Health, type List, type MonitorOverview, type Storage } from "../api";
 import { analyticsApi, type UsageAnalytics } from "../analyticsApi";
 import { fmtCelsius, fmtCompact, fmtInt, fmtPct, fmtWatts } from "./analytics/format";
 import { storageTypeInfo } from "../storageTypes";
 import { formatLatencyText } from "./monitor/signalFormat";
 import PageHeader from "../components/PageHeader";
 import { Badge } from "../components/ui/badge";
-import { storageDetailPath } from "./storage/storageLinks";
+import { attentionListLink, attentionObjectLink, attentionText, hasAttentionPage } from "./dashboard/attentionLinks";
 import { AttentionBanner, Block, CardOccupancy, EmptyState, Figure, Metric, ModelComposition, ModuleArrow, Panel, StatusCount, StorageCapacityRow, fmt, vendorGroups, type StorageRow } from "./dashboard/OverviewParts";
 
 const DAY = 24 * 60 * 60 * 1000;
-const ATTENTION_DETAIL_LIMIT = 5;
 const STORAGE_PAGE_SIZE = 2;
 
-type ModelOverview = { total: number; ready: number; preparing: number; failed: number; items: ModelListItem[] };
 type StorageOverview = { sharedCount: number; usageUnavailable: boolean; rows: StorageRow[]; problems: { id: number; name: string; count: number }[]; failedDetails: number };
-type Issue = { kind: string; name: string; reason: string; to: string };
-type AttentionGroup = { label: string; count: number; to: string };
-
-async function readModels(): Promise<ModelOverview> {
-  const first = await api.modelsPage({ page: 1, page_size: 100 });
-  const items = [...first.items];
-  for (let page = 2; items.length < first.total && page <= 100; page++) {
-    const next: ModelPage = await api.modelsPage({ page, page_size: 100 });
-    if (!next.items.length) break;
-    items.push(...next.items);
-  }
-  const complete = items.length >= first.total;
-  return {
-    total: first.total,
-    ready: complete ? items.filter((model) => (model.presence?.ready_nodes ?? 0) + (model.presence?.ready_storages ?? 0) > 0).length : -1,
-    preparing: complete ? items.filter((model) => (model.presence?.in_flight ?? 0) > 0).length : -1,
-    failed: complete ? items.filter((model) => (model.presence?.failed ?? 0) > 0).length : -1,
-    items,
-  };
-}
 
 async function readStorageOverview(): Promise<StorageOverview> {
   const [list, usage] = await Promise.allSettled([api.storages(), api.storageUsage()]);
@@ -90,22 +68,22 @@ export default function DashboardPage() {
   const summary = usePolling(() => api.dashboardSummary(), 10000);
   const providers = usePolling<List<CloudProvider>>(api.providers, 30000);
   const gpus = usePolling<GPUListResponse>(api.gpus, 60000);
-  const models = usePolling<ModelOverview>(readModels, 60000);
-  const offlineNodes = usePolling<NodePage>(() => api.nodesPage({ page: 1, page_size: 20, state: ["offline"] }), 30000);
+  // What needs attention is counted by the server, each kind with the filter of the list that shows it.
+  const attention = usePolling<DashboardAttention>(api.dashboardAttention, 15000);
   const monitor = usePolling<MonitorOverview>(() => api.monitorOverview("6h"), 30000);
   const storage = usePolling(readStorageOverview, 30000);
   const usage = usePolling<UsageAnalytics>(() => {
     const to = Date.now();
     return analyticsApi.usage({ from: to - DAY, to, granularity: "hour" });
   }, 30000);
-  useEvents("node", () => { void health.refresh(); void summary.refresh(); void gpus.refresh(); void offlineNodes.refresh(); void storage.refresh(); });
-  useEvents("deployment", () => { summary.refetch(); monitor.refetch(); });
-  useEvents("provider", () => providers.refetch());
+  useEvents("node", () => { void health.refresh(); void summary.refresh(); void gpus.refresh(); void attention.refresh(); void storage.refresh(); });
+  useEvents("deployment", () => { summary.refetch(); monitor.refetch(); attention.refetch(); });
+  useEvents("provider", () => { providers.refetch(); attention.refetch(); });
 
   async function refreshDashboard() {
     setRefreshState("pending");
     try {
-      await Promise.all([health, summary, providers, gpus, models, offlineNodes, monitor, storage, usage]
+      await Promise.all([health, summary, providers, gpus, attention, monitor, storage, usage]
         .map(query => query.refresh()));
     } finally {
       setRefreshState("finished");
@@ -116,7 +94,6 @@ export default function DashboardPage() {
   const cloudList = providers.data?.items ?? [];
   const publicClouds = cloudList.filter((cloud) => cloud.category === "public_cloud");
   const privateClouds = cloudList.filter((cloud) => cloud.category === "private_cloud");
-  const invalidClouds = cloudList.filter((cloud) => cloud.state === "invalid");
   const deployments = fleet?.deployments;
   const replicaSignal = monitor.data?.signals?.find((signal) => signal.key === "ready_replicas");
   const readyReplicas = replicaSignal?.collected ? replicaSignal.value : undefined;
@@ -126,11 +103,6 @@ export default function DashboardPage() {
   const ttft = monitor.data?.signals?.find((signal) => signal.key === "ttft");
   const waiting = monitor.data?.signals?.find((signal) => signal.key === "waiting");
   const monitorStatus = monitor.error ? t("overview.monitorUnavailable") : !monitor.data ? t("overview.loading") : monitor.data.stale ? t("overview.monitorStale") : requestRate?.detail?.no_recent_requests === true ? t("overview.monitorIdle") : t("overview.monitorWindow");
-  const failedServices = (monitor.data?.services ?? []).filter((service) => service.state === "running" && ["failed", "timeout", "no_replica"].includes(service.health?.status));
-  const unusableGpus = (gpus.data?.items ?? []).filter((gpu) => gpu.allocation_state === "unusable");
-  const failedModels = (models.data?.items ?? []).filter((model) => (model.presence?.failed ?? 0) > 0);
-  const modelIssuesIncomplete = models.data?.failed === -1;
-  const failedModelCount = modelIssuesIncomplete ? failedModels.length : models.data?.failed ?? 0;
   const controlStatus = health.error ? undefined : health.data?.status;
   const currentGpu = summary.error ? undefined : fleet?.current_metrics;
   const gpuPower = currentGpu?.power_watts;
@@ -144,29 +116,20 @@ export default function DashboardPage() {
   const storageIncomplete = !!(storage.error || storage.data?.failedDetails || storage.data?.usageUnavailable);
   const storageRows = storage.data?.rows ?? [];
   const currentStoragePage = Math.min(storagePage, Math.max(1, Math.ceil(storageRows.length / STORAGE_PAGE_SIZE)));
-  const attentionGroups: AttentionGroup[] = [
-    { label: t("overview.offlineNodesGroup", { count: fmt(fleet?.nodes.offline ?? offlineNodes.data?.total ?? 0) }), count: fleet?.nodes.offline ?? offlineNodes.data?.total ?? 0, to: "/nodes?state=offline" },
-    { label: t("overview.unusableGpusGroup", { count: fmt(gpus.data?.overview.allocation?.unusable ?? unusableGpus.length) }), count: gpus.data?.overview.allocation?.unusable ?? unusableGpus.length, to: "/gpus" },
-    { label: t("overview.failedServicesGroup", { count: fmt(failedServices.length) }), count: failedServices.length, to: "/monitor" },
-    { label: t(modelIssuesIncomplete ? "overview.failedModelsGroupPartial" : "overview.failedModelsGroup", { count: fmt(failedModelCount) }), count: failedModelCount, to: "/models" },
-    { label: t("overview.problemStoragesGroup", { count: fmt(storage.data?.problems.length ?? 0) }), count: storage.data?.problems.length ?? 0, to: "/storage" },
-    { label: t("overview.invalidPublicCloudsGroup", { count: fmt(invalidClouds.filter((cloud) => cloud.category === "public_cloud").length) }), count: invalidClouds.filter((cloud) => cloud.category === "public_cloud").length, to: "/providers?category=public_cloud" },
-    { label: t("overview.invalidPrivateCloudsGroup", { count: fmt(invalidClouds.filter((cloud) => cloud.category === "private_cloud").length) }), count: invalidClouds.filter((cloud) => cloud.category === "private_cloud").length, to: "/providers?category=private_cloud" },
-  ].filter((group) => group.count > 0);
-  const attentionCount = attentionGroups.reduce((sum, group) => sum + group.count, 0);
-  const issues: Issue[] = attentionCount <= ATTENTION_DETAIL_LIMIT ? [
-    ...(offlineNodes.data?.items ?? []).map((node) => ({ kind: t("overview.issueNode"), name: node.name || node.hostname, reason: t("overview.offline"), to: "/nodes?state=offline" })),
-    ...unusableGpus.map((gpu) => ({ kind: "GPU", name: gpu.name, reason: t("overview.unavailableGpu"), to: `/gpus?gpu=${encodeURIComponent(gpu.uuid)}` })),
-    ...failedServices.map((service) => ({ kind: t("overview.issueService"), name: service.name, reason: t("overview.probeFailed"), to: `/monitor/d/${service.deployment_id}` })),
-    ...failedModels.map((model) => ({ kind: t("overview.models"), name: model.name, reason: t("overview.fileFailed"), to: `/models?detail=${model.id}` })),
-    ...(storage.data?.problems ?? []).map((problem) => ({ kind: t("overview.storageTitle"), name: problem.name, reason: t("overview.storageProblem", { count: problem.count }), to: storageDetailPath(problem.id, "nodes") })),
-    ...invalidClouds.map((cloud) => ({ kind: t("overview.clouds"), name: cloud.name, reason: t("overview.cloudProblem"), to: `/providers?category=${cloud.category}` })),
-  ] : [];
-  const groupedAttention = attentionCount > ATTENTION_DETAIL_LIMIT || issues.length !== attentionCount || modelIssuesIncomplete;
-  const attentionEntries = groupedAttention
-    ? attentionGroups.map((group) => ({ to: group.to, title: group.label, content: <strong>{group.label}</strong> }))
-    : issues.map((issue) => ({ to: issue.to, title: `${issue.kind} · ${issue.name} · ${issue.reason}`, content: <><span>{issue.kind}</span><strong>{issue.name}</strong><span>{issue.reason}</span></> }));
-  const refreshFailed = [health, summary, providers, gpus, models, offlineNodes, monitor, usage].some((query) => !!query.error) || storageIncomplete;
+  // The server names the things when there are few in all, and counts each kind otherwise; the overview shows what it is given.
+  const attentionItems = (attention.data?.items ?? []).filter(hasAttentionPage);
+  const namedAttention = attentionItems.every((item) => item.objects);
+  const attentionEntries = namedAttention
+    ? attentionItems.flatMap((item) => (item.objects ?? []).map((object) => {
+      const kind = attentionText(t, item, "kind"), reason = attentionText(t, item, "reason");
+      return { ...attentionObjectLink(item, object), title: `${kind} · ${object.name} · ${reason}`, content: <><span>{kind}</span><strong>{object.name}</strong><span>{reason}</span></> };
+    }))
+    : attentionItems.map((item) => {
+      const label = attentionText(t, item, "group", fmt(item.count));
+      return { to: attentionListLink(item), title: label, content: <strong>{label}</strong> };
+    });
+  const attentionIncomplete = (attention.data?.unavailable.length ?? 0) > 0;
+  const refreshFailed = [health, summary, providers, gpus, attention, monitor, usage].some((query) => !!query.error) || storageIncomplete;
   // Polling keeps failures in query state and resolves the refresh promise.
   // Read the committed results once the complete manual refresh has settled.
   useEffect(() => {
@@ -280,8 +243,8 @@ export default function DashboardPage() {
         loading={refreshing} disabled={refreshing} aria-busy={refreshing}
         onClick={() => void refreshDashboard()}>{t("common:actions.refresh")}</Button>
     </div>} />
-    {attentionEntries.length > 0 && <AttentionBanner entries={attentionEntries} grouped={groupedAttention} count={groupedAttention ? attentionGroups.length : attentionCount} />}
-    {(refreshFailed || modelIssuesIncomplete) && <Notice tone="warning" title={t(refreshState === "incomplete" ? "overview.refreshIncomplete" : "overview.unavailable")} />}
+    {attentionEntries.length > 0 && <AttentionBanner entries={attentionEntries} grouped={!namedAttention} count={namedAttention ? attention.data?.total ?? 0 : attentionItems.length} />}
+    {(refreshFailed || attentionIncomplete) && <Notice tone="warning" title={t(refreshState === "incomplete" ? "overview.refreshIncomplete" : "overview.unavailable")} />}
     {blocks}
   </div>;
 }

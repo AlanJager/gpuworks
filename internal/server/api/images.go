@@ -72,8 +72,9 @@ func (a *apiHandlers) patchImageSeries(w http.ResponseWriter, r *http.Request) {
 		CommonArgs *[]dto.ImageCommonArg `json:"common_args"`
 		CommonEnv  *[]dto.ImageCommonEnv `json:"common_env"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Invalid: func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorImageSeriesPatchInvalid, "invalid image series patch", nil)
+	}}) {
 		return
 	}
 	id := parseUint(chi.URLParam(r, "id"))
@@ -150,10 +151,9 @@ func (a *apiHandlers) patchImageVersion(w http.ResponseWriter, r *http.Request) 
 		Enabled         *bool    `json:"enabled"`
 		RegistrySources []string `json:"registry_sources"`
 	}
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Invalid: func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorImageVersionPatchInvalid, "invalid image version patch", nil)
+	}}) {
 		return
 	}
 	if req.Enabled == nil && req.RegistrySources == nil {

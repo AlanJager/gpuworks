@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/slurmboot"
 	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -27,7 +28,7 @@ func (a *apiHandlers) slurmDefaults(w http.ResponseWriter, r *http.Request) {
 		RunAs: slurmboot.DefaultRunAs, InstallDir: slurmboot.DefaultInstallDir, ScriptDir: slurmboot.DefaultScriptDir,
 		IdleReturnSeconds: store.SlurmDefaultIdleReturnSeconds, IdleReturnMinSeconds: slurmIdleReturnMin, IdleReturnMaxSeconds: slurmIdleReturnMax,
 		PendingTimeoutSeconds: store.SlurmDefaultPendingTimeoutSeconds, PendingTimeoutMinSeconds: slurmPendingTimeoutMin, PendingTimeoutMaxSeconds: slurmPendingTimeoutMax,
-		HealthCheckIntervalSeconds: slurmboot.DefaultIntervalSeconds, StalledAfterSeconds: int(slurmcluster.StalledAfter / time.Second),
+		HealthCheckIntervalSeconds: slurmboot.DefaultIntervalSeconds, StalledAfterSeconds: int(provider.EnrollmentStalledAfter / time.Second),
 		ReportIntervalSeconds: int(slurmcluster.ReportInterval / time.Second), MissingNodesLimit: slurmcluster.MissingNodesLimit,
 	})
 }

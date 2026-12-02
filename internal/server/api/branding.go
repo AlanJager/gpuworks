@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -48,8 +47,7 @@ func (a *apiHandlers) patchBranding(w http.ResponseWriter, r *http.Request) {
 		LoginDescription *string `json:"login_description"`
 		Logo             *string `json:"logo"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*brandingLogoMaxBytes)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 2 * brandingLogoMaxBytes}) {
 		return
 	}
 	b := a.d.Store.Branding()

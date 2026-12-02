@@ -16,6 +16,7 @@ import (
 var reportedGPUNames = []struct {
 	vendor, raw, cc string
 }{
+	{"nvidia", "NVIDIA GeForce RTX 3090", "8.6"},
 	{"nvidia", "NVIDIA GeForce RTX 4090", "8.9"},
 	{"nvidia", "GeForce RTX 4090", "8.9"},
 	{"nvidia", "Quadro RTX 8000", "7.5"},

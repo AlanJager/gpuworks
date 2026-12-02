@@ -184,20 +184,20 @@ func TestWaitingReasons(t *testing.T) {
 // joining; enrolling or revoking ends it.
 func TestEntryStates(t *testing.T) {
 	now := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
-	old := now.Add(-2 * StalledAfter)
+	old := now.Add(-2 * provider.EnrollmentStalledAfter)
 	for _, tc := range []struct {
 		name    string
 		c       store.SlurmCluster
 		joining bool
-		state   string
+		state   provider.EnrollmentState
 	}{
-		{"new", store.SlurmCluster{CreatedAt: now}, false, StatePending},
-		{"waiting too long", store.SlurmCluster{CreatedAt: old}, false, StateStalled},
-		{"waiting long, but joining", store.SlurmCluster{CreatedAt: old}, true, StatePending},
-		{"enrolled", store.SlurmCluster{CreatedAt: old, SlurmClusterName: "demo"}, false, StateActive},
-		{"revoked", store.SlurmCluster{CreatedAt: old, RevokedAt: &now}, false, StateRevoked},
+		{"new", store.SlurmCluster{CreatedAt: now}, false, provider.EnrollmentPending},
+		{"waiting too long", store.SlurmCluster{CreatedAt: old}, false, provider.EnrollmentStalled},
+		{"waiting long, but joining", store.SlurmCluster{CreatedAt: old}, true, provider.EnrollmentPending},
+		{"enrolled", store.SlurmCluster{CreatedAt: old, SlurmClusterName: "demo"}, false, provider.EnrollmentActive},
+		{"revoked", store.SlurmCluster{CreatedAt: old, RevokedAt: &now}, false, provider.EnrollmentRevoked},
 	} {
-		if got := State(tc.c, Stalled(tc.c, now, tc.joining)); got != tc.state {
+		if got := Enrollment(tc.c, tc.joining).State(now); got != tc.state {
 			t.Errorf("%s: state = %s, want %s", tc.name, got, tc.state)
 		}
 	}

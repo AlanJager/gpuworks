@@ -182,6 +182,10 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	}
 	if !generation {
 		pruneCatalogPackages(st, catalogPackages, log)
+		// No logo writer runs before the first generation's handlers.
+		if err := api.RemoveStrayModelLogoTemporaries(modelLogoDir); err != nil {
+			log.Warn("stray temporary model logo files were not removed", "err", err)
+		}
 	}
 	h.SetRuntimeAssetLoader(func(packageDigest, modelID, file string) ([]byte, error) {
 		return catalogPackages.ReadAsset(strings.ToLower(strings.TrimSpace(packageDigest)), modelID, file)

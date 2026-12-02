@@ -9,7 +9,14 @@ import (
 // thresholdSec are the deployment's own settings, the rest what the checker
 // found. A deployment with the check off reads off whatever the checker
 // still holds, and one just turned on reads pending until its first round.
-func (s *Service) Health(id uint, enabled bool, thresholdSec int) dto.DeploymentHealth {
+//
+// ready is how many replicas the deployment can serve from now (nil when
+// the caller does not know). The checker runs once a minute, so its latest
+// result can predate the last replica going away; with none ready there is
+// nothing to check, and a stale ok reads no_replica. Pending, failed and
+// timeout claim nothing a deployment that cannot serve contradicts, so they
+// stay. The checks themselves remain as history.
+func (s *Service) Health(id uint, enabled bool, thresholdSec int, ready *int) dto.DeploymentHealth {
 	out := dto.DeploymentHealth{Status: string(healthcheck.StatusOff), ThresholdSec: thresholdSec, Recent: []dto.HealthProbe{}}
 	if !enabled {
 		return out
@@ -21,6 +28,9 @@ func (s *Service) Health(id uint, enabled bool, thresholdSec int) dto.Deployment
 	out.Status = string(h.Status)
 	if h.Status == healthcheck.StatusOff || h.Status == "" {
 		out.Status = string(healthcheck.StatusPending)
+	}
+	if ready != nil && *ready == 0 && h.Status == healthcheck.StatusOK {
+		out.Status = string(healthcheck.StatusNoReplica)
 	}
 	for _, p := range h.Recent {
 		out.Recent = append(out.Recent, dto.HealthProbe{

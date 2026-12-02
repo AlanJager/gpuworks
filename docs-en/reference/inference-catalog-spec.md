@@ -592,7 +592,7 @@ api:
     - {name: seconds, kind: number}
     - {name: size, kind: select, options: [640x360, 1280x720]}
     - {name: input_reference, kind: image, encoding: data_url}
-    example_input:                # Optional working example for the primary text input (prompt / input / query)
+    example_input:                # Optional working example for the primary text input (prompt / input / query; message for chat)
       prompt: "A sunrise over mountains"
 ```
 
@@ -608,8 +608,10 @@ Special cases:
 `/v1/audio/speech` does not recognize clip duration). The `name` in `inputs` must not use the reserved word `model`.
 
 `example_input` provides a ready-to-run value for models that require a specific format (such as the tagged prompt for `pfnet/plamo-2-translate`):
-the curl / Python examples under "Usage" on the template page and the initial input in Playground use it instead of a generic example, preserving it exactly (including multiple lines and trailing newlines).
-It only affects examples and initial values and never rewrites actual requests. Keys must be the operation's primary text input, and values must be nonempty. Examples also include `request_defaults`.
+the curl / Python examples under "Usage" on the template page and the initial input of every Playground page use it instead of a generic example, preserving it exactly (including multiple lines and trailing newlines).
+It only affects examples and initial values and never rewrites actual requests. Keys must be the operation's primary text input, and values must be nonempty. The primary input of `openai.chat`, `messages`, is a list, so it accepts only the key `message`: the text of the first user message (such as `<image> SVG:` for `baidu/unlimited-svg`), which Playground prefills in an empty conversation. Examples also include `request_defaults`.
+
+Playground merges `request_defaults` per page ([ADR 0015](../adr/0015-playground-request-composition.md)): form pages merge it into the request as fixed values; the chat page uses it to initialize the parameter panel, checking and filling the fields the panel has and putting the rest into "Extra parameters", where the user can change them. It does not rewrite requests that call the API directly; server-side default sampling belongs in the engine arguments (`--override-generation-config` for vLLM).
 
 `max_reference_images` is valid only on `openai.image.edit` and declares how many reference images one edit accepts (a positive count, default 1; the platform sets no upper bound, so state what the engine actually accepts). Each reference image is one `image` part of the multipart request, in upload order; Playground uses it to allow selecting several images, show their order, and cap the count.
 
@@ -845,7 +847,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
-<!-- translation-source-sha256: b01668b34d029e72fa32f03c01631d123be2ab05c7fb5ad8edfcad66faef7c82 ## api: External HTTP Contract -->
+<!-- translation-source-sha256: 337fd141dfd2b52db1656e6c86d6e8edf190f60f84c7666315f6e06f907847a7 ## api: External HTTP Contract -->
 <!-- translation-source-sha256: 4070ee0770711185358f42c24fdc671a935929a1849ef47543173cae553e89a3 ### api.tokenizer_ref: Independent Tokenizer Source -->
 <!-- translation-source-sha256: 7a250e5a02165b91282a0bc517187d409ca0a3991ff66ccde34262b5bda86067 ### api.metrics: Engine Metric Mapping -->
 <!-- translation-source-sha256: c43a7f1c915e00849d832b88aa1423056a03dc492634a4d24793ca3c94807e8d ### api.request_stats: Per-Request Statistics in Responses -->
@@ -861,7 +863,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-localized-code-block: 06db934de28e923689ee3d7a5291cfb9c5c39413ce9a4c3a87dfc3b0d6dc051d 213afdd99d9dc95fee88560f64a09e012578484b424f46c160ffd92f44b8bd72 Translate YAML comments and illustrative user-facing reason text. -->
 <!-- translation-localized-code-block: 0db7a21f5d58dc3f0536ef0b3909ce67ba6415f6c0e158dbee9122f79b1f2209 8da5a4455c5d0ab53369e8e0b4455543b9acd70a2615f7faf4b34b620d9cd204 Translate the inline shell comment. -->
 <!-- translation-localized-code-block: a611f2e8254725bdcf88ae19eb23c532ef8c679903131a8881bbd61f09aafdb2 33859cded67f664966175739bc36d429175e7fe4c8f3d71422f40719d24be6e6 Translate YAML comments and illustrative user-facing reason text. -->
-<!-- translation-localized-code-block: bee5e6aa5c268b0bca3195996e1394ed7ca27c6938ea75731026b323c425c162 50a7b72308d2093f9b328d73f1c889122beed6408c02fe79a803f0bd63b3246f Translate YAML comments and illustrative user-facing reason text. -->
+<!-- translation-localized-code-block: 49b861268e6b9c9ccb863d78dd7aab9dae01f87dc9a6bab2c37131f412b69825 6df90a3c5c4fbf20357e7d73f5b1b95e852634245bb8460663dd8d9a07d046c9 -->
 <!-- translation-localized-code-block: ed93aa7d8dc7ab4de4eb6a57ba14a8d08385ab5c6f68ce1d01d09b1520808e6c 6eea2db5a786a386d47baff90f8f621ce18884b6a8f127c011e81e77c4de00ed -->
 <!-- translation-localized-code-block: a7d524edd753182838ebcc0b5d00da0acb23a4e6ceb9481fd31f031c520b6138 7454b07423d39cda5d3f4e571f923044557c02bd167ecf53284bb63e4e601388 Translate YAML comments and illustrative user-facing reason text. -->
 <!-- translation-localized-code-block: cb01e807364a6fa35f11fd6e177ffbbcbfe444a9860c0043a088d4693962c102 7c96acf3d55e07b7b1526005845a7f4eaae06818f9de255105ab3e2d2216985f Translate YAML comments and illustrative user-facing reason text. -->

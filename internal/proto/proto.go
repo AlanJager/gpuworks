@@ -263,6 +263,9 @@ type Hello struct {
 	// HostSystemUUID is the host's firmware system UUID, normalized with
 	// NormalizeHostSystemUUID (see host_system_uuid.go for when it is empty).
 	HostSystemUUID string `json:"host_system_uuid,omitempty"`
+	// ServerURL is the control-plane address this connection dialed,
+	// normalized with NormalizeServerURL (see server_url.go).
+	ServerURL string `json:"server_url,omitempty"`
 	// ManagedDirGroups are the managed directory groups on the node
 	// (ManagedDirGroupKey), so the server can name the ones whose deployment
 	// is gone in its replay (DesiredState.ReleasedDirGroups).
@@ -549,6 +552,9 @@ type NodeStatus struct {
 	// UCXNetlinkHang is set while the host's kernel hangs UCX (NIXL), absent
 	// otherwise; every report states it afresh, so absent clears it.
 	UCXNetlinkHang *UCXNetlinkHang `json:"ucx_netlink_hang,omitempty"`
+
+	// GPUProbeTimedOut distinguishes a timed-out inventory from other failed probes.
+	GPUProbeTimedOut bool `json:"gpu_probe_timed_out,omitempty"`
 }
 
 // PeerRelayReady is consumed by the coordinator before forwarding TLS bytes.

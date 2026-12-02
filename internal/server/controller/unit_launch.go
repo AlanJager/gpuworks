@@ -84,7 +84,7 @@ type rankLaunch struct {
 // whose follower has nowhere to go, no failed attempt against the retry budget
 // - and records why, so the replica waits for room. It reports whether the
 // generation was written.
-func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeployment, model *store.Model, slot planning.UnitSlot, nodes []*store.Node, attempt int) (bool, error) {
+func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeployment, model *store.Model, slot planning.UnitSlot, nodes []*store.Node, attempt int, rec *replicaRecovery) (bool, error) {
 	if refused := c.refuseSharedNode(deployment.dep, nodes); refused {
 		return false, nil
 	}
@@ -157,7 +157,7 @@ func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeplo
 		if index == 0 {
 			unit = &planning.UnitRecord{Key: slot.Key, Followers: slot.Unit.FollowersKey()}
 		}
-		launch, refusal, yield, err := c.planRank(ctx, dep, node, model, group, rank, unit)
+		launch, refusal, yield, err := c.planRank(ctx, dep, node, model, group, rank, unit, rec)
 		if err != nil {
 			return false, err
 		}
@@ -167,7 +167,7 @@ func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeplo
 		}
 		launches = append(launches, *launch)
 	}
-	return true, c.persistGeneration(ctx, dep, launches)
+	return c.persistGeneration(ctx, dep, launches)
 }
 
 // refuseSharedNode refuses a generation that would put two of its ranks on one
@@ -200,16 +200,26 @@ func (c *Controller) recordRankWait(dep *store.Deployment, refusal *scheduler.Re
 	if refusal == nil {
 		return
 	}
-	var at *rankPlace
+	c.recordRefusal(dep, *refusal, yield, rankAt(rank, node))
+}
+
+// rankAt is where a refusal of rank on node is recorded: the rank of a
+// multi-node generation, nil for a single-node replica.
+func rankAt(rank planning.GroupRank, node *store.Node) *rankPlace {
 	if rank.Ranks > 1 {
-		at = &rankPlace{Rank: rank.Rank, Node: node}
+		return &rankPlace{Rank: rank.Rank, Node: node}
 	}
-	c.recordRefusal(dep, *refusal, yield, at)
+	return nil
 }
 
 // persistGeneration writes a planned generation's instances in one
-// transaction, then starts each on its node and re-queues the deployment.
-func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deployment, launches []rankLaunch) (err error) {
+// transaction, then starts each on its node and re-queues the deployment. It
+// reports whether the generation was written: a rank whose node's external
+// resources (a cloud platform's GPU leases, provider.
+// InferenceNodeLifecycleHandler) cannot be reserved leaves nothing written,
+// the ranks reserved before it released, and the refusal recorded
+// (recordReservationRefused).
+func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deployment, launches []rankLaunch) (launched bool, err error) {
 	insts := make([]*store.Instance, 0, len(launches))
 	reads := make([][]store.InstanceModelFile, 0, len(launches))
 	observation := c.observationFor(dep)
@@ -224,7 +234,7 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		}
 		inst, err := scheduledInstance(dep, launch.plan, launch.port, launch.modelHostPath, startTimeout, launch.node, launch.extras, observation)
 		if err != nil {
-			return err
+			return false, err
 		}
 		insts = append(insts, inst)
 	}
@@ -244,12 +254,17 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	for index, inst := range insts {
 		launch := launches[index]
 		if reserveErr := c.inferenceNodeHandlerBeforeCreate(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, inst.UUID); reserveErr != nil {
-			return fmt.Errorf("deployment %d external resource reservation: %w", dep.ID, reserveErr)
+			if ctx.Err() != nil {
+				// The pass was cancelled, not refused.
+				return false, fmt.Errorf("deployment %d external resource reservation: %w", dep.ID, reserveErr)
+			}
+			c.recordReservationRefused(dep, launches, index, reserveErr)
+			return false, nil
 		}
 		reserved++
 	}
 	if err := c.store.CreateInstances(insts, reads); err != nil {
-		return err
+		return false, err
 	}
 	persisted = true
 	c.waits.Done(dep.ID)
@@ -269,14 +284,14 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	// commit). Explicitly queue the deployment after a successful push so a
 	// replicas>1 deployment cannot stall forever after its first replica.
 	c.q.add(depKey(dep.ID))
-	return errors.Join(pushErrs...)
+	return true, errors.Join(pushErrs...)
 }
 
 // planRank assembles and checks one rank of an ordinary or multi-node
 // deployment without writing it. A nil launch means the rank cannot start
 // now: refusal says why, or is nil while the rank's model is still arriving;
 // yield is what a refusal that waits for holders to yield waits for.
-func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *store.Node, model *store.Model, group netplan.Group, rank planning.GroupRank, unit *planning.UnitRecord) (*rankLaunch, *scheduler.Reason, *planning.LaunchYield, error) {
+func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *store.Node, model *store.Model, group netplan.Group, rank planning.GroupRank, unit *planning.UnitRecord, rec *replicaRecovery) (*rankLaunch, *scheduler.Reason, *planning.LaunchYield, error) {
 	files, ready, err := c.ensureDeploymentModelsPresent(ctx, node, dep, model, rank.Rank)
 	if err != nil {
 		return nil, nil, nil, err
@@ -322,7 +337,7 @@ func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *
 		}
 	}
 	req.APIPort, req.MetricsPort = port, metricsPort
-	plan, refusal, err := c.planInstanceLaunch(ctx, dep, node, req, templateLayer)
+	plan, refusal, err := c.planRecovered(ctx, dep, node, req, templateLayer, rec, rank.Rank == 0)
 	if err != nil || refusal != nil {
 		return nil, refusal, plan.YieldWait(refusal), err
 	}

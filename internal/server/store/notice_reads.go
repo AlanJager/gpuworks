@@ -13,6 +13,8 @@ import (
 // about notices kept: the notices themselves are fetched again from the
 // distribution channel, and a mark whose notice is gone is removed by
 // DeleteNoticeReadsExcept.
+//
+// Ownership: tenant.
 type NoticeRead struct {
 	UserID   uint      `gorm:"primaryKey;autoIncrement:false"`
 	NoticeID string    `gorm:"primaryKey;size:64"`

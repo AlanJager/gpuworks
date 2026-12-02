@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -53,6 +52,7 @@ func kubeManifestURL(c store.KubeCluster) string {
 }
 
 func kubeClusterDTO(c store.KubeCluster, v kubeEntryView) dto.KubeCluster {
+	enrollment, now := kubeEnrollment(c), time.Now().UTC()
 	out := dto.KubeCluster{
 		ID: c.ID, UUID: c.UUID, Name: c.Name, Namespace: c.Namespace, ServerURL: c.ServerURL, AgentImage: c.AgentImage,
 		AgentImageSource: firstNonEmpty(c.AgentImageSource, kubemanifest.AgentImageDockerHub), EffectiveAgentImage: kubeAgentImage(c),
@@ -61,10 +61,10 @@ func kubeClusterDTO(c store.KubeCluster, v kubeEntryView) dto.KubeCluster {
 		EnginePorts: c.EnginePorts, IdleReturnSeconds: c.IdleReturnSeconds, ClusterUID: c.ClusterUID,
 		Priority: c.Priority, AllowPreemption: c.AllowPreemption,
 		Revoked: c.RevokedAt != nil, NodeCount: v.nodes, Vendors: v.vendors, Source: v.source, CreatedAt: c.CreatedAt.UTC(),
-		Stalled: kubeClusterStalled(c, time.Now().UTC()), PoolIDs: append([]string{}, v.poolIDs...),
+		Stalled: enrollment.Stalled(now), PoolIDs: append([]string{}, v.poolIDs...),
 		NamespaceSharedWith: append([]string{}, v.sharedNS...),
 	}
-	out.State = kubeClusterState(c, out.Stalled)
+	out.State = string(enrollment.State(now))
 	out.Category, out.Resources = kubeClusterCategory()
 	out.CanApply, out.CanRemove, out.OperationBlocked = kubeClusterOperations(c, v.privateAPI)
 	if v.admin && c.RevokedAt == nil {
@@ -75,21 +75,6 @@ func kubeClusterDTO(c store.KubeCluster, v kubeEntryView) dto.KubeCluster {
 		out.RemoveCommands = kubemanifest.RemoveCommands(c.Namespace)
 	}
 	return out
-}
-
-// kubeClusterState is where an entry stands, the one value the console shows
-// and filters by: revoked, stalled (no node joined for too long), pending (no
-// node yet) or active (a node joined).
-func kubeClusterState(c store.KubeCluster, stalled bool) string {
-	switch {
-	case c.RevokedAt != nil:
-		return "revoked"
-	case stalled:
-		return "stalled"
-	case c.ClusterUID == "":
-		return "pending"
-	}
-	return "active"
 }
 
 // kubeClusterCategory is the platform type a cluster connected on its own is
@@ -132,12 +117,20 @@ func kubeManifestParams(c store.KubeCluster, pools []store.KubeClusterPool) (kub
 	}, nil
 }
 
+// listKubeClusters answers GET /kube/clusters: every entry, or those in the
+// enrollment states state names (comma separated).
 func (a *apiHandlers) listKubeClusters(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.d.Store.KubeClusters()
+	filter, err := enrollmentFilterOf(r.URL.Query())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	all, err := a.d.Store.KubeClusters()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	rows := kubeClustersIn(all, filter, time.Now().UTC())
 	claims, _ := a.claimsFromRequest(r)
 	// The assistant reads this list as the asking administrator but never
 	// gets the apply command: it carries the enrollment token.
@@ -160,8 +153,7 @@ func kubeInvalid(w http.ResponseWriter, field, reason string) {
 
 func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) {
 	var req dto.KubeClusterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	c := store.KubeCluster{
@@ -349,8 +341,7 @@ func (a *apiHandlers) kubeClusterOfToken(w http.ResponseWriter, r *http.Request)
 // kubeEnroll trades an enrollment token for the calling node's node token.
 func (a *apiHandlers) kubeEnroll(w http.ResponseWriter, r *http.Request) {
 	var req dto.KubeEnrollRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, FromAgent: true}) {
 		return
 	}
 	node, cluster, err := a.d.Store.EnrollKubeNode(req.Token, req.ClusterUID, req.NodeName)

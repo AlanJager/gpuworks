@@ -1,8 +1,6 @@
 package api
 
 import (
-	"encoding/json"
-	"io"
 	"net/http"
 	"path"
 	"strings"
@@ -26,14 +24,7 @@ func (a *apiHandlers) patchStorageNodeOverrides(w http.ResponseWriter, r *http.R
 		return
 	}
 	var req dto.StorageNodeOverridesRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		writeProductError(w, http.StatusBadRequest, ErrorStorageTargetsRequired, "request must contain one JSON object", nil)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if len(req.NodeUUIDs) == 0 || (!req.CachePath.Present && !req.CacheMaxBytes.Present) {

@@ -96,9 +96,21 @@
     "doctorFailed": "Diagnostics failed: {{detail}}",
     "forceDeleted": "Management records deleted; the agent may still be running"
   },
+  "inUse": {
+    "title": "“{{name}}” is used by deployments",
+    "idle": "These {{count}} deployments are stopped with no instances left.",
+    "running": "Some are still running or tearing down; stop or delete them first.",
+    "row": "{{state}} · instances: {{count}}",
+    "deleteWith": "Delete the node and these {{count}} deployments",
+    "state": {
+      "active": "running",
+      "stopped": "stopped",
+      "deleting": "deleting"
+    }
+  },
   "delete": {
     "confirm": "Delete this node?",
-    "description": "Stop deployment instances on this node first.",
+    "description": "If deployments use the node, you will see which ones.",
     "uninstallDescription": "Normal removal uninstalls the agent over SSH before deleting the node record.",
     "noSSHDescription": "This node has no saved SSH credentials. Configure SSH credentials for normal deletion, or uninstall the agent manually and then select Force removal to delete its management record.",
     "force": "Force removal: only delete management records",
@@ -203,6 +215,32 @@
     "all": "No nodes yet. Click Add node to onboard one.",
     "filtered": "No nodes match the search or the selected labels",
     "inBatch": "An upgrade batch is running; its nodes are not listed under this filter"
+  },
+  "serverURLEdit": {
+    "edit": "Edit",
+    "title": "Edit management node address",
+    "label": "Management node address",
+    "hint": "SSH recovery and reinstall commands use this address.",
+    "required": "Enter the management node address",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Management node address changed to {{address}}",
+    "saveFailed": "Could not change the management node address: {{detail}}",
+    "agentDials": "The agent connects to {{address}}",
+    "adopt": "Adopt",
+    "adoptConfirm": "Adopt {{address}}? SSH recovery will point the agent at it."
+  },
+  "serverDialAddressEdit": {
+    "edit": "Edit",
+    "title": "Edit compute node address",
+    "label": "Compute node address",
+    "hint": "A bare host uses the agent's listen port {{port}}; enter “host:port” behind a port mapping.",
+    "hintNoPort": "A bare host uses the agent's listen port; enter “host:port” behind a port mapping.",
+    "required": "Enter the compute node address",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Compute node address changed to {{address}}",
+    "saveFailed": "Could not change the compute node address: {{detail}}"
   },
   "connection": {
     "serverDial": "Server-initiated connection",
@@ -385,9 +423,18 @@
     "copied": "Commands copied",
     "manualCopyTitle": "Copy the commands"
   },
+  "gpuHealth": {
+    "code": {
+      "GPU_PROBE_TIMEOUT": {
+        "label": "GPU inventory timed out",
+        "summary": "The GPU inventory timed out. The PCI bus still identifies this card.",
+        "action": "Check the probe error and its start time in the node details. The next successful inventory updates the card status."
+      }
+    }
+  },
   "gpuProbeFailed": {
     "tag": "Vendor tool did not answer",
-    "detail": "Since {{at}} the vendor tool has not answered, so for this node's own cards anything only that tool knows — memory, UUID, health — is still what it last reported: {{detail}}\n\nWhich cards are in the machine, whose they are and where they sit comes from the PCI bus and is unaffected."
+    "detail": "The vendor tool has not returned a result since {{at}}: {{detail}}\n\nCards owned by this node retain their last reported memory and UUID. On an inventory timeout, known cards still identified on the PCI bus show “GPU inventory timed out” if previously healthy and retain any existing warning or fault otherwise."
   },
   "ssh": {
     "title": "Out-of-band SSH connection",
@@ -916,6 +963,8 @@
     "empty": "No Agent upgrade batches yet.",
     "details": "View upgrade details",
     "history": "Recent Agent upgrades",
+    "historyTitle": "Recent Agent upgrades",
+    "selectBatch": "Select an upgrade batch",
     "historyItem": "Batch {{id}} · {{version}}",
     "runTitle": "Agent upgrade batch {{id}}",
     "processed": "Processed {{processed}} / {{total}} nodes",
@@ -930,7 +979,6 @@
       "active": "Active {{value}}"
     },
     "processingNotSuccess": "Processing progress includes failures and skipped nodes; 100% does not mean all Agents upgraded successfully.",
-    "blocked": "{{name}} did not confirm its upgrade in time; the platform settles it when the node reconnects. No other node is upgraded for these few minutes.",
     "stop": "Stop remaining upgrades",
     "stopConfirm": "Stop the nodes that have not started yet?",
     "stopHelp": "An Agent that is transferring, replacing itself or reconnecting will still be observed. This does not roll it back.",
@@ -947,7 +995,8 @@
       "phase": "Stage",
       "time": "Started → finished",
       "status": "Status",
-      "version": "Current → target"
+      "version": "Current → target",
+      "action": "Action"
     },
     "runState": {
       "running": "Running",
@@ -1015,8 +1064,17 @@
       "target_registered": "A new Agent session confirmed the target version."
     },
     "activeBlock": "{{name}} is part of an active upgrade batch. Wait for it to finish or view its progress.",
+    "slots": "{{inUse}} of {{limit}} upgrade slots in use across the platform.",
+    "wait": {
+      "own_attempt_held": "Waiting for this node's upgrade in batch {{run}} to settle.",
+      "first_node_pending": "Waiting for {{name}}: the batch upgrades one node first, then several at once.",
+      "first_node_pending_none": "Waiting for the batch's first node to start.",
+      "conflicts_with": "Waiting for {{name}}: the two serve the same deployment and are not upgraded together.",
+      "slots_full": "Waiting for a free upgrade slot.",
+      "unknown": "Waiting to start."
+    },
     "verifiedAt": "Settled at {{at}}",
-    "pausedRepeatedUnknown": "2 nodes in a row did not confirm their upgrade, so the batch is paused. Check them or the target version, then continue.",
+    "pausedRepeatedUnknown": "The 2 most recently finished nodes did not confirm their upgrade, so the batch is paused. Check them or the target version, then continue.",
     "pausedArtifact": "The Agent package is unavailable, so the batch is paused. Restore it, then continue.",
     "settled": {
       "target_registered": "Upgraded",
@@ -1038,7 +1096,7 @@
     "summary": "{{eligible}} nodes will be upgraded; {{skipped}} skipped.",
     "summaryAll": "{{eligible}} nodes will be upgraded.",
     "warning": {
-      "interrupt": "The Agent restarts during the upgrade: deployments with a replica on another node are drained first, and in-flight requests of the others are cut. Upgrade multi-node and PD nodes one at a time."
+      "interrupt": "Several nodes are upgraded at once, never two that serve the same deployment. The Agent restarts during the upgrade: deployments with a replica on another node are drained first, and in-flight requests of the others are cut."
     }
   },
   "cardScheduling": {

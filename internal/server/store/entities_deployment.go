@@ -6,6 +6,8 @@ import (
 )
 
 // Deployment is the desired state of a served model (user-facing config).
+//
+// Ownership: tenant.
 type Deployment struct {
 	ID                       uint   `gorm:"primaryKey"`
 	Name                     string `gorm:"size:128;index"`
@@ -43,7 +45,7 @@ type Deployment struct {
 	SMLimitPct       int
 	Sleepable        bool
 	DesiredSleep     int    // 0 awake, 1 L1, 2 L2
-	Placement        string `gorm:"type:text"` // JSON planning.Placement
+	Placement        string `gorm:"type:text"` // JSON placement.Document
 	DistGroup        string `gorm:"size:64;index"`
 	DistRole         string `gorm:"size:16"` // leader | follower
 	NNodes           int
@@ -133,6 +135,8 @@ func (d *Deployment) NodeIDList() []uint {
 }
 
 // Instance is one running replica (runtime state).
+//
+// Ownership: tenant.
 type Instance struct {
 	ID           uint   `gorm:"primaryKey"`
 	UUID         string `gorm:"uniqueIndex;size:64"`
@@ -175,12 +179,19 @@ type Instance struct {
 	// What was observed (host facts, exit status, the engine's last output)
 	// cannot be reconstructed once the container and its logs are gone.
 	RuntimeFailure string `gorm:"type:text"`
-	Phase          string `gorm:"size:32"`
-	Progress       float64
-	BytesDone      int64
-	BytesTotal     int64
-	RateBPS        int64
-	SleepLevel     int
+	// FailedAt is when the instance last became failed, read only while it
+	// is failed; nil on a row that never failed and on rows that failed
+	// before the column existed. It is written once per failure: UpdatedAt
+	// moves with every later write to a failed row (the end of a failed
+	// sleep's claim, a rewritten observation), and which later launch
+	// recovered a failure is read from when it failed (planning.Unrecovered).
+	FailedAt   *time.Time
+	Phase      string `gorm:"size:32"`
+	Progress   float64
+	BytesDone  int64
+	BytesTotal int64
+	RateBPS    int64
+	SleepLevel int
 	// SleepResidueBytes is the per-GPU memory the agent measured the engine
 	// still holding after its last sleep, 0 when it could not measure (the
 	// card was shared, or the agent predates the measurement): the ledger
@@ -233,6 +244,8 @@ type Instance struct {
 // carries its own identity: InstanceUUID is what the API addresses instances by,
 // and DeploymentID is what groups an instance's history plus any scheduling
 // entries that were recorded before an instance existed at all.
+//
+// Ownership: tenant.
 type InstanceEvent struct {
 	ID           uint      `gorm:"primaryKey"`
 	InstanceID   uint      `gorm:"index"` // 0 when the event predates any instance (e.g. scheduling)

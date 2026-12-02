@@ -324,6 +324,20 @@ raised budget, a renamed key or a split key.
 | `ui_copy_en_strings` | English strings over 240 characters (400 for `Help` keys) |
 | `ui_copy_inline_help_refs` | Places that put a `Help` key on the page instead of in a `HelpTip` |
 
+### Needs attention
+
+A "needs attention" entry (the overview's strip, or any page that counts
+things needing someone) states one kind of problem and opens the list of
+exactly those things.
+
+| Rule | Detail |
+| --- | --- |
+| The server counts | Each entry is a record from the server (`GET /api/v1/dashboard/attention`): a `code` (UPPER_SNAKE, in `internal/server/messages`), a `count`, the `list` it is about (`nodes`, `gpus`, ...) and the `filter` that list's API takes. The console looks up the text by code and list, maps the list to its page and writes the filter into the address. It compares, filters and counts nothing. With five things or fewer in all, the server sends the things (`objects`) and each links to its detail. A kind the server cannot count this time is listed in `unavailable` and the page says data is incomplete, never "at least N". |
+| The count is the list | The count and the list filter call one predicate on the server. A contract test asks each list with each entry's filter and expects its `total` to equal the `count`. The page opens with the filter applied as column filters and shown as removable "column: values" chips. |
+| Filters live in the address | A page reads its filters from query parameters named as its list API's parameters, values comma-separated (`/nodes?state=offline`), and writes a changed filter back with `replace`. It passes values through: one the server refuses comes back 400 `LIST_FILTER_INVALID` and the page shows the error, and a value no row has lists nothing with "Clear filters", never the whole list instead. |
+| Words | State, then object, then the number: 离线节点 3 台, Offline nodes 3. The state word is the value its chip shows on the target page. |
+| Until a page can filter | A kind whose list page cannot open filtered is not shown on the overview at all. |
+
 ### Reviewing copy
 
 The budgets count length and shape. They cannot tell whether a sentence helps,
@@ -408,6 +422,7 @@ Resource names that open a drawer use the native link button variant (`variant="
 <!-- translation-source-sha256: 4b30836bdd43985503aafd5807e275e3b328f812a2a3038781bd808b5bbeeae8 ## Vendor marks -->
 <!-- translation-source-sha256: fddaafffae7e564494407df1c976f2beec4c1c8827cc55a1fc620c0d00eafb0c ## Copy on the page -->
 <!-- translation-source-sha256: 4f94d2593a004f64b16607597a4142b04e86ca85affe710e12aabd04fffe4721 ### Problems and what to do -->
+<!-- translation-source-sha256: ed82f8f4efe41cf9f33b81d6433fe29f0f96960aebf98c80dd5b472ec2d2f14d ### Needs attention -->
 <!-- translation-source-sha256: a212225b624adfa8421d2175bc828d4203339d58411493c706eeb3c8afd57cd2 ### Reviewing copy -->
 <!-- translation-source-sha256: af116f9d28a2e9db00b4cb72e4bafbe953ab909047dcc0b330bdea227c632e95 ## Choosing a component -->
 <!-- translation-source-sha256: 8093bb1dc2312ac300409380b97205019cb94c8e41e2a04c4a6037a91ba0eb58 ## Product typography defaults -->

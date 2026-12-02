@@ -135,7 +135,7 @@ func (p *Proxy) pickRouted(rd *routeDeployment, modelName, affinity string, drai
 	if rd.pd == nil {
 		avoided = p.avoid.of(rd.id)
 	}
-	lease, busy := p.pickAvoiding(candidates, avoided, rd.policy, affinity, false, adm)
+	lease, busy := p.pickAvoiding(candidates, avoided, rd.policy, affinity, false, rd.pd == nil, adm)
 	if lease == nil {
 		// Busy is judged before a lease's awake check, so it is the
 		// snapshot's word only while no instance change has passed it: a
@@ -163,6 +163,9 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 	// nodeOffline: an engine reports running and awake, and the only thing
 	// between it and the request is its node's agent connection.
 	nodeOffline := false
+	// disconnected are the replicas of a plain deployment on nodes with no
+	// agent session at this moment.
+	var disconnected []candidate
 	pd, err := pdRouteFor(dep)
 	if err != nil {
 		p.log.Warn("PD deployment not routed: placement cannot be read", "dep", dep.ID, "err", err)
@@ -193,12 +196,18 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 			if err != nil {
 				continue
 			}
-			if !p.hub.Online(node.UUID) {
-				nodeOffline = true
-				continue
-			}
 			name, slots := instanceLaunchFacts(dep, &in, planning.HostTranslatesModelPaths(node.RuntimeDriver))
 			c := candidate{instanceID: in.ID, instanceUUID: in.UUID, nodeUUID: node.UUID, port: in.APIPort, modelName: name, uuidHash: fnv64([]byte(in.UUID)), slots: slots, prioritized: runsPriority(dep, &in)}
+			if !p.hub.Online(node.UUID) {
+				nodeOffline = true
+				// A plain deployment keeps it aside: it is a candidate only
+				// if no replica is on a connected node and its agent is
+				// reconnecting (below). PD routes pick their own roles.
+				if pd == nil {
+					disconnected = append(disconnected, c)
+				}
+				continue
+			}
 			if pd != nil {
 				var ok bool
 				if c, ok = pd.admit(&in, c); !ok {
@@ -206,6 +215,17 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 				}
 			}
 			candidates = append(candidates, c)
+		}
+	}
+	if len(candidates) == 0 {
+		// No replica is on a connected node: one whose node's agent is
+		// reconnecting takes the request, which then waits in OpenTunnel for
+		// the agent. Asked only now, so a deployment with a connected replica
+		// never reads the rows this costs.
+		for _, c := range disconnected {
+			if p.hub.Reconnecting(c.nodeUUID) {
+				candidates = append(candidates, c)
+			}
 		}
 	}
 	if pd != nil || slotted < replicas {
@@ -234,7 +254,7 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		if pd == nil {
 			avoided = p.avoid.of(dep.ID)
 		}
-		lease, busy := p.pickAvoiding(candidates, avoided, policy, affinity, true, adm)
+		lease, busy := p.pickAvoiding(candidates, avoided, policy, affinity, true, pd == nil, adm)
 		if lease != nil {
 			attempt := &routeAttempt{candidates: candidates, current: lease, tried: map[string]bool{lease.c.instanceUUID: true}, attempts: 1, started: time.Now(), modelName: lease.c.modelName, policy: policy, affinity: affinity, deploymentID: dep.ID, accountant: p.acct, admission: adm, prioritized: lease.c.prioritized, avoided: avoided}
 			return target{nodeUUID: lease.c.nodeUUID, port: lease.c.port, modelName: lease.c.modelName, instanceUUID: lease.c.instanceUUID, lease: lease, candidates: candidates, attempt: attempt, pd: pd, affinity: affinity}, nil, false
@@ -253,10 +273,21 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 	}
 	// The engine is up: telling the caller it may still be starting would
 	// send them to the deployment, which shows nothing wrong.
-	if nodeOffline && len(candidates) == 0 {
+	if nodeOffline && !p.anyOnline(candidates) {
 		return target{}, refuse(ErrorModelNodeOffline, map[string]any{"model": modelName}), false
 	}
 	return target{}, refuse(ErrorModelNotReady, map[string]any{"model": modelName}), false
+}
+
+// anyOnline reports a candidate on a connected node. A reconnecting node's
+// replica that could not be leased still leaves the deployment offline.
+func (p *Proxy) anyOnline(candidates []candidate) bool {
+	for _, c := range candidates {
+		if p.hub.Online(c.nodeUUID) {
+			return true
+		}
+	}
+	return false
 }
 
 // instancesGaveUp reports that this deployment stopped retrying. A pending,
@@ -361,7 +392,7 @@ func (p *Proxy) selectDistributedInstanceWithNodes(dep *store.Deployment, insts 
 		return target{}, refuse(ErrorDistributedNotReady, map[string]any{"model": modelName}), false
 	}
 	policy := deploy.NormalizeRoutingPolicy(dep.RoutingPolicy)
-	lease, _ := p.pickAwake(candidates, policy, affinity, true, adm)
+	lease, _ := p.pickAwake(candidates, policy, affinity, true, false, adm)
 	if lease == nil {
 		return target{}, refuse(ErrorDistributedLeaderOffline, map[string]any{"model": modelName}), false
 	}

@@ -25,6 +25,7 @@
       "images": "镜像"
     },
     "refresh": "刷新",
+    "tabList": "镜像来源",
     "tab": {
       "official": "系统镜像",
       "community": "社区镜像",
@@ -46,22 +47,13 @@
     "addCommunity": "添加社区镜像",
     "addCustom": "添加自定义镜像",
     "summary": {
-      "series": "镜像系列",
-      "images": "镜像总数",
-      "distributed": "已分发数量",
-      "catalogSize": "镜像包总大小",
-      "localSize": "节点镜像总大小",
-      "catalogSizeHelp": "汇总当前来源中各镜像版本声明的归档体积。未知体积不计入小计；全部未知时显示“—”。归档体积不等于节点实际磁盘占用。",
-      "localSizeHelp": "汇总各节点最近上报的镜像副本体积。共享层按每个镜像重复计入，因此该数值不代表去重后的实际磁盘占用。未知体积不计入小计。",
-      "knownSubtotal": "已知小计",
-      "allSizesKnown": "全部体积已知",
-      "noKnownSizes": "暂无已知体积",
-      "catalogSizeUnknown": "{{count}} 个版本体积未知",
-      "localSizeUnknown": "{{count}} 个副本体积未知"
+      "aria": "镜像摘要",
+      "series": "目录系列",
+      "images": "目录版本",
+      "distributed": "节点副本"
     },
     "operationNotice": "镜像操作提示",
     "loadFailed": "镜像加载失败",
-    "seriesTitle": "镜像系列",
     "updatedAt": "更新于 {{time}}"
   },
   "action": {
@@ -114,6 +106,7 @@
     "upstreamGone": "上游已消失"
   },
   "seriesTable": {
+    "searchPlaceholder": "搜索镜像系列、厂商、引擎或框架",
     "enabledLabel": "启用镜像系列 {{name}}",
     "column": {
       "series": "系列",
@@ -135,13 +128,11 @@
       "engineVersion": "引擎版本",
       "frameworkVersion": "框架版本",
       "labels": "标签",
-      "size": "镜像体积",
       "arch": "架构",
       "distributed": "已分发",
       "status": "状态",
       "ref": "镜像地址"
     },
-    "sizeHelp": "Registry 压缩层体积估算；节点实际占用以本地上报为准",
     "deleteTitle": "删除镜像版本“{{ref}}”？",
     "deleteDescription": "该版本的节点分发记录也会被清理。",
     "deprecatedSince": "目录 {{version}} 起已有更新的版本，这个版本只为仍在用它的部署和已拉取的节点保留",

@@ -4,16 +4,13 @@ import { Link } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Notice } from "../../ui-kit/Notice";
+import { deploymentReferences, type DeploymentReference } from "../../deploymentReferences";
 
 /** A deployment that keeps a model from being deleted (MODEL_IN_USE params). */
-export interface ModelReference { id: number; name: string; state: string; instances: number }
+export type ModelReference = DeploymentReference;
 
 /** The deployments a refused deletion names, and whether they can all go with the model. */
-export function modelReferences(params: Record<string, unknown> | undefined): { deployments: ModelReference[]; deletable: boolean } {
-  const raw = Array.isArray(params?.deployments) ? params.deployments : [];
-  const deployments = raw.filter((d): d is ModelReference => !!d && typeof d === "object" && typeof (d as ModelReference).id === "number");
-  return { deployments, deletable: params?.deletable_with_deployments === true };
-}
+export const modelReferences = deploymentReferences;
 
 /**
  * Says which deployments keep a model, each linked to its page. When the

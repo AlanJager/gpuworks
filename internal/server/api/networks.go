@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -313,8 +312,7 @@ func writeNetworkInvalid(w http.ResponseWriter, e *network.InvalidError) {
 // when it returns false. The network service validates the fields.
 func decodeNetworkSpec(w http.ResponseWriter, r *http.Request) (network.NetworkSpec, bool) {
 	var req dto.NetworkRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return network.NetworkSpec{}, false
 	}
 	if !validateName(w, req.Name) {

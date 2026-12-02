@@ -109,7 +109,13 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   }
   if (error.code === "ACCELERATOR_RUNTIME_UNSUPPORTED") params.required = hostRequirement(params);
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);
+  if (error.code === "PINNED_GPUS_TOO_FEW" && Array.isArray(params.gpus)) params.gpus = params.gpus.join(", ");
   if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
+  if (error.code === "BENCHMARK_DATASET_TOO_LARGE") {
+    // Sizes for a reader: the same formatter every byte count on the page uses.
+    if (typeof params.bytes === "number") params.bytes = formatBytes(params.bytes, { maxUnit: "MiB" });
+    if (typeof params.limit === "number") params.limit = formatBytes(params.limit, { maxUnit: "MiB" });
+  }
   if (error.code === "SERVER_STORAGE_FULL" && typeof params.path === "string" && typeof params.available_bytes === "number" && typeof params.total_bytes === "number") {
     return t("serverStorageFull.at", { path: params.path, available: formatBytes(params.available_bytes), total: formatBytes(params.total_bytes), defaultValue: error.fallback || error.code });
   }

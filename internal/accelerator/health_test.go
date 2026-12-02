@@ -16,6 +16,7 @@ func TestLevelAndScheduling(t *testing.T) {
 		HealthMemoryErrorHistory:  {HealthOK, true, false},
 		HealthMemoryRepairPending: {HealthWarning, true, true},
 		HealthVendorWarning:       {HealthWarning, true, true},
+		HealthProbeTimeout:        {HealthWarning, true, true},
 		HealthMemoryUncorrectable: {HealthError, false, false},
 		HealthMemoryRemapFailed:   {HealthError, false, false},
 		HealthResetRequired:       {HealthError, false, false},
@@ -30,6 +31,17 @@ func TestLevelAndScheduling(t *testing.T) {
 		status := HealthLevel(code)
 		if status != want.status || HealthSchedulable(status) != want.schedulable || HealthDegraded(status) != want.degraded {
 			t.Errorf("code %q: level %q schedulable %v degraded %v, want %+v", code, status, HealthSchedulable(status), HealthDegraded(status), want)
+		}
+	}
+}
+
+func TestIncompleteInventoryOutranksTimeoutInEitherOrder(t *testing.T) {
+	for _, codes := range [][]string{
+		{HealthProbeTimeout, HealthInventoryIncomplete},
+		{HealthInventoryIncomplete, HealthProbeTimeout},
+	} {
+		if got := MostSevereHealth(codes...); got != HealthInventoryIncomplete {
+			t.Errorf("MostSevereHealth(%v) = %q, want %q", codes, got, HealthInventoryIncomplete)
 		}
 	}
 }

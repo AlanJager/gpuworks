@@ -96,9 +96,21 @@
     "doctorFailed": "诊断失败：{{detail}}",
     "forceDeleted": "管理记录已删除，节点上的 agent 可能仍在运行"
   },
+  "inUse": {
+    "title": "“{{name}}”正被部署使用",
+    "idle": "这 {{count}} 个部署都已停止，也没有实例了。",
+    "running": "有的部署仍在运行或清理，请先停止或删除。",
+    "row": "{{state}} · 实例：{{count}}",
+    "deleteWith": "删除节点及这 {{count}} 个部署",
+    "state": {
+      "active": "运行中",
+      "stopped": "已停止",
+      "deleting": "删除中"
+    }
+  },
   "delete": {
     "confirm": "确认删除该计算节点？",
-    "description": "请先停止该计算节点上的部署实例。",
+    "description": "若有部署在使用该计算节点，会列出是哪些。",
     "uninstallDescription": "普通移除会先通过 SSH 卸载 agent，再删除节点记录。",
     "noSSHDescription": "该节点未保存 SSH 凭据。普通删除需要先配置 SSH 凭据，也可在节点上手动卸载 agent 后勾选“强制移除”删除管理记录。",
     "force": "强制移除：仅删除管理记录",
@@ -203,6 +215,32 @@
     "all": "暂无计算节点，请点击添加节点接入",
     "filtered": "没有匹配搜索或所选标签的计算节点",
     "inBatch": "升级批次正在执行，批次内的节点暂不在此筛选下显示"
+  },
+  "serverURLEdit": {
+    "edit": "编辑",
+    "title": "编辑管理节点接入地址",
+    "label": "管理节点接入地址",
+    "hint": "SSH 带外恢复和重装命令用这个地址。",
+    "required": "请填写管理节点接入地址",
+    "save": "保存",
+    "cancel": "取消",
+    "saved": "管理节点接入地址已改为 {{address}}",
+    "saveFailed": "修改管理节点接入地址失败：{{detail}}",
+    "agentDials": "Agent 当前连接 {{address}}",
+    "adopt": "采用",
+    "adoptConfirm": "采用 {{address}}？SSH 恢复会让 agent 连接它。"
+  },
+  "serverDialAddressEdit": {
+    "edit": "编辑",
+    "title": "编辑计算节点接入地址",
+    "label": "计算节点接入地址",
+    "hint": "只填主机时使用 agent 的监听端口 {{port}}；有端口映射时填「主机:端口」。",
+    "hintNoPort": "只填主机时使用 agent 的监听端口；有端口映射时填「主机:端口」。",
+    "required": "请填写计算节点接入地址",
+    "save": "保存",
+    "cancel": "取消",
+    "saved": "计算节点接入地址已改为 {{address}}",
+    "saveFailed": "修改计算节点接入地址失败：{{detail}}"
   },
   "connection": {
     "serverDial": "Server 发起连接",
@@ -385,9 +423,18 @@
     "copied": "命令已复制",
     "manualCopyTitle": "复制命令"
   },
+  "gpuHealth": {
+    "code": {
+      "GPU_PROBE_TIMEOUT": {
+        "label": "GPU 采集超时",
+        "summary": "本轮 GPU 清单采集超时，PCI 总线仍能识别这张卡。",
+        "action": "在节点详情中查看采集错误和开始时间，下一次成功采集后会更新卡状态。"
+      }
+    }
+  },
   "gpuProbeFailed": {
     "tag": "厂商工具未响应",
-    "detail": "自 {{at}} 起厂商工具没有返回，所以这台节点上本机自用的卡，凡是只有厂商工具才知道的信息（显存、UUID、健康），都还是上一次拿到的：{{detail}}\n\n哪些卡在机器里、归谁、插在哪，来自 PCI 总线，不受影响。"
+    "detail": "自 {{at}} 起厂商工具未返回结果：{{detail}}\n\n本机自用的卡沿用上次读到的显存和 UUID。清单采集超时时，PCI 总线仍可识别的卡中，上次正常的显示「GPU 采集超时」，已有告警或故障的保留原原因。"
   },
   "ssh": {
     "title": "SSH 带外连接",
@@ -915,7 +962,9 @@
     "noEligible": "所选节点都无需或暂时无法升级，原因见下表。",
     "empty": "暂无 Agent 升级批次。",
     "details": "查看升级详情",
-    "history": "最近 Agent 升级",
+    "history": "Agent 升级记录",
+    "historyTitle": "最近的 Agent 升级记录",
+    "selectBatch": "选择升级批次",
     "historyItem": "批次 {{id}} · {{version}}",
     "runTitle": "Agent 升级批次 {{id}}",
     "processed": "已处理 {{processed}} / {{total}} 个节点",
@@ -930,7 +979,6 @@
       "active": "执行中 {{value}}"
     },
     "processingNotSuccess": "处理进度包含失败和跳过的节点；100% 不表示全部升级成功。",
-    "blocked": "{{name}} 没有在时限内确认升级结果，重新连接后平台会自动判定。这几分钟内暂不升级其他节点。",
     "stop": "停止后续升级",
     "stopConfirm": "停止尚未开始的节点升级？",
     "stopHelp": "正在传输、替换或等待重连的 Agent 仍会继续观察；此操作不会将其回滚。",
@@ -947,7 +995,8 @@
       "phase": "阶段",
       "time": "开始 → 结束",
       "status": "状态",
-      "version": "当前 → 目标"
+      "version": "当前 → 目标",
+      "action": "动作"
     },
     "runState": {
       "running": "执行中",
@@ -1015,8 +1064,17 @@
       "target_registered": "新的 Agent 会话已确认目标版本。"
     },
     "activeBlock": "{{name}} 所在升级批次尚未结束，请等待完成或查看进度。",
+    "slots": "全平台升级名额已用 {{inUse}} / {{limit}}。",
+    "wait": {
+      "own_attempt_held": "等待本节点在批次 {{run}} 中的升级结果确定。",
+      "first_node_pending": "等待 {{name}}：批次先升级一台，成功后再同时升级多台。",
+      "first_node_pending_none": "等待批次先升级的那台开始。",
+      "conflicts_with": "等待 {{name}}：两者承载同一部署，不同时升级。",
+      "slots_full": "等待空闲的升级名额。",
+      "unknown": "等待开始。"
+    },
     "verifiedAt": "判定时间：{{at}}",
-    "pausedRepeatedUnknown": "连续 2 台节点没有确认升级结果，批次已暂停。检查节点或目标版本后再继续。",
+    "pausedRepeatedUnknown": "最近结束的 2 台节点都未确认升级结果，批次已暂停。检查节点或目标版本后继续。",
     "pausedArtifact": "Agent 安装包不可用，批次已暂停。恢复安装包后再继续。",
     "settled": {
       "target_registered": "已升级",
@@ -1038,7 +1096,7 @@
     "summary": "将升级 {{eligible}} 个节点，跳过 {{skipped}} 个。",
     "summaryAll": "将升级 {{eligible}} 个节点。",
     "warning": {
-      "interrupt": "升级时 Agent 会重启：在其他节点上有副本的部署先排空请求，其余部署进行中的推理请求会中断。多机推理和 PD 分离节点建议逐台升级。"
+      "interrupt": "多台节点同时升级，但承载同一部署的节点不会同时升级。升级时 Agent 会重启：在其他节点上有副本的部署先排空请求，其余部署进行中的推理请求会中断。"
     }
   },
   "cardScheduling": {

@@ -13,6 +13,7 @@ const manifestModule = await import("../src/consoleManifest.ts");
 const { default: PlatformNotice, consolePath, opensPage } = await import("../src/app/PlatformNotice.tsx");
 const { default: ConsoleManifestWait } = await import("../src/app/ConsoleManifestWait.tsx");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
+const { refreshConsoleManifest } = await import("../src/extensions/sdk.ts");
 type ConsolePlatform = import("../src/consoleManifest.ts").ConsolePlatform;
 
 const c = locale.common as Record<string, any>;
@@ -112,6 +113,30 @@ test("a read-only server shows the page under a notice whose control is reached 
   await user.keyboard("{Enter}");
   await waitFor(() => assert.equal(screen.getByTestId("where").textContent, "/x/acme"));
   assert.equal(screen.queryByRole("status"), null, "the page that lifts the limit states the matter itself");
+});
+
+test("a page that lifts the limit refreshes the manifest through the SDK, and the notice goes without a reload", async () => {
+  stub(locked({ link: "/x/acme", action: { code: "ACME_RENEW", message: "Renew" } }));
+  renderGate("/nodes");
+  assert.ok((await screen.findByRole("alert")).textContent?.includes(c.apiError.PLATFORM_LOCKED));
+
+  // The server is still limited, but the refresh fails: the notice stays.
+  stub(new Error("offline"));
+  assert.equal(await refreshConsoleManifest(), false, "the caller learns the refresh failed");
+  assert.ok(screen.getByRole("alert").textContent?.includes(c.apiError.PLATFORM_LOCKED), "a failed refresh keeps the last answer");
+
+  // Read-only now: the notice changes in place.
+  stub(readOnly({ link: "/x/acme", action: { code: "ACME_RENEW", message: "Renew" } }));
+  assert.equal(await refreshConsoleManifest(), true);
+  await waitFor(() => assert.ok(screen.getByRole("status").textContent?.includes(c.apiError.PLATFORM_READ_ONLY)));
+  assert.equal(screen.queryByRole("alert"), null);
+
+  // Unlimited: no notice at all, and the page is still there.
+  stub(undefined);
+  assert.equal(await refreshConsoleManifest(), true);
+  await waitFor(() => assert.equal(screen.queryByRole("status"), null));
+  assert.equal(screen.queryByRole("alert"), null);
+  assert.ok(screen.getByRole("heading", { name: "page" }));
 });
 
 test("a limit without an action uses the console's own wording, in Chinese too", async () => {

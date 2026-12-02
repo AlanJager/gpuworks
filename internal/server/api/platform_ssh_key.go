@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -72,8 +71,7 @@ func (a *apiHandlers) importPlatformSSHKey(w http.ResponseWriter, r *http.Reques
 	var req struct {
 		PrivateKeyPEM string `json:"private_key_pem"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	hostname, _ := os.Hostname()

@@ -2,9 +2,7 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"time"
 
@@ -14,17 +12,14 @@ import (
 
 func (a *apiHandlers) checkServerOutboundPolicy(w http.ResponseWriter, r *http.Request) {
 	var request dto.ServerOutboundPolicyCheck
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
-	decoder.DisallowUnknownFields()
-	err := decoder.Decode(&request)
-	if err == nil {
-		var extra any
-		if decoder.Decode(&extra) != io.EOF {
-			err = errors.New("trailing JSON")
-		}
-	}
-	if err != nil || request.Hosts == nil || len(request.Hosts) > 32 {
+	invalid := func(w http.ResponseWriter, _ error) {
 		writeProductError(w, http.StatusBadRequest, ErrorServerOutboundPolicyInvalid, "provide at most 32 exact source hosts", nil)
+	}
+	if !decodeJSONBodyAs(w, r, &request, jsonBody{Limit: 16 << 10, Invalid: invalid}) {
+		return
+	}
+	if request.Hosts == nil || len(request.Hosts) > 32 {
+		invalid(w, nil)
 		return
 	}
 	hosts := make([]string, 0, len(request.Hosts))

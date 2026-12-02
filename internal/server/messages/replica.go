@@ -29,6 +29,10 @@ const (
 	// ErrorSleepRoleCannotEmpty: a sleep order would leave a PD role the mode
 	// cannot run without with no awake instance ({role}).
 	ErrorSleepRoleCannotEmpty = "SLEEP_ROLE_CANNOT_EMPTY"
+	// ErrorPinnedGPUsTooFew: a single-node deployment pinned to whole cards
+	// on one node asks for more replicas than those cards hold at once
+	// ({gpus}, {per_replica} cards each, {replicas} asked, {maximum} fit).
+	ErrorPinnedGPUsTooFew = "PINNED_GPUS_TOO_FEW"
 	// ErrorReplicasTooFew: a replica count below 1 ({minimum}); stopping
 	// the deployment runs none.
 	ErrorReplicasTooFew = "REPLICAS_TOO_FEW"

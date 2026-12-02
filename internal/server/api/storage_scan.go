@@ -38,7 +38,9 @@ func (a *apiHandlers) scanStorage(w http.ResponseWriter, r *http.Request) {
 		Cursor string `json:"cursor"`
 		Limit  int    `json:"limit"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 64 << 10, Optional: true}) {
+		return
+	}
 	node, err := a.storageReadNode(row)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
@@ -191,8 +193,7 @@ func (a *apiHandlers) importStorageModels(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req dto.StorageImportRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4 << 20}) {
 		return
 	}
 	if len(req.Items) == 0 || len(req.Items) > 2000 {

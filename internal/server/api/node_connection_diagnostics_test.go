@@ -117,7 +117,13 @@ func TestNodeConnectionDiagnosticsUnavailableAndNoTargetInput(t *testing.T) {
 			t.Fatalf("unavailable report: %d %s", rec.Code, rec.Body)
 		}
 	}
-	for _, body := range []string{`{"url":"http://other.example"}`, `{broken`, `{} {}`, strings.Repeat("x", 2048)} {
+	// A target the request does not take is refused by name, never dialled
+	// nor echoed.
+	if rec := rig.do(rig.session, http.MethodPost, path, `{"url":"http://other.example"}`); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), `"params":{"field":"url"}`) || strings.Contains(rec.Body.String(), "other.example") {
+		t.Fatalf("a target in the body: %d %s", rec.Code, rec.Body)
+	}
+	for _, body := range []string{`{broken`, `{} {}`, strings.Repeat("x", 2048)} {
 		rec := rig.do(rig.session, http.MethodPost, path, body)
 		if rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), "other.example") {
 			t.Fatalf("arbitrary input accepted or echoed: %d %s", rec.Code, rec.Body)

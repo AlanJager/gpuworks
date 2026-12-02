@@ -28,6 +28,22 @@ test("node deletion only sends force when the caller explicitly selects it", asy
   ]);
 });
 
+test("node deletion asks for its stopped deployments to go with it only when the caller does", async () => {
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    return Response.json({ status: "deleted", agent_uninstalled: true });
+  }) as typeof fetch;
+  await api.deleteNode("n1", false, { withStoppedDeployments: false });
+  await api.deleteNode("n1", false, { withStoppedDeployments: true });
+  await api.deleteNode("n1", true, { withStoppedDeployments: true });
+  assert.deepEqual(urls, [
+    "/api/v1/nodes/n1",
+    "/api/v1/nodes/n1?delete_stopped_deployments=true",
+    "/api/v1/nodes/n1?force=true&delete_stopped_deployments=true",
+  ]);
+});
+
 for (const language of ["en", "zh"] as const) {
   for (const entry of [
     {

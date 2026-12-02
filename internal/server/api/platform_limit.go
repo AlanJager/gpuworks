@@ -61,6 +61,10 @@ const (
 	// need, and what an administrator needs to lift the limit or to repair
 	// the server.
 	platformRecovery
+	// platformReducing only lowers what the server runs or offers to new
+	// work (platformReducingWrites, ADR 0091): served under any limit when
+	// its body, for a route that names a judge, asks only for a reduction.
+	platformReducing
 )
 
 // platformRecoveryRoutes are served under any limit, by method and route
@@ -71,7 +75,11 @@ var platformRecoveryRoutes = map[string]bool{
 	"GET /api/v1/healthz":      true,
 	"POST /api/v1/auth/login":  true,
 	"POST /api/v1/auth/logout": true,
-	"GET /api/v1/auth/me":      true,
+	// Signing in through an identity connector (ADR 0085) is signing in.
+	"GET /api/v1/auth/sign-in-options": true,
+	"GET /api/v1/auth/sign-in/start":   true,
+	"GET /api/v1/auth/complete":        true,
+	"GET /api/v1/auth/me":              true,
 	// The session of a signed-in administrator stays alive, and a password
 	// can be changed, while the server is limited.
 	"POST /api/v1/auth/activity": true,
@@ -221,6 +229,9 @@ func classifyPlatformRoute(method, pattern, path, owner string) (class platformC
 	if platformRefusedRecovery[key] {
 		return platformChange, true
 	}
+	if _, ok := platformReducingWrites[key]; ok {
+		return platformReducing, true
+	}
 	for _, prefix := range platformRecoveryPrefixes {
 		if pattern == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(pattern, strings.TrimSuffix(prefix, "/")+"/") {
 			return platformRecovery, true
@@ -277,7 +288,7 @@ func (c platformClass) allows(access featuregate.Access) bool {
 	case featuregate.ReadOnly:
 		return c != platformChange
 	}
-	return c == platformRecovery || c == platformRead
+	return c == platformRecovery || c == platformRead || c == platformReducing
 }
 
 // platformRefusal is what a refused request is answered with under limit.
@@ -298,12 +309,20 @@ func platformRefusal(limit PlatformLimit) *messages.ProductError {
 // A management route (under /api/v1) is refused only to a caller who has
 // authenticated: an anonymous one gets the 401 an unlimited server gives,
 // and so learns neither which routes exist nor that the server is limited.
+// A reducing write's caller is authenticated before its body is read, so
+// an anonymous request is answered 401 with its body unread.
 // The data plane and the routes that hand out enrollment material carry
 // credentials the guard cannot check, and are refused to anyone.
 //
-// A route of an installed package that anyone may call without signing in
-// (DynamicPublic) is served under any limit, as signing in is: a package
-// that signs users in must keep working.
+// An extension route anyone may call without signing in (a compiled
+// module's AccessPublic route, an installed package's DynamicPublic route)
+// follows its method: a read is served, a change is refused like any other.
+// Needing no sign-in is not a reason to serve a write on a limited server.
+// Only a compiled module's SignIn route is served under any limit, as
+// signing in with a password is. A refused public route answers the
+// refusal at once: it is public, so no session is asked for first. A public
+// route of a hidden feature goes on to its chain, which answers 404 as it
+// does on an unlimited server, so the limit shows nobody that it exists.
 //
 // It resolves the route the request would reach in routes (the router it is
 // installed on), so the class comes from the route's pattern, never from a
@@ -336,11 +355,30 @@ func (a *apiHandlers) platformGuard(routes chi.Routes) func(http.Handler) http.H
 				return
 			}
 			class, _ := classifyPlatformRoute(r.Method, pattern, path, owner)
-			if class.allows(limit.Access) || a.publicPackageRoute(r.Method, pattern, path) {
+			public, signIn, feature := a.publicExtensionRoute(r.Method, pattern, path)
+			if signIn {
+				class = platformRecovery
+			}
+			management := !public && strings.HasPrefix(pattern, "/api/v1/")
+			authenticated := false
+			if class == platformReducing {
+				if management {
+					if _, err := a.authenticateIdentity(r); err != nil {
+						a.writeManagementAuthError(w, err)
+						return
+					}
+					authenticated = true
+				}
+				var reduces bool
+				if r, reduces = servedAsReducing(r, r.Method+" "+pattern, platformRefusal(limit)); !reduces {
+					class = platformChange
+				}
+			}
+			if class.allows(limit.Access) || (public && feature != "" && a.d.Extensions.Features.Access(feature) == featuregate.Hidden) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if strings.HasPrefix(pattern, "/api/v1/") {
+			if management && !authenticated {
 				if _, err := a.authenticateIdentity(r); err != nil {
 					a.writeManagementAuthError(w, err)
 					return
@@ -359,14 +397,24 @@ func (a *apiHandlers) platformGuard(routes chi.Routes) func(http.Handler) http.H
 	}
 }
 
-// publicPackageRoute reports whether the request is for an installed
-// package's route that needs no sign-in.
-func (a *apiHandlers) publicPackageRoute(method, pattern, path string) bool {
+// publicExtensionRoute reports whether the request is for an extension
+// route that needs no sign-in (a compiled module's AccessPublic route or an
+// installed package's DynamicPublic route), whether it is a compiled
+// module's SignIn route, and the feature the route belongs to. A package
+// route declares no sign-in role yet: that is a manifest field, and a new
+// manifest schema (ADR 0085, step 3).
+func (a *apiHandlers) publicExtensionRoute(method, pattern, path string) (public, signIn bool, feature featuregate.Key) {
+	if spec, ok := a.publicRoutes[method+" "+pattern]; ok {
+		return true, spec.SignIn, spec.Feature
+	}
 	if a.dynamic == nil || pattern != platformExtensionRoot+"*" {
-		return false
+		return false, false, ""
 	}
 	route, match := a.dynamic.ext.Match(method, strings.TrimPrefix(path, strings.TrimSuffix(platformExtensionRoot, "/")))
-	return match == DynamicFound && route.Access == DynamicPublic
+	if match != DynamicFound || route.Access != DynamicPublic {
+		return false, false, ""
+	}
+	return true, false, route.Feature
 }
 
 // consolePlatform is the limit as the console manifest shows it; nil while

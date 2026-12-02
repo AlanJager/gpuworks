@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -111,12 +112,20 @@ func (p Placement) ParallelismOnDP(nodeGPUs []int, dp int) (parallelism.Spec, er
 // still in a document after it moved to the node requirements (migration 120
 // leaves one it could not move) must never turn into an unconstrained
 // placement.
+//
+// A request's typed document (*placement.Document) is read as stated: the
+// shape was checked when the body was decoded, and a number below its
+// minimum is refused here (RequestPlacementNumbers), never read as unset.
 func ParsePlacement(value any) (Placement, error) {
 	switch typed := value.(type) {
 	case nil:
 		return Placement{}, nil
 	case Placement:
 		return typed, nil
+	case *placement.Document:
+		return placementFromRequest(typed)
+	case placement.Document:
+		return placementFromRequest(&typed)
 	case map[string]any:
 		return placementFromDocument(typed)
 	case string:
@@ -194,26 +203,34 @@ func placementInteger(value any) int {
 // placementIndexes reads a GPU index list, dropping anything that is not a
 // non-negative whole number: a hint the reader cannot use leaves the scheduler
 // free rather than half-pinned.
+// A card a stored row names twice is read once: the pins are counted as the
+// cards they are (a request is refused for it, RequestPlacementNumbers).
 func placementIndexes(value any) []int {
+	var out []int
+	seen := map[int]bool{}
+	add := func(index int) {
+		if !seen[index] {
+			seen[index] = true
+			out = append(out, index)
+		}
+	}
 	switch typed := value.(type) {
 	case []int:
-		out := make([]int, 0, len(typed))
+		out = make([]int, 0, len(typed))
 		for _, index := range typed {
 			if index >= 0 {
-				out = append(out, index)
+				add(index)
 			}
 		}
-		return out
 	case []any:
-		out := make([]int, 0, len(typed))
+		out = make([]int, 0, len(typed))
 		for _, item := range typed {
 			if index, ok := placementIndex(item); ok {
-				out = append(out, index)
+				add(index)
 			}
 		}
-		return out
 	}
-	return nil
+	return out
 }
 
 // placementIndex reads one GPU index. A negative or fractional value is not an

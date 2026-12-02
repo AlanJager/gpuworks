@@ -2,6 +2,7 @@ package store
 
 import "time"
 
+// Ownership: tenant.
 type BenchmarkRun struct {
 	ID           uint   `gorm:"primaryKey"`
 	Name         string `gorm:"size:128"`
@@ -36,6 +37,7 @@ type BenchmarkRun struct {
 	UpdatedAt      time.Time
 }
 
+// Ownership: tenant.
 type BenchmarkPoint struct {
 	ID          uint `gorm:"primaryKey"`
 	RunID       uint `gorm:"index:idx_benchmark_point,unique,priority:1"`

@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
-  "catalog_version": "2026-11-26.fc2b25f9",
-  "sha256": "08d6fce9921b6700c9633b9d19e3e92801cdb52ffba63f7306a6ffacae3938e3",
+  "catalog_version": "2026-11-27.ce83219c",
+  "sha256": "17015549b792f77da83808f9877d957d1409b3b7c649bbb1c1759f833aae4909",
   "series": [
     {
       "name": "MLX Audio · Metal",
@@ -539,6 +539,19 @@
             "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.2-310p-vllm0.30.0rc2-r1"
           ],
           "notes": "310P 的 0.30.0rc2 档。**不含 mooncake**：该型号没有对应的 NPU 传输后端。 该硬件没有 bf16 单元，部署规格必须钉 `--dtype float16`。 base 是否仍留着遮蔽真 triton 的空目录待构建时确认，先沿用 0.27.1rc1 档的 PURGE_STUB_PKGS 声明；若已修复，构建会因「声明过期」失败，届时删掉该项。\nrequires: engine, overlays\nmodel: 310p"
+        },
+        {
+          "name": "cann9.2-910b-vllm0.30.0rc2-r1",
+          "image_ref": "gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1",
+          "engine_version": "0.30.0rc2",
+          "framework_version": "9.2",
+          "arch": "multi",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1"
+          ],
+          "auto_select": "manual",
+          "notes": "910B 的 0.30.0rc2 档，CANN 9.2.0。含 NPU 版 mooncake。\nrequires: engine, mooncake, overlays\nmodel: 910b"
         },
         {
           "name": "cann9.2-910b-vllm0.32.0rc1-r1",

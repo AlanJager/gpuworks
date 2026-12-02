@@ -25,6 +25,8 @@ make test-integration
 make test-coverage-report
 ```
 
+构建标签 `tenantguard`（Makefile 的 `TEST_TAGS`）把 store 的动态租户检查编进测试（ADR 0094 决策 5）：一条语句读写租户数据表却离开了它的租户时，测试进程打印语句与调用栈后退出。带它的是 `make test`（单元测试）、`make test-integration`、dqlite 引擎测试、`make test-coverage-report`、`make lint`，以及两条 CI 的核心 Go 单元测试；直接跑 `go test` 时同样加 `-tags tenantguard`。不带它的是以独立进程起 server 的用例（L2、L3 与 fleet 性能用例里的 server 按生产方式构建，不含检查）、`make vet`（它检查不带标签的构建），以及提交前手动跑的 `go test -race`（加 `-tags tenantguard` 才带上检查）。`TEST_TAGS=` 设为空就关掉检查，只用于排查检查本身。
+
 提交前还要对相关包运行 `go test -race`、对带显式 build tag 的测试集做 compile-only（只编译、不执行）、运行
 `make vet` 和 `git diff --check`。缺少外部能力时普通测试才可 `t.Skip`；
 `GPUWORKS_TEST_STRICT=1` 下关键依赖缺失应失败。
@@ -310,6 +312,9 @@ Slurm 接入脚本在两个 CI 中都跑 `scripts/test_slurmboot_shellcheck.sh`�
   轮流分配，最重的 `server/api` 与两个 integrationtest 包恰好落在不同片里。L2 与 GitLab 的 `core-l2` 一样按
   `L2_SHARD` 分 3 片。check 脚本、`go vet`、`make lint`、CompShare 离线契约与 `check-tagged-build` 合在一个
   `checks` job 里：组织的托管 runner 有并发 job 上限，每项只跑几十秒到几分钟，单开 job 只会多占 runner。
+- 托管 runner 以普通账户运行，GitLab 的 `core-test` 以 root 运行。主机身份 drop-in 的 root 用例
+  `TestHostIdentityDropInAsRoot` 在 GitHub 的第 1 个 Go 分片单独一步：runner 账户编译 `./internal/server/cli`
+  的测试二进制，再用 `sudo` 以 `GPUWORKS_TEST_STRICT=1` 运行，root 不往 runner 的 Go 缓存里写东西。
 - 满盘 L2 用例需要一个专门的 tmpfs：suite 所在容器不能建 user namespace，所以和 GitLab 一样由 `docker run
   --tmpfs` 挂好并经 `GPUWORKS_TEST_FULL_DISK_TMPFS` 传入。
 

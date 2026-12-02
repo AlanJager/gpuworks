@@ -469,6 +469,118 @@ grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' \
 建立时实测 0：ZStack Cloud 的三处调用改走 `CloudLedger()`，`scripts/seeddemo` 改为按节点接入的真实路径写入
 （`RegisterNode` + `UpdateNodeStatus`，拓扑以 `nvidia-smi topo -m` 文本给出）。
 
+### store_global_unique_account_keys（初值 3，2026-11-30；收紧到 0，2026-12-01）
+
+意图：账号实体上不新增全局唯一键（ADR 0094 决策 9.2）。账号按租户各自独立，用户名与外部身份将来只在租户内唯一；
+每多一个全局唯一键，引入租户时就多一处要改成复合键的地方。账号实体是这七个类型：`User`、`UserIdentity`、`SignInTicket`、
+`APIKey`、`APIKeyDeployment`、`ManagementSession`、`PlatformToken`。
+
+```sh
+go run ./scripts/structcount -dir internal/server/store \
+  -type User,UserIdentity,SignInTicket,APIKey,APIKeyDeployment,ManagementSession,PlatformToken \
+  -measure uniquekeys \
+  -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash
+```
+
+`structcount -measure uniquekeys` 读语法树，按 GORM v1.31 读标签的方式判断，表名与列名用 GORM 自己的默认 NamingStrategy（`scripts/structcount/uniquekeys.go`）：
+- 列：带 `-` 或 `-:all` 的字段不是列；`-:migration` 的字段 GORM 不建列（它的索引 GORM 仍会去建），测量照样把它当列、照算它的唯一键，是有意多算的方向。本包里嵌入的结构体（匿名、带 `embedded` 的具名字段、指针）的字段算作这个类型自己的，列名加上 `embeddedPrefix`；同一个结构体嵌入两次就是两组列。
+- 唯一键：主键（`primaryKey` 或 `primary_key` 的字段、`type:` 里带 `PRIMARY KEY` 的，都没有时是 `ID` 字段）；值为真的 `unique`（GORM 的 CheckTruth：除空与 `false` 外都算）；`type:` 里带 `UNIQUE` 的；以及有任一字段标成唯一的索引（`uniqueIndex`，或选项里带 `unique`、`class:UNIQUE`）。索引按名字合并，和 GORM 一样：同名索引持有所有点到它名字的字段，只要其中一个字段标了唯一，整个索引就唯一；没写名字的索引用 GORM 给它起的名字（`naming.IndexName(表名, 字段名)`，即 `idx_<表名>_<字段名的蛇形写法>`；有 `composite:` 时用它给的名字代替字段名），所以也和同名的具名索引合并。
+- 原始 DDL：本包里的字符串常量（字面量、常量与它们用 `+` 的编译期拼接，先按 Go 字符串解开，所以 `ON \"users\"` 能读到）对这七张表的 `CREATE UNIQUE INDEX`，以及 `CREATE TABLE` 里的 `UNIQUE` 约束、列级 `UNIQUE` 与主键。不分大小写、可以跨行、可以带 schema 前缀（`main.users`）。表名后接 `_` 加后缀的（重建用的临时表名）也算这张表，这可能把真正的另一张表（如 `users_backup`）算进来，是多算的方向。
+- 计数单位是列，标签与 DDL 合在一起：DDL 的键按列名对回类型的字段，一个两列的文本键算两列，整数列不算；标签里的索引再用 DDL 写一遍，还是那几列。DDL 里有而类型没有的列，用 `CREATE TABLE` 给的 SQL 类型判断是不是文本。
+- 一个键只有在它的列里有 `tenant_id` 列时才算带租户，索引叫什么名字不算数。
+- 只数文本列：`string`、`[]byte` 与字节数组、`sql.NullString`，以及本包里底层是它们的命名类型与别名（含指针）。整数、布尔、浮点与时间列不数。一列不管被几个键持有只算一次；一行声明的几个字段各算一个。
+- 测不了就拒绝，检查报 REFUSED 失败，并把原因打出来，而不是少算：七个类型里任一个找不到、嵌入别的包的结构体、唯一键落在分不出类型的列上、七个类型之一的 `TableName()` 返回的不是字符串常量（字面量、包内常量与它们的 `+` 拼接）、本包另一个导出类型的 `TableName()` 返回这七张表之一（它的标签在同一张表上声明键，要一起测；未导出的类型是迁移里冻结的旧表形状，不算）、DDL 的唯一键落在类型没有、DDL 也没给类型的列上，以及豁免清单里的 `Type.Field` 不存在或没有任何唯一键持有它（拼错、改名或已经失效）。
+- 豁免是显式的 `Type.Field` 清单，只给随机生成的凭证列（key 前缀、令牌哈希），不按字段名猜。新增豁免改这里的命令与 `check_architecture.sh`，在评审里写明它为什么是随机生成的。
+
+建立时实测 3：`User.Username` 与 `UserIdentity` 的 `(Source, Subject)` 两列。账号带租户（ADR 0094 第 1 步，迁移 257）后，这三列都进带 `tenant_id` 的复合键，收紧到 0。
+不加豁免时是 7（多出 `APIKey.Prefix`、`PlatformToken.Hash` 与两个 `TokenHash` 主键）。
+
+测不到的写法：账号实体放进上面七个之外的新类型（新增账号实体时把它加进 `-type`）、`db.Table("users")` 配别的结构体建表或建索引、整数列上的全局唯一键（如工号：它同样违反决策 9.2，但预算只数文本列）、代码里先计数再插入的唯一性检查（如 `external_accounts.go` 按 `username` 计数）、
+`internal/server/store` 之外的 SQL 与 `.sql` 文件、运行时拼出的语句（`fmt.Sprintf`、循环里拼接），以及先建成别的表名、再改名成这七张表之一的 DDL（临时名不以表名加 `_` 开头时）；这几种由评审看。
+
+### store_entities_without_ownership（初值 0，2026-12-01）
+
+意图：每个核心实体类型都写明归属（ADR 0094 决策 9.1），并且与决策 9 的三份封闭清单一致。
+数的是 `internal/server/store`、`internal/server/store/zstack/cloud` 与 `internal/server/store/pstate` 里带 GORM 标签的导出结构体：文档注释里没有 `// Ownership: tenant.` 或 `// Ownership: platform.` 一行、或这行与清单不符、或类型不在任何一份清单里、或同时在两份里的，各算一个；清单上写了却找不到这个类型的，也算一个。
+
+```sh
+CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure ownership \
+  -tenant "$ownership_tenant" -platform "$ownership_platform"
+CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/zstack/cloud -measure ownership \
+  -platform "$ownership_cloud"
+CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -measure ownership \
+  -platform "$ownership_pstate"
+```
+
+清单按包写在 `check_architecture.sh` 的 `ownership_tenant`、`ownership_platform`、`ownership_cloud`、`ownership_pstate` 里，与 ADR 0094 决策 9 的三份清单一一对应：租户数据（步骤已定的与第 2 步分类、在那之前按租户数据对待的）、`store` 的平台数据、`store/zstack/cloud` 的 `CloudHost` 与 `CloudResourceLease`（平台数据），以及 `pstate.Models()` 的推送状态表（都是平台数据）。每个包只传它自己的清单，清单上的名字在这个包里找不到也算一个。
+加 `-v` 逐个打印不符的类型。新增核心实体类型时，把它加进清单、写进 ADR，并给它写这行注释，三者在同一个改动里。
+不算实体的：没有 GORM 标签的结构体（DTO、扫描目标），以及未导出的类型（如迁移里冻结的旧表形状 `usersBaseline`、`userIdentitiesV252`）。
+
+### store_tenant_tables_outside_handles（初值 0，2026-12-01）
+
+意图：生产代码只经租户句柄（`Store.InTenant`，`tenant_store.go`）或跨租户句柄（`cross_tenant.go`）读写租户数据表（ADR 0094 决策 5 的静态一层）。
+租户数据表今天是 `users` 与 `user_identities`。数两部分之和：
+
+- 文本里点名租户数据表的地方：`Table("users"…)`，以及读写这两张表的 SQL 文本（关键字不分大小写，含 `FROM`、`JOIN` 列表里逗号之后的表）；
+- 经 GORM 模型或目标读、改、删 `User`、`UserIdentity` 的语句（`First`、`Find`、`Count`、`Update`、`Delete`、`Save` 等）：目标或链上 `Model(…)` 的类型是这两个实体（本身、指针、切片，或字段），而链上没有调用任一租户辅助函数（句柄的 `users`、`identities`，`tenantUsers`、`tenantIdentities`、`credentialOwners`、`credentialOwnerLinks`）。链从局部变量开始时，追到赋给它的每一个值，有一个不经辅助函数就算；参数一律算作不经辅助函数。按 go/types 读，默认构建与 `dqlite` 构建各读一遍，同一处只算一次。
+
+```sh
+skip='^(tenant_store|cross_tenant|tenant_guard[a-z_]*|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*)\.go$'
+find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -vE "/${skip#^}" \
+  | xargs grep -nHiE 'Table\("[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|JOIN)[^"`]*,[[:space:]]*[`"]?(users|user_identities)([^a-z0-9_]|$)' \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c .
+CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure tenantqueries \
+  -type User,UserIdentity -tags dqlite -skip "$skip" \
+  -helpers users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks -v
+```
+
+排除：两个句柄的文件本身；`tenant_guard*.go`（动态检查，只编进测试）；迁移（`migration*.go`、`migrations.go`，在两层检查之前运行）；导入（`import_sqlite*.go`，整表复制，写入时必须带 `tenant_id`，见 `writesTenant`）。
+插入不在其中：句柄在行上写好租户，忘了写的由动态检查与列上的 `CHECK` 拒绝（决策 6）。
+宁可多算的：链从多返回值赋给的变量开始时，算作不经辅助函数。
+测不到的写法：运行时拼出的 SQL 文本（`fmt.Sprintf`、字符串拼接），以及只在默认与 `dqlite` 之外的构建标签下编译的文件；这些由动态检查兜底（构建标签 `tenantguard`，`make test` 与 CI 都带它）。
+
+### store_default_tenant_uses（初值 22，2026-12-01）
+
+意图：在第 3 步让调用方带上租户之前，store 里不新增「因为输入不带租户而在默认租户里做」的地方（ADR 0094 决策 4）。
+计数的是 `tenant_store.go` 之外对 `defaultTenant()` 的调用，22 处分两类（按文件与函数）：
+
+- `Store` 上保持旧签名、转给默认租户的方法，18 处：`auth.go` 的 `AuthenticateUser`、`SetUserPassword`、`RecoverUserPassword`；`external_accounts.go` 的 `AccountsBySource`、`CreateExternalUser`、`DisableLinkedAccount`、`EnableLinkedAccount`、`LinkedAccount`、`RenameLinkedAccount`、`RevokeLinkedAccountSessions`；`user_identities.go` 的 `UserByID`、`ListUsers`、`FindUserByIdentity`、`ExternalIdentities`、`LinkIdentity`、`UnlinkIdentity`、`DisableUser`、`EnableUser`。第 3 步把调用方移到 `InTenant` 上，它们随之删掉。
+- 按设计就属于默认租户的，4 处：`user_identities.go` `disableUserTx` 的本地管理员兜底计数（本地管理员只能是默认租户的账号，由 `CHECK (local_admin = 0 OR tenant_id = 1)` 保证）、`cluster_admission.go` `IssueClusterInvitationWithOrigin` 签发邀请的管理员、`auth.go` `EnsureAdmin` 启动时建立的管理员、`business_readiness.go` `CheckBusinessReads` 就绪探针读的一行账号（它只证明账号表可读，读哪个租户都一样）。
+
+```sh
+find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/tenant_store\.go$' \
+  | xargs grep -hE 'defaultTenant\(\)' | grep -vE '^[[:space:]]*//' | grep -c .
+```
+
+第 3 步把账号方法的调用方移到 `InTenant` 上，转发随之删掉，预算降到只剩按设计属于默认租户的几处。
+
+### store_credential_owner_reads（初值 6，2026-12-01）
+
+意图：凭证还不带租户时，按凭证读出它的账号一律在默认租户里读，并把租户谓词写出来（ADR 0094 决策 4）；这样的地方只减不增。
+计数的是 `tenant_store.go` 之外对 `credentialOwners(`、`credentialOwnerLinks(` 的调用，6 处：`session.go` 的 `CreateManagementSession` 与 `managementSessionByHash`、`platform_tokens.go` `VerifyPlatformToken`、`sign_in_tickets.go` `RedeemSignInTicket` 的两处（账号与它记下最近登录的外部身份）、`auth.go` `apiKeyOwnerRefused`（API key 的属主是否停用）。
+
+```sh
+find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/tenant_store\.go$' \
+  | xargs grep -hE 'credentialOwner(s|Links)\(' | grep -vE '^[[:space:]]*//' | grep -c .
+```
+
+API key 在第 2 步带上租户，它的那一处随之改为按 key 的租户读；会话、平台令牌与登录票据在第 3 步。
+
+### 跨租户句柄的调用点（清单，不是预算，2026-12-01）
+
+跨租户句柄（ADR 0094 决策 5，`cross_tenant.go` 的 `acrossTenants`）的调用点在三步里会增加，所以不用只减不增的预算，而是逐个列在这里。
+`make check-architecture` 比对代码与清单：用了它却没列出、或列出了却不再用、或没写种类，都失败。每一项写函数所在的文件、函数名与种类：
+
+- （a）跨租户视图，方法名以 `AcrossTenants` 结尾；
+- （b）在知道租户之前按凭证找到凭证行本身：按前缀找 API key，按哈希找管理会话、平台令牌或登录票据；
+- （c）整台安装的维护与平台流程，如启动时的种子、按时间的清扫。迁移与内存库的 schema 回放在两层检查之外，不用句柄。
+
+第 1 步只有账号与外部身份是租户数据，所以清单只含碰这两张表的调用点。凭证表还不是租户数据，按凭证找行不经这个句柄；按凭证读出账号是决策 4 的默认租户读取，由预算 `store_credential_owner_reads` 计数，只有 API key 的属主在默认租户里找不到时，才经这个句柄分辨它在别的租户还是根本不存在。
+
+- `analytics_names.go` `UserNamesAcrossTenants`（a）：用量按用户 id 取名字；用量记录在第 2 步才带租户。
+- `auth.go` `EnsureAdmin`（c）：启动时判断整台安装有没有任何账号。
+- `auth.go` `apiKeyOwnerRefused`（b）：API key 的属主不在默认租户时，分出属主在别的租户（拒绝这把 key）与根本没有这一行（历史上 user 0 的 key、在接口之外删掉的属主，不拒绝）；key 在第 2 步带上租户之后改为按 key 的租户读。
+
 ### Controller、planning、app 三个枢纽（2026-11-14，初值取当日主线 0a0b5fa6c 实测）
 
 意图：这三个包是每个功能都要改的地方（架构评审 R-20）。拆分工作见总单 GWKS-313（子单 GWKS-303 至 GWKS-312）；
@@ -713,6 +825,66 @@ grep -rnE '^[[:space:]]+go (a\.|func)' internal/server/api --include='*.go' | gr
 
 排除：`*_test.go`。计划保留 `logs.go` / `terminal.go` 的流式转发协程，目标 ≤ 2。
 
+### api_handwritten_json_decoders（初值 4）
+
+意图：管理 API 的 JSON 请求体只按一种方式读（[API 规范](../docs/reference/api-conventions.md#请求体)）：
+`decodeJSONBody` / `decodeJSONBodyAs`（`internal/server/api/request_body.go`）拒收请求类型没有声明的键并在
+`params.field` 里给出它的路径，类型不对的值同样按路径回答。handler 自己写 `json.NewDecoder` 很容易忘了
+`DisallowUnknownFields`，多余的字段就被静默丢掉（GWKS-543：创建部署时表单的 `pd_mode`、`pd_roles` 被忽略，
+部署成了普通单实例），即使记得，也只能回一句不带字段名的「请求体不是合法 JSON」（GWKS-548）。
+
+```sh
+grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_test\.go' \
+  | grep -v '^internal/server/api/request_body\.go:' | grep -c .
+```
+
+排除：`*_test.go`；`request_body.go`（helper 自身）。剩下的 4 处都不是逐字段读管理请求体：
+`benchmark_validation.go` 严格解码请求里已经读出的不透明 `dataset` / `search` 文档；
+`cluster_enrollment.go` 两处是集群注册监听器的证书请求（先读出一个值、再严格解码，错误统一回
+`CLUSTER_REQUEST_INVALID`）；`server_versions.go` 读升级选择，自带键白名单。目标保持不升；
+新的写接口用 helper。
+
+### api_raw_request_body_reads（初值 18）
+
+意图：补上 `api_handwritten_json_decoders` 的盲区。handler 先用 `io.ReadAll(r.Body)` 之类把请求体读成字节，再用
+`json.Unmarshal` 解码，这样不经过 `json.NewDecoder`，上一项数不到，未知键同样被静默丢掉（GWKS-596 复审 #281：
+镜像导入的 JSON 分支就是这样）。这里数 handler 把请求体读成字节的行：直接碰 `.Body` 的行，加上调用
+`readJSONBody`（`request_body.go` 里唯一交出原始字节的 helper）的行。读成字节后的 JSON 要交给
+`decodeJSONBytes` / `decodeJSONBodyBytes`（`request_body.go`）按请求体规则解码。
+
+```sh
+grep -rnE '[A-Za-z_]\.Body\b|\breadJSONBody\(' internal/server/api --include='*.go' | grep -v '_test\.go' \
+  | grep -v '^internal/server/api/request_body\.go:' \
+  | grep -vE '\b(resp|file|document)\.Body\b' \
+  | grep -vE '\.Body = |\.Body == nil|\.Body != nil' | grep -c .
+```
+
+排除：`*_test.go`；`request_body.go`（helper 自身）；给请求体套上限的赋值行与判空行（它们后面那一行才是读）；
+名字表明不是请求体的 `.Body`（上游响应 `resp`、批量任务的文件 `file`、报告的 `document`）。`.Body` 前不限变量名，
+请求写成 `req` 也数得到。api 包里不再有别的读请求体字节的 helper：原来 `provider.go` 的 `readAll(r)` 只按定义
+数了 1 处，设置与 MCP 两个调用方漏数（#289 复审），已删掉，两处改走 `readJSONBody`。新加的读字节 helper 要放进
+`request_body.go`，并把它的名字加进上面的模式。
+
+剩下的 18 处都不是按字段宽松读 JSON：
+
+- 推理模板目录 3 处（导入、评估是 YAML，官方包是 tar.gz）；
+- 升级 2 处（选择走自带键白名单的 `readUpgradeSelection`，上传是归档）；
+- 插件安装与升级 2 处（包流）；
+- 评测 2 处（tokenizer 原始文件、JSONL 数据集）；
+- `readJSONBody` 3 处：
+  - `PUT /settings/{key}`（`provider.go`）：值的形状由 key 决定，逐 key 用 `decodeJSONBytes` 或按标量解码；
+  - `POST /mcp`（`mcp.go`）：JSON-RPC 消息原样交给 MCP 服务器，由它回协议错误；
+  - `PUT /data-retention`（`analytics.go`）：`decodeJSONBytes` 严格解码后，再用同一份字节核对字段是否给全；
+- 扩展路由代理 1 处（原样转给插件）；
+- 平台限额下的缩减判定 1 处（`platform_limit_reducing.go`）：判定函数读出请求体判断这次写是否在缩减，再把同一份字节放回，
+  由 handler 按请求体规则严格解码；
+- 镜像导入 1 处（JSON 走 `decodeJSONBodyBytes`，YAML 走自己的严格解析）；
+- 存储文件上传 1 处（流）；
+- 批量任务拒收后丢弃上传 1 处；
+- 集群注册 1 处（同时计入上一项）。
+
+目标保持不升；新的写接口用 helper，确需自己读字节的，JSON 部分交给 `decodeJSONBytes` / `decodeJSONBodyBytes`。
+
 ### store_domain_imports（初值 9）
 
 意图：store 因替 hub 装配 `DesiredState` 而引入领域包（计划 B5）。目标 0。
@@ -805,7 +977,7 @@ grep -rn 'time\.Now()' internal/server/controller internal/server/hub --include=
 排除：`*_test.go`。store 的 `time.Now().UTC()` 是写库时间戳，明确不在本预算范围内，
 由 `scripts/check_time_policy.sh` 单独守护（计划 §4）。
 
-### files_over_600（当前 13）
+### files_over_600（当前 7）
 
 意图：CLAUDE.md 规定单文件 > 600 行触发拆分（计划 D1）。目标 0。
 
@@ -817,6 +989,9 @@ find internal pkg cmd -type f -name '*.go' ! -name '*_test.go' \
 排除：`*_test.go`。计划 §4 声明 `internal/testenv` 与 `templateprobe` 的超长文件另行安排，
 但它们是**非测试**文件，仍计入本预算（`internal/testenv/testenv.go` 755 行）；收敛时可以
 在计划里显式记为取舍，但不从计数里悄悄抠掉。
+
+- 收紧 8→7（GWKS-596 复审 #281）：评测数据集导入的上限与自测（`benchmarkDataset*Limit`、`importBenchmarkDataset`）
+  从 `api/benchmarks.go` 拆到 `api/benchmark_dataset_import.go`，`benchmarks.go` 回到 600 行以下。
 
 ### milestone_named_files（初值 7）
 

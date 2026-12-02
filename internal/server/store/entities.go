@@ -27,6 +27,8 @@ const (
 )
 
 // Node is a compute host. Dynamic per-GPU metrics live in tsdb, not here.
+//
+// Ownership: platform.
 type Node struct {
 	ID   uint   `gorm:"primaryKey"`
 	UUID string `gorm:"uniqueIndex;size:64"`
@@ -360,6 +362,8 @@ func (n *Node) ArchOf(g GPU) accelerator.Arch {
 // architecture is stored as raw facts only: ComputeCapability for NVIDIA,
 // ArchID for every other vendor (empty for NVIDIA, whose sm_XY follows from
 // the capability); Node.ArchOf derives the rest.
+//
+// Ownership: platform.
 type GPU struct {
 	ID     uint `gorm:"primaryKey"`
 	NodeID uint `gorm:"index:idx_node_card,unique,priority:1"`

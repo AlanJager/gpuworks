@@ -1392,9 +1392,21 @@
       }
     },
     {
+      "term_en": "Reducing Write",
+      "translations": {
+        "zh": "缩减写入"
+      }
+    },
+    {
       "term_en": "Extension-Held Card",
       "translations": {
         "zh": "扩展保持的卡"
+      }
+    },
+    {
+      "term_en": "Node Active Instances",
+      "translations": {
+        "zh": "节点的活动实例"
       }
     },
     {
@@ -1461,6 +1473,54 @@
       "term_en": "External Identity",
       "translations": {
         "zh": "外部身份"
+      }
+    },
+    {
+      "term_en": "Tenant",
+      "translations": {
+        "zh": "租户"
+      }
+    },
+    {
+      "term_en": "Default Tenant",
+      "translations": {
+        "zh": "默认租户"
+      }
+    },
+    {
+      "term_en": "Tenant-Owned Data",
+      "translations": {
+        "zh": "租户数据"
+      }
+    },
+    {
+      "term_en": "Platform-Owned Data",
+      "translations": {
+        "zh": "平台数据"
+      }
+    },
+    {
+      "term_en": "Cross-Tenant Handle",
+      "translations": {
+        "zh": "跨租户句柄"
+      }
+    },
+    {
+      "term_en": "Sign-in Ticket",
+      "translations": {
+        "zh": "登录票据"
+      }
+    },
+    {
+      "term_en": "Browser Binding",
+      "translations": {
+        "zh": "浏览器绑定"
+      }
+    },
+    {
+      "term_en": "Sign-in Refusal",
+      "translations": {
+        "zh": "登录拒绝"
       }
     },
     {

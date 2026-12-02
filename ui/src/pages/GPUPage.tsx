@@ -15,6 +15,7 @@ import {
   type PhysicalGPU, type DGPU,
 } from "../api";
 import { usePagedList } from "../pagedList";
+import { useAddressFilters } from "../listParams";
 import PageHeader from "../components/PageHeader";
 import { useTranslation } from "react-i18next";
 import PartitionCapability from "../components/PartitionCapability";
@@ -36,7 +37,12 @@ export default function GPUPage() {
   const { t } = useTranslation("gpus");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<Record<string, string[]>>({});
+  // The column filters live in the address, named as the list API's parameters
+  // (?allocation_state=unusable), so a link such as the overview's count of
+  // unusable cards opens the list filtered; a value is passed to the server as
+  // written, and one it refuses comes back as the list's error.
+  const [filters, setFilters] = useAddressFilters(GPU_FILTER_KEYS);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [sort, setSort] = useState<ServerSort | null>(null);
   // The search follows typing, settled for a moment before the server is asked.
   useEffect(() => {
@@ -51,7 +57,6 @@ export default function GPUPage() {
     intervalMs: 30000,
   });
   const dgpu = usePolling(api.dgpus, 30000);
-  const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState("physical");
   const [detail, setDetail] = useState<PhysicalGPU | null>(null);
   const [dgpuDetail, setDGPUDetail] = useState<DGPU | null>(null);
@@ -83,7 +88,10 @@ export default function GPUPage() {
 
   const closePhysical = () => {
     setDetail(null);
-    if (searchParams.has("gpu")) setSearchParams({}, { replace: true });
+    if (!searchParams.has("gpu")) return;
+    const params = new URLSearchParams(searchParams);
+    params.delete("gpu");
+    setSearchParams(params, { replace: true });
   };
 
   return (
@@ -109,7 +117,7 @@ export default function GPUPage() {
                 query={query}
                 onQuery={setQuery}
                 filters={filters}
-                onFilters={(next) => setFilters(Object.fromEntries(GPU_FILTER_KEYS.filter((key) => next[key]?.length).map((key) => [key, next[key]])))}
+                onFilters={setFilters}
                 sort={sort}
                 onSort={setSort}
                 onOpen={setDetail}

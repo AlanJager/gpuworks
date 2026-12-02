@@ -111,7 +111,13 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 		NNodes: max(dep.NNodes, 1), NodeRank: dep.NodeRank, DistGroup: dep.DistGroup, DistRole: dep.DistRole,
 		MasterAddr: dep.MasterAddr, MasterPort: dep.MasterPort,
 	}
-	healthCheck, tokenize, priority := dep.HealthCheck, !dep.TokenizeDisabled, dep.PriorityScheduling
+	// The switch the deployment runs with, which an edit sends back: one
+	// stored on where its launch does not allow it is off.
+	priority, err := deployment.StoredPriorityScheduling(dep, planning.RequirementVendor(reqs), shape == deploymentShapePD)
+	if err != nil {
+		return dto.DeploymentDraft{}, err
+	}
+	healthCheck, tokenize := dep.HealthCheck, !dep.TokenizeDisabled
 	req.HealthCheck, req.TokenizeEnabled, req.PriorityScheduling = &healthCheck, &tokenize, &priority
 	if dep.VRAMLimitBytes > 0 {
 		req.VRAMLimitGiB = float64(dep.VRAMLimitBytes) / (1 << 30)
@@ -125,7 +131,9 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if req.ContainerOverrides, err = storedObject(dep.ContainerOverrides); err != nil {
 		return dto.DeploymentDraft{}, err
 	}
-	if req.Placement, err = storedObject(dep.Placement); err != nil {
+	// The placement as it is read, not the column's text: a key or value no
+	// reader uses is not echoed into a draft the edit then sends back.
+	if req.Placement, err = planning.StoredPlacementDocument(dep.Placement); err != nil {
 		return dto.DeploymentDraft{}, err
 	}
 	snapshot, err := planning.DeploymentTemplate(dep)

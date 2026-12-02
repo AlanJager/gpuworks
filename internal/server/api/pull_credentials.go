@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -38,10 +37,7 @@ func (a *apiHandlers) listCredentials(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiHandlers) putCredential(w http.ResponseWriter, r *http.Request, id uint, status int) {
 	var req dto.CredentialRequest
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	view, err := a.d.Store.PutSourceCredential(id, req.Host, req.Username, req.Secret)

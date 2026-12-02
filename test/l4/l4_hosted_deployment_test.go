@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -39,11 +40,17 @@ const hostedModelRegistrationAttempts = 4 // initial request plus three retries
 func registerHostedModel(ctx context.Context, api *hostedAPIClient, input map[string]any, output *dto.Model) error {
 	var lastErr error
 	for attempt := 0; attempt < hostedModelRegistrationAttempts; attempt++ {
-		if err := api.PostJSON(ctx, "/api/v1/models", input, output); err == nil {
+		err := api.PostJSON(ctx, "/api/v1/models", input, output)
+		if err == nil {
 			return nil
-		} else {
-			lastErr = err
 		}
+		// A registration is refused for an identity a model already holds: an
+		// earlier attempt whose answer the tunnel lost, or a control plane
+		// reused across runs. The model it names is the one asked for.
+		if id, ok := hostedAlreadyRegisteredModel(err); ok {
+			return api.GetJSON(ctx, fmt.Sprintf("/api/v1/models/%d", id), output)
+		}
+		lastErr = err
 		if attempt+1 == hostedModelRegistrationAttempts {
 			break
 		}
@@ -58,6 +65,24 @@ func registerHostedModel(ctx context.Context, api *hostedAPIClient, input map[st
 		}
 	}
 	return fmt.Errorf("register hosted model failed after %d attempts: %w", hostedModelRegistrationAttempts, lastErr)
+}
+
+// hostedAlreadyRegisteredModel is the id of the model a MODEL_ALREADY_REGISTERED
+// refusal names.
+func hostedAlreadyRegisteredModel(err error) (uint, bool) {
+	var apiErr *hostedAPIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Code() != "MODEL_ALREADY_REGISTERED" {
+		return 0, false
+	}
+	var body struct {
+		Params struct {
+			ID uint `json:"id"`
+		} `json:"params"`
+	}
+	if json.Unmarshal([]byte(apiErr.Body), &body) != nil || body.Params.ID == 0 {
+		return 0, false
+	}
+	return body.Params.ID, true
 }
 
 func hostedPrepareRealModel(t *testing.T, harness *hostedControlPlane) dto.Model {

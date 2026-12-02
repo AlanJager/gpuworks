@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -142,6 +141,24 @@ func (a *apiHandlers) slurmViews(ctx context.Context, rows []store.SlurmCluster)
 	return out, nil
 }
 
+// slurmClustersIn are the entries of rows whose enrollment the filter keeps.
+func (a *apiHandlers) slurmClustersIn(rows []store.SlurmCluster, filter enrollmentFilter) ([]store.SlurmCluster, error) {
+	if len(filter) == 0 {
+		return rows, nil
+	}
+	states, err := a.slurm.States(a.d.Store, rows)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.SlurmCluster, 0, len(rows))
+	for _, c := range rows {
+		if filter.matches(states[c.ID]) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
 func slurmClusterDTO(c store.SlurmCluster, v slurmView, admin bool) dto.SlurmCluster {
 	out := dto.SlurmCluster{
 		ID: c.ID, UUID: c.UUID, Name: c.Name, ServerURL: c.ServerURL, SlurmClusterName: c.SlurmClusterName,
@@ -182,9 +199,21 @@ func (a *apiHandlers) slurmClusterView(ctx context.Context, c store.SlurmCluster
 	return slurmClusterDTO(c, views[c.ID], admin), nil
 }
 
+// listSlurmClusters answers GET /slurm/clusters: every entry, or those in the
+// enrollment states state names (comma separated), as slurmcluster.States
+// says each stands; only the kept entries' views are derived.
 func (a *apiHandlers) listSlurmClusters(w http.ResponseWriter, r *http.Request) {
+	filter, err := enrollmentFilterOf(r.URL.Query())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	rows, err := a.d.Store.SlurmClusters()
 	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if rows, err = a.slurmClustersIn(rows, filter); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -206,9 +235,7 @@ func (a *apiHandlers) listSlurmClusters(w http.ResponseWriter, r *http.Request) 
 
 func (a *apiHandlers) createSlurmCluster(w http.ResponseWriter, r *http.Request) {
 	var req dto.SlurmClusterRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err := dec.Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	c := store.SlurmCluster{
@@ -398,8 +425,7 @@ func slurmAgentSettings(c store.SlurmCluster) dto.SlurmAgentSettings {
 // slurmEnroll trades an enrollment token for the calling node's node token.
 func (a *apiHandlers) slurmEnroll(w http.ResponseWriter, r *http.Request) {
 	var req dto.SlurmEnrollRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, FromAgent: true}) {
 		return
 	}
 	node, cluster, err := a.d.Store.EnrollSlurmNode(req.Token, req.SlurmClusterName, req.NodeName)

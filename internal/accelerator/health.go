@@ -61,6 +61,8 @@ const (
 	// NVIDIA: "RmInitAdapter failed", often with "GPU may need to be
 	// reset"). Nothing about the card is known beyond its PCI identity.
 	HealthDriverInitFailed = "DRIVER_INIT_FAILED"
+	// HealthProbeTimeout: the inventory timed out for a previously known card still on the PCI bus.
+	HealthProbeTimeout = "GPU_PROBE_TIMEOUT"
 	// HealthCLIUnanswered: the card is present and bound to its vendor
 	// driver, but the vendor CLI did not answer at all this round (it
 	// timed out, or it is not installed), so nothing is known about the
@@ -95,7 +97,7 @@ func HealthLevel(code string) string {
 	switch code {
 	case "", HealthMemoryErrorHistory:
 		return HealthOK
-	case HealthMemoryRepairPending, HealthVendorWarning, HealthPCIeLinkDegraded, HealthPCIeErrors, HealthNVLinkDown, HealthTelemetryUnavailable, HealthInventoryIncomplete:
+	case HealthMemoryRepairPending, HealthVendorWarning, HealthPCIeLinkDegraded, HealthPCIeErrors, HealthNVLinkDown, HealthTelemetryUnavailable, HealthInventoryIncomplete, HealthProbeTimeout:
 		return HealthWarning
 	default:
 		return HealthError
@@ -118,34 +120,35 @@ func HealthDegraded(status string) bool { return status == HealthWarning }
 // symptom of it, and anything that makes a card unusable outranks every
 // finding that leaves it schedulable.
 var healthSeverity = map[string]int{
-	// Leaves the card schedulable.
-	HealthInventoryIncomplete:  1,
-	HealthMemoryErrorHistory:   2,
-	HealthPCIeLinkDegraded:     3,
-	HealthPCIeErrors:           4,
-	HealthNVLinkDown:           5,
-	HealthTelemetryUnavailable: 6,
-	HealthVendorWarning:        7,
-	HealthMemoryRepairPending:  8,
+	// A timeout only says the inventory could not be read. Prefer a finding from a card reading.
+	HealthProbeTimeout:         1,
+	HealthInventoryIncomplete:  2,
+	HealthMemoryErrorHistory:   3,
+	HealthPCIeLinkDegraded:     4,
+	HealthPCIeErrors:           5,
+	HealthNVLinkDown:           6,
+	HealthTelemetryUnavailable: 7,
+	HealthVendorWarning:        8,
+	HealthMemoryRepairPending:  9,
 	// The runtime cannot use the card. It has to outrank every finding
 	// above, which would otherwise leave the card looking schedulable, and
 	// to yield to every finding below, which names why rather than that.
-	HealthRuntimeUnusable: 9,
+	HealthRuntimeUnusable: 10,
 	// Causes the vendor tool names, each more specific than the symptom.
-	HealthPCIeFatal:           10,
-	HealthMemoryUncorrectable: 11,
-	HealthMemoryRemapFailed:   12,
-	HealthVendorFault:         13,
-	HealthInventoryInvalid:    14,
-	HealthResetRequired:       15,
-	HealthRebootRequired:      16,
-	HealthPowerCycleRequired:  17,
+	HealthPCIeFatal:           11,
+	HealthMemoryUncorrectable: 12,
+	HealthMemoryRemapFailed:   13,
+	HealthVendorFault:         14,
+	HealthInventoryInvalid:    15,
+	HealthResetRequired:       16,
+	HealthRebootRequired:      17,
+	HealthPowerCycleRequired:  18,
 	// Nothing is known about the card: the tool did not answer, so it has
 	// no finding to give. It yields to the one below, which names a cause.
-	HealthCLIUnanswered: 18,
+	HealthCLIUnanswered: 19,
 	// The vendor tool does not list the card at all, so none of its
 	// findings about it can exist.
-	HealthDriverInitFailed: 19,
+	HealthDriverInitFailed: 20,
 }
 
 // MostSevereHealth returns the most severe of the codes, or "" when there are none.

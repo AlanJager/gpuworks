@@ -216,3 +216,40 @@ test("the multi-node form shows the server's forecast for each named node", () =
     assert.ok(text.includes("Download from modelscope"), `${name}: ${text}`);
   }
 });
+
+// The degree inputs read their rule from the server's dictionary
+// (profile.placement_degrees): whole numbers from its least value. A
+// fraction typed in is not kept as one, because the server refuses it
+// (REQUEST_FIELD_TYPE on placement.tp).
+test("the degree inputs take whole numbers from the server's dictionary", async () => {
+  const { fireEvent } = await import("@testing-library/react");
+  const withDegrees = {
+    ...(profile as Record<string, unknown>),
+    placement_degrees: [
+      { key: "tp", type: "integer", min: 1, step: 1 },
+      { key: "pp", type: "integer", min: 2, step: 1 },
+    ],
+  } as never;
+  let form: FormInstance | undefined;
+  function Host() {
+    const [instance] = Form.useForm();
+    form = instance;
+    return (
+      <Form form={instance} initialValues={{ engine: "vllm", image_mode: "auto", command_mode: "engine", node_selection_mode: "multi", nnodes: 2, units_placement: "manual" }}>
+        <DeployQuickForm templates={[]} nodes={[]} selectedModel={model} profile={withDegrees} engine="vllm" images={[]} result={null} preflight={null} preflighting={false} runPreflight={() => {}} />
+      </Form>
+    );
+  }
+  render(
+    <I18nextProvider i18n={i18n}>
+      <Host />
+    </I18nextProvider>,
+  );
+  const tp = screen.getByLabelText(w.resource.tp) as HTMLInputElement;
+  const pp = screen.getByLabelText(w.resource.pp) as HTMLInputElement;
+  assert.equal(tp.getAttribute("aria-valuemin"), "1");
+  assert.equal(pp.getAttribute("aria-valuemin"), "2", "the least value is the dictionary's, not the form's own");
+  fireEvent.change(tp, { target: { value: "1.5" } });
+  fireEvent.blur(tp);
+  await waitFor(() => assert.ok(Number.isInteger(form?.getFieldValue("tp")), `tp = ${form?.getFieldValue("tp")}`));
+});

@@ -39,7 +39,6 @@ gpuworks restarted (systemd)
 | | [`migrate`](#gpuworks-migrate) | 对指定 SQLite 执行迁移和内置目录 seed 后退出 | 运维/开发，离线检查或预迁移数据库 |
 | | [`reset-password`](#gpuworks-reset-password) | 重置管理员账户密码 | 运维，忘记密码时 |
 | | [`plugin`](#gpuworks-plugin) | 校验、安装、列出、启停、卸载插件包，查看推送状态，导入信任与包索引，降级前检查兼容性，离线校正插件时钟与释放限制表 | 运维，server 停止时也能用；启停、卸载、时钟校正与清除表要求 server 已停止 |
-| | [`host-identity`](#gpuworks-host-identity) | 以 root 读出只有 root 能读的主机身份并写进 `/run/gpuworks/host-identity.json` | systemd 在每次启动 server 之前执行，不手工运行 |
 | | `version` | 打印版本 | 任何人 |
 | | `edition` | 打印构建版本类别（社区版为 `community`）；`version` 的输出不含它 | 任何人；排查时确认装的是哪种构建 |
 | | `console-upgrade-protocol` | 打印本版本支持的控制台升级协议号（当前 `1`）；控制台升级之前的版本没有这个子命令 | 控制台升级前，服务端对待装的新二进制调用 |
@@ -166,8 +165,8 @@ gpuworks restarted (systemd)
 - 本地构建（`dev` 或 `-dirty`）不加 `--force` 会被拒绝。
 - 版本类型（edition）不变：发布通道只接受本版本类型的签名索引（索引不写版本类型即社区版）；下载或解出的新二进制在停服前用 `edition` 子命令问一遍版本类型（不认识该子命令的旧版本算社区版），与已安装的二进制不同就拒绝、不做任何修改，加 `--allow-edition-change` 才安装，并提示之后再跑一次新二进制的 `install` 补上它自己的安装步骤。控制台升级没有这个开关，遇到不同版本类型一律拒绝（`SERVER_EDITION_MISMATCH`）。
 - `--source`、`--base-url`、`--archive` 三者互斥；`--channel` 只能与发布通道（默认或 `--source`）一起用。
-- 渠道里的版本比当前构建旧时（例如从 nightly 切到 release）不降级，打印提示并以 0 退出；加 `--force` 才安装。
-- 发布通道：同时请求所有源的 `<channel>/index.json`，用第一个签名校验通过的（ed25519，公钥编在二进制里，源本身不需要可信）；压缩包先从该源下载，失败或 30 秒没有新数据就换下一个源并用 Range 续传，最后按索引里的大小与 sha256 校验。输出里写明来自哪个源。内置源是阿里云 OSS（`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`）、华为云 OBS（`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`）与 Cloudflare R2（`https://dl.gpuworks.ai`）。
+- 渠道里的版本比当前构建旧时（例如从 nightly 切到 release）不降级，打印提示并以 0 退出；加 `--force` 才安装。迁移只向前：数据库里有目标版本不认识的核心版本标记（如账号带租户之后的 `tenancy`）时，目标版本以 `PLUGIN_STATE_TOO_NEW` 拒绝启动，探活失败后自动回滚；降级按[升级与兼容的回滚](../how-to/upgrade-and-compatibility.md#回滚)恢复快照。
+- 发布通道：同时请求所有源的 `<channel>/index.json`，用第一个签名校验通过的（ed25519，公钥编在二进制里，源本身不需要可信）；压缩包先从该源下载，失败或 30 秒没有新数据就换下一个源并用 Range 续传，最后按索引里的大小与 sha256 校验。输出里写明来自哪个源。内置源是阿里云 OSS（`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`）、华为云 OBS（`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`）与 Cloudflare R2（`https://dl.gpuworks.ai`）。社区版以外的版本类型没有配置自己的源时没有发布通道：不加 `--source` 的升级不请求任何源，报错并提示改用 `--archive` 或 `--source`。
 - `--base-url`：发布站的清单不签名，信任来自站点的 TLS，压缩包按清单里的 sha256 校验；用于内网发布站。
 - `--archive`：从包里解出 `gpuworks` 到 `<dir>/tmp/`，先执行一次它的 `version`，以输出里的 release id 作为目标版本，之后与在线路径相同。解不出、架构不对（先读 ELF 头比对，不靠试运行，装了 qemu binfmt 的主机也拦得住）、跑不起来或报不出 release id（本地构建）的包在停服前就被拒绝；发布包本身原样保留。完整性靠 gzip 自带校验，sha256 请拷到主机后用发布包的 `SHA256SUMS` 自行核对。
 - 用 `<dir>/.upgrade.lock` 互斥，并发升级直接失败；备份含数据库、`master.key`、`server.yaml` 和二进制。
@@ -309,17 +308,6 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 server 每次启动时，在读入推送状态之后、拉起任何插件之前，按顺序经运行中的同一条路径应用每一条：时钟校正走 `State.CorrectClock`，清除走 `State.ClearTable`；每条应用后写一行 `audit=true` 的日志，带 `op`、`by` 与 `reason`。全部应用后清空日志。某一条应用失败时，停在这一条：它与之后的记录留在日志里，下次启动再试，之前已应用的记录从日志里删掉；同时显示管理员横幅 `PLUGIN_MAINTENANCE_FAILED`（`op` 与失败的码：`op` 为该条的 `clock_reset` 或 `pstate_clear`，日志本身读不出来时为 `journal`，某行解不开或写的是本版本不认识的操作时为 `unknown`；读不懂的记录码为 `BAD_REQUEST`），直到下次启动。
 
 本构建没有编进任何项目根密钥，所以目前只有 `server.yaml` 里主机信任的签发者签发的包能安装；分叉在自己的构建里经 `cli.Options.PluginRoots` 换上根密钥。
-
-## gpuworks host-identity
-
-`gpuworks host-identity --write PATH [--group GROUP]` 读出 server 所在机器的身份事实，把内核只让 root 读的两项（系统 UUID、主板序列号）连同其余两项写进 `PATH`，供以服务账户运行的 server 补齐[主机身份](../dev/extensions.md#管理-server-的主机身份)。systemd 模式下以 root 运行的命令行 `gpuworks install`、`gpuworks upgrade` 写的 systemd drop-in 让 systemd 在每次启动之前以 root 执行它（控制台升级不写这个 drop-in）（见[控制面安装布局](install-layout.md#systemd-单元)），不需要手工运行。 root 使用的是 systemd 单元目录中受保护的 `host-identity-exec` 副本，主程序仍可由服务账户执行控制台升级。副本只随显式的命令行安装/升级刷新，控制台升级不会把可写的主程序复制成 root 执行文件。
-
-| flag | 说明 |
-|---|---|
-| `--write PATH` | 必填，绝对且规整的路径，通常是 `/run/gpuworks/host-identity.json`；相对路径拒绝 |
-| `--group GROUP` | 能读这个文件的组（服务组）；不给时只有 root 能读 |
-
-只能以 root 运行，否则拒绝、什么都不写。`PATH` 所在目录必须由 root 所有、权限 0755：不存在时按这个样子创建，已存在但属主或权限不同时拒绝。文件先写进同目录下一个新建的临时文件（`O_CREAT|O_EXCL|O_NOFOLLOW`，预先放好的符号链接不会被跟随），经描述符设为 `root:<GROUP>`、0440 并落盘，再改名替换原文件；服务账户能读，但改不了权限、也换不掉它。
 
 ## gpuworks support-bundle
 

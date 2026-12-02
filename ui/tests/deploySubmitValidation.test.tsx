@@ -198,3 +198,21 @@ test("submitting a recommendation confirms the displayed degrees without turning
   assert.equal(harness.getForm().getFieldValue("pp"), undefined);
   assert.deepEqual((harness.requests[0] as Record<string, unknown>).placement, { tp: 1, pp: 2 });
 });
+
+// A manual multi-node draft that pins cards and states TP, PP left blank:
+// the create carries the pinned cards and the degrees the server's split
+// took from them (GWKS-589's shape), not the form's own arithmetic, and the
+// cards stay in the keys the placement declares.
+test("a multi-node draft with pinned cards and TP but no PP creates with the server's split", async () => {
+  const harness = mount({ ...evaluated, preflight: { ok: true, checks: [] },
+    parallelism: { tp: 2, pp: 2, nodes: 2, gpus_per_node: 2 } });
+  await act(async () => harness.getForm().setFieldsValue({ name: "pinned-split", node_selection_mode: "multi",
+    nnodes: 2, units_placement: "manual", distributed_nodes: ["a", "b"], gpu_indexes: [1, 2], tp: 2 }));
+  await harness.click();
+  const body = harness.requests[0] as Record<string, unknown>;
+  assert.deepEqual(body.placement, { tp: 2, pp: 2, gpus: [1, 2] });
+  assert.equal(harness.getForm().getFieldValue("pp"), undefined, "the split is confirmed in the request, not written into the draft");
+  assert.deepEqual(body.node_uuids, ["a", "b"]);
+  assert.equal("nnodes" in (body.placement as Record<string, unknown>), false);
+  assert.equal(body.nnodes, 2);
+});

@@ -81,6 +81,9 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 		a.writeManagementAuthError(w, err)
 		return
 	}
+	// A refusal of an earlier sign-in through an identity source has
+	// nothing left to say once a session exists.
+	a.clearSignInRefusal(w, r)
 	// Preserve the Bearer response for non-browser clients, bound to the same
 	// revocable session. The browser receives only an opaque cookie.
 	token, err := a.d.AuthSigner.Sign(auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: session.TokenHash})

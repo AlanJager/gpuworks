@@ -78,7 +78,6 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 		RoutingPolicy: policy, StartTimeoutSec: d.StartTimeoutSec, RestartRequestedAt: utcTimePtr(d.RestartRequestedAt),
 	}
 	out.ExtraArgs = d.ExtraArgs
-	out.Health = a.deploymentHealth(d)
 	out.TokenizeEnabled = !d.TokenizeDisabled
 	out.PriorityScheduling = d.PriorityScheduling
 	out.YieldPolicy = dto.YieldPolicyOf(d.Policy())
@@ -152,6 +151,9 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 			}
 		}
 	}
+	// Health reads after readiness: a check result from before the last
+	// ready replica went away does not stand beside zero ready replicas.
+	out.Health = a.deploymentHealth(d, out.ReadyReplicas)
 	out.Operations = []dto.DeploymentOperation{}
 	model := rows.Model(d.ModelID)
 	contract := inferenceapi.ResolveDeploymentContract(nil, d) // no operations

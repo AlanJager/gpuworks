@@ -141,6 +141,7 @@ type offlineHub struct {
 }
 
 func (h offlineHub) Online(uuid string) bool { return !h.offline[uuid] }
+func (offlineHub) Reconnecting(string) bool  { return false }
 
 // The sibling's node is offline (its instance still reads running): the
 // avoided replica takes the request.
@@ -227,7 +228,7 @@ func TestAnAvoidedReplicaServesWhenItsSiblingCoolsDown(t *testing.T) {
 	// Candidates read for this request (the snapshot path also checks rows,
 	// which this gateway has none of, and is covered with a real one above).
 	for _, policy := range []string{deploy.LeastRequest, deploy.Failover, deploy.PrefixAffinity} {
-		l, busy := p.pickAvoiding([]candidate{avoided, sibling}, map[string]bool{"avoided": true}, policy, "conversation", true, admission{})
+		l, busy := p.pickAvoiding([]candidate{avoided, sibling}, map[string]bool{"avoided": true}, policy, "conversation", true, true, admission{})
 		if l == nil || busy || l.c.instanceUUID != "avoided" {
 			t.Fatalf("%s: picked %v busy %v, want the avoided replica over a cooling sibling", policy, l, busy)
 		}
@@ -235,7 +236,7 @@ func TestAnAvoidedReplicaServesWhenItsSiblingCoolsDown(t *testing.T) {
 	}
 	// Once the sibling is out of its cool-down it is preferred again.
 	p.balancer.state("sibling").cooldownUntil = time.Time{}
-	l, _ := p.pickAvoiding([]candidate{avoided, sibling}, map[string]bool{"avoided": true}, deploy.LeastRequest, "", true, admission{})
+	l, _ := p.pickAvoiding([]candidate{avoided, sibling}, map[string]bool{"avoided": true}, deploy.LeastRequest, "", true, true, admission{})
 	if l == nil || l.c.instanceUUID != "sibling" {
 		t.Fatalf("picked %v, want the recovered sibling", l)
 	}
@@ -249,7 +250,7 @@ func TestAnAvoidedReplicaServesWhenItsSiblingIsFull(t *testing.T) {
 	avoided := candidate{instanceUUID: "avoided", nodeUUID: "n1", slots: 4}
 	sibling := candidate{instanceUUID: "sibling", nodeUUID: "n2", slots: 1}
 	p.balancer.take(sibling, admission{})
-	l, busy := p.pickAvoiding([]candidate{avoided, sibling}, map[string]bool{"avoided": true}, deploy.LeastRequest, "", true, declared(0))
+	l, busy := p.pickAvoiding([]candidate{avoided, sibling}, map[string]bool{"avoided": true}, deploy.LeastRequest, "", true, true, declared(0))
 	if l == nil || busy || l.c.instanceUUID != "avoided" {
 		t.Fatalf("picked %v busy %v, want the avoided replica with room", l, busy)
 	}

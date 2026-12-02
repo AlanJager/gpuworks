@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -327,7 +328,7 @@ func TestPrepareDistributedDeployRequestUsesComputeNetworks(t *testing.T) {
 	eth, _ := n.store.CreateNetwork(&store.Network{Name: "eth-b", Type: netplan.TypeHostEthernet, CIDR: "10.20.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	h := apiHandlers{d: Deps{Store: n.store}}
 	prepare := func(uuids ...string) (dto.DeployRequest, error) {
-		req := dto.DeployRequest{NodeUUIDs: uuids, NNodes: len(uuids), Placement: map[string]any{"tp": float64(len(uuids))}}
+		req := dto.DeployRequest{NodeUUIDs: uuids, NNodes: len(uuids), Placement: &placement.Document{TP: intp(len(uuids))}}
 		_, err := h.deployments().PrepareDistributedDeployRequest(&req, 1)
 		return req, err
 	}
@@ -620,7 +621,9 @@ func TestRDMAToolTestRequests(t *testing.T) {
 func TestNCCLImageTestsAreRefused(t *testing.T) {
 	n := newNetworkAPI(t)
 	n.expect(n.admin, http.MethodPost, "/api/v1/networks", `{"name":"ib","roles":["compute"],"type":"host_rdma"}`, http.StatusCreated)
-	n.expectCode(http.MethodPost, "/api/v1/networks/1/tests", `{"kind":"nccl_image","image":"vllm/vllm-openai:nightly","scope":"all"}`, http.StatusBadRequest, ErrorNetworkTestKindInvalid)
+	n.expectCode(http.MethodPost, "/api/v1/networks/1/tests", `{"kind":"nccl_image","scope":"all"}`, http.StatusBadRequest, ErrorNetworkTestKindInvalid)
+	// The image such a test named is no longer part of the request.
+	n.expectCode(http.MethodPost, "/api/v1/networks/1/tests", `{"kind":"nccl_image","image":"vllm/vllm-openai:nightly","scope":"all"}`, http.StatusBadRequest, ErrorRequestFieldUnknown)
 }
 
 // testManagement is the network inventory a real agent reports: the address

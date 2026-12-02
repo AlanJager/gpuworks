@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -621,5 +622,41 @@ func TestSlurmClusterScriptIsServedToAnAdministratorWithoutTheToken(t *testing.T
 	}
 	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/slurm/clusters/"+uuid+"/script", ""); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST = %d", rec.Code)
+	}
+}
+
+// A deployment that names a node of the cluster, even a stopped one, refuses
+// deleting the cluster with its nodes before the entry is revoked or any node
+// goes, naming the deployment (GWKS-558 review).
+func TestDeleteSlurmClusterRefusesNodesADeploymentNames(t *testing.T) {
+	rig := newTokenRig(t)
+	uuid, _ := enrolledSlurmNode(t, rig, "gpu-1", "gpu-2")
+	var named store.Node
+	if err := rig.st.DB().Where("slurm_node = ?", "gpu-2").First(&named).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.DB().Model(&store.Node{}).Where("slurm_cluster_id > 0").Update("state", store.NodeStateOffline).Error; err != nil {
+		t.Fatal(err)
+	}
+	dep, err := rig.st.CreateDeployment(&store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: named.ID, NodeIDs: fmt.Sprintf("[%d]", named.ID), State: store.DeployStopped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := rig.do(rig.session, http.MethodDelete, "/api/v1/slurm/clusters/"+uuid+"?with_offline_nodes=true", "")
+	want := fmt.Sprintf(`{"code":"SLURM_CLUSTER_NODES_IN_USE","error":"deployments name nodes of the cluster: delete them first","params":{"count":1,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"}]}}`, dep.ID)
+	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
+	}
+	var nodes int64
+	rig.st.DB().Model(&store.Node{}).Where("slurm_cluster_id > 0").Count(&nodes)
+	entry, err := rig.st.SlurmClusterByUUID(uuid)
+	if err != nil || nodes != 2 || entry.RevokedAt != nil {
+		t.Fatalf("after the refusal: entry %+v (%v), %d nodes; want it unrevoked with both nodes", entry, err, nodes)
+	}
+	if err := rig.st.DeleteDeployment(dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rec := rig.do(rig.session, http.MethodDelete, "/api/v1/slurm/clusters/"+uuid+"?with_offline_nodes=true", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete with nodes = %d %s", rec.Code, rec.Body)
 	}
 }

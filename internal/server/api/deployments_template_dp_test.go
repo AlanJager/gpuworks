@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -87,7 +88,8 @@ func TestMultiNodeEditDefaultsTPFromRetainedDP(t *testing.T) {
 		t.Fatalf("draft=%d %s, %v", rec.Code, rec.Body.String(), err)
 	}
 	draft.Deployment.QuickParams = nil
-	draft.Deployment.Placement = map[string]any{"pp": 1}
+	one := 1
+	draft.Deployment.Placement = &placement.Document{PP: &one}
 	edit := jsonOf(t, dto.DeploymentEditRequest{Deployment: draft.Deployment, BaseRevision: draft.Revision})
 	rec = r.do(r.session, http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d?dry_run=1", out.ID), edit)
 	if rec.Code != http.StatusOK {

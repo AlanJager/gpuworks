@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -23,8 +22,7 @@ func (a *apiHandlers) setTokenize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body dto.TokenizeRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &body) {
 		return
 	}
 	if body.Enabled == nil {

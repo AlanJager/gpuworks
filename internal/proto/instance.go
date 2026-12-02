@@ -85,6 +85,13 @@ type ResolvedLaunch struct {
 	// Peers is the document the agent writes and mounts at
 	// PeersFileMountPath for a rank of a multi-node group; nil otherwise.
 	Peers *PeersFile `json:"peers,omitempty"`
+
+	// APIPortUnstated says the launch runs a manual command that states no
+	// API port: its engine likely listens on its own default port, not on
+	// the one the platform assigned. The server decides it by the manual
+	// command contract; the agent names it as a possible cause when nothing
+	// answers on the API port. An agent that predates the field ignores it.
+	APIPortUnstated bool `json:"api_port_unstated,omitempty"`
 }
 
 // InstanceDesiredState is the desired state for one concrete inference instance. The
@@ -317,6 +324,19 @@ func InstanceFillsReplica(state string) bool {
 		return false
 	}
 	return true
+}
+
+// InstanceClaimsCards reports whether an instance in this state and phase
+// holds a claim on its node's cards, awake or asleep: every state but
+// stopped, on its way up (pending to optimizing) and on its way out
+// (draining, pending removal, removing) alike, since its engine may own the
+// cards until the agent confirms it is gone. A failed generation is the
+// controller's to remove and holds none, except a failed sleep or wake order
+// (phase PhaseSleep): its engine may still own the cards until the agent
+// confirms it stopped. It is the one definition of the set; the placement
+// ledger and the count of a node's active instances derive from it.
+func InstanceClaimsCards(state, phase string) bool {
+	return state != InstStopped && (state != InstFailed || phase == PhaseSleep)
 }
 
 // Instance lifecycle phases the agent reports while it works on an instance.

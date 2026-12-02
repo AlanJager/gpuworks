@@ -25,6 +25,8 @@ make test-integration
 make test-coverage-report
 ```
 
+The `tenantguard` build tag (`TEST_TAGS` in the Makefile) compiles the store's dynamic tenant check into the tests (ADR 0094 decision 5): a statement that reads or writes a tenant-owned table outside its tenant makes the test process print the statement and the stack and exit. It is passed by `make test` (the unit tests), `make test-integration`, the dqlite engine tests, `make test-coverage-report`, `make lint`, and the core Go unit tests of both CI pipelines; pass `-tags tenantguard` when running `go test` directly too. It is not passed by cases that start the server as its own process (the server in the L2, L3 and fleet performance cases is built as in production, without the check), by `make vet` (which checks the untagged build), or by a `go test -race` run before committing (add `-tags tenantguard` to include the check). Setting `TEST_TAGS=` empty turns the check off, only for investigating the check itself.
+
 Before committing, also run `go test -race` for relevant packages, perform compile-only checks (compile without executing) for test suites with explicit build tags, and run
 `make vet` and `git diff --check`. Only ordinary tests may use `t.Skip` when external capabilities are unavailable;
 with `GPUWORKS_TEST_STRICT=1`, missing critical dependencies must cause a failure.
@@ -326,6 +328,10 @@ When an image build change lands on the protected default branch, the job publis
   GitLab's `core-l2` does. The check scripts, `go vet`, `make lint`, the CompShare offline contracts and
   `check-tagged-build` share one `checks` job: the organization's hosted runners have a concurrent-job limit,
   and each of these takes seconds to a few minutes, so a job apiece would only hold more runners.
+- Hosted runners run as an ordinary account, while GitLab's `core-test` runs as root. The host identity
+  drop-in's root test, `TestHostIdentityDropInAsRoot`, is a step of its own in GitHub's first Go shard: the
+  runner account builds the test binary of `./internal/server/cli`, and `sudo` runs it with
+  `GPUWORKS_TEST_STRICT=1`, so root writes nothing into the runner's Go caches.
 - The full-disk L2 case needs a tmpfs of its own: the suite's container cannot create a user namespace, so,
   as on GitLab, `docker run --tmpfs` mounts one and passes it in through `GPUWORKS_TEST_FULL_DISK_TMPFS`.
 
@@ -480,7 +486,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 `artifacts/archive/` when the work is closed out). Current documentation only links to this evidence.
 
 <!-- translation-source-sha256: cf050f579f9e11e63a486c32979a02668bea0ac21fb42e608532ae0ac54cee5b # Testing Guide -->
-<!-- translation-source-sha256: d36f98ad07ab7667a2c11d0c783e088482c87fbca9e924a84390acaf7f677283 ## L1–L4 -->
+<!-- translation-source-sha256: b54ef46c6d22009520af020975ff0d285c53613cdb585373cbfb5f1860112c76 ## L1–L4 -->
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
 <!-- translation-source-sha256: 782c3d1b8c729bbd9121868e4807b20bd105e0d998b8fc0fedc574be44091028 ## Load Tests (Outside the Default Suite) -->
 <!-- translation-source-sha256: ea10648bbbf6c3fb314970aa99ad10cc447107683d3819ee90acefd36a9545c7 ### Two Configurations, One Shared Driver -->
@@ -491,7 +497,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 <!-- translation-source-sha256: 79d788f9b325de50911bbacf523a0afcf302fb0dc53149802e23a6235b44e64b ## Public Access (expose) -->
 <!-- translation-source-sha256: 2358061f84042c82e51270aff833ade51dfe474ae32bf12e8f9724f462206c1f ## Architecture Gates -->
 <!-- translation-source-sha256: 7f453deca452b26014227f08ffdbd3c26237f7024b30a904a4c19e151c4c7278 ## GitLab MR Pipeline Splitting -->
-<!-- translation-source-sha256: f104c37cdcca0f2872ddc8c02ea4dd41b1c9f3d7b935f66a7ec5c1b7e9a1ba55 ## GitHub Actions Mirror Gates -->
+<!-- translation-source-sha256: 2ea484c30377da761659e10ac9561b23cfd0f357378717df306fa477427296cb ## GitHub Actions Mirror Gates -->
 <!-- translation-source-sha256: 28e38a75599bd1817d3814cfe51fe861536e28931c10233529dd45a328e07e95 ## Cost and Caching -->
 <!-- translation-source-sha256: 7c1af2ddf010d809320c9632f09535598f2492152eee78f5d37742a4f8619b59 ### Alibaba Cloud ECS -->
 <!-- translation-source-sha256: c25b0c9497a51fad3f04b547935b0ff2f420a925369f0e3d35e0623f1e8a3568 ## Evidence -->

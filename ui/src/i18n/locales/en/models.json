@@ -259,7 +259,8 @@
     "registered": "Model registered",
     "failed": "Registration failed: {{detail}}",
     "fetchingMetadata": "Reading model metadata from {{source}}; this can take several seconds.",
-    "force": "Register anyway"
+    "force": "Register anyway",
+    "openExisting": "Open the existing model"
   },
   "download": {
     "title": "Download to… · {{name}}",

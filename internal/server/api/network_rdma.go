@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -46,8 +45,7 @@ func pinSource(pinned bool) string {
 // or fails on its own.
 func (a *apiHandlers) attachNetworkBatch(w http.ResponseWriter, r *http.Request) {
 	var req dto.NetworkAttachBatchRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	networkID := parseUint(chi.URLParam(r, "id"))
@@ -86,8 +84,7 @@ func (a *apiHandlers) attachNetworkBatch(w http.ResponseWriter, r *http.Request)
 // network.
 func (a *apiHandlers) editNetworkHCAs(w http.ResponseWriter, r *http.Request) {
 	var req dto.NetworkHCARequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	networkID := parseUint(chi.URLParam(r, "id"))

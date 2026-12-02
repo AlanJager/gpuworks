@@ -1,6 +1,7 @@
 package slurmboot
 
 import (
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -217,6 +218,28 @@ func TestCheckAsksForTheServerAndChangesNothing(t *testing.T) {
 		}
 		if m := marker(t, r.stdout, "done"); m["status"] != "partial" || m["mode"] != "check" {
 			t.Fatalf("done = %v", m)
+		}
+	})
+}
+
+// The reach questions are asked within the same budget, read the same way: a
+// whole second turning over before the first GPU node must not leave it
+// unasked.
+func TestSetupAsksTheFirstNodeWhateverTheClockReads(t *testing.T) {
+	real, err := exec.LookPath("date")
+	if err != nil {
+		t.Skip("no date on this machine")
+	}
+	eachShell(t, func(t *testing.T, w *world) {
+		w.controller("nfs4", baseConf)
+		w.gpuNodes([]string{"g0", "g1", "g2"})
+		w.onlyRemoteTools("ssh", "scp")
+		w.env["GWKS_DIST_JOBS"] = "1"
+		w.env["GWKS_DIST_BUDGET"] = "1"
+		w.steppingDate(t, real)
+		got := reach(t, w.runSetup().stdout)
+		if got["node/g0"] != "ok/" || got["node/g1"] != "unknown/not_asked" || got["node/g2"] != "unknown/not_asked" {
+			t.Fatalf("reach = %v", got)
 		}
 	})
 }

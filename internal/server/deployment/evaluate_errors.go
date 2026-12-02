@@ -33,9 +33,10 @@ type evaluateFieldErrors struct {
 }
 
 // add maps one error onto a field. A ProductError keeps its stable code and
-// interpolation params; anything else becomes FIELD_INVALID with the detail as
-// a param, so a rule that has not been typed yet still reaches the form
-// instead of a bare status code. The same rule can fire at two layers (the
+// interpolation params; it lands on the control named by a ParamError in its
+// chain, else on the caller's field. Anything else becomes FIELD_INVALID with
+// the detail as a param, so a rule that has not been typed yet still reaches
+// the form instead of a bare status code. The same rule can fire at two layers (the
 // request-level mount check and the assembled launch's own validation); the
 // first report carries the better field attribution and wins.
 func (c *evaluateFieldErrors) add(field string, err error) bool {
@@ -45,7 +46,7 @@ func (c *evaluateFieldErrors) add(field string, err error) bool {
 	var productErr *messages.ProductError
 	var item dto.FieldError
 	if errors.As(err, &productErr) {
-		item = dto.FieldError{Field: launchErrorField(field, productErr), Code: productErr.Code(), Params: productErr.Params()}
+		item = dto.FieldError{Field: launchErrorField(launchErrorFieldFor(field, err), productErr), Code: productErr.Code(), Params: productErr.Params()}
 	} else {
 		item = dto.FieldError{Field: launchErrorFieldFor(field, err), Code: messages.ErrorFieldInvalid, Params: map[string]any{"detail": err.Error()}}
 	}
@@ -91,6 +92,10 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return FieldContainerShm
 	case deploy.ErrorAscendSleepWeightNZConflict:
 		return fieldExtraArgs
+	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementGPUDuplicate, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorRequestFieldMisplaced:
+		if field, ok := productErr.Params()["field"].(string); ok && field != "" {
+			return field
+		}
 	}
 	return fallback
 }

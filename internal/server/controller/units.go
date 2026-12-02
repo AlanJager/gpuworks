@@ -40,6 +40,10 @@ type unitDeployment struct {
 	// this pass: they follow the placement's own units until the move is
 	// written (drainNamedUnits).
 	surgeUnits map[string][]planning.PDUnit
+	// recoveries are, by unit key, the failed attempts this pass may still
+	// recover (planning.Unrecovered), read when a unit of the key first
+	// needs a node and used up one per unit.
+	recoveries map[string][]store.Instance
 }
 
 // pdDeployment is what a PD deployment adds: its mode, its placement and the
@@ -93,6 +97,14 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 	}
 	if err := c.retire(dep, insts, match.Stale, "its unit left the placement"); err != nil {
 		return err
+	}
+	// A failure whose replica a scale-down took is not recovered later: a
+	// replica added again is new scheduling (planning.LeftAttempts).
+	if left := planning.LeftAttempts(match, insts); len(left) > 0 {
+		match = match.WithoutAttempts(left)
+		if err := c.retire(dep, insts, left, "its replica left the deployment"); err != nil {
+			return err
+		}
 	}
 	// An instance no replica claims any more drains: marking it draining
 	// takes it out of the gateway at once, and it is retired once it holds
@@ -175,10 +187,13 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 			}
 			cleaned[slot.Key] = true
 		}
-		if moved, err := c.autoPlaceUnit(ctx, deployment, model, slot); moved || err != nil {
+		// A replica whose instance failed is recovered, which a hold on its
+		// node does not stop (unit_recovery.go).
+		rec := c.recoveryOf(deployment, slot, attempts)
+		if moved, err := c.autoPlaceUnit(ctx, deployment, model, slot, rec); moved || err != nil {
 			return err
 		}
-		nodes, ready := c.unitNodes(ctx, dep, deployment, model, slot.Unit)
+		nodes, ready := c.unitNodes(ctx, dep, deployment, model, slot.Unit, rec)
 		if !ready {
 			placementResolved = false
 			// unitNodes records why; a pool replica's refusal is recorded in its pool.
@@ -206,7 +221,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 			}
 			continue
 		}
-		launched, err := c.launchGeneration(ctx, deployment, model, slot, nodes, len(attempts)+1)
+		launched, err := c.launchGeneration(ctx, deployment, model, slot, nodes, len(attempts)+1, rec)
 		if err != nil {
 			return err
 		}
@@ -491,58 +506,6 @@ func (c *Controller) retryWait(attempts []store.Instance) time.Duration {
 		return c.retryBackoff - since
 	}
 	return 0
-}
-
-// unitNodes picks the node of every rank of a unit to launch: a pool
-// replica's from its candidate pool (pickPoolNode), any other rank's own
-// node, or the first of its candidates that may run it. A node that no longer
-// satisfies the deployment's node requirements is rejected and recorded, and
-// the next candidate is tried; a unit waits while a node it needs is offline.
-func (c *Controller) unitNodes(ctx context.Context, dep *store.Deployment, deployment *unitDeployment, model *store.Model, unit planning.Unit) ([]*store.Node, bool) {
-	if unit.Pool() {
-		node, ok := c.pickPoolNode(ctx, deployment, model)
-		if !ok {
-			return nil, false
-		}
-		return []*store.Node{node}, true
-	}
-	out := make([]*store.Node, 0, len(unit.Ranks))
-	for _, rank := range unit.Ranks {
-		var picked *store.Node
-		rejected := false
-		for _, uuid := range rank.Nodes {
-			node := deployment.nodes[uuid]
-			if node == nil {
-				continue
-			}
-			if err := c.matchDeploymentRequirements(deployment, node); err != nil {
-				c.recordUnschedulable(dep, scheduler.Reason{Code: scheduler.ReasonPlacementRejected, Params: map[string]any{"detail": err.Error()}})
-				rejected = true
-				continue
-			}
-			if !node.Scheduling.TakesReplicas() {
-				c.recordUnschedulable(dep, scheduler.Reason{Code: scheduler.ReasonNodeCordoned, Params: map[string]any{"node": node.DisplayName()}})
-				return nil, false
-			}
-			if !c.hub.Online(node.UUID) {
-				c.log.Debug("deployment waiting: node offline", "dep", dep.ID, "node", node.UUID)
-				c.recordWaitingOnNode(dep, waitingStageNodeOffline, node.DisplayName())
-				return nil, false
-			}
-			picked = node
-			break
-		}
-		if picked == nil {
-			// A candidate that failed the requirements was recorded as that;
-			// only nodes gone from the placement are missing.
-			if !rejected {
-				c.recordWaitingOnNode(dep, waitingStageNodeMissing, strings.Join(rank.Nodes, ", "))
-			}
-			return nil, false
-		}
-		out = append(out, picked)
-	}
-	return out, true
 }
 
 // generationReady is the start barrier of a generation: it starts only once

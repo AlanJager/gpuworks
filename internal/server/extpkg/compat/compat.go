@@ -22,16 +22,21 @@ import (
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
-// coreMarkers are the format versions of the core's own persisted plugin
-// state that this build reads, by marker name. The part of the core that
-// persists a kind of state adds its marker here in the change that writes
-// it; a version only ever rises. Pushed state writes "pstate.<kind>" at
-// version 1 for every table kind (package pushstate, Markers; a test keeps
-// the two equal).
-var coreMarkers = pushedStateMarkers()
+// coreMarkers are the format versions of the core's own persisted state
+// that this build reads, by marker name. The part of the core that persists
+// a kind of state adds its marker here in the change that writes it; a
+// version only ever rises. Pushed state writes "pstate.<kind>" at version 1
+// for every table kind (package pushstate, Markers; a test keeps the two
+// equal). The store writes "tenancy" at version 1 once the account tables
+// carry a tenant (store.TenancyMarker, ADR 0094 decision 7.4; a store test
+// keeps the two equal).
+var coreMarkers = knownCoreMarkers()
 
-func pushedStateMarkers() map[string]int {
-	out := map[string]int{}
+// tenancyMarkerVersion is the version of "tenancy" this build reads.
+const tenancyMarkerVersion = 1
+
+func knownCoreMarkers() map[string]int {
+	out := map[string]int{"tenancy": tenancyMarkerVersion}
 	for _, kind := range extapi.TableKinds() {
 		out["pstate."+kind] = 1
 	}

@@ -19,6 +19,9 @@ type Installer struct {
 	self string
 	// hooks are the build's install steps (see InstallHook).
 	hooks []InstallHook
+	// stoppedSteps are the build's steps run with the service stopped (see
+	// ServiceStoppedStep).
+	stoppedSteps []ServiceStoppedStep
 	// layoutChanges are the layout migrations this run made, waiting to be
 	// recorded in the install history (see recordLayoutChanges).
 	layoutChanges []LayoutChange

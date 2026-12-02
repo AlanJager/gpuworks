@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -18,8 +17,7 @@ import (
 
 func (a *apiHandlers) createNetworkAttachment(w http.ResponseWriter, r *http.Request) {
 	var req dto.NetworkAttachmentRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	networkID := parseUint(chi.URLParam(r, "id"))
@@ -36,8 +34,7 @@ func (a *apiHandlers) createNetworkAttachment(w http.ResponseWriter, r *http.Req
 
 func (a *apiHandlers) updateNetworkAttachment(w http.ResponseWriter, r *http.Request) {
 	var req dto.NetworkOverrideRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	networkID := parseUint(chi.URLParam(r, "id"))
@@ -51,8 +48,7 @@ func (a *apiHandlers) updateNetworkAttachment(w http.ResponseWriter, r *http.Req
 
 func (a *apiHandlers) updateNetworkLabel(w http.ResponseWriter, r *http.Request) {
 	var req dto.NetworkLabelRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	networkID := parseUint(chi.URLParam(r, "id"))

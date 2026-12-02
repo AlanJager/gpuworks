@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -24,8 +23,7 @@ func (a *apiHandlers) setHealthCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body dto.HealthCheckRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &body) {
 		return
 	}
 	threshold := dep.HealthCheckThresholdSec
@@ -51,10 +49,11 @@ func (a *apiHandlers) setHealthCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a.deploymentDTO(dep, true))
 }
 
-// deploymentHealth is a deployment's health check on the wire.
-func (a *apiHandlers) deploymentHealth(d *store.Deployment) dto.DeploymentHealth {
+// deploymentHealth is a deployment's health check on the wire; ready is
+// the deployment's ready_replicas, nil when it could not be counted.
+func (a *apiHandlers) deploymentHealth(d *store.Deployment, ready *int) dto.DeploymentHealth {
 	if a.d.Monitor != nil {
-		return a.d.Monitor.Health(d.ID, d.HealthCheck, d.HealthCheckThresholdSec)
+		return a.d.Monitor.Health(d.ID, d.HealthCheck, d.HealthCheckThresholdSec, ready)
 	}
 	status := "off"
 	if d.HealthCheck {

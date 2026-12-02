@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Alert, Button, Card, Collapse, Descriptions, Form, Input, Modal, Select, message } from "antd";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import {
   api,
   type LocalModelPreview,
@@ -43,6 +44,9 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
   const [registrationError, setRegistrationError] = useState("");
   // The site said it has no such repository or revision: the server registers it only when asked to.
   const [refusal, setRefusal] = useState<APIError | null>(null);
+  // The identity is already registered: the server names that model, and
+  // the dialog offers to open it instead (GWKS-559).
+  const [taken, setTaken] = useState<APIError | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [preview, setPreview] = useState<LocalModelPreview | null>(null);
   const [urlPreview, setURLPreview] = useState<URLModelPreview | null>(null);
@@ -55,7 +59,7 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
   const [storageId, setStorageId] = useState<number>();
   const effectiveStorageId = localStorages.choose ? storageId ?? localStorages.defaultId : undefined;
   const parsed = source === "url" ? urlPreview : preview;
-  const reset = () => { form.resetFields(); setRefusal(null); setPreview(null); setURLPreview(null); setStorageId(undefined); };
+  const reset = () => { form.resetFields(); setRefusal(null); setTaken(null); setPreview(null); setURLPreview(null); setStorageId(undefined); };
   const previewLocal = async () => {
     const values = await form.validateFields(["node_uuid", "path"]);
     setPreviewing(true);
@@ -100,6 +104,7 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
     if (v.source === "url" && !urlPreview) { await previewURL(); return; }
     setRegistrationError("");
     setRefusal(null);
+    setTaken(null);
     setSubmitting(true);
     try {
       let registered: Model | undefined;
@@ -142,6 +147,7 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
       onDone();
     } catch (e) {
       if (e instanceof APIError && sourceLacksIt.has(e.code)) setRefusal(e);
+      else if (e instanceof APIError && e.code === "MODEL_ALREADY_REGISTERED" && typeof e.params?.id === "number") setTaken(e);
       else if (fromCatalog) setRegistrationError((e as Error).message || t("catalog.tryLater"));
       else message.error(t("register.failed", { detail: v.source === "local" ? localRegistrationErrorText(t, e) : (e as Error).message }));
     } finally {
@@ -152,6 +158,7 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
   return <Modal centered title={t("action.register")} open={open} onCancel={() => { if (!submitting) { reset(); onClose(); } }} onOk={() => submit()} confirmLoading={submitting || previewing} okText={okText} cancelText={t("action.cancel")} destroyOnHidden width={previewSources.has(source ?? "") ? 720 : 520}>
     <Form form={form} layout="vertical" initialValues={{ revision: manualSeed?.revision || "", name: fromCatalog ? manualSeed?.id : undefined, source: manualSeed?.source || undefined, source_id: manualSeed?.id }} onValuesChange={(changed) => {
       setRefusal(null);
+      setTaken(null);
       if ("node_uuid" in changed || "path" in changed) setPreview(null);
       if ("source_url" in changed) setURLPreview(null);
       if ("source" in changed) {
@@ -193,6 +200,8 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
       <Form.Item label={t("column.name")} name="name"><Input placeholder={t("register.displayNamePlaceholder")} /></Form.Item>
       {refusal && <Notice tone="danger" title={apiErrorText((key, options) => i18n.t(key, { ns: "common", ...options }), refusal)}
         action={<ForceButton variant="secondary" size="sm" disabled={submitting} onClick={() => void submit(true)}>{t("register.force")}</ForceButton>} />}
+      {taken && <Notice tone="warning" title={apiErrorText((key, options) => i18n.t(key, { ns: "common", ...options }), taken)}
+        action={<Link to={`/models?detail=${taken.params?.id}`} onClick={() => { reset(); onClose(); }}>{t("register.openExisting")}</Link>} />}
       {registrationError && <Notice tone="danger" title={t("catalog.registerFailed")}>{registrationError} {t("catalog.savedName")}</Notice>}
       {submitting && !fromCatalog && !manualSeed?.offline && (source === "huggingface" || source === "modelscope") && (
         <Alert type="info" showIcon message={t("register.fetchingMetadata", { source: source === "huggingface" ? "Hugging Face" : "ModelScope" })} />

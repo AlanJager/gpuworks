@@ -119,5 +119,14 @@ func (r *evaluateState) materializeLaunch() bool {
 		r.writeFieldErrors()
 		return false
 	}
+	// The create's rule on the pinned cards, on the degree field it names;
+	// an edit preview judges it as the edit does (CheckEditPinnedParallelism).
+	// When the launch's data-parallel degree cannot be read, the rule is
+	// skipped here: the distributed and plan steps report that degree on
+	// data_parallel_size.
+	if fitErr, _ := checkEditPinnedParallelism(r.eng.Name(), r.req, r.launch, r.base.stored()); r.errs.add("placement.tp", fitErr) {
+		r.writeFieldErrors()
+		return false
+	}
 	return true
 }

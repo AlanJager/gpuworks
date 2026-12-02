@@ -24,8 +24,7 @@ func (a *apiHandlers) deploymentPolicyBody(w http.ResponseWriter, r *http.Reques
 		return nil, errDeploymentPolicyRefused
 	}
 	policy := a.d.Store.DeploymentPolicy()
-	if err := json.Unmarshal(body, &policy); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBytes(w, body, &policy, jsonBody{}) {
 		return nil, errDeploymentPolicyRefused
 	}
 	if err := store.ValidateDeploymentPolicy(policy); err != nil {

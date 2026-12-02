@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,7 +34,13 @@ type listQuery struct {
 // unknown state is refused rather than ignored: a filter that silently matches
 // everything reads as an answer.
 func parseListQuery(r *http.Request, knownStates []string) (listQuery, error) {
-	values := r.URL.Query()
+	return parseListValues(r.URL.Query(), knownStates)
+}
+
+// parseListValues is parseListQuery of the query parameters values: the
+// overview's "needs attention" counts parse the filter it sends with the
+// list's own parser, so a count is the total that filter lists.
+func parseListValues(values url.Values, knownStates []string) (listQuery, error) {
 	q := listQuery{page: 1, pageSize: listDefaultPageSize}
 	if raw, ok := listParam(values, "page"); ok {
 		q.paged = true

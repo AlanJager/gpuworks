@@ -58,8 +58,7 @@ type networkTestPlan struct {
 func (a *apiHandlers) planNetworkTest(w http.ResponseWriter, r *http.Request) (networkTestPlan, bool) {
 	id := parseUint(chi.URLParam(r, "id"))
 	var req dto.NetworkTestRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return networkTestPlan{}, false
 	}
 	st, err := a.loadNetworkState()

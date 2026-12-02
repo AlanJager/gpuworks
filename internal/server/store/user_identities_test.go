@@ -50,7 +50,7 @@ func insertUser(t *testing.T, st *Store, username, role string, localAdmin bool)
 	if err := st.DB().First(&existing).Error; err != nil {
 		t.Fatal(err)
 	}
-	u := &User{Username: username, PasswordHash: existing.PasswordHash, Role: role, LocalAdmin: localAdmin}
+	u := &User{TenantID: DefaultTenantID, Username: username, PasswordHash: existing.PasswordHash, Role: role, LocalAdmin: localAdmin}
 	if err := st.DB().Create(u).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -269,11 +269,11 @@ func TestALinkThatMeetsTheUniqueIndexIsTaken(t *testing.T) {
 	// The row another writer inserted between this link's read and its
 	// insert: written straight to the table, so LinkIdentity's own read
 	// cannot be what refuses it below.
-	first := UserIdentity{UserID: a.ID, Source: "acme_oidc", Subject: "u-1", CreatedAt: time.Now().UTC()}
+	first := UserIdentity{UserID: a.ID, TenantID: DefaultTenantID, Source: "acme_oidc", Subject: "u-1", CreatedAt: time.Now().UTC()}
 	if err := st.DB().Create(&first).Error; err != nil {
 		t.Fatal(err)
 	}
-	second := UserIdentity{UserID: b.ID, Source: "acme_oidc", Subject: "u-1", CreatedAt: time.Now().UTC()}
+	second := UserIdentity{UserID: b.ID, TenantID: DefaultTenantID, Source: "acme_oidc", Subject: "u-1", CreatedAt: time.Now().UTC()}
 	if err := identityWriteError(st.DB().Create(&second).Error); !errors.Is(err, ErrIdentityTaken) {
 		t.Fatalf("insert over the unique index = %v, want ErrIdentityTaken", err)
 	}

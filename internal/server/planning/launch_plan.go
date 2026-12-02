@@ -419,19 +419,23 @@ func runtimeImageCached(st *store.Store, req LaunchRequest) *bool {
 // previewPlacement is what one rank launches with: its GPUs, how many GPUs
 // that is, and the deployment's parallelism. A schedule that resolved gives
 // the GPUs; a preview without one keeps the GPUs the request pinned and the
-// per-node count the stated parallelism implies (or one).
+// per-node count the stated parallelism implies, or, unstated, every pinned
+// GPU (one when none is pinned). A replica pinned to more cards than its
+// stated degree takes only that many of them, so a refused one previews with
+// its own count rather than a mismatch that would hide the refusal; pinned
+// to fewer, the pinned count stands and the mismatch is the error reported.
 func previewPlacement(req LaunchRequest, out Output, spec parallelism.Spec) ([]int, int, parallelism.Spec) {
 	if out.Result.OK && out.Result.Plan != nil {
 		return out.Result.Plan.GPUIndexes, len(out.Result.Plan.GPUIndexes), spec.Assigned(out.Result.Plan.TP)
 	}
 	perNode, err := spec.GPUsPerNode()
-	if err != nil || perNode < 1 {
-		perNode = 1
+	if err != nil {
+		perNode = 0
 	}
-	if len(req.Placement.GPUIndexes) > 0 {
-		perNode = len(req.Placement.GPUIndexes)
+	if pinned := len(req.Placement.GPUIndexes); pinned > 0 && (perNode < 1 || pinned < perNode) {
+		perNode = pinned
 	}
-	return req.Placement.GPUIndexes, perNode, spec.Assigned(perNode)
+	return req.Placement.GPUIndexes, max(perNode, 1), spec.Assigned(max(perNode, 1))
 }
 
 // launchGPU resolves the card a launch was assigned. The scheduler names GPUs

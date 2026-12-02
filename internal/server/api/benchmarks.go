@@ -21,7 +21,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	benchmeta "gpuworks.ai/gpuworks/pkg/bench"
-	"gpuworks.ai/gpuworks/pkg/bench/dataset"
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
@@ -91,6 +90,7 @@ func (a *apiHandlers) downloadBenchmarkDetail(w http.ResponseWriter, r *http.Req
 	}
 	writeErr(w, 404, store.ErrNotFound)
 }
+
 func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name            string          `json:"name"`
@@ -118,14 +118,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		// the gateway for; only a run whose requests go through it may name one.
 		PriorityClass string `json:"priority_class"`
 	}
-	decoder := json.NewDecoder(r.Body)
-	if err := decoder.Decode(&req); err != nil {
-		writeErr(w, 400, err)
-		return
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		writeErr(w, 400, benchmarkParameterError("body", "request body must contain one JSON object"))
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: benchmarkCreateBodyLimit}) {
 		return
 	}
 	if !validateName(w, req.Name) {
@@ -442,9 +435,12 @@ func (a *apiHandlers) probeBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 503, ErrorBenchmarkAgentRPCUnavailable, "agent RPC unavailable", nil)
 		return
 	}
-	var req struct{ NodeUUID, URL, APIKey string }
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, 400, err)
+	var req struct {
+		NodeUUID string `json:"node_uuid"`
+		URL      string `json:"url"`
+		APIKey   string `json:"api_key"`
+	}
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	normalizedURL, _ := loadgen.NormalizeBaseURL(req.URL)
@@ -462,8 +458,7 @@ func (a *apiHandlers) listBenchmarkModels(w http.ResponseWriter, r *http.Request
 		URL      string `json:"url"`
 		APIKey   string `json:"api_key"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, 400, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	if strings.TrimSpace(req.URL) == "" {
@@ -526,26 +521,6 @@ func writeBenchmarkProbeError(w http.ResponseWriter, err error, normalizedURL st
 		return
 	}
 	writeProductError(w, http.StatusConflict, ErrorBenchmarkProbeFailed, "The benchmark endpoint probe failed", map[string]any{"url": normalizedURL, "detail": "the endpoint could not be probed"})
-}
-
-func (a *apiHandlers) importBenchmarkDataset(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 5<<20)
-	samples, err := dataset.ImportJSONL(r.Body)
-	if err != nil {
-		writeErr(w, 400, err)
-		return
-	}
-	if len(samples) == 0 {
-		writeProductError(w, 400, ErrorBenchmarkDatasetEmpty, "dataset contains no samples", nil)
-		return
-	}
-	for i := range samples {
-		if samples[i].OutputTokens <= 0 {
-			samples[i].OutputTokens = dataset.DefaultImportedOutputTokens
-		}
-	}
-	profile := dataset.ProfileSamples(samples)
-	writeJSON(w, 200, dataset.Config{Kind: "imported", Samples: samples, Profile: &profile})
 }
 
 func (a *apiHandlers) importBenchmarkTokenizer(w http.ResponseWriter, r *http.Request) {

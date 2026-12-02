@@ -13,6 +13,8 @@ import (
 // shared storage's single row) and the host path the container mounts. "Is
 // this model file in use" is answered from these rows, never from a
 // deployment's storage: a deployment reads whichever copy each node has.
+//
+// Ownership: tenant.
 type InstanceModelFile struct {
 	ID          uint   `gorm:"primaryKey"`
 	InstanceID  uint   `gorm:"index"`

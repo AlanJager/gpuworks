@@ -13,7 +13,9 @@ import (
 // Account is a local account's numeric identity: what the kernel compares a
 // directory's owner and group against.
 type Account struct {
-	UID      string
+	UID string
+	// GID is the primary group.
+	GID      string
 	GroupIDs []string
 }
 
@@ -28,7 +30,7 @@ func lookupAccount(name string) (Account, error) {
 	if err != nil {
 		gids = nil
 	}
-	return Account{UID: u.Uid, GroupIDs: append(gids, u.Gid)}, nil
+	return Account{UID: u.Uid, GID: u.Gid, GroupIDs: append(gids, u.Gid)}, nil
 }
 
 // errUnsupportedStat marks a platform statDirAccess cannot inspect.

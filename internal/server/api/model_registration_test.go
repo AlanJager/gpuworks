@@ -56,9 +56,10 @@ func TestCreateModelPreservesEmptyRevisionWhenUpstreamResolvesNothing(t *testing
 
 // Registering without a revision pins the commit the default branch points at,
 // so every later download and peer sync moves the same bytes. Re-registering
-// the same repository while upstream still resolves to that commit must reuse
-// the existing row instead of creating a duplicate identity.
-func TestCreateModelPinsResolvedDefaultBranchRevisionIdempotently(t *testing.T) {
+// the same repository while upstream still resolves to that commit is the
+// same identity: it creates no second row and is refused with the existing
+// model named, which keeps its fields (GWKS-559).
+func TestCreateModelPinsResolvedDefaultBranchRevisionOnce(t *testing.T) {
 	st, err := store.Open("file:api_create_model_pins_revision?mode=memory&cache=shared", bus.New())
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +78,13 @@ func TestCreateModelPinsResolvedDefaultBranchRevisionIdempotently(t *testing.T) 
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"Qwen/Qwen3.5-0.8B"}`))
 		rec := httptest.NewRecorder()
 		h.createModel(rec, req)
+		if attempt == 1 {
+			const refusal = `{"code":"MODEL_ALREADY_REGISTERED","error":"this model is already registered; open the existing model instead","params":{"id":1,"name":"Qwen/Qwen3.5-0.8B"}}`
+			if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != refusal {
+				t.Fatalf("re-registration status/body = %d %s, want 409 %s", rec.Code, rec.Body.String(), refusal)
+			}
+			continue
+		}
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("attempt %d status/body = %d %s", attempt, rec.Code, rec.Body.String())
 		}

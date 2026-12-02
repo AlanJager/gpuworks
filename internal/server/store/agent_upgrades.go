@@ -7,11 +7,13 @@ import (
 	"gorm.io/gorm"
 )
 
-var ErrAgentUpgradeConflict = errors.New("another agent upgrade is active or unconfirmed")
+var ErrAgentUpgradeConflict = errors.New("another agent upgrade batch still has nodes queued")
 var ErrAgentUpgradeRequestChanged = errors.New("idempotency key was used for a different upgrade request")
 
 // AgentUpgradeRun retains user intent and immutable target artifacts. Counts
 // and the aggregate state are derived from its items.
+//
+// Ownership: platform.
 type AgentUpgradeRun struct {
 	ID                 uint `gorm:"primaryKey"`
 	RequestedBy        string
@@ -28,6 +30,8 @@ type AgentUpgradeRun struct {
 
 // AgentUpgradeItem records one attempt; VerifiedAt resolves an unconfirmed
 // reservation without rewriting the historical timeout outcome.
+//
+// Ownership: platform.
 type AgentUpgradeItem struct {
 	ID                uint   `gorm:"primaryKey"`
 	RunID             uint   `gorm:"index;uniqueIndex:idx_agent_upgrade_member"`
@@ -96,33 +100,52 @@ func (s *Store) AgentUpgradeItem(runID uint, uuid string) (*AgentUpgradeItem, er
 	return &item, err
 }
 
-// upgradeOutstanding selects the attempts that hold the platform's single
-// upgrade slot: those in flight, those draining the node they are about to
-// upgrade, and those unconfirmed at heldSince or later and not verified since.
-// An unconfirmed attempt holds it only for a while
-// (the caller's policy): its agent has settled by then, confirmed or rolled
-// back, so another node may go ahead; the attempt itself stays unverified
-// until its node says how it ended. The zero heldSince holds every
-// unverified one.
+// slotPhases are the stages of an attempt in flight: draining the node it is
+// about to upgrade, transferring, waiting for its registration, or observed
+// after a restart.
+var slotPhases = []string{"draining", "transferring", "waiting_registration", "observing_recovery"}
+
+// upgradeOutstanding selects the attempts that hold an upgrade slot
+// (platform occupancy, ADR 0090 decision 1): those in flight (slotPhases),
+// and those unconfirmed at heldSince or later and not verified since. An
+// unconfirmed attempt holds its slot only for a while (the caller's policy):
+// its agent has settled by then, confirmed or rolled back; the attempt itself
+// stays unverified until its node says how it ended. The zero heldSince holds
+// every unverified one. HoldsSlot is the same rule for an item already read.
 func upgradeOutstanding(q *gorm.DB, heldSince time.Time) *gorm.DB {
-	return q.Where("phase IN ? OR (phase = ? AND verified_at IS NULL AND finished_at >= ?)", []string{"draining", "transferring", "waiting_registration", "observing_recovery"}, "unconfirmed", heldSince)
+	return q.Where("phase IN ? OR (phase = ? AND verified_at IS NULL AND finished_at >= ?)", slotPhases, "unconfirmed", heldSince)
 }
 
-// AgentUpgradeBlocker is the first attempt that holds the slot
-// (upgradeOutstanding), nil when none does.
-func (s *Store) AgentUpgradeBlocker(heldSince time.Time) (*AgentUpgradeItem, error) {
-	var item AgentUpgradeItem
-	err := upgradeOutstanding(s.reader(), heldSince).Order("id").First(&item).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
+// InFlight reports whether the attempt is in an in-flight stage.
+func (i AgentUpgradeItem) InFlight() bool {
+	for _, p := range slotPhases {
+		if i.Phase == p {
+			return true
+		}
 	}
-	return &item, err
+	return false
 }
 
-// CreateAgentUpgrade atomically reserves the global upgrade slot and, when
-// continuing a paused run, closes its old queue before creating the new one.
-// heldSince is as for upgradeOutstanding.
-func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeItem, now, heldSince time.Time) (*AgentUpgradeRun, error) {
+// HoldsSlot reports whether the attempt holds an upgrade slot at heldSince,
+// by upgradeOutstanding's rule.
+func (i AgentUpgradeItem) HoldsSlot(heldSince time.Time) bool {
+	return i.InFlight() || (i.Phase == "unconfirmed" && i.VerifiedAt == nil && i.FinishedAt != nil && !i.FinishedAt.Before(heldSince))
+}
+
+// AgentUpgradeSlotHolders are the attempts that hold a slot
+// (upgradeOutstanding), oldest first.
+func (s *Store) AgentUpgradeSlotHolders(heldSince time.Time) ([]AgentUpgradeItem, error) {
+	var items []AgentUpgradeItem
+	err := upgradeOutstanding(s.reader(), heldSince).Order("id").Find(&items).Error
+	return items, err
+}
+
+// CreateAgentUpgrade atomically creates a batch and its queue. One queue
+// exists at a time: another batch's queued nodes refuse it, unless the new
+// batch continues that paused or interrupted one, whose old queue it then
+// closes. Attempts holding slots do not refuse it: its nodes wait in the
+// queue for a slot (ADR 0090 decision 7).
+func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeItem, now time.Time) (*AgentUpgradeRun, error) {
 	var saved AgentUpgradeRun
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		err := tx.Where("idempotency_key = ?", run.IdempotencyKey).First(&saved).Error
@@ -134,13 +157,6 @@ func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeIte
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
-		}
-		var count int64
-		if err := upgradeOutstanding(tx.Model(&AgentUpgradeItem{}), heldSince).Count(&count).Error; err != nil {
-			return err
-		}
-		if count != 0 {
-			return ErrAgentUpgradeConflict
 		}
 		if run.SourceRunID != 0 {
 			var source AgentUpgradeRun
@@ -198,18 +214,31 @@ func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeIte
 	return &saved, err
 }
 
-// ClaimAgentUpgrade starts a queued attempt when nothing holds the slot
-// (heldSince as for upgradeOutstanding).
-func (s *Store) ClaimAgentUpgrade(itemID uint, session string, now, deadline, heldSince time.Time) (bool, error) {
-	return s.claimAgentUpgrade(itemID, heldSince, map[string]any{"phase": "transferring", "baseline_session_id": session, "started_at": now, "deadline_at": deadline})
+// AgentUpgradeSlots is the rule an attempt is claimed under (ADR 0090
+// decision 4): fewer than Limit attempts hold a slot (upgradeOutstanding at
+// HeldSince); fewer than RunLimit attempts of the claimed one's batch are in
+// flight (slotPhases: an unknown outcome does not count); and neither the
+// claimed node nor any of Conflicts — the nodes that serve a deployment with
+// it — holds a slot.
+type AgentUpgradeSlots struct {
+	Limit     int
+	RunLimit  int
+	HeldSince time.Time
+	Conflicts []string
 }
 
-// ClaimAgentUpgradeDrain claims a queued attempt, under the same slot rules
-// as ClaimAgentUpgrade, for the wait that precedes its dispatch: it holds the
-// platform's slot in the draining stage, with no session or deadline yet,
-// which the dispatch writes when the wait ends.
-func (s *Store) ClaimAgentUpgradeDrain(itemID uint, now, heldSince time.Time) (bool, error) {
-	return s.claimAgentUpgrade(itemID, heldSince, map[string]any{"phase": "draining", "started_at": now})
+// ClaimAgentUpgrade starts a queued attempt of a live batch when the slots
+// allow it (AgentUpgradeSlots).
+func (s *Store) ClaimAgentUpgrade(itemID uint, session string, now, deadline time.Time, slots AgentUpgradeSlots) (bool, error) {
+	return s.claimAgentUpgrade(itemID, slots, map[string]any{"phase": "transferring", "baseline_session_id": session, "started_at": now, "deadline_at": deadline})
+}
+
+// ClaimAgentUpgradeDrain claims a queued attempt, under the same rule as
+// ClaimAgentUpgrade, for the wait that precedes its dispatch: it holds a slot
+// in the draining stage, with no session or deadline yet, which the dispatch
+// writes when the wait ends.
+func (s *Store) ClaimAgentUpgradeDrain(itemID uint, now time.Time, slots AgentUpgradeSlots) (bool, error) {
+	return s.claimAgentUpgrade(itemID, slots, map[string]any{"phase": "draining", "started_at": now})
 }
 
 // requeueDrain is what returns a draining attempt to the queue: it dispatched
@@ -224,35 +253,53 @@ func (s *Store) RequeueAgentUpgradeDrain(itemID uint) (bool, error) {
 	return s.UpdateAgentUpgradeItem(itemID, []string{"draining"}, requeueDrain())
 }
 
-func (s *Store) claimAgentUpgrade(itemID uint, heldSince time.Time, values map[string]any) (bool, error) {
-	claimed := false
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var item AgentUpgradeItem
-		if err := tx.First(&item, itemID).Error; err != nil {
-			return err
-		}
-		var run AgentUpgradeRun
-		if err := tx.First(&run, item.RunID).Error; err != nil {
-			return err
-		}
-		if run.StopRequestedAt != nil || run.PauseReason != "" || run.InterruptedReason != "" {
-			return nil
-		}
-		var count int64
-		if err := upgradeOutstanding(tx.Model(&AgentUpgradeItem{}), heldSince).Count(&count).Error; err != nil {
-			return err
-		}
-		if count != 0 {
-			return nil
-		}
-		r := tx.Model(&AgentUpgradeItem{}).Where("id = ? AND phase = ?", itemID, "queued").Updates(values)
-		claimed = r.RowsAffected == 1
-		return r.Error
-	})
-	if err == nil && claimed {
+// claimAgentUpgrade is one conditional UPDATE, so the counts, the conflicts
+// and the transition are judged together: two claimers — passes of one
+// runner, or two servers that each believe they lead — cannot both take the
+// last slot, or put two conflicting nodes in slots.
+func (s *Store) claimAgentUpgrade(itemID uint, slots AgentUpgradeSlots, values map[string]any) (bool, error) {
+	live := s.db.Model(&AgentUpgradeRun{}).Select("id").
+		Where("stop_requested_at IS NULL AND COALESCE(pause_reason, '') = '' AND COALESCE(interrupted_reason, '') = ''")
+	held := upgradeOutstanding(s.db.Model(&AgentUpgradeItem{}).Select("COUNT(*)"), slots.HeldSince)
+	inRun := s.db.Table("agent_upgrade_items AS sibling").Select("COUNT(*)").
+		Where("sibling.run_id = agent_upgrade_items.run_id AND sibling.phase IN ?", slotPhases)
+	self := upgradeOutstanding(s.db.Table("agent_upgrade_items AS holder").Select("1"), slots.HeldSince).
+		Where("holder.node_uuid = agent_upgrade_items.node_uuid")
+	q := s.db.Model(&AgentUpgradeItem{}).
+		Where("id = ? AND phase = ?", itemID, "queued").
+		Where("run_id IN (?)", live).
+		Where("(?) < ?", held, max(slots.Limit, 1)).
+		Where("(?) < ?", inRun, max(slots.RunLimit, 1)).
+		Where("NOT EXISTS (?)", self)
+	if len(slots.Conflicts) > 0 {
+		q = q.Where("NOT EXISTS (?)", upgradeOutstanding(s.db.Model(&AgentUpgradeItem{}).Select("1"), slots.HeldSince).Where("node_uuid IN ?", slots.Conflicts))
+	}
+	r := q.Updates(values)
+	claimed := r.Error == nil && r.RowsAffected == 1
+	if claimed {
 		s.Bus.PublishChange("agent_upgrade", "", values["phase"].(string))
 	}
-	return claimed, err
+	return claimed, r.Error
+}
+
+// AgentUpgradeRunsWithSuccess is which of the batches have a node confirmed
+// on the target: succeeded, or unconfirmed and later verified as
+// target_registered. A success is never undone: succeeded is terminal, and a
+// verification is written once (VerifyAgentUpgrade). One query over the
+// items' run index; nothing is read for no batch.
+func (s *Store) AgentUpgradeRunsWithSuccess(runIDs []uint) (map[uint]bool, error) {
+	out := map[uint]bool{}
+	if len(runIDs) == 0 {
+		return out, nil
+	}
+	var ids []uint
+	err := s.reader().Model(&AgentUpgradeItem{}).Distinct("run_id").
+		Where("run_id IN ? AND (phase = ? OR (phase = ? AND verification_code = ?))", runIDs, "succeeded", "unconfirmed", "target_registered").
+		Pluck("run_id", &ids).Error
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, err
 }
 
 // UpdateAgentUpgradeItem is a compare-and-set transition, so late workers

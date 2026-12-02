@@ -31,6 +31,12 @@ func replicateRequiredMaterials(ctx context.Context, dataDir string, st *store.S
 }
 
 func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger, beforeWarmBatch func(context.Context) error) error {
+	return replicateRequiredMaterialsObserving(ctx, dataDir, st, bundle, installedDigest, forceInstall, onChange, log, beforeWarmBatch, nil)
+}
+
+// replicateRequiredMaterialsObserving is a full pass that also hands the
+// references this member has not received to onPending, once its scan is done.
+func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger, beforeWarmBatch func(context.Context) error, onPending func([]string)) error {
 	changed := false
 	markChanged := func() {
 		if !changed {
@@ -48,6 +54,12 @@ func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st
 	inventory, err := InspectRequiredMaterials(ctx, dataDir, st)
 	if err != nil {
 		return err
+	}
+	if err := checkOwnPublishedMaterialPending(ctx, dataDir, st, routeID, localKey, expected, inventory.Pending); err != nil {
+		return err
+	}
+	if onPending != nil {
+		onPending(inventory.Pending)
 	}
 	local, err := persistLocalMaterialInventory(ctx, dataDir, st, routeID, inventory)
 	if err != nil {

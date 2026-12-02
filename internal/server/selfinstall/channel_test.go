@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -357,6 +358,33 @@ func TestChannelClientDefaults(t *testing.T) {
 	}
 	if _, err := (Deps{}).channelClient([]string{"mirror.example"}); err == nil {
 		t.Fatal("a source without a scheme must be refused")
+	}
+	// An edition that publishes no channel has none, until a mirror is named.
+	bare := Deps{Profile: distribution.Profile{Edition: "acme", Keys: keys}}
+	client, err = bare.channelClient(nil)
+	if err != nil || client.HasChannel() || len(client.Sources) != 0 {
+		t.Fatalf("edition client without sources = %+v, %v", client, err)
+	}
+	client, err = bare.channelClient([]string{"https://mirror.example"})
+	if err != nil || !client.HasChannel() || client.Edition != "acme" || strings.Join(client.Sources, ",") != "https://mirror.example" || client.Published {
+		t.Fatalf("edition mirror client = %+v, %v", client, err)
+	}
+}
+
+// gpuworks upgrade on an edition with no online channel asks nobody and
+// names the ways that work; nothing on the host is touched.
+func TestUpgradeOfAnEditionWithoutAChannel(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.writeExistingInstall("v1.0.0")
+	h.deps.Channel = nil
+	h.deps.Profile = distribution.Profile{Edition: "acme", Keys: distribution.Keys{"test": channelKeyPublic}}
+	h.installer = New(h.layout, h.deps, h.io)
+	_, err := h.installer.Upgrade(context.Background(), channelReq())
+	if !errors.Is(err, distribution.ErrNoChannel) || !strings.Contains(err.Error(), "--archive") || !strings.Contains(err.Error(), "--source") {
+		t.Fatalf("err = %v, want ErrNoChannel naming --archive and --source", err)
+	}
+	if h.run.ran("sudo systemctl stop gpuworks") {
+		t.Fatalf("a refused upgrade must not stop the service: %v", h.run.executed())
 	}
 }
 

@@ -1,12 +1,12 @@
 package deployment
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -193,18 +193,12 @@ func namedPDUnits(pd *planning.PDPlacement) map[string][]planning.PDUnit {
 
 // setPlacementPD writes pd back into the request's placement document.
 func setPlacementPD(req *dto.DeployRequest, pd *planning.PDPlacement) error {
-	raw, err := json.Marshal(pd)
-	if err != nil {
-		return err
+	doc := req.Placement.Clone()
+	if doc == nil {
+		doc = &placement.Document{}
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return err
-	}
-	if req.Placement == nil {
-		req.Placement = map[string]any{}
-	}
-	req.Placement["pd"] = doc
+	doc.PD = (*placement.PD)(pd).Clone()
+	req.Placement = doc
 	return nil
 }
 

@@ -17,6 +17,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { EligibleNode, EngineProfile, EvaluatePdUnit, EvaluateResponse, PdRoleName } from "../../api";
 import { launchCommand } from "./launchCommand";
+import { degreeInputProps } from "./deployPlacementDegrees";
 import { scheduleText } from "./deploySchedule";
 import {
   PD_ROLE_ORDER,
@@ -33,12 +34,15 @@ function PdRoleSection({
   eligibleNodes,
   maxUnits,
   auto,
+  profile,
 }: {
   role: PdRoleName;
   eligibleNodes?: EligibleNode[];
   maxUnits?: number;
   // The platform places the units: rows count instances, with no node or GPU.
   auto: boolean;
+  // Its dictionary states the role degrees' rule (placement_degrees).
+  profile?: EngineProfile;
 }) {
   const { t } = useTranslation("deploy");
   const roleLabel = t(`pd.role.${role}`);
@@ -55,7 +59,7 @@ function PdRoleSection({
             rules={[{ required: true, message: t("pd.tpRequired") }]}
           >
             <InputNumber
-              min={1}
+              {...degreeInputProps(profile, "tp")}
               size="small"
               aria-label={t("pd.tpAria", { role: roleLabel })}
             />
@@ -63,7 +67,7 @@ function PdRoleSection({
           <span>{t("pd.pp")}</span>
           <Form.Item name={["pd_roles", role, "pp"]} noStyle>
             <InputNumber
-              min={1}
+              {...degreeInputProps(profile, "pp")}
               size="small"
               aria-label={t("pd.ppAria", { role: roleLabel })}
             />
@@ -336,6 +340,7 @@ export default function DeployPdSection({
                   eligibleNodes={eligibleNodes}
                   maxUnits={mode?.max_units_per_role}
                   auto={auto}
+                  profile={profile}
                 />
               </Col>
             ))}

@@ -35,7 +35,7 @@ func (s *Service) create(kind, name string, creds Credentials) (*store.Provider,
 	if err != nil {
 		return nil, err
 	}
-	return s.store.CreateProvider(&store.Provider{Name: name, Kind: kind, CredsCipher: cipher, State: "valid"})
+	return s.store.CreateProvider(&store.Provider{Name: name, Kind: kind, CredsCipher: cipher, State: AccountValid})
 }
 
 // instanceRows are a listing's stored rows.

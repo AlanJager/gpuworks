@@ -305,7 +305,7 @@ func TestServerUpgradeUsesAgentUpgradeGate(t *testing.T) {
 			t.Fatalf("no queued item in %+v", items)
 		}
 		now := time.Now().UTC()
-		if claimed, err := r.store.ClaimAgentUpgrade(queued.ID, "old-"+queued.NodeUUID, now, now.Add(17*time.Minute), now.Add(-5*time.Minute)); err != nil || !claimed {
+		if claimed, err := r.store.ClaimAgentUpgrade(queued.ID, "old-"+queued.NodeUUID, now, now.Add(17*time.Minute), store.AgentUpgradeSlots{Limit: 1, RunLimit: 1, HeldSince: now.Add(-5 * time.Minute)}); err != nil || !claimed {
 			t.Fatalf("claim = %v, %v", claimed, err)
 		}
 		// Stopping cancels the node still queued and leaves the one in flight
@@ -319,7 +319,7 @@ func TestServerUpgradeUsesAgentUpgradeGate(t *testing.T) {
 		if rec.Code != 409 {
 			t.Fatalf("server upgrade bypassed an attempt in flight: %d %s", rec.Code, rec.Body)
 		}
-		for _, want := range []string{`"code":"SERVER_UPGRADE_WAITS_FOR_AGENT"`, `"node":"` + queued.NodeUUID + `"`, `"minutes":22`, `"run_id":1`} {
+		for _, want := range []string{`"code":"SERVER_UPGRADE_WAITS_FOR_AGENT"`, `"node":"` + queued.NodeUUID + `"`, `"minutes":22`, `"run_id":1`, `"count":1`} {
 			if !strings.Contains(rec.Body.String(), want) {
 				t.Fatalf("refusal lacks %s: %s", want, rec.Body)
 			}
@@ -429,5 +429,108 @@ func TestNodeUpgradeFiltersRespectReleaseDirection(t *testing.T) {
 	rec = r.do(http.MethodGet, "/api/v1/nodes?page=1&agent_upgrade=check", "", "")
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &p) != nil || p.Total != 1 || len(p.Items) != 1 || p.Items[0].UUID != "upgrade-a" || p.Items[0].AgentEligibility != "unknown_version" || p.AgentFleet.Check != 1 || p.AgentFleet.Offline != 1 {
 		t.Fatalf("only an online Agent can need attention: %s", rec.Body)
+	}
+}
+
+// The batch object gives the platform's slots and no blocked_by_item; a
+// queued node of a running batch says what it waits for, as a code with the
+// node it waits on: here a node that serves a deployment with the one in a
+// slot. The preview and the batch list keep blocked_by_item for another
+// batch's queue (ADR 0090 decision 8).
+func TestAgentUpgradeRunAndItemsWireSlotsAndWaits(t *testing.T) {
+	r, svc := newAgentUpgradeAPIRig(t)
+	model, err := r.store.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/shared", Revision: "main", Name: "shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := r.store.NodeByUUID("upgrade-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.store.NodeByUUID("upgrade-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := r.store.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: a.ID, ServedName: "shared", Engine: "vllm", State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for uuid, node := range map[string]uint{"replica-a": a.ID, "replica-b": b.ID} {
+		if _, err := r.store.CreateInstance(&store.Instance{UUID: uuid, DeploymentID: d.ID, NodeID: node, State: proto.InstRunning, APIPort: 30001}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, body := previewUpgradeRequest(t, r)
+	if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body); rec.Code != 202 {
+		t.Fatalf("create %d %s", rec.Code, rec.Body)
+	}
+	held, err := r.store.AgentUpgradeItem(1, "upgrade-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if claimed, err := r.store.ClaimAgentUpgrade(held.ID, "old-upgrade-a", now, now.Add(17*time.Minute), store.AgentUpgradeSlots{Limit: agentupgrade.DefaultSlots, RunLimit: 1}); err != nil || !claimed {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	// A success elsewhere in the batch opens it, so the conflict is the
+	// reason upgrade-b waits rather than the first node.
+	if err := r.store.DB().Model(&store.AgentUpgradeItem{}).Where("run_id = ? AND node_uuid = ?", 1, "upgrade-offline").Updates(map[string]any{"phase": "succeeded", "started_at": now}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// The view judges conflicts by the dispatch's last read: run the
+	// dispatch, as the leader does, until upgrade-b is seen waiting.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go svc.Run(ctx)
+	wire := func() map[string]string {
+		t.Helper()
+		items := r.do(http.MethodGet, "/api/v1/agent-upgrades/1/items?page=1&page_size=20", "", "")
+		var page struct {
+			Items []map[string]json.RawMessage `json:"items"`
+		}
+		if err := json.Unmarshal(items.Body.Bytes(), &page); err != nil || len(page.Items) != 3 {
+			t.Fatalf("items %d %s", items.Code, items.Body)
+		}
+		waits := map[string]string{}
+		for _, i := range page.Items {
+			var uuid string
+			_ = json.Unmarshal(i["node_uuid"], &uuid)
+			waits[uuid] = string(i["wait"])
+		}
+		return waits
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	waits := wire()
+	for waits["upgrade-b"] == "" && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		waits = wire()
+	}
+	if got, want := waits["upgrade-b"], `{"code":"conflicts_with","run_id":1,"node_uuid":"upgrade-a","name":"upgrade-a"}`; got != want {
+		t.Fatalf("upgrade-b wait = %s; want %s", got, want)
+	}
+	if waits["upgrade-a"] != "" || waits["upgrade-offline"] != "" {
+		t.Fatalf("waits = %v; only a queued node that waits has one", waits)
+	}
+	run := r.do(http.MethodGet, "/api/v1/agent-upgrades/1", "", "")
+	if run.Code != 200 {
+		t.Fatalf("run %d %s", run.Code, run.Body)
+	}
+	if want := `"slots":{"limit":8,"in_use":1}`; !strings.Contains(run.Body.String(), want) {
+		t.Fatalf("run wire lacks %s: %s", want, run.Body)
+	}
+	if strings.Contains(run.Body.String(), "blocked_by_item") {
+		t.Fatalf("the batch object no longer names a blocking item: %s", run.Body)
+	}
+	var decoded dto.AgentUpgradeRun
+	if err := json.Unmarshal(run.Body.Bytes(), &decoded); err != nil || decoded.Slots != (dto.AgentUpgradeSlots{Limit: 8, InUse: 1}) {
+		t.Fatalf("run round trip = %+v, %v", decoded.Slots, err)
+	}
+	preview := r.do(http.MethodPost, "/api/v1/agent-upgrades/preview", "application/json", `{"node_uuids":["upgrade-offline"]}`)
+	if want := `"blocked_by_item":{"run_id":1,"node_uuid":"upgrade-b","name":"upgrade-b","reason":"active_run"}`; !strings.Contains(preview.Body.String(), want) {
+		t.Fatalf("preview lacks %s: %s", want, preview.Body)
+	}
+	list := r.do(http.MethodGet, "/api/v1/agent-upgrades", "", "")
+	if want := `"blocked_by_item":{"run_id":1,"node_uuid":"upgrade-b","name":"upgrade-b","reason":"active_run"}`; !strings.Contains(list.Body.String(), want) {
+		t.Fatalf("list lacks %s: %s", want, list.Body)
 	}
 }

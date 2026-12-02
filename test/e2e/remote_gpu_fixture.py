@@ -28,8 +28,7 @@ result={{'containers':containers,'gpu_uuid':gpu[0],'memory_mib':int(gpu[1]),'ima
     body = {'name': name, 'served_name': name, 'model_id': model['id'],
         'engine': 'vllm', 'image': image, 'node_uuid': r.node['uuid'],
         'placement_mode': 'manual', 'placement': {'tp': 1, 'gpus': [index]},
-        'model_source': {'kind': 'local_present', 'storage_id': r.config['storage_source_id']},
-        'image_pull': {'kind': 'local_present', 'image': image},
+        'model_source': {'storage_id': r.config['storage_source_id']},
         'quick_params': {'max_model_len': 2048, 'gpu_memory_utilization': 0.15, 'enforce_eager': True},
         'replicas': 1, 'start_timeout_sec': 900}
     r.evidence('fixture', {'baseline': baseline, 'model': {k: model.get(k) for k in ('id', 'source_id', 'revision', 'nodes', 'storages')}, 'deployment_request': body})

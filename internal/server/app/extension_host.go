@@ -293,6 +293,23 @@ func (h *Host) NodeFleet(ctx context.Context) ([]store.NodeHoldFacts, error) {
 	return h.st.NodeFleet(ctx)
 }
 
+// NodeFleetWork is NodeFleet with each node's active instances
+// (store.NodeWork, store.NodeFleetWork): the instances that hold a claim on
+// its cards, in every state but stopped and failed (a failed sleep or wake
+// order counts), so a holder can place the nodes that run work first.
+// It is one query on the read pool, for the same coalesced recomputes as
+// NodeFleet and never from inside a hook. The first call also has the
+// server announce, on store.NodeFleetTopic as store.NodeWorkChanged, every
+// node whose active instances go from none to some or from some to none
+// after it (at most once per store.NodeWorkFloor, at least once per
+// store.NodeWorkMaxAge); subscribe before the first read, as for NodeFleet.
+func (h *Host) NodeFleetWork(ctx context.Context) ([]store.NodeWork, error) {
+	if err := h.reg.work.Arm(ctx); err != nil {
+		return nil, err
+	}
+	return h.st.NodeFleetWork(ctx)
+}
+
 // CardFleet is every card's hold facts (store.CardHoldFacts), ordered by
 // node id and then card identity, read in one query on the read pool
 // (store.CardFleet). It is NodeFleet for a card holder that derives its
@@ -336,8 +353,8 @@ func (h *Host) NodeInventory(ctx context.Context, cursor uint, limit int) (store
 // machine, the board serial, the machine id and the root file system
 // UUID, each a 16-hex-digit HMAC-SHA256 keyed with salt plus the raw
 // value's last four characters, the zero part when unknown. On Linux the
-// two root-only values come from the file systemd has root write before
-// the server starts (hostidentity.RunFile). The facts are read once per
+// two root-only values come from the copies systemd has root make before
+// the server starts (hostidentity.Load). The facts are read once per
 // process. salt is 1 to 256 bytes, else store.ErrIdentitySalt.
 func (h *Host) HostIdentity(salt []byte) (hostidentity.Salted, error) {
 	if len(salt) == 0 || len(salt) > store.MaxIdentitySalt {

@@ -13,8 +13,12 @@ import { shortBuild } from "../../buildId";
 const kindTone: Record<string, Pick<BadgeProps, "status" | "color">> = { stable: { status: "success" }, prerelease: { status: "warning" }, development: { color: "orange" }, unknown: { color: "gray" } };
 
 const PAGE_SIZE = 10;
-/** Fixed widths keep the columns where they are from one page to the next. */
-const COLUMN_WIDTHS = { version: 320, status: 200 };
+/**
+ * Fixed widths keep the columns where they are from one page to the next. The
+ * action column fits its longest label on one line in either language
+ * ("Replace with target build"); the node column takes the rest and truncates.
+ */
+const COLUMN_WIDTHS = { version: 280, action: 200, status: 160 };
 
 // The batch upgrades the nodes it can and records why it skips the rest, so
 // the dialog leads with what will happen and starts in one click.
@@ -52,7 +56,7 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
         {loading && <Spinner label={t("batchUpgrade.loadingPreview")} />}
         {error && <Notice tone="danger" title={error} />}
         {preview && <>
-          {preview.blocked_by_item && <Notice tone={preview.blocked_by_item.reason === "unconfirmed" ? "info" : "warning"} title={t(preview.blocked_by_item.reason === "unconfirmed" ? "batchUpgrade.blocked" : "batchUpgrade.activeBlock", { name: preview.blocked_by_item.name || preview.blocked_by_item.node_uuid })} />}
+          {preview.blocked_by_item && <Notice tone="warning" title={t("batchUpgrade.activeBlock", { name: preview.blocked_by_item.name || preview.blocked_by_item.node_uuid })} />}
           {eligible > 0
             ? <Notice tone="warning" title={<>{t(skipped > 0 ? "batchUpgrade.summary" : "batchUpgrade.summaryAll", { eligible, skipped })} {t("batchUpgrade.warning.interrupt")}</>} />
             : <Notice tone="info" title={t("batchUpgrade.noEligible")} />}
@@ -61,6 +65,7 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
               <TableRow>
                 <TableHead>{t("batchUpgrade.columns.node")}</TableHead>
                 <TableHead style={{ width: COLUMN_WIDTHS.version }}>{t("batchUpgrade.columns.version")}</TableHead>
+                <TableHead style={{ width: COLUMN_WIDTHS.action }}>{t("batchUpgrade.columns.action")}</TableHead>
                 <TableHead style={{ width: COLUMN_WIDTHS.status }}>{t("batchUpgrade.columns.status")}</TableHead>
               </TableRow>
             </TableHeader>
@@ -72,11 +77,14 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
                   <TableCell className="text-fg-default">
                     {/* Both ends of each id stay readable on one line; the full pair is on hover. */}
                     {upgrades
-                      ? <div className="flex flex-col items-start gap-1">
-                          <span className="whitespace-nowrap" title={`${node.from_version} → ${preview.target_version}`}>{shortBuild(node.from_version)} → {shortBuild(preview.target_version)}</span>
-                          <Badge size="sm" status="neutral">{t(node.downgrade ? "fleet.status.downgrade" : node.version_change === "upgrade" ? "fleet.willUpgrade" : "fleet.replaceBuild")}</Badge>
-                        </div>
-                      : <span className="whitespace-nowrap" title={node.from_version}>{shortBuild(node.from_version) || "—"}</span>}
+                      ? <span className="block truncate whitespace-nowrap" title={`${node.from_version} → ${preview.target_version}`}>{shortBuild(node.from_version)} → {shortBuild(preview.target_version)}</span>
+                      : <span className="block truncate whitespace-nowrap" title={node.from_version}>{shortBuild(node.from_version) || "—"}</span>}
+                  </TableCell>
+                  {/* What the batch does to the node has its own column, so an upgradable row stays one line tall. */}
+                  <TableCell className="text-fg-default">
+                    {upgrades
+                      ? <Badge size="sm" status="neutral">{t(node.downgrade ? "fleet.status.downgrade" : node.version_change === "upgrade" ? "fleet.willUpgrade" : "fleet.replaceBuild")}</Badge>
+                      : <span className="text-fg-muted">—</span>}
                   </TableCell>
                   <TableCell className="text-fg-default">
                     {upgrades

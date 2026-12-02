@@ -24,6 +24,7 @@ The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes fo
 | `fp4-deepinfer-nvidia-blackwell-ep` | 4 or 8× B200/B300 (one node) | Expert parallel and attention data parallel over every GPU; automatic placement prefers the whole 8-GPU node; no RDMA NIC needed |
 | `fp4-deepinfer-nvidia-blackwell-ep-multinode` | B200/B300, 4 or 8 per node, 2+ nodes | Expert parallel across nodes; needs a host-RDMA compute network |
 | `int8-vllm-ascend-a3-tp4-dp4` | A3/910C × 16 logical dies | 1017 W8A8, DP4 × TP4, 150K context, ~781.5 GB of weights; Engram tables in host memory |
+| `w4a8-vllm-ascend-910b-tp8` | 8× 910B (A2), 64 GiB each | 1017 W4A8 (Eco-Tech), TP8 + expert parallelism, 1M context, 64 concurrent sequences, no speculative decoding; Engram tables in host memory |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark (GB10) × 4, 1 GPU per node, **RoCE switch** | pico-dgx-ds4 v2.0, TP4, 1M context, 16 session slots; speculative decoding, copy drafts and the `prediction` field; all four boxes on one RoCE switch (`--topology switch`) |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark (GB10) × 4, 1 GPU per node, **switchless ring** | The same engine and weights over pico's cabled ring (`--topology ring`): no switch, four point-to-point cables; the engine's switch-only settings (`DSGB10_RING_DIRECT`, `DSGB10_RING_RSBAL`) are left out. Unit-tested against pico's own ring fleet file, **not yet validated on hardware** |
 
@@ -40,6 +41,30 @@ shared Engram tables can be registered and pinned; the host needs enough free RA
 
 On 2026-10-23 the profile passed platform health, `/v1/models` and a real chat
 request on 16× 910C with native Docker. That result does not extend to runveil.
+
+## Ascend 910B (A2) measurements
+
+On 2026-11-29, on one 8× 910B3 machine (64 GiB, full HCCS), with the engine run directly (vLLM 0.30.0 +
+vLLM-Ascend 0.30.0rc2, not through a container runtime) and the weights of `w4a8-vllm-ascend-910b-tp8`.
+Inputs are natural text assembled from the platform's built-in conversations with a fixed output length;
+the "chat" row replays the built-in multi-turn conversations with outputs ending naturally. The first two rows were
+measured at a 256K context and the rest at 1M; short requests gave the same numbers at both (755 and
+741 tok/s for 64 streams of 4K).
+
+| Scenario | TTFT p50 | TPOT p50 | Total output tok/s |
+| --- | --- | --- | --- |
+| 8K in / 1K out, 1 stream | 1.11 s | 25.4 ms | 38 |
+| 4K / 1K, 16 streams | 4.21 s | 36.9 ms | 387 |
+| 4K / 1K, 64 streams | 17.6 s | 68.4 ms | 741 |
+| Chat, 64 streams | 1.67 s | 52.2 ms | 921 |
+| 200K / 1K, 1 stream | 34.9 s | 28.1 ms | — |
+| 1,006,693-token input, 1 stream | 326 s | 39.9 ms | — |
+
+Against the previous arguments (32K context, 16 concurrent sequences, `--async-scheduling`): one stream
+decodes at 39.4 instead of 37.8 tok/s, 64 streams give 741 instead of 387 tok/s, and 64 chat streams 921
+instead of 364 tok/s. DSpark (3 draft tokens) was 15% slower for one stream on these weights and level at
+32 and 64 streams, so it stays off. These are figures from the engine run directly; a platform
+deployment has not been measured yet.
 
 ## DeepInfer prerequisites
 

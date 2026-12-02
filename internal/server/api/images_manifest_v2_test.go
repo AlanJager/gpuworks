@@ -105,13 +105,15 @@ func TestPatchImageVersionAcceptsOnlyAcquisitionFields(t *testing.T) {
 		h.patchImageVersion(rec, req)
 		return rec
 	}
-	for _, body := range []string{`{"model_mount_path":"/models"}`, `{"env":{"A":"B"}}`, `{"command_mode":"manual"}`, `{"enabled":true,"entrypoint_display":"[\"/x\"]"}`} {
+	// A launch field the version does not carry is refused by its path.
+	for body, field := range map[string]string{`{"model_mount_path":"/models"}`: "model_mount_path", `{"env":{"A":"B"}}`: "env", `{"command_mode":"manual"}`: "command_mode", `{"enabled":true,"entrypoint_display":"[\"/x\"]"}`: "entrypoint_display"} {
 		rec := patch(body)
 		var wire struct {
-			Code string `json:"code"`
+			Code   string         `json:"code"`
+			Params map[string]any `json:"params"`
 		}
 		_ = json.Unmarshal(rec.Body.Bytes(), &wire)
-		if rec.Code != http.StatusBadRequest || wire.Code != ErrorImageVersionPatchInvalid {
+		if rec.Code != http.StatusBadRequest || wire.Code != ErrorRequestFieldUnknown || wire.Params["field"] != field {
 			t.Fatalf("%s: status=%d body=%s", body, rec.Code, rec.Body.String())
 		}
 	}

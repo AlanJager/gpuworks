@@ -99,7 +99,7 @@ func normalizeRequestDeclaration(operation *Operation, definition Definition) er
 	if len(operation.ExampleInput) > 0 {
 		example := make(map[string]string, len(operation.ExampleInput))
 		for name, value := range operation.ExampleInput {
-			if !textPrimaryInput(definition, name) {
+			if !exampleInputKey(definition, name) {
 				return fmt.Errorf("example_input.%s is not a text primary input of this operation", name)
 			}
 			if strings.TrimSpace(value) == "" {
@@ -167,6 +167,20 @@ var textPrimaryInputs = map[string]bool{"prompt": true, "input": true, "query": 
 
 func textPrimaryInput(definition Definition, name string) bool {
 	return textPrimaryInputs[name] && contains(definition.PrimaryInputs, name)
+}
+
+// ChatExampleInput is the example_input key of a chat operation: the text of
+// the first user message. Chat's primary input, messages, is a list, so the
+// key names the one text in it a model may need in a particular form (such as
+// Unlimited-SVG's "<image> SVG:").
+const ChatExampleInput = "message"
+
+// exampleInputKey reports whether example_input may give name a value.
+func exampleInputKey(definition Definition, name string) bool {
+	if definition.Type == OperationChat {
+		return name == ChatExampleInput
+	}
+	return textPrimaryInput(definition, name)
 }
 
 // exampleText is the declared example value of a text primary input, else

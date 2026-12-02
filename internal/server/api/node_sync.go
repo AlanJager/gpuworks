@@ -15,6 +15,9 @@ type NodeSync interface {
 	// PushKubeSettings hands a Kubernetes entry's live settings (idle return,
 	// RuntimeClass, engine ports) to its online agents without waiting for them.
 	PushKubeSettings(clusterID uint)
+	// ResetServerDialBackoff makes the server dial a server_dial node again
+	// on its next round, forgetting its failed redials: its address changed.
+	ResetServerDialBackoff(uuid string)
 }
 
 func (a *apiHandlers) requestNetworkSync(uuid string) {
