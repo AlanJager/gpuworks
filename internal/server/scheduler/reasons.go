@@ -35,7 +35,11 @@ const (
 	// ReasonKVBackendUnsupportedOnNode: the node's vendor cannot run the
 	// deployment's KV offload backend (ADR 0069).
 	ReasonKVBackendUnsupportedOnNode = "kv_backend_unsupported_on_node"
-	ReasonInsufficientRuntimeDisk    = "insufficient_runtime_disk"
+	// ReasonKVDiskKernelTooOld: the launch's image runs its KV disk tier only
+	// on a kernel of at least {min_kernel}, and the node runs {kernel}
+	// (ADR 0098).
+	ReasonKVDiskKernelTooOld      = "kv_disk_kernel_too_old"
+	ReasonInsufficientRuntimeDisk = "insufficient_runtime_disk"
 	// ReasonInsufficientManagedDirDisk: the disk the node keeps managed
 	// directories on cannot hold the template's declared directories on top
 	// of the disk reserve (and the image and weights when they share it).

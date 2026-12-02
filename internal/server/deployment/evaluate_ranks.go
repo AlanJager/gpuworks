@@ -177,6 +177,7 @@ func (s *Service) evaluateRankFallback(env evaluateRankEnv) bool {
 		AssignedGPUs: perNode, TensorParallel: parallel.TP, PipelineParallel: parallel.PP, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), Quick: quick, TemplateArgs: templateArgs,
 		TemplateEnv: templateEnv, ExtraArgs: userExtraArgs,
 		Arch: arch, ArchID: archID, Vendor: vendor, ModelType: model.Arch,
+		ImageKV: planning.ImageKVOffloadOf(s.d.Store, env.rankSelection.Image),
 	}
 	res, launchWarnings, resolveErr := resolveRequestLaunch(deploy.ResolveLaunchInput{
 		StartTimeoutSec: req.StartTimeoutSec, DefaultStartTimeoutSec: s.d.Store.DeploymentPolicy().StartTimeoutSec, TemplateStartTimeoutSec: selection.startTimeoutSec(),

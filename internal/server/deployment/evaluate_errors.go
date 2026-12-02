@@ -81,7 +81,8 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 	switch productErr.Code() {
 	case deploy.ErrorLaunchConfigConflict, deploy.ErrorLaunchConfigUnsetConflict,
 		deploy.ErrorQuickParamJSON, deploy.ErrorQuickParamPath,
-		deploy.ErrorDataParallelGPUCount, deploy.ErrorDataParallelAttentionDivisor:
+		deploy.ErrorDataParallelGPUCount, deploy.ErrorDataParallelAttentionDivisor,
+		messages.ErrorKVOffloadTierUnsupportedByImage, messages.ErrorKVOffloadNeedsHMAOff:
 		if key, ok := productErr.Params()["key"].(string); ok && key != "" {
 			return key
 		}

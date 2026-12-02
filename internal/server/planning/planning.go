@@ -84,8 +84,12 @@ type Input struct {
 	PartitionBackend  string
 	PlacementResolver string
 	RequestedFeatures *proto.RequestedFeatures
-	TargetRequests    map[int]TargetCardRequest
-	ValidateGPU       func(store.GPU) error
+	// KVDiskMinKernel is the lowest kernel the launch's KV disk tier runs on,
+	// as its image declares it (ADR 0098); empty without a disk tier or a
+	// declared floor.
+	KVDiskMinKernel string
+	TargetRequests  map[int]TargetCardRequest
+	ValidateGPU     func(store.GPU) error
 	// ServingUnavailable rejects the node: its management network may not
 	// serve and it has no serving network of its own. PlanLaunch sets it from
 	// its Networks.
@@ -157,20 +161,6 @@ type Output struct {
 	Held           *LaunchHeld
 	Placement      placement.Result
 	PlacementError error
-}
-
-// CatalogImageBytes returns the catalog's unpacked image size estimate. A
-// missing/unknown catalog entry returns zero so old catalogs remain schedulable
-// while nodes that do report both facts get an admission check.
-func CatalogImageBytes(st *store.Store, imageRef string) int64 {
-	if st == nil || strings.TrimSpace(imageRef) == "" {
-		return 0
-	}
-	image, err := st.ResolveImageRef(strings.TrimSpace(imageRef))
-	if err != nil || image.SizeBytes <= 0 {
-		return 0
-	}
-	return image.SizeBytes
 }
 
 // engineReserveBase is what the engine itself holds back besides weights and
@@ -298,6 +288,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 		PartitionBackend:     in.PartitionBackend,
 		GPUMemUtil:           util,
 		StorageRefusal:       storageAdmit.Refusal,
+		KVDiskMinKernel:      in.KVDiskMinKernel,
 		Features:             requestedInputFeaturesForVendor(in, snap.Vendor),
 		UtilizationIsShare:   deploy.UtilizationSizesMemory(in.Engine),
 	}

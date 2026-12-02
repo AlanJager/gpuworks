@@ -800,6 +800,8 @@
     "KV_OFFLOAD_BACKEND_CONFLICTS_ARG": "{{flag}} would replace the {{backend}} connector configuration. Remove {{flag}} from the arguments, or choose the engine's own KV offload.",
     "KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET": "{{backend}} does not run on {{vendor}} nodes. Choose another KV offload or other nodes.",
     "KV_OFFLOAD_BACKEND_TOPOLOGY_UNSUPPORTED": "{{backend}} does not run in this topology ({{nnodes}} nodes, pipeline parallel {{pp}}, data parallel {{dp}}). Change the node count or the parallelism to one this backend supports, or choose another KV offload.",
+    "KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE": "The engine in {{image}} has no $t(deploy:kvTier.{{tier}}). Turn it off, or choose another image.",
+    "KV_OFFLOAD_NEEDS_HMA_OFF": "{{image}} runs KV offload only with the hybrid KV cache manager off, and $t(deploy:hmaSource.{{source}}) keeps it on. Turn KV offload off, or choose another image.",
     "PD_NOT_PD": "This deployment is not a PD deployment.",
     "PD_IMMUTABLE": "The PD mode, a role's TP and the KV load failure policy are fixed when the instances start; clone the deployment to change them.",
     "UNIT_UNKNOWN": "The deployment has no such unit.",

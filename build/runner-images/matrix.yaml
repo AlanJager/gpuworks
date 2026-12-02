@@ -85,6 +85,15 @@
 #               true = 该 base 的 image history 里有内网凭据，必须先用
 #               prepare-base.sh 在 base 这一层压掉 history，再以干净 base 构建；
 #               build.sh 构建前校验，不干净直接拒绝
+#   kv_offload  本档引擎构建对 vLLM 原生 KV 卸载的声明（ADR 0098），每项可选，不写即未声明、
+#               平台行为不变：
+#                 memory_tier      内存层：supported | unsupported
+#                 disk_tier        磁盘层：supported | unsupported
+#                 needs_hma_off    原生层只在关闭 hybrid KV cache manager 时能跑；平台在
+#                                  原生层生效时自动加 --disable-hybrid-kv-cache-manager
+#                 disk_min_kernel  磁盘层要求的最低内核（major.minor），调度避开更低的节点
+#               每项声明都要有真机证据：note 里写硬件型号、内核版本、镜像、日期与现象；
+#               机器地址与主机名不出现在任何公开的地方（仓库、发布目录、合并请求）
 #   base_note   为什么选这个 base、怎么拿到它
 #   note        这一档干什么用、硬件与驱动前提、有什么没什么、已知限制
 
@@ -908,7 +917,15 @@ items:
       MOONCAKE: ""
       DIFFUSERS_VERSION: "0.38.0"
     requires: [engine, hcu_patches, overlays, diffusion]
+    kv_offload:
+      memory_tier: supported
+      needs_hma_off: true
+      disk_tier: unsupported
     note: >-
+      KV 卸载（海光 K100_AI，2026-12-02 实测本档）：内存层不加
+      --disable-hybrid-kv-cache-manager 时引擎报 `Connector OffloadingConnector does not support HMA`
+      起不来，加上后对话正常、GPU→CPU 卸载计数增长；磁盘层报
+      `Unsupported spec type: TieringOffloadingSpec`（vllm-hcu 0.18.1 只注册 CPUOffloadingSpec）。
       K100 等海光 DCU 的 vllm 档。**不含 omni**：厂商原件的 pip 清单是 vllm 0.18.1、
       vllm-hcu 0.18.1、transformers 5.5.0、flash-attn、flash_mla，没有 vllm-omni；
       海光的 omni 负载在推理目录里走厂商 custom:* 系列镜像，不依赖本档。
@@ -930,7 +947,14 @@ items:
       MOONCAKE: ""
       DTK_VLLM_PATCHES: "1"
     requires: [engine, hcu_patches, overlays, mooncake, mooncake_load_errors, mooncake_hybrid]
+    kv_offload:
+      memory_tier: unsupported
+      disk_tier: unsupported
     note: >-
+      KV 卸载（海光 K100_AI，2026-11-30 至 2026-12-02 实测本档）：内存层
+      在注册 KV cache 时断言失败（vllm-hcu 的 model runner 交给 OffloadingConnector 的 KV cache 不是
+      每层一个张量，`offloading/worker.py:99 assert isinstance(layer_kv_cache, torch.Tensor)`）；
+      磁盘层报 `Unsupported spec type: TieringOffloadingSpec`。两层都起不来。
       K100 等海光 DCU 的 vllm 0.21 档。r2 起应用 patches/vllm_dtk/001：base 自带海光构建的
       mooncake-transfer-engine 0.3.10 与 vLLM 的 MooncakeConnector（PD 模式 vllm-mooncake 用它），但连接器
       把拉取失败的请求当作已收到 KV，decode 照样回答、kv_load_failure_policy 不生效；补丁让失败的块上报给调度器。r3 起再应用 002、003：Qwen3.5/3.6/3.8 这类 GDN 混合模型做 PD
@@ -987,7 +1011,13 @@ items:
     base_note: 厂商 asllm tar，经本地 mirror 提供；history 须先压掉
     base_requires_clean_history: true
     requires: [engine, omni, mooncake, diffusion, overlays]
+    kv_offload:
+      disk_min_kernel: "5.14"
     note: >-
+      KV 磁盘层（PPU ZW810E，宿主内核 4.19.90，2026-12-02 实测本档）：
+      TieringOffloadingSpec 的 SharedOffloadRegion 调 madvise(MADV_POPULATE_WRITE)，本档 vLLM 没有
+      EINVAL 回退，内核低于 5.14 时引擎报 `OSError: [Errno 22] Invalid argument` 起不来；同一镜像在该
+      宿主上对 /dev/shm 映射调 madvise(23) 同样返回 EINVAL。内存层未实测，不声明。
       PPU 的 vllm 档。omni、diffusion、mooncake 都来自 vanilla，所以本档同时能跑
       omni 负载。本层只做：排障工具与 tini、清掉 vanilla 的 BASH_ENV 自启动
       （每次 bash 启动都部署 cache bundle，拖慢健康检查）、把 vanilla 继承的

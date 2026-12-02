@@ -450,7 +450,7 @@ func TestNodeSnapshotUsesSelectedRuntimeFilesystemAvailability(t *testing.T) {
 	}
 }
 
-func TestCatalogImageBytesUsesUnpackedCatalogSize(t *testing.T) {
+func TestCatalogImageSizeIsTheUnpackedCatalogSize(t *testing.T) {
 	st, err := store.Open("file:planning_image_bytes?mode=memory&cache=shared", bus.New())
 	if err != nil {
 		t.Fatal(err)
@@ -460,11 +460,15 @@ func TestCatalogImageBytesUsesUnpackedCatalogSize(t *testing.T) {
 	if err != nil || image == nil {
 		t.Fatal(err)
 	}
-	if got := CatalogImageBytes(st, image.ImageRef); got != 12345 {
+	if got := lookupCatalogImage(st, image.ImageRef).sizeBytes(); got != 12345 {
 		t.Fatalf("catalog image bytes=%d, want unpacked size 12345", got)
 	}
-	if got := CatalogImageBytes(st, "registry.example/missing:v1"); got != 0 {
+	if got := lookupCatalogImage(st, "registry.example/missing:v1").sizeBytes(); got != 0 {
 		t.Fatalf("missing image bytes=%d, want unknown", got)
+	}
+	// A request launchInput is handed without PlanLaunch reads its image itself.
+	if in, err := launchInput(st, LaunchRequest{Engine: "vllm", Source: LaunchSourceFromRequest(image.ImageRef, deploy.ContainerOverrides{}), Node: &store.Node{}}); err != nil || in.RuntimeImageBytes != 12345 {
+		t.Fatalf("launchInput image bytes=%d err=%v", in.RuntimeImageBytes, err)
 	}
 }
 
