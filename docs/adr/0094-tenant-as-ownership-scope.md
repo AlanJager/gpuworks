@@ -1,6 +1,6 @@
 # ADR 0094: 租户是核心数据的归属边界，账号按租户各自独立
 
-日期：2026-12-01 · 状态：已接受，第 1 步已实施，第 2、3 步尚未实施；决策 9 的四条约束已生效（修订 [ADR 0085](0085-external-identity-connectors.md) 决策 2，补充其决策 4、5 与 [ADR 0071](0071-installable-extensions.md) 决策 11、16；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）；决策 1（子表从父行得出租户）、决策 6 的历史迁移清单与第 2 步分类由提议中的 [ADR 0099](0099-resource-ownership-classified.md) 细化与修订，决策 9.4 由提议中的 [ADR 0103](0103-metering-facts.md) 修订（扩展的读以调用请求为界）
+日期：2026-12-01 · 状态：已接受，第 1 步已实施，第 2、3 步尚未实施；决策 9 的四条约束已生效（修订 [ADR 0085](0085-external-identity-connectors.md) 决策 2，补充其决策 4、5 与 [ADR 0071](0071-installable-extensions.md) 决策 11、16；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）；决策 1（子表从父行得出租户）、决策 6 的历史迁移清单与第 2 步分类由已接受的 [ADR 0099](0099-resource-ownership-classified.md) 细化与修订，决策 9.4 由提议中的 [ADR 0103](0103-metering-facts.md) 修订（扩展的读以调用请求为界）
 
 ## 背景
 

@@ -1,6 +1,6 @@
 # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant
 
-Date: 2026-12-01 · Status: Accepted, step 1 implemented, steps 2 and 3 not yet implemented; the four constraints of decision 9 are in effect (revises [ADR 0085](0085-external-identity-connectors.md) decision 2, adds to its decisions 4 and 5 and to [ADR 0071](0071-installable-extensions.md) decisions 11 and 16; the extension level terms are in [ADR 0084](0084-extension-levels-and-table-kind-registry.md)); decision 1 (child tables take the parent's tenant), decision 6's list of historical migrations and the step 2 classification are refined and revised by the proposed [ADR 0099](0099-resource-ownership-classified.md), and decision 9.4 by the proposed [ADR 0103](0103-metering-facts.md) (extension reads are bounded by the calling request)
+Date: 2026-12-01 · Status: Accepted, step 1 implemented, steps 2 and 3 not yet implemented; the four constraints of decision 9 are in effect (revises [ADR 0085](0085-external-identity-connectors.md) decision 2, adds to its decisions 4 and 5 and to [ADR 0071](0071-installable-extensions.md) decisions 11 and 16; the extension level terms are in [ADR 0084](0084-extension-levels-and-table-kind-registry.md)); decision 1 (child tables take the parent's tenant), decision 6's list of historical migrations and the step 2 classification are refined and revised by the accepted [ADR 0099](0099-resource-ownership-classified.md), and decision 9.4 by the proposed [ADR 0103](0103-metering-facts.md) (extension reads are bounded by the calling request)
 
 ## Background
 
@@ -129,7 +129,7 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
   - `Tenant`, the entity of `tenants`, states `// Ownership: platform.` and joins the platform list of decision 9 (66 platform: 47 in `store`, 2 in `store/zstack/cloud`, 17 in `store/pstate`; 41 tenant).
 - Steps 2 and 3 are not yet implemented.
 
-<!-- translation-source-sha256: 555f8c4000cb65ec2691d832d28ae695c976c88603dea377316c994ac36a3b0b # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
+<!-- translation-source-sha256: 317c76fc848cc9b114cf818ceaa6af0586fde9a89f65ce85b24fcc04027f56d7 # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
 <!-- translation-source-sha256: abc562c298137af16e8907f07dcf3a0719249bf52d78b729852a30b0a4a3fa5a ## Decision -->
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->

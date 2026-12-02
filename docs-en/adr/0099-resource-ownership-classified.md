@@ -1,6 +1,6 @@
 # ADR 0099: Step 2: Ownership Classification of the Resource Tables, with Child Tables Taking Their Tenant from the Parent Row
 
-Date: 2026-12-02 · Status: Proposed (refines [ADR 0094](0094-tenant-as-ownership-scope.md) decision 7.2 and the "classified in step 2" list of its decision 9; revises its decision 1 so that child tables take their tenant from the parent row, and revises the list of historical migrations that decision 6 rewrites in step 2; [ADR 0100](0100-account-and-tenant-states.md) and [ADR 0103](0103-metering-facts.md) depend on the key and deployment ownership of this ADR, [ADR 0101](0101-action-authorization.md) decides who may write platform-owned data, and [ADR 0102](0102-count-limits-and-resource-scope.md) decides which catalog entries a tenant may use)
+Date: 2026-12-02 · Status: Accepted, steps 1 and 2 implemented, the rest not yet implemented (refines [ADR 0094](0094-tenant-as-ownership-scope.md) decision 7.2 and the "classified in step 2" list of its decision 9; revises its decision 1 so that child tables take their tenant from the parent row, and revises the list of historical migrations that decision 6 rewrites in step 2; [ADR 0100](0100-account-and-tenant-states.md) and [ADR 0103](0103-metering-facts.md) depend on the key and deployment ownership of this ADR, [ADR 0101](0101-action-authorization.md) decides who may write platform-owned data, and [ADR 0102](0102-count-limits-and-resource-scope.md) decides which catalog entries a tenant may use)
 
 ## Background
 
@@ -129,7 +129,7 @@ Order:
 6. The separate stores: the type of deployment and key id sets that only the handle can construct, accepted by every per-tenant read method; methods that read the whole installation are renamed `…AcrossTenants` and written into the list.
 7. `CONTEXT.md`: "租户数据", "平台数据" and the new "租户子表" are updated together with step 1 of this order.
 
-<!-- translation-source-sha256: 61f7e665f8b9d3aafc6019dfb91f26b770120f997a5a29619cf79cf25272f39a # ADR 0099: Step 2: Ownership Classification of the Resource Tables, with Child Tables Taking Their Tenant from the Parent Row -->
+<!-- translation-source-sha256: 0c8caa826075bb808fa6e41e509dd4dfe87c792011c014788238a5fe387fd7e1 # ADR 0099: Step 2: Ownership Classification of the Resource Tables, with Child Tables Taking Their Tenant from the Parent Row -->
 <!-- translation-source-sha256: 51b25fed247b169a9a2a8a8a77dbd7a3ddbe897f9b2f6b439708602e62d81274 ## Background -->
 <!-- translation-source-sha256: bee810c88e56019b69f7af6e64197a9dbdd022e3e6a0659c0179260c89a73282 ## Decision -->
 <!-- translation-source-sha256: 6cc2add327fcf658ad1ab4dbaef8d8500298737468f2fee2c88096cd658141fb ## Extension level -->
