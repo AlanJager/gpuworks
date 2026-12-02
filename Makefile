@@ -324,6 +324,7 @@ check-tagged-build:
 	CGO_ENABLED=0 $(GO) vet -tags='dqlite,nosqlite3' ./internal/server/... ./internal/testenv/...
 	CGO_ENABLED=0 $(GO) test -tags='docker' ./test/l3 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='kind' ./test/l3kind -run '^$$'
+	CGO_ENABLED=0 $(GO) test -tags='l4' ./test/l4 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,runpod' ./test/l4 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,compshare' ./test/l4 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,aliyun' ./test/l4 -run '^$$'
