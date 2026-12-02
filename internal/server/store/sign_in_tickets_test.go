@@ -330,7 +330,9 @@ func TestTheUsernameIndexFailureIsATakenUsername(t *testing.T) {
 	if got := identityWriteError(err); !errors.Is(got, ErrIdentityTaken) {
 		t.Fatalf("the index failure reads as %v", got)
 	}
-	err = st.DB().Transaction(func(tx *gorm.DB) error {
+	// As CreateExternalUser calls it: inside the default tenant's handle.
+	tenant := st.InTenant(DefaultTenantID)
+	err = tenant.db().Transaction(func(tx *gorm.DB) error {
 		return createExternalUserRow(tx, &User{TenantID: DefaultTenantID, Username: "admin", Role: "user"})
 	})
 	if !errors.Is(err, ErrUsernameTaken) {

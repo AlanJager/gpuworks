@@ -144,13 +144,13 @@ func TestAnalyticsNames(t *testing.T) {
 	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
-	if u, err := st.UserNames([]uint{1, 42}); err != nil || u[1] != "admin" || len(u) != 1 {
+	if u, err := st.UserNamesAcrossTenants([]uint{1, 42}); err != nil || u[1] != "admin" || len(u) != 1 {
 		t.Fatalf("users = %v %v", u, err)
 	}
 	for _, empty := range []func() (int, error){
 		func() (int, error) { m, err := st.DeploymentNames(nil); return len(m), err },
 		func() (int, error) { m, err := st.NodeNamesByUUID(nil); return len(m), err },
-		func() (int, error) { m, err := st.UserNames(nil); return len(m), err },
+		func() (int, error) { m, err := st.UserNamesAcrossTenants(nil); return len(m), err },
 	} {
 		if n, err := empty(); n != 0 || err != nil {
 			t.Fatal("empty lookups")
