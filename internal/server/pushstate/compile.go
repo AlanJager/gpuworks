@@ -80,60 +80,8 @@ type bannerStep struct {
 // empty parameter maps absent, and times rebuilt from their milliseconds, so
 // a table read back from the database equals the one that was pushed.
 func normalize(t extapi.Table) extapi.Table {
-	switch t := t.(type) {
-	case *extapi.AvailabilityV1:
-		out := &extapi.AvailabilityV1{DownGraceS: t.DownGraceS}
-		for _, r := range t.Rows {
-			row := extapi.AvailabilityRow{Feature: r.Feature, DownAccess: r.DownAccess}
-			for _, s := range r.Steps {
-				step := extapi.AvailabilityStep{At: normTime(s.At), Access: s.Access, Notice: normNotice(s.Notice), Link: s.Link}
-				for _, l := range s.Limits {
-					limit := extapi.Limit{Dim: l.Dim, Unlimited: l.Unlimited}
-					if l.Max != nil {
-						v := *l.Max
-						limit.Max = &v
-					}
-					step.Limits = append(step.Limits, limit)
-				}
-				row.Steps = append(row.Steps, step)
-			}
-			out.Rows = append(out.Rows, row)
-		}
-		return out
-	case *extapi.FleetCapacityV1:
-		out := &extapi.FleetCapacityV1{Select: t.Select, RefuseNode: *normNotice(&t.RefuseNode), RefuseCard: *normNotice(&t.RefuseCard), Hold: *normNotice(&t.Hold)}
-		for _, s := range t.Steps {
-			out.Steps = append(out.Steps, extapi.CapacityStep{At: normTime(s.At), MaxNodesWithCards: copyInt(s.MaxNodesWithCards), MaxCards: copyInt(s.MaxCards)})
-		}
-		if len(t.Keep) > 0 {
-			out.Keep = append([]int64(nil), t.Keep...)
-		}
-		return out
-	case *extapi.NodeHoldsV1:
-		out := &extapi.NodeHoldsV1{}
-		if len(t.Nodes) > 0 {
-			out.Nodes = make(map[string]extapi.Notice, len(t.Nodes))
-			for id, n := range t.Nodes {
-				out.Nodes[id] = *normNotice(&n)
-			}
-		}
-		return out
-	case *extapi.BannersV1:
-		out := &extapi.BannersV1{}
-		for _, b := range t.Banners {
-			banner := extapi.Banner{ID: b.ID, Audience: b.Audience}
-			for _, s := range b.Steps {
-				banner.Steps = append(banner.Steps, extapi.BannerStep{At: normTime(s.At), Hidden: s.Hidden, Severity: s.Severity, Notice: normNotice(s.Notice), Link: s.Link})
-			}
-			out.Banners = append(out.Banners, banner)
-		}
-		return out
-	case *extapi.AttestationsV1:
-		out := &extapi.AttestationsV1{}
-		for _, a := range t.Attestations {
-			out.Attestations = append(out.Attestations, extapi.Attestation{Name: a.Name, Feature: a.Feature, Format: a.Format, Blob: append([]byte(nil), a.Blob...)})
-		}
-		return out
+	if k := kindOf(t); k != nil {
+		return k.normalize(t)
 	}
 	return t
 }

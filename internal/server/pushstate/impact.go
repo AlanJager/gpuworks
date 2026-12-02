@@ -94,9 +94,9 @@ func nonNilList[T any](l []T) []T {
 
 func (s *State) impactLocked(owner string) Impact {
 	var im Impact
-	for _, kind := range extapi.TableKinds() {
-		if p := s.parts[ownerKind{owner, kind}]; p != nil {
-			im.Tables = append(im.Tables, ImpactTable{Kind: kind, Entries: EntriesOf(p.table), Generation: p.gen, Digest: p.digest})
+	for _, k := range kindList {
+		if p := s.parts[ownerKind{owner, k.name}]; p != nil {
+			im.Tables = append(im.Tables, ImpactTable{Kind: k.name, Entries: EntriesOf(p.table), Generation: p.gen, Digest: p.digest})
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(s.overrides)) {

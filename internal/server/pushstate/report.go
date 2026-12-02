@@ -98,12 +98,12 @@ func (s *State) OwnerReport(owner string) OwnerReport {
 	now := s.clock.nowMS()
 	r := OwnerReport{Owner: owner, Grace: s.graceLocked(owner), Now: time.UnixMilli(now).UTC()}
 	r.Installed, r.Verified = s.reg.installed(owner)
-	for _, kind := range extapi.TableKinds() {
-		p := s.parts[ownerKind{owner, kind}]
+	for _, k := range kindList {
+		p := s.parts[ownerKind{owner, k.name}]
 		if p == nil {
 			continue
 		}
-		t := TableReport{Kind: kind, Schema: p.schema, Generation: p.gen, Digest: p.digest, Entries: EntriesOf(p.table),
+		t := TableReport{Kind: k.name, Schema: p.schema, Generation: p.gen, Digest: p.digest, Entries: EntriesOf(p.table),
 			PushedAt: time.UnixMilli(p.pushedAt).UTC()}
 		if next := p.nextStep(now); next != math.MaxInt64 {
 			t.NextStep = time.UnixMilli(next).UTC()

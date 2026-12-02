@@ -158,8 +158,8 @@ type clockCorrection struct {
 // refuses to start rather than drop or rewrite what a newer core wrote.
 func Markers() map[string]int {
 	out := map[string]int{}
-	for _, k := range extapi.TableKinds() {
-		out["pstate."+k] = 1
+	for _, k := range kindList {
+		out["pstate."+k.name] = 1
 	}
 	return out
 }
@@ -233,7 +233,7 @@ func (s *State) Load(ctx context.Context) error {
 		k := ownerKind{o.Owner, o.Kind}
 		t := tables[k]
 		if err := t.Validate(); err != nil {
-			if extapi.ClassOf(o.Kind) == extapi.Restrict {
+			if restricts(o.Kind) {
 				return fmt.Errorf("%w: %s of %s: %w", ErrCorruptRestriction, o.Kind, o.Owner, err)
 			}
 			s.log.Warn("stored pushed state does not decode; it is left out", "owner", o.Owner, "kind", o.Kind, "err", err)
@@ -316,9 +316,9 @@ func (s *State) Held(owner string) []extapi.HeldState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []extapi.HeldState
-	for _, kind := range extapi.TableKinds() {
-		if p := s.parts[ownerKind{owner, kind}]; p != nil {
-			out = append(out, extapi.HeldState{Kind: kind, Schema: p.schema, Generation: p.gen, Digest: p.digest})
+	for _, k := range kindList {
+		if p := s.parts[ownerKind{owner, k.name}]; p != nil {
+			out = append(out, extapi.HeldState{Kind: k.name, Schema: p.schema, Generation: p.gen, Digest: p.digest})
 		}
 	}
 	return out

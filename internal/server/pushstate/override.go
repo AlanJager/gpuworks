@@ -177,7 +177,7 @@ func OverrideNotFound(id int64) *messages.ProductError {
 
 // checkOverrideLocked validates req against the owner's held table.
 func (s *State) checkOverrideLocked(req OverrideRequest) (Override, *messages.ProductError) {
-	if extapi.ClassOf(req.Kind) != extapi.Restrict {
+	if !restricts(req.Kind) {
 		return Override{}, overrideRejected(req, "not_restrict", "only a restriction can be overridden")
 	}
 	p := s.parts[ownerKind{req.Owner, req.Kind}]

@@ -19,16 +19,22 @@ func NotARestriction(owner, kind string) *messages.ProductError {
 
 func restrictKindList() string {
 	var out string
-	for _, k := range extapi.TableKinds() {
-		if extapi.ClassOf(k) != extapi.Restrict {
+	for _, k := range kindList {
+		if k.class != extapi.Restrict {
 			continue
 		}
 		if out != "" {
 			out += ", "
 		}
-		out += k
+		out += k.name
 	}
 	return out
+}
+
+// restricts reports whether kind is a restriction this build defines.
+func restricts(kind string) bool {
+	k := kindNamed(kind)
+	return k != nil && k.class == extapi.Restrict
 }
 
 // ClearTable removes owner's table of kind, a restriction, and every
@@ -41,7 +47,7 @@ func restrictKindList() string {
 // twice is harmless. A grant kind is refused with NotARestriction; a
 // persistence failure is returned as it is and changes nothing.
 func (s *State) ClearTable(ctx context.Context, owner, kind string) error {
-	if extapi.ClassOf(kind) != extapi.Restrict {
+	if !restricts(kind) {
 		return NotARestriction(owner, kind)
 	}
 	k := ownerKind{owner, kind}
