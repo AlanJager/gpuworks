@@ -223,7 +223,7 @@ func TestStoreRowsHeldCardsIsOneQuery(t *testing.T) {
 func TestInstanceNotesSayTheNodeHasNoRuntime(t *testing.T) {
 	rows := &noteRows{
 		nodes: map[uint]*store.Node{
-			1: {ID: 1, UUID: "n1", Name: "zaku-gpu-3", RuntimeDriver: "kube", RuntimeGPUBlocked: proto.RuntimeUnavailableUnreachable},
+			1: {ID: 1, UUID: "n1", Name: "kube-gpu-node", RuntimeDriver: "kube", RuntimeGPUBlocked: proto.RuntimeUnavailableUnreachable},
 			2: {ID: 2, UUID: "n2", Name: "broken", RuntimeGPUBlocked: proto.RuntimeUnavailableSetupFailed},
 			3: {ID: 3, UUID: "n3", Name: "no-plugin", RuntimeDriver: "docker", RuntimeGPUBlocked: "gpu_plugin_missing"},
 		},
@@ -238,7 +238,7 @@ func TestInstanceNotesSayTheNodeHasNoRuntime(t *testing.T) {
 		{UUID: "plugin-missing", NodeID: 3, State: proto.InstPending, GPUIndexes: "[0]"},
 	}
 	notes := InstanceNotes(rows, insts)
-	unreachable := []messages.Warning{{Code: messages.InstanceNodeRuntimeUnreachable, Params: map[string]any{"node": "zaku-gpu-3"}}}
+	unreachable := []messages.Warning{{Code: messages.InstanceNodeRuntimeUnreachable, Params: map[string]any{"node": "kube-gpu-node"}}}
 	for _, uuid := range []string{"placed-before-the-cordon", "running-in-a-pod", "being-removed"} {
 		if !reflect.DeepEqual(notes[uuid], unreachable) {
 			t.Fatalf("%s notes = %+v, want %+v", uuid, notes[uuid], unreachable)
