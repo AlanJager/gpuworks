@@ -415,13 +415,17 @@ type SysInfo struct {
 	ModelsRoot       string `json:"models_root,omitempty"`
 	RuntimeDriver    string `json:"runtime_driver,omitempty"`
 	RuntimePlugin    string `json:"runtime_plugin,omitempty"`
-	// RuntimeGPUBlocked is the code for why the selected container runtime
-	// cannot give a container this node's accelerators, or is empty when
-	// it can (accelerator.RuntimeGPUBlocked*). The agent decides it,
-	// because only the agent can see whether the vendor's container plugin
-	// is installed; the server cannot tell from RuntimePlugin, which is a
-	// display string. A code rather than a sentence, so the operator reads
-	// it in their own language.
+	// RuntimeGPUBlocked is the code for why this node's container runtime
+	// cannot run instances, or is empty when it can: the selected runtime
+	// cannot give a container the node's accelerators
+	// (accelerator.RuntimeGPUBlocked*), or the runtime the agent was told
+	// to use never came up and RuntimeDriver is empty
+	// (RuntimeUnavailable*, ADR 0097). The agent decides it, because only
+	// the agent can see whether the vendor's container plugin is installed
+	// or its runtime answers; the server cannot tell from RuntimePlugin,
+	// which is a display string, nor from an empty RuntimeDriver, which an
+	// older agent also sends while it starts. A code rather than a
+	// sentence, so the operator reads it in their own language.
 	RuntimeGPUBlocked string `json:"runtime_gpu_blocked,omitempty"`
 	// PeerMemory is whether the host's RDMA NICs can register this node's
 	// cards' memory: PeerMemoryLoaded or PeerMemoryMissing for the vendor's

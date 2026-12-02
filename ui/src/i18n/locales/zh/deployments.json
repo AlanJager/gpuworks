@@ -1146,7 +1146,9 @@
   },
   "instanceNote": {
     "INSTANCE_CARD_SHARED_OUTSIDE": "与平台外进程共用 GPU {{gpu_indexes}}（外部占用 {{foreign_gib}} GiB），推理可能变慢。",
-    "INSTANCE_CARD_SHARED_OUTSIDE_UNKNOWN": "与平台外进程共用 GPU {{gpu_indexes}}（外部显存用量未知），推理可能变慢。"
+    "INSTANCE_CARD_SHARED_OUTSIDE_UNKNOWN": "与平台外进程共用 GPU {{gpu_indexes}}（外部显存用量未知），推理可能变慢。",
+    "INSTANCE_NODE_RUNTIME_UNREACHABLE": "{{node}} 的容器运行时无应答，恢复前无法启动、检查或删除该实例。",
+    "INSTANCE_NODE_RUNTIME_SETUP_FAILED": "{{node}} 的容器运行时没能准备好，无法启动、检查或删除该实例。"
   },
   "imagePreparation": {
     "label": "镜像准备进度",

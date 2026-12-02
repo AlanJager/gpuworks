@@ -1146,7 +1146,9 @@
   },
   "instanceNote": {
     "INSTANCE_CARD_SHARED_OUTSIDE": "Shares GPU {{gpu_indexes}} with processes outside the platform ({{foreign_gib}} GiB), which can slow inference.",
-    "INSTANCE_CARD_SHARED_OUTSIDE_UNKNOWN": "Shares GPU {{gpu_indexes}} with processes outside the platform (memory unknown), which can slow inference."
+    "INSTANCE_CARD_SHARED_OUTSIDE_UNKNOWN": "Shares GPU {{gpu_indexes}} with processes outside the platform (memory unknown), which can slow inference.",
+    "INSTANCE_NODE_RUNTIME_UNREACHABLE": "The container runtime on {{node}} does not answer; until it does, this instance can be neither started, checked nor removed.",
+    "INSTANCE_NODE_RUNTIME_SETUP_FAILED": "The container runtime on {{node}} could not be set up, so this instance can be neither started, checked nor removed."
   },
   "imagePreparation": {
     "label": "Image preparation progress",

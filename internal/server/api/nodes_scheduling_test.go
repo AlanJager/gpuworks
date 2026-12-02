@@ -281,3 +281,70 @@ func TestSetCardScheduling(t *testing.T) {
 		}
 	}
 }
+
+// A node whose runtime never came up (ADR 0097) is refused by evaluate with
+// node_cordoned, shows why on the node, and is offered again once the
+// runtime answers. Through the status report, as its agent sends it.
+func TestEvaluateRefusesANodeWithoutItsRuntime(t *testing.T) {
+	h, st := automaticPlacementFixture(t)
+	modelID := automaticPlacementModel(t, st)
+	ok := true
+	report := func(sys proto.SysInfo) {
+		t.Helper()
+		sys.Hostname, sys.Arch, sys.GPUVendor, sys.Framework, sys.FrameworkVersion = "auto-big", "amd64", "nvidia", "cuda", "12.4"
+		if err := st.UpdateNodeStatus("auto-big", proto.NodeStatus{GPUProbeOK: &ok, Sys: sys,
+			GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bigNode := func() (eligible bool, reasons []string, params map[string]any) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, modelID))))
+		var got struct {
+			EligibleNodes []struct {
+				UUID     string `json:"uuid"`
+				Eligible bool   `json:"eligible"`
+				Reasons  []struct {
+					Code   string         `json:"code"`
+					Params map[string]any `json:"params"`
+				} `json:"reasons"`
+			} `json:"eligible_nodes"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+			t.Fatalf("evaluate = %d %s", rec.Code, rec.Body)
+		}
+		for _, node := range got.EligibleNodes {
+			if node.UUID == "auto-big" {
+				for _, r := range node.Reasons {
+					reasons = append(reasons, r.Code)
+					if params == nil {
+						params = r.Params
+					}
+				}
+				return node.Eligible, reasons, params
+			}
+		}
+		t.Fatal("auto-big missing from eligible_nodes")
+		return false, nil, nil
+	}
+	report(proto.SysInfo{RuntimeDriver: "kube"})
+	if eligible, reasons, _ := bigNode(); !eligible {
+		t.Fatalf("with its runtime: ineligible %v", reasons)
+	}
+	report(proto.SysInfo{RuntimeGPUBlocked: proto.RuntimeUnavailableUnreachable})
+	if eligible, reasons, params := bigNode(); eligible || len(reasons) == 0 || reasons[0] != "node_cordoned" || params["node"] != "auto-big" {
+		t.Fatalf("without its runtime: eligible %v reasons %v params %v, want node_cordoned", eligible, reasons, params)
+	}
+	node, err := st.NodeByUUID("auto-big")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := nodeDTO(node, false, store.NodeHold{}); got.CordonReason != store.CordonRuntimeGPUBlocked || got.RuntimeGPUBlocked != proto.RuntimeUnavailableUnreachable || got.RuntimeDriver != "kube" || got.Uncordon != nodeUncordonConfirm {
+		t.Fatalf("node = cordon %q blocked %q driver %q uncordon %q", got.CordonReason, got.RuntimeGPUBlocked, got.RuntimeDriver, got.Uncordon)
+	}
+	report(proto.SysInfo{RuntimeDriver: "kube"})
+	if eligible, reasons, _ := bigNode(); !eligible {
+		t.Fatalf("after the runtime answered: ineligible %v", reasons)
+	}
+}
