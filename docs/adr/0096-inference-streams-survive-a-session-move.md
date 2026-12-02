@@ -81,7 +81,7 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 - agent 单元测试：收到 `lane.retire` 后重拨、退役通道上的流继续、遥测流关闭并在新通道上重开、退役通道在零流时关闭；控制通道重连时旧数据通道退役而非关闭（现有 `datalane_test.go`「data lane outlived Run」相应改写）。
 - 经真实组件链的测试：真实 `AgentRelay` + `memberForward`（`linux && dqlite`）+ 真实 hub 与真实 agent 连接；一个慢流开着时让 leader 换到另一个成员，流完整结束，新请求走新通道；同一会话 id 重新登记到同一 leader 时 agent 重拨数据通道。
 - 退役上限：连续 5 次退役时最早一条关闭并记 Warn。
-- 规模（CLAUDE.md 的 1000 节点目标与 fleet 守门）：在 fleet 进程内用例（`internal/integrationtest/fleet` 的 `TestFleetLaneRetireCostsNoMoreThanClosing`，`GPUWORKS_TEST_PERF=1`）里以 `GPUWORKS_FLEET_NODES=200` 让 server 一次退役全部数据通道（直接调用 `Hub.DropSessions` 模拟旧 leader 退役全部会话；仓库里没有三成员加 agent 的 fleet 环境，leader 切换本身在组件链测试与 soak 里验证），对比同一批节点不声明 `datalane.retire`（`testenv.WithoutLaneRetire`，让 agent 按本 ADR 之前的版本接入）时一次关闭全部会话的 CPU 秒数、`NodeByTokenHash` 调用次数和全部节点重新接上数据通道所需的时间；改动后不得更差：同一进程里先后两轮之间本身有波动，所以 `NodeByTokenHash` 调用次数最多比基线多 10% 再加 2 次，重新接上的时间与 CPU 秒数各最多比基线多 25% 再加 0.5 秒，超出即失败。基线与改动后在同一台机器、同一次运行里测，不和历史数字比。fleet 与 server 在同一个进程里，CPU 秒数是两者合计，不单是 server 的。
+- 规模：重拨带抖动（决策 3）。开发时在 fleet 进程内对 200 个节点一次退役全部数据通道，与同一批节点一次关闭全部会话对比过一次：全部节点重新接上数据通道的时间持平（2.78 s 对 2.78 s），`NodeByTokenHash` 调用 400 次对 421 次，进程 CPU（含 fleet 自身）8.96 s 对 7.93 s。这个对比不作为常驻用例：它只能在一个进程里模拟，测不出 leader 切换时真实的重拨压力；规模影响由三成员 soak 观察。
 - 遥测：`lane_replaced` 与 `leader_changed` 之后，新通道上的日志与指标批次照常送达（server 按接受顺序读同一类批次流，旧通道上的遥测流必须已被 reset）。
 - `agent/conn` 的错误路径：退役通知到达时重拨失败、退役中的通道被对端关闭、进程退出时退役中的通道关闭（CLAUDE.md 要求 `conn` 覆盖超时、断线、取消与错误传播）。
 - 实现 PR 跑 `make test`、`make test-l2`（由 GitHub CI 跑全量），`linux && dqlite` 的组件链测试另行注明在哪里跑。
