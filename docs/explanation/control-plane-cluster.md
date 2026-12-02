@@ -16,7 +16,8 @@
 - **失去一个成员**：其余两个继续服务。入口应当依据 `GET /api/v1/readyz` 把请求转给返回 200 的成员。
 - **失去多数成员**：剩下的成员拒绝管理写入，返回 503；不会缩小成员集合来继续写。
 - **调度跟随数据库 leader**：只有持有数据库 leader 的成员运行调度和控制循环；leader 变化后由新的 leader 接手。没有单独的调度租约。
-- **业务由数据库 leader 所在的成员提供**：其他成员收到业务请求（管理接口、控制台、`/v1` 推理、agent 接入）后，经成员之间的双向 TLS 通道原样转给它，所以经入口访问时落在哪个成员上结果都一样。`/healthz` 和 `/api/v1/readyz` 由收到请求的成员自己回答；`/healthz` 在成员业务关闭时也回 200，只是不带节点数和连接数（见 [API 参考](../reference/api.md)）。暂时观察不到 leader 的成员对业务请求回 503，没有任何内容被提交，客户端可以重发；入口不重放已经发出的请求，只在连接建立失败时改连别的成员。
+- **业务由数据库 leader 所在的成员提供**：其他成员收到业务请求（管理接口、控制台、`/v1` 推理、agent 接入）后，经成员之间的双向 TLS 通道原样转给它，所以经入口访问时落在哪个成员上结果都一样。`/healthz` 和 `/api/v1/readyz` 由收到请求的成员自己回答；`/healthz` 在成员业务关闭时也回 200，只是不带节点数和连接数（见 [API 参考](../reference/api.md)）。暂时观察不到 leader 的成员对业务请求回 503，没有任何内容被提交，客户端可以重发；入口不重放已经发出的请求，只在连接建立失败时改连别的成员。观察不到 leader 的成员 readyz 不因此改变，因为选举期间每个成员都观察不到 leader。
+- **到 leader 的成员通道不通的成员不就绪**：不是 leader 的成员每 2 秒（随存储档位放大）经成员通道探测一次观察到的 leader，连续 2 次失败（连不上、超时、不被接纳）后，`/api/v1/readyz` 和业务请求都立即回 503，拒绝代码 `leader_unreachable`，不再把业务转过去挂住；它中转的 agent 会话在这一刻被结束一次，agent 经入口重连到能到达 leader 的成员；通道不通期间新的 agent 连接同样回 503。探测成功 1 次即恢复。leader 和能到达它的其他成员不受影响，所以入口只摘掉这一个成员。日志里记一行 `route to the database leader is down`，恢复时记 `route to the database leader carries again`。依据见 [ADR 0106](../adr/0106-follower-readiness-follows-the-forward-path.md)。
 - **向不能提交写入的成员发写请求**：返回 503，没有任何内容被提交，客户端可以重发。
 - **成员尚未开放业务**（刚启动、与多数失联，或材料尚未校验完成）：业务请求和 `/api/v1/readyz` 都返回 503，正文是 `member business service is not ready`。
 - **成员启动时数据库暂时答不上来**：另一个成员正在恢复，或全部停机后错峰启动时，数据库对成员启动时的读取（身份与表结构、扩展模块的表结构、维护阶段、对加入时收到的目录包的数据库引用；读这些包本身的文件不在此列）可能回答忙（`SQLITE_BUSY` 及其恢复中的变体）或中断（`SQLITE_INTERRUPT`）。成员不退出，业务保持关闭（`/api/v1/readyz` 回 503），间隔逐步拉长到 5 秒重新读取，读到后照常开放业务；日志里先记一行 `cluster database cannot answer this member's startup read yet`，仍在等待时每 30 秒再记一行，带读取的步骤（`step`）、已尝试次数、已等待时长和原因，读到之后记一行 `cluster database answered this member's startup read after waiting`。失去多数时同样等待，不缩小成员集合。数据库损坏、表结构或集群身份不符仍让 server 拒绝启动。
@@ -30,7 +31,7 @@
   | `member_revoked` | 数据库拒绝了这个成员的接纳：它已被撤销 |
   | `cluster_identity_conflict` | 数据库属于另一个集群，或它的协议版本与这个程序的不同 |
   | `sessions_not_routable`、`target_not_current` | 成员不能接收会话调用，或它的目标版本不是当前版本 |
-  | `no_known_leader`、`not_the_leader`、`leader_unreachable` | 最近几秒没有观察到 leader；转来的请求到了不是 leader 的成员；转给 leader 失败 |
+  | `no_known_leader`、`not_the_leader`、`leader_unreachable` | 最近几秒没有观察到 leader；转来的请求到了不是 leader 的成员；转给 leader 失败，或到 leader 的成员通道被判定不通（这时也出现在 `/api/v1/readyz`） |
   | `forward_peer_unidentified`、`forward_not_ready`、`forward_peer_undecided`、`forward_peer_not_admitted` | leader 一侧：转发方没有成员证书；成员通道未就绪；对转发方的资格得不到答复；转发方未被接纳（403） |
   | `proof_headroom`、`proof_epoch_changed`、`proof_owner_changed`、`renewal_unavailable`、`request_canceled`、`request_deadline` | 只出现在 `/api/v1/readyz`：资格确认即将到期或在探测途中变化，探测被取消或超时 |
   | `other` | 表中没有的原因 |

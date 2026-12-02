@@ -42,6 +42,7 @@ func TestMemberRoutePathsAreNotPublic(t *testing.T) {
 	for _, m := range []*forwardMember{c.members[1], c.members[3]} {
 		for _, request := range []struct{ method, path string }{
 			{http.MethodPost, memberAskPrefix + "fake"},
+			{http.MethodGet, memberReachPath},
 			{http.MethodGet, memberRoutePrefix + "anything"},
 		} {
 			before := asked.Load()
