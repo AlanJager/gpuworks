@@ -78,7 +78,10 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 	gate.refusals = runtime.refusals
 	gate.requireMaterialEligibility()
 	a := &App{cfg: member.cfg, log: log, bus: member.events, selfLog: member.cfg.SelfLog, ha: runtime,
-		http: &http.Server{Handler: gate}}
+		// The gate never forwards, but what an address serves is still
+		// decided before it: closed or open, a member answers a path its
+		// address does not serve with the same 404.
+		http: &http.Server{Handler: routeByFunction(gate)}}
 	a.joinedClosed, a.legacyClosed = true, true
 	a.joinedRaft, a.businessHTTP = session, gate
 	if source, ok := session.(clusterUpgradeProgressSource); ok {

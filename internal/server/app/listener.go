@@ -94,15 +94,39 @@ func connFunctions(ctx context.Context, c net.Conn) context.Context {
 
 // routeByFunction answers 404 for a path whose function this socket does not
 // serve, as if the route did not exist.
-func (a *App) routeByFunction(next http.Handler) http.Handler {
+func routeByFunction(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fns, ok := r.Context().Value(listenerFunctionsKey{}).([]string)
-		fn := serverconfig.FunctionOf(r.URL.Path)
-		if ok && fn != "" && !slices.Contains(fns, fn) {
+		if fn, served := servedHere(r); !served {
 			notServedHere(w, r, fn)
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+// servedHere classifies r by its path and reports whether the socket that
+// accepted it serves that function. A request without a socket's tag, such as
+// one another member forwarded, was classified where it arrived.
+func servedHere(r *http.Request) (fn string, served bool) {
+	fns, ok := r.Context().Value(listenerFunctionsKey{}).([]string)
+	fn = serverconfig.FunctionOf(r.URL.Path)
+	return fn, !ok || fn == "" || slices.Contains(fns, fn)
+}
+
+// listenerEntry is a server's public handler. What an address serves is
+// decided on the member that accepted the connection, before anything else:
+// a path the address does not serve goes to refuse, which answers it (New
+// passes its business chain, whose routeByFunction answers under the access
+// log), and never reaches member, which may forward the request to the
+// leader or relay an agent's connection. The leader cannot decide it: a
+// forwarded request no longer carries the address it arrived on.
+func listenerEntry(refuse, member http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, served := servedHere(r); !served {
+			refuse.ServeHTTP(w, r)
+			return
+		}
+		member.ServeHTTP(w, r)
 	})
 }
 
