@@ -130,7 +130,7 @@ Key behavior:
 
 - Preflight checks: root or usable `sudo` is required (otherwise, fall back to nohup with a warning). Fail if another process occupies the target port, except when it is the current installation. The filesystem containing the installation directory must have at least 2 GiB free. In systemd mode, every existing directory above the installation, data and log directories must let `--service-user` enter it (the `x` bit, judged by owner/group/other; directories with an ACL are not refused), otherwise the install fails, for example under `/root` (`0700`). `--skip-check` downgrades these three checks to warnings; the checks that refuse recursive permission changes on broad directories such as `/`, `/var` or a home directory, or that would widen a sensitive file's ACL, cannot be skipped.
 - Privilege escalation: install/upgrade/reset-password run as the operator, with each privileged step (creating directories and accounts, writing units, and `systemctl`) executed through a separate `sudo` command. `sudo` prompts for a password once and caches it; without a terminal or cached credentials, `sudo` fails immediately instead of hanging.
-- systemd mode: create the `--service-user` system account (or reuse it if it exists) and add the operator to its group (the current terminal requires `newgrp` or a new login). Subsequent upgrade backups and binary replacement no longer require `sudo`, but `systemctl` and the final `chown`/`chmod` still do; reset-password does not.
+- systemd mode: create the `--service-user` system account (or reuse it if it exists) and add the operator to its group (the current terminal requires `newgrp` or a new login). Subsequent upgrade backups and binary replacement no longer require `sudo`, but `systemctl` and the final `chown`/`chmod` still do. reset-password needs no `sudo` on a SQLite main database; when the main database is replicated (a build with the cluster runtime), it needs `sudo` or the service account, see [Maintenance commands on a replicated database](#副本库上的维护命令).
 - nohup mode (`--no-systemd`, no running systemd, no root/`sudo`, or no `--autostart` on macOS): ignore `--service-user` (with a warning only if it was given explicitly) and run `serve --supervise --config <dir>/server.yaml` in the background as the invoking user. The supervisor restarts the server when it exits, so console upgrades are supported. It does not automatically recover after a machine or container restart. Start it with `<dir>/gpuworks restart` and stop it with `<dir>/gpuworks stop`, or set this command as the container startup command; see [Run in a Container](../how-to/install-server.md#在容器里运行). On macOS, run `<dir>/gpuworks install --autostart` to switch to starting at boot. The installation summary prints these commands.
 - macOS: runs in nohup mode by default, and the default installation directory is `~/gpuworks/server` (the home directory of the user performing the installation, or of `SUDO_USER` under `sudo`). launchd mode (with root/`sudo` and `--autostart`; kept without it when reinstalling over an installation that has a launch daemon) writes `/Library/LaunchDaemons/ai.gpuworks.server.plist` and runs `launchctl bootstrap`. The service runs as the user performing the installation, starts at boot, and is restarted by launchd after exit (supporting console upgrades), and the installation tree belongs to that user. For plist contents, see [Control Plane Installation Layout · launchd Plist](install-layout.md#launchd-plistmacos).
 - Interaction: without `--quiet`, print a banner first (block characters when output is a terminal and the locale is UTF-8, otherwise plain ASCII). In a terminal, then ask for the installation directory (a leading `~` in the answer is expanded as well), listen address, whether to start automatically (yes/no; default no on macOS), and finally the administrator password. Items already supplied on the command line are not requested again. Press Enter to accept the default in parentheses (the existing installation's current value or the static default).
@@ -205,6 +205,14 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 
 Before uninstalling, use `--dry-run --json` to inspect the `checklist`. Each item has a stable `id`, a `status`, a summary, evidence details, and a suggested action. Statuses are `pass`, `warn`, `blocked`, or `unknown`. Completing a preview does not mean that every check passed.
 
+When `server.database` is `unknown`, some items also carry a `code`. Scripts tell the reasons apart by it rather than by parsing the summary:
+
+| `code` | Meaning |
+|---|---|
+| `UNINSTALL_DATABASE_IN_USE` | The main database is replicated and a running server holds it. Run `gpuworks stop --dir <installation>` and uninstall again, or pass `--keep-resources` explicitly; `uninstall` does not stop the server to read the checklist |
+| `UNINSTALL_DATABASE_NEEDS_CLUSTER_RUNTIME` | The main database is replicated and the build being run cannot read it; run the installed `gpuworks`, built with the cluster runtime |
+| `UNINSTALL_DATABASE_NOT_READ` | The replicated database could not be read for another reason, given in `details` |
+
 The checklist distinguishes local services and autostart, listening ports, installation/data/backup/log paths and retained items, and deployment, instance, node, and cloud records in the database. Persisted records do not prove that remote processes stopped, GPUs were released, or cloud billing ended. By default, active workloads or unavailable critical resource evidence block uninstallation before services stop or files are deleted. `--yes` skips interaction, not resource checks. Resources are checked again after confirmation and before stopping the service.
 
 To retain workloads while removing only the control plane, explicitly add `--keep-resources`. It does not stop inference instances, delete cloud resources, or replace node uninstallation. Combining it with `--purge` also removes management records and credentials, so first preserve the information needed to manage those resources independently. Passing resource checks does not replace the existing directory and service ownership protections.
@@ -253,12 +261,14 @@ Key behavior:
 
 ## gpuworks migrate
 
-Run migrations and seed the built-in catalogs in the specified SQLite database (including system image catalog synchronization, as at server startup), then exit.
+Run migrations and seed the built-in catalogs in the main database (including system image catalog synchronization, as at server startup), then exit. The main database is opened with the backend this build serves: SQLite, or the replicated database of a build with the cluster runtime (see [Maintenance commands on a replicated database](#副本库上的维护命令)).
 
 | Flag | Default | Description |
 |---|---|---|
 | `--data DIR` | `./data` | Data directory |
-| `--db PATH` | `<data>/gpuworks.db` | SQLite path |
+| `--db PATH` | `<data>/gpuworks.db` | Main database path; a replicated database is the `<PATH>.dqlite` directory beside it |
+
+- SQLite: a missing database is created. Replicated: a missing database is refused, not created; the server creates it when it first starts.
 
 ## gpuworks reset-password
 
@@ -269,13 +279,13 @@ Reset a user's password by modifying the database directly, without going throug
 | `--password PASSWORD` | None: prompts twice in the terminal without echo | New password; required when stdin is not a terminal |
 | `--user USER` | `admin` | Username |
 | `--data DIR` | See below | Data directory |
-| `--db PATH` | `<data>/gpuworks.db` | SQLite path |
+| `--db PATH` | `<data>/gpuworks.db` | Main database path; a replicated database is the `<PATH>.dqlite` directory beside it |
 
 - Without `--data`, the data directory is, in order: `data_dir` from the `server.yaml` next to the binary, `data_dir` from the default installation (`/opt/gpuworks/server/server.yaml`; `~/gpuworks/server/server.yaml` on macOS), then `./data`. The installation's database is therefore found regardless of the current working directory.
 - The database file must already exist: if it does not, the command reports the path it used and where that path came from, then exits without creating an empty database.
 - When the user is an administrator, the command also restores its local administrator floor (`users.local_admin`, see [Installable extensions](../dev/extensions.md#本地管理员兜底)), so it can sign in and manage plugins even with every plugin down; another user's flag is left as it was.
 - On success, if the `initial-credentials` beside the database records this user, the command tries to delete it, since its password no longer works; a failure only prints a warning and does not affect the reset.
-- Run as the operator; `sudo` is not required. If database permissions are insufficient, the operation fails with the database's own permission error.
+- On a SQLite main database, run as the operator; `sudo` is not required. If database permissions are insufficient, the operation fails with the database's own permission error. For a replicated database see [Maintenance commands on a replicated database](#副本库上的维护命令): stop the server, and run with `sudo` or as the service account.
 - Do not write passwords or keys to shell history or logs.
 
 ## gpuworks plugin
@@ -299,7 +309,19 @@ Verifies, installs, lists, enables, disables and uninstalls signed plugin packag
 | `clock reset --to RFC3339 --reason TEXT` | As root, with the server stopped: records a correction of the plugin clock (extclock), for a site whose wall clock once ran ahead and carried the high-water mark into the future. The high-water mark stored in the database must be ahead of the wall clock (otherwise there is nothing to correct and it is refused); `--to` may not be before the wall clock (set the wall clock right first), after the high-water mark (this command only moves the clock back), or more than 366 days before the high-water mark (`PLUGIN_CLOCK_CORRECTION_TOO_LARGE`). The command only appends one entry to the [maintenance journal](#维护日志) and does not change the database; at its next start the server applies it through the online correction path: it writes the audit line, shows the `PLUGIN_CLOCK_CORRECTED` banner (with `by` naming who ran it), plugins read the corrected high-water mark through `GET /host/v1/meta`, and the steps after it un-fire |
 | `pstate clear ID KIND --reason TEXT` | As root, with the server stopped: records the release of one restriction table a package pushed (`node_holds` or `fleet_capacity`) and the administrator overrides of it, for when the plugin cannot release it itself. Grants, banners and attestations cannot be cleared this way (`BAD_REQUEST`); only the plugin's next push or its uninstall removes them. The command prints how many rows the package holds now, only appends one entry to the [maintenance journal](#维护日志) and does not change the database; at its next start the server deletes the table and its overrides in one commit and reapplies the scheduling holds. A table that is already gone changes nothing, so running it again is harmless |
 
-Every subcommand takes `--data DIR` (by default found the same way as for `reset-password`), `--db PATH` (default `<data>/gpuworks.db`) and `--config server.yaml` (default: the `server.yaml` next to the binary, then the default installation's; its `plugins` section applies, see [Configuration Reference](configuration.md#插件的信任与站点策略)). They work with the server stopped: the database opens the way the other maintenance commands open it, and `<data>/plugins/` has its own lock. `enable`, `disable` and `uninstall` change state that a running server still holds in memory and would quietly undo, so they require the server to be stopped (as `clock reset` and `pstate clear` do): when they cannot take `<data>/server.lock` (see [Control Plane Installation Layout](install-layout.md)) they exit 2 with `the server (pid N) is running; stop it first` (when the lock file names no live server, so the holder may be another maintenance command, the message names the lock file instead: `another gpuworks process holds <data>/server.lock; …`) and change nothing; once taken, they hold it until they finish, so no server starts meanwhile. The data directory must already exist; it is never created. Every other refusal carries a code (see [Error codes](plugin-protocol.md#错误码) and the `PLUGIN_*` codes), which the log shows as `code=`.
+Every subcommand takes `--data DIR` (by default found the same way as for `reset-password`), `--db PATH` (default `<data>/gpuworks.db`) and `--config server.yaml` (default: the `server.yaml` next to the binary, then the default installation's; its `plugins` section applies, see [Configuration Reference](configuration.md#插件的信任与站点策略)). They work with the server stopped: the database opens the way the other maintenance commands open it, and `<data>/plugins/` has its own lock. `enable`, `disable` and `uninstall` change state that a running server still holds in memory and would quietly undo, so they require the server to be stopped (as `clock reset` and `pstate clear` do): when they cannot take `<data>/server.lock` (see [Control Plane Installation Layout](install-layout.md)) they exit 2 with `the server (pid N) is running; stop it first` (when the lock file names no live server, so the holder may be another maintenance command, the message names the lock file instead: `another gpuworks process holds <data>/server.lock; …`) and change nothing; once taken, they hold it until they finish, so no server starts meanwhile. The data directory must already exist; it is never created. Every other refusal carries a code (see [Error codes](plugin-protocol.md#错误码) and the `PLUGIN_*` codes), which the log shows as `code=`. When the main database is replicated, every subcommand requires the server to be stopped, see [Maintenance commands on a replicated database](#副本库上的维护命令).
+
+### Maintenance commands on a replicated database
+
+In a build with the cluster runtime, the main database of a single server is a single-member replicated database, `<data>/gpuworks.db.dqlite`, with no `gpuworks.db` ([ADR 0107](../adr/0107-maintenance-commands-open-the-served-backend.md)). `migrate`, `reset-password`, every `plugin` subcommand (including `compat`, `state`, `list`, `verify` and `host-setup`), the resource checklist of `uninstall`, and the subcommands a build adds all open it as a replicated database:
+
+- **The server must be stopped.** A replicated database belongs to one process at a time. While a server runs, these commands cannot take `<data>/server.lock`; they refuse with `the server (pid N) is running; stop it first` and change nothing. That includes the read-only subcommands that run beside a live server on SQLite. A server that starts while one of these commands runs waits for it to finish (for up to 10 seconds).
+- **Run as root (`sudo`) or as the service account.** When root runs the command, the database process `gpuworks-dqlite` runs as the owner of the replicated database's directory, with a fixed minimal environment; the command itself stays root, and `SUDO_USER` is recorded as the operator as before. A user that is neither root nor the owner is refused. So is a replicated database whose directory belongs to another account than the data directory, or is a symbolic link.
+- **Run the installed binary.** The database process sits beside `gpuworks`; a `gpuworks` unpacked elsewhere reports `gpuworks-dqlite is not installed beside the server executable`.
+- **No database is created.** A missing replicated database is refused. When a `gpuworks.db` is still beside it, convert it with the new release's `install`, as the refusal explains. Cluster members (enrolled, joining, with a second member, or with a transport identity) are maintained by the cluster commands; these commands refuse them.
+- **"Read-only" means no business data is written.** `plugin compat` and the uninstall checklist neither migrate nor check the schema version, but the database process still writes its own Raft records when it starts.
+- **A build without the cluster runtime** refuses a replicated database directory instead of creating a SQLite file beside it, and `plugin compat` refuses too instead of reporting "compatible". Older binaries treat a replicated database as no database, and their `compat` reports "compatible": before downgrading a replicated installation, run `compat` with a release that includes this change.
+- The host setup step of `install` and `upgrade` runs while the service is still running. When it cannot read the replicated database, it keeps the applied host setup as it is and prints a warning; run `sudo gpuworks plugin host-setup` once the server is stopped.
 
 ### Maintenance journal
 
@@ -655,15 +677,16 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 39c06d0ef0df18edd98f148325e25fd2d2401d0b5b17c2c720144ebea941cf5a ## Command Overview -->
 <!-- translation-source-sha256: 6efa0dc39ed623596311374b02d588ba30012b6035e4c6a84eaf19beed2bf6e5 ## gpuworks serve -->
 <!-- translation-source-sha256: 9354558496572bea467e9a0059214f586dfbea9ed5f2044628f2c64796e28c63 ### Process Behavior of `--supervise` -->
-<!-- translation-source-sha256: cb414f74ad1e64b356b7ec05057876c418cbe8db889307de5f6453704978900d ## gpuworks install -->
+<!-- translation-source-sha256: 0408742e65f542714e8fd5709b075bd9e5b7028718394276a57b1a7c4cad7ca5 ## gpuworks install -->
 <!-- translation-source-sha256: 02b2bd42680d6eec4e92a487c1317a3be4874b7286500241f919d96ce0e05e8c ## gpuworks upgrade -->
 <!-- translation-source-sha256: 018e02ade9c08795d554576964bc23aa4a51feb638e769236c5e241959890400 ## gpuworks restart -->
-<!-- translation-source-sha256: 5e595fcf4372da9d541a3f97edd04d56d42012ce61277fad83bdcc283bcc7a30 ## gpuworks uninstall -->
+<!-- translation-source-sha256: edc3eaef6787abf334da77e5c9a5edbb1bab0bc1ef000decec31f953d943ca1a ## gpuworks uninstall -->
 <!-- translation-source-sha256: 79661a67f302a7a9b9e9329d2a0612cda8bd0b8f999fe7181b7c232ade5603a6 ## gpuworks stop -->
 <!-- translation-source-sha256: cbb992b64ad03aede3a5133878992ab0c28eecb41f8427845209e69388bfc07e ## gpuworks expose -->
-<!-- translation-source-sha256: 7994938388193822ab3851778c2c208eef22c2529020f31d3d5ae6bb3a550b59 ## gpuworks migrate -->
-<!-- translation-source-sha256: 01a05a53a113b047e5fc58e261e66d64ec1fb44fd74f7f3683fdf00f31c18693 ## gpuworks reset-password -->
-<!-- translation-source-sha256: 3971e0f58259c786cafecb857f1d3b3756b975ea7be8103bc4b90ef33446cb53 ## gpuworks plugin -->
+<!-- translation-source-sha256: 970096ac5eba1d8ae1061527a6abe0c2b1deec185cd2b49a92f92b52152ecd38 ## gpuworks migrate -->
+<!-- translation-source-sha256: c643479e1e3e395cafd4a2c8a0a10aca48aa13cc4a48dcc91882302a99da085e ## gpuworks reset-password -->
+<!-- translation-source-sha256: 8ab3f76bb3608709747109c3fb952e6731feca704604241b677e3f0880f4862a ## gpuworks plugin -->
+<!-- translation-source-sha256: 70f61044c46a7fa6911ac75ff96301522d6d477ce082b338f212d55723131d40 ### Maintenance commands on a replicated database -->
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
 <!-- translation-source-sha256: ff08fffb84d7ac34e6702296b4f31aa2791a12bad5ff36a3c0695e640c73c677 ## gpuworks support-bundle -->
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->

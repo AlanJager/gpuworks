@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/uninstallcheck"
@@ -101,7 +102,7 @@ func runUninstallCLI(ctx context.Context, args []string, streams *selfinstall.IO
 	}
 	layout := selfinstall.NewLayout(dir, "", "")
 	req.Resources = func(ctx context.Context, actual selfinstall.Layout) []uninstallcheck.Item {
-		return store.ReadUninstallInventory(ctx, filepath.Join(actual.DataDir, "gpuworks.db"))
+		return uninstallInventory(ctx, filepath.Join(actual.DataDir, "gpuworks.db"), servingBackend())
 	}
 	report, err := run(ctx, layout, req, streams)
 	if err == nil && !jsonOutput {
@@ -112,4 +113,23 @@ func runUninstallCLI(ctx context.Context, args []string, streams *selfinstall.IO
 		}
 	}
 	return finish(report, err)
+}
+
+// uninstallInventory is the resource checklist of the database at path, read
+// on the backend this build serves (docs/adr/0107 decision 6). A replicated
+// database is read under the data directory's server.lock: while a server
+// runs it is unknown with messages.ErrorUninstallDatabaseInUse, never read beside
+// it, and uninstall does not stop the server to read it.
+func uninstallInventory(ctx context.Context, path string, backend store.RuntimeBackend) []uninstallcheck.Item {
+	opts := store.OpenOptions{Backend: backend}
+	release, err := lockReplicatedDatabase(path, backend, false)
+	if err != nil {
+		var running *serverRunningError
+		if errors.As(err, &running) {
+			return store.UninstallDatabaseUnknown(messages.ErrorUninstallDatabaseInUse, "A running server holds the replicated database, so its resources could not be listed", "Stop the server with `gpuworks stop --dir <installation>` and run uninstall again, or explicitly retain resources with --keep-resources.", err.Error())
+		}
+		return store.UninstallDatabaseUnknown(messages.ErrorUninstallDatabaseNotRead, "Persisted resource inventory could not be read from the replicated database", "Check the details, or inspect nodes and cloud accounts and explicitly retain resources with --keep-resources.", err.Error())
+	}
+	opts.Release = release
+	return store.ReadUninstallInventoryWith(ctx, path, opts)
 }

@@ -46,7 +46,18 @@ type DatabaseConfig struct {
 	// process was told, so nothing outside the node follows it: commands
 	// tell the process and leave this empty.
 	StorageTier storagetier.Tier
+	// RunAs starts the database process as that account instead of this
+	// process's. Only a maintenance command run by root sets it, to the
+	// owner of an existing single-member directory (docs/adr/0107): files
+	// the process writes then stay readable by the service that owns them.
+	// nil, for serve and the cluster commands, keeps this process's account
+	// and environment.
+	RunAs *HelperAccount
 }
+
+// HelperAccount is the account a database process runs as. It is only ever
+// the owner of the directory it serves; supplementary groups are dropped.
+type HelperAccount struct{ UID, GID uint32 }
 
 type Member struct {
 	ID      uint64

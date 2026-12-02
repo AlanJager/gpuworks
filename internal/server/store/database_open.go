@@ -35,12 +35,20 @@ type OpenOptions struct {
 	// OpenExpandedRuntimeWith) run on; the zero value is SQLite. Open and
 	// OpenWith are SQLite whatever it says.
 	Backend RuntimeBackend
+	// Release runs once a Store that OpenMaintenance (or a maintenance read)
+	// returned has closed, or when the open fails: the command line hangs the
+	// data directory's server.lock on it, so the lock outlives the database.
+	// The other opens ignore it.
+	Release func()
 }
 
 // OpenWith is Open with extension schemas.
 func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) {
 	defer func() { err = sqliteutil.WrapOpenError(dsn, err) }()
 	if err := validateMigrationSets(o.Extensions); err != nil {
+		return nil, err
+	}
+	if err := refuseBesideReplica(dsn); err != nil {
 		return nil, err
 	}
 	policies := o.Policies
