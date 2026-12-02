@@ -79,7 +79,7 @@ func exposeOrigin(lns []*trackingListener) string {
 type listenerFunctionsKey struct{}
 
 // connFunctions tags each connection with the functions of the socket that
-// accepted it; routeByFunction reads the tag.
+// accepted it; servedHere reads the tag.
 func connFunctions(ctx context.Context, c net.Conn) context.Context {
 	if secure, ok := c.(*tls.Conn); ok {
 		c = secure.NetConn()
