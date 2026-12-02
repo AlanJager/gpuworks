@@ -133,8 +133,17 @@ func TestMemberThatDoesNotLeadRetiresTheDataLanesOfAgentsThatDeclareIt(t *testin
 	// Another member leads: each observation drops what this hub holds.
 	forward := newMemberForward(nil, nil, func(context.Context) (uint64, error) { return 2, nil }, h.SessionCount, h.DropSessions)
 	forward.observeLeaderOnce(context.Background())
-	if h.Online(declared.uuid) || h.Online(legacy.uuid) || h.Online(older.uuid) {
-		t.Fatal("the member that does not lead kept an agent session")
+	// A dropped session leaves the hub's table when its own loop ends, a
+	// moment after DropSessions returns; each agent waits at least 100 ms
+	// before dialling again, so every node is seen offline in between.
+	for _, uuid := range []string{declared.uuid, legacy.uuid, older.uuid} {
+		deadline := time.Now().Add(2 * time.Second)
+		for h.Online(uuid) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the member that does not lead kept the session of %s", uuid)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 	}
 	for range 3 {
 		// The agents dial this member again (nothing sends them elsewhere
