@@ -369,7 +369,7 @@ func renderCurl(example Example, model string, at exampleAddress, uploads map[st
 		}
 	}
 	if audioOutput != "" {
-		lines = append(lines, "  --fail", "  --output \"$work/response.wav\"")
+		lines = append(lines, "  -sS --write-out '%{http_code}'", "  --output \"$work/response.wav\"")
 		return renderSpeechCurl(strings.Join(lines, " \\\n"), request.Body, audioFiles, audioOutput)
 	}
 	result := strings.Join(lines, " \\\n")
@@ -399,13 +399,16 @@ func renderSpeechCurl(command string, body json.RawMessage, audioFiles map[strin
 	}
 	if len(audioFiles) > 0 {
 		program := "import base64, json, sys\npayload = json.loads(sys.argv[1])\naudio_files = json.loads(sys.argv[2])\n" + exampleAudioEncoding + "\nprint(json.dumps(payload))"
-		lines = append(lines, "# Place the reference WAV file in the current directory.",
+		lines = append(lines,
 			"python3 -c "+shellLiteral(program)+" "+shellLiteral(string(body))+" "+
 				shellLiteral(string(mustJSON(audioFiles)))+` > "$work/request.json" || exit`)
 	}
 	// Stage the response so HTTP errors never leave an output file. Noclobber
 	// also protects files created after the existence check.
-	return strings.Join(append(lines, command+" || exit", "set -C",
+	return strings.Join(append(lines, "http_code=$("+command+") || exit",
+		`if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then`,
+		`  printf 'HTTP %s\n' "$http_code" >&2`,
+		`  cat "$work/response.wav" >&2`, "  exit 22", "fi", "set -C",
 		`cat "$work/response.wav" > "$output" || exit`, `printf 'Saved %s\n' "$output"`, ")"), "\n")
 }
 
@@ -423,6 +426,9 @@ func renderPython(example Example, model string, definition Definition, at examp
 	if bytes.Contains(request.Body, []byte(exampleWAVDataURL)) {
 		lines = append(lines, strings.TrimSuffix(placeholderWAVComment, "\n"))
 	}
+	if len(audioFiles) > 0 {
+		lines = append(lines, "import base64")
+	}
 	lines = append(lines, "import os", "import requests", "", "base_url = "+at.pythonHTTP, "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}")
 	if audioOutput != "" {
 		lines = append(lines, "output = "+strconv.Quote(audioOutput), "if os.path.lexists(output):",
@@ -435,13 +441,18 @@ func renderPython(example Example, model string, definition Definition, at examp
 		}
 		lines = append(lines, "payload = "+pretty.String())
 		if len(audioFiles) > 0 {
-			lines = append(lines, "import base64", "audio_files = "+string(mustJSON(audioFiles)), exampleAudioEncoding)
+			lines = append(lines, "audio_files = "+string(mustJSON(audioFiles)), exampleAudioEncoding)
 		}
 		lines = append(lines, fmt.Sprintf("response = requests.%s(base_url + %s, headers=headers, json=payload)", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
 	} else {
 		lines = append(lines, fmt.Sprintf("data = {\"model\": %s}", strconv.Quote(model)), "with open(\"audio.wav\", \"rb\") as audio:", fmt.Sprintf("    response = requests.%s(base_url + %s, headers=headers, data=data, files={\"file\": audio})", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
 	}
-	lines = append(lines, "response.raise_for_status()")
+	if audioOutput != "" {
+		lines = append(lines, "if not 200 <= response.status_code < 300:",
+			`    raise SystemExit(f"HTTP {response.status_code}: {response.text}")`)
+	} else {
+		lines = append(lines, "response.raise_for_status()")
+	}
 	if len(example.FollowUps) == 0 {
 		switch definition.Response {
 		case ResponseSSE:

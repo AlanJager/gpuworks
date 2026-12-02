@@ -21,6 +21,7 @@ import (
 // Two valid WAVs containing a single 8-bit PCM sample.
 const wavHeader = "RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x01\x00\x00\x00"
 const referenceWAV = wavHeader + "\x7f\x00"
+const engineError = `{"error":{"message":"voice bad not found"}}`
 const responseWAV = wavHeader + "\x80\x00"
 
 func TestPPUSpeechSnippetsSaveWAV(t *testing.T) {
@@ -39,13 +40,15 @@ func TestPPUSpeechSnippetsSaveWAV(t *testing.T) {
 
 func TestPPUSpeechSnippetFailures(t *testing.T) {
 	op := ppuSpeechOperation(t, "bosonai/higgs-audio-v3-tts-4b")
+	badVoice := ppuSpeechOperation(t, "mistralai/voxtral-4b-tts-2603")
+	badVoice.ExampleInput = map[string]string{"voice": "bad"}
 	t.Run("curl", func(t *testing.T) {
 		requireSpeechTools(t, "curl", "python3")
 		t.Run("missing reference", func(t *testing.T) {
 			checkSpeechSnippet(t, op, "curl", "", false, http.StatusUnprocessableEntity, nil)
 		})
 		t.Run("HTTP error", func(t *testing.T) {
-			checkSpeechSnippet(t, op, "curl", "@reference.wav", false, http.StatusUnprocessableEntity, nil)
+			checkSpeechSnippet(t, badVoice, "curl", "", false, http.StatusBadRequest, map[string]string{"voice": "bad"})
 		})
 		t.Run("existing output", func(t *testing.T) {
 			checkSpeechSnippet(t, op, "curl", "@reference.wav", true, http.StatusOK, nil)
@@ -56,6 +59,9 @@ func TestPPUSpeechSnippetFailures(t *testing.T) {
 		if err := exec.Command("python3", "-c", "import requests").Run(); err != nil {
 			t.Skip("Python requests is unavailable")
 		}
+		t.Run("HTTP error", func(t *testing.T) {
+			checkSpeechSnippet(t, badVoice, "python", "", false, http.StatusBadRequest, map[string]string{"voice": "bad"})
+		})
 		for _, ref := range []string{"@result.wav", "@speech.wav"} {
 			t.Run(ref, func(t *testing.T) {
 				custom := op
@@ -130,8 +136,9 @@ func checkSpeechSnippet(t *testing.T, op inferenceapi.Operation, language, ref s
 		}
 		w.Header().Set("Content-Type", "audio/wav")
 		if status != http.StatusOK {
-			w.Header().Set("Content-Type", "text/plain")
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
+			_, _ = w.Write([]byte(engineError))
 			return
 		}
 		_, _ = w.Write([]byte(responseWAV))
@@ -160,17 +167,27 @@ func checkSpeechSnippet(t *testing.T, op inferenceapi.Operation, language, ref s
 	var cmd *exec.Cmd
 	if language == "curl" {
 		write("example.sh", example.Curl+"\n")
-		// Run curl with a real terminal for stdout and return the child status.
-		cmd = exec.CommandContext(ctx, "python3", "-c", `
+		if status == http.StatusBadRequest {
+			cmd = exec.CommandContext(ctx, "/bin/sh", "example.sh")
+		} else {
+			// Run curl with a real terminal for stdout and return the child status.
+			cmd = exec.CommandContext(ctx, "python3", "-c", `
 import os, pty
 raise SystemExit(os.waitstatus_to_exitcode(pty.spawn(["/bin/sh", "example.sh"])))
 `)
+		}
 	} else {
 		cmd = exec.CommandContext(ctx, "python3", "-c", example.Python)
 	}
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GPUWORKS_URL="+server.URL, "GPUWORKS_API_KEY=test-key", "NO_PROXY=127.0.0.1")
-	message, err := cmd.CombinedOutput()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.Output()
+	message := string(stdout) + stderr.String()
+	if status == http.StatusBadRequest && (!strings.Contains(stderr.String(), engineError) || !strings.Contains(stderr.String(), "400")) {
+		t.Errorf("missing HTTP status or engine error on stderr: %s", stderr.String())
+	}
 
 	wantRequests := int32(1)
 	if existingOutput || (ref == "" && op.ExampleInput["ref_audio"] != "") {
@@ -195,10 +212,13 @@ raise SystemExit(os.waitstatus_to_exitcode(pty.spawn(["/bin/sh", "example.sh"]))
 	}
 	switch {
 	case wantSuccess:
+		if strings.TrimSpace(message) != "Saved "+output {
+			t.Errorf("unexpected success output: %q", message)
+		}
 		assertWAV(output, responseWAV)
 	case existingOutput:
 		assertWAV(output, referenceWAV)
-		if !strings.Contains(string(message), "already exists") {
+		if !strings.Contains(message, "already exists") {
 			t.Errorf("missing output conflict message: %s", message)
 		}
 	default:
