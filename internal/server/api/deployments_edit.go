@@ -349,6 +349,17 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		// only while the deployment runs that image (ImageSourcesFor).
 		next.Image = image
 	}
+	// A changed image or node is judged on the nodes it names as a create
+	// judges it: the platform's CUDA image below a node's driver floor, or
+	// an image the node's platform cannot run, is refused (ADR 0019).
+	if next.Image != dep.Image || next.NodeID != dep.NodeID || !sameRequirementSets(reqs, nextReqs) {
+		if err := a.deployments().AdmitEditedImage(engine.Name(), next.Image, req); err != nil {
+			if deployment.KindOf(err) == deployment.KindInvalid {
+				return bad(err)
+			}
+			return internal(err)
+		}
+	}
 	if sleepErr := planning.SleepDeclarable(req.Sleepable, engine.Name(), req.TargetVendor); sleepErr != nil {
 		return bad(sleepErr)
 	}

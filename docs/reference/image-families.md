@@ -224,7 +224,8 @@ tag，不做 semver 过滤，`vllm/vllm-openai:qwen38` 这类 tag 同样可选�
 ## 自动选镜像、拉取地址与命令模式
 
 系列未设置专用默认字段；自动部署在匹配厂商、framework、引擎和架构后，从启用、未弃用、非滚动 tag 的版本里
-选最新的。驱动与 framework 的兼容矩阵只用于排序和 Warning，不能替代真实硬件事实，也不会阻止用户显式选择镜像。
+选最新的。驱动与 framework 的兼容矩阵只用于排序和 Warning（`IMAGE_DRIVER_COMPATIBILITY`，参数给出节点驱动 `driver` 与镜像要求 `driver_requirement`），不能替代真实硬件事实，也不会阻止用户显式选择镜像。
+唯一的例外是平台自家的 CUDA 镜像（目录来源为 `official`、framework 为 `cuda`）：节点上报的 NVIDIA 驱动能解析且低于该 CUDA 主版本的最低驱动（12 → 525，13 → 580）时，评估、创建和改了镜像或节点的编辑都拒绝（`IMAGE_DRIVER_TOO_OLD`），自动放置不选这样的节点（原因码 `image_driver_too_old`）。用户自己登记的 CUDA 镜像仍只告警；自动放置优先选满足下限的节点，一个都没有时才放到低于下限的节点上，并在部署时间线记 `DEPLOYMENT_DRIVER_BELOW_FLOOR`。驱动未知、非 NVIDIA 节点不按 CUDA 下限判断。见 [ADR 0019](../adr/0019-image-catalog-runtime-compatibility.md)。
 芯片家族同样只参与排序：家族由 tag 的昇腾型号段推出（`910b` 对应 910B 系列，`a3` 对应 910C，`310p` 对应 310P），节点一侧取所选（或第一张）卡探测到的家族。
 为节点家族构建的镜像排在前面，没有型号段的通用镜像其次，为另一家族构建的镜像（例如 910B4 节点上的 `a3` 档）排在最后、低于驱动兼容 Warning 的镜像；
 它仍在可选镜像里，手动指定也照常使用。任一边家族未知时（含目前的 `950` 卡，其家族要等探测到它的芯片标识才有）不参与排序。

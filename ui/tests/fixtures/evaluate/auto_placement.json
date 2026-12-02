@@ -215,7 +215,7 @@
   "image": "gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1",
   "warnings": [
     {
-      "code": "IMAGE_DRIVER_COMPATIBILITY",
+      "code": "IMAGE_DRIVER_UNVERIFIED",
       "params": {
         "framework": "cuda",
         "framework_version": "13.0",

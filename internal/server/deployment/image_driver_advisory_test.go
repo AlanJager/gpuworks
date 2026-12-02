@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -12,96 +13,53 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// GWKS-608: a template pinned to a CUDA 13 runner evaluated on a 550-driver
-// node said nothing, so the deployment pulled 9 GB before vLLM refused the
-// driver. The node's driver fact reaches the template image's resolution.
-func TestTemplateImageOnAnOldDriverCarriesTheDriverAdvisory(t *testing.T) {
-	st, err := store.Open("file:deployment_image_driver_advisory_test?mode=memory&cache=shared", bus.New())
+const cuda13Runner = "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"
+
+// driverNode is an NVIDIA node status reporting driver and its CUDA version.
+func driverNode(uuid, driver, cuda string) proto.NodeStatus {
+	return proto.NodeStatus{Sys: proto.SysInfo{Hostname: uuid, Arch: "amd64", GPUVendor: "nvidia", GPUDriver: driver, NvidiaDriver: driver, Framework: "cuda", FrameworkVersion: cuda, RuntimeDriver: "docker"},
+		GPUs: []proto.GPUInfo{{Index: 0, UUID: "GPU-" + uuid, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, DriverVersion: driver, Healthy: true}}}
+}
+
+// driverRig is a store with the CUDA 13 runner registered under source, a
+// template pinned to it, and one node per status; the request names no node.
+func driverRig(t *testing.T, name, source string, nodes ...proto.NodeStatus) (*Service, *store.Store, dto.DeployRequest) {
+	t.Helper()
+	st, err := store.Open("file:driver_floor_"+name+"?mode=memory&cache=shared", bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	const ref = "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"
 	if _, err := st.UpsertImage(&store.Image{
 		Engine: "vllm", EngineVersion: "0.30.0", Framework: "cuda", FrameworkVersion: "13.0", Arch: "multi",
-		ImageRef: ref, Source: "official", Enabled: true,
+		ImageRef: cuda13Runner, Source: source, Enabled: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s := New(Deps{Store: st})
-	selection := templateSelection{Spec: &store.InferenceSpecRow{Image: ref}}
-	node := func(driver, cuda string) *store.Node {
-		return &store.Node{UUID: "nvidia-" + driver, Arch: "amd64", Framework: "cuda", FrameworkVersion: cuda, GPUDriver: driver,
-			GPUs: []store.GPU{{Name: "NVIDIA GeForce RTX 3090", Vendor: "nvidia", Index: 0}}}
+	for _, status := range nodes {
+		if _, err := st.RegisterNode(status.Sys.Hostname, store.HashToken(status.Sys.Hostname), status.Sys.Hostname); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.UpdateNodeStatus(status.Sys.Hostname, status); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	old := s.rankImage("vllm", selection, ref, node("550.144.03", "12.4"))
-	if old.Image != ref || old.Blocking || !hasWarningCode(old.Warnings, messages.WarningImageDriverCompatibility) {
-		t.Fatalf("550 driver: %+v, want the template image with a driver advisory", old)
+	catalog := deploymentFlatFixture()
+	catalog.Specs[0].Engine, catalog.Specs[0].Image, catalog.Specs[0].Args, catalog.Specs[0].PreStartArgv = "vllm", cuda13Runner, `["--max-model-len","4096"]`, ""
+	if err := st.ReconcileInferenceCatalog([]store.InferenceModel{catalog}); err != nil {
+		t.Fatal(err)
 	}
-	if current := s.rankImage("vllm", selection, ref, node("580.126.09", "13.0")); hasWarningCode(current.Warnings, messages.WarningImageDriverCompatibility) {
-		t.Fatalf("580 driver: %+v, want no driver advisory", current)
+	template, err := st.InferenceModelByModelID(catalog.ModelID)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// The advisory reaches the evaluate response the form renders, and the
-// preview stays deployable: ADR 0019 keeps the driver check a warning.
-func TestEvaluateShowsTheDriverAdvisoryForATemplateImage(t *testing.T) {
-	const ref = "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"
-	for _, tc := range []struct {
-		driver, cuda string
-		want         bool
-	}{{"550.144.03", "12.4", true}, {"580.126.09", "13.0", false}} {
-		t.Run(tc.driver, func(t *testing.T) {
-			st, err := store.Open("file:evaluate_driver_advisory_"+tc.driver+"?mode=memory&cache=shared", bus.New())
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = st.Close() })
-			if _, err := st.UpsertImage(&store.Image{
-				Engine: "vllm", EngineVersion: "0.30.0", Framework: "cuda", FrameworkVersion: "13.0", Arch: "multi",
-				ImageRef: ref, Source: "official", Enabled: true,
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := st.RegisterNode("rtx-node", store.HashToken("rtx-node"), "rtx-node"); err != nil {
-				t.Fatal(err)
-			}
-			status := proto.NodeStatus{Sys: proto.SysInfo{Hostname: "rtx-node", Arch: "amd64", GPUVendor: "nvidia", GPUDriver: tc.driver, NvidiaDriver: tc.driver, Framework: "cuda", FrameworkVersion: tc.cuda, RuntimeDriver: "docker"},
-				GPUs: []proto.GPUInfo{{Index: 0, UUID: "GPU-h100-0", Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, DriverVersion: tc.driver, Healthy: true}}}
-			if err := st.UpdateNodeStatus("rtx-node", status); err != nil {
-				t.Fatal(err)
-			}
-			catalog := deploymentFlatFixture()
-			catalog.Specs[0].Engine, catalog.Specs[0].Image, catalog.Specs[0].Args, catalog.Specs[0].PreStartArgv = "vllm", ref, `["--max-model-len","4096"]`, ""
-			if err := st.ReconcileInferenceCatalog([]store.InferenceModel{catalog}); err != nil {
-				t.Fatal(err)
-			}
-			template, err := st.InferenceModelByModelID(catalog.ModelID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			model, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Acme/Deploy-FP8", Name: "deploy", WeightBytes: 4 << 30})
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := New(Deps{Store: st, Online: func(string) bool { return true }})
-			resp, err := s.Evaluate(context.Background(), dto.EvaluateRequest{DeployRequest: dto.DeployRequest{Name: "driver", ModelID: model.ID, TemplateID: template.ID,
-				TemplateSpecSource: "upstream", TemplateSpecName: "fp8-balanced", NodeUUID: "rtx-node", Placement: &placement.Document{}, QuickParams: map[string]any{}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !resp.OK || len(resp.Errors) != 0 {
-				t.Fatalf("evaluate ok=%t errors=%+v, want a deployable preview", resp.OK, resp.Errors)
-			}
-			if resp.Image != ref {
-				t.Fatalf("evaluate image = %q, want the template image %q", resp.Image, ref)
-			}
-			if got := hasWarningCode(resp.Warnings, messages.WarningImageDriverCompatibility); got != tc.want {
-				t.Fatalf("driver advisory = %v, want %v (ok=%t warnings=%+v errors=%+v)", got, tc.want, resp.OK, resp.Warnings, resp.Errors)
-			}
-		})
+	model, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Acme/Deploy-FP8", Name: "deploy", WeightBytes: 4 << 30})
+	if err != nil {
+		t.Fatal(err)
 	}
+	s := New(Deps{Store: st, Online: func(string) bool { return true }})
+	return s, st, dto.DeployRequest{Name: "driver", ModelID: model.ID, TemplateID: template.ID,
+		TemplateSpecSource: "upstream", TemplateSpecName: "fp8-balanced", Placement: &placement.Document{}, QuickParams: map[string]any{}}
 }
 
 func hasWarningCode(warnings []messages.Warning, code string) bool {
@@ -111,4 +69,148 @@ func hasWarningCode(warnings []messages.Warning, code string) bool {
 		}
 	}
 	return false
+}
+
+// GWKS-608: a template pinned to the platform's CUDA 13 runner on a 550 node
+// is refused at evaluate and at create, before the model is registered or
+// anything pulled; on a 580 node it is accepted.
+func TestTemplateImageBelowTheDriverFloorIsRefused(t *testing.T) {
+	ctx := context.Background()
+	s, _, req := driverRig(t, "refused", "official", driverNode("old-node", "550.144.03", "12.4"), driverNode("new-node", "580.126.09", "13.0"))
+
+	req.NodeUUID = "old-node"
+	resp, err := s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.OK || !hasWarningCode(resp.Warnings, messages.WarningImageDriverTooOld) {
+		t.Fatalf("550 evaluate ok=%t warnings=%+v, want a refusal with IMAGE_DRIVER_TOO_OLD", resp.OK, resp.Warnings)
+	}
+	_, createErr := s.Create(ctx, req)
+	var refusal *messages.ProductError
+	if !errors.As(createErr, &refusal) || refusal.Code() != messages.ErrorImageDriverTooOld || KindOf(createErr) != KindInvalid {
+		t.Fatalf("550 create = %v, want an invalid IMAGE_DRIVER_TOO_OLD", createErr)
+	}
+	want := map[string]any{"image": cuda13Runner, "framework": "cuda", "framework_version": "13.0", "minimum_driver": 580, "driver": "550.144.03", "node": "old-node"}
+	for key, value := range want {
+		if refusal.Params()[key] != value {
+			t.Errorf("create param %s = %#v, want %#v", key, refusal.Params()[key], value)
+		}
+	}
+
+	req.NodeUUID = "new-node"
+	resp, err = s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	if err != nil || !resp.OK || hasWarningCode(resp.Warnings, messages.WarningImageDriverTooOld) || hasWarningCode(resp.Warnings, messages.WarningImageDriverCompatibility) {
+		t.Fatalf("580 evaluate ok=%t warnings=%+v errors=%+v err=%v, want a clean preview", resp.OK, resp.Warnings, resp.Errors, err)
+	}
+	if _, err := s.Create(ctx, req); err != nil {
+		t.Fatalf("580 create = %v", err)
+	}
+}
+
+// An image a user registered stays advisory: the preview says what the node
+// has and what the image asks for, and the create goes ahead.
+func TestUserImageBelowTheDriverFloorStaysAdvisory(t *testing.T) {
+	ctx := context.Background()
+	s, _, req := driverRig(t, "advisory", "custom", driverNode("old-node", "550.144.03", "12.4"))
+	req.NodeUUID = "old-node"
+	resp, err := s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resp.OK || !hasWarningCode(resp.Warnings, messages.WarningImageDriverCompatibility) || hasWarningCode(resp.Warnings, messages.WarningImageDriverTooOld) {
+		t.Fatalf("evaluate ok=%t warnings=%+v errors=%+v, want a deployable preview with the advisory", resp.OK, resp.Warnings, resp.Errors)
+	}
+	if _, err := s.Create(ctx, req); err != nil {
+		t.Fatalf("create = %v, want it created", err)
+	}
+}
+
+// Automatic multi-node and PD placement runs before the template fills the
+// request's image; the driver floor it places by is the named spec's image.
+func TestAutomaticPlacementJudgesTheTemplateImage(t *testing.T) {
+	s, _, req := driverRig(t, "placement_image", "official")
+	if got := s.placementImage(&req); got != cuda13Runner {
+		t.Fatalf("template draft: %q, want the spec image %q", got, cuda13Runner)
+	}
+	req.Image = "registry.example/own:v1"
+	if got := s.placementImage(&req); got != "registry.example/own:v1" {
+		t.Fatalf("explicit image: %q", got)
+	}
+	req.Image, req.TemplateSpecName = "", ""
+	if got := s.placementImage(&req); got != "" {
+		t.Fatalf("unnamed spec: %q, want none (it depends on the hardware)", got)
+	}
+}
+
+func eligibleReason(resp dto.EvaluateResponse, uuid string) (bool, string) {
+	for _, entry := range resp.EligibleNodes {
+		if entry.UUID == uuid {
+			code := ""
+			if len(entry.Reasons) > 0 {
+				code = entry.Reasons[0].Code
+			}
+			return entry.Eligible, code
+		}
+	}
+	return false, "missing"
+}
+
+// Evaluate's automatic placement and its node list leave a node below the
+// platform image's floor out with its reason, and pick one that meets it.
+func TestEvaluateAutomaticPlacementSkipsNodesBelowTheDriverFloor(t *testing.T) {
+	ctx := context.Background()
+	s, _, req := driverRig(t, "auto_hard", "official", driverNode("old-node", "550.144.03", "12.4"), driverNode("new-node", "580.126.09", "13.0"))
+	req.PlacementMode = "auto"
+	resp, err := s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.SelectedNode == nil || resp.SelectedNode.UUID != "new-node" {
+		t.Fatalf("selected = %+v, want new-node (warnings %+v errors %+v)", resp.SelectedNode, resp.Warnings, resp.Errors)
+	}
+	if eligible, code := eligibleReason(resp, "old-node"); eligible || code != "image_driver_too_old" {
+		t.Fatalf("old-node eligible=%v reason=%q, want image_driver_too_old", eligible, code)
+	}
+
+	s, _, req = driverRig(t, "auto_hard_only", "official", driverNode("old-node", "550.144.03", "12.4"))
+	req.PlacementMode = "auto"
+	if resp, err = s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req}); err != nil {
+		t.Fatal(err)
+	}
+	if resp.SelectedNode != nil || len(resp.Candidates) != 1 || resp.Candidates[0].Reason.Code != "image_driver_too_old" {
+		t.Fatalf("only a 550 node: selected %+v candidates %+v, want no placement and the driver reason", resp.SelectedNode, resp.Candidates)
+	}
+	// A create that leaves the node to the server answers the same way.
+	_, createErr := s.Create(ctx, req)
+	var refusal *messages.ProductError
+	if !errors.As(createErr, &refusal) || refusal.Code() != messages.ErrorAutomaticPlacementUnavailable {
+		t.Fatalf("create = %v, want AUTOMATIC_PLACEMENT_UNAVAILABLE", createErr)
+	}
+	if reasons, _ := refusal.Params()["reasons"].([]string); len(reasons) != 1 || reasons[0] != "image_driver_too_old" {
+		t.Fatalf("create reasons = %v", refusal.Params()["reasons"])
+	}
+}
+
+// A user image falls back to the node below its floor when no node meets it,
+// and the preview carries the advisory.
+func TestEvaluateAutomaticPlacementFallsBackBelowAUserImageFloor(t *testing.T) {
+	ctx := context.Background()
+	s, _, req := driverRig(t, "auto_user", "custom", driverNode("old-node", "550.144.03", "12.4"), driverNode("new-node", "580.126.09", "13.0"))
+	req.PlacementMode = "auto"
+	resp, err := s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.SelectedNode == nil || resp.SelectedNode.UUID != "new-node" {
+		t.Fatalf("with a compatible node: selected %+v", resp.SelectedNode)
+	}
+	s, _, req = driverRig(t, "auto_user_only", "custom", driverNode("old-node", "550.144.03", "12.4"))
+	req.PlacementMode = "auto"
+	if resp, err = s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req}); err != nil {
+		t.Fatal(err)
+	}
+	if resp.SelectedNode == nil || resp.SelectedNode.UUID != "old-node" || !hasWarningCode(resp.Warnings, messages.WarningImageDriverCompatibility) {
+		t.Fatalf("no compatible node: selected %+v warnings %+v, want old-node with the advisory", resp.SelectedNode, resp.Warnings)
+	}
 }

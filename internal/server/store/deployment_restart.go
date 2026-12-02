@@ -25,6 +25,11 @@ const (
 	// configuration. Params: fields (the changed request fields, comma
 	// separated), count, apply (none, rolling or all).
 	EventDeploymentEdited = "DEPLOYMENT_EDITED"
+	// EventDeploymentDriverBelowFloor: no node met the driver floor of the
+	// user-registered CUDA image the deployment runs, so a replica was placed
+	// on a node below it ({node}, driver {driver}, floor {minimum_driver},
+	// {image}); it may fail to start (ADR 0019, 2026-12-02 amendment).
+	EventDeploymentDriverBelowFloor = "DEPLOYMENT_DRIVER_BELOW_FLOOR"
 )
 
 // HasDeploymentEventSince reports whether the deployment's timeline carries

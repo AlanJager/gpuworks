@@ -485,7 +485,8 @@
       "NODE_REPLACE_REVERTED": "{{what}} 在 {{from}} 上跑起来前节点 {{to}} 已恢复，重调度已撤回",
       "NODE_REPLACE_NO_CANDIDATE": "节点 {{nodes}} 持续离线，但没有别的节点能接收它们的副本",
       "NODE_DRAIN_MOVED": "{{what}} 已从排空中的节点迁走",
-      "UNIT_PLACED": "自动放置：{{what}} 已放到 {{to}}{{from}}{{cause}}"
+      "UNIT_PLACED": "自动放置：{{what}} 已放到 {{to}}{{from}}{{cause}}",
+      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "镜像 {{image}} 要求驱动 ≥ {{minimum_driver}}，没有节点满足，副本已放到驱动 {{driver}} 的节点 {{node}}"
     },
     "actorNote": "（操作人：{{actor}}）",
     "reasonNote": "；上次失败：{{reason}}",

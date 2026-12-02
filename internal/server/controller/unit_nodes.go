@@ -171,6 +171,13 @@ func (c *Controller) unitNodes(ctx context.Context, dep *store.Deployment, deplo
 				c.recordWaitingOnNode(dep, waitingStageNodeOffline, node.DisplayName())
 				return nil, false
 			}
+			// A rank named on a node whose driver the platform's image
+			// cannot start on waits with that node's driver, rather than
+			// pulling the image and failing there.
+			if refusal := c.hardDriverRefusal(deployment, node); refusal != nil {
+				c.recordUnschedulable(dep, *refusal)
+				return nil, false
+			}
 			picked = node
 			break
 		}

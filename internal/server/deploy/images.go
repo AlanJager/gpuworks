@@ -125,6 +125,11 @@ func ResolveImageCatalog(t ImageTarget, candidates []ImageCandidate) ImageResolu
 				messages.NewWarning(messages.WarningImageOverrideIncompatible, map[string]any{"image": override}),
 			}}
 		}
+		if inCatalog {
+			if refusal, short := hardShortfall(t, candidate); short {
+				return refusal
+			}
+		}
 		if t.TrustedOverride {
 			res := ImageResolution{Image: override, Source: "catalog-spec"}
 			if inCatalog {
@@ -176,11 +181,12 @@ func ResolveImageCatalog(t ImageTarget, candidates []ImageCandidate) ImageResolu
 		best = candidate
 	}
 	if best != nil {
+		if refusal, short := hardShortfall(t, *best); short {
+			return refusal
+		}
 		res := ImageResolution{Image: strings.TrimSpace(best.ImageRef), Source: "catalog"}
 		if level, reason := accelerator.CheckDriverCompat(t.DriverVersion, best.Framework, best.FrameworkVersion); level != "" {
-			res.Warnings = append(res.Warnings, messages.NewWarning(messages.WarningImageDriverCompatibility, map[string]any{
-				"framework": best.Framework, "framework_version": best.FrameworkVersion, "level": string(level), "reason": reason,
-			}))
+			res.Warnings = append(res.Warnings, driverCompatibilityWarning(t, *best, level, reason))
 		}
 		return res
 	}
@@ -222,24 +228,31 @@ func engineDefaultImageIncompatible(t ImageTarget, ref string) bool {
 // choices keep the driver warning). It reports CheckDriverCompat's warning
 // level, the same one automatic selection reports; an unknown level says
 // nothing about a pinned image. The node's driver is only compared with the
-// image's framework when both belong to the same runtime: a CUDA image on an
-// Ascend or Hygon node is already reported as incompatible, and its HDK or
-// DTK version is not a CUDA driver.
+// image's framework when the node is proven to run it (nodeRunsFramework): a
+// CUDA image on an Ascend or Hygon node is already reported as incompatible,
+// and its HDK or DTK version is not a CUDA driver.
 func overrideDriverWarnings(t ImageTarget, candidate ImageCandidate) []messages.Warning {
-	framework := normalizeKey(candidate.Framework)
-	if target := normalizeKey(t.Framework); target != "" && framework != "" && target != framework {
-		return nil
-	}
-	if imageVendor, targetVendor := accelerator.FrameworkVendor(framework), accelerator.VendorKey(t.Vendor); imageVendor != "" && targetVendor != "" && imageVendor != targetVendor {
+	if !nodeRunsFramework(t.Vendor, t.Framework, candidate.Framework) {
 		return nil
 	}
 	level, reason := accelerator.CheckDriverCompat(t.DriverVersion, candidate.Framework, candidate.FrameworkVersion)
 	if level != accelerator.CompatWarning {
 		return nil
 	}
-	return []messages.Warning{messages.NewWarning(messages.WarningImageDriverCompatibility, map[string]any{
-		"framework": candidate.Framework, "framework_version": candidate.FrameworkVersion, "level": string(level), "reason": reason,
-	})}
+	return []messages.Warning{driverCompatibilityWarning(t, candidate, level, reason)}
+}
+
+// nodeRunsFramework reports whether a node's reported vendor and framework
+// prove it runs framework, so its driver version is that framework's driver:
+// at least one of them names it and neither names another runtime.
+func nodeRunsFramework(vendor, nodeFramework, framework string) bool {
+	framework = normalizeKey(framework)
+	vendor, nodeFramework = accelerator.VendorKey(vendor), normalizeKey(nodeFramework)
+	frameworkVendor := accelerator.FrameworkVendor(framework)
+	if framework == "" || (nodeFramework != "" && nodeFramework != framework) || (vendor != "" && frameworkVendor != "" && vendor != frameworkVendor) {
+		return false
+	}
+	return nodeFramework == framework || (vendor != "" && vendor == frameworkVendor)
 }
 
 func findCandidateByRef(candidates []ImageCandidate, ref string) (ImageCandidate, bool) {

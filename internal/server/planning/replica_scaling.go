@@ -76,6 +76,13 @@ func UnitPlacementNone(counts UnitSuggestCounts) error {
 		params["ucx_netlink_hang"] = counts.UCXNetlink
 		params["ucx_netlink_nodes"] = counts.UCXNetlinkNodes
 	}
+	if counts.ImageDriverTooOld > 0 {
+		// Nodes whose NVIDIA driver is below the image's floor, the first
+		// few by name, and the floor they miss.
+		params["image_driver_too_old"] = counts.ImageDriverTooOld
+		params["image_driver_too_old_nodes"] = counts.ImageDriverTooOldNodes
+		params["minimum_driver"] = counts.MinimumDriver
+	}
 	return messages.NewProductError(messages.ErrorUnitPlacementNone, "no group of nodes can take the deployment now", params)
 }
 

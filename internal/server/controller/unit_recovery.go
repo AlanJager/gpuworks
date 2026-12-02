@@ -126,6 +126,12 @@ func (c *Controller) recoverInPlace(ctx context.Context, deployment *unitDeploym
 	if !c.hub.Online(node.UUID) || c.matchDeploymentRequirements(deployment, node) != nil {
 		return nil, false
 	}
+	if refusal := c.hardDriverRefusal(deployment, node); refusal != nil {
+		// The pool placement that follows says so when nothing else can
+		// take the replica (pickPoolNode).
+		deployment.driverFloor.recovery = refusal
+		return nil, false
+	}
 	if refusal, err := c.modelUnavailable(dep, node, model, 0); refusal != nil || err != nil {
 		return nil, false
 	}

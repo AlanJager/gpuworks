@@ -115,7 +115,8 @@
     "IMAGE_CATALOG_NO_MATCH_DOMESTIC": "国产卡没有匹配当前节点的兼容镜像目录条目，已阻止自动回退到 latest；请导入匹配镜像或手动指定经过验证的私有镜像后重试。",
     "IMAGE_CATALOG_UNAVAILABLE": "读取镜像目录失败，已回退到引擎默认镜像。",
     "IMAGE_CATALOG_UNAVAILABLE_DOMESTIC": "读取镜像目录失败，国产卡自动镜像解析已阻止。",
-    "IMAGE_DRIVER_COMPATIBILITY": "{{framework}} {{framework_version}} 镜像的驱动兼容性提示为 {{level}}：{{reason}}，仍可继续部署。",
+    "IMAGE_DRIVER_COMPATIBILITY": "节点驱动 {{driver}} 不满足 {{framework}} {{framework_version}} 镜像的要求（{{driver_requirement}}），仍可继续部署。",
+    "IMAGE_DRIVER_UNVERIFIED": "无法确认节点驱动是否满足 {{framework}} {{framework_version}} 镜像的要求，仍可继续部署。",
     "PLANNING_ENGINE_UNAVAILABLE": "推理引擎 {{engine}} 的配置不可用：{{detail}}；请重新选择引擎。",
     "PLANNING_GPU_ARCH_CAUTION": "GPU 架构注意事项：{{detail}}；请核对所选精度与镜像版本。",
     "PLANNING_MODEL_WEIGHT_UNKNOWN": "模型权重大小未知，当前显存估算不完整；请刷新模型元数据后重试。",
@@ -141,7 +142,8 @@
     "PD_UCX_NETLINK_HANG": "节点 {{names}} 的内核会让 UCX 卡住，而 PD 模式 {{mode}} 经以太网用 NIXL 传 KV，引擎很可能一直起不来。部署仍允许创建；请先在该节点上关闭整机 IPv6，修复命令见下方。",
     "PD_UCX_NETLINK_HANG_RDMA": "节点 {{names}} 的内核会让 UCX 卡住。网络 {{network}} 走 RDMA，UCX 可能不触发该问题，部署允许创建；若引擎启动卡住，请在该节点关闭整机 IPv6：{{fix}}",
     "DOCKER_ARG_PRIVILEGED": "{{arg}} 让容器可以使用本机全部设备并改动内核设置，等于拿到本机的控制权。仅在镜像确实需要时保留。",
-    "DOCKER_ARG_SHARED_PID": "{{arg}} 让容器能看到并结束本机其他实例的进程。仅在镜像确实需要时保留。"
+    "DOCKER_ARG_SHARED_PID": "{{arg}} 让容器能看到并结束本机其他实例的进程。仅在镜像确实需要时保留。",
+    "IMAGE_DRIVER_TOO_OLD": "节点的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像在该节点上无法启动。请把节点驱动升级到 {{minimum_driver}} 或更高版本，或更换节点。"
   },
   "warningFeature": {
     "dgpu": "动态 GPU（dGPU）",
@@ -218,7 +220,8 @@
     "runtime_unreported": "{{vendor}} 需要 {{required}}；此节点尚未上报完整的运行时信息。",
     "accelerator_feature_unsupported": "{{vendor}} 不支持{{feature}}。请调整启动选项或选择其他加速卡。",
     "accelerator_device_selection_required": "{{vendor}} 启动前必须明确分配 GPU。",
-    "launch_features_unknown": "无法检查 {{vendor}} 的启动命令功能，请提供可识别的引擎入口或结构化启动参数。"
+    "launch_features_unknown": "无法检查 {{vendor}} 的启动命令功能，请提供可识别的引擎入口或结构化启动参数。",
+    "image_driver_too_old": "节点的 NVIDIA 驱动 {{driver}} 低于 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}。请把驱动升级到 {{minimum_driver}} 或更高版本，或更换节点。"
   },
   "placementReason": {
     "node_cordoned": "该节点已停止调度。请恢复它的调度或选择其他节点。",

@@ -26,7 +26,22 @@ const (
 	WarningImagePartitionProfileUnverified = "IMAGE_PARTITION_PROFILE_UNVERIFIED"
 	WarningImageCatalogNoMatchDomestic     = "IMAGE_CATALOG_NO_MATCH_DOMESTIC"
 	WarningImageCatalogUnavailableDomestic = "IMAGE_CATALOG_UNAVAILABLE_DOMESTIC"
-	WarningImageDriverCompatibility        = "IMAGE_DRIVER_COMPATIBILITY"
+	// WarningImageDriverCompatibility: the node's driver is outside what
+	// the image's framework version asks for. Advisory (ADR 0019). Params:
+	// framework, framework_version, driver, driver_requirement; level and
+	// the English reason are a fallback only.
+	WarningImageDriverCompatibility = "IMAGE_DRIVER_COMPATIBILITY"
+	// WarningImageDriverUnverified: the automatically chosen image's
+	// framework ({framework} {framework_version}) cannot be checked against
+	// the node's driver: the driver or the version is not reported, or no
+	// compatibility rule covers it. Advisory; level and reason are a
+	// fallback only.
+	WarningImageDriverUnverified = "IMAGE_DRIVER_UNVERIFIED"
+	// WarningImageDriverTooOld: the platform's own CUDA image ({image},
+	// {framework} {framework_version}) needs driver {minimum_driver} or
+	// newer and the node reports {driver}; it cannot start there, so the
+	// resolution is blocking (ADR 0019, 2026-12-02 amendment).
+	WarningImageDriverTooOld = "IMAGE_DRIVER_TOO_OLD"
 	// WarningTemplateImagePinnedByRuntimePatch: the request runs a template
 	// spec that patches its own runtime - a pre-start script or assets
 	// pinned to the engine sources of its own image ({image}) - on another

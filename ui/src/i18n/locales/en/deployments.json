@@ -485,7 +485,8 @@
       "NODE_REPLACE_REVERTED": "Node {{to}} came back before {{what}} ran on {{from}}: the rescheduling is undone",
       "NODE_REPLACE_NO_CANDIDATE": "Nodes {{nodes}} stayed offline, but no other node can take their replicas",
       "NODE_DRAIN_MOVED": "{{what}} moved off a draining node",
-      "UNIT_PLACED": "Automatic placement: {{what}} placed on {{to}}{{from}}{{cause}}"
+      "UNIT_PLACED": "Automatic placement: {{what}} placed on {{to}}{{from}}{{cause}}",
+      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "No node meets the driver image {{image}} needs (≥ {{minimum_driver}}); a replica was placed on {{node}}, driver {{driver}}"
     },
     "actorNote": " (by {{actor}})",
     "reasonNote": "; it failed with: {{reason}}",
