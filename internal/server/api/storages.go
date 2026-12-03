@@ -81,6 +81,7 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 		}
 	}
 	out.Writable = row.Type == proto.StorageLocal
+	existing := existingMounts(targets)
 	for i := range nodes {
 		view := a.nodeConnectionView(nodes[i])
 		node := &view
@@ -88,7 +89,9 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 			continue
 		}
 		status := dto.StorageNodeStatus{NodeUUID: node.UUID, NodeName: nodeDisplayName(node), State: "unknown"}
+		var reported *store.StorageNodeState
 		if state, ok := states[node.ID]; ok {
+			reported = &state
 			status.NeedsOwnDirectory = store.NodeNeedsOwnDirectory(row.Type, &state)
 			updated := state.UpdatedAt
 			status.State, status.Reason, status.Message = state.State, state.Reason, state.Message
@@ -104,9 +107,11 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 		fillStorageNodeCapacity(&status, node, row.ID)
 		// A node that is not connected reports nothing: its last state is stale
 		// and a node that never reported is not "unknown" but offline.
-		if node.State == store.NodeStateOffline || node.State == store.NodeStateConnecting {
+		online := node.State != store.NodeStateOffline && node.State != store.NodeStateConnecting
+		if !online {
 			status.State, status.NeedsOwnDirectory = "offline", false
 		}
+		status.Checks = []dto.StorageNodeCheck{mountOptionsCheck(row, existing[node.ID], online, reported)}
 		out.Nodes.Total++
 		if status.State == proto.StorageStateReady {
 			out.Nodes.Ready++

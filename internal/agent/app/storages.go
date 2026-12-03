@@ -246,12 +246,7 @@ func (s *storageRuntime) check(ctx context.Context, force bool) (report []proto.
 	}
 	report = make([]proto.StorageStatus, 0, len(statuses))
 	for _, st := range statuses {
-		report = append(report, proto.StorageStatus{
-			ID: st.ID, State: st.State, Reason: st.Reason, Message: st.Message, Path: st.Path, Writable: st.Writable,
-			TotalBytes: st.TotalBytes, AvailableBytes: st.AvailableBytes, CachePath: st.CachePath,
-			CacheTotalBytes: st.CacheTotalBytes, CacheAvailableBytes: st.CacheAvailableBytes,
-			SharedFSType: st.SharedFSType, SharedFSSource: st.SharedFSSource,
-		})
+		report = append(report, storageStatusReport(st))
 	}
 	changed = force || storageReportChanged(s.reported, report)
 	if changed {
@@ -268,6 +263,16 @@ func (s *storageRuntime) check(ctx context.Context, force bool) (report []proto.
 	}
 	s.mu.Unlock()
 	return report, changed, waiting, true
+}
+
+// storageStatusReport is what the server is told of one storage.
+func storageStatusReport(st storagemount.Status) proto.StorageStatus {
+	return proto.StorageStatus{
+		ID: st.ID, State: st.State, Reason: st.Reason, Message: st.Message, Path: st.Path, Writable: st.Writable,
+		TotalBytes: st.TotalBytes, AvailableBytes: st.AvailableBytes, CachePath: st.CachePath,
+		CacheTotalBytes: st.CacheTotalBytes, CacheAvailableBytes: st.CacheAvailableBytes,
+		SharedFSType: st.SharedFSType, SharedFSSource: st.SharedFSSource, MountOptions: st.MountOptions,
+	}
 }
 
 // storageReportChanged ignores capacity drift under 1% so a busy disk does not
@@ -291,7 +296,7 @@ func storageReportChanged(prev, next []proto.StorageStatus) bool {
 		old, ok := byID[st.ID]
 		if !ok || old.State != st.State || old.Reason != st.Reason || old.Message != st.Message ||
 			old.Path != st.Path || old.Writable != st.Writable || old.CachePath != st.CachePath ||
-			old.SharedFSType != st.SharedFSType || old.SharedFSSource != st.SharedFSSource ||
+			old.SharedFSType != st.SharedFSType || old.SharedFSSource != st.SharedFSSource || old.MountOptions != st.MountOptions ||
 			moved(old.AvailableBytes, st.AvailableBytes, st.TotalBytes) || moved(old.TotalBytes, st.TotalBytes, st.TotalBytes) ||
 			moved(old.CacheAvailableBytes, st.CacheAvailableBytes, st.CacheTotalBytes) {
 			return true
