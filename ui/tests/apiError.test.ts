@@ -102,7 +102,12 @@ test("argument text refusals word their reason in the reader's language", async 
     const t = (key: string, options: Record<string, unknown>) => i18n.t(key, options);
     assert.equal(apiErrorText(t, new APIError("EXTRA_ARGS_INVALID", { reason: "unterminated_quote", detail }, "extra_args cannot be parsed", 400)), want[lang][0]);
     assert.equal(apiErrorText(t, new APIError("FIELD_INVALID", { field: "container_overrides.cmd_display", reason: "unterminated_quote", detail }, "", 400)), want[lang][1]);
+    assert.equal(apiErrorText(t, new APIError("FIELD_INVALID", { field: "container_overrides.entrypoint_display", reason: "unterminated_quote", detail }, "", 400)), want[lang][1]);
     // A reason this console does not know yet shows the server's detail.
     assert.equal(apiErrorText(t, new APIError("EXTRA_ARGS_INVALID", { reason: "something_new", detail }, "", 400)), want[lang][2]);
+    // FIELD_INVALID is generic: a reason on another field is not argument
+    // text's, even when the word is the same.
+    const other = apiErrorText(t, new APIError("FIELD_INVALID", { field: "placement.mode", reason: "empty", detail: "placement mode is required" }, "", 400));
+    assert.ok(other.includes("placement mode is required"), `another field's reason was read as argument text: ${other}`);
   }
 });
