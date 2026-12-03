@@ -124,7 +124,7 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
 
 ## 请求体
 
-管理 API 的写接口（`POST`、`PUT`、`PATCH`）的 JSON 请求体按同一套规则读：
+管理 API 的写接口（`POST`、`PUT`、`PATCH`）的 JSON 请求体按同一套规则读（取舍与理由见 [ADR 0114](../adr/0114-management-request-body-contract.md)）：
 
 - 请求体是一个 JSON 值，不超过接口的上限（通用上限 1 MiB）。不是合法 JSON、拼接了多个值，或者接口要求请求体却没给，
   回 400 `FIELD_INVALID`，`params.field` 为 `body`；超过上限回 413，码相同。个别接口对这种请求体回自己的码

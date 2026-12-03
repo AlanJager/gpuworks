@@ -21,7 +21,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/agent/dockerproxy"
 	"gpuworks.ai/gpuworks/internal/agent/engine"
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
-	"gpuworks.ai/gpuworks/internal/agent/gpu/cardsmoke"
 	"gpuworks.ai/gpuworks/internal/agent/hostsim"
 	"gpuworks.ai/gpuworks/internal/agent/imagepull"
 	"gpuworks.ai/gpuworks/internal/agent/perftest"
@@ -57,8 +56,11 @@ type NodeRuntime struct {
 	prober         gpu.Prober
 	partitionProbe *partitionprobe.Runner
 	// cardSmoke asks each card whether the runtime can use it, on its own
-	// schedule (see card_smoke.go). Nil where there is no check to run.
-	cardSmoke *cardsmoke.Runner
+	// schedule (see card_smoke.go), and holds the lifetime it runs for. It
+	// is published whole once the check starts and read from other
+	// goroutines (a failed start is reported from the engine's), so it is an
+	// atomic pointer. Nil where there is no check to run.
+	cardSmoke atomic.Pointer[cardSmokeRun]
 	// doctorRunning lets one diagnosis run at a time. A second one would
 	// only queue more checks on a driver the first may be stuck in.
 	doctorRunning atomic.Bool
@@ -74,9 +76,6 @@ type NodeRuntime struct {
 	xid atomic.Pointer[gpu.XidWatcher]
 	// checks is each card's check states and last runs (card_checks.go).
 	checks cardCheckMemory
-	// cardSmokeCtx is the runner's own lifetime, so a check asked for
-	// outside the schedule ends when the agent does.
-	cardSmokeCtx context.Context
 	// instanceCardIdents is a seam beside heldCards: the cards one
 	// instance was given, whatever state it reached, and the cards the
 	// other instances are serving on (engine.ServingCardsBesides).

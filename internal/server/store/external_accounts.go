@@ -149,7 +149,7 @@ func (t *TenantStore) RenameLinkedAccount(source, subject, username string) (*Us
 		if n > 0 {
 			return ErrUsernameTaken
 		}
-		if err := t.users(tx).Where("id = ?", u.ID).Update("username", username).Error; err != nil {
+		if err := t.updateUserTx(tx, u, "username", username, time.Now().UTC()); err != nil {
 			if errors.Is(identityWriteError(err), ErrIdentityTaken) {
 				return ErrUsernameTaken
 			}

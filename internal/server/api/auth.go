@@ -208,7 +208,22 @@ func (a *apiHandlers) managementStreamAllowed(r *http.Request, admin bool) bool 
 	return err == nil && (!admin || id.claims.Role == "admin")
 }
 
+// errPlatformTokenOwnerDisabled is authenticateIdentity's answer for a whole
+// platform token whose account is disabled. It is not store.ErrUserDisabled:
+// a session of a disabled account reads as gone (401), while the token was
+// kept and is refused with the reason (ADR 0085 decision 7).
+var errPlatformTokenOwnerDisabled = errors.New("the platform token's account is disabled")
+
 func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errPlatformTokenOwnerDisabled) {
+		writeProductError(w, http.StatusForbidden, ErrorUserDisabled, "this account is disabled; ask an administrator to enable it", nil)
+		return
+	}
+	// A platform token the store could not check is answered 503 with
+	// Retry-After, not 401: the client keeps its token and sends again.
+	if a.writePlatformTokenUnchecked(w, err) {
+		return
+	}
 	// A disabled account's session is answered like a gone one: it was
 	// deleted when the account was disabled, and 401 is what the console's
 	// session handling already means.
@@ -318,9 +333,17 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 		if a.d.Store == nil {
 			return identity{}, auth.ErrInvalidToken
 		}
-		token, user, ok := a.d.Store.VerifyPlatformToken(bearer)
-		if !ok {
+		token, user, err := a.d.Store.VerifyPlatformToken(bearer)
+		if errors.Is(err, store.ErrUserDisabled) {
+			return identity{}, errPlatformTokenOwnerDisabled
+		}
+		if errors.Is(err, store.ErrInvalidPlatformToken) {
 			return identity{}, auth.ErrInvalidToken
+		}
+		if err != nil {
+			// Not a refusal: the store could not check the token, which may
+			// well be valid. Never an identity either.
+			return identity{}, &platformTokenUnchecked{err: err}
 		}
 		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role}, token: token}, nil
 	}
@@ -328,12 +351,13 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 	return identity{claims: claims}, err
 }
 
-// sessionOnly refuses platform tokens: what it guards is managed from a
-// login session.
+// sessionOnly refuses platform tokens: the routes it guards (the platform
+// tokens themselves, accounts, plugins, a password change, ...) need a login
+// session. The refusal says what the route needs, whichever route it is.
 func sessionOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if t := requestToken(r); t != nil {
-			writeProductError(w, http.StatusForbidden, ErrorPlatformTokenNotAllowed, "platform tokens are managed from a login session", map[string]any{"scope": t.Scope})
+			writeProductError(w, http.StatusForbidden, ErrorPlatformTokenNotAllowed, "this route needs a login session; platform tokens cannot use it", map[string]any{"scope": t.Scope})
 			return
 		}
 		next.ServeHTTP(w, r)

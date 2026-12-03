@@ -52,6 +52,14 @@ func TestDatabaseProcessLocalWriteExitStatus(t *testing.T) {
 	}
 }
 
+// The commands and a single-node installation start the database process
+// the way the engine does, so they name the same override of its location.
+func TestDatabaseProcessLocationOverride(t *testing.T) {
+	if cluster.HelperBinaryEnv != "GPUWORKS_DQLITE_BIN" {
+		t.Fatalf("HelperBinaryEnv = %q; installed units and tests set GPUWORKS_DQLITE_BIN", cluster.HelperBinaryEnv)
+	}
+}
+
 // The commands and the database process read the identity files the engine
 // writes; the commands' tests build the same material.
 func TestClusterCommandsAndDatabaseProcessReadIdentity(t *testing.T) {

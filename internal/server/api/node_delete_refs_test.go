@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -155,5 +158,35 @@ func TestANodeNamedDuringUninstallIsKeptAndSaysTheAgentIsGone(t *testing.T) {
 	}
 	if _, err := st.NodeByUUID(node.UUID); err != nil {
 		t.Fatalf("the node went: %v", err)
+	}
+}
+
+// Every node a PD deployment's units name keeps the node, not only its
+// primary one: the node list a PD create, a per-role scale and a failover
+// write carries every unit's node (GWKS-586).
+func TestAPDDeploymentKeepsEveryNodeItsUnitsName(t *testing.T) {
+	h, modelID, st := pdAPIFixture(t)
+	created := httptest.NewRecorder()
+	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, ""))))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", created.Code, created.Body)
+	}
+	var out dto.Deployment
+	if err := json.Unmarshal(created.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	// A per-role scale writes the node list again: both nodes are still
+	// named after it.
+	if rec := pdOpsRequest(h.updatePD, http.MethodPut, out.ID, `{"roles":{"prefill":{"units":[{"node_uuid":"pd-a","gpus":[1]}]}}}`); rec.Code != http.StatusOK {
+		t.Fatalf("scale = %d %s", rec.Code, rec.Body)
+	}
+	if err := st.SetDeploymentState(out.ID, store.DeployStopped); err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range []string{"pd-a", "pd-b"} {
+		rec := deleteNodeRequest(h, node, "?force=true")
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"NODE_IN_USE"`) || !strings.Contains(rec.Body.String(), fmt.Sprintf(`"id":%d`, out.ID)) {
+			t.Fatalf("deleting %s = %d %s", node, rec.Code, rec.Body)
+		}
 	}
 }

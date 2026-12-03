@@ -174,8 +174,8 @@ func TestCredentialOwnersAreReadInTheDefaultTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := st.VerifyPlatformToken(token); ok {
-		t.Fatal("the platform token of the second tenant's account was accepted")
+	if _, _, err := st.VerifyPlatformToken(token); !errors.Is(err, ErrInvalidPlatformToken) {
+		t.Fatalf("the platform token of the second tenant's account = %v, want ErrInvalidPlatformToken", err)
 	}
 	ticket, err := st.IssueSignInTicket(carol.ID, carolLink.ID, "acme", testHandle, time.Minute)
 	if err != nil {
@@ -190,18 +190,18 @@ func TestCredentialOwnersAreReadInTheDefaultTenant(t *testing.T) {
 	// An API key of the second tenant's account is refused, enabled or
 	// disabled, as its session, token and ticket are; a key whose owner has
 	// no row at all, and the user 0 keys, are not.
-	if refused, err := apiKeyOwnerRefused(st.db, carol.ID); err != nil || !refused {
-		t.Fatalf("the key of the second tenant's enabled account: refused=%v (%v), want refused", refused, err)
+	if err := apiKeyOwnerRefused(st.db, carol.ID); !errors.Is(err, ErrInvalidAPIKey) || errors.Is(err, ErrUserDisabled) {
+		t.Fatalf("the key of the second tenant's enabled account = %v, want ErrInvalidAPIKey and not ErrUserDisabled", err)
 	}
 	if _, err := second.DisableUser(carol.ID); err != nil {
 		t.Fatal(err)
 	}
-	if refused, err := apiKeyOwnerRefused(st.db, carol.ID); err != nil || !refused {
-		t.Fatalf("the key of the second tenant's disabled account: refused=%v (%v), want refused", refused, err)
+	if err := apiKeyOwnerRefused(st.db, carol.ID); !errors.Is(err, ErrInvalidAPIKey) || errors.Is(err, ErrUserDisabled) {
+		t.Fatalf("the key of the second tenant's disabled account = %v, want ErrInvalidAPIKey and not ErrUserDisabled", err)
 	}
 	for _, owner := range []uint{0, carol.ID + 1000} {
-		if refused, err := apiKeyOwnerRefused(st.db, owner); err != nil || refused {
-			t.Fatalf("the key of owner %d, which has no account: refused=%v (%v), want accepted", owner, refused, err)
+		if err := apiKeyOwnerRefused(st.db, owner); err != nil {
+			t.Fatalf("the key of owner %d, which has no account = %v, want accepted", owner, err)
 		}
 	}
 	key, err := st.CreateAPIKey("carol-key", carol.ID)

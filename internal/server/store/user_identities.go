@@ -225,7 +225,7 @@ func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) ([]ManagementSession, 
 		}
 	}
 	now := time.Now().UTC()
-	if err := t.users(tx).Where("id = ?", u.ID).Update("disabled_at", now).Error; err != nil {
+	if err := t.updateUserTx(tx, u, "disabled_at", now, now); err != nil {
 		return nil, err
 	}
 	u.DisabledAt = &now
@@ -274,10 +274,22 @@ func (t *TenantStore) enableUserTx(tx *gorm.DB, u *User) error {
 	if u.DisabledAt == nil {
 		return nil
 	}
-	if err := t.users(tx).Where("id = ?", u.ID).Update("disabled_at", nil).Error; err != nil {
+	if err := t.updateUserTx(tx, u, "disabled_at", nil, time.Now().UTC()); err != nil {
 		return err
 	}
 	u.DisabledAt = nil
+	return nil
+}
+
+// updateUserTx writes one column of u's row in tx together with updated_at,
+// set to now, and puts now on u: an account a write answers carries the
+// updated_at the write stored. Left to GORM, updated_at would be stamped in
+// the row only, and the caller would answer the value read before the write.
+func (t *TenantStore) updateUserTx(tx *gorm.DB, u *User, column string, value any, now time.Time) error {
+	if err := t.users(tx).Where("id = ?", u.ID).Updates(map[string]any{column: value, "updated_at": now}).Error; err != nil {
+		return err
+	}
+	u.UpdatedAt = now
 	return nil
 }
 

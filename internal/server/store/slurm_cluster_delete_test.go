@@ -66,6 +66,63 @@ func TestSlurmClusterDeleteBlockersCountOnlineAgentsAndNodesWithInstances(t *tes
 	}
 }
 
+// A deployment that names a node of the entry - its node_id, or in its node
+// list - keeps the entry from being deleted with its nodes as surely as an
+// instance does, and the list says so before the deletion is tried
+// (GWKS-588). Only an entry nothing else blocks is read for it: one with an
+// agent online is blocked already.
+func TestSlurmClusterDeleteBlockersCountDeploymentsThatNameTheNodes(t *testing.T) {
+	s := newTestStore(t)
+	named := newSlurmCluster(t, s, "named")
+	busy := newSlurmCluster(t, s, "busy")
+	free := newSlurmCluster(t, s, "free")
+	enroll := func(c *SlurmCluster, name, state string) *Node {
+		n, _, err := s.EnrollSlurmNode(c.Token, "demo-"+c.Name, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DB().Model(&Node{}).Where("id = ?", n.ID).Update("state", state).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	first, second := enroll(named, "named-0", NodeStateOffline), enroll(named, "named-1", NodeStateOffline)
+	busyNode := enroll(busy, "busy-0", NodeStateOnline)
+	enroll(free, "free-0", NodeStateOffline)
+	outside, err := s.RegisterNode("outside", HashToken("outside"), "outside")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dep := range []*Deployment{
+		// A multi-node deployment led from a node outside the entry, with a
+		// follower on it: only its node list names the entry's node.
+		{Name: "multi", ServedName: "multi", NodeID: outside.ID, NodeIDs: jsonUintList(outside.ID, second.ID), NNodes: 2, State: DeployStopped},
+		{Name: "single", ServedName: "single", NodeID: first.ID, NodeIDs: jsonUintList(first.ID), State: DeployStopped},
+		{Name: "both", ServedName: "both", NodeID: first.ID, NodeIDs: jsonUintList(first.ID, second.ID), NNodes: 2, State: DeployStopped},
+		{Name: "on-busy", ServedName: "on-busy", NodeID: busyNode.ID, NodeIDs: jsonUintList(busyNode.ID), State: DeployStopped},
+		{Name: "elsewhere", ServedName: "elsewhere", NodeID: outside.ID, NodeIDs: jsonUintList(outside.ID), State: DeployActive},
+	} {
+		if _, err := s.CreateDeployment(dep); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, asked := range [][]uint{{named.ID, busy.ID, free.ID}, nil} {
+		got, err := s.SlurmClusterDeleteBlockers(asked...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (SlurmDeleteBlockers{Deployments: 3}); got[named.ID] != want {
+			t.Fatalf("asked %v: named = %+v, want %+v (each deployment once)", asked, got[named.ID], want)
+		}
+		if want := (SlurmDeleteBlockers{Online: 1}); got[busy.ID] != want {
+			t.Fatalf("asked %v: busy = %+v, want %+v", asked, got[busy.ID], want)
+		}
+		if _, held := got[free.ID]; held {
+			t.Fatalf("asked %v: free = %+v, want no blocker", asked, got[free.ID])
+		}
+	}
+}
+
 // The blockers are read on every list of the entries, with the entries' ids:
 // that never scans the node table.
 func TestSlurmClusterDeleteBlockerQueriesUseTheNodeIndex(t *testing.T) {
@@ -74,6 +131,7 @@ func TestSlurmClusterDeleteBlockerQueriesUseTheNodeIndex(t *testing.T) {
 		"online agents of the entries": "SELECT slurm_cluster_id, count(*) AS n FROM nodes WHERE slurm_cluster_id > 0 AND state = 'online' AND slurm_cluster_id IN (1, 2) GROUP BY slurm_cluster_id",
 		"nodes with instances":         "SELECT nodes.slurm_cluster_id, count(DISTINCT nodes.id) FROM nodes JOIN instances ON instances.node_id = nodes.id AND instances.state NOT IN ('removing') WHERE nodes.slurm_cluster_id > 0 AND nodes.slurm_cluster_id IN (1, 2) GROUP BY nodes.slurm_cluster_id",
 		"an entry's nodes":             "SELECT * FROM nodes WHERE slurm_cluster_id > 0 AND slurm_cluster_id = 1 ORDER BY id",
+		"unblocked entries' nodes":     "SELECT id, slurm_cluster_id FROM nodes WHERE slurm_cluster_id > 0 AND slurm_cluster_id IN (1, 2) AND slurm_cluster_id NOT IN (3)",
 	} {
 		var plan []struct{ Detail string }
 		if err := s.DB().Raw("EXPLAIN QUERY PLAN " + query).Scan(&plan).Error; err != nil {

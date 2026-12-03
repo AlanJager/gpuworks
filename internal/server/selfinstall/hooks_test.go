@@ -96,6 +96,7 @@ ExecStartPre=/usr/bin/test -x /opt/gpuworks/server/gpuworks
 Restart=always
 RestartSec=3
 TimeoutStopSec=30
+KillMode=mixed
 Delegate=yes
 
 [Install]
@@ -222,6 +223,32 @@ func TestUpgradeReappliesHooksBeforeStoppingTheService(t *testing.T) {
 	}
 	if unit := h.unitFile(); !strings.Contains(unit, "\nSupplementaryGroups=ukey\n") {
 		t.Fatalf("the unit was not rewritten with the hook's group:\n%s", unit)
+	}
+}
+
+// A unit rendered before KillMode=mixed is rewritten with it, and systemd
+// reloaded, before the upgrade stops the service: that stop already reaches
+// the server alone (ADR 0112).
+func TestUpgradeRewritesAUnitWithoutKillModeBeforeStopping(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.writeExistingInstall("v1.0.0")
+	old := strings.Replace(readFile(t, h.layout.UnitPath()), "KillMode=mixed\n", "", 1)
+	if strings.Contains(old, "\nKillMode=") {
+		t.Fatalf("the old unit still has a KillMode:\n%s", old)
+	}
+	writeFile(t, h.layout.UnitPath(), old, 0o644)
+	h.offline()
+	archive := h.writeArchive("v2.0.0", []byte("new binary"))
+	h.installer.WithHooks(&fakeHook{name: "core", log: &hookLog{}})
+
+	if _, err := h.installer.Upgrade(context.Background(), archiveReq(archive)); err != nil {
+		t.Fatalf("upgrade: %v (stderr: %s)", err, h.errOut.String())
+	}
+	if !h.run.ranInOrder("sudo systemctl daemon-reload", "sudo systemctl stop gpuworks") {
+		t.Fatalf("the unit was not reloaded before the stop: %v", h.run.executed())
+	}
+	if unit := h.unitFile(); strings.Count(unit, "\nKillMode=") != 1 || !strings.Contains(unit, "\nKillMode=mixed\n") {
+		t.Fatalf("the unit was not rewritten with KillMode=mixed:\n%s", unit)
 	}
 }
 

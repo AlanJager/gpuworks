@@ -337,6 +337,9 @@ type apiHandlers struct {
 	// digests, its one-time setup codes and what was seen of its setup
 	// (slurmcluster.Memory, one Forget for a deleted entry).
 	slurm *slurmcluster.Memory
+	// platformTokenCheckLog rate-limits the log of platform tokens the
+	// store could not check (platform_token_check.go).
+	platformTokenCheckLog platformTokenCheckLog
 }
 
 // orders is the server's order lock and placement hints: Deps.Orders, or for

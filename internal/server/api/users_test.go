@@ -69,10 +69,12 @@ func TestAccountRoutesRequireAnAdministratorSession(t *testing.T) {
 	}
 	// A platform token cannot manage accounts either: the routes are session
 	// only, like platform tokens.
+	// The refusal says what the route needs, not something about managing
+	// tokens: the same text serves every session-only route.
 	write := rig.mint("write")
-	if rec := rig.do(write, http.MethodGet, "/api/v1/users", ""); rec.Code != http.StatusForbidden ||
-		!strings.Contains(rec.Body.String(), ErrorPlatformTokenNotAllowed) {
-		t.Fatalf("platform token GET /users = %d (%s), want 403 %s", rec.Code, rec.Body, ErrorPlatformTokenNotAllowed)
+	want := `{"code":"PLATFORM_TOKEN_NOT_ALLOWED","error":"this route needs a login session; platform tokens cannot use it","params":{"scope":"write"}}`
+	if rec := rig.do(write, http.MethodGet, "/api/v1/users", ""); rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("platform token GET /users = %d\n got: %s\nwant: %s", rec.Code, rec.Body, want)
 	}
 }
 
@@ -80,6 +82,13 @@ func TestDisablingAnAccountEndsItsAccessAndEnablingRestoresIt(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
 	user, memberSession := disabledAccountUser(t, rig, "member")
+	memberToken, _, err := rig.st.CreatePlatformToken(user.ID, "member-ci", store.PlatformTokenRead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := rig.do(memberToken, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusOK {
+		t.Fatalf("member token before the disable = %d %s", rec.Code, rec.Body)
+	}
 
 	var list struct {
 		Items []dto.User `json:"items"`
@@ -103,6 +112,29 @@ func TestDisablingAnAccountEndsItsAccessAndEnablingRestoresIt(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), ErrorUserDisabled) {
 		t.Fatalf("disabled login = %d %s, want 403 %s", rec.Code, rec.Body, ErrorUserDisabled)
 	}
+	// A platform token is a credential of its own: it was not deleted, so it
+	// is refused with the code that says why, not as if it were unknown.
+	rec = rig.do(memberToken, http.MethodGet, "/api/v1/auth/me", "")
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"USER_DISABLED"`) ||
+		!strings.Contains(rec.Body.String(), "this account is disabled; ask an administrator to enable it") {
+		t.Fatalf("disabled member's platform token = %d %s, want 403 %s", rec.Code, rec.Body, ErrorUserDisabled)
+	}
+	// A disabled member's token the store cannot read is the store's 503,
+	// never a 403 or 401 that says something about the account or the token:
+	// the disabled-owner refusal is only given for a row that was read. (A
+	// refused token is not cached, so this check reads the table.)
+	armed := failPlatformTokenReads(t, rig.st)
+	armed.Store(true)
+	if rec := rig.do(memberToken, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusServiceUnavailable ||
+		rec.Body.String() != platformTokenUncheckedBody || rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("disabled member's token the store cannot read = %d %q Retry-After=%q, want 503 %s", rec.Code, rec.Body, rec.Header().Get("Retry-After"), platformTokenUncheckedBody)
+	}
+	armed.Store(false)
+	// A token that is not one is still unknown, whoever's prefix it carries.
+	if rec := rig.do(memberToken+"x", http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusUnauthorized ||
+		!strings.Contains(rec.Body.String(), ErrorAuthenticationRequired) {
+		t.Fatalf("a wrong token = %d %s, want 401 %s", rec.Code, rec.Body, ErrorAuthenticationRequired)
+	}
 
 	rec = rig.do(rig.session, http.MethodPost, fmt.Sprintf("/api/v1/users/%d/enable", user.ID), "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"disabled":false`) {
@@ -111,6 +143,9 @@ func TestDisablingAnAccountEndsItsAccessAndEnablingRestoresIt(t *testing.T) {
 	rec = rig.do("", http.MethodPost, "/api/v1/auth/login", `{"username":"member","password":"gpuworks-test-password-2026"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("enabled login = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := rig.do(memberToken, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusOK {
+		t.Fatalf("member token after the enable = %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -279,6 +314,46 @@ func TestTheAssistantNeverReadsAccountsOrIdentities(t *testing.T) {
 		}
 		if aihelper.DeniedRoutes()[pattern] == "" {
 			t.Fatalf("%s is denied without a reason", pattern)
+		}
+	}
+}
+
+// Disable and enable answer the account as stored: updated_at is the time
+// the write stored, the same a following list reads, not the value from
+// before the write.
+func TestDisableAndEnableAnswerTheStoredUpdatedAt(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	user, _ := disabledAccountUser(t, rig, "member")
+	listed := func() string {
+		t.Helper()
+		var list struct {
+			Items []map[string]any `json:"items"`
+		}
+		rec := rig.do(rig.session, http.MethodGet, "/api/v1/users", "")
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &list) != nil {
+			t.Fatalf("list = %d %s", rec.Code, rec.Body)
+		}
+		for _, item := range list.Items {
+			if item["username"] == "member" {
+				return item["updated_at"].(string)
+			}
+		}
+		t.Fatalf("member not listed: %s", rec.Body)
+		return ""
+	}
+	for _, action := range []string{"disable", "enable"} {
+		fixAccountTimes(t, rig)
+		rec := rig.do(rig.session, http.MethodPost, fmt.Sprintf("/api/v1/users/%d/%s", user.ID, action), "")
+		var body map[string]any
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
+			t.Fatalf("%s = %d %s", action, rec.Code, rec.Body)
+		}
+		if body["updated_at"] == "2026-11-02T09:00:00Z" {
+			t.Fatalf("%s answered the updated_at from before the write: %s", action, rec.Body)
+		}
+		if got, stored := body["updated_at"], listed(); got != stored {
+			t.Fatalf("%s answered updated_at %v, the list reads %v", action, got, stored)
 		}
 	}
 }

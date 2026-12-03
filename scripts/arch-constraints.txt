@@ -12,7 +12,7 @@ pending_removal_literal	0	max
 deployment_state_literal	0	max
 engine_literal_server	2	max
 engine_literal_ui	4	max
-ui_antd_import_files	279	max
+ui_antd_import_files	268	max
 ui_antd_icon_import_files	91	warn
 ui_bundle_gzip_kb	2450	warn
 ui_untested_shared_files	0	max
@@ -47,7 +47,7 @@ store_credential_owner_reads	6	max
 controller_struct_fields	34	max
 controller_struct_mutexes	0	max
 controller_struct_maps	0	max
-agent_node_runtime_fields	70	max
+agent_node_runtime_fields	69	max
 agent_node_runtime_mutexes	9	max
 agent_node_runtime_methods	218	max
 agent_onrpc_cases	43	max
@@ -89,3 +89,4 @@ edition_branches	0	max
 kv_backend_id_literals	0	max
 feature_key_literals_in_core	0	max
 published_tags_outside_grammar	120	max
+pushstate_kind_refs_outside_descriptors	0	max

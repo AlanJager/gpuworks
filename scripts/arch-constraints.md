@@ -1291,6 +1291,25 @@ grep -v '^[[:space:]]*#' build/runner-images/matrix.yaml | grep -o 'legacy_reaso
 锚点与合并键（`<<: *x`）把一条声明复用到多个条目；矩阵里不用这种写法，评审里拦。发布脚本
 （`build/runner-images/tag_check.py`）读的是同一份声明，不另有名单。
 
+### pushstate_kind_refs_outside_descriptors（初值 0，2026-12-02）
+
+意图：推送表的每个种类在 `internal/server/pushstate` 里只有一份描述（`kind_<种类>.go`，
+[ADR 0084](../docs/adr/0084-extension-levels-and-table-kind-registry.md) 决策 5）：谁能推、行能点名什么、
+规范形式、带类型的行与读回、编译、合并、时间线、覆盖与宽限都写在描述里。包里其余的文件只经描述读种类，
+不点名任何种类；加一种表是加一份描述和执行它的钩子，不是在框架里再加一个分支。计数对象是种类常量
+`extapi.Kind*` 与表体类型 `extapi.<名>V<版本>`（如 `extapi.NodeHoldsV1`），单位是**引用次数**（同一行引用两次算两次）。
+
+```sh
+grep -rnoE 'extapi\.(Kind[A-Z][A-Za-z0-9]*|[A-Z][A-Za-z0-9]*V[0-9]+)\b' internal/server/pushstate --include='*.go' \
+  | grep -v '_test\.go:' | grep -vE '^internal/server/pushstate/kind_[a-z0-9_]+\.go:' | grep -c .
+```
+
+不只数 `switch` 的分支，`sortedParts(extapi.KindNodeHolds, …)`、`ownerKind{owner, extapi.KindAvailability}`
+这类实参与 map 键、`t.(*extapi.NodeHoldsV1)` 这类类型断言一样计入。排除：测试文件（测试要构造各种表）；描述文件 `kind_*.go` 本身。
+看不到的：先把种类名赋给别的常量或写成字符串字面量（`"node_holds"`）再用，这种写法在评审里拦；框架调用某个种类自己的函数
+（如 `combineHoldsLocked`）也不在 grep 里，由 `pushstate` 的 `TestTheFrameworkNamesNoKindCode` 按语法树拦住：描述文件以外的文件
+不得引用描述文件里声明的任何名字（`kinds.go` 登记描述变量除外）。
+
 ---
 
 ## 依赖方向检查

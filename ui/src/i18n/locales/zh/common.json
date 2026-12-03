@@ -349,7 +349,7 @@
     "AI_IMAGE_REJECTED": "AI 服务拒绝了图片：该模型可能不支持看图。请在设置 → 集成 → AI 服务中重新检测，或去掉图片再问。",
     "AI_DEFAULT_REQUIRED": "这是助手正在使用的 AI 服务。请先把另一个服务设为默认，或直接删除这个服务。",
     "PLATFORM_TOKEN_READ_ONLY": "该令牌只读。",
-    "PLATFORM_TOKEN_NOT_ALLOWED": "平台令牌只能在登录状态下管理。",
+    "PLATFORM_TOKEN_NOT_ALLOWED": "此操作需要登录会话，平台令牌不能使用。",
     "PLATFORM_TOKEN_SCOPE_INVALID": "令牌范围只能是 read 或 write，不能是“{{scope}}”。",
     "PLATFORM_TOKEN_NAME_INVALID": "令牌名称去除首尾空白后须为 1 到 {{max}} 个 UTF-8 字节。",
     "API_KEY_NAME_REQUIRED": "请填写 API Key 名称",

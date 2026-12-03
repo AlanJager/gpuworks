@@ -15,6 +15,8 @@ The only exception is an explicit administrator switch: the `inference_open_acce
 
 The rule covers every `/v1` route, including `/v1/models`, `/v1/key`, `/v1/files`, `/v1/batches`, `/v1/tokenize`, and `/v1/detokenize`. The 401 code depends on the entry point: gateway routes return `INVALID_API_KEY` (`type` `authentication_error`; see [Errors](#错误)), while Files and Batches return the OpenAI-format `invalid_api_key`.
 
+When the key itself is valid but the account it belongs to is disabled, the answer is 403, not 401: code `USER_DISABLED` on gateway routes (`type` `permission_error`) and `user_disabled` on Files and Batches. Keep the key; it works again once an administrator enables the account (see [Accounts in the API reference](api.md#accounts账号与外部身份)). Only a request carrying the whole, correct key gets this code; a wrong key is still 401.
+
 When a request presents a key but the server cannot read the key's record right now (for example, while the control-plane database changes leader), the key's validity cannot be decided, so the answer is not 401 but 503 with `Retry-After: 2`: code `SERVICE_UNAVAILABLE` on gateway routes and `service_unavailable` on Files and Batches. Keep the key and send the request again later; the cause is in the server log (`proxy could not check the API key`, one line per about 10 seconds of the same failure).
 
 `GET /v1/models` lists the served names the gateway can route right now (read from the gateway's event-driven route table, not the database): active deployments only, each served name once, in name order; a scoped key sees only the served names of deployments it may call. A deployment just created or stopped appears or disappears once the route table rebuilds: at most about 0.5 s after the deployment's event, and every 2 s regardless.
@@ -264,6 +266,7 @@ Every `/v1` response, including a request refused before forwarding, carries `X-
 | `code` | Status | `type` | `param` | Meaning |
 |---|---|---|---|---|
 | `INVALID_API_KEY` | 401 | `authentication_error` | — | The API key is missing or invalid |
+| `USER_DISABLED` | 403 | `permission_error` | — | The key is valid, but the account it belongs to is disabled; it works again once an administrator enables the account |
 | `MODEL_ACCESS_DENIED` | 403 | `permission_error` | `model` | This API key may not call the model (`params.model`) |
 | `MODEL_REQUIRED` | 400 | `invalid_request_error` | `model` | The request names no `model` |
 | `PRIORITY_CLASS_UNKNOWN` | 400 | `invalid_request_error` | — | The name in header `params.header` (`X-GPUWorks-Priority-Class`) is no priority class; refused under every key policy, without forwarding or waking a sleeping deployment |
@@ -315,6 +318,7 @@ The gateway does not emulate all OpenAI product APIs. For the exact capabilities
 | Status code | What to check |
 |---|---|
 | 401 `INVALID_API_KEY` | Check `Authorization: Bearer <key>` first. When no key is sent at all, confirm whether anonymous access is really wanted (see [Authentication](#认证)); `/v1` refuses every request without a key by default |
+| 403 `USER_DISABLED` | The key's account is disabled; ask an administrator to enable it under account management. Keep the key |
 | 404 `MODEL_NOT_FOUND` / `MODEL_ROUTE_NOT_EXPOSED` | Check the `model` name; for Playground, also check the contract |
 | 503 | Look up the `code` in [Errors](#错误): asleep, starting, node offline, or data lane reconnecting |
 | 502 `UPSTREAM_UNAVAILABLE` | Check tunnel and engine logs |
@@ -322,7 +326,7 @@ The gateway does not emulate all OpenAI product APIs. For the exact capabilities
 Streaming SSE and binary responses (such as WAV) are forwarded with their original content type without truncation.
 
 <!-- translation-source-sha256: 146ba1db59f6915d93d5c0497a63492d4efae6d2c61d64e6ba4f34e24120be14 # OpenAI-Compatible Gateway -->
-<!-- translation-source-sha256: 960baf47e3c55c972290443036f48f41fb0438ef1fb3b45bdb8cae1e07e90f83 ## Authentication -->
+<!-- translation-source-sha256: 9f6e97748ee66956e0d029de80815fab306451c541f0bf15fecd26df9e006265 ## Authentication -->
 <!-- translation-source-sha256: 389d4b5522a5bd3216a5041c7dac412010d158cc57bd4bb5ad5788145d664111 ## Supported Operations -->
 <!-- translation-source-sha256: 7bf01655b1c8196029d9b3ac65802f9f07b54314ee15dfcd83cb02319629c518 ## Replica Selection and Retries -->
 <!-- translation-source-sha256: 6acb770e47b044aaa2f5ae020be8de5399e18f1c1a2ca8766b6335625d6cff3b ## Batches (Files and Batches) -->
@@ -337,6 +341,6 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 <!-- translation-source-sha256: 9c37d4f05b6f03c9e6aff79e566c378a64251aaa8a9fdb9a0f2af24fb3a2745d ### Obtain Usage for Streaming Requests -->
 <!-- translation-source-sha256: b1aad95e9d7e77247af93d91aabebaafbbdcd7f28bfb207c6b8fec973a997271 ### Usage for Messages and Responses -->
 <!-- translation-source-sha256: 1e99cb203865e1dc47e85e652d668709bf98e039c55d60b02f03d99d54a77696 ### Source of Cache Hit Counts in PD Disaggregation Deployments -->
-<!-- translation-source-sha256: 8ac3df4204e65df8f8889fdec264ca8074169d7804f9c4db84ec475e7ffc5502 ## Errors -->
+<!-- translation-source-sha256: 8599e4ec8ec12351fad7b72d308c5eb65734e928186996b7d2a1c903015b5138 ## Errors -->
 <!-- translation-source-sha256: 8ae89817b16c25868b3a33ebd10d60695c312cb82bf517b25aef2b73b85182c8 ## Playground -->
-<!-- translation-source-sha256: 9923f454eda93d5f4500f52ff744daba8ddd4870a4f1564e373d004af15c11b7 ## Differences and Troubleshooting -->
+<!-- translation-source-sha256: 426389e74226d77e3e03309ff7ed867e60f4d5fe2693af736bab00b6a6d88801 ## Differences and Troubleshooting -->

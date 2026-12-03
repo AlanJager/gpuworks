@@ -396,7 +396,7 @@ func (n *NodeRuntime) applyForeignProcesses(ctx context.Context, gpus []proto.GP
 		if !accelerator.CardUsable(card.Ownership) {
 			continue
 		}
-		if n.cardSmoke.Touched(ident, smokeOccupancyGrace+asked.Sub(listed)) {
+		if n.cardSmoke.Load().runnerOrNil().Touched(ident, smokeOccupancyGrace+asked.Sub(listed)) {
 			// The runtime check's own process is on the card, or was when
 			// the vendor tool listed it. The check only asks cards nobody
 			// uses, so the last answer stands for this round.

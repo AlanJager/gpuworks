@@ -78,10 +78,13 @@ func (t *TenantStore) AuthenticateUser(username, password string) (*User, error)
 	return &u, nil
 }
 
-// apiKeyOwnerRefused reports whether a key's owner refuses the key. It is
-// read on the paths that authenticate a long-lived credential (an inference
-// API key): the row's own copy is what counts, and a cache in another process
-// reaches it when its TTL runs out (ADR 0085 decision 7).
+// apiKeyOwnerRefused answers whether a key's owner refuses the key: nil when
+// it does not, errAPIKeyOwnerDisabled for a disabled owner, ErrInvalidAPIKey
+// for an owner of another tenant, and the store's error, wrapped, when the
+// owner could not be read. It is read on the paths that authenticate a
+// long-lived credential (an inference API key): the row's own copy is what
+// counts, and a cache in another process reaches it when its TTL runs out
+// (ADR 0085 decision 7).
 //
 // Keys do not record a tenant until step 2 of ADR 0094, so the owner is read
 // in the default tenant (credentialOwners, decision 4), and a disabled one
@@ -91,22 +94,28 @@ func (t *TenantStore) AuthenticateUser(username, password string) (*User, error)
 // a session or platform token, while a key with no account row at all (the
 // historical user 0 keys of ADR 0073, or an owner deleted outside the API) is
 // not refused, since only an account that exists can be disabled.
-func apiKeyOwnerRefused(db *gorm.DB, userID uint) (bool, error) {
+func apiKeyOwnerRefused(db *gorm.DB, userID uint) error {
 	if userID == 0 {
-		return false, nil
+		return nil
 	}
 	var owners []User
 	if err := credentialOwners(db).Select("id", "disabled_at").Where("id = ?", userID).Limit(1).Find(&owners).Error; err != nil {
-		return false, err
+		return fmt.Errorf("read API key owner: %w", err)
 	}
 	if len(owners) == 1 {
-		return owners[0].DisabledAt != nil, nil
+		if owners[0].DisabledAt != nil {
+			return errAPIKeyOwnerDisabled
+		}
+		return nil
 	}
 	var elsewhere int64
 	if err := acrossTenants(db).users().Where("id = ?", userID).Count(&elsewhere).Error; err != nil {
-		return false, err
+		return fmt.Errorf("read API key owner: %w", err)
 	}
-	return elsewhere > 0, nil
+	if elsewhere > 0 {
+		return ErrInvalidAPIKey
+	}
+	return nil
 }
 
 // SetUserPassword replaces a user's password hash, in the default tenant.
@@ -237,6 +246,13 @@ type APIKeyIdentity struct {
 // nothing about the credential.
 var ErrInvalidAPIKey = errors.New("invalid API key")
 
+// errAPIKeyOwnerDisabled is ResolveAPIKey's answer for the whole secret of a
+// key whose owner is disabled: a refused key (ErrInvalidAPIKey, so a caller
+// that only asks that refuses it) that also says why (ErrUserDisabled, which
+// the gateway answers as USER_DISABLED, ADR 0085 decision 7). Only the
+// secret's holder learns it: it is given after the hash verified.
+var errAPIKeyOwnerDisabled = fmt.Errorf("%w: %w", ErrInvalidAPIKey, ErrUserDisabled)
+
 // VerifyAPIKey validates a presented key (prefix lookup + argon2id verify) and
 // touches LastUsed. False when the key is invalid or could not be checked.
 func (s *Store) VerifyAPIKey(presented string) bool {
@@ -247,8 +263,8 @@ func (s *Store) VerifyAPIKey(presented string) bool {
 // ResolveAPIKey is VerifyAPIKey that also says which key and owner the
 // secret belongs to; the gateway attributes each request to them. A refused
 // credential is ErrInvalidAPIKey; a failed read is returned wrapped, so the
-// caller can tell "send another key" from "send the request again". Neither
-// is cached.
+// caller can tell "send another key" from "send the request again". The key
+// of a disabled owner is also ErrUserDisabled. None of them is cached.
 func (s *Store) ResolveAPIKey(presented string) (APIKeyIdentity, error) {
 	digest := sha256.Sum256([]byte(presented))
 	if cached, ok := s.apiKeys.lookup(digest); ok {
@@ -288,13 +304,10 @@ func (s *Store) checkAPIKey(presented string, digest [sha256.Size]byte) (APIKeyI
 	if !verifyAPIKeyHash(presented, k.Hash) {
 		return APIKeyIdentity{}, ErrInvalidAPIKey
 	}
-	refused, err := apiKeyOwnerRefused(s.db, k.UserID)
-	if err != nil {
-		return APIKeyIdentity{}, fmt.Errorf("read API key owner: %w", err)
-	}
-	if refused {
-		// Refused, and not cached: a cache entry would outlive an enable.
-		return APIKeyIdentity{}, ErrInvalidAPIKey
+	if err := apiKeyOwnerRefused(s.db, k.UserID); err != nil {
+		// Refused or unread, and not cached: a cache entry would outlive an
+		// enable.
+		return APIKeyIdentity{}, err
 	}
 	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Restricted: k.Restricted, Priority: k.priorityBinding()}
 	if k.Restricted {

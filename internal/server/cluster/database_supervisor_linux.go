@@ -28,8 +28,6 @@ import (
 const (
 	// helperBinaryName is installed beside the server executable.
 	helperBinaryName = "gpuworks-dqlite"
-	// helperBinaryEnv overrides the location, for tests and unusual layouts.
-	helperBinaryEnv = "GPUWORKS_DQLITE_BIN"
 	// helperStartAttempts covers a restart right after the previous server
 	// died: its child still holds the directory lock and the port until the
 	// kernel delivers the parent-death signal.
@@ -147,7 +145,7 @@ func (p *helperProcess) discard() {
 }
 
 func helperBinary() (string, error) {
-	if path := os.Getenv(helperBinaryEnv); path != "" {
+	if path := os.Getenv(HelperBinaryEnv); path != "" {
 		return path, nil
 	}
 	exe, err := os.Executable()
