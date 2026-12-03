@@ -84,6 +84,16 @@ a numeric check against a reference that does not run on the card:
    with MUSA 4.3.6 gave the same cosine to six digits.
 3. Only then run the serving and chat cases, at every parallel size the tag
    claims.
+4. For a pooling model — an embedding or a reranker — assert on a batch, not
+   on single requests. Fill one batch with the same input repeated: the
+   embeddings must then have pairwise cosine 1, the reranker scores must all
+   be equal, and both must match what a batch of one returns. This needs no
+   reference model and costs one request, and it catches what per-request
+   smoke tests cannot: measured on an MTT S4000 with the vendor's vLLM
+   0.28 build, `bge-reranker-v2-m3` returns 0.1490 for a batch of one at
+   every input length but 0.1518 / 0.1511 / 0.1494 / 0.1177 for four
+   identical documents, and `bge-m3` gives pairwise cosine 0.9968 for eight
+   identical texts. Only a batch of one is trustworthy there.
 
 ## Known MUSA behaviour the recipe and the templates have to account for
 
