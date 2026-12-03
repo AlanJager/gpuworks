@@ -169,7 +169,7 @@ func (a *App) configureSecureSessionRoute(route store.ClusterSessionRoute, sessi
 		if peerKey == "" {
 			return nil, errors.New("member session target is not live and admitted")
 		}
-		client := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{bundle.tls.Certificates[0]}, SessionTicketsDisabled: true,
+		client := &tls.Config{MinVersion: tls.VersionTLS13, GetClientCertificate: bundle.getClientCertificate, SessionTicketsDisabled: true,
 			// The confirmed membership pins the target address and public key. The
 			// enrollment hostname can differ from the Raft address, so validate
 			// the pinned member certificate instead of a DNS name.

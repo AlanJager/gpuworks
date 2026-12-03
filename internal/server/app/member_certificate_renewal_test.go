@@ -36,6 +36,7 @@ type renewalCluster struct {
 	clusterID string
 	pin       string
 	ca        []byte
+	caKey     []byte
 	authority *identity.Authority
 	trust     *identity.Trust
 	store     *store.Store
@@ -43,14 +44,16 @@ type renewalCluster struct {
 	seedKey   string
 	server    *httptest.Server
 	requests  atomic.Int64
+	// lastClient is the client certificate of the latest request.
+	lastClient atomic.Pointer[x509.Certificate]
 }
 
 func newRenewalCluster(t *testing.T) *renewalCluster {
 	t.Helper()
 	c := &renewalCluster{now: time.Now().UTC(), clusterID: strings.Repeat("c", 32)}
-	var caKey []byte
 	var err error
-	c.ca, caKey, err = identity.NewAuthority(c.clusterID, c.now)
+	c.ca, c.caKey, err = identity.NewAuthority(c.clusterID, c.now)
+	caKey := c.caKey
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +78,12 @@ func newRenewalCluster(t *testing.T) *renewalCluster {
 	if _, err := c.store.InitializeClusterSeedAdmission(t.Context(), c.clusterID, seedFingerprint, "127.0.0.1:9910"); err != nil {
 		t.Fatal(err)
 	}
-	admin := store.User{TenantID: store.DefaultTenantID, Username: "renewal-admin", Role: "admin"}
-	if err := c.store.DB().Create(&admin).Error; err != nil {
+	// The administrator memberAdminSession signs in as.
+	if _, _, _, err := c.store.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := c.store.AuthenticateUser("admin", "gpuworks-test-password-2026")
+	if err != nil {
 		t.Fatal(err)
 	}
 	c.admin = admin.ID
@@ -101,6 +108,9 @@ func newRenewalCluster(t *testing.T) *renewalCluster {
 	c.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == enrollment.ClusterCertificateRenewalPath {
 			c.requests.Add(1)
+		}
+		if r.TLS != nil && len(r.TLS.PeerCertificates) != 0 {
+			c.lastClient.Store(r.TLS.PeerCertificates[0])
 		}
 		handler.ServeHTTP(w, r)
 	}))
@@ -474,5 +484,77 @@ func TestMemberHealthSaysWhenTheMemberCertificateExpires(t *testing.T) {
 	renewed := `"certificate_expires_at":"` + member.leaf().NotAfter.UTC().Format(time.RFC3339) + `"`
 	if got := requestMemberEntry(entry, http.MethodGet, "/api/v1/healthz", token); !strings.Contains(got.Body.String(), renewed) {
 		t.Fatalf("health does not report the renewed certificate: %s", got.Body.String())
+	}
+}
+
+// installEnrollment writes a member's complete enrollment material, as
+// cluster-init or a join leaves it, so the bundle is read the production way.
+func (c *renewalCluster) installEnrollment(t *testing.T, member *enrollmentBundle) {
+	t.Helper()
+	dir := filepath.Join(member.dataDir, enrollmentDirectory)
+	master := []byte("renewal-master-secret")
+	settings, err := json.Marshal(EnrollmentInfo{ClusterID: c.clusterID, CAFingerprint: c.pin, Protocol: store.ClusterProtocolVersion, ListenAddress: "127.0.0.1:9443", PublicURL: "https://127.0.0.1:9443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string][]byte{
+		filepath.Join(member.dataDir, "master.key"): master,
+		filepath.Join(dir, "config.json"):           settings,
+		filepath.Join(dir, "ca.pem"):                c.ca,
+		filepath.Join(dir, "ca.key"):                c.caKey,
+		filepath.Join(dir, "master.binding"):        enrollmentMasterBinding(c.caKey, master),
+	} {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAMemberReadFromItsFilesPresentsItsRenewalOnTheNextMemberRequest(t *testing.T) {
+	t.Setenv("GPUWORKS_MASTER_SECRET", "")
+	c := newRenewalCluster(t)
+	joined := c.join(t, "127.0.0.1:9920", "127.0.0.1:9920", 30*24*time.Hour)
+	c.installEnrollment(t, joined)
+	bundle, err := readEnrollmentBundle(joined.dataDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bundle.member == nil || len(bundle.tls.Certificates) != 0 || bundle.tls.GetCertificate == nil {
+		t.Fatal("the production bundle pins a fixed certificate")
+	}
+	client, err := memberMaterialClient(bundle, c.server.URL, c.seedKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func() *x509.Certificate {
+		t.Helper()
+		client.CloseIdleConnections()
+		response, err := client.Post(c.server.URL+"/_cluster/unknown", "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return c.lastClient.Load()
+	}
+	before := bundle.leaf()
+	if got := ask(); got == nil || !got.Equal(before) {
+		t.Fatal("the member request did not present the member certificate")
+	}
+	clock := c.now.Add(29 * 24 * time.Hour)
+	var log bytes.Buffer
+	if _, err := c.renewer(t, bundle, &clock, &log).check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(); got == nil || got.Equal(before) || !got.Equal(bundle.leaf()) {
+		t.Fatal("the next member request did not present the renewal")
+	}
+	// A bundle read again, as each business generation reads it, presents
+	// the renewal too.
+	again, err := readEnrollmentBundle(joined.dataDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.leaf().Equal(bundle.leaf()) || !presentedBy(t, again.tls).Equal(bundle.leaf()) {
+		t.Fatal("a bundle read after the renewal does not present it")
 	}
 }

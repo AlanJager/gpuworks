@@ -31,6 +31,13 @@ func MemberRenewalDue(certificate *x509.Certificate, now time.Time) bool {
 	return certificate != nil && certificate.NotAfter.Sub(now) < MemberRenewalWindow
 }
 
+// IssueMemberCertificate issues a member certificate for MemberLifetime, the
+// one lifetime every member certificate has. The caller's obligations are
+// those of IssueMemberWithAdditionalHost.
+func (a *Authority) IssueMemberCertificate(csrPEM []byte, admittedKey, address, additionalHost string, now time.Time) ([]byte, error) {
+	return a.IssueMemberWithAdditionalHost(csrPEM, admittedKey, address, additionalHost, now, MemberLifetime)
+}
+
 // MemberCertificateOptions says where a member certificate is installed and
 // how it is presented.
 type MemberCertificateOptions struct {
@@ -89,9 +96,13 @@ func NewMemberCertificate(trust *Trust, certificatePEM, keyPEM []byte, now time.
 		return nil, err
 	}
 	m.fingerprint = fingerprint
+	// The file's current version counts as seen only when it holds what the
+	// caller read; a renewal installed since is then taken on first use.
 	if options.Path != "" {
 		if stamp, err := statMemberCertificate(options.Path); err == nil {
-			m.stamp = stamp
+			if data, err := readMemberCertificate(options.Path); err == nil && bytes.Equal(data, certificatePEM) {
+				m.stamp = stamp
+			}
 		}
 	}
 	m.current.Store(presented)

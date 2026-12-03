@@ -103,7 +103,7 @@ func renewMemberCertificate(r *http.Request, bundle *enrollmentBundle, st *store
 		return unavailable("the member's admission could not be confirmed")
 	}
 	admission, approved, err := st.ClusterCertificateAuthorization(r.Context(), bundle.info.ClusterID, key)
-	if errors.Is(err, store.ErrClusterAdmissionRejected) {
+	if errors.Is(err, store.ErrClusterAdmissionRejected) || errors.Is(err, store.ErrClusterEnrollmentOriginInvalid) || errors.Is(err, store.ErrClusterIdentityConflict) {
 		return refused("the member is no longer admitted")
 	} else if err != nil {
 		return unavailable("the member's admission could not be read")
@@ -121,7 +121,7 @@ func renewMemberCertificate(r *http.Request, bundle *enrollmentBundle, st *store
 			additional = origin.Hostname()
 		}
 	}
-	certificate, err := bundle.issuer.IssueMemberWithAdditionalHost(csr, key, admission.Address, additional, now, identity.MemberLifetime)
+	certificate, err := bundle.issuer.IssueMemberCertificate(csr, key, admission.Address, additional, now)
 	if err != nil {
 		return unavailable("the cluster authority could not issue the renewal")
 	}

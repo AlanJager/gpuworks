@@ -311,8 +311,21 @@ func TestJoinedMembersNearExpiryRenewAndReplicateAfterTheOldCertificatesExpire(t
 			defer done()
 			_ = server.Close(stop)
 		})
-		if err := m.store.SetClusterEnrollmentOriginForVerifiedKey(ctx, expected, m.keyFP, "https://"+server.Addr()); err != nil {
-			t.Fatal(err)
+		// The pools may still hold a connection to a member restarted above;
+		// database/sql drops it on the first use, so the write is retried.
+		for attempt := 1; ; attempt++ {
+			err := m.store.SetClusterEnrollmentOriginForVerifiedKey(ctx, expected, m.keyFP, "https://"+server.Addr())
+			if err == nil {
+				break
+			}
+			if attempt == 20 {
+				t.Fatal(err)
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-time.After(250 * time.Millisecond):
+			}
 		}
 	}
 
@@ -392,8 +405,11 @@ func TestJoinedMembersNearExpiryRenewAndReplicateAfterTheOldCertificatesExpire(t
 	// Each joined member leads in turn and commits: a majority of new
 	// connections reaches it and accepts it.
 	for i, m := range members[1:] {
-		if err := members[0].db.Transfer(ctx, m.db.ID); err != nil {
-			t.Fatalf("leadership did not move to member %d: %v", i+1, err)
+		// The leader refuses a transfer to itself.
+		if leader, err := m.db.Leader(ctx); err != nil || leader.ID != m.db.ID {
+			if err := members[0].db.Transfer(ctx, m.db.ID); err != nil {
+				t.Fatalf("leadership did not move to member %d: %v", i+1, err)
+			}
 		}
 		if leader, err := m.db.Leader(ctx); err != nil || leader.ID != m.db.ID {
 			t.Fatalf("member %d does not lead after the transfer: %+v %v", i+1, leader, err)

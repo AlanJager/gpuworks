@@ -157,6 +157,15 @@ func TestMemberCertificateTakesTheInstalledFileOnItsNextUse(t *testing.T) {
 	if presented.Leaf.SerialNumber.Cmp(leafOf(t, renewed).SerialNumber) != 0 || member.Rejected() != nil {
 		t.Fatalf("the installed renewal was not presented (rejected=%v)", member.Rejected())
 	}
+	// A reader constructed from content read before the renewal was
+	// installed takes the installed file on first use.
+	late, err := NewMemberCertificate(f.trust, certificate, key, f.now, MemberCertificateOptions{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if late.Leaf().SerialNumber.Cmp(leafOf(t, renewed).SerialNumber) != 0 {
+		t.Fatal("a reader built from stale content kept it after the file was renewed")
+	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}

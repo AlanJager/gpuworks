@@ -24,7 +24,9 @@
 2. **剩余有效期不足一个有效期的三分之一时续期**（`identity.MemberRenewalWindow = MemberLifetime/3`，约 122 天）。
    - 窗口按 `MemberLifetime` 计算，不按证书自己的有效期计算。所以升级前签发的 30 天证书在新版本第一次检查时就落在窗口里，启动后立即续期（见后果中的存量集群）。
    - 每个成员的 server 进程跑一个续期循环（`memberCertificateRenewer`）。不到期时下一次检查在进入窗口的时刻，最多间隔 12 小时；续期失败后按 1、2、4…分钟退避，上限 1 小时。
-   - 循环随成员的服务一起运行：已建立业务的单机成员在 `memberRuntime.start` 里启动，关着业务的已加入成员在 `runJoinedMaterialLifecycle` 里启动。业务关着时也续期，因为业务可能正是因为别的成员证书出了问题才关的。
+   - 循环随成员的服务一起运行：已建立业务的单机成员在 `memberRuntime.start` 里启动，关着业务的已加入成员在 `runJoinedMaterialLifecycle` 里启动。业务关着时也续期，因为业务可能正是因为别的成员证书出了问题才关的。还在等待表结构分类、没有可用存储的成员（`legacyClosed`）不续期：它做不了多数确认的写入，分类完成后才开始。
+   - 签发截止于根证书到期，所以根证书最后 122 天里续期后仍在窗口内。这时不每分钟重试，记一行 `member certificate renewal is limited by the cluster authority's expiry`，12 小时后再看（见决策 8）。
+   - 已安装的证书文件读不出或校验不过时，每次检查记一行 `installed member certificate is not taken`，成员继续出示内存里的证书。请求方时钟比签发方慢 5 分钟以上时，新证书在请求方看来尚未生效，不会被采用，错误里写明时钟落后。
 3. **续期走成员路由，发给数据库 leader**：`POST /_cluster/certificate-renewal`，挂在注册监听器上，与 `/_cluster/enrollment-origin` 等成员路由并列；已打开的业务代际与关着业务的成员都提供它。
    - **请求方**：先从多数确认过的成员关系（`GrantClusterMembership`）里找出 leader（`ObservedActionLeader`）登记的注册地址和它的公钥，再用要续期的那张证书做客户端证书发请求，并把服务端钉在这个公钥上。请求体只有 `{csr_pem}`：本成员现有私钥的 CSR，不换密钥。
    - **签发方**依次检查：
@@ -89,7 +91,7 @@
 - 注册监听器的路由清单多一条 `POST /_cluster/certificate-renewal`。
 - **存量集群（soak）**：成员带的是 30 天证书。换上新版本后，只要证书还没过期，第一次检查就续成 365 天：server 自己的连接立即换上；辅助程序的连接取决于辅助程序（决策 5）。已经过期的成员按决策 7 重新加入。
 - **企业版需要跟进**（不在本改动内）：
-  - **辅助程序热加载（续期在复制连接上生效的前提）**：`dqlite/cmd/gpuworks-dqlite/transport.go` 的 `loadTransportTLS` 改用 `identity.NewMemberCertificate(trust, certPEM, keyPEM, now, identity.MemberCertificateOptions{Path: certPath})` 和 `trust.MemberTLSConfigs(member, owner.authorize)`，再接上 `withPeerLiveness`。改动后辅助程序在每次握手前重新读取 `--cert` 指向的文件。辅助程序协议版本不变：server 不依赖这一点，它观测辅助程序出示的证书。在辅助程序改好之前，soak 集群升级后要在原 30 天证书到期之前再重启一次每个成员。
+  - **辅助程序热加载（续期在复制连接上生效的前提）**：`dqlite/cmd/gpuworks-dqlite/transport.go` 的 `loadTransportTLS` 改用 `identity.NewMemberCertificate(trust, certPEM, keyPEM, now, identity.MemberCertificateOptions{Path: certPath})` 和 `trust.MemberTLSConfigs(member, owner.authorize)`，保留对本成员自己的 `owner.authorize(member.KeyFingerprint())`，再接上 `withPeerLiveness`。改动后辅助程序在每次握手前重新读取 `--cert` 指向的文件。辅助程序协议版本不变：server 不依赖这一点，它观测辅助程序出示的证书。在辅助程序改好之前，soak 集群升级后要在原 30 天证书到期之前再重启一次每个成员。
   - **高可用页**：显示每个成员的证书到期时间，以及「证书 N 天后到期」。剩余不足 122 天时用警告色。数据来源可以是各成员 `/api/v1/healthz` 的 `certificate_expires_at`；也可以在开源的 `ClusterObservedMember` 上加同名字段，值取自 `cluster-status` 已经在做的注册监听器握手（对方证书的 `NotAfter`）。后者需要开源改动，另提。
   - **`cluster-status` 的文字报告**：每个成员加一行证书到期时间。
   - **移除成员的命令**（GWKS-453）：决策 7 的恢复步骤依赖它。

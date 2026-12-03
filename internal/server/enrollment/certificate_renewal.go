@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -77,6 +78,9 @@ func (c *Client) RenewClusterCertificate(ctx context.Context, certificatePEM, ke
 		return nil, errors.New("renewed certificate does not hold exactly one certificate for this member's key")
 	}
 	if err := current.Replace(renewed, now); err != nil {
+		if leaf, parseErr := identity.ParseMemberCertificate(renewed); parseErr == nil && now.Before(leaf.NotBefore) {
+			return nil, fmt.Errorf("renewed certificate is valid from %s, after this member's clock (%s): the clock is behind the issuer's: %w", leaf.NotBefore.Format(time.RFC3339), now.Format(time.RFC3339), err)
+		}
 		return nil, err
 	}
 	return renewed, nil

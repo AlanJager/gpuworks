@@ -103,6 +103,9 @@ func (r *memberCertificateRenewer) run(ctx context.Context) {
 func (r *memberCertificateRenewer) check(ctx context.Context) (time.Duration, error) {
 	now := r.now()
 	current := r.bundle.member.Leaf()
+	if err := r.bundle.member.Rejected(); err != nil {
+		r.log.Warn("installed member certificate is not taken; this member keeps presenting its current one", "not_after", current.NotAfter, "err", err)
+	}
 	r.observeDatabase(ctx, current)
 	if !identity.MemberRenewalDue(current, now) {
 		return nextRenewalCheck(current, now), nil
@@ -124,6 +127,13 @@ func (r *memberCertificateRenewer) check(ctx context.Context) (time.Duration, er
 	leaf := r.bundle.member.Leaf()
 	r.log.Info("member certificate renewed", "previous_not_after", current.NotAfter, "not_after", leaf.NotAfter, "issuer_key", issuerKey)
 	r.observeDatabase(ctx, leaf)
+	if identity.MemberRenewalDue(leaf, now) {
+		// Issuance stops at the cluster authority's own expiry, so near it a
+		// renewal cannot leave the window. Renewing every minute would not
+		// help; the authority has to be rotated (docs/adr/0119).
+		r.log.Warn("member certificate renewal is limited by the cluster authority's expiry", "not_after", leaf.NotAfter)
+		return certificateRenewalCheckInterval, nil
+	}
 	return nextRenewalCheck(leaf, now), nil
 }
 
