@@ -36,6 +36,8 @@ Missing or invalid credentials, or an expired or revoked session, return `401 AU
 
 `JWT` is a historical abbreviation in these tables. It does not mean that only Bearer JWTs are accepted. Routes that use dedicated credentials, such as node connections, are labeled separately.
 
+Every management route also declares an action (`<resource>.<verb>`, such as `nodes.read`); see [Route Actions](#路由的动作) for the full list.
+
 ### Additional Restrictions on Platform API Tokens
 
 Platform tokens operate with the owner's **current role**, further restricted by their own `read` or `write` scope.
@@ -2545,6 +2547,432 @@ Errors of the upload request itself, all 400: `invalid_content_type`, `invalid_m
 
 **Execution and limits**: a batch's requests take the same gateway path as a client's request (routing by `body.model`, on-demand wake of sleeping deployments, usage counting, and request records attributed to the API key and user that created the batch). Each batch runs 8 requests at a time and all batches together have at most 64 requests in flight; progress is saved about every 5 seconds, and after a server restart unfinished batches resume from the latest checkpoint without sending again the requests that already have a result.
 
+## Route Actions
+
+Every core management route declares the action it performs ([ADR 0101](../adr/0101-action-authorization.md)). An action's scope is the data it acts on: `tenant` (a tenant's data), `catalog` (the platform catalog every tenant shares, used only for reads of models, images and templates) or `platform` (platform data or the installation as a whole). Its level is whether the caller must be an administrator: an administrator's action answers a member with `403 ADMINISTRATOR_REQUIRED`, which is `JWT(admin)` in the authentication column of the tables. Every route of one action has the same level.
+
+The routes without an action are a closed list: routes outside management authentication (sign-in and its options, `readyz`, `GET /api/v1/branding`, the kube and slurm routes reached with an enrollment token, the agent connection, the install script, the `/v1/*` inference endpoints and the console files), the account's own routes (`auth/me`, `auth/activity`, `auth/password`, reading notices and marking them read, `console/manifest`, `healthz`, `events`) and static dictionaries (`engines`, `accelerator-vendors`). A route with method `*` is mounted for every method. The `/v1` batch routes apply the same actions to the account that owns the API key. A few actions have no route of their own; a handler checks them on part of a request: `batches.read_all` (seeing everyone's batches), `apikeys.manage_all` (seeing and managing everyone's keys), `priority_classes.assign` for binding a priority class when creating a key or choosing one for a benchmark, and `images.manage` for a local image import.
+
+<!-- route-actions:begin (make api-docs) -->
+
+| Method | Path | Action | Scope | Level |
+|---|---|---|---|---|
+| GET | `/api/v1/agent-upgrades` | `agent_upgrades.read` | platform | member |
+| POST | `/api/v1/agent-upgrades` | `agent_upgrades.manage` | platform | administrator |
+| POST | `/api/v1/agent-upgrades/preview` | `agent_upgrades.manage` | platform | administrator |
+| GET | `/api/v1/agent-upgrades/summary` | `agent_upgrades.read` | platform | member |
+| GET | `/api/v1/agent-upgrades/{id}` | `agent_upgrades.read` | platform | member |
+| POST | `/api/v1/agent-upgrades/{id}/continue-preview` | `agent_upgrades.manage` | platform | administrator |
+| GET | `/api/v1/agent-upgrades/{id}/items` | `agent_upgrades.read` | platform | member |
+| POST | `/api/v1/agent-upgrades/{id}/items/{uuid}/release` | `agent_upgrades.manage` | platform | administrator |
+| POST | `/api/v1/agent-upgrades/{id}/stop` | `agent_upgrades.manage` | platform | administrator |
+| GET | `/api/v1/agent/rejects` | `nodes.read` | platform | member |
+| GET | `/api/v1/agent/upgrade-errors` | `agent_upgrades.read` | platform | member |
+| POST | `/api/v1/ai/ask` | `ai.ask` | tenant | member |
+| GET | `/api/v1/ai/available` | `ai.ask` | tenant | member |
+| GET | `/api/v1/ai/configs` | `ai.configure` | platform | member |
+| POST | `/api/v1/ai/configs` | `ai.configure` | platform | member |
+| POST | `/api/v1/ai/configs/test` | `ai.configure` | platform | member |
+| DELETE | `/api/v1/ai/configs/{id}` | `ai.configure` | platform | member |
+| PATCH | `/api/v1/ai/configs/{id}` | `ai.configure` | platform | member |
+| GET | `/api/v1/ai/instances/{uuid}/findings` | `ai.ask` | tenant | member |
+| GET | `/api/v1/ai/models/{id}/fit` | `ai.ask` | tenant | member |
+| GET | `/api/v1/ai/presets` | `ai.configure` | platform | member |
+| GET | `/api/v1/analytics/gpu-time` | `usage.read` | tenant | member |
+| GET | `/api/v1/analytics/gpus` | `fleet.read` | platform | member |
+| GET | `/api/v1/analytics/key-usage` | `usage.read_keys` | tenant | member |
+| GET | `/api/v1/analytics/quality` | `usage.read` | tenant | member |
+| GET | `/api/v1/analytics/usage` | `usage.read` | tenant | member |
+| GET | `/api/v1/apikeys` | `apikeys.read` | tenant | member |
+| POST | `/api/v1/apikeys` | `apikeys.manage` | tenant | member |
+| DELETE | `/api/v1/apikeys/{prefix}` | `apikeys.manage` | tenant | member |
+| PUT | `/api/v1/apikeys/{prefix}/priority` | `priority_classes.assign` | platform | administrator |
+| PUT | `/api/v1/apikeys/{prefix}/scope` | `apikeys.manage` | tenant | member |
+| GET | `/api/v1/batches` | `batches.read` | tenant | member |
+| POST | `/api/v1/batches` | `batches.create` | tenant | administrator |
+| GET | `/api/v1/batches/dictionary` | `batches.read` | tenant | member |
+| GET | `/api/v1/batches/{id}` | `batches.read` | tenant | member |
+| POST | `/api/v1/batches/{id}/cancel` | `batches.cancel` | tenant | administrator |
+| GET | `/api/v1/batches/{id}/files/{kind}` | `batches.read` | tenant | member |
+| GET | `/api/v1/benchmarks` | `benchmarks.read` | tenant | member |
+| POST | `/api/v1/benchmarks` | `benchmarks.run` | tenant | member |
+| POST | `/api/v1/benchmarks/datasets/import` | `benchmarks.run` | tenant | member |
+| GET | `/api/v1/benchmarks/meta` | `benchmarks.read` | tenant | member |
+| POST | `/api/v1/benchmarks/models` | `benchmarks.run` | tenant | member |
+| POST | `/api/v1/benchmarks/probe` | `benchmarks.run` | tenant | member |
+| POST | `/api/v1/benchmarks/tokenizers/import` | `benchmarks.run` | tenant | member |
+| DELETE | `/api/v1/benchmarks/{id}` | `benchmarks.delete` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}` | `benchmarks.read` | tenant | member |
+| POST | `/api/v1/benchmarks/{id}/cancel` | `benchmarks.run` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}/curve` | `benchmarks.read` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | `benchmarks.read` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | `benchmarks.read` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | tenant | member |
+| PATCH | `/api/v1/branding` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/dashboard/attention` | `fleet.read` | platform | member |
+| GET | `/api/v1/dashboard/summary` | `fleet.read` | platform | member |
+| GET | `/api/v1/data-retention` | `settings.read` | platform | member |
+| PUT | `/api/v1/data-retention` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/data-retention/status` | `settings.read` | platform | member |
+| GET | `/api/v1/deployments` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments` | `deployments.create` | tenant | member |
+| POST | `/api/v1/deployments/preflight` | `deployments.create` | tenant | member |
+| DELETE | `/api/v1/deployments/{id}` | `deployments.delete` | tenant | member |
+| GET | `/api/v1/deployments/{id}` | `deployments.read` | tenant | member |
+| PUT | `/api/v1/deployments/{id}` | `deployments.update` | tenant | member |
+| GET | `/api/v1/deployments/{id}/candidates` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments/{id}/catalog-template` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments/{id}/clone` | `deployments.create` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/dgpu` | `deployments.update` | tenant | member |
+| GET | `/api/v1/deployments/{id}/draft` | `deployments.read` | tenant | member |
+| GET | `/api/v1/deployments/{id}/events` | `deployments.read` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/health-check` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/node-replacement` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/pd` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/placement-mode` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/replicas` | `deployments.operate` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/requirements` | `deployments.update` | tenant | member |
+| POST | `/api/v1/deployments/{id}/restart` | `deployments.operate` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/routing` | `deployments.update` | tenant | member |
+| GET | `/api/v1/deployments/{id}/schedule` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments/{id}/schedule` | `deployments.update` | tenant | member |
+| DELETE | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | tenant | member |
+| POST | `/api/v1/deployments/{id}/sleep` | `deployments.operate` | tenant | member |
+| POST | `/api/v1/deployments/{id}/start` | `deployments.operate` | tenant | member |
+| POST | `/api/v1/deployments/{id}/stop` | `deployments.operate` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/tokenize` | `deployments.update` | tenant | member |
+| POST | `/api/v1/deployments/{id}/units/retry` | `deployments.operate` | tenant | member |
+| POST | `/api/v1/deployments/{id}/units/suggest` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments/{id}/wake` | `deployments.operate` | tenant | member |
+| POST | `/api/v1/deployments/{id}/wake-on-request` | `deployments.operate` | tenant | member |
+| DELETE | `/api/v1/deployments/{id}/wake-waiting` | `deployments.operate` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/yield-policy` | `deployments.update` | tenant | member |
+| GET | `/api/v1/dgpus` | `fleet.read` | platform | member |
+| GET | `/api/v1/diagnostics/bundles` | `diagnostics.manage` | platform | administrator |
+| POST | `/api/v1/diagnostics/bundles` | `diagnostics.manage` | platform | administrator |
+| GET | `/api/v1/diagnostics/bundles/{id}` | `diagnostics.manage` | platform | administrator |
+| GET | `/api/v1/diagnostics/bundles/{id}/download` | `diagnostics.manage` | platform | administrator |
+| DELETE | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | platform | administrator |
+| GET | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | platform | administrator |
+| POST | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | platform | administrator |
+| POST | `/api/v1/evaluate` | `deployments.create` | tenant | member |
+| GET | `/api/v1/experience` | `server.configure` | platform | administrator |
+| PUT | `/api/v1/experience/enabled` | `server.configure` | platform | administrator |
+| POST | `/api/v1/experience/password` | `server.configure` | platform | administrator |
+| POST | `/api/v1/experience/reset` | `server.configure` | platform | administrator |
+| GET | `/api/v1/gpus` | `fleet.read` | platform | member |
+| DELETE | `/api/v1/image-series/{id}` | `images.manage` | platform | administrator |
+| GET | `/api/v1/images` | `images.read` | catalog | member |
+| GET | `/api/v1/images/community/browse` | `images.read` | catalog | member |
+| GET | `/api/v1/images/community/repos` | `images.read` | catalog | member |
+| GET | `/api/v1/images/engines` | `images.read` | catalog | member |
+| POST | `/api/v1/images/import` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/nodes/{uuid}/preview-archive-path` | `images.manage` | platform | administrator |
+| GET | `/api/v1/images/nodes/{uuid}/runtime-images` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/nodes/{uuid}/runtime-images/inspect` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/preview-archive-url` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/sync` | `images.manage` | platform | administrator |
+| GET | `/api/v1/images/versions` | `images.read` | catalog | member |
+| PATCH | `/api/v1/images/versions/{id}` | `images.manage` | platform | administrator |
+| DELETE | `/api/v1/images/{id}` | `images.manage` | platform | administrator |
+| GET | `/api/v1/images/{id}` | `images.read` | catalog | member |
+| PATCH | `/api/v1/images/{id}` | `images.manage` | platform | administrator |
+| DELETE | `/api/v1/images/{id}/nodes/{uuid}` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/cancel` | `images.distribute` | platform | member |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/inspect` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync` | `images.distribute` | platform | member |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/probe` | `images.distribute` | platform | member |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/retry` | `images.distribute` | platform | member |
+| DELETE | `/api/v1/inference-templates` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/chips` | `templates.read` | catalog | member |
+| POST | `/api/v1/inference-templates/clone` | `templates.manage` | platform | administrator |
+| POST | `/api/v1/inference-templates/evaluate` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/export/{digest}` | `templates.manage` | platform | administrator |
+| POST | `/api/v1/inference-templates/import` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/index` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/model/*` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/my-chips` | `templates.read` | catalog | member |
+| POST | `/api/v1/inference-templates/official` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/organizations` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/schema` | `templates.read` | catalog | member |
+| DELETE | `/api/v1/inference-templates/spec` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/summary` | `templates.read` | catalog | member |
+| POST | `/api/v1/inference-templates/sync` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/weight-models` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/weight-source-probe` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/yaml` | `templates.read` | catalog | member |
+| GET | `/api/v1/instances` | `instances.read` | tenant | member |
+| GET | `/api/v1/instances/{uuid}` | `instances.read` | tenant | member |
+| GET | `/api/v1/instances/{uuid}/events` | `instances.read` | tenant | member |
+| GET | `/api/v1/instances/{uuid}/launch-facts` | `instances.read` | tenant | member |
+| GET | `/api/v1/instances/{uuid}/logs` | `logs.read` | tenant | member |
+| POST | `/api/v1/instances/{uuid}/restart` | `instances.operate` | tenant | member |
+| POST | `/api/v1/instances/{uuid}/sleep` | `instances.operate` | tenant | member |
+| POST | `/api/v1/instances/{uuid}/wake` | `instances.operate` | tenant | member |
+| GET | `/api/v1/kube/clusters` | `clusters.read` | platform | member |
+| POST | `/api/v1/kube/clusters` | `clusters.manage` | platform | administrator |
+| DELETE | `/api/v1/kube/clusters/{uuid}` | `clusters.manage` | platform | administrator |
+| PUT | `/api/v1/kube/clusters/{uuid}` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/kube/clusters/{uuid}/apply` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/kube/clusters/{uuid}/manifest` | `clusters.manage` | platform | administrator |
+| PUT | `/api/v1/kube/clusters/{uuid}/pools` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/kube/clusters/{uuid}/remove` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/kube/clusters/{uuid}/revoke` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/kube/clusters/{uuid}/rollout` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/kube/defaults` | `clusters.read` | platform | member |
+| POST | `/api/v1/kube/precheck` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/logs/context` | `logs.read` | tenant | member |
+| GET | `/api/v1/logs/histogram` | `logs.read` | tenant | member |
+| GET | `/api/v1/logs/search` | `logs.read` | tenant | member |
+| POST | `/api/v1/mcp` | `mcp.call` | tenant | member |
+| PUT | `/api/v1/mcp/settings` | `mcp.configure` | platform | administrator |
+| GET | `/api/v1/mcp/status` | `mcp.call` | tenant | member |
+| GET | `/api/v1/metrics/plugins` | `plugins.read` | platform | administrator |
+| GET | `/api/v1/metrics/query` | `fleet.read` | platform | member |
+| GET | `/api/v1/models` | `models.read` | catalog | member |
+| POST | `/api/v1/models` | `models.create` | platform | member |
+| POST | `/api/v1/models/batch-delete` | `models.delete` | platform | administrator |
+| GET | `/api/v1/models/catalog` | `models.read` | catalog | member |
+| POST | `/api/v1/models/local` | `models.create` | platform | member |
+| POST | `/api/v1/models/local/preview` | `models.create` | platform | member |
+| GET | `/api/v1/models/presence` | `models.read` | catalog | member |
+| POST | `/api/v1/models/preview-url` | `models.create` | platform | member |
+| POST | `/api/v1/models/quick-register` | `models.create` | platform | member |
+| POST | `/api/v1/models/register-url` | `models.create` | platform | member |
+| DELETE | `/api/v1/models/{id}` | `models.delete` | platform | administrator |
+| GET | `/api/v1/models/{id}` | `models.read` | catalog | member |
+| PATCH | `/api/v1/models/{id}` | `models.update` | platform | member |
+| POST | `/api/v1/models/{id}/copy` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/download` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/download/cancel` | `models.distribute` | platform | member |
+| PATCH | `/api/v1/models/{id}/inference-config` | `models.update` | platform | member |
+| GET | `/api/v1/models/{id}/logo` | `models.read` | catalog | member |
+| POST | `/api/v1/models/{id}/metadata/refresh` | `models.update` | platform | member |
+| DELETE | `/api/v1/models/{id}/nodes/{uuid}` | `models.delete` | platform | administrator |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/cache/retry` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync/cancel` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync/probe` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/register-path` | `models.distribute` | platform | member |
+| DELETE | `/api/v1/models/{id}/storages/{storage_id}` | `models.delete` | platform | administrator |
+| GET | `/api/v1/monitor/deployments/{id}` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/deployments/{id}/latency` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/deployments/{id}/requests` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/deployments/{id}/signals` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/distributions` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/metrics` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/overview` | `fleet.read` | platform | member |
+| GET | `/api/v1/monitor/requests/lookup` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/series` | `monitor.read` | tenant | member |
+| GET | `/api/v1/networks` | `networks.read` | platform | member |
+| POST | `/api/v1/networks` | `networks.manage` | platform | administrator |
+| DELETE | `/api/v1/networks/{id}` | `networks.manage` | platform | administrator |
+| GET | `/api/v1/networks/{id}` | `networks.read` | platform | member |
+| PUT | `/api/v1/networks/{id}` | `networks.manage` | platform | administrator |
+| POST | `/api/v1/networks/{id}/attachments` | `networks.manage` | platform | administrator |
+| POST | `/api/v1/networks/{id}/attachments/batch` | `networks.manage` | platform | administrator |
+| DELETE | `/api/v1/networks/{id}/attachments/{attachmentID}` | `networks.manage` | platform | administrator |
+| PUT | `/api/v1/networks/{id}/attachments/{attachmentID}` | `networks.manage` | platform | administrator |
+| PUT | `/api/v1/networks/{id}/attachments/{attachmentID}/label` | `networks.manage` | platform | administrator |
+| POST | `/api/v1/networks/{id}/hcas` | `networks.manage` | platform | administrator |
+| GET | `/api/v1/networks/{id}/search` | `networks.read` | platform | member |
+| POST | `/api/v1/networks/{id}/tests` | `networks.test` | platform | administrator |
+| POST | `/api/v1/networks/{id}/tests/estimate` | `networks.test` | platform | administrator |
+| GET | `/api/v1/nodes` | `nodes.read` | platform | member |
+| POST | `/api/v1/nodes` | `nodes.enroll` | platform | administrator |
+| GET | `/api/v1/nodes/facets` | `nodes.read` | platform | member |
+| POST | `/api/v1/nodes/install` | `nodes.enroll` | platform | administrator |
+| PATCH | `/api/v1/nodes/management-roles` | `networks.manage` | platform | administrator |
+| POST | `/api/v1/nodes/precheck` | `nodes.enroll` | platform | administrator |
+| DELETE | `/api/v1/nodes/{uuid}` | `nodes.delete` | platform | member |
+| GET | `/api/v1/nodes/{uuid}` | `nodes.read` | platform | member |
+| PATCH | `/api/v1/nodes/{uuid}/accelerator` | `nodes.update` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/connection-diagnostics` | `nodes.access` | platform | administrator |
+| POST | `/api/v1/nodes/{uuid}/doctor` | `nodes.operate` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/evict` | `nodes.operate` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/fs` | `nodes.read` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/gpus/recheck` | `nodes.operate` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/gpus/scheduling` | `nodes.operate` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/health-checks` | `nodes.read` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/health-checks/detail` | `nodes.read` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/health-records` | `nodes.read` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/labels` | `nodes.update` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/management-roles` | `networks.manage` | platform | administrator |
+| PATCH | `/api/v1/nodes/{uuid}/name` | `nodes.update` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/network` | `nodes.read` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/network` | `networks.manage` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/networks` | `networks.read` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/pull-proxy` | `pull.read` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/recovery/probe` | `nodes.access` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/replicas` | `nodes.read` | platform | member |
+| PATCH | `/api/v1/nodes/{uuid}/runtime` | `nodes.update` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/runtime/restart` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/nodes/{uuid}/scheduling` | `nodes.operate` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/server-dial-address` | `nodes.access` | platform | administrator |
+| PUT | `/api/v1/nodes/{uuid}/server-url` | `nodes.access` | platform | administrator |
+| DELETE | `/api/v1/nodes/{uuid}/ssh` | `nodes.access` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/ssh` | `nodes.read` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/ssh` | `nodes.access` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/terminal` | `nodes.terminal` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/terminal/settings` | `nodes.terminal` | platform | administrator |
+| POST | `/api/v1/nodes/{uuid}/token/regenerate` | `nodes.access` | platform | administrator |
+| POST | `/api/v1/nodes/{uuid}/upgrade` | `nodes.operate` | platform | member |
+| GET | `/api/v1/peer-transfers` | `fleet.read` | platform | member |
+| GET | `/api/v1/platform-tokens` | `platform_tokens.manage` | tenant | member |
+| POST | `/api/v1/platform-tokens` | `platform_tokens.manage` | tenant | member |
+| DELETE | `/api/v1/platform-tokens/{id}` | `platform_tokens.manage` | tenant | member |
+| GET | `/api/v1/playground/models` | `playground.use` | tenant | member |
+| GET | `/api/v1/playground/openapi.json` | `playground.use` | tenant | member |
+| * | `/api/v1/playground/v1/*` | `playground.use` | tenant | member |
+| GET | `/api/v1/plugins` | `plugins.read` | platform | administrator |
+| GET | `/api/v1/plugins/catalog` | `plugins.read` | platform | administrator |
+| POST | `/api/v1/plugins/install` | `plugins.manage` | platform | administrator |
+| GET | `/api/v1/plugins/overrides` | `plugins.read` | platform | administrator |
+| POST | `/api/v1/plugins/overrides` | `plugins.manage` | platform | administrator |
+| DELETE | `/api/v1/plugins/overrides/{oid}` | `plugins.manage` | platform | administrator |
+| DELETE | `/api/v1/plugins/{id}` | `plugins.manage` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/disable` | `plugins.manage` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/enable` | `plugins.manage` | platform | administrator |
+| GET | `/api/v1/plugins/{id}/impact` | `plugins.read` | platform | administrator |
+| GET | `/api/v1/plugins/{id}/logs` | `plugins.read` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/restart` | `plugins.manage` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/rollback` | `plugins.manage` | platform | administrator |
+| GET | `/api/v1/plugins/{id}/state` | `plugins.read` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/upgrade` | `plugins.manage` | platform | administrator |
+| GET | `/api/v1/priority-classes` | `priority_classes.read` | platform | member |
+| POST | `/api/v1/priority-classes` | `priority_classes.manage` | platform | administrator |
+| DELETE | `/api/v1/priority-classes/{name}` | `priority_classes.manage` | platform | administrator |
+| PUT | `/api/v1/priority-classes/{name}` | `priority_classes.manage` | platform | administrator |
+| PUT | `/api/v1/priority-classes/{name}/default` | `priority_classes.manage` | platform | administrator |
+| GET | `/api/v1/providers` | `providers.read` | platform | member |
+| POST | `/api/v1/providers` | `providers.manage` | platform | member |
+| GET | `/api/v1/providers/kinds` | `providers.read` | platform | member |
+| POST | `/api/v1/providers/test` | `providers.manage` | platform | member |
+| DELETE | `/api/v1/providers/{id}` | `providers.manage` | platform | member |
+| GET | `/api/v1/providers/{id}` | `providers.read` | platform | member |
+| PUT | `/api/v1/providers/{id}` | `providers.manage` | platform | member |
+| GET | `/api/v1/providers/{id}/clusters` | `providers.read` | platform | member |
+| GET | `/api/v1/providers/{id}/hpc-clusters` | `providers.read` | platform | member |
+| POST | `/api/v1/providers/{id}/install` | `providers.instances` | platform | member |
+| GET | `/api/v1/providers/{id}/instances` | `providers.read` | platform | member |
+| POST | `/api/v1/providers/{id}/instances` | `providers.instances` | platform | member |
+| DELETE | `/api/v1/providers/{id}/instances/{externalID}` | `providers.instances` | platform | member |
+| POST | `/api/v1/providers/{id}/instances/{externalID}/power` | `providers.instances` | platform | member |
+| POST | `/api/v1/providers/{id}/instances/{externalID}/resize` | `providers.instances` | platform | member |
+| POST | `/api/v1/providers/{id}/sync` | `providers.manage` | platform | member |
+| POST | `/api/v1/providers/{id}/test` | `providers.manage` | platform | member |
+| GET | `/api/v1/pull/credentials` | `pull_credentials.manage` | platform | administrator |
+| POST | `/api/v1/pull/credentials` | `pull_credentials.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/credentials/{id}` | `pull_credentials.manage` | platform | administrator |
+| PUT | `/api/v1/pull/credentials/{id}` | `pull_credentials.manage` | platform | administrator |
+| POST | `/api/v1/pull/credentials/{id}/test` | `pull_credentials.manage` | platform | administrator |
+| GET | `/api/v1/pull/metadata-sources` | `pull.read` | platform | member |
+| GET | `/api/v1/pull/proxies` | `pull.read` | platform | member |
+| POST | `/api/v1/pull/proxies` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/proxies/order` | `pull.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/proxies/{id}` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/proxies/{id}` | `pull.manage` | platform | administrator |
+| GET | `/api/v1/pull/registry-credentials` | `pull_credentials.manage` | platform | administrator |
+| POST | `/api/v1/pull/registry-credentials` | `pull_credentials.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/registry-credentials/{id}` | `pull_credentials.manage` | platform | administrator |
+| PUT | `/api/v1/pull/registry-credentials/{id}` | `pull_credentials.manage` | platform | administrator |
+| POST | `/api/v1/pull/registry-credentials/{id}/test` | `pull_credentials.manage` | platform | administrator |
+| GET | `/api/v1/pull/source-rules` | `pull.read` | platform | member |
+| POST | `/api/v1/pull/source-rules` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/source-rules/order` | `pull.manage` | platform | administrator |
+| POST | `/api/v1/pull/source-rules/test` | `pull.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/source-rules/{id}` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/source-rules/{id}` | `pull.manage` | platform | administrator |
+| GET | `/api/v1/pull/sync-groups` | `pull.read` | platform | member |
+| POST | `/api/v1/pull/sync-groups` | `pull.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/sync-groups/{id}` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/sync-groups/{id}` | `pull.manage` | platform | administrator |
+| GET | `/api/v1/routing-policies` | `deployments.read` | tenant | member |
+| GET | `/api/v1/scheduling/activity` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/board` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/history` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/overview` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/timeline` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/yield-policies` | `deployments.read` | tenant | member |
+| GET | `/api/v1/security/settings` | `settings.read` | platform | member |
+| PATCH | `/api/v1/security/settings` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/server/listen` | `server.configure` | platform | administrator |
+| PUT | `/api/v1/server/listen` | `server.configure` | platform | administrator |
+| GET | `/api/v1/server/outbound-policy` | `server.configure` | platform | administrator |
+| PUT | `/api/v1/server/outbound-policy` | `server.configure` | platform | administrator |
+| POST | `/api/v1/server/outbound-policy/check` | `server.configure` | platform | administrator |
+| POST | `/api/v1/server/restart` | `server.configure` | platform | administrator |
+| GET | `/api/v1/settings` | `settings.read` | platform | member |
+| PUT | `/api/v1/settings/{key}` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/slurm/clusters` | `clusters.read` | platform | member |
+| POST | `/api/v1/slurm/clusters` | `clusters.manage` | platform | administrator |
+| DELETE | `/api/v1/slurm/clusters/{uuid}` | `clusters.manage` | platform | administrator |
+| PUT | `/api/v1/slurm/clusters/{uuid}` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/slurm/clusters/{uuid}/apply` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/slurm/clusters/{uuid}/remove` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/slurm/clusters/{uuid}/revoke` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/slurm/clusters/{uuid}/script` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/slurm/clusters/{uuid}/setup` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/slurm/defaults` | `clusters.read` | platform | member |
+| GET | `/api/v1/ssh-key` | `nodes.read` | platform | member |
+| PUT | `/api/v1/ssh-key` | `nodes.access` | platform | administrator |
+| POST | `/api/v1/ssh-key/rotate` | `nodes.access` | platform | administrator |
+| GET | `/api/v1/storages` | `storages.read` | platform | member |
+| POST | `/api/v1/storages` | `storages.manage` | platform | administrator |
+| POST | `/api/v1/storages/probe` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/settings` | `storages.read` | platform | member |
+| PATCH | `/api/v1/storages/settings` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/usage` | `storages.read` | platform | member |
+| DELETE | `/api/v1/storages/{id}` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/{id}` | `storages.read` | platform | member |
+| PATCH | `/api/v1/storages/{id}` | `storages.manage` | platform | administrator |
+| DELETE | `/api/v1/storages/{id}/cache` | `storages.manage` | platform | administrator |
+| POST | `/api/v1/storages/{id}/cache/reconcile` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/{id}/control-planes` | `storages.read` | platform | member |
+| DELETE | `/api/v1/storages/{id}/files` | `storages.files` | platform | administrator |
+| GET | `/api/v1/storages/{id}/files` | `storages.files` | platform | administrator |
+| GET | `/api/v1/storages/{id}/files/download` | `storages.files` | platform | administrator |
+| POST | `/api/v1/storages/{id}/files/mkdir` | `storages.files` | platform | administrator |
+| POST | `/api/v1/storages/{id}/files/rename` | `storages.files` | platform | administrator |
+| PUT | `/api/v1/storages/{id}/files/upload` | `storages.files` | platform | administrator |
+| POST | `/api/v1/storages/{id}/import` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/{id}/model-files` | `storages.read` | platform | member |
+| PATCH | `/api/v1/storages/{id}/node-overrides` | `storages.manage` | platform | administrator |
+| POST | `/api/v1/storages/{id}/scan` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/telemetry/export` | `settings.read` | platform | member |
+| PUT | `/api/v1/telemetry/export` | `settings.manage` | platform | administrator |
+| POST | `/api/v1/telemetry/export/test` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/terminal/sessions` | `nodes.terminal` | platform | administrator |
+| GET | `/api/v1/updates` | `server.upgrade` | platform | administrator |
+| PUT | `/api/v1/updates/auto-check` | `server.upgrade` | platform | administrator |
+| PUT | `/api/v1/updates/channel` | `server.upgrade` | platform | administrator |
+| POST | `/api/v1/updates/server` | `server.upgrade` | platform | administrator |
+| GET | `/api/v1/updates/server/result` | `server.upgrade` | platform | administrator |
+| POST | `/api/v1/updates/server/upload` | `server.upgrade` | platform | administrator |
+| GET | `/api/v1/updates/server/versions` | `server.upgrade` | platform | administrator |
+| GET | `/api/v1/usage-report` | `server.configure` | platform | administrator |
+| PUT | `/api/v1/usage-report/enabled` | `server.configure` | platform | administrator |
+| GET | `/api/v1/usage-report/preview` | `server.configure` | platform | administrator |
+| GET | `/api/v1/users` | `users.read` | tenant | administrator |
+| POST | `/api/v1/users/{id}/disable` | `users.manage` | tenant | administrator |
+| POST | `/api/v1/users/{id}/enable` | `users.manage` | tenant | administrator |
+| GET | `/api/v1/users/{id}/identities` | `users.read` | tenant | administrator |
+| POST | `/api/v1/users/{id}/identities` | `users.manage` | tenant | administrator |
+| DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | tenant | administrator |
+| GET | `/v1/batches` | `batches.read` | tenant | member |
+| POST | `/v1/batches` | `batches.submit` | tenant | member |
+| GET | `/v1/batches/{id}` | `batches.read` | tenant | member |
+| POST | `/v1/batches/{id}/cancel` | `batches.submit` | tenant | member |
+| GET | `/v1/files` | `batches.read` | tenant | member |
+| POST | `/v1/files` | `batches.submit` | tenant | member |
+| DELETE | `/v1/files/{id}` | `batches.submit` | tenant | member |
+| GET | `/v1/files/{id}` | `batches.read` | tenant | member |
+| GET | `/v1/files/{id}/content` | `batches.read` | tenant | member |
+
+<!-- route-actions:end -->
+
 ## Out of Scope
 
 - For data plane `/v1/*` endpoints (OpenAI-compatible chat/embeddings/rerank/audio/image/video/realtime endpoints, etc.), see
@@ -2560,11 +2988,14 @@ The following conventions maintain the endpoint inventory; they are not prerequi
   `TestRouterInventoryMatchesCompleteContract` in `internal/server/api/router_inventory_test.go` asserts each entry in the actual route tree;
   update this test whenever you add or remove a route.
 - Management authentication is checked by `managementAuth` in `internal/server/api/auth.go`; administrator operations also pass through `managementAdmin`.
+  Each core route's action is in `internal/server/api/route_actions_table.go`, and the routes without an action are in the closed list in `route_actions.go`;
+  a new core route in neither fails the tests. The [Route Actions](#路由的动作) section is generated from that table by `make api-docs`; do not edit it by hand.
+  `testdata/route_answers.golden` records each route's status and code for an administrator and a member of the default tenant, and must not change when role checks change.
   Product errors use `messages.ProductError`; 130+ stable error codes are defined in `internal/server/api/errors*.go` and are not listed individually here.
 - `make check-api-conventions` checks field naming and list structures at the type level; see [API Conventions](api-conventions.md).
 - During production assembly, `internal/server/app` always injects non-nil
-  `ProxyV1`, `ProxyModels`, and `PlaygroundV1` handlers for `/v1/*`, `/v1/models`, and `/api/v1/playground/v1/*`. Route inventory tests use zero-value `Deps{}`, so these three gateway routes
-  and the SPA fallback `/*` are excluded from their assertions, but are always mounted in production.
+  `ProxyV1`, `ProxyModels`, and `PlaygroundV1` handlers for `/v1/*`, `/v1/models`, and `/api/v1/playground/v1/*`. The route inventory test supplies every conditionally mounted handler (the agent connection, the install script,
+  these gateway routes and the SPA fallback `/*`), so all of them are in its assertions.
 
 ### Console manifest and extension routes
 
@@ -2575,7 +3006,7 @@ A separately built server can mount its own management routes under `/api/v1/x/<
 - **Feature availability**: every extension route either belongs to one feature or is explicitly marked as a community route, never both. A feature's availability is `full`, `read_only`, `locked`, or `hidden`, enforced on the server: under `read_only` only reads pass (plus routes declared writable while read-only) and writes get `403 FEATURE_READ_ONLY`; under `locked` the route returns `403 FEATURE_UNAVAILABLE`; under `hidden` it returns `404 FEATURE_UNAVAILABLE`. When nothing answers for availability, the feature counts as unavailable and returns `FEATURE_PROVIDER_ABSENT`. The error's `params.feature` is the feature name.
 - **Availability of the whole server**: a separately built server can set the whole server to `read_only` or `locked`. While `read_only`, reads, `/v1/*` and `/api/v1/playground/v1/*` work as usual and changes get `403 PLATFORM_READ_ONLY`; while `locked`, reads work as usual, as do signing in, health checks, the console manifest, the connection of machines that already joined, plugin package management, the server's upgrade, diagnostics bundles, the account operations that only take access away (disabling an account and removing one of its external identity links; enabling an account and adding a link are still refused as changes) and the routes of the extension that set the limit, and changes and `/v1/*` get `403 PLATFORM_LOCKED`. Writes that only reduce usage work while read-only and while locked: stopping a deployment, deleting a deployment, fewer replicas for a single-node deployment, deleting a node, setting a node `cordoned` or `draining`, setting a card `stopped`; where the effect depends on the body it is judged from the body, and one that cannot be read or is not a reduction is refused as a change; creating, starting, scaling up, adding a node and making schedulable again stay refused ([ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md)). An extension route that needs no sign-in follows its method: a read works as usual, and a change gets 403 with the limit's code at once while read-only or locked, without authentication first; only a route the extension declares part of signing in works under any limit. A request under `/api/v1` is authenticated before it is refused, so one that is not signed in still gets 401; a refusal on `/v1/*` has the gateway's error shape with the same code. Installing or upgrading a plugin package is refused like a change. While limited, `GET /api/v1/console/manifest` carries `platform` (`access`, `message`, and `link` for an administrator only); the community server is never limited and its manifest has no such field.
 - **AI assistant and MCP**: extension GET routes are closed to the AI assistant and MCP by default; only explicitly marked routes appear in the readable route list and can be read.
-- **Route inventory**: `api.RouteInventory` lists one route per line; an extension route adds `[access=…] [action=…] [feature=…]` (`[community]` for a community route), and a sign-in route adds `[sign-in]` last; an extension route that neither belongs to a feature nor is marked community fails the inventory.
+- **Route inventory**: `api.RouteInventory` lists one route per line; a core route adds `[action=…]` (a route without an action adds nothing); an extension route adds `[access=…] [action=…] [feature=…]` (`[community]` for a community route), and a sign-in route adds `[sign-in]` last; an extension route that neither belongs to a feature nor is marked community fails the inventory.
 
 Fields of `GET /api/v1/console/manifest`:
 
@@ -2595,7 +3026,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 6afe2639959adce6d0cd8a2ac72970e0be68444f550c7aed620d08806b5021cd # Complete REST API Routes -->
 <!-- translation-source-sha256: e051ec0ecf8fc5027d13fd4f167a593d9a49317c02dccee13f4f188d483ff72e ## Authentication Model -->
 <!-- translation-source-sha256: 27715e542090e35f7a58c1ac958b5f745de687a01d3406ed5c1d61e4b48f8e3d ### Distinguish Credential Purposes First -->
-<!-- translation-source-sha256: 7eb19ad3323f85d0523f1507c21a8ca570766dab14058e8641d141e78dec6779 ### The Authentication Column in Route Tables -->
+<!-- translation-source-sha256: 9b66bd3077814c3e6833d753b4069e12eff90a27ee4080980ac40d4fea1a91d3 ### The Authentication Column in Route Tables -->
 <!-- translation-source-sha256: ab0e3d37fd808f2e35dc8a845b7a652b8a0bc414ebb7edb8e3a470e0edc9ef3a ### Additional Restrictions on Platform API Tokens -->
 <!-- translation-source-sha256: 4de591bd514d5217e84278a38396f09c4b265fa40e4dafc8ee48c380d4294284 ### Public Installation and Health Check Endpoints -->
 <!-- translation-source-sha256: 941e8b0121ee9545d578500b430d51dede7c87a5c885722a1d588102d1d5a8bb ## Error and Response Conventions -->
@@ -2694,7 +3125,8 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->
 <!-- translation-source-sha256: fab893a3efb3fa86d45b0a6e875f1cebad71738dc6424310e5af4b801fa794f4 ### Console Endpoints `/api/v1/batches` -->
 <!-- translation-source-sha256: 1df04b0cf26edb8f34b0b624c7a42d468fa17cd4504ee34efcbc2ff3310e7a83 ### OpenAI-Compatible Files and Batches Endpoints -->
+<!-- translation-source-sha256: 816c99e1436aa101b201c463e20b9ac099d4ed94ba192a1f52af8441d9a0d7d6 ## Route Actions -->
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
-<!-- translation-source-sha256: c4754e1c0339b7b8667346967d3065633f65a4f92b8e5c978e7d78101e64be0e ## Route and Contract Maintenance -->
-<!-- translation-source-sha256: 983be739b633e3dde90862981c6ce9c84652b7eb38f9430febf234ba9abdb07e ### Console manifest and extension routes -->
+<!-- translation-source-sha256: fe92aaab2bf95db65b093811a43849e34b76026ef182dd416bd22e49c4b6b780 ## Route and Contract Maintenance -->
+<!-- translation-source-sha256: 47243be42281dda2157b27ce84e401753e014cb5d8609ee7803b7e6852997f0d ### Console manifest and extension routes -->
 <!-- translation-source-sha256: 3b39ae121cdbd7a4964c45d1deacffa4a4772f5ddd32c4530ca202ffcd247aef ### Whether GPU capacity is known -->

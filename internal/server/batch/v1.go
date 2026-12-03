@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // Authenticate names the caller of a /v1 request from its API key. The error
@@ -44,6 +46,22 @@ var V1Routes = []string{
 	"POST /v1/batches",
 	"POST /v1/batches/{id}/cancel",
 	"POST /v1/files",
+}
+
+// V1RouteActions is the action of every route of V1Routes (ADR 0101
+// decision 2): the writes submit a batch (a file is only a batch's input),
+// the rest read. Both are a member's: anyone holding a key submits, unlike
+// the console's batches.create.
+var V1RouteActions = map[string]auth.Action{
+	"DELETE /v1/files/{id}":        auth.ActionBatchesSubmit,
+	"GET /v1/batches":              auth.ActionBatchesRead,
+	"GET /v1/batches/{id}":         auth.ActionBatchesRead,
+	"GET /v1/files":                auth.ActionBatchesRead,
+	"GET /v1/files/{id}":           auth.ActionBatchesRead,
+	"GET /v1/files/{id}/content":   auth.ActionBatchesRead,
+	"POST /v1/batches":             auth.ActionBatchesSubmit,
+	"POST /v1/batches/{id}/cancel": auth.ActionBatchesSubmit,
+	"POST /v1/files":               auth.ActionBatchesSubmit,
 }
 
 // V1Handler serves /v1/files and /v1/batches. Every route authenticates with

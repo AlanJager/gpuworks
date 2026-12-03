@@ -36,6 +36,8 @@ Playground 内部代理。它们的调用规则见 [OpenAI 兼容网关](openai-
 
 `JWT` 是表中的历史简写，不表示只能通过 Bearer JWT 调用。节点接入等采用专用凭证的路由，会在表中单独标明。
 
+每条管理路由还声明一个动作（`<资源>.<动词>`，如 `nodes.read`），完整对照见[路由的动作](#路由的动作)。
+
 ### 平台 API 令牌的额外限制
 
 平台令牌按所属用户的**当前角色**执行，再受自身 `read` 或 `write` 范围限制。
@@ -2557,6 +2559,432 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 
 **执行方式与限制**：任务的请求走与客户端请求相同的网关路径（按 `body.model` 路由、休眠部署的按需唤醒、用量计数、请求记录归到创建任务的 API key 和用户）。每个任务同时 8 个请求，所有任务合计 64 个在途请求；进度约每 5 秒保存一次，server 重启后未结束的任务从最近的检查点继续，不重发已有结果的请求。
 
+## 路由的动作
+
+每条核心管理路由声明它做的动作（[ADR 0101](../adr/0101-action-authorization.md)）。动作的范围是它作用的数据：`租户`（租户的数据）、`目录`（所有租户共用的平台目录，只用于模型、镜像与模板的读）或`平台`（平台数据或整台安装）；级别是调用方要不要管理员：管理员级的动作对成员回 `403 ADMINISTRATOR_REQUIRED`，即表里「鉴权」列的 `JWT(admin)`。同一个动作的所有路由级别相同。
+
+不带动作的路由是一份封闭清单：不经管理认证的路由（登录与登录选项、`readyz`、`GET /api/v1/branding`、按接入令牌访问的 kube 与 slurm 路由、agent 连接、安装脚本、`/v1/*` 的推理接口与控制台文件）、账号自己的路由（`auth/me`、`auth/activity`、`auth/password`、`notices` 的读与标记已读、`console/manifest`、`healthz`、`events`）与静态字典（`engines`、`accelerator-vendors`）。方法为 `*` 的路由对每个方法挂载。`/v1` 批处理路由按 API key 所属的账号执行同样的动作。另有几个动作不对应路由，由处理器在请求的一部分上检查：`batches.read_all`（看所有人的批处理）、`apikeys.manage_all`（看与管理所有人的 key），建 key 时绑优先级与基准测试选优先级要 `priority_classes.assign`，本地导入镜像要 `images.manage`。
+
+<!-- route-actions:begin (make api-docs) -->
+
+| Method | Path | 动作 | 范围 | 级别 |
+|---|---|---|---|---|
+| GET | `/api/v1/agent-upgrades` | `agent_upgrades.read` | 平台 | 成员 |
+| POST | `/api/v1/agent-upgrades` | `agent_upgrades.manage` | 平台 | 管理员 |
+| POST | `/api/v1/agent-upgrades/preview` | `agent_upgrades.manage` | 平台 | 管理员 |
+| GET | `/api/v1/agent-upgrades/summary` | `agent_upgrades.read` | 平台 | 成员 |
+| GET | `/api/v1/agent-upgrades/{id}` | `agent_upgrades.read` | 平台 | 成员 |
+| POST | `/api/v1/agent-upgrades/{id}/continue-preview` | `agent_upgrades.manage` | 平台 | 管理员 |
+| GET | `/api/v1/agent-upgrades/{id}/items` | `agent_upgrades.read` | 平台 | 成员 |
+| POST | `/api/v1/agent-upgrades/{id}/items/{uuid}/release` | `agent_upgrades.manage` | 平台 | 管理员 |
+| POST | `/api/v1/agent-upgrades/{id}/stop` | `agent_upgrades.manage` | 平台 | 管理员 |
+| GET | `/api/v1/agent/rejects` | `nodes.read` | 平台 | 成员 |
+| GET | `/api/v1/agent/upgrade-errors` | `agent_upgrades.read` | 平台 | 成员 |
+| POST | `/api/v1/ai/ask` | `ai.ask` | 租户 | 成员 |
+| GET | `/api/v1/ai/available` | `ai.ask` | 租户 | 成员 |
+| GET | `/api/v1/ai/configs` | `ai.configure` | 平台 | 成员 |
+| POST | `/api/v1/ai/configs` | `ai.configure` | 平台 | 成员 |
+| POST | `/api/v1/ai/configs/test` | `ai.configure` | 平台 | 成员 |
+| DELETE | `/api/v1/ai/configs/{id}` | `ai.configure` | 平台 | 成员 |
+| PATCH | `/api/v1/ai/configs/{id}` | `ai.configure` | 平台 | 成员 |
+| GET | `/api/v1/ai/instances/{uuid}/findings` | `ai.ask` | 租户 | 成员 |
+| GET | `/api/v1/ai/models/{id}/fit` | `ai.ask` | 租户 | 成员 |
+| GET | `/api/v1/ai/presets` | `ai.configure` | 平台 | 成员 |
+| GET | `/api/v1/analytics/gpu-time` | `usage.read` | 租户 | 成员 |
+| GET | `/api/v1/analytics/gpus` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/analytics/key-usage` | `usage.read_keys` | 租户 | 成员 |
+| GET | `/api/v1/analytics/quality` | `usage.read` | 租户 | 成员 |
+| GET | `/api/v1/analytics/usage` | `usage.read` | 租户 | 成员 |
+| GET | `/api/v1/apikeys` | `apikeys.read` | 租户 | 成员 |
+| POST | `/api/v1/apikeys` | `apikeys.manage` | 租户 | 成员 |
+| DELETE | `/api/v1/apikeys/{prefix}` | `apikeys.manage` | 租户 | 成员 |
+| PUT | `/api/v1/apikeys/{prefix}/priority` | `priority_classes.assign` | 平台 | 管理员 |
+| PUT | `/api/v1/apikeys/{prefix}/scope` | `apikeys.manage` | 租户 | 成员 |
+| GET | `/api/v1/batches` | `batches.read` | 租户 | 成员 |
+| POST | `/api/v1/batches` | `batches.create` | 租户 | 管理员 |
+| GET | `/api/v1/batches/dictionary` | `batches.read` | 租户 | 成员 |
+| GET | `/api/v1/batches/{id}` | `batches.read` | 租户 | 成员 |
+| POST | `/api/v1/batches/{id}/cancel` | `batches.cancel` | 租户 | 管理员 |
+| GET | `/api/v1/batches/{id}/files/{kind}` | `batches.read` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks` | `benchmarks.read` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks` | `benchmarks.run` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/datasets/import` | `benchmarks.run` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/meta` | `benchmarks.read` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/models` | `benchmarks.run` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/probe` | `benchmarks.run` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/tokenizers/import` | `benchmarks.run` | 租户 | 成员 |
+| DELETE | `/api/v1/benchmarks/{id}` | `benchmarks.delete` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}` | `benchmarks.read` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/{id}/cancel` | `benchmarks.run` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}/curve` | `benchmarks.read` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | `benchmarks.read` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | `benchmarks.read` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | 租户 | 成员 |
+| PATCH | `/api/v1/branding` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/dashboard/attention` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/dashboard/summary` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/data-retention` | `settings.read` | 平台 | 成员 |
+| PUT | `/api/v1/data-retention` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/data-retention/status` | `settings.read` | 平台 | 成员 |
+| GET | `/api/v1/deployments` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments` | `deployments.create` | 租户 | 成员 |
+| POST | `/api/v1/deployments/preflight` | `deployments.create` | 租户 | 成员 |
+| DELETE | `/api/v1/deployments/{id}` | `deployments.delete` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}` | `deployments.read` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}` | `deployments.update` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}/candidates` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/catalog-template` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/clone` | `deployments.create` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/dgpu` | `deployments.update` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}/draft` | `deployments.read` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}/events` | `deployments.read` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/health-check` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/node-replacement` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/pd` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/placement-mode` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/replicas` | `deployments.operate` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/requirements` | `deployments.update` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/restart` | `deployments.operate` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/routing` | `deployments.update` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}/schedule` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/schedule` | `deployments.update` | 租户 | 成员 |
+| DELETE | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/sleep` | `deployments.operate` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/start` | `deployments.operate` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/stop` | `deployments.operate` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/tokenize` | `deployments.update` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/units/retry` | `deployments.operate` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/units/suggest` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/wake` | `deployments.operate` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/wake-on-request` | `deployments.operate` | 租户 | 成员 |
+| DELETE | `/api/v1/deployments/{id}/wake-waiting` | `deployments.operate` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/yield-policy` | `deployments.update` | 租户 | 成员 |
+| GET | `/api/v1/dgpus` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/diagnostics/bundles` | `diagnostics.manage` | 平台 | 管理员 |
+| POST | `/api/v1/diagnostics/bundles` | `diagnostics.manage` | 平台 | 管理员 |
+| GET | `/api/v1/diagnostics/bundles/{id}` | `diagnostics.manage` | 平台 | 管理员 |
+| GET | `/api/v1/diagnostics/bundles/{id}/download` | `diagnostics.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | 平台 | 管理员 |
+| GET | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | 平台 | 管理员 |
+| POST | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | 平台 | 管理员 |
+| POST | `/api/v1/evaluate` | `deployments.create` | 租户 | 成员 |
+| GET | `/api/v1/experience` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/experience/enabled` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/experience/password` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/experience/reset` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/gpus` | `fleet.read` | 平台 | 成员 |
+| DELETE | `/api/v1/image-series/{id}` | `images.manage` | 平台 | 管理员 |
+| GET | `/api/v1/images` | `images.read` | 目录 | 成员 |
+| GET | `/api/v1/images/community/browse` | `images.read` | 目录 | 成员 |
+| GET | `/api/v1/images/community/repos` | `images.read` | 目录 | 成员 |
+| GET | `/api/v1/images/engines` | `images.read` | 目录 | 成员 |
+| POST | `/api/v1/images/import` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/nodes/{uuid}/preview-archive-path` | `images.manage` | 平台 | 管理员 |
+| GET | `/api/v1/images/nodes/{uuid}/runtime-images` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/nodes/{uuid}/runtime-images/inspect` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/preview-archive-url` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/sync` | `images.manage` | 平台 | 管理员 |
+| GET | `/api/v1/images/versions` | `images.read` | 目录 | 成员 |
+| PATCH | `/api/v1/images/versions/{id}` | `images.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/images/{id}` | `images.manage` | 平台 | 管理员 |
+| GET | `/api/v1/images/{id}` | `images.read` | 目录 | 成员 |
+| PATCH | `/api/v1/images/{id}` | `images.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/images/{id}/nodes/{uuid}` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/cancel` | `images.distribute` | 平台 | 成员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/inspect` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync` | `images.distribute` | 平台 | 成员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/probe` | `images.distribute` | 平台 | 成员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/retry` | `images.distribute` | 平台 | 成员 |
+| DELETE | `/api/v1/inference-templates` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/chips` | `templates.read` | 目录 | 成员 |
+| POST | `/api/v1/inference-templates/clone` | `templates.manage` | 平台 | 管理员 |
+| POST | `/api/v1/inference-templates/evaluate` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/export/{digest}` | `templates.manage` | 平台 | 管理员 |
+| POST | `/api/v1/inference-templates/import` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/index` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/model/*` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/my-chips` | `templates.read` | 目录 | 成员 |
+| POST | `/api/v1/inference-templates/official` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/organizations` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/schema` | `templates.read` | 目录 | 成员 |
+| DELETE | `/api/v1/inference-templates/spec` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/summary` | `templates.read` | 目录 | 成员 |
+| POST | `/api/v1/inference-templates/sync` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/weight-models` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/weight-source-probe` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/yaml` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/instances` | `instances.read` | 租户 | 成员 |
+| GET | `/api/v1/instances/{uuid}` | `instances.read` | 租户 | 成员 |
+| GET | `/api/v1/instances/{uuid}/events` | `instances.read` | 租户 | 成员 |
+| GET | `/api/v1/instances/{uuid}/launch-facts` | `instances.read` | 租户 | 成员 |
+| GET | `/api/v1/instances/{uuid}/logs` | `logs.read` | 租户 | 成员 |
+| POST | `/api/v1/instances/{uuid}/restart` | `instances.operate` | 租户 | 成员 |
+| POST | `/api/v1/instances/{uuid}/sleep` | `instances.operate` | 租户 | 成员 |
+| POST | `/api/v1/instances/{uuid}/wake` | `instances.operate` | 租户 | 成员 |
+| GET | `/api/v1/kube/clusters` | `clusters.read` | 平台 | 成员 |
+| POST | `/api/v1/kube/clusters` | `clusters.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/kube/clusters/{uuid}` | `clusters.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/kube/clusters/{uuid}` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/kube/clusters/{uuid}/apply` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/kube/clusters/{uuid}/manifest` | `clusters.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/kube/clusters/{uuid}/pools` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/kube/clusters/{uuid}/remove` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/kube/clusters/{uuid}/revoke` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/kube/clusters/{uuid}/rollout` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/kube/defaults` | `clusters.read` | 平台 | 成员 |
+| POST | `/api/v1/kube/precheck` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/logs/context` | `logs.read` | 租户 | 成员 |
+| GET | `/api/v1/logs/histogram` | `logs.read` | 租户 | 成员 |
+| GET | `/api/v1/logs/search` | `logs.read` | 租户 | 成员 |
+| POST | `/api/v1/mcp` | `mcp.call` | 租户 | 成员 |
+| PUT | `/api/v1/mcp/settings` | `mcp.configure` | 平台 | 管理员 |
+| GET | `/api/v1/mcp/status` | `mcp.call` | 租户 | 成员 |
+| GET | `/api/v1/metrics/plugins` | `plugins.read` | 平台 | 管理员 |
+| GET | `/api/v1/metrics/query` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/models` | `models.read` | 目录 | 成员 |
+| POST | `/api/v1/models` | `models.create` | 平台 | 成员 |
+| POST | `/api/v1/models/batch-delete` | `models.delete` | 平台 | 管理员 |
+| GET | `/api/v1/models/catalog` | `models.read` | 目录 | 成员 |
+| POST | `/api/v1/models/local` | `models.create` | 平台 | 成员 |
+| POST | `/api/v1/models/local/preview` | `models.create` | 平台 | 成员 |
+| GET | `/api/v1/models/presence` | `models.read` | 目录 | 成员 |
+| POST | `/api/v1/models/preview-url` | `models.create` | 平台 | 成员 |
+| POST | `/api/v1/models/quick-register` | `models.create` | 平台 | 成员 |
+| POST | `/api/v1/models/register-url` | `models.create` | 平台 | 成员 |
+| DELETE | `/api/v1/models/{id}` | `models.delete` | 平台 | 管理员 |
+| GET | `/api/v1/models/{id}` | `models.read` | 目录 | 成员 |
+| PATCH | `/api/v1/models/{id}` | `models.update` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/copy` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/download` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/download/cancel` | `models.distribute` | 平台 | 成员 |
+| PATCH | `/api/v1/models/{id}/inference-config` | `models.update` | 平台 | 成员 |
+| GET | `/api/v1/models/{id}/logo` | `models.read` | 目录 | 成员 |
+| POST | `/api/v1/models/{id}/metadata/refresh` | `models.update` | 平台 | 成员 |
+| DELETE | `/api/v1/models/{id}/nodes/{uuid}` | `models.delete` | 平台 | 管理员 |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/cache/retry` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync/cancel` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync/probe` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/register-path` | `models.distribute` | 平台 | 成员 |
+| DELETE | `/api/v1/models/{id}/storages/{storage_id}` | `models.delete` | 平台 | 管理员 |
+| GET | `/api/v1/monitor/deployments/{id}` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/deployments/{id}/latency` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/deployments/{id}/requests` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/deployments/{id}/signals` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/distributions` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/metrics` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/overview` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/monitor/requests/lookup` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/series` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/networks` | `networks.read` | 平台 | 成员 |
+| POST | `/api/v1/networks` | `networks.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/networks/{id}` | `networks.manage` | 平台 | 管理员 |
+| GET | `/api/v1/networks/{id}` | `networks.read` | 平台 | 成员 |
+| PUT | `/api/v1/networks/{id}` | `networks.manage` | 平台 | 管理员 |
+| POST | `/api/v1/networks/{id}/attachments` | `networks.manage` | 平台 | 管理员 |
+| POST | `/api/v1/networks/{id}/attachments/batch` | `networks.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/networks/{id}/attachments/{attachmentID}` | `networks.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/networks/{id}/attachments/{attachmentID}` | `networks.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/networks/{id}/attachments/{attachmentID}/label` | `networks.manage` | 平台 | 管理员 |
+| POST | `/api/v1/networks/{id}/hcas` | `networks.manage` | 平台 | 管理员 |
+| GET | `/api/v1/networks/{id}/search` | `networks.read` | 平台 | 成员 |
+| POST | `/api/v1/networks/{id}/tests` | `networks.test` | 平台 | 管理员 |
+| POST | `/api/v1/networks/{id}/tests/estimate` | `networks.test` | 平台 | 管理员 |
+| GET | `/api/v1/nodes` | `nodes.read` | 平台 | 成员 |
+| POST | `/api/v1/nodes` | `nodes.enroll` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/facets` | `nodes.read` | 平台 | 成员 |
+| POST | `/api/v1/nodes/install` | `nodes.enroll` | 平台 | 管理员 |
+| PATCH | `/api/v1/nodes/management-roles` | `networks.manage` | 平台 | 管理员 |
+| POST | `/api/v1/nodes/precheck` | `nodes.enroll` | 平台 | 管理员 |
+| DELETE | `/api/v1/nodes/{uuid}` | `nodes.delete` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}` | `nodes.read` | 平台 | 成员 |
+| PATCH | `/api/v1/nodes/{uuid}/accelerator` | `nodes.update` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/connection-diagnostics` | `nodes.access` | 平台 | 管理员 |
+| POST | `/api/v1/nodes/{uuid}/doctor` | `nodes.operate` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/evict` | `nodes.operate` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/fs` | `nodes.read` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/gpus/recheck` | `nodes.operate` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/gpus/scheduling` | `nodes.operate` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/health-checks` | `nodes.read` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/health-checks/detail` | `nodes.read` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/health-records` | `nodes.read` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/labels` | `nodes.update` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/management-roles` | `networks.manage` | 平台 | 管理员 |
+| PATCH | `/api/v1/nodes/{uuid}/name` | `nodes.update` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/network` | `nodes.read` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/network` | `networks.manage` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/networks` | `networks.read` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/pull-proxy` | `pull.read` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/recovery/probe` | `nodes.access` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/replicas` | `nodes.read` | 平台 | 成员 |
+| PATCH | `/api/v1/nodes/{uuid}/runtime` | `nodes.update` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/runtime/restart` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/nodes/{uuid}/scheduling` | `nodes.operate` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/server-dial-address` | `nodes.access` | 平台 | 管理员 |
+| PUT | `/api/v1/nodes/{uuid}/server-url` | `nodes.access` | 平台 | 管理员 |
+| DELETE | `/api/v1/nodes/{uuid}/ssh` | `nodes.access` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/ssh` | `nodes.read` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/ssh` | `nodes.access` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/terminal` | `nodes.terminal` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/terminal/settings` | `nodes.terminal` | 平台 | 管理员 |
+| POST | `/api/v1/nodes/{uuid}/token/regenerate` | `nodes.access` | 平台 | 管理员 |
+| POST | `/api/v1/nodes/{uuid}/upgrade` | `nodes.operate` | 平台 | 成员 |
+| GET | `/api/v1/peer-transfers` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/platform-tokens` | `platform_tokens.manage` | 租户 | 成员 |
+| POST | `/api/v1/platform-tokens` | `platform_tokens.manage` | 租户 | 成员 |
+| DELETE | `/api/v1/platform-tokens/{id}` | `platform_tokens.manage` | 租户 | 成员 |
+| GET | `/api/v1/playground/models` | `playground.use` | 租户 | 成员 |
+| GET | `/api/v1/playground/openapi.json` | `playground.use` | 租户 | 成员 |
+| * | `/api/v1/playground/v1/*` | `playground.use` | 租户 | 成员 |
+| GET | `/api/v1/plugins` | `plugins.read` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/catalog` | `plugins.read` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/install` | `plugins.manage` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/overrides` | `plugins.read` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/overrides` | `plugins.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/plugins/overrides/{oid}` | `plugins.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/plugins/{id}` | `plugins.manage` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/disable` | `plugins.manage` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/enable` | `plugins.manage` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/{id}/impact` | `plugins.read` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/{id}/logs` | `plugins.read` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/restart` | `plugins.manage` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/rollback` | `plugins.manage` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/{id}/state` | `plugins.read` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/upgrade` | `plugins.manage` | 平台 | 管理员 |
+| GET | `/api/v1/priority-classes` | `priority_classes.read` | 平台 | 成员 |
+| POST | `/api/v1/priority-classes` | `priority_classes.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/priority-classes/{name}` | `priority_classes.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/priority-classes/{name}` | `priority_classes.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/priority-classes/{name}/default` | `priority_classes.manage` | 平台 | 管理员 |
+| GET | `/api/v1/providers` | `providers.read` | 平台 | 成员 |
+| POST | `/api/v1/providers` | `providers.manage` | 平台 | 成员 |
+| GET | `/api/v1/providers/kinds` | `providers.read` | 平台 | 成员 |
+| POST | `/api/v1/providers/test` | `providers.manage` | 平台 | 成员 |
+| DELETE | `/api/v1/providers/{id}` | `providers.manage` | 平台 | 成员 |
+| GET | `/api/v1/providers/{id}` | `providers.read` | 平台 | 成员 |
+| PUT | `/api/v1/providers/{id}` | `providers.manage` | 平台 | 成员 |
+| GET | `/api/v1/providers/{id}/clusters` | `providers.read` | 平台 | 成员 |
+| GET | `/api/v1/providers/{id}/hpc-clusters` | `providers.read` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/install` | `providers.instances` | 平台 | 成员 |
+| GET | `/api/v1/providers/{id}/instances` | `providers.read` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/instances` | `providers.instances` | 平台 | 成员 |
+| DELETE | `/api/v1/providers/{id}/instances/{externalID}` | `providers.instances` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/instances/{externalID}/power` | `providers.instances` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/instances/{externalID}/resize` | `providers.instances` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/sync` | `providers.manage` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/test` | `providers.manage` | 平台 | 成员 |
+| GET | `/api/v1/pull/credentials` | `pull_credentials.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/credentials` | `pull_credentials.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/credentials/{id}` | `pull_credentials.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/credentials/{id}` | `pull_credentials.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/credentials/{id}/test` | `pull_credentials.manage` | 平台 | 管理员 |
+| GET | `/api/v1/pull/metadata-sources` | `pull.read` | 平台 | 成员 |
+| GET | `/api/v1/pull/proxies` | `pull.read` | 平台 | 成员 |
+| POST | `/api/v1/pull/proxies` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/proxies/order` | `pull.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/proxies/{id}` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/proxies/{id}` | `pull.manage` | 平台 | 管理员 |
+| GET | `/api/v1/pull/registry-credentials` | `pull_credentials.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/registry-credentials` | `pull_credentials.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/registry-credentials/{id}` | `pull_credentials.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/registry-credentials/{id}` | `pull_credentials.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/registry-credentials/{id}/test` | `pull_credentials.manage` | 平台 | 管理员 |
+| GET | `/api/v1/pull/source-rules` | `pull.read` | 平台 | 成员 |
+| POST | `/api/v1/pull/source-rules` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/source-rules/order` | `pull.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/source-rules/test` | `pull.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/source-rules/{id}` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/source-rules/{id}` | `pull.manage` | 平台 | 管理员 |
+| GET | `/api/v1/pull/sync-groups` | `pull.read` | 平台 | 成员 |
+| POST | `/api/v1/pull/sync-groups` | `pull.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/sync-groups/{id}` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/sync-groups/{id}` | `pull.manage` | 平台 | 管理员 |
+| GET | `/api/v1/routing-policies` | `deployments.read` | 租户 | 成员 |
+| GET | `/api/v1/scheduling/activity` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/board` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/history` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/overview` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/timeline` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/yield-policies` | `deployments.read` | 租户 | 成员 |
+| GET | `/api/v1/security/settings` | `settings.read` | 平台 | 成员 |
+| PATCH | `/api/v1/security/settings` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/server/listen` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/server/listen` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/server/outbound-policy` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/server/outbound-policy` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/server/outbound-policy/check` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/server/restart` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/settings` | `settings.read` | 平台 | 成员 |
+| PUT | `/api/v1/settings/{key}` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/slurm/clusters` | `clusters.read` | 平台 | 成员 |
+| POST | `/api/v1/slurm/clusters` | `clusters.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/slurm/clusters/{uuid}` | `clusters.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/slurm/clusters/{uuid}` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/slurm/clusters/{uuid}/apply` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/slurm/clusters/{uuid}/remove` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/slurm/clusters/{uuid}/revoke` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/slurm/clusters/{uuid}/script` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/slurm/clusters/{uuid}/setup` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/slurm/defaults` | `clusters.read` | 平台 | 成员 |
+| GET | `/api/v1/ssh-key` | `nodes.read` | 平台 | 成员 |
+| PUT | `/api/v1/ssh-key` | `nodes.access` | 平台 | 管理员 |
+| POST | `/api/v1/ssh-key/rotate` | `nodes.access` | 平台 | 管理员 |
+| GET | `/api/v1/storages` | `storages.read` | 平台 | 成员 |
+| POST | `/api/v1/storages` | `storages.manage` | 平台 | 管理员 |
+| POST | `/api/v1/storages/probe` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/settings` | `storages.read` | 平台 | 成员 |
+| PATCH | `/api/v1/storages/settings` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/usage` | `storages.read` | 平台 | 成员 |
+| DELETE | `/api/v1/storages/{id}` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}` | `storages.read` | 平台 | 成员 |
+| PATCH | `/api/v1/storages/{id}` | `storages.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/storages/{id}/cache` | `storages.manage` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/cache/reconcile` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}/control-planes` | `storages.read` | 平台 | 成员 |
+| DELETE | `/api/v1/storages/{id}/files` | `storages.files` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}/files` | `storages.files` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}/files/download` | `storages.files` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/files/mkdir` | `storages.files` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/files/rename` | `storages.files` | 平台 | 管理员 |
+| PUT | `/api/v1/storages/{id}/files/upload` | `storages.files` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/import` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}/model-files` | `storages.read` | 平台 | 成员 |
+| PATCH | `/api/v1/storages/{id}/node-overrides` | `storages.manage` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/scan` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/telemetry/export` | `settings.read` | 平台 | 成员 |
+| PUT | `/api/v1/telemetry/export` | `settings.manage` | 平台 | 管理员 |
+| POST | `/api/v1/telemetry/export/test` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/terminal/sessions` | `nodes.terminal` | 平台 | 管理员 |
+| GET | `/api/v1/updates` | `server.upgrade` | 平台 | 管理员 |
+| PUT | `/api/v1/updates/auto-check` | `server.upgrade` | 平台 | 管理员 |
+| PUT | `/api/v1/updates/channel` | `server.upgrade` | 平台 | 管理员 |
+| POST | `/api/v1/updates/server` | `server.upgrade` | 平台 | 管理员 |
+| GET | `/api/v1/updates/server/result` | `server.upgrade` | 平台 | 管理员 |
+| POST | `/api/v1/updates/server/upload` | `server.upgrade` | 平台 | 管理员 |
+| GET | `/api/v1/updates/server/versions` | `server.upgrade` | 平台 | 管理员 |
+| GET | `/api/v1/usage-report` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/usage-report/enabled` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/usage-report/preview` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/users` | `users.read` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/disable` | `users.manage` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/enable` | `users.manage` | 租户 | 管理员 |
+| GET | `/api/v1/users/{id}/identities` | `users.read` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/identities` | `users.manage` | 租户 | 管理员 |
+| DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | 租户 | 管理员 |
+| GET | `/v1/batches` | `batches.read` | 租户 | 成员 |
+| POST | `/v1/batches` | `batches.submit` | 租户 | 成员 |
+| GET | `/v1/batches/{id}` | `batches.read` | 租户 | 成员 |
+| POST | `/v1/batches/{id}/cancel` | `batches.submit` | 租户 | 成员 |
+| GET | `/v1/files` | `batches.read` | 租户 | 成员 |
+| POST | `/v1/files` | `batches.submit` | 租户 | 成员 |
+| DELETE | `/v1/files/{id}` | `batches.submit` | 租户 | 成员 |
+| GET | `/v1/files/{id}` | `batches.read` | 租户 | 成员 |
+| GET | `/v1/files/{id}/content` | `batches.read` | 租户 | 成员 |
+
+<!-- route-actions:end -->
+
 ## 未覆盖内容
 
 - 数据面 `/v1/*`（chat/embeddings/rerank/audio/image/video/realtime 等 OpenAI 兼容 endpoint）见
@@ -2572,11 +3000,14 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
   `internal/server/api/router_inventory_test.go` 中的 `TestRouterInventoryMatchesCompleteContract` 逐条断言实际路由树，
   新增或删除路由时必须同步更新该测试。
 - 管理鉴权由 `internal/server/api/auth.go` 的 `managementAuth` 校验，管理员操作再经过 `managementAdmin`。
+  每条核心路由的动作写在 `internal/server/api/route_actions_table.go`，不带动作的路由在 `route_actions.go` 的封闭清单里；
+  新增核心路由而两处都没有，测试失败。[路由的动作](#路由的动作)一节由 `make api-docs` 从这张表生成，不手改。
+  `testdata/route_answers.golden` 记着每条路由对默认租户管理员与成员的状态与码，改动角色检查时它必须不变。
   产品错误使用 `messages.ProductError`；130+ 个稳定错误码定义在 `internal/server/api/errors*.go`，本文不逐一罗列。
 - `make check-api-conventions` 从类型上检查字段命名和列表结构，详见 [API 规范](api-conventions.md)。
 - `internal/server/app` 在生产装配时始终为 `/v1/*`、`/v1/models`、`/api/v1/playground/v1/*` 注入非空
-  `ProxyV1`、`ProxyModels`、`PlaygroundV1` handler。路由清单测试使用零值 `Deps{}`，因此这三个网关路由
-  和 SPA fallback `/*` 不在其断言列表内，但生产环境始终挂载。
+  `ProxyV1`、`ProxyModels`、`PlaygroundV1` handler。路由清单测试给出每一个按条件挂载的 handler（agent 连接、安装脚本、
+  这几个网关路由与 SPA fallback `/*`），所以它们都在断言列表内。
 
 ### 控制台清单与扩展路由
 
@@ -2587,7 +3018,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 - **功能可用性**：每条扩展路由要么属于一个功能（feature），要么明确标为社区路由，二者必居其一。功能的可用性为 `full`、`read_only`、`locked` 或 `hidden`，在 server 端执行：`read_only` 时只放行读请求（以及声明为只读时可写的路由），写请求返回 `403 FEATURE_READ_ONLY`；`locked` 时返回 `403 FEATURE_UNAVAILABLE`；`hidden` 时返回 `404 FEATURE_UNAVAILABLE`；没有组件回答可用性时按不可用处理，返回 `FEATURE_PROVIDER_ABSENT`。错误的 `params.feature` 是功能名。
 - **整台服务端的可用性**：另行构建的服务端可以把整台服务端设为 `read_only` 或 `locked`。`read_only` 时读请求、`/v1/*` 和 `/api/v1/playground/v1/*` 照常，改动返回 `403 PLATFORM_READ_ONLY`；`locked` 时读请求照常，登录、健康检查、控制台清单、已接入机器的连接、插件包管理、服务端升级、诊断包、只收回权限的账号操作（停用账号、删除账号的外部身份链接；启用账号与新增链接仍按改动拒绝）以及设置该限制的扩展自己的路由也可用，改动和 `/v1/*` 返回 `403 PLATFORM_LOCKED`。只缩减占用的写入在只读和锁定时都可用：停止部署、删除部署、单机部署减少副本、删除节点、节点设为 `cordoned` 或 `draining`、卡设为 `stopped`；取决于请求体的按请求体判断，读不出或不是缩减就按改动拒绝；创建、启动、扩容、添加节点与恢复调度仍拒绝（[ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md)）。扩展里不需要登录的路由按方法分类：读照常，改动在只读和锁定时直接返回 403 与限制的码，不先鉴权；只有扩展声明为登录流程的路由在任何限制下可用。`/api/v1` 下的请求先鉴权再拒绝，未登录的请求得到的仍是 401；`/v1/*` 的拒绝是网关的错误形状，码相同。安装和升级插件包按改动拒绝。受限时 `GET /api/v1/console/manifest` 带 `platform`（`access`、`message`，以及只给管理员的 `link`）；社区版从不受限，清单里没有这个字段。
 - **AI 助手与 MCP**：扩展的 GET 路由默认不对 AI 助手和 MCP 开放，只有显式标记的才会出现在可读路由列表里并能被读取。
-- **路由清单**：`api.RouteInventory` 每行一条路由；扩展路由附带 `[access=…] [action=…] [feature=…]`（社区路由为 `[community]`），登录路由在行末再加 `[sign-in]`；既不属于功能也未标为社区路由的扩展路由会使清单失败。
+- **路由清单**：`api.RouteInventory` 每行一条路由；核心路由附带 `[action=…]`（不带动作的路由没有）；扩展路由附带 `[access=…] [action=…] [feature=…]`（社区路由为 `[community]`），登录路由在行末再加 `[sign-in]`；既不属于功能也未标为社区路由的扩展路由会使清单失败。
 
 `GET /api/v1/console/manifest` 的字段：
 

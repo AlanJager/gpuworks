@@ -44,8 +44,8 @@ func TestContractNothingInstalledIsTheCommunityServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range all {
-		_, pattern, _ := strings.Cut(line, " ")
-		if !slices.Contains(appMounts, pattern) {
+		// "METHOD pattern [action=..]": a core route's line names its action.
+		if fields := strings.Fields(line); len(fields) < 2 || !slices.Contains(appMounts, fields[1]) {
 			got = append(got, line)
 		}
 	}

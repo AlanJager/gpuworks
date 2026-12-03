@@ -608,8 +608,9 @@ check-translations:
 	python3 -B docs-site/check_translations.py
 
 ## api-docs: rebuild what is derived from docs/reference/api.md and its English
-## page: the source hashes at the end of docs-en/reference/api.md and the AI
-## assistant's route catalog internal/server/aihelper/apidocs_gen.go. Neither is
+## page: the route action table of both pages (from the core route table),
+## the source hashes at the end of docs-en/reference/api.md and the AI
+## assistant's route catalog internal/server/aihelper/apidocs_gen.go. None is
 ## merged by hand: when a merge or rebase conflicts in them, settle the text of
 ## the two pages, run this, and `git add` the results. It refuses while either
 ## page's text still has conflict lines, and starts the catalog from empty when
@@ -617,6 +618,7 @@ check-translations:
 API_ROUTE_DOCS := internal/server/aihelper/apidocs_gen.go
 .PHONY: api-docs
 api-docs:
+	CGO_ENABLED=0 $(GO) test ./internal/server/api -count=1 -run '^TestAPIReferenceListsEveryRouteAction$$' -update
 	python3 -B docs-site/check_translations.py --write docs/reference/api.md >/dev/null
 	@CGO_ENABLED=0 $(GO) build ./internal/server/aihelper 2>/dev/null \
 	  || printf 'package aihelper\n\nvar routeDocs = map[string]string{}\n' > $(API_ROUTE_DOCS)
