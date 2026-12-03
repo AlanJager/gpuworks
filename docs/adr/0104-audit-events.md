@@ -17,6 +17,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 - SQLite 只有一个写连接（`store/database_open.go` 的 `SetMaxOpenConns(1)`），dqlite 集群里同样只有主节点写。写入收敛在 `store` 的显式方法里，生产代码里约 195 处 `Transaction(`（含 `membershipWriteTransaction` 这类包装），分布在 105 个文件；事件在提交之后发布。
 - 总线（`bus/bus.go`）不带操作者，事件只有主题、键与原因，订阅方缓冲满时按（主题、键）合并，会丢中间值。它是「去重读一次」的提示，不能当记录。
 - 操作者只在 api 层知道：`managementAuth`（`api/auth.go`）解析出 `identity{claims, token}` 放进请求上下文；`claims` 有 `UserID`、`Username`、`Role`，`token` 非空表示平台令牌。Store 方法不接收上下文里的身份，多数也不接收 `context.Context`。
+- 来源地址与凭证今天只进日志。`auth.ProxyTrust.ClientAddr`（`auth/proxytrust.go`）先看 socket 对端是否可信（`ProxyTrust.Peer`：`TrustedProxies` 里列出的代理，或 ADR 0049 的同机公网入口），可信时从 `X-Forwarded-For` 最近的一跳往回走，只穿过列出的代理（`ProxyTrust.Listed`）；登录限流、公开路由与扩展代理的限速（经 `api/auth_throttle.go` 的 `loginClientIP`）与访问日志共用它。`hub/hub.go` 的 `agentRemote` 对 agent 连接按相近的规则另写了一份（保留端口，跳过解析不了的一跳，节点的 `last_remote_addr` 来自它）。访问日志（`app/accesslog.go`）在管理写入与登录的 `http request` 行上记 `client_addr`、与之不同时的 `peer_addr`（`auth.PeerAddr`），以及 `credential`：会话为 `auth.SessionRef`（`s:` 加从会话令牌哈希派生的 12 个十六进制字符，既不是令牌也不是哈希），平台令牌为它的前缀；处理函数经 `noteCredential` 把引用交给日志（[监控与日志](../how-to/monitor-and-logs.md)）。这些只在进程日志里：不在库里，没有租户，不能按人或对象查，随日志轮转消失。`TerminalSession.ClientIP`（`api/terminal.go` 的 `clientIP`）有意只记 socket 对端、不看转发头（它的注释：转发头由客户端控制，审计记录应记 server 实际看到的地址）。所以审计事件要自己带着来源与凭证，并用同一个解析函数与同一种引用，事件与同一请求的日志行才对得上。
 - 管理写入的入口：`api/router_inventory_test.go` 的 `fullRouteInventory` 里有 245 条非 GET 路由；另有 `/v1/files` 与 `/v1/batches` 的四条写入（`batch/v1.go` 的 `V1Routes`），用推理 API key 认证。
 
 事后补审计，失败的方式与事后补租户一样：每个写入路径各自补一行，漏掉的写入就是没有记录的写入，而且没人会发现漏了。
@@ -32,10 +33,15 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
    - `object_kind`（lower_snake，`store` 里的封闭集合，如 `deployment`、`api_key`、`node`）、`object_id`（稳定 id 的文本：数字 id、节点 UUID、key 前缀、优先级类名）、`object_name`（当时的名字）。
    - `result`：`ok`、`refused`、`failed`；`code`：结果不是 `ok` 时的 UPPER_SNAKE 产品码（ADR 0067），参数不存。
    - `request_id`：`chi` 的请求 id（`middleware.GetReqID`），与日志及插件主体的 `request_id` 相同；`system` 事件为空。
+   - 来源与凭证：
+     - `client_addr`：客户端地址，由 `auth.ProxyTrust.ClientAddr` 解析（上一节「代码事实」），与登录限流和访问日志是同一个函数。hub 的 `agentRemote` 不并进来：它记的是带端口的 agent 连接地址，并入会改变节点的 `last_remote_addr`。终端会话的 `ClientIP` 不改，仍记 socket 对端；打开终端的 `nodes.terminal` 事件（决策 4）另带 `client_addr` 与 `peer_addr`，所以经可信代理来的会话两个地址都有。只有列出的代理送来的转发头被采信，客户端自己伪造的转发头改变不了 `client_addr`；
+     - `peer_addr`：socket 对端（`auth.PeerAddr`），只在与 `client_addr` 不同时（经可信代理转发）记下，否则为空；
+     - `credential_ref`：所用凭证的不含机密的引用：与访问日志的 `credential` 相同（`api/auth.go` 的 `identity.credentialRef`）。管理会话是 `auth.SessionRef`，从会话的令牌哈希派生的短引用（`s:` 加 12 个十六进制字符），从不记令牌本身，也不记存在 `management_sessions.token_hash` 里的那个哈希；平台令牌是它的前缀（控制台列出它用的标识）；API key 是它的前缀（`api_keys.prefix`，本来就明文存放、显示在控制台上）。同一个会话的 `auth.sign_in` 事件写同一个引用，所以任何一次写入都能连到它的登录事件和登录时的地址。
+     - `system` 事件三列都为空；扩展不为请求、自己做的动作同样为空；经宿主操作替一次请求做的写入（如连接器登录时建号）取那次请求的地址。
    - 哈希链的列（决策 9）：`hash_version`（规范编码的版本，今天为 1）、`prev_hash` 与 `hash`（各 32 字节）；`anchor_hash` 只在修剪留下的锚点行上有值（决策 6），由 `CHECK ((action = 'audit.trim') = (anchor_hash IS NOT NULL))` 保证。
    - 文本列都有长度上限（用户名与 `users.username` 相同，`request_id` 128 与 `extapi` 主体的上限相同）。
    - 这些事实无法从别处推出：没有一行记着谁改了它，删除之后连名字也没有了（`DeletedDeployment` 只为部署留名字），所以名字按当时的值存，不 join。不存修改前后的值与拒绝的参数：它们会带进密钥与被拒绝的输入（与 `TerminalSession` 不记内容的理由相同），也会变成按对象类型变形的 JSON 口袋。
-   - 永远不记：请求体与查询串、请求头与 Cookie、令牌、密钥、登录票据与密码，以及外部身份的主体（subject）。连接器经 `host.accounts` 改动账号时，事件记账号 id（`object_id`）、账号的用户名（`object_name`）与扩展名（`actor_name`），从不记身份源的 subject：它是身份源对一个人的标识，账号已经由 id 指明（`accounts/accounts.go` 的 `changed` 不记它，理由相同）。行一旦写进链就不能为了删掉一个误记的机密而改写，所以这条在写入时由测试守住（实施状态第 3 步）。
+   - 永远不记：请求体与查询串、请求头与 Cookie、令牌、密钥、登录票据与密码，以及外部身份的主体（subject）。连接器经 `host.accounts` 改动账号时，事件记账号 id（`object_id`）、账号的用户名（`object_name`）与扩展名（`actor_name`），从不记身份源的 subject：它是身份源对一个人的标识，账号已经由 id 指明（`accounts/accounts.go` 的 `changed` 不记它，理由相同）。行一旦写进链就不能为了删掉一个误记的机密而改写，所以这条在写入时由测试守住（实施状态第 3 步）。记的是解析出的地址，不是 `X-Forwarded-For` 等转发头本身；不在 `TrustedProxies` 里的代理送来的转发头被忽略，这时地址就是 socket 对端。
    - 表是租户数据：实体写 `// Ownership: tenant.`，加进 ADR 0094 决策 9 的清单；`tenant_id` 按 ADR 0094 决策 6 为 `NOT NULL`、`CHECK (tenant_id > 0)`、没有默认值。行只追加，除保留期修剪（决策 6）外不改不删；删除用户、部署或租户不删除它们的事件。
    - 降级：建 `audit_events` 的迁移在同一个事务里写核心标记 `audit`（版本 1），并把它加进 `compat.CoreMarkers`。从 v26.12.0 起、不认识它的发布以 `PLUGIN_STATE_TOO_NEW` 拒绝启动，而不是照常服务、悄悄不记审计（同 ADR 0094 决策 7.4 的 `tenancy` 标记）。
 
@@ -56,7 +62,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
    - 未认证的请求（401）、跨源拒绝（`MANAGEMENT_ORIGIN_REJECTED`，在身份放进上下文之前）不记：没有操作者，也就没有租户。平台上限的拒绝（ADR 0088、0091）同样不记：`platformGuard` 在 `api/api.go` 里挂在整个路由器上，先于 `managementAuth` 运行，审计中间件看不到这些请求。
 
 4. **审计什么、不审计什么，两边都是封闭的。**
-   - 审计：带动作的非 GET 核心路由。不改核心状态、但用平台的凭据或节点访问去做事的请求也在其中（连接诊断 `POST /api/v1/nodes/{uuid}/connection-diagnostics`、凭据与云厂商的测试、节点上归档路径的预览，今天后者已有 `auditNodeArchive` 日志行）：用了哪份凭据、碰了哪个节点，正是审计要回答的；它们归入 `auditAfterEffect`。另外审计 `/v1/batches` 与 `/v1/files` 的写入（`actor_kind` 为 `api_key`，租户是 key 的租户，ADR 0099；动作按 ADR 0101：`/v1` 上建批处理、取消批处理（`POST /v1/batches/{id}/cancel`）与上传、删除文件都是 `batches.submit`；控制台的 `POST /api/v1/batches` 是 `batches.create`，管理员级的取消路由是 `batches.cancel`）；账号事件：登录成功（密码登录与 `GET /api/v1/auth/complete` 的连接器登录）、登出与修改自己的密码，动作码 `auth.sign_in`、`auth.sign_out`、`auth.password` 由 ADR 0101 定义为只用于审计的码，不授予、不拒绝任何东西；密码登录失败只在用户名对应一个账号时记 `refused`（`INVALID_CREDENTIALS`、`USER_DISABLED`、`LOGIN_THROTTLED`，以及 ADR 0100 的 `ACCOUNT_LOCKED`），用户名不对应账号时不记，因为把密码误填进用户名框是常见的事，记下它就把密码存进了表。
+   - 审计：带动作的非 GET 核心路由。不改核心状态、但用平台的凭据或节点访问去做事的请求也在其中（连接诊断 `POST /api/v1/nodes/{uuid}/connection-diagnostics`、凭据与云厂商的测试、节点上归档路径的预览，今天后者已有 `auditNodeArchive` 日志行）：用了哪份凭据、碰了哪个节点，正是审计要回答的；它们归入 `auditAfterEffect`。另外审计 `/v1/batches` 与 `/v1/files` 的写入（`actor_kind` 为 `api_key`，租户是 key 的租户，ADR 0099；动作按 ADR 0101：`/v1` 上建批处理、取消批处理（`POST /v1/batches/{id}/cancel`）与上传、删除文件都是 `batches.submit`；控制台的 `POST /api/v1/batches` 是 `batches.create`，管理员级的取消路由是 `batches.cancel`）；账号事件：登录成功（密码登录与 `GET /api/v1/auth/complete` 的连接器登录）、登出与修改自己的密码，动作码 `auth.sign_in`、`auth.sign_out`、`auth.password` 由 ADR 0101 定义为只用于审计的码，不授予、不拒绝任何东西；密码登录失败只在用户名对应一个账号时记 `refused`（`INVALID_CREDENTIALS`、`USER_DISABLED`、`LOGIN_THROTTLED`，以及 ADR 0100 的 `ACCOUNT_LOCKED`），用户名不对应账号时不记，因为把密码误填进用户名框是常见的事，记下它就把密码存进了表。登录、登出与登录失败的事件都带 `client_addr`；登录成功与登出带所建或所结束的会话的 `credential_ref`，登录失败没有会话，`credential_ref` 为空。所以「谁、何时、从哪里登录」可以直接查到。
    - `system` 事件，来源是封闭集合：`automation`（调度中心按操作者事先下的命令执行的休眠、唤醒与副本变化，`automation/schedule.go` 等）、`reset_password`（`gpuworks reset-password`，`Store.RecoverUserPassword`）、`seed`（启动时建第一个管理员，`EnsureAdmin`）、`plugin_maintenance`（启动时应用的离线维护日志）、`held_actions`（待批操作的到期清扫，见 [ADR 0105](0105-held-actions.md) 决策 7）、`retention`（本表修剪留下的锚点行，决策 6）。`actor_name` 是来源名。
    - 审计的读取：封闭清单 `auditedReads`，只有两条：审计事件的导出 `GET /api/v1/audit-events/export`（批量读，含来源地址，平台管理员的导出跨租户）与链的校验 `POST /api/v1/audit-events/verify`（不改任何东西，但读全部租户的行）。它们在结束之后用自己的事务追加一条事件，与 `auditAfterEffect` 一样崩溃时可能丢，契约测试同样覆盖（决策 10）。
    - 不审计：GET、HEAD、OPTIONS（`auditedReads` 除外）；封闭清单 `auditNoEffect` 里的非 GET 路由，它们只在 server 里计算，不改状态，也不碰节点与外部系统（如部署表单的 `POST /api/v1/evaluate` 与 `POST /api/v1/networks/{id}/tests/estimate`），控制台随表单变化反复调用（`ui/src/pages/deploy/useDeployEvaluation.ts` 每个草稿去抖后调一次），记下来只是噪声；`/v1` 推理网关的请求（计量，ADR 0103）；控制台的推理 `/api/v1/playground/v1/*`（只在设置了 `PlaygroundV1` 时注册，覆盖测试建路由器时设上它，所以这些路由也在清单里），与 `/v1` 同是推理；`POST /api/v1/ai/ask`，它问的是外部模型，不改核心状态，所以也不进 `auditAfterEffect`；`POST /api/v1/mcp`，MCP 只读。这三项与 `/v1` 的量随流量而不是随操作次数增长，逐请求记一行会让决策 8 按管理写入做的估算失效，所以它们写进封闭清单 `auditNoEffect`，各带理由；agent 的连接、状态上报与遥测；控制器的对账、放置与调度保持；保留期修剪（本表的修剪只留下决策 6 的锚点行）；推送表的写入（扩展的答案，不是管理写入，状态由 `GET /api/v1/plugins/{id}/state` 读）；活动心跳 `POST /api/v1/auth/activity` 与通知已读 `POST /api/v1/notices/read`；会话与登录票据的到期清扫。
@@ -80,6 +86,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 
 7. **读取面按调用方限定范围；提交后发总线事件。**
    - Store：租户句柄上的 `AuditEvents(filter, cursor, limit)`，过滤条件为时间范围、操作者、动作、对象（类型与 id）、结果；跨租户视图 `AuditEventsAcrossTenants`（ADR 0094 决策 9.3）。按（`at`、`id`）倒序分页，游标不透明，每页至多 200 条。
+   - 平台管理员另可按 `client_addr` 与 `credential_ref` 过滤（跨租户，或带 `tenant_id` 收窄）：查一个地址做过什么、一次会话做过什么，是排查事故的读法，属于平台管理员；租户管理员读到的每行照样带这两列，只是不能按它们过滤，带这两个参数以 `FIELD_INVALID` 拒绝。平台管理员在这个租户里做的动作同样带这两列：改了租户数据的操作从哪里、经哪个会话来，对租户同样是问责的一部分，理由同下面显示用户名的那条。`peer_addr` 是平台的代理地址，只给平台管理员，租户范围的读取不带它。
    - API：`GET /api/v1/audit-events`，动作 `audit.read`（由 ADR 0101 定义，租户范围、管理员级别；租户管理员与平台管理员有，成员没有，默认租户的成员今天也没有这项读取，所以兼容不受影响）。平台管理员可以带 `tenant_id`，不带时读全部租户，每条带 `tenant_id`；别人带这个参数以 `FIELD_INVALID` 拒绝。DTO 与行分开。
    - 租户的读取里，平台管理员在这个租户里做的动作照样显示其用户名：平台管理员本来就管理每个租户，隐去名字就失去了问责；ADR 0094 要保护的是普通账号在别的租户是否存在。
    - Host：`Host.AuditEvents` 与 `GET /host/v1/audit`，范围以调用方的请求为界（ADR 0094 决策 9.4，经 [ADR 0103](0103-metering-facts.md) 决策 4 修订）：以调用请求为界的读只读请求所在的租户，平台管理员的请求也一样；调用方没有 `audit.read` 时以 `ACTION_NOT_ALLOWED` 拒绝，所以扩展路由不能把事件给成员看；没有请求时以 `HOST_READ_CALLER_REQUIRED` 拒绝。签名与外送的扩展在后台运行，没有调用请求，读的是全部租户，所以另有跨租户读 `Host.AuditEventsAcrossTenants`：按 ADR 0103 的特权授予，编译模块编进构建就是授予，模块列表标出持有它的模块；按 `id` 升序分页，每页至多 200 条，从不一次返回整张表；插件包的跨租户读按 ADR 0103 的做法要清单 schema 2 的 `read:audit_across_tenants` 与证书格式 2 的授予，等插件包的线上格式冻结时一起定。跨租户读带 `id`、`hash_version`、`prev_hash` 与 `hash`，供签名与外送（决策 9）；以请求为界的读是租户范围的读，不带链的列（决策 10）。
@@ -88,7 +95,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 8. **量与索引按 1000 节点、3000 实例估算。** 只有管理写入进表，逐请求的推理不进，所以行数与人和自动化的操作次数成正比，而不是与流量成正比：
    - 一个繁忙的站点：几十个操作者每天几千次写入，调度中心按计划与自动休眠对上千个部署每天几千次动作，脚本经平台令牌或 API key 的批处理每天几千次，加上限速之后的拒绝。量级为每天 1 万条，180 天约 180 万行，连索引约几百 MB，与 `store/event_retention.go` 实测过的实例事件表（约 100 万行、600 MB）同一量级；平均每秒不到一行，峰值每秒几十行，对单写连接的额外开销是每次写入多一条插入。
    - 自动化每天写 10 万次的站点，180 天是 1800 万行，这时调短保留期；所以下限是 30 天，大小在保留状态里看得到。
-   - 索引：`(tenant_id, at)` 服务租户的列表与时间范围；`(at)` 服务跨租户视图与修剪；`(tenant_id, actor_user_id, at)`、`(tenant_id, action, at)`、`(tenant_id, object_kind, object_id, at)` 服务三种过滤。`id` 是 rowid，二级索引自带，所以（`at`、`id`）的排序不需要额外的列。每种查询与修剪的 `EXPLAIN QUERY PLAN` 由测试钉住：用索引，没有 `USE TEMP B-TREE`，没有全表扫描。
+   - 索引：`(tenant_id, at)` 服务租户的列表与时间范围；`(at)` 服务跨租户视图与修剪；`(tenant_id, actor_user_id, at)`、`(tenant_id, action, at)`、`(tenant_id, object_kind, object_id, at)` 服务三种过滤；`(client_addr, at)` 与 `(credential_ref, at)` 服务平台管理员按地址与按凭证的过滤（带 `tenant_id` 时在这一段里再筛租户，一个地址或一个会话的行数有限）。租户管理员不能按这两列过滤，所以不建以 `tenant_id` 打头的 `(tenant_id, client_addr, at)`。`id` 是 rowid，二级索引自带，所以（`at`、`id`）的排序不需要额外的列。每种查询与修剪的 `EXPLAIN QUERY PLAN` 由测试钉住：用索引，没有 `USE TEMP B-TREE`，没有全表扫描。
 
 9. **事件连成一条哈希链，在追加的同一个写事务里计算；这落实 ADR 0071 决策 19。**
    - `hash = SHA-256(prev_hash ‖ enc(行))`。`enc` 是带版本的规范编码：先一个版本字节，即该行的 `hash_version`（今天为 1，这一列不再重复编码），再按固定顺序编码除 `hash_version`、`prev_hash` 与 `hash` 之外的每一列，含 `id`、`at` 与 `tenant_id`：整数为 8 字节大端补码，文本为 4 字节大端长度前缀加库里存的字节（写入时已是 UTF-8，不做 Unicode 规范化），`anchor_hash` 为 32 个原始字节，可空的列前加一个存在字节（0 为 NULL，1 为有值），所以空串与 NULL 编码不同；本 ADR 里说某列「为空」都指 NULL，不是空串。第一行的 `prev_hash` 是 32 个零字节。以后加列时升版本：新行用新版本，旧行按自己的 `hash_version` 照旧校验；新版本同时提高 `audit` 标记的版本（决策 1），不认识它的旧发布拒绝启动，而不是接着写出一段它算不对的链。
@@ -134,13 +141,14 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 - **在写事务里算哈希，而不是由后台事后补链**：事后补链之前的行没有保护，还要第二次写；写事务里只多约 1 µs 与一次按主键的读，集群里多一次到本机数据库进程的往返，由 churn 用例量出来。
 - **不带密钥的链，而不是 HMAC**：核心能用的密钥与库在同一台机器上，能改库的人多半也读得到它，HMAC 只让伪造多一步。把链钉住的是库外的链头与副本，那是导出与扩展的签名、外送（ADR 0071 决策 19）；核心保证链本身与可校验的导出。
 - **锚点在链上，而不是另一张表**：锚点自己受链保护，删掉或改掉一个锚点也会被发现；代价是每批修剪多一行（约 0.5%），锚点日后随保留期被修剪。
+- **记录来源地址，而不是只记账号**：没有地址，一次带着账号的写入说不出是哪台机器发的，这正是排查事故时缺的那一项。地址是个人数据，所以只记解析出的一个地址（经代理时另记 socket 对端），不记转发头的整条链，与其余列一样按 `audit_days` 修剪、按调用方限定读取范围，不另存一份，也没有更长的保留期。行进了链就不能改写，所以一个地址不能提前抹掉，只能随保留期修剪；这也是保留期有上限、可以调短的原因之一。
 
 ## 实施状态
 
 未实施。本 ADR 不新增表种类，所以不等 ADR 0084 的第 1、2 步；它依赖 ADR 0094 第 1 步的租户句柄（已实施），以及 ADR 0101 为每条核心路由定下的动作。顺序：
 
-1. 表与迁移：`audit_events` 与五个索引，含哈希链的四列，同一事务写核心标记 `audit`（版本 1）并加进 `compat.CoreMarkers`；链：规范编码第 1 版（黄金文件钉住一行固定数据的编码字节与哈希）、唯一的带链插入函数、store 里的校验函数；契约测试证明改动、删除与调换中间的一行都在那一行被发现（`AUDIT_CHAIN_BROKEN` 的 `id` 正确），回滚的事务不在链上留下任何东西，拒绝记录的批量写入接在同一条链上；迁移测试覆盖结果 schema、重复打开幂等、中途注入失败时步骤与标记一起回滚，另测不认识标记的构建拒绝启动；实体加进 ADR 0094 决策 9 的清单与 `store_entities_without_ownership` 的代码清单；每种列表查询与修剪的 `EXPLAIN QUERY PLAN` 测试。
-2. `store.Audit`、`recordAudit` 与请求内的记号；api 从 `identity`、路由动作与请求 id 构造它的辅助函数；`writeErrWith` 把产品码交给中间件；`on_behalf_of` 的取值。
+1. 表与迁移：`audit_events` 与七个索引，含来源与凭证的三列和哈希链的四列，同一事务写核心标记 `audit`（版本 1）并加进 `compat.CoreMarkers`；链：规范编码第 1 版（黄金文件钉住一行固定数据的编码字节与哈希）、唯一的带链插入函数、store 里的校验函数；契约测试证明改动、删除与调换中间的一行都在那一行被发现（`AUDIT_CHAIN_BROKEN` 的 `id` 正确），回滚的事务不在链上留下任何东西，拒绝记录的批量写入接在同一条链上；迁移测试覆盖结果 schema、重复打开幂等、中途注入失败时步骤与标记一起回滚，另测不认识标记的构建拒绝启动；实体加进 ADR 0094 决策 9 的清单与 `store_entities_without_ownership` 的代码清单；每种列表查询与修剪的 `EXPLAIN QUERY PLAN` 测试。
+2. `store.Audit`、`recordAudit` 与请求内的记号；api 从 `identity`、路由动作、请求 id、客户端地址与凭证引用构造它的辅助函数；地址取自 `auth.ProxyTrust.ClientAddr` 与 `auth.PeerAddr`，凭证引用取自 `identity.credentialRef`，与访问日志相同（终端会话的 `ClientIP` 仍记 socket 对端，hub 的 `agentRemote` 不变）；测试：经 `TrustedProxies` 里列出的代理的请求记下转发来的客户端地址并在 `peer_addr` 记代理，经没有列出的代理的请求记 socket 对端、忽略它送来的转发头，直连的请求 `peer_addr` 为空，租户范围的读取不带 `peer_addr`；一次写入的 `credential_ref` 等于它的会话的 `auth.sign_in` 事件的，平台令牌与 API key 的引用是各自的前缀，事件的 `client_addr`、`peer_addr` 与 `credential_ref` 等于同一请求的访问日志行的 `client_addr`、`peer_addr` 与 `credential`，任何一列都不出现令牌或令牌哈希；`writeErrWith` 把产品码交给中间件；`on_behalf_of` 的取值。
 3. 逐路由覆盖：按路由组给管理写入的 Store 方法与服务包加上 `store.Audit`；契约测试 `TestEveryWriteRouteAppendsAuditEvent` 与封闭清单 `auditAfterEffect`、`auditNoEffect`（每条写明理由）；预算 `audit_routes_pending` 登记进 `scripts/arch-constraints.txt`，只减不增，到 0 为止；`host.accounts` 各操作（含 ADR 0100 的锁定与解锁）带上 `store.Audit`，契约测试 `TestHostAccountOperationsAppendAuditEvents`；永不记录的事实由测试守住：路由覆盖测试在请求体、查询串与请求头里放一个哨兵值，`host.accounts` 的测试用一个哨兵 subject，断言它不出现在任何一行的任何一列里，也不出现在导出里；按 `CLAUDE.md` 的规模规则加一个机群 churn 用例（`GPUWORKS_FLEET_NODES=200`，调度中心的自动化作用于大量部署），对比带审计与不带审计时 server 的 CPU 秒数。
 4. 拒绝与失败：中间件、有上限的队列、按操作者限速、指标 `gpuworks_audit_dropped_total`；账号事件与 `system` 事件；补记路由级事件的测试。
 5. 保留期：`audit_days`、修剪（分批、上下文结束即停、读走读连接池的测试）与每批的锚点行、保留状态里的行数与大小；契约测试证明修剪之后从最新锚点的校验照样通过，删掉或改掉锚点、或者删掉锚点之后剩下的第一行，都会被发现。
