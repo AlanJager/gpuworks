@@ -178,8 +178,8 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 	if _, resolveErr := st.ResolveAPIKey(key); resolveErr != nil {
 		t.Fatal("the key did not verify before the disable")
 	}
-	if _, _, ok := st.VerifyPlatformToken(token); !ok {
-		t.Fatal("the token did not verify before the disable")
+	if _, _, err := st.VerifyPlatformToken(token); err != nil {
+		t.Fatalf("the token did not verify before the disable: %v", err)
 	}
 
 	if _, err := st.DisableUser(u.ID); err != nil {
@@ -198,8 +198,8 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 	if _, resolveErr := st.ResolveAPIKey(key); !errors.Is(resolveErr, ErrInvalidAPIKey) {
 		t.Fatal("a disabled user's API key still verifies")
 	}
-	if _, _, ok := st.VerifyPlatformToken(token); ok {
-		t.Fatal("a disabled user's platform token still verifies")
+	if _, _, err := st.VerifyPlatformToken(token); !errors.Is(err, ErrInvalidPlatformToken) {
+		t.Fatalf("a disabled user's platform token = %v, want ErrInvalidPlatformToken", err)
 	}
 	// The data is kept: enabling restores everything.
 	if _, err := st.EnableUser(u.ID); err != nil {
@@ -211,8 +211,8 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 	if _, resolveErr := st.ResolveAPIKey(key); resolveErr != nil {
 		t.Fatal("the key does not work after enabling")
 	}
-	if _, _, ok := st.VerifyPlatformToken(token); !ok {
-		t.Fatal("the token does not work after enabling")
+	if _, _, err := st.VerifyPlatformToken(token); err != nil {
+		t.Fatalf("the token does not work after enabling: %v", err)
 	}
 }
 

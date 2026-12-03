@@ -174,8 +174,8 @@ func TestCredentialOwnersAreReadInTheDefaultTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := st.VerifyPlatformToken(token); ok {
-		t.Fatal("the platform token of the second tenant's account was accepted")
+	if _, _, err := st.VerifyPlatformToken(token); !errors.Is(err, ErrInvalidPlatformToken) {
+		t.Fatalf("the platform token of the second tenant's account = %v, want ErrInvalidPlatformToken", err)
 	}
 	ticket, err := st.IssueSignInTicket(carol.ID, carolLink.ID, "acme", testHandle, time.Minute)
 	if err != nil {

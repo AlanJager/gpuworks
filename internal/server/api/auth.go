@@ -209,6 +209,11 @@ func (a *apiHandlers) managementStreamAllowed(r *http.Request, admin bool) bool 
 }
 
 func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error) {
+	// A platform token the store could not check is answered 503 with
+	// Retry-After, not 401: the client keeps its token and sends again.
+	if a.writePlatformTokenUnchecked(w, err) {
+		return
+	}
 	// A disabled account's session is answered like a gone one: it was
 	// deleted when the account was disabled, and 401 is what the console's
 	// session handling already means.
@@ -318,9 +323,14 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 		if a.d.Store == nil {
 			return identity{}, auth.ErrInvalidToken
 		}
-		token, user, ok := a.d.Store.VerifyPlatformToken(bearer)
-		if !ok {
+		token, user, err := a.d.Store.VerifyPlatformToken(bearer)
+		if errors.Is(err, store.ErrInvalidPlatformToken) {
 			return identity{}, auth.ErrInvalidToken
+		}
+		if err != nil {
+			// Not a refusal: the store could not check the token, which may
+			// well be valid. Never an identity either.
+			return identity{}, &platformTokenUnchecked{err: err}
 		}
 		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role}, token: token}, nil
 	}
