@@ -68,11 +68,6 @@ func (r *evaluateState) materializeLaunch() bool {
 		r.resp.Warnings = append(r.resp.Warnings, messages.NewWarning(messages.WarningImageDigestUnverified, map[string]any{"image": r.req.Image}))
 	}
 	var err error
-	r.req.ContainerOverrides, err = NormalizeRequestEnvOverrides(r.req.ContainerOverrides)
-	if r.errs.add("", err) {
-		r.writeFieldErrors()
-		return false
-	}
 	r.base, err = r.s.evaluationLaunchBase(r.excludeDeployment)
 	if err != nil {
 		r.out.err = internal(err)

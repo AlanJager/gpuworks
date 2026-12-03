@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv"
 )
@@ -171,7 +172,8 @@ func TestContainerOverridesPreviewCreateAndRuntimeAgree(t *testing.T) {
 		t.Fatal(err)
 	}
 	api := env.API(t)
-	body, _ := json.Marshal(map[string]any{
+	setEnv := map[string]string{"OVERRIDE_ENV": "yes", "DROP_ME": ""}
+	request := map[string]any{
 		"model_id":     model.ID,
 		"node_uuid":    nodes[0].UUID,
 		"served_name":  "runspec",
@@ -180,15 +182,44 @@ func TestContainerOverridesPreviewCreateAndRuntimeAgree(t *testing.T) {
 		"quick_params": map[string]any{"max_model_len": 512},
 		"container_overrides": map[string]any{
 			"model_mount_path":   "/override-model",
-			"env":                map[string]string{"OVERRIDE_ENV": "yes", "DROP_ME": "create"},
+			"env":                setEnv,
 			"docker_args":        []string{"--cap-add=SYS_NICE"},
 			"extra_mounts":       []map[string]any{{"host_path": "/kv-cache", "container_path": "/kv", "purpose": "kv-cache"}},
 			"entrypoint_display": `["custom-engine"]`,
 			"cmd_display":        `["serve", "/model"]`,
 			"shm_bytes":          32 << 30,
-			"env_unset":          []string{"HF_HUB_OFFLINE", "DROP_ME"},
+			"env_unset":          []string{"HF_HUB_OFFLINE", " DROP_ME "},
 		},
-	})
+	}
+	conflicting, _ := json.Marshal(request)
+	rejectedPreview, err := api.PostJSON("/api/v1/evaluate", conflicting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rejected dto.EvaluateResponse
+	decodeErr := json.NewDecoder(rejectedPreview.Body).Decode(&rejected)
+	rejectedPreview.Body.Close()
+	if rejectedPreview.StatusCode != http.StatusOK || decodeErr != nil || rejected.OK || len(rejected.Errors) != 1 {
+		t.Fatalf("conflicting preview: status=%d ok=%v errors=%+v decode=%v", rejectedPreview.StatusCode, rejected.OK, rejected.Errors, decodeErr)
+	}
+	if field := rejected.Errors[0]; field.Field != "container_env_rows" || field.Code != messages.ErrorContainerEnvSetAndUnset || field.Params["key"] != "DROP_ME" {
+		t.Fatalf("conflicting preview error = %+v", field)
+	}
+	rejectedCreate, err := api.PostJSON("/api/v1/deployments", conflicting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refusal dto.FieldError
+	decodeErr = json.NewDecoder(rejectedCreate.Body).Decode(&refusal)
+	rejectedCreate.Body.Close()
+	if rejectedCreate.StatusCode != http.StatusBadRequest || decodeErr != nil || refusal.Code != messages.ErrorContainerEnvSetAndUnset || refusal.Params["key"] != "DROP_ME" {
+		t.Fatalf("conflicting create: status=%d error=%+v decode=%v", rejectedCreate.StatusCode, refusal, decodeErr)
+	}
+	if deployments, err := env.Store().ListDeployments(); err != nil || len(deployments) != 0 {
+		t.Fatalf("conflicting create persisted deployments: %+v, err=%v", deployments, err)
+	}
+	delete(setEnv, "DROP_ME")
+	body, _ := json.Marshal(request)
 	previewResp, err := api.PostJSON("/api/v1/evaluate", body)
 	if err != nil {
 		t.Fatal(err)
@@ -290,12 +321,12 @@ func TestContainerOverridesPreviewCreateAndRuntimeAgree(t *testing.T) {
 		t.Fatal(err)
 	}
 	var draft dto.DeploymentDraft
-	decodeErr := json.NewDecoder(draftResponse.Body).Decode(&draft)
+	decodeErr = json.NewDecoder(draftResponse.Body).Decode(&draft)
 	draftResponse.Body.Close()
 	if draftResponse.StatusCode != http.StatusOK || decodeErr != nil || draft.Revision == "" {
 		t.Fatalf("read edit draft: status=%d err=%v", draftResponse.StatusCode, decodeErr)
 	}
-	draft.Deployment.ContainerOverrides["env"] = map[string]string{"OVERRIDE_ENV": "edited", "DROP_ME": "edit"}
+	draft.Deployment.ContainerOverrides["env"] = map[string]string{"OVERRIDE_ENV": "edited"}
 	draft.Deployment.ContainerOverrides["env_unset"] = []string{"HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "DROP_ME"}
 	edit, err := json.Marshal(dto.DeploymentEditRequest{Deployment: draft.Deployment, BaseRevision: draft.Revision, Apply: "all"})
 	if err != nil {
