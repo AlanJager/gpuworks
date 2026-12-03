@@ -247,23 +247,34 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "member is not admitted", http.StatusForbidden)
 		return
 	}
-	// A member-only path is for the member's own requests, which never carry
-	// a client's address; a forwarded client request always does (the
-	// proxy's Rewrite sets it). Refuse it here as well, whatever the
+	// The two kinds of call are authorized apart (member_route_call.go). A
+	// forwarded client request always carries the client's address (the
+	// proxy's Rewrite and the relay set it); a member's own call never does.
+	// A forwarded request reaches only what a public listener serves, and a
+	// member's own call reaches only the member-only paths, whatever the
 	// forwarding member's public listener let through.
-	if memberRoutePath(r) && r.Header.Get(memberForwardRemoteHeader) != "" {
+	kind := memberCallOwn
+	if r.Header.Get(memberForwardRemoteHeader) != "" {
+		kind = memberCallForwarded
+	}
+	if (kind == memberCallForwarded) == memberRoutePath(r) {
 		http.NotFound(w, r)
 		return
 	}
-	// A question to a module is answered here, by whichever member it
-	// reaches (member_ask.go).
-	if strings.HasPrefix(r.URL.Path, memberAskPrefix) {
-		f.serveAsk(w, r)
-		return
-	}
-	// The probe of the route is answered by the member it reaches.
-	if r.URL.Path == memberReachPath {
-		f.serveReach(w, r)
+	r = r.WithContext(withMemberCall(r.Context(), kind))
+	if kind == memberCallOwn {
+		// A question to a module is answered here, by whichever member it
+		// reaches (member_ask.go).
+		if strings.HasPrefix(r.URL.Path, memberAskPrefix) {
+			f.serveAsk(w, r)
+			return
+		}
+		// The probe of the route is answered by the member it reaches.
+		if r.URL.Path == memberReachPath {
+			f.serveReach(w, r)
+			return
+		}
+		http.NotFound(w, r)
 		return
 	}
 	// A member forwards to the leader it observed. One that is no longer the

@@ -130,6 +130,8 @@ If submission fails, the error appears on the page with one of the following sta
 | `AUTO_PLACEMENT_TP_REQUIRED` | An automatic multi-node request has no `placement.tp`, so the platform does not know how many cards each node needs; fill in TP (and PP) |
 | `AUTO_PLACEMENT_PD_MULTI_NODE` | An automatically placed PD unit must fit one node; a role's unit with `followers` (spanning nodes) must name its nodes, or do not use automatic placement |
 | `PLACEMENT_GPU_DUPLICATE` | The same card is pinned twice (`params.gpu`). Pin each card once |
+| `PLACEMENT_GPU_COUNT_REJECTED` | The template's placement rule takes only fixed card counts per node and the request states another (`params.accepted` lists the counts it takes that the node has the cards for). Change TP or the pinned cards to one of them, or choose another spec |
+| `PLACEMENT_GPU_COUNT_EXCEEDS_NODE` | Every count the rule takes (`params.accepted`) is more than the node's cards (`params.node_gpus`). Choose a node with enough cards, or another spec |
 | `PLACEMENT_PARALLEL_CARDS_MISMATCH` | The stated TP does not fit the pinned cards: across nodes TP×PP×DP must equal the cards pinned per node × the node count; on one node one replica's TP×PP×DP must not exceed the pinned cards. Change the degrees or the pinned cards, or leave TP out |
 | `PLACEMENT_GPU_NOT_ON_NODE` | The request names a GPU index the selected node does not have (`params` gives the node `node`, the index `gpu_index`, and the node's usable card count `node_gpus`), typically cards carried over from the previous node after a node change. Choose cards again, or name none and let the scheduler pick |
 | `AUTOMATIC_PLACEMENT_STALE` | Resources were taken after evaluation (for example, another deployment filled GPU memory), or a selected node no longer satisfies the node requirements, invalidating automatic placement. The server does not silently choose another node. Return to the deployment page, evaluate again, and resubmit |
@@ -147,5 +149,5 @@ If submission fails, the error appears on the page with one of the following sta
 <!-- translation-source-sha256: 1637f5fe2ef338110d48b27e727afc5590c0d787a0194a27f7e3dc63c23f02ee ### Evaluate and Deploy -->
 <!-- translation-source-sha256: 5685f0f7aeb97b6ab7f8096c55bc54fc8edde9e56b1cacd8caa914f0f8aebca2 ## Adjust After Deployment -->
 <!-- translation-source-sha256: 1a4e1afd2c69c68470bf769500786511b52a9df9f4da82ad578cdb98a0acaaa7 ## Multiple Deployments for the Same Model Name -->
-<!-- translation-source-sha256: 4c8b72f887becafe7075f8bc2ff431c4c23905eb2739f3f2c30708b990d0c5b3 ## Common Issues -->
+<!-- translation-source-sha256: 99e4904073f82cc6d19dd0aaca472c49ad2bb18ef07082c3d14d81be7d9aa51d ## Common Issues -->
 <!-- translation-localized-code-block: 3f7bcea4babb3aa89f5841e7e49c5ec9ed2447d48c4ddd7fc3ec19b3540848b3 ec505cd5af4bae19eef698a2786536dfd7864a08dbf0655c03da288a7a89e580 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->

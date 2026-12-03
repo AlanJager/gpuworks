@@ -68,8 +68,12 @@ type Input struct {
 	Quick           deploy.LaunchConfig
 	// Parallel is the deployment's parallelism; an unstated one lets the
 	// scheduler choose the GPU count on a single node.
-	Parallel   parallelism.Spec
-	GPUIndexes []int // optional manual GPU selection
+	Parallel parallelism.Spec
+	// ExpertParallel is set when the launch spreads the routed experts over
+	// every data-parallel replica (deploy.ExpertParallelAcrossReplicas): a
+	// replica's cards then hold only its share of the experts.
+	ExpertParallel bool
+	GPUIndexes     []int // optional manual GPU selection
 	// Consent is what the request says about the cards beyond GPUIndexes:
 	// the operator chose them (Placement.OperatorPinned), which consents to
 	// sharing them with processes outside the platform. It is set in one
@@ -201,6 +205,15 @@ func (in Input) Evaluate(st *store.Store) Output {
 		weightBytes = in.RuntimeWeightBytes
 	}
 	weightBytes *= int64(max(in.WeightRanks, 1)) // one rank's share stated; the group holds every rank's
+	// residentWeightBytes is what the cards of one data-parallel replica hold,
+	// the figure the scheduler and the breakdown divide over its
+	// tensor-parallel group. With the experts spread over every replica that
+	// is the non-expert part whole and only the replica's share of the
+	// experts; disk and the KV disk tier still count the whole checkpoint.
+	residentWeightBytes := weightBytes
+	if in.ExpertParallel {
+		residentWeightBytes = estimate.ExpertParallelReplicaWeightBytes(weightBytes, in.Parallel.Normalized().DP)
+	}
 	componentWeightBytes := in.ComponentWeightBytes
 	if componentWeightBytes < 0 {
 		componentWeightBytes = 0
@@ -276,7 +289,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 	req := scheduler.Request{
 		ReserveBytes:         reserve,
 		ReserveBase:          reserveBase,
-		WeightBytes:          totalWeightBytes,
+		WeightBytes:          residentWeightBytes + componentWeightBytes,
 		MMEncoderBytes:       mmEncoder,
 		DiskNeedBytes:        diskNeedBytes,
 		RuntimeDiskNeedBytes: runtimeImageBytes,
@@ -346,7 +359,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 		runtimeMemoryBytesPerGPU = refusedPlacementContract(in.PlacementResolver, in.Node, in.GPUIndexes, in.Parallel.NNodes)
 	}
 	out.Breakdown = estimate.Compute(estimate.Params{
-		Config: cfg, ReserveBase: reserveBase, WeightBytes: weightBytes, ComponentWeightBytes: componentWeightBytes, PerDtype: nil,
+		Config: cfg, ReserveBase: reserveBase, WeightBytes: residentWeightBytes, ComponentWeightBytes: componentWeightBytes, PerDtype: nil,
 		KVDtype: kvDtype, Dtype: in.Quick.Dtype, KVBytesPerToken: in.KVBytesPerToken,
 		ReserveBytes: reserve,
 		MaxModelLen:  maxLen, TP: tp,

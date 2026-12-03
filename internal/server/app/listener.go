@@ -124,7 +124,7 @@ func listenerEntry(refuse, next http.Handler) http.Handler {
 // businessChain is what every public answer passes through: the security
 // headers and the access log around next.
 func businessChain(proxies *auth.ProxyTrust, log *slog.Logger, dataDir string, next http.Handler) http.Handler {
-	return api.WithSecurityHeaders(proxies, accessLogHandlerFor(log, dataDir, next))
+	return api.WithSecurityHeaders(proxies, serverAccessLog(log, dataDir, proxies, next))
 }
 
 // notServedAnswer answers a path the address does not serve through the

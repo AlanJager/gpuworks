@@ -39,7 +39,7 @@ func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, sel
 	}
 	extra, err := deploy.ParseArgsText(req.ExtraArgs)
 	if err != nil {
-		return deploy.Materialized{}, wrapProductError(messages.ErrorExtraArgsInvalid, "extra_args cannot be parsed", map[string]any{"detail": err.Error()}, err)
+		return deploy.Materialized{}, wrapProductError(messages.ErrorExtraArgsInvalid, "extra_args cannot be parsed", deploy.ArgvTextParams(err), err)
 	}
 	if err := deploy.ValidateExtraArgsJSON(extra); err != nil {
 		return deploy.Materialized{}, err

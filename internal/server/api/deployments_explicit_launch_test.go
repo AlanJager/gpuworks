@@ -239,8 +239,8 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 					t.Fatal(err)
 				}
 				if tc.field != "" {
-					if wire.Code != tc.code || wire.Params["field"] != tc.field {
-						t.Fatalf("create body = %s, want code %s on field %s", rec.Body.String(), tc.code, tc.field)
+					if wire.Code != tc.code || wire.Params["field"] != tc.field || wire.Params["reason"] != "unterminated_quote" {
+						t.Fatalf("create body = %s, want code %s on field %s with reason unterminated_quote", rec.Body.String(), tc.code, tc.field)
 					}
 				} else if wire.Code != tc.code || fmt.Sprint(wire.Params["shm_gib"]) != "16" || fmt.Sprint(wire.Params["tier_gib"]) != "19" {
 					t.Fatalf("create body = %s, want code %s with shm_gib 16 and tier_gib 19", rec.Body.String(), tc.code)

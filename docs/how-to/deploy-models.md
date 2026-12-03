@@ -130,6 +130,8 @@ model_list:
 | `AUTO_PLACEMENT_TP_REQUIRED` | 自动放置的多机请求没写 `placement.tp`，平台不知道每台节点要多少张卡；填上 TP（和 PP） |
 | `AUTO_PLACEMENT_PD_MULTI_NODE` | 自动放置的 PD 单元必须一台节点放得下；某个角色的单元带了 `followers`（跨节点），给它写明节点，或不要用自动 |
 | `PLACEMENT_GPU_DUPLICATE` | 同一张卡钉了两次（`params.gpu`）。每张卡只钉一次 |
+| `PLACEMENT_GPU_COUNT_REJECTED` | 推理模板的放置规则只接受固定的每节点卡数，请求写的卡数不在其中（`params.accepted` 为接受且该节点放得下的卡数）。把 TP 或钉的卡数改成其中一个，或换一个规格 |
+| `PLACEMENT_GPU_COUNT_EXCEEDS_NODE` | 规则接受的卡数（`params.accepted`）都超过该节点的卡数（`params.node_gpus`）。换一台卡数足够的节点，或换一个规格 |
 | `PLACEMENT_PARALLEL_CARDS_MISMATCH` | 写的 TP 与钉的卡对不上：多机时 TP×PP×DP 要等于每节点钉的卡数 × 节点数；单机时一个副本的 TP×PP×DP 不能超过钉的卡数。改并行度或钉的卡，或不写 TP |
 | `PLACEMENT_GPU_NOT_ON_NODE` | 请求写的 GPU 序号在所选节点上没有（`params` 给出节点 `node`、序号 `gpu_index` 和节点可用卡数 `node_gpus`），常见于换节点后沿用了原节点的卡。重新选卡，或不指定卡由调度器挑 |
 | `AUTOMATIC_PLACEMENT_STALE` | 评估之后资源被占走（比如其它部署占满了显存），或所选节点不再满足节点条件，自动放置的结果失效了。服务端不会悄悄换节点，回到部署页重新评估再提交 |

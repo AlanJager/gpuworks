@@ -159,6 +159,15 @@ func (s *Store) RestoreDatabaseImage(ctx context.Context, imagePath string) erro
 // order: the restored member's first transport policy has to name them, since
 // a running member never adds a revocation to its own policy. key must hold
 // an admission that is not revoked.
+//
+// The restored member is the seed of the restored cluster: it starts without
+// a join directory, and an established member without one qualifies only
+// with the seed admission. When key was admitted by an invitation, its
+// admission takes the seed's empty invitation hash and the previous seed's
+// tombstone takes key's invitation hash, so the database still holds exactly
+// one seed and that invitation stays spent. The tombstone's hash only holds
+// the unique slot: it does not record which invitation that member used, so
+// nothing may read it as an audit fact.
 func (s *Store) RevokeOtherClusterAdmissions(ctx context.Context, clusterID, key string) (addresses, revokedKeys []string, err error) {
 	if !validClusterDigest(key, 32) {
 		return nil, nil, ErrClusterAdmissionRejected
@@ -172,15 +181,15 @@ func (s *Store) RevokeOtherClusterAdmissions(ctx context.Context, clusterID, key
 		if err := tx.Order("key_fingerprint").Find(&admissions).Error; err != nil {
 			return err
 		}
-		kept := false
+		var kept *ClusterAdmission
 		now := tx.NowFunc().UTC()
-		for _, admission := range admissions {
+		for i, admission := range admissions {
 			switch {
 			case admission.RevokedAt != nil:
 				revokedKeys = append(revokedKeys, admission.KeyFingerprint)
 				continue
 			case admission.KeyFingerprint == key:
-				kept = true
+				kept = &admissions[i]
 				continue
 			}
 			result := tx.Model(&ClusterAdmission{}).Where("key_fingerprint = ? AND revoked_at IS NULL", admission.KeyFingerprint).UpdateColumn("revoked_at", now)
@@ -193,10 +202,14 @@ func (s *Store) RevokeOtherClusterAdmissions(ctx context.Context, clusterID, key
 			addresses = append(addresses, admission.Address)
 			revokedKeys = append(revokedKeys, admission.KeyFingerprint)
 		}
-		if !kept {
+		if kept == nil {
 			return fmt.Errorf("%w: the restoring member holds no admission in the image", ErrClusterAdmissionRejected)
 		}
-		if len(addresses) == 0 {
+		seeded, err := takeClusterSeedAdmission(tx, *kept)
+		if err != nil {
+			return err
+		}
+		if len(addresses) == 0 && !seeded {
 			return nil
 		}
 		return advanceClusterAuthorization(tx)
@@ -206,4 +219,45 @@ func (s *Store) RevokeOtherClusterAdmissions(ctx context.Context, clusterID, key
 	}
 	sort.Strings(addresses)
 	return addresses, revokedKeys, nil
+}
+
+// takeClusterSeedAdmission gives kept, an admission that is not revoked, the
+// seed's empty invitation hash. The previous seed, already revoked by the
+// caller, keeps a tombstone under kept's invitation hash. It reports whether
+// it changed anything; a kept seed is left as it is.
+func takeClusterSeedAdmission(tx *gorm.DB, kept ClusterAdmission) (bool, error) {
+	if kept.InvitationHash == "" {
+		return false, nil
+	}
+	var seed ClusterAdmission
+	err := tx.Where("invitation_hash = ?", "").First(&seed).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		seed = ClusterAdmission{}
+	case err != nil:
+		return false, err
+	case seed.RevokedAt == nil:
+		return false, ErrClusterAdmissionRejected
+	}
+	// The invitation hash is unique: the previous seed steps aside under a
+	// placeholder no digest can equal before it takes kept's hash.
+	const placeholder = "restore"
+	steps := []struct{ from, to, key string }{
+		{"", placeholder, seed.KeyFingerprint},
+		{kept.InvitationHash, "", kept.KeyFingerprint},
+		{placeholder, kept.InvitationHash, seed.KeyFingerprint},
+	}
+	for _, step := range steps {
+		if step.key == "" {
+			continue // No previous seed holds the slot.
+		}
+		result := tx.Model(&ClusterAdmission{}).Where("key_fingerprint = ? AND invitation_hash = ?", step.key, step.from).UpdateColumn("invitation_hash", step.to)
+		if result.Error != nil {
+			return false, result.Error
+		}
+		if result.RowsAffected != 1 {
+			return false, ErrClusterAdmissionRejected
+		}
+	}
+	return true, nil
 }

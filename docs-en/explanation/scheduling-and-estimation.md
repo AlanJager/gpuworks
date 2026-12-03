@@ -68,7 +68,10 @@ Admission has a single implementation (`GPU.UsableFor`): the planner uses it to 
 messages explaining why there are no candidates come from the same assessment. When no candidate is available, the reported reason is **the actual reason the least resource-intensive candidate was rejected**: tp does not evenly divide the head count,
 insufficient GPUs, placement rule rejection, or insufficient GPU memory. It does not independently derive another "insufficient GPU memory" conclusion, which previously produced contradictory messages such as "49.0
 GiB required per GPU, 72.0 GiB available per GPU." GPU memory conclusions appear only when memory is actually the bottleneck, and the numbers come from
-the candidate that produced the decision, using the smallest eligible GPU on heterogeneous nodes.
+the candidate that produced the decision, using the smallest eligible GPU on heterogeneous nodes. A candidate the template's placement resolver
+refused (a recipe for exactly eight cards refuses two and four on an eight-card node) is not a less demanding option but a shape the recipe never runs:
+when the resolver accepted any candidate, the reported reason is one from the candidates it accepted (all eight cards too small, say), and the
+resolver's own refusal only when it accepted none.
 
 Parameters such as GPU memory utilization no longer depend on an implicit "value to use when unset." At deployment creation, form fields, custom arguments, and catalog spec args
 are materialized into one complete launch configuration (ADR 0020). Estimation, admission, and argv assembly all read it. GPU memory utilization outside (0,1]
@@ -80,6 +83,12 @@ to calculate KV cache bytes, then adds fixed costs from the engine profile: engi
 internal/server/estimate then divides the weight and multimodal encoder bytes evenly across candidate GPUs according to the tensor parallel count.
 The weight bytes themselves are derived by modelmeta from the model repository's file list or safetensors index and passed as an argument; pkg/estimate
 does not parse weights. Estimation divides memory only by tensor parallelism and does not model pipeline parallelism. For PP values and restrictions in multi-node deployments, see [Multi-Node Inference](../how-to/multi-node-inference.md).
+Each data-parallel replica holds its own copy of the weights, with one exception: vLLM with `--enable-expert-parallel` (or `-ep`)
+and DP > 1. The expert-parallel group is then TP × DP and the routed experts are spread over every replica, so the cards of one replica
+hold the non-expert part and only their share of the experts. One replica is then sized as "weights × (10% + 90% ÷ DP)" and divided by TP,
+where 10% is the assumed non-expert share (measured large MoE models sit below it, about 3% for DeepSeek-V3 and 8% for Amazon Ergo, so
+the estimate errs high); disk admission still counts the whole checkpoint. A model with a larger non-expert part is slightly underestimated,
+and its template can state the measured per-GPU memory through its placement resolver.
 
 The input shape for estimation comes from pkg/modelconfig. The same architectural facts can be expressed differently across repositories and are normalized when read: layer/head counts
 (num_layers, decoder_layers), nesting locations for attention configuration (text_config, llm_config, talker_config,
@@ -110,4 +119,4 @@ Parallelism is a runtime fact: ordinary specs derive tp from the number of alloc
 avoids duplicating tp/nodes in the catalog, where they could conflict with the actual GPU set, and lets the preview and actual controller share ResolveLaunch.
 
 <!-- translation-source-sha256: b85436aa827ce6f0a9fb89a47bbf49ed50011645add01224bc0dc3cc8afd8a52 # Scheduling and GPU Memory Estimation -->
-<!-- translation-source-sha256: 0559bedb9bb1df5978c32b64986aba25ac49f619ce554563a8df01341c2bbaa0 ## Node Placement for Single-Node Replicas -->
+<!-- translation-source-sha256: cf59098ab3b322a171c0e72d3ea25492987873ce1aaf21c873c254c78365bb77 ## Node Placement for Single-Node Replicas -->
