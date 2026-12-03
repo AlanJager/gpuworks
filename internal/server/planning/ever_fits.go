@@ -45,7 +45,7 @@ func EverFits(ctx context.Context, st *store.Store, networks Networks, nodes []*
 	shapes := map[string]bool{}
 	out := &NeverFits{}
 	var unresolved error
-	var refused Input
+	var refusals []refusedShape
 	for _, node := range nodes {
 		if MatchRequirements(node, facts, reqs) != nil {
 			continue
@@ -78,16 +78,15 @@ func EverFits(ctx context.Context, st *store.Store, networks Networks, nodes []*
 			return plan.Output.Warnings, nil, nil
 		}
 		if out.Node == "" {
-			out.Node, out.Reason, refused = node.DisplayName(), *refusal, plan.Input
+			out.Node, out.Reason = node.DisplayName(), *refusal
 		}
+		refusals = append(refusals, refusedShape{node: node.DisplayName(), reason: *refusal, input: plan.Input})
 	}
 	if unresolved != nil {
 		return nil, nil, unresolved
 	}
-	if out.Node != "" {
-		// Asked only now that no shape fits: the probe runs the rule once
-		// per count.
-		out.CardCount = CardCountOf(refused, &out.Reason)
+	if refused, count := cardCountAcross(refusals); count != nil {
+		out.Node, out.Reason, out.CardCount = refused.node, refused.reason, count
 	}
 	out.Shapes = len(shapes)
 	return nil, out, nil
@@ -199,4 +198,49 @@ func NeverFitting(ctx context.Context, networks Networks, nodes []*store.Node, o
 		}
 	}
 	return never, fits, failed
+}
+
+// refusedShape is one hardware shape's refusal in EverFits.
+type refusedShape struct {
+	node   string
+	reason scheduler.Reason
+	input  Input
+}
+
+// cardCountAcross reads the shapes' refusals as one refusal of the card count
+// the request states (CardCountOf), asked only once no shape fits. The answer
+// does not depend on the order the nodes come in: of the shapes whose rule
+// turned the count down, one with counts its own cards can take comes first,
+// for then the pool has a node to set the count for; among those, and among
+// the others when none has any, the one with the most cards like the one
+// asked about, whose counts are the most a node of the pool can take, and of
+// nodes alike in both the first by name. It is nil when no shape's refusal is
+// about the count.
+func cardCountAcross(refusals []refusedShape) (refusedShape, *CardCountRefusal) {
+	var best refusedShape
+	var count *CardCountRefusal
+	for _, refused := range refusals {
+		candidate := CardCountOf(refused.input, &refused.reason)
+		if candidate == nil {
+			continue
+		}
+		if count == nil || betterCardCount(candidate, refused.node, count, best.node) {
+			best, count = refused, candidate
+		}
+	}
+	return best, count
+}
+
+// betterCardCount says whether a, on node aNode, is the better answer than b
+// on bNode: a node of a's kind can take some of its counts and b's cannot, or
+// neither or both can and a's node has more cards like the one asked about,
+// or as many and its name comes first.
+func betterCardCount(a *CardCountRefusal, aNode string, b *CardCountRefusal, bNode string) bool {
+	if fits, other := len(a.OnNode()) > 0, len(b.OnNode()) > 0; fits != other {
+		return fits
+	}
+	if a.NodeGPUs != b.NodeGPUs {
+		return a.NodeGPUs > b.NodeGPUs
+	}
+	return aNode < bNode
 }

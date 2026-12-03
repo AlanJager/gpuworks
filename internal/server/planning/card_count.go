@@ -14,8 +14,9 @@ import (
 // for the number of cards it asks for on each node: Requested is the count
 // the request states, which the rule does not take on cards like the node's,
 // and Accepted is every count up to cardCountProbeLimit it does take,
-// ascending. NodeGPUs is how many cards the node has: a count above it is
-// one the rule takes on a larger node of the kind, not on this one.
+// ascending. NodeGPUs is how many cards the node has like the one the rule
+// was asked about (the template's cards of the same memory): a count above
+// it is one the rule takes on a larger node of the kind, not on this one.
 type CardCountRefusal struct {
 	// Field is the request field that states the count: placement.tp when
 	// the degrees are stated, otherwise placement.gpus, the pinned cards.
@@ -48,7 +49,8 @@ const cardCountProbeLimit = 16
 // each count from one to cardCountProbeLimit (or the node's own count when
 // larger) is offered as that many cards like the node's first, nothing else
 // changed; the cards are like the first one the request pins, or the node's
-// first when it pins none. The refusal is about the count when the rule takes some of those
+// first when it pins none, and only the node's cards like that one (the
+// template's cards of its memory) count as its own. The refusal is about the count when the rule takes some of those
 // counts but not the requested one. It is nil when the refusal is not the
 // rule's (placement_rejected), the request states no count (the scheduler
 // chose among several), the node has no cards, the rule fails, or the rule
@@ -85,9 +87,18 @@ func CardCountOf(in Input, refusal *scheduler.Reason) *CardCountRefusal {
 			like = cards[pinned]
 		}
 	}
+	// The node's own cards for the count are the ones the request could
+	// take together with like: the template's cards (ValidateGPU) of the
+	// same memory, for the rule reads the memory of the smallest.
+	same := slices.DeleteFunc(slices.Clone(cards), func(card store.GPU) bool {
+		return card.MemoryTotal != like.MemoryTotal || (in.ValidateGPU != nil && in.ValidateGPU(card) != nil)
+	})
+	if len(same) == 0 {
+		return nil
+	}
 	accepted := []int{}
-	for count := 1; count <= max(cardCountProbeLimit, len(cards)); count++ {
-		resolved, err := placement.Resolve(context.Background(), resolver, cardsLike(cards, like, count, len(in.GPUIndexes) == 0, in.Parallel.NNodes))
+	for count := 1; count <= max(cardCountProbeLimit, len(same)); count++ {
+		resolved, err := placement.Resolve(context.Background(), resolver, cardsLike(same, like, count, len(in.GPUIndexes) == 0, in.Parallel.NNodes))
 		if err != nil {
 			return nil
 		}
@@ -98,12 +109,12 @@ func CardCountOf(in Input, refusal *scheduler.Reason) *CardCountRefusal {
 	if len(accepted) == 0 || slices.Contains(accepted, requested) {
 		return nil
 	}
-	return &CardCountRefusal{Field: field, Requested: requested, Accepted: accepted, NodeGPUs: len(cards)}
+	return &CardCountRefusal{Field: field, Requested: requested, Accepted: accepted, NodeGPUs: len(same)}
 }
 
 // cardsLike is what a rule is shown for count cards like card, one of
-// cards: the same name and memory on each, the node's own indexes as far as
-// they go and the next ones after.
+// cards (the node's cards like it): the same name and memory on each, the
+// indexes of cards as far as they go and the next ones after.
 func cardsLike(cards []store.GPU, card store.GPU, count int, automatic bool, nnodes int) placement.GPU {
 	memory := float64(card.MemoryTotal) / (1 << 30)
 	input := placement.GPU{Count: count, Vendor: strings.ToLower(strings.TrimSpace(card.Vendor)), MinMemoryGiB: memory, Automatic: automatic, NNodes: max(nnodes, 1)}
