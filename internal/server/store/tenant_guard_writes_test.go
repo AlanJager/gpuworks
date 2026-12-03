@@ -169,3 +169,54 @@ func TestTenantGuardChecksWhatAWriteMovesRowsTo(t *testing.T) {
 		t.Fatalf("deployment 1 after the updates = %+v (%v), want it in the first tenant", d, err)
 	}
 }
+
+// A write's SQL is read whole, not only its WHERE: a value that comments
+// out the rest or a column that is not a plain name takes the WHERE away,
+// RETURNING can read any table, and a clause the check does not know is
+// SQL it cannot read. A parent subquery keeps the columns and the table
+// it shows, and a raw update cannot move a child's rows to another parent.
+// Each refused form below reads or writes the second tenant's rows if the
+// rule that refuses it is removed.
+func TestTenantGuardChecksWhatAWriteWritesBeforeItsWhere(t *testing.T) {
+	st, first, second := openChildFixture(t)
+	if _, _, err := second.CreateExternalUser("carol", "acme", "corp:9"); err != nil {
+		t.Fatal(err)
+	}
+	h := probeTenantGuard(first.db())
+	ownUser := func() *gorm.DB { return first.users(h).Where("username = ?", "admin") }
+	ownEvent := func() *gorm.DB { return h.Model(&fixtureEvent{}).Where("deployment_id = ?", 1) }
+
+	refused(t, "a users update whose value comments out the WHERE", ownUser().Update("role", gorm.Expr("'admin' --")).Error)
+	refused(t, "a child update whose value comments out the WHERE", ownEvent().Update("kind", gorm.Expr("'x' /*")).Error)
+	refused(t, "a users update whose value ends the statement", ownUser().Update("role", gorm.Expr("'admin'; UPDATE nodes SET name = 'x'")).Error)
+	refused(t, "a users update with a raw SET column", ownUser().
+		Clauses(clause.Set{{Column: clause.Column{Name: "role = 'user', tenant_id", Raw: true}, Value: 2}}).Updates(map[string]any{}).Error)
+	refused(t, "a users update with a map key that is not a name", ownUser().Updates(map[string]any{"role` = 'x', `tenant_id": 2}).Error)
+	refused(t, "a users insert with a map key that is not a name", h.Model(&User{}).
+		Create(map[string]any{"tenant_id": DefaultTenantID, "username": "dora", "role": "user", "role`, `tenant_id": 2}).Error)
+	refused(t, "a users update returning another tenant's names", ownUser().Clauses(clause.Returning{Columns: []clause.Column{
+		{Name: "(SELECT group_concat(username) FROM users) AS username", Raw: true}}}).Update("role", "admin").Error)
+	refused(t, "a users read with a lock clause", first.users(h).Clauses(clause.Locking{Strength: "UPDATE"}).Find(&[]User{}).Error)
+	refused(t, "a parent subquery with a SELECT clause of its own", h.Where("deployment_id IN (?)", h.Model(&fixtureDeployment{}).
+		Select("id").Clauses(clause.Select{Columns: []clause.Column{{Name: "id + 1", Raw: true}}}).Where("tenant_id = ?", DefaultTenantID)).
+		Find(&[]fixtureEvent{}).Error)
+	refused(t, "a parent subquery with a FROM clause of its own", h.Where("deployment_id IN (?)", h.Model(&fixtureDeployment{}).
+		Select("id").Clauses(clause.From{Tables: []clause.Table{{Name: "fixture_deleted_deployments"}}}).Where("tenant_id = ?", DefaultTenantID)).
+		Find(&[]fixtureEvent{}).Error)
+	one := markParentIDs(h, "fixture_events", "deployment_id = ?", 1)
+	refused(t, "a raw update that moves a child to another parent", one.Exec("UPDATE fixture_events SET deployment_id = 2 WHERE deployment_id = ?", 1).Error)
+	refused(t, "a raw update that sets a quoted key", one.Exec(`UPDATE fixture_events SET kind = 'k', "deployment_id" = 2 WHERE deployment_id = ?`, 1).Error)
+
+	passed(t, "a users update returning its own columns", ownUser().Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).
+		Update("role", "admin").Error)
+	passed(t, "a raw update of a child's other columns", one.Exec("UPDATE fixture_events SET kind = ? WHERE deployment_id = ?", "k", 1).Error)
+
+	var roles []string
+	if err := st.DB().Model(&User{}).Order("id").Pluck("role", &roles).Error; err != nil || strings.Join(roles, ",") != "admin,user" {
+		t.Fatalf("roles after the writes = %v (%v), want admin,user", roles, err)
+	}
+	var deployments []uint
+	if err := st.DB().Model(&fixtureEvent{}).Order("id").Pluck("deployment_id", &deployments).Error; err != nil || fmt.Sprint(deployments) != "[1 2 3 4]" {
+		t.Fatalf("events' deployments after the writes = %v (%v), want [1 2 3 4]", deployments, err)
+	}
+}

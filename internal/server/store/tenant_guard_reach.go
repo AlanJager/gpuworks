@@ -161,7 +161,7 @@ func (r reacher) args(vars []any, named bool) string {
 
 // clauses names a part of st other than its table, joins and WHERE that
 // reaches a guarded table: the selected columns, a FROM clause, GROUP BY
-// and HAVING, and ORDER BY.
+// and HAVING, ORDER BY and RETURNING; or a clause the check does not know.
 func (r reacher) clauses(st *gorm.Statement) string {
 	for _, col := range st.Selects {
 		if r.text(col) {
@@ -213,12 +213,24 @@ func (r reacher) clauses(st *gorm.Statement) string {
 			if x.Expression != nil {
 				reason = r.expr(x.Expression)
 			}
-		default:
-			// Select with arguments keeps its clause.Expr as the SELECT
-			// clause's expression.
-			if name == "SELECT" {
-				reason = r.expr(c.Expression)
+		case clause.Returning:
+			for _, col := range x.Columns {
+				if r.column(col) {
+					return "RETURNING naming a tenant-owned table: " + col.Name
+				}
 			}
+		case nil, clause.Where, clause.Limit, clause.Insert, clause.Update, clause.Delete,
+			clause.Values, clause.Set, clause.OnConflict:
+			// The WHERE, and what a write writes (tenant_guard_writes.go),
+			// are read elsewhere; a LIMIT holds numbers.
+		default:
+			// Select with arguments keeps its expression as the SELECT
+			// clause's own; any other clause (a lock, one of the caller's
+			// making) is SQL the check does not read.
+			if name != "SELECT" {
+				return fmt.Sprintf("a %s clause the check cannot read: %T", name, c.Expression)
+			}
+			reason = r.expr(c.Expression)
 		}
 		if reason != "" {
 			return name + " " + reason

@@ -23,16 +23,22 @@ import (
 // an update sets, of a SET or VALUES clause, and of the assignments an
 // upsert makes on conflict. A value that is an expression or a subquery
 // among them is read like a condition's argument (reacher.vars); a struct
-// row's fields are typed columns and write none.
-func writtenValues(st *gorm.Statement, update bool) []any {
-	var out []any
+// row's fields are typed columns and write none. columns is the columns it
+// names: the map keys, and the columns of those clauses and of an upsert's
+// conflict target.
+func writtenValues(st *gorm.Statement, update bool) (values []any, columns []clause.Column) {
 	addMap := func(rv reflect.Value) {
 		rv = reflect.Indirect(rv)
 		if rv.Kind() != reflect.Map {
 			return
 		}
 		for it := rv.MapRange(); it.Next(); {
-			out = append(out, it.Value().Interface())
+			values = append(values, it.Value().Interface())
+			if it.Key().Kind() == reflect.String {
+				columns = append(columns, clause.Column{Name: it.Key().String()})
+			} else {
+				columns = append(columns, clause.Column{Raw: true})
+			}
 		}
 	}
 	if update {
@@ -46,21 +52,23 @@ func writtenValues(st *gorm.Statement, update bool) []any {
 		switch x := c.Expression.(type) {
 		case clause.Set:
 			for _, a := range x {
-				out = append(out, a.Value)
+				values, columns = append(values, a.Value), append(columns, a.Column)
 			}
 		case clause.Values:
+			columns = append(columns, x.Columns...)
 			for _, row := range x.Values {
-				out = append(out, row...)
+				values = append(values, row...)
 			}
 		case clause.OnConflict:
+			columns = append(columns, x.Columns...)
 			for _, a := range x.DoUpdates {
-				out = append(out, a.Value)
+				values, columns = append(values, a.Value), append(columns, a.Column)
 			}
-			out = append(out, exprValues(x.Where.Exprs)...)
-			out = append(out, exprValues(x.TargetWhere.Exprs)...)
+			values = append(values, exprValues(x.Where.Exprs)...)
+			values = append(values, exprValues(x.TargetWhere.Exprs)...)
 		}
 	}
-	return out
+	return values, columns
 }
 
 // exprValues wraps conditions as values for reacher.vars.
@@ -73,10 +81,25 @@ func exprValues(exprs []clause.Expression) []any {
 }
 
 // writtenValuesReach names a value an insert or update writes that reaches
-// a guarded table other than as a column of the statement's own table.
+// a guarded table other than as a column of the statement's own table, or
+// whose SQL could take the statement elsewhere, or a column it writes that
+// is not a plain name (GORM writes a raw one, or one with a backtick, into
+// the SQL as it is).
 func writtenValuesReach(st *gorm.Statement, table string, update bool) string {
-	if reason := (reacher{g: guarded(), own: []string{table}}).vars(writtenValues(st, update)); reason != "" {
+	values, columns := writtenValues(st, update)
+	if reason := (reacher{g: guarded(), own: []string{table}}).vars(values); reason != "" {
 		return "a written value with " + reason
+	}
+	// GORM writes a value's SQL into the statement before its WHERE; one
+	// that comments out the rest, ends the statement or closes a
+	// parenthesis would write every tenant's rows.
+	if !inlinesContained(values, false) {
+		return "a written value whose SQL is not self-contained or that the check cannot read"
+	}
+	for _, c := range columns {
+		if !plainColumn(c) {
+			return fmt.Sprintf("a written column that is not a plain name: %q", c.Name)
+		}
 	}
 	return ""
 }

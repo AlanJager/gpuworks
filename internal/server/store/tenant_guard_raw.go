@@ -16,10 +16,11 @@ import (
 // markParentIDs, the one condition it filters the child by and the parent
 // ids that condition may take. The check then accepts the SQL only when:
 //
-//   - it is one statement (no `;`), not an insert into a child, has no
-//     comment, and its parameters are plain `?` (no `?2`, `$1`, `:name`,
-//     `@name` or `$name`, which would move an argument away from its
-//     placeholder);
+//   - it is one statement (no `;`), not an insert into a child nor an
+//     update that sets one of its keys (which would move rows to a parent
+//     the binding does not scope), has no comment, and its parameters are
+//     plain `?` (no `?2`, `$1`, `:name`, `@name` or `$name`, which would
+//     move an argument away from its placeholder);
 //   - every place the SQL names the child is a table reference after FROM,
 //     JOIN or UPDATE, or a column qualified by the child's name;
 //   - every such reference has, in the WHERE of its own SELECT (the same
@@ -193,6 +194,35 @@ func whereConditions(words string, ref int) (conds [][2]int, where int, ok bool)
 	return append(conds, [2]int{ref + start + at, end}), ref + w[0], true
 }
 
+var rawSet = regexp.MustCompile(`\bset\b`)
+
+// rawKeyUpdate names a raw UPDATE of child that sets one of its keys: a
+// binding scopes the rows it reads, not the parent it moves them to (a
+// GORM update has childMove for that).
+func rawKeyUpdate(g *guardTables, masked, words string, child tenantChildTable) string {
+	for _, m := range g.childRef[child.table].FindAllStringSubmatchIndex(masked, -1) {
+		if !strings.HasPrefix(masked[m[0]:], "update") {
+			continue
+		}
+		end := levelEnd(words, m[3])
+		flat := topLevel(words[m[3]:end])
+		set := rawSet.FindStringIndex(flat)
+		if set == nil {
+			continue
+		}
+		body := masked[m[3]+set[1] : end]
+		if w := rawWhere.FindStringIndex(flat[set[1]:]); w != nil {
+			body = masked[m[3]+set[1] : m[3]+set[1]+w[0]]
+		}
+		for _, k := range child.keys {
+			if regexp.MustCompile(`\b` + regexp.QuoteMeta(k.column) + `\b`).MatchString(body) {
+				return "a raw update that sets " + child.table + "." + k.column
+			}
+		}
+	}
+	return ""
+}
+
 // placeholdersBefore counts the placeholders in masked before offset.
 func placeholdersBefore(masked string, offset int) int {
 	return strings.Count(masked[:offset], "?")
@@ -229,6 +259,9 @@ func childRawReason(tx *gorm.DB, sql string, children []tenantChildTable, want T
 	for _, child := range children {
 		if g.childInsert[child.table].MatchString(masked) {
 			return "a raw insert into " + child.table + ": " + sql
+		}
+		if r := rawKeyUpdate(g, masked, words, child); r != "" {
+			return r + ": " + sql
 		}
 		refs := g.tableRefs(masked, child.table)
 		if g.bareNames(masked, child.table) != len(refs) {

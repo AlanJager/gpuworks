@@ -390,6 +390,13 @@ func parentSubquery(sub *gorm.DB, key tenantParentKey, want TenantID) string {
 	if len(st.Selects) != 1 || !slices.Contains([]string{"id", table + ".id"}, normalizeSQL(st.Selects[0])) {
 		return "does not select " + table + ".id alone"
 	}
+	// GORM writes a SELECT or FROM clause instead of the selected columns
+	// and the table.
+	for _, name := range []string{"SELECT", "FROM"} {
+		if _, ok := st.Clauses[name]; ok {
+			return "has a " + name + " clause of its own"
+		}
+	}
 	if !whereHasTenant(st, table, want) {
 		return fmt.Sprintf("lacks `tenant_id = %d` at the top of its WHERE", want)
 	}
