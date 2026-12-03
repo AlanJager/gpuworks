@@ -130,6 +130,30 @@ type productErrorNoter interface {
 	NoteProductError(code string, params map[string]any)
 }
 
+// credentialNoter is a response writer that records the credential a
+// request used: the server's access log, which writes it on the request's
+// line next to the client address. signIn marks a request that opened the
+// session it names, whose line carries the address whatever the method.
+type credentialNoter interface {
+	NoteCredential(ref string, signIn bool)
+}
+
+// noteCredential hands ref to the first writer in w's wrapping chain that
+// records it.
+func noteCredential(w http.ResponseWriter, ref string, signIn bool) {
+	for w != nil {
+		if noter, ok := w.(credentialNoter); ok {
+			noter.NoteCredential(ref, signIn)
+			return
+		}
+		unwrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = unwrapper.Unwrap()
+	}
+}
+
 // noteProductError hands code and params to the first writer in w's wrapping
 // chain that records them.
 func noteProductError(w http.ResponseWriter, code string, params map[string]any) {
