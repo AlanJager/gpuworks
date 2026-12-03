@@ -37,7 +37,7 @@ func failAPIKeyReads(t *testing.T, st *store.Store) *atomic.Bool {
 }
 
 const (
-	keyCheckUnavailableBody = `{"error":{"message":"the API key could not be checked right now; send the request again","type":"server_error","code":"SERVICE_UNAVAILABLE","param":null}}` + "\n"
+	keyCheckUnavailableBody = `{"error":{"message":"the service cannot answer right now; send the request again","type":"server_error","code":"SERVICE_UNAVAILABLE","param":null}}` + "\n"
 	invalidAPIKeyBody       = `{"error":{"message":"invalid or missing API key","type":"authentication_error","code":"INVALID_API_KEY","param":null}}` + "\n"
 )
 

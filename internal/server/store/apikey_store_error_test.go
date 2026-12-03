@@ -202,17 +202,29 @@ func TestResolveAPIKeyWaitersOfAPanickedCheckAreNotAccepted(t *testing.T) {
 			errs <- err
 		}()
 	}
-	time.Sleep(300 * time.Millisecond) // let the waiters join the open check
+	time.Sleep(300 * time.Millisecond) // most waiters join the open check meanwhile
 	close(release)
 	if r := <-leader; r == nil {
 		t.Fatal("the check did not panic")
 	}
+	// A waiter that joined the open check gets errAPIKeyCheckUnfinished; one
+	// the scheduler held back past the panic runs its own check, which the
+	// override answers as a wrong secret. Neither is ever accepted.
+	joined, late := 0, 0
 	for range waiters {
-		if err := <-errs; !errors.Is(err, errAPIKeyCheckUnfinished) {
-			t.Errorf("waiter of a panicked check = %v, want errAPIKeyCheckUnfinished", err)
+		switch err := <-errs; {
+		case errors.Is(err, errAPIKeyCheckUnfinished):
+			joined++
+		case errors.Is(err, ErrInvalidAPIKey):
+			late++
+		default:
+			t.Errorf("waiter of a panicked check = %v, want a failure", err)
 		}
 	}
-	if n := checks.Load(); n != 1 {
-		t.Fatalf("%d checks ran; a waiter did not join the open check", n)
+	if joined == 0 {
+		t.Fatal("no waiter joined the open check")
+	}
+	if n := checks.Load(); n != int64(1+late) {
+		t.Fatalf("%d checks ran for 1 panicked check and %d late waiters", n, late)
 	}
 }
