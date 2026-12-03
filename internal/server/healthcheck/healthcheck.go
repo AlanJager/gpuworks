@@ -138,9 +138,9 @@ type Health struct {
 	// latest.
 	Recent []Probe
 	// AwaitingReplica: the latest result is not ok and was taken while no
-	// replica was ready (no_replica, a stopped deployment, or a failure the
-	// gateway met with none ready). A replica ready now contradicts it, and
-	// the checker checks again as soon as it sees one.
+	// replica was ready (a stopped deployment, or a no_replica or failure
+	// after which Readiness said none was ready). A replica ready now
+	// contradicts it, and the checker checks again as soon as it sees one.
 	AwaitingReplica bool
 }
 
@@ -262,6 +262,9 @@ func (c *Checker) Start(ctx context.Context) {
 		rec.target = t
 		rec.health.Threshold = t.Threshold
 		if !t.Active {
+			// Stopped: nothing serves it by definition, so Readiness is not
+			// asked. A stopped deployment is not in the route snapshot,
+			// so Recover finds it ready only once it has started.
 			rec.health.Status, rec.health.AwaitingReplica = StatusNoReplica, true
 			continue
 		}
@@ -364,7 +367,7 @@ func (c *Checker) check(ctx context.Context, t Target) {
 	p := Probe{AtMS: started.UnixMilli(), LatencyMS: elapsed.Milliseconds(), HTTPStatus: reply.HTTPStatus, InstanceUUID: reply.InstanceUUID, Message: reply.Message}
 	switch {
 	case reply.NoReplica:
-		c.finish(t.DeploymentID, &Probe{Status: StatusNoReplica}, true)
+		c.finish(t.DeploymentID, &Probe{Status: StatusNoReplica}, c.awaitingReplica(t.DeploymentID))
 		return
 	case cctx.Err() != nil || elapsed >= threshold:
 		p.Status, p.LatencyMS = StatusTimeout, threshold.Milliseconds()
@@ -374,13 +377,24 @@ func (c *Checker) check(ctx context.Context, t Target) {
 		p.Status = StatusFailed
 	}
 	awaiting := false
-	if p.Status != StatusOK && c.ready != nil {
-		// Asked after the reply: a failure the gateway met because the
-		// replica's node had gone leaves none ready.
-		ready, known := c.ready.Ready(t.DeploymentID)
-		awaiting = known && !ready
+	if p.Status != StatusOK {
+		awaiting = c.awaitingReplica(t.DeploymentID)
 	}
 	c.finish(t.DeploymentID, &p, awaiting)
+}
+
+// awaitingReplica says whether a non-ok result just taken came with no
+// replica ready, so a replica becoming ready contradicts it. It asks
+// Readiness after the reply: a failure the gateway met because the replica's
+// node had gone leaves none ready. When Readiness says one is ready, the
+// gateway's word stands (its picker leaves out replicas Readiness does not,
+// such as draining ones), and nothing is checked early.
+func (c *Checker) awaitingReplica(id uint) bool {
+	if c.ready == nil {
+		return false
+	}
+	ready, known := c.ready.Ready(id)
+	return known && !ready
 }
 
 // finish records a check's result (nil for none), and whether it was taken

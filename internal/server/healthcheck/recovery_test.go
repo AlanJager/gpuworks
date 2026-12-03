@@ -141,7 +141,6 @@ func TestNoReplicaIsCheckedAgainWhenOneIsReady(t *testing.T) {
 		{DeploymentID: 1, Kind: KindChat, Path: "/v1/chat/completions", Threshold: time.Minute, Active: true},
 		{DeploymentID: 2, Kind: KindEmbeddings, Path: "/v1/embeddings", Threshold: time.Minute},
 	}}
-	// Readiness is asked only for what it can contradict.
 	ready := &fakeReadiness{ready: map[uint]bool{}}
 	c := newRecoveringChecker(src, send, ready)
 	round(c)
@@ -150,8 +149,10 @@ func TestNoReplicaIsCheckedAgainWhenOneIsReady(t *testing.T) {
 			t.Fatalf("deployment %d: %+v", id, h)
 		}
 	}
-	if ready.asked != 0 {
-		t.Errorf("readiness asked %d times for no-replica results", ready.asked)
+	// Asked once, after the gateway's reply; a stopped deployment sends
+	// nothing and has nothing to ask about.
+	if ready.asked != 1 {
+		t.Errorf("readiness asked %d times on the round, want 1", ready.asked)
 	}
 
 	send.reply(1, Reply{HTTPStatus: 200})
@@ -258,5 +259,27 @@ func TestRunChecksARecoveredReplicaBeforeTheNextRound(t *testing.T) {
 			t.Fatalf("not checked again before the next round: %+v after %d checks", c.Health(1), send.count())
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// The gateway can find no replica to send a check to while readiness says
+// one is ready: its picker leaves out replicas the readiness does not (a
+// draining one, a PD role it cannot pair). That no_replica is the gateway's
+// word now, not a replica that went away, so it is not waited on: no early
+// check, and it reads as it is (GWKS-628 review).
+func TestNoReplicaWhileOneIsReadyIsNotWaitedOn(t *testing.T) {
+	clock := &fakeClock{t: time.UnixMilli(0)}
+	send := &fakeSender{clock: clock, replies: map[uint]Reply{1: {NoReplica: true}}}
+	src := &fakeSource{targets: []Target{{DeploymentID: 1, Kind: KindChat, Threshold: time.Minute, Active: true}}}
+	ready := &fakeReadiness{ready: map[uint]bool{1: true}}
+	c := newRecoveringChecker(src, send, ready)
+	round(c)
+	if h := c.Health(1); h.Status != StatusNoReplica || h.AwaitingReplica {
+		t.Fatalf("no replica with one ready: %+v", h)
+	}
+	recoverPass(c)
+	recoverPass(c)
+	if send.count() != 1 {
+		t.Errorf("checked again %d times while the gateway and readiness disagree", send.count()-1)
 	}
 }

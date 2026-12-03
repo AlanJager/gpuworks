@@ -115,6 +115,7 @@ func TestHealthContradictedByAReadyReplicaReadsPending(t *testing.T) {
 		2: {Status: healthcheck.StatusNoReplica, AwaitingReplica: true},
 		3: {Status: healthcheck.StatusFailed, Recent: []healthcheck.Probe{failed}},
 		4: {Status: healthcheck.StatusTimeout, AwaitingReplica: true, Recent: []healthcheck.Probe{timeout}},
+		5: {Status: healthcheck.StatusNoReplica},
 	}
 	s := New(Deps{Health: func(id uint) healthcheck.Health { return found[id] }})
 	zero, one := 0, 1
@@ -129,6 +130,9 @@ func TestHealthContradictedByAReadyReplicaReadsPending(t *testing.T) {
 		{"failed with none ready, readiness unknown", 1, nil, "failed"},
 		{"no replica, one ready now", 2, &one, "pending"},
 		{"no replica, still none", 2, &zero, "no_replica"},
+		// The gateway found none while a replica was ready (draining):
+		// not waited on, so it reads as it is.
+		{"no replica with one ready, not waited on", 5, &one, "no_replica"},
 		{"failed with a replica ready", 3, &one, "failed"},
 		{"timeout with none ready, one ready now", 4, &one, "timeout"},
 	} {
