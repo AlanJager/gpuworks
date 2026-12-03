@@ -39,10 +39,11 @@ import (
 //   - no raw SQL, join (by table or by association), subquery or table
 //     expression other than the bare table name (an alias, a list)
 //     reaches a tenant-owned table, in any part of the statement (its
-//     WHERE, selected columns, FROM clause, GROUP BY, HAVING or ORDER BY,
-//     and the values an insert or update writes) and in a subquery however
-//     deeply nested; a column qualified by the statement's own table is not
-//     a read of it (reacher, writtenValues);
+//     WHERE, selected columns, FROM clause, GROUP BY, HAVING, ORDER BY or
+//     RETURNING, and the values an insert or update writes) and in a
+//     subquery however deeply nested; a column qualified by the statement's
+//     own table is not a read of it (reacher, writtenValues); a clause or an
+//     argument the check cannot read is refused;
 //   - a statement on a tenant child table, which stores no tenant, names
 //     its parent rows and every one is the handle's tenant's
 //     (tenant_guard_child.go, ADR 0099 decision 2).
