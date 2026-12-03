@@ -3,7 +3,6 @@ package store
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 )
 
 // StoragePolicy holds the platform-wide storage settings.
@@ -37,8 +36,8 @@ func (s *Store) StoragePolicy() StoragePolicy {
 // the zero policy.
 func decodeStoragePolicy(raw string) (StoragePolicy, error) {
 	var policy StoragePolicy
-	if err := json.Unmarshal([]byte(raw), &policy); err != nil {
-		return StoragePolicy{}, fmt.Errorf("storage_policy must be a JSON object: %w", err)
+	if isJSONNull(raw) || json.Unmarshal([]byte(raw), &policy) != nil {
+		return StoragePolicy{}, errors.New("storage_policy must be a JSON object whose reserve_free_bytes is a whole number of bytes")
 	}
 	if policy.ReserveFreeBytes < 0 {
 		return StoragePolicy{}, errors.New("reserve_free_bytes must be non-negative")

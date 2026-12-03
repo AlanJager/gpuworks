@@ -151,8 +151,11 @@ function TerminalCard() {
   useEffect(() => {
     api.settings()
       .then((settings) => {
-        const value = settings?.terminal as Partial<TerminalSettings> | undefined;
-        if (value && !unreadableSetting(value)) setCfg((current) => ({ ...current, ...value }));
+        // Only a stored policy object is laid over the defaults: a marker, a
+        // string or an array would add keys the server refuses on save.
+        const value: unknown = settings?.terminal;
+        if (typeof value !== "object" || value === null || Array.isArray(value) || unreadableSetting(value)) return;
+        setCfg((current) => ({ ...current, ...(value as Partial<TerminalSettings>) }));
       })
       .catch(() => {});
   }, []);

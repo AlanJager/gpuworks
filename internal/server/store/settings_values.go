@@ -29,8 +29,8 @@ func IsInvalidSetting(err error) bool {
 // CheckSettingValue says whether raw may be stored under key: it must be one
 // JSON value, and a key the store reads must hold the type its reader
 // decodes, checked by that same decoder so the write and the read cannot
-// disagree. Keys with their own validation in the API (terminal, deployment,
-// the community catalog) and keys with their own routes are checked there.
+// disagree. The keys the API decodes itself (deployment, the community
+// catalog) are checked there.
 func CheckSettingValue(key SettingKey, raw string) error {
 	if !json.Valid([]byte(raw)) {
 		return InvalidSettingError(key, nil)
@@ -49,6 +49,10 @@ func CheckSettingValue(key SettingKey, raw string) error {
 		_, err = decodeStoragePolicy(raw)
 	case SettingControlPlane:
 		_, err = decodeControlPlaneIdentity(raw)
+	case SettingTerminalPolicy:
+		_, err = decodeTerminalSettings(raw)
+	case SettingSecurityPolicy:
+		_, err = decodeSecurityPolicy(raw)
 	}
 	if err != nil {
 		return InvalidSettingError(key, err)
@@ -56,11 +60,18 @@ func CheckSettingValue(key SettingKey, raw string) error {
 	return nil
 }
 
+// isJSONNull reports a stored or sent null: encoding/json decodes it into
+// any type without an error, so a typed reader would take it for the zero
+// value although it is not the type the key holds.
+func isJSONNull(raw string) bool {
+	return strings.TrimSpace(raw) == "null"
+}
+
 // decodeOrphanCleanup reads the orphan_cleanup switch: a JSON boolean.
 func decodeOrphanCleanup(raw string) (bool, error) {
 	var enabled bool
-	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &enabled); err != nil {
-		return false, fmt.Errorf("orphan_cleanup must be a JSON boolean")
+	if isJSONNull(raw) || json.Unmarshal([]byte(strings.TrimSpace(raw)), &enabled) != nil {
+		return false, errors.New("orphan_cleanup must be a JSON boolean")
 	}
 	return enabled, nil
 }
@@ -69,8 +80,8 @@ func decodeOrphanCleanup(raw string) (bool, error) {
 // reader compares the stored text with "true").
 func decodeJSONBoolean(raw string) error {
 	var b bool
-	if err := json.Unmarshal([]byte(raw), &b); err != nil {
-		return fmt.Errorf("the value must be a JSON boolean")
+	if isJSONNull(raw) || json.Unmarshal([]byte(raw), &b) != nil {
+		return errors.New("the value must be a JSON boolean")
 	}
 	return nil
 }
@@ -78,8 +89,8 @@ func decodeJSONBoolean(raw string) error {
 // decodeUsageReportLastDay reads the last reported day: a JSON string.
 func decodeUsageReportLastDay(raw string) (string, error) {
 	var day string
-	if err := json.Unmarshal([]byte(raw), &day); err != nil {
-		return "", fmt.Errorf("usage_report_last_day must be a JSON string")
+	if isJSONNull(raw) || json.Unmarshal([]byte(raw), &day) != nil {
+		return "", errors.New("usage_report_last_day must be a JSON string")
 	}
 	return day, nil
 }

@@ -65,7 +65,7 @@ func (s *Store) EnsureControlPlaneIdentity() (ControlPlaneIdentity, error) {
 func decodeControlPlaneIdentity(raw string) (ControlPlaneIdentity, error) {
 	var identity ControlPlaneIdentity
 	if err := json.Unmarshal([]byte(raw), &identity); err != nil {
-		return ControlPlaneIdentity{}, fmt.Errorf("control_plane must be a JSON object: %w", err)
+		return ControlPlaneIdentity{}, errors.New("control_plane must be a JSON object with this installation's id and name")
 	}
 	if identity.ID == "" {
 		return ControlPlaneIdentity{}, errors.New("control_plane must have an id")

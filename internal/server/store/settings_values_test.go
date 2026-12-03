@@ -33,18 +33,37 @@ func TestCheckSettingValueRefusesWhatTheReaderWouldDiscard(t *testing.T) {
 		{"operator.note", `{"a":1} {"b":2}`, false},
 		{SettingOrphanCleanup, ` true `, true},
 		{SettingOrphanCleanup, `"true"`, false},
-		{SettingOrphanCleanup, `null`, true}, // encoding/json leaves the bool false, as the reader does
+		// null is not a boolean, an object or a string, although
+		// encoding/json would decode it into each as the zero value.
+		{SettingOrphanCleanup, `null`, false},
+		{SettingOrphanCleanup, ` null `, false},
 		{SettingMCPEnabled, `false`, true},
 		{SettingMCPEnabled, `"on"`, false},
+		{SettingMCPEnabled, `null`, false},
 		{SettingStoragePolicy, `{"reserve_free_bytes":0}`, true},
 		{SettingStoragePolicy, `{"reserve_free_bytes":-5}`, false},
 		{SettingStoragePolicy, `[]`, false},
+		{SettingStoragePolicy, `null`, false},
 		{SettingControlPlane, `{"id":"x"}`, true},
 		{SettingControlPlane, `{"id":""}`, false},
+		{SettingControlPlane, `null`, false},
 		{SettingUsageReportLastDay, `""`, true},
 		{SettingUsageReportLastDay, `{}`, false},
+		{SettingUsageReportLastDay, `null`, false},
 		{SettingOfficialCatalogs, `{}`, true},
 		{SettingOfficialCatalogs, `"seeded"`, false},
+		{SettingOfficialCatalogs, `null`, false},
+		// terminal is read over its defaults, within the bounds PUT enforces.
+		{SettingTerminalPolicy, `{"enabled":false}`, true},
+		{SettingTerminalPolicy, `{"enabled":true,"idle_timeout_min":1440,"grace_sec":120,"max_per_node":64,"max_global":512}`, true},
+		{SettingTerminalPolicy, `"abc"`, false},
+		{SettingTerminalPolicy, `[1,2]`, false},
+		{SettingTerminalPolicy, `{"grace_sec":0}`, false},
+		{SettingTerminalPolicy, `{"max_per_node":8,"max_global":4}`, false},
+		{SettingTerminalPolicy, `{"enabled":"yes"}`, false},
+		{SettingSecurityPolicy, `{"inference_open_access":true}`, true},
+		{SettingSecurityPolicy, `"open"`, false},
+		{SettingSecurityPolicy, `{"inference_open_access":"true"}`, false},
 	} {
 		err := CheckSettingValue(tc.key, tc.raw)
 		if (err == nil) != tc.accept {
@@ -111,5 +130,36 @@ func TestOfficialCatalogStateUnreadableIsNamedAndReplaced(t *testing.T) {
 	}
 	if state, err := st.OfficialCatalogState(); err != nil || state != (OfficialCatalogState{SeededBuild: "b0", ImageCatalogVersion: "v2"}) {
 		t.Fatalf("state after a readable update = %+v %v", state, err)
+	}
+}
+
+// The readers fall back to what they did before for every value
+// CheckSettingValue refuses: the defaults or the zero value, never a value
+// read out of a refused document.
+func TestSettingReadersFallBackOnARefusedValue(t *testing.T) {
+	st := openSettingsValuesStore(t)
+	for key, raw := range map[SettingKey]string{
+		SettingTerminalPolicy: `{"max_per_node":8,"max_global":4}`,
+		SettingSecurityPolicy: `{"inference_open_access":"true"}`,
+		SettingStoragePolicy:  `null`,
+	} {
+		if CheckSettingValue(key, raw) == nil {
+			t.Fatalf("%s %s is accepted; the case below proves nothing", key, raw)
+		}
+		if err := st.SetSetting(key, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := st.TerminalSettings(); got != DefaultTerminalSettings() {
+		t.Fatalf("terminal over a refused value = %+v, want the defaults", got)
+	}
+	if got, err := st.ReadSecurityPolicy(); err != nil || got != (SecurityPolicy{}) {
+		t.Fatalf("security over a refused value = %+v %v, want the closed policy", got, err)
+	}
+	if open, err := st.InferenceOpenAccess(); err != nil || open {
+		t.Fatalf("open access over a refused value = %v %v, want closed", open, err)
+	}
+	if got := st.StoragePolicy(); got != (StoragePolicy{}) {
+		t.Fatalf("storage policy over null = %+v", got)
 	}
 }

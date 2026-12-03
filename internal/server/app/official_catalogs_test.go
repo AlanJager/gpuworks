@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"io"
 	"log/slog"
 	"strings"
@@ -126,15 +127,31 @@ func TestEmbeddedCatalogsReplaceAnUnreadableRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if err := st.SetSetting(store.SettingOfficialCatalogs, "not-json"); err != nil {
+	const unreadable = "not-json-secret-value"
+	if err := st.SetSetting(store.SettingOfficialCatalogs, unreadable); err != nil {
 		t.Fatal(err)
 	}
-	embedded, err := startEmbeddedCatalogs(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var logged bytes.Buffer
+	embedded, err := startEmbeddedCatalogs(st, slog.New(slog.NewTextHandler(&logged, nil)))
 	if err != nil {
 		t.Fatalf("start over an unreadable record: %v", err)
 	}
 	if !embedded.due {
 		t.Fatal("an unreadable record must apply the embedded catalogs")
+	}
+	// The operator is told an import is being pulled back, by the key's
+	// name and not its value.
+	warning := ""
+	for _, line := range strings.Split(logged.String(), "\n") {
+		if strings.Contains(line, "level=WARN") && strings.Contains(line, "official catalogs record is unreadable") {
+			warning = line
+		}
+	}
+	if !strings.Contains(warning, "setting=official_catalogs") {
+		t.Fatalf("no warning naming the setting; log:\n%s", logged.String())
+	}
+	if strings.Contains(logged.String(), unreadable) {
+		t.Fatalf("the unreadable value was logged:\n%s", logged.String())
 	}
 	if err := embedded.finish(st); err != nil {
 		t.Fatal(err)

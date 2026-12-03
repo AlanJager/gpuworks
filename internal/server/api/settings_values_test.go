@@ -80,7 +80,7 @@ func TestPutSettingChecksTheTypeOfKeysTheServerReads(t *testing.T) {
 		{"storage_policy", `{"reserve_free_bytes":-1}`, "reserve_free_bytes must be non-negative", `{"reserve_free_bytes":1024}`, `{"reserve_free_bytes":1024}`},
 		{"control_plane", `{"name":"no id"}`, "control_plane must have an id", `{"id":"cp-1","name":"site a"}`, `{"id":"cp-1","name":"site a"}`},
 		{"usage_report_last_day", `20261201`, "usage_report_last_day must be a JSON string", `"2026-12-01"`, `"2026-12-01"`},
-		{"official_catalogs", `[]`, "official_catalogs must be a JSON object: json: cannot unmarshal array into Go value of type store.OfficialCatalogState", `{"seeded_build":"b1"}`, `{"seeded_build":"b1"}`},
+		{"official_catalogs", `[]`, "official_catalogs must be a JSON object describing the official catalogs last applied", `{"seeded_build":"b1"}`, `{"seeded_build":"b1"}`},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			rec := settingsFencingRequest(t, router, http.MethodPut, "/api/v1/settings/"+tc.key, tc.refused, admin)
@@ -99,6 +99,30 @@ func TestPutSettingChecksTheTypeOfKeysTheServerReads(t *testing.T) {
 				t.Fatalf("stored %q, want %q", got, tc.stored)
 			}
 		})
+	}
+	// null is none of these types: encoding/json would read it as the zero
+	// value, so it is refused rather than stored as one.
+	for key, cause := range map[string]string{
+		"orphan_cleanup":        "orphan_cleanup must be a JSON boolean",
+		"mcp.enabled":           "the value must be a JSON boolean",
+		"storage_policy":        "storage_policy must be a JSON object whose reserve_free_bytes is a whole number of bytes",
+		"official_catalogs":     "official_catalogs must be a JSON object describing the official catalogs last applied",
+		"usage_report_last_day": "usage_report_last_day must be a JSON string",
+		"control_plane":         "control_plane must have an id",
+	} {
+		before := st.GetSetting(store.SettingKey(key))
+		rec := settingsFencingRequest(t, router, http.MethodPut, "/api/v1/settings/"+key, "null", admin)
+		want := map[string]any{
+			"code":   "SETTING_JSON_INVALID",
+			"error":  "setting \"" + key + "\" holds no valid value: " + cause,
+			"params": map[string]any{"setting": key},
+		}
+		if rec.Code != http.StatusBadRequest || !reflect.DeepEqual(wireJSON(t, rec.Body.Bytes()), any(want)) {
+			t.Errorf("PUT %s null = %d %s, want 400 %v", key, rec.Code, rec.Body, want)
+		}
+		if got := st.GetSetting(store.SettingKey(key)); got != before {
+			t.Errorf("refused null replaced %s: %q, was %q", key, got, before)
+		}
 	}
 	// The readers agree with what was accepted.
 	if !(&apiHandlers{d: Deps{Store: st}}).mcpEnabled() {
@@ -143,15 +167,49 @@ func TestPutSettingAcceptsTheConsoleBodies(t *testing.T) {
 	}
 }
 
+// The terminal body is decoded by its own strict rules, whose answers name
+// the field or the limit that is wrong; what is stored is a value its reader
+// takes as it is, not one it would replace with the defaults.
+func TestPutTerminalSettingKeepsItsOwnRefusals(t *testing.T) {
+	st, router, admin, _ := settingsFencingRouter(t)
+	stored := `{"enabled":false,"idle_timeout_min":10,"grace_sec":5,"max_per_node":2,"max_global":4}`
+	if rec := settingsFencingRequest(t, router, http.MethodPut, "/api/v1/settings/terminal", stored, admin); rec.Code != http.StatusOK {
+		t.Fatalf("PUT terminal = %d %s", rec.Code, rec.Body)
+	}
+	for name, tc := range map[string]struct{ body, code, text string }{
+		"not json":       {`{"enabled":`, "SETTING_JSON_INVALID", `setting "terminal" is not valid JSON`},
+		"global below":   {`{"max_per_node":8,"max_global":4}`, "BAD_REQUEST", "terminal.max_global (4) must be at least terminal.max_per_node (8)"},
+		"out of range":   {`{"grace_sec":0}`, "BAD_REQUEST", "terminal.grace_sec must be between 1 and 120"},
+		"unknown field":  {`{"enabled":true,"0":"a"}`, "REQUEST_FIELD_UNKNOWN", "request body field 0 is not part of this request"},
+		"not an object":  {`"abc"`, "REQUEST_FIELD_TYPE", "request body field body must be a JSON object"},
+		"wrong typed on": {`{"enabled":"yes"}`, "REQUEST_FIELD_TYPE", "request body field enabled must be a JSON boolean"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := settingsFencingRequest(t, router, http.MethodPut, "/api/v1/settings/terminal", tc.body, admin)
+			body, _ := wireJSON(t, rec.Body.Bytes()).(map[string]any)
+			if rec.Code != http.StatusBadRequest || body["code"] != tc.code || body["error"] != tc.text {
+				t.Fatalf("PUT terminal %s = %d %s, want 400 %s %q", tc.body, rec.Code, rec.Body, tc.code, tc.text)
+			}
+			if got := st.GetSetting(store.SettingTerminalPolicy); got != stored {
+				t.Fatalf("refused body replaced terminal: %q", got)
+			}
+		})
+	}
+}
+
 // One stored value that cannot be read (from an older build, a restore or a
 // direct database edit) is marked in the list; the other settings are listed
 // as usual and the member stays ready.
 func TestGetSettingsMarksAnUnreadableValueAndListsTheRest(t *testing.T) {
 	st, router, admin, _ := settingsFencingRouter(t)
 	for key, value := range map[string]string{
-		"test.ee.cluster.roll": "a2-roll-1733270495000",
-		"orphan_cleanup":       `"yes"`,
-		"operator.note":        `{"text":"kept"}`,
+		"test.ee.cluster.roll":    "a2-roll-1733270495000",
+		"orphan_cleanup":          `"yes"`,
+		"terminal":                `"abc"`,
+		"image_community_catalog": `["not","a","catalog"]`,
+		"security":                `"open"`,
+		"operator.note":           `{"text":"kept"}`,
+		"mcp.enabled":             `true`,
 	} {
 		if err := st.SetSetting(store.SettingKey(key), value); err != nil {
 			t.Fatal(err)
@@ -166,9 +224,13 @@ func TestGetSettingsMarksAnUnreadableValueAndListsTheRest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, want := range map[string]string{
-		"test.ee.cluster.roll": `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"test.ee.cluster.roll"},"message":"setting \"test.ee.cluster.roll\" is not valid JSON"}}`,
-		"orphan_cleanup":       `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"orphan_cleanup"},"message":"setting \"orphan_cleanup\" holds no valid value: orphan_cleanup must be a JSON boolean"}}`,
-		"operator.note":        `{"text":"kept"}`,
+		"test.ee.cluster.roll":    `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"test.ee.cluster.roll"},"message":"setting \"test.ee.cluster.roll\" is not valid JSON"}}`,
+		"orphan_cleanup":          `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"orphan_cleanup"},"message":"setting \"orphan_cleanup\" holds no valid value: orphan_cleanup must be a JSON boolean"}}`,
+		"terminal":                `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"terminal"},"message":"setting \"terminal\" holds no valid value: terminal must be a JSON object of the web terminal switch and limits"}}`,
+		"image_community_catalog": `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"image_community_catalog"},"message":"setting \"image_community_catalog\" holds no valid value: image_community_catalog must be a JSON object with a schema_version and a list of repos"}}`,
+		"security":                `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"security"},"message":"setting \"security\" holds no valid value: security must be a JSON object of the security switches"}}`,
+		"operator.note":           `{"text":"kept"}`,
+		"mcp.enabled":             `true`,
 	} {
 		if got := string(body[key]); got != want {
 			t.Errorf("%s = %s, want %s", key, got, want)
@@ -181,16 +243,56 @@ func TestGetSettingsMarksAnUnreadableValueAndListsTheRest(t *testing.T) {
 	if ready.Code != http.StatusOK || ready.Body.String() != "{\"status\":\"ready\"}\n" {
 		t.Fatalf("readyz beside an unreadable setting = %d %s, want 200 ready", ready.Code, ready.Body)
 	}
-	// Writing a valid value through the same route repairs it.
-	if rec := settingsFencingRequest(t, router, http.MethodPut, "/api/v1/settings/test.ee.cluster.roll", `"a2-roll-1733270495000"`, admin); rec.Code != http.StatusOK {
-		t.Fatalf("repair PUT = %d %s", rec.Code, rec.Body)
+	// Writing a valid value through the same route repairs it; security,
+	// which this route does not write, is repaired through its own.
+	for _, repair := range []struct{ method, path, body string }{
+		{http.MethodPut, "/api/v1/settings/test.ee.cluster.roll", `"a2-roll-1733270495000"`},
+		{http.MethodPut, "/api/v1/settings/orphan_cleanup", `true`},
+		{http.MethodPut, "/api/v1/settings/terminal", `{"enabled":false}`},
+		{http.MethodPut, "/api/v1/settings/image_community_catalog", `{"repos":[]}`},
+		{http.MethodPatch, "/api/v1/security/settings", `{"inference_open_access":false}`},
+	} {
+		if rec := settingsFencingRequest(t, router, repair.method, repair.path, repair.body, admin); rec.Code != http.StatusOK {
+			t.Fatalf("repair %s %s = %d %s", repair.method, repair.path, rec.Code, rec.Body)
+		}
 	}
 	rec = settingsFencingRequest(t, router, http.MethodGet, "/api/v1/settings", "", admin)
+	body = nil
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if got := string(body["test.ee.cluster.roll"]); got != `"a2-roll-1733270495000"` {
-		t.Fatalf("repaired value = %s", got)
+	for key, want := range map[string]string{
+		"test.ee.cluster.roll":    `"a2-roll-1733270495000"`,
+		"orphan_cleanup":          `true`,
+		"terminal":                `{"enabled":false,"idle_timeout_min":15,"grace_sec":6,"max_per_node":4,"max_global":32}`,
+		"image_community_catalog": `{"schema_version":3,"repos":[]}`,
+		"security":                `{"playground_preview_network":false,"inference_open_access":false}`,
+		"operator.note":           `{"text":"kept"}`,
+	} {
+		if got := string(body[key]); got != want {
+			t.Errorf("repaired %s = %s, want %s", key, got, want)
+		}
+	}
+}
+
+// A terminal value its reader replaces with the defaults (a limit out of
+// range) is marked too, not listed as if it were in force.
+func TestGetSettingsMarksATerminalValueOutOfItsBounds(t *testing.T) {
+	st, router, admin, _ := settingsFencingRouter(t)
+	if err := st.SetSetting(store.SettingTerminalPolicy, `{"enabled":true,"max_per_node":8,"max_global":4}`); err != nil {
+		t.Fatal(err)
+	}
+	rec := settingsFencingRequest(t, router, http.MethodGet, "/api/v1/settings", "", admin)
+	var body map[string]json.RawMessage
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
+		t.Fatalf("GET /settings = %d %s", rec.Code, rec.Body)
+	}
+	want := `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"terminal"},"message":"setting \"terminal\" holds no valid value: terminal.max_global (4) must be at least terminal.max_per_node (8)"}}`
+	if got := string(body["terminal"]); got != want {
+		t.Fatalf("terminal = %s, want %s", got, want)
+	}
+	if got := st.TerminalSettings(); got != store.DefaultTerminalSettings() {
+		t.Fatalf("the reader of the marked value = %+v, want the defaults", got)
 	}
 }
 

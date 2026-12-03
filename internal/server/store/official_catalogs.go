@@ -2,7 +2,7 @@ package store
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"strings"
 	"sync"
 )
@@ -53,8 +53,8 @@ func (s *Store) readOfficialCatalogState() (OfficialCatalogState, error) {
 // object of OfficialCatalogState.
 func decodeOfficialCatalogState(raw string) (OfficialCatalogState, error) {
 	var state OfficialCatalogState
-	if err := json.Unmarshal([]byte(raw), &state); err != nil {
-		return OfficialCatalogState{}, fmt.Errorf("official_catalogs must be a JSON object: %w", err)
+	if isJSONNull(raw) || json.Unmarshal([]byte(raw), &state) != nil {
+		return OfficialCatalogState{}, errors.New("official_catalogs must be a JSON object describing the official catalogs last applied")
 	}
 	return state, nil
 }

@@ -10,12 +10,12 @@ import (
 )
 
 // checkedSettingBody is a PUT /settings/{key} body the store may keep: one
-// JSON value of the type key holds (store.CheckSettingValue, the check its
-// readers decode by), compacted so a reader comparing the stored text sees
+// JSON value of the type key holds (checkSettingValue, the check its readers
+// decode by), compacted so a reader comparing the stored text sees
 // the value and not the client's whitespace. The error is
 // SETTING_JSON_INVALID naming the setting.
 func checkedSettingBody(key store.SettingKey, body []byte) ([]byte, error) {
-	if err := store.CheckSettingValue(key, string(body)); err != nil {
+	if err := checkSettingValue(key, string(body)); err != nil {
 		return nil, err
 	}
 	var compact bytes.Buffer
@@ -29,7 +29,7 @@ func checkedSettingBody(key store.SettingKey, body []byte) ([]byte, error) {
 // itself, or, when the store cannot read it, a dto.UnreadableSetting naming
 // it, so one bad setting does not hide the others.
 func settingValueJSON(key store.SettingKey, stored string) json.RawMessage {
-	err := store.CheckSettingValue(key, stored)
+	err := checkSettingValue(key, stored)
 	if err == nil {
 		return json.RawMessage(stored)
 	}
@@ -43,4 +43,18 @@ func settingValueJSON(key store.SettingKey, stored string) json.RawMessage {
 		return json.RawMessage(`null`)
 	}
 	return raw
+}
+
+// checkSettingValue is store.CheckSettingValue plus the keys whose reader is
+// in this package: a value it refuses is one that reader would refuse.
+func checkSettingValue(key store.SettingKey, raw string) error {
+	if err := store.CheckSettingValue(key, raw); err != nil {
+		return err
+	}
+	if key == store.SettingImageCommunityCatalog {
+		if _, err := decodeCommunityCatalog(raw); err != nil {
+			return store.InvalidSettingError(key, err)
+		}
+	}
+	return nil
 }
