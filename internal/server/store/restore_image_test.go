@@ -242,3 +242,98 @@ func TestRevokeOtherClusterAdmissions(t *testing.T) {
 		t.Fatalf("a revoked member's address cannot be joined again: %v", err)
 	}
 }
+
+// admissionRow reads one admission, a tombstone included, which the
+// admission reads that answer members skip.
+func admissionRow(t *testing.T, st *Store, key string) ClusterAdmission {
+	t.Helper()
+	var row ClusterAdmission
+	if err := st.db.Where("key_fingerprint = ?", key).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
+// A backup taken on a member that joined by invitation restores that member
+// as the seed of the restored cluster: it starts without a join directory,
+// and the seed admission is what such a member qualifies with when it
+// restarts among members that joined it again (GWKS-683).
+func TestRevokeOtherClusterAdmissionsMakesAnInvitedMemberTheSeed(t *testing.T) {
+	st, id, admissions := membershipFixture(t)
+	seed, invited, other := admissions[0], admissions[1], admissions[2]
+	if invited.InvitationHash == "" || seed.InvitationHash != "" {
+		t.Fatalf("fixture roles: seed %q invited %q", seed.InvitationHash, invited.InvitationHash)
+	}
+	if _, _, err := st.RevokeOtherClusterAdmissions(t.Context(), id.ClusterID, invited.KeyFingerprint); err != nil {
+		t.Fatal(err)
+	}
+	kept := admissionRow(t, st, invited.KeyFingerprint)
+	if kept.InvitationHash != "" || kept.RevokedAt != nil || kept.Address != invited.Address {
+		t.Fatalf("restored member = %+v, want the live seed at its own address", kept)
+	}
+	previous := admissionRow(t, st, seed.KeyFingerprint)
+	if previous.RevokedAt == nil || previous.InvitationHash != invited.InvitationHash {
+		t.Fatalf("previous seed = %+v, want a tombstone holding invitation %s", previous, invited.InvitationHash)
+	}
+	if row := admissionRow(t, st, other.KeyFingerprint); row.RevokedAt == nil || row.InvitationHash != other.InvitationHash {
+		t.Fatalf("other member = %+v, want its own revoked invitation admission", row)
+	}
+	all, err := st.ClusterTransportAdmissions(t.Context(), id.ClusterID)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("transport admissions after the restore = %+v, %v; want one seed among three", all, err)
+	}
+	// The explicit offline seed operation recognizes the restored member.
+	if again, err := st.InitializeClusterSeedAdmission(t.Context(), id.ClusterID, invited.KeyFingerprint, invited.Address); err != nil || again.KeyFingerprint != invited.KeyFingerprint {
+		t.Fatalf("seed admission of the restored member = %+v, %v", again, err)
+	}
+	// Repeating the restore step changes nothing.
+	var before int64
+	if err := st.db.Raw("SELECT revision FROM cluster_authorizations WHERE id = 1").Scan(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+	if addresses, revoked, err := st.RevokeOtherClusterAdmissions(t.Context(), id.ClusterID, invited.KeyFingerprint); err != nil || len(addresses) != 0 || len(revoked) != 2 {
+		t.Fatalf("repeat = %v %v %v", addresses, revoked, err)
+	}
+	var after int64
+	if err := st.db.Raw("SELECT revision FROM cluster_authorizations WHERE id = 1").Scan(&after).Error; err != nil || after != before {
+		t.Fatalf("a repeated restore step moved the revision %d -> %d, %v", before, after, err)
+	}
+	if row := admissionRow(t, st, invited.KeyFingerprint); row.InvitationHash != "" {
+		t.Fatalf("a repeated restore step moved the seed: %+v", row)
+	}
+}
+
+// The original seed's backup keeps its own seed admission untouched.
+func TestRevokeOtherClusterAdmissionsKeepsTheSeed(t *testing.T) {
+	st, id, admissions := membershipFixture(t)
+	if _, _, err := st.RevokeOtherClusterAdmissions(t.Context(), id.ClusterID, admissions[0].KeyFingerprint); err != nil {
+		t.Fatal(err)
+	}
+	for _, admission := range admissions {
+		if row := admissionRow(t, st, admission.KeyFingerprint); row.InvitationHash != admission.InvitationHash {
+			t.Fatalf("admission %s invitation %q -> %q", admission.KeyFingerprint, admission.InvitationHash, row.InvitationHash)
+		}
+	}
+}
+
+// A seed removed before the backup leaves only its tombstone in the seed
+// slot; the restored invited member still takes it.
+func TestRevokeOtherClusterAdmissionsTakesARemovedSeedsSlot(t *testing.T) {
+	st, id, admissions := membershipFixture(t)
+	if _, err := st.RevokeClusterAdmission(t.Context(), id.ClusterID, admissions[0].KeyFingerprint); err != nil {
+		t.Fatal(err)
+	}
+	keep := admissions[2]
+	if _, _, err := st.RevokeOtherClusterAdmissions(t.Context(), id.ClusterID, keep.KeyFingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if row := admissionRow(t, st, keep.KeyFingerprint); row.InvitationHash != "" || row.RevokedAt != nil {
+		t.Fatalf("restored member = %+v, want the live seed", row)
+	}
+	if row := admissionRow(t, st, admissions[0].KeyFingerprint); row.InvitationHash != keep.InvitationHash || row.RevokedAt == nil {
+		t.Fatalf("removed seed = %+v, want a tombstone holding invitation %s", row, keep.InvitationHash)
+	}
+	if _, err := st.ClusterTransportAdmissions(t.Context(), id.ClusterID); err != nil {
+		t.Fatalf("transport admissions: %v", err)
+	}
+}
