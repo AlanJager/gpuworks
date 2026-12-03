@@ -26,11 +26,17 @@ func reachesTenantTable(st *gorm.Statement) string {
 		if isTenantTable(st.Table) || g.anyName.MatchString(j.Name) {
 			return "a join on " + st.Table + " reaching a tenant-owned table"
 		}
-		// Joins("User") names an association, not a table.
-		if st.Schema != nil {
-			if rel, ok := st.Schema.Relationships.Relations[j.Name]; ok && rel.FieldSchema != nil && g.guards(rel.FieldSchema.Table) {
+		// Joins("User") names an association, not a table, and
+		// Joins("Note.User") a chain of them, each joined in turn.
+		for s, names := st.Schema, strings.Split(j.Name, "."); s != nil && len(names) > 0; names = names[1:] {
+			rel, ok := s.Relationships.Relations[names[0]]
+			if !ok || rel.FieldSchema == nil {
+				break
+			}
+			if g.guards(rel.FieldSchema.Table) {
 				return "a join of the association " + j.Name + " on " + rel.FieldSchema.Table
 			}
+			s = rel.FieldSchema
 		}
 		if reason := r.vars(j.Conds); reason != "" {
 			return "a join with " + reason
