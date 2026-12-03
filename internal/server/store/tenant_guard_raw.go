@@ -16,13 +16,19 @@ import (
 // markParentIDs, the one condition it filters the child by and the parent
 // ids that condition may take. The check then accepts the SQL only when:
 //
-//   - it is not an insert into a child, and has no comment;
+//   - it is one statement (no `;`), not an insert into a child, has no
+//     comment, and its parameters are plain `?` (no `?2`, `:name`, `@name`
+//     or `$name`, which would move an argument away from its placeholder);
 //   - every place the SQL names the child is a table reference after FROM,
 //     JOIN or UPDATE, or a column qualified by the child's name;
-//   - every such reference has, in the WHERE of the same query level, at
+//   - every such reference has, in the WHERE of its own SELECT (the same
+//     query level, and the same arm of a UNION, EXCEPT or INTERSECT), at
 //     its top and joined by AND only (no OR beside it), the bound condition
 //     exactly as bound: a negation, a comparison other than = or IN, or the
 //     key under an OR is another condition and does not count;
+//   - no two references to the child share one WHERE (a self-join would
+//     scope only one of them), and the bound condition names the key
+//     unqualified or qualified by the child's own name, not by an alias;
 //   - the arguments at that condition's placeholders are among the bound
 //     ids, and every bound id is a parent of the handle's tenant.
 //
@@ -33,28 +39,44 @@ var (
 	rawComment       = regexp.MustCompile(`--|/\*`)
 	rawSpaces        = regexp.MustCompile(`\s+`)
 	rawPlaceholders  = regexp.MustCompile(`\(\s*\?(?:\s*,\s*\?)*\s*\)`)
-	rawClauseEnd     = regexp.MustCompile(`\b(group\s+by|order\s+by|limit|having|window|union|except|intersect|returning)\b`)
+	rawCompound      = regexp.MustCompile(`\b(union|except|intersect)\b`)
+	rawClauseEnd     = regexp.MustCompile(`\b(group\s+by|order\s+by|limit|having|window|returning)\b`)
 	rawWhere         = regexp.MustCompile(`\bwhere\b`)
 	rawAnd           = regexp.MustCompile(`\band\b`)
 	rawOr            = regexp.MustCompile(`\bor\b`)
-	rawConditionForm = regexp.MustCompile(`^(?:[a-z0-9_]+\.)?([a-z0-9_]+) (?:=|in) \?$`)
+	rawParameter     = regexp.MustCompile(`\?[0-9]|[:@$][a-z_]`)
+	rawConditionForm = regexp.MustCompile(`^(?:([a-z0-9_]+)\.)?([a-z0-9_]+) (?:=|in) \?$`)
 )
 
 // maskSQL lowercases sql and blanks the text inside its string literals,
 // keeping every position, so the scans below see neither a parenthesis, a
-// keyword nor a placeholder written inside a literal.
+// keyword nor a placeholder written inside a literal. Inside a quoted
+// identifier ("x", `x` or [x]) it keeps only letters, digits and
+// underscores: a quote of another kind there does not open a literal, and a
+// name written that way is still a name.
 func maskSQL(sql string) string {
 	b := []byte(strings.ToLower(sql))
-	in := false
+	var closing byte
 	for i, c := range b {
 		switch {
-		case c == '\'':
-			in = !in
-		case in:
+		case closing == 0:
+			switch c {
+			case '\'', '"', '`':
+				closing = c
+			case '[':
+				closing = ']'
+			}
+		case c == closing:
+			closing = 0
+		case closing == '\'' || !isWordByte(c):
 			b[i] = ' '
 		}
 	}
 	return string(b)
+}
+
+func isWordByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_'
 }
 
 // normalizeCondition writes a condition as a binding is compared: no
@@ -119,15 +141,21 @@ func topLevel(s string) string {
 	return string(b)
 }
 
-// whereConditions is the WHERE of the query level of the table reference
-// ending at ref: its conditions ANDed at the top, each as offsets into
-// masked. ok is false when there is no WHERE, or an OR stands at its top.
-func whereConditions(masked string, ref int) (conds [][2]int, ok bool) {
+// whereConditions is the WHERE of the SELECT, UPDATE or DELETE of the
+// table reference ending at ref: the query level that holds it, up to the
+// UNION, EXCEPT or INTERSECT that starts the next arm, whose WHERE scopes
+// only that arm. It gives the conditions ANDed at the WHERE's top, each as
+// offsets into masked, and where the WHERE starts. ok is false when there
+// is no WHERE, or an OR stands at its top.
+func whereConditions(masked string, ref int) (conds [][2]int, where int, ok bool) {
 	end := levelEnd(masked, ref)
 	flat := topLevel(masked[ref:end])
+	if c := rawCompound.FindStringIndex(flat); c != nil {
+		end, flat = ref+c[0], flat[:c[0]]
+	}
 	w := rawWhere.FindStringIndex(flat)
 	if w == nil {
-		return nil, false
+		return nil, 0, false
 	}
 	start := w[1]
 	if e := rawClauseEnd.FindStringIndex(flat[start:]); e != nil {
@@ -135,14 +163,14 @@ func whereConditions(masked string, ref int) (conds [][2]int, ok bool) {
 	}
 	body := flat[start : end-ref]
 	if rawOr.MatchString(body) {
-		return nil, false
+		return nil, 0, false
 	}
 	at := 0
 	for _, a := range rawAnd.FindAllStringIndex(body, -1) {
 		conds = append(conds, [2]int{ref + start + at, ref + start + a[0]})
 		at = a[1]
 	}
-	return append(conds, [2]int{ref + start + at, end}), true
+	return append(conds, [2]int{ref + start + at, end}), ref + w[0], true
 }
 
 // placeholdersBefore counts the placeholders in masked before offset.
@@ -165,11 +193,17 @@ func childRawReason(tx *gorm.DB, sql string, children []tenantChildTable, want T
 	if rawComment.MatchString(sql) {
 		return "raw SQL on a tenant child table with a comment: " + sql
 	}
+	masked := maskSQL(sql)
+	if strings.Contains(masked, ";") {
+		return "raw SQL on a tenant child table with more than one statement: " + sql
+	}
+	if rawParameter.MatchString(masked) {
+		return "raw SQL on a tenant child table with a numbered or named parameter: " + sql
+	}
 	var bound []parentBinding
 	if v, ok := tx.Get(tenantGuardParents); ok {
 		bound, _ = v.([]parentBinding)
 	}
-	masked := maskSQL(sql)
 	vars := tx.Statement.Vars
 	g := guarded()
 	for _, child := range children {
@@ -189,12 +223,16 @@ func childRawReason(tx *gorm.DB, sql string, children []tenantChildTable, want T
 		if len(mine) == 0 {
 			return "raw SQL on " + child.table + " without the condition and parent ids it filters by (markParentIDs): " + sql
 		}
-		used := map[int]bool{}
+		used, scoped := map[int]bool{}, map[int]bool{}
 		for _, ref := range refs {
-			conds, ok := whereConditions(masked, ref)
+			conds, where, ok := whereConditions(masked, ref)
 			if !ok {
 				return fmt.Sprintf("raw SQL reading %s without a WHERE that ANDs its bound condition at the top: %s", child.table, sql)
 			}
+			if scoped[where] {
+				return fmt.Sprintf("raw SQL reading %s twice under one WHERE, which scopes only one of them: %s", child.table, sql)
+			}
+			scoped[where] = true
 			found := false
 			for _, c := range conds {
 				text := normalizeCondition(masked[c[0]:c[1]])
@@ -227,11 +265,11 @@ func childRawReason(tx *gorm.DB, sql string, children []tenantChildTable, want T
 		for i, b := range mine {
 			m := rawConditionForm.FindStringSubmatch(normalizeCondition(b.condition))
 			key, isKey := tenantParentKey{}, false
-			if m != nil {
-				key, isKey = child.key(m[1])
+			if m != nil && (m[1] == "" || m[1] == child.table) {
+				key, isKey = child.key(m[2])
 			}
 			if !isKey {
-				return fmt.Sprintf("a binding on %s of %q, which is not `<key> = ?` or `<key> IN ?` on a key column", child.table, b.condition)
+				return fmt.Sprintf("a binding on %s of %q, which is not `<key> = ?` or `<key> IN ?` on a key column of %s itself", child.table, b.condition, child.table)
 			}
 			if !used[i] || len(b.ids) == 0 {
 				continue
@@ -251,7 +289,7 @@ func childRawReason(tx *gorm.DB, sql string, children []tenantChildTable, want T
 // conditionKey is the column of a bound condition, for a refusal.
 func conditionKey(condition string) string {
 	if m := rawConditionForm.FindStringSubmatch(normalizeCondition(condition)); m != nil {
-		return m[1]
+		return m[2]
 	}
 	return condition
 }

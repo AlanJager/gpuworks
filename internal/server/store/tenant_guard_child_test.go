@@ -334,6 +334,9 @@ func TestTenantGuardChecksRawChildSQLByItsBoundCondition(t *testing.T) {
 		SELECT fixture_events.id, fixture_events.deployment_id, LEAD(kind) OVER (ORDER BY id) AS next_kind
 		FROM fixture_events WHERE deployment_id = ?
 	) WHERE (next_kind IS NULL OR next_kind <> 'z') AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?`, 1, 0, 0, 10).Scan(&evs).Error)
+	passed(t, "raw SQL with every arm of a UNION scoped", one.
+		Raw("SELECT * FROM fixture_events WHERE deployment_id = ? UNION ALL SELECT * FROM fixture_events WHERE deployment_id = ?", 1, 1).Scan(&evs).Error)
+	passed(t, "raw SQL with quoted names", one.Raw(`SELECT * FROM "fixture_events" WHERE "deployment_id" = ?`, 1).Scan(&evs).Error)
 	passed(t, "a raw update with its bound condition", one.Exec("UPDATE fixture_events SET kind = ? WHERE deployment_id = ?", "r", 1).Error)
 	passed(t, "a raw delete with its bound condition", markParentIDs(h, "fixture_events", "deployment_id = ?", 3).Exec("DELETE FROM fixture_events WHERE deployment_id = ?", 3).Error)
 
@@ -350,6 +353,24 @@ func TestTenantGuardChecksRawChildSQLByItsBoundCondition(t *testing.T) {
 	refused(t, "the condition only in another query level", one.Raw("SELECT * FROM fixture_events WHERE id IN (SELECT id FROM nodes WHERE deployment_id = ?)", 1).Scan(&evs).Error)
 	refused(t, "a second read of the child without the condition", one.
 		Raw("SELECT * FROM fixture_events WHERE deployment_id = ? UNION SELECT * FROM fixture_events WHERE id > ?", 1, 0).Scan(&evs).Error)
+	refused(t, "a first arm of a UNION without the condition", one.
+		Raw("SELECT * FROM fixture_events UNION SELECT * FROM fixture_events WHERE deployment_id = ?", 1).Scan(&evs).Error)
+	refused(t, "a first arm of an EXCEPT without the condition", one.
+		Raw("SELECT * FROM fixture_events EXCEPT SELECT * FROM fixture_events WHERE deployment_id = ?", 1).Scan(&evs).Error)
+	refused(t, "an unscoped arm of a UNION in a subquery", one.Exec("UPDATE fixture_events SET kind = 'u' WHERE id IN "+
+		"(SELECT id FROM fixture_events UNION SELECT id FROM fixture_events WHERE deployment_id = ?) AND deployment_id = ?", 1, 1).Error)
+	refused(t, "a second statement", one.Exec("DELETE FROM fixture_events; SELECT 1 FROM fixture_events WHERE deployment_id = ?", 1).Error)
+	refused(t, "a self-join scoped on one side", one.
+		Raw("SELECT f.* FROM fixture_events JOIN fixture_events f ON f.id > 0 WHERE deployment_id = ?", 1).Scan(&evs).Error)
+	refused(t, "a binding on an alias", markParentIDs(h, "fixture_events", "e.deployment_id = ?", 1).
+		Raw("SELECT f.* FROM fixture_events e JOIN fixture_events f ON f.id > 0 WHERE e.deployment_id = ?", 1).Scan(&evs).Error)
+	refused(t, "numbered parameters that move the bound argument", one.
+		Raw("SELECT * FROM fixture_events WHERE ?2 IS NOT NULL AND deployment_id = ? AND ?1 IS NOT NULL", 0, 1, 2).Scan(&evs).Error)
+	refused(t, "a named parameter", one.Raw("SELECT * FROM fixture_events WHERE deployment_id = ? AND id > $x", 1).Scan(&evs).Error)
+	refused(t, "an apostrophe in a quoted name that hides an OR", one.
+		Raw(`SELECT * FROM fixture_events WHERE deployment_id = ? AND "a'" = 1 OR 1 = 1 OR 'x' = "'"`, 1).Scan(&evs).Error)
+	refused(t, "an apostrophe in a bracketed name that hides an OR", one.
+		Raw(`SELECT * FROM fixture_events WHERE deployment_id = ? AND kind <> [a'] OR 1 = 1 OR kind = ']'`, 1).Scan(&evs).Error)
 	refused(t, "an argument the handle did not bind", one.Raw(q, 2).Scan(&evs).Error)
 	refused(t, "an IN list with an id the handle did not bind", markParentIDs(h, "fixture_events", "deployment_id IN ?", 1, 3).
 		Raw("SELECT * FROM fixture_events WHERE deployment_id IN ?", []uint{1, 2}).Scan(&evs).Error)
