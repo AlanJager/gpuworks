@@ -107,21 +107,18 @@ func checkMaterialReplicationRestartWithGrant(ctx context.Context, dataDir strin
 	}
 	// No SQL snapshot/transaction is kept open while a peer verifies its own
 	// current bytes, index and installed consumer paths over pinned mutual TLS.
-	for _, member := range members {
-		if member.ID == sourceID {
-			continue
-		}
+	// Every member is asked before anything is decided: a partitioned or
+	// pending member is no evidence about these bytes and the repair run that
+	// follows handles it, but it must not hide a later member's verdict.
+	if err := confirmMaterialMembers(ctx, st, pointer, sourceID, members, materialActionInstalled, func(member store.ClusterTransportMember) error {
 		client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
 		if err != nil {
-			return result, err
+			return err
 		}
-		err = checkRemoteInstalledMaterialManifest(ctx, client, member.EnrollmentOrigin, pointer.Digest, sourceID, member.ID)
-		client.CloseIdleConnections()
-		if err != nil {
-			// A partitioned member's refusal is not evidence about these bytes;
-			// the repair run that follows skips it like any unavailable peer.
-			return result, explainMemberReachability(ctx, err, member.Address)
-		}
+		defer client.CloseIdleConnections()
+		return checkRemoteInstalledMaterialManifest(ctx, client, member.EnrollmentOrigin, pointer.Digest, sourceID, member.ID)
+	}); err != nil {
+		return result, err
 	}
 	// Repeat every local validation after HTTP; a successful earlier parse or
 	// hash is not evidence that mutable source/consumer files stayed unchanged.
