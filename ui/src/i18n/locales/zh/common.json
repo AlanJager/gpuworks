@@ -992,6 +992,7 @@
     "CLUSTER_INVITATION_REQUIRED": "集群注册需要邀请。",
     "CLUSTER_IDENTITY_MISMATCH": "集群身份与邀请不一致。",
     "CLUSTER_ADMISSION_REJECTED": "集群拒绝了这次注册。",
+    "CLUSTER_CERTIFICATE_RENEWAL_REFUSED": "这个集群成员不能续期证书：它已不再被接纳。请用新邀请让它重新加入。",
     "GATEWAY_TIMEOUT": "上游超时",
     "INSUFFICIENT_STORAGE": "存储空间不足",
     "INVALID_API_KEY": "缺少 API key，或 API key 无效。",

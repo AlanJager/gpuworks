@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -71,6 +72,7 @@ func enrollmentMaterialHandlerWithTrackedReceiver(bundle *enrollmentBundle, st *
 	registerEnrollmentTransportAuthorization(router, bundle, st)
 	registerEnrollmentMembership(router, bundle, st)
 	registerEnrollmentOrigin(router, bundle, st)
+	registerCertificateRenewal(router, bundle, st, slog.Default())
 	router.Mount("/", public)
 	return router
 }

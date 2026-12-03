@@ -101,10 +101,10 @@ func (a *App) routeClusterMemberSessions(ctx context.Context, sessions memberSes
 
 func (a *App) configureSecureSessionRoute(route store.ClusterSessionRoute, sessions memberSessionHub) error {
 	bundle, err := readEnrollmentBundle(a.cfg.DataDir, false)
-	if err != nil || bundle == nil || bundle.tls == nil || bundle.trust == nil || len(bundle.tls.Certificates) != 1 {
+	if err != nil || bundle == nil || bundle.tls == nil || bundle.trust == nil || !bundle.hasCertificate() {
 		return errors.New("native session route requires local enrollment identity")
 	}
-	localKey, err := bundle.trust.VerifyMember(bundle.tls.Certificates[0].Leaf, time.Now().UTC())
+	localKey, err := bundle.trust.VerifyMember(bundle.leaf(), time.Now().UTC())
 	if err != nil {
 		return err
 	}

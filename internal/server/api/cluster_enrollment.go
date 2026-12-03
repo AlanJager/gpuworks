@@ -16,6 +16,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	clusteridentity "gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -163,7 +164,7 @@ func (a *clusterEnrollment) enroll(w http.ResponseWriter, r *http.Request) {
 		clusterOperationError(w, err)
 		return
 	}
-	certificate, err := a.authority.IssueMemberWithAdditionalHost([]byte(req.CSRPEM), key, admission.Address, enrollmentOriginHost(approved), time.Now().UTC(), 30*24*time.Hour)
+	certificate, err := a.authority.IssueMemberWithAdditionalHost([]byte(req.CSRPEM), key, admission.Address, enrollmentOriginHost(approved), time.Now().UTC(), clusteridentity.MemberLifetime)
 	if err != nil {
 		invalidClusterCertificate(w)
 		return
@@ -188,7 +189,7 @@ func (a *clusterEnrollment) recoverCertificate(w http.ResponseWriter, r *http.Re
 		clusterOperationError(w, err)
 		return
 	}
-	certificate, err := a.authority.IssueMemberWithAdditionalHost([]byte(req.CSRPEM), key, admission.Address, enrollmentOriginHost(approved), time.Now().UTC(), 30*24*time.Hour)
+	certificate, err := a.authority.IssueMemberWithAdditionalHost([]byte(req.CSRPEM), key, admission.Address, enrollmentOriginHost(approved), time.Now().UTC(), clusteridentity.MemberLifetime)
 	if err != nil {
 		invalidClusterCertificate(w)
 		return
