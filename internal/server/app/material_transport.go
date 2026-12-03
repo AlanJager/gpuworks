@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 const materialReplicaPath = "/_cluster/material-replicas"
@@ -331,15 +333,53 @@ const (
 // receiver reports it reached no verdict (authorization unavailable, no
 // receiver started yet, or an interrupted check) or with independent evidence
 // that its database is partitioned from this member.
+//
+// code is the manifest receiver's refusal code (ADR 0095 decision 6): read
+// from its header, MATERIAL_MANIFEST_INTERRUPTED whenever the refusal is
+// labelled as reaching no verdict, and empty for an answer without one (an
+// older receiver, or another route).
 type materialReceiverStatus struct {
 	status       int
 	text         string
 	unauthorized bool
+	code         string
 }
 
 func newMaterialReceiverStatus(response *http.Response, text string) *materialReceiverStatus {
-	return &materialReceiverStatus{status: response.StatusCode, text: text,
+	status := &materialReceiverStatus{status: response.StatusCode, text: text,
 		unauthorized: response.StatusCode == http.StatusServiceUnavailable && uninspectedMaterialRefusal(response.Header.Get(materialRefusalHeader))}
+	if response.StatusCode == http.StatusServiceUnavailable {
+		switch code := response.Header.Get(materialManifestRefusalHeader); {
+		case status.unauthorized:
+			status.code = messages.ErrorMaterialManifestInterrupted
+		case knownMaterialManifestRefusal(code):
+			status.code = code
+		}
+	}
+	if status.code != "" {
+		status.text += " " + status.code
+	}
+	return status
+}
+
+func knownMaterialManifestRefusal(code string) bool {
+	switch code {
+	case messages.ErrorMaterialManifestNotReceived, messages.ErrorMaterialManifestNotCurrent,
+		messages.ErrorMaterialManifestInterrupted, messages.ErrorMaterialManifestReferencesNotPortable,
+		messages.ErrorMaterialManifestInstallFailed, messages.ErrorMaterialManifestNotInstalled,
+		messages.ErrorMaterialManifestChangedDuringCheck:
+		return true
+	}
+	return false
+}
+
+// materialManifestRefusalCode is the receiver's code in err, or "".
+func materialManifestRefusalCode(err error) string {
+	var status *materialReceiverStatus
+	if errors.As(err, &status) {
+		return status.code
+	}
+	return ""
 }
 
 func (e *materialReceiverStatus) Error() string { return e.text }

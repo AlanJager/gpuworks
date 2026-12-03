@@ -4,6 +4,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,12 +13,19 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // The wire contract of the manifest receiver's refusals (ADR 0095 decision
 // 6): every 503 names its code in this header, literally as here.
 const manifestRefusalCodeHeader = "X-Gpuworks-Material-Manifest-Refusal"
+
+func TestManifestRefusalHeaderIsTheWireName(t *testing.T) {
+	if materialManifestRefusalHeader != manifestRefusalCodeHeader {
+		t.Fatalf("header %q", materialManifestRefusalHeader)
+	}
+}
 
 // skipManifest makes the fixture's member i+1 one that was skipped while its
 // source published: it never received the published manifest, so it has
@@ -70,6 +78,13 @@ func TestMaterialSelfCheckTakesASkippedMemberAsPending(t *testing.T) {
 	if got := f.requests.Load(); got != 2 {
 		t.Fatalf("asked %d members, want both", got)
 	}
+	pending := materialMembersPending(err)
+	if len(pending) != 1 || pending[0].member != f.receivers[0].memberID || pending[0].source != f.members[0].ID || pending[0].digest != f.pointer.Digest {
+		t.Fatalf("pending members %+v in %v", pending, err)
+	}
+	if code := materialManifestRefusalCode(err); code != messages.ErrorMaterialManifestNotReceived {
+		t.Fatalf("the sender read code %q", code)
+	}
 }
 
 // The same answer from a member that acknowledged the manifest is a lost
@@ -81,6 +96,9 @@ func TestMaterialSelfCheckClosesWhenAnAcknowledgingMemberLostTheManifest(t *test
 	_, err := f.check(t.Context())
 	if err == nil || !materialReplicationFailureInvalidates(err) {
 		t.Fatalf("a member that lost an acknowledged manifest did not close the source: %v", err)
+	}
+	if pending := materialMembersPending(err); len(pending) != 0 {
+		t.Fatalf("an acknowledging member counted as pending: %+v", pending)
 	}
 }
 
@@ -117,6 +135,9 @@ func TestMaterialSelfCheckKeepsTheSourceOpenWhenNoMemberConfirms(t *testing.T) {
 	_, err := f.check(t.Context())
 	if err == nil || materialReplicationFailureInvalidates(err) {
 		t.Fatalf("pending plus unreachable: %v", err)
+	}
+	if pending := materialMembersPending(err); len(pending) != 1 || pending[0].member != f.receivers[1].memberID {
+		t.Fatalf("pending members %+v in %v", pending, err)
 	}
 }
 
@@ -161,6 +182,26 @@ func TestManifestRefusalNamesWhatTheReceiverFound(t *testing.T) {
 	loseAgentBytes(t, f, 1)
 	if got := refusal(f.receivers[1]).Header.Get(manifestRefusalCodeHeader); got != "MATERIAL_MANIFEST_NOT_CURRENT" {
 		t.Fatalf("indexed bytes lost: code %q", got)
+	}
+}
+
+// A wrapped "never received" cause still reads as one, alone or joined, and
+// a join with any other cause does not.
+func TestMaterialNeverReceivedReadsThroughWrapping(t *testing.T) {
+	never := fmt.Errorf("%w: material x has no index row", errMaterialNeverReceived)
+	other := errors.New("digest mismatch")
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{fmt.Errorf("manifest material is not indexed locally: %w", never), true},
+		{errors.Join(never, fmt.Errorf("wrapped: %w", never)), true},
+		{errors.Join(never, other), false},
+		{other, false},
+	} {
+		if got := materialNeverReceived(tc.err); got != tc.want {
+			t.Errorf("materialNeverReceived(%v) = %v, want %v", tc.err, got, tc.want)
+		}
 	}
 }
 

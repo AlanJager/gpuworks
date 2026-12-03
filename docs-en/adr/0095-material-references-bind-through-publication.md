@@ -1,6 +1,6 @@
 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication
 
-Date: 2026-12-01 · Status: Accepted; step 1 implemented; addendum (2026-12-03) proposed
+Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented
 
 ## Background
 
@@ -43,7 +43,7 @@ The writer had problems of its own. A fetched logo was named after a hash of its
 - Existing logos named after a hash of their URL are not renamed. The first refresh after the upgrade writes a new file named by content even when the content did not change, the model row is changed to reference it, and the old file stays where it is; every later change of content adds one more file. These files are not cleaned up yet. Any later cleanup must not delete a file that is still listed in some source's current published manifest, or members close on missing published bytes; and since naming by content lets models with the same image share one file, it must also count references, so that deleting one model never deletes a logo another model still uses. A writer's temporary file left by a crash (`.logo-` followed by digits) is not a logo: the backup skips such files and the server removes them at startup.
 - Until step 2 is implemented, running a benchmark, uploading an offline image or installing a catalog package in a cluster can still close members.
 
-## Addendum (2026-12-03, proposed): a member skipped during a publication is pending, and the receiver's refusals carry codes
+## Addendum (2026-12-03): a member skipped during a publication is pending, and the receiver's refusals carry codes
 
 **Background.** A source publishes a new manifest with acknowledgements from a majority of members. A member that is briefly unreachable during a round of publication is skipped and does not receive the new manifest's bytes. When it comes back, the source member's self-checks (the periodic self-check, the first self-check after a restart and the lighter periodic probe) confirm the published manifest with each member in turn, and the skipped member answers "the manifest is not current". That answer is an unlabelled 503; the sender sees only `HTTP 503` and closes the source member on a negative verdict (`material_check_rejected`), although the full pass later in the same round would have delivered the bytes. This is the same kind of problem as decision 1: normal pending replication taken as a negative verdict. Decision 1 covers the per-reference case; this is the per-member case, where a majority already holds the bytes and one member has not received them yet (GWKS-616).
 
@@ -86,11 +86,10 @@ In addition, the receiver labels only three kinds of refusal (not started, not a
 - The skipped member's own readiness proof is unchanged: it does not hold the source's published manifest, so it stays closed until the bytes arrive.
 - The sender's log shows the code of every refusal from a receiver, so on site one can tell which check failed.
 - Seven new codes, each with en/zh text.
-- The change that merges the code marks this addendum implemented.
 
-<!-- translation-source-sha256: 2f8601089b5895a6522f50f280555b3d4a9a141ca72d398f1927ddb28779bed6 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+<!-- translation-source-sha256: 21eb4b81c205b992787866400cc29fd146c5a7595119f915f2d374ba986029eb # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 <!-- translation-source-sha256: 8077c4bfee90d816c9b419d4eef8fd79c005638f2e9c726324a89d5564ae9fe0 ## Decision -->
 <!-- translation-source-sha256: a833e52955daccc0ec9e81a28eb970e70af3dff26220759f0ab236e87f2555e3 ## Trade-offs -->
 <!-- translation-source-sha256: 966e5aeed41fd6bab727d5645e1f9bb84ff7c4f74bc84da28223b626545b7495 ## Consequences -->
-<!-- translation-source-sha256: 00747c9d04df2ff279004a7e5f897a30c1db93d3626bcddbd562d672f81beaee ## Addendum (2026-12-03, proposed): a member skipped during a publication is pending, and the receiver's refusals carry codes -->
+<!-- translation-source-sha256: fe6c610a95aac2e4aa58b718542e0506b2939eb2f06b51a031dcdfa449183ced ## Addendum (2026-12-03): a member skipped during a publication is pending, and the receiver's refusals carry codes -->

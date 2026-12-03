@@ -45,5 +45,11 @@ func materialReplicationFailureInvalidates(err error) bool {
 	if errors.Is(err, errMaterialInventoryUnpublished) {
 		return false
 	}
+	// A member skipped while this source published is the next pass's work
+	// as well, like an unreachable one (ADR 0095 decision 7).
+	var pending *materialMemberPending
+	if errors.As(err, &pending) {
+		return false
+	}
 	return !materialCheckpointContention(err) && !peerUnreachable(err) && !store.ReplicationUndecided.Unanswered(err)
 }
