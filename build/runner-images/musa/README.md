@@ -93,7 +93,16 @@ a numeric check against a reference that does not run on the card:
    0.28 build, `bge-reranker-v2-m3` returns 0.1490 for a batch of one at
    every input length but 0.1518 / 0.1511 / 0.1494 / 0.1177 for four
    identical documents, and `bge-m3` gives pairwise cosine 0.9968 for eight
-   identical texts. Only a batch of one is trustworthy there.
+   identical texts.
+5. A batch that is self-consistent is still not a correct one, so also check
+   that the model discriminates. Score one clearly relevant and one clearly
+   unrelated document against the same query, each on its own, and compare
+   with the same weights on the CPU. On that S4000 the reranker scored a
+   relevant English sentence 0.1088 and an unrelated one about organelles
+   0.1092 — no separation, and the wrong order — while the CPU reference
+   gave 0.999045 for the relevant pair at every batch size. A pooling model
+   that cannot separate those two is unusable whatever its throughput, and
+   nothing short of this check reveals it.
 
 ## Known MUSA behaviour the recipe and the templates have to account for
 
