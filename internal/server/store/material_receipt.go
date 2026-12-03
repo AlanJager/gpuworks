@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"gorm.io/gorm"
 )
 
 type verifiedMaterialReceiptRecorder func(context.Context, ClusterIdentity, string, ClusterTransportMember, []MaterialRemoteReceipt) ([]ClusterTransportMember, error)
@@ -71,55 +69,4 @@ func normalizeMaterialRemoteReceipts(receipts []MaterialRemoteReceipt) ([]Materi
 		rows = append(rows, MaterialRemoteReceipt{Digest: receipt.Digest, MemberID: member, Bytes: receipt.Bytes, RecordedAt: now})
 	}
 	return rows, nil
-}
-
-// recordMissingMaterialReceipts writes the group's receipts that are not
-// recorded yet and reads the whole group back. A recorded receipt whose size
-// differs from the group's fails the transaction.
-func recordMissingMaterialReceipts(tx *gorm.DB, rows []MaterialRemoteReceipt) error {
-	digests := make([]string, 0, len(rows))
-	sizes := make(map[string]int64, len(rows))
-	for _, row := range rows {
-		digests = append(digests, row.Digest)
-		sizes[row.Digest] = row.Bytes
-	}
-	read := func() ([]MaterialRemoteReceipt, error) {
-		var existing []MaterialRemoteReceipt
-		if err := tx.Where("member_id = ? AND digest IN ?", rows[0].MemberID, digests).Find(&existing).Error; err != nil {
-			return nil, err
-		}
-		for _, row := range existing {
-			if row.Bytes != sizes[row.Digest] {
-				return nil, errors.New("remote material receipt contradicts recorded size")
-			}
-		}
-		return existing, nil
-	}
-	existing, err := read()
-	if err != nil {
-		return err
-	}
-	present := make(map[string]bool, len(existing))
-	for _, row := range existing {
-		present[row.Digest] = true
-	}
-	missing := make([]MaterialRemoteReceipt, 0, len(rows))
-	for _, row := range rows {
-		if !present[row.Digest] {
-			missing = append(missing, row)
-		}
-	}
-	if len(missing) != 0 {
-		if err := tx.Create(&missing).Error; err != nil {
-			return err
-		}
-	}
-	existing, err = read()
-	if err != nil {
-		return err
-	}
-	if len(existing) != len(rows) {
-		return errors.New("remote material receipt batch is incomplete")
-	}
-	return nil
 }
