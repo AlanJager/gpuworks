@@ -136,13 +136,17 @@ func TestUninstallProductDropInsOnRealSystemd(t *testing.T) {
 // keeps a failed run's.
 func realSystemdInstall(t *testing.T, opt Options) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/opt", "gpuworks-real-systemd-")
+	// A fresh parent under / rather than /opt: GitHub's runner image gives
+	// /opt a default ACL, every directory made in it inherits that, and
+	// install rightly refuses a tree with ACL grants it did not set.
+	parent, err := os.MkdirTemp("/", "gpuworks-real-systemd-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(dir); err != nil {
+	if err := os.Chmod(parent, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	dir := filepath.Join(parent, "gpuworks")
 	suffix := make([]byte, 3)
 	if _, err := rand.Read(suffix); err != nil {
 		t.Fatal(err)
@@ -150,7 +154,7 @@ func realSystemdInstall(t *testing.T, opt Options) string {
 	account := "gwtest" + hex.EncodeToString(suffix)
 	t.Cleanup(func() {
 		if t.Failed() && os.Getenv("GPUWORKS_KEEP_ON_FAILURE") == "1" {
-			t.Logf("kept %s, account %s and gpuworks.service for inspection", dir, account)
+			t.Logf("kept %s, account %s and gpuworks.service for inspection", parent, account)
 			return
 		}
 		_ = exec.Command("systemctl", "stop", selfinstall.ServiceName).Run()
@@ -158,7 +162,7 @@ func realSystemdInstall(t *testing.T, opt Options) string {
 		_ = os.Remove("/etc/systemd/system/gpuworks.service")
 		_ = os.RemoveAll("/etc/systemd/system/gpuworks.service.d")
 		_ = exec.Command("systemctl", "daemon-reload").Run()
-		_ = os.RemoveAll(dir)
+		_ = os.RemoveAll(parent)
 		_ = exec.Command("userdel", account).Run()
 	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
