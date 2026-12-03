@@ -144,8 +144,8 @@ func TestPriorityClassLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, ok := st.ResolveAPIKey(full)
-	if !ok || identity.Priority.ClassID != 0 || identity.Priority.Policy != priority.DefaultPolicy {
+	identity, resolveErr := st.ResolveAPIKey(full)
+	if resolveErr != nil || identity.Priority.ClassID != 0 || identity.Priority.Policy != priority.DefaultPolicy {
 		t.Fatalf("unbound identity = %+v", identity)
 	}
 	keys, _ := st.ListAPIKeys()

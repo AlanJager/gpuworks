@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/batch"
@@ -38,8 +39,14 @@ func priorityClassExists(st *store.Store) batch.PriorityClasses {
 // batchAuth names the caller of a batch or file request from its API key, as
 // the gateway does for a model request.
 func batchAuth(px *proxy.Proxy) batch.Authenticate {
-	return func(r *http.Request) (batch.Owner, bool) {
-		caller, ok := px.Identify(r)
-		return batch.Owner{UserID: caller.UserID, APIKeyID: caller.APIKeyID}, ok
+	return func(r *http.Request) (batch.Owner, error) {
+		caller, err := px.Identify(r)
+		if errors.Is(err, store.ErrInvalidAPIKey) {
+			return batch.Owner{}, batch.ErrInvalidAPIKey
+		}
+		if err != nil {
+			return batch.Owner{}, err
+		}
+		return batch.Owner{UserID: caller.UserID, APIKeyID: caller.APIKeyID}, nil
 	}
 }

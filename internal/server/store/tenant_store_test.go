@@ -208,7 +208,7 @@ func TestCredentialOwnersAreReadInTheDefaultTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := st.ResolveAPIKey(key); ok {
+	if _, resolveErr := st.ResolveAPIKey(key); !errors.Is(resolveErr, ErrInvalidAPIKey) {
 		t.Fatal("the gateway accepted the key of the second tenant's account")
 	}
 	if _, err := st.DisableUser(admin.ID); !errors.Is(err, ErrLastLocalAdmin) {

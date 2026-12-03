@@ -15,9 +15,17 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// Authenticate names the caller of a /v1 request from its API key; false
-// when the key is missing or invalid (the response has not been written).
-type Authenticate func(r *http.Request) (Owner, bool)
+// Authenticate names the caller of a /v1 request from its API key. The error
+// is ErrInvalidAPIKey when the key is missing or invalid, and any other error
+// when the key could not be checked; the response has not been written.
+type Authenticate func(r *http.Request) (Owner, error)
+
+// ErrInvalidAPIKey is Authenticate's answer for a missing or invalid key.
+var ErrInvalidAPIKey = errors.New("invalid or missing API key")
+
+// keyCheckRetryAfter is the Retry-After, in seconds, of a request whose key
+// could not be checked, as the gateway answers it.
+const keyCheckRetryAfter = "2"
 
 // V1Routes is the route inventory of the OpenAI-compatible handler, for the
 // test that pins it.
@@ -66,9 +74,16 @@ type ownerKey struct{}
 
 func (h *v1) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		owner, ok := h.auth(r)
-		if !ok {
+		owner, err := h.auth(r)
+		if errors.Is(err, ErrInvalidAPIKey) {
 			writeV1Error(w, &Error{Status: 401, Type: "invalid_request_error", Code: "invalid_api_key", Message: "invalid or missing API key"})
+			return
+		}
+		if err != nil {
+			// Not a refused key: the store could not check it (the gateway
+			// logs why). The request is safe to send again.
+			w.Header().Set("Retry-After", keyCheckRetryAfter)
+			writeV1Error(w, &Error{Status: 503, Type: "server_error", Code: "service_unavailable", Message: "the API key could not be checked right now; send the request again"})
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ownerKey{}, owner)))

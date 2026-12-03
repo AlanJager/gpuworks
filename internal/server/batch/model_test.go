@@ -267,7 +267,7 @@ func TestV1BatchModelExtension(t *testing.T) {
 	r := newRig(t, Config{Models: platformModels}, echo)
 	r.start()
 	v.rig = r
-	v.h = r.svc.V1Handler(func(*http.Request) (Owner, bool) { return testOwner, true })
+	v.h = r.svc.V1Handler(func(*http.Request) (Owner, error) { return testOwner, nil })
 	file := v.uploadBatchFile("k", inputLines(1))["id"].(string)
 	create := func(extra string) (int, map[string]any) {
 		body := fmt.Sprintf(`{"input_file_id":%q,"endpoint":"/v1/chat/completions","completion_window":"24h"%s}`, file, extra)

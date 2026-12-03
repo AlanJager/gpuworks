@@ -169,7 +169,7 @@ func TestLookupsOfMissingRowsAreNotFound(t *testing.T) {
 			t.Errorf("%s of a missing row: %v, want plane.ErrNotFound", name, err)
 		}
 	}
-	if _, ok := src.ResolveAPIKey("gw-no-such-key"); ok {
+	if _, resolveErr := src.ResolveAPIKey("gw-no-such-key"); resolveErr == nil {
 		t.Error("ResolveAPIKey resolved a key nobody issued")
 	}
 	if deps, err := src.DeploymentsByServedName("no-such-name"); err != nil || len(deps) != 0 {
