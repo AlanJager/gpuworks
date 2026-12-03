@@ -581,25 +581,20 @@ func (s *Store) RunningInstances() ([]Instance, error) {
 
 // UpdateInstanceStatus applies an agent status.instance report.
 func (s *Store) UpdateInstanceStatus(st proto.InstanceStatus) error {
-	inst, err := s.InstanceByUUID(st.UUID)
-	if err != nil {
-		return err
-	}
-	return s.updateInstanceStatus(inst, st)
+	return s.applyInstanceStatusRead(func() (*Instance, error) { return s.InstanceByUUID(st.UUID) }, st)
 }
 
 // UpdateInstanceStatusFromNode applies a report only when its authenticated
 // session node owns the instance. The hub separately keeps the current-session
 // check atomic with this call.
 func (s *Store) UpdateInstanceStatusFromNode(nodeID uint, st proto.InstanceStatus) error {
-	inst, err := s.InstanceByUUID(st.UUID)
-	if err != nil {
-		return err
-	}
-	if nodeID == 0 || inst.NodeID != nodeID {
-		return ErrNotFound
-	}
-	return s.updateInstanceStatus(inst, st)
+	return s.applyInstanceStatusRead(func() (*Instance, error) {
+		inst, err := s.InstanceByUUID(st.UUID)
+		if err == nil && (nodeID == 0 || inst.NodeID != nodeID) {
+			return nil, ErrNotFound
+		}
+		return inst, err
+	}, st)
 }
 
 func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) error {
@@ -706,6 +701,14 @@ func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) er
 		}
 		return nil
 	}
+	// A terminal report of a container the row no longer holds is written as
+	// its event only (ADR 0110 decision 9); one of the row's own container
+	// is written only while the row still holds it.
+	if terminalEndsAnotherAttempt(inst, st) {
+		s.recordEarlierAttemptTerminal(inst, st)
+		return nil
+	}
+	guarded := terminalAttemptGuarded(inst, st)
 	prev, prevPhase, prevSleep := inst.State, inst.Phase, inst.SleepLevel
 	sleepLevelReported := st.State == proto.InstRunning || st.Phase == proto.PhaseSleep
 	sleepLevelChanged := sleepLevelReported && st.State == proto.InstRunning && inst.SleepLevel != st.SleepLevel
@@ -741,6 +744,9 @@ func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) er
 				updateQuery = tx.Model(&Instance{}).Where("id = ? AND state IN ?", inst.ID, []string{inst.State, proto.InstRemoving})
 			}
 		}
+		if guarded {
+			updateQuery = updateQuery.Where("COALESCE(container_id, '') = ? AND COALESCE(runtime_observation, '') = ?", inst.ContainerID, inst.RuntimeObservation)
+		}
 		result := updateQuery.Updates(updates)
 		if result.Error != nil {
 			return result.Error
@@ -762,6 +768,9 @@ func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) er
 		return err
 	}
 	if rowsAffected == 0 {
+		if guarded {
+			return errInstanceAttemptMoved
+		}
 		return nil
 	}
 	// The change is announced below, after more writes; a reader that trusts

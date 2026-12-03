@@ -50,11 +50,32 @@ func (e *Engine) collectAndPublishRuntimeObservation(ctx context.Context, spec p
 	// above; the observation-specific NodeRuntime path sends once on the current
 	// connection and never retains it for a later session.
 	status := proto.InstanceStatus{UUID: spec.UUID, RuntimeObservation: &observation}
+	sent := true
 	if e.reportRuntimeObservation != nil {
-		return e.reportRuntimeObservation(connectionEpoch, status)
+		sent = e.reportRuntimeObservation(connectionEpoch, status)
+	} else {
+		e.report(status)
 	}
-	e.report(status)
-	return true
+	if sent {
+		e.rememberReportedContainer(spec.UUID, epoch, observation.Container)
+	}
+	return sent
+}
+
+// rememberReportedContainer records the container an observation the server
+// was sent identified, for the terminal report of its process. Only a sent
+// one: the server compares a terminal report with the container it has on
+// record, and one it was never told of would make the process's own end look
+// like another attempt's. A later epoch has replaced the process meanwhile.
+func (e *Engine) rememberReportedContainer(uuid string, epoch uint64, container proto.RuntimeContainerObservation) {
+	if container.Status != proto.ObservationObserved || container.ContainerID == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.runtimeEpoch[uuid] == epoch {
+		e.processLocked(uuid).containerID = container.ContainerID
+	}
 }
 
 func (e *Engine) collectRuntimeObservation(ctx context.Context, driver runtime.Driver, lookupID, expectedID string) proto.InstanceRuntimeObservation {
