@@ -3,7 +3,8 @@ package auth
 // The action vocabulary (ADR 0101 decision 1). A new action is appended to both
 // lists; an action is never removed or renamed.
 const (
-	_ Action = iota
+	// NoAction is the zero Action: no action at all.
+	NoAction Action = iota
 	ActionDeploymentsRead
 	ActionDeploymentsCreate
 	ActionDeploymentsUpdate
