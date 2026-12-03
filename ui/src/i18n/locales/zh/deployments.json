@@ -311,6 +311,7 @@
         "decode": "Decode",
         "prefill": "Prefill"
       },
+      "placementWait": "{{role}} 副本 {{index}} 正在等待放置",
       "roleLabel": {
         "decode": "Decode（生成）",
         "prefill": "Prefill（预填充）"

@@ -1,12 +1,14 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -27,6 +29,7 @@ func deploymentPDDTO(rows deployment.Rows, d *store.Deployment, insts []store.In
 	for _, slot := range match.Slots {
 		slots[fmt.Sprintf("%s/%d", slot.Unit.Role, slot.Unit.Index)] = slot
 	}
+	wait := pdPinnedWait(rows, d, match)
 	out := &dto.DeploymentPD{Mode: pd.Mode, Fallback: pd.EffectiveFallback(), KVLoadFailure: pd.EffectiveKVLoadFailure(),
 		State: pdStateOf(view, facts), Roles: []dto.DeploymentPDRole{}}
 	for _, role := range view.Roles() {
@@ -42,6 +45,9 @@ func deploymentPDDTO(rows deployment.Rows, d *store.Deployment, insts []store.In
 			if slot, ok := slots[fmt.Sprintf("%s/%d", role, index)]; ok {
 				unitAttempts(rows, &item, slot, match.Failed[slot.Key])
 			}
+			if wait.Role == role && wait.Unit == index {
+				item.PlacementWait = wait.Reason
+			}
 			for _, rank := range unit.Followers {
 				item.Followers = append(item.Followers, dto.DeploymentPDRank{NodeUUID: rank.NodeUUID, NodeName: names[rank.NodeUUID], GPUs: rank.GPUIndexes})
 			}
@@ -50,6 +56,40 @@ func deploymentPDDTO(rows deployment.Rows, d *store.Deployment, insts []store.In
 		out.Roles = append(out.Roles, row)
 	}
 	return out
+}
+
+type pdPlacementWait struct {
+	Role    string              `json:"role"`
+	Unit    int                 `json:"unit"`
+	UnitKey string              `json:"unit_key"`
+	Reason  *dto.ScheduleReason `json:"scheduler"`
+}
+
+// pdPinnedWait reports a refusal for a unit still waiting for its pinned
+// cards. A later launch failure or a placement edit supersedes the refusal.
+func pdPinnedWait(rows deployment.Rows, d *store.Deployment, match planning.UnitMatch) pdPlacementWait {
+	if d.State != store.DeployActive || !match.Unfilled() {
+		return pdPlacementWait{}
+	}
+	ev, ok := rows.LatestScheduleEvent(d.ID)
+	if !ok || ev.Code != store.EventDeploymentUnschedulable {
+		return pdPlacementWait{}
+	}
+	var wait pdPlacementWait
+	if json.Unmarshal([]byte(ev.Data), &wait) != nil || wait.Reason == nil || wait.Reason.Code != scheduler.ReasonPinnedGPUsUnavailable {
+		return pdPlacementWait{}
+	}
+	for _, slot := range match.Slots {
+		if slot.Inst != nil || slot.Unit.Role != wait.Role || slot.Unit.Index != wait.Unit || slot.Key != wait.UnitKey {
+			continue
+		}
+		attempts := match.Failed[slot.Key]
+		if len(attempts) == 0 || planning.NewestAttempt(attempts).CreatedAt.Before(ev.CreatedAt) {
+			return wait
+		}
+		break
+	}
+	return pdPlacementWait{}
 }
 
 // pdStateOf is a PD deployment's state from the gateway's own reading of its

@@ -6,10 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -228,6 +231,101 @@ func TestDeploymentPDRequiredPrefillAsleepRefuses(t *testing.T) {
 	if got.PD == nil || got.PD.State != "partial" {
 		t.Fatalf("pd = %+v, want partial", got.PD)
 	}
+}
+
+func TestDeploymentPDStateWithMissingRole(t *testing.T) {
+	for _, tt := range []struct {
+		name, fallback string
+		missing        []string
+		want           string
+	}{
+		{"strict mode without prefill", "fail", []string{"prefill-0", "prefill-1"}, "partial"},
+		{"decode fallback without prefill", "decode", []string{"prefill-0", "prefill-1"}, "running"},
+		{"decode fallback without decode", "decode", []string{"decode-0"}, "partial"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newPDStateFixture(t)
+			dep := mustDeployment(t, f.store, f.id)
+			var placement struct {
+				PD map[string]json.RawMessage `json:"pd"`
+			}
+			if err := json.Unmarshal([]byte(dep.Placement), &placement); err != nil {
+				t.Fatal(err)
+			}
+			placement.PD["fallback"], _ = json.Marshal(tt.fallback)
+			raw, err := json.Marshal(placement)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.store.DB().Model(dep).Update("placement", string(raw)).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, uuid := range tt.missing {
+				if err := f.store.UpdateInstanceStatus(proto.InstanceStatus{UUID: uuid, State: proto.InstStopped}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := f.dto(t); got.State != tt.want || got.RuntimeState != "running" || got.PDState != "partial" {
+				t.Errorf("detail = %v, want state=%s runtime=running pd_state=partial", got, tt.want)
+			}
+			if got := f.listRow(t); got.State != tt.want {
+				t.Errorf("list state = %q, want %q", got.State, tt.want)
+			}
+			if err := f.store.DB().Model(&store.Instance{}).Where("uuid IN ?", tt.missing).Update("state", proto.InstRunning).Error; err != nil {
+				t.Fatal(err)
+			}
+			if got := f.dto(t); got.State != "running" || got.PDState != "running" {
+				t.Errorf("detail after recovery = %v, want state=running pd_state=running", got)
+			}
+		})
+	}
+}
+
+func TestDeploymentPDPinnedWaitOnlyNamesTheUnscheduledUnit(t *testing.T) {
+	f := newPDStateFixture(t)
+	dep := mustDeployment(t, f.store, f.id)
+	pd, err := planning.PDOf(dep.Placement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prefillKey string
+	mode, _ := pdmode.Lookup(pd.Mode)
+	for _, unit := range pd.UnitsOf(mode) {
+		if unit.Role == pdmode.RolePrefill && unit.Index == 0 {
+			prefillKey = unit.Key()
+		}
+	}
+	if prefillKey == "" {
+		t.Fatal("fixture has no first prefill unit")
+	}
+	if err := f.store.UpdateInstanceStatus(proto.InstanceStatus{UUID: "prefill-0", State: proto.InstStopped}); err != nil {
+		t.Fatal(err)
+	}
+	f.store.AddDeploymentEventCode(f.id, store.EventKindSchedule, store.EventDeploymentUnschedulable, map[string]any{
+		"role": "prefill", "unit": 0, "unit_key": prefillKey,
+		"scheduler": map[string]any{"code": "pinned_gpus_unavailable"},
+	})
+	checkWait := func(want bool) {
+		t.Helper()
+		got := f.handlers.deploymentDTO(mustDeployment(t, f.store, f.id), true)
+		for _, role := range got.PD.Roles {
+			for index, unit := range role.Units {
+				if (unit.PlacementWait != nil) != (want && role.Role == "prefill" && index == 0) {
+					t.Errorf("%s unit %d: placement wait = %+v, want wait on the first prefill unit: %t", role.Role, index, unit.PlacementWait, want)
+				}
+			}
+		}
+	}
+	checkWait(true)
+	node, err := f.store.NodeByUUID("pd-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.CreateInstance(&store.Instance{UUID: "prefill-start-failed", DeploymentID: f.id, NodeID: node.ID,
+		State: proto.InstFailed, Role: "prefill", GPUIndexes: "[0]", CreatedAt: time.Now().Add(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	checkWait(false)
 }
 
 // A scale-down leaves the newer replica awake and the placement no longer
