@@ -3,26 +3,28 @@ package api
 import (
 	"compress/gzip"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sync"
 
 	benchmeta "gpuworks.ai/gpuworks/pkg/bench"
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
+// benchmarkDetail writes a server-origin point's detail to its staging file
+// and publishes it on Close (ADR 0118 decision 4).
 type benchmarkDetail struct {
-	mu     sync.Mutex
-	file   *os.File
-	gz     *gzip.Writer
-	cw     *limitedWriter
-	path   string
-	closed bool
-	sealed bool
-	runID  uint
-	seq    int
+	mu        sync.Mutex
+	file      *os.File
+	gz        *gzip.Writer
+	cw        *limitedWriter
+	root      string
+	staged    string
+	published string
+	closed    bool
+	sealed    bool
+	runID     uint
+	seq       int
 }
 
 type limitedWriter struct {
@@ -60,14 +62,14 @@ func newBenchmarkDetail(root string, runID uint, seq int, keep bool, capMB int) 
 	if err := os.MkdirAll(root, 0755); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(root, fmt.Sprintf("run-%d-point-%d.jsonl.gz", runID, seq))
-	f, err := os.Create(path)
+	staged := BenchmarkDetailStagingPath(root, runID, seq)
+	f, err := os.Create(staged)
 	if err != nil {
 		return nil, err
 	}
 	gz := gzip.NewWriter(f)
 	cw := &limitedWriter{w: gz, max: int64(capMB)*1024*1024 - 4096}
-	return &benchmarkDetail{file: f, cw: cw, gz: gz, path: path, runID: runID, seq: seq}, nil
+	return &benchmarkDetail{file: f, cw: cw, gz: gz, root: root, staged: staged, runID: runID, seq: seq}, nil
 }
 
 func (d *benchmarkDetail) Add(r loadgen.Result) {
@@ -88,7 +90,7 @@ func (d *benchmarkDetail) Add(r loadgen.Result) {
 		return
 	}
 	if d.cw.truncated {
-		_, _ = d.gz.Write([]byte("{\"truncated\":true}\n"))
+		_, _ = d.gz.Write([]byte(benchmarkDetailTruncatedMarker))
 		d.sealed = true
 	}
 }
@@ -100,7 +102,7 @@ func (d *benchmarkDetail) Close() (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
-		return d.path, nil
+		return d.published, nil
 	}
 	d.closed = true
 	err := d.gz.Close()
@@ -108,8 +110,10 @@ func (d *benchmarkDetail) Close() (string, error) {
 		err = e
 	}
 	if err != nil {
-		_ = os.Remove(d.path)
+		_ = os.Remove(d.staged)
 		return "", err
 	}
-	return d.path, err
+	d.published, err = PublishBenchmarkDetail(d.root, d.runID, d.seq, d.staged)
+	_ = os.Remove(d.staged)
+	return d.published, err
 }

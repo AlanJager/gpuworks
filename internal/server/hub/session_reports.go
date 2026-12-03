@@ -179,7 +179,7 @@ func (s *Session) handleBenchmarkStatus(raw json.RawMessage) {
 // and metrics sinks and retires a finished run from the agent's desired state.
 func (s *Session) benchmarkStatusApplied(st proto.BenchmarkStatus) {
 	if (len(st.DetailChunk) > 0 || st.DetailFinal) && s.hub.onBenchmarkDetail != nil {
-		s.hub.onBenchmarkDetail(s.NodeUUID, st)
+		s.hub.onBenchmarkDetail.Handle(s.NodeUUID, st)
 	}
 	if len(st.Sample) > 0 && s.hub.onMetrics != nil {
 		var sample metrics.ProcessSample
@@ -190,6 +190,9 @@ func (s *Session) benchmarkStatusApplied(st proto.BenchmarkStatus) {
 		}
 	}
 	if st.State == "done" || st.State == "failed" || st.State == "canceled" {
+		if s.hub.onBenchmarkDetail != nil {
+			s.hub.onBenchmarkDetail.RunEnded(s.NodeUUID, st.ID)
+		}
 		_ = s.PushUpdate(proto.StateUpdate{RemovedBenchmarks: []uint{st.ID}})
 	}
 }

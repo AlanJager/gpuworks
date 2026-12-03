@@ -37,6 +37,7 @@ func (a *apiHandlers) deleteBenchmark(w http.ResponseWriter, r *http.Request) {
 	}
 	root := filepath.Clean(a.d.BenchmarkArtifactDir)
 	if root != "." {
+		RemoveBenchmarkRunDetailStaging(root, id)
 		for _, point := range points {
 			clean := filepath.Clean(point.DetailPath)
 			if clean != "." && strings.HasPrefix(clean, root+string(os.PathSeparator)) {

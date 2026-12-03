@@ -53,7 +53,7 @@ type Hub struct {
 	onMetrics         func(nodeUUID string, samples []proto.MetricSample)
 	onLogs            func(nodeUUID string, lines []proto.LogLine)
 	onLogsWait        func(ctx context.Context, nodeUUID string, lines []proto.LogLine) error // telemetry.go
-	onBenchmarkDetail func(nodeUUID string, status proto.BenchmarkStatus)
+	onBenchmarkDetail BenchmarkDetailSink
 	// onCardChecks and onNodeGone: card_checks.go.
 	onCardChecks func(nodeUUID string, nodeID uint, at time.Time, gpus []proto.GPUInfo)
 	onNodeGone   func(nodeUUID string)
@@ -138,13 +138,6 @@ func (h *Hub) SetUsageCounters(c *usagereport.Counters) { h.usage = c }
 func (h *Hub) SetSinks(onMetrics func(string, []proto.MetricSample), onLogs func(string, []proto.LogLine)) {
 	h.onMetrics = onMetrics
 	h.onLogs = onLogs
-}
-
-// SetBenchmarkDetailSink wires bounded gzip JSONL chunks from agent-origin
-// benchmark runs into the server artifact store. The callback runs on the
-// session reader goroutine and must do only bounded I/O.
-func (h *Hub) SetBenchmarkDetailSink(fn func(string, proto.BenchmarkStatus)) {
-	h.onBenchmarkDetail = fn
 }
 
 // New builds a Hub.
@@ -553,8 +546,12 @@ func (h *Hub) deregister(s *Session) {
 		s.fenceReports()
 		h.copies.ForgetNode(s.nodeID)
 		h.retries.ForgetNode(s.nodeID)
-		if !endPolicies[s.endedFor()].keepNode {
+		reason := s.endedFor()
+		if !endPolicies[reason].keepNode {
 			_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOffline)
+		}
+		if reason == retireLeaderChanged && h.onBenchmarkDetail != nil {
+			h.onBenchmarkDetail.NodeLeft(s.NodeUUID)
 		}
 		if h.onNodeGone != nil {
 			h.onNodeGone(s.NodeUUID)

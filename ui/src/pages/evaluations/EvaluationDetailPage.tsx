@@ -158,7 +158,7 @@ function EvaluationDetail({ id }: { id: number }) {
 			</Row>
 			<div data-report-points><PointResultsTable run={run} selectedSeq={selected?.seq} onSelect={(point) => setSelectedSeq(point.seq)} /></div>
 			<BenchmarkEvidencePanel run={run} point={selected} expanded={capturing} />
-			{selected && (selected.state === "running" ? <Card title={t("timeline.title")}><Alert type="info" showIcon message={t("timeline.running")} /></Card> : <BenchmarkRequestTimeline key={`${id}:${selected.seq}`} data={timeline.data} loading={timeline.loading} error={timeline.error} onRetry={timeline.refetch} />)}
+			{selected && (selected.state === "running" ? <Card title={t("timeline.title")}><Alert type="info" showIcon message={t("timeline.running")} /></Card> : <BenchmarkRequestTimeline key={`${id}:${selected.seq}`} data={timeline.data} loading={timeline.loading} error={timeline.error} onRetry={timeline.refetch} attempted={selected.long_tail?.evidence?.version === 1 ? selected.long_tail.evidence.all.attempted : undefined} partsMissing={run.warnings?.includes("BENCHMARK_DETAIL_PARTS_MISSING")} />)}
 			<AdvancedResult run={run} point={selected} expanded={capturing} />
 				<BenchmarkSnapshotPanel run={run} expanded={capturing} />
 		</Space>

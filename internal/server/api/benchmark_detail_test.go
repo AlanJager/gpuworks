@@ -33,8 +33,13 @@ func TestBenchmarkDetailConcurrentAddsProduceValidJSONL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path != filepath.Join(root, "run-7-point-1.jsonl.gz") {
-		t.Fatalf("path=%q", path)
+	// Published under its content digest, after the staging file (ADR 0118).
+	digest, err := fileSHA256(path)
+	if err != nil || path != filepath.Join(root, "run-7-point-1-"+digest+".jsonl.gz") {
+		t.Fatalf("path=%q digest=%q err=%v", path, digest, err)
+	}
+	if _, err := os.Stat(BenchmarkDetailStagingPath(root, 7, 1)); !os.IsNotExist(err) {
+		t.Fatalf("staging left after publishing: %v", err)
 	}
 	f, err := os.Open(path)
 	if err != nil {

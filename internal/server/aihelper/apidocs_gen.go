@@ -65,9 +65,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/benchmarks/{}/curve": "评测负载曲线数据",
 
-	"/api/v1/benchmarks/{}/points/{}/detail": "下载某负载点的明细数据",
+	"/api/v1/benchmarks/{}/points/{}/detail": "下载某负载点的明细数据（完整的 gzip JSONL）；没有明细或明细不是完整的 gzip 流时 404",
 
-	"/api/v1/benchmarks/{}/points/{}/timeline": "读取点位请求时间线（有界、脱敏的计时与请求身份）",
+	"/api/v1/benchmarks/{}/points/{}/timeline": "读取点位请求时间线（有界、脱敏的计时与请求身份）；`status` 为 `complete`、`disabled`、`unavailable`、`truncated` 或 `incomplete`（评测已结束而没有完整明细）",
 
 	"/api/v1/benchmarks/{}/report": "下载评测报告",
 
