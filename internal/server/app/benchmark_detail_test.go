@@ -300,7 +300,7 @@ func TestDetailSinkContinuesAcrossANewSink(t *testing.T) {
 	}
 }
 
-// A new sink settles staging it can no longer receive (ADR 0117 decision 6)
+// A new sink settles staging it can no longer receive (ADR 0118 decision 6)
 // and leaves the rest.
 func TestDetailSinkSettlesStagingWhenItIsAssembled(t *testing.T) {
 	f := newDetailFixture(t, 20)

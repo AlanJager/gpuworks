@@ -1,4 +1,4 @@
-# ADR 0117: Benchmark Detail Is Staged First and Published Only as a Whole Stream; Missing Chunks Are Reported as Incomplete
+# ADR 0118: Benchmark Detail Is Staged First and Published Only as a Whole Stream; Missing Chunks Are Reported as Incomplete
 
 Date: 2026-12-03 · Status: Accepted, implemented (GWKS-691). The product owner decided on 2026-12-03: the enterprise edition has not been formally released, so fix it to the correct behaviour directly; "mark incomplete and suggest a re-run" is the final behaviour for now, and recovery (splicing across members, the agent keeping and resending) is not done; the re-run hint becomes a button only if the benchmark API can already re-run a single point, otherwise it is text, and no API is added for it. This ADR applies [ADR 0095](0095-material-references-bind-through-publication.md) decision 4 to the benchmark detail writer, and supersedes the "benchmark detail block" row and the handling of gaps G3 and G8 in the table of [ADR 0110](0110-session-migration.md) decision 9 (2026-12-03 amendment, proposed in PR #407, not merged).
 
@@ -89,7 +89,7 @@ Point aggregates, count accounting and long-tail evidence are in the point row, 
 - A session withdrawn because the business closed (not a leader change), and a member that restarts after a crash, do not trigger decision 5; their staging is settled by the next assembly after the run ends, occupying at most one point's capacity.
 - `docs/how-to/benchmark.md` describes `incomplete` and the warning code; the download row of `docs/reference/api.md` states the 404.
 
-<!-- translation-source-sha256: 8a8a1c53be100cd816f698e35586721ce585d7b504da17d37ae69d80f2d0b1c6 # ADR 0117: Benchmark Detail Is Staged First and Published Only as a Whole Stream; Missing Chunks Are Reported as Incomplete -->
+<!-- translation-source-sha256: c04bef354f0677d2ef0a01736519bfeec1cf37008cac0ff9cc5a7de40914d261 # ADR 0118: Benchmark Detail Is Staged First and Published Only as a Whole Stream; Missing Chunks Are Reported as Incomplete -->
 <!-- translation-source-sha256: 44c971a6305fcf0d56796a5e30862fad6a68795467d219da376f05313e1cbbe7 ## Background -->
 <!-- translation-source-sha256: 3d0546b3cc08e881621113236ae459cb919d1fa7fcd41c3e65465745635b42ab ## Decision -->
 <!-- translation-source-sha256: 48ad8448d8e218d62169e40f204f7be062d05a7c63afe155fcb17219b55a4579 ## What This ADR Does Not Do -->

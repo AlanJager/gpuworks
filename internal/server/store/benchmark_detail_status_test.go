@@ -11,7 +11,7 @@ import (
 // A detail chunk is validated like any benchmark status but writes nothing:
 // the progress document, the error and updated_at of the run stay as the
 // last real status left them, so the chunk's bytes are not replicated and
-// the console's progress does not flicker (ADR 0117 decision 10).
+// the console's progress does not flicker (ADR 0118 decision 10).
 func TestBenchmarkDetailChunkDoesNotReplaceProgress(t *testing.T) {
 	st := newTestStore(t)
 	node, _, err := st.CreateNodePending("load-node", "agent_dial")

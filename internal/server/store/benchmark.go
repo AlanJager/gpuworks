@@ -216,7 +216,7 @@ func (s *Store) ApplyBenchmarkStatus(nodeID uint, st proto.BenchmarkStatus) erro
 	if len(st.DetailChunk) > 0 || st.DetailFinal {
 		// A detail chunk is validated like every status and then left to the
 		// detail sink: it is not progress, so it neither replaces the progress
-		// document nor replicates its bytes through the database (ADR 0117).
+		// document nor replicates its bytes through the database (ADR 0118).
 		return nil
 	}
 	if run.Progress != "" {

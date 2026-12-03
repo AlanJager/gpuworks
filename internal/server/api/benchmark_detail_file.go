@@ -17,7 +17,7 @@ import (
 
 // A point's per-request detail is written to a staging file first and is
 // published, under a name carrying its content digest, only as a whole and
-// valid gzip stream (ADR 0117, applying ADR 0095 decision 4). A published name
+// valid gzip stream (ADR 0118, applying ADR 0095 decision 4). A published name
 // therefore never gets other bytes: no two control-plane members hold
 // different bytes under one material name.
 

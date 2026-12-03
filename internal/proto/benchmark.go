@@ -60,7 +60,7 @@ type BenchmarkStatus struct {
 
 // BenchmarkDetailChunkSize is the size of every per-request detail chunk but
 // the final one. Agents have always sent this size; the server relies on it to
-// tell a contiguous stream from one with a gap (ADR 0117).
+// tell a contiguous stream from one with a gap (ADR 0118).
 const BenchmarkDetailChunkSize = 64 * 1024
 
 // BenchmarkCurrentPoint identifies the in-progress load point. It is carried

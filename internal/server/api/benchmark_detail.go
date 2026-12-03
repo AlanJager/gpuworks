@@ -12,7 +12,7 @@ import (
 )
 
 // benchmarkDetail writes a server-origin point's detail to its staging file
-// and publishes it on Close (ADR 0117 decision 4).
+// and publishes it on Close (ADR 0118 decision 4).
 type benchmarkDetail struct {
 	mu        sync.Mutex
 	file      *os.File

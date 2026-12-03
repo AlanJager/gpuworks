@@ -44,7 +44,7 @@ func assertTimelineWire(t *testing.T, f timelineHTTPFixture, want string) {
 
 // A settled point without whole detail reads as incomplete, on the exact
 // wire the console reads; detail that may still arrive or replicate keeps
-// unavailable (ADR 0117 decision 7).
+// unavailable (ADR 0118 decision 7).
 func TestBenchmarkRequestTimelineIncompleteWire(t *testing.T) {
 	f := newTimelineHTTPFixture(t, true, timelineWireRecord+"\n")
 	root := f.artifactRoot(t)
@@ -113,7 +113,7 @@ func TestBenchmarkDetailPartsMissingWarningWireAndReport(t *testing.T) {
 }
 
 // The download serves only a whole gzip stream; a fragment, a missing file
-// and no detail at all are 404 (ADR 0117 decision 9).
+// and no detail at all are 404 (ADR 0118 decision 9).
 func TestBenchmarkDetailDownloadServesOnlyWholeStreams(t *testing.T) {
 	f := newTimelineHTTPFixture(t, true, timelineWireRecord+"\n")
 	path := fmt.Sprintf("/api/v1/benchmarks/%d/points/1/detail", f.run.ID)

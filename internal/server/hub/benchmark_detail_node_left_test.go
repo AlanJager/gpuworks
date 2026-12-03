@@ -31,7 +31,7 @@ func (r *recordingDetailSink) departures() []string {
 
 // The detail sink is told a node left only when its session ended because
 // this member stopped leading, and only after the session left the table:
-// then none of the node's detail chunks reach this member any more (ADR 0117
+// then none of the node's detail chunks reach this member any more (ADR 0118
 // decision 5). A closed connection or a replacement keeps the staging, since
 // the agent may resume on this member.
 func TestBenchmarkDetailSinkLearnsOnlyOfLeadershipEnds(t *testing.T) {

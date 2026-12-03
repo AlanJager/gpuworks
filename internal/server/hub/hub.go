@@ -141,7 +141,7 @@ func (h *Hub) SetSinks(onMetrics func(string, []proto.MetricSample), onLogs func
 }
 
 // BenchmarkDetailSink stores the per-request detail chunks of agent-origin
-// benchmark runs (ADR 0117).
+// benchmark runs (ADR 0118).
 type BenchmarkDetailSink interface {
 	// Handle receives a detail chunk once its status applied. It runs on the
 	// session's report worker and must do only bounded I/O.

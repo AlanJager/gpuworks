@@ -15,7 +15,7 @@ import (
 
 // agentBenchmarkDetailSink stages the per-request detail chunks of
 // agent-origin runs and publishes a point's detail only as a whole stream, or
-// as the usable prefix of one with a gap, marked truncated (ADR 0117).
+// as the usable prefix of one with a gap, marked truncated (ADR 0118).
 //
 // Every chunk but the final one is proto.BenchmarkDetailChunkSize bytes, so a
 // staging file of length s × chunk size holds exactly chunks 0..s-1. Chunk s
@@ -106,7 +106,7 @@ func appendChunk(path string, chunk []byte) error {
 }
 
 // NodeLeft settles the node's staged points once its session ended because
-// this member stopped leading (ADR 0117 decision 5): their remaining chunks
+// this member stopped leading (ADR 0118 decision 5): their remaining chunks
 // go to another member.
 func (d *agentBenchmarkDetailSink) NodeLeft(nodeUUID string) {
 	if d != nil && nodeUUID != "" {
@@ -117,7 +117,7 @@ func (d *agentBenchmarkDetailSink) NodeLeft(nodeUUID string) {
 // settleStaged walks the staging files. With node set it settles that node's
 // points; otherwise it removes what no longer belongs to a point and settles
 // finished agent-origin runs, leaving the staging of runs still in progress
-// (ADR 0117 decision 6). sweep also removes crashed writers' temporaries.
+// (ADR 0118 decision 6). sweep also removes crashed writers' temporaries.
 func (d *agentBenchmarkDetailSink) settleStaged(node string, sweep bool) {
 	entries, err := os.ReadDir(d.root)
 	if err != nil {

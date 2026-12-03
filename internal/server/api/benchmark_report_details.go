@@ -122,7 +122,7 @@ func (a *apiHandlers) readBenchmarkReportDetailsWithin(ctx context.Context, run 
 // benchmarkDetailSettled reports a point whose detail can no longer arrive:
 // its run and the point itself have ended. Detail of a run still in progress
 // may be on its way, and a missing file may still be replicated, so neither
-// is called incomplete (ADR 0117 decision 7).
+// is called incomplete (ADR 0118 decision 7).
 func benchmarkDetailSettled(run *store.BenchmarkRun, point store.BenchmarkPoint) bool {
 	ended := run.State == "done" || run.State == "failed" || run.State == "canceled"
 	return ended && point.State != "running"
