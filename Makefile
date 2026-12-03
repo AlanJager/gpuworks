@@ -569,7 +569,8 @@ githooks:
 
 .PHONY: check-doc-links
 ## check-doc-links: verify relative Markdown links (and #anchors) in docs/, README*.md,
-## CONTEXT.md and CLAUDE.md, and reject [[wiki]] references under docs/.
+## CONTEXT.md and CLAUDE.md, check that every table row has its header's cell count,
+## and reject [[wiki]] references under docs/.
 check-doc-links:
 	CGO_ENABLED=0 $(GO) run ./scripts/doclinks
 

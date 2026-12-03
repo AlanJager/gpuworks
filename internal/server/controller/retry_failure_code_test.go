@@ -14,7 +14,7 @@ import (
 // language (ADR 0067); the English reason stays the fallback.
 func TestRebuildAndGiveUpCarryTheAttemptsCodedFailure(t *testing.T) {
 	f := newPDFixture(t, "retry_failure_code", twoPrefillOneDecode)
-	f.ctrl.SetRetryPolicy(0, 2)
+	f.ctrl.Retries().Set(0, 2)
 	exit := 1
 	failure := proto.RuntimeFailure{
 		Code: proto.ErrorContainerExited, Phase: proto.PhaseHealthCheck, ExitCode: &exit,
@@ -47,7 +47,7 @@ func TestRebuildAndGiveUpCarryTheAttemptsCodedFailure(t *testing.T) {
 // entries with the English reason only: nothing is invented.
 func TestGiveUpOfAnUncodedAttemptCarriesNoFailure(t *testing.T) {
 	f := newPDFixture(t, "retry_failure_uncoded", twoPrefillOneDecode)
-	f.ctrl.SetRetryPolicy(0, 1)
+	f.ctrl.Retries().Set(0, 1)
 	decode := decodeOf(f.reconcile(t))
 	if err := f.st.DB().Model(&store.Instance{}).Where("uuid = ?", decode.UUID).Updates(map[string]any{"state": proto.InstFailed, "message": "engine exited"}).Error; err != nil {
 		t.Fatal(err)

@@ -58,6 +58,7 @@ CI 引用的两个多进程用例有 Make target；其余直接用 `go test` 跑
 | `go test`（见测试注释） | `TestFleet1000NodesRedeployChurn` | 大规模节点接入 + 反复部署时控制面的写入压力（单进程） |
 | `make test-fleet-perf-processes` | `TestFleet1000NodesRedeployChurnAcrossProcesses` | 同一负载，但 server 是独立进程、fleet 是另一个进程 |
 | `go test`（见测试注释） | `TestFleetLogCenterScale` | 日志中心在 fleet 负载下的读目标（单进程） |
+| `go test`（见测试注释） | `internal/server/store` 的 `TestDeleteModelsAtTheLimitHoldsTheWriterBriefly` | 200 条模型的批量删除在并发心跳下：每一轮事务占用写连接的时间（BEGIN 到 COMMIT）不超过批量操作规约的 100 ms，心跳耗时不超过 100 ms 加上无批量时的心跳耗时；数据库写入磁盘 |
 | `make test-fleet-log-scale-processes` | `TestFleetLogCenterScaleAcrossProcesses` | 同一日志中心负载，server 与 fleet 分进程 |
 | `make test-fleet-gateway-load-processes` | `TestFleetGatewayLoadAcrossProcesses` | `/v1` 数据面：server 进程 + 多卡 fleet（流式 fake 引擎）+ 流式客户端群，报告 req/s、TTFT/E2E、server 核数与内存、每请求 server CPU、副本分布；make 目标默认 1000 路客户端跑 30 s，`GPUWORKS_GATEWAY_*` 调形态，基线见 `artifacts/archive/2026-09-24-gateway-load-acceptance/gateway-load-gpu2-2026-09-24/` |
 

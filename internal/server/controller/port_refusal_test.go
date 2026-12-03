@@ -47,7 +47,7 @@ func newRefusalFixture(t *testing.T, name string, backoff time.Duration, maxAtte
 	}
 	hub := &distributedTestHub{online: map[string]bool{node.UUID: true}, updates: map[string][]proto.StateUpdate{}}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(backoff, maxAttempts)
+	c.Retries().Set(backoff, maxAttempts)
 	f := &refusalFixture{st: st, ctrl: c, hub: hub, dep: dep, node: node}
 	f.reconcile(t)
 	return f

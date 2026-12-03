@@ -70,7 +70,11 @@ type Controller struct {
 	// while the server itself was down is unknown, and its agent has not had
 	// the chance to reconnect yet.
 	watchingSince time.Time
-	maxAttempts   int
+	// maxAttempts is a unit's retry budget (planning.UnitAttempts unless
+	// Retries().Set set another). The count of the fleet's recoverable
+	// instances reads it from another goroutine (Retries().MaxAttempts), so
+	// it is atomic.
+	maxAttempts atomic.Int64
 	// enginePorts is the host-port range engine instances are allocated
 	// from. The hub reads it through EnginePorts to tell agents which
 	// listeners to report, so it is atomic.
@@ -151,10 +155,10 @@ func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
 	c := &Controller{
 		store: st, networks: network.New(st, network.StoreCatalog{Store: st}), hub: hub, log: log, q: newWorkq(300 * time.Millisecond), cacheQ: newWorkq(300 * time.Millisecond),
 		retryBackoff: 15 * time.Second, offlineGrace: 2 * time.Minute,
-		maxAttempts: 3,
-		now:         time.Now, observation: newObservationRefresh(), evictions: prepobs.NewPhases[store.FileRef](),
+		now: time.Now, observation: newObservationRefresh(), evictions: prepobs.NewPhases[store.FileRef](),
 		waits: placewait.New(), imageRefsNotify: make(chan struct{}, 1), orders: &lifecycle.Orders{},
 	}
+	c.maxAttempts.Store(planning.UnitAttempts)
 	c.SetEnginePorts(defaultEnginePorts.Start, defaultEnginePorts.End)
 	return c
 }
@@ -163,13 +167,6 @@ func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
 // its replica starts read. The app hands the same Orders to the API and the
 // automation, so every order and hint goes through one.
 func (c *Controller) Orders() *lifecycle.Orders { return c.orders }
-
-// SetRetryPolicy overrides the failed-instance retry backoff and attempt cap
-// (used by tests to exercise the bound quickly).
-func (c *Controller) SetRetryPolicy(backoff time.Duration, maxAttempts int) {
-	c.retryBackoff = backoff
-	c.maxAttempts = maxAttempts
-}
 
 // SetOfflineGrace overrides how long a distributed rank may remain
 // disconnected before its whole collective is reset. It is primarily used by

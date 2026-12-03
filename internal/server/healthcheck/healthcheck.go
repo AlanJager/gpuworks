@@ -2,7 +2,9 @@
 // minute, each deployment that has it turned on gets one minimal request
 // through the gateway (a chat message "1" with max_tokens 1, an embedding of
 // "1", or a one-question decision about "1"), and the reply's time and
-// outcome say whether the service answers.
+// outcome say whether the service answers. A deployment whose check found no
+// replica ready is checked again as soon as one is (Checker.Recover), so a
+// replica coming back does not wait out the minute.
 // It only reports: nothing is restarted or taken out of routing because of
 // it. The gateway does not account a check as traffic (proxy.Proxy.Probe),
 // and the results live in memory: a restarted server checks again within a
@@ -107,6 +109,14 @@ type Sender interface {
 	Probe(ctx context.Context, deploymentID uint, path string, payload map[string]any) Reply
 }
 
+// Readiness says whether the gateway has a replica of a deployment it would
+// send a request to now. It answers from memory: the recovery pass asks it
+// every RecoveryInterval for each deployment waiting for a replica. known is
+// false when it cannot tell; such a deployment waits for its next round.
+type Readiness interface {
+	Ready(deploymentID uint) (ready, known bool)
+}
+
 // Probe is one check's result.
 type Probe struct {
 	AtMS         int64
@@ -127,6 +137,11 @@ type Health struct {
 	// Recent are the last checks that ran, oldest first; the last one is the
 	// latest.
 	Recent []Probe
+	// AwaitingReplica: the latest result is not ok and was taken while no
+	// replica was ready (a stopped deployment, or a no_replica or failure
+	// after which Readiness said none was ready). A replica ready now
+	// contradicts it, and the checker checks again as soon as it sees one.
+	AwaitingReplica bool
 }
 
 // Last is the latest check that ran, if any.
@@ -155,33 +170,56 @@ func (h Health) MeanOK() (ms int64, n int) {
 
 // Checker runs the checks and keeps each deployment's recent results.
 type Checker struct {
-	src      Source
-	send     Sender
-	interval time.Duration
+	src   Source
+	send  Sender
+	ready Readiness
+	// interval is the round; recoverEvery the recovery pass between rounds.
+	interval, recoverEvery time.Duration
 	// concurrency bounds the checks in flight at once.
 	concurrency int
 	now         func() time.Time
 
-	mu       sync.Mutex
-	health   map[uint]*Health
+	mu sync.Mutex
+	// records holds each listed deployment's check state; a deployment
+	// that leaves the list takes its record with it.
+	records map[uint]*record
+	// inflight are the deployments whose check is still waiting for its
+	// reply. It lives as long as the check, which can outlast the record:
+	// a deployment turned off and on again is not sent a second one.
 	inflight map[uint]bool
 	wg       sync.WaitGroup
+}
+
+// record is one listed deployment's check state, kept from the round that
+// first lists it until the round that no longer does.
+type record struct {
+	health Health
+	// target is the deployment as the last round listed it: what a check
+	// again between rounds sends.
+	target Target
 }
 
 // Interval is how often each deployment is checked.
 const Interval = time.Minute
 
-// New builds a Checker that checks every Interval.
-func New(src Source, send Sender) *Checker {
-	return &Checker{src: src, send: send, interval: Interval, concurrency: 32, now: time.Now, health: map[uint]*Health{}, inflight: map[uint]bool{}}
+// RecoveryInterval is how often the checker looks, in memory, for a
+// deployment waiting for a replica that now has one.
+const RecoveryInterval = 10 * time.Second
+
+// New builds a Checker that checks every Interval and, with ready, checks
+// a deployment again as soon as a replica it was waiting for is ready.
+func New(src Source, send Sender, ready Readiness) *Checker {
+	return &Checker{src: src, send: send, ready: ready, interval: Interval, recoverEvery: RecoveryInterval, concurrency: 32, now: time.Now, records: map[uint]*record{}, inflight: map[uint]bool{}}
 }
 
-// Run checks every interval until ctx ends, then waits for the checks in
-// flight to give up.
+// Run checks every interval, and makes a recovery pass every recoverEvery,
+// until ctx ends; then it waits for the checks in flight to give up.
 func (c *Checker) Run(ctx context.Context) {
 	defer c.wg.Wait()
 	t := time.NewTicker(c.interval)
 	defer t.Stop()
+	r := time.NewTicker(c.recoverEvery)
+	defer r.Stop()
 	c.Start(ctx)
 	for {
 		select {
@@ -189,6 +227,8 @@ func (c *Checker) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			c.Start(ctx)
+		case <-r.C:
+			c.Recover(ctx)
 		}
 	}
 }
@@ -207,21 +247,25 @@ func (c *Checker) Start(ctx context.Context) {
 		listed[t.DeploymentID] = true
 	}
 	// A deployment that turned the check off forgets its results.
-	for id := range c.health {
+	for id := range c.records {
 		if !listed[id] {
-			delete(c.health, id)
+			delete(c.records, id)
 		}
 	}
 	var send []Target
 	for _, t := range targets {
-		h := c.health[t.DeploymentID]
-		if h == nil {
-			h = &Health{Status: StatusPending}
-			c.health[t.DeploymentID] = h
+		rec := c.records[t.DeploymentID]
+		if rec == nil {
+			rec = &record{health: Health{Status: StatusPending}}
+			c.records[t.DeploymentID] = rec
 		}
-		h.Threshold = t.Threshold
+		rec.target = t
+		rec.health.Threshold = t.Threshold
 		if !t.Active {
-			h.Status = StatusNoReplica
+			// Stopped: nothing serves it by definition, so Readiness is not
+			// asked. A stopped deployment is not in the route snapshot,
+			// so Recover finds it ready only once it has started.
+			rec.health.Status, rec.health.AwaitingReplica = StatusNoReplica, true
 			continue
 		}
 		if c.inflight[t.DeploymentID] {
@@ -231,7 +275,59 @@ func (c *Checker) Start(ctx context.Context) {
 		send = append(send, t)
 	}
 	c.mu.Unlock()
+	c.dispatch(ctx, send)
+}
 
+// Recover is the recovery pass: each deployment whose latest result was
+// taken with no replica ready, and that Readiness now says has one, is
+// checked once more, without waiting for the next round. It reads no
+// targets: it sends what the last round listed, and asks Readiness only
+// about the deployments waiting for a replica.
+func (c *Checker) Recover(ctx context.Context) {
+	if c.ready == nil {
+		return
+	}
+	c.mu.Lock()
+	var waiting []uint
+	for id, rec := range c.records {
+		if rec.health.AwaitingReplica && !c.inflight[id] {
+			waiting = append(waiting, id)
+		}
+	}
+	c.mu.Unlock()
+	var back []uint
+	for _, id := range waiting {
+		if ready, known := c.ready.Ready(id); known && ready {
+			back = append(back, id)
+		}
+	}
+	if len(back) == 0 {
+		return
+	}
+	c.mu.Lock()
+	var send []Target
+	for _, id := range back {
+		// Turned off, checked or already being checked meanwhile.
+		rec := c.records[id]
+		if rec == nil || !rec.health.AwaitingReplica || c.inflight[id] {
+			continue
+		}
+		c.inflight[id] = true
+		t := rec.target
+		// A stopped deployment's listing is from before it started; a
+		// ready replica says it serves now.
+		t.Active = true
+		send = append(send, t)
+	}
+	c.mu.Unlock()
+	c.dispatch(ctx, send)
+}
+
+// dispatch sends the checks in the background, at most concurrency at once.
+func (c *Checker) dispatch(ctx context.Context, send []Target) {
+	if len(send) == 0 {
+		return
+	}
 	sem := make(chan struct{}, max(c.concurrency, 1))
 	for _, t := range send {
 		c.wg.Add(1)
@@ -240,7 +336,7 @@ func (c *Checker) Start(ctx context.Context) {
 			select {
 			case sem <- struct{}{}:
 			case <-ctx.Done():
-				c.finish(t.DeploymentID, nil)
+				c.finish(t.DeploymentID, nil, false)
 				return
 			}
 			defer func() { <-sem }()
@@ -265,13 +361,13 @@ func (c *Checker) check(ctx context.Context, t Target) {
 	elapsed := c.now().Sub(started)
 	if ctx.Err() != nil {
 		// The server is stopping: the check was cut short, not the service.
-		c.finish(t.DeploymentID, nil)
+		c.finish(t.DeploymentID, nil, false)
 		return
 	}
 	p := Probe{AtMS: started.UnixMilli(), LatencyMS: elapsed.Milliseconds(), HTTPStatus: reply.HTTPStatus, InstanceUUID: reply.InstanceUUID, Message: reply.Message}
 	switch {
 	case reply.NoReplica:
-		c.finish(t.DeploymentID, &Probe{Status: StatusNoReplica})
+		c.finish(t.DeploymentID, &Probe{Status: StatusNoReplica}, c.awaitingReplica(t.DeploymentID))
 		return
 	case cctx.Err() != nil || elapsed >= threshold:
 		p.Status, p.LatencyMS = StatusTimeout, threshold.Milliseconds()
@@ -280,19 +376,40 @@ func (c *Checker) check(ctx context.Context, t Target) {
 	default:
 		p.Status = StatusFailed
 	}
-	c.finish(t.DeploymentID, &p)
+	awaiting := false
+	if p.Status != StatusOK {
+		awaiting = c.awaitingReplica(t.DeploymentID)
+	}
+	c.finish(t.DeploymentID, &p, awaiting)
 }
 
-// finish records a check's result (nil for none) and lets the deployment be
-// checked again. A result for a deployment no longer listed is dropped.
-func (c *Checker) finish(id uint, p *Probe) {
+// awaitingReplica says whether a non-ok result just taken came with no
+// replica ready, so a replica becoming ready contradicts it. It asks
+// Readiness after the reply: a failure the gateway met because the replica's
+// node had gone leaves none ready. When Readiness says one is ready, the
+// gateway's word stands (its picker leaves out replicas Readiness does not,
+// such as draining ones), and nothing is checked early.
+func (c *Checker) awaitingReplica(id uint) bool {
+	if c.ready == nil {
+		return false
+	}
+	ready, known := c.ready.Ready(id)
+	return known && !ready
+}
+
+// finish records a check's result (nil for none), and whether it was taken
+// with no replica ready, and lets the deployment be checked again. A result
+// for a deployment no longer listed is dropped.
+func (c *Checker) finish(id uint, p *Probe, awaiting bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.inflight, id)
-	h := c.health[id]
-	if h == nil || p == nil {
+	rec := c.records[id]
+	if rec == nil || p == nil {
 		return
 	}
+	h := &rec.health
+	h.AwaitingReplica = awaiting
 	if p.Status == StatusNoReplica {
 		h.Status = StatusNoReplica
 		return
@@ -308,11 +425,11 @@ func (c *Checker) finish(id uint, p *Probe) {
 func (c *Checker) Health(id uint) Health {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	h := c.health[id]
-	if h == nil {
+	rec := c.records[id]
+	if rec == nil {
 		return Health{Status: StatusOff}
 	}
-	out := *h
-	out.Recent = append([]Probe(nil), h.Recent...)
+	out := rec.health
+	out.Recent = append([]Probe(nil), rec.health.Recent...)
 	return out
 }

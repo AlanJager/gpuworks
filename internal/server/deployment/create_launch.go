@@ -92,9 +92,11 @@ func (c *createState) runPreflight() error {
 	if c.pdReq != nil {
 		imageNodes = append(imageNodes, c.pdReq.nodes...)
 	}
-	if err := c.s.admitImagePlatforms(c.eng.Name(), c.selection, c.req.Image, imageNodes); err != nil {
+	advisories, err := c.s.admitImagePlatforms(c.eng.Name(), c.selection, c.req.Image, imageNodes)
+	if err != nil {
 		return invalid(err)
 	}
+	c.warnings = appendNewWarnings(c.warnings, advisories...)
 	imageFor := func(node *store.Node) string {
 		return c.s.rankImage(c.eng.Name(), c.selection, c.req.Image, node).Image
 	}

@@ -66,7 +66,7 @@ func TestAutomaticImageFollowsTheNodesChipFamily(t *testing.T) {
 	if !hasImageOptionContaining(options, "cann9.2-910b") || !hasImageOptionContaining(options, "cann9.2-a3") {
 		t.Fatalf("910B4 node options = %+v", options)
 	}
-	if err := s.admitImagePlatforms("vllm", templateSelection{}, chipFamilyImageA3, []*store.Node{ascendNodeOf("910B4", 2)}); err != nil {
+	if _, err := s.admitImagePlatforms("vllm", templateSelection{}, chipFamilyImageA3, []*store.Node{ascendNodeOf("910B4", 2)}); err != nil {
 		t.Fatalf("manual A3 image on a 910B4 node was refused: %v", err)
 	}
 }

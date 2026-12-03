@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -385,51 +384,11 @@ type deletedDeployment struct {
 	removals   []InstanceEvent
 }
 
-// deleteDeploymentTx removes a deployment's rows in tx (DeleteDeployment).
+// deleteDeploymentTx removes a deployment's rows in tx (DeleteDeployment):
+// deleteDeploymentsTx with one deployment.
 func deleteDeploymentTx(tx *gorm.DB, id uint) (deletedDeployment, error) {
-	var out deletedDeployment
-	var dep Deployment
-	if err := tx.Select("ID", "Name", "ServedName").First(&dep, id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return out, ErrNotFound
-		}
-		return out, err
-	}
-	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&DeletedDeployment{
-		ID: dep.ID, Name: dep.Name, ServedName: dep.ServedName, DeletedAt: time.Now().UTC(),
-	}).Error; err != nil {
-		return out, err
-	}
-	var insts []Instance
-	if err := tx.Where("deployment_id = ?", id).Find(&insts).Error; err != nil {
-		return out, err
-	}
-	for _, inst := range insts {
-		out.instances = append(out.instances, inst.UUID)
-		removed, err := deleteInstanceRecords(tx, &inst)
-		if err != nil {
-			return out, err
-		}
-		out.removals = append(out.removals, removed...)
-	}
-	if err := tx.Where("deployment_id = ?", id).Delete(&DeploymentNodeRequirement{}).Error; err != nil {
-		return out, err
-	}
-	if err := tx.Where("deployment_id = ?", id).Delete(&LifecycleSchedule{}).Error; err != nil {
-		return out, err
-	}
-	var err error
-	if out.scopedKeys, err = dropDeploymentGrants(tx, id); err != nil {
-		return out, err
-	}
-	result := tx.Delete(&Deployment{}, id)
-	if result.Error != nil {
-		return out, result.Error
-	}
-	if result.RowsAffected == 0 {
-		return out, ErrNotFound
-	}
-	return out, nil
+	gone, err := deleteDeploymentsTx(tx, []uint{id})
+	return gone[id], err
 }
 
 // publishDeletedDeployment announces a committed deployment deletion.

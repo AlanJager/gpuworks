@@ -11,23 +11,26 @@ import (
 	"gpuworks.ai/gpuworks/internal/testenv"
 )
 
-// A held node's work can go from none back to some without new scheduling:
-// a replica whose engine exits there leaves the node with no active
-// instance until the controller recovers it in place, and the recovery then
-// gives it one again, while the node stays held. A holder hears both changes
-// as store.NodeWorkChanged and reads 0 and then 1 from NodeFleetWork, so a
-// holder that keeps a capacity must not hand a held node's share elsewhere
-// only because its work read 0 (docs/dev/extensions.md, the holders and
-// the node fleet).
-// The retry backoff is long enough for the watch to read the node idle
-// between the crash and the recovery. On a real server with a fake agent.
+// A held node whose only replica failed keeps its work while the controller
+// may still recover the replica in place, which a hold does not stop: from
+// the failure until the recovery starts, NodeFleetWork reads no active
+// instance and one recoverable instance on it (store.NodeWork.Working), and
+// neither the failure nor the recovery is announced as a
+// store.NodeWorkChanged, since the node runs work throughout. Once the
+// recovery can no longer happen (here the recovered replica fails again and
+// spends its unit's retry budget of two attempts) the node reads 0 of both
+// and is announced. A holder that keeps a capacity therefore ranks a node
+// with active or recoverable instances ahead of an idle one
+// (docs/dev/extensions.md, the holders and the node fleet). The retry
+// backoff is long enough to read the node between the failure and the
+// recovery. On a real server with a fake agent.
 //
-//	go test ./internal/testenv/extmodule -run TestAHeldNodeGetsItsWorkBackByRecoveryInPlace -v
-func TestAHeldNodeGetsItsWorkBackByRecoveryInPlace(t *testing.T) {
+//	go test ./internal/testenv/extmodule -run TestAHeldNodeKeepsItsWorkWhileItsReplicaMayRecoverInPlace -v
+func TestAHeldNodeKeepsItsWorkWhileItsReplicaMayRecoverInPlace(t *testing.T) {
 	holder := &fakeHolder{}
 	mod := &fakeModule{name: "fake", holder: holder}
 	e := testenv.NewWithExtensions(t, app.Extensions{Modules: []app.Module{mod}}, nil)
-	e.SetControllerRetryPolicy(20*time.Second, 3)
+	e.SetControllerRetryPolicy(20*time.Second, 2)
 	agent := e.AddNode("recover-work", testenv.WithGPUs(2, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"))
 	e.WaitNodeOnline(t, "recover-work")
 	e.WaitNodeGPUs(t, "recover-work", 2)
@@ -47,7 +50,7 @@ func TestAHeldNodeGetsItsWorkBackByRecoveryInPlace(t *testing.T) {
 
 	sub := mod.host.Bus().Subscribe(64, store.NodeFleetTopic)
 	defer sub.Close()
-	workOf := func() int {
+	workOf := func() store.NodeWork {
 		t.Helper()
 		fleet, err := mod.host.NodeFleetWork(context.Background())
 		if err != nil {
@@ -55,11 +58,17 @@ func TestAHeldNodeGetsItsWorkBackByRecoveryInPlace(t *testing.T) {
 		}
 		for _, w := range fleet {
 			if w.ID == home.ID {
-				return w.ActiveInstances
+				return w
 			}
 		}
 		t.Fatalf("node %d not in the fleet %+v", home.ID, fleet)
-		return 0
+		return store.NodeWork{}
+	}
+	wantWork := func(what string, active, recoverable int) {
+		t.Helper()
+		if w := workOf(); w.ActiveInstances != active || w.RecoverableInstances != recoverable || w.Working() != (active+recoverable > 0) {
+			t.Fatalf("%s: active %d, recoverable %d, working %v; want %d and %d", what, w.ActiveInstances, w.RecoverableInstances, w.Working(), active, recoverable)
+		}
 	}
 	announced := func(what string) {
 		t.Helper()
@@ -75,15 +84,36 @@ func TestAHeldNodeGetsItsWorkBackByRecoveryInPlace(t *testing.T) {
 			}
 		}
 	}
+	// quiet reads the events of a few of the watch's floors and fails on a
+	// work event of the node.
+	quiet := func(what string) {
+		t.Helper()
+		deadline := time.After(2*store.NodeWorkFloor + time.Second)
+		for {
+			select {
+			case ev := <-sub.C():
+				if c, ok := store.NodeFleetChangeOf(ev); ok && c == (store.NodeFleetChange{NodeID: home.ID, Kind: store.NodeWorkChanged}) {
+					t.Fatalf("%s: the node was announced while it ran work throughout", what)
+				}
+			case <-deadline:
+				return
+			}
+		}
+	}
+	failed := func(uuid string) {
+		t.Helper()
+		e.Eventually(t, 15*time.Second, func() bool {
+			inst, err := e.Store().InstanceByUUID(uuid)
+			return err == nil && inst.State == proto.InstFailed
+		})
+	}
 	held := func(what string) {
 		t.Helper()
 		if s, by := schedulingOf(t, e, home.UUID); s != store.NodeCordoned || by != "fakehold" {
 			t.Fatalf("%s: node scheduling = %s by %q, want held", what, s, by)
 		}
 	}
-	if got := workOf(); got != 0 {
-		t.Fatalf("work before any deployment = %d", got)
-	}
+	wantWork("before any deployment", 0, 0)
 
 	pinned := deployOn(t, e, model, "pinned-work", map[string]any{"node_uuid": home.UUID, "placement_mode": "manual"})
 	first := runningOf(t, e, pinned, "")
@@ -94,24 +124,27 @@ func TestAHeldNodeGetsItsWorkBackByRecoveryInPlace(t *testing.T) {
 		s, by := schedulingOf(t, e, home.UUID)
 		return s == store.NodeCordoned && by == "fakehold"
 	})
-	if got := workOf(); got != 1 {
-		t.Fatalf("work of the held node running its replica = %d, want 1", got)
-	}
+	wantWork("the held node running its replica", 1, 0)
 
 	agent.Driver.Exit("gpuworks-"+first.UUID[:12], 1)
-	announced("the crash")
-	if got := workOf(); got != 0 {
-		t.Fatalf("work of the held node after the crash = %d, want 0", got)
-	}
-	held("after the crash")
+	failed(first.UUID)
+	wantWork("the held node after the failure", 0, 1)
+	held("after the failure")
 
 	again := runningOf(t, e, pinned, first.UUID)
 	if again.NodeID != home.ID {
 		t.Fatalf("the replica was recovered on node %d, want its own %d", again.NodeID, home.ID)
 	}
-	announced("the recovery")
-	if got := workOf(); got != 1 {
-		t.Fatalf("work of the held node after the recovery = %d, want 1", got)
-	}
+	wantWork("the held node after the recovery", 1, 0)
 	held("after the recovery")
+	// The watch read the node during the backoff between the failure and
+	// the recovery, and reads it again within a floor after the recovery:
+	// neither was announced.
+	quiet("the failure and the recovery")
+
+	agent.Driver.Exit("gpuworks-"+again.UUID[:12], 1)
+	failed(again.UUID)
+	wantWork("the held node once its replica spent its retry budget", 0, 0)
+	announced("the end of the recovery")
+	held("once the recovery can no longer happen")
 }

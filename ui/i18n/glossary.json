@@ -1417,6 +1417,12 @@
       }
     },
     {
+      "term_en": "Node Recoverable Instances",
+      "translations": {
+        "zh": "节点的可恢复实例"
+      }
+    },
+    {
       "term_en": "Extension Module",
       "translations": {
         "zh": "扩展模块"
