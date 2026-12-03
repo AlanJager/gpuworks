@@ -1,6 +1,7 @@
 package planning
 
 import (
+	"slices"
 	"sort"
 
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -20,9 +21,25 @@ import (
 // depends on that node at the time (online, still meeting the deployment's
 // requirements, room within the cards the replica had: the controller's
 // recoverInPlace), so the attempts are those that may be recovered there.
-// The other ranks of a multi-node replica go back to the nodes its unit
-// names; only the leader's attempt is in it.
+// Only a unit's leader is an attempt; the nodes its other ranks go back to
+// are RecoveryNodes.
 func RecoverableAttempts(dep *store.Deployment, insts []store.Instance, nodeUUIDs map[uint]string, maxAttempts int) []store.Instance {
+	var out []store.Instance
+	for _, r := range recoverableAttempts(dep, insts, nodeUUIDs, maxAttempts) {
+		out = append(out, r.attempt)
+	}
+	return out
+}
+
+// recoverableAttempt is a recoverable attempt and the unit it is the
+// failure of.
+type recoverableAttempt struct {
+	unit    Unit
+	attempt store.Instance
+}
+
+// recoverableAttempts is RecoverableAttempts with each attempt's unit.
+func recoverableAttempts(dep *store.Deployment, insts []store.Instance, nodeUUIDs map[uint]string, maxAttempts int) []recoverableAttempt {
 	if dep.State != store.DeployActive {
 		return nil
 	}
@@ -32,23 +49,99 @@ func RecoverableAttempts(dep *store.Deployment, insts []store.Instance, nodeUUID
 	}
 	match := MatchUnits(UnitsOfDeployment(dep, pd, nodeUUIDs), insts, nodeUUIDs, dep.PlacementStrategy)
 	match, _ = match.KeptAttempts(insts)
+	// The units of a key are interchangeable: the same role and ranks.
+	units := make(map[string]Unit, len(match.Slots))
+	for _, slot := range match.Slots {
+		units[slot.Key] = slot.Unit
+	}
 	keys := make([]string, 0, len(match.Failed))
 	for key := range match.Failed {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	var out []store.Instance
+	var out []recoverableAttempt
 	for _, key := range keys {
-		out = append(out, Recoverable(key, match.Failed[key], insts, maxAttempts)...)
+		for _, attempt := range Recoverable(key, match.Failed[key], insts, maxAttempts) {
+			out = append(out, recoverableAttempt{unit: units[key], attempt: attempt})
+		}
 	}
 	return out
 }
 
-// RecoverableByNode counts, by the node each failed on, the failed attempts
-// of rows' deployments the controller may still recover
-// (RecoverableAttempts): store.NodeWork.RecoverableInstances. It is the
-// store.RecoveryRule.Count the server reads the work of the fleet with. It
-// reads nothing.
+// GenerationRanks are, by rank, the nodes (UUIDs, from nodeUUIDs by id) a
+// failed leader's generation ran on that are still on record: the leader's,
+// and each follower row of its generation's (SameGeneration). A follower row
+// is removed soon after its leader fails, and a rank whose row is gone has
+// no node on record. It is what the controller recovers the generation with.
+func GenerationRanks(leader store.Instance, insts []store.Instance, nodeUUIDs map[uint]string) map[int]string {
+	ranks := map[int]string{}
+	if uuid := nodeUUIDs[leader.NodeID]; uuid != "" {
+		ranks[0] = uuid
+	}
+	for _, inst := range insts {
+		if inst.Headless && inst.NodeRank > 0 && SameGeneration(inst, leader) {
+			if uuid := nodeUUIDs[inst.NodeID]; uuid != "" {
+				ranks[inst.NodeRank] = uuid
+			}
+		}
+	}
+	return ranks
+}
+
+// RecoveryRankNode is the node (UUID) a recovery starts a unit's rank on
+// whatever scheduling hold the node carries (store.Node.RecoversReplicas):
+// the node on record for the rank (ranks, GenerationRanks), or for a rank
+// with none on record the one node the rank names (candidates) when it names
+// exactly one. ok is false for a rank with no node on record and several
+// candidates, or none: a held node does not take it, and a node that takes
+// replicas takes it as new scheduling would.
+func RecoveryRankNode(ranks map[int]string, rank int, candidates []string) (string, bool) {
+	if uuid, ok := ranks[rank]; ok {
+		return uuid, true
+	}
+	if len(candidates) == 1 {
+		return candidates[0], true
+	}
+	return "", false
+}
+
+// RecoveryNodes are the nodes (ids) the recovery of the failed leader of
+// unit starts a rank on whatever scheduling hold they carry, each once: the
+// node the leader failed on, and each rank's RecoveryRankNode over the
+// leader's GenerationRanks, of the nodes nodeUUIDs has. A multi-node
+// replica's recovery goes back to its follower nodes too, after its followers
+// were withdrawn with the failed generation. It reads nothing.
+func RecoveryNodes(unit Unit, leader store.Instance, insts []store.Instance, nodeUUIDs map[uint]string) []uint {
+	var out []uint
+	add := func(id uint) {
+		if id != 0 && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	add(leader.NodeID)
+	if len(unit.Ranks) < 2 {
+		return out
+	}
+	ids := make(map[string]uint, len(nodeUUIDs))
+	for id, uuid := range nodeUUIDs {
+		ids[uuid] = id
+	}
+	ranks := GenerationRanks(leader, insts, nodeUUIDs)
+	for index, rank := range unit.Ranks {
+		if uuid, ok := RecoveryRankNode(ranks, index, rank.Nodes); ok {
+			add(ids[uuid])
+		}
+	}
+	return out
+}
+
+// RecoverableByNode counts, by node, the failed attempts of rows'
+// deployments the controller may still recover (RecoverableAttempts) on
+// each node their recovery starts a rank on (RecoveryNodes): the node an
+// attempt failed on, and a multi-node replica's other nodes, which hold no
+// instance of it between the failure and the recovery.
+// store.NodeWork.RecoverableInstances. It is the store.RecoveryRule.Count
+// the server reads the work of the fleet with. It reads nothing.
 func RecoverableByNode(rows store.RecoveryRows, maxAttempts int) map[uint]int {
 	byDeployment := make(map[uint][]store.Instance, len(rows.Deployments))
 	for _, inst := range rows.Instances {
@@ -64,9 +157,10 @@ func RecoverableByNode(rows store.RecoveryRows, maxAttempts int) map[uint]int {
 				listed[id] = uuid
 			}
 		}
-		for _, inst := range RecoverableAttempts(dep, byDeployment[dep.ID], listed, maxAttempts) {
-			if inst.NodeID != 0 {
-				out[inst.NodeID]++
+		insts := byDeployment[dep.ID]
+		for _, r := range recoverableAttempts(dep, insts, listed, maxAttempts) {
+			for _, node := range RecoveryNodes(r.unit, r.attempt, insts, listed) {
+				out[node]++
 			}
 		}
 	}

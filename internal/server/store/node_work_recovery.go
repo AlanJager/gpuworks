@@ -41,8 +41,8 @@ type RecoveryRows struct {
 // RecoveryRule is the rule of which failed instances the controller may
 // still recover in place, with the retry budget it is counted with.
 type RecoveryRule struct {
-	// Count counts, by node id, the failed instances among rows the
-	// controller may still start again on the node they failed on, with the
+	// Count counts, by node id, the failed replicas among rows the
+	// controller may still start again with a rank on the node, with the
 	// retry budget attempts (planning.RecoverableByNode). It reads nothing.
 	Count func(rows RecoveryRows, attempts int) map[uint]int
 	// Attempts is the retry budget the controller recovers with now
