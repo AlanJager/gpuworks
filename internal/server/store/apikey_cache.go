@@ -43,10 +43,13 @@ type verifiedAPIKey struct {
 // the same secret wait for it instead of each running their own. Without this
 // a restart in front of a busy client population would run one 64 MiB
 // argon2id per in-flight request at once.
+//
+// Every waiter receives the check's outcome, the error included: a store
+// failure is the store's for all of them, never a refused key.
 type verifyCall struct {
 	done     chan struct{}
 	identity APIKeyIdentity
-	ok       bool
+	err      error
 }
 
 type apiKeyCache struct {

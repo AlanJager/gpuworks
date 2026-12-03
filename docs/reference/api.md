@@ -2549,6 +2549,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | 405 | `method_not_allowed` | 方法不被该路径支持 |
 | 409 | `file_in_use`、`batch_not_cancellable` | 删除正被未结束任务读取的文件；取消已结束的任务 |
 | 413 | `file_too_large` | 上传超过 200 MB |
+| 503 | `service_unavailable` | 带了 key，但 server 此刻读不到 key 的记录（如控制面数据库正在换 leader），无法校验；带 `Retry-After: 2`，key 不用换，重发即可 |
 
 **执行方式与限制**：任务的请求走与客户端请求相同的网关路径（按 `body.model` 路由、休眠部署的按需唤醒、用量计数、请求记录归到创建任务的 API key 和用户）。每个任务同时 8 个请求，所有任务合计 64 个在途请求；进度约每 5 秒保存一次，server 重启后未结束的任务从最近的检查点继续，不重发已有结果的请求。
 

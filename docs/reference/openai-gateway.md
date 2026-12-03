@@ -15,6 +15,8 @@ server 的 `/v1/*` 默认要求 API key 鉴权，规则见下文[认证](#认证
 
 这条规则覆盖全部 `/v1` 路由，包括 `/v1/models`、`/v1/key`、`/v1/files`、`/v1/batches`、`/v1/tokenize` 与 `/v1/detokenize`。401 的码按入口不同：网关路由返回 `INVALID_API_KEY`（`type` 为 `authentication_error`，见[错误](#错误)），Files 与 Batches 返回 OpenAI 格式的 `invalid_api_key`。
 
+带了 key、但 server 此刻读不到 key 的记录（例如控制面数据库正在换 leader）时，不能判断 key 是否有效，不返回 401，而是返回 503，带 `Retry-After: 2`：网关路由的码是 `SERVICE_UNAVAILABLE`，Files 与 Batches 是 `service_unavailable`。key 不用换，稍后重发即可；原因记在 server 日志里（`proxy could not check the API key`，同一段故障约 10 秒记一行）。
+
 `GET /v1/models` 列出网关此刻能路由的服务名（来自网关按事件更新的路由表，不读数据库）：只含活跃部署，每个服务名一次，按名字排序；带范围的 key 只看到它能调用的部署的服务名。刚创建或刚停止的部署在路由表重建后出现或消失：部署事件后最多约 0.5 秒，没有事件时也每 2 秒刷新一次。
 
 ## 支持的操作
@@ -290,6 +292,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 | `PD_PREFILL_UNAVAILABLE` | 503 | `server_error` | — | 没有 prefill 实例能接收请求（`params.reason`），带 `Retry-After: 2` |
 | `WAKE_REQUEST_ENDED` | 503 | `server_error` | — | 等待唤醒期间客户端断开 |
 | `SERVER_RESTARTING` | 503 | `server_error` | — | server 正在停止，带 `Retry-After: 10`，重发即可 |
+| `SERVICE_UNAVAILABLE` | 503 | `server_error` | — | 请求带了 key，但 server 此刻读不到 key 的记录（如控制面数据库正在换 leader），无法校验；key 可能有效，带 `Retry-After: 2`，重发即可，见[认证](#认证) |
 | `UPSTREAM_UNAVAILABLE` | 502 | `server_error` | — | 到引擎的隧道或连接失败（`params.detail`） |
 | `DATA_LANE_UNAVAILABLE` | 503 | `server_error` | — | 节点数据通道断开，5 秒内没重连，带 `Retry-After: 2`，可重试 |
 | `INSTANCE_UNAVAILABLE` | 503 | `server_error` | — | 实例在请求途中停止或重启，带 `Retry-After: 2`，可重试 |

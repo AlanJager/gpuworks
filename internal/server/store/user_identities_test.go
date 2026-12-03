@@ -175,7 +175,7 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := st.ResolveAPIKey(key); !ok {
+	if _, resolveErr := st.ResolveAPIKey(key); resolveErr != nil {
 		t.Fatal("the key did not verify before the disable")
 	}
 	if _, _, ok := st.VerifyPlatformToken(token); !ok {
@@ -195,7 +195,7 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 	}
 	// Cached credentials of this process were forgotten with the disable, so
 	// these re-read and refuse rather than serving their TTL.
-	if _, ok := st.ResolveAPIKey(key); ok {
+	if _, resolveErr := st.ResolveAPIKey(key); !errors.Is(resolveErr, ErrInvalidAPIKey) {
 		t.Fatal("a disabled user's API key still verifies")
 	}
 	if _, _, ok := st.VerifyPlatformToken(token); ok {
@@ -208,7 +208,7 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 	if _, err := st.AuthenticateUser("alice", "gpuworks-test-password-2026"); err != nil {
 		t.Fatalf("enabled sign-in = %v", err)
 	}
-	if _, ok := st.ResolveAPIKey(key); !ok {
+	if _, resolveErr := st.ResolveAPIKey(key); resolveErr != nil {
 		t.Fatal("the key does not work after enabling")
 	}
 	if _, _, ok := st.VerifyPlatformToken(token); !ok {

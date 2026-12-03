@@ -71,9 +71,9 @@ func TestConsoleBatchesAreReadableByTheirUsersHTTPKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, ok := st.ResolveAPIKey(key)
-	if !ok || identity.UserID != owner.ID {
-		t.Errorf("HTTP-created key owner=%d valid=%v, want current user %d", identity.UserID, ok, owner.ID)
+	identity, resolveErr := st.ResolveAPIKey(key)
+	if resolveErr != nil || identity.UserID != owner.ID {
+		t.Errorf("HTTP-created key owner=%d valid=%v, want current user %d", identity.UserID, resolveErr == nil, owner.ID)
 	}
 
 	input := `{"custom_id":"owned","method":"POST","url":"/v1/chat/completions","body":{"model":"owner-model","messages":[{"role":"user","content":"hello"}]}}` + "\n"

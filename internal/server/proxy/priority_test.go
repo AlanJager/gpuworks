@@ -113,8 +113,8 @@ func (r *priorityRig) key(t testing.TB, binding store.APIKeyPriority) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, ok := r.st.ResolveAPIKey(full)
-	if !ok {
+	identity, resolveErr := r.st.ResolveAPIKey(full)
+	if resolveErr != nil {
 		t.Fatal("key does not resolve")
 	}
 	keys, err := r.st.ListAPIKeys()

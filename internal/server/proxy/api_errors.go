@@ -46,6 +46,7 @@ const (
 	ErrorDistributedLeaderOffline    = "DISTRIBUTED_LEADER_OFFLINE"
 	ErrorWakeRequestEnded            = "WAKE_REQUEST_ENDED"
 	ErrorServerRestarting            = "SERVER_RESTARTING"
+	ErrorServiceUnavailable          = messages.ErrorServiceUnavailable
 	ErrorUpstreamUnavailable         = "UPSTREAM_UNAVAILABLE"
 	ErrorDataLaneUnavailable         = "DATA_LANE_UNAVAILABLE"
 	ErrorInstanceUnavailable         = "INSTANCE_UNAVAILABLE"
@@ -116,6 +117,7 @@ var gatewayErrors = map[string]gatewayError{
 	ErrorWakeRequestEnded:         {http.StatusServiceUnavailable, typeServer, "", "the request ended while the model woke"},
 	// The server stops: the request is safe to send again.
 	ErrorServerRestarting:            {http.StatusServiceUnavailable, typeServer, "", "the server is restarting; send the request again"},
+	ErrorServiceUnavailable:          {http.StatusServiceUnavailable, typeServer, "", "the service cannot answer right now; send the request again"},
 	ErrorUpstreamUnavailable:         {http.StatusBadGateway, typeServer, "", "upstream error: {detail}"},
 	ErrorDataLaneUnavailable:         {http.StatusServiceUnavailable, typeServer, "", "upstream error: {detail}"},
 	ErrorInstanceUnavailable:         {http.StatusServiceUnavailable, typeServer, "", "upstream error: {detail}"},

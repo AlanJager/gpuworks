@@ -314,23 +314,23 @@ func TestResolveAPIKeyNamesTheKeyAndOwnerOnBothPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, ok := st.ResolveAPIKey(key)
-	if !ok || first.UserID != 7 || first.KeyID == 0 {
-		t.Fatalf("slow path identity = %+v, %v", first, ok)
+	first, resolveErr := st.ResolveAPIKey(key)
+	if resolveErr != nil || first.UserID != 7 || first.KeyID == 0 {
+		t.Fatalf("slow path identity = %+v, %v", first, resolveErr == nil)
 	}
-	cached, ok := st.ResolveAPIKey(key)
-	if !ok || !reflect.DeepEqual(cached, first) {
+	cached, resolveErr := st.ResolveAPIKey(key)
+	if resolveErr != nil || !reflect.DeepEqual(cached, first) {
 		t.Fatalf("cached identity = %+v, want %+v", cached, first)
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("the second resolve must come from the cache, slow checks = %d", calls.Load())
 	}
-	second, ok := st.ResolveAPIKey(other)
-	if !ok || second.UserID != 9 || second.KeyID == first.KeyID {
+	second, resolveErr := st.ResolveAPIKey(other)
+	if resolveErr != nil || second.UserID != 9 || second.KeyID == first.KeyID {
 		t.Fatalf("other key identity = %+v", second)
 	}
-	if bad, ok := st.ResolveAPIKey(key + "x"); ok || !reflect.DeepEqual(bad, APIKeyIdentity{}) {
-		t.Fatalf("a wrong secret must resolve to nothing, got %+v %v", bad, ok)
+	if bad, resolveErr := st.ResolveAPIKey(key + "x"); resolveErr == nil || !reflect.DeepEqual(bad, APIKeyIdentity{}) {
+		t.Fatalf("a wrong secret must resolve to nothing, got %+v %v", bad, resolveErr == nil)
 	}
 }
 

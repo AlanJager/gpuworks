@@ -82,7 +82,9 @@ type Snapshots interface {
 // Lookups are the reads a request makes outside the route table: the key it
 // presents, and the rows of a name the table could not route.
 type Lookups interface {
-	ResolveAPIKey(presented string) (store.APIKeyIdentity, bool)
+	// ResolveAPIKey is store.ErrInvalidAPIKey for a refused credential and
+	// another error when the key could not be checked.
+	ResolveAPIKey(presented string) (store.APIKeyIdentity, error)
 	APIKeyScopeByID(id uint) (store.APIKeyIdentity, error)
 	InferenceOpenAccess() (bool, error)
 	PriorityClassGeneration() uint64
