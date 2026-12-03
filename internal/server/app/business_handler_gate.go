@@ -33,6 +33,8 @@ type businessHandlerGate struct {
 	// upgradeProgress answers the public progress document of a cluster
 	// upgrade in either state; nil for a gate without a database session.
 	upgradeProgress *clusterUpgradeProgress
+	// grace is the closed member's proof-expiry grace window; nil has none.
+	grace *proofGrace
 }
 
 type businessHandler struct {
@@ -105,12 +107,12 @@ func (g *businessHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if g.materialRequired.Load() {
-		ready, reason, _ := g.materialEligibility.Load().eligibleForResult(0)
+		ready, reason, _ := g.admission(0)
 		if !ready && r.URL.Path != "/api/v1/readyz" && !livenessProbe(r) {
 			// Probes report the current state immediately; business requests
 			// may wait out a transient closure.
 			g.awaitTransientReopen(r.Context(), businessTransientReopenWait)
-			ready, reason, _ = g.materialEligibility.Load().eligibleForResult(0)
+			ready, reason, _ = g.admission(0)
 		}
 		if !ready {
 			g.refuse(w, r, reason)
@@ -141,7 +143,7 @@ func (g *businessHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 // business handler.
 func (g *businessHandlerGate) businessOpen() bool {
 	if g.materialRequired.Load() {
-		if ready, _, _ := g.materialEligibility.Load().eligibleForResult(0); !ready {
+		if ready, _, _ := g.admission(0); !ready {
 			return false
 		}
 	}
@@ -187,7 +189,7 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 			g.mu.Unlock()
 			materialReady, reason := true, "generation_changed"
 			if current && g.materialRequired.Load() {
-				materialReady, reason, _ = g.materialEligibility.Load().eligibleForResult(0)
+				materialReady, reason, _ = g.admission(0)
 			}
 			if !current || !materialReady {
 				g.refuse(w, r, reason)
@@ -229,7 +231,7 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 						currentReason = reason
 						return false
 					}
-					valid, reason, _ := g.materialEligibility.Load().eligibleForResult(0)
+					valid, reason, _ := g.admission(0)
 					if !valid {
 						currentReason = reason
 					}
@@ -251,7 +253,7 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 						return
 					}
 					if g.materialRequired.Load() {
-						valid, reason, remaining := g.materialEligibility.Load().eligibleForResult(store.ClusterMembershipGrantTimeout)
+						valid, reason, remaining := g.admission(store.ClusterMembershipGrantTimeout)
 						if !valid {
 							g.refuse(w, r, reason)
 							g.logReadinessRejection(r, "final_publish", reason, started, remaining, store.ClusterMembershipGrantTimeout)
@@ -309,9 +311,18 @@ func (g *businessHandlerGate) logReadinessRejection(r *http.Request, stage, reas
 	g.readinessLog.DebugContext(r.Context(), "business readiness rejected", attrs...)
 }
 
-func (g *businessHandlerGate) materialReady() bool {
-	eligibility := g.materialEligibility.Load()
-	return eligibility != nil && eligibility.Eligible()
+// admission is what every check of the gate reads: the member's material
+// proof and, on a closed member, its proof-expiry grace window. The window
+// refuses with proof_expired whatever the proof says until it ends, so that
+// admission reopens together with business writes (closed_business_grace.go).
+// The proof is read first either way: its request-path check latches an
+// expiry and runs the close that may end the window.
+func (g *businessHandlerGate) admission(minRemaining time.Duration) (bool, string, time.Duration) {
+	ready, reason, remaining := g.materialEligibility.Load().eligibleForResult(minRemaining)
+	if g.grace.Active() {
+		return false, refusalProofExpired, 0
+	}
+	return ready, reason, remaining
 }
 
 // withdrawBusinessHandler closes admission and waits only for the generation

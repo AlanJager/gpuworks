@@ -41,7 +41,10 @@ func newJournalledMaterialEligibility(a *App, log *slog.Logger, now func() time.
 	eligibility := newMaterialEligibility(now, prove, materialReproofInterval)
 	eligibility.setIdleRest(materialIdleReproofRest)
 	if a != nil {
-		eligibility.setOnOutcome(func(proved bool) { a.admissionJournal.outcome(log, proved) })
+		eligibility.setOnOutcome(func(proved bool) {
+			a.admissionJournal.outcome(log, proved)
+			a.proofOutcome(proved)
+		})
 	}
 	return eligibility
 }

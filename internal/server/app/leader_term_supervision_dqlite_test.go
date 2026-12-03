@@ -69,7 +69,7 @@ func (r *supervisedRuntime) runLeaderTerm(ctx context.Context, a *App, run func(
 			r.losses <- running
 		}
 		return nil
-	}, nil)
+	}, nil, nil)
 }
 
 func newSupervisedApp(t *testing.T, self string, leader *atomic.Value) (*App, *supervisedRuntime) {
@@ -153,7 +153,7 @@ func supervise(t *testing.T, observe func(context.Context) (bool, error), timing
 	go func() {
 		defer close(s.done)
 		superviseTerms(ctx, false, observe, func(ctx context.Context) { leaderterm.RunTerm(ctx, workers, trace.termTrace) }, log, timing,
-			func(leader bool) error { s.roles <- leader; return nil }, nil)
+			func(leader bool) error { s.roles <- leader; return nil }, nil, nil)
 	}()
 	t.Cleanup(func() { cancel(); <-s.done })
 	return s

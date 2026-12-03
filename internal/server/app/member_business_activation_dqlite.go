@@ -100,13 +100,17 @@ func (a *App) runClosedBusiness(ctx context.Context) {
 		eligibility := a.currentClosedMaterialEligibility()
 		ready := eligibility != nil && eligibility.Eligible()
 		switch {
-		case owner != nil && (owner.Stopping() || !ready):
+		case owner != nil && a.closedBusinessStopWanted(owner, ready):
 			shutdown, cancel := context.WithTimeout(ctx, enrollmentShutdownTimeout)
 			err := a.stopClosedBusiness(shutdown)
 			cancel()
 			if err != nil && ctx.Err() == nil {
 				a.log.Warn("closed member business generation still draining", "err", err)
 			}
+		case owner != nil && ready && a.proofGrace.Active():
+			// The proof's outcome callback resumes the member; this catches
+			// a validity it did not report.
+			a.resumeFromProofGrace()
 		case owner == nil && ready:
 			err := a.activateClosedBusiness(ctx)
 			if err != nil && ctx.Err() == nil {

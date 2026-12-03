@@ -23,9 +23,13 @@ type inferenceRoleObservation struct {
 
 // Role observation controls lifetime only. Store scheduling transactions still
 // constrain commits; observing a leader is neither a quorum grant nor an RPC fence.
-func (a *App) runLeaderController(ctx context.Context, run func(context.Context)) {
+//
+// The supervisor is the one owner of whether the controller runs: while this
+// member leads and grace holds no proof-expiry window
+// (closed_business_grace.go); nil grace has none.
+func (a *App) runLeaderController(ctx context.Context, grace *proofGrace, run func(context.Context)) {
 	timing := leaderTermTiming(cluster.ProcessStorageTier())
-	superviseTerms(ctx, a.inferenceRoleHeld(), a.store.LocalSchedulingLeader, run, a.log, timing, func(leader bool) error {
+	superviseTerms(ctx, a.inferenceRoleHeld(), grace.leadsUnlessHeld(a.store.LocalSchedulingLeader), run, a.log, timing, func(leader bool) error {
 		if leader {
 			if err := a.store.BeginSchedulingLeadership(ctx); err != nil {
 				return err
@@ -35,7 +39,7 @@ func (a *App) runLeaderController(ctx context.Context, run func(context.Context)
 		}
 		a.noteInferenceRole(false)
 		return a.store.NoteSchedulingLeadership(ctx, false)
-	}, a.restoredSchedulingOpen)
+	}, a.restoredSchedulingOpen, grace.Wake())
 }
 
 func (a *App) noteInferenceRole(leader bool) {
@@ -109,7 +113,7 @@ type termTiming struct {
 }
 
 func superviseController(ctx context.Context, observe func(context.Context) (bool, error), run func(context.Context), log *slog.Logger, interval, observationTimeout time.Duration, onRole func(bool) error, schedulingOpen func() bool) {
-	superviseControllerFrom(ctx, false, observe, run, log, interval, observationTimeout, onRole, schedulingOpen)
+	superviseControllerFrom(ctx, false, observe, run, log, interval, observationTimeout, onRole, schedulingOpen, nil)
 }
 
 // superviseControllerFrom is superviseController for a supervisor that
@@ -117,8 +121,8 @@ func superviseController(ctx context.Context, observe func(context.Context) (boo
 // ended while this member still had the role, so no loss was journaled; the
 // first start is then journaled as a restart. The restart line contains the
 // start line, so a reader that looks for the start line still sees the role.
-func superviseControllerFrom(ctx context.Context, held bool, observe func(context.Context) (bool, error), run func(context.Context), log *slog.Logger, interval, observationTimeout time.Duration, onRole func(bool) error, schedulingOpen func() bool) {
-	superviseTerms(ctx, held, observe, run, log, termTiming{interval: interval, observation: observationTimeout}, onRole, schedulingOpen)
+func superviseControllerFrom(ctx context.Context, held bool, observe func(context.Context) (bool, error), run func(context.Context), log *slog.Logger, interval, observationTimeout time.Duration, onRole func(bool) error, schedulingOpen func() bool, wake <-chan struct{}) {
+	superviseTerms(ctx, held, observe, run, log, termTiming{interval: interval, observation: observationTimeout}, onRole, schedulingOpen, wake)
 }
 
 // superviseTerms runs one leadership term at a time with run: a term starts
@@ -129,7 +133,10 @@ func superviseControllerFrom(ctx context.Context, held bool, observe func(contex
 // this member; an answer that does not name it is a loss at once. No term
 // starts while an earlier one is still returning, so one process never runs
 // two; Run's end waits for every term however long it takes.
-func superviseTerms(ctx context.Context, held bool, observe func(context.Context) (bool, error), run func(context.Context), log *slog.Logger, timing termTiming, onRole func(bool) error, schedulingOpen func() bool) {
+//
+// wake, when it fires, makes the supervisor observe again before the interval
+// ends; nil waits out the interval.
+func superviseTerms(ctx context.Context, held bool, observe func(context.Context) (bool, error), run func(context.Context), log *slog.Logger, timing termTiming, onRole func(bool) error, schedulingOpen func() bool, wake <-chan struct{}) {
 	var cancel context.CancelFunc
 	var done <-chan struct{}
 	// lingering is a lost term that outlived the drain limit; waitLogged
@@ -258,8 +265,10 @@ func superviseTerms(ctx context.Context, held bool, observe func(context.Context
 				timer.Stop()
 				return
 			case <-timer.C:
+			case <-wake:
 			}
 		case <-timer.C:
+		case <-wake:
 		}
 		timer.Stop()
 	}
