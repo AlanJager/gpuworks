@@ -50,14 +50,14 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
    | `leader_changed` | 决策 3.1 的边沿与兜底 | 退役 | 照常跑完 | 否 | `lane.retire`；中继改接 | **立即回可重试的 503**：下一个会话在别的成员上，本成员等不到 |
    | `session_replaced` | 6 | 退役 | 照常跑完 | 否（表里已是新会话） | 旧通道上的 `lane.retire`；新会话照常 | 转到新会话（ADR 0024 的按节点等待） |
    | `handshake_failed` | 4，含决策 3.2 的拒绝登记 | 关闭 | 不会有 | 否（从未登记） | 握手里已写的 `reject`（如有）；拒绝登记不写 | 不涉及（会话从未登记） |
-   | `revoked`（2026-12-03 补充） | 7 | 关闭 | **关闭** | 决策 3.5 | 连接关闭；旧令牌或已删除的节点在重连时被拒 | 照常等（令牌轮换后 agent 会以新令牌回来；节点已删除时等满预算后 503，与今天相同） |
+   | `revoked`（2026-12-03 补充） | 7 | 关闭 | **关闭** | 决策 3.5 | 连接关闭；旧令牌或已删除的节点在重连时被拒 | 照常等满预算后 503，与今天相同（令牌重新生成后旧 agent 以旧令牌重连被拒 `bad_token`，除非它被重新接入；节点已删除时同样等不到） |
    | 通道级 `lane_replaced` | 数据通道被替换 | 退役 | 照常跑完 | — | 旧通道上的 `lane.retire` | — |
    | 通道级 `lane_dead` | 确认已死 | 关闭 | — | — | 无（通道已断） | — |
 
    - 没有声明能力的会话（旧 agent、`--data-lane=false`、`server_dial`）每一行都是关闭，与今天相同。
    - 退役的含义、`tunnel` 白名单、不设时限、agent 侧至多 4 条，全部沿用 ADR 0096。server 侧每个节点的上限是：agent 仍保留的退役通道（至多 4 条），加上半开、等 keepalive 结束的（约 40 s），加上被永不结束的 `tunnel` 流占着的（ADR 0096「不设时限」，不变）。一次换主在旧 leader 上每个声明能力的节点至多多一条，与 0096 的 `leader_changed` 相同。
    - 停止（8）不再有自己的原因，也不在 `StopSessions` 里逐个调 `End`：取消 ctx 后连接关闭，会话经 1 以 `session_closed` 结束，`retireLane` 的 `begin` 失败而关闭当前通道，退役中的通道由 `drainRetiredLane` 的 ctx 关闭（`hub/lane_retire.go:269-273`）。结局就是「全部关闭」，与今天相同；只有日志里的原因不精确，不值得一个串行循环。
-     - **资格确认过期而没有否定结论时不停止（2026-12-03 补充，提议中）。** 停止的条件按 ADR 0109 决策 9 区分拒绝与过期：资格确认过期、最近一次确认没有否定结论时，代际进入 15 s 的宽限期，不调 `StopSessions`，会话一个都不结束、不调 `End`，数据通道与退役中的通道照常；宽限期内业务请求与 agent 接入由入口以 `proof_expired` 拒绝，业务写入被闸门拒绝，hub 报告队列里的写入等闸门重新打开再写，不丢弃。宽限期内续期成功，什么都不结束；得到否定结论、出现别的关闭原因或宽限期用完时，与今天一样停止，本条照旧。换主不受宽限期影响：会话照常由领导处理器以 `leader_changed` 结束（决策 3.1）。不变式是 0109 决策 9 的：没有有效资格确认就不处理业务请求、不提交业务写入。失败场景（soak 第 4 轮）：一次存储卡顿后同一个成员约 2.6 s 后重新当选，资格确认在卡顿中过期、1.1 s 后已恢复，但停止与重新装配用了约 11 s，其间全部会话被结束、agent 重连，安静期内出现一次 12.8 s 的业务中断；按本条，会话不动，中断约 1.1 s。
+     - **资格确认过期而没有否定结论时不停止（2026-12-03 补充，提议中）。** 停止的条件按 ADR 0109 决策 9 区分拒绝与过期：资格确认过期、最近一次确认没有否定结论时，代际进入 15 s 的宽限期，不调 `StopSessions`，会话一个都不结束、不调 `End`，数据通道与退役中的通道照常；宽限期内新的业务请求与 agent 接入由入口以 `proof_expired` 拒绝，经闸门的写入被拒绝，控制器停下；agent 的上报不经闸门，照常落库（与今天撤下排空时相同，见 0109 决策 9）。宽限期内续期成功，什么都不结束；得到否定结论、出现别的关闭原因或宽限期用完时，与今天一样停止，本条照旧。换主不受宽限期影响：会话照常由领导处理器以 `leader_changed` 结束（决策 3.1）。不变式是 0109 决策 9 的：没有有效资格确认就不接纳新的业务请求、不提交经业务写入闸门的写入。失败场景（soak 第 4 轮）：一次存储卡顿后同一个成员约 2.6 s 后重新当选，资格确认在卡顿中过期、1.1 s 后已恢复，但停止与重新装配用了约 11 s，其间全部会话被结束、agent 重连，安静期内出现一次 12.8 s 的业务中断；按本条，会话不动，中断约 1.1 s。
    - **GWKS-655 在这张表下的结果：** 旧 leader 写 ctrl 时中继关了它那一端，2 以 `ctrl_write_failed` 先到，或 1 以 `session_closed` 先到，或 3.1 以 `leader_changed` 先到，结局都是退役，`tunnel` 流跑完。GWKS-645 同理，包括通道晚于结束才挂上的 11。
    - 退役日志的 `reason` 取自这张表：原有的四个值不变（文档与 soak 判定已按它们检索），新增 `ctrl_write_failed`，让 soak 能单独数这一类（GWKS-655 的要求）；`ctrl_write_timeout` 不退役，记在 `agent disconnected` 这一行新增的 `reason` 上。
 
@@ -81,7 +81,7 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
       - **升级之前**：`Hub.ServeWS`（直连的 agent，以及别的成员经成员通道转来的中继连接）对 ctrl 连接先查，不持有就回 HTTP 503，不做 WebSocket 升级与握手。中继的 `attach` 因此失败，按 `relayAttachRetry` 250 ms 重试，首次接入与已接上的一样（`hub/agent_relay.go:304-309`），不把 agent 的连接拆掉。进程内管道由 `memberAgentRelay.attach` 按同一份快照的 `RelayTarget` 选择（`app/member_agent_relay.go:55-62`），不持有时不会选它。数据通道同样先查，不持有就回 503，不进 3 秒 hello 等待（`hub/lane.go:289`）；agent 按 ADR 0096 决策 3 的快速重试处理 503。
       - **握手里、写库之前**：`recordHandshakeFacts`（`hub/session.go:277`）之前再查一次，不持有就按握手失败结束，不写握手事实。
       - **`register` 内**：在 `h.mu` 内、插入表之前查。ADR 0109 先原子替换快照、再关闭旧快照的各个通道，`EndSessions` 的列表也在 `h.mu` 内取，所以每一次登记要么被拒，要么出现在边沿之后那次 `EndSessions` 的列表里。被拒的登记经握手失败结束，不回 `reject`（`reject` 会让 agent 进入 5 分钟退避）；中继已接上过的 250 ms 后重试，首次接入的经 `relayRefused`（`hub/agent_relay.go:337-338`）结束连接、agent 按通常的退避重连（1 s，再被拒时 2 s、4 s）。前两处检查让这种情形只剩检查与登记之间的几毫秒。
-      - **不持有会话的成员不让开流等会话（2026-12-03 补充，提议中）。** ADR 0024 的按节点等待（`hub/session_wait.go:190,263-290`，5 s 预算）在本成员不持有会话时没有意义：节点的下一个会话会登记到别的成员。规则：进入等待时 `!holdsSessions()`，立即以 `ErrDataLaneUnavailable` 回答（代理映射为带 `Retry-After` 的可重试 503，`message` 为 `agent session moved to another member`）；已经在等的，`EndSessions` 结束每个会话时唤醒等这个节点的开流（`h.waits.notify`），醒来后再查一次，不持有就同样立即回答。本成员仍持有会话时（agent 断开后会重连到这里）照旧等满预算。这是决策 2 表最后一列的规则，只读 `holdsSessions`，不新增状态。失败场景（soak 第 4 轮）：leader 让位后它在约 3 s 里接纳的 23 个推理请求，在本成员上等一个已经被中继移到新 leader 的会话，8–10 s 后才得到 503；按本条（加上 0109 决策 1 末段的立即让位），它们立即得到可重试的 503。把这类从未开出的请求转给新 leader（不回 503）不采用，见「不采用的方案」。
+      - **不持有会话的成员不让开流等会话（2026-12-03 补充，提议中）。** ADR 0024 的按节点等待（`hub/session_wait.go:190,263-290`，5 s 预算）在本成员不持有会话时没有意义：节点的下一个会话会登记到别的成员。规则：进入等待时 `!holdsSessions()`，立即以 `ErrDataLaneUnavailable` 回答（代理映射为带 `Retry-After` 的可重试 503，`message` 为 `agent session moved to another member`）；已经在等的，`EndSessions` 每次运行都唤醒 `h.waits` 里所有节点的等待者（不只是这次结束的会话所在的节点），醒来后再查一次，不持有就同样立即回答。只唤醒这次结束的节点不够：中继先改接时，旧 leader 上的会话在 `holdsSessions()` 仍为真时以 `session_closed` 结束（0109 决策 1 末段的立即让位也不改变 `HoldsSessions`），开流随即等「这个节点的下一个会话」；之后的 `EndSessions` 只遍历表里还在的会话，这些节点不会被单独通知。等待者先登记等待、再查 `holdsSessions`，查与登记之间的边沿不会漏掉。唤醒全部等待者每次边沿一次，数量就是此刻在等的开流数。本成员仍持有会话时（agent 断开后会重连到这里）照旧等满预算。这是决策 2 表最后一列的规则，只读 `holdsSessions`，不新增状态。失败场景（soak 第 4 轮）：leader 让位后它在约 3 s 里接纳的 23 个推理请求，在本成员上等一个已经被中继移到新 leader 的会话，8–10 s 后才得到 503；按本条（加上 0109 决策 1 末段的立即让位），它们立即得到可重试的 503。把这类从未开出的请求转给新 leader（不回 503）不采用，见「不采用的方案」。
       - `HoldsSessions(s)` 是 `s.Leader == 0 || (s.Leader == s.Self && s.LeaderHeld)`（0109 决策 2），`Snapshot.Leader` 只随**成功**的观察改变。一次成功的观察说 leader 是别人时为假，与今天关闭会话的条件相同（`member_forward.go:420`）；新增的一种是少数派的旧 leader：观察一直失败、超过持有期（10 s × 档位，0109 的 T3，产品负责人 2026-12-02 确认）后也为假，会话随之以 `leader_changed` 结束、登记被拒。它不是 0109 的业务就绪：观察过了新鲜期（`LeaderFresh` 为假）时 0109 以 `no_known_leader` 拒绝新的 agent 控制连接，`HoldsSessions` 在持有期内仍为真，已有的会话保留——持有期内留着旧的、不收新的，与本决策一致。
    3. **中继独立改接。** 入口成员的中继读同一个所有者的 `memberstate.RelayTarget(Load())`（`LeaderFresh` 时为 `Leader`，否则为 0、等待，与今天的 `observedLeader` 相同），在 `LeaderChanged()` 上等变化（只在 `SessionsVersion` 前进时关闭，资格确认续期与余量采样不会唤醒 1000 条中继），取代 250 ms 的复查（ADR 0109 决策 2）；只有一个非零、且不同于当前这一端的 `RelayTarget` 才算换了成员，才关旧端、接新端（`hub/agent_relay.go:364-398`）。它先于还是晚于 3.1 都可以：先关旧端，旧 leader 上是 `session_closed`；晚关，是 `leader_changed`；结局相同。中继与 hub 读同一个所有者，所以中继不会按新快照接到旧 leader 的进程内管道上、而旧 leader 的 hub 按旧快照放行（`app/member_agent_relay.go:55-62`）。
    4. **数据通道随会话结束，在任何成员上都一样。** 数据通道只在 leader 的 hub 上终结，非 leader 成员只是逐字节转发这条 WebSocket（`member_forward.go:proxyTo`）。旧 leader 的 `End` 退役它并在上面发 `lane.retire`，或者它晚于结束才挂上、由 `attachData` 按同一策略处理（决策 1）；agent 经入口重拨，按 ADR 0096 决策 3 与 ADR 0024 的 3 秒 hello 等待接到新 leader 上中继重放出来的会话。
@@ -143,8 +143,8 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
    0109 改动这些条目时须同时修订本 ADR。
 
 7. **状态的所有者（ADR 0066 的写法用在 server 上）。**
-   - **会话的结束状态归 `hub.Session`。** `closed`、`closeOnce` 与新的结束原因同一时刻失效，收成一条记录 `sessionEnd{once, reason, observedBefore, done}`（`observedBefore` 是决策 3.5 在结束时记下的 `ObservationsStarted()`），另加原子标志 `registered`（兜底计数用）；结束原因 `revoked` 在同一张表里，额外关闭退役中的通道（这一个原因需要遍历 `lanes`，在 `dataMu` 内取出、放锁后关闭）；「已结束」与原因要在 `dataMu` 内可读（决策 1 的晚到通道），所以记录由 `dataMu` 保护，`done` 通道照旧供不取锁的一方等待。当前通道与各通道记录（`data`、`lanes`）已在 `Session` 上。退役中的通道仍由它们自己的等待协程持有、计在会话工作里（ADR 0096），计数见决策 8。
-   - **表的成员关系归 `Hub`**：注销照旧在会话自己的协程里；`Hub` 加三个只读依赖 `holdsSessions`、`handledThrough` 与 `observationsStarted`，构造时给定、不再改（ADR 0066 决策 5、8）；0109 决策 9 的宽限期另给 hub 一个只读函数，回答业务写入此刻是否因宽限期挂起、何时重新打开（报告队列据此等待而不丢弃）；加一个原子计数「未结束的会话」（决策 3.1 的兜底）；加按节点的 `pendingOffline`（决策 3.5），与 `sessions` 同在 `h.mu` 下、同一个键，由写离线的会话、`register` 与 `StopSessions` 清理。`hub` 今天没有字段分类测试，本 ADR 的实现加上 `TestEveryHubFieldIsClassified`。`server_dial` 的「本成员是 leader」由 app 以同一种只读函数传给重拨循环。
+   - **会话的结束状态归 `hub.Session`。** `closed`、`closeOnce` 与新的结束原因同一时刻失效，收成一条记录 `sessionEnd{once, reason, observedBefore, done}`（`observedBefore` 是决策 3.5 在结束时记下的 `ObservationsStarted()`），另加原子标志 `registered`（兜底计数用）；结束原因 `revoked` 在同一张表里，额外关闭退役中的通道（这一个原因需要遍历 `lanes`，在 `dataMu` 内取出、放锁后关闭）。这比今天的 `Kick` 更强（今天只关当前通道）：凭证被收回或节点被删除后，这个节点的任何通道都不该再承载流量，退役中通道上的推理流也一样；「已结束」与原因要在 `dataMu` 内可读（决策 1 的晚到通道），所以记录由 `dataMu` 保护，`done` 通道照旧供不取锁的一方等待。当前通道与各通道记录（`data`、`lanes`）已在 `Session` 上。退役中的通道仍由它们自己的等待协程持有、计在会话工作里（ADR 0096），计数见决策 8。
+   - **表的成员关系归 `Hub`**：注销照旧在会话自己的协程里；`Hub` 加三个只读依赖 `holdsSessions`、`handledThrough` 与 `observationsStarted`，构造时给定、不再改（ADR 0066 决策 5、8）；加一个原子计数「未结束的会话」（决策 3.1 的兜底）；加按节点的 `pendingOffline`（决策 3.5），与 `sessions` 同在 `h.mu` 下、同一个键，由写离线的会话、`register` 与 `StopSessions` 清理。`hub` 今天没有字段分类测试，本 ADR 的实现加上 `TestEveryHubFieldIsClassified`。`server_dial` 的「本成员是 leader」由 app 以同一种只读函数传给重拨循环。
    - **服务状态归 ADR 0109 的所有者**；订阅与接线在 app。`memberForward` 去掉 `sessions`、`drop` 两个依赖。
    - **agent 侧不变**：退役中的通道集合 `conn.RetiringLanes` 仍归 agent 进程（ADR 0096）。
    - 不给 `Controller`、`NodeRuntime` 加字段，不碰 controller，`controller_struct_*` 预算不受影响。`hub.Session` 没有字段分类测试（不像 `Engine`、`Controller`），本 ADR 不新增，只保证字段数不增。新代码放 `hub/session_end.go`：`session.go`（594 行）、`hub.go`（576 行）只删不加。新代码取时间用 `h.now`（`bare_time_now_ctrl_hub` 预算）。
@@ -184,7 +184,7 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
   - 未采用的方案 2：不等，出表后立即按 `holdsSessions()` 判断写或不写。没有新状态，同一 leader 的重连与今天一样通常不受影响（离线写紧跟出表）；中继先于旧 leader 观察到换主的那一种仍可能把节点短暂写成离线，由新 leader 上的首次状态上报纠正（今天的行为）。
   - 也不能只加「等一次观察」而不加记录：它把同一 leader 的重连变成必然的竞争，GWKS-631 那种事件里每个经中继的节点都会中。
 - **不让开流等会话**（2026-12-03 补充，提议中）：本成员不持有会话时，等待中的开流立即得到 503，而不是等满 5 s 再得到同一个 503；没有代价，等待在这种情形下不会成功。客户端仍要重发（server 不转给新 leader，见「不采用的方案」）。
-- **宽限期中保留会话**（2026-12-03 补充，提议中）：取舍见 ADR 0109 决策 9。对会话的代价是：宽限期内 agent 连着一个不处理业务的成员，报告队列可能写满、读循环被挡住最多 15 s。
+- **宽限期中保留会话**（2026-12-03 补充，提议中）：取舍见 ADR 0109 决策 9。对会话的代价是：宽限期内 agent 连着一个不接纳业务的成员，最多 15 s。
 - **T5 纯边沿还是边沿加兜底：** 产品负责人 2026-12-02 决定边沿加兜底（决策 3.1）：兜底每 500 ms 一次原子读加 `RLock` 与 `len`，让漏掉的边沿无害，`server_dial` 也不会卡住；纯边沿要求 0109 的订阅与发布永远正确，一次缺陷就会让 `server_dial` 节点无法换到新 leader。
 
 ## 验证
@@ -203,8 +203,8 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
   - 清理：每条 `pendingOffline` 记录在写完、被取消或 `StopSessions` 之后不剩（「结束一个会话后 hub 里没有它节点的记录」，与 `TestForgetDeploymentLeavesNoMemory` 同一写法）；`hub` 新增 `TestEveryHubFieldIsClassified`，按节点的字段写明清理点。
   - 单机 server 断开照常立即写离线；集群里真掉线约 3 s 内写离线。
 - **`revoked`**（第 1 步）：`Kick` 关闭当前通道与退役中的通道（其上的 `tunnel` 流随之中断）、写离线；生命周期表加 `revoked` 一行，取代 `kick` 一行。
-- **不让开流等会话**（第 3 步，先在 master 上失败）：本成员不持有会话时，进入等待的开流立即得到可重试的 503 与 `agent session moved to another member`；已经在等的在 `EndSessions(leader_changed)` 时立即得到同样的回答（用 `parkedHook` 确认它们在等，测量从结束到回答的时间远小于 5 s 预算）；持有会话的成员上，`session_closed` 之后的等待照旧等到同一节点的下一个会话。
-- **宽限期中的会话**（0109 第 2b 步）：资格确认过期而没有否定结论时，生命周期表的「停止」行不发生：会话、当前与退役中的通道都不结束、不收到 `lane.retire`；宽限期内到达的评测状态在闸门重新打开后落库；宽限期以停止结束时与「停止」行相同。
+- **不让开流等会话**（第 3 步，先在 master 上失败）：本成员不持有会话时，进入等待的开流立即得到可重试的 503 与 `agent session moved to another member`；已经在等的在 `EndSessions(leader_changed)` 时立即得到同样的回答（用 `parkedHook` 确认它们在等，测量从结束到回答的时间远小于 5 s 预算），**包括先以 `session_closed` 结束、开流已在等同一节点的下一个会话、之后才 `EndSessions` 的先后**；持有会话的成员上，`session_closed` 之后的等待照旧等到同一节点的下一个会话。
+- **宽限期中的会话**（0109 第 2b 步）：资格确认过期而没有否定结论时，生命周期表的「停止」行不发生：会话、当前与退役中的通道都不结束、不收到 `lane.retire`；宽限期内到达的评测状态与实例状态照常落库；宽限期以停止结束时与「停止」行相同。
 - **`server_dial`：** 旧 leader 上的 `server_dial` 会话在边沿上结束，新 leader 不等退避立即重拨；followers 不拨、不累积失败。
 - **结构：** 导出面去掉 `Close`（`Kick` 保留，只调 `End(revoked)`）；`hub` 包里一个只看语法树的测试：除 `session_end.go` 外，没有代码对 `Session` 的 `ysess`、`ctrl`、`data` 字段或从 `lanes` 取出的值调 `Close`（`detachDataIfCurrent` 与 `drainRetiredLane` 在被列出的通道级函数里，按函数名而不是文件放行；误报改模式，不加豁免）。
 - **L2 三成员故障注入**（需要数据库辅助程序，带 `GPUWORKS_TEST_STRICT=1`，跳过算失败；在开源 CI 跑带标签测试之前，PR 写明在哪里跑过）：kill -9 leader、SIGSTOP leader 2 s（制造写到一半被断开）、只断成员通道、只断入口、`server_dial` 节点在场；全程按决策 8 的计数断言决策 3 的不变式，换主前开出的慢 `tunnel` 流完整结束。
@@ -222,7 +222,7 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
 4. 离线写（决策 3.5）：`pendingOffline` 与「结束之后开始的观察」，`TestEveryHubFieldIsClassified`。
 5. 文档（「后果」中随实现的部分）与三成员 L2、soak 的不变式断言。
 
-资格确认过期的宽限期（决策 2 停止一条）不在这几步里：它与 hub 报告队列的等待一起由 ADR 0109 的第 2b 步落地，不依赖本 ADR 的其余步骤。
+资格确认过期的宽限期（决策 2 停止一条）不在这几步里：它由 ADR 0109 的第 2b 步落地，不依赖本 ADR 的其余步骤。
 
 ## 后果
 
