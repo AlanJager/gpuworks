@@ -111,6 +111,15 @@ func TestMaterialSelfCheckClosesWhenAMemberLostReceivedBytes(t *testing.T) {
 	if err == nil || !materialReplicationFailureInvalidates(err) {
 		t.Fatalf("lost bytes did not close the source: %v", err)
 	}
+	// The verdict names who refused what, with the code (decision 6).
+	var refusal *materialMemberRefusal
+	if !errors.As(err, &refusal) || refusal.member != f.receivers[0].memberID || refusal.source != f.members[0].ID ||
+		refusal.digest != f.pointer.Digest || refusal.action != materialActionInstalled {
+		t.Fatalf("refusal %+v in %v", refusal, err)
+	}
+	if code := materialManifestRefusalCode(err); code != messages.ErrorMaterialManifestNotCurrent {
+		t.Fatalf("code %q in %v", code, err)
+	}
 }
 
 // An unreachable member no longer hides the verdict of a member after it:
@@ -158,6 +167,10 @@ func TestMaterialProbeTakesASkippedMemberAsPending(t *testing.T) {
 	err = probePublishedMaterialManifest(t.Context(), f.st, f.bundle, f.members[0].ID, f.members[0].KeyFingerprint, f.expected, f.members)
 	if err == nil || !materialReplicationFailureInvalidates(err) {
 		t.Fatalf("probe of a member that lost an acknowledged manifest: %v", err)
+	}
+	var refusal *materialMemberRefusal
+	if !errors.As(err, &refusal) || refusal.member != f.receivers[0].memberID || refusal.action != materialActionVerify || refusal.digest != f.pointer.Digest {
+		t.Fatalf("refusal %+v in %v", refusal, err)
 	}
 }
 

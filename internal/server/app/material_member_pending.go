@@ -28,6 +28,29 @@ func (e *materialMemberPending) Error() string {
 
 func (e *materialMemberPending) Unwrap() error { return e.err }
 
+// The manifest actions a source asks a member to confirm, named in a
+// refusal (ADR 0095 decision 6).
+const (
+	materialActionVerify    = "verify"
+	materialActionInstalled = "installed"
+)
+
+// materialMemberRefusal is one member's failed confirmation of a published
+// manifest, with the parameters that go with the receiver's code: who was
+// asked, whose manifest, which digest and for which action. The code itself
+// stays in the wrapped receiver status (materialManifestRefusalCode).
+type materialMemberRefusal struct {
+	member, source uint64
+	digest, action string
+	err            error
+}
+
+func (e *materialMemberRefusal) Error() string {
+	return fmt.Sprintf("material member %d did not confirm %s of manifest %s of member %d: %v", e.member, e.action, e.digest, e.source, e.err)
+}
+
+func (e *materialMemberRefusal) Unwrap() error { return e.err }
+
 // classifyMemberManifestRefusal turns a member's failed manifest check into
 // what the self-check counts: a pending member when it answered "not
 // received" and the cluster database holds no receipt of it for the published
@@ -59,7 +82,7 @@ func classifyMemberManifestRefusal(ctx context.Context, st *store.Store, pointer
 // every member confirmed, and otherwise one error per member that did not,
 // joined: a verdict among them closes, unreachable and pending members alone
 // do not (materialReplicationFailureInvalidates).
-func confirmMaterialMembers(ctx context.Context, st *store.Store, pointer store.MaterialManifestRecord, sourceID uint64, members []store.ClusterTransportMember, confirm func(store.ClusterTransportMember) error) error {
+func confirmMaterialMembers(ctx context.Context, st *store.Store, pointer store.MaterialManifestRecord, sourceID uint64, members []store.ClusterTransportMember, action string, confirm func(store.ClusterTransportMember) error) error {
 	var failed []error
 	for _, member := range members {
 		if member.ID == sourceID {
@@ -73,7 +96,12 @@ func confirmMaterialMembers(ctx context.Context, st *store.Store, pointer store.
 			return errors.Join(append(failed, err)...)
 		}
 		err = explainMemberReachability(ctx, err, member.Address)
-		failed = append(failed, classifyMemberManifestRefusal(ctx, st, pointer, member, err))
+		err = classifyMemberManifestRefusal(ctx, st, pointer, member, err)
+		var pending *materialMemberPending
+		if !errors.As(err, &pending) {
+			err = &materialMemberRefusal{member: member.ID, source: sourceID, digest: pointer.Digest, action: action, err: err}
+		}
+		failed = append(failed, err)
 	}
 	switch len(failed) {
 	case 0:

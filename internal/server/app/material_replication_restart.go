@@ -110,7 +110,7 @@ func checkMaterialReplicationRestartWithGrant(ctx context.Context, dataDir strin
 	// Every member is asked before anything is decided: a partitioned or
 	// pending member is no evidence about these bytes and the repair run that
 	// follows handles it, but it must not hide a later member's verdict.
-	if err := confirmMaterialMembers(ctx, st, pointer, sourceID, members, func(member store.ClusterTransportMember) error {
+	if err := confirmMaterialMembers(ctx, st, pointer, sourceID, members, materialActionInstalled, func(member store.ClusterTransportMember) error {
 		client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
 		if err != nil {
 			return err

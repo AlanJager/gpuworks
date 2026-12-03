@@ -411,7 +411,7 @@ func probePublishedMaterialManifest(ctx context.Context, st *store.Store, bundle
 	}
 	// A partitioned or pending member must not close this member, nor hide
 	// another member's verdict; the full run that follows handles it.
-	if err := confirmMaterialMembers(ctx, st, pointer, sourceID, members, func(member store.ClusterTransportMember) error {
+	if err := confirmMaterialMembers(ctx, st, pointer, sourceID, members, materialActionVerify, func(member store.ClusterTransportMember) error {
 		client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
 		if err != nil {
 			return err
