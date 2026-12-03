@@ -331,8 +331,9 @@ func TestRegisterEndsTheReplacedSessionOutsideTheHubLock(t *testing.T) {
 	next := f.newSession(t, uuid, "sess-b", true)
 	t.Cleanup(func() { f.h.deregister(next); next.End(endRevoked) })
 
-	// locked reports whether the hub's lock could be taken within a second,
-	// and whether next held the node then.
+	// locked reports whether the hub's lock could be taken, and whether next
+	// held the node then. The defect it catches holds the lock for the whole
+	// End, which the test blocks, so a generous bound misses nothing.
 	locked := func() (took, swapped bool) {
 		got := make(chan bool, 1)
 		go func() {
@@ -343,7 +344,7 @@ func TestRegisterEndsTheReplacedSessionOutsideTheHubLock(t *testing.T) {
 		select {
 		case swapped = <-got:
 			return true, swapped
-		case <-time.After(time.Second):
+		case <-time.After(sessionEndWait):
 			return false, false
 		}
 	}

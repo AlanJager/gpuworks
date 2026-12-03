@@ -110,6 +110,15 @@ func (s *Session) End(reason string) {
 // change or a node's removal takes effect at once, on every lane, rather than
 // at a keepalive or a reconnect. With no session in the table (the node's
 // session ended and its agent has not come back) it still closes them.
+//
+// A retirement that starts concurrently is not in this close: another end
+// taking the first reason (a ctrl break, DropSessions), a concurrent
+// register, a late lane's retirement (attachData), or the span in retireLane
+// between begin and the index. A retiring lane takes no new streams (none is
+// opened on it, and one the agent opens is reset at accept), so on a lane it
+// misses only the tunnels already open at revocation run to their end, the
+// same exposure as a request opened just before Kick. Closing that window
+// would need a per-node revocation mark; it is not kept.
 func (h *Hub) Kick(uuid string) {
 	if s := h.session(uuid); s != nil {
 		s.End(endRevoked)

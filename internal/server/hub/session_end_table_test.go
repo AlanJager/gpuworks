@@ -369,11 +369,11 @@ func (f *sessionEndFixture) check(t *testing.T, old *Session, want sessionEndWan
 				t.Fatalf("the lane was not retired once for %s with its notice sent: %d notices, lines %q", want.lane.retire, notices, lines)
 			}
 		default:
-			// A retirement writes its first line before it closes the lane,
-			// so with the lane closed any retirement of it shows already.
 			if notices, lines := f.agent.notices.Load(), retiring()[f.retiringSeen:]; notices != 0 || len(lines) != 0 {
 				t.Fatalf("the lane was retired, want closed: %d notices, lines %q", notices, lines)
 			}
+			// A second end of the same lane may write its line only after
+			// the lane closed; the end of all session work below shows it.
 		}
 	} else if lines := retiring()[f.retiringSeen:]; len(lines) != 0 {
 		t.Fatalf("a session without a current lane retired one: %q", lines)
@@ -426,6 +426,27 @@ func (f *sessionEndFixture) check(t *testing.T, old *Session, want sessionEndWan
 		if node.State != store.NodeStateOnline {
 			t.Fatalf("the end wrote the node's state: %s", node.State)
 		}
+	}
+
+	// Stopping waits for every piece of session work, every retirement
+	// included, to return: whatever the end started has now run. A second
+	// end of the session's lane would have written a second line, and a lane
+	// left in the retiring index would still be there; StopSessions itself
+	// retires nothing (its begin fails) and empties the index of what it
+	// closes.
+	f.h.StopSessions()
+	wantLines := f.retiringSeen
+	if f.lane != nil && want.lane.retire != "" {
+		wantLines++
+	}
+	if lines := retiring(); len(lines) != wantLines {
+		t.Fatalf("the session's lanes were retired %d times, want %d: %q", len(lines), wantLines, lines)
+	}
+	f.h.retiring.mu.Lock()
+	left := len(f.h.retiring.byNode)
+	f.h.retiring.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("the retiring index kept %d node(s) after all session work ended", left)
 	}
 }
 
