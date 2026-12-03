@@ -21,14 +21,23 @@ import (
 // what is refused here could not have started; a larger request that passes
 // is left to start.
 func (s *Service) sleepHostBacking(engine string, req *dto.DeployRequest, quick deploy.LaunchConfig, nodes ...*store.Node) error {
-	if !req.Sleepable || s.d.HostMemory == nil {
+	if !req.Sleepable {
+		return nil
+	}
+	return s.sleepHostBackingOn(engine, quick, req.VRAMLimitGiB, req.Placement, nodes...)
+}
+
+// sleepHostBackingOn is planning.SleepHostBackingRefusal on each of nodes for
+// the engine's share of one card (sleepPoolBytes).
+func (s *Service) sleepHostBackingOn(engine string, quick deploy.LaunchConfig, vramLimitGiB float64, placement any, nodes ...*store.Node) error {
+	if s.d.HostMemory == nil {
 		return nil
 	}
 	for _, node := range nodes {
 		if node == nil {
 			continue
 		}
-		if err := planning.SleepHostBackingRefusal(node, sleepPoolBytes(engine, quick, req.VRAMLimitGiB, req.Placement, node), s.d.HostMemory); err != nil {
+		if err := planning.SleepHostBackingRefusal(node, sleepPoolBytes(engine, quick, vramLimitGiB, placement, node), s.d.HostMemory); err != nil {
 			return err
 		}
 	}
@@ -181,4 +190,41 @@ func sleepShareGrows(engine string, req *dto.DeployRequest, quick deploy.LaunchC
 		}
 	}
 	return false, nil
+}
+
+// CheckStartSleepHostBacking is the create's host-backing rule for starting
+// dep, a stopped deployment as it will start (an edit with start passes the
+// edited row): POST /deployments/{id}/start and an edit with start ask here.
+// A stopped deployment's instances are gone, so no engine of its holds any
+// host memory and the exemption CheckEditSleepHostBacking gives a sleeping
+// deployment on its own nodes does not hold: it is judged on every node it
+// starts on (editSleepNodes), as a create is (GWKS-646). A deployment that is
+// not stopped starts nothing and is not judged.
+func (s *Service) CheckStartSleepHostBacking(dep *store.Deployment) error {
+	if dep == nil || dep.State != store.DeployStopped || !dep.Sleepable || s.d.HostMemory == nil {
+		return nil
+	}
+	var target *store.Node
+	if dep.NodeID != 0 {
+		node, err := s.d.Store.NodeByID(dep.NodeID)
+		if err != nil {
+			return internal(err)
+		}
+		if withGPUs, err := s.d.Store.NodeWithGPUs(node.UUID); err == nil {
+			node = withGPUs
+		}
+		target = node
+	}
+	nodes, err := s.editSleepNodes(dep, target)
+	if err != nil {
+		return internal(err)
+	}
+	quick, err := StoredLaunchConfig(dep)
+	if err != nil {
+		return internal(err)
+	}
+	if err := s.sleepHostBackingOn(dep.Engine, quick, float64(dep.VRAMLimitBytes)/(1<<30), dep.Placement, nodes...); err != nil {
+		return conflict(err)
+	}
+	return nil
 }

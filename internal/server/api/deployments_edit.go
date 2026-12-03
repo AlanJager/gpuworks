@@ -89,6 +89,14 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, refusal)
 		return
 	}
+	// A start launches the edited configuration on a stopped deployment: it
+	// is judged as POST /start judges it.
+	if edit.Start {
+		if err := a.deployments().CheckStartSleepHostBacking(next); err != nil {
+			writeUseCaseErr(w, err)
+			return
+		}
+	}
 	if len(changes) == 0 && !edit.Start {
 		writeJSON(w, http.StatusOK, dto.DeploymentEditResult{Plan: plan, Deployment: a.deploymentDTO(dep, true)})
 		return
