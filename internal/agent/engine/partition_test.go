@@ -325,6 +325,9 @@ func TestAscendPartitionPreservesLoaderEnv(t *testing.T) {
 			if !ok {
 				t.Fatal(reason)
 			}
+			if ws.InheritImagePreload {
+				t.Fatal("image metadata or explicit deployment value already supplied the preloads")
+			}
 			if got := ws.Env[accelerator.EnvLDPreload]; got != tc.want {
 				t.Errorf("preload = %q, want %q", got, tc.want)
 			}
@@ -332,6 +335,15 @@ func TestAscendPartitionPreservesLoaderEnv(t *testing.T) {
 				t.Errorf("library search path = %q", ws.Env[accelerator.EnvLDLibraryPath])
 			}
 		})
+	}
+	// The legacy inspector may succeed with only an ID.
+	e.driver = imageEnvDriver{}
+	ws := &agentruntime.WorkloadSpec{Image: "legacy"}
+	ok, reason := (ascendPartitionInjector{}).applyWithUsageMount(e, t.Context(), ws, proto.InstanceDesiredState{
+		UUID: "legacy", GPUIndexes: []int{0}, VRAMLimitBytes: 8 << 30,
+	}, false)
+	if !ok || !ws.InheritImagePreload || ws.Env[accelerator.EnvLDPreload] != lib {
+		t.Fatalf("legacy image inheritance = %t, preload %q, preparation %q", ws.InheritImagePreload, ws.Env[accelerator.EnvLDPreload], reason)
 	}
 }
 

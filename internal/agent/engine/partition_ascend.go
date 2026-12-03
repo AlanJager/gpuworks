@@ -105,13 +105,9 @@ func (ascendPartitionInjector) applyWithUsageMount(e *Engine, ctx context.Contex
 	ws.Env[accelerator.AscendEnvDSMIHook] = "1"
 	// torch_npu also checks the process environment when selecting its allocator.
 	// Keep the same mounted library first, followed by any workload preloads.
-	preloads := []string{libTarget}
-	for _, path := range strings.Fields(strings.ReplaceAll(ws.Env[accelerator.EnvLDPreload], ":", " ")) {
-		if path != libTarget {
-			preloads = append(preloads, path)
-		}
-	}
-	ws.Env[accelerator.EnvLDPreload] = strings.Join(preloads, ":")
+	_, preloadKnown := ws.Env[accelerator.EnvLDPreload]
+	ws.InheritImagePreload = !preloadKnown
+	ws.Env[accelerator.EnvLDPreload] = agentruntime.PrependLoaderLibrary(libTarget, ws.Env[accelerator.EnvLDPreload])
 	driverLibraryPath := accelerator.AscendDriverLibraryPath
 	if existing := strings.TrimSpace(ws.Env[accelerator.EnvLDLibraryPath]); existing != "" {
 		ws.Env[accelerator.EnvLDLibraryPath] = driverLibraryPath + ":" + existing
