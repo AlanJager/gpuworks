@@ -124,14 +124,18 @@ func TestMultiNodeCreateUsesTheEvaluatedDataParallelOverride(t *testing.T) {
 // where every catalog recipe keeps it, in the placement resolver
 // (TP_SIZE 4 on eight cards), while its arguments state only the
 // data-parallel degree: two TP4 replicas.
-func installPlacedDPTemplate(t *testing.T, r *autoRig) uint {
+func installPlacedDPTemplate(t *testing.T, r *autoRig, extraArgs ...string) uint {
 	t.Helper()
+	args, err := json.Marshal(append([]string{"--data-parallel-size", "2"}, extraArgs...))
+	if err != nil {
+		t.Fatal(err)
+	}
 	resolver := `{"language":"starlark","resolver":"def resolve(gpu):\n    if gpu.count != 8:\n        return reject(\"this recipe runs on exactly 8 GPUs\")\n    return {\"GPU_COUNT\": 8, \"TP_SIZE\": 4, \"SP_DEGREE\": 1}\n"}`
 	model := store.InferenceModel{ModelID: "org/auto", DisplayTitle: "DP recipe", Source: "upstream",
 		Specs: []store.InferenceSpecRow{{Name: "dp2-tp4", Engine: "vllm", Scenario: "throughput",
 			Image: "vllm/vllm-openai:v0.25.1", Quantization: "bf16", WeightBytes: 1 << 30,
 			WeightSources: `[{"provider":"huggingface","repo_id":"org/auto","revision":"main"}]`,
-			GPUs:          `{"vendor":"nvidia"}`, Args: `["--data-parallel-size","2"]`, Placement: resolver}}}
+			GPUs:          `{"vendor":"nvidia"}`, Args: string(args), Placement: resolver}}}
 	if err := r.st.ReconcileInferenceCatalog([]store.InferenceModel{model}); err != nil {
 		t.Fatal(err)
 	}
@@ -206,4 +210,37 @@ func TestTemplateDataParallelThatDoesNotFitSaysWhy(t *testing.T) {
 	if refusal.Params["reason"] != "no_fit" || reasonParams["gpus"] != float64(8) {
 		t.Fatalf("refusal = %s, want the eight-card set the resolver accepted, refused for memory", rec.Body)
 	}
+}
+
+// With the routed experts spread over both replicas (vLLM
+// --enable-expert-parallel), a replica's four cards hold the non-expert part
+// and half of the experts, not the whole 626 GiB checkpoint over TP4: the
+// recipe fits eight 141 GiB cards (Amazon Ergo's DP2 x TP4 measured 82.4 GiB
+// per card) with no memory contract in the template.
+func TestExpertParallelTemplateIsSizedByItsShareOfTheExperts(t *testing.T) {
+	r := newAutoRig(t, 1)
+	eightGPUNode(t, r, "au-1")
+	templateID := installPlacedDPTemplate(t, r, "--enable-expert-parallel")
+	for _, table := range []string{"inference_specs", "models"} {
+		if err := r.st.DB().Exec("UPDATE "+table+" SET weight_bytes = ?", int64(626)<<30).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := fmt.Sprintf(`{"name":"placed-ep","served_name":"placed-ep","template_id":%d,"template_spec_name":"dp2-tp4","placement_mode":"auto","quick_params":{}}`, templateID)
+	rec := r.do(r.session, http.MethodPost, "/api/v1/evaluate", body)
+	var preview struct {
+		OK        bool `json:"ok"`
+		Breakdown struct {
+			WeightBytes    int64 `json:"weight_bytes"`
+			TensorParallel int   `json:"tensor_parallel"`
+		} `json:"breakdown"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil || rec.Code != http.StatusOK || !preview.OK {
+		t.Fatalf("evaluate=%d %s, %v", rec.Code, rec.Body.String(), err)
+	}
+	perCard := float64(preview.Breakdown.WeightBytes) / float64(max(preview.Breakdown.TensorParallel, 1)) / float64(1<<30)
+	if preview.Breakdown.TensorParallel != 4 || perCard < 80 || perCard > 90 {
+		t.Fatalf("breakdown = %+v (%.1f GiB per card), want TP4 and about 86 GiB of weights per card", preview.Breakdown, perCard)
+	}
+	r.mustCreate(t, body)
 }

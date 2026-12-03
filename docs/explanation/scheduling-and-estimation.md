@@ -81,6 +81,11 @@ GiB、每卡可用 72.0 GiB"这种自相矛盾的提示。显存类结论只在�
 再由 internal/server/estimate 按 tensor parallel 数把权重、多模态 encoder 字节均分到每张候选卡；
 权重字节本身由 modelmeta 从模型仓库文件清单/safetensors index 得出、作为参数传入，pkg/estimate
 不解析权重。估算只按 tensor parallel 均分，不建模 pipeline parallel；多机部署里 PP 的取值和限制见[多机推理](../how-to/multi-node-inference.md)。
+数据并行的每个副本各放一份权重，唯一的例外是 vLLM 开了 `--enable-expert-parallel`（或 `-ep`）
+且 DP > 1：专家并行组是 TP × DP，路由专家分散到所有副本上，一个副本的卡只放非专家部分和自己那份
+专家。这时一个副本按「权重 × (10% + 90% ÷ DP)」估算再按 TP 均分，其中 10% 是假定的非专家占比
+（实测的大 MoE 都在它之下，如 DeepSeek-V3 约 3%、Amazon Ergo 约 8%，所以略偏保守）；磁盘准入仍按
+完整权重计。非专家部分更大的模型会被略微低估，模板可以用放置解析器声明实测的每卡显存。
 
 估算的输入形状来自 pkg/modelconfig。同一个架构事实在各仓库写法不同，读取时就统一：层数/头数
 （num_layers、decoder_layers）、注意力的嵌套位置（text_config、llm_config、talker_config、

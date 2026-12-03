@@ -83,6 +83,12 @@ to calculate KV cache bytes, then adds fixed costs from the engine profile: engi
 internal/server/estimate then divides the weight and multimodal encoder bytes evenly across candidate GPUs according to the tensor parallel count.
 The weight bytes themselves are derived by modelmeta from the model repository's file list or safetensors index and passed as an argument; pkg/estimate
 does not parse weights. Estimation divides memory only by tensor parallelism and does not model pipeline parallelism. For PP values and restrictions in multi-node deployments, see [Multi-Node Inference](../how-to/multi-node-inference.md).
+Each data-parallel replica holds its own copy of the weights, with one exception: vLLM with `--enable-expert-parallel` (or `-ep`)
+and DP > 1. The expert-parallel group is then TP × DP and the routed experts are spread over every replica, so the cards of one replica
+hold the non-expert part and only their share of the experts. One replica is then sized as "weights × (10% + 90% ÷ DP)" and divided by TP,
+where 10% is the assumed non-expert share (measured large MoE models sit below it, about 3% for DeepSeek-V3 and 8% for Amazon Ergo, so
+the estimate errs high); disk admission still counts the whole checkpoint. A model with a larger non-expert part is slightly underestimated,
+and its template can state the measured per-GPU memory through its placement resolver.
 
 The input shape for estimation comes from pkg/modelconfig. The same architectural facts can be expressed differently across repositories and are normalized when read: layer/head counts
 (num_layers, decoder_layers), nesting locations for attention configuration (text_config, llm_config, talker_config,
@@ -113,4 +119,4 @@ Parallelism is a runtime fact: ordinary specs derive tp from the number of alloc
 avoids duplicating tp/nodes in the catalog, where they could conflict with the actual GPU set, and lets the preview and actual controller share ResolveLaunch.
 
 <!-- translation-source-sha256: b85436aa827ce6f0a9fb89a47bbf49ed50011645add01224bc0dc3cc8afd8a52 # Scheduling and GPU Memory Estimation -->
-<!-- translation-source-sha256: 636365f8cc58e6ee9f9789658226e63db872a7b921648013c7f85a2463cdaf0e ## Node Placement for Single-Node Replicas -->
+<!-- translation-source-sha256: cf59098ab3b322a171c0e72d3ea25492987873ce1aaf21c873c254c78365bb77 ## Node Placement for Single-Node Replicas -->
