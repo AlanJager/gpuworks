@@ -237,29 +237,19 @@ func TestDeletingANodeAnnouncesTheInstanceRowsThatGoWithIt(t *testing.T) {
 }
 
 // The reference check reads the nodes' instances and the deployments whose
-// node_id they are over the node indexes; of the stored node lists it reads
-// only those that can name another node (listsOtherNodes), never every
-// deployment's columns.
+// node_id they are over the node indexes, and the deployments it reports by
+// id. The one read that walks the deployments table is the stored node
+// lists (listsOtherNodes): it reads only id and node_ids, and only of the
+// deployments whose list can name a node other than their node_id, so no
+// single-node deployment's list is decoded. The plans are those of the
+// statements nodeReferences runs.
 func TestNodeReferenceQueriesUseTheNodeIndexes(t *testing.T) {
 	st := newTestStore(t)
-	for name, c := range map[string]struct{ query, index string }{
-		"instances on the nodes":   {"SELECT deployment_id, node_id FROM instances WHERE node_id IN (1, 2) AND state NOT IN ('removing', 'pending-removal')", "idx_instances_node_id"},
-		"deployments on the nodes": {"SELECT id, node_id FROM deployments WHERE node_id IN (1, 2)", "idx_deployments_node_id"},
-	} {
-		var plan []struct{ Detail string }
-		if err := st.DB().Raw("EXPLAIN QUERY PLAN " + c.query).Scan(&plan).Error; err != nil {
-			t.Fatal(err)
-		}
-		used := false
-		for _, p := range plan {
-			used = used || strings.Contains(p.Detail, c.index)
-		}
-		if !used {
-			t.Errorf("%s does not use %s: %v", name, c.index, plan)
-		}
-	}
-	// Single-node deployments are not read for their lists at all.
 	node, err := st.RegisterNode("n", HashToken("n"), "n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := st.RegisterNode("o", HashToken("o"), "o")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +258,38 @@ func TestNodeReferenceQueriesUseTheNodeIndexes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	multi, _ := st.CreateDeployment(&Deployment{Name: "multi", ServedName: "multi", NodeID: node.ID, NodeIDs: jsonUintList(node.ID, node.ID+1), NNodes: 2, State: DeployStopped})
+	multi, err := st.CreateDeployment(&Deployment{Name: "multi", ServedName: "multi", NodeID: other.ID, NodeIDs: jsonUintList(other.ID, node.ID), NNodes: 2, State: DeployStopped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refs []DeploymentReference
+	plans := executedPlans(t, st.DB(), func() { refs, err = nodeReferences(st.DB(), []uint{node.ID}) })
+	if err != nil || len(refs) != 4 {
+		t.Fatalf("references = %+v, %v; want the three single-node deployments and multi", refs, err)
+	}
+	placed, lists := 0, 0
+	for _, p := range plans {
+		switch {
+		case strings.Contains(p.SQL, "FROM instances WHERE node_id IN"):
+			placed++
+			for _, index := range []string{"idx_instances_node_id", "idx_deployments_node_id"} {
+				if !p.uses(index) {
+					t.Errorf("%s does not use %s: %v", p.SQL, index, p.Plan)
+				}
+			}
+		case strings.Contains(p.SQL, listsOtherNodes):
+			lists++
+			continue
+		}
+		for _, table := range []string{"instances", "deployments"} {
+			if p.scans(table) {
+				t.Errorf("%s scans %s: %v", p.SQL, table, p.Plan)
+			}
+		}
+	}
+	if placed != 1 || lists != 1 {
+		t.Fatalf("ran %d placement and %d list reads, want one each: %+v", placed, lists, plans)
+	}
 	var listed []Deployment
 	if err := st.DB().Select("ID").Where(listsOtherNodes).Find(&listed).Error; err != nil || len(listed) != 1 || listed[0].ID != multi.ID {
 		t.Fatalf("lists read = %+v, %v; want only the multi-node deployment's", listed, err)
