@@ -23,6 +23,9 @@ func (r *evaluateState) resolveEngineAndModel() bool {
 	if sleepErr := planning.SleepDeclarable(r.req.Sleepable, r.eng.Name(), ""); sleepErr != nil {
 		r.errs.add("sleepable", SleepDeclarationError(sleepErr))
 	}
+	if r.excludeDeployment != 0 {
+		r.errs.add("yield_policy", ValidateEditYieldPolicy(r.req.YieldPolicy, "yield_policy"))
+	}
 	// Whether the form may offer a yield policy other than never: the create's
 	// own check, answered even when a field error stops the preview below.
 	yieldEligible := dto.EligibilityOf(planning.DraftYieldPolicyRefusal(r.req.Sleepable, r.eng.Name(), r.req.NNodes, placementPD(r.req) != nil))

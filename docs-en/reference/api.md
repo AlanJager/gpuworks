@@ -1113,6 +1113,8 @@ This endpoint does not simulate placement. Whether nodes that "appear to have fr
 
 `deployment` is the modified draft. A `locked` field, when stated, must match the draft (omitted means unchanged); otherwise the response is 400 `DEPLOYMENT_FIELD_NOT_EDITABLE` (`params.field`). Other fields are validated by the create rules (parameter dictionary, node requirements, health checks, the "never fits" check `DEPLOYMENT_NEVER_FITS`, and so on). A single-node deployment whose edited replica count exceeds what its pinned whole cards hold at once is refused with 400 `PINNED_GPUS_TOO_FEW`; an edit that changes none of the cards, the parallelism, the node or the dGPU quota and does not raise the replica count (only lowering replicas, for example) is not subject to it. While the yield policy is not `never`, `sleepable` cannot be turned off (yielding is sleeping): 400 `YIELD_POLICY_NEEDS_SLEEP` (`params.policy`); set the policy back to `never` with `PUT /deployments/{id}/yield-policy` first. A sleepable edit is checked for host memory as a create is, on every node the edited deployment runs on (for a single-node deployment, the node it is pinned to or runs on, plus the nodes its replicas run on): on a Hygon node that cannot back the sleep pool it returns 409 `SLEEP_HOST_BACKING_INSUFFICIENT`. A deployment that is already sleep-capable, stays on its nodes and does not grow its share per card (`gpu_memory_utilization`, `vram_limit_gib`, the cards it may take) is not checked again, since its own engine already holds that memory; moving it to another node or growing its share is checked. A stopped deployment has no engine holding that memory, so an edit with `start` is checked as `POST /deployments/{id}/start` is.
 
+Change the yield policy through `PUT /api/v1/deployments/{id}/yield-policy`. An edit or dry run with `deployment.yield_policy` returns 400 `REQUEST_FIELD_MISPLACED`. An edit preview reports the error on `yield_policy`. The `params.use` value names the route for changing the policy.
+
 The launch configuration starts from the configuration the deployment stores and does not reapply the template: values sent back unchanged from the draft stay as they are, and only changed values are checked against the parameter dictionary's ranges. Template changes made after the deployment are not brought in by an edit, and dictionary defaults the deployment never had are not added.
 
 `?dry_run=1` returns only the plan and writes nothing:
@@ -1736,6 +1738,8 @@ instead of filling them for the user: the launch entrypoint or the engine versio
 “Auto.” You can still explicitly enable or disable them; explicit values are emitted as usual and are not rejected. The engine adapter makes this determination;
 it cannot be inferred from whether a template specifies a flag. A user's entrypoint override for a new deployment takes precedence over the template entrypoint. Manual commands are not interpreted as
 structured engine parameters.
+
+Set `sleepable` at the top level of the deployment request and set `env_unset` under `container_overrides`. If either key appears in `quick_params`, evaluation reports a field error and create and edit return 400 `REQUEST_FIELD_MISPLACED`. The `params.use` value names the correct request field.
 
 **Submit parameters according to the selected engine's dictionary.** If a request explicitly supplies a value for a key in
 `quick_params` but the selected engine's dictionary has no flag for that key (or the key is a
@@ -2639,7 +2643,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 2c51c27615111c694bd73ca778bbdb5fcfdb217c1c047334fbff2cbf8f8e93f5 ### Query Deployment Details -->
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
-<!-- translation-source-sha256: 65f24a551fe176b46551b62be2c8ed697837724f6962fb24181dd7b3a2a26ba0 ### Edit a Deployment -->
+<!-- translation-source-sha256: 5ca641248ced762b5403faf7ef30f7a333bd5ff4d42e607ae09e3615b5e681c9 ### Edit a Deployment -->
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 <!-- translation-source-sha256: 4d84620768f7334d6cfd9a5bdc9ed1360dff841208da5342b4162bdd5424339e ### Adjust the GPU Memory Limit -->
 <!-- translation-source-sha256: 7b3f7296ca76c39ca77a286b7fcaa02b91d889acf33dd181f7a0d3b6d664487b ### Suggest Nodes for a Multi-Node Replica -->
@@ -2657,7 +2661,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 99cec27f97b0cba35ae587c6f8f1d0e4db3140bf5d2c66f33b077d36ccae5d92 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
-<!-- translation-source-sha256: 72b1042346cc8f5f005b55a7e13011fbccf1eaf1f45e2e957101628d865880f3 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: 310d4fc750ecd9c0109fcb07e8a494b9661ec3fa432ef114550b41fc47242d5f ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 9f8a3516a280d1a3e2a18af49c40a46805afee81b24826d73adb33ecc7a1fac3 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: 78b6c4a0d5861daf7f7b77e193ce728917a367ba1ad375da7aac3df59db5d1ae ## Benchmarks -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->

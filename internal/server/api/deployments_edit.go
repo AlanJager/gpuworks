@@ -218,6 +218,9 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	internal := func(err error) (*store.Deployment, map[string][]string, int, error) {
 		return nil, nil, http.StatusInternalServerError, err
 	}
+	if err := deployment.ValidateEditYieldPolicy(req.YieldPolicy, "deployment.yield_policy"); err != nil {
+		return bad(err)
+	}
 	next := *dep
 	// The deployment's shape and vendor are not the edit's: an unstated
 	// field reads as the deployment's own.
