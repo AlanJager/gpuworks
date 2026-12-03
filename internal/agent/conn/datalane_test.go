@@ -41,6 +41,9 @@ type laneTestServer struct {
 	// dataStatus, while non-zero, answers data-lane dials with that HTTP
 	// status before any upgrade, as a member refusing with 503 does.
 	dataStatus int
+	// refuseData, while set, answers data-lane dials before any upgrade
+	// when it returns true, as a member refusing with its own headers does.
+	refuseData func(http.ResponseWriter) bool
 	// stallTelemetry, while open, keeps telemetry streams from being read,
 	// as a server waiting for ingest room does.
 	stallTelemetry chan struct{}
@@ -60,7 +63,7 @@ func (s *laneTestServer) handle(w http.ResponseWriter, r *http.Request) {
 	lane := r.URL.Query().Get("lane")
 	if lane == proto.LaneData {
 		s.mu.Lock()
-		status := s.dataStatus
+		status, refuse := s.dataStatus, s.refuseData
 		if status != 0 {
 			s.dataHellos = append(s.dataHellos, proto.DataHello{})
 			s.helloTimes = append(s.helloTimes, time.Now())
@@ -68,6 +71,9 @@ func (s *laneTestServer) handle(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		if status != 0 {
 			http.Error(w, "refused", status)
+			return
+		}
+		if refuse != nil && refuse(w) {
 			return
 		}
 	}

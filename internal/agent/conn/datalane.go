@@ -69,14 +69,7 @@ func (c *Conn) runDataLane(ctx context.Context) {
 			} else {
 				c.log.Debug("data lane ended", "err", safeConnectionError(err))
 			}
-			if time.Now().Before(fastUntil) && retireRetryable(err) {
-				// A member's view of the new leader may lag the retirement:
-				// retry quickly for about as long as that view stays fresh.
-				delay = retireFastRetryDelay()
-			} else {
-				attempt++
-				delay = dataLaneBackoff(attempt)
-			}
+			delay, attempt = dataLaneRedialDelay(err, attempt, time.Now().Before(fastUntil))
 		default:
 			// A clean return means the lane served for a while and then closed;
 			// reset backoff so a transient drop recovers promptly.
@@ -85,11 +78,47 @@ func (c *Conn) runDataLane(ctx context.Context) {
 		if err != nil {
 			c.emitDataConnectionFailure(err, time.Now().Add(delay))
 		}
-		select {
-		case <-ctx.Done():
+		if !c.waitRedial(ctx, delay) {
 			return
-		case <-time.After(delay):
 		}
+	}
+}
+
+// dataLaneRedialDelay is the wait after a failed data-lane attempt and the
+// backoff attempt it leaves, in this order: while a retirement's window lasts
+// (ADR 0096) a cluster settling on its leader is retried quickly, since a
+// member's view of the new leader may lag the retirement, and that window is
+// shorter than any Retry-After; a refusal that says to come back later waits
+// what it says and starts the backoff again; anything else backs off.
+func dataLaneRedialDelay(err error, attempt int, inRetireWindow bool) (time.Duration, int) {
+	if inRetireWindow && retireRetryable(err) {
+		return retireFastRetryDelay(), attempt
+	}
+	if d, ok := RetryLaterDelay(err); ok {
+		return d, 0
+	}
+	attempt++
+	return dataLaneBackoff(attempt), attempt
+}
+
+// waitRedial waits d before the next data-lane attempt; false when ctx ended
+// first.
+func (c *Conn) waitRedial(ctx context.Context, d time.Duration) bool {
+	if c.redialWait != nil {
+		return c.redialWait(ctx, d)
+	}
+	return sleepContext(ctx, d)
+}
+
+// sleepContext waits d, or until ctx ends; false when ctx ended first.
+func sleepContext(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
 	}
 }
 
@@ -121,7 +150,7 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 		// An old server has no data route: it answers non-101. Report it once so
 		// the operator sees single-lane operation, then let backoff keep it quiet.
 		if resp != nil {
-			return &dataLaneDialError{status: resp.StatusCode, err: err}
+			return &dataLaneDialError{status: resp.StatusCode, err: retryLaterOf(resp, err, time.Now())}
 		}
 		return err
 	}

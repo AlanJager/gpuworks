@@ -19,9 +19,20 @@
 - **业务由数据库 leader 所在的成员提供**：其他成员收到业务请求（管理接口、控制台、`/v1` 推理、agent 接入）后，经成员之间的双向 TLS 通道原样转给它，所以经入口访问时落在哪个成员上结果都一样。`/healthz` 和 `/api/v1/readyz` 由收到请求的成员自己回答；`/healthz` 在成员业务关闭时也回 200，只是不带节点数和连接数（见 [API 参考](../reference/api.md)）。暂时观察不到 leader 的成员对业务请求回 503，没有任何内容被提交，客户端可以重发；入口不重放已经发出的请求，只在连接建立失败时改连别的成员。观察不到 leader 的成员 readyz 不因此改变，因为选举期间每个成员都观察不到 leader。
 - **到 leader 的成员通道不通的成员不就绪**：不是 leader 的成员每 2 秒（随存储档位放大）经成员通道探测一次观察到的 leader，连续 2 次失败（连不上、超时、leader 在这条通道上不接纳本成员）后，`/api/v1/readyz` 和业务请求都立即回 503，拒绝代码 `leader_unreachable`，不再把业务转过去挂住；通道对同一个 leader 一直不通超过一次选举的时长后，它中转的 agent 会话被结束一次，agent 经入口重连到能到达 leader 的成员（leader 被杀死后的选举期间看到新 leader 时不结束，中转自己把会话接过去）；通道不通期间新的 agent 连接同样回 503。探测成功 1 次即恢复。leader 和能到达它的其他成员不受影响，所以入口只摘掉这一个成员。日志里记一行 `route to the database leader is down`，恢复时记 `route to the database leader carries again`。依据见 [ADR 0106](../adr/0106-follower-readiness-follows-the-forward-path.md)。
 - **向不能提交写入的成员发写请求**：返回 503，没有任何内容被提交，客户端可以重发。
-- **成员尚未开放业务**（刚启动、与多数失联，或材料尚未校验完成）：业务请求和 `/api/v1/readyz` 都返回 503，正文是 `member business service is not ready`。
+- **成员尚未开放业务**（刚启动、与多数失联，或材料尚未校验完成）：业务请求和 `/api/v1/readyz` 都返回 503，正文是 `member business service is not ready`，带 `Retry-After: 2`。
+- **控制面恢复后 agent 多快重连**：成员关闭、正在停止、观察不到 leader 或到 leader 的成员通道不通时，给 agent 接入（`/api/v1/agent/connect`，WebSocket 升级之前）的 503 都带下表的拒绝代码，状态会自己结束的还带 `Retry-After`（一般是 2 秒，集群升级期间是 5 秒）；`member_revoked`、`cluster_identity_conflict`、`target_not_current` 要运维处理才会结束，不带 `Retry-After`。agent 的控制通道和数据通道这样重连：
+  - **收到带 `Retry-After` 或拒绝代码的 503 或 429**：按 `Retry-After` 等待（只带拒绝代码时按 2 秒），不少于 1 秒、不多于 10 秒，再加至多一半的随机量（所以最长 15 秒），并把退避从头算。上面三个要运维处理的代码，即使带了 `Retry-After`，也按下面的退避。
+  - **server 接受了（回了注册确认）并服务了至少 10 秒的会话断开**（例如 leader 换了）：在 0 至 1 秒内随机选一个时刻重连，退避从头算，不管之前的停机让退避涨到了多少。注册后不到 10 秒就被断开的会话按退避逐级拉长，所以接受了又立刻断开的 server 不会被连续重拨。
+  - **连接得不到控制面的回答**（拒绝连接、复位、超时、TLS 失败、入口自己回的没有这两个头的 503）：上一个被服务过的会话断开后的 10 分钟内，等待依次取 1、2、4、5、5……秒的后一半里的随机值，即至多 5 秒；10 分钟足以覆盖全部停机后错峰启动、逐个替换成员和集群升级的关闭窗口，超过之后说明控制面不是在重启，而是长期不在（地址变了、被撤掉），回到通常的 1、2、4……30 秒，免得整个机群一直每几秒探测一次。从没被服务过的 agent 也按通常的序列。
+  - **401/403 这类鉴权拒绝**：通常的 1、2、4……30 秒；握手里 node token 被拒绝仍等 5 分钟。
+
+  `/api/v1/readyz` 在时刻 T 转为 200 之后，agent 多久重新连上取决于入口：
+  - **直连成员或 keepalived VIP**（agent 的连接直接到达成员，成员的 503 原样到 agent）：在大约一个 `Retry-After` 内，一般 T 之后 2 至 3 秒，集群升级结束后 5 至 7.5 秒。
+  - **按 readyz 摘除成员的负载均衡**（例如 HAProxy `inter 2s fall 2 rise 2`）：全部成员都不就绪时，入口把它们都摘掉，agent 只得到复位或入口自己的 503，收不到成员的 `Retry-After`。入口要在连续 `rise` 次检查成功（上例约 4 秒）后才把成员放回，agent 再在至多 5 秒内连上，所以是 T 之后至多“入口放回成员的时间 + 5 秒”，上例约 9 秒。上一个被服务过的会话断开超过 10 分钟的 agent，以及从没连上过的 agent，最多还要多等一个 30 秒的退避。
+
+  数据通道在退役通知后的约 3 秒里对 503 快速重试（[ADR 0096](../adr/0096-inference-streams-survive-a-session-move.md)），比 `Retry-After` 更快，这段时间里以它为准。agent 只看这两个头在不在，以及代码是不是上面三个要运维处理的，不依赖其他代码的取值。server 对 agent 接入没有准入限流：控制面恢复时整个机群的注册在上面的时间窗里摊开，没有更多的削峰。server 主动拨号（`server_dial`）的 agent 不拨出，不受影响。
 - **成员启动时数据库暂时答不上来**：另一个成员正在恢复，或全部停机后错峰启动时，数据库对成员启动时的读取（身份与表结构、扩展模块的表结构、维护阶段、对加入时收到的目录包的数据库引用；读这些包本身的文件不在此列）可能回答忙（`SQLITE_BUSY` 及其恢复中的变体）或中断（`SQLITE_INTERRUPT`）。成员不退出，业务保持关闭（`/api/v1/readyz` 回 503），间隔逐步拉长到 5 秒重新读取，读到后照常开放业务；日志里先记一行 `cluster database cannot answer this member's startup read yet`，仍在等待时每 30 秒再记一行，带读取的步骤（`step`）、已尝试次数、已等待时长和原因，读到之后记一行 `cluster database answered this member's startup read after waiting`。失去多数时同样等待，不缩小成员集合。数据库损坏、表结构或集群身份不符仍让 server 拒绝启动。
-- **成员为什么拒绝了请求**：上面这种 503，以及 leader 对未被接纳的成员转来的请求所回的 403，都带响应头 `X-Gpuworks-Refusal`，值是下表中的一个代码。它在鉴权之前给出，只含代码，不含地址和身份。带令牌的 `GET /api/v1/healthz` 在出现过拒绝之后多一个 `business_refusals` 字段，按代码给出进程启动以来的次数。两者是给运维和采集工具看的诊断信息，代码可能随版本变化，不要让客户端依赖它们。
+- **成员为什么拒绝了请求**：上面这种 503，以及 leader 对未被接纳的成员转来的请求所回的 403，都带响应头 `X-Gpuworks-Refusal`，值是下表中的一个代码；状态会自己结束的 503 另带 `Retry-After`。它在鉴权之前给出，只含代码，不含地址和身份。带令牌的 `GET /api/v1/healthz` 在出现过拒绝之后多一个 `business_refusals` 字段，按代码给出进程启动以来的次数。两者是给运维和采集工具看的诊断信息，代码可能随版本变化，不要让客户端依赖它们；本产品的 agent 只看这个头是否存在、代码是否是 `member_revoked`、`cluster_identity_conflict`、`target_not_current` 之一（见上面“控制面恢复后 agent 多快重连”），这三个代码的含义不会改变。
 
   | 代码 | 含义 |
   |---|---|
@@ -33,6 +44,7 @@
   | `sessions_not_routable`、`target_not_current` | 成员不能接收会话调用，或它的目标版本不是当前版本 |
   | `no_known_leader`、`not_the_leader`、`leader_unreachable` | 最近几秒没有观察到 leader；转来的请求到了不是 leader 的成员；转给 leader 失败，或到 leader 的成员通道被判定不通（这时也出现在 `/api/v1/readyz`） |
   | `forward_peer_unidentified`、`forward_not_ready`、`forward_peer_undecided`、`forward_peer_not_admitted` | leader 一侧：转发方没有成员证书；成员通道未就绪；对转发方的资格得不到答复；转发方未被接纳（403） |
+  | `stopping` | server 进程，或接纳这个请求的业务代际，正在停止；不计入 `business_refusals`，因为回答它的进程或代际正在离开，之后没有人读这个计数 |
   | `proof_headroom`、`proof_epoch_changed`、`proof_owner_changed`、`renewal_unavailable`、`request_canceled`、`request_deadline` | 只出现在 `/api/v1/readyz`：资格确认即将到期或在探测途中变化，探测被取消或超时 |
   | `other` | 表中没有的原因 |
 - **成员为什么关闭了业务**：成员关闭业务接纳时，在日志里留一行 `closed business admission`，其中 `caller` 是下表中的一个原因，`first_of_period` 说明它是不是这一段关闭期的第一次。同一段关闭期里每个原因只记一行；成员已经关闭之后，资格确认自己的失败不再记这一行，而是记在 `candidate material proof failed while business admission is closed` 里。恢复时记一行 `candidate material proof succeeded after business admission closed`，其中 `close_callers` 是这段时间里出现过的原因个数。`caller` 的值只会是表里的词，不含函数名和行号；按旧形式（例如 `caller=app.(*materialEligibility).Reprove:422`）匹配日志的采集脚本需要改成匹配这些词。与拒绝代码一样，它们是诊断信息，可能随版本变化。

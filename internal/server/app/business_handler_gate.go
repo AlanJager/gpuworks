@@ -89,7 +89,7 @@ func (g *businessHandlerGate) serveClosed(w http.ResponseWriter, r *http.Request
 		return
 	}
 	g.refusals.mark(w, r, reason)
-	http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+	answerNotReady(w)
 }
 
 // livenessProbe is the public GET /healthz. It answers 200 in either state:
