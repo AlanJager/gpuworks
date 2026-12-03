@@ -1,6 +1,6 @@
 # ADR 0115: 材料同步每组文件只做一次成员资格授权，授权与这组收据在同一个事务里提交
 
-日期：2026-12-03 · 状态：提议中。产品负责人 2026-12-03 接受「材料同步按组授权，不再每个文件授权一次」的方向，并决定本 ADR 先于企业版安装器按步骤判断进展的设计（企业仓库 ADR 0043）实施；后者依赖本 ADR 的决策 1 与决策 5。本 ADR 给出具体做法，待评审后再写代码。
+日期：2026-12-03 · 状态：已接受，已实施（GWKS-455）。产品负责人 2026-12-03 接受「材料同步按组授权，不再每个文件授权一次」的方向，并决定本 ADR 先于企业版安装器按步骤判断进展的设计（企业仓库 ADR 0043）实施；后者依赖本 ADR 的决策 1 与决策 5。本 ADR 给出具体做法，评审之后实施，实施时发现的几处出入见「实施状态」。
 
 ## 背景
 
@@ -161,4 +161,13 @@
 
 ## 实施状态
 
-未实施。实现与它的测试是一个合并请求；企业仓库跟进固定的开源版本之后，企业版安装器（企业仓库 ADR 0043）才实施。
+已实施，实现与它的测试是一个合并请求；企业仓库跟进固定的开源版本之后，企业版安装器（企业仓库 ADR 0043）才实施。
+
+- 组授权是 `store.RecordVerifiedMaterialRemoteReceipts`，它与 `GrantClusterMembership` 共用同一段重做循环（`repeatInterruptedClusterGrant`）。`material_replication_batch.go` 里的 `requireCurrentMaterialPeer` 删除；`RecordMaterialRemoteReceipts` 没有其他调用方，一并删除，它的校验并入新方法。
+- 授权次数（确定性测试 `TestNativeMaterialReceiptsShareOneGrantPerGroup`，三个真实投票成员）：344 个文件的清单，一轮发给一个成员，发送方授权从 344 次降到 11 次，冷、暖两种情况相同。发给两个对方时一轮 22 次。负载下三成员安装的前后对比（「测试」里的回归一条）与 `slow-storage@200ms` 上的事务时长不在这个合并请求里测。
+- 与「测试」的写法有三处出入：
+  - 发送方的 `material_grant_sequence` 也被接收端每个请求的授权加一（接收端递增的是请求方的接纳记录），所以「恰好加 2」量的是发送方自己的授权，即序号的增量减去接收端收到的请求数。
+  - 名单在提交前后变化属于决策 3 的「没有回答」，会整段重做：变化很快稳定时重做成功，序号多加一次；一直不稳定时重做到调用方取消或 5 秒用完为止，返回名单变化的错误，已提交的收据留下。两种都测了。
+  - `ReadRemoteMaterialProgress` 只把来源键与该成员当前公钥、集群 ID 都相符的清单指针算作已发布，同一个 ID 上旧持有者留下的指针不算。
+- 让出：批量读取成功的一组，第二次让出在批量读取之后、逐个接受文件之前；接受完文件后紧接着就是组授权。若此前有尚未读回的上传，组授权之前先读回并授权这批上传，这与今天的顺序相同。
+- 改了期望的已有测试（规则改动）：`material_receipt_hints_dqlite_test.go` 的 warm33 由 35 次授权改为 4 次（2 次接收端读取 + 2 组）；`material_warm_hint_before_proof_test.go` 由 5 改为 4；`material_warm_hint_contract_test.go` 的 shared-budget、partial-bytes、no-yield 序号各减去逐文件的授权、改为一次组授权，shared-budget 的让出由 3 次改为 2 次；`material_warm_batch_yield_test.go` 里 `TestMaterialWarmBatchYieldChecksBeforeEveryFreshGrant` 的让出由 35 次改为 4 次，`TestMaterialWarmBatchYieldAtFullByteLimit` 成功的一组由 3 次改为 2 次，`TestMaterialWarmBatchYieldRenewalStartingAfterFirstCheck` 改写为 `TestMaterialWarmBatchYieldRenewalStartingDuringBatchRead`（续期在批量读取进行中开始，组授权之前让给它）；`material_warm_wait_budget_test.go` 的 `TestMaterialWarmWaitBudgetRepeatedValidRenewalsAndNextGroup` 改为第二次续期在批量读取之后开始、两次让出共享额度，钩子由 6 次改为 4 次。`TestMaterialWarmBatchYieldFailedHintsYieldBeforeEachFallback` 与 `store/replicated_writer_test.go` 的盘点名单不变。

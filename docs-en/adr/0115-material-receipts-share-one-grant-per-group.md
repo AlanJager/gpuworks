@@ -1,6 +1,6 @@
 # ADR 0115: Material Replication Takes One Membership Grant per Group of Files, Committed in the Same Transaction as That Group's Receipts
 
-Date: 2026-12-03 · Status: Proposed. On 2026-12-03 the product owner accepted the direction "material replication grants per group, no longer once per file", and decided that this ADR is implemented before the enterprise installer's per-step progress design (ADR 0043 in the enterprise repository), which depends on decisions 1 and 5 of this ADR. This ADR gives the concrete design, to be reviewed before code is written.
+Date: 2026-12-03 · Status: Accepted, implemented (GWKS-455). On 2026-12-03 the product owner accepted the direction "material replication grants per group, no longer once per file", and decided that this ADR is implemented before the enterprise installer's per-step progress design (ADR 0043 in the enterprise repository), which depends on decisions 1 and 5 of this ADR. This ADR gives the concrete design; it was implemented after review, and the few places where the implementation differs are listed under "Implementation status".
 
 ## Background
 
@@ -161,9 +161,18 @@ All deterministic, with no wall clock; dqlite cases carry the `linux && dqlite` 
 
 ## Implementation status
 
-Not implemented. The implementation and its tests are one merge request; the enterprise installer (ADR 0043 in the enterprise repository) is implemented only after the enterprise repository follows the pinned open-source version.
+Implemented; the implementation and its tests are one merge request. The enterprise installer (ADR 0043 in the enterprise repository) is implemented only after the enterprise repository follows the pinned open-source version.
 
-<!-- translation-source-sha256: 854aee152849231dd6a4ab8eee1c51f7d03e19401a7b3328ff0015cb400f2149 # ADR 0115: Material Replication Takes One Membership Grant per Group of Files, Committed in the Same Transaction as That Group's Receipts -->
+- The group grant is `store.RecordVerifiedMaterialRemoteReceipts`, which shares one redo loop (`repeatInterruptedClusterGrant`) with `GrantClusterMembership`. `requireCurrentMaterialPeer` in `material_replication_batch.go` is removed; `RecordMaterialRemoteReceipts` had no other caller and is removed as well, its validation moved into the new method.
+- Grant count (deterministic test `TestNativeMaterialReceiptsShareOneGrantPerGroup`, three real voters): for an inventory of 344 files sent to one member in one round, the sender's grants fall from 344 to 11, cold and warm alike. Sent to two peers, a round makes 22. The before/after comparison of a three-member installation under load (the regression item under "Tests") and the transaction duration on `slow-storage@200ms` are not measured in this merge request.
+- Three differences from how "Tests" is written:
+  - The sender's `material_grant_sequence` is also incremented by the receiver's grant for each request (the receiver increments the requester's admission), so "exactly +2" is measured on the sender's own grants: the sequence's advance less the number of requests the receiver received.
+  - A membership list that changes across the commit is "no answer" under decision 3 and is redone whole: when the change settles quickly the redo succeeds and the sequence advances once more; when it never settles the call is redone until the caller cancels or the 5 seconds run out, returns the membership-changed error, and the committed receipts remain. Both are tested.
+  - `ReadRemoteMaterialProgress` counts a manifest pointer as published only when its source key matches that member's current key and the cluster ID; a pointer left under the same ID by an earlier holder does not count.
+- Yields: for a group whose batch read succeeds, the second yield comes after the batch read and before the files are accepted one by one; the group grant follows right after the files are accepted. When uploads are still waiting for their readback, that readback and its grant come before the group grant, the same order as before.
+- Existing tests whose expectations changed (rule changes): warm33 in `material_receipt_hints_dqlite_test.go` goes from 35 grants to 4 (2 receiver reads + 2 groups); `material_warm_hint_before_proof_test.go` from 5 to 4; in `material_warm_hint_contract_test.go` the shared-budget, partial-bytes and no-yield sequences each lose the per-file grants for one group grant, and shared-budget goes from 3 yields to 2; in `material_warm_batch_yield_test.go`, `TestMaterialWarmBatchYieldChecksBeforeEveryFreshGrant` goes from 35 yields to 4, the successful group of `TestMaterialWarmBatchYieldAtFullByteLimit` from 3 to 2, and `TestMaterialWarmBatchYieldRenewalStartingAfterFirstCheck` is rewritten as `TestMaterialWarmBatchYieldRenewalStartingDuringBatchRead` (a renewal that starts during the batch read is yielded to before the group grant); in `material_warm_wait_budget_test.go`, `TestMaterialWarmWaitBudgetRepeatedValidRenewalsAndNextGroup` now starts the second renewal after the batch read, with both yields sharing the allowance, and goes from 6 hooks to 4. `TestMaterialWarmBatchYieldFailedHintsYieldBeforeEachFallback` and the inventory in `store/replicated_writer_test.go` are unchanged.
+
+<!-- translation-source-sha256: f8a2086c650f0d524d1b79b68a6030dae4ac472a95b436860fd4531916dda093 # ADR 0115: Material Replication Takes One Membership Grant per Group of Files, Committed in the Same Transaction as That Group's Receipts -->
 <!-- translation-source-sha256: e816d19dd24c65ce354b3bb0caa4f2904300a04689a357340dcb1ec4a2163278 ## Background -->
 <!-- translation-source-sha256: e2075f324cc9ccd0183e60b49c4579275d6ca83e19375eebcbb158dad258a913 ## What the per-file grant guarantees -->
 <!-- translation-source-sha256: c512ae9071ac818ef1cee73cb7fac76ee2014ac98bda2ff4f82601c33795a5e3 ## Decision -->
@@ -172,4 +181,4 @@ Not implemented. The implementation and its tests are one merge request; the ent
 <!-- translation-source-sha256: 3008417c712578cb27ad958a4ec3638dee8740079a5268376abb3fc2b4e033d5 ## Consequences -->
 <!-- translation-source-sha256: 021c3a2bf31f4965ed56da3e08eb9b6456667690b64437bb90ec4da725a91e0c ## Tests -->
 <!-- translation-source-sha256: 172def2c9677ff093533e2afa99dc23a0fd8f83e6153bb4bdf640b606d59f41a ## Doc changes -->
-<!-- translation-source-sha256: 82ef7b4c73776ce395a5ae7e23b61dc32e6faa2fa693b4274864992b7dff2991 ## Implementation status -->
+<!-- translation-source-sha256: c6e1f51c2fbf9acf8c8acf7d06ef4b022ae366cc39d06e1d9c23b0c5e126a5c7 ## Implementation status -->

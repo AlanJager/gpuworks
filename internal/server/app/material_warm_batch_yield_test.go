@@ -70,19 +70,35 @@ func warmYieldLaterProof(t *testing.T, ctx context.Context) (*materialEligibilit
 	return e, entered, release
 }
 
-func TestMaterialWarmBatchYieldRenewalStartingAfterFirstCheck(t *testing.T) {
+// A renewal that begins while a group's batch read is in flight, after the
+// group's first yield, still precedes the group's grant: the group yields once
+// more before it (ADR 0115).
+func TestMaterialWarmBatchYieldRenewalStartingDuringBatchRead(t *testing.T) {
 	f := newCandidateRemoteSetFixture(t, 7)
 	items := negotiatedMaterialItems(t, f, 33)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	e, proofEntered, release := warmYieldLaterProof(t, ctx)
 	proofDone := make(chan error, 1)
-	secondYield, secondCheck, drained := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	proofDrained := make(chan struct{})
+	var renewalStarted atomic.Bool
+	f.mu.Lock()
+	f.beforeServe = func(http.ResponseWriter, *http.Request) bool {
+		if renewalStarted.CompareAndSwap(false, true) {
+			go func() { defer close(proofDrained); _, err := e.Reprove(ctx); proofDone <- err }()
+			select {
+			case <-proofEntered:
+			case <-ctx.Done():
+			}
+		}
+		return false
+	}
+	f.mu.Unlock()
+	grantYield, firstCheck, drained := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var capture atomic.Bool
 	e.now = func() time.Time {
 		if capture.CompareAndSwap(true, false) {
-			close(secondYield)
+			close(grantYield)
 		}
 		return time.Now()
 	}
@@ -92,7 +108,7 @@ func TestMaterialWarmBatchYieldRenewalStartingAfterFirstCheck(t *testing.T) {
 		cancel()
 		e.Stop()
 		<-drained
-		if checks.Load() > 0 {
+		if renewalStarted.Load() {
 			<-proofDrained
 		}
 	})
@@ -100,23 +116,15 @@ func TestMaterialWarmBatchYieldRenewalStartingAfterFirstCheck(t *testing.T) {
 		defer close(drained)
 		for _, batch := range [][]materialBatchItem{items[:32], items[32:]} {
 			err := flushMaterialReceiptHintsWithYield(ctx, f.client, f.server.URL, f.memberID, batch, func(materialBatchItem) error {
-				switch checks.Add(1) {
-				case 1:
-					go func() { defer close(proofDrained); _, err := e.Reprove(ctx); proofDone <- err }()
-					select {
-					case <-proofEntered:
-					case <-ctx.Done():
-						return ctx.Err()
-					}
-				case 2:
-					close(secondCheck)
+				if checks.Add(1) == 1 {
+					close(firstCheck)
 				}
 				return nil
 			}, func(materialBatchItem) error {
 				return errors.New("verified warm batch entered repair")
 			}, func(ctx context.Context) error {
-				// Pre-hint, first-file, then the second-file boundary.
-				if yields.Add(1) == 3 {
+				// The pre-read yield, then the pre-grant yield.
+				if yields.Add(1) == 2 {
 					capture.Store(true)
 				}
 				return e.waitForActiveProof(ctx, 5*time.Second)
@@ -129,24 +137,24 @@ func TestMaterialWarmBatchYieldRenewalStartingAfterFirstCheck(t *testing.T) {
 		done <- nil
 	}()
 	select {
-	case <-secondCheck:
-		t.Fatal("second fresh check bypassed renewal started after first check")
-	case <-secondYield:
+	case <-firstCheck:
+		t.Fatal("the group accepted its files past the renewal that began during its batch read")
+	case <-grantYield:
 	case err := <-done:
-		t.Fatalf("warm sender finished before second scheduling boundary: %v", err)
+		t.Fatalf("warm sender finished before the pre-grant scheduling boundary: %v", err)
 	case <-time.After(time.Second):
-		t.Fatal("second scheduling boundary was not reached")
+		t.Fatal("the pre-grant scheduling boundary was not reached")
 	}
 	select {
-	case <-secondCheck:
-		t.Fatal("second fresh check did not wait for captured renewal")
+	case <-firstCheck:
+		t.Fatal("the group grant did not wait for the captured renewal")
 	case <-time.After(25 * time.Millisecond):
 	}
 	close(release)
 	if err := <-proofDone; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil || checks.Load() != 33 || yields.Load() != 35 {
+	if err := <-done; err != nil || checks.Load() != 33 || yields.Load() != 4 {
 		t.Fatalf("warm checks=%d yields=%d err=%v", checks.Load(), yields.Load(), err)
 	}
 	expected := map[string]int{}
@@ -211,7 +219,8 @@ func TestMaterialWarmBatchYieldChecksBeforeEveryFreshGrant(t *testing.T) {
 	if err := <-proofDone; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil || checks.Load() != 33 || yields.Load() != 35 {
+	// Two yields per group: before its batch read and before its grant.
+	if err := <-done; err != nil || checks.Load() != 33 || yields.Load() != 4 {
 		t.Fatalf("warm checks=%d yields=%d err=%v", checks.Load(), yields.Load(), err)
 	}
 	requests := f.takeRequests()
@@ -560,7 +569,7 @@ func TestMaterialWarmBatchYieldAtFullByteLimit(t *testing.T) {
 	if err := flushMaterialReceiptHintsWithYield(t.Context(), f.client, f.server.URL, f.memberID, items, check, repair, yield); err != nil {
 		t.Fatal(err)
 	}
-	if checks != 2 || repairs != 0 || yields != 3 {
+	if checks != 2 || repairs != 0 || yields != 2 {
 		t.Fatalf("full byte-limit batch checks=%d repairs=%d yields=%d", checks, repairs, yields)
 	}
 	requests := f.takeRequests()
