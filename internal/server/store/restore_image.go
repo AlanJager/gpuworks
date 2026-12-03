@@ -165,7 +165,9 @@ func (s *Store) RestoreDatabaseImage(ctx context.Context, imagePath string) erro
 // with the seed admission. When key was admitted by an invitation, its
 // admission takes the seed's empty invitation hash and the previous seed's
 // tombstone takes key's invitation hash, so the database still holds exactly
-// one seed and that invitation stays spent.
+// one seed and that invitation stays spent. The tombstone's hash only holds
+// the unique slot: it does not record which invitation that member used, so
+// nothing may read it as an audit fact.
 func (s *Store) RevokeOtherClusterAdmissions(ctx context.Context, clusterID, key string) (addresses, revokedKeys []string, err error) {
 	if !validClusterDigest(key, 32) {
 		return nil, nil, ErrClusterAdmissionRejected
