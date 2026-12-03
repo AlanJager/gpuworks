@@ -232,6 +232,7 @@
     "PREFLIGHT_PROBE_FAILED": "节点“{{source}}”未能执行到节点“{{target}}”的探测。",
     "PREFLIGHT_BANDWIDTH_NOT_MEASURED": "未测得节点“{{source}}”到节点“{{target}}”的带宽。",
     "SECURITY_SETTINGS_UNAVAILABLE": "无法读取安全设置，请重试或查看服务端日志。",
+    "BRANDING_UNAVAILABLE": "无法读取品牌外观，请稍后重试。",
     "TEMPLATE_OPERATION_ANSWERED": "{{operation}} 应答 HTTP {{http_status}}。",
     "TEMPLATE_OPERATION_HTTP_ERROR": "{{operation}} 应答 HTTP {{http_status}}，不是成功状态。",
     "TEMPLATE_OPERATION_NO_REPLICA": "没有运行中的副本应答 {{operation}}。",

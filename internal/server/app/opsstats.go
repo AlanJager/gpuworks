@@ -55,6 +55,16 @@ type opsStats struct {
 	rolledThrough rollup.Day
 	mu            sync.Mutex
 	last          opsPasses
+
+	// The following of the setting (setting_follow.go): followEvery is how
+	// often the loop re-reads it (settingFollowEvery; tests shorten it);
+	// followFailing is whether the last re-read failed, so a database that
+	// does not answer for a while is logged once; applyMu orders putting a
+	// retention in effect, so a save and a follow that read before the save
+	// committed cannot leave the older value.
+	followEvery   time.Duration
+	followFailing atomic.Bool
+	applyMu       sync.Mutex
 }
 
 // opsPasses are the last maintenance results the status reports.
@@ -103,6 +113,7 @@ func newOpsStats(dataDir string, metricsRetention time.Duration, since time.Time
 			"setting_hours", current.MetricsHours, "configured_hours", o.fallback.MetricsHours)
 	}
 	o.retention.Store(&current)
+	o.followEvery = settingFollowEvery
 	if since.IsZero() {
 		since = o.now()
 	}
@@ -150,12 +161,9 @@ func (o *opsStats) SetRetention(r store.DataRetention) error {
 	if err := o.store.SetDataRetention(r); err != nil {
 		return err
 	}
-	o.retention.Store(&r)
-	o.applyRequestLogLimits(r)
-	select {
-	case o.kick <- struct{}{}:
-	default:
-	}
+	o.applyMu.Lock()
+	defer o.applyMu.Unlock()
+	o.apply(r)
 	return nil
 }
 
@@ -347,6 +355,8 @@ func (o *opsStats) run(ctx context.Context) {
 	statsTick := time.NewTicker(statsFlushEvery)
 	gpuTick := time.NewTicker(gpuTimeEvery)
 	maintainTick := time.NewTicker(maintainEvery)
+	followTick := time.NewTicker(o.followEvery)
+	defer followTick.Stop()
 	defer usageTick.Stop()
 	defer statsTick.Stop()
 	defer gpuTick.Stop()
@@ -380,6 +390,8 @@ func (o *opsStats) run(ctx context.Context) {
 			}
 		case <-maintainTick.C:
 			maintain(false)
+		case <-followTick.C:
+			o.followRetention()
 		case <-o.kick:
 			maintain(true)
 		}
