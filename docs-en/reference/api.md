@@ -403,7 +403,7 @@ Every count in `GET /api/v1/dashboard/summary` is computed by the server; the da
 | Field | Meaning |
 |---|---|
 | `current_metrics.vram_used_bytes`, `current_metrics.vram_total_bytes` | VRAM used and total of the online nodes' own cards, summed only over cards with a sample of both in the last two minutes, so their ratio is the VRAM utilization; both are `null` when no card has both |
-| `deployments.running`, `warming`, `sleeping`, `pending`, `other` | Deployments bucketed by effective state; each deployment is in exactly one bucket and they add up to `total`. `warming` is pulling an image or starting, `sleeping` is asleep or going to sleep as a whole, `pending` is waiting for a placement, and `other` is every deployment in none of these (stopped, failed, offline and the like) |
+| `deployments.running`, `warming`, `sleeping`, `pending`, `other` | Deployments bucketed by effective state; each deployment is in exactly one bucket and they add up to `total`. `warming` is pulling an image or starting, `sleeping` is asleep or going to sleep as a whole, `pending` is waiting for a placement, and `other` includes partially ready (`partial`) PD deployments as well as stopped, failed, or offline deployments |
 | `cards` | The same card state counts as the `summary` of `GET /api/v1/scheduling/overview`, plus `allocated`; `null` when the scheduling overview cannot be built, meaning unknown rather than no cards |
 | `cards.allocated` | Cards held by deployments, i.e. `awake + asleep`: a sleeping deployment's cards stay reserved for its wake and count as allocated; cards held outside the platform, unhealthy or offline do not. `allocated / cards` is the allocation rate |
 | `tasks.batches` | Batches the caller may see (every user's for an administrator, otherwise the caller's own): `active` are in progress or finalizing, `waiting` are validating their input; `null` when the Batch API is not served or the count failed |
@@ -3048,7 +3048,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 701ec995577208821546f1441e366f6a124be6dbc40353cd45242d06315e577c ## Nodes (Node Connection) -->
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 <!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
-<!-- translation-source-sha256: 0a68e7fac638afa42ac575a6cebd0ec317977c52eaca8dcbebf9022482a36c64 ### Dashboard Summary Response Fields -->
+<!-- translation-source-sha256: e60424e056221d503b489880b6ee948441e75d053860f405bdaf1c59bf33db4d ### Dashboard Summary Response Fields -->
 <!-- translation-source-sha256: d2312562723f9c4da6da1cf0f6a40ecec12992034cc9da48b43ba765245317a7 ### Needs attention -->
 <!-- translation-source-sha256: 53df696a7779573e4d238d09736ace75d8504acc51646d2fdf88f93f273ee14c ### Node Connection Diagnostics -->
 <!-- translation-source-sha256: 0e91626c9bbddd83c53c3302196572740ef93407e91db8579d75eaf158bb2979 ### Connection Parameters for Node Creation -->

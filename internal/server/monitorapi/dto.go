@@ -200,6 +200,7 @@ func deploymentState(dep monitor.DeploymentRef) string {
 	case "asleep", "sleeping":
 		return serviceAsleep
 	case "pending", "pulling", "starting", deployment.StatePartial:
+		// A partial PD deployment still needs a required role before it can serve.
 		return serviceStarting
 	default: // stopped, deleting
 		return serviceStopped

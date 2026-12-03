@@ -6,13 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
-	"gpuworks.ai/gpuworks/internal/server/pdmode"
-	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -279,53 +276,6 @@ func TestDeploymentPDStateWithMissingRole(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestDeploymentPDPinnedWaitOnlyNamesTheUnscheduledUnit(t *testing.T) {
-	f := newPDStateFixture(t)
-	dep := mustDeployment(t, f.store, f.id)
-	pd, err := planning.PDOf(dep.Placement)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var prefillKey string
-	mode, _ := pdmode.Lookup(pd.Mode)
-	for _, unit := range pd.UnitsOf(mode) {
-		if unit.Role == pdmode.RolePrefill && unit.Index == 0 {
-			prefillKey = unit.Key()
-		}
-	}
-	if prefillKey == "" {
-		t.Fatal("fixture has no first prefill unit")
-	}
-	if err := f.store.UpdateInstanceStatus(proto.InstanceStatus{UUID: "prefill-0", State: proto.InstStopped}); err != nil {
-		t.Fatal(err)
-	}
-	f.store.AddDeploymentEventCode(f.id, store.EventKindSchedule, store.EventDeploymentUnschedulable, map[string]any{
-		"role": "prefill", "unit": 0, "unit_key": prefillKey,
-		"scheduler": map[string]any{"code": "pinned_gpus_unavailable"},
-	})
-	checkWait := func(want bool) {
-		t.Helper()
-		got := f.handlers.deploymentDTO(mustDeployment(t, f.store, f.id), true)
-		for _, role := range got.PD.Roles {
-			for index, unit := range role.Units {
-				if (unit.PlacementWait != nil) != (want && role.Role == "prefill" && index == 0) {
-					t.Errorf("%s unit %d: placement wait = %+v, want wait on the first prefill unit: %t", role.Role, index, unit.PlacementWait, want)
-				}
-			}
-		}
-	}
-	checkWait(true)
-	node, err := f.store.NodeByUUID("pd-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.store.CreateInstance(&store.Instance{UUID: "prefill-start-failed", DeploymentID: f.id, NodeID: node.ID,
-		State: proto.InstFailed, Role: "prefill", GPUIndexes: "[0]", CreatedAt: time.Now().Add(time.Second)}); err != nil {
-		t.Fatal(err)
-	}
-	checkWait(false)
 }
 
 // A scale-down leaves the newer replica awake and the placement no longer

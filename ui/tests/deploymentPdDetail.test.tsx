@@ -158,10 +158,13 @@ test("a partial PD deployment shows which replica is waiting and who holds its c
       state: "partial", short: true,
       roles: [
         { role: "decode", tp: 1, desired: 1, ready: 1, units: [{ node_uuid: "node-decode" }] },
-        { role: "prefill", tp: 1, desired: 2, ready: 0, units: [{ node_uuid: "node-prefill", gpus: [0], placement_wait: {
-          code: "pinned_gpus_unavailable",
-          params: { node: "node-prefill", gpus: [0], holders: [{ deployment: "gpu-holder", state: "running" }] },
-        } }] },
+        { role: "prefill", tp: 1, desired: 2, ready: 0, units: [
+          { node_uuid: "node-prefill", gpus: [0], placement_wait: {
+            code: "pinned_gpus_unavailable",
+            params: { node: "node-prefill", gpus: [0], holders: [{ deployment: "gpu-holder", state: "running" }] },
+          } },
+          { node_uuid: "node-prefill", gpus: [1] },
+        ] },
       ],
     },
   }));
@@ -172,6 +175,7 @@ test("a partial PD deployment shows which replica is waiting and who holds its c
   assert.ok(screen.getByText(deploymentsLocale.detail.pd.short));
   assert.ok(screen.getByText("Prefill · TP 1 · 0/2 ready"));
   assert.ok(screen.getByText("Prefill replica 1 is waiting to be placed"));
+  assert.equal(screen.getAllByText(/replica \d+ is waiting to be placed/).length, 1);
   assert.ok(screen.getByText(/gpu-holder/));
   selectInstance("inst-decode");
   // No prefill instance exists yet, so only the decode instance renders.
