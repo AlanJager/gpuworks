@@ -101,3 +101,48 @@ func TestHealthOkNeedsAReadyReplica(t *testing.T) {
 		t.Errorf("check off: %q", got.Status)
 	}
 }
+
+// A no_replica or failed result the checker took with no replica ready is
+// contradicted once one is: it reads pending until the checker's check
+// again, which comes as soon as the checker sees the replica (GWKS-628).
+// A failure taken with a replica ready, a timeout, and anything while none
+// is ready read as they are.
+func TestHealthContradictedByAReadyReplicaReadsPending(t *testing.T) {
+	failed := healthcheck.Probe{AtMS: 9, Status: healthcheck.StatusFailed, LatencyMS: 5, HTTPStatus: 503, Message: "MODEL_NODE_OFFLINE"}
+	timeout := healthcheck.Probe{AtMS: 9, Status: healthcheck.StatusTimeout, LatencyMS: 60000}
+	found := map[uint]healthcheck.Health{
+		1: {Status: healthcheck.StatusFailed, AwaitingReplica: true, Recent: []healthcheck.Probe{failed}},
+		2: {Status: healthcheck.StatusNoReplica, AwaitingReplica: true},
+		3: {Status: healthcheck.StatusFailed, Recent: []healthcheck.Probe{failed}},
+		4: {Status: healthcheck.StatusTimeout, AwaitingReplica: true, Recent: []healthcheck.Probe{timeout}},
+		5: {Status: healthcheck.StatusNoReplica},
+	}
+	s := New(Deps{Health: func(id uint) healthcheck.Health { return found[id] }})
+	zero, one := 0, 1
+	for _, tc := range []struct {
+		name  string
+		id    uint
+		ready *int
+		want  string
+	}{
+		{"failed with none ready, one ready now", 1, &one, "pending"},
+		{"failed with none ready, still none", 1, &zero, "failed"},
+		{"failed with none ready, readiness unknown", 1, nil, "failed"},
+		{"no replica, one ready now", 2, &one, "pending"},
+		{"no replica, still none", 2, &zero, "no_replica"},
+		// The gateway found none while a replica was ready (draining):
+		// not waited on, so it reads as it is.
+		{"no replica with one ready, not waited on", 5, &one, "no_replica"},
+		{"failed with a replica ready", 3, &one, "failed"},
+		{"timeout with none ready, one ready now", 4, &one, "timeout"},
+	} {
+		got := s.Health(tc.id, true, 60, tc.ready)
+		if got.Status != tc.want {
+			t.Errorf("%s: status %q, want %q", tc.name, got.Status, tc.want)
+		}
+	}
+	// The result is history either way.
+	if got := s.Health(1, true, 60, &one); got.Last == nil || got.Last.Status != "failed" || len(got.Recent) != 1 {
+		t.Errorf("the contradicted check is not kept: %+v", got)
+	}
+}

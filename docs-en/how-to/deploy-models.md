@@ -43,7 +43,7 @@ If the form displays **This deployment will expose no inference API**, first set
 3. Confirm the weight provider (Hugging Face or ModelScope) and the **Save to** storage. [Pull Settings](configure-pull-settings.md) determine the actual download addresses and peer copying for models and images. If automatic scheduling has not selected a node, the page indicates that acquisition happens after scheduling. Once nodes are specified, review the acquisition estimate for each node. For storage restrictions, see [Select Storage at Deployment](storages.md#部署时选存储).
 4. Set **Health check** and the timeout threshold as needed. Health checks are enabled by default for new deployments that support chat, text completion, embedding, or System One decision APIs. The default threshold is 60 seconds, configurable from 1–600 seconds.
 
-Health checks send a minimal request through the gateway every minute: chat or completion input of “1” with only 1 generated token, embedding input of “1”, or one yes/no question about the state “1” for a decision API. Checks do not restart or remove replicas and are excluded from the gateway's request, token, and latency statistics. The engine's own metrics may still include these requests.
+Health checks send a minimal request through the gateway every minute: chat or completion input of “1” with only 1 generated token, embedding input of “1”, or one yes/no question about the state “1” for a decision API. A deployment whose last check came while no replica was ready is checked again within about 10 seconds of a replica becoming ready, without waiting for the next minute. Checks do not restart or remove replicas and are excluded from the gateway's request, token, and latency statistics. The engine's own metrics may still include these requests.
 
 Check results mean the following:
 
@@ -51,6 +51,7 @@ Check results mean the following:
 - **Timed out**: Exceeded the threshold.
 - **Failed**: Returned an error or could not connect to the replica.
 - **No replica**: No available awake replica; no request is sent.
+- **Checking**: Enabled but not yet checked, or the last result was **No replica** or **Failed** while no replica was ready and a replica is ready now; the recheck has not run yet.
 
 The three types of information displayed side by side in the Inference Services list and details serve different purposes:
 
@@ -145,7 +146,7 @@ If submission fails, the error appears on the page with one of the following sta
 <!-- translation-source-sha256: 6cfa09824c0d3b553216504929fd6587e9bdeca2c4bf9c0ef6bd66feab35e307 ## Steps -->
 <!-- translation-source-sha256: 21cd53b635c29d6251f732378ddd0e8a6a7856b64ab44a9cf3eb8fbb22639351 ### Select a Model and Runtime Scheme -->
 <!-- translation-source-sha256: 4d5273f9755303371be7e43632f1e9e2b96bd84a922fd10d7e1541c54891981e ### Select a Deployment Shape and Nodes -->
-<!-- translation-source-sha256: d4591cc1c149452302fd17b4503ea975a1a1c64c936eb253a6328aee1693fe8f ### Confirm the Launch Configuration, Image, and Weights -->
+<!-- translation-source-sha256: c960f19cba8cccd68f837ef5f7d531d45d9909fe410e414ab035cf9631035a57 ### Confirm the Launch Configuration, Image, and Weights -->
 <!-- translation-source-sha256: 1637f5fe2ef338110d48b27e727afc5590c0d787a0194a27f7e3dc63c23f02ee ### Evaluate and Deploy -->
 <!-- translation-source-sha256: 5685f0f7aeb97b6ab7f8096c55bc54fc8edde9e56b1cacd8caa914f0f8aebca2 ## Adjust After Deployment -->
 <!-- translation-source-sha256: 1a4e1afd2c69c68470bf769500786511b52a9df9f4da82ad578cdb98a0acaaa7 ## Multiple Deployments for the Same Model Name -->

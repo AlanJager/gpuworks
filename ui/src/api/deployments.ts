@@ -9,7 +9,8 @@ import type { Instance } from "./instances";
 import type { ProductMessage } from "../apiError";
 
 // The server's health check of a deployment: a minimal request through the
-// gateway every minute. It only reports.
+// gateway every minute, and again soon after a replica comes back. It only
+// reports.
 export type HealthStatus = "ok" | "timeout" | "failed" | "off" | "no_replica" | "pending";
 
 export interface HealthProbe {
