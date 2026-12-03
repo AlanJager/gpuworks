@@ -37,7 +37,9 @@ type ClusterInvitation struct {
 // Ownership: platform.
 type ClusterAdmission struct {
 	KeyFingerprint string `gorm:"primaryKey;size:64"`
-	// Empty only for the unique seed admitted by an explicit offline operation.
+	// Empty only for the unique seed: the member admitted by the explicit
+	// offline seed operation, or the member a cluster backup was restored onto
+	// (RevokeOtherClusterAdmissions).
 	InvitationHash string `gorm:"size:64;not null;uniqueIndex"`
 	Address        string `gorm:"size:255;not null;uniqueIndex:idx_cluster_admission_address,where:revoked_at IS NULL"`
 	// Empty until the member proves its key and publishes a public HTTPS
