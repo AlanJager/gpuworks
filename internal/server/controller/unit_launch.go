@@ -257,8 +257,10 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		if reserveErr := c.inferenceNodeHandlerBeforeCreate(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, inst.UUID); reserveErr != nil {
 			// Only the platform refusing the cards is recorded and backed
 			// off from; a cancelled pass or a failure on this side (the
-			// local database, a ledger conflict) fails the pass, which the
-			// workqueue retries (provider.ReservationRefusedError).
+			// local database, a ledger conflict) fails the pass: the worker
+			// logs it, and the deployment is reconciled again on its next
+			// trigger (a node status batch, about every 2 s while it is
+			// unsettled, or its next event) (provider.ReservationRefusedError).
 			var refused *provider.ReservationRefusedError
 			if ctx.Err() != nil || !errors.As(reserveErr, &refused) {
 				return false, fmt.Errorf("deployment %d external resource reservation: %w", dep.ID, reserveErr)

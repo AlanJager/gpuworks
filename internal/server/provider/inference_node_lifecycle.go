@@ -26,8 +26,9 @@ type InferenceNodeLifecycleProvider interface {
 // or the card is allocated, held for another host or by an operation not yet
 // settled. The controller records it as external_resource_unavailable and
 // backs off; any other BeforeCreate error is a failure on this side (the
-// local database, a ledger conflict) and fails the reconcile, which retries
-// it (GWKS-587). What the platform said stays in Err, for the log.
+// local database, a ledger conflict, a request never sent) and fails the
+// reconcile pass, which logs it; the deployment's next trigger reconciles it
+// again (GWKS-587). What the platform said stays in Err, for the log.
 type ReservationRefusedError struct {
 	Err error
 }

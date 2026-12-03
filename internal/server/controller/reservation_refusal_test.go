@@ -105,8 +105,9 @@ func (h *cancellingInferenceNodeHandler) BeforeCreate(ctx context.Context, _ pro
 
 // A reservation that fails on this side - the local database, a ledger
 // conflict, a request the server could not build - is not the platform
-// refusing the cards: the pass fails with the error, so the workqueue retries
-// it and the log has it, and the timeline does not blame the platform. Only a
+// refusing the cards: the pass fails with the error, which the log has, and
+// the deployment is reconciled again on its next trigger; the timeline does
+// not blame the platform. Only a
 // provider.ReservationRefusedError is a refusal (GWKS-587). Nothing is
 // written and the compensations of earlier ranks run as on a refusal.
 func TestALocalReservationFailureFailsThePassInsteadOfBlamingThePlatform(t *testing.T) {

@@ -13,8 +13,7 @@ import (
 // when the platform refused the cards: Cloud rejected the write, or the card
 // is allocated, held for another host or by an unsettled operation. A failure
 // on this side - the lease ledger cannot be written - is returned as it is,
-// so the reconcile fails and retries it rather than blaming the platform
-// (GWKS-587).
+// so the reconcile pass fails rather than blaming the platform (GWKS-587).
 func TestCloudReservationSaysWhenThePlatformRefused(t *testing.T) {
 	req := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
 	isRefusal := func(err error) bool {
@@ -46,6 +45,24 @@ func TestCloudReservationSaysWhenThePlatformRefused(t *testing.T) {
 		other.InstanceUUID = "another-instance"
 		if err := svc.BeforeCreate(t.Context(), other); err == nil || !isRefusal(err) {
 			t.Fatalf("err = %v, want a refusal", err)
+		}
+	})
+	t.Run("the card is held for another host", func(t *testing.T) {
+		st, svc, fixture := newCloudRuntimeFixture(t)
+		ledger := cloudstore.New(st.DB())
+		host, err := ledger.CloudHostByNodeUUID(req.NodeUUID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ledger.CreateCloudResourceLease(&cloudstore.CloudResourceLease{OperationID: "elsewhere/0", ProviderID: host.ProviderID, CloudHostID: host.ID,
+			NodeUUID: "another-node", InstanceUUID: "elsewhere", ResourceType: "gpu", ResourceID: "gpu-1", Amount: 1, Unit: "device", State: cloudstore.CloudLeaseReserved}); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.BeforeCreate(t.Context(), req); err == nil || !isRefusal(err) {
+			t.Fatalf("err = %v, want a refusal", err)
+		}
+		if fixture.writes.Load() != 0 {
+			t.Fatal("Cloud was written for a card another host holds")
 		}
 	})
 	t.Run("the lease ledger cannot be written", func(t *testing.T) {

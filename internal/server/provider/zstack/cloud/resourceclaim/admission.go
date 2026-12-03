@@ -25,12 +25,14 @@ func (s *Service) currentCloudHost(ctx context.Context, host *cloudstore.CloudHo
 	return resource, platformRefusal(err)
 }
 
-// platformRefusal marks an error the Cloud API answered as the platform
-// refusing the reservation (provider.ReservationRefusedError); any other
-// error is this side's and stays as it is.
+// platformRefusal marks an error the Cloud API answered, or could not be
+// reached for, as the platform refusing the reservation
+// (provider.ReservationRefusedError). A request this client refused before
+// sending it (apiclient.APIError.Unsent) never reached Cloud; it, and any
+// other error, is this side's and stays as it is.
 func platformRefusal(err error) error {
 	var apiErr *apiclient.APIError
-	if err != nil && errors.As(err, &apiErr) {
+	if err != nil && errors.As(err, &apiErr) && !apiErr.Unsent {
 		return provider.ReservationRefused(err)
 	}
 	return err
