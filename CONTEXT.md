@@ -616,6 +616,10 @@ _Avoid_: 节点、副本（节点专指运行 agent 的 GPU 主机）
 `gpuworks-dqlite`，承载成员的数据库节点的子进程，唯一使用 cgo 的制品；由 server 启动，随 server 退出。它不在本仓库构建，由带集群运行时的构建随 server 一起提供；server 只启动协议版本与自己一致的辅助程序。
 _Avoid_: dqlite 服务、数据库服务
 
+**补丁版 go-dqlite 客户端 — Patched go-dqlite Client**:
+带集群运行时的构建链接的 go-dqlite client/driver：本仓库 `go.mod` 要求的发布版加一个补丁，进行中的调用随 context 取消结束，取消或超时的调用不报 `driver.ErrBadConn`（否则 `database/sql` 会重放一条可能已执行的写）。补丁不在本仓库；`internal/server/cluster` 的测试经探测识别它，`GPUWORKS_DQLITE_CLIENT=upstream` 声明链接的是未打补丁的发布版（ADR 0080 决策 6 的修订）。
+_Avoid_: 私有 SDK、定制 SDK
+
 **传输策略 — Transport Policy**:
 成员数据库连接允许与吊销的成员密钥清单，带修订号，落在成员数据目录里；辅助程序在每次握手时按它校验对端。
 
