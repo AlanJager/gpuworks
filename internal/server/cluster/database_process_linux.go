@@ -317,9 +317,9 @@ func presentedMemberCertificate(ctx context.Context, config *tls.Config, address
 	if config == nil {
 		return nil, errors.New("database transport has no member certificate")
 	}
-	own, err := config.GetClientCertificate(&tls.CertificateRequestInfo{})
-	if err != nil || own == nil || own.Leaf == nil {
-		return nil, errors.New("database transport has no member certificate")
+	own, err := ownMemberCertificate(config)
+	if err != nil {
+		return nil, err
 	}
 	var presented *x509.Certificate
 	probe := config.Clone()
@@ -328,7 +328,7 @@ func presentedMemberCertificate(ctx context.Context, config *tls.Config, address
 		if len(state.PeerCertificates) == 0 {
 			return errors.New("database process presented no certificate")
 		}
-		if digestKey(state.PeerCertificates[0]) != digestKey(own.Leaf) {
+		if digestKey(state.PeerCertificates[0]) != digestKey(own) {
 			return errors.New("database process presented another member's key")
 		}
 		presented = state.PeerCertificates[0]
@@ -350,4 +350,26 @@ func presentedMemberCertificate(ctx context.Context, config *tls.Config, address
 func digestKey(certificate *x509.Certificate) string {
 	sum := sha256.Sum256(certificate.RawSubjectPublicKeyInfo)
 	return hex.EncodeToString(sum[:])
+}
+
+// ownMemberCertificate is the leaf a dialing configuration presents: through
+// its callback when it has one, or its fixed certificate.
+func ownMemberCertificate(config *tls.Config) (*x509.Certificate, error) {
+	var own *tls.Certificate
+	if config.GetClientCertificate != nil {
+		got, err := config.GetClientCertificate(&tls.CertificateRequestInfo{})
+		if err != nil {
+			return nil, err
+		}
+		own = got
+	} else if len(config.Certificates) != 0 {
+		own = &config.Certificates[0]
+	}
+	if own == nil || len(own.Certificate) == 0 {
+		return nil, errors.New("database transport has no member certificate")
+	}
+	if own.Leaf != nil {
+		return own.Leaf, nil
+	}
+	return x509.ParseCertificate(own.Certificate[0])
 }

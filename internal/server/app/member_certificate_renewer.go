@@ -113,6 +113,12 @@ func (r *memberCertificateRenewer) check(ctx context.Context) (time.Duration, er
 	if !now.Before(current.NotAfter) {
 		return 0, errMemberCertificateExpired
 	}
+	if limit := r.bundle.trust.AuthorityNotAfter(); !limit.IsZero() && !current.NotAfter.Before(limit) {
+		// The certificate already ends with the authority: a renewal could
+		// only reissue the same end, so none is asked for.
+		r.log.Warn("member certificate renewal is limited by the cluster authority's expiry", "not_after", current.NotAfter)
+		return certificateRenewalCheckInterval, nil
+	}
 	origin, issuerKey, err := r.issuer(ctx)
 	if err != nil {
 		return 0, err
@@ -190,14 +196,20 @@ func (r *memberCertificateRenewer) install(certificate []byte, now time.Time) er
 // it starts again.
 func (r *memberCertificateRenewer) observeDatabase(ctx context.Context, presented *x509.Certificate) {
 	database, err := r.store.PresentedDatabaseCertificate(ctx)
+	if err != nil || database == nil {
+		// No answer (the process is restarting, the handshake timed out)
+		// keeps the last observation: the expiry it reports stays the
+		// earlier one until a later look shows otherwise.
+		return
+	}
 	r.mu.Lock()
 	r.database = database
 	r.mu.Unlock()
-	if err != nil || database == nil || presented == nil || database.Equal(presented) {
+	if presented == nil || database.Equal(presented) {
 		return
 	}
 	r.log.Warn("database process presents an earlier member certificate", "database_not_after", database.NotAfter, "not_after", presented.NotAfter,
-		"action", "restart this member before database_not_after, or run a database process that rereads its certificate")
+		"action", "the database process reads its certificate only at start: restart this member once, before database_not_after, one member at a time")
 }
 
 // expiresAt is when the first certificate this member presents runs out:

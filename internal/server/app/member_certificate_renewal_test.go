@@ -439,8 +439,18 @@ func TestTheRenewalRouteAuthenticatesTheMemberAndTakesOnlyItsCSR(t *testing.T) {
 			if err != nil || key != member.member.KeyFingerprint() || leaf.VerifyHostname("127.0.0.1") != nil || len(leaf.IPAddresses)+len(leaf.DNSNames) != 1 {
 				t.Fatalf("renewal identity: %v", err)
 			}
-			if lifetime := leaf.NotAfter.Sub(leaf.NotBefore); lifetime != identity.MemberLifetime+5*time.Minute {
-				t.Fatalf("renewal lifetime %s", lifetime)
+			// The lifetime runs from the issuer's clock; the start is backdated
+			// by MemberIssueBackdate, but never before the authority's own.
+			if left := time.Until(leaf.NotAfter); left > identity.MemberLifetime || left < identity.MemberLifetime-time.Minute {
+				t.Fatalf("renewal lasts %s from now", left)
+			}
+			wantStart := time.Now().UTC().Add(-identity.MemberIssueBackdate)
+			// NewAuthority starts the authority five minutes before c.now.
+			if authority := c.now.Add(-5 * time.Minute); wantStart.Before(authority) {
+				wantStart = authority
+			}
+			if leaf.NotBefore.After(time.Now()) || leaf.NotBefore.Sub(wantStart).Abs() > time.Minute {
+				t.Fatalf("renewal starts at %s, want about %s", leaf.NotBefore, wantStart)
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -212,6 +213,11 @@ func readEnrollmentBundle(dataDir string, allowPending bool) (*enrollmentBundle,
 	// the preconfigured CA pin before sending its invitation over this TLS link.
 	member, err := identity.NewMemberCertificate(trust, certificate, key, now, identity.MemberCertificateOptions{Path: filepath.Join(dir, "server.pem"), Chain: true})
 	if err != nil {
+		// A member started after its certificate ran out says what to do,
+		// as the running member's renewer does (docs/adr/0119).
+		if leaf, parseErr := identity.ParseMemberCertificate(certificate); parseErr == nil && !now.Before(leaf.NotAfter) {
+			return nil, fmt.Errorf("%w (expired %s): %w", errMemberCertificateExpired, leaf.NotAfter.UTC().Format(time.RFC3339), err)
+		}
 		return nil, err
 	}
 	publicHost, _, _ := net.SplitHostPort(publicAddress)

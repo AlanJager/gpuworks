@@ -91,6 +91,13 @@ func renewMemberCertificate(r *http.Request, bundle *enrollmentBundle, st *store
 	if csrKey, err := identity.CSRKeyFingerprint(csr); err != nil || csrKey != key {
 		return invalid("the CSR is not for the key that authenticated this request")
 	}
+	// A key this member already reads as not admitted (revoked, or never
+	// admitted) is refused by a read, before it can queue a replicated write:
+	// a revoked member keeps a certificate that chains until it expires and
+	// could otherwise fill the writer with refused grants.
+	if _, err := st.ClusterAdmissionForVerifiedKey(r.Context(), bundle.info.ClusterID, key); errors.Is(err, store.ErrClusterAdmissionRejected) {
+		return refused("the member is no longer admitted")
+	}
 	// A read can succeed while the cluster has lost its majority; issuing a
 	// credential takes a write that a majority confirms, as private material
 	// does.
