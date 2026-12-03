@@ -315,7 +315,12 @@ Slurm 接入脚本在两个 CI 中都跑 `scripts/test_slurmboot_shellcheck.sh`�
   `checks` job 里：组织的托管 runner 有并发 job 上限，每项只跑几十秒到几分钟，单开 job 只会多占 runner。
 - 托管 runner 以普通账户运行，GitLab 的 `core-test` 以 root 运行。主机身份 drop-in 的 root 用例
   `TestHostIdentityDropInAsRoot` 在 GitHub 的第 1 个 Go 分片单独一步：runner 账户编译 `./internal/server/cli`
-  的测试二进制，再用 `sudo` 以 `GPUWORKS_TEST_STRICT=1` 运行，root 不往 runner 的 Go 缓存里写东西。
+  的测试二进制，再用 `sudo` 以 `GPUWORKS_TEST_STRICT=1` 运行，root 不往 runner 的 Go 缓存里写东西。同一步还以
+  `GPUWORKS_TEST_REAL_SYSTEMD=1` 运行 `TestUninstallProductDropInsOnRealSystemd`：runner 虚拟机的 1 号进程是
+  systemd、用完即弃，用例在 `/etc/systemd/system` 下真实执行 `install` 与 `uninstall`，确认产品自己的 drop-in
+  被删掉、操作者的覆盖挡住卸载（[ADR 0113](../adr/0113-uninstall-removes-product-drop-ins.md)）。没设这个变量时
+  用例跳过（GitLab 的 `core-test` 在没有 systemd 的容器里，不设）；设了却不是 root、1 号进程不是 systemd 或
+  `gpuworks.service` 已存在时用例失败。`GPUWORKS_KEEP_ON_FAILURE=1` 保留失败现场。
 - 满盘 L2 用例需要一个专门的 tmpfs：suite 所在容器不能建 user namespace，所以和 GitLab 一样由 `docker run
   --tmpfs` 挂好并经 `GPUWORKS_TEST_FULL_DISK_TMPFS` 传入。
 

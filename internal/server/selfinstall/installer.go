@@ -28,6 +28,9 @@ type Installer struct {
 	// sharedRootMigrated says this run moved the shared root to root's
 	// ownership, so a later refusal cannot claim nothing was changed.
 	sharedRootMigrated bool
+	// systemdSearchPaths are where uninstall looks for the unit's drop-ins
+	// (CheckUninstallServiceOverrides); empty is systemd's standard paths.
+	systemdSearchPaths []string
 	// staging is where a command-line upgrade stages its release (see
 	// upgradeStaging); nil until the upgrade first needs it.
 	staging *upgradeStaging
@@ -45,6 +48,14 @@ func New(layout Layout, deps Deps, io *IO) *Installer {
 // binary instead of the test binary itself.
 func (i *Installer) WithSelf(path string) *Installer {
 	i.self = path
+	return i
+}
+
+// WithSystemdSearchPaths overrides the directories uninstall looks for the
+// unit's drop-ins in, besides the unit's own directory. Tests point them at
+// temporary directories instead of the host's /etc, /run and /usr/lib.
+func (i *Installer) WithSystemdSearchPaths(dirs ...string) *Installer {
+	i.systemdSearchPaths = append([]string(nil), dirs...)
 	return i
 }
 

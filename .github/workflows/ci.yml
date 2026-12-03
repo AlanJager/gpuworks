@@ -134,13 +134,17 @@ jobs:
       # drop-in's root steps run here as systemd runs them, and an
       # unprivileged account checks its rights on the copies. The runner
       # account builds the test binary, so root writes nothing into its Go
-      # caches; strict mode turns a skip (no root) into a failure.
+      # caches; strict mode turns a skip (no root) into a failure. This
+      # machine's pid 1 is systemd and it is thrown away after the job, so
+      # the same step installs and uninstalls gpuworks.service under it
+      # (GPUWORKS_TEST_REAL_SYSTEMD, docs/adr/0113 verification); GitLab's
+      # container has no systemd and does not set it.
       - name: Host identity drop-in as root
         if: matrix.shard == 1
         run: |
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/cli.test" ./internal/server/cli
           cd internal/server/cli
-          sudo GPUWORKS_TEST_STRICT=1 "$RUNNER_TEMP/cli.test" -test.count=1 -test.run '^TestHostIdentityDropInAsRoot$' -test.v
+          sudo GPUWORKS_TEST_STRICT=1 GPUWORKS_TEST_REAL_SYSTEMD=1 "$RUNNER_TEMP/cli.test" -test.count=1 -test.run '^(TestHostIdentityDropInAsRoot|TestUninstallProductDropInsOnRealSystemd)$' -test.v
       # A CLI rollback restores as root; killed before it hands the tree back,
       # the service account finishes the restore (docs/adr/0108 decision 7).
       - name: Interrupted root restore finished by the service account

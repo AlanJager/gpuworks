@@ -14,8 +14,10 @@ type unitDirHook struct {
 
 func (u *unitDirHook) Install(ctx context.Context, run Runner, layout Layout, _ string) error {
 	u.seen = append(u.seen, "install "+layout.UnitDir)
-	return WriteDropIn(ctx, run, layout, "probe", "[Service]\n")
+	return WriteDropIn(ctx, run, layout, u, "probe", "[Service]\n")
 }
+
+func (u *unitDirHook) DropIns() []string { return []string{"probe"} }
 
 func (u *unitDirHook) Uninstall(ctx context.Context, run Runner, layout Layout) error {
 	u.seen = append(u.seen, "uninstall "+layout.UnitDir)

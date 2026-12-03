@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -30,6 +31,14 @@ import (
 //     stopped and its definition removed, before any file is deleted. A
 //     failure stops the uninstall; running it again repeats them.
 //
+// A hook that writes a drop-in for the server's unit (WriteDropIn) follows
+// two rules (docs/adr/0113-uninstall-removes-product-drop-ins.md): it
+// declares every name it writes (DropInOwner), or WriteDropIn refuses and
+// install fails; and the content stays within CheckDropInContent's
+// allowlist. Uninstall then recognises the drop-in as the product's and
+// removes it once the unit is gone, before the hooks run; any drop-in it
+// does not recognise refuses the uninstall.
+//
 // So both methods must be idempotent. They act on the host through run, which
 // escalates a Command with Sudo, and must not assume they run as root.
 // serviceUser is the account the service runs as; it is empty when the
@@ -47,6 +56,24 @@ type InstallHook interface {
 // itself; the hook's Install creates the groups before the unit is started.
 type ServiceGroups interface {
 	ServiceGroups() []string
+}
+
+// standaloneDropIns is the single server's set of product drop-in names:
+// those the installer's hooks declare (DropInOwner), each once, in order.
+func (i *Installer) standaloneDropIns() []string {
+	var out []string
+	for _, hook := range i.hooks {
+		owner, ok := hook.(DropInOwner)
+		if !ok {
+			continue
+		}
+		for _, name := range owner.DropIns() {
+			if dropInName.MatchString(name) && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
 }
 
 // WithHooks sets the install hooks the installer runs (see InstallHook).
@@ -148,9 +175,21 @@ func (l Layout) DropInPath(name string) string {
 // Layout.Binary(), which in a dedicated install directory belongs to the
 // service account, so it could rewrite it and have it run as root at the
 // next start, nor any other program or path the service account can change.
-func WriteDropIn(ctx context.Context, run Runner, layout Layout, name, content string) error {
+//
+// owner is the writer: name must be one of its DropIns, and the content must
+// pass CheckDropInContent, or WriteDropIn refuses and runs nothing, so a hook
+// that forgot to declare a name fails at install rather than leaving a file
+// that makes uninstall refuse
+// (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+func WriteDropIn(ctx context.Context, run Runner, layout Layout, owner DropInOwner, name, content string) error {
 	if !dropInName.MatchString(name) {
 		return fmt.Errorf("drop-in name %q must be lowercase letters, digits, - and _", name)
+	}
+	if owner == nil || !slices.Contains(owner.DropIns(), name) {
+		return fmt.Errorf("drop-in %q is not among the names its writer declares (DropInOwner); uninstall would refuse it", name)
+	}
+	if err := CheckDropInContent(content); err != nil {
+		return fmt.Errorf("drop-in %s: %w", name, err)
 	}
 	if layout.UnitDir == "" {
 		return nil
