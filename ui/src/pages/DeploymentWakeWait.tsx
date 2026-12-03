@@ -4,9 +4,9 @@ import { formatTime } from "../i18n/datetime";
 import { durationText } from "./durationText";
 
 // WakeRefusalState is why the last wake was refused: the server's own words,
-// who holds the memory, and whether putting the occupants to sleep would
-// free it (params.can_yield, decided by the server). A card held by a process
-// outside the platform cannot be freed by any order of ours.
+// who holds the memory, and whether yielding is offered (params.can_yield,
+// decided by the server: awake occupants are on a short card). A card held
+// by a process outside the platform cannot be freed by any order of ours.
 export interface WakeRefusalState {
   code: "WAKE_INSUFFICIENT_GPU_MEMORY" | "WAKE_GPU_HELD_OUTSIDE";
   text: string;
@@ -14,8 +14,8 @@ export interface WakeRefusalState {
   canYield: boolean;
 }
 
-// yieldOffered reads params.can_yield, the server's answer to whether putting
-// the occupants to sleep frees the memory.
+// yieldOffered reads params.can_yield, the server's answer to whether yielding
+// is offered.
 export function yieldOffered(value: unknown): boolean {
   return value === true;
 }

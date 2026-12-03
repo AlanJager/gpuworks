@@ -79,8 +79,9 @@ func HeldBy(occupants, sleepers []string) string {
 	}
 }
 
-// CanYield is whether putting occupants to sleep can free what a refusal held
-// by heldBy lacks: only awake occupants give memory back by sleeping.
+// CanYield is whether a refusal held by heldBy offers yielding: awake
+// occupants are on a short card, and only they give memory back by sleeping.
+// Whether they can sleep is decided when yielding, not here.
 func CanYield(heldBy string) bool { return heldBy == HeldByOccupants }
 
 // Verdict is the outcome of a wake admission check.

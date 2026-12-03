@@ -157,9 +157,10 @@ func wakeRefusalDTO(r planning.WakeRefusal) dto.WakeRefusal {
 // process outside the platform holds is its own code: freeing it is not a
 // matter of stopping a deployment. held_by says what keeps the memory, so the
 // message names only who can free it: awake occupants, other sleepers, or
-// nobody (sleep.HeldBy). can_yield says whether putting the occupants to sleep
-// frees it, which the console's yield offer follows; never for a card held
-// outside the platform, which no yield frees.
+// nobody (sleep.HeldBy). can_yield says whether yielding is offered: awake
+// occupants are on a short card (sleep.CanYield), never for a card held
+// outside the platform, which no yield frees. Whether they can sleep is
+// decided when yielding (WAKE_YIELD_BLOCKED); the console's offer follows it.
 func writeWakeRefusal(w http.ResponseWriter, refusals []planning.WakeRefusal) {
 	first := wakeRefusalDTO(refusals[0])
 	shortfalls := make([]map[string]any, 0, len(refusals[0].Verdict.Shortfalls))
