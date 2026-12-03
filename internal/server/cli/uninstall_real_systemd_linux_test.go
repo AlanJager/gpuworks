@@ -27,7 +27,9 @@ const realSystemdEnv = "GPUWORKS_TEST_REAL_SYSTEMD"
 // realSystemdLicenseHook stands in for the enterprise license hook on a real
 // host: a second product drop-in, written through WriteDropIn and declared,
 // with the enterprise edition's own content (%n in Environment= and in its
-// steps, which run system tools only).
+// steps, which run system tools only). Its steps leave
+// /run/gpuworks-ee/host-identity.gpuworks.service/ behind, root's with two
+// 0440 copies; the machine is thrown away, and /run is cleared at a reboot.
 type realSystemdLicenseHook struct{}
 
 func (realSystemdLicenseHook) Install(ctx context.Context, run selfinstall.Runner, layout selfinstall.Layout, _ string) error {

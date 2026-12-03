@@ -68,9 +68,11 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // Where systemd 255 ends a line differently from a plain split on "\n",
 // the content is refused rather than read: a NUL byte or a carriage return
 // not followed by a line feed (systemd ends the line there, so what follows
-// would be an assignment of its own), and a line ending in two or more
+// would be an assignment of its own), a line ending in two or more
 // backslashes (systemd reads an even number as escaped backslashes, not a
-// continuation). The product writes none of these.
+// continuation), and a backslash followed by blanks at the end of a line
+// (systemd continues only a line whose last character is the backslash).
+// The product writes none of these.
 //
 // WriteDropIn calls it before writing; uninstall before it treats a
 // declared drop-in as the product's
@@ -87,6 +89,9 @@ func CheckDropInContent(content string) error {
 		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue
+		}
+		if t := strings.TrimRight(raw, " \t"); t != raw && strings.HasSuffix(t, `\`) {
+			return fmt.Errorf("%w: line %d %q has blanks after a trailing backslash, which systemd does not read as a continuation", ErrDropInContent, n+1, line)
 		}
 		if strings.HasSuffix(line, `\\`) {
 			return fmt.Errorf("%w: line %d %q ends in more than one backslash, which systemd reads as escaped backslashes rather than a continuation", ErrDropInContent, n+1, line)

@@ -47,7 +47,7 @@
    - 产品写过的内容都在清单内：ADR 0092 之前（含 v26.12.0）的核心 drop-in 只有 `ExecStartPre=`；ADR 0092 之后的核心与企业版 drop-in 多一行 `Environment=…_HOST_IDENTITY_DIR=…`；`kill-mode.conf` 只有 `KillMode=mixed`。企业版更早的版本执行 `license-host-identity --write` 的那一份，也只有 `ExecStartPre=`。
    - 实施说明（2026-12-03）：
      - `Environment=` 的值里允许 `%n`，其他 `%`（包括 `%%`）与反斜杠一律拒绝。企业版自 2026-12-02 起写的 `license-host-identity.conf` 用 `%n` 指明单元自己的副本目录（`Environment=GPUWORKS_EE_HOST_IDENTITY_DIR=/run/gpuworks-ee/host-identity.%n`），拒绝它就违反决策 6。`%n` 展开成单元名，不含空白、引号或 `=`，改变不了拆词结果；变量名仍只能是字母、数字和下划线，`%n` 进不了名字。
-     - 行的读法与 systemd 255 不同的写法一律拒绝，不去模仿：含 NUL、不属于 `\r\n` 的单独 `\r`（systemd 在这两处结束一行），以及行尾两个或更多反斜杠（systemd 把偶数个读成转义，不算续行）。这三种都在 systemd 255.4 上核对过，产品不写。
+     - 行的读法与 systemd 255 不同的写法一律拒绝，不去模仿：含 NUL、不属于 `\r\n` 的单独 `\r`（systemd 在这两处结束一行），行尾两个或更多反斜杠（systemd 把偶数个读成转义，不算续行），以及行尾反斜杠后面还有空格或制表符（systemd 只在最后一个字符是反斜杠时续行）。这四种都在 systemd 255.4 上核对过，产品不写。
    - `WriteDropIn` 与企业版 `clusterWriteDropIn` 写入前都调用它。这是钩子写 drop-in 的第二条规则，排在 ADR 0092 决策 7「root 步骤只运行系统工具」之后。
 3. **卸载怎样认 `.conf`。** `CheckUninstallServiceOverrides` 增加参数，传入单机集合，按下面的规则逐个判断 `.conf`（以 `.` 开头的文件照旧忽略）：
    - **单元自己的 drop-in 目录**按清理后的路径定义：`filepath.Clean(<单元文件所在目录>/<单元名>.d)`。搜索路径与它清理后相同的，只算这一个目录：默认搜索清单里的 `/etc/systemd/system` 就是单元所在目录，今天被扫了两遍（`uninstall_service.go:25`），去掉重复。

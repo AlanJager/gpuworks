@@ -8,8 +8,9 @@ import "strings"
 const EnterpriseLicenseDropInName = "license-host-identity"
 
 // EnterpriseLicenseDropIn is license-host-identity.conf exactly as the
-// enterprise edition writes it since 2026-12-02 (gpuworks-ee d0731ef,
-// unchanged at master b5ec827), for a unit whose copies group may read:
+// enterprise edition writes it since 2026-12-02 (gpuworks-ee master; the
+// source files below are unchanged since d0731ef), for a unit whose copies
+// group may read:
 // server/license/hostidentity.go renderHostIdentityDropIn with the paths of
 // license/requestcode/hostcopies.go (RunDir, CopyDirOf) and
 // license/requestcode/fingerprint.go (the two sources). The single server's
@@ -36,9 +37,11 @@ func EnterpriseLicenseDropIn(group string) string {
 // EnterpriseLicenseDropInBeforeSystemTools is license-host-identity.conf as
 // the enterprise edition wrote it before d0731ef: one root step running the
 // installed server binary (gpuworks-ee d0731ef^,
-// server/license/hostidentity.go hostIdentityDropInContent, with
-// license/requestcode/fingerprint.go DefaultIdentityFile). owner is the
-// service account; empty for a service run as root.
+// server/license/hostidentity.go HostIdentityDropIn(binary, serviceUser),
+// with license/requestcode/fingerprint.go DefaultIdentityFile). owner is
+// the service account; that function left out --owner only for an empty
+// account, and wrote --owner root for root, which the allowlist reads the
+// same way.
 func EnterpriseLicenseDropInBeforeSystemTools(binary, owner string) string {
 	line := "ExecStartPre=+" + binary + " license-host-identity --write /run/gpuworks-ee/host-identity.json"
 	if owner != "" {

@@ -119,7 +119,7 @@ func TestCheckDropInContentRefusesEverythingElse(t *testing.T) {
 		// joins User=root into ExecStartPre's value, older systemd ends the
 		// assignment at the comment and sets User=.
 		{"comment in continuation", "[Service]\nExecStartPre=/usr/bin/true \\\n# note\nUser=root\n", "User=root"},
-		// The next three were checked on systemd 255.4: each smuggles an
+		// The next ones were checked on systemd 255.4: each smuggles an
 		// assignment that systemd applies past a split on "\n" alone.
 		// A carriage return alone ends a line.
 		{"lone carriage return", "[Service]\nExecStartPre=/bin/true\rExecStart=\rExecStart=/bin/echo smuggled\n", "line 2 holds a carriage return"},
@@ -127,6 +127,10 @@ func TestCheckDropInContentRefusesEverythingElse(t *testing.T) {
 		// continuation, so User=root stands on its own.
 		{"escaped trailing backslash", "[Service]\nExecStartPre=/bin/true \\\\\nUser=root\n", `ExecStartPre=/bin/true \\`},
 		{"three trailing backslashes", "[Service]\nExecStartPre=/bin/true \\\\\\\n  -x\n", `ExecStartPre=/bin/true \\\`},
+		// A backslash followed by blanks does not continue the line, so
+		// User=root stands on its own (checked on systemd 255.4).
+		{"blank after a trailing backslash", "[Service]\nExecStartPre=/bin/true \\ \nUser=root\n", "has blanks after a trailing backslash"},
+		{"tab after a trailing backslash", "[Service]\nExecStartPre=/bin/true \\\t\nUser=root\n", "has blanks after a trailing backslash"},
 		// NUL ends a line.
 		{"NUL", "[Service]\nExecStartPre=/bin/true\x00User=root\n", "line 2 holds a NUL byte"},
 	} {
