@@ -1,6 +1,6 @@
 # ADR 0112: server 的 systemd 单元改用 `KillMode=mixed`，子进程由 server 自己按顺序停
 
-日期：2026-12-03 · 状态：提议中。产品负责人 2026-12-03 同意改用 `KillMode=mixed`，并要求存量安装由升级自动处理，操作者不需要手工步骤（决策 6）。决策 4 的停止时限待确认。本 ADR 改变 `selfinstall/unit.go` 注释与[安装布局](../reference/install-layout.md#systemd-单元)中「`KillMode` 保持默认」的规定。
+日期：2026-12-03 · 状态：提议中。产品负责人 2026-12-03 同意改用 `KillMode=mixed`，并要求存量安装由升级自动处理，操作者不需要手工步骤（决策 6）。决策 4 的停止时限（业务代际 10 s）由产品负责人 2026-12-03 确认。本 ADR 改变 `selfinstall/unit.go` 注释与[安装布局](../reference/install-layout.md#systemd-单元)中「`KillMode` 保持默认」的规定。
 
 ## 背景
 

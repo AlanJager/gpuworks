@@ -1,6 +1,6 @@
 # ADR 0112: The Server's systemd Unit Moves to `KillMode=mixed`, and the Server Stops Its Own Children in Order
 
-Date: 2026-12-03 · Status: Proposed. On 2026-12-03 the product owner agreed to move to `KillMode=mixed` and asked that upgrades handle existing installations automatically, with no manual step for operators (decision 6). The stop bounds of decision 4 are still to be confirmed. This ADR changes the rule in the `selfinstall/unit.go` comment and in [Install layout](../reference/install-layout.md#systemd-单元) that `KillMode` stays at its default.
+Date: 2026-12-03 · Status: Proposed. On 2026-12-03 the product owner agreed to move to `KillMode=mixed` and asked that upgrades handle existing installations automatically, with no manual step for operators (decision 6). The stop bound of decision 4 (10 s for the business generation) was confirmed by the product owner on 2026-12-03. This ADR changes the rule in the `selfinstall/unit.go` comment and in [Install layout](../reference/install-layout.md#systemd-单元) that `KillMode` stays at its default.
 
 ## Background
 
@@ -214,7 +214,7 @@ In the journals of soak run 4 (build 85191693f, whose code is still on master), 
 - Decision 3 becomes a convention: when the server gains a long-lived child, the review states which kind it is (stopped in the close path, or tolerates SIGKILL).
 - The time split in the `helperStopWait` comment now matches what actually happens. The comment in `unit.go` about when the unit is rewritten is corrected along with it.
 
-<!-- translation-source-sha256: 22d5ba114538a83c0314498c6838922f2c239e6183269e47c2f98a728f2c9b1c # ADR 0112: The Server's systemd Unit Moves to `KillMode=mixed`, and the Server Stops Its Own Children in Order -->
+<!-- translation-source-sha256: 1d27d647be90fe1d8e746a57b7996adffeafb02525f9adeac5c105beb737e994 # ADR 0112: The Server's systemd Unit Moves to `KillMode=mixed`, and the Server Stops Its Own Children in Order -->
 <!-- translation-source-sha256: c0dc3221285a466b8ad84d3a1461d7d177b050d2ccafc9ad769dc4aba36cc1fe ## Background -->
 <!-- translation-source-sha256: 4c96d3a67d7953d79b717e0bdf64a159b7d797694a11fa6565adc7b388c8b341 ## Decision -->
 <!-- translation-source-sha256: 13cedca7e6ab2330dea40a1e70a3d982d97b4a7e172e5f35ddcd49c0ecbee77a ## Out of scope -->
