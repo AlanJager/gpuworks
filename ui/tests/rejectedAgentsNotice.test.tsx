@@ -35,12 +35,14 @@ const { act, cleanup, fireEvent, render, screen, waitFor, within } = await impor
 const { api } = await import("../src/api.ts");
 const { default: RejectedAgentsNotice, rejectedAgents } = await import("../src/components/RejectedAgentsNotice.tsx");
 const { formatTime } = await import("../src/i18n/datetime.ts");
+const { SessionUserContext } = await import("../src/components/sessionUser.ts");
 
 const original = api.agentRejects;
 afterEach(async () => {
   await act(async () => { cleanup(); });
   api.agentRejects = original;
   await i18n.changeLanguage("en");
+  window.localStorage.clear();
 });
 
 const en = locale("en", "nodes").rejects as Record<string, string> & { fix: Record<string, string> };
@@ -190,4 +192,52 @@ test("the title states the problem, the help holds only the causes, and the fix 
     // The command is built by the component, not written into a sentence.
     for (const text of [rejects.summary, rejects.fix.readd, rejects.fix.uninstall]) assert.ok(!text.includes("--state"), text);
   }
+});
+
+const mountAs = (userID: number) =>
+  render(<I18nextProvider i18n={i18n}>
+    <SessionUserContext.Provider value={{ id: userID, username: "preview", role: "admin" }}><RejectedAgentsNotice /></SessionUserContext.Provider>
+  </I18nextProvider>);
+
+test("closing hides the listed sources for this user until another host or credential is refused", async () => {
+  let events = [reject("192.0.2.230:41374", "891e71d7", 1), reject("192.0.2.231:5000", "aaaaaaaa", 2)];
+  api.agentRejects = (async () => list(events)) as never;
+  const close = { name: locale("en", "common").actions.close };
+  const first = mountAs(101);
+  assert.ok(await screen.findByText(en.summary.replace("{{count}}", "2")));
+  const button = screen.getByRole("button", close);
+  button.focus();
+  assert.equal(document.activeElement, button, "a keyboard reaches Close");
+  fireEvent.click(button);
+  assert.equal(first.container.textContent, "");
+  first.unmount();
+
+  // The same sources keep retrying: the same user does not see them again.
+  events = [reject("192.0.2.230:41374", "891e71d7", 0), ...events];
+  const same = mountAs(101);
+  await act(async () => { await Promise.resolve(); });
+  assert.equal(same.container.textContent, "");
+  same.unmount();
+
+  // Another user has not closed it.
+  const other = mountAs(102);
+  assert.ok(await screen.findByText(en.summary.replace("{{count}}", "2")));
+  other.unmount();
+
+  // A new source brings the notice back with only that source.
+  events = [reject("192.0.2.240:6000", "bbbbbbbb", 0), ...events];
+  mountAs(101);
+  assert.ok(await screen.findByText(en.summary.replace("{{count}}", "1")));
+  assert.deepEqual([...document.querySelectorAll('[data-part="sources"] li')].map((li) => li.textContent?.split(" · ")[0]), ["192.0.2.240"]);
+});
+
+test("without a session user, closing lasts for this visit and stored garbage is ignored", async () => {
+  window.localStorage.setItem("gpuworks.rejects-notice.101", "{not json");
+  api.agentRejects = (async () => list([reject("192.0.2.230:41374", "891e71d7", 1)])) as never;
+  const view = mount();
+  fireEvent.click(await screen.findByRole("button", { name: locale("en", "common").actions.close }));
+  assert.equal(view.container.textContent, "");
+  view.unmount();
+  mountAs(101);
+  assert.ok(await screen.findByText(en.summary.replace("{{count}}", "1")));
 });
