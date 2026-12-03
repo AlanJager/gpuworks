@@ -31,6 +31,18 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Registered before the proxy starts: registering a GORM callback
+	// recompiles the chain the proxy's route table reads concurrently.
+	var armed atomic.Bool
+	const hook = "test:batch_auth_key_read"
+	if err := st.DB().Callback().Query().Before("gorm:query").Register(hook, func(tx *gorm.DB) {
+		if armed.Load() && tx.Statement.Table == "api_keys" {
+			tx.AddError(fmt.Errorf("injected leader change: %w", driver.ErrBadConn))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Callback().Query().Remove(hook) })
 	px := proxy.New(storeplane.New(st), noServingNetworks{}, nil, nil, 0)
 	t.Cleanup(px.Close)
 	authenticate := batchAuth(px)
@@ -65,16 +77,6 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	if _, err := authenticate(request(disabledKey)); !errors.Is(err, batch.ErrUserDisabled) || errors.Is(err, batch.ErrInvalidAPIKey) {
 		t.Errorf("disabled account's key = %v, want batch.ErrUserDisabled", err)
 	}
-	var armed atomic.Bool
-	const hook = "test:batch_auth_key_read"
-	if err := st.DB().Callback().Query().Before("gorm:query").Register(hook, func(tx *gorm.DB) {
-		if armed.Load() && tx.Statement.Table == "api_keys" {
-			tx.AddError(fmt.Errorf("injected leader change: %w", driver.ErrBadConn))
-		}
-	}); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.DB().Callback().Query().Remove(hook) })
 	armed.Store(true)
 	// A key not checked before, so no cached check can answer for it.
 	other, err := st.CreateAPIKey("batch-other", 0)
