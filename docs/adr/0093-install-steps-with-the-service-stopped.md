@@ -1,6 +1,6 @@
 # ADR 0093: 单独构建的 server 可以给 install 加停服步骤；带集群运行时的构建用它把 SQLite 主库转成单成员副本库
 
-日期：2026-12-01 · 状态：已接受（补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 的 `cli.Options` 扩展点，用于 [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md) 的集群运行时；不改变 `InstallHook` 的契约）。2026-12-03 修订提议中：用新包升级 SQLite 单机时自动转换，取代决策 3 与决策 7，见文末「修订（2026-12-03）」
+日期：2026-12-01 · 状态：已接受（补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 的 `cli.Options` 扩展点，用于 [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md) 的集群运行时；不改变 `InstallHook` 的契约）。2026-12-03 修订提议中：新二进制的 `install` 与 `upgrade` 转换 SQLite 单机，已发布的二进制驱动的升级以码拒绝，取代决策 3、决策 7 与「后果」最后一条，修订决策 2 一处，见文末「修订（2026-12-03）」
 
 ## 背景
 
@@ -48,6 +48,9 @@
    - 不注册停服步骤的构建，命令行行为与原来相同。
 
 2. **`install` 中的顺序。** 只适用于注册了停服步骤的构建。
+
+   > 第 4 步的未完成安装的记录现在也由 `upgrade` 写，见文末「修订（2026-12-03）」的 R2（提议中）。
+
    1. **集群成员。** 注册了停服步骤的构建，`install` 遇到控制面集群成员的数据目录（`selfinstall.ClusterMember`）一律拒绝，不论步骤有没有事要做，什么都不动。成员由集群命令安装和升级。
    2. **`Check`。** 在预检查之后、替换二进制、写 `server.yaml` 或数据之前执行，拒绝时这些都不动。遗留共享根目录的迁移与布局变更记录发生在预检查之前，与原来相同。
    3. **停服并核实。** 只有当某个步骤报告 `pending` 时，`install` 才停服。它先确认快照放得下（快照成员的大小之和不超过 `backups/` 所在文件系统的可用空间），再按已有安装记录的服务方式停掉它的服务。没有安装记录时（数据目录里有库、却没有 `server.yaml`），预检查对监听地址的检查代替停服；带 `--skip-check` 跳过了这项检查时拒绝。停服后核实 `server.yaml` 的监听地址都已释放，与 `upgrade` 的 `checkAddrsReleased` 相同。没有释放时拒绝，并把原来在跑的服务重新启动。
@@ -92,7 +95,7 @@
 
 3. **`upgrade` 与控制台升级不执行停服步骤。**
 
-   > 本条由文末「修订（2026-12-03）」的 R1 至 R4 取代（提议中），原文保留。
+   > 本条由文末「修订（2026-12-03）」的 R1 至 R3 取代（提议中），原文保留。
 
    - 执行 `upgrade` 的是已安装的二进制，它的步骤属于旧版本。从开源版或旧版发起时它根本没有步骤，所以由它来检查，挡不住需要挡的那些升级。
    - 在 `upgrade` 里转换也不安全。`upgrade` 起不来时恢复的快照只有 SQLite 那一组文件：在 `upgrade` 里转换、随后又回滚，就会在恢复回来的 `gpuworks.db` 旁边留下已经发布的副本库目录，下一次转换拒绝。转换也不该受 60 秒探活时限的约束。
@@ -172,50 +175,59 @@
   2. **控制台升级的快照没有为副本库设计**（GWKS-605）。它对当前连接执行 `VACUUM INTO`（`store/snapshot.go:30`），恢复时写回 `data/gpuworks.db`（`selfinstall/inservice.go:135-146`）。这条路径从未在副本库上验证过，恢复后还会在副本库旁边多出一个 SQLite 文件。
   3. **`upgrade` 的快照成员只有 SQLite 那一组文件**（GWKS-606；`selfinstall/backup.go:31-39`）。主库是副本库时，升级起不来后的自动回滚不会换回数据库。
 - `upgrade` 不替换数据库辅助程序。辅助程序的协议版本（`cluster.HelperProtocolVersion`）不变时没有影响。
-- 由不认识停服步骤的二进制发起、目标是带集群运行时的构建的 `upgrade`，没有提前检查，失败要等 60 秒探活。另一种做法是在 `upgrade` 里询问暂存的新二进制能否打开这个数据目录，与询问它的版本线、控制台升级协议同一种做法。本 ADR 不做。
+- （本条由文末「修订（2026-12-03）」的 R2 取代，提议中，原文保留。）由不认识停服步骤的二进制发起、目标是带集群运行时的构建的 `upgrade`，没有提前检查，失败要等 60 秒探活。另一种做法是在 `upgrade` 里询问暂存的新二进制能否打开这个数据目录，与询问它的版本线、控制台升级协议同一种做法。本 ADR 不做。
 
 ## 实施状态
 
 已实施：`ServiceStoppedStep`、`cli.Options.ServiceStoppedSteps`、`install` 中的执行时刻（集群成员拒绝、`Check`、停服核实、快照、`Apply`）、`Command.As`、副本库目录算已有数据库、交还属主时副本库保持只有属主可访问、`SQLiteConversionRequiredError`，以及 `store.InspectRuntimeSQLite` 与 `ConvertRuntimeSQLite`。「后果」里的四张工单不在本 ADR 的实施范围内。
 
-## 修订（2026-12-03）：用新包升级 SQLite 单机时自动转换
+## 修订（2026-12-03）：用新包升级 SQLite 单机时转换；已发布的二进制驱动的升级以码拒绝
 
-状态：提议中。本节取代决策 3 与决策 7，并修订决策 2、决策 8 各一处（见各条）。
+状态：提议中。本节取代决策 3、决策 7，以及「后果」的最后一条；并修订决策 2 一处：未完成安装的记录现在也由 `upgrade` 写（R2）。
 
-产品负责人 2026-12-03 选定方案 A（GWKS-583，企业版 ADR 0039）：
-- 企业版只发一个包，单机与三成员集群共用，主库只用单成员副本库；
-- 用这个包升级一台 SQLite 单机时自动转换，`upgrade --archive` 与控制台上传都是；
-- 转换与 `install --dir` 相同：先快照，再以服务账户执行转换；失败时服务停着，留下 `recovery.txt`。
+### 产品负责人的决定
 
-下面的机制（谁触发转换、在哪一步、各条路径失败时怎样）是本修订的提议，不是产品负责人的决定。
+1. **方案 A（2026-12-03；GWKS-583，企业版 ADR 0039）。**
+   - 企业版只发一个包，单机与三成员集群共用，主库只用单成员副本库。
+   - 用这个包升级 SQLite 单机时转换。转换与 `install --dir` 相同：先快照，再以服务账户转换；失败时服务停着，留下 `recovery.txt`。
+2. **已发布的二进制驱动的升级不必转换（2026-12-03，在 1 之后）。**
+   - 这类升级包括：已安装的旧二进制执行的 `upgrade`，以及已发布的 server 上的控制台上传。
+   - 它们以码拒绝，码指向新包的 `install --dir`。
+
+下面的机制是本修订的提议，不是产品负责人的决定。机制包括哪些路径转换、在哪一步转换、各条路径失败时怎样。
 
 ### 背景
 
 按决策 3，只有新包里的二进制执行 `install --dir` 才转换。企业版评审逐条检查了存量 SQLite 单机到达新包的路径：
-- `upgrade --archive` 与控制台上传，结果都是新 server 起不来、自动回滚、仍是 SQLite；
-- 多数情况下，操作者看不到应该执行 `install` 的提示，原因只写在 server 日志里（决策 7）；
-- 新包里的二进制执行 `upgrade --archive` 时，`reapplyInstallHooks` 先放下 `gpuworks-dqlite`，之后照样起不来、回滚，留下一个用不上的辅助程序。
 
-难点在于，每条路径上运行的是哪个版本的代码：
+- `upgrade --archive` 与控制台上传都以同样的方式结束：
+  - 新 server 起不来；
+  - 自动回滚，仍是 SQLite；
+  - 原因只写在 server 日志里（决策 7），操作者多半看不到应该执行 `install`。
+- 新包里的二进制执行 `upgrade --archive` 时，`reapplyInstallHooks` 先放下 `gpuworks-dqlite`。之后照样起不来、回滚，留下一个用不上的辅助程序。
+
+每条路径上运行的是哪个版本的代码：
 
 | 路径 | 执行升级、掌握退路的程序 | 新版本的代码在什么时候运行 |
 |---|---|---|
-| 已安装二进制执行 `upgrade`（`--archive`、`--base-url`、在线渠道） | 已安装的旧二进制：取出 `gpuworks`，停服、快照、换二进制、启动；60 秒内探活不通，就恢复快照 | 只有新 server 的 `serve`，在旧 `upgrade` 的 60 秒之内 |
+| 已安装二进制执行 `upgrade`（`--archive`、`--base-url`、在线渠道） | 已安装的二进制：取出 `gpuworks`，停服、快照、换二进制、启动；60 秒内探活不通就恢复快照 | 只有新 server 的 `serve` |
 | 新包里的二进制执行 `upgrade` | 新二进制 | 全程 |
-| 控制台上传 | 旧 server 暂存、快照、换二进制，然后退出；之后每次启动时执行的 `GuardStart`（计数、退回）是新二进制的 | 新二进制的每次启动，在打开数据库之前 |
+| 控制台上传 | 运行中的 server 暂存、快照、换二进制，然后退出；之后每次启动时执行的 `GuardStart` 是新二进制的 | 新二进制的每次启动，在打开数据库之前 |
 | 手工换二进制，再 `systemctl restart` | 没有，也没有快照 | 只有 `serve` |
 
-旧代码改不了。所以「让旧 `upgrade` 去执行新包的 `install`」做不到，「由旧程序提前拒绝」也做不到：旧程序之后，唯一会运行的新代码是新 server 自己。
+已发布的代码改不了。所以由它去执行新包的 `install`，或由它提前拒绝，都做不到：在它之后运行的新代码只有新 server 自己。
 
 ### 决策
 
-**R1. 转换只在退路归新版本管的路径上做。**
+**R1. 只在新二进制掌握退路的路径上转换。**
 
 | 路径 | 做法 | 见 |
 |---|---|---|
 | 新二进制执行的 `install` 与 `upgrade` | 停服后转换 | 决策 2、R2 |
-| 控制台上传 | 新版本第一次启动时、打开数据库之前转换 | R3 |
-| 旧二进制执行的 `upgrade`，以及手工换二进制 | 新 server 不转换，在改动任何东西之前以码拒绝 | R4 |
+| 已安装的二进制执行的 `upgrade`（已发布的版本） | 新 server 在改动任何东西之前以码拒绝，旧 `upgrade` 照常回滚 | R4 |
+| 已发布的 server 上的控制台上传 | 新 server 第一次启动时以码拒绝，并立即退回 | R3 |
+| 带本修订核心的 server 上的控制台上传 | 换二进制之前以 409 拒绝，什么都不改 | R3 |
+| 手工换二进制 | 每次启动都以码拒绝 | R4 |
 
 在旧 `upgrade` 的 60 秒探活里转换不安全，原因与原取舍相同：
 - 转换的时长随库的大小与磁盘速度变化；
@@ -223,235 +235,247 @@
 
 **R2. `upgrade` 执行目标版本的停服步骤（取代决策 3）。**
 
-步骤属于暂存的新版本，不属于执行 `upgrade` 的二进制。`upgrade` 向暂存的二进制询问，与它已经在问的 `edition`、`console-upgrade-protocol` 是同一种做法。
+步骤属于暂存的新版本，不属于执行 `upgrade` 的二进制。`upgrade` 向暂存的二进制询问，做法与它已经在问的 `edition` 相同。
 
-核心新增隐藏子命令 `service-stopped-steps`，对本构建注册的步骤（`cli.Options.ServiceStoppedSteps`）执行：
-- `check --dir <安装目录> --data-dir <数据目录>`：执行各步骤的 `Check`，输出一行 JSON：
-  - 可以继续：`{"pending":true}` 或 `{"pending":false}`；
-  - 拒绝：`{"code":"…","params":{…},"message":"…"}`，以 1 退出。
-- `apply --dir … --data-dir … --user <名字> --uid <uid> --gid <gid>`：由 `upgrade` 以 root 运行，用参数给出的账户执行各步骤的 `Apply`。成功时输出 `{"done":true}`，失败时输出与上面相同的一行码。
-
-两种情况按没有步骤处理，与今天相同，所以社区版的升级不变：
-- 不注册步骤的构建，回答 `{"pending":false}`；
-- 不认识这个子命令的旧版本：退出非零，没有这一行 JSON。
+- **协议。**
+  - 控制台升级协议 `ConsoleUpgradeProtocol` 从 2 升到 3，含义是「会回答 `service-stopped-steps`」。
+  - `upgrade` 先问暂存二进制的 `console-upgrade-protocol`：
+    - 协议 ≥3 的目标必须回答。崩溃、输出不完整、不认识子命令都算回答不了：以 `SERVER_UPGRADE_TARGET_CHECK_FAILED`（`release`、`detail`）拒绝，什么都不改。
+    - 协议 <3 的目标没有步骤，与今天相同。
+- **隐藏子命令 `service-stopped-steps`。** 它对本构建注册的步骤（`cli.Options.ServiceStoppedSteps`）执行。
+  - 布局：从 `--dir` 下的 `server.yaml` 读出完整的 `Layout`，与 `readInstallation` 相同。命令行只传 `--dir`，步骤拿到的布局与 `install` 给的相同。
+  - `check --dir <安装目录>`：执行各步骤的 `Check`。
+  - `apply --dir … --user <名字> --uid <uid> --gid <gid>`：以执行它的身份运行，各步骤的 `Apply` 经 `Command.As` 降到参数给出的服务账户（决策 4 的三个分支）。
+  - 输出一行 JSON：
+    - 可以继续：`{"pending":true}`、`{"pending":false}` 或 `{"done":true}`；
+    - 拒绝：`{"code":"…","params":{…},"message":"…"}`。
+  - 退出码：0 为回答，1 为拒绝，2 为不认识的用法。
+  - 不注册步骤的构建，回答 `{"pending":false}`。
+- **辅助文件随二进制一起暂存。** 归档里有 `gpuworks-dqlite` 时，`upgrade` 在暂存时把它与 `gpuworks` 一起取出，放在暂存的二进制旁边，校验方式与二进制相同。
+  - 这样 `check` 能找到它，`apply` 之前它与二进制一起就位（第 5 步）。
+  - 步骤的契约：`Check` 与 `Apply` 只能假设二进制旁边有 `upgrade` 暂存的这两个文件。
+  - 辅助程序的名字核心本来就知道（集群运行时在核心的 `dqlite` 标签后）。
 
 只有暂存版本回答 `pending` 时，顺序才改变：
 1. 集群成员照常拒绝（`refuseClusterMember`），什么都不动。
-2. 暂存、核对版本类型之后，执行暂存二进制的 `check`。拒绝时什么都没改：输出码与原文，服务不动。
+2. 暂存、核对版本类型之后，执行暂存二进制的 `check`。拒绝时什么都没改：输出步骤的码与原文，服务不动。
 3. 钩子、交还属主、停服、核实监听地址、写快照，都与今天相同；快照的成员按 [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md)。快照之后再执行一次 `check`：写快照可能用掉了转换要的空间。这时拒绝，就删掉快照、启动原服务（同决策 2 第 4 步）。
-4. 写未完成安装的记录 `.gpuworks-pending-install.json`（决策 2 第 4 步：快照、被替换的二进制、换上的二进制、数据库指纹），并删掉本安装的控制台升级标记：标记里的快照不再是退路。
-5. 换上二进制，交还属主，以 root 执行已安装二进制的 `apply`。
+4. 写未完成安装的记录 `.gpuworks-pending-install.json`，内容按决策 2 第 4 步：快照、被替换的二进制、换上的二进制、数据库指纹。同时删掉本安装的控制台升级标记：标记里的快照不再是退路。
+5. 换上二进制与辅助程序，属主规则与 `installStagedBinary` 相同。然后交还属主，执行已安装二进制的 `apply`。
 6. 启动服务，在 60 秒内探活。转换在启动之前做完，所以探活时限只覆盖启动。
 
-失败时，与 `install` 遵守同一条规则：步骤改动数据之前失败，原版本照常运行；改动之后失败，不自动退回。
+**失败。** 规则与 `install` 相同：步骤改动数据之前失败，原版本照常运行；改动之后失败，不自动退回。
 - **第 2、3 步拒绝**：什么都没改，原服务照常运行。
-- **`apply` 失败**：服务停着，不恢复快照。输出码、快照路径、`recovery.txt` 所在的操作目录，并写明「改正原因后，执行这个包的 `install --dir`」。不提示重跑 `upgrade`：二进制已经换上，`upgrade` 会报「已是该版本」。安装历史记一条失败、未回滚的升级。
-- **转换成功，但探活不通**：不自动回滚。快照里没有副本库，恢复它会把 `gpuworks.db` 放回副本库旁边，下一次转换就以 `CONFLICT` 拒绝；转换之后写入的数据也会丢。输出 `SERVER_UPGRADE_HELD_AFTER_CONVERSION` 与退路。
+- **第 4 步之后的任何失败**（`apply` 失败、启动或探活失败）：
+  - 先像 `install` 停服之后失败时那样刷新记录里的数据库指纹（`refreshRecordData`，`install.go` 的 `leftStopped` 分支）。之后操作者执行 `install --dir`，沿用的仍是这份快照，而不是重拍、把退路换成冷备份。
+  - 不恢复快照：快照里没有副本库，恢复它会把 `gpuworks.db` 放回副本库旁边，下一次转换以 `CONFLICT` 拒绝，转换之后的写入也会丢。
+  - 服务停着（探活失败时，起不来的服务由服务管理器重拉）。
+  - 输出 `SERVER_UPGRADE_HELD`（`release`、`backup`）。步骤给了码时（例如企业版的 `DATABASE_CONVERSION_FAILED`），经 `messages.WrapProductError` 原样附上；核心不读它的文字。
+  - 文案写明快照路径，以及「改正原因后，执行这个包的 `install --dir`」。不提示重跑 `upgrade`：二进制已经换上，`upgrade` 会报「已是该版本」。
+  - 安装历史记一条失败、未回滚的升级。
+- **`apply` 期间的中断。** 转换可能持续很久：
+  - `apply` 子进程在自己的进程组里运行，终端的 SIGINT、SIGHUP 到不了它；
+  - `upgrade` 在 `apply` 返回之前忽略 SIGINT、SIGTERM 与 SIGHUP，之后照常报告结果；
+  - `upgrade` 进程被强行杀掉时，子进程照样做完。结果是已转换，或者留下 `.maintenance`，由下一次 `install --dir` 或 `recovery.txt` 处理；
+  - `install` 的 `Apply` 同样这样做；
+  - 手册仍建议在 tmux 或 nohup 里执行。
+- **`upgrade --check` 不变。** 它在暂存之前返回，不下载、不解开归档，所以不报告会不会转换。真正执行时，转换的检查在第 2 步，拒绝之前什么都没改。
 
-另外两处变化：
-- `upgrade --check` 报告这次升级会转换数据库、要停服，以及转换需要的空间。
-- 新包里的二进制执行 `upgrade --archive` 时因此会转换。留下辅助程序的问题也随之消失：拒绝发生在钩子之前。以后带这套核心代码的开源版，用已安装的二进制执行 `upgrade --archive <企业版包> --allow-edition-change`，同样会转换。
+新包里的二进制执行 `upgrade --archive`，因此会转换。留下辅助程序的问题也随之消失：拒绝发生在钩子之前。以后带这套核心的开源版，用已安装的二进制执行 `upgrade --archive <企业版包> --allow-edition-change`，同样会转换。
 
-**R3. 控制台上传：新版本第一次启动时转换。**
+**R3. 控制台上传不转换。**
 
-旧 server 照原样暂存：只取出 `gpuworks`，拍在线快照，换二进制，退出。暂存时它已经用 `edition` 与控制台升级协议检查过新版本：新版本回答协议 2，SQLite 主库只要求 1。
+- **在已发布的 server 上上传**（今天的开源版与企业版 SQLite 单机）。旧 server 照原样暂存、拍在线快照、换二进制、退出。之后的事由新二进制做：
+  - 新二进制的 `GuardStart` 在计入启动之后、打开数据库之前判定，条件是四项都满足：
+    - 有本版本的升级标记；
+    - 本构建打不开 SQLite 主库（app 交给 `selfinstall` 的服务后端是副本库，同 [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) 决策 1）；
+    - 数据目录里有 `gpuworks.db`；
+    - 不是集群成员。
+  - 满足时立即退回，不等满三次启动：
+    - 只恢复快照里的 `master.key`、`server.yaml` 与二进制，二进制最后；
+    - 数据库从未被打开，留在原处。它比快照里暂存时的在线拷贝更新，恢复那份会丢掉暂存之后的写入；
+    - 安装历史记一条已回滚的失败升级。`Error` 是带码的拒绝原文：`DATABASE_CONVERSION_REQUIRED`、安装目录、`install --dir`；
+    - 日志写同一条，带码；
+    - 删掉标记，进程退出，由服务管理器启动旧版本。
+  - **旧控制台只能显示「已回滚」**，显示不了 `install --dir`：
+    - 回答问询的是旧 server，`RollbackResult` 只返回阶段，接口不读历史里的 `Error`；
+    - 原因与出路只在 server 日志和安装历史里；
+    - 企业版手册的排错表为此加一行：控制台上传后显示「已回滚」，主库仍是 SQLite，执行新包的 `install --dir`。
+- **在带本修订核心的 server 上上传。** `StageSelectedInService` 在写快照、换二进制之前，向暂存的二进制询问：
+  - 暂存时一并取出辅助程序，规则同 R2。
+  - 协议 ≥3 时执行 `service-stopped-steps check`：
+    - 回答 `pending`：以 409 `DATABASE_CONVERSION_REQUIRED`（`database`、`install_dir`）拒绝，什么都不改；控制台按码显示 `install --dir`；
+    - 步骤拒绝：以 409 原样转交步骤的码，`install --dir` 也会以同一个码拒绝；
+    - 回答不了：以 `SERVER_UPGRADE_TARGET_CHECK_FAILED` 拒绝。
+  - 协议 <3 时，与今天相同。
 
-新版本的 `serve` 在两个时刻之间执行「首启转换」：`GuardStart` 计入这次启动之后，打开数据库之前。条件是三项都满足：
-- 本构建注册了停服步骤；
-- 有本版本的控制台升级标记；
-- 数据目录不是集群成员（`ClusterMember`）。
+**R4. 不转换的启动以码拒绝（取代决策 7）。**
 
-首启转换在 server 进程里运行，以服务账户的身份，也就是这个进程本身的身份。步骤：
-1. **`Check`。** 拒绝时，数据库没有被动过：这个构建打不开 SQLite，从来没有打开它。于是立即退回，不等三次启动：
-   - 只恢复快照里的 `master.key`、`server.yaml` 与二进制；
-   - 数据库留在原处，它比快照里暂存时的那份更新；
-   - 安装历史记一条失败的升级，原因带码；
-   - 进程退出，由服务管理器启动旧版本。
-2. **刷新快照里的数据库。** 把停着的 `gpuworks.db` 与 `-wal` 写进快照，替换暂存时的在线拷贝。做法与 [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) 决策 5 重写副本库快照相同：先写临时归档再改名，其余成员照抄。这之后，快照与 `install` 停服后拍的那份相同。必须刷新：源库较旧时，转换会先把它就地迁移到新结构，迁移后的源库旧版本打不开，暂存时的在线拷贝又缺少暂存之后的写入。空间不够或写入失败时，按第 1 步退回。
-3. **写未完成安装的记录**，快照就是控制台升级的那份。
-4. **放下辅助程序，执行 `Apply`**（这是步骤自己的事，见「企业版要改的」）。成功后照常打开副本库、确认升级；`ConfirmStart` 本来就会删掉这份记录。
-
-`GuardStart` 增加一条规则。记录指向本标记的快照，说明步骤已经开始：这时 `GuardStart` 不再自动恢复快照，除非数据目录看得出没被改过。
-
-| 数据目录 | `GuardStart` 怎样做 |
-|---|---|
-| 只有 `gpuworks.db`，没有 `gpuworks.db.maintenance`，也没有副本库 | 步骤在第一次写之前被打断：照常计数，再做一次首启转换；次数用完时恢复快照（已刷新，与磁盘上的库相同） |
-| 有 `gpuworks.db.maintenance` | 停住：不计数，不恢复，以 `DATABASE_CONVERSION_INTERRUPTED` 拒绝后退出 |
-| 只有副本库 | 转换已经完成：照常计数；次数用完时停住，不恢复，以 `SERVER_UPGRADE_HELD_AFTER_CONVERSION` 退出。`WaitConfirmed` 超时也算用完 |
-| 其他，例如两种库都在 | 停住 |
-
-这张表只看三个文件在不在，每次启动的代价很小。升级标记不必加字段：记录已经说明步骤开始了，判定也不需要每次启动解压快照。
-
-**「停住」是什么。** 服务管理器每 3 秒拉起一次 server。每次启动只读标记与记录，不打开数据库，写一条带码的日志后退出，直到操作者处理。在 `Restart=always` 之下，这就是「服务停着」。处理办法与 `install` 失败时相同，二选一：
-- **退回**：停服，把快照里的文件放回，再按 `recovery.txt` 移开半途的副本库与操作目录；
-- **继续**：改正原因后，执行包里的 `install --dir`。
-
-`install` 与 `upgrade` 执行停服步骤时，会删掉控制台升级标记，所以停住的标记不再计数。
-
-**时限。**
-- 转换在打开数据库之前进行，不计入 `WaitConfirmed` 的 15 分钟。
-- `GuardStart` 的三次启动，只在转换之前和转换完成之后计数。
-- 浏览器里的旧控制台 5 分钟后显示「结果未知」，之后每 15 秒探测一次；新版本起来后，显示升级完成。
-
-**R4. 其他启动不转换，而是以码拒绝（取代决策 7）。**
-- 没有本版本的控制台升级标记时，`serve` 遇到 SQLite 主库，仍在打开数据库处拒绝，什么都不改。这包括两类：
-  - 旧二进制执行的 `upgrade`（`--archive`、`--base-url`、在线渠道）：退路在旧 `upgrade` 手里，60 秒后由它恢复快照；
+- 没有可以转换的路径时，`serve` 遇到 SQLite 主库，仍在打开数据库处拒绝，什么都不改。这包括：
+  - 已发布的二进制执行的 `upgrade`：退路在它手里，60 秒后由它恢复快照；
   - 手工换二进制：没有快照，也没有人掌握退路。
-- `SQLiteConversionRequiredError` 改为带码 `DATABASE_CONVERSION_REQUIRED`（参数 `database`、`install_dir`），server 日志与命令行输出都带上这个码。
-- 文案改为给出两条出路，并说明源库未被改动：
-  - 用这个版本的包升级：解开包，执行包里的 `gpuworks upgrade --archive <包> --dir <安装目录>`，或者 `install --dir <安装目录>`；
-  - 从控制台上传这个包。
-- 维护命令遇到它时同样带码。[ADR 0107](0107-maintenance-commands-open-the-served-backend.md) 引用决策 7 所说的「没有码」随之不再成立。
-- 旧 `upgrade` 自己只输出「升级失败并已回滚」，并提示查看 server 日志；日志里的这个码就是出路。
+- **码。** `SQLiteConversionRequiredError` 带码 `DATABASE_CONVERSION_REQUIRED`（参数 `database`、`install_dir`），server 日志与命令行输出都带上。
+  - 这个码由核心定义（`internal/server/messages`），对应核心 `store` 的已有类型。
+  - 它与企业版的 `DATABASE_CONVERSION_*` 同前缀，但不重名：企业版的码是 `INTERRUPTED`、`CONFLICT`、`NO_MASTER_KEY`、`SCHEMA_NEWER`、`DISK_SPACE`、`OWNER`、`CHECK_FAILED`、`FAILED`，已核对。
+- **文案。** 先写对所有状态都成立的出路：解开这个版本的包，执行包里的 `gpuworks install --dir <安装目录>`。`upgrade --archive <包> --dir <安装目录>` 作为等价写法放在后面。最后说明源库未被改动。不写「从控制台上传」：在已发布的 server 上，那条路不转换。
+- **维护命令**遇到它时同样带码。[ADR 0107](0107-maintenance-commands-open-the-served-backend.md) 引用决策 7 所说的「没有码」随之不再成立。
+- **旧 `upgrade`** 自己只输出「升级失败并已回滚」，并指向日志文件；日志里的这个码就是出路。
 
-**R5. 转换在第一次写源库之前就留下标记（修订决策 8）。**
-- `ConvertRuntimeSQLite` 先建操作目录与 `gpuworks.db.maintenance`，再就地迁移源库，然后导入。
-- 今天迁移在建标记之前：迁移之后、导入之前失败，源库已经变了，却没有标记。
-- 改了之后，「没有 `gpuworks.db.maintenance`、只有 `gpuworks.db`」就表示源库没被写过。R3 的表依赖这一点。
-- `recovery.txt` 增加迁移阶段的说明：源库已迁移到新版本的结构，退路是快照。
+**R5. 操作目录什么时候可以删。**
+
+转换成功、新版本确认运行之后，操作目录里的 `original.db` 与 `backup.db` 提供的退路，和 `backups/` 里转换前的快照相同：退回去都会丢掉转换之后的写入。
+
+- `ImportRuntimeSQLite` 写的 `recovery.txt` 按阶段写：
+  - 激活之前：照今天的说明，不要删；
+  - 激活之后：新版本确认运行之后可以删；转换前的快照在 `backups/` 里；目录大约占两份库的空间。
+- 不自动删除，也不在控制台提示，手册的空间一节写明。
 
 **R6. 回到转换之前的 SQLite 版本。**
-- **退路只有快照或冷备份。** 停服；把 `backups/` 里转换前的那份快照放回（其中有旧二进制、`gpuworks.db`、`master.key`、`server.yaml`）；把 `gpuworks.db.dqlite` 与操作目录移开；再启动。转换之后写入的数据不在快照里，退回后就没有了。
-- **副本库上的 `upgrade`，要求目标版本的控制台升级协议至少为 2。** 这与控制台的要求相同（[ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) 决策 5）。它挡住的是这种情况：
-  - 开源 `42fdb6e73`（2026-11-21）之前的构建不拒绝副本库，会新建一个空库，并通过探活；
-  - 结果是「升级成功」，面对的却是一个空平台；
-  - 这些构建都早于 ADR 0108，协议不到 2，所以都被这条挡住。
 
-  拒绝的码是 `SERVER_UPGRADE_REPLICA_PROTOCOL_TOO_OLD`（`release`、`required`），什么都没改，文案指向快照退路。协议为 2 的 SQLite 构建遇到副本库时拒绝启动；回滚时有 0108 的副本库快照，所以是安全的。
-- **控制台已经有同样的要求**（`SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`）。它的文案指向主机上的 `upgrade --archive`，而那条命令现在也会被上一条拒绝，不再通向空库。
-- **新代码挡不住两种做法**：执行旧包自己的 `install --dir`，或手工换回旧二进制。在这两种情况下，42fdb6e73 之前的构建会新建空库。
-  - 安装手册写明：只用快照退回。
-  - 手册同时写明撞上之后怎样恢复：停服，删掉新建的 `gpuworks.db`、`-wal`、`-shm`，副本库原样还在。
-  - 要不要再加一道磁盘上的标记，让这类旧二进制起不来，留给产品负责人决定（见「待产品负责人决定」）。
+- **退路只有快照或冷备份。** 步骤是：
+  1. 停服；
+  2. 把 `backups/` 里转换前的那份快照放回（旧二进制、`gpuworks.db`、`master.key`、`server.yaml`）；
+  3. 把 `gpuworks.db.dqlite` 与操作目录移开；
+  4. 启动。
 
-**R7. 社区版不变；集群成员照常拒绝。**
-- 所有新行为都以两种前提之一为条件：构建注册了停服步骤，或者主库是副本库。开源构建两者都没有。`service-stopped-steps` 在开源构建里回答 `{"pending":false}`。
-- 集群成员：`upgrade` 照常以 `ErrClusterMember` 拒绝，控制台照常以 `cluster_member` 拒绝。首启转换先查 `ClusterMember`，是成员就不做；成员的主库也不会是 SQLite。
+  转换之后写入的数据不在快照里，退回后就没有了。
+- **副本库上的 `upgrade` 要求目标版本的控制台升级协议 ≥2。** 控制台已经有同样的要求（[ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) 决策 5）。
+  - 协议 2 从 `7ebc88b3b`（ADR 0108，2026-12-02）开始，含义是这个版本的快照与恢复带上副本库。协议 <2 的目标，`upgrade` 起不来时的自动回滚换不回副本库。
+  - 这道门还挡住一种更坏的情况：`42fdb6e73`（2026-11-21）之前的构建不拒绝副本库，会新建一个空库并通过探活，结果是「升级成功」，面对的却是一个空平台。这些构建都回答协议 <2，或不认识这个子命令。
+  - 一并被挡住的还有两类，都无害或少见：
+    - `42fdb6e73` 到 `7ebc88b3b` 之间的 SQLite 构建：本来就拒绝副本库；
+    - 协议 1 的带集群运行时的旧企业版构建：本是合法的目标，单机上很少见，改用它自己的 `install`。
+  - 拒绝的码是 `SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT`（`release`、`protocol`、`required`），什么都没改。文案写真实条件：目标版本的升级快照不带副本库，回滚保不住它，较早的构建还会在空库上启动。然后指向快照退路。
+  - 协议 2 的 SQLite 构建遇到副本库拒绝启动，回滚有 0108 的副本库快照，所以这种情况是安全的。
+- **新代码挡不住三种做法**，`42fdb6e73` 之前的构建在这三种情况下都会新建空库：
+  - 执行旧包自己的 `install --dir`；
+  - 用旧包里的二进制执行 `upgrade --archive`：它的快照不带副本库（ADR 0108 之前，GWKS-606）；
+  - 手工换回旧二进制。
+
+  安装手册写明只用快照退回，也写明撞上之后怎样恢复：停服，删掉新建的 `gpuworks.db`、`-wal`、`-shm`，副本库原样还在。
+- **不加磁盘上的标记**去挡这些旧二进制。要挡住不认识标记的旧二进制，只能在 `gpuworks.db` 的位置放占位物，例如同名目录。那样，新代码里每条打开库、快照、恢复、卸载的路径都要认识它；而剩下的三种都是误用，后果可以无损恢复。
+
+**R7. 社区版不变；集群成员照常拒绝；构建标签。**
+
+- 所有新行为都以两种前提之一为条件：构建注册了停服步骤，或者主库是副本库。开源构建两者都没有。
+  - `service-stopped-steps` 在开源构建里回答 `{"pending":false}`；
+  - R3 的退回条件要求「本构建打不开 SQLite」，开源构建不满足。
+- `service-stopped-steps`、协议 3 与 R3、R4 的核心部分不带构建标签。转换的判定与执行仍在 `linux && dqlite` 后（决策 8）。没有嵌入文件，所以不带标签的构建与测试不需要辅助程序。
+- 集群成员：`upgrade` 照常以 `ErrClusterMember` 拒绝，控制台照常以 `cluster_member` 拒绝，R3 的退回条件也排除成员。
 
 ### 每条路径的结果
 
 | 路径 | 结果 | 操作者看到什么 |
 |---|---|---|
 | 有版本类型检查的开源版，用已安装二进制执行 `upgrade --archive`，不带参数 | 拒绝，什么都不改（不变） | 命令行原文，要求 `--allow-edition-change` |
-| 开源版加 `--allow-edition-change`，或早于版本类型检查的开源版，用已安装二进制执行 `upgrade --archive` | 不转换。新 server 在改动任何东西之前拒绝，旧 `upgrade` 60 秒后自动回滚，仍是 SQLite（R4） | 旧 `upgrade` 显示「升级失败并已回滚」；server 日志里有 `DATABASE_CONVERSION_REQUIRED`，写明用包里的 `upgrade`、`install` 或控制台上传 |
+| 已发布的开源版加 `--allow-edition-change`，或早于版本类型检查的开源版，用已安装二进制执行 `upgrade --archive` | 不转换。新 server 在改动任何东西之前拒绝，旧 `upgrade` 60 秒后回滚，仍是 SQLite（R4） | 旧 `upgrade` 显示「升级失败并已回滚」，并指向日志；日志里有 `DATABASE_CONVERSION_REQUIRED` 与 `install --dir` |
 | 用旧企业版 SQLite 包装好的单机，用已安装二进制执行 `upgrade --archive` | 同上一行 | 同上一行 |
-| 新包里的二进制执行 `upgrade --archive <包> --dir <安装目录>` | **转换**（R2）：检查，停服，快照，换二进制与辅助程序，以服务账户转换，启动 | 拒绝时是步骤的码（`DATABASE_HELPER_*`、`DATABASE_CONVERSION_*`），服务不动；转换失败时是 `DATABASE_CONVERSION_FAILED`，服务停着，并给出快照、`recovery.txt` 与「执行 `install --dir`」；转换后起不来时是 `SERVER_UPGRADE_HELD_AFTER_CONVERSION` |
-| 以后的开源版（带本修订的核心）执行 `upgrade --archive <企业版包> --allow-edition-change` | **转换**，同上一行 | 同上一行 |
+| 新包里的二进制执行 `install --dir` | 转换（不变） | 拒绝时是步骤的码，服务不动；失败时服务停着，给出快照与 `recovery.txt` |
+| 新包里的二进制执行 `upgrade --archive <包> --dir <安装目录>` | **转换**（R2） | 拒绝时是步骤的码，服务不动；失败或转换后起不来时是 `SERVER_UPGRADE_HELD`，附步骤的码，服务停着，给出快照与「执行 `install --dir`」 |
+| 以后带本修订核心的开源版，执行 `upgrade --archive <企业版包> --allow-edition-change` | **转换**，同上一行 | 同上一行 |
+| 带本修订核心的 server，`upgrade` 到协议 <3 的带集群运行时的包 | 没有步骤，新 server 拒绝，回滚（同今天） | 同第二行 |
 | 控制台上传，有版本类型检查的开源版 | 拒绝，什么都不改（不变） | 409 `SERVER_EDITION_MISMATCH` |
-| 控制台上传，早于版本类型检查的开源版，或旧企业版 SQLite | **转换**（R3），在新版本第一次启动时 | 成功：转换较久时，控制台 5 分钟后显示「结果未知」，新版本起来后显示完成。拒绝：立即退回，旧控制台显示「已回滚」，码在 server 日志与安装历史里。转换失败或被打断：停住，控制台一直是「结果未知」，码在日志里 |
-| 在线渠道 `gpuworks upgrade` | 企业版渠道开放之前拒绝（GWKS-612，不变）；开放之后，由执行它的二进制决定，同 `--archive` 的对应行 | — |
-| `--base-url` | 同 `--archive`：旧二进制执行时拒绝并回滚，新二进制执行时转换 | 同对应行 |
-| 新包里的二进制执行 `install --dir` | 转换（不变） | 同 `upgrade` 那一行 |
-| 只拷出 `gpuworks`，再执行 `install` | 转换：辅助程序已嵌在 server 里 | 同上 |
+| 控制台上传，已发布的版本（早于版本类型检查的开源版，或企业版 SQLite） | 不转换。新二进制第一次启动就退回，数据库不动（R3） | 控制台显示「已回滚」，不显示原因；日志与安装历史里有 `DATABASE_CONVERSION_REQUIRED` 与 `install --dir`；企业版手册的排错表有这一行 |
+| 控制台上传，带本修订核心的 SQLite server，包需要转换 | 拒绝，什么都不改（R3） | 409 `DATABASE_CONVERSION_REQUIRED`，控制台显示 `install --dir` |
+| 在线渠道 `gpuworks upgrade` | 企业版渠道开放之前拒绝（GWKS-612，不变）；开放之后看由哪个二进制执行，同 `--archive` 的对应行 | — |
+| `--base-url` | 同 `--archive`：已发布的二进制执行时拒绝并回滚，新二进制执行时转换 | 同对应行 |
 | 新二进制在未转换的库上执行 `migrate`、`reset-password` 或插件命令 | 拒绝，什么都不改 | `DATABASE_CONVERSION_REQUIRED` |
-| 手工换二进制，再 `systemctl restart` | 不转换，每次启动都拒绝，库没被动过；`Restart=always` 每 3 秒重启一次 | journal 里有 `DATABASE_CONVERSION_REQUIRED`；执行包里的 `upgrade` 或 `install` 即可恢复，同样会转换 |
-| 转换后，放回了转换前的备份，却没有移开副本库 | 拒绝（不变） | `DATABASE_CONVERSION_CONFLICT` |
+| 手工换二进制，再 `systemctl restart` | 不转换，每次启动都拒绝，库没被动过；`Restart=always` 每 3 秒重启一次 | journal 里有 `DATABASE_CONVERSION_REQUIRED`；执行包里的 `install --dir` 即可恢复，同样会转换 |
+| 转换后，放回了转换前的备份，却没有移开副本库 | 拒绝（不变） | `DATABASE_CONVERSION_CONFLICT`（企业版的码） |
 | 集群成员的数据目录 | 拒绝（不变） | — |
-| 转换后，新二进制执行 `upgrade --archive <42fdb6e73 之前的旧包>` | 拒绝，什么都不改（R6） | `SERVER_UPGRADE_REPLICA_PROTOCOL_TOO_OLD`，文案指向快照退路 |
-| 转换后，新二进制执行 `upgrade --archive <协议为 2 的 SQLite 包>` | 旧版本拒绝副本库，自动回滚到新版本与副本库（0108） | 「升级失败并已回滚」 |
-| 转换后，从控制台上传旧 SQLite 包 | 协议不到 2 时拒绝（不变）；协议为 2 时同上一行，由 `GuardStart` 退回 | `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`，或「已回滚」 |
-| 转换后，执行旧包自己的 `install`，或手工换回旧二进制 | 新代码管不到。42fdb6e73 之后的旧构建拒绝启动；之前的构建新建空库（R6） | 手册写明不要这样做，以及怎样恢复 |
+| 转换后，新二进制执行 `upgrade --archive`，目标协议 <2 | 拒绝，什么都不改（R6） | `SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT`，指向快照退路 |
+| 转换后，新二进制执行 `upgrade --archive`，目标是协议 ≥2 的 SQLite 包 | 旧版本拒绝副本库，自动回滚到新版本与副本库（0108） | 「升级失败并已回滚」 |
+| 转换后，从控制台上传旧 SQLite 包 | 协议 <2 时拒绝（不变）；协议 ≥2 时同上一行，由 `GuardStart` 退回 | `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`，或「已回滚」 |
+| 转换后，执行旧包的 `install`，或旧包二进制的 `upgrade`，或手工换回旧二进制 | 新代码管不到。`42fdb6e73` 之后的构建拒绝启动，之前的构建新建空库（R6） | 手册写明不要这样做，以及怎样恢复 |
 
 ### 产品码
 
-核心新增三个码（`internal/server/messages`），在 `ui/src/i18n/locales` 里各有 en、zh 文案：
+核心新增四个码（`internal/server/messages`），在 `ui/src/i18n/locales` 里各有 en、zh 文案。它们都与步骤无关，核心不发出企业版的码：
 
 | 码 | 参数 | 什么时候 | 在哪里出现 |
 |---|---|---|---|
-| `DATABASE_CONVERSION_REQUIRED` | `database`、`install_dir` | 不在可以转换的路径上（R4）遇到 SQLite 主库 | server 日志、维护命令的输出 |
-| `SERVER_UPGRADE_REPLICA_PROTOCOL_TOO_OLD` | `release`、`required` | 主库是副本库，`upgrade` 的目标版本控制台升级协议不到 2（R6） | 命令行 `upgrade` 的输出 |
-| `SERVER_UPGRADE_HELD_AFTER_CONVERSION` | `release`、`backup`、`operation_dir` | 转换已完成，新版本没起来，不自动回滚（R2、R3） | 命令行 `upgrade` 的输出、server 日志、安装历史 |
+| `DATABASE_CONVERSION_REQUIRED` | `database`、`install_dir` | 不在可以转换的路径上遇到 SQLite 主库（R3、R4） | server 日志、安装历史、维护命令与 `upgrade` 的输出、控制台上传的 409 |
+| `SERVER_UPGRADE_HELD` | `release`、`backup` | `upgrade` 执行步骤之后失败，服务停着、不自动回滚（R2）；步骤给的码原样附上 | 命令行 `upgrade` 的输出、安装历史 |
+| `SERVER_UPGRADE_TARGET_CHECK_FAILED` | `release`、`detail` | 协议 ≥3 的目标回答不了 `service-stopped-steps`（R2、R3） | 命令行 `upgrade` 的输出、控制台上传的 409 |
+| `SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT` | `release`、`protocol`、`required` | 主库是副本库，`upgrade` 的目标协议 <2（R6） | 命令行 `upgrade` 的输出 |
 
-另有两处已有的码：
-- **企业版的码。** `DATABASE_HELPER_MISSING`、`DATABASE_HELPER_PROTOCOL_MISMATCH`、`DATABASE_CONVERSION_INTERRUPTED`、`DATABASE_CONVERSION_CONFLICT`、`DATABASE_CONVERSION_NO_MASTER_KEY`、`DATABASE_CONVERSION_SCHEMA_NEWER`、`DATABASE_CONVERSION_DISK_SPACE`、`DATABASE_CONVERSION_OWNER`、`DATABASE_CONVERSION_CHECK_FAILED`、`DATABASE_CONVERSION_FAILED` 的定义不变。现在它们也出现在 `upgrade` 与首启转换上：核心经 `service-stopped-steps` 的那一行 JSON 原样转交（`messages.WrapProductError`），不识别文字。
-- **决策 8 不变**：码与文案仍归注册步骤的构建，核心只转交。
+决策 8 不变：步骤的码与文案归注册步骤的构建。在 `upgrade` 与控制台上传上，核心把 `service-stopped-steps` 那一行 JSON 的码原样转交，不识别文字。命令行在输出错误时带上码，与 `plugin` 命令相同。
 
-命令行在输出错误时带上码，与 `plugin` 命令的做法相同。
+控制台上传的 409 新码写进 `docs/reference/api.md`。路由不变，所以路由清单不变。
 
-**控制台文案。** 新码的 en、zh 文案随码一起加，企业版已有的 `DATABASE_*` 文案不变。在本修订的路径上，控制台显示不了这些码：
-- 控制台上传之后，退回时回答问询的是旧 server。它的代码只知道「已回滚」，不知道原因。
-- 停住时，没有任何 server 在服务。
-- 转换成功时，新控制台照常显示「升级完成」，没有要另外说明的事。
+### 构建与步骤的契约
 
-所以，原因靠 server 日志与安装手册的排错表传达。是否在停住期间提供一个页面，留给产品负责人决定。
+开源只规定核心依赖的部分：
+- 步骤的 `Check` 与 `Apply` 只能假设二进制旁边有 `upgrade` 暂存的 `gpuworks` 与 `gpuworks-dqlite`；
+- 两者都必须经 `service-stopped-steps` 以一行 JSON 回答。
 
-### 企业版要改的
-
-- **把同一架构的 `gpuworks-dqlite` 嵌进企业版 server（`go:embed`），大约多 8 MiB。**
-  - 原因：控制台路径上，旧 server 只取出 `gpuworks`；R2 询问的暂存二进制在暂存目录里，旁边也没有辅助程序。只有新二进制自己带着辅助程序，首启转换与 `service-stopped-steps` 才有它可用。
-  - 包里仍放 `gpuworks-dqlite` 一份，集群命令与 `cluster-package.json` 用它。发布检查核对嵌入的那份与包里的那份 sha256 相同。
-- **`server/singlenode`。**
-  - `sourceHelper` 依次取 `GPUWORKS_DQLITE_BIN` 与嵌入的那份；单机步骤以嵌入的那份为准。
-  - `ConversionStep.Check` 核对嵌入的辅助程序，仍然只读。
-  - `ConversionStep.Apply` 先放下辅助程序（幂等：先写临时文件再改名，模式 0755），再执行 `convert-sqlite`。`Apply` 由三处调用，都能放：`install`、`upgrade` 经 `apply` 调用时是 root；首启转换时是服务账户，安装目录这时是它的（控制台以 `not_writable` 拒绝它写不了的布局）。
-  - `HelperHook` 改为放嵌入的那份。注释「On an upgrade the running binary is the installed one」不再成立，要改。
-- **码。** 不加新码。`DATABASE_HELPER_MISSING` 的含义改为：嵌入的辅助程序缺失或读不出，这是构建缺陷。
-- **打包。**
-  - `package_upgrade.sh` 的检查加上「嵌入的辅助程序等于包里的那份」。
-  - `INSTALL.txt` 把升级命令写成包里二进制的 `upgrade --archive`，`install --dir` 是另一种写法。
-- **ADR 0039。** 修订决策 3（换版本的命令）、决策 4 末条（`upgrade` 与控制台不执行停服步骤）与决策 7（回滚）；在 R2、R3 实施之前，发布说明不写「升级即切换」。
+企业版实现上的改动记在企业版 ADR 0039 的修订里，不写在这里。
 
 ### 文档
 
 随实施一起改；`docs/` 只写现状，这里只列要改的地方：
-- 开源 `docs/reference/cli.md`：`upgrade` 会执行目标版本的停服步骤，以及 `--check` 的报告。`service-stopped-steps` 是隐藏的探测命令，与 `console-upgrade-protocol` 写在一起。
-- 开源 `docs/reference/install-layout.md`「探活与备份」：
+- `docs/reference/cli.md`：
+  - `upgrade` 会执行目标版本的停服步骤，`apply` 期间不响应中断；
+  - `service-stopped-steps` 是隐藏的探测命令，与 `console-upgrade-protocol` 写在一起，并写明协议 3。
+- `docs/reference/install-layout.md`「探活与备份」：
   - 有停服步骤时 `upgrade` 的顺序；
-  - 控制台首启转换与 `GuardStart` 的新规则；
-  - 未完成安装的记录现在也由 `upgrade` 与控制台写。
-- 开源 `docs/how-to/troubleshooting.md`：三个新码各一行。
-- 企业版 `install-upgrade-rollback`（中英文）：
-  - 升级用包里的二进制，或从控制台上传，两者都会转换；
-  - 已安装的旧二进制执行 `upgrade` 时会被拒绝并回滚，日志里是 `DATABASE_CONVERSION_REQUIRED`；
-  - 停服时长与空间要求；
-  - 排错表：控制台显示「已回滚」或一直「结果未知」时，去看日志里的码；
-  - 回滚一节：只用快照或冷备份退回，先移开副本库，转换之后的写入会丢；不要用旧包的 `install` 或 `upgrade`；42fdb6e73 之前的构建新建了空库时怎样恢复。
-- 企业版 `docs/reference/cli.md` 与 `error-codes.md`：`convert-sqlite`、嵌入的辅助程序、各码出现的新位置。
+  - 暂存时一并取出辅助程序；
+  - `GuardStart` 的立即退回；
+  - 未完成安装的记录也由 `upgrade` 写。
+- `docs/reference/api.md`：控制台上传的 409 `DATABASE_CONVERSION_REQUIRED`、`SERVER_UPGRADE_TARGET_CHECK_FAILED`。
+- `docs/how-to/troubleshooting.md`：四个新码各一行。
+- 企业版手册的改动随企业版 ADR 0039 的修订进行。
 
 ### 测试
 
 - **不带标签的 `selfinstall` 与 `cli` 测试。**
-  - 暂存二进制用假程序，按真实格式回答 `service-stopped-steps`：`pending` 真与假、拒绝码、不认识子命令、退出非零却没有 JSON、JSON 不完整。断言 `upgrade` 的顺序，以及每一步失败后的服务状态、快照、记录与输出。社区版的组合（没有步骤）与今天逐字节相同。
-  - `GuardStart` 表的每一行，以及首启转换各步注入的失败：`Check` 拒绝时只恢复三个成员，数据库字节不变；刷新快照失败；`Apply` 失败；第一次写之前被杀。
+  - 暂存二进制用假程序，按真实格式回答 `console-upgrade-protocol` 与 `service-stopped-steps`。
+  - 覆盖的回答：协议 2 与 3；`pending` 真与假；拒绝码；退出 2；崩溃、没有 JSON、JSON 不完整。
+  - 断言 `upgrade` 的顺序，以及每一步失败后的服务状态、快照、记录与输出。社区版的组合（没有步骤）与今天逐字节相同。
+  - 记录刷新：`apply` 在迁移之后失败，记录的 `data` 刷新；接着执行 `install --dir`，沿用的是原来的快照。启动或探活失败也一样。
+  - 信号：`apply` 期间送 SIGINT、SIGHUP，`upgrade` 等到 `apply` 返回后报告，子进程不被中断。
+  - 暂存时取出辅助程序，校验失败时拒绝。
+  - `GuardStart` 的退回：
+    - 只恢复三个成员，数据库字节不变；
+    - 历史条目的 `Error` 带码与安装目录，旧版本的 `ConfirmedRollback` 识别它；
+    - 开源构建、集群成员、没有 `gpuworks.db` 时不退回。
+  - 控制台暂存：`pending`、步骤拒绝、回答不了，都以 409 拒绝、什么都没改。新码经真实 handler 检查路由清单与字面 wire JSON，并检查 en、zh 文案。
   - R6：副本库上，协议 1 的目标被拒绝，什么都没改。
-  - 新码经路由清单与字面 wire JSON 检查（如果有接口带出它们），并检查 en、zh 文案。
-- **带标签、真实辅助程序、`GPUWORKS_TEST_STRICT=1`。** R5 的标记先于迁移：在迁移之后注入失败，断言标记在、源库已迁移、`recovery.txt` 写了迁移阶段。
+- **带标签、真实辅助程序、`GPUWORKS_TEST_STRICT=1`。** `recovery.txt` 激活后的内容。
 - **真机或 L4，在 systemd 上，结果写进 PR。**
-  - 从旧企业版 SQLite 包经控制台上传新包：成功一次；转换中途 `systemctl stop` 一次，停住后按手册退回。
-  - 旧二进制执行 `upgrade --archive`：拒绝并回滚。
-  - 新包的 `upgrade --archive`，用一个转换超过 60 秒的大库。
+  - 从旧企业版 SQLite 包经控制台上传新包：退回，日志与历史里有码。
+  - 已发布的二进制执行 `upgrade --archive`：拒绝并回滚。
+  - 新包的 `upgrade --archive`，用一个转换超过 60 秒的大库；转换中途断开 SSH，转换照样做完。
   - 转换后退回到上一个 SQLite 企业版包。
 
 ### 取舍
 
-- **新 server 在旧 `upgrade` 的 60 秒里转换 vs 拒绝。**
-  - 有一种折中：按库的大小估计，能在时限内做完才转换。不选它，因为同一个库会因磁盘快慢而有时转换、有时不转换；而且在发布副本库前后被停掉，会在旧 `upgrade` 恢复的 SQLite 旁边留下半途的目录。
-  - 另一种做法是让新 server 在转换期间提前回答 `/healthz`。这等于在数据还没有安全之前，就告诉旧 `upgrade` 升级成功了，所以也不选。
-  - 拒绝是确定的：什么都没动，码指明出路，出路（包里的 `upgrade`、控制台上传）都会转换。
+- **已发布的二进制驱动的升级：拒绝 vs 在新版本里转换。**
+  - 在旧 `upgrade` 的 60 秒里转换，或在控制台上传后新版本第一次启动时转换，都试图覆盖这些路径。
+  - 后者在本修订的上一稿里写过。它需要：
+    - 刷新控制台快照；
+    - 给 `GuardStart` 定一张按文件判定的表，以及一个只能手工解除的「停住」状态；
+    - 企业版 server 嵌入辅助程序（约 8 MiB）。
+  - 产品负责人决定这些路径不必转换，所以都不做。
+  - 拒绝是确定的：什么都没动，码指明出路。
+- **控制台：新版本第一次启动就退回 vs 等满三次启动。** 本构建打不开 SQLite，数据库从未被打开，等三次启动只是多 12 秒、多三条同样的日志。立即退回，且不恢复数据库，暂存之后的写入不丢。
 - **询问暂存的二进制 vs 只用执行 `upgrade` 那个二进制自己的步骤。**
   - 只用自己的步骤，只覆盖「用包里的二进制升级到同一个包」这一种情况。
-  - 询问暂存的二进制，以后由任何带这套核心的二进制发起的升级都执行目标版本的步骤，开源版换企业版也包括在内。决策 3 原来的反对理由（「步骤属于旧版本」）由此解决。代价是多一个隐藏子命令，和一行 JSON 的协议。
-- **嵌入辅助程序 vs 让暂存时也取出 `gpuworks-dqlite`。** 取出它只能改新代码，而控制台路径上暂存的是旧 server。嵌入是旧 server 之后、新版本手里唯一有辅助程序的办法。代价是企业版 server 约多 8 MiB。
-- **首启转换失败时停住 vs 自动撤销转换并退回。** 产品负责人要求与 `install` 相同。自动撤销半途的导入是一条新的、没有验证过的恢复路径；`recovery.txt` 已经写明人工的做法。
-- **停住时退出、由服务管理器重拉 vs 让进程留着空转。** 空转时，`systemctl status` 显示服务在运行，看不出它没有在服务。退出时，状态显示在反复重启，与手工换二进制那条路今天的表现一致。每次启动只看几个文件，代价很小。
-- **刷新控制台快照 vs 用操作目录里的 `original.db` 作退路。** 源库较旧时，`original.db` 是就地迁移之后的文件，旧二进制打不开。
-- **复用未完成安装的记录 vs 给升级标记加字段。** 记录已经说明「停服步骤开始了、退路是哪份快照」，它的生命周期也已有定义（`install` 完成、`upgrade` 成功、控制台确认时删除）。新加字段就要再定义一遍。
+  - 询问暂存的二进制，以后由任何带这套核心的二进制发起的升级都执行目标版本的步骤，开源版换企业版也包括在内。决策 3 原来的反对理由（「步骤属于旧版本」）由此解决。
+  - 代价是一个隐藏子命令、一行 JSON，以及协议升到 3。
+- **协议 3 vs 把探测失败当作没有步骤。** 当作没有步骤时，新版本的 `check` 崩溃就会落到 60 秒探活失败。结果仍安全，但操作者看不到 `check` 的错误。升协议之后，回答不了就在改动之前拒绝。
+- **暂存时取出辅助程序 vs 嵌入 server。** `upgrade` 手里就有归档，取出它只要几行；嵌入要让每次带标签的编译都先拿到辅助程序，按架构嵌入，还多约 8 MiB。
+- **`apply` 期间不响应中断 vs 随取消中止。** 随取消中止，会把一次本可以做完的转换变成要按 `recovery.txt` 手工处理的半途状态。不响应中断的代价是 Ctrl-C 要等转换做完。
+- **不加磁盘标记**：理由见 R6。
 
 ### 后果
 
-- **停服时长。** 命令行升级需要转换时，服务停着的时间包括快照与转换，长短取决于库的大小。控制台升级在转换期间平台不可用，控制台显示「结果未知」。
+- **停服时长。** 命令行升级需要转换时，服务停着的时间包括快照与转换，长短取决于库的大小。
 - **空间。** 转换时同时存在快照、操作目录（`backup.db` 与 `original.db`）与副本库（最多两份）。`Check` 与快照检查分别核对。
-- **控制台上传的操作者。** 他们若没有主机权限，停住之后无法在浏览器里处理。
-- **旧二进制的 `upgrade` 仍会失败**，只是现在有码。发布说明写「用包里的二进制升级，或从控制台上传」，不写「执行 `gpuworks upgrade` 即切换」。
-- **未完成安装的记录**现在由 `install`、`upgrade` 与控制台首启转换三处写。删除它的时刻不变。
+- **已发布的二进制的 `upgrade` 与控制台上传仍会失败并回滚。** 在已发布的 server 上，控制台显示不了原因。发布说明写「解开新包，用包里的二进制执行 `install --dir`（或 `upgrade --archive`）」，不写「执行 `gpuworks upgrade` 即切换」，也不写「从控制台上传即切换」。
+- **未完成安装的记录**现在由 `install` 与 `upgrade` 两处写，删除它的时刻不变。
+- **控制台升级协议升到 3。** 协议 3 的 SQLite 构建上，控制台上传企业版包会先被拒绝，而不是换上二进制再退回。
 
 ### 实施状态
 
-未实施。核心部分是 R2 到 R7；企业版部分见「企业版要改的」。R3 依赖嵌入的辅助程序。
-
-### 待产品负责人决定
-
-1. 旧二进制执行的 `upgrade --archive` 以码拒绝并回滚（R4）。这是现场最常用的命令，接受的话，发布说明要写「用包里的二进制升级」。另一种做法是在 60 秒里有限时地试，「取舍」里写了不选它的原因。
-2. 控制台上传在转换失败或被打断后停住时，浏览器只能显示「结果未知」。要不要在停住期间提供一个不需要登录的维护页，显示码与原因？它会让能访问端口的人看到原因和路径。
-3. 要不要加一道磁盘上的标记，让 42fdb6e73 之前的旧企业版二进制在转换后的数据目录上起不来？这样，执行旧包的 `install` 或手工换回旧二进制时，也不会新建空库；代价是每条打开数据库的路径都要认识这个标记。
-4. 转换成功后，操作目录（`backup.db` 与 `original.db`，大约两份库的大小）一直保留，`recovery.txt` 写的是「不要删」。要不要规定一个可以删除的时刻，例如下一次升级确认之后，并在控制台提示？
+未实施。核心部分是 R2 到 R7；企业版部分见企业版 ADR 0039 的修订。
