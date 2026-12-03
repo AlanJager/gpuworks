@@ -1,6 +1,9 @@
 package deployment
 
 import (
+	"reflect"
+	"slices"
+
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
@@ -22,8 +25,11 @@ func (s *Service) rankImage(engine string, selection templateSelection, requeste
 
 // admitImagePlatforms checks every concrete rank before downloads or model
 // registration can start. An automatic deployment without a node waits until
-// its placement is known.
-func (s *Service) admitImagePlatforms(engine string, selection templateSelection, requested string, nodes []*store.Node) error {
+// its placement is known. It returns the advisories of the images it admits,
+// once each: what evaluate shows for the same ranks, so a create that skipped
+// evaluate still gets them (GWKS-625).
+func (s *Service) admitImagePlatforms(engine string, selection templateSelection, requested string, nodes []*store.Node) ([]messages.Warning, error) {
+	var advisories []messages.Warning
 	for _, node := range nodes {
 		if node == nil {
 			continue
@@ -39,10 +45,24 @@ func (s *Service) admitImagePlatforms(engine string, selection templateSelection
 				}
 			}
 			params["node"] = node.UUID
-			return messages.NewProductError(code, "the runtime image is incompatible with the target node", params)
+			return nil, messages.NewProductError(code, "the runtime image is incompatible with the target node", params)
+		}
+		advisories = appendNewWarnings(advisories, resolution.Warnings...)
+	}
+	return advisories, nil
+}
+
+// appendNewWarnings appends each of more that out does not already hold, by
+// code and params: ranks on like nodes resolve to the same advisory.
+func appendNewWarnings(out []messages.Warning, more ...messages.Warning) []messages.Warning {
+	for _, warning := range more {
+		if !slices.ContainsFunc(out, func(held messages.Warning) bool {
+			return held.Code == warning.Code && reflect.DeepEqual(held.Params, warning.Params)
+		}) {
+			out = append(out, warning)
 		}
 	}
-	return nil
+	return out
 }
 
 // AdmitEditedImage judges an edit that changes the image a deployment runs or
@@ -68,7 +88,7 @@ func (s *Service) AdmitEditedImage(engine, image string, req *dto.DeployRequest)
 	for i := range rows {
 		nodes = append(nodes, &rows[i])
 	}
-	if err := s.admitImagePlatforms(engine, templateSelection{}, image, nodes); err != nil {
+	if _, err := s.admitImagePlatforms(engine, templateSelection{}, image, nodes); err != nil {
 		return invalid(err)
 	}
 	return nil
