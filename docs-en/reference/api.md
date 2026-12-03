@@ -2534,6 +2534,7 @@ Errors of the upload request itself, all 400: `invalid_content_type`, `invalid_m
 |---|---|---|
 | 400 | `invalid_json`, `invalid_limit`, `invalid_order`, `invalid_endpoint`, `invalid_completion_window`, `invalid_metadata`, `endpoint_mismatch`, `file_not_found`, `invalid_purpose`, `model_not_found`, `model_endpoint_unsupported` | Invalid batch creation or list parameters; the input file validation codes are listed above |
 | 401 | `invalid_api_key` | The API key is missing or invalid; `/v1` requires one by default, and a request without a key is accepted only when an administrator turned on `inference_open_access` |
+| 403 | `user_disabled` | The key is valid, but the account it belongs to is disabled; it works again once an administrator enables the account |
 | 404 | `file_not_found`, `batch_not_found`, `not_found` | The object does not exist or does not belong to the caller; unknown path |
 | 405 | `method_not_allowed` | The path does not support the method |
 | 409 | `file_in_use`, `batch_not_cancellable` | Deleting a file still read by a batch that has not ended; cancelling a batch that has ended |
@@ -2690,7 +2691,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 8c9f7cff863992af234e27888ecb43b46f4a1937ccfc8bedc8d44ddca11d8aad ## Playground -->
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->
 <!-- translation-source-sha256: fab893a3efb3fa86d45b0a6e875f1cebad71738dc6424310e5af4b801fa794f4 ### Console Endpoints `/api/v1/batches` -->
-<!-- translation-source-sha256: 05abcae5ca4ba837e5212c7f9e72381c686e6a529ffdf9443e0772ed0153e4c4 ### OpenAI-Compatible Files and Batches Endpoints -->
+<!-- translation-source-sha256: 1df04b0cf26edb8f34b0b624c7a42d468fa17cd4504ee34efcbc2ff3310e7a83 ### OpenAI-Compatible Files and Batches Endpoints -->
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 <!-- translation-source-sha256: c4754e1c0339b7b8667346967d3065633f65a4f92b8e5c978e7d78101e64be0e ## Route and Contract Maintenance -->
 <!-- translation-source-sha256: 983be739b633e3dde90862981c6ce9c84652b7eb38f9430febf234ba9abdb07e ### Console manifest and extension routes -->

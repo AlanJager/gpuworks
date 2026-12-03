@@ -16,12 +16,17 @@ import (
 )
 
 // Authenticate names the caller of a /v1 request from its API key. The error
-// is ErrInvalidAPIKey when the key is missing or invalid, and any other error
-// when the key could not be checked; the response has not been written.
+// is ErrInvalidAPIKey when the key is missing or invalid, ErrUserDisabled when
+// its account is disabled, and any other error when the key could not be
+// checked; the response has not been written.
 type Authenticate func(r *http.Request) (Owner, error)
 
 // ErrInvalidAPIKey is Authenticate's answer for a missing or invalid key.
 var ErrInvalidAPIKey = errors.New("invalid or missing API key")
+
+// ErrUserDisabled is Authenticate's answer for a valid key whose account is
+// disabled (ADR 0085 decision 7).
+var ErrUserDisabled = errors.New("the API key's account is disabled")
 
 // keyCheckRetryAfter is the Retry-After, in seconds, of a request whose key
 // could not be checked, as the gateway answers it.
@@ -77,6 +82,10 @@ func (h *v1) authenticate(next http.Handler) http.Handler {
 		owner, err := h.auth(r)
 		if errors.Is(err, ErrInvalidAPIKey) {
 			writeV1Error(w, &Error{Status: 401, Type: "invalid_request_error", Code: "invalid_api_key", Message: "invalid or missing API key"})
+			return
+		}
+		if errors.Is(err, ErrUserDisabled) {
+			writeV1Error(w, &Error{Status: 403, Type: "permission_error", Code: "user_disabled", Message: "this account is disabled; ask an administrator to enable it"})
 			return
 		}
 		if err != nil {

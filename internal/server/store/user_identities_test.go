@@ -195,11 +195,13 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 	}
 	// Cached credentials of this process were forgotten with the disable, so
 	// these re-read and refuse rather than serving their TTL.
-	if _, resolveErr := st.ResolveAPIKey(key); !errors.Is(resolveErr, ErrInvalidAPIKey) {
-		t.Fatal("a disabled user's API key still verifies")
+	// Both say why (ADR 0085 decision 7): the owner is disabled. The key is
+	// still a refused key to a caller that only asks that.
+	if _, resolveErr := st.ResolveAPIKey(key); !errors.Is(resolveErr, ErrUserDisabled) || !errors.Is(resolveErr, ErrInvalidAPIKey) {
+		t.Fatalf("a disabled user's API key = %v, want ErrUserDisabled and ErrInvalidAPIKey", resolveErr)
 	}
-	if _, _, err := st.VerifyPlatformToken(token); !errors.Is(err, ErrInvalidPlatformToken) {
-		t.Fatalf("a disabled user's platform token = %v, want ErrInvalidPlatformToken", err)
+	if _, _, tokenErr := st.VerifyPlatformToken(token); !errors.Is(tokenErr, ErrUserDisabled) || !errors.Is(tokenErr, ErrInvalidPlatformToken) {
+		t.Fatalf("a disabled user's platform token = %v, want ErrUserDisabled and ErrInvalidPlatformToken", tokenErr)
 	}
 	// The data is kept: enabling restores everything.
 	if _, err := st.EnableUser(u.ID); err != nil {
@@ -213,6 +215,71 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 	}
 	if _, _, err := st.VerifyPlatformToken(token); err != nil {
 		t.Fatalf("the token does not work after enabling: %v", err)
+	}
+}
+
+// USER_DISABLED is told only to whoever presents the whole secret of a
+// credential: a wrong secret on a disabled owner's key prefix, or a token
+// that is not one, is refused as invalid and says nothing about the account.
+func TestOnlyAValidCredentialLearnsItsOwnerIsDisabled(t *testing.T) {
+	st := openUserIdentitiesStore(t)
+	u := insertUser(t, st, "dora", "user", false)
+	key, err := st.CreateAPIKey("dora-key", u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := st.CreatePlatformToken(u.ID, "dora-token", PlatformTokenWrite, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DisableUser(u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ResolveAPIKey(key + "x"); !errors.Is(err, ErrInvalidAPIKey) || errors.Is(err, ErrUserDisabled) {
+		t.Fatalf("wrong secret on a disabled owner's key = %v, want ErrInvalidAPIKey only", err)
+	}
+	for _, bad := range []string{token + "x", token[:len(token)-1], "gwp_" + token[5:]} {
+		if _, _, err := st.VerifyPlatformToken(bad); !errors.Is(err, ErrInvalidPlatformToken) || errors.Is(err, ErrUserDisabled) {
+			t.Fatalf("token %q of a disabled owner = %v, want ErrInvalidPlatformToken only", bad, err)
+		}
+	}
+}
+
+// A refusal for a disabled owner is not cached: when another server process
+// enables the account, this one serves the credential on its next request,
+// instead of refusing it for the rest of a cache TTL.
+func TestADisabledOwnersRefusalIsNotCached(t *testing.T) {
+	st := openUserIdentitiesStore(t)
+	u := insertUser(t, st, "erin", "user", false)
+	key, err := st.CreateAPIKey("erin-key", u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := st.CreatePlatformToken(u.ID, "erin-token", PlatformTokenRead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Written to the table, as another process sharing the database would:
+	// this store's caches are not told.
+	setDisabled := func(at any) {
+		t.Helper()
+		if err := st.DB().Exec("UPDATE users SET disabled_at = ? WHERE id = ?", at, u.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setDisabled(time.Now().UTC())
+	if _, err := st.ResolveAPIKey(key); !errors.Is(err, ErrUserDisabled) {
+		t.Fatalf("key of an owner disabled elsewhere = %v, want ErrUserDisabled", err)
+	}
+	if _, _, err := st.VerifyPlatformToken(token); !errors.Is(err, ErrUserDisabled) {
+		t.Fatalf("token of an owner disabled elsewhere = %v, want ErrUserDisabled", err)
+	}
+	setDisabled(nil)
+	if _, err := st.ResolveAPIKey(key); err != nil {
+		t.Fatalf("key after the owner was enabled elsewhere = %v", err)
+	}
+	if _, user, err := st.VerifyPlatformToken(token); err != nil || user.ID != u.ID {
+		t.Fatalf("token after the owner was enabled elsewhere = %+v, %v", user, err)
 	}
 }
 

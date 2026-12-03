@@ -173,10 +173,18 @@ func (s *Store) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
 // says nothing about the credential.
 var ErrInvalidPlatformToken = errors.New("invalid platform token")
 
+// errPlatformTokenOwnerDisabled is VerifyPlatformToken's answer for a whole
+// token whose owner is disabled: a refused token (ErrInvalidPlatformToken,
+// so a caller that only asks that refuses it) that also says why
+// (ErrUserDisabled, answered as USER_DISABLED, ADR 0085 decision 7). Only the
+// secret's holder learns it: the row is found by the secret's hash.
+var errPlatformTokenOwnerDisabled = fmt.Errorf("%w: %w", ErrInvalidPlatformToken, ErrUserDisabled)
+
 // VerifyPlatformToken answers the token's row and its user. A refused token
 // is ErrInvalidPlatformToken; a failed read is returned wrapped, so the
-// caller can tell "send another token" from "send the request again".
-// Neither is remembered. A token that verified within platformTokenCacheTTL
+// caller can tell "send another token" from "send the request again". The
+// token of a disabled owner is also ErrUserDisabled. None of them is
+// remembered, so an enable in another process is seen on the next request. A token that verified within platformTokenCacheTTL
 // is answered from memory.
 func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, error) {
 	if !auth.IsPlatformToken(presented) {
@@ -195,7 +203,9 @@ func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, er
 			return nil, nil, platformTokenReadError("read platform token owner", err)
 		}
 		v.until = now.Add(platformTokenCacheTTL)
-		s.platformTokens.remember(generation, hash, v)
+		if v.user.DisabledAt == nil {
+			s.platformTokens.remember(generation, hash, v)
+		}
 	}
 	if v.token.ExpiresAt != nil && !now.Before(*v.token.ExpiresAt) {
 		return nil, nil, ErrInvalidPlatformToken
@@ -204,7 +214,7 @@ func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, er
 	// cache entry (platformTokenCacheTTL); disabling through this store
 	// forgets the user's entries in the same process.
 	if v.user.DisabledAt != nil {
-		return nil, nil, ErrInvalidPlatformToken
+		return nil, nil, errPlatformTokenOwnerDisabled
 	}
 	if s.platformTokens.dueLastUsed(v.token.ID, now) {
 		s.db.Model(&PlatformToken{}).Where("id = ?", v.token.ID).Update("last_used_at", now)

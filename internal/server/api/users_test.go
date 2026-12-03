@@ -82,6 +82,13 @@ func TestDisablingAnAccountEndsItsAccessAndEnablingRestoresIt(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
 	user, memberSession := disabledAccountUser(t, rig, "member")
+	memberToken, _, err := rig.st.CreatePlatformToken(user.ID, "member-ci", store.PlatformTokenRead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := rig.do(memberToken, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusOK {
+		t.Fatalf("member token before the disable = %d %s", rec.Code, rec.Body)
+	}
 
 	var list struct {
 		Items []dto.User `json:"items"`
@@ -105,6 +112,29 @@ func TestDisablingAnAccountEndsItsAccessAndEnablingRestoresIt(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), ErrorUserDisabled) {
 		t.Fatalf("disabled login = %d %s, want 403 %s", rec.Code, rec.Body, ErrorUserDisabled)
 	}
+	// A platform token is a credential of its own: it was not deleted, so it
+	// is refused with the code that says why, not as if it were unknown.
+	rec = rig.do(memberToken, http.MethodGet, "/api/v1/auth/me", "")
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"USER_DISABLED"`) ||
+		!strings.Contains(rec.Body.String(), "this account is disabled; ask an administrator to enable it") {
+		t.Fatalf("disabled member's platform token = %d %s, want 403 %s", rec.Code, rec.Body, ErrorUserDisabled)
+	}
+	// A disabled member's token the store cannot read is the store's 503,
+	// never a 403 or 401 that says something about the account or the token:
+	// the disabled-owner refusal is only given for a row that was read. (A
+	// refused token is not cached, so this check reads the table.)
+	armed := failPlatformTokenReads(t, rig.st)
+	armed.Store(true)
+	if rec := rig.do(memberToken, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusServiceUnavailable ||
+		rec.Body.String() != platformTokenUncheckedBody || rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("disabled member's token the store cannot read = %d %q Retry-After=%q, want 503 %s", rec.Code, rec.Body, rec.Header().Get("Retry-After"), platformTokenUncheckedBody)
+	}
+	armed.Store(false)
+	// A token that is not one is still unknown, whoever's prefix it carries.
+	if rec := rig.do(memberToken+"x", http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusUnauthorized ||
+		!strings.Contains(rec.Body.String(), ErrorAuthenticationRequired) {
+		t.Fatalf("a wrong token = %d %s, want 401 %s", rec.Code, rec.Body, ErrorAuthenticationRequired)
+	}
 
 	rec = rig.do(rig.session, http.MethodPost, fmt.Sprintf("/api/v1/users/%d/enable", user.ID), "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"disabled":false`) {
@@ -113,6 +143,9 @@ func TestDisablingAnAccountEndsItsAccessAndEnablingRestoresIt(t *testing.T) {
 	rec = rig.do("", http.MethodPost, "/api/v1/auth/login", `{"username":"member","password":"gpuworks-test-password-2026"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("enabled login = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := rig.do(memberToken, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusOK {
+		t.Fatalf("member token after the enable = %d %s", rec.Code, rec.Body)
 	}
 }
 

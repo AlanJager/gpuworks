@@ -161,6 +161,26 @@ func TestV1RoutesAnswerAnUncheckedKeyWith503(t *testing.T) {
 	}
 }
 
+// The key of a disabled account is answered 403 user_disabled on every route,
+// without Retry-After: the key is fine, the account behind it is not. The
+// handler is not reached.
+func TestV1RoutesAnswerADisabledAccountsKeyWith403(t *testing.T) {
+	r := newRig(t, Config{}, echo)
+	r.start()
+	v := &v1Rig{rig: r, h: r.svc.V1Handler(func(*http.Request) (Owner, error) { return Owner{}, ErrUserDisabled })}
+	for _, route := range V1Routes {
+		parts := strings.SplitN(route, " ", 2)
+		path := strings.ReplaceAll(parts[1], "{id}", "file-000000000000000000000000")
+		rec := v.do("k1", parts[0], path, "", nil)
+		if rec.Code != 403 || rec.Header().Get("Retry-After") != "" {
+			t.Errorf("%s with a disabled account's key = %d Retry-After=%q, want 403 without Retry-After", route, rec.Code, rec.Header().Get("Retry-After"))
+		}
+		if got := rec.Body.String(); got != `{"error":{"message":"this account is disabled; ask an administrator to enable it","type":"permission_error","param":null,"code":"user_disabled"}}`+"\n" {
+			t.Errorf("%s 403 body = %s", route, got)
+		}
+	}
+}
+
 func TestFileObjectWireJSON(t *testing.T) {
 	v := newV1Rig(t)
 	in := inputLines(3)
