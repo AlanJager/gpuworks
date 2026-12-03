@@ -36,10 +36,12 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 
 3. **每次退役都由被退役的通道自己通知 agent。** server 退役一条通道之前，先在这条通道上开一个新种类的流 `lane.retire`（`proto.LaneFor` 映射到数据通道，server 开、agent 收，没有负载）。四种情形一律如此：中继以同一个会话 id 重新登记时，agent 看不到任何断开，只有这个通知能让它知道要重拨。agent 收到后：
    - 退役的是**通知到达的那条通道**。它若是 agent 当前的数据通道，agent 把它移入「退役中」，关闭它上面的遥测流（日志批次在 agent 侧有界缓冲，遥测流重新绑定时与之后每 2 秒重发，没有回执，ADR 0064），并用当前会话 id 重拨一条新的数据通道（`DataHello` 不变），首次重拨前等 0–250 ms 的随机时间（与控制通道快速重连的 `fastReconnectJitter` 同一量级）；它若已不是当前通道（agent 自己先重连了），只把它移入「退役中」。
-   - 退役中的通道继续接受 server 开来的流（避免已经在途的开流请求悬空；server 不会再主动开新流），继续处理已开的 `tunnel` 流，一个流都不剩时由 agent 关闭。`handleTunnel` 不依赖连接的 ctx，流只随它的 yamux 会话结束。
+   - 退役中的通道继续接受 server 开来的流（避免已经在途的开流请求悬空；server 不会再主动开新流），继续处理已开的 `tunnel` 流。agent 不因通道上没有流而关闭它，等 server 关闭（决策 1：server 那端一个流都不剩时关闭 yamux）。`handleTunnel` 不依赖连接的 ctx，流只随它的 yamux 会话结束。
    - 新通道经负载均衡入口到达某个成员，由它转发给它眼中的 leader。中继在新 leader 上用同一个会话 id 重放了 hello，新通道按 id 接上；新 leader 还没登记这个会话时，ADR 0024 补充的 3 秒 hello 等待覆盖这段先后。转发成员对 leader 的看法过时时，新通道可能被拒：旧 leader 以 `not_the_leader`、或转发成员以 `no_known_leader` 回 503（原因只在 `X-Gpuworks-Refusal` 头里，`business_refusal.go`），或者新 leader 的 3 秒 hello 等待以 `stale_session` 结束。对因通知而退役后发起的重拨，agent 遇到 503 或 `stale_session` 不按通常的退避等待，每次隔 200 ms 加 0–200 ms 的随机抖动再试，持续约 3 秒（与成员对 leader 看法的 3 秒新鲜度窗口相当），之后回到通常的退避。慢盘上 leader 观察本身会变慢，3 秒后仍可能被拒，这时退回通常的退避，数据面请求在这段时间按 `none` 态走控制通道（见取舍）。agent 不必区分 503 的具体原因。抖动的理由：一次 leader 切换会让全部声明能力的 agent 几乎同时收到通知，每次重拨到达 leader 都要按令牌读一次库（`hub/node_auth.go` → `store.NodeByTokenHash`），新 leader 还没登记会话时还要占一个最长 3 秒的 hello 等待，而这正是 leader 刚换、存储可能还在卡顿的时候；不加抖动，整个 fleet 会同步重拨。今天数据通道干净结束后立即重拨、不加抖动（`datalane.go` 中 `dataLaneBackoff(0)` 为 0），所以这一条比现状更平缓。
 
    agent 自己发起的重连同样改为退役：控制通道重连时，旧 `Conn` 的数据通道不再随 ctrl 一起取消，而是移入「退役中」。「退役中」归 agent 进程所有，不归某一次连接（`agent.go` 每次重连新建 `Conn`）。agent 进程退出时一切照旧结束。
+
+   退役通道由 server 关闭、agent 只等（2026-12-03 补充，GWKS-664）：原先 agent 也在自己那端一个流都不剩时关闭退役通道。go-yamux（v5.1.0）的 `Stream.Close` 在流的最后一段数据与 FIN 还排在会话的发送队列里时，就把流从会话里移走（`NumStreams` 随即少一个），`Session.Close` 不把队列写完。agent 写完一个 `tunnel` 流的响应尾部并关闭它之后、发送循环写出这些字节之前，agent 若恰好看到零流并关闭通道，server 收到的是 `stream reset: connection closed: EOF`，推理响应的结尾（例如最后一个 SSE 块与 `[DONE]`）丢失，违背本 ADR「`tunnel` 流跑完」的承诺。server 是最后读完响应的一方，它那端零流时字节已经到达，所以只由 server 在零流时关闭。agent 侧仍会结束退役通道的情形不变：决策 4 的条数上限、agent 进程退出、yamux keepalive 失败（对端真的不在了），以及 server 关闭连接。混合版本（决策 7）不受影响：旧 server 不退役，在会话被替换或结束时直接关闭通道；单机旧 server 那端已关闭，agent 那端随之结束。
 
 4. **退役通道的数量有上限。** 每个 agent 最多同时保留 4 条退役中的通道（leader 来回切换时才会累积）；第 5 条进入时，agent 立即关闭最早的一条，上面的流中断，并记一行 Warn。上限只在 agent 侧执行，server 从连接关闭得知，那一端随之结束。上限是条数而不是时长，不违背「不设排空时限」：只有在短时间内连续多次切换、且每次都有流没跑完时才会触到。每条退役通道是一个数据通道 profile 的 yamux 会话，窗口最多 16 MiB，上限让最坏情况的内存有界。条数由产品负责人 2026-12-02 确认。
 
@@ -48,7 +50,7 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
    - agent 进程持有退役中的通道集合（决策 3、4）。
    - agent 每条遥测流另记一份可不加锁读取的当前流（`telemetryStream.live`）：退役时要关掉通道上的遥测流，而一次被流控卡住的写正持有这条流的锁，关流才能让它返回；等锁最长要等写超时（30 秒）。
    - agent 每次连接记一个退役通知信号（`laneRetirement.notice`），由当前通道上的 `lane.retire` 关闭，唤醒正在服务这条通道的那次拨号，让它转去重拨；哪条是当前通道由已有的 `dataSess` 得出，不另记。
-   - 零流判断用 go-yamux 的 `NumStreams()`，在退役中的通道上每秒查一次，不另建计数。
+   - server 的零流判断用 go-yamux 的 `NumStreams()`，在退役中的通道上每秒查一次，不另建计数；agent 不做零流判断（决策 3 的 2026-12-03 补充）。
 
    新代码放在新文件里（`hub/lane_retire.go`、`agent/conn/datalane_retire.go`）：`hub.go`（586 行）、`session.go`（593 行）与 `agent/conn/conn.go`（600 行）都已接近或达到 600 行，不在里面写新逻辑。实现时 `session.go` 只加了记录退役通道的一个字段（594 行），`hub.go` 与 `conn.go` 各把一个函数原样移到新文件（572 行、593 行）。
 
@@ -82,7 +84,7 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 ## 验证
 
 - hub 单元测试（真实 go-yamux，不用假会话）：四种情形下，声明能力的会话的旧通道不再接受新流、已开的 `tunnel` 流读写完成、其他种类的流被 reset、最后一个流结束后 yamux 关闭；未声明能力的会话行为与今天相同（现有 `TestSession_CloseClosesData`、`TestSession_AttachDetachReplace`、`TestMemberThatDoesNotLeadClosesItsAgentSessions` 改为分两种会话断言）。
-- agent 单元测试：收到 `lane.retire` 后重拨、退役通道上的流继续、遥测流关闭并在新通道上重开、退役通道在零流时关闭；控制通道重连时旧数据通道退役而非关闭（现有 `datalane_test.go`「data lane outlived Run」相应改写）。
+- agent 单元测试：收到 `lane.retire` 后重拨、退役通道上的流继续、遥测流关闭并在新通道上重开、退役通道在 agent 那端零流时不关闭、server 关闭后结束，且 server 读得慢时 `tunnel` 流关闭前写出的尾部完整到达；控制通道重连时旧数据通道退役而非关闭（现有 `datalane_test.go`「data lane outlived Run」相应改写）。
 - 经真实组件链的测试：真实 `AgentRelay` + `memberForward`（`linux && dqlite`）+ 真实 hub 与真实 agent 连接；一个慢流开着时让 leader 换到另一个成员，流完整结束，新请求走新通道；同一会话 id 重新登记到同一 leader 时 agent 重拨数据通道。
 - 退役上限：连续 5 次退役时最早一条关闭并记 Warn。
 - 规模：重拨带抖动（决策 3）。开发时在 fleet 进程内对 200 个节点一次退役全部数据通道，与同一批节点一次关闭全部会话对比过一次：全部节点重新接上数据通道的时间持平（2.78 s 对 2.78 s），`NodeByTokenHash` 调用 400 次对 421 次，进程 CPU（含 fleet 自身）8.96 s 对 7.93 s。这个对比不作为常驻用例：它只能在一个进程里模拟，测不出 leader 切换时真实的重拨压力；规模影响由三成员 soak 观察。
