@@ -2,12 +2,17 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 func TestCreatePDStoresContainerOverrides(t *testing.T) {
@@ -37,5 +42,82 @@ func TestCreatePDStoresContainerOverrides(t *testing.T) {
 	}
 	if got.DockerArgs[0] != "--ulimit" || got.DockerArgs[1] != "nofile=65536:65536" || got.ExtraMounts[0].HostPath != "/srv/data" || got.ExtraMounts[0].ContainerPath != "/data" || !got.ExtraMounts[0].ReadOnly {
 		t.Fatalf("stored docker arguments or mount = %+v", got)
+	}
+}
+
+func TestCreateAutoPDTemplateStoresContainerOverrides(t *testing.T) {
+	catalog, err := seed.Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mode, model, spec, vendor, gpu, arch, framework, version string
+	}{
+		{"sglang-ppu-ipc", "qwen/qwen3-0.6b", "bf16-sglang-ppu-pd-c1899de2", "ppu", "PPU-ZW810E", "zw810e", "hggc", "13.0"},
+		{"vllm-mooncake", "qwen/qwen3.5-0.8b", "bf16-vllm-hygon-pd-2fc06364", "hygon", "K100_AI", "k100", "dtk", "26.04"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			r := newAutoRig(t, 1)
+			status := nodeStatusTwoGPUs("au-1", 1)
+			status.Sys.GPUVendor = tc.vendor
+			status.Sys.Framework = tc.framework
+			status.Sys.FrameworkVersion = tc.version
+			for i := range status.GPUs {
+				status.GPUs[i].Vendor = tc.vendor
+				status.GPUs[i].Name = tc.gpu
+				status.GPUs[i].ArchID = tc.arch
+				status.GPUs[i].ComputeCapability = ""
+			}
+			if err := r.st.UpdateNodeStatus("au-1", status); err != nil {
+				t.Fatal(err)
+			}
+
+			index := slices.IndexFunc(catalog.Models, func(model inferencecatalog.InferenceModel) bool { return model.ModelID == tc.model })
+			if index < 0 {
+				t.Fatalf("built-in catalog has no model %s", tc.model)
+			}
+			rows, err := inferencecatalog.ToFlatStoreModels(inferencecatalog.FlatCatalog{Models: catalog.Models[index : index+1]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.st.ReconcileInferenceCatalog(rows); err != nil {
+				t.Fatal(err)
+			}
+			template, err := r.st.InferenceModelByModelID(tc.model)
+			if err != nil {
+				t.Fatal(err)
+			}
+			index = slices.IndexFunc(template.Specs, func(spec store.InferenceSpecRow) bool { return spec.Name == tc.spec && spec.PDMode == tc.mode })
+			if index < 0 {
+				t.Fatalf("built-in model %s has no %s spec %s", tc.model, tc.mode, tc.spec)
+			}
+			spec := template.Specs[index]
+			var overrides map[string]any
+			if err := json.Unmarshal([]byte(`{"env":{"GWKS550":"enabled"},"shm_bytes":4294967296,"docker_args":["--ulimit","nofile=65536:65536"],"extra_mounts":[{"host_path":"/srv/data","container_path":"/data","read_only":true}],"command_mode":"manual","entrypoint_display":"/bin/bash","cmd_display":"echo ${GPUWORKS_PD_ROLE}"}`), &overrides); err != nil {
+				t.Fatal(err)
+			}
+			body := fmt.Sprintf(`{"name":%q,"template_id":%d,"template_spec_source":%q,"template_spec_name":%q,"engine":%q,"image":%q,"target_vendor":%q,"placement_mode":"auto","placement":{"pd":{"mode":%q,"roles":{"prefill":{"tp":1,"units":[{}]},"decode":{"tp":1,"units":[{}]}}}},"container_overrides":%s}`,
+				tc.mode, template.ID, spec.Source, spec.Name, spec.Engine, spec.Image, tc.vendor, tc.mode, jsonOf(t, overrides))
+			out := r.mustCreate(t, body)
+			dep := r.storedDeployment(t, out.ID)
+			if !dep.UnitsAuto {
+				t.Fatal("deployment was not stored with automatic placement")
+			}
+			if dep.TemplateID != template.ID || dep.TemplateSpecName != spec.Name {
+				t.Fatalf("stored template = %d/%s, want %d/%s", dep.TemplateID, dep.TemplateSpecName, template.ID, spec.Name)
+			}
+			for _, role := range []string{"prefill", "decode"} {
+				if got := pdNodes(t, out, role); !slices.Equal(got, []string{"au-1"}) {
+					t.Fatalf("%s nodes = %v, want one unit on au-1", role, got)
+				}
+			}
+			var stored map[string]any
+			if err := json.Unmarshal([]byte(dep.ContainerOverrides), &stored); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := jsonOf(t, stored), jsonOf(t, overrides); got != want {
+				t.Fatalf("stored container_overrides = %s, want %s", got, want)
+			}
+		})
 	}
 }
