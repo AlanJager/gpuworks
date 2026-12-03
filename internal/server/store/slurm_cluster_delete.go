@@ -20,11 +20,10 @@ type SlurmDeleteBlockers struct {
 // entry with nodes when none is given), what blocks deleting it with its
 // nodes. Two grouped queries however many entries and nodes there are, both,
 // for given entries, over the unique node index's `slurm_cluster_id > 0`
-// predicate; then, only
-// for the entries those leave unblocked (every agent gone and no instance:
-// an entry being taken down), their nodes over the same index and the
-// deployments that name them (nodeUsers). An entry with no blocker is absent
-// from the answer.
+// predicate; then, only for the entries those leave unblocked (every agent
+// gone and no instance: an entry being taken down), their nodes over the
+// same index and the deployments that name them (nodeUsers). An entry with
+// no blocker is absent from the answer.
 func (s *Store) SlurmClusterDeleteBlockers(clusterIDs ...uint) (map[uint]SlurmDeleteBlockers, error) {
 	out := map[uint]SlurmDeleteBlockers{}
 	type count struct {

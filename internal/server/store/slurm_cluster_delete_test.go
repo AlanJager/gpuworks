@@ -163,8 +163,9 @@ func TestSlurmClusterDeleteBlockerQueriesUseTheNodeIndex(t *testing.T) {
 			if p.scans("nodes") {
 				t.Errorf("asked %v: %s scans the node table: %v", asked, p.SQL, p.Plan)
 			}
-			// The list asks with its entries' ids (Memory.Views in slurmcluster);
-			// unasked, the online count may go over the state index instead.
+			// The list asks with its entries' ids (Memory.Views in
+			// slurmcluster); unasked, the online count may go over the
+			// state index instead.
 			if asked != nil && !p.uses("idx_node_slurm") {
 				t.Errorf("asked %v: %s does not use idx_node_slurm: %v", asked, p.SQL, p.Plan)
 			}
