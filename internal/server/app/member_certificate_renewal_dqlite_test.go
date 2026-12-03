@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -72,6 +73,41 @@ func (m *renewalMember) stop(t *testing.T) {
 			t.Error(err)
 		}
 		m.db = nil
+	}
+}
+
+// restart stops the member's database to start it again. Its SQL pools may
+// still hold connections the other members just dropped, so closing them can
+// report a broken pipe; that says nothing about the restart, which start
+// checks.
+func (m *renewalMember) restart(t *testing.T, ctx context.Context, trust *identity.Trust) {
+	t.Helper()
+	if err := m.db.Close(); err != nil {
+		t.Logf("closing the database before its restart: %v", err)
+	}
+	m.db = nil
+	m.start(t, ctx, trust)
+}
+
+// untilAnswered retries a setup read or write while the cluster settles after
+// the restarts above: a pool may still hold a connection to a restarted
+// member, and an election can interrupt a statement. Twenty failures in a row
+// are a real failure.
+func untilAnswered(t *testing.T, ctx context.Context, do func() error) {
+	t.Helper()
+	for attempt := 1; ; attempt++ {
+		err := do()
+		if err == nil {
+			return
+		}
+		if attempt == 20 {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(250 * time.Millisecond):
+		}
 	}
 }
 
@@ -295,10 +331,11 @@ func TestJoinedMembersNearExpiryRenewAndReplicateAfterTheOldCertificatesExpire(t
 			t.Fatal(err)
 		}
 		m.bundle = &enrollmentBundle{info: EnrollmentInfo{ClusterID: clusterID, CAFingerprint: pin, Protocol: store.ClusterProtocolVersion, PublicURL: "https://127.0.0.1"}, dataDir: m.dataDir, issuer: authority, tls: config, trust: trust, ca: ca, member: member}
-		public, err := api.ClusterEnrollmentRouter(ctx, api.ClusterEnrollmentDeps{Store: m.store, Signer: signer, Issuer: authority, PublicURL: m.bundle.info.PublicURL})
-		if err != nil {
-			t.Fatal(err)
-		}
+		var public http.Handler
+		untilAnswered(t, ctx, func() (err error) {
+			public, err = api.ClusterEnrollmentRouter(ctx, api.ClusterEnrollmentDeps{Store: m.store, Signer: signer, Issuer: authority, PublicURL: m.bundle.info.PublicURL})
+			return err
+		})
 		server, err := newEnrollmentServer("127.0.0.1:0", enrollmentMaterialHandler(m.bundle, m.store, public, nil), m.bundle.tls, silent)
 		if err != nil {
 			t.Fatal(err)
@@ -311,22 +348,9 @@ func TestJoinedMembersNearExpiryRenewAndReplicateAfterTheOldCertificatesExpire(t
 			defer done()
 			_ = server.Close(stop)
 		})
-		// The pools may still hold a connection to a member restarted above;
-		// database/sql drops it on the first use, so the write is retried.
-		for attempt := 1; ; attempt++ {
-			err := m.store.SetClusterEnrollmentOriginForVerifiedKey(ctx, expected, m.keyFP, "https://"+server.Addr())
-			if err == nil {
-				break
-			}
-			if attempt == 20 {
-				t.Fatal(err)
-			}
-			select {
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			case <-time.After(250 * time.Millisecond):
-			}
-		}
+		untilAnswered(t, ctx, func() error {
+			return m.store.SetClusterEnrollmentOriginForVerifiedKey(ctx, expected, m.keyFP, "https://"+server.Addr())
+		})
 	}
 
 	// Renewal, decided under an injected clock ten seconds before the old
@@ -367,8 +391,7 @@ func TestJoinedMembersNearExpiryRenewAndReplicateAfterTheOldCertificatesExpire(t
 			t.Fatalf("member %d did not report its database process's earlier certificate: %s", i+1, log.String())
 		}
 		t.Logf("member %d's database process reads its certificate only at start; restarting it", i+1)
-		m.stop(t)
-		m.start(t, ctx, trust)
+		m.restart(t, ctx, trust)
 		probe, err := store.OpenJoinedMemberStore(ctx, m.db, bus.New())
 		if err != nil {
 			t.Fatal(err)
@@ -391,8 +414,7 @@ func TestJoinedMembersNearExpiryRenewAndReplicateAfterTheOldCertificatesExpire(t
 		}
 	}
 	// Every connection to the joined members is now a new handshake.
-	members[0].stop(t)
-	members[0].start(t, ctx, trust)
+	members[0].restart(t, ctx, trust)
 	waitForVoters(t, ctx, members[0].db)
 	for i := range members[1:] {
 		if !peerRefuses(t, members[0].cfg.Address, old[i+1]) {
