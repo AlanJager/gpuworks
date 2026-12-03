@@ -104,7 +104,7 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 未知筛选值或排序列返回 `400 LIST_FILTER_INVALID`。
 
 `GET /api/v1/inference-templates` 使用同一套页码校验与响应结构，但**始终分页**，默认第 1 页、每页 50 条，
-另有自己的硬件与文本筛选：`gpu` 为卡名，`vendor` 可选，`cc` 和 `arch_id` 需要同时提供 `gpu`。这些参数是调用方提供的筛选条件，不代表服务器已检测或验证该硬件。`GET /api/v1/models`、`GET /api/v1/gpus` 也支持分页，参数见各自路由条目。
+另有自己的硬件与文本筛选：`gpu` 为卡名，`vendor` 可选，`cc` 和 `arch_id` 需要同时提供 `gpu`。这些参数是调用方提供的筛选条件，不代表服务器已检测或验证该硬件。每行带 `master_state`：模板各 spec 的权重来源对应的已登记模型（与部署表单可选的模型同一规则）中有一个在节点或共享存储上有就位文件时为 `present`，有已登记模型但都没有就位文件时为 `absent`（节点上的共享存储缓存不算），没有已登记模型时为 `unregistered`。模板详情不带此字段。`GET /api/v1/models`、`GET /api/v1/gpus` 也支持分页，参数见各自路由条目。
 
 ### 实时事件流与响应压缩
 
@@ -819,7 +819,7 @@ const importBody = {
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/inference-templates` | 推理模板列表。在线目录可同时传 `weight_provider`、`weight_repo`、`weight_revision`，仅返回权重来源、仓库 ID 和提交版本均匹配仓库根目录的规格。 | JWT |
+| GET | `/api/v1/inference-templates` | 推理模板列表。在线目录可同时传 `weight_provider`、`weight_repo`、`weight_revision`，仅返回权重来源、仓库 ID 和提交版本均匹配仓库根目录的规格。每行的 `master_state`（`present`/`absent`/`unregistered`）说明对应的已登记模型是否有就位文件，规则见上文「节点与部署：页码、筛选和排序」 | JWT |
 | DELETE | `/api/v1/inference-templates?model_id=…` | 按 model_id 删除自定义模板及全部档位。存在部署或其他模板引用时返回 409，并保留全部档位。 | JWT(admin) |
 | GET | `/api/v1/inference-templates/index` | 模板索引（轻量列表，用于选择器） | JWT |
 | GET | `/api/v1/inference-templates/organizations` | 模板涉及的组织/发布方列表 | JWT |

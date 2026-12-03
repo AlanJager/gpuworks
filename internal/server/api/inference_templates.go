@@ -46,19 +46,18 @@ func (a *apiHandlers) listInferenceTemplates(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	etag := inferenceTemplateETag(filtered, r.URL.RawQuery)
+	page, states, err := a.inferenceTemplatePage(filtered, query)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	etag := inferenceTemplateETag(filtered, r.URL.RawQuery, states)
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	w.Header().Set("ETag", etag)
-	writeJSON(w, http.StatusOK, pageOf(filtered, query, func(page []store.InferenceModel) []dto.InferenceTemplate {
-		items := make([]dto.InferenceTemplate, 0, len(page))
-		for _, model := range page {
-			items = append(items, inferenceTemplateView(model))
-		}
-		return items
-	}))
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (a *apiHandlers) listInferenceTemplateIndex(w http.ResponseWriter, r *http.Request) {

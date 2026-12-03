@@ -46,7 +46,24 @@ type InferenceTemplate struct {
 	Source            string                    `json:"source"`
 	Unsupported       []InferenceUnsupported    `json:"unsupported,omitempty"`
 	Specs             []InferenceSpecDTO        `json:"specs"`
+	// MasterState says whether the model's own files are in place for the
+	// registered models its specs' weight sources offer, by the rule the
+	// deploy form's model choices show: TemplateMasterPresent,
+	// TemplateMasterAbsent or TemplateMasterUnregistered. Only the list sets
+	// it; the detail and the create answer leave it out.
+	MasterState string `json:"master_state,omitempty"`
 }
+
+// The values of InferenceTemplate.MasterState.
+const (
+	// TemplateMasterPresent: a registered model a spec's weight source offers
+	// has a ready copy on a node or in a shared storage.
+	TemplateMasterPresent = "present"
+	// TemplateMasterAbsent: such models are registered, none has a ready copy.
+	TemplateMasterAbsent = "absent"
+	// TemplateMasterUnregistered: no registered model serves any of them.
+	TemplateMasterUnregistered = "unregistered"
+)
 
 // InferencePDRoleShape is one role of a PD-only spec's layout: one
 // instance's TP and PP, the nodes it spans and the cards it takes on each,

@@ -104,7 +104,7 @@ Invalid page numbers or page sizes return `400 LIST_PAGE_INVALID` rather than si
 Unknown filter values or sort columns return `400 LIST_FILTER_INVALID`.
 
 `GET /api/v1/inference-templates` uses the same page validation and response structure but **always paginates**, defaulting to page 1 with 50 items per page.
-It also has hardware and text filters: `gpu` is the card name, `vendor` is optional, and `cc` and `arch_id` each require `gpu`. These are caller-supplied filter values; they do not attest to hardware detected or verified by the server. `GET /api/v1/models` and `GET /api/v1/gpus` also support pagination; see their route entries for parameters.
+It also has hardware and text filters: `gpu` is the card name, `vendor` is optional, and `cc` and `arch_id` each require `gpu`. These are caller-supplied filter values; they do not attest to hardware detected or verified by the server. Each row carries `master_state`: `present` when one of the registered models its specs' weight sources offer (the rule the deploy form uses for the models it offers) has files in place on a node or in a shared storage, `absent` when such models are registered but none has files in place (a node's cache of a shared storage does not count), and `unregistered` when none is registered. The template detail does not carry it. `GET /api/v1/models` and `GET /api/v1/gpus` also support pagination; see their route entries for parameters.
 
 ### Real-Time Event Streams and Response Compression
 
@@ -817,7 +817,7 @@ For the format and import rules, see [Image Catalog and Inference Image Families
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/inference-templates` | List inference templates | JWT |
+| GET | `/api/v1/inference-templates` | List inference templates. Each row's `master_state` (`present`/`absent`/`unregistered`) says whether its registered models have files in place; the rule is under "Nodes and Deployments: Pages, Filters, and Sorting" above | JWT |
 | DELETE | `/api/v1/inference-templates?model_id=…` | Delete a custom template and all its specs by model_id. A blocking deployment or component reference returns 409 and preserves all specs. | JWT(admin) |
 | GET | `/api/v1/inference-templates/index` | Get the template index (a lightweight list for selectors) | JWT |
 | GET | `/api/v1/inference-templates/organizations` | List organizations/publishers represented in the templates | JWT |
@@ -2598,7 +2598,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 941e8b0121ee9545d578500b430d51dede7c87a5c885722a1d588102d1d5a8bb ## Error and Response Conventions -->
 <!-- translation-source-sha256: b800a03ab8d388ff374983e970c96499cbd1d6ba26bfd5a3a1f34890aed3d738 ### JSON Fields and List Structure -->
 <!-- translation-source-sha256: a5858d91e1c4eba669657ee25d54358c070f8aff5f6e7048230e5a553564cfca ### Reading Error Responses -->
-<!-- translation-source-sha256: bc212faa17263c00dd1605040cb5996ea0de5e568f58382b760188718e50c374 ### Nodes and Deployments: Pages, Filters, and Sorting -->
+<!-- translation-source-sha256: 06631f83b0adb24ba6491245dfef917f9c19764c2234cf226cb743c253e3a8c2 ### Nodes and Deployments: Pages, Filters, and Sorting -->
 <!-- translation-source-sha256: 07bbb1333fa351e29a815227a6849f59fad7ef2bedb4deeba1dfd62b5a75ac5d ### Real-Time Event Streams and Response Compression -->
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 <!-- translation-source-sha256: f868194ef6ff2a8ff6ba8e327e5551ba8ee183645c769957e7a4bfe0290bb8d7 ## Auth -->
@@ -2630,7 +2630,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 04f403145369bea2e0886af6fd3a84add59d07299152c9a53cc09ef3d598fdf0 ### Storage Configuration and Cache Status -->
 <!-- translation-source-sha256: 76495aa0a302fbe279f354b4207253de032639c11e8498c2041f1b8a373a248c ### Storage File Operation Scope and Errors -->
 <!-- translation-source-sha256: 171069bdf7c1bc18869549dc38b58968e4d214711d1630c2bc41c74839c9c080 ### Catalog Import Results -->
-<!-- translation-source-sha256: 0ff3fe24b03ecc7778481ff8a63bf46f7f3be79608de3891c7aed28acb9622ea ## Inference Templates (Inference Catalog/Templates) -->
+<!-- translation-source-sha256: e58f4ad106b9c4720a82c1f652f311458ff9535f00df7c8653f9b9c873b3399c ## Inference Templates (Inference Catalog/Templates) -->
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 <!-- translation-source-sha256: e621cfec31fb0fd4878bfee1a2548a8fee99a7bfe050dabc099701d728d486fe ## Deployments / Instances (Deployments and Instances) -->
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
