@@ -338,12 +338,13 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 	return identity{claims: claims}, err
 }
 
-// sessionOnly refuses platform tokens: what it guards is managed from a
-// login session.
+// sessionOnly refuses platform tokens: the routes it guards (the platform
+// tokens themselves, accounts, plugins, a password change, ...) need a login
+// session. The refusal says what the route needs, whichever route it is.
 func sessionOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if t := requestToken(r); t != nil {
-			writeProductError(w, http.StatusForbidden, ErrorPlatformTokenNotAllowed, "platform tokens are managed from a login session", map[string]any{"scope": t.Scope})
+			writeProductError(w, http.StatusForbidden, ErrorPlatformTokenNotAllowed, "this route needs a login session; platform tokens cannot use it", map[string]any{"scope": t.Scope})
 			return
 		}
 		next.ServeHTTP(w, r)
