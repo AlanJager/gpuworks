@@ -14,7 +14,7 @@ import (
 func (f *failoverFixture) restartController() {
 	f.c = New(f.st, f.hub, nil)
 	f.c.now = func() time.Time { return f.at }
-	f.c.SetRetryPolicy(0, 3)
+	f.c.Retries().Set(0, 3)
 	f.c.SetOfflineGrace(time.Minute)
 }
 

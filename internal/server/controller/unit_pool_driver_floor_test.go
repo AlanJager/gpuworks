@@ -187,7 +187,7 @@ func TestARecoveryInPlaceIsJudgedByTheDriverFloor(t *testing.T) {
 	}
 	setDriver(t, st, nodes[0].ID, "550.144.03")
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	failInstance(t, st, first.UUID)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)

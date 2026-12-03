@@ -78,7 +78,7 @@ func TestMultiNodeStoppedRankFailsItsGeneration(t *testing.T) {
 	st, dep, nodes, rows := groupFixture(t, "stopped_rank", store.Deployment{VRAMLimitBytes: 4 << 30}, [2]string{proto.InstRunning, proto.InstStopped})
 	hub := &distributedTestHub{online: map[string]bool{nodes[0].UUID: true, nodes[1].UUID: true}, updates: map[string][]proto.StateUpdate{}}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestMultiNodeRebuildWaitsForEveryTeardownAck(t *testing.T) {
 	st, dep, nodes, rows := groupFixture(t, "teardown_ack", store.Deployment{VRAMLimitBytes: 4 << 30}, [2]string{proto.InstRunning, proto.InstFailed})
 	hub := &distributedTestHub{online: map[string]bool{nodes[0].UUID: true, nodes[1].UUID: true}, updates: map[string][]proto.StateUpdate{}}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestMultiNodeFailedRankPassesItsReasonToTheLeader(t *testing.T) {
 	st, dep, nodes, rows := groupFixture(t, "reasoned_rank", store.Deployment{VRAMLimitBytes: 4 << 30}, [2]string{proto.InstRunning, proto.InstStarting})
 	hub := &distributedTestHub{online: map[string]bool{nodes[0].UUID: true, nodes[1].UUID: true}, updates: map[string][]proto.StateUpdate{}}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	exit := 1
 	if err := st.UpdateInstanceStatus(proto.InstanceStatus{UUID: rows[1].UUID, State: proto.InstFailed, Message: "headless worker exited (code 1)",
 		RuntimeFailure: &proto.RuntimeFailure{Code: proto.ErrorContainerExited, ExitCode: &exit, Phase: proto.PhaseHealthCheck, Causes: []proto.FailureCause{{Code: "NCCL_FAILURE"}}}}); err != nil {
@@ -247,7 +247,7 @@ func TestMultiNodeOfflineRankGetsGraceThenFailsItsGeneration(t *testing.T) {
 	}
 	hub := &distributedTestHub{online: map[string]bool{nodes[0].UUID: true, nodes[1].UUID: true}, updates: map[string][]proto.StateUpdate{}}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	c.SetOfflineGrace(time.Minute)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)
@@ -434,7 +434,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 		updates: map[string][]proto.StateUpdate{},
 	}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)

@@ -117,7 +117,7 @@ func TestPoolReplicaIsRebuiltElsewhereWhenItsNodeIsGone(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "pool_failover", 2, 1)
 	dep := poolDeployment(t, st, model, nodes[0].ID, 1, store.PlacementSpread, nil)
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)
 	}

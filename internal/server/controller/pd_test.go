@@ -173,7 +173,7 @@ func TestPDReconcileCreatesEveryRoleInstance(t *testing.T) {
 
 func TestPDReconcileRebuildsOnlyTheFailedInstance(t *testing.T) {
 	f := newPDFixture(t, "pd_reconcile_rebuild", twoPrefillOneDecode)
-	f.ctrl.SetRetryPolicy(0, 3)
+	f.ctrl.Retries().Set(0, 3)
 	insts := f.reconcile(t)
 	var prefill, decode store.Instance
 	for _, inst := range insts {
@@ -311,7 +311,7 @@ func TestDrainClocksFollowTheDrainingInstances(t *testing.T) {
 // handoff check's to say.
 func TestPDRebuildFollowsTheCurrentNetwork(t *testing.T) {
 	f := newPDFixture(t, "pd_reconcile_drift", twoPrefillOneDecode)
-	f.ctrl.SetRetryPolicy(0, 3)
+	f.ctrl.Retries().Set(0, 3)
 	insts := f.reconcile(t)
 	var failed string
 	for _, inst := range insts {
@@ -419,7 +419,7 @@ func TestPDUnreadablePlacementHoldsTheDeployment(t *testing.T) {
 // out the backoff and starts once the clock has passed it.
 func TestPDRetryBackoffFollowsTheControllerClock(t *testing.T) {
 	f := newPDFixture(t, "pd_retry_clock", twoPrefillOneDecode)
-	f.ctrl.SetRetryPolicy(time.Hour, 3)
+	f.ctrl.Retries().Set(time.Hour, 3)
 	insts := f.reconcile(t)
 	var decode store.Instance
 	for _, inst := range insts {
@@ -466,7 +466,7 @@ func TestPDRetryBackoffFollowsTheControllerClock(t *testing.T) {
 // many passes find it exhausted.
 func TestUnitRetryExhaustionIsRecordedOnce(t *testing.T) {
 	f := newPDFixture(t, "unit_exhausted", twoPrefillOneDecode)
-	f.ctrl.SetRetryPolicy(0, 1)
+	f.ctrl.Retries().Set(0, 1)
 	var decode store.Instance
 	for _, inst := range f.reconcile(t) {
 		if inst.Role == pdmode.RoleDecode {
@@ -501,7 +501,7 @@ func TestUnitRetryExhaustionIsRecordedOnce(t *testing.T) {
 // starts with its whole budget when it is added again.
 func TestAttemptsOfARemovedUnitAreRetired(t *testing.T) {
 	f := newPDFixture(t, "unit_removed", twoPrefillOneDecode)
-	f.ctrl.SetRetryPolicy(0, 1)
+	f.ctrl.Retries().Set(0, 1)
 	var pinned store.Instance
 	for _, inst := range f.reconcile(t) {
 		if inst.Role == pdmode.RolePrefill && inst.GPUIndexes == "[0]" {
@@ -531,7 +531,7 @@ func TestAttemptsOfARemovedUnitAreRetired(t *testing.T) {
 // check's to say.
 func TestPDRebuildIsNotHeldByADifferentImage(t *testing.T) {
 	f := newPDFixture(t, "pd_image_differs", twoPrefillOneDecode)
-	f.ctrl.SetRetryPolicy(0, 3)
+	f.ctrl.Retries().Set(0, 3)
 	insts := f.reconcile(t)
 	var decode store.Instance
 	for _, inst := range insts {
