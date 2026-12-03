@@ -145,3 +145,5 @@
 ## 实施状态
 
 已实施：`app.ServingBackend`、`store.OpenMaintenance`、`store.CheckMaintenanceDatabase`、`store.ReadPluginMarkersWith`、`store.ReadUninstallInventoryWith`、`store.OpenWith` 里的拒绝、决策 7 的错误类型、数据库进程的降权（`cluster.HelperAccount`、`DatabaseConfig.RunAs`）、`uninstallcheck.Item` 的 `code` 字段与 `messages` 里的三个码，以及决策 1 到 9 的命令行路径。
+
+此后（GWKS-653）`support-bundle` 也经决策 2 的入口按服务后端打开主库，「后果」里说它仍报库不存在的那一条不再成立：副本库打不开（服务在跑、属主不符等）时，它只收集文件与日志，`db/` 标为读取失败并写明原因，不在副本库旁新建任何文件。

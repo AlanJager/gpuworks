@@ -146,6 +146,8 @@ No new extension point. `Env.OpenMaintenanceStore` is an existing L1 interface (
 
 Implemented: `app.ServingBackend`, `store.OpenMaintenance`, `store.CheckMaintenanceDatabase`, `store.ReadPluginMarkersWith`, `store.ReadUninstallInventoryWith`, the guard in `store.OpenWith`, the error types of decision 7, the database process drop (`cluster.HelperAccount`, `DatabaseConfig.RunAs`), the `code` field of `uninstallcheck.Item` with the three `messages` codes, and the command-line paths of decisions 1 to 9.
 
+Since then (GWKS-653) `support-bundle` also opens the main database with the serving backend through the entry point of decision 2, so the item under "Consequences" saying it still reports a missing database no longer holds: when the replica cannot be opened (the server runs, another owner, and so on), it collects the files and logs alone, marks `db/` as failed to read with the reason, and creates nothing beside the replica.
+
 <!-- translation-source-sha256: 6d4dff7e52d602bafd48f0f053bd5badeed924922f9dde34123ea45c099fd75c # ADR 0107: Commands That Open the Main Database Outside Serve Open It With the Backend the Build Serves; a Replicated Database Belongs to One Process at a Time, and Its Database Process Runs Only as Its Owner -->
 <!-- translation-source-sha256: 574d0b6d125f429e392123093dc113bab25d788c8ef45c5e88c5a05a89d533a0 ## Background -->
 <!-- translation-source-sha256: aab6afd61ee9a097dac611aae6b9cd5d4039b36d2a278a22b93b5465905e0a45 ## Decision -->
@@ -153,4 +155,4 @@ Implemented: `app.ServingBackend`, `store.OpenMaintenance`, `store.CheckMaintena
 <!-- translation-source-sha256: dc6e43c068387cde2fecc95aaff0a62f8b7293d59b6f8aab0cfe186aae87df69 ## Extension level -->
 <!-- translation-source-sha256: 07ff779d442a26543deb0472d87a2d13dcd34ec5ca93d67e9c8f86845fc14ce8 ## Trade-offs -->
 <!-- translation-source-sha256: a411ab58c956bef9b229523557548c28203afc54fd9544fe4b3ab9d671da1781 ## Consequences -->
-<!-- translation-source-sha256: 3d3ddf6b5908abc2169bc71e682550bc24e3d21ab641a26f02cec7befb2e99d8 ## Implementation status -->
+<!-- translation-source-sha256: c14a1aee41a392b82874b9ade1a51fbc6d44acb8ce7c09bcb838de36d7ee18a1 ## Implementation status -->
