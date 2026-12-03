@@ -17,8 +17,9 @@ import (
 // ids that condition may take. The check then accepts the SQL only when:
 //
 //   - it is one statement (no `;`), not an insert into a child, has no
-//     comment, and its parameters are plain `?` (no `?2`, `:name`, `@name`
-//     or `$name`, which would move an argument away from its placeholder);
+//     comment, and its parameters are plain `?` (no `?2`, `$1`, `:name`,
+//     `@name` or `$name`, which would move an argument away from its
+//     placeholder);
 //   - every place the SQL names the child is a table reference after FROM,
 //     JOIN or UPDATE, or a column qualified by the child's name;
 //   - every such reference has, in the WHERE of its own SELECT (the same
@@ -45,7 +46,7 @@ var (
 	rawWhere         = regexp.MustCompile(`\bwhere\b`)
 	rawAnd           = regexp.MustCompile(`\band\b`)
 	rawOr            = regexp.MustCompile(`\bor\b`)
-	rawParameter     = regexp.MustCompile(`\?[0-9]|[:@$][a-z_]`)
+	rawParameter     = regexp.MustCompile(`\?[0-9]|[:@$#][0-9a-z_]`)
 	rawConditionForm = regexp.MustCompile(`^(?:([a-z0-9_]+)\.)?([a-z0-9_]+) (?:=|in) \?$`)
 )
 
@@ -54,15 +55,24 @@ var (
 // keyword nor a placeholder written inside a literal. Inside a quoted
 // identifier ("x", `x` or [x]) it keeps only letters, digits and
 // underscores: a quote of another kind there does not open a literal, and a
-// name written that way is still a name.
+// name written that way is still a name, which the scans for the child's
+// name must find.
 func maskSQL(sql string) string {
-	masked, _ := maskSQLClosed(sql)
+	masked, _ := maskSQLClosed(sql, true)
 	return masked
 }
 
-// maskSQLClosed is maskSQL, and reports whether sql closes every literal
-// and quoted name it opens.
-func maskSQLClosed(sql string) (string, bool) {
+// maskWords is maskSQL with quoted identifiers blanked too, for the scans
+// for keywords, OR and placeholders: `AS "where"` names no WHERE.
+func maskWords(sql string) string {
+	masked, _ := maskSQLClosed(sql, false)
+	return masked
+}
+
+// maskSQLClosed masks sql as maskSQL does, or as maskWords when keepNames
+// is false, and reports whether sql closes every literal and quoted name it
+// opens.
+func maskSQLClosed(sql string, keepNames bool) (string, bool) {
 	b := []byte(strings.ToLower(sql))
 	var closing byte
 	for i, c := range b {
@@ -76,7 +86,7 @@ func maskSQLClosed(sql string) (string, bool) {
 			}
 		case c == closing:
 			closing = 0
-		case closing == '\'' || !isWordByte(c):
+		case closing == '\'' || !keepNames || !isWordByte(c):
 			b[i] = ' '
 		}
 	}
@@ -152,13 +162,14 @@ func topLevel(s string) string {
 // whereConditions is the WHERE of the SELECT, UPDATE or DELETE of the
 // table reference ending at ref: the query level that holds it, up to the
 // UNION, EXCEPT or INTERSECT that starts the next arm, whose WHERE scopes
-// only that arm. It gives the conditions ANDed at the WHERE's top, each as
-// offsets into masked, and where the WHERE starts. ok is false when there
+// only that arm. It reads words (maskWords) and gives the conditions ANDed
+// at the WHERE's top, each as offsets into the SQL, and where the WHERE
+// starts. ok is false when there
 // is no WHERE, an OR stands at its top, or BETWEEN or CASE does, whose AND
 // does not join two conditions (ownedAnd).
-func whereConditions(masked string, ref int) (conds [][2]int, where int, ok bool) {
-	end := levelEnd(masked, ref)
-	flat := topLevel(masked[ref:end])
+func whereConditions(words string, ref int) (conds [][2]int, where int, ok bool) {
+	end := levelEnd(words, ref)
+	flat := topLevel(words[ref:end])
 	if c := rawCompound.FindStringIndex(flat); c != nil {
 		end, flat = ref+c[0], flat[:c[0]]
 	}
@@ -202,11 +213,11 @@ func childRawReason(tx *gorm.DB, sql string, children []tenantChildTable, want T
 	if sqlComment.MatchString(sql) {
 		return "raw SQL on a tenant child table with a comment: " + sql
 	}
-	masked := maskSQL(sql)
-	if strings.Contains(masked, ";") {
+	masked, words := maskSQL(sql), maskWords(sql)
+	if strings.Contains(words, ";") {
 		return "raw SQL on a tenant child table with more than one statement: " + sql
 	}
-	if rawParameter.MatchString(masked) {
+	if rawParameter.MatchString(words) {
 		return "raw SQL on a tenant child table with a numbered or named parameter: " + sql
 	}
 	var bound []parentBinding
@@ -234,7 +245,7 @@ func childRawReason(tx *gorm.DB, sql string, children []tenantChildTable, want T
 		}
 		used, scoped := map[int]bool{}, map[int]bool{}
 		for _, ref := range refs {
-			conds, where, ok := whereConditions(masked, ref)
+			conds, where, ok := whereConditions(words, ref)
 			if !ok {
 				return fmt.Sprintf("raw SQL reading %s without a WHERE that ANDs its bound condition at the top: %s", child.table, sql)
 			}

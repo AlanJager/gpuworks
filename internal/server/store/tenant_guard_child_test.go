@@ -373,6 +373,16 @@ func TestTenantGuardChecksRawChildSQLByItsBoundCondition(t *testing.T) {
 	refused(t, "numbered parameters that move the bound argument", one.
 		Raw("SELECT * FROM fixture_events WHERE ?2 IS NOT NULL AND deployment_id = ? AND ?1 IS NOT NULL", 0, 1, 2).Scan(&evs).Error)
 	refused(t, "a named parameter", one.Raw("SELECT * FROM fixture_events WHERE deployment_id = ? AND id > $x", 1).Scan(&evs).Error)
+	refused(t, "a numbered parameter written with $", one.
+		Raw("SELECT * FROM fixture_events WHERE $1 = $1 AND deployment_id = ?", 1, 2).Scan(&evs).Error)
+	refused(t, "a WHERE that is only a quoted name", one.
+		Raw(`SELECT fixture_events.* FROM fixture_events LEFT JOIN tenants AS "where" ON 1 AND deployment_id = ?`, 1).Scan(&evs).Error)
+	refused(t, "a WHERE that is only a bracketed name", one.
+		Raw(`SELECT fixture_events.* FROM fixture_events LEFT JOIN tenants AS [where] ON 1 AND deployment_id = ?`, 1).Scan(&evs).Error)
+	refused(t, "a clause end that is only a quoted name", one.
+		Raw(`SELECT * FROM fixture_events WHERE deployment_id = ? AND kind <> "limit" OR 1 = 1`, 1).Scan(&evs).Error)
+	refused(t, "an arm end that is only a quoted name", one.
+		Raw("SELECT * FROM fixture_events WHERE deployment_id = ? AND kind <> `union` OR 1 = 1", 1).Scan(&evs).Error)
 	refused(t, "an apostrophe in a quoted name that hides an OR", one.
 		Raw(`SELECT * FROM fixture_events WHERE deployment_id = ? AND "a'" = 1 OR 1 = 1 OR 'x' = "'"`, 1).Scan(&evs).Error)
 	refused(t, "an apostrophe in a bracketed name that hides an OR", one.

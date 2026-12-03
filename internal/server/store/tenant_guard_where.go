@@ -128,7 +128,7 @@ func inlinesEscape(vars []any) bool {
 			return true
 		case !inline:
 			continue
-		case !selfContained(sql) || orWord.MatchString(topLevel(maskSQL(sql))) || inlinesEscape(args):
+		case !selfContained(sql) || orWord.MatchString(topLevel(maskWords(sql))) || inlinesEscape(args):
 			return true
 		}
 	}
@@ -199,7 +199,7 @@ func inlineSQL(v any) (sql string, args []any, inline, known bool) {
 // the SQL GORM writes after it, the tenant predicate included), never closes
 // a parenthesis it did not open and closes every one it opens.
 func selfContained(sql string) bool {
-	masked, closed := maskSQLClosed(sql)
+	masked, closed := maskSQLClosed(sql, false)
 	if !closed || strings.Contains(masked, ";") || sqlComment.MatchString(masked) {
 		return false
 	}
