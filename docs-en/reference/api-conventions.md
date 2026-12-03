@@ -124,7 +124,7 @@ Prefer named DTOs for new endpoints. The existing count is constrained by the `a
 
 ## Request Bodies
 
-The JSON bodies of management API writes (`POST`, `PUT`, `PATCH`) are read by one set of rules:
+The JSON bodies of management API writes (`POST`, `PUT`, `PATCH`) are read by one set of rules (the trade-offs and reasons are in [ADR 0114](../adr/0114-management-request-body-contract.md)):
 
 - A body is one JSON value within the endpoint's limit (the general limit is 1 MiB). A body that is not valid JSON, holds several
   concatenated values, or is missing where the endpoint requires one is answered 400 `FIELD_INVALID` with `params.field` `body`; one over the limit is answered 413 with the same code. Some endpoints answer such a body with their own code
@@ -235,7 +235,7 @@ This check is included in `make test-unit`.
 <!-- translation-source-sha256: b2b28f9336d8fdf644052737b8bc8b5ee59c2c607cfd8436b6e796987801f4fa ## Field Naming -->
 <!-- translation-source-sha256: 91f772294d3153eda1852c479296e5d88259cadd4a779ade09b249f546cda4f2 ## Collections -->
 <!-- translation-source-sha256: f48d1e262baadf4e58cd76b542e243659f052e731b0b0c9089ff9ec9f5f92d51 ## Opaque Fields -->
-<!-- translation-source-sha256: b914988104aa3378521c54592deb82c43f1494aaeaa30220d0b2cfedf5252a10 ## Request Bodies -->
+<!-- translation-source-sha256: 3349fd62483780deb5d56acd96a57951c6eee5ce062c9a11e9ab3296df428a9a ## Request Bodies -->
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
 <!-- translation-source-sha256: b4be1c364c1875528438f18781fcea469dd9c83b8b6ed38bf6d72ee8bfb26f80 ### Common HTTP Statuses and Error Codes -->
 <!-- translation-source-sha256: bdd75ee5112cec32ed080569cff9a49c8a785efea72efb8951bb812243add9a4 ## Checks -->

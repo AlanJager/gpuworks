@@ -1,0 +1,73 @@
+# ADR 0114: 管理 API 的请求体严格解码，按路径报字段问题；agent 发来的请求体豁免未知键；单机钉卡是取卡的池
+
+日期：2026-12-03 · 状态：已接受（已实施，GWKS-548、GWKS-596、GWKS-582、GWKS-589）。本 ADR 补记已经落地的契约，规则正文见 [API 约定](../reference/api-conventions.md#请求体)；产品负责人 2026-11-30 决定不提供过渡开关，2026-12-01 选定单机钉卡规则（决策 7）。
+
+## 背景
+
+在这次改动之前，大约 60 个写接口各自解码请求体，接口没声明的键被静默丢掉：
+
+- 部署创建用部署表单自己的字段名（`pd_mode`、`pd_roles`）要求 PD，存下来的却是一个普通部署（GWKS-543）。
+- 部署的 `placement` 是 `map[string]any`。`placement.nnodes` 这类不接受的键被存下或丢掉，读不懂的 `tp`/`pp`（`0`、`-2`、`1.5`、`"2"`）按未设置处理，以 1 运行（GWKS-582、GWKS-589）。
+- `quick_params.tensor_parallel_size` 在参数字典里没有对应行（这个 flag 由适配器按 `placement.tp` 写），被静默丢掉。
+- 部署编辑本来就拒收未知键，却把它报成「请求体不是合法 JSON」，看不出是哪个键（GWKS-548）。
+
+客户端一旦依赖「多写的键会被忽略」，以后就收不紧了；而服务端一旦拒收，旧客户端就要改。所以这是一个不可逆的契约取舍，记在这里。
+
+## 决策
+
+1. **一个解码入口。** 管理 API 的 JSON 写请求体都经 `internal/server/api/request_body.go` 的 `decodeJSONBody` / `decodeJSONBodyAs` 读，每个接口的差别只写在 `jsonBody`（上限、是否可空、自己的整体错误码、是否来自 agent）里。手工读请求体的处理器数量由 `scripts/arch-constraints.txt` 的 `api_raw_request_body_reads` 预算约束，只降不升。
+
+2. **不接受未知键。** 请求里有接口没声明的键，任意层级，回 400 `REQUEST_FIELD_UNKNOWN`，不静默丢掉，也不当成请求体不是 JSON。
+   - `params.field` 是键在请求体里的路径：对象键用 `.` 连接，数组元素写成 `[i]`，例如 `deployment.wake_on_request`、`roles.prefill.units[0].node`。
+   - 接口声明的字段按大小写不敏感比较，与 `encoding/json` 的解码一致。
+   - 同一请求里有多个未知键时，只报按键名排序后的第一个，同一个请求每次报的都是同一个。
+
+3. **类型不对的值按路径报。** 回 400 `REQUEST_FIELD_TYPE`，`params.field` 是路径，`params.expected` 是该处应有的 JSON 类型（`string`、`number`、`boolean`、`array`、`object`）；要整数却给了小数时为 `integer`。
+
+4. **同一个键写两次拒收，不取后一个。** 回 400 `REQUEST_FIELD_DUPLICATE`，`params.field` 是第二次出现的路径，任意层级都查。接口声明的字段按决策 2 的大小写不敏感规则比较（`tp` 与 `TP` 是同一个字段）；map 的键（如 `container_overrides.env` 的变量名）与开放字段里的键按原样比较。取后一个值是 `encoding/json` 的默认行为，但两份不同的值说明客户端自己就不一致，静默取一个会让服务端执行一份客户端没想要的请求。
+
+5. **开放字段由接口自己判断；放错位置的键说出该写在哪里。**
+   - 类型为 `any`、`map[string]any` 或 `json.RawMessage` 的字段（如部署的 `quick_params`、`container_overrides`）是开放的，解码器不检查里面的键。
+   - 接口认出一个放错位置的键时，回 400 `REQUEST_FIELD_MISPLACED`，`params.field` 是它在请求里的路径，`params.use` 是应写的字段，例如 `quick_params.tensor_parallel_size` → `placement.tp`、`quick_params.served_model_name` → `served_name`。
+   - 有具名类型的子对象（如 `placement.Document`）逐层按决策 2 到 4 读，路径一直写到出问题的那一层。
+
+6. **只有请求严格，存量数据按原样读。**
+   - 已存的行不按新规则重新校验：读的时候按原样解析，草稿（`GET /deployments/{id}/draft`）只回显字段的实际含义（例如 `planning.StoredPlacementDocument`），所以一条旧行的草稿原样写回仍被接受。
+   - 编辑比较的是含义，不是列里的原文：一次什么都没改的编辑不产生变更。
+   - 响应里的只读与派生字段（`id`、`created_at`、`sleep_wakes_on_request`、`sleep_held` 等）不属于任何写请求，原样回写会作为未知键拒收。按「读出 → 修改 → 写回」设计的接口，读接口返回的就是写请求的形状，例如草稿的 `deployment` 与编辑请求的 `deployment` 是同一个类型。
+
+7. **单机钉卡是各副本取卡的池，不是预留。** 决策 5 让 `placement.tp`/`pp` 有了类型，才能判断度数与钉的卡是否相符（`planning.CheckPinnedParallelism`，创建、评估与编辑共用）：
+   - 多机部署：TP×PP×DP 必须等于每台节点钉的卡数 × 节点数，否则一部分钉的卡空着。
+   - 单机部署：一个副本的 TP×PP×DP 不超过钉的卡数即可（required ≤ pinned），多钉的卡可以备用。这些卡能放几个副本，由 `PINNED_GPUS_TOO_FEW` 判断（GWKS-572）。
+   - 不相符时回 400 `PLACEMENT_PARALLEL_CARDS_MISMATCH`，`params.field` 为 `placement.tp`。自动放置与 PD（各角色自带度数与钉卡）不在此列。
+   - 没有选「钉的卡数必须是一个副本所需卡数的整数倍」：整除并不能防止卡空着（钉 4 张、tp 1、1 个副本照样通过）；它会拒收合理的备用钉卡（钉 3 张时多数模型只能用 tp 1）；而 GWKS-589 的真正问题是 required > pinned，本规则同样拒收。
+
+8. **请求体大小有上限。** 通用上限 1 MiB。个别接口另设上限并写在 [API 参考](../reference/api.md)里，例如评测创建 15 MiB（装导入的数据集；数据集导入的回答控制在这个上限减 256 KiB 以内，导入得了的数据集就一定能用于创建）。超限回 413；不是合法 JSON、拼接了多个值、要求请求体却没给，回 400 `FIELD_INVALID`，`params.field` 为 `body`。个别开关类接口对这种整体问题回自己的码，字段层面的问题仍按决策 2 到 4 回答。
+
+9. **agent 发来的请求体豁免未知键与重复键。** `/kube/enroll`、`/slurm/enroll`、`/slurm/gpu-nodes` 以 `jsonBody{FromAgent: true}` 读：未知键忽略，不查重复键，类型不对照样按路径拒收。新版 agent 可能连到旧版 server，带上 server 还不认识的字段；拒收会让升级必须先升 server，否则节点接入就断了。管理客户端与 server 同版本发布（控制台由 server 自己提供），没有这个问题。
+
+10. **不提供过渡开关。** 不做 Kubernetes `fieldValidation=Warn` 那样「只告警不拒收」的模式（2026-11-30 决定）。同一版本里所有已知的客户端（控制台、`ui/src`、`cmd`、agent、AI 助手、文档示例、端到端与 L4 测试、企业仓库）都已核对，发送了被拒键的客户端在同一改动里改掉；一个开关会让「请求是否被照做」取决于部署配置，回到这次要消除的不确定性。
+
+11. **码的分工。** 这次契约变化让五个旧码的一部分情况改由 `REQUEST_FIELD_*` 报出，剩下的情况仍由旧码报，所以五个码都还在用：
+
+    | 码 | 改为 `REQUEST_FIELD_*` 的情况 | 仍是旧码的情况 |
+    |---|---|---|
+    | `EXPERIENCE_INVALID` | `enabled` 不是布尔值 → `REQUEST_FIELD_TYPE` | 缺失、`null`、JSON 损坏 |
+    | `UPDATE_AUTO_CHECK_INVALID` | 同上 | 同上 |
+    | `USAGE_REPORT_INVALID` | 同上 | 同上 |
+    | `IMAGE_VERSION_PATCH_INVALID` | 未声明的键（启动字段）→ `REQUEST_FIELD_UNKNOWN` | JSON 损坏 |
+    | `NODE_CONNECTION_DIAGNOSTICS_INPUT` | 任何字段（如 `url`）→ `REQUEST_FIELD_UNKNOWN` | 损坏、拼接或超限的请求体 |
+
+    `REQUEST_FIELD_*` 是 server 内的码，在 `internal/server/messages` 声明并带 en/zh 文案（ADR 0067）。以后新加的字段规则（`container_overrides`、`quick_params` 按字典校验、编辑并入部署）沿用这些码与同一套路径文法，不另起码。
+
+## 取舍
+
+- **严格 vs 宽松（Postel 原则）。** 宽松让客户端写错键时请求照常成功、但没被照做，GWKS-543 与 GWKS-589 都是这样漏过去的。严格的代价是客户端多写一个键就失败，所以错误必须指出是哪个键（决策 2 到 5），客户端改一次就好。
+- **自写的 walker vs `encoding/json` v2。** v2 有 `RejectUnknownMembers`、大小写敏感匹配与拒收重复键，但还没进标准库。现在的实现用 `json.Decoder.DisallowUnknownFields` 解码，被拒时再按目标类型遍历一遍原文（`walkJSONFields`），得到出问题的路径；解码成功后再扫一遍原文查重复键（`duplicateJSONField`）。v2 进入标准库后可以替换实现，只要决策 2 到 5 的码与路径不变；注意 v2 默认大小写敏感，替换时要保留决策 2 的大小写不敏感比较，否则就是契约变化。
+- **agent 豁免 vs 一律严格。** 见决策 9。豁免只放过未知键与重复键，类型错误仍拒收，因为类型不对的值 server 读不懂，忽略它就是猜。
+
+## 后果
+
+- 写回读接口的整份响应（包括只读字段）的客户端会被拒收，要改成只写请求的形状。控制台的部署编辑本来就用草稿，不受影响。
+- 新的写接口经同一个入口解码，不需要自己处理未知键；放错位置的键需要接口自己声明（决策 5）。
+- 文档：规则正文在 [API 约定](../reference/api-conventions.md#请求体)，各接口另设的上限与整体错误码在 [API 参考](../reference/api.md)。
