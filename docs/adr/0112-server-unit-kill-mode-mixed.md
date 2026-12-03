@@ -1,0 +1,215 @@
+# ADR 0112: server 的 systemd 单元改用 `KillMode=mixed`，子进程由 server 自己按顺序停
+
+日期：2026-12-03 · 状态：提议中。产品负责人 2026-12-03 同意改用 `KillMode=mixed`，并要求存量安装由升级自动处理，操作者不需要手工步骤（决策 6）。决策 4 的停止时限待确认。本 ADR 改变 `selfinstall/unit.go` 注释与[安装布局](../reference/install-layout.md#systemd-单元)中「`KillMode` 保持默认」的规定。
+
+## 背景
+
+soak 第 4 轮（构建 85191693f，代码仍在 master 上）的日志里，控制面集群成员每次正常停止都以失败结束：`systemctl stop`、`systemctl restart`，以及 `cluster upgrade` 逐台替换成员时的停止。一次停止的日志在约 65 ms 内依次是：
+
+1. `Stopping gpuworks control plane...`
+2. `msg="shutting down"`
+3. 数据库角色记录 FOLLOWER → UNAVAILABLE
+4. `dqlite helper exited unexpectedly: <nil>`
+5. `Main process exited, code=exited, status=1/FAILURE`
+
+**机制**
+
+- server 的单元没有写 `KillMode`，用的是默认值 control-group。这是有意的：`selfinstall/unit.go:33-35` 的注释说「server 不拥有容器，子进程应随它一起退出」，`unit_test.go:40-44` 断言单元里没有 `KillMode` 这一行。
+- 停止时，systemd 把 SIGTERM 同时发给单元 cgroup 里的每个进程，其中包括 server 和它的数据库辅助程序 `gpuworks-dqlite`。
+- 辅助程序收到 SIGTERM 或 SIGINT 就干净退出（企业仓库 4060602 的 `dqlite/cmd/gpuworks-dqlite/main.go:502-504`，`stopSignals`）。
+- server 的收尸协程（`cluster/database_supervisor_linux.go:110-124`）只在 `stopping` 已置位时，才把辅助程序的退出当作预期。置位在 `helperProcess.stop`（`:332-351`）里，而这是 server 关闭的最后一步：
+  - 集群成员：`App.Close` → `release` → `afterClose` → `ClusterRaftSession.Close` → `Database.Close` → `stop`（`app/lifetime.go:107-146`、`app/member_runtime_dqlite.go:200-205`、`app/cluster_join_raft_linux.go:61-88`、`cluster/database.go:120-132`、`database_process_linux.go:125-127`）。
+  - 单成员副本库：经 `release` → `store.Close`（`lifetime.go:139-140`），不撤出。辅助程序由 `store/runtime_dqlite.go:119,124` 启动。
+- 所以辅助程序先退出时，`helperDied`（`:59-67`）判定它意外死亡，在停止开始后约 50 ms 执行 `os.Exit(1)`。
+
+**后果**
+
+- 优雅关闭被跳过：请求不排空，成员不撤出（`withdrawMember`，`member_runtime_dqlite.go:207-232`）。每次停止和每次升级换台都是这样。
+- 单元停在 `failed`，触发告警。`Restart=always` 不会拉起一次显式停止的单元。
+
+**这个设计一直假定由 server 自己停辅助程序。**
+
+- `helperStopWait` 的注释（`database_supervisor_linux.go:39-49`）把单元的 30 s 分成两段：辅助程序之前的步骤 15 s，辅助程序关闭 raft 目录 15 s。只有在没有别人先给辅助程序发信号时，这个分法才成立。
+- 进程级测试只给 server 一个进程发信号（例如 `test/l2/selfinstall_process_test.go:569`），这正是 mixed 的语义。所以 control-group 下辅助程序先被 systemd 终止的情形，测试从未覆盖。
+
+**受影响的安装**：单元下跑着辅助程序的安装。
+
+- 集群成员。单元由企业仓库 `server/clustercli/cluster_install_node_wait.go:152` 调用同一个 `selfinstall.RenderUnit` 写出。
+- 单成员副本库的单机（[ADR 0093](0093-install-steps-with-the-service-stopped.md)）。还没有发行版本让单机默认使用副本库，见 ADR 0093「后果」与 [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md)（`0108:119`）。今天的单成员副本库只来自有人显式用带集群运行时的构建执行 `install` 的安装，即测试与 soak 主机。
+- 普通 SQLite 单机没有辅助程序，没有这个症状。
+
+**单元何时被重写。** `unit.go:40-43` 的注释说 `upgrade` 只在迁到 `server.yaml` 时重写单元，这已经过时。
+
+- 核心安装钩子（主机身份，`cli/plugin_host_setup.go:250`）始终注册。
+- 所以命令行 `upgrade` 每次都在停服之前重新执行安装钩子，并用 `RenderUnit` 重写单元，再 `daemon-reload`（`selfinstall/upgrade.go:266-275`、`hooks.go:99-110`、`service.go:43-46`）。
+- 执行这一步的是运行 `upgrade` 的那个二进制（`hooks.go:23-28`），也就是已安装的旧版本。
+- 控制台升级以服务账户运行，不重写单元。
+
+## 决策
+
+1. **`RenderUnit` 写 `KillMode=mixed`。**
+   - 位置：`unit.go:62-67` 中 `TimeoutStopSec=30` 之后、`Delegate=yes` 之前。
+   - 语义（systemd.kill(5)）：
+     - `systemctl stop` 只给主进程（server）发 SIGTERM。
+     - 主进程退出后，或 `TimeoutStopSec` 到期时，systemd 给单元 cgroup 里剩下的进程发 SIGKILL，范围包括 `Delegate=yes` 交给 server 的整棵子树。
+   - 「子进程随 server 一起走」仍然成立，只是改由 server 先按自己的顺序停它们，systemd 只清理剩下的进程。
+   - 改写 `unit.go:33-43` 的注释，写明这条规则与单元的重写时机。
+   - systemd 209 起支持 `KillMode=mixed`，受支持的发行版都满足。
+
+2. **子进程的停止顺序由 server 负责。** 下表列出 serve 进程的子进程，行号见 master 9a1f95b95。
+
+   | 子进程 | 在哪里 | server 关闭时怎么停（今天的代码） | 今天（control-group） | 改后（mixed） | 要不要紧 |
+   |---|---|---|---|---|---|
+   | 数据库辅助程序 `gpuworks-dqlite`（集群成员、单成员副本库；`linux && dqlite`） | server 所在的 cgroup；`Pdeathsig=SIGKILL`（`database_supervisor_linux.go:184-185`） | 关闭的最后一步 `stop(15 s)`：先置 `stopping`，再 SIGINT，等 15 s，超时 SIGKILL（`:332-351`） | t=0 就收到 systemd 的 SIGTERM，几毫秒内退出，server 随即 `exit 1` | systemd 不再给它发信号，它在排空、撤出之后由 server 停下。server 没走到这一步就退出时（决策 4 的路径 B、C，或卡到 30 s），被 `Pdeathsig` 或 systemd SIGKILL | **这就是本 ADR 要修的问题**。被 SIGKILL 等于 `kill -9` 辅助程序：raft 日志在磁盘上是一致的，[ADR 0109](0109-member-serving-state.md) 的 L2 已覆盖它的恢复 |
+   | 插件（[ADR 0071](0071-installable-extensions.md)），以及插件自己起的进程 | `Delegate=yes` 下每个插件一个子 cgroup（`app/plugins.go:126-143`）；`Setpgid` 加 `Pdeathsig=SIGKILL`（`pluginhost/spawn_linux.go:12`） | 插件桥 `Run` 返回前执行 `stopAll`，在 `Close` 之前（`pluginbridge/bridge.go:286-315`）。所有插件并行停，每个依次：`POST /shutdown` → 10 s → 对进程组发 SIGTERM → 5 s → SIGKILL（`pluginhost/run.go:314-334`），每个最多等 20 s（`pluginbridge/packages.go:23`）。插件退出后，server 删它的 cgroup，用 `cgroup.kill` 结束跑出进程组的进程（`pluginexec/cgroup.go:66-90`） | t=0 时 systemd 的 SIGTERM 与 server 的 `/shutdown` 同时到，插件可能来不及收到 `/shutdown` 就退出 | 只走 server 的有序停止 | 有序停止更符合插件的生命周期约定。插件有自己的 cgroup 时，跑出的进程本来就由 `cgroup.kill` 清掉；systemd 最后的 SIGKILL 主要在 cgroup 没有委派时起作用（旧单元，`unit.go:38-43`）。成员上停得慢的插件见决策 4 |
+   | 体验环境 `gpuworks experience`，以及它起的模拟节点 agent | 控制台开启后由 server 启动（`experiencelaunch/launcher.go:153-187`），在单元 cgroup 里；每 2 s 检查一次父进程（`cli/experience.go:40-43`、`parentwatch/parentwatch.go:14`） | `Close` 不停它；只有关闭开关或重置时才停（`launcher.go:88,108,229-245`） | t=0 收到 SIGTERM，优雅退出 | server 退出后连同模拟 agent 一起被 SIGKILL | 不要紧：数据目录是演示用、可丢弃的，SQLite 能承受被杀，模拟运行时不起容器，端口由内核释放 |
+   | 按请求执行的短命令（如 `provider/zstack/cloud/endpoint_diagnostics.go:92` 的 `ping`） | 单元 cgroup | 随请求的 context 结束 | 正在跑时收到 SIGTERM | 正在跑时，server 退出后被 SIGKILL | 不要紧 |
+
+   **server 自己退出时也有变化。** 这里指不是由 `systemctl stop` 引起的退出：
+   - 控制台重启（`app/listener.go:210-219`，经 `app.go:276` 交给 API）；
+   - 控制台升级（`selfinstall/inservice.go:20-24`）；
+   - `helperDied` 的 `exit 1`。
+
+   主进程一退出：
+   - control-group：systemd 先给剩下的进程发 SIGTERM，最多等 `TimeoutStopSec`；
+   - mixed：systemd 立即发 SIGKILL。
+
+   前两种情况下，server 退出前已经自己停掉了辅助程序和插件，只剩体验环境。`helperDied` 时辅助程序已经不在，插件由 `Pdeathsig` 结束。所以实际受影响的只有体验环境，同上表。
+
+   **不是 serve 的子进程、不受影响的：**
+   - 公网入口的连接器：它自己的单元，或由命令行 `expose up` 以 `Setsid` 启动的守护进程（`expose/daemon.go:96-103`；[ADR 0045](0045-expose-connector-service.md)）；
+   - 独立运行模式的 `serve --supervise`（`selfinstall/detach_unix.go:31`），没有 systemd；
+   - agent 自己的单元，仍是 `KillMode=process`（`installscript/script.go:374`）。
+
+3. **今后 server 启动的长期子进程，要么在 server 自己的关闭路径里停掉，要么能承受 SIGKILL。** 体验环境属于后者，所以本 ADR 不给 `Close` 加停止它的步骤。
+
+4. **停止时限与以非零退出的路径。** `TimeoutStopSec` 保持 30 s，launchd 的 `ExitTimeout` 同样不变。
+
+   **集群成员一次停止的步骤与时限：**
+   - 成员的 `Run`（`runClosedJoinedWithMaterialInterval`，`app/joined_material_lifecycle.go:15`）收到取消后，外层 HTTP `Shutdown` 等 5 s（`:81`）。
+   - 与此同时，资格生命周期（`runJoinedMaterialLifecycle`）依次执行它的延迟关闭，每项 5 s：
+     - 业务代际（`:165`）
+     - 资格确认（`:143`）
+     - 预备与初始接入监听（`:131`、`:110`）
+   - 然后是 `Close`：
+     - `withdrawMember` 对业务代际、资格请求、资格确认各再等 5 s（`member_runtime_dqlite.go:211,218,229`）；
+     - `ClusterRaftSession.Close` 关资格服务 5 s（`cluster_join_raft_linux.go:66-67`）；
+     - 最后停辅助程序 15 s。
+   - 这些上限串行相加超过 30 s。每一步做完就返回，空闲的成员在一秒内就能走完辅助程序之前的步骤。
+
+   **单成员副本库：** HTTP 5 s，插件最多 20 s，计费 2 s，指标 2 s（`shutdown.go:15,61,77`），然后 `store.Close` 停辅助程序 15 s。插件真用满时间时，上限相加是 44 s，超过 30 s，见下文「单成员副本库同样接受」。
+
+   **普通 SQLite 单机：** 5 + 20 + 2 + 2 = 29 s，在 30 s 以内。
+
+   **成员以非零退出的路径。** 本 ADR 保留这些非零退出：它们如实说明这次停止没能在时限内完成。
+   - **A. `Run` 的延迟关闭超时。** `:113`、`:134`、`:146`、`:168` 把错误并进 `resultErr`，经 `:75` 由 `Run` 返回。即使随后的 `Close` 成功，serve 也以非零退出（`cli/main.go:331`、`cli/serve_cleanup.go:10-15`）。这时辅助程序仍由 server 停下。
+   - **B. `withdrawMember` 超时。** `Close` 返回错误、不释放（`lifetime.go:64-68`）。辅助程序不经 `stop`，随 server 退出被 SIGKILL。
+   - **C. 资格服务关闭超时。** `ClusterRaftSession.Close` 在停数据库之前返回错误（`cluster_join_raft_linux.go:66-73`），结果同 B。
+   - **D. 辅助程序 15 s 内没响应 SIGINT。** 被 SIGKILL，`stop` 报错。
+   - **E. 到 30 s。** systemd SIGKILL 所有进程，结果是 `timeout`。
+
+   **决定业务代际的时限。**
+   - **问题。** 今天业务代际在 `:165` 只有 5 s，而且与外层 HTTP `Shutdown` 的 5 s 同时开始计时。停服那一刻还有推理流的成员，流要到外层 HTTP 在 5 s 时强制关闭连接后才结束。所以第一次等待大概率先到期，成员走路径 A，以 `failed` 结束：辅助程序虽然在 `withdrawMember` 的第二个 5 s 里被正常停下，单元仍是 `failed`。
+   - **改法。** 把 `:165` 的时限改为「外层 HTTP 关闭的 5 s 加 `enrollmentShutdownTimeout`」，即 10 s。这样有进行中请求的成员，在请求被切断后仍有 5 s 停完业务代际，此后的步骤与辅助程序的 15 s 也在 30 s 以内，但这只在其余各步做完就立即返回时成立。按上限相加是 10 + 5 + 5 + 5 + 5 + 15 = 45 s：业务代际、资格确认、两个接入监听、资格服务、辅助程序。
+   - **不覆盖插件停止约定的全部余量。** 约定允许插件在 `/shutdown` 后用满 10 s、再加 5 s 的 SIGTERM（每个最多等 20 s）。覆盖它需要辅助程序之前有 20 s 以上、`TimeoutStopSec` 至少 40 s，还会连带安装程序的等待、无单元升级的 20 s 与 launchd。
+   - **接受的结果。** 成员上真用满停止余量的插件，或不理会取消的请求，会使这次停止以 `failed` 结束，按路径 A 或 B。按约定，插件收到 `/shutdown` 就应退出，这个余量是上限，不是常态。
+   - **单成员副本库同样接受。** 副本库会成为单机的默认，所以这里同样作出决定：插件真用满停止余量时，上限相加是 5 + 20 + 2 + 2 + 15 = 44 s，超过 30 s。这次停止在 30 s 时由 systemd SIGKILL 结束，结果是 `timeout`，辅助程序被杀（路径 E）。本 ADR 接受这个结果，理由与成员相同。
+   - **后续。** 实测停止时长是「验证」的一项。soak 中正常负载下的停止若多数仍以 `failed` 结束，再另开 ADR 一并调整这些时限。
+
+5. **辅助程序被 server 停下时记一条日志。** 今天只有它意外死亡时有记录（`database_supervisor_linux.go:61`）。`stop` 返回前记一条 Info 级的 `database node stopped`，是 `database node started`（`database_process_linux.go:78`）的对应。记录带耗时，以及辅助程序是响应中断退出的还是被杀的。验证用它确认关闭走到了最后一步。
+
+6. **存量安装由升级自动处理。** 按产品负责人 2026-12-03 的要求，不需要任何手工步骤。
+
+   - **集群成员：企业仓库 `cluster upgrade` 在每台停服之前写 drop-in。**
+     - 文件是 `/etc/systemd/system/<成员单元>.d/kill-mode.conf`，内容 `[Service]\nKillMode=mixed\n`。内容由开源仓库 `selfinstall` 的一个导出常量给出，企业仓库照写。
+     - 与主机身份 drop-in 同一步写，紧挨在它之后（`cluster_host_identity.go:83-113`，在 `cluster_upgrade_node_swap.go:97-101` 被调用）。写完执行 `daemon-reload`，早于 `:150` 的停止。
+     - 成员侧的动作由新版本的 server 以 `cluster-upgrade-node` 执行（`cluster_upgrade_node.go:28-31`），所以**引入这一步的那次升级，换台时的停止就已经是 mixed**，没有空档。旧 server 不需要改动：只收到 SIGTERM 时，它本来就先排空、再撤出、最后停辅助程序。
+     - 单元里已有 `KillMode=mixed` 时照写，这样无条件、幂等。回滚时保留，与主机身份 drop-in 一样。
+     - 有一种成员会提前返回、不写这个 drop-in：已经装着暂存的这一对程序、并且在运行（`cluster_upgrade_node_swap.go:88-93`）。这无害：它要么是同一次升级里此前换过台的（那次换台已在停服前写过 drop-in），要么是用新版本 `cluster install` 装的，单元里已经是 mixed。
+     - 企业仓库要把 `OSS_REF` 提到含 `RenderUnit` 改动与该常量的开源提交，`cluster install` 新装的成员由此直接得到 mixed。
+   - **没有单元的成员（`--no-service`）：`clusterUpgradeStop` 改为先停 server、再停其他进程。**
+     - 问题：`clusterUpgradeStop` 今天对安装目录里的每个程序同时发 SIGTERM，其中包括 `gpuworks-dqlite`（企业仓库 4060602 的 `cluster_upgrade_node.go:453-470`，`clusterUpgradeProcesses(dir, false)`），这是同一个竞争。
+     - 改为：先只给 server 发 SIGTERM（`clusterUpgradeProcesses(dir, true)`），等它退出，最多 20 s。辅助程序这时由 server 停下，或随 server 退出被 `Pdeathsig` 结束。之后对仍在的进程按今天的顺序发 SIGTERM、再 SIGKILL。
+     - 这就是 mixed 给出的顺序。
+   - **单机（命令行 `install` 与 `upgrade`）：靠单元里的这一行。**
+     - `install` 用 `RenderUnit` 写单元；`upgrade` 在停服之前用运行 `upgrade` 的那个二进制的 `RenderUnit` 重写单元（「背景」）。所以由含本改动的版本执行的每一次 `install` 和 `upgrade`，都在停服之前把单元改成 mixed。
+     - **剩下的空档**：升到含本改动的版本的第一次 `upgrade`，由旧二进制执行。它写出的单元没有 `KillMode`，那次停服仍按 control-group 进行，单元在下一次命令行 `upgrade`（由新版本执行）时才改成 mixed。只用控制台升级的安装不重写单元，要到下一次命令行 `upgrade` 或 `install`。
+     - **这个空档只对单成员副本库要紧**，普通 SQLite 单机没有症状。
+     - 单成员副本库只能由新包的 `install` 转换得到（ADR 0093 决策 3），转换时单元就是 mixed。因此本 ADR 提出一条与 ADR 0108（`0108:119`）同类的要求：**第一个让单机默认使用副本库的发行版本必须包含本 ADR。** 这样发行版本里的每个单成员副本库从转换起就是 mixed，没有空档。这条要求也写进了 ADR 0093「后果」与 ADR 0108 的对应条目。
+     - 今天已有的单成员副本库只在测试与 soak 主机上，它们的空档在下一次命令行 `upgrade` 时关闭。
+   - **不在核心安装钩子里另写 drop-in。** 设计评审建议在核心安装钩子里写一个 KillMode drop-in。钩子确实在 `install` 与 `upgrade` 时以 root 运行，但：
+     - 同一个 `upgrade` 已经在停服前用 `RenderUnit` 重写整个单元，单元里的这一行就覆盖了之后的每次升级；
+     - 钩子同样是运行 `upgrade` 的那个二进制的（`hooks.go:27-28`），关不上第一次升级的空档；
+     - 它额外带来的只有一点：降级到不含本改动的版本后仍保留 mixed。代价是 `KillMode` 写在两处，旧版本的 `uninstall` 也不会删这个文件。
+
+     企业仓库仍要写 drop-in，因为 `cluster upgrade` 不重写成员的单元。
+
+7. **测试规则的改变：不再钉「没有 `KillMode`」，改为钉 `KillMode=mixed`。**
+   - `unit_test.go:40-44` 原来钉的是「server 不拥有容器，子进程随它一起死」，手段是禁止出现 `KillMode` 这一行。这条规则本身被本 ADR 改掉，所以换成断言单元里恰好有一行 `KillMode=mixed`，并保留 `Delegate=yes` 的断言。
+   - 测试注释写明理由：只给 server 发 SIGTERM，server 先排空、撤出，最后停辅助程序，剩下的进程由 systemd 在 server 退出后以 SIGKILL 清理。
+   - 这是规则改变，不是放宽：「子进程不比 server 活得久」仍然成立，测试改为钉它现在的实现。
+
+8. **文档。** 同一改动中同步修改对应的 `docs-en` 页面并更新哈希标记：
+   - [安装布局](../reference/install-layout.md#systemd-单元)中的 `KillMode` 条目，以及「`upgrade` 何时重写单元」的说明；
+   - [控制面集群的行为与边界](../explanation/control-plane-cluster.md)：成员停止时先排空、撤出，再停辅助程序，单元以 `inactive` 结束；有进行中的工作、并在时限内停不完时，单元以 `failed` 结束；
+   - 企业仓库的集群操作文档：`cluster upgrade` 会写这个 drop-in，没有单元的成员按新顺序停止。
+
+## 不做的事
+
+- **不改「辅助程序意外退出 → server `exit 1`」的规则。** server 正在服务时辅助程序死掉，连接池无法就地修复，server 必须退出，交给 `Restart=always` 把两个进程一起拉起来（`database_supervisor_linux.go:56-67`，以及 ADR 0109 验证中的 kill -9 用例）。本 ADR 改的是谁先给辅助程序发信号，不改真正崩溃时的判定。
+- **不让收尸协程把「server 收到 SIGTERM 之后辅助程序的退出」当作预期。** 两个进程同时收到 SIGTERM 时，辅助程序几毫秒内就关掉了。这样改，退出码变成 0，但排空与撤出仍然在没有数据库的情况下进行，优雅关闭照样失效。
+- **不把决策 4 的非零退出改为 0。** 不改 `TimeoutStopSec`、`helperStopWait`，也不改 `:165` 以外的各步时限（决策 4）。
+- 不给单元加 `ExecStop=`。
+- 不在核心安装钩子里写 drop-in；控制台升级也不重写单元（决策 6）。
+- 不给 `Close` 加停止体验环境的步骤（决策 3）。
+- 不动 agent 的单元、launchd 的 plist（`unit.go:77-93`；launchd 没有 KillMode，辅助程序只在 Linux 上运行）、独立运行模式和连接器的单元。
+
+## 取舍
+
+- **mixed vs 修收尸协程。** 理由见「不做的事」第二条：问题在于顺序，不在于退出码。
+- **mixed vs `KillMode=process`。** 用 process，server 退出后 systemd 不再清理子进程：辅助程序只能靠 `Pdeathsig`；没有委派 cgroup 的旧单元里，插件跑出进程组的进程会成为孤儿；下一次启动只能靠 25 × 100 ms 的重试去等锁与端口（`database_supervisor_linux.go:33-37`）。mixed 保留了 control-group 的清理保证。
+- **mixed vs `ExecStop=` 只给主进程发信号。** 效果相同，但多一条命令、多一个出错点。
+- **业务代际 10 s vs 覆盖插件的全部停止余量。** 见决策 4。
+- **改后的代价。**
+  - 一次停止的时间等于 server 优雅关闭所用的时间：空闲时一秒内，最长 30 s。逐台升级每台会多出这段时间。今天的 65 ms 是因为关闭根本没有进行。
+  - server 自己不停的子进程，以前得到 SIGTERM，现在得到 SIGKILL。目前只有体验环境与偶发的短命令。
+  - server 在关闭中卡住时，辅助程序要到 30 s 才被 SIGKILL，不再在 t=0 就自己关闭。
+- **存量安装的空档。** 集群成员没有空档（决策 6）。单机只有「第一次 `upgrade` 由旧二进制执行」这一个空档，由「第一个默认使用副本库的发行版本必须包含本 ADR」的要求挡在发行版本之外。
+
+## 验证
+
+- **单元测试**（开源，默认构建）：
+  - `RenderUnit` 恰好含一行 `KillMode=mixed`，`Delegate=yes`、`TimeoutStopSec=30` 不变；
+  - 导出的 drop-in 常量逐字等于 `"[Service]\nKillMode=mixed\n"`；
+  - 带 systemd 的用例（见下）对渲染出的单元加 drop-in 跑 `systemd-analyze verify`。
+- **成员的关闭顺序**（开源，`app` 包）：在业务代际里挂一个不结束的请求，取消 `Run`。断言：
+  - 外层 HTTP 关闭连接之后，业务代际在 10 s 时限内停完；
+  - `Run` 返回 nil；
+  - 一个不理会取消的请求仍使 `Run` 返回错误（路径 A）。
+- **企业仓库 `clustercli`**，用记录调用顺序的假执行器断言：
+  - kill-mode drop-in 在 `daemon-reload` 之前写入，`daemon-reload` 在停止之前；
+  - 第二次执行幂等；回滚之后 drop-in 仍在；
+  - 写入失败时成员没有被停止；
+  - 没有单元时，先只给 server 发 SIGTERM，等它退出后才处理剩下的进程。
+- **真实 systemd 的自动用例**：企业仓库流水线，`linux && dqlite`，需要以 systemd 为 1 号进程的容器或虚拟机；`GPUWORKS_TEST_STRICT=1` 下缺 systemd 即失败。
+  - 准备：一个空闲的单成员副本库单机，单元由 `RenderUnit` 渲染。
+  - 执行 `systemctl stop`，断言：
+    - `systemctl show -p Result -p ExecMainStatus` 为 `success`、`0`；
+    - 日志里有 `database node stopped`，且辅助程序是响应中断退出的；
+    - 没有 `exited unexpectedly`；
+    - 单元的 cgroup 停止后没有进程。
+  - 对照组：加一个 `KillMode=control-group` 的 drop-in 再跑一次，断言复现 `Result=exit-code`、`ExecMainStatus=1` 与 `dqlite helper exited unexpectedly`。这证明用例能分辨两种 KillMode。
+  - 这里的「以 0 退出」只对空闲的服务断言。有进行中工作时的结果见决策 4，由下面的 soak 检查测量。
+- **soak 手工检查**：soak 主机，三成员，不进离线测试集，按 `l4-<资源池>-<行为>-<拓扑>` 命名。
+  - `l4-ha-soak-member-stop-graceful-three-members`：对每个成员执行 `systemctl stop` 与 `systemctl restart`，空闲时与有推理流时各一次。记录 `Result`、`ExecMainStatus`、从 `Stopping` 到 `Stopped` 的时长（`standard` 与 `slow-storage` 两个档位），以及 `database node stopped` 记录。
+  - `l4-ha-soak-cluster-upgrade-swap-graceful-three-members`：成员先用没有 drop-in 的旧单元，确认复现失败。然后执行含本改动的 `cluster upgrade`，确认换台的那次停止已经是 `success`，drop-in 在位。
+  - `l4-ha-soak-unitless-upgrade-graceful-three-members`：成员以 `--no-service` 安装，执行 `cluster upgrade`。确认 server 先于辅助程序退出，日志里没有 `exited unexpectedly`。
+  - `l4-gpu3-sqlite-stop-children-cleaned-one-server`：普通单机，装一个插件并开启体验环境。执行 `systemctl stop`，确认 `success`、插件日志里收到了 `/shutdown`、cgroup 为空、体验环境的端口已释放。
+
+## 后果
+
+- 集群成员与单成员副本库的正常停止、重启、换台都会先排空、再撤出，最后停辅助程序。空闲或请求能在时限内切断时，单元以 `inactive` 结束，不再触发失败告警。
+- 单元的停止时间从几十毫秒变为 server 优雅关闭实际所用的时间。
+- 决策 4 的路径 A 到 E 仍以非零退出或 SIGKILL 结束，如实反映那次停止并不优雅。今天这些路径同样存在，被 65 ms 的退出掩盖了。
+- 决策 3 成为一条约定：server 新增长期子进程时，在评审中说明它属于哪一类（在关闭路径里停，或能承受 SIGKILL）。
+- `helperStopWait` 注释里的时间分配从此与实际一致。`unit.go` 里关于单元何时重写的注释也随之更正。

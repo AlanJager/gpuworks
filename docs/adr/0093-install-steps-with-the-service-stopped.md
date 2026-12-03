@@ -159,7 +159,7 @@
 
 - 注册了停服步骤的构建，`install` 在有事要做时停服。停服时间包括快照与转换，长短取决于数据库的大小。没有事要做时与原来一样。
 - 停服后的核实只看监听地址。手工启动在别的地址上、又不遵守运行时锁的旧 server 进程看不到；安装手册要求操作者先停掉所有 server 进程。
-- **单成员副本库在普通命令行上还有三处缺口，分成四张工单（GWKS-603 到 GWKS-606），各写一份 ADR。** 在它们解决之前，不能把普通单机的发行构建换成带集群运行时的构建。
+- **单成员副本库在普通命令行上还有三处缺口，分成四张工单（GWKS-603 到 GWKS-606），各写一份 ADR。** 在它们解决之前，不能把普通单机的发行构建换成带集群运行时的构建。第一个让单机默认使用副本库的发行版本还必须包含 [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) 与 [ADR 0112](0112-server-unit-kill-mode-mixed.md)（单元改用 `KillMode=mixed`，否则副本库单机每次正常停止都以 `exit 1` 结束）。
   1. **维护命令只按 SQLite 打开数据库**（`reset-password` 是 GWKS-603，其余是 GWKS-604；两张单的修法都建议由 `store` 按构建给出服务后端）。
      - `reset-password` 只认 `gpuworks.db`，所以副本库上无法重置管理员密码（`cli/main.go:455-476`）。
      - `migrate`、插件命令、追加子命令（`cli.Env.OpenMaintenanceStore`）与 `uninstall` 的资源清单都用 SQLite 打开 `gpuworks.db`（`cli/maintenance_store.go:15-16`、`cli/plugin.go:137`、`cli/uninstall.go:104`）。这会在副本库旁边新建一个空的 SQLite 文件，下一次启动因此被拒绝。
