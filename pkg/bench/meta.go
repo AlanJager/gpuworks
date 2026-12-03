@@ -129,11 +129,15 @@ type LoadDefaultsMeta struct {
 }
 
 func Dictionary() Meta {
-	return localizeMeta(dictionaryDefinition())
+	meta := dictionaryDefinition()
+	meta.DatasetProfiles, _ = dataset.BuiltinProfiles()
+	return localizeMeta(meta)
 }
 
+// dictionaryDefinition is the dictionary without the dataset profiles. The
+// package init validates the locales against it at every process start, so it
+// must not read the embedded datasets; Dictionary adds their profiles.
 func dictionaryDefinition() Meta {
-	profiles, _ := dataset.BuiltinProfiles()
 	return Meta{
 		Modes: []Option{
 			{Value: "saturation"},
@@ -154,7 +158,6 @@ func dictionaryDefinition() Meta {
 		RetiredDatasets: []Option{{Value: "agenttrace"}},
 		AgenticPresets:  dataset.AgenticPresets(),
 		AgenticDefaults: AgenticDefaultsMeta{Preset: dataset.AgenticDefaultPreset, Turns: dataset.AgenticDefaultTurns, SubsequentTurnInputTokens: dataset.AgenticSubsequentTurnInputTokens, OutputTokens: dataset.AgenticOutputTokens, Seed: dataset.AgenticDefaultSeed, Concurrency: []int{1, 2, 4, 8}, SessionsPerPoint: map[string]int{"1": 4, "2": 8, "4": 8, "8": 16}, SessionsPerConcurrency: 2, MinSessionsPerPoint: 4},
-		DatasetProfiles: profiles,
 		SLAConstraints: []NumberField{
 			{Key: "max_avg_ttft", Unit: "ms", Direction: "max", Min: 0, Max: 3600000, Step: 1},
 			{Key: "max_p99_ttft", Unit: "ms", Direction: "max", Min: 0, Max: 3600000, Step: 1},
