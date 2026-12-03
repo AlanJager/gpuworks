@@ -187,7 +187,7 @@ func (n *NodeRuntime) modelSyncSend(ctx context.Context, params json.RawMessage,
 		transport = "relay"
 	}
 	observe := n.peerTransferPhaseReporter(p.ReportPhase, p.TransferID, transport)
-	defer n.storage.holdRead(p.SourcePath)()
+	defer n.storageWork().holdRead(p.SourcePath)()
 	writeArchive := func(w io.Writer) error {
 		return n.StreamModelArchive(ctx, p.SourcePath, agentmodelsync.RateLimitedWriter(ctx, w, p.RateLimitKBs))
 	}

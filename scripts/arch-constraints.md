@@ -353,10 +353,10 @@ grep -rnE '\.ListInstances\(\)' internal pkg cmd --include='*.go' | grep -v '_te
 
 ```sh
 # scripts/structcount 解析非测试文件的语法树，打印一个数
-go run ./scripts/structcount -dir internal/agent/app    -type NodeRuntime -measure fields    # 70
+go run ./scripts/structcount -dir internal/agent/app    -type NodeRuntime -measure fields    # 69
 go run ./scripts/structcount -dir internal/agent/app    -type NodeRuntime -measure mutexes   # 9
-go run ./scripts/structcount -dir internal/agent/app    -type NodeRuntime -measure methods   # 218
-go run ./scripts/structcount -dir internal/agent/app    -type NodeRuntime -measure rpcs      # 43
+go run ./scripts/structcount -dir internal/agent/app    -type NodeRuntime -measure methods   # 203
+go run ./scripts/structcount -dir internal/agent/app    -type NodeRuntime -measure rpcs      # 35
 go run ./scripts/structcount -dir internal/agent/engine -type Engine      -measure maps      # 9
 ```
 
@@ -365,6 +365,8 @@ go run ./scripts/structcount -dir internal/agent/engine -type Engine      -measu
 初值是 R-23 第一个 MR（GWKS-321）之后的值：`Engine` 的 12 张按 UUID 的 map 中，描述引擎进程的四张（睡眠级别、预热、L1 主机缓冲、卡上进程）收成 `processes map[string]*processFacts`，12 → 9。
 
 77 / 12 / 233 / 51 → 70 / 9 / 218 / 43（2026-11-25，GWKS-503）：镜像成为第一个有自己类型的所有者 `nodeImages`，带走 8 个字段、3 把锁；镜像的 17 个 RPC 走它自己的两张表。同一次改动扩大了统计范围：`methods` 把以该类型为参数的函数也算作方法，不论它挂在谁身上（当时 4 个：`storageUsers`、`startSlurm`、`Agent.runServerDial`、`Agent.handlers`）；`rpcs` 把 `==` / `!=` 比较、值类型提到该类型的 map 字面量的键、以该类型为接收者或参数的函数里任何 map 字面量的键也算进去，另一个具名类型的、不接该类型的方法里的分发不算。按旧口径方法数是 214。
+
+218 / 43 → 203 / 35（2026-12-03，GWKS-695）：存储成为第二个有自己类型的所有者 `storageRuntime`（字段 `storage`，访问函数 `storageWork`）。`storage.*` 的 8 个 RPC 走它自己的表；挂载对账、心跳、上传暂存清理与等存储的模型文件队列的状态与锁只由它的方法读写，`NodeRuntime` 上留下的方法只做发事件、取模型根目录、重试任务这些节点一侧的事。`fs.list` / `fs.read_file` / `fs.stat`、`StreamLargeFileRead` 与 `StreamLargeFile` 读的是节点上任意路径、没有状态，归新的所有者 `paths`。
 
 ### agent_image_deps_fields（初值 9，2026-11-25）
 

@@ -297,7 +297,7 @@ func newNodeRuntime(log *slog.Logger, driver runtime.Driver, modelsDir, forceDri
 		mountRunner, nodeRoot = kube.HostExec, kube.HostRoot
 	}
 	n.occupancy.load(filepath.Join(stateDir, cardOccupancyFile))
-	n.storage = newStorageRuntime(stateDir, n.mountBusy, storageUsers(n), mountRunner, nodeRoot)
+	n.storage = newStorageRuntime(log, stateDir, n.mountBusy, storageUsers(n), mountRunner, nodeRoot)
 	n.servingForward = newServingForwarder(log, n.currentNodeToken, n.instanceAPIPort)
 	n.perftest = perftest.Host(stateDir)
 	if accelerator.HasRuntimeAssetBundles(prober.Vendor()) {
