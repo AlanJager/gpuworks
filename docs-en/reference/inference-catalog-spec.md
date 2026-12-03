@@ -165,10 +165,11 @@ implicit default fallback.
 Hard requirements of vendor engine builds must also be specified in `args` for each spec; the platform does not inject them based on vendor. For example, the SGLang
 build for Hygon DTK has a flash-attention kernel that accepts only 64-token paged KV blocks. With SGLang's default `--page-size 1`,
 loading and graph capture complete and `/health` passes, but the first `forward_extend` reports
-`Paged KV cache block size must be 64` and triggers a VMFault, while the container process does not exit. On DCUs,
-fa3 is also selected automatically when `--attention-backend` is omitted, so every hygon (or DTK image) sglang spec must contain exactly
-one `--page-size 64`; `internal/server/inferencecatalog/seed/hygon_sglang_test.go` validates every spec
-in the built-in catalog. An explicit `--page-size` in the deployment form takes precedence over the template, and the flag still appears only once in the launch command.
+`Paged KV cache block size must be 64` and triggers a VMFault, while the container process does not exit. Hygon profiles using fa3 must set
+`--page-size 64`, including when the image selects fa3 automatically. The K100 image for DeepSeek V4 Flash
+selects the `dsv4` backend, which uses 256-token KV pages. Its profile sets `--attention-backend dsv4 --page-size 256`.
+`internal/server/inferencecatalog/seed/hygon_sglang_test.go` checks that each Hygon profile specifies its backend's page size exactly once.
+An explicit `--page-size` in the deployment form takes precedence over the template.
 
 ### weights.sources: Compact Single-Key Form
 
@@ -834,7 +835,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 11f2dc6a5c907ebac9e360954770fd0c505b7ac3cf3ff9722b83b7d87dbf411a ## Overview -->
 <!-- translation-source-sha256: d1cab9aa487c9a1159b67fd447e19bf5893c615e86468538eb50068dd1c9d3b7 ## Model-Level Fields -->
 <!-- translation-source-sha256: e6706c6959237b1746a59ac8b76ec4f509051bc6c8e72113f5eaed4b7f0cc215 ## Spec-Level Fields -->
-<!-- translation-source-sha256: 5514abf483ab7da4e47e650340bc5fa104c07f131905307d15db4b9eceb665bc ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
+<!-- translation-source-sha256: 0d5fe4c6784f8a2b2f8ebb194ed4fcf0149b15f81b7c8dbe54751561ca77e0d1 ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
 <!-- translation-source-sha256: da0b0a8be2391dca43fb283b931a3583caec9c661ce1118fe70a91643b7bda93 ### weights.sources: Compact Single-Key Form -->
 <!-- translation-source-sha256: bee9f386d67fd025872be87fc0d6417ca7ea768faa95f1e839f32af63e0822f4 ### image_sources: Image Sources Declared by the Template -->
 <!-- translation-source-sha256: ad7eaab32f35f7cd46870557a94a23d13cc8e4863699c8207732d7291eac22d4 ### GPU Selectors (gpus / unsupported[].gpus) -->
