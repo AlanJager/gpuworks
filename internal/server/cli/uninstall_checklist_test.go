@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
 // checklistListen is a loopback address nothing holds. An uninstall that is
@@ -30,15 +30,7 @@ import (
 // another server on the test host may hold.
 func checklistListen(t *testing.T) serverconfig.Listen {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return serverconfig.Listen{Console: []string{addr}}
+	return serverconfig.Listen{Console: []string{testport.Address(t)}}
 }
 
 // This fixture is the schema the migrations really produce (store.Open), in

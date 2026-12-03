@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
 func benchmarkTestTokenizer(t *testing.T) string {
@@ -67,9 +68,12 @@ func TestServerBenchmarkPersistsTokenizerFailureWithoutMeasurements(t *testing.T
 }
 
 func TestTokenizerTransportFailurePersistsOnlySafeDiagnostic(t *testing.T) {
-	endpoint := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	endpoint.Close()
-	ref := strings.Replace(endpoint.URL, "http://", "http://tokenizer-user:tokenizer-password@", 1) + "/tokenizer.json?access_token=tokenizer-query-secret"
+	// An address nothing listens on. A closed httptest server's port comes
+	// from the kernel's ephemeral range, where another test's listener can
+	// take it before the download dials it; testport's pool lies below that
+	// range, and the port is never bound here.
+	endpoint := testport.Address(t)
+	ref := "http://tokenizer-user:tokenizer-password@" + endpoint + "/tokenizer.json?access_token=tokenizer-query-secret"
 	st, err := store.Open("file:benchmark_tokenizer_safe_error?mode=memory&cache=shared", bus.New())
 	if err != nil {
 		t.Fatal(err)

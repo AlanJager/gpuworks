@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
+	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
 // The server's log is written by its own goroutine and the deferred closer
@@ -20,12 +20,7 @@ import (
 // time the process ends, along with what was logged before it.
 func TestTheReasonForExitingAfterAFailedConsoleUpgradeIsInTheLogFile(t *testing.T) {
 	// A loopback address nothing listens on.
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	loopback := "http://" + listener.Addr().String()
-	listener.Close()
+	loopback := "http://" + testport.Address(t)
 
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "logs", "server.log")
