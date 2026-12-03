@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/canonical/go-dqlite/v3/client"
 	"github.com/canonical/go-dqlite/v3/driver"
@@ -123,7 +124,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	local := openTransactionSQL(localConnector, false)
 	local.SetMaxOpenConns(1)
 	db := &Database{SQL: normal, Scheduling: local, ID: info.ID, Address: info.Address, stop: func() error {
-		return process.stop(helperStopWait)
+		return stopDatabaseNode(process, helperStopWait)
 	}}
 	openLeader := func(ctx context.Context) (*client.Client, error) {
 		return client.FindLeader(ctx, members, client.WithDialFunc(dial))
@@ -213,6 +214,22 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	// From here an exit of the child takes this process down with it.
 	process.guard()
 	return db, nil
+}
+
+// stopDatabaseNode stops the node's process, the last step of a server's
+// close, and records it: the counterpart of "database node started", with how
+// long the stop took and whether the process exited on the interrupt or was
+// killed after wait. Only an unexpected exit was on record before, so this is
+// what shows that a close reached its last step.
+func stopDatabaseNode(process *helperProcess, wait time.Duration) error {
+	began := time.Now()
+	err := process.stop(wait)
+	exit := "interrupt"
+	if err != nil {
+		exit = "killed"
+	}
+	slog.Info("database node stopped", "exit", exit, "duration_ms", time.Since(began).Milliseconds())
+	return err
 }
 
 func waitDatabase(ctx context.Context, db *sql.DB) error {
