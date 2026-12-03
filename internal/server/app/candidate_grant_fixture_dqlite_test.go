@@ -48,13 +48,19 @@ type candidateGrantFixture struct {
 // The fixture owns actual authorized native voters and production mTLS batch
 // handlers. Its immutable inventory has no catalog or benchmark consumers and
 // needs only the installed shared master and one agent override.
-func newCandidateGrantFixture(t *testing.T, ctx context.Context) *candidateGrantFixture {
+//
+// It is built under the test's own context, bounded by go test -timeout, not
+// under a test's budget: three real database helpers forming a cluster take
+// as long as the machine lets them, and a test's budget is for the behavior
+// it checks, so a test starts its budget once the fixture is up.
+func newCandidateGrantFixture(t *testing.T) *candidateGrantFixture {
 	t.Helper()
-	return newCandidateGrantFixtureWithSourceID(t, ctx, 0)
+	return newCandidateGrantFixtureWithSourceID(t, 0)
 }
 
-func newCandidateGrantFixtureWithSourceID(t *testing.T, ctx context.Context, sourceID uint64) *candidateGrantFixture {
+func newCandidateGrantFixtureWithSourceID(t *testing.T, sourceID uint64) *candidateGrantFixture {
 	t.Helper()
+	ctx := t.Context()
 	f := &candidateGrantFixture{}
 	now := time.Now().UTC()
 	clusterID := strings.Repeat("a", 32)
