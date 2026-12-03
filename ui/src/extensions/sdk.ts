@@ -45,6 +45,7 @@ export { Badge } from "../components/ui/badge";
 export { Input } from "../components/ui/input";
 export { Switch } from "../components/ui/switch";
 export { Checkbox } from "../components/ui/checkbox";
+export { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "../components/ui/combobox";
 export { Textarea } from "../components/ui/textarea";
 export { Tooltip } from "../components/ui/tooltip";
 export { TabItem, TabPanel, Tabs, TabsList } from "../components/ui/tabs";
