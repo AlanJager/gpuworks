@@ -79,9 +79,10 @@ const (
 )
 
 // newOpsStats opens stats.db, seeds the data retention setting from the
-// configuration on a first start, records when live accumulation began and
-// hooks the GPU samples of every metrics ingest batch.
-func newOpsStats(dataDir string, metricsRetention time.Duration, st *store.Store, obs *observability, log *slog.Logger) (*opsStats, error) {
+// configuration on a first start, records when live accumulation began (at
+// since on a first start, or now when since is zero) and hooks the GPU
+// samples of every metrics ingest batch.
+func newOpsStats(dataDir string, metricsRetention time.Duration, since time.Time, st *store.Store, obs *observability, log *slog.Logger) (*opsStats, error) {
 	stats, err := statsdb.Open(filepath.Join(dataDir, "stats.db"))
 	if err != nil {
 		return nil, err
@@ -102,7 +103,10 @@ func newOpsStats(dataDir string, metricsRetention time.Duration, st *store.Store
 			"setting_hours", current.MetricsHours, "configured_hours", o.fallback.MetricsHours)
 	}
 	o.retention.Store(&current)
-	state, err := st.UsageRollupState(o.now())
+	if since.IsZero() {
+		since = o.now()
+	}
+	state, err := st.UsageRollupState(since)
 	if err != nil {
 		stats.Close()
 		return nil, err
