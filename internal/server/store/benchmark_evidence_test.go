@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/metrics"
 )
 
@@ -71,7 +72,7 @@ func TestBenchmarkEvidenceGridVerdictPersistsSharedEligibility(t *testing.T) {
 	}
 	for i, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := Open(fmt.Sprintf("file:benchmark_evidence_verdict_%d?mode=memory&cache=shared", i), bus.New())
+			st, err := Open(memdb.DSN(t, fmt.Sprintf("benchmark_evidence_verdict_%d", i)), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -123,7 +124,7 @@ func TestBenchmarkEvidenceGridVerdictPersistsSharedEligibility(t *testing.T) {
 }
 
 func TestBenchmarkEvidenceCanceledPointReplacesRunningCurvePlaceholder(t *testing.T) {
-	st, err := Open("file:benchmark_canceled_curve_evidence?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_canceled_curve_evidence"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +198,7 @@ func TestBenchmarkEvidenceLateCanceledPointPreservesTerminalRun(t *testing.T) {
 	}
 	for i, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := Open(fmt.Sprintf("file:benchmark_late_evidence_%d?mode=memory&cache=shared", i), bus.New())
+			st, err := Open(memdb.DSN(t, fmt.Sprintf("benchmark_late_evidence_%d", i)), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}

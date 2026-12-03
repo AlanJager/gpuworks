@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
@@ -38,7 +39,7 @@ func TestServerBenchmarkPersistsTokenizerFailureWithoutMeasurements(t *testing.T
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"))
 	}))
 	t.Cleanup(fixture.Close)
-	st, err := store.Open("file:benchmark_tokenizer_warning?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_tokenizer_warning"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestTokenizerTransportFailurePersistsOnlySafeDiagnostic(t *testing.T) {
 	// range, and the port is never bound here.
 	endpoint := testport.Address(t)
 	ref := "http://tokenizer-user:tokenizer-password@" + endpoint + "/tokenizer.json?access_token=tokenizer-query-secret"
-	st, err := store.Open("file:benchmark_tokenizer_safe_error?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_tokenizer_safe_error"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

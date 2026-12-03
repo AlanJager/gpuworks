@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // yieldCards is a node of cards 16 GiB each and the sharing deployments on
@@ -20,7 +21,7 @@ type yieldCards struct {
 
 func newYieldCards(t *testing.T, cards int) *yieldCards {
 	t.Helper()
-	st, err := store.Open("file:planning_yield_cards_"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_yield_cards_"+t.Name()), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,13 +11,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // kvImageFixture is a store with one catalog image declaring KV offload
 // facts (ADR 0098), one model and one node reporting kernel.
 func kvImageFixture(t *testing.T, name string, image store.Image, kernel string) (*store.Store, *store.Model, *store.Node) {
 	t.Helper()
-	st, err := store.Open("file:planning_kv_image_"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_kv_image_"+name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

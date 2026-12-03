@@ -7,10 +7,11 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestEvaluatePreviewCarriesTheTemplateShmSize(t *testing.T) {
-	st, err := store.Open("file:evaluate_template_shm?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "evaluate_template_shm"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

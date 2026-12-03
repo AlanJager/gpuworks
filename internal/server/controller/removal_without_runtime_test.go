@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A deployment deleted while its node has no runtime (ADR 0097) waits, as
@@ -17,7 +18,7 @@ import (
 // reason, and the reason is what the instance shows, not a bare "removal
 // pending". The deployment row stays until a real confirmation.
 func TestARemovalOnANodeWithoutItsRuntimeWaitsWithTheReason(t *testing.T) {
-	st, err := store.Open("file:controller_removal_without_runtime?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_removal_without_runtime"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

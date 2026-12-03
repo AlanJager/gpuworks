@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type recordingInferenceNodeHandler struct {
@@ -55,7 +56,7 @@ func TestInferenceNodeHandlerReceivesAssignedGPUs(t *testing.T) {
 }
 
 func TestFinalizeInstanceRemovalReleasesTerminalFailureBeforeDelete(t *testing.T) {
-	s, err := store.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name()), bus.New())
+	s, err := store.Open(memdb.DSN(t, fmt.Sprintf("%s", t.Name())), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestFinalizeInstanceRemovalReleasesTerminalFailureBeforeDelete(t *testing.T
 }
 
 func TestFinalizeInstanceRemovalWaitsForCloudConfirmation(t *testing.T) {
-	s, err := store.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name()), bus.New())
+	s, err := store.Open(memdb.DSN(t, fmt.Sprintf("%s", t.Name())), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

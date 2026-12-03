@@ -15,11 +15,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/localization"
 )
 
 func TestPlaygroundCatalogIncludesDeploymentsWithoutAssistantConfigs(t *testing.T) {
-	st, err := store.Open("file:playground_catalog_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "playground_catalog_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestPlaygroundCatalogIncludesDeploymentsWithoutAssistantConfigs(t *testing.
 }
 
 func TestPlaygroundCatalogUsesCurrentModelOperations(t *testing.T) {
-	st, err := store.Open("file:playground_snapshot_contract_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "playground_snapshot_contract_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestPlaygroundCatalogUsesCurrentModelOperations(t *testing.T) {
 }
 
 func TestPlaygroundCatalogDeduplicatesRolloutsAndPrefersServingDeployment(t *testing.T) {
-	st, err := store.Open("file:playground_rollout_dedupe_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "playground_rollout_dedupe_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +182,7 @@ func TestPlaygroundCatalogDeduplicatesRolloutsAndPrefersServingDeployment(t *tes
 }
 
 func TestPlaygroundCatalogDropsTranscriptionTheEngineDoesNotServe(t *testing.T) {
-	st, err := store.Open("file:playground_openapi_paths?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "playground_openapi_paths"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +249,7 @@ func TestPlaygroundCatalogDropsTranscriptionTheEngineDoesNotServe(t *testing.T) 
 }
 
 func TestPlaygroundCatalogOmitsDeploymentsThatCannotServe(t *testing.T) {
-	st, err := store.Open("file:playground_unservable_catalog_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "playground_unservable_catalog_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +367,7 @@ func TestPlaygroundCatalogOmitsDeploymentsThatCannotServe(t *testing.T) {
 // the declared count, one when the stored contract predates the field, and no
 // key at all for an operation that takes none.
 func TestPlaygroundCatalogResolvesReferenceImageLimits(t *testing.T) {
-	st, err := store.Open("file:playground_reference_images_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "playground_reference_images_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

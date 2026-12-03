@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/sleep"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A callable deployment must plan like any other. Its engine publishes no
@@ -23,7 +24,7 @@ import (
 // Request.Validate rejects ("gpu_memory_utilization must be within (0,1]") and
 // no instance was ever created for such a deployment.
 func TestEvaluatePlansADictionaryLessEngine(t *testing.T) {
-	st, err := store.Open("file:planning_dictionary_less_engine?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_dictionary_less_engine"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestEvaluatePlansADictionaryLessEngine(t *testing.T) {
 // stored backend. A spec from before the backend was stored, or a backend
 // whose overhead nobody measured, keeps the conservative whole-card reserve.
 func TestLedgerChargesADGPUInstanceItsBackendOverhead(t *testing.T) {
-	st, err := store.Open("file:planning_dgpu_claim?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_dgpu_claim"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestLedgerChargesADGPUInstanceItsBackendOverhead(t *testing.T) {
 // KV capacity is advisory even if the estimate says no full-context request
 // fits. Startup weights and resource admission still have their own refusals.
 func TestEvaluateWarnsWhenEstimatedKVPoolCannotHoldContext(t *testing.T) {
-	st, err := store.Open("file:planning_kv_below_context?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_kv_below_context"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestEvaluateWarnsWhenEstimatedKVPoolCannotHoldContext(t *testing.T) {
 }
 
 func TestEvaluateBreakdownMatchesSchedulerMemoryDecision(t *testing.T) {
-	st, err := store.Open("file:planning_single_source_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_single_source_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +191,7 @@ func TestEvaluateBreakdownMatchesSchedulerMemoryDecision(t *testing.T) {
 // the fallback back: persisting it belongs to the caller that knows both (the
 // evaluate handler), so planning stays a reader.
 func TestEvaluateFallsBackToSpecWeightBytesWithoutWriting(t *testing.T) {
-	st, err := store.Open("file:planning_spec_weight_fallback?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_spec_weight_fallback"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestEvaluateFallsBackToSpecWeightBytesWithoutWriting(t *testing.T) {
 }
 
 func TestModelDiskNeedTracksAbsentPartialAndPresentArtifacts(t *testing.T) {
-	st, err := store.Open("file:planning_incremental_disk?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_incremental_disk"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +247,7 @@ func TestModelDiskNeedTracksAbsentPartialAndPresentArtifacts(t *testing.T) {
 }
 
 func TestComponentDiskNeedTracksEachArtifact(t *testing.T) {
-	st, err := store.Open("file:planning_component_incremental_disk?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_component_incremental_disk"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +271,7 @@ func TestComponentDiskNeedTracksEachArtifact(t *testing.T) {
 }
 
 func TestEvaluateUsesSelectedRuntimeLayoutButFullRepositoryStorage(t *testing.T) {
-	st, err := store.Open("file:planning_mistral_layout?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_mistral_layout"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +309,7 @@ func TestEvaluateUsesSelectedRuntimeLayoutButFullRepositoryStorage(t *testing.T)
 }
 
 func TestEvaluateUsesOptInCatalogResourceContractWithoutChangingArtifactBytes(t *testing.T) {
-	st, err := store.Open("file:planning_catalog_resource_contract?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_catalog_resource_contract"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +348,7 @@ func TestEvaluateUsesOptInCatalogResourceContractWithoutChangingArtifactBytes(t 
 }
 
 func TestNodeSnapshotPreservesGPUHealth(t *testing.T) {
-	st, err := store.Open("file:planning_gpu_health?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_gpu_health"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +369,7 @@ func TestNodeSnapshotPreservesGPUHealth(t *testing.T) {
 }
 
 func TestRemovingInstanceStillClaimsItsGPUQuota(t *testing.T) {
-	st, err := store.Open("file:planning_removing_claim?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_removing_claim"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +393,7 @@ func TestRemovingInstanceStillClaimsItsGPUQuota(t *testing.T) {
 }
 
 func TestNodeSnapshotKeepsPartitionReadinessOnItsPhysicalGPU(t *testing.T) {
-	st, err := store.Open("file:planning_per_gpu_partition?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_per_gpu_partition"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +452,7 @@ func TestNodeSnapshotUsesSelectedRuntimeFilesystemAvailability(t *testing.T) {
 }
 
 func TestCatalogImageSizeIsTheUnpackedCatalogSize(t *testing.T) {
-	st, err := store.Open("file:planning_image_bytes?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_image_bytes"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +474,7 @@ func TestCatalogImageSizeIsTheUnpackedCatalogSize(t *testing.T) {
 }
 
 func TestEvaluateCachedImageDoesNotReserveRuntimeDisk(t *testing.T) {
-	st, err := store.Open("file:planning_cached_image?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_cached_image"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,7 +514,7 @@ func TestNodeGPUProfilePrefersHealthyGPU(t *testing.T) {
 }
 
 func TestEvaluateSuggestsSleepingInstanceWhenMemoryIsInsufficient(t *testing.T) {
-	st, err := store.Open("file:planning_eviction_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_eviction_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -565,7 +566,7 @@ func TestEvaluateSuggestsSleepingInstanceWhenMemoryIsInsufficient(t *testing.T) 
 }
 
 func TestWakingInstanceIsChargedItsFullClaimBeforeItReportsAwake(t *testing.T) {
-	st, err := store.Open("file:planning_waking_claim_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_waking_claim_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -614,7 +615,7 @@ func TestFailedInstanceLedgerMatchesMasterTerminalRules(t *testing.T) {
 		{name: "sleep failure retains claim", phase: proto.PhaseSleep, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := store.Open("file:planning_failed_ledger_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, "planning_failed_ledger_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -643,7 +644,7 @@ func TestFailedInstanceLedgerMatchesMasterTerminalRules(t *testing.T) {
 }
 
 func TestWakeIsRefusedWhileAnAwakeCoTenantHoldsTheCard(t *testing.T) {
-	st, err := store.Open("file:planning_wake_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_wake_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,7 +687,7 @@ func TestWakeIsRefusedWhileAnAwakeCoTenantHoldsTheCard(t *testing.T) {
 }
 
 func TestEvaluateRejectsManualTPThatDoesNotDivideAttentionHeads(t *testing.T) {
-	st, err := store.Open("file:planning_tp_reject_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_tp_reject_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -742,7 +743,7 @@ func sleepSpec(uuid string, level int) string {
 // residue once it reports asleep, while the deployment as a whole is not
 // under a sleep order; the eviction check no longer suggests it.
 func TestAReplicaSleepingAloneIsChargedItsResidue(t *testing.T) {
-	st, err := store.Open("file:planning_replica_sleep_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_replica_sleep_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -793,7 +794,7 @@ func TestAReplicaSleepingAloneIsChargedItsResidue(t *testing.T) {
 // still the contract, not an estimate from 63 GiB of weights that contradicts
 // the refusal it sits beside; a resolver that rejects the cards declares none.
 func TestRefusedEvaluationStillReportsTheTemplateContract(t *testing.T) {
-	st, err := store.Open("file:planning_refused_contract?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_refused_contract"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -827,7 +828,7 @@ func TestRefusedEvaluationStillReportsTheTemplateContract(t *testing.T) {
 // A Mac takes an ordinary deployment but not one that needs engine sleep, a
 // KV disk tier or ranks on several nodes; the same requests fit an NVIDIA card.
 func TestEvaluateRefusesFeaturesTheNodesVendorLacks(t *testing.T) {
-	st, err := store.Open("file:planning_vendor_features?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_vendor_features"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -881,7 +882,7 @@ func TestEvaluateRefusesFeaturesTheNodesVendorLacks(t *testing.T) {
 // it was admitted with, and a new deployment fits beside them while the claims
 // leave room for its own.
 func TestAMacHostsSeveralInstancesByTheirMemoryClaims(t *testing.T) {
-	st, err := store.Open("file:planning_mac_shared_by_memory?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_mac_shared_by_memory"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -941,7 +942,7 @@ func TestAMacHostsSeveralInstancesByTheirMemoryClaims(t *testing.T) {
 // instances: their claims leave the ledger, and so do they as sleep
 // candidates. Every other deployment's claims stay.
 func TestLedgerViewExcludesTheEditedDeployment(t *testing.T) {
-	st, err := store.Open("file:planning_exclude_deployment?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_exclude_deployment"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

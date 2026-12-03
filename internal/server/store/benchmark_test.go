@@ -8,10 +8,11 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestBenchmarkRunAndStatusPersistence(t *testing.T) {
-	st, err := Open("file:benchmark_store_test?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_store_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func TestBenchmarkRunAndStatusPersistence(t *testing.T) {
 }
 
 func TestBenchmarkPointWirePersistsPeaksAndTiming(t *testing.T) {
-	st, err := Open("file:benchmark_point_wire?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_point_wire"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestBenchmarkPointWirePersistsPeaksAndTiming(t *testing.T) {
 }
 
 func TestBenchmarkStatusRejectsWrongAgent(t *testing.T) {
-	st, err := Open("file:benchmark_status_node_test?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_status_node_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func TestBenchmarkStatusRejectsWrongAgent(t *testing.T) {
 }
 
 func TestBenchmarkStatusDoesNotRegress(t *testing.T) {
-	st, err := Open("file:benchmark_status_transition_test?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_status_transition_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func TestBenchmarkStatusDoesNotRegress(t *testing.T) {
 }
 
 func TestBenchmarkProgressPersistsCurrentPointAndTrueRequestTotal(t *testing.T) {
-	st, err := Open("file:benchmark_progress_point?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_progress_point"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func TestBenchmarkProgressPersistsCurrentPointAndTrueRequestTotal(t *testing.T) 
 }
 
 func TestRecoverServerBenchmarkRunsPreservesAgentAndPoints(t *testing.T) {
-	st, err := Open("file:benchmark_orphan_recovery?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_orphan_recovery"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestRecoverServerBenchmarkRunsPreservesAgentAndPoints(t *testing.T) {
 }
 
 func TestDeleteBenchmarkRunCascadesPointsAndRejectsActive(t *testing.T) {
-	st, err := Open("file:benchmark_delete?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_delete"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +189,7 @@ func TestDeleteBenchmarkRunCascadesPointsAndRejectsActive(t *testing.T) {
 }
 
 func TestCanceledBenchmarkRetainsWarmupDiagnosticWithoutReopening(t *testing.T) {
-	st, err := Open("file:benchmark_warmup_cancel?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_warmup_cancel"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +223,7 @@ func TestCanceledBenchmarkRetainsWarmupDiagnosticWithoutReopening(t *testing.T) 
 }
 
 func TestBenchmarkWarmupEvidenceSurvivesMeasuredProgress(t *testing.T) {
-	st, err := Open("file:benchmark_warmup_progress?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_warmup_progress"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

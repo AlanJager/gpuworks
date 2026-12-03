@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A docker args list pasted from a docker run command: every refused arg is
@@ -18,7 +19,7 @@ import (
 // docker args field without a message). The host-access options are allowed
 // and come back as warnings.
 func TestEvaluateDockerArgsRefusalsLandOnTheDockerArgsField(t *testing.T) {
-	st, err := store.Open("file:evaluate_docker_args_field?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "evaluate_docker_args_field"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

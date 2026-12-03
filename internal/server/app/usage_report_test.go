@@ -21,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/usagereport"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // usageEndpoint is an SLS WebTracking fixture that keeps what it was sent.
@@ -90,7 +91,7 @@ type usageRig struct {
 
 func newUsageRig(t *testing.T) *usageRig {
 	t.Helper()
-	st, err := store.Open("file:"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

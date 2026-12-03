@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/dataset"
 )
 
@@ -14,7 +15,7 @@ import (
 // report carried (persisted in Progress) or the server-restart code; an
 // uncoded or unfinished run has none.
 func TestBenchmarkDTOFailureWire(t *testing.T) {
-	st, err := store.Open("file:benchmark_failure_dto?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_failure_dto"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 const poolModelMeta = `{"model_type":"qwen3","num_hidden_layers":1,"hidden_size":256,"num_attention_heads":8,"num_key_value_heads":8,"max_position_embeddings":2048}`
@@ -19,7 +20,7 @@ const poolModelMeta = `{"model_type":"qwen3","num_hidden_layers":1,"hidden_size"
 // present on all of them, and a hub that sees them online.
 func poolFixture(t *testing.T, name string, n, gpus int) (*store.Store, *distributedTestHub, []*store.Node, *store.Model) {
 	t.Helper()
-	st, err := store.Open("file:"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,7 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 		t.Skip("seeds a thousand nodes")
 	}
 	const nodeCount, perNode, gpus = 1000, 3, 4
-	st, err := store.Open("file:pool_thousand?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "pool_thousand"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

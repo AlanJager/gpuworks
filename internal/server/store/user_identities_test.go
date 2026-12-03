@@ -10,13 +10,14 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // userIdentitiesDB is a database with schema_migrations and a users table in
 // the shape before migration 252: no disabled_at, no user_identities.
 func userIdentitiesDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(memdb.DSN(t, "")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +32,7 @@ func userIdentitiesDB(t *testing.T) *gorm.DB {
 
 func openUserIdentitiesStore(t *testing.T) *Store {
 	t.Helper()
-	st, err := Open("file:"+t.Name()+"-open?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, t.Name()+"-open"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

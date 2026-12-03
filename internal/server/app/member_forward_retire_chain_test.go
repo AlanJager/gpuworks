@@ -19,6 +19,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The chain ADR 0096 changes, through the real components: an agent's own
@@ -33,7 +34,7 @@ import (
 // the test (forwardCluster.lead) instead of read from the database, and the
 // store is SQLite opened once for both hubs rather than the replicated one.
 func TestLeaderChangeThroughTheMemberRouteKeepsTheOpenInferenceStream(t *testing.T) {
-	st, err := store.Open(fmt.Sprintf("file:member_retire_chain_%d?mode=memory&cache=shared", retireStoreSeq.Add(1)), bus.New())
+	st, err := store.Open(memdb.DSN(t, fmt.Sprintf("member_retire_chain_%d", retireStoreSeq.Add(1))), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

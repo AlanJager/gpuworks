@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -20,7 +19,7 @@ func TestEditKeepsAStoredCrossVendorMultiNodeDeployment(t *testing.T) {
 		{uuid: "nvidia-a", vendor: "nvidia", card: "H100", archID: "sm_90"},
 		{uuid: "p800-b", vendor: "kunlunxin", card: "P800 PCIe", archID: "kl3"},
 	})
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	h := &apiHandlers{d: Deps{Store: st}}
 	nvidia, kunlun := nodeIDOf(t, st, "nvidia-a"), nodeIDOf(t, st, "p800-b")
 	dep, err := st.CreateDeployment(&store.Deployment{

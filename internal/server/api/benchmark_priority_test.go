@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
@@ -21,7 +22,7 @@ import (
 // only a run whose requests go through the gateway may, and only a class
 // that exists. The run keeps the name and says it back.
 func TestBenchmarkPriorityClassNeedsTheGateway(t *testing.T) {
-	st, err := store.Open("file:benchmark_priority?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_priority"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

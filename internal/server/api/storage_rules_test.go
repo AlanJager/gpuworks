@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/storagerules"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A storage definition the agent would refuse to mount is refused when it is
@@ -72,7 +73,7 @@ func TestValidateStorageRefusesWhatTheAgentRefusesToMount(t *testing.T) {
 
 // The probe refuses such a definition itself instead of sending it to a node.
 func TestProbeStorageRefusesAnUnmountableDefinitionBeforeCallingANode(t *testing.T) {
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

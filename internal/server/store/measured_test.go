@@ -6,6 +6,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/enginelog"
 )
 
@@ -80,7 +81,7 @@ func TestMeasuredAfterReportFallsBackToIncoming(t *testing.T) {
 }
 
 func TestUpdateInstanceStatusPreservesMeasuredAcrossResync(t *testing.T) {
-	s, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	s, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

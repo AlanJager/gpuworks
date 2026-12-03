@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/tracecontext"
 	"gpuworks.ai/gpuworks/internal/server/uxrecord"
 	"gpuworks.ai/gpuworks/internal/server/uxstore"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // TestRequestSourceReadsTheRequestStore drives the adapter over a real store
@@ -20,7 +21,7 @@ import (
 // grids and coverage, a cursor ux.db did not issue maps to the monitor's
 // bad-query error, and key names come from the API keys.
 func TestRequestSourceReadsTheRequestStore(t *testing.T) {
-	st, err := store.Open("file:app_request_source?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "app_request_source"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

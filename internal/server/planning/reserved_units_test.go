@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // reservedNode is a node of two 48 GiB cards with a request-wakeable sharing
@@ -17,7 +18,7 @@ import (
 // given to place beside it.
 func reservedNode(t *testing.T, nnodes int, pd bool) (*store.Store, *store.Node, *store.Deployment, *store.Deployment) {
 	t.Helper()
-	st, err := store.Open("file:planning_reserved_units_"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_reserved_units_"+t.Name()), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

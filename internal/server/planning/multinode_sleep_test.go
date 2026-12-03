@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/sleep"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // multiNodeSleepFixtures numbers the fixtures so each opens its own database.
@@ -22,7 +23,7 @@ var multiNodeSleepFixtures int
 func multiNodeSleepFixture(t *testing.T, leaderLevel int) (*store.Store, *store.Node, *store.Node, map[string]store.Instance) {
 	t.Helper()
 	multiNodeSleepFixtures++
-	st, err := store.Open(fmt.Sprintf("file:planning_mnsleep_%s_%d?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"), multiNodeSleepFixtures), bus.New())
+	st, err := store.Open(memdb.DSN(t, fmt.Sprintf("planning_mnsleep_%s_%d", strings.ReplaceAll(t.Name(), "/", "_"), multiNodeSleepFixtures)), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

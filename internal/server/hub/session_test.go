@@ -17,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/metrics"
 )
 
@@ -104,7 +105,7 @@ func TestReadStreamHeader(t *testing.T) {
 }
 
 func TestAgentUpgradeFailureStatusIsLoggedAsAsyncEvent(t *testing.T) {
-	st, err := store.Open("file:hub_upgrade_status_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hub_upgrade_status_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +129,7 @@ func TestAgentUpgradeFailureStatusIsLoggedAsAsyncEvent(t *testing.T) {
 }
 
 func TestAgentBenchmarkStatusPersistsProcessCurve(t *testing.T) {
-	st, err := store.Open("file:hub_benchmark_curve_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hub_benchmark_curve_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,7 @@ func TestAgentBenchmarkStatusPersistsProcessCurve(t *testing.T) {
 }
 
 func TestAgentBenchmarkStatusFromWrongNodeCannotWriteCurve(t *testing.T) {
-	st, err := store.Open("file:hub_benchmark_curve_wrong_node?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hub_benchmark_curve_wrong_node"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

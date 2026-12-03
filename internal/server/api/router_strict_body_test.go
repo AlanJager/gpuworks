@@ -12,7 +12,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -23,7 +22,7 @@ import (
 // one here answers REQUEST_FIELD_UNKNOWN on field gwks_unknown_probe.
 func TestNoWriteRouteTakesABodyKeyItDoesNotDeclare(t *testing.T) {
 	st, signer, token := monitorTestToken(t)
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	r := Router(Deps{Store: st, AuthSigner: signer, Monitor: &fakeMonitorService{}})
 	// Route parameters are all "1": the first node, model and deployment.
 	if _, err := st.RegisterNode("1", store.HashToken("token"), "1"); err != nil {

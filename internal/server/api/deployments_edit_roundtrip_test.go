@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // ascendSleepingFixture is an Ascend node with a sleepable vLLM deployment
@@ -20,7 +21,7 @@ import (
 // vendor, and no placement. The deployment is under a held sleep order.
 func ascendSleepingFixture(t *testing.T, name string) (*apiHandlers, *store.Store, uint) {
 	t.Helper()
-	st, err := store.Open("file:edit_roundtrip_"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "edit_roundtrip_"+name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

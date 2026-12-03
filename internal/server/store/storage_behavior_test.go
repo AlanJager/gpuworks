@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type storageFixture struct {
@@ -24,7 +25,7 @@ type storageFixture struct {
 func newStorageFixture(t *testing.T) *storageFixture {
 	t.Helper()
 	b := bus.New()
-	st, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", b)
+	st, err := Open(memdb.DSN(t, ""), b)
 	if err != nil {
 		t.Fatal(err)
 	}

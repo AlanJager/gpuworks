@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // Routine node status reports - every agent, once a minute - are acted on in
@@ -18,7 +19,7 @@ import (
 // Any other node change reconciles, at the next routing tick, the
 // deployments with a replica on that node and every unsettled one.
 func TestNodeStatusReportsReconcileOnlyUnsettledDeployments(t *testing.T) {
-	st, err := store.Open("file:controller_node_status?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_node_status"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestNodeStatusReportsReconcileOnlyUnsettledDeployments(t *testing.T) {
 // queries, not a reconcile of every deployment: three thousand settled
 // deployments are left alone and the few waiting ones are queued.
 func TestNodeStatusSettleAtThreeThousandDeployments(t *testing.T) {
-	st, err := store.Open("file:controller_node_status_scale?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_node_status_scale"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

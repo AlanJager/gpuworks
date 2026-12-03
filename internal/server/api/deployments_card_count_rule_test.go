@@ -10,9 +10,9 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // GWKS-488: a template whose placement rule takes a fixed number of cards per
@@ -27,7 +27,7 @@ import (
 // field. A rule that refuses the cards themselves (too
 // little memory), whatever their number, is still a never-fits.
 func TestARuleThatTakesAFixedCardCountRefusesAnotherCountOnItsField(t *testing.T) {
-	st, err := store.Open("file:card_count_rule?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "card_count_rule"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestARuleThatTakesAFixedCardCountRefusesAnotherCountOnItsField(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "acme/fixed-count", Name: "fixed-count", WeightBytes: 8 << 30})
 	if err != nil {
 		t.Fatal(err)

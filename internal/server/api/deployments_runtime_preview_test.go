@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func previewTP(t *testing.T, launch deploy.ResolvedLaunch, name string, templateResidual, userResidual []string) deploy.ResolvedLaunch {
@@ -102,7 +103,7 @@ func TestSymbolizeDynamicTPNonOneTPStays(t *testing.T) {
 // view reads the desired-state snapshot, and the retired injected_args ledger
 // must not reappear on the wire.
 func TestInstanceDTOManualCommandFromDesiredState(t *testing.T) {
-	st, err := store.Open("file:api_instance_manual_command?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_instance_manual_command"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

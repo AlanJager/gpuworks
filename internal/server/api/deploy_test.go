@@ -20,10 +20,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestDeleteDeploymentMarksDeploymentForAsyncCleanup(t *testing.T) {
-	st, err := store.Open("file:api_delete_deployment_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_delete_deployment_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,7 @@ func TestDeleteDeploymentMarksDeploymentForAsyncCleanup(t *testing.T) {
 }
 
 func TestEvaluateKeepsScheduleFailureOutOfWarnings(t *testing.T) {
-	st, err := store.Open("file:api_evaluate_warning_dedup?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_evaluate_warning_dedup"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestEvaluateKeepsScheduleFailureOutOfWarnings(t *testing.T) {
 }
 
 func TestEvaluatePerformanceWarningsUseActualNodeCPUAndPlannedGPUs(t *testing.T) {
-	st, err := store.Open("file:api_evaluate_performance_resources?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_evaluate_performance_resources"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestEvaluatePerformanceWarningsUseActualNodeCPUAndPlannedGPUs(t *testing.T)
 }
 
 func TestCloneDeploymentPreservesConfigurationWithNewIdentity(t *testing.T) {
-	st, err := store.Open("file:api_clone_deployment_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_clone_deployment_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +292,7 @@ func TestCloneDeploymentPreservesConfigurationWithNewIdentity(t *testing.T) {
 }
 
 func TestForceDeleteDeploymentRemovesItImmediately(t *testing.T) {
-	st, err := store.Open("file:api_force_delete_deployment_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_force_delete_deployment_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +319,7 @@ func TestForceDeleteDeploymentRemovesItImmediately(t *testing.T) {
 }
 
 func TestListModelsIncludesPerNodeDownloadState(t *testing.T) {
-	st, err := store.Open("file:api_list_models_files_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_list_models_files_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +360,7 @@ func TestListModelsIncludesPerNodeDownloadState(t *testing.T) {
 }
 
 func TestDeleteModelRejectsReferencedModel(t *testing.T) {
-	st, err := store.Open("file:api_delete_model?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_delete_model"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +383,7 @@ func TestDeleteModelRejectsReferencedModel(t *testing.T) {
 }
 
 func TestEvaluateReturnsEngineSpecificCommandsForEveryRank(t *testing.T) {
-	st, err := store.Open("file:api_distributed_evaluate_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_distributed_evaluate_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +444,7 @@ func TestEvaluateReturnsEngineSpecificCommandsForEveryRank(t *testing.T) {
 }
 
 func TestEvaluateReturnsExplicitRuntimePreviewLayersAndMounts(t *testing.T) {
-	st, err := store.Open("file:api_evaluate_runtime_preview?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_evaluate_runtime_preview"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +509,7 @@ func TestEvaluateReturnsExplicitRuntimePreviewLayersAndMounts(t *testing.T) {
 }
 
 func TestEvaluateFlatSpecWithoutNodeUsesSymbolicTP(t *testing.T) {
-	st, err := store.Open("file:api_offline_flat_preview?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_offline_flat_preview"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +539,7 @@ func TestEvaluateFlatSpecWithoutNodeUsesSymbolicTP(t *testing.T) {
 }
 
 func TestEvaluateUsesTargetVendorBeforeNodeSelection(t *testing.T) {
-	st, err := store.Open("file:api_target_vendor_without_node?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_target_vendor_without_node"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +585,7 @@ func TestEvaluatePreviewCarriesTheSleepPlatformInjection(t *testing.T) {
 	// The preview must show the launch the create would assemble: with
 	// sleepable on, that includes vllm's --enable-sleep-mode and the dev-mode
 	// env its sleep endpoints require; with it off, neither may appear.
-	st, err := store.Open("file:api_evaluate_sleep_preview?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_evaluate_sleep_preview"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -626,7 +627,7 @@ func TestEvaluatePreviewCarriesTheSleepPlatformInjection(t *testing.T) {
 }
 
 func TestEvaluateUsesCompatibleCatalogImage(t *testing.T) {
-	st, err := store.Open("file:api_catalog_image_evaluate_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_catalog_image_evaluate_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +669,7 @@ func TestEvaluateUsesCompatibleCatalogImage(t *testing.T) {
 }
 
 func TestDeployAcceptsOlderCUDARuntimeOnNewerDriver(t *testing.T) {
-	st, err := store.Open("file:api_cuda_driver_backward_compatibility?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_cuda_driver_backward_compatibility"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -702,7 +703,10 @@ func TestDeployAcceptsOlderCUDARuntimeOnNewerDriver(t *testing.T) {
 }
 
 func TestDeployAllowsExplicitEngineDefaultCUDAImageOnAscendNodeAfterWarning(t *testing.T) {
-	st, err := store.Open("file:api_incompatible_default_image?mode=memory&cache=shared", bus.New())
+	// The image the request names is the engine's default, which is what the
+	// warning is about; pinned so a default another case set cannot change it.
+	useDefaultImage(t, "vllm", "vllm/vllm-openai:latest")
+	st, err := store.Open(memdb.DSN(t, "api_incompatible_default_image"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -752,7 +756,7 @@ func hasWarningCode(warnings []messages.Warning, code string) bool {
 }
 
 func TestOmniQuickParamsRejectInvalidInputBeforePersistence(t *testing.T) {
-	st, err := store.Open("file:api_omni_quick_params_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_omni_quick_params_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -856,7 +860,7 @@ func TestNodeFSListEndpoint(t *testing.T) {
 }
 
 func TestRegisterModelPathEndpoint(t *testing.T) {
-	st, err := store.Open("file:api_register_model_path_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_register_model_path_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -895,7 +899,7 @@ func TestRegisterModelPathEndpoint(t *testing.T) {
 }
 
 func TestRegisterModelPathEndpointRejectsInvalidDirectory(t *testing.T) {
-	st, err := store.Open("file:api_register_model_path_invalid_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_register_model_path_invalid_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -922,7 +926,7 @@ func TestRegisterModelPathEndpointRejectsInvalidDirectory(t *testing.T) {
 }
 
 func TestPreviewLocalModelParsesMetadata(t *testing.T) {
-	st, err := store.Open("file:api_preview_local_model_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_preview_local_model_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -984,7 +988,7 @@ func TestPreviewLocalModelRejectsInvalidConfigAndMissingWeights(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			st, err := store.Open("file:api_preview_local_invalid_"+strings.ReplaceAll(tt.name, " ", "_")+"?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, "api_preview_local_invalid_"+strings.ReplaceAll(tt.name, " ", "_")), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
