@@ -208,7 +208,17 @@ func (a *apiHandlers) managementStreamAllowed(r *http.Request, admin bool) bool 
 	return err == nil && (!admin || id.claims.Role == "admin")
 }
 
+// errPlatformTokenOwnerDisabled is authenticateIdentity's answer for a whole
+// platform token whose account is disabled. It is not store.ErrUserDisabled:
+// a session of a disabled account reads as gone (401), while the token was
+// kept and is refused with the reason (ADR 0085 decision 7).
+var errPlatformTokenOwnerDisabled = errors.New("the platform token's account is disabled")
+
 func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errPlatformTokenOwnerDisabled) {
+		writeProductError(w, http.StatusForbidden, ErrorUserDisabled, "this account is disabled; ask an administrator to enable it", nil)
+		return
+	}
 	// A platform token the store could not check is answered 503 with
 	// Retry-After, not 401: the client keeps its token and sends again.
 	if a.writePlatformTokenUnchecked(w, err) {
@@ -324,6 +334,9 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 			return identity{}, auth.ErrInvalidToken
 		}
 		token, user, err := a.d.Store.VerifyPlatformToken(bearer)
+		if errors.Is(err, store.ErrUserDisabled) {
+			return identity{}, errPlatformTokenOwnerDisabled
+		}
 		if errors.Is(err, store.ErrInvalidPlatformToken) {
 			return identity{}, auth.ErrInvalidToken
 		}

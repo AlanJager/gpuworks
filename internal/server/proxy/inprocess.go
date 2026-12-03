@@ -45,8 +45,10 @@ type InProcessReply struct {
 
 // Identify names the caller of a request from its API key, as the /v1 entry
 // does: a key is required unless an administrator turned open access on.
-// The error is store.ErrInvalidAPIKey when the key is missing or invalid, and
-// another error when the key could not be checked (send the request again).
+// The error is store.ErrInvalidAPIKey when the key is missing or invalid (and
+// also store.ErrUserDisabled when the key is valid but its account is
+// disabled), and another error when the key could not be checked (send the
+// request again).
 func (p *Proxy) Identify(r *http.Request) (uxrecord.Caller, error) {
 	caller, _, err := p.identifyKey(r)
 	return caller, err

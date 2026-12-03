@@ -49,6 +49,22 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 			t.Errorf("key %q = %v, want batch.ErrInvalidAPIKey", presented, err)
 		}
 	}
+	// The key of a disabled account is batch's ErrUserDisabled, not an
+	// invalid key and not a store failure.
+	owner := store.User{TenantID: store.DefaultTenantID, Username: "dora", PasswordHash: "x", Role: "user"}
+	if err := st.DB().Create(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
+	disabledKey, err := st.CreateAPIKey("dora", owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DisableUser(owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := authenticate(request(disabledKey)); !errors.Is(err, batch.ErrUserDisabled) || errors.Is(err, batch.ErrInvalidAPIKey) {
+		t.Errorf("disabled account's key = %v, want batch.ErrUserDisabled", err)
+	}
 	var armed atomic.Bool
 	const hook = "test:batch_auth_key_read"
 	if err := st.DB().Callback().Query().Before("gorm:query").Register(hook, func(tx *gorm.DB) {
@@ -65,8 +81,8 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := authenticate(request(other))
-	if err == nil || errors.Is(err, batch.ErrInvalidAPIKey) || owner != (batch.Owner{}) {
-		t.Fatalf("key the store cannot check = %+v, %v; want the store's error", owner, err)
+	unchecked, err := authenticate(request(other))
+	if err == nil || errors.Is(err, batch.ErrInvalidAPIKey) || unchecked != (batch.Owner{}) {
+		t.Fatalf("key the store cannot check = %+v, %v; want the store's error", unchecked, err)
 	}
 }

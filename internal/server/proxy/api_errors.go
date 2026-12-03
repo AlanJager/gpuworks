@@ -17,6 +17,7 @@ import (
 // every other client reads.
 const (
 	ErrorInvalidAPIKey               = "INVALID_API_KEY"
+	ErrorUserDisabled                = messages.ErrorUserDisabled
 	ErrorModelAccessDenied           = "MODEL_ACCESS_DENIED"
 	ErrorModelRequired               = "MODEL_REQUIRED"
 	ErrorRequestTooLarge             = messages.ErrorRequestTooLarge
@@ -82,7 +83,9 @@ type gatewayError struct {
 }
 
 var gatewayErrors = map[string]gatewayError{
-	ErrorInvalidAPIKey:         {http.StatusUnauthorized, typeAuthentication, "", "invalid or missing API key"},
+	ErrorInvalidAPIKey: {http.StatusUnauthorized, typeAuthentication, "", "invalid or missing API key"},
+	// The key verified, but its account is disabled (ADR 0085 decision 7).
+	ErrorUserDisabled:          {http.StatusForbidden, typePermission, "", "this account is disabled; ask an administrator to enable it"},
 	ErrorModelAccessDenied:     {http.StatusForbidden, typePermission, "model", "this API key may not call model {model}"},
 	ErrorModelRequired:         {http.StatusBadRequest, typeInvalidRequest, "model", "request body must specify a model"},
 	ErrorRequestTooLarge:       {http.StatusRequestEntityTooLarge, typeInvalidRequest, "", "request body exceeds {max_bytes} bytes"},

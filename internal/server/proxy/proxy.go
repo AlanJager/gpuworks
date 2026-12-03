@@ -484,13 +484,16 @@ func (p *Proxy) serveSelectedTarget(w http.ResponseWriter, r *http.Request, publ
 // authenticate checks the platform API key and names the caller: the key
 // and its owner, received now. A request without a key is refused unless an
 // administrator turned open access on (open_access.go), in which case the
-// caller is anonymous. A missing or invalid key is answered 401; a key the
-// store could not check is answered 503 with Retry-After.
+// caller is anonymous. A missing or invalid key is answered 401, the key of
+// a disabled account 403 USER_DISABLED, and a key the store could not check
+// 503 with Retry-After.
 func (p *Proxy) authenticate(w http.ResponseWriter, r *http.Request) (uxrecord.Caller, store.APIKeyIdentity, bool) {
 	caller, identity, err := p.identifyKey(r)
 	switch {
 	case err == nil:
 		return caller, identity, true
+	case errors.Is(err, store.ErrUserDisabled):
+		writeAPIError(w, r, ErrorUserDisabled, nil)
 	case errors.Is(err, store.ErrInvalidAPIKey):
 		writeAPIError(w, r, ErrorInvalidAPIKey, nil)
 	default:
