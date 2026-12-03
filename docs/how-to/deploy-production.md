@@ -130,11 +130,17 @@ server 自身对 HTTP 连接不设读写超时（agent WebSocket 与 SSE 都是�
        server s1 192.0.2.10:8800 check send-proxy-v2 check-send-proxy
    ```
 
-两端要一起开。server 列出了入口而入口不发头，server 直接关闭连接；入口发头而 server 没列出，server 同样关闭连接并记一条告警，日志写明该改哪边。两种情况健康检查都会失败，后端被摘掉，而不是以错误的客户端地址服务。多台 server 时逐台切换：改一台的配置并重启，同时改 HAProxy 对应的 server 行并 reload，其余照常服务；被切的那台上的节点会重连一次。
+   server 配了 `tls_cert_file` 时，检查也要走 TLS：在 server 行再加 `check-ssl verify none`（或用 `ca-file` 校验证书）：
+
+   ```text
+       server s1 192.0.2.10:8800 check check-ssl verify none send-proxy-v2 check-send-proxy
+   ```
+
+两端要一起开。server 列出了入口而入口不发头，server 直接关闭连接；入口发头而 server 没列出，server 同样关闭连接并记一条告警，日志写明该改哪边。只要健康检查会发字节（`option httpchk` 加 `check-send-proxy`），两种情况下检查都会失败，后端被摘掉，而不是以错误的客户端地址服务。HAProxy 默认的四层检查只连上就断开，不发任何字节，server 无从判断它带没带头，后端会显示为 UP 而真实流量全被关闭，所以一定要用上面这种发请求的检查。多台 server 时逐台切换：改一台的配置并重启，同时改 HAProxy 对应的 server 行并 reload，其余照常服务；被切的那台上的节点会重连一次。
 
 - `proxy_protocol_from` 不能列入回环、未指定地址或全网段。本机的命令（install/upgrade 的探活、控制台升级的确认、`gpuworks expose` 的连接器）都经回环连 server，不需要也不能发头。
 - 入口与 server 在同一台主机时，入口用这台主机的地址连 server，这个地址就要列入；此后从这台主机经该地址直连 server 的调用会被关闭（例如节点的 server 地址写的是本机网卡地址、`expose up --origin` 指向本机网卡地址）。让它们改走回环或经入口。
-- `proxy_protocol_from` 与 `trusted_proxies` 互相独立。Nginx 在 HAProxy 之前时，把 Nginx 的地址列入 `trusted_proxies`，server 先从 PROXY 头拿到 Nginx 的地址，再按它的 `X-Forwarded-For` 拿到浏览器的地址。
+- `proxy_protocol_from` 与 `trusted_proxies` 互相独立，经四层入口转来的连接不采信任何 `X-Forwarded-*`，头里的地址即使在 `trusted_proxies` 里也一样。Nginx 在 HAProxy 之前时，server 看到的客户端是 Nginx；要看到浏览器，前面那一层也要发 PROXY 头（HAProxy 的 `bind` 加 `accept-proxy` 接收），或者让它直接转给 server。
 - 控制面集群中，客户端在接受连接的成员上解析，转给 leader 时一并带上；落到哪个成员都一样（[ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md)）。
 
 ## 网关容量与主机调优

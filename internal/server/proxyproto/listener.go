@@ -2,6 +2,7 @@ package proxyproto
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"sync"
 	"time"
@@ -78,11 +79,12 @@ type Conn struct {
 	pending []byte
 
 	mu sync.Mutex
-	// reading is set while the header is read under this package's own
-	// deadline; a deadline the caller sets meanwhile is kept in readBy and
-	// applied once the header is read.
-	reading bool
-	readBy  time.Time
+	// While the header is read, headerBy is this package's deadline for it
+	// and the socket's read deadline is the earlier of headerBy and readBy,
+	// the caller's own; once the header is read, readBy alone applies. A
+	// zero headerBy means no header is being read.
+	headerBy time.Time
+	readBy   time.Time
 }
 
 // RemoteAddr is the client the header named. A connection from an address
@@ -102,11 +104,20 @@ func (c *Conn) SocketRemoteAddr() net.Addr { return c.Conn.RemoteAddr() }
 // entry's PROXY command that carried addresses. It reads the header if it
 // has not been read yet.
 func (c *Conn) Relayed() bool {
+	return c.Proxied() && c.header.Source.IsValid()
+}
+
+// Proxied reports a connection a listed entry relayed for a client: any
+// PROXY command, whether or not it named the client (v2 AF_UNSPEC, v1
+// UNKNOWN). Only a LOCAL command is the entry's own connection. The bytes
+// on a proxied connection are the client's, so it is never a direct peer,
+// whatever RemoteAddr says.
+func (c *Conn) Proxied() bool {
 	if !c.listed {
 		return false
 	}
 	c.settle()
-	return c.err == nil && c.header.Source.IsValid()
+	return c.err == nil && !c.header.Local
 }
 
 // Read returns the bytes after the header. An error while reading the
@@ -135,17 +146,29 @@ func (c *Conn) SetDeadline(t time.Time) error {
 	return c.SetReadDeadline(t)
 }
 
-// SetReadDeadline holds t back while the header is read under its own
-// deadline.
+// SetReadDeadline sets the caller's read deadline. While the header is
+// read, the earlier of t and the header's own deadline is in force.
 func (c *Conn) SetReadDeadline(t time.Time) error {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.readBy = t
-	reading := c.reading
-	c.mu.Unlock()
-	if reading {
-		return nil
+	return c.Conn.SetReadDeadline(c.effectiveDeadline())
+}
+
+// effectiveDeadline is the read deadline in force; c.mu is held.
+func (c *Conn) effectiveDeadline() time.Time {
+	if c.headerBy.IsZero() || (!c.readBy.IsZero() && c.readBy.Before(c.headerBy)) {
+		return c.readBy
 	}
-	return c.Conn.SetReadDeadline(t)
+	return c.headerBy
+}
+
+// callerDeadlinePassed reports whether a timeout while reading the header
+// came from the caller's deadline rather than the header's own.
+func (c *Conn) callerDeadlinePassed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.readBy.IsZero() && !c.readBy.After(c.headerBy) && !time.Now().Before(c.readBy)
 }
 
 func (c *Conn) settle() {
@@ -160,7 +183,13 @@ func (c *Conn) settle() {
 			return
 		}
 		var q quiet
-		if !errors.As(err, &q) && c.config.Refused != nil {
+		if errors.As(err, &q) {
+			// Not the header's doing: the reader sees the socket's own
+			// error (EOF, its deadline), as it would without this package.
+			c.err = q.error
+			return
+		}
+		if c.config.Refused != nil {
 			c.config.Refused(Refusal{Peer: c.Conn.RemoteAddr(), Listed: c.listed, Err: err})
 		}
 		// net/http closes a connection on a read error of this shape
@@ -179,16 +208,18 @@ func (q quiet) Unwrap() error { return q.error }
 // readHeader reads a listed entry's header within the timeout.
 func (c *Conn) readHeader() error {
 	c.mu.Lock()
-	c.reading = true
+	c.headerBy = time.Now().Add(c.config.Timeout)
+	err := c.Conn.SetReadDeadline(c.effectiveDeadline())
 	c.mu.Unlock()
 	defer func() {
+		// Restored under the lock, so a deadline the caller sets meanwhile
+		// is never overwritten by an older one.
 		c.mu.Lock()
-		c.reading = false
-		readBy := c.readBy
+		c.headerBy = time.Time{}
+		_ = c.Conn.SetReadDeadline(c.readBy)
 		c.mu.Unlock()
-		_ = c.Conn.SetReadDeadline(readBy)
 	}()
-	if err := c.Conn.SetReadDeadline(time.Now().Add(c.config.Timeout)); err != nil {
+	if err != nil {
 		return quiet{err}
 	}
 	// Any header fits: Parse decides by MaxHeaderBytes at the latest.
@@ -214,9 +245,18 @@ func (c *Conn) readHeader() error {
 			continue
 		}
 		var timeout net.Error
-		if len(buf) == 0 && !(errors.As(err, &timeout) && timeout.Timeout()) {
+		timedOut := errors.As(err, &timeout) && timeout.Timeout()
+		switch {
+		case timedOut && c.callerDeadlinePassed():
+			// The caller gave up on the connection (a server shutting
+			// down, say); the entry did nothing wrong.
+			return quiet{err}
+		case len(buf) == 0 && !timedOut:
 			// Connected and closed without a byte, as a plain TCP check does.
 			return quiet{err}
+		}
+		if present, _ := Sniff(buf); present {
+			return fmt.Errorf("proxy protocol: header cut short after %d bytes: %w", len(buf), err)
 		}
 		return errors.Join(ErrMissing, err)
 	}

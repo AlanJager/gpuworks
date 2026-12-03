@@ -45,12 +45,18 @@ func stripMemberForwardHeaders(h http.Header) {
 // setForwardedClient writes into out who sent in, resolved under trust: the
 // connection's own remote address (a PROXY protocol header's client
 // already), the client, the socket peer, the origin, and whether the client
-// spoke TLS to this member.
+// spoke TLS to this member. An origin that is not a plain scheme://host (an
+// HTTP/1.0 request without Host, a forwarded host that lists several) is
+// left out: the leader then computes it from the request's Host and TLS
+// mark, as it would for the request sent to it directly, and a write fails
+// the origin check there as it would have here.
 func setForwardedClient(out http.Header, in *http.Request, trust *auth.ProxyTrust) {
 	out.Set(memberForwardRemoteHeader, in.RemoteAddr)
 	out.Set(memberForwardClientHeader, trust.ClientAddr(in))
 	out.Set(memberForwardPeerHeader, auth.PeerAddr(in))
-	out.Set(memberForwardOriginHeader, trust.Origin(in))
+	if origin := trust.Origin(in); plainOrigin(origin) {
+		out.Set(memberForwardOriginHeader, origin)
+	}
 	if in.TLS != nil {
 		out.Set(memberForwardTLSHeader, "1")
 	}
@@ -65,9 +71,11 @@ func forwardedRequest(r *http.Request) (*http.Request, error) {
 	if _, _, err := net.SplitHostPort(remote); err != nil {
 		return nil, errors.New("forwarded request names no client address")
 	}
+	// Only a member sets the origin header, and only to a plain origin; an
+	// origin that is not one is ignored rather than refused.
 	origin := r.Header.Get(memberForwardOriginHeader)
-	if origin != "" && !plainOrigin(origin) {
-		return nil, errors.New("forwarded request names an origin that is not scheme://host")
+	if !plainOrigin(origin) {
+		origin = ""
 	}
 	ctx := auth.WithForwardedClient(r.Context(), r.Header.Get(memberForwardClientHeader), r.Header.Get(memberForwardPeerHeader), origin)
 	if id := r.Header.Get(memberForwardSessionHeader); id != "" {

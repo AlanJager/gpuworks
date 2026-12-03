@@ -24,13 +24,13 @@ server 有三处要知道客户端是谁：登录失败限流（按客户端地�
 
 ## 决策
 
-1. **新配置项 `proxy_protocol_from`**（`server.yaml`，命令行 `--proxy-protocol-from`，逗号分隔；不加环境变量）：四层入口连接 server 时用的源地址，每项是一个 IP 或 CIDR。和 `trusted_proxies` 一样在启动时读，改了重启生效。列表为空时行为与原来完全一样。它与 `trusted_proxies` 是两张独立的表，互不复用。
+1. **新配置项 `proxy_protocol_from`**（`server.yaml`，命令行 `--proxy-protocol-from`，逗号分隔；不加环境变量）：四层入口连接 server 时用的源地址，每项是一个 IP 或 CIDR。和 `trusted_proxies` 一样在启动时读，改了重启生效。列表为空时，除以 PROXY 头签名开头的连接改为直接关闭（原来回 400 或 TLS 握手失败）之外，与原来一样。它与 `trusted_proxies` 是两张独立的表，互不复用。
 
 2. **列出即必须，未列出即不准。** server 的所有公共监听器（控制台、agent 接入、推理网关共用的端口，包括单成员与集群成员）对每个连接：
    - 对端在列表里：连接必须以 PROXY protocol v1 或 v2 头开始。没有头、头不合法，或 5 秒内没读完，连接直接关闭，不回任何字节，并记一条告警（谁连的、为什么、该改哪边）；
    - 对端不在列表里：连接若以 PROXY 头的签名开始（v1 的 `PROXY `，v2 的 12 字节签名），关闭并告警；否则照常服务。为此只读到能判断有没有签名为止（TLS 与 HTTP 的第一个字节就能判断），不另设截止时间；
    - 只在 TCP 连接上读一次，在 TLS 握手之前：入口透传的 TLS 照常在成员上终止，证书不搬到入口。
-   
+
    不设"列出的来源可带可不带"的宽松模式：HAProxy 漏了 `send-proxy-v2` 时，健康检查当场失败、成员被摘掉，而不是悄悄退回"所有人都是入口"的老样子。
 
 3. **头的读法。** v1 只接受 `TCP4`、`TCP6` 和 `UNKNOWN`，整行不超过 107 字节、以 CRLF 结尾，地址与族一致、端口是 0 到 65535 的十进制且无前导零。v2 只接受版本 2、命令 `LOCAL` 或 `PROXY`、地址族 `AF_UNSPEC` 或 TCP over IPv4/IPv6，整个头不超过 4 KiB，扩展（TLV，例如 HAProxy 的 `crc32c`）跳过不用。`LOCAL`（入口自己的健康检查）、v1 `UNKNOWN`、v2 `AF_UNSPEC` 不指名客户端，这个连接仍以 socket 对端为准。UNIX 族、UDP、其他版本与命令一律关闭。IPv4 映射的 IPv6 地址按 IPv4 记。
@@ -40,7 +40,7 @@ server 有三处要知道客户端是谁：登录失败限流（按客户端地�
    - `LocalAddr` 始终是 socket 的本地地址。监听器按它判断这个连接服务哪些功能（控制台、agent、网关），头里的目的地址（入口的 VIP）不参与任何判断；server 仍不持有外部地址（[ADR 0025](0025-server-holds-no-external-address.md)）；
    - socket 对端（入口自己）随请求保留：访问日志的 `peer_addr` 写入口，`auth.PeerAddr` 报入口；
    - 同机信任（[ADR 0049](0049-expose-trusts-same-host-connector.md) 的"来自本机"）只看 socket，被头指名的连接永远不算来自本机：头里写 `127.0.0.1` 或本机地址都拿不到它，入口和 server 在同一台机器上也拿不到，因为连接上的字节是客户端的，不是入口的；
-   - 头之后照旧走 `trusted_proxies`：头指名的客户端若在 `trusted_proxies` 里（例如 Nginx → HAProxy → 成员的链式入口），它带的 `X-Forwarded-For` 照常被采信；直连入口的客户端不在名单里，写了也不算。
+   - 被入口转来的连接没有直接对端，`trusted_proxies` 与同机信任都不适用于它：头指名的地址不是任何 socket，不管它是什么（`install` 默认列入的 `127.0.0.1`、`::1` 尤其如此），这个连接上的 `X-Forwarded-*` 一律不采信。这对所有非 `LOCAL` 的 PROXY 命令都成立，包括不指名客户端的 v2 `AF_UNSPEC` 与 v1 `UNKNOWN`：它们的 `RemoteAddr` 仍是入口，但字节是客户端的。只有 `LOCAL`（入口自己的连接）按普通的直接对端判断。所以链式入口（Nginx → 四层入口 → server）拿到的客户端是 Nginx，要看到浏览器，Nginx 也应发 PROXY 头，或者改为直接转给 server。
 
 5. **列表的校验。** 每项必须是 IP 或 CIDR，不能带接口区（`%eth0`），不能覆盖回环地址（`127.0.0.0/8`、`::1`）或未指定地址（`0.0.0.0`、`::`），不能是全网段（`/0`）。不合格时 `server.yaml` 读不进来，命令行给的值让 `serve` 启动失败，而不是忽略其中一项：一张能让任何人冒充任何客户端的表，或者一张漏掉一项、让那个入口后面的人都被当成入口的表，都比起不来更糟。
 
@@ -50,8 +50,8 @@ server 有三处要知道客户端是谁：登录失败限流（按客户端地�
    - `X-Gpuworks-Member-Client-Addr`：本成员 `ClientAddr` 的结果；
    - `X-Gpuworks-Member-Peer-Addr`：本成员看到的 socket 对端（`PeerAddr`，经四层入口时是入口）；
    - `X-Gpuworks-Member-Client-Origin`：本成员按 `trusted_proxies` 算出的 `scheme://host`（Origin 检查与 Secure Cookie 用的那个）。
-   
-   leader 收到后把它们放进请求上下文，`ClientAddr`、`PeerAddr`、`Origin` 直接取用，`Peer` 对这个请求一律为假：任何转发头都不再按 leader 自己的名单判一次。转发出去的 `X-Forwarded-*` 本来就被 `Rewrite` 删掉，leader 也不依赖它们。这六个成员通道头和原有的一样，公共端收到时先删掉（客户端伪造不了），leader 服务前也删掉；来源头不是纯 `http(s)://host` 时请求回 400。agent 会话中继只带 agent 地址，leader 把它当作客户端，同样不再按自己的名单判。
+
+   leader 收到后把它们放进请求上下文，`ClientAddr`、`PeerAddr`、`Origin` 直接取用，`Peer` 对这个请求一律为假：任何转发头都不再按 leader 自己的名单判一次。转发出去的 `X-Forwarded-*` 本来就被 `Rewrite` 删掉，leader 也不依赖它们。这六个成员通道头和原有的一样，公共端收到时先删掉（客户端伪造不了），leader 服务前也删掉；算出的来源不是纯 `http(s)://host` 时（HTTP/1.0 不带 Host、可信代理给的 `X-Forwarded-Host` 是逗号列表），成员不发来源头，leader 按请求的 Host 与 TLS 标记自己算，与请求直接落到 leader 时一样；leader 收到的来源头不是纯来源时同样忽略，不回 400。agent 会话中继只带 agent 地址，leader 把它当作客户端，同样不再按自己的名单判。
 
 8. **修订 [ADR 0049](0049-expose-trusts-same-host-connector.md) 决策 3。** "只有一份信任判断"改为两层，各一份：
    - 四层：`proxy_protocol_from` 决定谁的 PROXY 头指名客户端，在连接层判定一次；
@@ -72,6 +72,7 @@ server 有三处要知道客户端是谁：登录失败限流（按客户端地�
 - **不解析未列出来源的头，而是关闭。** 规范要求接收方不猜头在不在；关闭比当作 HTTP 或 TLS 解析失败更容易排查，日志直接说该改哪边。代价是每个未列出来源的连接要先读到首字节才交给 HTTP 或 TLS；这一读在连接自己的协程里，不在 `Accept` 里，不加截止时间，与原来等首字节的行为相同。
 - **列出来源的读头截止时间是 5 秒**，与 HAProxy 发头的时机（连上就发）相比很宽；它只防一个连上不发字节的入口占住连接，公共 `http.Server` 没有 `ReadHeaderTimeout`，不能指望它兜底。
 - **成员转发带结论而不带证据。** 另一种做法是把原始转发头补回去、让 leader 再判一次，但 leader 的名单不一定与接受连接的成员一致，四层的头也根本到不了 leader。带结论只要求成员之间互信，而成员通道本来就是双向 TLS、只接受被接纳的成员。
+- **被入口转来的连接不再适用 `trusted_proxies`。** 代价是链式入口（Nginx → 四层入口 → server）只能看到 Nginx。换来的是头里的地址永远不会变成可信代理：头可以写任何地址，入口所在主机上的本地进程经回环连入口时头里就是 `127.0.0.1`，而 `install` 默认把回环列为可信代理，采信它的转发头就等于让任何人绕过登录限流、伪造客户端与来源。
 - **成员中继后，leader 的 `peer_addr` 是接受连接的成员看到的对端（入口），不是成员自己。** 成员之间的转发只是内部一跳，记它没有追溯价值。
 
 ## 后果

@@ -21,9 +21,10 @@ type arrivalKey struct{}
 
 // WithRelayedPeer marks a request whose connection a listed TCP entry
 // relayed with a PROXY protocol header: r.RemoteAddr is the client the
-// header named and peer is the socket's own peer, the entry. Such a
-// connection never counts as one from this host, whatever either address
-// is: the bytes on it are the client's, not the entry's.
+// header named (the entry, when it named none) and peer is the socket's own
+// peer, the entry. Such a request has no direct peer: whatever either
+// address is, it is neither a trusted proxy nor a connection from this
+// host, because the bytes on it are the client's, not the entry's.
 func WithRelayedPeer(ctx context.Context, peer string) context.Context {
 	return context.WithValue(ctx, arrivalKey{}, arrival{peer: peer})
 }

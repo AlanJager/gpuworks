@@ -55,11 +55,63 @@ func TestARelayedConnectionIsTheClientsAndNeverThisHosts(t *testing.T) {
 			}
 		})
 	}
-	// A header naming a listed proxy (Nginx in front of HAProxy) lets that
-	// proxy's X-Forwarded-For name the client, as on a direct connection.
+	// A header naming an address trusted_proxies lists is still no direct
+	// peer: its forwarded headers count for nothing.
 	r := relayed("192.0.2.30:40000", "192.0.2.21:50000", "192.0.2.1:8800", "203.0.113.66")
-	if !exposed.Peer(r) || exposed.ClientAddr(r) != "203.0.113.66" || exposed.Origin(r) != "https://example.com" || PeerAddr(r) != "192.0.2.21" {
-		t.Fatalf("chained entry: peer=%t client=%s origin=%s peer_addr=%s", exposed.Peer(r), exposed.ClientAddr(r), exposed.Origin(r), PeerAddr(r))
+	if exposed.Peer(r) || exposed.ClientAddr(r) != "192.0.2.30" || exposed.Origin(r) != "http://example.com" || PeerAddr(r) != "192.0.2.21" {
+		t.Fatalf("header naming a listed proxy: peer=%t client=%s origin=%s peer_addr=%s", exposed.Peer(r), exposed.ClientAddr(r), exposed.Origin(r), PeerAddr(r))
+	}
+}
+
+// gpuworks install writes trusted_proxies: 127.0.0.1/32, ::1/128. A header
+// that names a loopback client (any local process on the entry's host, or a
+// local forwarder in front of the entry) must not make that client a trusted
+// proxy: its X-Forwarded-* headers would forge the client the login
+// throttle, the access log and the node record name, and the origin.
+func TestAHeaderNamingLoopbackIsNotATrustedProxyUnderTheInstallDefault(t *testing.T) {
+	installDefault, invalid := NewProxyTrust("127.0.0.1/32,::1/128", nil)
+	if len(invalid) != 0 {
+		t.Fatal(invalid)
+	}
+	for _, client := range []string{"127.0.0.1:40000", "[::1]:40000", "127.0.0.9:40000"} {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+		r.RemoteAddr = client
+		r = r.WithContext(WithRelayedPeer(r.Context(), "192.0.2.21:50000"))
+		r.Header.Set("X-Forwarded-For", "203.0.113.66")
+		r.Header.Set("X-Forwarded-Host", "evil.example")
+		r.Header.Set("X-Forwarded-Proto", "https")
+		r.Header.Set("X-Forwarded-Port", "8443")
+		host, _, _ := net.SplitHostPort(client)
+		if installDefault.Peer(r) || installDefault.ClientAddr(r) != host || installDefault.Origin(r) != "http://example.com" {
+			t.Fatalf("header naming %s: peer=%t client=%s origin=%s", client, installDefault.Peer(r), installDefault.ClientAddr(r), installDefault.Origin(r))
+		}
+	}
+	// The same loopback peer on a direct connection is still trusted.
+	direct := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	direct.RemoteAddr = "127.0.0.1:40000"
+	direct.Header.Set("X-Forwarded-For", "203.0.113.66")
+	if !installDefault.Peer(direct) || installDefault.ClientAddr(direct) != "203.0.113.66" {
+		t.Fatal("a direct loopback proxy lost its trust")
+	}
+}
+
+// A listed entry's PROXY command that names no client (v2 AF_UNSPEC, v1
+// UNKNOWN) leaves the entry as RemoteAddr. When the entry runs on this host
+// that address is a local one, yet the bytes are the client's: the request
+// is neither from this host nor from a trusted proxy.
+func TestAnUnnamedRelayIsNeitherSameHostNorATrustedProxy(t *testing.T) {
+	both, _ := NewProxyTrust("192.0.2.1", func() bool { return true })
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/settings", nil)
+	r.RemoteAddr = "192.0.2.1:50000"
+	r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 8800}))
+	r.Header.Set("X-Forwarded-For", "203.0.113.66")
+	r.Header.Set("X-Forwarded-Proto", "https")
+	if !both.Peer(r) {
+		t.Fatal("the unmarked request should be trusted: the case would prove nothing")
+	}
+	r = r.WithContext(WithRelayedPeer(r.Context(), r.RemoteAddr))
+	if both.Peer(r) || both.ClientAddr(r) != "192.0.2.1" || both.Origin(r) != "http://example.com" {
+		t.Fatalf("unnamed relay: peer=%t client=%s origin=%s", both.Peer(r), both.ClientAddr(r), both.Origin(r))
 	}
 }
 

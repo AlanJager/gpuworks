@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,8 +23,14 @@ import (
 // returns it once it is listening.
 func runProxyApp(t *testing.T, addr, entries string, logs io.Writer) *App {
 	t.Helper()
+	return runProxyAppWith(t, addr, entries, "", logs)
+}
+
+// runProxyAppWith is runProxyApp that also trusts proxies.
+func runProxyAppWith(t *testing.T, addr, entries, proxies string, logs io.Writer) *App {
+	t.Helper()
 	dir := t.TempDir()
-	a, err := New(Config{Addr: addr, ProxyProtocolFrom: entries, DataDir: dir, DBPath: filepath.Join(dir, "gpuworks.db"),
+	a, err := New(Config{Addr: addr, ProxyProtocolFrom: entries, TrustedProxies: proxies, DataDir: dir, DBPath: filepath.Join(dir, "gpuworks.db"),
 		AdminUser: "admin", AdminPassword: "gpuworks-test-password-2026"}, slog.New(slog.NewTextHandler(logs, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +152,52 @@ func TestATCPEntrysHeaderNamesTheClientEverywhere(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "proxy_protocol_from") {
 		t.Fatalf("a relayed connection was refused:\n%s", logs.String())
+	}
+}
+
+// gpuworks install trusts 127.0.0.1/32 and ::1/128 as proxies. A header
+// that names a loopback client, or names none, makes no client a trusted
+// proxy: changing X-Forwarded-For on every attempt still runs into the
+// throttle, and the access log names what the header named.
+func TestARelayedClientIsNeverATrustedProxy(t *testing.T) {
+	entryIP := testEntryAddress(t)
+	// The entry's own address is a trusted proxy too, as an entry on this
+	// host would be under same-host trust: a header that names no client
+	// leaves it as the request's address.
+	for _, tc := range []struct{ named, want string }{{"127.0.0.1", "127.0.0.1"}, {"", entryIP.String()}} {
+		logs := &lockedBuffer{}
+		a := runProxyAppWith(t, netip.AddrPortFrom(entryIP, 0).String(), entryIP.String(), "127.0.0.1/32,::1/128,"+entryIP.String(), logs)
+		entry := startTCPEntry(t, a.Addr(), entryIP)
+		entry.names(tc.named)
+		throttled := false
+		for i := range 20 {
+			client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 30 * time.Second}
+			req, _ := http.NewRequest(http.MethodPost, entry.url()+"/api/v1/auth/login",
+				strings.NewReader(`{"username":"nobody","password":"wrong"}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Forwarded-For", "203.0.113."+strconv.Itoa(i+1))
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusTooManyRequests {
+				throttled = true
+				break
+			}
+		}
+		if !throttled {
+			t.Fatalf("header naming %q: a forged X-Forwarded-For on each attempt escaped the throttle", tc.named)
+		}
+		var line string
+		for _, l := range strings.Split(logs.String(), "\n") {
+			if strings.Contains(l, `msg="http request"`) && strings.Contains(l, "path=/api/v1/auth/login") {
+				line = l
+			}
+		}
+		if !strings.Contains(line+" ", "client_addr="+tc.want+" ") || strings.Contains(line, "203.0.113.") {
+			t.Fatalf("header naming %q: login line does not name %s:\n%s", tc.named, tc.want, line)
+		}
 	}
 }
 

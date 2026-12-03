@@ -23,6 +23,8 @@ func TestParseSourcesRefusesWhatWouldLetAnyoneNameAClient(t *testing.T) {
 		{"0.0.0.0/0", "every address"},
 		{"::/0", "every address"},
 		{"fe80::1%eth0", "zone"},
+		{"::ffff:0:0/95", "IPv4-mapped"},
+		{"::ff00:0:0/88", "IPv4-mapped"},
 		{"haproxy.example", "neither an IP address nor a CIDR"},
 		{"192.0.2.1/33", "neither an IP address nor a CIDR"},
 	} {
@@ -56,6 +58,9 @@ func TestSourcesContainTheListedEntries(t *testing.T) {
 	}
 	if s.Contains(&net.UnixAddr{Name: "/run/x.sock", Net: "unix"}) {
 		t.Error("a unix peer is listed")
+	}
+	if again, err := ParseSources([]string{"192.0.2.10", "192.0.2.10/32", "::ffff:192.0.2.10"}); err != nil || len(again.prefixes) != 1 {
+		t.Errorf("one entry written three ways = %v, %v", again.prefixes, err)
 	}
 	if empty, err := ParseSources(nil); err != nil || !empty.Empty() {
 		t.Errorf("ParseSources(nil) = %+v, %v", empty, err)

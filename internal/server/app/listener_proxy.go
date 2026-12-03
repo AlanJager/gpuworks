@@ -102,11 +102,15 @@ func withProxyConn(ctx context.Context, c net.Conn) context.Context {
 	return ctx
 }
 
-// withArrival marks a request whose connection a listed entry relayed: its
-// RemoteAddr is the client, and the entry is the socket's peer.
+// withArrival marks a request whose connection a listed entry relayed for a
+// client: its RemoteAddr is the client the header named, or the entry when
+// the header named none (v2 AF_UNSPEC, v1 UNKNOWN), and the entry is the
+// socket's peer. Either way the request is no direct peer's: neither
+// trusted_proxies nor same-host trust applies to it. Only a LOCAL command,
+// the entry's own connection, is left unmarked.
 func withArrival(r *http.Request) *http.Request {
 	pc, _ := r.Context().Value(proxyConnKey{}).(*proxyproto.Conn)
-	if pc == nil || !pc.Relayed() {
+	if pc == nil || !pc.Proxied() {
 		return r
 	}
 	return r.WithContext(auth.WithRelayedPeer(r.Context(), pc.SocketRemoteAddr().String()))

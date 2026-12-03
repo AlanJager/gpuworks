@@ -100,10 +100,15 @@ func startTCPEntry(t *testing.T, target string, from netip.Addr) *tcpEntry {
 	return e
 }
 
-// names sets the client the next connections' headers name.
+// names sets the client the next connections' headers name; "" sends a
+// PROXY command that names none (AF_UNSPEC), as HAProxy does for a client
+// on a UNIX socket.
 func (e *tcpEntry) names(client string) {
 	e.mu.Lock()
-	e.client = netip.MustParseAddr(client)
+	e.client = netip.Addr{}
+	if client != "" {
+		e.client = netip.MustParseAddr(client)
+	}
 	e.mu.Unlock()
 }
 
@@ -128,8 +133,11 @@ func (e *tcpEntry) relay(c net.Conn) {
 		_ = c.Close()
 		_ = up.Close()
 	}()
-	port := uint16(c.RemoteAddr().(*net.TCPAddr).Port)
-	if _, err := up.Write(proxyV2(netip.AddrPortFrom(client, port), netip.MustParseAddrPort(e.target))); err != nil {
+	header := []byte("\r\n\r\n\x00\r\nQUIT\n\x21\x00\x00\x00")
+	if client.IsValid() {
+		header = proxyV2(netip.AddrPortFrom(client, uint16(c.RemoteAddr().(*net.TCPAddr).Port)), netip.MustParseAddrPort(e.target))
+	}
+	if _, err := up.Write(header); err != nil {
 		return
 	}
 	done := make(chan struct{}, 2)

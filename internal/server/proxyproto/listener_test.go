@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -133,8 +134,8 @@ func TestAHealthCheckFromAListedEntryKeepsTheSocketPeer(t *testing.T) {
 	if _, err := client.Write(append(raw, "GET /api/v1/readyz HTTP/1.1\r\n"...)); err != nil {
 		t.Fatal(err)
 	}
-	if c.Relayed() || c.RemoteAddr().String() != client.LocalAddr().String() {
-		t.Fatalf("LOCAL: relayed = %t, RemoteAddr = %s", c.Relayed(), c.RemoteAddr())
+	if c.Relayed() || c.Proxied() || c.RemoteAddr().String() != client.LocalAddr().String() {
+		t.Fatalf("LOCAL: relayed = %t, proxied = %t, RemoteAddr = %s", c.Relayed(), c.Proxied(), c.RemoteAddr())
 	}
 	if got := readAll(t, c, 4); got != "GET " || len(seen.list()) != 0 {
 		t.Fatalf("after LOCAL = %q, refusals %+v", got, seen.list())
@@ -287,6 +288,96 @@ func TestTLSAfterTheHeader(t *testing.T) {
 	}
 	if secure.RemoteAddr().String() != src.String() || secure.LocalAddr().String() != client.RemoteAddr().String() {
 		t.Fatalf("TLS conn: remote %s local %s", secure.RemoteAddr(), secure.LocalAddr())
+	}
+}
+
+// A PROXY command that names no client still carries the client's bytes:
+// the connection is proxied, though its RemoteAddr stays the entry's.
+func TestAProxyCommandThatNamesNoClientIsStillProxied(t *testing.T) {
+	for name, header := range map[string][]byte{
+		"v1 UNKNOWN":     []byte("PROXY UNKNOWN\r\n"),
+		"v2 AF_UNSPEC":   encodeV2(0x21, 0x00, nil, nil),
+		"v2 UNSPEC+TLVs": encodeV2(0x21, 0x00, nil, []byte{0x04, 0x00, 0x01, 'x'}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, client, seen := pair(t, loopbackListed, time.Second)
+			if _, err := client.Write(append(header, "GET "...)); err != nil {
+				t.Fatal(err)
+			}
+			if !c.Proxied() || c.Relayed() || c.RemoteAddr().String() != client.LocalAddr().String() {
+				t.Fatalf("proxied = %t, relayed = %t, RemoteAddr = %s", c.Proxied(), c.Relayed(), c.RemoteAddr())
+			}
+			if got := readAll(t, c, 4); got != "GET " || len(seen.list()) != 0 {
+				t.Fatalf("after the header = %q, refusals %+v", got, seen.list())
+			}
+		})
+	}
+	// A connection from an address not listed is never proxied.
+	c, client, _ := pair(t, Sources{}, time.Second)
+	if _, err := client.Write([]byte("GET ")); err != nil {
+		t.Fatal(err)
+	}
+	if c.Proxied() {
+		t.Fatal("an unlisted connection is proxied")
+	}
+}
+
+// A caller's read deadline earlier than the header's own is in force while
+// the header is read, and its timeout is no refusal of the entry.
+func TestAnEarlierCallerDeadlineEndsTheHeaderRead(t *testing.T) {
+	c, _, seen := pair(t, loopbackListed, 10*time.Second)
+	if err := c.SetReadDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	_, err := c.Read(make([]byte, 1))
+	var timeout net.Error
+	if !errors.As(err, &timeout) || !timeout.Timeout() || time.Since(started) > 5*time.Second {
+		t.Fatalf("Read = %v after %s, want the caller's deadline", err, time.Since(started))
+	}
+	if len(seen.list()) != 0 {
+		t.Fatalf("the caller's own deadline was reported as the entry's fault: %+v", seen.list())
+	}
+}
+
+// A deadline the caller sets while the header is read is the one in force
+// afterwards, never replaced by an older one.
+func TestADeadlineSetWhileTheHeaderIsReadStands(t *testing.T) {
+	c, client, _ := pair(t, loopbackListed, 5*time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Proxied()
+	}()
+	time.Sleep(50 * time.Millisecond)
+	// As net/http aborts a read: a deadline in the past.
+	if err := c.SetReadDeadline(time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if _, err := client.Write([]byte("PROXY UNKNOWN\r\nGET ")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Conn.Read(make([]byte, 1))
+	var timeout net.Error
+	if !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Fatalf("after the header read the socket deadline is not the caller's: %v", err)
+	}
+}
+
+// A header cut short is told apart from no header at all.
+func TestAHeaderCutShortIsNotReportedAsMissing(t *testing.T) {
+	c, client, seen := pair(t, loopbackListed, time.Second)
+	if _, err := client.Write([]byte("PROXY TCP4 198.51.100.7")); err != nil {
+		t.Fatal(err)
+	}
+	_ = client.(*net.TCPConn).CloseWrite()
+	if _, err := c.Read(make([]byte, 1)); err == nil {
+		t.Fatal("a cut-short header was accepted")
+	}
+	got := seen.list()
+	if len(got) != 1 || errors.Is(got[0].Err, ErrMissing) || !strings.Contains(got[0].Err.Error(), "cut short") {
+		t.Fatalf("refusals = %+v", got)
 	}
 }
 

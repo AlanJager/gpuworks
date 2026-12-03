@@ -49,13 +49,16 @@ func NewProxyTrust(list string, sameHost func() bool) (*ProxyTrust, []string) {
 }
 
 // Peer reports whether the peer that sent r may supply forwarded headers. A
-// nil ProxyTrust trusts nobody, and nobody is trusted again for a request
-// another member forwarded: that member already decided.
+// nil ProxyTrust trusts nobody. Nobody is trusted for a request that did not
+// come from a direct peer: one a TCP entry relayed (the address its header
+// names is no socket, so trusted_proxies cannot apply to it, a loopback one
+// least of all), or one another member forwarded (that member already
+// decided).
 func (p *ProxyTrust) Peer(r *http.Request) bool {
 	if p == nil {
 		return false
 	}
-	if a, ok := arrivalOf(r); ok && a.forwarded {
+	if _, ok := arrivalOf(r); ok {
 		return false
 	}
 	ip := hostIP(r.RemoteAddr)
@@ -144,14 +147,10 @@ func (p *ProxyTrust) contains(ip net.IP) bool {
 // fromThisHost reports a connection made from this host: a loopback peer, or
 // one whose address is the very address it reached. A connection to a local
 // address leaves from that address, and the kernel drops a packet from outside
-// that claims a local source, so a remote peer cannot pass for this host. A
-// relayed connection (a PROXY protocol header) or a forwarded request never
-// is: its bytes come from the client, whichever host the relay runs on, and a
-// header naming a loopback address proves nothing.
+// that claims a local source, so a remote peer cannot pass for this host. Peer
+// asks only for a direct peer's request: a relayed connection or a forwarded
+// request never gets here.
 func fromThisHost(r *http.Request, peer net.IP) bool {
-	if _, ok := arrivalOf(r); ok {
-		return false
-	}
 	if peer.IsLoopback() {
 		return true
 	}

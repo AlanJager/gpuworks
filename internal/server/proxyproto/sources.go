@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -19,6 +20,7 @@ var (
 	loopback6    = netip.MustParseAddr("::1")
 	unspecified4 = netip.IPv4Unspecified()
 	unspecified6 = netip.IPv6Unspecified()
+	mapped4      = netip.MustParsePrefix("::ffff:0:0/96")
 )
 
 // ParseSources parses entries, each an IP address or a CIDR. An entry that
@@ -36,7 +38,9 @@ func ParseSources(entries []string) (Sources, error) {
 		if err != nil {
 			return Sources{}, err
 		}
-		s.prefixes = append(s.prefixes, prefix)
+		if !slices.Contains(s.prefixes, prefix) {
+			s.prefixes = append(s.prefixes, prefix)
+		}
 	}
 	return s, nil
 }
@@ -63,6 +67,10 @@ func parseEntry(raw string) (netip.Prefix, error) {
 		return netip.Prefix{}, fmt.Errorf("%q covers a loopback address", raw)
 	case prefix.Contains(unspecified4) || prefix.Contains(unspecified6):
 		return netip.Prefix{}, fmt.Errorf("%q covers the unspecified address", raw)
+	case prefix.Addr().Is6() && prefix.Overlaps(mapped4):
+		// A peer's IPv4-mapped address is compared as IPv4, so this part
+		// of the prefix could never match.
+		return netip.Prefix{}, fmt.Errorf("%q covers IPv4-mapped addresses without being one; write the IPv4 addresses instead", raw)
 	}
 	return prefix, nil
 }
