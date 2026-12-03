@@ -1,6 +1,6 @@
 # ADR 0093: A Separately Built Server Can Add Install Steps That Run With the Service Stopped; a Build With the Cluster Runtime Uses One to Convert a SQLite Main Database to a Single-Member Replicated Database
 
-Date: 2026-12-01 · Status: Accepted (adds a `cli.Options` extension point to [ADR 0070](0070-extension-tiers-and-edition-boundary.md), used by the cluster runtime of [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md); does not change the `InstallHook` contract). Amendment proposed on 2026-12-03: a new binary's `install` and `upgrade` convert a SQLite single node, and upgrades driven by an already-shipped binary are refused with a code, replacing decisions 3 and 7 and the last item of Consequences and amending two points of decision 2; see "Amendment (2026-12-03)" at the end
+Date: 2026-12-01 · Status: Accepted (adds a `cli.Options` extension point to [ADR 0070](0070-extension-tiers-and-edition-boundary.md), used by the cluster runtime of [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md); does not change the `InstallHook` contract). Amendment proposed on 2026-12-03: an enterprise binary's `install` and `upgrade` convert a SQLite single node, upgrades driven by an already-shipped binary are refused with a code, and the community edition's `upgrade` and console upload do not change; it replaces decisions 3 and 7 and the last item of Consequences and amends two points of decision 2; see "Amendment (2026-12-03)" at the end
 
 ## Background
 
@@ -49,7 +49,7 @@ A single-member replicated database used to exist only on cluster members instal
 
 2. **Order inside `install`.** Applies only to builds that register stopped-service steps.
 
-   > Step 4's pending-install record is now also written by `upgrade`; an `install` with stopped-service steps takes the upgrade lock and, in step 4 when it writes the record, removes this installation's console upgrade marker. See R2 and R3 of "Amendment (2026-12-03)" at the end (proposed).
+   > Only in builds that register stopped-service steps: step 4's pending-install record is now also written by `upgrade`; `install` takes the upgrade lock and, in step 4 when it writes the record, removes this installation's console upgrade marker. See R2 and R3 of "Amendment (2026-12-03)" at the end (proposed).
 
    1. **Cluster members.** In a build with stopped-service steps, `install` always refuses the data directory of a control-plane cluster member (`selfinstall.ClusterMember`), whether or not a step has work, and changes nothing. Members are installed and upgraded by the cluster commands.
    2. **`Check`.** Runs after preflight and before the binary is replaced and `server.yaml` or data is written; a refusal leaves all of them untouched. Migrating a legacy shared root and recording layout changes happen before preflight, as before.
@@ -181,9 +181,11 @@ A single-member replicated database used to exist only on cluster members instal
 
 Implemented: `ServiceStoppedStep`, `cli.Options.ServiceStoppedSteps`, the points where `install` runs them (refusing cluster members, `Check`, the stop and its confirmation, the snapshot, `Apply`), `Command.As`, counting the replicated database directory as an existing database, keeping it owner-only when the tree is handed over, `SQLiteConversionRequiredError`, and `store.InspectRuntimeSQLite` and `ConvertRuntimeSQLite`. The four tickets under Consequences are outside this ADR's implementation.
 
-## Amendment (2026-12-03): Upgrading a SQLite Single Node With the New Package Converts It; Upgrades Driven by an Already-Shipped Binary Are Refused With a Code
+## Amendment (2026-12-03): An Enterprise Binary Converts a SQLite Single Node When It Upgrades It; the Community Edition's `upgrade` and Console Upload Do Not Change
 
-Status: Proposed. This section replaces decisions 3 and 7 and the last item of Consequences, and amends two points of decision 2: the pending-install record is now also written by `upgrade` (R2), and an `install` with stopped-service steps takes the upgrade lock and removes this installation's console upgrade marker when it writes the record (R3).
+Status: Proposed. This section replaces decisions 3 and 7 and the last item of Consequences, and amends two points of decision 2. Both points apply only in builds that register stopped-service steps:
+- the pending-install record is now also written by `upgrade` (R2);
+- an `install` with stopped-service steps takes the upgrade lock and removes this installation's console upgrade marker when it writes the record (R3).
 
 ### The product owner's decisions
 
@@ -193,18 +195,23 @@ Status: Proposed. This section replaces decisions 3 and 7 and the last item of C
 2. **An upgrade driven by an already-shipped binary does not need to convert (2026-12-03, after 1).**
    - Such upgrades are an `upgrade` run by the installed old binary, and a console upload on an already-shipped server.
    - They are refused with a code that points to the new package's `install --dir`.
+3. **`upgrade` does not affect the community edition (2026-12-03, after 2).**
+   - In the owner's words: "upgrade 这个不要影响开源版本，只是说他如果是 ee 版本的二进制有这个效果就行" — the upgrade change must not affect the open-source edition; it only needs to take effect when the binary is an enterprise one.
+   - So a community build's `upgrade` and console upload behave exactly as today: no new probe, no new failure mode and no new refusal.
+   - The automatic conversion happens only when the binary running the upgrade is an enterprise binary.
 
-The mechanism below is this amendment's proposal, not the product owner's decision. It covers which paths convert, at which step, and what each path does on failure.
+The mechanism below is this amendment's proposal, not the product owner's decision. It sets out which paths convert, at which step, and what each path does on failure.
 
 ### Background
 
-Under decision 3, only `install --dir` run by the new package's binary converts. The enterprise review walked every path by which an existing SQLite single node reaches the new package:
+Under decision 3, only `install --dir` run by the new package's binary converts. The enterprise review walked every path by which an existing SQLite single node reaches the new package.
 
-- `upgrade --archive` and console upload end the same way:
-  - the new server does not start;
-  - an automatic rollback leaves SQLite in place;
-  - the reason is only in the server log (decision 7), so the operator mostly does not see that `install` is what to run.
-- When the new package's binary runs `upgrade --archive`, `reapplyInstallHooks` places `gpuworks-dqlite` first. The server still does not start and is rolled back, and an unusable helper is left behind.
+`upgrade --archive` and console upload end the same way:
+- the new server does not start;
+- an automatic rollback leaves SQLite in place;
+- the reason is only in the server log (decision 7), so the operator mostly does not see that `install` is what to run.
+
+When the new package's binary runs `upgrade --archive`, `reapplyInstallHooks` places `gpuworks-dqlite` first. The server still does not start and is rolled back, and an unusable helper is left behind.
 
 Which release's code runs on each path:
 
@@ -212,128 +219,173 @@ Which release's code runs on each path:
 |---|---|---|
 | The installed binary runs `upgrade` (`--archive`, `--base-url`, the online channel) | The installed binary: it takes `gpuworks` out, stops, snapshots, swaps the binary and starts; if the probe does not answer within 60 seconds it restores the snapshot | Only the new server's `serve` |
 | The new package's binary runs `upgrade` | The new binary | Throughout |
-| Console upload | The running server stages, snapshots, swaps the binary and exits; the `GuardStart` that runs at every later start is the new binary's | Every start of the new binary, before the database is opened |
+| Console upload | The running server: it stages, snapshots, swaps the binary and exits. The `GuardStart` that runs at every later start is the new binary's | Every start of the new binary, before the database is opened |
 | Binary replaced by hand, then `systemctl restart` | None, and there is no snapshot | Only `serve` |
 
 Already-shipped code cannot be changed. So it can neither run the new package's `install` nor refuse early: the only new code that runs after it is the new server itself.
 
 ### Decision
 
-**R1. The conversion happens only on paths where a new binary owns the way back.**
+**R0. Every new behavior sits behind an extension the build registers; the core provides only the neutral seam.**
+
+Two switches decide all the behavior this amendment adds. Both are `cli.Options` seams of [ADR 0070](0070-extension-tiers-and-edition-boundary.md). An open-source build has neither, so its command line and server are byte-for-byte as today.
+
+| Switch | Who has it | What it decides |
+|---|---|---|
+| The running build registers stopped-service steps (`cli.Options.ServiceStoppedSteps`, the same as decision 1) | The enterprise edition | The step probe and orchestration in `upgrade` (R2), the `service-stopped-steps` subcommand (R2), the protocol gate for replicated targets (R6), and `install`'s upgrade lock and console marker removal (R3) |
+| The running build cannot open a SQLite main database (its serving backend is the replicated one, as in [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) decision 1) | The enterprise edition (`linux && dqlite`) | The step-back at the first start after a console upgrade (R3) |
+
+One more neutral seam is added: `cli.Options.ErrorCodes func(error) error`, the build's error-code mapper.
+- The core passes errors through it in three places:
+  - the log written when `serve` fails to start;
+  - the `Error` written into the install history;
+  - the output of `upgrade`, `install` and the maintenance commands.
+- The core itself gives only typed errors (R7) and adds no product code.
+- With no mapper (the open-source build), errors are printed as they are, as today.
+
+**R1. The conversion happens only on paths where an enterprise binary owns the way back.**
 
 | Path | What happens | See |
 |---|---|---|
-| `install` and `upgrade` run by a new binary | Convert with the service stopped | Decision 2, R2 |
-| `upgrade` run by the installed binary (an already-shipped release) | The new server refuses with a code before changing anything, and the old `upgrade` rolls back as usual | R4 |
-| Console upload on an already-shipped server | The new server refuses with a code at its first start and goes back at once | R3 |
-| Console upload on a server with this amendment's core | Refused with 409 before the binary is swapped; nothing changes | R3 |
-| Binary replaced by hand | Every start refuses with a code | R4 |
+| `install` and `upgrade` run by an enterprise binary | Convert with the service stopped | Decision 2, R2 |
+| `upgrade` run by an open-source binary, whatever the target | As today. With an enterprise target: the new server refuses before changing anything, and the old `upgrade` rolls back as usual | R4 |
+| `upgrade` run by an already-shipped enterprise SQLite binary | As the row above | R4 |
+| Console upload on an already-shipped server | Refused with `SERVER_EDITION_MISMATCH` by open-source builds with the edition check (unchanged); otherwise the new enterprise binary refuses with a code at its first start and goes back at once | R3 |
+| An enterprise binary put in place by hand | Every start refuses with a code | R4 |
+
+Switching from the open-source edition to the enterprise edition is done with the enterprise package's `install --dir`, as enterprise ADR 0039 decision 3 says. Running `upgrade --archive` with the enterprise package's own binary also works, because then an enterprise binary runs the upgrade.
+
+The installed open-source binary running `upgrade --archive <enterprise package> --allow-edition-change` behaves as today:
+- it already prints "afterwards run `install --dir`" (`checkEdition`);
+- the new server refuses SQLite and is rolled back after 60 seconds.
 
 Converting inside the old `upgrade`'s 60-second probe is unsafe for the reason the original trade-offs give:
 - how long a conversion takes depends on the size of the database and the speed of the disk;
 - past 60 seconds, the old `upgrade` stops the conversion in progress and restores a snapshot holding only the SQLite files onto the half-done directory.
 
-**R2. `upgrade` runs the target release's stopped-service steps (replaces decision 3).**
+**R2. An enterprise binary's `upgrade` runs the target release's stopped-service steps (replaces decision 3).**
 
-The steps belong to the staged new release, not to the binary running `upgrade`. `upgrade` asks the staged binary, the way it already asks for `edition`.
+This applies only when the running build registers stopped-service steps. An open-source build's `upgrade` stages no helper, probes nothing and writes no record.
 
-- **Protocol.**
-  - The console upgrade protocol `ConsoleUpgradeProtocol` goes from 2 to 3, meaning "answers `service-stopped-steps`".
-  - `upgrade` first asks the staged binary's `console-upgrade-protocol`:
-    - a target speaking 3 or higher must answer. A crash, incomplete output or an unknown subcommand all count as not answering: `upgrade` refuses with `SERVER_UPGRADE_TARGET_CHECK_FAILED` (`release`, `detail`) and changes nothing.
-    - a target below 3 has no steps, as today.
-  - Only `ConsoleUpgradeProtocol` is raised. The two gates on console upload do not change: a SQLite main database requires 1 or higher (`consoleProtocolSQLite`), a replicated one 2 or higher (`consoleProtocolReplica`). So a replicated server speaking protocol 3 can still upload a protocol-2 target.
-- **The hidden subcommand `service-stopped-steps`.** It runs this build's registered steps (`cli.Options.ServiceStoppedSteps`).
-  - Layout: the full `Layout` is read from `server.yaml` under `--dir`, as `readInstallation` does. Only `--dir` is passed on the command line, and the steps get the same layout `install` gives them.
-  - `check --dir <install directory>` runs every step's `Check`.
+The steps belong to the staged new release, not to the binary running `upgrade`. This matters when the two differ. For example, the new enterprise package's binary may be used to install an open-source or older enterprise package; its own steps would then convert a database the target cannot open. So `upgrade` asks the staged binary, the way it already asks for `edition`.
+
+- **Only a build that registers stopped-service steps has the subcommand `service-stopped-steps`.** In an open-source build it is an unknown subcommand, as today.
+  - `version` prints `{"protocol":1}`. This is a signal only enterprise builds give; it does not touch the core's console upgrade protocol.
+  - `check --dir <install directory>` runs every step's `Check`. The full `Layout` is read from `server.yaml` under `--dir`, as `readInstallation` does.
   - `apply --dir … --user <name> --uid <uid> --gid <gid>` runs as whoever runs it; each step's `Apply` drops to the service account the flags give through `Command.As` (decision 4's three branches).
   - It writes one JSON line:
     - to go on: `{"pending":true}`, `{"pending":false}` or `{"done":true}`;
     - to refuse: `{"code":"…","params":{…},"message":"…"}`.
   - Exit codes: 0 for an answer, 1 for a refusal, 2 for unknown usage.
-  - A build that registers no steps answers `{"pending":false}`.
+- **The probe.** `upgrade` first asks the staged binary for `service-stopped-steps version`:
+  - **It answers with a version**: the target must then answer `check`. A crash or incomplete output counts as no answer, and `upgrade` refuses with `*selfinstall.StagedStepsError` (`Release`, `Detail`), changing nothing.
+  - **It does not answer** (an open-source release, an enterprise release from before this amendment, or `version` itself failing): the target has no steps, as today. `version` only prints a constant and should practically never fail; if it does, the result is just today's: the new server refuses and is rolled back after 60 seconds.
+  - **The console upgrade protocol `ConsoleUpgradeProtocol` does not change**, and neither do the two gates on console upload (SQLite 1 or higher, replicated 2 or higher).
 - **Companion files are staged with the binary.** When the archive holds `gpuworks-dqlite`, `upgrade` takes it out with `gpuworks` at staging and puts it beside the staged binary, checked the same way as the binary.
   - So `check` can find it, and it is put in place with the binary before `apply` (step 5).
-  - The steps' contract: `Check` and `Apply` may assume only these two staged files beside the binary.
-  - The core already knows the helper's name (the cluster runtime is in the core behind the `dqlite` tag).
-  - **The helper is put in place only when there are steps, on purpose.** When the staged release does not answer `pending`, the helper taken out is deleted with the staging directory and the installed helper stays, as today (upgrades between enterprise releases do not replace the helper). Always putting it in place would need an amendment to [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) decision 2 adding the helper to the snapshot members, or a rollback would leave the old binary with the new helper; this amendment does not do that. 0108 leaves it out because "`upgrade` does not replace it", and R2 step 5 replaces it when there are steps, so that reason now holds only for upgrades without steps. On the path with steps the previous release is a SQLite build that does not use the helper: after going back with the snapshot by R6, the new helper stays beside the old binary and is never started. A release that raises the helper protocol (`cluster.HelperProtocolVersion`) is still installed with the new package's `install`.
+  - The steps' contract: `Check` and `Apply` may assume only these two files beside the binary.
+  - **The helper is put in place only when there are steps, on purpose.** When the staged release does not answer `pending`, the helper taken out is deleted with the staging directory and the installed helper stays, as today.
+  - Always putting it in place would need an amendment to [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) decision 2 adding the helper to the snapshot members; otherwise a rollback would leave the old binary with the new helper. This amendment does not do that.
+  - 0108 leaves the helper out because "`upgrade` does not replace it", and that reason now holds only for upgrades without steps. On the path with steps the previous release is a SQLite build that does not use the helper: after going back with the snapshot by R6, the new helper stays beside the old binary and is never started.
+  - A release that raises the helper protocol (`cluster.HelperProtocolVersion`) is still installed with the new package's `install`.
 
 Only when the staged release answers `pending` does the order change:
 1. A cluster member is refused as before (`refuseClusterMember`); nothing is touched.
 2. After staging and the edition check, the staged binary's `check` runs. A refusal changes nothing: the step's code and text are printed and the service is left alone.
-3. Hooks, the ownership handover, the stop, the listen-address check and the snapshot are as today; the snapshot's members follow [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md). After the snapshot, `check` runs again, because writing the snapshot may have used up space the conversion needs. A refusal then removes the snapshot and starts the previous service (as in decision 2, step 4).
-4. The pending-install record `.gpuworks-pending-install.json` is written as in decision 2, step 4: the snapshot, the replaced binary, the installed binary, the database fingerprint. This installation's console upgrade marker is removed at the same time: its snapshot is no longer the way back. The marker is removed only at this step, never on a refusal before it: the re-check after the snapshot restarts the previous service when it refuses, and that service may be the new release of a console upgrade not yet confirmed, which needs its marker to count starts and roll back.
-     Before removing the marker it looks at it: a marker whose `to` is the installed release is a console upgrade not yet confirmed, and its `backup` is the snapshot of the last release that worked. The install history then records a failed upgrade, "superseded by `install`" (or "by `upgrade`"), with that `backup`, and the output says "an older way back: <backup>". No new data structure is added.
+3. Hooks, the ownership handover, the stop, the listen-address check and the snapshot are as today; the snapshot's members follow [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md).
+   - After the snapshot, `check` runs again, because writing the snapshot may have used up space the conversion needs.
+   - A refusal then removes the snapshot and starts the previous service (as in decision 2, step 4).
+4. The pending-install record `.gpuworks-pending-install.json` is written as in decision 2, step 4: the snapshot, the replaced binary, the installed binary, the database fingerprint. This installation's console upgrade marker is removed at the same time: its snapshot is no longer the way back.
+   - **The marker is removed only at this step, never on a refusal before it.** When the re-check after the snapshot refuses, it restarts the previous service. That service may be the new release of a console upgrade not yet confirmed, which needs its marker to count starts and roll back.
+   - **Before removing the marker it looks at it.** A marker whose `to` is the installed release is a console upgrade not yet confirmed, and its `backup` is the snapshot of the last release that worked. In that case:
+     - the install history records a failed upgrade, "superseded by `upgrade`" ("by `install`" for `install`), with that `backup`;
+     - the output says "an older way back: <backup>".
+
+     No new data structure is added.
 5. The binary and the helper are put in place, with the same ownership rules as `installStagedBinary`. Then the tree is handed over and the installed binary's `apply` runs.
 6. The service starts and is probed for 60 seconds. The conversion is finished before the start, so the probe's time limit covers only the start.
 
 **Failures.** The rule is the same as for `install`: a failure before the steps change data leaves the previous release running; a failure after they do is not undone automatically.
 - **Refusal at step 2 or 3**: nothing changed, and the previous service keeps running.
 - **Any failure after step 4** (`apply` fails, or the start or the probe fails):
-  - First the database fingerprint in the record is refreshed, as `install` does after a failure with the service stopped (`refreshRecordData`, the `leftStopped` branch of `install.go`). So a later `install --dir` by the operator reuses this snapshot, instead of taking a new one and leaving the cold backup as the only way back.
-  - The snapshot is not restored: it holds no replicated database, so restoring it would put `gpuworks.db` back beside the replicated one, which the next conversion refuses with `CONFLICT`, and the writes made after the conversion would be lost.
-  - The service stays stopped (when the probe fails, the service manager keeps restarting the service that does not come up).
-  - The output is `SERVER_UPGRADE_HELD` (`release`, `backup`). When the step gave a code (for example the enterprise `DATABASE_CONVERSION_FAILED`), it is attached as it is through `messages.WrapProductError`; the core does not read its text.
-  - The text names the snapshot path and "fix the cause, then run this package's `install --dir`". It does not suggest running `upgrade` again: the binary is already in place, so `upgrade` would report that the release is already installed.
-  - The install history records a failed upgrade that was not rolled back.
+  - **The record is refreshed.** First the database fingerprint in the record is refreshed, as `install` does after a failure with the service stopped (`refreshRecordData`, the `leftStopped` branch of `install.go`). So a later `install --dir` by the operator reuses this snapshot, instead of taking a new one and leaving the cold backup as the only way back.
+  - **The snapshot is not restored.** It holds no replicated database, so restoring it would put `gpuworks.db` back beside the replicated one; the next conversion would refuse with `CONFLICT`, and the writes made after the conversion would be lost.
+  - **The service stays stopped.** When the probe fails, the service manager keeps restarting the service that does not come up.
+  - **Output.** The error is `*selfinstall.UpgradeHeldError` (`Release`, `Backup`), with the step's code wrapped inside it unchanged (`messages.WrapProductError`). The text names the snapshot path and "fix the cause, then run this package's `install --dir`". It does not suggest running `upgrade` again: the binary is already in place, so `upgrade` would report that the release is already installed.
+  - **History.** The install history records a failed upgrade that was not rolled back.
 - **Interruptions during `apply`.** A conversion can take a long time; the aim is that a terminal disconnect does not interrupt it:
-  - the `apply` child runs in its own process group, so the terminal's SIGINT and SIGHUP do not reach it;
-  - `upgrade` ignores SIGINT, SIGTERM and SIGHUP until `apply` returns, then reports the result as usual;
-  - the step command's standard error goes to a separate log file `logs/service-stopped-steps-<time>.log`, apart from the service log. When the core opens it as root, it makes the file the service account's at creation (as [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) decision 7 does for restore files), so no root-owned file is left in `logs/`. The middle layer writes no file of its own. Standard output carries only the final JSON line, written after the conversion is done: with the parent gone and the pipe broken, no log line during the conversion hits the broken pipe. The step command should still ignore SIGPIPE; the core does not rely on it;
-  - `install`'s `Apply` does the same;
-  - none of this survives the whole cgroup being ended: host shutdown, `loginctl terminate-session`, distributions with `KillUserProcesses=yes`, and running `upgrade` through `systemd-run` or another unit all send SIGTERM and then SIGKILL to the whole scope or unit. The guide suggests running it in tmux or nohup.
+  - **Process group and signals.**
+    - The `apply` child runs in its own process group, so the terminal's SIGINT and SIGHUP do not reach it.
+    - `upgrade` ignores SIGINT, SIGTERM and SIGHUP until `apply` returns, then reports the result as usual.
+    - `install`'s `Apply` does the same.
+  - **Log and output.**
+    - The step command's standard error goes to a separate log file `logs/service-stopped-steps-<time>.log`, apart from the service log.
+    - When the core opens it as root, it makes the file the service account's at creation (as [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) decision 7 does for restore files), so no root-owned file is left in `logs/`. The middle layer writes no file of its own.
+    - Standard output carries only the final JSON line, written after the conversion is done. With the parent gone and the pipe broken, no log line written during the conversion hits the broken pipe.
+  - **What this does not survive.** None of the above helps when the whole cgroup is ended:
+    - host shutdown;
+    - `loginctl terminate-session`;
+    - distributions with `KillUserProcesses=yes`;
+    - running `upgrade` through `systemd-run` or another unit.
+
+    Each of these sends SIGTERM and then SIGKILL to the whole scope or unit. The guide suggests running the upgrade in tmux or nohup.
   - **Aborting a conversion**: send SIGTERM to `apply`'s process group (`kill -TERM -<pgid>`).
-    - Every process in the group gets it directly: the conversion child, started directly with process credentials, inherits the group, and so does the `gpuworks-dqlite` it starts; the helper also has `Pdeathsig` and ends when its parent dies.
-    - Only on the sudo branch with sudo's `use_pty` does the command run in another session and depend on `service-stopped-steps apply` to forward it: its cancellation sends SIGTERM through `cmd.Cancel`, not the SIGKILL that `exec.CommandContext` sends by default.
-    - No `WaitDelay` is set: after forwarding SIGTERM the middle layer waits until the child exits. Closing the database and syncing directories take time that grows with the database, so no single limit fits every database; an operator who does not want to wait sends SIGKILL.
-    - Both end the same way: the conversion stops at a cancellation point or where it was killed, keeps `.maintenance`, and is handled with `recovery.txt`. The guide and `cli.md` describe this.
-  - **`systemctl stop gpuworks` has no effect during the conversion**: the service was stopped before `apply`, and the conversion runs in the session that runs `upgrade`, not in the service unit's cgroup. If someone runs `systemctl start` during the conversion, the new binary cannot take the runtime lock the import holds, exits, and is restarted every 3 seconds, harmlessly.
-  - The three outcomes after an interruption:
-    - converted: as usual;
-    - stopped during the import: `.maintenance` is left, to be handled with `recovery.txt`;
-    - stopped during the SQLite migration before the import: no marker, and a partly migrated source; the next `install --dir` counts the missing migrations again, continues the migration where it stopped, and imports.
+    - Every process in the group gets it directly: the conversion child, started directly with process credentials, inherits the group, and so does the `gpuworks-dqlite` it starts. The helper also has `Pdeathsig` and ends when its parent dies.
+    - Only on the sudo branch with sudo's `use_pty` does the command run in another session. There it depends on `service-stopped-steps apply` to forward the signal: its cancellation sends SIGTERM through `cmd.Cancel`, not the SIGKILL that `exec.CommandContext` sends by default.
+    - No `WaitDelay` is set: after forwarding, the middle layer waits until the child exits. Closing the database and syncing directories take time that grows with the database, so no single limit fits every database; an operator who does not want to wait sends SIGKILL.
+    - Both end the same way: the conversion stops at a cancellation point or where it was killed, keeps `.maintenance`, and is handled with `recovery.txt`. The enterprise guide describes this.
+  - **`systemctl stop gpuworks` has no effect during the conversion.** The service was stopped before `apply`, and the conversion runs in the session that runs `upgrade`, not in the service unit's cgroup. If someone runs `systemctl start` during the conversion, the new binary cannot take the runtime lock the import holds; it exits and is restarted every 3 seconds, harmlessly.
+  - **The three outcomes after an interruption.**
+    - Converted: as usual.
+    - Stopped during the import: `.maintenance` is left, to be handled with `recovery.txt`.
+    - Stopped during the SQLite migration before the import: no marker, and a partly migrated source. The next `install --dir` counts the missing migrations again, continues the migration where it stopped, and then imports.
 - **`upgrade --check` does not change.** It returns before staging and neither downloads nor unpacks the archive, so it does not report whether a conversion would happen. On the real run the conversion check is step 2, and a refusal there has changed nothing.
 
-So `upgrade --archive` run by the new package's binary converts. The leftover helper goes away too: the refusal comes before the hooks. Open-source releases that carry this core will convert as well, when their installed binary runs `upgrade --archive <enterprise package> --allow-edition-change`.
+So `upgrade --archive` run by the enterprise package's binary converts. The leftover helper goes away too: the refusal comes before the hooks.
 
 **R3. A console upload does not convert.**
 
-- **Upload on an already-shipped server** (today's open-source and enterprise SQLite single nodes). The old server stages as before: a live snapshot, the binary swapped, exit. What happens next is up to the new binary:
-  - The new binary's `GuardStart` decides after it has counted the start and before the database is opened. It acts when all four hold:
+- **Upload on an already-shipped server** (today's open-source and enterprise SQLite single nodes).
+  - Open-source builds with the edition check refuse the enterprise package with `SERVER_EDITION_MISMATCH` (unchanged).
+  - Otherwise the old server stages as before: a live snapshot, the binary swapped, exit. What happens next is up to the new binary.
+  - **When it goes back.** The new binary's `GuardStart` decides after it has counted the start and before the database is opened. It goes back when all four hold:
     - there is an upgrade marker for this release;
-    - this build cannot open a SQLite main database (the serving backend that app hands to `selfinstall` is the replicated one, as in [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) decision 1);
+    - this build cannot open a SQLite main database;
     - the configured main database path (`cfg.DBPath`, the same file `store` checks when it opens) holds a SQLite database;
     - it is not a cluster member.
-  - It then goes back at once, without waiting for three starts:
-    - only `master.key` and `server.yaml` are restored from the snapshot, then the install history is written, and the binary comes last;
-    - **the database is not touched at all**: the main database and its `-wal` and `-shm` stay where they are. The step-back does not go through `restoreFiles` and does not call `discardDatabaseLog`, which deletes `-wal` and `-shm`: when the service manager stops the old server it may SIGKILL it after `TimeoutStopSec` without a checkpoint, so committed transactions may exist only in `-wal`. This build never opened the database, which is newer than the live copy the snapshot took at staging; restoring that copy would lose the writes made after staging;
-    - the install history is written before the binary and records a failed upgrade that was rolled back. Its `Error` is the coded refusal text: `DATABASE_CONVERSION_REQUIRED`, the install directory, and `install --dir`. If the step-back is interrupted between the history and the binary, the next start goes back again, and the history may hold a duplicate entry;
-    - the log gets the same line, with the code;
-    - the marker is removed and the process exits, and the service manager starts the previous release.
-  - If the step-back itself fails (the snapshot is gone, or cannot be written): the marker is kept, the log says so, and the process exits without opening the database. The next start by the service manager tries again.
-  - An operator who then runs the new package's `install --dir` does not run into the old rollback rule: an `install` with stopped-service steps removes this installation's console upgrade marker in decision 2's step 4, when it writes the record, as R2 step 4 does, and records a superseded unconfirmed upgrade the same way (amending decision 2). Such an `install` also takes the upgrade lock `lockUpgrade`, as `upgrade`, console staging and `uninstall` do, so it does not interleave with them. Otherwise, after a successful conversion the main database is no longer SQLite, the step-back condition no longer holds, and `GuardStart` falls back to the old rule: with the starts already past the limit, it would restore the SQLite snapshot and the old binary beside the replicated database.
+
+    Only enterprise builds meet the second condition, so this has no effect on open-source builds: their `GuardStart` is as today.
+  - **It goes back at once, without waiting for three starts.**
+    1. Only `master.key` and `server.yaml` are restored from the snapshot; then the install history is written, and the binary comes last.
+    2. **The database is not touched at all**: the main database and its `-wal` and `-shm` stay where they are. The step-back does not go through `restoreFiles` and does not call `discardDatabaseLog`, which would delete `-wal` and `-shm`:
+       - when the service manager stops the old server, it may SIGKILL it after `TimeoutStopSec` without a checkpoint, so committed transactions may exist only in `-wal`;
+       - this build never opened the database, which is newer than the live copy the snapshot took at staging; restoring that copy would lose the writes made after staging.
+    3. The install history is written before the binary and records a failed upgrade that was rolled back. Its `Error` is the refusal text passed through the build's error-code mapper (R0): the code, the install directory, and `install --dir`. If the step-back is interrupted between the history and the binary, the next start goes back again, and the history may hold a duplicate entry.
+    4. The log gets the same line.
+    5. The marker is removed and the process exits, and the service manager starts the previous release.
+  - **If the step-back itself fails** (the snapshot is gone, or cannot be written): the marker is kept, the log says so, and the process exits without opening the database. The next start by the service manager tries again.
   - **The old console can show only "rolled back"**, not `install --dir`:
     - the server answering is the old one; its `RollbackResult` returns only the phase, and no endpoint reads the history's `Error`;
     - the reason and the way out are only in the server log and the install history;
     - so the enterprise guide's troubleshooting table gains a row: after a console upload, "rolled back" with a main database that is still SQLite means running the new package's `install --dir`.
-- **Upload on a server with this amendment's core.** Before it writes the snapshot or swaps the binary, `StageSelectedInService` asks the staged binary:
-  - The helper is taken out at staging too, as in R2.
-  - With protocol 3 or higher, it runs `service-stopped-steps check`:
-    - `pending`: refused with 409 `DATABASE_CONVERSION_REQUIRED` (`database`, `install_dir`), nothing changed; the console shows `install --dir` from the code;
-    - a step refusal: the step's code is passed through as it is, with 409; `install --dir` would refuse with the same code;
-    - no answer: refused with `SERVER_UPGRADE_TARGET_CHECK_FAILED`.
-  - Below protocol 3, as today.
+- **Upload on a new release: no check before the binary is swapped.**
+  - An enterprise build cannot open SQLite itself, so a running enterprise server's main database is always the replicated one. Its stopped-service steps never have work there, and there is nothing to check before the swap.
+  - An open-source build does not change, by decision 3; it refuses the enterprise package with today's edition check.
+  - So the console path gains no 409, and the core's `docs/reference/api.md` does not change.
+- **An operator who then runs the new package's `install --dir` does not run into the old rollback rule.**
+  - An `install` with stopped-service steps removes this installation's console upgrade marker in decision 2's step 4, when it writes the record, as R2 step 4 does. It records a superseded unconfirmed upgrade the same way.
+  - Without that removal, after a successful conversion the main database is no longer SQLite, the step-back condition no longer holds, and `GuardStart` falls back to the old rule. With the starts already past the limit, it would restore the SQLite snapshot and the old binary beside the replicated database.
+  - Such an `install` also takes the upgrade lock `lockUpgrade`, as `upgrade`, console staging and `uninstall` do, so it does not interleave with them.
+  - Both happen only when stopped-service steps run, that is, only in the enterprise edition. An open-source build's `install` does not change.
 
 **R4. Starts that do not convert refuse with a code (replaces decision 7).**
 
-- Where no path can convert, `serve` still refuses a SQLite main database where it opens the database, and changes nothing. That covers:
-  - an `upgrade` run by an already-shipped binary: the way back is in its hands, and it restores the snapshot after 60 seconds;
+- Where no path can convert, an enterprise `serve` still refuses a SQLite main database where it opens the database, and changes nothing. That covers:
+  - an `upgrade` run by an open-source or already-shipped enterprise binary: the way back is in its hands, and it restores the snapshot after 60 seconds;
   - a binary replaced by hand: there is no snapshot, and nobody owns a way back.
-- **The code.** `SQLiteConversionRequiredError` carries the code `DATABASE_CONVERSION_REQUIRED` (params `database`, `install_dir`), in both the server log and the command-line output.
-  - The core defines this code (`internal/server/messages`); it belongs to an existing type in the core's `store`.
-  - It shares the `DATABASE_CONVERSION_*` prefix with the enterprise codes but no name: the enterprise codes are `INTERRUPTED`, `CONFLICT`, `NO_MASTER_KEY`, `SCHEMA_NEWER`, `DISK_SPACE`, `OWNER`, `CHECK_FAILED` and `FAILED`, checked.
-- **The text.** It first names the way out that holds in every state: unpack this release's package and run its `gpuworks install --dir <install directory>`. `upgrade --archive <package> --dir <install directory>` follows as an equivalent. It ends by saying the source was left unchanged. It does not say "upload it from the console": on an already-shipped server that path does not convert.
-- **Maintenance commands** carry the code too. [ADR 0107](0107-maintenance-commands-open-the-served-backend.md)'s reference to decision 7's "no code" no longer holds.
+- **The error** is still the core `store`'s `*store.SQLiteConversionRequiredError` (`Database`, `InstallDir`). The enterprise error-code mapper turns it into an enterprise code (such as `DATABASE_CONVERSION_REQUIRED`) in the server log, the install history and the maintenance command output.
+- **The text.** It first names the way out that holds in every state: unpack this release's package and run its `gpuworks install --dir <install directory>`. `upgrade --archive <package> --dir <install directory>` follows as an equivalent. It ends by saying the source was left unchanged. It does not say "upload it from the console": on an already-shipped server that path does not convert. The type appears only behind `linux && dqlite`, so an open-source build never meets it.
+- **Maintenance commands** carry the code the same way, through the mapper. [ADR 0107](0107-maintenance-commands-open-the-served-backend.md) says maintenance refusals have "no code"; that means the core defines none. Under this amendment a build may add codes through its own mapper.
 - **The old `upgrade`** itself prints only "upgrade failed and was rolled back" and points to the log file; the code in the log is the way out.
 
 **R5. When the operation directory may be deleted.**
@@ -347,7 +399,7 @@ Once a conversion has succeeded and the new release is confirmed running, `origi
 
 **R6. Going back to the SQLite release from before the conversion.**
 
-- **The way back is only the snapshot or the cold backup.** The steps are:
+- **The way back is only the snapshot or the cold backup.** The steps:
   1. stop the service;
   2. put back the pre-conversion snapshot from `backups/` (the old binary, `gpuworks.db`, `master.key`, `server.yaml`);
   3. move `gpuworks.db.dqlite` and the operation directory away;
@@ -355,169 +407,204 @@ Once a conversion has succeeded and the new release is confirmed running, `origi
 
   Data written after the conversion is not in the snapshot and is gone after going back.
 - **`upgrade` over a replicated database requires the target release to speak console upgrade protocol 2 or higher.** The console already has this requirement ([ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) decision 5).
-  - Protocol 2 started at `7ebc88b3b` (ADR 0108, 2026-12-02) and means the release's upgrade snapshot and restore carry the replicated database. A target below 2 cannot bring the replicated database back when `upgrade` rolls back.
-  - The gate also stops something worse: builds before `42fdb6e73` (2026-11-21) do not refuse a replicated database; they create an empty one and pass the probe, so the result is an "upgrade succeeded" facing an empty platform. Those builds all answer protocol below 2, or do not know the subcommand.
-  - Two other kinds of target are stopped too, both harmless or rare:
+  - **When it applies.** The gate sits behind R0's first switch and applies only in builds that register stopped-service steps. An open-source build's `upgrade` does not have it. An open-source installation's main database is never replicated, and even if someone puts an open-source binary beside a replicated database by hand, its `upgrade` is as today.
+  - **Why 2.** Protocol 2 started at `7ebc88b3b` (ADR 0108, 2026-12-02) and means the release's upgrade snapshot and restore carry the replicated database. With a target below 2, the automatic rollback cannot bring the replicated database back when `upgrade` fails.
+  - **It also stops something worse.** Builds before `42fdb6e73` (2026-11-21) do not refuse a replicated database; they create an empty one and pass the probe, so the result is an "upgrade succeeded" facing an empty platform. Those builds all answer protocol below 2, or do not know the subcommand.
+  - **Two other kinds of target are stopped too**, both harmless or rare:
     - SQLite builds between `42fdb6e73` and `7ebc88b3b`: they refuse the replicated database anyway;
-    - older enterprise builds with the cluster runtime speaking protocol 1: legitimate targets, rare on a single node; their own `install` installs them.
-  - The refusal's code is `SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT` (`release`, `protocol`, `required`); nothing changed. The text states the real condition: the target's upgrade snapshot does not carry the replicated database, a rollback could not keep it, and earlier builds would start on an empty database. Then it points to the snapshot.
+    - older enterprise builds with the cluster runtime speaking protocol 1: legitimate targets, but rare on a single node; their own `install` installs them.
+  - **The refusal.** The error is `*selfinstall.ReplicaTargetError` (`Release`, `Protocol`, `Required`); nothing changed. The text states the real condition:
+    - the target's upgrade snapshot does not carry the replicated database, so a rollback could not keep it;
+    - earlier builds would start on an empty database.
+
+    Then it points to the snapshot.
   - A SQLite build speaking protocol 2 refuses to start on a replicated database, and the rollback has 0108's replicated snapshot, so that case is safe.
 - **New code cannot stop three things**; builds before `42fdb6e73` create an empty database in each:
   - running the old package's own `install --dir`;
   - running `upgrade --archive` with the old package's binary: its snapshot does not carry the replicated database (before ADR 0108, GWKS-606);
   - putting the old binary back by hand.
 
-  The installation guide says to go back only with the snapshot, and how to recover if it happens: stop the service and delete the new `gpuworks.db`, `-wal` and `-shm`; the replicated database is still there unchanged.
-- **No on-disk marker** is added to stop these old binaries. A marker that old binaries do not know can only stop them by putting a placeholder at `gpuworks.db`, such as a directory of that name. Every new path that opens, snapshots, restores or uninstalls the database would then have to know it, while the three remaining cases are all misuse and recoverable without loss.
+  The enterprise guide says to go back only with the snapshot, and how to recover if it happens: stop the service and delete the new `gpuworks.db`, `-wal` and `-shm`; the replicated database is still there unchanged.
+- **No on-disk marker** is added to stop these old binaries.
+  - A marker that old binaries do not know can only stop them by putting a placeholder at `gpuworks.db`, such as a directory of that name. Every new path that opens, snapshots, restores or uninstalls the database would then have to know it.
+  - The three remaining cases are all misuse, and recoverable without loss.
 
 **R7. The community edition does not change; cluster members are refused as before; build tags.**
 
-- Every new behavior depends on one of two conditions: the build registers stopped-service steps, or the main database is the replicated one. An open-source build has neither.
-  - `service-stopped-steps` answers `{"pending":false}` in an open-source build;
-  - R3's condition requires "this build cannot open SQLite", which an open-source build does not meet.
-- `service-stopped-steps`, protocol 3 and the core parts of R3 and R4 carry no build tag. Deciding and performing the conversion stays behind `linux && dqlite` (decision 8). Nothing is embedded, so untagged builds and tests need no helper.
-- Cluster members: `upgrade` still refuses with `ErrClusterMember`, the console with `cluster_member`, and R3's condition excludes members.
+- **The community edition.** An open-source build neither registers stopped-service steps nor serves the replicated backend, so:
+  - `upgrade` stages no helper and does not probe the staged binary (which receives only today's version query and `edition`). It writes no record and has no protocol gate for replicated databases;
+  - console staging is as today (version query, `console-upgrade-protocol`, `edition`), with unchanged protocol gates;
+  - `GuardStart` has no step-back branch;
+  - `install` takes no upgrade lock and removes no console marker;
+  - `service-stopped-steps` is an unknown subcommand;
+  - with no error-code mapper, errors are printed as they are;
+  - no product code and no HTTP error is added.
+- **Cluster members.** `upgrade` still refuses with `ErrClusterMember`, the console with `cluster_member`, and R3's condition excludes members.
+- **Build tags.**
+  - The seam itself (dispatching the subcommand, the `upgrade` and `install` orchestration, `GuardStart`'s decision, the error-code mapper) carries no build tag; the switches decide whether it acts.
+  - Deciding and performing the conversion stays behind `linux && dqlite` (decision 8).
+  - Nothing is embedded, so untagged builds and tests need no helper.
 
 ### Outcome of each path
 
 | Path | Outcome | What the operator sees |
 |---|---|---|
-| Open source with the edition check, the installed binary runs `upgrade --archive` without the flag | Refused, nothing changed (unchanged) | Command-line text asking for `--allow-edition-change` |
-| Already-shipped open source with `--allow-edition-change`, or open source from before the edition check, the installed binary runs `upgrade --archive` | No conversion. The new server refuses before changing anything; the old `upgrade` rolls back after 60 seconds; still SQLite (R4) | The old `upgrade` prints "upgrade failed and was rolled back" and points to the log; the log has `DATABASE_CONVERSION_REQUIRED` with `install --dir` |
+| An open-source binary runs `upgrade`, with any target and any flags | As today (R7) | As today |
+| Among them: the installed open-source binary runs `upgrade --archive <enterprise package> --allow-edition-change` | No conversion. The new server refuses before changing anything and is rolled back after 60 seconds; still SQLite (as today) | `checkEdition` still says to run `install --dir` afterwards; the old `upgrade` prints "upgrade failed and was rolled back" and points to the log; the new server's log has the enterprise code and `install --dir` |
 | A single node installed from an old SQLite enterprise package, the installed binary runs `upgrade --archive` | As the row above | As the row above |
-| The new package's binary runs `install --dir` | Converts (unchanged) | A refusal is the step's code and the service is left alone; a failure leaves the service stopped and names the snapshot and `recovery.txt` |
-| The new package's binary runs `upgrade --archive <package> --dir <install directory>` | **Converts** (R2) | A refusal is the step's code and the service is left alone; a failure, or not starting after the conversion, is `SERVER_UPGRADE_HELD` with the step's code attached; the service stays stopped, and the output names the snapshot and "run `install --dir`" |
-| A later open-source release with this amendment's core runs `upgrade --archive <enterprise package> --allow-edition-change` | **Converts**, as the row above | As the row above |
-| A server with this amendment's core runs `upgrade` to a cluster-runtime package below protocol 3 | No steps; the new server refuses and is rolled back (as today) | As the second row |
+| The enterprise package's binary runs `install --dir` (over open source or an old SQLite enterprise node) | Converts (unchanged) | A refusal is the step's code and the service is left alone; a failure leaves the service stopped and names the snapshot and `recovery.txt` |
+| The enterprise package's binary runs `upgrade --archive <package> --dir <install directory>` | **Converts** (R2) | A refusal is the step's code and the service is left alone. A failure, or not starting after the conversion, is `UpgradeHeldError` (mapped to the enterprise's code) with the step's code attached; the service stays stopped, and the output names the snapshot and "run `install --dir`" |
+| An enterprise binary runs `upgrade` to an open-source release or an enterprise release from before this amendment | The target does not answer `version`, so there are no steps; as today | As today |
 | Console upload, open source with the edition check | Refused, nothing changed (unchanged) | 409 `SERVER_EDITION_MISMATCH` |
-| Console upload on an already-shipped release (open source from before the edition check, or enterprise SQLite) | No conversion. The new binary goes back at its first start; the database is untouched (R3) | The console shows "rolled back" without a reason; the log and the install history have `DATABASE_CONVERSION_REQUIRED` with `install --dir`; the enterprise guide's troubleshooting table has this row |
-| Console upload on a SQLite server with this amendment's core, of a package that needs a conversion | Refused, nothing changed (R3) | 409 `DATABASE_CONVERSION_REQUIRED`; the console shows `install --dir` |
+| Console upload, open source from before the edition check, or enterprise SQLite | No conversion. The new enterprise binary goes back at its first start; the database and its `-wal` and `-shm` are untouched (R3) | The console shows "rolled back" without a reason; the log and the install history have the code and `install --dir`; the enterprise guide's troubleshooting table has this row |
+| Console upload, an enterprise server running on a replicated database | As ADR 0108; no conversion (there is nothing to convert) | As today |
 | Online channel, `gpuworks upgrade` | Refused until the enterprise channel opens (GWKS-612, unchanged); afterwards it depends on which binary runs it, as the matching `--archive` row | — |
-| `--base-url` | As `--archive`: refused and rolled back when an already-shipped binary runs it, converts when a new one does | As the matching row |
-| The new binary runs `migrate`, `reset-password` or a plugin command on an unconverted database | Refused, nothing changed | `DATABASE_CONVERSION_REQUIRED` |
-| Binary replaced by hand, then `systemctl restart` | No conversion; every start refuses and the database is untouched; `Restart=always` restarts every 3 seconds | `DATABASE_CONVERSION_REQUIRED` in the journal; running the package's `install --dir` recovers, and converts |
+| `--base-url` | As the matching `--archive` row | As the matching row |
+| An enterprise binary runs `migrate`, `reset-password` or a plugin command on an unconverted database | Refused, nothing changed | The enterprise code and `install --dir` |
+| An enterprise binary put in place by hand, then `systemctl restart` | No conversion; every start refuses and the database is untouched; `Restart=always` restarts every 3 seconds | The enterprise code and `install --dir` in the journal; running the package's `install --dir` recovers, and converts |
 | After the conversion, a pre-conversion backup was put back without moving the replicated database away | Refused (unchanged) | `DATABASE_CONVERSION_CONFLICT` (an enterprise code) |
 | A cluster member's data directory | Refused (unchanged) | — |
-| After the conversion, the new binary runs `upgrade --archive` to a target below protocol 2 | Refused, nothing changed (R6) | `SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT`, pointing to the snapshot |
-| After the conversion, the new binary runs `upgrade --archive` to a SQLite package speaking protocol 2 or higher | The old release refuses the replicated database; automatic rollback to the new release and its replicated database (0108) | "upgrade failed and was rolled back" |
+| After the conversion, an enterprise binary runs `upgrade --archive` to a target below protocol 2 | Refused, nothing changed (R6) | `ReplicaTargetError`, pointing to the snapshot |
+| After the conversion, an enterprise binary runs `upgrade --archive` to a SQLite package speaking protocol 2 or higher | The old release refuses the replicated database; automatic rollback to the new release and its replicated database (0108) | "upgrade failed and was rolled back" |
 | After the conversion, an old SQLite package is uploaded from the console | Refused below protocol 2 (unchanged); from protocol 2, as the row above, with `GuardStart` going back | `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`, or "rolled back" |
 | After the conversion, the old package's `install` runs, or the old package's binary runs `upgrade`, or the old binary is put back by hand | Out of new code's reach. Builds after `42fdb6e73` refuse to start; builds before it create an empty database (R6) | The guide says not to, and how to recover |
 
-### Product codes
+### Error types and product codes
 
-The core adds four codes (`internal/server/messages`), each with en and zh text in `ui/src/i18n/locales`. None of them is tied to a step, and the core emits no enterprise code:
+**The core adds no product code.** It gives only typed errors, which callers tell apart with `errors.As`, as decision 8 and [ADR 0107](0107-maintenance-commands-open-the-served-backend.md) do. All four types appear only on enterprise paths:
 
-| Code | Params | When | Where it appears |
-|---|---|---|---|
-| `DATABASE_CONVERSION_REQUIRED` | `database`, `install_dir` | A SQLite main database met outside a path that converts (R3, R4) | Server log, install history, maintenance command and `upgrade` output, 409 on console upload |
-| `SERVER_UPGRADE_HELD` | `release`, `backup` | `upgrade` failed after running the steps; the service stays stopped and nothing is rolled back automatically (R2); a code from the step is attached as it is | Command-line `upgrade` output, install history |
-| `SERVER_UPGRADE_TARGET_CHECK_FAILED` | `release`, `detail` | A target speaking protocol 3 or higher did not answer `service-stopped-steps` (R2, R3) | Command-line `upgrade` output, 409 on console upload |
-| `SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT` | `release`, `protocol`, `required` | The main database is replicated and the `upgrade` target speaks protocol below 2 (R6) | Command-line `upgrade` output |
+| Type | Fields | When |
+|---|---|---|
+| `*store.SQLiteConversionRequiredError` (existing) | `Database`, `InstallDir` | A SQLite main database met outside a path that converts (R3, R4); only behind `linux && dqlite` |
+| `*selfinstall.UpgradeHeldError` | `Release`, `Backup`, wrapping the step's error | `upgrade` failed after running the steps; the service stays stopped and nothing is rolled back automatically (R2) |
+| `*selfinstall.StagedStepsError` | `Release`, `Detail` | A target that answered `version` did not answer `check` or `apply` (R2) |
+| `*selfinstall.ReplicaTargetError` | `Release`, `Protocol`, `Required` | The main database is replicated and the `upgrade` target speaks protocol below 2 (R6) |
 
-Decision 8 stands: a step's codes and text belong to the build that registers it. On `upgrade` and console upload the core passes the code in `service-stopped-steps`'s one JSON line on as it is, without reading its text. The command line prints the code with an error, as the `plugin` command does.
-
-The new 409 codes on console upload go into `docs/reference/api.md`. The route does not change, so the route inventory does not either.
+- **Codes.** The enterprise error-code mapper (R0) maps these four types to the enterprise's own codes, for example `DATABASE_CONVERSION_REQUIRED`, `SERVER_UPGRADE_HELD`, `SERVER_UPGRADE_TARGET_CHECK_FAILED` and `SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT`. The codes and their en and zh text live in the enterprise edition.
+- **The existing enterprise codes.** The enterprise's existing `DATABASE_CONVERSION_*` codes do not clash with these. They are step codes, which the core passes on unchanged in `service-stopped-steps`'s one JSON line, without reading their text. Decision 8 stands.
+- **The console path gains no HTTP error.** The core's `docs/reference/api.md` does not change.
 
 ### The contract between builds and steps
 
 The open-source ADR fixes only what the core depends on:
+- a build that registers stopped-service steps answers `service-stopped-steps version|check|apply` as R2 says;
 - a step's `Check` and `Apply` may assume only the `gpuworks` and `gpuworks-dqlite` that `upgrade` staged beside the binary;
-- both answer through `service-stopped-steps` with one JSON line.
+- the error-code mapper only adds codes to errors; it does not change their type or whether they fail.
 
 The enterprise implementation changes are recorded in the amendment to enterprise ADR 0039, not here.
 
 ### Documentation
 
-These change with the implementation; `docs/` describes only what exists, so this lists only what changes:
-- `docs/reference/cli.md`:
-  - `upgrade` runs the target release's stopped-service steps and does not respond to interruption during `apply`;
-  - `service-stopped-steps` is a hidden probe, documented beside `console-upgrade-protocol`, with protocol 3.
-- `docs/reference/install-layout.md`, "probe and backup":
-  - the order of `upgrade` when there are stopped-service steps;
-  - staging takes the helper out too;
+These change with the implementation. `docs/` describes only what exists, so this lists only what changes:
+- **`docs/dev/extensions.md`** (the extension developer guide):
+  - `ServiceStoppedSteps` now also makes `upgrade` ask the target release for its steps;
+  - the `service-stopped-steps` subcommand and its one JSON line;
+  - the `ErrorCodes` mapper;
+  - that nothing changes when they are not registered.
+- **`docs/reference/install-layout.md`, "probe and backup"**: written as "a build that registers stopped-service steps", so what open-source users see does not change:
+  - that build's `upgrade` order;
   - `GuardStart`'s immediate step-back;
-  - `upgrade` writes the pending-install record too.
-- `docs/reference/api.md`: the 409 `DATABASE_CONVERSION_REQUIRED` and `SERVER_UPGRADE_TARGET_CHECK_FAILED` on console upload.
-- `docs/how-to/troubleshooting.md`: a row for each of the four new codes.
-- The enterprise guide changes with the amendment to enterprise ADR 0039.
+  - `install`'s upgrade lock and marker.
+- **No change** to `docs/reference/api.md`, the open-source command descriptions in `docs/reference/cli.md`, or `docs/how-to/troubleshooting.md`: an open-source build never returns these errors.
+- **The enterprise** installation guide, CLI reference and error codes change with the amendment to enterprise ADR 0039.
 
 ### Tests
 
-- **Untagged `selfinstall` and `cli` tests.**
-  - The staged binary is a fake program answering `console-upgrade-protocol` and `service-stopped-steps` in the real format.
-  - The answers covered: protocols 2 and 3; `pending` true and false; a refusal code; exit 2; a crash, no JSON, incomplete JSON.
-  - Assert `upgrade`'s order, and the service state, snapshot, record and output after a failure at each step. The community combination (no steps) is byte-for-byte as today.
-  - Record refresh: `apply` fails after the migration, the record's `data` is refreshed, and a following `install --dir` reuses the original snapshot. The same when the start or the probe fails.
-  - Signals: SIGINT and SIGHUP during `apply`; `upgrade` reports after `apply` returns, and the child is not interrupted.
-  - The helper is taken out at staging, and a failed check refuses.
-  - `GuardStart`'s step-back:
-    - only the two configuration members and the binary are restored. The data directory first gets a non-empty `-wal` holding an uncheckpointed transaction (written, then the writer ended without a checkpoint); after the step-back, `gpuworks.db`, `-wal` and `-shm` are byte-for-byte unchanged;
-    - the history is written before the binary; with a crash injected between them, the next start goes back again with the same result;
-    - the history entry's `Error` carries the code and the install directory, and an old release's `ConfirmedRollback` recognises it;
-    - when the step-back fails, the marker is kept and the database is not opened;
-    - the same decision when the main database path is outside the data directory (`cfg.DBPath`);
-    - nothing happens for an open-source build, a cluster member, or no SQLite database at the main database path.
-  - `install` and `upgrade` remove the console upgrade marker only in step 4: on a refusal before the stop, at the address check, or at the re-check after the snapshot, the marker is byte-for-byte unchanged; with a marker past its start limit, `install --dir` converts and the following start does not restore the snapshot; with a marker whose `to` is the installed release, the history gains a "superseded" failed upgrade carrying its `backup`, and the output names that older way back; `install` refuses, changing nothing, while another process holds the upgrade lock.
-  - Console staging: `pending`, a step refusal and no answer are each refused with 409 and nothing changed. The new codes go through the real handler and are checked with the route inventory and literal wire JSON, and for en and zh text.
-  - R6: over a replicated database, a protocol-1 target is refused and nothing changed.
-  - Protocol gates: a replicated server speaking protocol 3 can upload a protocol-2 target; a SQLite server speaking protocol 3 can upload a protocol-1 target (no steps).
-  - Aborting: SIGTERM to `apply`'s process group reaches the conversion child as SIGTERM, not SIGKILL, and `.maintenance` is kept; after the parent is killed and the pipe is broken, the child still finishes.
+- **An open-source build is byte-for-byte as today.** Use an `Installer` and a server with no stopped-service steps and no mapper, with a fake runner that records commands (through the production wrapper):
+  - for `upgrade --archive` (with an open-source package, or an enterprise package carrying `gpuworks-dqlite`, with and without `--allow-edition-change`) and for console staging:
+    - the staged binary gets only today's calls (the version query and `edition`, plus `console-upgrade-protocol` on the console), and no `service-stopped-steps`;
+    - no helper is taken out;
+    - no record is written;
+    - the output, the install history and the snapshot members match today's golden values.
+  - `upgrade` has no protocol gate when the data directory holds a replicated database.
+  - `GuardStart` on SQLite is as today.
+  - `install` takes no upgrade lock.
+  - `service-stopped-steps` is an unknown subcommand.
+- **A build that registers stopped-service steps (fake steps).**
+  - **The probe.** The staged binary is a fake program answering `version` and `check` in the real format. The tests cover:
+    - no answer to `version` (treated as no steps);
+    - after `version` answers, `check` crashing, giving no JSON, or giving incomplete JSON (`StagedStepsError`, nothing changed);
+    - `pending` true and false;
+    - a refusal code, passed on unchanged.
+  - **Order and state after failures.** Assert `upgrade`'s order, and the service state, snapshot, record and output after a failure at each step.
+  - **Record refresh.** `apply` fails after the migration, the record's `data` is refreshed, and a following `install --dir` reuses the original snapshot. The same when the start or the probe fails.
+  - **The console marker.** On a refusal before the stop, at the address check, or at the re-check after the snapshot, the marker is byte-for-byte unchanged. With a marker whose `to` is the installed release, the history gains a "superseded" entry carrying its `backup`.
+  - **The upgrade lock.** `install` refuses, changing nothing, while another process holds the upgrade lock.
+  - **Signals.**
+    - SIGINT and SIGHUP during `apply`: `upgrade` reports after `apply` returns, and the child is not interrupted.
+    - SIGTERM to the process group reaches the child as SIGTERM, and `.maintenance` is kept.
+    - After the parent is killed and the pipe is broken, the child still finishes.
+    - The log file belongs to the service account.
+  - **The helper.** The helper is taken out at staging, and a failed check refuses.
+  - **The protocol gate (R6).** Over a replicated database, a protocol-1 target is refused and nothing changed; a protocol-2 target goes ahead.
+  - **The error-code mapper.** The mapper is applied to the log, the history and the output, and does not change the exit status.
+- **A build serving the replicated backend: `GuardStart`'s step-back.**
+  - **The database is not touched.** The data directory first gets a non-empty `-wal` holding an uncheckpointed transaction (written, then the writer ended without a checkpoint). After the step-back, `gpuworks.db`, `-wal` and `-shm` are byte-for-byte unchanged.
+  - **Order.** The history is written before the binary; with a crash injected between them, the next start goes back again with the same result.
+  - **The history entry.** Its `Error` carries the code and the install directory, and an old release's `ConfirmedRollback` recognises it.
+  - **A failed step-back.** The marker is kept and the database is not opened.
+  - **The main database path.** The same decision when the main database path is outside the data directory (`cfg.DBPath`).
+  - **When it does not go back.** A cluster member, or no SQLite database at the main database path.
+  - **A later `install`.** With a marker past its start limit, `install --dir` converts, and the following start does not restore the snapshot.
 - **Tagged, with the real helper, under `GPUWORKS_TEST_STRICT=1`.** The content of `recovery.txt` after activation.
 - **On real hosts or L4, under systemd, with results in the PR.**
   - Console upload of the new package from an old SQLite enterprise package: the step-back, with the code in the log and the history.
-  - An already-shipped binary runs `upgrade --archive`: refused and rolled back.
-  - The new package's `upgrade --archive`, with a database large enough that the conversion takes more than 60 seconds; the SSH session drops during the conversion, and the conversion still finishes.
+  - The installed open-source binary runs `upgrade --archive <enterprise package> --allow-edition-change`: as today.
+  - The enterprise package's `upgrade --archive`, with a database large enough that the conversion takes more than 60 seconds; the SSH session drops during the conversion, and the conversion still finishes.
   - Going back to the previous SQLite enterprise package after the conversion.
 
 ### Trade-offs
 
+- **New behavior behind a seam the enterprise edition registers vs core behavior for every build.**
+  - The previous draft let open-source releases with this core switch to the enterprise edition through `upgrade` or the console. That needed:
+    - a raised console upgrade protocol and a probe of the staged binary on every upgrade;
+    - four new product codes in the core, and a 409 on console upload.
+  - The product owner asked that the open-source `upgrade` not be affected, so all of it moves behind the switches.
+  - Switching from open source to enterprise is done with the enterprise package's `install --dir` (enterprise ADR 0039 decision 3), or with the enterprise package's binary running `upgrade`.
+- **A `version` only enterprise builds answer vs a raised console upgrade protocol.** A raised protocol would have open-source builds answer a new version too, and the console's two gates would have to be reasoned about with it. `version` exists only in builds that register steps, so nothing in an open-source build changes.
+- **The build's error-code mapper vs codes defined in the core.** All four errors appear only on enterprise paths: the orchestration in an enterprise binary, or code behind `linux && dqlite`. If the core defined their codes, the open-source edition would carry codes and text it never returns. The mapper leaves codes with the build and gives the core only types, consistent with decision 8.
+- **A check before the console swaps the binary vs none.** A running enterprise server is always on a replicated database, so there is nothing to check; an open-source server does not change, by the owner's decision. The check would have no case to handle in any build, so it is not done.
 - **Upgrades driven by an already-shipped binary: refuse vs convert in the new release.**
-  - Converting inside the old `upgrade`'s 60 seconds, or at the new release's first start after a console upload, would both try to cover these paths.
-  - The latter was in an earlier draft of this amendment. It needed:
+  - Converting inside the old `upgrade`'s 60 seconds, or at the new release's first start after a console upload, would both try to cover these paths. The latter was in an earlier draft of this amendment. It needed:
     - a refreshed console snapshot;
     - a file-based table in `GuardStart`, and a "held" state that only an operator could clear;
-    - an enterprise server with the helper embedded (about 8 MiB).
-  - The product owner decided these paths need not convert, so none of it is done.
-  - A refusal is deterministic: nothing was touched, and the code names the way out.
-- **Console: go back at the first start vs wait for three starts.** This build cannot open SQLite and the database was never opened, so waiting for three starts only adds 12 seconds and three identical log lines. Going back at once, without restoring the database, keeps the writes made after staging.
-- **Ask the staged binary vs use only the steps of the binary running `upgrade`.**
-  - Its own steps cover only one case: upgrading to the same package with that package's binary.
-  - Asking the staged binary means every later upgrade started by a binary with this core runs the target release's steps, switching from the open-source edition included. Decision 3's original objection ("the steps belong to the old release") is answered this way.
-  - The cost is one hidden subcommand, one JSON line, and protocol 3.
-- **Protocol 3 vs treating a failed probe as no steps.** Treating it as no steps lets a crash in the new release's `check` fall through to a 60-second probe failure. The outcome is still safe, but the operator does not see `check`'s error. With the protocol raised, no answer means a refusal before anything changes.
+    - an enterprise server with the helper embedded.
+  - The product owner decided these paths need not convert. A refusal is deterministic: nothing was touched, and the code names the way out.
+- **Console: go back at the first start vs wait for three starts.** This build cannot open SQLite and the database was never opened, so waiting for three starts only adds 12 seconds and three identical log lines. Going back at once, without restoring the database, also keeps the writes made after staging.
+- **Ask the staged binary vs use only the steps of the binary running `upgrade`.** The two can differ. For example, when the new enterprise package's binary installs an open-source package, its own steps would convert a database the target cannot open. The cost is one hidden subcommand and one JSON line.
 - **Take the helper out at staging vs embed it in the server.** `upgrade` already holds the archive, so taking it out is a few lines. Embedding would need the helper before every tagged compile, embedded per architecture, and about 8 MiB more.
-- **No response to terminal interruption during `apply` vs stopping on cancellation.** Stopping on Ctrl-C or a terminal disconnect turns a conversion that could have finished into a half-done state to repair by hand from `recovery.txt`. The cost of not responding to the terminal is that Ctrl-C waits for the conversion; to really abort, send SIGTERM to the process group, with the same result as stopping on cancellation.
+- **No response to terminal interruption during `apply` vs stopping on cancellation.** Stopping on Ctrl-C or a terminal disconnect turns a conversion that could have finished into a half-done state to repair by hand from `recovery.txt`. The cost is that Ctrl-C waits for the conversion. To really abort, send SIGTERM to the process group, with the same result as stopping on cancellation.
 - **No on-disk marker**: see R6.
 
 ### Consequences
 
-- **Downtime.** When a command-line upgrade converts, the service is stopped for the snapshot and the conversion, for as long as the size of the database dictates.
-- **Space.** During the conversion, the snapshot, the operation directory (`backup.db` and `original.db`) and the replicated database (up to two copies) exist together. `Check` and the snapshot check each check their share.
-- **An already-shipped binary's `upgrade` and console upload still fail and roll back.** On an already-shipped server the console cannot show why. Release notes say "unpack the new package and run its binary's `install --dir` (or `upgrade --archive`)", not "running `gpuworks upgrade` switches", nor "uploading from the console switches".
-- **The pending-install record** is now written in two places, `install` and `upgrade`. When it is removed does not change. Both remove this installation's console upgrade marker when they write the record, and leave a history entry with its `backup` when they supersede an unconfirmed console upgrade.
-- **The console upgrade protocol goes to 3.** On a SQLite build speaking protocol 3, a console upload of an enterprise package is refused up front, instead of swapping the binary and going back.
+- **An open-source build's command line and server do not change.** The only difference is in the code: the seam is there, unregistered.
+- **Downtime.** When an enterprise command-line upgrade converts, the service is stopped for the snapshot and the conversion, for as long as the size of the database dictates.
+- **Space.** During the conversion three things exist together: the snapshot, the operation directory (`backup.db` and `original.db`) and the replicated database (up to two copies). `Check` and the snapshot check each check their share.
+- **An already-shipped binary's `upgrade`, and a console upload, still fail and roll back.** On an already-shipped server the console cannot show why. Release notes say "unpack the new package and run its binary's `install --dir` (or `upgrade --archive`)". They say neither "running `gpuworks upgrade` switches" nor "uploading from the console switches".
+- **The pending-install record** is written in two places in the enterprise edition, `install` and `upgrade`; when it is removed does not change. Both remove this installation's console upgrade marker when they write the record, and leave a history entry with its `backup` when they supersede an unconfirmed console upgrade.
 
 ### Implementation status
 
-Not implemented. The core part is R2 through R7; the enterprise part is in the amendment to enterprise ADR 0039.
+Not implemented. The core part is R0, R2, R3, R4's type and text, R5, R6 and R7. The enterprise part (answering the subcommand, the error-code mapper, the codes and their text, the guides) is in the amendment to enterprise ADR 0039.
 
-<!-- translation-source-sha256: b8f9f07be1f94843d93f81bb2cc5f4cb748c8fbc6a1ca7efdc55e1cff0bd08b3 # ADR 0093: A Separately Built Server Can Add Install Steps That Run With the Service Stopped; a Build With the Cluster Runtime Uses One to Convert a SQLite Main Database to a Single-Member Replicated Database -->
+<!-- translation-source-sha256: 94f49d03f7e962338335c2d59d79b9b368424ab55a27518a4f916f31b29d222f # ADR 0093: A Separately Built Server Can Add Install Steps That Run With the Service Stopped; a Build With the Cluster Runtime Uses One to Convert a SQLite Main Database to a Single-Member Replicated Database -->
 <!-- translation-source-sha256: 2aa6fa56bd0e9b0c7b9a88fff813838be32334521e96f05ff064697b8c6e5761 ## Background -->
-<!-- translation-source-sha256: ddd30f29ff3ef1e32d53427e91650b7d247be7b020389af39e821d78534019c5 ## Decision -->
+<!-- translation-source-sha256: 0dd0b9b3b6bae9f03ae3b3797016163f7022a146bf290da9ecb9837a9246e9a1 ## Decision -->
 <!-- translation-source-sha256: 4541b6e4d966f7922ef47681a2549af118ae35bcc4ddcd8030971acc26945951 ## Extension level -->
 <!-- translation-source-sha256: 56f80d2b4813c5297353e9a46f1f12367e22708c9392b22fa4e02bbdd4d97c74 ## Trade-offs -->
 <!-- translation-source-sha256: 1a0b2d8ec2995c131ab416ca926bb76783693e736fb869a6d3f4f13e2311daf4 ## Consequences -->
 <!-- translation-source-sha256: b56ce429ec27dd32df4a95d90ee1b878fb9e0177f830bb7d306dadf76bc923fd ## Implementation status -->
-<!-- translation-source-sha256: 458e19c9efa850b7c25ddd1581637ef4c5215fa237d3ae082a638b8bbaf9ef7d ## Amendment (2026-12-03): Upgrading a SQLite Single Node With the New Package Converts It; Upgrades Driven by an Already-Shipped Binary Are Refused With a Code -->
-<!-- translation-source-sha256: abfc850074439a0516fed5a7d6486303f505e75890ee60bb768e3a15c7a21edb ### The product owner's decisions -->
-<!-- translation-source-sha256: 5d10c8e42e26da778d54945776a781bfb828182cb92b5184d6ab466b5115ae16 ### Background -->
-<!-- translation-source-sha256: 24fee21ecdc26180a70bc78d46fa0d26df73da66baa62d1143c200f10f83c943 ### Decision -->
-<!-- translation-source-sha256: 5f0cf7ada847decda048db326a8cad3f11bdb0160853c563b25305af17a72f17 ### Outcome of each path -->
-<!-- translation-source-sha256: 3cdc2c234fd0855a7232f67768c4e26be30027c0cba122d50c4dfa160d618b26 ### Product codes -->
-<!-- translation-source-sha256: 0b2de5650c88a8bd24ed2fb8e0ce21ff537e5e8180548344fb7279d61fbe82a6 ### The contract between builds and steps -->
-<!-- translation-source-sha256: 70ad955c8bb212f59e183382f6d6f6e911e78120eef7acfa641b02879e06a962 ### Documentation -->
-<!-- translation-source-sha256: 4de36db1a2b28fd824263e6c545899c9107060e126023f49030ecdf3323b0323 ### Tests -->
-<!-- translation-source-sha256: bb249fbc920f36e002665fadfb06d832023c82674bfc021685a52d73b1fc8cd6 ### Trade-offs -->
-<!-- translation-source-sha256: f637b7a069b4c223e8970c7ff5b005e17d12a6b636d429ff081a121a4c8eaebf ### Consequences -->
-<!-- translation-source-sha256: d11a844d0fdd55ce0b997b24d6b3a12a5e8877ec6c2f3a1908b8ffb883995d4c ### Implementation status -->
+<!-- translation-source-sha256: 92b29eb379a26045763259573e18b60cec9d90cbf5f51b02a3af22c94fac238f ## Amendment (2026-12-03): An Enterprise Binary Converts a SQLite Single Node When It Upgrades It; the Community Edition's `upgrade` and Console Upload Do Not Change -->
+<!-- translation-source-sha256: 2ea486f9aad418ff1b7847b5894447064a7f44347ae67de979edb79b4ba07607 ### The product owner's decisions -->
+<!-- translation-source-sha256: d3082453980e8e4ef94a06508cfd1f333235c973870797cb1d211c647b7da3e5 ### Background -->
+<!-- translation-source-sha256: 36414d802345527132db6059362e6fc0e0264d07b5bebbb6188aaf56afd3e759 ### Decision -->
+<!-- translation-source-sha256: f69bbd5727e159be7e598e1893d34f6975acc76f371aecfa1e140fcecbfb55dc ### Outcome of each path -->
+<!-- translation-source-sha256: 24dde0c57297f727a8d3cafd03efb51b6283f062dfcd58c1cb3e7ecfe633f71d ### Error types and product codes -->
+<!-- translation-source-sha256: 44240798cf0333525112db55154d1a20750ebd7f901c1c34be3274a425b95080 ### The contract between builds and steps -->
+<!-- translation-source-sha256: cac8caf57a1864a69469dc218c0f29f30d1b64d2b6a7a7884715a39082f0cd0c ### Documentation -->
+<!-- translation-source-sha256: c2e06db7cdbc5a48267f91ebd8f6433a959c678624d86fd92ca6334e383d3c8f ### Tests -->
+<!-- translation-source-sha256: 5e35f81fafc95fb55eb703fb48881ff0e52ab86ccca7163a38518431abb562e3 ### Trade-offs -->
+<!-- translation-source-sha256: a1504b3c91bae4ea139d63ba925f1d0a5cb477ffa1d49e451c33fdc63224f87d ### Consequences -->
+<!-- translation-source-sha256: 28d5bd9055027150f8e4592fbdce2801dc9afe4716b4e52eb87b3638abf38693 ### Implementation status -->
 <!-- translation-localized-code-block: ea7aad9da95c6dd3712757f30a8e3aa14c562b98ea6147f87f6486f6e726e84b 77f8b7d1aa7b6a2ced2a58afe2217b85c42909587c787343223dc19450dd7f80 -->

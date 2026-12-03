@@ -32,7 +32,7 @@ A cluster already expanded to several members takes neither path: the console re
    - `gpuworks.db.runtime.lock` and `gpuworks.db.dqlite.helper.lock` are not archived: they are lock files for process exclusion, not data.
    - The helper `gpuworks-dqlite` is not archived: neither `upgrade` nor the console upgrade replaces it (ADR 0093), so restoring it is a no-op at best and at worst overwrites one that a later `install` put in.
 
-     > Note (2026-12-03, proposed): R2 of the [ADR 0093](0093-install-steps-with-the-service-stopped.md) amendment has `upgrade` put the helper in place when it runs stopped-service steps. The previous release on that path is a SQLite build that does not use it, so the helper still stays out of the snapshot; having `upgrade` always replace it would need an amendment to this item.
+     > Note (2026-12-03, proposed): R2 of the [ADR 0093](0093-install-steps-with-the-service-stopped.md) amendment has `upgrade`, in a build that registers stopped-service steps (the enterprise edition), put the helper in place when it runs them; an open-source build's `upgrade` does not change. The previous release on that path is a SQLite build that does not use it, so the helper still stays out of the snapshot; having `upgrade` always replace it would need an amendment to this item.
 
    - With a single member, the helper writes nothing outside the replica directory: `<dir>.helper-tls` (only with transport encryption), `cluster-enrollment/config.json`, `gpuworks.db.join`, `gpuworks.db.maintenance` and `.material-*` exist only on cluster members, which are excluded; the Unix socket is an abstract address, not a file. A file added beside the replica directory later is checked against this list to decide whether it goes into the snapshot.
    - This amends ADR 0093 decision 2 step 4: the snapshot `install` takes after the stop uses the same member list and takes the replica directory as well.
@@ -131,7 +131,7 @@ Implemented: decisions 1 to 7 (`backup_replica.go`, `restore.go`, `restore_journ
 
 <!-- translation-source-sha256: eb0a942fc6e71125ba0532d562f895b18ebe002e9e753eefd6e9c2dcee9feee4 # ADR 0108: Upgrade Snapshots Take the Single-Member Replicated Database Directory as One Unit, Copied While It Is Stopped and Swapped Back Whole on Restore -->
 <!-- translation-source-sha256: daaabdeb9ce853893e5f9dcba11c79f3b17cbbd43b9a8c44d4c429c82d768bea ## Background -->
-<!-- translation-source-sha256: 77fa4aa47eafc33c03b688037b7be7fd2640688b8ebbffd6323d5dc31d2dbf68 ## Decision -->
+<!-- translation-source-sha256: fe1b775db2043ce489fceb1919bee40b362b351aeea4b7c4eba90238f65e5c4f ## Decision -->
 <!-- translation-source-sha256: d2bbfe42a90075a5c789bbe610b24d74f7d2f53d0aafd4820782015823a01082 ## Tests -->
 <!-- translation-source-sha256: b8efd9d0747d497d2f3bcf6fdcc7935c940ce492741cabbf91e1ebd887b1bcd8 ## Trade-offs -->
 <!-- translation-source-sha256: 911a082c991a60e5bd0b6290b3f3dde3c027cc918a9b9e32fd9d1a46f5a2fdaf ## Consequences -->
