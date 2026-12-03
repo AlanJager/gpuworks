@@ -123,9 +123,9 @@ func TestSlurmClusterDeleteBlockersCountDeploymentsThatNameTheNodes(t *testing.T
 	}
 }
 
-// The blockers are read on every list of the entries, with the entries' ids
-// or without: no read of them, nor of an entry's nodes, scans the node
-// table. The plans are those of the statements the calls run, with an entry
+// The blockers are read on every list of the entries, with the entries' ids:
+// those reads, and the read of an entry's nodes, go over the entry index, and
+// none of them, with the ids or without, scans the node table. The plans are those of the statements the calls run, with an entry
 // an agent blocks and one nothing does, so the unblocked entries' nodes are
 // read too.
 func TestSlurmClusterDeleteBlockerQueriesUseTheNodeIndex(t *testing.T) {
@@ -163,7 +163,9 @@ func TestSlurmClusterDeleteBlockerQueriesUseTheNodeIndex(t *testing.T) {
 			if p.scans("nodes") {
 				t.Errorf("asked %v: %s scans the node table: %v", asked, p.SQL, p.Plan)
 			}
-			if !p.uses("idx_node_slurm") {
+			// The list asks with its entries' ids (Memory.Views in slurmcluster);
+			// unasked, the online count may go over the state index instead.
+			if asked != nil && !p.uses("idx_node_slurm") {
 				t.Errorf("asked %v: %s does not use idx_node_slurm: %v", asked, p.SQL, p.Plan)
 			}
 		}
