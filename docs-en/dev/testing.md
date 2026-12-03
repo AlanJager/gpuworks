@@ -332,7 +332,14 @@ When an image build change lands on the protected default branch, the job publis
 - Hosted runners run as an ordinary account, while GitLab's `core-test` runs as root. The host identity
   drop-in's root test, `TestHostIdentityDropInAsRoot`, is a step of its own in GitHub's first Go shard: the
   runner account builds the test binary of `./internal/server/cli`, and `sudo` runs it with
-  `GPUWORKS_TEST_STRICT=1`, so root writes nothing into the runner's Go caches.
+  `GPUWORKS_TEST_STRICT=1`, so root writes nothing into the runner's Go caches. The same step runs
+  `TestUninstallProductDropInsOnRealSystemd` with `GPUWORKS_TEST_REAL_SYSTEMD=1`: the runner machine's pid 1 is
+  systemd and it is thrown away after the job, so the test runs a real `install` and `uninstall` under
+  `/etc/systemd/system` and checks that the product's own drop-ins are removed and that an operator's override
+  blocks the uninstall ([ADR 0113](../adr/0113-uninstall-removes-product-drop-ins.md)). Without that variable the
+  test skips (GitLab's `core-test` runs in a container without systemd and does not set it); with it, the test
+  fails when not root, when pid 1 is not systemd, or when `gpuworks.service` already exists.
+  `GPUWORKS_KEEP_ON_FAILURE=1` keeps a failed run's installation.
 - The full-disk L2 case needs a tmpfs of its own: the suite's container cannot create a user namespace, so,
   as on GitLab, `docker run --tmpfs` mounts one and passes it in through `GPUWORKS_TEST_FULL_DISK_TMPFS`.
 
@@ -498,7 +505,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 <!-- translation-source-sha256: 79d788f9b325de50911bbacf523a0afcf302fb0dc53149802e23a6235b44e64b ## Public Access (expose) -->
 <!-- translation-source-sha256: 2358061f84042c82e51270aff833ade51dfe474ae32bf12e8f9724f462206c1f ## Architecture Gates -->
 <!-- translation-source-sha256: 7f453deca452b26014227f08ffdbd3c26237f7024b30a904a4c19e151c4c7278 ## GitLab MR Pipeline Splitting -->
-<!-- translation-source-sha256: 2ea484c30377da761659e10ac9561b23cfd0f357378717df306fa477427296cb ## GitHub Actions Mirror Gates -->
+<!-- translation-source-sha256: 7b6dbf45109d2f82ce268da829578499eb00310dc3abf06e9215cce165d5ef4b ## GitHub Actions Mirror Gates -->
 <!-- translation-source-sha256: 28e38a75599bd1817d3814cfe51fe861536e28931c10233529dd45a328e07e95 ## Cost and Caching -->
 <!-- translation-source-sha256: 7c1af2ddf010d809320c9632f09535598f2492152eee78f5d37742a4f8619b59 ### Alibaba Cloud ECS -->
 <!-- translation-source-sha256: c25b0c9497a51fad3f04b547935b0ff2f420a925369f0e3d35e0623f1e8a3568 ## Evidence -->

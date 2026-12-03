@@ -6,30 +6,40 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/selfinstall/selfinstalltest"
 )
 
 // Every content the product has written for a server unit's drop-in, in
-// every release, is inside the allowlist: otherwise an existing
+// every release and edition, is inside the allowlist: otherwise an existing
 // installation could not be uninstalled without a migration
-// (docs/adr/0113-uninstall-removes-product-drop-ins.md, decision 6).
+// (docs/adr/0113-uninstall-removes-product-drop-ins.md, decision 6). Each is
+// the text its writer renders, not a likeness of it.
 var productDropInContents = map[string]string{
-	// The core's host identity drop-in up to v26.12.0: one root step running
-	// the protected copy of the server binary beside it.
+	// The core's host identity drop-in up to v26.12.0 (v26.12.0,
+	// internal/server/cli/host_identity.go hostIdentityDropInContent): one
+	// root step running the protected copy of the server binary beside it.
 	"core v26.12.0": "# Written by gpuworks install: reads the host identity facts only root may read.\n[Service]\n" +
 		"ExecStartPre=-+/etc/systemd/system/gpuworks.service.d/host-identity-exec host-identity --write /run/gpuworks/host-identity.json --group gpuworks\n",
-	// The core's since ADR 0092: the copy directory and system tools.
+	// The core's since ADR 0092 (TestHostIdentityDropInGolden in
+	// internal/server/cli pins the renderer to this text).
 	"core current": "# Written by gpuworks install: copies the host identity files only root may read.\n[Service]\n" +
-		"Environment=GPUWORKS_HOST_IDENTITY_DIR=/run/gpuworks/gpuworks.service\n" +
+		"Environment=GPUWORKS_HOST_IDENTITY_DIR=/run/gpuworks/host-identity.gpuworks.service\n" +
 		"ExecStartPre=-+/usr/bin/install -d -m 0755 -o root -g root /run/gpuworks\n" +
-		"ExecStartPre=-+/bin/rm -rf /run/gpuworks/gpuworks.service\n" +
-		"ExecStartPre=-+/usr/bin/install -m 0440 -o root -g gpuworks /sys/class/dmi/id/product_uuid /run/gpuworks/gpuworks.service/product_uuid\n",
-	// The enterprise license drop-in before ADR 0092.
-	"license earlier": "# Written by gpuworks-ee install: reads the host fingerprint the service account cannot.\n[Service]\n" +
-		"ExecStartPre=+/opt/gpuworks/gpuworks license-host-identity --write /run/gpuworks/license-host-identity.json --owner gpuworks\n",
-	// The enterprise license drop-in since ADR 0092, quoted words included.
-	"license current": "[Service]\nEnvironment=\"GPUWORKS_LICENSE_HOST_IDENTITY_DIR=/run/gpuworks/gpuworks-cluster-0123456789abcdef.service\"\n" +
-		"ExecStartPre=-+/usr/bin/install -d -m 0755 -o root -g root /run/gpuworks\n",
-	"kill-mode": KillModeDropIn,
+		"ExecStartPre=-+/bin/rm -rf /run/gpuworks/host-identity.gpuworks.service\n" +
+		"ExecStartPre=-+/usr/bin/install -d -m 0755 -o root -g root /run/gpuworks/host-identity.gpuworks.service\n" +
+		"ExecStartPre=-+/usr/bin/install -m 0440 -o root -g gpuworks /sys/class/dmi/id/product_uuid /run/gpuworks/host-identity.gpuworks.service/product_uuid\n" +
+		"ExecStartPre=-+/usr/bin/install -m 0440 -o root -g gpuworks /sys/class/dmi/id/board_serial /run/gpuworks/host-identity.gpuworks.service/board_serial\n",
+	// The enterprise license drop-in before 2026-12-02, for the single
+	// server's account and for a service run as root.
+	"license earlier":       selfinstalltest.EnterpriseLicenseDropInBeforeSystemTools("/opt/gpuworks/server/gpuworks", "gpuworks"),
+	"license earlier, root": selfinstalltest.EnterpriseLicenseDropInBeforeSystemTools("/opt/gpuworks/server/gpuworks", ""),
+	// The enterprise license drop-in since then, with %n: the single
+	// server's, one run as root, and a member's (its account's group).
+	"license current":         selfinstalltest.EnterpriseLicenseDropIn("gpuworks"),
+	"license current, root":   selfinstalltest.EnterpriseLicenseDropIn("root"),
+	"license current, member": selfinstalltest.EnterpriseLicenseDropIn("ops"),
+	"kill-mode":               KillModeDropIn,
 }
 
 func TestCheckDropInContentAcceptsEveryProductContent(t *testing.T) {
@@ -56,6 +66,7 @@ func TestCheckDropInContentAcceptsTheAllowedLines(t *testing.T) {
 		"blanks around =":    "[Service]\nKillMode = mixed\nExecStartPre =/usr/bin/true\n",
 		"comments":           "# hash\n; semicolon\n[Service]\n  # indented\nKillMode=mixed\n\n\n",
 		"crlf":               "[Service]\r\nKillMode=mixed\r\n",
+		"Environment %n":     "[Service]\nEnvironment=A=/run/copies.%n \"B=%n %n\"\n",
 		"continuation":       "[Service]\nExecStartPre=/usr/bin/install \\\n  -d /run/gpuworks\n",
 		// Both readings keep the assignment within ExecStartPre's value.
 		"continuation with a comment": "[Service]\nExecStartPre=/usr/bin/true \\\n# note \\\n  User=root\n",
@@ -90,6 +101,9 @@ func TestCheckDropInContentRefusesEverythingElse(t *testing.T) {
 		{"environment reset", "[Service]\nEnvironment=\n", "Environment="},
 		{"environment word without =", "[Service]\nEnvironment=A=1 B\n", "Environment=A=1 B"},
 		{"environment specifier", "[Service]\nEnvironment=A=%h\n", "Environment=A=%h"},
+		{"environment literal percent", "[Service]\nEnvironment=A=%%n\n", "Environment=A=%%n"},
+		{"specifier in a name", "[Service]\nEnvironment=GPUWORKS_%n=1\n", "Environment=GPUWORKS_%n=1"},
+		{"specifier after %n", "[Service]\nEnvironment=A=%n%u\n", "Environment=A=%n%u"},
 		{"environment escape", "[Service]\nEnvironment=A=\\x20\n", `Environment=A=\x20`},
 		{"unclosed quote", "[Service]\nEnvironment=\"A=1\n", `Environment="A=1`},
 		{"Unit section", "[Unit]\nDescription=other\n", "[Unit]"},
@@ -105,6 +119,16 @@ func TestCheckDropInContentRefusesEverythingElse(t *testing.T) {
 		// joins User=root into ExecStartPre's value, older systemd ends the
 		// assignment at the comment and sets User=.
 		{"comment in continuation", "[Service]\nExecStartPre=/usr/bin/true \\\n# note\nUser=root\n", "User=root"},
+		// The next three were checked on systemd 255.4: each smuggles an
+		// assignment that systemd applies past a split on "\n" alone.
+		// A carriage return alone ends a line.
+		{"lone carriage return", "[Service]\nExecStartPre=/bin/true\rExecStart=\rExecStart=/bin/echo smuggled\n", "line 2 holds a carriage return"},
+		// Two trailing backslashes are an escaped backslash, not a
+		// continuation, so User=root stands on its own.
+		{"escaped trailing backslash", "[Service]\nExecStartPre=/bin/true \\\\\nUser=root\n", `ExecStartPre=/bin/true \\`},
+		{"three trailing backslashes", "[Service]\nExecStartPre=/bin/true \\\\\\\n  -x\n", `ExecStartPre=/bin/true \\\`},
+		// NUL ends a line.
+		{"NUL", "[Service]\nExecStartPre=/bin/true\x00User=root\n", "line 2 holds a NUL byte"},
 	} {
 		err := CheckDropInContent(tc.content)
 		// The error quotes the line (%q).

@@ -25,12 +25,13 @@ import (
 const realSystemdEnv = "GPUWORKS_TEST_REAL_SYSTEMD"
 
 // realSystemdLicenseHook stands in for the enterprise license hook on a real
-// host: a second product drop-in, written through WriteDropIn and
-// declared, whose root step is a system tool.
+// host: a second product drop-in, written through WriteDropIn and declared,
+// with the enterprise edition's own content (%n in Environment= and in its
+// steps, which run system tools only).
 type realSystemdLicenseHook struct{}
 
 func (realSystemdLicenseHook) Install(ctx context.Context, run selfinstall.Runner, layout selfinstall.Layout, _ string) error {
-	return selfinstall.WriteDropIn(ctx, run, layout, realSystemdLicenseHook{}, licenseHookDropIn, "[Service]\nExecStartPre=-+/usr/bin/true\n")
+	return selfinstall.WriteDropIn(ctx, run, layout, realSystemdLicenseHook{}, licenseHookDropIn, selfinstalltest.EnterpriseLicenseDropIn(selfinstall.DefaultCredentialGroup))
 }
 
 func (realSystemdLicenseHook) Uninstall(ctx context.Context, run selfinstall.Runner, layout selfinstall.Layout) error {
@@ -78,6 +79,8 @@ func TestUninstallProductDropInsOnRealSystemd(t *testing.T) {
 	}
 	selfinstalltest.CheckDropInOnlyAnswers(t, unitDir, selfinstall.ServiceName, systemctl)
 
+	// What install runs of the installed binary is the server's (TestMain).
+	t.Setenv(installedServerEnv, "1")
 	opt := Options{InstallHooks: []selfinstall.InstallHook{realSystemdLicenseHook{}}}
 	t.Run("product drop-ins", func(t *testing.T) {
 		dir := realSystemdInstall(t, opt)

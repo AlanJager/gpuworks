@@ -52,14 +52,14 @@ func (r *hostRunner) Output(_ context.Context, cmd selfinstall.Command) (string,
 }
 
 // licenseHook stands in for the enterprise license hook: it writes the
-// license-host-identity drop-in through WriteDropIn and declares it.
+// license-host-identity drop-in, with the enterprise edition's own content,
+// through WriteDropIn and declares it.
 type licenseHook struct{}
 
 const licenseHookDropIn = "license-host-identity"
 
 func (licenseHook) Install(ctx context.Context, run selfinstall.Runner, layout selfinstall.Layout, _ string) error {
-	return selfinstall.WriteDropIn(ctx, run, layout, licenseHook{}, licenseHookDropIn,
-		"[Service]\nEnvironment=GPUWORKS_LICENSE_HOST_IDENTITY_DIR=/run/gpuworks/gpuworks.service\nExecStartPre=-+/usr/bin/true\n")
+	return selfinstall.WriteDropIn(ctx, run, layout, licenseHook{}, licenseHookDropIn, selfinstalltest.EnterpriseLicenseDropIn(selfinstall.DefaultCredentialGroup))
 }
 
 func (licenseHook) Uninstall(ctx context.Context, run selfinstall.Runner, layout selfinstall.Layout) error {

@@ -24,7 +24,9 @@ import (
 
 // Host is a systemd host's unit directory and its manager's view of one
 // unit. systemd's view changes only at daemon-reload, as a real manager's
-// does: a unit file deleted without a reload is still loaded.
+// does: a unit file deleted without a reload is still loaded. A reload
+// after the file of a running unit is deleted leaves it not-found but still
+// active, and stop still stops it (checked on systemd 255.4).
 type Host struct {
 	mu sync.Mutex
 	// UnitDir is where unit files live (/etc/systemd/system).
@@ -83,7 +85,7 @@ func (h *Host) systemctl(args []string) (string, error) {
 		_, err := os.Lstat(h.unitPath())
 		h.loaded = err == nil
 		if !h.loaded {
-			h.active, h.enabled = false, false
+			h.enabled = false
 		}
 		return "", nil
 	}
@@ -105,20 +107,20 @@ func (h *Host) systemctl(args []string) (string, error) {
 		return "", nil
 	case len(args) != 2:
 	case verb == "stop":
-		if !h.loaded {
-			return "", fmt.Errorf("failed to stop %s.service: Unit %s.service not loaded.", h.Unit, h.Unit)
+		if !h.loaded && !h.active {
+			return "", fmt.Errorf("Failed to stop %s.service: Unit %s.service not loaded.", h.Unit, h.Unit)
 		}
 		h.active = false
 		return "", nil
 	case verb == "start" || verb == "restart":
 		if !h.loaded {
-			return "", fmt.Errorf("failed to %s %s.service: Unit %s.service not found.", verb, h.Unit, h.Unit)
+			return "", fmt.Errorf("Failed to %s %s.service: Unit %s.service not found.", verb, h.Unit, h.Unit)
 		}
 		h.active = true
 		return "", nil
 	case verb == "disable" || verb == "enable":
 		if errors.Is(fileErr, os.ErrNotExist) {
-			return "", fmt.Errorf("failed to %s unit: Unit file %s.service does not exist.", verb, h.Unit)
+			return "", fmt.Errorf("Failed to %s unit: Unit file %s.service does not exist.", verb, h.Unit)
 		}
 		h.enabled = verb == "enable"
 		return "", nil

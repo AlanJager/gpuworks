@@ -392,6 +392,34 @@ func TestUninstallAcceptsAnEarlierReleasesDropIn(t *testing.T) {
 	}
 }
 
+// A host an enterprise build installed already carries that build's
+// license-host-identity.conf, with %n in its Environment= since
+// 2026-12-02. Its uninstall needs no migration (decision 6): with the hook
+// that declares the name, every variant goes, the root and member groups
+// included.
+func TestUninstallAcceptsTheEnterpriseLicenseDropInsOnDisk(t *testing.T) {
+	for name, content := range map[string]string{
+		"current":              selfinstalltest.EnterpriseLicenseDropIn("gpuworks"),
+		"current, run as root": selfinstalltest.EnterpriseLicenseDropIn("root"),
+		"before system tools":  selfinstalltest.EnterpriseLicenseDropInBeforeSystemTools("/opt/gpuworks/server/gpuworks", "gpuworks"),
+		"before, run as root":  selfinstalltest.EnterpriseLicenseDropInBeforeSystemTools("/opt/gpuworks/server/gpuworks", ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newDropInFixture(t)
+			writeFile(t, f.layout.DropInPath(coreDropIn), productDropInContents["core current"], 0o644)
+			writeFile(t, f.layout.DropInPath(licenseDropIn), content, 0o644)
+			report, err := f.uninstall(UninstallRequest{Yes: true})
+			if err != nil {
+				t.Fatalf("uninstall: %v", err)
+			}
+			assertUninstallAbsent(t, f.layout.UnitPath(), f.layout.DropInPath(coreDropIn), f.layout.DropInPath(licenseDropIn), f.dropInDir())
+			if !slices.Contains(report.Removed, f.layout.DropInPath(licenseDropIn)) {
+				t.Fatalf("removed = %q", report.Removed)
+			}
+		})
+	}
+}
+
 // Uninstall refuses a cluster member before it changes anything, with the
 // manual steps: one whose data directory server.yaml puts outside the
 // installation (asked after the layout adopts it), and a host a failed
@@ -439,4 +467,28 @@ func TestUninstallRefusesAClusterMember(t *testing.T) {
 func TestSystemdFixtureAnswersForADropInDirectoryAlone(t *testing.T) {
 	dir := t.TempDir()
 	selfinstalltest.CheckDropInOnlyAnswers(t, dir, ServiceName, selfinstalltest.NewHost(dir, ServiceName).HostSystemctl())
+}
+
+// A running unit whose file is deleted and systemd reloaded is not-found
+// but still active, and stop still stops it, as on systemd 255.4.
+func TestSystemdFixtureKeepsADeletedRunningUnitActive(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ServiceName+".service"), "[Service]\nExecStart=/usr/bin/true\n", 0o644)
+	systemctl := selfinstalltest.NewHost(dir, ServiceName).HostSystemctl()
+	if err := os.Remove(filepath.Join(dir, ServiceName+".service")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := systemctl("daemon-reload"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := systemctl("show", "-p", "LoadState", "-p", "ActiveState", ServiceName)
+	if err != nil || out != "LoadState=not-found\nActiveState=active\n" {
+		t.Fatalf("show = %q, %v", out, err)
+	}
+	if _, err := systemctl("stop", ServiceName); err != nil {
+		t.Fatalf("stop of the running unit: %v", err)
+	}
+	if _, err := systemctl("stop", ServiceName); err == nil || !strings.Contains(err.Error(), "not loaded") {
+		t.Fatalf("stop of a stopped not-found unit = %v", err)
+	}
 }

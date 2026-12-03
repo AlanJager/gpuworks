@@ -20,8 +20,10 @@ import (
 // own (fakeHostSetup); one that reaches root commands without it fails.
 func TestMain(m *testing.M) {
 	// Installed by TestUninstallProductDropInsOnRealSystemd, this binary is
-	// what systemd starts as the server.
-	if filepath.Base(os.Args[0]) == installedServerName {
+	// what systemd starts as the server, and what install asks for its
+	// version. A copy of the test binary named gpuworks is a test binary
+	// still unless systemd started it (INVOCATION_ID) or that test ran it.
+	if filepath.Base(os.Args[0]) == installedServerName && (os.Getenv("INVOCATION_ID") != "" || os.Getenv(installedServerEnv) == "1") {
 		os.Exit(Main(os.Args[1:], Options{}))
 	}
 	serveStopTestChild()
@@ -49,6 +51,10 @@ func TestMain(m *testing.M) {
 
 // installedServerName is the name install gives the binary it copies.
 const installedServerName = "gpuworks"
+
+// installedServerEnv marks the commands TestUninstallProductDropInsOnRealSystemd
+// runs itself (install runs `<dir>/gpuworks version`) as the server's.
+const installedServerEnv = "GPUWORKS_TEST_INSTALLED_SERVER"
 
 type refuseRoot struct{}
 

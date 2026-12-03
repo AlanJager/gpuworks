@@ -65,16 +65,44 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // either reading refusing a line refuses it. The error names the first line
 // refused.
 //
+// Where systemd 255 ends a line differently from a plain split on "\n",
+// the content is refused rather than read: a NUL byte or a carriage return
+// not followed by a line feed (systemd ends the line there, so what follows
+// would be an assignment of its own), and a line ending in two or more
+// backslashes (systemd reads an even number as escaped backslashes, not a
+// continuation). The product writes none of these.
+//
 // WriteDropIn calls it before writing; uninstall before it treats a
 // declared drop-in as the product's
 // (docs/adr/0113-uninstall-removes-product-drop-ins.md).
 func CheckDropInContent(content string) error {
+	if n := strings.IndexByte(content, 0); n >= 0 {
+		return fmt.Errorf("%w: line %d holds a NUL byte, which systemd reads as the end of the line", ErrDropInContent, lineOf(content, n))
+	}
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	if n := strings.IndexByte(content, '\r'); n >= 0 {
+		return fmt.Errorf("%w: line %d holds a carriage return without a line feed, which systemd reads as the end of the line", ErrDropInContent, lineOf(content, n))
+	}
+	for n, raw := range strings.Split(content, "\n") {
+		line := strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasSuffix(line, `\\`) {
+			return fmt.Errorf("%w: line %d %q ends in more than one backslash, which systemd reads as escaped backslashes rather than a continuation", ErrDropInContent, n+1, line)
+		}
+	}
 	for _, skipComments := range []bool{true, false} {
 		if err := checkDropInLines(dropInLines(content, skipComments)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// lineOf is the number of the line of content that byte offset n is on.
+func lineOf(content string, n int) int {
+	return strings.Count(content[:n], "\n") + 1
 }
 
 // dropInLine is one line of a drop-in as a reading sees it, with the
@@ -177,11 +205,26 @@ func checkDropInEnvironment(value string) error {
 
 // environmentWords splits an Environment= value into words as systemd
 // does: blanks separate words, and single or double quotes keep blanks in
-// one. A backslash or "%", whose reading depends on escape and specifier
-// rules this does not reproduce, and an unclosed quote are refused.
+// one. A backslash, whose reading depends on escape rules this does not
+// reproduce, and an unclosed quote are refused. Of the specifiers only %n
+// is allowed: the enterprise license drop-in names the unit's copy
+// directory with it, and systemd expands it to the unit's name, which
+// holds no blank, quote or "=", so it cannot change how the value splits
+// into words; envName keeps it out of a variable's name. Any other "%"
+// (%% included) is refused.
 func environmentWords(value string) ([]string, error) {
-	if strings.ContainsAny(value, `\%`) {
-		return nil, errors.New("holds a backslash or %, which a product drop-in does not")
+	if strings.Contains(value, `\`) {
+		return nil, errors.New("holds a backslash, which a product drop-in does not")
+	}
+	for rest := value; ; {
+		n := strings.IndexByte(rest, '%')
+		if n < 0 {
+			break
+		}
+		if !strings.HasPrefix(rest[n:], "%n") {
+			return nil, errors.New("holds a specifier other than %n, which a product drop-in does not")
+		}
+		rest = rest[n+2:]
 	}
 	var words []string
 	var word strings.Builder
