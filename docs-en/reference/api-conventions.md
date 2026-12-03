@@ -142,8 +142,9 @@ The JSON bodies of management API writes (`POST`, `PUT`, `PATCH`) are read by on
   `placement.nnodes` is answered `REQUEST_FIELD_UNKNOWN`, and `placement.pd.roles.decode.replicas` carries its full path too.
 - Fields typed `any`, `map[string]any` or `json.RawMessage` are open (such as a deployment's `quick_params` and
   `container_overrides`): the endpoint judges the keys inside them by its own rules. A key in the wrong place is answered
-  400 `REQUEST_FIELD_MISPLACED`, with `params.field` its path in the request and `params.use` the field that states it:
+  400 `REQUEST_FIELD_MISPLACED`. The `params.field` value names its path in the request, and `params.use` names the supported field:
   `quick_params.tensor_parallel_size`, for example, is written `placement.tp`, and `quick_params.served_model_name` is written `served_name`.
+  If the operation has a dedicated endpoint, `params.use` can give its HTTP method and path, such as `PUT /api/v1/deployments/{id}/yield-policy`.
 - **Read-only fields are not written back**: not every response field may appear in a request. `id`, `created_at` and derived state (such as a deployment's `sleep_wakes_on_request` and
   `sleep_held`) belong to no write request, and sending them back is refused as an unknown field. Endpoints designed for "read, modify, write back"
   return the write request's shape from their read endpoint, which can be sent back unchanged: a deployment edit, for example, uses the `deployment` of `GET /deployments/{id}/draft` as the
@@ -235,7 +236,7 @@ This check is included in `make test-unit`.
 <!-- translation-source-sha256: b2b28f9336d8fdf644052737b8bc8b5ee59c2c607cfd8436b6e796987801f4fa ## Field Naming -->
 <!-- translation-source-sha256: 91f772294d3153eda1852c479296e5d88259cadd4a779ade09b249f546cda4f2 ## Collections -->
 <!-- translation-source-sha256: f48d1e262baadf4e58cd76b542e243659f052e731b0b0c9089ff9ec9f5f92d51 ## Opaque Fields -->
-<!-- translation-source-sha256: 3349fd62483780deb5d56acd96a57951c6eee5ce062c9a11e9ab3296df428a9a ## Request Bodies -->
+<!-- translation-source-sha256: 3530de470ab2b909349ddb7d3d0fa30bbe3fc266b7a3dfb2b594d0b12c272573 ## Request Bodies -->
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
 <!-- translation-source-sha256: b4be1c364c1875528438f18781fcea469dd9c83b8b6ed38bf6d72ee8bfb26f80 ### Common HTTP Statuses and Error Codes -->
 <!-- translation-source-sha256: bdd75ee5112cec32ed080569cff9a49c8a785efea72efb8951bb812243add9a4 ## Checks -->

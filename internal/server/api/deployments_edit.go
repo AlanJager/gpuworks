@@ -358,7 +358,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 			return bad(err)
 		}
 	}
-	next.QuickParams = keepEquivalentJSON(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick))
+	quickParams, err := deploy.KeepLegacyQuickParams(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick), req.QuickParamsUnset)
+	if err != nil {
+		return internal(err)
+	}
+	next.QuickParams = keepEquivalentJSON(dep.QuickParams, quickParams)
 	next.ExtraArgs = deploy.FormatArgsText(launch.UserResidual)
 	// The create's rule on the pinned cards, judged as the edit preview
 	// judges it: only when the edit changes what the rule reads.

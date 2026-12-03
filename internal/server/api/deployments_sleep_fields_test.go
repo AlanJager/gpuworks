@@ -97,6 +97,70 @@ func TestEditYieldPolicyPointsToDedicatedRoute(t *testing.T) {
 	}
 }
 
+func TestLegacySleepQuickParamsDraftRoundTripsUnchanged(t *testing.T) {
+	h, st := automaticPlacementFixture(t)
+	dep := editableDeployment(t, h, automaticPlacementModel(t, st))
+	row, err := st.GetDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var quick map[string]any
+	if err := json.Unmarshal([]byte(row.QuickParams), &quick); err != nil {
+		t.Fatal(err)
+	}
+	quick["sleepable"] = true
+	quick["env_unset"] = []string{"HF_HUB_OFFLINE"}
+	legacy, err := json.Marshal(quick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("quick_params", string(legacy)).Error; err != nil {
+		t.Fatal(err)
+	}
+	draft, _ := getDraft(t, h, dep.ID)
+	for _, key := range []string{"sleepable", "env_unset"} {
+		if _, stated := draft.Deployment.QuickParams[key]; stated {
+			t.Fatalf("draft unexpectedly states legacy quick_params.%s", key)
+		}
+	}
+	if draft.Deployment.Sleepable {
+		t.Fatal("the legacy key changed the top-level sleep setting")
+	}
+	edit := dto.DeploymentEditRequest{Deployment: draft.Deployment, BaseRevision: draft.Revision}
+	status, body := putEdit(t, h, dep.ID, edit, true)
+	if status != http.StatusOK || len(decodePlan(t, body).Changes) != 0 {
+		t.Fatalf("unchanged dry run = %d %s", status, body)
+	}
+	status, body = putEdit(t, h, dep.ID, edit, false)
+	if status != http.StatusOK || len(decodeEditResult(t, body).Plan.Changes) != 0 {
+		t.Fatalf("unchanged edit = %d %s", status, body)
+	}
+	after, err := st.GetDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.QuickParams != string(legacy) || after.Sleepable || after.RestartRequestedAt != nil {
+		t.Fatalf("unchanged edit stored quick_params=%s sleepable=%v restart=%v", after.QuickParams, after.Sleepable, after.RestartRequestedAt)
+	}
+
+	edit.Deployment.QuickParamsUnset = []string{"sleepable"}
+	status, body = putEdit(t, h, dep.ID, edit, false)
+	if status != http.StatusOK {
+		t.Fatalf("explicit legacy unset = %d %s", status, body)
+	}
+	after, err = st.GetDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cleaned map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(after.QuickParams), &cleaned); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := cleaned["sleepable"]; exists || string(cleaned["env_unset"]) != `["HF_HUB_OFFLINE"]` {
+		t.Fatalf("explicit unset stored unexpected quick_params: %s", after.QuickParams)
+	}
+}
+
 func TestEditPDDeploymentCanClearStoredPriorityScheduling(t *testing.T) {
 	h, modelID, st := pdAPIFixture(t)
 	create := httptest.NewRecorder()

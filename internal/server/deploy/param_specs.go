@@ -204,12 +204,16 @@ func technicalOptions(values ...string) []ParamOption {
 //     (--served-model-name). The stored configuration keeps only that the
 //     alias was left empty (LaunchConfig.ServedModelName), which the server
 //     writes and no request states.
-var fieldOwnedParams = map[string]string{
-	"tensor_parallel_size":   "placement.tp",
-	"pipeline_parallel_size": "placement.pp",
-	"served_model_name":      "served_name",
-	"sleepable":              "sleepable",
-	"env_unset":              "container_overrides.env_unset",
+var fieldOwnedParams = map[string]struct {
+	use string
+	// Keep values that older versions stored without applying them.
+	keepLegacy bool
+}{
+	"tensor_parallel_size":   {use: "placement.tp"},
+	"pipeline_parallel_size": {use: "placement.pp"},
+	"served_model_name":      {use: "served_name"},
+	"sleepable":              {use: "sleepable", keepLegacy: true},
+	"env_unset":              {use: "container_overrides.env_unset", keepLegacy: true},
 }
 
 var parameterDefinitions = []paramDefinition{
