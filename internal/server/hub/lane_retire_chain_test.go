@@ -46,6 +46,10 @@ type retireChain struct {
 
 	mu    sync.Mutex
 	links []*relayLink // newest last
+	// dataConns are the entry's connections that carried a data lane, as
+	// the server end sees them, newest last: the test can hold what the
+	// server writes on one (lane_retire_notice_test.go).
+	dataConns []*holdableConn
 }
 
 // relayLink is one relay-to-hub connection that the test can cut on the
@@ -82,13 +86,23 @@ func newRetireChain(t *testing.T) *retireChain {
 		return relaySide, leader, true, nil
 	}
 	c.relay = NewAgentRelay(nil, attach, func() (uint64, bool) { return c.leader.Load(), true })
-	c.entry = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	c.entry = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("lane") == proto.LaneData {
+			if conn, ok := r.Context().Value(entryConnKey{}).(*holdableConn); ok {
+				c.mu.Lock()
+				c.dataConns = append(c.dataConns, conn)
+				c.mu.Unlock()
+			}
 			c.hubs[c.leader.Load()].ServeWS(w, r)
 			return
 		}
 		c.relay.ServeWS(w, r, "198.51.100.7:4242")
 	}))
+	c.entry.Listener = holdableListener{c.entry.Listener}
+	c.entry.Config.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
+		return context.WithValue(ctx, entryConnKey{}, conn)
+	}
+	c.entry.Start()
 	t.Cleanup(func() {
 		c.relay.Close()
 		c.mu.Lock()
@@ -106,10 +120,16 @@ func newRetireChain(t *testing.T) *retireChain {
 // startAgent runs the agent against the entry, as the agent process does.
 func (c *retireChain) startAgent() *agentconn.RetiringLanes {
 	c.t.Helper()
-	set := agentconn.NewRetiringLanes(slog.Default())
+	return c.startAgentLogging(slog.Default())
+}
+
+// startAgentLogging is startAgent with the agent logging to log.
+func (c *retireChain) startAgentLogging(log *slog.Logger) *agentconn.RetiringLanes {
+	c.t.Helper()
+	set := agentconn.NewRetiringLanes(log)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	agent := agentconn.New(agentconn.Credentials{ServerURL: c.entry.URL, NodeUUID: c.uuid, NodeToken: c.token, DataLane: true}, nil, noopHandlers{}, emptyProber{}, slog.Default())
+	agent := agentconn.New(agentconn.Credentials{ServerURL: c.entry.URL, NodeUUID: c.uuid, NodeToken: c.token, DataLane: true}, nil, noopHandlers{}, emptyProber{}, log)
 	agent.SetRetiringLanes(set)
 	go func() { defer close(done); _ = agent.Run(ctx) }()
 	c.t.Cleanup(func() { cancel(); <-done; set.Close() })

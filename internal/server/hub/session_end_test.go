@@ -284,16 +284,15 @@ func TestALaneAttachedAfterTheEndGetsTheEndsPolicy(t *testing.T) {
 				t.Fatalf("a lane was attached to a session that had ended: state %q", got)
 			}
 			if tc.retired {
-				// No stream on the late lane: it closes right after its
-				// notice, maybe before the agent accepted it, so the server's
-				// line is what says the notice went out.
+				// No other stream on the late lane: it closes once the
+				// agent closed its end of the notice, so it got exactly one.
 				waitFor(t, 30*time.Second, func() bool { return len(f.log.lines("data lane retired")) == 1 }, "the late lane's retirement to finish")
 				lines := f.log.lines("data lane retiring")
 				if len(lines) != 1 || !strings.Contains(lines[0], "reason="+tc.reason) || !strings.Contains(lines[0], "notice=sent") {
 					t.Fatalf("retirement lines = %q", lines)
 				}
-				if n := agent.notices.Load(); n > 1 {
-					t.Fatalf("the agent got %d lane.retire notices", n)
+				if n := agent.notices.Load(); n != 1 {
+					t.Fatalf("the agent got %d lane.retire notices, want 1", n)
 				}
 				// No stream on it, so it closes at the next look.
 				if !waitClosed(lane) {
@@ -393,8 +392,8 @@ func TestRegisterEndsTheReplacedSessionOutsideTheHubLock(t *testing.T) {
 	if lines := f.log.lines("data lane retiring"); len(lines) != 1 || !strings.Contains(lines[0], "reason="+retireSessionReplaced) || !strings.Contains(lines[0], "notice=sent") {
 		t.Fatalf("retirement lines = %q", lines)
 	}
-	if n := agent.notices.Load(); n > 1 {
-		t.Fatalf("the agent got %d lane.retire notices", n)
+	if n := agent.notices.Load(); n != 1 {
+		t.Fatalf("the agent got %d lane.retire notices, want 1", n)
 	}
 	if !waitClosed(lane) {
 		waitFor(t, 5*time.Second, lane.IsClosed, "the replaced lane to close")

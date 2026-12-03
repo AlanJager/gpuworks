@@ -359,13 +359,12 @@ func (f *sessionEndFixture) check(t *testing.T, old *Session, want sessionEndWan
 				}
 				return false
 			}, "the lane's retirement to finish")
-			// The server opened the notice (notice=sent). A lane with no
-			// stream left closes at the next look, which may come before
-			// the agent accepted the notice: then it sees the lane end
-			// instead, and dials a new one all the same. So the agent counts
-			// one notice or none, never two.
+			// The server opened the notice (notice=sent) and only
+			// half-closed it: the lane, with no other stream left, stays
+			// open until the agent has read the notice and closed its end,
+			// so the agent counts exactly one (ADR 0096 decision 3).
 			notices, lines := f.agent.notices.Load(), retiring()[f.retiringSeen:]
-			if notices > 1 || len(lines) != 1 || !strings.Contains(lines[0], "reason="+want.lane.retire) || !strings.Contains(lines[0], "notice=sent") {
+			if notices != 1 || len(lines) != 1 || !strings.Contains(lines[0], "reason="+want.lane.retire) || !strings.Contains(lines[0], "notice=sent") {
 				t.Fatalf("the lane was not retired once for %s with its notice sent: %d notices, lines %q", want.lane.retire, notices, lines)
 			}
 		default:

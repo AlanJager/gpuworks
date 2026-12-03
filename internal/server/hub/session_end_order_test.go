@@ -144,15 +144,14 @@ func TestADialedLaneGetsTheEndsPolicyWhetherItAttachesBeforeOrAfterTheEnd(t *tes
 					<-old.closed
 				}
 				if declared {
-					// A lane with no stream closes right after its notice, maybe
-					// before the agent accepted it; the server's line says the
-					// notice went out.
+					// A lane with no other stream closes once the agent closed
+					// its end of the notice, so it got exactly one.
 					waitFor(t, sessionEndWait, func() bool { return len(f.log.lines("data lane retired")) == 1 }, "the retirement to finish")
 					if lines := f.log.lines("data lane retiring"); len(lines) != 1 || !strings.Contains(lines[0], "reason="+retireSessionClosed) || !strings.Contains(lines[0], "notice=sent") {
 						t.Fatalf("retirement lines = %q", lines)
 					}
-					if n := agent.notices.Load(); n > 1 {
-						t.Fatalf("the agent got %d lane.retire notices", n)
+					if n := agent.notices.Load(); n != 1 {
+						t.Fatalf("the agent got %d lane.retire notices, want 1", n)
 					}
 				}
 				waitFor(t, sessionEndWait, lane.IsClosed, "the lane to close")
