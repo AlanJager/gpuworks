@@ -149,10 +149,12 @@ ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，�
 
 ## 实施状态
 
-未实施。顺序：
+第 1、2 步已实施（2026-12-03），其余未实施。顺序：
 
 1. 动作词汇（核心代码里）、核心路由的动作表与不带动作的封闭清单；`fullRouteInventory` 与 `RouteInventory` 为核心路由打印 `[action=]`；测试：每条路由有动作或在清单里、表里没有失效的键、动作级别与今天的 `managementAdmin` 一致。同时加上决策 4 的契约测试，记下每条路由对默认租户管理员与成员的状态与码。`make api-docs` 生成的接口参考带上每条路由的动作。行为不变。
+   - 已实施。词汇放在 `internal/server/auth`（`action.go`、`action_vocabulary.go`，与要拿来比对的 `Claims` 同包；单独开包会让 `api` 多一个依赖，预算 `api_fanout` 不允许），`testdata/action_vocabulary.golden` 守住只增不改；核心路由的动作表在 `internal/server/api/route_actions_table.go`，不带动作的封闭清单在 `route_actions.go`，`/v1` 批处理路由的动作在 `batch.V1RouteActions`。契约测试的黄金文件是 `internal/server/api/testdata/route_answers.golden`。动作级别与 `managementAdmin` 一致的测试读这份黄金文件：成员恰好在管理员级动作的路由上得到 `403 ADMINISTRATOR_REQUIRED`。接口参考的「路由的动作」一节由 `make api-docs` 从路由表生成，中英文各一份。
 2. 上限函数替换 `managementAdmin`、`requireManagementAdmin`、处理器内的 `Role` 比较与 `canRequestAdminWrite`；处理器内的第二个动作各一个测试；契约测试不变地通过。新增预算 `role_checks_outside_ceiling`（`internal/server/**` 生产代码中、上限函数之外对 `Role` 的字面比较），初值 20（`api` 14 处，`proxy/playground.go` 2 处，`pluginbridge/forward.go` 1 处，store 3 处），这一步结束时为 2：只剩 `store.User` 上定义存储角色的 `IsAdmin` 与 `IsLocalAdmin`，上限函数读它们，其余调用方经上限函数或这两个方法。非默认分支用 `tenantguard` 夹具里的测试租户覆盖，但在 ADR 0094 第 3 步之前没有调用方走到；`ACTION_NOT_ALLOWED` 的文案与错误码文档随这一步加。
+   - 已实施。上限函数是 `auth.RoleCeiling`，答案区分「只缺级别」（`ADMINISTRATOR_REQUIRED`）与「范围不在租户之内」（`ACTION_NOT_ALLOWED`）；`auth.Claims` 带上账号的租户（服务端从库里填，不签进令牌，缺省按默认租户读）。注册核心路由时按表把检查绑在处理器前，即原来 `managementAdmin` 的位置；两处都没有的核心路由在构建路由器时失败。编译模块与插件路由的 `admin`、`admin_session` 链、控制面集群邀请（`server.configure`）与长连接的重新认证也问同一个函数。插件主体的 `platform_admin` 由上限函数得出（决策 3），主体的 `tenant_id` 仍随第 5 步加。预算 `role_checks_outside_ceiling` 实测初值 22（本 ADR 数到的 20 处，加上 `app` 里经本地常量 `adminRole` 决定谁看管理员横幅与插件健康横幅的 2 处，这两处也改为问上限函数），这一步之后为 2。非默认分支的测试直接给出带测试租户（id 2）的身份：ADR 0094 第 3 步之前按凭证读账号只读默认租户，别的租户的会话认证不了。
 3. 随 ADR 0094 第 2、3 步：非默认租户的会话带租户之后，上限函数的非默认分支生效；`/analytics/key-usage` 按租户过滤（决策 10）；租户范围 DTO 里带上引用的平台数据（决策 9）。
 4. 在 ADR 0084 实施步骤 1、2（种类注册表与编译模块的进程内推送）之后：`actions.restrictions` 的种类描述、校验、持久化、快照与执行；覆盖、`pstate clear` 与卸载预览；`/v1` 批处理路由按 key 的账号查同一个快照；控制台清单的有效动作集合。只开放给编译模块。对 `internal/testenv/extmodule` 的契约测试覆盖：没有行时路由清单与每条路由的答案逐字节不变、交集合并、掉线后仍生效、平台管理员与本地管理员不受约束、热路径零分配。
 5. 扩展路由：`RouteSpec.Scope` 与清单 schema 2 的 `scope`，主体加 `tenant_id`、`platform_admin` 由上限函数得出（与 ADR 0081 实施顺序第 1 步一起）；编译模块的链与 `authorizeDynamic` 在功能门控之后调用同一个检查；不带动作或动作不以扩展名开头的编译路由在过渡的次版本里记警告并按 `<扩展名>.<方法的小写>` 计，之后 `Router` 拒绝它（扩展等级第 7 条）。
