@@ -146,12 +146,12 @@ test("switching methods discards a late URL preview and allows a fresh one after
   assert.equal(calls.filter(call => call.path === "/api/v1/images/import").length, 0);
   assert.deepEqual(await openSelect(method), [zhImages.import.local.enable, zhImages.import.url.title, zhImages.import.runtime.title]);
   await user.keyboard("{Home}{Enter}");
+  await waitFor(() => assert.equal(method.getAttribute("aria-expanded"), "false"));
   assert.equal(method.textContent, zhImages.import.local.enable);
   const imageRef = drawer.getByRole("textbox", { name: zhImages.import.imageRef }) as HTMLInputElement;
   await user.type(imageRef, "example/node:v1");
   await act(async () => { pending.resolve(); });
   assert.equal(imageRef.value, "example/node:v1");
-  await waitFor(() => assert.equal(method.getAttribute("aria-expanded"), "false"));
   await chooseOption(method, zhImages.import.url.title);
   assert.equal(method.textContent, zhImages.import.url.title);
   assert.equal(Boolean(drawer.queryByRole("textbox", { name: zhImages.nodeTable.localDialog.path })), false);
