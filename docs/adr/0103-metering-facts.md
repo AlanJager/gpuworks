@@ -1,6 +1,6 @@
 # ADR 0103: 计量事实：按归属记下卡时与 token，周期关闭后不再改；定价不在核心
 
-日期：2026-12-02 · 状态：提议中（依赖 [ADR 0099](0099-resource-ownership-classified.md) 的资源归属；修订 [ADR 0055](0055-long-term-statistics.md) 决策 5 中卡时只存在 `stats.db` 的安排；修订 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 9.4：扩展的读以调用的请求为界，没有调用请求的跨租户读要特权授予，本组 ADR 共用这条规则（决策 4）；补充 [ADR 0071](0071-installable-extensions.md) 决策 5：开放给插件包时，发布者证书要有新的格式版本来授予特权读；为 [ADR 0102](0102-count-limits-and-resource-scope.md) 与 [ADR 0105](0105-held-actions.md) 的扩展提供依据）
+日期：2026-12-02 · 状态：提议中（依赖 [ADR 0099](0099-resource-ownership-classified.md) 的资源归属；修订 [ADR 0055](0055-long-term-statistics.md) 决策 5 中卡时只存在 `stats.db` 的安排；修订 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 9.4：扩展的读以调用的请求为界，没有调用请求的跨租户读要特权授予，本组 ADR 共用这条规则（决策 4）；补充 [ADR 0071](0071-installable-extensions.md) 决策 5：开放给插件包时，发布者证书要有新的格式版本来授予特权读；为 [ADR 0102](0102-count-limits-and-resource-scope.md) 与 [ADR 0105](0105-held-actions.md) 的扩展提供依据）。补充（2026-12-04，[ADR 0120](0120-member-local-data-in-a-cluster.md)）提议中，待本 ADR 负责人确认
 
 ## 背景
 
@@ -100,3 +100,9 @@
 5. 主题 `metering_period` 与 `store.MeteringPeriodChangeOf`；契约测试：事件在提交之后才发，订阅方重启后按游标补读，不重复、不遗漏。
 6. 文档：[查看用量分析](../how-to/analyze-operations.md)写明两份卡时的区别与一分钟精度，[扩展点](../dev/extensions.md)写读面、调用请求为界的规则、跨租户方法与主题，`CONTEXT.md` 加术语。升级说明：[升级与兼容](../how-to/upgrade-and-compatibility.md)写明三项没有扩展也会有的变化：每个进程每分钟多一个写事务；卡时即使 `GPUTime` 关着也进主库与备份；`metering` 标记让 `gpuworks upgrade --force` 换到不认识它的发布时被拒绝、探活失败后自动回滚。[API 参考](../reference/api.md)的数据保留设置（`/api/v1/data-retention`）写明 `gpu_time` 只管 `stats.db` 的卡时，`usage_hourly_days`、`usage_daily_days` 同时管计量行。
 7. 插件包需要时：清单 schema 2（`read:usage_across_tenants` 与 `host.usage` 读）、证书格式 2（`grants.reads`，没有授予时安装以 `PLUGIN_GRANT_MISSING` 拒绝，与特权表种类相同，`internal/server/extpkg/grants.go`）、`metering_period` 事件进插件的事件词汇；`pkg/extapi` 黄金文件冻结新格式，[插件协议](../reference/plugin-protocol.md)写明；旧核心遇到格式 2 的证书以 `PLUGIN_SCHEMA_TOO_NEW` 拒绝的测试。
+
+## 补充（2026-12-04，ADR 0120）：写出结果未知时，按写出者行判断是否已提交
+
+决策 2 写的是「写出失败时增量照旧还回累加器，水位不动」。在单机 SQLite 上提交结果总是已知的，这条规则不会重复计数；在控制面集群的复制库上，选举期间一次 COMMIT 可能报错而实际已经提交（结果未知），还回去的增量会在下一次写出时再加一遍，token 与卡时都多算一段。
+
+补充：写出者行的 `last_flush_ms` 每次写出都在同一个事务里更新（决策 2：每分钟都写出，增量为空也写），改为要求它严格递增：每次写进 max(现在, 本进程上一次提交的值 + 1)，墙钟回拨也成立。写出失败、要重试时，先读本进程的行：`last_flush_ms` 等于这次要写的值，说明上次其实已经提交，丢掉这段增量、不还回累加器；否则照决策 2 还回、下次再写。不加新列；`last_flush_ms` 因此不再是严格的墙钟时刻，判断写出者是否活着（5 分钟内写过）时误差最多是墙钟回拨的幅度。[ADR 0120](0120-member-local-data-in-a-cluster.md) 决策 4.4 让复制库里的统计汇总（服务质量、GPU 利用）与 token 用量共用这一条判断。这一条改变决策 2 的失败处理，需要本 ADR 的负责人确认。
