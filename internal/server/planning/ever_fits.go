@@ -45,6 +45,7 @@ func EverFits(ctx context.Context, st *store.Store, networks Networks, nodes []*
 	shapes := map[string]bool{}
 	out := &NeverFits{}
 	var unresolved error
+	var refused Input
 	for _, node := range nodes {
 		if MatchRequirements(node, facts, reqs) != nil {
 			continue
@@ -77,11 +78,16 @@ func EverFits(ctx context.Context, st *store.Store, networks Networks, nodes []*
 			return plan.Output.Warnings, nil, nil
 		}
 		if out.Node == "" {
-			out.Node, out.Reason, out.CardCount = node.DisplayName(), *refusal, CardCountOf(plan.Input, refusal)
+			out.Node, out.Reason, refused = node.DisplayName(), *refusal, plan.Input
 		}
 	}
 	if unresolved != nil {
 		return nil, nil, unresolved
+	}
+	if out.Node != "" {
+		// Asked only now that no shape fits: the probe runs the rule once
+		// per count.
+		out.CardCount = CardCountOf(refused, &out.Reason)
 	}
 	out.Shapes = len(shapes)
 	return nil, out, nil

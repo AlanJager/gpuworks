@@ -881,6 +881,7 @@
     "PLACEMENT_NUMBER_INVALID": "{{field}} must be at least {{minimum}}; the request has {{value}}. Leave a degree out to let the platform choose it.",
     "PLACEMENT_GPU_DUPLICATE": "{{field}} pins GPU {{gpu}} a second time; pin each card once.",
     "PLACEMENT_GPU_COUNT_REJECTED": "This template's placement rule does not take {{requested}} GPUs per node ({{field}}); on this node's cards it takes {{accepted}}. Change {{field}} to one of those counts, or choose another spec.",
+    "PLACEMENT_GPU_COUNT_EXCEEDS_NODE": "This template's placement rule does not take {{requested}} GPUs per node ({{field}}); on cards like these it takes {{accepted}}, more than the {{node_gpus}} that node {{node}} has. Choose a node with that many GPUs, or another spec.",
     "PLACEMENT_PARALLEL_CARDS_MISMATCH": "TP {{tp}} × PP {{pp}} × DP {{dp}} needs {{required}} GPUs, which does not fit the {{gpus}} pinned per node on {{nnodes}} node(s); change the degrees or the pinned cards.",
     "PLACEMENT_MODE_SHAPE": "A single-node deployment states its placement in its node requirements; automatic and manual placement apply to multi-node and PD deployments.",
     "BATCH_NOT_FOUND": "The batch or file was not found, or its output has expired and was deleted.",

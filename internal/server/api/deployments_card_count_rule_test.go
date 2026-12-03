@@ -21,8 +21,10 @@ import (
 // a replica even with nothing else on it", with the rule's prose buried in
 // reason_params: read as a capacity shortage, with no field to fix. It now
 // answers PLACEMENT_GPU_COUNT_REJECTED on the field that states the count,
-// with the count asked for and the counts the rule takes; the evaluation puts
-// the same code on that field. A rule that refuses the cards themselves (too
+// with the count asked for and the counts the rule takes that the node has
+// the cards for, or PLACEMENT_GPU_COUNT_EXCEEDS_NODE when the rule takes only
+// more cards than the node has; the evaluation puts the same code on that
+// field. A rule that refuses the cards themselves (too
 // little memory), whatever their number, is still a never-fits.
 func TestARuleThatTakesAFixedCardCountRefusesAnotherCountOnItsField(t *testing.T) {
 	st, err := store.Open("file:card_count_rule?mode=memory&cache=shared", bus.New())
@@ -67,6 +69,7 @@ func TestARuleThatTakesAFixedCardCountRefusesAnotherCountOnItsField(t *testing.T
 		ModelID: "acme/fixed-count", DisplayTitle: "Fixed count", Source: "upstream", Architecture: "llama", ContextLength: 8192,
 		Specs: []store.InferenceSpecRow{
 			spec("exactly-four", rule("    if gpu.count != 4: return reject(\"this recipe requires exactly 4 GPUs per node\")\n")),
+			spec("exactly-eight", rule("    if gpu.count != 8: return reject(\"this recipe requires exactly 8 GPUs per node\")\n")),
 			spec("four-or-eight", rule("    if gpu.count != 4 and gpu.count != 8: return reject(\"this recipe runs on 4 or 8 GPUs per node\")\n")),
 			spec("big-cards", rule("    if gpu.min_memory_gib < 80: return reject(\"the weights and a minimal KV pool need 80 GiB; these cards offer less\")\n")),
 		},
@@ -100,22 +103,25 @@ func TestARuleThatTakesAFixedCardCountRefusesAnotherCountOnItsField(t *testing.T
 	}
 	for _, test := range []struct {
 		name, spec, mode, placement string
-		field                       string
+		code, field                 string
 		requested                   float64
 		accepted                    []any
 	}{
-		{name: "tp two of exactly four", spec: "exactly-four", mode: "manual", placement: `{"tp":2}`, field: "placement.tp", requested: 2, accepted: []any{4.0}},
-		{name: "one pinned card of exactly four", spec: "exactly-four", mode: "manual", placement: `{"gpus":[0]}`, field: "placement.gpus", requested: 1, accepted: []any{4.0}},
-		{name: "tp two of four or eight", spec: "four-or-eight", mode: "manual", placement: `{"tp":2}`, field: "placement.tp", requested: 2, accepted: []any{4.0, 8.0}},
-		{name: "automatic, tp two of exactly four", spec: "exactly-four", mode: "auto", placement: `{"tp":2}`, field: "placement.tp", requested: 2, accepted: []any{4.0}},
+		{name: "tp two of exactly four", spec: "exactly-four", mode: "manual", placement: `{"tp":2}`, code: messages.ErrorPlacementGPUCountRejected, field: "placement.tp", requested: 2, accepted: []any{4.0}},
+		{name: "one pinned card of exactly four", spec: "exactly-four", mode: "manual", placement: `{"gpus":[0]}`, code: messages.ErrorPlacementGPUCountRejected, field: "placement.gpus", requested: 1, accepted: []any{4.0}},
+		// Eight is a count the rule takes, but not one a four-card node can
+		// be set to: only four is offered.
+		{name: "tp two of four or eight", spec: "four-or-eight", mode: "manual", placement: `{"tp":2}`, code: messages.ErrorPlacementGPUCountRejected, field: "placement.tp", requested: 2, accepted: []any{4.0}},
+		{name: "automatic, tp two of exactly four", spec: "exactly-four", mode: "auto", placement: `{"tp":2}`, code: messages.ErrorPlacementGPUCountRejected, field: "placement.tp", requested: 2, accepted: []any{4.0}},
+		{name: "tp four of exactly eight on four cards", spec: "exactly-eight", mode: "manual", placement: `{"tp":4}`, code: messages.ErrorPlacementGPUCountExceedsNode, field: "placement.tp", requested: 4, accepted: []any{8.0}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			status, got, body := create(request("count-"+strings.ReplaceAll(test.name, " ", "-"), test.spec, test.mode, test.placement))
-			if status != http.StatusBadRequest || got.Code != messages.ErrorPlacementGPUCountRejected {
-				t.Fatalf("create = %d %s, want 400 %s", status, body, messages.ErrorPlacementGPUCountRejected)
+			if status != http.StatusBadRequest || got.Code != test.code {
+				t.Fatalf("create = %d %s, want 400 %s", status, body, test.code)
 			}
-			if got.Params["field"] != test.field || got.Params["requested"] != test.requested || fmt.Sprint(got.Params["accepted"]) != fmt.Sprint(test.accepted) || got.Params["node"] != "four-cards" || got.Params["detail"] == "" {
-				t.Fatalf("params = %#v, want field %s, requested %v, accepted %v, the node and the rule's words", got.Params, test.field, test.requested, test.accepted)
+			if got.Params["field"] != test.field || got.Params["requested"] != test.requested || fmt.Sprint(got.Params["accepted"]) != fmt.Sprint(test.accepted) || got.Params["node"] != "four-cards" || got.Params["node_gpus"] != 4.0 || got.Params["detail"] == "" {
+				t.Fatalf("params = %#v, want field %s, requested %v, accepted %v, the node, its four cards and the rule's words", got.Params, test.field, test.requested, test.accepted)
 			}
 			rec := httptest.NewRecorder()
 			h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments/evaluate", strings.NewReader(request("evaluate", test.spec, test.mode, test.placement))))
@@ -130,8 +136,8 @@ func TestARuleThatTakesAFixedCardCountRefusesAnotherCountOnItsField(t *testing.T
 			if err := json.Unmarshal(rec.Body.Bytes(), &evaluated); err != nil || rec.Code != http.StatusOK || evaluated.OK || len(evaluated.Errors) != 1 {
 				t.Fatalf("evaluate = %d %s, want ok false with one field error", rec.Code, rec.Body)
 			}
-			if e := evaluated.Errors[0]; e.Field != test.field || e.Code != messages.ErrorPlacementGPUCountRejected || fmt.Sprint(e.Params["accepted"]) != fmt.Sprint(test.accepted) {
-				t.Fatalf("evaluate error = %+v, want %s on %s", e, messages.ErrorPlacementGPUCountRejected, test.field)
+			if e := evaluated.Errors[0]; e.Field != test.field || e.Code != test.code || fmt.Sprint(e.Params["accepted"]) != fmt.Sprint(test.accepted) {
+				t.Fatalf("evaluate error = %+v, want %s on %s", e, test.code, test.field)
 			}
 		})
 	}

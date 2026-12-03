@@ -49,7 +49,12 @@ const (
 	ErrorPlacementGPUDuplicate = "PLACEMENT_GPU_DUPLICATE"
 	// ErrorPlacementGPUCountRejected: the template's placement rule does not
 	// take the {requested} cards per node the request states at {field}
-	// (placement.tp or placement.gpus); on cards like those of node {node} it
-	// takes {accepted} (a list of counts). {detail} is the rule's own reason.
+	// (placement.tp or placement.gpus); on cards like those of node {node},
+	// which has {node_gpus}, it takes {accepted} (a list of counts, none
+	// above {node_gpus}). {detail} is the rule's own reason.
 	ErrorPlacementGPUCountRejected = "PLACEMENT_GPU_COUNT_REJECTED"
+	// ErrorPlacementGPUCountExceedsNode: as ErrorPlacementGPUCountRejected,
+	// but every count in {accepted} is more than the {node_gpus} cards node
+	// {node} has: the launch needs a node with more cards, or another spec.
+	ErrorPlacementGPUCountExceedsNode = "PLACEMENT_GPU_COUNT_EXCEEDS_NODE"
 )

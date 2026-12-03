@@ -14,13 +14,27 @@ import (
 // for the number of cards it asks for on each node: Requested is the count
 // the request states, which the rule does not take on cards like the node's,
 // and Accepted is every count up to cardCountProbeLimit it does take,
-// ascending.
+// ascending. NodeGPUs is how many cards the node has: a count above it is
+// one the rule takes on a larger node of the kind, not on this one.
 type CardCountRefusal struct {
 	// Field is the request field that states the count: placement.tp when
 	// the degrees are stated, otherwise placement.gpus, the pinned cards.
 	Field     string
 	Requested int
 	Accepted  []int
+	NodeGPUs  int
+}
+
+// OnNode is the accepted counts the node has the cards for, ascending; empty
+// when the rule takes only more cards than the node has.
+func (r *CardCountRefusal) OnNode() []int {
+	out := []int{}
+	for _, count := range r.Accepted {
+		if count <= r.NodeGPUs {
+			out = append(out, count)
+		}
+	}
+	return out
 }
 
 // cardCountProbeLimit is the largest card count per node a rule is asked
@@ -33,7 +47,8 @@ const cardCountProbeLimit = 16
 // takes only in its own code and its reason is prose, so the rule is asked:
 // each count from one to cardCountProbeLimit (or the node's own count when
 // larger) is offered as that many cards like the node's first, nothing else
-// changed. The refusal is about the count when the rule takes some of those
+// changed; the cards are like the first one the request pins, or the node's
+// first when it pins none. The refusal is about the count when the rule takes some of those
 // counts but not the requested one. It is nil when the refusal is not the
 // rule's (placement_rejected), the request states no count (the scheduler
 // chose among several), the node has no cards, the rule fails, or the rule
@@ -41,7 +56,8 @@ const cardCountProbeLimit = 16
 // cards themselves, not how many there are.
 //
 // The probe runs the rule once per count, so it belongs on the request paths
-// that answer a refusal (a create, an evaluation), not on every plan.
+// that answer a refusal (a create, an evaluation) once they know the launch
+// cannot run, not on every plan.
 func CardCountOf(in Input, refusal *scheduler.Reason) *CardCountRefusal {
 	resolver := strings.TrimSpace(in.PlacementResolver)
 	if refusal == nil || refusal.Code != scheduler.ReasonPlacementRejected || resolver == "" {
@@ -62,9 +78,16 @@ func CardCountOf(in Input, refusal *scheduler.Reason) *CardCountRefusal {
 	if len(cards) == 0 {
 		return nil
 	}
+	like := cards[0]
+	if len(in.GPUIndexes) > 0 {
+		pinned := slices.IndexFunc(cards, func(card store.GPU) bool { return card.Index == in.GPUIndexes[0] })
+		if pinned >= 0 {
+			like = cards[pinned]
+		}
+	}
 	accepted := []int{}
 	for count := 1; count <= max(cardCountProbeLimit, len(cards)); count++ {
-		resolved, err := placement.Resolve(context.Background(), resolver, cardsLike(cards, count, len(in.GPUIndexes) == 0, in.Parallel.NNodes))
+		resolved, err := placement.Resolve(context.Background(), resolver, cardsLike(cards, like, count, len(in.GPUIndexes) == 0, in.Parallel.NNodes))
 		if err != nil {
 			return nil
 		}
@@ -75,14 +98,13 @@ func CardCountOf(in Input, refusal *scheduler.Reason) *CardCountRefusal {
 	if len(accepted) == 0 || slices.Contains(accepted, requested) {
 		return nil
 	}
-	return &CardCountRefusal{Field: field, Requested: requested, Accepted: accepted}
+	return &CardCountRefusal{Field: field, Requested: requested, Accepted: accepted, NodeGPUs: len(cards)}
 }
 
-// cardsLike is what a rule is shown for count cards like the first of
+// cardsLike is what a rule is shown for count cards like card, one of
 // cards: the same name and memory on each, the node's own indexes as far as
 // they go and the next ones after.
-func cardsLike(cards []store.GPU, count int, automatic bool, nnodes int) placement.GPU {
-	card := cards[0]
+func cardsLike(cards []store.GPU, card store.GPU, count int, automatic bool, nnodes int) placement.GPU {
 	memory := float64(card.MemoryTotal) / (1 << 30)
 	input := placement.GPU{Count: count, Vendor: strings.ToLower(strings.TrimSpace(card.Vendor)), MinMemoryGiB: memory, Automatic: automatic, NNodes: max(nnodes, 1)}
 	next := 0

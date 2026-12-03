@@ -202,11 +202,19 @@ func (s *Service) CheckStoredCanEverFit(ctx context.Context, dep *store.Deployme
 	return err
 }
 
-// cardCountError is PLACEMENT_GPU_COUNT_REJECTED: node's refusal was the
-// template's placement rule turning down the card count the request states
-// (planning.CardCountOf), which no node of its kind or capacity changes.
+// cardCountError is node's refusal read as the template's placement rule
+// turning down the card count the request states (planning.CardCountOf):
+// PLACEMENT_GPU_COUNT_REJECTED with the counts the rule takes that the node
+// has the cards for, or PLACEMENT_GPU_COUNT_EXCEEDS_NODE when every count it
+// takes is more than the node has.
 func cardCountError(count *planning.CardCountRefusal, node string, reason scheduler.Reason) error {
-	return productError(messages.ErrorPlacementGPUCountRejected,
-		fmt.Sprintf("the template's placement rule takes %v cards per node, not the %d that %s states", count.Accepted, count.Requested, count.Field),
-		map[string]any{"field": count.Field, "requested": count.Requested, "accepted": count.Accepted, "node": node, "detail": reason.Params["detail"]})
+	params := map[string]any{"field": count.Field, "requested": count.Requested, "node": node, "node_gpus": count.NodeGPUs, "detail": reason.Params["detail"]}
+	if onNode := count.OnNode(); len(onNode) > 0 {
+		params["accepted"] = onNode
+		return productError(messages.ErrorPlacementGPUCountRejected,
+			fmt.Sprintf("the template's placement rule takes %v cards per node, not the %d that %s states", onNode, count.Requested, count.Field), params)
+	}
+	params["accepted"] = count.Accepted
+	return productError(messages.ErrorPlacementGPUCountExceedsNode,
+		fmt.Sprintf("the template's placement rule takes %v cards per node, not the %d that %s states, and node %s has %d", count.Accepted, count.Requested, count.Field, node, count.NodeGPUs), params)
 }
