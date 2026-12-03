@@ -261,7 +261,7 @@ func TestFullReportQueueReleasesOnClose(t *testing.T) {
 		t.Fatal("a full queue accepted another report")
 	case <-time.After(50 * time.Millisecond):
 	}
-	f.s.markClosed()
+	f.s.End(retireSessionClosed)
 	select {
 	case <-blocked:
 	case <-time.After(time.Second):

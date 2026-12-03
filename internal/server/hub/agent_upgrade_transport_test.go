@@ -220,7 +220,7 @@ func TestAgentUpgradeConnectionDoesNotExposeAClosedSession(t *testing.T) {
 	s := h.session(uuid)
 	s.upgradeSessionID = "closed-attempt"
 	s.upgradeReady.Store(true)
-	s.markClosed()
+	s.End(retireSessionClosed)
 	if _, connected := h.AgentUpgradeConnection(uuid); connected {
 		t.Fatal("closed control session was reported connected")
 	}

@@ -26,13 +26,11 @@ import (
 //     time limit and no GoAway: go-yamux closes a whole session on receiving
 //     a normal GoAway, which would end the streams being kept.
 //
-// Four moments retire a lane: this member stops leading the database
-// (DropSessions), a new ctrl session replaces the node's session (register),
-// a new data lane replaces the session's lane (attachData), and the ctrl
-// connection ends by itself while the lane is still the session's
-// (watchData), as when a relay moves to the new leader before this member
-// observes the change. A session
-// whose agent did not declare the capability keeps closing its lane there.
+// A lane retires when its session ends for a reason whose policy retires
+// (End, session_end.go: the ctrl connection ending, a failed ctrl write, the
+// member no longer leading, a new session replacing it), and when a new data
+// lane replaces the session's (attachData). A session whose agent did not
+// declare the capability closes its lane instead.
 // The lane's WebSocket stays bound to the session work (ServeWS), and
 // serveDataLane keeps waiting on its CloseChan, so StopSessions and process
 // exit still close a retired lane.
@@ -151,61 +149,10 @@ func (s *Session) newLaneStream(conn net.Conn, lane *yamux.Session, kind string)
 // using instead of closing them.
 func (s *Session) retiresLanes() bool { return s.HasCap(proto.CapDataLaneRetire) }
 
-// closeRetiringData closes the session as Close does, except that its data
-// lane is retired when the agent declared the capability. DropSessions runs
-// it every observation while a session remains, so it is idempotent: only
-// the caller that takes the lane off the session retires it.
-func (s *Session) closeRetiringData(reason string) {
-	if s.retiresLanes() {
-		s.dataMu.Lock()
-		lane := s.data
-		if lane != nil {
-			s.data = nil
-			s.notifyDataChangeLocked()
-		}
-		s.dataMu.Unlock()
-		if lane != nil {
-			s.retireLane(lane, reason)
-		}
-	}
-	s.Close()
-}
-
 // endReplacedLane ends a data lane attachData replaced: retired when the
 // agent declared the capability, closed otherwise.
 func (s *Session) endReplacedLane(old *yamux.Session) {
 	s.endLane(old, retireLaneReplaced)
-}
-
-// endLaneOfEndedSession ends the data lane of a session whose ctrl connection
-// ended while the lane was still its own. Close and closeRetiringData take the
-// lane off before they end the session, so this only acts when the ctrl
-// connection ended by itself: a relay moving to another member closes its end
-// before this member's leader observation can run DropSessions, which then
-// finds no session. The lane is the session's child and must not outlive it:
-// an agent whose lane stays open keeps it bound to a session no member holds
-// and never dials one the new session can take.
-func (s *Session) endLaneOfEndedSession(lane *yamux.Session) {
-	s.dataMu.Lock()
-	current := s.data == lane
-	if current {
-		s.data = nil
-		s.notifyDataChangeLocked()
-	}
-	s.dataMu.Unlock()
-	if current {
-		s.endLane(lane, retireSessionClosed)
-	}
-}
-
-// endLane ends a lane its caller took off the session: retired when the agent
-// declared the capability, closed otherwise.
-func (s *Session) endLane(lane *yamux.Session, reason string) {
-	if s.retiresLanes() {
-		s.retireLane(lane, reason)
-		return
-	}
-	_ = lane.Close()
 }
 
 // retireLane retires a lane its caller took off the session (see the file
@@ -277,21 +224,5 @@ func (s *Session) drainRetiredLane(sessions context.Context, lane *yamux.Session
 			_ = lane.Close()
 			return
 		}
-	}
-}
-
-// DropSessions closes every live agent session. Their agents dial again; a
-// control-plane member that stopped leading uses it so they reach the leader.
-// A session whose agent declared proto.CapDataLaneRetire has its data lane
-// retired instead of closed, so inference streams on it run to their end.
-func (h *Hub) DropSessions() {
-	h.mu.RLock()
-	sessions := make([]*Session, 0, len(h.sessions))
-	for _, session := range h.sessions {
-		sessions = append(sessions, session)
-	}
-	h.mu.RUnlock()
-	for _, session := range sessions {
-		session.closeRetiringData(retireLeaderChanged)
 	}
 }

@@ -3,6 +3,7 @@ package hub
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -63,6 +64,9 @@ type sessionEndWant struct {
 	replaced bool
 	// node is the node's stored state afterwards; empty is not asserted.
 	node string
+	// nodeKept: the end writes nothing to the node's state, which stays as the
+	// session left it (online).
+	nodeKept bool
 }
 
 // sessionEnd is one way a session ends. old is the session that ends; the
@@ -77,15 +81,14 @@ var (
 		_ = f.ctrl.Close()
 	}}
 	endWriteFailed = sessionEnd{name: "ctrl_write_failed: a ctrl write fails", end: func(t *testing.T, _ *sessionEndFixture, old *Session) {
-		old.writeMu.Lock()
-		old.ctrl = failingCtrlWrites{old.ctrl}
-		old.writeMu.Unlock()
-		if err := old.writeCtrl([]byte("{}\n")); err == nil {
-			t.Fatal("the ctrl write did not fail")
-		}
+		// As once the relay in front of the agent tears down its end of the
+		// connection (GWKS-655): go-yamux resets every stream of the closed
+		// session with ErrStreamReset wrapping the connection's error
+		// (session.go, Session.close). A peer's FIN alone does not fail a write.
+		failCtrlWrite(t, old, fmt.Errorf("%w: connection closed: %w", yamux.ErrStreamReset, io.EOF))
 	}}
-	endKick = sessionEnd{name: "kick: the node is kicked", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
-		f.h.Kick(f.uuid)
+	endWriteTimeout = sessionEnd{name: "ctrl_write_timeout: a ctrl write times out", end: func(t *testing.T, _ *sessionEndFixture, old *Session) {
+		failCtrlWrite(t, old, yamux.ErrTimeout)
 	}}
 	endLeaderChanged = sessionEnd{name: "leader_changed: the member stops leading", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
 		f.h.DropSessions()
@@ -97,9 +100,12 @@ var (
 	endStopped = sessionEnd{name: "stopped: the hub stops its sessions", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
 		f.h.StopSessions()
 	}}
+	endKicked = sessionEnd{name: "revoked: the node is kicked", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
+		f.h.Kick(f.uuid)
+	}}
 )
 
-var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endKick, endLeaderChanged, endReplaced, endStopped}
+var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked}
 
 type sessionEndCell struct {
 	end      sessionEnd
@@ -122,17 +128,27 @@ var sessionEndTable = func() []sessionEndCell {
 
 	// Declared: the lane outlives the session only to finish its streams.
 	row(endAgentGone, true, sessionEndWant{lane: retires(retireSessionClosed), earlierDrains: true, node: offline}, withRetiring...)
-	row(endLeaderChanged, true, sessionEndWant{lane: retires(retireLeaderChanged), earlierDrains: true}, withRetiring...)
+	row(endWriteFailed, true, sessionEndWant{lane: retires("ctrl_write_failed"), earlierDrains: true, node: offline}, withRetiring...)
+	// A ctrl the agent stopped reading for 30 s: the agent is in an unknown
+	// state, so its lane closes and the gateway retries elsewhere (ADR 0110 T1).
+	row(endWriteTimeout, true, sessionEndWant{lane: closesLane, earlierDrains: true, node: offline}, withRetiring...)
+	// A member that stops leading writes nothing to the node: the new leader
+	// may already have marked it online (ADR 0110 decision 2).
+	row(endLeaderChanged, true, sessionEndWant{lane: retires(retireLeaderChanged), earlierDrains: true, nodeKept: true}, withRetiring...)
 	row(endReplaced, true, sessionEndWant{lane: retires(retireSessionReplaced), earlierDrains: true, replaced: true, node: online}, withRetiring...)
 	// Stopping cancels the session work first, so the lane is closed rather
 	// than retired, even for an agent that declared retirement.
 	row(endStopped, true, sessionEndWant{lane: closesLane, node: offline}, withRetiring...)
+	// A node whose credentials were taken back or that was deleted carries
+	// no traffic on any lane: a retiring one closes too, its tunnel with it.
+	row(endKicked, true, sessionEndWant{lane: closesLane, node: offline}, withRetiring...)
 
 	// Not declared: the lane closes with the session, whatever ends it.
 	row(endAgentGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endWriteFailed, false, sessionEndWant{lane: closesLane, node: offline}, all...)
-	row(endKick, false, sessionEndWant{lane: closesLane, node: offline}, all...)
-	row(endLeaderChanged, false, sessionEndWant{lane: closesLane}, all...)
+	row(endWriteTimeout, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endKicked, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endLeaderChanged, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
 	row(endReplaced, false, sessionEndWant{lane: closesLane, replaced: true, node: online}, all...)
 	row(endStopped, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	return cells
@@ -181,16 +197,24 @@ func TestSessionEndTableNamesItsCells(t *testing.T) {
 	}
 }
 
-// failingCtrlWrites is a ctrl stream whose writes fail as they do once the
-// relay in front of the agent tears down its end of the connection
-// (GWKS-655): go-yamux resets every stream of the closed session with
-// ErrStreamReset wrapping the connection's error (session.go, Session.close). A
-// peer's FIN alone does not fail a write. Reads and Close reach the real
-// stream.
-type failingCtrlWrites struct{ io.ReadWriteCloser }
+// failingCtrlWrites is a ctrl stream whose writes fail with err. Reads and
+// Close reach the real stream.
+type failingCtrlWrites struct {
+	io.ReadWriteCloser
+	err error
+}
 
-func (failingCtrlWrites) Write([]byte) (int, error) {
-	return 0, fmt.Errorf("%w: connection closed: %w", yamux.ErrStreamReset, io.EOF)
+func (f failingCtrlWrites) Write([]byte) (int, error) { return 0, f.err }
+
+// failCtrlWrite makes the session's next ctrl write fail with err.
+func failCtrlWrite(t *testing.T, s *Session, err error) {
+	t.Helper()
+	s.writeMu.Lock()
+	s.ctrl = failingCtrlWrites{ReadWriteCloser: s.ctrl, err: err}
+	s.writeMu.Unlock()
+	if got := s.writeCtrl([]byte("{}\n")); !errors.Is(got, err) {
+		t.Fatalf("the ctrl write returned %v, want %v", got, err)
+	}
 }
 
 type sessionEndFixture struct {
@@ -346,29 +370,38 @@ func (f *sessionEndFixture) check(t *testing.T, old *Session, want sessionEndWan
 			return err == nil && node.State == want.node
 		}, "the node to be "+want.node)
 	}
+	if want.nodeKept {
+		// The table settled once the session left it; the offline write,
+		// if any, follows within the same cleanup.
+		deadline := time.Now().Add(20 * time.Duration(laneRetirePoll.Load()))
+		for time.Now().Before(deadline) {
+			node, err := f.h.store.NodeByUUID(f.uuid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if node.State != store.NodeStateOnline {
+				t.Fatalf("the end wrote the node's state: %s", node.State)
+			}
+			time.Sleep(time.Duration(laneRetirePoll.Load()))
+		}
+	}
 }
 
 // Cells open work will add, each in the change that makes it true, failing
 // before that change. This list is documentation; nothing reads it.
 //
-//   - GWKS-655 (ADR 0110), "ctrl_write_failed" declared, every lane state:
-//     the lane is retired (ctrl_write_failed), and a lane already retiring
-//     drains. Today writeCtrl ends the session with Close, which closes it.
-//   - ADR 0110, "ctrl_write_timeout": the 30 s write deadline closes the
-//     lane, declared or not, and a lane already retiring drains.
-//   - ADR 0110, "handshake_failed", including the refusal of a hub that
-//     does not hold sessions: the session never holds the node, a lane is
-//     closed, and the node's state is not written.
-//   - ADR 0110, a lane that attaches after the end, on serveDataLane and on
-//     the server_dial dial path: the end's policy applies to it.
+//   - ADR 0110, "handshake_failed", with the refusal of a hub that does not
+//     hold sessions: the session never holds the node, no lane attaches, and
+//     the node's state is not written. A lane that reaches a session ended
+//     this way is closed (TestALaneAttachedAfterTheEndGetsTheEndsPolicy).
 //   - ADR 0110, the end of 1000 sessions on a leader change with a blocking
 //     store: every ctrl and lane ends within a second.
-//   - ADR 0110, the offline write: none for leader_changed, session_replaced
-//     and handshake_failed; for the rest, only while the hub holds sessions,
-//     after one Superseded() wait on a cluster hub. The leader_changed cells
-//     leave the node's state unasserted until then.
-//   - ADR 0110 removes Hub.Kick; its row goes, and "kick" declared is not
-//     added.
+//   - ADR 0110, the offline write: for session_closed, ctrl_write_failed and
+//     ctrl_write_timeout, only while the hub holds sessions, after one wait
+//     for an observation that started after the end, on a cluster hub.
+//   - A lane that attaches after the end, on serveDataLane and on the
+//     server_dial dial path, is in session_end_order_test.go: it needs a
+//     seam between the lane's lookup of its session and the attach.
 //   - ADR 0110, a relayed session's ends (AgentRelay moving to another
 //     member, AgentRelay.Close, DropAll) and the server_dial ctrl end, all
 //     session_closed.

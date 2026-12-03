@@ -149,8 +149,26 @@ func (s *Session) DataLaneState() string {
 // it when it closes so DataLaneState falls back to "detached" and data-plane
 // stream opens wait (awaitDataLane) for the agent to reconnect the lane,
 // rather than sliding onto ctrl.
+//
+// A lane that arrives after the session ended (serveDataLane and the
+// server_dial dial both look the session up before they build the lane) is
+// not attached: the session's end policy applies to it (End).
 func (s *Session) attachData(data *yamux.Session) {
+	s.hub.parked(waitSiteAttach)
 	s.dataMu.Lock()
+	if reason := s.endReason; reason != "" {
+		retire := endPolicies[reason].retire && s.retiresLanes()
+		if retire {
+			s.recordLaneLocked(data) // off the session: a stream the agent opens on it is reset
+		}
+		s.dataMu.Unlock()
+		s.hub.log.Info("data lane attached after its session ended", "node", s.NodeUUID, "reason", reason)
+		if retire {
+			s.hub.trackSessionWork(func() { s.acceptDataStreams(data) })
+		}
+		s.endLane(data, reason)
+		return
+	}
 	old := s.data
 	s.data = data
 	s.dataEver = true
@@ -167,12 +185,11 @@ func (s *Session) attachData(data *yamux.Session) {
 
 // watchData clears the data pointer once the lane closes, but only if it is
 // still the current one (a replacement must not be detached by the old watcher).
-// When the ctrl session ends first, the lane ends with it (lane_retire.go).
+// When the session ends first, End already took the lane off and ended it.
 func (s *Session) watchData(data *yamux.Session) {
 	select {
 	case <-data.CloseChan():
 	case <-s.closed:
-		s.endLaneOfEndedSession(data)
 		return
 	}
 	s.dataMu.Lock()
@@ -208,7 +225,7 @@ func (s *Session) detachDataIfCurrent(dead *yamux.Session) {
 	}
 	s.dataMu.Unlock()
 	if replaced {
-		_ = dead.Close()
+		s.endLane(dead, endLaneDead) // closed (session_end.go)
 	}
 }
 

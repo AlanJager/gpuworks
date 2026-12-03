@@ -324,7 +324,7 @@ func TestRetireWhenANewSessionReplacesTheNodes(t *testing.T) {
 			f.h.mu.Unlock()
 			next := f.newSession(t, f.sess.NodeUUID, tc.newID, tc.retires)
 			f.h.register(next)
-			t.Cleanup(next.Close)
+			t.Cleanup(func() { next.End(endRevoked) })
 			if f.h.session(f.sess.NodeUUID) != next {
 				t.Fatal("the new session did not take the node")
 			}
