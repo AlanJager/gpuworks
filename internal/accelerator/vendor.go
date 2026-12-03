@@ -13,6 +13,8 @@ const (
 	VendorHygon     = "hygon"
 	VendorApple     = "apple"
 	VendorKunlunxin = "kunlunxin"
+	// VendorMooreThreads is Moore Threads, whose runtime is MUSA.
+	VendorMooreThreads = "mthreads"
 )
 
 // FrameworkVendor returns the canonical vendor that owns a framework's

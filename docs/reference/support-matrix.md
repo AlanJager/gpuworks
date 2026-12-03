@@ -39,6 +39,7 @@ Slurm 节点（线下 Slurm 集群，或阿里云 E-HPC 集群，见[接入 Slur
 | Hygon | `dtk` | `hy-smi` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `hygon-dgpu`（`docker`、`udocker`） |
 | Apple | `metal` | 无 | 不限 | `host` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`、`nerdctl`、`kube` | `engine_sleep`、`prefill_decode_disaggregation`、`cpu_weight_offload` | 无 |
+| Moore Threads | `musa` | `mthreads-gmi -q --json` | `linux/amd64` | `docker`、`nerdctl`、`udocker` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 <!-- declared-support:end -->
 
 修改定义后用 `GPUWORKS_UPDATE_SUPPORT_MATRIX=1 go test -run TestSupportMatrixTableIsWrittenFromTheDefinitions ./internal/accelerator/` 重新生成，再用 `python3 docs-site/check_translations.py --write docs/reference/support-matrix.md` 记下本页新的来源哈希，否则翻译检查会报这一节已变。

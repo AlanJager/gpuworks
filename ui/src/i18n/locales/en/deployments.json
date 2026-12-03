@@ -1181,5 +1181,9 @@
   },
   "runtimeFailure": {
     "oomKilledAtLimitError": "The container was killed at its memory limit of {{limit}} (code {{exit_code}}). Raise the deployment's memory limit."
+  },
+  "routingPolicy": {
+    "helpLabel": "Explain routing policies",
+    "loading": "Loading routing policies"
   }
 }

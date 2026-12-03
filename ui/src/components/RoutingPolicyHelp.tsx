@@ -6,7 +6,7 @@ import { HelpTip } from "../ui-kit/HelpTip";
 // The server owns the policy list and its localized descriptions. The UI only
 // lays out those values behind the shared muted information marker.
 export default function RoutingPolicyHelp({ policies }: { policies: RoutingPolicyOption[] }) {
-  const { t, i18n } = useTranslation("common");
+  const { t, i18n } = useTranslation("deployments");
   const help = policies.length ? (
     <div>
       {policies.map((policy) => (

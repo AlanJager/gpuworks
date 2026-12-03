@@ -13,7 +13,7 @@
 #   id          矩阵项 ID，同时就是裸 tag 名
 #   revision    构建版次（r1、r2…）。配方变了必须 +1，不许原地覆盖同名 tag：
 #               节点上已有同名镜像时不会重拉，覆盖等于改了没生效
-#   backend     cuda | cann | dtk | hggc | metal | rocm | xre
+#   backend     cuda | cann | dtk | hggc | metal | musa | rocm | xre
 #   builder     缺省为本目录的 buildx 构建。host-env 表示 macOS 宿主环境包：由
 #               build/host-envs/build.sh 构建（框架档 = 最低 macOS），本目录的
 #               build.sh / verify.sh 跳过它，push.sh / publish.py 照常分发
@@ -259,6 +259,47 @@ items:
     args: {SGLANG_VERSION: "0.5.21", FRAMEWORK_VERSION: "7.2.0"}
     requires: [engine]
     note: Unpublished pinned MI300X ROCm candidate; no gfx1151 compatibility claim.
+
+  # =======================================================================
+  # Moore Threads MUSA
+  # =======================================================================
+  # The MUSA stack is only distributed inside the vendor's own images, so the
+  # base is theirs and this entry adds only the platform's self-description; the
+  # release and acceptance contract is in musa/README.md. The entry is
+  # catalog: false until it has served on real hardware of the card generation
+  # the image was compiled for - a MUSA user space run on the wrong card fails
+  # with "invalid device function", and one paired with a mismatched driver
+  # degrades model output instead of failing (vllm-musa#195), so startup is not
+  # evidence here.
+  #
+  # The card generation is in the image, not in the host: every tag in the
+  # vendor's mcconline release channel sets TORCH_MUSA_ARCH_LIST=31 and
+  # MATE_MUSA_ARCH_LIST=3.1, i.e. it carries kernels for arch 3.1 (Pinghu,
+  # MTT S5000) only - the "ph1" in the tag. An MTT S4000 is arch 2.2 (Chunxiao,
+  # MP_22) and raises "MUSA error: invalid device function" on the first device
+  # op, whatever its driver version (measured on eight S4000 with driver
+  # 5.2.0-server, 2026-12-02). So the release channel entry carries the s5000
+  # model segment, and S4000 images come from the vendor's per-card channel.
+  - id: musa5.2.0-s5000-vllm0.28.0
+    revision: r1
+    backend: musa
+    engine: vllm
+    catalog: false
+    platforms: [linux/amd64]
+    base: registry.mthreads.com/mcconline/inference/vllm/vllm-openai@sha256:5c9c48d53febe7443e100c5554a1009f19294d6365a0dd97cfbe582a3203eac2
+    args: {ENGINE_VERSION: "0.28.0", FRAMEWORK_VERSION: "5.2.0"}
+    requires: [engine]
+    base_note: >-
+      registry.mthreads.com is the vendor's Harbor and its mcconline project pulls anonymously;
+      the digest is the amd64 manifest of tag v0.28.0-amd64-ph1-musa5.2.0, read 2026-12-02.
+    note: >-
+      vLLM 0.28.0 on MUSA 5.2.0 (the vendor's own vllm-openai release image), Linux amd64.
+      MTT S5000 only: the image carries arch 3.1 kernels, so an S4000 refuses the first
+      device op. Templates must set the engine's cudagraph_mode to PIECEWISE and
+      gpu-memory-utilization to 0.80 or below: full capture aborts in the vendor's
+      flash-attention interface and 0.9 leaves the sampler no room (measured on S4000 with
+      the vendor's 4.3.6 image, see musa/README.md). Not hardware-validated: no S5000 host
+      has been available.
 
   # =======================================================================
   # NVIDIA CUDA

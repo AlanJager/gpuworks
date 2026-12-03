@@ -12,6 +12,7 @@
     "hygon": "海光",
     "kunlunxin": "昆仑芯",
     "apple": "Apple",
+    "mthreads": "摩尔线程",
     "unknown": "未知厂商",
     "unknownFramework": "未知框架",
     "amd": "AMD"
@@ -1403,10 +1404,6 @@
   "temporaryAddress": {
     "message": "这看起来是 Cloudflare 快速隧道地址",
     "detail": "快速隧道的域名会在连接器重建后变化，这个节点之后会连不上。这里请填 server 自身可达的稳定地址（内网 IP 或域名）。"
-  },
-  "routingPolicy": {
-    "helpLabel": "解释路由策略",
-    "loading": "正在加载路由策略"
   },
   "storageType": {
     "local": "本地存储",

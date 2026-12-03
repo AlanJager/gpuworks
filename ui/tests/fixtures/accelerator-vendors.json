@@ -148,7 +148,20 @@
         "data_parallelism",
         "external_kv_cache"
       ]
+    },
+    {
+      "id": "mthreads",
+      "brand": "Moore Threads",
+      "frameworks": [
+        "musa"
+      ],
+      "runtimes": [
+        "docker",
+        "nerdctl",
+        "udocker"
+      ],
+      "features": []
     }
   ],
-  "total": 7
+  "total": 8
 }

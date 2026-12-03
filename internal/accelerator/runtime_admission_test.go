@@ -21,6 +21,7 @@ func TestVendorRuntimeAdmission(t *testing.T) {
 		{VendorPPU, linux, containers},
 		{VendorHygon, linux, containers},
 		{VendorKunlunxin, linux, []string{"docker", "nerdctl", "kube"}},
+		{VendorMooreThreads, linux, []string{"docker", "nerdctl", "udocker"}},
 		{VendorApple, mac, []string{"host"}},
 	} {
 		for _, driver := range Runtimes() {
@@ -35,7 +36,7 @@ func TestVendorRuntimeAdmission(t *testing.T) {
 			}
 		}
 	}
-	if got := len(KnownVendors()); got != 7 {
-		t.Errorf("%d vendors are defined; the table above covers 7", got)
+	if got := len(KnownVendors()); got != 8 {
+		t.Errorf("%d vendors are defined; the table above covers 8", got)
 	}
 }

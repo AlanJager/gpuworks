@@ -188,6 +188,9 @@ node scripts/ui_copy_audit.mjs clauses  # 或 command；list 逐条列出
 全部见 `ui/src/i18n/locales/en/`），没有合适的文件就新建一个。存量记为基线，只降不升：把某个功能的 key 搬出
 `common` 时，在同一个 MR 里把限额收紧到新实测值。
 
+2026-12-03 接入摩尔线程时，`vendor.mthreads` 的译名必然进 `common`（厂商字典是多个页面共用的词），
+同一改动把只有部署域两个页面在用的 `routingPolicy.*` 两条搬进 `deployments.json`，限额随实测从 585 收到 584。
+
 计数对象是 `en/common.json` 里值为字符串的叶子 key（`zh` 与 `en` 的 key 一致，由 `make i18n-check` 保证，数一份即可）。
 
 ```sh
