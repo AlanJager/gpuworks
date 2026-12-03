@@ -334,6 +334,8 @@ func TestTenantGuardChecksRawChildSQLByItsBoundCondition(t *testing.T) {
 		SELECT fixture_events.id, fixture_events.deployment_id, LEAD(kind) OVER (ORDER BY id) AS next_kind
 		FROM fixture_events WHERE deployment_id = ?
 	) WHERE (next_kind IS NULL OR next_kind <> 'z') AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?`, 1, 0, 0, 10).Scan(&evs).Error)
+	passed(t, "raw SQL with a BETWEEN in parentheses beside the condition", one.
+		Raw("SELECT * FROM fixture_events WHERE deployment_id = ? AND (id BETWEEN ? AND ?)", 1, 0, 9).Scan(&evs).Error)
 	passed(t, "raw SQL with every arm of a UNION scoped", one.
 		Raw("SELECT * FROM fixture_events WHERE deployment_id = ? UNION ALL SELECT * FROM fixture_events WHERE deployment_id = ?", 1, 1).Scan(&evs).Error)
 	passed(t, "raw SQL with quoted names", one.Raw(`SELECT * FROM "fixture_events" WHERE "deployment_id" = ?`, 1).Scan(&evs).Error)
@@ -353,6 +355,10 @@ func TestTenantGuardChecksRawChildSQLByItsBoundCondition(t *testing.T) {
 	refused(t, "the condition only in another query level", one.Raw("SELECT * FROM fixture_events WHERE id IN (SELECT id FROM nodes WHERE deployment_id = ?)", 1).Scan(&evs).Error)
 	refused(t, "a second read of the child without the condition", one.
 		Raw("SELECT * FROM fixture_events WHERE deployment_id = ? UNION SELECT * FROM fixture_events WHERE id > ?", 1, 0).Scan(&evs).Error)
+	refused(t, "the bound condition as the end of a BETWEEN", one.
+		Raw("SELECT * FROM fixture_events WHERE id BETWEEN 0 AND deployment_id = ?", 1).Scan(&evs).Error)
+	refused(t, "the bound condition inside a CASE", one.
+		Raw("SELECT * FROM fixture_events WHERE CASE WHEN 1 AND deployment_id = ? AND 1 THEN 1 ELSE 1 END", 1).Scan(&evs).Error)
 	refused(t, "a first arm of a UNION without the condition", one.
 		Raw("SELECT * FROM fixture_events UNION SELECT * FROM fixture_events WHERE deployment_id = ?", 1).Scan(&evs).Error)
 	refused(t, "a first arm of an EXCEPT without the condition", one.

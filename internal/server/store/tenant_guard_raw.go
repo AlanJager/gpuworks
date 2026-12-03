@@ -23,9 +23,10 @@ import (
 //     JOIN or UPDATE, or a column qualified by the child's name;
 //   - every such reference has, in the WHERE of its own SELECT (the same
 //     query level, and the same arm of a UNION, EXCEPT or INTERSECT), at
-//     its top and joined by AND only (no OR beside it), the bound condition
-//     exactly as bound: a negation, a comparison other than = or IN, or the
-//     key under an OR is another condition and does not count;
+//     its top and joined by AND only (no OR beside it, and no BETWEEN or
+//     CASE, whose AND does not join conditions), the bound condition
+//     exactly as bound: a negation, a comparison other than = or IN, or
+//     the key under an OR is another condition and does not count;
 //   - no two references to the child share one WHERE (a self-join would
 //     scope only one of them), and the bound condition names the key
 //     unqualified or qualified by the child's own name, not by an alias;
@@ -153,7 +154,8 @@ func topLevel(s string) string {
 // UNION, EXCEPT or INTERSECT that starts the next arm, whose WHERE scopes
 // only that arm. It gives the conditions ANDed at the WHERE's top, each as
 // offsets into masked, and where the WHERE starts. ok is false when there
-// is no WHERE, or an OR stands at its top.
+// is no WHERE, an OR stands at its top, or BETWEEN or CASE does, whose AND
+// does not join two conditions (ownedAnd).
 func whereConditions(masked string, ref int) (conds [][2]int, where int, ok bool) {
 	end := levelEnd(masked, ref)
 	flat := topLevel(masked[ref:end])
@@ -169,7 +171,7 @@ func whereConditions(masked string, ref int) (conds [][2]int, where int, ok bool
 		end = ref + start + e[0]
 	}
 	body := flat[start : end-ref]
-	if rawOr.MatchString(body) {
+	if rawOr.MatchString(body) || ownedAnd.MatchString(body) {
 		return nil, 0, false
 	}
 	at := 0

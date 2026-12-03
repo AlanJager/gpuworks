@@ -200,12 +200,19 @@ func topLevelConditions(st *gorm.Statement) (exprs []clause.Expression, ok bool)
 	return w.Exprs, true
 }
 
-var andWord = regexp.MustCompile(`(?i)\s+and\s+`)
+var (
+	andWord = regexp.MustCompile(`(?i)\s+and\s+`)
+	// ownedAnd finds the SQL words that take an AND of their own: in
+	// `x BETWEEN a AND b` and `CASE WHEN a AND b THEN … END` the AND does
+	// not join two conditions.
+	ownedAnd = regexp.MustCompile(`(?i)\b(between|case|when)\b`)
+)
 
 // splitAnds splits the conditions ANDed at the top of a WHERE into their
 // parts, so a key predicate among them is read like one given on its own: a
 // condition written as `a = ? AND b = ?`, each part with its own arguments,
-// when it has no parenthesis, no quote and no OR; and a group of
+// when it has no parenthesis, no quote, no OR and no AND that BETWEEN or
+// CASE owns; and a group of
 // conditions (a struct or map with several fields, a nested Where) when no
 // OR stands in it.
 func splitAnds(exprs []clause.Expression) []clause.Expression {
@@ -241,8 +248,10 @@ func groupHasOr(exprs []clause.Expression) bool {
 
 func splitExpr(x clause.Expr) []clause.Expression {
 	// A quote could hold an AND that is not one, with a key predicate
-	// inside a literal; such a condition is read whole.
-	if strings.ContainsAny(x.SQL, "()'\"`[") || orWord.MatchString(x.SQL) || x.WithoutParentheses {
+	// inside a literal, and BETWEEN and CASE own the ANDs they take
+	// (`id BETWEEN 0 AND deployment_id = ?`); such a condition is read
+	// whole.
+	if strings.ContainsAny(x.SQL, "()'\"`[") || orWord.MatchString(x.SQL) || ownedAnd.MatchString(x.SQL) || x.WithoutParentheses {
 		return []clause.Expression{x}
 	}
 	parts := andWord.Split(x.SQL, -1)
