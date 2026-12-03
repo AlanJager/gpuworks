@@ -1,6 +1,6 @@
 # ADR 0113: Uninstall Recognizes the Product's Own Drop-ins: It Removes Them by Declared Name, and Every Other `.conf` Still Refuses
 
-Date: 2026-12-03 · Status: Proposed. Supplements the install hooks of [ADR 0070](0070-extension-tiers-and-edition-boundary.md) decision 2 (passed through `cli.Options`, `selfinstall.InstallHook`) and the rule for drop-ins written by hooks in [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) decision 7; takes effect together with the `kill-mode.conf` of [ADR 0112](0112-server-unit-kill-mode-mixed.md). Fixes GWKS-610.
+Date: 2026-12-03 · Status: Proposed. Supplements the install hooks of [ADR 0070](0070-extension-tiers-and-edition-boundary.md) decision 2 (passed through `cli.Options`, `selfinstall.InstallHook`) and the rule for drop-ins written by hooks in [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) decision 7; takes effect together with the `kill-mode.conf` of [ADR 0112](0112-server-unit-kill-mode-mixed.md). Fixes GWKS-610. On 2026-12-03 the product owner decided four points: an edited product drop-in is removed on uninstall and listed in the plan (decision 5); open-source v26.12.0 is affected too, so the ticket's scope widens and the fix is backported to 26.12.1 (Consequences); `uninstall` refuses cluster members from now on, a host left with a failed join's `.join` marker gets manual steps only, and the member-removal command belongs to GWKS-453 (decision 8); operator overrides that do not touch identity (such as `LimitNOFILE=`) keep blocking uninstall, and the refusal lists each file (first item of What This ADR Does Not Do).
 
 ## Background
 
@@ -78,7 +78,7 @@ The root cause is architectural: the core does not know which drop-ins the produ
      1. Stop and disable the unit that runs this install directory: for a member it is `gpuworks-cluster-<first 16 hex characters of the SHA-256 of the install directory's absolute path>.service`; a single server whose join failed may still have `gpuworks.service`.
      2. Delete the unit file and its `.d` directory, then run `systemctl daemon-reload`.
      3. Delete the install directory by hand, plus any data and log directories `server.yaml` points to outside it.
-     - If the host is still a voting member of the cluster, a three-member cluster keeps its majority once it is gone, but until the membership is changed one more failure loses the majority. A member-removal command gets its own ticket.
+     - If the host is still a voting member of the cluster, a three-member cluster keeps its majority once it is gone, but until the membership is changed one more failure loses the majority. The member-removal product command belongs to GWKS-453.
    - A later member-removal command uses the same check function and the member set on `gpuworks-cluster-<hash>.service.d/`.
 9. **Retrying after an interruption: clean up only when the unit file is absent.**
    - Situation: an earlier uninstall deleted `gpuworks.service` but had not yet deleted all of the drop-ins.
@@ -92,9 +92,9 @@ The root cause is architectural: the core does not know which drop-ins the produ
 
 ## What This ADR Does Not Do
 
-- It does not change the protection of operator overrides: any `.conf` the product did not write still refuses uninstall, even one that only sets something unrelated to ownership such as `LimitNOFILE=`. Whether to relax this to "refuse only overrides that change ownership settings" is a separate discussion.
+- It does not change the protection of operator overrides: any `.conf` the product did not write still refuses uninstall, even one that only sets something unrelated to ownership such as `LimitNOFILE=`, and the refusal lists each file. The product owner decided on 2026-12-03 to keep this protection rather than relax it to "refuse only overrides that change ownership settings".
 - It adds no signature or hash marker to drop-ins and writes no install record (see Trade-offs).
-- It provides no command that removes a cluster member (decision 8).
+- It provides no command that removes a cluster member (decision 8); that belongs to GWKS-453.
 - It does not change the same kind of check agent uninstall makes on `gpuworks-agent.service.d/`: the agent writes no drop-in beside its own unit, so every `.conf` there is the operator's.
 - It does not delete the copies under `/run/gpuworks*/host-identity.*`; they stay until reboot as before (ADR 0092 Consequences).
 - It does not change launchd or the detached mode: neither has a unit directory, so hooks never write a drop-in there.
@@ -151,6 +151,10 @@ The root cause is architectural: the core does not know which drop-ins the produ
 ## Consequences
 
 - Single servers of both editions installed under systemd can be uninstalled, existing installations included, with no manual step.
+- Release (decided by the product owner on 2026-12-03):
+  - GWKS-610's scope widens from the enterprise edition to the open-source edition: since v26.12.0, open-source installations under systemd cannot be uninstalled either.
+  - The fix is backported to 26.12.1.
+  - Until then, the release notes give the manual workaround: as root, delete `host-identity.conf` (and, in the enterprise edition, `license-host-identity.conf`) from `/etc/systemd/system/gpuworks.service.d/`, run `systemctl daemon-reload`, then run `uninstall`. Any other `.conf` in that directory is an operator's own override; inspect it before deciding whether to delete it.
 - The install hook contract gains two rules:
   - whoever writes a drop-in for the server's unit declares its name, or the write fails;
   - the content uses only the allowlist of decision 2.
@@ -163,10 +167,10 @@ The root cause is architectural: the core does not know which drop-ins the produ
   - the [CLI reference](../reference/cli.md#gpuworks-uninstall), covering the member refusal, the manual steps and the handling of drop-ins;
   - the "Uninstall" section of the enterprise `install-upgrade-rollback.md`, and `control-plane-cluster.md`.
 
-<!-- translation-source-sha256: 5c8d0e50b6452f8338d120016032228c06060cfe682fecc1232bdd2471aa3033 # ADR 0113: Uninstall Recognizes the Product's Own Drop-ins: It Removes Them by Declared Name, and Every Other `.conf` Still Refuses -->
+<!-- translation-source-sha256: 9ba0bab6eb1dbdd91cadb3ae3f161bcb5892383e47d5bb02826dd35eecd777db # ADR 0113: Uninstall Recognizes the Product's Own Drop-ins: It Removes Them by Declared Name, and Every Other `.conf` Still Refuses -->
 <!-- translation-source-sha256: b8b60f767bc38cd4a080b08586f9557c0196678cf8593e372f31f2dd6393f9f4 ## Background -->
-<!-- translation-source-sha256: e7e79dddfb302133782c64f9aaefa32017feb0aa6ffdadda57853cac6b2bc9a9 ## Decision -->
-<!-- translation-source-sha256: 21f188057edbc6a706b09d21399ce9af8d3f8ff7e2eac4a6aae6e7f97b8abe46 ## What This ADR Does Not Do -->
+<!-- translation-source-sha256: 6e8dca172f5c2322552d01c833baa0767d996f65a128df0bf4141a78c14e4765 ## Decision -->
+<!-- translation-source-sha256: 54ba4c20de85117fd745f12e37ed64a2b8bd927b72ee5838fee5497eba2d5941 ## What This ADR Does Not Do -->
 <!-- translation-source-sha256: 725d7b4033477c5c06438bcb2783b7e543297bb42fe2e28cb251add992ced7b4 ## Trade-offs -->
 <!-- translation-source-sha256: e9cfb58e8017d9b9a3715abda170e4676603335f3775cf4adae824040537850c ## Verification -->
-<!-- translation-source-sha256: f0876553bf537f89f9a1fa8b0873628e7d63518c07a38c92b90c20901084ab13 ## Consequences -->
+<!-- translation-source-sha256: 7a9d3465f318b09b6b13726b2edc41acaa65b353f1f6975085b257bcab872bd0 ## Consequences -->

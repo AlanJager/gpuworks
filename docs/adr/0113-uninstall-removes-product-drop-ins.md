@@ -1,6 +1,6 @@
 # ADR 0113: 卸载认得产品自己写的 drop-in：按声明的文件名删掉，其余 `.conf` 照旧拒绝
 
-日期：2026-12-03 · 状态：提议中。补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 2 的安装钩子（`cli.Options` 传入、`selfinstall.InstallHook`）与 [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) 决策 7 的钩子写 drop-in 规则；与 [ADR 0112](0112-server-unit-kill-mode-mixed.md) 的 `kill-mode.conf` 一起生效。修复 GWKS-610。
+日期：2026-12-03 · 状态：提议中。补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 2 的安装钩子（`cli.Options` 传入、`selfinstall.InstallHook`）与 [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) 决策 7 的钩子写 drop-in 规则；与 [ADR 0112](0112-server-unit-kill-mode-mixed.md) 的 `kill-mode.conf` 一起生效。修复 GWKS-610。产品负责人 2026-12-03 确定四点：被改过的产品 drop-in 卸载时删除并在计划里列出（决策 5）；开源 v26.12.0 同样受影响，工单范围扩大，修复回合到 26.12.1（后果）；`uninstall` 从此拒绝集群成员，加入失败留下 `.join` 标记的主机只给手工步骤，移除成员的命令归 GWKS-453（决策 8）；不涉及身份的操作者覆盖（如 `LimitNOFILE=`）照旧挡住卸载，拒绝时逐个列出文件（不做的事第一条）。
 
 ## 背景
 
@@ -78,7 +78,7 @@
      1. 停掉并禁用运行这个安装目录的单元：成员是 `gpuworks-cluster-<安装目录绝对路径 SHA-256 的前 16 个十六进制字符>.service`；加入失败的单机可能仍是 `gpuworks.service`。
      2. 删除单元文件和它的 `.d` 目录，执行 `systemctl daemon-reload`。
      3. 手工删除安装目录，以及 `server.yaml` 指向的、在安装目录之外的数据与日志目录。
-     - 这台主机仍是集群里有投票权的成员时，删掉它之后，三成员集群仍有多数，但在成员关系改过来之前，再坏一台就失去多数。移除成员的命令另立工单。
+     - 这台主机仍是集群里有投票权的成员时，删掉它之后，三成员集群仍有多数，但在成员关系改过来之前，再坏一台就失去多数。移除成员的产品命令归 GWKS-453。
    - 以后的移除成员命令对 `gpuworks-cluster-<hash>.service.d/` 用同一个检查函数和成员集合。
 9. **中断后重试：只在单元文件不存在时清理。**
    - 情形：上一次卸载已经删了 `gpuworks.service`，但还没删完 drop-in。
@@ -92,9 +92,9 @@
 
 ## 不做的事
 
-- 不改操作者覆盖的保护：任何不是产品写的 `.conf` 仍然拒绝卸载，即使它只设了 `LimitNOFILE=` 这类与归属无关的项。是否放宽到「只拒绝改变归属设置的覆盖」另议。
+- 不改操作者覆盖的保护：任何不是产品写的 `.conf` 仍然拒绝卸载，即使它只设了 `LimitNOFILE=` 这类与归属无关的项，拒绝时逐个列出文件。产品负责人 2026-12-03 确定保持这条保护，不放宽到「只拒绝改变归属设置的覆盖」。
 - 不在 drop-in 里加签名或哈希标记，也不写安装记录（见取舍）。
-- 不提供移除集群成员的命令（决策 8）。
+- 不提供移除集群成员的命令（决策 8），它归 GWKS-453。
 - 不改 agent 卸载对 `gpuworks-agent.service.d/` 的同类检查：agent 不往自己的单元旁写 drop-in，那里的 `.conf` 都是操作者的。
 - 不删 `/run/gpuworks*/host-identity.*` 里的副本，照旧留到重启（ADR 0092 后果）。
 - 不改 launchd 与独立运行模式：这两种模式没有单元目录，钩子本来就不写 drop-in。
@@ -151,6 +151,10 @@
 ## 后果
 
 - systemd 方式安装的开源版与企业版单机都能卸载，存量安装也一样，不需要手工步骤。
+- 发布（产品负责人 2026-12-03 确定）：
+  - GWKS-610 的范围从企业版扩大到开源版：v26.12.0 起，systemd 方式的开源安装同样卸载不掉。
+  - 修复回合到 26.12.1。
+  - 在那之前，发行说明给出手工绕过步骤：以 root 删掉 `/etc/systemd/system/gpuworks.service.d/` 里的 `host-identity.conf`（企业版还有 `license-host-identity.conf`），执行 `systemctl daemon-reload`，再执行 `uninstall`。目录里有别的 `.conf` 时，那些是操作者自己的覆盖，先检查再决定是否删除。
 - 安装钩子多两条契约：
   - 给 server 单元写 drop-in 的一方要声明名字，否则写入就失败；
   - 内容只能用决策 2 的清单。
