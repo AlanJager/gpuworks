@@ -57,6 +57,15 @@ func compareTime(a, b *time.Time) int {
 	return a.Compare(*b)
 }
 
+// modelFilesReady reports whether a model's own files are in place: a ready
+// copy on a node of a local storage or in a shared storage. A node's cache of
+// a shared copy does not count. It is what the deploy form's model choices
+// show as in place (ready_nodes and ready_storages) and what the model list's
+// ready-file count adds up.
+func modelFilesReady(s dto.ModelPresenceSummary) bool {
+	return s.ReadyNodes+s.ReadyStorages > 0
+}
+
 // modelPresenceSummary sums a model's file locations the way the list cell
 // shows them: ready node copies (caches apart), ready shared copies,
 // transfers in flight with their mean progress, and locations in trouble.
