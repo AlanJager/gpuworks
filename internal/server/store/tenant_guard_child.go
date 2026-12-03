@@ -195,17 +195,8 @@ func topLevelConditions(st *gorm.Statement) (exprs []clause.Expression, ok bool)
 		return nil, false
 	}
 	for _, e := range w.Exprs {
-		switch e := e.(type) {
-		case clause.OrConditions:
+		if escapes(e, len(w.Exprs)) {
 			return nil, false
-		case clause.Expr:
-			if orOutsideParentheses(e.SQL, len(w.Exprs)) {
-				return nil, false
-			}
-		case clause.NamedExpr:
-			if orOutsideParentheses(e.SQL, len(w.Exprs)) {
-				return nil, false
-			}
 		}
 	}
 	return w.Exprs, true
@@ -241,17 +232,8 @@ func splitAnds(exprs []clause.Expression) []clause.Expression {
 // GORM writes in one pair of parentheses.
 func groupHasOr(exprs []clause.Expression) bool {
 	for _, e := range exprs {
-		switch x := e.(type) {
-		case clause.OrConditions:
+		if escapes(e, len(exprs)) {
 			return true
-		case clause.Expr:
-			if orOutsideParentheses(x.SQL, len(exprs)) {
-				return true
-			}
-		case clause.NamedExpr:
-			if orOutsideParentheses(x.SQL, len(exprs)) {
-				return true
-			}
 		}
 	}
 	return false

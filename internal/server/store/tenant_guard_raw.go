@@ -55,6 +55,13 @@ var (
 // underscores: a quote of another kind there does not open a literal, and a
 // name written that way is still a name.
 func maskSQL(sql string) string {
+	masked, _ := maskSQLClosed(sql)
+	return masked
+}
+
+// maskSQLClosed is maskSQL, and reports whether sql closes every literal
+// and quoted name it opens.
+func maskSQLClosed(sql string) (string, bool) {
 	b := []byte(strings.ToLower(sql))
 	var closing byte
 	for i, c := range b {
@@ -72,7 +79,7 @@ func maskSQL(sql string) string {
 			b[i] = ' '
 		}
 	}
-	return string(b)
+	return string(b), closing == 0
 }
 
 func isWordByte(c byte) bool {

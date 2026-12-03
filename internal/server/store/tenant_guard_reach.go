@@ -97,20 +97,28 @@ func (r reacher) expr(e clause.Expression) string {
 		return r.exprs(e.Exprs)
 	case clause.NotConditions:
 		return r.exprs(e.Exprs)
-	case clause.Eq:
-		return r.vars([]any{e.Value})
-	case clause.Neq:
-		return r.vars([]any{e.Value})
-	case clause.IN:
-		return r.vars(e.Values)
+	}
+	if values, ok := comparedValues(e); ok {
+		return r.vars(values)
 	}
 	return ""
 }
 
-// vars names a subquery among vars that reaches a guarded table: one that
-// reads it, or any part of which does, all the way down.
+// vars names an argument among vars that reaches a guarded table: an
+// expression whose SQL names one, or a subquery that reads one, or any part
+// of which does, all the way down.
 func (r reacher) vars(vars []any) string {
 	for _, v := range vars {
+		switch x := v.(type) {
+		case clause.Expression:
+			// An expression argument is written into the SQL as it is.
+			if reason := r.expr(x); reason != "" {
+				return reason
+			}
+			continue
+		case gorm.Valuer:
+			return "an argument that writes SQL of its own the check does not read"
+		}
 		sub, ok := v.(*gorm.DB)
 		if !ok || sub == nil || sub.Statement == nil {
 			continue

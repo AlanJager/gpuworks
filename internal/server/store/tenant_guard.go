@@ -25,8 +25,10 @@ import (
 //
 //   - a read, update or delete on a tenant-owned table comes from a tenant
 //     handle (Store.InTenant) and carries, at the top level of its WHERE and
-//     not under an OR, `tenant_id = ?` with that handle's tenant, or it comes
-//     from the cross-tenant handle (cross_tenant.go);
+//     not under an OR, `tenant_id = ?` with that handle's tenant, and no
+//     condition beside it whose text or inline arguments could write an OR
+//     at that level or close a parenthesis early (tenant_guard_where.go), or
+//     it comes from the cross-tenant handle (cross_tenant.go);
 //   - an insert into a tenant-owned table comes from a tenant handle, and
 //     every row's tenant is that handle's; an identity link's tenant is its
 //     user's; an upsert that updates on conflict names tenant_id in its
@@ -190,7 +192,8 @@ func statementTable(st *gorm.Statement) (table, reason string) {
 
 // whereHasTenant reports whether the WHERE has, at its top level, the
 // expression `tenant_id = ?` with want; a top-level OR would let rows of
-// other tenants through, so it fails the check.
+// other tenants through, so it fails the check, as does a condition that
+// could put one there once written (escapes, tenant_guard_where.go).
 func whereHasTenant(st *gorm.Statement, table string, want TenantID) bool {
 	c, ok := st.Clauses["WHERE"]
 	if !ok {
@@ -202,19 +205,11 @@ func whereHasTenant(st *gorm.Statement, table string, want TenantID) bool {
 	}
 	found := false
 	for _, e := range w.Exprs {
-		switch e := e.(type) {
-		case clause.OrConditions:
+		if escapes(e, len(w.Exprs)) {
 			return false
-		case clause.Expr:
-			if isTenantPredicate(table, e.SQL) && len(e.Vars) == 1 && sameTenant(e.Vars[0], want) {
-				found = true
-			} else if orOutsideParentheses(e.SQL, len(w.Exprs)) {
-				return false
-			}
-		case clause.NamedExpr:
-			if orOutsideParentheses(e.SQL, len(w.Exprs)) {
-				return false
-			}
+		}
+		if x, ok := e.(clause.Expr); ok && isTenantPredicate(table, x.SQL) && len(x.Vars) == 1 && sameTenant(x.Vars[0], want) {
+			found = true
 		}
 	}
 	return found
