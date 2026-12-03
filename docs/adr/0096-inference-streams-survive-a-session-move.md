@@ -41,9 +41,11 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 
    agent 自己发起的重连同样改为退役：控制通道重连时，旧 `Conn` 的数据通道不再随 ctrl 一起取消，而是移入「退役中」。「退役中」归 agent 进程所有，不归某一次连接（`agent.go` 每次重连新建 `Conn`）。agent 进程退出时一切照旧结束。
 
-   退役通道由 server 关闭、agent 只等（2026-12-03 补充，GWKS-664）：原先 agent 也在自己那端一个流都不剩时关闭退役通道。go-yamux（v5.1.0）的 `Stream.Close` 在流的最后一段数据与 FIN 还排在会话的发送队列里时，就把流从会话里移走（`NumStreams` 随即少一个），`Session.Close` 不把队列写完。agent 写完一个 `tunnel` 流的响应尾部并关闭它之后、发送循环写出这些字节之前，agent 若恰好看到零流并关闭通道，server 收到的是 `stream reset: connection closed: EOF`，推理响应的结尾（例如最后一个 SSE 块与 `[DONE]`）丢失，违背本 ADR「`tunnel` 流跑完」的承诺。server 是最后读完响应的一方，它那端零流时字节已经到达，所以只由 server 在零流时关闭。agent 侧仍会结束退役通道的情形不变：决策 4 的条数上限、agent 进程退出、yamux keepalive 失败（对端真的不在了），以及 server 关闭连接。混合版本（决策 7）不受影响：旧 server 不退役，在会话被替换或结束时直接关闭通道；单机旧 server 那端已关闭，agent 那端随之结束。
+   退役通道由 server 关闭、agent 只等（2026-12-03 补充，GWKS-664）：原先 agent 也在自己那端一个流都不剩时关闭退役通道。go-yamux（v5.1.0）的 `Stream.Close` 在流的最后一段数据与 FIN 还排在会话的发送队列里时，就把流从会话里移走（`NumStreams` 随即少一个），`Session.Close` 不把队列写完。agent 写完一个 `tunnel` 流的响应尾部并关闭它之后、发送循环写出这些字节之前，agent 若恰好看到零流并关闭通道，server 收到的是 `stream reset: connection closed: EOF`，推理响应的结尾（例如最后一个 SSE 块与 `[DONE]`）丢失，违背本 ADR「`tunnel` 流跑完」的承诺。server 是最后读完响应的一方，它那端零流时字节已经到达，所以只由 server 在零流时关闭。server 发出 `lane.retire` 通知后只半关它（`CloseWrite`）：通知流一直算在 server 那端的流数里，直到 agent 处理完通知、关掉自己那端；整个关掉会让它立即不再计数，零流关闭可能抢在 agent 读到通知之前，agent 看到的就是通道结束而不是退役，重拨不走决策 3 的快速重试。agent 侧仍会结束退役通道的情形不变：决策 4 的条数上限、agent 进程退出、yamux keepalive 失败（对端真的不在了），以及 server 关闭连接。混合版本（决策 7）不受影响：旧 server 不退役，在会话被替换或结束时直接关闭通道；单机旧 server 那端已关闭，agent 那端随之结束。
 
 4. **退役通道的数量有上限。** 每个 agent 最多同时保留 4 条退役中的通道（leader 来回切换时才会累积）；第 5 条进入时，agent 立即关闭最早的一条，上面的流中断，并记一行 Warn。上限只在 agent 侧执行，server 从连接关闭得知，那一端随之结束。上限是条数而不是时长，不违背「不设排空时限」：只有在短时间内连续多次切换、且每次都有流没跑完时才会触到。每条退役通道是一个数据通道 profile 的 yamux 会话，窗口最多 16 MiB，上限让最坏情况的内存有界。条数由产品负责人 2026-12-02 确认。
+
+   挤掉哪一条（2026-12-03 补充，GWKS-664）：退役通道改由 server 关闭以后（决策 3 的 2026-12-03 补充），agent 那端已经没有流的通道也要等 server 每秒一次的查看才关闭，在这之前占着名额。第 5 条进入时，agent 先关闭一条自己那端没有流的通道（有多条时关最早的），这条通道上的流都已结束，只差 server 的关闭；没有这样的通道时才关最早的一条。前者记一行 Warn，说明 server 还没有关闭这条通道。一秒内连续多次切换时，这一行也会出现，因为 server 每秒才查看一次；切换间隔超过几秒仍然出现，才说明 server 那端有流没关。
 
 5. **新增的内存结构。** 本决策需要以下只在内存里的结构，都无法由现有数据得出：
    - 每条数据通道记下上面开着的非 `tunnel` 流（server 开出的，以及 server 经 `acceptDataStreams` 接受的遥测流），只记流本身、不记种类，用于退役时把它们 reset。yamux 只知道流的编号，不知道种类；`laneStream` 包装与 `acceptDataStreams` 是现成的挂点。
@@ -83,10 +85,11 @@ leader 一换，旧 leader 的 `observeLeaderOnce` 调用 `hub.DropSessions`，`
 
 ## 验证
 
-- hub 单元测试（真实 go-yamux，不用假会话）：四种情形下，声明能力的会话的旧通道不再接受新流、已开的 `tunnel` 流读写完成、其他种类的流被 reset、最后一个流结束后 yamux 关闭；未声明能力的会话行为与今天相同（现有 `TestSession_CloseClosesData`、`TestSession_AttachDetachReplace`、`TestMemberThatDoesNotLeadClosesItsAgentSessions` 改为分两种会话断言）。
+- hub 单元测试（真实 go-yamux，不用假会话）：四种情形下，声明能力的会话的旧通道不再接受新流、已开的 `tunnel` 流读写完成、其他种类的流被 reset、最后一个流结束后 yamux 关闭，agent 关掉它那端的 `lane.retire` 通知之前不关闭；未声明能力的会话行为与今天相同（现有 `TestSession_CloseClosesData`、`TestSession_AttachDetachReplace`、`TestMemberThatDoesNotLeadClosesItsAgentSessions` 改为分两种会话断言）。
 - agent 单元测试：收到 `lane.retire` 后重拨、退役通道上的流继续、遥测流关闭并在新通道上重开、退役通道在 agent 那端零流时不关闭、server 关闭后结束，且 server 读得慢时 `tunnel` 流关闭前写出的尾部完整到达；控制通道重连时旧数据通道退役而非关闭（现有 `datalane_test.go`「data lane outlived Run」相应改写）。
 - 经真实组件链的测试：真实 `AgentRelay` + `memberForward`（`linux && dqlite`）+ 真实 hub 与真实 agent 连接；一个慢流开着时让 leader 换到另一个成员，流完整结束，新请求走新通道；同一会话 id 重新登记到同一 leader 时 agent 重拨数据通道。
-- 退役上限：连续 5 次退役时最早一条关闭并记 Warn。
+- 退役上限：连续 5 次退役时最早一条关闭并记 Warn；有 agent 那端没有流的通道时先关它，记 server 尚未关闭的 Warn。
+- server 端的流在 EOF 时关闭（2026-12-03 补充）：退役通道只由 server 在它那端零流时关闭，hub 在数据通道上的每个处理器在对端结束（EOF）后都要关闭自己那端的流。漏关的 server 端流原先被 agent 的零流关闭掩盖，现在会让退役通道一直留到决策 4 的上限或 keepalive 失败；到了上限，agent 关闭这条通道时记 server 尚未关闭的 Warn；切换间隔超过几秒仍出现这一行，就是漏关的可观察信号（决策 4）。
 - 规模：重拨带抖动（决策 3）。开发时在 fleet 进程内对 200 个节点一次退役全部数据通道，与同一批节点一次关闭全部会话对比过一次：全部节点重新接上数据通道的时间持平（2.78 s 对 2.78 s），`NodeByTokenHash` 调用 400 次对 421 次，进程 CPU（含 fleet 自身）8.96 s 对 7.93 s。这个对比不作为常驻用例：它只能在一个进程里模拟，测不出 leader 切换时真实的重拨压力；规模影响由三成员 soak 观察。
 - 遥测：`lane_replaced` 与 `leader_changed` 之后，新通道上的日志与指标批次照常送达（server 按接受顺序读同一类批次流，旧通道上的遥测流必须已被 reset）。
 - `agent/conn` 的错误路径：退役通知到达时重拨失败、退役中的通道被对端关闭、进程退出时退役中的通道关闭（CLAUDE.md 要求 `conn` 覆盖超时、断线、取消与错误传播）。
