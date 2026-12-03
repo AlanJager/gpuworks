@@ -36,7 +36,7 @@ import (
 // and `deployment_id <> ?` are refused, whatever ids are bound.
 
 var (
-	rawComment       = regexp.MustCompile(`--|/\*`)
+	sqlComment       = regexp.MustCompile(`--|/\*`)
 	rawSpaces        = regexp.MustCompile(`\s+`)
 	rawPlaceholders  = regexp.MustCompile(`\(\s*\?(?:\s*,\s*\?)*\s*\)`)
 	rawCompound      = regexp.MustCompile(`\b(union|except|intersect)\b`)
@@ -197,7 +197,7 @@ func checkChildRaw(tx *gorm.DB, sql string, children []tenantChildTable) {
 }
 
 func childRawReason(tx *gorm.DB, sql string, children []tenantChildTable, want TenantID) string {
-	if rawComment.MatchString(sql) {
+	if sqlComment.MatchString(sql) {
 		return "raw SQL on a tenant child table with a comment: " + sql
 	}
 	masked := maskSQL(sql)

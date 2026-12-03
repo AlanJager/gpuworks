@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
-	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -279,7 +278,7 @@ func checkTenantCreate(tx *gorm.DB) {
 	if tx.Error != nil || flagged(tx, tenantGuardSkip) {
 		return
 	}
-	table, reason := createdTable(st)
+	table, reason := statementTable(st)
 	if reason == "" {
 		reason = writeClauseReach(st, table)
 	}
@@ -325,64 +324,6 @@ func checkTenantCreate(tx *gorm.DB) {
 	}
 }
 
-// upsertReason refuses an insert whose conflict turns into an update that
-// could land on another tenant's row: the conflicting row is not the one
-// inserted, and nothing reads it before it changes. The conflict target must
-// pin the tenant: tenant_id on a tenant-owned table, every key column on a
-// child (whose parents checkChildCreate reads). DO NOTHING changes no row.
-// With UpdateAll and no target GORM conflicts on the primary key.
-func upsertReason(st *gorm.Statement, table string, child tenantChildTable, isChild bool) string {
-	c, ok := st.Clauses["ON CONFLICT"]
-	if !ok {
-		return ""
-	}
-	oc, ok := c.Expression.(clause.OnConflict)
-	if !ok {
-		return "an insert into " + table + " with an ON CONFLICT the check cannot read"
-	}
-	if oc.DoNothing || (!oc.UpdateAll && len(oc.DoUpdates) == 0) {
-		return ""
-	}
-	if oc.OnConstraint != "" {
-		return "an upsert into " + table + " on the constraint " + oc.OnConstraint + ", which does not show its columns"
-	}
-	var target []string
-	for _, col := range oc.Columns {
-		target = append(target, col.Name)
-	}
-	if len(target) == 0 && oc.UpdateAll && st.Schema != nil {
-		for _, f := range st.Schema.PrimaryFields {
-			target = append(target, f.DBName)
-		}
-	}
-	need := []string{"tenant_id"}
-	if isChild {
-		need = need[:0]
-		for _, k := range child.keys {
-			need = append(need, k.column)
-		}
-	}
-	for _, col := range need {
-		if !slices.Contains(target, col) {
-			return fmt.Sprintf("an upsert into %s whose conflict target (%s) lacks %s: it could update another tenant's row", table, strings.Join(target, ", "), col)
-		}
-	}
-	// The conflicting row is the handle's; on conflict it may take the
-	// inserted row's tenant or parents, which the check read, and nothing
-	// else.
-	for _, a := range oc.DoUpdates {
-		for _, col := range need {
-			if !strings.EqualFold(a.Column.Name, col) {
-				continue
-			}
-			if v, ok := a.Value.(clause.Column); !ok || v.Table != "excluded" || !strings.EqualFold(v.Name, col) {
-				return fmt.Sprintf("an upsert into %s that sets %s on conflict to something other than the inserted row's", table, col)
-			}
-		}
-	}
-	return ""
-}
-
 // checkLinkTenant refuses an identity link whose tenant is not its user's
 // (ADR 0094 decision 4): the column is stored twice only because SQLite
 // cannot build a unique key across tables.
@@ -391,7 +332,7 @@ func checkLinkTenant(tx *gorm.DB) {
 	if tx.Error != nil || flagged(tx, tenantGuardSkip) {
 		return
 	}
-	if table, _ := createdTable(st); table != "user_identities" {
+	if table, _ := statementTable(st); table != "user_identities" {
 		return
 	}
 	for _, row := range createdRows(st) {
@@ -404,12 +345,6 @@ func checkLinkTenant(tx *gorm.DB) {
 			return
 		}
 	}
-}
-
-// createdTable is the table an insert writes: the one named with Table, or
-// the model's when there is none (statementTable).
-func createdTable(st *gorm.Statement) (string, string) {
-	return statementTable(st)
 }
 
 // rowValue reads one column of a row to be inserted: a struct row by its

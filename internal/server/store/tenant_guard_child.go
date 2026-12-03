@@ -12,7 +12,6 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"gorm.io/gorm/schema"
 )
 
 // Tenant child tables in the dynamic check (ADR 0099 decision 2). A child
@@ -195,10 +194,8 @@ func topLevelConditions(st *gorm.Statement) (exprs []clause.Expression, ok bool)
 	if !isWhere {
 		return nil, false
 	}
-	for _, e := range w.Exprs {
-		if escapes(e, len(w.Exprs)) {
-			return nil, false
-		}
+	if groupHasOr(w.Exprs) {
+		return nil, false
 	}
 	return w.Exprs, true
 }
@@ -230,8 +227,9 @@ func splitAnds(exprs []clause.Expression) []clause.Expression {
 	return out
 }
 
-// groupHasOr reports whether an OR stands among a group's conditions, which
-// GORM writes in one pair of parentheses.
+// groupHasOr reports whether an OR stands among conditions GORM ANDs at
+// one level (a WHERE, or a group it writes in one pair of parentheses), or
+// could once written (escapes).
 func groupHasOr(exprs []clause.Expression) bool {
 	for _, e := range exprs {
 		if escapes(e, len(exprs)) {
@@ -451,51 +449,6 @@ func childMove(tx *gorm.DB, child tenantChildTable, want TenantID) string {
 		}
 	}
 	return ""
-}
-
-// updatedValues is every value an update writes to column: from a map
-// (Update, UpdateColumn, Updates with a map) under any key that names the
-// column or its field, in any case (SQLite reads column names so); from a
-// struct (Updates, Save) when the field is selected or not zero; and from
-// a SET clause given with Clauses, which GORM writes instead of either.
-func updatedValues(st *gorm.Statement, column string) []any {
-	var field *schema.Field
-	if st.Schema != nil {
-		field = st.Schema.LookUpField(column)
-	}
-	names := func(k string) bool {
-		return strings.EqualFold(k, column) || (field != nil && strings.EqualFold(k, field.Name))
-	}
-	var out []any
-	if c, ok := st.Clauses["SET"]; ok {
-		if set, ok := c.Expression.(clause.Set); ok {
-			for _, a := range set {
-				if names(a.Column.Name) {
-					out = append(out, a.Value)
-				}
-			}
-		}
-	}
-	rv := reflect.Indirect(reflect.ValueOf(st.Dest))
-	switch {
-	case !rv.IsValid():
-	case rv.Kind() == reflect.Map:
-		if rv.Type().Key().Kind() != reflect.String {
-			break
-		}
-		for it := rv.MapRange(); it.Next(); {
-			if names(it.Key().String()) {
-				out = append(out, it.Value().Interface())
-			}
-		}
-	case rv.Kind() == reflect.Struct && field != nil:
-		v, zero := field.ValueOf(st.Context, rv)
-		selected := slices.Contains(st.Selects, "*") || slices.ContainsFunc(st.Selects, names)
-		if !slices.ContainsFunc(st.Omits, names) && (!zero || selected) {
-			out = append(out, v)
-		}
-	}
-	return out
 }
 
 // checkChildCreate checks the rows inserted into a child from a tenant

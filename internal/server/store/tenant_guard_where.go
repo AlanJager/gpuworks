@@ -39,10 +39,9 @@ func escapes(e clause.Expression, n int) bool {
 			return escapes(x.Exprs[0], 2)
 		}
 		return !contained(x.Exprs)
-	case clause.Expr:
-		return !selfContained(x.SQL) || orOutsideParentheses(x.SQL, n) || inlinesEscape(x.Vars)
-	case clause.NamedExpr:
-		return !selfContained(x.SQL) || orOutsideParentheses(x.SQL, n) || inlinesEscape(x.Vars)
+	}
+	if sql, vars, ok := exprText(e); ok {
+		return !selfContained(sql) || orOutsideParentheses(sql, n) || inlinesEscape(vars)
 	}
 	values, known := comparedValues(e)
 	return !known || inlinesEscape(values)
@@ -65,15 +64,13 @@ func contained(exprs []clause.Expression) bool {
 			if !contained(x.Exprs) {
 				return false
 			}
-		case clause.Expr:
-			if !selfContained(x.SQL) || !inlinesContained(x.Vars) {
-				return false
-			}
-		case clause.NamedExpr:
-			if !selfContained(x.SQL) || !inlinesContained(x.Vars) {
-				return false
-			}
 		default:
+			if sql, vars, ok := exprText(e); ok {
+				if !selfContained(sql) || !inlinesContained(vars) {
+					return false
+				}
+				continue
+			}
 			values, known := comparedValues(e)
 			if !known || !inlinesContained(values) {
 				return false
@@ -81,6 +78,19 @@ func contained(exprs []clause.Expression) bool {
 		}
 	}
 	return true
+}
+
+// exprText is the SQL text and arguments of a condition given as text,
+// positional (clause.Expr) or named (clause.NamedExpr); ok is false for any
+// other value.
+func exprText(v any) (sql string, vars []any, ok bool) {
+	switch x := v.(type) {
+	case clause.Expr:
+		return x.SQL, x.Vars, true
+	case clause.NamedExpr:
+		return x.SQL, x.Vars, true
+	}
+	return "", nil, false
 }
 
 // comparedValues is the values of a comparison GORM builds from a struct or
@@ -149,11 +159,10 @@ func inlinesContained(vars []any) bool {
 // for a value GORM binds; known is false for an argument that writes SQL the
 // check does not read (a gorm.Valuer, a clause other than a comparison).
 func inlineSQL(v any) (sql string, args []any, inline, known bool) {
+	if sql, vars, ok := exprText(v); ok {
+		return sql, vars, true, true
+	}
 	switch x := v.(type) {
-	case clause.Expr:
-		return x.SQL, x.Vars, true, true
-	case clause.NamedExpr:
-		return x.SQL, x.Vars, true, true
 	case *gorm.DB:
 		if x == nil || x.Statement == nil {
 			return "", nil, false, true
@@ -191,7 +200,7 @@ func inlineSQL(v any) (sql string, args []any, inline, known bool) {
 // a parenthesis it did not open and closes every one it opens.
 func selfContained(sql string) bool {
 	masked, closed := maskSQLClosed(sql)
-	if !closed || strings.Contains(masked, ";") || rawComment.MatchString(masked) {
+	if !closed || strings.Contains(masked, ";") || sqlComment.MatchString(masked) {
 		return false
 	}
 	depth := 0
