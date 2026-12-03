@@ -206,6 +206,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/models/{id}/logo", a.getModelLogo)
 			r.Get("/models/presence", a.modelPresence)
 			r.Get("/models/{id}", a.getModel)
+			r.With(a.managementAdmin).Post("/models/batch-delete", a.batchDeleteModels)
 			r.With(a.managementAdmin).Delete("/models/{id}", a.deleteModel)
 			r.Patch("/models/{id}", a.updateModel)
 			r.Patch("/models/{id}/inference-config", a.updateModelInferenceConfig)

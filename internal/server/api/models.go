@@ -12,6 +12,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -176,21 +177,43 @@ func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 	}
 	deleted, err := a.d.Store.DeleteModel(id, withIdle)
 	if err != nil {
-		var refused *store.ModelReferenceError
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			writeErr(w, http.StatusNotFound, err)
-		case errors.Is(err, store.ErrCacheDeletionPending), errors.Is(err, store.ErrStateChanged):
-			writeErr(w, http.StatusConflict, err)
-		case errors.As(err, &refused):
-			writeProductError(w, http.StatusConflict, ErrorModelInUse, "The model is referenced by a deployment. Delete the related deployments first.", modelInUseParams(refused))
-		default:
-			writeErr(w, http.StatusInternalServerError, err)
+		if refusal := modelDeleteRefusalOf(err); refusal.product {
+			writeProductError(w, refusal.status, refusal.Code, refusal.Message, refusal.Params)
+		} else {
+			writeErr(w, refusal.status, err)
 		}
 		return
 	}
 	a.releaseDeletedDeploymentDirs(deleted)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// modelDeleteRefusal is how a refused model deletion reads on the wire:
+// its HTTP status and its code, params and English fallback. product says
+// the code is the deletion's own (MODEL_IN_USE); otherwise it is the
+// status's generic code, which writeErr gives the error. DELETE
+// /models/{id} answers it, and each model of POST /models/batch-delete
+// carries the same code and params (docs/dev/batch-operations.md).
+type modelDeleteRefusal struct {
+	status  int
+	product bool
+	dto.ProductMessage
+}
+
+func modelDeleteRefusalOf(err error) modelDeleteRefusal {
+	var refused *store.ModelReferenceError
+	status := http.StatusInternalServerError
+	switch {
+	case errors.As(err, &refused):
+		return modelDeleteRefusal{status: http.StatusConflict, product: true, ProductMessage: dto.ProductMessage{
+			Code: ErrorModelInUse, Message: "The model is referenced by a deployment. Delete the related deployments first.", Params: modelInUseParams(refused)}}
+	case errors.Is(err, store.ErrNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, store.ErrCacheDeletionPending), errors.Is(err, store.ErrStateChanged):
+		status = http.StatusConflict
+	}
+	code, params := messages.HTTPErrorCode(status, err)
+	return modelDeleteRefusal{status: status, ProductMessage: dto.ProductMessage{Code: code, Message: err.Error(), Params: params}}
 }
 
 // modelInUseParams says which deployments keep a model, and whether they can
