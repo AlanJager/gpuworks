@@ -7,6 +7,13 @@ package cluster
 // one that speaks this version. A change either side cannot ignore raises it.
 const HelperProtocolVersion = 1
 
+// HelperBinaryEnv names the environment variable that overrides where the
+// server finds the database process, for tests and unusual layouts. Without
+// it the process is the one installed beside the server executable. Code
+// that starts the server or the database process on its own (an installer,
+// a single-node conversion) sets the same variable.
+const HelperBinaryEnv = "GPUWORKS_DQLITE_BIN"
+
 // HelperExitLocalWriteFailed is the status a serving database process exits
 // with after its Raft node stopped itself: a write of its own log failed (a
 // full disk, a failing device) after the other voters had committed what it
