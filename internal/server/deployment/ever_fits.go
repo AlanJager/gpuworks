@@ -141,6 +141,9 @@ func (s *Service) checkEverFits(ctx context.Context, reqs map[string][]string, b
 	if err != nil || never == nil {
 		return warnings, err
 	}
+	if never.CardCount != nil {
+		return nil, cardCountError(never.CardCount, never.Node, never.Reason)
+	}
 	params := map[string]any{"pool": never.Pool, "shapes": never.Shapes}
 	if never.Node != "" {
 		params["node"], params["reason"], params["detail"], params["reason_params"] = never.Node, never.Reason.Code, never.Reason.Message, never.Reason.Params
@@ -197,4 +200,21 @@ func (s *Service) CheckStoredCanEverFit(ctx context.Context, dep *store.Deployme
 		return launch, layer, err
 	})
 	return err
+}
+
+// cardCountError is node's refusal read as the template's placement rule
+// turning down the card count the request states (planning.CardCountOf):
+// PLACEMENT_GPU_COUNT_REJECTED with the counts the rule takes that the node
+// has the cards for, or PLACEMENT_GPU_COUNT_EXCEEDS_NODE when every count it
+// takes is more than the node has.
+func cardCountError(count *planning.CardCountRefusal, node string, reason scheduler.Reason) error {
+	params := map[string]any{"field": count.Field, "requested": count.Requested, "node": node, "node_gpus": count.NodeGPUs, "detail": reason.Params["detail"]}
+	if onNode := count.OnNode(); len(onNode) > 0 {
+		params["accepted"] = onNode
+		return productError(messages.ErrorPlacementGPUCountRejected,
+			fmt.Sprintf("the template's placement rule takes %v cards per node, not the %d that %s states", onNode, count.Requested, count.Field), params)
+	}
+	params["accepted"] = count.Accepted
+	return productError(messages.ErrorPlacementGPUCountExceedsNode,
+		fmt.Sprintf("the template's placement rule takes %v cards per node, not the %d that %s states, and node %s has %d", count.Accepted, count.Requested, count.Field, node, count.NodeGPUs), params)
 }
