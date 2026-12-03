@@ -112,12 +112,12 @@ func RequestContainerOverrides(raw map[string]any) (deploy.ContainerOverrides, e
 	}
 	overrides, err := deploy.DecodeContainerOverrides(encoded)
 	if err != nil {
-		return deploy.ContainerOverrides{}, err
+		return overrides, err
 	}
 	for _, key := range overrides.EnvUnset {
 		key = strings.TrimSpace(key)
 		if _, exists := overrides.Env[key]; exists {
-			return deploy.ContainerOverrides{}, productError(messages.ErrorContainerEnvSetAndUnset, fmt.Sprintf("environment variable %q cannot be both set and removed", key), map[string]any{"key": key})
+			return overrides, productError(messages.ErrorContainerEnvSetAndUnset, fmt.Sprintf("environment variable %q cannot be both set and removed", key), map[string]any{"key": key})
 		}
 	}
 	return overrides, nil
