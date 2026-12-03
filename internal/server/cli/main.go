@@ -83,7 +83,7 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 	case "serve":
 		if err := serve(log, rest, opt); err != nil && !errors.Is(err, flag.ErrHelp) {
 			if !errors.Is(err, errServeLogged) {
-				log.Error("server exited", "err", err)
+				log.Error("server exited", failureAttrs(err)...)
 			}
 			return 1
 		}
@@ -271,7 +271,7 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	defer func() {
 		if err != nil {
 			err = explainFullDisk(err, cfg.DataDir)
-			log.Error("server exited", "err", err)
+			log.Error("server exited", failureAttrs(err)...)
 			err = fmt.Errorf("%w: %w", errServeLogged, err)
 		}
 	}()
