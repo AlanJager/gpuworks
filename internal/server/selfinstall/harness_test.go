@@ -165,8 +165,9 @@ type site struct {
 	Bodies map[string][]byte
 }
 
-// newSite publishes a release holding one artifact for the running platform.
-func newSite(t *testing.T, releaseID string, binary []byte) *site {
+// newSite publishes a release holding one artifact for the running platform,
+// served on ln.
+func newSite(t *testing.T, releaseID string, binary []byte, ln net.Listener) *site {
 	t.Helper()
 	goos, goarch := currentPlatform()
 	name := fmt.Sprintf("gpuworks-%s-%s-%s.tar.gz", releaseID, goos, goarch)
@@ -198,7 +199,10 @@ func newSite(t *testing.T, releaseID string, binary []byte) *site {
 		}
 		_, _ = w.Write(body)
 	})
-	s.Server = httptest.NewServer(mux)
+	s.Server = httptest.NewUnstartedServer(mux)
+	s.Server.Listener.Close()
+	s.Server.Listener = ln
+	s.Server.Start()
 	t.Cleanup(s.Close)
 	return s
 }
@@ -247,8 +251,11 @@ type harness struct {
 	stdin         string
 	// reserved are the addresses freeAddr handed out. They are closed again
 	// at once, so the kernel may give one to the next listener on port 0;
-	// useSite keeps the release site off them.
+	// fixtureListener keeps the release site and channel mirrors off them.
 	reserved map[string]bool
+	// listen opens a fixture server's listener; nil is a loopback port the
+	// kernel picks. A test sets it to offer a chosen address first.
+	listen func() (net.Listener, error)
 }
 
 func newHarness(t *testing.T, dir string) *harness {
@@ -335,21 +342,9 @@ func (r *scriptedInput) Read(p []byte) (int, error) {
 }
 
 // useSite publishes a release and points the installer's HTTP client at it.
-// The site never takes an address freeAddr reserved: upgrade binds the
-// installation's address after stopping its service, and finds it held when
-// the site happens to listen there.
 func (h *harness) useSite(releaseID string, binary []byte) *site {
 	h.t.Helper()
-	for attempt := 0; ; attempt++ {
-		h.site = newSite(h.t, releaseID, binary)
-		if !h.reserved[h.site.Listener.Addr().String()] {
-			break
-		}
-		h.site.Close()
-		if attempt == 10 {
-			h.t.Fatalf("the release site keeps landing on a reserved address")
-		}
-	}
+	h.site = newSite(h.t, releaseID, binary, h.fixtureListener())
 	h.deps.Client = h.site.Client()
 	h.installer = New(h.layout, h.deps, h.io)
 	return h.site
@@ -373,6 +368,32 @@ func (h *harness) quiet() InstallRequest {
 		Addr:           h.freeAddr(),
 		AddrSet:        true,
 		TrustedProxies: DefaultTrustedProxies,
+	}
+}
+
+// fixtureListener is a listener for a fixture server (the release site, a
+// channel mirror) on an address freeAddr never reserved: upgrade binds the
+// installation's address after stopping its service, and finds it held when
+// a fixture server happens to listen there. Reserve the installation's
+// addresses before starting the fixture servers.
+func (h *harness) fixtureListener() net.Listener {
+	h.t.Helper()
+	listen := h.listen
+	if listen == nil {
+		listen = func() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+	}
+	for attempt := 0; ; attempt++ {
+		ln, err := listen()
+		if err != nil {
+			h.t.Fatalf("listen for a fixture server: %v", err)
+		}
+		if !h.reserved[ln.Addr().String()] {
+			return ln
+		}
+		ln.Close()
+		if attempt == 10 {
+			h.t.Fatalf("fixture servers keep landing on a reserved address")
+		}
 	}
 }
 
