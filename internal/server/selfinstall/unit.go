@@ -28,6 +28,11 @@ type UnitConfig struct {
 // that upgrade does not rewrite the unit itself.
 const KillModeDropIn = "[Service]\n" + killModeLine
 
+// KillModeDropInName is the name KillModeDropIn is written under
+// (<unit>.service.d/kill-mode.conf). It is one of the product's drop-ins
+// uninstall recognises (DropInOwner), though no install hook writes it.
+const KillModeDropInName = "kill-mode"
+
 // killModeLine is the unit's KillMode, the same in RenderUnit and in
 // KillModeDropIn.
 const killModeLine = "KillMode=mixed\n"

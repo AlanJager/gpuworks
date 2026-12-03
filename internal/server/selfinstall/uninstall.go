@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
@@ -68,11 +69,18 @@ func (i *Installer) Uninstall(ctx context.Context, req UninstallRequest, beforeS
 	}
 	i.adoptLayout(inst.Config, false, false)
 	report.Layout, report.Mode, report.ServiceUser = i.layout, inst.Mode, inst.ServiceUser
+	if err := i.refuseClusterMember("uninstall"); err != nil {
+		return report, err
+	}
 	paths, err := i.uninstallPaths(req.Purge, inst.Config.Log.File)
 	if err != nil {
 		return report, err
 	}
 	if err := i.validateUninstall(paths, req.Purge); err != nil {
+		return report, err
+	}
+	dropIns, otherDropIns, err := i.uninstallDropIns(inst.Mode)
+	if err != nil {
 		return report, err
 	}
 	if req.Purge {
@@ -91,14 +99,17 @@ func (i *Installer) Uninstall(ctx context.Context, req UninstallRequest, beforeS
 	if err := i.printUninstallChecklist(report.Checklist); err != nil {
 		return report, err
 	}
-	if err := i.printUninstallPlan(report, paths); err != nil {
+	report.Kept = append(report.Kept, otherDropIns...)
+	if err := i.printUninstallPlan(report, paths, dropIns); err != nil {
 		return report, err
 	}
 	if req.DryRun {
 		report.Removed = paths
 		if inst.Mode == ModeSystemd {
 			report.Removed = append(report.Removed, i.layout.UnitPath())
-		} else if inst.Mode == ModeLaunchd {
+		}
+		report.Removed = append(report.Removed, dropIns...)
+		if inst.Mode == ModeLaunchd {
 			report.Removed = append(report.Removed, i.layout.LaunchdPath())
 		}
 		return report, nil
@@ -134,6 +145,20 @@ func (i *Installer) Uninstall(ctx context.Context, req UninstallRequest, beforeS
 	}
 	if err := i.validateUninstall(paths, req.Purge); err != nil {
 		return report, err
+	}
+	// Only the drop-ins listed in the confirmed plan are removed. One added
+	// since then is kept and reported: under systemd a foreign one made the
+	// check above refuse, and a product-named one that passed it was never
+	// confirmed; without a unit a foreign one is kept anyway.
+	current, currentOther, err := i.uninstallDropIns(inst.Mode)
+	if err != nil {
+		return report, err
+	}
+	dropIns = slices.DeleteFunc(dropIns, func(path string) bool { return !slices.Contains(current, path) })
+	for _, path := range append(current, currentOther...) {
+		if !slices.Contains(dropIns, path) && !slices.Contains(report.Kept, path) {
+			report.Kept = append(report.Kept, path)
+		}
 	}
 	report.Checklist, resources = i.uninstallChecklist(ctx, req, report, fresh)
 	if err := i.printUninstallChecklist(report.Checklist); err != nil {
@@ -180,7 +205,11 @@ func (i *Installer) Uninstall(ctx context.Context, req UninstallRequest, beforeS
 		if err != nil {
 			return report, err
 		}
-		if err := svc.RemoveUnit(ctx); err != nil {
+		var unitDropIns []string
+		if inst.Mode == ModeSystemd {
+			unitDropIns = dropIns
+		}
+		if err := svc.RemoveUnit(ctx, unitDropIns...); err != nil {
 			if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
 				// A failed daemon-reload must not erase how a retry discovers
 				// the service and its account. Restore its disabled definition.
@@ -195,6 +224,21 @@ func (i *Installer) Uninstall(ctx context.Context, req UninstallRequest, beforeS
 			return report, fmt.Errorf("could not confirm removal of service definition %s", path)
 		}
 		report.Removed = append(report.Removed, path)
+		report.Removed = append(report.Removed, unitDropIns...)
+		if len(unitDropIns) > 0 && fileExists(filepath.Dir(unitDropIns[0])) {
+			report.Kept = append(report.Kept, filepath.Dir(unitDropIns[0]))
+		}
+	} else if len(dropIns) > 0 {
+		// An earlier uninstall removed the unit and stopped before its
+		// drop-ins: the product's go now, any other stays (kept above).
+		kept, err := removeDropIns(ctx, i.deps.Run, dropIns)
+		if err != nil {
+			return report, err
+		}
+		report.Removed = append(report.Removed, dropIns...)
+		if kept {
+			report.Kept = append(report.Kept, filepath.Dir(dropIns[0]))
+		}
 	}
 	// The build's host steps are undone while the files they may read are
 	// still there.
@@ -223,7 +267,7 @@ func (i *Installer) Uninstall(ctx context.Context, req UninstallRequest, beforeS
 	return report, nil
 }
 
-func (i *Installer) printUninstallPlan(report UninstallReport, paths []string) error {
+func (i *Installer) printUninstallPlan(report UninstallReport, paths, dropIns []string) error {
 	if i.io.Quiet || i.io.Out == nil {
 		return nil
 	}
@@ -232,6 +276,9 @@ func (i *Installer) printUninstallPlan(report UninstallReport, paths []string) e
 	say("installation: %s (%s)", i.layout.Dir, report.Mode)
 	say("stop: the local server and its public entry point; remove their autostart definitions")
 	for _, path := range paths {
+		say("remove: %s", path)
+	}
+	for _, path := range dropIns {
 		say("remove: %s", path)
 	}
 	if report.Purge {

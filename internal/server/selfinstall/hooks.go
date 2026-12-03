@@ -28,7 +28,9 @@ import (
 //     upgrade, not of the release it installs.
 //   - uninstall runs every Uninstall in reverse order once the service is
 //     stopped and its definition removed, before any file is deleted. A
-//     failure stops the uninstall; running it again repeats them.
+//     failure stops the uninstall; running it again repeats them. A hook
+//     that writes a drop-in declares its name (DropInOwner): uninstall
+//     refuses while any drop-in it does not recognise sits beside the unit.
 //
 // So both methods must be idempotent. They act on the host through run, which
 // escalates a Command with Sudo, and must not assume they run as root.
@@ -47,6 +49,23 @@ type InstallHook interface {
 // itself; the hook's Install creates the groups before the unit is started.
 type ServiceGroups interface {
 	ServiceGroups() []string
+}
+
+// DropInOwner is implemented by an InstallHook that writes systemd drop-ins
+// for the server's unit (WriteDropIn). DropIns names every drop-in it has
+// ever written, without ".conf", including names a later release stops
+// writing, so a newer binary still recognises what an older one left.
+//
+// Uninstall refuses while a drop-in could change what the unit runs
+// (CheckUninstallServiceOverrides). A drop-in in the unit's own directory
+// whose name a hook declares, or KillModeDropInName, and which sets none of
+// the keys uninstall establishes ownership by (CheckDropInContent), is the
+// product's: uninstall removes it with the unit, edited or not, as install
+// and upgrade overwrite it. A hook that writes a drop-in without declaring it
+// makes every uninstall of a systemd installation refuse
+// (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+type DropInOwner interface {
+	DropIns() []string
 }
 
 // WithHooks sets the install hooks the installer runs (see InstallHook).
@@ -148,9 +167,16 @@ func (l Layout) DropInPath(name string) string {
 // Layout.Binary(), which in a dedicated install directory belongs to the
 // service account, so it could rewrite it and have it run as root at the
 // next start, nor any other program or path the service account can change.
+//
+// The content may not set a key uninstall establishes the unit's ownership by
+// (CheckDropInContent); WriteDropIn refuses it and runs nothing. Declare name
+// through DropInOwner, or uninstall refuses.
 func WriteDropIn(ctx context.Context, run Runner, layout Layout, name, content string) error {
 	if !dropInName.MatchString(name) {
 		return fmt.Errorf("drop-in name %q must be lowercase letters, digits, - and _", name)
+	}
+	if err := CheckDropInContent(content); err != nil {
+		return fmt.Errorf("drop-in %s: %w", name, err)
 	}
 	if layout.UnitDir == "" {
 		return nil

@@ -51,8 +51,10 @@ func (s Service) InstallUnit(ctx context.Context) error {
 }
 
 // RemoveUnit disables and deletes the unit or plist when an installation
-// moves to another mode: its presence is what marks the mode.
-func (s Service) RemoveUnit(ctx context.Context) error {
+// moves to another mode: its presence is what marks the mode. Uninstall
+// passes the product's drop-ins beside a systemd unit (dropIns), which go
+// with it, and their directory when that is left empty.
+func (s Service) RemoveUnit(ctx context.Context, dropIns ...string) error {
 	if s.Mode == ModeLaunchd {
 		return s.removePlist(ctx)
 	}
@@ -60,6 +62,11 @@ func (s Service) RemoveUnit(ctx context.Context) error {
 		return err
 	}
 	if err := s.Deps.Run.Run(ctx, Command{Path: "rm", Args: []string{"-f", s.unitPath()}, Sudo: true}); err != nil {
+		return err
+	}
+	// The product's own drop-ins go with the unit, before systemd reloads
+	// (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+	if _, err := removeDropIns(ctx, s.Deps.Run, dropIns); err != nil {
 		return err
 	}
 	return s.Deps.Run.Run(ctx, Command{Path: "systemctl", Args: []string{"daemon-reload"}, Sudo: true})

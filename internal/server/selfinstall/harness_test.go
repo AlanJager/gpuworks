@@ -44,7 +44,7 @@ func newFakeRunner() *fakeRunner {
 }
 
 func (r *fakeRunner) Run(_ context.Context, cmd Command) error {
-	// tee and rm act on the files they name, as the real commands do: the
+	// tee, rm and rmdir act on the files they name, as the real commands do: the
 	// systemd unit's presence is what later reads of the installation see.
 	switch {
 	case cmd.Path == "tee" && len(cmd.Args) == 1 && cmd.Stdin != nil && r.failure(cmd) == nil:
@@ -55,6 +55,14 @@ func (r *fakeRunner) Run(_ context.Context, cmd Command) error {
 		}
 	case cmd.Path == "rm" && len(cmd.Args) == 2 && cmd.Args[0] == "-f" && r.failure(cmd) == nil:
 		_ = os.Remove(cmd.Args[1])
+	case cmd.Path == "rmdir" && len(cmd.Args) == 1 && r.failure(cmd) == nil:
+		// rmdir(1) refuses a directory that is not empty, and so does Remove.
+		if err := os.Remove(cmd.Args[0]); err != nil {
+			r.mu.Lock()
+			r.calls = append(r.calls, cmd)
+			r.mu.Unlock()
+			return err
+		}
 	}
 	r.mu.Lock()
 	r.calls = append(r.calls, cmd)

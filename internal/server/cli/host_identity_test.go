@@ -387,3 +387,39 @@ func TestHostIdentityIsNotABuiltInCommand(t *testing.T) {
 		t.Fatalf("a build's own host-identity = %d, ran %v", code, ran)
 	}
 }
+
+// GWKS-610: the drop-in the core hook writes, and the one v26.12.0 wrote
+// under the same name, are recognised as the product's by uninstall's
+// override check, while any other drop-in beside them still refuses
+// (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+func TestHostIdentityDropInDoesNotBlockUninstall(t *testing.T) {
+	linuxHook(t)
+	hook := hostIdentityHook{}
+	if got := hook.DropIns(); !slices.Equal(got, []string{hostIdentityDropIn}) {
+		t.Fatalf("DropIns = %q", got)
+	}
+	released := "# Written by gpuworks install: reads the host identity facts only root may read.\n[Service]\n" +
+		"ExecStartPre=-+/etc/systemd/system/gpuworks.service.d/host-identity-exec host-identity --write /run/gpuworks/host-identity.json --group gpuworks\n"
+	for _, user := range []string{"gpuworks", "root", ""} {
+		u := newUnitFiles(t)
+		layout := u.layout()
+		if err := hook.Install(context.Background(), u, layout, user); err != nil {
+			t.Fatal(err)
+		}
+		unit := layout.UnitPath()
+		if err := selfinstall.CheckUninstallServiceOverrides(unit, hook.DropIns(), filepath.Dir(unit)); err != nil {
+			t.Fatalf("user %q: the core hook's own drop-in blocks uninstall: %v", user, err)
+		}
+		if err := selfinstall.CheckUninstallServiceOverrides(unit, nil, filepath.Dir(unit)); !errors.Is(err, selfinstall.ErrServiceOverrides) {
+			t.Fatalf("an undeclared drop-in was accepted: %v", err)
+		}
+		u.put("host-identity.conf", released, 0o644)
+		if err := selfinstall.CheckUninstallServiceOverrides(unit, hook.DropIns(), filepath.Dir(unit)); err != nil {
+			t.Fatalf("the v26.12.0 drop-in blocks uninstall: %v", err)
+		}
+		u.put("override.conf", "[Service]\nNice=5\n", 0o644)
+		if err := selfinstall.CheckUninstallServiceOverrides(unit, hook.DropIns(), filepath.Dir(unit)); !errors.Is(err, selfinstall.ErrServiceOverrides) {
+			t.Fatalf("an operator's override was accepted: %v", err)
+		}
+	}
+}

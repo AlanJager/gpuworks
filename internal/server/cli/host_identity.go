@@ -50,7 +50,14 @@ const removeTool = "/bin/rm"
 // systemd supervises the service), or off Linux, it does nothing.
 type hostIdentityHook struct{}
 
-var _ selfinstall.InstallHook = hostIdentityHook{}
+var (
+	_ selfinstall.InstallHook = hostIdentityHook{}
+	_ selfinstall.DropInOwner = hostIdentityHook{}
+)
+
+// DropIns declares the drop-in the hook writes, so uninstall recognises it,
+// whichever release wrote it (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+func (hostIdentityHook) DropIns() []string { return []string{hostIdentityDropIn} }
 
 // hostIdentityHookApplies is whether the hook acts for layout on this
 // system.

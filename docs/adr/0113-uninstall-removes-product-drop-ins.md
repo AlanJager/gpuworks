@@ -1,6 +1,6 @@
 # ADR 0113: 卸载认得产品自己写的 drop-in：按声明的文件名删掉，其余 `.conf` 照旧拒绝
 
-日期：2026-12-03 · 状态：提议中。补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 2 的安装钩子（`cli.Options` 传入、`selfinstall.InstallHook`）与 [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) 决策 7 的钩子写 drop-in 规则；与 [ADR 0112](0112-server-unit-kill-mode-mixed.md) 的 `kill-mode.conf` 一起生效。修复 GWKS-610。
+日期：2026-12-03 · 状态：已接受，已实施（见[实施状态](#实施状态)）。补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 2 的安装钩子（`cli.Options` 传入、`selfinstall.InstallHook`）与 [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) 决策 7 的钩子写 drop-in 规则；与 [ADR 0112](0112-server-unit-kill-mode-mixed.md) 的 `kill-mode.conf` 一起生效。修复 GWKS-610。
 
 ## 背景
 
@@ -71,6 +71,8 @@
    - 情形：上一次卸载已经删了 `gpuworks.service`，但没删完 drop-in。重试时没有单元，安装被当作独立运行。
    - 这时 `<单元目录>/gpuworks.service.d/` 里属于产品的 drop-in 照样删掉，目录空了也删除。
    - 不属于产品的 `.conf` 只保留并写进 `kept`，不拒绝：此时已经没有单元的归属需要认定。
+   - 这一支不确认这些 drop-in 是本安装留下的：同一台主机上单元名固定，没有单元就没有任何安装在用它们，所以同样删掉别的安装留在默认单元目录里、名字属于产品且不设决策 2 的键的 drop-in，与那个安装自己卸载时的结果相同；名字属于产品却设了这些键的文件不当作产品的，保留并写进 `kept`。
+   - 确认之后才出现的 drop-in 不在确认过的计划里，不删除：名字属于产品、通过检查的，保留并写进 `kept`；systemd 模式下别的 `.conf` 让第二次校验拒绝。
 9. **扩展构建要做的事。**
    - 每个经 `WriteDropIn` 写 drop-in 的安装钩子实现 `DropIns()`，返回自己的名字。
    - 集群命令写 `kill-mode.conf` 时用 `selfinstall.KillModeDropInName`，不写字面量 `"kill-mode.conf"`。
@@ -92,6 +94,7 @@
 - **文件自带标记（首行注释写名字与内容的 sha256）与按名字认定。** 标记能识别内容是否被改过，但对存量的无标记文件仍需要按名字认定的迁移规则。命令行升级执行的是旧二进制的钩子，控制台升级不执行钩子，所以无标记文件会长期存在。识别改动本身也没有用处：升级本来就覆盖改动（决策 4）。
 - **与预期内容逐字比对与键检查。** 比对挡住的恰好是控制台升级过、内容来自更早版本的存量安装（决策 4）。键检查只看卸载真正依赖的那几项设置。
 - **被改过的产品 drop-in：删除与拒绝。** 拒绝会让操作者面对一个产品自己写的文件，却不知道该怎么处理；而下一次升级照样会覆盖它。删除之前，计划里逐个列出这些路径，交互卸载要确认后才执行。
+- **只禁归属键与禁所有改变执行环境的键。** 决策 2 只禁卸载据以认定归属的键；`RootDirectory=`、`RootImage=`、`BindPaths=`、`ExecSearchPath=`、`WorkingDirectory=` 这类改变同一条 `ExecStart` 在什么环境里运行的键仍然允许。接受这一残余面，因为：卸载按 `server.yaml` 与安装布局删文件，不读单元里的路径，这些键改变不了它删什么；它们也改变不了单元属于哪个安装，这只由 `ExecStart=` 与账户决定；名字属于产品的 drop-in 在 root 才能写的单元目录里，能写它的人本来就是 root。逐个禁掉 systemd 的执行环境键既列不全，也会挡住扩展钩子正当的设置。
 - **只认单元旁边的目录与认所有搜索路径。** 产品只写 `<单元目录>/<单元>.service.d/`。出现在 `/run/systemd/system` 等处的同名文件不是产品写的，可能是从产品文件复制来、准备修改的，按覆盖处理。
 
 ## 验证
@@ -123,3 +126,9 @@
 - 产品 drop-in 里的手工改动在卸载时被删除，与升级时被覆盖一致。
 - `uninstall` 不再对集群成员往下执行。成员要等有了移除成员的命令才能卸载。
 - 需要同步修改的文档：[安装布局](../reference/install-layout.md#systemd-单元)的卸载说明、[命令行参考](../reference/cli.md#gpuworks-uninstall)（成员拒绝、drop-in 的处理），以及扩展构建自己的安装文档。
+
+## 实施状态
+
+已实施（2026-12-03）：决策 1 到 8。`selfinstall` 的 `DropInOwner`、`KillModeDropInName`、`CheckDropInContent` 与 `ErrDropInSetsOwnership`（`dropins.go`），`WriteDropIn` 写入前的检查，`CheckUninstallServiceOverrides` 的名字参数与逐个列出（`ErrServiceOverrides`），`Service.RemoveUnit` 随单元删除产品 drop-in 与空目录，卸载计划、`--dry-run` 与报告里的路径，中断后重试，`uninstall` 对集群成员的拒绝；核心钩子 `hostIdentityHook` 声明 `host-identity`；公网入口单元传入空集合。验证里的开源单元用例在 `selfinstall/uninstall_dropins_test.go` 与 `cli` 包，契约用例是 `internal/testenv/extmodule/contract_install_hook_test.go` 的 `TestAnInstallHookDropInDoesNotBlockUninstall`。
+
+未实施：验证里的 root CI 往返与 gpu3 真机用例；决策 9 由各扩展构建自己完成。

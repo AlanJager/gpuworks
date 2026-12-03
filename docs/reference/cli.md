@@ -220,6 +220,8 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 
 - 终端交互默认保留数据；未显式传 `--purge` 时会先询问是否彻底清理，再展示清单并确认。管道、脚本和 CI 必须传 `--yes` 或 `--dry-run`，否则在修改前失败。
 - 停止并确认 server 退出，取消自启，清理所属 systemd unit / launchd plist / nohup PID 和程序文件。所属 expose 公网入口也会关闭并清理其 unit；其他安装的服务保留，无法确认归属时拒绝清理。
+- systemd 单元旁 `gpuworks.service.d/` 里产品自己写的 drop-in（`host-identity.conf`、`kill-mode.conf` 与构建的安装钩子声明的名字，且不设置 `ExecStart=`、`User=`、`Group=`、`DynamicUser=`、`Environment=GPUWORKS_DATA_DIR=`）随单元删除，确认前的计划与 `--dry-run` 的 `removed` 逐个列出；目录空了一并删除，还有别的文件时保留并写进 `kept`。其余任何 `.conf` 都可能改变单元运行的程序或账户，卸载在停服之前拒绝并逐个列出这些文件，检查并自行移走后再卸载。上次卸载删了单元、没删完 drop-in 时，再执行一次会删掉产品的 drop-in，别的 `.conf` 保留并写进 `kept`（[ADR 0113](../adr/0113-uninstall-removes-product-drop-ins.md)）。
+- 控制面集群成员的安装目录上拒绝执行，什么都不改（`this installation is a control-plane cluster member`）。
 - 默认保留配置、数据、备份、日志和服务账号，便于重装恢复；`--purge` 仅清理已知安装资产，未知文件保留。`.upgrade.lock` 与其安装目录作为互斥锁锚点保留，避免并发升级/卸载取得不同的锁文件。
 - 清理拒绝危险根目录、用户 home、软链接、挂载点和覆盖安装目录的数据路径；非空数据目录必须能识别出 GPUWorks 数据库或 master key。无法确认归属的服务定义或数据需先单独检查，命令会返回失败并保留尚未清理的文件。
 - 服务账号、组和 home 不会自动删除：账号可能已存在或被同机 agent 复用。报告列出保留项；账号 home 如果就是安装目录，目录内已知资产仍按上面的规则清理。

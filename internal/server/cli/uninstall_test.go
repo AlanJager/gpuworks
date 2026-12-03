@@ -341,3 +341,29 @@ func TestUninstallExposeRefusesUnexaminableSupervisorLock(t *testing.T) {
 		t.Fatalf("changed state after lock failure: cfg=%+v err=%v commands=%v", cfg, err, runner.commands)
 	}
 }
+
+// The product writes no drop-in for the public entry point's unit, so even a
+// file named as the server's own drop-ins beside it is an override
+// (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+func TestUninstallExposeTreatsProductDropInNamesAsOverrides(t *testing.T) {
+	layout := selfinstall.NewLayout(t.TempDir(), "", "")
+	path := filepath.Join(t.TempDir(), expose.SystemdUnitName)
+	writeUninstallExposeUnit(t, path, layout)
+	if owned, err := uninstallExposeUnitOwned(path, layout); err != nil || !owned {
+		t.Fatalf("own unit: owned = %v, err = %v", owned, err)
+	}
+	for _, name := range []string{hostIdentityDropIn, selfinstall.KillModeDropInName} {
+		if err := os.MkdirAll(path+".d", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path+".d", name+".conf"), []byte("[Service]\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := uninstallExposeUnitOwned(path, layout); !errors.Is(err, selfinstall.ErrServiceOverrides) {
+			t.Fatalf("%s beside the public entry point unit: err = %v", name, err)
+		}
+		if err := os.RemoveAll(path + ".d"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

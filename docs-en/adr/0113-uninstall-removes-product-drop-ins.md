@@ -1,6 +1,6 @@
 # ADR 0113: Uninstall Recognizes the Product's Own Drop-ins: It Removes Them by Declared Name, and Every Other `.conf` Still Refuses
 
-Date: 2026-12-03 · Status: Proposed. Supplements the install hooks of [ADR 0070](0070-extension-tiers-and-edition-boundary.md) decision 2 (passed through `cli.Options`, `selfinstall.InstallHook`) and the rule for drop-ins written by hooks in [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) decision 7; takes effect together with the `kill-mode.conf` of [ADR 0112](0112-server-unit-kill-mode-mixed.md). Fixes GWKS-610.
+Date: 2026-12-03 · Status: Accepted, implemented (see [Implementation status](#实施状态)). Supplements the install hooks of [ADR 0070](0070-extension-tiers-and-edition-boundary.md) decision 2 (passed through `cli.Options`, `selfinstall.InstallHook`) and the rule for drop-ins written by hooks in [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) decision 7; takes effect together with the `kill-mode.conf` of [ADR 0112](0112-server-unit-kill-mode-mixed.md). Fixes GWKS-610.
 
 ## Background
 
@@ -71,6 +71,8 @@ The root cause is architectural: the core does not know which drop-ins the produ
    - Situation: an earlier uninstall deleted `gpuworks.service` but not all of the drop-ins. On retry there is no unit, so the installation is treated as detached.
    - Product drop-ins in `<unit dir>/gpuworks.service.d/` are still deleted then, and the directory too if it is empty.
    - A `.conf` that is not the product's is kept and listed in `kept`, not refused: there is no longer a unit whose ownership needs establishing.
+   - This branch does not establish that the drop-ins were left by this installation: the unit's name is fixed on a host, and with no unit no installation uses them, so it also deletes product-named drop-ins that set none of the keys of decision 2 when another installation left them in the default unit directory, with the same result as that installation's own uninstall; a product-named file that sets those keys is not taken for the product's, and is kept and listed in `kept`.
+   - A drop-in that appears only after confirmation is not in the confirmed plan and is not deleted: a product-named one that passes the check is kept and listed in `kept`; under systemd any other `.conf` makes the second validation refuse.
 9. **What an extension build does.**
    - Every install hook that writes a drop-in through `WriteDropIn` implements `DropIns()`, returning its own names.
    - The cluster commands write `kill-mode.conf` with `selfinstall.KillModeDropInName` instead of the literal `"kill-mode.conf"`.
@@ -92,6 +94,7 @@ The root cause is architectural: the core does not know which drop-ins the produ
 - **A self-describing marker (a first comment line with the name and the sha256 of the content) vs recognition by name.** A marker can tell whether the content was edited, but the existing unmarked files would still need a by-name migration rule. A command-line upgrade runs the old binary's hooks and a console upgrade runs none, so unmarked files would remain for a long time. And detecting edits buys nothing, since upgrades overwrite edits anyway (decision 4).
 - **Verbatim comparison with expected content vs the key check.** Comparison blocks exactly the existing installations that went through a console upgrade and carry content from an earlier release (decision 4). The key check looks only at the few settings uninstall actually relies on.
 - **An edited product drop-in: remove vs refuse.** Refusing leaves the operator facing a file the product wrote, with no clear course of action, and the next upgrade would overwrite it anyway. Before removal, the plan lists each of these paths, and an interactive uninstall asks for confirmation first.
+- **Forbidding the ownership keys vs every key that changes the execution environment.** Decision 2 forbids only the keys uninstall establishes ownership by; keys such as `RootDirectory=`, `RootImage=`, `BindPaths=`, `ExecSearchPath=` and `WorkingDirectory=`, which change the environment the same `ExecStart` runs in, stay allowed. This residual surface is accepted because uninstall deletes files by `server.yaml` and the installation layout and never reads a path from the unit, so these keys cannot change what it deletes; they cannot change which installation the unit belongs to either, which only `ExecStart=` and the account decide; and a product-named drop-in sits in a unit directory only root can write, so whoever can write it is root already. Forbidding systemd's execution-environment keys one by one could never be complete, and would block settings an extension hook legitimately needs.
 - **Only the directory beside the unit vs every search path.** The product writes only to `<unit dir>/<unit>.service.d/`. A file of the same name in `/run/systemd/system` or similar was not written by the product; it may be a copy of a product file made in order to change it, and is treated as an override.
 
 ## Verification
@@ -124,10 +127,17 @@ The root cause is architectural: the core does not know which drop-ins the produ
 - `uninstall` no longer proceeds on a cluster member. A member can be uninstalled only once a member-removal command exists.
 - Documents to update alongside: the uninstall notes in [Install layout](../reference/install-layout.md#systemd-单元), the [CLI reference](../reference/cli.md#gpuworks-uninstall) (member refusal, handling of drop-ins), and the extension builds' own install documentation.
 
-<!-- translation-source-sha256: 5c8d0e50b6452f8338d120016032228c06060cfe682fecc1232bdd2471aa3033 # ADR 0113: Uninstall Recognizes the Product's Own Drop-ins: It Removes Them by Declared Name, and Every Other `.conf` Still Refuses -->
+## Implementation status
+
+Implemented (2026-12-03): decisions 1 to 8. In `selfinstall`: `DropInOwner`, `KillModeDropInName`, `CheckDropInContent` and `ErrDropInSetsOwnership` (`dropins.go`), the check `WriteDropIn` makes before writing, the name parameter of `CheckUninstallServiceOverrides` and its listing of each file (`ErrServiceOverrides`), `Service.RemoveUnit` removing the product's drop-ins and the emptied directory with the unit, the paths in the uninstall plan, in `--dry-run` and in the report, the retry after an interrupted uninstall, and `uninstall` refusing a cluster member; the core hook `hostIdentityHook` declares `host-identity`; the public entry point's unit passes an empty set. The open-source unit tests of the verification are in `selfinstall/uninstall_dropins_test.go` and the `cli` package, and the contract test is `TestAnInstallHookDropInDoesNotBlockUninstall` in `internal/testenv/extmodule/contract_install_hook_test.go`.
+
+Not implemented: the root CI round trip and the gpu3 real-host case of the verification; decision 9 is up to each extension build.
+
+<!-- translation-source-sha256: 7e0a51b2cac778d2d9790d4ff03bcca642f165139a619a4a3c4ea0a0679ebbf3 # ADR 0113: Uninstall Recognizes the Product's Own Drop-ins: It Removes Them by Declared Name, and Every Other `.conf` Still Refuses -->
 <!-- translation-source-sha256: ef99cc84957a3c2d7e80b97f770b4bc730fdecf3cb69f67ffb95e6fda7450917 ## Background -->
-<!-- translation-source-sha256: aaf327f8199c7986605e26791fd69e78ba5a1666bdcdb186cfae6b88e5d0021a ## Decision -->
+<!-- translation-source-sha256: 6b6d0b02a809b9f128211f77ae7f29d0502ec3a38dada151bddf0d5a1340fbd6 ## Decision -->
 <!-- translation-source-sha256: 4d51fafed045dec7c2737a5b62ea9a2cc425f929bbeba24b919182da7f42f556 ## What This ADR Does Not Do -->
-<!-- translation-source-sha256: 9eeae7d9a1b493175da4bfa2659015efc5407a65d61e4f0f821a57b56ca662f0 ## Trade-offs -->
+<!-- translation-source-sha256: 625e8e989ad0c9d0affac9c46b7543197893a9b291f5a240325a8987d9168591 ## Trade-offs -->
 <!-- translation-source-sha256: 202643d394d88a2a7e6b640a349f9898992c38e1228e18ec1ed8437209056a8b ## Verification -->
-<!-- translation-source-sha256: 8bf088b063b3b7b750177184e0ef097e7c8bf0cb124588b20cec033c31ad86dc ## Consequences -->
+<!-- translation-source-sha256: d42a5ed6e6c192c429b3e2e45ed9ec33a8c3bfc64e57922fdb2d181d90787276 ## Consequences -->
+<!-- translation-source-sha256: 6c93f902580e271d859ce2e7296489c9cb9edc41a66b5cff7c2fc2b228c0e819 ## Implementation status -->
