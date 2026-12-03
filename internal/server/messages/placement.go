@@ -47,4 +47,9 @@ const (
 	// ErrorPlacementGPUDuplicate: the request's placement pins card {gpu}
 	// twice at {field} (the second statement); a card is pinned once.
 	ErrorPlacementGPUDuplicate = "PLACEMENT_GPU_DUPLICATE"
+	// ErrorPlacementGPUCountRejected: the template's placement rule does not
+	// take the {requested} cards per node the request states at {field}
+	// (placement.tp or placement.gpus); on cards like those of node {node} it
+	// takes {accepted} (a list of counts). {detail} is the rule's own reason.
+	ErrorPlacementGPUCountRejected = "PLACEMENT_GPU_COUNT_REJECTED"
 )

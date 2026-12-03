@@ -880,6 +880,7 @@
     "PLACEMENT_GPU_NOT_ON_NODE": "节点 {{node}} 上没有序号为 {{gpu_index}} 的 GPU（它有 {{node_gpus}} 张可用卡）。GPU 序号只对一台节点有意义，请在这台节点上重新选卡，或不指定卡由调度器挑选。",
     "PLACEMENT_NUMBER_INVALID": "{{field}} 至少为 {{minimum}}，请求里是 {{value}}。并行度不填即由平台决定。",
     "PLACEMENT_GPU_DUPLICATE": "{{field}} 又指定了一次 {{gpu}} 号卡，每张卡只能指定一次。",
+    "PLACEMENT_GPU_COUNT_REJECTED": "该推理模板的放置规则不接受每节点 {{requested}} 张卡（{{field}}）；在该节点这种卡上它接受 {{accepted}} 张。请把 {{field}} 改为其中一个数，或换一个规格。",
     "PLACEMENT_PARALLEL_CARDS_MISMATCH": "TP {{tp}} × PP {{pp}} × DP {{dp}} 需要 {{required}} 张卡，与 {{nnodes}} 台节点上每台指定的 {{gpus}} 张卡不符，请修改并行度或指定的卡。",
     "PLACEMENT_MODE_SHAPE": "单机部署的放置写在节点条件里；自动 / 手动放置只适用于多机和 PD 部署。",
     "BATCH_NOT_FOUND": "找不到该批处理任务或文件，或其输出文件已过期并被删除。",

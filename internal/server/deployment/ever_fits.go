@@ -141,6 +141,9 @@ func (s *Service) checkEverFits(ctx context.Context, reqs map[string][]string, b
 	if err != nil || never == nil {
 		return warnings, err
 	}
+	if never.CardCount != nil {
+		return nil, cardCountError(never.CardCount, never.Node, never.Reason)
+	}
 	params := map[string]any{"pool": never.Pool, "shapes": never.Shapes}
 	if never.Node != "" {
 		params["node"], params["reason"], params["detail"], params["reason_params"] = never.Node, never.Reason.Code, never.Reason.Message, never.Reason.Params
@@ -197,4 +200,13 @@ func (s *Service) CheckStoredCanEverFit(ctx context.Context, dep *store.Deployme
 		return launch, layer, err
 	})
 	return err
+}
+
+// cardCountError is PLACEMENT_GPU_COUNT_REJECTED: node's refusal was the
+// template's placement rule turning down the card count the request states
+// (planning.CardCountOf), which no node of its kind or capacity changes.
+func cardCountError(count *planning.CardCountRefusal, node string, reason scheduler.Reason) error {
+	return productError(messages.ErrorPlacementGPUCountRejected,
+		fmt.Sprintf("the template's placement rule takes %v cards per node, not the %d that %s states", count.Accepted, count.Requested, count.Field),
+		map[string]any{"field": count.Field, "requested": count.Requested, "accepted": count.Accepted, "node": node, "detail": reason.Params["detail"]})
 }

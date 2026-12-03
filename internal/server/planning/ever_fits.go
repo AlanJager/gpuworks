@@ -21,6 +21,9 @@ type NeverFits struct {
 	Shapes int
 	Node   string
 	Reason scheduler.Reason
+	// CardCount is set when Reason is the template's placement rule refusing
+	// the card count the request states (CardCountOf).
+	CardCount *CardCountRefusal
 }
 
 // EverFits checks whether any node reqs admit - online or not - could run one
@@ -74,7 +77,7 @@ func EverFits(ctx context.Context, st *store.Store, networks Networks, nodes []*
 			return plan.Output.Warnings, nil, nil
 		}
 		if out.Node == "" {
-			out.Node, out.Reason = node.DisplayName(), *refusal
+			out.Node, out.Reason, out.CardCount = node.DisplayName(), *refusal, CardCountOf(plan.Input, refusal)
 		}
 	}
 	if unresolved != nil {
