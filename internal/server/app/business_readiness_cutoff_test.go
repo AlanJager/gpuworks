@@ -59,6 +59,8 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 				atPublication = &d
 				clock.mu.Unlock()
 			}
+			// published closes when the following proof's result is published.
+			published := make(chan struct{})
 			var proofs, reads atomic.Int32
 			captured := make(chan time.Time, 1)
 			var captureOnce sync.Once
@@ -71,6 +73,7 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 				clock.mu.Lock()
 				if atPublication != nil && materialClockReadBy("Reprove") {
 					clock.now, anchor, atPublication = base.Add(*atPublication), time.Now(), nil
+					close(published)
 				}
 				now := clock.now.Add(time.Since(anchor))
 				clock.mu.Unlock()
@@ -139,7 +142,48 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 			gate.setMaterialEligibility(e)
 			e.setOnInvalidated(func(admissionCloseCause) { st.SuspendBusinessWrites(); gate.setBusinessHandler(nil) })
 			gate.setBusinessHandler(memberServiceHandler(api.Router(api.Deps{Store: st, AuthSigner: signer}), &App{store: st, memberState: memberState{materialEligibility: e}}, nil))
-			reqCtx, cancelRequest := context.WithCancel(t.Context())
+			// A near-cutoff negative is applied by the waiting request itself, at
+			// its first look at its context from the wait once the cutoff is
+			// 30 ms away (and, where the following proof is released, once its
+			// result is published). The request looks at its context before it
+			// decides at the cutoff, so the event always precedes that decision;
+			// a separate timer 30 ms ahead of the cutoff could fire after it on
+			// a loaded machine and the request answered ready.
+			nearCutoff := mode == "retire-at-cutoff" || mode == "epoch-at-cutoff" || mode == "cancel-at-cutoff" || mode == "proof-cancel-at-cutoff"
+			var waitStarted atomic.Pointer[time.Time]
+			var nextCancel context.CancelFunc
+			applied := make(chan struct{})
+			var applyOnce sync.Once
+			// plainCtx is the request's context; the hook is installed on it below.
+			plainCtx, cancelRequest := context.WithCancel(t.Context())
+			nearCutoffEvent := func() {
+				started := waitStarted.Load()
+				if !nearCutoff || started == nil || time.Until(started.Add(materialReproofInterval-30*time.Millisecond)) > 0 || !readinessCaptureClockCaller() {
+					return
+				}
+				applyOnce.Do(func() {
+					defer close(applied)
+					if mode != "proof-cancel-at-cutoff" {
+						select {
+						case <-published:
+						case <-plainCtx.Done():
+							return // the test ended (it failed below); let the request finish
+						}
+					}
+					// Gate-level near-cutoff negatives retain actual lifecycle calls.
+					switch mode {
+					case "retire-at-cutoff":
+						gate.setBusinessHandler(nil)
+					case "epoch-at-cutoff":
+						e.Invalidate(closeMaterialPass)
+					case "cancel-at-cutoff":
+						cancelRequest()
+					case "proof-cancel-at-cutoff":
+						nextCancel()
+					}
+				})
+			}
+			reqCtx := errHookContext{Context: plainCtx, hook: nearCutoffEvent}
 			rec := httptest.NewRecorder()
 			done := make(chan struct{})
 			go func() {
@@ -172,6 +216,7 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 			if reads.Load() != 1 {
 				t.Fatalf("beforewait reads%d", reads.Load())
 			}
+			waitStarted.Store(&started)
 			releaseFirst()
 			if mode == "failed-renewal" {
 				select {
@@ -191,6 +236,9 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("no following proof")
 			}
+			e.mu.Lock()
+			nextCancel = e.cancel
+			e.mu.Unlock()
 			if mode == "failed-renewal" && (e.Eligible() || e.EligibleFor(store.ClusterMembershipGrantTimeout)) {
 				t.Fatal("unfinished following proof restored a definitive negative result")
 			}
@@ -201,22 +249,13 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 			if mode != "proof-cancel-at-cutoff" {
 				releaseNext()
 			}
-			if mode == "retire-at-cutoff" || mode == "epoch-at-cutoff" || mode == "cancel-at-cutoff" || mode == "proof-cancel-at-cutoff" {
-				// Gate-level near-cutoff negatives retain actual lifecycle calls.
-				timer := time.NewTimer(time.Until(started.Add(materialReproofInterval - 30*time.Millisecond)))
-				<-timer.C
-				switch mode {
-				case "retire-at-cutoff":
-					gate.setBusinessHandler(nil)
-				case "epoch-at-cutoff":
-					e.Invalidate(closeMaterialPass)
-				case "cancel-at-cutoff":
-					cancelRequest()
-				case "proof-cancel-at-cutoff":
-					e.mu.Lock()
-					cancel := e.cancel
-					e.mu.Unlock()
-					cancel()
+			if nearCutoff {
+				select {
+				case <-applied:
+				case <-done:
+					t.Fatalf("readiness answered status%d before its near-cutoff event", rec.Code)
+				case <-time.After(materialReproofInterval + 5*time.Second):
+					t.Fatal("the near-cutoff event never ran: the wait did not reach the cutoff, or the following proof never published")
 				}
 			}
 			select {
@@ -434,4 +473,16 @@ func materialClockReadBy(name string) bool {
 			return false
 		}
 	}
+}
+
+// errHookContext is a request context that runs hook whenever its Err is
+// asked for, so a test can act at a point the code under test reaches.
+type errHookContext struct {
+	context.Context
+	hook func()
+}
+
+func (c errHookContext) Err() error {
+	c.hook()
+	return c.Context.Err()
 }

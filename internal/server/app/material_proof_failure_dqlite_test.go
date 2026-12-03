@@ -16,9 +16,9 @@ import (
 func TestNativeCandidateProofFailureDiagnosticsPreserveReadiness(t *testing.T) {
 	for _, name := range []string{"received_manifest", "received_manifest_after_quorum", "remote_quorum", "canceled_before_proof"} {
 		t.Run(name, func(t *testing.T) {
+			f := newCandidateGrantFixture(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
-			f := newCandidateGrantFixture(t, ctx)
 			ready, metrics, err := f.prove(ctx)
 			if !ready || err != nil || metrics.FailureStage != "" || metrics.FailureClass != "" || f.requests.Load() == 0 {
 				t.Fatalf("real native/TLS baseline failed: ready=%t metrics=%+v err=%v", ready, metrics, err)
