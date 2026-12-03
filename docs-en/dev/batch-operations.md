@@ -14,9 +14,9 @@ Two existing implementations can be read side by side. Both predate these rules 
 ## Scope
 
 - There are only three scopes: the ids the user checked, the current page, and the current filter results. The first two are both expressed as `ids` in the request; the current page is the ids of the rows on the page. A list's `page_size` is at most 200, so an id list is bounded by construction.
-- The current filter results are expressed as `filter` in the request, whose fields have the same names and meanings as the list endpoint's query parameters. The server evaluates them again with the list endpoint's own parsing and matching functions; it does not accept a client that expands the filter into every id. The request must also carry `expected_total`, the count the user saw when confirming. If the count evaluated again differs, the answer is 409 `BATCH_SELECTION_CHANGED` (`params.expected`, `params.matched`) and nothing is done.
+- The current filter results are expressed as `filter` in the request, whose fields have the same names and meanings as the list endpoint's query parameters. The server evaluates them again with the list endpoint's own parsing and matching functions; it does not accept a client that expands the filter into every id. The request must also carry `expected_total`, the count the user saw when confirming. If the count evaluated again differs, the answer is 409 `BATCH_SELECTION_CHANGED` (`params.expected`, `params.matched`) and nothing is done. The scope is the filter itself: `expected_total` only guards the count, so the same count over a changed set (one item deleted, another added) still proceeds, on the items the filter matches when it runs.
 - A request uses exactly one scope. Giving both `ids` and `filter`, giving neither, or giving `filter` without `expected_total` is a 400 `FIELD_INVALID` (`params.field`).
-- An empty scope is a 400 `BATCH_SELECTION_EMPTY`. A scope over the limit is a 400 `BATCH_SELECTION_TOO_LARGE` (`params.limit`, `params.count`) and is not truncated. The server sends the limit with the list DTO (for example `batch_limit`); the client does not hard-code it.
+- An empty scope is a 400 `BATCH_SELECTION_EMPTY`. A scope over the limit is a 400 `BATCH_SELECTION_TOO_LARGE` (`params.limit`, `params.count`) and is not truncated. The server sends the limit with the list DTO (for example `batch_limit`); the client does not hard-code it. The `BATCH_SELECTION_*` code constants live in `internal/server/messages`; the first batch operation that uses them introduces them, with en/zh copy in the same change.
 - Ids are deduplicated. Items are processed in ascending id order and returned in that order.
 - An asynchronous batch fixes its scope as a snapshot when it is created: the Agent upgrade preview returns `node_uuids` and an artifact fingerprint, the create request accepts only that snapshot, and a changed target is refused with `AGENT_UPGRADE_TARGET_CHANGED`, asking for a new preview.
 
@@ -25,6 +25,8 @@ Two existing implementations can be read side by side. Both predate these rules 
 - Whether each item can be acted on is decided by the server inside the transaction that acts on it. The client does not guess in advance and does not grey out a row by itself, unless the server sends an eligibility field for that row.
 - When the user must see eligibility beforehand (which nodes the Agent upgrade will upgrade and which it skips), the server's preview endpoint computes it item by item, and the execution decides again; the preview only announces.
 - A batch action reuses the single-item action's implementation for each item. A single item is a batch of one: the single-item endpoint calls the batch implementation with one item (for example `DeleteThing(id)` is `DeleteThings([]uint{id})`). The batch writes no rule of its own, and the single and batch endpoints answer the same cause with the same code.
+- Reusing the implementation leaves the single-item endpoint's wire contract unchanged: its status, body, code and params stay as they are (`DELETE /models/{id}` still answers 409 `MODEL_IN_USE` with the same params), and the single endpoint maps its one item's failure back to its own HTTP status. Its route inventory entry and API contract tests do not change.
+- The batch implementation lives in the business package (the domain service, or explicit `store` methods); the handler only decodes, calls, and maps the error's `Kind` to an HTTP status, as with the `deployment` package.
 
 ## Per-Item Results
 
@@ -49,10 +51,11 @@ Two existing implementations can be read side by side. Both predate these rules 
 
 ## Scale
 
-- One batch is one write transaction (or fixed-size chunks), never one transaction per item. Items are separated by savepoints, so a failed item rolls back only itself.
+- A synchronous batch is one write transaction, never one transaction per item and never chunked: with a limit of 200 the whole batch completes in one transaction, so an infrastructure failure commits nothing and the outcome is either success or a whole-batch failure; "half done" needs no definition. Items are separated by savepoints, so a failed item rolls back only itself.
+- The transaction does database reads and writes only: no file reads or writes, no agent RPC and no remote I/O, which go after the commit or into an asynchronous batch. The target is a write-lock hold under 100 ms for 200 items, guarded by a scale test: a 200-item batch runs beside concurrent heartbeat and status writes, and the heartbeat write latency stays within budget.
 - The data eligibility needs is read once for the whole batch (`IN (?)`), never item by item. Evaluating a filter reads the list's source once. No item triggers a full-table read.
 - Events are published after the commit, one change per changed object. The count is bounded by the limit, and subscribers coalesce. No event is published inside the transaction.
-- A synchronous batch's limit must let the whole batch finish within one request (seconds). The default is 200, the same as the list's `page_size` limit, so "the current page" is never over it.
+- A synchronous batch's limit must let the whole batch finish within one request (seconds). The default is 200, the same as the list's `page_size` limit, so "the current page" is never over it. When more items truly need handling at once, that is an asynchronous batch; the synchronous limit is not raised.
 
 ## Synchronous or Asynchronous
 
@@ -62,7 +65,7 @@ Two existing implementations can be read side by side. Both predate these rules 
 
 ## Console
 
-- Selection: one checkbox per table row, and the header checkbox selects the page. Once the whole page is selected, offer "select all N filter results", where N is the server's `total`. When N is over the limit the offer is unavailable and says what the limit is. Changing page or filter clears the selection, so the scope is always "the selection on this page" or "the current filter results".
+- Selection: one checkbox per table row, and the header checkbox selects the page. Once the whole page is selected, offer "select all N filter results", where N is the server's `total`. Whether that offer is available is decided by the server and sent with the list DTO (whether the total is over the limit); the client does not compare N with the limit itself. When it is not available, the console states the limit the server sent. Changing page or filter clears the selection, so the scope is always "the selection on this page" or "the current filter results".
 - Only users with the permission see the checkboxes and the batch buttons.
 - The confirmation states the count and the scope, for example "Delete the 3 selected models" or "Delete all 37 models in the current filter results". A destructive button names the action and the count.
 - Results: a summary first (how many succeeded, were already gone, failed), then each failed item with its name and reason. The reason is localized from its code with the same text as the single-item action. Where there is a remedy, the results offer a button that retries only those items, for example deleting the stopped deployments too when `MODEL_IN_USE` has `deletable_with_deployments` true.
@@ -71,17 +74,19 @@ Two existing implementations can be read side by side. Both predate these rules 
 
 ## Tests
 
-- API, with literal wire JSON: all succeed; partial failure (one item per failure code); empty selection; over the limit; changed scope; filter evaluation (the matched set equals the list endpoint's for the same filter); authentication (401 without a session, 403 for a non-administrator).
+- API, with literal wire JSON: all succeed; partial failure (one item per failure code); empty selection; over the limit; changed scope; filter evaluation (the matched set equals the list endpoint's for the same filter); authentication (401 without a session, 403 for a non-administrator); 404/405. A new route is added to the full route inventory in the same change.
+- The single-item endpoint: its existing contract tests stay unchanged and still pass.
+- Scale: a 200-item batch runs beside concurrent heartbeat writes, asserting the write-lock hold and the heartbeat latency stay within budget (see "Scale").
 - Store: one failed item rolls back no other; a batch of one gives the single-item result.
 - Console, with RTL: selection, the count and scope in the confirmation, per-item results, keyboard operation.
 
 <!-- translation-source-sha256: 7e9814777a8923009a9d8a3c09faf223a290ef2161e65ec073a7db58925edffa # Rules for Batch Operations -->
-<!-- translation-source-sha256: 8603d907946713122502a4a9d3fe7790ea9a743e4056271c5995e35e453b9693 ## Scope -->
-<!-- translation-source-sha256: 3a86d471726fe2ecc68a7b9a857d85fed058ae0593cd04e9a75cdbf162670268 ## Eligibility Is Decided by the Server -->
+<!-- translation-source-sha256: 53c1875fee11d9c697fa1aafa4ce1160de1413757620d187037f48ac6f305b94 ## Scope -->
+<!-- translation-source-sha256: f31e5743a30f42461209673ca78be05a9471c99f9a709eefeb3e39d60f90d75d ## Eligibility Is Decided by the Server -->
 <!-- translation-source-sha256: d747066f310ecb2d7a3bbe416e70373e023d29123b5f0c842095609d3c79969f ## Per-Item Results -->
 <!-- translation-source-sha256: 07e4606744827c7c46d3621025cd6477a2a3b491cf980929eb5b84831ab1abdf ## Idempotency and Concurrency -->
 <!-- translation-source-sha256: 776985423c156c2273348aa353af8e672b741fb2addd38a6b961faaed69ea5fe ## Permissions and Audit -->
-<!-- translation-source-sha256: a588367d5de3709d6bc2b95f567b82a66b632642a90796266b47d309710ae8c5 ## Scale -->
+<!-- translation-source-sha256: b8e5029594630522f49705984420472e0895f336ebdb9425812ebc2f8d384a06 ## Scale -->
 <!-- translation-source-sha256: 32884f5e4b506c0cc1001052d3fd7c32c8d0e2ec7d11c25538d95f94f89c1309 ## Synchronous or Asynchronous -->
-<!-- translation-source-sha256: 1c325067d51113385c4c002c7c009d62a3f582a2fdf6ad7ce1dc831ee48075c3 ## Console -->
-<!-- translation-source-sha256: 594bc80cd75d337c34c92cabbf3d450d4c5c6888d8b29bcd207eb8fd4e3759bc ## Tests -->
+<!-- translation-source-sha256: 8564dfc1e86086ef241ea0a00ee39c98ea11c1c76f19de4c9548f42d434cdc2a ## Console -->
+<!-- translation-source-sha256: 44e093f9f63e48ac7c8cc1f8c8059d1e76a9abb0ec90d8ce11278e81539b5e02 ## Tests -->
