@@ -125,12 +125,28 @@ The root cause is architectural: the core does not know which drop-ins the produ
   - Interrupted retry: with the unit file absent and `LoadState=not-found`, product drop-ins are removed and a foreign `.conf` stays and is listed in `kept`; when `systemctl` fails or answers `loaded`, nothing is touched; when `gpuworks.service` runs the binary of another directory, its drop-ins are left as they are.
   - `--dry-run` changes nothing and its report lists the drop-ins to be removed.
   - Cluster members: with the data directory placed outside the install directory through `server.yaml`, `uninstall` on the installation returns `ErrClusterMember`; so does an installation with only a `gpuworks.db.join` marker. Neither changes anything, and the error carries the manual steps.
-- **Open-source root test**: in the root CI shard where `TestHostIdentityDropInAsRoot` runs, add an "install → uninstall" round trip that really writes to a temporary unit directory (not `/etc/systemd/system`), with a faithful `systemctl` fixture.
+- **The `systemctl` fixture reproduces real behavior** (every unit test above uses it):
+  - with the unit file gone and only `<unit>.service.d/` left, `systemctl show -p LoadState gpuworks` answers `not-found` (as real systemd does: a drop-in directory alone does not make a unit `loaded`);
+  - `disable` on a unit that does not exist returns an error;
+  - `daemon-reload` can be made to fail, leaving the files on disk as they were;
+  - any command not scripted returns an error instead of succeeding by default.
+  - These answers are checked against the same assertions in the real-systemd case below: where the two disagree, the fixture is corrected to match real systemd.
 - **Enterprise repository**:
   - The uninstall round trip uses the hooks really assembled by `cmd/gpuworks-ee/options.go:40`, and asserts that both `license-host-identity.conf` and `host-identity.conf` are removed.
   - `clustercli` asserts that every drop-in name it writes is in the member set, and that `CheckDropInContent` runs before the write.
   - The GWKS-583 real-host scenario script drops its "remove the drop-in by hand first" step.
-- **Real systemd**: ADR 0112's enterprise real-systemd case (`check_server_unit_kill_mode.sh`, root with systemd as PID 1, run automatically in the enterprise pipeline) installs a single server. Once the fallback named in decision 10 is gone, its cleanup goes through `uninstall --purge`, so every run covers "a real systemd installation with product drop-ins can be uninstalled". The open-source edition gets no separate L4 case: every existing L4 job is a cloud-provider or resource-pool node case, none installs a server as root on a systemd host, and a job for this one check would not pay for itself. The open-source real-host check is a manual acceptance step of the implementing PR: on a systemd host with no live server, run `install` and then `uninstall --purge --yes`, confirm `/etc/systemd/system/gpuworks.service.d` no longer exists, and record the result in the PR.
+- **Real systemd, run automatically in the open-source CI, with no new job.**
+  - The case `TestUninstallProductDropInsOnRealSystemd` (`internal/server/cli`) sits in the same package as `TestHostIdentityDropInAsRoot`. It joins the existing "Host identity drop-in as root" step of shard 1 of the GitHub workflow's `test` job (`.github/workflows/ci.yml:138-143`): its name is added to the `-test.run` pattern and it runs from the same compiled `cli.test`, with no new job and no new step. That job runs on an `ubuntu-24.04` VM, not in a container, under `sudo`, so PID 1 is systemd; the VM is thrown away afterwards, so the case may write to `/etc/systemd/system` directly.
+  - It runs only with `GPUWORKS_TEST_REAL_SYSTEMD=1`, which only that step sets. GitLab's `core-test` also runs as root, but in a container without systemd; it does not set the variable and the case skips. With the variable set, the case fails rather than skips when it is not root, when PID 1 is not systemd (`/run/systemd/system` is missing), or when `gpuworks.service` already exists.
+  - Main case: install with a real `install --dir <temp dir> --service-user <temp account> --yes` under systemd, using the server binary built for the test and the real hooks assembled by `Options.installHooks`, plus a test hook declaring `license-host-identity` that writes a second product drop-in. After installing, assert that `systemctl show -p LoadState -p ActiveState gpuworks` is `loaded`, `active` and that `gpuworks.service.d/` holds both drop-ins. Then run `uninstall --dir <temp dir> --purge --yes`. Assert:
+    - it exits successfully;
+    - `/etc/systemd/system/gpuworks.service`, `host-identity.conf`, `license-host-identity.conf` and the `gpuworks.service.d/` directory no longer exist;
+    - `systemctl show -p LoadState gpuworks` is `not-found`.
+  - Control case: install the same way, then put a `zz-operator.conf` containing only `[Service]` and `LimitNOFILE=65536` in `gpuworks.service.d/` and run `daemon-reload`. `uninstall --purge --yes` must fail with the path of `zz-operator.conf` in the error. Assert that the unit is still `loaded`, that both product drop-ins and the operator's file are still there, and that the install directory was not deleted. This shows the case tells product drop-ins from operator overrides. The control case finally deletes `zz-operator.conf` itself and uninstalls again, leaving the VM clean.
+  - Checking the fixture: before installing, the test creates only `/etc/systemd/system/gpuworks.service.d/` with one product drop-in in it, runs `daemon-reload`, reads `LoadState` and confirms `not-found` (the fixture's answer in that state, and the precondition of decision 9's retry cleanup), then deletes it and runs `daemon-reload` again.
+  - On failure: `GPUWORKS_KEEP_ON_FAILURE=1` keeps the installation and the unit so the VM can be inspected; by default `t.Cleanup` stops the service and removes the unit and directories.
+- **Enterprise edition**: ADR 0112's `check_server_unit_kill_mode.sh` needs a host with systemd as PID 1; every enterprise pipeline job runs in a container without systemd (the script's header says so at lines 20-23), so it is run by hand and no CI file calls it. Once the fallback named in decision 10 is gone, its cleanup goes through `uninstall --purge`, so each manual run also checks a real enterprise uninstall. Automated real-systemd coverage in the enterprise edition waits for a runner with systemd and gets its own ticket.
+- **The implementing PR states** which cases ran on real systemd (the job link of that GitHub step, or the host and systemd version of a manual run) and which ran only against the fixture.
 
 ## Consequences
 
@@ -152,5 +168,5 @@ The root cause is architectural: the core does not know which drop-ins the produ
 <!-- translation-source-sha256: e7e79dddfb302133782c64f9aaefa32017feb0aa6ffdadda57853cac6b2bc9a9 ## Decision -->
 <!-- translation-source-sha256: 21f188057edbc6a706b09d21399ce9af8d3f8ff7e2eac4a6aae6e7f97b8abe46 ## What This ADR Does Not Do -->
 <!-- translation-source-sha256: 725d7b4033477c5c06438bcb2783b7e543297bb42fe2e28cb251add992ced7b4 ## Trade-offs -->
-<!-- translation-source-sha256: 2eb65dc328f8f43da620e7eefc196f9961bf0a8fe418dbfb2b881873c0cbd015 ## Verification -->
+<!-- translation-source-sha256: e9cfb58e8017d9b9a3715abda170e4676603335f3775cf4adae824040537850c ## Verification -->
 <!-- translation-source-sha256: f0876553bf537f89f9a1fa8b0873628e7d63518c07a38c92b90c20901084ab13 ## Consequences -->

@@ -125,12 +125,28 @@
   - 中断重试：单元文件不存在且 `LoadState=not-found` 时，产品 drop-in 被删除，外来 `.conf` 留下并写进 `kept`；`systemctl` 失败或答 `loaded` 时什么都不动；`gpuworks.service` 运行的是另一个目录的二进制时，它的 drop-in 原样还在。
   - `--dry-run` 不改动任何东西，报告里列出将要删除的 drop-in。
   - 集群成员：数据目录经 `server.yaml` 放在安装目录之外，对这个安装执行 `uninstall` 返回 `ErrClusterMember`；只有 `gpuworks.db.join` 标记的安装也一样。两种情况都什么都没改，错误里有手工步骤。
-- **开源 root 用例**：在 `TestHostIdentityDropInAsRoot` 所在的 root CI 分片里，加一个真实写入临时单元目录（不是 `/etc/systemd/system`）的「安装 → 卸载」往返，`systemctl` 用忠实的夹具。
+- **`systemctl` 夹具要还原真实行为**（上面的单元用例都用它）：
+  - 单元文件不存在、只剩 `<单元>.service.d/` 时，`systemctl show -p LoadState gpuworks` 答 `not-found`（真实 systemd 也是这样，drop-in 目录本身不让单元变成 `loaded`）；
+  - `disable` 对不存在的单元报错；
+  - `daemon-reload` 可以注入失败，失败时磁盘上的文件保持原样；
+  - 没有注入的命令一律报错，不默认成功。
+  - 夹具的这些答案由下面真实 systemd 用例里的同一组断言对照：两边答案不一致时，以真实 systemd 为准改夹具。
 - **企业仓库**：
   - 卸载往返用 `cmd/gpuworks-ee/options.go:40` 真实装配出来的钩子，断言 `license-host-identity.conf` 与 `host-identity.conf` 都被删除。
   - `clustercli` 断言写入的 drop-in 名都属于成员集合，并且写入之前先执行 `CheckDropInContent`。
   - GWKS-583 的真机场景脚本去掉「先手工删 drop-in」那一步。
-- **真实 systemd**：ADR 0112 的企业版真实 systemd 用例（`check_server_unit_kill_mode.sh`，以 systemd 为 1 号进程、root，在企业版流水线里自动运行）安装一台单机。去掉决策 10 说的兜底以后，它的清理就经由 `uninstall --purge`，每次运行都覆盖「带产品 drop-in 的真实 systemd 安装能卸载」。开源版不另设 L4 用例：现有的 L4 作业都是云厂商与资源池的节点用例，没有一个以 root 在 systemd 主机上装 server，为这一项单独建一个作业不划算。开源版的真机核对作为实施 PR 的手工验收：在一台没有在线 server 的 systemd 主机上执行 `install` 再 `uninstall --purge --yes`，确认 `/etc/systemd/system/gpuworks.service.d` 不再存在，结果写在 PR 里。
+- **真实 systemd，开源 CI 自动运行，不新增作业。**
+  - 用例 `TestUninstallProductDropInsOnRealSystemd`（`internal/server/cli`），与 `TestHostIdentityDropInAsRoot` 同包。它加入 GitHub 工作流 `test` 作业第 1 分片已有的「Host identity drop-in as root」一步（`.github/workflows/ci.yml:138-143`）：`-test.run` 的正则加上这个用例名，用同一个已编译的 `cli.test`，不新增作业，也不新增步骤。这个作业跑在 `ubuntu-24.04` 虚拟机上，不在容器里，以 `sudo` 执行，1 号进程就是 systemd；虚拟机用完即弃，所以可以直接写 `/etc/systemd/system`。
+  - 只在 `GPUWORKS_TEST_REAL_SYSTEMD=1` 时运行，这个变量只在那一步设置。GitLab 的 `core-test` 也以 root 运行，但在容器里，没有 systemd，不设这个变量，用例跳过。设了变量而不是 root、1 号进程不是 systemd（`/run/systemd/system` 不存在）、或者 `gpuworks.service` 已经存在时，用例失败，不跳过。
+  - 主用例：用测试编译出的 server 二进制，以真实的 `install --dir <临时目录> --service-user <临时账户> --yes` 在 systemd 下安装，钩子是 `Options.installHooks` 装配的真实钩子；再加一个声明了 `license-host-identity` 的测试钩子，写出第二个产品 drop-in。安装后先断言 `systemctl show -p LoadState -p ActiveState gpuworks` 为 `loaded`、`active`，`gpuworks.service.d/` 里有两个 drop-in。然后执行 `uninstall --dir <临时目录> --purge --yes`。断言：
+    - 退出成功；
+    - `/etc/systemd/system/gpuworks.service`、`host-identity.conf`、`license-host-identity.conf` 与 `gpuworks.service.d/` 目录都不存在；
+    - `systemctl show -p LoadState gpuworks` 为 `not-found`。
+  - 对照用例：同样安装，再在 `gpuworks.service.d/` 里放一个只有 `[Service]` 与 `LimitNOFILE=65536` 的 `zz-operator.conf`，执行 `daemon-reload`。`uninstall --purge --yes` 必须失败，错误里有 `zz-operator.conf` 的路径。断言单元仍是 `loaded`，两个产品 drop-in 和操作者的文件都还在，安装目录没被删。这证明用例分得清产品的 drop-in 和操作者的覆盖。对照用例最后由测试自己删掉 `zz-operator.conf`，再卸载一次，留下干净的虚拟机。
+  - 对照夹具：安装之前，测试先只建 `/etc/systemd/system/gpuworks.service.d/`、放进一个产品 drop-in，`daemon-reload` 后取 `LoadState`，确认是 `not-found`（夹具在这种状态下的答案，也是决策 9 重试清理的前提），再删掉它、`daemon-reload`。
+  - 失败时：`GPUWORKS_KEEP_ON_FAILURE=1` 保留安装与单元，便于登录虚拟机查看；默认在 `t.Cleanup` 里停服、删除单元与目录。
+- **企业版**：ADR 0112 的 `check_server_unit_kill_mode.sh` 需要以 systemd 为 1 号进程的主机；企业版流水线的作业都在不带 systemd 的容器里运行（脚本开头第 20-23 行写明），所以它是手工运行的，CI 不调用它。去掉决策 10 说的兜底以后，它的清理经由 `uninstall --purge`，每次手工运行顺带核对企业版的真实卸载。企业版自动覆盖的真实 systemd 用例要等有了带 systemd 的 runner，另立工单。
+- **实施 PR 要写明**：哪些用例在真实 systemd 上跑过（GitHub 那一步的作业链接，或手工运行的主机与 systemd 版本），哪些只在夹具上跑过。
 
 ## 后果
 
