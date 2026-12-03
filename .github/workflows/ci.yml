@@ -201,6 +201,10 @@ jobs:
       # Build-tag suites run in their own jobs; compile them here so a
       # refactor cannot silently break an opt-in lane.
       - run: make check-tagged-build
+      # Nothing here runs the clustered engine's tests (they need the database
+      # process); the probe that gates the ones needing the patched go-dqlite
+      # client runs without it, in seconds.
+      - run: make test-dqlite-client
 
   # Same shape as .docker-core in .gitlab-ci.yml: a per-job DinD daemon
   # exposed on a dedicated gpuworks-e2e socket (the real terminal cases refuse

@@ -27,6 +27,8 @@ make test-coverage-report
 
 构建标签 `tenantguard`（Makefile 的 `TEST_TAGS`）把 store 的动态租户检查编进测试（ADR 0094 决策 5）：一条语句读写租户数据表却离开了它的租户时，测试进程打印语句与调用栈后退出。带它的是 `make test`（单元测试）、`make test-integration`、dqlite 引擎测试、`make test-coverage-report`、`make lint`，以及两条 CI 的核心 Go 单元测试；直接跑 `go test` 时同样加 `-tags tenantguard`。不带它的是以独立进程起 server 的用例（L2、L3 与 fleet 性能用例里的 server 按生产方式构建，不含检查）、`make vet`（它检查不带标签的构建），以及提交前手动跑的 `go test -race`（加 `-tags tenantguard` 才带上检查）。`TEST_TAGS=` 设为空就关掉检查，只用于排查检查本身。
 
+集群引擎的带标签测试（`make test-dqlite-engine`，`-tags dqlite,nosqlite3`）需要 `GPUWORKS_DQLITE_BIN` 指向数据库辅助程序。`internal/server/cluster` 里有几个用例验证的是补丁版 go-dqlite 客户端的行为，而本仓库 `go.mod` 用的是未打补丁的发布版。这些用例开头先经一个不需要辅助程序的探测判断链接的是哪份客户端：补丁版照常运行；未打补丁且设了 `GPUWORKS_DQLITE_CLIENT=upstream` 时跳过并写明原因；未打补丁又没设时失败，与 `GPUWORKS_TEST_STRICT` 无关。`make test-dqlite-engine` 默认设 `upstream`（`DQLITE_CLIENT=` 去掉），以 `-v` 运行，跑完报告这类跳过数，完整输出留在 `bin/test-dqlite-engine.log`；这些用例真正运行在带集群运行时的构建的 CI 里，那里出现这类跳过即失败。CI 的 `make test-dqlite-client` 只跑这个探测，几秒钟，确认它能给出结论，并且在本仓库 `go.mod` 下判定为未打补丁（ADR 0080 决策 6 的修订）。
+
 提交前还要对相关包运行 `go test -race`、对带显式 build tag 的测试集做 compile-only（只编译、不执行）、运行
 `make vet` 和 `git diff --check`。缺少外部能力时普通测试才可 `t.Skip`；
 `GPUWORKS_TEST_STRICT=1` 下关键依赖缺失应失败。

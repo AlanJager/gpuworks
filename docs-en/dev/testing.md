@@ -27,6 +27,8 @@ make test-coverage-report
 
 The `tenantguard` build tag (`TEST_TAGS` in the Makefile) compiles the store's dynamic tenant check into the tests (ADR 0094 decision 5): a statement that reads or writes a tenant-owned table outside its tenant makes the test process print the statement and the stack and exit. It is passed by `make test` (the unit tests), `make test-integration`, the dqlite engine tests, `make test-coverage-report`, `make lint`, and the core Go unit tests of both CI pipelines; pass `-tags tenantguard` when running `go test` directly too. It is not passed by cases that start the server as its own process (the server in the L2, L3 and fleet performance cases is built as in production, without the check), by `make vet` (which checks the untagged build), or by a `go test -race` run before committing (add `-tags tenantguard` to include the check). Setting `TEST_TAGS=` empty turns the check off, only for investigating the check itself.
 
+The cluster engine's tagged tests (`make test-dqlite-engine`, `-tags dqlite,nosqlite3`) need `GPUWORKS_DQLITE_BIN` to name the database helper. A few cases in `internal/server/cluster` verify the behaviour of the patched go-dqlite client, while this repository's `go.mod` uses the unpatched release. Those cases first run a probe, which needs no helper, to tell which client is linked: with the patched client they run as usual; with the unpatched one and `GPUWORKS_DQLITE_CLIENT=upstream` they skip and state the reason; with the unpatched one and no such setting they fail, whatever `GPUWORKS_TEST_STRICT` says. `make test-dqlite-engine` sets `upstream` by default (`DQLITE_CLIENT=` removes it), runs with `-v`, reports the number of such skips at the end and keeps the full output in `bin/test-dqlite-engine.log`; these cases really run in the CI of the build with the cluster runtime, where such a skip fails the job. CI's `make test-dqlite-client` runs only the probe, in seconds, and checks that it reaches a verdict and finds the unpatched client under this repository's `go.mod` (the amendment to ADR 0080 decision 6).
+
 Before committing, also run `go test -race` for relevant packages, perform compile-only checks (compile without executing) for test suites with explicit build tags, and run
 `make vet` and `git diff --check`. Only ordinary tests may use `t.Skip` when external capabilities are unavailable;
 with `GPUWORKS_TEST_STRICT=1`, missing critical dependencies must cause a failure.
@@ -494,7 +496,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 `artifacts/archive/` when the work is closed out). Current documentation only links to this evidence.
 
 <!-- translation-source-sha256: cf050f579f9e11e63a486c32979a02668bea0ac21fb42e608532ae0ac54cee5b # Testing Guide -->
-<!-- translation-source-sha256: b54ef46c6d22009520af020975ff0d285c53613cdb585373cbfb5f1860112c76 ## L1–L4 -->
+<!-- translation-source-sha256: a572ddc1a1f8c6a527179a436644ea702bad6bee064db27f1fea4ee65d3cb804 ## L1–L4 -->
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
 <!-- translation-source-sha256: e51a7efca10d6542f3ba712e63f0ddee60bb9cf02af942428729ef828901ec18 ## Load Tests (Outside the Default Suite) -->
 <!-- translation-source-sha256: ea10648bbbf6c3fb314970aa99ad10cc447107683d3819ee90acefd36a9545c7 ### Two Configurations, One Shared Driver -->

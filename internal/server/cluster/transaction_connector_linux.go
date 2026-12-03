@@ -185,7 +185,10 @@ func (tx *transactionSQLTx) complete(statement string, legacy func() error) erro
 		// The pinned SDK Tx methods replace the BeginTx context with
 		// Background. Send their same single statement through the native
 		// connection so its original deadline bounds the response read.
-		// The patched SDK also interrupts an in-flight call on context cancellation.
+		// The patched go-dqlite client that a build with the cluster runtime
+		// links also ends an in-flight call on cancellation and never reports
+		// a canceled or timed-out call as driver.ErrBadConn, which would
+		// replay it (ADR 0080, decision 6).
 		_, err = tx.conn.Conn.ExecContext(tx.ctx, statement, nil)
 	}
 	if err != nil {

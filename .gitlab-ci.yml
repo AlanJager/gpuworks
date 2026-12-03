@@ -480,6 +480,10 @@ core-test:
     # Build-tag suites are reported separately; compile them here so a
     # refactor cannot silently break an opt-in lane while core remains green.
     - make check-tagged-build
+    # Nothing here runs the clustered engine's tests (they need the database
+    # process); the probe that gates the ones needing the patched go-dqlite
+    # client runs without it, in seconds.
+    - make test-dqlite-client
     # Provider API/SSH contracts are tagged L4 code but use only faithful
     # local fixtures: no cloud credentials, no allocation, no cleanup. They run
     # here instead of in a job of their own, which had to build the server and
