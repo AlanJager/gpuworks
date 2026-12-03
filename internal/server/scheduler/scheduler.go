@@ -226,7 +226,11 @@ type Request struct {
 	// PerGPULimitBytes > 0 means a dGPU memory-limited (shareable) deployment;
 	// 0 means whole-GPU (must land on an empty GPU).
 	PerGPULimitBytes int64
-	PartitionBackend string
+	// DGPUStartupBudgetBytes is the share of the slice that the engine can
+	// use for startup, when its managed settings provide a usable estimate.
+	// The slice's claim on the physical card is independent of this budget.
+	DGPUStartupBudgetBytes int64
+	PartitionBackend       string
 	// UtilizationIsShare says the engine takes GPUMemUtil of the card for
 	// itself (vLLM, SGLang); on a GPU shared by memory that share, not only
 	// its startup need, is what it claims (GPU.Claim).

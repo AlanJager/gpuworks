@@ -42,6 +42,18 @@ test("historical scheduler strings remain unchanged", () => {
   assert.equal(scheduleText(t, "历史调度说明"), "历史调度说明");
 });
 
+test("dGPU startup refusals distinguish the quota from the startup budget", () => {
+  for (const language of ["en", "zh"]) {
+    const text = scheduleText(i18n.getFixedT(language, "deploy"), {
+      code: "dgpu_startup_budget_exceeded",
+      params: { required_gib: "8.8", budget_gib: "7.2", quota_gib: "8.0" },
+    });
+    for (const value of ["8.8", "7.2", "8.0"]) {
+      assert.ok(text.includes(`${value} GiB`), text);
+    }
+  }
+});
+
 test("persisted dGPU startup refusals still translate in Chinese", () => {
   const text = scheduleText(i18n.getFixedT("zh", "deploy"), {
     code: "dgpu_startup_memory",

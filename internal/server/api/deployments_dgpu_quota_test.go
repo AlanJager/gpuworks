@@ -41,6 +41,10 @@ func quotaFixture(t *testing.T) (*apiHandlers, *store.Store, dto.Deployment) {
 	t.Helper()
 	h, modelID := partitionPoolFixture(t, map[string]string{"quota-node": accelerator.BackendNVIDIALogical})
 	st := h.d.Store
+	// Quota transitions as low as 4 GiB must still fit this model at startup.
+	if err := st.SetModelWeightBytes(modelID, 1<<30); err != nil {
+		t.Fatal(err)
+	}
 	rec := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"name":"sliced","model_id":%d,"engine":"vllm","node_uuid":"quota-node","quick_params":{},"vram_limit_gib":8}`, modelID)
 	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
@@ -273,13 +277,17 @@ func TestDGPUQuotaRefusedWhenTheCardCannotKeepIt(t *testing.T) {
 	}
 }
 
-// A limit no node could run the deployment under gets the never-fits
-// refusal a create with that limit gets: here, a slice larger than the card.
+// An impossible quota leaves the original allocation intact, even if the
+// physical card has room for a slice too small to start the next instance.
 func TestDGPUQuotaRefusedWhenNoNodeCouldRunIt(t *testing.T) {
 	h, st, dep := quotaFixture(t)
 	status, body := putDGPUQuota(t, h, dep.ID, `{"vram_limit_gib":80}`)
 	if status != http.StatusBadRequest || !strings.Contains(body, `"code":"`+ErrorDeploymentNeverFits+`"`) {
 		t.Errorf("80 GiB = %d %s", status, body)
+	}
+	status, body = putDGPUQuota(t, h, dep.ID, `{"vram_limit_gib":2}`)
+	if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"dgpu_startup_budget_exceeded"`) {
+		t.Errorf("2 GiB = %d %s", status, body)
 	}
 	if row, _ := st.GetDeployment(dep.ID); row.VRAMLimitBytes != 8<<30 {
 		t.Fatalf("a refused change was stored: %d", row.VRAMLimitBytes)

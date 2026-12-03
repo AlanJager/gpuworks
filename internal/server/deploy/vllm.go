@@ -36,6 +36,8 @@ func (vLLMEngine) SplitCommand(launch ResolvedLaunch) ([]string, []string) {
 	return launch.Entrypoint, launch.Argv
 }
 
+func (vLLMEngine) usesDeviceMemoryStartupBudget() bool { return true }
+
 func (vLLMEngine) Profile() Profile {
 	dict := vLLMParamDict()
 	return Profile{

@@ -21,7 +21,7 @@ func TestPoolPlacementHintWinsOverTheCleanCardPreference(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	model, err := st.UpsertModel(&store.Model{
-		Source: "huggingface", SourceID: "fixture/pool-hint", Revision: "main", Name: "pool-hint", WeightBytes: 15 << 30,
+		Source: "huggingface", SourceID: "fixture/pool-hint", Revision: "main", Name: "pool-hint", WeightBytes: 8 << 30,
 		Meta: `{"model_type":"qwen3","num_hidden_layers":1,"hidden_size":256,"num_attention_heads":8,"num_key_value_heads":8,"max_position_embeddings":2048}`,
 	})
 	if err != nil {

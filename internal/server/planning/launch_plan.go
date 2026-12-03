@@ -395,6 +395,15 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 	if features != nil && features.KVDiskTier {
 		kvDiskMinKernel = req.ImageKV.DiskMinKernel
 	}
+	customCommand := false
+	if req.VRAMLimitBytes > 0 {
+		overrides := req.Source.Overrides
+		command, err := deploy.ResolveEffectiveCommand(overrides, req.Selection.Entrypoint)
+		if err != nil {
+			return Input{}, err
+		}
+		customCommand = command.Mode != deploy.CommandEngine || overrides.CmdDisplay != "" || overrides.EntrypointDisplay != ""
+	}
 	return Input{
 		KVDiskMinKernel: kvDiskMinKernel,
 		Model:           req.Model, Node: req.Node, Engine: req.Engine, Quick: req.Quick,
@@ -418,6 +427,7 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 		GPUIndexes:           req.Placement.GPUIndexes,
 		Consent:              scheduler.Consent{CardsChosen: req.Placement.OperatorPinned()},
 		VRAMLimitBytes:       req.VRAMLimitBytes,
+		CustomCommand:        customCommand,
 		PartitionBackend:     req.PartitionBackend,
 		Sleepable:            req.Sleepable,
 		PD:                   req.PD != nil,
