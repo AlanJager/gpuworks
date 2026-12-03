@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -49,6 +50,10 @@ type laneTestServer struct {
 	dataHellos     []proto.DataHello
 	agentHellos    []proto.Hello // the agent's ctrl hello on each ctrl dial
 	helloTimes     []time.Time   // wall-clock arrival of each data hello, index-aligned with dataHellos
+	// ctrlEpoch counts ctrl registrations; dataEpoch is the one the current
+	// data lane attached under, so a ctrl connection that ends ends only the
+	// lane that belongs to it, as the hub's session does.
+	ctrlEpoch, dataEpoch int
 }
 
 func (s *laneTestServer) handle(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +114,10 @@ func (s *laneTestServer) serveCtrl(nc net.Conn, lane string) {
 	_ = json.Unmarshal(hello.D, &agentHello)
 	s.mu.Lock()
 	s.agentHellos = append(s.agentHellos, agentHello)
+	s.ctrlEpoch++
+	epoch := s.ctrlEpoch
 	s.mu.Unlock()
+	defer s.endDataLaneOf(epoch, slices.Contains(agentHello.Caps, proto.CapDataLaneRetire))
 	write := func(t string, d any) {
 		b, _ := json.Marshal(d)
 		line, _ := json.Marshal(proto.Envelope{T: t, D: b})
@@ -131,6 +139,35 @@ func (s *laneTestServer) serveCtrl(nc net.Conn, lane string) {
 		s.ctrlKinds = append(s.ctrlKinds, env.T)
 		s.mu.Unlock()
 	}
+}
+
+// endDataLaneOf ends the data lane of the ctrl connection registered as
+// epoch once that connection ends, as the hub does for a session that ends
+// (hub/lane_retire.go endLaneOfEndedSession): a lane whose agent declared
+// datalane.retire is retired (a notice on it, closed once its server end has
+// no stream), any other is closed.
+func (s *laneTestServer) endDataLaneOf(epoch int, retires bool) {
+	s.mu.Lock()
+	lane := s.dataSess
+	if s.dataEpoch != epoch {
+		lane = nil
+	}
+	s.mu.Unlock()
+	if lane == nil || lane.IsClosed() {
+		return
+	}
+	if !retires {
+		_ = lane.Close()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if notice, err := lane.OpenStream(ctx); err == nil {
+		hdr, _ := json.Marshal(proto.StreamHeader{Kind: proto.StreamLaneRetire})
+		_, _ = notice.Write(append(hdr, '\n'))
+		_ = notice.CloseWrite() // as the hub: counted until the agent closes it
+	}
+	go closeAtZeroStreams(lane)
 }
 
 func (s *laneTestServer) serveData(nc net.Conn) {
@@ -178,6 +215,7 @@ func (s *laneTestServer) serveData(nc net.Conn) {
 	}
 	s.mu.Lock()
 	s.dataSess = ys
+	s.dataEpoch = s.ctrlEpoch
 	s.mu.Unlock()
 	for {
 		stream, err := ys.AcceptStream()

@@ -15,7 +15,7 @@ import (
 
 // A data lane this agent stops using is retired rather than closed (ADR
 // 0096): it keeps serving the streams on it, accepts the streams the server
-// had already set out to open, and closes once none is left. Two things
+// had already set out to open, and ends when the server closes it. Two things
 // retire a lane: a lane.retire stream the server opens on it, and the ctrl
 // connection it belongs to ending (the agent reconnecting by itself). The
 // retiring lanes belong to the agent process, not to one connection: the
@@ -37,8 +37,6 @@ const (
 	retireFastRetryBase   = 200 * time.Millisecond
 	retireFastRetryJitter = 200 * time.Millisecond
 	retireFastRetryWindow = 3 * time.Second
-	// retiringLanePoll is how often a retiring lane is checked for streams.
-	retiringLanePoll = time.Second
 )
 
 // errDataLaneRetired ends a data lane attempt whose lane the server retired:
@@ -70,8 +68,7 @@ func retireRetryable(err error) bool {
 // creates one and hands it to every connection (Conn.SetRetiringLanes);
 // Close ends them all when the process stops.
 type RetiringLanes struct {
-	log  *slog.Logger
-	poll time.Duration // zero means retiringLanePoll; tests shorten it
+	log *slog.Logger
 
 	mu     sync.Mutex
 	lanes  []*yamux.Session // oldest first
@@ -101,40 +98,49 @@ func (r *RetiringLanes) add(lane *yamux.Session) {
 		r.mu.Unlock()
 		return
 	}
-	var oldest *yamux.Session
+	var evicted *yamux.Session
+	unclosed := false
 	if len(r.lanes) >= maxRetiringLanes {
-		oldest = r.lanes[0]
-		r.lanes = slices.Delete(r.lanes, 0, 1)
+		i := r.evictionIndex()
+		evicted, unclosed = r.lanes[i], r.lanes[i].NumStreams() == 0
+		r.lanes = slices.Delete(r.lanes, i, i+1)
 	}
 	r.lanes = append(r.lanes, lane)
 	r.mu.Unlock()
-	if oldest != nil {
-		r.log.Warn("too many retiring data lanes; closing the oldest, which ends its streams", "limit", maxRetiringLanes, "streams", oldest.NumStreams())
-		_ = oldest.Close()
+	switch {
+	case evicted == nil:
+	case unclosed:
+		r.log.Warn("too many retiring data lanes; closing one with no stream left here that the server has not closed yet", "limit", maxRetiringLanes)
+		_ = evicted.Close()
+	default:
+		r.log.Warn("too many retiring data lanes; closing the oldest, which ends its streams", "limit", maxRetiringLanes, "streams", evicted.NumStreams())
+		_ = evicted.Close()
 	}
 	go r.drain(lane)
 }
 
-// drain closes lane once it carries no stream, and forgets it once closed.
+// evictionIndex picks the lane the cap closes: the oldest with no stream on
+// this end, whose streams are over and which only waits for the server's
+// close, and otherwise the oldest (ADR 0096, decision 4). r.mu is held.
+func (r *RetiringLanes) evictionIndex() int {
+	for i, lane := range r.lanes {
+		if lane.NumStreams() == 0 {
+			return i
+		}
+	}
+	return 0
+}
+
+// drain forgets lane once it is closed. The agent does not close a lane for
+// having no stream left: go-yamux takes a stream out of the session when it
+// is closed, while the end of what it wrote and its FIN may still wait in
+// the session's send queue, and closing the session drops them. That would
+// cut the end of a tunnel's response. The server reads last and closes the
+// lane when its end has no stream (ADR 0096, decision 3); the cap in add,
+// Close, and the lane's keepalive end it otherwise.
 func (r *RetiringLanes) drain(lane *yamux.Session) {
 	defer r.remove(lane)
-	poll := r.poll
-	if poll <= 0 {
-		poll = retiringLanePoll
-	}
-	ticker := time.NewTicker(poll)
-	defer ticker.Stop()
-	for {
-		if lane.NumStreams() == 0 {
-			_ = lane.Close()
-			return
-		}
-		select {
-		case <-lane.CloseChan():
-			return
-		case <-ticker.C:
-		}
-	}
+	<-lane.CloseChan()
 }
 
 func (r *RetiringLanes) remove(lane *yamux.Session) {

@@ -206,7 +206,16 @@ func (s *Session) drainRetiredLane(sessions context.Context, lane *yamux.Session
 	noticed := "failed"
 	if err == nil {
 		noticed = "sent"
-		_ = notice.Close()
+		// Half-close: the notice stays on the lane until the agent closes its
+		// end, which it does only after it has acted on the notice. A full
+		// Close would drop the stream from the count at once, and the zero
+		// check below could close the lane before the agent reads the notice
+		// (it would then see a lane that ended, not one that retired).
+		if half, ok := notice.(interface{ CloseWrite() error }); ok {
+			_ = half.CloseWrite()
+		} else {
+			_ = notice.Close()
+		}
 	}
 	for _, stream := range open {
 		_ = stream.Reset()
