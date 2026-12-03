@@ -131,7 +131,7 @@ func TestPutSettingChecksTheTypeOfKeysTheServerReads(t *testing.T) {
 	if got := st.StoragePolicy().ReserveFreeBytes; got != 1024 {
 		t.Fatalf("storage policy reserve = %d, want 1024", got)
 	}
-	if got := st.ControlPlaneIdentity(); got != (store.ControlPlaneIdentity{ID: "cp-1", Name: "site a"}) {
+	if got := controlPlaneIdentityOf(t, st); got != (store.ControlPlaneIdentity{ID: "cp-1", Name: "site a"}) {
 		t.Fatalf("control plane identity = %+v", got)
 	}
 	if day, err := st.UsageReportLastDay(); err != nil || day != "2026-12-01" {

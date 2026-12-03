@@ -77,6 +77,9 @@ func retentionDTO(r store.DataRetention) dto.DataRetention {
 }
 
 func (a *analyticsAPI) Retention() dto.DataRetentionView {
+	// The setting as stored, not as this member last applied it: another
+	// member may have changed it since (opsStats.followRetention).
+	a.ops.followRetention()
 	limits := make(map[string]dto.DataRetentionLimit, len(store.DataRetentionLimits))
 	for name, l := range store.DataRetentionLimits {
 		limits[name] = dto.DataRetentionLimit{Min: l.Min, Max: l.Max}

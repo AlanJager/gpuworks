@@ -107,15 +107,16 @@ func TestModuleListsFollowModuleOrder(t *testing.T) {
 	}
 }
 
-// The services loop starts the server's four independent loops, then the
+// The services loop starts the server's five independent loops (the fifth
+// follows the telemetry export setting), then the
 // watch of which nodes run instances (idle until a module reads
 // Host.NodeFleetWork), each module's Service, in module order, the built-in
 // plugin host last, and the pass of the scheduling holds the plugin host
 // registers.
 func TestServicesAreTheCoreLoopsThenTheModules(t *testing.T) {
 	a, _ := newTestApp(t, "gpuworks-test-password-2026")
-	if n := len(a.services()); n != 7 {
-		t.Fatalf("community services = %d, want 7", n)
+	if n := len(a.services()); n != 8 {
+		t.Fatalf("community services = %d, want 8", n)
 	}
 	dir := t.TempDir()
 	cfg := Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "gpuworks.db"), AdminUser: "admin", AdminPassword: "gpuworks-test-password-2026",
@@ -125,7 +126,7 @@ func TestServicesAreTheCoreLoopsThenTheModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { b.proxy.Close(); _ = b.store.Close() })
-	if n := len(b.services()); n != 9 {
-		t.Fatalf("services with two module services = %d, want 9", n)
+	if n := len(b.services()); n != 10 {
+		t.Fatalf("services with two module services = %d, want 10", n)
 	}
 }

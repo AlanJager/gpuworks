@@ -182,6 +182,9 @@ const (
 	// setting with a route of its own.
 	ErrorSettingHasOwnRoute          = "SETTING_HAS_OWN_ROUTE"
 	ErrorSecuritySettingsUnavailable = "SECURITY_SETTINGS_UNAVAILABLE"
+	// ErrorBrandingUnavailable is GET /branding when the stored branding
+	// cannot be read; the route is open, so the answer carries no cause.
+	ErrorBrandingUnavailable = "BRANDING_UNAVAILABLE"
 	// Telemetry export setting (telemetry_export.go).
 	ErrorTelemetryEndpointInvalid         = "TELEMETRY_ENDPOINT_INVALID"
 	ErrorTelemetryHeaderInvalid           = "TELEMETRY_HEADER_INVALID"

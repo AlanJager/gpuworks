@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -15,10 +16,19 @@ import (
 // so a form that edits one field leaves the others as they are, and the result
 // is validated before it is written: a stored value that fails validation would
 // only be discovered later, when DeploymentPolicy quietly falls back to the
-// shipped defaults. It writes the error response itself; a non-nil error only
-// tells the caller that a response has been written.
+// shipped defaults. A stored policy that cannot be read refuses the change
+// (503 when the database connection was lost): overlaying the body on the
+// defaults would put back every field the form did not send. It writes the
+// error response itself; a non-nil error only tells the caller that a
+// response has been written.
 func (a *apiHandlers) deploymentPolicyBody(w http.ResponseWriter, body []byte) ([]byte, error) {
-	policy := a.d.Store.DeploymentPolicy()
+	stored, err := a.d.Store.LookupSetting(store.SettingDeploymentPolicy)
+	if err != nil {
+		err = fmt.Errorf("read deployment policy: %w", err)
+		writeErr(w, settingsStoreErrorStatus(a.d.Store.RuntimeBackend(), err), err)
+		return nil, errDeploymentPolicyRefused
+	}
+	policy := store.DeploymentPolicyFromSetting(stored)
 	if !decodeJSONBytes(w, body, &policy, jsonBody{}) {
 		return nil, errDeploymentPolicyRefused
 	}

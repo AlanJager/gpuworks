@@ -232,6 +232,7 @@
     "PREFLIGHT_PROBE_FAILED": "Node “{{source}}” did not run the probe to node “{{target}}”.",
     "PREFLIGHT_BANDWIDTH_NOT_MEASURED": "Bandwidth from node “{{source}}” to node “{{target}}” was not measured.",
     "SECURITY_SETTINGS_UNAVAILABLE": "Security settings could not be read. Retry or inspect the server log.",
+    "BRANDING_UNAVAILABLE": "Branding could not be read. Retry in a moment.",
     "TEMPLATE_OPERATION_ANSWERED": "{{operation}} answered HTTP {{http_status}}.",
     "TEMPLATE_OPERATION_HTTP_ERROR": "{{operation}} answered HTTP {{http_status}}, not a success.",
     "TEMPLATE_OPERATION_NO_REPLICA": "No running replica answered {{operation}}.",
