@@ -42,7 +42,7 @@ memory or environments may still obtain it. The platform alone cannot replace no
 
 Previews of HTML code blocks in the Playground execute model output and treat it as untrusted code. The iframe uses an opaque-origin sandbox without
 `allow-same-origin`, so it cannot access the console's session. By default, CSP also prevents it from making network requests from the viewer's browser.
-An administrator can allow network access under Settings → Security, but the sandbox remains unchanged. For residual risks, including self-navigation, WebRTC, and content exfiltration through image URLs,
+An administrator can allow network access under Settings → Network & security → Security, but the sandbox remains unchanged. For residual risks, including self-navigation, WebRTC, and content exfiltration through image URLs,
 see [ADR 0037](../adr/0037-playground-html-preview-isolation.md).
 
 ## Terminals and Instances

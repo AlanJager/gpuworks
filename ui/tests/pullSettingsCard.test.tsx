@@ -27,15 +27,15 @@ test("the card opens on source rules and switches tabs by keyboard", async () =>
   render(<I18nextProvider i18n={i18n}><PullSettingsCard /></I18nextProvider>);
   const user = userEvent.setup({ document: dom.window.document });
   assert.ok(screen.getByText(text.title));
-  const tabs = screen.getAllByRole("tab");
-  assert.deepEqual(tabs.map((tab) => tab.textContent), [text.tabs.rules, text.tabs.proxies, text.tabs.groups, text.tabs.credentials]);
+  const tabs = within(screen.getByRole("tablist", { name: text.title })).getAllByRole("tab");
+  // A focused tab gains a hidden "Tab n of m" prefix for screen readers; the name ends the text.
+  assert.deepEqual(tabs.map((tab, index) => tab.textContent?.endsWith([text.tabs.rules, text.tabs.proxies, text.tabs.groups, text.tabs.credentials][index])), [true, true, true, true]);
   assert.equal(tabs[0].getAttribute("aria-selected"), "true");
   await screen.findByText("mirror.example.com");
 
-  // Keyboard: ArrowRight moves the tab focus, Enter selects the focused tab (rc-tabs reads `code`).
+  // Keyboard: ArrowRight moves to the next kind and opens it.
   tabs[0].focus();
-  fireEvent.keyDown(tabs[0], { key: "ArrowRight", code: "ArrowRight" });
-  fireEvent.keyDown(tabs[0], { key: "Enter", code: "Enter" });
+  await user.keyboard("{ArrowRight}");
   await waitFor(() => assert.equal(screen.getAllByRole("tab")[1].getAttribute("aria-selected"), "true"));
   await screen.findByText(text.proxies.empty);
   await user.click(screen.getAllByRole("tab")[2]);

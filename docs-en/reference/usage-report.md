@@ -4,7 +4,7 @@ Participating installations send the publisher one anonymous report each day des
 
 ## Toggle
 
-- The “User experience improvement program” toggle under Settings → General → “Version and updates” writes `usage_report` to `server.yaml` and takes effect immediately ([Configuration](configuration.md#server-配置文件-serveryaml)).
+- The “User experience improvement program” toggle under Settings → “Version & updates” writes `usage_report` to `server.yaml` and takes effect immediately ([Configuration](configuration.md#server-配置文件-serveryaml)).
 - For **private deployments**, manually set `usage_report: false` before the server starts for the first time.
 - After opting out: no daily reports are sent. Automatic update checks no longer include node counts or GPU models, but still include the installation identifier and server and agent versions to count installations (see [Configuration](configuration.md#镜像目录与镜像拉取)). To stop sending this information as well, disable automatic version checks. In-process counters for the opt-out period are discarded immediately. Opting back in sends a report immediately. Update checks and [publisher notices](#发布方通知) are unaffected.
 - Hover over the exclamation mark beside the toggle for a brief explanation. You can retrieve the raw content of the next report with `GET /api/v1/usage-report/preview`; it is byte-for-byte identical to what is actually sent.

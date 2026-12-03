@@ -30,6 +30,9 @@ export type { ProductMessage } from "../apiError";
 // Console building blocks (ui-kit and the Zeron components it is made of).
 export { default as PageHeader } from "../components/PageHeader";
 export { default as EmptyState } from "../components/EmptyState";
+export { SettingsActions } from "./settingsActions";
+export { default as ResourceTable } from "../components/resourceTable/ResourceTable";
+export type { ResourceColumn, ResourceRowSelection } from "../components/resourceTable/ResourceTable";
 export { ConsoleIcon } from "../ui-kit/consoleIcons";
 export { Notice } from "../ui-kit/Notice";
 export { Result } from "../ui-kit/Result";

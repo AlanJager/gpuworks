@@ -126,55 +126,70 @@ Access credentials, log search, and server-level settings.
 
 ### Settings
 
-Path: `/settings`. The page has six tabs. URL fragments `#general`, `#pull`, `#nodes`, `#access`, `#integrations`, and `#data` select the corresponding tabs. A card's own fragment (such as `#updates`, `#security`, `#telemetry`, `#pull-settings`, or `#data-retention`) opens the tab containing that card.
+Path: `/settings`. A second-level menu runs down the left side of the page: the “Settings” title and a search box at the top, then the categories listed flat in three groups, “Platform”, “Resources & deployment”, and “Operations”. The right side shows the cards of the selected category; the two columns scroll independently. Search matches card titles, their location, and the fields on a card; picking a result opens that category and scrolls to the card. On narrow screens the menu becomes a drop-down.
 
-#### General
+URL fragments select a category or tab: `#general`, `#updates`, `#access`, `#integrations`, `#nodes` (tabs `#pull` and `#node-access`), `#inference`, `#data`, and `#diagnostics`. A card's own fragment (such as `#security`, `#telemetry`, `#pull-settings`, `#ssh-key`, or `#data-retention`) opens the category and tab containing the card and scrolls to it.
+
+#### Platform
+
+**General**
 
 - **Branding**: Set the logo, product name, top bar title, and sign-in page introduction. Leave fields empty to use the built-in defaults. Only administrators can change these settings.
   - Selecting an image opens a cropping page with the whole image selected by default. Drag, zoom, or select a new crop; select “Crop to a square” to lock a 1:1 ratio and preview the actual sidebar appearance.
   - After confirmation, the browser resizes the image to within 256 pixels and compresses it. Small, uncropped SVG files are kept unchanged.
   - **Display locations**: The product name (default `GPUWorks`) appears beside the sidebar logo. The top bar title appears at the upper left (defaults to the product name followed by “Cluster Management Platform”, localized to the interface language). The browser tab title and icon also follow the product name and logo. The left side of the sign-in page displays the logo, product name, and introduction. Custom text appears unchanged and is not translated when the interface language changes.
-- **Version and updates**: View and update the server, system image catalog, and inference template catalog.
-  - Choose the stable release or rolling preview update channel.
-  - “Check for new versions automatically” controls whether the server checks automatically. When enabled, checks report the installation identifier, server version, and agent version distribution to the publisher. They additionally report the node count and GPU models only when the User Experience Improvement Program is enabled. Disabling automatic checks stops these checks and their associated reporting; the program's daily reports are controlled separately.
-  - Current and latest values are displayed separately for the server, system image catalog, and inference template catalog.
-  - Update either catalog with one click or by uploading a file. Upgrade the server from the console or upload an upgrade package; when this is unsupported, an upgrade command is provided.
-  - **Header notification**: When automatic version checks are enabled, opening the sign-in page starts a server update check (the server checks externally at most once per hour per channel; the sign-in page itself does not show the results). After sign-in, “Update available” appears in the header when the server or an official catalog has an update. Click it to open “Version and updates” in Settings.
+- **Feature experience mode**: Starts or stops a separate console with simulated nodes and data on the console port +10.
+
+**Version & updates**
+
+View and update the server, system image catalog, and inference template catalog.
+- Choose the stable release or rolling preview update channel.
+- “Check for new versions automatically” controls whether the server checks automatically. When enabled, checks report the installation identifier, server version, and agent version distribution to the publisher. They additionally report the node count and GPU models only when the User Experience Improvement Program is enabled. Disabling automatic checks stops these checks and their associated reporting; the program's daily reports are controlled separately.
+- Current and latest values are displayed separately for the server, system image catalog, and inference template catalog.
+- Update either catalog with one click or by uploading a file. Upgrade the server from the console or upload an upgrade package; when this is unsupported, an upgrade command is provided.
+- **Header notification**: When automatic version checks are enabled, opening the sign-in page starts a server update check (the server checks externally at most once per hour per channel; the sign-in page itself does not show the results). After sign-in, “Update available” appears in the header when the server or an official catalog has an update. Click it to open “Version and updates” in Settings.
+
+**Network & security**
+
 - **Listen addresses**: Written to `server.yaml`.
-
-#### Image & Model Pulls
-
-“Pull settings” has four tabs:
-
-- **Source rules**: Image rules and model site rules; the site rule drawer offers “Test connectivity”.
-- **Proxies**: Ordered proxy entries and “Preview the proxy a node uses”.
-- **Sync groups**.
-- **Credentials**: Image registry and model site credentials.
-
-See [Configure Image and Model Pulls](../how-to/configure-pull-settings.md).
-
-#### Nodes & Deployments
-
-- **SSH Key**: The platform SSH key.
-- **Deployment**: Cluster default for the instance startup timeout.
-- **Orphan Container Cleanup**.
-
-#### Security & Access
-
 - **Security**: three switches, all administrator-only. The first allows Playground HTML previews to make network requests; the second, "Accept /v1 inference requests without a token" (`inference_open_access`, off by default), lets `/v1` accept requests that carry no inference token while a request that presents one is still verified, see [Gateway Authentication](openai-gateway.md#认证); the third, "Allow deployments' container options to take host access" (`container_host_access`, off by default), stops refusing `--privileged`, host devices, mounts of protected host directories and the like in a deployment's own options, see [Host Access from Inference Containers](security.md#推理容器的宿主访问).
+- **Outbound access policy**: Whether the management node may reach private hosts, and which private hosts are allowed.
 - **Web Terminal**: Enable/disable, idle timeout, and concurrency limit.
-- **MCP service**: Enable/disable, endpoint, and connection examples. Only administrators can change the toggle.
 
-#### Integrations
+**Integrations**
 
 - **AI Services**.
+- **MCP service**: Enable/disable, endpoint, and connection examples. Only administrators can change the toggle.
 - **Request trace export (OpenTelemetry)**: Collector address, encrypted headers, sampling ratio, trace links, test spans, and runtime status. Only administrators can change these settings; see [Export Request Traces to OpenTelemetry](../how-to/export-request-traces.md).
 
-#### Data Retention
+#### Resources & deployment
+
+**Nodes & resources** has two tabs:
+
+- **Pull sources**: The “Pull settings” card, with a segmented switch between four kinds of setting:
+  - **Source rules**: Image rules and model site rules; the site rule drawer offers “Test connectivity”.
+  - **Proxies**: Ordered proxy entries and “Preview the proxy a node uses”.
+  - **Sync groups**.
+  - **Credentials**: Image registry and model site credentials.
+
+  See [Configure Image and Model Pulls](../how-to/configure-pull-settings.md).
+- **Node access & cleanup**: **SSH Key** (the platform SSH key) and **Orphan Container Cleanup**.
+
+**Inference services**
+
+- **Deployment**: Cluster default for the instance startup timeout.
+- **Request priority**: See [Request Priority](../explanation/request-priority.md).
+
+#### Operations
+
+**Data retention**
+
 
 Set retention periods for raw metric samples, container logs, individual request records, token usage, and long-term statistics. Individual request records also have a storage limit. The page includes toggles for three types of long-term statistics and a statistics time zone, with current storage usage shown beside each item.
 
 Shortening a retention period requires confirmation. Data beyond the new retention period is deleted in the background. Only administrators can change these settings; see [View Usage Analytics](../how-to/analyze-operations.md).
+
+**Diagnostics**: Download a diagnostics bundle, and run a scoped debug capture; see [View Metrics and Search Logs](../how-to/monitor-and-logs.md).
 
 Further reading: [Install and Upgrade the Control Plane](../how-to/install-server.md), [Configure Node Networks](../how-to/configure-networks.md), [Configure Image and Model Pulls](../how-to/configure-pull-settings.md), [Use the AI Assistant](../how-to/use-ai-helper.md), [Connect Through MCP](../how-to/use-mcp.md), and [Configuration and Environment Variables](configuration.md).
 

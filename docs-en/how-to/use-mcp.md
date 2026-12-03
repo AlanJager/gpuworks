@@ -6,7 +6,7 @@ The client must be able to reach the console address. You need a platform accoun
 
 ## Enable the Service
 
-Ask an administrator to open **Settings → Security & access**, turn on the switch in the **MCP service** card, and confirm that the status shows **On**. Note the endpoint shown on the card. If the client and browser run on different machines, confirm that the client can also reach this address.
+Ask an administrator to open **Settings → Integrations**, turn on the switch in the **MCP service** card, and confirm that the status shows **On**. Note the endpoint shown on the card. If the client and browser run on different machines, confirm that the client can also reach this address.
 
 ## Platform API Tokens
 
@@ -89,7 +89,7 @@ The MCP client sends the platform data it reads to its own configured model. The
 
 | Symptom | Cause |
 |---|---|
-| 403 `MCP_DISABLED` | The MCP service is off. Ask an administrator to turn it on in the MCP service card under Settings → Security & access. |
+| 403 `MCP_DISABLED` | The MCP service is off. Ask an administrator to turn it on in the MCP service card under Settings → Integrations. |
 | 401 | The token is incorrect, revoked, or expired, or its owner's account has been deleted. |
 | 403 `PLATFORM_TOKEN_READ_ONLY` | A read token made a request that changes the platform. |
 | 403 `PLATFORM_TOKEN_RECOVERABLE_ONLY` | A recoverable token made an irreversible request (delete, uninstall, upgrade, rent machines and so on); `params.effect` is `irreversible`. Use an **All operations** token when that is intended. |

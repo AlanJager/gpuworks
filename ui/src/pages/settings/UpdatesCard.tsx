@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import CopyButton from "../../components/CopyButton";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Card, Space, Table, Typography, message } from "antd";
+import { Space, Table, Typography, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
 import { api, type ServerVersionChoice, type CatalogUpdate, type OfficialInferenceCatalogResult, type OfficialInferenceCatalogSkipped, type ServerUpgradeStarted, type UpdateStatus } from "../../api";
@@ -23,6 +23,7 @@ import ServerAgentNotice from "./ServerAgentNotice";
 import TemplatesSkippedNotice from "./TemplatesSkippedNotice";
 import UsageReportSwitch from "./UsageReportSwitch";
 import { consoleExtensions } from "../../extensions";
+import SettingsSection from "./SettingsSection";
 
 const { Text } = Typography;
 
@@ -327,13 +328,13 @@ export default function UpdatesCard() {
   };
 
   const columns: ColumnsType<Row> = [
-    { title: t("updates.updateItem"), dataIndex: "name", key: "name", render: (_, row) => <span className="gw-item-name">{row.name}</span> },
-    { title: t("updates.current"), key: "current", render: (_, row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.current")}</span>{row.current || "—"}</> },
+    { title: t("updates.updateItem"), dataIndex: "name", key: "name", className: "gw-nowrap", render: (_, row) => <span className="gw-item-name">{row.name}</span> },
+    { title: t("updates.current"), key: "current", className: "gw-nowrap", render: (_, row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.current")}</span>{row.current || "—"}</> },
     ...(hasChannel ? [
-      { title: t("updates.channelLatest"), key: "latest", render: (_: unknown, row: Row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.channelLatest")}</span>{row.latest ? <Text>{row.latest}</Text> : <Text type="secondary">—</Text>}</> },
-      { title: t("updates.state"), key: "state", render: (_: unknown, row: Row) => stateOf(row) },
+      { title: t("updates.channelLatest"), key: "latest", className: "gw-nowrap", render: (_: unknown, row: Row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.channelLatest")}</span>{row.latest ? <Text>{row.latest}</Text> : <Text type="secondary">—</Text>}</> },
+      { title: t("updates.state"), key: "state", className: "gw-nowrap", render: (_: unknown, row: Row) => stateOf(row) },
     ] : []),
-    { title: t("updates.actions"), key: "actions", render: (_, row) => actionsOf(row) },
+    { title: t("updates.actions"), key: "actions", className: "gw-actions-col", render: (_, row) => actionsOf(row) },
   ];
 
   const names = { server: t("updates.server"), images: t("updates.images"), templates: t("updates.templates") };
@@ -366,8 +367,8 @@ export default function UpdatesCard() {
     {summary && <ServerAgentNotice summary={summary} dismiss={dismiss} />}
   </div>;
   return (
-    <Card id="updates" classNames={{ header: "gw-card-head", body: "gw-card-body" }} title={<div className="gw-card-title">
-      <span>{t("updates.title")}</span>
+    // The preferences are secondary to the page: switches at the right end of its title row, not beside the title.
+    <SettingsSection id="updates" classNames={{ header: "gw-card-head", body: "gw-card-body" }} title={t("updates.title")} extra={
       <div className="gw-preferences">
         {status && hasChannel && (
           <Space align="center">
@@ -380,11 +381,10 @@ export default function UpdatesCard() {
         )}
         <UsageReportSwitch />
       </div>
-    </div>}>
+    }>
       <div className="gw-updates">
         {status && <RunningBuild version={status.server.current} build={status.server.current_build} />}
-        <section aria-labelledby="update-version-heading">
-          <h3 className="gw-version-group" id="update-version-heading">{t("updates.updateGroup")}</h3>
+        <SettingsSection headingId="update-version-heading" title={t("updates.updateGroup")}>
           <div className="gw-update-body">
             {!status && showServerNotice && serverNotice}
             {loadError && <Notice tone="danger" title={loadError} />}
@@ -416,7 +416,7 @@ export default function UpdatesCard() {
             </div>}
             <TemplatesSkippedNotice skipped={skippedTemplates} />
           </div>
-        </section>
+        </SettingsSection>
       </div>
       {status && <VersionDrawer open={picker} canInstall={status.server.self_upgrade}
         blocker={status.server.self_upgrade_blocker ? t(`updates.blocker.${status.server.self_upgrade_blocker}`, { defaultValue: status.server.self_upgrade_blocker, dir: status.server.install_dir }) : undefined}
@@ -439,7 +439,7 @@ export default function UpdatesCard() {
         </DialogContent>
       </Dialog>
       <ReplaceUploadedCatalogDialog versions={replacing} onCancel={() => setReplacing(null)} onConfirm={() => { setReplacing(null); void updateImages(true); }} />
-    </Card>
+    </SettingsSection>
   );
 }
 
@@ -465,9 +465,9 @@ function RunningBuild({ version, build }: { version: string; build?: ServerBuild
   const kind = info && ["stable", "prerelease", "development"].includes(info.kind) ? info.kind : "unknown";
   const tone = { stable: "success", prerelease: "warning", development: "info", unknown: "neutral" } as const;
   const { t: settings } = useTranslation("settings");
-  return <section className="gw-running-build" aria-label={settings("updates.currentBuild")}>
+  return <SettingsSection aria-label={settings("updates.currentBuild")} title={<span className="inline-flex items-center gap-1">{settings("updates.currentBuild")} <HelpTip content={settings("updates.serverHelp")} /></span>}>
+    <div className="gw-running-build">
     <div className="gw-build-identity">
-      <h3>{settings("updates.currentBuild")} <HelpTip content={settings("updates.serverHelp")} /></h3>
       <div className="gw-build-id">
         <strong>{version}</strong>
         <Badge size="sm" status={tone[kind]}>{t(`buildInfo.kind.${kind}`)}</Badge>
@@ -494,7 +494,8 @@ function RunningBuild({ version, build }: { version: string; build?: ServerBuild
         </div>
       </details>}
     </div>
-  </section>;
+    </div>
+  </SettingsSection>;
 }
 
 // UnavailableAlert says why the channel could not be read, so an empty channel

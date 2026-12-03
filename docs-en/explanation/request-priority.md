@@ -27,7 +27,7 @@ When the conflict comes from the inference template (some templates use `--sched
 
 ## Priority Classes
 
-A priority class is a name and a value, **larger is more important**, from -100 to 100. Classes are managed under Settings → Nodes and Deployments → Request priority, by administrators only. Five classes are built in:
+A priority class is a name and a value, **larger is more important**, from -100 to 100. Classes are managed under Settings → Inference services → Request priority, by administrators only. Five classes are built in:
 
 | Name | Value | Use |
 |---|---|---|

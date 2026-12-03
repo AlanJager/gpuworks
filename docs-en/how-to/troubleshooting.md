@@ -951,12 +951,12 @@ Check space at that path. Reserve **1 GiB** in addition to the download size, th
 **The site is unreachable, or all sources are forbidden**
 
 - `list files:` indicates a failure to retrieve the file list; HTTP errors include `http <status-code>`. `download <path> from <url>:` indicates a download failure; HTTP errors include `unexpected status <status-code>`. Check the host in the logs and network connectivity from the node to the site.
-- For networks in China, configure a proxy or site rule under **Settings → Image & model pulls** to direct `https://huggingface.co` to an available mirror or internal proxy. Use **Test connectivity** in the rule page to verify. See [Configuration Examples](configure-pull-settings.md#常见网络配置示例).
+- For networks in China, configure a proxy or site rule under **Settings → Nodes & resources → Pull sources** to direct `https://huggingface.co` to an available mirror or internal proxy. Use **Test connectivity** in the rule page to verify. See [Configuration Examples](configure-pull-settings.md#常见网络配置示例).
 - `weights_fetch_forbidden` / 409 `WEIGHTS_FETCH_FORBIDDEN` means the rules applicable to the node forbid every candidate (fallback to the original source is disabled and no alternative addresses are available). Adjust the rules, register a path on a node that already has the model, or use shared storage.
 
 **A private or gated repository returns 401 / 403**
 
-Add a token for `huggingface.co` under **Settings → Image & model pulls → [Credentials](configure-pull-settings.md#凭据)**.
+Add a token for `huggingface.co` under **Settings → Nodes & resources → Pull sources → [Credentials](configure-pull-settings.md#凭据)**.
 This method is verified only for Hugging Face; private ModelScope repositories are not yet verified. Without credentials, 401 / 403 puts the current address into cooldown and switches candidates; the status becomes `failed` only after all candidates fail.
 
 **Metadata is missing after registration**
@@ -1037,7 +1037,7 @@ Without public access, point source rules to an internal registry or archive URL
 
 ### Sources Are Forbidden, or Retry After Changing Settings
 
-Change the mirror under **Settings → Image & model pulls → Source rules**. Invalid rules return `PULL_SETTING_INVALID`.
+Change the mirror under **Settings → Nodes & resources → Pull sources → Source rules**. Invalid rules return `PULL_SETTING_INVALID`.
 If the rules applicable to the node have no alternative addresses and disable fallback to the original source, no candidates are available:
 
 - Image operations return `IMAGE_SOURCE_FORBIDDEN`.
@@ -1123,7 +1123,7 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 
 | Reason code | Meaning |
 |---|---|
-| `no_fit` | Fixed startup requirement per card > available GPU memory; parameters include `required_gib`, `available_gib`, `tp`, and `gpu_memory_utilization`, plus `foreign_gib` (what outside processes hold) and `foreign_headroom_gib` (the headroom kept beside them; absent when the deployment policy keeps none, and adjusted under Settings › Nodes & deployments › Deployment) on a card shared with processes outside the platform |
+| `no_fit` | Fixed startup requirement per card > available GPU memory; parameters include `required_gib`, `available_gib`, `tp`, and `gpu_memory_utilization`, plus `foreign_gib` (what outside processes hold) and `foreign_headroom_gib` (the headroom kept beside them; absent when the deployment policy keeps none, and adjusted under Settings › Inference services › Deployment) on a card shared with processes outside the platform |
 | `insufficient_empty_gpus` / `insufficient_shared_gpus` | Not enough idle whole cards / shareable cards |
 | `external_resource_unavailable` | The platform the node runs on (for example ZStack Cloud's GPU leases) did not reserve the resources behind the cards the replica would use, so the replica was not started; the parameters give `node` and `gpus` (plus `rank` for a multi-node deployment). What the platform returned is in the server log line `external resource reservation refused`. The controller tries again after a backoff (the node goes to the back of the candidates for about 2 minutes, and node status reports do not re-trigger the deployment for about 20 seconds), and the same refusal is recorded once per waiting window. If it keeps failing, check the node's GPU allocation on that platform. Only the platform's refusals are recorded this way (the platform rejected the write or did not answer, the card is allocated, or it is held for another host or by an unfinished operation); an error in the local database or the lease ledger is not a platform refusal, is not recorded here, and fails the reconcile pass, which retries, with the reason in the server log |
 | `pinned_gpus_too_few` | The whole cards a manually placed single-node deployment is pinned to cannot hold its replica count at once (for example, scaled before scaling checked this): the replicas that fit are running and the rest never start. The parameters are those of `PINNED_GPUS_TOO_FEW`, plus `node`. Lower the replica count, pin more cards, or switch to automatic placement |
@@ -1208,7 +1208,7 @@ The agent waits for the timed-out `run` to return and removes the container it c
 
 For a multi-node follower, the corresponding message is `headless worker readiness timed out`. If loading a large model, compiling kernels, or capturing CUDA graphs is slow, first check whether the logs show continued progress. If progress is normal, increase the startup health check budget:
 
-- Cluster default: **1800 seconds**. Change it under **Settings → Nodes & deployments → Deployments**.
+- Cluster default: **1800 seconds**. Change it under **Settings → Inference services → Deployment**.
 - Inference template: a spec states `start_timeout_sec` (also 60–86400 seconds) to replace the cluster default, for a recipe with a long first start; see [Inference Catalog Syntax](../reference/inference-catalog-spec.md).
 - Individual deployment: set `start_timeout_sec` under **Runtime environment → Start timeout** in the deployment form, in the range **60–86400 seconds**; it replaces all of the above. Leave it blank for an automatic budget; the field's placeholder shows the value that will be used.
 
@@ -1320,7 +1320,7 @@ The gateway error body has the OpenAI shape: `{"error":{"message":"…","type":"
 
 | Status | code | Cause and action |
 |---|---|---|
-| 401 | `INVALID_API_KEY` | `Authorization: Bearer <key>` is missing, or the key was deleted or is invalid. `/v1` requires a key by default and refuses every request even when the database contains **no keys at all**; for genuinely keyless access an administrator turns on "Accept /v1 inference requests without a token" (`inference_open_access`) under **Settings → Security** |
+| 401 | `INVALID_API_KEY` | `Authorization: Bearer <key>` is missing, or the key was deleted or is invalid. `/v1` requires a key by default and refuses every request even when the database contains **no keys at all**; for genuinely keyless access an administrator turns on "Accept /v1 inference requests without a token" (`inference_open_access`) under **Settings → Network & security → Security** |
 | 403 | `USER_DISABLED` | The key is valid, but the account it belongs to is disabled; an administrator enables it again under account management. Keep the key |
 | 400 | `MODEL_REQUIRED` | The request body has no `model` |
 | 404 | `MODEL_NOT_FOUND` | The model name is not the deployment's served name (list names with `GET /v1/models`), or the deployment has stopped |

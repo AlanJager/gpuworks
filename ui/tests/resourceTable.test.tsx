@@ -52,12 +52,16 @@ function columns(): ResourceColumn<Row>[] {
   ];
 }
 
-function renderTable(props: Partial<React.ComponentProps<typeof ResourceTable<Row>>> = {}) {
-  return render(
+function tableElement(props: Partial<React.ComponentProps<typeof ResourceTable<Row>>> = {}) {
+  return (
     <I18nextProvider i18n={i18n}>
       <ResourceTable<Row> tableId="test" rowKey="id" columns={columns()} data={rows} {...props} />
-    </I18nextProvider>,
+    </I18nextProvider>
   );
+}
+
+function renderTable(props: Partial<React.ComponentProps<typeof ResourceTable<Row>>> = {}) {
+  return render(tableElement(props));
 }
 
 const headerTexts = () => screen.getAllByRole("columnheader", { hidden: true }).map((cell) => cell.getAttribute("aria-label") ?? cell.textContent);
@@ -75,6 +79,25 @@ test("the name column leads frozen left and the actions column trails frozen rig
   const table = screen.getByRole("table") as HTMLTableElement;
   assert.equal(table.style.tableLayout, "fixed");
   assert.equal(table.style.width, "510px", "the scroll width is the sum of the shown columns");
+});
+
+test("a key column with lines wraps its text onto that many lines; other columns stay on one line with an ellipsis", () => {
+  const long = "gpuworks/gpuworks-runner:cuda12.8-systemone1.0-r1-with-a-long-tail";
+  render(
+    <I18nextProvider i18n={i18n}>
+      <ResourceTable<Row> tableId="wrap" rowKey="id" data={[{ id: 1, name: long, gpus: 1, state: "online" }]} columns={[
+        { key: "name", role: "name", title: "Name", width: 200, lines: 3, render: (_, row) => row.name },
+        { key: "state", title: "State", width: 120, render: (_, row) => row.state },
+      ]} />
+    </I18nextProvider>,
+  );
+  const name = screen.getByRole("cell", { name: long });
+  assert.ok(name.matches(".resource-table-wrap") && !name.matches(".whitespace-nowrap, .text-ellipsis"), "the key column may wrap");
+  const box = name.querySelector(".resource-table-lines") as HTMLElement;
+  assert.equal(box.textContent, long, "the whole text is there to read");
+  assert.equal(box.style.webkitLineClamp, "3");
+  const state = screen.getByRole("cell", { name: "online" });
+  assert.ok(state.matches(".whitespace-nowrap.text-ellipsis") && !state.querySelector(".resource-table-lines"));
 });
 
 test("the page size can be changed and is remembered", async () => {
@@ -243,6 +266,17 @@ test("server paging keeps selected stable IDs across pages and never treats a pa
   assert.ok(screen.getByText("65 items"));
   await userEvent.setup().click(screen.getByRole("button", { name: "Next page" }));
   assert.deepEqual(pages, [[3, 20]]);
+});
+
+test("selectAll chooses every choosable row on every page, then clears them", async () => {
+  const changes: unknown[][] = [];
+  const view = renderTable({ data: rows, rowSelection: { selectedRowKeys: [], onChange: (keys) => changes.push(keys), getCheckboxProps: (row) => ({ disabled: row.id === 2 }), selectAll: { label: "Select every row" } } });
+  assert.equal(screen.queryByRole("checkbox", { name: "Select this page" }), null);
+  await userEvent.setup().click(screen.getByRole("checkbox", { name: "Select every row" }));
+  assert.deepEqual([...changes[0]].map(Number).sort((a, b) => a - b), rows.map((row) => row.id).filter((id) => id !== 2));
+  view.rerender(tableElement({ data: rows, rowSelection: { selectedRowKeys: changes[0] as number[], onChange: (keys) => changes.push(keys), getCheckboxProps: (row) => ({ disabled: row.id === 2 }), selectAll: { label: "Select every row" } } }));
+  await userEvent.setup().click(screen.getByRole("checkbox", { name: "Select every row" }));
+  assert.deepEqual(changes[1], []);
 });
 
 test("fixed cells retain their opaque surface through selection and deselection", async () => {

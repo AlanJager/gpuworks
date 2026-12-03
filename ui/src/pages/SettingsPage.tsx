@@ -2,135 +2,222 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Button,
-  Card,
   Form,
   InputNumber,
   Space,
   Switch,
-  Tabs,
   Typography,
   message,
 } from "antd";
-import PageHeader from "../components/PageHeader";
+import { useTranslation } from "react-i18next";
 import { HelpTip } from "../ui-kit/HelpTip";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { api, unreadableSetting } from "../api";
 import { defaultTerminalSettings, type TerminalSettings } from "../terminal";
-import { useTranslation } from "react-i18next";
+import { NavMenu } from "@/components/ui/nav-menu";
+import { NavItem, NavItemContent, NavItemLabel, NavItemTrailing, NavItemTrigger } from "@/components/ui/nav-item";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from "@/components/ui/select";
+import { TabItem, Tabs, TabsList } from "@/components/ui/tabs";
 import ServerListenCard from "./settings/ServerListenCard";
 import PlatformSSHKeyCard from "./settings/PlatformSSHKeyCard";
 import DeploymentPolicyCard from "./settings/DeploymentPolicyCard";
 import SecurityCard from "./settings/SecurityCard";
-import OutboundPolicyCard, { OUTBOUND_POLICY_ANCHOR } from "./settings/OutboundPolicyCard";
+import OutboundPolicyCard from "./settings/OutboundPolicyCard";
 import UpdatesCard from "./settings/UpdatesCard";
 import MCPCard from "./settings/MCPCard";
 import TelemetryCard from "./settings/TelemetryCard";
-import DebugSessionCard, { DIAGNOSTICS_ANCHOR } from "./settings/DebugSessionCard";
+import DebugSessionCard from "./settings/DebugSessionCard";
 import DiagnosticsBundleCard from "./settings/DiagnosticsBundleCard";
 import PullSettingsCard from "./settings/pull/PullSettingsCard";
-import BrandingCard, { BRANDING_ANCHOR } from "./settings/BrandingCard";
-import { TELEMETRY_ANCHOR } from "./settings/TelemetryCard";
-import { SECURITY_ANCHOR } from "./settings/SecurityCard";
-import DataRetentionCard, { DATA_RETENTION_ANCHOR } from "./settings/DataRetentionCard";
-import PrioritySettingsCard, { PRIORITY_ANCHOR } from "./settings/PrioritySettingsCard";
+import BrandingCard from "./settings/BrandingCard";
+import DataRetentionCard from "./settings/DataRetentionCard";
+import PrioritySettingsCard from "./settings/PrioritySettingsCard";
 import AICard, { externalHost } from "./settings/AIConfigCard";
-import ExperienceCard, { EXPERIENCE_ANCHOR } from "./settings/ExperienceCard";
+import ExperienceCard from "./settings/ExperienceCard";
+import SettingsSearch from "./settings/SettingsSearch";
+import { anchorsOf, SETTINGS_CARDS, type SearchItem } from "./settings/settingsSearch";
+import { SettingsActionsSlot } from "../extensions/settingsActions";
 import { consoleExtensions, isExtensionTab, mergeSettingsCards, mergeSettingsTabs, type ResolvedSettingsCard, type ResolvedSettingsTab } from "../extensions";
 import { useExperienceAvailable } from "../extensions/featureAccess";
 import { FeatureSlot, useExtensionAvailability, useViewerIsAdmin } from "../extensions/shell";
+import SettingsSection from "./settings/SettingsSection";
 
 const { Text } = Typography;
+const LockedIcon = ConsoleIcon.locked;
 
 export { externalHost };
 
 /**
- * SETTINGS_TABS groups the settings cards. A tab is addressed by its key as
- * the URL fragment (/settings#access); a card's own fragment
- * (/settings#security) opens the tab holding it, so links into the page keep
- * working. Console extensions' tabs (ui/src/extensions) follow these, and
- * their cards follow a built-in tab's own cards, each under its own fragment.
+ * The settings page lists its categories on the left, in groups, and shows
+ * one category on the right. A category or tab is addressed by its key as the
+ * URL fragment (/settings#access, /settings#pull); a card's own fragment
+ * (/settings#security) opens the category and tab holding it and scrolls to
+ * the card, so links into the page keep working. The cards each category
+ * holds, and so the fragments that open it, are listed once in
+ * settings/settingsSearch.ts. Console extensions add categories or tabs
+ * (ui/src/extensions), and cards after the own cards of a built-in category
+ * or tab, each under its own fragment.
  */
 
-export function GeneralSettingsCards({ active }: { active: boolean }) {
+/**
+ * GeneralSettingsCards is the General category: branding, and the experience
+ * card only when the console manifest says the server offers it (not on a
+ * control-plane cluster member or a build without a launcher).
+ */
+export function GeneralSettingsCards(_props: { active?: boolean }) {
   const experienceAvailable = useExperienceAvailable();
-  return (
-    <>
-      <BrandingCard />
-      {active && <UpdatesCard />}
-      <ServerListenCard />
-      {experienceAvailable && <ExperienceCard />}
-    </>
-  );
+  return <><BrandingCard />{experienceAvailable && <ExperienceCard />}</>;
 }
 
-type SettingsTab = { key: string; anchors: string[]; cards: (active: boolean) => ReactNode };
-const SETTINGS_TABS: SettingsTab[] = [
-  {
-    key: "general",
-    anchors: [BRANDING_ANCHOR, "updates", EXPERIENCE_ANCHOR],
-    cards: (active) => <GeneralSettingsCards active={active} />,
-  },
-  { key: "pull", anchors: ["pull-settings"], cards: () => <PullSettingsCard /> },
+export const SETTINGS_GROUPS = ["platform", "resources", "operations"] as const;
+
+/**
+ * A category or tab whose one card is the whole page is "lead": the card's
+ * title is the category's (a category then has no title of its own) or
+ * repeats the tab's (the tab then hides it).
+ */
+type SettingsTab = { key: string; labelKey: string; anchors: string[]; cards: () => ReactNode; lead?: boolean };
+type SettingsCategory = {
+  key: string;
+  group: (typeof SETTINGS_GROUPS)[number];
+  anchors: string[];
+  cards?: (active: boolean) => ReactNode;
+  tabs?: SettingsTab[];
+  lead?: boolean;
+};
+
+/** Card is a card that has no fragment of its own, given the one settingsSearch.ts names. */
+const Card$ = ({ id, children }: { id: string; children: ReactNode }) => <div id={id}>{children}</div>;
+
+const category = (key: string, group: SettingsCategory["group"], cards: SettingsCategory["cards"]): SettingsCategory => ({ key, group, anchors: anchorsOf(key), cards });
+const tab = (categoryKey: string, key: string, labelKey: string, cards: () => ReactNode): SettingsTab => ({ key, labelKey, anchors: anchorsOf(categoryKey, key), cards });
+
+const SETTINGS_CATEGORIES: SettingsCategory[] = [
+  category("general", "platform", () => <GeneralSettingsCards />),
+  // Updates reads the release index; only an open category asks for it.
+  { ...category("updates", "platform", (active) => (active ? <UpdatesCard /> : null)), lead: true },
+  category("access", "platform", () => <><Card$ id="listen"><ServerListenCard /></Card$><SecurityCard /><OutboundPolicyCard /><Card$ id="terminal"><TerminalCard /></Card$></>),
+  category("integrations", "platform", () => <><Card$ id="ai-services"><AICard /></Card$><Card$ id="mcp"><MCPCard /></Card$><TelemetryCard /></>),
   {
     key: "nodes",
-    anchors: [PRIORITY_ANCHOR],
-    cards: () => <><PlatformSSHKeyCard /><DeploymentPolicyCard /><PrioritySettingsCard /><OrphanCleanupCard /></>,
+    group: "resources",
+    anchors: anchorsOf("nodes"),
+    tabs: [
+      { ...tab("nodes", "pull", "page.tabs.pull", () => <PullSettingsCard />), lead: true },
+      tab("nodes", "node-access", "page.tabs.nodeAccess", () => <><Card$ id="ssh-key"><PlatformSSHKeyCard /></Card$><Card$ id="orphan-cleanup"><OrphanCleanupCard /></Card$></>),
+    ],
   },
-  {
-    key: "access",
-    anchors: [SECURITY_ANCHOR, OUTBOUND_POLICY_ANCHOR],
-    cards: () => <><SecurityCard /><OutboundPolicyCard /><TerminalCard /><MCPCard /></>,
-  },
-  { key: "integrations", anchors: [TELEMETRY_ANCHOR], cards: () => <><AICard /><TelemetryCard /></> },
-  { key: "data", anchors: [DATA_RETENTION_ANCHOR], cards: () => <DataRetentionCard /> },
-  { key: "diagnostics", anchors: [DIAGNOSTICS_ANCHOR], cards: () => <><DiagnosticsBundleCard /><DebugSessionCard /></> },
+  category("inference", "resources", () => <><Card$ id="deployment"><DeploymentPolicyCard /></Card$><PrioritySettingsCard /></>),
+  { ...category("data", "operations", () => <DataRetentionCard />), lead: true },
+  category("diagnostics", "operations", () => <><Card$ id="diagnostics-bundle"><DiagnosticsBundleCard /></Card$><DebugSessionCard /></>),
 ];
 
-/** settingsTabFor returns the tab a URL fragment selects (the first by default). */
-export function settingsTabFor(hash: string, tabs: readonly { key: string; anchors: string[] }[] = SETTINGS_TABS): string {
+type Shown = ReturnType<typeof mergeSettingsTabs<SettingsCategory>>[number];
+type ShownTab = SettingsTab | ResolvedSettingsTab;
+
+/** settingsPlaceFor returns the category and tab a URL fragment selects (the first category by default). */
+export function settingsPlaceFor<C extends { key: string; anchors: string[]; tabs?: readonly { key: string; anchors: string[] }[] }>(hash: string, categories: readonly C[]): { category: C; tab?: string } {
   const fragment = hash.replace(/^#/, "");
-  return tabs.find((tab) => tab.key === fragment || tab.anchors.includes(fragment))?.key ?? tabs[0].key;
+  for (const item of categories) {
+    if (item.key === fragment || item.anchors.includes(fragment)) return { category: item, tab: item.tabs?.[0]?.key };
+    const tabHit = item.tabs?.find((tab) => tab.key === fragment || tab.anchors.includes(fragment));
+    if (tabHit) return { category: item, tab: tabHit.key };
+  }
+  return { category: categories[0], tab: categories[0]?.tabs?.[0]?.key };
 }
 
-function tabLabel(t: (key: string) => string, tab: SettingsTab | ResolvedSettingsTab) {
-  return isExtensionTab(tab) ? t(tab.labelKey) : t(`page.tabs.${tab.key}`);
+/** settingsTabFor returns the key of the category a URL fragment selects, for the built-in categories by default. */
+export function settingsTabFor(hash: string, categories: readonly { key: string; anchors: string[]; tabs?: readonly { key: string; anchors: string[] }[] }[] = SETTINGS_CATEGORIES): string {
+  return settingsPlaceFor(hash, categories).category.key;
 }
 
-/** withExtensionCards adds the extensions' cards to the built-in tabs they name, with their fragments as the tab's anchors. */
-function withExtensionCards(base: readonly SettingsTab[], placed: ReadonlyMap<string, readonly ResolvedSettingsCard[]>): readonly SettingsTab[] {
+/** cardTargets are the places that hold cards directly: each tab, and each category without tabs. */
+function cardTargets(categories: readonly SettingsCategory[]): { key: string; anchors: string[] }[] {
+  return categories.flatMap((item): { key: string; anchors: string[] }[] => item.tabs ?? [item]);
+}
+
+/** withExtensionCards adds the extensions' cards to the built-in categories and tabs they name, with their fragments as anchors. */
+function withExtensionCards(base: readonly SettingsCategory[], placed: ReadonlyMap<string, readonly ResolvedSettingsCard[]>): readonly SettingsCategory[] {
   if (placed.size === 0) return base;
-  return base.map((tab) => {
-    const cards = placed.get(tab.key);
-    if (!cards?.length) return tab;
-    return {
-      key: tab.key,
-      anchors: [...tab.anchors, ...cards.map((card) => card.key)],
-      cards: (active: boolean) => <>{tab.cards(active)}{cards.map(({ key, readOnly, extension: { component: Slot } }) => <div key={key} id={key}><Slot readOnly={readOnly} /></div>)}</>,
-    };
+  const render = (cards: readonly ResolvedSettingsCard[]) => cards.map(({ key, readOnly, extension: { component: Slot } }) => <div key={key} id={key}><Slot readOnly={readOnly} /></div>);
+  const keys = (cards: readonly ResolvedSettingsCard[]) => cards.map((card) => card.key);
+  return base.map((item) => {
+    if (item.tabs) {
+      const tabs = item.tabs.map((inner) => {
+        const cards = placed.get(inner.key);
+        if (!cards?.length) return inner;
+        // A tab with more than its one card no longer repeats that card's title.
+        return { ...inner, lead: false, anchors: [...inner.anchors, ...keys(cards)], cards: () => <>{inner.cards()}{render(cards)}</> };
+      });
+      // The fragments stay on the tab: one on the category would open its first tab.
+      return tabs.some((inner, index) => inner !== item.tabs![index]) ? { ...item, tabs } : item;
+    }
+    const cards = placed.get(item.key);
+    if (!cards?.length) return item;
+    const own = item.cards;
+    // A category with more than its one card shows its own title again.
+    return { ...item, lead: false, anchors: [...item.anchors, ...keys(cards)], cards: (active: boolean) => <>{own?.(active)}{render(cards)}</> };
   });
 }
 
-function tabCards(tab: SettingsTab | ResolvedSettingsTab, active: boolean) {
-  if (!isExtensionTab(tab)) return tab.cards(active);
-  return <FeatureSlot availability={tab.availability} component={tab.extension.component} locked={tab.extension.locked} />;
+function labelOf(t: (key: string) => string, entry: Shown | ShownTab): string {
+  if (isExtensionTab(entry)) return t(entry.labelKey);
+  return "labelKey" in entry ? t(entry.labelKey) : t(`page.tabs.${entry.key}`);
+}
+
+function slot(entry: ResolvedSettingsTab) {
+  return <FeatureSlot availability={entry.availability} component={entry.extension.component} locked={entry.extension.locked} />;
+}
+
+function LockMark({ entry, label }: { entry: Shown | ShownTab; label: string }) {
+  if (!isExtensionTab(entry) || entry.availability.access !== "locked") return null;
+  return <LockedIcon size={14} strokeWidth={1.5} role="img" aria-label={label} />;
 }
 
 export default function SettingsPage() {
   const { t } = useTranslation("settings");
+  const { t: common } = useTranslation("common");
   const { hash } = useLocation();
   const navigate = useNavigate();
   const availabilityOf = useExtensionAvailability();
   const isAdmin = useViewerIsAdmin();
-  const tabs = useMemo(() => {
+  const categories = useMemo(() => {
     const extensions = consoleExtensions();
-    const builtIn = withExtensionCards(SETTINGS_TABS, mergeSettingsCards(SETTINGS_TABS, extensions, availabilityOf, isAdmin));
-    return mergeSettingsTabs(builtIn, extensions, availabilityOf, isAdmin);
+    const placed = mergeSettingsCards(cardTargets(SETTINGS_CATEGORIES), extensions, availabilityOf, isAdmin, SETTINGS_CATEGORIES.flatMap((item) => [item.key, ...item.anchors]));
+    return mergeSettingsTabs(withExtensionCards(SETTINGS_CATEGORIES, placed), SETTINGS_GROUPS, extensions, availabilityOf, isAdmin);
   }, [availabilityOf, isAdmin]);
-  const active = settingsTabFor(hash, tabs);
-  // A card's fragment opens its tab; then bring the card into view once the
-  // tab has rendered it (the browser's own jump ran against an empty page).
+  const place = settingsPlaceFor(hash, categories);
+  const active = place.category;
+  const tabs: ShownTab[] | undefined = !isExtensionTab(active) ? active.tabs : undefined;
+  const activeTab = tabs?.find((item) => item.key === place.tab) ?? tabs?.[0];
+  const open = (fragment: string) => navigate({ hash: fragment }, { replace: true });
+  const lockedLabel = common("consoleExtension.locked.badge");
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
+
+  const searchItems = useMemo<SearchItem[]>(() => {
+    const pathOf = (entry: Shown, inner?: ShownTab) => [t(`page.groups.${entry.group}`), labelOf(t, entry), ...(inner ? [labelOf(t, inner)] : [])];
+    const items: SearchItem[] = [];
+    for (const entry of categories) {
+      if (isExtensionTab(entry)) {
+        items.push({ anchor: entry.key, title: labelOf(t, entry), path: pathOf(entry), terms: extensionTerms(t, entry) });
+        continue;
+      }
+      for (const card of SETTINGS_CARDS.filter((item) => item.category === entry.key)) {
+        const inner = entry.tabs?.find((item) => item.key === card.tab);
+        items.push({ anchor: card.anchor, title: t(card.titleKey), path: pathOf(entry, inner), terms: [...card.termKeys.map((key) => t(key)), ...t(`page.search.words.${card.anchor}`, { defaultValue: "" }).split("|").filter(Boolean)] });
+      }
+      for (const inner of entry.tabs ?? []) {
+        if (isExtensionTab(inner)) items.push({ anchor: inner.key, title: labelOf(t, inner), path: pathOf(entry, inner), terms: extensionTerms(t, inner) });
+      }
+    }
+    return items;
+  }, [categories, t]);
+
+  // A card's fragment opens its category; then bring the card into view once
+  // the category has rendered it (the browser's own jump ran against an empty page).
   useEffect(() => {
     const fragment = hash.replace(/^#/, "");
-    if (!fragment || tabs.some((tab) => tab.key === fragment)) return;
+    if (!fragment || categories.some((item) => item.key === fragment || (!isExtensionTab(item) && item.tabs?.some((inner) => inner.key === fragment)))) return;
     let frame = 0;
     const deadline = Date.now() + 2000;
     const jump = () => {
@@ -140,22 +227,83 @@ export default function SettingsPage() {
     };
     jump();
     return () => cancelAnimationFrame(frame);
-  }, [hash, tabs]);
+  }, [hash, categories]);
+
+  const cards = (() => {
+    if (isExtensionTab(active)) return slot(active);
+    if (activeTab) return isExtensionTab(activeTab) ? slot(activeTab) : activeTab.cards();
+    return active.cards?.(true);
+  })();
+
+  const lead = !isExtensionTab(active) && !activeTab && active.lead === true;
+  const bare = activeTab !== undefined && !isExtensionTab(activeTab) && activeTab.lead === true;
+
+  const groupsOf = SETTINGS_GROUPS.map((group) => ({ group, members: categories.filter((item) => item.group === group) })).filter((entry) => entry.members.length > 0);
+
   return (
-    <>
-      <PageHeader title={t("page.title")} description={t("page.description")} />
-      <Tabs
-        className="settings-tabs"
-        activeKey={active}
-        onChange={(key) => navigate({ hash: key }, { replace: true })}
-        items={tabs.map((tab) => ({
-          key: tab.key,
-          label: tabLabel(t, tab),
-          children: <Space direction="vertical" size={16} style={{ width: "100%" }}>{tabCards(tab, active === tab.key)}</Space>,
-        }))}
-      />
-    </>
+    <div className="settings-page">
+      <div className="settings-layout">
+        <aside className="settings-side">
+          <h1 className="settings-title">{t("page.title")}</h1>
+          <div className="settings-search"><SettingsSearch key={hash} items={searchItems} onPick={open} /></div>
+          <nav aria-label={t("page.nav")} className="settings-nav">
+            {groupsOf.map(({ group, members }) => {
+              const label = t(`page.groups.${group}`);
+              return (
+                <div key={group} role="group" aria-labelledby={`settings-group-${group}`} className="settings-nav-group">
+                  <div id={`settings-group-${group}`} className="settings-nav-group-label">{label}</div>
+                  <NavMenu activeValue={active.key} keyboardNavigation="roving" className="settings-nav-items">
+                    {members.map((item) => (
+                      <NavItem key={item.key} value={item.key}>
+                        <NavItemTrigger render={<a href={`#${item.key}`} />} onClick={(event) => { event.preventDefault(); open(item.key); }}>
+                          <NavItemContent><NavItemLabel>{labelOf(t, item)}</NavItemLabel></NavItemContent>
+                          {isExtensionTab(item) && item.availability.access === "locked" && <NavItemTrailing><LockMark entry={item} label={lockedLabel} /></NavItemTrailing>}
+                        </NavItemTrigger>
+                      </NavItem>
+                    ))}
+                  </NavMenu>
+                </div>
+              );
+            })}
+          </nav>
+          <div className="settings-nav-select">
+            <Select value={active.key} onValueChange={(value) => value && open(String(value))}>
+              <SelectTrigger aria-label={t("page.category")} className="w-full" />
+              <SelectContent>
+                {groupsOf.map(({ group, members }) => (
+                  <SelectGroup key={group}>
+                    <SelectLabel>{t(`page.groups.${group}`)}</SelectLabel>
+                    {members.map((item) => <SelectItem key={item.key} value={item.key}>{labelOf(t, item)}</SelectItem>)}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </aside>
+        <section className="settings-main" aria-label={labelOf(t, active)}>
+          <div className="settings-title-row" hidden={lead}>
+            <h2 className="settings-category-title">{labelOf(t, active)}</h2>
+            <div ref={setActionsSlot} className="settings-title-actions" />
+          </div>
+          {tabs && activeTab && (
+            <Tabs value={activeTab.key} onValueChange={(value) => open(String(value))} variant="underline" className="settings-tabs">
+              <TabsList aria-label={labelOf(t, active)}>
+                {tabs.map((item) => <TabItem key={item.key} value={item.key} label={labelOf(t, item)} leading={isExtensionTab(item) && item.availability.access === "locked" ? <LockMark entry={item} label={lockedLabel} /> : undefined} />)}
+              </TabsList>
+            </Tabs>
+          )}
+          <SettingsActionsSlot.Provider value={actionsSlot}>
+              <div key={activeTab ? `${active.key}/${activeTab.key}` : active.key} className="settings-cards" data-lead={lead || undefined} data-bare={bare || undefined}>{cards}</div>
+          </SettingsActionsSlot.Provider>
+        </section>
+      </div>
+    </div>
   );
+}
+
+
+function extensionTerms(t: (key: string) => string, entry: ResolvedSettingsTab): string[] {
+  return [...(entry.extension.searchKeys ?? []).map((key) => t(key)), ...(entry.extension.keywords ?? [])];
 }
 
 function TerminalCard() {
@@ -191,7 +339,7 @@ function TerminalCard() {
     </Form.Item>
   );
   return (
-    <Card title={t("terminal.title")} extra={<Button type="primary" loading={saving} onClick={save}>{t("common.save")}</Button>}>
+    <SettingsSection title={t("terminal.title")} extra={<Button type="primary" loading={saving} onClick={save}>{t("common.save")}</Button>}>
       <Space direction="vertical" size={4} style={{ width: "100%", maxWidth: 720 }}>
         <Text type="secondary">{t("terminal.description")} <Text strong>{t("terminal.privacy")}</Text> <HelpTip content={t("terminal.auditHelp")} /></Text>
         <Form layout="vertical" style={{ marginTop: 8 }}>
@@ -204,7 +352,7 @@ function TerminalCard() {
           {field(t("terminal.globalLimit"), t("terminal.globalLimitHelp"), cfg.max_global, 1, 512, (v) => setCfg((c) => ({ ...c, max_global: v })))}
         </Form>
       </Space>
-    </Card>
+    </SettingsSection>
   );
 }
 
@@ -231,7 +379,7 @@ function OrphanCleanupCard() {
     }
   };
   return (
-    <Card title={t("orphanCleanup.title")} extra={<Button type="primary" loading={saving} onClick={save}>{t("common.save")}</Button>}>
+    <SettingsSection title={t("orphanCleanup.title")} extra={<Button type="primary" loading={saving} onClick={save}>{t("common.save")}</Button>}>
       <Space direction="vertical" size={4} style={{ width: "100%", maxWidth: 720 }}>
         <Text type="secondary">{t("orphanCleanup.description")}</Text>
         <Form layout="vertical" style={{ marginTop: 8 }}>
@@ -240,6 +388,6 @@ function OrphanCleanupCard() {
           </Form.Item>
         </Form>
       </Space>
-    </Card>
+    </SettingsSection>
   );
 }

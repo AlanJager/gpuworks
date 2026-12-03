@@ -51,7 +51,7 @@ To change parameters such as the driver or state directory, see [Installation Sc
 4. Under **Advanced**, check **Installation directory** and **Start via systemd**, then click **Start precheck**. Resolve network, directory, and device permission issues according to the report, then click **Install Agent**.
 5. Review the installation results. If prompted to confirm replacement of an existing agent, first check which node is affected. **Installation command executed** does not mean the node is online; continue to [verify the connection](#确认接入结果).
 
-You can also view the platform public key under **SSH Key** on the Settings page. Replace `<platform-public-key>` in the authorization command with the full public key shown on the page:
+You can also view the platform public key on the **SSH Key** card under **Settings → Nodes & resources → Node access & cleanup**. Replace `<platform-public-key>` in the authorization command with the full public key shown on the page:
 
 ```sh
 mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '<platform-public-key>' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys

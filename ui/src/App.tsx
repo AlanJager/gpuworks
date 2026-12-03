@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import AppSidebar from "./app/AppSidebar";
-import ConsoleBanners from "./app/ConsoleBanners";
+import ConsoleBanners, { ConsoleTopBanners } from "./app/ConsoleBanners";
 import ChangeStreamNotice from "./app/ChangeStreamNotice";
 import ConsoleManifestWait from "./app/ConsoleManifestWait";
 import FirstPage, { LandingCorrection } from "./app/FirstPage";
@@ -42,6 +42,7 @@ import "./pages/dashboard.css";
 import "./pages/deploy/deployNodeCard.css";
 import "./pages/scheduling/scheduling.css";
 import "./pages/batches/batches.css";
+import "./pages/settings/settingsLayout.css";
 import "./pages/scheduling/heatmap.css";
 import "./pages/playground/playground.css";
 
@@ -123,6 +124,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
   return (
     <AssistantProvider>
     <div className="app-shell">
+      <ConsoleTopBanners />
       <header className="app-header">
         <div className="app-header-start">
           <Brand title={branding.consoleTitle} />

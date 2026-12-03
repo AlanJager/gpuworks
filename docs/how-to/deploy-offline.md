@@ -124,7 +124,7 @@ docker save "$REF" | gzip > gpuworks-runner_cuda13.0-sglang0.5.21-r2_linux-amd64
 
 udocker（runveil）节点，或不方便登录节点时，可以在控制台里导入。节点须保持与 server 连接；即使节点不能访问归档来源，也可由 server 中转。
 
-开始前，确认 server 能读取归档。普通内网来源及下面的本机回环地址默认无需白名单；仅当开启严格模式时才需要白名单；平台管理员可在**设置 → 安全与访问 → 出站访问策略**管理，或由主机管理员直接编辑 `server.yaml` 的 `outbound_restrict_private_hosts` 和 `outbound_allow_private_hosts` 授权来源。两个字段保存后下一次请求生效，无需重启 server，见[HTTP 导入前提](import-from-http.md)。
+开始前，确认 server 能读取归档。普通内网来源及下面的本机回环地址默认无需白名单；仅当开启严格模式时才需要白名单；平台管理员可在**设置 → 网络与安全 → 出站访问策略**管理，或由主机管理员直接编辑 `server.yaml` 的 `outbound_restrict_private_hosts` 和 `outbound_allow_private_hosts` 授权来源。两个字段保存后下一次请求生效，无需重启 server，见[HTTP 导入前提](import-from-http.md)。
 
 1. 把归档放到管理节点能访问的 HTTP 地址。最简单的是拷到管理节点上，就地起一个临时文件服务：
 
@@ -143,7 +143,7 @@ Docker 与 udocker 节点可以直接用 `.tar.gz`；nerdctl 节点请先解压�
 节点多、长期离线、镜像经常更新时，可以把镜像同步进内网 registry（Harbor 等），一次配置后部署就和在线时一样自动拉取：
 
 1. 同步镜像时保持原来的仓库路径，例如 `registry.corp.example/gpuworks/gpuworks-runner:<tag>`。
-2. 设置 → 拉取设置 → 来源规则，加一条 `gpuworks/` → `registry.corp.example/gpuworks/`，并关闭「允许回源」，节点就不会再去公网拉。
+2. 设置 → 节点与资源 → 拉取来源 → 来源规则，加一条 `gpuworks/` → `registry.corp.example/gpuworks/`，并关闭「允许回源」，节点就不会再去公网拉。
    仓库要登录时配[凭据](configure-pull-settings.md#凭据)，规则写法见[来源规则](configure-pull-settings.md#来源规则)。
 
 ### Kubernetes 集群的 agent 镜像

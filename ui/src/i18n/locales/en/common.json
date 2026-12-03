@@ -1,9 +1,9 @@
 {
   "removedSetting": {
     "modelSource": "Setting “{{setting}}” has been removed; choose the model source explicitly when deploying.",
-    "sourceRules": "Setting “{{setting}}” has been removed; use Settings → Image & model pulls to configure source rules.",
-    "proxies": "Setting “{{setting}}” has been removed; use Settings → Image & model pulls to configure proxies and source rules.",
-    "credentials": "Setting “{{setting}}” has been removed; use Settings → Image & model pulls to configure host credentials."
+    "sourceRules": "Setting “{{setting}}” has been removed; use Settings → Nodes & resources → Pull sources to configure source rules.",
+    "proxies": "Setting “{{setting}}” has been removed; use Settings → Nodes & resources → Pull sources to configure proxies and source rules.",
+    "credentials": "Setting “{{setting}}” has been removed; use Settings → Nodes & resources → Pull sources to configure host credentials."
   },
   "operation": {
     "all": "All capabilities",
@@ -528,11 +528,11 @@
     "MODEL_FILE_PATH_OCCUPIED": "Path \"{{path}}\" in storage #{{storage_id}} is already used by model #{{model_id}}. Choose another storage.",
     "LOCAL_MODEL_METADATA_REFRESH": "Refresh local model metadata by registering its node path again.",
     "MODEL_METADATA_UNAVAILABLE": "The model source returned no usable metadata.",
-    "MODEL_METADATA_UNREACHABLE": "The management node reached none of {{hosts}} and read nothing about the model. To go through a mirror or proxy, tick \"Used by the management node for model metadata\" on that site's rule under Settings → Pull settings → Source rules.",
-    "MODEL_METADATA_FORBIDDEN": "The management node's source rules forbid every address of {{source}}, so it read nothing about the model. Adjust the rules ticked \"Used by the management node for model metadata\" under Settings → Pull settings → Source rules.",
+    "MODEL_METADATA_UNREACHABLE": "The management node reached none of {{hosts}} and read nothing about the model. To go through a mirror or proxy, tick \"Used by the management node for model metadata\" on that site's source rule under Settings → Nodes & resources → Pull sources.",
+    "MODEL_METADATA_FORBIDDEN": "The management node's source rules forbid every address of {{source}}, so it read nothing about the model. Adjust the rules ticked \"Used by the management node for model metadata\" under Settings → Nodes & resources → Pull sources.",
     "MODEL_REPO_NOT_FOUND": "{{host}} has no repository {{repo}} (HTTP {{status}}). Check the repository ID against the source: IDs often differ between Hugging Face and ModelScope.",
     "MODEL_REVISION_NOT_FOUND": "{{host}} has the repository {{repo}} but no files at revision {{revision}} (HTTP {{status}}). A commit ID belongs to one site; use a branch or commit of this source.",
-    "MODEL_REPO_ACCESS_DENIED": "{{host}} refused access to {{repo}} (HTTP {{status}}): it is private or gated, or does not exist. Check the repository ID, or add the site's token under Settings → Pull settings → Credentials.",
+    "MODEL_REPO_ACCESS_DENIED": "{{host}} refused access to {{repo}} (HTTP {{status}}): it is private or gated, or does not exist. Check the repository ID, or add the site's token under Settings → Nodes & resources → Pull sources → Credentials.",
     "PREFLIGHT_MINIMUM_NODES": "Select at least {{minimum}} nodes for the network preflight.",
     "PREFLIGHT_MAXIMUM_NODES": "The network preflight supports at most {{maximum}} nodes.",
     "PREFLIGHT_NODE_REQUIRED": "A node UUID cannot be empty.",
@@ -705,9 +705,9 @@
     "CREDENTIAL_LOGIN_FAILED": "Could not verify the credential: {{detail}}",
     "SOURCE_PROBE_FAILED": "The node could not run the test (agents older than the server cannot): {{detail}}",
     "RUNTIME_RESTART_FAILED": "Restarting the container runtime on the node failed: {{detail}}",
-    "IMAGE_SOURCE_REMOVED": "A registry (“{{source}}”) can no longer be named for a pull; nodes pull through the source rules in the pull settings. Configure them under Settings → Pull settings → Source rules.",
-    "IMAGE_SOURCE_FORBIDDEN": "The pull source rules that apply to node {{node}} forbid every source of this image (no endpoint and pulling from its own registry is off). Adjust them under Settings → Pull settings → Source rules.",
-    "WEIGHTS_FETCH_FORBIDDEN": "The pull source rules that apply to node {{node}} forbid every address model {{model}} could be downloaded from (no endpoint and downloading from its own site is off). Adjust them under Settings → Pull settings → Source rules, or register the model's path on a node that has it, or put it on a shared storage.",
+    "IMAGE_SOURCE_REMOVED": "A registry (“{{source}}”) can no longer be named for a pull; nodes pull through the source rules in the pull settings. Configure them under Settings → Nodes & resources → Pull sources → Source rules.",
+    "IMAGE_SOURCE_FORBIDDEN": "The pull source rules that apply to node {{node}} forbid every source of this image (no endpoint and pulling from its own registry is off). Adjust them under Settings → Nodes & resources → Pull sources → Source rules.",
+    "WEIGHTS_FETCH_FORBIDDEN": "The pull source rules that apply to node {{node}} forbid every address model {{model}} could be downloaded from (no endpoint and downloading from its own site is off). Adjust them under Settings → Nodes & resources → Pull sources → Source rules, or register the model's path on a node that has it, or put it on a shared storage.",
     "COMMUNITY_CATALOG_SCHEMA_INVALID": "The community image catalog schema version must be {{required}}.",
     "NETWORK_REWRITE_INVALID": "Network rewrite rules need a source and target prefix that both include a scheme and host.",
     "DEPLOYMENT_NODE_INVALID": "Node “{{node}}” cannot be used for this deployment: {{detail}}",

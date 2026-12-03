@@ -953,12 +953,12 @@ message 为 `insufficient disk space at <path>: available=… required=…`。
 **站点不可达，或所有来源被禁止**
 
 - `list files:` 表示获取文件列表失败，HTTP 错误带 `http <状态码>`；`download <path> from <url>:` 表示下载失败，HTTP 错误带 `unexpected status <状态码>`。核对日志中的 host 和节点到站点的网络。
-- 国内网络可在 **设置 → 镜像与模型拉取** 配置代理或站点规则，将 `https://huggingface.co` 指向可用镜像站或内网代理；用规则抽屉的 **测试连通** 验证。见[配置示例](configure-pull-settings.md#常见网络配置示例)。
+- 国内网络可在 **设置 → 节点与资源 → 拉取来源** 配置代理或站点规则，将 `https://huggingface.co` 指向可用镜像站或内网代理；用规则抽屉的 **测试连通** 验证。见[配置示例](configure-pull-settings.md#常见网络配置示例)。
 - `weights_fetch_forbidden` / 409 `WEIGHTS_FETCH_FORBIDDEN` 表示适用于该节点的规则禁止了所有候选（关闭回源且无替代地址）。调整规则，或在已有模型的节点登记路径、使用共享存储。
 
 **私有或 gated 仓库返回 401 / 403**
 
-在 **设置 → 镜像与模型拉取 → [凭据](configure-pull-settings.md#凭据)** 为 `huggingface.co` 添加 token。
+在 **设置 → 节点与资源 → 拉取来源 → [凭据](configure-pull-settings.md#凭据)** 为 `huggingface.co` 添加 token。
 此方式只确认过 Hugging Face，ModelScope 私有仓库尚未验证。无凭据时，401 / 403 会使当前地址冷却并切换候选，全部失败才变为 `failed`。
 
 **登记后缺少元数据**
@@ -1039,7 +1039,7 @@ message 为 `insufficient disk space at <path>: available=… required=…`。
 
 ### 来源被禁止，或修改设置后重试
 
-在 **设置 → 镜像与模型拉取 → 来源规则** 修改镜像站；规则不合法返回 `PULL_SETTING_INVALID`。
+在 **设置 → 节点与资源 → 拉取来源 → 来源规则** 修改镜像站；规则不合法返回 `PULL_SETTING_INVALID`。
 适用于该节点的规则若没有替代地址、又关闭回源，就没有候选可用：
 
 - 镜像操作返回 `IMAGE_SOURCE_FORBIDDEN`。
@@ -1125,7 +1125,7 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 
 | 原因码 | 含义 |
 |---|---|
-| `no_fit` | 每卡启动固定需求 > 可用显存；参数含 `required_gib`、`available_gib`、`tp`、`gpu_memory_utilization`，卡与平台外进程共用时另带 `foreign_gib`（外部进程占用）与 `foreign_headroom_gib`（留出的余量；部署策略不留余量时不带，大小在「设置 › 节点与部署 › 部署」调整） |
+| `no_fit` | 每卡启动固定需求 > 可用显存；参数含 `required_gib`、`available_gib`、`tp`、`gpu_memory_utilization`，卡与平台外进程共用时另带 `foreign_gib`（外部进程占用）与 `foreign_headroom_gib`（留出的余量；部署策略不留余量时不带，大小在「设置 › 推理服务 › 部署」调整） |
 | `insufficient_empty_gpus` / `insufficient_shared_gpus` | 空闲整卡 / 可共享的卡不够 |
 | `external_resource_unavailable` | 节点所在的平台（例如 ZStack Cloud 的 GPU 租约）没有为副本要用的卡预留底层资源，副本没有启动；参数给出 `node` 和 `gpus`（多机部署另有 `rank`）。平台返回的原文写在 server 日志 `external resource reservation refused` 里。控制器会退避后再试（这台节点排到候选末尾约 2 分钟，节点状态上报约 20 秒内不再触发这个部署），同样的拒绝在等待窗口内只记一次。一直失败时到该平台上检查这台节点的 GPU 分配。只有平台的拒绝记这一条（平台拒绝了写入或没有应答、卡已分配、卡被另一台主机或未完成的操作占着）；本地数据库或租约账本出错不算平台拒绝，不记这条，这一轮调和失败并重试，原因写在 server 日志里 |
 | `pinned_gpus_too_few` | 手动放置的单机部署钉住的整卡同时放不下它的副本数（例如在扩容功能加上这项检查之前扩的容）：能放下的副本已在运行，其余的永远启动不了。参数同 `PINNED_GPUS_TOO_FEW`，另有 `node`。减少副本数、多钉几张卡，或改成自动放置 |
@@ -1210,7 +1210,7 @@ agent 会等待超时的 `run` 返回并删除它创建的容器；最多等待 
 
 多机 follower 对应 `headless worker readiness timed out`。大模型加载、内核编译或 CUDA graph 捕获较慢时，先看日志是否持续推进；若在正常推进，增大启动健康检查预算：
 
-- 集群默认 **1800 秒**：在 **设置 → 节点与部署 → 部署** 修改。
+- 集群默认 **1800 秒**：在 **设置 → 推理服务 → 部署** 修改。
 - 推理模板：档位写 `start_timeout_sec`（同样 60–86400 秒）代替集群默认，给首次启动很长的配方用，见 [推理目录语法](../reference/inference-catalog-spec.md)。
 - 单个部署：在部署表单 **运行环境 → 启动超时** 设置 `start_timeout_sec`，范围 **60–86400 秒**，取代以上全部；留空使用自动预算，表单占位符显示当前会用的值。
 
@@ -1322,7 +1322,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 
 | 状态 | code | 原因与处理 |
 |---|---|---|
-| 401 | `INVALID_API_KEY` | 缺 `Authorization: Bearer <key>`、key 已删或无效。`/v1` 默认要求 key，库里**一个 key 都没有**时同样拒绝所有请求；确实需要无 key 访问时，由管理员在**设置 → 安全**打开「接受不带令牌的 /v1 推理请求」（`inference_open_access`） |
+| 401 | `INVALID_API_KEY` | 缺 `Authorization: Bearer <key>`、key 已删或无效。`/v1` 默认要求 key，库里**一个 key 都没有**时同样拒绝所有请求；确实需要无 key 访问时，由管理员在**设置 → 网络与安全 → 安全**打开「接受不带令牌的 /v1 推理请求」（`inference_open_access`） |
 | 403 | `USER_DISABLED` | key 有效，但它所属的账号已停用；由管理员在账号管理里重新启用，key 不用换 |
 | 400 | `MODEL_REQUIRED` | 请求体没有 `model` |
 | 404 | `MODEL_NOT_FOUND` | 模型名不是部署的 served name（`GET /v1/models` 可列出），或部署已停止 |

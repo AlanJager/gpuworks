@@ -6,7 +6,7 @@ This guide explains how to configure model and image source addresses, outbound 
 
 **Prerequisites**: Administrator permissions are required to change pull settings. Prepare the addresses for source rules or proxies. To apply different rules to different nodes, first assign the corresponding labels to the nodes. The target node must be online to verify node behavior. To verify management node outbound access, that machine must also be able to reach the relevant addresses.
 
-Open **Settings → Image & model pulls** and choose an entry point for your goal:
+Open **Settings → Nodes & resources → Pull sources** and choose an entry point for your goal:
 
 | Problem to Solve | Configuration Entry Point |
 |---|---|
@@ -36,7 +36,7 @@ Reachability and latency probes do not guarantee actual download speed. Use down
 
 ## Source Rules
 
-1. Open **Settings → Image & model pulls → Source rules** and add a rule. A **Match** without a protocol is an image registry or image prefix. A match with `http://` or `https://` is a model site. Fill in the fields according to the corresponding table below.
+1. Open **Settings → Nodes & resources → Pull sources → Source rules** and add a rule. A **Match** without a protocol is an image registry or image prefix. A match with `http://` or `https://` is a model site. Fill in the fields according to the corresponding table below.
 2. Select **Applies to nodes** and enter alternative addresses in order. Turn off **Allow upstream** if connections to the original site are not allowed. For model rules, also decide whether to enable **Used by the management node for model metadata**.
 3. For a site rule, use [Test connectivity](#测试连通) to check the draft before saving. After saving, start the required download or pull on the target node and check the actual source and completion status. A successful test only means that the probe request succeeds; it does not guarantee that the full files can be downloaded.
 
@@ -111,7 +111,7 @@ If the management node and compute nodes have different networks, select **Used 
 
 Outbound requests for directory URLs, image archives, login tests, and similar operations use the management node proxy and are not rewritten by site rules.
 
-The management node needs no allowlist by default to access ordinary private model sites, HTTP directories, image registries, or local loopback destinations. When strict mode is enabled, the necessary hosts or network ranges must be authorized; in that mode, a configured proxy or network reachability alone is not sufficient. Platform administrators can manage the switch and allowlist under **Settings → Security & access → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next management-node HTTP request or redirect after saving, without restarting the server; response bodies already being read are not interrupted. Saving the page writes back to the same configuration file. If another page or a file edit has changed it, reload before saving to avoid overwriting another administrator's changes. A missing, unreadable, invalid, or over-1-MiB configuration file temporarily denies ordinary private and local loopback destinations while public access retains its existing policy; repairing the file restores the valid policy on the next request. Special metadata, link-local, and reserved addresses remain prohibited. See [Outbound HTTP Proxy Policy](../reference/configuration.md#出站-http-代理策略).
+The management node needs no allowlist by default to access ordinary private model sites, HTTP directories, image registries, or local loopback destinations. When strict mode is enabled, the necessary hosts or network ranges must be authorized; in that mode, a configured proxy or network reachability alone is not sufficient. Platform administrators can manage the switch and allowlist under **Settings → Network & security → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next management-node HTTP request or redirect after saving, without restarting the server; response bodies already being read are not interrupted. Saving the page writes back to the same configuration file. If another page or a file edit has changed it, reload before saving to avoid overwriting another administrator's changes. A missing, unreadable, invalid, or over-1-MiB configuration file temporarily denies ordinary private and local loopback destinations while public access retains its existing policy; repairing the file restores the valid policy on the next request. Special metadata, link-local, and reserved addresses remain prohibited. See [Outbound HTTP Proxy Policy](../reference/configuration.md#出站-http-代理策略).
 
 | Registered Source | If Reading Fails |
 |---|---|
@@ -185,7 +185,7 @@ The endpoint is `POST /api/v1/pull/source-rules/test`.
 
 Sync-group names must be unique after trimming, are case-sensitive, and are limited to 64 UTF-8 bytes for both create and rename. The list and delete confirmation show `#ID`. Upgrades deterministically suffix historical duplicate names by ID while preserving every group ID, node selector and rate limit.
 
-Add or edit a group under **Settings → Image & model pulls → Sync groups**, use node labels to define its scope, set a copy rate limit, and save. Then check that the source node matches your expectations in the deployment's acquisition estimate or actual copy progress. Nodes automatically copy images and models only from nodes in the same sync group:
+Add or edit a group under **Settings → Nodes & resources → Pull sources → Sync groups**, use node labels to define its scope, set a copy rate limit, and save. Then check that the source node matches your expectations in the deployment's acquisition estimate or actual copy progress. Nodes automatically copy images and models only from nodes in the same sync group:
 
 - A node in multiple groups can copy from any node in those groups. If two nodes share multiple groups, the strictest rate limit applies.
 - A node that belongs to no group does not copy automatically. You can only initiate copies manually from the Models or Images page.
@@ -198,7 +198,7 @@ The network used for copying is still selected according to [Storage Sync Networ
 
 ## Credentials
 
-Add entries under **Settings → Image & model pulls → Credentials** according to the table below, with one entry per host. After saving, use **Test login**, then verify with an actual pull on the target node. Passwords and tokens are stored encrypted and are never returned by the API or displayed again on the page.
+Add entries under **Settings → Nodes & resources → Pull sources → Credentials** according to the table below, with one entry per host. After saving, use **Test login**, then verify with an actual pull on the target node. Passwords and tokens are stored encrypted and are never returned by the API or displayed again on the page.
 
 | Type | What to Enter | How It Is Used |
 |---|---|---|
@@ -212,7 +212,7 @@ Add entries under **Settings → Image & model pulls → Credentials** according
 
 ## Proxies
 
-Add an entry under **Settings → Image & model pulls → Proxies**, fill in the fields below, and save. Use **Preview the proxy a node uses** to confirm the match scope, then open the target node details and check whether **Pull proxy** is applied. For Docker, also follow the [dockerd](#dockerd) status guidance below.
+Add an entry under **Settings → Nodes & resources → Pull sources → Proxies**, fill in the fields below, and save. Use **Preview the proxy a node uses** to confirm the match scope, then open the target node details and check whether **Pull proxy** is applied. For Docker, also follow the [dockerd](#dockerd) status guidance below.
 
 | Field | Meaning |
 |---|---|

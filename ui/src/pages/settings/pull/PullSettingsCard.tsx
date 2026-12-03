@@ -1,10 +1,13 @@
-import { Card, Tabs, Typography } from "antd";
+import { useState } from "react";
+import { Typography } from "antd";
+import { TabItem, TabPanel, Tabs, TabsList } from "@/components/ui/tabs";
 import { useTranslation } from "react-i18next";
 import PullProxies from "./PullProxies";
 import PullSourceRules from "./PullSourceRules";
 import Credentials from "./Credentials";
 import SyncGroups from "./SyncGroups";
 import { HelpTip } from "../../../ui-kit/HelpTip";
+import SettingsSection from "../SettingsSection";
 
 /**
  * PullSettingsCard is where an operator says how nodes get images and models:
@@ -13,20 +16,24 @@ import { HelpTip } from "../../../ui-kit/HelpTip";
  * deployment carries no source of its own; every node reads these when it
  * pulls (ADR 0048).
  */
+const PULL_TABS = ["rules", "proxies", "groups", "credentials"] as const;
+
 export default function PullSettingsCard() {
   const { t } = useTranslation("settings");
+  const [tab, setTab] = useState<(typeof PULL_TABS)[number]>("rules");
   return (
-    <Card id="pull-settings" title={t("pull.title")}>
+    <SettingsSection id="pull-settings" title={t("pull.title")}>
       <Typography.Paragraph type="secondary">{t("pull.description")} <HelpTip content={t("pull.descriptionHelp")} /></Typography.Paragraph>
-      <Tabs
-        destroyInactiveTabPane
-        items={[
-          { key: "rules", label: t("pull.tabs.rules"), children: <PullSourceRules /> },
-          { key: "proxies", label: t("pull.tabs.proxies"), children: <PullProxies /> },
-          { key: "groups", label: t("pull.tabs.groups"), children: <SyncGroups /> },
-          { key: "credentials", label: t("pull.tabs.credentials"), children: <Credentials /> },
-        ]}
-      />
-    </Card>
+      {/* The kinds of pull setting are a smaller choice inside the card: pills, not underlined tabs. Only the open one is mounted. */}
+      <Tabs value={tab} onValueChange={(value) => setTab(value as (typeof PULL_TABS)[number])} variant="pill" color="default">
+        <TabsList aria-label={t("pull.title")} className="mb-3">
+          {PULL_TABS.map((key) => <TabItem key={key} value={key} label={t(`pull.tabs.${key}`)} />)}
+        </TabsList>
+        <TabPanel value="rules">{tab === "rules" && <PullSourceRules />}</TabPanel>
+        <TabPanel value="proxies">{tab === "proxies" && <PullProxies />}</TabPanel>
+        <TabPanel value="groups">{tab === "groups" && <SyncGroups />}</TabPanel>
+        <TabPanel value="credentials">{tab === "credentials" && <Credentials />}</TabPanel>
+      </Tabs>
+    </SettingsSection>
   );
 }

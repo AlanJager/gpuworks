@@ -6,11 +6,11 @@ import { createI18n } from "./helpers/dom.ts";
 
 const { i18n, locale } = await createI18n(["common", "consoleBanners"]);
 const zh = await createI18n(["common", "consoleBanners"], "zh");
-const { cleanup, render, screen, waitFor, act } = await import("@testing-library/react");
+const { cleanup, render, screen, waitFor, act, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
 const manifestModule = await import("../src/consoleManifest.ts");
-const ConsoleBanners = (await import("../src/app/ConsoleBanners.tsx")).default;
+const { default: ConsoleBanners, ConsoleTopBanners } = await import("../src/app/ConsoleBanners.tsx");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
 const { resetBannerAckForTest, bannerAckStorageKey, useBannerAck } = await import("../src/extensions/bannerAck.ts");
 const { SessionUserContext } = await import("../src/components/sessionUser.ts");
@@ -18,6 +18,7 @@ type ConsoleManifest = import("../src/consoleManifest.ts").ConsoleManifest;
 
 const c = locale.common as Record<string, any>;
 const ack = (locale.consoleBanners as Record<string, string>).acknowledge;
+const reminders = (locale.consoleBanners as Record<string, string>).reminders;
 const original = manifestModule.consoleManifestApi.manifest;
 afterEach(() => {
   cleanup(); manifestModule.consoleManifestApi.manifest = original; resetConsoleManifestForTest();
@@ -51,6 +52,7 @@ function renderBanners(withI18n = i18n, path = "/dashboard", userID: number | nu
     <I18nextProvider i18n={withI18n}>
       <SessionUserContext.Provider value={userID === null ? undefined : { id: userID, username: "ops", role: "admin" }}>
         <MemoryRouter initialEntries={[path]}>
+          <ConsoleTopBanners />
           <ConsoleBanners />
           <Routes><Route path="*" element={<Where />} /></Routes>
         </MemoryRouter>
@@ -68,7 +70,7 @@ test("nothing shows while the manifest loads", async () => {
   renderBanners();
   await waitFor(() => assert.equal(calls(), 1));
   assert.equal(region(), null);
-  await act(async () => { resolve(manifest([{ id: "b", severity: "info", message: { code: "FEATURE_UNAVAILABLE", params: { feature: "audit" }, message: "x" } }])); });
+  await act(async () => { resolve(manifest([{ id: "b", severity: "warning", message: { code: "FEATURE_UNAVAILABLE", params: { feature: "audit" }, message: "x" } }])); });
   assert.ok(await screen.findByRole("region", { name: c.consoleBanners.region }));
 });
 
@@ -99,21 +101,22 @@ test("banners render in the server's order with their code's text and severity",
   renderBanners();
   const box = await screen.findByRole("region", { name: c.consoleBanners.region });
   const notes = box.querySelectorAll("[data-slot=alert]");
-  assert.equal(notes.length, 3);
+  // A banner that only informs is the strip above the console, not a notice over the page.
+  assert.equal(notes.length, 2);
+  const strip = screen.getByRole("region", { name: reminders });
+  assert.ok(strip.textContent?.includes("Plain English fallback"));
+  assert.equal(strip.querySelector("a"), null);
   assert.equal(notes[0].getAttribute("data-status"), "warning");
   assert.equal(notes[1].getAttribute("data-status"), "danger");
   assert.equal(notes[1].getAttribute("role"), "alert");
-  assert.equal(notes[2].getAttribute("data-status"), "info");
   assert.ok(notes[0].textContent?.includes(c.apiError.FEATURE_READ_ONLY.replace("{{feature}}", "audit")));
   assert.ok(notes[1].textContent?.includes(c.apiError.FEATURE_UNAVAILABLE.replace("{{feature}}", "sso")));
-  // A code the console has no text for falls back to the server's English.
-  assert.ok(notes[2].textContent?.includes("Plain English fallback"));
+  // A code the console has no text for falls back to the server's English (the strip, above).
   // An outside link opens in a new tab; a banner without a link has none.
   const outside = screen.getAllByRole("link", { name: c.consoleBanners.details })[1];
   assert.equal(outside.getAttribute("href"), "https://example.invalid/sso");
   assert.equal(outside.getAttribute("target"), "_blank");
   assert.ok((outside.getAttribute("rel") ?? "").includes("noopener"));
-  assert.equal(notes[2].querySelector("a"), null);
 });
 
 test("a banner's console link is reached and followed with the keyboard", async () => {
@@ -131,24 +134,61 @@ test("a banner's console link is reached and followed with the keyboard", async 
 test("a banner is left out on the page its link opens and shown everywhere else", async () => {
   const readOnly = { code: "FEATURE_READ_ONLY", params: { feature: "audit" }, message: "x" };
   stub(manifest([
-    { id: "here", severity: "warning", message: readOnly, link: "/x?tab=second#top" },
-    { id: "elsewhere", severity: "info", message: { code: "NO_SUCH_CODE", message: "Elsewhere" }, link: "/x/other" },
-    { id: "outside", severity: "info", message: { code: "NO_SUCH_CODE", message: "Outside" }, link: "https://example.invalid/x" },
-    { id: "plain", severity: "info", message: { code: "NO_SUCH_CODE", message: "No link" } },
+    { id: "here", severity: "warning", message: readOnly, link: "/x?tab=second" },
+    { id: "part", severity: "warning", message: { code: "NO_SUCH_CODE", message: "One part" }, link: "/x#part" },
+    { id: "elsewhere", severity: "warning", message: { code: "NO_SUCH_CODE", message: "Elsewhere" }, link: "/x/other" },
+    { id: "outside", severity: "warning", message: { code: "NO_SUCH_CODE", message: "Outside" }, link: "https://example.invalid/x" },
+    { id: "plain", severity: "warning", message: { code: "NO_SUCH_CODE", message: "No link" } },
   ]));
   const shown = () => [...(region()?.querySelectorAll("[data-slot=alert]") ?? [])].map((note) => note.textContent ?? "");
   renderBanners(i18n, "/dashboard");
-  await waitFor(() => assert.equal(shown().length, 4));
+  await waitFor(() => assert.equal(shown().length, 5));
   cleanup();
   for (const path of ["/x", "/x/"]) {
     renderBanners(i18n, path);
-    await waitFor(() => assert.equal(shown().length, 3, path));
+    await waitFor(() => assert.equal(shown().length, 4, path));
     const texts = shown();
     assert.equal(texts.some((text) => text.includes(c.apiError.FEATURE_READ_ONLY.replace("{{feature}}", "audit"))), false, `${path}: the banner linking here is left out`);
     assert.ok(texts.some((text) => text.includes("Elsewhere")), "a link to another page, even one below it, still shows");
     assert.ok(texts.some((text) => text.includes("Outside")) && texts.some((text) => text.includes("No link")));
+    // A link to one part of the page (its fragment) is that part only.
+    assert.ok(texts.some((text) => text.includes("One part")), `${path}: a link to another part of the page still shows`);
     cleanup();
   }
+  renderBanners(i18n, "/x#part");
+  await waitFor(() => assert.equal(shown().length, 3));
+  assert.equal(shown().some((text) => text.includes("One part")), false, "the part its link opens leaves it out");
+});
+
+test("a banner that only informs is a strip above the console on every page, its link left out on the page it opens", async () => {
+  stub(manifest([{ id: "soon", severity: "info", message: { code: "NO_SUCH_CODE", message: "Renew soon" }, link: "/x/renew" }]));
+  renderBanners(i18n, "/dashboard");
+  const strip = await screen.findByRole("region", { name: reminders });
+  assert.ok(strip.textContent?.includes("Renew soon"));
+  assert.equal(region(), null, "it is not a notice over the page");
+  assert.equal(strip.querySelector("a")?.getAttribute("href"), "/x/renew");
+  assert.equal(strip.querySelector("button"), null, "a banner without an ack_key cannot be closed");
+  // The strip's height is part of the chrome over the page.
+  await waitFor(() => assert.match(document.documentElement.style.getPropertyValue("--app-banner-height"), /^\d+px$/));
+  cleanup();
+  assert.equal(document.documentElement.style.getPropertyValue("--app-banner-height"), "", "gone with the strip");
+  renderBanners(i18n, "/x/renew");
+  const here = await screen.findByRole("region", { name: reminders });
+  assert.ok(here.textContent?.includes("Renew soon"), "it still shows on the page it links to");
+  assert.equal(here.querySelector("a"), null, "without a link to where the viewer already is");
+});
+
+test("a strip with an ack_key closes for this user and stays closed", async () => {
+  stub(manifest([{ id: "soon", severity: "info", message: { code: "NO_SUCH_CODE", message: "Renew soon" }, ack_key: "soon:30" }]));
+  const user = renderBanners();
+  const strip = await screen.findByRole("region", { name: reminders });
+  await user.click(within(strip).getByRole("button", { name: ack }));
+  await waitFor(() => assert.equal(screen.queryByRole("region", { name: reminders }), null));
+  assert.equal(window.localStorage.getItem(bannerAckStorageKey(7, "soon:30")) !== null, true);
+  cleanup();
+  renderBanners();
+  await act(async () => {});
+  assert.equal(screen.queryByRole("region", { name: reminders }), null);
 });
 
 test("banners render in Chinese", async () => {
@@ -165,7 +205,7 @@ const shownTexts = () => [...(region()?.querySelectorAll("[data-slot=alert]") ??
 
 test("only a banner with an ack_key offers to be acknowledged", async () => {
   stub(manifest([
-    { id: "soon", severity: "info", message: reminder, link: "/x/renew", ack_key: "soon:30" },
+    { id: "soon", severity: "warning", message: reminder, link: "/x/renew", ack_key: "soon:30" },
     { id: "held", severity: "danger", message: { code: "NO_SUCH_CODE", message: "Nodes held" }, link: "/x/renew" },
   ]));
   renderBanners();
@@ -181,7 +221,7 @@ test("only a banner with an ack_key offers to be acknowledged", async () => {
 
 test("acknowledging a banner hides it for this user, keeps the others, and survives a reload", async () => {
   stub(manifest([
-    { id: "soon", severity: "info", message: reminder, ack_key: "soon:30" },
+    { id: "soon", severity: "warning", message: reminder, ack_key: "soon:30" },
     { id: "plain", severity: "warning", message: { code: "NO_SUCH_CODE", message: "Other matter" } },
   ]));
   const user = renderBanners();
@@ -200,14 +240,14 @@ test("acknowledging a banner hides it for this user, keeps the others, and survi
 
 test("a banner raised again under a new key shows again", async () => {
   window.localStorage.setItem(bannerAckStorageKey(7, "soon:30"), "1");
-  stub(manifest([{ id: "soon", severity: "info", message: reminder, ack_key: "soon:7" }]));
+  stub(manifest([{ id: "soon", severity: "warning", message: reminder, ack_key: "soon:7" }]));
   renderBanners();
   assert.ok(await screen.findByText("Renew soon"));
   assert.ok(screen.getByRole("button", { name: ack }));
 });
 
 test("an acknowledgement made elsewhere, in this tab or another, hides the banner at once", async () => {
-  stub(manifest([{ id: "soon", severity: "info", message: reminder, ack_key: "soon:30" }]));
+  stub(manifest([{ id: "soon", severity: "warning", message: reminder, ack_key: "soon:30" }]));
   function Elsewhere() {
     const ack = useBannerAck();
     return <button type="button" onClick={() => ack.acknowledge("soon:30")}>elsewhere</button>;
@@ -236,7 +276,7 @@ test("an acknowledgement made elsewhere, in this tab or another, hides the banne
 });
 
 test("a banner is acknowledged with the keyboard, and in Chinese", async () => {
-  stub(manifest([{ id: "soon", severity: "info", message: reminder, ack_key: "soon:30" }]));
+  stub(manifest([{ id: "soon", severity: "warning", message: reminder, ack_key: "soon:30" }]));
   const zack = (zh.locale.consoleBanners as Record<string, string>).acknowledge;
   const user = renderBanners(zh.i18n);
   const button = await screen.findByRole("button", { name: zack });
@@ -262,8 +302,8 @@ function SignedIn({ user }: { user?: { id: number; username: string; role: strin
 test("until the signed-in user is known a banner with a key waits, so an acknowledged one never flashes", async () => {
   window.localStorage.setItem(bannerAckStorageKey(7, "done:30"), "1");
   stub(manifest([
-    { id: "done", severity: "info", message: { code: "NO_SUCH_CODE", message: "Already acknowledged" }, ack_key: "done:30" },
-    { id: "soon", severity: "info", message: reminder, ack_key: "soon:30" },
+    { id: "done", severity: "warning", message: { code: "NO_SUCH_CODE", message: "Already acknowledged" }, ack_key: "done:30" },
+    { id: "soon", severity: "warning", message: reminder, ack_key: "soon:30" },
     { id: "held", severity: "danger", message: { code: "NO_SUCH_CODE", message: "Nodes held" } },
   ]));
   const { rerender } = render(<SignedIn />);
@@ -279,7 +319,7 @@ test("until the signed-in user is known a banner with a key waits, so an acknowl
 });
 
 test("an acknowledgement made before the user is known records nothing", async () => {
-  stub(manifest([{ id: "soon", severity: "info", message: reminder, ack_key: "soon:30" }]));
+  stub(manifest([{ id: "soon", severity: "warning", message: reminder, ack_key: "soon:30" }]));
   let acknowledge!: (key: string) => void;
   function Probe() {
     const a = useBannerAck();
@@ -314,7 +354,7 @@ breakStorage.counts = () => ({ reads: 0, writes: 0 });
 
 test("with storage refusing reads and writes a banner still shows and an acknowledgement holds for this visit", async () => {
   stub(manifest([
-    { id: "soon", severity: "info", message: reminder, ack_key: "soon:30" },
+    { id: "soon", severity: "warning", message: reminder, ack_key: "soon:30" },
     { id: "other", severity: "warning", message: { code: "NO_SUCH_CODE", message: "Other matter" } },
   ]));
   const restore = breakStorage();
@@ -344,7 +384,7 @@ test("with storage refusing reads and writes a banner still shows and an acknowl
 
 test("after an acknowledgement focus moves to the next banner's control, or past the banners, never to the body", async () => {
   stub(manifest([
-    { id: "soon", severity: "info", message: reminder, ack_key: "soon:30" },
+    { id: "soon", severity: "warning", message: reminder, ack_key: "soon:30" },
     { id: "other", severity: "warning", message: { code: "NO_SUCH_CODE", message: "Other matter" }, link: "/x/other" },
   ]));
   const user = userEvent.setup();
@@ -367,7 +407,7 @@ test("after an acknowledgement focus moves to the next banner's control, or past
   cleanup();
   window.localStorage.clear();
   // The last banner gone, focus moves past the banners to the page.
-  stub(manifest([{ id: "soon", severity: "info", message: reminder, ack_key: "soon:30" }]));
+  stub(manifest([{ id: "soon", severity: "warning", message: reminder, ack_key: "soon:30" }]));
   resetConsoleManifestForTest();
   render(
     <I18nextProvider i18n={i18n}>

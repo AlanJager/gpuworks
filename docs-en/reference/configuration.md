@@ -193,7 +193,7 @@ New or changed administrator passwords must contain 8–128 Unicode characters a
 
 Sensitive files default to owner-only access (`0600`). A Linux systemd installation explicitly bound to this binary and a non-root service account may use its trusted service group (`0660`); group membership grants access to platform credentials. macOS and standalone servers do not implicitly trust ordinary primary groups. Startup, install and upgrade harden existing credentials, databases and sidecars, and recognized backups; temporary database snapshots are owner-only. Failure to protect a file stops the operation: repair the reported owner/service-group permissions and retry. Generated passwords are not written to service logs.
 
-- Model download mirrors: configure site rules under Settings → Pull Settings; there is no longer a startup argument (`--model-endpoint` remains only for in-process test fixtures: one site rule per site, pointing to that endpoint, without origin fallback, for the management node).
+- Model download mirrors: configure site rules under Settings → Nodes & resources → Pull sources; there is no longer a startup argument (`--model-endpoint` remains only for in-process test fixtures: one site rule per site, pointing to that endpoint, without origin fallback, for the management node).
 
 ### Plugin Trust and Site Policy
 
@@ -228,7 +228,7 @@ plugins:
 
 ## Pull Proxies and Outbound Access
 
-Configure proxies for model downloads and image pulls under Settings → Pull Settings → Proxies. The "Network" setting and node network overrides no longer exist (`network`, `network:<nodeID>`, `/settings/network`, `/nodes/{uuid}/network`; the last returns 410). Proxies are ordered entries; see [Configure Image and Model Pulls](../how-to/configure-pull-settings.md#代理) for fields, selection behavior, and `no_proxy` syntax:
+Configure proxies for model downloads and image pulls under Settings → Nodes & resources → Pull sources → Proxies. The "Network" setting and node network overrides no longer exist (`network`, `network:<nodeID>`, `/settings/network`, `/nodes/{uuid}/network`; the last returns 410). Proxies are ordered entries; see [Configure Image and Model Pulls](../how-to/configure-pull-settings.md#代理) for fields, selection behavior, and `no_proxy` syntax:
 
 | Field | Description |
 |---|---|
@@ -246,7 +246,7 @@ Outbound URL hostnames accept only ASCII; convert internationalized domain names
 
 By default, user-configurable HTTP sources on the management node do not restrict ordinary private or local loopback destinations. Private model mirrors, registries, AI endpoints, and OTLP collectors require no additional allowlist configuration. All DNS answers are still checked before connection, and the connection is bound to a validated IP; every redirect step is validated again, and special metadata, link-local, and reserved addresses remain denied. URL credentials, IPv4 mapping, DNS rebinding, and secondary proxy resolution cannot bypass these target checks.
 
-Platform administrators can view and change the policy under **Settings → Security & access → Outbound access policy**. **Restrict access to private hosts** is off by default. When enabled, enter one exact hostname, IP address, or CIDR per line under **Allowed private hosts**. Turning the switch off preserves the entered list. **Save** writes both fields to the active `server.yaml` and applies them to the next request or redirect without restarting.
+Platform administrators can view and change the policy under **Settings → Network & security → Outbound access policy**. **Restrict access to private hosts** is off by default. When enabled, enter one exact hostname, IP address, or CIDR per line under **Allowed private hosts**. Turning the switch off preserves the entered list. **Save** writes both fields to the active `server.yaml` and applies them to the next request or redirect without restarting.
 
 
 With strict mode enabled, HTTP model directories, community repository browsing, manually entered image archive sources, AI services, collectors, credential login tests, model site rules used by the management node, and external benchmarks run from the server offer **Automatically add this host to the allowlist** beside the source address. Create and edit use the same authorization action. Selecting it alone does not save anything. On Save, Parse, Test, or the corresponding action, the platform checks the target again, appends only the selected eligible host to the existing list, and continues the original action. Unselected hosts do not change the list; changing the hostname requires selecting it again.
@@ -319,7 +319,7 @@ Requests prefer the management node's outbound proxy (the first proxy selected i
 
 `agent` and `gpu` each allow at most 16 entries; excess entries are merged into `other`, and names are limited to 64 bytes. No hostnames, IPs, usernames, deployment information, or model information is included. Parameters are sent only to the three built-in release sources: command-line `--source` or self-hosted sites receive ordinary requests without parameters. Parameters accompany checks, so their frequency is the check frequency (at most once per hour for the same channel). With `usage_report` disabled, only `id`, `v`, and `agent` remain. With `auto_check_updates` disabled, no parameters are sent; manual "Check for updates" also never includes parameters. See [User Experience Improvement Program](usage-report.md) for the program's separate daily reports.
 
-**Image pull addresses** are no longer a single setting. They are determined by [Pull Settings](../how-to/configure-pull-settings.md): under Settings → Pull Settings,
+**Image pull addresses** are no longer a single setting. They are determined by [Pull Settings](../how-to/configure-pull-settings.md): under Settings → Nodes & resources → Pull sources,
 source rules (`/api/v1/pull/source-rules`, where image rules and model site rules share a table), sync groups (`/api/v1/pull/sync-groups`), proxies (`/api/v1/pull/proxies`), and credentials (`/api/v1/pull/credentials`; the old `/api/v1/pull/registry-credentials*` returns 410).
 `PUT /api/v1/settings/image_registry_rewrites`, `image_registry_mirrors`, and image acceleration preset settings return 410 `SETTING_REMOVED`.
 System images no longer include built-in third-party Docker Hub accelerators; official images have a copy on Docker Hub, quay.io, and Huawei Cloud SWR, ordered by reachability on each node.
@@ -362,7 +362,7 @@ The request body is merged into the current value, changing only the keys it con
 
 At startup and every 6 hours after, the server trims events to these two limits, oldest first, in small batches, giving up the database write between batches so other writes are not held up for long; it deletes only as many as the limits require. When the server stops, a trim stops between batches and the next one picks up the rest. The byte count is estimated from the characters of an event's text (message, parameters, event code): a multi-byte character such as Chinese counts as one, so actual usage can exceed the set value.
 
-The memory of processes outside the platform is a reading taken once a minute, not a limit they keep to; when they grow, the headroom keeps them and the instances on the same card from running out of memory. Setting both keys to 0 keeps no headroom; use it only when those processes hold a fixed amount (for example an inference engine that takes its memory once at startup). A change applies at once to later placements, to quota changes in place and to the allocatable memory in the GPU list; running instances are not affected. In the console it is under Settings › Nodes & deployments › Deployment.
+The memory of processes outside the platform is a reading taken once a minute, not a limit they keep to; when they grow, the headroom keeps them and the instances on the same card from running out of memory. Setting both keys to 0 keeps no headroom; use it only when those processes hold a fixed amount (for example an inference engine that takes its memory once at startup). A change applies at once to later placements, to quota changes in place and to the allocatable memory in the GPU list; running instances are not affected. In the console it is under Settings › Inference services › Deployment.
 
 If values saved by older versions lack new keys, those keys use factory defaults when read. If the stored value cannot be parsed or is out of range, the entire value falls back to factory defaults.
 

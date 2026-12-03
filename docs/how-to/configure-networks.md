@@ -14,7 +14,7 @@
 ## 监听地址与「别人怎么连过来」
 
 server 自己不存、也不推断对外地址（见 [ADR 0025](../adr/0025-server-holds-no-external-address.md)）。
-设置 → 通用里的「监听地址」卡片（即 `server.yaml` 的 `listen.*`，修改方法见[配置参考](../reference/configuration.md#在控制台修改监听地址)）只决定 server 在**本机**绑定哪些 `IP:端口`；别人用域名、反向代理还是 NAT 转发连过来，由调用方自己选择。
+设置 → 网络与安全里的「监听地址」卡片（即 `server.yaml` 的 `listen.*`，修改方法见[配置参考](../reference/configuration.md#在控制台修改监听地址)）只决定 server 在**本机**绑定哪些 `IP:端口`；别人用域名、反向代理还是 NAT 转发连过来，由调用方自己选择。
 UI 里需要填 server 地址的地方都用浏览器当前访问的地址预填，可以改成域名或反代地址；API 对应字段 `server_url` 必须显式传入。
 改 `listen.agent` 会影响**已装**的 agent：它们只拨打安装命令里那个地址，该地址不再转发到新监听地址时就会离线，直到转发修好或重装。
 
@@ -177,7 +177,7 @@ server 的拨号不绑定源地址，按本机路由表选择；同网段有服�
 
 ## 节点代理与下载地址
 
-节点出网用的代理（`http_proxy` / `https_proxy` / `no_proxy`）和模型、镜像的下载地址（镜像站、内网代理、禁止回源）不在这里配，它们与上面的存储同步 / 参数 / 服务网络是不同的东西：在设置 → 镜像与模型拉取里按节点标签配置，分别是「代理」和「来源规则」。节点详情有只读的「拉取代理」卡片，显示这台节点实际用的代理和 dockerd 状态。规则、代理、示例与排障见[配置镜像与模型拉取](configure-pull-settings.md)，docker 节点的 dockerd 代理见[其中的 dockerd 一节](configure-pull-settings.md#dockerd)。
+节点出网用的代理（`http_proxy` / `https_proxy` / `no_proxy`）和模型、镜像的下载地址（镜像站、内网代理、禁止回源）不在这里配，它们与上面的存储同步 / 参数 / 服务网络是不同的东西：在设置 → 节点与资源 → 拉取来源里按节点标签配置，分别是「代理」和「来源规则」。节点详情有只读的「拉取代理」卡片，显示这台节点实际用的代理和 dockerd 状态。规则、代理、示例与排障见[配置镜像与模型拉取](configure-pull-settings.md)，docker 节点的 dockerd 代理见[其中的 dockerd 一节](configure-pull-settings.md#dockerd)。
 
 agent 每 10 秒采集各网卡与 RDMA 端口的收发速率、错误与拥塞，以及按角色的节点流量。指标名称、标签和口径见[网络监控指标](../reference/network-metrics.md)。
 

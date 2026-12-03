@@ -7,7 +7,7 @@ This guide explains how to register a model, download it to a selected storage, 
 **Prerequisites**:
 
 - When downloading, registering a node path, or copying between nodes, the nodes involved are online. See [Connect Nodes](connect-nodes.md). Registering only a public model source does not require an existing target node.
-- Public downloads: the node can access the selected source (Hugging Face or ModelScope), or you have configured a proxy and site rules (mirror sites or internal proxies) for it under **Settings → Image & model pulls**. See [Configure Image and Model Pulls](configure-pull-settings.md).
+- Public downloads: the node can access the selected source (Hugging Face or ModelScope), or you have configured a proxy and site rules (mirror sites or internal proxies) for it under **Settings → Nodes & resources → Pull sources**. See [Configure Image and Model Pulls](configure-pull-settings.md).
 - Peer sync: at least one online node holds a complete copy, and both endpoints can connect directly (automatic copying also requires them to be in the same sync group). For all prerequisites, see [Sync Models and Images Between Nodes](peer-sync-models.md).
 
 ## Register and Download a Model

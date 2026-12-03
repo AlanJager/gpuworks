@@ -13,7 +13,7 @@ For deployment steps, see [Multi-Node Inference](multi-node-inference.md) and [P
 ## Listen Addresses and How Others Connect
 
 The server neither stores nor infers its external address (see [ADR 0025](../adr/0025-server-holds-no-external-address.md)).
-The **Listen addresses** card under Settings → General (the `listen.*` settings in `server.yaml`; see the [configuration reference](../reference/configuration.md#在控制台修改监听地址) for how to change them) only determines which `IP:port` addresses the server binds to **locally**. Callers choose whether to connect through a domain name, reverse proxy, or NAT forwarding.
+The **Listen addresses** card under Settings → Network & security (the `listen.*` settings in `server.yaml`; see the [configuration reference](../reference/configuration.md#在控制台修改监听地址) for how to change them) only determines which `IP:port` addresses the server binds to **locally**. Callers choose whether to connect through a domain name, reverse proxy, or NAT forwarding.
 UI fields that require a server address are prefilled with the address currently used by your browser. You can change it to a domain name or reverse proxy address; the corresponding API field, `server_url`, must be supplied explicitly.
 Changing `listen.agent` affects **already installed** agents: they only dial the address in their installation command. If that address no longer forwards to the new listen address, they go offline until forwarding is fixed or the agents are reinstalled.
 
@@ -185,7 +185,7 @@ After networks, attachments, or node labels change, the server sends updated con
 
 ## Node Proxies and Download Addresses
 
-Node outbound proxies (`http_proxy` / `https_proxy` / `no_proxy`) and model/image download addresses (mirrors, internal proxies, and disabling origin fallback) are not configured here. They are separate from the storage-sync, compute, and serving networks described above. Configure them by node label under Settings → Image & model pulls, in **Proxy** and **Source rules**, respectively. Node details include a read-only **Pull proxy** card showing the proxy this node actually uses and its dockerd status. For rules, proxies, examples, and troubleshooting, see [Configure Image and Model Pulls](configure-pull-settings.md). For the dockerd proxy on Docker nodes, see the [dockerd section](configure-pull-settings.md#dockerd).
+Node outbound proxies (`http_proxy` / `https_proxy` / `no_proxy`) and model/image download addresses (mirrors, internal proxies, and disabling origin fallback) are not configured here. They are separate from the storage-sync, compute, and serving networks described above. Configure them by node label under Settings → Nodes & resources → Pull sources, in **Proxy** and **Source rules**, respectively. Node details include a read-only **Pull proxy** card showing the proxy this node actually uses and its dockerd status. For rules, proxies, examples, and troubleshooting, see [Configure Image and Model Pulls](configure-pull-settings.md). For the dockerd proxy on Docker nodes, see the [dockerd section](configure-pull-settings.md#dockerd).
 
 Every 10 seconds, the agent collects transmit and receive rates, errors, and congestion for each interface and RDMA port, as well as node traffic by role. For metric names, labels, and measurement definitions, see [Network Metrics](../reference/network-metrics.md).
 

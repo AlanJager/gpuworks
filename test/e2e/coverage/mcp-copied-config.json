@@ -42,7 +42,7 @@
       "request": "URL fragment #access (client navigation)",
       "persistence": "URL fragment; refresh restores tab",
       "covered": [
-        "real Security & access tab click sets aria-selected=true and /settings#access",
+        "real Integrations menu entry click sets aria-current=page and /settings#integrations",
         "each toggle reload preserves #access and MCP switch state",
         "API key link then browser back returns to #access with access tab selected and MCP off"
       ],
