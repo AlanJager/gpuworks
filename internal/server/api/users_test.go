@@ -283,6 +283,46 @@ func TestTheAssistantNeverReadsAccountsOrIdentities(t *testing.T) {
 	}
 }
 
+// Disable and enable answer the account as stored: updated_at is the time
+// the write stored, the same a following list reads, not the value from
+// before the write.
+func TestDisableAndEnableAnswerTheStoredUpdatedAt(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	user, _ := disabledAccountUser(t, rig, "member")
+	listed := func() string {
+		t.Helper()
+		var list struct {
+			Items []map[string]any `json:"items"`
+		}
+		rec := rig.do(rig.session, http.MethodGet, "/api/v1/users", "")
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &list) != nil {
+			t.Fatalf("list = %d %s", rec.Code, rec.Body)
+		}
+		for _, item := range list.Items {
+			if item["username"] == "member" {
+				return item["updated_at"].(string)
+			}
+		}
+		t.Fatalf("member not listed: %s", rec.Body)
+		return ""
+	}
+	for _, action := range []string{"disable", "enable"} {
+		fixAccountTimes(t, rig)
+		rec := rig.do(rig.session, http.MethodPost, fmt.Sprintf("/api/v1/users/%d/%s", user.ID, action), "")
+		var body map[string]any
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
+			t.Fatalf("%s = %d %s", action, rec.Code, rec.Body)
+		}
+		if body["updated_at"] == "2026-11-02T09:00:00Z" {
+			t.Fatalf("%s answered the updated_at from before the write: %s", action, rec.Body)
+		}
+		if got, stored := body["updated_at"], listed(); got != stored {
+			t.Fatalf("%s answered updated_at %v, the list reads %v", action, got, stored)
+		}
+	}
+}
+
 // fixAccountTimes pins every account's and link's times, so wire JSON can be
 // compared byte for byte. It writes the columns straight, around the store's
 // own clock.
