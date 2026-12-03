@@ -177,6 +177,7 @@ func lockedChange(draft dto.DeploymentDraft, req *dto.DeployRequest) string {
 		"vram_limit_gib":       req.VRAMLimitGiB != 0 && gibBytes(req.VRAMLimitGiB) != gibBytes(was.VRAMLimitGiB),
 		"partition_backend":    req.PartitionBackend != "" && req.PartitionBackend != was.PartitionBackend,
 		"placement":            req.Placement != nil && !sameJSON(req.Placement, was.Placement),
+		"placement.units":      deployment.UnitsChanged(was.Placement, req.Placement),
 	}
 	for _, field := range draft.Locked {
 		if differs[field] {
@@ -343,7 +344,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := a.deployments().PrepareDistributedEdit(req, dp, dep.ID); err != nil {
 			return bad(err)
 		}
-		next.Placement = deployment.KeepStoredPlacement(dep.Placement, deployment.StoredPlacement(req.Placement, false))
+		edited, err := deployment.WithStoredUnits(dep.Placement, deployment.StoredPlacement(req.Placement, false))
+		if err != nil {
+			return internal(err)
+		}
+		next.Placement = deployment.KeepStoredPlacement(dep.Placement, edited)
 	}
 	if shape == deploymentShapePD {
 		if err := planning.CheckPDArgs(engine.Name(), launch.TemplateResidual, launch.UserResidual); err != nil {

@@ -98,6 +98,7 @@
     "running": "Some are still running or tearing down; stop or delete them first.",
     "row": "{{state}} · instances: {{count}}",
     "deleteWith": "Delete the node and these {{count}} deployments",
+    "agentUninstalled": "The agent is already uninstalled, so the node stays offline; deleting it again only removes its record.",
     "state": {
       "active": "running",
       "stopped": "stopped",

@@ -3,7 +3,9 @@ package store
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 )
 
 // A node a deployment names among its nodes, or runs an instance on, is not
@@ -176,5 +178,99 @@ func TestADeadNodesLeavingRowsDoNotKeepItsStoppedDeployment(t *testing.T) {
 	}
 	if _, err := st.NodeByUUID(dead.UUID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("node = %v, want it gone", err)
+	}
+}
+
+// The rows a node's deletion takes along are announced like any other
+// deleted instance, once the deletion commits: a snapshot kept by the
+// instance generation (the gateway's routes, a wake lease) is stale the
+// moment they are gone (GWKS-599).
+func TestDeletingANodeAnnouncesTheInstanceRowsThatGoWithIt(t *testing.T) {
+	st := newTestStore(t)
+	dead, err := st.RegisterNode("dead-node", HashToken("dead"), "dead-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := st.RegisterNode("other-node", HashToken("other"), "other-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, _ := st.CreateDeployment(&Deployment{Name: "moved", ServedName: "moved", NodeID: other.ID, NodeIDs: jsonUintList(other.ID), State: DeployActive})
+	for _, row := range []*Instance{
+		{UUID: "moved-removing", DeploymentID: dep.ID, NodeID: dead.ID, State: "removing"},
+		{UUID: "moved-pending", DeploymentID: dep.ID, NodeID: dead.ID, State: "pending-removal"},
+		{UUID: "moved-running", DeploymentID: dep.ID, NodeID: other.ID, State: "running"},
+	} {
+		if _, err := st.CreateInstance(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sub := st.Bus.Subscribe(16, "instance")
+	defer sub.Close()
+	before := st.Bus.Generation("instance")
+	if err := st.DeleteNode(dead.UUID); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Bus.Generation("instance"); got < before+2 {
+		t.Fatalf("instance generation %d -> %d, want it moved once per deleted row", before, got)
+	}
+	deleted := map[string]bool{}
+	for len(deleted) < 2 {
+		select {
+		case ev := <-sub.C():
+			if ev.Reason != "deleted" {
+				t.Fatalf("event %+v, want only deletions", ev)
+			}
+			deleted[ev.Key] = true
+		case <-time.After(2 * time.Second):
+			t.Fatalf("deleted instances announced: %v, want moved-removing and moved-pending", deleted)
+		}
+	}
+	if !deleted["moved-removing"] || !deleted["moved-pending"] {
+		t.Fatalf("deleted instances announced: %v", deleted)
+	}
+	select {
+	case ev := <-sub.C():
+		t.Fatalf("unexpected event %+v: the row on the other node stays", ev)
+	default:
+	}
+}
+
+// The reference check reads the nodes' instances and the deployments whose
+// node_id they are over the node indexes; of the stored node lists it reads
+// only those that can name another node (listsOtherNodes), never every
+// deployment's columns.
+func TestNodeReferenceQueriesUseTheNodeIndexes(t *testing.T) {
+	st := newTestStore(t)
+	for name, c := range map[string]struct{ query, index string }{
+		"instances on the nodes":   {"SELECT deployment_id, node_id FROM instances WHERE node_id IN (1, 2) AND state NOT IN ('removing', 'pending-removal')", "idx_instances_node_id"},
+		"deployments on the nodes": {"SELECT id, node_id FROM deployments WHERE node_id IN (1, 2)", "idx_deployments_node_id"},
+	} {
+		var plan []struct{ Detail string }
+		if err := st.DB().Raw("EXPLAIN QUERY PLAN " + c.query).Scan(&plan).Error; err != nil {
+			t.Fatal(err)
+		}
+		used := false
+		for _, p := range plan {
+			used = used || strings.Contains(p.Detail, c.index)
+		}
+		if !used {
+			t.Errorf("%s does not use %s: %v", name, c.index, plan)
+		}
+	}
+	// Single-node deployments are not read for their lists at all.
+	node, err := st.RegisterNode("n", HashToken("n"), "n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := st.CreateDeployment(&Deployment{Name: fmt.Sprint("single-", i), ServedName: fmt.Sprint("single-", i), NodeID: node.ID, NodeIDs: jsonUintList(node.ID), State: DeployStopped}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	multi, _ := st.CreateDeployment(&Deployment{Name: "multi", ServedName: "multi", NodeID: node.ID, NodeIDs: jsonUintList(node.ID, node.ID+1), NNodes: 2, State: DeployStopped})
+	var listed []Deployment
+	if err := st.DB().Select("ID").Where(listsOtherNodes).Find(&listed).Error; err != nil || len(listed) != 1 || listed[0].ID != multi.ID {
+		t.Fatalf("lists read = %+v, %v; want only the multi-node deployment's", listed, err)
 	}
 }
