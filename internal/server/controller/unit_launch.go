@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -254,8 +255,12 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	for index, inst := range insts {
 		launch := launches[index]
 		if reserveErr := c.inferenceNodeHandlerBeforeCreate(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, inst.UUID); reserveErr != nil {
-			if ctx.Err() != nil {
-				// The pass was cancelled, not refused.
+			// Only the platform refusing the cards is recorded and backed
+			// off from; a cancelled pass or a failure on this side (the
+			// local database, a ledger conflict) fails the pass, which the
+			// workqueue retries (provider.ReservationRefusedError).
+			var refused *provider.ReservationRefusedError
+			if ctx.Err() != nil || !errors.As(reserveErr, &refused) {
 				return false, fmt.Errorf("deployment %d external resource reservation: %w", dep.ID, reserveErr)
 			}
 			c.recordReservationRefused(dep, launches, index, reserveErr)
