@@ -1374,7 +1374,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | `ASCEND_SLEEP_EXPANDABLE_SEGMENTS` | 400 | 昇腾可休眠部署的环境变量开启了 `expandable_segments:True`（`params`：`variable`、`value`）：删掉或改为 `False` |
 | `ASCEND_SLEEP_ADDITIONAL_CONFIG_INVALID` | 400 | 模板的 `--additional-config` 不是 JSON 对象，平台无法合并 `weight_nz_mode`（`params`：`flag`、`value`）：修正模板 |
 | `SLEEP_INVALID_LEVEL` / `SLEEP_INVALID_MODE` | 400 | `level` 只能 `1` 或 `2`，`mode` 只能 `wait` 或 `abort` |
-| `WAKE_INSUFFICIENT_GPU_MEMORY` | 409 | 卡已被占用，放不回休眠实例；`params` 含 `gpu_indexes`、`shortfall_gib`、`occupants`，先停止或休眠占用者，或用 `?wait=true` 等位、`?yield=true` 让占用者休眠后唤醒 |
+| `WAKE_INSUFFICIENT_GPU_MEMORY` | 409 | 卡已被占用，放不回休眠实例；`params` 含 `gpu_indexes`、`shortfall_gib`、`occupants`（醒着的占用者）、`sleepers`（在卡上留着驻留显存的其他休眠部署）、`held_by`（`occupants`、`sleepers` 或 `unknown`，说明缺口由谁占着）和 `can_yield`（让占用者休眠能否腾出空间，只在 `held_by` 为 `occupants` 时为 true）。`held_by` 为 `occupants` 时先停止或休眠占用者，或用 `?wait=true` 等位、`?yield=true` 让占用者休眠后唤醒；为 `sleepers` 时休眠已经让不出更多，停止这些部署才能释放，或用 `?wait=true` 等位；为 `unknown` 时卡上没有可点名的占用方（例如同一次请求里先唤醒的副本用掉了空间），可以等位 |
 | `WAKE_GPU_HELD_OUTSIDE` | 409 | 卡被平台外的进程占着，平台看不到占用量，不允许唤醒（等位和让位也不行）；`params` 同上，`refused[].held_outside` 为 true。在节点上释放该进程后重试，见[卡被平台外进程占用](#卡被平台外进程占用) |
 | `WAKE_YIELD_BLOCKED` | 409 | 让位唤醒做不到，什么都没改：`params.occupants` 里有不可休眠的部署、PD 最后一个醒着的角色或平台外进程；改为等位，或手动处理占用者 |
 | `SLEEP_HOST_MEMORY_INSUFFICIENT` | 409 | L1 休眠需要把权重搬进主机内存，可用内存减去余量（总量的 5% 与 4 GiB 中较大者）放不下；`params` 含 `node`、`need_gib`、`available_gib`，改用 L2 |

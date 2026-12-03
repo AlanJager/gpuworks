@@ -113,6 +113,7 @@
       "yieldOk": "Put to sleep and wake",
       "yieldCancel": "Cancel",
       "theOccupants": "the occupants",
+      "hintWaitOnly": "Waiting wakes what fits now and wakes the rest when the GPUs free up (it gives up after {{limit}}).",
       "hint": "Waiting wakes what fits now and wakes the rest when the GPUs free up (it gives up after {{limit}}). Putting the occupants to sleep frees the GPUs first; if an occupant cannot sleep, nothing is changed.",
       "heldOutside": "A process outside the platform holds the GPU"
     },
@@ -1165,5 +1166,10 @@
     "unavailable": "Progress unavailable",
     "transferred": "Transferred {{size}}",
     "reload": "Reload"
+  },
+  "wakeRefusalError": {
+    "listSeparator": ", ",
+    "sleepers": "GPU {{gpu_indexes}} on {{node}} cannot take the sleeping instance back: {{shortfall_gib}} GiB short. The sleeping deployments {{sleepers}} keep part of its memory; stopping them frees it.",
+    "unknown": "GPU {{gpu_indexes}} on {{node}} cannot take the sleeping instance back: {{shortfall_gib}} GiB short."
   }
 }
