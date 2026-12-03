@@ -2212,6 +2212,7 @@ Custom time ranges for monitoring charts: `overview`, `deployments/{id}`, `deplo
 `range` supports `15m`, `1h` (default), `6h`, `24h`, and `168h`; alternatively, use paired `from`+`to` values. Unknown deployments return 404; deleted deployments return 404 `MONITOR_DEPLOYMENT_DELETED` (`params`: `deployment_id`, `name`, `served_name`).
 
 - `deployment.placement` (same shape as `placement` on each row of the monitoring center's service table): where the deployment runs, as facts only with no display text; the UI formats them per language. `nodes` are node names in node-rank order (replicas listed one by one, each replica's leader first, every node once); `nnodes` is the node count of the widest replica, 1 for single-node; `gpus_per_node` is the most GPUs any one instance holds; `tensor_parallel` appears only when the engine's launch command states a tensor-parallel degree (`--tensor-parallel-size`, `--tp`, … for vLLM and SGLang). The platform does not know a callable recipe's parallel scheme, and omits the degree when instances state different ones (for example PD roles) rather than deriving it from GPU or node counts. With no instances yet, `nodes` is `[]` and both counts are 0.
+- `deployment.no_ready_replica`: `true` when the deployment should be serving (more than 0 replicas desired, and its list state is neither asleep nor stopped) but no replica is ready; the service monitor page shows its "No replica is ready to serve requests" warning from it.
 - `log_instances`: UUIDs of live replicas and replicas recently stopped within the window, up to 64; usable with `/logs/search?instances=...`.
 - `sources`: indicates whether `ttft`, `e2e`, `prompt_tokens`, `generation_tokens`, `running`, `tpot`, `queue_time`, `prefill_time`, `decode_time`, and `kv_hit_rate` (prefix cache hit rate; the gateway value counts only requests that stated a cache hit count, see [Gateway Cache Hit Rate](inference-metrics.md#网关缓存命中率)) come from `engine` or `gateway`; signals without data are omitted. See [Inference Metrics](inference-metrics.md#网关指标) for definitions.
 - `health`: same as the [health check](#健康检查) in deployment details.
@@ -2679,7 +2680,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 56f04dff8dd311893b721ecd43218c92e9c3c7678bd8f1200d8507f7a051c5ec ### Removed Settings Endpoints -->
 <!-- translation-source-sha256: d8f9488df6a35ad975dcfc452f0f163de4cc794f6dc8a9c618024a5cb892edcc ## Metrics / Logs -->
 <!-- translation-source-sha256: 158a9ddb434b6aa850af1555591056753a2f3638de60fcb17287a63972096f40 ### Logs, Metrics, and Event Timelines -->
-<!-- translation-source-sha256: 6619b8e2688e4b0d50d64dfbbb54b3ebf0dc95800adc2ed316f59f1d5146e0ad ### Service Monitoring Response -->
+<!-- translation-source-sha256: 3db40817f5b25190b8140b96a63ea27ff044ebcca0183f06a5fafce1322069af ### Service Monitoring Response -->
 <!-- translation-source-sha256: d53f3fa5bcd7abaf2ac6df9efa27cf061e9e5d9f49abf349ed222cd7baa035fa ### Find Requests Across Deployments -->
 <!-- translation-source-sha256: 909217ceee4a6d4598149501677e551fbd3af0eb6decb1dec4de54d97aabda4e ### Per-Request Queries -->
 <!-- translation-source-sha256: 9f324281249cb8d28d339dc165940ef0bcf0f1c535ce67068975be3f128d50b4 ### Latency Aggregation Rules -->
