@@ -1,6 +1,6 @@
 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication
 
-Date: 2026-12-01 · Status: Accepted; step 1 implemented
+Date: 2026-12-01 · Status: Accepted; step 1 implemented; addendum (2026-12-03) proposed
 
 ## Background
 
@@ -43,8 +43,54 @@ The writer had problems of its own. A fetched logo was named after a hash of its
 - Existing logos named after a hash of their URL are not renamed. The first refresh after the upgrade writes a new file named by content even when the content did not change, the model row is changed to reference it, and the old file stays where it is; every later change of content adds one more file. These files are not cleaned up yet. Any later cleanup must not delete a file that is still listed in some source's current published manifest, or members close on missing published bytes; and since naming by content lets models with the same image share one file, it must also count references, so that deleting one model never deletes a logo another model still uses. A writer's temporary file left by a crash (`.logo-` followed by digits) is not a logo: the backup skips such files and the server removes them at startup.
 - Until step 2 is implemented, running a benchmark, uploading an offline image or installing a catalog package in a cluster can still close members.
 
-<!-- translation-source-sha256: 1a656013e2b655c32c787c1b0141b9178296f42289b54a1e91ad9fee236c5498 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+## Addendum (2026-12-03, proposed): a member skipped during a publication is pending, and the receiver's refusals carry codes
+
+**Background.** A source publishes a new manifest with acknowledgements from a majority of members. A member that is briefly unreachable during a round of publication is skipped and does not receive the new manifest's bytes. When it comes back, the source member's self-checks (the periodic self-check, the first self-check after a restart and the lighter periodic probe) confirm the published manifest with each member in turn, and the skipped member answers "the manifest is not current". That answer is an unlabelled 503; the sender sees only `HTTP 503` and closes the source member on a negative verdict (`material_check_rejected`), although the full pass later in the same round would have delivered the bytes. This is the same kind of problem as decision 1: normal pending replication taken as a negative verdict. Decision 1 covers the per-reference case; this is the per-member case, where a majority already holds the bytes and one member has not received them yet (GWKS-616).
+
+In addition, the receiver labels only three kinds of refusal (not started, not authorized, interrupted); every other reason is written only in the response body, and the sender does not read the body, so on site nobody can tell which check failed on the receiver.
+
+6. **Every refusal from the receiver carries a stable code.** Every 503 from the three manifest confirmation actions (`verify`, `materialize`, `installed`) carries a code in the response header `X-Gpuworks-Material-Manifest-Refusal`; the existing `X-Gpuworks-Material-Refusal` label stays as it is. The codes are defined in `internal/server/messages`, each with en/zh text:
+   - `MATERIAL_MANIFEST_NOT_RECEIVED`: this member never received it: the manifest itself has no index row, or a file the manifest lists has no index row and nothing is at its canonical copy's path.
+   - `MATERIAL_MANIFEST_NOT_CURRENT`: every other case in which the current manifest cannot be confirmed. An index row whose bytes are missing or different (acknowledged bytes lost, of a kind with decision 3), a different master secret, a manifest pointer or membership that does not match, and an unusable data directory all belong here.
+   - `MATERIAL_MANIFEST_INTERRUPTED`, `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`, `MATERIAL_MANIFEST_INSTALL_FAILED`, `MATERIAL_MANIFEST_NOT_INSTALLED`, `MATERIAL_MANIFEST_CHANGED_DURING_CHECK`: for the existing refusal reasons; a change found during installation and one found during the installed check share one code, told apart by the action.
+
+   When a refusal carries a label of the unreachable kind (not started, not authorized or interrupted in `X-Gpuworks-Material-Refusal`), its code is always `MATERIAL_MANIFEST_INTERRUPTED`, and the sender treats it as unreachable without the pending test below, so the two headers never contradict each other.
+
+   The code travels only in the response header; the source, the member, the manifest digest and the action are already known to the sender, which writes them into the error and the log as the code's parameters. The sender does not read the body; the body is only an English fallback for people.
+
+7. **A skipped member answering "not received" is pending, handled like an unreachable one.** When a self-check gets a refusal from a member, it is pending when both hold:
+   - the refusal code is `MATERIAL_MANIFEST_NOT_RECEIVED`;
+   - the cluster database holds no receipt from that member for the published manifest digest, which means the member never acknowledged receiving this manifest.
+
+   A pending member is handled like an unreachable one: it is neither a pass nor a negative verdict. The self-check does not close the source member, and the same round goes on to a full pass that sends the bytes to that member and installs them; the last complete proof still expires after its finite lifetime. Too few confirmed members for a majority does not close either: it only says replication or reachability has not caught up, and the source's own bytes have each been checked. Each pending member is logged as one Warn line naming the member, the source, the manifest digest and the code.
+
+   After an unreachable or pending member, the self-check goes on confirming the remaining members and decides at the end: a negative verdict from any member closes the source; with no negative verdict but some member unreachable or pending, the self-check answers with a non-invalidating error and the full pass in the same round takes over. Previously it returned at the first unreachable member, so a negative verdict from a member after it went unseen.
+
+   These remain negative verdicts: a member with a receipt answering "not received" (it lost bytes it acknowledged); any code other than `MATERIAL_MANIFEST_INTERRUPTED`; a 503 with neither a code nor an unreachable label (an older receiver).
+
+   Receipts are recorded by manifest digest and member ID and never deleted. The database process generates a member ID at every join (from the address and the time): a member that wiped its data directory and rejoined gets a new ID with no old receipts and is treated as pending; a member that kept its database directory keeps its ID, and losing bytes it acknowledged still closes on a negative verdict.
+
+8. **Mixed versions need no protocol version.** The code is a new response header. An older sender ignores it and behaves as before; a newer sender treats a 503 with neither a code nor a label as a negative verdict, as before. A skipped member counts as pending only once both sides are upgraded.
+
+**Trade-offs.**
+
+- **Use receipts to tell who was skipped, or record the publication's majority separately.** Publication already requires receipts from a majority of members (`PublishMaterialManifest` checks each one in the same write transaction), and after reaching a majority the source goes on sending the bytes to the remaining members and recording their receipts. A receipt therefore records "which members acknowledged this manifest", wider than "the majority that carried this publication"; as the pending condition that only makes it stricter, and no second list needs storing.
+- **Trust the receiver's "not received" alone, or also check receipts.** Going by the receiver's answer alone, a member that lost bytes it acknowledged would also look pending. With the receipt condition, only a member that never acknowledged this manifest counts. The receiver's "not received" also covers only the cases without an index row, so both sides use the same measure.
+- **Treat only "not received" as pending, or the whole "not current" reason.** Bytes that are present but different, a different master secret, or a pointer or membership that does not match are not "not delivered yet" and should still close; so the former single reason is split into two codes, and only the first can count as pending.
+- **Close when too few members are confirmed for a majority, or not.** Closing would turn unreachability into a reason to close the source: with one of three members pending and another unreachable, the source closes, the pending member is closed anyway, and all three are closed, the very symptom this addendum addresses. Too few confirmations speaks of replication and reachability, not of the bytes.
+
+**Consequences.**
+
+- When a member skipped during a publication comes back, the source member is no longer closed; the full pass in the same round fills in the bytes.
+- The self-check no longer stops at the first unreachable member, so a negative verdict from a later member is no longer missed.
+- The skipped member's own readiness proof is unchanged: it does not hold the source's published manifest, so it stays closed until the bytes arrive.
+- The sender's log shows the code of every refusal from a receiver, so on site one can tell which check failed.
+- Seven new codes, each with en/zh text.
+- The change that merges the code marks this addendum implemented.
+
+<!-- translation-source-sha256: 2f8601089b5895a6522f50f280555b3d4a9a141ca72d398f1927ddb28779bed6 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 <!-- translation-source-sha256: 8077c4bfee90d816c9b419d4eef8fd79c005638f2e9c726324a89d5564ae9fe0 ## Decision -->
 <!-- translation-source-sha256: a833e52955daccc0ec9e81a28eb970e70af3dff26220759f0ab236e87f2555e3 ## Trade-offs -->
-<!-- translation-source-sha256: 4aad5d5b1539e0b18af9d84162f32edc21e680f3c5317ba407cd075e59883af9 ## Consequences -->
+<!-- translation-source-sha256: 966e5aeed41fd6bab727d5645e1f9bb84ff7c4f74bc84da28223b626545b7495 ## Consequences -->
+<!-- translation-source-sha256: 00747c9d04df2ff279004a7e5f897a30c1db93d3626bcddbd562d672f81beaee ## Addendum (2026-12-03, proposed): a member skipped during a publication is pending, and the receiver's refusals carry codes -->
