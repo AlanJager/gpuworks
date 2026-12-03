@@ -74,15 +74,25 @@ func NewAgentRelay(log *slog.Logger, attach RelayAttach, target RelayTarget) *Ag
 
 type relayedSessionKey struct{}
 
-// WithRelayedSessionID marks a request as a relay's control-plane end. Only
-// the member route may set it: a client cannot choose its session identity.
+// relayedSession is the mark the member route puts on a relay's
+// control-plane end: the session identity the relay gave the agent, empty for
+// a single-lane connection.
+type relayedSession struct{ id string }
+
+// WithRelayedSessionID marks a request as a relay's control-plane end, with
+// the identity the relay gave the agent (empty for a single-lane agent). Only
+// the member route may set it: a client cannot choose its session identity,
+// and the leader checks such a session's connection itself
+// (relay_liveness.go).
 func WithRelayedSessionID(ctx context.Context, sessionID string) context.Context {
-	return context.WithValue(ctx, relayedSessionKey{}, sessionID)
+	return context.WithValue(ctx, relayedSessionKey{}, relayedSession{id: sessionID})
 }
 
-func relayedSessionID(ctx context.Context) string {
-	id, _ := ctx.Value(relayedSessionKey{}).(string)
-	return id
+// relayedSessionID reports the identity of a relayed connection, and whether
+// the connection is relayed at all.
+func relayedSessionID(ctx context.Context) (string, bool) {
+	mark, ok := ctx.Value(relayedSessionKey{}).(relayedSession)
+	return mark.id, ok
 }
 
 // Count reports the agent connections the relay holds.

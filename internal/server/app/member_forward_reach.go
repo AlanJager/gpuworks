@@ -32,14 +32,17 @@ const (
 	memberReachFailuresDown = 2
 )
 
-// memberReachDropAfter is how long the route to the same leader must stay
-// down before the agent sessions this member relays are ended: longer than
-// an election can keep a dead leader looking fresh (memberLeaderFresh,
-// stretched by the tier), plus one probe. Until then the relay may yet move
-// the sessions to a new leader by itself.
+// memberReachDropAfter is how long after the first failed probe of a run the
+// agent sessions this member relays may be ended, once the route is judged
+// down: as long as an election can keep a dead leader looking fresh
+// (memberLeaderFresh, stretched by the tier). A route whose packets are
+// dropped is judged down later than that (two probes that each wait out
+// their timeout), so its relayed sessions end on the verdict itself, as the
+// leader ends them on its side (ADR 0110 decision 10). A killed leader's
+// route fails at once; until this has passed the relay may yet move the
+// sessions to the new leader by itself.
 func memberReachDropAfter() time.Duration {
-	tier := cluster.ProcessStorageTier()
-	return tier.Stretch(memberLeaderFresh) + tier.Stretch(memberReachInterval)
+	return cluster.ProcessStorageTier().Stretch(memberLeaderFresh)
 }
 
 // memberReach is the verdict on the route to one leader. A leader with no
@@ -49,10 +52,10 @@ type memberReach struct {
 	leader   uint64
 	failures int
 	down     bool
-	// downSince is when the route went down; dropped says the relayed
-	// sessions were ended for this outage.
-	downSince time.Time
-	dropped   bool
+	// failingSince is when the first failed probe of this run started;
+	// dropped says the relayed sessions were ended for this outage.
+	failingSince time.Time
+	dropped      bool
 }
 
 // leaderUnreachable reports that the route to leader is judged down.
@@ -130,16 +133,17 @@ func (f *memberForward) probeLeaderRoute(ctx context.Context) {
 }
 
 // dropRelayedSessionsAfterOutage ends the agent sessions this member relays
-// once the route to leader, still the leader observed, has stayed down for
-// memberReachDropAfter. The agents cannot reach the leader through this
-// member, and an entry layer that marks the member down leaves their
-// sessions open; ended, they dial the entry again, and new ones are refused
-// here while the route stays down. A leader observed in between starts a
-// new verdict, which cancels the drop: the relay moves the sessions itself.
+// once the route to leader, still the leader observed, is judged down and has
+// been failing for memberReachDropAfter. The agents cannot reach the leader
+// through this member, and an entry layer that marks the member down leaves
+// their sessions open; ended, they dial the entry again, and new ones are
+// refused here while the route stays down. A leader observed in between
+// starts a new verdict, which cancels the drop: the relay moves the sessions
+// itself.
 func (f *memberForward) dropRelayedSessionsAfterOutage(leader uint64) {
 	reach := f.reach.Load()
 	if f.agents == nil || reach == nil || reach.leader != leader || !reach.down || reach.dropped ||
-		time.Since(reach.downSince) < memberReachDropAfter() {
+		time.Since(reach.failingSince) < memberReachDropAfter() {
 		return
 	}
 	next := *reach
@@ -149,12 +153,13 @@ func (f *memberForward) dropRelayedSessionsAfterOutage(leader uint64) {
 	if f.log != nil {
 		f.log.Warn("ended the agent sessions relayed to a database leader this member cannot reach",
 			"leader", leader, "this_member", f.memberID(), "agent_sessions_closed", dropped,
-			"down_for_ms", time.Since(reach.downSince).Milliseconds())
+			"failing_for_ms", time.Since(reach.failingSince).Milliseconds())
 	}
 }
 
 // probeLeaderOnce asks leader's route once and records the verdict.
 func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
+	started := time.Now()
 	proxy := f.proxyTo(leader)
 	f.mu.Lock()
 	address := f.routes[leader]
@@ -172,11 +177,14 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 		*next = *previous
 	}
 	if reached {
-		next.failures, next.down, next.downSince, next.dropped = 0, false, time.Time{}, false
+		next.failures, next.down, next.failingSince, next.dropped = 0, false, time.Time{}, false
 	} else {
+		if next.failures == 0 {
+			next.failingSince = started
+		}
 		next.failures++
 		if !next.down && next.failures >= memberReachFailuresDown {
-			next.down, next.downSince = true, time.Now()
+			next.down = true
 		}
 		if proxy != nil {
 			// Business must not land on a connection the route no longer
