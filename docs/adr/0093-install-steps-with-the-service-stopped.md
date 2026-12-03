@@ -228,12 +228,14 @@
 
 **R0. 新行为都在构建注册的扩展之后，核心只提供中性的接缝。**
 
-本修订新增的行为全部由下面两个开关决定。它们都是 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 的 `cli.Options` 接缝；开源构建一个都没有，所以它的命令行与 server 和今天逐字节相同。
+本修订新增的行为全部由下面两个开关决定。开源构建一个都没有，所以它的命令行与 server 和今天逐字节相同。
+- 开关 1 是 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 的 `cli.Options` 接缝。
+- 开关 2 今天不是 `cli.Options` 接缝，而是 `app.ServingBackend().Replicated()`，由构建标签 `linux && dqlite` 决定；[ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md) 实施之后，改由 `cli.Options` 传入的集群运行时决定。`guardConsoleUpgrade` 在 `app.New` 之前就读它，所以它必须是构建期就确定的值，不能取决于打开了的库。
 
 | 开关 | 谁有 | 决定什么 |
 |---|---|---|
-| 运行中的构建注册了停服步骤（`cli.Options.ServiceStoppedSteps`，与决策 1 是同一个） | 企业版 | `upgrade` 的步骤探测与编排（R2）、`service-stopped-steps` 子命令（R2）、副本库目标的协议门（R6），以及 `install` 的升级锁与删除控制台标记（R3） |
-| 运行中的构建打不开 SQLite 主库（服务后端是副本库，同 [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) 决策 1） | 企业版（`linux && dqlite`） | 控制台升级后第一次启动的退回（R3） |
+| 1. 运行中的构建注册了停服步骤（`cli.Options.ServiceStoppedSteps`，与决策 1 是同一个） | 企业版 | `upgrade` 的步骤探测与编排（R2）、`service-stopped-steps` 子命令（R2）、副本库目标的协议门（R6）、`install` 的升级锁（R3）。删除控制台标记与记「被取代」另有条件：只在第 4 步，也就是步骤报告 `pending` 时（R2、R3） |
+| 2. 运行中的构建打不开 SQLite 主库（服务后端是副本库，同 [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) 决策 1） | 企业版（`linux && dqlite`） | 控制台升级后第一次启动的退回（R3） |
 
 另加一个中性的接缝：`cli.Options.ErrorCodes func(error) error`，构建的错误码映射。
 - 核心在三个地方经它输出错误：
@@ -242,6 +244,11 @@
   - `upgrade`、`install` 与维护命令的输出。
 - 核心本身只给带类型的错误（R7），不新增产品码。
 - 没有映射时（开源），错误原样输出，与今天相同。
+- **映射的契约。**
+  - 只按类型判断（`errors.As`），不得解析错误文本（[ADR 0067](0067-runtime-outcomes-as-codes.md) 决策 7）。
+  - 给码时用 `messages.WrapProductError` 包住原错误，使 `errors.As` 仍能找到原类型、`codeText` 能读出码；不认识的错误原样返回。
+  - 只加码，不改变错误是否失败与退出码。
+- **怎样传到写历史的地方。** 安装历史的 `Error` 由 `selfinstall`（`GuardStart`、`upgrade`、`install`）写，而 `selfinstall` 是叶子包，不依赖 `cli`。所以 `cli` 把映射作为参数传给 `selfinstall`（`GuardStart` 的参数与 `Installer` 的一个字段），`selfinstall` 只看到一个 `func(error) error`。
 
 **R1. 只在企业版二进制掌握退路的路径上转换。**
 
@@ -256,7 +263,7 @@
 开源版换企业版用企业版包的 `install --dir`，与企业版 ADR 0039 决策 3 相同。也可以用企业版包里的二进制执行 `upgrade --archive`：那时执行升级的是企业版二进制。
 
 已安装的开源版二进制执行 `upgrade --archive <企业版包> --allow-edition-change`，行为与今天相同：
-- 它本来就会提示「之后执行 `install --dir`」（`checkEdition`）；
+- 它本来就会提示 ``afterwards run `<安装目录>/gpuworks install --dir …` ``（`checkEdition`，`selfinstall/edition.go`）。这句提示指向已安装的二进制，回滚之后那里又是开源版，照做不会转换。按产品负责人的决定 3，开源的这句提示不改；正确的出路是新 server 日志里的那一条：解开这个版本的包，执行包里的 `install --dir`（R4）。企业版手册照这个写；
 - 新 server 拒绝 SQLite，60 秒后回滚。
 
 在旧 `upgrade` 的 60 秒探活里转换不安全，原因与原取舍相同：
@@ -278,8 +285,12 @@
     - 拒绝：`{"code":"…","params":{…},"message":"…"}`。
   - 退出码：0 为回答，1 为拒绝，2 为不认识的用法。
 - **探测。** `upgrade` 先问暂存二进制的 `service-stopped-steps version`：
-  - **回答了版本**：目标必须回答 `check`。崩溃、输出不完整都算回答不了，`upgrade` 以 `*selfinstall.StagedStepsError`（`Release`、`Detail`）拒绝，什么都不改。
-  - **不回答**（开源版、本修订之前的企业版，或 `version` 本身失败）：目标没有步骤，与今天相同。`version` 只打印一个常量，几乎不会失败；万一失败，也只是落到今天的结果：新 server 拒绝、60 秒后回滚。
+  - **回答了版本**：
+    - 执行者只接受自己认识的协议号（本修订为 1）。目标回答别的号时，以 `*selfinstall.StagedStepsError`（`Release`、`Detail`）拒绝，什么都不改，文案指向目标包的 `install --dir`：两边对 `check` 与 `apply` 那一行 JSON 的理解可能不同。
+    - 回答是 JSON 但 `protocol` 不是一个整数，按「回答不了」处理，同样以 `StagedStepsError` 拒绝。
+    - 协议号相同时，目标必须回答 `check`。崩溃、输出不完整都算回答不了，以 `StagedStepsError` 拒绝，什么都不改。
+  - **不回答**（stdout 里没有一行 JSON：开源版、本修订之前的企业版，或 `version` 本身失败、超时）：目标没有步骤，与今天相同。探测与版本查询用同一个超时。`version` 只打印一个常量，几乎不会失败；万一失败，也只是落到今天的结果：新 server 拒绝、60 秒后回滚。
+  - 以后改动这一行 JSON 的格式，就提高协议号；新执行者可以同时认识旧号，旧执行者遇到新号会拒绝，不会按自己的理解去解析。
   - **控制台升级协议 `ConsoleUpgradeProtocol` 不变**，控制台上传的两道门（SQLite ≥1，副本库 ≥2）也不变。
 - **辅助文件随二进制一起暂存。** 归档里有 `gpuworks-dqlite` 时，`upgrade` 在暂存时把它与 `gpuworks` 一起取出，放在暂存的二进制旁边，校验方式与二进制相同。
   - 这样 `check` 能找到它；`apply` 之前，它与二进制一起就位（第 5 步）。
@@ -369,14 +380,16 @@
     - 原因与出路只在 server 日志和安装历史里；
     - 企业版手册的排错表为此加一行：控制台上传后显示「已回滚」、主库仍是 SQLite 时，执行新包的 `install --dir`。
 - **在新版本上上传：不加换二进制之前的检查。**
-  - 企业版构建自己打不开 SQLite。运行中的企业版 server 主库一定是副本库，停服步骤对它不会有事要做，所以换二进制之前没有可查的。
+  - 带本修订的企业版发行构建（方案 A 之后只发 `dqlite,nosqlite3` 的构建）打不开 SQLite，所以它运行时主库一定是副本库，停服步骤对它不会有事要做，换二进制之前没有可查的。
+  - 两类例外：方案 A（GWKS-583）之前的企业版 SQLite 包装出的 server（普通升级包不带标签），以及企业版不带标签的开发构建（没有步骤）。它们上传新包时，都由新二进制第一次启动的退回接住：判定在新二进制里，与谁上传无关。
   - 开源构建按决策 3 不变：它照今天的版本类型检查拒绝企业版包。
   - 所以控制台路径不新增 409，核心的 `docs/reference/api.md` 不变。
 - **操作者之后执行新包的 `install --dir`，不会撞上旧的回滚规则。**
   - 有停服步骤的 `install` 与 R2 第 4 步一样：在决策 2 第 4 步写记录时删掉本安装的控制台升级标记，并照 R2 第 4 步记下被取代的未确认升级。
   - 不删标记的话：转换成功之后，主库已不是 SQLite，退回条件不成立，`GuardStart` 落回老规则。次数已超过上限，它就会把 SQLite 快照与旧二进制恢复到副本库旁边。
-  - 这样的 `install` 还取升级锁 `lockUpgrade`，与 `upgrade`、控制台暂存、`uninstall` 相同，避免与它们交错。
-  - 这两条都只在执行停服步骤时发生，也就是只在企业版里。开源构建的 `install` 不变。
+  - **升级锁。** 注册了停服步骤的 `install` 在 `Check` 之前取升级锁 `lockUpgrade`，持有到健康检查结束，与 `upgrade`、控制台暂存、`uninstall` 相同，避免与它们交错。
+  - **删标记与记「被取代」** 只在第 4 步，也就是步骤报告 `pending`、写记录的时候。没有事要做的 `install` 不动标记。
+  - 两条都只在企业版里（开关 1）。开源构建的 `install` 不变。
 
 **R4. 不转换的启动以码拒绝（取代决策 7）。**
 
@@ -450,7 +463,7 @@
 | 路径 | 结果 | 操作者看到什么 |
 |---|---|---|
 | 开源版二进制执行 `upgrade`，任何目标、任何参数 | 与今天相同（R7） | 与今天相同 |
-| 其中：已安装的开源版执行 `upgrade --archive <企业版包> --allow-edition-change` | 不转换。新 server 在改动任何东西之前拒绝，60 秒后回滚，仍是 SQLite（与今天相同） | `checkEdition` 照旧提示之后执行 `install --dir`；旧 `upgrade` 显示「升级失败并已回滚」并指向日志；新 server 的日志里有企业版的码与 `install --dir` |
+| 其中：已安装的开源版执行 `upgrade --archive <企业版包> --allow-edition-change` | 不转换。新 server 在改动任何东西之前拒绝，60 秒后回滚，仍是 SQLite（与今天相同） | `checkEdition` 照旧提示执行已安装二进制的 `install --dir`（回滚后它是开源版，照做不会转换，这句不改）；旧 `upgrade` 显示「升级失败并已回滚」并指向日志；新 server 的日志里有企业版的码，以及「解开这个版本的包，执行包里的 `install --dir`」，这是正确的出路 |
 | 用旧企业版 SQLite 包装好的单机，用已安装二进制执行 `upgrade --archive` | 同上一行 | 同上一行 |
 | 企业版包里的二进制执行 `install --dir`（覆盖开源版或旧企业版 SQLite） | 转换（不变） | 拒绝时是步骤的码，服务不动；失败时服务停着，给出快照与 `recovery.txt` |
 | 企业版包里的二进制执行 `upgrade --archive <包> --dir <安装目录>` | **转换**（R2） | 拒绝时是步骤的码，服务不动；失败或转换后起不来时是 `UpgradeHeldError`（企业版映射成自己的码），附步骤的码，服务停着，给出快照与「执行 `install --dir`」 |
@@ -489,7 +502,8 @@
 开源只规定核心依赖的部分：
 - 注册了停服步骤的构建，`service-stopped-steps version|check|apply` 按 R2 回答；
 - 步骤的 `Check` 与 `Apply` 只能假设二进制旁边有 `upgrade` 暂存的 `gpuworks` 与 `gpuworks-dqlite`；
-- 错误码映射只给错误加码，不改变错误的类型与是否失败。
+- 错误码映射只按类型判断（`errors.As`），不解析文本；用 `messages.WrapProductError` 包住原错误，不改变错误的类型、是否失败与退出码。
+- 两个契约都在 `internal/testenv/extmodule` 里对假模块有契约测试（[ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 11）。
 
 企业版实现上的改动记在企业版 ADR 0039 的修订里，不写在这里。
 
@@ -524,6 +538,7 @@
   - **探测。** 暂存二进制用假程序，按真实格式回答 `version` 与 `check`。覆盖：
     - 不回答 `version`（视为没有步骤）；
     - 回答了 `version` 之后 `check` 崩溃、没有 JSON、JSON 不完整（`StagedStepsError`，什么都没改）；
+    - 回答 `{"protocol":2}`（不认识的号）、`{"protocol":"1"}`（不是整数）：`StagedStepsError`，什么都没改，`check` 不被调用；
     - `pending` 真与假；
     - 拒绝码原样转交。
   - **顺序与失败后的状态。** 断言 `upgrade` 的顺序，以及每一步失败后的服务状态、快照、记录与输出。
@@ -537,7 +552,8 @@
     - 日志文件属服务账户。
   - **辅助程序。** 暂存时取出辅助程序，校验失败时拒绝。
   - **协议门（R6）。** 副本库上，协议 1 的目标被拒绝，什么都没改；协议 2 的目标照常。
-  - **错误码映射。** 映射施加在日志、历史与输出上，不改变退出码。
+  - **错误码映射。** 映射施加在日志、历史与输出上，不改变退出码；映射后的错误经 `errors.As` 仍能找到原类型，`codeText` 读出的是映射的码。
+  - **契约测试**放在 `internal/testenv/extmodule`（[ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 11）：假模块注册停服步骤与错误码映射，断言子命令的三种回答、协议号比较与映射的包装；不注册时与社区版逐字节相同。
 - **以副本库为服务后端的构建：`GuardStart` 的退回。**
   - **数据库不碰。** 数据目录里先放一个含未检查点事务的非空 `-wal`（写入后不做检查点、直接结束写入进程）。退回之后，`gpuworks.db`、`-wal`、`-shm` 三个文件逐字节不变。
   - **顺序。** 历史写在二进制之前；在两者之间注入崩溃，再次启动再退回一次，结果相同。
