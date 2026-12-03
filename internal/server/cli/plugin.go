@@ -16,7 +16,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/extpkg/compat"
 	"gpuworks.ai/gpuworks/internal/server/extpkg/layout"
 	"gpuworks.ai/gpuworks/internal/server/extpkg/trust"
-	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -316,13 +315,10 @@ func (o Options) pluginCompat(args []string, stdout io.Writer) error {
 	return errCompatFindings
 }
 
-// codeText is an error's product code, or its text when it has none.
+// codeText is an error's product code (failureCode), or its text when it
+// has none.
 func codeText(err error) string {
-	var pe *messages.ProductError
-	if errors.As(err, &pe) {
-		return pe.Code()
-	}
-	if code := extapi.CodeOf(err); code != "" {
+	if code, _ := failureCode(err); code != "" {
 		return code
 	}
 	return err.Error()

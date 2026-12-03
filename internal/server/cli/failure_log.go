@@ -33,7 +33,7 @@ func failureAttrs(err error) []any {
 }
 
 // failureCode is the code and parameters err carries, the product error's
-// first, as codeText reads them; "" when it carries none.
+// first; "" when it carries none. codeText reads codes through it.
 func failureCode(err error) (string, map[string]any) {
 	var pe *messages.ProductError
 	if errors.As(err, &pe) {
