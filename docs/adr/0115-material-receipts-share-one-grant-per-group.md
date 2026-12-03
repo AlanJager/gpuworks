@@ -164,7 +164,7 @@
 已实施，实现与它的测试是一个合并请求；企业仓库跟进固定的开源版本之后，企业版安装器（企业仓库 ADR 0043）才实施。
 
 - 组授权是 `store.RecordVerifiedMaterialRemoteReceipts`，它与 `GrantClusterMembership` 共用同一段重做循环（`repeatInterruptedClusterGrant`）。`material_replication_batch.go` 里的 `requireCurrentMaterialPeer` 删除；`RecordMaterialRemoteReceipts` 没有其他调用方，一并删除，它的校验并入新方法。
-- 授权次数（确定性测试 `TestNativeMaterialReceiptsShareOneGrantPerGroup`，三个真实投票成员）：344 个文件的清单，一轮发给一个成员，发送方授权从 344 次降到 11 次，冷、暖两种情况相同。发给两个对方时一轮 22 次。负载下三成员安装的前后对比（「测试」里的回归一条）与 `slow-storage@200ms` 上的事务时长不在这个合并请求里测。
+- 授权次数（确定性测试 `TestNativeMaterialReceiptsShareOneGrantPerGroup`，三个真实投票成员）：344 个文件的清单发给一个成员，清单同步这一段（`replicateMaterialInventoryToPeer`）里发送方自己的授权从 344 次降到 11 次，冷、暖两种情况相同。一轮同步里，每个对方之后的那次 `GrantClusterMembership` 与发布时的那次授权不变，所以一轮是 11 次加上每个对方 1 次、发布 1 次（以前是 344 次加上同样这些）。发给两个对方时清单这一段是 22 次，这是按同样的算法推算的，没有单独测。负载下三成员安装的前后对比（「测试」里的回归一条）与 `slow-storage@200ms` 上的事务时长不在这个合并请求里测。
 - 与「测试」的写法有三处出入：
   - 发送方的 `material_grant_sequence` 也被接收端每个请求的授权加一（接收端递增的是请求方的接纳记录），所以「恰好加 2」量的是发送方自己的授权，即序号的增量减去接收端收到的请求数。
   - 名单在提交前后变化属于决策 3 的「没有回答」，会整段重做：变化很快稳定时重做成功，序号多加一次；一直不稳定时重做到调用方取消或 5 秒用完为止，返回名单变化的错误，已提交的收据留下。两种都测了。

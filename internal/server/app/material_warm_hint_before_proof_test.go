@@ -78,7 +78,10 @@ func TestWarmHintYieldsBeforeGrantBearingHTTP(t *testing.T) {
 	workErr := make(chan error, 1)
 	var checks, repairs atomic.Int32
 	// The verified group then takes one fresh durable transport grant, as
-	// the group grant of a real member does (ADR 0115).
+	// the group grant of a real member does (ADR 0115). That grant is this
+	// test's own call, not production code; the real number of group grants
+	// is proven by TestNativeMaterialReceiptsShareOneGrantPerGroup and the
+	// warm33 case of the native receipt hint test.
 	groupGrant := func(ctx context.Context) error {
 		_, _, err := st.GrantClusterTransportAdmissions(ctx, expected, f.senderKey)
 		return err

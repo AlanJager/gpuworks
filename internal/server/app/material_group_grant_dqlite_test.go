@@ -131,9 +131,17 @@ func TestNativeMaterialReceiptsShareOneGrantPerGroup(t *testing.T) {
 	p := newGroupGrantPeer(t, ctx)
 	db := p.f.stores[0].DB().WithContext(ctx)
 
+	// The sender's own grants are the sequence's advance less the receiver's
+	// requests, each of which grants the sender's admission once. The cold
+	// case states that premise: 33 uploads, one batch readback of 32 and one
+	// single-file readback.
 	files, local := p.files(t, "cold", 33)
+	requests := p.requests.Load()
 	if grants, err := p.replicate(t, ctx, files, local); err != nil || grants != 2 || p.receipts(t, ctx) != 33 {
 		t.Fatalf("cold 33 files: sender grants=%d receipts=%d err=%v, want 2 groups and 33 receipts", grants, p.receipts(t, ctx), err)
+	}
+	if delta := p.requests.Load() - requests; delta != 35 {
+		t.Fatalf("cold 33 files: receiver requests=%d, want 33 uploads + 2 readbacks", delta)
 	}
 
 	warm := files[:32]
@@ -205,14 +213,23 @@ func TestNativeMaterialGroupGrantPeerRevokedAfterReadback(t *testing.T) {
 
 // The sender is revoked after the receiver answered its batch read. Its group
 // grant meets the writer guard, as every write of a revoked member does: the
-// guard's refusal is returned, its refused callback runs once, and the group
-// commits nothing.
+// guard's refusal is returned, its refused callback runs, and the group
+// commits nothing. That the refusal is one attempt and not redone is proven
+// without timing in the store's "sender revoked" case, which counts the
+// attempt's observations.
 func TestNativeMaterialGroupGrantRevokedSenderMeetsTheWriterGuard(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	p := newGroupGrantPeer(t, ctx)
 	var refused atomic.Int32
-	p.f.stores[0].OnWriterRefused(func() { refused.Add(1) })
+	called := make(chan struct{}, 1)
+	p.f.stores[0].OnWriterRefused(func() {
+		refused.Add(1)
+		select {
+		case called <- struct{}{}:
+		default:
+		}
+	})
 	var revoked atomic.Bool
 	hook := func() {
 		if revoked.CompareAndSwap(false, true) {
@@ -230,15 +247,12 @@ func TestNativeMaterialGroupGrantRevokedSenderMeetsTheWriterGuard(t *testing.T) 
 	if grants != 0 || p.receipts(t, ctx) != 0 {
 		t.Fatalf("refused group committed: sender grants=%d receipts=%d", grants, p.receipts(t, ctx))
 	}
-	// The callback runs on its own goroutine, started before the write
-	// returned.
-	deadline := time.Now().Add(10 * time.Second)
-	for refused.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	settle := time.Now().Add(200 * time.Millisecond)
-	for refused.Load() == 1 && time.Now().Before(settle) {
-		time.Sleep(5 * time.Millisecond)
+	// The guard starts the callback on its own goroutine before the write
+	// returns; wait for it on the test's context.
+	select {
+	case <-called:
+	case <-ctx.Done():
+		t.Fatal("the writer guard's refused callback never ran")
 	}
 	if got := refused.Load(); got != 1 {
 		t.Fatalf("refused callback ran %d times, want once", got)

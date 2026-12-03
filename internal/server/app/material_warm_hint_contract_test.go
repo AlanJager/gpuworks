@@ -37,6 +37,10 @@ func TestWarmHintBudgetAndFailureContracts(t *testing.T) {
 			}
 			// Files are accepted one by one and the group then takes one
 			// fresh grant, as the sender's group grant does (ADR 0115).
+			// That grant is this test's own call, not production code: the
+			// sequences below count it once. The real number of group grants
+			// is proven by TestNativeMaterialReceiptsShareOneGrantPerGroup
+			// and the warm33 case of the native receipt hint test.
 			check := func(materialBatchItem) error { checks.Add(1); return nil }
 			repair := func(item materialBatchItem) error {
 				repairs.Add(1)
