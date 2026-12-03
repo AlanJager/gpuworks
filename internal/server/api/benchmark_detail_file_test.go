@@ -1,0 +1,206 @@
+package api
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+func detailGzip(t *testing.T, lines ...string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	for _, line := range lines {
+		if _, err := zw.Write([]byte(line + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func detailRecord(runID uint, seq, i int) string {
+	return fmt.Sprintf(`{"version":1,"run_id":%d,"point_seq":%d,"session_id":"session-%d","turn":1,"planned_turns":1,"attempt":1,"metrics":{"input_tokens":%d}}`, runID, seq, i, i)
+}
+
+// Publishing names the bytes by their digest, consumes the staging file,
+// keeps the same bytes already published and replaces other bytes under the
+// name as a whole (ADR 0095 decision 4).
+func TestPublishBenchmarkDetailNamesBytesByDigest(t *testing.T) {
+	root := t.TempDir()
+	body := detailGzip(t, detailRecord(3, 1, 0))
+	staged := BenchmarkDetailStagingPath(root, 3, 1)
+	if err := os.WriteFile(staged, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first, err := PublishBenchmarkDetail(root, 3, 1, staged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, _ := fileSHA256(first)
+	if filepath.Base(first) != "run-3-point-1-"+digest+".jsonl.gz" {
+		t.Fatalf("published %q", first)
+	}
+	if _, err := os.Stat(staged); err != nil {
+		t.Fatalf("publishing took the caller's staging file: %v", err)
+	}
+	if info, err := os.Stat(first); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("published mode: %v %v", info, err)
+	}
+	// The same bytes again: the same name, the published file untouched.
+	before, _ := os.Stat(first)
+	if err := os.WriteFile(staged, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, err := PublishBenchmarkDetail(root, 3, 1, staged)
+	if after, _ := os.Stat(first); err != nil || again != first || !os.SameFile(before, after) {
+		t.Fatalf("republished %q err=%v; want the same file %q", again, err, first)
+	}
+	// Other bytes under the name (a broken earlier write) are replaced.
+	if err := os.Remove(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(first, []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(staged, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if repaired, err := PublishBenchmarkDetail(root, 3, 1, staged); err != nil || repaired != first {
+		t.Fatalf("repaired %q err=%v", repaired, err)
+	}
+	if got, _ := os.ReadFile(first); !bytes.Equal(got, body) {
+		t.Fatal("broken bytes under the published name were not replaced")
+	}
+	// Different bytes for the same point publish under a different name.
+	if err := os.WriteFile(staged, detailGzip(t, detailRecord(3, 1, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if other, err := PublishBenchmarkDetail(root, 3, 1, staged); err != nil || other == first {
+		t.Fatalf("other bytes published as %q err=%v", other, err)
+	}
+	if leftovers, _ := filepath.Glob(filepath.Join(root, ".*.publish")); len(leftovers) != 0 {
+		t.Fatalf("replacement links left: %v", leftovers)
+	}
+	if _, err := PublishBenchmarkDetail(root, 3, 1, filepath.Join(root, "absent")); err == nil {
+		t.Fatal("publishing a missing staging file succeeded")
+	}
+}
+
+// A salvaged prefix keeps whole records only, ends in the truncation marker
+// and reads as truncated with those records; a stream that does not start
+// here (no gzip header) or holds no whole record keeps nothing.
+func TestSalvageBenchmarkDetailKeepsWholeRecordsOfAPrefix(t *testing.T) {
+	root := t.TempDir()
+	var lines []string
+	for i := range 400 {
+		lines = append(lines, detailRecord(5, 2, i)+strings.Repeat(" ", i%7))
+	}
+	body := detailGzip(t, lines...)
+	staged := BenchmarkDetailStagingPath(root, 5, 2)
+	if err := os.WriteFile(staged, body[:len(body)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	salvaged, records, err := SalvageBenchmarkDetail(staged, 1<<20)
+	if err != nil || salvaged == "" || records == 0 || records >= len(lines) {
+		t.Fatalf("salvaged %q records=%d err=%v", salvaged, records, err)
+	}
+	if !BenchmarkDetailValid(salvaged, 1<<20) {
+		t.Fatal("salvaged prefix is not a whole gzip stream")
+	}
+	if _, _, staged, temporary := ParseBenchmarkDetailStaging(filepath.Base(salvaged)); staged || !temporary {
+		t.Fatalf("salvage temporary %q is not recognised as one", salvaged)
+	}
+	published, err := PublishBenchmarkDetail(root, 5, 2, salvaged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(salvaged)
+	h := &apiHandlers{d: Deps{BenchmarkArtifactDir: root}}
+	run := &store.BenchmarkRun{ID: 5, State: "done", KeepDetail: true, DetailCapMB: 1}
+	rows, status, _ := h.readBenchmarkReportDetails(context.Background(), run, store.BenchmarkPoint{Seq: 2, State: "done", DetailPath: published})
+	if status != "truncated" || len(rows) != records || rows[records-1].SessionID != fmt.Sprintf("session-%d", records-1) {
+		t.Fatalf("read status=%q rows=%d want truncated with %d", status, len(rows), records)
+	}
+
+	for name, bytes := range map[string][]byte{"no header": body[len(body)/2:], "header only": body[:10], "empty": nil} {
+		if err := os.WriteFile(staged, bytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if salvaged, records, err := SalvageBenchmarkDetail(staged, 1<<20); err != nil || salvaged != "" || records != 0 {
+			t.Fatalf("%s: salvaged %q records=%d err=%v", name, salvaged, records, err)
+		}
+	}
+	if salvaged, _, err := SalvageBenchmarkDetail(filepath.Join(root, "absent"), 1<<20); err != nil || salvaged != "" {
+		t.Fatalf("absent staging: %q %v", salvaged, err)
+	}
+	// The writer's own truncation marker ends the kept records.
+	if err := os.WriteFile(staged, detailGzip(t, lines[0], `{"truncated":true}`, lines[1]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if marked, records, err := SalvageBenchmarkDetail(staged, 1<<20); err != nil || records != 1 {
+		t.Fatalf("records after the marker were kept: %d %v", records, err)
+	} else {
+		_ = os.Remove(marked) // the caller owns the temporary it publishes
+	}
+	// Leftover temporaries never stay behind.
+	entries, _ := os.ReadDir(root)
+	for _, entry := range entries {
+		if strings.Contains(entry.Name(), ".salvage-") {
+			t.Fatalf("temporary left behind: %s", entry.Name())
+		}
+	}
+}
+
+func TestBenchmarkDetailValidChecksTheWholeStream(t *testing.T) {
+	root := t.TempDir()
+	body := detailGzip(t, detailRecord(1, 1, 0), detailRecord(1, 1, 1))
+	for name, tc := range map[string]struct {
+		bytes []byte
+		limit int64
+		want  bool
+	}{
+		"whole":          {body, 1 << 20, true},
+		"no trailer":     {body[:len(body)-8], 1 << 20, false},
+		"bad checksum":   {append(append([]byte(nil), body[:len(body)-8]...), 0, 0, 0, 0, 0, 0, 0, 0), 1 << 20, false},
+		"no header":      {body[10:], 1 << 20, false},
+		"over the limit": {body, 10, false},
+	} {
+		path := filepath.Join(root, strings.ReplaceAll(name, " ", "-"))
+		if err := os.WriteFile(path, tc.bytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := BenchmarkDetailValid(path, tc.limit); got != tc.want {
+			t.Fatalf("%s: valid=%v want %v", name, got, tc.want)
+		}
+	}
+	if BenchmarkDetailValid(filepath.Join(root, "absent"), 1<<20) {
+		t.Fatal("a missing file is valid")
+	}
+}
+
+func TestParseBenchmarkDetailStaging(t *testing.T) {
+	for name, want := range map[string][4]any{
+		".run-12-point-3.partial":            {uint(12), 3, true, false},
+		".run-12-point-3.partial.salvage-99": {uint(0), 0, false, true},
+		".run-0-point-3.partial":             {uint(0), 0, false, true},
+		".run-12-point-0.partial":            {uint(0), 0, false, true},
+		".run-012-point-3.partial":           {uint(0), 0, false, true},
+		"run-12-point-3.jsonl.gz":            {uint(0), 0, false, false},
+		"tokenizer-a.json":                   {uint(0), 0, false, false},
+	} {
+		run, seq, staged, temporary := ParseBenchmarkDetailStaging(name)
+		if got := [4]any{run, seq, staged, temporary}; got != want {
+			t.Fatalf("%s: %v want %v", name, got, want)
+		}
+	}
+}

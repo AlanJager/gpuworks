@@ -1807,8 +1807,8 @@ Scripts and third-party clients cannot directly reuse vLLM parameters for SGLang
 | GET | `/api/v1/benchmarks/{id}/curve` | Benchmark load curve data | JWT |
 | GET | `/api/v1/benchmarks/{id}/report` | Download the benchmark report | JWT |
 | DELETE | `/api/v1/benchmarks/{id}` | Delete a benchmark task | JWT |
-| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | Download detailed data for a load point | JWT |
-| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | Read a point request timeline (bounded, redacted timings and request identities) | JWT |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | Download detailed data for a load point (a whole gzip JSONL stream); 404 when the point has no detail or its detail is not a whole gzip stream | JWT |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | Read a point request timeline (bounded, redacted timings and request identities); `status` is `complete`, `disabled`, `unavailable`, `truncated` or `incomplete` (the evaluation ended without whole detail) | JWT |
 | POST | `/api/v1/benchmarks/{id}/cancel` | Cancel a running benchmark | JWT |
 
 ## Profiles / GPUs (Estimation Calibration and GPU Inventory)
@@ -2661,7 +2661,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 <!-- translation-source-sha256: 72b1042346cc8f5f005b55a7e13011fbccf1eaf1f45e2e957101628d865880f3 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 9f8a3516a280d1a3e2a18af49c40a46805afee81b24826d73adb33ecc7a1fac3 ### PD Disaggregation Deployments (`placement.pd`) -->
-<!-- translation-source-sha256: 78b6c4a0d5861daf7f7b77e193ce728917a367ba1ad375da7aac3df59db5d1ae ## Benchmarks -->
+<!-- translation-source-sha256: 207e974e231bc099c4935730a8cf84453b18c7f953b59209c3f53c4cc2ec28ac ## Benchmarks -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->
 <!-- translation-source-sha256: 8b6ffd2276631c3b7fd5394a404f9e78f11a9def77a00e19cf643435700e77c5 ### GPU Filters and Allocation States -->
 <!-- translation-source-sha256: b4dc52b015553f925e0f7f1675b1373ebdad131f022a17361e56f2bc72978e9b ## API Keys (Gateway Keys) -->

@@ -53,7 +53,7 @@ type Hub struct {
 	onMetrics         func(nodeUUID string, samples []proto.MetricSample)
 	onLogs            func(nodeUUID string, lines []proto.LogLine)
 	onLogsWait        func(ctx context.Context, nodeUUID string, lines []proto.LogLine) error // telemetry.go
-	onBenchmarkDetail func(nodeUUID string, status proto.BenchmarkStatus)
+	onBenchmarkDetail BenchmarkDetailSink
 	// onCardChecks and onNodeGone: card_checks.go.
 	onCardChecks func(nodeUUID string, nodeID uint, at time.Time, gpus []proto.GPUInfo)
 	onNodeGone   func(nodeUUID string)
@@ -140,11 +140,22 @@ func (h *Hub) SetSinks(onMetrics func(string, []proto.MetricSample), onLogs func
 	h.onLogs = onLogs
 }
 
+// BenchmarkDetailSink stores the per-request detail chunks of agent-origin
+// benchmark runs (ADR 0117).
+type BenchmarkDetailSink interface {
+	// Handle receives a detail chunk once its status applied. It runs on the
+	// session's report worker and must do only bounded I/O.
+	Handle(nodeUUID string, status proto.BenchmarkStatus)
+	// NodeLeft runs once a session of the node ended because this member
+	// stopped leading, after the session's reports were drained and fenced:
+	// none of the node's chunks reach this member's staging any more.
+	NodeLeft(nodeUUID string)
+}
+
 // SetBenchmarkDetailSink wires bounded gzip JSONL chunks from agent-origin
-// benchmark runs into the server artifact store. The callback runs on the
-// session reader goroutine and must do only bounded I/O.
-func (h *Hub) SetBenchmarkDetailSink(fn func(string, proto.BenchmarkStatus)) {
-	h.onBenchmarkDetail = fn
+// benchmark runs into the server artifact store.
+func (h *Hub) SetBenchmarkDetailSink(sink BenchmarkDetailSink) {
+	h.onBenchmarkDetail = sink
 }
 
 // New builds a Hub.
@@ -553,8 +564,12 @@ func (h *Hub) deregister(s *Session) {
 		s.fenceReports()
 		h.copies.ForgetNode(s.nodeID)
 		h.retries.ForgetNode(s.nodeID)
-		if !endPolicies[s.endedFor()].keepNode {
+		reason := s.endedFor()
+		if !endPolicies[reason].keepNode {
 			_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOffline)
+		}
+		if reason == retireLeaderChanged && h.onBenchmarkDetail != nil {
+			h.onBenchmarkDetail.NodeLeft(s.NodeUUID)
 		}
 		if h.onNodeGone != nil {
 			h.onNodeGone(s.NodeUUID)

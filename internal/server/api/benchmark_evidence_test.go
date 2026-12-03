@@ -242,22 +242,23 @@ func TestBenchmarkReportDetailBudgetIsSharedAcrossPoints(t *testing.T) {
 	root := t.TempDir()
 	run := &store.BenchmarkRun{ID: 12, KeepDetail: true, DetailCapMB: 1}
 	handlers := &apiHandlers{d: Deps{BenchmarkArtifactDir: root}}
+	published := map[int]string{}
 	for seq := 1; seq <= 2; seq++ {
 		detail, err := newBenchmarkDetail(root, run.ID, seq, true, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
 		detail.Add(loadgen.Result{Metrics: metrics.Request{SessionID: "session-1", Turn: 1, PlannedTurns: 1}})
-		if _, err := detail.Close(); err != nil {
+		if published[seq], err = detail.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	budget := &benchmarkReportDetailBudget{bytes: 1 << 20, records: 1}
-	first := store.BenchmarkPoint{Seq: 1, DetailPath: filepath.Join(root, "run-12-point-1.jsonl.gz")}
+	first := store.BenchmarkPoint{Seq: 1, DetailPath: published[1]}
 	if rows, status, _ := handlers.readBenchmarkReportDetailsWithin(context.Background(), run, first, budget); len(rows) != 1 || status != "complete" {
 		t.Fatalf("rows=%d status=%s", len(rows), status)
 	}
-	second := store.BenchmarkPoint{Seq: 2, DetailPath: filepath.Join(root, "run-12-point-2.jsonl.gz")}
+	second := store.BenchmarkPoint{Seq: 2, DetailPath: published[2]}
 	if rows, status, note := handlers.readBenchmarkReportDetailsWithin(context.Background(), run, second, budget); len(rows) != 0 || status != "truncated" || !strings.Contains(note, "shared") {
 		t.Fatalf("rows=%d status=%s note=%s", len(rows), status, note)
 	}

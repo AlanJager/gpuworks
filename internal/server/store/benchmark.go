@@ -213,6 +213,12 @@ func (s *Store) ApplyBenchmarkStatus(nodeID uint, st proto.BenchmarkStatus) erro
 	if !validBenchmarkTransition(run.State, st.State) {
 		return fmt.Errorf("invalid benchmark state transition %q -> %q", run.State, st.State)
 	}
+	if len(st.DetailChunk) > 0 || st.DetailFinal {
+		// A detail chunk is validated like every status and then left to the
+		// detail sink: it is not progress, so it neither replaces the progress
+		// document nor replicates its bytes through the database (ADR 0117).
+		return nil
+	}
 	if run.Progress != "" {
 		// Measured progress omits the unchanged warmup payload on the control lane.
 		// Keep the earlier diagnostic in the existing progress document.
@@ -223,23 +229,6 @@ func (s *Store) ApplyBenchmarkStatus(nodeID uint, st proto.BenchmarkStatus) erro
 	}
 	now := time.Now().UTC()
 	updates := map[string]any{"state": st.State, "progress": string(mustJSON(st)), "error": st.Message, "updated_at": now}
-	if len(st.Warnings) > 0 {
-		var warnings []string
-		if run.Warnings != "" {
-			_ = json.Unmarshal([]byte(run.Warnings), &warnings)
-		}
-		seen := make(map[string]bool, len(warnings)+len(st.Warnings))
-		for _, warning := range warnings {
-			seen[warning] = true
-		}
-		for _, warning := range st.Warnings {
-			if warning != "" && !seen[warning] {
-				warnings = append(warnings, warning)
-				seen[warning] = true
-			}
-		}
-		updates["warnings"] = string(mustJSON(warnings))
-	}
 	if st.State == "running" && run.StartedAt == nil {
 		updates["started_at"] = now
 	}
@@ -262,6 +251,11 @@ func (s *Store) ApplyBenchmarkStatus(nodeID uint, st proto.BenchmarkStatus) erro
 		}
 		applied = true
 		scoped := &Store{db: tx}
+		// Warnings merge with what the run holds in this transaction, so one
+		// another writer added meanwhile (the detail sink) is kept.
+		if err := scoped.mergeBenchmarkWarnings(st.ID, st.Warnings); err != nil {
+			return err
+		}
 		if len(st.Point) > 0 {
 			if p, ok := decodeBenchmarkPoint(st.Point); ok {
 				p.RunID = st.ID

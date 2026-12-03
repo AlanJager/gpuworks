@@ -100,23 +100,43 @@ func (s *Store) AddBenchmarkWarning(id uint, warning string) error {
 	if warning == "" {
 		return nil
 	}
-	run, err := s.GetBenchmarkRun(id)
-	if err != nil {
+	if _, err := s.GetBenchmarkRun(id); err != nil {
+		return err
+	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return (&Store{db: tx}).mergeBenchmarkWarnings(id, []string{warning})
+	})
+}
+
+// mergeBenchmarkWarnings appends the warnings run id does not hold yet. Call
+// it in a transaction: it reads and writes the column there, so concurrent
+// merges keep each other's codes.
+func (s *Store) mergeBenchmarkWarnings(id uint, add []string) error {
+	if len(add) == 0 {
+		return nil
+	}
+	var current struct{ Warnings string }
+	if err := s.db.Model(&BenchmarkRun{}).Select("warnings").Where("id = ?", id).Take(&current).Error; err != nil {
 		return err
 	}
 	var warnings []string
-	if run.Warnings != "" {
-		_ = json.Unmarshal([]byte(run.Warnings), &warnings)
+	if current.Warnings != "" {
+		_ = json.Unmarshal([]byte(current.Warnings), &warnings)
 	}
-	for _, existing := range warnings {
-		if existing == warning {
-			return nil
+	seen := make(map[string]bool, len(warnings)+len(add))
+	for _, warning := range warnings {
+		seen[warning] = true
+	}
+	changed := false
+	for _, warning := range add {
+		if warning != "" && !seen[warning] {
+			warnings = append(warnings, warning)
+			seen[warning] = true
+			changed = true
 		}
 	}
-	warnings = append(warnings, warning)
-	raw, err := json.Marshal(warnings)
-	if err != nil {
-		return err
+	if !changed {
+		return nil
 	}
-	return s.db.Model(&BenchmarkRun{}).Where("id = ?", id).Update("warnings", string(raw)).Error
+	return s.db.Model(&BenchmarkRun{}).Where("id = ?", id).Update("warnings", string(mustJSON(warnings))).Error
 }
