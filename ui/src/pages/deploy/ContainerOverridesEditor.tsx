@@ -132,7 +132,11 @@ export default function ContainerOverridesEditor({
               >
                 {t("containerOverrides.addEnvironment")}
               </Button>
-              <Form.ErrorList errors={errors} />
+              {errors.length > 0 && (
+                <div role="alert" className="text-fg-danger text-label">
+                  {errors.join(" · ")}
+                </div>
+              )}
             </Space>
           )}
         </Form.List>
