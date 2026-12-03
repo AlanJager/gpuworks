@@ -71,9 +71,18 @@ const (
 	stateClusterUpgrade     = "closed for a cluster upgrade"
 	stateLeaderUnknown      = "leader unknown"
 	stateForwardUnreachable = "leader's member route unreachable"
+	// ADR 0109 decision 9: a proof that ran out with no verdict keeps the
+	// generation for a grace window; member 1 is in it, or member 1 is a
+	// follower whose leader, member 2, is in it.
+	stateProofGrace    = "closed, proof-expiry grace window"
+	stateLeaderInGrace = "follower, leader in its proof-expiry grace window"
 )
 
-var chainStates = []string{stateLeader, stateFollower, stateNoGeneration, stateProofLapsed, stateClusterUpgrade, stateLeaderUnknown, stateForwardUnreachable}
+var chainStates = []string{stateLeader, stateFollower, stateNoGeneration, stateProofLapsed, stateClusterUpgrade, stateLeaderUnknown, stateForwardUnreachable,
+	stateProofGrace, stateLeaderInGrace}
+
+// chainGraceMember is, in the grace states, the member in the window.
+var chainGraceMember = map[string]uint64{stateProofGrace: 1, stateLeaderInGrace: 2}
 
 // chainWant is what one answer must be. Zero fields are not checked, except
 // refusal and servedBy, which are always checked.
@@ -241,6 +250,27 @@ var chainExpectations = map[string]map[string]chainWant{
 		"business read":        notReady(refusalNoKnownLeader),
 		"business write":       notReady(refusalNoKnownLeader),
 	},
+	// The window refuses with proof_expired throughout, never with
+	// proof_missing: the generation is kept, nothing is admitted.
+	stateProofGrace: closedCells(refusalProofExpired),
+	stateLeaderInGrace: {
+		"public healthz":       liveOpen(1),
+		"member ask":           notPublic,
+		"member route path":    notPublic,
+		"member healthz":       memberHealth(1, true),
+		"member healthz, gzip": memberHealth(1, true),
+		"readyz":               ready(1),
+		"upgrade progress":     progress(true),
+		// The relay holds the agent's connection while the leader's member
+		// route refuses to attach it; no hub holds a session.
+		"agent ctrl connect": {agentNowhere: true},
+		// The leader's member route is up and refuses as its gate does: the
+		// follower relays proof_expired, not leader_unreachable.
+		"agent data connect": notReady(refusalProofExpired),
+		"auth":               notReady(refusalProofExpired),
+		"business read":      notReady(refusalProofExpired),
+		"business write":     notReady(refusalProofExpired),
+	},
 	stateForwardUnreachable: {
 		// A follower whose route to the leader is down refuses readiness,
 		// business and a new agent connection at once with the same code
@@ -291,6 +321,15 @@ var chainGaps = []chainGap{
 	{stateProofLapsed, "member route path", "ADR 0109"},
 	{stateClusterUpgrade, "member ask", "ADR 0109"},
 	{stateClusterUpgrade, "member route path", "ADR 0109"},
+
+	// ADR 0109 decision 4, as for the other closed states.
+	{stateProofGrace, "member ask", "ADR 0109"},
+	{stateProofGrace, "member route path", "ADR 0109"},
+	// ADR 0109 decision 9: a follower's readiness is its own proof and its
+	// route to the leader, both good, while the leader in its grace window
+	// refuses what the follower forwards. Decision 3 does not list this
+	// exception; the cell stays a gap until the ADR says what readyz answers.
+	{stateLeaderInGrace, chainInvariant, "ADR 0109"},
 
 	// ADR 0109 (ADR 0106 decision 2): with the leader unknown readyz stays
 	// 200 while business is refused. This is the one intended exception to

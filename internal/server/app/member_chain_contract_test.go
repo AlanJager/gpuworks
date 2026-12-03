@@ -186,6 +186,14 @@ type chainMember struct {
 	leader atomic.Uint64
 	// asked counts the member questions this member's route answered.
 	asked atomic.Int64
+	// proof is the member's material proof: its clock jumps past its window
+	// when lapsed is set, and each attempt returns answer.
+	proof  *materialEligibility
+	lapsed *atomic.Bool
+	answer atomic.Pointer[proofAnswer]
+	// closed is the closed member around this member's generation, in the
+	// states that need one (member_chain_grace_test.go).
+	closed *App
 }
 
 func (c *chainCluster) member(id uint64) *chainMember { return c.members[id] }
@@ -199,17 +207,19 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	for _, id := range []uint64{1, 2} {
-		m := &chainMember{id: id}
+		m := &chainMember{id: id, lapsed: &atomic.Bool{}}
+		m.answer.Store(&proofAnswer{ready: true})
 		refusals := newBusinessRefusals()
 		refusals.log.Store(log)
 		clock := time.Now()
-		var lapsed atomic.Bool
+		lapsed := m.lapsed
 		eligibility := newMaterialEligibility(func() time.Time {
 			if lapsed.Load() {
 				return clock.Add(materialEligibilityWindow)
 			}
 			return clock
-		}, func(context.Context) (bool, error) { return true, nil }, time.Hour)
+		}, func(context.Context) (bool, error) { a := m.answer.Load(); return a.ready, a.err }, time.Hour)
+		m.proof = eligibility
 		if ready, err := eligibility.Reprove(ctx); err != nil || !ready {
 			t.Fatalf("member %d material proof: %t %v", id, ready, err)
 		}
@@ -286,6 +296,9 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 			m.gate.setBusinessHandler(generation)
 		}
 		c.members[id] = m
+		if chainGraceMember[state] == id {
+			m.enterGrace(t, st, log)
+		}
 	}
 	routes := map[uint64]string{1: c.member(1).route.Addr().String(), 2: c.member(2).route.Addr().String()}
 	unreachable := ""
@@ -352,13 +365,19 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 // send is one request to member 1's public listener.
 func (c *chainCluster) send(t *testing.T, token string, path chainPath) (*http.Response, string) {
 	t.Helper()
+	return c.sendTo(t, c.member(1), token, path)
+}
+
+// sendTo is one request to m's public listener.
+func (c *chainCluster) sendTo(t *testing.T, m *chainMember, token string, path chainPath) (*http.Response, string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	var body io.Reader
 	if path.body != "" {
 		body = strings.NewReader(path.body)
 	}
-	req, err := http.NewRequestWithContext(ctx, path.method, c.member(1).public.URL+path.path, body)
+	req, err := http.NewRequestWithContext(ctx, path.method, m.public.URL+path.path, body)
 	if err != nil {
 		t.Fatal(err)
 	}

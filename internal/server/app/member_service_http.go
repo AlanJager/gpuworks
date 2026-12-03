@@ -27,6 +27,14 @@ func memberServiceHandler(next http.Handler, member *App, refusals *businessRefu
 			next.ServeHTTP(w, r)
 			return
 		}
+		if member.heldInProofGrace() {
+			// The closed member is in its proof-expiry grace window: the
+			// member route refuses as the gate in front of the public
+			// listener does, so a forwarded request or a relayed agent
+			// is not admitted on a proof that ran out.
+			refusals.refuse(w, r, refusalProofExpired)
+			return
+		}
 		if service := member.memberService(r.Context(), false); !service.BusinessReady {
 			reason := service.BusinessRefusal
 			if code := member.proofRefusedAs(); code != "" && reason == refusalProofNotEligible {
