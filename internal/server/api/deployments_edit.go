@@ -344,11 +344,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := a.deployments().PrepareDistributedEdit(req, dp, dep.ID); err != nil {
 			return bad(err)
 		}
-		edited, err := deployment.WithStoredUnits(dep.Placement, deployment.StoredPlacement(req.Placement, false))
+		withUnits, err := deployment.WithStoredUnits(dep.Placement, deployment.StoredPlacement(req.Placement, false))
 		if err != nil {
 			return internal(err)
 		}
-		next.Placement = deployment.KeepStoredPlacement(dep.Placement, edited)
+		next.Placement = deployment.KeepStoredPlacement(dep.Placement, withUnits)
 	}
 	if shape == deploymentShapePD {
 		if err := planning.CheckPDArgs(engine.Name(), launch.TemplateResidual, launch.UserResidual); err != nil {
