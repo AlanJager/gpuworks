@@ -72,6 +72,19 @@ export interface ExtensionSettingsTab extends FeatureKeyed {
   locked?: ComponentType<LockedSlotProps>;
 }
 
+/**
+ * ExtensionSettingsCard is a card on a built-in settings tab, after the tab's
+ * own cards. tab names the built-in tab ("general", "access", ...); key is
+ * the card's URL fragment: /settings#key opens that tab and brings the card
+ * into view. A tab has no room for a locked card, so a locked one is left
+ * out like a hidden one.
+ */
+export interface ExtensionSettingsCard extends FeatureKeyed {
+  tab: string;
+  key: string;
+  component: ComponentType<SlotProps>;
+}
+
 /** ExtensionHeaderItem is a control in the top bar, before the assistant button. */
 export interface ExtensionHeaderItem extends FeatureKeyed {
   key: string;
@@ -91,6 +104,7 @@ export interface ConsoleExtension {
   navGroups?: ExtensionNavGroup[];
   navItems?: ExtensionNavItem[];
   settingsTabs?: ExtensionSettingsTab[];
+  settingsCards?: ExtensionSettingsCard[];
   headerItems?: ExtensionHeaderItem[];
   locales?: ExtensionLocales;
 }
