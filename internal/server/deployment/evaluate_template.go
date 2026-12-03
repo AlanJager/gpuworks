@@ -21,7 +21,7 @@ func (r *evaluateState) resolveTemplate() bool {
 		r.out.fieldErrors(&dto.EvaluateResponse{SchemaVersion: evaluateSchemaVersion, Replicas: r.req.Replicas, AutoPlaced: true}, r.errs)
 		return false
 	}
-	r.reqs = r.s.collectEvaluationRequestErrors(r.req, r.errs)
+	r.reqs = r.s.collectEvaluationRequestErrors(r.req, r.excludeDeployment, r.errs)
 	r.profileNode, _ = r.s.d.Store.NodeWithGPUs(templateTargetNodeUUID(r.req.NodeUUID, r.req.NodeUUIDs))
 	r.targetVendor = accelerator.NormalizeVendor(r.statedVendor)
 	if strings.TrimSpace(r.statedVendor) != "" && r.targetVendor == "" {

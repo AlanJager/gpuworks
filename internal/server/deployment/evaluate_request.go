@@ -9,8 +9,9 @@ import (
 // collectEvaluationRequestErrors runs every independent request rule in order.
 // Some rules also normalize defaults; keep those effects before template and
 // launch resolution, even when an earlier rule already found a field error.
-func (s *Service) collectEvaluationRequestErrors(req *dto.DeployRequest, errs *evaluateFieldErrors) map[string][]string {
-	errs.add("replicas", ValidateReplicaShape(req))
+// editing is the deployment the draft edits, 0 for a new one.
+func (s *Service) collectEvaluationRequestErrors(req *dto.DeployRequest, editing uint, errs *evaluateFieldErrors) map[string][]string {
+	errs.add("replicas", ValidateEditedReplicaShape(req, s.editedDeployment(editing, req)))
 	errs.add("start_timeout_sec", ValidateStartTimeout(req))
 	errs.add("health_check_threshold_sec", ValidateHealthCheckThreshold(req))
 	_, pdErr := s.preparePDDeployRequest(req, "")
@@ -24,6 +25,20 @@ func (s *Service) collectEvaluationRequestErrors(req *dto.DeployRequest, errs *e
 	_, strategyErr := planning.PlacementStrategyOf(req.PlacementStrategy)
 	errs.add("placement_strategy", strategyErr)
 	return reqs
+}
+
+// editedDeployment is the stored deployment an evaluation previews an edit
+// of, when the replica rule needs it (a multi-node draft); nil otherwise, or
+// when it cannot be read (the draft is then judged as a new one).
+func (s *Service) editedDeployment(editing uint, req *dto.DeployRequest) *store.Deployment {
+	if editing == 0 || req.NNodes <= 1 {
+		return nil
+	}
+	dep, err := s.d.Store.GetDeployment(editing)
+	if err != nil {
+		return nil
+	}
+	return dep
 }
 
 // evaluationLaunchRequest is the DTO boundary shared by the displayed plan

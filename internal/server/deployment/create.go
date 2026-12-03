@@ -18,6 +18,25 @@ import (
 // ValidateReplicaShape gives evaluation and create the same replica and rank
 // contract before either path can register a model or acquire an image.
 func ValidateReplicaShape(req *dto.DeployRequest) error {
+	return validateReplicaShape(req, 0)
+}
+
+// ValidateEditedReplicaShape is ValidateReplicaShape for an edit of stored. A
+// new multi-node deployment has one replica, and more are listed on PUT
+// /deployments/{id}/replicas, so a multi-node deployment may have several;
+// an edit leaves that count as it is (the draft locks it) and is judged with
+// it, not refused for it (GWKS-680). Any other count is the create's rule.
+func ValidateEditedReplicaShape(req *dto.DeployRequest, stored *store.Deployment) error {
+	kept := 0
+	if stored != nil && stored.NNodes > 1 {
+		kept = max(stored.Replicas, 1)
+	}
+	return validateReplicaShape(req, kept)
+}
+
+// validateReplicaShape is the replica contract; kept is the replica count a
+// stored multi-node deployment already has, 0 for a new one.
+func validateReplicaShape(req *dto.DeployRequest, kept int) error {
 	req.RoutingPolicy = deploy.NormalizeRoutingPolicy(req.RoutingPolicy)
 	if !deploy.ValidRoutingPolicy(req.RoutingPolicy) {
 		return productError(messages.ErrorRoutingPolicyInvalid, "routing_policy is invalid", map[string]any{"routing_policy": req.RoutingPolicy})
@@ -34,7 +53,7 @@ func ValidateReplicaShape(req *dto.DeployRequest) error {
 	if req.Replicas > planning.MaxReplicas {
 		return productError(messages.ErrorReplicasTooMany, fmt.Sprintf("replicas must be at most %d", planning.MaxReplicas), map[string]any{"maximum": planning.MaxReplicas})
 	}
-	if req.NNodes > 1 && req.Replicas != 1 {
+	if req.NNodes > 1 && req.Replicas != 1 && req.Replicas != kept {
 		return productError(messages.ErrorDistributedReplicaCount, "distributed deployments support exactly one replica", map[string]any{"required": 1})
 	}
 	return nil

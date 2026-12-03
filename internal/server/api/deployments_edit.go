@@ -225,7 +225,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if shape != deploymentShapeSingle {
 		req.Replicas = max(dep.Replicas, 1)
 	}
-	if err := deployment.ValidateReplicaShape(req); err != nil {
+	if err := deployment.ValidateEditedReplicaShape(req, dep); err != nil {
 		return bad(err)
 	}
 	if err := deployment.ValidateStartTimeout(req); err != nil {
