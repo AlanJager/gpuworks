@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,14 +31,19 @@ func TestPDTemplateRequestReportsTheRejectedField(t *testing.T) {
 	}
 	extra := fmt.Sprintf(`,"template_id":%d,"template_spec_source":"upstream","template_spec_name":"pd-only"`, template.ID)
 	const cardField = "placement.pd.roles.prefill.units[0].gpus[0]"
+	type fieldError struct{ code, field, param, value string }
+	badCard := strings.Replace(pdOneEach, `"gpus":[0]`, `"gpus":[-1]`, 1)
+	cardError := fieldError{messages.ErrorPlacementNumberInvalid, cardField, "field", cardField}
 	for _, tt := range []struct {
-		name, pd, code, field, param, value string
+		name, pd string
+		want     []fieldError // create reports the first error, evaluate reports all of them
 	}{
-		{"missing PD", "null", messages.ErrorPDSpecModeMismatch, "placement.pd.mode", "mode", "vllm-nixl"},
-		{"bad card retains the requested mode", strings.Replace(pdOneEach, `"gpus":[0]`, `"gpus":[-1]`, 1),
-			messages.ErrorPlacementNumberInvalid, cardField, "field", cardField},
+		{"missing PD", "null", []fieldError{{messages.ErrorPDSpecModeMismatch, "placement.pd.mode", "mode", "vllm-nixl"}}},
+		{"bad card retains the requested mode", badCard, []fieldError{cardError}},
+		{"bad card and wrong mode are both reported", strings.Replace(badCard, `"vllm-nixl"`, `"vllm-mooncake"`, 1),
+			[]fieldError{cardError, {messages.ErrorPDSpecModeMismatch, "placement.pd.mode", "requested", "vllm-mooncake"}}},
 		{"fallback explains the choices", strings.TrimSuffix(pdOneEach, "}") + `,"fallback":"off"}`,
-			messages.ErrorPDFallbackInvalid, "placement.pd.fallback", "allowed", "decode, fail"},
+			[]fieldError{{messages.ErrorPDFallbackInvalid, "placement.pd.fallback", "allowed", "decode, fail"}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			body := pdBody(modelID, tt.pd, extra)
@@ -47,12 +53,15 @@ func TestPDTemplateRequestReportsTheRejectedField(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
-			if rec.Code != http.StatusOK || result.OK || len(result.Errors) != 1 {
+			if rec.Code != http.StatusOK || result.OK || len(result.Errors) != len(tt.want) {
 				t.Fatalf("evaluate responded with HTTP %d, ok=%t, errors=%+v", rec.Code, result.OK, result.Errors)
 			}
-			got := result.Errors[0]
-			if got.Code != tt.code || got.Field != tt.field || got.Params[tt.param] != tt.value {
-				t.Fatalf("evaluate error = %+v", got)
+			for _, want := range tt.want {
+				if !slices.ContainsFunc(result.Errors, func(got dto.FieldError) bool {
+					return got.Code == want.code && got.Field == want.field && got.Params[want.param] == want.value
+				}) {
+					t.Errorf("evaluate errors = %+v, missing %+v", result.Errors, want)
+				}
 			}
 			rec = httptest.NewRecorder()
 			h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
@@ -63,7 +72,8 @@ func TestPDTemplateRequestReportsTheRejectedField(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil {
 				t.Fatal(err)
 			}
-			if rec.Code != http.StatusBadRequest || refusal.Code != tt.code || refusal.Params[tt.param] != tt.value {
+			want := tt.want[0]
+			if rec.Code != http.StatusBadRequest || refusal.Code != want.code || refusal.Params[want.param] != want.value {
 				t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
 			}
 		})

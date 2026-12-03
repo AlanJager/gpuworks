@@ -1821,11 +1821,14 @@ Scripts and third-party clients cannot directly reuse vLLM parameters for SGLang
 - Allowed values and defaults for `fallback` and `kv_load_failure` depend on the mode: for `vllm-nixl`, `vllm-ascend-mooncake`, and `vllm-mooncake`, `fallback`
   is `decode` (default) or `fail`, and `kv_load_failure` is `fail` (default) or `recompute`. For `sglang-nixl`, `sglang-mooncake`, `sglang-ppu-ipc`, `sglang-ppu-mooncake`, and
   `vllm-ppu-mooncake`, `fallback` only accepts `fail`, and there is no `kv_load_failure`. Values disallowed by the mode return `PD_FALLBACK_INVALID` /
-  `PD_KV_LOAD_FAILURE_INVALID`.
+  `PD_KV_LOAD_FAILURE_INVALID`. For `PD_FALLBACK_INVALID`, `params` includes `mode`, `value`, and `allowed` (a comma-separated string of allowed values).
 - In `GET /api/v1/engines`, each engine's `pd_modes[]` provides these rules: `name`, `vendors`, `roles`, `scalable_to_zero` (roles that can scale to 0
   while running), `tp_rule`, `max_units_per_role`, `fallbacks`, `kv_load_failures` (the first entry is the default), and `unverified`.
-- Specifying it together with `nnodes`, `node_uuids`, or `replicas > 1` returns `PD_SHAPE_CONFLICT`; use `placement_mode: "auto"` with units that omit `node_uuid` for automatic placement (see [Automatically Placed Multi-Node and PD Deployments](#自动放置多机与-pd-部署)). Other validation error codes start with
-  `PD_` (field `placement.pd`). When the deployment is sleepable (`sleepable`) and KV uses the host RDMA network through UCX, creation and evaluation return
+- Specifying it together with `nnodes`, `node_uuids`, or `replicas > 1` returns `PD_SHAPE_CONFLICT`. For automatic placement, use `placement_mode: "auto"` with units that omit `node_uuid` (see [Automatically Placed Multi-Node and PD Deployments](#自动放置多机与-pd-部署)).
+- In the evaluation response, `errors[].field` is `placement.pd.mode` for `PD_SPEC_MODE_MISMATCH`, `PD_MODE_UNKNOWN`, and `PD_MODE_ENGINE_MISMATCH`.
+  The field for `PD_FALLBACK_INVALID` is `placement.pd.fallback`. Number and GPU validation errors use the path in `params.field`,
+  for example `placement.pd.roles.prefill.units[0].gpus[0]`. Other PD validation errors without a specific field use `placement.pd`.
+- When the deployment is sleepable (`sleepable`) and KV uses the host RDMA network through UCX, creation and evaluation return
   `PD_SLEEP_RDMA_UNSUPPORTED` (`params`: `mode`, `network`).
   When a node of a **manually named** placement has a kernel that hangs UCX (the node's `ucx_netlink_hang` above) and the mode moves the KV over UCX (automatic placement simply skips such nodes): nothing is refused and create proceeds, while evaluate warns: `PD_UCX_NETLINK_HANG` on an Ethernet parameter network (the management network
   included; the engine will likely never finish starting until IPv6 is off), the softer `PD_UCX_NETLINK_HANG_RDMA` on a host RDMA network.
@@ -3165,7 +3168,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 <!-- translation-source-sha256: 25ecb368741b1a542fef0361068af2635a24504b05e5ea2eaf75456ff6f6ad89 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
-<!-- translation-source-sha256: 9f8a3516a280d1a3e2a18af49c40a46805afee81b24826d73adb33ecc7a1fac3 ### PD Disaggregation Deployments (`placement.pd`) -->
+<!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: c1f7d3dc5dada20940e51e0b6bdb8603306cf977ead5bc2e633188e397c4f716 ## Benchmarks -->
 <!-- translation-source-sha256: 102b953c2615623b3c450d697431811bf7d453b184942849547f4d21a3db4c29 ### Benchmark conflicts and the queue -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->
