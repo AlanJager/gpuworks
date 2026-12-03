@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
@@ -17,7 +18,7 @@ import (
 
 func TestCreatePDStoresContainerOverrides(t *testing.T) {
 	h, modelID, st := pdAPIFixture(t)
-	extra := `,"container_overrides":{"env":{"GWKS550":"enabled"},"shm_bytes":4294967296,"docker_args":["--ulimit","nofile=65536:65536"],"extra_mounts":[{"host_path":"/srv/data","container_path":"/data","read_only":true}],"command_mode":"manual","cmd_display":"echo ${GPUWORKS_PD_ROLE}; exec vllm serve /model"}`
+	extra := `,"container_overrides":{"env":{"PD_OVERRIDE_TEST":"enabled"},"shm_bytes":4294967296,"docker_args":["--ulimit","nofile=65536:65536"],"extra_mounts":[{"host_path":"/srv/data","container_path":"/data","read_only":true}],"command_mode":"manual","cmd_display":"echo ${GPUWORKS_PD_ROLE}; exec vllm serve /model"}`
 	rec := httptest.NewRecorder()
 	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, extra))))
 	if rec.Code != http.StatusCreated {
@@ -37,7 +38,7 @@ func TestCreatePDStoresContainerOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Env["GWKS550"] != "enabled" || got.ShmBytes != 4<<30 || len(got.DockerArgs) != 2 || len(got.ExtraMounts) != 1 || got.CommandMode != "manual" || !strings.Contains(got.CmdDisplay, "${GPUWORKS_PD_ROLE}") {
+	if got.Env["PD_OVERRIDE_TEST"] != "enabled" || got.ShmBytes != 4<<30 || len(got.DockerArgs) != 2 || len(got.ExtraMounts) != 1 || got.CommandMode != "manual" || !strings.Contains(got.CmdDisplay, "${GPUWORKS_PD_ROLE}") {
 		t.Fatalf("stored container overrides = %+v", got)
 	}
 	if got.DockerArgs[0] != "--ulimit" || got.DockerArgs[1] != "nofile=65536:65536" || got.ExtraMounts[0].HostPath != "/srv/data" || got.ExtraMounts[0].ContainerPath != "/data" || !got.ExtraMounts[0].ReadOnly {
@@ -51,10 +52,10 @@ func TestCreateAutoPDTemplateStoresContainerOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		mode, model, spec, vendor, gpu, arch, framework, version string
+		mode, model, vendor, gpu, arch, framework, version string
 	}{
-		{"sglang-ppu-ipc", "qwen/qwen3-0.6b", "bf16-sglang-ppu-pd-c1899de2", "ppu", "PPU-ZW810E", "zw810e", "hggc", "13.0"},
-		{"vllm-mooncake", "qwen/qwen3.5-0.8b", "bf16-vllm-hygon-pd-2fc06364", "hygon", "K100_AI", "k100", "dtk", "26.04"},
+		{"sglang-ppu-ipc", "qwen/qwen3-0.6b", "ppu", "PPU-ZW810E", "zw810e", "hggc", "13.0"},
+		{"vllm-mooncake", "qwen/qwen3.5-0.8b", "hygon", "K100_AI", "k100", "dtk", "26.04"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			r := newAutoRig(t, 1)
@@ -87,13 +88,26 @@ func TestCreateAutoPDTemplateStoresContainerOverrides(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			index = slices.IndexFunc(template.Specs, func(spec store.InferenceSpecRow) bool { return spec.Name == tc.spec && spec.PDMode == tc.mode })
-			if index < 0 {
-				t.Fatalf("built-in model %s has no %s spec %s", tc.model, tc.mode, tc.spec)
+			gpu := chipmatch.ReportedGPU(tc.gpu, tc.vendor, tc.arch, "")
+			var matching []store.InferenceSpecRow
+			for _, spec := range template.Specs {
+				if spec.PDMode != tc.mode || spec.Quantization != "bf16" {
+					continue
+				}
+				predicate, err := chipmatch.DecodePredicate(spec.GPUs)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if chipmatch.ValidateSpec(gpu, chipmatch.Spec{Name: spec.Name, GPUs: predicate}, nil) == nil {
+					matching = append(matching, spec)
+				}
 			}
-			spec := template.Specs[index]
+			if len(matching) != 1 {
+				t.Fatalf("built-in model %s has %d matching BF16 %s specs for %s, want one", tc.model, len(matching), tc.mode, tc.gpu)
+			}
+			spec := matching[0]
 			var overrides map[string]any
-			if err := json.Unmarshal([]byte(`{"env":{"GWKS550":"enabled"},"shm_bytes":4294967296,"docker_args":["--ulimit","nofile=65536:65536"],"extra_mounts":[{"host_path":"/srv/data","container_path":"/data","read_only":true}],"command_mode":"manual","entrypoint_display":"/bin/bash","cmd_display":"echo ${GPUWORKS_PD_ROLE}"}`), &overrides); err != nil {
+			if err := json.Unmarshal([]byte(`{"env":{"PD_OVERRIDE_TEST":"enabled"},"shm_bytes":4294967296,"docker_args":["--ulimit","nofile=65536:65536"],"extra_mounts":[{"host_path":"/srv/data","container_path":"/data","read_only":true}],"command_mode":"manual","entrypoint_display":"/bin/bash","cmd_display":"echo ${GPUWORKS_PD_ROLE}"}`), &overrides); err != nil {
 				t.Fatal(err)
 			}
 			body := fmt.Sprintf(`{"name":%q,"template_id":%d,"template_spec_source":%q,"template_spec_name":%q,"engine":%q,"image":%q,"target_vendor":%q,"placement_mode":"auto","placement":{"pd":{"mode":%q,"roles":{"prefill":{"tp":1,"units":[{}]},"decode":{"tp":1,"units":[{}]}}}},"container_overrides":%s}`,
