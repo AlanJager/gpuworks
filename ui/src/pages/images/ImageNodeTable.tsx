@@ -15,7 +15,6 @@ import { formatTime } from "../../i18n/datetime";
 import {
   archiveURLDialogValue,
   bytes,
-  imageNodeAcquisition,
   imageSourceOptions,
   isArchiveURL,
   peerSources,
@@ -134,26 +133,27 @@ export default function ImageNodeTable({
       { value: "local", label: t("nodeTable.localOption"), disabled: !isAdmin },
     ];
   };
+  const sourceLabels = new Map([
+    ["local", t("nodeTable.sourceLocal")], ["runtime", t("nodeTable.sourceRuntime")],
+    ["offline", t("nodeTable.offline")], ["url", t("nodeTable.sourceURL")], ["url-relay", t("nodeTable.sourceURLRelay")],
+    ["quay", "Quay"], ["huaweicloud", "Huawei Cloud"], ["mirror", t("nodeTable.sourceMirror")],
+  ]);
   const recordedSource = (row: ImageNode) => {
     const active = row.state !== "present";
-    const source = row.source?.trim() || "";
-    const acquisition = imageNodeAcquisition(row, selectedVersion);
-    if (acquisition === "peer") {
-      const node = row.source_node_name || row.source_node_uuid?.slice(0, 8);
-      return <Badge size="sm" color="cyan">{node ? t("nodeTable.peerFrom", { node }) : t("action.source.peer")}</Badge>;
+    const source = row.source?.trim();
+    if (row.source_node_uuid) {
+      const node = row.source_node_name || row.source_node_uuid.slice(0, 8);
+      return <Badge size="sm" color="cyan">{t("nodeTable.peerFrom", { node })}</Badge>;
     }
-    if (acquisition === "registry") {
-      const label = source === "mirror" ? t("nodeTable.sourceMirror") : source === "quay" ? "Quay" : source === "huaweicloud" ? "Huawei Cloud"
-        : registryName(source === "direct" ? selectedVersion.image_ref : source);
-      return <Badge size="sm" status={active ? "info" : undefined} title={source}>{active ? t("nodeTable.pullingFrom", { source: label }) : label}</Badge>;
-    }
-    if (acquisition === "archive" || acquisition === "runtime") {
-      const key = source === "local" ? "sourceLocal" : source === "runtime" ? "sourceRuntime"
-        : source === "offline" ? "offline" : source === "url-relay" ? "sourceURLRelay" : "sourceURL";
-      return <Badge size="sm" status={active ? "info" : "neutral"}>{t(`nodeTable.${key}`)}</Badge>;
+    if (source) {
+      const label = sourceLabels.get(source) ?? (source === "direct" ? registryName(selectedVersion.image_ref)
+        : source.includes("/") && !source.includes("://") ? registryName(source) : source);
+      return <Badge size="sm" status={active ? "info" : undefined} title={source}>
+        {row.state === "pulling" ? t("nodeTable.pullingFrom", { source: label }) : label}
+      </Badge>;
     }
     if (active) {
-      const key = row.state === "pulling" && !source ? "nodeTable.pullingPending" : "nodeTable.sourceUnknown";
+      const key = row.state === "pulling" ? "nodeTable.pullingPending" : "nodeTable.sourceUnknown";
       return <span className="text-fg-muted">{t(key)}</span>;
     }
     return (
@@ -169,8 +169,6 @@ export default function ImageNodeTable({
     const displayMessage = row.transfer_error_code
       ? productMessageText(common, { code: row.transfer_error_code, params: { reason: row.message ?? "" }, message: row.message ?? "" }) : row.message;
     const at = row.updated_at ? Date.parse(row.updated_at) : NaN;
-    const acquisition = imageNodeAcquisition(row, selectedVersion);
-    const observePeer = acquisition === "peer" || acquisition === "unknown";
     return (
       <div className="image-node-extra">
         <dl className="detail-extra image-node-facts">
@@ -196,15 +194,14 @@ export default function ImageNodeTable({
             <dt>{t("nodeTable.column.message")}</dt>
             <dd><span className={row.state === "failed" || row.transfer_error_code ? "text-fg-warning" : undefined}>{displayMessage || "—"}</span></dd>
           </div>
-          {row.transfer_id && !observePeer && (
+          {row.transfer_id && !row.source_node_uuid && (
             <div className="image-node-message">
               <dt>{common("peerTransfer.transferId")}</dt>
               <dd><code>{row.transfer_id}</code></dd>
             </div>
           )}
         </dl>
-        {row.transfer_id && acquisition === "registry" && <p className="text-fg-muted">{t("nodeTable.registryObservationHint")}</p>}
-        {row.transfer_id && observePeer && (
+        {row.transfer_id && row.source_node_uuid && (
           <PeerTransferDetails
             key={row.transfer_id}
             transferId={row.transfer_id}

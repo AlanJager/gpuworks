@@ -41,7 +41,7 @@ const i18n = createInstance();
 const uuid = 'mock-long-node-1234567890abcdef1234567890abcdef';
 const message = 'Download failed while contacting registry; retry after checking the network. https://registry.example.invalid/models/' + 'long-path-segment/'.repeat(12);
 const storage = {id:1, name:'mock-nfs', type:'nfs', enabled:true, is_default:true, all_nodes:true, path:'/models', targets:[], model_count:0, deployment_ids:[], writable:true, nodes:{total:3,ready:1,problems:[],all:[{node_uuid:uuid,node_name:'mock-host-with-a-long-name',state:'ready',writable:true,total_bytes:117*1024**4,available_bytes:23*1024**4,path:'/models',message},{node_uuid:'mock-other',node_name:'mock-other',state:'failed',writable:false,message},{node_uuid:'mock-offline',node_name:'mock-offline',state:'offline',writable:false,last_seen_at:'2026-11-18T06:00:00Z'}]}};
-const version = {id:1,series_id:1,name:'mock-runner',image_ref:'registry.example.invalid/team/runner:latest',source:'custom',enabled:true,reference_count:0,registry_sources:[],nodes:[{node_uuid:uuid,node_name:'mock-host',node_state:'online',state:'failed',message,image_digest_id:'sha256:'+ '1234567890abcdef'.repeat(4),updated_at:'2026-11-18T08:00:00Z',transfer_id:'mock-transfer-1234567890abcdef'}]};
+const version = {id:1,series_id:1,name:'mock-runner',image_ref:'registry.example.invalid/team/runner:latest',source:'custom',enabled:true,reference_count:0,registry_sources:[],nodes:[{node_uuid:uuid,node_name:'mock-host',node_state:'online',state:'failed',source_node_uuid:'mock-source',message,image_digest_id:'sha256:'+ '1234567890abcdef'.repeat(4),updated_at:'2026-11-18T08:00:00Z',transfer_id:'mock-transfer-1234567890abcdef'}]};
 if (pulling) {
   version.image_ref = 'registry.example.invalid/sglang/sglang:cann';
   version.nodes = [
@@ -219,7 +219,7 @@ class StorageImageLayout(unittest.TestCase):
                     expect(absent.get_by_role('combobox',name=labels['column']['source'])).to_be_enabled()
                     expect(pull).to_be_enabled()
                     row.get_by_role('button',name=common['resourceTable']['expandRow']).click()
-                    expect(page.get_by_text(labels['registryObservationHint'],exact=True)).to_be_visible()
+                    expect(page.get_by_text(transfer['transferId'],exact=True)).to_be_visible()
                     expect(page.get_by_text('mock-transfer-1234567890abcdef',exact=True)).to_be_visible()
                     expect(page.get_by_role('region',name=transfer['title'])).to_have_count(0)
                     expect(page.get_by_role('button',name=transfer['refresh'])).to_have_count(0)
@@ -248,7 +248,6 @@ class StorageImageLayout(unittest.TestCase):
                         }
                       }
                       const details=viewport.querySelector('.image-node-extra');
-                      const hint=details.querySelector(':scope > p');
                       const typography=[];
                       const visibleText=document.createTreeWalker(viewport,NodeFilter.SHOW_TEXT);
                       for (let node=visibleText.nextNode(); node; node=visibleText.nextNode()) {
@@ -264,7 +263,7 @@ class StorageImageLayout(unittest.TestCase):
                       cancelText.selectNodeContents(row.querySelector('.image-node-action [data-slot="button-label"]'));
                       const cancelLines=new Set([...cancelText.getClientRects()].filter(box=>box.width).map(box=>Math.round(box.top))).size;
                       const fields=details.querySelector('dl');
-                      const leftEdges=[fields,hint,details.querySelector('.detail-extra-actions')].map(el=>rect(el).left);
+                      const leftEdges=[fields,details.querySelector('.detail-extra-actions')].map(el=>rect(el).left);
                       const uuid=fields.querySelector('dd code');
                       const idText=document.createRange();
                       idText.selectNodeContents(uuid.firstChild);
@@ -281,7 +280,7 @@ class StorageImageLayout(unittest.TestCase):
                         progressTrackWidth:rect(row.querySelector('[role="progressbar"]')).width,
                         clippedPickers, copyBesideId, tableOverflow:viewport.scrollWidth-viewport.clientWidth,
                         pageOverflow:document.documentElement.scrollWidth-innerWidth,
-                        detailsInside:inside(rect(details),rect(viewport)) && inside(rect(hint),rect(viewport)),
+                        detailsInside:inside(rect(details),rect(viewport)) && inside(rect(fields),rect(viewport)),
                         detailsOverflow:details.scrollWidth-details.clientWidth,
                         alignment:Math.max(...leftEdges)-Math.min(...leftEdges), typography, clippedIds, cancelLines};
                     }""")

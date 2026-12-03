@@ -73,8 +73,7 @@ test("missing evidence remains unknown and does not invent zero progress", async
   for (const value of [copy.relay, "0 B/s", copy.forwarded]) assert.equal(screen.queryByText(value), null);
 });
 
-test("the expanded image row reads peer observations only when the transfer could be a node copy", async () => {
-  const image = locale.images.nodeTable;
+test("the expanded image row queries a transfer only when the server identifies its source node", async () => {
   const calls: string[] = [];
   api.peerTransfers = async id => {
     calls.push(id!);
@@ -82,25 +81,26 @@ test("the expanded image row reads peer observations only when the transfer coul
     data.active[0] = { ...data.active[0], kind: "image", transfer_id: id!, updated_at: "2026-11-11T04:00:00Z" };
     return data;
   };
-  const cases: Array<{ source?: string; source_node_uuid?: string; transfer_error_code?: string; state: string; expect: "registry" | "other" | "peer" }> = [
-    { source: "direct", state: "pulling", expect: "registry" },
-    { source: "quay", state: "pulling", expect: "registry" },
-    { source: "mirror", state: "pulling", expect: "registry" },
-    { source: "huaweicloud", state: "pulling", expect: "registry" },
-    { source: "example.org:5043/team/image:v1", state: "pulling", expect: "registry" },
-    { source: "url", state: "syncing", expect: "other" },
-    { source: "url-relay", state: "syncing", expect: "other" },
-    { source: "local", state: "syncing", expect: "other" },
-    { source: "runtime", state: "syncing", expect: "other" },
-    { source: "offline", state: "present", expect: "other" },
-    { source: "peer", state: "syncing", expect: "peer" },
-    { source_node_uuid: "origin", state: "pulling", expect: "peer" },
-    { source: "direct", source_node_uuid: "origin", state: "pulling", expect: "peer" },
-    { transfer_error_code: "PEER_RELAY_BUSY", state: "failed", expect: "peer" },
-    { state: "pulling", expect: "peer" },
-    { source: "legacy-source", state: "syncing", expect: "peer" },
+  const cases: Array<{ source?: string; source_node_uuid?: string; transfer_error_code?: string; state: string; observe: boolean }> = [
+    { source: "direct", state: "pulling", observe: false },
+    { source: "quay", state: "pulling", observe: false },
+    { source: "mirror", state: "pulling", observe: false },
+    { source: "huaweicloud", state: "pulling", observe: false },
+    { source: "example.org:5043/team/image:v1", state: "pulling", observe: false },
+    { source: "url", state: "syncing", observe: false },
+    { source: "url-relay", state: "syncing", observe: false },
+    { source: "local", state: "syncing", observe: false },
+    { source: "runtime", state: "syncing", observe: false },
+    { source: "offline", state: "present", observe: false },
+    { source: "peer", state: "syncing", observe: false },
+    { source_node_uuid: "origin", state: "pulling", observe: true },
+    { source: "direct", source_node_uuid: "origin", state: "pulling", observe: true },
+    { transfer_error_code: "PEER_RELAY_BUSY", state: "failed", observe: false },
+    { state: "pulling", observe: false },
+    { source: "example.org/team/image@sha256:" + "a".repeat(64), state: "pulling", observe: false },
+    { source: "legacy-source", state: "syncing", observe: false },
   ];
-  const nodes: ImageNode[] = cases.map(({ expect: _kind, ...node }, index) => ({
+  const nodes: ImageNode[] = cases.map(({ observe: _observe, ...node }, index) => ({
     node_uuid: `target-${index}`, node_name: `Host ${index}`, node_state: "online",
     transfer_id: `attempt-${index}`, updated_at: "", ...node,
   }));
@@ -116,7 +116,7 @@ test("the expanded image row reads peer observations only when the transfer coul
     const before = calls.length;
     fireEvent.click(row.getByRole("button", { name: locale.common.resourceTable.expandRow }));
     await screen.findByText(id, { exact: true });
-    if (scenario.expect === "peer") {
+    if (scenario.observe) {
       await screen.findByText(copy.relay);
       const fields = observationFields();
       assert.equal(fields[copy.transport], copy.relay);
@@ -128,7 +128,6 @@ test("the expanded image row reads peer observations only when the transfer coul
       assert.equal(screen.queryByText(copy.history), null);
       assert.equal(calls.length, before);
     }
-    assert.equal(Boolean(screen.queryByText(image.registryObservationHint)), scenario.expect === "registry", id);
     fireEvent.click(row.getByRole("button", { name: locale.common.resourceTable.collapseRow }));
   }
 });
