@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"fmt"
 	"reflect"
 	"testing"
 
@@ -56,7 +55,7 @@ func TestInferenceNodeHandlerReceivesAssignedGPUs(t *testing.T) {
 }
 
 func TestFinalizeInstanceRemovalReleasesTerminalFailureBeforeDelete(t *testing.T) {
-	s, err := store.Open(memdb.DSN(t, fmt.Sprintf("%s", t.Name())), bus.New())
+	s, err := store.Open(memdb.DSN(t, t.Name()), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +83,7 @@ func TestFinalizeInstanceRemovalReleasesTerminalFailureBeforeDelete(t *testing.T
 }
 
 func TestFinalizeInstanceRemovalWaitsForCloudConfirmation(t *testing.T) {
-	s, err := store.Open(memdb.DSN(t, fmt.Sprintf("%s", t.Name())), bus.New())
+	s, err := store.Open(memdb.DSN(t, t.Name()), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

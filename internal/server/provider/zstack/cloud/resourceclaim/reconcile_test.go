@@ -3,7 +3,6 @@ package resourceclaim
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
@@ -67,7 +66,7 @@ func (d *leaseInspectorTestDriver) InspectResource(_ context.Context, _ provider
 func TestReconcileCloudResourceLeaseConfirmsInterruptedGPUWrite(t *testing.T) {
 	driver := &leaseInspectorTestDriver{state: "Disabled"}
 	provider.Register(driver)
-	st, err := store.Open(memdb.DSN(t, fmt.Sprintf("%s", t.Name())), bus.New())
+	st, err := store.Open(memdb.DSN(t, t.Name()), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
