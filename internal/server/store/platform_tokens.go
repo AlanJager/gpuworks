@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"time"
@@ -164,12 +165,22 @@ func (s *Store) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
 	return &row, nil
 }
 
-// VerifyPlatformToken answers the token's row and its user, or false for an
-// unknown, expired or orphaned token. A token that verified within
-// platformTokenCacheTTL is answered from memory.
-func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, bool) {
+// ErrInvalidPlatformToken is VerifyPlatformToken's answer for a bearer that
+// is not a usable platform token: not a platform token at all, no token has
+// its hash, its owner is not a credential owner (deleted, or of another
+// tenant), it expired, or its owner is disabled. Any other error from
+// VerifyPlatformToken is the store's: the token could not be checked, which
+// says nothing about the credential.
+var ErrInvalidPlatformToken = errors.New("invalid platform token")
+
+// VerifyPlatformToken answers the token's row and its user. A refused token
+// is ErrInvalidPlatformToken; a failed read is returned wrapped, so the
+// caller can tell "send another token" from "send the request again".
+// Neither is remembered. A token that verified within platformTokenCacheTTL
+// is answered from memory.
+func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, error) {
 	if !auth.IsPlatformToken(presented) {
-		return nil, nil, false
+		return nil, nil, ErrInvalidPlatformToken
 	}
 	hash := auth.HashPlatformToken(presented)
 	now := time.Now().UTC()
@@ -177,28 +188,37 @@ func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, bo
 	if !ok {
 		generation := s.platformTokens.snapshot()
 		if err := s.db.Where("hash = ?", hash).First(&v.token).Error; err != nil {
-			return nil, nil, false
+			return nil, nil, platformTokenReadError("read platform token", err)
 		}
 		// A token does not record its tenant until step 3 of ADR 0094.
 		if err := credentialOwners(s.db).First(&v.user, v.token.UserID).Error; err != nil {
-			return nil, nil, false
+			return nil, nil, platformTokenReadError("read platform token owner", err)
 		}
 		v.until = now.Add(platformTokenCacheTTL)
 		s.platformTokens.remember(generation, hash, v)
 	}
 	if v.token.ExpiresAt != nil && !now.Before(*v.token.ExpiresAt) {
-		return nil, nil, false
+		return nil, nil, ErrInvalidPlatformToken
 	}
 	// A disabled user's tokens are refused. The cached user is as new as the
 	// cache entry (platformTokenCacheTTL); disabling through this store
 	// forgets the user's entries in the same process.
 	if v.user.DisabledAt != nil {
-		return nil, nil, false
+		return nil, nil, ErrInvalidPlatformToken
 	}
 	if s.platformTokens.dueLastUsed(v.token.ID, now) {
 		s.db.Model(&PlatformToken{}).Where("id = ?", v.token.ID).Update("last_used_at", now)
 		v.token.LastUsedAt = &now
 		s.platformTokens.usedAt(hash, now)
 	}
-	return &v.token, &v.user, true
+	return &v.token, &v.user, nil
+}
+
+// platformTokenReadError is a token or owner row that is not there - the
+// token is refused - or a read that failed, which is the store's error.
+func platformTokenReadError(step string, err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrInvalidPlatformToken
+	}
+	return fmt.Errorf("%s: %w", step, err)
 }

@@ -46,6 +46,7 @@ For example, a regular user's `write` token cannot perform administrator-only op
 | Using a `read` token | The read-only scope check allows GET, HEAD, OPTIONS, and the read-only tool entry point `POST /api/v1/mcp`; other write requests return `403 PLATFORM_TOKEN_READ_ONLY`. Whether the endpoint supports the HTTP method still depends on the specific route |
 | Using any platform token to access `/api/v1/platform-tokens` or `auth/activity` | Returns `403 PLATFORM_TOKEN_NOT_ALLOWED`; these operations require a login session |
 | The token is unknown or expired, or its owner has been deleted | Returns `401 AUTHENTICATION_REQUIRED` |
+| A platform token is presented but the server cannot read the token's or its owner's record right now (for example while the control-plane database changes leader) | Whether the token is valid cannot be told, so the request gets `503 SERVICE_UNAVAILABLE` with `Retry-After: 2`; keep the token and send the request again shortly. The cause is in the server log (`api could not check the platform token`, about one line per 10 seconds of one outage) |
 
 ### Public Installation and Health Check Endpoints
 
@@ -2592,7 +2593,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: e051ec0ecf8fc5027d13fd4f167a593d9a49317c02dccee13f4f188d483ff72e ## Authentication Model -->
 <!-- translation-source-sha256: 27715e542090e35f7a58c1ac958b5f745de687a01d3406ed5c1d61e4b48f8e3d ### Distinguish Credential Purposes First -->
 <!-- translation-source-sha256: 7eb19ad3323f85d0523f1507c21a8ca570766dab14058e8641d141e78dec6779 ### The Authentication Column in Route Tables -->
-<!-- translation-source-sha256: 923ecd23932b58ea7adf21ee0a734d50b5bed8433191059e5840e1f611a737d6 ### Additional Restrictions on Platform API Tokens -->
+<!-- translation-source-sha256: ab0e3d37fd808f2e35dc8a845b7a652b8a0bc414ebb7edb8e3a470e0edc9ef3a ### Additional Restrictions on Platform API Tokens -->
 <!-- translation-source-sha256: 4de591bd514d5217e84278a38396f09c4b265fa40e4dafc8ee48c380d4294284 ### Public Installation and Health Check Endpoints -->
 <!-- translation-source-sha256: 941e8b0121ee9545d578500b430d51dede7c87a5c885722a1d588102d1d5a8bb ## Error and Response Conventions -->
 <!-- translation-source-sha256: b800a03ab8d388ff374983e970c96499cbd1d6ba26bfd5a3a1f34890aed3d738 ### JSON Fields and List Structure -->
