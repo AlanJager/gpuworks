@@ -300,7 +300,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	}
 	extra, err := deploy.ParseArgsText(req.ExtraArgs)
 	if err != nil {
-		return bad(wrapProductError(ErrorExtraArgsInvalid, "extra_args cannot be parsed", map[string]any{"detail": err.Error()}, err))
+		return bad(wrapProductError(ErrorExtraArgsInvalid, "extra_args cannot be parsed", deploy.ArgvTextParams(err), err))
 	}
 	if err := deploy.ValidateExtraArgsJSON(extra); err != nil {
 		return bad(err)

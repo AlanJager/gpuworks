@@ -53,6 +53,16 @@ export function isGenericAPIErrorCode(code: string): boolean {
   return genericCodes.has(code);
 }
 
+// The command boxes whose FIELD_INVALID is the argument-text parser's
+// refusal (deploy.ParseCommandDisplay names them in params.field).
+// FIELD_INVALID is generic: a reason on any other field is not one of
+// argument text's, even when the word is the same.
+const ARGV_TEXT_FIELDS = new Set(["container_overrides.cmd_display", "container_overrides.entrypoint_display"]);
+
+function argvTextRefusal(code: string, params: Record<string, unknown>): boolean {
+  return code === "EXTRA_ARGS_INVALID" || (code === "FIELD_INVALID" && ARGV_TEXT_FIELDS.has(String(params.field ?? "")));
+}
+
 export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (!(error instanceof APIError)) return error instanceof Error ? error.message : String(error ?? "");
   if (isGenericAPIErrorCode(error.code)) {
@@ -80,6 +90,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
       : params.route === "/api/v1/pull/proxies" ? "proxies"
       : params.route === "/api/v1/pull/credentials" ? "credentials" : undefined;
     if (target) return t(`removedSetting.${target}`, { ...params, defaultValue: error.fallback || error.code });
+  }
+  if (argvTextRefusal(error.code, params) && typeof params.reason === "string" && params.reason) {
+    // Argument text the parser refused: the reason in the reader's language,
+    // the server's English detail when the console does not know the reason.
+    params.detail = t(`deploy:argvTextReason.${params.reason}`, { defaultValue: String(params.detail ?? params.reason) });
   }
   if (error.code === "PULL_SETTING_INVALID") {
     const field = String(params.field ?? "");
