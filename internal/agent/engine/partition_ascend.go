@@ -30,7 +30,7 @@ func (ascendPartitionInjector) applyWithUsageMount(e *Engine, ctx context.Contex
 	if len(spec.GPUIndexes) != 1 {
 		return false, "Ascend logical slicing currently requires exactly one GPU per instance"
 	}
-	e.seedImageLibraryPath(ctx, ws)
+	e.seedImageLoaderEnv(ctx, ws, accelerator.EnvLDLibraryPath, accelerator.EnvLDPreload)
 	e.partitionMu.Lock()
 	defer e.partitionMu.Unlock()
 	physicalID := spec.GPUIndexes[0]
@@ -103,6 +103,15 @@ func (ascendPartitionInjector) applyWithUsageMount(e *Engine, ctx context.Contex
 		ws.Env = map[string]string{}
 	}
 	ws.Env[accelerator.AscendEnvDSMIHook] = "1"
+	// torch_npu also checks the process environment when selecting its allocator.
+	// Keep the same mounted library first, followed by any workload preloads.
+	preloads := []string{libTarget}
+	for _, path := range strings.Fields(strings.ReplaceAll(ws.Env[accelerator.EnvLDPreload], ":", " ")) {
+		if path != libTarget {
+			preloads = append(preloads, path)
+		}
+	}
+	ws.Env[accelerator.EnvLDPreload] = strings.Join(preloads, ":")
 	driverLibraryPath := accelerator.AscendDriverLibraryPath
 	if existing := strings.TrimSpace(ws.Env[accelerator.EnvLDLibraryPath]); existing != "" {
 		ws.Env[accelerator.EnvLDLibraryPath] = driverLibraryPath + ":" + existing
@@ -173,27 +182,32 @@ func exactAscendAssetDir(root, aliasDir, dir string) bool {
 	return filepath.Clean(dir) == filepath.Join(root, aliasDir, "linux-"+stdruntime.GOARCH)
 }
 
-// seedImageLibraryPath preserves an image's own runtime/toolkit search path
-// before Ascend partition injection prepends host-driver directories. Passing
-// -e LD_LIBRARY_PATH to docker replaces (rather than extends) Config.Env; not
-// hydrating it first can make an otherwise valid CANN image lose libhccl.so.
-// Explicit deployment env always wins, and runtimes without inspection retain
-// the minimal driver-only path used by the embedded probe image.
-func (e *Engine) seedImageLibraryPath(ctx context.Context, ws *agentruntime.WorkloadSpec) {
-	driver := e.Driver()
-	if driver == nil || strings.TrimSpace(ws.Env[accelerator.EnvLDLibraryPath]) != "" {
-		return
-	}
-	inspector, ok := driver.(agentruntime.ImageInspector)
+// Runtime env overrides replace image defaults. Preserve the requested loader
+// variables before the partition backend adds its driver paths or libraries.
+func (e *Engine) seedImageLoaderEnv(ctx context.Context, ws *agentruntime.WorkloadSpec, keys ...string) {
+	inspector, ok := e.Driver().(agentruntime.ImageInspector)
 	if !ok {
 		return
 	}
-	inspection, err := inspector.InspectImage(ctx, ws.Image)
-	if err != nil {
-		return
-	}
-	if libraryPath := strings.TrimSpace(inspection.Env[accelerator.EnvLDLibraryPath]); libraryPath != "" {
-		ws.Env[accelerator.EnvLDLibraryPath] = libraryPath
+	var imageEnv map[string]string
+	for _, key := range keys {
+		value, explicit := ws.Env[key]
+		if strings.TrimSpace(value) != "" || (key == accelerator.EnvLDPreload && explicit) {
+			continue
+		}
+		if imageEnv == nil {
+			inspection, err := inspector.InspectImage(ctx, ws.Image)
+			if err != nil || len(inspection.Env) == 0 {
+				return
+			}
+			imageEnv = inspection.Env
+		}
+		if value := strings.TrimSpace(imageEnv[key]); value != "" {
+			if ws.Env == nil {
+				ws.Env = make(map[string]string)
+			}
+			ws.Env[key] = value
+		}
 	}
 }
 

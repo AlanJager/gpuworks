@@ -9,7 +9,7 @@
       "files": [
         {
           "path": "ascend/linux-arm64/libvruntime.so",
-          "sha256": "3dbe727ace3c76db95a8c5989bf29d702d844949d37f5666c5b08703fd7d3d49"
+          "sha256": "b86a3589a32414ca19cf5b2d21dda198e329cf6a55d39c9b2d957adeb41f14ae"
         }
       ]
     },
@@ -21,7 +21,7 @@
       "files": [
         {
           "path": "ascend/linux-amd64/libvruntime.so",
-          "sha256": "57a9641a2aebcc7e6158be74137c93ee4e251e2bf19a062b306a0892d539d010"
+          "sha256": "86a572392c1eceaf44786133d0bd07bb3d73430a978da7958eaf4b3ea01e04b7"
         }
       ]
     },

@@ -1,6 +1,8 @@
 Route CANN ACL memory operations to the instance ledger when the ACL
-implementation is linked into the runtime library. On the split runtime,
-the existing rt hooks already own quota enforcement.
+implementation is linked into the runtime library. Initialize the scheduler
+and dispatch table at the ACL boundary on that layout so the first compute
+kernel can use the same device state as the existing rt hooks. On the split
+runtime those hooks already own initialization and quota enforcement.
 
 The device-free test uses the same ledger as the shipped interposer and
 substitutes the vendor memory provider. Framework-level accounting also
@@ -32,10 +34,10 @@ index 14cd8dd..8d0b1a6 100644
  message(STATUS "CMakeList end")
 diff --git a/src/acl/acl_memory.c b/src/acl/acl_memory.c
 new file mode 100644
-index 0000000..3d84822
+index 0000000..d7c737d
 --- /dev/null
 +++ b/src/acl/acl_memory.c
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,229 @@
 +/* Account for CANN's public memory operations when their implementation lives
 + * inside libruntime. The separate implementation already enters the rt hooks. */
 +#define _GNU_SOURCE
@@ -46,10 +48,12 @@ index 0000000..3d84822
 +#include <stdint.h>
 +#include "memory_ledger.h"
 +#include "npu_manager.h"
++#include "runtime_hook.h"
 +
 +enum cann_layout { CANN_UNKNOWN, CANN_SEPARATE, CANN_INTEGRATED };
 +
 +struct cann_memory_api {
++    __typeof__(&aclrtSetDevice) set_device;
 +    __typeof__(&aclrtGetMemInfo) info;
 +    __typeof__(&aclrtMalloc) allocate;
 +    __typeof__(&aclrtMalloc) allocate_aligned;
@@ -91,6 +95,7 @@ index 0000000..3d84822
 +    if (!acl || !runtime) {
 +        return;
 +    }
++    api.set_device = dlsym(acl, "aclrtSetDevice");
 +    api.info = dlsym(acl, "aclrtGetMemInfo");
 +    api.allocate = dlsym(acl, "aclrtMalloc");
 +    api.allocate_aligned = dlsym(acl, "aclrtMallocAlign32");
@@ -112,7 +117,13 @@ index 0000000..3d84822
 +
 +static void load_quota(void)
 +{
-+    quota_ready = get_mem_limit_quota() > 0 || enpu_load_config() == ENPU_SUCCESS;
++    /* The integrated runtime selects its device internally. Initialize the
++     * same scheduler, kernel entry points and quota as the separate rt path. */
++    if (log_init() == ENPU_SUCCESS) {
++        pre_rt_init();
++        enpu_global_init();
++        quota_ready = check_init_success();
++    }
 +}
 +
 +static bool ready(void)
@@ -126,6 +137,18 @@ index 0000000..3d84822
 +}
 +
 +#define SLICE_API __attribute__((visibility("default")))
++
++SLICE_API aclError aclrtSetDevice(int32_t device)
++{
++    if (!ready() || !api.set_device) {
++        return ACL_ERROR_FAILURE;
++    }
++    aclError rc = api.set_device(device);
++    if (rc == ACL_SUCCESS && layout == CANN_INTEGRATED) {
++        enpu_global_init_post();
++    }
++    return rc;
++}
 +
 +SLICE_API aclError aclrtGetMemInfo(aclrtMemAttr attr, size_t *available, size_t *total)
 +{
@@ -246,10 +269,10 @@ index 0000000..3d84822
 +}
 diff --git a/test/acl_memory_adapter_test.c b/test/acl_memory_adapter_test.c
 new file mode 100644
-index 0000000..90c6b84
+index 0000000..7c12970
 --- /dev/null
 +++ b/test/acl_memory_adapter_test.c
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,219 @@
 +/* Exercise the real adapter and shared ledger without a device or a large allocation. */
 +#include "../src/acl/acl_memory.c"
 +#include <stdio.h>
@@ -272,6 +295,7 @@ index 0000000..90c6b84
 +static size_t separate_used;
 +static size_t pointer_bytes;
 +static size_t physical_bytes;
++static unsigned initialized, post_device, device_selections;
 +
 +LogConfig g_log_config;
 +void log_print(EnpuLogLevel level, const char *filename, int line, const char *format, ...)
@@ -281,7 +305,17 @@ index 0000000..90c6b84
 +size_t get_mem_limit_quota(void) { return limit; }
 +char *get_vnpu_shm_id(void) { return shm_id; }
 +uint8_t get_vnpu_id(void) { return 0; }
-+int enpu_load_config(void) { return ENPU_SUCCESS; }
++int log_init(void) { return ENPU_SUCCESS; }
++void pre_rt_init(void) {}
++void enpu_global_init(void) { ++initialized; }
++bool check_init_success(void) { return initialized != 0; }
++void enpu_global_init_post(void) { ++post_device; }
++
++static aclError vendor_set_device(int32_t device)
++{
++    ++device_selections;
++    return device == 0 ? ACL_SUCCESS : ACL_ERROR_FAILURE;
++}
 +
 +static aclError vendor_info(aclrtMemAttr attr, size_t *available, size_t *total)
 +{
@@ -343,6 +377,7 @@ index 0000000..90c6b84
 +static void set_test_vendor(void)
 +{
 +    api = (struct cann_memory_api){
++        .set_device = vendor_set_device,
 +        .info = vendor_info, .allocate = vendor_allocate, .allocate_aligned = vendor_allocate,
 +        .release = vendor_free, .allocate_physical = vendor_physical, .release_physical = vendor_free_physical
 +    };
@@ -375,6 +410,9 @@ index 0000000..90c6b84
 +{
 +    layout = CANN_INTEGRATED;
 +    void *pointer = NULL;
++    CHECK(aclrtSetDevice(1) != ACL_SUCCESS && post_device == 0);
++    CHECK(aclrtSetDevice(0) == ACL_SUCCESS && post_device == 1);
++    CHECK(initialized == 1 && device_selections == 2);
 +    expect_usage(0);
 +    CHECK(aclrtMalloc(&pointer, block, ACL_MEM_MALLOC_NORMAL_ONLY) == ACL_SUCCESS);
 +    expect_usage(block);
@@ -411,6 +449,7 @@ index 0000000..90c6b84
 +{
 +    layout = CANN_SEPARATE;
 +    void *pointer = NULL;
++    CHECK(aclrtSetDevice(0) == ACL_SUCCESS && post_device == 1 && initialized == 1);
 +    CHECK(aclrtMalloc(&pointer, block, ACL_MEM_MALLOC_NORMAL_ONLY) == ACL_SUCCESS);
 +    expect_usage(block);
 +    CHECK(aclrtFree(pointer) == ACL_SUCCESS);
