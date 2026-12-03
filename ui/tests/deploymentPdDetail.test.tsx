@@ -35,6 +35,7 @@ await i18n.use(initReactI18next).init({
   lng: "en",
   fallbackLng: "en",
   resources: { en: {
+    deploy: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/deploy.json", import.meta.url), "utf8")),
     deployments: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/deployments.json", import.meta.url), "utf8")),
     common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")),
   } },
@@ -147,17 +148,20 @@ test("a running PD deployment shows its mode, state, role ratios and the role of
   assert.equal(document.getElementById("instance-inst-decode"), null);
 });
 
-test("a partial PD deployment with a short role shows the short notice", async () => {
+test("a partial PD deployment shows which replica is waiting and who holds its card", async () => {
   stub("deploymentsPage", async () => listPage([pdDeploymentBase]));
   stub("deployment", async () => ({
     ...pdDeploymentBase,
     instances: [pdInstance("inst-decode", "decode", "node-decode")],
     pd: {
-      mode: "vllm-nixl", fallback: "decode", kv_load_failure: "fail",
+      mode: "vllm-nixl", fallback: "fail", kv_load_failure: "fail",
       state: "partial", short: true,
       roles: [
         { role: "decode", tp: 1, desired: 1, ready: 1, units: [{ node_uuid: "node-decode" }] },
-        { role: "prefill", tp: 1, desired: 2, ready: 0, units: [] },
+        { role: "prefill", tp: 1, desired: 2, ready: 0, units: [{ node_uuid: "node-prefill", gpus: [0], placement_wait: {
+          code: "pinned_gpus_unavailable",
+          params: { node: "node-prefill", gpus: [0], holders: [{ deployment: "gpu-holder", state: "running" }] },
+        } }] },
       ],
     },
   }));
@@ -167,6 +171,8 @@ test("a partial PD deployment with a short role shows the short notice", async (
   await waitFor(() => assert.ok(screen.getByText("Partially ready")));
   assert.ok(screen.getByText(deploymentsLocale.detail.pd.short));
   assert.ok(screen.getByText("Prefill · TP 1 · 0/2 ready"));
+  assert.ok(screen.getByText("Prefill replica 1 is waiting to be placed"));
+  assert.ok(screen.getByText(/gpu-holder/));
   selectInstance("inst-decode");
   // No prefill instance exists yet, so only the decode instance renders.
   assert.ok(within(screen.getByRole("group", { name: deploymentsLocale.detail.switchInstance })).getByText("inst-decode"));

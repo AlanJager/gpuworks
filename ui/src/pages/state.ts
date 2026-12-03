@@ -16,7 +16,7 @@ const table: Record<string, { status: BadgeStatus; key: string }> = {
   deleting: { status: "processing", key: "states.deleting" },
   offline: { status: "warning", key: "states.offline" },
   running: { status: "success", key: "states.running" },
-  partial: { status: "warning", key: "states.partial" },
+  partial: { status: "warning", key: "deployments:detail.pd.state.partial" },
   // A deployment whose sleep order the engines have not carried out yet. It
   // is not serving — the gateway already refuses every request — so it must
   // not read as green.

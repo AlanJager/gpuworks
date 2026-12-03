@@ -1308,7 +1308,6 @@
     "running": "Running",
     "sleeping": "Sleeping",
     "asleep": "Asleep",
-    "partial": "Partially ready",
     "starting": "Starting",
     "stopped": "Stopped"
   },

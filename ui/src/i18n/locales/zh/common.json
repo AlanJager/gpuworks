@@ -1308,7 +1308,6 @@
     "running": "运行中",
     "sleeping": "休眠中",
     "asleep": "已休眠",
-    "partial": "部分就绪",
     "starting": "启动中",
     "stopped": "已停止"
   },
