@@ -117,7 +117,11 @@ func (r reacher) vars(vars []any) string { return r.args(vars, false) }
 // args names an argument GORM writes (writtenArgs) that reaches a guarded
 // table: an expression whose SQL names one, a name of one, or a subquery
 // that reads one, or any part of which does, all the way down; or one the
-// check cannot read.
+// check cannot read. A subquery is read as given, before its Scopes run;
+// when GORM builds it into the statement it runs it through the query
+// callbacks with the outer statement's marks, so the check reads it again,
+// scopes applied, and refuses it there (in probe mode that refusal stays
+// on the subquery and the outer statement does not see it).
 func (r reacher) args(vars []any, named bool) string {
 	for _, v := range writtenArgs(vars, named) {
 		switch x := v.(type) {

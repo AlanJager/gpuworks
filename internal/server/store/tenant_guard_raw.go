@@ -165,9 +165,8 @@ func topLevel(s string) string {
 // UNION, EXCEPT or INTERSECT that starts the next arm, whose WHERE scopes
 // only that arm. It reads words (maskWords) and gives the conditions ANDed
 // at the WHERE's top, each as offsets into the SQL, and where the WHERE
-// starts. ok is false when there
-// is no WHERE, an OR stands at its top, or BETWEEN or CASE does, whose AND
-// does not join two conditions (ownedAnd).
+// starts. ok is false when there is no WHERE, an OR stands at its top, or
+// BETWEEN or CASE does, whose AND does not join two conditions (ownedAnd).
 func whereConditions(words string, ref int) (conds [][2]int, where int, ok bool) {
 	end := levelEnd(words, ref)
 	flat := topLevel(words[ref:end])
@@ -215,7 +214,7 @@ func rawKeyUpdate(g *guardTables, masked, words string, child tenantChildTable) 
 			body = masked[m[3]+set[1] : m[3]+set[1]+w[0]]
 		}
 		for _, k := range child.keys {
-			if regexp.MustCompile(`\b` + regexp.QuoteMeta(k.column) + `\b`).MatchString(body) {
+			if g.keyColumn[child.table][k.column].MatchString(body) {
 				return "a raw update that sets " + child.table + "." + k.column
 			}
 		}

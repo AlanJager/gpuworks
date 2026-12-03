@@ -212,9 +212,8 @@ var (
 // parts, so a key predicate among them is read like one given on its own: a
 // condition written as `a = ? AND b = ?`, each part with its own arguments,
 // when it has no parenthesis, no quote, no OR and no AND that BETWEEN or
-// CASE owns; and a group of
-// conditions (a struct or map with several fields, a nested Where) when no
-// OR stands in it.
+// CASE owns; and a group of conditions (a struct or map with several
+// fields, a nested Where) when no OR stands in it.
 func splitAnds(exprs []clause.Expression) []clause.Expression {
 	var out []clause.Expression
 	for _, e := range exprs {
@@ -374,7 +373,9 @@ func parentTenantPredicate(e clause.Expression, joined map[string]bool) (parent 
 
 // parentSubquery checks a subquery a child statement filters a key by: on
 // a parent table of the key, selecting its id, with the handle's tenant at
-// the top of its WHERE, and reaching no other tenant-owned table.
+// the top of its WHERE, and reaching no other tenant-owned table. It reads
+// the subquery before its Scopes run; GORM's build of the subquery is
+// checked again with them (reacher.args).
 func parentSubquery(sub *gorm.DB, key tenantParentKey, want TenantID) string {
 	st := sub.Statement
 	if st == nil || st.SQL.Len() > 0 {
