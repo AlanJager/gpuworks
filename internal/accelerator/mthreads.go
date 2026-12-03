@@ -44,6 +44,13 @@ var mthreadsVendor = vendorSpec{
 	ownCatalogImage: true,
 
 	cardChecks: true,
+	// The per-card runtime check runs on the host: a MUSA host carries the
+	// driver's user space itself, so the check asks the driver for one card
+	// instead of borrowing a runner image the way Ascend and PPU must
+	// (internal/agent/gpu/mthreads_smoke.go). It is worth its own check
+	// because mthreads-gmi reads the management node, which is a different
+	// device node from the one the compute runtime opens.
+	checks: []string{CheckRuntime},
 }
 
 // MooreThreadsPCIVendorID is Moore Threads on a PCI bus.
