@@ -72,6 +72,7 @@ type Service interface{ Run(ctx context.Context) error }
 | `AnswerMembers(fn)` / `AskMember(ctx, member, question)` | 控制面集群里，本模块回答其他成员的提问，以及向另一个成员上的本模块提问。走成员之间已有的通道（成员证书双向 TLS），所以答案确实来自被问的成员，别人也问不了；提问和回答各不超过 64 KiB。被问的成员不必是主节点。单机上 `AskMember` 返回 `ErrNotClusterMember`；集群成员在自己通往其他成员的通道建好之前返回 `ErrMemberRouteNotReady`（模块的 `Init` 先于通道，所以在 `Init` 里问一定得到它，表示“没问成”，不代表对方没回答）；成员不在线或其构建没有注册回答函数时返回 `ErrMemberUnreachable`。`AskMember` 在运行期间调用 |
 | `HoldScheduling(h)` | 调度保持者，按来源名区分，来源重复即拒绝 |
 | `HoldCardScheduling(h)` | 按卡的保持者（`store.CardSchedulingHolder`），按来源名区分，来源重复即拒绝；同一模块可以用同一个来源名同时保持节点和卡，见[按卡的保持者](#按卡的保持者) |
+| `DeclarePushedState(d)` / `PushState(ctx, t)` / `WithdrawState(ctx, kind)` | 用推送表表达本模块的决定，与插件包推的是同一种表：`Init` 里声明要推的种类、可用性行作答的功能键与通知用的码（`app.PushedStateDecl`），所有 `Init` 之后推一整张表或撤回一张表，见[推送状态](#推送状态)。新的扩展概念只设计成表种类，不再为编译模块另加专用方法（[ADR 0084](../adr/0084-extension-levels-and-table-kind-registry.md)） |
 | `ReapplySchedulingHolds()` | 保持者的答案变了：请求对全部节点（及其卡）重新应用一次保持，不等各节点的下次状态上报 |
 | `ReapplySchedulingHoldsFor(ids)` | 同上，但只对答案变了的那些节点（按节点 id）及其卡重新应用 |
 | `NodeFleet(ctx)` | 全部节点的保持事实（`store.NodeHoldFacts`），按 id（加入顺序）排序，读池上一次查询 |
@@ -88,7 +89,7 @@ type Service interface{ Run(ctx context.Context) error }
 | `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `Accounts().SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝，见[身份连接器](#身份连接器) |
 | `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
-`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
+`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
 
 扩展路由挂在 `/api/v1/x/<名>/` 下：`api.RouteSpec.Pattern` 相对 `/api/v1`，是 `/x/<名>` 或以 `/x/<名>/` 开头，且是规整的路径（没有 `.`、`..`、`//` 与结尾的 `/`）；越出自己的命名空间、路径不规整，或同一方法下两个模式只差参数名（`{id}` 与 `{name}`），都在路由构建时 panic。核心不在 `/api/v1/x/` 下注册任何路由，所以模块名可以与核心路径段同名（如 `nodes`），也不会与核心将来新增的路径冲突。
 
@@ -548,6 +549,8 @@ func TestConformance(t *testing.T) {
 首批五种推送表（`availability`、`fleet_capacity`、`node_holds`、`banners`、`attestations`）在核心里的部分在 `internal/server/pushstate`，经上文的插件宿主模块接收插件的推送、在启动时读入并注册为钩子：
 
 - **接收**：`State.Push` 接收监管按连接认定的推送方身份（包 id、发布者、证书授予、批准的权限、清单的码、进程代数）和一份推送。`availability` 的每一行只接受该键的权威（`gate: authority` 时为声明它的发布者证书写明的 `authority_id`，`gate: self` 时为声明它的包），无前缀的键只接受项目发布者的包；`fleet_capacity` 要证书授予该特权表，`attestations` 要推送方是自己命名空间的权威，其余要批准的 `push:<种类>`；通知的码必须列在包的清单里。代数不高于已持有或待提交的被拒（`PLUGIN_STATE_STALE`）；被替换的进程的连接也被拒（`PLUGIN_STATE_CONNECTION_REPLACED`）。
+- **种类**：每种表在 `pushstate` 里一份描述（`tableKind`，在各自的 `kind_<种类>.go` 里）：类别、推送需要什么、合并规则（并集、取最小、按键独占、不合并；描述写明规则，并用框架的合并辅助函数实现它的合并函数，测试核对规则是类别允许的）、行的归属检查、规范形式、带类型的行与读回、编译与合并进快照、下一步时刻、掉线宽限、覆盖与卸载影响。包里其余代码只经描述读种类，不点名任何种类或表体类型（预算 `pushstate_kind_refs_outside_descriptors`），也不引用描述文件里声明的任何名字（`TestTheFrameworkNamesNoKindCode`）；加一种表是加一份描述、它的带类型表和执行它的钩子（[ADR 0084](../adr/0084-extension-levels-and-table-kind-registry.md) 决策 5）。
+- **编译模块推表**：模块在 `Init` 里用 `Host.DeclarePushedState` 声明要推的种类、可用性行作答的功能键（`gate` 只能是 `self` 或 `none`，不再用 `DeclareFeatures` 声明同一个键）与通知用的码；声明不合规（未知种类、非法或重复的键、`authority` 门）时 server 不启动。所有 `Init` 之后，`Host.PushState(ctx, t)` 把一整张表编码后交给同一个 `State.Push`，代数由 `Host` 按已持有的代数递增，同一模块的推送依次进行，返回提交后的确认；被拒时返回带推送码的 `*messages.ProductError`。身份（`pushstate.Module`）是模块名，按项目发布者计：编译进来即受信任，不需要管理员批准或证书，但它能推的只有它声明的：声明的种类同时充当批准的 `push:<种类>` 与证书授予的特权表，没声明的种类不论其推送规则都以 `PLUGIN_STATE_NOT_PERMITTED` 被拒（可用性也一样）；可用性行只能点名它声明的键，证明只能点名这些键或不点名，通知只能用它声明的码（UPPER_SNAKE 的产品码）或核心的功能码（否则 `PLUGIN_STATE_NOT_OWNER`）。声明 `attestations` 的模块只是自己的键的权威，不是项目命名空间的权威，它的证明也不转交给项目发布者的包。插件包不能占用模块名（`PLUGIN_ID_TAKEN`），一个键由模块与插件包同时声明时归模块。模块占用 id 之前那个包在这个名下推过的表：模块声明了的种类归模块，它下一次推送替换它们；没声明的种类启动时不计入（记日志），仍留在库里，换回没有这个模块的构建时照旧生效，卸载那个包时连同它的掉线记录一起删除。模块与 server 同进程，从不记为掉线，授权不降级，也没有掉线横幅。`Host.WithdrawState(ctx, kind)` 走 `State.Withdraw`：一次提交里删除自己这种表与它的覆盖，如同没推过，保持在一次重新应用里释放；这种表还在等提交的推送一起撤回，仍在等待的调用方收到以下一个代数取代的确认（`superseded_by`）。模块从构建里去掉后，它推的行留在库里但不再计入，与被卸载前的插件包一样。
 - **写入**：待写推送按所有者与种类合并（后到的取代先到的，先到的收到 `superseded_by`），每个 tick（至多 1 Hz）把全部所有者的改动放进一个写事务，再替换一个快照指针；写入失败则什么都不生效（`PLUGIN_STATE_NOT_SAVED`）。持久化用核心迁移建立的 `pstate_*` 带类型表：时间线是步骤行，通知是码列加带类型的参数行，没有 JSON 列；只用于显示的 `display` 不保存。按条目（功能键、节点 id、横幅 id、证明名）写差量。
 - **启动**：启动时在任何插件起来之前读入全部推送表；版本标记（`pstate.<种类>`）比本构建新则以 `PLUGIN_STATE_TOO_NEW` 拒绝启动，存储的限制解不开则拒绝启动而不放松，存储的授权解不开则略过（视为缺席）。
 - **执行**：功能来源、节点插入守卫、调度保持者（来源 `plugins`）与横幅各是一次原子读加查表，零分配。没有包作答的键为 `locked`，带 `FEATURE_PROVIDER_ABSENT`。四者都是接口 `pushstate.Evaluator` 的方法，`app.NewPushedStateHooks` 只经这个接口把它们适配成 `Host` 的钩子类型；`TestHooksDoNotAllocate` 逐个方法测分配，`TestEveryEvaluatorIsMeasured` 用反射读出接口的全部方法，核对每个都有用例，新增的热路径应答因此不会漏测。

@@ -2,6 +2,8 @@ package extapi
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"strconv"
 )
 
@@ -29,16 +31,35 @@ const (
 	Opaque
 )
 
-var kindClasses = map[string]Class{
-	KindAvailability:  Grant,
-	KindFleetCapacity: Restrict,
-	KindNodeHolds:     Restrict,
-	KindBanners:       DisplayClass,
-	KindAttestations:  Opaque,
+// tableKind is one table kind as this package defines it: its class and
+// the body of each schema version, by version. A version is never removed.
+type tableKind struct {
+	class   Class
+	schemas map[int]func() Table
 }
 
+// tableKinds is every table kind this package defines; a kind is added here
+// and nowhere else in this package.
+var tableKinds = map[string]tableKind{
+	KindAvailability:  {class: Grant, schemas: map[int]func() Table{1: func() Table { return &AvailabilityV1{} }}},
+	KindFleetCapacity: {class: Restrict, schemas: map[int]func() Table{1: func() Table { return &FleetCapacityV1{} }}},
+	KindNodeHolds:     {class: Restrict, schemas: map[int]func() Table{1: func() Table { return &NodeHoldsV1{} }}},
+	KindBanners:       {class: DisplayClass, schemas: map[int]func() Table{1: func() Table { return &BannersV1{} }}},
+	KindAttestations:  {class: Opaque, schemas: map[int]func() Table{1: func() Table { return &AttestationsV1{} }}},
+}
+
+// tableSchemas lists, per kind, every schema version tableKinds defines,
+// ascending.
+var tableSchemas = func() map[string][]int {
+	out := make(map[string][]int, len(tableKinds))
+	for kind, k := range tableKinds {
+		out[kind] = slices.Sorted(maps.Keys(k.schemas))
+	}
+	return out
+}()
+
 // ClassOf returns the class of a kind this package defines, or 0.
-func ClassOf(kind string) Class { return kindClasses[kind] }
+func ClassOf(kind string) Class { return tableKinds[kind].class }
 
 // StatePush is the body of PUT /host/v1/state/{kind}: one owner's whole
 // table of one kind. The owner is the package bound to the connection; no
@@ -111,18 +132,9 @@ func (p *StatePush) DecodeBody() (Table, error) {
 
 // DecodeTable decodes and validates a table body of kind at schema.
 func DecodeTable(kind string, schema int, body []byte) (Table, error) {
-	var t Table
+	newTable := tableKinds[kind].schemas[schema]
 	switch {
-	case kind == KindAvailability && schema == 1:
-		t = &AvailabilityV1{}
-	case kind == KindFleetCapacity && schema == 1:
-		t = &FleetCapacityV1{}
-	case kind == KindNodeHolds && schema == 1:
-		t = &NodeHoldsV1{}
-	case kind == KindBanners && schema == 1:
-		t = &BannersV1{}
-	case kind == KindAttestations && schema == 1:
-		t = &AttestationsV1{}
+	case newTable != nil:
 	case !wordPattern.MatchString(kind):
 		return nil, wireInvalid(objectStatePush, &fieldError{field: "kind", rule: RuleGrammar})
 	case schema < 1:
@@ -136,6 +148,7 @@ func DecodeTable(kind string, schema int, body []byte) (Table, error) {
 			map[string]any{"object": TableCapability(kind), "version": schema, "known": known},
 			"table %s@%d is not one this build reads (up to %d)", kind, schema, known)
 	}
+	t := newTable()
 	if err := decodeStrict(tableObject(kind, schema), body, t); err != nil {
 		return nil, err
 	}
