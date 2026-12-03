@@ -201,6 +201,7 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
 | `401` | `INVALID_CREDENTIALS` | 登录的用户名或密码错误，核对凭据 |
 | `401` | `AUTHENTICATION_REQUIRED` | 管理凭据缺失、无效或已过期，重新登录或更换有效平台令牌 |
 | `403` | `ADMINISTRATOR_REQUIRED` | 操作需要管理员角色，使用有权限的账户 |
+| `403` | `ACTION_NOT_ALLOWED` | 动作（`params.action`，扩展的动作另有 `params.extension`）不在调用方的角色上限之内，与是否管理员无关；见[路由的动作](api.md#路由的动作)。只有默认租户时不会出现 |
 | `403` | `PLATFORM_TOKEN_READ_ONLY` / `PLATFORM_TOKEN_NOT_ALLOWED` | 只读平台令牌不能写入，或此接口只允许登录会话；按接口要求更换凭据 |
 | `403` | `MANAGEMENT_ORIGIN_REJECTED` | 管理请求的来源校验失败，检查浏览器入口与反向代理配置 |
 | `404` / `405` | 具体码，或通用码 `NOT_FOUND` / `METHOD_NOT_ALLOWED` | 资源或路由不存在 / HTTP 方法不支持，核对地址、资源 ID 和方法 |

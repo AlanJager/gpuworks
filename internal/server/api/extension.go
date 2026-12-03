@@ -254,7 +254,7 @@ func (m *extensionMounter) Handle(spec RouteSpec, h http.Handler) {
 	if spec.Access == AccessPublic {
 		m.a.notePublic(spec)
 	}
-	m.r.Method(spec.Method, spec.Pattern, &extensionEndpoint{spec: spec, next: m.a.extensionChain(spec, h)})
+	m.r.Method(spec.Method, spec.Pattern, &extensionEndpoint{spec: spec, next: m.a.extensionChain(m.name, spec, h)})
 }
 
 func (m *extensionMounter) checkFeature(where string, key featuregate.Key, community bool) {
@@ -283,12 +283,14 @@ func (m *extensionMounter) checkNav(n dto.NavContribution) dto.NavContribution {
 	return n
 }
 
-// extensionChain is an extension route's middleware, in the order core routes
-// apply it: authentication (with the session's origin check and renewal),
-// the platform token rules, compression and the administrator check; then the
-// caller's claims for the handler (auth.ClaimsFrom), the assistant rule and
-// the feature gate.
-func (a *apiHandlers) extensionChain(spec RouteSpec, h http.Handler) http.Handler {
+// extensionChain is extension name's route's middleware, in the order core
+// routes apply it: authentication (with the session's origin check and
+// renewal), the platform token rules, compression and, for an
+// administrator's route, the role ceiling of an administrator's action of
+// platform scope (an extension route's scope is the platform until it
+// declares one, ADR 0101 decision 7); then the caller's claims for the
+// handler (auth.ClaimsFrom), the assistant rule and the feature gate.
+func (a *apiHandlers) extensionChain(name string, spec RouteSpec, h http.Handler) http.Handler {
 	h = a.featureGuard(spec, h)
 	if spec.Access == AccessPublic {
 		// No session is read, so there are no claims and no assistant
@@ -298,7 +300,8 @@ func (a *apiHandlers) extensionChain(spec RouteSpec, h http.Handler) http.Handle
 	h = assistantGuard(spec, h)
 	h = a.withClaims(h)
 	if spec.Access != AccessRead {
-		h = a.managementAdmin(h)
+		refusal := actionNotAllowed(extensionRouteAction(name, spec), name)
+		h = ceilingGuard(auth.ScopePlatform, auth.LevelAdmin, func(*http.Request) error { return refusal }, h)
 	}
 	h = compressJSON(h)
 	if spec.Access == AccessAdminSession {
@@ -307,6 +310,16 @@ func (a *apiHandlers) extensionChain(spec RouteSpec, h http.Handler) http.Handle
 		h = readTokensRead(h)
 	}
 	return a.managementAuth(h)
+}
+
+// extensionRouteAction is the action extension name's route takes: the one
+// it names or, until every compiled route must name one, <name>.<method in
+// lower case> (ADR 0101 decision 7's transition, as acme.post).
+func extensionRouteAction(name string, spec RouteSpec) string {
+	if spec.Action != "" {
+		return spec.Action
+	}
+	return name + "." + strings.ToLower(spec.Method)
 }
 
 // assistantGuard refuses the assistant's in-process reads of a route not

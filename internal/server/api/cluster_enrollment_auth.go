@@ -7,9 +7,10 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// managementAdmin guards the standalone enrollment listener with the same
-// live session check the main API uses. A signed token alone is not enough.
-func managementAdmin(st *store.Store, signer *auth.TokenSigner) func(http.Handler) http.Handler {
+// enrollmentAction guards the standalone enrollment listener with the same
+// live session check the main API uses, and the role ceiling for act. A
+// signed token alone is not enough.
+func enrollmentAction(st *store.Store, signer *auth.TokenSigner, act auth.Action) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			claims, ok := claimsFromRequest(st, signer, r)
@@ -17,11 +18,9 @@ func managementAdmin(st *store.Store, signer *auth.TokenSigner) func(http.Handle
 				writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 				return
 			}
-			if claims.Role != "admin" {
-				writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "administrator role required", nil)
-				return
+			if writeCeilingRefusal(w, claims.Ceiling(act), act) {
+				next.ServeHTTP(w, r)
 			}
-			next.ServeHTTP(w, r)
 		})
 	}
 }
@@ -46,7 +45,7 @@ func claimsFromRequest(st *store.Store, signer *auth.TokenSigner, r *http.Reques
 	}
 	return auth.Claims{
 		UserID: user.ID, Username: user.Username, Role: user.Role,
-		SessionID: hash, LocalAdmin: user.IsLocalAdmin(),
+		SessionID: hash, LocalAdmin: user.IsLocalAdmin(), TenantID: uint(user.TenantID),
 	}, true
 }
 

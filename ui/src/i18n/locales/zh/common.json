@@ -328,6 +328,7 @@
     "MANAGEMENT_ORIGIN_REJECTED": "不允许跨来源访问管理接口。",
     "AUTHENTICATION_REQUIRED": "需要登录后才能执行此操作。",
     "ADMINISTRATOR_REQUIRED": "此操作需要管理员权限。",
+    "ACTION_NOT_ALLOWED": "你不能执行动作“{{action}}”。",
     "HOST_ADDRESS_REQUIRED": "Server 发起连接需要填写计算节点接入地址。",
     "INSTANCE_RESTART_REQUIRED": "为 agent 开放端口需要重启实例，确认后才会继续。",
     "SERVER_DIAL_LISTEN_INVALID": "Agent 监听地址“{{address}}”无效，应为 host:port，例如 0.0.0.0:18800。",

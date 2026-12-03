@@ -2551,6 +2551,8 @@ Errors of the upload request itself, all 400: `invalid_content_type`, `invalid_m
 
 Every core management route declares the action it performs ([ADR 0101](../adr/0101-action-authorization.md)). An action's scope is the data it acts on: `tenant` (a tenant's data), `catalog` (the platform catalog every tenant shares, used only for reads of models, images and templates) or `platform` (platform data or the installation as a whole). Its level is whether the caller must be an administrator: an administrator's action answers a member with `403 ADMINISTRATOR_REQUIRED`, which is `JWT(admin)` in the authentication column of the tables. Every route of one action has the same level.
 
+The role ceiling decides which actions a caller may perform: an administrator in the default tenant may perform every action, and a member of the default tenant every member-level action (platform-scope ones included); an administrator of another tenant may perform only tenant- and catalog-scope actions, and a member only the member-level ones among them. When only the level is missing, the answer is `403 ADMINISTRATOR_REQUIRED`; when the action's scope is outside the caller's tenant, it is `403 ACTION_NOT_ALLOWED` with the action name in `params.action`. While there is only the default tenant, only the former occurs.
+
 The routes without an action are a closed list: routes outside management authentication (sign-in and its options, `readyz`, `GET /api/v1/branding`, the kube and slurm routes reached with an enrollment token, the agent connection, the install script, the `/v1/*` inference endpoints and the console files), the account's own routes (`auth/me`, `auth/activity`, `auth/password`, reading notices and marking them read, `console/manifest`, `healthz`, `events`) and static dictionaries (`engines`, `accelerator-vendors`). A route with method `*` is mounted for every method. The `/v1` batch routes apply the same actions to the account that owns the API key. A few actions have no route of their own; a handler checks them on part of a request: `batches.read_all` (seeing everyone's batches), `apikeys.manage_all` (seeing and managing everyone's keys), `priority_classes.assign` for binding a priority class when creating a key or choosing one for a benchmark, and `images.manage` for a local image import.
 
 <!-- route-actions:begin (make api-docs) -->
@@ -2987,9 +2989,10 @@ The following conventions maintain the endpoint inventory; they are not prerequi
 - Management routes are registered by `internal/server/api.Router` using the chi router.
   `TestRouterInventoryMatchesCompleteContract` in `internal/server/api/router_inventory_test.go` asserts each entry in the actual route tree;
   update this test whenever you add or remove a route.
-- Management authentication is checked by `managementAuth` in `internal/server/api/auth.go`; administrator operations also pass through `managementAdmin`.
+- Management authentication is checked by `managementAuth` in `internal/server/api/auth.go`; after it, each route passes the check of its action (`action_check.go`),
+  answered by `RoleCeiling` in `internal/server/auth`.
   Each core route's action is in `internal/server/api/route_actions_table.go`, and the routes without an action are in the closed list in `route_actions.go`;
-  a new core route in neither fails the tests. The [Route Actions](#路由的动作) section is generated from that table by `make api-docs`; do not edit it by hand.
+  registering a route binds the check to it from the table, and a core route in neither fails when the router is built. The [Route Actions](#路由的动作) section is generated from that table by `make api-docs`; do not edit it by hand.
   `testdata/route_answers.golden` records each route's status and code for an administrator and a member of the default tenant, and must not change when role checks change.
   Product errors use `messages.ProductError`; 130+ stable error codes are defined in `internal/server/api/errors*.go` and are not listed individually here.
 - `make check-api-conventions` checks field naming and list structures at the type level; see [API Conventions](api-conventions.md).
@@ -3125,8 +3128,8 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->
 <!-- translation-source-sha256: fab893a3efb3fa86d45b0a6e875f1cebad71738dc6424310e5af4b801fa794f4 ### Console Endpoints `/api/v1/batches` -->
 <!-- translation-source-sha256: 1df04b0cf26edb8f34b0b624c7a42d468fa17cd4504ee34efcbc2ff3310e7a83 ### OpenAI-Compatible Files and Batches Endpoints -->
-<!-- translation-source-sha256: 816c99e1436aa101b201c463e20b9ac099d4ed94ba192a1f52af8441d9a0d7d6 ## Route Actions -->
+<!-- translation-source-sha256: ef342b3cf147d325bdfb9d05987f6f703f970cb703148d799d4fd51e54546956 ## Route Actions -->
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
-<!-- translation-source-sha256: fe92aaab2bf95db65b093811a43849e34b76026ef182dd416bd22e49c4b6b780 ## Route and Contract Maintenance -->
+<!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
 <!-- translation-source-sha256: 47243be42281dda2157b27ce84e401753e014cb5d8609ee7803b7e6852997f0d ### Console manifest and extension routes -->
 <!-- translation-source-sha256: 3b39ae121cdbd7a4964c45d1deacffa4a4772f5ddd32c4530ca202ffcd247aef ### Whether GPU capacity is known -->
