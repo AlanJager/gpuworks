@@ -74,6 +74,14 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     return t("apiErrorDetail", { category, detail, defaultValue: `${category}: ${detail}` });
   }
   const params = { ...error.params };
+  if (error.code === "WAKE_INSUFFICIENT_GPU_MEMORY" && (params.held_by === "sleepers" || params.held_by === "unknown")) {
+    // The server says what keeps the memory; awake occupants are the code's
+    // own text, the other two answers have their own words.
+    const sleepers = Array.isArray(params.sleepers) ? params.sleepers.map(String) : [];
+    return t(`deployments:wakeRefusalError.${String(params.held_by)}`, {
+      ...params, sleepers: sleepers.join(t("deployments:wakeRefusalError.listSeparator", { defaultValue: ", " })), defaultValue: error.fallback || error.code,
+    });
+  }
   if (error.code === "IMAGE_ARCHIVE_LOAD_FAILED") {
     const reason = String(params.reason ?? "load_failed");
     const fallback = t("apiError.IMAGE_ARCHIVE_LOAD_FAILED", {});
