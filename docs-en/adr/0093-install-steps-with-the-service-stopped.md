@@ -159,7 +159,7 @@ A single-member replicated database used to exist only on cluster members instal
 
 - In a build with stopped-service steps, `install` stops the service when it has work. The downtime includes the snapshot and the conversion and grows with the database. Without work, nothing changes.
 - The confirmation after the stop only looks at the listen addresses. An old server process started by hand on other addresses, which does not honor the runtime lock, is not seen; the install manual asks operators to stop every server process first.
-- **A single-member replicated database still has three gaps on the ordinary command line, split into four tickets (GWKS-603 to GWKS-606), each with its own ADR.** Until they are closed, the ordinary single-node release build cannot be switched to a build with the cluster runtime.
+- **A single-member replicated database still has three gaps on the ordinary command line, split into four tickets (GWKS-603 to GWKS-606), each with its own ADR.** Until they are closed, the ordinary single-node release build cannot be switched to a build with the cluster runtime. The first release that makes single nodes use the replica by default must also contain [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) and [ADR 0112](0112-server-unit-kill-mode-mixed.md) (the unit moves to `KillMode=mixed`; otherwise every graceful stop of a single node on the replica ends in `exit 1`).
   1. **Maintenance commands open the database with SQLite only** (`reset-password` is GWKS-603, the rest GWKS-604; for both, the proposed fix is that `store` gives the backend the build serves with).
      - `reset-password` only knows `gpuworks.db`, so the admin password cannot be reset on a replicated database (`cli/main.go:455-476`).
      - `migrate`, plugin commands, extra subcommands (`cli.Env.OpenMaintenanceStore`) and the resource inventory of `uninstall` open `gpuworks.db` with SQLite (`cli/maintenance_store.go:15-16`, `cli/plugin.go:137`, `cli/uninstall.go:104`). This creates an empty SQLite file beside the replicated database, and the next start is refused for it.
@@ -177,6 +177,6 @@ Implemented: `ServiceStoppedStep`, `cli.Options.ServiceStoppedSteps`, the points
 <!-- translation-source-sha256: 4fb9838f94c863075d0a8429b04787968f9b8299b335ea54e55b145f4da41a74 ## Decision -->
 <!-- translation-source-sha256: 4541b6e4d966f7922ef47681a2549af118ae35bcc4ddcd8030971acc26945951 ## Extension level -->
 <!-- translation-source-sha256: 56f80d2b4813c5297353e9a46f1f12367e22708c9392b22fa4e02bbdd4d97c74 ## Trade-offs -->
-<!-- translation-source-sha256: 2441bfce42ccb48d0159a76d4c33463fa8462d5af167c8108f156649b960933f ## Consequences -->
+<!-- translation-source-sha256: 175c54c79575c99d648bb6f4b9c41eccb1091c93c8d9cfc0bfbab22355095375 ## Consequences -->
 <!-- translation-source-sha256: bf5a170b5913979ba8cd1c1027d529b60c57a876bfbd8b0c37b4e090164deba4 ## Implementation status -->
 <!-- translation-localized-code-block: ea7aad9da95c6dd3712757f30a8e3aa14c562b98ea6147f87f6486f6e726e84b 77f8b7d1aa7b6a2ced2a58afe2217b85c42909587c787343223dc19450dd7f80 -->

@@ -97,7 +97,7 @@ In the journals of soak run 4 (build 85191693f, whose code is still on master), 
      - the helper stop comes last, 15 s.
    - These bounds add up to more than 30 s. Each step returns as soon as it is done, and an idle member gets through the steps before the helper in under a second.
 
-   **Single-member replica:** HTTP 5 s, plugins up to 20 s, accounting 2 s, metrics 2 s (`shutdown.go:15,61,77`), then `store.Close` stops the helper in 15 s. When plugins really use their time, the worst case exceeds 30 s.
+   **Single-member replica:** HTTP 5 s, plugins up to 20 s, accounting 2 s, metrics 2 s (`shutdown.go:15,61,77`), then `store.Close` stops the helper in 15 s. When plugins really use their time, the bounds add up to 44 s, more than 30 s; see "The same is accepted for a single-member replica" below.
 
    **Plain SQLite single server:** 5 + 20 + 2 + 2 = 29 s, within 30 s.
 
@@ -110,9 +110,10 @@ In the journals of soak run 4 (build 85191693f, whose code is still on master), 
 
    **Deciding the business generation's bound.**
    - **The problem.** Today the business generation gets only 5 s at `:165`, and that 5 s starts at the same moment as the outer HTTP `Shutdown`'s 5 s. On a member with an inference stream in flight when the stop begins, the stream ends only when the outer HTTP server force-closes its connections at 5 s. So the first wait will most likely expire first, and the member takes path A and ends `failed`: the helper is still stopped normally in the second 5 s of `withdrawMember`, but the unit ends `failed`.
-   - **The change.** The bound at `:165` becomes the outer HTTP close's 5 s plus `enrollmentShutdownTimeout`, that is 10 s. A member with requests in flight then still has 5 s to stop its business generation after the requests are cut off, and the later steps plus the helper's 15 s still fit in 30 s.
+   - **The change.** The bound at `:165` becomes the outer HTTP close's 5 s plus `enrollmentShutdownTimeout`, that is 10 s. A member with requests in flight then still has 5 s to stop its business generation after the requests are cut off, and the later steps plus the helper's 15 s also fit in 30 s, but only when the other steps return as soon as they are done. Their bounds add up to 10 + 5 + 5 + 5 + 5 + 15 = 45 s: the business generation, material eligibility, the two enrollment listeners, the material server and the helper.
    - **Not covering the whole allowance of the plugin stop contract.** The contract lets a plugin use the full 10 s after `/shutdown` plus 5 s after SIGTERM (at most 20 s of waiting each). Covering that would need more than 20 s before the helper and a `TimeoutStopSec` of at least 40 s, and it would also pull in the installer's wait, the 20 s of an upgrade without a unit, and launchd.
    - **The accepted outcome.** A plugin on a member that really uses its stop allowance, or a request that ignores cancellation, makes the stop end `failed`, through path A or B. Under the contract a plugin should exit on `/shutdown`; the allowance is a ceiling, not the normal case.
+   - **The same is accepted for a single-member replica.** Replicas will become the single-server default, so this is decided here as well: when plugins really use their stop allowance, the bounds add up to 5 + 20 + 2 + 2 + 15 = 44 s, more than 30 s. systemd SIGKILLs the stop at 30 s, the result is `timeout`, and the helper is killed (path E). This ADR accepts that outcome, for the same reasons as for members.
    - **Follow-up.** The measured stop time is part of "Verification". If, under normal load in the soak, most stops still end `failed`, a separate ADR adjusts these bounds together.
 
 5. **The server logs when it stops the helper.** Today there is a record only when the helper dies unexpectedly (`database_supervisor_linux.go:61`). Before `stop` returns it logs `database node stopped` at Info level, the counterpart of `database node started` (`database_process_linux.go:78`), with the duration and whether the helper exited on the interrupt or was killed. Verification uses it to confirm that the close reached its last step.
@@ -134,7 +135,7 @@ In the journals of soak run 4 (build 85191693f, whose code is still on master), 
      - `install` writes the unit with `RenderUnit`; `upgrade` rewrites it before the stop with the `RenderUnit` of the binary that runs `upgrade` ("Background"). So every `install` and `upgrade` run by a release with this change makes the unit mixed before the stop.
      - **The remaining gap**: the first `upgrade` into a release with this change is run by the old binary. The unit it writes has no `KillMode`, that stop still runs under control-group, and the unit becomes mixed only at the next command-line `upgrade`, run by the new release. An installation upgraded only from the console does not rewrite its unit, and waits for the next command-line `upgrade` or `install`.
      - **This gap matters only for single-member replicas**; plain SQLite single servers have no symptom.
-     - A single-member replica can only be made by `install` from the new package (ADR 0093 decision 3), and its unit is mixed from the conversion on. This ADR therefore makes a requirement of the same kind as ADR 0108 (`0108:119`): **the first release that makes single servers use the replica by default must contain this ADR.** Then every single-member replica in a release is mixed from its conversion, with no gap.
+     - A single-member replica can only be made by `install` from the new package (ADR 0093 decision 3), and its unit is mixed from the conversion on. This ADR therefore makes a requirement of the same kind as ADR 0108 (`0108:119`): **the first release that makes single servers use the replica by default must contain this ADR.** Then every single-member replica in a release is mixed from its conversion, with no gap. The requirement is also written into the matching items of ADR 0093's "Consequences" and of ADR 0108.
      - The single-member replicas that exist today are only on test and soak hosts; their gap closes at their next command-line `upgrade`.
    - **No additional drop-in in the core install hook.** The design review suggested writing a KillMode drop-in in the core install hook. The hook does run as root on both `install` and `upgrade`, but:
      - the same `upgrade` already rewrites the whole unit with `RenderUnit` before the stop, so the unit line already covers every later upgrade;
@@ -215,7 +216,7 @@ In the journals of soak run 4 (build 85191693f, whose code is still on master), 
 
 <!-- translation-source-sha256: 22d5ba114538a83c0314498c6838922f2c239e6183269e47c2f98a728f2c9b1c # ADR 0112: The Server's systemd Unit Moves to `KillMode=mixed`, and the Server Stops Its Own Children in Order -->
 <!-- translation-source-sha256: c0dc3221285a466b8ad84d3a1461d7d177b050d2ccafc9ad769dc4aba36cc1fe ## Background -->
-<!-- translation-source-sha256: ce1be76df0743d6379506c01caae7bd98a5cca0db67b4fa9e0c76500f8826747 ## Decision -->
+<!-- translation-source-sha256: 4c96d3a67d7953d79b717e0bdf64a159b7d797694a11fa6565adc7b388c8b341 ## Decision -->
 <!-- translation-source-sha256: 13cedca7e6ab2330dea40a1e70a3d982d97b4a7e172e5f35ddcd49c0ecbee77a ## Out of scope -->
 <!-- translation-source-sha256: 8c550338f67f18dbc4e0010b656e96e8c4498304af42902b60819e5e7b60cd5e ## Trade-offs -->
 <!-- translation-source-sha256: 32a71998bd93fb44d425e891621e86a4320ed04dea1dcc5f0c9335e740913350 ## Verification -->
