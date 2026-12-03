@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type AgentRejectEvent } from "../api";
 import { formatTime } from "../i18n/datetime";
@@ -5,6 +6,7 @@ import { Notice } from "../ui-kit/Notice";
 import { HelpTip } from "../ui-kit/HelpTip";
 import { Button } from "./ui/button";
 import CopyButton from "./CopyButton";
+import { useSessionUser } from "./sessionUser";
 
 // An Agent refused for its credential retries every five minutes, so a source
 // that has been quiet this long has been dealt with (or its Agent stopped).
@@ -17,6 +19,15 @@ export interface RejectedAgent {
   count: number;
   first: string;
   last: string;
+}
+
+const sourceKey = (agent: { host: string; tokenPrefix: string }) => `${agent.host}\n${agent.tokenPrefix}`;
+
+function readClosed(storageKey?: string): string[] {
+  try {
+    const value: unknown = storageKey ? JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") : [];
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  } catch { return []; }
 }
 
 /** The address without its port: the port of an outbound connection changes with every attempt. */
@@ -40,7 +51,7 @@ export function rejectedAgents(events: AgentRejectEvent[], now: number): Rejecte
     const at = Date.parse(event.at);
     if (Number.isNaN(at)) continue;
     const host = hostOf(event.remote);
-    const key = `${host}\n${event.token_prefix}`;
+    const key = sourceKey({ host, tokenPrefix: event.token_prefix });
     const group = groups.get(key);
     if (!group) {
       groups.set(key, { host, tokenPrefix: event.token_prefix, count: 1, first: event.at, last: event.at });
@@ -60,21 +71,39 @@ export function rejectedAgents(events: AgentRejectEvent[], now: number): Rejecte
  * what to do about each: the ways out are on the notice, one line each, the
  * command as a block to copy. Why it happens is the title's HelpTip. Nothing
  * is shown while there is none, or while the list cannot be read.
+ *
+ * Closing it hides the sources it lists, for this user in this browser; a
+ * host or credential refused after that brings it back with the new sources.
  */
 export default function RejectedAgentsNotice({ onAddNode }: { onAddNode?: () => void }) {
   const { t } = useTranslation("nodes");
+  const { t: common } = useTranslation("common");
+  const userID = useSessionUser()?.id;
+  const storageKey = userID === undefined ? undefined : `gpuworks.rejects-notice.${userID}`;
+  const [closed, setClosed] = useState(() => readClosed(storageKey));
   // A list that cannot be read shows nothing: this notice is advice beside
   // the node list, which reports an unreachable server itself, and the next
   // poll asks again.
   const { data } = usePolling(api.agentRejects, 30000);
-  const agents = rejectedAgents(data?.items ?? [], Date.now());
+  const hidden = new Set(closed);
+  const agents = rejectedAgents(data?.items ?? [], Date.now()).filter((agent) => !hidden.has(sourceKey(agent)));
   if (agents.length === 0) return null;
+  const close = () => {
+    // Remember only the sources still refused, so the list does not grow.
+    const keys = rejectedAgents(data?.items ?? [], Date.now()).map(sourceKey);
+    setClosed(keys);
+    try { if (storageKey) window.localStorage.setItem(storageKey, JSON.stringify(keys)); }
+    catch { /* The notice is still closed for this visit. */ }
+  };
   const uninstall = `gpuworks-agent uninstall --state ${t("rejects.stateDir")}`;
   return <Notice tone="warning"
     title={<>{t("rejects.summary", { count: agents.length })} <HelpTip content={t("rejects.causeHelp")} /></>}
-    action={onAddNode && <Button size="sm" variant="ghost" onClick={onAddNode}>{t("action.add")}</Button>}>
+    action={<>
+      {onAddNode && <Button size="sm" variant="ghost" onClick={onAddNode}>{t("action.add")}</Button>}
+      <Button size="sm" variant="ghost" onClick={close}>{common("actions.close")}</Button>
+    </>}>
     <ul className="m-0 list-none p-0" data-part="sources">
-      {agents.slice(0, SHOWN).map((agent) => <li key={`${agent.host}\n${agent.tokenPrefix}`}>
+      {agents.slice(0, SHOWN).map((agent) => <li key={sourceKey(agent)}>
         {t("rejects.source", {
           host: agent.host || t("rejects.unknownAddress"),
           prefix: agent.tokenPrefix || t("rejects.emptyToken"),
