@@ -598,6 +598,18 @@ measure() {
     grep -rnoE 'extapi\.(Kind[A-Z][A-Za-z0-9]*|[A-Z][A-Za-z0-9]*V[0-9]+)\b' internal/server/pushstate --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -vE '^internal/server/pushstate/kind_[a-z0-9_]+\.go:' | grep -c . || true
     ;;
+  role_checks_outside_ceiling)
+    # Comparisons of an account's role with the administrator's (the literal
+    # or a constant named for it, such as auth.RoleAdmin or a local
+    # adminRole; with == or !=, in a case clause or with strings.EqualFold,
+    # whatever the role variable is called), outside the role ceiling (internal/server/auth/
+    # action_ceiling.go, ADR 0101): every other caller asks the ceiling
+    # (auth.Claims.May, Ceiling, PlatformAdministrator) or the two
+    # store.User methods that define the stored role (IsAdmin,
+    # IsLocalAdmin), which are the two counted.
+    grep -rnE '\b[A-Za-z_.]*[Rr]ole *(==|!=) *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)\b)|("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)) *(==|!=) *[A-Za-z_.]*[Rr]ole\b|\bcase +("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin))( *,[^:]*)? *:|EqualFold\([^)]*[Rr]ole[^)]*, *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin))\)|EqualFold\( *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)) *,[^)]*[Rr]ole[^)]*\)' internal/server --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -v '^internal/server/auth/action_ceiling\.go:' | grep -c . || true
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares
