@@ -62,7 +62,7 @@ func (r *evaluateState) resolveTemplate() bool {
 		r.out.fail(err)
 		return false
 	}
-	r.errs.add(fieldPDPlacement, checkPDSpec(r.selection, placementPD(r.req)))
+	r.errs.add(fieldPDPlacement, checkPDSpec(r.selection, r.req.Placement))
 	trimServedName(r.req)
 	// The mounts the request states are judged against the assembled launch's
 	// own rules here, so the form learns about a duplicate or nested target at

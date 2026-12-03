@@ -23,6 +23,8 @@ const formFieldName: Record<string, string> = {
   "placement.pp": "pp",
   "placement.gpu_indexes": "gpu_indexes",
   "placement.gpus": "gpu_indexes",
+  "placement.pd.mode": "pd_mode",
+  "placement.pd.fallback": "pd_fallback",
 };
 
 // Fields the deploy form renders as a Form.List (or, for "pd", a whole

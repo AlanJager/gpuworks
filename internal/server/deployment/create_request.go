@@ -77,7 +77,7 @@ func (c *createState) resolveTemplate() error {
 	c.profileNode, _ = c.s.d.Store.NodeWithGPUs(templateTargetNodeUUID(c.req.NodeUUID, c.req.NodeUUIDs))
 	c.selection, err = c.s.applyTemplateDefaults(c.req, nodeTemplateHardware(c.profileNode))
 	if err == nil {
-		err = checkPDSpec(c.selection, placementPD(c.req))
+		err = checkPDSpec(c.selection, c.req.Placement)
 	}
 	if err == nil && c.selection.ManualCommandDefault {
 		// The spec's own command was checked when it was imported, against
