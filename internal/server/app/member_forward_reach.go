@@ -80,6 +80,11 @@ func (f *memberForward) refuseUnreachableLeader(w http.ResponseWriter, r *http.R
 
 // serveReach is the leader's end of the probe, after the peer's admission.
 func (f *memberForward) serveReach(w http.ResponseWriter, r *http.Request) {
+	if memberCallOf(r.Context()) != memberCallOwn {
+		// Only a member's own call is answered; the route decided the kind.
+		http.NotFound(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
