@@ -73,6 +73,47 @@ func (p *ProxyTrust) Listed(addr string) bool {
 	return ip != nil && p.contains(ip)
 }
 
+// ClientAddr is the address of the client that sent r, the one address the
+// server names a request's sender by (the login throttle and the access
+// log). A forwarded chain is believed only from a peer that may
+// supply forwarded headers, and is walked from the nearest hop, skipping
+// listed proxies: taking the first X-Forwarded-For value would trust a
+// prefix an attacker wrote and the trusted edge merely appended to. A hop
+// that is not an address ends the walk. "unknown" when even the peer is not
+// an address. A nil ProxyTrust answers the socket peer.
+func (p *ProxyTrust) ClientAddr(r *http.Request) string {
+	peer := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(peer); err == nil {
+		peer = host
+	}
+	if p.Peer(r) {
+		hops := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+		for i := len(hops) - 1; i >= 0; i-- {
+			ip := net.ParseIP(strings.TrimSpace(hops[i]))
+			if ip == nil {
+				break
+			}
+			peer = ip.String()
+			if !p.Listed(peer) {
+				break
+			}
+		}
+	}
+	if ip := net.ParseIP(peer); ip != nil {
+		return ip.String()
+	}
+	return "unknown"
+}
+
+// PeerAddr is the socket peer of r without its port, as ClientAddr writes
+// addresses; "unknown" when it is not an address.
+func PeerAddr(r *http.Request) string {
+	if ip := hostIP(r.RemoteAddr); ip != nil {
+		return ip.String()
+	}
+	return "unknown"
+}
+
 func (p *ProxyTrust) contains(ip net.IP) bool {
 	for _, network := range p.nets {
 		if network.Contains(ip) {

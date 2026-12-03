@@ -93,6 +93,7 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setManagementCookie(w, r, credential, session.AbsoluteExpiresAt)
+	noteCredential(w, auth.SessionRef(session.TokenHash), true)
 	a.usageCounters().Inc(usagereport.KindLogin, "ok")
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": map[string]any{
@@ -117,6 +118,9 @@ func (a *apiHandlers) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	if hash, err := a.managementSessionHash(r); err == nil && (len(hashes) == 0 || hashes[0] != hash) {
 		hashes = append(hashes, hash)
+	}
+	if len(hashes) > 0 {
+		noteCredential(w, auth.SessionRef(hashes[0]), false)
 	}
 	for _, hash := range hashes {
 		if a.d.Store == nil {
@@ -242,6 +246,7 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 			a.writeManagementAuthError(w, err)
 			return
 		}
+		noteCredential(w, id.credentialRef(), false)
 		if id.token == nil && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			if !a.managementOriginAllowed(r) {
 				writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
@@ -315,6 +320,18 @@ func (a *apiHandlers) setManagementCookie(w http.ResponseWriter, r *http.Request
 type identity struct {
 	claims auth.Claims
 	token  *store.PlatformToken
+}
+
+// credentialRef names the credential of id in the logs: a platform token by
+// its prefix, a session by auth.SessionRef; "" for neither.
+func (id identity) credentialRef() string {
+	if id.token != nil {
+		return id.token.Prefix
+	}
+	if id.claims.SessionID != "" {
+		return auth.SessionRef(id.claims.SessionID)
+	}
+	return ""
 }
 
 type identityKey struct{}

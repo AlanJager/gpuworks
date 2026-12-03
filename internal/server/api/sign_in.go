@@ -260,6 +260,7 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setManagementCookie(w, r, credential, session.AbsoluteExpiresAt)
+	noteCredential(w, auth.SessionRef(session.TokenHash), true)
 	a.clearSignInRefusal(w, r)
 	a.usageCounters().Inc(usagereport.KindLogin, "ok")
 	http.Redirect(w, r, "/", http.StatusFound)
