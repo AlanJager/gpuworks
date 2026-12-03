@@ -2633,7 +2633,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 171069bdf7c1bc18869549dc38b58968e4d214711d1630c2bc41c74839c9c080 ### Catalog Import Results -->
 <!-- translation-source-sha256: e58f4ad106b9c4720a82c1f652f311458ff9535f00df7c8653f9b9c873b3399c ## Inference Templates (Inference Catalog/Templates) -->
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
-<!-- translation-source-sha256: 6c6def9463e09e02028108b2f3c2756c4089f769176b93b03c69ce6a3d6884bb ## Deployments / Instances (Deployments and Instances) -->
+<!-- translation-source-sha256: 56bcb25c88171371b4f2fbc73c230b7955b30ed01970910ac5251e0f32173be0 ## Deployments / Instances (Deployments and Instances) -->
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
 <!-- translation-source-sha256: 3338bc9ecd8619b8b4794888aa8b6581e080e20b0aa4ed8e06bfddf20796d893 ### Deployment List Filters and Response Fields -->
 <!-- translation-source-sha256: 2c51c27615111c694bd73ca778bbdb5fcfdb217c1c047334fbff2cbf8f8e93f5 ### Query Deployment Details -->
