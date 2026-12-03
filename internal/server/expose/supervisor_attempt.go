@@ -28,7 +28,7 @@ func (s *Supervisor) launchAttempt(ctx context.Context, cfg *Config, provider Pr
 	s.mu.Lock()
 	s.cancelAttempt = cancel
 	s.mu.Unlock()
-	go func() {
+	s.workers.Go(func() {
 		defer cancel()
 		err := s.attempt(attemptCtx, cfg, provider, origin)
 		s.mu.Lock()
@@ -38,7 +38,7 @@ func (s *Supervisor) launchAttempt(ctx context.Context, cfg *Config, provider Pr
 		if err != nil && !errors.Is(err, errSuperseded) {
 			s.recordFailure(err)
 		}
-	}()
+	})
 }
 
 // attempt acquires, launches and verifies one connector, walking the automatic
@@ -358,7 +358,7 @@ func (s *Supervisor) probeAsync(ctx context.Context) {
 	origin := s.originLocked()
 	s.mu.Unlock()
 
-	go func() {
+	s.workers.Go(func() {
 		defer func() {
 			s.mu.Lock()
 			s.probing = false
@@ -393,7 +393,7 @@ func (s *Supervisor) probeAsync(ctx context.Context) {
 			s.message = "the address is not answering right now: " + err.Error()
 			s.writeStatusLocked()
 		}
-	}()
+	})
 }
 
 func (s *Supervisor) originLocked() string {
