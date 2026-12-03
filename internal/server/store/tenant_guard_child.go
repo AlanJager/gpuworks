@@ -12,6 +12,7 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 )
 
 // Tenant child tables in the dynamic check (ADR 0099 decision 2). A child
@@ -439,59 +440,62 @@ func verifyParents(tx *gorm.DB, child tenantChildTable, key tenantParentKey, ids
 func childMove(tx *gorm.DB, child tenantChildTable, want TenantID) string {
 	st := tx.Statement
 	for _, key := range child.keys {
-		v, set := updatedValue(st, key.column)
-		if !set {
-			continue
-		}
-		ids, ok := idValues(v)
-		if !ok || len(ids) != 1 {
-			return fmt.Sprintf("an update that sets %s.%s to %T, not to a parent id", child.table, key.column, v)
-		}
-		if r := verifyParents(tx, child, key, ids, want); r != "" {
-			return "an update that moves rows: " + r
+		for _, v := range updatedValues(st, key.column) {
+			ids, ok := idValues(v)
+			if !ok || len(ids) != 1 {
+				return fmt.Sprintf("an update that sets %s.%s to %T, not to a parent id", child.table, key.column, v)
+			}
+			if r := verifyParents(tx, child, key, ids, want); r != "" {
+				return "an update that moves rows: " + r
+			}
 		}
 	}
 	return ""
 }
 
-// updatedValue is the value an update writes to column: from a map (Update,
-// UpdateColumn, Updates with a map) by column or field name, or from a
-// struct (Updates, Save) when the field is selected or not zero.
-func updatedValue(st *gorm.Statement, column string) (any, bool) {
-	rv := reflect.Indirect(reflect.ValueOf(st.Dest))
-	if !rv.IsValid() {
-		return nil, false
-	}
-	var field string
+// updatedValues is every value an update writes to column: from a map
+// (Update, UpdateColumn, Updates with a map) under any key that names the
+// column or its field, in any case (SQLite reads column names so); from a
+// struct (Updates, Save) when the field is selected or not zero; and from
+// a SET clause given with Clauses, which GORM writes instead of either.
+func updatedValues(st *gorm.Statement, column string) []any {
+	var field *schema.Field
 	if st.Schema != nil {
-		if f := st.Schema.LookUpField(column); f != nil {
-			field = f.Name
+		field = st.Schema.LookUpField(column)
+	}
+	names := func(k string) bool {
+		return strings.EqualFold(k, column) || (field != nil && strings.EqualFold(k, field.Name))
+	}
+	var out []any
+	if c, ok := st.Clauses["SET"]; ok {
+		if set, ok := c.Expression.(clause.Set); ok {
+			for _, a := range set {
+				if names(a.Column.Name) {
+					out = append(out, a.Value)
+				}
+			}
 		}
 	}
-	if rv.Kind() == reflect.Map {
+	rv := reflect.Indirect(reflect.ValueOf(st.Dest))
+	switch {
+	case !rv.IsValid():
+	case rv.Kind() == reflect.Map:
 		if rv.Type().Key().Kind() != reflect.String {
-			return nil, false
+			break
 		}
-		for _, k := range []string{column, field} {
-			if k == "" {
-				continue
-			}
-			if v := rv.MapIndex(reflect.ValueOf(k).Convert(rv.Type().Key())); v.IsValid() {
-				return v.Interface(), true
+		for it := rv.MapRange(); it.Next(); {
+			if names(it.Key().String()) {
+				out = append(out, it.Value().Interface())
 			}
 		}
-		return nil, false
+	case rv.Kind() == reflect.Struct && field != nil:
+		v, zero := field.ValueOf(st.Context, rv)
+		selected := slices.Contains(st.Selects, "*") || slices.ContainsFunc(st.Selects, names)
+		if !slices.ContainsFunc(st.Omits, names) && (!zero || selected) {
+			out = append(out, v)
+		}
 	}
-	if rv.Kind() != reflect.Struct || st.Schema == nil || field == "" {
-		return nil, false
-	}
-	f := st.Schema.LookUpField(column)
-	v, zero := f.ValueOf(st.Context, rv)
-	selected := slices.Contains(st.Selects, "*") || slices.Contains(st.Selects, column) || slices.Contains(st.Selects, field)
-	if slices.Contains(st.Omits, column) || slices.Contains(st.Omits, field) || (zero && !selected) {
-		return nil, false
-	}
-	return v, true
+	return out
 }
 
 // checkChildCreate checks the rows inserted into a child from a tenant

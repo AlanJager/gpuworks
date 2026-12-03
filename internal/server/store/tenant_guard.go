@@ -167,6 +167,17 @@ func checkStatement(tx *gorm.DB, update bool) {
 	}
 	if !whereHasTenant(st, table, want) {
 		refuseStatement(tx, fmt.Sprintf("a statement on %s without `tenant_id = %d` at the top of its WHERE", table, want))
+		return
+	}
+	// A row's tenant does not change: its children take their tenant from
+	// it (ADR 0099 decision 2).
+	if update {
+		for _, v := range updatedValues(st, "tenant_id") {
+			if !sameTenant(v, want) {
+				refuseStatement(tx, fmt.Sprintf("an update that moves rows of %s to tenant %v from the handle of tenant %d", table, v, want))
+				return
+			}
+		}
 	}
 }
 
@@ -356,6 +367,19 @@ func upsertReason(st *gorm.Statement, table string, child tenantChildTable, isCh
 			return fmt.Sprintf("an upsert into %s whose conflict target (%s) lacks %s: it could update another tenant's row", table, strings.Join(target, ", "), col)
 		}
 	}
+	// The conflicting row is the handle's; on conflict it may take the
+	// inserted row's tenant or parents, which the check read, and nothing
+	// else.
+	for _, a := range oc.DoUpdates {
+		for _, col := range need {
+			if !strings.EqualFold(a.Column.Name, col) {
+				continue
+			}
+			if v, ok := a.Value.(clause.Column); !ok || v.Table != "excluded" || !strings.EqualFold(v.Name, col) {
+				return fmt.Sprintf("an upsert into %s that sets %s on conflict to something other than the inserted row's", table, col)
+			}
+		}
+	}
 	return ""
 }
 
@@ -389,24 +413,27 @@ func createdTable(st *gorm.Statement) (string, string) {
 }
 
 // rowValue reads one column of a row to be inserted: a struct row by its
-// field, a map row by the field or the column name. ok is false when the row
-// does not carry it.
+// field, a map row by the field or the column name in any case (SQLite reads
+// column names so). ok is false when the row does not carry it.
 func rowValue(st *gorm.Statement, row reflect.Value, field, column string) (any, bool) {
 	if row.Kind() == reflect.Map {
 		if row.Type().Key().Kind() != reflect.String {
 			return nil, false
 		}
-		for _, key := range []string{column, field} {
-			v := row.MapIndex(reflect.ValueOf(key).Convert(row.Type().Key()))
-			if !v.IsValid() {
-				continue
+		var found []reflect.Value
+		for it := row.MapRange(); it.Next(); {
+			if k := it.Key().String(); strings.EqualFold(k, column) || strings.EqualFold(k, field) {
+				found = append(found, it.Value())
 			}
-			if v = reflect.Indirect(reflect.ValueOf(v.Interface())); !v.IsValid() {
-				return nil, true // a nil value names no tenant
-			}
-			return v.Interface(), true
 		}
-		return nil, false
+		if len(found) == 0 {
+			return nil, false
+		}
+		v := reflect.Indirect(reflect.ValueOf(found[0].Interface()))
+		if len(found) > 1 || !v.IsValid() {
+			return nil, true // two keys for one column, or a nil value, name no tenant
+		}
+		return v.Interface(), true
 	}
 	if st.Schema == nil || row.Kind() != reflect.Struct {
 		return nil, false

@@ -3,6 +3,7 @@
 package store
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -111,5 +112,60 @@ func TestTenantGuardChecksWhatAWriteClauseTargets(t *testing.T) {
 	var planted int64
 	if err := st.DB().Model(&User{}).Where("username = ?", "planted").Count(&planted).Error; err != nil || planted != 0 {
 		t.Fatalf("users named planted = %d (%v), want none", planted, err)
+	}
+}
+
+// A row's tenant and a child's parents do not change to another tenant's,
+// whichever way an update names the column: a map key in any case (SQLite
+// reads column names so), a SET clause, or an upsert's assignments. Each
+// refused form below moves a row of the handle's tenant to the second
+// tenant if the rule that refuses it is removed.
+func TestTenantGuardChecksWhatAWriteMovesRowsTo(t *testing.T) {
+	st, first, _ := openChildFixture(t)
+	h := probeTenantGuard(first.db())
+	ownEvent := func() *gorm.DB { return h.Model(&fixtureEvent{}).Where("deployment_id = ?", 1) }
+	ownDeployment := func() *gorm.DB {
+		return h.Model(&fixtureDeployment{}).Where("tenant_id = ?", DefaultTenantID).Where("id = ?", 1)
+	}
+
+	refused(t, "a child update with an upper-case key", ownEvent().Updates(map[string]any{"DEPLOYMENT_ID": 2}).Error)
+	refused(t, "a child update with a mixed-case key", ownEvent().Update("Deployment_Id", 2).Error)
+	refused(t, "a child update with the key under two spellings", ownEvent().Updates(map[string]any{"deployment_id": 1, "DEPLOYMENT_ID": 2}).Error)
+	refused(t, "a child update with a SET clause on the key", ownEvent().
+		Clauses(clause.Set{{Column: clause.Column{Name: "deployment_id"}, Value: 2}}).Updates(map[string]any{"kind": "k"}).Error)
+	refused(t, "a child insert with the key under two spellings", h.Model(&fixtureEvent{}).
+		Create(map[string]any{"deployment_id": 1, "Deployment_ID": 2, "kind": "k"}).Error)
+	refused(t, "a child upsert that sets the key on conflict", h.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "key_id"}, {Name: "deployment_id"}},
+		DoUpdates: clause.Set{{Column: clause.Column{Name: "deployment_id"}, Value: 2}},
+	}).Create(&fixtureGrant{KeyID: 1, DeploymentID: 1}).Error)
+	refused(t, "a tenant table update moving its row to another tenant", ownDeployment().Update("tenant_id", 2).Error)
+	refused(t, "a tenant table update with an upper-case tenant key", ownDeployment().Updates(map[string]any{"TENANT_ID": 2}).Error)
+	refused(t, "a tenant table update with a SET clause on the tenant", ownDeployment().
+		Clauses(clause.Set{{Column: clause.Column{Name: "tenant_id"}, Value: 2}}).Updates(map[string]any{"state": "s"}).Error)
+	refused(t, "a users upsert that sets the tenant on conflict", h.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "username"}}, DoUpdates: clause.Set{{Column: clause.Column{Name: "tenant_id"}, Value: 2}},
+	}).Create(&User{TenantID: DefaultTenantID, Username: "admin", Role: "admin"}).Error)
+
+	passed(t, "a child update with an upper-case key to its own tenant's parent", ownEvent().Updates(map[string]any{"DEPLOYMENT_ID": 3}).Error)
+	passed(t, "a tenant table update that keeps its tenant", ownDeployment().Updates(map[string]any{"tenant_id": DefaultTenantID, "state": "kept"}).Error)
+	passed(t, "a users upsert that takes the inserted tenant on conflict", h.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "username"}}, DoUpdates: clause.AssignmentColumns([]string{"tenant_id", "role"}),
+	}).Create(&User{TenantID: DefaultTenantID, Username: "admin", Role: "admin"}).Error)
+
+	var evs []fixtureEvent
+	if err := st.DB().Order("id").Find(&evs).Error; err != nil {
+		t.Fatal(err)
+	}
+	var deployments []string
+	for _, ev := range evs {
+		deployments = append(deployments, fmt.Sprint(ev.DeploymentID))
+	}
+	if got := strings.Join(deployments, ","); got != "3,2,3,4" {
+		t.Fatalf("events' deployments after the updates = %s, want 3,2,3,4: deployment 1's event moved only to deployment 3", got)
+	}
+	var d fixtureDeployment
+	if err := st.DB().First(&d, 1).Error; err != nil || d.TenantID != DefaultTenantID || d.State != "kept" {
+		t.Fatalf("deployment 1 after the updates = %+v (%v), want it in the first tenant", d, err)
 	}
 }
