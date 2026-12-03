@@ -312,8 +312,9 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 		ctx = withDoctorCardsInUse(ctx, func() (map[string]bool, bool) { return cardSet(n.cardsInUse()) })
 		ctx = withDoctorForeignCards(ctx, n.occupancy.foreign)
 		ctx = withDoctorRuntimeCheck(ctx, n.cardRuntimeCheck)
-		ctx = withDoctorAttempts(ctx, n.cardSmoke.Begin)
-		ctx = withDoctorOutcomes(ctx, n.cardSmoke.Record)
+		smoke := n.cardSmoke.Load().runnerOrNil()
+		ctx = withDoctorAttempts(ctx, smoke.Begin)
+		ctx = withDoctorOutcomes(ctx, smoke.Record)
 		ctx = withDoctorHeldFindings(ctx, n.applyHeldHardwareFindings)
 		return buildDoctorReportForNode(ctx, n.prober, n.doctorPathUsage(), n.stateDir, n.runtimeDriver()), nil
 	case proto.RPCNodeCardCheckDetail:
@@ -330,7 +331,7 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, fmt.Errorf("decode card recheck request: %w", err)
 		}
-		ctx, cancel := context.WithTimeout(ctx, cardRecheckBudget(n.cardSmoke))
+		ctx, cancel := context.WithTimeout(ctx, cardRecheckBudget(n.cardSmoke.Load().runnerOrNil()))
 		defer cancel()
 		return n.recheckCard(ctx, req.Ident)
 	case proto.RPCNodeSetAccelerator:

@@ -47,7 +47,7 @@ store_credential_owner_reads	6	max
 controller_struct_fields	34	max
 controller_struct_mutexes	0	max
 controller_struct_maps	0	max
-agent_node_runtime_fields	70	max
+agent_node_runtime_fields	69	max
 agent_node_runtime_mutexes	9	max
 agent_node_runtime_methods	218	max
 agent_onrpc_cases	43	max
