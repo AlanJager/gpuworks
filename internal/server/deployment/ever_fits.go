@@ -216,5 +216,5 @@ func cardCountError(count *planning.CardCountRefusal, node string, reason schedu
 	}
 	params["accepted"] = count.Accepted
 	return productError(messages.ErrorPlacementGPUCountExceedsNode,
-		fmt.Sprintf("the template's placement rule takes %v cards per node, not the %d that %s states, and node %s has %d", count.Accepted, count.Requested, count.Field, node, count.NodeGPUs), params)
+		fmt.Sprintf("the template's placement rule takes %v cards per node, not the %d that %s states, and node %s has %d such cards", count.Accepted, count.Requested, count.Field, node, count.NodeGPUs), params)
 }
