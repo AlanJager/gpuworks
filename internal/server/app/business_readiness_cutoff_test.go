@@ -154,7 +154,8 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 			var nextCancel context.CancelFunc
 			applied := make(chan struct{})
 			var applyOnce sync.Once
-			var cancelRequest context.CancelFunc
+			// plainCtx is the request's context; the hook is installed on it below.
+			plainCtx, cancelRequest := context.WithCancel(t.Context())
 			nearCutoffEvent := func() {
 				started := waitStarted.Load()
 				if !nearCutoff || started == nil || time.Until(started.Add(materialReproofInterval-30*time.Millisecond)) > 0 || !readinessCaptureClockCaller() {
@@ -163,7 +164,11 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 				applyOnce.Do(func() {
 					defer close(applied)
 					if mode != "proof-cancel-at-cutoff" {
-						<-published
+						select {
+						case <-published:
+						case <-plainCtx.Done():
+							return // the test ended (it failed below); let the request finish
+						}
 					}
 					// Gate-level near-cutoff negatives retain actual lifecycle calls.
 					switch mode {
@@ -178,8 +183,6 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 					}
 				})
 			}
-			plainCtx, cancelPlain := context.WithCancel(t.Context())
-			cancelRequest = cancelPlain
 			reqCtx := errHookContext{Context: plainCtx, hook: nearCutoffEvent}
 			rec := httptest.NewRecorder()
 			done := make(chan struct{})
@@ -251,6 +254,8 @@ func TestReadinessPreFinalCutoff(t *testing.T) {
 				case <-applied:
 				case <-done:
 					t.Fatalf("readiness answered status%d before its near-cutoff event", rec.Code)
+				case <-time.After(materialReproofInterval + 5*time.Second):
+					t.Fatal("the near-cutoff event never ran: the wait did not reach the cutoff, or the following proof never published")
 				}
 			}
 			select {

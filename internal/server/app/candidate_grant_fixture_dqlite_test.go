@@ -52,7 +52,10 @@ type candidateGrantFixture struct {
 // It is built under the test's own context, bounded by go test -timeout, not
 // under a test's budget: three real database helpers forming a cluster take
 // as long as the machine lets them, and a test's budget is for the behavior
-// it checks, so a test starts its budget once the fixture is up.
+// it checks, so a test starts its budget once the fixture is up. The fixture
+// has no bound of its own on purpose: any fixed bound is the budget that
+// failed under load. A cluster that never forms fails at go test -timeout,
+// whose goroutine dump shows the step it is stuck in.
 func newCandidateGrantFixture(t *testing.T) *candidateGrantFixture {
 	t.Helper()
 	return newCandidateGrantFixtureWithSourceID(t, 0)
