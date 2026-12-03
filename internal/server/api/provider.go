@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -379,14 +378,7 @@ func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
 		if v == "" {
 			continue
 		}
-		// Settings are persisted as JSON documents. Invalid values indicate a
-		// corrupt/obsolete database and are intentionally not translated here;
-		// old isolated data can be cleared instead of keeping compatibility code.
-		if !json.Valid([]byte(v)) {
-			writeProductError(w, http.StatusInternalServerError, ErrorSettingJSONInvalid, fmt.Sprintf("setting %q is not valid JSON", k), map[string]any{"setting": k})
-			return
-		}
-		out[k] = json.RawMessage(v)
+		out[k] = settingValueJSON(store.SettingKey(k), v)
 	}
 	// The telemetry export setting holds encrypted header values; it is read
 	// through its own route only.
@@ -440,17 +432,21 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A setting's value is JSON whose shape the key decides, so it is read
-	// as bytes and decoded per key below; an empty body stores an empty value.
+	// as bytes, checked as one JSON value of the key's type, and decoded per
+	// key below. Nothing else is stored: one unreadable setting would be
+	// reported by every read of it.
 	body, ok := readJSONBody(w, r, rawRequestBody)
 	if !ok {
 		return
 	}
-	var err error
+	body, err := checkedSettingBody(store.SettingKey(key), body)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if key == "image_community_catalog" {
 		var cfg community.Catalog
-		if !decodeJSONBytes(w, body, &cfg, jsonBody{Invalid: func(w http.ResponseWriter, _ error) {
-			writeProductError(w, http.StatusBadRequest, ErrorCommunityCatalogJSONInvalid, "image_community_catalog must be valid JSON", nil)
-		}}) {
+		if !decodeJSONBytes(w, body, &cfg, jsonBody{}) {
 			return
 		}
 		if err := community.ValidateRepos(cfg.Repos); err != nil {
@@ -504,18 +500,6 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	// The generic settings route carries an arbitrary key from the URL path.
 	// This is the one boundary where an untyped key legitimately enters the
 	// store; every in-process caller names a store.Setting* constant instead.
-	if key == "orphan_cleanup" {
-		var enabled bool
-		if err := json.Unmarshal(body, &enabled); err != nil {
-			writeProductError(w, http.StatusBadRequest, ErrorSettingJSONInvalid, "orphan_cleanup must be a JSON boolean", map[string]any{"setting": key})
-			return
-		}
-		body, err = json.Marshal(enabled)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
-			return
-		}
-	}
 	if err := setSettingWithWriteRetry(r.Context(), a.d.Store.RuntimeBackend(), func(ctx context.Context) error {
 		return a.d.Store.SetBusinessSetting(ctx, store.SettingKey(key), string(body))
 	}, settingsWriteRetryBudget); err != nil {

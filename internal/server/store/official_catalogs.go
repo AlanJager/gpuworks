@@ -38,13 +38,23 @@ func (s *Store) OfficialCatalogState() (OfficialCatalogState, error) {
 }
 
 func (s *Store) readOfficialCatalogState() (OfficialCatalogState, error) {
-	var state OfficialCatalogState
 	raw := strings.TrimSpace(s.GetSetting(SettingOfficialCatalogs))
 	if raw == "" {
-		return state, nil
+		return OfficialCatalogState{}, nil
 	}
+	state, err := decodeOfficialCatalogState(raw)
+	if err != nil {
+		return OfficialCatalogState{}, InvalidSettingError(SettingOfficialCatalogs, err)
+	}
+	return state, nil
+}
+
+// decodeOfficialCatalogState reads the official_catalogs value: one JSON
+// object of OfficialCatalogState.
+func decodeOfficialCatalogState(raw string) (OfficialCatalogState, error) {
+	var state OfficialCatalogState
 	if err := json.Unmarshal([]byte(raw), &state); err != nil {
-		return OfficialCatalogState{}, fmt.Errorf("decode %s setting: %w", SettingOfficialCatalogs, err)
+		return OfficialCatalogState{}, fmt.Errorf("official_catalogs must be a JSON object: %w", err)
 	}
 	return state, nil
 }
@@ -53,9 +63,11 @@ func (s *Store) updateOfficialCatalogState(change func(*OfficialCatalogState)) e
 	officialCatalogsMu.Lock()
 	defer officialCatalogsMu.Unlock()
 	state, err := s.readOfficialCatalogState()
-	if err != nil {
+	if err != nil && !IsInvalidSetting(err) {
 		return err
 	}
+	// An unreadable record is replaced as an absent one would be written:
+	// keeping it would refuse every later import.
 	change(&state)
 	encoded, err := json.Marshal(state)
 	if err != nil {

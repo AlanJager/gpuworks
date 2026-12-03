@@ -29,6 +29,12 @@ import (
 func EmbeddedCatalogsDue(st *store.Store) (bool, string, error) {
 	build := version.String()
 	state, err := st.OfficialCatalogState()
+	if store.IsInvalidSetting(err) {
+		// An unreadable record must not keep every member from starting: it
+		// is treated as absent, so this start applies the embedded catalogs
+		// and records them in its place.
+		return true, build, nil
+	}
 	if err != nil {
 		return false, build, err
 	}

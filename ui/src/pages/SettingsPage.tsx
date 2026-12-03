@@ -13,7 +13,7 @@ import {
 } from "antd";
 import PageHeader from "../components/PageHeader";
 import { HelpTip } from "../ui-kit/HelpTip";
-import { api } from "../api";
+import { api, unreadableSetting } from "../api";
 import { defaultTerminalSettings, type TerminalSettings } from "../terminal";
 import { useTranslation } from "react-i18next";
 import ServerListenCard from "./settings/ServerListenCard";
@@ -152,7 +152,7 @@ function TerminalCard() {
     api.settings()
       .then((settings) => {
         const value = settings?.terminal as Partial<TerminalSettings> | undefined;
-        if (value) setCfg((current) => ({ ...current, ...value }));
+        if (value && !unreadableSetting(value)) setCfg((current) => ({ ...current, ...value }));
       })
       .catch(() => {});
   }, []);

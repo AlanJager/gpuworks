@@ -21,7 +21,7 @@ func (a *apiHandlers) configuredCommunityRepos() ([]community.Repo, error) {
 	}
 	var catalog community.Catalog
 	if err := json.Unmarshal([]byte(raw), &catalog); err != nil {
-		return nil, err
+		return nil, store.InvalidSettingError(store.SettingImageCommunityCatalog, err)
 	}
 	return catalog.Repos, nil
 }

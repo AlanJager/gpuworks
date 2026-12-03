@@ -24,10 +24,10 @@ var controlPlaneMu sync.Mutex
 func (s *Store) ControlPlaneIdentity() ControlPlaneIdentity {
 	controlPlaneMu.Lock()
 	defer controlPlaneMu.Unlock()
-	var identity ControlPlaneIdentity
-	if raw := s.GetSetting(SettingControlPlane); raw != "" && json.Unmarshal([]byte(raw), &identity) == nil && identity.ID != "" {
+	if identity, err := decodeControlPlaneIdentity(s.GetSetting(SettingControlPlane)); err == nil {
 		return identity
 	}
+	var identity ControlPlaneIdentity
 	identity.ID = auth.NewUUID()
 	identity.Name = "gpuworks-" + identity.ID[:8]
 	if b, err := json.Marshal(identity); err == nil {
@@ -40,14 +40,14 @@ func (s *Store) ControlPlaneIdentity() ControlPlaneIdentity {
 func (s *Store) EnsureControlPlaneIdentity() (ControlPlaneIdentity, error) {
 	controlPlaneMu.Lock()
 	defer controlPlaneMu.Unlock()
-	var identity ControlPlaneIdentity
 	raw, err := s.LookupSetting(SettingControlPlane)
 	if err != nil {
-		return identity, fmt.Errorf("read control plane identity: %w", err)
+		return ControlPlaneIdentity{}, fmt.Errorf("read control plane identity: %w", err)
 	}
-	if raw != "" && json.Unmarshal([]byte(raw), &identity) == nil && identity.ID != "" {
+	if identity, err := decodeControlPlaneIdentity(raw); err == nil {
 		return identity, nil
 	}
+	var identity ControlPlaneIdentity
 	identity.ID = auth.NewUUID()
 	identity.Name = "gpuworks-" + identity.ID[:8]
 	b, err := json.Marshal(identity)
@@ -56,6 +56,19 @@ func (s *Store) EnsureControlPlaneIdentity() (ControlPlaneIdentity, error) {
 	}
 	if err := s.SetSetting(SettingControlPlane, string(b)); err != nil {
 		return identity, fmt.Errorf("save control plane identity: %w", err)
+	}
+	return identity, nil
+}
+
+// decodeControlPlaneIdentity reads a control_plane value: an object with an
+// id. What it refuses is replaced by a new identity on first use.
+func decodeControlPlaneIdentity(raw string) (ControlPlaneIdentity, error) {
+	var identity ControlPlaneIdentity
+	if err := json.Unmarshal([]byte(raw), &identity); err != nil {
+		return ControlPlaneIdentity{}, fmt.Errorf("control_plane must be a JSON object: %w", err)
+	}
+	if identity.ID == "" {
+		return ControlPlaneIdentity{}, errors.New("control_plane must have an id")
 	}
 	return identity, nil
 }
