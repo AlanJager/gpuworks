@@ -132,6 +132,9 @@ type DynamicCaller struct {
 	UserID   uint
 	Username string
 	Role     string
+	// PlatformAdmin is whether the caller is a platform administrator
+	// (auth.Claims.PlatformAdministrator).
+	PlatformAdmin bool
 	// LocalAdmin is the effective break-glass flag (auth.Claims).
 	LocalAdmin bool
 	// APIKeyID is the platform token's id for kind token.

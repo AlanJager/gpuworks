@@ -32,7 +32,7 @@ const (
 func (e *dynamicEndpoint) serveMatched(w http.ResponseWriter, r *http.Request) {
 	id, _ := r.Context().Value(identityKey{}).(identity)
 	c := DynamicCaller{Kind: dynamicCallerSession, UserID: id.claims.UserID, Username: id.claims.Username, Role: id.claims.Role,
-		LocalAdmin: id.claims.LocalAdmin}
+		PlatformAdmin: id.claims.PlatformAdministrator(), LocalAdmin: id.claims.LocalAdmin}
 	if id.token != nil {
 		c.Kind, c.APIKeyID, c.LocalAdmin = dynamicCallerToken, id.token.ID, false
 	}

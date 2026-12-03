@@ -71,6 +71,22 @@ func withRouteAction(method, pattern string, h http.Handler) http.Handler {
 	panic("api: core route " + method + " " + pattern + " names no action; add it to coreRouteActions (route_actions_table.go)")
 }
 
+// requireAction is the check of a second action a handler needs for part
+// of a request (ADR 0101 decision 4), writing the refusal itself. It reads
+// the identity managementAuth resolved, or authenticates when the handler
+// is reached without it.
+func (a *apiHandlers) requireAction(w http.ResponseWriter, r *http.Request, act auth.Action) bool {
+	id, ok := r.Context().Value(identityKey{}).(identity)
+	if !ok {
+		var err error
+		if id, err = a.authenticateIdentity(r); err != nil {
+			a.writeManagementAuthError(w, err)
+			return false
+		}
+	}
+	return writeCeilingRefusal(w, id.claims.Ceiling(act), act)
+}
+
 // writeCeilingRefusal writes the refusal of ceiling's answer for act and
 // reports whether it allows.
 func writeCeilingRefusal(w http.ResponseWriter, ceiling auth.Ceiling, act auth.Action) bool {
@@ -83,6 +99,14 @@ func writeCeilingRefusal(w http.ResponseWriter, ceiling auth.Ceiling, act auth.A
 		writeErr(w, http.StatusForbidden, actionNotAllowed(act.Name(), ""))
 	}
 	return false
+}
+
+// canRequest projects the current management identity onto a DTO's action
+// fields (ADR 0101 decision 11): whether it may take act, a write, now.
+// The route of the write checks the identity again when it is called.
+func canRequest(r *http.Request, act auth.Action) bool {
+	id, ok := r.Context().Value(identityKey{}).(identity)
+	return ok && id.claims.May(act) && tokenAllowsWrite(id.token) && !isAssistantRead(r)
 }
 
 // coreRoutes registers core routes under prefix, binding each to the check

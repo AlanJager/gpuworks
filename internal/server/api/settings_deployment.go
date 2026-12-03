@@ -10,19 +10,14 @@ import (
 
 // deploymentPolicyBody is PUT /settings/deployment: the cluster-wide pending
 // timeout, instance start timeout and event retention. These bound every
-// deployment, so only an administrator may change them, the way the terminal
-// and monitor policies are guarded. The body is overlaid on the stored policy,
+// deployment, so only an administrator changes them: the route's
+// settings.manage is an administrator's action. The body is overlaid on the stored policy,
 // so a form that edits one field leaves the others as they are, and the result
 // is validated before it is written: a stored value that fails validation would
 // only be discovered later, when DeploymentPolicy quietly falls back to the
 // shipped defaults. It writes the error response itself; a non-nil error only
 // tells the caller that a response has been written.
-func (a *apiHandlers) deploymentPolicyBody(w http.ResponseWriter, r *http.Request, body []byte) ([]byte, error) {
-	claims, ok := a.claimsFromRequest(r)
-	if !ok || claims.Role != "admin" {
-		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "administrator role required", nil)
-		return nil, errDeploymentPolicyRefused
-	}
+func (a *apiHandlers) deploymentPolicyBody(w http.ResponseWriter, body []byte) ([]byte, error) {
 	policy := a.d.Store.DeploymentPolicy()
 	if !decodeJSONBytes(w, body, &policy, jsonBody{}) {
 		return nil, errDeploymentPolicyRefused

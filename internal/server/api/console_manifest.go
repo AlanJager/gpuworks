@@ -5,6 +5,7 @@ import (
 	"regexp"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 )
 
@@ -48,9 +49,9 @@ func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	if limit := a.consolePlatform(); limit != nil {
 		out.Platform = &dto.ConsolePlatform{Access: limit.Access.String(),
 			Message: dto.ProductMessage{Code: limit.Notice.Code(), Params: limit.Notice.Params(), Message: limit.Notice.Error()}}
-		// The page that lifts the limit is an administrator's; anyone else
-		// is told of the limit and offered nothing to open.
-		if claims.Role == "admin" {
+		// The page that lifts the limit manages plugins; anyone else is
+		// told of the limit and offered nothing to open.
+		if claims.May(auth.ActionPluginsManage) {
 			out.Platform.Link = limit.Link
 		}
 		if limit.Action != nil && out.Platform.Link != "" {

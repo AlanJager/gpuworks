@@ -276,19 +276,6 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 	})
 }
 
-func (a *apiHandlers) requireManagementAdmin(w http.ResponseWriter, r *http.Request) bool {
-	id, err := a.authenticateIdentity(r)
-	if err != nil {
-		a.writeManagementAuthError(w, err)
-		return false
-	}
-	if id.claims.Role != "admin" {
-		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "administrator role required", nil)
-		return false
-	}
-	return true
-}
-
 func (a *apiHandlers) managementOriginAllowed(r *http.Request) bool {
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		return false
@@ -381,13 +368,6 @@ func sessionOnly(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// canRequestAdminWrite projects the current management identity onto resource
-// action DTOs. Mutation routes still revalidate the identity at execution.
-func canRequestAdminWrite(r *http.Request) bool {
-	id, ok := r.Context().Value(identityKey{}).(identity)
-	return ok && id.claims.Role == "admin" && tokenAllowsWrite(id.token) && !isAssistantRead(r)
 }
 
 func tokenAllowsWrite(t *store.PlatformToken) bool {
