@@ -429,3 +429,44 @@ func TestRecoveryCountsCountAgainOnlyWhatMoved(t *testing.T) {
 		t.Fatalf("a failed read dropped counts: %v", recovery.byDeployment)
 	}
 }
+
+// The version query fills every part of a deployment's version from its
+// rows: the deployment row's last write, how many instances it has, the
+// newest one's id and the latest write to any of them. A part that reads as
+// its zero value whatever the rows say would keep a count that moved.
+//
+//	go test ./internal/server/store -run TestRecoveryVersionsReadEveryPart -v
+func TestRecoveryVersionsReadEveryPart(t *testing.T) {
+	s := newTestStore(t)
+	n := newHoldNode(t, s, "version-node").row()
+	dep := recoveryDeployment(t, s, "version", DeployActive, n.ID)
+	recoveryInstance(t, s, dep, n.ID, "version-failed", proto.InstFailed, false)
+	recoveryInstance(t, s, dep, n.ID, "version-running", proto.InstRunning, false)
+	read := func() recoveryVersionRow {
+		t.Helper()
+		var rows []recoveryVersionRow
+		query, args := recoveryVersionsQuery()
+		if err := s.DB().Raw(query, args...).Scan(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].ID != dep.ID {
+			t.Fatalf("versions = %+v", rows)
+		}
+		return rows[0]
+	}
+	first := read()
+	newest, err := s.InstanceByUUID("version-running")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Updated == "" || first.Instances != 2 || first.LastID != newest.ID || first.LastUpdate == "" {
+		t.Fatalf("version = %+v: a part was not read", first)
+	}
+	time.Sleep(2 * time.Millisecond)
+	if err := s.SetInstanceState("version-running", proto.InstStarting, "restarting"); err != nil {
+		t.Fatal(err)
+	}
+	if second := read(); second.LastUpdate == first.LastUpdate || second.Updated != first.Updated || second.Instances != 2 {
+		t.Fatalf("after an instance write the version is %+v, was %+v", second, first)
+	}
+}

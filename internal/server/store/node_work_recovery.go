@@ -125,10 +125,22 @@ type recoveryRead struct {
 	kept     map[uint]recoveryCount
 }
 
-// recoveryVersionRow is a row of recoveryVersionsQuery.
+// recoveryVersionRow is a row of recoveryVersionsQuery. Its fields are its
+// own, not an embedded recoveryVersion: GORM's Scan does not fill the fields
+// of an unexported embedded struct, which would leave every version reading
+// as its zero value (TestRecoveryVersionsReadEveryPart).
 type recoveryVersionRow struct {
-	ID uint
-	recoveryVersion
+	ID         uint
+	Updated    string
+	Instances  int
+	LastID     uint
+	LastUpdate string
+}
+
+// version is the row's part of a deployment's version, with the retry
+// budget attempts and the version of its listed nodes.
+func (r recoveryVersionRow) version(attempts int, nodes string) recoveryVersion {
+	return recoveryVersion{Updated: r.Updated, Instances: r.Instances, LastID: r.LastID, LastUpdate: r.LastUpdate, Attempts: attempts, Nodes: nodes}
 }
 
 // recoveryVersionsQuery selects the active deployments that have a failed
@@ -216,14 +228,9 @@ func (c *RecoveryCounts) read(tx *gorm.DB) (recoveryRead, error) {
 		return recoveryRead{}, err
 	}
 	var recount []uint
-	for i := range out.versions {
-		v := &out.versions[i]
-		v.Attempts = out.attempts
+	for _, v := range out.versions {
 		prev, ok := kept[v.ID]
-		if ok {
-			v.Nodes = listedNodes(prev.listed, out.nodes)
-		}
-		if ok && prev.version == v.recoveryVersion && now.Sub(prev.at) < c.maxAge {
+		if ok && prev.version == v.version(out.attempts, listedNodes(prev.listed, out.nodes)) && now.Sub(prev.at) < c.maxAge {
 			out.kept[v.ID] = prev
 			continue
 		}
@@ -304,9 +311,9 @@ func (c *RecoveryCounts) count(read recoveryRead) map[uint]int {
 	for _, inst := range read.recount.Instances {
 		byDeployment[inst.DeploymentID] = append(byDeployment[inst.DeploymentID], inst)
 	}
-	versions := make(map[uint]recoveryVersion, len(read.versions))
+	versions := make(map[uint]recoveryVersionRow, len(read.versions))
 	for _, v := range read.versions {
-		versions[v.ID] = v.recoveryVersion
+		versions[v.ID] = v
 	}
 	now := c.now()
 	counted := make(map[uint]recoveryCount, len(read.versions))
@@ -315,12 +322,12 @@ func (c *RecoveryCounts) count(read recoveryRead) map[uint]int {
 	}
 	for i := range read.recount.Deployments {
 		dep := read.recount.Deployments[i]
-		version, ok := versions[dep.ID]
+		row, ok := versions[dep.ID]
 		if !ok {
 			continue
 		}
 		listed := dep.NodeIDList()
-		version.Nodes = listedNodes(listed, read.nodes)
+		version := row.version(read.attempts, listedNodes(listed, read.nodes))
 		rows := RecoveryRows{Deployments: []Deployment{dep}, Instances: byDeployment[dep.ID], NodeUUIDs: read.nodes}
 		counted[dep.ID] = recoveryCount{version: version, listed: listed, counts: c.rule.Count(rows, read.attempts), at: now}
 	}
