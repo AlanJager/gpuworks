@@ -8,41 +8,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-const (
-	// A proof may spend one membership grant timeout and still leave that
-	// same timeout of freshness. The deadline and the proof context both
-	// start before the first read. A proof that exceeds the window is
-	// discarded instead of stretching the age of bytes it already read; it
-	// publishes nothing, and by itself it does not close the member.
-	materialEligibilityWindow = 10*time.Second + store.ClusterMembershipGrantTimeout
-	// materialReproofInterval paces a proof that did not succeed, and bounds
-	// how long warm verification and readiness wait behind a renewal.
-	materialReproofInterval = 2 * time.Second
-	// materialIdleReproofRest is how long a member rests after a successful
-	// proof before it starts the next one. Each proof costs replicated grant
-	// commits on this member and on the peers it asks, so the rest sets the
-	// idle write rate of the whole cluster. successRest never lets it reach
-	// into the last two grant timeouts of the proof just published, so the
-	// renewal starts with at least 2*ClusterMembershipGrantTimeout left: one
-	// proof as slow as a whole grant timeout, or one failed attempt retried
-	// after materialReproofInterval and followed by a proof of up to three
-	// seconds, still leaves the grant timeout of lifetime that readiness
-	// requires. Two failed attempts in a row may drop below it. A value above
-	// materialEligibilityWindow - 2*ClusterMembershipGrantTimeout changes
-	// nothing; four seconds keeps one more second while proofs are fast.
-	materialIdleReproofRest = 4 * time.Second
-	// materialUnconfirmedLimit bounds how long a member keeps admitting
-	// requests on renewals that got no answer. A renewal that only ran out of
-	// time is not a refusal and extends admission, which is what carries a
-	// member through a storage stall; without a bound a member whose every
-	// renewal times out would answer forever from a view nothing confirms:
-	// no request takes a grant of its own. Past the bound the member closes
-	// until a renewal succeeds.
-	materialUnconfirmedLimit = 4 * materialEligibilityWindow
-)
+// The proof's window, cadence, retry interval and readiness margin come from
+// the cluster's storage tier: material_proof_timing.go.
 
 // materialProofPhase spreads member starts within the existing cadence. Mix
 // the full ID so nearby IDs and IDs with the same parity do not share a bucket.
@@ -70,6 +41,7 @@ type materialEligibility struct {
 	// refusal of the proving member itself; thisMembersVerdict is the exit
 	// that guarantees it.
 	prove    func(context.Context) (bool, error)
+	timing   materialProofTiming
 	interval time.Duration
 	idleRest time.Duration
 	deadline time.Time
@@ -109,7 +81,22 @@ func newMaterialEligibility(now func() time.Time, prove func(context.Context) (b
 	}
 	slot := make(chan struct{}, 1)
 	slot <- struct{}{}
-	return &materialEligibility{proofSlot: slot, now: now, prove: prove, interval: interval, idleRest: interval}
+	return &materialEligibility{proofSlot: slot, now: now, prove: prove, timing: materialProofTimingFor(storagetier.Standard), interval: interval, idleRest: interval}
+}
+
+// setProofTiming makes the worker run at a tier's timing: its window, its
+// retry interval and, after a success, a rest that starts the next renewal
+// one cadence after the last one started. It is a no-op after Run starts.
+func (e *materialEligibility) setProofTiming(timing materialProofTiming) {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.running || e.stopped {
+		return
+	}
+	e.timing, e.interval, e.idleRest = timing, timing.interval, timing.cadence()
 }
 
 // setIdleRest replaces the rest after a successful proof. It is a no-op after
@@ -239,7 +226,7 @@ func (e *materialEligibility) eligibleForResult(minRemaining time.Duration) (boo
 		}
 		return false, "expired", remaining
 	}
-	ready := minRemaining <= 0 || !now.Add(minRemaining).After(e.deadline)
+	ready := minRemaining <= 0 || proofRemains(e.deadline, now, minRemaining)
 	e.mu.Unlock()
 	if !ready {
 		return false, "headroom", remaining
@@ -334,7 +321,7 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 		e.mu.Unlock()
 		return false, nil
 	}
-	proofCtx, cancel := context.WithTimeout(ctx, materialEligibilityWindow)
+	proofCtx, cancel := context.WithTimeout(ctx, e.timing.window())
 	e.cancel = cancel
 	e.proofCtx = proofCtx
 	epoch := e.epoch
@@ -380,7 +367,7 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	// An answer of "not ready" is a verdict even when it arrives late.
 	verdict := err == nil && !ready
 	now := e.now()
-	attemptDeadline := started.Add(materialEligibilityWindow)
+	attemptDeadline := started.Add(e.timing.window())
 	// The window is over when the clock says so, whether or not the proof
 	// context's own timer has run yet: a proof whose stages time out at the
 	// window's end, or a process that was not scheduled across it, returns
@@ -426,7 +413,7 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	case renewAttempt:
 		// Not a successful proof: provedAt stays, so a write gate stops
 		// treating the closure as transient before this deadline ends.
-		limit := e.provedAt.Add(materialUnconfirmedLimit)
+		limit := e.provedAt.Add(e.timing.unconfirmedLimit())
 		if limit.After(attemptDeadline) {
 			limit = attemptDeadline
 		}
@@ -465,15 +452,18 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 }
 
 // successRest computes scheduling headroom only; it never publishes authority.
+// It never reaches into the reserve of the proof just published, so the next
+// renewal starts with the whole reserve left.
 func (e *materialEligibility) successRest() time.Duration {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	remaining := e.deadline.Sub(e.now())
+	reserve := e.timing.reserve()
 	// Check before subtracting: a zero deadline can saturate Sub at MinInt64.
-	if remaining <= 2*store.ClusterMembershipGrantTimeout {
+	if remaining <= reserve {
 		return 0
 	}
-	return min(e.idleRest, remaining-2*store.ClusterMembershipGrantTimeout)
+	return min(e.idleRest, remaining-reserve)
 }
 
 // Run proves on startup and refreshes at a bounded cadence. A definitive

@@ -29,6 +29,7 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 		{"entry-generation", "entry", "no_business_generation"},
 		{"epoch", "post_sql", "epoch_changed"},
 		{"headroom", "final_publish", "headroom"},
+		{"headroom-before-read", "before_read", "headroom"},
 		{"success", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,6 +77,9 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 				}
 			})
 			gate.setBusinessHandler(memberServiceHandler(api.Router(api.Deps{Store: st, AuthSigner: signer}), &App{store: st, memberState: memberState{materialEligibility: e}}, nil))
+			if tc.name == "headroom-before-read" {
+				age.Store(int64(materialEligibilityWindow - store.ClusterMembershipGrantTimeout + time.Nanosecond))
+			}
 			if tc.name == "entry-proof" {
 				e.Invalidate(closeMaterialPass)
 			} else if tc.name == "entry-generation" {
@@ -92,7 +96,7 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 				t.Fatal("diagnostic changed the request ID")
 			}
 			want, wantReads := http.StatusServiceUnavailable, int32(1)
-			if strings.HasPrefix(tc.name, "entry-") {
+			if strings.HasPrefix(tc.name, "entry-") || tc.name == "headroom-before-read" {
 				wantReads = 0
 			}
 			if tc.name == "success" {
@@ -154,7 +158,7 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 			} else if value, ok := record["elapsed_ms"].(float64); !ok || value < 0 || value > 60000 {
 				t.Fatal("unbounded elapsed diagnostic")
 			}
-			if tc.name == "headroom" {
+			if tc.reason == "headroom" {
 				if value, ok := record["remaining_ms"].(float64); !ok || value < 0 || value >= 5000 || record["required_ms"] != float64(5000) {
 					t.Fatalf("missing exact headroom diagnostic: %v", record)
 				}
