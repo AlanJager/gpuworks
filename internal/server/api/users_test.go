@@ -117,6 +117,17 @@ func TestDisablingAnAccountEndsItsAccessAndEnablingRestoresIt(t *testing.T) {
 		!strings.Contains(rec.Body.String(), "this account is disabled; ask an administrator to enable it") {
 		t.Fatalf("disabled member's platform token = %d %s, want 403 %s", rec.Code, rec.Body, ErrorUserDisabled)
 	}
+	// A disabled member's token the store cannot read is the store's 503,
+	// never a 403 or 401 that says something about the account or the token:
+	// the disabled-owner refusal is only given for a row that was read. (A
+	// refused token is not cached, so this check reads the table.)
+	armed := failPlatformTokenReads(t, rig.st)
+	armed.Store(true)
+	if rec := rig.do(memberToken, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusServiceUnavailable ||
+		rec.Body.String() != platformTokenUncheckedBody || rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("disabled member's token the store cannot read = %d %q Retry-After=%q, want 503 %s", rec.Code, rec.Body, rec.Header().Get("Retry-After"), platformTokenUncheckedBody)
+	}
+	armed.Store(false)
 	// A token that is not one is still unknown, whoever's prefix it carries.
 	if rec := rig.do(memberToken+"x", http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusUnauthorized ||
 		!strings.Contains(rec.Body.String(), ErrorAuthenticationRequired) {
