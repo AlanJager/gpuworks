@@ -275,6 +275,8 @@ type Service interface{ Run(ctx context.Context) error }
 
 控制台在第一次需要时读一次清单，此后整个页面共用这份结果，不轮询。叠加层页面做了会改变可用性的操作之后（例如设限模块自己的页面解除了限制），调用 SDK 的 `refreshConsoleManifest` 重新读取：这个标签页的菜单、锁定页、横幅与页面上方的提示随新的结果更新，不需要重新加载页面；同一浏览器的其他标签页和其他用户的控制台仍显示原来的结果，重新加载后才会更新。它返回的 Promise 在新的结果显示出来时为 `true`，读取失败（保留上一次的结果）或被较新的读取取代时为 `false`，从不 reject；较早发出、较晚返回的读取不会覆盖较新的结果。在清单已经返回之后调用（叠加层页面显示时总是如此）：第一次读取还没返回时调用，会取代那次读取，要是这次又失败，控制台就没有任何结果，所有带功能键的入口都按隐藏处理。
 
+从一组值里选一个（例如 server 下发的几百个选项）时，用 SDK 再导出的控制台自己的可搜索下拉框：`Combobox` 及其部件 `ComboboxInput`、`ComboboxTrigger`、`ComboboxContent`、`ComboboxList`、`ComboboxItem`、`ComboboxEmpty`，不在界面模块里另写一个。
+
 SDK 带主版本号 `SDK_MAJOR`（当前为 1），只在删掉或改变某个导出的含义时加一；新增导出不改版本，`ui/tests/consoleExtensionsSdk.test.ts` 固定导出清单。文件收发用 SDK 的 `downloadFile`、`saveBlob` 与 `sendForm`：
 
 - `downloadFile` 带会话请求，文件名取响应的 `Content-Disposition`，没有时用调用方给的名字。错误响应按码解成本地化的 `APIError`，不会把错误正文存成文件。

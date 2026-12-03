@@ -275,6 +275,8 @@ A banner source can give a banner an `AckKey` so that the people who see it can 
 
 The console reads the manifest once, when something first needs it, and the whole page shares that answer; it does not poll. After an overlay page does something that changes availability (for example, the limiting module's own page lifts the limit), it calls the SDK's `refreshConsoleManifest` to read it again: the menus, locked pages, banners and the notice above every page in that tab follow the new answer without a page reload, while other tabs of the same browser and other users' consoles keep the old answer until they reload. The promise it returns resolves to `true` once the new answer is shown, and to `false` when the read failed (the last answer stays) or a newer read replaced it; it never rejects, and a read sent earlier that answers later never overwrites a newer one. Call it once the manifest has answered, as it always has while an overlay page shows: a call made while the first read is still out replaces that read, and if the call then fails the console has no answer and hides every feature-keyed entry.
 
+To pick one of a set of values (a few hundred options the server sends, for example), use the console's own searchable drop-down that the SDK re-exports: `Combobox` and its parts `ComboboxInput`, `ComboboxTrigger`, `ComboboxContent`, `ComboboxList`, `ComboboxItem` and `ComboboxEmpty`, rather than writing another one in the UI module.
+
 The SDK carries a major version, `SDK_MAJOR` (1 for now), which goes up only when an export is removed or changes meaning; adding an export leaves it alone, and `ui/tests/consoleExtensionsSdk.test.ts` pins the export list. Files go through the SDK's `downloadFile`, `saveBlob` and `sendForm`:
 
 - `downloadFile` asks with the session and names the file from the answer's `Content-Disposition`, or else from the name the caller gives. An error answer decodes by its code into a localized `APIError`; the error body is never saved as the file.
@@ -584,7 +586,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: be530f73e0c666ae072bec0b9e53f42c2dbf56c02ee693e60fe50bfe16d85a0f ## Purity rules -->
 <!-- translation-source-sha256: 4618dce3be58d3f7e61c7af168ab924406d537b428f5ccaaaaab5c37400e81bc ## Availability -->
 <!-- translation-source-sha256: 1987350dd1605d812edf346bb755397b1f4a56b846da91fe404096dc3fbced9c ### Availability of the whole server -->
-<!-- translation-source-sha256: 6d2b1ea40d8d89719193416a0f327a9a64df4c1c7afcf7b1f1b3034b1061b74d ## Console overlay -->
+<!-- translation-source-sha256: d9019dab111e374c4e557a734763edad5cb41a93accee238bda14e62dd76111a ## Console overlay -->
 <!-- translation-source-sha256: e9fcf7fac20aca4c21f4dfcc449146cf5207289490a5ff3489950b61e20a7fac ## Codes and texts -->
 <!-- translation-source-sha256: 6fa8885393d900cd0bd114408d5214c5a1e5d017fd8793abcb7c51e96cdf5e7c ## Upgrades and installation -->
 <!-- translation-source-sha256: 2f477a9aaaaec4ed58b18dac635e88c1238e37faa62845c0718220b02d485332 ## Installable extensions -->
