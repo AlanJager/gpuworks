@@ -60,7 +60,10 @@ Official builds pass the zero value. The edition scoping of `Edition` and `Distr
 type Module interface{ Name() string }                     // [a-z][a-z0-9_]{1,31}
 type Migrator interface{ Migrations() store.MigrationSet } // optional
 type Initializer interface{ Init(ctx context.Context, h *app.Host) error }
-type Service interface{ Run(ctx context.Context) error }
+type Service interface {
+	Run(ctx context.Context) error
+	Placement() (where app.ServicePlacement, reason string) // app.OnLeader or app.OnEveryMember
+}
 ```
 
 A module's name is its only identity: its `extensions.<name>` section in `server.yaml`, its migration namespace and the `module` label on its log records all use it. An invalid or repeated name, or a migration set whose namespace is not the module's name, stops the server before the database is opened.
@@ -137,7 +140,7 @@ A holder is otherwise asked on every status report, so a node whose answer chang
 - It never blocks and allocates nothing, and may be called from any goroutine, **except from inside a hook** (`SchedulingHolder.Hold`, `CardSchedulingHolder.HoldCard`, an insert guard): a pass asks every holder again, so a holder that asked for one from `Hold` would keep the whole fleet in passes. Hooks request no other recompute either.
 - Requests are coalesced: any number made while a pass is pending or running make at most one more pass, and passes are at least 2 seconds apart, so a holder whose answers flap costs at most one fleet-wide writer transaction every 2 seconds, never one per event.
 - A module that knows which nodes its answers changed for calls `ReapplySchedulingHoldsFor(ids)`: that pass reads and writes those nodes only (`ApplySchedulingHoldsFor`, `WHERE id IN`), so a holder that often changes a few nodes does not cost a fleet-wide transaction each time. It is coalesced with every other request; when the nodes named between two passes exceed `holdpass.MaxScoped` (512), or anyone asked for every node, the pass covers every node. Pushed state (the node holds table plugins push) takes this path and asks for every node only when a capacity cap changed.
-- The pass runs in the same `services()` loop as the modules' `Service`, off the caller's goroutine, and stops with the server; a failed pass is logged as an error and retried with a backoff that starts at 2 seconds and doubles up to a minute. With no holder registered it does nothing.
+- The pass runs as a leader-only background worker, registered in the same list as the modules' `Service`, off the caller's goroutine, and stops with the server; a failed pass is logged as an error and retried with a backoff that starts at 2 seconds and doubles up to a minute. With no holder registered it does nothing.
 
 A holder whose answers depend on the whole fleet (for example, choosing nodes in enrollment order) learns the fleet from these two, rather than by recording the nodes it sees in `Hold`:
 
@@ -165,7 +168,7 @@ A holder that keeps the work already running on the nodes it holds (holds never 
 - A holder whose answers depend on every card reads every card's hold facts from `CardFleet(ctx)` and recomputes, coalesced, after `store.NodeFleetTopic` events (a card added or removed, or a change of its hold facts, publishes `NodeFactsChanged`), rather than recording the cards it sees in `HoldCard`.
 - `HoldCard` is called once per card on every report, so the purity rules below apply: no allocation when it does not hold, and a prebuilt answer when it does. `store.Store.CardHoldFor(facts)` is exactly the ask the writer transaction makes and reads nothing; the contract tests use it to prove that nothing is allocated.
 
-`Service.Run` is started by the same `services()` loop in `App.Run` as the health checks, card failure records, usage report and notice refresh, after the controller starts. It returns when `ctx` is done; an error it returns is logged and the service is not restarted. One App can be `Run` more than once (an in-place restart), so `Run` must tolerate being called again.
+`Service.Run` is registered in the same list as the server's own background loops (`businessWorkerPlan`), and `Placement` declares where it runs in a control-plane cluster ([ADR 0109](../adr/0109-member-serving-state.md), the end of decision 2): `app.OnLeader` runs it only while this member leads scheduling, in the same leadership term as the controller, health checks and schedules; at the end of a term it is cancelled and waited for, and the next term calls it again. `app.OnEveryMember` runs it on every member whose business generation is open, and needs a reason. A service that changes the replicated database or the world outside belongs `OnLeader`; a single server runs it either way. `New` fails when the placement is missing or `OnEveryMember` has no reason, and also when a module has `Run(ctx) error` but no `Placement`, so it cannot silently stop running for no longer meeting the interface. It returns when `ctx` is done; an error it returns is logged and the service is not restarted within the term. `Run` is called more than once (each term, an in-place restart), so it must tolerate being called again and start each call from the replicated database rather than from what an earlier call left in memory.
 
 ## Node identity and node inventory
 
@@ -584,10 +587,10 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: 600e483e0b83247381c3c8f35d4c3a9cd2add820dab7afdc49b2c72a818f3699 # Extension Points: The Module Contract and Installable Extensions -->
 <!-- translation-source-sha256: 6e2c8b3b69d01b86bf00ccf832608a3f9f438723c909f6c6ff0f4fb9bf33a032 ## Tiers -->
 <!-- translation-source-sha256: 0a9a5441c2c9606217c9682b9b7e3fce01b59138a8ac78532f49835e1c56a0a9 ## How a build composes -->
-<!-- translation-source-sha256: cdd665b8973233fa6cff7ad581498a6b31a325f1ea9aa5c9b8fb06becb93375e ## Modules and the Host -->
+<!-- translation-source-sha256: ed24cc735b407a17c2de10239ca5bcaf927d15674b3e1c8ae2d9c3d0ff2a44b9 ## Modules and the Host -->
 <!-- translation-source-sha256: 9f0fd2b15fcb4a3301a9472c27c36c361833ce88aca61f7fb604d73c5e8b2e7d ## Identity connectors -->
-<!-- translation-source-sha256: 0546274a7c3a3161a95ce49f61dc29167f5ab4e00c344c554cf332507d437627 ## Reapplying holds and the node fleet -->
-<!-- translation-source-sha256: f918d39747723d26b216444e3c7d418882aca42ea66fb74fbb6167f3f724eca6 ## Card holders -->
+<!-- translation-source-sha256: 2d7e3baf0efa7b387dd4af62f173bcc99549abfef45597d43911373bdaf8b82a ## Reapplying holds and the node fleet -->
+<!-- translation-source-sha256: 2fa56610d60efcfb1f6f33422224ed44b4f0ea298aeaaa65bd19d25222d285e7 ## Card holders -->
 <!-- translation-source-sha256: 2943f81690cda9ea5bf5f35a0039d7d1e8340998af623c72f252ab2b4f93de83 ## Node identity and node inventory -->
 <!-- translation-source-sha256: 967c9d2742004fac83ef10a9a94fa17d65f43847c01859a6016f938b7937ba01 ### The management server's host identity -->
 <!-- translation-source-sha256: 4ae6c783942232690aaca56e9e4a5788c45162e113ef31e26f3d30165bb45d96 ## Tables and migrations -->

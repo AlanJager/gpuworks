@@ -217,7 +217,7 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	}, nil
 }
 
-func (r *memberRuntime) runController(ctx context.Context, a *App, run func(context.Context)) {
+func (r *memberRuntime) runLeaderTerm(ctx context.Context, a *App, run func(context.Context)) {
 	a.runLeaderController(ctx, run)
 }
 

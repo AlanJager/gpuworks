@@ -93,7 +93,7 @@ func (r *recordingRuntime) start(ctx context.Context, a *App, failed chan<- erro
 	}, nil
 }
 
-func (r *recordingRuntime) runController(ctx context.Context, _ *App, run func(context.Context)) {
+func (r *recordingRuntime) runLeaderTerm(ctx context.Context, _ *App, run func(context.Context)) {
 	r.note("controller")
 	if r.controllerRan != nil {
 		close(r.controllerRan)

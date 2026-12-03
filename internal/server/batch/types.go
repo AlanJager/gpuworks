@@ -238,9 +238,14 @@ type Repo interface {
 	CountByStatus(owner Owner, statuses []string) (map[string]int, error)
 	Unfinished() ([]Batch, error)
 	Start(id string, at time.Time) (bool, error)
-	SaveProgress(id string, p Progress) error
+	// SaveProgress records a checkpoint within ctx.
+	SaveProgress(ctx context.Context, id string, p Progress) error
 	RequestCancel(id string, at time.Time) (Batch, error)
 	BeginFinalize(id string, at time.Time) error
+	// Hold records why an unfinished batch is not being executed here (code
+	// and message, the batch's error fields), or clears it with empty ones;
+	// a finished batch is left as it is.
+	Hold(id, code, message string) error
 	Finish(id string, f Finish) error
 	DeleteOutputsBefore(cutoff time.Time) ([]string, error)
 }

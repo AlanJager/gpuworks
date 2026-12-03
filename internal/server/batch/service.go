@@ -47,6 +47,11 @@ type Config struct {
 	// PriorityClasses checks the request priority class a batch is created
 	// with; nil accepts any name.
 	PriorityClasses PriorityClasses
+	// FilesElsewhere says the files may be on another server's disk, as on
+	// a member of a control-plane cluster, whose uploads land on the member
+	// that served them: a batch whose input file is not here is left
+	// unfinished, held with HeldInputNotHere, instead of failed.
+	FilesElsewhere bool
 	// Jitter spreads a backoff; the default is ±20% at random.
 	Jitter func(time.Duration) time.Duration
 	Log    *slog.Logger
@@ -140,6 +145,10 @@ func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.ctx = ctx
 	s.mu.Unlock()
+	// A start is a leadership term: it reads the models' state afresh.
+	s.stoppedMu.Lock()
+	s.stopped = nil
+	s.stoppedMu.Unlock()
 	pending, err := s.repo.Unfinished()
 	if err != nil {
 		return err
