@@ -7,10 +7,11 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestImageReferenceCountsBatchesAndUsesIndexes(t *testing.T) {
-	st, err := Open("file:image_reference_counts?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "image_reference_counts"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +72,7 @@ func TestImageReferenceCountsBatchesAndUsesIndexes(t *testing.T) {
 }
 
 func TestImageCatalogSimplifyMigrationIsIdempotent(t *testing.T) {
-	st, err := Open("file:image_catalog_simplify_migration?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "image_catalog_simplify_migration"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestImageCatalogSimplifyMigrationIsIdempotent(t *testing.T) {
 }
 
 func TestReconcilePreservesInstalledTemplateMirror(t *testing.T) {
-	st, err := Open("file:installed-template-pin?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "installed-template-pin"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +137,7 @@ func TestReconcilePreservesInstalledTemplateMirror(t *testing.T) {
 }
 
 func TestReconcileWithdrawnImagesWithAliasesAndMalformedSources(t *testing.T) {
-	st, err := Open("file:withdrawn-aliases?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "withdrawn-aliases"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

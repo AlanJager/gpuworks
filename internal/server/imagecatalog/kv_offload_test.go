@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/manifest"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func kvCatalog(t *testing.T, kv *manifest.KVOffload) []byte {
@@ -26,7 +27,7 @@ func kvCatalog(t *testing.T, kv *manifest.KVOffload) []byte {
 // import writes it, a later import replaces it, and one that drops it leaves
 // the row declaring nothing.
 func TestCatalogImportOwnsASystemRowsKVOffloadDeclaration(t *testing.T) {
-	st, err := store.Open("file:imagecatalog_kv_offload?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "imagecatalog_kv_offload"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestCatalogImportOwnsASystemRowsKVOffloadDeclaration(t *testing.T) {
 // Only the image catalog declares: a community or custom row never carries a
 // declaration, whatever its caller puts on the entity.
 func TestCommunityImagesDeclareNoKVOffload(t *testing.T) {
-	st, err := store.Open("file:imagecatalog_kv_offload_community?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "imagecatalog_kv_offload_community"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

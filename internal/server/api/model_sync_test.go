@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestModelSyncAndCancelEndpoints(t *testing.T) {
@@ -48,7 +49,7 @@ func TestModelSyncAndCancelEndpoints(t *testing.T) {
 }
 
 func TestModelDTOIncludesPeerSyncDetails(t *testing.T) {
-	st, err := store.Open("file:api_model_sync_dto?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_model_sync_dto"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestModelDTOIncludesPeerSyncDetails(t *testing.T) {
 }
 
 func TestListModelsIncludesNodePresence(t *testing.T) {
-	st, err := store.Open("file:api_models_presence_list?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_models_presence_list"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

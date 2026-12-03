@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type launchFactsHarness struct {
@@ -22,7 +23,7 @@ type launchFactsHarness struct {
 
 func newLaunchFactsHarness(t *testing.T, name string) *launchFactsHarness {
 	t.Helper()
-	st, err := store.Open("file:"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

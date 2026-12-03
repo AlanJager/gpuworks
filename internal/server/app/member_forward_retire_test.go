@@ -21,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 var retireStoreSeq atomic.Int64
@@ -63,7 +64,7 @@ func retireEngine(t *testing.T) (string, chan struct{}) {
 // sessions again; an older agent with a data lane but without the
 // capability, and an agent without a data lane, have it cut, as before.
 func TestMemberThatDoesNotLeadRetiresTheDataLanesOfAgentsThatDeclareIt(t *testing.T) {
-	st, err := store.Open(fmt.Sprintf("file:member_retire_%d?mode=memory&cache=shared", retireStoreSeq.Add(1)), bus.New())
+	st, err := store.Open(memdb.DSN(t, fmt.Sprintf("member_retire_%d", retireStoreSeq.Add(1))), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

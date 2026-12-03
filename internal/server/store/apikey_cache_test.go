@@ -10,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // countSlowChecks swaps the argon2id verifier for a counting wrapper around
@@ -28,7 +29,7 @@ func countSlowChecks(t *testing.T) *atomic.Int64 {
 
 func openAPIKeyStore(t *testing.T) *Store {
 	t.Helper()
-	st, err := Open("", bus.New())
+	st, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

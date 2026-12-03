@@ -11,13 +11,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // dgpuPreflightRig is one dGPU-ready NVIDIA node with cards cards and a
 // template of engine, image and args, and the request a draft sends for it.
 func dgpuPreflightRig(t *testing.T, name string, cards int, engine, image, args string) (*Service, dto.DeployRequest) {
 	t.Helper()
-	st, err := store.Open("file:dgpu_preflight_"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "dgpu_preflight_"+name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The security settings wire: any signed-in user reads them, only an admin
@@ -15,7 +16,7 @@ import (
 // the fields it names, and the playground catalog carries the HTML preview
 // policy derived from them.
 func TestSecuritySettingsAPI(t *testing.T) {
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

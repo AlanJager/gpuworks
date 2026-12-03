@@ -19,12 +19,13 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/dataset"
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
 func TestBenchmarkTokenizerImport(t *testing.T) {
-	st, err := store.Open("file:benchmark_tokenizer_import_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_tokenizer_import_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func TestBenchmarkTokenizerImport(t *testing.T) {
 }
 
 func TestBenchmarkMetaDictionarySchema(t *testing.T) {
-	st, err := store.Open("file:benchmark_meta_api?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_meta_api"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,7 @@ func TestBenchmarkMetaDictionarySchema(t *testing.T) {
 }
 
 func TestCreateBenchmarkRejectsRetiredAgentTrace(t *testing.T) {
-	st, err := store.Open("file:benchmark_retired_dataset?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_retired_dataset"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestCreateBenchmarkRejectsRetiredAgentTrace(t *testing.T) {
 }
 
 func TestBenchmarkDatasetImportReturnsProfileAndPreservesSampleShape(t *testing.T) {
-	st, err := store.Open("file:benchmark_dataset_import_profile?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_dataset_import_profile"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +185,7 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 	}))
 	defer fixture.Close()
 	defer close(release)
-	st, err := store.Open("file:benchmark_api_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_api_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +221,7 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 }
 
 func TestManagedBenchmarkKeepsServerOriginAndTargetInstance(t *testing.T) {
-	st, err := store.Open("file:benchmark_managed_server_create?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_managed_server_create"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +372,7 @@ func TestCancelServerBenchmarkWaitsForInFlightRequestToStop(t *testing.T) {
 	}))
 	defer fixture.Close()
 
-	st, err := store.Open("file:benchmark_cancel_server?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_cancel_server"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +439,7 @@ func TestCancelAgentBenchmarkRequiresExecutionAcknowledgement(t *testing.T) {
 		{name: "agent offline", callErr: errors.New("node not connected: agent-1"), wantStatus: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := store.Open("file:benchmark_cancel_agent_"+strings.ReplaceAll(tc.name, " ", "_")+"?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, "benchmark_cancel_agent_"+strings.ReplaceAll(tc.name, " ", "_")), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -496,7 +497,7 @@ func TestCancelAgentBenchmarkRequiresExecutionAcknowledgement(t *testing.T) {
 }
 
 func TestBenchmarkListIncludesOnlyPersistedBestPointSummary(t *testing.T) {
-	st, err := store.Open("file:benchmark_list_summary?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_list_summary"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +562,7 @@ func TestBenchmarkModelsProbeServerEndpoint(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"model-a"},{"id":"model-b"}]}`))
 	}))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_api_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_api_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +588,7 @@ func TestBenchmarkModelsProbeNormalizesV1Suffix(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"model-v1"}]}`))
 	}))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_v1_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_v1_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,7 +608,7 @@ func TestBenchmarkModelsProbeNormalizesV1Suffix(t *testing.T) {
 func TestBenchmarkModelsProbe404ReturnsSuggestion(t *testing.T) {
 	fixture := httptest.NewServer(http.NotFoundHandler())
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_404_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_404_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -629,7 +630,7 @@ func TestBenchmarkModelsProbeAutoUsesServer(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"auto-model"}]}`))
 	}))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_auto_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_auto_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -649,7 +650,7 @@ func TestBenchmarkModelsProbeAutoUsesServer(t *testing.T) {
 func TestBenchmarkModelsProbeEmptyEndpointFails(t *testing.T) {
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"data":[]}`)) }))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_empty_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_empty_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +670,7 @@ func TestBenchmarkModelsProbeEmptyEndpointFails(t *testing.T) {
 func TestBenchmarkModelsProbeHTTPError(t *testing.T) {
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "offline", http.StatusServiceUnavailable) }))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_http_error_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_http_error_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,7 +711,7 @@ func TestBenchmarkProbeErrorReadsTheCodeNotTheText(t *testing.T) {
 }
 
 func TestBenchmarkDatasetImportJSONL(t *testing.T) {
-	st, err := store.Open("file:benchmark_dataset_import_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_dataset_import_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -728,7 +729,7 @@ func TestBenchmarkDatasetImportJSONL(t *testing.T) {
 }
 
 func TestDeleteBenchmarkRemovesArtifactAndRejectsActiveRun(t *testing.T) {
-	st, err := store.Open("file:benchmark_delete_api?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_delete_api"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

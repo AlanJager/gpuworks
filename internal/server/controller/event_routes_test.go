@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // routeFleet is a cluster where every deployment is settled except the ones
@@ -27,7 +28,7 @@ type routeFleet struct {
 
 func newRouteFleet(t *testing.T, name string, nodes, deps int) *routeFleet {
 	t.Helper()
-	st, err := store.Open("file:controller_routes_"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_routes_"+name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

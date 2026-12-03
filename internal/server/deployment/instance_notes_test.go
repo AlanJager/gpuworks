@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // noteRows answers the reads InstanceNotes makes and counts them.
@@ -174,7 +175,7 @@ func TestInstanceNotesReadNothingPerInstance(t *testing.T) {
 // StoreRows answers the held cards of many nodes with one indexed query,
 // whatever the number of nodes, and only the held cards.
 func TestStoreRowsHeldCardsIsOneQuery(t *testing.T) {
-	st, err := store.Open("file:deployment_held_cards_query?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "deployment_held_cards_query"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +266,7 @@ func TestInstanceNotesSayTheNodeHasNoRuntime(t *testing.T) {
 // Through the store: one query answers which of many nodes have no runtime,
 // and only those.
 func TestStoreRowsNodesWithoutRuntimeIsOneQuery(t *testing.T) {
-	st, err := store.Open("file:deployment_nodes_without_runtime?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "deployment_nodes_without_runtime"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

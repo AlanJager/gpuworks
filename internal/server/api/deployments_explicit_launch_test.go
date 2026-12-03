@@ -13,10 +13,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestQuickEagerDictionaryPayloadResolvesEngineFlag(t *testing.T) {
-	st, err := store.Open("file:quick_eager_launch?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "quick_eager_launch"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestQuickEagerDictionaryPayloadResolvesEngineFlag(t *testing.T) {
 }
 
 func TestCustomImagePreviewAndCreateKeepExplicitLaunchContract(t *testing.T) {
-	st, err := store.Open("file:explicit_custom_launch?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "explicit_custom_launch"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func TestCustomImagePreviewAndCreateKeepExplicitLaunchContract(t *testing.T) {
 }
 
 func TestEvaluateAndCreateShareReplicaValidation(t *testing.T) {
-	st, err := store.Open("file:replica_shape_contract?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "replica_shape_contract"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +203,7 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 		{name: "shared memory below the CPU tier", overrides: `{"shm_bytes":17179869184}`, quick: `{"kv_offloading_size":19}`, code: "SHM_BELOW_KV_CPU_TIER"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := store.Open("file:invalid_create_"+strings.ReplaceAll(tc.name, " ", "_")+"?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, "invalid_create_"+strings.ReplaceAll(tc.name, " ", "_")), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -21,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type readinessTestHub struct{ online map[string]bool }
@@ -204,7 +205,7 @@ func newProxyE2E(t *testing.T, upstream http.Handler) (*Proxy, string, func()) {
 	t.Helper()
 	upstreamServer := httptest.NewServer(upstream)
 	t.Cleanup(upstreamServer.Close)
-	st, err := store.Open("file:proxy_omni_e2e_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_omni_e2e_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +385,7 @@ func TestPlaygroundExternalEndpointRewritesModelAndStreams(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 
-	st, err := store.Open("file:playground_external_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "playground_external_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +435,7 @@ func TestPlaygroundExternalEndpointRewritesModelAndStreams(t *testing.T) {
 }
 
 func TestPlaygroundExternalEndpointRejectsOtherPaths(t *testing.T) {
-	st, err := store.Open("file:playground_external_path_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "playground_external_path_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +469,7 @@ func TestPlaygroundProxyAuthorizesVideoLifecycleFromDeploymentContract(t *testin
 	}))
 	t.Cleanup(upstream.Close)
 
-	st, err := store.Open("file:playground_video_contract_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "playground_video_contract_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,7 +606,7 @@ func TestProxyCleansSpoolAfterMultipartError(t *testing.T) {
 }
 
 func TestDistributedSelectionRequiresEveryRankAndRoutesOnlyLeader(t *testing.T) {
-	st, err := store.Open("file:proxy_distributed_readiness_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_distributed_readiness_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -688,7 +689,7 @@ func TestSelectInstanceReturns503ForAsleepOrNonRoutableSingleInstance(t *testing
 		{name: "no-api-port", apiPort: 0, wantMsg: "no reachable running instance"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := store.Open("file:proxy_single_readiness_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, "proxy_single_readiness_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -726,7 +727,7 @@ func TestSelectInstanceReturns503ForAsleepOrNonRoutableSingleInstance(t *testing
 }
 
 func TestSelectDeploymentInstanceSkipsNewerPendingRollout(t *testing.T) {
-	st, err := store.Open("file:proxy_overlapping_rollout?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_overlapping_rollout"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -767,7 +768,7 @@ func TestSelectDeploymentInstanceSkipsNewerPendingRollout(t *testing.T) {
 // on the agent's later report: vLLM queues requests that arrive while it is
 // pausing and they hang once it is asleep.
 func TestSelectInstanceReturns503OnceSleepIsOrdered(t *testing.T) {
-	st, err := store.Open("file:proxy_desired_sleep?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_desired_sleep"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

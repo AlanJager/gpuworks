@@ -21,13 +21,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/tsdb"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // automationFixture is one node with one 24 GiB GPU and a sleepable vLLM
 // deployment whose one instance runs on it, behind the real adapter.
 func automationFixture(t *testing.T) (*automationAdapter, *store.Store, *store.Deployment) {
 	t.Helper()
-	st, err := store.Open("file:automation_adapter_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "automation_adapter_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

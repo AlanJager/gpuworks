@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The preview is the launch the instance will get, so the runtime block the
@@ -17,7 +18,7 @@ import (
 // docker_args before the deployment's own and the platform's, the same layer
 // order memlock_unlimited and shm_bytes take (deploy.launchDockerArgs).
 func TestEvaluatePreviewCarriesTheTemplateDockerArgs(t *testing.T) {
-	st, err := store.Open("file:evaluate_template_docker_args?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "evaluate_template_docker_args"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestEvaluatePreviewCarriesTheTemplateDockerArgs(t *testing.T) {
 // deployment did not state --ipc=host itself, so only the combined check that
 // knows the template catches it.
 func TestEvaluateRefusesDeploymentShmWithTemplateHostIPC(t *testing.T) {
-	st, err := store.Open("file:evaluate_template_host_ipc?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "evaluate_template_host_ipc"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

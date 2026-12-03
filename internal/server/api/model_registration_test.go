@@ -20,13 +20,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/modelconfig"
 )
 
 // An upstream that cannot tell us which commit its default branch points at
 // must still produce a usable registration, with the unpinned identity intact.
 func TestCreateModelPreservesEmptyRevisionWhenUpstreamResolvesNothing(t *testing.T) {
-	st, err := store.Open("file:api_create_model_empty_revision?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_create_model_empty_revision"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func TestCreateModelPreservesEmptyRevisionWhenUpstreamResolvesNothing(t *testing
 // same identity: it creates no second row and is refused with the existing
 // model named, which keeps its fields (GWKS-559).
 func TestCreateModelPinsResolvedDefaultBranchRevisionOnce(t *testing.T) {
-	st, err := store.Open("file:api_create_model_pins_revision?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_create_model_pins_revision"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestCreateModelPinsResolvedDefaultBranchRevisionOnce(t *testing.T) {
 // A user-chosen revision is an explicit decision and is never replaced by
 // whatever the default branch happens to point at.
 func TestCreateModelKeepsAnExplicitRevisionOverTheResolvedOne(t *testing.T) {
-	st, err := store.Open("file:api_create_model_keeps_explicit_revision?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_create_model_keeps_explicit_revision"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +136,7 @@ func TestCreateModelKeepsAnExplicitRevisionOverTheResolvedOne(t *testing.T) {
 }
 
 func TestQuickRegisterModelIsImmediateIdempotentAndRefreshesInBackground(t *testing.T) {
-	st, err := store.Open("file:api_quick_register_model?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_quick_register_model"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +191,7 @@ func TestQuickRegisterModelIsImmediateIdempotentAndRefreshesInBackground(t *test
 }
 
 func TestQuickRegisterModelValidatesSourceAndSourceID(t *testing.T) {
-	st, err := store.Open("file:api_quick_register_validation?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_quick_register_validation"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +209,7 @@ func TestQuickRegisterModelValidatesSourceAndSourceID(t *testing.T) {
 // A metadata fetch failure is best-effort: registration still succeeds and the
 // model stays unpinned rather than half-populated.
 func TestCreateModelSucceedsUnpinnedWhenMetadataFetchFails(t *testing.T) {
-	st, err := store.Open("file:api_create_model_metadata_error?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_create_model_metadata_error"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +230,7 @@ func TestCreateModelSucceedsUnpinnedWhenMetadataFetchFails(t *testing.T) {
 }
 
 func TestCreateModelNormalizesModelScopeMainRevision(t *testing.T) {
-	st, err := store.Open("file:api_create_model_modelscope_main?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_create_model_modelscope_main"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +254,7 @@ func TestCreateModelNormalizesModelScopeMainRevision(t *testing.T) {
 }
 
 func TestRegisterLocalModelEndpointIsIdempotent(t *testing.T) {
-	st, err := store.Open("file:api_register_local_model_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_register_local_model_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +333,7 @@ func agentFSReadFile(files map[string]string, knowsMissingOK bool) func(context.
 
 // A GGUF entry can establish model identity without a separate config.json.
 func TestRegisterLocalModelWithoutConfig(t *testing.T) {
-	st, err := store.Open("file:api_register_local_model_without_config?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_register_local_model_without_config"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +360,7 @@ func TestRegisterLocalModelWithoutConfig(t *testing.T) {
 // An agent that predates missing_ok answers an absent config.json with an
 // error; that error cannot be told from "could not read", so it still refuses.
 func TestRegisterLocalModelWithoutConfigOnAnOlderAgent(t *testing.T) {
-	st, err := store.Open("file:api_register_local_model_older_agent?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_register_local_model_older_agent"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +379,7 @@ func TestRegisterLocalModelWithoutConfigOnAnOlderAgent(t *testing.T) {
 }
 
 func TestCreateModelUsesBrowserMetadataWithoutServerFetch(t *testing.T) {
-	st, err := store.Open("file:api_create_browser_model_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_create_browser_model_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +417,7 @@ func TestCreateModelUsesBrowserMetadataWithoutServerFetch(t *testing.T) {
 }
 
 func TestCreateModelClampsBrowserREADME(t *testing.T) {
-	st, err := store.Open("file:api_create_browser_readme_limit_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_create_browser_readme_limit_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +437,7 @@ func TestCreateModelClampsBrowserREADME(t *testing.T) {
 }
 
 func TestRefreshHuggingFaceModelUsesBrowserMetadataWithoutServerFetch(t *testing.T) {
-	st, err := store.Open("file:api_refresh_browser_model_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_refresh_browser_model_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,7 +472,7 @@ func TestRefreshHuggingFaceModelUsesBrowserMetadataWithoutServerFetch(t *testing
 }
 
 func TestRefreshHuggingFaceModelRejectsEmptyBrowserMetadata(t *testing.T) {
-	st, err := store.Open("file:api_refresh_empty_browser_model_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_refresh_empty_browser_model_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +492,7 @@ func TestRefreshHuggingFaceModelRejectsEmptyBrowserMetadata(t *testing.T) {
 }
 
 func TestDownloadModelRejectsActivePeerSync(t *testing.T) {
-	st, err := store.Open("file:api_download_active_peer_sync?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_download_active_peer_sync"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,7 +519,7 @@ func TestDownloadModelRejectsActivePeerSync(t *testing.T) {
 }
 
 func TestDownloadModelLeavesARunningDownloadAndRestartsAFailedOne(t *testing.T) {
-	st, err := store.Open("file:api_download_running?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_download_running"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -564,7 +565,7 @@ func TestDownloadModelLeavesARunningDownloadAndRestartsAFailedOne(t *testing.T) 
 }
 
 func TestDownloadModelRejectsLocalSource(t *testing.T) {
-	st, err := store.Open("file:api_download_local_source?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_download_local_source"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +592,7 @@ func TestDownloadModelRejectsLocalSource(t *testing.T) {
 }
 
 func TestDownloadModelRejectsWhenTheStorageIsDisabled(t *testing.T) {
-	st, err := store.Open("file:api_download_storage_disabled?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_download_storage_disabled"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +626,7 @@ func TestDownloadModelRejectsWhenTheStorageIsDisabled(t *testing.T) {
 // leaves the contract alone, empty or not: the contract is not a fact of the
 // repository, and a template's weights get theirs from the template.
 func TestModelContractIsSeededAtRegistrationAndNotByRefresh(t *testing.T) {
-	st, err := store.Open("file:api_model_contract_seed_refresh?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_model_contract_seed_refresh"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

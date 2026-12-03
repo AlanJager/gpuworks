@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type pdFixture struct {
@@ -28,7 +29,7 @@ type pdFixture struct {
 
 func newPDFixture(t *testing.T, name string, placement func(n1, n2 string) string) *pdFixture {
 	t.Helper()
-	st, err := store.Open("file:"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +371,7 @@ func TestMatchUnitsForPDRoles(t *testing.T) {
 }
 
 func TestPickPortsAllocatesDisjointBlocks(t *testing.T) {
-	st, err := store.Open("file:pd_pick_ports?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "pd_pick_ports"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

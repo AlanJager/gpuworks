@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 const cuda13Runner = "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"
@@ -27,7 +28,7 @@ func driverNode(uuid, driver, cuda string) proto.NodeStatus {
 // template pinned to it, and one node per status; the request names no node.
 func driverRig(t *testing.T, name, source string, nodes ...proto.NodeStatus) (*Service, *store.Store, dto.DeployRequest) {
 	t.Helper()
-	st, err := store.Open("file:driver_floor_"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "driver_floor_"+name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

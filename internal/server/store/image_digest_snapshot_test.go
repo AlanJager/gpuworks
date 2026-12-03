@@ -5,10 +5,11 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestApplyImageNodeStatusFillsInstanceImageDigestSnapshot(t *testing.T) {
-	st, err := Open("file:store_image_digest_snapshot?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "store_image_digest_snapshot"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

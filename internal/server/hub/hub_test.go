@@ -18,10 +18,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestAuthNodeTokenUsesPendingNodeIdentity(t *testing.T) {
-	st, err := store.Open("file:hub_node_token_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hub_node_token_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,7 @@ func TestAuthNodeTokenUsesPendingNodeIdentity(t *testing.T) {
 }
 
 func TestPushAndPullImageRejectDisconnectedNodeWithStableError(t *testing.T) {
-	st, err := store.Open("file:hub_push_disconnected_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hub_push_disconnected_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestSessionRejectsMissingOrDamagedRuntimeAssetReference(t *testing.T) {
 }
 
 func TestWatchImagePullCandidatesAdvancesAndAuditsFailures(t *testing.T) {
-	st, err := store.Open("file:hub_image_pull_watch_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hub_image_pull_watch_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +241,7 @@ func TestWatchImagePullCandidatesAdvancesAndAuditsFailures(t *testing.T) {
 }
 
 func TestDialAgentRegistersRawServerDial(t *testing.T) {
-	st, err := store.Open("file:hub_server_dial_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hub_server_dial_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +308,7 @@ func TestDialAgentRegistersRawServerDial(t *testing.T) {
 }
 
 func TestRunServerDialReconnectUsesRegisteredNodeSecret(t *testing.T) {
-	st, err := store.Open("file:hub_server_dial_reconnect_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hub_server_dial_reconnect_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +364,7 @@ func TestRunServerDialReconnectUsesRegisteredNodeSecret(t *testing.T) {
 }
 
 func TestServerDialReconnectRetriesPendingNodeAfterInitialFailure(t *testing.T) {
-	st, err := store.Open("file:hub_server_dial_pending_retry_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hub_server_dial_pending_retry_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
@@ -79,7 +80,7 @@ func TestAModulePushesOnlyWhatItDeclared(t *testing.T) {
 	// packages.
 	attest := Module{Name: "attest", Tables: []string{extapi.KindAttestations},
 		Features: []extapi.FeatureDecl{{Key: "attest.audit", Presentation: extapi.PresentationPromote, Gate: extapi.GateSelf}}}
-	ha := newHarness(t, openStore(t, "file:"+t.Name()+"_attest?mode=memory&cache=shared"), newFakeClock("2026-12-01T00:00:00Z"), withModules(attest)).load().run()
+	ha := newHarness(t, openStore(t, memdb.DSN(t, t.Name()+"_attest")), newFakeClock("2026-12-01T00:00:00Z"), withModules(attest)).load().run()
 	ha.push(attest.Pusher(), extapi.KindAttestations, 1, `{"attestations":[{"name":"own","feature":"attest.audit","format":"attest.v1","blob":"eA=="}]}`)
 	if _, w := ha.try(attest.Pusher(), extapi.KindAttestations, 2, `{"attestations":[{"name":"other","feature":"audit","format":"attest.v1","blob":"eA=="}]}`); w == nil || w.Code != messages.ErrorPluginStateNotOwner {
 		t.Fatalf("a module attesting the namespace's key = %+v", w)

@@ -8,6 +8,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func statesOf(insts []store.Instance) map[string]int {
@@ -91,7 +92,7 @@ func TestRollingRestartHoldsWhileAReplicaIsUnavailable(t *testing.T) {
 // A replica that spent its retry budget holds the roll; the timeline says so
 // once per restart request, however many passes wait on it.
 func TestRollingRestartStalledOnAGivenUpReplicaSaysSoOnce(t *testing.T) {
-	st, err := store.Open("file:controller_roll_stalled_"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_roll_stalled_"+t.Name()), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

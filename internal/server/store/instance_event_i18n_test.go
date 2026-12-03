@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestInstanceEventCodeMigrationAndHistoricalCompatibility(t *testing.T) {
-	st, err := Open("file:instance_event_i18n?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "instance_event_i18n"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

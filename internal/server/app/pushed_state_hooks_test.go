@@ -14,11 +14,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/pushstate"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
 func TestPushedStateHooksAdaptWithoutAllocating(t *testing.T) {
-	st, err := store.Open("file:pushed_state_hooks?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "pushed_state_hooks"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

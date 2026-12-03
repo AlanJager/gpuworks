@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 var metricsAPIDBSequence atomic.Uint64
@@ -27,7 +28,7 @@ func metricsAPIFixture(t *testing.T, entrypoint, args []string) (*store.Store, *
 func metricsAPIFixtureImage(t *testing.T, image string, entrypoint, args []string) (*store.Store, *apiHandlers, uint) {
 	t.Helper()
 	dbName := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()) + "_" + strconv.FormatUint(metricsAPIDBSequence.Add(1), 10)
-	st, err := store.Open("file:"+dbName+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, dbName), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +257,7 @@ func TestMetricsApplicabilityUsesTheFinalExplicitEntrypoint(t *testing.T) {
 }
 
 func TestCustomDeploymentMetricsApplicabilityUsesEntrypointOverride(t *testing.T) {
-	st, err := store.Open("file:custom_metrics_applicability?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "custom_metrics_applicability"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

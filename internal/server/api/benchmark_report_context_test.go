@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestCanceledBenchmarkCSVRetainsReportContext(t *testing.T) {
@@ -34,7 +35,7 @@ func TestCanceledBenchmarkCSVRetainsReportContext(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(fixture.Close)
-	st, err := store.Open("file:benchmark_cancel_report_context?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_cancel_report_context"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
