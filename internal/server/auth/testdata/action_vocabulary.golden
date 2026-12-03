@@ -79,3 +79,4 @@ server.configure platform admin
 diagnostics.manage platform admin
 plugins.read platform admin
 plugins.manage platform admin
+audit.verify platform admin

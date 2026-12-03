@@ -83,11 +83,12 @@ func TestRouteInventoryPrintsCoreActions(t *testing.T) {
 
 // handlerActions are named by no route: a handler asks for them on part of
 // a request (ADR 0101 decision 4). awaitingRoutes join the vocabulary ahead
-// of their routes (ADR 0100, 0102, 0104, 0105).
+// of their routes (ADR 0100, 0102, 0104, 0105); an action leaves this list
+// in the change that adds its route, or the test fails.
 var (
 	handlerActions = []auth.Action{auth.ActionBatchesReadAll, auth.ActionAPIKeysManageAll}
 	awaitingRoutes = []auth.Action{auth.ActionAuditRead, auth.ActionTenantsManage, auth.ActionLimitsRead,
-		auth.ActionHeldActionsRead, auth.ActionHeldActionsCancel, auth.ActionHeldActionsCollect, auth.ActionHeldActionsDecide}
+		auth.ActionHeldActionsRead, auth.ActionHeldActionsCancel, auth.ActionHeldActionsCollect, auth.ActionHeldActionsDecide, auth.ActionAuditVerify}
 )
 
 // Every action is named by a route, asked for by a handler, or waiting for

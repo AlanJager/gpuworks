@@ -121,6 +121,8 @@ const (
 
 	ActionPluginsRead
 	ActionPluginsManage
+
+	ActionAuditVerify
 )
 
 var actionVocabulary = [...]actionDef{
@@ -205,4 +207,5 @@ var actionVocabulary = [...]actionDef{
 	ActionDiagnosticsManage:     {"diagnostics.manage", ScopePlatform, LevelAdmin},
 	ActionPluginsRead:           {"plugins.read", ScopePlatform, LevelAdmin},
 	ActionPluginsManage:         {"plugins.manage", ScopePlatform, LevelAdmin},
+	ActionAuditVerify:           {"audit.verify", ScopePlatform, LevelAdmin},
 }
