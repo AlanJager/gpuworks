@@ -98,6 +98,7 @@
     "running": "有的部署仍在运行或清理，请先停止或删除。",
     "row": "{{state}} · 实例：{{count}}",
     "deleteWith": "删除节点及这 {{count}} 个部署",
+    "agentUninstalled": "agent 已卸载，节点会一直离线；再次删除只移除管理记录。",
     "state": {
       "active": "运行中",
       "stopped": "已停止",

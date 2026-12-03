@@ -61,9 +61,10 @@ func deploymentShape(dep *store.Deployment) (string, error) {
 
 // Request fields an edit cannot change (dto.DeploymentDraft.Locked). What a
 // deployment is - its model, template, engine and names - is fixed for every
-// shape; a multi-node or PD deployment also names its nodes, its replicas and
-// its dGPU slice rank by rank, which PUT /deployments/{id}/replicas and
-// /deployments/{id}/pd change instead.
+// shape; a multi-node or PD deployment also names its nodes, its replicas
+// (placement.units, the nodes each replica's ranks run on) and its dGPU slice
+// rank by rank, which PUT /deployments/{id}/replicas and /deployments/{id}/pd
+// change instead, together with the node list.
 var (
 	lockedIdentityFields = []string{
 		"model_id", "template_id", "template_spec_source", "template_spec_name", "scenario",
@@ -72,7 +73,7 @@ var (
 	lockedPerRankFields = []string{
 		"node_uuid", "node_uuids", "node_requirements", "placement_mode", "placement_strategy",
 		"master_addr", "master_port", "dist_group", "dist_role", "node_rank",
-		"replicas", "vram_limit_gib", "partition_backend",
+		"replicas", "vram_limit_gib", "partition_backend", "placement.units",
 	}
 )
 
