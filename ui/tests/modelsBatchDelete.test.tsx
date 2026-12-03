@@ -30,12 +30,14 @@ let limit = 200;
 let role = "admin";
 const sent: unknown[] = [];
 let answers: Array<{ status: number; body: unknown }> = [];
+// While set, a batch deletion's answer waits for it.
+let hold: Promise<void> | null = null;
 const originals = { modelsPage: api.modelsPage, models: api.models, me: api.me, nodes: api.nodes, nodesPage: api.nodesPage, nodeFacets: api.nodeFacets };
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("gpuworks-model-view", "list");
-  limit = 200; role = "admin"; sent.length = 0; answers = [];
+  limit = 200; role = "admin"; sent.length = 0; answers = []; hold = null;
   installFleet(api as never, [] as never);
   api.me = async () => ({ role }) as never;
   api.models = async () => { throw new Error("the page fetched every model"); };
@@ -52,6 +54,7 @@ beforeEach(() => {
     if (!url.endsWith("/api/v1/models/batch-delete")) return originalFetch(input, init);
     assert.equal(init?.method, "POST");
     sent.push(JSON.parse(String(init?.body)));
+    if (hold) await hold;
     const answer = answers.shift();
     assert.ok(answer, "an unexpected batch deletion");
     return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { "Content-Type": "application/json" } });
@@ -162,4 +165,28 @@ test("a user who may not delete models sees no selection", async () => {
   await new Promise((done) => setTimeout(done, 50));
   assert.equal(screen.queryByRole("checkbox", { name: tt("models:batch.selectModel", { name: "model-45" }) }), null);
   assert.equal(screen.queryByRole("checkbox", { name: tt("common:resourceTable.selectPage") }), null);
+});
+
+test("while the deletion is under way the confirmation cannot send it again", async () => {
+  renderPage();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("checkbox", { name: tt("models:batch.selectModel", { name: "model-45" }) }));
+  const bar = screen.getByRole("group", { name: batch.aria });
+  let answer = () => {};
+  hold = new Promise((resolve) => { answer = resolve; });
+  answers.push({ status: 200, body: result({ total: 1, deleted: 1, items: [{ id: 45, name: "model-45", status: "deleted" }] }) });
+  await user.click(within(bar).getByRole("button", { name: tt("models:batch.delete", { count: 1 }) }));
+  const dialog = await screen.findByRole("dialog", { name: tt("models:batch.confirmSelected", { count: 1 }) });
+  const confirmButton = within(dialog).getByRole("button", { name: tt("models:batch.confirmAction", { count: 1 }) });
+  await user.click(confirmButton);
+  await waitFor(() => assert.equal(sent.length, 1));
+  assert.ok((confirmButton as HTMLButtonElement).disabled, "the pending confirmation is disabled");
+  assert.ok((within(dialog).getByRole("button", { name: tt("models:action.cancel") }) as HTMLButtonElement).disabled, "and so is leaving it");
+  // A disabled button takes no pointer; a click dispatched on it anyway
+  // still sends nothing.
+  await act(async () => { confirmButton.click(); });
+  assert.equal(sent.length, 1, "a second click sends nothing");
+  await act(async () => { answer(); });
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  assert.equal(sent.length, 1);
 });
