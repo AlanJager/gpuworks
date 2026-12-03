@@ -349,7 +349,7 @@
     "AI_IMAGE_REJECTED": "The AI service refused the images; the model may not read images. Check it again under Settings → Integrations → AI services, or ask without the images.",
     "AI_DEFAULT_REQUIRED": "This is the AI service the assistant uses. Make another service the default first, or delete this one.",
     "PLATFORM_TOKEN_READ_ONLY": "This token is read-only.",
-    "PLATFORM_TOKEN_NOT_ALLOWED": "Platform tokens are managed from a signed-in session.",
+    "PLATFORM_TOKEN_NOT_ALLOWED": "This action needs a signed-in session; platform tokens cannot use it.",
     "PLATFORM_TOKEN_SCOPE_INVALID": "A token's scope is read or write, not \"{{scope}}\".",
     "PLATFORM_TOKEN_NAME_INVALID": "A token name must be 1 to {{max}} UTF-8 bytes after trimming spaces.",
     "API_KEY_NAME_REQUIRED": "API key name is required",

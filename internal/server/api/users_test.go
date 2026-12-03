@@ -69,10 +69,12 @@ func TestAccountRoutesRequireAnAdministratorSession(t *testing.T) {
 	}
 	// A platform token cannot manage accounts either: the routes are session
 	// only, like platform tokens.
+	// The refusal says what the route needs, not something about managing
+	// tokens: the same text serves every session-only route.
 	write := rig.mint("write")
-	if rec := rig.do(write, http.MethodGet, "/api/v1/users", ""); rec.Code != http.StatusForbidden ||
-		!strings.Contains(rec.Body.String(), ErrorPlatformTokenNotAllowed) {
-		t.Fatalf("platform token GET /users = %d (%s), want 403 %s", rec.Code, rec.Body, ErrorPlatformTokenNotAllowed)
+	want := `{"code":"PLATFORM_TOKEN_NOT_ALLOWED","error":"this route needs a login session; platform tokens cannot use it","params":{"scope":"write"}}`
+	if rec := rig.do(write, http.MethodGet, "/api/v1/users", ""); rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("platform token GET /users = %d\n got: %s\nwant: %s", rec.Code, rec.Body, want)
 	}
 }
 
