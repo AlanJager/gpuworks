@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -228,7 +229,7 @@ func parseArgvText(key, input string) ([]string, error) {
 	if strings.HasPrefix(input, "[") {
 		var args []string
 		if err := json.Unmarshal([]byte(input), &args); err != nil {
-			return nil, &ParamError{Key: key, Err: fmt.Errorf("parse argument JSON array: %w", err)}
+			return nil, argvTextError(key, ArgvTextJSONArrayInvalid, fmt.Errorf("parse argument JSON array: %w", err))
 		}
 		return args, nil
 	}
@@ -287,10 +288,10 @@ func parseArgvText(key, input string) ([]string, error) {
 		hasToken = true
 	}
 	if escaped {
-		return nil, paramErrorf(key, "argument text ends with an escape")
+		return nil, argvTextError(key, ArgvTextTrailingEscape, errors.New("argument text ends with an escape"))
 	}
 	if quote != 0 {
-		return nil, paramErrorf(key, "argument text has an unterminated quote")
+		return nil, argvTextError(key, ArgvTextUnterminatedQuote, errors.New("argument text has an unterminated quote"))
 	}
 	flush()
 	return args, nil

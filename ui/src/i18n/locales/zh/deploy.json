@@ -1,4 +1,10 @@
 {
+  "argvTextReason": {
+    "unterminated_quote": "有引号没有闭合",
+    "trailing_escape": "末尾的反斜杠后面没有字符",
+    "json_array_invalid": "以 [ 开头的文本要写成由字符串组成的 JSON 数组",
+    "empty": "命令不能为空"
+  },
   "noOperations": {
     "title": "这个部署不会暴露任何推理 API",
     "description": "这个模型没有声明任何推理接口（对话、文本补全、Embedding 等）：部署后不会出现在试验场里，也无法开启健康检查。请先在「模型」页设置它的接口，再部署。"

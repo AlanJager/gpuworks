@@ -1,4 +1,10 @@
 {
+  "argvTextReason": {
+    "unterminated_quote": "a quote is never closed",
+    "trailing_escape": "the text ends with a backslash that escapes nothing",
+    "json_array_invalid": "text starting with [ must be a JSON array of strings",
+    "empty": "the command is empty"
+  },
   "noOperations": {
     "title": "This deployment will expose no inference API",
     "description": "The model declares no inference operation (chat, text completion, embeddings and so on): the deployment will not appear in the Playground and cannot be health checked. Set its operations on the Models page before deploying."

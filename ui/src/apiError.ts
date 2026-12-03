@@ -81,6 +81,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
       : params.route === "/api/v1/pull/credentials" ? "credentials" : undefined;
     if (target) return t(`removedSetting.${target}`, { ...params, defaultValue: error.fallback || error.code });
   }
+  if ((error.code === "EXTRA_ARGS_INVALID" || error.code === "FIELD_INVALID") && typeof params.reason === "string" && params.reason) {
+    // Argument text the parser refused: the reason in the reader's language,
+    // the server's English detail when the console does not know the reason.
+    params.detail = t(`deploy:argvTextReason.${params.reason}`, { defaultValue: String(params.detail ?? params.reason) });
+  }
   if (error.code === "PULL_SETTING_INVALID") {
     const field = String(params.field ?? "");
     params.field = t(`pullSettingField.${field}`, { defaultValue: field });
