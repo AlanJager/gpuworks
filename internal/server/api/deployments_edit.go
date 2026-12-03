@@ -307,6 +307,10 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err != nil {
 		return internal(err)
 	}
+	req.ContainerOverrides, err = deployment.NormalizeRequestEnvOverrides(req.ContainerOverrides)
+	if err != nil {
+		return bad(err)
+	}
 	overrides, err := deployment.RequestContainerOverrides(req.ContainerOverrides)
 	if err != nil {
 		return bad(err)

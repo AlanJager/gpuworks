@@ -3,6 +3,7 @@ package deployment
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -111,4 +112,30 @@ func RequestContainerOverrides(raw map[string]any) (deploy.ContainerOverrides, e
 		return deploy.ContainerOverrides{}, fmt.Errorf("invalid container overrides: %w", err)
 	}
 	return deploy.DecodeContainerOverrides(encoded)
+}
+
+// NormalizeRequestEnvOverrides gives a removal priority in a submitted draft.
+// Stored overrides keep their original launch semantics until edited.
+func NormalizeRequestEnvOverrides(raw map[string]any) (map[string]any, error) {
+	if raw["env"] == nil || raw["env_unset"] == nil {
+		return raw, nil
+	}
+	overrides, err := RequestContainerOverrides(raw)
+	if err != nil {
+		return nil, err
+	}
+	before := len(overrides.Env)
+	for _, key := range overrides.EnvUnset {
+		delete(overrides.Env, strings.TrimSpace(key))
+	}
+	if len(overrides.Env) == before {
+		return raw, nil
+	}
+	normalized := maps.Clone(raw)
+	if len(overrides.Env) == 0 {
+		delete(normalized, "env")
+	} else {
+		normalized["env"] = overrides.Env
+	}
+	return normalized, nil
 }
