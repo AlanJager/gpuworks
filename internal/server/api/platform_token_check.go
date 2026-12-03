@@ -56,7 +56,7 @@ func (l *platformTokenCheckLog) failed(log *slog.Logger, err error) {
 		return
 	}
 	l.mu.Lock()
-	now := time.Now()
+	now := time.Now().UTC()
 	if !l.last.IsZero() && now.Sub(l.last) < platformTokenCheckLogInterval {
 		l.suppressed++
 		l.mu.Unlock()
