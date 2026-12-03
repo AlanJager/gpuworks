@@ -1,6 +1,6 @@
 # ADR 0110: 会话迁移——一个 `End(reason)`，按原因决定子资源，换主不依赖先后
 
-日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 2 的 `revoked` 一行与等待一列、决策 3.2 末项、决策 2 停止一条的宽限期、「不采用的方案」）由产品负责人 2026-12-03 接受，尚未实施（产品负责人 2026-12-02 逐条决定 T1–T5；修订 [ADR 0024](0024-data-lane-no-ctrl-fallback.md)「数据通道是 ctrl 会话的子资源」的落实方式；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 的「四种情形」与决策 6 的原因；依赖 [ADR 0109](0109-member-serving-state.md) 的成员状态快照与边沿）；2026-12-03 的第二项补充（决策 9，旧会话结束之后排空的报告按种类处理，GWKS-661）已接受（产品负责人授权决定），尚未实施
+日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 2 的 `revoked` 一行与等待一列、决策 3.2 末项、决策 2 停止一条的宽限期、「不采用的方案」）由产品负责人 2026-12-03 接受，尚未实施（产品负责人 2026-12-02 逐条决定 T1–T5；修订 [ADR 0024](0024-data-lane-no-ctrl-fallback.md)「数据通道是 ctrl 会话的子资源」的落实方式；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 的「四种情形」与决策 6 的原因；依赖 [ADR 0109](0109-member-serving-state.md) 的成员状态快照与边沿）；2026-12-03 的第二项补充（决策 9，旧会话结束之后排空的报告按种类处理，GWKS-661）已接受（按产品负责人授权的规则决定，经本地评审 r1 修订），尚未实施
 
 ## 背景
 
@@ -154,51 +154,54 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
    - 成员观察已经答 `agent_connections`（`app/cluster_upgrade_route.go:67-71`），在它旁边加 `data_lanes{open, attached, retiring}`，L2 与 soak 逐成员轮询，断言安静时 `open == attached + retiring`（建立与关闭的瞬间允许差一）。DTO 按 API 契约规约补字面 JSON 与 round-trip 测试。
    - 日志：`agent disconnected` 加 `reason`；退役日志的原因见决策 2；`data lane attached` 的首次挂上字段见决策 4。
 
-9. **旧会话结束之后排空的报告按种类处理（2026-12-03 补充，GWKS-661；已接受，产品负责人授权决定）。** 以 `leader_changed` 或 `session_closed` 结束的会话仍在排空报告队列（决策 1 的异步部分），`applyCurrent`（`hub/session_reports.go:36-46`）只看会话是否还在本进程的表里，而排空发生在出表之前，所以旧 leader 写下的实例、节点、模型文件或镜像报告可能落在新 leader 已写的更新报告之后。一律丢弃被评审否决（B8，见「不采用的方案」）。规则：
-   - **事件类从不丢弃，照写：** 评测状态（含点位结果）、曲线样本、明细块，实例与模型文件的终态转换，镜像操作的结果。旧的结果靠库里已有的守卫不会改写更新的终态（下表）。
-   - **状态类按已有事实排序，较新才写：** 只用已经持久化或已经在线上携带的字段（已有的时间戳、代际、转换号、序号），逐种类查过，结果在下表。
+9. **旧会话结束之后排空的报告按种类处理（2026-12-03 补充，GWKS-661；已接受：按产品负责人授权的规则决定，经本地评审 r1 修订）。** 以 `leader_changed` 或 `session_closed` 结束的会话仍在排空报告队列（决策 1 的异步部分），`applyCurrent`（`hub/session_reports.go:36-46`）只看会话是否还在本进程的表里，而排空发生在出表之前，所以旧 leader 写下的实例、节点、模型文件或镜像报告可能落在新 leader 已写的更新报告之后。一律丢弃被评审否决（B8，见「不采用的方案」）。规则：
+   - **事件类从不因会话结束而丢弃：** 评测状态（含点位结果、warmup、警告）、曲线样本、明细块，实例终态，模型文件与镜像操作带 `transfer_id` 的结果。它们只受库里已有守卫的约束（下表），会话结束之后不再看表的检查（见决策点）。
+   - **状态类按已有事实排序，较新才写：** 只用已经持久化或已经在线上携带的事实，逐种类查过。除了各自的字段，有一个通用的做法：同一会话的报告在 agent 那里是全序，并按接收顺序写入（`hub/session_report_queue.go:126-149`），所以本会话上一份报告写下之后，行就停在它写的值上；会话结束之后，行若已不是这个值，就有别人（新会话写下 agent 更晚的事实，或服务端写下它拥有的状态）写过，这份报告更旧，不写。比较的是行里已有的列，「上一份写了什么」只记在内存里。
    - **只对「最新者胜、并且代码能证明会重发」的种类丢弃陈旧报告。** 「重发」指被丢掉的那一份所含的事实一定会由 agent 在之后发给新会话的报告带到，内容不比它旧。
-   - **不新增任何持久化字段。** 既不能按已有事实排序、也证明不了会重发的种类照写，列为剩余缺口并写明后果（本条末尾）。依据是根目录开发规约「修改和新增数据结构必须谨慎：只有在确实必要，并且无法从任何现有数据直接推断、间接推导或计算得到时，才允许新增数据结构」，以及写操作收敛进 `store` 显式方法（下面的排序谓词都加在已有的 store 方法里，不用 ORM 钩子）；评测一侧依据[评测信息与报告规范](../dev/benchmark-reporting-standard.md)「信息分类与保留要求」（执行结果与完整性、吞吐与负载过程要可追溯，优先复用已有事实）与「各类信息共有的属性」（来源与完整性要标明，缺失不能装作完整）。
+   - **不新增任何持久化字段。** 既不能按已有事实排序、也证明不了会重发的部分照写，列为剩余缺口并写明后果（本条末尾）。依据是根目录开发规约「修改和新增数据结构必须谨慎：只有在确实必要，并且无法从任何现有数据直接推断、间接推导或计算得到时，才允许新增数据结构」，以及写操作收敛进 `store` 显式方法（下面的谓词都加在已有的 store 方法里，不用 ORM 钩子）；评测一侧依据[评测信息与报告规范](../dev/benchmark-reporting-standard.md)「信息分类与保留要求」（执行结果与完整性、吞吐与负载过程要可追溯，优先复用已有事实）、「请求与会话的数量对账」与「各类信息共有的属性」（来源与完整性要标明，缺失不能装作完整）。唯一新增的是一张内存表「本会话对每个对象上一份报告写了什么」（见决策点）：它无法从库里推出（库里的值可能已被别人改写，这正是要检测的），放在有序队列上、随会话释放，不持久化，`hub.Session` 的字段数不变（决策 7）。
 
-   逐种类（代码基线 master `1a83f55e4`；`hub/`、`store/`、`app/`、`proxy/` 在 `internal/server/` 下，`agent/` 指 `internal/agent/`）：
+   逐种类（代码基线 master `1a83f55e4`；`hub/`、`store/`、`app/`、`proxy/` 在 `internal/server/` 下，`agent/` 指 `internal/agent/`）。「上一份」指本会话里同一对象的上一份报告：
 
    | 种类 | 事件 / 状态 | 排序依据（文件:行）或重发证明 | 会话结束之后的行为 |
    |---|---|---|---|
-   | 评测状态 `status.benchmark`（`point`、`result`、`warmup`、进度） | 事件 | 已有守卫：终态不被改写（`store/benchmark.go:193-212`），状态转换按条件更新（`:252-259`），点位按 `(run_id, seq)` upsert。不重发：agent 只在发送本身失败时排队（`agent/app/control.go:151-165`），只在新连接的 `Bind` 里重放（`:22-40`），经中继的迁移没有 `Bind`；`SetDesiredFull` 不重发已发过的点（`agent/app/bench.go:35-51`） | 照写；`End` 之后读循环手里的那一条也照常入队（见决策点） |
-   | 评测曲线样本（`Sample`，`AppendBenchmarkCurveSample`） | 事件 | 无排序字段：样本时间是写入它的成员的接收时间（`hub/session_reports.go:162`），`ProcessSample` 不带时间（`pkg/bench/metrics/metrics.go:84-93`） | 照写；缺口 G2 |
-   | 评测明细块（`DetailChunk`、`DetailFinal`） | 事件 | `DetailSeq` 在线上，只用于 0 号块重置文件（`app/benchmark_detail.go:53-56`）；块写在接收成员的本地磁盘（`:46-79`） | 照写；缺口 G3 |
-   | 实例终态（`proto.InstanceFinishedStates`） | 事件 | 已有守卫：完成态、`removing`、`draining` 不被改写，谓词在 UPDATE 里（`store/deploy.go:753-778`） | 照写 |
-   | 模型文件终态（`present`、`registered`、`failed`、`absent`、`insufficient_disk`） | 事件 | 已有：`transfer_id`（每次准备换一个，`store/model_files.go:255-260`），就绪的行不被非就绪报告改写（`:277-281`），条件更新（`:328`） | 照写 |
-   | 镜像操作结果（`present`、`failed`） | 事件 | 已有：`transfer_id`、`last_transfer_id` 与条件更新（`store/images.go:731-742,799`） | 照写 |
+   | 评测状态 `status.benchmark`：状态转换、终态、点位结果、warmup、警告 | 事件 | 已有守卫：终态不被改写（`store/benchmark.go:193-212`），状态转换按条件更新（`:252-259`），点位按 `(run_id, seq)` 写入（`:114-126`），警告取并集（`:226-242`）。不重发：agent 只在发送本身失败时排队（`agent/app/control.go:151-165`），只在新连接的 `Bind` 里重放（`:22-40`），经中继的迁移没有 `Bind`；`SetDesiredFull` 不重发已发过的点（`agent/app/bench.go:35-51`） | 照写，不看表的检查。新增：运行已是 `done`/`failed` 时，迟到的点位按 `(run_id, seq)` 只插入、或填进只有曲线的占位行（`state = running`），不覆盖已有结果，并在同一事务里按库里的终态文档重算结论（与 `canceled` 已有的 `preserveCanceledBenchmarkPoint` 同一写法，`store/benchmark_canceled_point.go:14-51`；结论 `store/benchmark_verdict.go:30`）；运行状态、`ended_at`、`progress` 不动 |
+   | 评测进度文档（`benchmark_runs.progress`，`running → running`，`store/benchmark.go:223,252`） | 状态，最新者胜 | 重发：每一份评测状态都整体替换这一列；运行在 `running` 时 agent 之后一定还会发状态（进度至多每秒一次，`internal/benchrun/benchrun.go:333`，每个点位的结果与终态），发给新会话 | 结束之后 `running → running` 不再替换这一列；同一份报告里的点位、样本、warmup、警告照上一行写入 |
+   | 评测曲线样本（`Sample`，`AppendBenchmarkCurveSample`） | 事件 | 无排序字段：样本时间是写入它的成员的接收时间（`hub/session_reports.go:162`），`ProcessSample` 不带时间（`pkg/bench/metrics/metrics.go:84-93`）；终态之后照样可追加（`store/benchmark_curve.go:65-72`） | 照写，不看表的检查；缺口 G2 |
+   | 评测明细块（`DetailChunk`、`DetailFinal`） | 事件 | `DetailSeq` 在线上，只用于 0 号块重置文件（`app/benchmark_detail.go:53-56`）；块写在接收成员的本地磁盘（`:46-79`） | 会话仍在表里时照写（缺口 G3）；已不在表里（同一成员上被替换）时不写，并把这个点位的明细标为不完整（sink 已有的 `bad` 标记，`:57-59,74-77`），不让它被记成完整的明细（缺口 G8） |
+   | 实例终态（`proto.InstanceFinishedStates`） | 事件 | 已有守卫：完成态、`removing`、`draining` 不被改写，谓词在 UPDATE 里（`store/deploy.go:753-778`） | 照写，不看表的检查 |
+   | 实例的其余报告（带 `state`）：转换、进度、`running`、端口、睡眠、测量、资产确认、换卡 | 状态 | 上一份写下的 `state`、`phase`、`progress`、`bytes_done`，以及上一份写过时的 `sleep_level`（全量路径 `store/deploy.go:656-692`，批量路径 `store/instance_progress.go:52-61`，都是已有的列） | 结束之后：两条路径的 UPDATE 都加上「这些列仍等于上一份」（全量路径加在 `store/deploy.go:778`，与 `state NOT IN blockedStates` 并列；批量路径加在 `:61`），不成立就不写，包括时间线事件，批量路径不再退到全量路径。没有上一份或 ABA 时照写，缺口 G1 |
+   | 实例运行时观察（`status.instance` 不带 `state`，只带 `runtime_observation`；agent 只有这一种不带 `state` 的实例报告，`agent/engine/runtime_observation.go:52`） | 状态 | 上一份写下的 `runtime_observation.container.observed_at_unix_ms`（线上携带，随观察 JSON 持久化，`proto/instance.go:443`，`store/deploy.go:709-721`）。比相等，不比先后：它取自 agent 的墙上时钟（`agent/engine/runtime_observation.go:88,126`），回拨时先后不可靠 | 结束之后：库里那份观察的这个值等于上一份（都没有也算相等）才写，UPDATE 以读到的 `runtime_observation` 为条件；没有上一份时照写，缺口 G4 |
+   | 模型文件带 `transfer_id` 的终态（下载、同节点复制、点对点同步的 `present`、`failed`、`absent`、`insufficient_disk`） | 事件 | 已有：`transfer_id` 每次准备换一个（下载与复制 `store/model_files.go:390,405`，点对点在 `BeginModelSync` 带入，`:345-352`），守卫在 `:255-260`；就绪的行不被非就绪报告改写（`:277-281`），条件更新（`:328`） | 照写，不看表的检查；会话已不在表里时不记内存里的复制与重试观察（`h.copies.Record`、`h.retries.Record`，`hub/model_file_status.go:9-16`：它们对终态只做删除，会删掉替代会话的观察） |
+   | 模型文件非终态帧（`pending`、`downloading`、`syncing` 等） | 状态 | 已有：`transfer_id` 跨传输排序（同上）；同一次传输内用上一份写下的 `state` 列 | 结束之后：行的 `state` 等于上一份才写（`UpdateModelFileStatus` 已按读到的 `state` 条件更新，`:328`，再要求读到的值等于上一份）；没有上一份时照写，缺口 G5 |
+   | 登记模型的复查（`acquisition = registered`，`present`/`absent`，不带 `transfer_id`，`agent/app/modelfiles.go:180-191`） | 状态，最新者胜 | 重发：每次期望状态回放都对每个任务调 `reconcileModelFile`（`agent/app/control.go:224-226`），登记模型的行都生成任务（`store/model_file_task.go:54-89`），复查报告是终态、进度闸门立即送出（`agent/app/progress_gate.go:97`）；存储未就绪时在存储恢复后补报 | 结束之后丢弃 |
+   | 镜像操作带 `transfer_id` 的结果与进度帧（`present`、`failed`、`pulling`、`syncing`） | 结果为事件，进度为状态 | 已有：`transfer_id`、`last_transfer_id`、已结束的传输不被重新打开、条件更新（`store/images.go:731-742,799`）；同一传输内较旧的字节数由下一帧（至多每秒一次）覆盖 | 结果照写，不看表的检查；进度帧照写 |
+   | 不带 `transfer_id` 的镜像报告：排队提示（`agent/app/images.go:130-139`）、删除后的 `absent`（`agent/app/image_remove.go:39-41`）、不带传输号的加载结果 | 状态 | 上一份写下的 `ImageNode.state`。另外：排队提示改由 agent 带上这次操作已有的 `transfer_id`（`ImageNodeStatus.TransferID`，线上已有；三处调用方都有它，`agent/app/image_pull.go:35`，`image_load_url.go:96`，`image_load_path.go:76`），由上一行的守卫排序 | 结束之后：行的 `state` 等于上一份才写（`ApplyImageNodeStatus` 已按读到的 `state` 条件更新，`store/images.go:799`）；没有上一份时照写，缺口 G6 |
    | 节点状态 `status.node`（含镜像清单） | 状态，最新者胜（按节点只留最新一份，`hub/statusqueue.go:14-21`） | 无排序字段：库里的时间是写入时刻（`store/node_status.go:33,56-57`）。重发：agent 在同一条连接上每 60 s 上报（`agent/conn/conn.go:379-390`），中继改接不换这条连接；新连接立即上报一次（`agent/conn/connection_lifecycle.go:204`） | 结束之后丢弃 |
    | 存储状态 `status.storage` | 状态，最新者胜（节点的全量列表，`proto/storage.go:104-108`） | 无排序字段。重发：每个新会话（直连重连、中继改接、`server_dial`）都由 `pushInitialState` 回放期望状态（`hub/hub.go:486`；中继见 `hub/agent_relay.go:23-31`），`Storages` 恒不为空（`store/deploy.go:1065`），agent 收到后强制上报一次（`agent/app/storages.go:121-162,167-183,218-233`），内容在回放之后采集 | 结束之后丢弃 |
-   | 实例进度的重复报告：`store.InstanceProgressOnly`，且本会话已报过同一状态与阶段（队列可替换的那一种，`hub/session_report_queue.go:23-35,79`） | 状态，最新者胜（队列自己的论证） | 已有：批量路径只写仍在该状态与阶段的行（`store/instance_progress.go:61`）；阶段持续时 agent 至多每秒报一次，阶段结束由转换报告接上（`agent/app/control.go:97-115`） | 结束之后只走批量路径；谓词不成立就丢弃，不再退到全量路径 |
-   | 实例运行时观察（`status.instance` 不带 `state`，只带 `runtime_observation`） | 状态 | 已有：`runtime_observation.container.observed_at_unix_ms`（同一 agent 的时钟，线上携带，随观察 JSON 持久化，`proto/instance.go:443`，`store/deploy.go:709-721`），只在 `status == observed` 时有值 | 结束之后：带时间、且不比库里那份新时不写（比较放在 UPDATE 的谓词里）；不带时间的照写，缺口 G4 |
-   | 实例的其余非终态报告：状态或阶段的第一份（转换，带时间线事件，`store/deploy.go:822-833`）、`running`、端口、睡眠、测量、资产确认、换卡 | 状态 | 除上面的完成态守卫外没有排序字段；重发不能证明在陈旧写入之后：全量同步后接管运行中的容器会重新上报 `running`（`agent/engine/reconcile.go:349-368`），但它可能先于旧 leader 的排空落库 | 照写；缺口 G1 |
-   | 模型文件非终态帧（`pending`、`downloading`、`syncing` 等） | 状态 | 已有：`transfer_id` 跨传输排序（同上）；同一次传输内没有序号 | 照写；缺口 G5 |
-   | 镜像操作进度帧（`pulling`、`syncing`，带 `transfer_id`） | 状态 | 已有：同镜像结果；已结束的传输不被重新打开（`store/images.go:737-742`）；同一传输内较旧的字节数由下一帧（至多每秒一次）覆盖 | 照写 |
-   | 不带 `transfer_id` 的镜像报告：排队提示（`agent/app/images.go:130-139`）、删除后的 `absent`（`agent/app/image_remove.go:39-41`） | 状态 | 无排序字段，不重发 | 照写；缺口 G6 |
    | 心跳 | 不经 `applyCurrent`（`hub/statusqueue.go:191-198`） | — | 不变 |
 
+   **服务端对实例 `state`/`phase` 的写入（核对比较交换不会挡住它们期待的覆盖）。** 新建时 `pending`（`store/notify_reconcile.go:45`）；`SetInstanceState` 只用于 `removing`（`controller/controller.go:403,431,442`，`controller/units.go:374`，`api/deployments_units.go:100`）；`SetInstanceFailed` 写 `failed` 并清掉非睡眠的 `phase`（`store/instance_runtime_failure.go:115-175`）；`transitionInstances` 写 `draining` 或 `removing`（`store/instance_transitions.go:33-52`，调用方在 `controller/units.go:120`、`controller/rolling.go:64`、`controller/node_drain.go:59`、`api/nodes_scheduling.go:238`、`api/instances_lifecycle.go:75`、`store/deployment_replicas.go:39`、`store/instance_transitions.go:142,179`）；Kubernetes 节点离开时写 `removing`（`store/kube_cluster_instance_ops.go:90-91`）。`removing`、`draining`、`failed` 今天就挡住非终态的 agent 报告（`store/deploy.go:753-778`）；`pending` 之后的第一份报告没有上一份，照写。所以没有哪一种服务端写入要靠一份已结束会话的报告来覆盖；新会话的报告不受比较交换约束，照常覆盖。睡眠意图只写睡眠相关的列（`store/deployment_sleep.go:221-260`），不写 `state`/`phase`。
+
    **决策点。**
-   - `applyCurrent` 按种类判断：签名改为带种类，写入函数多一个 `ended` 参数。在 `reportMu` 内，先做今天的检查（`nodeID` 非零、会话仍在表里，不变），再非阻塞地读一次本会话的结束记录：决策 7 的 `sessionEnd.done`（今天的 `closed`），由 `End` 同步部分第 2 步关闭，早于第 3 步关 ctrl，所以早于读循环退出、排空、`deregister`（出表、各队列的 `forget`、`fenceReports`）。然后按上表：「丢弃」的种类在已结束时不写；按已有事实排序的种类把 `ended` 交给 store 方法，谓词只在 `ended` 时加上；事件类照写。节点状态与存储状态经全 hub 的合并队列写，排队的那一份带着它的会话（`queuedNodeStatus.session`、`queuedStorageStatus.session`），读的是那个会话的结束记录。
-   - `leader_changed`：今天的 `DropSessions`（`hub/lane_retire.go:287-297`）经 `closeRetiringData` → `Close` → `markClosed`（`:158-172`，`hub/session.go:519-539`）在读循环退出之前就关闭了 `closed`；决策 3.1 的 `EndSessions(leader_changed)` 取代它，顺序相同。
-   - `session_closed`（中继先改接）：今天 `ctrlLoop` 先 `drainReports`、后 `markClosed`（`hub/session.go:300-302`），排空时会话还没被标为结束。决策 1 落地后读循环退出时先 `End(session_closed)`，再排空；本条依赖这个顺序，所以在实施第 1 步之后落地。
-   - `End` 不取 `reportMu`（决策 1），已经通过检查、正在写的那一份照常写完：有序队列一次只跑一个任务（`hub/session_report_queue.go:126-149`），每个合并队列一个工作者（`hub/statusqueue.go:96-128`），所以每个节点每个队列至多一份越过结束时刻。节点状态的这一份至多 60 s 后被下一次周期上报覆盖；存储状态的这一份若晚于回放后的强制上报落库，要到下一次变化或下一次连接才纠正（与 G1 同属「旧报告晚到」，这里只剩一份）。
-   - `End` 之后入队：今天 `pushReport` 在会话已关闭时放弃入队（`hub/session_reports.go:62-73`、`hub/session_report_queue.go:59-89` 的 `abandon`），读循环手里刚解码的那一条（可能是评测状态）就此丢掉。改为：事件类在结束之后照常入队，队列满时等工作者腾出位置；只有非事件类按 `abandon` 放弃。队列要到读循环退出之后才由 `drainReports` 关闭，所以不会等一个已关闭的队列；多等的至多是一个写事务，排空本来就要等它。
-   - 同一成员上被替换（`session_replaced`）不变：`register` 先把旧会话移出表（`hub/hub.go:495-527`），它剩下的报告今天就被表的检查拒绝，本条不改（缺口 G8）。资格确认宽限期内会话不结束（决策 2 停止一条），本条不涉及。
-   - 实例进度的「重复」由队列在入队时已经算出（`q.last`，`hub/session_report_queue.go:41,79`），任务记下这一个布尔值，只在内存；批量路径把它与 `ended` 一起交给 `ApplyInstanceProgress`，结束之后不成立的重复报告不再退到全量路径。
+   - **结束在连接关闭时记下。** 每个会话建立时起一个计入会话工作的等待者，`<-ysess.CloseChan()` 后调 `End(session_closed)`；第一个原因生效，已经因别的原因结束的不受影响，`End` 自己关 `ysess` 时这个调用什么都不做。中继关掉它那一端（`relayEnd.close`，`hub/agent_relay.go:230-236`）、agent 断开、keepalive 失败，都立即关闭旧 leader 上 ctrl 的 yamux 会话。不以读循环退出为准：读循环在有序队列满时阻塞在 `push`（`hub/session_report_queue.go:69-72`，深度 1024，`hub/session_reports.go:28`），在慢存储上可能很久不退出，期间结束记录一直没有，本条的保护全部失效。读循环退出时那次 `End(session_closed)`（决策 1）保留，作为幂等的兜底。这修订决策 1 中路径 1 的结束时刻；`leader_changed` 今天就在关闭 ctrl 之前标记结束（`DropSessions` → `closeRetiringData` → `Close` → `markClosed`，`hub/lane_retire.go:158-172,287-297`，`hub/session.go:519-539`），决策 3.1 的 `EndSessions` 顺序相同。
+   - **`applyCurrent` 按种类判断。** 签名改为带种类，写入函数多一个参数，带上「已结束」与上一份。在 `reportMu` 内：`nodeID` 为零时不写（不变）；`ended` 为「结束记录已关闭（非阻塞地读决策 7 的 `sessionEnd.done`）或会话已不在表里」；`ended` 为假时照今天的路径写。`ended` 为真时：事件类照写，不看表的检查（store 的守卫负责排序：节点归属与终态守卫、`blockedStates`、`transfer_id`）；状态类只在会话仍在表里时按上表处理（丢弃、比较交换或不替换），已不在表里时与今天一样不写，因为替代它的会话说的一定比它新。节点状态与存储状态经全 hub 的合并队列写，排队的那一份带着它的会话（`queuedNodeStatus.session`、`queuedStorageStatus.session`），读的是那个会话的结束记录。
+   - **「上一份写了什么」的内存表。** 放在会话的有序队列（`reportQueue`）上，由工作者独占，不加锁：工作者每处理一份带比较交换的报告（实例、模型文件、镜像），先取出这个对象的上一份交给 store，再记下这一份写的值，被拒的也照记（下一份因此同样被拒，方向安全）。不在入队时记：进度报告在队列里会被原地替换（`hub/session_report_queue.go:62-67`），被替换掉的那一份从未写过；`q.last` 只为进度合并维护，全量路径的任务会把它删掉（`:84`），不能拿来用，合并语义不改。表的大小是这个节点的实例、模型文件与镜像数，随队列释放。
+   - **结束之后的写入至多越过一次写事务。** `End` 不取 `reportMu`（决策 1），已经通过检查、正在写的那一次照常写完：有序队列一次只跑一个任务（`hub/session_report_queue.go:126-149`；一次实例进度批量至多 256 份，`:12`），每个合并队列一个工作者（`hub/statusqueue.go:96-128`），所以每个节点每个队列至多一次写事务越过结束时刻。节点状态的这一份至多 60 s 后被下一次周期上报覆盖；存储状态的这一份若晚于回放后的强制上报落库，要到下一次变化或下一次连接才纠正。
+   - **`End` 之后入队。** 今天 `pushReport` 在会话已关闭时放弃入队（`hub/session_reports.go:64-73`，`hub/session_report_queue.go:59-89` 的 `abandon`），读循环手里刚解码的那一条（可能是评测状态）就此丢掉。改为：事件类在结束之后照常入队，队列满时等工作者腾出位置；只有状态类按 `abandon` 放弃。队列要到读循环退出之后才由 `drainReports` 关闭，所以不会等一个已关闭的队列；多等的至多是一次写事务。
+   - **同一成员上被替换（`session_replaced`）。** `register` 先把旧会话移出表（`hub/hub.go:495-527`），只等在途的那一次写（`:516-521`）。按上面的规则，旧会话剩下的事件类照写，状态类与今天一样不写。事件类的 hub 内存副作用只有：已结束会话自己的 `rememberAssetDigests`（`hub/push.go:243`），发给已关闭会话、无害失败的 `PushUpdate`（`hub/session_reports.go:191-193`），以及上面已排除的复制观察与明细块。资格确认宽限期内会话不结束（决策 2 停止一条），本条不涉及。
    - 接收时记在内存的事实不受影响：卡检查与隔离标志在读循环里记下（`hub/statusqueue.go:236-245`），被丢弃的节点状态照样计入。
 
    **剩余缺口**（不新增字段做不到，照写或不变；每条写明后果）：
-   - **G1 实例非终态转换回退。** 旧 leader 排空的一份转换（如 `starting`/`health_check`）晚于新 leader 已写的 `running` 落库时，行回到旧状态，并多一条时间线事件（事件只追加，`store/deploy.go:900`）。网关只路由 `running` 的实例（`proxy/route_select.go:178`），这个副本不再接流量，直到 agent 下一次报告它：下一次转换、存活检查发现失败、睡眠或唤醒，或下一次全量同步（下一次重连或换主）。出现的前提是旧 leader 的排空慢于新 leader 完成登记、回放、agent 接管、健康探测与写入，在慢存储档位上可能发生。
-   - **G2 曲线样本时间。** 样本时间 `T` 是写入成员的接收时间，不是 agent 的测量时间；跨成员的一次迁移里，每个点位至多一份样本按旧成员的时钟追加在新成员的样本之后，曲线上出现一个时间倒序的点。报告按规范「来源」要求把 `T` 标为服务端接收时间。
+   - **G1 实例：没有上一份，或 ABA。** 比较交换管不到两种情形。一是本会话里这个实例的第一份报告：会话刚建立不久又结束（连续两次换主），或新部署的实例第一份报告还在排空里。二是 ABA：新会话恰好写回了与上一份相同的列值，例如上一份是 `running`（睡眠级别 0），陈旧的这一份是睡眠后的 `running`（级别 1），而新会话在唤醒之后又写了 `running`（级别 0），陈旧的睡眠报告随之落库。后果与原来的 G1 相同但窗口小得多：行回到旧状态并多一条时间线事件（事件只追加，`store/deploy.go:900`）；回到非 `running` 时网关不再路由到这个副本（`proxy/route_select.go:178`），被标为睡眠时按睡眠处理，直到 agent 下一次报告它（下一次转换、存活检查、睡眠或唤醒，或下一次全量同步）。
+   - **G2 曲线样本时间。** 样本时间 `T` 是写入成员的接收时间，不是 agent 的测量时间；跨成员的一次迁移里，旧成员排空的那些样本按旧成员的时钟追加，可能排在新成员的样本之后，曲线上出现时间倒序的点。后续要求（目前没有实现，`store/benchmark_curve.go:19-21` 只记了 Unix 毫秒）：报告按规范「来源」把 `T` 标为服务端接收时间。
    - **G3 明细块分在两个成员的磁盘上。** 明细写在接收成员本地（`app/benchmark_detail.go:46-79`），一个点位的明细跨一次迁移时，记录到库里的路径只指向收到 `DetailFinal` 的成员上的文件，另一个成员上的块不在其中，而且没有截断标记，违反规范「截断和禁用不能表现为没有异常请求」。与陈旧排序无关，早于本 ADR，另立单号跟踪；丢弃只会更糟。
-   - **G4 无时间的运行时观察。** `status` 不是 `observed`（例如检查超时）的观察没有时间，可能盖掉新 leader 已写的观察，直到下一次观察刷新（接管时，`agent/engine/reconcile.go:366`，或 server 发起的刷新）。
-   - **G5 同一次传输失败之后的陈旧模型文件帧。** 失败的终态保留 `transfer_id`，同一传输的一帧陈旧 `downloading`/`syncing` 晚到时通过 `transfer_id` 与条件更新，行重新显示为进行中且不再有字节，直到这一行被重新准备（新的 `transfer_id`）或 agent 再报告这个键。
-   - **G6 不带 `transfer_id` 的镜像报告。** 一份陈旧的排队提示晚于新 leader 写下的结果落库时，行回到 `pulling`/`syncing`；清单上报不覆盖传输中的状态（`store/node_image_presence.go:79-84`），直到这个节点上这个镜像的下一次操作。
-   - **G7 结束时刻还在路上的 ctrl 行。** `End` 第 3 步关闭 ctrl 的 yamux，已经离开 agent、尚未被旧 leader 解码的行（在中继、TCP 或 ctrl 的接收窗口里）随之丢失；agent 的发送已经成功，不会重新排队。评测状态因此可能丢点位或样本；若丢的是终态，或排空写终态晚于新 leader 构造回放（回放带上 `pending`、`running` 的评测，`store/deploy.go:1123`），agent 会把这次评测当作新的期望再完整执行一遍（执行结束时已从 `executions` 删除，`agent/app/bench.go:68-92`），对目标端点重复施压。要关掉它需要评测状态端到端确认（agent 保留到 server 确认已写），是线上的新消息，要单独的 ADR。
-   - **G8 同一成员上被替换的会话。** 它剩下的报告（包括评测状态与终态转换）被表的检查拒绝，后果同 G7。放开表的检查要先分析写入函数里的内存副作用（模型文件的复制观察，`hub/model_file_status.go:9-11`），不在本条。
+   - **G4 运行时观察：没有上一份。** 本会话里这个实例的第一份观察照写，可能盖掉新 leader 已写的观察，直到下一次观察刷新（接管时，`agent/engine/reconcile.go:366`，或 server 发起的刷新）。
+   - **G5 模型文件非终态帧：没有上一份。** 一次传输在本会话里的第一帧（例如开始时的 `pending`/`downloading`）晚于新会话为同一传输写下的终态落库时，`transfer_id` 与条件更新都放行，行重新显示为进行中且不再有字节，直到这一行被重新准备（新的 `transfer_id`）或 agent 再报告这个键。
+   - **G6 不带 `transfer_id` 的镜像报告：没有上一份，或旧 agent。** 本会话里这个镜像的第一份报告照写；没有升级的 agent 发的排队提示仍不带传输号。一份陈旧报告晚于新 leader 写下的结果落库时，行回到 `pulling`/`syncing` 或 `absent`；清单上报不覆盖传输中的状态（`store/node_image_presence.go:79-84`），回到传输中的要到这个节点上这个镜像的下一次操作，回到 `absent` 的由下一次清单（至多 60 s）纠正。
+   - **G7 结束时刻还在路上的 ctrl 行（早于本 ADR，另立单号）。** `End` 关闭 ctrl 的 yamux 时，每条流被 `forceClose` 成 `halfReset`（go-yamux v5.1.0 `session.go:335`，`stream.go:104-105,371-383`），接收缓冲里已到达、还没读的数据（ctrl 窗口 256 KiB）直接丢掉，还在中继或 TCP 里的也一样；这是 yamux 关闭的语义，不管是 `End` 自己关闭还是对端断开。agent 的发送已经成功，不会重新排队。两种后果、两种修法：
+     - 丢的是终态，或者排空写终态晚于新 leader 构造回放（回放带上 `pending`、`running` 的评测，`store/deploy.go:1123-1126`）：agent 会把这次评测当作新的期望，从头再跑一遍（执行结束时已从 `executions` 删除，`agent/app/bench.go:68-92`），对目标端点重复施压。这一半不需要线上新消息：`benchEngine` 在内存里记下已结束运行的 id 与终态（有上限），期望回放里再出现这个 id 时不重跑，而是重发终态；store 的终态守卫照常处理重复的终态。改在 agent 侧。
+     - 丢的是点位或样本：只有端到端确认（agent 保留评测状态，直到 server 确认已写）能补上，是线上的新消息，要单独的 ADR。
+   - **G8 同一成员上被替换的会话剩下的明细块与不带传输号的报告。** 明细块不写（新旧会话的块会在同一个文件里交错，sink 只认 0 号块，`app/benchmark_detail.go:46-79`），这个点位的明细标为不完整；不带 `transfer_id` 的镜像报告与今天一样被拒（G6 那一类，回到传输中的行等下一次操作）。其余事件类按上面的规则照写。
 
 ## 不做的事
 
@@ -219,14 +222,17 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
 
 以下几项是决策 9（2026-12-03 补充，GWKS-661）考虑过而不采用的做法：
 
-- **保持现状（GWKS-661 的选项 a）。** 旧 leader 排空的节点状态、存储状态与实例进度会盖掉新 leader 已写的更新事实：节点的卡与镜像清单回到旧的一份，直到下一次周期上报；存储列表回到旧的一份，直到下一次变化；实例进度经全量路径把已经前进的行写回旧阶段。这几种都能不加字段地处理（决策 9 的表），没有理由保留。
-- **结束之后一律丢弃（ADR 0110 评审 B8）。** 评测状态也经 `applyCurrent` 写入：agent 只在发送本身失败时重新排队、只在新连接的 `Bind` 里重放，经中继的迁移没有 `Bind`，`SetDesiredFull` 不重发已发过的点。丢弃就是永久丢掉点位、样本与终态，违反[评测信息与报告规范](../dev/benchmark-reporting-standard.md)的「执行结果与完整性」与数量对账；丢掉终态还会让 agent 在下一次回放时把整个评测重跑一遍（G7 的后果）。实例与模型文件的终态同理，是不会重发的事件。
-- **按种类的序号做排序守卫（GWKS-661 的选项 c）。** agent 的每种报告带一个单调序号，库里为每个对象记下已写到的序号：新的线上字段、新的持久化列与迁移，还要处理混合版本里不带序号的旧 agent。决策 9 的表说明大多数种类能用已有事实或重发证明处理，按开发规约不新增数据结构；剩下的 G1、G4–G6 若在 soak 里出现，再以单独的 ADR 为其中最小的一种（实例转换）加序号。
+- **保持现状（GWKS-661 的选项 a）。** 旧 leader 排空的节点状态、存储状态与实例报告会盖掉新 leader 已写的更新事实：节点的卡与镜像清单回到旧的一份，直到下一次周期上报；存储列表回到旧的一份，直到下一次变化；实例行回到旧的阶段，副本不再接流量。这几种都能不加字段地处理（决策 9 的表），没有理由保留。
+- **结束之后一律丢弃（ADR 0110 评审 B8）。** 评测状态也经 `applyCurrent` 写入：agent 只在发送本身失败时重新排队、只在新连接的 `Bind` 里重放，经中继的迁移没有 `Bind`，`SetDesiredFull` 不重发已发过的点。丢弃就是永久丢掉点位、样本与终态，违反[评测信息与报告规范](../dev/benchmark-reporting-standard.md)的「执行结果与完整性」与数量对账；丢掉终态还会让 agent 在下一次回放时把整个评测重跑一遍（G7）。实例与模型文件的终态同理，是不会重发的事件。
+- **按种类的序号做排序守卫（GWKS-661 的选项 c）。** agent 的每种报告带一个单调序号，库里为每个对象记下已写到的序号：新的线上字段、新的持久化列与迁移，还要处理混合版本里不带序号的旧 agent。决策 9 用已有的列加「本会话上一份写了什么」做比较交换，再加重发证明，覆盖了所有种类，只剩「没有上一份」与 ABA（G1、G4–G6）；按开发规约不新增数据结构。若这些缺口在 soak 里出现，再以单独的 ADR 为其中最小的一种（实例）加序号。
 - **按会话身份条件写入。** 在节点行上持久化当前会话 id，报告只在 id 相符时写。这是新的持久化事实，理由与「不做的事」最后一条（离线标记不按会话身份条件写）相同；它也回答不了事件类该不该写。
 - **按 `holdsSessions()` 判断，而不按会话的结束记录。** 中继先改接时旧会话以 `session_closed` 结束，那时 `holdsSessions()` 仍为真（决策 3.5 的跨成员竞争），最常见的一种因此被漏掉；结束记录对每个结束原因都成立，也不依赖 0109 观察的时机。
+- **以读循环退出作为 `session_closed` 的结束时刻（初稿的做法，评审 r1 B3）。** 读循环在有序队列满时阻塞在 `push`，慢存储上可能很久不退出，期间合并队列与有序工作者照常按「未结束」写入；连接关闭是已有的事实（`ysess.CloseChan()`），中继改接、agent 断开时立即发生。
+- **只把规则用于仍在表里的会话，同一成员上被替换的会话照旧被表的检查拒绝、另立单号（评审 r1 B5 的选项 b）。** 那样被替换的会话剩下的评测状态与终态转换会丢，与「事件类从不丢弃」矛盾；单机 server 上任何一次比排空更快的重连、合并的「失去又夺回」之后同一成员上的重新登记，都会碰到。事件类跳过表的检查是安全的：store 的守卫按节点归属与已有事实排序，hub 里的内存副作用已逐一排除（决策 9 决策点最后两项）。
+- **复用 `q.last` 作为「上一份」。** 它只为进度合并维护，全量路径的任务会删掉它（`hub/session_report_queue.go:84`），而且在入队时记，被原地替换的进度从未写过；改它会改合并语义。
 - **在 `End` 的同步部分里先排空。** 同步部分只关连接与通道、不做存储读写（决策 1），否则一次边沿要对 N 个会话串行做 N 组写事务；排空写下的仍是同一批旧报告，问题不变。
-- **比较服务端写下的时间（`last_seen_at`、`updated_at` 等）。** 那是写入成员的时钟，旧 leader 与新 leader 在不同主机上；决策 3.5 已因同样的理由不比时钟。运行时观察比的是同一个 agent 的时钟，不在此列。
-- **让 agent 周期重发实例状态，使 G1 的重发可以证明（暂不采用）。** 这改变 agent 的上报行为；按 3000 个实例每 60 s 一次，单写者上多约 50 个写事务每秒。G1 在 soak 里出现时再议，与上一条的序号方案一起比较。
+- **比较服务端写下的时间（`last_seen_at`、`updated_at` 等），或按 agent 的 `observed_at_unix_ms` 比先后。** 前者是写入成员的时钟，旧 leader 与新 leader 在不同主机上，决策 3.5 已因同样的理由不比时钟；后者是 agent 的墙上时钟，回拨时较新的观察会被当成较旧。决策 9 只比相等。
+- **让 agent 周期重发实例状态，使「没有上一份」也能靠重发关掉（暂不采用）。** 这改变 agent 的上报行为；按 3000 个实例每 60 s 一次，单写者上多约 50 个写事务每秒。G1 在 soak 里出现时再议，与上一条的序号方案一起比较。
 
 ## 取舍
 
@@ -242,7 +248,7 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
   - 也不能只加「等一次观察」而不加记录：它把同一 leader 的重连变成必然的竞争，GWKS-631 那种事件里每个经中继的节点都会中。
 - **不让开流等会话**（2026-12-03 补充，2026-12-03 已接受）：本成员不持有会话时，等待中的开流立即得到 503，而不是等满 5 s 再得到同一个 503；没有代价，等待在这种情形下不会成功。客户端仍要重发（server 不转给新 leader，见「不采用的方案」）。
 - **宽限期中保留会话**（2026-12-03 补充，2026-12-03 已接受）：取舍见 ADR 0109 决策 9。对会话的代价是：宽限期内 agent 连着一个不接纳业务的成员，最多 15 s。
-- **旧会话结束之后的报告按种类处理**（决策 9，2026-12-03 补充，已接受）：代价是每次报告写入多一次非阻塞读；结束之后节点状态至多晚 60 s 由新会话的周期上报带到（被丢掉的那一份本来就更旧）；读循环在结束之后为手里的一条事件类报告至多多等一个写事务。换来的是节点、存储与实例进度不再被旧 leader 改回去，评测数据不会丢在排空里。剩余缺口 G1–G8 写在决策 9 末尾，其中 G3、G7 早于本 ADR，单独跟踪。
+- **旧会话结束之后的报告按种类处理**（决策 9，2026-12-03 补充，已接受）：代价是每次报告写入多一次非阻塞读，每个会话多一个等待连接关闭的协程，有序队列上多一张按对象的内存表（这个节点的实例、模型文件与镜像数）；结束之后节点状态至多晚 60 s 由新会话的周期上报带到，评测进度文档至多晚到下一份评测状态（被丢掉或不替换的那一份本来就更旧）；读循环在结束之后为手里的一条事件类报告至多多等一次写事务。换来的是节点、存储、实例、模型文件与镜像不再被旧 leader 改回去（只剩 G1、G4–G6 的「没有上一份」与 ABA），评测数据不会丢在排空里，包括晚于新会话终态的点位。剩余缺口 G1–G8 写在决策 9 末尾，其中 G3、G7 早于本 ADR，单独跟踪。
 - **T5 纯边沿还是边沿加兜底：** 产品负责人 2026-12-02 决定边沿加兜底（决策 3.1）：兜底每 500 ms 一次原子读加 `RLock` 与 `len`，让漏掉的边沿无害，`server_dial` 也不会卡住；纯边沿要求 0109 的订阅与发布永远正确，一次缺陷就会让 `server_dial` 节点无法换到新 leader。
 
 ## 验证
@@ -265,10 +271,16 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
 - **宽限期中的会话**（0109 第 2b 步）：资格确认过期而没有否定结论时，生命周期表的「停止」行不发生：会话、当前与退役中的通道都不结束、不收到 `lane.retire`；宽限期内到达的评测状态与实例状态照常落库；宽限期以停止结束时与「停止」行相同。
 - **旧会话结束之后的报告**（决策 9）：
   - `TestEveryReportKindIsClassified`（`hub`）：`Session.handle`（`hub/session.go:315-359`）里每个经 `applyCurrent` 写入的消息类型、`applyCurrent` 的每个调用方，都对应决策 9 表里的一行；新加一种报告而不归类就失败。
-  - `TestReportAfterEndFollowsItsKind`（`hub`，不带标签，表驱动，行名用决策 9 表的种类，每一行都在）：两个 hub 分别代表旧 leader 与新 leader，各自在同一个 SQLite 文件上打开真实的 `store.Store`，生产的 store 方法、hub 的队列与 `applyCurrent` 全走真实代码，不写手工的 store 桩；只在旧 hub 的 `*gorm.DB` 上注册一个 GORM 回调（同 `hub/session_report_queue_test.go:278` 的做法，测试接缝，不是生产钩子），把旧会话排空中的写入扣在一个通道上。每一行：旧会话收到报告 → 以 `leader_changed` 与 `session_closed` 各结束一次 → 新 hub 上的会话写下同一对象的更新报告 → 放开旧的排空 → 按表断言库里最终的行（照写、丢弃或按谓词）。另一组「结束之前已在写」：回调扣住一份已经通过检查的写入，结束并让新会话写完之后再放开，断言每个节点每个队列至多一份越过结束时刻，节点状态由下一次周期上报纠正。先后全部由通道固定，不睡眠。
-  - `TestBenchmarkStatusSurvivesRelayedMove`（评测在经中继的迁移中不丢）：真实的 `AgentRelay` 在两个 hub 前面，agent 连接发出若干点位（带样本与明细块）与终态；旧会话收到、尚未写入时（GORM 回调扣住）中继改接到新 hub，再放开：断言每个点位恰好一行、每个点位都有样本、运行以 `done` 结束且有结论，读循环在结束时手里那一条评测状态也落库（结束之后的入队不放弃）；旧会话的节点状态与存储状态没有写入。
-  - store 层：`ApplyInstanceProgress` 在 `ended` 时，谓词不成立的重复报告既不写也不退到全量路径，第一份（转换）照常走全量路径；运行时观察的时间谓词在读与写之间被别的写入抢先时（GORM 回调插入）仍只留较新的一份；都按字面的行断言。
-  - 单机回归：普通断开时排空里的事件类照写，节点与存储状态在结束之后不写（与今天 `deregister` 里的 `forget` 一致）；推入已满的队列时，结束之后的事件类等到位置，非事件类放弃。
+  - 夹具（`hub`，不带标签）：两个 hub 分别代表旧 leader 与新 leader，各自用 `store` 在 `t.TempDir()` 下的同一个 SQLite 文件上打开真实的 `store.Store`（同一进程里重复打开同一文件只做校验，`store/database_files.go:45-56`；WAL 加 `busy_timeout=5000` 让两个写者串行，`store/database_open.go:83-91`）。不用 `:memory:` 或共享缓存：共享缓存的锁立即返回 `SQLITE_LOCKED`、不走 `busy_timeout`，`testenv` 的默认库正是 `:memory:`（`internal/testenv/database_sqlite.go:7`），所以夹具放在 hub 层。生产的 store 方法、hub 的队列与 `applyCurrent` 全走真实代码，不写手工的 store 桩。只在旧 hub 的 `*gorm.DB` 上注册 GORM 回调（同 `hub/session_report_queue_test.go:278` 的做法，测试接缝，不是生产钩子），在事务的**第一条**写语句之前把旧会话排空中的写入扣在一个通道上：扣在第一条写之后会一直占着 SQLite 的写锁，新 store 的写入要等 5 s 再以 `SQLITE_BUSY` 失败。夹具自己断言这一点：扣住期间新 store 的一次写入立即成功。全部先后由通道固定，不睡眠；节点状态的「下一次周期上报」由测试注入一份报告。
+  - `TestReportAfterEndFollowsItsKind`（表驱动，行名用决策 9 表的种类，每一行都在）：旧会话收到报告 → 以 `leader_changed` 与 `session_closed` 各结束一次 → 新 hub 上的会话写下同一对象的更新报告 → 放开旧的排空 → 按表断言库里最终的行（照写、丢弃、比较交换或不替换）。另有几组：
+    - 点位晚于终态（B1）：新会话先写下 `done` 与结论，旧会话的点位 N 之后落库：点位 N 有一行（只有曲线的占位行被填上，已有结果不被覆盖），结论按含点位 N 的点集重算，运行状态、`ended_at`、`progress` 不变；`failed` 同样；`canceled` 的已有行为不变。
+    - 读循环被满队列卡住（B3）：旧会话的有序队列塞满 1024 份、工作者被扣住，中继改接：结束记录在连接关闭时写下，之后才落库的节点状态、存储状态被丢弃，实例与模型文件报告按比较交换处理。
+    - 剩余缺口按写明的行为断言：本会话第一份实例报告（照写，G1），ABA 的睡眠例子（照写，G1），第一份观察（G4），一次传输的第一帧（G5），不带传输号的第一份镜像报告（G6）；断言的是缺口的后果，缺口关掉时这些行改为断言不写。
+    - 结束之前已在写：回调扣住一份已经通过检查的写入，结束并让新会话写完之后再放开，断言每个节点每个队列至多一次写事务越过结束时刻，节点状态由注入的下一次周期上报纠正。
+    - 同一成员上被替换（B5）：旧会话剩下的评测状态、实例终态、带传输号的模型文件终态都落库；它的状态类不写；它的明细块不写且这个点位的明细标为不完整；它的模型文件终态不删除替代会话的复制观察。
+  - `TestBenchmarkStatusSurvivesRelayedMove`（评测在经中继的迁移中不丢）：真实的 `AgentRelay` 在两个 hub 前面，`attach` 返回 `net.Pipe` 的一端，另一端交给当前目标 hub 的 `ServeRelayedConn`（`hub/websocket.go:88`），接法与生产的 `app/member_agent_relay.go:55-62` 相同，不另写假的成员。agent 连接发出若干点位（带样本与明细块）与终态；旧会话收到、尚未写入时（回调扣住）中继改接到新 hub，终态经新 hub 先落库，再放开旧的：断言每个点位恰好一行、每个点位都有样本、运行以 `done` 结束且结论包含全部点位，读循环在结束时手里那一条评测状态也落库（结束之后的入队不放弃）；旧会话的节点状态与存储状态没有写入。
+  - store 层：结束之后的实例比较交换在两条路径上都只在列等于上一份时写（批量路径不成立时不退到全量路径），第一份（没有上一份）照常；运行时观察以读到的 `runtime_observation` 为条件，读与写之间被别的写入抢先时（GORM 回调插入）不写；评测终态运行上迟到点位的插入与占位行填充、结论重算在同一个事务里；登记模型复查在结束之后丢弃。都按字面的行断言。
+  - 单机回归：普通断开时排空里的事件类照写，节点与存储状态在结束之后不写（与今天 `deregister` 里的 `forget` 一致）；推入已满的队列时，结束之后的事件类等到位置，状态类放弃。
   - 以上都在 `-race` 下跑。三成员 soak 另记换主前后评测运行的点位数与计划数之差，按 G7 单列，不算作本条的失败。
 - **`server_dial`：** 旧 leader 上的 `server_dial` 会话在边沿上结束，新 leader 不等退避立即重拨；followers 不拨、不累积失败。
 - **结构：** 导出面去掉 `Close`（`Kick` 保留，只调 `End(revoked)`）；`hub` 包里一个只看语法树的测试：除 `session_end.go` 外，没有代码对 `Session` 的 `ysess`、`ctrl`、`data` 字段或从 `lanes` 取出的值调 `Close`（`detachDataIfCurrent` 与 `drainRetiredLane` 在被列出的通道级函数里，按函数名而不是文件放行；误报改模式，不加豁免）。
@@ -289,7 +301,7 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
 
 资格确认过期的宽限期（决策 2 停止一条）不在这几步里：它由 ADR 0109 的第 2b 步落地，不依赖本 ADR 的其余步骤。
 
-决策 9（2026-12-03 补充，GWKS-661）在第 1 步之后单独一个 PR：它依赖 `End` 记下结束，并且读循环退出时先 `End` 再排空。先在 master 上加入 `TestReportAfterEndFollowsItsKind` 里会失败的行（节点状态、存储状态与实例进度被旧会话写回），再修。
+决策 9（2026-12-03 补充，GWKS-661）在第 1 步之后单独一个 PR：它依赖 `End` 记下结束与连接关闭时的等待者。先在 master 上加入 `TestReportAfterEndFollowsItsKind` 里会失败的行（节点状态、存储状态、实例与模型文件被旧会话写回，评测点位晚于终态被丢掉，同一成员上被替换的会话丢掉评测状态），再修。排队提示带上 `transfer_id` 是 agent 侧的一处小改动，随同一个 PR。G7 的「已结束运行重发终态」在 agent 侧，随 G7 的单号单独做。
 
 ## 后果
 
@@ -297,4 +309,4 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
 - ADR 0096 决策 1 的「四种情形」改由决策 2 的表决定；决策 6 的原因加 `ctrl_write_failed`；`DropSessions` 由 `EndSessions` 取代。0096「后果」加了一条指向本 ADR。
 - 随实现（`docs/` 只描述当前行为）：`docs/explanation/control-plane-cluster.md` 角色记录一节，`agent_sessions_closed` 改为边沿上结束的会话数、退役原因加 `ctrl_write_failed`、`agent disconnected` 的 `reason`、成员观察的 `data_lanes`，`docs-en` 同步；`CONTEXT.md` 加「退役」与「会话结束原因」两个词条。
 - GWKS-655 按决策 2 修复。
-- 旧 leader 失去持有后仍排空报告队列、把过时的报告写进复制库，是早于本 ADR 的问题，另立 GWKS-661 跟踪，本 ADR 不改：一律丢弃会永久丢掉评测数据点（评测状态也经 `applyCurrent` 写入，经中继的迁移不是新连接，agent 不重放），违反[评测信息与报告规范](../dev/benchmark-reporting-standard.md)。2026-12-03 补充：决策 9 按种类处理它，不一律丢弃；剩余缺口 G1–G8 见决策 9，其中 G3、G7 早于本 ADR，单独跟踪。
+- 旧 leader 失去持有后仍排空报告队列、把过时的报告写进复制库，是早于本 ADR 的问题，另立 GWKS-661 跟踪，本 ADR 不改：一律丢弃会永久丢掉评测数据点（评测状态也经 `applyCurrent` 写入，经中继的迁移不是新连接，agent 不重放），违反[评测信息与报告规范](../dev/benchmark-reporting-standard.md)。2026-12-03 补充：决策 9 按种类处理它，不一律丢弃；剩余缺口 G1–G8 见决策 9，其中 G3、G7 早于本 ADR，各自另立单号（G7 的「已结束运行重发终态」在 agent 侧，不需要线上新消息；点位的端到端确认要单独的 ADR）。
