@@ -3,7 +3,9 @@
 package store
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -80,11 +82,11 @@ func (r reacher) exprs(exprs []clause.Expression) string {
 }
 
 func (r reacher) expr(e clause.Expression) string {
-	if sql, vars, ok := exprText(e); ok {
+	if sql, vars, named, ok := exprText(e); ok {
 		if r.text(sql) {
 			return "an expression naming a tenant-owned table: " + sql
 		}
-		return r.vars(vars)
+		return r.args(vars, named)
 	}
 	switch e := e.(type) {
 	case clause.AndConditions:
@@ -94,26 +96,43 @@ func (r reacher) expr(e clause.Expression) string {
 	case clause.NotConditions:
 		return r.exprs(e.Exprs)
 	}
-	if values, ok := comparedValues(e); ok {
+	if column, values, ok := comparison(e); ok {
+		if r.columnAny(column) {
+			return fmt.Sprintf("a comparison on a column of a tenant-owned table: %v", column)
+		}
 		return r.vars(values)
 	}
-	return ""
+	return fmt.Sprintf("an expression the check cannot read: %T", e)
 }
 
-// vars names an argument among vars that reaches a guarded table: an
-// expression whose SQL names one, or a subquery that reads one, or any part
-// of which does, all the way down.
-func (r reacher) vars(vars []any) string {
-	for _, v := range vars {
+// vars names an argument among vars that reaches a guarded table (args).
+func (r reacher) vars(vars []any) string { return r.args(vars, false) }
+
+// args names an argument GORM writes (writtenArgs) that reaches a guarded
+// table: an expression whose SQL names one, a name of one, or a subquery
+// that reads one, or any part of which does, all the way down; or one the
+// check cannot read.
+func (r reacher) args(vars []any, named bool) string {
+	for _, v := range writtenArgs(vars, named) {
 		switch x := v.(type) {
+		case unreadable, gorm.Valuer, clause.Interface:
+			return fmt.Sprintf("an argument that writes SQL the check does not read: %T", v)
+		case clause.Column:
+			if r.column(x) {
+				return "an argument naming a column of a tenant-owned table: " + x.Table + "." + x.Name
+			}
+			continue
+		case clause.Table:
+			if r.g.namesGuarded(x.Name) {
+				return "an argument naming the table " + x.Name
+			}
+			continue
 		case clause.Expression:
 			// An expression argument is written into the SQL as it is.
 			if reason := r.expr(x); reason != "" {
 				return reason
 			}
 			continue
-		case gorm.Valuer:
-			return "an argument that writes SQL of its own the check does not read"
 		}
 		sub, ok := v.(*gorm.DB)
 		if !ok || sub == nil || sub.Statement == nil {
@@ -127,7 +146,7 @@ func (r reacher) vars(vars []any) string {
 			continue
 		}
 		table := subqueryTable(sub)
-		if r.g.guards(table) {
+		if r.g.namesGuarded(table) {
 			return "a subquery on " + table
 		}
 		if _, reason := statementTable(st); reason != "" {
@@ -163,12 +182,12 @@ func (r reacher) clauses(st *gorm.Statement) string {
 			}
 		case clause.From:
 			for _, t := range x.Tables {
-				if r.g.guards(t.Name) || (t.Raw && r.text(t.Name)) {
+				if r.g.namesGuarded(t.Name) || (t.Raw && r.text(t.Name)) {
 					return "a FROM clause naming " + t.Name
 				}
 			}
 			for _, j := range x.Joins {
-				if r.g.guards(j.Table.Name) || (j.Table.Raw && r.text(j.Table.Name)) {
+				if r.g.namesGuarded(j.Table.Name) || (j.Table.Raw && r.text(j.Table.Name)) {
 					return "a FROM clause joining " + j.Table.Name
 				}
 				if reason = r.exprs(j.ON.Exprs); reason == "" && j.Expression != nil {
@@ -211,10 +230,26 @@ func (r reacher) clauses(st *gorm.Statement) string {
 // column reports whether a column names a guarded table: by its table, or,
 // when it is raw SQL, in its text.
 func (r reacher) column(col clause.Column) bool {
-	if col.Table != "" && col.Table != clause.CurrentTable && r.g.guards(col.Table) && !slices.Contains(r.own, col.Table) {
+	if col.Table != "" && col.Table != clause.CurrentTable && r.g.namesGuarded(col.Table) &&
+		!slices.ContainsFunc(r.own, func(t string) bool { return strings.EqualFold(t, col.Table) }) {
 		return true
 	}
 	return col.Raw && r.text(col.Name)
+}
+
+// columnAny is column for the column of a comparison, which GORM takes as
+// a clause.Column, a list of them, or a name.
+func (r reacher) columnAny(column any) bool {
+	switch c := column.(type) {
+	case clause.Column:
+		return r.column(c)
+	case []clause.Column:
+		return slices.ContainsFunc(c, r.column)
+	case string:
+		table, _, qualified := strings.Cut(c, ".")
+		return qualified && r.column(clause.Column{Table: table})
+	}
+	return false
 }
 
 // subqueryTable is the table a subquery reads, parsing its model when GORM

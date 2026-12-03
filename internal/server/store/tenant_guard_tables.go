@@ -54,6 +54,13 @@ func (g *guardTables) guards(name string) bool {
 	return g.owned[name] || child
 }
 
+// namesGuarded reports whether a table name, in any case and quoted or
+// not (SQLite reads table names so), is a tenant-owned or a tenant child
+// table.
+func (g *guardTables) namesGuarded(name string) bool {
+	return g.guards(strings.ToLower(strings.Trim(strings.TrimSpace(name), "`\"[]")))
+}
+
 // mentions reports whether sql names a guarded table other than in a
 // column qualified by one of own (`users.id` in a statement on users).
 func (g *guardTables) mentions(sql string, own []string) bool {
