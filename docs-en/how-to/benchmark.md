@@ -146,7 +146,7 @@ Core session and turn summaries do not depend on detail files; unobserved events
 
 The detail status `incomplete` means the evaluation has ended but the point has no whole per-request detail. The usual cause is a leader change in the control-plane cluster during the few seconds of the detail upload,
 so some detail parts did not reach the member that stores them; the evaluation then carries the warning `BENCHMARK_DETAIL_PARTS_MISSING`, a usable prefix is shown as `truncated`,
-and the timeline states the retained and attempted request counts. Older records without this warning show "cause unknown". Point aggregates are unaffected; to keep per-request detail, use Run Again.
+and the timeline states how many requests it shows and how many were attempted ("The timeline shows m of N attempted requests"). Older records without this warning show "cause unknown". Point aggregates are unaffected; to keep per-request detail, use Run Again.
 
 Enable **Keep per-request details** to download compressed JSONL from a point or the evidence panel. It contains Run, point, session, and turn identities,
 finish_reason, error text, HTTP status, timing, raw usage, and local estimates. Bodies may contain sensitive information,
@@ -166,4 +166,4 @@ images, and startup arguments. Configuration values cannot substitute for logs o
 <!-- translation-source-sha256: ccc5f7a7ffa359583469d7f8fbb4edb89fc3eb27359ca9031ad7ce3825f316ba ### Choose a Load Mode -->
 <!-- translation-source-sha256: c5b36f04f4e5e599581d9aab784a1b91ed28bd76d637cf34e519a5fcbbb50973 ### Set Experience Thresholds -->
 <!-- translation-source-sha256: c3b231348f08f97ababe242abec0e4617299abc20e50ce15ffeb73d2ea31f888 ## Request and Session Evidence -->
-<!-- translation-source-sha256: 1331ba394d6af6c81dd4c5dcf24645b1d670a317040fb112d6a7d2c8becbd9ea ## Export and Compare -->
+<!-- translation-source-sha256: bf8205bb60e59f34d9b5606ead5d639917299324a16464051faba4898933ccc2 ## Export and Compare -->
