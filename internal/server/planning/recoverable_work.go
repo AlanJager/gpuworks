@@ -112,6 +112,21 @@ func RecoveryRankNode(ranks map[int]string, rank int, candidates []string) (stri
 // replica's recovery goes back to its follower nodes too, after its followers
 // were withdrawn with the failed generation. It reads nothing.
 func RecoveryNodes(unit Unit, leader store.Instance, insts []store.Instance, nodeUUIDs map[uint]string) []uint {
+	return recoveryNodes(unit, leader, insts, nodeUUIDs, nodeIDs(nodeUUIDs))
+}
+
+// nodeIDs is nodeUUIDs the other way: the ids by UUID.
+func nodeIDs(nodeUUIDs map[uint]string) map[string]uint {
+	ids := make(map[string]uint, len(nodeUUIDs))
+	for id, uuid := range nodeUUIDs {
+		ids[uuid] = id
+	}
+	return ids
+}
+
+// recoveryNodes is RecoveryNodes with nodeUUIDs the other way (nodeIDs), for
+// a caller that counts several attempts over the same nodes.
+func recoveryNodes(unit Unit, leader store.Instance, insts []store.Instance, nodeUUIDs map[uint]string, ids map[string]uint) []uint {
 	var out []uint
 	add := func(id uint) {
 		if id != 0 && !slices.Contains(out, id) {
@@ -121,10 +136,6 @@ func RecoveryNodes(unit Unit, leader store.Instance, insts []store.Instance, nod
 	add(leader.NodeID)
 	if len(unit.Ranks) < 2 {
 		return out
-	}
-	ids := make(map[string]uint, len(nodeUUIDs))
-	for id, uuid := range nodeUUIDs {
-		ids[uuid] = id
 	}
 	ranks := GenerationRanks(leader, insts, nodeUUIDs)
 	for index, rank := range unit.Ranks {
@@ -158,8 +169,13 @@ func RecoverableByNode(rows store.RecoveryRows, maxAttempts int) map[uint]int {
 			}
 		}
 		insts := byDeployment[dep.ID]
-		for _, r := range recoverableAttempts(dep, insts, listed, maxAttempts) {
-			for _, node := range RecoveryNodes(r.unit, r.attempt, insts, listed) {
+		attempts := recoverableAttempts(dep, insts, listed, maxAttempts)
+		if len(attempts) == 0 {
+			continue
+		}
+		ids := nodeIDs(listed)
+		for _, r := range attempts {
+			for _, node := range recoveryNodes(r.unit, r.attempt, insts, listed, ids) {
 				out[node]++
 			}
 		}

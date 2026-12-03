@@ -33,14 +33,15 @@ type NodeWork struct {
 	// replaced (planning.Recoverable), on the node it failed on and, for a
 	// multi-node replica, on each node its recovery puts a follower rank
 	// back on, whose follower was withdrawn with the failed generation
-	// (planning.RecoveryNodes, counted by planning.RecoverableByNode). A
-	// hold does not stop that recovery, so a
-	// held node with only such instances gets work back without new
-	// scheduling. It is not counted in ActiveInstances: a failed instance
-	// holds no claim on the cards. It drops to 0 when the recovery starts
-	// (the new instance is active), when the retry budget runs out, when the
-	// deployment stops or loses the replica, or when the replica is placed
-	// on another node.
+	// (planning.RecoveryNodes, counted by planning.RecoverableByNode); and
+	// once per deployment a unit's rank node replacement moved back to this
+	// node and the controller starts here again (RecoveryRule.Returned). A
+	// hold does not stop that recovery, so a held node with only such
+	// instances gets work back without new scheduling. It is not counted in
+	// ActiveInstances: a failed instance holds no claim on the cards. It
+	// drops to 0 when the recovery starts (the new instance is active), when
+	// the retry budget runs out, when the deployment stops or loses the
+	// replica, or when the replica is placed on another node.
 	RecoverableInstances int
 }
 

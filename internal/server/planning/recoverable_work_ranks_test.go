@@ -115,3 +115,21 @@ func TestRecoveryRankNode(t *testing.T) {
 		}
 	}
 }
+
+// A follower rank that names several nodes and has none on record is not a
+// recovery's to put on a held node, so its failure counts only on the
+// leader's node; with the follower row on record it counts there too. (A
+// placement names one node per multi-node rank today; the rule does not
+// depend on it.)
+func TestRecoveryNodesOfARankWithSeveralCandidates(t *testing.T) {
+	uuids := map[uint]string{1: "lead", 2: "follow", 3: "other"}
+	unit := Unit{Ranks: []UnitRank{{Nodes: []string{"lead"}}, {Nodes: []string{"follow", "other"}}}}
+	leader := store.Instance{UUID: "l", NodeID: 1, State: proto.InstFailed, DistGroup: "g", DistAttempt: 1}
+	if got := RecoveryNodes(unit, leader, []store.Instance{leader}, uuids); fmt.Sprint(got) != "[1]" {
+		t.Fatalf("recovery nodes without the follower on record = %v, want [1]", got)
+	}
+	follower := store.Instance{UUID: "f", NodeID: 3, State: proto.InstRemoving, Headless: true, NodeRank: 1, DistGroup: "g", DistAttempt: 1}
+	if got := RecoveryNodes(unit, leader, []store.Instance{leader, follower}, uuids); fmt.Sprint(got) != "[1 3]" {
+		t.Fatalf("recovery nodes with the follower on record = %v, want [1 3]", got)
+	}
+}

@@ -67,8 +67,9 @@ type extensionSet struct {
 	state   atomic.Pointer[pushstate.State]
 	// recovery counts the failed instances the controller may still recover
 	// in place (planning.RecoverableByNode, with the controller's own retry
-	// budget), for Host.NodeFleetWork and the work watch alike, so both
-	// count a deployment again only when its rows moved.
+	// budget) and the ranks it moved back to a returning node
+	// (Retries.ReturnedRanks), for Host.NodeFleetWork and the work watch
+	// alike, so both count a deployment again only when its rows moved.
 	recovery *store.RecoveryCounts
 }
 
@@ -104,7 +105,7 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	}()
 	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.store), a.log.With("component", "scheduling_holds"), holdPassFloor),
 		accounts: accounts.NewRegistry(accountStore{a.store}, cfg.AuthExternalProvision, a.log.With("component", "accounts"))}
-	set.recovery = store.NewRecoveryCounts(store.RecoveryRule{Count: planning.RecoverableByNode, Attempts: a.ctrl.Retries().MaxAttempts}, store.NodeWorkMaxAge)
+	set.recovery = store.NewRecoveryCounts(store.RecoveryRule{Count: planning.RecoverableByNode, Attempts: a.ctrl.Retries().MaxAttempts, Returned: a.ctrl.Retries().ReturnedRanks}, store.NodeWorkMaxAge)
 	set.work = store.NewNodeWorkWatch(a.store, a.log.With("component", "node_work"), store.NodeWorkFloor, store.NodeWorkMaxAge, set.recovery)
 	set.services = append(set.services, set.work.Run)
 	section := serverconfig.File{Extensions: cfg.Sections}
