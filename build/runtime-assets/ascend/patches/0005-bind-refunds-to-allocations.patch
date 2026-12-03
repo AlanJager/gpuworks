@@ -225,7 +225,7 @@ index f145749..8307d20 100644
  
  int memory_accounted_used(size_t *used)
 diff --git a/test/acl_memory_adapter_test.c b/test/acl_memory_adapter_test.c
-index 7c12970..5516230 100644
+index 7c12970..7016aef 100644
 --- a/test/acl_memory_adapter_test.c
 +++ b/test/acl_memory_adapter_test.c
 @@ -22,6 +22,7 @@ static size_t pointer_bytes;
@@ -236,7 +236,56 @@ index 7c12970..5516230 100644
  LogConfig g_log_config;
  void log_print(EnpuLogLevel level, const char *filename, int line, const char *format, ...)
  {
-@@ -202,6 +203,72 @@ static void check_mixed_allocations(void)
+@@ -44,7 +45,14 @@ static aclError vendor_set_device(int32_t device)
+ 
+ static aclError vendor_info(aclrtMemAttr attr, size_t *available, size_t *total)
+ {
+-    (void)attr;
++    if (attr == ACL_DDR_MEM) {
++        *total = limit / 2;
++        *available = block;
++        return ACL_SUCCESS;
++    }
++    if (attr != ACL_HBM_MEM) {
++        return ACL_ERROR_INVALID_PARAM;
++    }
+     *total = layout == CANN_SEPARATE ? limit : 4 * limit;
+     *available = *total - separate_used;
+     return ACL_SUCCESS;
+@@ -128,6 +136,8 @@ static void check_layout(void)
+     CHECK(memory_layout(vendor_info, NULL, vendor_allocate) == CANN_UNKNOWN);
+     void *pointer = NULL;
+     CHECK(aclrtMalloc(&pointer, block, ACL_MEM_MALLOC_NORMAL_ONLY) != ACL_SUCCESS);
++    CHECK(aclrtSetDevice(0) != ACL_SUCCESS && device_selections == 0);
++    CHECK(aclrtFree(&allocation) != ACL_SUCCESS);
+     CHECK(allocations == 0);
+ }
+ 
+@@ -141,6 +151,14 @@ static void check_integrated_allocations(void)
+     expect_usage(0);
+     CHECK(aclrtMalloc(&pointer, block, ACL_MEM_MALLOC_NORMAL_ONLY) == ACL_SUCCESS);
+     expect_usage(block);
++    CHECK(aclrtSetDevice(0) == ACL_SUCCESS);
++    CHECK(initialized == 1 && post_device == 2 && device_selections == 3);
++    expect_usage(block);
++
++    size_t available = 0, total = 0;
++    CHECK(aclrtGetMemInfo(ACL_DDR_MEM, &available, &total) == ACL_SUCCESS);
++    CHECK(total == limit / 2 && available == block);
++    CHECK(aclrtGetMemInfo(ACL_HBM_MEM_HUGE, &available, &total) == ACL_ERROR_INVALID_PARAM);
+     refuse_release = true;
+     CHECK(aclrtFree(pointer) != ACL_SUCCESS);
+     expect_usage(block);
+@@ -174,7 +192,7 @@ static void check_separate_runtime(void)
+ {
+     layout = CANN_SEPARATE;
+     void *pointer = NULL;
+-    CHECK(aclrtSetDevice(0) == ACL_SUCCESS && post_device == 1 && initialized == 1);
++    CHECK(aclrtSetDevice(0) == ACL_SUCCESS && post_device == 2 && initialized == 1);
+     CHECK(aclrtMalloc(&pointer, block, ACL_MEM_MALLOC_NORMAL_ONLY) == ACL_SUCCESS);
+     expect_usage(block);
+     CHECK(aclrtFree(pointer) == ACL_SUCCESS);
+@@ -202,6 +220,72 @@ static void check_mixed_allocations(void)
      expect_usage(0);
  }
  
@@ -309,7 +358,7 @@ index 7c12970..5516230 100644
  int main(void)
  {
      snprintf(shm_id, sizeof(shm_id), "acl-memory-test-%ld", (long)getpid());
-@@ -213,6 +280,8 @@ int main(void)
+@@ -213,6 +297,8 @@ int main(void)
      check_integrated_allocations();
      check_mixed_allocations();
      check_separate_runtime();

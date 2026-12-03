@@ -4,6 +4,17 @@ and dispatch table at the ACL boundary on that layout so the first compute
 kernel can use the same device state as the existing rt hooks. On the split
 runtime those hooks already own initialization and quota enforcement.
 
+In the qualified torch_npu caching allocator, ordinary segments use
+aclrtMallocAlign32 with aclrtMalloc as the fallback. Expandable segments
+and the vLLM-Ascend CAMem allocator use aclrtMallocPhysical. In CANN 9.2.1
+the aligned entry calls the internal allocator directly. These paths do
+not require a second charge at the public aclrtMalloc entry.
+
+aclrtGetMemInfo queries a device pool, including device DDR. On the
+integrated layout keep the vendor's selected pool and error, and cap
+successful results by the slice balance. Host and NUMA physical
+allocations are distinguished by their location.
+
 The device-free test uses the same ledger as the shipped interposer and
 substitutes the vendor memory provider. Framework-level accounting also
 requires validation against the consuming image.

@@ -30,7 +30,9 @@ func (ascendPartitionInjector) applyWithUsageMount(e *Engine, ctx context.Contex
 	if len(spec.GPUIndexes) != 1 {
 		return false, "Ascend logical slicing currently requires exactly one GPU per instance"
 	}
-	e.seedImageLoaderEnv(ctx, ws, accelerator.EnvLDLibraryPath, accelerator.EnvLDPreload)
+	if err := e.seedImageLoaderEnv(ctx, ws, accelerator.EnvLDLibraryPath, accelerator.EnvLDPreload); err != nil {
+		return false, fmt.Sprintf("inspect Ascend image %q for loader environment: %v", ws.Image, err)
+	}
 	e.partitionMu.Lock()
 	defer e.partitionMu.Unlock()
 	physicalID := spec.GPUIndexes[0]
@@ -180,10 +182,10 @@ func exactAscendAssetDir(root, aliasDir, dir string) bool {
 
 // Runtime env overrides replace image defaults. Preserve the requested loader
 // variables before the partition backend adds its driver paths or libraries.
-func (e *Engine) seedImageLoaderEnv(ctx context.Context, ws *agentruntime.WorkloadSpec, keys ...string) {
+func (e *Engine) seedImageLoaderEnv(ctx context.Context, ws *agentruntime.WorkloadSpec, keys ...string) error {
 	inspector, ok := e.Driver().(agentruntime.ImageInspector)
 	if !ok {
-		return
+		return nil
 	}
 	var imageEnv map[string]string
 	for _, key := range keys {
@@ -193,18 +195,23 @@ func (e *Engine) seedImageLoaderEnv(ctx context.Context, ws *agentruntime.Worklo
 		}
 		if imageEnv == nil {
 			inspection, err := inspector.InspectImage(ctx, ws.Image)
-			if err != nil || len(inspection.Env) == 0 {
-				return
+			if err != nil {
+				return err
+			}
+			if inspection.Env == nil {
+				// Legacy udocker resolves the image environment after materialization.
+				return nil
 			}
 			imageEnv = inspection.Env
 		}
-		if value := strings.TrimSpace(imageEnv[key]); value != "" {
+		if value := strings.TrimSpace(imageEnv[key]); value != "" || key == accelerator.EnvLDPreload {
 			if ws.Env == nil {
 				ws.Env = make(map[string]string)
 			}
 			ws.Env[key] = value
 		}
 	}
+	return nil
 }
 
 // lowestFreeVirtualNPUID allocates a stable per-card virtual NPU id. An
