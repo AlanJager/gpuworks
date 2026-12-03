@@ -29,6 +29,7 @@ func TestTenantGuardReadsParentsInsideGroupedConditions(t *testing.T) {
 	refused(t, "a map with another tenant's key", h.Where(map[string]any{"key_id": 2, "deployment_id": 1}).Find(&grants).Error)
 	refused(t, "a nested Where with another tenant's deployment", h.Where(h.Where("deployment_id = ?", 2).Where("kind = ?", "a")).Find(&evs).Error)
 	refused(t, "a nested Where with an OR", h.Where(h.Where("deployment_id = ?", 1).Or("kind = ?", "a")).Find(&evs).Error)
+	refused(t, "a key predicate inside a literal", h.Where("id > ? AND kind <> ' AND deployment_id = ? AND '", 0, 1).Find(&evs).Error)
 	refused(t, "a nested Where with a bare OR", h.Where(h.Where("deployment_id = ?", 1).Where("kind = ?\nOR 1 = 1", "a")).Find(&evs).Error)
 }
 

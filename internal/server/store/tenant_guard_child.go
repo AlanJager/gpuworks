@@ -207,8 +207,9 @@ var andWord = regexp.MustCompile(`(?i)\s+and\s+`)
 // splitAnds splits the conditions ANDed at the top of a WHERE into their
 // parts, so a key predicate among them is read like one given on its own: a
 // condition written as `a = ? AND b = ?`, each part with its own arguments,
-// when it has no parenthesis and no OR; and a group of conditions (a struct
-// or map with several fields, a nested Where) when no OR stands in it.
+// when it has no parenthesis, no quote and no OR; and a group of
+// conditions (a struct or map with several fields, a nested Where) when no
+// OR stands in it.
 func splitAnds(exprs []clause.Expression) []clause.Expression {
 	var out []clause.Expression
 	for _, e := range exprs {
@@ -240,7 +241,9 @@ func groupHasOr(exprs []clause.Expression) bool {
 }
 
 func splitExpr(x clause.Expr) []clause.Expression {
-	if strings.ContainsAny(x.SQL, "()") || orWord.MatchString(x.SQL) || x.WithoutParentheses {
+	// A quote could hold an AND that is not one, with a key predicate
+	// inside a literal; such a condition is read whole.
+	if strings.ContainsAny(x.SQL, "()'\"`[") || orWord.MatchString(x.SQL) || x.WithoutParentheses {
 		return []clause.Expression{x}
 	}
 	parts := andWord.Split(x.SQL, -1)
