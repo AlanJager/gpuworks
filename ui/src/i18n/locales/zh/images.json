@@ -184,7 +184,7 @@
     "removeConfirmOk": "删除",
     "pullingFrom": "正在从 {{source}} 拉取",
     "pullingPending": "选择来源中",
-    "registryObservationHint": "此镜像从仓库拉取，进度由目标节点上报。节点间同步时才会记录直传或中继路径。",
+    "registryObservationHint": "仓库拉取进度由目标节点上报。",
     "sourceUnknown": "未记录",
     "sourceUnknownHelp": "镜像已在节点上，但平台没有它的拉取记录：例如部署启动时由副本自己拉取，或在节点上手动拉取。",
     "sourceMirror": "Mirror",

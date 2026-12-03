@@ -19,7 +19,7 @@ import time
 from playwright.sync_api import expect
 from dialog_checks import (
     assert_dialog_shell, assert_nested_dismissals, cancel_button, close_button, escape, mask)
-from image_catalog import button, cleanup, imported_series, observe, open_custom, read_detail, strings
+from image_catalog_helpers import button, cleanup, imported_series, observe, open_custom, read_detail, strings
 from image_runtime_runner import run
 from platform_token_read_revoke import check
 

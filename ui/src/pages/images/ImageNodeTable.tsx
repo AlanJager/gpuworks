@@ -15,6 +15,7 @@ import { formatTime } from "../../i18n/datetime";
 import {
   archiveURLDialogValue,
   bytes,
+  imageNodeAcquisition,
   imageSourceOptions,
   isArchiveURL,
   peerSources,
@@ -133,6 +134,34 @@ export default function ImageNodeTable({
       { value: "local", label: t("nodeTable.localOption"), disabled: !isAdmin },
     ];
   };
+  const recordedSource = (row: ImageNode) => {
+    const active = row.state !== "present";
+    const source = row.source?.trim() || "";
+    const acquisition = imageNodeAcquisition(row, selectedVersion);
+    if (acquisition === "peer") {
+      const node = row.source_node_name || row.source_node_uuid?.slice(0, 8);
+      return <Badge size="sm" color="cyan">{node ? t("nodeTable.peerFrom", { node }) : t("action.source.peer")}</Badge>;
+    }
+    if (acquisition === "registry") {
+      const label = source === "mirror" ? t("nodeTable.sourceMirror") : source === "quay" ? "Quay" : source === "huaweicloud" ? "Huawei Cloud"
+        : registryName(source === "direct" ? selectedVersion.image_ref : source);
+      return <Badge size="sm" status={active ? "info" : undefined} title={source}>{active ? t("nodeTable.pullingFrom", { source: label }) : label}</Badge>;
+    }
+    if (acquisition === "archive" || acquisition === "runtime") {
+      const key = source === "local" ? "sourceLocal" : source === "runtime" ? "sourceRuntime"
+        : source === "offline" ? "offline" : source === "url-relay" ? "sourceURLRelay" : "sourceURL";
+      return <Badge size="sm" status={active ? "info" : "neutral"}>{t(`nodeTable.${key}`)}</Badge>;
+    }
+    if (active) {
+      const key = row.state === "pulling" && !source ? "nodeTable.pullingPending" : "nodeTable.sourceUnknown";
+      return <span className="text-fg-muted">{t(key)}</span>;
+    }
+    return (
+      <Tooltip content={t("nodeTable.sourceUnknownHelp")}>
+        <span className="text-fg-muted">{t("nodeTable.sourceUnknown")}</span>
+      </Tooltip>
+    );
+  };
   // The row's own facts beyond its state, and the actions on an image the node
   // already holds: one step down from the row, so the row keeps to what the
   // table is read for and the actions that move bytes (detailDrawer.css).
@@ -140,6 +169,8 @@ export default function ImageNodeTable({
     const displayMessage = row.transfer_error_code
       ? productMessageText(common, { code: row.transfer_error_code, params: { reason: row.message ?? "" }, message: row.message ?? "" }) : row.message;
     const at = row.updated_at ? Date.parse(row.updated_at) : NaN;
+    const acquisition = imageNodeAcquisition(row, selectedVersion);
+    const observePeer = acquisition === "peer" || acquisition === "unknown";
     return (
       <div className="image-node-extra">
         <dl className="detail-extra image-node-facts">
@@ -165,13 +196,20 @@ export default function ImageNodeTable({
             <dt>{t("nodeTable.column.message")}</dt>
             <dd><span className={row.state === "failed" || row.transfer_error_code ? "text-fg-warning" : undefined}>{displayMessage || "—"}</span></dd>
           </div>
+          {row.transfer_id && !observePeer && (
+            <div className="image-node-message">
+              <dt>{common("peerTransfer.transferId")}</dt>
+              <dd><code>{row.transfer_id}</code></dd>
+            </div>
+          )}
         </dl>
-        {row.transfer_id && (
+        {row.transfer_id && acquisition === "registry" && <p className="text-fg-muted">{t("nodeTable.registryObservationHint")}</p>}
+        {row.transfer_id && observePeer && (
           <PeerTransferDetails
             key={row.transfer_id}
             transferId={row.transfer_id}
             transferErrorCode={row.transfer_error_code}
-            emptyDetailsHint={row.state === "pulling" ? t("nodeTable.registryObservationHint") : common("peerTransfer.unknown")}
+            showEmptyFields
           />
         )}
         <div className="detail-extra-actions flex flex-wrap items-center gap-2">
@@ -281,53 +319,7 @@ export default function ImageNodeTable({
       width: 190,
       className: "image-node-source",
       render: (_: unknown, row: ImageNode) =>
-        row.state === "present" ? (
-          row.source_node_uuid ? (
-            <Badge size="sm" color="cyan">{t("nodeTable.peerFrom", {
-              node: row.source_node_name || row.source_node_uuid.slice(0, 8),
-            })}</Badge>
-          ) : row.source === "quay" ? (
-            <Badge size="sm">Quay</Badge>
-          ) : row.source === "huaweicloud" ? (
-            <Badge size="sm">Huawei Cloud</Badge>
-          ) : row.source === "mirror" ? (
-            <Badge size="sm">{t("nodeTable.sourceMirror")}</Badge>
-          ) : row.source === "local" || row.source === "runtime" ? (
-            <Badge size="sm" status="neutral">{t(row.source === "runtime" ? "nodeTable.sourceRuntime" : "nodeTable.sourceLocal")}</Badge>
-          ) : row.source === "offline" ? (
-            <Badge size="sm">{t("nodeTable.offline")}</Badge>
-          ) : row.source === "url" ? (
-            <Badge size="sm">{t("nodeTable.sourceURL")}</Badge>
-          ) : row.source === "url-relay" ? (
-            <Badge size="sm">{t("nodeTable.sourceURLRelay")}</Badge>
-          ) : row.source && /[./]/.test(row.source) ? (
-            // The node reports the reference it pulled; its registry is the source.
-            <Badge size="sm" title={row.source}>{registryName(row.source)}</Badge>
-          ) : row.source ? (
-            <Badge size="sm">{registryName(selectedVersion.image_ref)}</Badge>
-          ) : (
-            // Present without a recorded transfer: a replica pulled it at
-            // launch, or someone pulled it on the node by hand.
-            <Tooltip content={t("nodeTable.sourceUnknownHelp")}>
-              <span className="text-fg-muted">{t("nodeTable.sourceUnknown")}</span>
-            </Tooltip>
-          )
-        ) : row.state === "pulling" || row.state === "syncing" ? (
-          // A transfer in flight: where the bytes come from right now - the
-          // node copying it over, or the registry of the reference the node
-          // is pulling (it reports each candidate as it tries it).
-          row.source_node_uuid ? (
-            <Badge size="sm" color="cyan">{t("nodeTable.peerFrom", {
-              node: row.source_node_name || row.source_node_uuid.slice(0, 8),
-            })}</Badge>
-          ) : row.source === "local" || row.source === "runtime" ? (
-            <Badge size="sm" status="info">{t(row.source === "runtime" ? "nodeTable.sourceRuntime" : "nodeTable.sourceLocal")}</Badge>
-          ) : row.source && /[./]/.test(row.source) ? (
-            <Badge size="sm" status="info" title={row.source}>{t("nodeTable.pullingFrom", { source: registryName(row.source) })}</Badge>
-          ) : (
-            <span className="text-fg-muted">{t("nodeTable.pullingPending")}</span>
-          )
-        ) : (
+        row.state === "present" || row.state === "pulling" || row.state === "syncing" ? recordedSource(row) : (
           // A click in the picker must not also expand the row.
           <span onClick={(event) => event.stopPropagation()}>
             <Select size="sm" value={modeFor(selectedVersion, row)} onValueChange={(value) => setMode(selectedVersion, row.node_uuid, value)}>

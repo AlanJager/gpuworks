@@ -4,13 +4,15 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { createI18n } from "./helpers/dom.ts";
 import type { PeerTransferSnapshot } from "../src/peerTransferTypes.ts";
+import type { ImageCatalogEntry, ImageNode } from "../src/api.ts";
 
 const { i18n, locale } = await createI18n(["common", "images"]);
 const copy = locale.common.peerTransfer;
-const { cleanup, render, screen } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { api } = await import("../src/api.ts");
 const { PeerTransferDetails } = await import("../src/components/peerTransfer/PeerTransferDetails.tsx");
+const { default: ImageNodeTable } = await import("../src/pages/images/ImageNodeTable.tsx");
 const original = api.peerTransfers;
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); api.peerTransfers = original; globalThis.fetch = originalFetch; });
@@ -71,28 +73,83 @@ test("missing evidence remains unknown and does not invent zero progress", async
   for (const value of [copy.relay, "0 B/s", copy.forwarded]) assert.equal(screen.queryByText(value), null);
 });
 
-for (const { scenario, hint, active } of [
-  { scenario: "registry pull", hint: locale.images.nodeTable.registryObservationHint, active: [] },
-  { scenario: "peer transfer with only another attempt observed", hint: copy.unknown,
-    active: [{ ...snapshot().active[0], transfer_id: "different-attempt", updated_at: "2026-11-11T03:52:00Z" }] },
-]) {
-  test(`image observations retain unknown fields for a ${scenario}`, async () => {
-    api.peerTransfers = async () => ({ ...snapshot(), active });
+test("the expanded image row reads peer observations only when the transfer could be a node copy", async () => {
+  const image = locale.images.nodeTable;
+  const calls: string[] = [];
+  api.peerTransfers = async id => {
+    calls.push(id!);
+    const data = snapshot();
+    data.active[0] = { ...data.active[0], kind: "image", transfer_id: id!, updated_at: "2026-11-11T04:00:00Z" };
+    return data;
+  };
+  const cases: Array<{ source?: string; source_node_uuid?: string; transfer_error_code?: string; state: string; expect: "registry" | "other" | "peer" }> = [
+    { source: "direct", state: "pulling", expect: "registry" },
+    { source: "quay", state: "pulling", expect: "registry" },
+    { source: "mirror", state: "pulling", expect: "registry" },
+    { source: "huaweicloud", state: "pulling", expect: "registry" },
+    { source: "example.org:5043/team/image:v1", state: "pulling", expect: "registry" },
+    { source: "url", state: "syncing", expect: "other" },
+    { source: "url-relay", state: "syncing", expect: "other" },
+    { source: "local", state: "syncing", expect: "other" },
+    { source: "runtime", state: "syncing", expect: "other" },
+    { source: "offline", state: "present", expect: "other" },
+    { source: "peer", state: "syncing", expect: "peer" },
+    { source_node_uuid: "origin", state: "pulling", expect: "peer" },
+    { source: "direct", source_node_uuid: "origin", state: "pulling", expect: "peer" },
+    { transfer_error_code: "PEER_RELAY_BUSY", state: "failed", expect: "peer" },
+    { state: "pulling", expect: "peer" },
+    { source: "legacy-source", state: "syncing", expect: "peer" },
+  ];
+  const nodes: ImageNode[] = cases.map(({ expect: _kind, ...node }, index) => ({
+    node_uuid: `target-${index}`, node_name: `Host ${index}`, node_state: "online",
+    transfer_id: `attempt-${index}`, updated_at: "", ...node,
+  }));
+  const version = { id: 1, image_ref: "registry.example/image:v1", registry_sources: [], nodes } as ImageCatalogEntry;
+  const noop = () => {};
+  render(<I18nextProvider i18n={i18n}><ImageNodeTable selectedVersion={version} inspecting={null}
+    availablePeer={() => false} modeFor={() => "auto"} setMode={noop} pullVersion={noop} probeImage={async () => {}}
+    syncFromPeer={async () => {}} pullFromURL={async () => {}} importFromPath={async () => {}}
+    inspectVersion={noop} cancelTransfer={noop} removeFromNode={noop} repullVersion={noop} /></I18nextProvider>);
+  for (const [index, scenario] of cases.entries()) {
+    const row = within(screen.getByText(nodes[index].node_name, { exact: true }).closest("tr")!);
+    const id = nodes[index].transfer_id!;
+    const before = calls.length;
+    fireEvent.click(row.getByRole("button", { name: locale.common.resourceTable.expandRow }));
+    await screen.findByText(id, { exact: true });
+    if (scenario.expect === "peer") {
+      await screen.findByText(copy.relay);
+      const fields = observationFields();
+      assert.equal(fields[copy.transport], copy.relay);
+      assert.equal(fields[copy.phase], copy.phases.transferring);
+      assert.notEqual(fields[copy.observedAt], "—");
+      assert.deepEqual(calls.slice(before), [id]);
+    } else {
+      assert.equal(screen.queryByRole("region", { name: copy.title }), null, id);
+      assert.equal(screen.queryByText(copy.history), null);
+      assert.equal(calls.length, before);
+    }
+    assert.equal(Boolean(screen.queryByText(image.registryObservationHint)), scenario.expect === "registry", id);
+    fireEvent.click(row.getByRole("button", { name: locale.common.resourceTable.collapseRow }));
+  }
+});
 
-    show({ emptyDetailsHint: hint });
-    assert.equal((await screen.findByText(hint)).getAttribute("role"), "status");
-    assert.deepEqual(observationFields(), {
-      [copy.transport]: "—",
-      [copy.phase]: "—",
-      [copy.observedAt]: "—",
-    });
-    assert.equal(screen.queryByText(copy.relay), null);
+test("another attempt's observation supplies no path, phase or timestamp for a peer copy", async () => {
+  const data = snapshot();
+  data.active[0].transfer_id = "different-attempt";
+  api.peerTransfers = async () => data;
+  show({ showEmptyFields: true });
+  assert.equal((await screen.findByText(copy.unknown)).getAttribute("role"), "status");
+  assert.deepEqual(observationFields(), {
+    [copy.transport]: "—",
+    [copy.phase]: "—",
+    [copy.observedAt]: "—",
   });
-}
+  assert.equal(screen.queryByText(copy.relay), null);
+});
 
 test("a persisted busy image shows waiting only in the phase definition", async () => {
   api.peerTransfers = async () => ({ ...snapshot(), active: [] });
-  show({ transferErrorCode: "PEER_RELAY_BUSY", emptyDetailsHint: copy.unknown });
+  show({ transferErrorCode: "PEER_RELAY_BUSY", showEmptyFields: true });
   const waiting = await screen.findByText(copy.phaseWaiting);
   assert.equal(waiting.getAttribute("role"), "status");
   assert.deepEqual(observationFields(), {

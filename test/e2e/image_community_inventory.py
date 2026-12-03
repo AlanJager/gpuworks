@@ -1,7 +1,7 @@
 """First-open inventory of the community image drawer."""
 from __future__ import annotations
 
-from image_catalog import button
+from image_catalog_helpers import button
 from platform_token_read_revoke import check
 from playwright.sync_api import expect
 

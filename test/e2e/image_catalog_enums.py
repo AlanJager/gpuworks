@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
 
-from image_catalog import archive_method, button, cleanup, imported_series, observe, open_custom, read_detail, select, strings
+from image_catalog_helpers import archive_method, button, cleanup, imported_series, observe, open_custom, read_detail, select, strings
 from image_catalog_runner import run
 from platform_token_read_revoke import check, collection
 
@@ -176,5 +176,5 @@ def test_image_enum_options(page, server, artifacts, report, locale):
 if __name__ == "__main__":
     raise SystemExit(run({"engines": test_image_enum_options, "frameworks": test_image_enum_options,
                           "architectures": test_image_enum_options}, entry_path=Path(__file__),
-                         product_sources=["test/e2e/image_catalog.py", "ui/src/pages/ImagesPage.tsx", "ui/src/pages/images/ImageVersionColumns.tsx",
+                         product_sources=["ui/src/pages/ImagesPage.tsx", "ui/src/pages/images/ImageVersionColumns.tsx",
                                           "internal/server/api/images_catalog_import.go"]))

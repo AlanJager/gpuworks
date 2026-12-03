@@ -48,6 +48,7 @@ export function stateTag(t: TFunction, state: string) {
 }
 
 export function registryName(ref: string) {
+  if (!ref.includes("/")) return "Docker Hub";
   const host = ref.split("/")[0].toLowerCase();
   if (!host.includes(".") && !host.includes(":") && host !== "localhost")
     return "Docker Hub";
@@ -56,6 +57,19 @@ export function registryName(ref: string) {
   if (host.includes("myhuaweicloud.com")) return "Huawei Cloud";
   if (host.includes("modelscope-registry")) return "ModelScope Registry";
   return host;
+}
+
+/** The source node identifies a peer copy even on agents that omitted the source label. */
+export function imageNodeAcquisition(row: ImageNode, version: ImageCatalogEntry) {
+  const source = row.source?.trim();
+  if (row.source_node_uuid || source === "peer" || row.transfer_error_code?.startsWith("PEER_")) return "peer";
+  if (!source) return "unknown";
+  if (source === "runtime") return "runtime";
+  if (["local", "url", "url-relay", "offline"].includes(source) || isArchiveURL(source)) return "archive";
+  // The server records the candidate class; the agent later reports the actual image reference.
+  if (["direct", "mirror", "quay", "huaweicloud"].includes(source) || source === version.image_ref ||
+      version.registry_sources?.includes(source) || /^(?:[\w.-]+(?::\d+)?\/)*[\w.-]+:[\w.-]+$/.test(source)) return "registry";
+  return "unknown";
 }
 
 export type ImageSourceOption = {

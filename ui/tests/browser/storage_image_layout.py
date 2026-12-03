@@ -63,7 +63,7 @@ window.fetch = async (input, init = {}) => {
   const request = input instanceof Request ? input : null;
   const url = new URL(request ? request.url : String(input), location.href);
   const method = String(init.method ?? request?.method ?? 'GET').toUpperCase();
-  if (method !== 'GET' || url.origin !== location.origin || url.pathname !== '/api/v1/peer-transfers' ||
+  if (pulling || method !== 'GET' || url.origin !== location.origin || url.pathname !== '/api/v1/peer-transfers' ||
       [...url.searchParams].length !== 1 || url.searchParams.get('transfer_id') !== 'mock-transfer-1234567890abcdef') {
     const unexpected = `${method} ${url.href}`;
     window.unexpectedRequests.push(unexpected);
@@ -219,13 +219,10 @@ class StorageImageLayout(unittest.TestCase):
                     expect(absent.get_by_role('combobox',name=labels['column']['source'])).to_be_enabled()
                     expect(pull).to_be_enabled()
                     row.get_by_role('button',name=common['resourceTable']['expandRow']).click()
-                    observation=page.get_by_role('region',name=transfer['title'])
-                    expect(observation.get_by_role('status')).to_have_text(labels['registryObservationHint'])
-                    for field in ('transport', 'phase', 'observedAt'):
-                        term = observation.get_by_text(transfer[field], exact=True)
-                        expect(term).to_be_visible()
-                        expect(term.locator('..').locator('dd')).to_have_text('—')
-                    expect(observation.get_by_role('button',name=transfer['refresh'])).to_be_enabled()
+                    expect(page.get_by_text(labels['registryObservationHint'],exact=True)).to_be_visible()
+                    expect(page.get_by_text('mock-transfer-1234567890abcdef',exact=True)).to_be_visible()
+                    expect(page.get_by_role('region',name=transfer['title'])).to_have_count(0)
+                    expect(page.get_by_role('button',name=transfer['refresh'])).to_have_count(0)
 
                     metrics=row.evaluate("""row => {
                       const viewport=row.closest('[data-slot="table-container"]');
@@ -251,7 +248,7 @@ class StorageImageLayout(unittest.TestCase):
                         }
                       }
                       const details=viewport.querySelector('.image-node-extra');
-                      const section=details.querySelector('section');
+                      const hint=details.querySelector(':scope > p');
                       const typography=[];
                       const visibleText=document.createTreeWalker(viewport,NodeFilter.SHOW_TEXT);
                       for (let node=visibleText.nextNode(); node; node=visibleText.nextNode()) {
@@ -267,7 +264,7 @@ class StorageImageLayout(unittest.TestCase):
                       cancelText.selectNodeContents(row.querySelector('.image-node-action [data-slot="button-label"]'));
                       const cancelLines=new Set([...cancelText.getClientRects()].filter(box=>box.width).map(box=>Math.round(box.top))).size;
                       const fields=details.querySelector('dl');
-                      const leftEdges=[fields,section,details.querySelector('.detail-extra-actions')].map(el=>rect(el).left);
+                      const leftEdges=[fields,hint,details.querySelector('.detail-extra-actions')].map(el=>rect(el).left);
                       const uuid=fields.querySelector('dd code');
                       const idText=document.createRange();
                       idText.selectNodeContents(uuid.firstChild);
@@ -284,7 +281,7 @@ class StorageImageLayout(unittest.TestCase):
                         progressTrackWidth:rect(row.querySelector('[role="progressbar"]')).width,
                         clippedPickers, copyBesideId, tableOverflow:viewport.scrollWidth-viewport.clientWidth,
                         pageOverflow:document.documentElement.scrollWidth-innerWidth,
-                        detailsInside:inside(rect(details),rect(viewport)) && inside(rect(section),rect(viewport)),
+                        detailsInside:inside(rect(details),rect(viewport)) && inside(rect(hint),rect(viewport)),
                         detailsOverflow:details.scrollWidth-details.clientWidth,
                         alignment:Math.max(...leftEdges)-Math.min(...leftEdges), typography, clippedIds, cancelLines};
                     }""")

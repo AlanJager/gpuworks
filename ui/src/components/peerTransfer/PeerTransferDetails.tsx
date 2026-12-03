@@ -7,11 +7,10 @@ import { HelpTip } from "../../ui-kit/HelpTip";
 
 // Runtime observations supplement the existing target-side progress ledger.
 // Their absence never means that the transfer failed or that its bytes are zero.
-export function PeerTransferDetails({ transferId, transferErrorCode, emptyDetailsHint }: {
+export function PeerTransferDetails({ transferId, transferErrorCode, showEmptyFields = false }: {
   transferId: string;
   transferErrorCode?: string;
-  /** Keep the observation fields visible and explain missing values. */
-  emptyDetailsHint?: string;
+  showEmptyFields?: boolean;
 }) {
   const { t } = useTranslation("common");
   const { data, loading, error, refetch } = usePolling(
@@ -30,7 +29,7 @@ export function PeerTransferDetails({ transferId, transferErrorCode, emptyDetail
     return <section aria-label={label}>{identity}<p role="status">{t("peerTransfer.unavailable")}</p>{refresh}</section>;
   }
   if (!data) return null;
-  const showFields = Boolean(observation || emptyDetailsHint);
+  const showFields = Boolean(observation || showEmptyFields);
   const waiting = !observation && transferErrorCode === "PEER_RELAY_BUSY";
   const transport = observation?.transport;
   const path = transport === "direct" ? t("peerTransfer.direct") : transport === "relay" ? t("peerTransfer.relay") : t("peerTransfer.unknownTransport");
@@ -54,7 +53,7 @@ export function PeerTransferDetails({ transferId, transferErrorCode, emptyDetail
         <div><dt>{t("peerTransfer.rateWait")}</dt><dd>{(observation.rate_wait_ms / 1000).toFixed(1)} s</dd></div>
       </>}
     </dl> : <p role="status">{waiting ? phase : t("peerTransfer.unknown")}</p>}
-    {!observation && !waiting && emptyDetailsHint && <p role="status">{emptyDetailsHint}</p>}
+    {!observation && !waiting && showEmptyFields && <p role="status">{t("peerTransfer.unknown")}</p>}
     <p className="flex items-center gap-1 text-label text-fg-muted">{t("peerTransfer.serverBudget")}: {formatBytes(data.policy.rate_limit_bps)}/s · {t("peerTransfer.active", { active: data.active_relay_count, max: data.policy.max_active })}<HelpTip content={t("peerTransfer.accountingHelp")} /></p>
     <p className="text-label text-fg-muted">{t("peerTransfer.history")}</p>
   </section>;

@@ -184,7 +184,7 @@
     "removeConfirmOk": "Delete",
     "pullingFrom": "Pulling from {{source}}",
     "pullingPending": "Choosing a source",
-    "registryObservationHint": "The target node reports progress for this registry pull. Direct and relay paths are recorded for transfers between nodes.",
+    "registryObservationHint": "The target node reports progress for this registry pull.",
     "sourceUnknown": "Not recorded",
     "sourceUnknownHelp": "The image is on the node, but the platform has no record of where it came from: a replica pulled it when it started, or someone pulled it on the node by hand.",
     "sourceMirror": "Mirror",

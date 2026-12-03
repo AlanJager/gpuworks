@@ -22,7 +22,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 from playwright.sync_api import expect
-from image_catalog import button, cleanup, imported_series, observe, read_detail, strings
+from image_catalog_helpers import button, cleanup, imported_series, observe, read_detail, strings
 from image_catalog_runner import run
 from local_browser_fixture import ROOT
 from platform_token_read_revoke import check, collection
@@ -286,6 +286,6 @@ def test_image_series_filters(page, server, artifacts, report, locale):
 if __name__ == "__main__":
     raise SystemExit(run({"filters": test_image_series_filters}, entry_path=Path(__file__), metadata_offline=True, product_sources=[
         "test/e2e/metadata_table_checks.py", "test/e2e/metadata_table_fixture.py",
-        "test/e2e/image_catalog.py", "ui/src/pages/ImagesPage.tsx", "ui/src/pages/images/ImageSeriesTable.tsx",
+        "ui/src/pages/ImagesPage.tsx", "ui/src/pages/images/ImageSeriesTable.tsx",
         "ui/src/pages/images/ImagesPageOverview.tsx", "ui/src/components/resourceTable/ResourceTable.tsx",
         "ui/src/components/resourceTable/columnPrefs.ts", "ui/src/components/resourceTable/ColumnSettingsDrawer.tsx"]))

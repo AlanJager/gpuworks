@@ -99,6 +99,27 @@ test("the custom engine list is GET /images/engines as served, and the import se
   }]);
 });
 
+test("a rejected import stays visible in the open drawer and clears when the drawer is reopened", async () => {
+  const reason = "This image tag already exists";
+  const { user } = renderPage((call) => {
+    if (call.method === "POST" && call.path === "/api/v1/images/import") return json(409, { message: reason });
+  });
+  const drawer = within(await openDrawer(user, "自定义镜像"));
+  const form = zhImages.import;
+  await chooseOption(drawer.getByRole("combobox", { name: form.method }), form.url.title);
+  await user.type(drawer.getByRole("textbox", { name: form.imageRef }), "example/runner:v1");
+  await choose(drawer.getByRole("combobox", { name: form.engine }), "vLLM");
+  await choose(drawer.getByRole("combobox", { name: form.framework }), "CUDA");
+  await user.type(drawer.getByRole("textbox", { name: form.frameworkVersion }), "13.0");
+  await user.click(drawer.getByRole("button", { name: form.addImage }));
+
+  assert.equal((await drawer.findByRole("alert")).textContent, reason);
+  await user.click(drawer.getByRole("button", { name: "关闭" }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: form.title.custom }), null));
+  const reopened = within(await openDrawer(user, "自定义镜像"));
+  assert.equal(reopened.queryByText(reason), null);
+});
+
 test("switching methods discards a late URL preview and allows a fresh one after switching back", async () => {
   const url = "https://images.example/runner.tar";
   const pending = Promise.withResolvers<void>();

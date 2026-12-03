@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect
 from dialog_checks import assert_drawer_shell, regions_stacked
-from image_catalog import archive_method, button, cleanup, close_button, imported_series, read_detail, select, strings
+from image_catalog_helpers import archive_method, button, cleanup, close_button, imported_series, read_detail, select, strings
 from image_catalog_runner import run
 from local_browser_fixture import ROOT
 from image_selection_fixture import ImageSelectionFixture
@@ -856,7 +856,7 @@ if __name__ == "__main__":
         os.environ["SSL_CERT_FILE"] = str(fixture.cert)
         try:
             result = run({"community-prefill": test_community_prefill, "archive-prefill": test_archive_prefill},
-                entry_path=__file__, product_sources=("test/e2e/image_selection_fixture.py", "test/e2e/image_catalog.py",
+                entry_path=__file__, product_sources=("test/e2e/image_selection_fixture.py",
                 "ui/src/pages/images/ImageCommunityBrowser.tsx", "ui/src/pages/images/ImageArchiveURLImport.tsx",
                 "ui/src/pages/images/ImageSeriesTable.tsx", "ui/src/pages/images/ImagesPageOverview.tsx",
                 "ui/src/pages/images/ImageVersionColumns.tsx", "ui/src/pages/images/ImageImportDrawer.tsx",
