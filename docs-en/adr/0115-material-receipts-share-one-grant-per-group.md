@@ -75,6 +75,7 @@ So within one group, the 2nd to 32nd grants add nothing beyond item 1, and item 
         - this member's admission and the maintenance phase must still be the values of the grant (`requireClusterMaterialGrantRecordedAndPhase`);
      3. after the commit, observe the member list again (same bound); it succeeds only if it agrees with step 1.
    - If any step fails, the whole transaction rolls back: no receipts, and no increment.
+   - **Membership cache.** Today every successful `GrantClusterMembership` calls `rememberConfirmedMembership`, keeping the confirmed list in memory; the member channel's `memberRouteKey` (`cluster_session_route.go`) reads it between grants (`ConfirmedClusterMembership`). The new method does not go through `GrantClusterMembership`, so after step 3 succeeds it also calls `rememberConfirmedMembership` with the list bound in step 2 (the same `[]ClusterTransportMember` that `GrantClusterMembership` returns); on failure it does not, as today. The cache is therefore refreshed as often as before even though there are fewer grants.
    - It is called even when every file of the group already has a receipt, writing no rows: membership is confirmed per group, whether or not there are new receipts.
    - The transaction goes through `servingClusterWriteTransaction`, which the writer guard checks, like today's receipt transaction, and not through the exempt `membershipWriteTransaction`. Reasons:
      - The comment on `withoutWriterGuard` says that the material facts a member records while serving (replicas, receipts, manifests) are all checked, and the exemption is kept for writes that decide membership; receipts are still the former.
@@ -138,7 +139,9 @@ All deterministic, with no wall clock; dqlite cases carry the `linux && dqlite` 
 
 - **Grant counts**: 33 cold files (two groups) → the sender's `material_grant_sequence` rises by exactly 2 and there are 33 receipts; 32 warm files that all have receipts → rises by 1, no rows written; 32 warm files, half without receipts → rises by 1, 16 rows written. Assertions are on the final values of the admission and the receipt table, not on call counts.
 - **Revocation within a group**: revoke the peer after the batch readback and before the group grant (the fixture commits a real revocation) → no receipts for the group, the sequence is unchanged, replication returns "peer changed", nothing is published.
-- **Sender revoked**, **maintenance phase not `serving`** → as above, with the same error classes as today's per-file grant.
+- **Sender revoked** → no receipts for the group and the sequence is unchanged; the error is the writer guard's refusal (`errors.Join(ErrBusinessWritesClosed, ErrClusterAdmissionRejected)`) rather than only the grant's `ErrClusterAdmissionRejected`; the guard's `refused` callback runs once (the test injects and counts it), and the member closes, as when a receipt write is refused today.
+- **Maintenance phase not `serving`** → as above, `ErrMaintenanceNotServing`.
+- **Membership cache**: after a successful group grant, `ConfirmedClusterMembership` returns the list it bound; after a failed one the cache keeps its previous value.
 - **List changed across the commit** (the fixture changes a member's role after the commit) → error, nothing published, receipts may remain; the next round verifies again.
 - **Interrupted commit**: with the existing commit fault injection (as in `material_manifest_commit_fault_dqlite_test.go`), assert one complete redo, no duplicate receipt rows, and at most one extra increment.
 - **Size contradiction**: an existing receipt whose size differs from the group's → the whole transaction rolls back.
@@ -163,10 +166,10 @@ Not implemented. The implementation and its tests are one merge request; the ent
 <!-- translation-source-sha256: 854aee152849231dd6a4ab8eee1c51f7d03e19401a7b3328ff0015cb400f2149 # ADR 0115: Material Replication Takes One Membership Grant per Group of Files, Committed in the Same Transaction as That Group's Receipts -->
 <!-- translation-source-sha256: e816d19dd24c65ce354b3bb0caa4f2904300a04689a357340dcb1ec4a2163278 ## Background -->
 <!-- translation-source-sha256: e2075f324cc9ccd0183e60b49c4579275d6ca83e19375eebcbb158dad258a913 ## What the per-file grant guarantees -->
-<!-- translation-source-sha256: b32bc87fdd104edf9018eb9a0b938555d4068f2d4dc9dcaab3c8015510839025 ## Decision -->
+<!-- translation-source-sha256: c512ae9071ac818ef1cee73cb7fac76ee2014ac98bda2ff4f82601c33795a5e3 ## Decision -->
 <!-- translation-source-sha256: 6923441d0bf81a1c50e3264f9cc9afabf689f2892f74544f66a144ddb29cddd4 ## Out of scope -->
 <!-- translation-source-sha256: 778a1b95dfa63b8de2b17abf95b56bdea9943b5ae225dcbd0b8cabce0563dd22 ## Trade-offs -->
 <!-- translation-source-sha256: 3008417c712578cb27ad958a4ec3638dee8740079a5268376abb3fc2b4e033d5 ## Consequences -->
-<!-- translation-source-sha256: e62489d2a05f9031ada9b08507ae19703625747267142187f73925571873c800 ## Tests -->
+<!-- translation-source-sha256: 021c3a2bf31f4965ed56da3e08eb9b6456667690b64437bb90ec4da725a91e0c ## Tests -->
 <!-- translation-source-sha256: 172def2c9677ff093533e2afa99dc23a0fd8f83e6153bb4bdf640b606d59f41a ## Doc changes -->
 <!-- translation-source-sha256: 82ef7b4c73776ce395a5ae7e23b61dc32e6faa2fa693b4274864992b7dff2991 ## Implementation status -->

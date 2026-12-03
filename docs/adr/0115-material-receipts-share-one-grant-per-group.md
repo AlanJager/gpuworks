@@ -75,6 +75,7 @@
         - 本成员的接纳记录与维护阶段仍是授权时的值（`requireClusterMaterialGrantRecordedAndPhase`）；
      3. 提交后再观察一次成员名单（同样的上限），与第 1 步一致才算成功。
    - 任何一步失败，整个事务回滚：没有收据，序号也不加。
+   - **成员名单缓存。** 今天每次 `GrantClusterMembership` 成功后都调用 `rememberConfirmedMembership`，把确认过的名单记在内存里，成员通道的 `memberRouteKey`（`cluster_session_route.go`）在两次授权之间读它（`ConfirmedClusterMembership`）。新方法不经过 `GrantClusterMembership`，所以它在第 3 步成功之后也调用 `rememberConfirmedMembership`，传入第 2 步绑定出的名单（与 `GrantClusterMembership` 返回的是同一种 `[]ClusterTransportMember`）；失败时不调用，与今天相同。这样缓存的刷新频率不因授权次数减少而下降。
    - 这一组的文件都已有收据时照样调用，只是不写行：成员资格的确认按组进行，与有没有新收据无关。
    - 这个事务走受写入守卫检查的 `servingClusterWriteTransaction`，与今天的收据事务相同，不走免检的 `membershipWriteTransaction`。理由：
      - `withoutWriterGuard` 的注释写明，成员在服务期间记下的材料事实（副本、收据、清单）都要受检查，免检只留给决定成员资格的写入；收据仍属前者。
@@ -138,7 +139,9 @@
 
 - **授权次数**：冷的 33 个文件（两组）→ 发送方的 `material_grant_sequence` 恰好加 2，收据 33 行；暖的 32 个文件、都已有收据 → 加 1，不写行；暖的 32 个、一半没有收据 → 加 1，写 16 行。断言写到接纳记录与收据表的最终值，不是调用次数。
 - **组内撤销**：批量读回之后、组授权之前撤销对方（夹具提交真实的撤销）→ 这一组没有收据，序号不变，同步返回「对方已变」，不发布。
-- **发送方被撤销**、**维护阶段不是 `serving`** → 同上，错误类别与今天的逐文件授权相同。
+- **发送方被撤销** → 这一组没有收据、序号不变；错误是写入守卫的拒绝（`errors.Join(ErrBusinessWritesClosed, ErrClusterAdmissionRejected)`），不再只是授权返回的 `ErrClusterAdmissionRejected`；守卫的 `refused` 回调被调用一次（测试注入回调并计数），成员随之关闭，与今天收据写入被拒绝时相同。
+- **维护阶段不是 `serving`** → 同上，`ErrMaintenanceNotServing`。
+- **名单缓存**：组授权成功后 `ConfirmedClusterMembership` 返回这次绑定出的名单；组授权失败后缓存保持原值。
 - **名单在提交前后变化**（夹具在提交之后改变成员角色）→ 返回错误、不发布，收据可能留下；下一轮重新核对。
 - **被打断的提交**：用已有的提交故障注入（`material_manifest_commit_fault_dqlite_test.go` 的做法），断言完整重做一次、收据行不重复、序号最多多加一次。
 - **大小矛盾**：已有收据的大小与这一组不同 → 整个事务回滚。
