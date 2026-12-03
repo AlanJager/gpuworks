@@ -47,3 +47,4 @@ readyz 说可以发给我，发过来的业务却一定失败或挂住；按 rea
 - 这里的独立探测预计以后并入成员服务状态的唯一所有者：成员能否接业务由一处推导并下发给就绪、拒绝与中转。
 - 文档：[控制面集群的行为与边界](../explanation/control-plane-cluster.md#故障时的行为)写明 readyz 在 follower 上的含义；拒绝代码表注明 `leader_unreachable` 也出现在 `/api/v1/readyz`；[API 参考](../reference/api.md)中 readyz 的说明随之更新。
 - 测试：进程内的真实成员通道上，用一个能切断的 TCP 中继模拟丢包。断言被切断的 follower 在有界时间内 readyz 变成 503 `leader_unreachable`、业务请求立即得到 503 而不是挂住，恢复后两者回到 200；leader 和另一个 follower 全程 200；观察不到 leader 时 readyz 不变；探测失败不中断进行中的流；通道持续不通超过一次选举时中转的 agent 会话被结束一次、leader 被杀死后在选举期间观察到新 leader 时不结束，之后新的 agent 连接被拒绝，通道通着时会话不受影响；`/_member/` 路径在公开监听上不可达，在成员通道上只回答被接纳的成员。
+- [ADR 0110](0110-session-migration.md) 决策 10（2026-12-04 补充，GWKS-708）修订决策 5 的等待：中转的会话在通道判为不通的那次判定上就结束，但不早于这一轮第一次失败的探测开始之后一个 leader 观察有效期（3 秒，随档位放大）；丢包时就是判定那一刻，leader 被杀死后的选举仍有这段时间。leader 另外自己在每个经成员通道中继的会话上 ping，约 4 秒判定它已断。
