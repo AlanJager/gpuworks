@@ -5,7 +5,8 @@
     "patches": [
       "ascend/patches/0001-dsmi-get-hbm-info-slice-view.patch",
       "ascend/patches/0002-synchronous-memory-ledger.patch",
-      "ascend/patches/0003-dsmi-use-synchronous-ledger.patch"
+      "ascend/patches/0003-dsmi-use-synchronous-ledger.patch",
+      "ascend/patches/0004-account-acl-memory.patch"
     ]
   },
   "ppu": {
