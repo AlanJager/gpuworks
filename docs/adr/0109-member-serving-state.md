@@ -43,7 +43,7 @@
    | `Startup` | `classifying`、`waiting_schema`、`proving`、`assembling`、`serving`、`stopping` | 启动与停止流程的每一步 | 0 |
    | `StorageHeadroom` | 成员数据目录的可用字节、总字节、按决策 7 算出的所需字节、级别（`ok`、`low`、`critical`）与采样时间 | 每 10 s 一次 `statfs`，加上找最新快照文件的大小 | 10 s |
 
-   **本成员自己让位时立即发布（2026-12-03 补充，提议中）。** 本成员的数据库进程留下自己让位的角色记录（`step_down`，或离开 `LEADER` 的 `state`）时，所有者不等下一次观察，立即发布一份 `Leader == Self` 而 `LeaderFresh = false` 的快照：`DatabaseRole` 随之为假，`Decide` 以 `no_known_leader` 拒绝，领导处理器按 `CrossedLoss` 停控制器；`LeaderHeld` 不变，会话不因此结束（`HoldsSessions` 仍为真，同一个成员重新当选时不赶走会话）。同时记下此刻已开始的观察数 `n`：序号不大于 `n`、回答「本成员是 leader」的观察结果被丢弃（它们开始于让位之前，可能在让位之后才返回），回答别的成员的照常接受。之后第一次开始于让位之后、回答本成员的观察照常把 `LeaderFresh` 置回真，`RoleEpoch` 已前进，领导处理器按 `GainedLeadership` 重新开始领导。
+   **本成员自己让位时立即发布（2026-12-03 补充，提议中）。** 本成员的数据库进程留下自己让位的角色记录（`step_down`，或离开 `LEADER` 的 `state`）时，所有者不等下一次观察，立即发布一份 `Leader == Self` 而 `LeaderFresh = false` 的快照：`DatabaseRole` 随之为假，`Decide` 以 `no_known_leader` 拒绝，领导处理器按 `CrossedLoss` 停控制器；`LeaderHeld` 不变，会话不因此结束（`HoldsSessions` 仍为真，同一个成员重新当选时不赶走会话）。同时把此刻的 `ObservationsStarted()` 记作让位围栏 `n`（所有者自己的一个值，这条记录不占观察序号）：序号不大于 `n`、回答「本成员是 leader」的观察结果被丢弃（它们开始于让位之前，可能在让位之后才返回），回答别的成员的照常接受；这在决策 1「只接受序号不小于当前快照的结果」之上再加一条，不替代它。`LeaderFresh` 在 `SessionsVersion` 的字段里，所以这份快照推进 `SessionsVersion`，中继与 0110 的兜底都看得到它。之后第一次开始于让位之后、回答本成员的观察照常把 `LeaderFresh` 置回真，`RoleEpoch` 已前进，领导处理器按 `GainedLeadership` 重新开始领导。
    - 角色记录在这里第一次作为依据，只在安全的方向上：它只能让本成员停止按领导者行事，不能设置 `Leader`，也不能让任何成员开始领导。一条误报的代价是下一次观察（最多一个周期加一次尝试）之前的拒绝。角色记录每 0.2 s 交出一批，所以比今天最多早约 3 s 停止接纳。
    - 失败场景（soak 第 4 轮，一个 follower 被杀、慢存储上 leader 失去多数联系而让位）：让位之后，它上一次「leader 是本成员」的观察还在 3 s 新鲜期内，它继续接纳请求约 3 s；这些请求随后在本成员上等一个已经被中继移到新 leader 的会话，8–10 s 后得到 503（另见 0110 决策 3.2 的等待规则）。补充之后，这段时间里的请求在入口处立即得到可重试的 503 `no_known_leader`。
 
@@ -171,7 +171,8 @@
 8. **迁移顺序。** 线上格式基本不变（探针的状态码、`X-Gpuworks-Refusal`、成员通道的头都沿用）。可见的变化：
    - 拒绝代码表里只出现在 readyz 的五个代码不再出现（`proof_epoch_changed`、`proof_owner_changed`、`renewal_unavailable`、`request_canceled`、`request_deadline`；`proof_headroom` 保留），随 5b；
    - 决策 7 新增的码、诊断检查、交接、507 与摄入限流；
-   - 只开网关功能的监听器上，不是 leader 的成员不再转发控制台与管理接口。
+   - 只开网关功能的监听器上，不是 leader 的成员不再转发控制台与管理接口；
+   - 本成员自己让位时立即停止接纳（决策 1 末段）；资格确认过期而没有否定结论时代际保留 15 s 宽限期（不随档位放大），其间业务回 503 `proof_expired`，会话不断（决策 9，2026-12-03 补充）。
 
    步骤：
    1. 先合入已开着的修复：GWKS-641、GWKS-637、GWKS-645、GWKS-652；0106（GWKS-633）合入前先修决策 1 `Route` 一行写的混跑判定。监听器功能的缺口由 GWKS-660（PR #335）单独修（决策 4 末段）。
