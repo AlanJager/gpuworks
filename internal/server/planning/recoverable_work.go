@@ -47,7 +47,7 @@ func RecoverableAttempts(dep *store.Deployment, insts []store.Instance, nodeUUID
 // RecoverableByNode counts, by the node each failed on, the failed attempts
 // of rows' deployments the controller may still recover
 // (RecoverableAttempts): store.NodeWork.RecoverableInstances. It is the
-// store.RecoverableCount the server reads the work of the fleet with. It
+// store.RecoveryRule.Count the server reads the work of the fleet with. It
 // reads nothing.
 func RecoverableByNode(rows store.RecoveryRows, maxAttempts int) map[uint]int {
 	byDeployment := make(map[uint][]store.Instance, len(rows.Deployments))

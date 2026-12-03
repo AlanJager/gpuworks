@@ -56,7 +56,7 @@ func TestDowngradedHostAgentRetriesAFlaggedReplicaWithoutTheName(t *testing.T) {
 		caps:               map[string][]string{node.UUID: {proto.CapLaunchNameVerbatim}},
 	}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}

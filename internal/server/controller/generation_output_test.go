@@ -40,7 +40,7 @@ func TestAGenerationFailedDuringStartupCarriesTheOtherRanksOutput(t *testing.T) 
 		rows[1].UUID: {"older", "world_size=2 rank=1", "SymmMemCommunicator: Device capability 8.6 not supported", "FlashInfer All Reduce is disabled"},
 	}}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	c.SetInstanceViews(nil, output)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestAFollowerFailedDuringStartupCarriesTheLeadersOutput(t *testing.T) {
 	hub := &distributedTestHub{online: map[string]bool{nodes[0].UUID: true, nodes[1].UUID: true}, updates: map[string][]proto.StateUpdate{}}
 	output := &recordedOutput{lines: map[string][]string{rows[0].UUID: {"pynccl.py:148 vLLM is using nccl==2.31.2"}}}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	c.SetInstanceViews(nil, output)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestAGenerationFailedWhileServingReadsNoOutput(t *testing.T) {
 	hub := &distributedTestHub{online: map[string]bool{nodes[0].UUID: true, nodes[1].UUID: true}, updates: map[string][]proto.StateUpdate{}}
 	output := &recordedOutput{lines: map[string][]string{rows[0].UUID: {"leader line"}}}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	c.SetInstanceViews(nil, output)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)

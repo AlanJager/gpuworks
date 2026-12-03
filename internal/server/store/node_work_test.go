@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -167,7 +169,24 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 	}
 	fleetQuery, fleetArgs := nodeFleetWorkQuery()
 	busyQuery, busyArgs := busyNodesQuery()
-	depQuery, depArgs := recoveryDeploymentsQuery()
+	for name, q := range map[string]struct {
+		sql  string
+		args []any
+	}{"fleet": {fleetQuery, fleetArgs}, "busy": {busyQuery, busyArgs}} {
+		plan := queryPlan(t, db, q.sql, q.args)
+		t.Logf("%s: %s", name, plan)
+		if strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "SCAN instances") ||
+			!strings.Contains(plan, "idx_instances_node_id") {
+			t.Fatalf("%s plan = %s", name, plan)
+		}
+	}
+	// What recovery reads on every read: the versions of the active
+	// deployments with a failed leader, by the failed instances' index, each
+	// deployment's instances counted by idx_instances_deployment_id. And,
+	// only for those whose version moved, their rows by primary key and by
+	// the same index, and the listed nodes by primary key.
+	versionsQuery, versionsArgs := recoveryVersionsQuery()
+	depQuery, depArgs := recoveryDeploymentsQuery([]uint{1, 2, 3, 7, 11})
 	instQuery, instArgs := recoveryInstancesQuery([]uint{1, 2, 3, 7, 11})
 	nodesQuery, nodesArgs := recoveryNodesQuery([]uint{1, 5, 9})
 	for name, q := range map[string]struct {
@@ -175,23 +194,14 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 		args  []any
 		index []string
 	}{
-		"fleet":                 {fleetQuery, fleetArgs, []string{"idx_instances_node_id"}},
-		"busy":                  {busyQuery, busyArgs, []string{"idx_instances_node_id"}},
-		"recovery deployments":  {depQuery, depArgs, []string{"idx_instances_state"}},
+		"recovery versions":     {versionsQuery, versionsArgs, []string{"idx_instances_state", "idx_instances_deployment_id"}},
+		"recovery deployments":  {depQuery, depArgs, nil},
 		"recovery instances":    {instQuery, instArgs, []string{"idx_instances_deployment_id"}},
 		"recovery listed nodes": {nodesQuery, nodesArgs, nil},
 	} {
-		var rows []struct{ Detail string }
-		if err := db.Raw("EXPLAIN QUERY PLAN "+q.sql, q.args...).Scan(&rows).Error; err != nil {
-			t.Fatal(err)
-		}
-		var details []string
-		for _, r := range rows {
-			details = append(details, r.Detail)
-		}
-		plan := strings.Join(details, "; ")
+		plan := queryPlan(t, db, q.sql, q.args)
 		t.Logf("%s: %s", name, plan)
-		if strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "SCAN instances") || strings.Contains(plan, "SCAN deployments") {
+		if strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "SCAN instances") || strings.Contains(plan, "SCAN deployments") || strings.Contains(plan, "SCAN nodes") {
 			t.Fatalf("%s plan = %s", name, plan)
 		}
 		for _, index := range q.index {
@@ -202,10 +212,11 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 	}
 	start := time.Now()
 	counted := 0
-	got, err := s.NodeFleetWork(context.Background(), func(rows RecoveryRows) map[uint]int {
-		counted = len(rows.Deployments)
+	recovery := fixedRecovery(func(rows RecoveryRows) map[uint]int {
+		counted += len(rows.Deployments)
 		return nil
 	})
+	got, err := s.NodeFleetWork(context.Background(), recovery)
 	if err != nil || len(got) != nodes {
 		t.Fatalf("fleet = %d nodes, %v", len(got), err)
 	}
@@ -237,6 +248,34 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 	if counted != want || want == 0 {
 		t.Fatalf("the recovery rule read %d deployments, want %d", counted, want)
 	}
+	// Nothing was written since: the next reads, the fleet's and the
+	// watch's, count none of them again.
+	counted = 0
+	start = time.Now()
+	if _, err := s.NodeFleetWork(context.Background(), recovery); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.busyNodes(context.Background(), recovery); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("fleet and busy reads with %d deployments' counts kept took %s", want, time.Since(start))
+	if counted != 0 {
+		t.Fatalf("unchanged reads counted %d deployments again", counted)
+	}
+}
+
+// queryPlan is the EXPLAIN QUERY PLAN of query, its details joined.
+func queryPlan(t *testing.T, db *gorm.DB, query string, args []any) string {
+	t.Helper()
+	var rows []struct{ Detail string }
+	if err := db.Raw("EXPLAIN QUERY PLAN "+query, args...).Scan(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	var details []string
+	for _, r := range rows {
+		details = append(details, r.Detail)
+	}
+	return strings.Join(details, "; ")
 }
 
 // The watch announces a node when its active instances go from none to

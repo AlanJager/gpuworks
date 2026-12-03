@@ -34,12 +34,9 @@ func (a *App) Hub() *hub.Hub { return a.hub }
 // harnesses need to exercise bounded failure recovery without waiting for the
 // production 15-second backoff. It does not alter the default configuration.
 // The recoverable instances of Host.NodeFleetWork are counted with the same
-// attempt cap.
+// attempt cap, which they read from the controller.
 func (a *App) SetControllerRetryPolicy(backoff time.Duration, maxAttempts int) {
-	a.ctrl.SetRetryPolicy(backoff, maxAttempts)
-	if a.ext != nil {
-		a.ext.unitAttempts.Store(int64(maxAttempts))
-	}
+	a.ctrl.Retries().Set(backoff, maxAttempts)
 }
 
 // SetControllerStartTimeout shortens the agent health budget for integration

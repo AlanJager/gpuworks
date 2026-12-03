@@ -311,7 +311,7 @@ func (h *Host) NodeFleetWork(ctx context.Context) ([]store.NodeWork, error) {
 	if err := h.reg.work.Arm(ctx); err != nil {
 		return nil, err
 	}
-	return h.st.NodeFleetWork(ctx, h.reg.recoverable)
+	return h.st.NodeFleetWork(ctx, h.reg.recovery)
 }
 
 // CardFleet is every card's hold facts (store.CardHoldFacts), ordered by

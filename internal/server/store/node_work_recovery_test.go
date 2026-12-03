@@ -7,8 +7,16 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm/schema"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 )
+
+// fixedRecovery is a RecoveryCounts whose rule is count, with the default
+// budget and an hour's maxAge.
+func fixedRecovery(count func(rows RecoveryRows) map[uint]int) *RecoveryCounts {
+	return NewRecoveryCounts(RecoveryRule{Count: func(rows RecoveryRows, _ int) map[uint]int { return count(rows) }, Attempts: func() int { return 3 }}, time.Hour)
+}
 
 // recoveryDeployment creates a deployment in state over nodes.
 func recoveryDeployment(t *testing.T, s *Store, name string, state DeploymentState, nodes ...uint) *Deployment {
@@ -30,12 +38,13 @@ func recoveryInstance(t *testing.T, s *Store, dep *Deployment, node uint, uuid, 
 }
 
 // What the recovery rule reads is every active deployment with a failed
-// leader, all of its instances (followers and those in any state too), and
-// the UUIDs of the nodes it lists that exist; not a deployment whose only
-// failed instance is a follower, a stopped one, nor one with nothing failed.
-// The counts the rule returns land on their nodes as RecoverableInstances,
-// apart from the active instances, and a node with only recoverable ones
-// runs work. Without a rule nothing more is read and nothing is counted.
+// leader, all of its instances (followers and those in any state too) with
+// the columns the rule reads and no other, and the UUIDs of the nodes it
+// lists that exist; not a deployment whose only failed instance is a
+// follower, a stopped one, nor one with nothing failed. The counts the rule
+// returns land on their nodes as RecoverableInstances, apart from the active
+// instances, and a node with only recoverable ones runs work. Without a rule
+// nothing more is read and nothing is counted.
 func TestNodeFleetWorkReadsWhatTheRecoveryRuleNeeds(t *testing.T) {
 	s := newTestStore(t)
 	home := newHoldNode(t, s, "recover-home").row()
@@ -54,11 +63,15 @@ func TestNodeFleetWorkReadsWhatTheRecoveryRuleNeeds(t *testing.T) {
 	healthy := recoveryDeployment(t, s, "healthy", DeployActive, other.ID)
 	recoveryInstance(t, s, healthy, other.ID, "healthy-running", proto.InstRunning, false)
 
+	if err := s.DB().Model(&Instance{}).Where("uuid = ?", "leader-failed").Updates(map[string]any{"container_id": "c-1", "measured": `{"x":1}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	var read []RecoveryRows
-	count := func(rows RecoveryRows) map[uint]int {
+	count := fixedRecovery(func(rows RecoveryRows) map[uint]int {
 		read = append(read, rows)
 		return map[uint]int{home.ID: 2, gone: 1}
-	}
+	})
 	got, err := s.NodeFleetWork(context.Background(), count)
 	if err != nil {
 		t.Fatal(err)
@@ -79,12 +92,15 @@ func TestNodeFleetWorkReadsWhatTheRecoveryRuleNeeds(t *testing.T) {
 		if inst.UUID == "follower-removing" && !inst.Headless {
 			t.Fatalf("the follower reads as a leader: %+v", inst)
 		}
+		if inst.UUID == "leader-failed" && (inst.State != proto.InstFailed || inst.ContainerID != "" || inst.Measured != "") {
+			t.Fatalf("the failed leader reads %+v: a column the rule does not read was read, or one it reads was not", inst)
+		}
 	}
 	slices.Sort(uuids)
 	if !slices.Equal(uuids, []string{"follower-removing", "leader-failed", "replica-running"}) {
 		t.Fatalf("instances = %v", uuids)
 	}
-	if len(rows.NodeUUIDs) != 2 || rows.NodeUUIDs[home.ID] != home.UUID || rows.NodeUUIDs[peer.ID] != peer.UUID {
+	if rows.NodeUUIDs[home.ID] != home.UUID || rows.NodeUUIDs[peer.ID] != peer.UUID || rows.NodeUUIDs[gone] != "" || rows.NodeUUIDs[other.ID] != "" {
 		t.Fatalf("node UUIDs = %v", rows.NodeUUIDs)
 	}
 
@@ -118,16 +134,23 @@ func TestNodeFleetWorkReadsWhatTheRecoveryRuleNeeds(t *testing.T) {
 		t.Fatal("a node without instances runs work")
 	}
 
-	// With no active deployment failed the rule reads no rows at all.
+	// With no active deployment failed the rule is not asked at all, and
+	// nothing it counted before is kept.
 	if err := s.SetInstanceState("leader-failed", proto.InstRemoving, "retired"); err != nil {
 		t.Fatal(err)
 	}
 	read = nil
-	if _, err := s.NodeFleetWork(context.Background(), count); err != nil {
+	after, err := s.NodeFleetWork(context.Background(), count)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(read) != 1 || len(read[0].Deployments) != 0 || len(read[0].Instances) != 0 || len(read[0].NodeUUIDs) != 0 {
-		t.Fatalf("rows without a failure = %+v", read)
+	if len(read) != 0 || len(count.byDeployment) != 0 {
+		t.Fatalf("rows without a failure = %+v, kept %v", read, count.byDeployment)
+	}
+	for _, w := range after {
+		if w.RecoverableInstances != 0 {
+			t.Fatalf("without a failure: %+v", w)
+		}
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -152,12 +175,12 @@ func TestBusyNodesCountRecoverableWork(t *testing.T) {
 	recoveryInstance(t, s, dep, running.ID, "busy-1", proto.InstRunning, false)
 	recoveryInstance(t, s, dep, failed.ID, "busy-2", proto.InstFailed, false)
 	recoveryInstance(t, s, dep, spent.ID, "busy-3", proto.InstFailed, false)
-	busy, err := s.busyNodes(context.Background(), func(rows RecoveryRows) map[uint]int {
+	busy, err := s.busyNodes(context.Background(), fixedRecovery(func(rows RecoveryRows) map[uint]int {
 		if len(rows.Instances) != 3 {
 			t.Errorf("rows = %+v", rows.Instances)
 		}
 		return map[uint]int{failed.ID: 1, spent.ID: 0, 0: 1}
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +205,7 @@ func (f *fakeRecoverable) set(counts map[uint]int) {
 	f.counts = counts
 }
 
-func (f *fakeRecoverable) count(RecoveryRows) map[uint]int {
+func (f *fakeRecoverable) count(RecoveryRows, int) map[uint]int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.counts
@@ -198,9 +221,11 @@ func TestNodeWorkWatchKeepsANodeBusyWhileItsReplicaMayRecover(t *testing.T) {
 	dep := recoveryDeployment(t, s, "watch-recover", DeployActive, n.ID)
 	next := fleetEvents(t, s)
 	rule := &fakeRecoverable{}
-	w := NewNodeWorkWatch(s, nil, time.Millisecond, time.Minute, rule.count)
-	ctx := context.Background()
 	now := time.Now()
+	recovery := NewRecoveryCounts(RecoveryRule{Count: rule.count, Attempts: func() int { return 3 }}, time.Minute)
+	recovery.now = func() time.Time { return now }
+	w := NewNodeWorkWatch(s, nil, time.Millisecond, time.Minute, recovery)
+	ctx := context.Background()
 	step := func(by time.Duration) []NodeFleetChange {
 		t.Helper()
 		now = now.Add(by)
@@ -232,10 +257,175 @@ func TestNodeWorkWatchKeepsANodeBusyWhileItsReplicaMayRecover(t *testing.T) {
 	}
 	wantFleet(t, step(time.Second))
 
-	// The recovery can no longer happen, and nothing wrote an instance: the
-	// watch sees it at its next read without one, maxAge after the last.
+	// The recovery can no longer happen, and nothing wrote an instance or
+	// the deployment: the watch reads at maxAge after the last read, and the
+	// deployment's count, as old as that, is counted again.
 	rule.set(map[uint]int{n.ID: 0})
 	wantFleet(t, step(30*time.Second))
 	wantFleet(t, step(31*time.Second), NodeFleetChange{n.ID, NodeWorkChanged})
 	wantFleet(t, step(time.Minute))
+}
+
+// Every instance column is either read for the recovery rule or named as
+// not read, and none is both: a column added to Instance must be classified
+// here, so the rule never reads a zero value where the row has one.
+//
+//	go test ./internal/server/store -run TestRecoveryReadsEveryColumnTheRuleNeeds -v
+func TestRecoveryReadsEveryColumnTheRuleNeeds(t *testing.T) {
+	s := newTestStore(t)
+	sch, err := schema.Parse(&Instance{}, &sync.Map{}, s.DB().NamingStrategy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := map[string]bool{}
+	for _, c := range recoveryInstanceColumns {
+		read[c] = true
+	}
+	for _, c := range recoveryInstanceSkipped {
+		if read[c] {
+			t.Fatalf("column %s is both read and skipped", c)
+		}
+	}
+	all := map[string]bool{}
+	for _, f := range sch.Fields {
+		if f.DBName == "" {
+			continue
+		}
+		all[f.DBName] = true
+		if !read[f.DBName] && !slices.Contains(recoveryInstanceSkipped, f.DBName) {
+			t.Errorf("column %s (Instance.%s) is neither read for the recovery rule nor named as skipped", f.DBName, f.Name)
+		}
+	}
+	for _, c := range append(slices.Clone(recoveryInstanceColumns), recoveryInstanceSkipped...) {
+		if !all[c] {
+			t.Errorf("column %s is not an Instance column", c)
+		}
+	}
+}
+
+// A deployment's recoverable instances are counted again only when what
+// they are counted from moves: a write to one of its instances or to its
+// row, an instance added or removed, a listed node removed, the retry
+// budget, or maxAge passing. Otherwise its count is kept and none of its
+// instances is read. Once it has no failed leader, or stops, its count is
+// dropped.
+//
+//	go test ./internal/server/store -run TestRecoveryCountsCountAgainOnlyWhatMoved -v
+func TestRecoveryCountsCountAgainOnlyWhatMoved(t *testing.T) {
+	s := newTestStore(t)
+	home := newHoldNode(t, s, "moved-home").row()
+	peer := newHoldNode(t, s, "moved-peer").row()
+	dep := recoveryDeployment(t, s, "moved", DeployActive, home.ID, peer.ID)
+	recoveryInstance(t, s, dep, home.ID, "moved-failed", proto.InstFailed, false)
+	recoveryInstance(t, s, dep, peer.ID, "moved-running", proto.InstRunning, false)
+	quiet := recoveryDeployment(t, s, "quiet", DeployActive, peer.ID)
+	recoveryInstance(t, s, quiet, peer.ID, "quiet-failed", proto.InstFailed, false)
+
+	attempts := 3
+	var counted []uint
+	var budgets []int
+	now := time.Now()
+	recovery := NewRecoveryCounts(RecoveryRule{
+		Count: func(rows RecoveryRows, budget int) map[uint]int {
+			for _, d := range rows.Deployments {
+				counted = append(counted, d.ID)
+			}
+			budgets = append(budgets, budget)
+			out := map[uint]int{}
+			for _, inst := range rows.Instances {
+				if inst.State == proto.InstFailed && rows.NodeUUIDs[inst.NodeID] != "" {
+					out[inst.NodeID]++
+				}
+			}
+			return out
+		},
+		Attempts: func() int { return attempts },
+	}, time.Minute)
+	recovery.now = func() time.Time { return now }
+	ctx := context.Background()
+	read := func(why string, want ...uint) map[uint]int {
+		t.Helper()
+		counted = nil
+		fleet, err := s.NodeFleetWork(ctx, recovery)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(counted)
+		if !slices.Equal(counted, want) {
+			t.Fatalf("%s: counted %v again, want %v", why, counted, want)
+		}
+		out := map[uint]int{}
+		for _, w := range fleet {
+			out[w.ID] = w.RecoverableInstances
+		}
+		return out
+	}
+	both := []uint{dep.ID, quiet.ID}
+	if got := read("first read", both...); got[home.ID] != 1 || got[peer.ID] != 1 {
+		t.Fatalf("first read = %v", got)
+	}
+	if got := read("nothing moved"); got[home.ID] != 1 || got[peer.ID] != 1 {
+		t.Fatalf("kept counts = %v", got)
+	}
+	if _, err := s.busyNodes(ctx, recovery); err != nil || len(counted) != 0 {
+		t.Fatalf("the watch's read counted %v again, %v", counted, err)
+	}
+
+	// Moves of the deployment's own rows count it again, and only it.
+	if err := s.SetInstanceState("moved-running", proto.InstStarting, "restarting"); err != nil {
+		t.Fatal(err)
+	}
+	read("an instance written", dep.ID)
+	recoveryInstance(t, s, dep, peer.ID, "moved-added", proto.InstPending, false)
+	read("an instance added", dep.ID)
+	if err := s.DeleteInstance("moved-added"); err != nil {
+		t.Fatal(err)
+	}
+	read("an instance removed", dep.ID)
+	if err := s.DB().Model(&Deployment{}).Where("id = ?", dep.ID).Update("replicas", 2).Error; err != nil {
+		t.Fatal(err)
+	}
+	read("the deployment written", dep.ID)
+	now = now.Add(59 * time.Second)
+	read("within maxAge")
+
+	// What moves every deployment: the retry budget, and maxAge.
+	attempts = 2
+	read("the budget changed", both...)
+	if budgets[len(budgets)-1] != 2 {
+		t.Fatalf("budgets = %v", budgets)
+	}
+	now = now.Add(time.Minute)
+	read("maxAge passed", both...)
+
+	// A listed node gone (DeleteNode refuses a node a deployment lists; the
+	// row is removed here directly): the deployments that list it are
+	// counted again without it, though none of their rows moved.
+	if err := s.DB().Exec("DELETE FROM nodes WHERE id = ?", home.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := read("a listed node removed", dep.ID); got[home.ID] != 0 {
+		t.Fatalf("after the node went = %v", got)
+	}
+
+	// A deployment that stops is no longer read, and its count is dropped.
+	if err := s.SetDeploymentState(quiet.ID, DeployStopped); err != nil {
+		t.Fatal(err)
+	}
+	if got := read("a deployment stopped"); got[peer.ID] != 0 {
+		t.Fatalf("after the stop = %v", got)
+	}
+	if _, kept := recovery.byDeployment[quiet.ID]; kept || len(recovery.byDeployment) != 1 {
+		t.Fatalf("kept after the stop = %v", recovery.byDeployment)
+	}
+
+	// A failed read keeps what was counted.
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.NodeFleetWork(cancelled, recovery); err == nil {
+		t.Fatal("a cancelled read succeeded")
+	}
+	if len(recovery.byDeployment) != 1 {
+		t.Fatalf("a failed read dropped counts: %v", recovery.byDeployment)
+	}
 }

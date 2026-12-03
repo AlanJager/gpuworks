@@ -37,7 +37,7 @@ func TestSyncSleepPushFailureRequeuesAndRetries(t *testing.T) {
 	}
 	hub := &distributedTestHub{online: map[string]bool{node.UUID: true}, updates: map[string][]proto.StateUpdate{}, pushErr: errors.New("agent offline")}
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(5*time.Millisecond, 3)
+	c.Retries().Set(5*time.Millisecond, 3)
 	if err := st.OrderDeploymentSleep(dep.ID, 1, proto.SleepModeWait); err != nil {
 		t.Fatal(err)
 	}

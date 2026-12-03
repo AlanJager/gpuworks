@@ -72,34 +72,35 @@ type nodeWorkRow struct {
 
 // NodeFleetWork is NodeFleet with each node's active and recoverable
 // instances (NodeWork), ordered by id, read in one transaction on the read
-// pool: the nodes with their active instances in one query, then the rows
-// recoverable counts the recoverable instances from (RecoveryRows) in up to
-// three more. A nil recoverable counts none and reads nothing more. It is for a
-// holder that ranks the nodes it holds by whether they run work: at boot,
-// and for a recompute after NodeFleetTopic events, coalesced; never per
-// status report or per event, and never from inside a hook
+// pool: the nodes with their active instances in one query, then what
+// recovery counts the recoverable instances from (RecoveryCounts: the
+// versions of the deployments with a failed leader, and the rows of those
+// whose version moved). A nil recovery counts none and reads nothing more.
+// It is for a holder that ranks the nodes it holds by whether they run work:
+// at boot, and for a recompute after NodeFleetTopic events, coalesced; never
+// per status report or per event, and never from inside a hook
 // (SchedulingHolder.Hold, a NodeEnrollmentGuard).
-func (s *Store) NodeFleetWork(ctx context.Context, recoverable RecoverableCount) ([]NodeWork, error) {
+func (s *Store) NodeFleetWork(ctx context.Context, recovery *RecoveryCounts) ([]NodeWork, error) {
 	query, args := nodeFleetWorkQuery()
 	var rows []nodeWorkRow
-	var recovery RecoveryRows
+	var read recoveryRead
 	err := s.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
 			return err
 		}
-		if recoverable == nil {
+		if recovery == nil {
 			return nil
 		}
 		var err error
-		recovery, err = readRecoveryRows(tx)
+		read, err = recovery.read(tx)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	var counts map[uint]int
-	if recoverable != nil {
-		counts = recoverable(recovery)
+	if recovery != nil {
+		counts = recovery.count(read)
 	}
 	out := make([]NodeWork, len(rows))
 	for i := range rows {
@@ -117,21 +118,21 @@ func busyNodesQuery() (string, []any) {
 }
 
 // busyNodes is the set of nodes that run work (NodeWork.Working): those that
-// have an active instance and those recoverable counts a recoverable one
-// on, read in one transaction as NodeFleetWork reads them.
-func (s *Store) busyNodes(ctx context.Context, recoverable RecoverableCount) (map[uint]bool, error) {
+// have an active instance and those recovery counts a recoverable one on,
+// read in one transaction as NodeFleetWork reads them.
+func (s *Store) busyNodes(ctx context.Context, recovery *RecoveryCounts) (map[uint]bool, error) {
 	query, args := busyNodesQuery()
 	var ids []uint
-	var recovery RecoveryRows
+	var read recoveryRead
 	err := s.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Raw(query, args...).Scan(&ids).Error; err != nil {
 			return err
 		}
-		if recoverable == nil {
+		if recovery == nil {
 			return nil
 		}
 		var err error
-		recovery, err = readRecoveryRows(tx)
+		read, err = recovery.read(tx)
 		return err
 	})
 	if err != nil {
@@ -141,8 +142,8 @@ func (s *Store) busyNodes(ctx context.Context, recoverable RecoverableCount) (ma
 	for _, id := range ids {
 		out[id] = true
 	}
-	if recoverable != nil {
-		for id, n := range recoverable(recovery) {
+	if recovery != nil {
+		for id, n := range recovery.count(read) {
 			if n > 0 && id != 0 {
 				out[id] = true
 			}
@@ -186,7 +187,7 @@ type NodeWorkWatch struct {
 	log           *slog.Logger
 	floor, maxAge time.Duration
 	// read is the busy set's read (Store.busyNodes with the watch's
-	// recoverable count; a test injects a failing one).
+	// RecoveryCounts; a test injects a failing one).
 	read func(context.Context) (map[uint]bool, error)
 
 	// mu guards what the last read saw: the busy set, the instance
@@ -199,14 +200,13 @@ type NodeWorkWatch struct {
 }
 
 // NewNodeWorkWatch is the watch of st's nodes' work, reading at most once
-// per floor and at least once per maxAge once armed, with recoverable
-// counting the recoverable instances as NodeFleetWork does (nil counts
-// none).
-func NewNodeWorkWatch(st *Store, log *slog.Logger, floor, maxAge time.Duration, recoverable RecoverableCount) *NodeWorkWatch {
+// per floor and at least once per maxAge once armed, with recovery counting
+// the recoverable instances as NodeFleetWork does (nil counts none).
+func NewNodeWorkWatch(st *Store, log *slog.Logger, floor, maxAge time.Duration, recovery *RecoveryCounts) *NodeWorkWatch {
 	if log == nil {
 		log = slog.Default()
 	}
-	read := func(ctx context.Context) (map[uint]bool, error) { return st.busyNodes(ctx, recoverable) }
+	read := func(ctx context.Context) (map[uint]bool, error) { return st.busyNodes(ctx, recovery) }
 	return &NodeWorkWatch{st: st, log: log, floor: floor, maxAge: maxAge, read: read}
 }
 

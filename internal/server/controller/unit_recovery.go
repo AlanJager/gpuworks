@@ -54,7 +54,7 @@ func (c *Controller) recoveryOf(deployment *unitDeployment, slot planning.UnitSl
 	}
 	left, read := deployment.recoveries[slot.Key]
 	if !read && len(attempts) > 0 {
-		left = planning.Recoverable(slot.Key, attempts, deployment.insts, c.maxAttempts)
+		left = planning.Recoverable(slot.Key, attempts, deployment.insts, c.attemptCap())
 	}
 	if len(left) > 0 {
 		deployment.recoveries[slot.Key] = left[1:]

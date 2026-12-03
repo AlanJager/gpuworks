@@ -248,7 +248,9 @@ func TestTheFleetReadLosesNoRecoverableAttempt(t *testing.T) {
 				total++
 			}
 		}
-		fleet, err := st.NodeFleetWork(context.Background(), func(rows store.RecoveryRows) map[uint]int { return RecoverableByNode(rows, attempts) })
+		budget := attempts
+		recovery := store.NewRecoveryCounts(store.RecoveryRule{Count: RecoverableByNode, Attempts: func() int { return budget }}, time.Hour)
+		fleet, err := st.NodeFleetWork(context.Background(), recovery)
 		if err != nil {
 			t.Fatal(err)
 		}

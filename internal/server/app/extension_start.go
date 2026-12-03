@@ -65,18 +65,11 @@ type extensionSet struct {
 	// set, so it is an atomic pointer.
 	pushers map[string]*modulePusher
 	state   atomic.Pointer[pushstate.State]
-	// unitAttempts is the controller's retry budget (planning.UnitAttempts,
-	// or what SetControllerRetryPolicy set), which the count of recoverable
-	// instances reads.
-	unitAttempts atomic.Int64
-}
-
-// recoverable counts the failed instances the controller may still recover
-// in place, by node (planning.RecoverableByNode), with the controller's
-// retry budget: the store.RecoverableCount of Host.NodeFleetWork and of the
-// work watch.
-func (s *extensionSet) recoverable(rows store.RecoveryRows) map[uint]int {
-	return planning.RecoverableByNode(rows, int(s.unitAttempts.Load()))
+	// recovery counts the failed instances the controller may still recover
+	// in place (planning.RecoverableByNode, with the controller's own retry
+	// budget), for Host.NodeFleetWork and the work watch alike, so both
+	// count a deployment again only when its rows moved.
+	recovery *store.RecoveryCounts
 }
 
 // holdPassFloor is the least time between two passes of the scheduling
@@ -111,8 +104,8 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	}()
 	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.store), a.log.With("component", "scheduling_holds"), holdPassFloor),
 		accounts: accounts.NewRegistry(accountStore{a.store}, cfg.AuthExternalProvision, a.log.With("component", "accounts"))}
-	set.unitAttempts.Store(planning.UnitAttempts)
-	set.work = store.NewNodeWorkWatch(a.store, a.log.With("component", "node_work"), store.NodeWorkFloor, store.NodeWorkMaxAge, set.recoverable)
+	set.recovery = store.NewRecoveryCounts(store.RecoveryRule{Count: planning.RecoverableByNode, Attempts: a.ctrl.Retries().MaxAttempts}, store.NodeWorkMaxAge)
+	set.work = store.NewNodeWorkWatch(a.store, a.log.With("component", "node_work"), store.NodeWorkFloor, store.NodeWorkMaxAge, set.recovery)
 	set.services = append(set.services, set.work.Run)
 	section := serverconfig.File{Extensions: cfg.Sections}
 	plugins := &pluginsModule{cfg: cfg, st: a.store}
