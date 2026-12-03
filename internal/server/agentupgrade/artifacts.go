@@ -63,9 +63,9 @@ func (s *Service) seal(name string, data []byte) (artifact, error) {
 // readArtifact returns a batch's fixed bytes from this member's sealed copy.
 // The copy is in the data directory of the member that sealed it, while the
 // batch and its manifest are in the shared store, so a member that took over
-// leadership mid-batch has no copy (ADR 0090 decision 10). It then seals one from its
-// own build when that build's bytes are the fixed ones, by size and SHA-256;
-// different bytes are never sealed or sent.
+// leadership mid-batch has no copy (ADR 0090 decision 10). It then seals
+// one from its own build when that build's bytes are the fixed ones, by size
+// and SHA-256; different bytes are never sealed or sent.
 func (s *Service) readArtifact(a artifact) ([]byte, error) {
 	if len(a.SHA256) != 64 || strings.ContainsAny(a.SHA256, "/\\.") {
 		return nil, errors.New("invalid sealed artifact digest")
