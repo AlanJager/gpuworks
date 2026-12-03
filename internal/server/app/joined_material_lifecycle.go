@@ -12,6 +12,19 @@ import (
 	"time"
 )
 
+// memberHTTPShutdownTimeout is how long a stopping member's public listener
+// waits for its requests before it closes their connections.
+const memberHTTPShutdownTimeout = 5 * time.Second
+
+// memberBusinessStopTimeout bounds the business generation's drain when Run
+// ends. The drain starts together with the listener's shutdown, and a request
+// still running then ends only when the listener closes its connection, so
+// the bound covers that shutdown and then enrollmentShutdownTimeout for the
+// generation to finish. A stop that still cannot drain within it makes Run
+// return an error; the service then ends failed, which is reported, not
+// hidden (ADR 0112, decision 4).
+const memberBusinessStopTimeout = memberHTTPShutdownTimeout + enrollmentShutdownTimeout
+
 func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialInterval time.Duration) (resultErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -78,7 +91,7 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 	select {
 	case <-ctx.Done():
 		log.Info("shutting down")
-		shutdown, done := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdown, done := context.WithTimeout(context.Background(), memberHTTPShutdownTimeout)
 		defer done()
 		if err := server.Shutdown(shutdown); err != nil {
 			_ = server.Close()
@@ -162,7 +175,7 @@ func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval t
 	defer func() {
 		cancel()
 		control.Wait()
-		shutdown, done := context.WithTimeout(context.Background(), enrollmentShutdownTimeout)
+		shutdown, done := context.WithTimeout(context.Background(), memberBusinessStopTimeout)
 		defer done()
 		if err := a.stopClosedBusiness(shutdown); err != nil {
 			resultErr = errors.Join(resultErr, fmt.Errorf("stop joined business generation: %w", err))

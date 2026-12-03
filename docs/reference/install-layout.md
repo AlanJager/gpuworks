@@ -148,8 +148,9 @@ install 时的密码优先级：
 
 - `ExecStart=<dir>/gpuworks serve --config <dir>/server.yaml`；nohup 模式跑的是同一条命令行，日志、数据和探活行为一致。
 - `User=` 为 `--service-user` 指定的服务账户；`Restart=always`、`RestartSec=3`；`TimeoutStopSec=30`，给进行中的模型与镜像同步留出优雅退出时间。
-- `KillMode` 保持默认（control-group）：server 不拥有推理容器，子进程应随它一起退出（agent 的单元则相反）。
-- `Delegate=yes`：把单元的 cgroup 交给 server，server 把自己迁进其中的 `server` 子 cgroup，给每个插件建带内存、CPU 与进程数限制的 cgroup（[扩展点：跳板](../dev/extensions.md#跳板gpuworks-plugin-exec)）。命令行 `install` 与带核心安装钩子的 `upgrade` 重写单元并保留这一行；控制台升级不重写单元，未委派 cgroup 时由 RSS 看门狗限制插件内存。
+- `KillMode=mixed`：`systemctl stop` 只给 server 发 SIGTERM，server 按自己的顺序停它启动的子进程：先排空请求、停插件，集群成员再撤出成员，最后停数据库辅助程序（集群成员与单成员副本库才有）。server 退出后，或到 `TimeoutStopSec` 时，systemd 给单元 cgroup 里剩下的进程发 SIGKILL，包括交给 server 的整棵子树。子进程不比 server 活得久，只是不再在 server 停下它们之前就收到信号（[ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md)）。agent 的单元是 `KillMode=process`，不杀它启动的推理容器。
+- `Delegate=yes`：把单元的 cgroup 交给 server，server 把自己迁进其中的 `server` 子 cgroup，给每个插件建带内存、CPU 与进程数限制的 cgroup（[扩展点：跳板](../dev/extensions.md#跳板gpuworks-plugin-exec)）。控制台升级不重写单元，未委派 cgroup 时由 RSS 看门狗限制插件内存。
+- 单元何时重写：命令行 `install` 写单元；systemd 模式下，命令行 `upgrade` 每次都在停服之前重写单元并 `daemon-reload`，所以这次停服已经按新单元进行。重写用的是执行 `upgrade` 的那个二进制，也就是已安装的旧版本：升到改了单元的版本的第一次命令行 `upgrade` 写出的仍是旧单元，下一次命令行 `upgrade` 或 `install` 才写成新的。例如单元里还没有 `KillMode=mixed` 时，那次停服仍按默认的 control-group 进行。控制台升级以服务账户运行，不重写单元。
 - drop-in `/etc/systemd/system/gpuworks.service.d/host-identity.conf`（0644，只在 systemd 模式下由命令行 `gpuworks install`、`gpuworks upgrade` 写入，`uninstall` 删除；独立运行与 launchd 模式没有它），每次启动前把内核只让 root 读的两个文件复制给服务账户（[主机身份](../dev/extensions.md#管理-server-的主机身份)）：
 
   ```ini
