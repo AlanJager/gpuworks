@@ -39,24 +39,27 @@ type automationAdapter struct {
 }
 
 // runAutomation carries out schedules, auto sleep, waiting wakes and the
-// residency arbiter until ctx ends. A change to an instance or a deployment
+// residency arbiter for one leadership term, until ctx ends. A change to an instance or a deployment
 // nudges it, since a waiting wake may fit once another instance sleeps or
 // goes; a request the gateway holds for a sleeping deployment asks it to wake
 // that one.
-func runAutomation(ctx context.Context, st *store.Store, px *proxy.Proxy, acct *proxy.Accountant, host planning.HostMemory, scale func(deploymentID uint, role string, replicas int) error, waits *placewait.Registry, orders *lifecycle.Orders, log *slog.Logger) {
+func runAutomation(ctx context.Context, st *store.Store, px *proxy.Proxy, acct *proxy.Accountant, host planning.HostMemory, scale func(deploymentID uint, role string, replicas int) error, waits *placewait.Registry, orders *lifecycle.Orders, wake *termWake, log *slog.Logger) {
 	adapter := &automationAdapter{store: st, acct: acct, host: host, scale: scale, waits: waits, orders: orders, log: log, now: time.Now}
 	evaluator := automation.New(adapter, adapter, log)
 	if px != nil {
 		residency := &residencyAdapter{store: st, proxy: px, acct: acct, host: host, waits: waits, orders: orders, now: time.Now}
 		evaluator.WithResidency(residency, residency)
-		if waits != nil {
-			waits.OnWait(evaluator.Demand)
-		}
-		px.SetWakeDemand(evaluator.Demand)
+		// The gateway and the placement waits tell wake, which forwards to
+		// this evaluator for the term (termWake).
+		defer wake.serve(evaluator)()
 	}
 	if st.Bus != nil {
 		sub := st.Bus.Subscribe(64, "instance", "deployment")
+		nudges := make(chan struct{})
+		// The term ends only once the nudges have stopped too.
+		defer func() { <-nudges }()
 		go func() {
+			defer close(nudges)
 			defer sub.Close()
 			for {
 				select {
@@ -297,8 +300,8 @@ func (a *automationAdapter) ScaleReplicas(deploymentID uint, role string, replic
 	return a.scale(deploymentID, role, replicas)
 }
 
-func (a *automationAdapter) MarkFired(scheduleID uint, at time.Time) error {
-	return a.store.MarkLifecycleScheduleFired(scheduleID, at)
+func (a *automationAdapter) ClaimOccurrence(scheduleID uint, at time.Time) (bool, error) {
+	return a.store.ClaimLifecycleScheduleOccurrence(scheduleID, at)
 }
 
 func (a *automationAdapter) Record(deploymentID uint, code string, params map[string]any) {

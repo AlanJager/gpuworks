@@ -258,6 +258,32 @@ func (s *Store) SetNodeRecoveryPhase(uuid, phase string, attempts int, lastProbe
 	return nil
 }
 
+// ClaimNodeRecoveryRound starts a recovery round on a node, as the probing
+// transition SetNodeRecoveryPhase writes, only if the node's recovery is
+// still what the caller read (its attempts and last probe time): one
+// conditional update, so of servers racing for one node (two members across a
+// leader change) exactly one probes it. It reports whether this call claimed
+// the round. The probe times are compared as instants, whatever offset an
+// earlier write stored them with.
+func (s *Store) ClaimNodeRecoveryRound(uuid string, attempts int, readProbeAt *time.Time, now time.Time) (bool, error) {
+	q := s.db.Model(&Node{}).Where("uuid = ? AND recovery_attempts = ?", uuid, attempts)
+	if readProbeAt == nil {
+		q = q.Where("last_probe_at IS NULL")
+	} else {
+		q = q.Where("julianday(last_probe_at) = julianday(?)", readProbeAt.UTC())
+	}
+	at := now.UTC()
+	res := q.Updates(map[string]any{
+		"recovery_phase": RecoveryPhaseProbing, "last_probe_at": &at,
+		"last_recovery_error": "", "last_recovery_code": "",
+	})
+	if res.Error != nil || res.RowsAffected == 0 {
+		return false, res.Error
+	}
+	s.publishNode(uuid, "recovery:"+RecoveryPhaseProbing)
+	return true, nil
+}
+
 func (s *Store) ClearNodeRecovery(uuid string) error {
 	return s.SetNodeRecoveryPhase(uuid, "", 0, nil, RecoveryError{})
 }
