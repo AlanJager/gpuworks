@@ -204,3 +204,62 @@ func TestParseBenchmarkDetailStaging(t *testing.T) {
 		}
 	}
 }
+
+// A staging file that shares its inode with a published name gets its own
+// copy before anything is appended, so the published bytes never change.
+func TestDetachBenchmarkDetailStagingKeepsPublishedBytes(t *testing.T) {
+	root := t.TempDir()
+	body := detailGzip(t, detailRecord(4, 1, 0))
+	staged := BenchmarkDetailStagingPath(root, 4, 1)
+	if err := os.WriteFile(staged, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	published, err := PublishBenchmarkDetail(root, 4, 1, staged) // its commit then fails: staged stays linked
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(staged)
+	if links, known := fileLinkCount(info); known && links != 2 {
+		t.Fatalf("staging has %d names after publication, want 2", links)
+	}
+	if err := DetachBenchmarkDetailStaging(staged); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(staged, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.Write([]byte("appended"))
+	_ = f.Close()
+	if got, _ := os.ReadFile(published); !bytes.Equal(got, body) {
+		t.Fatal("appending to the staging file changed the published bytes")
+	}
+	if digest, _ := fileSHA256(published); filepath.Base(published) != "run-4-point-1-"+digest+".jsonl.gz" {
+		t.Fatalf("published name no longer names its bytes: %s", published)
+	}
+	if err := DetachBenchmarkDetailStaging(filepath.Join(root, "absent")); err != nil {
+		t.Fatalf("a missing staging file: %v", err)
+	}
+	if leftovers, _ := filepath.Glob(filepath.Join(root, ".*.detach-*")); len(leftovers) != 0 {
+		t.Fatalf("temporaries left: %v", leftovers)
+	}
+}
+
+func TestIsPublishedBenchmarkDetailName(t *testing.T) {
+	digest := strings.Repeat("0f", 32)
+	for name, want := range map[string]bool{
+		"run-3-point-1-" + digest + ".jsonl.gz":                  true,
+		"run-3-point-1.jsonl.gz":                                 false,
+		"run-3-point-1-" + digest[:62] + ".jsonl.gz":             false,
+		"run-3-point-1-" + strings.ToUpper(digest) + ".jsonl.gz": false,
+		"run-03-point-1-" + digest + ".jsonl.gz":                 false,
+		"run-0-point-1-" + digest + ".jsonl.gz":                  false,
+		".run-3-point-1.partial":                                 false,
+		"tokenizer-" + digest + ".json":                          false,
+		"run-3-point-1-" + digest + ".jsonl.gz.salvage-1":        false,
+	} {
+		if got := IsPublishedBenchmarkDetailName(name); got != want {
+			t.Fatalf("%s: %v want %v", name, got, want)
+		}
+	}
+}

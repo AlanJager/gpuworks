@@ -40,30 +40,39 @@ test('incomplete detail names the observed cause, the counts and the rerun path,
   view({ data: { status: 'incomplete', records: [] }, attempted: 40, partsMissing: true, onRetry: () => { retries++; } });
   assert.ok(screen.getByText(en.timeline.incomplete));
   const description = screen.getByText((text) => text.includes(en.timeline.incompletePartsMissing));
-  assert.ok(description.textContent?.includes('Retained 0 of 40 attempted requests.'));
+  assert.ok(description.textContent?.includes('The timeline shows 0 of 40 attempted requests.'));
   assert.ok(description.textContent?.includes(en.timeline.rerunHint));
   assert.ok(en.timeline.rerunHint.includes(en.detail.rerun), 'the hint names the page action');
   assert.equal(screen.queryByRole('button', { name: en.timeline.retry }), null);
   assert.equal(screen.queryByText(en.timeline.unavailable), null);
   assert.equal(screen.queryByText(en.timeline.empty), null, 'missing detail is not shown as no requests');
   assert.equal(retries, 0);
-  // Keyboard users find no stray focus target in the notice.
-  fireEvent.keyDown(screen.getByRole('alert'), { key: 'Enter' });
-  assert.equal(retries, 0);
+  // Nothing in the notice takes focus: a keyboard user has nothing to retry.
+  assert.equal(screen.getByRole('alert').querySelectorAll('button, a[href], [tabindex]:not([tabindex="-1"])').length, 0);
 });
 
 test('without the warning the cause stays unknown, and an unknown attempt count is not zero', () => {
   view({ data: { status: 'incomplete', records: [] } });
   const description = screen.getByText((text) => text.includes(en.timeline.incompleteUnknown));
-  assert.ok(description.textContent?.includes(`Retained 0 of ${en.timeline.unknown} attempted requests.`));
+  assert.ok(description.textContent?.includes(`The timeline shows 0 of ${en.timeline.unknown} attempted requests.`));
   assert.equal(description.textContent?.includes(en.timeline.incompletePartsMissing), false);
 });
 
-test('truncated detail states retained of attempted next to the retained records', () => {
+test('truncated detail states shown of attempted, and its records are reachable by keyboard', () => {
   view({ data: { status: 'truncated', records: [record(0), record(1)] }, attempted: 9 });
   assert.ok(screen.getByText(en.timeline.truncated));
-  assert.ok(screen.getByText('Retained 2 of 9 attempted requests.'));
-  assert.ok(screen.getByRole('button', { name: /session-1/ }));
+  assert.ok(screen.getByText('The timeline shows 2 of 9 attempted requests.'));
+  const row = screen.getByRole('button', { name: /session-1/ });
+  assert.equal(row.getAttribute('tabindex'), '0');
+  row.focus();
+  assert.equal(document.activeElement, row);
+  fireEvent.keyDown(row, { key: 'Enter' });
+  assert.equal(row.getAttribute('aria-pressed'), 'true');
+  assert.ok(screen.getByText(en.timeline.requestDetails));
+  const other = screen.getByRole('button', { name: /session-0/ });
+  fireEvent.keyDown(other, { key: ' ' });
+  assert.equal(other.getAttribute('aria-pressed'), 'true');
+  assert.equal(row.getAttribute('aria-pressed'), 'false');
 });
 
 test('loading, error, empty and complete states are unchanged', () => {
@@ -88,7 +97,7 @@ test('the Chinese locale carries the same notice', () => {
   view({ data: { status: 'incomplete', records: [] }, attempted: 40, partsMissing: true }, chinese);
   assert.ok(screen.getByText(zh.timeline.incomplete));
   const description = screen.getByText((text) => text.includes(zh.timeline.incompletePartsMissing));
-  assert.ok(description.textContent?.includes('保留 0 条，发起 40 条。'));
+  assert.ok(description.textContent?.includes('时间线显示 0 条，发起 40 条。'));
   assert.ok(zh.timeline.rerunHint.includes(zh.detail.rerun), 'the hint names the page action');
   assert.equal(screen.queryByRole('button', { name: zh.timeline.retry }), null);
   assert.ok(zh.benchmarkWarning.BENCHMARK_DETAIL_PARTS_MISSING && en.benchmarkWarning.BENCHMARK_DETAIL_PARTS_MISSING);

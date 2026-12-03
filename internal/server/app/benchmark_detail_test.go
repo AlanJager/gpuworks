@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand"
@@ -420,5 +421,130 @@ func TestDetailSinkVerifiesAContiguousStreamBeforePublishing(t *testing.T) {
 	records, truncated := readDetail(t, f.point(t).DetailPath)
 	if records == 0 || !truncated || !f.warned(t) || len(dotFiles(t, root)) != 0 {
 		t.Fatalf("records=%d truncated=%v warned=%v left=%v", records, truncated, f.warned(t), dotFiles(t, root))
+	}
+}
+
+// failingCommits is the store whose first commits of a point's detail
+// reference fail, as a write does while dqlite has no leader.
+type failingCommits struct {
+	*store.Store
+	failures int
+}
+
+func (f *failingCommits) SetBenchmarkPointDetail(runID uint, seq int, path string) error {
+	if f.failures > 0 {
+		f.failures--
+		return errors.New("database is locked")
+	}
+	return f.Store.SetBenchmarkPointDetail(runID, seq, path)
+}
+
+func (f detailFixture) end(t *testing.T, sink *agentBenchmarkDetailSink) {
+	t.Helper()
+	if err := f.store.ApplyBenchmarkStatus(mustNodeID(t, f), proto.BenchmarkStatus{ID: f.run.ID, State: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	sink.RunEnded(f.node, f.run.ID)
+}
+
+// A whole stream whose reference failed to commit is published when the run
+// ends, not at the next assembly: until then the point would read as
+// incomplete while its whole detail sits here.
+func TestDetailSinkPublishesAWholeStreamWhenTheRunEndsAfterAFailedCommit(t *testing.T) {
+	f := newDetailFixture(t, 20)
+	root := t.TempDir()
+	sink := newAgentBenchmarkDetailSink(root, &failingCommits{Store: f.store, failures: 1}, slog.New(slog.DiscardHandler))
+	f.send(sink, f.agentChunks(t, 400)...)
+	if point := f.point(t); point.DetailPath != "" || len(dotFiles(t, root)) != 1 {
+		t.Fatalf("after the failed commit: path=%q staging=%v", point.DetailPath, dotFiles(t, root))
+	}
+	f.end(t, sink)
+	records, truncated := readDetail(t, f.point(t).DetailPath)
+	if records != 400 || truncated || f.warned(t) || len(dotFiles(t, root)) != 0 {
+		t.Fatalf("records=%d truncated=%v warned=%v left=%v", records, truncated, f.warned(t), dotFiles(t, root))
+	}
+}
+
+// A crash after the publication's link and before its commit leaves the
+// staging file linked to the published name. The restarted member keeps it
+// while the run is in progress and publishes it, under the same name, once
+// the run ends.
+func TestDetailSinkPublishesAfterACrashBetweenLinkAndCommit(t *testing.T) {
+	f := newDetailFixture(t, 20)
+	root := t.TempDir()
+	crashed := newAgentBenchmarkDetailSink(root, &failingCommits{Store: f.store, failures: 1}, slog.New(slog.DiscardHandler))
+	f.send(crashed, f.agentChunks(t, 400)...)
+	linked, _ := filepath.Glob(filepath.Join(root, "run-*.jsonl.gz"))
+	if len(linked) != 1 {
+		t.Fatalf("published names after the crash: %v", linked)
+	}
+	restarted := f.sink(t, root) // the run is still running: staging stays
+	if staged := dotFiles(t, root); len(staged) != 1 || f.point(t).DetailPath != "" {
+		t.Fatalf("restart settled a running run: staging=%v path=%q", staged, f.point(t).DetailPath)
+	}
+	f.end(t, restarted)
+	if path := f.point(t).DetailPath; path != linked[0] || f.warned(t) || len(dotFiles(t, root)) != 0 {
+		t.Fatalf("path=%q want %q warned=%v left=%v", path, linked[0], f.warned(t), dotFiles(t, root))
+	}
+	if records, truncated := readDetail(t, linked[0]); records != 400 || truncated {
+		t.Fatalf("records=%d truncated=%v", records, truncated)
+	}
+}
+
+// A chunk this member fails to write itself (here the staging file stops
+// being writable after chunk 0, as a full disk would refuse it) is a gap of
+// its own making: the prefix is kept as truncated, and the point is not
+// reported as having missing parts.
+func TestDetailSinkOwnWriteFailureIsNotMissingParts(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the file permission this test relies on")
+	}
+	f := newDetailFixture(t, 20)
+	root := t.TempDir()
+	chunks := f.agentChunks(t, 400)
+	sink := f.sink(t, root)
+	f.send(sink, chunks[0])
+	staged := api.BenchmarkDetailStagingPath(root, f.run.ID, 1)
+	if err := os.Chmod(staged, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	f.send(sink, chunks[1:]...)
+	records, truncated := readDetail(t, f.point(t).DetailPath)
+	if records == 0 || !truncated || f.warned(t) || len(dotFiles(t, root)) != 0 {
+		t.Fatalf("records=%d truncated=%v warned=%v left=%v", records, truncated, f.warned(t), dotFiles(t, root))
+	}
+}
+
+// During a rolling upgrade an older member may register the fragment it held
+// under the old fixed name. It is no detail: this member still publishes its
+// prefix over it and records the warning.
+func TestDetailSinkReplacesAnOlderMembersFragment(t *testing.T) {
+	f := newDetailFixture(t, 20)
+	root, old := t.TempDir(), t.TempDir()
+	chunks := f.agentChunks(t, 400)
+	sink := f.sink(t, root)
+	f.send(sink, chunks[:2]...)
+	fragment := filepath.Join(old, fmt.Sprintf("run-%d-point-1.jsonl.gz", f.run.ID))
+	if err := os.WriteFile(fragment, chunks[2].DetailChunk, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.SetBenchmarkPointDetail(f.run.ID, 1, fragment); err != nil {
+		t.Fatal(err)
+	}
+	sink.NodeLeft(f.node)
+	point := f.point(t)
+	records, truncated := readDetail(t, point.DetailPath)
+	if filepath.Dir(point.DetailPath) != root || records == 0 || !truncated || !f.warned(t) {
+		t.Fatalf("path=%q records=%d truncated=%v warned=%v", point.DetailPath, records, truncated, f.warned(t))
+	}
+	// A published name is kept even when its bytes live on another member.
+	elsewhere := filepath.Join(old, fmt.Sprintf("run-%d-point-1-%s.jsonl.gz", f.run.ID, strings.Repeat("ab", 32)))
+	if err := f.store.SetBenchmarkPointDetail(f.run.ID, 1, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	f.send(sink, chunks[:2]...)
+	sink.NodeLeft(f.node)
+	if path := f.point(t).DetailPath; path != elsewhere || len(dotFiles(t, root)) != 0 {
+		t.Fatalf("a published reference was replaced: %q left=%v", path, dotFiles(t, root))
 	}
 }

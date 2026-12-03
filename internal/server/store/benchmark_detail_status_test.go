@@ -2,8 +2,11 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -128,5 +131,48 @@ func TestBenchmarkWarningsFromTheSinkAndStatusesBothSurvive(t *testing.T) {
 	}
 	if err := st.AddBenchmarkWarning(run.ID+100, proto.BenchmarkWarningDetailPartsMissing); err == nil {
 		t.Fatal("a warning for a missing run was accepted")
+	}
+}
+
+// The detail sink's own writes tell an open console: a prefix published or a
+// warning added after the run ended is read without a refresh. A point that
+// does not exist is reported, not taken as committed.
+func TestBenchmarkDetailWritesPublishTheRun(t *testing.T) {
+	st := newTestStore(t)
+	run, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "events", LoadOrigin: "node", State: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertBenchmarkPoint(&BenchmarkPoint{RunID: run.ID, Seq: 1, State: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	sub := st.Bus.Subscribe(8, "benchmark")
+	defer sub.Close()
+	expect := func(reason string) {
+		t.Helper()
+		select {
+		case event := <-sub.C():
+			if event.Key != fmt.Sprint(run.ID) || event.Reason != reason {
+				t.Fatalf("event %+v, want %s of run %d", event, reason, run.ID)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no %s event", reason)
+		}
+	}
+	if err := st.SetBenchmarkPointDetail(run.ID, 1, "/data/benchmark-artifacts/run-1-point-1-x.jsonl.gz"); err != nil {
+		t.Fatal(err)
+	}
+	expect("detail")
+	if err := st.AddBenchmarkWarning(run.ID, proto.BenchmarkWarningDetailPartsMissing); err != nil {
+		t.Fatal(err)
+	}
+	expect("warning")
+	if err := st.SetBenchmarkPointDetail(run.ID, 2, "/elsewhere"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a missing point: %v", err)
+	}
+	select {
+	case event := <-sub.C():
+		t.Fatalf("a failed write published %+v", event)
+	case <-time.After(100 * time.Millisecond):
 	}
 }

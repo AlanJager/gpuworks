@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -103,9 +104,15 @@ func (s *Store) AddBenchmarkWarning(id uint, warning string) error {
 	if _, err := s.GetBenchmarkRun(id); err != nil {
 		return err
 	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		return (&Store{db: tx}).mergeBenchmarkWarnings(id, []string{warning})
-	})
+	}); err != nil {
+		return err
+	}
+	if s.Bus != nil {
+		s.Bus.PublishChange("benchmark", fmt.Sprint(id), "warning")
+	}
+	return nil
 }
 
 // mergeBenchmarkWarnings appends the warnings run id does not hold yet. Call

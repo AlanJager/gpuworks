@@ -13,7 +13,7 @@
     "incomplete": "Per-request detail of this point is incomplete",
     "incompletePartsMissing": "Some detail parts did not reach the control-plane member that stores them during upload, for example after a leader change.",
     "incompleteUnknown": "The cause is unknown.",
-    "retainedOf": "Retained {{retained}} of {{attempted}} attempted requests.",
+    "shownOf": "The timeline shows {{shown}} of {{attempted}} attempted requests.",
     "rerunHint": "Point aggregates are unaffected. To keep per-request detail, run the evaluation again with Run Again.",
     "empty": "No retained request records.",
     "unknown": "Unknown",

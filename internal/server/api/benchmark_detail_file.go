@@ -211,3 +211,63 @@ func fileSHA256(path string) (string, error) {
 	}
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
+
+// IsPublishedBenchmarkDetailName reports a name PublishBenchmarkDetail gives:
+// run-<id>-point-<seq>-<sha256>.jsonl.gz. Older versions wrote fixed names.
+func IsPublishedBenchmarkDetailName(name string) bool {
+	body, ok := strings.CutSuffix(name, ".jsonl.gz")
+	if !ok {
+		return false
+	}
+	cut := strings.LastIndexByte(body, '-')
+	if cut < 0 {
+		return false
+	}
+	digest := body[cut+1:]
+	if len(digest) != sha256.Size*2 || strings.Trim(digest, "0123456789abcdef") != "" {
+		return false
+	}
+	var runID uint
+	var seq int
+	if _, err := fmt.Sscanf(body[:cut], "run-%d-point-%d", &runID, &seq); err != nil {
+		return false
+	}
+	return fmt.Sprintf("run-%d-point-%d", runID, seq) == body[:cut] && runID > 0 && seq > 0
+}
+
+// DetachBenchmarkDetailStaging gives a staging file that shares its bytes
+// with another name (a publication whose reference was never committed) its
+// own copy, so writing to it never changes the published bytes. A missing
+// file or one with a single name is left as it is.
+func DetachBenchmarkDetailStaging(staged string) error {
+	info, err := os.Stat(staged)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if links, known := fileLinkCount(info); !known || links <= 1 {
+		return nil
+	}
+	in, err := os.Open(staged)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(filepath.Dir(staged), filepath.Base(staged)+".detach-*")
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(out.Name(), staged)
+	}
+	if err != nil {
+		_ = os.Remove(out.Name())
+	}
+	return err
+}

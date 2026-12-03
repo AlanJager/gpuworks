@@ -190,6 +190,9 @@ func (s *Session) benchmarkStatusApplied(st proto.BenchmarkStatus) {
 		}
 	}
 	if st.State == "done" || st.State == "failed" || st.State == "canceled" {
+		if s.hub.onBenchmarkDetail != nil {
+			s.hub.onBenchmarkDetail.RunEnded(s.NodeUUID, st.ID)
+		}
 		_ = s.PushUpdate(proto.StateUpdate{RemovedBenchmarks: []uint{st.ID}})
 	}
 }

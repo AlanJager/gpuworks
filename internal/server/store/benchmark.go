@@ -128,8 +128,21 @@ func (s *Store) UpsertBenchmarkPoint(p *BenchmarkPoint) error {
 	return s.db.Save(p).Error
 }
 
+// SetBenchmarkPointDetail references a published detail file from point seq
+// and, once committed, publishes a change of the run so an open console
+// reads it. A point that does not exist is ErrNotFound.
 func (s *Store) SetBenchmarkPointDetail(runID uint, seq int, path string) error {
-	return s.db.Model(&BenchmarkPoint{}).Where("run_id = ? AND seq = ?", runID, seq).Update("detail_path", path).Error
+	result := s.db.Model(&BenchmarkPoint{}).Where("run_id = ? AND seq = ?", runID, seq).Update("detail_path", path)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	if s.Bus != nil {
+		s.Bus.PublishChange("benchmark", fmt.Sprint(runID), "detail")
+	}
+	return nil
 }
 
 func (s *Store) SetBenchmarkSpec(id uint, spec string) error {

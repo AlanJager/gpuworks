@@ -13,7 +13,7 @@
     "incomplete": "这个点位的逐请求明细不完整",
     "incompletePartsMissing": "上传期间有数据块没有送到保存它的控制面成员，例如控制面换主。",
     "incompleteUnknown": "原因未知。",
-    "retainedOf": "保留 {{retained}} 条，发起 {{attempted}} 条。",
+    "shownOf": "时间线显示 {{shown}} 条，发起 {{attempted}} 条。",
     "rerunHint": "点位汇总指标不受影响。需要逐请求明细，请点「再跑一次」重新运行。",
     "empty": "没有已保留的请求记录。",
     "unknown": "未知",

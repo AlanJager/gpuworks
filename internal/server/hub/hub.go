@@ -140,24 +140,6 @@ func (h *Hub) SetSinks(onMetrics func(string, []proto.MetricSample), onLogs func
 	h.onLogs = onLogs
 }
 
-// BenchmarkDetailSink stores the per-request detail chunks of agent-origin
-// benchmark runs (ADR 0118).
-type BenchmarkDetailSink interface {
-	// Handle receives a detail chunk once its status applied. It runs on the
-	// session's report worker and must do only bounded I/O.
-	Handle(nodeUUID string, status proto.BenchmarkStatus)
-	// NodeLeft runs once a session of the node ended because this member
-	// stopped leading, after the session's reports were drained and fenced:
-	// none of the node's chunks reach this member's staging any more.
-	NodeLeft(nodeUUID string)
-}
-
-// SetBenchmarkDetailSink wires bounded gzip JSONL chunks from agent-origin
-// benchmark runs into the server artifact store.
-func (h *Hub) SetBenchmarkDetailSink(sink BenchmarkDetailSink) {
-	h.onBenchmarkDetail = sink
-}
-
 // New builds a Hub.
 func New(st *store.Store, log *slog.Logger) *Hub {
 	h := &Hub{
