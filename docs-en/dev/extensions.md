@@ -264,9 +264,10 @@ A separately built server's UI modules are copied to `ui/src/extensions/<id>/` (
 
 The entries a UI module can add:
 
-- Pages (`routes`), side menu entries (`navItems`, which need an icon), settings tabs (`settingsTabs`) and top bar controls (`headerItems`).
+- Pages (`routes`), side menu entries (`navItems`, which need an icon), settings tabs (`settingsTabs`), cards on built-in settings tabs (`settingsCards`) and top bar controls (`headerItems`).
+- Settings cards: each `settingsCards` entry names the built-in tab it goes on in `tab` (`general`, `pull`, `nodes`, `access`, `integrations`, `data`, `diagnostics`) and follows that tab's own cards; several cards are ordered by extension id, then by their own order. `key` is the card's fragment: `/settings#<key>` opens its tab and scrolls to it (the console wraps the card in an element with that id). A tab has no room for a locked card, so a locked one is left out like a hidden one; a read-only one gets `readOnly`. These are overlay build mistakes and fail loudly: one fragment used by two extensions (or by a card and an extension tab or its anchors) fails when the console starts; a `tab` that is not built in, or a `key` that a built-in tab or one of its anchors already uses, fails when the settings page opens. Cards go on built-in tabs only; an extension's own tab lays out its own component.
 - Account menu entries: a `navItems` entry whose `group` is the reserved `account` goes to the account menu at the top right, after the built-in entries and before signing out, ordered by extension id, as text only. The account menu has no room for a locked entry, so a locked one is left out like a hidden one. `account` cannot be the id of a new menu group.
-- Admin-only: each kind of entry above can be marked `admin: true` and then follows the role of the user the session check read. A user who is not an administrator sees no menu entry, tab or control, and the page answers as not found; a session whose user could not be read is treated the same way. This shapes only what is shown: the server's route access levels still guard the API.
+- Admin-only: each kind of entry above can be marked `admin: true` and then follows the role of the user the session check read. A user who is not an administrator sees no menu entry, tab, card or control, and the page answers as not found; a session whose user could not be read is treated the same way. This shapes only what is shown: the server's route access levels still guard the API.
 
 Banners: a banner whose link opens the current page (query and fragment aside) is left out on that page, which states the matter itself.
 
@@ -583,7 +584,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: be530f73e0c666ae072bec0b9e53f42c2dbf56c02ee693e60fe50bfe16d85a0f ## Purity rules -->
 <!-- translation-source-sha256: 4618dce3be58d3f7e61c7af168ab924406d537b428f5ccaaaaab5c37400e81bc ## Availability -->
 <!-- translation-source-sha256: 1987350dd1605d812edf346bb755397b1f4a56b846da91fe404096dc3fbced9c ### Availability of the whole server -->
-<!-- translation-source-sha256: eaef28d27b2398f7fe4901c8d6a1a17f8255e931a7b78950ca0a29e145d3375a ## Console overlay -->
+<!-- translation-source-sha256: 6d2b1ea40d8d89719193416a0f327a9a64df4c1c7afcf7b1f1b3034b1061b74d ## Console overlay -->
 <!-- translation-source-sha256: e9fcf7fac20aca4c21f4dfcc449146cf5207289490a5ff3489950b61e20a7fac ## Codes and texts -->
 <!-- translation-source-sha256: 6fa8885393d900cd0bd114408d5214c5a1e5d017fd8793abcb7c51e96cdf5e7c ## Upgrades and installation -->
 <!-- translation-source-sha256: 2f477a9aaaaec4ed58b18dac635e88c1238e37faa62845c0718220b02d485332 ## Installable extensions -->

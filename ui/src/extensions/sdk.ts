@@ -65,7 +65,7 @@ export type { CopyOptions } from "../components/CopyButton";
 // The overlay contract itself.
 export type {
   ConsoleExtension, ExtensionHeaderItem, ExtensionLocales, ExtensionNavGroup, ExtensionNavItem, ExtensionRoute,
-  ExtensionSettingsTab, LockedSlotProps, SlotProps,
+  ExtensionSettingsCard, ExtensionSettingsTab, LockedSlotProps, SlotProps,
 } from "./types";
 export type { FeatureAccess } from "../consoleManifest";
 export { LockedFeature } from "./LockedFeature";
