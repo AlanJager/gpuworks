@@ -94,7 +94,8 @@ const (
 	// ReasonExternalResourceUnavailable: the platform the node runs on (a
 	// cloud's GPU leases) refused to reserve the resources behind the cards
 	// the replica was planned on ({node}, {gpus}); nothing was started, and
-	// the replica is placed again later.
+	// the replica is placed again later. Only a provider.ReservationRefusedError
+	// is recorded so; a failure on this side fails the reconcile.
 	ReasonExternalResourceUnavailable = "external_resource_unavailable"
 	ReasonTopologyNVLink              = "topology_nvlink"
 	ReasonTopologyNUMA                = "topology_numa"
