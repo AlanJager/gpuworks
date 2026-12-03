@@ -46,14 +46,18 @@ const (
 // laneRetireNoticeTimeout bounds opening the lane.retire stream, which comes
 // before the lane's other streams are reset. Opening a stream on a healthy
 // lane takes one round trip; one that cannot within it is not healthy, is
-// still retired, and ends when its keepalive fails or its streams do.
-const laneRetireNoticeTimeout = 2 * time.Second
+// still retired, and ends when its keepalive fails or its streams do. A test
+// lengthens it, so a slow scheduler does not pass for an unhealthy lane.
+var laneRetireNoticeTimeout atomic.Int64 // time.Duration
 
 // laneRetirePoll is how often a retired lane is checked for open streams; a
 // test shortens it.
 var laneRetirePoll atomic.Int64 // time.Duration
 
-func init() { laneRetirePoll.Store(int64(time.Second)) }
+func init() {
+	laneRetirePoll.Store(int64(time.Second))
+	laneRetireNoticeTimeout.Store(int64(2 * time.Second))
+}
 
 // laneStreamResetter is a stream open on a data lane that a retirement
 // resets: a laneStream the server opened or a telemetry stream it accepted.
@@ -182,8 +186,10 @@ func (s *Session) retireLane(lane *yamux.Session, reason string) {
 		_ = lane.Close()
 		return
 	}
+	s.hub.retiring.add(s.NodeUUID, lane)
 	go func() {
 		defer done()
+		defer s.hub.retiring.remove(s.NodeUUID, lane)
 		s.drainRetiredLane(ctx, lane, open, tunnels, reason)
 	}()
 }
@@ -194,16 +200,18 @@ func (s *Session) retireLane(lane *yamux.Session, reason string) {
 func (s *Session) drainRetiredLane(sessions context.Context, lane *yamux.Session, open []laneStreamResetter, tunnels int, reason string) {
 	defer s.forgetLane(lane)
 	started := s.hub.now()
-	ctx, cancel := context.WithTimeout(sessions, laneRetireNoticeTimeout)
+	ctx, cancel := context.WithTimeout(sessions, time.Duration(laneRetireNoticeTimeout.Load()))
 	notice, _, err := writeStreamHeader(ctx, lane, proto.StreamHeader{Kind: proto.StreamLaneRetire})
 	cancel()
+	noticed := "failed"
 	if err == nil {
+		noticed = "sent"
 		_ = notice.Close()
 	}
 	for _, stream := range open {
 		_ = stream.Reset()
 	}
-	s.hub.log.Info("data lane retiring", "node", s.NodeUUID, "session_id", s.sessionID, "reason", reason, "tunnel_streams", tunnels)
+	s.hub.log.Info("data lane retiring", "node", s.NodeUUID, "session_id", s.sessionID, "reason", reason, "tunnel_streams", tunnels, "notice", noticed)
 	defer func() {
 		s.hub.log.Info("data lane retired", "node", s.NodeUUID, "session_id", s.sessionID, "reason", reason, "tunnel_streams", tunnels, "duration", s.hub.now().Sub(started))
 	}()

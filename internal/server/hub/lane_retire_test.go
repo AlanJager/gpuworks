@@ -124,10 +124,37 @@ type retireFixture struct {
 	tel     *yamux.Stream
 }
 
+// shortRetirePoll looks at retired lanes often, and gives the lane.retire
+// notice a budget a loaded test machine cannot run out of on a healthy lane,
+// so a notice is never skipped because the scheduler was slow. The knobs are
+// package-wide and the tests using them run in parallel, so they are set by
+// the first test that asks and restored when the last one using them ends;
+// a test restoring its own snapshot would hand the others the production
+// budget while they still run.
 func shortRetirePoll(t *testing.T) {
 	t.Helper()
-	prev := laneRetirePoll.Swap(int64(20 * time.Millisecond))
-	t.Cleanup(func() { laneRetirePoll.Store(prev) })
+	retireKnobs.Lock()
+	if retireKnobs.users == 0 {
+		retireKnobs.poll = laneRetirePoll.Swap(int64(20 * time.Millisecond))
+		retireKnobs.notice = laneRetireNoticeTimeout.Swap(int64(time.Minute))
+	}
+	retireKnobs.users++
+	retireKnobs.Unlock()
+	t.Cleanup(func() {
+		retireKnobs.Lock()
+		defer retireKnobs.Unlock()
+		retireKnobs.users--
+		if retireKnobs.users == 0 {
+			laneRetirePoll.Store(retireKnobs.poll)
+			laneRetireNoticeTimeout.Store(retireKnobs.notice)
+		}
+	})
+}
+
+var retireKnobs struct {
+	sync.Mutex
+	users        int
+	poll, notice int64
 }
 
 func newRetireFixture(t *testing.T, retires bool) *retireFixture {

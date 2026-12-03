@@ -51,7 +51,7 @@ func TestSessionEndOutcomeDoesNotDependOnOrder(t *testing.T) {
 				first.run(t, f, old)
 				select {
 				case <-old.closed:
-				case <-time.After(5 * time.Second):
+				case <-time.After(sessionEndWait):
 					t.Fatal("the first end did not end the session")
 				}
 				second.run(t, f, old)
@@ -101,7 +101,7 @@ func (g *laneAttachGate) waitArrived(t *testing.T) {
 	t.Helper()
 	select {
 	case <-g.arrived:
-	case <-time.After(5 * time.Second):
+	case <-time.After(sessionEndWait):
 		t.Fatal("no data lane reached attachData")
 	}
 }
@@ -131,7 +131,7 @@ func TestADialedLaneGetsTheEndsPolicyWhetherItAttachesBeforeOrAfterTheEnd(t *tes
 					_ = f.ctrl.Close()
 					<-old.closed
 					gate.open()
-					waitFor(t, 5*time.Second, func() bool {
+					waitFor(t, sessionEndWait, func() bool {
 						return len(f.log.lines("data lane attached after its session ended")) == 1
 					}, "the late lane to be handled")
 					if got := old.DataLaneState(); got != "none" {
@@ -139,17 +139,23 @@ func TestADialedLaneGetsTheEndsPolicyWhetherItAttachesBeforeOrAfterTheEnd(t *tes
 					}
 				} else {
 					gate.open()
-					waitFor(t, 5*time.Second, func() bool { return old.DataLaneState() == "attached" }, "the lane to attach")
+					waitFor(t, sessionEndWait, func() bool { return old.DataLaneState() == "attached" }, "the lane to attach")
 					_ = f.ctrl.Close()
 					<-old.closed
 				}
 				if declared {
-					waitFor(t, 5*time.Second, func() bool { return agent.notices.Load() == 1 }, "the lane.retire notice")
-					if lines := f.log.lines("data lane retiring"); len(lines) != 1 || !strings.Contains(lines[0], "reason="+retireSessionClosed) {
+					// A lane with no stream closes right after its notice, maybe
+					// before the agent accepted it; the server's line says the
+					// notice went out.
+					waitFor(t, sessionEndWait, func() bool { return len(f.log.lines("data lane retired")) == 1 }, "the retirement to finish")
+					if lines := f.log.lines("data lane retiring"); len(lines) != 1 || !strings.Contains(lines[0], "reason="+retireSessionClosed) || !strings.Contains(lines[0], "notice=sent") {
 						t.Fatalf("retirement lines = %q", lines)
 					}
+					if n := agent.notices.Load(); n > 1 {
+						t.Fatalf("the agent got %d lane.retire notices", n)
+					}
 				}
-				waitFor(t, 5*time.Second, lane.IsClosed, "the lane to close")
+				waitFor(t, sessionEndWait, lane.IsClosed, "the lane to close")
 				if !declared {
 					if n := agent.notices.Load(); n != 0 {
 						t.Fatalf("an agent without the capability got %d lane.retire notices", n)
@@ -215,7 +221,7 @@ func TestAServerDialLaneGetsTheEndsPolicyWhetherItAttachesBeforeOrAfterTheEnd(t 
 				cancel()
 				select {
 				case <-served:
-				case <-time.After(5 * time.Second):
+				case <-time.After(sessionEndWait):
 					t.Error("the agent's listener did not stop")
 				}
 			})
@@ -238,7 +244,7 @@ func TestAServerDialLaneGetsTheEndsPolicyWhetherItAttachesBeforeOrAfterTheEnd(t 
 				h.Kick(node.UUID)
 				<-s.closed
 				gate.open()
-				waitFor(t, 5*time.Second, func() bool {
+				waitFor(t, sessionEndWait, func() bool {
 					return len(logs.lines("data lane attached after its session ended")) == 1
 				}, "the late lane to be handled")
 				// A dual-lane server_dial session reads detached before its
@@ -251,12 +257,12 @@ func TestAServerDialLaneGetsTheEndsPolicyWhetherItAttachesBeforeOrAfterTheEnd(t 
 				}
 			} else {
 				gate.open()
-				waitFor(t, 5*time.Second, func() bool { return s.DataLaneState() == "attached" }, "the lane to attach")
-				waitFor(t, 5*time.Second, func() bool { return agentLane() == "attached" }, "the agent to report its lane attached")
+				waitFor(t, sessionEndWait, func() bool { return s.DataLaneState() == "attached" }, "the lane to attach")
+				waitFor(t, sessionEndWait, func() bool { return agentLane() == "attached" }, "the agent to report its lane attached")
 				h.Kick(node.UUID)
 				<-s.closed
 			}
-			waitFor(t, 5*time.Second, func() bool { return agentLane() != "attached" }, "the agent to see its lane gone")
+			waitFor(t, sessionEndWait, func() bool { return agentLane() != "attached" }, "the agent to see its lane gone")
 			if lines := logs.lines("data lane retiring"); len(lines) != 0 {
 				t.Fatalf("a server_dial lane was retired: %q", lines)
 			}

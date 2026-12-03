@@ -48,7 +48,7 @@ func TestATunnelOnTheLaneOutlivesALeaderChangeThatFailsACtrlWrite(t *testing.T) 
 			t.Parallel()
 			f := newSessionEndFixture(t, tc.declared, lanesAttached)
 			old := f.h.session(f.uuid)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), sessionEndWait)
 			defer cancel()
 			client, err := f.h.OpenTunnel(ctx, f.uuid, "127.0.0.1:30000")
 			if err != nil {
@@ -58,7 +58,7 @@ func TestATunnelOnTheLaneOutlivesALeaderChangeThatFailsACtrlWrite(t *testing.T) 
 			var engine *yamux.Stream
 			select {
 			case engine = <-f.agent.tunnels:
-			case <-time.After(5 * time.Second):
+			case <-time.After(sessionEndWait):
 				t.Fatal("the tunnel did not reach the agent")
 			}
 			exchange := func(part string) error {
@@ -82,7 +82,7 @@ func TestATunnelOnTheLaneOutlivesALeaderChangeThatFailsACtrlWrite(t *testing.T) 
 			_ = f.ctrl.Close()
 			select {
 			case <-old.closed:
-			case <-time.After(5 * time.Second):
+			case <-time.After(sessionEndWait):
 				t.Fatal("the session did not end")
 			}
 
@@ -98,7 +98,7 @@ func TestATunnelOnTheLaneOutlivesALeaderChangeThatFailsACtrlWrite(t *testing.T) 
 				}
 				return
 			}
-			waitFor(t, 5*time.Second, func() bool { return f.agent.notices.Load() == 1 }, "the lane.retire notice")
+			waitFor(t, sessionEndWait, func() bool { return f.agent.notices.Load() == 1 }, "the lane.retire notice")
 			if lines := f.log.lines("data lane retiring"); len(lines) != 1 || !strings.Contains(lines[0], "reason="+tc.reason) {
 				t.Fatalf("retirement lines = %q, want one for %s", lines, tc.reason)
 			}
@@ -118,7 +118,7 @@ func TestATunnelOnTheLaneOutlivesALeaderChangeThatFailsACtrlWrite(t *testing.T) 
 			}
 			_ = engine.Close()
 			_ = client.Close()
-			waitFor(t, 5*time.Second, f.lane.IsClosed, "the retired lane to close once its tunnel ended")
+			waitFor(t, sessionEndWait, f.lane.IsClosed, "the retired lane to close once its tunnel ended")
 		})
 	}
 }

@@ -2,7 +2,6 @@ package hub
 
 import (
 	"errors"
-	"net"
 
 	"github.com/libp2p/go-yamux/v5"
 )
@@ -47,8 +46,9 @@ type endPolicy struct {
 	// leaves the table. A member that stops leading must not overwrite the
 	// online mark the new leader may already have written.
 	keepNode bool
-	// closeRetiring: the session's lanes already retiring are closed too,
-	// their tunnels with them; otherwise they run to their end.
+	// closeRetiring: every lane already retiring for the node is closed too,
+	// whichever session retired it (lane_retiring.go), their tunnels with
+	// them; otherwise they run to their end.
 	closeRetiring bool
 }
 
@@ -87,14 +87,6 @@ func (s *Session) End(reason string) {
 		s.notifyDataChangeLocked()
 	}
 	close(s.closed)
-	var retiring []*yamux.Session
-	if policy.closeRetiring {
-		for l := range s.lanes {
-			if l != lane {
-				retiring = append(retiring, l)
-			}
-		}
-	}
 	s.dataMu.Unlock()
 	if q := s.reportQ.Load(); q != nil {
 		q.wake() // a read loop waiting on a full queue gives up
@@ -108,19 +100,21 @@ func (s *Session) End(reason string) {
 	if lane != nil {
 		s.endLane(lane, reason)
 	}
-	for _, l := range retiring {
-		_ = l.Close()
+	if policy.closeRetiring && s.hub != nil {
+		s.hub.retiring.closeNode(s.NodeUUID)
 	}
 }
 
-// Kick ends the node's live session, if any, as revoked: its lanes close,
-// those already retiring too, so a credential change or a node's removal
-// takes effect at once rather than at a keepalive or a reconnect. Lanes a
-// session replaced earlier retired are that session's and run to their end.
+// Kick ends the node's live session, if any, as revoked, and closes every
+// data lane retiring for the node, whichever session retired it: a credential
+// change or a node's removal takes effect at once, on every lane, rather than
+// at a keepalive or a reconnect. With no session in the table (the node's
+// session ended and its agent has not come back) it still closes them.
 func (h *Hub) Kick(uuid string) {
 	if s := h.session(uuid); s != nil {
 		s.End(endRevoked)
 	}
+	h.retiring.closeNode(uuid)
 }
 
 // endedFor reports the reason the session ended for, empty while it lives.
@@ -140,13 +134,16 @@ func (s *Session) endLane(lane *yamux.Session, reason string) {
 	_ = lane.Close()
 }
 
-// ctrlWriteEnd is the end a failed ctrl write gives the session: past the
-// write deadline the agent stopped reading ctrl and is in an unknown state,
-// so its lane closes; any other failure is a ctrl stream that is gone while
-// the agent may be fine behind it (a relay that moved), so its lane retires.
+// ctrlWriteEnd is the end a failed ctrl write gives the session. Only the
+// ctrl stream's own write deadline (yamux.ErrTimeout) means the agent stopped
+// reading ctrl and is in an unknown state, so its lane closes. Anything else
+// is a ctrl stream that is gone while the agent may be fine behind it (a
+// relay that moved), and so are the connection-level timeouts
+// (yamux.ErrKeepAliveTimeout, ErrConnectionWriteTimeout): the connection is
+// gone, and the read loop would end the session as session_closed a moment
+// later. Those retire the lane, whichever of the two comes first.
 func ctrlWriteEnd(err error) string {
-	var timeout net.Error
-	if errors.As(err, &timeout) && timeout.Timeout() {
+	if errors.Is(err, yamux.ErrTimeout) {
 		return endCtrlWriteTimeout
 	}
 	return endCtrlWriteFailed
