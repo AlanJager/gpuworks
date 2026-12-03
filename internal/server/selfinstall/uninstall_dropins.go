@@ -43,7 +43,14 @@ func (i *Installer) uninstallDropIns(ctx context.Context, mode string) (dropInPl
 		return dropInPlan{}, nil
 	}
 	dir := unitDropInDir(i.layout.UnitPath())
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return dropInPlan{}, nil
+	}
+	if err != nil {
+		return dropInPlan{}, fmt.Errorf("inspect %s: %w", dir, err)
+	}
+	if !info.IsDir() {
 		return dropInPlan{}, nil
 	}
 	if !i.deps.systemdRunning() || i.unitLoadState(ctx) != "not-found" {
