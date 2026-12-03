@@ -36,8 +36,15 @@ import (
 //     service stopped, and the error names the snapshot to go back to.
 //
 // Both methods must be idempotent: running install again repeats them.
-// upgrade never runs them: the steps it has are those of the binary running
-// it, which belongs to the release being replaced.
+//
+// upgrade by a build that has steps runs those of the release it stages,
+// not its own, through the staged binary's `service-stopped-steps`
+// subcommand (ServiceStoppedStepsCommand; docs/adr/0093 amendment R2):
+// `check` before anything changes, `apply` with the service stopped, after
+// a snapshot and with the binary in place. Check and Apply may then assume
+// only that the binary and the database helper (gpuworks-dqlite) the
+// archive held lie beside each other. A build without steps upgrades as
+// before.
 type ServiceStoppedStep interface {
 	Check(ctx context.Context, run Runner, layout Layout) (pending bool, err error)
 	Apply(ctx context.Context, run Runner, layout Layout, account ServiceAccount) error
@@ -391,6 +398,13 @@ func (i *Installer) applyStoppedSteps(ctx context.Context, cfg UnitConfig) error
 	if err != nil {
 		return err
 	}
+	// A closed terminal or a Ctrl-C does not cut a step off half way: SIGHUP
+	// is ignored until the steps return, they run without the command's
+	// context (which SIGINT and SIGTERM cancel), and the commands they run
+	// as the account are in a process group of their own (Command.As).
+	resume := i.holdSignals()
+	defer resume()
+	ctx = context.WithoutCancel(ctx)
 	for n, step := range i.stoppedSteps {
 		if err := step.Apply(ctx, i.deps.Run, i.layout, account); err != nil {
 			return fmt.Errorf("install step %d with the service stopped (%T): %w", n+1, step, err)

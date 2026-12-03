@@ -602,4 +602,11 @@
 
 ### 实施状态
 
-未实施。核心部分是 R0、R2、R3、R4 的类型与文案、R5、R6、R7；企业版部分（步骤回答子命令、错误码映射、码与文案、手册）见企业版 ADR 0039 的修订。
+核心部分已实施（GWKS-693）：
+- R0：`cli.Options.ErrorCodes`，经它输出 `serve`、`install`、`upgrade`、维护命令与追加子命令的失败日志、安装历史的 `Error`（`selfinstall.Installer.WithErrorCodes`、`selfinstall.StartPolicy.ErrorCodes`）与 `service-stopped-steps` 的拒绝。
+- R2：`service-stopped-steps version|check|apply` 的分派与一行 JSON（`selfinstall.StepsAnswer`，只在注册了停服步骤的构建里），`upgrade` 的探测、辅助程序的暂存与校验、快照后再检查、记录、`apply` 的进程组与信号、`UpgradeHeldError`、`StagedStepsError`；`install` 的 `Apply` 同样忽略终端信号。
+- R3：`selfinstall.GuardStartFor` 的立即退回（`StartPolicy.RefuseSQLite`，只由服务后端是副本库的构建给出），`install` 与 `upgrade` 写记录时删掉控制台升级标记并记「被取代」，`install` 的升级锁。
+- R4 的文案，R5 的 `recovery.txt`，R6 的 `ReplicaTargetError`。
+- R7：开源构建的 `upgrade` 与控制台暂存由 `testdata/community/*.golden`（接缝之前的代码录下的命令、输出、历史与快照成员）守住。
+
+企业版部分（注册转换步骤与错误码映射、码与 en/zh 文案、手册）见企业版 ADR 0039 的修订。真机与 L4 的验证（「测试」最后一组）未做。

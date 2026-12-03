@@ -151,6 +151,16 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 	for _, warning := range pf.Warnings {
 		i.io.Warn("warning: %s", warning)
 	}
+	if len(i.stoppedSteps) > 0 && fileExists(i.layout.Dir) {
+		// Steps may convert the data; an upgrade or console staging
+		// interleaved with them would snapshot or replace it mid-way
+		// (docs/adr/0093 amendment R3). Held until the install returns.
+		unlock, err := i.lockUpgrade(ctx)
+		if err != nil {
+			return InstallReport{}, err
+		}
+		defer unlock()
+	}
 	stoppedWork, err := i.checkStoppedSteps(ctx)
 	if err != nil {
 		return InstallReport{}, err
@@ -196,6 +206,7 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 		if err != nil {
 			return InstallReport{}, err
 		}
+		i.supersedeConsoleUpgrade(ctx, previous.ReleaseID, ActionInstall)
 		// From here until the service starts, a failure leaves it stopped;
 		// every one says so and names the way back.
 		defer func() {

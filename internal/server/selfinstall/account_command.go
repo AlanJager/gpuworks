@@ -43,7 +43,10 @@ func sudoAccountArgs(account ServiceAccount, path string, args []string) []strin
 // accountCmd is the process that runs cmd as cmd.As for a caller whose
 // effective uid is euid: as is when that already is the account, with the
 // process credentials (no supplementary groups) when it is root, and
-// otherwise through sudo.
+// otherwise through sudo. It runs in a process group of its own, and
+// cancelling it sends SIGTERM (ownProcessGroup): the work such a command does
+// on the data outlives a closed terminal, and an operator stops it with
+// SIGTERM to the group, which the command passes on.
 func accountCmd(ctx context.Context, euid int, cmd Command) *exec.Cmd {
 	as := *cmd.As
 	var c *exec.Cmd
@@ -58,6 +61,7 @@ func accountCmd(ctx context.Context, euid int, cmd Command) *exec.Cmd {
 	}
 	c.Dir = cmd.Dir
 	c.Env = accountEnv()
+	ownProcessGroup(c)
 	return c
 }
 

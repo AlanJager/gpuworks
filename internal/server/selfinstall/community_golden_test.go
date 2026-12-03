@@ -1,0 +1,187 @@
+package selfinstall
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// updateGolden rewrites the recorded community output under
+// testdata/community/ instead of comparing with it.
+var updateGolden = flag.Bool("update-golden", false, "rewrite testdata/community/*.golden")
+
+// The command-line upgrade and the console staging of a build that registers
+// no stopped-service step and no error-code mapping (the community build)
+// must stay byte for byte what they were before the edition seam of
+// docs/adr/0093 (amendment R7): the same commands against the staged binary,
+// no helper taken out of the archive, no pending-install record, and the same
+// output, install history and snapshot members. The golden files were
+// recorded from the code before that seam existed.
+//
+//	go test ./internal/server/selfinstall/ -run TestCommunityUpgradeMatchesTheRecording [-update-golden]
+func TestCommunityUpgradeMatchesTheRecording(t *testing.T) {
+	cases := map[string]func(t *testing.T, h *harness) string{
+		// A community archive, the ordinary case.
+		"archive-community": func(t *testing.T, h *harness) string {
+			archive := h.writeArchive("v2.0.0", []byte("new binary"))
+			return h.recordUpgrade(t, archiveReq(archive))
+		},
+		// An enterprise archive carries the database helper beside the
+		// binary; the community upgrade takes out the binary only.
+		"archive-enterprise-allowed": func(t *testing.T, h *harness) string {
+			archive := h.writeArchiveWith("v2.0.0", map[string]string{binaryName: "enterprise binary", "gpuworks-dqlite": "helper"})
+			h.stagedEdition("enterprise")
+			req := archiveReq(archive)
+			req.AllowEditionChange = true
+			return h.recordUpgrade(t, req)
+		},
+		"archive-enterprise-refused": func(t *testing.T, h *harness) string {
+			archive := h.writeArchiveWith("v2.0.0", map[string]string{binaryName: "enterprise binary", "gpuworks-dqlite": "helper"})
+			h.stagedEdition("enterprise")
+			return h.recordUpgrade(t, archiveReq(archive))
+		},
+		// A community installation never has a replicated database, but one
+		// placed beside it by hand meets no protocol gate.
+		"archive-over-a-replica-protocol-1": func(t *testing.T, h *harness) string {
+			h.replicaOnly()
+			archive := h.writeArchive("v2.0.0", []byte("new binary"))
+			h.run.output[h.installer.stagedBinary()+" "+ConsoleUpgradeProtocolCommand] = "1\n"
+			return h.recordUpgrade(t, archiveReq(archive))
+		},
+		// The console stages a community archive that also holds a helper.
+		"console-community": func(t *testing.T, h *harness) string {
+			h.prepareInServiceDatabase()
+			archive := h.writeArchiveWith("v2.0.0", map[string]string{binaryName: "new binary", "gpuworks-dqlite": "helper"})
+			up, err := h.installer.StageSelectedInService(context.Background(), "v1.0.0", openArchive(t, archive),
+				InServiceDatabase{Snapshot: writeSnapshot("live copy")}, "admin", "v2.0.0", "attempt-1")
+			return h.recording(t, fmt.Sprintf("result: %+v\nerror: %v\n", up, err))
+		},
+	}
+	for name, run := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, t.TempDir())
+			h.writeExistingInstall("v1.0.0")
+			h.offline()
+			got := run(t, h)
+			golden := filepath.Join("testdata", "community", name+".golden")
+			if *updateGolden {
+				if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatalf("read %s (run with -update-golden to record it): %v", golden, err)
+			}
+			if got != string(want) {
+				t.Fatalf("the community output changed from %s:\n--- got\n%s\n--- want\n%s", golden, got, want)
+			}
+		})
+	}
+}
+
+// writeArchiveWith is writeArchive with the members a release archive holds
+// under its versioned directory, besides INSTALL.txt.
+func (h *harness) writeArchiveWith(releaseID string, members map[string]string) string {
+	h.t.Helper()
+	dir := fmt.Sprintf("gpuworks-%s-linux-amd64", releaseID)
+	content := map[string]string{dir + "/INSTALL.txt": "install notes"}
+	for name, body := range members {
+		content[dir+"/"+name] = body
+	}
+	path := filepath.Join(h.t.TempDir(), dir+".tar.gz")
+	writeFile(h.t, path, string(tarGz(h.t, content)), 0o644)
+	h.stagedReports("gpuworks " + releaseID + " (cafe1234, 2026-10-08T00:00:00Z)\n")
+	return path
+}
+
+// recordUpgrade runs an upgrade and records what it did.
+func (h *harness) recordUpgrade(t *testing.T, req UpgradeRequest) string {
+	t.Helper()
+	report, err := h.installer.Upgrade(context.Background(), req)
+	return h.recording(t, fmt.Sprintf("report: %+v\nerror: %v\n", report, err))
+}
+
+// recording is what a run left behind, with the paths and ports of this
+// test's fixture replaced by placeholders: the commands, the output, the
+// install history, every snapshot's members, the files of the installation
+// and of its staging directory.
+func (h *harness) recording(t *testing.T, result string) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString(result)
+	b.WriteString("commands:\n")
+	for _, cmd := range h.run.executed() {
+		b.WriteString("  " + cmd + "\n")
+	}
+	b.WriteString("stdout:\n" + indent(h.out.String()))
+	b.WriteString("stderr:\n" + indent(h.errOut.String()))
+	b.WriteString("history:\n")
+	if raw, err := os.ReadFile(h.layout.HistoryPath()); err == nil {
+		b.WriteString(indent(string(raw)))
+	}
+	backups, _ := filepath.Glob(filepath.Join(h.layout.BackupsDir, "*"))
+	slices.Sort(backups)
+	for _, backup := range backups {
+		fmt.Fprintf(&b, "snapshot %s:\n", filepath.Base(backup))
+		members := readArchive(t, backup)
+		names := make([]string, 0, len(members))
+		for name := range members {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			fmt.Fprintf(&b, "  %s = %q\n", name, members[name])
+		}
+	}
+	b.WriteString("files:\n")
+	_ = filepath.WalkDir(h.layout.Dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || path == h.layout.Dir {
+			return err
+		}
+		rel, _ := filepath.Rel(h.layout.Dir, path)
+		if entry.IsDir() {
+			b.WriteString("  " + rel + "/\n")
+			return nil
+		}
+		b.WriteString("  " + rel + "\n")
+		return nil
+	})
+	return h.normalize(b.String())
+}
+
+var loopbackAddr = regexp.MustCompile(`127\.0\.0\.1:[0-9]+`)
+
+// normalize replaces this fixture's directories and ports.
+func (h *harness) normalize(s string) string {
+	replacements := []string{h.layout.Dir, "<dir>", h.layout.UnitDir, "<units>", h.layout.LaunchdDir, "<launchd>"}
+	for _, path := range h.searchPaths {
+		replacements = append(replacements, path, "<search>")
+	}
+	s = strings.NewReplacer(replacements...).Replace(s)
+	s = regexp.MustCompile(`/[^ \n"]*/gpuworks-v2\.0\.0-linux-amd64\.tar\.gz`).ReplaceAllString(s, "<archive>")
+	s = strings.ReplaceAll(s, `"by":"`+currentUserName()+`"`, `"by":"<user>"`)
+	return loopbackAddr.ReplaceAllString(s, "<addr>")
+}
+
+func indent(s string) string {
+	if s == "" {
+		return ""
+	}
+	var b bytes.Buffer
+	for _, line := range strings.SplitAfter(strings.TrimSuffix(s, "\n"), "\n") {
+		b.WriteString("  " + strings.TrimSuffix(line, "\n") + "\n")
+	}
+	return b.String()
+}

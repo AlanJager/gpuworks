@@ -21,6 +21,9 @@ type fakeRunner struct {
 	calls  []Command
 	output map[string]string
 	fail   map[string]error
+	// printed is what a failing command prints on its stdout before it
+	// fails (Run only).
+	printed map[string]string
 	// on runs for every command before its canned result, so a test can model a
 	// service whose state changes as commands arrive.
 	on func(cmd Command)
@@ -32,11 +35,22 @@ type fakeRunner struct {
 }
 
 func newFakeRunner() *fakeRunner {
-	return &fakeRunner{output: map[string]string{}, fail: map[string]error{}}
+	return &fakeRunner{output: map[string]string{}, fail: map[string]error{}, printed: map[string]string{}}
 }
 
+// Run writes what the command prints to its Stdout, as ExecRunner does; a
+// failing command prints what printed[cmd] holds (a crash after partial
+// output).
 func (r *fakeRunner) Run(ctx context.Context, cmd Command) error {
-	_, err := r.exec(ctx, cmd)
+	out, err := r.exec(ctx, cmd)
+	if cmd.Stdout != nil {
+		if err != nil {
+			r.mu.Lock()
+			out = r.printed[cmd.String()]
+			r.mu.Unlock()
+		}
+		_, _ = io.WriteString(cmd.Stdout, out)
+	}
 	return err
 }
 

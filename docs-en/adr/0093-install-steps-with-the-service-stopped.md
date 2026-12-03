@@ -602,7 +602,14 @@ These change with the implementation. `docs/` describes only what exists, so thi
 
 ### Implementation status
 
-Not implemented. The core part is R0, R2, R3, R4's type and text, R5, R6 and R7. The enterprise part (answering the subcommand, the error-code mapper, the codes and their text, the guides) is in the amendment to enterprise ADR 0039.
+The core part is implemented (GWKS-693):
+- R0: `cli.Options.ErrorCodes`, through which go the failure log lines of `serve`, `install`, `upgrade`, the maintenance commands and extra commands, the install history's `Error` (`selfinstall.Installer.WithErrorCodes`, `selfinstall.StartPolicy.ErrorCodes`) and the refusals of `service-stopped-steps`.
+- R2: the dispatch of `service-stopped-steps version|check|apply` and its line of JSON (`selfinstall.StepsAnswer`, only in a build that registers stopped-service steps); in `upgrade`, the probe, staging and checking the helper, the check after the snapshot, the record, `apply`'s process group and signals, `UpgradeHeldError` and `StagedStepsError`; `install`'s `Apply` ignores the terminal's signals too.
+- R3: the immediate rollback of `selfinstall.GuardStartFor` (`StartPolicy.RefuseSQLite`, given only by a build that serves the replicated database); `install` and `upgrade` remove the console upgrade marker and record "superseded" when they write the record; `install`'s upgrade lock.
+- R4's text, R5's `recovery.txt`, R6's `ReplicaTargetError`.
+- R7: the open-source build's `upgrade` and console staging are held by `testdata/community/*.golden` (the commands, output, history and snapshot members recorded from the code before the seam).
+
+The enterprise part (registering the conversion step and the error-code mapping, the codes and their en/zh text, the guides) is in the amendment to enterprise ADR 0039. The hardware and L4 checks (the last group under "Tests") have not been run.
 
 <!-- translation-source-sha256: 94f49d03f7e962338335c2d59d79b9b368424ab55a27518a4f916f31b29d222f # ADR 0093: A Separately Built Server Can Add Install Steps That Run With the Service Stopped; a Build With the Cluster Runtime Uses One to Convert a SQLite Main Database to a Single-Member Replicated Database -->
 <!-- translation-source-sha256: 2aa6fa56bd0e9b0c7b9a88fff813838be32334521e96f05ff064697b8c6e5761 ## Background -->
@@ -622,5 +629,5 @@ Not implemented. The core part is R0, R2, R3, R4's type and text, R5, R6 and R7.
 <!-- translation-source-sha256: 502b7950c346f81cd8e284a8249808fd194aa7d9626c65dde7bd251f6220301e ### Tests -->
 <!-- translation-source-sha256: 5e35f81fafc95fb55eb703fb48881ff0e52ab86ccca7163a38518431abb562e3 ### Trade-offs -->
 <!-- translation-source-sha256: a1504b3c91bae4ea139d63ba925f1d0a5cb477ffa1d49e451c33fdc63224f87d ### Consequences -->
-<!-- translation-source-sha256: 28d5bd9055027150f8e4592fbdce2801dc9afe4716b4e52eb87b3638abf38693 ### Implementation status -->
+<!-- translation-source-sha256: c11be3cf2629879432a5a097fc9147fcf28e8995463c0550fbe515a55979005e ### Implementation status -->
 <!-- translation-localized-code-block: ea7aad9da95c6dd3712757f30a8e3aa14c562b98ea6147f87f6486f6e726e84b 77f8b7d1aa7b6a2ced2a58afe2217b85c42909587c787343223dc19450dd7f80 -->

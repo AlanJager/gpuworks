@@ -108,17 +108,23 @@ func TestAccountCommandForEachIdentity(t *testing.T) {
 		t.Fatalf("root: %v %+v", root.Args, cred)
 	}
 	self := accountCmd(context.Background(), 990, cmd)
-	if self.Path != cmd.Path || self.SysProcAttr != nil {
+	if self.Path != cmd.Path || self.SysProcAttr.Credential != nil {
 		t.Fatalf("self: %v %+v", self.Args, self.SysProcAttr)
 	}
 	other := accountCmd(context.Background(), 1000, cmd)
 	want := []string{"sudo", "-u", "#990", "--", "env", "-i", "PATH=" + accountPath, "HOME=/", "LANG=C", cmd.Path, "convert-sqlite"}
-	if !slices.Equal(other.Args, want) || other.SysProcAttr != nil {
+	if !slices.Equal(other.Args, want) || other.SysProcAttr.Credential != nil {
 		t.Fatalf("other: %q, want %q", other.Args, want)
 	}
+	// Every branch runs in a process group of its own, out of the
+	// terminal's reach, and is cancelled with SIGTERM, not SIGKILL
+	// (docs/adr/0093 amendment R2).
 	for _, c := range []*exec.Cmd{root, self, other} {
 		if c.Dir != "/data" || !slices.Equal(c.Env, accountEnv()) {
 			t.Fatalf("dir %q env %q", c.Dir, c.Env)
+		}
+		if !c.SysProcAttr.Setpgid || c.Cancel == nil {
+			t.Fatalf("%v: process group %v, cancel %v", c.Args, c.SysProcAttr.Setpgid, c.Cancel != nil)
 		}
 	}
 }
