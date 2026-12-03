@@ -25,6 +25,7 @@ const (
 	ownImages    owner = "images"
 	ownModels    owner = "models"
 	ownStorage   owner = "storage"
+	ownPaths     owner = "paths"
 	ownInstances owner = "instances"
 	ownCards     owner = "cards"
 	ownDoctor    owner = "doctor"
@@ -44,7 +45,8 @@ const (
 var owners = map[owner]string{
 	ownImages:    "catalog images on the node: pull, load, copy, peer transfer",
 	ownModels:    "model files: download, copy, sync, eviction",
-	ownStorage:   "the storages a node mounts, and files on the node read by path",
+	ownStorage:   "the storages a node mounts, their files, and the model-file tasks waiting for one",
+	ownPaths:     "any file or directory on the node read by its path; no state",
 	ownInstances: "the engine: instances, their containers, terminals and tunnels into them",
 	ownCards:     "accelerator cards: health, checks, occupancy, dGPU probing, the vendor managed",
 	ownDoctor:    "the doctor report and the checks it runs",
@@ -70,7 +72,8 @@ type extraction struct {
 
 // extracted is the owners that have a type of their own.
 var extracted = map[owner]extraction{
-	ownImages: {field: "images", accessor: "imageWork", prefix: "image.", serves: func(method string) bool { return (&nodeImages{}).handler(method) != nil }},
+	ownImages:  {field: "images", accessor: "imageWork", prefix: "image.", serves: func(method string) bool { return (&nodeImages{}).handler(method) != nil }},
+	ownStorage: {field: "storage", accessor: "storageWork", prefix: "storage.", serves: func(method string) bool { return (&storageRuntime{}).handler(method) != nil }},
 }
 
 // rpcOwners is the owner of every RPC that no extracted owner's table serves.
@@ -86,19 +89,11 @@ var rpcOwners = map[string]owner{
 	proto.RPCModelSyncStop:     ownModels,
 	proto.RPCModelSyncProbe:    ownModels,
 
-	proto.RPCStorageProbe:       ownStorage,
-	proto.RPCStorageScan:        ownStorage,
-	proto.RPCStoragePeers:       ownStorage,
-	proto.RPCStorageRemove:      ownStorage,
-	proto.RPCStorageFilesList:   ownStorage,
-	proto.RPCStorageFilesMkdir:  ownStorage,
-	proto.RPCStorageFilesRename: ownStorage,
-	proto.RPCStorageFilesDelete: ownStorage,
 	// Any path on the node, for model registration, storage scans and
 	// benchmark tokenizers alike.
-	proto.RPCFSList:     ownStorage,
-	proto.RPCFSReadFile: ownStorage,
-	proto.RPCFSStat:     ownStorage,
+	proto.RPCFSList:     ownPaths,
+	proto.RPCFSReadFile: ownPaths,
+	proto.RPCFSStat:     ownPaths,
 
 	proto.RPCNodeCardCheckDetail: ownCards,
 	proto.RPCNodeCardRecheck:     ownCards,
@@ -144,7 +139,7 @@ var streamOwners = map[string]owner{
 	proto.StreamImageWrite:       ownImages,
 	proto.StreamModelRead:        ownModels,
 	proto.StreamModelWrite:       ownModels,
-	proto.StreamLargeFileRead:    ownStorage, // one file by path, as the fs RPCs read
+	proto.StreamLargeFileRead:    ownPaths, // one file by path, as the fs RPCs read
 	proto.StreamStorageUpload:    ownStorage,
 	proto.StreamStorageDownload:  ownStorage,
 	proto.StreamTunnel:           ownInstances,
@@ -183,7 +178,9 @@ var methodOwners = map[string]owner{
 
 	"StreamModelArchive": ownModels, "ReceiveModelArchive": ownModels,
 
-	"ReceiveStorageUpload": ownStorage, "SendStorageDownload": ownStorage, "StreamLargeFile": ownStorage,
+	"ReceiveStorageUpload": ownStorage, "SendStorageDownload": ownStorage,
+
+	"StreamLargeFile": ownPaths,
 
 	"HelloInventory": ownInstances, "ContainerTerminalArgv": ownInstances,
 	"ContainerTerminalCapabilities": ownInstances, "ContainerTerminalSession": ownInstances,
