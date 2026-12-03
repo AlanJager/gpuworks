@@ -81,6 +81,7 @@ type Hub struct {
 	sessions         map[string]*Session             // keyed by node UUID
 	duplicates       duplicateAgents                 // agent processes trading a node (duplicate_agents.go)
 	replaced         map[string]string               // node UUID to the session identity last replaced (relay_replaced.go)
+	retiring         retiringLanes                   // data lanes retiring, by node (lane_retiring.go)
 	imageWatches     map[[2]uint]map[string]struct{} // active image/node watchers, owned by transfer id
 	rejectMu         sync.Mutex
 	rejects          []RejectEvent
@@ -447,7 +448,7 @@ func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, remo
 			id, genErr = newSessionID()
 		}
 		if genErr != nil {
-			_ = ysess.Close()
+			sess.End(endHandshakeFailed)
 			return nil, nil, genErr
 		}
 		sess.sessionID = id
@@ -457,17 +458,15 @@ func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, remo
 		// go-yamux does not flush queued frames on Close; give the agent a
 		// chance to read the reject/smoke reply written during handshake.
 		sess.flushCtrlBeforeClose()
-		sess.markClosed() // a lane already attached ends with it (watchData)
+		sess.End(endHandshakeFailed)
 		h.deregister(sess)
-		_ = ysess.Close()
 		return nil, nil, err
 	}
-	// Every ctrl teardown passes here or through the read loop; both mark
-	// the session closed, which ends its data lane (watchData).
+	// Every ctrl teardown passes here or through the read loop; both end the
+	// session (End), which ends its data lane.
 	cleanup := func() {
-		sess.markClosed()
+		sess.End(retireSessionClosed)
 		h.deregister(sess)
-		_ = ysess.Close()
 		_ = netConn.Close()
 	}
 	return sess, cleanup, nil
@@ -488,7 +487,7 @@ func (h *Hub) serveSession(sess *Session, cleanup func(), remote string) {
 		}
 	})
 	sess.ctrlLoop() // blocks until the stream closes
-	h.log.Info("agent disconnected", "node", sess.NodeUUID)
+	h.log.Info("agent disconnected", "node", sess.NodeUUID, "reason", sess.endedFor())
 }
 
 // register places the session in the table, replacing any prior one.
@@ -502,9 +501,6 @@ func (h *Hub) register(s *Session) {
 	}
 	h.mu.Lock()
 	old := h.sessions[s.NodeUUID]
-	if old != nil {
-		old.closeRetiringData(retireSessionReplaced) // lane_retire.go
-	}
 	h.sessions[s.NodeUUID] = s
 	h.noteReplacedLocked(s, old)
 	duplicate, flagged := h.duplicates.observe(s, old, h.now()) // under h.mu: in replacement order
@@ -515,6 +511,7 @@ func (h *Hub) register(s *Session) {
 		h.logDuplicateAgents(s, duplicate)
 	}
 	if old != nil {
+		old.End(retireSessionReplaced) // outside h.mu; its cleanup then writes nothing
 		// A report write the old session validated under applyCurrent lands
 		// before anything this session reports (session_reports.go), and
 		// before the copy observations it may have recorded are dropped.
@@ -556,7 +553,9 @@ func (h *Hub) deregister(s *Session) {
 		s.fenceReports()
 		h.copies.ForgetNode(s.nodeID)
 		h.retries.ForgetNode(s.nodeID)
-		_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOffline)
+		if !endPolicies[s.endedFor()].keepNode {
+			_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOffline)
+		}
 		if h.onNodeGone != nil {
 			h.onNodeGone(s.NodeUUID)
 		}

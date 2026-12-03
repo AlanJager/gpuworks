@@ -168,14 +168,13 @@ func TestHubSessionCleanupEndsTheDataLane(t *testing.T) {
 	}
 }
 
-// TestCloseClosesTheLaneOfARetiringSessionOnce pins the order inside Close: it
-// takes the lane off before it marks the session closed. Marked closed first,
-// the lane's watcher would see a session that ended with its lane still on it
-// and retire the lane (session_closed) while Close closes it: two ends for one
-// lane, and a retirement where Close means close. The test holds the lane
-// lock while Close runs, so the old order shows as the session marked closed
-// before Close could take the lane off.
-func TestCloseClosesTheLaneOfARetiringSessionOnce(t *testing.T) {
+// TestRevokedEndClosesTheLaneOfARetiringSessionOnce pins the order inside
+// End: it takes the lane off before it marks the session closed. Marked
+// closed first, something waiting on the session could see it ended with its
+// lane still on it and end the lane a second time, a retirement where revoked
+// means close. The test holds the lane lock while End runs, so the wrong order
+// shows as the session marked closed before End could take the lane off.
+func TestRevokedEndClosesTheLaneOfARetiringSessionOnce(t *testing.T) {
 	shortRetirePoll(t)
 	f := &retireFixture{h: newTestHub(t), log: &retireLog{}}
 	f.h.log = slog.New(slog.NewTextHandler(f.log, nil))
@@ -186,31 +185,31 @@ func TestCloseClosesTheLaneOfARetiringSessionOnce(t *testing.T) {
 	sess.dataMu.Lock()
 	closed := make(chan struct{})
 	go func() {
-		sess.Close()
+		sess.End(endRevoked)
 		close(closed)
 	}()
 	select {
 	case <-sess.closed:
 		sess.dataMu.Unlock()
-		t.Fatal("Close marked the session closed before it took the data lane off")
+		t.Fatal("End marked the session closed before it took the data lane off")
 	case <-time.After(200 * time.Millisecond):
 	}
 	sess.dataMu.Unlock()
 	select {
 	case <-closed:
 	case <-time.After(5 * time.Second):
-		t.Fatal("Close did not return")
+		t.Fatal("End did not return")
 	}
 
 	if !waitClosed(lane) {
-		t.Fatal("Close left the data lane open")
+		t.Fatal("End left the data lane open")
 	}
 	time.Sleep(5 * time.Duration(laneRetirePoll.Load()))
 	if n := agent.notices.Load(); n != 0 {
-		t.Fatalf("Close retired the lane as well: %d lane.retire notices", n)
+		t.Fatalf("End(revoked) retired the lane as well: %d lane.retire notices", n)
 	}
 	if lines := f.log.lines("data lane retiring"); len(lines) != 0 {
-		t.Fatalf("Close retired the lane as well: %q", lines)
+		t.Fatalf("End(revoked) retired the lane as well: %q", lines)
 	}
 }
 

@@ -89,7 +89,7 @@
 - `cluster database role event`：数据库进程的一条角色记录。`observed_at` 是事情发生的时间（数据库进程的时钟，纳秒），日志行自己的时间晚不到一秒。
 - `cluster database leader changed`：本成员认到了新的 leader。写明原来的 leader（`old_leader`）、新的 leader（`new_leader`，成员 id）、任期（`term`）、本成员是不是新的 leader（`leads`）、本成员看到的原因（`reason`）和本成员没有 leader 的时长（`without_leader_ms`，按数据库进程的单调时钟量，不受校时影响）。
 - `cluster database leader kept after a campaign`：本成员发起过选举，但随后跟随的还是原来的 leader（`leader`），任期没有变。它不是 leader 变化，查 leader 变化时只看上一条。同一个成员丢掉 leader 又重新当选是一次变化：上一条里 `old_leader` 与 `new_leader` 相同，`old_term` 与 `term` 不同。
-- `business follows a new database leader`：本成员的业务层开始把请求发给另一个 leader。`agent_sessions_closed` 是它为了让 agent 会话向新的 leader 登记而关掉的会话数。声明了 `datalane.retire` 的 agent 的数据通道不随会话关闭，而是退役：上面的推理流跑完后才关闭，开始与结束各记一行 `data lane retiring`、`data lane retired`（`reason=leader_changed`，带退役时的 `tunnel_streams` 与结束时的 `duration`）。中继有时先于这次观察把 agent 会话移到新的 leader，会话已自行结束，`agent_sessions_closed` 为 0；这时数据通道随会话结束退役或关闭，退役日志的原因是 `reason=session_closed`。
+- `business follows a new database leader`：本成员的业务层开始把请求发给另一个 leader。`agent_sessions_closed` 是它为了让 agent 会话向新的 leader 登记而关掉的会话数。声明了 `datalane.retire` 的 agent 的数据通道不随会话关闭，而是退役：上面的推理流跑完后才关闭，开始与结束各记一行 `data lane retiring`、`data lane retired`（`reason=leader_changed`，带退役时的 `tunnel_streams`、通知是否写出的 `notice`（`sent` 或 `failed`；`sent` 只表示通知已交给 yamux 的发送队列，不代表 agent 已收到）与结束时的 `duration`）。中继有时先于这次观察把 agent 会话移到新的 leader，会话已自行结束，`agent_sessions_closed` 为 0；这时数据通道随会话结束退役或关闭，退役日志的原因是 `reason=session_closed`。旧 leader 正在向 agent 写 ctrl 时中继断开了它那一端，写入先失败，原因是 `reason=ctrl_write_failed`，数据通道同样退役；agent 30 秒没读 ctrl、写入超时时，数据通道关闭，不退役。会话结束的原因也记在 `agent disconnected` 一行的 `reason` 上。
 
 `event` 的取值：
 

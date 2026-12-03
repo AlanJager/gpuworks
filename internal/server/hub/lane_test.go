@@ -304,7 +304,7 @@ func TestDataLaneRoute_CtrlCloseWakesWaiter(t *testing.T) {
 	}()
 	time.Sleep(30 * time.Millisecond)
 	start := time.Now()
-	sess.markClosed()
+	sess.End(retireSessionClosed)
 
 	select {
 	case err := <-done:
@@ -407,7 +407,7 @@ func TestSession_CloseClosesData(t *testing.T) {
 		dataYS, agent := yamuxPairData(t)
 		notices := serveLaneAgent(agent)
 		sess.attachData(dataYS)
-		sess.Close()
+		sess.End(endRevoked)
 		if !waitClosed(dataYS) {
 			t.Fatalf("retires=%v: data session not closed when ctrl session closed", retires)
 		}

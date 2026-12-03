@@ -116,10 +116,13 @@ type Session struct {
 	// sendFn, when set, replaces the wire send for tests.
 	sendFn func(t string, id uint64, d any) error
 
-	pendMu    sync.Mutex
-	pending   map[uint64]chan proto.Envelope // in-flight RPC responses
+	pendMu  sync.Mutex
+	pending map[uint64]chan proto.Envelope // in-flight RPC responses
+	// endReason and closed are the session's end (End, session_end.go): the
+	// reason, empty while it lives, and a channel closed with it, for those
+	// that wait without dataMu. Both change once, under dataMu.
 	closed    chan struct{}
-	closeOnce sync.Once
+	endReason string
 	// telTail holds, per batch type, the done channel of the telemetry
 	// stream accepted last (telemetry.go); guarded by telMu.
 	telMu   sync.Mutex
@@ -298,8 +301,11 @@ func (s *Session) handshake() error {
 
 // ctrlLoop processes inbound ctrl envelopes until the stream closes.
 func (s *Session) ctrlLoop() {
-	defer s.markClosed()
+	// The session ends at once, so its data lane is retired or closed without
+	// waiting on the reports it still drains; they land while it is still in
+	// the hub's table (applyCurrent), which only its cleanup leaves.
 	defer s.drainReports()
+	defer s.End(retireSessionClosed)
 	for {
 		var env proto.Envelope
 		if err := s.dec.Decode(&env); err != nil {
@@ -511,30 +517,6 @@ func (s *Session) flushCtrlBeforeClose() {
 		if _, err := s.ctrl.Read(buf); err != nil {
 			return
 		}
-	}
-}
-
-// Close tears down the session's yamux connection. The data lane is a child of
-// the ctrl session, so it is closed here too, and taken off first.
-func (s *Session) Close() {
-	s.dataMu.Lock()
-	data := s.data
-	s.data = nil
-	s.dataMu.Unlock()
-	s.markClosed()
-	if data != nil {
-		_ = data.Close()
-	}
-	_ = s.ctrl.Close()
-	if s.ysess != nil {
-		_ = s.ysess.Close()
-	}
-}
-
-func (s *Session) markClosed() {
-	s.closeOnce.Do(func() { close(s.closed) })
-	if q := s.reportQ.Load(); q != nil {
-		q.wake() // a read loop waiting on a full queue gives up
 	}
 }
 

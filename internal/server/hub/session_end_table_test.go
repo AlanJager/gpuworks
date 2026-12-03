@@ -3,6 +3,7 @@ package hub
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,6 +31,11 @@ import (
 // cells open work will add are listed in the comment at the end of this file.
 //
 //	go test ./internal/server/hub -count=1 -run '^TestEverySessionEndLeavesItsLanesOnce$'
+
+// sessionEndWait bounds each wait for something the session-end tests expect
+// to happen. Generous: these tests run in parallel, under -race, on a shared
+// machine, and a wait that is met returns at once.
+const sessionEndWait = 30 * time.Second
 
 // The session's lanes when it ends.
 const (
@@ -63,6 +70,9 @@ type sessionEndWant struct {
 	replaced bool
 	// node is the node's stored state afterwards; empty is not asserted.
 	node string
+	// nodeKept: the end writes nothing to the node's state, which stays as the
+	// session left it (online).
+	nodeKept bool
 }
 
 // sessionEnd is one way a session ends. old is the session that ends; the
@@ -77,15 +87,23 @@ var (
 		_ = f.ctrl.Close()
 	}}
 	endWriteFailed = sessionEnd{name: "ctrl_write_failed: a ctrl write fails", end: func(t *testing.T, _ *sessionEndFixture, old *Session) {
-		old.writeMu.Lock()
-		old.ctrl = failingCtrlWrites{old.ctrl}
-		old.writeMu.Unlock()
-		if err := old.writeCtrl([]byte("{}\n")); err == nil {
-			t.Fatal("the ctrl write did not fail")
+		if old.isClosed() {
+			// Ended already: End closed the real ctrl stream, so a write
+			// fails on it as it is. Swapping the stream now would race End,
+			// which may still be closing it.
+			if err := old.writeCtrl([]byte("{}\n")); err == nil {
+				t.Fatal("a ctrl write on an ended session succeeded")
+			}
+			return
 		}
+		// As once the relay in front of the agent tears down its end of the
+		// connection (GWKS-655): go-yamux resets every stream of the closed
+		// session with ErrStreamReset wrapping the connection's error
+		// (session.go, Session.close). A peer's FIN alone does not fail a write.
+		failCtrlWrite(t, old, fmt.Errorf("%w: connection closed: %w", yamux.ErrStreamReset, io.EOF))
 	}}
-	endKick = sessionEnd{name: "kick: the node is kicked", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
-		f.h.Kick(f.uuid)
+	endWriteTimeout = sessionEnd{name: "ctrl_write_timeout: a ctrl write times out", end: func(t *testing.T, _ *sessionEndFixture, old *Session) {
+		failCtrlWrite(t, old, yamux.ErrTimeout)
 	}}
 	endLeaderChanged = sessionEnd{name: "leader_changed: the member stops leading", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
 		f.h.DropSessions()
@@ -97,9 +115,12 @@ var (
 	endStopped = sessionEnd{name: "stopped: the hub stops its sessions", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
 		f.h.StopSessions()
 	}}
+	endKicked = sessionEnd{name: "revoked: the node is kicked", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
+		f.h.Kick(f.uuid)
+	}}
 )
 
-var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endKick, endLeaderChanged, endReplaced, endStopped}
+var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked}
 
 type sessionEndCell struct {
 	end      sessionEnd
@@ -122,17 +143,27 @@ var sessionEndTable = func() []sessionEndCell {
 
 	// Declared: the lane outlives the session only to finish its streams.
 	row(endAgentGone, true, sessionEndWant{lane: retires(retireSessionClosed), earlierDrains: true, node: offline}, withRetiring...)
-	row(endLeaderChanged, true, sessionEndWant{lane: retires(retireLeaderChanged), earlierDrains: true}, withRetiring...)
+	row(endWriteFailed, true, sessionEndWant{lane: retires("ctrl_write_failed"), earlierDrains: true, node: offline}, withRetiring...)
+	// A ctrl the agent stopped reading for 30 s: the agent is in an unknown
+	// state, so its lane closes and the gateway retries elsewhere (ADR 0110 T1).
+	row(endWriteTimeout, true, sessionEndWant{lane: closesLane, earlierDrains: true, node: offline}, withRetiring...)
+	// A member that stops leading writes nothing to the node: the new leader
+	// may already have marked it online (ADR 0110 decision 2).
+	row(endLeaderChanged, true, sessionEndWant{lane: retires(retireLeaderChanged), earlierDrains: true, nodeKept: true}, withRetiring...)
 	row(endReplaced, true, sessionEndWant{lane: retires(retireSessionReplaced), earlierDrains: true, replaced: true, node: online}, withRetiring...)
 	// Stopping cancels the session work first, so the lane is closed rather
 	// than retired, even for an agent that declared retirement.
 	row(endStopped, true, sessionEndWant{lane: closesLane, node: offline}, withRetiring...)
+	// A node whose credentials were taken back or that was deleted carries
+	// no traffic on any lane: a retiring one closes too, its tunnel with it.
+	row(endKicked, true, sessionEndWant{lane: closesLane, node: offline}, withRetiring...)
 
 	// Not declared: the lane closes with the session, whatever ends it.
 	row(endAgentGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endWriteFailed, false, sessionEndWant{lane: closesLane, node: offline}, all...)
-	row(endKick, false, sessionEndWant{lane: closesLane, node: offline}, all...)
-	row(endLeaderChanged, false, sessionEndWant{lane: closesLane}, all...)
+	row(endWriteTimeout, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endKicked, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endLeaderChanged, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
 	row(endReplaced, false, sessionEndWant{lane: closesLane, replaced: true, node: online}, all...)
 	row(endStopped, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	return cells
@@ -181,16 +212,24 @@ func TestSessionEndTableNamesItsCells(t *testing.T) {
 	}
 }
 
-// failingCtrlWrites is a ctrl stream whose writes fail as they do once the
-// relay in front of the agent tears down its end of the connection
-// (GWKS-655): go-yamux resets every stream of the closed session with
-// ErrStreamReset wrapping the connection's error (session.go, Session.close). A
-// peer's FIN alone does not fail a write. Reads and Close reach the real
-// stream.
-type failingCtrlWrites struct{ io.ReadWriteCloser }
+// failingCtrlWrites is a ctrl stream whose writes fail with err. Reads and
+// Close reach the real stream.
+type failingCtrlWrites struct {
+	io.ReadWriteCloser
+	err error
+}
 
-func (failingCtrlWrites) Write([]byte) (int, error) {
-	return 0, fmt.Errorf("%w: connection closed: %w", yamux.ErrStreamReset, io.EOF)
+func (f failingCtrlWrites) Write([]byte) (int, error) { return 0, f.err }
+
+// failCtrlWrite makes the session's next ctrl write fail with err.
+func failCtrlWrite(t *testing.T, s *Session, err error) {
+	t.Helper()
+	s.writeMu.Lock()
+	s.ctrl = failingCtrlWrites{ReadWriteCloser: s.ctrl, err: err}
+	s.writeMu.Unlock()
+	if got := s.writeCtrl([]byte("{}\n")); !errors.Is(got, err) {
+		t.Fatalf("the ctrl write returned %v, want %v", got, err)
+	}
 }
 
 type sessionEndFixture struct {
@@ -210,6 +249,9 @@ type sessionEndFixture struct {
 	tunnel       net.Conn
 	agentTunnel  *yamux.Stream
 	retiringSeen int
+	// gone is closed when the hub reports the node's session gone
+	// (onNodeGone), right after it wrote the node offline or chose not to.
+	gone chan struct{}
 }
 
 func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEndFixture {
@@ -218,6 +260,13 @@ func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEnd
 	f := &sessionEndFixture{h: newTestHub(t), log: &retireLog{}}
 	f.h.log = slog.New(slog.NewTextHandler(f.log, nil))
 	f.uuid, f.token = newTestNode(t, f.h.store)
+	f.gone = make(chan struct{})
+	var goneOnce sync.Once
+	f.h.onNodeGone = func(uuid string) {
+		if uuid == f.uuid {
+			goneOnce.Do(func() { close(f.gone) })
+		}
+	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.h.ServeWS))
 	t.Cleanup(f.srv.Close)
 	t.Cleanup(f.h.StopSessions)
@@ -228,14 +277,14 @@ func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEnd
 	f.ctrl, f.reg, synced = dialCtrlLaneWithCaps(t, f.srv, f.token, f.caps)
 	select {
 	case <-synced:
-	case <-time.After(5 * time.Second):
+	case <-time.After(sessionEndWait):
 		t.Fatal("no desired-state replay on the ctrl stream")
 	}
 	attach := func() (*yamux.Session, *laneAgent) {
 		t.Helper()
 		lane := dialDataLane(t, f.srv, proto.DataHello{NodeToken: f.token, SessionID: f.reg.SessionID})
 		agent := serveLaneAgent(lane)
-		waitFor(t, 5*time.Second, func() bool {
+		waitFor(t, sessionEndWait, func() bool {
 			s := f.h.session(f.uuid)
 			if s == nil {
 				return false
@@ -253,11 +302,11 @@ func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEnd
 	case lanesDetached:
 		lane, _ := attach()
 		_ = lane.Close()
-		waitFor(t, 5*time.Second, func() bool { return f.h.DataLaneState(f.uuid) == "detached" }, "the data lane to detach")
+		waitFor(t, sessionEndWait, func() bool { return f.h.DataLaneState(f.uuid) == "detached" }, "the data lane to detach")
 	case lanesRetiring:
 		var earlierAgent *laneAgent
 		f.earlier, earlierAgent = attach()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), sessionEndWait)
 		defer cancel()
 		var err error
 		if f.tunnel, err = f.h.session(f.uuid).openStream(ctx, proto.StreamHeader{Kind: proto.StreamTunnel, Dst: "127.0.0.1:1"}); err != nil {
@@ -265,7 +314,7 @@ func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEnd
 		}
 		f.agentTunnel = <-earlierAgent.tunnels
 		f.lane, f.agent = attach()
-		waitFor(t, 5*time.Second, func() bool { return earlierAgent.notices.Load() == 1 }, "the earlier lane's lane.retire notice")
+		waitFor(t, sessionEndWait, func() bool { return earlierAgent.notices.Load() == 1 }, "the earlier lane's lane.retire notice")
 		f.retiringSeen = 1
 		if f.earlier.IsClosed() {
 			t.Fatal("the earlier lane closed under its open tunnel")
@@ -280,35 +329,51 @@ func (f *sessionEndFixture) check(t *testing.T, old *Session, want sessionEndWan
 	t.Helper()
 	select {
 	case <-old.closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(sessionEndWait):
 		t.Fatal("the session did not end")
 	}
-	retiring := func() []string {
-		var mine []string
-		for _, line := range f.log.lines("data lane retiring") {
+	mine := func(msg string) []string {
+		var out []string
+		for _, line := range f.log.lines(msg) {
 			if strings.Contains(line, "session_id="+f.reg.SessionID) {
-				mine = append(mine, line)
+				out = append(out, line)
 			}
 		}
-		return mine
+		return out
 	}
+	retiring := func() []string { return mine("data lane retiring") }
 	if f.lane != nil {
 		if !waitClosed(f.lane) {
-			waitFor(t, 5*time.Second, f.lane.IsClosed, "the session's data lane to end")
+			waitFor(t, sessionEndWait, f.lane.IsClosed, "the session's data lane to end")
 		}
-		// The ending session's goroutines have run by the time its lane is
-		// closed; a second end of the same lane would show by now.
-		time.Sleep(5 * time.Duration(laneRetirePoll.Load()))
-		notices, lines := f.agent.notices.Load(), retiring()[f.retiringSeen:]
 		switch {
 		case want.lane.retire != "":
-			if notices != 1 || len(lines) != 1 || !strings.Contains(lines[0], "reason="+want.lane.retire) {
-				t.Fatalf("the lane was not retired once for %s: %d notices, lines %q", want.lane.retire, notices, lines)
+			// The retirement's last line is written once it returned: the
+			// notice went out before it, and nothing of this lane's end is
+			// left to run.
+			waitFor(t, sessionEndWait, func() bool {
+				for _, line := range mine("data lane retired") {
+					if strings.Contains(line, "reason="+want.lane.retire) {
+						return true
+					}
+				}
+				return false
+			}, "the lane's retirement to finish")
+			// The server opened the notice (notice=sent). A lane with no
+			// stream left closes at the next look, which may come before
+			// the agent accepted the notice: then it sees the lane end
+			// instead, and dials a new one all the same. So the agent counts
+			// one notice or none, never two.
+			notices, lines := f.agent.notices.Load(), retiring()[f.retiringSeen:]
+			if notices > 1 || len(lines) != 1 || !strings.Contains(lines[0], "reason="+want.lane.retire) || !strings.Contains(lines[0], "notice=sent") {
+				t.Fatalf("the lane was not retired once for %s with its notice sent: %d notices, lines %q", want.lane.retire, notices, lines)
 			}
 		default:
-			if notices != 0 || len(lines) != 0 {
+			if notices, lines := f.agent.notices.Load(), retiring()[f.retiringSeen:]; notices != 0 || len(lines) != 0 {
 				t.Fatalf("the lane was retired, want closed: %d notices, lines %q", notices, lines)
 			}
+			// A second end of the same lane may write its line only after
+			// the lane closed; the end of all session work below shows it.
 		}
 	} else if lines := retiring()[f.retiringSeen:]; len(lines) != 0 {
 		t.Fatalf("a session without a current lane retired one: %q", lines)
@@ -330,10 +395,10 @@ func (f *sessionEndFixture) check(t *testing.T, old *Session, want sessionEndWan
 			_ = f.agentTunnel.Close()
 			_ = f.tunnel.Close()
 		}
-		waitFor(t, 5*time.Second, f.earlier.IsClosed, "the earlier lane to close")
+		waitFor(t, sessionEndWait, f.earlier.IsClosed, "the earlier lane to close")
 	}
 
-	waitFor(t, 5*time.Second, func() bool {
+	waitFor(t, sessionEndWait, func() bool {
 		cur := f.h.session(f.uuid)
 		if want.replaced {
 			return cur != nil && cur != old
@@ -341,34 +406,65 @@ func (f *sessionEndFixture) check(t *testing.T, old *Session, want sessionEndWan
 		return cur == nil
 	}, "the hub's table to settle")
 	if want.node != "" {
-		waitFor(t, 5*time.Second, func() bool {
+		waitFor(t, sessionEndWait, func() bool {
 			node, err := f.h.store.NodeByUUID(f.uuid)
 			return err == nil && node.State == want.node
 		}, "the node to be "+want.node)
+	}
+	if want.nodeKept {
+		// The hub reports the node gone after it wrote the node offline or
+		// chose not to, so one read then is the end's last word.
+		select {
+		case <-f.gone:
+		case <-time.After(sessionEndWait):
+			t.Fatal("the hub never reported the node's session gone")
+		}
+		node, err := f.h.store.NodeByUUID(f.uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if node.State != store.NodeStateOnline {
+			t.Fatalf("the end wrote the node's state: %s", node.State)
+		}
+	}
+
+	// Stopping waits for every piece of session work, every retirement
+	// included, to return: whatever the end started has now run. A second
+	// end of the session's lane would have written a second line, and a lane
+	// left in the retiring index would still be there; StopSessions itself
+	// retires nothing (its begin fails) and empties the index of what it
+	// closes.
+	f.h.StopSessions()
+	wantLines := f.retiringSeen
+	if f.lane != nil && want.lane.retire != "" {
+		wantLines++
+	}
+	if lines := retiring(); len(lines) != wantLines {
+		t.Fatalf("the session's lanes were retired %d times, want %d: %q", len(lines), wantLines, lines)
+	}
+	f.h.retiring.mu.Lock()
+	left := len(f.h.retiring.byNode)
+	f.h.retiring.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("the retiring index kept %d node(s) after all session work ended", left)
 	}
 }
 
 // Cells open work will add, each in the change that makes it true, failing
 // before that change. This list is documentation; nothing reads it.
 //
-//   - GWKS-655 (ADR 0110), "ctrl_write_failed" declared, every lane state:
-//     the lane is retired (ctrl_write_failed), and a lane already retiring
-//     drains. Today writeCtrl ends the session with Close, which closes it.
-//   - ADR 0110, "ctrl_write_timeout": the 30 s write deadline closes the
-//     lane, declared or not, and a lane already retiring drains.
-//   - ADR 0110, "handshake_failed", including the refusal of a hub that
-//     does not hold sessions: the session never holds the node, a lane is
-//     closed, and the node's state is not written.
-//   - ADR 0110, a lane that attaches after the end, on serveDataLane and on
-//     the server_dial dial path: the end's policy applies to it.
+//   - ADR 0110, "handshake_failed", with the refusal of a hub that does not
+//     hold sessions: the session never holds the node, no lane attaches, and
+//     the node's state is not written. A lane that reaches a session ended
+//     this way is closed (TestALaneAttachedAfterTheEndGetsTheEndsPolicy).
 //   - ADR 0110, the end of 1000 sessions on a leader change with a blocking
 //     store: every ctrl and lane ends within a second.
-//   - ADR 0110, the offline write: none for leader_changed, session_replaced
-//     and handshake_failed; for the rest, only while the hub holds sessions,
-//     after one Superseded() wait on a cluster hub. The leader_changed cells
-//     leave the node's state unasserted until then.
-//   - ADR 0110 removes Hub.Kick; its row goes, and "kick" declared is not
-//     added.
+//   - ADR 0110, the offline write: for session_closed, ctrl_write_failed and
+//     ctrl_write_timeout, only while the hub holds sessions, after one wait
+//     for an observation that started after the end, on a cluster hub.
+//   - A lane that attaches after the end, on serveDataLane and on the
+//     server_dial dial path, is in session_end_order_test.go: it needs a
+//     seam between the lane's lookup of its session and the attach.
 //   - ADR 0110, a relayed session's ends (AgentRelay moving to another
 //     member, AgentRelay.Close, DropAll) and the server_dial ctrl end, all
 //     session_closed.

@@ -46,7 +46,7 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
    |---|---|---|---|---|---|---|
    | `session_closed` | 1、9、10 的 ctrl 结束 | 退役 | 照常跑完 | 决策 3.5 | 退役通道上的 `lane.retire`；直连的 agent 与中继被关闭（`AgentRelay.Close`、`DropAll`）时另看到 ctrl 断开；中继改接时看不到 | 在 5 s 预算内照常等节点的下一个会话（agent 会重连到本成员）；本成员不持有会话时按决策 3.2 末项立即回答 |
    | `ctrl_write_failed` | 2（流已关闭）、3 | 退役 | 照常跑完 | 决策 3.5 | 同上 | 同上 |
-   | `ctrl_write_timeout` | 2（30 s 写超时，`yamux.ErrTimeout`，按 `net.Error` 的 `Timeout()` 判断） | **关闭** | 照常跑完 | 决策 3.5 | 连接关闭，agent 照常重连 | 同上 |
+   | `ctrl_write_timeout` | 2（30 s 写超时，即流自己的写截止，按 `errors.Is(err, yamux.ErrTimeout)` 判断。会话级的 keepalive 超时与连接写超时（`yamux.ErrKeepAliveTimeout`、`ErrConnectionWriteTimeout`，`Timeout()` 同样为真）说明连接已断，按 `ctrl_write_failed` 处理，与读循环的 `session_closed` 同为退役，结局不依赖先后。2026-12-03 更正：初稿写「按 `net.Error` 的 `Timeout()` 判断」，会把这两种也判成写超时） | **关闭** | 照常跑完 | 决策 3.5 | 连接关闭，agent 照常重连 | 同上 |
    | `leader_changed` | 决策 3.1 的边沿与兜底 | 退役 | 照常跑完 | 否 | `lane.retire`；中继改接 | **立即回可重试的 503**：下一个会话在别的成员上，本成员等不到 |
    | `session_replaced` | 6 | 退役 | 照常跑完 | 否（表里已是新会话） | 旧通道上的 `lane.retire`；新会话照常 | 转到新会话（ADR 0024 的按节点等待） |
    | `handshake_failed` | 4，含决策 3.2 的拒绝登记 | 关闭 | 不会有 | 否（从未登记） | 握手里已写的 `reject`（如有）；拒绝登记不写 | 不涉及（会话从未登记） |
@@ -143,14 +143,14 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
    0109 改动这些条目时须同时修订本 ADR。
 
 7. **状态的所有者（ADR 0066 的写法用在 server 上）。**
-   - **会话的结束状态归 `hub.Session`。** `closed`、`closeOnce` 与新的结束原因同一时刻失效，收成一条记录 `sessionEnd{once, reason, observedBefore, done}`（`observedBefore` 是决策 3.5 在结束时记下的 `ObservationsStarted()`），另加原子标志 `registered`（兜底计数用）；结束原因 `revoked` 在同一张表里，额外关闭退役中的通道（这一个原因需要遍历 `lanes`，在 `dataMu` 内取出、放锁后关闭）。这比今天的 `Kick` 更强（今天只关当前通道）：凭证被收回或节点被删除后，这个节点的任何通道都不该再承载流量，退役中通道上的推理流也一样；「已结束」与原因要在 `dataMu` 内可读（决策 1 的晚到通道），所以记录由 `dataMu` 保护，`done` 通道照旧供不取锁的一方等待。当前通道与各通道记录（`data`、`lanes`）已在 `Session` 上。退役中的通道仍由它们自己的等待协程持有、计在会话工作里（ADR 0096），计数见决策 8。
-   - **表的成员关系归 `Hub`**：注销照旧在会话自己的协程里；`Hub` 加三个只读依赖 `holdsSessions`、`handledThrough` 与 `observationsStarted`，构造时给定、不再改（ADR 0066 决策 5、8）；加一个原子计数「未结束的会话」（决策 3.1 的兜底）；加按节点的 `pendingOffline`（决策 3.5），与 `sessions` 同在 `h.mu` 下、同一个键，由写离线的会话、`register` 与 `StopSessions` 清理。`hub` 今天没有字段分类测试，本 ADR 的实现加上 `TestEveryHubFieldIsClassified`。`server_dial` 的「本成员是 leader」由 app 以同一种只读函数传给重拨循环。
+   - **会话的结束状态归 `hub.Session`。** `closed`、`closeOnce` 与新的结束原因同一时刻失效，收成一条记录 `sessionEnd{once, reason, observedBefore, done}`（`observedBefore` 是决策 3.5 在结束时记下的 `ObservationsStarted()`），另加原子标志 `registered`（兜底计数用）；结束原因 `revoked` 在同一张表里，额外关闭这个节点所有退役中的通道：不论是哪个会话退役的，也不论表里此刻有没有这个节点的会话（删除节点时常常没有）。会话自己的 `lanes` 只记它自己退役的通道，到不了先前会话留下的，所以由 `Hub` 按节点记录退役中的通道（见下一条）；`Kick` 先 `End(revoked)`，再关闭这个节点的全部退役通道（2026-12-03 更正：初稿写「遍历 `lanes`」，范围比本条要求的窄）。与 `Kick` 并发开始的退役不在这次关闭里：另一种结束先拿到第一原因（ctrl 断开、`DropSessions`）、并发的 `register`、晚到通道的退役、`retireLane` 在 `begin` 与登记之间的一小段。为这个窗口划界的是退役通道不接新流（server 不再在上面开流，agent 开的流在接受时就被重置），所以漏掉的通道上只有撤销那一刻已经开着的 `tunnel` 跑到结束，暴露面与 `Kick` 前一刻开出的请求相同；关掉它要按节点记撤销标记，是新增状态，不做。这比今天的 `Kick` 更强（今天只关当前通道）：凭证被收回或节点被删除后，这个节点的任何通道都不该再承载流量，退役中通道上的推理流也一样；「已结束」与原因要在 `dataMu` 内可读（决策 1 的晚到通道），所以记录由 `dataMu` 保护，`done` 通道照旧供不取锁的一方等待。当前通道与各通道记录（`data`、`lanes`）已在 `Session` 上。退役中的通道仍由它们自己的等待协程持有、计在会话工作里（ADR 0096），计数见决策 8。
+   - **表的成员关系归 `Hub`**：注销照旧在会话自己的协程里；`Hub` 加三个只读依赖 `holdsSessions`、`handledThrough` 与 `observationsStarted`，构造时给定、不再改（ADR 0066 决策 5、8）；加一个原子计数「未结束的会话」（决策 3.1 的兜底）；加按节点的 `pendingOffline`（决策 3.5），与 `sessions` 同在 `h.mu` 下、同一个键，由写离线的会话、`register` 与 `StopSessions` 清理；加按节点的退役通道索引 `retiring`（只在内存，用自己的锁，不在 `h.mu` 下）：`retireLane` 把退役计入会话工作之后登记，退役返回时（自行结束、被 `revoked` 关闭或 `StopSessions`）注销，节点的最后一条退役通道离开时连同键一起删掉；`revoked` 在锁外关闭其中这个节点的全部通道（2026-12-03 补充，随决策 7 上一条的更正）。`hub` 今天没有字段分类测试，本 ADR 的实现加上 `TestEveryHubFieldIsClassified`。`server_dial` 的「本成员是 leader」由 app 以同一种只读函数传给重拨循环。
    - **服务状态归 ADR 0109 的所有者**；订阅与接线在 app。`memberForward` 去掉 `sessions`、`drop` 两个依赖。
    - **agent 侧不变**：退役中的通道集合 `conn.RetiringLanes` 仍归 agent 进程（ADR 0096）。
    - 不给 `Controller`、`NodeRuntime` 加字段，不碰 controller，`controller_struct_*` 预算不受影响。`hub.Session` 没有字段分类测试（不像 `Engine`、`Controller`），本 ADR 不新增，只保证字段数不增。新代码放 `hub/session_end.go`：`session.go`（594 行）、`hub.go`（576 行）只删不加。新代码取时间用 `h.now`（`bare_time_now_ctrl_hub` 预算）。
 
 8. **可观察。**
-   - 每个 hub 维护两个计数（原子量，不进库）：`dataLanesOpen`（数据通道的 yamux 在 `serveDataLane`、`dialServerDialDataLane` 建好时加一，`CloseChan` 触发时减一）与 `dataLanesRetiring`（`drainRetiredLane` 开始时加一、返回时减一）；挂着的数由表算出。`Hub.DataLaneCounts() (open, attached, retiring int)` 读它们，读时遍历一次表，只在被问时发生。
+   - 每个 hub 维护两个计数（原子量，不进库）：`dataLanesOpen`（数据通道的 yamux 在 `serveDataLane`、`dialServerDialDataLane` 建好时加一，`CloseChan` 触发时减一）与 `dataLanesRetiring`（`drainRetiredLane` 开始时加一、返回时减一；与决策 7 的按节点退役索引是同一个生命周期，可以直接由它求和）；挂着的数由表算出。`Hub.DataLaneCounts() (open, attached, retiring int)` 读它们，读时遍历一次表，只在被问时发生。
    - 成员观察已经答 `agent_connections`（`app/cluster_upgrade_route.go:67-71`），在它旁边加 `data_lanes{open, attached, retiring}`，L2 与 soak 逐成员轮询，断言安静时 `open == attached + retiring`（建立与关闭的瞬间允许差一）。DTO 按 API 契约规约补字面 JSON 与 round-trip 测试。
    - 日志：`agent disconnected` 加 `reason`；退役日志的原因见决策 2；`data lane attached` 的首次挂上字段见决策 4。
 
@@ -202,7 +202,7 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
   - 被取消的所有者在 `cancel` 上立即醒来、不写；`Registered` 写失败的出错路径同样经记录，不直接写离线；「之后开始的观察」按序号比（R13）：换主前发出、结束后才返回的慢观察带的是更小的号，不能让离线写通过。
   - 清理：每条 `pendingOffline` 记录在写完、被取消或 `StopSessions` 之后不剩（「结束一个会话后 hub 里没有它节点的记录」，与 `TestForgetDeploymentLeavesNoMemory` 同一写法）；`hub` 新增 `TestEveryHubFieldIsClassified`，按节点的字段写明清理点。
   - 单机 server 断开照常立即写离线；集群里真掉线约 3 s 内写离线。
-- **`revoked`**（第 1 步）：`Kick` 关闭当前通道与退役中的通道（其上的 `tunnel` 流随之中断）、写离线；生命周期表加 `revoked` 一行，取代 `kick` 一行。
+- **`revoked`**（第 1 步）：`Kick` 关闭当前通道与这个节点退役中的通道（其上的 `tunnel` 流随之中断），包括先前会话留下的退役通道，以及表里没有会话时（删除节点）的退役通道；写离线；生命周期表加 `revoked` 一行，取代 `kick` 一行。
 - **不让开流等会话**（第 3 步，先在 master 上失败）：本成员不持有会话时，进入等待的开流立即得到可重试的 503 与 `agent session moved to another member`；已经在等的在 `EndSessions(leader_changed)` 时立即得到同样的回答（用 `parkedHook` 确认它们在等，测量从结束到回答的时间远小于 5 s 预算），**包括先以 `session_closed` 结束、开流已在等同一节点的下一个会话、之后才 `EndSessions` 的先后**；持有会话的成员上，`session_closed` 之后的等待照旧等到同一节点的下一个会话。
 - **宽限期中的会话**（0109 第 2b 步）：资格确认过期而没有否定结论时，生命周期表的「停止」行不发生：会话、当前与退役中的通道都不结束、不收到 `lane.retire`；宽限期内到达的评测状态与实例状态照常落库；宽限期以停止结束时与「停止」行相同。
 - **`server_dial`：** 旧 leader 上的 `server_dial` 会话在边沿上结束，新 leader 不等退避立即重拨；followers 不拨、不累积失败。
