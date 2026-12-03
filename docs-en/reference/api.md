@@ -1118,6 +1118,8 @@ This endpoint does not simulate placement. Whether nodes that "appear to have fr
 
 The launch configuration starts from the configuration the deployment stores and does not reapply the template: values sent back unchanged from the draft stay as they are, and only changed values are checked against the parameter dictionary's ranges. Template changes made after the deployment are not brought in by an edit, and dictionary defaults the deployment never had are not added.
 
+Edit preview and save check affected parameter dependencies against the merged launch configuration. Enabling `kv_disk_offload` can reuse an existing positive `kv_offloading_size`. The disk tier requires `shared_kv_dir` to be a non-root absolute container path. To turn off the disk tier while retaining the CPU tier, explicitly remove `kv_disk_offload` and its stored companion fields with `quick_params_unset`. Omitting a stored `quick_params` key retains its value.
+
 `?dry_run=1` returns only the plan and writes nothing:
 
 | Field | Description |
@@ -3075,7 +3077,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 2c51c27615111c694bd73ca778bbdb5fcfdb217c1c047334fbff2cbf8f8e93f5 ### Query Deployment Details -->
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
-<!-- translation-source-sha256: 85272f0f351933394f804e1e23a0d094c70ac30b94374cf0417f5cb8fa3fa5cd ### Edit a Deployment -->
+<!-- translation-source-sha256: f9bf7f599f58fcbd4a8ae09c18fb646ddc3096431698340366695f10b4496144 ### Edit a Deployment -->
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 <!-- translation-source-sha256: 4d84620768f7334d6cfd9a5bdc9ed1360dff841208da5342b4162bdd5424339e ### Adjust the GPU Memory Limit -->
 <!-- translation-source-sha256: 7b3f7296ca76c39ca77a286b7fcaa02b91d889acf33dd181f7a0d3b6d664487b ### Suggest Nodes for a Multi-Node Replica -->
