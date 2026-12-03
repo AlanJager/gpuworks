@@ -177,6 +177,7 @@ func PublishBenchmarkDetail(root string, runID uint, seq int, staged string) (st
 		if existing, hashErr := fileSHA256(final); hashErr != nil || existing != sum {
 			// Replace through a second link, so staged stays the caller's.
 			replacement := staged + ".publish"
+			_ = os.Remove(replacement) // a crashed earlier replacement
 			if err := os.Link(staged, replacement); err != nil {
 				return "", err
 			}

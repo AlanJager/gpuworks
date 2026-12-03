@@ -404,3 +404,21 @@ func TestDetailSinkKeepsStagingWhenPublishingFails(t *testing.T) {
 		t.Fatalf("records=%d truncated=%v warned=%v left=%v", records, truncated, f.warned(t), dotFiles(t, root))
 	}
 }
+
+// Every chunk arrived in order but the stream fails verification (a broken
+// checksum): it is not published as whole; its prefix is, with the warning.
+func TestDetailSinkVerifiesAContiguousStreamBeforePublishing(t *testing.T) {
+	f := newDetailFixture(t, 20)
+	root := t.TempDir()
+	chunks := f.agentChunks(t, 400)
+	last := &chunks[len(chunks)-1]
+	if len(last.DetailChunk) < 8 {
+		t.Fatalf("final chunk of %d bytes holds no whole trailer", len(last.DetailChunk))
+	}
+	last.DetailChunk[len(last.DetailChunk)-8] ^= 0xff // the CRC32 of the trailer
+	f.send(f.sink(t, root), chunks...)
+	records, truncated := readDetail(t, f.point(t).DetailPath)
+	if records == 0 || !truncated || !f.warned(t) || len(dotFiles(t, root)) != 0 {
+		t.Fatalf("records=%d truncated=%v warned=%v left=%v", records, truncated, f.warned(t), dotFiles(t, root))
+	}
+}

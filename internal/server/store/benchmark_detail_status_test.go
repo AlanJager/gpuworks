@@ -58,7 +58,12 @@ func TestBenchmarkDetailChunkDoesNotReplaceProgress(t *testing.T) {
 	if err := st.ApplyBenchmarkStatus(other.ID, proto.BenchmarkStatus{ID: run.ID, State: "running", PointIndex: 2, DetailChunk: []byte("x")}); err == nil {
 		t.Fatal("a chunk from a node that does not own the run was accepted")
 	}
-	// So is the state transition: a finished run takes no running chunk as
+	// So is the state transition of an active run: a chunk without a state
+	// is refused before the early return.
+	if err := st.ApplyBenchmarkStatus(node.ID, proto.BenchmarkStatus{ID: run.ID, PointIndex: 2, DetailChunk: []byte("x")}); err == nil {
+		t.Fatal("a chunk with an invalid state transition was accepted")
+	}
+	// A finished run takes no running chunk as
 	// a reopening, and the chunk is still not an error.
 	if err := st.ApplyBenchmarkStatus(node.ID, proto.BenchmarkStatus{ID: run.ID, State: "done"}); err != nil {
 		t.Fatal(err)

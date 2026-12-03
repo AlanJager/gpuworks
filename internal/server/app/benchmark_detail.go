@@ -159,7 +159,8 @@ func (d *agentBenchmarkDetailSink) settleStaged(node string, sweep bool) {
 // settleLocked publishes point seq's staged detail: as it is when it is a
 // whole valid gzip stream, otherwise its usable prefix marked truncated, or
 // nothing. whole reports that every chunk up to the final one arrived in
-// order. A gap the run's cap explains is a truncation; any other gap gets
+// order. A gap the run's cap explains is a truncation; any other gap, and a
+// contiguous stream that fails verification, gets
 // BENCHMARK_DETAIL_PARTS_MISSING, also when no prefix is usable. A point that
 // already references detail keeps it. The staging file is removed only once
 // what it settles is committed, so a failed write is settled again when the
@@ -178,7 +179,7 @@ func (d *agentBenchmarkDetailSink) settleLocked(run *store.BenchmarkRun, seq int
 		return
 	}
 	capped := !whole && stagedSize(staged)+proto.BenchmarkDetailChunkSize > limit
-	if !whole && !capped {
+	if !capped {
 		if err := d.store.AddBenchmarkWarning(run.ID, proto.BenchmarkWarningDetailPartsMissing); err != nil {
 			d.log.Warn("benchmark detail warning was not recorded", "run", run.ID, "point", seq, "err", err)
 			return
