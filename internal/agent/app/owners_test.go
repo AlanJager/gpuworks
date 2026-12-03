@@ -223,7 +223,7 @@ var fieldOwners = map[string]owner{
 
 	"engine": ownInstances, "servingForward": ownInstances,
 
-	"cardSmoke": ownCards, "cardSmokeCtx": ownCards, "checks": ownCards, "pcie": ownCards, "nvlink": ownCards,
+	"cardSmoke": ownCards, "checks": ownCards, "pcie": ownCards, "nvlink": ownCards,
 	"xid": ownCards, "occupancy": ownCards, "accelerator": ownCards, "dcgmMode": ownCards,
 	"instanceCardIdents": ownCards, "heldCards": ownCards, "sleepingCards": ownCards,
 	"partitionProbe": ownCards, "partitionProbeStateMu": ownCards,
