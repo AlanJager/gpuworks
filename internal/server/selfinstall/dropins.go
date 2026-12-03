@@ -1,0 +1,317 @@
+package selfinstall
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// DropInOwner is implemented by whoever writes systemd drop-ins for the
+// server's unit: an InstallHook that calls WriteDropIn, or the cluster
+// commands for a member's unit. DropIns names, without ".conf", every
+// drop-in it writes or has ever written there, including names a later
+// release no longer writes, so a newer binary still recognises what an
+// older one left. WriteDropIn refuses a name its writer does not declare.
+//
+// Uninstall removes a drop-in in the unit's own directory
+// (<unit dir>/<unit>.service.d/) whose name is declared and whose content
+// stays within CheckDropInContent, edited or not, as install and upgrade
+// overwrite it; every other .conf for the unit refuses the uninstall
+// (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+type DropInOwner interface {
+	DropIns() []string
+}
+
+// ErrDropInContent reports drop-in content outside the closed set the
+// product writes (CheckDropInContent).
+var ErrDropInContent = errors.New("drop-in content is outside what the product writes")
+
+// ErrServiceOverrides reports systemd drop-ins that may change what a unit
+// runs, so uninstall cannot establish from the unit alone that it is this
+// installation's (CheckUninstallServiceOverrides).
+var ErrServiceOverrides = errors.New("cannot establish service ownership with systemd overrides")
+
+// legacyServeEnv are the settings `serve` reads from its environment when
+// there is no server.yaml (cli's applyLegacyEnv), which units older than
+// server.yaml passed with Environment=: a product drop-in may not set them,
+// since they change which data the unit's server serves.
+var legacyServeEnv = []string{"GPUWORKS_DATA_DIR", "GPUWORKS_ADDR", "GPUWORKS_TRUSTED_PROXIES"}
+
+// envName is the variable names an Environment= word of a product drop-in
+// may set: no escape, quote or specifier a systemd version could read
+// differently.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// CheckDropInContent refuses drop-in content outside the closed set the
+// product writes for the server's unit: the [Service] section header,
+// ExecStartPre=, KillMode=, and Environment= whose words are each
+// NAME=value with NAME none of GPUWORKS_DATA_DIR, GPUWORKS_ADDR and
+// GPUWORKS_TRUSTED_PROXIES. Everything else is refused, User=, Group=,
+// EnvironmentFile=, other sections and lines it cannot parse included, so
+// nothing it accepts can change what the unit runs, as which account, or
+// on which data.
+//
+// It reads the content as systemd does: comment lines ("#", ";") and blank
+// lines dropped, blanks allowed around "=", a line ending in a backslash
+// joined with the next by a blank, keys compared whole (ExecStartPre= is
+// not ExecStart=). systemd versions differ on a comment line inside a
+// continuation: recent ones skip it and the continuation goes on, older
+// ones take it as part of the value, so a comment line without a trailing
+// backslash ends the assignment there. The content is read both ways, and
+// either reading refusing a line refuses it. The error names the first line
+// refused.
+//
+// WriteDropIn calls it before writing; uninstall before it treats a
+// declared drop-in as the product's
+// (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+func CheckDropInContent(content string) error {
+	for _, skipComments := range []bool{true, false} {
+		if err := checkDropInLines(dropInLines(content, skipComments)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropInLine is one line of a drop-in as a reading sees it, with the
+// number of the physical line it starts on.
+type dropInLine struct {
+	num  int
+	text string
+}
+
+// dropInLines is content's logical lines, trimmed, without comments and
+// blank lines: physical lines joined at a trailing backslash by a blank.
+// skipComments is whether a comment line inside a continuation is skipped
+// (recent systemd) or taken as part of the value (older systemd).
+func dropInLines(content string, skipComments bool) []dropInLine {
+	var out []dropInLine
+	var cur *dropInLine
+	for n, raw := range strings.Split(content, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" && cur == nil {
+			continue
+		}
+		comment := strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";")
+		if comment && (cur == nil || skipComments) {
+			continue
+		}
+		body, more := strings.CutSuffix(line, `\`)
+		if cur == nil {
+			cur = &dropInLine{num: n + 1, text: body}
+		} else {
+			cur.text += " " + body
+		}
+		if !more {
+			out = append(out, dropInLine{num: cur.num, text: strings.TrimSpace(cur.text)})
+			cur = nil
+		}
+	}
+	if cur != nil {
+		out = append(out, dropInLine{num: cur.num, text: strings.TrimSpace(cur.text)})
+	}
+	return out
+}
+
+// checkDropInLines refuses the first line outside the allowlist.
+func checkDropInLines(lines []dropInLine) error {
+	inService := false
+	for _, line := range lines {
+		refuse := func(why string) error {
+			return fmt.Errorf("%w: line %d %q %s", ErrDropInContent, line.num, line.text, why)
+		}
+		if strings.HasPrefix(line.text, "[") {
+			if line.text != "[Service]" {
+				return refuse("is not the [Service] section")
+			}
+			inService = true
+			continue
+		}
+		key, value, ok := strings.Cut(line.text, "=")
+		if !ok {
+			return refuse("is not an assignment")
+		}
+		if !inService {
+			return refuse("is outside the [Service] section")
+		}
+		switch key = strings.TrimSpace(key); key {
+		case "ExecStartPre", "KillMode":
+		case "Environment":
+			if err := checkDropInEnvironment(strings.TrimSpace(value)); err != nil {
+				return refuse(err.Error())
+			}
+		default:
+			return refuse("sets " + key + "=, which a product drop-in does not")
+		}
+	}
+	return nil
+}
+
+// checkDropInEnvironment refuses an Environment= value that is not one or
+// more NAME=value words, split as systemd splits them, or that sets one of
+// legacyServeEnv. An empty value, which resets the unit's environment, is
+// refused too.
+func checkDropInEnvironment(value string) error {
+	words, err := environmentWords(value)
+	if err != nil {
+		return err
+	}
+	if len(words) == 0 {
+		return errors.New("resets the environment")
+	}
+	for _, word := range words {
+		name, _, ok := strings.Cut(word, "=")
+		if !ok || !envName.MatchString(name) {
+			return fmt.Errorf("holds %q, which is not NAME=value", word)
+		}
+		if slices.Contains(legacyServeEnv, name) {
+			return fmt.Errorf("sets %s, which serve reads when there is no server.yaml", name)
+		}
+	}
+	return nil
+}
+
+// environmentWords splits an Environment= value into words as systemd
+// does: blanks separate words, and single or double quotes keep blanks in
+// one. A backslash or "%", whose reading depends on escape and specifier
+// rules this does not reproduce, and an unclosed quote are refused.
+func environmentWords(value string) ([]string, error) {
+	if strings.ContainsAny(value, `\%`) {
+		return nil, errors.New("holds a backslash or %, which a product drop-in does not")
+	}
+	var words []string
+	var word strings.Builder
+	inWord := false
+	var quote rune
+	for _, r := range value {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				word.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			quote, inWord = r, true
+		case r == ' ' || r == '\t':
+			if inWord {
+				words = append(words, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote != 0 {
+		return nil, errors.New("has an unclosed quote")
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words, nil
+}
+
+// systemdSearchPaths are the directories systemd looks for a system unit's
+// drop-ins in, in its own order (systemd.unit(5)).
+var systemdSearchPaths = []string{
+	"/etc/systemd/system.control", "/run/systemd/system.control",
+	"/run/systemd/transient", "/run/systemd/generator.early",
+	"/etc/systemd/system", "/etc/systemd/system.attached",
+	"/run/systemd/system", "/run/systemd/system.attached",
+	"/run/systemd/generator", "/usr/local/lib/systemd/system",
+	"/usr/lib/systemd/system", "/lib/systemd/system", "/run/systemd/generator.late",
+}
+
+// unitDropInDir is the unit's own drop-in directory, the one directory the
+// product writes into: <unit file's directory>/<unit>.d, cleaned.
+func unitDropInDir(unitPath string) string {
+	return filepath.Clean(unitPath + ".d")
+}
+
+// unitDropIns is what systemd would read beside the unit at unitPath:
+// product, the drop-ins in the unit's own directory that carry one of the
+// names in names and whose content CheckDropInContent accepts, and refused,
+// every other .conf in any search path or prefix directory, each a path
+// with the reason when it is a declared name. Files whose names begin with
+// "." are skipped, as systemd skips them.
+func unitDropIns(unitPath string, names []string, searchDirs []string) (product, refused []string, err error) {
+	if len(searchDirs) == 0 {
+		searchDirs = systemdSearchPaths
+	}
+	own := unitDropInDir(unitPath)
+	roots := append([]string{filepath.Dir(unitPath)}, searchDirs...)
+	unit := filepath.Base(unitPath)
+	suffix := filepath.Ext(unit)
+	dirNames := []string{unit + ".d", strings.TrimPrefix(suffix, ".") + ".d"}
+	prefix := strings.TrimSuffix(unit, suffix)
+	for n := strings.LastIndex(prefix, "-"); n >= 0; n = strings.LastIndex(prefix, "-") {
+		dirNames = append(dirNames, prefix[:n+1]+suffix+".d")
+		prefix = prefix[:n]
+	}
+	seen := map[string]bool{}
+	for _, root := range roots {
+		for _, name := range dirNames {
+			dir := filepath.Clean(filepath.Join(root, name))
+			if seen[dir] {
+				// The unit's own directory is also in the default search
+				// list; it is read once.
+				continue
+			}
+			seen[dir] = true
+			info, err := os.Lstat(dir)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				return nil, nil, fmt.Errorf("cannot inspect systemd override directory %s; inspect it before uninstalling", dir)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, entry := range entries {
+				file := entry.Name()
+				if !strings.HasSuffix(file, ".conf") || strings.HasPrefix(file, ".") {
+					continue
+				}
+				path := filepath.Join(dir, file)
+				if dir != own || !slices.Contains(names, strings.TrimSuffix(file, ".conf")) {
+					refused = append(refused, path)
+					continue
+				}
+				if err := checkProductDropIn(path); err != nil {
+					refused = append(refused, fmt.Sprintf("%s (%v)", path, err))
+					continue
+				}
+				product = append(product, path)
+			}
+		}
+	}
+	return product, refused, nil
+}
+
+// checkProductDropIn is nil when path is a regular file whose content
+// CheckDropInContent accepts.
+func checkProductDropIn(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("not a regular file")
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return CheckDropInContent(string(content))
+}

@@ -46,7 +46,7 @@ func (f *fakeHook) Install(ctx context.Context, run Runner, layout Layout, servi
 		return f.failInstall
 	}
 	if f.dropIn != "" {
-		if err := WriteDropIn(ctx, run, layout, f.name, f.dropIn); err != nil {
+		if err := WriteDropIn(ctx, run, layout, f, f.name, f.dropIn); err != nil {
 			return err
 		}
 	}
@@ -65,6 +65,19 @@ func (f *fakeHook) Uninstall(ctx context.Context, run Runner, layout Layout) err
 	}
 	return run.Run(ctx, Command{Path: "hook-" + f.name, Args: []string{"uninstall"}, Sudo: true})
 }
+
+// DropIns declares the drop-in the hook writes, when it writes one.
+func (f *fakeHook) DropIns() []string {
+	if f.dropIn == "" {
+		return nil
+	}
+	return []string{f.name}
+}
+
+// declaredDropIns is a writer that declares the names it holds.
+type declaredDropIns []string
+
+func (d declaredDropIns) DropIns() []string { return d }
 
 // groupHook is a fakeHook that asks for supplementary groups.
 type groupHook struct{ *fakeHook }
@@ -117,7 +130,7 @@ func TestInstallRunsHooksInOrderBeforeTheService(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.installSelf("gpuworks binary v1")
 	log := &hookLog{}
-	first := &fakeHook{name: "first", log: log, dropIn: "[Service]\nDeviceAllow=char-usb_device rw\n"}
+	first := &fakeHook{name: "first", log: log, dropIn: "[Service]\nExecStartPre=-+/usr/bin/true\n"}
 	second := groupHook{&fakeHook{name: "second", log: log, groups: []string{"ukey", "plugdev", "ukey"}}}
 	h.installer.WithHooks(first, second)
 	req := h.quiet()
@@ -338,7 +351,7 @@ func TestDropInRefusesBadNamesAndRunnerFailures(t *testing.T) {
 	layout := Layout{UnitDir: t.TempDir()}
 	ctx := context.Background()
 	for _, name := range []string{"", "../escape", "Upper", "a/b", strings.Repeat("a", 65)} {
-		if err := WriteDropIn(ctx, run, layout, name, "x"); err == nil {
+		if err := WriteDropIn(ctx, run, layout, declaredDropIns{name}, name, "[Service]\n"); err == nil {
 			t.Errorf("WriteDropIn(%q) accepted a bad name", name)
 		}
 		if err := RemoveDropIn(ctx, run, layout, name); err == nil {
@@ -349,7 +362,7 @@ func TestDropInRefusesBadNamesAndRunnerFailures(t *testing.T) {
 		t.Fatalf("a refused name ran commands: %v", run.executed())
 	}
 	run.fail["sudo tee "+layout.DropInPath("ukey")] = errors.New("read-only file system")
-	if err := WriteDropIn(ctx, run, layout, "ukey", "[Service]\n"); err == nil || !strings.Contains(err.Error(), "read-only") {
+	if err := WriteDropIn(ctx, run, layout, declaredDropIns{"ukey"}, "ukey", "[Service]\n"); err == nil || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("err = %v", err)
 	}
 	if run.ran("sudo chmod") {

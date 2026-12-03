@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/selfinstall/selfinstalltest"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 )
 
@@ -37,13 +38,41 @@ type fakeRunner struct {
 	// on runs for every command before its canned result, so a test can model a
 	// service whose state changes as commands arrive.
 	on func(cmd Command)
+	// host, when set, carries out systemctl and the file commands on a
+	// modelled systemd host instead (selfinstalltest.Host): their output
+	// and errors are the host's, and a systemctl command it does not model
+	// fails.
+	host *selfinstalltest.Host
 }
 
 func newFakeRunner() *fakeRunner {
 	return &fakeRunner{output: map[string]string{}, fail: map[string]error{}}
 }
 
-func (r *fakeRunner) Run(_ context.Context, cmd Command) error {
+func (r *fakeRunner) Run(ctx context.Context, cmd Command) error {
+	_, err := r.exec(ctx, cmd)
+	return err
+}
+
+// exec runs cmd, answering from the modelled host when one is set and
+// handles it, and from the canned results otherwise.
+func (r *fakeRunner) exec(_ context.Context, cmd Command) (string, error) {
+	if r.host != nil {
+		var stdin io.Reader
+		if cmd.Stdin != nil {
+			content, _ := io.ReadAll(cmd.Stdin)
+			stdin, cmd.Stdin = bytes.NewReader(content), bytes.NewReader(content)
+		}
+		if err := r.failure(cmd); err != nil {
+			r.record(cmd)
+			return "", err
+		}
+		if out, handled, err := r.host.Exec(cmd.Path, cmd.Args, stdin); handled {
+			r.record(cmd)
+			// ExecRunner.Output trims what the command printed.
+			return strings.TrimSpace(out), err
+		}
+	}
 	// tee and rm act on the files they name, as the real commands do: the
 	// systemd unit's presence is what later reads of the installation see.
 	switch {
@@ -56,13 +85,23 @@ func (r *fakeRunner) Run(_ context.Context, cmd Command) error {
 	case cmd.Path == "rm" && len(cmd.Args) == 2 && cmd.Args[0] == "-f" && r.failure(cmd) == nil:
 		_ = os.Remove(cmd.Args[1])
 	}
+	r.record(cmd)
+	if err := r.failure(cmd); err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.output[cmd.String()], nil
+}
+
+// record adds cmd to the calls and runs the test's on.
+func (r *fakeRunner) record(cmd Command) {
 	r.mu.Lock()
 	r.calls = append(r.calls, cmd)
 	r.mu.Unlock()
 	if r.on != nil {
 		r.on(cmd)
 	}
-	return r.failure(cmd)
 }
 
 // failure looks up a canned failure. Keys match the whole command or a prefix
@@ -81,12 +120,7 @@ func (r *fakeRunner) failure(cmd Command) error {
 }
 
 func (r *fakeRunner) Output(ctx context.Context, cmd Command) (string, error) {
-	if err := r.Run(ctx, cmd); err != nil {
-		return "", err
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.output[cmd.String()], nil
+	return r.exec(ctx, cmd)
 }
 
 // ran reports whether a command matching prefix was executed. A prefix ending
@@ -249,6 +283,9 @@ type harness struct {
 	binaries      map[string]bool
 	now           time.Time
 	stdin         string
+	// searchPaths are the systemd search paths uninstall reads, besides the
+	// unit's own directory.
+	searchPaths []string
 	// reserved are the addresses freeAddr handed out. They are closed again
 	// at once, so the kernel may give one to the next listener on port 0;
 	// fixtureListener keeps the release site and channel mirrors off them.
@@ -323,7 +360,10 @@ func newHarness(t *testing.T, dir string) *harness {
 		Err:        &h.errOut,
 		IsTerminal: func() bool { return h.terminal },
 	}
-	h.installer = New(h.layout, h.deps, h.io)
+	// Uninstall looks for drop-ins in a directory of the test's, never in
+	// the host's /etc, /run and /usr/lib.
+	h.searchPaths = []string{mustEvalSymlinks(t, t.TempDir())}
+	h.installer = New(h.layout, h.deps, h.io).WithSystemdSearchPaths(h.searchPaths...)
 	return h
 }
 
@@ -346,7 +386,7 @@ func (h *harness) useSite(releaseID string, binary []byte) *site {
 	h.t.Helper()
 	h.site = newSite(h.t, releaseID, binary, h.fixtureListener())
 	h.deps.Client = h.site.Client()
-	h.installer = New(h.layout, h.deps, h.io)
+	h.installer = New(h.layout, h.deps, h.io).WithSystemdSearchPaths(h.searchPaths...)
 	return h.site
 }
 

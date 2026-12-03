@@ -19,6 +19,11 @@ import (
 // upgrade and uninstall test runs. A test that applies host setup sets its
 // own (fakeHostSetup); one that reaches root commands without it fails.
 func TestMain(m *testing.M) {
+	// Installed by TestUninstallProductDropInsOnRealSystemd, this binary is
+	// what systemd starts as the server.
+	if filepath.Base(os.Args[0]) == installedServerName {
+		os.Exit(Main(os.Args[1:], Options{}))
+	}
 	serveStopTestChild()
 	root, err := os.MkdirTemp("", "gpuworks-cli-hostsetup-")
 	if err != nil {
@@ -41,6 +46,9 @@ func TestMain(m *testing.M) {
 	os.RemoveAll(root)
 	os.Exit(code)
 }
+
+// installedServerName is the name install gives the binary it copies.
+const installedServerName = "gpuworks"
 
 type refuseRoot struct{}
 

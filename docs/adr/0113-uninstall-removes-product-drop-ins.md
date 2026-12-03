@@ -1,6 +1,6 @@
 # ADR 0113: 卸载认得产品自己写的 drop-in：按声明的文件名删掉，其余 `.conf` 照旧拒绝
 
-日期：2026-12-03 · 状态：提议中。补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 2 的安装钩子（`cli.Options` 传入、`selfinstall.InstallHook`）与 [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) 决策 7 的钩子写 drop-in 规则；与 [ADR 0112](0112-server-unit-kill-mode-mixed.md) 的 `kill-mode.conf` 一起生效。修复 GWKS-610。产品负责人 2026-12-03 确定四点：被改过的产品 drop-in 卸载时删除并在计划里列出（决策 5）；开源 v26.12.0 同样受影响，工单范围扩大，修复回合到 26.12.1（后果）；`uninstall` 从此拒绝集群成员，加入失败留下 `.join` 标记的主机只给手工步骤，移除成员的命令归 GWKS-453（决策 8）；不涉及身份的操作者覆盖（如 `LimitNOFILE=`）照旧挡住卸载，拒绝时逐个列出文件（不做的事第一条）。
+日期：2026-12-03 · 状态：已接受，已实施。补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 2 的安装钩子（`cli.Options` 传入、`selfinstall.InstallHook`）与 [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) 决策 7 的钩子写 drop-in 规则；与 [ADR 0112](0112-server-unit-kill-mode-mixed.md) 的 `kill-mode.conf` 一起生效。修复 GWKS-610。产品负责人 2026-12-03 确定四点：被改过的产品 drop-in 卸载时删除并在计划里列出（决策 5）；开源 v26.12.0 同样受影响，工单范围扩大，修复回合到 26.12.1（后果）；`uninstall` 从此拒绝集群成员，加入失败留下 `.join` 标记的主机只给手工步骤，移除成员的命令归 GWKS-453（决策 8）；不涉及身份的操作者覆盖（如 `LimitNOFILE=`）照旧挡住卸载，拒绝时逐个列出文件（不做的事第一条）。
 
 ## 背景
 

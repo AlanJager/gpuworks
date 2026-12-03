@@ -28,6 +28,12 @@ type UnitConfig struct {
 // that upgrade does not rewrite the unit itself.
 const KillModeDropIn = "[Service]\n" + killModeLine
 
+// KillModeDropInName is the name (without ".conf") of the drop-in carrying
+// KillModeDropIn beside a cluster member's unit. It belongs to the member
+// set of product drop-ins the cluster commands declare, never to the
+// single server's (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+const KillModeDropInName = "kill-mode"
+
 // killModeLine is the unit's KillMode, the same in RenderUnit and in
 // KillModeDropIn.
 const killModeLine = "KillMode=mixed\n"
