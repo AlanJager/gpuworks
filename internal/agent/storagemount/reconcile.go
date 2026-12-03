@@ -217,8 +217,6 @@ func (m *Manager) reconcileNFS(ctx context.Context, sp Spec, st Status) Status {
 	return m.finishReady(ctx, sp, st, filepath.Join(sp.Path, MetaDirName))
 }
 
-// finishReady fills capacity and writability once the storage path is usable. A read-only or
-// unwritable storage is still ready.
 // heldByAnother is why the mount e on sp.Path cannot be the storage:
 // another filesystem or export holds the path (source_mismatch). "" when e
 // is the storage's own export, which reconcileNFS adopts.
@@ -229,6 +227,8 @@ func heldByAnother(e MountEntry, sp Spec) (reason, msg string) {
 	return ReasonSourceMismatch, fmt.Sprintf("%s is already mounted from %s (%s), expected %s", sp.Path, e.Source, e.FSType, sp.Export)
 }
 
+// finishReady fills capacity and writability once the storage path is usable. A read-only or
+// unwritable storage is still ready.
 func (m *Manager) finishReady(ctx context.Context, sp Spec, st Status, writeDir string) Status {
 	key := storageKey(sp.ID)
 	u, err := m.statfs(ctx, key, sp.Path)
