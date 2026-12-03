@@ -33,13 +33,17 @@ import (
 //     every row's tenant is that handle's; an identity link's tenant is its
 //     user's; an upsert that updates on conflict names tenant_id in its
 //     conflict target (every key column on a child), or it could update
-//     another tenant's row (upsertReason);
+//     another tenant's row (upsertReason); no insert or update on a guarded
+//     table replaces a conflicting row (OR REPLACE), and no INSERT, UPDATE
+//     or DELETE clause writes a table other than the statement's
+//     (writeClauseReach);
 //   - no raw SQL, join (by table or by association), subquery or table
 //     expression other than the bare table name (an alias, a list)
 //     reaches a tenant-owned table, in any part of the statement (its
-//     WHERE, selected columns, FROM clause, GROUP BY, HAVING or ORDER BY)
-//     and in a subquery however deeply nested; a column qualified by the
-//     statement's own table is not a read of it (reacher);
+//     WHERE, selected columns, FROM clause, GROUP BY, HAVING or ORDER BY,
+//     and the values an insert or update writes) and in a subquery however
+//     deeply nested; a column qualified by the statement's own table is not
+//     a read of it (reacher, writtenValues);
 //   - a statement on a tenant child table, which stores no tenant, names
 //     its parent rows and every one is the handle's tenant's
 //     (tenant_guard_child.go, ADR 0099 decision 2).
@@ -132,6 +136,12 @@ func checkStatement(tx *gorm.DB, update bool) {
 		return
 	}
 	table, reason := statementTable(st)
+	if reason == "" {
+		reason = writeClauseReach(st, table)
+	}
+	if reason == "" && update {
+		reason = writtenValuesReach(st, table, true)
+	}
 	if child, ok := g.children[table]; ok && reason == "" {
 		checkChildStatement(tx, g, child, update)
 		return
@@ -259,6 +269,12 @@ func checkTenantCreate(tx *gorm.DB) {
 		return
 	}
 	table, reason := createdTable(st)
+	if reason == "" {
+		reason = writeClauseReach(st, table)
+	}
+	if reason == "" {
+		reason = writtenValuesReach(st, table, false)
+	}
 	if reason != "" {
 		if _, marked := handleTenant(tx); marked || flagged(tx, tenantGuardAcross) || !issuedByATest(tx) {
 			refuseStatement(tx, reason)

@@ -3,7 +3,9 @@
 package store
 
 import (
+	"reflect"
 	"slices"
+	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -231,4 +233,117 @@ func subqueryTable(sub *gorm.DB) string {
 		}
 	}
 	return table
+}
+
+// writtenValues is what an insert or update writes that GORM puts into the
+// SQL as it is rather than binding: every value of a map row or of the map
+// an update sets, of a SET or VALUES clause, and of the assignments an
+// upsert makes on conflict. A value that is an expression or a subquery
+// among them is read like a condition's argument (reacher.vars); a struct
+// row's fields are typed columns and write none.
+func writtenValues(st *gorm.Statement, update bool) []any {
+	var out []any
+	addMap := func(rv reflect.Value) {
+		rv = reflect.Indirect(rv)
+		if rv.Kind() != reflect.Map {
+			return
+		}
+		for it := rv.MapRange(); it.Next(); {
+			out = append(out, it.Value().Interface())
+		}
+	}
+	if update {
+		addMap(reflect.ValueOf(st.Dest))
+	} else {
+		for _, row := range createdRows(st) {
+			addMap(row)
+		}
+	}
+	for _, c := range st.Clauses {
+		switch x := c.Expression.(type) {
+		case clause.Set:
+			for _, a := range x {
+				out = append(out, a.Value)
+			}
+		case clause.Values:
+			for _, row := range x.Values {
+				out = append(out, row...)
+			}
+		case clause.OnConflict:
+			for _, a := range x.DoUpdates {
+				out = append(out, a.Value)
+			}
+			out = append(out, exprValues(x.Where.Exprs)...)
+			out = append(out, exprValues(x.TargetWhere.Exprs)...)
+		}
+	}
+	return out
+}
+
+// exprValues wraps conditions as values for reacher.vars.
+func exprValues(exprs []clause.Expression) []any {
+	out := make([]any, len(exprs))
+	for i, e := range exprs {
+		out[i] = e
+	}
+	return out
+}
+
+// writtenValuesReach names a value an insert or update writes that reaches
+// a guarded table other than as a column of the statement's own table.
+func writtenValuesReach(st *gorm.Statement, table string, update bool) string {
+	if reason := (reacher{g: guarded(), own: []string{table}}).vars(writtenValues(st, update)); reason != "" {
+		return "a written value with " + reason
+	}
+	return ""
+}
+
+// sqliteModifiers are the modifiers an INSERT or UPDATE clause may carry:
+// SQLite's conflict resolutions, written as GORM writes them.
+var sqliteModifiers = map[string]bool{"": true, "OR ABORT": true, "OR FAIL": true, "OR IGNORE": true, "OR ROLLBACK": true, "OR REPLACE": true}
+
+// writeClauseReach names an INSERT, UPDATE or DELETE clause that takes a
+// statement away from table: one that names another table to write (GORM
+// writes the clause's table, not the statement's), a modifier that is not
+// a conflict resolution (DELETE's modifier is written into the SQL as it
+// is), or OR REPLACE on a guarded table, which deletes the conflicting row
+// whatever tenant it is in and inserts the new one in its place.
+func writeClauseReach(st *gorm.Statement, table string) string {
+	g := guarded()
+	for _, name := range []string{"INSERT", "UPDATE", "DELETE"} {
+		c, ok := st.Clauses[name]
+		if !ok || c.Expression == nil {
+			continue
+		}
+		var target clause.Table
+		var modifier string
+		switch x := c.Expression.(type) {
+		case clause.Insert:
+			target, modifier = x.Table, x.Modifier
+		case clause.Update:
+			target, modifier = x.Table, x.Modifier
+		case clause.Delete:
+			if x.Modifier != "" {
+				return "a DELETE clause with the modifier " + x.Modifier
+			}
+			continue
+		default:
+			return "a " + name + " clause the check cannot read"
+		}
+		modifier = strings.ToUpper(strings.Join(strings.Fields(modifier), " "))
+		if !sqliteModifiers[modifier] {
+			return "an " + name + " clause with the modifier " + modifier
+		}
+		into := table
+		if target.Name != "" {
+			into = strings.Trim(target.Name, "`\"[]")
+			if into != table && (target.Raw || g.anyName.MatchString(target.Name)) {
+				return "an " + name + " clause writing " + target.Name + " from a statement on " + table
+			}
+		}
+		if modifier == "OR REPLACE" && g.guards(into) {
+			return name + " OR REPLACE on " + into + ", which replaces a conflicting row of any tenant"
+		}
+	}
+	return ""
 }
