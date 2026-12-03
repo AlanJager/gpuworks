@@ -10,13 +10,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// resetPasswordDB is the SQLite database support-bundle reads: --db when
-// given, otherwise gpuworks.db in the data dir resolved the way expose
-// resolves it, so `/opt/gpuworks/server/gpuworks support-bundle` run from any
-// directory finds the installation's database. The file must already exist:
-// SQLite would otherwise create an empty one, or fail on a missing directory
-// with a misleading "out of memory (14)", and neither is what the operator
-// meant.
+// resetPasswordDB is an existing SQLite database: --db when given,
+// otherwise gpuworks.db in the data dir resolved the way expose resolves it,
+// so `/opt/gpuworks/server/gpuworks support-bundle` run from any directory
+// finds the installation's database. The file must already exist: SQLite
+// would otherwise create an empty one, or fail on a missing directory with a
+// misleading "out of memory (14)", and neither is what the operator meant.
 func resetPasswordDB(dataDir, dbPath string) (string, error) {
 	return resolveExistingDatabase(dataDir, dbPath, func(path string) error {
 		_, err := os.Stat(path)
@@ -24,10 +23,11 @@ func resetPasswordDB(dataDir, dbPath string) (string, error) {
 	})
 }
 
-// resetPasswordDatabase is the database reset-password changes, resolved as
-// resetPasswordDB resolves it. On the replicated backend the database is the
-// native directory beside the path, and a SQLite file there is left for the
-// open to refuse, saying how to convert it (docs/adr/0107).
+// resetPasswordDatabase is the database reset-password changes and
+// support-bundle reads, resolved as resetPasswordDB resolves it. On the
+// replicated backend the database is the native directory beside the path,
+// and a SQLite file there is left for the open to refuse, saying how to
+// convert it (docs/adr/0107).
 func resetPasswordDatabase(dataDir, dbPath string, replicated bool) (string, error) {
 	if !replicated {
 		return resetPasswordDB(dataDir, dbPath)

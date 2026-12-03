@@ -350,6 +350,8 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 
 **在控制面集群的成员上**（数据目录里有 `cluster-enrollment/config.json`，没有 `gpuworks.db`）：不给 `--db` 时，命令不打开数据库，所以集群没有 leader、本成员的 server 没在运行时也能用。它收集本成员的日志、卡顿报告和数据库角色记录，并用本成员的证书向其他成员要它们的部分，放在 `members/<成员>/` 下；没应答的成员在标准错误里各列一行，并记在 `members/index.json` 和 `manifest.json` 里，命令仍然成功。命令只读本机文件、向其他成员的 enrollment 端口发请求，不等 leader：没有 leader 时每个探测几秒后超时，整个命令照常结束。只在数据库里的记录（`db/`）标为读取失败并写明原因；`--deployments`、`--instances` 要读数据库，在成员上会被拒绝，这些内容在集群正常时从控制台收集。`--log-file` 不给时依次找 `<data>/logs/gpuworks-server.log`、`<安装目录>/logs/server.log`（集群安装的位置，`<安装目录>` 是数据目录的上一级）、`<安装目录>/logs/gpuworks-server.log`。要用集群自己的 `gpuworks`（带集群运行时的构建）执行；不带集群运行时的构建会直接报错。`--local` 用在单机 server 的数据目录上也会报错。
 
+**在单成员副本库的单机上**（带集群运行时的构建，数据目录里是 `gpuworks.db.dqlite`，没有 `gpuworks.db`）：命令像 `reset-password` 等维护命令一样，按本构建的服务后端打开数据库（[ADR 0107](../adr/0107-maintenance-commands-open-the-served-backend.md)）。server 停着时，命令取 `server.lock`，以副本库的属主启动数据库进程（root 执行时也是），收集的内容与 SQLite 单机相同；这期间启动的 server 会等它结束（最多 10 秒）。副本库同一时刻只属于一个进程：server 在运行、或数据库打不开时，命令不失败，而是在标准错误里写明原因，只收集文件与日志，`db/` 标为读取失败并写明原因；`--deployments`、`--instances` 要读数据库，这时会被拒绝。要用已安装的二进制执行，它旁边才有数据库进程。
+
 ## gpuworks-agent configure
 
 把节点的启动配置写进 `<state>/gpuworks-agent.conf`（权限 `0600`，整份文件替换）。安装脚本在放好二进制后调用它；每次启动 agent 的方式（systemd 单元、nohup 与 `agent-restart.sh`、launchd 任务、手工升级后的重启）都只执行 `gpuworks-agent run --state DIR`，其余配置都从这份文件读。
