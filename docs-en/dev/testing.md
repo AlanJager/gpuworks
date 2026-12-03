@@ -59,6 +59,7 @@ The two multi-process tests referenced by CI have Make targets. Run the others d
 | `go test` (see the test comments) | `TestFleet1000NodesRedeployChurn` | Control-plane write pressure during large-scale node onboarding and repeated deployments (single process) |
 | `make test-fleet-perf-processes` | `TestFleet1000NodesRedeployChurnAcrossProcesses` | The same load, with the server in a separate process and the fleet in another process |
 | `go test` (see the test comments) | `TestFleetLogCenterScale` | Log center read targets under fleet load (single process) |
+| `go test` (see the test comments) | `TestDeleteModelsAtTheLimitHoldsTheWriterBriefly` in `internal/server/store` | A 200-model batch deletion beside concurrent heartbeats: in every round the transaction holds the writer connection (BEGIN to COMMIT) for no more than the batch-operation rules' 100 ms, and heartbeats take no more than 100 ms plus a heartbeat's time with no batch; the database is on disk |
 | `make test-fleet-log-scale-processes` | `TestFleetLogCenterScaleAcrossProcesses` | The same log center load, with the server and fleet in separate processes |
 | `make test-fleet-gateway-load-processes` | `TestFleetGatewayLoadAcrossProcesses` | `/v1` data plane: server process + multi-GPU fleet (streaming fake engines) + streaming clients. Reports req/s, TTFT/E2E, server CPU core usage and memory, server CPU per request, and replica distribution. The make target runs 1000 clients for 30 s by default. Use `GPUWORKS_GATEWAY_*` to adjust the workload configuration; see the baseline in `artifacts/archive/2026-09-24-gateway-load-acceptance/gateway-load-gpu2-2026-09-24/` |
 
@@ -488,7 +489,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 <!-- translation-source-sha256: cf050f579f9e11e63a486c32979a02668bea0ac21fb42e608532ae0ac54cee5b # Testing Guide -->
 <!-- translation-source-sha256: b54ef46c6d22009520af020975ff0d285c53613cdb585373cbfb5f1860112c76 ## L1–L4 -->
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
-<!-- translation-source-sha256: 782c3d1b8c729bbd9121868e4807b20bd105e0d998b8fc0fedc574be44091028 ## Load Tests (Outside the Default Suite) -->
+<!-- translation-source-sha256: e51a7efca10d6542f3ba712e63f0ddee60bb9cf02af942428729ef828901ec18 ## Load Tests (Outside the Default Suite) -->
 <!-- translation-source-sha256: ea10648bbbf6c3fb314970aa99ad10cc447107683d3819ee90acefd36a9545c7 ### Two Configurations, One Shared Driver -->
 <!-- translation-source-sha256: c79d7d79f17001e4b3619e346b8d86284cd5eaef6a1f150cb33a50890d0b4bda ### Disconnects and Reconnects -->
 <!-- translation-source-sha256: 2d40e123b208041b994b40e1cee382787be77291c0ab8c8f14c38eb24f432e15 ### Single-Process Teardown -->

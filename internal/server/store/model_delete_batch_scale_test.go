@@ -1,8 +1,12 @@
 package store
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
-	"slices"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,30 +15,50 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
 // A batch deletion at its limit holds the store's single writer for one
-// transaction (docs/dev/batch-operations.md, Scale): 200 models, each with
-// file rows on a node and a stopped deployment that goes with it, are deleted
-// while heartbeats keep writing. The deletion's transaction stays within the
-// 100 ms target, and no heartbeat waits longer than the target and a half.
+// transaction (docs/dev/batch-operations.md, 规模): 200 models, each with
+// two file rows and a stopped deployment that goes with it, are deleted while
+// heartbeats keep writing, and every round is judged:
 //
-// The batch runs three times, on three sets of 200 models, and the fastest
-// round is held to the target: a shared, loaded machine stretches single
-// rounds by its own scheduling, while the statements the transaction runs
-// are the same each time. Every round is logged. The race detector slows
-// each statement by an amount that has nothing to do with the code, so under
-// it the rounds are logged and not judged.
+//   - the batch's transaction holds the writer at most 100 ms, the rules
+//     page's target. The store has one writer connection (SetMaxOpenConns(1)),
+//     so the transaction holds it from BEGIN to COMMIT, its reads included;
+//     that span is measured on the transaction itself (holdTimer), not as the
+//     call's wall time, which also counts the wait for the connection behind
+//     a heartbeat;
+//   - no heartbeat written during the batch takes longer than the batch may
+//     hold the writer plus what a heartbeat takes with no batch running. The
+//     rules page states no figure of its own for heartbeats; this is what
+//     "within budget" means when the batch holds the writer within its
+//     target: a heartbeat waits for the batch, then writes.
 //
-//	go test ./internal/server/store/ -run TestDeleteModelsAtTheLimitHoldsTheWriterBriefly -count=1 -v
+// It measures wall time on a database file (an in-memory database skips the
+// fsync a commit costs), so it runs on request on an idle host, as the other
+// load cases do (docs/dev/testing.md, 负载用例):
+//
+//	GPUWORKS_TEST_PERF=1 go test -count=1 -v -run '^TestDeleteModelsAtTheLimitHoldsTheWriterBriefly$' ./internal/server/store/
+//
+// Under the race detector, which slows every statement by an amount that has
+// nothing to do with the code, the rounds are logged and not judged: the one
+// exception. TestDeleteModelsRunsAsManyStatementsForAnyBatchSize holds what
+// keeps the hold short in the default suite.
 func TestDeleteModelsAtTheLimitHoldsTheWriterBriefly(t *testing.T) {
+	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
+		t.Skip("write-lock hold on a database file; set GPUWORKS_TEST_PERF=1 on an idle host to run (full command in the test's doc comment)")
+	}
 	const (
 		items  = 200
 		rounds = 3
 		nodes  = 8
 		target = 100 * time.Millisecond
 	)
-	s := newTestStore(t)
+	s, err := Open(filepath.Join(t.TempDir(), "gpuworks.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = s.Close() })
 	for i := range nodes {
 		if _, err := s.RegisterNode(fmt.Sprintf("hb-%d", i), HashToken("t"), fmt.Sprintf("hb-%d", i)); err != nil {
@@ -60,18 +84,16 @@ func TestDeleteModelsAtTheLimitHoldsTheWriterBriefly(t *testing.T) {
 			batches[r] = append(batches[r], m.ID)
 		}
 	}
+	timer := timeWriterHolds(s)
 
-	type round struct {
-		held, slowest time.Duration
-		heartbeats    int
-	}
-	results := make([]round, rounds)
-	for r, ids := range batches {
-		// Heartbeats as the fleet sends them, batched per tick, from before
-		// the batch starts until after it is done.
-		stop := make(chan struct{})
-		var wg sync.WaitGroup
+	// heartbeats writes heartbeats for 8 nodes, as the fleet batches them per
+	// tick, until stop closes, and answers the slowest and how many.
+	heartbeats := func(stop <-chan struct{}) (func() (time.Duration, int), error) {
 		var mu sync.Mutex
+		var slowest time.Duration
+		var count int
+		var failed error
+		var wg sync.WaitGroup
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -86,26 +108,44 @@ func TestDeleteModelsAtTheLimitHoldsTheWriterBriefly(t *testing.T) {
 					seen[fmt.Sprintf("hb-%d", i)] = time.Now().UTC()
 				}
 				began := time.Now()
-				if err := s.TouchNodesAt(seen); err != nil {
-					t.Error(err)
-					return
-				}
+				err := s.TouchNodesAt(seen)
 				took := time.Since(began)
 				mu.Lock()
-				results[r].heartbeats++
-				results[r].slowest = max(results[r].slowest, took)
+				if err != nil && failed == nil {
+					failed = err
+				}
+				count++
+				slowest = max(slowest, took)
 				mu.Unlock()
 				time.Sleep(time.Millisecond)
 			}
 		}()
-		time.Sleep(20 * time.Millisecond)
+		return func() (time.Duration, int) {
+			wg.Wait()
+			mu.Lock()
+			defer mu.Unlock()
+			if failed != nil {
+				t.Errorf("heartbeat: %v", failed)
+			}
+			return slowest, count
+		}, nil
+	}
 
-		began := time.Now()
-		out, err := s.DeleteModels(ids, true)
-		held := time.Since(began)
-		time.Sleep(20 * time.Millisecond)
+	for r, ids := range batches {
+		// What a heartbeat takes with no batch running.
+		stop := make(chan struct{})
+		alone, _ := heartbeats(stop)
+		time.Sleep(200 * time.Millisecond)
 		close(stop)
-		wg.Wait()
+		baseline, _ := alone()
+
+		stop = make(chan struct{})
+		during, _ := heartbeats(stop)
+		time.Sleep(20 * time.Millisecond) // heartbeats are flowing before the batch starts
+		out, err := s.DeleteModels(ids, true)
+		time.Sleep(20 * time.Millisecond) // and keep flowing after it
+		close(stop)
+		slowest, count := during()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,24 +158,107 @@ func TestDeleteModelsAtTheLimitHoldsTheWriterBriefly(t *testing.T) {
 		if err := s.DB().Model(&Model{}).Where("id IN ?", ids).Count(&left).Error; err != nil || left != 0 {
 			t.Fatalf("%d models left (%v)", left, err)
 		}
-		results[r].held = held
-		t.Logf("round %d: deleted %d models with their files and stopped deployments in %v; %d heartbeat writes alongside, slowest %v (race=%v)",
-			r+1, items, held, results[r].heartbeats, results[r].slowest, raceDetectorEnabled)
-		if results[r].heartbeats == 0 {
+		held, ok := timer.take()
+		if !ok {
+			t.Fatalf("round %d: no transaction deleted the models", r+1)
+		}
+		budget := target + baseline
+		t.Logf("round %d: the batch held the writer %v (target %v); %d heartbeats alongside, slowest %v (budget %v: the target plus %v, the slowest heartbeat alone); race=%v",
+			r+1, held, target, count, slowest, budget, baseline, raceDetectorEnabled)
+		if count == 0 {
 			t.Fatalf("round %d: no heartbeat was written alongside the batch", r+1)
 		}
-	}
-	if raceDetectorEnabled {
-		return
-	}
-	best := slices.MinFunc(results, func(a, b round) int { return int(a.held - b.held) })
-	if best.held > target {
-		t.Errorf("the fastest round held the writer %v, over the %v target", best.held, target)
-	}
-	if best.slowest > target+target/2 {
-		t.Errorf("in the fastest round a heartbeat waited %v, over %v", best.slowest, target+target/2)
+		if raceDetectorEnabled {
+			continue
+		}
+		if held > target {
+			t.Errorf("round %d: the batch held the writer %v, over the %v target", r+1, held, target)
+		}
+		if slowest > budget {
+			t.Errorf("round %d: a heartbeat took %v alongside the batch, over %v", r+1, slowest, budget)
+		}
 	}
 }
+
+// holdTimer times, on the store's writer, the transaction that deletes model
+// rows: from the moment BEGIN has the connection to the moment COMMIT
+// returns.
+type holdTimer struct {
+	mu   sync.Mutex
+	held []time.Duration
+}
+
+// timeWriterHolds wraps s's writer pool so its transactions are timed.
+func timeWriterHolds(s *Store) *holdTimer {
+	timer := &holdTimer{}
+	pool := &timedPool{ConnPool: s.db.ConnPool, timer: timer}
+	s.db.ConnPool, s.db.Statement.ConnPool = pool, pool
+	return timer
+}
+
+// take answers the hold of the last timed deletion since the previous take.
+func (h *holdTimer) take() (time.Duration, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.held) == 0 {
+		return 0, false
+	}
+	last := h.held[len(h.held)-1]
+	h.held = nil
+	return last, true
+}
+
+type timedPool struct {
+	gorm.ConnPool
+	timer *holdTimer
+}
+
+func (p *timedPool) BeginTx(ctx context.Context, options *sql.TxOptions) (gorm.ConnPool, error) {
+	beginner, ok := p.ConnPool.(gorm.ConnPoolBeginner)
+	if !ok {
+		return nil, gorm.ErrInvalidTransaction
+	}
+	tx, err := beginner.BeginTx(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	committer, ok := tx.(gorm.TxCommitter)
+	if !ok {
+		return nil, gorm.ErrInvalidTransaction
+	}
+	return &timedTx{ConnPool: tx, committer: committer, timer: p.timer, began: time.Now()}, nil
+}
+
+type timedTx struct {
+	gorm.ConnPool
+	committer gorm.TxCommitter
+	timer     *holdTimer
+	began     time.Time
+	deletes   atomic.Bool
+}
+
+func (t *timedTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if strings.HasPrefix(query, "DELETE FROM `models`") {
+		t.deletes.Store(true)
+	}
+	return t.ConnPool.ExecContext(ctx, query, args...)
+}
+
+func (t *timedTx) Commit() error {
+	err := t.committer.Commit()
+	if t.deletes.Load() {
+		t.timer.mu.Lock()
+		t.timer.held = append(t.timer.held, time.Since(t.began))
+		t.timer.mu.Unlock()
+	}
+	return err
+}
+
+func (t *timedTx) Rollback() error { return t.committer.Rollback() }
+
+// batchDeleteStatements is how many statements DeleteModels runs for a batch
+// of models that each have file rows and a stopped deployment.
+const batchDeleteStatements = 17
 
 // The write lock's hold time is what the scale test measures, and a loaded
 // machine stretches it; what makes it short is that the batch runs the same
@@ -210,5 +333,13 @@ func TestDeleteModelsRunsAsManyStatementsForAnyBatchSize(t *testing.T) {
 	t.Logf("20 models: %d statements; 200 models: %d statements", few, many)
 	if few != many {
 		t.Fatalf("deleting 200 models ran %d statements and deleting 20 ran %d: some statement runs per model", many, few)
+	}
+	// The statements of a batch, counted: the models, their deployments with
+	// instance counts, their pending cache deletions (5 reads), then the
+	// deployments' names, instances and grants (3 reads), the deleted
+	// deployments' names (1 insert) and a delete per table (8). One more is
+	// a constant cost on every batch, so it is a change to look at too.
+	if many > batchDeleteStatements {
+		t.Fatalf("a batch ran %d statements, more than the %d it is known to run", many, batchDeleteStatements)
 	}
 }
