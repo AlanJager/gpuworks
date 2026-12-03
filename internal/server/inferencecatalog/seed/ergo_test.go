@@ -85,14 +85,15 @@ func TestErgoKeepsTheMeasuredH200Recipes(t *testing.T) {
 			if !strings.Contains(joined, "--enable-expert-parallel") {
 				t.Errorf("args %v lack expert parallelism", spec.Args)
 			}
-			if tc.dp != "" {
-				// The launch check reads the data-parallel world from the
-				// arguments, so the tensor-parallel size is stated with it.
-				if !containsArgumentPair(spec.Args, "--data-parallel-size", tc.dp) || !containsArgumentPair(spec.Args, "--tensor-parallel-size", "4") {
-					t.Errorf("args %v lack DP%s x TP4", spec.Args, tc.dp)
-				}
-			} else if strings.Contains(joined, "--tensor-parallel-size") || strings.Contains(joined, "--data-parallel-size") {
-				t.Errorf("args %v state a degree; the platform injects TP8 from the placement", spec.Args)
+			// The tensor-parallel size lives in the placement resolver only;
+			// the platform injects it, so the arguments never state it.
+			if strings.Contains(joined, "--tensor-parallel-size") {
+				t.Errorf("args %v state the tensor-parallel size; the platform injects it from the placement", spec.Args)
+			}
+			if tc.dp != "" && !containsArgumentPair(spec.Args, "--data-parallel-size", tc.dp) {
+				t.Errorf("args %v lack DP%s", spec.Args, tc.dp)
+			} else if tc.dp == "" && strings.Contains(joined, "--data-parallel-size") {
+				t.Errorf("args %v state a data-parallel degree", spec.Args)
 			}
 			if spec.Env["VLLM_USE_RUST_FRONTEND"] != "1" || spec.Env["VLLM_ENGINE_READY_TIMEOUT_S"] != "3600" {
 				t.Errorf("env = %v", spec.Env)

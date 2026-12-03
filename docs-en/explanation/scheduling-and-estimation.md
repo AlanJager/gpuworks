@@ -68,7 +68,10 @@ Admission has a single implementation (`GPU.UsableFor`): the planner uses it to 
 messages explaining why there are no candidates come from the same assessment. When no candidate is available, the reported reason is **the actual reason the least resource-intensive candidate was rejected**: tp does not evenly divide the head count,
 insufficient GPUs, placement rule rejection, or insufficient GPU memory. It does not independently derive another "insufficient GPU memory" conclusion, which previously produced contradictory messages such as "49.0
 GiB required per GPU, 72.0 GiB available per GPU." GPU memory conclusions appear only when memory is actually the bottleneck, and the numbers come from
-the candidate that produced the decision, using the smallest eligible GPU on heterogeneous nodes.
+the candidate that produced the decision, using the smallest eligible GPU on heterogeneous nodes. A candidate the template's placement resolver
+refused (a recipe for exactly eight cards refuses two and four on an eight-card node) is not a less demanding option but a shape the recipe never runs:
+when the resolver accepted any candidate, the reported reason is one from the candidates it accepted (all eight cards too small, say), and the
+resolver's own refusal only when it accepted none.
 
 Parameters such as GPU memory utilization no longer depend on an implicit "value to use when unset." At deployment creation, form fields, custom arguments, and catalog spec args
 are materialized into one complete launch configuration (ADR 0020). Estimation, admission, and argv assembly all read it. GPU memory utilization outside (0,1]
@@ -110,4 +113,4 @@ Parallelism is a runtime fact: ordinary specs derive tp from the number of alloc
 avoids duplicating tp/nodes in the catalog, where they could conflict with the actual GPU set, and lets the preview and actual controller share ResolveLaunch.
 
 <!-- translation-source-sha256: b85436aa827ce6f0a9fb89a47bbf49ed50011645add01224bc0dc3cc8afd8a52 # Scheduling and GPU Memory Estimation -->
-<!-- translation-source-sha256: 0559bedb9bb1df5978c32b64986aba25ac49f619ce554563a8df01341c2bbaa0 ## Node Placement for Single-Node Replicas -->
+<!-- translation-source-sha256: 636365f8cc58e6ee9f9789658226e63db872a7b921648013c7f85a2463cdaf0e ## Node Placement for Single-Node Replicas -->

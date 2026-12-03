@@ -135,11 +135,8 @@ specs:
   # replicas of tensor parallel 4, experts sharded over all eight cards on
   # Marlin MXFP4 kernels, BF16 KV cache and DSpark drafting. Upstream fronts
   # the two replicas with vllm-router on two ports; vLLM's internal load
-  # balancer serves both behind one port here. The tensor-parallel size is
-  # stated because the launch check reads the data-parallel world from the
-  # arguments.
-  - --tensor-parallel-size
-  - '4'
+  # balancer serves both behind one port here. The platform passes the
+  # tensor-parallel size from the placement.
   - --data-parallel-size
   - '2'
   - --enable-expert-parallel
