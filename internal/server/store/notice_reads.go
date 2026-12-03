@@ -69,8 +69,8 @@ func (s *Store) UsageReportLastDay() (string, error) {
 	if err != nil || raw == "" {
 		return "", err
 	}
-	var day string
-	if err := json.Unmarshal([]byte(raw), &day); err != nil {
+	day, err := decodeUsageReportLastDay(raw)
+	if err != nil {
 		return "", nil //nolint:nilerr // An invalid optional last-report marker is treated as not yet reported.
 	}
 	return day, nil

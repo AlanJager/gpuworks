@@ -329,8 +329,7 @@ const (
 	ErrorBenchmarkAgentArrivalUnsupported       = "BENCHMARK_AGENT_ARRIVAL_UNSUPPORTED"
 	ErrorBenchmarkAgentInteractivityUnsupported = "BENCHMARK_AGENT_INTERACTIVITY_UNSUPPORTED"
 	ErrorBenchmarkAgentEvidenceUnsupported      = "BENCHMARK_AGENT_EVIDENCE_UNSUPPORTED"
-	ErrorSettingJSONInvalid                     = "SETTING_JSON_INVALID"
-	ErrorCommunityCatalogJSONInvalid            = "COMMUNITY_CATALOG_JSON_INVALID"
+	ErrorSettingJSONInvalid                     = messages.ErrorSettingJSONInvalid
 	ErrorCommunityCatalogSchemaInvalid          = "COMMUNITY_CATALOG_SCHEMA_INVALID"
 	ErrorNetworkRewriteInvalid                  = "NETWORK_REWRITE_INVALID"
 	ErrorDeploymentNodeInvalid                  = messages.ErrorDeploymentNodeInvalid

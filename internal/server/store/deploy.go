@@ -1095,7 +1095,7 @@ func (s *Store) DesiredStateForNode(nodeID uint) (proto.DesiredState, error) {
 	// A missing or malformed row keeps the sweep disabled; only an explicit
 	// true opts the node's agents into removing foreign gpuworks-named
 	// containers.
-	_ = json.Unmarshal([]byte(strings.TrimSpace(s.GetSetting(SettingOrphanCleanup))), &ds.OrphanCleanup)
+	ds.OrphanCleanup, _ = decodeOrphanCleanup(s.GetSetting(SettingOrphanCleanup))
 	if images, err := s.ListEnabledImages(); err == nil {
 		for _, image := range images {
 			ds.ImageRefs = append(ds.ImageRefs, image.ImageRef)
