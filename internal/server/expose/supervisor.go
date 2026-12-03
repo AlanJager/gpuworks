@@ -506,29 +506,6 @@ func (s *Supervisor) giveUp() {
 	s.log.Warn("giving up on the public entry point for now", "failures", failures)
 }
 
-// shutdown stops the connector and records that nothing is published. The
-// configuration stays enabled: the next server start resumes it, and a named
-// tunnel keeps its hostname while a quick one gets a new address.
-
-func (s *Supervisor) shutdown() {
-	if s.currentChild() != nil {
-		s.stopCurrent("the server is shutting down")
-	}
-	s.mu.Lock()
-	// A server that never had a configuration has nothing to report, and
-	// writing an observation for it would touch the data directory on the way
-	// out for no reason at all.
-	hadEntryPoint := s.revision != "" || s.state != StateDisabled || s.url != ""
-	s.state = StateDisabled
-	s.url = ""
-	s.message = "the connector service stopped; the entry point is closed with it"
-	s.gaveUp = false
-	if hadEntryPoint {
-		s.writeStatusLocked()
-	}
-	s.mu.Unlock()
-}
-
 // recordFailure handles a failed attempt or a connector that died: backoff,
 // and give up after enough tries.
 
