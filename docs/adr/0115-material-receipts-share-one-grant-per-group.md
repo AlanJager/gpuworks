@@ -1,6 +1,6 @@
 # ADR 0115: 材料同步每组文件只做一次成员资格授权，授权与这组收据在同一个事务里提交
 
-日期：2026-12-03 · 状态：提议中。产品负责人 2026-12-03 接受「材料同步按组授权，不再每个文件授权一次」的方向，本 ADR 给出具体做法，待评审后再写代码。企业版安装器按步骤判断进展的设计（企业仓库 ADR 0043）依赖本 ADR 的决策 1 与决策 5。
+日期：2026-12-03 · 状态：提议中。产品负责人 2026-12-03 接受「材料同步按组授权，不再每个文件授权一次」的方向，并决定本 ADR 先于企业版安装器按步骤判断进展的设计（企业仓库 ADR 0043）实施；后者依赖本 ADR 的决策 1 与决策 5。本 ADR 给出具体做法，待评审后再写代码。
 
 ## 背景
 
@@ -33,7 +33,7 @@
 
 **这个设计的来历**
 
-逐文件授权来自集群材料同步最初的实现（开发线上的提交，未进入本仓库的公开历史），它们的提交说明写了理由：
+逐文件授权没有 ADR。它来自集群材料同步在开发线上的几次提交（10249c9b1、77f3475a6，收据合并事务是 20003e24c），这些提交后来压缩进主线的 bc95d5caf（「Serve a cluster member: enrollment, material proof and business generations」）；理由只写在它们的提交说明里：
 
 - 「完整的字节核对与当前的成员资格先于每一条收据」（读回改用批量协议时）；
 - 合并收据的写事务时，「不合并成员资格授权，否则会削弱业务接纳的证据」，保留「每个文件原有的新鲜授权」；
@@ -65,30 +65,40 @@
 
 1. **每组一次授权，与这组的收据在同一个复制写事务里提交。**
    - 新的 store 方法 `RecordVerifiedMaterialRemoteReceipts(ctx, expected, localKey, peer, receipts)` 取代 `material_replication_batch.go` 里的 `requireCurrentMaterialPeer` 与随后的 `RecordMaterialRemoteReceipts`。`peer` 是精确的 `ClusterTransportMember`。顺序：
-     1. 观察一次成员名单；
-     2. 一个复制写事务：
+     1. 观察一次成员名单（`observeLiveClusterMembers`，单次上限沿用 `clusterMembershipObserveTimeout` 1.5 秒）；
+     2. 一个复制写事务（`servingClusterWriteTransaction`，见本决策最后一条）：
         - 读维护阶段、集群身份与本成员的接纳记录（`readClusterMaterialGrantInput`），身份不符即拒绝；
         - 本成员的 `material_grant_sequence` 加一（`grantClusterMaterials`，与今天的授权是同一个递增与回读）；
         - 读全部接纳记录（`readClusterTransportGrantSnapshot`），用第 1 步的名单绑定接纳（`bindLiveClusterAdmissions`），要求结果里有与 `peer` 完全相同的三元组；
         - 写这一组里还没有的收据行，读回这一组的全部收据，大小与之前记下的不一致即拒绝；
         - 再读一次接纳记录，授权修订号与 `peer` 的接纳记录都不变；
         - 本成员的接纳记录与维护阶段仍是授权时的值（`requireClusterMaterialGrantRecordedAndPhase`）；
-     3. 提交后再观察一次成员名单，与第 1 步一致才算成功。
+     3. 提交后再观察一次成员名单（同样的上限），与第 1 步一致才算成功。
    - 任何一步失败，整个事务回滚：没有收据，序号也不加。
    - 这一组的文件都已有收据时照样调用，只是不写行：成员资格的确认按组进行，与有没有新收据无关。
-   - 这个事务递增本成员的接纳记录，所以它是一次成员资格授权，在 `membershipWriteTransaction` 里运行（`store/cluster_admission.go` 的注释：只有决定成员资格的写入可以用它，盘点测试数它的调用方）。盘点测试的名单加上这一个调用方；这是规则的改动，在实现的合并请求里单独写明。
+   - 这个事务走受写入守卫检查的 `servingClusterWriteTransaction`，与今天的收据事务相同，不走免检的 `membershipWriteTransaction`。理由：
+     - `withoutWriterGuard` 的注释写明，成员在服务期间记下的材料事实（副本、收据、清单）都要受检查，免检只留给决定成员资格的写入；收据仍属前者。
+     - 免检是为了让一个成员能经授权问到「自己是否仍被接纳」并得到拒绝的回答。这里不需要：本成员已被撤销时，守卫拒绝这次写入、按今天收据写入被拒绝时的路径关闭本成员，结果与授权被拒绝相同。
+     - 递增本成员的 `material_grant_sequence` 在受检查的事务里同样是一次真实的复制写入，证明多数确认的那一层不变。
+     - 所以 `TestStoreHasNoUnreviewedWayAroundTheGuardedPool`（`store/replicated_writer_test.go`）的盘点名单不变：没有新的免检调用方。
 
 2. **组的边界不变。** 仍是 32 个文件、8 MiB，与批量读取和今天的收据事务相同。大于 8 MiB 的单个文件自成一组，与今天一样。证明侧协商的 128 个不用于这里：一个事务写 128 行收据，在慢存储上的耗时还没有测过。
 
-3. **失败与重试。**
-   - 一次尝试在数据库 leader 上被打断（`GrantInterrupted.Unanswered`）时，与 `GrantClusterMembership` 一样，在 `ClusterMembershipGrantTimeout`（5 秒）之内把第 1–3 步完整地重做一次。可以这样做的原因：序号只增不减，多加一次无害；收据插入在主键冲突时什么也不做，读回时核对大小。
-   - 提交结果未知、或提交后名单变了：返回错误，这一轮同步失败，不发布清单。可能留下这一组的收据。收据只是计划用的提示（`store/material_receipt.go` 的注释），下一轮仍会逐字节核对，发布前仍有「逐文件授权保证了什么」一节第 5 项的检查。
-   - 对方或本成员已被撤销、维护阶段不是 `serving`：与今天的逐文件授权返回相同的错误类别（`ErrClusterAdmissionRejected`、`ErrMaintenanceNotServing`），上层的处理不变。
+3. **失败与重试：与 `GrantClusterMembership` 用同一条规则。**
+   - 一次尝试没有得到回答（`GrantInterrupted.Unanswered`：找不到 leader、连接断开、观察超时、前后两次观察不一致，也就是提交结果未知的各种情形）时，把第 1–3 步完整地重做，直到成功、得到一个有结论的回答，或用完 `ClusterMembershipGrantTimeout`（5 秒）。这与今天逐文件授权（`observeAndGrantClusterMembership`）的重做规则相同。
+   - 可以重做的原因：序号只增不减，提交过的一次多加一下无害（`observeAndGrantClusterMembership` 注释里的同一个理由）；收据插入在主键冲突时什么也不做，读回时核对大小。
+   - 有结论的回答（本成员或对方被拒绝、维护阶段变了、调用方取消）不重做，原样返回。5 秒内没有成功也返回最后一次的错误。两种情况下这一轮同步都失败、不发布清单；已经提交的收据可能留下。收据只是计划用的提示（`store/material_receipt.go` 的注释），下一轮仍会逐字节核对，发布前仍有「逐文件授权保证了什么」一节第 5 项的检查。
+   - 2026-10 开发线上的实现（见背景）对提交结果未知不重做。本 ADR 不沿用那一点：主线此后为成员资格授权定下了上面的重做规则，同一个事务的两种做法并存没有理由；而负载下 leader 更换频繁，不重做会让整轮同步失败后从头再来。
+   - 错误类别：对方不在名单里或接纳变了，返回「material member changed」，与今天 `requireCurrentMaterialPeer` 相同；维护阶段不是 `serving` 是 `ErrMaintenanceNotServing`；本成员已被撤销是写入守卫的拒绝（决策 1 最后一条）。上层的处理不变。
 
-4. **让出续期。** `beforeWarmBatch` 改为每组调用两次：批量读取之前（今天已有）与这一组的授权之前；组内不再逐文件调用。两次共享原来的等待额度（`materialReproofInterval`）。
+4. **让出续期。**
+   - 批量读取成功的一组：`beforeWarmBatch` 调用两次，批量读取之前（今天已有）与这一组的授权之前；组内不再逐文件调用。两次共享原来的等待额度（`materialReproofInterval`）。
+   - 批量读取失败、逐个文件退回探测或上传（`recheck`）的一组：保留今天每个文件之前的让出。每个退回的文件各自有探测或上传请求，每个请求在接收端都是一次新鲜的多数写入（`flushMaterialReceiptHintsWithYield` 上方的注释、`TestMaterialWarmBatchYieldFailedHintsYieldBeforeEachFallback`）；这些写入与续期争用的情况没有因本 ADR 改变。退回路径上被核对通过的文件仍收集起来，在这一组的末尾由一次组授权写入收据。
 
 5. **集群范围的收据数可以远程读取。**
-   - 新的导出函数 `ReadRemoteMaterialProgress(ctx, expected, provider, providerKey, requesterKey, databaseName, dial)`，在与 `ReadRemoteClusterMaterials` 相同的远程只读快照里，用相同的接纳检查（`readClosedClusterDiscovery`），返回已发布的清单（`[]MaterialManifestRecord`）与 `material_remote_receipts` 的总行数。
+   - 新的导出函数 `ReadRemoteMaterialProgress(ctx, expected, provider, providerKey, requesterKey, databaseName, dial)`，在与 `ReadRemoteClusterMaterials` 相同的远程只读快照（`cluster.ReadRemoteExistingReadSnapshot`）里，用相同的成员发现与接纳检查（`readClosedClusterDiscovery`），返回两个数：已发布清单的来源成员数（绑定成员中在 `material_manifest_records` 里有记录的个数，至多为成员数）与 `material_remote_receipts` 的总行数。
+   - 它不复用 `readClosedClusterMaterials`：后者要求恰好三个投票成员、每个都有注册地址、三份清单齐全，否则拒绝（`store/remote_cluster_materials.go`）；而安装的启动步骤里清单还不齐，成员也可能还不是投票成员。新函数只要求请求方在绑定的成员里、维护阶段是 `serving`，清单不齐、成员角色不限。
+   - 每次读取在 leader 上做两次屏障（快照前后各一次 `ReadQuorumProof`）。调用方的读取间隔由调用方决定，企业版安装器每 30 秒一次（企业仓库 ADR 0043）。
    - 不改 `ReadRemoteClusterMaterials` 的签名：企业仓库按固定的开源版本编译，改签名会让两边必须同时改。
    - 这是对已有表的一次计数，不新增表、列或持久化的值。企业版安装器用它判断材料同步是否在推进（企业仓库 ADR 0043）。
 
@@ -103,7 +113,7 @@
 ## 取舍
 
 - **先授权一次、再在另一个事务里写收据**：保留了今天的空档（「逐文件授权保证了什么」第 1 项），对方的撤销可以落在两个事务之间。
-- **把授权结果缓存一小段时间，组之间复用**（像成员通道用 `ConfirmedClusterMembership` 那样）：在失去多数时，缓存的结果仍会让收据写进去，而写收据本身是复制写入，到时候会失败；复用省下的只是这一次观察，不值得引入第二套「多旧可以接受」的规则。
+- **把授权结果缓存一小段时间，组之间复用**（像成员通道 `cluster_session_route.go` 的 `memberRouteKey` 用 `ConfirmedClusterMembership` 那样）：在失去多数时，缓存的结果仍会让收据写进去，而写收据本身是复制写入，到时候会失败；复用省下的只是这一次观察，不值得引入第二套「多旧可以接受」的规则。
 - **整个对方一次授权**（一轮同步对每个其他成员只授权一次）：对方中途被撤销时，要到这一轮结束才发现；而且一次授权覆盖的收据可能多达上千行，事务的大小与耗时没有上界。
 - **把组扩大到 128**：见决策 2。实现之后若测到每组的事务足够快，另行决定。
 
@@ -112,8 +122,15 @@
 - 一轮同步的授权次数从「文件数」降到「组数」。按上面那次运行估算，约 730 次降到约 25 次（估算，未测）。
 - 收据比今天多一层保证：它与对方仍是当前成员的检查在同一个事务里提交。
 - 对方在一组中途被撤销时，与今天一样在这一组结束时发现（「逐文件授权保证了什么」第 3 项），之后不会再写它的收据，也不发布。
-- 每组的事务比今天的单次授权大：多写最多 32 行收据、多读两次接纳记录与一次收据。它仍然受每个写事务 5 秒的上限约束。
-- 依赖逐文件授权次数的测试要改期望：`material_warm_hint_before_proof_test.go`（「seed+proof+hint+2 per-file grants」）、`material_warm_batch_yield_test.go`（`TestMaterialWarmBatchYieldChecksBeforeEveryFreshGrant` 等逐文件让出的用例）、`material_receipt_hints_dqlite_test.go`。这些是规则的改动，实现的合并请求里逐个写明改了什么、为什么。
+- 每组的事务比今天的单次授权大：多写最多 32 行收据、多读两次接纳记录与一次收据。它仍然受每个写事务 5 秒的上限约束（`clusterTransaction`）。这个上限不随存储档位变化；在 `slow-storage@200ms` 上一组的事务要多久还没有测过，见「测试」的最后一条。
+- 依赖逐文件授权次数或逐文件让出的测试要改期望，这些是规则的改动，实现的合并请求里逐个写明改了什么、为什么：
+  - `material_warm_hint_before_proof_test.go`（「seed+proof+hint+2 per-file grants」）；
+  - `material_warm_hint_contract_test.go:131`（「real seed/hint+2 perfile grants」，序号 4）及同一测试里其他按逐文件授权数的序号；
+  - `material_warm_batch_yield_test.go`：`TestMaterialWarmBatchYieldChecksBeforeEveryFreshGrant` 等成功路径上逐文件让出的用例改为每组两次；`TestMaterialWarmBatchYieldFailedHintsYieldBeforeEachFallback` 保持不变（决策 4）；
+  - `material_warm_wait_budget_test.go`（共享等待额度的次数）；
+  - `material_receipt_hints_dqlite_test.go`。
+  - `store/replicated_writer_test.go` 的盘点名单不变（决策 1）。
+- 需要同时改的代码注释：`material_replication_batch.go:16-18`（「each receipt still follows its own fresh check of the exact admitted peer」）、`store/material_receipt.go:13`（「callers must retain each file's fresh authorization before this transaction」）。
 
 ## 测试
 
@@ -128,7 +145,10 @@
 - **让出**：资格确认的续期在一组的批量读取之后开始 → 组授权之前让给它；两次让出共享额度，不会叠加成两份。
 - **远程计数**：经真实的远程只读快照读回收据总数与已发布清单；请求方未被接纳 → 拒绝，与 `ReadRemoteClusterMaterials` 相同。
 - **诊断标签**：打开 debug 日志时，组授权的事务带 `purpose=material_receipt_grant`。
+- **退回路径的让出**：`TestMaterialWarmBatchYieldFailedHintsYieldBeforeEachFallback` 不改，仍要通过。
+- **部分清单的远程计数**：只有一个来源发布了清单、成员中有不是投票成员的 → `ReadRemoteMaterialProgress` 照常回答（1 个来源）；同样情形下 `ReadRemoteClusterMaterials` 仍拒绝。
 - **回归**：负载下的三成员安装（企业版安装器）比较前后 `cluster grant diagnostic` 里各用途的次数与材料同步一轮的用时。
+- **慢档位上的事务时长**：在 `slow-storage@200ms` 的三成员安装上，从 `purpose=material_receipt_grant` 的诊断日志取每组事务的用时。p99 超过 2.5 秒（5 秒上限的一半）时，回到本 ADR 决定这个档位的组边界，不在代码里悄悄改小。
 
 ## 文档改动
 

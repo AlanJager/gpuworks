@@ -1,6 +1,6 @@
 # ADR 0115: Material Replication Takes One Membership Grant per Group of Files, Committed in the Same Transaction as That Group's Receipts
 
-Date: 2026-12-03 · Status: Proposed. On 2026-12-03 the product owner accepted the direction "material replication grants per group, no longer once per file"; this ADR gives the concrete design, to be reviewed before code is written. The enterprise installer's per-step progress design (ADR 0043 in the enterprise repository) depends on decisions 1 and 5 of this ADR.
+Date: 2026-12-03 · Status: Proposed. On 2026-12-03 the product owner accepted the direction "material replication grants per group, no longer once per file", and decided that this ADR is implemented before the enterprise installer's per-step progress design (ADR 0043 in the enterprise repository), which depends on decisions 1 and 5 of this ADR. This ADR gives the concrete design, to be reviewed before code is written.
 
 ## Background
 
@@ -33,7 +33,7 @@ It then checks that the target member's (ID, key fingerprint, enrollment origin)
 
 **Where the design came from**
 
-Per-file grants come from the first implementation of cluster material replication (commits on a development line that are not in this repository's public history). Their commit messages give the reasons:
+Per-file grants have no ADR. They come from commits of cluster material replication on a development line (10249c9b1, 77f3475a6, and 20003e24c for the merged receipt transaction), later squashed into bc95d5caf on the mainline ("Serve a cluster member: enrollment, material proof and business generations"); the reasons are written only in their commit messages:
 
 - "Full byte verification and current member authority precede every receipt" (when readback moved to the batch protocol);
 - when receipt writes were merged into one transaction, "do not coalesce membership grants, that would weaken business admission evidence", keeping "every original per-file fresh grant";
@@ -65,30 +65,40 @@ So within one group, the 2nd to 32nd grants add nothing beyond item 1, and item 
 
 1. **One grant per group, committed in the same replicated write transaction as the group's receipts.**
    - A new store method `RecordVerifiedMaterialRemoteReceipts(ctx, expected, localKey, peer, receipts)` replaces `requireCurrentMaterialPeer` and the `RecordMaterialRemoteReceipts` that follows it in `material_replication_batch.go`. `peer` is the exact `ClusterTransportMember`. In order:
-     1. observe the member list once;
-     2. one replicated write transaction:
+     1. observe the member list once (`observeLiveClusterMembers`, with the existing per-observation bound `clusterMembershipObserveTimeout`, 1.5 s);
+     2. one replicated write transaction (`servingClusterWriteTransaction`, see the last item of this decision):
         - read the maintenance phase, the cluster identity and this member's admission (`readClusterMaterialGrantInput`); refuse if the identity differs;
         - increment this member's `material_grant_sequence` (`grantClusterMaterials`, the same increment and readback as today's grant);
         - read every admission (`readClusterTransportGrantSnapshot`), bind them to the list from step 1 (`bindLiveClusterAdmissions`), and require exactly `peer`'s tuple in the result;
         - write the group's receipt rows that do not exist yet, read back all of the group's receipts, and refuse if a size differs from the one recorded before;
         - read the admissions again; the authorization revision and `peer`'s admission must not have changed;
         - this member's admission and the maintenance phase must still be the values of the grant (`requireClusterMaterialGrantRecordedAndPhase`);
-     3. after the commit, observe the member list again; it succeeds only if it agrees with step 1.
+     3. after the commit, observe the member list again (same bound); it succeeds only if it agrees with step 1.
    - If any step fails, the whole transaction rolls back: no receipts, and no increment.
    - It is called even when every file of the group already has a receipt, writing no rows: membership is confirmed per group, whether or not there are new receipts.
-   - The transaction increments this member's admission, so it is a membership grant and runs in `membershipWriteTransaction` (the comment in `store/cluster_admission.go`: only writes that decide membership may use it, and an inventory test counts its callers). The inventory test's list gains this one caller; this is a rule change, called out separately in the implementing merge request.
+   - The transaction goes through `servingClusterWriteTransaction`, which the writer guard checks, like today's receipt transaction, and not through the exempt `membershipWriteTransaction`. Reasons:
+     - The comment on `withoutWriterGuard` says that the material facts a member records while serving (replicas, receipts, manifests) are all checked, and the exemption is kept for writes that decide membership; receipts are still the former.
+     - The exemption exists so that a member can ask through a grant whether it is itself still admitted and get a refusal as the answer. That is not needed here: if this member has been revoked, the guard refuses the write and closes this member along the same path as a refused receipt write today, with the same outcome as a refused grant.
+     - Incrementing this member's `material_grant_sequence` is a real replicated write inside a checked transaction too, so the layer that proves majority confirmation is unchanged.
+     - So the inventory of `TestStoreHasNoUnreviewedWayAroundTheGuardedPool` (`store/replicated_writer_test.go`) does not change: there is no new exempt caller.
 
 2. **Group bounds stay as they are.** Still 32 files and 8 MiB, the same as the batch read and today's receipt transaction. A single file over 8 MiB is a group of its own, as today. The 128 negotiated on the proof side is not used here: how long one transaction writing 128 receipt rows takes on slow storage has not been measured.
 
-3. **Failures and retries.**
-   - When one attempt is interrupted at the database leader (`GrantInterrupted.Unanswered`), steps 1–3 are redone as a whole within `ClusterMembershipGrantTimeout` (5 s), as `GrantClusterMembership` does. This is safe because the sequence only increases, so one extra increment is harmless, and a receipt insert does nothing on a primary-key conflict, with sizes checked on readback.
-   - An unknown commit outcome, or a list that changed after the commit: return an error; this round of replication fails and the manifest is not published. The group's receipts may remain. Receipts are only planning hints (the comment in `store/material_receipt.go`); the next round still verifies byte for byte, and the check in item 5 of "What the per-file grant guarantees" still runs before publication.
-   - The peer or this member has been revoked, or the maintenance phase is not `serving`: the same error classes as today's per-file grant (`ErrClusterAdmissionRejected`, `ErrMaintenanceNotServing`); handling above is unchanged.
+3. **Failures and retries: the same rule as `GrantClusterMembership`.**
+   - When an attempt gets no answer (`GrantInterrupted.Unanswered`: no leader found, a lost connection, an observation timeout, two observations that disagree; that is, every case in which the commit outcome is unknown), steps 1–3 are redone as a whole until they succeed, a conclusive answer arrives, or `ClusterMembershipGrantTimeout` (5 s) is used up. This is the same redo rule as today's per-file grant (`observeAndGrantClusterMembership`).
+   - Redoing is safe because the sequence only increases, so one extra increment of a commit that did happen is harmless (the same reason as in the comment on `observeAndGrantClusterMembership`), and a receipt insert does nothing on a primary-key conflict, with sizes checked on readback.
+   - A conclusive answer (this member or the peer refused, the maintenance phase changed, the caller canceled) is not redone and is returned as is. If the 5 s pass without success, the last error is returned. In both cases this round of replication fails and the manifest is not published; receipts already committed may remain. Receipts are only planning hints (the comment in `store/material_receipt.go`); the next round still verifies byte for byte, and the check in item 5 of "What the per-file grant guarantees" still runs before publication.
+   - The 2026-10 development-line implementation (see Background) did not redo after an unknown commit outcome. This ADR does not keep that: the mainline has since set the redo rule above for membership grants, there is no reason for two rules on the same transaction, and under load leader changes are frequent, so not redoing would fail the whole round and start it over.
+   - Error classes: a peer missing from the list or with a changed admission returns "material member changed", as `requireCurrentMaterialPeer` does today; a maintenance phase other than `serving` is `ErrMaintenanceNotServing`; this member having been revoked is the writer guard's refusal (last item of decision 1). Handling above is unchanged.
 
-4. **Yielding to renewal.** `beforeWarmBatch` is called twice per group: before the batch read (as today) and before the group's grant; no longer once per file within the group. The two calls share the original wait allowance (`materialReproofInterval`).
+4. **Yielding to renewal.**
+   - A group whose batch read succeeds: `beforeWarmBatch` is called twice, before the batch read (as today) and before the group's grant; no longer once per file within the group. The two calls share the original wait allowance (`materialReproofInterval`).
+   - A group whose batch read fails and falls back to probing or uploading file by file (`recheck`): keeps today's yield before each file. Each fallback file has its own probe or upload request, and each request is a fresh majority write on the receiver (the comment above `flushMaterialReceiptHintsWithYield`, `TestMaterialWarmBatchYieldFailedHintsYieldBeforeEachFallback`); how those writes contend with renewal is not changed by this ADR. Files verified on the fallback path are still collected, and their receipts are written by one group grant at the end of the group.
 
 5. **The cluster-wide receipt count can be read remotely.**
-   - A new exported function `ReadRemoteMaterialProgress(ctx, expected, provider, providerKey, requesterKey, databaseName, dial)` runs in the same remote read-only snapshot as `ReadRemoteClusterMaterials`, with the same admission check (`readClosedClusterDiscovery`), and returns the published manifests (`[]MaterialManifestRecord`) and the total number of rows in `material_remote_receipts`.
+   - A new exported function `ReadRemoteMaterialProgress(ctx, expected, provider, providerKey, requesterKey, databaseName, dial)` runs in the same remote read-only snapshot as `ReadRemoteClusterMaterials` (`cluster.ReadRemoteExistingReadSnapshot`), with the same member discovery and admission check (`readClosedClusterDiscovery`), and returns two numbers: the number of source members with a published manifest (bound members with a row in `material_manifest_records`, at most the number of members) and the total number of rows in `material_remote_receipts`.
+   - It does not reuse `readClosedClusterMaterials`: that one requires exactly three voters, each with an enrollment origin, and all three manifests, and refuses otherwise (`store/remote_cluster_materials.go`); during the install's start step the manifests are not complete yet, and members may not be voters yet. The new function only requires the requester to be among the bound members and the maintenance phase to be `serving`; incomplete manifests and any member role are accepted.
+   - Each read takes two barriers on the leader (one `ReadQuorumProof` before and one after the snapshot). How often to read is the caller's choice; the enterprise installer reads every 30 s (ADR 0043 in the enterprise repository).
    - The signature of `ReadRemoteClusterMaterials` does not change: the enterprise repository compiles against a pinned open-source version, and changing the signature would force both sides to change at once.
    - It is a count over an existing table; no table, column or persisted value is added. The enterprise installer uses it to tell whether material replication is moving (ADR 0043 in the enterprise repository).
 
@@ -103,7 +113,7 @@ So within one group, the 2nd to 32nd grants add nothing beyond item 1, and item 
 ## Trade-offs
 
 - **Grant once, then write the receipts in another transaction**: keeps today's gap (item 1 of "What the per-file grant guarantees"); a revocation of the peer can fall between the two transactions.
-- **Cache a grant's result briefly and reuse it across groups** (as the member channel does with `ConfirmedClusterMembership`): when the majority is lost, the cached result would still let receipts be written, and writing them is itself a replicated write that would then fail; reuse saves only this one observation, which is not worth a second "how old is acceptable" rule.
+- **Cache a grant's result briefly and reuse it across groups** (as the member channel's `memberRouteKey` in `cluster_session_route.go` does with `ConfirmedClusterMembership`): when the majority is lost, the cached result would still let receipts be written, and writing them is itself a replicated write that would then fail; reuse saves only this one observation, which is not worth a second "how old is acceptable" rule.
 - **One grant per peer** (one grant per other member per round): a peer revoked midway is noticed only at the end of the round, and one grant could cover thousands of receipt rows, with no bound on the transaction's size or duration.
 - **Raise the group to 128**: see decision 2. Decide separately if, once implemented, a group's transaction is measured fast enough.
 
@@ -112,8 +122,15 @@ So within one group, the 2nd to 32nd grants add nothing beyond item 1, and item 
 - The number of grants in one round falls from "number of files" to "number of groups". Estimated from the run above, about 730 becomes about 25 (an estimate, not measured).
 - Receipts get one more guarantee than today: they are committed in the same transaction as the check that the peer is still a current member.
 - A peer revoked in the middle of a group is noticed at the end of that group, as today (item 3 of "What the per-file grant guarantees"); after that, none of its receipts are written and nothing is published.
-- Each group's transaction is larger than one grant today: up to 32 more receipt rows written, two more reads of the admissions and one of the receipts. It is still bound by the 5-second cap on every write transaction.
-- Tests that rely on per-file grant counts change their expectations: `material_warm_hint_before_proof_test.go` ("seed+proof+hint+2 per-file grants"), `material_warm_batch_yield_test.go` (`TestMaterialWarmBatchYieldChecksBeforeEveryFreshGrant` and the other per-file yield cases), `material_receipt_hints_dqlite_test.go`. These are rule changes; the implementing merge request states, one by one, what changed and why.
+- Each group's transaction is larger than one grant today: up to 32 more receipt rows written, two more reads of the admissions and one of the receipts. It is still bound by the 5-second cap on every write transaction (`clusterTransaction`). That cap does not vary with the storage tier; how long one group's transaction takes on `slow-storage@200ms` has not been measured, see the last item of "Tests".
+- Tests that rely on per-file grant counts or per-file yields change their expectations. These are rule changes; the implementing merge request states, one by one, what changed and why:
+  - `material_warm_hint_before_proof_test.go` ("seed+proof+hint+2 per-file grants");
+  - `material_warm_hint_contract_test.go:131` ("real seed/hint+2 perfile grants", sequence 4) and the other sequences in the same test that count per-file grants;
+  - `material_warm_batch_yield_test.go`: `TestMaterialWarmBatchYieldChecksBeforeEveryFreshGrant` and the other cases with per-file yields on the success path become two yields per group; `TestMaterialWarmBatchYieldFailedHintsYieldBeforeEachFallback` stays unchanged (decision 4);
+  - `material_warm_wait_budget_test.go` (the number of yields sharing the wait allowance);
+  - `material_receipt_hints_dqlite_test.go`.
+  - The inventory in `store/replicated_writer_test.go` does not change (decision 1).
+- Code comments to change at the same time: `material_replication_batch.go:16-18` ("each receipt still follows its own fresh check of the exact admitted peer") and `store/material_receipt.go:13` ("callers must retain each file's fresh authorization before this transaction").
 
 ## Tests
 
@@ -128,7 +145,10 @@ All deterministic, with no wall clock; dqlite cases carry the `linux && dqlite` 
 - **Yielding**: a proof renewal that starts after a group's batch read → the group grant yields to it first; the two yields share one allowance and do not add up to two.
 - **Remote count**: read the total receipt count and the published manifests back through a real remote read-only snapshot; a requester that is not admitted → refused, as with `ReadRemoteClusterMaterials`.
 - **Diagnostic label**: with debug logging on, the group grant's transaction carries `purpose=material_receipt_grant`.
+- **Fallback yields**: `TestMaterialWarmBatchYieldFailedHintsYieldBeforeEachFallback` is not changed and must still pass.
+- **Remote count with partial manifests**: only one source has published a manifest and one member is not a voter → `ReadRemoteMaterialProgress` answers normally (1 source); in the same situation `ReadRemoteClusterMaterials` still refuses.
 - **Regression**: a three-member install under load (with the enterprise installer), comparing per-purpose counts in `cluster grant diagnostic` and the duration of one round of replication, before and after.
+- **Transaction duration on a slow tier**: on a three-member install at `slow-storage@200ms`, take each group transaction's duration from the diagnostic log with `purpose=material_receipt_grant`. If p99 exceeds 2.5 s (half of the 5 s cap), come back to this ADR to decide the group bound for that tier, rather than quietly shrinking it in code.
 
 ## Doc changes
 
@@ -140,13 +160,13 @@ All deterministic, with no wall clock; dqlite cases carry the `linux && dqlite` 
 
 Not implemented. The implementation and its tests are one merge request; the enterprise installer (ADR 0043 in the enterprise repository) is implemented only after the enterprise repository follows the pinned open-source version.
 
-<!-- translation-source-sha256: 74ba276369cf57531af363a1d105af8258b7129e2a6c9144f8ea2cb31ce1d76c # ADR 0115: Material Replication Takes One Membership Grant per Group of Files, Committed in the Same Transaction as That Group's Receipts -->
-<!-- translation-source-sha256: ce7324b42adc16de45f97228537d3f36104a7faa793d25043e54990474b0ffb9 ## Background -->
+<!-- translation-source-sha256: 854aee152849231dd6a4ab8eee1c51f7d03e19401a7b3328ff0015cb400f2149 # ADR 0115: Material Replication Takes One Membership Grant per Group of Files, Committed in the Same Transaction as That Group's Receipts -->
+<!-- translation-source-sha256: e816d19dd24c65ce354b3bb0caa4f2904300a04689a357340dcb1ec4a2163278 ## Background -->
 <!-- translation-source-sha256: e2075f324cc9ccd0183e60b49c4579275d6ca83e19375eebcbb158dad258a913 ## What the per-file grant guarantees -->
-<!-- translation-source-sha256: 69498f3ab8d2635d8fddb8577238d08982e9c2542042ecbc7cdf0e1567b1dad8 ## Decision -->
+<!-- translation-source-sha256: b32bc87fdd104edf9018eb9a0b938555d4068f2d4dc9dcaab3c8015510839025 ## Decision -->
 <!-- translation-source-sha256: 6923441d0bf81a1c50e3264f9cc9afabf689f2892f74544f66a144ddb29cddd4 ## Out of scope -->
-<!-- translation-source-sha256: 6bea404169cadfd86af51e268f0d2da5ed64a9ecd58abca1c9e62cec15b236c3 ## Trade-offs -->
-<!-- translation-source-sha256: 387d061882abe15a1146b285190f6a47309886d4e0c9040e2ea96a556073a6d7 ## Consequences -->
-<!-- translation-source-sha256: 6346318780397256b3125b4869b76925f6d9977568fc95af80d021811e845c01 ## Tests -->
+<!-- translation-source-sha256: 778a1b95dfa63b8de2b17abf95b56bdea9943b5ae225dcbd0b8cabce0563dd22 ## Trade-offs -->
+<!-- translation-source-sha256: 3008417c712578cb27ad958a4ec3638dee8740079a5268376abb3fc2b4e033d5 ## Consequences -->
+<!-- translation-source-sha256: e62489d2a05f9031ada9b08507ae19703625747267142187f73925571873c800 ## Tests -->
 <!-- translation-source-sha256: 172def2c9677ff093533e2afa99dc23a0fd8f83e6153bb4bdf640b606d59f41a ## Doc changes -->
 <!-- translation-source-sha256: 82ef7b4c73776ce395a5ae7e23b61dc32e6faa2fa693b4274864992b7dff2991 ## Implementation status -->
