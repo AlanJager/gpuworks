@@ -82,3 +82,23 @@ func TestProbeAcceptsAMountPointTheSameExportHolds(t *testing.T) {
 		t.Fatalf("probe = %+v, want OK", r)
 	}
 }
+
+// The node already has a mount on the mount point that the agent in its pod
+// cannot see: reconcile refuses to stack another one there, and the probe
+// says so without unmounting anything.
+func TestPodProbeRefusesAMountPointTheNodeHoldsUnseen(t *testing.T) {
+	p := newPodEnv(t, true)
+	p.h.exports["nas:/m"] = fakeExport{}
+	path := p.path("mnt/m")
+	if err := os.MkdirAll(p.onNode(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p.h.addForeign(path, "nas:/m")
+	r := p.manager().Probe(context.Background(), Spec{Type: TypeNFS, Path: path, Export: "nas:/m"})
+	if r.OK || r.Reason != ReasonNotSharedWithNode || !strings.Contains(r.Message, "does not see that mount") {
+		t.Fatalf("probe = %+v, want not_shared_with_node for the unseen node mount", r)
+	}
+	if len(p.h.calls) != 0 || !p.h.mounted(path) {
+		t.Errorf("the node's mount is left alone and nothing runs: calls=%v", p.h.calls)
+	}
+}

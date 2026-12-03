@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // An agent in a pod runs mount on its node (Options.Runner enters the node's
@@ -24,16 +23,17 @@ import (
 // with; root is "" for an agent in its node's own namespace.
 func (m *Manager) NodeMount() (run Runner, root string) { return m.o.Runner, m.o.NodeRoot }
 
-// sharedWithNode reports whether the storage's mount point, which exists
-// for the agent, is the same directory on the node.
-func (m *Manager) sharedWithNode(ctx context.Context, sp Spec) (bool, error) {
+// sharedWithNode reports whether dir, which exists for the agent, is the
+// same directory on the node. key is the call key of the storage it is
+// checked for (Manager.call).
+func (m *Manager) sharedWithNode(ctx context.Context, key, dir string) (bool, error) {
 	var same bool
-	err := m.call(ctx, storageKey(sp.ID), func() error {
-		own, err := os.Stat(sp.Path)
+	err := m.call(ctx, key, func() error {
+		own, err := os.Stat(dir)
 		if err != nil {
 			return err
 		}
-		node, err := os.Stat(filepath.Join(m.o.NodeRoot, sp.Path))
+		node, err := os.Stat(filepath.Join(m.o.NodeRoot, dir))
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
@@ -49,24 +49,42 @@ func (m *Manager) sharedWithNode(ctx context.Context, sp Spec) (bool, error) {
 	return same, nil
 }
 
+// notSharedMessage is the message of a mount point the agent does not share
+// with its node.
+func notSharedMessage(path string) string {
+	return fmt.Sprintf("%s is not a directory the agent shares with its node: "+
+		"the node would mount the export where the agent cannot read it", path)
+}
+
+// unseenOnNode reads the node's mount table for a mount on path. A reason
+// comes back when it cannot be read (other) or the node has a mount there
+// (not_shared_with_node, with the mount found and the table it is in); ""
+// when the node has none. It changes nothing.
+func (m *Manager) unseenOnNode(path string) (reason, msg string, e MountEntry, entries []MountEntry) {
+	entries, err := readMountsAt(m.o.NodeMountinfoPath)
+	if err != nil {
+		return ReasonOther, "cannot read the node's mountinfo: " + err.Error(), MountEntry{}, nil
+	}
+	e, ok := FindMount(entries, path)
+	if !ok {
+		return "", "", MountEntry{}, entries
+	}
+	return ReasonNotSharedWithNode, fmt.Sprintf("%s is mounted on the node from %s, but the agent does not see that mount", path, e.Source), e, entries
+}
+
 // unseenNodeMount answers for a storage whose mount point the node has a
 // mount on that the agent's own mount table lacks; stop is false when the
 // node has none. Mounting again would stack one more mount on the node, so
 // nothing is mounted; the mounts this agent made there are taken off.
 func (m *Manager) unseenNodeMount(ctx context.Context, sp Spec, st Status) (failed Status, stop bool) {
-	entries, err := readMountsAt(m.o.NodeMountinfoPath)
-	if err != nil {
-		return failWith(st, ReasonOther, "cannot read the node's mountinfo: "+err.Error()), true
-	}
-	e, ok := FindMount(entries, sp.Path)
-	if !ok {
+	reason, msg, e, entries := m.unseenOnNode(sp.Path)
+	if reason == "" {
 		return st, false
 	}
-	if m.mountedByAgent(sp.Path, e.Source) {
+	if reason == ReasonNotSharedWithNode && m.mountedByAgent(sp.Path, e.Source) {
 		m.takeOffUnseen(ctx, sp, stackedOn(entries, sp.Path, e.Source))
 	}
-	return failWith(st, ReasonNotSharedWithNode,
-		fmt.Sprintf("%s is mounted on the node from %s, but the agent does not see that mount", sp.Path, e.Source)), true
+	return failWith(st, reason, msg), true
 }
 
 // stackedOn counts the mounts of source on path: an agent without this
@@ -121,49 +139,36 @@ func (m *Manager) takeOffUnseen(ctx context.Context, sp Spec, count int) {
 }
 
 // mountPointProblem is why the storage could not be mounted on spec.Path
-// whatever the export does, as reconcileNFS would find it, without creating
-// anything: another filesystem already holds the path (source_mismatch), or,
-// for an agent in a pod, the path's nearest existing directory is not the
-// same directory on the node (not_shared_with_node), so the mount point the
-// agent creates there would not exist where the node mounts. "" when
-// neither; the same export on the path is what reconcile adopts.
+// whatever the export does, by the refusals reconcileNFS makes before it
+// mounts, without creating or taking off anything: another filesystem
+// holds the path (heldByAnother); for an agent in a pod, the node has a
+// mount there the agent does not see (unseenOnNode), or the path's nearest
+// existing directory is not the same directory on the node
+// (sharedWithNode), so the mount point the agent would create is not where
+// the node mounts. "" when none applies.
 func (m *Manager) mountPointProblem(ctx context.Context, spec Spec) (reason, msg string, err error) {
 	entries, err := m.readMounts()
 	if err != nil {
 		return ReasonOther, "cannot read mountinfo: " + err.Error(), nil
 	}
 	if e, ok := FindMount(entries, spec.Path); ok {
-		if !strings.HasPrefix(e.FSType, "nfs") || normalizeSource(e.Source) != normalizeSource(spec.Export) {
-			return ReasonSourceMismatch, fmt.Sprintf("%s is already mounted from %s (%s), expected %s", spec.Path, e.Source, e.FSType, spec.Export), nil
-		}
-		return "", "", nil
+		reason, msg := heldByAnother(e, spec)
+		return reason, msg, nil
 	}
 	if m.o.NodeRoot == "" {
 		return "", "", nil
 	}
-	dir := nearestExisting(spec.Path)
-	var same bool
-	err = m.call(ctx, "p:"+spec.Path, func() error {
-		own, err := os.Stat(dir)
-		if err != nil {
-			return err
-		}
-		node, err := os.Stat(filepath.Join(m.o.NodeRoot, dir))
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		same = os.SameFile(own, node)
-		return nil
-	})
+	if reason, msg, _, _ := m.unseenOnNode(spec.Path); reason != "" {
+		return reason, msg, nil
+	}
+	// A probe has no storage id yet, so its calls are keyed by the path, as
+	// probeDir's are.
+	shared, err := m.sharedWithNode(ctx, "p:"+spec.Path, nearestExisting(spec.Path))
 	if err != nil {
 		return "", "", err
 	}
-	if !same {
-		return ReasonNotSharedWithNode, fmt.Sprintf("%s is not on a directory the agent shares with its node: "+
-			"the node would mount the export where the agent cannot read it", spec.Path), nil
+	if !shared {
+		return ReasonNotSharedWithNode, notSharedMessage(spec.Path), nil
 	}
 	return "", "", nil
 }

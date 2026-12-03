@@ -23,7 +23,7 @@ type ProbeResult struct {
 
 // Probe tests a storage definition and leaves nothing mounted behind. NFS types are mounted on a
 // temporary mount point, read, written and unmounted again; spec.Path is not touched, only checked
-// first the way the real mount would find it (mountPointProblem). Local,
+// first against the refusals the real mount makes before it mounts (mountPointProblem). Local,
 // shared_dir and Existing storages are checked in place without creating anything. A read-only
 // storage is OK with Writable false.
 func (m *Manager) Probe(ctx context.Context, spec Spec) ProbeResult {
