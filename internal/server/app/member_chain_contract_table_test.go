@@ -242,14 +242,19 @@ var chainExpectations = map[string]map[string]chainWant{
 		"business write":       notReady(refusalNoKnownLeader),
 	},
 	stateForwardUnreachable: {
+		// A follower whose route to the leader is down refuses readiness,
+		// business and a new agent connection at once with the same code
+		// (ADR 0106), so readiness agrees with business.
 		"public healthz":     liveOpen(1),
+		"readyz":             notReady(refusalLeaderUnreachable),
 		"member ask":         notPublic,
 		"member route path":  notPublic,
-		"agent ctrl connect": {agentNowhere: true},
+		"agent ctrl connect": notReady(refusalLeaderUnreachable),
 		"agent data connect": notReady(refusalLeaderUnreachable),
 		"auth":               notReady(refusalLeaderUnreachable),
 		"business read":      notReady(refusalLeaderUnreachable),
 		"business write":     notReady(refusalLeaderUnreachable),
+		chainInvariant:       holds,
 	},
 }
 
@@ -260,27 +265,22 @@ type chainGap struct {
 	state, path, ticket string
 }
 
-// chainGaps are the pairs open work adds. Beside these, two cells assert
-// less than their ticket will: "agent ctrl connect" with the leader unknown
-// or the route unreachable only requires that no hub holds the session;
-// ADR 0109 and GWKS-633 refuse it at once with the business code.
+// chainGaps are the pairs open work adds. Beside these, one cell asserts
+// less than its ADR will: "agent ctrl connect" with the leader unknown only
+// requires that no hub holds the session; ADR 0109 refuses it at once with
+// no_known_leader.
 //
 // In the proof-lapsed state the generation stays installed: the test wires
 // no invalidation, so the gate refuses on the proof alone, as it does in the
 // moment before a member withdraws its generation.
 var chainGaps = []chainGap{
-	// GWKS-633 as well as GWKS-659 (merged): with the route down,
-	// business_ready false for a client that takes gzip too.
-	{stateForwardUnreachable, "member healthz, gzip", "GWKS-633"},
-
-	// GWKS-633 (ADR 0106): a follower whose route to the leader is down says
-	// so in readyz (503 leader_unreachable), member healthz (business_ready
-	// false) and upgrade progress (business_open false), and then agrees
-	// with business.
-	{stateForwardUnreachable, "member healthz", "GWKS-633"},
-	{stateForwardUnreachable, "readyz", "GWKS-633"},
-	{stateForwardUnreachable, "upgrade progress", "GWKS-633"},
-	{stateForwardUnreachable, chainInvariant, "GWKS-633"},
+	// ADR 0109: the member's own answers follow its readiness. With the
+	// route down, member healthz says business_ready false (with gzip
+	// accepted too) and upgrade progress business_open false. GWKS-633
+	// refuses readiness and business but leaves both saying open.
+	{stateForwardUnreachable, "member healthz", "ADR 0109"},
+	{stateForwardUnreachable, "member healthz, gzip", "ADR 0109"},
+	{stateForwardUnreachable, "upgrade progress", "ADR 0109"},
 
 	// ADR 0109 decision 4: no /_member/ path is answered on a public
 	// listener in any state, so a closed member answers 404 too; today it

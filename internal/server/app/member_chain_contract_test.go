@@ -334,6 +334,18 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
+	if state == stateForwardUnreachable {
+		// Member 1 judges the route down after two probes in a row get no
+		// answer (ADR 0106): about two probe intervals after it observes
+		// the leader.
+		deadline := time.Now().Add(15 * time.Second)
+		for !c.member(1).runtime.forward.leaderUnreachable(2) {
+			if time.Now().After(deadline) {
+				t.Fatal("member 1 never judged its route to leader 2 down")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	return c
 }
 
