@@ -293,21 +293,25 @@ func (h *Host) NodeFleet(ctx context.Context) ([]store.NodeHoldFacts, error) {
 	return h.st.NodeFleet(ctx)
 }
 
-// NodeFleetWork is NodeFleet with each node's active instances
-// (store.NodeWork, store.NodeFleetWork): the instances that hold a claim on
-// its cards, in every state but stopped and failed (a failed sleep or wake
-// order counts), so a holder can place the nodes that run work first.
-// It is one query on the read pool, for the same coalesced recomputes as
+// NodeFleetWork is NodeFleet with each node's work (store.NodeWork,
+// store.NodeFleetWork): its active instances, those that hold a claim on its
+// cards, in every state but stopped and failed (a failed sleep or wake order
+// counts), and its recoverable instances, the failed replicas the controller
+// may still start again on that node (planning.RecoverableByNode), which a
+// hold does not stop. A holder places the nodes with active or recoverable
+// instances (store.NodeWork.Working) first: a held node with only
+// recoverable ones gets its replica back without new scheduling. It is one
+// read transaction on the read pool, for the same coalesced recomputes as
 // NodeFleet and never from inside a hook. The first call also has the
 // server announce, on store.NodeFleetTopic as store.NodeWorkChanged, every
-// node whose active instances go from none to some or from some to none
-// after it (at most once per store.NodeWorkFloor, at least once per
+// node whose work goes from none to some or from some to none after it (at
+// most once per store.NodeWorkFloor, at least once per
 // store.NodeWorkMaxAge); subscribe before the first read, as for NodeFleet.
 func (h *Host) NodeFleetWork(ctx context.Context) ([]store.NodeWork, error) {
 	if err := h.reg.work.Arm(ctx); err != nil {
 		return nil, err
 	}
-	return h.st.NodeFleetWork(ctx)
+	return h.st.NodeFleetWork(ctx, h.reg.recovery)
 }
 
 // CardFleet is every card's hold facts (store.CardHoldFacts), ordered by

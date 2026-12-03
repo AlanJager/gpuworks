@@ -225,7 +225,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if shape != deploymentShapeSingle {
 		req.Replicas = max(dep.Replicas, 1)
 	}
-	if err := deployment.ValidateReplicaShape(req); err != nil {
+	if err := deployment.ValidateEditedReplicaShape(req, dep); err != nil {
 		return bad(err)
 	}
 	if err := deployment.ValidateStartTimeout(req); err != nil {
@@ -344,11 +344,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := a.deployments().PrepareDistributedEdit(req, dp, dep.ID); err != nil {
 			return bad(err)
 		}
-		edited, err := deployment.WithStoredUnits(dep.Placement, deployment.StoredPlacement(req.Placement, false))
+		withUnits, err := deployment.WithStoredUnits(dep.Placement, deployment.StoredPlacement(req.Placement, false))
 		if err != nil {
 			return internal(err)
 		}
-		next.Placement = deployment.KeepStoredPlacement(dep.Placement, edited)
+		next.Placement = deployment.KeepStoredPlacement(dep.Placement, withUnits)
 	}
 	if shape == deploymentShapePD {
 		if err := planning.CheckPDArgs(engine.Name(), launch.TemplateResidual, launch.UserResidual); err != nil {

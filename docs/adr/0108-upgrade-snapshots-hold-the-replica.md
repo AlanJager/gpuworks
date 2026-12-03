@@ -31,6 +31,9 @@
    - 成员顺序是：数据库（SQLite 那一组文件、副本库目录）、`master.key`、`server.yaml`，二进制最后。控制台路径重写的归档（决策 5）按同一顺序。
    - 不归档 `gpuworks.db.runtime.lock` 与 `gpuworks.db.dqlite.helper.lock`：它们是进程互斥用的锁文件，不是数据。
    - 不归档辅助程序 `gpuworks-dqlite`：`upgrade` 与控制台升级都不替换它（ADR 0093），恢复它最多是空操作，最坏会盖掉之后由 `install` 换上的那一个。
+
+     > 提示（2026-12-03，提议中）：[ADR 0093](0093-install-steps-with-the-service-stopped.md) 的修订 R2 让注册了停服步骤的构建（企业版）的 `upgrade` 在执行停服步骤时就位辅助程序；开源构建的 `upgrade` 不变。那条路的旧版本是 SQLite 构建，不用它，所以辅助程序仍不进快照；要让 `upgrade` 总是替换它，就要修订本条。
+
    - 单成员时，辅助程序在副本库目录之外不写别的东西：`<目录>.helper-tls`（只在启用传输加密时）、`cluster-enrollment/config.json`、`gpuworks.db.join`、`gpuworks.db.maintenance` 与 `.material-*` 只出现在集群成员上，而集群成员已被排除；Unix 套接字是抽象地址，不是文件。以后在副本库目录旁边新增的文件，要对照这张清单决定是否进快照。
    - 这修订 ADR 0093 决策 2 第 4 步：`install` 停服后的快照用的是同一份成员表，同样带上副本库目录。
 

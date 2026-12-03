@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net"
@@ -8,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/extapi"
@@ -24,7 +27,13 @@ func TestServeLogsTheCodeOfAStateTooNewRefusal(t *testing.T) {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(data, "gpuworks.db"), bus.New())
+	// The marker goes in through the database serve opens (app.ServingBackend,
+	// not this package's SQLite fixture default), so a build with the
+	// cluster runtime reads it from the replicated store rather than
+	// refusing an unconverted SQLite file first.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	st, err := store.OpenRuntimeWith(ctx, filepath.Join(data, "gpuworks.db"), bus.New(), store.OpenOptions{Backend: app.ServingBackend()})
 	if err != nil {
 		t.Fatal(err)
 	}

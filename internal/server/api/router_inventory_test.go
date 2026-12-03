@@ -373,6 +373,7 @@ POST /api/v1/kube/enroll
 POST /api/v1/kube/precheck
 POST /api/v1/mcp
 POST /api/v1/models
+POST /api/v1/models/batch-delete
 POST /api/v1/models/local
 POST /api/v1/models/local/preview
 POST /api/v1/models/preview-url

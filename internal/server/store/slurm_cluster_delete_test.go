@@ -1,7 +1,7 @@
 package store
 
 import (
-	"strings"
+	"regexp"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -124,28 +124,56 @@ func TestSlurmClusterDeleteBlockersCountDeploymentsThatNameTheNodes(t *testing.T
 }
 
 // The blockers are read on every list of the entries, with the entries' ids:
-// that never scans the node table.
+// those reads, and the read of an entry's nodes, go over the entry index, and
+// none of them, with the ids or without, scans the node table. The plans are those of the statements the calls run, with an entry
+// an agent blocks and one nothing does, so the unblocked entries' nodes are
+// read too.
 func TestSlurmClusterDeleteBlockerQueriesUseTheNodeIndex(t *testing.T) {
 	s := newTestStore(t)
-	for name, query := range map[string]string{
-		"online agents of the entries": "SELECT slurm_cluster_id, count(*) AS n FROM nodes WHERE slurm_cluster_id > 0 AND state = 'online' AND slurm_cluster_id IN (1, 2) GROUP BY slurm_cluster_id",
-		"nodes with instances":         "SELECT nodes.slurm_cluster_id, count(DISTINCT nodes.id) FROM nodes JOIN instances ON instances.node_id = nodes.id AND instances.state NOT IN ('removing') WHERE nodes.slurm_cluster_id > 0 AND nodes.slurm_cluster_id IN (1, 2) GROUP BY nodes.slurm_cluster_id",
-		"an entry's nodes":             "SELECT * FROM nodes WHERE slurm_cluster_id > 0 AND slurm_cluster_id = 1 ORDER BY id",
-		"unblocked entries' nodes":     "SELECT id, slurm_cluster_id FROM nodes WHERE slurm_cluster_id > 0 AND slurm_cluster_id IN (1, 2) AND slurm_cluster_id NOT IN (3)",
-	} {
-		var plan []struct{ Detail string }
-		if err := s.DB().Raw("EXPLAIN QUERY PLAN " + query).Scan(&plan).Error; err != nil {
+	busy, free := newSlurmCluster(t, s, "busy"), newSlurmCluster(t, s, "free")
+	for _, c := range []struct {
+		entry *SlurmCluster
+		state string
+	}{{busy, NodeStateOnline}, {free, NodeStateOffline}} {
+		n, _, err := s.EnrollSlurmNode(c.entry.Token, "demo-"+c.entry.Name, c.entry.Name+"-0")
+		if err != nil {
 			t.Fatal(err)
 		}
-		used := false
-		for _, p := range plan {
-			if strings.HasPrefix(p.Detail, "SCAN nodes") {
-				t.Errorf("%s scans the node table: %v", name, plan)
-			}
-			used = used || strings.Contains(p.Detail, "idx_node_slurm")
+		if err := s.DB().Model(&Node{}).Where("id = ?", n.ID).Update("state", c.state).Error; err != nil {
+			t.Fatal(err)
 		}
-		if !used {
-			t.Errorf("%s does not use idx_node_slurm: %v", name, plan)
+	}
+	nodeTable := regexp.MustCompile(`\bnodes\b`)
+	for _, asked := range [][]uint{{busy.ID, free.ID}, nil} {
+		var err error
+		plans := executedPlans(t, s.reader(), func() {
+			if _, err = s.SlurmClusterDeleteBlockers(asked...); err == nil {
+				_, err = s.SlurmClusterNodes(free.ID)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := 0
+		for _, p := range plans {
+			if !nodeTable.MatchString(p.SQL) {
+				continue
+			}
+			read++
+			if p.scans("nodes") {
+				t.Errorf("asked %v: %s scans the node table: %v", asked, p.SQL, p.Plan)
+			}
+			// The list asks with its entries' ids (Memory.Views in
+			// slurmcluster); unasked, the online count may go over the
+			// state index instead.
+			if asked != nil && !p.uses("idx_node_slurm") {
+				t.Errorf("asked %v: %s does not use idx_node_slurm: %v", asked, p.SQL, p.Plan)
+			}
+		}
+		// online agents, nodes with instances, the unblocked entries' nodes
+		// and the entry's nodes
+		if read != 4 {
+			t.Fatalf("asked %v: %d node reads, want 4: %+v", asked, read, plans)
 		}
 	}
 }

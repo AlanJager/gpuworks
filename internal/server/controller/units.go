@@ -41,7 +41,7 @@ type unitDeployment struct {
 	// written (drainNamedUnits).
 	surgeUnits map[string][]planning.PDUnit
 	// recoveries are, by unit key, the failed attempts this pass may still
-	// recover (planning.Unrecovered), read when a unit of the key first
+	// recover (planning.Recoverable), read when a unit of the key first
 	// needs a node and used up one per unit.
 	recoveries map[string][]store.Instance
 	// driverFloor is the image's driver floor, read when a unit first needs
@@ -104,8 +104,8 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 	}
 	// A failure whose replica a scale-down took is not recovered later: a
 	// replica added again is new scheduling (planning.LeftAttempts).
-	if left := planning.LeftAttempts(match, insts); len(left) > 0 {
-		match = match.WithoutAttempts(left)
+	match, left := match.KeptAttempts(insts)
+	if len(left) > 0 {
 		if err := c.retire(dep, insts, left, "its replica left the deployment"); err != nil {
 			return err
 		}
@@ -156,7 +156,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 			continue
 		}
 		attempts := match.Failed[slot.Key]
-		if len(planning.ChargedAttempts(attempts)) >= c.maxAttempts {
+		if planning.AttemptsExhausted(attempts, c.attemptCap()) {
 			if done, err := c.finalizeFailedAttempts(ctx, dep, attempts); err != nil || !done {
 				return err
 			}

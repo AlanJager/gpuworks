@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/holdpass"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/pushstate"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -54,8 +55,8 @@ type extensionSet struct {
 	// (api.ExtensionDeps.Finish); Host.CompleteSignIn and RefuseSignIn use
 	// it while serving requests.
 	finish api.SignInFinisher
-	// work announces the nodes whose active instances went between none
-	// and some, once a module reads Host.NodeFleetWork.
+	// work announces the nodes whose work went between none and some, once
+	// a module reads Host.NodeFleetWork.
 	work *store.NodeWorkWatch
 	// pushers are the modules that declared pushed state, by name
 	// (Host.DeclarePushedState); state is pushed state, which the plugins
@@ -64,6 +65,11 @@ type extensionSet struct {
 	// set, so it is an atomic pointer.
 	pushers map[string]*modulePusher
 	state   atomic.Pointer[pushstate.State]
+	// recovery counts the failed instances the controller may still recover
+	// in place (planning.RecoverableByNode, with the controller's own retry
+	// budget), for Host.NodeFleetWork and the work watch alike, so both
+	// count a deployment again only when its rows moved.
+	recovery *store.RecoveryCounts
 }
 
 // holdPassFloor is the least time between two passes of the scheduling
@@ -97,8 +103,9 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		}
 	}()
 	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.store), a.log.With("component", "scheduling_holds"), holdPassFloor),
-		accounts: accounts.NewRegistry(accountStore{a.store}, cfg.AuthExternalProvision, a.log.With("component", "accounts")),
-		work:     store.NewNodeWorkWatch(a.store, a.log.With("component", "node_work"), store.NodeWorkFloor, store.NodeWorkMaxAge)}
+		accounts: accounts.NewRegistry(accountStore{a.store}, cfg.AuthExternalProvision, a.log.With("component", "accounts"))}
+	set.recovery = store.NewRecoveryCounts(store.RecoveryRule{Count: planning.RecoverableByNode, Attempts: a.ctrl.Retries().MaxAttempts}, store.NodeWorkMaxAge)
+	set.work = store.NewNodeWorkWatch(a.store, a.log.With("component", "node_work"), store.NodeWorkFloor, store.NodeWorkMaxAge, set.recovery)
 	set.services = append(set.services, set.work.Run)
 	section := serverconfig.File{Extensions: cfg.Sections}
 	plugins := &pluginsModule{cfg: cfg, st: a.store}

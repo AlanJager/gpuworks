@@ -164,9 +164,8 @@ func (m *Manager) reconcileNFS(ctx context.Context, sp Spec, st Status) Status {
 		return failWith(st, ReasonOther, "cannot read mountinfo: "+err.Error())
 	}
 	if e, ok := FindMount(entries, sp.Path); ok {
-		if !strings.HasPrefix(e.FSType, "nfs") || normalizeSource(e.Source) != normalizeSource(sp.Export) {
-			return failWith(st, ReasonSourceMismatch,
-				fmt.Sprintf("%s is already mounted from %s (%s), expected %s", sp.Path, e.Source, e.FSType, sp.Export))
+		if reason, msg := heldByAnother(e, sp); reason != "" {
+			return failWith(st, reason, msg)
 		}
 		return m.finishReady(ctx, sp, st, filepath.Join(sp.Path, MetaDirName))
 	}
@@ -189,11 +188,10 @@ func (m *Manager) reconcileNFS(ctx context.Context, sp Spec, st Status) Status {
 		return failErr(st, err, "create mount point")
 	}
 	if m.o.NodeRoot != "" {
-		if shared, err := m.sharedWithNode(ctx, sp); err != nil {
+		if shared, err := m.sharedWithNode(ctx, storageKey(sp.ID), sp.Path); err != nil {
 			return failErr(st, err, "check mount point on the node")
 		} else if !shared {
-			return failWith(st, ReasonNotSharedWithNode, fmt.Sprintf("%s is not a directory the agent shares with its node: "+
-				"the node would mount the export where the agent cannot read it", sp.Path))
+			return failWith(st, ReasonNotSharedWithNode, notSharedMessage(sp.Path))
 		}
 	}
 	res, err := m.runMount(ctx, storageKey(sp.ID), sp.Export, sp.Path, opts, true)
@@ -217,6 +215,16 @@ func (m *Manager) reconcileNFS(ctx context.Context, sp Spec, st Status) Status {
 	}
 	m.o.Logger.Info("storagemount: mounted", "storage", sp.Name, "export", sp.Export, "path", sp.Path, "options", opts)
 	return m.finishReady(ctx, sp, st, filepath.Join(sp.Path, MetaDirName))
+}
+
+// heldByAnother is why the mount e on sp.Path cannot be the storage:
+// another filesystem or export holds the path (source_mismatch). "" when e
+// is the storage's own export, which reconcileNFS adopts.
+func heldByAnother(e MountEntry, sp Spec) (reason, msg string) {
+	if strings.HasPrefix(e.FSType, "nfs") && normalizeSource(e.Source) == normalizeSource(sp.Export) {
+		return "", ""
+	}
+	return ReasonSourceMismatch, fmt.Sprintf("%s is already mounted from %s (%s), expected %s", sp.Path, e.Source, e.FSType, sp.Export)
 }
 
 // finishReady fills capacity and writability once the storage path is usable. A read-only or

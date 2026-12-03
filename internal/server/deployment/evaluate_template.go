@@ -21,7 +21,12 @@ func (r *evaluateState) resolveTemplate() bool {
 		r.out.fieldErrors(&dto.EvaluateResponse{SchemaVersion: evaluateSchemaVersion, Replicas: r.req.Replicas, AutoPlaced: true}, r.errs)
 		return false
 	}
-	r.reqs = r.s.collectEvaluationRequestErrors(r.req, r.errs)
+	edited, err := r.s.editedDeployment(r.excludeDeployment, r.req)
+	if err != nil {
+		r.out.err = internal(err)
+		return false
+	}
+	r.reqs = r.s.collectEvaluationRequestErrors(r.req, edited, r.errs)
 	r.profileNode, _ = r.s.d.Store.NodeWithGPUs(templateTargetNodeUUID(r.req.NodeUUID, r.req.NodeUUIDs))
 	r.targetVendor = accelerator.NormalizeVendor(r.statedVendor)
 	if strings.TrimSpace(r.statedVendor) != "" && r.targetVendor == "" {
@@ -40,7 +45,6 @@ func (r *evaluateState) resolveTemplate() bool {
 	if hardware.GPU.Vendor == "" && r.req.TemplateSpecName == "" {
 		hardware.GPU.Vendor = r.targetVendor
 	}
-	var err error
 	r.selection, err = r.s.applyTemplateDefaults(r.req, hardware)
 	if err != nil {
 		r.out.fail(err)

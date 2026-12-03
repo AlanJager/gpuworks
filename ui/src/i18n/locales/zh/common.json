@@ -461,6 +461,9 @@
     "LIST_FILTER_INVALID": "未知的 {{name}} 筛选值“{{value}}”。",
     "MODEL_ALREADY_REGISTERED": "该模型已登记为“{{name}}”，请直接打开已有模型。",
     "MODEL_IN_USE": "模型正被部署引用，请先删除相关部署。",
+    "BATCH_SELECTION_EMPTY": "没有选中任何项。",
+    "BATCH_SELECTION_TOO_LARGE": "一次最多处理 {{limit}} 项，当前选中 {{count}} 项，请缩小范围。",
+    "BATCH_SELECTION_CHANGED": "筛选结果已从 {{expected}} 项变为 {{matched}} 项，请核对列表后重新确认。",
     "MODEL_INFERENCE_CONFIG_INVALID": "模型推理能力或输入模态无效：{{detail}}",
     "MODEL_SOURCE_ID_INVALID": "来源 ID 无效：{{detail}}",
     "MODEL_SOURCE_ID_FIXED": "来自公共仓库的模型不能修改来源 ID，请重新登记",
@@ -1546,7 +1549,7 @@
   },
   "healthCheck": {
     "title": "健康检查",
-    "help": "开启后，服务端每分钟经网关给服务发一个最小请求：对话模型发一条内容为“1”的消息、只生成 1 个 token，向量模型输入“1”，System One 模型对状态“1”问一个是/否问题。阈值内回复记为正常，超过阈值记为超时，返回错误或连不上副本记为失败；没有醒着在运行的副本时不发送。检查只显示结果，不会重启或摘除副本，也不计入请求统计。修改不需要重启服务。",
+    "help": "开启后，服务端每分钟经网关给服务发一个最小请求：对话模型发一条内容为“1”的消息、只生成 1 个 token，向量模型输入“1”，System One 模型对状态“1”问一个是/否问题。阈值内回复记为正常，超过阈值记为超时，返回错误或连不上副本记为失败；没有醒着在运行的副本时不发送，副本恢复后约 10 秒内补查一次。检查只显示结果，不会重启或摘除副本，也不计入请求统计。修改不需要重启服务。",
     "helpLabel": "健康检查说明",
     "status": {
       "ok": "正常",
