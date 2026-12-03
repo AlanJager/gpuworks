@@ -149,7 +149,11 @@ func (m *Manager) takeOffUnseen(ctx context.Context, sp Spec, count int) {
 func (m *Manager) mountPointProblem(ctx context.Context, spec Spec) (reason, msg string, err error) {
 	entries, err := m.readMounts()
 	if err != nil {
-		return ReasonOther, "cannot read mountinfo: " + err.Error(), nil
+		// Not a refusal of the mount point: the probe cannot tell, and says
+		// so as reconcile does (reason other). The cause is kept as text
+		// rather than wrapped, so a missing mountinfo file is not taken for
+		// a missing storage path by the caller's classification.
+		return "", "", fmt.Errorf("cannot read mountinfo: %v", err)
 	}
 	if e, ok := FindMount(entries, spec.Path); ok {
 		reason, msg := heldByAnother(e, spec)

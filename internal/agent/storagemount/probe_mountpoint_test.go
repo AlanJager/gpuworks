@@ -102,3 +102,21 @@ func TestPodProbeRefusesAMountPointTheNodeHoldsUnseen(t *testing.T) {
 		t.Errorf("the node's mount is left alone and nothing runs: calls=%v", p.h.calls)
 	}
 }
+
+// When the agent cannot read its own mountinfo, the probe cannot judge the
+// mount point. It fails with reason other naming mountinfo, as reconcile
+// does, and is not mistaken for a missing storage path by the not-exist
+// error underneath; nothing is mounted.
+func TestProbeThatCannotReadMountinfoFailsAsOther(t *testing.T) {
+	e := newEnv(t)
+	e.h.exports["nas:/models"] = fakeExport{}
+	path := e.path("m")
+	m := e.manager(func(o *Options) { o.MountinfoPath = e.path("no-such-mountinfo") })
+	r := m.Probe(context.Background(), Spec{Type: TypeNFS, Path: path, Export: "nas:/models"})
+	if r.OK || r.Reason != ReasonOther || !strings.Contains(r.Message, "cannot read mountinfo") {
+		t.Fatalf("probe = %+v, want reason other naming mountinfo", r)
+	}
+	if calls := e.h.callsTo("mount"); len(calls) != 0 {
+		t.Errorf("nothing may be mounted: %v", calls)
+	}
+}
