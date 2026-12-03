@@ -3071,8 +3071,8 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 <!-- translation-source-sha256: 56bcb25c88171371b4f2fbc73c230b7955b30ed01970910ac5251e0f32173be0 ## Deployments / Instances (Deployments and Instances) -->
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
-<!-- translation-source-sha256: 3338bc9ecd8619b8b4794888aa8b6581e080e20b0aa4ed8e06bfddf20796d893 ### Deployment List Filters and Response Fields -->
-<!-- translation-source-sha256: 2c51c27615111c694bd73ca778bbdb5fcfdb217c1c047334fbff2cbf8f8e93f5 ### Query Deployment Details -->
+<!-- translation-source-sha256: 54aa4b9eb13f4ad8f755935fe138e4c80c2170638285b249c48aa2327a414233 ### Deployment List Filters and Response Fields -->
+<!-- translation-source-sha256: 2a4cb8e1c42902e304b6d4b061211addde4194ebac168e04094d82357103fee9 ### Query Deployment Details -->
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
 <!-- translation-source-sha256: 85272f0f351933394f804e1e23a0d094c70ac30b94374cf0417f5cb8fa3fa5cd ### Edit a Deployment -->
