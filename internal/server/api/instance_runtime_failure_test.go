@@ -150,6 +150,23 @@ func TestFailureCauseWithoutDeviceLiteralWire(t *testing.T) {
 	}
 }
 
+func TestPrewarmPinnedAllocationCauseWire(t *testing.T) {
+	var failure proto.RuntimeFailure
+	const stored = `{"code":"SLEEP_PREWARM_FAILED","detail":"/sleep?level=1: http 500","causes":[{"code":"PINNED_HOST_ALLOCATION_FAILED","needed_bytes":33554432,"native_code":"EL0018"}]}`
+	if err := json.Unmarshal([]byte(stored), &failure); err != nil {
+		t.Fatal(err)
+	}
+	msg := runtimeFailureMessage(failure.Bounded(), "legacy diagnostic")
+	wire, err := json.Marshal(msg.Params["causes"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `[{"code":"PINNED_HOST_ALLOCATION_FAILED","params":{"native_code":"EL0018","needed_bytes":33554432},"message":"failed to allocate 32 MiB of pinned host memory (EL0018)"}]`
+	if msg.Code != proto.ErrorSleepPrewarmFailed || msg.Params["detail"] != failure.Detail || string(wire) != want {
+		t.Fatalf("prewarm code=%s detail=%v causes=%s", msg.Code, msg.Params["detail"], wire)
+	}
+}
+
 // Rows written before reasons were general: a failure from an older agent
 // has no runtime_failure (its message is all there is), and a stored code an
 // older agent spelled in lower case is read in the one spelling.

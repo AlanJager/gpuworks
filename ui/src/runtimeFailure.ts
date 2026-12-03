@@ -1,4 +1,5 @@
 import { productMessageText, type APIErrorTranslator, type ProductMessage } from "./apiError";
+import { formatBytes } from "./format";
 
 /**
  * runtimeFailureText renders an instance's runtime failure (the server's
@@ -22,7 +23,13 @@ export function runtimeFailureText(t: APIErrorTranslator, failure: ProductMessag
   const causes = (Array.isArray(params.causes) ? params.causes : []) as ProductMessage[];
   const titles = causes
     .filter((cause) => cause && typeof cause.code === "string")
-    .map((cause) => t(`ai:finding.${cause.code}.title`, { ...cause.params, defaultValue: cause.message || cause.code }));
+    .map((cause) => {
+      const params = cause.params ?? {};
+      const allocation = typeof params.needed_bytes === "number" && typeof params.native_code === "string"
+        ? { context: "allocation", size: formatBytes(params.needed_bytes, { compact: true }) }
+        : {};
+      return t(`ai:finding.${cause.code}.title`, { ...params, ...allocation, defaultValue: cause.message || cause.code });
+    });
   if (titles.length > 0) text = t("runtimeFailure.causes", { text, causes: titles, defaultValue: `${text} (${titles.join(", ")})` });
   const lines = Array.isArray(params.evidence) ? params.evidence : [];
   // The newest line is where the process stopped; the agent's own message

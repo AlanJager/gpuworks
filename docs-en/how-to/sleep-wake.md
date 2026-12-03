@@ -95,6 +95,10 @@ An engine that has already slept at L1 once is not counted. On its first L1 slee
 
 How much is held varies by model; plan host memory from measurements: about 1.9 times the weights for 7B/14B models on an L20, and 1.44 and 1.78 times the GPU weights for DeepSeek-V4.1-Flash and GLM-5.3-Flash at TP8 on an H20. An L2 sleep does not return it either.
 
+If the first L1 prewarm request (`POST /sleep?level=1`) returns HTTP 500 during instance startup, open the instance details and look for `SLEEP_PREWARM_FAILED`. The retry-exhausted event also shows the reason from the last attempt. The agent uses the specific error from the engine response when available. If the response gives only a generic error or points to a stack trace, the agent reads the logs before removing the container. If it cannot associate an exception with this sleep request, the details retain the request URL and HTTP status.
+
+When the engine response or the logs for this sleep request confirm a pinned host memory allocation failure, `runtime_failure.params.causes` includes a `PINNED_HOST_ALLOCATION_FAILED` entry. Its `params.needed_bytes` gives the number of bytes requested and `params.native_code` gives the runtime error code. For example, the UI displays `67108864` and `EL0018` as “Failed to allocate 64 MiB of pinned host memory (EL0018)”.
+
 ## What the GPU Can Do After Sleep
 
 A sleeping instance holds only its **residue** on each GPU (the CUDA context, allocator pools, the CUDA graph pool, and communication buffers on multiple GPUs); the rest of the GPU memory can go to other deployments. The residue is recorded per instance and is no longer a fixed constant:
@@ -185,7 +189,7 @@ When one instance fails to sleep, only its own desired state and any still-activ
 <!-- translation-source-sha256: 511172006e1d718c4b0d3f3fc2ecc3ca4a89a385af612e4795a5042b9a8f6cf4 ## Put an Entire Deployment to Sleep -->
 <!-- translation-source-sha256: 45afaf25004af0333ea370473277c050e99ca8c4f4015bdb1d758c4824877e63 ## Confirming That a Deployment Is Asleep -->
 <!-- translation-source-sha256: 3e697c28a82b270cdf215faccd830bc1a833ea07fee25e8f82dc565389bc11cd ## Partial Sleep: Replicas and PD Roles -->
-<!-- translation-source-sha256: 903f3e3a3509faa2ddb6fe297e80dc3e6adf374de3535752c554388405aee0e3 ## Host Memory Check Before L1 Sleep -->
+<!-- translation-source-sha256: 18bcd5ed7baf8162281a9a468e6f247e8a78f8325b88249bbf2d2727e5cff138 ## Host Memory Check Before L1 Sleep -->
 <!-- translation-source-sha256: 1597a6f000b1b1c5d8f42ded63c2d100532c260f72b37797b576b0e65a67fd80 ## What the GPU Can Do After Sleep -->
 <!-- translation-source-sha256: c7b89cf30135ef794ad07054485743d896d32dda1e1626bf40c186609eee6738 ## Wake -->
 <!-- translation-source-sha256: e43452f23297cd87ce66ba2d6952f265c267943b3aa767277380afb1e7dd74ed ### Wait or Yield When It Does Not Fit -->

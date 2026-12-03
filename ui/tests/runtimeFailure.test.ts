@@ -34,11 +34,15 @@ const instanceFailureCodes = [
   "SLEEP_STATE_UNCERTAIN", "SERVING_PATH_UNAVAILABLE", "UNIT_RANK_GONE", "UNIT_RANK_NODE_OFFLINE", "UNIT_RANK_FAILED",
 ];
 
-async function translator(language: string) {
+async function translations(language: string) {
   const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
   const i18n = createInstance();
-  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai") } }, defaultNS: "common", interpolation: { escapeValue: false } });
-  return i18n.getFixedT(language, "common");
+  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+  return i18n;
+}
+
+async function translator(language: string) {
+  return (await translations(language)).getFixedT(language, "common");
 }
 
 // The params the server sends with every instance failure (the typed fields
@@ -58,6 +62,28 @@ for (const language of ["en", "zh"]) {
       assert.notEqual(text, "old English diagnostic", code);
       assert.doesNotMatch(text, /\{\{|[A-Z]{3,}_[A-Z_]+/, `${code}: ${text}`);
     }
+  });
+
+  test(`a sleep prewarm shows the requested pinned memory and native code in ${language}`, async () => {
+    const i18n = await translations(language);
+    const t = i18n.getFixedT(language, "common");
+    const failure = {
+      code: "SLEEP_PREWARM_FAILED",
+      params: { detail: "/sleep?level=1: http 500", causes: [{
+        code: "PINNED_HOST_ALLOCATION_FAILED", params: { needed_bytes: 64 << 20, native_code: "EL0018" }, message: "legacy cause",
+      }] },
+      message: "legacy prewarm failure",
+    };
+    const text = runtimeFailureText(t, failure);
+    const exhausted = instanceEventText(i18n.getFixedT(language, "deployments"), t, {
+      id: 1, kind: "schedule", code: "UNIT_RETRY_EXHAUSTED", created_at: "2026-12-01T00:00:00Z",
+      params: { attempts: 3, reason: "legacy prewarm failure", failure },
+    });
+    assert.ok(exhausted.includes(text), exhausted);
+    assert.match(exhausted, language === "en" ? /Gave up after 3 failed attempts/ : /连续失败 3 次/);
+    assert.match(text, language === "en" ? /Failed to allocate 64 MiB of pinned host memory \(EL0018\)/ : /申请 64 MiB 锁页主机内存失败（EL0018）/);
+    assert.match(text, /http 500/);
+    assert.doesNotMatch(text, /legacy|\{\{/);
   });
 
   test(`an exit renders its code, root-cause line and output causes in ${language}`, async () => {
@@ -127,7 +153,7 @@ for (const language of ["en", "zh"]) {
   test(`a multi-node failure shows the other ranks' last output in ${language}`, async () => {
     const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
     const i18n = createInstance();
-    await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+    await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments") } }, defaultNS: "common", interpolation: { escapeValue: false } });
     const t = i18n.getFixedT(language, "common");
     const params = { ...wireParams, rank: undefined, evidence: ["vLLM is using nccl==2.31.2"],
       peers: [{ rank: 1, node: "gpu-b", evidence: ["world_size=2 rank=1", "SymmMemCommunicator: Device capability 8.6 not supported"] }] };
