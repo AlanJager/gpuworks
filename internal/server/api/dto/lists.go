@@ -303,6 +303,12 @@ type CapacityGroup struct {
 type ModelPage struct {
 	ListPage[ModelListItem]
 	Summary ModelListSummary `json:"summary"`
+	// BatchDeleteLimit is how many models POST /api/v1/models/batch-delete
+	// deletes at most.
+	BatchDeleteLimit int `json:"batch_delete_limit"`
+	// BatchDeleteFilterSelectable says the whole filter results (Total) can
+	// be deleted in one batch: some, and no more than BatchDeleteLimit.
+	BatchDeleteFilterSelectable bool `json:"batch_delete_filter_selectable"`
 }
 
 // ModelListItem is a model as a list row shows it: the model without its
