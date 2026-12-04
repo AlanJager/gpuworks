@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
@@ -53,9 +52,6 @@ type MemberFileReceiver struct {
 	Received func(ctx context.Context, digest, path string) error
 }
 
-// memberFileDigest is the form of a file's name: a lower-case SHA-256.
-var memberFileDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
 // ReceiveMemberFiles makes receiver where the files other members stream to
 // this module land. A module registers one receiver; on a single server
 // nothing is ever streamed to it.
@@ -98,15 +94,6 @@ func (h *Host) SendMemberFile(ctx context.Context, member uint64, path, digest s
 		return ErrNotClusterMember
 	}
 	return h.app.sendMemberFile(ctx, member, h.name, path, digest, progress)
-}
-
-// memberFileReceiver is the receiver module name registered, if any.
-func (a *App) memberFileReceiver(name string) (MemberFileReceiver, bool) {
-	if a == nil || a.ext == nil {
-		return MemberFileReceiver{}, false
-	}
-	receiver, ok := a.ext.files[name]
-	return receiver, ok
 }
 
 // insideDir reports whether path is an absolute path strictly inside dir.

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -550,4 +551,16 @@ func syncDir(dir string) {
 		_ = d.Sync()
 		_ = d.Close()
 	}
+}
+
+// memberFileDigest is the form of a file's name: a lower-case SHA-256.
+var memberFileDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// memberFileReceiver is the receiver module name registered, if any.
+func (a *App) memberFileReceiver(name string) (MemberFileReceiver, bool) {
+	if a == nil || a.ext == nil {
+		return MemberFileReceiver{}, false
+	}
+	receiver, ok := a.ext.files[name]
+	return receiver, ok
 }
