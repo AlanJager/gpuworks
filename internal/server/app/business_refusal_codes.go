@@ -46,6 +46,7 @@ const (
 	refusalNoKnownLeader      = "no_known_leader"             // no leader was observed in the last few seconds
 	refusalNotTheLeader       = "not_the_leader"              // a forwarded request reached a member that does not lead
 	refusalLeaderUnreachable  = "leader_unreachable"          // the request could not be forwarded to the leader
+	refusalClockSkew          = "clock_skew"                  // this member's clock differs from the leader's beyond the limit
 	refusalPeerUnidentified   = "forward_peer_unidentified"   // a forwarded request without a member certificate
 	refusalForwardNotReady    = "forward_not_ready"           // the member route is not set up on this member
 	refusalPeerUndecided      = "forward_peer_undecided"      // no answer about the forwarding member's admission
@@ -65,7 +66,7 @@ var businessRefusalCodes = []string{
 	refusalProofNotEligible, refusalProofMissing, refusalProofExpired, refusalProofStopped,
 	refusalProofRunCanceled, refusalProofCanceled, refusalMemberRevoked, refusalIdentityConflict, refusalProofHeadroom, refusalProofEpochChanged,
 	refusalProofOwnerChanged, refusalRequestCanceled, refusalRequestDeadline,
-	refusalNoKnownLeader, refusalNotTheLeader, refusalLeaderUnreachable,
+	refusalNoKnownLeader, refusalNotTheLeader, refusalLeaderUnreachable, refusalClockSkew,
 	refusalPeerUnidentified, refusalForwardNotReady, refusalPeerUndecided, refusalPeerNotAdmitted,
 	refusalStopping, refusalOther,
 }

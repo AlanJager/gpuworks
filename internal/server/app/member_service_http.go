@@ -133,6 +133,7 @@ func (a *App) memberHealthAnswers() func(context.Context) dto.MemberAnswers {
 			expires = expires.UTC()
 			answers.CertificateExpiresAt = &expires
 		}
+		answers.ClockOffset = runtime.forward.clockAnswer()
 		return answers
 	}
 }

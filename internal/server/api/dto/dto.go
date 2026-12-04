@@ -298,6 +298,28 @@ type MemberAnswers struct {
 	// of a lifetime before it, so a value less than that away means renewal
 	// is failing. Absent on a member without a certificate.
 	CertificateExpiresAt *time.Time `json:"certificate_expires_at,omitempty"`
+	// ClockOffset is how far this member's clock is from the leader's, as
+	// measured on its route to the leader (docs/adr/0109, decision 12).
+	// Absent on the leader, which is the reference, until 3 of the member's
+	// last 5 probes measured it, and once 3 probes in a row have taken no
+	// new median.
+	ClockOffset *MemberClockOffset `json:"clock_offset,omitempty"`
+}
+
+// MemberClockOffset is a member's clock minus the leader's, in milliseconds
+// (positive when the member is fast), true to within uncertainty_ms; the
+// leader measured against; the state ok, warn (beyond 5 s) or closed (beyond
+// 30 s, and until back within 5 s: readiness and business answer 503
+// CLUSTER_CLOCK_SKEW); and when that median was taken, which is not the
+// time of the last sample: a probe without a sample still retakes the median
+// from older samples left in the window, so measured_at can be newer than
+// every sample behind it, by up to about 5 probe periods.
+type MemberClockOffset struct {
+	OffsetMS      int64     `json:"offset_ms"`
+	UncertaintyMS int64     `json:"uncertainty_ms"`
+	Leader        uint64    `json:"leader"`
+	State         string    `json:"state"`
+	MeasuredAt    time.Time `json:"measured_at"`
 }
 
 // MemberHealth is the authenticated /api/v1/healthz payload of a
