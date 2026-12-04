@@ -29,7 +29,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `nvfp4-sglang-nvidia-dflash2` | 单卡 ≥ 80 GB 的 Blackwell（RTX PRO 6000、B200/B300 等） | SGLang + NVFP4 + DFlash2 投机解码：RadixArk 的块扩散草稿模型 `RadixArk/Qwen4-35B-A3B-Dflash2`（5 层、3.95 亿参数）作为组件挂到 `/models/draft`，块大小 8；128K 上下文。草稿和每个请求的线性注意力状态占显存，单卡并发上限 21（不开投机 59），适合看重单用户速度的场景 |
 | `nvfp4-sglang-nvidia-rtx5090-dflash2` | 单张 RTX 5090 | 同上，32K 上下文，N-gram 表放内存；显存只够 **1 路并发**（`--max-running-requests 1`，CUDA graph 只抓 batch 1），分块预填 2048 |
 | `nvfp4-sglang-nvidia-rtx5090-dflash2-tp2` | 2 × RTX 5090，单机 | 同上，张量并行 2：上下文 128K，**最多 8 路并发**，KV 池 256K token（按单卡实测推算） |
-| `bf16-sglang-ppu-810e-dflash2` | 平头哥 PPU 810E 96 GB × 1 或 2 | PPU 镜像 + DFlash2，块大小 8。该镜像的 SGLang 早于主线的两处修复，模板的 `pre_start_script` 在引擎启动前回移它们：Qwen4 模型把主模型中间层 hidden states 交给草稿；稀疏注意力的待压缩 key 环形缓冲按草稿 token 数扩容（否则每步最多 4 个草稿 token）。每处都要原文精确匹配，对不上容器就在引擎启动前退出；镜像修好后自动跳过。单卡并发上限 7，首次启动约 20 分钟 |
+| `bf16-sglang-ppu-810e-dflash2` | 平头哥 PPU 810E 96 GB × 1 或 2 | PPU 镜像 + DFlash2，块大小 8。该镜像的 SGLang 缺少 SGLang 官方 `qwen4` 分支（`lmsysorg/sglang:qwen4` 镜像的来源）上的两处修复，模板的 `pre_start_script` 在引擎启动前回移它们：Qwen4 模型把主模型中间层 hidden states 交给草稿；稀疏注意力的待压缩 key 环形缓冲按草稿 token 数扩容（否则每步最多 4 个草稿 token）。每处都要原文精确匹配，对不上容器就在引擎启动前退出；镜像修好后自动跳过。单卡并发上限 7，首次启动约 20 分钟 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 

@@ -689,9 +689,9 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-# DFlash2 on one PPU 810E. The SAIL image's SGLang (0.5.23+qwen4) predates
-# two upstream fixes this needs, and pre_start_script backports both before
-# the engine starts: the Qwen4 model now hands the draft the target-layer
+# DFlash2 on one PPU 810E. The SAIL image's SGLang (0.5.23+qwen4) lacks two
+# fixes from SGLang's qwen4 branch this needs, and pre_start_script
+# backports both before the engine starts: the Qwen4 model now hands the draft the target-layer
 # hidden states (without it, CUDA graph capture fails unpacking them), and
 # the sparse-attention pending index-key ring is sized from the draft-token
 # count instead of the compression ratio (without it, more than 4 draft
