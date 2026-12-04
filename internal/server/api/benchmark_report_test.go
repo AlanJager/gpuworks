@@ -74,6 +74,22 @@ func TestBenchmarkReportDownloadAPI(t *testing.T) {
 		}
 	}
 
+	// The report reads the run's admission and states the observed wait.
+	stored, err := st.GetBenchmarkRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Model(&store.BenchmarkRun{}).Where("id = ?", run.ID).Update("admitted_at", stored.CreatedAt.Add(2*time.Second)).Error; err != nil {
+		t.Fatal(err)
+	}
+	waitReq := httptest.NewRequest(http.MethodGet, path+"?format=markdown", nil)
+	waitReq.Header.Set("Authorization", "Bearer "+token)
+	waitRec := httptest.NewRecorder()
+	handler.ServeHTTP(waitRec, waitReq)
+	if waitRec.Code != http.StatusOK || !strings.Contains(waitRec.Body.String(), "| Queue wait | 2.000 s (observed;") {
+		t.Fatalf("report without the observed queue wait: status=%d body=%s", waitRec.Code, waitRec.Body.String())
+	}
+
 	detailReq := httptest.NewRequest(http.MethodGet, basePath, nil)
 	detailReq.Header.Set("Authorization", "Bearer "+token)
 	detailRec := httptest.NewRecorder()
