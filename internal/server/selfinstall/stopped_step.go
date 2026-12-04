@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -134,6 +135,11 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 			}
 		}
 	}
+	// A record that cannot be read leaves the way back to the operator: the
+	// service is not stopped and no snapshot taken in its place.
+	if _, unreadable := i.readPendingRecord(); unreadable != nil {
+		return stoppedSnapshot{}, fmt.Errorf("%w; this run changed nothing", unreadable)
+	}
 	if err := i.checkSnapshotSpace("pre-install"); err != nil {
 		return stoppedSnapshot{}, fmt.Errorf("%w; %s", err, i.unchanged())
 	}
@@ -153,7 +159,12 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 		restart()
 		return stoppedSnapshot{}, fmt.Errorf("read this binary: %w; %s", err, i.unchanged())
 	}
-	if record, way := i.pendingWayBack(); way != wayNone {
+	record, way, unreadable := i.pendingWayBack()
+	if way == wayUnreadable {
+		restart()
+		return stoppedSnapshot{}, fmt.Errorf("%w; this run changed nothing", unreadable)
+	}
+	if way != wayNone {
 		record.InstalledSHA256 = self
 		if err := i.writeRecord(ctx, record); err != nil {
 			restart()
@@ -211,29 +222,108 @@ const (
 	wayNone       pendingWay = iota // no usable record: take a fresh snapshot
 	wayReuse                        // the recorded snapshot is the way back
 	wayColdBackup                   // the recorded install's snapshot is gone
+	wayUnreadable                   // a record that cannot be read: refuse (UnreadableRecordError)
 )
 
 // pendingWayBack reads the record against the installed binary and the
-// database (see stopForStoppedSteps).
-func (i *Installer) pendingWayBack() (pendingInstall, pendingWay) {
-	raw, err := os.ReadFile(filepath.Join(i.layout.DataDir, pendingInstallName))
-	if err != nil {
-		return pendingInstall{}, wayNone
+// database (see stopForStoppedSteps). A record that is there but cannot be
+// read is wayUnreadable, with its *UnreadableRecordError; it is never taken
+// for no record.
+func (i *Installer) pendingWayBack() (pendingInstall, pendingWay, *UnreadableRecordError) {
+	record, unreadable := i.readPendingRecord()
+	if unreadable != nil {
+		return pendingInstall{}, wayUnreadable, unreadable
 	}
-	var record pendingInstall
-	if err := json.Unmarshal(raw, &record); err != nil || record.Snapshot == "" || record.InstalledSHA256 == "" || record.Data == "" {
-		return pendingInstall{}, wayNone
+	if record.Snapshot == "" || record.InstalledSHA256 == "" || record.Data == "" {
+		return pendingInstall{}, wayNone, nil
 	}
 	installed, err := fileSum(i.layout.Binary())
 	if err != nil || installed != record.InstalledSHA256 || i.dataFingerprint() != record.Data {
-		return pendingInstall{}, wayNone
+		return pendingInstall{}, wayNone, nil
 	}
 	if filepath.Dir(filepath.Clean(record.Snapshot)) == filepath.Clean(i.layout.BackupsDir) {
 		if info, err := os.Lstat(record.Snapshot); err == nil && info.Mode().IsRegular() {
-			return record, wayReuse
+			return record, wayReuse, nil
 		}
 	}
-	return record, wayColdBackup
+	return record, wayColdBackup, nil
+}
+
+// readPendingRecord reads the record: the zero record when there is none, an
+// *UnreadableRecordError when it is there but cannot be read.
+func (i *Installer) readPendingRecord() (pendingInstall, *UnreadableRecordError) {
+	path := filepath.Join(i.layout.DataDir, pendingInstallName)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return pendingInstall{}, nil
+	}
+	if err == nil && len(raw) == 0 {
+		err = errors.New("it is empty")
+	}
+	var record pendingInstall
+	if err == nil {
+		if jsonErr := json.Unmarshal(raw, &record); jsonErr != nil {
+			err = fmt.Errorf("it is not JSON: %w", jsonErr)
+		}
+	}
+	if err != nil {
+		return pendingInstall{}, &UnreadableRecordError{Path: path, Snapshots: i.snapshotCandidates(), Err: err, layout: i.layout}
+	}
+	return record, nil
+}
+
+// UnreadableRecordError is a pending-install record that is there but cannot
+// be read: empty, not JSON, or not readable by this run. Its writer was cut
+// off (a power loss before the record reached the disk), so an earlier run of
+// install or upgrade may already have replaced the binary and changed the
+// database, and which snapshot is its way back is not known. install refuses
+// rather than take a fresh snapshot in its place; Snapshots are the
+// candidates in backups/, newest first. Err is why the record cannot be read.
+type UnreadableRecordError struct {
+	Path      string
+	Snapshots []string
+	Err       error
+	layout    Layout
+}
+
+func (e *UnreadableRecordError) Error() string {
+	back := "backups/ holds no snapshot: the way back is the cold backup taken before that run"
+	if len(e.Snapshots) > 0 {
+		back = fmt.Sprintf("its snapshot is one of %s, most likely the first, which is the newest; to go back, stop the service, restore that snapshot (its bin/ files beside %s, data/* to %s, server.yaml to %s), follow recovery.txt in any operation directory the step left, then start the service",
+			strings.Join(e.Snapshots, ", "), filepath.Dir(e.layout.Binary()), e.layout.DataDir, e.layout.ConfigPath())
+	}
+	return fmt.Sprintf("%s, the record of an install or upgrade that has not completed, cannot be read (%v): an earlier run may already have replaced the binary and changed the database. %s; or, to go on from the installation as it is, remove %s and run install again",
+		e.Path, e.Err, back, e.Path)
+}
+
+func (e *UnreadableRecordError) Unwrap() error { return e.Err }
+
+// snapshotCandidates are the snapshots in backups/, newest first by the stamp
+// their names carry; names without a stamp come last.
+func (i *Installer) snapshotCandidates() []string {
+	entries, err := os.ReadDir(i.layout.BackupsDir)
+	if err != nil {
+		return nil
+	}
+	var found []backupSnapshot
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !strings.HasSuffix(entry.Name(), backupSuffix) {
+			continue
+		}
+		at, _ := backupStampAt(entry.Name())
+		found = append(found, backupSnapshot{name: entry.Name(), at: at})
+	}
+	slices.SortFunc(found, func(a, b backupSnapshot) int {
+		if c := b.at.Compare(a.at); c != 0 {
+			return c
+		}
+		return strings.Compare(b.name, a.name)
+	})
+	paths := make([]string, 0, len(found))
+	for _, c := range found {
+		paths = append(paths, filepath.Join(i.layout.BackupsDir, c.name))
+	}
+	return paths
 }
 
 // writeRecord writes the record with the database as it is now.
@@ -309,7 +399,9 @@ func (i *Installer) selfSum() (string, error) {
 // changed nothing, and, when the record shows an earlier run replaced the
 // binary, where the way back is.
 func (i *Installer) unchanged() string {
-	switch record, way := i.pendingWayBack(); way {
+	switch record, way, unreadable := i.pendingWayBack(); way {
+	case wayUnreadable:
+		return "this run changed nothing, but " + unreadable.Error()
 	case wayReuse:
 		return "this run changed nothing, but an earlier run of install already replaced the binary; the way back is the snapshot " + record.Snapshot
 	case wayColdBackup:
