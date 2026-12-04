@@ -1,6 +1,6 @@
 # ADR 0112: The Server's systemd Unit Moves to `KillMode=mixed`, and the Server Stops Its Own Children in Order
 
-Date: 2026-12-03 · Status: Proposed. On 2026-12-03 the product owner agreed to move to `KillMode=mixed` and asked that upgrades handle existing installations automatically, with no manual step for operators (decision 6). The stop bound of decision 4 (10 s for the business generation) was confirmed by the product owner on 2026-12-03. This ADR changes the rule in the `selfinstall/unit.go` comment and in [Install layout](../reference/install-layout.md#systemd-单元) that `KillMode` stays at its default.
+Date: 2026-12-03 · Status: Proposed. On 2026-12-03 the product owner agreed to move to `KillMode=mixed` and asked that upgrades handle existing installations automatically, with no manual step for operators (decision 6). The stop bound of decision 4 (10 s for the business generation) was confirmed by the product owner on 2026-12-03. Decision 9 was added on 2026-12-04 (GWKS-710: a member's stop without a majority) and awaits review. This ADR changes the rule in the `selfinstall/unit.go` comment and in [Install layout](../reference/install-layout.md#systemd-单元) that `KillMode` stays at its default.
 
 ## Background
 
@@ -154,11 +154,42 @@ In the journals of soak run 4 (build 85191693f, whose code is still on master), 
    - [Control-plane cluster behaviour and boundaries](../explanation/control-plane-cluster.md): a member's stop drains and withdraws first, then stops the helper, and the unit ends `inactive`; with work in flight that cannot finish within the bounds it ends `failed`;
    - the enterprise repository's cluster operations documentation: `cluster upgrade` writes this drop-in, and members without a unit stop in the new order.
 
+9. **The statements a stop writes to the cluster share one deadline; without a majority they are skipped and the stop still ends with 0 (added 2026-12-04, GWKS-710).**
+
+   **Problem.** In a three-member cluster with two members already stopped, stopping the third (the leader) ended the unit `failed` after 15.5 s (`status=1`); systemd SIGKILLed the helper and the log had no `database node stopped`. In order:
+   - The business generation's stop waits on some writes: the last commit of plugin state (`shutdown` in `pushstate/tick.go`, with its own 10 s), the offline mark when an agent session ends (`deregister` in `hub/hub.go`, with no context), the last flush of usage (`finalFlush` in `opsstats.go`, with its own 30 s), and others.
+   - Without a majority none of them can commit; with no leader the database client reconnects until the context ends (go-dqlite's connect retry has no attempt limit). The ones with no context never end.
+   - So the generation's 10 s bound runs out first (path A), `withdrawMember`'s further 5 s runs out too (path B), `Close` releases nothing, the server exits 1 and the helper never reaches `stop`.
+
+   Decision 4 counts as `failed` only in-flight work that cannot finish in time. Without a majority these writes are not unfinished work but work that cannot be done, however long the stop waits.
+
+   **Change.**
+   - **One deadline, set at the source.** When a member's stop begins (`Run`'s context ends), the member first gives its store the deadline (`Store.BoundForStop`, 5 s after the stop began, which is `enrollmentShutdownTimeout`) and only then stops its work (`joined_material_lifecycle.go`: this step cancels the context of the material lifecycle, so every statement the stop causes starts with the deadline already set). A store that classification hands over only after the stop began gets the same deadline when it is handed over.
+   - **Applied on the replicated pools, not in each caller.** Every statement of a replicated store already goes through `replicatedWriterPool` (where the writer guard of [ADR 0109](0109-member-serving-state.md) also sits), and the deadline is applied there: the begin and commit of a transaction, each statement inside it, and statements and reads outside one. Writes already waiting and writes begun later are bound alike, and a write added later cannot be left out. Before the stop begins it cuts nothing.
+   - **Also applied where the native pool looks for a leader** (`cluster.BoundConnectsForStop`, `Connect` in `transaction_connector_linux.go`). Without a majority a call waits there whatever context its caller gave: reads begun before the stop carry no context and are already stuck when it begins (in the reproduction the generation's workers were waiting on such reads from the route table rebuild, automation and the PD verifier, as well as on the last commit of plugin state). At the deadline they end too.
+   - **One shared deadline, not one bound per statement.** A stop writes several statements, some one after another. With one shared deadline the stop waits on the cluster for 5 s at most in all, however many statements there are; with a majority they commit in milliseconds and never reach it. 5 s is inside the generation's 10 s bound, so without a majority the stop is ended by the deadline, not by path A.
+   - **A statement the cluster has not taken by the deadline is skipped.** It fails with `ErrStopWriteNotMade` (joined with its own error) and logs one Warn line, `a statement of the stopping member was not made`, with the statement's verb. Callers handle that error as they already do: log it and give up the write. An error from the caller's own cancellation, or a refusal by the database, is returned as it is and not marked as cut by the deadline.
+   - **A requested stop ends with 0.** Skipped writes are not a failed stop: the server finishes its own close, stops the helper in order (`database node stopped exit=interrupt`), exits 0, and the unit ends `inactive`. Paths A to E of decision 4 are unchanged: a request that ignores cancellation or a plugin that uses its full stop allowance still exits non-zero, and the `KillMode=mixed` expectations do not change.
+
+   **What the next start recovers from.** Without a majority the stopping member can commit nothing, so the committed state in the cluster is the state at the moment the majority was lost; the skipped writes could never have been committed. This is the same as the member being killed with kill -9 or losing power at that moment, which the next start already has to handle ([ADR 0109](0109-member-serving-state.md) decision 6: the database helper only crashes and is recovered by outside supervision). One by one:
+
+   | Skipped write | How the next start (or the next leader) recovers |
+   |---|---|
+   | The offline mark when an agent session ends (`SetNodeState(offline)`) | The node row stays online. When the agent connects to any member again it is marked online again; one that does not is marked offline by `staleLoop` after `StaleAfter` (the 90 s heartbeat; `MarkStaleOffline`). [ADR 0110](0110-session-migration.md) decision 9, which orders the late reports of ended sessions, does not conflict: the skipped mark was never stored, so it cannot overwrite what a new leader wrote |
+   | The last commit of plugin state: a plugin's `down` start and the extclock high-water mark | On load, plugin state without a `down` record counts as down from the load (the load in `pushstate/state.go`), so the next start never takes a plugin for having stayed up. The cost: the grace period starts at the next start, longer than from this stop by the downtime. The high-water mark is persisted every minute and the next start begins at `max(wall clock, persisted high-water mark)`, at most one minute behind |
+   | The last flush of usage (`AddUsage` in `finalFlush`) | Not recovered: the usage delta since the last periodic flush (once a minute) is lost, as with kill -9. The log has `final token usage flush failed`. Without a majority the member no longer admits new business requests, so what is lost is at most the last minute before the majority was lost |
+   | The other statements of a stop (sessions, leases, the end of material proofs) | They all record that this member no longer holds something. ADR 0109 decision 9 and ADR 0110 decision 9 already define how such a row is judged stale once its holder is gone, from the proof's validity, the leader the session is on and the session's end record, without the row this stop would have written |
+
+   **Not done.**
+   - The stop does not first find out whether a majority exists and then decide whether to write. Finding out asks the cluster and waits the same way; the shared deadline already bounds the wait, and a stop with a majority takes the same path.
+   - Skipped writes are not recorded locally to be written by the next start. By then they are stale (the node, plugin and session state has been given again by the new leader or the agent), and writing them could overwrite newer state.
+   - The deadline is not scaled by storage tier. A commit on `slow-storage` takes 1–3 s, still inside 5 s; it is adjusted if measurements exceed it.
+
 ## Out of scope
 
 - **The rule "an unexpected helper exit → server `exit 1`" does not change.** When the helper dies while the server is serving, the connection pools cannot be repaired in place: the server must exit and leave it to `Restart=always` to start both processes again (`database_supervisor_linux.go:56-67`, and the kill -9 case in the verification of ADR 0109). This ADR changes who signals the helper first, not how a real crash is judged.
 - **The reaper does not start treating a helper exit after the server got SIGTERM as expected.** When both processes get SIGTERM together, the helper has closed within milliseconds. That change would make the exit status 0, but draining and withdrawal would still run without a database, so the graceful close would still be lost.
-- **The non-zero exits of decision 4 do not become 0.** `TimeoutStopSec`, `helperStopWait` and the bounds of every step other than `:165` do not change (decision 4).
+- **The non-zero exits of decision 4 do not become 0.** Decision 9 only separates "no majority, the write cannot be done" from them; paths A to E themselves are unchanged. `TimeoutStopSec`, `helperStopWait` and the bounds of every step other than `:165` do not change (decision 4).
 - No `ExecStop=` is added to the unit.
 - No drop-in in the core install hook, and the console upgrade still does not rewrite the unit (decision 6).
 - No step is added to `Close` to stop the experience environment (decision 3).
@@ -186,6 +217,8 @@ In the journals of soak run 4 (build 85191693f, whose code is still on master), 
   - after the outer HTTP server has closed its connections, the business generation finishes within its 10 s bound;
   - `Run` returns nil;
   - a request that ignores cancellation still makes `Run` return an error (path A).
+- **A stop without a majority** (decision 9, open source, `linux && dqlite`, with the real helper; a missing helper fails under `GPUWORKS_TEST_STRICT=1`): start three `gpuworks serve` processes in the order a cluster installation does, stop one in order, SIGKILL another (as a failed host), and send SIGTERM to the third at once: its business generation is still running then, so the stop itself has replicated writes to make (plugin state writes its high-water mark on every shutdown). Had the last two stopped in order, the third's generation could close and drain while a majority still existed, its stop would have nothing to write and would prove nothing (on master about half of such stops exit 0 in tens of milliseconds). Assert that it exits 0 within 15 s and that its log has `database node stopped exit=interrupt`. The case fails on code without decision 9 (`cli/serve_stop_without_majority_dqlite_test.go`).
+- **The deadline itself** (decision 9, open source, `store` package, default build): a fake connector written after go-dqlite's connect behaviour (with no leader it retries until the context ends) behind the production replicated pool. Assert: nothing is cut before the stop; a write already waiting and a write begun later, in a transaction or not, end at the deadline with `ErrStopWriteNotMade` and write no row; one begun after the deadline ends at once; the caller's own cancellation is not marked as cut; with a majority writes commit and a refusal by the database is returned as it is; setting the deadline a second time does not change the first. The `cluster` package tests besides: nothing is cut before the deadline and everything at once after it, and the caller's own cancellation stays the caller's; with the `dqlite` tag, a read already waiting in the native pool's connect, retrying as go-dqlite does, ends at the deadline.
 - **Enterprise `clustercli`**, with a fake runner that records the order of calls, assert that:
   - the kill-mode drop-in is written before `daemon-reload`, and `daemon-reload` comes before the stop;
   - a second run is idempotent, and the drop-in is still there after a rollback;
@@ -212,12 +245,13 @@ In the journals of soak run 4 (build 85191693f, whose code is still on master), 
 - A unit's stop now takes as long as the server's graceful close, instead of tens of milliseconds.
 - Paths A to E of decision 4 still end with a non-zero exit or a SIGKILL, which truthfully reports that the stop was not graceful. These paths exist today as well, hidden by the 65 ms exit.
 - Decision 3 becomes a convention: when the server gains a long-lived child, the review states which kind it is (stopped in the close path, or tolerates SIGKILL).
+- A member stopped without a majority (for example the last of three members stopped one after another) also ends `inactive`, taking about the 5 s of decision 9 plus the helper's stop; the log has one `a statement of the stopping member was not made` line for each skipped write (decision 9).
 - The time split in the `helperStopWait` comment now matches what actually happens. The comment in `unit.go` about when the unit is rewritten is corrected along with it.
 
-<!-- translation-source-sha256: 1d27d647be90fe1d8e746a57b7996adffeafb02525f9adeac5c105beb737e994 # ADR 0112: The Server's systemd Unit Moves to `KillMode=mixed`, and the Server Stops Its Own Children in Order -->
+<!-- translation-source-sha256: 8263df4bd7c56c515bb804b9ccaa3f04d2af22dc0e71bb4cf382693b644bfddb # ADR 0112: The Server's systemd Unit Moves to `KillMode=mixed`, and the Server Stops Its Own Children in Order -->
 <!-- translation-source-sha256: c0dc3221285a466b8ad84d3a1461d7d177b050d2ccafc9ad769dc4aba36cc1fe ## Background -->
-<!-- translation-source-sha256: 4c96d3a67d7953d79b717e0bdf64a159b7d797694a11fa6565adc7b388c8b341 ## Decision -->
-<!-- translation-source-sha256: 13cedca7e6ab2330dea40a1e70a3d982d97b4a7e172e5f35ddcd49c0ecbee77a ## Out of scope -->
+<!-- translation-source-sha256: 4c513b617a9eac912fd988b42a8f1de2b435fc3ed42d5040a79bb2da8bdd51b2 ## Decision -->
+<!-- translation-source-sha256: b11faf7efcae96483956ec546685913d04873c339609d4d58f48f0e326eada80 ## Out of scope -->
 <!-- translation-source-sha256: 8c550338f67f18dbc4e0010b656e96e8c4498304af42902b60819e5e7b60cd5e ## Trade-offs -->
-<!-- translation-source-sha256: 32a71998bd93fb44d425e891621e86a4320ed04dea1dcc5f0c9335e740913350 ## Verification -->
-<!-- translation-source-sha256: e97f306e4023ce3d8ce67b79e17fd672960b2083d0b0b3ce8684d98d99de11d8 ## Consequences -->
+<!-- translation-source-sha256: e8f8de1018b2fd423df335a744352604a76b27dce5ab8da38977703cac563d6b ## Verification -->
+<!-- translation-source-sha256: 945910136bde41b3973c9ce8e7062659b0ea2d8d25eaa4eb12015e532dc9c871 ## Consequences -->

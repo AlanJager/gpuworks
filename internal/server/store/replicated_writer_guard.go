@@ -8,6 +8,8 @@ import (
 	"math/bits"
 	"strings"
 	"sync/atomic"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
 
 // writerGuard holds what the pools of one replicated Store need to refuse a
@@ -28,6 +30,8 @@ type writerGuard struct {
 	// installation whose admission has yet to be recovered. Nothing else can
 	// reach the Store before the constructor returns it.
 	opening atomic.Bool
+	// stop is the deadline of a stopping member's statements (BoundForStop).
+	stop cluster.StopDeadline
 }
 
 type writerGuardExemptKey struct{}

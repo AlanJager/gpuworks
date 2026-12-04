@@ -26,13 +26,19 @@ func openTransactionSQL(connector driver.Connector, admission bool) *sql.DB {
 type transactionSQLConnector struct {
 	driver.Connector
 	writer chan struct{}
+	// stop bounds finding a leader once the member stops
+	// (BoundConnectsForStop).
+	stop StopDeadline
 }
+
+func (c *transactionSQLConnector) stopDeadline() *StopDeadline { return &c.stop }
 
 // Returning this per-pool owner preserves admission across independent Store
 // bindings without a global pool registry or a separate Store lifetime.
 func (c *transactionSQLConnector) Driver() driver.Driver { return c }
 
 func (c *transactionSQLConnector) Open(name string) (driver.Conn, error) {
+	// database/sql opens through Connect; Open has no context to bound.
 	return wrapTransactionSQLConn(c.Connector.Driver().Open(name))
 }
 
@@ -64,6 +70,8 @@ func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), er
 }
 
 func (c *transactionSQLConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	ctx, release := c.stop.Bound(ctx)
+	defer release()
 	return wrapTransactionSQLConn(c.Connector.Connect(ctx))
 }
 

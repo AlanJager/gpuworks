@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // memberHTTPShutdownTimeout is how long a stopping member's public listener
@@ -24,6 +26,16 @@ const memberHTTPShutdownTimeout = 5 * time.Second
 // return an error; the service then ends failed, which is reported, not
 // hidden (ADR 0112, decision 4).
 const memberBusinessStopTimeout = memberHTTPShutdownTimeout + enrollmentShutdownTimeout
+
+// memberStopWriteBudget is how long after a requested stop begins the
+// statements a stopping member makes on the cluster may wait for it: the
+// generation's stop markers, lease releases, session ends and final flushes.
+// They share this one deadline, so it is also the longest a stop waits on
+// the cluster in all. Without a majority none of them can commit; each then
+// fails, is logged and is skipped, and the next start recovers from what the
+// cluster holds (ADR 0112, decision 9). It fits inside the generation's stop
+// bound, so that bound is not what ends a stop without a majority.
+const memberStopWriteBudget = enrollmentShutdownTimeout
 
 func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialInterval time.Duration) (resultErr error) {
 	ctx, cancel := context.WithCancel(ctx)
@@ -108,9 +120,16 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 	}
 }
 
-func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval time.Duration) (resultErr error) {
-	ctx, cancel := context.WithCancel(ctx)
+func (a *App) runJoinedMaterialLifecycle(run context.Context, materialInterval time.Duration) (resultErr error) {
+	// The member's work stops only after its store has the stop's deadline,
+	// so no write the stop causes can begin without it.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(run))
 	defer cancel()
+	stop := memberStopWrites{}
+	defer context.AfterFunc(run, func() {
+		stop.begin()
+		cancel()
+	})()
 	initial := a.enrollment
 	if initial != nil {
 		if err := initial.Start(ctx); err != nil {
@@ -127,7 +146,11 @@ func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval t
 			}
 		}()
 	}
-	if err := a.prepareJoinedMaterialRuntime(ctx); err != nil {
+	err := a.prepareJoinedMaterialRuntime(ctx)
+	// Classification hands the store over even when the stop interrupts
+	// what follows it.
+	stop.bind(a.store)
+	if err != nil {
 		if ctx.Err() != nil && err == ctx.Err() {
 			return nil
 		}
@@ -201,5 +224,31 @@ func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval t
 			err = errors.New("joined material HTTPS server stopped unexpectedly")
 		}
 		return err
+	}
+}
+
+// memberStopWrites gives the member's store the stop's deadline when the stop
+// begins, or when the store is classified after that.
+type memberStopWrites struct {
+	mu       sync.Mutex
+	store    *store.Store
+	deadline time.Time
+}
+
+func (w *memberStopWrites) begin() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.deadline.IsZero() {
+		w.deadline = time.Now().Add(memberStopWriteBudget)
+	}
+	w.store.BoundForStop(w.deadline)
+}
+
+func (w *memberStopWrites) bind(st *store.Store) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.store = st
+	if !w.deadline.IsZero() {
+		st.BoundForStop(w.deadline)
 	}
 }

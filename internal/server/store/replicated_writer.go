@@ -39,7 +39,20 @@ func (p *replicatedWriterPool) ownsWriterAtBegin() bool {
 	return p.queued && cluster.OwnsWriterAtBegin(p.DB)
 }
 
+// BeginTx begins a transaction whose statements, and its end, share a
+// stopping member's deadline (stopBoundTx).
 func (p *replicatedWriterPool) BeginTx(ctx context.Context, options *sql.TxOptions) (gorm.ConnPool, error) {
+	stop := p.guard.stopBound()
+	bounded, release := stop.Bound(ctx)
+	tx, err := p.beginTx(bounded, options)
+	if err != nil {
+		release()
+		return nil, notMade(stop, bounded, err, "BEGIN", p.guard.logger())
+	}
+	return &stopBoundTx{tx: tx, ctx: bounded, stop: stop, log: p.guard.logger(), release: release}, nil
+}
+
+func (p *replicatedWriterPool) beginTx(ctx context.Context, options *sql.TxOptions) (stopBoundTxPool, error) {
 	tx, err := p.begin(ctx, options)
 	if err != nil {
 		return nil, err
@@ -161,6 +174,14 @@ func (t readOnlyTx) PrepareContext(ctx context.Context, query string) (*sql.Stmt
 // ExecContext is a statement outside any transaction. On a member it runs in
 // a transaction of its own, so that it carries the admission read too.
 func (p *replicatedWriterPool) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	stop := p.guard.stopBound()
+	bounded, release := stop.Bound(ctx)
+	defer release()
+	result, err := p.exec(bounded, query, args...)
+	return result, notMade(stop, bounded, err, statementVerb(query), p.guard.logger())
+}
+
+func (p *replicatedWriterPool) exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	// VACUUM cannot run inside a transaction and changes no row.
 	key, ok := p.guard.applies(ctx)
 	if !ok || (statementVerb(query) == "VACUUM" && singleStatement(query)) {
@@ -192,14 +213,17 @@ func (p *replicatedWriterPool) QueryContext(ctx context.Context, query string, a
 	if _, ok := p.guard.applies(ctx); ok && !readStatement(query) {
 		return nil, errWriteNeedsTransaction
 	}
-	return p.DB.QueryContext(ctx, query, args...)
+	stop := p.guard.stopBound()
+	bounded := stop.BoundWhileStopping(ctx)
+	rows, err := p.DB.QueryContext(bounded, query, args...)
+	return rows, notMade(stop, bounded, err, statementVerb(query), p.guard.logger())
 }
 
 func (p *replicatedWriterPool) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	if _, ok := p.guard.applies(ctx); ok && !readStatement(query) {
 		ctx = refusedContext(ctx)
 	}
-	return p.DB.QueryRowContext(ctx, query, args...)
+	return p.DB.QueryRowContext(p.guard.stopBound().BoundWhileStopping(ctx), query, args...)
 }
 
 func (p *replicatedWriterPool) GetDBConn() (*sql.DB, error) { return p.DB, nil }
