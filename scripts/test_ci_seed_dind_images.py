@@ -37,15 +37,25 @@ ERR_TLS = (
 FAKE_DOCKER = textwrap.dedent(
     """\
     #!/usr/bin/env python3
-    import json, os, sys
+    import fcntl, json, os, sys
 
+    # `docker save | docker exec -i ... load` runs two of these at once, so
+    # every invocation holds an exclusive lock on the state for its whole
+    # run, and `load` takes it only after it has read its whole input (the
+    # writer has exited by then). Without the lock, `load` could read the
+    # state while `save` rewrote it, fail, and send the script to a pull.
+    stdin_data = sys.stdin.read() if sys.argv[-2:] == ["load", "-q"] else ""
     state_path = os.environ["FAKE_DOCKER_STATE"]
+    lock = open(state_path + ".lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
     with open(state_path) as f:
         state = json.load(f)
 
     def save_state():
-        with open(state_path, "w") as f:
+        tmp = state_path + ".tmp"
+        with open(tmp, "w") as f:
             json.dump(state, f)
+        os.replace(tmp, state_path)
 
     args = sys.argv[1:]
     state["calls"].append(args)
@@ -80,7 +90,7 @@ FAKE_DOCKER = textwrap.dedent(
             save_state(); sys.exit(1)
         sys.stdout.write("fake-image-tar:" + image + "\\n")
     elif args[:1] == ["load"]:
-        data = sys.stdin.read().strip()
+        data = stdin_data.strip()
         if not data.startswith("fake-image-tar:"):
             print("Error response from daemon: unexpected EOF", file=sys.stderr)
             save_state(); sys.exit(1)
@@ -141,7 +151,9 @@ class SeedDindImagesTests(unittest.TestCase):
             "pull_errors": pull_errors or {},
             "save_fails": list(save_fails),
         }))
-        env = dict(os.environ)
+        # Only the fake answers: drop whatever the runner's Docker client
+        # setup would point a real CLI at.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("DOCKER_")}
         env.update({
             "PATH": str(self.bin_dir) + os.pathsep + env.get("PATH", ""),
             "FAKE_DOCKER_STATE": str(self.state_path),
@@ -168,7 +180,7 @@ class SeedDindImagesTests(unittest.TestCase):
         result = self.run_seed(["busybox:1.36"], runner=["busybox:1.36"])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("seed busybox:1.36: importing from the runner's Docker daemon", result.stdout)
-        self.assertEqual(self.pulls(), [])
+        self.assertEqual(self.pulls(), [], result.stderr)
         self.assertIn("busybox:1.36", self.state["dind_store"])
         self.assertIn(["exec", "-i", DIND, "docker", "load", "-q"], self.state["calls"])
 
