@@ -227,7 +227,7 @@ Current limits:
 
 <!-- translation-source-sha256: d893a7614f922930a0120a0577e4098bee4fbdbc0a805c47575855a11736c20c # Control-Plane Cluster Behaviour and Limits -->
 <!-- translation-source-sha256: 759f9f888c6cdaa0e610709be4e93ac8423ae04edf6c39dc34a64a1eae8fa022 ## Composition -->
-<!-- translation-source-sha256: 74f7d4c6ee9e87644aa1410d2ee164064c89c3b919abeccef2ce92118fd7a304 ## Behaviour on Failure -->
+<!-- translation-source-sha256: 9f212575e941cda473e6735125c9fe71dee84657cba72bd2f8f661f4ad6e7fc5 ## Behaviour on Failure -->
 <!-- translation-source-sha256: ce41d7f069595c55f2976a8a5cb2ec280b2208b7960cc38135c43cbdfa52ac47 ## Limits -->
 <!-- translation-source-sha256: c2f8d5fbd3cbf3171d0337be0a9edf922ff6f4157b01f52fabcad183768ac7f9 ## Member Certificates -->
 <!-- translation-source-sha256: 9e89485ec3a2abdb08f0d3078725abc743c57e8b2ccd468f545b1e19926fb1d6 ## Storage Tiers -->

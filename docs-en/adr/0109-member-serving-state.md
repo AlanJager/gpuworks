@@ -450,12 +450,12 @@ Once this ADR is merged it is implemented in decision 8's steps, one PR per step
 - Decision 12: [control-plane cluster behaviour and limits](../explanation/control-plane-cluster.md) states the member clock requirement (within 30 s of the leader, a warning above 5 s) and adds `clock_skew` to the refusal code table; [API conventions](../reference/api-conventions.md) adds `CLUSTER_CLOCK_SKEW` to the error code table; the [API reference](../reference/api.md) adds `clock_offset` to the healthz fields and `aihelper/apidocs_gen.go` is regenerated; `CONTEXT.md` gains the term "member clock offset".
 - How sessions end, how Online is judged and the offline write belong to the session migration ADR (0110). How the storage backend is chosen stays with ADR 0080; `memberstate` does not depend on build tags, so it does not need to change again when 0080 lands.
 
-<!-- translation-source-sha256: b1ec79ba698aadc11e92d283961ab073519d803932e77cb24edda936a823c259 # ADR 0109: A Member's Serving State Has One Owner, and Readiness and Business Admission Are Pure Functions of One Snapshot -->
+<!-- translation-source-sha256: 7ad593502614cfeeec4d56a73dc11395b3214c707d3708784175de90d43091c9 # ADR 0109: A Member's Serving State Has One Owner, and Readiness and Business Admission Are Pure Functions of One Snapshot -->
 <!-- translation-source-sha256: bcc62b420640405277bb3242f88a8327673213fe8fe967013a4e67930295343c ## Background -->
-<!-- translation-source-sha256: 337c929e61832d25c1a40869dcef10445f12295e7862eabb87935a180de3a5f6 ## Decision -->
-<!-- translation-source-sha256: 2bdadf0581ba822cb308ad90f6a6d7956f0837a3c4c9e0eee48bba47a94e09f5 ## Rejected alternatives -->
-<!-- translation-source-sha256: b7396663987eb0475d97b651144bfe04931fcb64f8a7cc4e4cc66b0215207535 ## Trade-offs -->
-<!-- translation-source-sha256: b5b03e1c05eb049cf1b8d240ab83a13f54493640ca470b67fc27b9a64330998e ## Cost (at 1000 nodes / 3000 instances) -->
-<!-- translation-source-sha256: 423a83d7e63ef10ebb294eee4edf052dd87557fa9404a7999b16a7d477ea17bb ## Verification -->
-<!-- translation-source-sha256: 1bf8d6faa5f9471819582a9d9356450dc5fedfef731a076fd0de3a1944afed6a ## Implementation -->
-<!-- translation-source-sha256: 3d3e6d426bdfcb5a8aa8d7a32fb83e7fae263ecc613dd6a6506b4fc4a254a7cf ## Consequences -->
+<!-- translation-source-sha256: 8db582803aaa35812d231be9f7647ae5bfd4cd5f24b18f8d0e256a6644acacd7 ## Decision -->
+<!-- translation-source-sha256: d9924a91677853744e62a19ba4cbbdcd32ed63534b1d17679e87c72d932c5bc9 ## Rejected alternatives -->
+<!-- translation-source-sha256: 4509fb550e87e641de03569d4051b3d9457ba8d08dcb133e7fabb055d92de0f4 ## Trade-offs -->
+<!-- translation-source-sha256: 16b7502e33e219471b2df9fb13da3b2f94e45ac44a09ffcadc26d48c462e9680 ## Cost (at 1000 nodes / 3000 instances) -->
+<!-- translation-source-sha256: c6990a58efe837c790341f001e23623a1dcbfeb428bc4e9fce25cde9cc00a160 ## Verification -->
+<!-- translation-source-sha256: a3748170c8c9273df6d5ac3d824d68281323c837279f6166007a37345d09a03c ## Implementation -->
+<!-- translation-source-sha256: 07dad7d8adf64c2f2212faa66f4b68128ef3ca12ad3214fea70d8462b99f1959 ## Consequences -->
