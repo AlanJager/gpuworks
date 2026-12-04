@@ -1,6 +1,6 @@
 # ADR 0108: Upgrade Snapshots Take the Single-Member Replicated Database Directory as One Unit, Copied While It Is Stopped and Swapped Back Whole on Restore
 
-Date: 2026-12-02 · Status: Accepted (supplements the console upgrade and `upgrade` snapshots of [ADR 0040](0040-signed-multi-source-distribution.md); amends the snapshot members of [ADR 0093](0093-install-steps-with-the-service-stopped.md) decision 2 step 4; resolves items 2 and 3 of the Consequences of [ADR 0093](0093-install-steps-with-the-service-stopped.md), i.e. GWKS-605 and GWKS-606)
+Date: 2026-12-02 · Status: Accepted (supplements the console upgrade and `upgrade` snapshots of [ADR 0040](0040-signed-multi-source-distribution.md); amends the snapshot members of [ADR 0093](0093-install-steps-with-the-service-stopped.md) decision 2 step 4; resolves items 2 and 3 of the Consequences of [ADR 0093](0093-install-steps-with-the-service-stopped.md), i.e. GWKS-605 and GWKS-606). Decision 2 amended on 2026-12-04: the helper goes into the snapshot; see "Amendment (2026-12-04)" at the end
 
 ## Background
 
@@ -28,11 +28,9 @@ A cluster already expanded to several members takes neither path: the console re
 
 2. **The snapshot members gain the replica directory.**
    - The replica directory is archived in dqlite's own layout as members under `data/gpuworks.db.dqlite/`: the directory entry first, then its files and subdirectories sorted by name. A symbolic link or a special file refuses the snapshot, and no archive is written.
-   - Member order: the database (the SQLite file set, the replica directory), `master.key`, `server.yaml`, the binary last. The archive the console path rewrites (decision 5) uses the same order.
+   - Member order: the database (the SQLite file set, the replica directory), `master.key`, `server.yaml`, the helper `bin/gpuworks-dqlite` (when there is one), the binary last. The archive the console path rewrites (decision 5) uses the same order. (Amended 2026-12-04.)
    - `gpuworks.db.runtime.lock` and `gpuworks.db.dqlite.helper.lock` are not archived: they are lock files for process exclusion, not data.
-   - The helper `gpuworks-dqlite` is not archived: neither `upgrade` nor the console upgrade replaces it (ADR 0093), so restoring it is a no-op at best and at worst overwrites one that a later `install` put in.
-
-     > Note (2026-12-03, proposed): R2 of the [ADR 0093](0093-install-steps-with-the-service-stopped.md) amendment has `upgrade`, in a build that registers stopped-service steps (the enterprise edition), put the helper in place when it runs them; an open-source build's `upgrade` does not change. The previous release on that path is a SQLite build that does not use it, so the helper still stays out of the snapshot; having `upgrade` always replace it would need an amendment to this item.
+   - ~~The helper `gpuworks-dqlite` is not archived~~: superseded by "Amendment (2026-12-04)" at the end; the helper goes into the snapshot as `bin/gpuworks-dqlite` and comes back with the binary on a rollback.
 
    - With a single member, the helper writes nothing outside the replica directory: `<dir>.helper-tls` (only with transport encryption), `cluster-enrollment/config.json`, `gpuworks.db.join`, `gpuworks.db.maintenance` and `.material-*` exist only on cluster members, which are excluded; the Unix socket is an abstract address, not a file. A file added beside the replica directory later is checked against this list to decide whether it goes into the snapshot.
    - This amends ADR 0093 decision 2 step 4: the snapshot `install` takes after the stop uses the same member list and takes the replica directory as well.
@@ -121,7 +119,7 @@ A cluster already expanded to several members takes neither path: the console re
 - A snapshot with a replica directory can only be restored by a version from after this decision: an older `restoreBackup` refuses nested members as escaping. On both automatic rollback paths the restore is run by a version from after this decision (on the CLI, the same binary that wrote the snapshot; on the console, the new version speaking protocol 2).
 - Builds with the cluster runtime from before this decision still fail at staging with an uncoded 500: that is old code and cannot be changed. So the first release that makes single nodes use the replica by default must already contain this decision, and [ADR 0112](0112-server-unit-kill-mode-mixed.md) (the unit moves to `KillMode=mixed`, so a single node on the replica stops gracefully from its conversion on).
 - The console upgrade protocol goes to 2: on a replica, a version speaking protocol 1 cannot be installed from the console; SQLite is unaffected.
-- Neither `upgrade` nor the console upgrade replaces the helper. A version that raises `cluster.HelperProtocolVersion` can only be installed on a replica single node with the new package's `install`; installed through these two paths, the new version does not come up and is rolled back.
+- (Superseded by "Amendment (2026-12-04)".) Neither `upgrade` nor the console upgrade replaces the helper. A version that raises `cluster.HelperProtocolVersion` can only be installed on a replica single node with the new package's `install`; installed through these two paths, the new version does not come up and is rolled back.
 - New product code `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`, with en/zh text (`ui/src/i18n/locales`), documented in `docs/reference/api.md` (`make api-docs`).
 - Docs to keep in step: `docs/reference/install-layout.md` "Health Checks and Backups" (snapshot members, restore order and journal), `upgrade` in `docs/reference/cli.md`, `docs/reference/api.md`, and the matching pages in `docs-en`.
 
@@ -129,10 +127,37 @@ A cluster already expanded to several members takes neither path: the console re
 
 Implemented: decisions 1 to 7 (`backup_replica.go`, `restore.go`, `restore_journal.go` and `inservice_replica.go` in `selfinstall`, `filelock.AcquireExisting`, `store.RuntimeBackend.Replicated` and `ErrSnapshotNeedsSQLite`, the stop rule of `guardConsoleUpgrade`, `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`). The three items listed as manual or L4 under Tests were not run in CI.
 
-<!-- translation-source-sha256: eb0a942fc6e71125ba0532d562f895b18ebe002e9e753eefd6e9c2dcee9feee4 # ADR 0108: Upgrade Snapshots Take the Single-Member Replicated Database Directory as One Unit, Copied While It Is Stopped and Swapped Back Whole on Restore -->
+## Amendment (2026-12-04): the helper goes into the snapshot and comes back on a rollback
+
+Status: Accepted (the product owner's decision, GWKS-698). Supersedes the decision 2 item "the helper is not archived" and the Consequences item "neither `upgrade` nor the console upgrade replaces the helper".
+
+**Background.** The enterprise install hook installs the helper beside the binary running the upgrade into the install directory (the enterprise `HelperHook`). `upgrade` ran the hooks before stopping the service and taking the snapshot, and the snapshot did not hold the helper. So after an `upgrade --archive` run by the new package's binary did not come up and was rolled back, the old release's server ran beside the new release's helper (measured by QA in GWKS-698: installed and running were both the new one). While the helper protocol (`cluster.HelperProtocolVersion`) stays the same this is harmless; once it is raised, the server does not start after the rollback.
+
+**Decision.** The helper is one of the things an upgrade replaces, so it goes into the snapshot and every rollback path puts it back.
+
+1. **Snapshot members.** When `gpuworks-dqlite` lies beside the binary, the snapshot archives it as `bin/gpuworks-dqlite`, after `server.yaml` and before `bin/gpuworks`. When it does not, nothing is written (an open-source build's snapshot is unchanged). The command-line snapshot, `install`'s snapshot with the service stopped and the console snapshot use the same member list.
+2. **Restore.** A restore puts the helper back with the binary, after the data: the helper first, then the binary. Every rollback path does this:
+   - the command-line `upgrade` rollback when the new release does not come up;
+   - `GuardStart`'s rollback once a console upgrade has used up its starts;
+   - the immediate rollback of ADR 0093 amendment R3 (it leaves the database alone, but puts the helper back);
+   - the manual recovery steps `install --dir` gives after a failure with the service stopped (put `bin/gpuworks-dqlite` back too when the snapshot holds it).
+3. **The hooks run after the snapshot.** `upgrade` first renders the service unit again and reloads systemd (under systemd only, so the stop already acts on the new unit, ADR 0112; a launchd plist is not rewritten), stops the service, confirms the addresses are released and writes the snapshot, and only then runs the install hooks, reloads systemd and hands the tree back, before the binary is replaced. A failing hook is handled as a rollback: the snapshot comes back and the previous release starts as usual.
+   - In an upgrade with stopped-service steps, the two read-only checks (reading the snapshot back, and checking the staged release again after the snapshot) come before the hooks: a refusal removes the snapshot and starts the previous release, and nothing was changed. A failure after the hooks have run (such as failing to write the pending-install record) is always a rollback from the snapshot, which is no longer removed; a failure after the record is written is still held without a rollback, as ADR 0093 amendment R2 says.
+4. **The staged helper goes in place on every upgrade.** When a build with stopped-service steps stages the archive's helper, it puts it in place before the binary whether or not the staged release has steps to run (ADR 0093 amendment R2 said "only when there are steps"; this item supersedes that). The hooks run first and the staged helper goes in place after them, so the one in place is the upgrade target's.
+5. **History.** Once a command-line rollback has put the snapshot back, its install history entry records `rolled_back: true`, as the console rollback does.
+
+**Consequences.**
+- A release that raises the helper protocol can be installed with the command-line `upgrade`, and a failure rolls back to the old release with the old helper; the new package's `install` still works too. A console upgrade does not replace the helper (staging takes out `gpuworks` only and runs no hook), so a release that raises the helper protocol cannot be installed from the console: the new binary does not come up beside the old helper and is rolled back by the console's rules. The console snapshot holds the helper all the same, and its rollback puts back the one installed before staging.
+- A failing hook goes from "nothing changed, the service runs on" to "service stopped, snapshot written, rolled back, the service runs on". For the enterprise `HelperHook`, a helper missing beside the binary running the upgrade, or one of another protocol, used to be refused before the stop and now costs one stop and a rollback. Whether to check that before the stop is a separate product question, left as a follow-up.
+- The hooks run with the service stopped. On a replicated database, a plugin's host-setup hook can therefore open the database as root and run the migrations of the binary running the upgrade, where before, with the service running, that step was refused and left as it was; this happens after the snapshot, and a rollback undoes it.
+- Compatibility: releases before this amendment do not know the snapshot member `bin/gpuworks-dqlite` and refuse the whole restore. So a release before this amendment cannot restore a snapshot written after it that holds the helper (for example an enterprise release from before it installed from the console, whose rollback that older binary runs). The enterprise edition is unreleased; no compatibility shim is added.
+- The snapshot grows by one file (about 8 MiB).
+
+<!-- translation-source-sha256: 58e72b9d3dd6bafb355a69cf2e4621eb3ed3ef9b631734d8974262cee0b8bfdf # ADR 0108: Upgrade Snapshots Take the Single-Member Replicated Database Directory as One Unit, Copied While It Is Stopped and Swapped Back Whole on Restore -->
 <!-- translation-source-sha256: daaabdeb9ce853893e5f9dcba11c79f3b17cbbd43b9a8c44d4c429c82d768bea ## Background -->
-<!-- translation-source-sha256: fe1b775db2043ce489fceb1919bee40b362b351aeea4b7c4eba90238f65e5c4f ## Decision -->
+<!-- translation-source-sha256: 008c1af24ece8cdf1ba064c2cb987a5230b38ebfb3bf7901c68b0b9f54154b42 ## Decision -->
 <!-- translation-source-sha256: d2bbfe42a90075a5c789bbe610b24d74f7d2f53d0aafd4820782015823a01082 ## Tests -->
 <!-- translation-source-sha256: b8efd9d0747d497d2f3bcf6fdcc7935c940ce492741cabbf91e1ebd887b1bcd8 ## Trade-offs -->
-<!-- translation-source-sha256: 911a082c991a60e5bd0b6290b3f3dde3c027cc918a9b9e32fd9d1a46f5a2fdaf ## Consequences -->
-<!-- translation-source-sha256: 1325b8925d3696ac4d31004d8be2819eeb62b49510b08c8b06b445a101e26d5d ## Implementation status -->
+<!-- translation-source-sha256: 98cf96daa73247d9a7928a5da4495afa04aa1e43d6f2d93e50cc14e4066d35e6 ## Consequences -->
+<!-- translation-source-sha256: 28122e21c3e9883fa551960fb8ec38e0052843e8f494fc31360714b88f4ea06f ## Implementation status -->
+<!-- translation-source-sha256: d945e6e36b66cd6dec4b5354e3e54989f2952f2daf148730633dea3b80576f6c ## Amendment (2026-12-04): the helper goes into the snapshot and comes back on a rollback -->

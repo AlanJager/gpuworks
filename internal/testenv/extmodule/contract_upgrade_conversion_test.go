@@ -133,7 +133,28 @@ func (r *upgradeRunner) run(ctx context.Context, cmd selfinstall.Command, output
 	if cmd.Path == "ps" {
 		return "1 /sbin/init", nil
 	}
+	// install(1), as a hook runs it to put a file in place: carried out for
+	// real when every path it names is the test's, without sudo.
+	if cmd.Path == "install" && r.within(cmd.Args) {
+		plain := cmd
+		plain.Sudo = false
+		if output {
+			return r.exec.Output(ctx, plain)
+		}
+		return "", r.exec.Run(ctx, plain)
+	}
 	return "", fmt.Errorf("%s: not expected on this host", cmd)
+}
+
+// within reports whether every absolute path in args is under the test's
+// directory.
+func (r *upgradeRunner) within(args []string) bool {
+	for _, a := range args {
+		if strings.HasPrefix(a, "/") && !strings.HasPrefix(a, r.dir+string(filepath.Separator)) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *upgradeRunner) ran(prefix string) bool {

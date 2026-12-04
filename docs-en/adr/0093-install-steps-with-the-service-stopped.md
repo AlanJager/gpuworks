@@ -295,10 +295,11 @@ The steps belong to the staged new release, not to the binary running `upgrade`.
 - **Companion files are staged with the binary.** When the archive holds `gpuworks-dqlite`, `upgrade` takes it out with `gpuworks` at staging and puts it beside the staged binary, checked the same way as the binary.
   - So `check` can find it, and it is put in place with the binary before `apply` (step 5).
   - The steps' contract: `Check` and `Apply` may assume only these two files beside the binary.
+  - (The next three items are superseded by "Amendment (2026-12-04)" of [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md): the helper goes into the snapshot, the staged helper goes in place before the binary on every upgrade, and a rollback puts it back. The original text is kept.)
   - **The helper is put in place only when there are steps, on purpose.** When the staged release does not answer `pending`, the helper taken out is deleted with the staging directory and the installed helper stays, as today.
   - Always putting it in place would need an amendment to [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) decision 2 adding the helper to the snapshot members; otherwise a rollback would leave the old binary with the new helper. This amendment does not do that.
   - 0108 leaves the helper out because "`upgrade` does not replace it", and that reason now holds only for upgrades without steps. On the path with steps the previous release is a SQLite build that does not use the helper: after going back with the snapshot by R6, the new helper stays beside the old binary and is never started.
-  - A release that raises the helper protocol (`cluster.HelperProtocolVersion`) is still installed with the new package's `install`.
+  - A release that raises the helper protocol (`cluster.HelperProtocolVersion`) can be installed with `upgrade`: a rollback puts the old helper back with the snapshot (ADR 0108, amended 2026-12-04).
 
 Only when the staged release answers `pending` does the order change:
 1. A cluster member is refused as before (`refuseClusterMember`); nothing is touched.
@@ -624,7 +625,7 @@ The enterprise part (registering the conversion step and the error-code mapping,
 <!-- translation-source-sha256: 92b29eb379a26045763259573e18b60cec9d90cbf5f51b02a3af22c94fac238f ## Amendment (2026-12-03): An Enterprise Binary Converts a SQLite Single Node When It Upgrades It; the Community Edition's `upgrade` and Console Upload Do Not Change -->
 <!-- translation-source-sha256: 2ea486f9aad418ff1b7847b5894447064a7f44347ae67de979edb79b4ba07607 ### The product owner's decisions -->
 <!-- translation-source-sha256: d3082453980e8e4ef94a06508cfd1f333235c973870797cb1d211c647b7da3e5 ### Background -->
-<!-- translation-source-sha256: a8151e46a8fdf99792d6da22d2bb10e1b91ebf3c001d63b042e768093ab92c79 ### Decision -->
+<!-- translation-source-sha256: 31791f0fa69c2b827de843726b1ef929e12442d2876ae97b8a835e2ba4ec191c ### Decision -->
 <!-- translation-source-sha256: 74948d49283b6c57d8de424a8cc0c2eee26b1423031d1a3d640eb7220016b15b ### Outcome of each path -->
 <!-- translation-source-sha256: 24dde0c57297f727a8d3cafd03efb51b6283f062dfcd58c1cb3e7ecfe633f71d ### Error types and product codes -->
 <!-- translation-source-sha256: 1c674e39f8fc07198982bcdcbdaee1101e078a840099133479c6046e521ef5f6 ### The contract between builds and steps -->

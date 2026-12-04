@@ -179,6 +179,7 @@ func (i *Installer) StageSelectedInService(ctx context.Context, from string, arc
 	entries := []backupEntry{
 		{path: filepath.Join(i.layout.DataDir, "master.key"), name: backupDataPrefix + "master.key"},
 		{path: i.layout.ConfigPath(), name: archiveName(i.layout, i.layout.ConfigPath())},
+		{path: i.layout.helperPath(), name: helperArchivePath()},
 		{path: i.layout.Binary(), name: binaryPath()},
 	}
 	if !db.Replicated {

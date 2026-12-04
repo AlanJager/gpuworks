@@ -276,7 +276,7 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 		i.io.Warn("warning: could not create the install history: %v", err)
 	}
 	i.recordLayoutChanges(ctx, inst.Mode)
-	if err := i.reapplyInstallHooks(ctx, svc); err != nil {
+	if err := i.rewriteUnitForHooks(ctx, svc); err != nil {
 		return fmt.Errorf("%w; the installed binary was not replaced", err)
 	}
 	if err := i.chownTree(ctx, inst.ServiceUser); err != nil {
@@ -312,7 +312,23 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	}
 	report.Backup = backup
 	if steps {
-		return i.upgradeWithSteps(ctx, req, inst, svc, staged, wasActive, account, report)
+		// The read-only checks of an upgrade with steps come before the
+		// hooks: a refusal then removes the snapshot and starts the previous
+		// version with nothing changed.
+		if err := i.checkBeforeSteps(ctx, svc, staged, wasActive, account, report); err != nil {
+			return err
+		}
+	}
+	// The hooks may replace installed files (the database helper): they run
+	// once the snapshot holds what they replace, and a failure rolls back.
+	if err := i.reapplyInstallHooks(ctx, svc); err != nil {
+		cause := fmt.Errorf("install hooks: %w", err)
+		i.rollback(ctx, svc, inst.ServiceUser, backup, req.Addr, report, cause)
+		return fmt.Errorf("upgrade to %s failed before the binary was replaced and was rolled back to %s (backup: %s): %w",
+			report.To, report.From, backup, cause)
+	}
+	if steps {
+		return i.upgradeWithSteps(ctx, req, inst, svc, staged, account, report)
 	}
 
 	cause := i.applyAndCheck(ctx, svc, staged, req.Addr, report.To)
@@ -328,6 +344,9 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 // applyAndCheck replaces the binary, starts the service and waits for it to
 // answer as release want. It returns nil when the new version is running.
 func (i *Installer) applyAndCheck(ctx context.Context, svc Service, staged, addr, want string) error {
+	if err := i.installStagedHelper(ctx); err != nil {
+		return fmt.Errorf("replace the database helper: %w", err)
+	}
 	if err := i.installStagedBinary(ctx, staged); err != nil {
 		return fmt.Errorf("replace the binary: %w", err)
 	}
@@ -364,6 +383,9 @@ func (i *Installer) rollback(ctx context.Context, svc Service, serviceUser, back
 	i.io.Warn("restoring %s", backup)
 	report.RolledBack = true
 	restoreErr := i.restoreBackup(backup)
+	// As the console's rollback records it: the snapshot is back, whether or
+	// not the previous version then came up.
+	restored := restoreErr == nil
 	if restoreErr == nil {
 		// The snapshot is unpacked by root, which would leave the database and
 		// the master key unreadable for the service account that has to open
@@ -384,7 +406,7 @@ func (i *Installer) rollback(ctx context.Context, svc Service, serviceUser, back
 		i.io.Warn("the previous version did not come back cleanly: %v", restoreErr)
 	}
 	_ = i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
-		Action: ActionUpgrade, Result: "failed", ReleaseID: report.To,
+		RolledBack: restored, Action: ActionUpgrade, Result: "failed", ReleaseID: report.To,
 		PreviousReleaseID: report.From, Backup: backup, Mode: report.Mode,
 		By: currentUserName(), At: stampNow(i.deps.now()), Error: i.historyError(cause),
 	}, 0o600)

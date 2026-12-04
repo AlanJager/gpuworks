@@ -35,6 +35,7 @@ const (
 	stepAside          = "aside"
 	stepSwapped        = "swapped"
 	stepData           = "data"
+	stepHelper         = "helper"
 	stepBinary         = "binary"
 	stepCleaned        = "cleaned"
 )
@@ -339,10 +340,12 @@ func (i *Installer) restoreFiles(path string, policy securefile.Policy, inv back
 		return err
 	}
 	defer closeArchive()
-	var binaryTemp string
+	var binaryTemp, helperTemp string
 	defer func() {
-		if binaryTemp != "" {
-			_ = os.Remove(binaryTemp)
+		for _, tmp := range []string{binaryTemp, helperTemp} {
+			if tmp != "" {
+				_ = os.Remove(tmp)
+			}
 		}
 	}()
 	for {
@@ -361,12 +364,17 @@ func (i *Installer) restoreFiles(path string, policy securefile.Policy, inv back
 			return err
 		}
 		mode := restoredMode(header, target, policy)
-		if filepath.Clean(header.Name) == binaryPath() {
-			// The binary goes back last, whatever the archive's order.
-			if binaryTemp != "" {
-				_ = os.Remove(binaryTemp)
+		if name := filepath.Clean(header.Name); name == binaryPath() || name == helperArchivePath() {
+			// The binaries go back last, whatever the archive's order: the
+			// helper, then the server.
+			slot := &binaryTemp
+			if name == helperArchivePath() {
+				slot = &helperTemp
 			}
-			binaryTemp, err = writeRestoredTemp(reader, target, mode, policy)
+			if *slot != "" {
+				_ = os.Remove(*slot)
+			}
+			*slot, err = writeRestoredTemp(reader, target, mode, policy)
 			if err != nil {
 				return err
 			}
@@ -383,6 +391,15 @@ func (i *Installer) restoreFiles(path string, policy securefile.Policy, inv back
 	}
 	if err := crashPoint(stepData); err != nil {
 		return err
+	}
+	if helperTemp != "" {
+		if err := os.Rename(helperTemp, i.layout.helperPath()); err != nil {
+			return err
+		}
+		helperTemp = ""
+		if err := crashPoint(stepHelper); err != nil {
+			return err
+		}
 	}
 	if binaryTemp != "" {
 		if err := os.Rename(binaryTemp, i.layout.Binary()); err != nil {
@@ -402,7 +419,7 @@ func restoredMode(header *tar.Header, target string, policy securefile.Policy) o
 		// The snapshot's own files always carry a mode; a missing one is a
 		// hand-built archive, which gets the conservative defaults.
 		mode = 0o600
-		if filepath.Base(target) == binaryName {
+		if base := filepath.Base(target); base == binaryName || base == helperName {
 			mode = binaryMode
 		}
 	}
@@ -432,6 +449,8 @@ func restoreTarget(layout Layout, name string) (string, error) {
 		return layout.ConfigPath(), nil
 	case name == backupBinPrefix+binaryName:
 		return layout.Binary(), nil
+	case name == helperArchivePath():
+		return layout.helperPath(), nil
 	case strings.HasPrefix(name, backupDataPrefix):
 		base := filepath.Base(name)
 		if base != name[len(backupDataPrefix):] {
