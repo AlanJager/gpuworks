@@ -75,6 +75,18 @@ func (t materialProofTiming) margin() time.Duration {
 	return time.Duration(t.entry.fall)*t.entry.inter + time.Second
 }
 
+// readBound is how long readyz may spend on its business read: the entry's
+// check timeout less half a second for the answer to reach the entry. A read
+// that cannot reach a leader would otherwise outlast the check, and the entry
+// would take the member out on timeouts instead of an answer it can log.
+func (t materialProofTiming) readBound() time.Duration {
+	return t.entry.timeout - readinessAnswerSlack
+}
+
+// readinessAnswerSlack is the part of the entry's check timeout kept for the
+// answer itself.
+const readinessAnswerSlack = 500 * time.Millisecond
+
 // reserve is the proof lifetime left when a renewal starts: one renewal as
 // slow as S ends without success, the retry interval passes, a second renewal
 // as slow as S succeeds, and the margin is still left.

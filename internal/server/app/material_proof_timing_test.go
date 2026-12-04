@@ -30,7 +30,8 @@ func TestMaterialProofTimingPerTier(t *testing.T) {
 			got := materialProofTimingFor(tier)
 			if got.slowRenewal != tc.slow || got.interval != tc.interval || got.margin() != tc.margin || got.reserve() != tc.reserve ||
 				got.cadence() != tc.cadence || got.window() != tc.window || got.unconfirmedLimit() != tc.unanswered ||
-				got.entry.fall != tc.fall || got.entry.timeout != tc.checkTimeout || got.entry.inter != 2*time.Second {
+				got.entry.fall != tc.fall || got.entry.timeout != tc.checkTimeout || got.entry.inter != 2*time.Second ||
+				got.readBound() != tc.checkTimeout-500*time.Millisecond {
 				t.Fatalf("timing %+v: margin %s reserve %s cadence %s window %s unanswered %s", got, got.margin(), got.reserve(), got.cadence(), got.window(), got.unconfirmedLimit())
 			}
 		})
@@ -57,6 +58,10 @@ func TestMaterialProofTimingRelations(t *testing.T) {
 		// A successful renewal as slow as S leaves the next one its reserve.
 		if timing.cadence() < timing.slowRenewal || timing.window()-timing.cadence() != timing.reserve() {
 			t.Errorf("%s: cadence %s window %s reserve %s", tier, timing.cadence(), timing.window(), timing.reserve())
+		}
+		// readyz answers inside the entry's check, read bound and all.
+		if bound := timing.readBound(); bound <= 0 || bound+readinessAnswerSlack != timing.entry.timeout {
+			t.Errorf("%s: read bound %s against the check timeout %s", tier, bound, timing.entry.timeout)
 		}
 		// The entry takes a member out before its business closes.
 		if taken := time.Duration(timing.entry.fall) * timing.entry.inter; taken > timing.margin()-time.Second {

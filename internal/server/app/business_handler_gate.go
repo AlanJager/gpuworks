@@ -222,11 +222,6 @@ func (g *businessHandlerGate) logReadinessRejection(r *http.Request, stage, reas
 	g.readinessLog.DebugContext(r.Context(), "business readiness rejected", attrs...)
 }
 
-func (g *businessHandlerGate) materialReady() bool {
-	eligibility := g.materialEligibility.Load()
-	return eligibility != nil && eligibility.Eligible()
-}
-
 // withdrawBusinessHandler closes admission and waits only for the generation
 // it withdrew. It returns the drain handle even on timeout, allowing a later
 // bounded wait before releasing that generation's resources.

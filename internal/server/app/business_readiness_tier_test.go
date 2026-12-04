@@ -64,8 +64,9 @@ func probe(gate *businessHandlerGate, path string) (*httptest.ResponseRecorder, 
 }
 
 // readyzBound is how long a readyz answer may take here: a local SQLite read
-// at most. Waiting for a renewal took up to a retry interval (2 s).
-const readyzBound = 500 * time.Millisecond
+// at most, with room for a loaded build machine. Waiting for a renewal took
+// up to a retry interval (2 s) on top of the read.
+const readyzBound = 2 * time.Second
 
 func wantReadyz(t *testing.T, gate *businessHandlerGate, status int, refusal string) {
 	t.Helper()

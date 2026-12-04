@@ -15,19 +15,6 @@ import (
 // The proof's window, cadence, retry interval and readiness margin come from
 // the cluster's storage tier: material_proof_timing.go.
 
-// materialProofPhase spreads member starts within the existing cadence. Mix
-// the full ID so nearby IDs and IDs with the same parity do not share a bucket.
-// Collisions affect scheduling only; every member still needs its own proof.
-func materialProofPhase(id uint64) time.Duration {
-	if id == 0 {
-		return 0
-	}
-	id = (id ^ (id >> 30)) * 0xbf58476d1ce4e5b9
-	id = (id ^ (id >> 27)) * 0x94d049bb133111eb
-	id ^= id >> 31
-	return time.Duration(id % uint64(materialReproofInterval))
-}
-
 // materialEligibility holds a short-lived, in-memory result of the full
 // candidate material proof. The deadline starts before the proof reads its
 // first byte, so a slow proof cannot extend the age of its earliest read.
@@ -69,7 +56,6 @@ type materialEligibility struct {
 	// caused was delivered, whether it was accepted as a fresh confirmation.
 	onOutcome func(proved bool)
 	proving   atomic.Bool
-	phase     time.Duration
 }
 
 func newMaterialEligibility(now func() time.Time, prove func(context.Context) (bool, error), interval time.Duration) *materialEligibility {
@@ -123,24 +109,6 @@ func (e *materialEligibility) setOnOutcome(fn func(proved bool)) {
 	e.mu.Lock()
 	e.onOutcome = fn
 	e.mu.Unlock()
-}
-
-// setProofPhase delays only the first proof. It is a no-op after Run starts,
-// so the default of zero still proves immediately.
-func (e *materialEligibility) setProofPhase(phase time.Duration) {
-	if e == nil || phase <= 0 {
-		return
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.running || e.stopped {
-		return
-	}
-	e.phase = phase
-}
-
-func (e *materialEligibility) provingNow() bool {
-	return e != nil && e.proving.Load()
 }
 
 // Eligible is the request-path check. Expiry is latched so a wall-clock

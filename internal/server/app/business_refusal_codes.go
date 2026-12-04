@@ -64,7 +64,7 @@ var businessRefusalCodes = []string{
 	refusalSessionsUnroutable, refusalTargetNotCurrent,
 	refusalProofNotEligible, refusalProofMissing, refusalProofExpired, refusalProofStopped,
 	refusalProofRunCanceled, refusalProofCanceled, refusalMemberRevoked, refusalIdentityConflict, refusalProofHeadroom, refusalProofEpochChanged,
-	refusalProofOwnerChanged, refusalRequestCanceled,
+	refusalProofOwnerChanged, refusalRequestCanceled, refusalRequestDeadline,
 	refusalNoKnownLeader, refusalNotTheLeader, refusalLeaderUnreachable,
 	refusalPeerUnidentified, refusalForwardNotReady, refusalPeerUndecided, refusalPeerNotAdmitted,
 	refusalStopping, refusalOther,

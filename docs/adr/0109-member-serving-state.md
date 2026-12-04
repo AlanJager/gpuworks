@@ -38,8 +38,8 @@
    | `RoleEpoch` | `DatabaseRole` 每由真变假一次加一 | 同上 | — |
    | `Route` | 到 `Leader` 的成员通道：`unknown`、`up`、`down` | ADR 0106 决策 3 的探测，判定规则不变（2 s，连续 2 次失败判不通，1 次成功判通，随档位放大），改由所有者运行；**混跑修正**：leader 的任何 HTTP 回答都说明通道通，带拒绝代码的 503（如 `not_the_leader`）不计成败，只有传输错误与 403（未被接纳）算失败。0106 最初的实现把非 204 一律算失败（合入前已按本行修正），先升级的 follower 会在约 4 s 后把还没升级的 leader 判为不通（旧 leader 对 `/_member/reach` 回 400）| 约 4–6 s，随档位放大 |
    | `Generation` | 业务代际是否已装上，及其序号 | 代际装配与撤回处，装上、撤下时各发布一次 | 0 |
-   | `ProofValidUntil`、`ProofRefusal` | 资格确认的有效期截止；最近一次否定结论的拒绝代码 | `materialEligibility`（按决策 10 的节拍续期：`standard` 每 5 s、`slow-storage` 每 10 s 开始一次），每次续期成功或失效时发布 | 发布即生效；相对真实情况最多 W − M（决策 10：`standard` 约 10 s，`slow-storage` 约 22 s） |
-   | `Maintenance` | `serving`、`upgrading` 等维护阶段 | 两个生产者，阶段不重叠：启动期（业务开放之前）读维护阶段的循环；业务开放期间由资格确认的写入失败带回（`store/cluster_serving_write.go:37`） | 1 s / 最多约 10 s |
+   | `ProofValidUntil`、`ProofRefusal` | 资格确认的有效期截止；最近一次否定结论的拒绝代码 | `materialEligibility`（按决策 10 的节拍续期：`standard` 每 5 s、`slow-storage` 每 10 s 开始一次），每次续期成功或失效时发布 | 发布即生效；续期成功时相对真实情况最多 W − M（决策 10：`standard` 约 10 s，`slow-storage` 约 22 s），续期一直没有答复时最多 4W（今天的承接，决策 10） |
+   | `Maintenance` | `serving`、`upgrading` 等维护阶段 | 两个生产者，阶段不重叠：启动期（业务开放之前）读维护阶段的循环；业务开放期间由资格确认的写入失败带回（`store/cluster_serving_write.go:37`） | 1 s / 最多一个续期节拍 R 加一次续期 S（决策 10：`standard` 约 7 s，`slow-storage` 约 15 s） |
    | `Startup` | `classifying`、`waiting_schema`、`proving`、`assembling`、`serving`、`stopping` | 启动与停止流程的每一步 | 0 |
    | `StorageHeadroom` | 成员数据目录的可用字节、总字节、按决策 7 算出的所需字节、级别（`ok`、`low`、`critical`）与采样时间 | 每 10 s 一次 `statfs`，加上找最新快照文件的大小 | 10 s |
 
@@ -106,7 +106,7 @@
 
    **不变式：readyz 与业务读同一份快照，条件来自同一组纯函数。** readyz 回 503，则此刻的业务请求也会被拒绝，代码相同；readyz 回 200，则此刻的业务请求会被处理（本地，或转给一个判定可达的 leader）。有意的例外只有三处，第一处在 readyz 503 一侧，后两处在 readyz 200 一侧：
    - **资格确认到期前的就绪余量 M 内**（决策 10），readyz 先回 503 `proof_headroom`，业务仍被处理：入口先停止选择这个成员，业务后关闭。M 是参考入口摘掉一个成员所需的时间加 1 s，例行续期的抖动不会跌进去。
-   - **观察不到 leader 时**（`LeaderFresh` 为假），readyz 仍回 200，业务回 503 `no_known_leader`，没有任何内容被提交，客户端可以重发。理由与数字见「不采用的方案」。被分区到少数派的成员续不了资格确认（续期是一次多数写），所以在失去多数后 W − M 内（决策 10：`standard` 约 10 s，`slow-storage` 约 22 s）由 `proof_headroom` 摘出入口；这个上界取决于集群自己的写路径，与选举快慢无关。
+   - **观察不到 leader 时**（`LeaderFresh` 为假），readyz 仍回 200，业务回 503 `no_known_leader`，没有任何内容被提交，客户端可以重发。理由与数字见「不采用的方案」。被分区到少数派的成员到不了 leader：第 5b 步之前，它的 readyz 的业务库读取在档位的读取时限内回 503 `request_deadline`，入口在 `fall` 次检查内摘掉它（决策 10：`standard` 约 7 s，`slow-storage` 约 20 s）。它续不了资格确认（续期是一次多数写），但今天没有答复的续期会承接接纳，最多到上次成功后 4W，过期之后还可能被一次没有答复的续期重新打开（决策 10 末段）；所以第 5b 步去掉读取之前，`proof_headroom` 要先按承接规则的修订在 W − M 内生效，那时这个上界才取决于集群自己的写路径、与选举快慢无关。
    - **所有成员都没有空间时**（决策 7），`business_write` 得到 507；读、推理、登录与 agent 接入照常，readyz 说的是这些。
 
    快照与真实情况之间的滞后由决策 1 表中各生产者的周期决定，本 ADR 不消除它，只保证两个回答出自同一份快照、不互相矛盾。
@@ -115,7 +115,7 @@
    - **观察不到 leader：** readyz 200；带令牌的 `/api/v1/healthz` 中 `business_ready` 跟随 `Ready`（为真）；升级进度中业务开放为真；业务请求 503 `no_known_leader`；新的 agent 控制连接 503 `no_known_leader`，中继不替它挂着等 leader，agent 经入口重连。
    - **资格确认过期：** 从 `ProofValidUntil` 到期起，代码是 `proof_expired`；资格确认的所有者发布「没有有效证明」之后（最多一个续期间隔）是 `proof_missing`。两个代码按这个先后出现，都是快照的函数。
 
-   **成员上的 readyz 不再执行业务库读取。** 今天 readyz 经路由跑一次 `CheckBusinessReads`（`api/readiness.go:15`），为了不让读取期间资格变化而发布过时的 200，gate 另有读后、发布前两次复核（`business_handler_gate.go:178-288`）。资格确认的多数写入走同一条到 leader 的路径（dqlite 上 follower 的读也转给 leader），说明「本成员的客户端此刻能到达一个可写的 leader」，至少与一次读取一样强，但更旧：最多约 10 s。这期间 readyz 看不到的有：业务表损坏（节点、用户，`store/business_readiness.go`）、公开设置文档无效、业务开放期间维护阶段的变化（今天每次 readyz 都核对，`RequireServingMaintenancePhase`）、装上了但坏掉的 API 路由。单机 server 的 readyz 不变。它作为单独的一步落地（决策 8 的 5b）。
+   **成员上的 readyz 不再执行业务库读取。** 今天 readyz 经路由跑一次 `CheckBusinessReads`（`api/readiness.go:15`），为了不让读取期间资格变化而发布过时的 200，gate 另有读后、发布前两次复核（`business_handler_gate.go:178-288`）。资格确认的多数写入走同一条到 leader 的路径（dqlite 上 follower 的读也转给 leader），说明「本成员的客户端此刻能到达一个可写的 leader」，至少与一次读取一样强，但更旧：续期成功时最多 W − M（决策 10：`standard` 约 10 s，`slow-storage` 约 22 s）。这期间 readyz 看不到的有：业务表损坏（节点、用户，`store/business_readiness.go`）、公开设置文档无效、业务开放期间维护阶段的变化（今天每次 readyz 都核对，`RequireServingMaintenancePhase`）、装上了但坏掉的 API 路由。单机 server 的 readyz 不变。它作为单独的一步落地（决策 8 的 5b）。
 
 4. **路径只在最外层分类一次，同一张表驱动生产代码和契约测试。** `memberstate` 里有一张表，每行是（方法、路径的精确值或前缀、`lane` 查询参数、路径类），另一个维度是接受连接的监听器的功能（由适配器传入）。路径类：
 
@@ -169,7 +169,7 @@
    - **集群模式下的 `SERVER_STORAGE_FULL` 只由服务状态给出，不从错误码推断**（见「不采用的方案」）。`IsStorageFull` 不变，单机行为不变。只有一两个投票成员、或两次采样之间就写满时，客户端得到的是一个普通的 5xx。
 
 8. **迁移顺序。** 线上格式基本不变（探针的状态码、`X-Gpuworks-Refusal`、成员通道的头都沿用）。可见的变化：
-   - 拒绝代码表里只出现在 readyz 的五个代码不再出现（`proof_epoch_changed`、`proof_owner_changed`、`renewal_unavailable`、`request_canceled`、`request_deadline`；`proof_headroom` 保留），随 5b；其中 `renewal_unavailable`、`request_deadline` 只出自 readyz 等续期，已随决策 10 先去掉；
+   - 拒绝代码表里只出现在 readyz 的五个代码不再出现（`proof_epoch_changed`、`proof_owner_changed`、`renewal_unavailable`、`request_canceled`、`request_deadline`；`proof_headroom` 保留），随 5b；其中 `renewal_unavailable` 只出自 readyz 等续期，已随决策 10 先去掉，`request_deadline` 随决策 10 改指 readyz 的业务库读取超过读取时限；
    - 决策 7 新增的码、诊断检查、交接、507 与摄入限流；
    - 只开网关功能的监听器上，不是 leader 的成员不再转发控制台与管理接口；
    - 本成员自己让位时立即停止接纳（决策 1 末段）；资格确认过期而没有否定结论时代际保留一个资格确认窗口 W 的宽限期（随档位，决策 10），其间业务回 503 `proof_expired`，会话不断（决策 9，2026-12-03 补充）。
@@ -203,7 +203,7 @@
    - 余量不够时 readyz 先等一次进行中的续期，最多一个重试间隔（2 s），回答因此超过入口的检查超时。
 
    改为：
-   - **readyz 不等续期。** 它按此刻的状态立即回答：资格确认已在余量内时，在业务库读取之前就回 503 `proof_headroom`；读取之后、发布之前按同一条规则再判一次（读取期间可能跨过余量）。不等待，不开始任何证明。这是第 5a 步「readyz 由快照回答」的一部分，用今天的结构先行：规则是 `ProofValidUntil − now ≥ M`，M 取自档位的时序；所有者落地后 `Ready` 读快照里的 `ProofValidUntil` 与同一个 M。只出自等待的两个拒绝代码 `renewal_unavailable`、`request_deadline` 不再出现。
+   - **readyz 不等续期。** 它按此刻的状态立即回答：资格确认已在余量内时，在业务库读取之前就回 503 `proof_headroom`；读取之后、发布之前按同一条规则再判一次（读取期间可能跨过余量）。不等待，不开始任何证明。这是第 5a 步「readyz 由快照回答」的一部分，用今天的结构先行：规则是 `ProofValidUntil − now ≥ M`，M 取自档位的时序；所有者落地后 `Ready` 读快照里的 `ProofValidUntil` 与同一个 M。只出自等待的 `renewal_unavailable` 不再出现。第 5b 步之前 readyz 仍做一次业务库读取，这次读取以档位的检查超时减 0.5 s 为限（`standard` 1.5 s，`slow-storage` 4.5 s）：到不了 leader 的成员（与两个对等方都断开，或一次比检查还长的选举）在检查超时之内回 503 `request_deadline`，不让入口的检查超时，入口日志里也有代码可查。`request_deadline` 因此改指「readyz 的业务库读取没有在读取时限内完成」，随 5b 一起去掉。
    - **余量只决定入口要不要摘掉这个成员。** 业务准入仍只看 `now < ProofValidUntil`，与今天相同。M 是参考入口在 readyz 变成 503 之后摘掉成员所需的时间加 1 s，所以 `proof_headroom` 的意思是「这个成员快要停止接纳了」，例行续期的抖动不触发它。
    - **资格确认真的过期的成员照旧立即回 503**（`proof_expired`，之后 `proof_missing`）：在 gate 的入口处判定，不经业务库读取，也不等任何东西。
 
@@ -214,20 +214,22 @@
    - 节拍 R = max(G, 2S)：从一次续期开始到下一次开始的间隔，成功后休息 R − d（d 为这次续期的用时）。不短于 G，空闲时不比今天写得更频繁；不短于 2S，例行续期在共用的慢存储上最多占一半时间。R ≥ S 保证一次慢到 S 的成功续期之后，下一次开始时仍剩 Reserve。
    - 窗口 W = Reserve + R；没有答复时继续接纳的上限是 4W（倍数与今天相同）。
 
-   | 档位 | S | `inter` / `fall` | I | M | Reserve | R | W | 失去多数后摘出（W − M） | 4W |
-   |---|---|---|---|---|---|---|---|---|---|
-   | `standard` | 1.5 s | 2 s / 2 | 2 s | 5 s | 10 s | 5 s | 15 s | 10 s | 60 s |
-   | `slow-storage` | 5 s | 2 s / 3 | 2 s | 7 s | 19 s | 10 s | 29 s | 22 s | 116 s |
-   | `slow-storage@100ms` | 5 s | 2 s / 3 | 4 s | 7 s | 21 s | 10 s | 31 s | 24 s | 124 s |
-   | `slow-storage@200ms` | 5 s | 2 s / 3 | 8 s | 7 s | 25 s | 10 s | 35 s | 28 s | 140 s |
+   | 档位 | S | `inter` / `fall` / `timeout check` | 读取时限 | I | M | Reserve | R | W | W − M | 4W | 少数派摘出（第 5b 步之前） |
+   |---|---|---|---|---|---|---|---|---|---|---|---|
+   | `standard` | 1.5 s | 2 s / 2 / 2 s | 1.5 s | 2 s | 5 s | 10 s | 5 s | 15 s | 10 s | 60 s | 约 7 s |
+   | `slow-storage` | 5 s | 2 s / 3 / 5 s | 4.5 s | 2 s | 7 s | 19 s | 10 s | 29 s | 22 s | 116 s | 约 20 s |
+   | `slow-storage@100ms` | 5 s | 2 s / 3 / 5 s | 4.5 s | 4 s | 7 s | 21 s | 10 s | 31 s | 24 s | 124 s | 约 20 s |
+   | `slow-storage@200ms` | 5 s | 2 s / 3 / 5 s | 4.5 s | 8 s | 7 s | 25 s | 10 s | 35 s | 28 s | 140 s | 约 20 s |
+
+   W − M 是资格确认停止续期后 `proof_headroom` 出现的时间，只在续期得到答复（成功或否定结论）时成立；续期一直没有答复时，今天的承接让接纳最多延续到上次成功后 4W。少数派摘出是第 5b 步之前的实际路径：每次检查在读取时限内得到 503 `request_deadline`，入口在 `fall` 次检查后摘掉成员，约 `fall × (inter + 读取时限)`。
 
    S 的取值：`standard` 假定存储的同步写不会卡到 150 ms 的让位时间，一次续期是几次提交加一轮对等方的授予；1.5 s 就是今天 10 s 预留的含义（I 加一次 3 s 的续期，等于两次 1.5 s 的尝试加 I），所以 `standard` 的 W、M 与今天相同，只有休息从「最多 4 s」变成「节拍 5 s 减续期用时」。`slow-storage` 取 S = G：soak 集群上例行续期 1–3 s、单次复制日志写入 0.5–3.9 s，一次尝试里的成员资格授予超过 G 就已经失败，所以 S = G 盖住每一次例行续期，预算里那次失败的尝试就是一次用满授予超时的尝试。S 不随延迟放大，因为授予超时本身不放大（`store.ClusterMembershipGrantTimeout`）。
 
-   **参考入口按档位给出**（运维文档）：`standard` 为 `inter 2s fall 2 rise 2`、`timeout check 2s`；`slow-storage`（任意延迟）为 `inter 2s fall 3 rise 2`、`timeout check 5s`。readyz 不再等续期，检查超时只需盖过它的业务库读取（第 5b 步之前仍读库）：慢存储上这次读取转给 leader，可能跟着一次慢提交卡住，所以取 G；`fall 3` 让一次卡住的读取不摘掉成员。keepalived 的 `vrrp_script` 取相同的 `interval`、`fall`、`rise`，脚本超时等于 `timeout check`。用别的 `inter`、`fall` 时，只要 `fall × inter ≤ M − 1 s`，摘除就仍先于业务关闭。
+   **参考入口按档位给出**（运维文档）：`standard` 为 `inter 2s fall 2 rise 2`、`timeout check 2s`；`slow-storage`（任意延迟）为 `inter 2s fall 3 rise 2`、`timeout check 5s`。readyz 不再等续期，检查超时只需盖过它的业务库读取（第 5b 步之前仍读库），读取的时限取检查超时减 0.5 s：慢存储上这次读取转给 leader，可能跟着一次慢提交卡住，所以检查超时取 G；`fall 3` 让一次卡住的读取不摘掉成员。keepalived 的 `vrrp_script` 取相同的 `interval`、`fall`、`rise`，脚本超时等于 `timeout check`。用别的 `inter`、`fall` 时，只要 `fall × inter ≤ M − 1 s`，摘除就仍先于业务关闭。
 
-   **代价：** `slow-storage` 上失去多数的成员约 22 s（不再是约 10 s）后才由 `proof_headroom` 摘出入口；这期间经它的业务请求回 503 `no_known_leader` 或 `leader_unreachable`，没有内容被提交。没有答复时继续接纳的上限、成员之间连接接受一份已确认成员名单的时长（`memberRouteMembershipAge` 取 W，`memberRouteUnansweredAge` 取 4W）与决策 9 的宽限期都按同一个 W 变长。空闲时每个成员的续期从约每 4 s 一次变为每 5 s（`standard`）、每 10 s（`slow-storage`）一次。
+   **代价：** 失去多数的成员第 5b 步之前由 readyz 的读取时限摘出（`standard` 约 7 s，`slow-storage` 约 20 s），这期间经它的业务请求回 503 `no_known_leader` 或 `leader_unreachable`，没有内容被提交；它的资格确认按今天的承接最多延续到上次成功后 4W（`slow-storage` 由 60 s 变为 116 s），过期后还可能被一次没有答复的续期重新打开，这一点由承接规则的修订解决。没有答复时继续接纳的上限、成员之间连接接受一份已确认成员名单的时长（`memberRouteMembershipAge` 取 W，`memberRouteUnansweredAge` 取 4W）与决策 9 的宽限期都按同一个 W 变长；其中 `memberRouteUnansweredAge` 也是存储中断期间被撤销的成员仍被对等方接受的上限，`slow-storage` 上由 60 s 变为 116 s。共用存储的一次长卡顿仍会让三个成员一起离开入口：预留减余量是 2S + I（`slow-storage` 12 s），卡顿跨过两次续期（约 7 s 以上）就跌进余量，卡顿超过约 12 s 时三个成员同时回 `proof_headroom`、入口池被摘。这时集群本来就提交不了，摘掉是对的；soak 上偶发的约 56 s 卡顿就是这种情形，1.6 s、3.9 s 的卡顿在预留之内。空闲时每个成员的续期从约每 4 s 一次变为每 5 s（`standard`）、每 10 s（`slow-storage`）一次。
 
-   **与其他决策的关系：** 决策 1 表中 `ProofValidUntil` 一行、决策 3 的 `Ready` 与第一处例外、决策 9 的宽限期已按本决策改写。`HoldWindow`（决策 2，10 s × 档位）在 `slow-storage` 上短于 W − M（22 s），取舍中「与 `proof_headroom` 摘出的时间相同」只对 `standard` 成立；第 6 步落地持有期时再定是否改取 W − M。
+   **与其他决策的关系：** 决策 1 表中 `ProofValidUntil` 一行、决策 3 的 `Ready` 与第一处例外、决策 9 的宽限期已按本决策改写。`HoldWindow`（决策 2，10 s × 档位）与少数派第 5b 步之前的摘出时间（约 7 s、约 20 s）同一量级，与 W − M 只在 `standard` 上相同；第 6 步落地持有期时再定是否改取 W − M。
 
 ## 不采用的方案
 
@@ -240,7 +242,7 @@
   | `slow-storage@200ms`（新鲜期 12 s） | 恢复目标约 10.5 s | 约 0 | 临界，长尾即被摘 |
   | 共享存储卡顿（soak 第 1 轮 56 s） | 约 56 s | 约 54 s | 整个池被摘约 54 s，再加 2–4 s |
 
-  池被摘时，TCP 模式的 HAProxy 接受连接后直接关闭：客户端得到的是复位或空回答，而不是今天立即可重发、带 `X-Gpuworks-Refusal` 的 503 `no_known_leader`；控制台无法显示选举或升级状态，升级进度经入口也不可达；agent 连不上而退避。若客户的负载均衡用 `fall 1`（其他负载均衡器与 k8s readiness 常见），`slow-storage` 上每次选举都会摘掉整个入口。一次 L2 用例钉不住这种长尾。少数派成员仍由 `proof_headroom` 在约 10 s 内摘出（决策 3）；以后要更快时，用一个由档位推出的单独窗口（不短于 `RecoveryTarget()` 加一个观察周期），不复用 3 s 的业务新鲜期。
+  池被摘时，TCP 模式的 HAProxy 接受连接后直接关闭：客户端得到的是复位或空回答，而不是今天立即可重发、带 `X-Gpuworks-Refusal` 的 503 `no_known_leader`；控制台无法显示选举或升级状态，升级进度经入口也不可达；agent 连不上而退避。若客户的负载均衡用 `fall 1`（其他负载均衡器与 k8s readiness 常见），`slow-storage` 上每次选举都会摘掉整个入口。一次 L2 用例钉不住这种长尾。少数派成员第 5b 步之前由 readyz 的读取时限摘出（决策 10：`standard` 约 7 s，`slow-storage` 约 20 s），之后由 `proof_headroom` 在 W − M 内摘出（须先按承接规则的修订）；以后要更快时，用一个由档位推出的单独窗口（不短于 `RecoveryTarget()` 加一个观察周期），不复用 3 s 的业务新鲜期。
 - **给 `IsStorageFull` 补 go-dqlite 的错误码。** leader 本地写失败时，数据库辅助程序把 `RAFT_NOSPACE` 与其他未单独映射的 raft 失败一起转成 `SQLITE_IOERR`（10）加固定文本 `leader exec failed`（GWKS-656 的调查，原生层 `gateway.c` 的映射表），客户端分不出磁盘满与别的 I/O 错误；辅助程序唯一给出的 `SQLITE_FULL` 是数据库达到页数上限，与磁盘无关。按这个码猜磁盘满违反 ADR 0067。三个投票成员时，写满 leader 卷的那一笔通常还被确认成功，原生层修复后 leader 上未提交的请求得到 `SQLITE_IOERR_LEADERSHIP_LOST`，驱动已经会在新 leader 上重试。
 - **按 HTTP 方法拒绝写入。** `POST /v1/chat/completions` 与登录都会被拦住；改按路径类（决策 4）。
 
@@ -248,8 +250,8 @@
 
 前五项由产品负责人 2026-12-02 确认。
 
-- **观察不到 leader 时 readyz 仍是 200。** 代价是选举期间经这个成员的业务得到 503 `no_known_leader`，少数派成员最多 W − M（`standard` 约 10 s，`slow-storage` 约 22 s，决策 10）后才离开入口；换来的是慢存储与存储卡顿时入口不被整体摘掉。
-- **readyz 不再读库，作为第 5b 步。** 失去的是最多约 10 s 内对业务表损坏、维护阶段变化与坏掉的路由的察觉，这个窗口就是资格确认自己的窗口；换来的是 readyz 与业务出自同一份快照，以及删掉 gate 里两层复核。5a 先于它落地。
+- **观察不到 leader 时 readyz 仍是 200。** 代价是选举期间经这个成员的业务得到 503 `no_known_leader`，少数派成员第 5b 步之前约 7 s（`standard`）、约 20 s（`slow-storage`）后才离开入口（决策 10）；换来的是慢存储与存储卡顿时入口不被整体摘掉。
+- **readyz 不再读库，作为第 5b 步。** 失去的是 W − M（`standard` 约 10 s，`slow-storage` 约 22 s，决策 10）内对业务表损坏、维护阶段变化与坏掉的路由的察觉，这个窗口就是资格确认自己的窗口；换来的是 readyz 与业务出自同一份快照，以及删掉 gate 里两层复核。5a 先于它落地。
 - **少数派的旧 leader 在持有期后放开会话，`HoldWindow` = 10 s × 档位**，在 `standard` 上与 `proof_headroom` 把它摘出入口的时间相同（`slow-storage` 上短于后者，见决策 10）：持有期内的一次普通选举或存储卡顿不赶走会话；之后 `server_dial` 节点与经它中继的 agent 都能接到多数派的 leader。代价有两个：
   - **自己放开：** 一个仍在多数派里、但自己的观察连续失败超过持有期的 leader（例如 helper 被饿住，每次尝试都超过 2 s、持续 10 s）会放开全部会话（1000 个），恢复后再重连。这样的成员的资格确认同样在过期，所以可以接受；
   - **`server_dial` 的退避：** 这些节点在 `HoldWindow` 加一个退避步长内才接到新 leader（决策 2 的表）。
@@ -260,7 +262,7 @@
 - **提前交出 leader 多一次计划内的 leader 变化。** 换来的是避开一次「写满、退出、3 秒后重启」；交接期间进行中的推理流按 0096 保留，而进程退出时它们会断。
 - **资格确认过期的宽限期为一个资格确认窗口**（决策 9，2026-12-03 已接受；`standard` 15 s，`slow-storage` 29 s，决策 10）：同一个成员重新当选、资格确认很快恢复时，业务中断从约 12 s 缩短到约 1 s；代价是一次真的证明不了的过期要多占一个窗口的会话与工作者（这期间不接纳业务），之后与今天一样撤下；控制器在宽限期开始时停下、恢复后重新开始领导，比重新装配整个代际快得多。不选「过期即撤下」：撤下与重新装配的代价在慢存储上约 11 s，远大于一次续期。
 - **本成员自己让位时立即停止按领导者行事**（决策 1 末段，2026-12-03 已接受）：让位之后不再按一个还新鲜的旧观察接纳请求约 3 s；代价是让角色记录在安全方向上作为依据：一条误报带来一个观察周期的拒绝，并且同样触发 `CrossedLoss`，控制器停下、未完成的放置回滚、调度代际前进，下一次观察回答本成员时按 `GainedLeadership` 重新开始领导。
-- **资格确认的时序随档位，readyz 不等续期**（决策 10）：慢存储上例行续期不再让整个入口池被摘，readyz 的回答不再超过入口的检查超时；代价是 `slow-storage` 上失去多数的成员约 22 s 后才离开入口，没有答复时继续接纳最多约 116 s。不选「只把 readyz 的等待去掉」：余量不变时三个成员照样一起跌破，只是更快地回 503。不选「把余量调小」：余量是入口摘掉成员所需的时间，小于它时业务先于摘除关闭。
+- **资格确认的时序随档位，readyz 不等续期**（决策 10）：慢存储上例行续期不再让整个入口池被摘，readyz 的回答不再超过入口的检查超时；代价是 `slow-storage` 上失去多数的成员约 20 s 后才离开入口，没有答复时继续接纳最多约 116 s（承接规则另行修订）。不选「只把 readyz 的等待去掉」：余量不变时三个成员照样一起跌破，只是更快地回 503。不选「把余量调小」：余量是入口摘掉成员所需的时间，小于它时业务先于摘除关闭。
 - **生产者仍要轮询。** 数据库角色只能问出来（helper 协议里没有推送，角色记录不是带版本的协议），成员通道只能探出来。本 ADR 消掉的是消费方的轮询和重复的生产者；角色记录只用来提早一次观察，不作为判断依据。
 - **一个新包。** 规则与表放在不带标签的叶子包里，测试在开源 CI 里每次都跑；代价是多一层适配器把 `cluster`、`store` 的事实翻译成快照。
 - **不做大改。** 会话仍只在 leader 进程里（ADR 0071 决策 18 与 `member_forward.go` 文件头的服务模型不变）；本 ADR 只给这个模型一个状态所有者。
@@ -295,10 +297,10 @@
 - **棘轮：** 决策 2 表中被取代的轮询删掉之后，`member_*`、`hub/`、`business_gate_reopen.go`、`business_readiness_wait.go` 里不再出现观察服务状态的定时器，由一个测试或 `scripts/arch-constraints.txt` 的预算守护；白名单只有 0110 的 `hub/session_end.go` 兜底与决策 2 列出的保留项。
 - **本成员自己让位**（第 4 步）：角色记录说本成员让位后，下一份快照的 `DatabaseRole` 为假、`HoldsSessions` 仍为真、`Decide` 拒绝 `no_known_leader`，不等观察；让位之前开始、之后才返回「本成员是 leader」的观察被丢弃（用可注入的观察函数固定先后）；让位之后开始的观察回答本成员时 `LeaderFresh` 恢复、`RoleEpoch` 前进、`GainedLeadership` 为真；回答别的成员的旧观察照常接受。
 - **资格确认过期的宽限期**（第 2b 步，先在 master 上失败）：过期而没有否定结论时代际不撤下（同一个代际对象、会话仍在 hub 表里、成员通道上的服务仍在），期间新的业务请求、agent 接入与 readyz 回 503 `proof_expired`，经闸门的写入被拒绝，控制器停下；agent 的上报照常落库；宽限期内续期成功后不重新装配就恢复，一次业务请求立即成功，控制器重新开始领导；**过期前开出的一个慢推理流在跑时**续期成功，下一个业务请求同样立即成功（闸门在有在途事务时也能按同一代际重新打开），而闸门在宽限期里又被别的原因挂起过时不重新打开；宽限期内得到否定结论、或出现别的关闭原因时立即撤下；宽限期用完时撤下。用假时钟与可注入的资格确认结果驱动。L2：在 leader 上制造一次约 2–3 s 的存储卡顿，让同一个成员重新当选，断言业务中断不超过资格确认恢复的时间加一个周期，且 follower 不出现 `leader_unreachable`。
-- **L2 三成员**（带标签，需要 helper，在企业仓库的流水线里以 `GPUWORKS_TEST_STRICT=1` 跑，按测试先行一步的矩阵）：kill -9 helper 后 server 以码退出，模拟 `Restart=always` 的监督拉起后成员重新就绪；只断一个 follower 到 leader 的成员通道；**隔离 leader**：它的控制器在新鲜期后停下，持有期后放开会话，`server_dial` 节点在上界内接到多数派的 leader，少数派成员在 W − M 内（决策 10）readyz 503 `proof_headroom`；leader 卷 ENOSPC 后在监督下恢复（GWKS-656 的 dm-delay 配方）。全程检查 readyz 与业务的说法符合决策 3。
+- **L2 三成员**（带标签，需要 helper，在企业仓库的流水线里以 `GPUWORKS_TEST_STRICT=1` 跑，按测试先行一步的矩阵）：kill -9 helper 后 server 以码退出，模拟 `Restart=always` 的监督拉起后成员重新就绪；只断一个 follower 到 leader 的成员通道；**隔离 leader**：它的控制器在新鲜期后停下，持有期后放开会话，`server_dial` 节点在上界内接到多数派的 leader，少数派成员的 readyz 在读取时限内回 503 `request_deadline`，入口在 `fall` 次检查内摘掉它（决策 10）；leader 卷 ENOSPC 后在监督下恢复（GWKS-656 的 dm-delay 配方）。全程检查 readyz 与业务的说法符合决策 3。
 - **余量：** 纯函数测试覆盖级别计算（下限、两次采样的回升、阈值上下）；`statfs` 经可注入的接口测试失败与零值；交接选目标（只选 `ok`、交接前复问、冷却期内与维护阶段不是 `serving` 时不交接、都不 `ok` 时不交接并对 `business_write` 回 507）；摄入限流在 `critical` 时生效：遥测流照常被读、日志被丢弃并留下缺口标记、没有堆积的流与协程，恢复后照常入库；`agent_enroll` 类不受 507 影响；集群模式下 `SQLITE_IOERR` 的写入失败不被当成 507。L2：leader 卷用小 loop 设备逐步写满，在 `critical` 时交出 leader，原 leader 不退出；三个成员都小卷时 leader 对管理写入回 507、推理与登录照常、空间释放后恢复。
 
-- **资格确认的时序与 readyz 不等续期**（决策 10）：时序推导是不带标签的纯函数测试（每个档位的数字、Reserve、R ≥ S、`fall × inter ≤ M − 1 s`）；假时钟按 `slow-storage` 的续期用时跑上百个续期周期（含失败一次再成功），readyz 一次也不回 `proof_headroom`；续期正在进行、余量内与过期时 readyz 都立即回答（断言回答时没有任何证明完成、没有等待）；续期一直失败时 readyz 先于业务关闭变为 503。带 `dqlite` 标签的三成员测试用真实 helper 与按 `slow-storage` 推出的时序，在续期进行中检查 readyz 立即 200。
+- **资格确认的时序与 readyz 不等续期**（决策 10）：时序推导是不带标签的纯函数测试（每个档位的数字、Reserve、R ≥ S、`fall × inter ≤ M − 1 s`）；假时钟按 `slow-storage` 的续期用时跑上百个续期周期（含失败一次再成功），readyz 一次也不回 `proof_headroom`；续期正在进行、余量内与过期时 readyz 都立即回答（断言回答时没有任何证明完成、没有等待）；续期一直失败时 readyz 先于业务关闭变为 503。带 `dqlite` 标签的三成员测试用真实 helper 与按 `slow-storage` 推出的时序，在续期进行中检查 readyz 立即 200；另一个三成员测试停掉两个对等方，断言留下的成员的 readyz 在检查超时之内回 503 `request_deadline`（在 master 上失败：读取等满 5 s，回答不带代码）。
 
 ## 实施
 

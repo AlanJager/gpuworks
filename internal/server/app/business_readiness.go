@@ -3,6 +3,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -16,6 +18,11 @@ import (
 // tier's readiness margin left is about to stop admitting and says so at
 // once, before the business read; one whose proof has expired was already
 // refused at the gate's entry.
+//
+// The business read is bounded by the tier's entry check: a member that can
+// reach no leader (cut off from its peers, or in an election longer than the
+// check) answers 503 request_deadline inside the check timeout instead of
+// letting the check time out. The read leaves with step 5b of ADR 0109.
 //
 // The rule is the proof's readyAt on the current result, so a member state
 // snapshot carrying the proof's validity can answer the same without this
@@ -34,8 +41,12 @@ func (g *businessHandlerGate) serveReadiness(w http.ResponseWriter, r *http.Requ
 	// this fixed response; a successful read is published after a final
 	// generation and proof check. The read is never repeated, and ordinary
 	// in-flight business keeps its existing lifecycle.
-	response := &capturingResponse{}
-	handler.ServeHTTP(response, r)
+	response, missed := g.boundedReadinessRead(r, active, handler, eligibility.readinessReadBound())
+	if missed {
+		g.refuse(w, r, refusalRequestDeadline)
+		g.logReadinessRejection(r, "read_bound", refusalRequestDeadline, started, 0, 0)
+		return
+	}
 	if current, reason := g.readinessCurrent(r, active, eligibility, epoch); !current {
 		g.refuse(w, r, reason)
 		g.logReadinessRejection(r, "post_sql", reason, started, 0, 0)
@@ -50,7 +61,45 @@ func (g *businessHandlerGate) serveReadiness(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+	// The margin check is the last decision; the generation it stood on must
+	// still be the one answering.
+	if current, reason := g.readinessCurrent(r, active, eligibility, epoch); !current {
+		g.refuse(w, r, reason)
+		g.logReadinessRejection(r, "final_publish", reason, started, 0, 0)
+		return
+	}
 	response.replay(w)
+}
+
+// boundedReadinessRead runs readyz's business read for at most bound. A read
+// that cannot reach a leader may take longer than its context to give up
+// (the database client retries its connection), so the answer does not wait
+// for it: past the bound the read is cancelled and left to finish on its
+// own, still counted against the generation, so a withdrawal drains it. The
+// buffered response is then never read again. missed reports a read that did
+// not answer within the bound.
+func (g *businessHandlerGate) boundedReadinessRead(r *http.Request, active *businessHandler, handler http.Handler, bound time.Duration) (*capturingResponse, bool) {
+	response := &capturingResponse{}
+	read, cancelRead := context.WithTimeout(r.Context(), bound)
+	// This request already holds the generation, so it is not drained yet.
+	g.mu.Lock()
+	active.inFlight++
+	g.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer g.leave(active)
+		handler.ServeHTTP(response, r.WithContext(read))
+	}()
+	select {
+	case <-done:
+		missed := response.status != http.StatusOK && errors.Is(read.Err(), context.DeadlineExceeded) && r.Context().Err() == nil
+		cancelRead()
+		return response, missed
+	case <-read.Done():
+		cancelRead()
+		return nil, r.Context().Err() == nil
+	}
 }
 
 // readinessCurrent reports whether the generation and the proof a readiness
@@ -98,6 +147,16 @@ func (e *materialEligibility) readinessMargin() time.Duration {
 	return e.timing.margin()
 }
 
+// readinessReadBound is how long readyz may spend on its business read.
+func (e *materialEligibility) readinessReadBound() time.Duration {
+	if e == nil {
+		return materialProofTimingFor(storagetier.Standard).readBound()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.timing.readBound()
+}
+
 // proofWindow is the lifetime of one proof at the worker's timing.
 func (e *materialEligibility) proofWindow() time.Duration {
 	if e == nil {
@@ -123,14 +182,15 @@ func (e *materialEligibility) readinessEpochMatchesResult(epoch uint64) (bool, s
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.epoch != epoch {
-		return false, "epoch_changed"
-	}
+	// A stopped or cancelled worker says so; both also move the epoch.
 	if e.stopped {
 		return false, "stopped"
 	}
 	if e.runCtx != nil && e.runCtx.Err() != nil {
 		return false, "run_canceled"
+	}
+	if e.epoch != epoch {
+		return false, "epoch_changed"
 	}
 	return true, ""
 }
