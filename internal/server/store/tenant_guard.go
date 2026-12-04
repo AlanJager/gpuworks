@@ -36,9 +36,10 @@ import (
 //     table replaces a conflicting row (OR REPLACE), and no INSERT, UPDATE
 //     or DELETE clause writes a table other than the statement's
 //     (writeClauseReach);
-//   - no raw SQL, join (by table or by association), subquery or table
-//     expression other than the bare table name (an alias, a list)
-//     reaches a tenant-owned table, in any part of the statement (its
+//   - from any handle but the cross-tenant one, no raw SQL, join (by table
+//     or by association), subquery or table expression other than the bare
+//     table name (an alias, a list) reaches a tenant-owned table, in any
+//     part of the statement (its
 //     WHERE, selected columns, FROM clause, GROUP BY, HAVING, ORDER BY or
 //     RETURNING, and the values an insert or update writes) and in a
 //     subquery however deeply nested; a column qualified by the statement's
@@ -46,7 +47,13 @@ import (
 //     argument the check cannot read is refused;
 //   - a statement on a tenant child table, which stores no tenant, names
 //     its parent rows and every one is the handle's tenant's
-//     (tenant_guard_child.go, ADR 0099 decision 2).
+//     (tenant_guard_child.go, ADR 0099 decision 2);
+//   - the cross-tenant handle reads, updates and deletes rows of every
+//     tenant, in raw SQL, joins and subqueries too: its call sites are
+//     listed by function in scripts/arch-constraints.md, which make
+//     check-architecture compares with the code. It never inserts, in raw
+//     SQL either, and its clauses write only the statement's own table and
+//     replace no conflicting row.
 //
 // Outside the check: the migrations, the in-memory schema replay and the
 // statements the check issues itself, each marked where it starts
@@ -124,8 +131,19 @@ func checkStatement(tx *gorm.DB, update bool) {
 	}
 	g := guarded()
 	st := tx.Statement
+	across := flagged(tx, tenantGuardAcross)
 	if st.SQL.Len() > 0 {
 		sql := st.SQL.String()
+		if across {
+			// The cross-tenant handle's call sites are listed by function
+			// (scripts/arch-constraints.md), so its raw SQL may read and
+			// delete rows of every tenant; it writes them only through
+			// GORM (tenant_guard_across.go).
+			if reason := g.acrossRawReason(sql); reason != "" {
+				refuseStatement(tx, reason)
+			}
+			return
+		}
 		if g.ownedName.MatchString(sql) {
 			if !issuedByATest(tx) {
 				refuseStatement(tx, "raw SQL on a tenant-owned table: "+sql)
@@ -136,8 +154,17 @@ func checkStatement(tx *gorm.DB, update bool) {
 		return
 	}
 	table, reason := statementTable(st)
-	if reason == "" {
-		reason = writeClauseReach(st, table)
+	if writes := writeClauseReach(st, table); across {
+		// A join, subquery or table expression of the cross-tenant handle
+		// reads what its listed call site may read anyway; a clause that
+		// writes another table or replaces a conflicting row is refused as
+		// from any handle.
+		if writes != "" {
+			refuseStatement(tx, writes)
+		}
+		return
+	} else if reason == "" {
+		reason = writes
 	}
 	if reason == "" && update {
 		reason = writtenValuesReach(st, table, true)
@@ -150,12 +177,12 @@ func checkStatement(tx *gorm.DB, update bool) {
 		reason = reachesTenantTable(st)
 	}
 	if reason != "" {
-		if _, marked := handleTenant(tx); marked || flagged(tx, tenantGuardAcross) || !issuedByATest(tx) {
+		if _, marked := handleTenant(tx); marked || !issuedByATest(tx) {
 			refuseStatement(tx, reason)
 		}
 		return
 	}
-	if !isTenantTable(table) || flagged(tx, tenantGuardAcross) {
+	if !isTenantTable(table) {
 		return
 	}
 	want, ok := handleTenant(tx)
