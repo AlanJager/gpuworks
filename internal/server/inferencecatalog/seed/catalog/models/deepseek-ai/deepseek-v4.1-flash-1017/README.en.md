@@ -1,11 +1,12 @@
 # DeepSeek-V4.1-Flash-1017
 
-The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes for four engines:
+The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes for five engines:
 
 - **SGLang**, from the [SGLang cookbook](https://docs.sglang.io/cookbook/autoregressive/DeepSeek/DeepSeek-V4_1). It needs the dedicated `lmsysorg/sglang:dev-dsv41` image (CUDA 13); the V4 image or older runners will not work.
 - **vLLM (NVIDIA)**, from the [vLLM recipe](https://github.com/vllm-project/recipes/blob/main/models/deepseek-ai/DeepSeek-V4.1-Flash.yaml). It needs vLLM 0.31.0 or later; Ascend uses the separate vLLM-Ascend image below.
 - **DeepInfer**, DeepSeek's open-source inference framework [DeepInfer](https://github.com/deepseek-ai/DeepInfer) at commit `774ce24`. The image `gpuworks/deepinfer:774ce24-r9` adds an OpenAI-compatible HTTP server (DeepSeek's deepseek-recipe protocol layer), a single-node local Engram fetch and a multi-node request relay. It serves text input only; the open-source release has no prefill/decode disaggregation.
 - **pico-dgx-ds4**, the community project [pico-dgx-ds4](https://github.com/Picom-code/pico-dgx-ds4) (MIT, v2.0 = commit `22a39ac`), which runs this model TP4 on four DGX Spark (GB10) boxes with RoCE between the ranks. The weights are pre-converted per rank and published on ModelScope as `gpuworks/DeepSeek-V4.1-Flash-1017-pico-dgx-ds4-tp4`, one subfolder per rank (about 128 GB); each node downloads only its own. The image `gpuworks/pico-dgx-ds4:v2.0-22a39ac-r7` carries pico's engine and front end plus a launcher that writes pico's fleet configuration from the platform's peers file (for a RoCE switch or for a cabled ring, see `--topology`), probes the RoCE GID in the container, and starts the OpenAI-compatible front end on rank 0.
+- **Hyperflare**, NVIDIA's open-source local inference server [Hyperflare](https://github.com/NVIDIA/hyperflare-inference) (the Flare CLI and the Helios Rust runtime; a research prototype for SM120/SM121). It does not load the original checkpoint but a prepared runtime core: the weights, kernels compiled for the RTX PRO 6000 and captured CUDA graphs in one package, served without Python. The template uses Local Inference Lab's published 4 × RTX PRO 6000 core `local-inference-lab/DeepSeek-V4.1-Flash-1017-FLARE` (branch `gb202`, pinned to commit `5be30b97`, about 518.6 GB). The image `gpuworks-runner:cuda13.2-flare0.5.3-r1` is the official v0.5.3 `flare` binary on Ubuntu 24.04 and carries no CUDA libraries (it uses the host driver's libcuda).
 
 ## Profiles
 
@@ -27,6 +28,7 @@ The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes fo
 | `w4a8-vllm-ascend-910b-tp8` | 8× 910B (A2), 64 GiB each | 1017 W4A8 (Eco-Tech), TP8 + expert parallelism, 1M context, 64 concurrent sequences, no speculative decoding; Engram tables in host memory |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark (GB10) × 4, 1 GPU per node, **RoCE switch** | pico-dgx-ds4 v2.0, TP4, 1M context, 16 session slots; speculative decoding, copy drafts and the `prediction` field; all four boxes on one RoCE switch (`--topology switch`) |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark (GB10) × 4, 1 GPU per node, **switchless ring** | The same engine and weights over pico's cabled ring (`--topology ring`): no switch, four point-to-point cables; the engine's switch-only settings (`DSGB10_RING_DIRECT`, `DSGB10_RING_RSBAL`) are left out. Unit-tested against pico's own ring fleet file, **not yet validated on hardware** |
+| `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell (96 GB) × 4, one node | Hyperflare's official `gb202` core: TP4, 64 request slots, DSpark with seven draft tokens, 1M context, text and images; Engram tables in host RAM (about 260 GiB of host memory); about 680 token/s for one user writing code, see Measured |
 
 The two 4× H200 SGLang profiles are platform additions; every switch they use comes from the upstream documentation.
 
@@ -83,7 +85,31 @@ deployment has not been measured yet.
 - **Monitoring**: pico's front end has no `/metrics`; the launcher in the image exports engine metrics on a separate port the platform reserves (`api.metrics.port: separate`, `${GPUWORKS_METRICS_PORT}`): running and waiting requests (dsfront's admin status), session-cache usage, speculative draft/accepted tokens, and, from dsfront's per-request completion line, prompt/cached/generated token counters (throughput and the prefix-cache hit rate) and a TTFT histogram. TPOT and end-to-end latency come from the gateway. "Waiting" counts only requests held at dsfront's gate and is usually 0; session-cache usage is the fill of pico's session store, close to but not the same as a vLLM KV pool.
 - **Page cache before a start**: GB10 memory is unified, and a node that has just downloaded its weights has a large page cache; the engine sizes its session cache by the smallest free memory of the four ranks and can end up with tens of MB, which silently disables long-context and multi-turn reuse. Before the first deployment, drop the page cache on the nodes (`echo 3 | sudo tee /proc/sys/vm/drop_caches`).
 
+## Hyperflare prerequisites
+
+- **Hardware**: four RTX PRO 6000 Blackwell (96 GB; Workstation, Max-Q or Server Edition) in one node. The core is prepared for TP4 on SM120; each card loads about 77.5 GiB (weights, graphs, workspaces) and the rest becomes the KV pool (about 20.1 million tokens over four cards). It does not run on another GPU count or model; the 84 GB RTX 6000D is not matched.
+- **Host memory**: the Engram tables (188.8 GiB) are read into host memory at start; with the 64 GiB prefix cache the server holds about 260 GiB of host memory, so 384 GB or more is advisable. The template does not use disk Engram tables: they are read with io_uring, which common container environments (including container instances such as Vast's) do not allow.
+- **Disk and download**: the core is about 518.6 GB and is published on Hugging Face only; keep it on local NVMe.
+- **Signature and license**: Flare checks the core's signatures on every start. The template uses Flare's unattended approval flags to accept exactly Local Inference Lab, Inc.'s publisher key (`937c0143…`) and namespace `local-inference-lab`, and with them the model's MIT license; a core signed by any other key is refused.
+- **PCIe host settings**: before running TP4 over PCIe Flare checks the host's NVIDIA driver parameters (`flare doctor`: relaxed ordering, resizable BAR, forced P2P and so on) and refuses to start without them. Rented machines rarely allow changing them, so the template passes `--bypass-performance-check`; the measurements below are on a host with default driver parameters. On your own machine, enable them in `/etc/modprobe.d/` as `flare doctor` describes for faster collectives.
+- **Sampling**: the core fixes temperature 1.0 and top-p 1.0 (DeepSeek's recommendation); a request's `temperature` and the like are ignored, only `repetition_penalty` (1.0–1.1) and `seed` apply. Thinking is on (high) by default; `chat_template_kwargs: {"enable_thinking": false}` turns it off, and `reasoning_effort` takes 1–100.
+- **Monitoring**: the template maps Helios' Prometheus metrics onto the platform vocabulary: running and waiting requests, computed input and output tokens, completed requests, KV pool capacity and free tokens, and the speculative draft and accepted tokens.
+
 ## Measured
+
+### Hyperflare (2026-12-04, Vast 4 × RTX PRO 6000 Blackwell Server Edition container node, runveil)
+
+Host: 2 × EPYC 9575F, 1.5 TB RAM, default NVIDIA driver parameters (595.99, no relaxed ordering or forced P2P); the cards pair up under one PCIe bridge each, the two pairs on different CPUs. Deployed from the template: weights loaded in 13.6 s, Engram tables into RAM in 44–49 s, 72 s from start to ready; KV pool 20,107,904 tokens.
+
+One user (concurrency 1), generation speed measured on the stream from the first to the last token (time to first token excluded), temperature fixed at 1.0:
+
+| Workload | Generation speed (median) | Tokens per round |
+| --- | --- | --- |
+| Code (the community llm-inference-bench coding prompt, ~1.6K input, thinking off, ~1.4K output) | **683–689 token/s** | 6.0 |
+| Same, thinking on | 416–430 token/s | 3.4 |
+| GSM8K questions, thinking off (~270-token answers) | 470 token/s | 2.7 |
+
+Platform evaluation (real text: 80 each of GSM8K, HumanEval and MT-Bench, thinking on by default): one user 430.5 token/s at concurrency 1 (TPOT P50 2.32 ms, TTFT P50 61 ms); 917 token/s output at concurrency 8, 157 token/s per user. GSM8K, all 1,319 questions (thinking off, 16 concurrent): 96.59% accuracy, none truncated. Speed follows the number of draft tokens accepted per round: about 6 for code with thinking off, about 2.4–3.4 for math and for thinking text.
 
 ### pico-dgx-ds4 v2.0 (2026-11-20, 4 × DGX Spark, RoCE switch)
 
