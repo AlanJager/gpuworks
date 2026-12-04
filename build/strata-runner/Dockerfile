@@ -12,7 +12,7 @@ HEALTHCHECK NONE
 # keeps its own state under XDG_STATE_HOME / XDG_CONFIG_HOME / STRATA_INSTALL_DIR
 # (all still under /data), so HOME can be the usual one.
 ENV HOME=/root
-COPY gpuworks-entrypoint.sh /opt/strata/gpuworks-entrypoint.sh
+COPY gpuworks-entrypoint.sh gpuworks-ram-tier.py /opt/strata/
 RUN chmod 0755 /opt/strata/gpuworks-entrypoint.sh
 LABEL ai.gpuworks.runner.engine=callable \
       ai.gpuworks.runner.framework=strata \

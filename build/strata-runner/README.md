@@ -24,7 +24,16 @@ The adapter:
    `--context`, `--kv`, `--vision`, `--parallel`, ...);
 4. points setup's engine update feed at an empty folder, so a start never fetches a
    newer engine (`--feed` in the arguments overrides it);
-5. `exec`s `strata serve --config <run config> --host --port [--parallel N]` in the
+5. adds the platform's served name (`--served-model-name`) to the run config's
+   aliases;
+6. for Hy4-Flash, sizes the host-RAM expert tier to the node
+   (`gpuworks-ram-tier.py`, `--ram-experts-gb auto|setup|N`, default `auto`):
+   setup plans it from an estimate of the experts the card holds, the engine
+   places fewer, and every expert a too-small budget leaves over is read from the
+   SSD on each use. `auto` raises the budget to what the container may still use
+   (MemAvailable and the cgroup limit, less a reserve of 8 GiB or a tenth), capped
+   at the pack's size; it never lowers setup's value and leaves SSD modes alone;
+7. `exec`s `strata serve --config <run config> --host --port [--parallel N]` in the
    foreground. `--batch-groups`, `--max-queue` and `--queue-timeout` go to `serve`;
    `--batch-mtp` sets `STRATA_BATCH_MTP=1`.
 
@@ -38,8 +47,8 @@ from the upstream image's layers, so the large engine layers are copied between
 registries and never pass through a build machine:
 
 ```sh
-TAG=cuda13.0-strata0.2.24-r2
-mkdir -p layer/opt/strata && install -m 0755 gpuworks-entrypoint.sh layer/opt/strata/
+TAG=cuda13.0-strata0.2.24-r3
+mkdir -p layer/opt/strata && install -m 0755 gpuworks-entrypoint.sh layer/opt/strata/ && install -m 0644 gpuworks-ram-tier.py layer/opt/strata/
 tar --owner=0 --group=0 --numeric-owner --mtime=2026-12-03 -C layer -cf adapter.tar opt
 crane append --platform linux/amd64 -b ghcr.io/niko1221/strata:0.2.24-cuda13 \
   -f adapter.tar -t docker.io/gpuworks/gpuworks-runner:$TAG-stage

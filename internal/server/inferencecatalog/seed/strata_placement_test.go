@@ -164,3 +164,17 @@ func TestStrata02ProfilesLaunchTheAdapter(t *testing.T) {
 		}
 	}
 }
+
+// Hy4-Flash's packs carry the vocabulary inside and its repository has no
+// tokenizer.json, so the evaluation's automatic tokenizer needs the template's
+// declaration: Tencent's file at a pinned commit, byte-identical to the one
+// Strata exports from the pack.
+func TestHy4FlashProfilesDeclareAPinnedTokenizer(t *testing.T) {
+	const want = "ms://Tencent-Hunyuan/Hy4-flash@6a5a77a4280af99097fbe3a4f0fb7405c8796628"
+	for _, name := range []string{"sq64-strata-nvidia", "sq96-strata-nvidia", "sq128-strata-nvidia"} {
+		_, spec := catalogSpec(t, "strata-engine/hy4-flash-strata", name)
+		if spec.API == nil || spec.API.TokenizerRef != want {
+			t.Errorf("%s tokenizer_ref = %v, want %s", name, spec.API, want)
+		}
+	}
+}

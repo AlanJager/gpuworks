@@ -28,6 +28,12 @@
 #                     refuses a requested name that looks like one of its own
 #                     model IDs (qwen3.8-flash-next-..., inkling-2-mini-...,
 #                     hy4-flash-...) unless it is the loaded model or an alias.
+#   --ram-experts-gb auto|setup|N
+#                     Hy4-Flash only: the host-RAM tier for the experts the
+#                     card does not hold. auto (the default) raises setup's
+#                     value to what this node can hold, so no expert is read
+#                     from the SSD on every use; setup keeps setup's value;
+#                     N is N GiB. See gpuworks-ram-tier.py.
 #   --gpu / --gpus    ignored: the cards are the ones the platform assigned,
 #                     read from CUDA_VISIBLE_DEVICES, which the container
 #                     runtime sets to the numbers nvidia-smi shows inside the
@@ -62,6 +68,7 @@ HOST=0.0.0.0
 PORT=8080
 PARALLEL=""
 SERVED_NAME=""
+RAM_TIER=auto
 SETUP_ARGS=""
 SERVE_ARGS=""
 
@@ -88,6 +95,8 @@ while [ $# -gt 0 ]; do
     --batch-mtp) export STRATA_BATCH_MTP=1; shift ;;
     --served-model-name) SERVED_NAME="$2"; shift 2 ;;
     --served-model-name=*) SERVED_NAME="${1#--served-model-name=}"; shift ;;
+    --ram-experts-gb) RAM_TIER="$2"; shift 2 ;;
+    --ram-experts-gb=*) RAM_TIER="${1#--ram-experts-gb=}"; shift ;;
     --gpu|--gpus) say "ignoring $1 $2: Strata runs on the cards the platform assigned"; shift 2 ;;
     --gpu=*|--gpus=*) say "ignoring $1: Strata runs on the cards the platform assigned"; shift ;;
     *) add_setup "$1"; shift ;;
@@ -179,6 +188,7 @@ with open(path, "w", encoding="utf-8") as f:
 PYEOF
   say "answering to the served name $SERVED_NAME"
 fi
+"$PY" /opt/strata/gpuworks-ram-tier.py "$CFG" "$RAM_TIER" || die "could not size the RAM tier in $CFG"
 say "serving $(basename "$CFG") on $HOST:$PORT"
 # shellcheck disable=SC2086
 exec "$STRATA" serve --config "$CFG" --host "$HOST" --port "$PORT" $PAR_ARGS $SERVE_ARGS

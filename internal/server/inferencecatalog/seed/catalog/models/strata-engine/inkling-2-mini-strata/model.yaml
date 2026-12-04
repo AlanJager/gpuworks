@@ -27,11 +27,11 @@ specs:
   display_name_en: Turing+ · SQ-15 · 14.3 GB · Strata 0.2 (parallel)
   scenario: balanced
   engine: callable
-  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
   # Pulled in this order (ADR 0038): SWR first, reachable from the mainland
   # without a proxy, then the image itself.
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
   weights:
     quantization: strata
     sources:
