@@ -56,6 +56,13 @@ type materialEligibility struct {
 	// caused was delivered, whether it was accepted as a fresh confirmation.
 	onOutcome func(proved bool)
 	proving   atomic.Bool
+	// contact asks the peers whether they still answer this member
+	// (material_peer_contact.go); nil leaves the carry-over unconditional,
+	// for a worker that has no peers to ask. contactAt is when the peers
+	// last answered: a successful proof, or a contact check that a
+	// majority answered.
+	contact   func(context.Context) bool
+	contactAt time.Time
 }
 
 func newMaterialEligibility(now func() time.Time, prove func(context.Context) (bool, error), interval time.Duration) *materialEligibility {
@@ -83,6 +90,20 @@ func (e *materialEligibility) setProofTiming(timing materialProofTiming) {
 		return
 	}
 	e.timing, e.interval, e.idleRest = timing, timing.interval, timing.cadence()
+}
+
+// setPeerContact makes the carry-over of an unanswered renewal conditional on
+// the peers' answers (ADR 0109 decision 11). It is a no-op after Run starts.
+func (e *materialEligibility) setPeerContact(contact func(context.Context) bool) {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.running || e.stopped {
+		return
+	}
+	e.contact = contact
 }
 
 // setIdleRest replaces the rest after a successful proof. It is a no-op after
@@ -187,6 +208,9 @@ func (e *materialEligibility) eligibleForResult(minRemaining time.Duration) (boo
 		}
 		e.admitUntil(time.Time{})
 		e.bridging = false
+		// An expiry is not reopened by a renewal without an answer; only a
+		// successful proof clears this.
+		e.answered = true
 		onInvalidated := e.onInvalidated
 		e.mu.Unlock()
 		if onInvalidated != nil {
@@ -328,7 +352,11 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	e.proving.Store(true)
 	defer e.proving.Store(false)
 	ready, err := e.prove(proofCtx)
+	peersAnswered, checkedAt := e.askPeersAfter(ctx, started, ready, err)
 	e.mu.Lock()
+	if peersAnswered && checkedAt.After(e.contactAt) {
+		e.contactAt = checkedAt
+	}
 	e.cancel = nil
 	e.proofCtx = nil
 	e.bridging = false
@@ -374,6 +402,9 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	switch {
 	case proved:
 		e.provedAt, e.answered, e.refusal = started, false, ""
+		if started.After(e.contactAt) {
+			e.contactAt = started
+		}
 		e.admitUntil(attemptDeadline)
 	case keepEarlier:
 		e.answered = e.answered || !noAnswer
@@ -381,11 +412,7 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	case renewAttempt:
 		// Not a successful proof: provedAt stays, so a write gate stops
 		// treating the closure as transient before this deadline ends.
-		limit := e.provedAt.Add(e.timing.unconfirmedLimit())
-		if limit.After(attemptDeadline) {
-			limit = attemptDeadline
-		}
-		e.admitUntil(limit)
+		e.admitUntil(e.carriedUntil(attemptDeadline))
 		ready = false
 	case outlived:
 		e.admitUntil(e.unconfirmedDeadline(now))
