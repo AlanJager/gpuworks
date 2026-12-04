@@ -270,7 +270,9 @@ func bootstrapNativeGrantSequences(t *testing.T, ctx context.Context, f *candida
 	return result
 }
 
-func bootstrapNativeReader(t *testing.T, ctx context.Context, f *candidateGrantFixture, index int, afterHTTP func() error) (func(context.Context, store.ClusterIdentity, string) (store.MaintenancePhaseState, []store.ClusterTransportMember, []store.MaterialManifestRecord, error), *atomic.Int32) {
+// bootstrapNativeLeaderDial observes the database leader through member
+// index's persisted identity and returns a dial pinned to that leader.
+func bootstrapNativeLeaderDial(t *testing.T, ctx context.Context, f *candidateGrantFixture, index int) (cluster.Member, string, func(context.Context, string) (net.Conn, error)) {
 	t.Helper()
 	bundle := f.bundles[index]
 	dir := filepath.Join(bundle.dataDir, enrollmentDirectory)
@@ -325,6 +327,13 @@ func bootstrapNativeReader(t *testing.T, ctx context.Context, f *candidateGrantF
 		}
 		return conn, err
 	}
+	return leader, leaderKey, pinned
+}
+
+func bootstrapNativeReader(t *testing.T, ctx context.Context, f *candidateGrantFixture, index int, afterHTTP func() error) (func(context.Context, store.ClusterIdentity, string) (store.MaintenancePhaseState, []store.ClusterTransportMember, []store.MaterialManifestRecord, error), *atomic.Int32) {
+	t.Helper()
+	bundle := f.bundles[index]
+	leader, leaderKey, pinned := bootstrapNativeLeaderDial(t, ctx, f, index)
 	reads := &atomic.Int32{}
 	return func(ctx context.Context, expected store.ClusterIdentity, requesterKey string) (store.MaintenancePhaseState, []store.ClusterTransportMember, []store.MaterialManifestRecord, error) {
 		if expected.ClusterID != bundle.info.ClusterID || expected.CAFingerprint != bundle.info.CAFingerprint || expected.Protocol != bundle.info.Protocol || requesterKey != f.keys[index] {

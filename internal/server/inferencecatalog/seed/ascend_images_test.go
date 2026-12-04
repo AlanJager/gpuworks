@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // upstreamAscendImages lists the non-runner images reviewed for built-in
@@ -64,7 +65,7 @@ func TestEvery910CClaimingBuiltInTemplateSelectsAnA3Image(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open("file:seed_910c_a3_images?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "seed_910c_a3_images"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

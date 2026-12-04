@@ -202,6 +202,7 @@ The following table lists common management API cases. The HTTP status indicates
 | `401` | `INVALID_CREDENTIALS` | The sign-in username or password is incorrect. Check the credentials. |
 | `401` | `AUTHENTICATION_REQUIRED` | Management credentials are missing, invalid, or expired. Sign in again or use a valid platform token. |
 | `403` | `ADMINISTRATOR_REQUIRED` | The operation requires the administrator role. Use an account with the required permissions. |
+| `403` | `ACTION_NOT_ALLOWED` | The action (`params.action`, plus `params.extension` for an extension's action) is outside the caller's role ceiling for a reason other than being an administrator; see [Route Actions](api.md#路由的动作). It does not occur while there is only the default tenant. |
 | `403` | `PLATFORM_TOKEN_READ_ONLY` / `PLATFORM_TOKEN_NOT_ALLOWED` | A read-only platform token cannot write, or this endpoint allows only signed-in sessions. Use credentials that meet the endpoint's requirements. |
 | `403` | `MANAGEMENT_ORIGIN_REJECTED` | Origin validation failed for the management request. Check the browser entry point and reverse proxy configuration. |
 | `404` / `405` | A specific code, or the generic `NOT_FOUND` / `METHOD_NOT_ALLOWED` | The resource or route does not exist / the HTTP method is not supported. Check the address, resource ID, and method. |
@@ -238,6 +239,6 @@ This check is included in `make test-unit`.
 <!-- translation-source-sha256: f48d1e262baadf4e58cd76b542e243659f052e731b0b0c9089ff9ec9f5f92d51 ## Opaque Fields -->
 <!-- translation-source-sha256: 3530de470ab2b909349ddb7d3d0fa30bbe3fc266b7a3dfb2b594d0b12c272573 ## Request Bodies -->
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
-<!-- translation-source-sha256: b4be1c364c1875528438f18781fcea469dd9c83b8b6ed38bf6d72ee8bfb26f80 ### Common HTTP Statuses and Error Codes -->
+<!-- translation-source-sha256: ab6545adafea412059db8011d33f4a74f2432a91e6665dcc560b0b8c62f24d1a ### Common HTTP Statuses and Error Codes -->
 <!-- translation-source-sha256: bdd75ee5112cec32ed080569cff9a49c8a785efea72efb8951bb812243add9a4 ## Checks -->
 <!-- translation-localized-code-block: bae0e4c7d262a34ee3ef790d5e20acb056000102304e33d31fffd72989b4b11c 575be17f25555cdcb9a913a995f63b3814eab0f2391908631ca49f5fa2d37787 Translate password input prompt -->

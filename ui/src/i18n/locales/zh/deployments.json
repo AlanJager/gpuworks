@@ -113,6 +113,7 @@
       "yieldOk": "让位唤醒",
       "yieldCancel": "取消",
       "theOccupants": "占用者",
+      "hintWaitOnly": "等位会先唤醒放得下的副本，其余在 GPU 腾出空间后自动唤醒（{{limit}}后放弃）。",
       "hint": "等位会先唤醒放得下的副本，其余在 GPU 腾出空间后自动唤醒（{{limit}}后放弃）。让位唤醒会先让占用者休眠；占用者无法休眠时不做任何改动。",
       "heldOutside": "平台外的进程占用着 GPU"
     },
@@ -1165,5 +1166,10 @@
     "unavailable": "暂时无法获取进度",
     "transferred": "已传输 {{size}}",
     "reload": "重新获取"
+  },
+  "wakeRefusalError": {
+    "listSeparator": "、",
+    "sleepers": "节点 {{node}} 的 GPU {{gpu_indexes}} 无法容纳休眠实例唤醒，缺少 {{shortfall_gib}} GiB。休眠中的部署 {{sleepers}} 仍占着这张卡的部分显存，停止它们可以释放。",
+    "unknown": "节点 {{node}} 的 GPU {{gpu_indexes}} 无法容纳休眠实例唤醒，缺少 {{shortfall_gib}} GiB。"
   }
 }

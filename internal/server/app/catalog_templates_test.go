@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/templateexport"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 const templateCommit = "48d788eca847d4d7548f375ad03d3c9312f6139e"
@@ -39,7 +40,7 @@ type templateFixture struct {
 // by hardware identity, and the model copy that instance reads.
 func newTemplateFixture(t *testing.T) *templateFixture {
 	t.Helper()
-	st, err := store.Open(fmt.Sprintf("file:app_templateexport_%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
+	st, err := store.Open(memdb.DSN(t, fmt.Sprintf("app_templateexport_%s", strings.ReplaceAll(t.Name(), "/", "_"))), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

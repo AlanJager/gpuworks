@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // Benchmark target selection must judge sleep by planning.InstanceAsleep, the
@@ -107,7 +108,7 @@ func TestBenchmarkTargetSkipsAReplicaOrderedAsleepBeforeTheEngineReports(t *test
 // answer from, so counting its GPU would attribute the run to hardware that
 // never carried a token.
 func TestBenchmarkSnapshotLeavesOutAReplicaOrderedAsleep(t *testing.T) {
-	st, err := store.Open("file:benchmark_snapshot_intent?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_snapshot_intent"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

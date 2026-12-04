@@ -119,7 +119,7 @@ func (r *AgentRelay) ServeWS(w http.ResponseWriter, req *http.Request, remote st
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
-		messages.WriteHTTPError(w, http.StatusServiceUnavailable, errSessionsStopped)
+		refuseSessionsStopped(w)
 		return
 	}
 	r.work.Add(1)

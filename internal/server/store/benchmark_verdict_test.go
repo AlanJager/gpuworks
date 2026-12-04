@@ -6,6 +6,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestBenchmarkVerdictAllTerminalBranches(t *testing.T) {
@@ -76,7 +77,7 @@ func TestFailedBenchmarkVerdictKeepsOnlyUsableCompletedPoints(t *testing.T) {
 }
 
 func TestApplyBenchmarkStatusPersistsVerdictOnlyWithExplicitStopReason(t *testing.T) {
-	st, err := Open("file:benchmark_verdict_persistence?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_verdict_persistence"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -151,14 +151,15 @@ func pluginCgroups(log *slog.Logger, detect func(unit string) (root, parent stri
 }
 
 // healthBanners are the plugin health banners (crashloop, revoked,
-// incompatible), for administrators only; converted once per change.
+// incompatible), for platform administrators only (the role ceiling's);
+// converted once per change.
 type healthBanners struct {
 	list  func() []pushstate.Banner // pluginbridge.Bridge.HealthBanners
 	cache bannerCache
 }
 
 func (h *healthBanners) Banners(_ context.Context, viewer auth.Claims) []dto.ConsoleBanner {
-	if viewer.Role != adminRole {
+	if !viewer.PlatformAdministrator() {
 		return nil
 	}
 	return h.cache.convert(h.list())

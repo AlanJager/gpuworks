@@ -261,7 +261,8 @@ export interface BenchmarkTimelineRecord {
   };
 }
 export interface BenchmarkRequestTimeline {
-  status: "complete" | "disabled" | "unavailable" | "truncated";
+  // incomplete: the run and point ended without whole detail (ADR 0118).
+  status: "complete" | "disabled" | "unavailable" | "truncated" | "incomplete";
   records: BenchmarkTimelineRecord[];
 }
 export interface BenchmarkViolation {

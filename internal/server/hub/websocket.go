@@ -28,7 +28,7 @@ import (
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	sessionCtx, done, ok := h.sessionWork.begin()
 	if !ok {
-		messages.WriteHTTPError(w, http.StatusServiceUnavailable, errSessionsStopped)
+		refuseSessionsStopped(w)
 		return
 	}
 	defer done()

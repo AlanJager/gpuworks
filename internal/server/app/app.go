@@ -247,7 +247,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		px.ObserveEngineMetrics(samples)
 	}, obs.IngestLogs)
 	h.SetLogIngestWait(obs.IngestLogsWait)
-	h.SetBenchmarkDetailSink(newAgentBenchmarkDetailSink(filepath.Join(cfg.DataDir, "benchmark-artifacts"), st).Handle)
+	h.SetBenchmarkDetailSink(newAgentBenchmarkDetailSink(filepath.Join(cfg.DataDir, "benchmark-artifacts"), st, log))
 
 	// Proxy request accounting (plan-9-18-monitor-center.md §4.3): counts
 	// completed /v1 requests per deployment+class and flushes to tsdb every

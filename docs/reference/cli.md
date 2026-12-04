@@ -222,6 +222,13 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 - 停止并确认 server 退出，取消自启，清理所属 systemd unit / launchd plist / nohup PID 和程序文件。所属 expose 公网入口也会关闭并清理其 unit；其他安装的服务保留，无法确认归属时拒绝清理。
 - 默认保留配置、数据、备份、日志和服务账号，便于重装恢复；`--purge` 仅清理已知安装资产，未知文件保留。`.upgrade.lock` 与其安装目录作为互斥锁锚点保留，避免并发升级/卸载取得不同的锁文件。
 - 清理拒绝危险根目录、用户 home、软链接、挂载点和覆盖安装目录的数据路径；非空数据目录必须能识别出 GPUWorks 数据库或 master key。无法确认归属的服务定义或数据需先单独检查，命令会返回失败并保留尚未清理的文件。
+- systemd drop-in：`gpuworks.service.d/` 里产品自己写的 drop-in（`host-identity.conf`，企业版还有 `license-host-identity.conf`）在单元删掉之后删除，被手工改过也删，计划与 `removed` 里逐个列出；目录空了一并删除，否则写进 `kept`。其他任何 `.conf`（包括只设 `LimitNOFILE=` 这类与归属无关的覆盖）、内容超出产品所写范围的同名文件、别的搜索路径里的 drop-in，都会让卸载在改动之前拒绝，错误里逐个列出文件。上一次卸载在删掉单元之后中断时，再执行一次：单元文件不在、且 systemd 答 `not-found` 时，删掉剩下的产品 drop-in，其他文件保留（[ADR 0113](../adr/0113-uninstall-removes-product-drop-ins.md)）。
+- 集群成员：`uninstall` 只卸载单机，拒绝集群成员，也拒绝加入失败、数据目录里留着 `gpuworks.db.join` 或 `cluster-enrollment/config.json` 的主机，什么都不改。移除成员的命令尚未提供，按下面的步骤手工清理：
+  1. 停掉并禁用运行这个安装目录的单元：成员是 `gpuworks-cluster-<安装目录绝对路径 SHA-256 的前 16 个十六进制字符>.service`；加入失败的单机可能仍是 `gpuworks.service`。
+  2. 删除单元文件和它的 `.d` 目录，执行 `systemctl daemon-reload`。
+  3. 删除安装目录，以及 `server.yaml` 指向的、在安装目录之外的数据与日志目录。
+
+  这台主机仍是集群里有投票权的成员时，删掉它之后，三成员集群仍有多数，但在成员关系改过来之前，再坏一台就失去多数。
 - 服务账号、组和 home 不会自动删除：账号可能已存在或被同机 agent 复用。报告列出保留项；账号 home 如果就是安装目录，目录内已知资产仍按上面的规则清理。
 - 远端 agent、模型服务、云租机和 Cloudflare tunnel / DNS 不会自动删除，仍需分别处置；云资源可能继续计费。
 - 返回码 `0` 表示所选卸载完成，`1` 表示失败；重复执行可重试。失败会保留尚未安全清理的内容，并返回已完成的清理结果。`--json` 报告包含 `success`、`error`（失败时）、`layout`、`mode`、`service_user`、`purge`、`dry_run`、`already_absent`、`removed`、`kept`，路径以实际安装为准。

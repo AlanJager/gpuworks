@@ -16,13 +16,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/proxy"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // batchAuth hands the batch routes the gateway's verdict: batch's own
 // ErrInvalidAPIKey for a refused key only, and the store's error, not a
 // refusal, for a key that could not be checked.
 func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
-	st, err := store.Open("", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

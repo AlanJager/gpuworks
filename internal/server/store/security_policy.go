@@ -1,6 +1,9 @@
 package store
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+)
 
 // SecurityPolicy holds the platform-wide security switches an administrator
 // sets. Every field defaults to the restrictive choice, so a missing row is
@@ -51,11 +54,19 @@ func (s *Store) ReadSecurityPolicy() (SecurityPolicy, error) {
 		return policy, err
 	}
 	if raw != "" {
-		if err := json.Unmarshal([]byte(raw), &policy); err != nil {
-			// A corrupt value is the restrictive policy, not a storage
-			// failure: fall back to the zero policy, which is closed.
-			policy = SecurityPolicy{}
-		}
+		// A corrupt value is the restrictive policy, not a storage failure:
+		// it reads as the zero policy, which is closed.
+		policy, _ = decodeSecurityPolicy(raw)
+	}
+	return policy, nil
+}
+
+// decodeSecurityPolicy reads a security value: a JSON object of the
+// security switches. What it refuses reads as the zero policy.
+func decodeSecurityPolicy(raw string) (SecurityPolicy, error) {
+	var policy SecurityPolicy
+	if err := json.Unmarshal([]byte(raw), &policy); err != nil {
+		return SecurityPolicy{}, errors.New("security must be a JSON object of the security switches")
 	}
 	return policy, nil
 }

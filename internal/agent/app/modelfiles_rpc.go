@@ -45,7 +45,7 @@ func (n *NodeRuntime) rpcRegisterPath(ctx context.Context, params json.RawMessag
 	var root string
 	if p.StorageID != 0 {
 		var err error
-		root, _, err = n.readyMount(p.StorageID)
+		root, _, err = n.storageWork().readyMount(p.StorageID)
 		if err != nil {
 			return nil, err
 		}

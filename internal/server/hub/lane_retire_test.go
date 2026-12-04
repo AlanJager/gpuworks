@@ -49,33 +49,42 @@ func (l *retireLog) lines(msg string) []string {
 type laneAgent struct {
 	lane    *yamux.Session
 	notices atomic.Int32
+	// held, when set, receives each lane.retire notice instead of the agent
+	// closing it: the test decides when the agent has acted on it.
+	held    chan *yamux.Stream
 	tunnels chan *yamux.Stream
 	others  chan *yamux.Stream
 }
 
 func serveLaneAgent(lane *yamux.Session) *laneAgent {
 	a := &laneAgent{lane: lane, tunnels: make(chan *yamux.Stream, 4), others: make(chan *yamux.Stream, 4)}
-	go func() {
-		for {
-			stream, err := lane.AcceptStream()
-			if err != nil {
-				return
-			}
-			hdr, err := readStreamHeader(stream)
-			switch {
-			case err != nil:
-				_ = stream.Reset()
-			case hdr.Kind == proto.StreamLaneRetire:
-				a.notices.Add(1)
-				_ = stream.Close()
-			case hdr.Kind == proto.StreamTunnel:
-				a.tunnels <- stream
-			default:
-				a.others <- stream
-			}
-		}
-	}()
+	go a.serve()
 	return a
+}
+
+func (a *laneAgent) serve() {
+	for {
+		stream, err := a.lane.AcceptStream()
+		if err != nil {
+			return
+		}
+		hdr, err := readStreamHeader(stream)
+		switch {
+		case err != nil:
+			_ = stream.Reset()
+		case hdr.Kind == proto.StreamLaneRetire:
+			a.notices.Add(1)
+			if a.held != nil {
+				a.held <- stream
+				continue
+			}
+			_ = stream.Close()
+		case hdr.Kind == proto.StreamTunnel:
+			a.tunnels <- stream
+		default:
+			a.others <- stream
+		}
+	}
 }
 
 // openTelemetry opens a telemetry stream from the agent's end, as the agent
@@ -124,10 +133,37 @@ type retireFixture struct {
 	tel     *yamux.Stream
 }
 
+// shortRetirePoll looks at retired lanes often, and gives the lane.retire
+// notice a budget a loaded test machine cannot run out of on a healthy lane,
+// so a notice is never skipped because the scheduler was slow. The knobs are
+// package-wide and the tests using them run in parallel, so they are set by
+// the first test that asks and restored when the last one using them ends;
+// a test restoring its own snapshot would hand the others the production
+// budget while they still run.
 func shortRetirePoll(t *testing.T) {
 	t.Helper()
-	prev := laneRetirePoll.Swap(int64(20 * time.Millisecond))
-	t.Cleanup(func() { laneRetirePoll.Store(prev) })
+	retireKnobs.Lock()
+	if retireKnobs.users == 0 {
+		retireKnobs.poll = laneRetirePoll.Swap(int64(20 * time.Millisecond))
+		retireKnobs.notice = laneRetireNoticeTimeout.Swap(int64(time.Minute))
+	}
+	retireKnobs.users++
+	retireKnobs.Unlock()
+	t.Cleanup(func() {
+		retireKnobs.Lock()
+		defer retireKnobs.Unlock()
+		retireKnobs.users--
+		if retireKnobs.users == 0 {
+			laneRetirePoll.Store(retireKnobs.poll)
+			laneRetireNoticeTimeout.Store(retireKnobs.notice)
+		}
+	})
+}
+
+var retireKnobs struct {
+	sync.Mutex
+	users        int
+	poll, notice int64
 }
 
 func newRetireFixture(t *testing.T, retires bool) *retireFixture {
@@ -324,7 +360,7 @@ func TestRetireWhenANewSessionReplacesTheNodes(t *testing.T) {
 			f.h.mu.Unlock()
 			next := f.newSession(t, f.sess.NodeUUID, tc.newID, tc.retires)
 			f.h.register(next)
-			t.Cleanup(next.Close)
+			t.Cleanup(func() { next.End(endRevoked) })
 			if f.h.session(f.sess.NodeUUID) != next {
 				t.Fatal("the new session did not take the node")
 			}
@@ -469,5 +505,44 @@ func TestCallOnDataStreamEndsWhenARetirementResetsItsStream(t *testing.T) {
 	}
 	if f.lane.IsClosed() {
 		t.Fatal("the retired lane closed while its tunnel was open")
+	}
+}
+
+// The server keeps a retired lane open until the agent has closed its end of
+// the lane.retire notice, even when nothing else is left on the lane: the
+// agent learns the lane retired from the notice, and a lane closed before it
+// reads it looks to the agent like one that ended (GWKS-664).
+func TestRetiredLaneStaysOpenUntilTheAgentClosesTheNotice(t *testing.T) {
+	shortRetirePoll(t)
+	f := &retireFixture{h: newTestHub(t), log: &retireLog{}}
+	uuid, _ := newTestNode(t, f.h.store)
+	sess := f.newSession(t, uuid, "sess-a", true)
+	server, client := yamuxPairData(t)
+	agent := &laneAgent{lane: client, held: make(chan *yamux.Stream, 1), tunnels: make(chan *yamux.Stream, 4), others: make(chan *yamux.Stream, 4)}
+	go agent.serve()
+	sess.attachData(server)
+
+	sess.End(retireLeaderChanged)
+	var notice *yamux.Stream
+	select {
+	case notice = <-agent.held:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the agent got no lane.retire notice")
+	}
+	// The server's end of the notice is done writing once the agent reads
+	// EOF after the header.
+	if _, err := notice.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("notice read after the header = %v, want io.EOF", err)
+	}
+	// The notice is the only stream left on the lane, and the agent has not
+	// closed its end: the server still counts it, so the lane is open.
+	if server.IsClosed() || server.NumStreams() != 1 {
+		t.Fatalf("with the notice still open at the agent: lane closed=%v, streams=%d; want open with the notice counted", server.IsClosed(), server.NumStreams())
+	}
+	_ = notice.Close()
+	select {
+	case <-server.CloseChan():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server did not close the lane once the agent closed the notice")
 	}
 }

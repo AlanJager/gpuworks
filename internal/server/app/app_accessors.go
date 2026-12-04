@@ -39,6 +39,13 @@ func (a *App) SetControllerRetryPolicy(backoff time.Duration, maxAttempts int) {
 	a.ctrl.Retries().Set(backoff, maxAttempts)
 }
 
+// SetControllerOfflineGrace shortens how long a multi-node rank's node may
+// stay offline before its generation fails, for integration tests of a lost
+// node; normal applications keep the controller's default.
+func (a *App) SetControllerOfflineGrace(grace time.Duration) {
+	a.ctrl.SetOfflineGrace(grace)
+}
+
 // SetControllerStartTimeout shortens the agent health budget for integration
 // tests; normal applications retain the controller's production default.
 func (a *App) SetControllerStartTimeout(seconds int) {

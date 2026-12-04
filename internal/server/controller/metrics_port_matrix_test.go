@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // metricsEnv is a small fleet of two-card nodes sharing one model, with a
@@ -29,7 +30,7 @@ type metricsEnv struct {
 func newMetricsEnv(t *testing.T, nodeCount int) *metricsEnv {
 	t.Helper()
 	name := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
-	st, err := store.Open("file:controller_metrics_matrix_"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_metrics_matrix_"+name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

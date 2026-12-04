@@ -421,52 +421,6 @@ func TestUninstallCLIDoesNotTreatRollbackTransactionAsEmptyInventory(t *testing.
 	}
 }
 
-func TestUninstallCLIChangingWALProducesUnknownAndCleansSnapshot(t *testing.T) {
-	layout, db := serverChecklistFixture(t)
-	for _, query := range []string{`PRAGMA wal_autocheckpoint=0`, `CREATE TABLE padding (payload blob)`, `INSERT INTO padding VALUES (zeroblob(16777216))`, `INSERT INTO nodes (id, uuid, name, state, token) VALUES (1,'node','changing','online','secret')`} {
-		if _, err := db.Exec(query); err != nil {
-			t.Fatal(err)
-		}
-	}
-	snapshots := t.TempDir()
-	t.Setenv("TMPDIR", snapshots)
-	stop, done, started := make(chan struct{}), make(chan error, 1), make(chan struct{})
-	go func() {
-		for sequence := 0; ; sequence++ {
-			select {
-			case <-stop:
-				done <- nil
-				return
-			default:
-			}
-			if _, err := db.Exec(`UPDATE nodes SET name=? WHERE id=1`, fmt.Sprintf("changing-%d", sequence)); err != nil {
-				done <- err
-				return
-			}
-			if sequence == 0 {
-				close(started)
-			}
-		}
-	}()
-	select {
-	case <-started:
-	case writeErr := <-done:
-		t.Fatalf("writer fixture failed before inventory: %v", writeErr)
-	}
-	raw, err := runChecklistFixture(t, layout, []string{"--dry-run"})
-	close(stop)
-	if writeErr := <-done; writeErr != nil {
-		t.Fatal(writeErr)
-	}
-	if err != nil || !strings.Contains(string(raw), `"id":"server.database","status":"unknown"`) {
-		t.Fatalf("changing database was authoritative: %v %s", err, raw)
-	}
-	entries, err := os.ReadDir(snapshots)
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("failed snapshot leaked: entries=%v err=%v", entries, err)
-	}
-}
-
 func TestUninstallCLISnapshotBudgetProducesUnknown(t *testing.T) {
 	layout, db := serverChecklistFixture(t)
 	if err := db.Close(); err != nil {

@@ -101,7 +101,7 @@ func trackRunRequests(ctx context.Context, next http.Handler) (http.Handler, fun
 		admission.Lock()
 		if ctx.Err() != nil {
 			admission.Unlock()
-			http.Error(w, "server is stopping", http.StatusServiceUnavailable)
+			answerStopping(w)
 			return
 		}
 		work.Add(1)
@@ -114,4 +114,14 @@ func trackRunRequests(ctx context.Context, next http.Handler) (http.Handler, fun
 		defer admission.Unlock()
 		work.Wait()
 	}
+}
+
+// answerStopping refuses a request that arrives while the server stops. A
+// restart or another member serves soon, so it says when to ask again, as a
+// closed member does.
+func answerStopping(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set(businessRefusalHeader, refusalStopping)
+	w.Header().Set("Retry-After", closedRetryAfter)
+	http.Error(w, "server is stopping", http.StatusServiceUnavailable)
 }

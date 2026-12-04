@@ -177,7 +177,7 @@ func (e *benchEngine) reportDetail(runID uint, seq, capMB int, results []loadgen
 	cw.finish()
 }
 
-const benchmarkDetailChunkSize = 64 * 1024
+const benchmarkDetailChunkSize = proto.BenchmarkDetailChunkSize
 
 // benchmarkChunkWriter bounds memory use to one transport chunk while gzip is
 // produced. This avoids materializing an entire per-request artifact in the

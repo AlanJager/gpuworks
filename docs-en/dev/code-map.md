@@ -16,7 +16,7 @@ For complete definitions of domain terms such as nodes, deployments, and PD disa
 
 - `app`: Composition root (config/store/bus/hub/HTTP wiring, startup and graceful shutdown, accesslog, admin bootstrap). The extension module contract (`Extensions`, `Module` with the optional `Migrator`/`Initializer`/`Service`, `Host`) is in `extensions.go` / `extension_host.go`; `New` calls `startExtensions` once (`extension_start.go`), and `Run` starts the independent background loops and the module services through one `services()` loop (`services.go`); see [Extension points](extensions.md).
 - `cli`: The server command line (subcommand dispatch, flag parsing and execution for `serve` / `migrate` / `reset-password` / install and upgrade / expose / support-bundle). `cmd/gpuworks` only calls `cli.Main`; a separately built server passes its edition name, extension modules, distribution channel and install hooks through `cli.Options` and adds subcommands there, which may not reuse a built-in name.
-- `api` (+`api/dto`): REST layer, split into dozens of files by domain, with strict separation between DTOs and entities; deployment create/evaluate delegate to `deployment`, and the handlers only decode and map; `auth` handles JWT login and authentication.
+- `api` (+`api/dto`): REST layer, split into dozens of files by domain, with strict separation between DTOs and entities; deployment create/evaluate delegate to `deployment`, and the handlers only decode and map; `auth` handles JWT login and authentication, and holds the closed vocabulary of actions (`action*.go`, ADR 0101: each action's name, scope and level); the table from core routes to actions is `api/route_actions_table.go`, and the list of routes without an action is in `api/route_actions.go`.
 - `hub`: Agent session management, desired-state delivery (including source rules, proxies, sync group members, and credentials; credentials are delivered only with state.sync), and server_dial.
 - Pull settings (ADR 0048, [ADR 0050](../adr/0050-model-pull-sources-and-proxies.md)): Typed tables for rules (image rules and model site rules share a table; the type depends on whether `match` includes `http(s)://`), proxies, sync groups, and credentials live in `store` (see `migration_pull_settings.go` for migrations); APIs live in `api/pull*.go`.
 
@@ -196,7 +196,7 @@ Top-level shared packages in `internal/`:
 React + Vite; build artifacts are output to `internal/server/webui/dist` and embedded by the server with `go:embed`. Parameter dictionaries are delivered by the server's `/engines` endpoint and are **not hardcoded into the frontend**. i18n: `ui/src/i18n/` (en/zh locales) + `ui/i18n/` (glossary and review status); `make i18n-check` is a prerequisite for `make ui`.
 
 <!-- translation-source-sha256: 588f105fae27aee99bc97d2ac52f14f46b799973a21cad8eb22dd0a76d9b9965 # Code Map -->
-<!-- translation-source-sha256: c38b850e135a84dd479afd3a0b5d5df2a6b513a2a714bd4491113e7eca388936 ## Server Side (`internal/server/`) -->
+<!-- translation-source-sha256: 417c036fc263a934b78d214a35aee819ea36d1b4c18f39a9ab08fec93dda1429 ## Server Side (`internal/server/`) -->
 <!-- translation-source-sha256: 3f4004f8625c5fa819fabcaec61f34834fb9894bad1e26121aaff7cf60ca0e56 ## Agent Side (`internal/agent/`) -->
 <!-- translation-source-sha256: f4bee11227a4742cbead3d88f990c02d348d3bd28da3d155754703899bed799f ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->

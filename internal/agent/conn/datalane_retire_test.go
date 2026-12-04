@@ -73,10 +73,32 @@ func openOn(t *testing.T, lane *yamux.Session, hdr proto.StreamHeader) *yamux.St
 }
 
 // retireLane sends the lane.retire notice on lane, as the hub does first when
-// it retires it.
+// it retires it. Like the hub it only half-closes the notice: the stream
+// stays counted until the agent closes its end after acting on it, so the
+// close at zero cannot overtake the notice.
 func retireLane(t *testing.T, lane *yamux.Session) {
 	t.Helper()
-	_ = openOn(t, lane, proto.StreamHeader{Kind: proto.StreamLaneRetire}).Close()
+	_ = openOn(t, lane, proto.StreamHeader{Kind: proto.StreamLaneRetire}).CloseWrite()
+	go closeAtZeroStreams(lane)
+}
+
+// closeAtZeroStreams closes a retired lane once its server end has no stream
+// left, as the hub does (hub/lane_retire.go drainRetiredLane): the agent
+// waits for that close rather than closing the lane itself.
+func closeAtZeroStreams(lane *yamux.Session) {
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if lane.NumStreams() == 0 {
+			_ = lane.Close()
+			return
+		}
+		select {
+		case <-lane.CloseChan():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // startTunnel opens a tunnel to the engine on lane and reads its first part.
@@ -127,16 +149,9 @@ func waitServerLane(t *testing.T, s *laneTestServer, not *yamux.Session) *yamux.
 	return lane
 }
 
-// fastRetiring returns a process set that looks at its lanes every 20ms.
-func fastRetiring(log *slog.Logger) *RetiringLanes {
-	r := NewRetiringLanes(log)
-	r.poll = 20 * time.Millisecond
-	return r
-}
-
 func runRetiring(t *testing.T, s *laneTestServer) (*Conn, *RetiringLanes, func() error) {
 	t.Helper()
-	set := fastRetiring(slog.Default())
+	set := NewRetiringLanes(slog.Default())
 	t.Cleanup(set.Close)
 	c, run := runAgainstWith(t, s, true, func(c *Conn) { c.SetRetiringLanes(set) })
 	stop := sync.OnceValue(run)
@@ -167,7 +182,8 @@ func TestDataLaneRetire_CapabilityFollowsTheDataLane(t *testing.T) {
 
 // The notice retires the lane it arrives on: the agent dials a replacement
 // with the same session id soon after, the tunnel already open on the retired
-// lane runs to its end, and the retired lane closes once nothing is left on it.
+// lane runs to its end, and the server closes the retired lane once nothing
+// is left on it.
 func TestDataLaneRetire_NoticeRedialsWhileTheTunnelFinishes(t *testing.T) {
 	s := &laneTestServer{sessionID: "sess-1"}
 	c, set, _ := runRetiring(t, s)
@@ -207,7 +223,8 @@ func TestDataLaneRetire_NoticeRedialsWhileTheTunnelFinishes(t *testing.T) {
 	}
 }
 
-// With no stream on it, a retired lane closes at the first look.
+// With no stream on it, a retired lane is closed by the server at its first
+// look, and the agent's end ends with it.
 func TestDataLaneRetire_EmptyLaneClosesAtOnce(t *testing.T) {
 	s := &laneTestServer{sessionID: "sess-1"}
 	c, _, _ := runRetiring(t, s)
@@ -361,6 +378,23 @@ func TestDataLaneRetire_NoticeOnALaneAlreadyLeft(t *testing.T) {
 // agent end with a stream open on it so that it stays retiring.
 func yamuxLane(t *testing.T) (server, agent *yamux.Session) {
 	t.Helper()
+	server, agent = idleYamuxLane(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	stream, err := agent.OpenStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	return server, agent
+}
+
+// idleYamuxLane is a data lane with no stream on the agent's end, which the
+// server has not closed: what a server stream that never ended leaves.
+func idleYamuxLane(t *testing.T) (server, agent *yamux.Session) {
+	t.Helper()
 	a, b := net.Pipe()
 	agent, err := yamux.Client(a, laneYamuxConfig(proto.LaneData, io.Discard), nil)
 	if err != nil {
@@ -380,15 +414,6 @@ func yamuxLane(t *testing.T) (server, agent *yamux.Session) {
 			go func() { _, _ = io.Copy(io.Discard, stream) }()
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	stream, err := agent.OpenStream(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stream.Write([]byte("x")); err != nil {
-		t.Fatal(err)
-	}
 	return server, agent
 }
 
@@ -413,7 +438,7 @@ func (b *syncBuffer) String() string {
 // streams, with a warning.
 func TestRetiringLanes_FifthClosesTheOldest(t *testing.T) {
 	var logs syncBuffer
-	set := fastRetiring(slog.New(slog.NewTextHandler(&logs, nil)))
+	set := NewRetiringLanes(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(set.Close)
 	var lanes []*yamux.Session
 	for range maxRetiringLanes + 1 {
@@ -439,9 +464,53 @@ func TestRetiringLanes_FifthClosesTheOldest(t *testing.T) {
 	}
 }
 
+// At the cap, a lane with no stream on the agent's end goes before the
+// oldest: its streams are over and only the server's close is missing, while
+// the oldest may still carry a tunnel. Closing it is logged as the server not
+// having closed it, the sign of a server stream that never ended (ADR 0096,
+// decision 4).
+func TestRetiringLanes_AtTheCapALaneWithNoStreamGoesFirst(t *testing.T) {
+	var logs syncBuffer
+	set := NewRetiringLanes(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(set.Close)
+	var lanes []*yamux.Session
+	for i := range maxRetiringLanes {
+		var agent *yamux.Session
+		if i == 1 {
+			_, agent = idleYamuxLane(t)
+		} else {
+			_, agent = yamuxLane(t)
+		}
+		lanes = append(lanes, agent)
+		set.add(agent)
+	}
+	_, fifth := yamuxLane(t)
+	set.add(fifth)
+	waitFor(t, "the lane with no stream to close", lanes[1].IsClosed)
+	for _, i := range []int{0, 2, 3} {
+		if lanes[i].IsClosed() {
+			t.Fatalf("lane %d, which carries a stream, closed before the one with none", i)
+		}
+	}
+	if out := logs.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "the server has not closed yet") || strings.Contains(out, "closing the oldest") {
+		t.Fatalf("log = %q, want a warning that the server has not closed the lane yet", out)
+	}
+
+	// With every lane carrying a stream, the oldest goes, as before.
+	_, sixth := yamuxLane(t)
+	set.add(sixth)
+	waitFor(t, "the oldest lane to close", lanes[0].IsClosed)
+	if out := logs.String(); !strings.Contains(out, "closing the oldest") {
+		t.Fatalf("log = %q, want the oldest closed with its streams", out)
+	}
+	if set.count() != maxRetiringLanes {
+		t.Fatalf("retiring lanes = %d, want %d", set.count(), maxRetiringLanes)
+	}
+}
+
 // A retiring lane the server closes leaves the set.
 func TestRetiringLanes_PeerCloseForgetsTheLane(t *testing.T) {
-	set := fastRetiring(slog.Default())
+	set := NewRetiringLanes(slog.Default())
 	t.Cleanup(set.Close)
 	server, agent := yamuxLane(t)
 	set.add(agent)
@@ -456,7 +525,7 @@ func TestRetiringLanes_PeerCloseForgetsTheLane(t *testing.T) {
 // The process stopping closes every retiring lane, streams or not, and any
 // lane retired after it.
 func TestRetiringLanes_CloseEndsThemAll(t *testing.T) {
-	set := fastRetiring(slog.Default())
+	set := NewRetiringLanes(slog.Default())
 	_, a := yamuxLane(t)
 	_, b := yamuxLane(t)
 	set.add(a)
@@ -477,7 +546,7 @@ func TestRetiringLanes_CloseEndsThemAll(t *testing.T) {
 // connection: a tunnel on it ends with it.
 func TestDataLaneRetire_OlderAgentClosesItsLane(t *testing.T) {
 	s := &laneTestServer{sessionID: "sess-1"}
-	set := fastRetiring(slog.Default())
+	set := NewRetiringLanes(slog.Default())
 	t.Cleanup(set.Close)
 	c, run := runAgainstWith(t, s, true, func(c *Conn) {
 		c.creds.NoLaneRetire = true

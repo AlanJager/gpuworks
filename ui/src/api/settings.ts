@@ -42,3 +42,12 @@ export interface ServerListenUpdate {
   agent: string[];
   gateway: string[];
 }
+
+// unreadableSetting reports a GET /settings entry the server could not read:
+// in place of the value it lists {"error": {"code": "SETTING_JSON_INVALID", ...}}.
+// A form starts from its defaults instead, and saving replaces the value.
+export function unreadableSetting(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const error = (value as { error?: { code?: unknown } }).error;
+  return typeof error === "object" && error !== null && error.code === "SETTING_JSON_INVALID";
+}

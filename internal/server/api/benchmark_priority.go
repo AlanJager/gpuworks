@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
@@ -21,8 +22,16 @@ func (a *apiHandlers) benchmarkPriorityClass(w http.ResponseWriter, r *http.Requ
 	if name == "" {
 		return "", true
 	}
-	if claims, ok := a.claimsFromRequest(r); !ok || claims.Role != "admin" {
+	ceiling := auth.CeilingAdministratorRequired
+	if claims, ok := a.claimsFromRequest(r); ok {
+		ceiling = claims.Ceiling(auth.ActionPriorityClassesAssign)
+	}
+	if ceiling == auth.CeilingAdministratorRequired {
+		// The level's refusal keeps the benchmark's own fallback text.
 		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "only an administrator may choose a request priority class", nil)
+		return "", false
+	}
+	if !writeCeilingRefusal(w, ceiling, auth.ActionPriorityClassesAssign) {
 		return "", false
 	}
 	if entry != benchmarkEntryGateway {

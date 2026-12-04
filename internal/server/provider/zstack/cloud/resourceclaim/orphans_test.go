@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/provider/zstack/cloud/inventory"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	cloudstore "gpuworks.ai/gpuworks/internal/server/store/zstack/cloud"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // cloudGPUTestDriver is a Cloud that keeps one host's GPUs and applies the
@@ -81,7 +82,7 @@ func newOrphanFixture(t *testing.T) *orphanFixture {
 		"gpu-3": {ExternalID: "gpu-3", State: "Enabled", Allocation: "Unallocated"},
 	}}
 	provider.Register(driver)
-	st, err := store.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "-")), bus.New())
+	st, err := store.Open(memdb.DSN(t, strings.ReplaceAll(t.Name(), "/", "-")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

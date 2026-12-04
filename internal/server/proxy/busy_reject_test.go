@@ -19,6 +19,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/uxrecord"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // declared is the admission of a request of priority value that asked to be
@@ -227,7 +228,7 @@ func newBusyRig(t *testing.T) *busyRig {
 	}))
 	t.Cleanup(upstream.Close)
 	t.Cleanup(rig.letAll)
-	st, err := store.Open("file:proxy_busy_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_busy_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

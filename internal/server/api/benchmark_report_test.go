@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -20,7 +21,7 @@ import (
 )
 
 func TestBenchmarkReportDownloadAPI(t *testing.T) {
-	st, err := store.Open("file:benchmark_report_api?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_report_api"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestBenchmarkReportDownloadAPI(t *testing.T) {
 }
 
 func TestBenchmarkWarmupFailureReportWithoutPoints(t *testing.T) {
-	st, err := store.Open("file:benchmark_report_warmup_failure?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_report_warmup_failure"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestWarmupEscapedErrorIsSafeInPersistedAPIAndExports(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"message":"engine failed https:\/\/api-user:api-password@host.test\/?access_token=API_QUERY_SECRET"}}`))
 	}))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_warmup_safe_api?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_warmup_safe_api"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

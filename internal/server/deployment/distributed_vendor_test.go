@@ -10,13 +10,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // distributedVendorStore holds two online nodes per given card: their GPU
 // vendor and card come from the agent's report, as on a real node.
 func distributedVendorStore(t *testing.T, cards map[string]proto.GPUInfo, vendors map[string]string) *store.Store {
 	t.Helper()
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

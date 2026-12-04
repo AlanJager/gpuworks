@@ -76,7 +76,7 @@ func TestRelayedSessionMayRegisterAgainUnderItsOwnIdentity(t *testing.T) {
 	h.mu.RLock()
 	before := h.sessions[uuid]
 	h.mu.RUnlock()
-	before.Close() // the serving member ends the session; the agent's connection is fine
+	before.End(endRevoked) // the serving member ends the session; the agent's connection is fine
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		h.mu.RLock()

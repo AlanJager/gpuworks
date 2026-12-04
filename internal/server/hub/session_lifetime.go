@@ -3,10 +3,26 @@ package hub
 import (
 	"context"
 	"errors"
+	"net/http"
+	"strconv"
 	"sync"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 var errSessionsStopped = errors.New("agent sessions are stopped")
+
+// refuseSessionsStopped answers an agent connect that arrives once this hub
+// stopped taking sessions: the process or the business generation that
+// admitted it is stopping. A restart, the next generation or another member
+// serves soon, so the answer says when to come back (proto.RefusalHeader).
+func refuseSessionsStopped(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set(proto.RefusalHeader, proto.RefusalStopping)
+	w.Header().Set("Retry-After", strconv.Itoa(proto.ConnectRetryAfterSeconds))
+	messages.WriteHTTPError(w, http.StatusServiceUnavailable, errSessionsStopped)
+}
 
 // sessionLifetime extends the existing work counter with an admission gate and
 // cancellation. A node session exists only after authentication, so its table

@@ -13,13 +13,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A managed benchmark measures the deployment through the gateway unless it
 // names one instance (plan D9). The snapshot records which entry it used and,
 // for a directly measured PD instance, its role.
 func TestBenchmarkEntryDefaultsToGatewayAndNamesInstances(t *testing.T) {
-	st, err := store.Open("file:benchmark_entry?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_entry"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

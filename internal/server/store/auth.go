@@ -148,7 +148,7 @@ func (t *TenantStore) setUserPassword(username, password string, restoreFloor bo
 		if err := t.users(tx).Where("id = ?", user.ID).Update("password_hash", hash).Error; err != nil {
 			return err
 		}
-		if restoreFloor && user.Role == "admin" {
+		if restoreFloor && user.IsAdmin() {
 			if err := t.users(tx).Where("id = ?", user.ID).Update("local_admin", true).Error; err != nil {
 				return err
 			}

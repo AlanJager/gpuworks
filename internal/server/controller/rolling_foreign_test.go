@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A partition whose card processes outside the platform took after it was
@@ -22,7 +23,7 @@ import (
 func TestRollingRestartKeepsAReplicaWhoseReplacementTheHeldCardWouldRefuse(t *testing.T) {
 	for i, allow := range []bool{false, true} {
 		t.Run(fmt.Sprintf("enabled=%v", allow), func(t *testing.T) {
-			st, err := store.Open(fmt.Sprintf("file:rolling_foreign_%d?mode=memory&cache=shared", i), bus.New())
+			st, err := store.Open(memdb.DSN(t, fmt.Sprintf("rolling_foreign_%d", i)), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -76,6 +76,12 @@ func (a *apiHandlers) downloadBenchmarkDetail(w http.ResponseWriter, r *http.Req
 				writeErr(w, 404, store.ErrNotFound)
 				return
 			}
+			// Only a whole gzip stream is served; a fragment an older writer
+			// left is no detail at all (ADR 0118 decision 9).
+			if !BenchmarkDetailValid(clean, int64(benchmeta.MaxDetailCapMB)*1024*1024) {
+				writeErr(w, 404, store.ErrNotFound)
+				return
+			}
 			f, e := os.Open(clean)
 			if e != nil {
 				writeErr(w, 404, e)

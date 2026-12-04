@@ -8,11 +8,12 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/metrics"
 )
 
 func TestBenchmarkCurveIsIncrementalBoundedAndPreservedByFinalPoint(t *testing.T) {
-	st, err := Open("file:benchmark_curve?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_curve"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +54,7 @@ func TestBenchmarkCurveIsIncrementalBoundedAndPreservedByFinalPoint(t *testing.T
 // A hub status can be ignored successfully before a concurrent HTTP delete,
 // while the same status's sample arrives at the curve entry afterward.
 func TestBenchmarkDeletedRunCannotAcquireLateCurve(t *testing.T) {
-	st, err := Open("file:benchmark_deleted_late_curve?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_deleted_late_curve"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestBenchmarkDeletedRunCannotAcquireLateCurve(t *testing.T) {
 }
 
 func TestBenchmarkTerminalRunRetainsFinalCurveWithoutChangingFacts(t *testing.T) {
-	st, err := Open("file:benchmark_terminal_final_curve?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_terminal_final_curve"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

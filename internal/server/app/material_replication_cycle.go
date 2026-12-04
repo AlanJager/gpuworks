@@ -19,6 +19,7 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 	var rejected error
 	if sameMembers && installedDigest != "" && !forceInstall {
 		pointer, err := checkMaterialReplicationRestart(ctx, a.cfg.DataDir, a.store, bundle, sourceID, sourceKey, expected, members)
+		a.logMaterialMembersPending(err)
 		if canceled := ctx.Err(); canceled != nil {
 			if materialCycleHasLiveCause(err) {
 				if materialReplicationFailureInvalidates(err) {

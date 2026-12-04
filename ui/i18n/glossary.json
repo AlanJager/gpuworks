@@ -2282,6 +2282,12 @@
       }
     },
     {
+      "term_en": "Patched go-dqlite Client",
+      "translations": {
+        "zh": "补丁版 go-dqlite 客户端"
+      }
+    },
+    {
       "term_en": "Transport Policy",
       "translations": {
         "zh": "传输策略"

@@ -26,23 +26,27 @@ type NodeWork struct {
 	// failed (phase sleep), whose engine may still own the cards. A held
 	// node keeps them: holds never evict.
 	ActiveInstances int
-	// RecoverableInstances counts the node's failed instances that the
-	// controller may still start again on this node: a replica's failed
+	// RecoverableInstances counts the failed replicas that the controller
+	// may still start again with a rank on this node: a replica's failed
 	// leader whose deployment is active and still has the replica, whose
 	// unit has not spent its retry budget, and that no later launch
-	// replaced (planning.Recoverable, counted by
-	// planning.RecoverableByNode). A hold does not stop that recovery, so a
-	// held node with only such instances gets work back without new
-	// scheduling. It is not counted in ActiveInstances: a failed instance
-	// holds no claim on the cards. It drops to 0 when the recovery starts
-	// (the new instance is active), when the retry budget runs out, when the
-	// deployment stops or loses the replica, or when the replica is placed
-	// on another node.
+	// replaced (planning.Recoverable), on the node it failed on and, for a
+	// multi-node replica, on each node its recovery puts a follower rank
+	// back on, whose follower was withdrawn with the failed generation
+	// (planning.RecoveryNodes, counted by planning.RecoverableByNode); and
+	// once per deployment a unit's rank node replacement moved back to this
+	// node and the controller starts here again (RecoveryRule.Returned). A
+	// hold does not stop that recovery, so a held node with only such
+	// instances gets work back without new scheduling. It is not counted in
+	// ActiveInstances: a failed instance holds no claim on the cards. It
+	// drops to 0 when the recovery starts (the new instance is active), when
+	// the retry budget runs out, when the deployment stops or loses the
+	// replica, or when the replica is placed on another node.
 	RecoverableInstances int
 }
 
-// Working says the node runs work: an active instance, or a failed one the
-// controller may still recover in place.
+// Working says the node runs work: an active instance, or a failed replica
+// the controller may still recover with a rank on it.
 func (w NodeWork) Working() bool { return w.ActiveInstances > 0 || w.RecoverableInstances > 0 }
 
 // activeInstanceWhere is the SQL test of an active instance over the
@@ -164,9 +168,9 @@ const (
 )
 
 // NodeWorkWatch announces, on NodeFleetTopic as NodeWorkChanged, every node
-// whose work (NodeWork.Working: its active instances and the failed ones the
-// controller may still recover in place) went from none to some or from
-// some to none. It reads nothing until it is armed (Arm, which
+// whose work (NodeWork.Working: its active instances and the failed replicas
+// the controller may still recover with a rank on it) went from none to
+// some or from some to none. It reads nothing until it is armed (Arm, which
 // Host.NodeFleetWork calls before its first read), so a server whose modules
 // never ask for the work of the fleet spends nothing on it. Once armed, Run
 // reads the set of busy nodes after instance changes (the bus's "instance"

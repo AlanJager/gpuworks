@@ -1850,17 +1850,6 @@
       "reviewed_at": "2026-08-25T11:32:42.870Z",
       "reviewer_model": "deepseek-v4-flash"
     },
-    "ui/zh/common::apiError.COMMUNITY_CATALOG_JSON_INVALID": {
-      "source_hash": "34b5d2d8b8a50daf68f5359888ae145ec481fd3bb2f3900e0d8b0a8a992b87c1",
-      "translation_hash": "79845b900a975327bddcab857bcba288751e2d2d2be197ade4db5a2b1f75f340",
-      "verdict": "pass",
-      "score": 100,
-      "terminology_violations": [],
-      "suggestion": "无需修改",
-      "reason": "“社区镜像目录”“合法 JSON”术语和语义均正确。",
-      "reviewed_at": "2026-08-25T11:32:42.870Z",
-      "reviewer_model": "deepseek-v4-flash"
-    },
     "ui/zh/common::apiError.COMMUNITY_CATALOG_SCHEMA_INVALID": {
       "source_hash": "a5e60a8f7f7888ff81e6c041d99633d7cee84669214e995b8716fb42864b8b30",
       "translation_hash": "201414cfa2556a1bbe6e91b55e3daab7808a7829350ac3a9b8a7e62e0cbbe298",

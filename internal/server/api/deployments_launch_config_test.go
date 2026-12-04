@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // ADR 0020 acceptance: what the form shows, what admission enforces, what the
@@ -71,7 +72,7 @@ func flagValue(argv []string, flag string) (string, bool) {
 }
 
 func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
-	st, err := store.Open("file:launch_config_materialize?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "launch_config_materialize"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +291,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 }
 
 func TestSpeculativeRequestMaterializesToEngineArgvAndStoredLaunchConfig(t *testing.T) {
-	st, err := store.Open("file:speculative_launch_config?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "speculative_launch_config"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +396,7 @@ func TestSpeculativeRequestMaterializesToEngineArgvAndStoredLaunchConfig(t *test
 }
 
 func TestEvaluateTemplateArgsReachEstimator(t *testing.T) {
-	st, err := store.Open("file:launch_config_template?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "launch_config_template"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

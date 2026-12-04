@@ -370,7 +370,7 @@ func (o Options) migrate(log *slog.Logger, args []string) error {
 		return fmt.Errorf("open migration database %s: %w; use the installed gpuworks binary or run it with the service owner's privileges (sudo when required)", cfg.DBPath, err)
 	}
 	defer st.Close()
-	applyEmbedded, build, err := app.EmbeddedCatalogsDue(st)
+	applyEmbedded, build, err := app.EmbeddedCatalogsDue(st, log)
 	if err != nil {
 		return err
 	}

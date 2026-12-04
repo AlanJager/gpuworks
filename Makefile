@@ -304,16 +304,42 @@ test-sglang-video-cancel-assets:
 ## gpuworks-dqlite executable of a build that ships the cluster runtime.
 ## Without it the suite is skipped, or fails under GPUWORKS_TEST_STRICT=1.
 ## DQLITE_ENGINE_PKGS narrows the packages.
+## A few tests need the patched go-dqlite client such a build links, not the
+## release go.mod requires (ADR 0080, decision 6). DQLITE_CLIENT=upstream,
+## the default, declares that release: those tests skip, and the run counts
+## them at the end; DQLITE_CLIENT= runs them, so they fail on this go.mod.
+## The verbose output is kept in DQLITE_ENGINE_LOG.
 DQLITE_ENGINE_PKGS ?= ./internal/server/... ./internal/testenv/...
+DQLITE_CLIENT ?= upstream
+DQLITE_ENGINE_LOG ?= bin/test-dqlite-engine.log
+# The start of the reason every such skip gives, after the file:line of
+# the -v output (internal/server/cluster, patchedDqliteClientSkip).
+patched_dqlite_skip := needs the patched go-dqlite client
 .PHONY: test-dqlite-engine
 test-dqlite-engine:
 	@if [ -n "$$GPUWORKS_DQLITE_BIN" ] && [ -f "$$GPUWORKS_DQLITE_BIN" ] && [ -x "$$GPUWORKS_DQLITE_BIN" ]; then \
-		CGO_ENABLED=0 $(GO) test -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) -count=1 -tags='dqlite,nosqlite3,$(TEST_TAGS)' $(DQLITE_ENGINE_PKGS); \
+		mkdir -p "$(dir $(DQLITE_ENGINE_LOG))" && status=$$(mktemp) || exit 1; \
+		{ GPUWORKS_DQLITE_CLIENT='$(DQLITE_CLIENT)' CGO_ENABLED=0 $(GO) test -v -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) -count=1 -tags='dqlite,nosqlite3,$(TEST_TAGS)' $(DQLITE_ENGINE_PKGS) 2>&1; echo $$? >"$$status"; } | tee "$(DQLITE_ENGINE_LOG)"; \
+		code=$$(cat "$$status"); rm -f "$$status"; \
+		echo "test-dqlite-engine: GPUWORKS_DQLITE_CLIENT='$(DQLITE_CLIENT)': $$(grep -c ': $(patched_dqlite_skip)' "$(DQLITE_ENGINE_LOG)") skipped because they need the patched go-dqlite client; log in $(DQLITE_ENGINE_LOG)"; \
+		exit "$$code"; \
 	elif [ "$$GPUWORKS_TEST_STRICT" = 1 ]; then \
 		echo "test-dqlite-engine: GPUWORKS_DQLITE_BIN must name the gpuworks-dqlite executable" >&2; exit 1; \
 	else \
 		echo "test-dqlite-engine: SKIP, GPUWORKS_DQLITE_BIN does not name the gpuworks-dqlite executable; no clustered engine test ran"; \
 	fi
+
+## test-dqlite-client: the probe that tells the patched go-dqlite client from
+## the unmodified one, without the database process: it must reach a verdict
+## and find the unmodified client this go.mod requires (Linux; CI runs it
+## beside check-tagged-build, so the gate cannot rot while nothing here runs
+## the tests it guards)
+.PHONY: test-dqlite-client
+test-dqlite-client:
+	@out=$$(GPUWORKS_DQLITE_CLIENT=upstream CGO_ENABLED=0 $(GO) test -v -count=1 -tags='dqlite,nosqlite3' -run '^TestDqliteClientCapabilityProbe$$' ./internal/server/cluster/ 2>&1); code=$$?; \
+	printf '%s\n' "$$out"; \
+	[ "$$code" -eq 0 ] || exit "$$code"; \
+	printf '%s\n' "$$out" | grep -q '^--- PASS: TestDqliteClientCapabilityProbe ' || { echo "test-dqlite-client: TestDqliteClientCapabilityProbe did not run" >&2; exit 1; }
 
 .PHONY: check-tagged-build
 ## check-tagged-build: compile every build-tag suite without running it, so a
@@ -582,8 +608,9 @@ check-translations:
 	python3 -B docs-site/check_translations.py
 
 ## api-docs: rebuild what is derived from docs/reference/api.md and its English
-## page: the source hashes at the end of docs-en/reference/api.md and the AI
-## assistant's route catalog internal/server/aihelper/apidocs_gen.go. Neither is
+## page: the route action table of both pages (from the core route table),
+## the source hashes at the end of docs-en/reference/api.md and the AI
+## assistant's route catalog internal/server/aihelper/apidocs_gen.go. None is
 ## merged by hand: when a merge or rebase conflicts in them, settle the text of
 ## the two pages, run this, and `git add` the results. It refuses while either
 ## page's text still has conflict lines, and starts the catalog from empty when
@@ -591,6 +618,7 @@ check-translations:
 API_ROUTE_DOCS := internal/server/aihelper/apidocs_gen.go
 .PHONY: api-docs
 api-docs:
+	CGO_ENABLED=0 $(GO) test ./internal/server/api -count=1 -run '^TestAPIReferenceListsEveryRouteAction$$' -update
 	python3 -B docs-site/check_translations.py --write docs/reference/api.md >/dev/null
 	@CGO_ENABLED=0 $(GO) build ./internal/server/aihelper 2>/dev/null \
 	  || printf 'package aihelper\n\nvar routeDocs = map[string]string{}\n' > $(API_ROUTE_DOCS)

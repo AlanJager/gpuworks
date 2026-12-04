@@ -118,6 +118,25 @@ func (f *nodeFailover) returnedTo(dep *store.Deployment, role string, unit int) 
 	return out
 }
 
+// returnedRanks are the ranks of every deployment's undone moves, each a
+// rank that goes back to the node it was moved off (Retries.ReturnedRanks).
+// An undone move is kept only while its unit has not run on that node and
+// would start as the undoing left it, as of the deployment's last pass
+// (revertFailovers); returnedTo checks the row again at the launch.
+func (f *nodeFailover) returnedRanks() []store.ReturnedRank {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.ReturnedRank
+	for dep, moves := range f.moves {
+		for _, move := range moves {
+			if move.returned {
+				out = append(out, store.ReturnedRank{DeploymentID: dep, NodeUUID: move.From})
+			}
+		}
+	}
+	return out
+}
+
 func (f *nodeFailover) set(dep uint, moves []failoverMove) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

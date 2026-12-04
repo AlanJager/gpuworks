@@ -17,11 +17,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func openStore(t *testing.T, b *bus.Bus) *store.Store {
 	t.Helper()
-	st, err := store.Open("file:storeplane_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", b)
+	st, err := store.Open(memdb.DSN(t, "storeplane_"+strings.ReplaceAll(t.Name(), "/", "_")), b)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -196,7 +196,7 @@ func (a *apiHandlers) authenticateManagement(r *http.Request) (auth.Claims, *sto
 			return auth.Claims{}, nil, auth.ErrInvalidToken
 		}
 	}
-	return auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin()}, session, nil
+	return auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin(), TenantID: uint(u.TenantID)}, session, nil
 }
 
 func (a *apiHandlers) claimsFromRequest(r *http.Request) (auth.Claims, bool) {
@@ -207,9 +207,19 @@ func (a *apiHandlers) claimsFromRequest(r *http.Request) (auth.Claims, bool) {
 	return id.claims, err == nil
 }
 
-func (a *apiHandlers) managementStreamAllowed(r *http.Request, admin bool) bool {
+// managementStreamAllowed authenticates a long-lived stream's request
+// again, as its route's checks did when it opened, and asks the role
+// ceiling for act again with the identity read now; auth.NoAction for a
+// stream that takes none.
+func (a *apiHandlers) managementStreamAllowed(r *http.Request, act auth.Action) bool {
 	id, err := a.authenticateIdentity(r)
-	return err == nil && (!admin || id.claims.Role == "admin")
+	return err == nil && streamMay(id.claims, act)
+}
+
+// streamMay reports whether a stream's caller, re-read, may still take act:
+// always for auth.NoAction, else what the role ceiling says.
+func streamMay(claims auth.Claims, act auth.Action) bool {
+	return act == auth.NoAction || claims.May(act)
 }
 
 // errPlatformTokenOwnerDisabled is authenticateIdentity's answer for a whole
@@ -264,27 +274,6 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	})
-}
-
-func (a *apiHandlers) managementAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.requireManagementAdmin(w, r) {
-			next.ServeHTTP(w, r)
-		}
-	})
-}
-
-func (a *apiHandlers) requireManagementAdmin(w http.ResponseWriter, r *http.Request) bool {
-	id, err := a.authenticateIdentity(r)
-	if err != nil {
-		a.writeManagementAuthError(w, err)
-		return false
-	}
-	if id.claims.Role != "admin" {
-		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "administrator role required", nil)
-		return false
-	}
-	return true
 }
 
 func (a *apiHandlers) managementOriginAllowed(r *http.Request) bool {
@@ -362,7 +351,7 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 			// well be valid. Never an identity either.
 			return identity{}, &platformTokenUnchecked{err: err}
 		}
-		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role}, token: token}, nil
+		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: uint(user.TenantID)}, token: token}, nil
 	}
 	claims, _, err := a.authenticateManagement(r)
 	return identity{claims: claims}, err
@@ -379,13 +368,6 @@ func sessionOnly(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// canRequestAdminWrite projects the current management identity onto resource
-// action DTOs. Mutation routes still revalidate the identity at execution.
-func canRequestAdminWrite(r *http.Request) bool {
-	id, ok := r.Context().Value(identityKey{}).(identity)
-	return ok && id.claims.Role == "admin" && tokenAllowsWrite(id.token) && !isAssistantRead(r)
 }
 
 func tokenAllowsWrite(t *store.PlatformToken) bool {

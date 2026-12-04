@@ -351,15 +351,6 @@ func (h *Hub) session(uuid string) *Session {
 // Online reports whether a node currently has a live session.
 func (h *Hub) Online(uuid string) bool { return h.session(uuid) != nil }
 
-// Kick closes the live session for a node, if any. Token rotation and node
-// deletion use this to make credential changes effective immediately rather
-// than waiting for yamux keepalive or a reconnect.
-func (h *Hub) Kick(uuid string) {
-	if s := h.session(uuid); s != nil {
-		s.Close()
-	}
-}
-
 // PushToNode sends an incremental desired-state update to a node if connected.
 func (h *Hub) PushToNode(uuid string, su proto.StateUpdate) error {
 	s := h.session(uuid)

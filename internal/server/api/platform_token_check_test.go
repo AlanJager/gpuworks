@@ -13,6 +13,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -115,7 +116,7 @@ func TestAuthenticateIdentityKeepsTheStoreError(t *testing.T) {
 	if _, ok := a.claimsFromRequest(req); ok {
 		t.Fatal("claimsFromRequest accepted a token that could not be checked")
 	}
-	if a.managementStreamAllowed(req, false) {
+	if a.managementStreamAllowed(req, auth.NoAction) {
 		t.Fatal("a stream kept a token that could not be checked")
 	}
 }

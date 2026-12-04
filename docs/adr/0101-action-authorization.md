@@ -1,6 +1,6 @@
 # ADR 0101: 核心路由各自声明动作；核心给出角色上限，扩展只能按租户与账号收紧
 
-日期：2026-12-02 · 状态：提议中（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 2、3 步与 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2；修订 [ADR 0081](0081-role-gated-plugin-routes.md) 决策 6（拒绝码 `PLUGIN_ACTION_FORBIDDEN` 改为 `ACTION_NOT_ALLOWED`）、决策 9 与它的实施顺序第 1 步；把以 `role` 为 `admin` 为条件的契约改为平台管理员：ADR 0081 决策 1、5，[ADR 0085](0085-external-identity-connectors.md) 决策 4（`IDENTITY_PROTECTED_USER`），ADR 0071 决策 11（插件管理路由）；表的类别规则沿用 [ADR 0071](0071-installable-extensions.md) 决策 8 到 11；资源归属的分类见 [ADR 0099](0099-resource-ownership-classified.md)）
+日期：2026-12-02 · 状态：已接受，第 1、2 步已实施，其余尚未实施（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 2、3 步与 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2；修订 [ADR 0081](0081-role-gated-plugin-routes.md) 决策 6（拒绝码 `PLUGIN_ACTION_FORBIDDEN` 改为 `ACTION_NOT_ALLOWED`）、决策 9 与它的实施顺序第 1 步；把以 `role` 为 `admin` 为条件的契约改为平台管理员：ADR 0081 决策 1、5，[ADR 0085](0085-external-identity-connectors.md) 决策 4（`IDENTITY_PROTECTED_USER`），ADR 0071 决策 11（插件管理路由）；表的类别规则沿用 [ADR 0071](0071-installable-extensions.md) 决策 8 到 11；资源归属的分类见 [ADR 0099](0099-resource-ownership-classified.md)）
 
 ## 背景
 
@@ -23,7 +23,7 @@ ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，�
    - **范围**：`租户`（动作作用于租户数据，ADR 0094 决策 1）、`目录`（读所有租户共用的平台目录，ADR 0099）、`平台`（作用于平台数据或整台安装）。
    - **级别**：`成员`或`管理员`，等于今天这条路由要不要管理员。同一个动作的所有路由级别相同；今天同一资源同一类操作里有的要管理员、有的不要时，动作按此拆开，这是拆分的唯一理由。
 
-   词汇如下（81 个；「目录」只用于三个读动作；`audit.read` 随 [ADR 0104](0104-audit-events.md)、`tenants.manage` 随 [ADR 0100](0100-account-and-tenant-states.md)、`limits.read` 随 [ADR 0102](0102-count-limits-and-resource-scope.md)、`held_actions.*` 随 [ADR 0105](0105-held-actions.md) 的路由一起加入）：
+   词汇如下（82 个；「目录」只用于三个读动作；`audit.read` 与 `audit.verify` 随 [ADR 0104](0104-audit-events.md)、`tenants.manage` 随 [ADR 0100](0100-account-and-tenant-states.md)、`limits.read` 随 [ADR 0102](0102-count-limits-and-resource-scope.md)、`held_actions.*` 随 [ADR 0105](0105-held-actions.md) 的路由一起加入）：
 
    | 资源 | 成员级 | 管理员级 | 范围 |
    |---|---|---|---|
@@ -41,6 +41,7 @@ ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，�
    | `users` | | `read` `manage` | 租户 |
    | `platform_tokens` | `manage` | | 租户 |
    | `audit` | | `read` | 租户 |
+   | `audit` | | `verify` | 平台 |
    | `held_actions` | `read` `cancel` `collect`（只作用于自己发起的） | `decide` | 租户 |
    | `limits` | `read` | | 租户 |
    | `tenants` | | `manage` | 平台 |
@@ -69,9 +70,10 @@ ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，�
    - `usage.read_keys` 单列：`/analytics/key-usage` 是分析接口里唯一列出别的账号的对象的（决策 10）。
    - 给 key 绑优先级（`PUT /apikeys/{prefix}/priority`、建 key 时的 `priority`）与给基准测试选优先级（`benchmark_priority.go`）是同一个动作 `priority_classes.assign`，而不是 key 与基准测试各一个：两者都要管理员，作用的都是平台数据优先级类。
    - `users.read` 是账号列表与外部身份的读（`GET /users`、`GET /users/{id}/identities`）；`users.manage` 是其余的账号路由：停用与启用、链接与解除外部身份，以及 ADR 0100 加上的锁定与解锁和 `POST /api/v1/users/{id}/revoke-api-keys`（在一个事务里吊销一个账号的全部 key）。后者归 `users.manage`，不另设动作，因为它是管理员管理账号的一部分，与停用同级同范围。
+   - `audit.read` 是 `GET /api/v1/audit-events` 与导出 `GET /api/v1/audit-events/export`：租户管理员读与导出本租户的事件，平台管理员读与导出全部租户的事件（可带 `tenant_id` 收窄）。`audit.verify` 是 `POST /api/v1/audit-events/verify`，平台范围：审计事件的哈希链跨租户，校验要读每个租户的行，所以租户管理员没有它（ADR 0104 决策 10）。
    - `batches.read_all` 与 `apikeys.manage_all` 不对应路由：今天「管理员看所有人的」写在处理器里（`BatchCaller.All`、`requireAPIKeyOwner`），由处理器向同一个函数问（决策 4）。
 
-2. **核心路由在一张路由表里声明动作，路由清单打印它。** 表放在 `internal/server/api`，键是 `"METHOD pattern"`，与 `classifyPlatformRoute`（`platform_limit.go`）的分类表同一种写法；扩展路由沿用已有的声明位置（`RouteSpec.Action`、清单的 `RouteDecl.Action`）。路由在构建路由器时按键查表，动作绑在这条路由的处理链上，请求时不再查表、不拼字符串。`fullRouteInventory`（`router_inventory_test.go`）与 `RouteInventory` 给核心路由也打印 `[action=]`。按条件注册的路由也要数到：`/api/v1/playground/v1/*` 只在 `d.PlaygroundV1 != nil` 时注册（`api.go`），今天的路由清单里没有它；它的动作是 `playground.use`，路由清单测试构建路由器时给出 `PlaygroundV1`，让每一条按条件注册的路由都进清单。不带动作的路由是一份显式的封闭清单：不经管理认证的路由（登录与登录选项、`readyz`、`GET /branding`、按接入令牌访问的 kube 与 slurm 路由、agent 连接、安装脚本、`/v1/*` 数据面的推理接口与控制台文件）、账号自己的路由（`auth/me`、`auth/activity`、`auth/password`、`notices` 的读与标记已读、`console/manifest`、`healthz`、`events`）与静态字典（`engines`、`accelerator-vendors`）。另有三个只用于审计的动作码 `auth.sign_in`、`auth.sign_out` 与 `auth.password`：它们给登录、退出与改密码的审计事件命名（[ADR 0104](0104-audit-events.md)），不授予也不拒绝任何东西，不算在上面的 81 个里，上限函数不看它们，`actions.restrictions` 的行点名它们时按未知动作拒绝。`/v1` 数据面上批处理接口的路由（`batch/v1.go` 的 `V1Routes`）也带动作：四条写（`POST /v1/batches`、`POST /v1/batches/{id}/cancel`、`POST /v1/files`、`DELETE /v1/files/{id}`，文件只作批处理的输入）是 `batches.submit`，其余的读是 `batches.read`。控制台的 `POST /api/v1/batches` 仍是管理员级的 `batches.create`：今天两者的规则就不同，持 key 的人都能经 `/v1` 提交，所以分成两个动作，`batches.submit` 是成员级。这些路由按 key 所属的账号与租户（`APIKeyIdentity` 的 `UserID` 与 ADR 0099 加上的租户）执行角色上限与收紧：`batches.submit` 与 `batches.read` 是租户范围的成员级动作，所以默认租户里没有任何调用方的答案变化；推理 API key 的认证与批处理的所有者检查（ADR 0073）照旧。`actions.restrictions` 的行对它们生效，所以一个行里没有 `batches.submit` 的账号不能用自己的 API key 绕过；平台管理员的 key 照样不受约束。没有行时行为不变，检查是同一个快照的一次查找。`/v1` 的推理接口仍不带动作，按账号的控制是 [ADR 0102](0102-count-limits-and-resource-scope.md) 在网关上的上限。测试保证三件事：每条路由要么在表里要么在清单里；表里没有已不存在的键；每个动作的级别与今天那条路由有没有 `managementAdmin` 一致。新增一条核心路由而没有动作，测试失败。已下线、只回「已移除」的路由（`nodeNetworkRemoved`、`registryCredentialsRemoved`）保留原来的动作与级别，因为今天成员调其中要管理员的几条得到的是 403，而不是「已移除」。
+2. **核心路由在一张路由表里声明动作，路由清单打印它。** 表放在 `internal/server/api`，键是 `"METHOD pattern"`，与 `classifyPlatformRoute`（`platform_limit.go`）的分类表同一种写法；扩展路由沿用已有的声明位置（`RouteSpec.Action`、清单的 `RouteDecl.Action`）。路由在构建路由器时按键查表，动作绑在这条路由的处理链上，请求时不再查表、不拼字符串。`fullRouteInventory`（`router_inventory_test.go`）与 `RouteInventory` 给核心路由也打印 `[action=]`。按条件注册的路由也要数到：`/api/v1/playground/v1/*` 只在 `d.PlaygroundV1 != nil` 时注册（`api.go`），今天的路由清单里没有它；它的动作是 `playground.use`，路由清单测试构建路由器时给出 `PlaygroundV1`，让每一条按条件注册的路由都进清单。不带动作的路由是一份显式的封闭清单：不经管理认证的路由（登录与登录选项、`readyz`、`GET /branding`、按接入令牌访问的 kube 与 slurm 路由、agent 连接、安装脚本、`/v1/*` 数据面的推理接口与控制台文件）、账号自己的路由（`auth/me`、`auth/activity`、`auth/password`、`notices` 的读与标记已读、`console/manifest`、`healthz`、`events`）与静态字典（`engines`、`accelerator-vendors`）。另有四个只用于审计的动作码 `auth.sign_in`、`auth.sign_out`、`auth.password` 与 `audit.trim`：前三个给登录、退出与改密码的审计事件命名，`audit.trim` 给保留期修剪留下的锚点行命名（[ADR 0104](0104-audit-events.md) 决策 6）；它们不授予也不拒绝任何东西，不算在上面的 82 个里，上限函数不看它们，`actions.restrictions` 的行点名它们时按未知动作拒绝。`/v1` 数据面上批处理接口的路由（`batch/v1.go` 的 `V1Routes`）也带动作：四条写（`POST /v1/batches`、`POST /v1/batches/{id}/cancel`、`POST /v1/files`、`DELETE /v1/files/{id}`，文件只作批处理的输入）是 `batches.submit`，其余的读是 `batches.read`。控制台的 `POST /api/v1/batches` 仍是管理员级的 `batches.create`：今天两者的规则就不同，持 key 的人都能经 `/v1` 提交，所以分成两个动作，`batches.submit` 是成员级。这些路由按 key 所属的账号与租户（`APIKeyIdentity` 的 `UserID` 与 ADR 0099 加上的租户）执行角色上限与收紧：`batches.submit` 与 `batches.read` 是租户范围的成员级动作，所以默认租户里没有任何调用方的答案变化；推理 API key 的认证与批处理的所有者检查（ADR 0073）照旧。`actions.restrictions` 的行对它们生效，所以一个行里没有 `batches.submit` 的账号不能用自己的 API key 绕过；平台管理员的 key 照样不受约束。没有行时行为不变，检查是同一个快照的一次查找。`/v1` 的推理接口仍不带动作，按账号的控制是 [ADR 0102](0102-count-limits-and-resource-scope.md) 在网关上的上限。测试保证三件事：每条路由要么在表里要么在清单里；表里没有已不存在的键；每个动作的级别与今天那条路由有没有 `managementAdmin` 一致。新增一条核心路由而没有动作，测试失败。已下线、只回「已移除」的路由（`nodeNetworkRemoved`、`registryCredentialsRemoved`）保留原来的动作与级别，因为今天成员调其中要管理员的几条得到的是 403，而不是「已移除」。
 
 3. **角色上限是核心的定义，是（角色、是否默认租户、动作类别）的纯函数。**
 
@@ -147,10 +149,12 @@ ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，�
 
 ## 实施状态
 
-未实施。顺序：
+第 1、2 步已实施（2026-12-03），其余未实施。顺序：
 
 1. 动作词汇（核心代码里）、核心路由的动作表与不带动作的封闭清单；`fullRouteInventory` 与 `RouteInventory` 为核心路由打印 `[action=]`；测试：每条路由有动作或在清单里、表里没有失效的键、动作级别与今天的 `managementAdmin` 一致。同时加上决策 4 的契约测试，记下每条路由对默认租户管理员与成员的状态与码。`make api-docs` 生成的接口参考带上每条路由的动作。行为不变。
+   - 已实施。词汇放在 `internal/server/auth`（`action.go`、`action_vocabulary.go`，与要拿来比对的 `Claims` 同包；单独开包会让 `api` 多一个依赖，预算 `api_fanout` 不允许），`testdata/action_vocabulary.golden` 守住只增不改；核心路由的动作表在 `internal/server/api/route_actions_table.go`，不带动作的封闭清单在 `route_actions.go`，`/v1` 批处理路由的动作在 `batch.V1RouteActions`。契约测试的黄金文件是 `internal/server/api/testdata/route_answers.golden`。动作级别与 `managementAdmin` 一致的测试读这份黄金文件：成员恰好在管理员级动作的路由上得到 `403 ADMINISTRATOR_REQUIRED`。接口参考的「路由的动作」一节由 `make api-docs` 从路由表生成，中英文各一份。
 2. 上限函数替换 `managementAdmin`、`requireManagementAdmin`、处理器内的 `Role` 比较与 `canRequestAdminWrite`；处理器内的第二个动作各一个测试；契约测试不变地通过。新增预算 `role_checks_outside_ceiling`（`internal/server/**` 生产代码中、上限函数之外对 `Role` 的字面比较），初值 20（`api` 14 处，`proxy/playground.go` 2 处，`pluginbridge/forward.go` 1 处，store 3 处），这一步结束时为 2：只剩 `store.User` 上定义存储角色的 `IsAdmin` 与 `IsLocalAdmin`，上限函数读它们，其余调用方经上限函数或这两个方法。非默认分支用 `tenantguard` 夹具里的测试租户覆盖，但在 ADR 0094 第 3 步之前没有调用方走到；`ACTION_NOT_ALLOWED` 的文案与错误码文档随这一步加。
+   - 已实施。上限函数是 `auth.RoleCeiling`，答案区分「只缺级别」（`ADMINISTRATOR_REQUIRED`）与「范围不在租户之内」（`ACTION_NOT_ALLOWED`）；`auth.Claims` 带上账号的租户（服务端从库里填，不签进令牌，缺省按默认租户读）。注册核心路由时按表把检查绑在处理器前，即原来 `managementAdmin` 的位置；两处都没有的核心路由在构建路由器时失败。编译模块与插件路由的 `admin`、`admin_session` 链、控制面集群邀请（`server.configure`）与长连接的重新认证也问同一个函数。插件主体的 `platform_admin` 由上限函数得出（决策 3），主体的 `tenant_id` 仍随第 5 步加。预算 `role_checks_outside_ceiling` 实测初值 22（本 ADR 数到的 20 处，加上 `app` 里经本地常量 `adminRole` 决定谁看管理员横幅与插件健康横幅的 2 处，这两处也改为问上限函数），这一步之后为 2。非默认分支的测试直接给出带测试租户（id 2）的身份：ADR 0094 第 3 步之前按凭证读账号只读默认租户，别的租户的会话认证不了。
 3. 随 ADR 0094 第 2、3 步：非默认租户的会话带租户之后，上限函数的非默认分支生效；`/analytics/key-usage` 按租户过滤（决策 10）；租户范围 DTO 里带上引用的平台数据（决策 9）。
 4. 在 ADR 0084 实施步骤 1、2（种类注册表与编译模块的进程内推送）之后：`actions.restrictions` 的种类描述、校验、持久化、快照与执行；覆盖、`pstate clear` 与卸载预览；`/v1` 批处理路由按 key 的账号查同一个快照；控制台清单的有效动作集合。只开放给编译模块。对 `internal/testenv/extmodule` 的契约测试覆盖：没有行时路由清单与每条路由的答案逐字节不变、交集合并、掉线后仍生效、平台管理员与本地管理员不受约束、热路径零分配。
 5. 扩展路由：`RouteSpec.Scope` 与清单 schema 2 的 `scope`，主体加 `tenant_id`、`platform_admin` 由上限函数得出（与 ADR 0081 实施顺序第 1 步一起）；编译模块的链与 `authorizeDynamic` 在功能门控之后调用同一个检查；不带动作或动作不以扩展名开头的编译路由在过渡的次版本里记警告并按 `<扩展名>.<方法的小写>` 计，之后 `Router` 拒绝它（扩展等级第 7 条）。

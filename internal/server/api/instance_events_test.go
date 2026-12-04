@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type eventsHarness struct {
@@ -25,7 +26,7 @@ type eventsHarness struct {
 
 func newEventsHarness(t *testing.T, dsn string) *eventsHarness {
 	t.Helper()
-	st, err := store.Open("file:"+dsn+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, dsn), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
