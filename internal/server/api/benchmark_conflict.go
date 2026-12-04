@@ -6,7 +6,6 @@ import (
 	"sort"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // Active-run admission. Creating a run never queues behind another one: the
@@ -50,22 +49,20 @@ func (a *apiHandlers) benchmarkConflicts(loadOrigin, targetKind string, deployme
 			conflicts = append(conflicts, conflict)
 		}
 	}
-	runs, err := a.d.Store.ListBenchmarkRuns()
+	// Only the runs not yet finished, each with its target's node, in a
+	// handful of reads whatever the history of finished runs.
+	runs, err := a.d.Store.ActiveBenchmarkRuns()
 	if err != nil {
 		return conflicts
 	}
-	for i := range runs {
-		run := runs[i]
-		if run.State != "pending" && run.State != "running" {
-			continue
-		}
+	for _, run := range runs {
 		kind := ""
 		switch {
 		case run.LoadOrigin == loadOrigin:
 			kind = benchmarkConflictLoadOrigin
 		case targetKind == "instance" && deploymentID != 0 && run.DeploymentID == deploymentID:
 			kind = benchmarkConflictDeployment
-		case targetNodeID != 0 && a.benchmarkTargetNodeID(run) == targetNodeID:
+		case targetNodeID != 0 && run.TargetNodeID == targetNodeID:
 			kind = benchmarkConflictTargetNode
 		}
 		if kind == "" {
@@ -95,31 +92,6 @@ func (a *apiHandlers) activeServerBenchmark() (benchmarkConflict, bool) {
 		conflict.RunName = run.Name
 	}
 	return conflict, true
-}
-
-// benchmarkTargetNodeID is the node hosting a run's managed target leader, or 0
-// for an external target, a deployment that no longer exists, or a run created
-// before the leader was recorded. The run stores the leader it resolved at
-// creation, which is the instance it is actually measuring.
-func (a *apiHandlers) benchmarkTargetNodeID(run store.BenchmarkRun) uint {
-	if run.TargetKind != "instance" || run.DeploymentID == 0 {
-		return 0
-	}
-	if run.InstanceUUID != "" {
-		if inst, err := a.d.Store.InstanceByUUID(run.InstanceUUID); err == nil {
-			return inst.NodeID
-		}
-	}
-	instances, err := a.d.Store.InstancesForDeployment(run.DeploymentID)
-	if err != nil {
-		return 0
-	}
-	for i := range instances {
-		if instances[i].NodeRank == 0 {
-			return instances[i].NodeID
-		}
-	}
-	return 0
 }
 
 // writeBenchmarkConflict refuses a conflicting create. The params carry the run
