@@ -56,6 +56,15 @@ Measured 2026-12-04 on Vast.ai hosts, 256 output tokens per streaming request, a
 - On a 32 GB card four slots gave about 22% more in total at four concurrent requests and about 32% less for a single request. If four or more users often send requests at the same time, add `--parallel 4` to the custom arguments.
 - Time to first token for a single request stayed under one second. Requests beyond the slots wait in Strata's queue, and the wait counts toward their time to first token.
 
+A 48 GB card (2026-12-04, a Vast.ai RTX 6000 Ada 48 GB, deployed through the platform, load from the platform's evaluation on the node itself, about 180 input and 256 output tokens, same units):
+
+| Setting | 1 request | 2 at once | 4 at once | 8 at once | Max TTFT at 4 |
+|---|---:|---:|---:|---:|---:|
+| `--parallel 1` (DFlash2) | 147 | 148 | 139 | 145 | 6.5 s |
+| `--parallel 4` (template value) | 141 | 139 | 195 | 192 | 1.6 s |
+
+A 48 GB card's expert cache has room for the slots: turning DFlash2 off costs a single request about 4%, while four concurrent requests get 40% more in total and their time to first token drops from 6.5 to 1.6 s. That is why cards of 40 GiB and more default to four slots.
+
 ## Metrics
 
 Strata 0.2's `/metrics` answers Prometheus text under vLLM's metric names when the scraper asks for `text/plain`, and the template reads it with the built-in vLLM mapping: running and waiting requests (slots included), prompt and generated tokens, prefix-cache queries and hits, MTP drafts offered and accepted, preemptions, and the time-to-first-token, inter-token and end-to-end histograms.
@@ -94,6 +103,5 @@ The template shows no card numbers on purpose: the agent writes the assigned car
 
 ## Known limits
 
-- The RTX 4090 48 GB tier follows the rule and was not measured this time.
 - Host RAM is not part of admission (T109).
 - The MTP draft layer with `--batch-mtp` was not measured.
