@@ -2,7 +2,7 @@
 
 Date: 2026-12-03 · Status: Accepted (implemented; GWKS-548, GWKS-596, GWKS-582, GWKS-589). This ADR records a contract that has already shipped; the rule text is in the [API conventions](../reference/api-conventions.md#请求体). The product owner decided on 2026-11-30 not to offer a transition switch, and chose the single-node pinned-card rule on 2026-12-01 (decision 7).
 
-2026-12-04: `container_overrides` is no longer an open field; it is decoded strictly, level by level, as `deploy.ContainerOverrides`. See the 2026-12-04 amendment at the end.
+2026-12-04 amendment (GWKS-720, not yet implemented): `container_overrides` is no longer an open field; it is decoded strictly, level by level, as `deploy.ContainerOverrides`. See the 2026-12-04 amendment at the end. Until the code that implements it merges, "implemented" for the rest of this ADR does not cover this amendment.
 
 ## Background
 
@@ -85,12 +85,13 @@ Background: decision 5 listed `container_overrides` together with `quick_params`
 
    The deployment edit wraps the deployment in `deployment`, so its paths start with `deployment.`. `quick_params` stays an open field judged against the parameter dictionary and is not affected by this amendment.
 
-2. **Keys recognised as misplaced still say where they belong.** A key the endpoint recognises (for example GWKS-574's `container_overrides.mounts` → `container_overrides.extra_mounts` and `extra_mounts[i].storage` → `extra_mounts[i].host_path`) answers `REQUEST_FIELD_MISPLACED` with `params.use`, not `REQUEST_FIELD_UNKNOWN`.
+2. **Keys recognised as misplaced say where they belong.** A misplaced key the endpoint recognises answers `REQUEST_FIELD_MISPLACED` with `params.use` (decision 5), not `REQUEST_FIELD_UNKNOWN`: the strict decode checks for misplaced keys before unknown ones. GWKS-574 (PR #401, not yet merged) declares two such keys: `container_overrides.mounts` → `container_overrides.extra_mounts` and `extra_mounts[i].storage` → `extra_mounts[i].host_path`. The code that implements this amendment lands after #401 merges and keeps both mappings.
 
 3. **Stored rows are read as they are; the draft echoes only meaning (decision 6).**
    - A stored `container_overrides` column is not validated again. Reading it skips undeclared keys: they never took effect and still do not.
    - The draft echoes only fields that `deploy.ContainerOverrides` declares and that carry meaning, so writing an old row's draft back unchanged is accepted.
    - An edit compares meaning. An edit that does not change `container_overrides` produces no change and does not rewrite the column.
+   - Stored rows already hold keys such as `volumes` and `readonly`, so the implementation is tested against such data for three things: the draft omits those keys; writing the draft back unchanged produces no change and does not rewrite the column; evaluate, create and edit answer the same request with the same code and path.
 
 4. **Evaluate, create and edit share one decode.** All three read the request's `container_overrides` into `deploy.ContainerOverrides` through the same function in the `deployment` package:
    - evaluate returns the problem as a field error (200, `ok: false`) whose `field` is the path above;
@@ -98,9 +99,9 @@ Background: decision 5 listed `container_overrides` together with `quick_params`
 
    No entry point answers this kind of problem with `encoding/json`'s error text any more.
 
-<!-- translation-source-sha256: b999230ca03a7ec7e156015c924a733ae2cae6b90d3a75e7d6d00b6343d981f7 # ADR 0114: Management API Request Bodies Are Decoded Strictly, With Field Problems Reported by Path; Agent Bodies Are Exempt From Unknown Keys; Pinned Cards on One Node Are a Pool -->
+<!-- translation-source-sha256: ba98f5c694d12b08a6deb5b642e7f11ba461edd52161c1428228dfadcb8d157b # ADR 0114: Management API Request Bodies Are Decoded Strictly, With Field Problems Reported by Path; Agent Bodies Are Exempt From Unknown Keys; Pinned Cards on One Node Are a Pool -->
 <!-- translation-source-sha256: d9d247ebf5ef24ef9d45fceff971ca21125d195be1f4ef1931d32dd50071f912 ## Background -->
 <!-- translation-source-sha256: 0d59f78f689d9e0b8d83cc7d55862b6e1163bdbb40f7958ec2680735707affc1 ## Decision -->
 <!-- translation-source-sha256: f80ccd853cda7794260dd2399a854a39c00adc4e9e3ba4337b1faa68743dd554 ## Trade-offs -->
 <!-- translation-source-sha256: 5c313439fabf0b771e567f61106c27aff419db015e046e9b21f74f51b16708c3 ## Consequences -->
-<!-- translation-source-sha256: 89c0f1161fc8cd4f3d5b75cadc14afdacea2c3babe384672d8eb7ada9b09cd06 ## Amendment (2026-12-04): `container_overrides` Is Decoded Strictly as a Named Type -->
+<!-- translation-source-sha256: 131879a38423e94cba4f12a059c9e1f6e53dcf8ebf99d0a3edfcbd21a28d06ef ## Amendment (2026-12-04): `container_overrides` Is Decoded Strictly as a Named Type -->

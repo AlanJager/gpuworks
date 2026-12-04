@@ -2,7 +2,7 @@
 
 日期：2026-12-03 · 状态：已接受（已实施，GWKS-548、GWKS-596、GWKS-582、GWKS-589）。本 ADR 补记已经落地的契约，规则正文见 [API 约定](../reference/api-conventions.md#请求体)；产品负责人 2026-11-30 决定不提供过渡开关，2026-12-01 选定单机钉卡规则（决策 7）。
 
-2026-12-04：`container_overrides` 不再是开放字段，按 `deploy.ContainerOverrides` 逐层严格解码，见文末 2026-12-04 修订。
+2026-12-04 修订（GWKS-720，待实施）：`container_overrides` 不再是开放字段，按 `deploy.ContainerOverrides` 逐层严格解码，见文末 2026-12-04 修订。在实现它的代码合入之前，本 ADR 其余部分的「已实施」不包括这条修订。
 
 ## 背景
 
@@ -85,12 +85,13 @@
 
    部署编辑的请求体把部署包在 `deployment` 下，路径相应地以 `deployment.` 开头。`quick_params` 仍是开放字段，按参数字典判断，不受这条修订影响。
 
-2. **认得出的放错位置的键仍说出该写在哪里。** 接口认出的键（例如 GWKS-574 的 `container_overrides.mounts` → `container_overrides.extra_mounts`，`extra_mounts[i].storage` → `extra_mounts[i].host_path`）回 `REQUEST_FIELD_MISPLACED` 和 `params.use`，不报成 `REQUEST_FIELD_UNKNOWN`。
+2. **认得出的放错位置的键说出该写在哪里。** 接口认出的放错位置的键回 `REQUEST_FIELD_MISPLACED` 和 `params.use`（决策 5），不报成 `REQUEST_FIELD_UNKNOWN`：严格解码先查放错位置的键，再查未知键。GWKS-574（PR #401，尚未合入）声明的 `container_overrides.mounts` → `container_overrides.extra_mounts` 和 `extra_mounts[i].storage` → `extra_mounts[i].host_path` 就是这样的键。实现这条修订的代码在 #401 合入之后提交，并保留它的这两条映射。
 
 3. **存量行按原样读，草稿只回显含义（决策 6）。**
    - 已存的 `container_overrides` 列不重新校验。读的时候跳过未声明的键：这些键当初就没有生效，现在也不生效。
    - 草稿只回显 `deploy.ContainerOverrides` 声明且有含义的字段，所以一条旧行的草稿原样写回时会被接受。
    - 编辑比较的是含义。一次没改 `container_overrides` 的编辑不产生变更，也不改写这一列。
+   - 已存的行里已经有 `volumes`、`readonly` 这类键，所以实现时要用存量数据测试三件事：草稿里没有这些键；草稿原样写回不产生变更，也不改写这一列；评估、创建与编辑对同一个请求回同一个码和同一条路径。
 
 4. **评估、创建与编辑共用一次解码。** 三个入口经 `deployment` 包里同一个函数把请求里的 `container_overrides` 读成 `deploy.ContainerOverrides`：
    - 评估把问题作为字段错误返回（200，`ok: false`），`field` 为上面的路径；
