@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 
@@ -23,11 +24,20 @@ func openTransactionSQL(connector driver.Connector, admission bool) *sql.DB {
 	return sql.OpenDB(owner)
 }
 
+// notSent marks err as a wait for a leader the stop gave up.
+func notSent(err error) error {
+	return fmt.Errorf("%w: %w", ErrStopNotSent, err)
+}
+
+// errWriterQueue is what a write cut in the writer admission queue was
+// waiting for.
+var errWriterQueue = errors.New("waiting for the database writer")
+
 type transactionSQLConnector struct {
 	driver.Connector
 	writer chan struct{}
-	// stop bounds finding a leader once the member stops
-	// (BoundConnectsForStop).
+	// stop bounds the waits for a leader once the member stops: the leader
+	// search in Connect and the writer admission queue (BoundConnectsForStop).
 	stop StopDeadline
 }
 
@@ -55,9 +65,17 @@ func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), er
 		// The local-only scheduling connector deliberately has no admission.
 		return func() {}, nil
 	}
+	// The queue is a wait for a leader too: the writer ahead may be the one
+	// waiting for it.
+	queued, done, cut := c.stop.boundLeaderWait(ctx)
 	select {
 	case c.writer <- struct{}{}:
-	case <-ctx.Done():
+		done()
+	case <-queued.Done():
+		done()
+		if cut() {
+			return nil, notSent(errWriterQueue)
+		}
 		return nil, ctx.Err()
 	}
 	var once sync.Once
@@ -69,10 +87,21 @@ func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), er
 	return release, nil
 }
 
+// Connect searches for the leader; once the member stops, the search is
+// given up as StopDeadline says and fails with ErrStopNotSent. A connection
+// it returns is never cut by the stop.
 func (c *transactionSQLConnector) Connect(ctx context.Context) (driver.Conn, error) {
-	ctx, release := c.stop.Bound(ctx)
-	defer release()
-	return wrapTransactionSQLConn(c.Connector.Connect(ctx))
+	search, done, cut := c.stop.boundLeaderWait(ctx)
+	conn, err := c.Connector.Connect(search)
+	done()
+	if cut() {
+		if err != nil {
+			return nil, notSent(err)
+		}
+		// Found as it was given up: there is a leader after all.
+		c.stop.leaderless.Store(false)
+	}
+	return wrapTransactionSQLConn(conn, err)
 }
 
 func wrapTransactionSQLConn(conn driver.Conn, err error) (driver.Conn, error) {

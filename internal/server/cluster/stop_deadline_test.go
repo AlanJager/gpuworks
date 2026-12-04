@@ -9,86 +9,127 @@ import (
 	"time"
 )
 
-// Nothing is cut before the stop; the first deadline is the one kept; a
-// call waiting when the stop began is cut at the deadline, with the
-// deadline as its cause; release ends a bound whose call returned, so the
-// stop does not reach it; a call begun after the deadline is cut at once.
-func TestStopDeadline(t *testing.T) {
+// waitEnds waits for a wait's context to end, reporting how long it took,
+// or fails after bound.
+func waitEnds(t *testing.T, ctx context.Context, bound time.Duration) time.Duration {
+	t.Helper()
+	began := time.Now()
+	select {
+	case <-ctx.Done():
+		return time.Since(began)
+	case <-time.After(bound):
+		t.Fatalf("the wait did not end within %s", bound)
+		return 0
+	}
+}
+
+func stillWaiting(t *testing.T, ctx context.Context, for_ time.Duration, what string) {
+	t.Helper()
+	select {
+	case <-ctx.Done():
+		t.Fatalf("%s was cut: %v", what, context.Cause(ctx))
+	case <-time.After(for_):
+	}
+}
+
+// Nothing is cut without a deadline or before the stop begins.
+func TestStopDeadlineCutsNothingBeforeTheStop(t *testing.T) {
 	var none *StopDeadline
-	ctx, release := none.Bound(t.Context())
+	ctx, release, cut := none.boundLeaderWait(t.Context())
 	release()
-	if ctx != t.Context() || none.BoundWhileStopping(ctx) != ctx || none.Passed(ctx) {
-		t.Fatal("a nil deadline bounds a call")
+	if ctx != t.Context() || cut() || none.Begun() {
+		t.Fatal("a nil deadline bounds a wait")
 	}
 	none.Begin(time.Now())
 
-	var d StopDeadline
-	if got := d.BoundWhileStopping(t.Context()); got != t.Context() {
-		t.Fatal("a read before the stop is bounded")
-	}
-	waiting, releaseWaiting := d.Bound(context.Background())
-	returned, releaseReturned := d.Bound(context.Background())
-	releaseReturned()
-	if !errors.Is(context.Cause(returned), context.Canceled) || d.Passed(returned) {
-		t.Fatalf("a released bound: cause %v", context.Cause(returned))
-	}
-	began := time.Now()
-	d.Begin(began.Add(200 * time.Millisecond))
-	d.Begin(began.Add(time.Hour)) // a second stop keeps the first deadline
-	reading := d.BoundWhileStopping(context.Background())
-	select {
-	case <-waiting.Done():
-	case <-time.After(3 * time.Second):
-		t.Fatal("a call waiting when the stop began was not cut at the deadline")
-	}
-	if took := time.Since(began); took < 150*time.Millisecond {
-		t.Fatalf("cut after %s, before the deadline", took)
-	}
-	releaseWaiting()
-	if !d.Passed(waiting) || !errors.Is(context.Cause(waiting), ErrStopDeadline) {
-		t.Fatalf("cut with %v, want ErrStopDeadline", context.Cause(waiting))
-	}
-	select {
-	case <-reading.Done():
-	case <-time.After(time.Second):
-		t.Fatal("a read begun during the stop was not cut at the deadline")
-	}
-	if d.Passed(returned) {
-		t.Fatal("the stop reached a call that had returned")
-	}
-	late, releaseLate := d.Bound(context.Background())
-	defer releaseLate()
-	if !d.Passed(late) {
-		t.Fatal("a call begun after the deadline was not cut at once")
-	}
-	if read := d.BoundWhileStopping(context.Background()); !d.Passed(read) {
-		t.Fatal("a read begun after the deadline was not cut at once")
-	}
-}
-
-// The caller's own cancellation stays the caller's: the bound ends with it
-// and does not report the deadline.
-func TestStopDeadlineKeepsTheCallersCancellation(t *testing.T) {
-	var d StopDeadline
-	d.Begin(time.Now().Add(time.Hour))
-	parent, cancel := context.WithCancel(context.Background())
-	bounded, release := d.Bound(parent)
+	d := &StopDeadline{grace: 50 * time.Millisecond}
+	waiting, release, cut := d.boundLeaderWait(context.Background())
 	defer release()
-	reading := d.BoundWhileStopping(parent)
-	cancel()
-	for _, ctx := range []context.Context{bounded, reading} {
-		select {
-		case <-ctx.Done():
-		case <-time.After(time.Second):
-			t.Fatal("the caller's cancellation did not end the bound")
-		}
-		if d.Passed(ctx) || !errors.Is(ctx.Err(), context.Canceled) {
-			t.Fatalf("a cancelled call reported %v (passed %t)", context.Cause(ctx), d.Passed(ctx))
-		}
+	stillWaiting(t, waiting, 300*time.Millisecond, "a wait before the stop")
+	if cut() || d.Begun() {
+		t.Fatal("a wait before the stop is reported cut")
 	}
 }
 
-// A pool that is not native has no connect to bound and is left as it is.
+// A wait for a leader that began before the stop ends at the deadline when
+// it has by then waited the grace, with the stop as its cause; the first
+// deadline is the one kept.
+func TestStopDeadlineCutsAWaitThatBeganBeforeTheStopAtTheDeadline(t *testing.T) {
+	d := &StopDeadline{grace: 50 * time.Millisecond}
+	waiting, release, cut := d.boundLeaderWait(context.Background())
+	defer release()
+	time.Sleep(100 * time.Millisecond) // past the grace already
+	deadline := time.Now().Add(300 * time.Millisecond)
+	d.Begin(deadline)
+	d.Begin(deadline.Add(time.Hour)) // a second stop keeps the first deadline
+	waitEnds(t, waiting, 3*time.Second)
+	if time.Now().Before(deadline) {
+		t.Fatal("the wait was cut before the deadline")
+	}
+	if !cut() || !errors.Is(context.Cause(waiting), errStopCut) {
+		t.Fatalf("cut with %v, want the stop", context.Cause(waiting))
+	}
+}
+
+// A wait that begins after the deadline is not cut at once: it gets the
+// grace, in which a leader being elected can still be found. Only once a
+// wait has been cut (no leader for the grace past the deadline) is every
+// later wait cut at once.
+func TestStopDeadlineGivesAWaitAfterTheDeadlineTheGraceUntilOneIsCut(t *testing.T) {
+	grace := 400 * time.Millisecond
+	d := &StopDeadline{grace: grace}
+	d.Begin(time.Now().Add(-time.Second))
+
+	first, releaseFirst, cutFirst := d.boundLeaderWait(context.Background())
+	defer releaseFirst()
+	stillWaiting(t, first, grace/2, "a wait begun after the deadline, within its grace")
+	if took := waitEnds(t, first, 3*time.Second); took < grace/4 {
+		t.Fatalf("the wait ended %s after its grace's middle", took)
+	}
+	if !cutFirst() {
+		t.Fatal("a wait past its grace was not reported cut")
+	}
+
+	later, releaseLater, cutLater := d.boundLeaderWait(context.Background())
+	defer releaseLater()
+	if took := waitEnds(t, later, time.Second); took > 2*stopPoll || !cutLater() {
+		t.Fatalf("a wait after one was cut took %s (cut %t), want at once", took, cutLater())
+	}
+}
+
+// A wait that ended before it was cut is not reported cut, and the caller's
+// own cancellation stays the caller's.
+func TestStopDeadlineKeepsTheCallersEnds(t *testing.T) {
+	d := &StopDeadline{grace: 50 * time.Millisecond}
+	d.Begin(time.Now().Add(200 * time.Millisecond))
+
+	returned, release, cut := d.boundLeaderWait(context.Background())
+	release()
+	time.Sleep(400 * time.Millisecond)
+	if cut() || errors.Is(context.Cause(returned), errStopCut) {
+		t.Fatal("the stop reached a wait that had ended")
+	}
+
+	parent, cancel := context.WithCancel(context.Background())
+	waiting, release, cut := d.boundLeaderWait(parent)
+	defer release()
+	cancel()
+	waitEnds(t, waiting, time.Second)
+	if cut() || !errors.Is(waiting.Err(), context.Canceled) {
+		t.Fatalf("a cancelled wait reported %v (cut %t)", context.Cause(waiting), cut())
+	}
+}
+
+// The grace is the longest a follower of this process's tier waits before it
+// campaigns: a wait shorter than that may still meet a new leader.
+func TestStopDeadlineGraceIsTheLongestElectionTimer(t *testing.T) {
+	_, longest := ProcessStorageTier().ElectionTimer()
+	if got := leaderSearchGrace(); got != longest || got <= 0 {
+		t.Fatalf("grace %s, want the longest election timer %s", got, longest)
+	}
+}
+
+// A pool that is not native has no wait for a leader and is left as it is.
 func TestBoundConnectsForStopLeavesAnotherPoolAlone(t *testing.T) {
 	BoundConnectsForStop(nil, time.Now())
 	pool := sql.OpenDB(noConnector{})

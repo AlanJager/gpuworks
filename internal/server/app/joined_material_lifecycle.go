@@ -27,17 +27,27 @@ const memberHTTPShutdownTimeout = 5 * time.Second
 // hidden (ADR 0112, decision 4).
 const memberBusinessStopTimeout = memberHTTPShutdownTimeout + enrollmentShutdownTimeout
 
-// memberStopWriteBudget is how long after a requested stop begins the
-// statements a stopping member makes on the cluster may wait for it: the
-// generation's stop markers, lease releases, session ends and final flushes.
-// They share this one deadline, so it is also the longest a stop waits on
-// the cluster in all. Without a majority none of them can commit; each then
-// fails, is logged and is skipped, and the next start recovers from what the
-// cluster holds (ADR 0112, decision 9). It fits inside the generation's stop
-// bound, so that bound is not what ends a stop without a majority.
+// memberStopWriteBudget is how long after a requested stop begins a call
+// of the stopping member may wait for a database leader: a leader search or
+// the writer admission queue (cluster.StopDeadline, which also gives each such
+// wait an election window). A call on a connection to a leader is never cut,
+// so with a majority the stop's writes (stop markers, lease releases, session
+// ends, final flushes) commit as usual. Without a majority they are given up,
+// logged and skipped, and the next start recovers from what the cluster
+// holds (ADR 0112, decision 9). It and the election window fit inside the
+// generation's stop bound, so that bound is not what ends a stop without a
+// majority.
 const memberStopWriteBudget = enrollmentShutdownTimeout
 
+// errStoppedMemberRun refuses a second Run of a member whose stop began: its
+// store gives up every wait for a database leader from then on, so the
+// member cannot serve again in this process.
+var errStoppedMemberRun = errors.New("this cluster member has stopped; start a new server process to run it again")
+
 func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialInterval time.Duration) (resultErr error) {
+	if a.store.StopBegun() {
+		return errStoppedMemberRun
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	log := a.log
@@ -223,6 +233,10 @@ func (a *App) runJoinedMaterialLifecycle(run context.Context, materialInterval t
 		if err == nil {
 			err = errors.New("joined material HTTPS server stopped unexpectedly")
 		}
+		// The member stops on its own failure: its stop gets the same
+		// deadline as a requested one, before the deferred stops run. The
+		// earlier error returns come before any business generation runs.
+		stop.begin()
 		return err
 	}
 }

@@ -1,24 +1,89 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"fmt"
+	"log/slog"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
 
-// memberWithDqliteWrites is a replicated Store whose normal pool, the one
-// every write takes, connects as go-dqlite does (localOnlyDqliteConnector):
-// at once while a leader can be reached, and without a majority not until its
-// context ends. No connection is kept idle, so each write connects, as one
-// does once the member's last connection to the leader has failed.
-func memberWithDqliteWrites(t *testing.T) (*Store, *localOnlyDqliteConnector, *sql.DB) {
+// stoppingConnector is the native writer pool of a stopping member as the
+// Store sees it. While gaveUp is set, every leader search fails as the
+// native connector fails one the stop gave up (cluster.ErrStopNotSent joined
+// to go-dqlite's no-leader error). Otherwise it connects to the database;
+// while loseCommit is set, a commit is applied and its answer then lost, as
+// when the leader appended the write and lost its leadership before it
+// answered (go-dqlite reports that as a bad connection).
+type stoppingConnector struct {
+	dsn        string
+	drv        driver.Driver
+	gaveUp     atomic.Bool
+	loseCommit atomic.Bool
+}
+
+func (c *stoppingConnector) Connect(context.Context) (driver.Conn, error) {
+	if c.gaveUp.Load() {
+		return nil, fmt.Errorf("%w: %w", cluster.ErrStopNotSent, errNoAvailableLeader)
+	}
+	conn, err := c.drv.Open(c.dsn)
+	if err != nil {
+		return nil, err
+	}
+	return &lossyConn{Conn: conn, lose: &c.loseCommit}, nil
+}
+
+func (c *stoppingConnector) Driver() driver.Driver { return c.drv }
+
+type lossyConn struct {
+	driver.Conn
+	lose *atomic.Bool
+}
+
+func (c *lossyConn) BeginTx(ctx context.Context, options driver.TxOptions) (driver.Tx, error) {
+	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	return lossyTx{Tx: tx, lose: c.lose}, nil
+}
+
+func (c *lossyConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	return c.Conn.(driver.ConnPrepareContext).PrepareContext(ctx, query)
+}
+
+type lossyTx struct {
+	driver.Tx
+	lose *atomic.Bool
+}
+
+func (tx lossyTx) Commit() error {
+	if err := tx.Tx.Commit(); err != nil {
+		return err
+	}
+	if tx.lose.Load() {
+		return driver.ErrBadConn
+	}
+	return nil
+}
+
+// stoppingMember is a replicated Store whose writer pool is stoppingConnector
+// and whose writes carry the admission read of a bound member key, as a
+// cluster member's do. No connection is kept idle, so each call searches for
+// the leader, as once the member's connection to it is gone.
+func stoppingMember(t *testing.T) (*Store, *stoppingConnector, *bytes.Buffer) {
 	t.Helper()
 	dsn := "file:" + filepath.Join(t.TempDir(), "member.db") + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
 	scheduling, err := sql.Open("sqlite", dsn)
@@ -26,161 +91,162 @@ func memberWithDqliteWrites(t *testing.T) (*Store, *localOnlyDqliteConnector, *s
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = scheduling.Close() })
-	conn := &localOnlyDqliteConnector{dsn: dsn, drv: scheduling.Driver(), stop: make(chan struct{}), leader: true}
+	conn := &stoppingConnector{dsn: dsn, drv: scheduling.Driver()}
 	normal := sql.OpenDB(conn)
-	normal.SetMaxOpenConns(1)
 	normal.SetMaxIdleConns(0)
-	t.Cleanup(func() {
-		close(conn.stop)
-		_ = normal.Close()
-	})
+	t.Cleanup(func() { _ = normal.Close() })
 	st, err := OpenReplicated(t.Context(), normal, scheduling, bus.New(), RuntimeBackend{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.db.AutoMigrate(&Setting{}); err != nil {
+	key := strings.Repeat("a", 64)
+	for _, ddl := range []string{
+		"CREATE TABLE cluster_admissions (key_fingerprint TEXT PRIMARY KEY, revoked_at DATETIME)",
+		"INSERT INTO cluster_admissions (key_fingerprint) VALUES ('" + key + "')",
+		"CREATE TABLE usage (k TEXT PRIMARY KEY)",
+	} {
+		if err := st.db.Exec(ddl).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.writerGuard.key.Store(&key)
+	var logged bytes.Buffer
+	st.SetLogger(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	return st, conn, &logged
+}
+
+func usageRows(t *testing.T, st *Store) int64 {
+	t.Helper()
+	var n int64
+	if err := st.schedulingDB.Raw("SELECT count(*) FROM usage").Scan(&n).Error; err != nil {
 		t.Fatal(err)
 	}
-	return st, conn, scheduling
+	return n
 }
 
-// writeSetting writes one setting through the Store's normal pool, as the
-// stop's own writes do: a statement outside a transaction (inTx false) or a
-// transaction, with the context ctx.
-func writeSetting(ctx context.Context, st *Store, key string, inTx bool) error {
-	if !inTx {
-		return st.db.WithContext(ctx).Exec("INSERT INTO settings (key, value) VALUES (?, ?)", key, `"v"`).Error
-	}
-	return st.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return tx.Create(&Setting{Key: key, Value: `"v"`}).Error
-	})
+var stoppingWrites = map[string]func(*Store, string) error{
+	"in a transaction": func(st *Store, k string) error {
+		return st.db.Transaction(func(tx *gorm.DB) error { return tx.Exec("INSERT INTO usage VALUES (?)", k).Error })
+	},
+	"outside a transaction": func(st *Store, k string) error {
+		return st.db.Exec("INSERT INTO usage VALUES (?)", k).Error
+	},
 }
 
-// running starts write and returns its result channel.
-func running(write func() error) <-chan error {
-	done := make(chan error, 1)
-	go func() { done <- write() }()
-	return done
-}
-
-func within(t *testing.T, what string, done <-chan error, bound time.Duration) error {
-	t.Helper()
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(bound):
-		t.Fatalf("%s did not return within %s", what, bound)
-		return nil
-	}
-}
-
-// Without a majority a write waits for a leader until its context ends.
-// Before the stop nothing cuts it. Once the stop's deadline is set, a write
-// already waiting and one begun after it, in a transaction or not, end at the
-// deadline (within the connector's one-second backoff) with
-// ErrStopWriteNotMade; one begun after the deadline ends at once. Nothing is
-// written.
-func TestAStoppingMembersWritesWithoutAMajorityEndAtTheStopDeadline(t *testing.T) {
-	for _, inTx := range []bool{false, true} {
-		name := "statement"
-		if inTx {
-			name = "transaction"
+// A write whose leader search the stop gave up was never sent: it fails with
+// ErrStopWriteNotSent, writes nothing, and is logged as a Warn; a read the
+// stop gave up keeps its error and is logged at Debug. Closing the Store
+// logs one summary with the counts.
+func TestAStoppingMembersWritesWithNoLeaderAreNotSent(t *testing.T) {
+	st, conn, logged := stoppingMember(t)
+	st.BoundForStop(time.Now())
+	conn.gaveUp.Store(true)
+	for name, write := range stoppingWrites {
+		err := write(st, name)
+		if !errors.Is(err, ErrStopWriteNotSent) || !errors.Is(err, cluster.ErrStopNotSent) {
+			t.Fatalf("a write %s with no leader returned %v, want ErrStopWriteNotSent", name, err)
 		}
-		t.Run(name, func(t *testing.T) {
-			st, conn, file := memberWithDqliteWrites(t)
-			conn.setLeader(false)
-			before := running(func() error { return writeSetting(context.Background(), st, "before", inTx) })
-			select {
-			case err := <-before:
-				t.Fatalf("a write without a leader returned before any stop: %v", err)
-			case <-time.After(1500 * time.Millisecond):
-			}
-
-			deadline := time.Now().Add(time.Second)
-			st.BoundForStop(deadline)
-			after := running(func() error { return writeSetting(context.Background(), st, "after", inTx) })
-			for what, done := range map[string]<-chan error{"the write waiting when the stop began": before, "the write begun during the stop": after} {
-				err := within(t, what, done, time.Until(deadline)+2*time.Second)
-				if !errors.Is(err, ErrStopWriteNotMade) {
-					t.Fatalf("%s returned %v, want ErrStopWriteNotMade", what, err)
-				}
-				if time.Now().Before(deadline) {
-					t.Fatalf("%s was cut before the stop's deadline", what)
-				}
-			}
-
-			began := time.Now()
-			err := writeSetting(context.Background(), st, "late", inTx)
-			if !errors.Is(err, ErrStopWriteNotMade) {
-				t.Fatalf("a write begun after the deadline returned %v, want ErrStopWriteNotMade", err)
-			}
-			if took := time.Since(began); took > 500*time.Millisecond {
-				t.Fatalf("a write begun after the deadline waited %s", took)
-			}
-
-			// Read the file itself: the Store's own pools are past the deadline.
-			var n int64
-			if err := file.QueryRow("SELECT count(*) FROM settings").Scan(&n); err != nil || n != 0 {
-				t.Fatalf("settings written by writes that were not made: %d (%v)", n, err)
-			}
-		})
-	}
-}
-
-// The caller's own cancellation during the stop is the caller's: the write
-// ends with it, not with ErrStopWriteNotMade, and long before the deadline.
-func TestAStoppingMembersWriteCancelledByItsCallerIsNotMarkedAsCutByTheStop(t *testing.T) {
-	st, conn, _ := memberWithDqliteWrites(t)
-	conn.setLeader(false)
-	st.BoundForStop(time.Now().Add(time.Minute))
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	err := within(t, "the cancelled write", running(func() error { return writeSetting(ctx, st, "k", true) }), 3*time.Second)
-	if err == nil {
-		t.Fatal("a write without a leader whose caller gave up succeeded")
-	}
-	if errors.Is(err, ErrStopWriteNotMade) {
-		t.Fatalf("the caller's cancellation was reported as the stop's: %v", err)
-	}
-}
-
-// With a majority the stop changes nothing a write returns: one that commits
-// commits, and one the database refuses returns the database's error, not
-// ErrStopWriteNotMade. Reads during the stop answer.
-func TestAStoppingMembersWritesWithAMajorityAreMadeAndKeepTheirOwnErrors(t *testing.T) {
-	st, _, _ := memberWithDqliteWrites(t)
-	st.BoundForStop(time.Now().Add(time.Minute))
-	for _, inTx := range []bool{false, true} {
-		if err := writeSetting(t.Context(), st, map[bool]string{false: "a", true: "b"}[inTx], inTx); err != nil {
-			t.Fatalf("a write with a majority during the stop (transaction %t): %v", inTx, err)
+		if errors.Is(err, ErrStopWriteOutcomeUnknown) {
+			t.Fatalf("a write never sent was reported with an unknown outcome: %v", err)
 		}
 	}
-	for _, inTx := range []bool{false, true} {
-		err := writeSetting(t.Context(), st, "a", inTx)
-		if err == nil {
-			t.Fatalf("a duplicate key was written (transaction %t)", inTx)
-		}
-		if errors.Is(err, ErrStopWriteNotMade) {
-			t.Fatalf("the database's refusal was reported as the stop's (transaction %t): %v", inTx, err)
-		}
+	var n int64
+	err := st.db.Raw("SELECT count(*) FROM usage").Scan(&n).Error
+	if !errors.Is(err, cluster.ErrStopNotSent) || errors.Is(err, ErrStopWriteNotSent) {
+		t.Fatalf("a read with no leader returned %v, want the stop's not-sent error, not a write's", err)
 	}
-	var keys []string
-	if err := st.db.Model(&Setting{}).Order("key").Pluck("key", &keys).Error; err != nil || len(keys) != 2 || keys[0] != "a" || keys[1] != "b" {
-		t.Fatalf("settings read during the stop: %v (%v)", keys, err)
+	conn.gaveUp.Store(false)
+	if got := usageRows(t, st); got != 0 {
+		t.Fatalf("writes never sent wrote %d rows", got)
+	}
+	lines := logged.String()
+	if got := strings.Count(lines, `level=WARN msg="a write of the stopping member was not sent`); got != len(stoppingWrites) {
+		t.Fatalf("%d not-sent write warnings, want %d:\n%s", got, len(stoppingWrites), lines)
+	}
+	if !strings.Contains(lines, `level=DEBUG msg="a read of the stopping member was not sent`) || strings.Contains(lines, `level=WARN msg="a read`) {
+		t.Fatalf("a read the stop gave up is not logged at Debug only:\n%s", lines)
+	}
+	logged.Reset()
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logged.String(), "level=WARN") || !strings.Contains(logged.String(), "writes_not_sent=2 writes_outcome_unknown=0 reads_not_sent=1") {
+		t.Fatalf("closing the Store did not log the stop's summary:\n%s", logged.String())
 	}
 }
 
-// A read begun during the stop without a majority ends at the deadline too.
-func TestAStoppingMembersReadWithoutAMajorityEndsAtTheStopDeadline(t *testing.T) {
-	st, conn, _ := memberWithDqliteWrites(t)
-	conn.setLeader(false)
-	deadline := time.Now().Add(time.Second)
-	st.BoundForStop(deadline)
-	err := within(t, "the read", running(func() error {
-		var n int64
-		return st.db.Model(&Setting{}).Count(&n).Error
-	}), time.Until(deadline)+2*time.Second)
-	if err == nil {
-		t.Fatal("a read without a leader succeeded")
+// A write whose commit lost its leader on the round trip may have been made,
+// so it is reported as ErrStopWriteOutcomeUnknown, never as not sent; here
+// the commit was in fact applied, which is why it must not be made again.
+// Outside a stop the same failure is returned as it is.
+func TestAStoppingMembersWriteWhoseCommitLostTheLeaderHasAnUnknownOutcome(t *testing.T) {
+	st, conn, logged := stoppingMember(t)
+	conn.loseCommit.Store(true)
+	for name, write := range stoppingWrites {
+		err := write(st, "before "+name)
+		if !errors.Is(err, driver.ErrBadConn) || errors.Is(err, ErrStopWriteOutcomeUnknown) {
+			t.Fatalf("a lost commit %s outside a stop returned %v, want the client's error as it is", name, err)
+		}
+	}
+	st.BoundForStop(time.Now())
+	before := usageRows(t, st)
+	for name, write := range stoppingWrites {
+		err := write(st, name)
+		if !errors.Is(err, ErrStopWriteOutcomeUnknown) || errors.Is(err, ErrStopWriteNotSent) {
+			t.Fatalf("a lost commit %s during the stop returned %v, want ErrStopWriteOutcomeUnknown only", name, err)
+		}
+	}
+	if got := usageRows(t, st); got != before+int64(len(stoppingWrites)) {
+		t.Fatalf("rows %d -> %d: the lost commits were applied, as an unknown outcome allows", before, got)
+	}
+	if got := strings.Count(logged.String(), `level=WARN msg="the outcome of a write of the stopping member is unknown`); got != len(stoppingWrites) {
+		t.Fatalf("%d unknown-outcome warnings, want %d:\n%s", got, len(stoppingWrites), logged.String())
+	}
+}
+
+// During the stop, with a leader, a write is made and a refusal by the
+// database is returned as it is: the stop labels only what it gave up or
+// what lost its leader.
+func TestAStoppingMembersWritesWithALeaderKeepTheirOwnResults(t *testing.T) {
+	st, _, logged := stoppingMember(t)
+	st.BoundForStop(time.Now().Add(-time.Minute))
+	for name, write := range stoppingWrites {
+		if err := write(st, name); err != nil {
+			t.Fatalf("a write %s with a leader during the stop: %v", name, err)
+		}
+		err := write(st, name)
+		if err == nil || errors.Is(err, ErrStopWriteNotSent) || errors.Is(err, ErrStopWriteOutcomeUnknown) {
+			t.Fatalf("a duplicate key %s during the stop returned %v, want the database's refusal as it is", name, err)
+		}
+	}
+	if got := usageRows(t, st); got != int64(len(stoppingWrites)) {
+		t.Fatalf("rows %d, want %d", got, len(stoppingWrites))
+	}
+	if strings.Contains(logged.String(), "stopping member") {
+		t.Fatalf("writes with a leader were logged as given up:\n%s", logged.String())
+	}
+	logged.Reset()
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logged.String(), "gave up") {
+		t.Fatalf("a stop that gave nothing up logged a summary:\n%s", logged.String())
+	}
+}
+
+// StopBegun is what refuses a stopped member a second Run.
+func TestStopBegunIsSetByBoundForStopOnly(t *testing.T) {
+	st, _, _ := stoppingMember(t)
+	if st.StopBegun() {
+		t.Fatal("a store that never stopped reports a stop")
+	}
+	st.BoundForStop(time.Now())
+	if !st.StopBegun() {
+		t.Fatal("BoundForStop did not record the stop")
+	}
+	var none *Store
+	none.BoundForStop(time.Now())
+	if none.StopBegun() {
+		t.Fatal("a nil store reports a stop")
 	}
 }

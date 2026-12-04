@@ -1,6 +1,6 @@
 # ADR 0112: server 的 systemd 单元改用 `KillMode=mixed`，子进程由 server 自己按顺序停
 
-日期：2026-12-03 · 状态：提议中。产品负责人 2026-12-03 同意改用 `KillMode=mixed`，并要求存量安装由升级自动处理，操作者不需要手工步骤（决策 6）。决策 4 的停止时限（业务代际 10 s）由产品负责人 2026-12-03 确认。决策 9 是 2026-12-04 的补充（GWKS-710：没有多数派时成员的停止），待评审。本 ADR 改变 `selfinstall/unit.go` 注释与[安装布局](../reference/install-layout.md#systemd-单元)中「`KillMode` 保持默认」的规定。
+日期：2026-12-03 · 状态：提议中。产品负责人 2026-12-03 同意改用 `KillMode=mixed`，并要求存量安装由升级自动处理，操作者不需要手工步骤（决策 6）。决策 4 的停止时限（业务代际 10 s）由产品负责人 2026-12-03 确认。决策 9 是 2026-12-04 的补充（GWKS-710：没有多数派时成员的停止），提议中：它改变了决策 4 由产品负责人确认过的结果（无多数派的停止由 `failed` 变为 `inactive`，最后不到一分钟的用量增量可能丢失），合入前需产品负责人确认。本 ADR 改变 `selfinstall/unit.go` 注释与[安装布局](../reference/install-layout.md#systemd-单元)中「`KillMode` 保持默认」的规定。
 
 ## 背景
 
@@ -154,42 +154,50 @@ soak 第 4 轮（构建 85191693f，代码仍在 master 上）的日志里，控
    - [控制面集群的行为与边界](../explanation/control-plane-cluster.md)：成员停止时先排空、撤出，再停辅助程序，单元以 `inactive` 结束；有进行中的工作、并在时限内停不完时，单元以 `failed` 结束；
    - 企业仓库的集群操作文档：`cluster upgrade` 会写这个 drop-in，没有单元的成员按新顺序停止。
 
-9. **停止时要写入集群的语句共用一个截止时间；没有多数派时跳过它们，停止照常以 0 结束（2026-12-04 补充，GWKS-710）。**
+9. **停止开始后，等 leader 的调用有一个截止时间；没有多数派时这些调用被放弃，停止照常以 0 结束（2026-12-04 补充，GWKS-710；提议中，待产品负责人确认）。**
 
    **问题。** 三成员集群里两个成员已经停了，再停第三个（leader）时，单元在 15.5 s 后以 `failed` 结束（`status=1`），辅助程序被 systemd SIGKILL，日志里没有 `database node stopped`。顺序是：
-   - 业务代际的停止要等一些写入：插件状态的最后一次提交（`pushstate/tick.go` 的 `shutdown`，自带 10 s）、agent 会话结束时的离线标记（`hub/hub.go` 的 `deregister`，不带 context）、用量的最后一次落库（`opsstats.go` 的 `finalFlush`，自带 30 s）等。
-   - 没有多数派，这些写入不可能提交；数据库客户端在没有 leader 时一直重连，直到 context 结束（go-dqlite 的连接重试没有次数上限）。不带 context 的那几条永远不会结束。
+   - 业务代际的停止要等一些数据库调用：插件状态的最后一次提交（`pushstate/tick.go` 的 `shutdown`，自带 10 s）、agent 会话结束时的离线标记（`hub/hub.go` 的 `deregister`，不带 context）、用量的最后一次落库（`opsstats.go` 的 `finalFlush`，自带 30 s），以及停止之前就开始、不带 context 的读取（路由表重建、自动化、PD 校验）。
+   - 没有多数派，这些调用不可能完成：数据库客户端在没有 leader 时一直找 leader，直到 context 结束（go-dqlite 的连接重试没有次数上限）；不带 context 的那几条永远不会结束。
    - 于是业务代际的 10 s 时限先到（路径 A），`withdrawMember` 再等 5 s 也到（路径 B），`Close` 不释放，server 以 1 退出，辅助程序没走到 `stop`。
 
-   决策 4 只把「进行中的工作在时限内停不完」算作 `failed`。没有多数派时，这些写入不是没做完的工作，而是做不成的工作，等多久都一样。
+   决策 4 只把「进行中的工作在时限内停不完」算作 `failed`。没有多数派时，这些调用不是没做完的工作，而是做不成的工作，等多久都一样。
 
    **改法。**
-   - **一个截止时间，在源头施加。** 成员的停止开始时（`Run` 的 context 结束），先给成员的 store 设截止时间（`Store.BoundForStop`，停止开始后 5 s，即 `enrollmentShutdownTimeout`），再停成员的工作（`joined_material_lifecycle.go`：资格生命周期的 context 由这一步取消，所以停止引起的每一条语句开始时截止时间都已在）。classification 在停止之后才交出 store 的，交出时同样设上。
-   - **施加在复制池上，不在各个调用方。** 复制 store 的每条语句本来就经过 `replicatedWriterPool`（[ADR 0109](0109-member-serving-state.md) 的写入守卫也在这里），截止时间加在这里：事务的开始与提交、事务里的每条语句、事务外的语句与读取。已经在等的写入与之后才开始的都受它约束，以后新增的写入也不会漏掉。停止开始之前它什么都不截。
-   - **也施加在原生连接池找 leader 的那一步**（`cluster.BoundConnectsForStop`，`transaction_connector_linux.go` 的 `Connect`）。没有多数派时调用卡在这里，与调用方给的 context 无关：停止之前就开始的读取不带 context，在停止时已经卡住（复现时业务代际的工作者等的就是路由表重建、自动化与 PD 校验的这类读取，以及插件状态的最后一次提交）。截止时间一到，它们同样结束。
-   - **共用一个截止时间，而不是每条一个时限。** 停止要写的语句有好几条，有的串行。共用一个截止时间，停止等集群的总时间就不超过 5 s，不随语句条数累加；有多数派时它们几毫秒就提交，碰不到截止时间。5 s 在业务代际的 10 s 时限之内，所以没有多数派时结束停止的是截止时间，不是路径 A。
-   - **到截止时间仍没被集群接受的语句被跳过。** 它以 `ErrStopWriteNotMade`（并带原来的错误）失败，记一行 Warn：`a statement of the stopping member was not made`，带语句的动词。调用方照常处理这个错误：记日志、放弃这次写入。调用方自己取消的、数据库拒绝的，错误原样返回，不标成被截止。
-   - **要求的停止以 0 结束。** 被跳过的写入不是停止失败：server 走完自己的关闭，按顺序停下辅助程序（`database node stopped exit=interrupt`），以 0 退出，单元以 `inactive` 结束。决策 4 的路径 A 到 E 不变：不理会取消的请求、用满余量的插件仍以非零退出，`KillMode=mixed` 的预期也不变。
+   - **只截等 leader 的那几步。** 没有多数派时调用卡住的地方只有两处，截止时间只施加在这两处（`cluster.StopDeadline`，`transaction_connector_linux.go`）：
+     - 原生连接池的 `Connect`，即找 leader；
+     - writer 准入的排队（`acquireWriter`），排在前面的写入可能正在找 leader。
 
-   **下一次启动从哪里恢复。** 没有多数派时，停止中的成员什么都提交不了，所以集群里已提交的状态就是失去多数派那一刻的状态，被跳过的写入本来就提交不了。这与成员在同一时刻被 kill -9 或断电时一样，下一次启动已经要处理这种情况（[ADR 0109](0109-member-serving-state.md) 决策 6：数据库辅助程序只崩溃、靠外部监督恢复）。逐条：
+     已经连到 leader 的连接上的语句从不被截：有多数派时，停止中再晚开始的写入也照常提交。没有多数派时，leader 在一个选举超时内让位，已连上的语句收到 leadership lost，客户端把它报成坏连接（go-dqlite `driver.go` 的 `driverError`），database/sql 换连接重试，就落到被截的 `Connect`。所以总等待仍有上限，也不随语句条数累加。
+   - **截止时间与找 leader 的余量。** 成员的停止开始时（`Run` 的 context 结束），先设截止时间（`Store.BoundForStop`，停止开始后 5 s，即 `enrollmentShutdownTimeout`），再停成员的工作（`joined_material_lifecycle.go`），所以停止引起的每次调用开始时截止时间都已在。classification 在停止之后才交出的 store，交出时同样设上。生命周期因自身错误（接入监听停止）退出时也先设截止时间，再执行延迟的停止步骤。一次等 leader 的调用，要同时满足两个条件才被放弃：已过截止时间；已经等了一个完整的选举窗口（本进程档位的最长选举计时，`standard` 300 ms，`slow-storage` 1.5 s）。这样跨越一次选举的等待（停止中的 leader 交出 leader 身份）仍能找到新 leader。有一次等待被放弃，就说明这次停止找不到 leader，之后的等待立即放弃；之后若又找到了 leader，恢复为只按上面两个条件放弃。截止时间已在的调用从停止开始时就受它约束，停止开始之前开始的也一样（每 50 ms 检查一次）。停止开始之前什么都不截。
+   - **两种结果，两个错误。**
+     - **没有发出**（`ErrStopWriteNotSent`，包着 `cluster.ErrStopNotSent` 与客户端自己的错误）：调用在找 leader 或排队时被放弃，从未到达 leader，一定没有做成。写入记一行 Warn `a write of the stopping member was not sent`，读取记 Debug `a read of the stopping member was not sent`。
+     - **结果未知**（`ErrStopWriteOutcomeUnknown`）：停止开始之后，COMMIT，或事务外的写入（它自己提交），在往返途中失去了连接或 leader。leader 可能已经追加了这一条，它可能现在提交，也可能在之后的 leader 上任时提交。记一行 Warn `the outcome of a write of the stopping member is unknown`。
+     - 数据库自己的回答（约束、拒绝）与调用方自己的取消不属于以上两种，原样返回。事务外的单行读取（`QueryRowContext`）的错误要到 `Scan` 才出现，不计数、不记日志，错误里仍带 `cluster.ErrStopNotSent`。
+     - store 关闭时记一行汇总 Warn：`the stopping member gave up database calls it could not complete without a database leader`，带 `writes_not_sent`、`writes_outcome_unknown`、`reads_not_sent`；什么都没放弃时不记。
+     - 调用方照常处理这两个错误：记日志、放弃这次写入。**既不当作已做成，也不重做**（见「不做的事」）。
+   - **要求的停止以 0 结束。** 被放弃的调用不是停止失败：server 走完自己的关闭，按顺序停下辅助程序（`database node stopped exit=interrupt`），以 0 退出，单元以 `inactive` 结束。决策 4 的路径 A 到 E 不变：不理会取消的请求、用满余量的插件仍以非零退出，`KillMode=mixed` 的预期也不变。
+   - **同一进程里不再运行。** 截止时间设下之后不再撤销，所以停止过的成员在同一进程里第二次 `Run` 直接返回错误（`errStoppedMemberRun`），不在一个找不到 leader 的 store 上服务。`serve` 只运行一次；要再运行就起一个新进程。
 
-   | 被跳过的写入 | 下一次启动（或下一个 leader）怎样恢复 |
+   **下一次启动从哪里恢复。** 没有多数派时，停止中的成员什么都提交不了，集群里已提交的状态就是失去多数派那一刻的状态。这与成员在同一时刻被 kill -9 或断电时一样，下一次启动已经要处理这种情况（[ADR 0109](0109-member-serving-state.md) 决策 6：数据库辅助程序只崩溃、靠外部监督恢复）。结果未知的写入可能在之后落库：它在 Raft 日志里排在任何更新的写入之前，所以落库也不会盖掉新 leader 或 agent 之后写下的状态。逐条：
+
+   | 被放弃的写入 | 下一次启动（或下一个 leader）怎样恢复 |
    |---|---|
-   | agent 会话结束时的离线标记（`SetNodeState(offline)`） | 节点行停在 online。agent 重新连上任一成员时重新标为 online；连不上的由 `staleLoop` 在 `StaleAfter`（90 s 心跳）之后标为 offline（`MarkStaleOffline`）。[ADR 0110](0110-session-migration.md) 决策 9 规定已结束会话迟到的报告怎样排序，与这里不冲突：被跳过的这一条没有落库，不会盖掉新 leader 写的状态 |
-   | 插件状态的最后一次提交：插件的 `down` 起始时间与 extclock 的高水位 | 载入时，没有 `down` 记录的插件状态一律从载入时刻算作 down（`pushstate/state.go` 的载入），所以下一次启动不会把插件当作一直在线。代价：宽限期从下一次启动算起，比从这次停止算起长出停机的那段时间。高水位每分钟持久化一次，下一次启动按 `max(墙上时钟, 已持久化的高水位)` 起算，最多少前进一分钟 |
-   | 用量的最后一次落库（`finalFlush` 的 `AddUsage`） | 不恢复：最近一次周期落库（每分钟一次）之后的用量增量丢失，与 kill -9 相同。日志里有 `final token usage flush failed`。没有多数派时成员的业务已不再接纳新请求，丢的是失去多数派之前最后不到一分钟的增量 |
+   | agent 会话结束时的离线标记（`SetNodeState(offline)`） | 节点行停在 online。agent 重新连上任一成员时重新标为 online；连不上的由 `staleLoop` 在 `StaleAfter`（90 s 心跳）之后标为 offline（`MarkStaleOffline`）。结果未知的离线标记若之后落库，排在 agent 重新连上时写的 online 之前，被它覆盖。[ADR 0110](0110-session-migration.md) 决策 9 规定已结束会话迟到的报告怎样排序，与这里不冲突 |
+   | 插件状态的最后一次提交：插件的 `down` 起始时间与 extclock 的高水位 | 载入时，没有 `down` 记录的插件状态一律从载入时刻算作 down（`pushstate/state.go` 的载入），所以下一次启动不会把插件当作一直在线。代价：宽限期从下一次启动算起，比从这次停止算起长出停机的那段时间。高水位每分钟持久化一次，下一次启动按 `max(墙上时钟, 已持久化的高水位)` 起算，最多少前进一分钟。结果未知的这次提交若之后落库，只会让记录更完整 |
+   | 用量的最后一次落库（`finalFlush` 的 `AddUsage`） | 没有发出时不恢复：最近一次周期落库（每分钟一次）之后的用量增量丢失，与 kill -9 相同，日志里有 `final token usage flush failed`。没有多数派时成员的业务已不再接纳新请求，丢的是失去多数派之前最后不到一分钟的增量。结果未知时，这笔增量可能恰好算进去一次，绝不会算两次 |
    | 其余停止时的语句（会话、租约、资格确认的收尾） | 都是「本成员不再持有某物」的记录。ADR 0109 决策 9 与 ADR 0110 决策 9 已经规定了这类行在持有者消失之后怎样判为过期：按资格确认的有效期、会话所在的 leader 与会话的结束记录判断，不需要这次停止写下的那一行 |
 
    **不做的事。**
-   - 不先判断有没有多数派再决定写不写。判断本身要问集群，同样会等；共用的截止时间已经把等待限住了，有多数派的停止也走同一条路径。
-   - 不把被跳过的写入记到本地、下次启动再补写。下次启动时这些写入已经过时（节点、插件、会话的状态在那之后由新的 leader 或 agent 重新给出），补写反而可能盖掉更新的状态。
-   - 截止时间不按存储档位放大。`slow-storage` 档上一次提交 1–3 s，仍在 5 s 之内；实测超出时再调。
+   - 不先判断有没有多数派再决定写不写。判断本身要问集群，同样会等；只截等 leader 的那几步，有多数派的停止什么都不受影响。
+   - **不把被放弃的写入记到本地、下次启动再补写。** 两个理由：一是结果未知的写入可能已经提交，补写对累加型的用量增量会重复计数；二是下次启动时这些写入已经过时（节点、插件、会话的状态在那之后由新的 leader 或 agent 重新给出），补写可能盖掉更新的状态。
+   - 截止时间不按存储档位放大。它只截等 leader 的那几步；有多数派时这几步立即完成，碰不到它。找 leader 的余量已经按档位取选举窗口。5 s 加一个选举窗口仍在业务代际的 10 s 时限之内。有多数派时一条提交卡住（例如存储停顿），不归本决策处理，按决策 4 以 `failed` 结束。
 
 ## 不做的事
 
 - **不改「辅助程序意外退出 → server `exit 1`」的规则。** server 正在服务时辅助程序死掉，连接池无法就地修复，server 必须退出，交给 `Restart=always` 把两个进程一起拉起来（`database_supervisor_linux.go:56-67`，以及 ADR 0109 验证中的 kill -9 用例）。本 ADR 改的是谁先给辅助程序发信号，不改真正崩溃时的判定。
 - **不让收尸协程把「server 收到 SIGTERM 之后辅助程序的退出」当作预期。** 两个进程同时收到 SIGTERM 时，辅助程序几毫秒内就关掉了。这样改，退出码变成 0，但排空与撤出仍然在没有数据库的情况下进行，优雅关闭照样失效。
-- **不把决策 4 的非零退出改为 0。** 决策 9 只把「没有多数派、写入做不成」从中区分出来，路径 A 到 E 本身不变。不改 `TimeoutStopSec`、`helperStopWait`，也不改 `:165` 以外的各步时限（决策 4）。
+- **不把决策 4 的非零退出改为 0。** 决策 9 只把「没有多数派、等不到 leader」从中区分出来，路径 A 到 E 本身不变。不改 `TimeoutStopSec`、`helperStopWait`，也不改 `:165` 以外的各步时限（决策 4）。
 - 不给单元加 `ExecStop=`。
 - 不在核心安装钩子里写 drop-in；控制台升级也不重写单元（决策 6）。
 - 不给 `Close` 加停止体验环境的步骤（决策 3）。
@@ -217,8 +225,13 @@ soak 第 4 轮（构建 85191693f，代码仍在 master 上）的日志里，控
   - 外层 HTTP 关闭连接之后，业务代际在 10 s 时限内停完；
   - `Run` 返回 nil；
   - 一个不理会取消的请求仍使 `Run` 返回错误（路径 A）。
-- **没有多数派时的停止**（决策 9，开源，`linux && dqlite`，用真实辅助程序，`GPUWORKS_TEST_STRICT=1` 下缺辅助程序即失败）：以安装集群的顺序起三个 `gpuworks serve` 进程，一个按顺序停止，另一个被 SIGKILL（如同主机故障），随即给第三个发 SIGTERM：这时它的业务代际仍在运行，停止本身有复制写入要做（插件状态每次关闭都写高水位）。若后两个都按顺序停，第三个的业务代际可能在多数派还在时就关闭并排空，停止没有要写的东西，证明不了什么（在 master 上约一半这样的停止几十毫秒就以 0 退出）。断言它在 15 s 内以 0 退出，日志里有 `database node stopped exit=interrupt`。在不含决策 9 的代码上这个用例失败（`cli/serve_stop_without_majority_dqlite_test.go`）。
-- **截止时间本身**（决策 9，开源，`store` 包，默认构建）：用照 go-dqlite 连接行为写的假连接器（没有 leader 时一直重试到 context 结束）走生产的复制池。断言：停止之前不截；已经在等的写入与之后开始的写入，事务内外，都在截止时间结束并带 `ErrStopWriteNotMade`，没有写进任何行；截止时间之后开始的立即结束；调用方自己取消的不标成被截止；有多数派时照常提交，数据库的拒绝原样返回；第二次设截止时间不改变第一次的。`cluster` 包另测：截止时间之前不截、之后立即截、调用方自己取消的仍是调用方的；带 `dqlite` 标签时，一个已经卡在原生池连接里、照 go-dqlite 重试的读取在截止时间结束。
+- **没有多数派时的停止**（决策 9，开源，`linux && dqlite`，用真实辅助程序，`GPUWORKS_TEST_STRICT=1` 下缺辅助程序即失败）：以安装集群的顺序起三个 `gpuworks serve` 进程，一个按顺序停止，另一个被 SIGKILL（如同主机故障），随即给第三个发 SIGTERM：这时它的业务代际仍在运行，停止本身有复制写入要做（插件状态每次关闭都写高水位）。若后两个都按顺序停，第三个的业务代际可能在多数派还在时就关闭并排空，停止没有要写的东西，证明不了什么（在 master 上约一半这样的停止几十毫秒就以 0 退出）。断言它在 15 s 内以 0 退出，日志里有 `database node stopped exit=interrupt`、停止的汇总，且其中放弃的写入（没有发出或结果未知）至少一条（证明这次停止确实有写入，并由截止时间结束；实测常见的是插件状态的最后一次提交在 leader 让位时结果未知）；有多数派时按顺序停下的那个成员的日志里没有任何被放弃的调用。在不含决策 9 的代码上这个用例失败（`cli/serve_stop_without_majority_dqlite_test.go`）。
+- **截止时间本身**（决策 9，开源）：
+  - `cluster` 包（默认构建）：停止之前不截；停止之前就开始的等待在截止时间被截，原因是停止；截止时间之后才开始的等待仍有一个选举窗口，有一次被截之后的等待立即截；已经结束的等待与调用方自己的取消不算被截；余量等于本档位的最长选举计时；第二次设截止时间不改变第一次的。
+  - `cluster` 包（`dqlite` 标签）：一个已经卡在原生池 `Connect`、照 go-dqlite 重试的读取，与一个排在 writer 准入后面的写入，都在截止时间结束并带 `ErrStopNotSent`；被截的写入没有拿到也没有释放 writer。
+  - `store` 包（默认构建，生产的复制池加上带成员 key 的准入读取）：找不到 leader 的写入，事务内外都带 `ErrStopWriteNotSent`，没有写进任何行，各记一行 Warn；找不到 leader 的读取保留错误、只记 Debug；store 关闭时记汇总。COMMIT 与事务外写入在往返途中失去 leader（假连接器先提交、再丢掉回答）时带 `ErrStopWriteOutcomeUnknown`，不带「没有发出」，行确实写进去了；停止之前同样的失败原样返回。有 leader 时，截止时间已过，写入照常提交，数据库的拒绝原样返回，不记任何放弃，关闭时不记汇总。
+  - `store` 包（`dqlite` 标签，真实辅助程序）：一个领导中的真实节点，截止时间已过一分钟、连接不留空闲（每次调用都重新找 leader），事务内、事务外与调度池上的写入都提交并能读回。
+  - `app` 包：停止过的成员第二次 `Run` 返回 `errStoppedMemberRun`，不绑定监听器。
 - **企业仓库 `clustercli`**，用记录调用顺序的假执行器断言：
   - kill-mode drop-in 在 `daemon-reload` 之前写入，`daemon-reload` 在停止之前；
   - 第二次执行幂等；回滚之后 drop-in 仍在；
@@ -245,5 +258,5 @@ soak 第 4 轮（构建 85191693f，代码仍在 master 上）的日志里，控
 - 单元的停止时间从几十毫秒变为 server 优雅关闭实际所用的时间。
 - 决策 4 的路径 A 到 E 仍以非零退出或 SIGKILL 结束，如实反映那次停止并不优雅。今天这些路径同样存在，被 65 ms 的退出掩盖了。
 - 决策 3 成为一条约定：server 新增长期子进程时，在评审中说明它属于哪一类（在关闭路径里停，或能承受 SIGKILL）。
-- 没有多数派时停止成员（例如三个成员依次全部停止的最后一个）同样以 `inactive` 结束，用时约为决策 9 的 5 s 加上辅助程序的停止；日志里每条被跳过的写入一行 `a statement of the stopping member was not made`（决策 9）。
+- 没有多数派时停止成员（例如三个成员依次全部停止的最后一个）同样以 `inactive` 结束，用时约为决策 9 的 5 s 加一个选举窗口，再加上辅助程序的停止；日志里每条没有发出的写入一行 `a write of the stopping member was not sent`，结果未知的写入一行 `the outcome of a write of the stopping member is unknown`，关闭时一行汇总（决策 9）。有多数派时，停止中的写入照常提交，决策 9 不起作用。
 - `helperStopWait` 注释里的时间分配从此与实际一致。`unit.go` 里关于单元何时重写的注释也随之更正。

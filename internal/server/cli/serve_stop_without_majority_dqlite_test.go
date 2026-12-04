@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -355,5 +356,37 @@ func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 	if !stopped {
 		t.Fatalf("no record of the server stopping its database helper on the interrupt:\n%s", logged)
 	}
+	// The stop had writes to make and gave at least one up for want of a
+	// leader, never sent or lost on its commit (pushed state's last commit is
+	// often the one already on the leader when it steps down): without that,
+	// a fast exit proves nothing about the deadline.
+	if given := writesGivenUp(string(logged)); given == 0 {
+		t.Fatalf("the stop without a majority gave no write up, or logged no summary:\n%s", logged)
+	}
+	// The member stopped in order while a majority existed gave nothing up.
+	if orderly, _ := os.ReadFile(second.log); strings.Contains(string(orderly), "of the stopping member") || strings.Contains(string(orderly), "gave up database calls") {
+		t.Fatalf("%s, stopped with a majority, gave up database calls:\n%s", second.name, orderly)
+	}
 	t.Logf("the member stopped without a majority exited 0 after %s", took)
+}
+
+// writesGivenUp is the number of writes the stop's summary line says it gave
+// up, never sent or with an unknown outcome; zero without the line.
+func writesGivenUp(logged string) int {
+	for _, line := range strings.Split(logged, "\n") {
+		if !strings.Contains(line, `msg="the stopping member gave up database calls`) {
+			continue
+		}
+		var notSent, unknown int
+		for _, field := range strings.Fields(line) {
+			if v, ok := strings.CutPrefix(field, "writes_not_sent="); ok {
+				notSent, _ = strconv.Atoi(v)
+			}
+			if v, ok := strings.CutPrefix(field, "writes_outcome_unknown="); ok {
+				unknown, _ = strconv.Atoi(v)
+			}
+		}
+		return notSent + unknown
+	}
+	return 0
 }

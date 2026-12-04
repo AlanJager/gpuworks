@@ -4,14 +4,19 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // requestGeneration is a business generation that has drained once its
@@ -157,5 +162,33 @@ func TestStoppingMemberReportsARequestThatIgnoresCancellation(t *testing.T) {
 	}
 	if run.app.currentClosedBusiness() != nil {
 		t.Fatal("Close did not release the drained generation")
+	}
+}
+
+// A member's stop gives up, for good, every wait for a database leader on its
+// store, so a stopped member is refused a second Run in the same process
+// rather than serving with a store that sends nothing; a member that never
+// stopped runs as before.
+func TestAStoppedMemberIsRefusedASecondRun(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "member.db")
+	open := func() *sql.DB {
+		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+	st, err := store.OpenReplicated(t.Context(), open(), open(), bus.New(), store.RuntimeBackend{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{cfg: Config{Addr: "127.0.0.1:0"}, store: st, ha: &memberRuntime{}, memberState: memberState{joinedClosed: true, legacyClosed: true}}
+	st.BoundForStop(time.Now())
+	if err := a.runClosedJoinedWithMaterialInterval(t.Context(), time.Minute); !errors.Is(err, errStoppedMemberRun) {
+		t.Fatalf("a second Run of a stopped member returned %v, want it refused", err)
+	}
+	if a.lns != nil {
+		t.Fatal("the refused Run bound listeners")
 	}
 }
