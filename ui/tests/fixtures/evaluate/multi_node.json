@@ -587,6 +587,14 @@
           "engine": "callable",
           "engine_version": "0.1.38",
           "selects_engine": "callable"
+        },
+        {
+          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "callable",
+          "engine_version": "0.2.24",
+          "selects_engine": "callable"
         }
       ]
     },

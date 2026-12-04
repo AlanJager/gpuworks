@@ -47,8 +47,8 @@ func TestStrataQuantizationsResolveMatchingWeightsAndLaunch(t *testing.T) {
 					t.Fatal("each provider must download the selected quantization's pinned subfolder")
 				}
 			}
-			if spec.DisplayNameZHCN != "Turing 及以上 · "+tc.quant+" · Strata r5" ||
-				spec.DisplayNameEN != "Turing+ · "+tc.quant+" · Strata r5" {
+			if spec.DisplayNameZHCN != "Turing 及以上 · "+tc.quant+" · Strata 0.2（并发）" ||
+				spec.DisplayNameEN != "Turing+ · "+tc.quant+" · Strata 0.2 (parallel)" {
 				t.Fatal("display names must identify the quantization and published image")
 			}
 			engine, err := deploy.SelectEngine(spec.Engine)
@@ -57,12 +57,14 @@ func TestStrataQuantizationsResolveMatchingWeightsAndLaunch(t *testing.T) {
 			}
 			launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
 				Engine: engine, Entrypoint: spec.Entrypoint, APIContract: spec.API,
-				Params: deploy.Params{ModelPath: "/model", APIPort: 30000, TemplateArgs: spec.Args, TemplateEnv: spec.Env},
+				Params:             deploy.Params{ModelPath: "/model", APIPort: 30000, TemplateArgs: spec.Args, TemplateEnv: spec.Env},
+				PlacementVariables: map[string]any{"STRATA_CONTEXT": 131072, "STRATA_PARALLEL": 2},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"--model", "/model", "--host", "0.0.0.0", "--port", "30000", "--model=" + tc.quant}
+			want := []string{"--model", "/model", "--host", "0.0.0.0", "--port", "30000", "--family", "qwen", "--model=" + tc.quant,
+				"--context", "131072", "--kv", "int8", "--vision", "yes", "--parallel", "2"}
 			if !reflect.DeepEqual(launch.Argv, want) {
 				t.Fatalf("launch arguments = %v, want %v", launch.Argv, want)
 			}
@@ -71,6 +73,7 @@ func TestStrataQuantizationsResolveMatchingWeightsAndLaunch(t *testing.T) {
 			spec.Name = original.Name
 			spec.DisplayNameZHCN, spec.DisplayNameEN = original.DisplayNameZHCN, original.DisplayNameEN
 			spec.Weights, spec.WeightBytes, spec.Args = original.Weights, original.WeightBytes, original.Args
+			spec.Placement = original.Placement
 			if !reflect.DeepEqual(spec, original) {
 				t.Fatal("quantization changed the shared runner launch contract")
 			}

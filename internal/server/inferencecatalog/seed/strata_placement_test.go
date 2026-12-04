@@ -54,3 +54,76 @@ func TestStrataProfileRunsOnTheAssignedCards(t *testing.T) {
 		t.Errorf("runtime_weight_bytes = %d; the admission line belongs to the resolver", spec.RuntimeWeightBytes)
 	}
 }
+
+// The Strata 0.2 profiles state the context and the batch slots they start
+// with, from the assigned cards: Strata's own default context for the smallest
+// card; one slot on a single card under 40 GiB, where slots cost the DFlash2
+// drafter more than they bring; elsewhere setup's recommendation rule (an
+// expert cache of every card's memory less 5 GiB that still holds half the
+// experts beside the slots, which take at most a fifth of it, up to 4).
+func TestStrata02ProfilesFitContextAndSlotsToTheCards(t *testing.T) {
+	type want struct{ context, parallel int64 }
+	cases := []struct {
+		count  int
+		memory float64
+		want   map[string]want
+	}{
+		// RTX 2080 Ti 22 GB: 17 GiB of cache is short of every threshold.
+		{1, 22, map[string]want{"q2-0-strata-nvidia": {131072, 1}, "iq2xs-strata-nvidia": {131072, 1}, "iq3-s-strata-nvidia": {131072, 1}}},
+		// RTX 3090 / 4090 24 GB and RTX 5090 32 GB alone: one slot keeps DFlash2.
+		{1, 24, map[string]want{"q2-0-strata-nvidia": {131072, 1}, "iq2xs-strata-nvidia": {131072, 1}, "iq3-xxs-strata-nvidia": {131072, 1}}},
+		{1, 31.8, map[string]want{"q2-0-strata-nvidia": {131072, 1}, "iq2xs-strata-nvidia": {131072, 1}, "iq3-s-strata-nvidia": {131072, 1}}},
+		// 48 GB cards (RTX 4090 48G, Quadro RTX 8000 46 GB).
+		{1, 46, map[string]want{"q2-0-strata-nvidia": {131072, 4}, "iq3-s-strata-nvidia": {131072, 4}}},
+		// Two cards split the layers (no DFlash2 there) and add up their caches.
+		{2, 24, map[string]want{"iq2xs-strata-nvidia": {131072, 4}, "iq3-s-strata-nvidia": {131072, 4}}},
+		// 40 GiB: room for the slots beside the experts, IQ3_S included.
+		{1, 40, map[string]want{"q2-0-strata-nvidia": {131072, 4}, "iq3-s-strata-nvidia": {131072, 4}}},
+		// 16 GB and 12 GB cards: Strata's shorter defaults, one request at a time.
+		{1, 16, map[string]want{"q2-0-strata-nvidia": {65536, 1}}},
+		{2, 16, map[string]want{"q2-0-strata-nvidia": {65536, 1}}},
+		{1, 12, map[string]want{"q2-0-strata-nvidia": {32768, 1}}},
+	}
+	for _, tc := range cases {
+		for name, w := range tc.want {
+			_, spec := catalogSpec(t, "ista-daslab/qwen3.8-flash-next-strata", name)
+			memories := make([]float64, tc.count)
+			for i := range memories {
+				memories[i] = tc.memory
+			}
+			result, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{
+				Count: tc.count, Vendor: "nvidia", MemoriesGiB: memories, MinMemoryGiB: tc.memory,
+			})
+			if err != nil || result.Reason != "" {
+				t.Fatalf("%s on %dx%v GiB: err=%v reason=%q", name, tc.count, tc.memory, err, result.Reason)
+			}
+			if result.GPUMemoryMiBPerDevice != 12288 {
+				t.Errorf("%s: admission %d MiB, want the engine's 12288", name, result.GPUMemoryMiBPerDevice)
+			}
+			got := want{toInt(t, result.Variables["STRATA_CONTEXT"]), toInt(t, result.Variables["STRATA_PARALLEL"])}
+			if got != w {
+				t.Errorf("%s on %dx%v GiB: context/parallel = %v, want %v", name, tc.count, tc.memory, got, w)
+			}
+		}
+	}
+	_, spec := catalogSpec(t, "ista-daslab/qwen3.8-flash-next-strata", "q2-0-strata-nvidia")
+	if result, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{
+		Count: 1, Vendor: "nvidia", MemoriesGiB: []float64{11}, MinMemoryGiB: 11,
+	}); err != nil || result.Reason == "" {
+		t.Errorf("an 11 GiB card is accepted: %v %+v", err, result)
+	}
+}
+
+func toInt(t *testing.T, value any) int64 {
+	t.Helper()
+	switch v := value.(type) {
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case float64:
+		return int64(v)
+	}
+	t.Fatalf("variable %v (%T) is not a number", value, value)
+	return 0
+}
