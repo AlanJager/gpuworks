@@ -50,24 +50,34 @@ func TestAPlatformLimiterDecidesWhatTheServerServes(t *testing.T) {
 	client := e.API(t)
 	notice := messages.NewProductError("ACME_LAPSED", "the acme term ended", nil)
 	for _, c := range []struct {
-		limit                       api.PlatformLimit
-		read, change, own, manifest int
-		code                        string
-		platform                    string
+		limit                               api.PlatformLimit
+		read, change, upkeep, own, manifest int
+		code                                string
+		platform                            string
 	}{
-		{api.PlatformLimit{Access: featuregate.Full}, 200, 400, 200, 200, "", ""},
-		{api.PlatformLimit{Access: featuregate.ReadOnly}, 200, 403, 200, 200, messages.ErrorPlatformReadOnly, `"platform":{"access":"read_only"`},
-		{api.PlatformLimit{Access: featuregate.Locked, Link: "/x/fake"}, 200, 403, 200, 200, messages.ErrorPlatformLocked, `"platform":{"access":"locked","link":"/x/fake"`},
-		{api.PlatformLimit{Access: featuregate.Locked, Notice: notice}, 200, 403, 200, 200, "ACME_LAPSED", `"platform":{"access":"locked","message":{"code":"ACME_LAPSED"`},
+		{api.PlatformLimit{Access: featuregate.Full}, 200, 400, 400, 200, 200, "", ""},
+		{api.PlatformLimit{Access: featuregate.ReadOnly}, 200, 403, 400, 200, 200, messages.ErrorPlatformReadOnly, `"platform":{"access":"read_only"`},
+		{api.PlatformLimit{Access: featuregate.Locked, Link: "/x/fake"}, 200, 403, 403, 200, 200, messages.ErrorPlatformLocked, `"platform":{"access":"locked","link":"/x/fake"`},
+		{api.PlatformLimit{Access: featuregate.Locked, Notice: notice}, 200, 403, 403, 200, 200, "ACME_LAPSED", `"platform":{"access":"locked","message":{"code":"ACME_LAPSED"`},
 	} {
 		limiter.set(c.limit)
 		name := c.limit.Access.String()
 		if status, body := send(t, client, http.MethodGet, "/api/v1/nodes", ""); status != c.read {
 			t.Fatalf("%s: a read = %d %s", name, status, body)
 		}
-		status, body := send(t, client, http.MethodPost, "/api/v1/apikeys", "{}")
+		// Creating a deployment is a change: refused while read-only or
+		// locked, and otherwise judged by its own handler (an empty body is
+		// a 400).
+		status, body := send(t, client, http.MethodPost, "/api/v1/deployments", "{}")
 		if code, _ := productError(body); status != c.change || (c.code != "" && code != c.code) {
 			t.Fatalf("%s: a change = %d %s", name, status, body)
+		}
+		// Creating an API key is an upkeep write (ADR 0091, 2026-12-04
+		// amendment): served while read-only, so the empty body reaches the
+		// handler's own check, and refused only while locked.
+		status, body = send(t, client, http.MethodPost, "/api/v1/apikeys", "{}")
+		if code, _ := productError(body); status != c.upkeep || (status == http.StatusForbidden && code != c.code) {
+			t.Fatalf("%s: an upkeep write = %d %s", name, status, body)
 		}
 		// The limiting module's own routes are served under any limit, so
 		// its page can lift it; they still answer to their feature.
