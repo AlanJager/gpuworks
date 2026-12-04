@@ -2,7 +2,9 @@ import { Alert, Card, Collapse, Descriptions, Space, Tag, Typography } from "ant
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
+import type { TFunction } from "i18next";
 import type { BenchmarkDatasetProfile, BenchmarkRun, BenchmarkTargetSnapshot } from "../../api";
+import { formatBytes } from "../../format";
 import { agenticDesignPrefixReuseRate } from "./agenticWorkload";
 
 function value(value: unknown) {
@@ -20,6 +22,19 @@ function gpuSummary(snapshot?: BenchmarkTargetSnapshot) {
 		groups.set(label, (groups.get(label) || 0) + 1);
 	}
 	return [...groups.entries()].map(([label, count]) => `${label} × ${count}`).join(" · ");
+}
+
+export function containerLimitsText(t: TFunction, snapshot: BenchmarkTargetSnapshot) {
+	const limits = snapshot.container_limits;
+	if (!limits) return t("detail.snapshotField.limitsUnrecorded");
+	const source = (layer: string) => t(`detail.limitSource.${layer}`, { defaultValue: layer });
+	const cpu = limits.cpu_millis > 0
+		? t("detail.snapshotField.cpuLimit", { value: limits.cpu_millis / 1000, source: source(limits.cpu_source) })
+		: t("detail.snapshotField.cpuUnlimited");
+	const memory = limits.memory_bytes > 0
+		? t("detail.snapshotField.memoryLimit", { value: formatBytes(limits.memory_bytes), source: source(limits.memory_source) })
+		: t("detail.snapshotField.memoryUnlimited");
+	return `${cpu} · ${memory}`;
 }
 
 export function benchmarkDatasetProfile(run: BenchmarkRun, profiles: Record<string, BenchmarkDatasetProfile>) {
@@ -75,6 +90,7 @@ export function BenchmarkSnapshotPanel({ run, expanded = false }: { run: Benchma
 				<Descriptions.Item label={t("detail.snapshotField.argv")} span={2}><Typography.Text code data-report-config="argv">{value(snapshot.argv)}</Typography.Text></Descriptions.Item>
 				<Descriptions.Item label={t("detail.snapshotField.env")} span={2}><pre data-report-config="env" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{JSON.stringify(snapshot.env || {}, null, 2)}</pre></Descriptions.Item>
 				<Descriptions.Item label={t("detail.snapshotField.dockerArgs")} span={2}><Typography.Text code data-report-config="docker_args">{value(snapshot.docker_args)}</Typography.Text></Descriptions.Item>
+				<Descriptions.Item label={t("detail.snapshotField.containerLimits")} span={2}>{containerLimitsText(t, snapshot)}</Descriptions.Item>
 			</Descriptions>}
 			<Descriptions title={t("detail.snapshotSection.dataset")} size="small" bordered column={2}>
 				<Descriptions.Item label={t("wizard.dataset")}>{value(run.dataset?.kind)}</Descriptions.Item>

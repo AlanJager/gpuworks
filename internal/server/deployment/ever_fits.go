@@ -58,7 +58,7 @@ func (s *Service) poolLaunch(req *dto.DeployRequest, engine deploy.Engine, model
 			Engine:          engine.Name(), Model: model, Node: node,
 			Selection: previewSelection, Placement: placement, Quick: quick, ExtraArgs: userExtraArgs,
 			Topology:   planning.DistTopology{NNodes: 1, Role: "standalone"},
-			Source:     planning.LaunchSourceFromRequest(req.Image, overrides),
+			Source:     planning.LaunchSourceFromRequest(req.Image, overrides, RequestResourceLayer(req)),
 			ModelMount: modelMount, ComponentMounts: componentMounts,
 			ServedName: servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy),
 			VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: partitionBackend,

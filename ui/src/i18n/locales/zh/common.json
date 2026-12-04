@@ -256,6 +256,7 @@
     "DOCKER_ARG_USE_ENV_FIELD": "{{arg}} 不能写在 Docker 参数里，请在「环境变量」中添加。",
     "DOCKER_ARG_USE_MOUNT_FIELD": "{{arg}} 不能写在 Docker 参数里，请在「挂载」中添加目录。",
     "DOCKER_ARG_USE_ENTRYPOINT_FIELD": "{{arg}} 不能写在 Docker 参数里，请使用入口覆盖。",
+    "DOCKER_ARG_USE_RESOURCE_FIELD": "{{arg}} 不能写在 Docker 参数里。CPU 与内存上限在部署或模板的上限字段中设置。",
     "SHM_SIZE_WITH_HOST_IPC": "使用 {{arg}} 时容器共用宿主机的 /dev/shm，设置的共享内存大小不会生效。请清空大小或去掉 {{arg}}。",
     "DATA_PARALLEL_GPU_COUNT": "数据并行 {{dp}} × 张量并行 {{tp}} × 流水线并行 {{pp}} 共需 {{required}} 张 GPU，只分到 {{assigned}} 张。请把 {{flag}} 设为 1，或让乘积等于 {{assigned}}。",
     "DATA_PARALLEL_ATTENTION_DIVISOR": "开启 --enable-dp-attention 时各数据并行副本共用张量并行的 GPU，数据并行 {{dp}} 必须整除张量并行 {{tp}}。请把 {{flag}} 设为 {{tp}} 的约数。",
@@ -688,6 +689,8 @@
     "CATALOG_REQUEST_STATS_NEGATIVE_SCALE": "api.request_stats 条目“{{path}}”的换算系数不能为负数。",
     "CATALOG_REQUEST_STATS_DUPLICATE_PATH": "api.request_stats 把路径“{{path}}”写了不止一次。",
     "CATALOG_SHM_BYTES_INVALID": "模型“{{model}}”的档位“{{spec}}”的 shm_bytes 为 {{shm_bytes}}，不在 1 到 {{max_bytes}} 字节（16 TiB）之间。",
+    "CATALOG_CPU_LIMIT_INVALID": "模型“{{model}}”的档位“{{spec}}”的 cpu_limit_millis 为 {{value}}。0 表示沿用，-1 表示不限，其余填正数。",
+    "CATALOG_MEMORY_LIMIT_INVALID": "模型“{{model}}”的档位“{{spec}}”的 memory_limit_bytes 为 {{value}}。0 表示沿用，-1 表示不限，其余填正数。",
     "CATALOG_START_TIMEOUT_INVALID": "模型“{{model}}”的档位“{{spec}}”的 start_timeout_sec 为 {{start_timeout_sec}}，不在 {{min_sec}} 到 {{max_sec}} 秒之间。",
     "CATALOG_MOUNT_PATH_CONFLICT": "模型“{{model}}”的档位“{{spec}}”：{{field}} {{path}} 与 {{other_field}} {{other_path}} 重叠。模板声明的容器路径不能相同，也不能互相嵌套。",
     "INFERENCE_SPEC_TARGET_REQUIRED": "删除用户档位时必须同时提供所属 model_id 与档位名。",
@@ -1203,7 +1206,7 @@
     "IDENTITY_SOURCE_UNAVAILABLE": "现在不能通过这个身份源登录。请换一种方式登录，或联系管理员。",
     "IDENTITY_SIGN_IN_FAILED": "{{label}} 未确认这次登录。请重试，或换一种方式登录。",
     "IMAGE_DRIVER_TOO_OLD": "节点 {{node}} 的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像无法在该节点启动。请升级节点驱动或更换节点。",
-    "CONTAINER_LIMIT_INVALID": "{{resource}} 的值 {{value}} 不是有效的上限。0 表示沿用，-1 表示不限，其余填正数。",
+    "CONTAINER_LIMIT_INVALID": "{{resource}}的值 {{value}} 无效。0 表示沿用，-1 表示不限，其余填正数。",
     "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "内存上限 {{limit_gib}} GiB 小于引擎整块写入的 {{need_gib}} GiB（CPU 内存层 {{tier_gib}} GiB 加卸载 {{offload_gib}} GiB），加载时会被杀掉。请调到至少 {{need_gib}} GiB。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
@@ -1702,6 +1705,7 @@
     "cannotAllow": "选中的主机不能通过出站白名单放行。",
     "checkFailed": "未能确认选中主机的访问权限，请检查地址后重试。"
   },
+  "containerLimitName": { "cpu": "CPU 上限", "memory": "内存上限" },
   "placementShortfall": {
     "unmet": "{{n}} 个不满足条件",
     "cordoned": "{{n}} 个已停止调度",

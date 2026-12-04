@@ -113,6 +113,7 @@ For spec field syntax, see the [Inference Catalog model.yaml Syntax Reference](i
 | `api` | API contract and health check path |
 | `shm_bytes` | Minimum size for the container's `/dev/shm`; see "`/dev/shm` Size". Saved with the spec snapshot; later template changes do not affect existing deployments |
 | `memlock_unlimited` | When `true`, the container receives `--ulimit memlock=-1:-1`; see "Locked Memory". Saved with the spec snapshot |
+| `cpu_limit_millis` / `memory_limit_bytes` | The template layer of the container's CPU and memory limits; see "Container CPU and Memory Limits". Saved with the spec snapshot; later template changes do not affect existing deployments |
 | `start_timeout_sec` | The template step of the startup wait limit (source `template`); see "Startup Wait Limit". Saved with the spec snapshot; later template changes do not affect existing deployments |
 | `docker_args` | Appended to the front of `docker run`, before the deployment's own `docker_args` and the platform's appended arguments; see "The three-layer order of docker run arguments". Saved with the spec snapshot; later template changes do not affect existing deployments |
 | `image` | Image used by the deployment; it need not be registered in the image catalog first |
@@ -256,6 +257,15 @@ Some engines need to lock large amounts of host memory into RAM (for example, De
 - Removing the limit requires container permission: docker allows `--ulimit memlock=-1` by default; udocker only parses `--device` and does not apply ulimit.
 - The spec value is saved with the deployment's spec snapshot; later template changes do not affect existing deployments.
 
+### Container CPU and Memory Limits
+
+The container's CPU limit (a CFS quota in millicores, not pinning) and its hard memory limit each take the first layer that states a value: deployment > template spec snapshot > site default > none ([ADR 0121](../adr/0121-container-cpu-and-memory-limits.md)). In every layer `0` inherits the next one, `-1` is an explicit no limit, and a value below `-1` returns `CONTAINER_LIMIT_INVALID` (`params.resource` is `cpu` or `memory`; a template spec is refused on import with `CATALOG_CPU_LIMIT_INVALID` / `CATALOG_MEMORY_LIMIT_INVALID`). The deployment layer is the create and edit request's `container_resources` (an edit that leaves it out keeps it, see the [API reference](api.md)), the template layer is the spec's `cpu_limit_millis` and `memory_limit_bytes`, and the site default is the per-card value of the `container_resources` setting times the instance's cards, an instance without cards counting as one. The evaluation response's `resources` shows the result.
+
+- The resolved limits are in the launch configuration's `resources`, each with its source (`deployment`, `template`, `site_default`); a launch limited in neither carries no `resources`.
+- The memory limit may not be below what the engine writes to host memory in full (the CPU memory tier plus `cpu_offload_gb`); otherwise it returns `CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED`. The container gets no swap: `--memory-swap` equals `--memory`.
+- A limited launch is placed only on nodes whose agent announces the `launch.resource_limits` capability; any other node is refused (`agent_capability_missing`). When the agent can say why it cannot enforce limits, the reason comes in `params.unavailable_code` and `params.runtime`: `RESOURCE_LIMITS_RUNTIME_UNSUPPORTED` (the runtime has no container limits at all, such as runveil) or `RESOURCE_LIMITS_CGROUP_UNAVAILABLE` (cgroup controllers are missing, or the check got no answer). No reason means the agent predates the capability.
+- Limits are written only in these fields; limit options in docker arguments are refused (`DOCKER_ARG_USE_RESOURCE_FIELD`, see "Disallowed Docker Arguments"). On upgrade, the limits written in the docker arguments of a deployment, its template spec snapshot and a template spec move into the same layer's fields, read as docker reads them (a field that already states a value keeps it); what has no field (swap, a soft reservation, a lone `--cpu-period`, an unreadable value) is dropped and logged.
+
 ### The three-layer order of docker run arguments
 
 A template spec's own `docker_args` (an inference catalog field; see [Inference Catalog Syntax](inference-catalog-spec.md)) is the template layer of the deployment's `docker_args`: like `shm_bytes` and `memlock_unlimited`, it is saved with the spec snapshot, and later template changes do not affect existing deployments. The final `docker run` arguments always apply in this order:
@@ -283,6 +293,7 @@ The platform's own docker arguments (RDMA) are exempt from these restrictions; t
 | `-e`, `--env`, `--env-file` | `DOCKER_ARG_USE_ENV_FIELD` | Environment variable rows |
 | `-v`, `--volume`, `--mount` | `DOCKER_ARG_USE_MOUNT_FIELD` | Mount rows |
 | `--entrypoint` | `DOCKER_ARG_USE_ENTRYPOINT_FIELD` | Entrypoint override |
+| `--cpus`, `--cpu-quota`, `--cpu-period`, `-m`/`--memory`, `--memory-swap`, `--memory-reservation` | `DOCKER_ARG_USE_RESOURCE_FIELD` | The CPU and memory limit fields (pinning with `--cpuset-cpus` is not restricted) |
 | `--ipc=host` together with this same layer's own non-zero `shm_bytes` | `SHM_SIZE_WITH_HOST_IPC` | Clear that layer's `shm_bytes`, or remove `--ipc=host` |
 
 The evaluation API reports every refused argument at once, beside the docker arguments or shared memory control in the deployment form; the creation API returns 400. The udocker runtime only parses `--device` among these arguments.
@@ -398,7 +409,7 @@ For example `docker ps -a --filter label=gpuworks.server=https://gpuworks.exampl
 <!-- translation-source-sha256: 9182790a3584e17825946558804ae1cd8b359c45ed587d55eed89ba31d31ccbf ## Parameter Dictionary -->
 <!-- translation-source-sha256: 6b487cfe74683ab95af8bc04b27fb4752ce73fe017067ca7c72532f40aa10050 ## GPU/Chip Dialects -->
 <!-- translation-source-sha256: 9680430205c7f1f6a48b9522e102381f0670171b97e4894feaaad023b7aa5985 ## Scheduler-Derived Values -->
-<!-- translation-source-sha256: e7997618bde109c24525841c0067c10fd193e80564573262cb5a09b4d384e2ea ## Inference Template Specs -->
+<!-- translation-source-sha256: 12100def49e9995ce68f3fc71fa0df9030f0c16391bedf769b684010b6ada18c ## Inference Template Specs -->
 <!-- translation-source-sha256: b72681d90b73277c964104e81d249d128b93e6178482fbb22e8aac033ac02133 ## Topology -->
 <!-- translation-source-sha256: b6b39ba843a7c8fd6f321f4105e02fbcf504073d1f642472825c08faa4db713f ### Multi-Node Peers File (`GPUWORKS_PEERS_FILE`) -->
 <!-- translation-source-sha256: 0fedf9b59e4bb3f5a97769e0acbb6cb1bdbf3c687a8935194dce04dd76b173e1 ## User Input and Container Overrides -->
@@ -407,8 +418,9 @@ For example `docker ps -a --filter label=gpuworks.server=https://gpuworks.exampl
 <!-- translation-source-sha256: 6ff242f687da796ded8d92c25a7446dd30ec4e438aae0c044e83c49272420f7b ### Container Override Fields -->
 <!-- translation-source-sha256: 7cc2b6f33347b0d9b66ba63c9c4a0fb6af8b5a417fdc665815d0d36051f8a48f ### `/dev/shm` Size -->
 <!-- translation-source-sha256: 48a7b71d1828df37d9707175d380a78ceddfc7234253976351bd0422b9d84871 ### Locked Memory (memlock) -->
+<!-- translation-source-sha256: f7477b3329db98d912ad95cf7ff04e3cce49afa299dcc0a42f6e51f1bf70cdf1 ### Container CPU and Memory Limits -->
 <!-- translation-source-sha256: eff371b0fb65c4ff21140a51c92e187284d66a31bf159ce7c23c8b83f580eed6 ### The three-layer order of docker run arguments -->
-<!-- translation-source-sha256: bb76c53128ef748f329a936fc30e01364f210b6131b22706f35e54547cf938a5 ### Disallowed Docker Arguments -->
+<!-- translation-source-sha256: 4186aeb5e3f20d0c2d77d8e7098a75fe2e279a67c638a38e2fb96bd53540150e ### Disallowed Docker Arguments -->
 <!-- translation-source-sha256: 99b335171c079ef2ccccf80c3e3dd11b85713797d865528d365392695d2b9565 ## Startup Wait Limit -->
 <!-- translation-source-sha256: 26d8436b6d37095616a101da2443a1ef6de6e162268e69fb1fe09d8f3e77b157 ## Environment Variable Layers -->
 <!-- translation-source-sha256: 5db8a885d66eb6f5288f23c22744d0c85031fbd017e3af540a33d47061712e2d ## Variable Expansion -->

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -82,6 +83,7 @@ func TestManagedBenchmarkTargetSnapshotSurvivesDeploymentDeletion(t *testing.T) 
 				"HF_TOKEN": "hf-secret", "HUGGING_FACE_HUB_TOKEN": "hub-secret", "LOG_LEVEL": "debug",
 			},
 			DockerArgs: []string{"--ipc=host"},
+			Resources:  &proto.ContainerResources{MemoryBytes: 64 << 30, MemorySource: proto.ContainerResourceSourceDeployment},
 		},
 		GPUIndexes: []int{2}, ModelPath: "/models/snapshot", APIPort: 31000,
 	})
@@ -99,6 +101,10 @@ func TestManagedBenchmarkTargetSnapshotSurvivesDeploymentDeletion(t *testing.T) 
 	raw, err := handlers.benchmarkTargetSnapshot("instance", "instance", "http://127.0.0.1:31000", deployment.ServedName, node.UUID, 1, deployment, instance, []store.Instance{*instance})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The resolved limits are recorded as launched, an unlimited CPU as none.
+	if want := `"container_limits":{"cpu_millis":0,"memory_bytes":68719476736,"cpu_source":"none","memory_source":"deployment"}`; !strings.Contains(raw, want) {
+		t.Fatalf("snapshot lacks %s:\n%s", want, raw)
 	}
 	var snapshot benchmarkTargetSnapshot
 	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
@@ -140,5 +146,44 @@ func TestManagedBenchmarkTargetSnapshotSurvivesDeploymentDeletion(t *testing.T) 
 	dto := handlers.benchmarkDTO(persisted, false)
 	if !dto.DeploymentDeleted || !dto.InstanceDeleted || string(dto.TargetSnapshot) != raw {
 		t.Fatalf("deleted target DTO = %+v", dto)
+	}
+}
+
+// The limits a measured instance ran with are read from its recorded launch:
+// the resolved fields, or for an instance launched before limits were typed,
+// the docker args docker applied them from. An external endpoint records no
+// limits at all, which reads as unknown rather than unlimited.
+func TestBenchmarkSnapshotRecordsTheLaunchLimits(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spec proto.InstanceDesiredState
+		want string
+	}{
+		"resolved": {
+			spec: proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{Resources: &proto.ContainerResources{CPUMillis: 4000, CPUSource: proto.ContainerResourceSourceSiteDefault, MemoryBytes: 32 << 30, MemorySource: proto.ContainerResourceSourceTemplate}}},
+			want: `{"cpu_millis":4000,"memory_bytes":34359738368,"cpu_source":"site_default","memory_source":"template"}`,
+		},
+		"no limit": {
+			spec: proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{DockerArgs: []string{"--ipc=host"}}},
+			want: `{"cpu_millis":0,"memory_bytes":0,"cpu_source":"none","memory_source":"none"}`,
+		},
+		"launched before typed limits": {
+			spec: proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{DockerArgs: []string{"--ipc=host", "--memory", "16g", "--cpus=2.5"}}},
+			want: `{"cpu_millis":2500,"memory_bytes":17179869184,"cpu_source":"docker_args","memory_source":"docker_args"}`,
+		},
+	} {
+		raw, err := json.Marshal(launchContainerLimits(tc.spec))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(raw) != tc.want {
+			t.Errorf("%s:\n got %s\nwant %s", name, raw, tc.want)
+		}
+	}
+	external, err := json.Marshal(benchmarkTargetSnapshot{TargetKind: "external", Model: "m", LoadOrigin: "server"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(external), "container_limits") {
+		t.Fatalf("an external endpoint records limits: %s", external)
 	}
 }

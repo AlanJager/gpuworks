@@ -111,6 +111,10 @@ type ResolveLaunchInput struct {
 	// ManagedDirGroup is the deployment's managed directory group key
 	// (proto.ManagedDirGroupKey); empty for a deployment not created yet.
 	ManagedDirGroup string
+	// Resources are the layers the container's CPU and memory limits come
+	// from (ADR 0121): the deployment's, its template snapshot's and the
+	// site default per card, resolved for Params.AssignedGPUs cards.
+	Resources ResourceLayers
 }
 
 // ResolveLaunch is the only public path that merges catalog facts, image
@@ -309,8 +313,14 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	}
 	// The CPU KV tier lives in /dev/shm, so the size follows the tier the
 	// command was built with; see launchShmBytes for the rule.
-	launch.ShmBytes, err = launchShmBytes(shmDefault, input.TemplateShmBytes, input.TemplateDockerArgs, overrides,
-		launchKVCPUTierBytes(input.Engine, params.Quick, command, overrides))
+	kvCPUTier := launchKVCPUTierBytes(input.Engine, params.Quick, command, overrides)
+	launch.ShmBytes, err = launchShmBytes(shmDefault, input.TemplateShmBytes, input.TemplateDockerArgs, overrides, kvCPUTier)
+	if err != nil {
+		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
+	}
+	var resourceWarnings []messages.Warning
+	launch.Resources, resourceWarnings, err = launchResources(input.Resources, params, launch.ShmBytes, kvCPUTier,
+		launchCPUOffloadBytes(input.Engine, params.Quick, command, overrides))
 	if err != nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
 	}
@@ -386,7 +396,7 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	if targetErr != nil {
 		return ResolvedLaunch{}, nil, targetErr
 	}
-	warnings := launchWarnings(launch, params, input.Image, compat, engram)
+	warnings := append(launchWarnings(launch, params, input.Image, compat, engram), resourceWarnings...)
 	if warning, ok := allocatorRewrite.warning(launch.Env); ok {
 		warnings = append(warnings, warning)
 	}

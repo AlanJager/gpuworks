@@ -302,7 +302,7 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 		StartTimeoutSec: req.StartTimeoutSec,
 		Preview:         true, ExcludeDeploymentID: env.excludeDeployment, Engine: env.engine.Name(), Model: env.model, Node: target,
 		Selection: rankSelection, Quick: env.launch.Quick, ExtraArgs: env.launch.UserResidual,
-		Source:     planning.LaunchSourceFromRequest(env.response.Image, env.requestOverrides),
+		Source:     planning.LaunchSourceFromRequest(env.response.Image, env.requestOverrides, RequestResourceLayer(env.request)),
 		ModelMount: modelMount, ComponentMounts: componentMounts,
 		ServedName: env.servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true,
 		VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: req.PartitionBackend,

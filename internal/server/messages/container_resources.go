@@ -10,11 +10,16 @@ const (
 	// tier {tier_gib} GiB and the CPU offload {offload_gib} GiB - so the
 	// container would be killed while it loads.
 	ErrorContainerMemoryLimitBelowLaunchNeed = "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED"
+	// ErrorCatalogCPULimitInvalid and ErrorCatalogMemoryLimitInvalid: the
+	// catalog spec {spec} of model {model} states cpu_limit_millis or
+	// memory_limit_bytes as {value}, below -1.
+	ErrorCatalogCPULimitInvalid    = "CATALOG_CPU_LIMIT_INVALID"
+	ErrorCatalogMemoryLimitInvalid = "CATALOG_MEMORY_LIMIT_INVALID"
 )
 
 // ContainerResourceErrorCodes lists the error codes above, for the copy test.
 func ContainerResourceErrorCodes() []string {
-	return []string{ErrorContainerLimitInvalid, ErrorContainerMemoryLimitBelowLaunchNeed}
+	return []string{ErrorContainerLimitInvalid, ErrorContainerMemoryLimitBelowLaunchNeed, ErrorCatalogCPULimitInvalid, ErrorCatalogMemoryLimitInvalid}
 }
 
 // ContainerResourceWarningCodes lists the warning codes above.

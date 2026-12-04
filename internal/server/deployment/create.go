@@ -251,6 +251,8 @@ func (c *createState) persist() error {
 		PriorityScheduling:      c.priorityScheduling,
 		VRAMLimitBytes:          int64(c.req.VRAMLimitGiB * (1 << 30)),
 		StartTimeoutSec:         c.req.StartTimeoutSec,
+		CPULimitMillis:          RequestResourceLayer(c.req).CPUMillis,
+		MemoryLimitBytes:        RequestResourceLayer(c.req).MemoryBytes,
 		PartitionBackend:        c.req.PartitionBackend,
 		Replicas:                c.req.Replicas,
 		RoutingPolicy:           c.req.RoutingPolicy,

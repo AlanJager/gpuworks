@@ -87,7 +87,7 @@ func (s *Service) evaluateRanks(env evaluateRankEnv) bool {
 			Preview:         true, AllowUnresolvedImage: true, ExcludeDeploymentID: env.excludeDeployment, Engine: eng.Name(), Model: model, Node: rankNode,
 			Selection: rankSelection, Placement: placement, Quick: quick, ExtraArgs: userExtraArgs,
 			Topology:   topology,
-			Source:     planning.LaunchSourceFromRequest(rankImage, requestOverrides),
+			Source:     planning.LaunchSourceFromRequest(rankImage, requestOverrides, RequestResourceLayer(env.request)),
 			ModelMount: modelMount, ComponentMounts: componentMounts,
 			ServedName: servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy),
 			MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,

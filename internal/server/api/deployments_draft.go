@@ -112,6 +112,8 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 		NNodes: max(dep.NNodes, 1), NodeRank: dep.NodeRank, DistGroup: dep.DistGroup, DistRole: dep.DistRole,
 		MasterAddr: dep.MasterAddr, MasterPort: dep.MasterPort,
 	}
+	// The deployment's own container limits, when it states any.
+	deployment.KeepStoredContainerResources(&req, dep)
 	// The switch the deployment runs with, which an edit sends back: one
 	// stored on where its launch does not allow it is off.
 	priority, err := deployment.StoredPriorityScheduling(dep, planning.RequirementVendor(reqs), shape == deploymentShapePD)

@@ -36,6 +36,17 @@ func TestValidateDockerArgsRejectsEachManagedSpelling(t *testing.T) {
 		{[]string{"-v", "/data:/data"}, ErrorDockerArgUseMountField, "--volume"},
 		{[]string{"--mount", "type=bind,src=/a,dst=/b"}, ErrorDockerArgUseMountField, "--mount"},
 		{[]string{"--entrypoint=/bin/sh"}, ErrorDockerArgUseEntrypointField, "--entrypoint"},
+		// Container limits are typed fields (ADR 0121), in every spelling
+		// docker takes.
+		{[]string{"--cpus=2.5"}, ErrorDockerArgUseResourceField, "--cpus"},
+		{[]string{"--cpus 2"}, ErrorDockerArgUseResourceField, "--cpus"},
+		{[]string{"--cpu-quota", "200000"}, ErrorDockerArgUseResourceField, "--cpu-quota"},
+		{[]string{"--cpu-period=100000"}, ErrorDockerArgUseResourceField, "--cpu-period"},
+		{[]string{"--memory", "64g"}, ErrorDockerArgUseResourceField, "--memory"},
+		{[]string{"-m", "64g"}, ErrorDockerArgUseResourceField, "--memory"},
+		{[]string{"-m64g"}, ErrorDockerArgUseResourceField, "--memory"},
+		{[]string{"--memory-swap=-1"}, ErrorDockerArgUseResourceField, "--memory-swap"},
+		{[]string{"--memory-reservation", "32g"}, ErrorDockerArgUseResourceField, "--memory-reservation"},
 	}
 	for _, tc := range cases {
 		err := ValidateDockerArgs(tc.args, 0)
@@ -52,7 +63,7 @@ func TestValidateDockerArgsRejectsEachManagedSpelling(t *testing.T) {
 func TestValidateDockerArgsKeepsOrdinaryOptions(t *testing.T) {
 	args := []string{
 		"--ipc=host", "--ulimit", "memlock=-1", "--cap-add", "IPC_LOCK",
-		"--device", "/dev/infiniband", "-it", "-m", "64g", "-u", "1000", "--security-opt", "seccomp=unconfined",
+		"--device", "/dev/infiniband", "-it", "--cpuset-cpus", "0-15", "-u", "1000", "--security-opt", "seccomp=unconfined",
 	}
 	if err := ValidateDockerArgs(args, 0); err != nil {
 		t.Fatalf("ordinary docker args rejected: %v", err)

@@ -354,3 +354,16 @@ test("a runtime refusal states the host only when the vendor restricts it", () =
     "Apple 需要 host；节点当前为 linux/amd64 和 docker。",
   );
 });
+
+test("a node whose runtime cannot enforce container limits says so instead of asking for an agent upgrade, in both languages", () => {
+  const cgroup = { code: "agent_capability_missing", params: { capability: "launch.resource_limits", node: "gpu-a", unavailable_code: "RESOURCE_LIMITS_CGROUP_UNAVAILABLE", runtime: "nerdctl" } };
+  const en = scheduleText(i18n.getFixedT("en", "deploy"), cgroup);
+  assert.match(en, /^The node's nerdctl runtime cannot apply CPU or memory limits/);
+  assert.doesNotMatch(en, /Upgrade/);
+  assert.match(scheduleText(i18n.getFixedT("zh", "deploy"), cgroup), /^节点的 nerdctl 运行时无法设置 CPU 或内存上限/);
+  const runveil = { code: "agent_capability_missing", params: { ...cgroup.params, unavailable_code: "RESOURCE_LIMITS_RUNTIME_UNSUPPORTED", runtime: "runveil" } };
+  assert.match(scheduleText(i18n.getFixedT("en", "deploy"), runveil), /^The node's runveil runtime cannot limit a container's CPU or memory/);
+  // An agent that names no reason predates the capability: upgrade it.
+  const { unavailable_code: _code, runtime: _runtime, ...old } = cgroup.params;
+  assert.match(scheduleText(i18n.getFixedT("en", "deploy"), { code: "agent_capability_missing", params: old }), /older than this launch needs: it does not provide launch\.resource_limits/);
+});

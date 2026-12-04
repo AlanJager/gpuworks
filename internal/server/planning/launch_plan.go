@@ -92,7 +92,11 @@ type LaunchRequest struct {
 	// is not connected. A launch using a facility the agent lacks is refused
 	// (agentCapabilityRefusal).
 	AgentCaps []string
-	Sleepable bool
+	// AgentResourceLimitsUnavailable is why the node's agent cannot enforce
+	// container limits, as its hello said (a proto.ErrorResourceLimits*
+	// code); empty when it can, is not connected, or predates saying so.
+	AgentResourceLimitsUnavailable string
+	Sleepable                      bool
 	// PriorityScheduling is the deployment's ask for per-request priority
 	// scheduling (deploy.Params.PriorityScheduling).
 	PriorityScheduling bool
@@ -122,6 +126,10 @@ type LaunchRequest struct {
 	// PD is set on a PD disaggregated instance: its role and side channel
 	// (ADR 0028). Quick is then already the role's configuration.
 	PD *deploy.PDLaunch
+	// SiteResources is the site default container limit per card (ADR 0121,
+	// store.ContainerResourcePolicy). PlanLaunch reads it; a caller that
+	// resolves an allocated launch itself states it.
+	SiteResources deploy.SiteResourceDefault
 	// ModelRules are where the model comes from on the node: the storages
 	// the deployment's requirements limit it to and the one it saves into
 	// (store.ModelSourceOn).
@@ -213,6 +221,7 @@ func PlanLaunch(ctx context.Context, st *store.Store, networks Networks, req Lau
 	req.catalogImage = &catalogImageLookup{}
 	if st != nil {
 		req.catalogImage = lookupCatalogImage(st, req.Source.Image)
+		req.SiteResources = SiteResourceDefault(st.ContainerResourcePolicy())
 	}
 	req.ImageKV = req.catalogImage.kvOffload()
 	if req.Preview && req.NeedsMetricsPort() {
@@ -285,7 +294,7 @@ func PlanLaunch(ctx context.Context, st *store.Store, networks Networks, req Lau
 		plan.Output.Warnings = append(plan.Output.Warnings, *warning)
 	}
 	plan.Resolved.StartupEstimate = launchStartupEstimate(req, plan.Resolved)
-	if refusal := agentCapabilityRefusal(req.AgentCaps, req.Node, plan.Resolved); refusal != nil {
+	if refusal := agentCapabilityRefusal(req.AgentCaps, req.AgentResourceLimitsUnavailable, req.Node, plan.Resolved); refusal != nil {
 		plan.Output.Result = scheduler.Result{OK: false, Message: *refusal, Explain: scheduler.Explain{Filters: []scheduler.Reason{*refusal}}}
 	}
 	return plan, nil

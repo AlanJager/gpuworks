@@ -109,6 +109,10 @@ type Session struct {
 	// managedDirGroups are the managed directory groups the agent's hello
 	// listed (proto.Hello.ManagedDirGroups); written and read like caps.
 	managedDirGroups []string
+	// resourceLimitsUnavailable is why the agent cannot enforce container
+	// limits, as its hello said (proto.Hello.ResourceLimitsUnavailable);
+	// written and read like caps, never stored (ADR 0121 decision 7).
+	resourceLimitsUnavailable string
 
 	assetMu      sync.RWMutex
 	assetDigests map[string]struct{}
@@ -212,6 +216,7 @@ func (s *Session) handshake() error {
 	s.proto = negotiated
 	s.caps = hello.Caps
 	s.managedDirGroups = hello.ManagedDirGroups
+	s.resourceLimitsUnavailable = hello.ResourceLimitsUnavailable
 	s.rememberAssetDigests(hello.RuntimeAssetDigests)
 
 	if strings.TrimSpace(hello.NodeToken) == "" {

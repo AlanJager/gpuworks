@@ -6,6 +6,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/dockerlimits"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -28,19 +29,63 @@ type benchmarkTargetSnapshot struct {
 	// PriorityScheduling says whether the measured instance was launched
 	// with its engine's priority scheduling, so a requested class orders its
 	// requests; absent for an external endpoint and runs from before it.
-	PriorityScheduling *bool                  `json:"priority_scheduling,omitempty"`
-	Image              string                 `json:"image,omitempty"`
-	CommandMode        string                 `json:"command_mode,omitempty"`
-	Entrypoint         []string               `json:"entrypoint,omitempty"`
-	Argv               []string               `json:"argv,omitempty"`
-	Env                map[string]string      `json:"env,omitempty"`
-	DockerArgs         []string               `json:"docker_args,omitempty"`
-	GPUIndexes         []int                  `json:"gpu_indexes,omitempty"`
-	GPUs               []benchmarkSnapshotGPU `json:"gpus,omitempty"`
-	NumGPUs            int                    `json:"num_gpus"`
-	TensorParallel     int                    `json:"tensor_parallel,omitempty"`
-	NodeID             uint                   `json:"node_id,omitempty"`
-	NodeName           string                 `json:"node_name,omitempty"`
+	PriorityScheduling *bool             `json:"priority_scheduling,omitempty"`
+	Image              string            `json:"image,omitempty"`
+	CommandMode        string            `json:"command_mode,omitempty"`
+	Entrypoint         []string          `json:"entrypoint,omitempty"`
+	Argv               []string          `json:"argv,omitempty"`
+	Env                map[string]string `json:"env,omitempty"`
+	DockerArgs         []string          `json:"docker_args,omitempty"`
+	// ContainerLimits are the CPU and memory limits the measured instance
+	// was launched with (ADR 0121); absent for an external endpoint and runs
+	// from before it, which are unknown, not unlimited.
+	ContainerLimits *benchmarkContainerLimits `json:"container_limits,omitempty"`
+	GPUIndexes      []int                     `json:"gpu_indexes,omitempty"`
+	GPUs            []benchmarkSnapshotGPU    `json:"gpus,omitempty"`
+	NumGPUs         int                       `json:"num_gpus"`
+	TensorParallel  int                       `json:"tensor_parallel,omitempty"`
+	NodeID          uint                      `json:"node_id,omitempty"`
+	NodeName        string                    `json:"node_name,omitempty"`
+}
+
+// benchmarkContainerLimits is the launch's resolved container limits, as
+// configured, not a cgroup reading. A zero value is no limit; each source
+// names the layer it came from (proto.ContainerResourceSource*), or
+// benchmarkLimitSourceDockerArgs for an instance launched before limits were
+// typed, whose docker args still state them.
+type benchmarkContainerLimits struct {
+	CPUMillis    int64  `json:"cpu_millis"`
+	MemoryBytes  int64  `json:"memory_bytes"`
+	CPUSource    string `json:"cpu_source"`
+	MemorySource string `json:"memory_source"`
+}
+
+// benchmarkLimitSourceDockerArgs: the limit was written in the launch's
+// docker args, as before limits were typed launch fields.
+const benchmarkLimitSourceDockerArgs = "docker_args"
+
+// launchContainerLimits reads the limits a recorded launch applied. A launch
+// resolved since limits were typed carries them in Resources (nil is none);
+// one from before stated them only in its docker args, which docker applied.
+func launchContainerLimits(spec proto.InstanceDesiredState) *benchmarkContainerLimits {
+	limits := &benchmarkContainerLimits{CPUSource: proto.ContainerResourceSourceNone, MemorySource: proto.ContainerResourceSourceNone}
+	if r := spec.Resources; r != nil {
+		if r.CPUMillis > 0 {
+			limits.CPUMillis, limits.CPUSource = r.CPUMillis, r.CPUSource
+		}
+		if r.MemoryBytes > 0 {
+			limits.MemoryBytes, limits.MemorySource = r.MemoryBytes, r.MemorySource
+		}
+		return limits
+	}
+	_, legacy, _ := dockerlimits.Split(spec.DockerArgs)
+	if legacy.CPUMillis > 0 {
+		limits.CPUMillis, limits.CPUSource = legacy.CPUMillis, benchmarkLimitSourceDockerArgs
+	}
+	if legacy.MemoryBytes > 0 {
+		limits.MemoryBytes, limits.MemorySource = legacy.MemoryBytes, benchmarkLimitSourceDockerArgs
+	}
+	return limits
 }
 
 type benchmarkSnapshotGPU struct {
@@ -146,6 +191,7 @@ func (a *apiHandlers) benchmarkTargetSnapshot(targetKind, entry, baseURL, model,
 	snapshot.Argv = append([]string(nil), spec.Argv...)
 	snapshot.Env = redactBenchmarkEnv(spec.Env)
 	snapshot.DockerArgs = append([]string(nil), spec.DockerArgs...)
+	snapshot.ContainerLimits = launchContainerLimits(spec)
 	snapshot.GPUIndexes = append([]int(nil), spec.GPUIndexes...)
 	snapshot.TensorParallel = benchmarkTensorParallel(spec.Engine, spec.Argv, numGPUs)
 	if node, err := a.d.Store.NodeByID(leader.NodeID); err == nil {
