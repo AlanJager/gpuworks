@@ -48,6 +48,21 @@ type RecoveryRule struct {
 	// Attempts is the retry budget the controller recovers with now
 	// (controller.Retries.MaxAttempts).
 	Attempts func() int
+	// Returned is the ranks the controller starts again on the node node
+	// replacement moved them back to, whatever scheduling hold the node
+	// carries, as of its last pass of each deployment
+	// (controller.Retries.ReturnedRanks); nil counts none. Rows do not say
+	// that a unit was moved back: it is the controller's memory.
+	Returned func() []ReturnedRank
+}
+
+// ReturnedRank is a rank of a deployment's unit that node replacement moved
+// back to its returning node (NodeUUID), which the controller starts there
+// again, past a scheduling hold, until the unit runs there. Between the move
+// back and that start the node may hold no instance of the unit.
+type ReturnedRank struct {
+	DeploymentID uint
+	NodeUUID     string
 }
 
 // RecoveryCounts counts the recoverable instances of the fleet by node
@@ -116,13 +131,15 @@ type recoveryCount struct {
 }
 
 // recoveryRead is what one read found: every deployment's version, in id
-// order, and the rows of those to count again.
+// order, the rows of those to count again, and the nodes ranks were moved
+// back to, by deployment.
 type recoveryRead struct {
 	attempts int
 	versions []recoveryVersionRow
 	nodes    map[uint]string
 	recount  RecoveryRows
 	kept     map[uint]recoveryCount
+	returned map[uint][]uint
 }
 
 // recoveryVersionRow is a row of recoveryVersionsQuery. Its fields are its
@@ -195,12 +212,80 @@ func recoveryNodesQuery(ids []uint) (string, []any) {
 	return `SELECT id, uuid FROM nodes WHERE id IN ?`, []any{ids}
 }
 
+// recoveryReturnedDeploymentsQuery selects which of the deployments ids are
+// active, by primary key.
+func recoveryReturnedDeploymentsQuery(ids []uint) (string, []any) {
+	return `SELECT id FROM deployments WHERE id IN ? AND desired_state = ?`, []any{ids, DeployActive}
+}
+
+// recoveryReturnedNodesQuery selects the id and UUID of the nodes uuids, by
+// the unique index on the UUID.
+func recoveryReturnedNodesQuery(uuids []string) (string, []any) {
+	return `SELECT id, uuid FROM nodes WHERE uuid IN ?`, []any{uuids}
+}
+
+// readReturned reads, inside tx, the nodes (ids) the rule's returned ranks
+// name, by deployment: only of deployments that are active and nodes that
+// exist. The ranks are few (a unit moved back starts within a pass or so),
+// so they are read every time, not kept.
+func (c *RecoveryCounts) readReturned(tx *gorm.DB) (map[uint][]uint, error) {
+	if c.rule.Returned == nil {
+		return nil, nil
+	}
+	ranks := c.rule.Returned()
+	if len(ranks) == 0 {
+		return nil, nil
+	}
+	var deps []uint
+	var uuids []string
+	for _, r := range ranks {
+		if !slices.Contains(deps, r.DeploymentID) {
+			deps = append(deps, r.DeploymentID)
+		}
+		if !slices.Contains(uuids, r.NodeUUID) {
+			uuids = append(uuids, r.NodeUUID)
+		}
+	}
+	var active []uint
+	query, args := recoveryReturnedDeploymentsQuery(deps)
+	if err := tx.Raw(query, args...).Scan(&active).Error; err != nil {
+		return nil, err
+	}
+	var named []struct {
+		ID   uint
+		UUID string
+	}
+	query, args = recoveryReturnedNodesQuery(uuids)
+	if err := tx.Raw(query, args...).Scan(&named).Error; err != nil {
+		return nil, err
+	}
+	ids := make(map[string]uint, len(named))
+	for _, n := range named {
+		ids[n.UUID] = n.ID
+	}
+	out := map[uint][]uint{}
+	for _, r := range ranks {
+		id := ids[r.NodeUUID]
+		if id == 0 || !slices.Contains(active, r.DeploymentID) || slices.Contains(out[r.DeploymentID], id) {
+			continue
+		}
+		out[r.DeploymentID] = append(out[r.DeploymentID], id)
+	}
+	return out, nil
+}
+
 // read reads, inside tx, the read transaction of the fleet query, so the
 // versions, the rows and the active instances are one snapshot: the versions
 // of every deployment with a failed leader, the UUIDs of the nodes their
-// kept counts list, and the rows of those to count again. It counts nothing.
+// kept counts list, the rows of those to count again, and the nodes ranks
+// were moved back to (readReturned). It counts nothing.
 func (c *RecoveryCounts) read(tx *gorm.DB) (recoveryRead, error) {
 	out := recoveryRead{attempts: c.rule.Attempts(), nodes: map[uint]string{}, kept: map[uint]recoveryCount{}}
+	returned, err := c.readReturned(tx)
+	if err != nil {
+		return recoveryRead{}, err
+	}
+	out.returned = returned
 	query, args := recoveryVersionsQuery()
 	if err := tx.Raw(query, args...).Scan(&out.versions).Error; err != nil {
 		return recoveryRead{}, err
@@ -304,8 +389,11 @@ func listedNodes(listed []uint, uuids map[uint]string) string {
 
 // count counts what read found, after the read transaction ends: the kept
 // counts as they are, each recounted deployment by the rule, which it then
-// keeps; and it drops the deployments that are no longer read. It returns
-// the recoverable instances by node id.
+// keeps; and it drops the deployments that are no longer read. A node a
+// deployment's rank was moved back to counts once more for that deployment,
+// unless the deployment's recoverable failures count there already (the
+// controller then recovers the unit from the failure). It returns the
+// recoverable instances by node id.
 func (c *RecoveryCounts) count(read recoveryRead) map[uint]int {
 	byDeployment := make(map[uint][]Instance, len(read.recount.Deployments))
 	for _, inst := range read.recount.Instances {
@@ -347,6 +435,13 @@ func (c *RecoveryCounts) count(read recoveryRead) map[uint]int {
 	for _, entry := range counted {
 		for node, n := range entry.counts {
 			out[node] += n
+		}
+	}
+	for dep, nodes := range read.returned {
+		for _, node := range nodes {
+			if counted[dep].counts[node] == 0 {
+				out[node]++
+			}
 		}
 	}
 	return out

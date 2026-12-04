@@ -189,6 +189,8 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 	depQuery, depArgs := recoveryDeploymentsQuery([]uint{1, 2, 3, 7, 11})
 	instQuery, instArgs := recoveryInstancesQuery([]uint{1, 2, 3, 7, 11})
 	nodesQuery, nodesArgs := recoveryNodesQuery([]uint{1, 5, 9})
+	returnedDepsQuery, returnedDepsArgs := recoveryReturnedDeploymentsQuery([]uint{2, 4})
+	returnedNodesQuery, returnedNodesArgs := recoveryReturnedNodesQuery([]string{"plan-3", "plan-8"})
 	for name, q := range map[string]struct {
 		sql   string
 		args  []any
@@ -198,6 +200,8 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 		"recovery deployments":  {depQuery, depArgs, nil},
 		"recovery instances":    {instQuery, instArgs, []string{"idx_instances_deployment_id"}},
 		"recovery listed nodes": {nodesQuery, nodesArgs, nil},
+		"returned deployments":  {returnedDepsQuery, returnedDepsArgs, nil},
+		"returned nodes":        {returnedNodesQuery, returnedNodesArgs, []string{"idx_nodes_uuid"}},
 	} {
 		plan := queryPlan(t, db, q.sql, q.args)
 		t.Logf("%s: %s", name, plan)
