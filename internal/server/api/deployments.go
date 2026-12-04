@@ -3,8 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -15,51 +13,22 @@ import (
 
 // ---- deployments ----
 
+// cloneDeployment copies a deployment (deployment.Service.Clone).
 func (a *apiHandlers) cloneDeployment(w http.ResponseWriter, r *http.Request) {
-	id := parseUint(chi.URLParam(r, "id"))
-	original, err := a.d.Store.GetDeployment(id)
+	cloning, err := a.storeDeployments().Clone(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	clone := *original
-	clone.ID = 0
-	clone.Name = original.Name + "-clone"
-	clone.ServedName = withServedNameSuffix(original.ServedName)
-	clone.State = store.DeployActive
-	clone.DesiredSleep = 0
-	clone.CreatedAt = time.Time{}
-	clone.UpdatedAt = time.Time{}
 	var override struct {
 		Name string `json:"name"`
 	}
 	if !decodeJSONBodyAs(w, r, &override, jsonBody{Optional: true}) {
 		return
 	}
-	if strings.TrimSpace(override.Name) != "" {
-		clone.Name = strings.TrimSpace(override.Name)
-		clone.ServedName = clone.Name
-	}
-	if !validateName(w, clone.Name) || !validateTextField(w, "served_name", clone.ServedName, deployment.MaxNameRunes) {
-		return
-	}
-	// A clone is a new deployment: host access the original states is
-	// judged by the security setting, not kept (ADR 0129 decision 6). The
-	// judgement reads only the store, so the clone route takes the service
-	// built without agent sessions (ADR 0126 decision 3).
-	if err := a.storeDeployments().CheckClonedHostAccess(original); err != nil {
-		writeUseCaseErr(w, err)
-		return
-	}
-	var created *store.Deployment
-	// The copy runs where the original may: its requirements are rows of
-	// their own, which copying the row does not carry.
-	reqs, err := a.d.Store.DeploymentRequirements(original.ID)
-	if err == nil {
-		created, err = a.d.Store.CreateDeploymentWithRequirements(&clone, reqs)
-	}
+	created, err := cloning.Create(override.Name)
 	if err != nil {
-		writeUseCaseErr(w, deployment.CreateRowError(err))
+		writeUseCaseErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, a.deploymentDTO(created, true))
