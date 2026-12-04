@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { benchmarkSeriesName, bestPoint, deletedTargetLabelKeys, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, interactivity, metricCardState, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates, pointLoadLabel, pointMeetsSLA, pointParameterLabel, pointSLAValues, pointSLAViolations, pointTimingValue, verdictPresentation } from "../src/pages/evaluations/evaluationUtils.ts";
+import { benchmarkSeriesName, bestPoint, deletedTargetLabelKeys, durationText, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, interactivity, metricCardState, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates, pointLoadLabel, pointMeetsSLA, pointParameterLabel, pointSLAValues, pointSLAViolations, pointTimingValue, verdictPresentation } from "../src/pages/evaluations/evaluationUtils.ts";
 import type { BenchmarkMeta, BenchmarkPoint, BenchmarkRun } from "../src/api.ts";
 
 test("parseNumbers accepts Chinese separators and rejects invalid values", () => {
@@ -388,4 +388,16 @@ test("a target deleted while queued is named in the reader's language", async ()
 	assert.equal(benchmarkErrorText(i18n.getFixedT("en"), lapsed.message, lapsed), en.benchmarkErrorReason.BENCHMARK_CREDENTIAL_EXPIRED.account_locked);
 	const unknown = { ...lapsed, params: { reason: "a_later_reason" } };
 	assert.equal(benchmarkErrorText(i18n.getFixedT("zh"), unknown.message, unknown), zh.benchmarkError.BENCHMARK_CREDENTIAL_EXPIRED);
+});
+
+// A wait reads in at most two units, keeps milliseconds below a second so a
+// short observed wait does not read as none, and drops an empty second unit.
+test("durationText states a wait in at most two units", () => {
+	assert.equal(durationText(undefined, 0), "0 ms");
+	assert.equal(durationText(undefined, 30), "30 ms");
+	assert.equal(durationText(undefined, 2500), "2.5 s");
+	assert.equal(durationText(undefined, 90_500), "1 min 30 s");
+	assert.equal(durationText(undefined, 3_600_000), "1 h");
+	assert.equal(durationText(undefined, 86_400_000 + 2 * 3_600_000 + 59_000), "1 d 2 h");
+	assert.equal(durationText(undefined, 7 * 86_400_000), "7 d");
 });
