@@ -9,9 +9,12 @@
 #     the size named by --model=, the Engram shard and the reader by name.
 #     The ModelScope copy holds the same .strata files byte for byte (the
 #     SHA-256 values Strata 0.2.24 pins in strata_control/hy4_family.py).
-#   - the tokenizer is not in the pack repository: setup fetches
-#     tokenizer.json and chat_template.jinja from tencent/Hy4-flash on the
-#     first start (a node without Hugging Face access cannot start it).
+#   - the tokenizer and chat template come out of the pack itself (setup runs
+#     strata-hy4 --export-tokenizer on the first start); nothing is fetched.
+#   - text only: the picture reader ships in the repository, but the Hy4
+#     engine in the 0.2.24 image does not read pictures yet (setup: "the
+#     engine reads pictures once it supports them"), so the template turns
+#     pictures off explicitly (setup's default is on) and declares text only.
 #   - architecture / context: tencent/Hy4-flash config.json (hy_v4_flash,
 #     text_config.max_position_embeddings 1048576); Strata's default context
 #     is 128K.
@@ -86,7 +89,7 @@ specs:
   - hy4-flash
   - --model=SQ-64
   - --vision
-  - "yes"
+  - "no"
 - name: sq96-strata-nvidia
   display_name_zh_cn: Turing 及以上 · SQ-96 · 90 GB · 内存 ≥96G · Strata 0.2
   display_name_en: Turing+ · SQ-96 · 90 GB · 96G+ RAM · Strata 0.2
@@ -102,7 +105,7 @@ specs:
   - hy4-flash
   - --model=SQ-96
   - --vision
-  - "yes"
+  - "no"
 - name: sq128-strata-nvidia
   display_name_zh_cn: Turing 及以上 · SQ-128 · 114 GB · 内存 ≥128G · Strata 0.2
   display_name_en: Turing+ · SQ-128 · 114 GB · 128G+ RAM · Strata 0.2
@@ -118,5 +121,5 @@ specs:
   - hy4-flash
   - --model=SQ-128
   - --vision
-  - "yes"
-input_modalities: [text, image]
+  - "no"
+input_modalities: [text]
