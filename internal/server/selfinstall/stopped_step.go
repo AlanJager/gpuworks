@@ -336,8 +336,8 @@ type stoppedSnapshot struct {
 // leftStopped explains a failure after the service was stopped: it stays
 // stopped, and how to go back.
 func (i *Installer) leftStopped(err error, snap stoppedSnapshot) error {
-	back := fmt.Sprintf("restore the snapshot %s (bin/gpuworks to %s, data/* to %s, server.yaml to %s) and follow recovery.txt in any operation directory the step names, then start the service",
-		snap.path, i.layout.Binary(), i.layout.DataDir, i.layout.ConfigPath())
+	back := fmt.Sprintf("restore the snapshot %s (bin/gpuworks to %s, bin/%s, when it holds one, to %s, data/* to %s, server.yaml to %s) and follow recovery.txt in any operation directory the step names, then start the service",
+		snap.path, i.layout.Binary(), helperName, i.layout.helperPath(), i.layout.DataDir, i.layout.ConfigPath())
 	switch {
 	case snap.coldBackup && snap.gone != "":
 		back = fmt.Sprintf("restore the cold backup taken before the first run of this install: the snapshot an earlier run recorded, %s, is gone", snap.gone)

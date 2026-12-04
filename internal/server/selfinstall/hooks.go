@@ -116,13 +116,27 @@ func (i *Installer) runUninstallHooks(ctx context.Context, mode string) error {
 	return nil
 }
 
-// reapplyInstallHooks is upgrade's part: the hooks again, and the systemd
-// unit rewritten so its groups match them; writing the unit reloads systemd,
-// which is what makes a drop-in a hook wrote take effect at the restart. The
-// server's own build always has a hook (the host identity drop-in), so a CLI
-// upgrade under systemd always renders the unit again and replaces any hand
-// edit to it (an override belongs in a drop-in of its own). An installer
-// without hooks does nothing here.
+// rewriteUnitForHooks is upgrade's first part, before the service stops: the
+// systemd unit rendered again so its groups match the hooks, and systemd
+// reloaded, so the stop already acts on today's unit (KillMode=mixed, ADR
+// 0112). The server's own build always has a hook (the host identity
+// drop-in), so a CLI upgrade under systemd always renders the unit again and
+// replaces any hand edit to it (an override belongs in a drop-in of its
+// own). An installer without hooks does nothing here.
+func (i *Installer) rewriteUnitForHooks(ctx context.Context, svc Service) error {
+	if len(i.hooks) == 0 {
+		return nil
+	}
+	return svc.InstallUnit(ctx)
+}
+
+// reapplyInstallHooks is upgrade's second part, once the snapshot is taken:
+// the hooks again, which may replace installed files (the database helper
+// beside the binary), so a rollback puts back what they replaced; then
+// systemd reloaded, which makes a drop-in a hook wrote take effect at the
+// restart, and the tree handed back to the service account. An installer
+// without hooks does nothing here (docs/adr/0108 decision 2, amended
+// 2026-12-04).
 func (i *Installer) reapplyInstallHooks(ctx context.Context, svc Service) error {
 	if len(i.hooks) == 0 {
 		return nil
@@ -130,10 +144,12 @@ func (i *Installer) reapplyInstallHooks(ctx context.Context, svc Service) error 
 	if err := i.runInstallHooks(ctx, svc.Mode, svc.Cfg.ServiceUser); err != nil {
 		return err
 	}
-	if svc.Mode != ModeSystemd {
-		return nil
+	if svc.Mode == ModeSystemd {
+		if err := i.deps.Run.Run(ctx, Command{Path: "systemctl", Args: []string{"daemon-reload"}, Sudo: true}); err != nil {
+			return err
+		}
 	}
-	return svc.InstallUnit(ctx)
+	return i.chownTree(ctx, svc.Cfg.ServiceUser)
 }
 
 // supplementaryGroups is the groups the hooks ask for, each once, in order.

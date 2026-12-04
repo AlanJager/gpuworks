@@ -185,11 +185,11 @@ func (i *Installer) upgradeWithSteps(ctx context.Context, req UpgradeRequest, in
 // applyStepsAndStart puts the staged binary and helper in place, hands the
 // tree back, runs the installed release's steps and starts the service.
 func (i *Installer) applyStepsAndStart(ctx context.Context, svc Service, serviceUser, staged, addr string, account ServiceAccount, want string) error {
-	if err := i.installStagedBinary(ctx, staged); err != nil {
-		return fmt.Errorf("replace the binary: %w", err)
-	}
 	if err := i.installStagedHelper(ctx); err != nil {
 		return fmt.Errorf("replace the database helper: %w", err)
+	}
+	if err := i.installStagedBinary(ctx, staged); err != nil {
+		return fmt.Errorf("replace the binary: %w", err)
 	}
 	if err := i.chownTree(ctx, serviceUser); err != nil {
 		return err

@@ -1,6 +1,6 @@
 # ADR 0108: 升级快照把单成员副本库目录作为一个整体，在库停着时拷贝，恢复时整体换回
 
-日期：2026-12-02 · 状态：已接受（补充 [ADR 0040](0040-signed-multi-source-distribution.md) 的控制台升级与 `upgrade` 的快照；修订 [ADR 0093](0093-install-steps-with-the-service-stopped.md) 决策 2 第 4 步的快照成员；解决 [ADR 0093](0093-install-steps-with-the-service-stopped.md)「后果」第 2、3 项，即 GWKS-605、GWKS-606）
+日期：2026-12-02 · 状态：已接受（补充 [ADR 0040](0040-signed-multi-source-distribution.md) 的控制台升级与 `upgrade` 的快照；修订 [ADR 0093](0093-install-steps-with-the-service-stopped.md) 决策 2 第 4 步的快照成员；解决 [ADR 0093](0093-install-steps-with-the-service-stopped.md)「后果」第 2、3 项，即 GWKS-605、GWKS-606）。2026-12-04 修订决策 2：辅助程序进快照，见文末「修订（2026-12-04）」
 
 ## 背景
 
@@ -28,11 +28,9 @@
 
 2. **快照成员增加副本库目录。**
    - 副本库目录按 dqlite 原样的布局归档为 `data/gpuworks.db.dqlite/` 下的成员：先写目录项，再按名字排序写其中的文件与子目录。遇到符号链接或特殊文件时拒绝，快照不写出。
-   - 成员顺序是：数据库（SQLite 那一组文件、副本库目录）、`master.key`、`server.yaml`，二进制最后。控制台路径重写的归档（决策 5）按同一顺序。
+   - 成员顺序是：数据库（SQLite 那一组文件、副本库目录）、`master.key`、`server.yaml`、辅助程序 `bin/gpuworks-dqlite`（有时），二进制最后。控制台路径重写的归档（决策 5）按同一顺序。（2026-12-04 修订）
    - 不归档 `gpuworks.db.runtime.lock` 与 `gpuworks.db.dqlite.helper.lock`：它们是进程互斥用的锁文件，不是数据。
-   - 不归档辅助程序 `gpuworks-dqlite`：`upgrade` 与控制台升级都不替换它（ADR 0093），恢复它最多是空操作，最坏会盖掉之后由 `install` 换上的那一个。
-
-     > 提示（2026-12-03，提议中）：[ADR 0093](0093-install-steps-with-the-service-stopped.md) 的修订 R2 让注册了停服步骤的构建（企业版）的 `upgrade` 在执行停服步骤时就位辅助程序；开源构建的 `upgrade` 不变。那条路的旧版本是 SQLite 构建，不用它，所以辅助程序仍不进快照；要让 `upgrade` 总是替换它，就要修订本条。
+   - ~~不归档辅助程序 `gpuworks-dqlite`~~：由文末「修订（2026-12-04）」取代，辅助程序作为 `bin/gpuworks-dqlite` 进快照，回滚时与二进制一起放回。
 
    - 单成员时，辅助程序在副本库目录之外不写别的东西：`<目录>.helper-tls`（只在启用传输加密时）、`cluster-enrollment/config.json`、`gpuworks.db.join`、`gpuworks.db.maintenance` 与 `.material-*` 只出现在集群成员上，而集群成员已被排除；Unix 套接字是抽象地址，不是文件。以后在副本库目录旁边新增的文件，要对照这张清单决定是否进快照。
    - 这修订 ADR 0093 决策 2 第 4 步：`install` 停服后的快照用的是同一份成员表，同样带上副本库目录。
@@ -121,10 +119,30 @@
 - 带副本库目录的快照只有本决策之后的版本能恢复：旧版本的 `restoreBackup` 把嵌套成员当作越界拒绝。两条自动回滚路径上执行恢复的都是本决策之后的版本（命令行是写快照的同一个二进制，控制台是协议 2 的新版本）。
 - 本决策之前的、带集群运行时的构建仍会在暂存时以没有码的 500 失败：那是旧代码，改不了。所以第一个让单机默认用副本库的发行版本，必须已经包含本决策，以及 [ADR 0112](0112-server-unit-kill-mode-mixed.md)（单元改用 `KillMode=mixed`，副本库单机从转换起正常停止）。
 - 控制台升级协议升到 2：在副本库上，不能用控制台装协议 1 的版本；SQLite 上不受影响。
-- `upgrade` 与控制台升级都不替换辅助程序。一个提高了 `cluster.HelperProtocolVersion` 的版本，在副本库单机上只能用新包的 `install` 装；用这两条路径装，新版本起不来，会被回滚。
+- （由「修订（2026-12-04）」取代）`upgrade` 与控制台升级都不替换辅助程序。一个提高了 `cluster.HelperProtocolVersion` 的版本，在副本库单机上只能用新包的 `install` 装；用这两条路径装，新版本起不来，会被回滚。
 - 新增产品码 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`，带 en/zh 文案（`ui/src/i18n/locales`），写进 `docs/reference/api.md`（`make api-docs`）。
 - 要同步的文档：`docs/reference/install-layout.md`「探活与备份」（快照成员、恢复顺序与记录）、`docs/reference/cli.md` 的 `upgrade`、`docs/reference/api.md`，以及 `docs-en` 的对应页面。
 
 ## 实施状态
 
 已实施：决策 1 到 7（`selfinstall` 的 `backup_replica.go`、`restore.go`、`restore_journal.go`、`inservice_replica.go`，`filelock.AcquireExisting`，`store.RuntimeBackend.Replicated` 与 `ErrSnapshotNeedsSQLite`，`guardConsoleUpgrade` 的停止规则，`SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`）。「测试」里列为手工或 L4 的三项没有在 CI 里跑。
+
+## 修订（2026-12-04）：辅助程序进快照，回滚时放回
+
+状态：已接受（产品负责人决定，GWKS-698）。取代决策 2「不归档辅助程序」一条与「后果」里「`upgrade` 与控制台升级都不替换辅助程序」一条。
+
+**背景。** 企业版的安装钩子把执行升级的二进制旁边的辅助程序装到安装目录（企业版 `HelperHook`）。`upgrade` 在停服、快照之前执行钩子，快照又不含辅助程序，所以由新包二进制执行的 `upgrade --archive` 起不来、回滚之后，旧版本的 server 旁边是新版本的辅助程序（QA 在 GWKS-698 实测：已安装与运行的都是新的）。辅助程序协议（`cluster.HelperProtocolVersion`）不变时无害；一旦提高，回滚之后 server 起不来。
+
+**决定。** 辅助程序是升级要替换的东西之一，所以它进快照，每条回滚路径都把它放回。
+
+1. **快照成员。** 二进制旁边有 `gpuworks-dqlite` 时，快照把它作为 `bin/gpuworks-dqlite` 归档，排在 `server.yaml` 之后、`bin/gpuworks` 之前。没有时不写（开源构建的快照不变）。命令行快照、`install` 停服后的快照与控制台快照用同一份成员表。
+2. **恢复。** 恢复时辅助程序与二进制一起在数据之后放回，先辅助程序、后二进制。所有回滚路径都这样做：
+   - 命令行 `upgrade` 起不来时的回滚；
+   - 控制台升级用满启动次数后 `GuardStart` 的回滚；
+   - ADR 0093 修订 R3 的立即退回（不碰数据库，但放回辅助程序）；
+   - `install --dir` 停服后失败时给出的手工恢复步骤（快照里有 `bin/gpuworks-dqlite` 时一并放回）。
+3. **钩子在快照之后执行。** `upgrade` 先重写服务单元并重新加载（停服时用的就是新单元，ADR 0112），停服、核实地址、写快照，然后才执行安装钩子、重新加载 systemd、交还属主，再换上二进制。钩子失败时按回滚处理：快照放回，原版本照常启动。
+4. **暂存的辅助程序随每次升级就位。** 注册了停服步骤的构建暂存归档里的辅助程序时，不论暂存版本有没有停服步骤要做，都在换上二进制之前把它就位（ADR 0093 修订 R2 原写「只在有步骤时就位」，由本条取代）。钩子先执行、暂存的辅助程序后就位，所以就位的是升级目标的那一个。
+5. **历史。** 命令行回滚把快照放回之后，安装历史的那一条记 `rolled_back: true`，与控制台回滚相同。
+
+**后果。** 提高了辅助程序协议的版本可以用 `upgrade` 与控制台装，失败时回滚到旧版本与旧辅助程序。钩子失败从「什么都没改、服务照常」变为「停服、回滚、服务照常」。快照多一个文件（约 8 MiB）。

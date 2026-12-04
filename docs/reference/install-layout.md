@@ -186,7 +186,7 @@ macOS 上 systemd 单元的对应物是 system 域的 launch daemon `/Library/La
 
 - install 与 upgrade 启动服务后轮询 `/healthz`，最长 60 秒；探测地址是监听地址对应的回环地址（通配地址用 `127.0.0.1`）。
 - nohup 模式下这个等待会在进程已经退出时提前结束：该模式没有监管者，启动留下的进程一旦消失就不会再有人应答，继续等满只是推迟回滚（例如新版本缺少动态库、或拒绝某项配置而启动即退出）。systemd 单元与 launchd plist 都会拉起崩溃的 server，所以那里的 60 秒正是留给重试的，不提前结束。
-- 备份是 `backups/<release_id>-<UTC时间戳>.tar.gz`，按顺序包含数据库（`data/gpuworks.db` 含 `-wal` / `-shm`；单成员副本库是 `data/gpuworks.db.dqlite/` 整个目录）、`data/master.key`、`server.yaml`，`bin/gpuworks` 最后；不含模型、镜像等数据目录里的其他内容，也不含锁文件与数据库辅助程序。副本库只在没有进程持有 `gpuworks.db.runtime.lock` 与 `gpuworks.db.dqlite.helper.lock` 时拷贝；控制台升级由新版本第一次启动、在打开数据库之前补进快照。
+- 备份是 `backups/<release_id>-<UTC时间戳>.tar.gz`，按顺序包含数据库（`data/gpuworks.db` 含 `-wal` / `-shm`；单成员副本库是 `data/gpuworks.db.dqlite/` 整个目录）、`data/master.key`、`server.yaml`、数据库辅助程序 `bin/gpuworks-dqlite`（二进制旁边有时），`bin/gpuworks` 最后；不含模型、镜像等数据目录里的其他内容，也不含锁文件。`upgrade` 在快照之后才执行安装钩子，回滚时辅助程序与二进制一起放回；命令行回滚放回快照后，安装历史记 `rolled_back`。副本库只在没有进程持有 `gpuworks.db.runtime.lock` 与 `gpuworks.db.dqlite.helper.lock` 时拷贝；控制台升级由新版本第一次启动、在打开数据库之前补进快照。
 - 恢复时数据在前、二进制最后。SQLite 快照先删掉旧库的 WAL/SHM，避免新版本写入的前滚日志被旧 schema 重放，不写恢复记录。带副本库的快照先写恢复记录 `data/.restore-in-progress`，把快照里的副本库解到 `.gpuworks.db.dqlite.restore`、把现有的移到 `.gpuworks.db.dqlite.replaced`、换入、删掉旁边多出的 SQLite 文件，最后删掉被换下的副本库与记录；记录在时存储拒绝打开数据库，下一次启动（或 `upgrade`）按记录做完恢复。
 - 注册了停服步骤的构建（开源构建没有，见 [ADR 0093](../adr/0093-install-steps-with-the-service-stopped.md) 修订）：
   - `upgrade` 向暂存的版本询问它的停服步骤（`service-stopped-steps`）。有事要做时，顺序是：暂存（连同归档里的 `gpuworks-dqlite`）、`check`、停服、快照、再 `check`、写 `data/.gpuworks-pending-install.json` 并删掉 `tmp/upgrade-pending.json`、换上二进制与辅助程序、`apply`、启动、探活。`apply` 之后失败不回滚，服务停着，错误给出快照路径与新包的 `install --dir`；步骤命令的输出在 `logs/service-stopped-steps-<时间>.log`。

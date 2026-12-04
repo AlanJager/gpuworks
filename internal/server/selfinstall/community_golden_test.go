@@ -63,6 +63,23 @@ func TestCommunityUpgradeMatchesTheRecording(t *testing.T) {
 			h.healthErr = fmt.Errorf("connection refused")
 			return h.recordUpgrade(t, archiveReq(archive))
 		},
+		// A build that installs the database helper through a hook (as the
+		// enterprise build does) and whose release does not come up: the
+		// recording shows when the hook ran, what the snapshot holds and
+		// what the rollback put back, helper included.
+		"archive-rollback-with-a-helper-hook": func(t *testing.T, h *harness) string {
+			writeFile(t, filepath.Join(h.layout.Dir, "gpuworks-dqlite"), "old helper", 0o755)
+			h.run.on = func(cmd Command) {
+				if cmd.Path == "install-helper" {
+					writeFile(t, cmd.Args[1], cmd.Args[0], 0o755)
+				}
+			}
+			h.installer.WithHooks(goldenHelperHook{})
+			archive := h.writeArchive("v2.0.0", []byte("new binary"))
+			h.healthErr = fmt.Errorf("connection refused")
+			out := h.recordUpgrade(t, archiveReq(archive))
+			return out + "helper after: " + readFile(t, filepath.Join(h.layout.Dir, "gpuworks-dqlite")) + "\n"
+		},
 		// install over an installation: a repair that keeps its data.
 		"install-over-an-installation": func(t *testing.T, h *harness) string {
 			h.installSelf("new binary")
@@ -126,6 +143,16 @@ func TestCommunityUpgradeMatchesTheRecording(t *testing.T) {
 		})
 	}
 }
+
+// goldenHelperHook installs a new database helper beside the binary through
+// the runner, as the enterprise build's helper hook does.
+type goldenHelperHook struct{}
+
+func (goldenHelperHook) Install(ctx context.Context, run Runner, layout Layout, _ string) error {
+	return run.Run(ctx, Command{Path: "install-helper", Args: []string{"new helper", filepath.Join(layout.Dir, "gpuworks-dqlite")}, Sudo: true})
+}
+
+func (goldenHelperHook) Uninstall(context.Context, Runner, Layout) error { return nil }
 
 // goldenOperator is the operator the recordings were made for.
 const goldenOperator = "operator"
