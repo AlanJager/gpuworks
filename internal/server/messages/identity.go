@@ -13,6 +13,12 @@ const (
 	// management sessions and platform tokens of the user are refused, its
 	// inference API keys are not (ADR 0100 decision 1).
 	ErrorAccountLocked = "ACCOUNT_LOCKED"
+	// ErrorAccountLockUntilInvalid: a lock's end ({until}) is not after now.
+	ErrorAccountLockUntilInvalid = "ACCOUNT_LOCK_UNTIL_INVALID"
+	// ErrorStateReasonInvalid: the reason ({reason}) of a lock is not one
+	// this caller may write: admin, policy or security from an
+	// administrator, policy or security from an extension.
+	ErrorStateReasonInvalid = "STATE_REASON_INVALID"
 	// ErrorExternalIdentityInvalid: a source name, subject or profile does
 	// not have the shape of an external identity.
 	ErrorExternalIdentityInvalid = "EXTERNAL_IDENTITY_INVALID"

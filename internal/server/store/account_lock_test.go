@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -432,5 +433,63 @@ func TestAccountStateChangeOf(t *testing.T) {
 		if got, ok := AccountStateChangeOf(tc.ev); got != tc.want || ok != tc.ok {
 			t.Errorf("%+v = %+v %v, want %+v %v", tc.ev, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+// The views of a tenant's accounts: their keys counted in one grouped query
+// that searches the user_id index and never sorts, the floor's actions, and
+// a locked account's keys usable.
+func TestAccountViewsCountKeysWithOneGroupedQuery(t *testing.T) {
+	st := openUserIdentitiesStore(t)
+	tenant := st.InTenant(DefaultTenantID)
+	u := insertUser(t, st, "olga", "user", false)
+	for _, name := range []string{"a", "b", "c"} {
+		if _, err := st.CreateAPIKey(name, u.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoked, err := st.CreateAPIKey("d", u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RevokeAPIKey(auth.PrefixOf(revoked)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tenant.LockUser(u.ID, LockReasonPolicy, nil); err != nil {
+		t.Fatal(err)
+	}
+	users, err := tenant.ListUsers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	views, err := tenant.AccountViews(users)
+	if err != nil || len(views) != 2 {
+		t.Fatalf("views = %+v %v", views, err)
+	}
+	admin, olga := views[0], views[1]
+	if admin.APIKeysActive != 0 || admin.Actions != (AccountActions{}) || admin.State != AccountEnabled {
+		t.Fatalf("the only local administrator = %+v, want no action open", admin)
+	}
+	if olga.APIKeysActive != 3 || !olga.APIKeysUsable || olga.State != AccountLocked ||
+		olga.Actions != (AccountActions{Lock: true, Unlock: true, Disable: true, RevokeAPIKeys: true}) {
+		t.Fatalf("olga = %+v", olga)
+	}
+	if views, err := tenant.AccountViews(nil); err != nil || len(views) != 0 {
+		t.Fatalf("no accounts = %+v %v", views, err)
+	}
+
+	var plan []struct{ Detail string }
+	if err := st.DB().Raw(`EXPLAIN QUERY PLAN SELECT user_id, COUNT(*) AS n FROM api_keys WHERE user_id IN (?, ?) AND revoked_at IS NULL GROUP BY user_id`,
+		1, u.ID).Scan(&plan).Error; err != nil {
+		t.Fatal(err)
+	}
+	var details []string
+	for _, p := range plan {
+		details = append(details, p.Detail)
+	}
+	joined := strings.Join(details, " | ")
+	t.Logf("EXPLAIN QUERY PLAN: %s", joined)
+	if !strings.Contains(joined, "idx_api_keys_user_id") || strings.Contains(joined, "TEMP B-TREE") {
+		t.Fatalf("key count plan %q, want the user_id index and no sort", joined)
 	}
 }

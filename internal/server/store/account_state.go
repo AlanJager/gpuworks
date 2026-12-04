@@ -334,15 +334,30 @@ func (t *TenantStore) keepLocalAdminFloor(tx *gorm.DB, u *User, now time.Time) e
 	if !u.IsLocalAdmin() || AccountRefusal(u, AccountUseSignIn, now) != nil {
 		return nil //nolint:nilerr // An account that cannot sign in is not on the floor; the write is allowed.
 	}
-	var remaining int64
-	admins := t.s.defaultTenant()
-	if err := signInAdmins(admins.users(admins.mark(tx)), now).Where("id <> ?", u.ID).Count(&remaining).Error; err != nil {
+	remaining, err := t.s.signInAdminCount(tx, now, u.ID)
+	if err != nil {
 		return err
 	}
 	if remaining == 0 {
 		return ErrLastLocalAdmin
 	}
 	return nil
+}
+
+// signInAdminCount counts, on db (a transaction or the read pool), the local
+// administrators who can sign in at now, other than except (0 for none).
+// They are counted in the default tenant, the only one that has them.
+func (s *Store) signInAdminCount(db *gorm.DB, now time.Time, except uint) (int64, error) {
+	admins := s.defaultTenant()
+	q := signInAdmins(admins.users(admins.mark(db)), now)
+	if except != 0 {
+		q = q.Where("id <> ?", except)
+	}
+	var n int64
+	if err := q.Count(&n).Error; err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // accountChanged runs after the commit of a state write of tenant's account
@@ -363,4 +378,86 @@ func (s *Store) accountChanged(tenant TenantID, id uint, c accountChange) {
 	}
 	s.platformTokens.forgetUser(id)
 	s.publishAccountState(tenant, id, c.state)
+}
+
+// AccountActions are the state changes an administrator can make to an
+// account now (ADR 0100 decision 1), decided here so the console shows
+// them as they are: Lock unless the floor forbids it (a locked account can
+// be locked again with another reason or end), Unlock while a lock is in
+// force, Disable while enabled and the floor allows, Enable while disabled,
+// RevokeAPIKeys while the account has an unrevoked key.
+type AccountActions struct {
+	Lock, Unlock, Disable, Enable, RevokeAPIKeys bool
+}
+
+// AccountView is an account's state as the administration shows it: the
+// state, its active API keys (unrevoked) and the actions open now.
+type AccountView struct {
+	AccountStateView
+	APIKeysActive int
+	Actions       AccountActions
+}
+
+// AccountViews is the view of each of users, accounts of the tenant, in
+// order, at one time: two queries whatever the number of accounts, one
+// grouped count of their unrevoked API keys by owner (activeAPIKeys) and,
+// when one of them is on it, one count of the local administrators' floor.
+func (t *TenantStore) AccountViews(users []User) ([]AccountView, error) {
+	now := time.Now().UTC()
+	keys, err := activeAPIKeys(t.s.reader(), users)
+	if err != nil {
+		return nil, err
+	}
+	onFloor := func(u *User) bool { return u.IsLocalAdmin() && AccountRefusal(u, AccountUseSignIn, now) == nil }
+	var floor int64 = -1
+	out := make([]AccountView, len(users))
+	for i := range users {
+		u := &users[i]
+		// Disabling or locking u keeps the floor when u is not on it, or
+		// another one is.
+		keeps := true
+		if onFloor(u) {
+			if floor < 0 {
+				if floor, err = t.s.signInAdminCount(t.s.reader(), now, 0); err != nil {
+					return nil, err
+				}
+			}
+			keeps = floor > 1
+		}
+		state := AccountStateOf(u, now)
+		out[i] = AccountView{AccountStateView: state, APIKeysActive: keys[u.ID], Actions: AccountActions{
+			Lock:          keeps,
+			Unlock:        state.Lock != nil,
+			Disable:       state.DisabledSince == nil && keeps,
+			Enable:        state.DisabledSince != nil,
+			RevokeAPIKeys: keys[u.ID] > 0,
+		}}
+	}
+	return out, nil
+}
+
+// activeAPIKeys counts the unrevoked API keys of each of users in one
+// grouped query on the index on api_keys.user_id, limited to their ids, so a
+// tenant's list never counts another tenant's keys.
+func activeAPIKeys(db *gorm.DB, users []User) (map[uint]int, error) {
+	if len(users) == 0 {
+		return map[uint]int{}, nil
+	}
+	ids := make([]uint, len(users))
+	for i := range users {
+		ids[i] = users[i].ID
+	}
+	var rows []struct {
+		UserID uint
+		N      int
+	}
+	if err := db.Model(&APIKey{}).Select("user_id, COUNT(*) AS n").Where("user_id IN ? AND revoked_at IS NULL", ids).
+		Group("user_id").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uint]int, len(rows))
+	for _, r := range rows {
+		out[r.UserID] = r.N
+	}
+	return out, nil
 }
