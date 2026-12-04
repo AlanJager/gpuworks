@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -307,20 +308,30 @@ const stopBudget = 15 * time.Second
 //	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags=dqlite,nosqlite3 ./internal/server/cli -count=1 -run '^TestServeStopWithoutAMajority'
 func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 	members := newThreeMemberServeCluster(t)
-	// The seed leads the database it bootstrapped; it is stopped last, as on
-	// the hosts. One member stops in order. The other is lost abruptly, as a
-	// host that fails is: the seed's business generation is then still
-	// running when the seed is asked to stop, so the stop itself has
-	// replicated writes to make (pushed state writes its high-water mark on
-	// every shutdown) and no majority to commit them. Had the last two
-	// stopped in order, the seed's generation could close and drain while a
-	// majority still existed, and its stop would have nothing left to write
-	// and prove nothing (on code without the stop deadline such a stop
+	// The member that leads the database is the one stopped last, as on the
+	// hosts. Any member may lead once the three have formed (the seed's
+	// second start can hand the leadership on), so the test finds it. Its
+	// leadership term runs the plugin bridge (on every build, and only there
+	// on one that keeps leader-only workers to the leader), whose pushed
+	// state commits its high-water mark whenever it stops: the leader's stop
+	// always has a replicated write to make. One follower stops in order;
+	// the other is lost abruptly, as a host that fails is, and the leader is
+	// asked to stop at once, while its term still runs. Without a majority
+	// that write cannot commit, whether the stop begins it or the end of the
+	// term already has; either way the stop must give it up, and the test
+	// requires that it did. Had the last two stopped in order, the leader
+	// could hand over or drain while a majority still existed and its stop
+	// would prove nothing (on code without the stop deadline such a stop
 	// exits 0 in tens of milliseconds about half the time).
-	second, third, last := members[1], members[2], members[0]
+	last, followers := leaderWithTermRunning(t, members, 2*time.Minute)
+	second, third := followers[0], followers[1]
 	if err, took := second.stop(t, time.Minute); err != nil {
 		second.dump(t)
 		t.Fatalf("%s stopped with a majority left exited %v after %s", second.name, err, took)
+	}
+	if leader, leads := memberLeads(last); !leads {
+		last.dump(t)
+		t.Fatalf("%s no longer leads after a follower stopped in order (last seen leader %d)", last.name, leader)
 	}
 	if err := third.server.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -363,7 +374,7 @@ func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 	if given := writesGivenUp(string(logged)); given == 0 {
 		t.Fatalf("the stop without a majority gave no write up, or logged no summary:\n%s", logged)
 	}
-	// The member stopped in order while a majority existed gave nothing up.
+	// The follower stopped in order while a majority existed gave nothing up.
 	if orderly, _ := os.ReadFile(second.log); strings.Contains(string(orderly), "of the stopping member") || strings.Contains(string(orderly), "gave up database calls") {
 		t.Fatalf("%s, stopped with a majority, gave up database calls:\n%s", second.name, orderly)
 	}
@@ -389,4 +400,67 @@ func writesGivenUp(logged string) int {
 		return notSent + unknown
 	}
 	return 0
+}
+
+// leaderChange is a member's "cluster database leader changed" record: the
+// leader it named and whether that is this member.
+var leaderChange = regexp.MustCompile(`msg="cluster database leader changed".* new_leader=(\d+) .*this_member=(\d+) leads=(true|false)`)
+
+// termStarted is the record of a member's leadership term starting its
+// leader-only work.
+var termStarted = regexp.MustCompile(`msg="(re)?starting controller on local database leader"`)
+
+// memberLeads is the leader member m last recorded, and whether m is it.
+func memberLeads(m *clusterServeMember) (uint64, bool) {
+	logged, _ := os.ReadFile(m.log)
+	matches := leaderChange.FindAllSubmatch(logged, -1)
+	if len(matches) == 0 {
+		return 0, false
+	}
+	last := matches[len(matches)-1]
+	leader, _ := strconv.ParseUint(string(last[1]), 10, 64)
+	return leader, string(last[3]) == "true"
+}
+
+// termRunning reports whether m's log shows its leadership term started
+// after the last leader change it recorded.
+func termRunning(m *clusterServeMember) bool {
+	logged, _ := os.ReadFile(m.log)
+	changes := leaderChange.FindAllIndex(logged, -1)
+	starts := termStarted.FindAllIndex(logged, -1)
+	return len(changes) > 0 && len(starts) > 0 && starts[len(starts)-1][0] > changes[len(changes)-1][0]
+}
+
+// leaderWithTermRunning waits until every member names the same leader, that
+// member says it leads, and its log shows its leadership term started after
+// it last saw a leader change; it returns that member and the other two.
+func leaderWithTermRunning(t *testing.T, members []*clusterServeMember, bound time.Duration) (*clusterServeMember, []*clusterServeMember) {
+	t.Helper()
+	deadline := time.Now().Add(bound)
+	for {
+		var leader *clusterServeMember
+		var followers []*clusterServeMember
+		names := map[uint64]bool{}
+		for _, m := range members {
+			id, leads := memberLeads(m)
+			names[id] = true
+			if leads {
+				leader = m
+			} else {
+				followers = append(followers, m)
+			}
+		}
+		if leader != nil && len(followers) == 2 && len(names) == 1 && !names[0] && termRunning(leader) {
+			t.Logf("%s leads the database with its leadership term running", leader.name)
+			return leader, followers
+		}
+		if time.Now().After(deadline) {
+			for _, m := range members {
+				id, leads := memberLeads(m)
+				t.Logf("%s names leader %d (leads %t, term running %t)", m.name, id, leads, termRunning(m))
+			}
+			t.Fatalf("no member led the database with its leadership term running within %s", bound)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
