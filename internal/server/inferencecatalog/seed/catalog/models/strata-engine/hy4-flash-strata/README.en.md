@@ -2,6 +2,8 @@
 
 Tencent's [Hy4-Flash](https://huggingface.co/tencent/Hy4-flash) (a 220B MoE with about 12B active per token with an Engram lookup table, Tencent Hy license), run in [Strata](https://github.com/Niko1221/Strata)'s native `.strata` format on its dedicated `strata-hy4` engine: the experts live mostly in host RAM, the card caches the active ones, and the 67.6 GB Engram lookup table streams from the SSD. A card with 8 GB of VRAM runs it.
 
+**The CPU must support AVX2.** The CPU computes the experts that do not fit in VRAM; Strata's prebuilt engine is compiled for AVX2 and switches to 512-bit kernels at run time where AVX-512 is present. On an older CPU without AVX2 the engine can exit with an illegal instruction; `grep -c avx2 /proc/cpuinfo` shows whether a node's CPU has it.
+
 The weights come from [strata-engine/Hy4-Flash-Strata](https://huggingface.co/strata-engine/Hy4-Flash-Strata) at the pinned commit `995bac227ab7e0d221772be641e2b5954a9fac06`; the ModelScope repository of the same name is a byte-identical copy (its files match the SHA-256 values Strata 0.2.24 pins).
 
 ## Built-in profiles

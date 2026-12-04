@@ -2,6 +2,8 @@
 
 [Strata](https://github.com/Niko1221/Strata) keeps the MoE experts tiered across VRAM, RAM and SSD, so a single NVIDIA card with 12 GiB or more runs the 125B Qwen3.8-Flash-Next. This catalog provides four ISTA-DASLab GSQ-RCO GGUF quantizations. Every assigned card needs at least 12 GiB of VRAM, and the host needs the RAM and disk space of the selected quantization (see the table below).
 
+**The CPU must support AVX2.** The CPU computes the experts that do not fit in VRAM; Strata's prebuilt engine is compiled for AVX2 and switches to 512-bit kernels at run time where AVX-512 is present. On an older CPU without AVX2 the engine can exit with an illegal instruction; `grep -c avx2 /proc/cpuinfo` shows whether a node's CPU has it.
+
 ## Built-in profiles
 
 Open **Inference Templates → Qwen3.8-Flash-Next 125B (Strata)** and select **Turing+ · <quantization> · Strata 0.2 (parallel)** matching the weights: one each for IQ2_XS, Q2_0, IQ3_XXS and IQ3_S.

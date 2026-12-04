@@ -2,6 +2,8 @@
 
 腾讯的 [Hy4-Flash](https://huggingface.co/tencent/Hy4-flash)（220B 总参数、每 token 约 12B 激活的 MoE，带 Engram 查找表，腾讯 Hy 许可），用 [Strata](https://github.com/Niko1221/Strata) 的原生 `.strata` 格式和它专用的 `strata-hy4` 引擎运行：专家主要放在宿主机内存里，显卡缓存正在用的专家，67.6 GB 的 Engram 查找表直接从 SSD 流式读取。8 GB 显存的卡就能跑。
 
+**CPU 需要支持 AVX2。** 显存放不下的专家由 CPU 计算，Strata 预编译的引擎按 AVX2 编译，运行时有 AVX-512 会改用 512 位内核。不支持 AVX2 的老 CPU 上引擎可能以 illegal instruction 退出；可以用 `grep -c avx2 /proc/cpuinfo` 确认节点 CPU 是否支持。
+
 权重来自 [strata-engine/Hy4-Flash-Strata](https://huggingface.co/strata-engine/Hy4-Flash-Strata) 的固定提交 `995bac227ab7e0d221772be641e2b5954a9fac06`；ModelScope 上的同名仓库是逐字节一致的副本（文件的 SHA-256 与 Strata 0.2.24 钉住的一致）。
 
 ## 内置规格

@@ -2,6 +2,8 @@
 
 [Strata](https://github.com/Niko1221/Strata) 把 MoE 专家放在显存、内存和 SSD 之间分层调度，单张 12 GiB 以上的 NVIDIA 卡就能跑 125B 的 Qwen3.8-Flash-Next。本目录提供四种 ISTA-DASLab GSQ-RCO GGUF 量化。每张分配的卡至少需要 12 GiB 显存，宿主机内存和磁盘要满足所选量化的需求（见下表）。
 
+**CPU 需要支持 AVX2。** 显存放不下的专家由 CPU 计算，Strata 预编译的引擎按 AVX2 编译，运行时有 AVX-512 会改用 512 位内核。不支持 AVX2 的老 CPU 上引擎可能以 illegal instruction 退出；可以用 `grep -c avx2 /proc/cpuinfo` 确认节点 CPU 是否支持。
+
 ## 内置规格
 
 打开「推理模板 → Qwen3.8-Flash-Next 125B（Strata）」，选择与权重对应的「Turing 及以上 · <量化> · Strata 0.2（并发）」：IQ2_XS、Q2_0、IQ3_XXS、IQ3_S 各一个。
