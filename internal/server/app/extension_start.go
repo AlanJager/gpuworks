@@ -37,6 +37,9 @@ type extensionSet struct {
 	// answers are what each module tells the other cluster members that
 	// ask it, by module name.
 	answers map[string]MemberAnswerer
+	// files are where each module keeps the files other members stream to
+	// it, by module name (member_files.go).
+	files map[string]MemberFileReceiver
 	// platform limits the whole server, registered by platformBy.
 	platform   api.PlatformLimiter
 	platformBy string

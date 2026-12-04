@@ -1,0 +1,111 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// A module streams a file to the same module on another member of the
+// control-plane cluster (docs/adr/0123-member-file-stream.md). The file
+// travels over the member route, in pieces each checked against its own
+// SHA-256, and is accepted only whole and matching the SHA-256 it is named
+// by. A transfer that stops part way resumes from what the receiver holds.
+
+// MemberFileLimit bounds one file a module streams to another member.
+const MemberFileLimit int64 = 4 << 30
+
+// ErrMemberFileRefused: the member received the file but did not keep it.
+// Its module refused it, the whole file did not match its SHA-256, or the
+// member had no room for it. Sending it again gets the same answer until
+// what the receiver found changes.
+var ErrMemberFileRefused = errors.New("the member refused the file")
+
+// MemberFileReceiver is where a module keeps the files other members stream
+// to it (Host.ReceiveMemberFiles).
+type MemberFileReceiver struct {
+	// Dir is the module's directory for them, an absolute path inside the
+	// server's data directory. A file is kept there as <sha256>, while it
+	// arrives as <sha256>.part; files named so are this mechanism's.
+	Dir string
+	// MaxBytes bounds one file, at most MemberFileLimit.
+	MaxBytes int64
+	// Received is called once a file is whole and matches its SHA-256,
+	// with the file's path in Dir. An error refuses the file: it is
+	// removed and the sender gets ErrMemberFileRefused. The file stays at
+	// path otherwise, and a later transfer of the same SHA-256 is answered
+	// complete while it is there.
+	Received func(ctx context.Context, digest, path string) error
+}
+
+// memberFileDigest is the form of a file's name: a lower-case SHA-256.
+var memberFileDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// ReceiveMemberFiles makes receiver where the files other members stream to
+// this module land. A module registers one receiver; on a single server
+// nothing is ever streamed to it.
+func (h *Host) ReceiveMemberFiles(receiver MemberFileReceiver) {
+	h.mustBeOpen("ReceiveMemberFiles")
+	if receiver.Received == nil {
+		panic(fmt.Sprintf("extension %s: ReceiveMemberFiles without Received", h.name))
+	}
+	if receiver.MaxBytes <= 0 || receiver.MaxBytes > MemberFileLimit {
+		panic(fmt.Sprintf("extension %s: ReceiveMemberFiles MaxBytes %d is not in (0, %d]", h.name, receiver.MaxBytes, MemberFileLimit))
+	}
+	if !insideDir(h.dataDir, receiver.Dir) {
+		panic(fmt.Sprintf("extension %s: ReceiveMemberFiles directory %q is not inside the data directory", h.name, receiver.Dir))
+	}
+	if h.reg.files == nil {
+		h.reg.files = map[string]MemberFileReceiver{}
+	}
+	if _, dup := h.reg.files[h.name]; dup {
+		panic(fmt.Sprintf("extension %s: ReceiveMemberFiles called twice", h.name))
+	}
+	receiver.Dir = filepath.Clean(receiver.Dir)
+	h.reg.files[h.name] = receiver
+}
+
+// SendMemberFile streams the file at path, whose SHA-256 is digest, to this
+// module on another member of the control-plane cluster; member is a
+// ClusterObservedMember's ID. It returns once the member holds the file
+// whole, checked and accepted by its module, or once ctx ends. Pieces that
+// arrive damaged are sent again, and a transfer the member or the route
+// interrupted resumes from what the member holds. progress, when not nil,
+// is told how many bytes the member holds after each piece.
+//
+// A single server answers ErrNotClusterMember, a member whose route to the
+// others is not up ErrMemberRouteNotReady, a member that is down or whose
+// build has no receiver for the module ErrMemberUnreachable, and a member
+// that did not keep the file ErrMemberFileRefused. A local file that does
+// not match digest is not sent.
+func (h *Host) SendMemberFile(ctx context.Context, member uint64, path, digest string, progress func(held, size int64)) error {
+	if h.app == nil {
+		return ErrNotClusterMember
+	}
+	return h.app.sendMemberFile(ctx, member, h.name, path, digest, progress)
+}
+
+// memberFileReceiver is the receiver module name registered, if any.
+func (a *App) memberFileReceiver(name string) (MemberFileReceiver, bool) {
+	if a == nil || a.ext == nil {
+		return MemberFileReceiver{}, false
+	}
+	receiver, ok := a.ext.files[name]
+	return receiver, ok
+}
+
+// insideDir reports whether path is an absolute path strictly inside dir.
+func insideDir(dir, path string) bool {
+	if dir == "" || !filepath.IsAbs(path) {
+		return false
+	}
+	base, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(base, filepath.Clean(path))
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
