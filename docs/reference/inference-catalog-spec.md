@@ -401,7 +401,7 @@ PD 配方往往不只是「两个角色各一份参数」：角色的 TP、每�
 - **一种变量写法**：文档与示例一律写带前缀的 `${GPUWORKS_X}`；不带前缀的旧写法在模板字段里作为别名同样展开，手写手工命令只认带前缀的。
 - **一套单位**：spec 里的大小一律是字节（`*_bytes`），时长一律是秒（`*_sec`），容器路径一律是绝对、规整的路径（`mount_path`、`unpack_to`）。
 - **一个容器路径空间**：表中所有挂载（主权重、组件、资产、dirs、KV 磁盘层、部署挂载、计算网络文件）与平台目录 `/gpuworks` 两两不能指向同一路径或互相嵌套，规则只有一条（`proto.ContainerPathsOverlap`）。模板自己的路径（主模型挂载点、组件 `mount_path`、资产 `unpack_to`、dir 的 `mount_path`）在导入时互查，冲突报 `CATALOG_MOUNT_PATH_CONFLICT`（参数带两边的字段与路径；多个资产可以展开到同一目录）；连同部署自己的挂载与平台的挂载，在部署评估、创建与每次启动时再查一遍，同一目标报 `MOUNT_TARGET_DUPLICATE`，嵌套报 `MOUNT_TARGET_NESTED`，落在 `/gpuworks` 上报 `MOUNT_TARGET_RESERVED`（部署按原样重启时保留创建时已有的挂载，除非它会盖住这次的 peers 文件）。
-- **agent 能力**：只有节点上的 agent 能提供的设施各有一个能力名；用到它的启动只放到宣告该能力的节点上，旧 agent 的节点以调度原因 `agent_capability_missing`（参数 `capability`、`node`）拒绝，部署等待升级或改选节点，而不是起一个缺了模板声明的容器。声明 `dirs` 需要 `mount.managed_dirs`；在启动字段里引用 `${GPUWORKS_PEERS_FILE}` 需要 `launch.peers_file`，没有引用它的多机启动在旧 agent 上照常启动、只是没有 peers 文件与对应的环境变量。
+- **agent 能力**：只有节点上的 agent 能提供的设施各有一个能力名；用到它的启动只放到宣告该能力的节点上，旧 agent 的节点以调度原因 `agent_capability_missing`（参数 `capability`、`node`）拒绝，部署等待升级或改选节点，而不是起一个缺了模板声明的容器。声明 `dirs` 需要 `mount.managed_dirs`；在启动字段里引用 `${GPUWORKS_PEERS_FILE}` 需要 `launch.peers_file`，没有引用它的多机启动在旧 agent 上照常启动、只是没有 peers 文件与对应的环境变量。带容器 CPU 或内存上限的启动需要 `launch.resource_limits`：docker、nerdctl 与 Kubernetes 运行时能执行上限，docker 与 nerdctl 还要 cgroup 有内存上限与 CPU 配额（rootless 运行时需委派 cpu 与 memory 控制器）。当前版本的 agent 不能执行时不宣告这项能力，而是在 hello 的 `resource_limits_unavailable` 里给出原因码：`RESOURCE_LIMITS_RUNTIME_UNSUPPORTED`（运行时本身没有容器上限，如 runveil、宿主机进程）或 `RESOURCE_LIMITS_CGROUP_UNAVAILABLE`（缺少 cgroup 控制器，或探测没有应答）；能力与原因只在连接时上报，运行时状态变化要等 agent 重连才更新。agent 自己也会在拉取镜像之前拒绝它执行不了的上限，以同一个原因码启动失败，绝不去掉上限照常启动。
 
 ## entrypoint：入口覆盖的唯一声明处
 

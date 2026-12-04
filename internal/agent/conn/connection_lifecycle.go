@@ -225,10 +225,17 @@ func (c *Conn) handshake() error {
 	}
 	hello.Caps = c.creds.Simulated.Capabilities(hello.Caps)
 	if h, ok := c.handlers.(HelloInventory); ok {
-		var managedDirs bool
-		hello.RuntimeAssetDigests, hello.ManagedDirGroups, managedDirs = h.HelloInventory()
-		if managedDirs {
+		inventory := h.HelloInventory()
+		hello.RuntimeAssetDigests, hello.ManagedDirGroups = inventory.AssetDigests, inventory.ManagedDirGroups
+		if inventory.ManagedDirs {
 			hello.Caps = append(hello.Caps, proto.CapManagedDirs)
+		}
+		if inventory.ResourceLimitsKnown {
+			if inventory.ResourceLimitsUnavailable == "" {
+				hello.Caps = append(hello.Caps, proto.CapLaunchResourceLimits)
+			} else {
+				hello.ResourceLimitsUnavailable = inventory.ResourceLimitsUnavailable
+			}
 		}
 	} else if h, ok := c.handlers.(runtimeAssetCache); ok {
 		hello.RuntimeAssetDigests = h.CachedRuntimeAssetDigests()

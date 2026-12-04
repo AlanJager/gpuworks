@@ -222,6 +222,12 @@ func (a *Agent) Run(ctx context.Context) error {
 	node.SetNodeToken(nodeToken)
 	defer node.servingForward.close()
 	node.dcgmMode = a.cfg.DCGM
+	if node.engine != nil {
+		// Ask the runtime whether it can enforce container limits while the
+		// connection dials, so the first hello finds the answer kept instead
+		// of waiting for the probe (bounded by its command timeout).
+		go node.engine.ResourceLimitsUnavailable(ctx)
+	}
 
 	// Start metrics/log background loops once the node identity is known.
 	var bgOnce sync.Once
