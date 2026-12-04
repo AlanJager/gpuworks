@@ -113,8 +113,11 @@ type pieceTap struct {
 	next    http.RoundTripper
 	sent    atomic.Int64
 	refused atomic.Int64
-	// damage is how many of the next pieces get one byte flipped.
+	// damage is how many of the next pieces get one byte flipped, and hang
+	// how many of the next pieces get no answer: the request is held until
+	// its context ends, as on a link that drops what it carries.
 	damage atomic.Int64
+	hang   atomic.Int64
 }
 
 func (p *pieceTap) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -125,6 +128,10 @@ func (p *pieceTap) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		if p.damage.Add(-1) >= 0 {
 			body[len(body)/2] ^= 0xff
+		}
+		if p.hang.Add(-1) >= 0 {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
 		}
 		p.sent.Add(int64(len(body)))
 		req.Body = io.NopCloser(bytes.NewReader(body))
@@ -147,7 +154,7 @@ func tap(t *testing.T, from *memberForward, to uint64) *pieceTap {
 	return tapped
 }
 
-//	GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 go test -tags=dqlite,nosqlite3 ./internal/server/app -count=1 -run '^TestMemberFile'
+// GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 go test -tags=dqlite,nosqlite3 ./internal/server/app -count=1 -run '^TestMemberFile'
 func TestMemberFileArrivesWholeAndCheckedAndIsHandedOnce(t *testing.T) {
 	c, modules := fileCluster(t, 1, 2)
 	path, digest := randomFile(t, 3<<20+517, 1)
@@ -157,8 +164,13 @@ func TestMemberFileArrivesWholeAndCheckedAndIsHandedOnce(t *testing.T) {
 	}
 	kept := filepath.Join(modules[2].dir, digest)
 	sameBytes(t, path, kept)
-	if got := modules[2].handed(); len(got) != 1 || got[0] != digest+" "+kept {
+	// The module is handed the checked copy, which becomes the kept file
+	// once it accepted it.
+	if got := modules[2].handed(); len(got) != 1 || got[0] != digest+" "+kept+memberFileChecked {
 		t.Fatalf("the module was handed %v", got)
+	}
+	if _, err := os.Stat(kept + memberFileChecked); !os.IsNotExist(err) {
+		t.Fatalf("the checked copy is left beside the kept file: %v", err)
 	}
 	if _, err := os.Stat(kept + ".part"); !os.IsNotExist(err) {
 		t.Fatalf("the partial copy is left: %v", err)
@@ -217,7 +229,7 @@ func TestMemberFileRefusesADamagedPieceAndKeepsWhatItHeld(t *testing.T) {
 	if resp.StatusCode != http.StatusUnprocessableEntity || resp.Header.Get(memberFileRefusalHeader) != memberFileChunkDamaged {
 		t.Fatalf("a damaged piece: %d %q", resp.StatusCode, resp.Header.Get(memberFileRefusalHeader))
 	}
-	if held, complete := memberFileHeld(modules[2].dir, digest); held != 64<<10 || complete {
+	if held, complete, _ := memberFileHeld(modules[2].dir, digest); held != 64<<10 || complete {
 		t.Fatalf("after the damaged piece the member holds %d (complete %t), want the first piece only", held, complete)
 	}
 	// A piece that does not start where the copy ends is told where it does.
@@ -387,4 +399,168 @@ func TestMemberFilePathsAnswerOnlyAMembersOwnCall(t *testing.T) {
 	if status != http.StatusNotFound && status != http.StatusForbidden {
 		t.Fatalf("the public listener answered %d for a member file path", status)
 	}
+}
+
+// B1. The module is handed the checked copy under <sha256>.checked, and only
+// its acceptance makes it <sha256>, the name that answers "kept". A member
+// that stops in between holds a checked copy no module accepted: asked
+// again, it does not answer complete; the sender sends the last piece
+// again, and the module is handed the file then.
+func TestMemberFileAMemberThatStopsBeforeItsModuleAcceptsIsHandedItAgain(t *testing.T) {
+	c, modules := fileCluster(t, 1, 2)
+	path, digest := randomFile(t, 300<<10, 9)
+	stopped := errors.New("the member stopped")
+	memberFileBeforeReceived = func(string) { panic(stopped) }
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the member was not stopped before its module")
+			}
+		}()
+		// The receiver's handler runs in the route's server goroutine;
+		// drive the completing piece in this one so the stop lands here.
+		whole, _ := os.ReadFile(path)
+		_ = os.MkdirAll(modules[2].dir, 0o700)
+		_ = os.WriteFile(filepath.Join(modules[2].dir, digest+memberFilePart), whole, 0o600)
+		_ = completeMemberFile(t.Context(), modules[2].receiver(64<<20), digest, filepath.Join(modules[2].dir, digest+memberFilePart))
+	}()
+	memberFileBeforeReceived = nil
+	if _, err := os.Stat(filepath.Join(modules[2].dir, digest)); !os.IsNotExist(err) {
+		t.Fatalf("a file no module accepted is kept under its name: %v", err)
+	}
+	if held, complete, _ := memberFileHeld(modules[2].dir, digest); held != 300<<10 || complete {
+		t.Fatalf("after the stop the member answers held %d complete %t; want every byte held and not kept", held, complete)
+	}
+	if err := c.members[1].forward.sendFile(t.Context(), 2, "pkg", path, digest, nil); err != nil {
+		t.Fatal(err)
+	}
+	sameBytes(t, path, filepath.Join(modules[2].dir, digest))
+	if got := modules[2].handed(); len(got) != 1 || !strings.HasSuffix(got[0], digest+memberFileChecked) {
+		t.Fatalf("the module was handed %v; want the checked copy once", got)
+	}
+}
+
+// B1. While the module considers a file, another sender of the same file is
+// not told it is kept: it waits on the file's lock and is answered with the
+// module's verdict, a refusal here, never a completion the refusal undoes.
+func TestMemberFileASecondSenderIsNotToldKeptBeforeTheModuleDecides(t *testing.T) {
+	c, modules := fileCluster(t, 1, 2, 3)
+	path, digest := randomFile(t, 300<<10, 10)
+	deciding, decide := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	c.members[2].forward.files = func(name string) (MemberFileReceiver, bool) {
+		r := modules[2].receiver(64 << 20)
+		r.Received = func(context.Context, string, string) error {
+			once.Do(func() { close(deciding) })
+			<-decide
+			return errors.New("not a package")
+		}
+		return r, true
+	}
+	first := make(chan error, 1)
+	go func() { first <- c.members[1].forward.sendFile(t.Context(), 2, "pkg", path, digest, nil) }()
+	<-deciding
+	second := make(chan error, 1)
+	go func() { second <- c.members[3].forward.sendFile(t.Context(), 2, "pkg", path, digest, nil) }()
+	// The second sender asks what member 2 holds while the module decides.
+	held, complete, err := c.members[3].forward.fileHeld(t.Context(), 2, "pkg", digest)
+	if err != nil || complete || held != 300<<10 {
+		t.Fatalf("while the module decides the member answers held %d complete %t (%v); want every byte held and not kept", held, complete, err)
+	}
+	close(decide)
+	for name, ch := range map[string]chan error{"first": first, "second": second} {
+		if err := <-ch; !errors.Is(err, ErrMemberFileRefused) {
+			t.Fatalf("%s sender = %v, want the module's refusal", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(modules[2].dir, digest)); !os.IsNotExist(err) {
+		t.Fatal("a refused file is kept")
+	}
+}
+
+// B2. A piece that gets no answer ends at its own deadline and counts as a
+// failed attempt: the sender asks again and resumes, instead of waiting out
+// the caller's whole context.
+func TestMemberFileAPieceThatHangsIsRetriedAtItsDeadline(t *testing.T) {
+	c, modules := fileCluster(t, 1, 2)
+	path, digest := randomFile(t, 300<<10, 11)
+	oldFloor, oldAccept := memberFilePieceFloor, memberFileAcceptance
+	memberFilePieceFloor, memberFileAcceptance = 200*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { memberFilePieceFloor, memberFileAcceptance = oldFloor, oldAccept })
+	tapped := tap(t, c.members[1].forward, 2)
+	tapped.hang.Store(2)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	started := time.Now()
+	if err := c.members[1].forward.sendFile(ctx, 2, "pkg", path, digest, nil); err != nil {
+		t.Fatalf("after two hung pieces = %v", err)
+	}
+	if took := time.Since(started); took > 15*time.Second {
+		t.Fatalf("the send took %s: a hung piece waited for the caller's context", took)
+	}
+	sameBytes(t, path, filepath.Join(modules[2].dir, digest))
+
+	// A link that never answers ends after memberFileAttempts deadlines.
+	other, otherDigest := randomFile(t, 100<<10, 12)
+	tapped.hang.Store(1 << 30)
+	if err := c.members[1].forward.sendFile(ctx, 2, "pkg", other, otherDigest, nil); !errors.Is(err, ErrMemberUnreachable) {
+		t.Fatalf("a link that never answers = %v, want %v before the caller's context ends", err, ErrMemberUnreachable)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the caller's context ran out first")
+	}
+}
+
+// S1. Admission is asked again for every piece: a member revoked while it
+// holds an open connection writes no further piece on it.
+func TestMemberFileARevokedMemberWritesNoMorePieces(t *testing.T) {
+	c, modules := fileCluster(t, 1, 2)
+	path, digest := randomFile(t, 1<<20, 13)
+	var pieces atomic.Int64
+	err := c.members[1].forward.sendFile(t.Context(), 2, "pkg", path, digest, func(held, _ int64) {
+		if held > 0 && pieces.Add(1) == 2 {
+			c.members[2].admit.Store(false)
+		}
+	})
+	if err == nil {
+		t.Fatal("the revoked member's transfer completed")
+	}
+	held, complete, _ := memberFileHeld(modules[2].dir, digest)
+	if complete || held > 2*int64(memberFileChunk) {
+		t.Fatalf("after the revocation the member holds %d bytes (complete %t); want at most the two pieces before it", held, complete)
+	}
+}
+
+// S2. A module takes one file at a time: while another file's partial copy
+// is fresh a second file is not started, so two transfers that each pass
+// the free-space check cannot fill the disk together; once that copy goes
+// stale it is removed and the second file arrives.
+func TestMemberFileAModuleTakesOneFileAtATime(t *testing.T) {
+	c, modules := fileCluster(t, 1, 2)
+	_, staleDigest := randomFile(t, 64<<10, 14)
+	_ = os.MkdirAll(modules[2].dir, 0o700)
+	stale := filepath.Join(modules[2].dir, staleDigest+memberFilePart)
+	if err := os.WriteFile(stale, bytes.Repeat([]byte("x"), 30<<10), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path, digest := randomFile(t, 200<<10, 15)
+	oldAge, oldAttempts := memberFilePartialAge, memberFileAttempts
+	memberFilePartialAge, memberFileAttempts = time.Hour, 2
+	t.Cleanup(func() { memberFilePartialAge, memberFileAttempts = oldAge, oldAttempts })
+	err := c.members[1].forward.sendFile(t.Context(), 2, "pkg", path, digest, nil)
+	if !errors.Is(err, ErrMemberUnreachable) || !strings.Contains(err.Error(), memberFilePartialsFull) {
+		t.Fatalf("with another file arriving = %v", err)
+	}
+	if held, _, _ := memberFileHeld(modules[2].dir, digest); held != 0 {
+		t.Fatalf("the second file holds %d bytes while another arrives", held)
+	}
+	// The other copy goes unwritten long enough: it is removed.
+	memberFilePartialAge = 0
+	if err := c.members[1].forward.sendFile(t.Context(), 2, "pkg", path, digest, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatal("the stale partial copy was kept")
+	}
+	sameBytes(t, path, filepath.Join(modules[2].dir, digest))
 }

@@ -3,12 +3,10 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -18,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // The member route's file paths (member_files.go,
@@ -42,6 +42,10 @@ const (
 	memberFileChunkHeader  = "X-Gpuworks-File-Chunk-Sha256"
 	// memberFileRefusalHeader names why a piece or the file was not kept.
 	memberFileRefusalHeader = "X-Gpuworks-File-Refusal"
+	// A partial copy is <sha256>.part; a copy checked whole and handed to
+	// the module, which has not accepted it yet, is <sha256>.checked.
+	memberFilePart    = ".part"
+	memberFileChecked = ".checked"
 )
 
 // Why a member did not keep a piece or a file. Damaged pieces and a whole
@@ -52,6 +56,9 @@ const (
 	memberFileModuleRefuse = "refused"
 	memberFileTooLarge     = "too_large"
 	memberFileNoRoom       = "no_space"
+	// memberFilePartialsFull: another file is arriving for the module,
+	// which takes one at a time.
+	memberFilePartialsFull = "partials_full"
 )
 
 var (
@@ -66,6 +73,24 @@ var (
 	// before it gives up; a piece the member keeps resets the count.
 	memberFileAttempts = 8
 	memberFileBackoff  = 500 * time.Millisecond
+	// memberFilePartialAge is how long another file's partial copy goes
+	// unwritten before a new file for the module removes it.
+	memberFilePartialAge = 5 * time.Minute
+	// A piece is answered within memberFilePieceFloor plus its size at
+	// memberFilePieceRate, and the piece that completes the file within
+	// memberFileAcceptance more plus the file's size at memberFileCheckRate
+	// (the receiver checks it whole and its module accepts it before it
+	// answers); what does not answer by then is a failed attempt. A
+	// question of what the member holds is answered within
+	// memberFileHeadTimeout.
+	memberFilePieceFloor  = 15 * time.Second
+	memberFilePieceRate   = int64(1 << 20)
+	memberFileAcceptance  = 2 * time.Minute
+	memberFileCheckRate   = int64(64 << 20)
+	memberFileHeadTimeout = 10 * time.Second
+	// memberFileBeforeReceived is called after a whole copy is checked and
+	// before its module is handed it; tests stop a member there.
+	memberFileBeforeReceived func(digest string)
 	// memberFileFree reports the bytes free for an unprivileged writer in
 	// dir; tests replace it.
 	memberFileFree = func(dir string) (int64, error) {
@@ -77,28 +102,57 @@ var (
 	}
 )
 
-// memberFileLocks keeps one piece of one file written at a time.
+// memberFileLocks keeps one piece of one file written at a time. A piece
+// that finds its file's lock taken waits for it: the piece that holds it may
+// be the one whose module is deciding the file, and the waiting piece is
+// answered with what that decision left.
 type memberFileLocks struct {
 	mu   sync.Mutex
-	busy map[string]bool
+	busy map[string]chan struct{}
 }
 
-func (l *memberFileLocks) take(key string) bool {
+// take waits for key's lock until ctx ends; false when it ended first.
+func (l *memberFileLocks) take(ctx context.Context, key string) bool {
+	for {
+		l.mu.Lock()
+		if l.busy == nil {
+			l.busy = map[string]chan struct{}{}
+		}
+		held, taken := l.busy[key]
+		if !taken {
+			l.busy[key] = make(chan struct{})
+			l.mu.Unlock()
+			return true
+		}
+		l.mu.Unlock()
+		select {
+		case <-held:
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// tryTake takes key's lock only if it is free.
+func (l *memberFileLocks) tryTake(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.busy == nil {
-		l.busy = map[string]bool{}
+		l.busy = map[string]chan struct{}{}
 	}
-	if l.busy[key] {
+	if _, taken := l.busy[key]; taken {
 		return false
 	}
-	l.busy[key] = true
+	l.busy[key] = make(chan struct{})
 	return true
 }
 
 func (l *memberFileLocks) give(key string) {
 	l.mu.Lock()
-	delete(l.busy, key)
+	if held, taken := l.busy[key]; taken {
+		close(held)
+		delete(l.busy, key)
+	}
 	l.mu.Unlock()
 }
 
@@ -128,10 +182,18 @@ func (f *memberForward) serveFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodHead:
-		held, complete := memberFileHeld(receiver.Dir, digest)
+		held, complete, _ := memberFileHeld(receiver.Dir, digest)
 		memberFileAnswerHeld(w, held, complete)
 		w.WriteHeader(http.StatusOK)
 	case http.MethodPut:
+		// The connection's admission was decided once, when it opened
+		// (memberPeer). A piece writes up to memberFileChunkLimit bytes, so
+		// every piece asks again: a member revoked meanwhile writes no more
+		// on a connection it already holds.
+		if status := f.admitPiece(r); status != 0 {
+			http.Error(w, "member is not admitted", status)
+			return
+		}
 		f.receivePiece(w, r, name, digest, receiver)
 	default:
 		w.Header().Set("Allow", "HEAD, PUT")
@@ -139,16 +201,23 @@ func (f *memberForward) serveFile(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// memberFileHeld is how many bytes of digest dir holds, and whether that is
-// the whole file.
-func memberFileHeld(dir, digest string) (int64, bool) {
-	if info, err := os.Lstat(filepath.Join(dir, digest)); err == nil && info.Mode().IsRegular() {
-		return info.Size(), true
+// memberFileHeld is how many bytes of digest dir holds, whether that is the
+// whole file kept, and the path of the copy it holds. A copy that was
+// checked whole but not yet accepted by its module (<sha256>.checked, left
+// by a member that stopped between the two) counts as every byte held and
+// not kept, as a partial copy that holds them all does: the next piece
+// completes it.
+func memberFileHeld(dir, digest string) (int64, bool, string) {
+	for _, held := range []struct {
+		name     string
+		complete bool
+	}{{digest, true}, {digest + memberFileChecked, false}, {digest + memberFilePart, false}} {
+		path := filepath.Join(dir, held.name)
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+			return info.Size(), held.complete, path
+		}
 	}
-	if info, err := os.Lstat(filepath.Join(dir, digest+".part")); err == nil && info.Mode().IsRegular() {
-		return info.Size(), false
-	}
-	return 0, false
+	return 0, false, filepath.Join(dir, digest+memberFilePart)
 }
 
 func memberFileAnswerHeld(w http.ResponseWriter, held int64, complete bool) {
@@ -180,22 +249,22 @@ func (f *memberForward) receivePiece(w http.ResponseWriter, r *http.Request, nam
 		return
 	}
 	key := name + "/" + digest
-	if !f.fileLocks.take(key) {
+	if !f.fileLocks.take(r.Context(), key) {
 		http.Error(w, "another piece of this file is being written", http.StatusConflict)
 		return
 	}
 	defer f.fileLocks.give(key)
-	held, complete := memberFileHeld(receiver.Dir, digest)
-	part := filepath.Join(receiver.Dir, digest+".part")
+	held, complete, copy := memberFileHeld(receiver.Dir, digest)
 	switch {
 	case complete:
 		memberFileAnswerHeld(w, held, true)
 		w.WriteHeader(http.StatusOK)
 		return
 	case held == size:
-		// Every byte arrived before, but the member stopped before it kept
-		// the file: whatever piece comes, the file is completed now.
-		f.completePiece(w, r, receiver, digest, part, held)
+		// Every byte arrived before, but the member stopped before its
+		// module accepted the file: whatever piece comes, the file is
+		// checked and handed over now.
+		f.completePiece(w, r, receiver, digest, copy, held)
 		return
 	}
 	if offset != held {
@@ -218,7 +287,13 @@ func (f *memberForward) receivePiece(w http.ResponseWriter, r *http.Request, nam
 		refuseMemberFile(w, http.StatusInsufficientStorage, memberFileNoRoom)
 		return
 	}
-	if err := appendMemberFilePiece(part, piece); err != nil {
+	if held == 0 && f.otherFileArriving(name, receiver, digest) {
+		// The module takes one file at a time; the other file's copy is
+		// removed once it goes unwritten, so this is worth sending again.
+		refuseMemberFile(w, http.StatusConflict, memberFilePartialsFull)
+		return
+	}
+	if err := appendMemberFilePiece(copy, piece); err != nil {
 		http.Error(w, "the piece could not be written", http.StatusServiceUnavailable)
 		return
 	}
@@ -228,11 +303,11 @@ func (f *memberForward) receivePiece(w http.ResponseWriter, r *http.Request, nam
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	f.completePiece(w, r, receiver, digest, part, held)
+	f.completePiece(w, r, receiver, digest, copy, held)
 }
 
-func (f *memberForward) completePiece(w http.ResponseWriter, r *http.Request, receiver MemberFileReceiver, digest, part string, held int64) {
-	if reason := completeMemberFile(r.Context(), receiver, digest, part); reason != "" {
+func (f *memberForward) completePiece(w http.ResponseWriter, r *http.Request, receiver MemberFileReceiver, digest, copy string, held int64) {
+	if reason := completeMemberFile(r.Context(), receiver, digest, copy); reason != "" {
 		refuseMemberFile(w, http.StatusUnprocessableEntity, reason)
 		return
 	}
@@ -256,26 +331,102 @@ func appendMemberFilePiece(part string, piece []byte) error {
 	return file.Close()
 }
 
-// completeMemberFile checks the whole file against its name, keeps it and
-// hands it to the module; it returns why the file was not kept, or "".
-func completeMemberFile(ctx context.Context, receiver MemberFileReceiver, digest, part string) string {
-	got, err := memberFileSHA256(part)
+// completeMemberFile checks the whole copy against its name and hands it to
+// the module under <sha256>.checked; only once the module accepted it is it
+// renamed to <sha256>, the name that answers "kept". A member that stops in
+// between leaves the checked copy, which the next piece hands over again
+// (memberFileHeld). It returns why the file was not kept, or "".
+func completeMemberFile(ctx context.Context, receiver MemberFileReceiver, digest, copy string) string {
+	got, err := memberFileSHA256(copy)
 	if err != nil || got != digest {
 		// What is held cannot become the file: the next transfer starts over.
-		_ = os.Remove(part)
+		_ = os.Remove(copy)
 		return memberFileWholeDamaged
 	}
-	final := filepath.Join(receiver.Dir, digest)
-	if err := os.Rename(part, final); err != nil {
-		_ = os.Remove(part)
+	checked := filepath.Join(receiver.Dir, digest+memberFileChecked)
+	if copy != checked {
+		if err := os.Rename(copy, checked); err != nil {
+			_ = os.Remove(copy)
+			return memberFileWholeDamaged
+		}
+		syncDir(receiver.Dir)
+	}
+	if memberFileBeforeReceived != nil {
+		memberFileBeforeReceived(digest)
+	}
+	if err := receiver.Received(ctx, digest, checked); err != nil {
+		_ = os.Remove(checked)
+		return memberFileModuleRefuse
+	}
+	if err := os.Rename(checked, filepath.Join(receiver.Dir, digest)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		// The module accepted a file the mechanism cannot keep: say so, and
+		// let the next transfer hand it over again. A module that moved
+		// the file away keeps it itself.
 		return memberFileWholeDamaged
 	}
 	syncDir(receiver.Dir)
-	if err := receiver.Received(ctx, digest, final); err != nil {
-		_ = os.Remove(final)
-		return memberFileModuleRefuse
-	}
 	return ""
+}
+
+// admitPiece asks again whether the member that sent r is admitted; 0 when
+// it is, else the status to answer: 503 when the question brought no answer
+// (the next piece asks again), 403 when the member is not admitted.
+func (f *memberForward) admitPiece(r *http.Request) int {
+	f.mu.Lock()
+	authorize := f.authorize
+	f.mu.Unlock()
+	if authorize == nil || r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return http.StatusForbidden
+	}
+	if err := authorize(r.Context(), r.TLS.PeerCertificates[0]); err != nil {
+		if store.GrantUndecided.Unanswered(err) {
+			return http.StatusServiceUnavailable
+		}
+		return http.StatusForbidden
+	}
+	return 0
+}
+
+// otherFileArriving reports whether another file is arriving for the
+// module: a partial or checked copy of another SHA-256 that a piece wrote
+// within memberFilePartialAge, or that a piece is writing now. A module
+// takes one file at a time, so its partial copies never hold more than one
+// file's bytes: two transfers that each passed the free-space check cannot
+// fill the disk together. An older copy no piece is writing was left by a
+// transfer that stopped; it is removed.
+func (f *memberForward) otherFileArriving(name string, receiver MemberFileReceiver, digest string) bool {
+	entries, err := os.ReadDir(receiver.Dir)
+	if err != nil {
+		return true
+	}
+	for _, entry := range entries {
+		other, partial := strings.CutSuffix(entry.Name(), memberFilePart)
+		if !partial {
+			other, partial = strings.CutSuffix(entry.Name(), memberFileChecked)
+		}
+		if !partial || other == digest || !memberFileDigest.MatchString(other) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		key := name + "/" + other
+		if time.Since(info.ModTime()) < memberFilePartialAge || !f.fileLocks.tryTake(key) {
+			return true
+		}
+		removed := os.Remove(filepath.Join(receiver.Dir, entry.Name())) == nil || !fileExists(filepath.Join(receiver.Dir, entry.Name()))
+		f.fileLocks.give(key)
+		if !removed {
+			return true
+		}
+	}
+	return false
+}
+
+func fileExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 func memberFileSHA256(path string) (string, error) {
@@ -296,224 +447,4 @@ func syncDir(dir string) {
 		_ = d.Sync()
 		_ = d.Close()
 	}
-}
-
-// sendMemberFile is Host.SendMemberFile on a cluster member.
-func (a *App) sendMemberFile(ctx context.Context, member uint64, name, path, digest string, progress func(held, size int64)) error {
-	runtime, ok := a.ha.(*memberRuntime)
-	if !ok || runtime.bundle == nil {
-		return ErrNotClusterMember
-	}
-	if runtime.forward == nil {
-		return ErrMemberRouteNotReady
-	}
-	return runtime.forward.sendFile(ctx, member, name, path, digest, progress)
-}
-
-// sendFile streams the file at path to module name on member: it asks what
-// the member holds, sends the rest piece by piece, and starts again from
-// what the member holds after any failure.
-func (f *memberForward) sendFile(ctx context.Context, member uint64, name, path, digest string, progress func(held, size int64)) error {
-	if !moduleName.MatchString(name) || !memberFileDigest.MatchString(digest) {
-		return errors.New("a member file is named by its module and its lower-case SHA-256")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	size := info.Size()
-	if !info.Mode().IsRegular() || size <= 0 || size > MemberFileLimit {
-		return fmt.Errorf("a member file is a regular file of 1 to %d bytes", MemberFileLimit)
-	}
-	if got, err := memberFileSHA256(path); err != nil || got != digest {
-		return fmt.Errorf("the file at %s does not match its SHA-256 %s", path, digest)
-	}
-	f.mu.Lock()
-	configured := f.peerTLS != nil
-	f.mu.Unlock()
-	if !configured {
-		return ErrMemberRouteNotReady
-	}
-	piece := make([]byte, memberFileChunk)
-	failures := 0
-	var last error
-	fail := func(err error) error {
-		last, failures = err, failures+1
-		if failures >= memberFileAttempts {
-			return fmt.Errorf("%w: member %d: %d attempts in a row failed, the last: %v", ErrMemberUnreachable, member, failures, last)
-		}
-		wait := memberFileBackoff << min(failures-1, 4)
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-			return nil
-		}
-	}
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		held, complete, err := f.fileHeld(ctx, member, name, digest)
-		if err != nil {
-			if errors.Is(err, errMemberFileNoReceiver) {
-				return fmt.Errorf("%w: member %d receives no files for %s", ErrMemberUnreachable, member, name)
-			}
-			if stop := fail(err); stop != nil {
-				return stop
-			}
-			continue
-		}
-		if progress != nil {
-			progress(held, size)
-		}
-		if complete {
-			return nil
-		}
-		if held > size {
-			return fmt.Errorf("%w: member %d holds more of %s than the file has", ErrMemberFileRefused, member, digest)
-		}
-		for {
-			// A member that holds every byte but stopped before keeping the
-			// file is sent the last piece again, which completes it.
-			at := held
-			if at == size {
-				at = size - min(int64(len(piece)), size)
-			}
-			n, err := file.ReadAt(piece[:min(int64(len(piece)), size-at)], at)
-			if err != nil && !errors.Is(err, io.EOF) {
-				return err
-			}
-			next, done, err := f.filePiece(ctx, member, name, digest, at, size, piece[:n])
-			if err != nil {
-				var refused *memberFileRefusal
-				if errors.As(err, &refused) && !refused.again() {
-					return fmt.Errorf("%w: member %d: %s", ErrMemberFileRefused, member, refused.reason)
-				}
-				last = err
-				break
-			}
-			if next > held {
-				failures = 0
-			}
-			held = next
-			if progress != nil {
-				progress(held, size)
-			}
-			if done {
-				return nil
-			}
-		}
-		if stop := fail(last); stop != nil {
-			return stop
-		}
-	}
-}
-
-var errMemberFileNoReceiver = errors.New("the member receives no such files")
-
-// memberFileRefusal is a member's answer that it did not keep a piece.
-type memberFileRefusal struct{ reason string }
-
-func (r *memberFileRefusal) Error() string { return "file not kept: " + r.reason }
-
-// again reports whether sending again can succeed: a piece or a file that
-// arrived damaged can, a module's refusal or a member without room cannot.
-func (r *memberFileRefusal) again() bool {
-	return r.reason == memberFileChunkDamaged || r.reason == memberFileWholeDamaged
-}
-
-// newFileRequest is a request on member's file path for name and digest,
-// addressed to the route as it is now: a member that came back elsewhere
-// is reached there.
-func (f *memberForward) newFileRequest(ctx context.Context, member uint64, method, name, digest string, body io.Reader) (*http.Request, error) {
-	f.mu.Lock()
-	address := f.routes[member]
-	f.mu.Unlock()
-	if address == "" {
-		return nil, fmt.Errorf("%w: member %d has no route", ErrMemberUnreachable, member)
-	}
-	return http.NewRequestWithContext(ctx, method, "https://"+address+memberFilePrefix+name+"/"+digest, body)
-}
-
-func (f *memberForward) roundTrip(member uint64, req *http.Request) (*http.Response, error) {
-	proxy := f.proxyTo(member)
-	if proxy == nil {
-		return nil, fmt.Errorf("%w: member %d has no route", ErrMemberUnreachable, member)
-	}
-	return proxy.Transport.RoundTrip(req)
-}
-
-// fileHeld asks member what it holds of the file.
-func (f *memberForward) fileHeld(ctx context.Context, member uint64, name, digest string) (int64, bool, error) {
-	req, err := f.newFileRequest(ctx, member, http.MethodHead, name, digest, nil)
-	if err != nil {
-		return 0, false, err
-	}
-	resp, err := f.roundTrip(member, req)
-	if err != nil {
-		return 0, false, err
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return 0, false, errMemberFileNoReceiver
-	default:
-		return 0, false, fmt.Errorf("member %d answered %d", member, resp.StatusCode)
-	}
-	held, err := strconv.ParseInt(resp.Header.Get(memberFileHeldHeader), 10, 64)
-	if err != nil || held < 0 {
-		return 0, false, fmt.Errorf("member %d did not say what it holds", member)
-	}
-	return held, resp.Header.Get(memberFileCompleteHeader) == "1", nil
-}
-
-// filePiece sends one piece at offset and returns what the member holds
-// after it, and whether that is the whole file kept by the module.
-func (f *memberForward) filePiece(ctx context.Context, member uint64, name, digest string, offset, size int64, piece []byte) (int64, bool, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	resp, err := f.pieceRequest(ctx, member, name, digest, offset, size, piece)
-	if err != nil {
-		return offset, false, err
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
-	held, heldErr := strconv.ParseInt(resp.Header.Get(memberFileHeldHeader), 10, 64)
-	switch {
-	case resp.StatusCode == http.StatusNoContent && heldErr == nil:
-		return held, false, nil
-	case (resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusOK) && resp.Header.Get(memberFileCompleteHeader) == "1":
-		return size, true, nil
-	case resp.StatusCode == http.StatusConflict && heldErr == nil:
-		// The member's copy ends elsewhere: go on from there.
-		return held, false, nil
-	case resp.Header.Get(memberFileRefusalHeader) != "":
-		return offset, false, &memberFileRefusal{reason: resp.Header.Get(memberFileRefusalHeader)}
-	default:
-		return offset, false, fmt.Errorf("member %d answered %d to a piece", member, resp.StatusCode)
-	}
-}
-
-func (f *memberForward) pieceRequest(ctx context.Context, member uint64, name, digest string, offset, size int64, piece []byte) (*http.Response, error) {
-	req, err := f.newFileRequest(ctx, member, http.MethodPut, name, digest, bytes.NewReader(piece))
-	if err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256(piece)
-	req.ContentLength = int64(len(piece))
-	req.Header.Set("Content-Type", "application/octet-stream")
-	req.Header.Set(memberFileOffsetHeader, strconv.FormatInt(offset, 10))
-	req.Header.Set(memberFileSizeHeader, strconv.FormatInt(size, 10))
-	req.Header.Set(memberFileChunkHeader, hex.EncodeToString(sum[:]))
-	return f.roundTrip(member, req)
 }

@@ -28,16 +28,20 @@ var ErrMemberFileRefused = errors.New("the member refused the file")
 // to it (Host.ReceiveMemberFiles).
 type MemberFileReceiver struct {
 	// Dir is the module's directory for them, an absolute path inside the
-	// server's data directory. A file is kept there as <sha256>, while it
-	// arrives as <sha256>.part; files named so are this mechanism's.
+	// server's data directory. A file arrives as <sha256>.part, is handed
+	// to Received as <sha256>.checked and is kept as <sha256> once Received
+	// accepted it; files named so are this mechanism's.
 	Dir string
-	// MaxBytes bounds one file, at most MemberFileLimit.
+	// MaxBytes bounds one file, at most MemberFileLimit. The module takes
+	// one file at a time, so its partial copies never hold more.
 	MaxBytes int64
 	// Received is called once a file is whole and matches its SHA-256,
-	// with the file's path in Dir. An error refuses the file: it is
-	// removed and the sender gets ErrMemberFileRefused. The file stays at
-	// path otherwise, and a later transfer of the same SHA-256 is answered
-	// complete while it is there.
+	// with its path in Dir (<sha256>.checked). An error refuses the file:
+	// it is removed and the sender gets ErrMemberFileRefused. Otherwise it
+	// is renamed to <sha256>, unless Received moved it away, and a later
+	// transfer of the same SHA-256 is answered complete while it is there.
+	// Until Received returns no sender is told the file is held; a member
+	// that stops before that is handed it again by the next transfer.
 	Received func(ctx context.Context, digest, path string) error
 }
 

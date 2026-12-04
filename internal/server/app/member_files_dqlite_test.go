@@ -200,7 +200,7 @@ func TestMemberFileStreamsAPackageToTheOtherMembers(t *testing.T) {
 		if got, err := memberFileSHA256(kept); err != nil || got != digest {
 			t.Fatalf("member %d keeps %s with SHA-256 %s (%v), want %s", id, kept, got, err, digest)
 		}
-		if held, complete := memberFileHeld(m.dir, digest); !complete || held != size {
+		if held, complete, _ := memberFileHeld(m.dir, digest); !complete || held != size {
 			t.Fatalf("member %d holds %d bytes, complete %t", id, held, complete)
 		}
 		if m.handed.Load() != 1 {
