@@ -196,6 +196,11 @@
   },
   "rejects": {
     "summary": "{{count}} Agents cannot connect: their node credential does not match this server",
+    "line": "{{hosts}} · last {{last}}",
+    "hostSeparator": ", ",
+    "hostsMore": "{{hosts}} and others, {{count}} hosts",
+    "howTo": "How to fix",
+    "ignore": "Dismiss this notice",
     "causeHelp": "Usual causes: the node was removed or re-added while its old Agent kept running; a second Agent runs from another state directory on the host; the server was restored from a backup. Lists connections from the last 30 minutes.",
     "source": "{{host}} · credential {{prefix}}… · {{count}} attempts · first {{first}} · last {{last}}",
     "more": "{{count}} more not shown",
