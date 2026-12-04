@@ -1405,6 +1405,12 @@
       }
     },
     {
+      "term_en": "Upkeep Write",
+      "translations": {
+        "zh": "维护写入"
+      }
+    },
+    {
       "term_en": "Extension-Held Card",
       "translations": {
         "zh": "扩展保持的卡"
