@@ -159,10 +159,10 @@ func (r *memberFileRefusal) Error() string { return "file not kept: " + r.reason
 
 // again reports whether sending again can succeed: a piece or a file that
 // arrived damaged can, and so can a file that waits for another file the
-// module is taking; a module's refusal or a member without room on its disk
-// cannot.
+// module is taking, or for its module to be able to decide; a module's
+// refusal or a member without room on its disk cannot.
 func (r *memberFileRefusal) again() bool {
-	return r.reason == memberFileChunkDamaged || r.reason == memberFileWholeDamaged || r.reason == memberFilePartialsFull
+	return r.reason == memberFileChunkDamaged || r.reason == memberFileWholeDamaged || r.reason == memberFilePartialsFull || r.reason == memberFileNotNow
 }
 
 // newFileRequest is a request on member's file path for name and digest,

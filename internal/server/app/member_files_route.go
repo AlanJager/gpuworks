@@ -56,6 +56,9 @@ const (
 	memberFileModuleRefuse = "refused"
 	memberFileTooLarge     = "too_large"
 	memberFileNoRoom       = "no_space"
+	// memberFileNotNow: the module could not decide on the file now; the
+	// checked copy is kept and the next transfer hands it over again.
+	memberFileNotNow = "not_now"
 	// memberFilePartialsFull: another file is arriving for the module,
 	// which takes one at a time.
 	memberFilePartialsFull = "partials_full"
@@ -88,6 +91,13 @@ var (
 	memberFileAcceptance  = 2 * time.Minute
 	memberFileCheckRate   = int64(64 << 20)
 	memberFileHeadTimeout = 10 * time.Second
+	// memberFileDecision bounds the module's decision on a whole file; it
+	// runs on its own time, not the sender's.
+	memberFileDecision = 10 * time.Minute
+	// memberFileBeforeFirstWrite is called after a file's first piece
+	// passed the one-file check and before it is written; tests hold a
+	// piece there.
+	memberFileBeforeFirstWrite func(digest string)
 	// memberFileBeforeReceived is called after a whole copy is checked and
 	// before its module is handed it; tests stop a member there.
 	memberFileBeforeReceived func(digest string)
@@ -102,13 +112,51 @@ var (
 	}
 )
 
-// memberFileLocks keeps one piece of one file written at a time. A piece
-// that finds its file's lock taken waits for it: the piece that holds it may
-// be the one whose module is deciding the file, and the waiting piece is
-// answered with what that decision left.
+// memberFileLocks keeps one piece of one file written at a time, and one
+// file starting per module (memberFileModuleLock). A piece that finds its
+// file's lock taken waits for it: the piece that holds it may be the one
+// whose module is deciding the file, and the waiting piece is answered with
+// what that decision left. writers records which member wrote each file's
+// last piece, in memory: after a restart a copy is only reclaimed by age.
 type memberFileLocks struct {
-	mu   sync.Mutex
-	busy map[string]chan struct{}
+	mu      sync.Mutex
+	busy    map[string]chan struct{}
+	writers map[string]string
+}
+
+// memberFileModuleLock prefixes a module's lock among the file locks; a
+// file's key is <module>/<sha256>, which never starts with it.
+const memberFileModuleLock = "module:"
+
+// wroteBy records that sender wrote name's file digest; "" forgets it.
+func (l *memberFileLocks) wroteBy(name, digest, sender string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if sender == "" {
+		delete(l.writers, name+"/"+digest)
+		return
+	}
+	if l.writers == nil {
+		l.writers = map[string]string{}
+	}
+	l.writers[name+"/"+digest] = sender
+}
+
+// writer is the member that wrote name's file digest last, "" when unknown.
+func (l *memberFileLocks) writer(name, digest string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.writers[name+"/"+digest]
+}
+
+// memberFileSender names the member that sent r: the SHA-256 of its
+// certificate's public key, which the member route has already verified.
+func memberFileSender(r *http.Request) string {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(r.TLS.PeerCertificates[0].RawSubjectPublicKeyInfo)
+	return hex.EncodeToString(sum[:])
 }
 
 // take waits for key's lock until ctx ends; false when it ended first.
@@ -287,16 +335,32 @@ func (f *memberForward) receivePiece(w http.ResponseWriter, r *http.Request, nam
 		refuseMemberFile(w, http.StatusInsufficientStorage, memberFileNoRoom)
 		return
 	}
-	if held == 0 && f.otherFileArriving(name, receiver, digest) {
-		// The module takes one file at a time; the other file's copy is
-		// removed once it goes unwritten, so this is worth sending again.
-		refuseMemberFile(w, http.StatusConflict, memberFilePartialsFull)
-		return
+	sender := memberFileSender(r)
+	if held == 0 {
+		// The check that no other file is arriving and the first piece's
+		// write are one step: the module's lock is held across both, so two
+		// first pieces of different files cannot both pass the check.
+		moduleKey := memberFileModuleLock + name
+		if !f.fileLocks.take(r.Context(), moduleKey) {
+			http.Error(w, "another file is starting for this module", http.StatusConflict)
+			return
+		}
+		defer f.fileLocks.give(moduleKey)
+		if f.otherFileArriving(r.Context(), name, receiver, digest, sender) {
+			// The module takes one file at a time; the other file's copy is
+			// removed once it goes unwritten, so this is worth sending again.
+			refuseMemberFile(w, http.StatusConflict, memberFilePartialsFull)
+			return
+		}
+		if memberFileBeforeFirstWrite != nil {
+			memberFileBeforeFirstWrite(digest)
+		}
 	}
 	if err := appendMemberFilePiece(copy, piece); err != nil {
 		http.Error(w, "the piece could not be written", http.StatusServiceUnavailable)
 		return
 	}
+	f.fileLocks.wroteBy(name, digest, sender)
 	held += int64(len(piece))
 	if held < size {
 		memberFileAnswerHeld(w, held, false)
@@ -307,7 +371,13 @@ func (f *memberForward) receivePiece(w http.ResponseWriter, r *http.Request, nam
 }
 
 func (f *memberForward) completePiece(w http.ResponseWriter, r *http.Request, receiver MemberFileReceiver, digest, copy string, held int64) {
-	if reason := completeMemberFile(r.Context(), receiver, digest, copy); reason != "" {
+	reason := completeMemberFile(r.Context(), receiver, digest, copy)
+	if reason == memberFileNotNow {
+		memberFileAnswerHeld(w, held, false)
+		refuseMemberFile(w, http.StatusServiceUnavailable, reason)
+		return
+	}
+	if reason != "" {
 		refuseMemberFile(w, http.StatusUnprocessableEntity, reason)
 		return
 	}
@@ -354,7 +424,18 @@ func completeMemberFile(ctx context.Context, receiver MemberFileReceiver, digest
 	if memberFileBeforeReceived != nil {
 		memberFileBeforeReceived(digest)
 	}
-	if err := receiver.Received(ctx, digest, checked); err != nil {
+	// The module decides on its own time: the sender's deadline for this
+	// piece ending says nothing about the file, so it does not cancel the
+	// module's check.
+	decide, cancel := context.WithTimeout(context.WithoutCancel(ctx), memberFileDecision)
+	err = receiver.Received(decide, digest, checked)
+	cancel()
+	switch {
+	case errors.Is(err, ErrMemberFileNotNow):
+		// The module cannot decide now; the checked copy stays and the
+		// next transfer hands it over again.
+		return memberFileNotNow
+	case err != nil:
 		_ = os.Remove(checked)
 		return memberFileModuleRefuse
 	}
@@ -392,9 +473,13 @@ func (f *memberForward) admitPiece(r *http.Request) int {
 // within memberFilePartialAge, or that a piece is writing now. A module
 // takes one file at a time, so its partial copies never hold more than one
 // file's bytes: two transfers that each passed the free-space check cannot
-// fill the disk together. An older copy no piece is writing was left by a
-// transfer that stopped; it is removed.
-func (f *memberForward) otherFileArriving(name string, receiver MemberFileReceiver, digest string) bool {
+// fill the disk together. A copy no piece is writing is removed when it is
+// older, or when sender is the member that wrote it: a member that starts
+// another file has given that one up. A piece of the given-up file may
+// still be in flight when the member starts the next one: its lock is
+// waited for, up to memberFileHeadTimeout, before the copy goes. The caller
+// holds the module's lock.
+func (f *memberForward) otherFileArriving(ctx context.Context, name string, receiver MemberFileReceiver, digest, sender string) bool {
 	entries, err := os.ReadDir(receiver.Dir)
 	if err != nil {
 		return true
@@ -412,16 +497,34 @@ func (f *memberForward) otherFileArriving(name string, receiver MemberFileReceiv
 			continue
 		}
 		key := name + "/" + other
-		if time.Since(info.ModTime()) < memberFilePartialAge || !f.fileLocks.tryTake(key) {
+		// A copy the same member was sending, which now starts another
+		// file, was given up by it: it goes at once. Another member's goes
+		// once it was unwritten for memberFilePartialAge.
+		abandoned := sender != "" && f.fileLocks.writer(name, other) == sender
+		if !abandoned && (time.Since(info.ModTime()) < memberFilePartialAge || !f.fileLocks.tryTake(key)) {
+			return true
+		}
+		if abandoned && !f.takeGivenUp(ctx, key) {
 			return true
 		}
 		removed := os.Remove(filepath.Join(receiver.Dir, entry.Name())) == nil || !fileExists(filepath.Join(receiver.Dir, entry.Name()))
+		if removed {
+			f.fileLocks.wroteBy(name, other, "")
+		}
 		f.fileLocks.give(key)
 		if !removed {
 			return true
 		}
 	}
 	return false
+}
+
+// takeGivenUp waits for the lock of a file its sender gave up, which its
+// last piece in flight may still hold, up to memberFileHeadTimeout.
+func (f *memberForward) takeGivenUp(ctx context.Context, key string) bool {
+	wait, cancel := context.WithTimeout(ctx, memberFileHeadTimeout)
+	defer cancel()
+	return f.fileLocks.take(wait, key)
 }
 
 func fileExists(path string) bool {

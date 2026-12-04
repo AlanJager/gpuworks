@@ -51,8 +51,10 @@ func (f *memberForward) ownBuild() string {
 
 // peerBuilds asks every other member with a route which build it runs, and
 // counts those that run this member's build and those that run another.
-// A member that does not answer counts in neither.
-func (f *memberForward) peerBuilds(ctx context.Context) (same, other int) {
+// A member that does not answer counts in neither. ok is false while the
+// route has no transport or no other member: then nobody was asked, and a
+// count would say the others are not on target.
+func (f *memberForward) peerBuilds(ctx context.Context) (same, other int, ok bool) {
 	f.mu.Lock()
 	self, peers := f.id, make([]uint64, 0, len(f.routes))
 	for id := range f.routes {
@@ -62,8 +64,8 @@ func (f *memberForward) peerBuilds(ctx context.Context) (same, other int) {
 	}
 	configured := f.peerTLS != nil
 	f.mu.Unlock()
-	if !configured {
-		return 0, 0
+	if !configured || len(peers) == 0 {
+		return 0, 0, false
 	}
 	own := f.ownBuild()
 	var sameN, otherN atomic.Int32
@@ -81,7 +83,7 @@ func (f *memberForward) peerBuilds(ctx context.Context) (same, other int) {
 		})
 	}
 	wg.Wait()
-	return int(sameN.Load()), int(otherN.Load())
+	return int(sameN.Load()), int(otherN.Load()), true
 }
 
 func (f *memberForward) askBuild(ctx context.Context, member uint64) (string, bool) {
@@ -116,7 +118,7 @@ type memberRoute struct{ current atomic.Pointer[memberForward] }
 
 // builds is the progress document's look at the other members' builds:
 // this member counts as running its own build. ok is false while no route
-// serves.
+// serves or the route cannot ask the others yet.
 func (m *memberRoute) builds(ctx context.Context) (same, other int, ok bool) {
 	if m == nil {
 		return 0, 0, false
@@ -125,6 +127,9 @@ func (m *memberRoute) builds(ctx context.Context) (same, other int, ok bool) {
 	if forward == nil {
 		return 0, 0, false
 	}
-	same, other = forward.peerBuilds(ctx)
+	same, other, ok = forward.peerBuilds(ctx)
+	if !ok {
+		return 0, 0, false
+	}
 	return same + 1, other, true
 }

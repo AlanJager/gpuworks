@@ -226,3 +226,29 @@ func TestMemberRouteCountsTheBuildsTheMembersRun(t *testing.T) {
 		t.Fatalf("with member 3 down: %d same, %d other, %t; want 2, 0", same, other, ok)
 	}
 }
+
+// A route that cannot ask the others yet (no transport, or no other member
+// known) counts nothing: the document keeps every member on target in
+// idle instead of reporting this member alone.
+func TestARouteThatCannotAskYetCountsNoBuilds(t *testing.T) {
+	alone := newForwardCluster(t, 1)
+	route := &memberRoute{}
+	route.current.Store(alone.members[1].forward)
+	if same, other, ok := route.builds(t.Context()); ok {
+		t.Fatalf("a member that knows no other counted %d same, %d other", same, other)
+	}
+	unconfigured := newMemberForward(nil, newBusinessRefusals(), func(context.Context) (uint64, error) { return 0, nil }, func() int { return 0 }, func() {})
+	unconfigured.SetMemberRoute(2, "127.0.0.1:1")
+	route.current.Store(unconfigured)
+	if _, _, ok := route.builds(t.Context()); ok {
+		t.Fatal("a route without its transport counted builds")
+	}
+	on := store.ClusterUpgradeMember{Reported: true, Markers: 246, Extensions: 2, Fresh: true}
+	progress := newClusterUpgradeProgress(&fakeUpgradeProgress{status: upgradeFacts(store.MaintenanceServing, 246, 246, on, on, on)})
+	progress.builds = route.builds
+	w := httptest.NewRecorder()
+	progress.serve(w, httptest.NewRequest(http.MethodGet, ClusterUpgradeProgressPath, nil), true)
+	if want := `{"state":"idle","business_open":true,"schema":{"applied":248,"known":248},"members":{"total":3,"on_target":3,"fresh":3}}`; strings.TrimSpace(w.Body.String()) != want {
+		t.Fatalf("wire\n got %s\nwant %s", strings.TrimSpace(w.Body.String()), want)
+	}
+}

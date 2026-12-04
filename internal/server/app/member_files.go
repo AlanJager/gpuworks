@@ -18,6 +18,12 @@ import (
 // MemberFileLimit bounds one file a module streams to another member.
 const MemberFileLimit int64 = 4 << 30
 
+// ErrMemberFileNotNow is what a module's Received returns, wrapped or not,
+// when it cannot decide on a file now (a fact it needs cannot be read): the
+// checked copy is kept, the sender is told to try again, and the next
+// transfer hands the file over again without sending its bytes.
+var ErrMemberFileNotNow = errors.New("the module cannot decide on the file now")
+
 // ErrMemberFileRefused: the member received the file but did not keep it.
 // Its module refused it, the whole file did not match its SHA-256, or the
 // member had no room for it. Sending it again gets the same answer until
@@ -36,8 +42,10 @@ type MemberFileReceiver struct {
 	// one file at a time, so its partial copies never hold more.
 	MaxBytes int64
 	// Received is called once a file is whole and matches its SHA-256,
-	// with its path in Dir (<sha256>.checked). An error refuses the file:
-	// it is removed and the sender gets ErrMemberFileRefused. Otherwise it
+	// with its path in Dir (<sha256>.checked), on a context of its own
+	// (the sender's deadline does not cancel it). ErrMemberFileNotNow keeps
+	// the file for the next transfer; any other error refuses it: it is
+	// removed and the sender gets ErrMemberFileRefused. Otherwise it
 	// is renamed to <sha256>, unless Received moved it away, and a later
 	// transfer of the same SHA-256 is answered complete while it is there.
 	// Until Received returns no sender is told the file is held; a member
