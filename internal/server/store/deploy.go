@@ -852,14 +852,6 @@ func deleteInstanceRecords(tx *gorm.DB, inst *Instance) ([]InstanceEvent, error)
 	return removed, tx.Delete(&Instance{}, inst.ID).Error
 }
 
-// AddInstanceEvent appends a timeline entry.
-func (s *Store) AddInstanceEvent(instanceID uint, kind, message, data string) {
-	_ = s.db.Create(&InstanceEvent{
-		InstanceID: instanceID, Kind: kind, Message: message, Data: data,
-		CreatedAt: time.Now().UTC(),
-	}).Error
-}
-
 // AddInstanceEventCode appends a locale-independent timeline event. Params are
 // stored as JSON in Data so old rows and old clients retain their Message/Data
 // contract without a bulk migration.

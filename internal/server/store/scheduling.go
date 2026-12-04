@@ -197,38 +197,3 @@ func (t *SchedulingTx) CreateInstance(i *Instance) error {
 	t.created = append(t.created, i.UUID)
 	return nil
 }
-
-// RecordUnschedulable persists the bounded scheduling timeline entry in the
-// decision transaction and returns the delay for the next local wakeup.
-func (t *SchedulingTx) RecordUnschedulable(deployment uint, reason any) (time.Duration, error) {
-	policy := DefaultDeploymentPolicy()
-	raw := t.GetSetting(SettingDeploymentPolicy)
-	if raw != "" {
-		if json.Unmarshal([]byte(raw), &policy) != nil || ValidateDeploymentPolicy(policy) != nil {
-			policy = DefaultDeploymentPolicy()
-		}
-	}
-	window := policy.PendingTimeout()
-	last, found, err := t.store.LatestScheduleEvent(deployment)
-	t.check(err)
-	if err != nil {
-		return 0, err
-	}
-	if found {
-		if since := time.Since(last.CreatedAt); since < window {
-			return window - since, nil
-		}
-	}
-	data, err := json.Marshal(map[string]any{"scheduler": reason})
-	if err != nil {
-		return 0, err
-	}
-	if t.err != nil {
-		return 0, t.err
-	}
-	err = t.store.db.Create(&InstanceEvent{DeploymentID: deployment, Kind: EventKindSchedule, Code: EventDeploymentUnschedulable, Data: string(data), CreatedAt: time.Now().UTC()}).Error
-	if err != nil {
-		t.err = err
-	}
-	return window, err
-}

@@ -23,7 +23,10 @@ func TestInstanceEventCodeMigrationAndHistoricalCompatibility(t *testing.T) {
 	}
 
 	st.AddInstanceEventCode(&Instance{ID: 1, UUID: "uuid-1", DeploymentID: 7}, "state", instanceEventStateChanged, map[string]any{"state": "running"})
-	st.AddInstanceEvent(1, "state", "historical free text", "legacy-data")
+	// A row written before events carried codes: free text, no params.
+	if err := st.DB().Create(&InstanceEvent{InstanceID: 1, DeploymentID: 7, Kind: "state", Message: "historical free text", Data: "legacy-data"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	events, err := st.InstanceEvents(1, 0)
 	if err != nil {
 		t.Fatal(err)

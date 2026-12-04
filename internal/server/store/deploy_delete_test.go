@@ -24,7 +24,6 @@ func TestDeleteDeploymentRemovesInstancesButKeepsEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.AddInstanceEvent(inst.ID, "state", "created", "")
 	st.AddInstanceEventCode(inst, "state", instanceEventStateChanged,
 		map[string]any{"state": "failed", "detail": "engine exited"})
 
