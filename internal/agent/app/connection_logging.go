@@ -137,7 +137,9 @@ const repeatedFailureLogEvery = time.Minute
 // whose reason differs from the last line's, or that follows a session the
 // server accepted, at once; others at most once every
 // repeatedFailureLogEvery, saying how many it held back since the last line.
-// The reconnecting line, at Info, still says when each attempt comes.
+// A count still held back when the reason changes is written first, under
+// the reason it was held back for. The reconnecting line, at Info, still
+// says when each attempt comes.
 type repeatedFailureLog struct {
 	reason     string
 	at         time.Time
@@ -149,9 +151,14 @@ func (l *repeatedFailureLog) warn(log *slog.Logger, now time.Time, c *conn.Conn,
 }
 
 func (l *repeatedFailureLog) warnReason(log *slog.Logger, now time.Time, reason string, registered bool) {
-	if !registered && reason == l.reason && !l.at.IsZero() && now.Sub(l.at) < repeatedFailureLogEvery {
+	same := reason == l.reason && !l.at.IsZero()
+	if !registered && same && now.Sub(l.at) < repeatedFailureLogEvery {
 		l.suppressed++
 		return
+	}
+	if l.suppressed > 0 && !same {
+		log.Warn("connection failures not logged", "reason", l.reason, "count", l.suppressed)
+		l.suppressed = 0
 	}
 	if l.suppressed > 0 {
 		log.Warn("connection ended", "reason", reason, "suppressed_since_last", l.suppressed)

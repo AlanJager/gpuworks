@@ -30,6 +30,7 @@ const (
 	answerUpgrade   = "upgrade"   // a cluster upgrade: 503, Retry-After 5, product error
 	answerAuth      = "auth"      // 401 before the upgrade
 	answerEntry503  = "entry-503" // an entry layer's own 503: no Retry-After, no refusal code
+	answerRevoked   = "revoked"   // a revoked member: 503, the refusal code, no Retry-After
 	answerBadToken  = "bad_token" // upgraded, then the handshake rejects the token
 	answerHandshake = "handshake" // upgraded and the hello read: the control plane serves
 	// answerServedPrefix, followed by a duration ("served 35s"): the server
@@ -97,6 +98,11 @@ func (s *controlPlaneScript) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"the control-plane cluster is being upgraded; the request was not processed","code":"CLUSTER_UPGRADE_IN_PROGRESS"}` + "\n"))
 	case answerAuth:
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	case answerRevoked:
+		// answerNotReady for a code that persists: no Retry-After.
+		w.Header().Set(proto.RefusalHeader, proto.RefusalMemberRevoked)
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
 	case answerEntry503:
 		// HAProxy's answer when no server is available (errorfile 503).
 		w.Header().Set("Cache-Control", "no-cache")
@@ -378,7 +384,8 @@ func TestAgentRecentLossCapEnds(t *testing.T) {
 
 // Repeated refusals with one reason write one warning a minute, saying how
 // many they held back; a new reason, or the end of a session the server had
-// accepted, is written at once.
+// accepted, is written at once, after the count still held back for the old
+// reason, under that reason.
 func TestRepeatedConnectFailuresWarnOnceAMinute(t *testing.T) {
 	var out strings.Builder
 	log := slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
@@ -398,10 +405,29 @@ func TestRepeatedConnectFailuresWarnOnceAMinute(t *testing.T) {
 	want := strings.Join([]string{
 		`level=WARN msg="connection ended" reason=ws_upgrade`,
 		`level=WARN msg="connection ended" reason=ws_upgrade suppressed_since_last=23`,
-		`level=WARN msg="connection ended" reason=transport suppressed_since_last=5`,
+		`level=WARN msg="connection failures not logged" reason=ws_upgrade count=5`,
+		`level=WARN msg="connection ended" reason=transport`,
 		`level=WARN msg="connection ended" reason=transport`,
 	}, "\n") + "\n"
 	if out.String() != want {
 		t.Fatalf("warnings:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
+// The cap after a loss is for a control plane that does not answer. One that
+// answers and refuses keeps the full sequence, also within 10 minutes of a
+// served session: an authentication refusal, and a member revoked (or in
+// another state an operator has to end) while it served, which the fleet
+// must not poll every few seconds.
+func TestAgentAnsweredRefusalsAfterALossKeepTheFullBackoff(t *testing.T) {
+	for name, answer := range map[string]string{"401": answerAuth, "member_revoked": answerRevoked} {
+		t.Run(name, func(t *testing.T) {
+			waits := runScripted(t, 0, answerServedPrefix+"10m", answer, answer, answer, answer, answer, answer, answer)
+			checkWaits(t, waits, []waitWindow{
+				fastWindow,
+				exactly(time.Second), exactly(2 * time.Second), exactly(4 * time.Second), exactly(8 * time.Second),
+				exactly(16 * time.Second), exactly(30 * time.Second), exactly(30 * time.Second),
+			})
+		})
 	}
 }

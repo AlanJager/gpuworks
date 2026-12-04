@@ -104,9 +104,12 @@ func (p *reconnectPolicy) draw(n time.Duration) time.Duration {
 //   - A session dropped sooner after the server accepted it climbs the
 //     sequence, so a server that accepts and drops at once is not
 //     redialled in a loop.
-//   - A connect that got no answer from the control plane, within
-//     recentLossWindow of a loss, waits at most recentLossMax; otherwise it
-//     climbs the usual 1, 2, 4 … 30 s.
+//   - A connect that got no answer from the control plane (no HTTP answer,
+//     or a 5xx with neither Retry-After nor a refusal code), within
+//     recentLossWindow of a loss, waits at most recentLossMax. Any other
+//     failure climbs the usual 1, 2, 4 … 30 s: one the control plane
+//     answered and refused (an authentication refusal, a state an operator
+//     has to end, conn.ControlPlaneAnswered), or one long after a loss.
 func (p *reconnectPolicy) next(now time.Time, registered bool, served time.Duration, err error) time.Duration {
 	if d, ok := conn.RetryLaterDelay(err); ok {
 		p.backoff.reset()
@@ -118,7 +121,7 @@ func (p *reconnectPolicy) next(now time.Time, registered bool, served time.Durat
 		return p.draw(fastReconnectWindow)
 	}
 	d := p.backoff.next()
-	if registered || p.lostAt.IsZero() || now.Sub(p.lostAt) >= recentLossWindow {
+	if registered || conn.ControlPlaneAnswered(err) || p.lostAt.IsZero() || now.Sub(p.lostAt) >= recentLossWindow {
 		return d
 	}
 	d = min(d, recentLossMax)

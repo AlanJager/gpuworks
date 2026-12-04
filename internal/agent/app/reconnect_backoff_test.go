@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -113,5 +114,35 @@ func TestReconnectDelayAcceptThenDropIsNotCappedByARecentLoss(t *testing.T) {
 		if d := p.next(policyStart.Add(time.Minute), true, 0, errNoAnswer); d != want {
 			t.Fatalf("accept-then-drop %d = %v, want %v", i, d, want)
 		}
+	}
+}
+
+// draw without an injected source uses math/rand, within [0, n).
+func TestReconnectPolicyDrawsFromMathRand(t *testing.T) {
+	p := newReconnectPolicy()
+	if d := p.draw(0); d != 0 {
+		t.Fatalf("draw(0) = %v", d)
+	}
+	for range 100 {
+		if d := p.draw(time.Second); d < 0 || d >= time.Second {
+			t.Fatalf("draw(1s) = %v", d)
+		}
+	}
+}
+
+// The agent's own wait, when no test replaces it, waits on a timer and gives
+// up when the context ends.
+func TestAgentSleepWaitsOnATimerUntilCancelled(t *testing.T) {
+	a := newTestAgent(t, Config{})
+	if !a.sleep(t.Context(), time.Millisecond) {
+		t.Fatal("a 1ms wait was cut short")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if a.sleep(ctx, time.Hour) {
+		t.Fatal("a wait on a cancelled context ran out")
+	}
+	if a.clock().IsZero() {
+		t.Fatal("the agent's clock reads zero")
 	}
 }

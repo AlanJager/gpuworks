@@ -52,20 +52,50 @@ type RetryLaterError struct {
 func (e *RetryLaterError) Error() string { return e.err.Error() }
 func (e *RetryLaterError) Unwrap() error { return e.err }
 
+// AnsweredRefusalError is a connect the control plane answered and refused
+// without saying when to come back: an authentication refusal or another 4xx,
+// a refusal code of a state an operator has to end, or a 5xx that carries
+// Retry-After or a refusal code yet is not a come-back-later answer. Unlike
+// a connect that got no answer, it says the control plane is there and
+// refused this agent, so the caller keeps its full backoff.
+type AnsweredRefusalError struct {
+	Status int
+	// Refusal is the refusal header's code; "" when it gave none.
+	Refusal string
+	err     error
+}
+
+func (e *AnsweredRefusalError) Error() string { return e.err.Error() }
+func (e *AnsweredRefusalError) Unwrap() error { return e.err }
+
+// ControlPlaneAnswered reports whether err is a connect the control plane
+// answered and refused (AnsweredRefusalError, or a come-back-later
+// RetryLaterError). A connect that got no HTTP answer (refused, reset,
+// timed out, a TLS failure) or a 5xx with neither Retry-After nor a refusal
+// code (an entry layer's own answer while it has no member to send to) is
+// not one: the control plane did not say anything.
+func ControlPlaneAnswered(err error) bool {
+	var refused *AnsweredRefusalError
+	var later *RetryLaterError
+	return errors.As(err, &refused) || errors.As(err, &later)
+}
+
 // retryLaterOf is err, the failure of a connect answered with resp, marked
-// as a refusal to come back later when resp says so. now reads a Retry-After
-// given as a date.
+// as a refusal to come back later when resp says so, or as a refusal the
+// control plane answered (AnsweredRefusalError) when it said something
+// else. now reads a Retry-After given as a date.
 func retryLaterOf(resp *http.Response, err error, now time.Time) error {
 	if resp == nil || err == nil {
 		return err
 	}
-	if resp.StatusCode != http.StatusServiceUnavailable && resp.StatusCode != http.StatusTooManyRequests {
-		return err
-	}
 	after, hasAfter := parseRetryAfter(resp.Header.Get("Retry-After"), now)
 	refusal := strings.TrimSpace(resp.Header.Get(proto.RefusalHeader))
-	if (!hasAfter && refusal == "") || proto.RefusalPersists(refusal) {
-		return err
+	if resp.StatusCode >= 500 && !hasAfter && refusal == "" {
+		return err // an entry layer's own answer: nothing from the control plane
+	}
+	laterStatus := resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests
+	if !laterStatus || (!hasAfter && refusal == "") || proto.RefusalPersists(refusal) {
+		return &AnsweredRefusalError{Status: resp.StatusCode, Refusal: safeRefusalCode(refusal), err: err}
 	}
 	if !hasAfter {
 		after = proto.ConnectRetryAfterSeconds * time.Second

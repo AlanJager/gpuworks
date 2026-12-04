@@ -10,8 +10,10 @@ package proto
 // not the agent's guess, says when to come back.
 const (
 	// RefusalHeader names, on such a refusal, why the server refused. The
-	// agent only looks at whether it is there; the codes are diagnostics and
-	// may change between releases.
+	// agent looks at whether it is there, and at whether the code is one of
+	// a state an operator has to end (RefusalPersists), whose codes keep
+	// their meaning; any other code is a diagnostic and may change between
+	// releases.
 	RefusalHeader = "X-Gpuworks-Refusal"
 	// RefusalStopping is the code of a connect refused because the server
 	// process, or the business generation that admitted the request, is

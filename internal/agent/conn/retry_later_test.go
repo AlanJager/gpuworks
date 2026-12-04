@@ -103,6 +103,10 @@ func TestConnectRefusalSaysWhenToComeBack(t *testing.T) {
 			http.Error(w, "not served on this address", http.StatusNotFound)
 		}, false, 0, ""},
 	}
+	// The answers that say nothing from the control plane: an entry layer's
+	// own 5xx, with neither header. Every other answer is the control plane
+	// speaking, refusing or asking the agent back.
+	unanswered := map[string]bool{"bare 503 says nothing about when": true, "unreadable Retry-After alone": true}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := dialOnce(t, tc.answer)
@@ -120,8 +124,18 @@ func TestConnectRefusalSaysWhenToComeBack(t *testing.T) {
 			if ok != tc.later {
 				t.Fatalf("RetryLaterDelay ok = %v, want %v", ok, tc.later)
 			}
+			if got := ControlPlaneAnswered(err); got == unanswered[tc.name] {
+				t.Fatalf("ControlPlaneAnswered = %v, want %v (err %v)", got, !unanswered[tc.name], err)
+			}
 			if !tc.later {
+				var refused *AnsweredRefusalError
+				if errors.As(err, &refused) && (refused.Error() == "" || refused.Status < 400) {
+					t.Fatalf("answered refusal %+v", refused)
+				}
 				return
+			}
+			if later.Error() == "" {
+				t.Fatal("a come-back-later error has no text")
 			}
 			if tc.name == "Retry-After as a date" {
 				if later.After < 59*time.Minute {
@@ -174,6 +188,9 @@ func TestConnectWithoutAnAnswerKeepsTheBackoff(t *testing.T) {
 	} {
 		if d, ok := RetryLaterDelay(err); ok {
 			t.Errorf("%s: RetryLaterDelay = %v, want the caller's backoff (err %v)", name, d, err)
+		}
+		if name != "handshake reject" && ControlPlaneAnswered(err) {
+			t.Errorf("%s: the control plane answered, want no answer (err %v)", name, err)
 		}
 	}
 }

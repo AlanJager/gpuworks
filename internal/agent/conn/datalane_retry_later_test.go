@@ -162,3 +162,17 @@ func TestDataLaneRedialDelayOrder(t *testing.T) {
 		t.Fatalf("network error in the window: %v, attempt %d; want the third backoff step", d, attempt)
 	}
 }
+
+// The data lane's own wait, when no test replaces it, waits on a timer and
+// gives up when the connection's context ends.
+func TestDataLaneWaitsOnATimerUntilCancelled(t *testing.T) {
+	c := New(Credentials{NodeToken: "secret"}, nil, nil, capabilityProber{}, nil)
+	if !c.waitRedial(t.Context(), time.Millisecond) {
+		t.Fatal("a 1ms wait was cut short")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if c.waitRedial(ctx, time.Hour) {
+		t.Fatal("a wait on a cancelled context ran out")
+	}
+}
