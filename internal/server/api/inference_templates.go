@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
@@ -178,7 +179,7 @@ func (a *apiHandlers) getInferenceTemplate(w http.ResponseWriter, r *http.Reques
 	}
 	view := dto.InferenceTemplateDetail{
 		InferenceTemplate: inferenceTemplateView(*model),
-		CanDelete:         model.Source == "user" && canRequestAdminWrite(r),
+		CanDelete:         model.Source == "user" && canRequest(r, auth.ActionTemplatesManage),
 	}
 	detected, err := a.d.Store.ListDistinctDetectedGPUs()
 	if err != nil {

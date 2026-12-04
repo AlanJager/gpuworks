@@ -29,6 +29,10 @@ type Claims struct {
 	// from the database on every request; it is never signed into a token
 	// nor read from one, and a platform token never carries it.
 	LocalAdmin bool `json:"-"`
+	// TenantID is the tenant of the user's account (ADR 0094), filled by
+	// the server from the database like LocalAdmin and never signed; zero
+	// is read as the default tenant (InDefaultTenant).
+	TenantID uint `json:"-"`
 }
 
 // TokenSigner creates and validates compact HMAC-SHA256 bearer tokens.

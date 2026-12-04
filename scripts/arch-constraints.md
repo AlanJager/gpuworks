@@ -1312,6 +1312,26 @@ grep -rnoE 'extapi\.(Kind[A-Z][A-Za-z0-9]*|[A-Z][A-Za-z0-9]*V[0-9]+)\b' internal
 （如 `combineHoldsLocked`）也不在 grep 里，由 `pushstate` 的 `TestTheFrameworkNamesNoKindCode` 按语法树拦住：描述文件以外的文件
 不得引用描述文件里声明的任何名字（`kinds.go` 登记描述变量除外）。
 
+### role_checks_outside_ceiling（初值 22，2026-12-03 降到 2）
+
+意图：哪种角色能做什么只由核心的角色上限回答（`internal/server/auth/action_ceiling.go` 的 `RoleCeiling`，
+[ADR 0101](../docs/adr/0101-action-authorization.md) 决策 3、4）；其余调用方问上限（`auth.Claims` 的 `May`、`Ceiling`、
+`PlatformAdministrator`），或用 `store.User` 上定义存储角色的两个方法 `IsAdmin` 与 `IsLocalAdmin`。计数对象是
+`internal/server/**` 生产代码里把角色（名字以 `role`/`Role` 结尾的变量或字段，如 `c.Role`、`userRole`）与管理员角色（字面量 `"admin"`，或名字以 `RoleAdmin`、`AdminRole`/`adminRole` 结尾的常量）比较的行：`==`、`!=`、`switch` 的 `case` 分支与 `strings.EqualFold`，单位是**行**。
+
+```sh
+grep -rnE '\b[A-Za-z_.]*[Rr]ole *(==|!=) *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)\b)|("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)) *(==|!=) *[A-Za-z_.]*[Rr]ole\b|\bcase +("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin))( *,[^:]*)? *:|EqualFold\([^)]*[Rr]ole[^)]*, *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin))\)|EqualFold\( *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)) *,[^)]*[Rr]ole[^)]*\)' internal/server --include='*.go' \
+  | grep -v '_test\.go:' | grep -v '^internal/server/auth/action_ceiling\.go:' | grep -c .
+```
+
+排除：测试文件；上限函数自己的文件。初值 22：ADR 0101 数到的 20 处（`api` 14 处，`proxy/playground.go` 2 处，
+`pluginbridge/forward.go` 1 处，store 3 处），加上 `app` 里经本地常量 `adminRole` 比较的 2 处（谁看得到管理员横幅与插件健康横幅）；
+上限函数替换角色判断后为 2：只剩 `store.User.IsAdmin` 与 `IsLocalAdmin`。只数与管理员角色的比较，
+所以聊天消息的 `role`（`"user"`、`"assistant"`）、集群成员的 `"voter"`、部署组件的 `"primary"` 不在内。看不到的：
+先把角色读进名字不以 role 结尾的变量（如 `admin := c.Role; if admin == …`），或 `switch` 的分支值是别的名字，这种写法在评审里拦；store 的 SQL 里按
+`role = 'admin'` 过滤的两处（`cluster_admission.go` 核对签发邀请的人是管理员，`user_identities.go` 数剩下的本地管理员）
+是查询条件，不是 Go 的比较，不在计数之内，它们在 ADR 0094 第 3 步按租户收窄。
+
 ---
 
 ## 依赖方向检查

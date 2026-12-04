@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -25,7 +26,7 @@ var streamAuthRecheck = time.Second
 // The UI re-fetches affected resources on each event (events carry no payload),
 // which keeps the stream tiny and the client logic idempotent.
 func (a *apiHandlers) events(w http.ResponseWriter, r *http.Request) {
-	if !a.managementStreamAllowed(r, false) {
+	if !a.managementStreamAllowed(r, auth.NoAction) {
 		return
 	}
 	fl, ok := w.(http.Flusher)
@@ -58,7 +59,7 @@ func (a *apiHandlers) events(w http.ResponseWriter, r *http.Request) {
 		case <-authTicker.C:
 			// The clock catches what no event here announces: a login
 			// that expires, and one revoked by another process (reset-password).
-			if !a.managementStreamAllowed(r, false) {
+			if !a.managementStreamAllowed(r, auth.NoAction) {
 				return
 			}
 		case ev := <-sub.C():
@@ -66,7 +67,7 @@ func (a *apiHandlers) events(w http.ResponseWriter, r *http.Request) {
 			// for every other change made the session table's read rate the
 			// fleet's change rate times the open consoles.
 			if ev.Topic == "management-session" {
-				if !a.managementStreamAllowed(r, false) {
+				if !a.managementStreamAllowed(r, auth.NoAction) {
 					return
 				}
 				continue

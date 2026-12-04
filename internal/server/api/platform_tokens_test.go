@@ -20,6 +20,7 @@ type tokenRig struct {
 	t       *testing.T
 	h       http.Handler
 	st      *store.Store
+	signer  *auth.TokenSigner
 	session string
 }
 
@@ -48,7 +49,7 @@ func newTokenRig(t *testing.T, with ...func(*Deps)) *tokenRig {
 	for _, f := range with {
 		f(&deps)
 	}
-	return &tokenRig{t: t, h: Router(deps), st: st, session: session}
+	return &tokenRig{t: t, h: Router(deps), st: st, signer: signer, session: session}
 }
 
 func (r *tokenRig) do(bearer, method, path, body string) *httptest.ResponseRecorder {

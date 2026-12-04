@@ -328,6 +328,7 @@
     "MANAGEMENT_ORIGIN_REJECTED": "Cross-origin management requests are not allowed.",
     "AUTHENTICATION_REQUIRED": "Authentication is required.",
     "ADMINISTRATOR_REQUIRED": "Administrator permissions are required.",
+    "ACTION_NOT_ALLOWED": "You are not allowed to perform the action “{{action}}”.",
     "HOST_ADDRESS_REQUIRED": "The compute node address is required for a server-initiated connection.",
     "INSTANCE_RESTART_REQUIRED": "Opening a port for the agent restarts the instance; confirm to continue.",
     "SERVER_DIAL_LISTEN_INVALID": "The agent listen address “{{address}}” is invalid: use host:port, for example 0.0.0.0:18800.",

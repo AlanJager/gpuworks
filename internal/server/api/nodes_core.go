@@ -14,6 +14,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/rpccontext"
@@ -243,7 +244,7 @@ func (a *apiHandlers) getNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := a.nodeView(n)
-	if claims, ok := a.claimsFromRequest(r); ok && claims.Role == "admin" {
+	if claims, ok := a.claimsFromRequest(r); ok && claims.May(auth.ActionNodesAccess) {
 		view = a.nodeViewWithToken(n)
 	}
 	views := []dto.Node{view}
@@ -266,7 +267,7 @@ const nodeDoctorTimeout = 2 * time.Minute
 func (a *apiHandlers) nodeDoctor(w http.ResponseWriter, r *http.Request) {
 	if a.d.NodeDoctor != nil {
 		claims, ok := a.claimsFromRequest(r)
-		out, err := a.d.NodeDoctor.Diagnose(r.Context(), chi.URLParam(r, "uuid"), ok && claims.Role == "admin")
+		out, err := a.d.NodeDoctor.Diagnose(r.Context(), chi.URLParam(r, "uuid"), ok && claims.May(auth.ActionNodesAccess))
 		if err != nil {
 			status := http.StatusConflict
 			if errors.Is(err, store.ErrNotFound) {

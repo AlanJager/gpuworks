@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // TenantID names a tenant (ADR 0094).
@@ -14,7 +16,8 @@ type TenantID uint
 // in it, and so is every account made until a second tenant can be created,
 // so an installation with this one tenant behaves as it did before tenants
 // existed. A row that names no tenant is refused, not put here (decision 6).
-const DefaultTenantID TenantID = 1
+// The role ceiling reads the same value (auth.DefaultTenantID).
+const DefaultTenantID TenantID = auth.DefaultTenantID
 
 // DefaultTenantSlug is the slug of DefaultTenantID.
 const DefaultTenantSlug = "default"

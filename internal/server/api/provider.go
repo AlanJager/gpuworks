@@ -431,13 +431,6 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "security is set through PATCH /api/v1/security/settings", map[string]any{"setting": key, "route": "/api/v1/security/settings"})
 		return
 	}
-	if key == store.SettingTerminalPolicy.String() && !a.requireManagementAdmin(w, r) {
-		// This route only requires an authenticated user, but these values
-		// govern a feature that hands out a root shell on every GPU node:
-		// without this check a non-admin could re-enable a terminal an admin
-		// switched off, or raise the concurrency limits.
-		return
-	}
 	// A setting's value is JSON whose shape the key decides, so it is read
 	// as bytes, refused unless it is one JSON value, decoded by the keys the
 	// API validates itself below, and checked as the key's type before it is
@@ -477,13 +470,16 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if key == store.SettingDeploymentPolicy.String() {
-		if body, err = a.deploymentPolicyBody(w, r, body); err != nil {
+		if body, err = a.deploymentPolicyBody(w, body); err != nil {
 			return
 		}
 	}
 	if key == store.SettingTerminalPolicy.String() {
-		// Start from the defaults so a partial body keeps documented values
-		// instead of silently zeroing a limit.
+		// These values govern a feature that hands out a root shell on
+		// every GPU node; the route's settings.manage, an administrator's
+		// action, keeps a member from re-enabling a terminal an
+		// administrator switched off. Start from the defaults so a partial
+		// body keeps documented values instead of silently zeroing a limit.
 		cfg := store.DefaultTerminalSettings()
 		if !decodeJSONBytes(w, body, &cfg, jsonBody{}) {
 			return

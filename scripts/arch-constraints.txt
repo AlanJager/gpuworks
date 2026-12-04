@@ -90,3 +90,4 @@ kv_backend_id_literals	0	max
 feature_key_literals_in_core	0	max
 published_tags_outside_grammar	120	max
 pushstate_kind_refs_outside_descriptors	0	max
+role_checks_outside_ceiling	2	max

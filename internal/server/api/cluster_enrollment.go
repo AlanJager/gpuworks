@@ -88,7 +88,8 @@ func ClusterEnrollmentRouter(ctx context.Context, d ClusterEnrollmentDeps) (http
 			next.ServeHTTP(w, r)
 		})
 	})
-	r.With(managementAdmin(d.Store, d.Signer)).Post("/api/v1/cluster/invitations", a.invite)
+	// Inviting a member configures the server (ADR 0101 decision 4).
+	r.With(enrollmentAction(d.Store, d.Signer, auth.ActionServerConfigure)).Post("/api/v1/cluster/invitations", a.invite)
 	r.Post("/api/v1/cluster/enrollment/certificate", a.enroll)
 	r.Post("/api/v1/cluster/enrollment/certificate/recover", a.recoverCertificate)
 	return r, nil
