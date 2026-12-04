@@ -56,7 +56,7 @@ specs:
     HF_HUB_OFFLINE: '1'
   assets:
   - file: assets/gpuworks-qwen-audio-jev-runtime.tar.gz
-    sha256: 22412fdb67f53c9c7af3752a20283ff1a0be14bb7a2d09bd9bad11f841358df8
+    sha256: 7a7e7c5b3ed07a80fab5802ef08047d851f08d7316e229114bc3029275d62bdc
     unpack_to: /opt/gpuworks/runtime
   entrypoint:
   - python3

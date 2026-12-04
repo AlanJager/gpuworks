@@ -27,7 +27,8 @@ BUNDLES = {
                    "convaiinnovations/laya-typed-decisions"),
     },
     "gpuworks-qwen-audio-jev-runtime.tar.gz": {
-        "sources": ("gpuworks_serve.py", "qwen_audio_jev_adapter.py"),
+        "sources": ("gpuworks_serve.py", "qwen_audio_jev_adapter.py", "qwen_audio_jev_chat.py",
+                    "qwen_audio_jev_request.py"),
         "models": ("funaudiollm/qwen-audio-3.1-jev-tiny", "funaudiollm/qwen-audio-3.1-jev"),
     },
 }

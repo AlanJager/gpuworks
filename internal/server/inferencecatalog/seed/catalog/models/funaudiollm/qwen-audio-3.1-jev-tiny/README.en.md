@@ -18,7 +18,7 @@ Qwen-Audio-3.1-Jev-Tiny is a compact audio decision model from the Qwen Audio te
 ```bash
 curl "$GPUWORKS_URL/v1/systemone" -H "Authorization: Bearer $GPUWORKS_API_KEY" -H "Content-Type: application/json" -d '{
   "model": "<service name>",
-  "state": "instrument classification",
+  "state": "",
   "audios": ["data:audio/wav;base64,<BASE64_WAV>"],
   "questions": {
     "instrument": {
@@ -30,10 +30,26 @@ curl "$GPUWORKS_URL/v1/systemone" -H "Authorization: Bearer $GPUWORKS_API_KEY" -
 }'
 ```
 
+## Request and answer fields
+
+Beyond the System One protocol, `/v1/systemone` uses these fields for audio and score mapping:
+
+| Field | Where | Meaning |
+|---|---|---|
+| `state` | request | Required by the protocol; may be an empty string. The runtime does not pass it to the model: the only state the model sees is each clip's id (`audio_0`, `audio_1`) and role. The Playground decision form sends only `state` and `questions`, so without `audios` the clips are read from a JSON `state.audios` |
+| `audios` | request | 1–2 `data:audio/wav;base64,...` entries; a single string is accepted for one clip |
+| `audio_roles` | request, optional | One role name per clip, as many as `audios`; defaults to `input` for one clip and `reference`, `comparison` for two |
+| `questions.<id>.score_values` | request, optional, `score` only | One finite number per level, as many as `criteria` |
+| `mapped_score` | answer, only with `score_values` | `sum(probabilities[i] * score_values[i])` |
+| `score_mapping` | answer, only with `score_values` | The `values` used and the formula |
+
+- At most 16 questions per request; each question is one forward pass.
+- Audio must be PCM (8/16/24/32-bit) or IEEE-float (32/64-bit) WAV at 8–192 kHz; other formats return 400 `unsupported_audio`.
+- Playground Chat reads audio from `input_audio` (base64) or `audio_url` (data URLs only; remote URLs are not fetched). More than 2 clips return 400; a message without audio returns usage instructions and does not run the model.
+
 ## Notes
 
 - Weight size is ~1.88 GB (BF16); requires a single NVIDIA Ampere+ GPU (CC >= 8.0) with at least 6 GiB memory.
-- Decodes PCM and IEEE-float WAV files natively without requiring ffmpeg.
 - Model code ships with the weights (`configuration_jev.py`, `audio_jev.py`, `modeling_jev.py`); the runtime verifies each file against the SHA-256 pinned in the template before executing it.
 - License: CC BY-NC-SA 4.0 (non-commercial).
 - Upstream repository: <https://github.com/QwenAudio/Qwen-Audio-Jev>
