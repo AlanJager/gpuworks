@@ -63,6 +63,9 @@ type materialEligibility struct {
 	// majority answered.
 	contact   func(context.Context) bool
 	contactAt time.Time
+	// peerRecheck wakes the asking of the peers while a renewal is in
+	// flight (material_peer_recheck.go); nil when none is.
+	peerRecheck chan struct{}
 }
 
 func newMaterialEligibility(now func() time.Time, prove func(context.Context) (bool, error), interval time.Duration) *materialEligibility {
@@ -192,6 +195,9 @@ func (e *materialEligibility) eligibleForResult(minRemaining time.Duration) (boo
 	}
 	now := e.now()
 	remaining := e.deadline.Sub(now)
+	if e.proving.Load() && !e.deadline.IsZero() && !now.Before(e.deadline.Add(-e.timing.margin())) {
+		e.wakePeerRecheck()
+	}
 	if !e.deadline.IsZero() && !now.Before(e.deadline) {
 		// A reproof that has not finished is not a negative answer. A successor
 		// proof that started while the last result was still valid, or one that
@@ -351,7 +357,9 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	// leader writer while this proof is still publishing its result.
 	e.proving.Store(true)
 	defer e.proving.Store(false)
+	stopRecheck := e.startPeerRecheck(proofCtx)
 	ready, err := e.prove(proofCtx)
+	stopRecheck()
 	peersAnswered, checkedAt := e.askPeersAfter(ctx, started, ready, err)
 	e.mu.Lock()
 	if peersAnswered && checkedAt.After(e.contactAt) {

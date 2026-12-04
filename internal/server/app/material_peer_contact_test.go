@@ -6,6 +6,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,20 +60,32 @@ func TestPeersAnswerCountsAnyHTTPAnswer(t *testing.T) {
 		name    string
 		members []store.ClusterTransportMember
 		want    bool
+		// failed names each peer that did not answer.
+		failed []string
 	}{
-		{"a 404 from one of two", []store.ClusterTransportMember{self, notFound, down}, true},
-		{"a 503 from one of two", []store.ClusterTransportMember{self, unavailable, silent}, true},
-		{"neither of two", []store.ClusterTransportMember{self, down, silent}, false},
-		{"one of four is not half", []store.ClusterTransportMember{self, notFound, down, silent, member(6, nil, closedURL)}, false},
-		{"two of four", []store.ClusterTransportMember{self, notFound, unavailable, down, silent}, true},
-		{"alone", []store.ClusterTransportMember{self}, false},
+		{"a 404 from one of two", []store.ClusterTransportMember{self, notFound, down}, true, []string{"member 4 "}},
+		{"a 503 from one of two", []store.ClusterTransportMember{self, unavailable, silent}, true, []string{"member 5 "}},
+		{"neither of two", []store.ClusterTransportMember{self, down, silent}, false, []string{"member 4 ", "member 5 "}},
+		{"one of four is not half", []store.ClusterTransportMember{self, notFound, down, silent, member(6, nil, closedURL)}, false, []string{"member 4 ", "member 5 ", "member 6 "}},
+		{"two of four", []store.ClusterTransportMember{self, notFound, unavailable, down, silent}, true, []string{"member 4 ", "member 5 "}},
+		{"alone", []store.ClusterTransportMember{self}, false, []string{"no peer to ask"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 			defer cancel()
 			started := time.Now()
-			if got := askPeersForContact(ctx, tc.members, self.ID, client); got != tc.want {
-				t.Fatalf("peers answered=%v, want %v", got, tc.want)
+			got, failures := askPeersForContact(ctx, tc.members, self.ID, client)
+			if got != tc.want {
+				t.Fatalf("peers answered=%v, want %v (failures %q)", got, tc.want, failures)
+			}
+			slices.Sort(failures)
+			if len(failures) != len(tc.failed) {
+				t.Fatalf("failures %q, want one for each of %q", failures, tc.failed)
+			}
+			for i, prefix := range tc.failed {
+				if !strings.HasPrefix(failures[i], prefix) {
+					t.Fatalf("failures %q, want one for each of %q", failures, tc.failed)
+				}
 			}
 			if took := time.Since(started); took > 5*time.Second {
 				t.Fatalf("the check took %s past its context", took)

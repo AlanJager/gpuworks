@@ -172,3 +172,32 @@ func TestExpiredProofReopensOnlyOnSuccess(t *testing.T) {
 		t.Fatal("a successful renewal did not reopen admission")
 	}
 }
+
+// Peers that answer throughout do not reopen an expired proof either: every
+// renewal fails fast without an answer, so none extends the lifetime, and
+// admission ends at the window. The renewals after it, with the peers still
+// answering, keep it closed until a renewal succeeds. Only the latch an
+// expiry sets holds this.
+func TestExpiredProofStaysClosedWhilePeersAnswer(t *testing.T) {
+	timing := materialProofTimingFor(storagetier.SlowStorage)
+	window := timing.window()
+	success := 2 * window
+	line := runCarryOver(t, carryOverStep, success+timing.interval+carryOverStep, func(time.Duration) bool { return true }, success)
+	closed, reopened := time.Duration(0), time.Duration(0)
+	for i, admitted := range line.admitted {
+		switch {
+		case !admitted && closed == 0:
+			closed = at(i)
+		case closed > 0 && at(i) < success && admitted:
+			t.Fatalf("admitted again at %s after closing at %s, before any success, with the peers answering", at(i), closed)
+		case at(i) >= success && admitted && reopened == 0:
+			reopened = at(i)
+		}
+	}
+	if closed == 0 || closed > window+carryOverStep {
+		t.Fatalf("admission closed at %s, want by the window %s", closed, window)
+	}
+	if reopened == 0 {
+		t.Fatal("a successful renewal did not reopen admission")
+	}
+}

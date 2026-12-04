@@ -4,9 +4,11 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"sync"
-	"sync/atomic"
 
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -27,57 +29,100 @@ const materialPeerContactPath = materialReplicaPath
 // members other than this one answered: with this member, a majority. ctx
 // bounds the whole check.
 func (a *App) peersAnswer(ctx context.Context) bool {
-	if a == nil || a.store == nil {
+	if a == nil {
 		return false
 	}
-	route, ok := a.store.ClusterSessionRoute()
+	return peersAnswerFor(ctx, a.store, func() (*enrollmentBundle, error) {
+		return readEnrollmentBundle(a.cfg.DataDir, false)
+	}, a.log)
+}
+
+// peersAnswerFor is peersAnswer for a store and this member's enrollment
+// identity. A check that does not find a majority logs why, with a stable
+// reason: what it could not ask, or each peer that did not answer.
+func peersAnswerFor(ctx context.Context, st *store.Store, loadIdentity func() (*enrollmentBundle, error), log *slog.Logger) bool {
+	unanswered := func(reason string, args ...any) bool {
+		if log != nil {
+			log.Warn("cluster peers did not answer this member", append([]any{"reason", reason}, args...)...)
+		}
+		return false
+	}
+	if st == nil {
+		return unanswered("store_unavailable")
+	}
+	route, ok := st.ClusterSessionRoute()
 	if !ok || route.ID == 0 {
-		return false
+		return unanswered("member_identity_unknown")
 	}
-	members, ok := a.store.ConfirmedClusterMembership(processMaterialProofTiming().unconfirmedLimit())
+	members, ok := st.ConfirmedClusterMembership(processMaterialProofTiming().unconfirmedLimit())
 	if !ok {
-		return false
+		return unanswered("membership_unconfirmed")
 	}
-	bundle, err := readEnrollmentBundle(a.cfg.DataDir, false)
-	if err != nil || bundle == nil {
-		return false
+	bundle, err := loadIdentity()
+	if err == nil && bundle == nil {
+		err = errors.New("no enrollment identity")
 	}
-	return askPeersForContact(ctx, members, route.ID, func(peer store.ClusterTransportMember) (*http.Client, error) {
+	if err != nil {
+		return unanswered("enrollment_identity_unavailable", "error", err)
+	}
+	answered, failures := askPeersForContact(ctx, members, route.ID, func(peer store.ClusterTransportMember) (*http.Client, error) {
 		return memberMaterialClient(bundle, peer.EnrollmentOrigin, peer.KeyFingerprint)
 	})
+	if !answered {
+		return unanswered("peers_silent", "members", len(members), "failures", failures)
+	}
+	return true
 }
 
 // askPeersForContact asks each member other than self once, in parallel, and
-// reports whether at least len(members)/2 of them gave an HTTP answer.
-func askPeersForContact(ctx context.Context, members []store.ClusterTransportMember, self uint64, client func(store.ClusterTransportMember) (*http.Client, error)) bool {
+// reports whether at least len(members)/2 of them gave an HTTP answer, and
+// for each peer that did not, its ID, origin and error.
+func askPeersForContact(ctx context.Context, members []store.ClusterTransportMember, self uint64, client func(store.ClusterTransportMember) (*http.Client, error)) (bool, []string) {
 	need := len(members) / 2
 	if need == 0 {
-		return false
+		return false, []string{"no peer to ask"}
 	}
-	var answered atomic.Int32
+	var mu sync.Mutex
+	answered := 0
+	var failures []string
 	var asks sync.WaitGroup
 	for _, peer := range members {
-		if peer.ID == self || peer.EnrollmentOrigin == "" {
+		if peer.ID == self {
 			continue
 		}
 		asks.Go(func() {
-			c, err := client(peer)
+			err := askPeer(ctx, peer, client)
+			mu.Lock()
+			defer mu.Unlock()
 			if err != nil {
+				failures = append(failures, fmt.Sprintf("member %d at %q: %v", peer.ID, peer.EnrollmentOrigin, err))
 				return
 			}
-			defer c.CloseIdleConnections()
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, peer.EnrollmentOrigin+materialPeerContactPath, nil)
-			if err != nil {
-				return
-			}
-			response, err := c.Do(request)
-			if err != nil {
-				return
-			}
-			_ = response.Body.Close()
-			answered.Add(1)
+			answered++
 		})
 	}
 	asks.Wait()
-	return int(answered.Load()) >= need
+	return answered >= need, failures
+}
+
+// askPeer returns nil when the peer gave any HTTP answer.
+func askPeer(ctx context.Context, peer store.ClusterTransportMember, client func(store.ClusterTransportMember) (*http.Client, error)) error {
+	if peer.EnrollmentOrigin == "" {
+		return errors.New("no enrollment origin")
+	}
+	c, err := client(peer)
+	if err != nil {
+		return fmt.Errorf("client: %w", err)
+	}
+	defer c.CloseIdleConnections()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, peer.EnrollmentOrigin+materialPeerContactPath, nil)
+	if err != nil {
+		return fmt.Errorf("request: %w", err)
+	}
+	response, err := c.Do(request)
+	if err != nil {
+		return err
+	}
+	_ = response.Body.Close()
+	return nil
 }
