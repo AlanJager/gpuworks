@@ -2312,6 +2312,12 @@
       }
     },
     {
+      "term_en": "Member Clock Offset",
+      "translations": {
+        "zh": "成员时钟偏差"
+      }
+    },
+    {
       "term_en": "Key Information",
       "translations": {
         "zh": "令牌信息"
