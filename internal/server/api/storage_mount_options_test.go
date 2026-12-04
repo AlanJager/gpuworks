@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/storagerules"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
@@ -51,6 +52,12 @@ func TestStorageNodeRowsCarryTheMountOptionsCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Saved before the options were limited to 255 characters.
+	legacy, err := st.CreateStorage(&store.Storage{Name: "legacy", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+		Path: "/mnt/legacy", Export: "nas.example:/legacy", MountOptions: longOptions(storagerules.MaxMountOptionsLen + 1)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir, err := st.CreateStorage(&store.Storage{Name: "dir", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/opt/shared"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +68,7 @@ func TestStorageNodeRowsCarryTheMountOptionsCheck(t *testing.T) {
 			{ID: archive.ID, State: archiveState, Path: "/mnt/archive", Writable: true, MountOptions: archiveOptions},
 			{ID: plain.ID, State: proto.StorageStateReady, Path: "/mnt/plain", Writable: true, MountOptions: "rw,noatime"},
 			{ID: dir.ID, State: proto.StorageStateReady, Path: "/opt/shared", Writable: true},
+			{ID: legacy.ID, State: proto.StorageStateReady, Path: "/mnt/legacy", Writable: true, MountOptions: "rw,noatime"},
 		}}); err != nil {
 			t.Fatal(err)
 		}
@@ -131,6 +139,12 @@ func TestStorageNodeRowsCarryTheMountOptionsCheck(t *testing.T) {
 		if c != w {
 			t.Errorf("plain on %s: checks = %s, want %s", name, c, w)
 		}
+	}
+	// Its effective options are longer than a report holds: never compared,
+	// whatever a node (an older mount with short options here) reported.
+	tooLong := skip(messages.CheckStorageMountOptionsUnknown, store.ErrMountOptionsTooLong.Error())
+	if c := checks(legacy.ID)["current"]; c != tooLong {
+		t.Errorf("legacy storage with long options: checks = %s, want %s", c, tooLong)
 	}
 	for name, c := range checks(dir.ID) {
 		if c != na {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -15,7 +16,7 @@ const storageCheckMountOptions = "mount_options"
 
 // mountOptionsCheck compares what a node reported it mounted a storage with
 // against the storage's options now, with the agent's defaults: both sides
-// go through storagerules.EffectiveMountOptions (Storage.EffectiveMountOptions), so a storage whose options
+// go through storagerules.EffectiveMountOptions (Storage.ComparableMountOptions), so a storage whose options
 // were never changed is never reported outdated. state is the node's last
 // report, nil when it has none; existing is a node that uses a mount already
 // there, which the agent neither mounts nor unmounts.
@@ -36,7 +37,12 @@ func mountOptionsCheck(storage *store.Storage, existing, online bool, state *sto
 	case state.MountOptions == "":
 		return skip(messages.CheckStorageMountOptionsUnknown, "the node did not report the options it mounted the storage with")
 	}
-	wanted, err := storage.EffectiveMountOptions()
+	wanted, err := storage.ComparableMountOptions()
+	if errors.Is(err, store.ErrMountOptionsTooLong) {
+		// Saved before the options were limited: what a node could report
+		// would be cut off, so there is nothing to compare with.
+		return skip(messages.CheckStorageMountOptionsUnknown, err.Error())
+	}
 	if err != nil {
 		// The storage's options were validated when saved; a rule tightened
 		// since leaves nothing to compare with.
@@ -51,16 +57,4 @@ func mountOptionsCheck(storage *store.Storage, existing, online bool, state *sto
 		Params:  map[string]any{"mounted": state.MountOptions, "wanted": wanted},
 		Message: fmt.Sprintf("the node mounted the storage with %s; its options are now %s", state.MountOptions, wanted)}
 	return check
-}
-
-// existingMounts is the nodes a storage's node rows say use a mount already
-// there.
-func existingMounts(targets []store.StorageNode) map[uint]bool {
-	out := map[uint]bool{}
-	for _, target := range targets {
-		if target.NodeID != 0 && target.Existing {
-			out[target.NodeID] = true
-		}
-	}
-	return out
 }

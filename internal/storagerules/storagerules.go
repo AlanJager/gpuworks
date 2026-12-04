@@ -32,8 +32,8 @@ var optionValueRe = regexp.MustCompile(`^[A-Za-z0-9._:/-]+$`)
 // ValidateMountOptions checks a comma separated NFS mount option string against a whitelist and
 // returns it normalized (items trimmed, exact duplicates dropped). Each item is "name" or
 // "name=value"; values may only contain letters, digits and ._:/-. Unknown names, malformed items,
-// repeated names with different values, ro together with rw, and a list longer than
-// MaxMountOptionsLen are errors that name the offending item.
+// repeated names with different values, and ro together with rw are errors that name the
+// offending item.
 func ValidateMountOptions(opts string) (string, error) {
 	if strings.TrimSpace(opts) == "" {
 		return "", nil
@@ -66,11 +66,7 @@ func ValidateMountOptions(opts string) (string, error) {
 			return "", fmt.Errorf("mount options ro and rw cannot be combined")
 		}
 	}
-	normalized := strings.Join(out, ",")
-	if err := checkMountOptionsLen(normalized); err != nil {
-		return "", err
-	}
-	return normalized, nil
+	return strings.Join(out, ","), nil
 }
 
 // exportPattern is "host:/path": a host name or address (an IPv6 one in

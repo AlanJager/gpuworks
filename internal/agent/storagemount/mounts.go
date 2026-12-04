@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"gpuworks.ai/gpuworks/internal/storagerules"
 )
 
 // mountRecord is a mount this agent created, kept so it can be unmounted later, also after a
@@ -268,4 +270,15 @@ func (m *Manager) unmountOne(ctx context.Context, entries []MountEntry, r mountR
 		m.forgetMount(r.Path)
 		log.Info("storagemount: unmounted")
 	}
+}
+
+// reportableOptions is the options a mount reports: none when they are longer
+// than a node's report holds (storagerules.MaxEffectiveMountOptionsLen), which
+// only a storage saved before its options were limited has. The server then
+// says it cannot compare them, rather than comparing a cut-off value.
+func reportableOptions(opts string) string {
+	if len(opts) > storagerules.MaxEffectiveMountOptionsLen {
+		return ""
+	}
+	return opts
 }

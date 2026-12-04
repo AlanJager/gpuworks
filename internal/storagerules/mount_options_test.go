@@ -32,16 +32,25 @@ func TestEffectiveMountOptions(t *testing.T) {
 	}
 }
 
-// A storage's options are at most MaxMountOptionsLen long, the size of the
+// A storage saves options at most MaxMountOptionsLen long, the size of the
 // storages column; the defaults add at most MaxEffectiveMountOptionsLen -
-// MaxMountOptionsLen, which the node state column leaves room for.
+// MaxMountOptionsLen, which the node state column leaves room for. Only
+// saving checks the length: longer options saved before the limit still
+// validate and get their defaults, so such a storage keeps mounting.
 func TestMountOptionsLength(t *testing.T) {
 	exact := "clientaddr=" + strings.Repeat("a", MaxMountOptionsLen-len("clientaddr="))
-	if _, err := ValidateMountOptions(exact); err != nil {
+	if err := CheckMountOptionsLen(exact); err != nil {
 		t.Fatalf("options of %d characters refused: %v", len(exact), err)
 	}
-	if _, err := ValidateMountOptions(exact + "a"); err == nil {
+	if err := CheckMountOptionsLen(exact + "a"); err == nil {
 		t.Fatalf("options of %d characters accepted, the limit is %d", len(exact)+1, MaxMountOptionsLen)
+	}
+	legacy := exact + "a"
+	if v, err := ValidateMountOptions(legacy); err != nil || v != legacy {
+		t.Fatalf("ValidateMountOptions(%d characters) = %q, %v; a legacy storage must keep mounting", len(legacy), v, err)
+	}
+	if got, err := EffectiveMountOptions(legacy); err != nil || got != "rw,"+legacy+",noatime" {
+		t.Fatalf("EffectiveMountOptions(%d characters) = %q, %v", len(legacy), got, err)
 	}
 	effective, err := EffectiveMountOptions(exact)
 	if err != nil || len(effective) != MaxEffectiveMountOptionsLen {

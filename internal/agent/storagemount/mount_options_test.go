@@ -1,10 +1,13 @@
 package storagemount
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/storagerules"
 )
 
 // A storage this agent mounted reports the options it passed to mount -o,
@@ -86,5 +89,37 @@ func TestReconcileReportsNoOptionsForAMountItDidNotMakeWithThem(t *testing.T) {
 		if st := one(t, m, sp); st.State != StateReady || st.MountOptions != "" {
 			t.Fatalf("%s = %s, options %q", sp.Name+sp.Type, st.State, st.MountOptions)
 		}
+	}
+}
+
+// A storage saved before its options were limited to
+// storagerules.MaxMountOptionsLen keeps mounting and probing with them on a
+// new node: only saving checks the length (ADR 0116 decision 2). Its options
+// are longer than a node's report holds, so it reports none and the server
+// says it cannot compare them, rather than comparing a cut-off value.
+func TestALegacyStorageWithLongOptionsStillMountsAndReportsNone(t *testing.T) {
+	e := newEnv(t)
+	e.h.exports["nas:/legacy"] = fakeExport{}
+	m := e.manager()
+	sp := e.nfsSpec(9, "legacy", "nas:/legacy")
+	sp.MountOptions = "clientaddr=" + strings.Repeat("a", storagerules.MaxMountOptionsLen)
+	want := "rw," + sp.MountOptions + ",noatime"
+
+	if r := m.Probe(context.Background(), sp); !r.OK {
+		t.Fatalf("probe of a legacy storage = %+v", r)
+	}
+	st := one(t, m, sp)
+	wantState(t, st, StateReady, "")
+	mounted := false
+	for _, call := range e.h.callsTo("mount") {
+		if strings.Contains(strings.Join(call, " "), want) {
+			mounted = true
+		}
+	}
+	if !mounted {
+		t.Fatalf("mount calls %v do not pass the storage's options %q", e.h.callsTo("mount"), want)
+	}
+	if st.MountOptions != "" {
+		t.Fatalf("reported options of %d characters, want none: a report holds %d", len(st.MountOptions), storagerules.MaxEffectiveMountOptionsLen)
 	}
 }

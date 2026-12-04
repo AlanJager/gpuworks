@@ -5,8 +5,10 @@ import (
 	"strings"
 )
 
-// MaxMountOptionsLen is the longest a storage's mount options may be, the
-// size of the storages column that holds them.
+// MaxMountOptionsLen is the longest a storage's mount options may be when it
+// is saved (CheckMountOptionsLen), the size of the storages column that holds
+// them. Only saving checks it: a storage saved before the limit keeps
+// mounting with its options (ADR 0116 decision 2).
 const MaxMountOptionsLen = 255
 
 // MaxEffectiveMountOptionsLen is the longest EffectiveMountOptions returns:
@@ -42,7 +44,10 @@ func EffectiveMountOptions(user string) (string, error) {
 	return strings.Join(items, ","), nil
 }
 
-func checkMountOptionsLen(normalized string) error {
+// CheckMountOptionsLen refuses options that are longer than
+// MaxMountOptionsLen once normalized (ValidateMountOptions). Saving a storage
+// checks it; mounting does not.
+func CheckMountOptionsLen(normalized string) error {
 	if len(normalized) > MaxMountOptionsLen {
 		return fmt.Errorf("mount options are %d characters long, at most %d are allowed", len(normalized), MaxMountOptionsLen)
 	}

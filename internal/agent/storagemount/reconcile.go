@@ -169,7 +169,7 @@ func (m *Manager) reconcileNFS(ctx context.Context, sp Spec, st Status) Status {
 		}
 		st = m.finishReady(ctx, sp, st, filepath.Join(sp.Path, MetaDirName))
 		if st.State == StateReady {
-			st.MountOptions = m.ownOptions(sp.Path, e.Source)
+			st.MountOptions = reportableOptions(m.ownOptions(sp.Path, e.Source))
 		}
 		return st
 	}
@@ -220,7 +220,7 @@ func (m *Manager) reconcileNFS(ctx context.Context, sp Spec, st Status) Status {
 	m.o.Logger.Info("storagemount: mounted", "storage", sp.Name, "export", sp.Export, "path", sp.Path, "options", opts)
 	st = m.finishReady(ctx, sp, st, filepath.Join(sp.Path, MetaDirName))
 	if st.State == StateReady {
-		st.MountOptions = opts
+		st.MountOptions = reportableOptions(opts)
 	}
 	return st
 }

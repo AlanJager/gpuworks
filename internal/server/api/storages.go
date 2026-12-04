@@ -81,11 +81,11 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 		}
 	}
 	out.Writable = row.Type == proto.StorageLocal
-	existing := existingMounts(targets)
 	for i := range nodes {
 		view := a.nodeConnectionView(nodes[i])
 		node := &view
-		if !store.StorageAppliesTo(row, targets, node) {
+		onNode, applies := store.StorageOnNode(row, targets, node)
+		if !applies {
 			continue
 		}
 		status := dto.StorageNodeStatus{NodeUUID: node.UUID, NodeName: nodeDisplayName(node), State: "unknown"}
@@ -111,7 +111,7 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 		if !online {
 			status.State, status.NeedsOwnDirectory = "offline", false
 		}
-		status.Checks = []dto.StorageNodeCheck{mountOptionsCheck(row, existing[node.ID], online, reported)}
+		status.Checks = []dto.StorageNodeCheck{mountOptionsCheck(row, onNode.Existing, online, reported)}
 		out.Nodes.Total++
 		if status.State == proto.StorageStateReady {
 			out.Nodes.Ready++

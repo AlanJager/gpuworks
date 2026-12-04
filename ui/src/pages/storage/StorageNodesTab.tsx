@@ -16,12 +16,6 @@ import { cacheBytesByNode, cacheLimitOf } from "./storageFiles";
 
 const stateColor: Record<string, string> = { ready: "green", mounting: "blue", failed: "red", unresponsive: "orange", unsupported: "default", offline: "default" };
 
-/**
- * Every node the storage applies to: its state there, where it is mounted, and
- * the capacity the node last measured (its own disk for a local storage, the
- * shared volume otherwise); an nfs_cache storage adds the cache disk and how
- * much of the cache limit the cached model files use.
- */
 // mountOptionsText is what the server's mount_options check says of a node:
 // its words for a warning or a check that did not run, nothing when the mount
 // has the storage's options or the check does not apply.
@@ -30,6 +24,12 @@ function mountOptionsText(tCommon: (key: string, options?: Record<string, unknow
   return check?.message && (check.status === "warn" || check.status === "skip") ? { warn: check.status === "warn", text: productMessageText(tCommon, check.message) } : null;
 }
 
+/**
+ * Every node the storage applies to: its state there, where it is mounted, and
+ * the capacity the node last measured (its own disk for a local storage, the
+ * shared volume otherwise); an nfs_cache storage adds the cache disk and how
+ * much of the cache limit the cached model files use.
+ */
 export default function StorageNodesTab({ storage, files }: { storage: Storage; files: StorageModelFile[] }) {
   const { t } = useTranslation("storage");
   const { t: tCommon } = useTranslation("common");

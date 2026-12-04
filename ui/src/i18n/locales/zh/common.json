@@ -579,7 +579,7 @@
     "STORAGE_CACHE_NOT_EMPTY": "{{nodes}} 个节点的缓存里还有 {{entries}} 项，其中 {{transferring}} 项正在传输。请等传输完成、停掉使用这些缓存的部署并清除 NFS 上没有副本的缓存，再重新切换。",
     "STORAGE_CACHE_CLEAR_FAILED": "有 {{failed}} 个节点的缓存没能清理，首个是 {{node}}。确认节点在线、上面没有正在启动的部署后重试。",
     "STORAGE_MOUNT_OPTIONS_OUTDATED": "该节点挂载存储时用的是 {{mounted}}，存储的挂载选项现在是 {{wanted}}。挂载仍可使用，新选项要重新挂载后才生效。",
-    "STORAGE_MOUNT_OPTIONS_UNKNOWN": "该节点没有上报挂载存储时用的选项（不是 agent 挂的、在记录选项之前挂的，或 agent 版本过旧），无法比较。",
+    "STORAGE_MOUNT_OPTIONS_UNKNOWN": "该节点没有上报挂载存储时用的选项（不是 agent 挂的、在记录选项之前挂的、agent 版本过旧，或选项超过上报能容纳的长度），无法比较。",
     "STORAGE_MOUNT_OPTIONS_NOT_MOUNTED": "存储在该节点上还没有挂载，没有可比较的挂载选项。",
     "STORAGE_MOUNT_OPTIONS_NODE_OFFLINE": "节点离线，只有它最后一次上报，未比较挂载选项。",
     "STORAGE_IS_DEFAULT": "默认存储不能删除，请先把其它存储设为默认。",
