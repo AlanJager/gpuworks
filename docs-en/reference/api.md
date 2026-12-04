@@ -872,7 +872,7 @@ This endpoint does not check whether a user spec with the same name already exis
 | PUT | `/api/v1/deployments/{id}/health-check` | Enable or disable health checks for the deployment and set the threshold: `{"enabled": true, "threshold_sec": 60}` (`threshold_sec` is 1–600; omit it or use 0 to retain the current value). Enabling requires the model to provide chat, completions, embedding or System One decisions; otherwise returns 400 `FIELD_INVALID` (`params.field` is `health_check`). An out-of-range threshold returns 400 `FIELD_INVALID`. Does not restart instances; the new settings apply to the next check. Returns deployment details | JWT |
 | PUT | `/api/v1/deployments/{id}/tokenize` | Enable or disable gateway forwarding of tokenization requests (`/v1/tokenize`, `/v1/detokenize`) to this deployment: `{"enabled": false}`. `enabled` is required; omitting it returns 400 `FIELD_INVALID` (`params.field` is `enabled`), and a non-boolean value returns 400. Returns 404 if the deployment does not exist. Does not restart instances; takes effect after the gateway routing table is rebuilt in response to the change event. Returns deployment details (including `tokenize_enabled`) | JWT |
 | GET | `/api/v1/deployments/{id}/events` | Deployment event timeline (newest first, cursor pagination, collapsed on read) | JWT |
-| POST | `/api/v1/deployments/{id}/clone` | Clone the saved deployment configuration, including node requirements and placement strategy. The snapshot remains available for cloning after the upstream catalog removes its original template or spec. The clone's served model name is the original name followed by `-` and 4 random lowercase letters or digits. The request body `{"name": ...}` sets both the deployment name and the served model name; returns 409 `SERVED_NAME_IN_USE` if the name is taken | JWT |
+| POST | `/api/v1/deployments/{id}/clone` | Clone the saved deployment configuration, including node requirements and placement strategy. Saved container overrides are copied as they are. The snapshot remains available for cloning after the upstream catalog removes its original template or spec. The clone's served model name is the original name followed by `-` and 4 random lowercase letters or digits. The request body `{"name": ...}` sets both the deployment name and the served model name; returns 409 `SERVED_NAME_IN_USE` if the name is taken | JWT |
 | POST | `/api/v1/deployments/{id}/catalog-template` | Write a running deployment as an inference template: first send the smallest request each cheap operation (chat, completions, embeddings, System One decision) takes, then build flat YAML from the launch arguments, weight commit and GPUs the deployment actually ran. Nothing is written to the catalog. See [Save as an inference template](#另存为推理模板) | JWT |
 | POST | `/api/v1/deployments/{id}/stop` | Stop the deployment: delete all instances and retain the configuration | JWT |
 | POST | `/api/v1/deployments/{id}/start` | Start a stopped deployment and reschedule it using the retained configuration (resetting each replica's retry count). Does nothing if already running; returns 409 `DEPLOYMENT_DELETING` if the deployment is being deleted. A sleepable deployment is checked for host memory on its nodes as a create is: on a Hygon node that cannot back the sleep pool it returns 409 `SLEEP_HOST_BACKING_INSUFFICIENT` (same params as create) and stays stopped | JWT |
@@ -1688,6 +1688,7 @@ Independent request-level checks report their errors together. Request-level fie
   `placement_strategy`, `partition_backend`, `start_timeout_sec`, and `health_check_threshold_sec`.
 - `node_uuids` (the multi-node list) maps to the `distributed_nodes` control in the form; when an automatic multi-node request cannot pick nodes or lacks `placement.tp`, the error is attributed to `placement_mode`.
 - All additional mount rows map to `container_mount_rows` (the request carries only user-added mounts, without row numbers).
+- Conflicts between `env` and `env_unset` map to `container_env_rows`, with one error per conflicting variable.
 - Docker argument errors map to `container_docker_args`, and shared memory size errors map to `container_shm_gib`.
 - **Errors with an empty `field` string do not belong to any control**: failures unrelated to an individual parameter, such as launch assembly or placement simulation failures
   (for example, no runtime image is available), use this form. Clients must merge them into page-level
@@ -1699,7 +1700,7 @@ named cards (`PLACEMENT_GPU_NOT_ON_NODE`: `placement.gpus` names an index the se
 vendor (`TARGET_VENDOR_INVALID`), engine (`ENGINE_INVALID`),
 extra_args parsing (`EXTRA_ARGS_INVALID`), command and entrypoint override text (`FIELD_INVALID`, `params.field` is `container_overrides.cmd_display` or `container_overrides.entrypoint_display`, attributed to `container_cmd`/`container_entrypoint`; both parse failures carry `params.reason`: `unterminated_quote` a quote is never closed, `trailing_escape` the text ends with a backslash that escapes nothing, `json_array_invalid` text starting with `[` is not a JSON array of strings, `empty` the command box is empty (command and entrypoint only); `params.detail` is the English text, kept only as a fallback; create and edit answer 400 with the same params), mounts (`MOUNT_CONTAINER_PATH`/`MOUNT_HOST_PATH`/
 `MOUNT_TARGET_DUPLICATE`/`MOUNT_TARGET_NESTED`/`MOUNT_VOLUME_INVALID`), JSON parameters (`QUICK_PARAM_JSON_INVALID`),
-container path parameters (`QUICK_PARAM_PATH_INVALID`), Docker arguments that duplicate platform-managed settings or dedicated fields
+container path parameters (`QUICK_PARAM_PATH_INVALID`), setting and removing the same environment variable (`CONTAINER_ENV_SET_AND_UNSET`, with the variable name in `params.key`), Docker arguments that duplicate platform-managed settings or dedicated fields
 (`DOCKER_ARG_PLATFORM_MANAGED`/`DOCKER_ARG_USE_SHM_FIELD`/`DOCKER_ARG_USE_ENV_FIELD`/
 `DOCKER_ARG_USE_MOUNT_FIELD`/`DOCKER_ARG_USE_ENTRYPOINT_FIELD`), setting both shared memory size and `--ipc=host`
 (`SHM_SIZE_WITH_HOST_IPC`), shared memory size below the CPU memory tier (`SHM_BELOW_KV_CPU_TIER`), parameter conflicts (`LAUNCH_CONFIG_CONFLICT`/
@@ -3071,7 +3072,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 171069bdf7c1bc18869549dc38b58968e4d214711d1630c2bc41c74839c9c080 ### Catalog Import Results -->
 <!-- translation-source-sha256: e58f4ad106b9c4720a82c1f652f311458ff9535f00df7c8653f9b9c873b3399c ## Inference Templates (Inference Catalog/Templates) -->
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
-<!-- translation-source-sha256: 56bcb25c88171371b4f2fbc73c230b7955b30ed01970910ac5251e0f32173be0 ## Deployments / Instances (Deployments and Instances) -->
+<!-- translation-source-sha256: 6316b409aab4254232b40465c8c79641e949a6a554713bcf98bebfa01d62012a ## Deployments / Instances (Deployments and Instances) -->
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
 <!-- translation-source-sha256: 3338bc9ecd8619b8b4794888aa8b6581e080e20b0aa4ed8e06bfddf20796d893 ### Deployment List Filters and Response Fields -->
 <!-- translation-source-sha256: 2c51c27615111c694bd73ca778bbdb5fcfdb217c1c047334fbff2cbf8f8e93f5 ### Query Deployment Details -->
@@ -3095,7 +3096,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 754688eaec0708b65df7088bbacd3e1138034173cfc66f266aa46e1b00b1b5f7 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
-<!-- translation-source-sha256: 72b1042346cc8f5f005b55a7e13011fbccf1eaf1f45e2e957101628d865880f3 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: b4e73a75455076c6341bc7d4040cf85337f3912a59e269efeaa7fb71eab97e79 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 9f8a3516a280d1a3e2a18af49c40a46805afee81b24826d73adb33ecc7a1fac3 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: 207e974e231bc099c4935730a8cf84453b18c7f953b59209c3f53c4cc2ec28ac ## Benchmarks -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->

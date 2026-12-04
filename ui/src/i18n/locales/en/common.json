@@ -725,6 +725,7 @@
     "REQUEST_FIELD_MISPLACED": "This request does not take {{field}} there; state it as {{use}} and send again.",
     "ENGINE_INVALID": "Unknown engine “{{engine}}”.",
     "EXTRA_ARGS_INVALID": "The extra arguments cannot be parsed: {{detail}}",
+    "CONTAINER_ENV_SET_AND_UNSET": "The environment variable {{key}} is both set and removed. Remove it from either list.",
     "EXTRA_ARGS_JSON_INVALID": "The value of {{flag}} must be valid JSON, but got {{value}}. The text box is split like a shell command line, so wrap JSON in single quotes, e.g. {{flag}} '{\"key\":\"value\"}'.",
     "ASCEND_SLEEP_ADDITIONAL_CONFIG_INVALID": "Sleep mode on Ascend needs the template's {{flag}} to be a JSON object so the platform can set weight_nz_mode to 0, but it is {{value}}. Fix the template, or turn sleep off.",
     "ASCEND_SLEEP_WEIGHT_NZ_CONFLICT": "Sleep mode on Ascend requires weight_nz_mode=0, but {{flag}} in the extra arguments sets it to {{value}}. Remove weight_nz_mode (the platform sets it to 0), or turn sleep off.",

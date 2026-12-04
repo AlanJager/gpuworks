@@ -1058,8 +1058,8 @@
   "containerOverrides": {
     "environment": "Environment Variables",
     "envUnset": "Remove variables",
-    "envUnsetHelp": "For example, remove HF_HUB_OFFLINE so a custom image can download. A value set above still applies.",
-    "envUnsetLine": "Variables the engine or template sets that this container must not have",
+    "envUnsetHelp": "For example, remove HF_HUB_OFFLINE so a custom image can download. A variable cannot be set and removed in the same configuration.",
+    "envUnsetLine": "Variables to remove from the deployment's launch environment",
     "environmentHelp": "One KEY/VALUE pair per row; blank rows are ignored",
     "invalidKey": "Invalid KEY format",
     "deleteEnvironmentAria": "Delete environment variable",
