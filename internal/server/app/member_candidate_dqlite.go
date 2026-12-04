@@ -22,7 +22,11 @@ func newCandidateMaterialEligibility(a *App) *materialEligibility {
 	if a != nil && a.log != nil {
 		log = a.log
 	}
-	return newJournalledMaterialEligibility(a, log, time.Now, a.CandidateMemberReadyMeasured)
+	eligibility := newJournalledMaterialEligibility(a, log, time.Now, a.CandidateMemberReadyMeasured)
+	// An unanswered renewal carries admission over only while the peers
+	// still answer this member (ADR 0109 decision 11).
+	eligibility.setPeerContact(a.peersAnswer)
+	return eligibility
 }
 
 // newJournalledMaterialEligibility builds the proof worker around measure and

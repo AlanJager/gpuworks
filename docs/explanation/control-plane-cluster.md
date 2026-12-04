@@ -21,7 +21,7 @@
   | `standard` | `inter 2s fall 2 rise 2`，`timeout check 2s` | `interval 2`、`fall 2`、`rise 2`、`timeout 2` |
   | `slow-storage`（含 `slow-storage@<延迟>`） | `inter 2s fall 3 rise 2`，`timeout check 5s` | `interval 2`、`fall 3`、`rise 2`、`timeout 5` |
 
-  慢存储上 readyz 的业务库读取可能跟着一次慢提交卡住，所以检查超时取 5 秒，`fall 3` 让一次卡住的读取不摘掉成员。readyz 的业务库读取以检查超时减 0.5 秒为限（`standard` 1.5 秒，`slow-storage` 4.5 秒）：失去多数、到不了 leader 的成员在检查超时之内回 503 `request_deadline`，入口按上表在 `fall` 次检查后摘掉它，`standard` 约 7 秒、`slow-storage` 约 20 秒。它的资格确认在续期没有答复时目前还会延续，最多到上次成功后 4 个资格确认窗口（`standard` 60 秒，`slow-storage` 116 秒），所以摘掉它的是 `request_deadline`，不是 `proof_headroom`。推导见 [ADR 0109](../adr/0109-member-serving-state.md) 决策 10。
+  慢存储上 readyz 的业务库读取可能跟着一次慢提交卡住，所以检查超时取 5 秒，`fall 3` 让一次卡住的读取不摘掉成员。readyz 的业务库读取以检查超时减 0.5 秒为限（`standard` 1.5 秒，`slow-storage` 4.5 秒）：失去多数、到不了 leader 的成员在检查超时之内回 503 `request_deadline`，入口按上表在 `fall` 次检查后摘掉它，`standard` 约 7 秒、`slow-storage` 约 20 秒。它的对等方都不回答它，没有答复的续期不再延续它的资格确认：`standard` 上次成功后约 10 秒、`slow-storage` 约 22 秒起 readyz 回 `proof_headroom`，约 15 秒、约 29 秒时业务关闭，此后只有一次成功的续期能重新开放。共用存储卡顿时对等方照常回答，没有答复的续期仍延续资格确认，最多到上次成功后 4 个资格确认窗口（`standard` 60 秒，`slow-storage` 116 秒），卡顿不让入口池整体被摘。推导见 [ADR 0109](../adr/0109-member-serving-state.md) 决策 10。
 - **失去多数成员**：剩下的成员拒绝管理写入，返回 503；不会缩小成员集合来继续写。
 - **调度跟随数据库 leader**：只有持有数据库 leader 的成员运行调度和控制循环；leader 变化后由新的 leader 接手。没有单独的调度租约。
 - **业务由数据库 leader 所在的成员提供**：其他成员收到业务请求（管理接口、控制台、`/v1` 推理、agent 接入）后，经成员之间的双向 TLS 通道原样转给它，所以经入口访问时落在哪个成员上结果都一样。`/healthz` 和 `/api/v1/readyz` 由收到请求的成员自己回答；`/healthz` 在成员业务关闭时也回 200，只是不带节点数和连接数（见 [API 参考](../reference/api.md)）。暂时观察不到 leader 的成员对业务请求回 503，没有任何内容被提交，客户端可以重发；入口不重放已经发出的请求，只在连接建立失败时改连别的成员。观察不到 leader 的成员 readyz 不因此改变，因为选举期间每个成员都观察不到 leader。
