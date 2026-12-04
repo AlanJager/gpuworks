@@ -82,7 +82,7 @@ func newChecker(src Source, send *fakeSender) *Checker {
 	c := New(src, send, nil)
 	c.now = send.clock.now
 	// One check at a time: they share the clock their replies advance.
-	c.concurrency = 1
+	c.slots = make(chan struct{}, 1)
 	return c
 }
 

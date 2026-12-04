@@ -130,6 +130,8 @@ type Probe struct {
 // RecentSize is how many checks a deployment's health keeps.
 const RecentSize = 10
 
+const maxConcurrentChecks = 32
+
 // Health is a deployment's health as the checks found it.
 type Health struct {
 	Status    Status
@@ -175,9 +177,9 @@ type Checker struct {
 	ready Readiness
 	// interval is the round; recoverEvery the recovery pass between rounds.
 	interval, recoverEvery time.Duration
-	// concurrency bounds the checks in flight at once.
-	concurrency int
-	now         func() time.Time
+	// slots is shared by every dispatch, including recovery passes.
+	slots chan struct{}
+	now   func() time.Time
 
 	mu sync.Mutex
 	// records holds each listed deployment's check state; a deployment
@@ -209,7 +211,7 @@ const RecoveryInterval = 10 * time.Second
 // New builds a Checker that checks every Interval and, with ready, checks
 // a deployment again as soon as a replica it was waiting for is ready.
 func New(src Source, send Sender, ready Readiness) *Checker {
-	return &Checker{src: src, send: send, ready: ready, interval: Interval, recoverEvery: RecoveryInterval, concurrency: 32, now: time.Now, records: map[uint]*record{}, inflight: map[uint]bool{}}
+	return &Checker{src: src, send: send, ready: ready, interval: Interval, recoverEvery: RecoveryInterval, slots: make(chan struct{}, maxConcurrentChecks), now: time.Now, records: map[uint]*record{}, inflight: map[uint]bool{}}
 }
 
 // Run checks every interval, and makes a recovery pass every recoverEvery,
@@ -323,23 +325,22 @@ func (c *Checker) Recover(ctx context.Context) {
 	c.dispatch(ctx, send)
 }
 
-// dispatch sends the checks in the background, at most concurrency at once.
+// dispatch sends checks in the background, sharing the checker's concurrency limit.
 func (c *Checker) dispatch(ctx context.Context, send []Target) {
 	if len(send) == 0 {
 		return
 	}
-	sem := make(chan struct{}, max(c.concurrency, 1))
 	for _, t := range send {
 		c.wg.Add(1)
 		go func() {
 			defer c.wg.Done()
 			select {
-			case sem <- struct{}{}:
+			case c.slots <- struct{}{}:
 			case <-ctx.Done():
 				c.finish(t.DeploymentID, nil, false)
 				return
 			}
-			defer func() { <-sem }()
+			defer func() { <-c.slots }()
 			c.check(ctx, t)
 		}()
 	}
