@@ -336,3 +336,47 @@ func TestStateReadsCountsEveryReadOutsideTheRefusal(t *testing.T) {
 		t.Fatal("statereads over no Go files succeeded")
 	}
 }
+
+// The inserts measure counts exactly the inserts of the fixture marked
+// "counted": a row of the entity given to Create, CreateInBatches, Save or
+// FirstOrCreate, and a map row on a Model of it, outside the allowed
+// function; not the allowed function's, another entity's or a delete. An
+// allowed function that inserts nothing is an error.
+//
+//	CGO_ENABLED=0 go test -run TestInsertsCountsInsertsOutsideTheAllowedFunctions ./scripts/structcount/
+func TestInsertsCountsInsertsOutsideTheAllowedFunctions(t *testing.T) {
+	src, err := os.ReadFile("testdata/inserts/inserts.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.HasSuffix(line, "// counted") {
+			want = append(want, fmt.Sprintf("inserts.go:%d", i+1))
+		}
+	}
+	entities := map[string]bool{"Deployment": true}
+	var got []string
+	n, err := inserts("testdata/inserts", entities, map[string]bool{"inserts.go:create": true}, nil, "", func(line string) {
+		file, rest, _ := strings.Cut(line, ":")
+		at, _, _ := strings.Cut(rest, ":")
+		got = append(got, file+":"+at)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if n != len(want) || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("inserts = %d at %v, want %d at %v", n, got, len(want), want)
+	}
+	if n, err := inserts("testdata/inserts", entities, nil, nil, "", func(string) {}); err != nil || n != len(want)+1 {
+		t.Fatalf("with nothing allowed = %d (%v), want %d", n, err, len(want)+1)
+	}
+	if _, err := inserts("testdata/inserts", entities, map[string]bool{"inserts.go:elsewhere": true, "inserts.go:gone": true}, nil, "", func(string) {}); err == nil {
+		t.Fatal("an allowed function that inserts nothing was not an error")
+	}
+	if _, err := inserts("testdata/inserts", map[string]bool{"Instance": true}, nil, nil, "", func(string) {}); err == nil {
+		t.Fatal("an entity type the package lacks was not an error")
+	}
+}
