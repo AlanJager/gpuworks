@@ -33,6 +33,7 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 		{"owner-changed", "post_sql", "proof_owner_changed"},
 		{"owner-removed", "post_sql", "proof_owner_changed"},
 		{"stopped", "post_sql", "stopped"},
+		{"read-bound", "read_bound", "request_deadline"},
 		{"success", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,6 +63,11 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 			if err := st.DB().Callback().Query().Before("gorm:query").Register(hook, func(tx *gorm.DB) {
 				if tx.Statement.Table == "settings" {
 					reads.Add(1)
+					if tc.name == "read-bound" {
+						// A read with no leader to reach: it ends with its context.
+						<-tx.Statement.Context.Done()
+						_ = tx.AddError(tx.Statement.Context.Err())
+					}
 				}
 			}); err != nil {
 				t.Fatal(err)
@@ -138,7 +144,7 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 			// The rejection names its reason; the log line keeps the gate's own word.
 			refusal := map[string]string{"proof_missing": refusalProofMissing, "no_business_generation": refusalNoGeneration,
 				"epoch_changed": refusalProofEpochChanged, "headroom": refusalProofHeadroom,
-				"proof_owner_changed": refusalProofOwnerChanged, "stopped": refusalProofStopped}[tc.reason]
+				"proof_owner_changed": refusalProofOwnerChanged, "stopped": refusalProofStopped, "request_deadline": refusalRequestDeadline}[tc.reason]
 			if refusal == "" {
 				t.Fatalf("no refusal code expected for the reason %q", tc.reason)
 			}

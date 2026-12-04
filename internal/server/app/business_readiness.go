@@ -77,7 +77,8 @@ func (g *businessHandlerGate) serveReadiness(w http.ResponseWriter, r *http.Requ
 // for it: past the bound the read is cancelled and left to finish on its
 // own, still counted against the generation, so a withdrawal drains it. The
 // buffered response is then never read again. missed reports a read that did
-// not answer within the bound.
+// not answer within the bound. A read that fails earlier, inside the bound,
+// answers as it always did: the API's own 503, without a refusal code.
 func (g *businessHandlerGate) boundedReadinessRead(r *http.Request, active *businessHandler, handler http.Handler, bound time.Duration) (*capturingResponse, bool) {
 	response := &capturingResponse{}
 	read, cancelRead := context.WithTimeout(r.Context(), bound)
