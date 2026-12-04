@@ -331,7 +331,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/storages/usage": "各节点模型盘用量统计",
 
-	"/api/v1/storages/{}": "单个存储；`?all_nodes=1` 返回每个节点的状态",
+	"/api/v1/storages/{}": "单个存储；`?all_nodes=1` 返回每个节点的状态。节点状态带 `checks`（每项 `id`、`status`、可选 `message`）；检查 `mount_options` 比较节点挂载时用的选项与存储现在的有效选项：`pass` 一致，`warn` 码 `STORAGE_MOUNT_OPTIONS_OUTDATED`（`params`：`mounted`、`wanted`），无法比较时 `skip`，码为 `STORAGE_MOUNT_OPTIONS_UNKNOWN`（不知道节点用的选项）、`STORAGE_MOUNT_OPTIONS_NOT_MOUNTED`（尚未挂好）或 `STORAGE_MOUNT_OPTIONS_NODE_OFFLINE`（节点离线），不由 agent 挂载的（本地、已挂好的共享目录、使用已有挂载）为 `na`；过期不影响节点可用",
 
 	"/api/v1/storages/{}/control-planes": "共享存储上还有哪些 gpuworks 在用（心跳）",
 

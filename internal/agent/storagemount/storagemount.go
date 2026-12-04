@@ -112,6 +112,11 @@ type Status struct {
 	// while the platform takes a local storage as each node's own. Empty
 	// when the directory is on a local disk, and for other storage types.
 	SharedFSType, SharedFSSource string
+	// MountOptions are the options this agent passed to mount -o when it
+	// mounted the storage's export (storagerules.EffectiveMountOptions of the
+	// storage's options then). Empty when the agent uses a mount it did not
+	// make, or one it made before it kept them.
+	MountOptions string
 	// fsMagic is the statfs magic number of the filesystem holding Path.
 	fsMagic uint64
 }

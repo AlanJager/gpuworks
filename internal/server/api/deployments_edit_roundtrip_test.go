@@ -184,6 +184,7 @@ func TestEditRefusesAKeyTheRequestDoesNotTakeByName(t *testing.T) {
 		name, key, value, code, field string
 	}{
 		{"read model field", "sleep_wakes_on_request", "true", ErrorRequestFieldUnknown, "deployment.sleep_wakes_on_request"},
+		{"sleep state", "sleep_held", "true", ErrorRequestFieldUnknown, "deployment.sleep_held"},
 		{"sleep order parameter", "wake_on_request", "true", ErrorRequestFieldUnknown, "deployment.wake_on_request"},
 		{"wrong type", "replicas", `"2"`, ErrorRequestFieldType, "deployment.replicas"},
 	} {

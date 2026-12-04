@@ -578,6 +578,10 @@
     "STORAGE_IN_USE": "The storage is in use by deployments or running instances. Stop or move them first.",
     "STORAGE_CACHE_NOT_EMPTY": "Node caches on {{nodes}} node(s) still hold {{entries}} item(s), {{transferring}} of them transferring. Wait for the transfers, stop the deployments that use these caches and remove caches with no copy on the NFS, then switch again.",
     "STORAGE_CACHE_CLEAR_FAILED": "The cache could not be cleared on {{failed}} node(s); first: {{node}}. Check that the node is online and no deployment is starting there, then retry.",
+    "STORAGE_MOUNT_OPTIONS_OUTDATED": "This node mounted the storage with {{mounted}}, but its mount options are now {{wanted}}. The mount still works; the new options apply only after a remount.",
+    "STORAGE_MOUNT_OPTIONS_UNKNOWN": "This node did not report the options it mounted the storage with (the agent did not mount it, mounted it before it kept them, is too old, or the options are longer than a report holds), so they cannot be compared.",
+    "STORAGE_MOUNT_OPTIONS_NOT_MOUNTED": "The storage is not mounted on this node, so there are no mount options to compare.",
+    "STORAGE_MOUNT_OPTIONS_NODE_OFFLINE": "The node is offline; only its last report is known, so its mount options were not compared.",
     "STORAGE_IS_DEFAULT": "The default storage cannot be deleted. Set another storage as the default first.",
     "STORAGE_EXPORT_ALREADY_REGISTERED": "This export is already registered as another storage.",
     "STORAGE_NAME_TAKEN": "Another storage already has this name. Choose a different one.",
@@ -1181,7 +1185,9 @@
     "IDENTITY_SOURCE_CONFLICT": "The identity source {{source}} belongs to another extension, or this extension did not declare it.",
     "IDENTITY_SOURCE_UNAVAILABLE": "Signing in through this identity source is not available now. Sign in another way, or ask an administrator.",
     "IDENTITY_SIGN_IN_FAILED": "{{label}} did not confirm this sign-in. Try again, or sign in another way.",
-    "IMAGE_DRIVER_TOO_OLD": "Node {{node}} has NVIDIA driver {{driver}}, older than {{minimum_driver}}, which the platform's {{framework}} {{framework_version}} image {{image}} needs; it cannot start there. Upgrade the node's driver or choose another node."
+    "IMAGE_DRIVER_TOO_OLD": "Node {{node}} has NVIDIA driver {{driver}}, older than {{minimum_driver}}, which the platform's {{framework}} {{framework_version}} image {{image}} needs; it cannot start there. Upgrade the node's driver or choose another node.",
+    "CONTAINER_LIMIT_INVALID": "{{resource}} {{value}} is not a limit. Use 0 to inherit, -1 for no limit, or a positive amount.",
+    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "The memory limit of {{limit_gib}} GiB is below the {{need_gib}} GiB the engine writes in full (CPU memory tier {{tier_gib}} GiB, CPU offload {{offload_gib}} GiB), so the container would be killed while loading. Raise the limit to at least {{need_gib}} GiB."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {

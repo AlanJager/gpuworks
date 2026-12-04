@@ -76,6 +76,19 @@ type StorageNodeStatus struct {
 	// shared filesystem on this node: every node on it writes the same
 	// files, while a local storage is taken as each node's own.
 	SharedFS *StorageSharedFS `json:"shared_fs,omitempty"`
+	// Checks are the server's checks of the storage on this node (ADR 0067):
+	// mount_options says whether the node's mount has the storage's options
+	// now (ADR 0116). Always an array: every node row carries its checks.
+	Checks []StorageNodeCheck `json:"checks"`
+}
+
+// StorageNodeCheck is one check of a storage on a node. Status is one of
+// proto.CheckPass/Warn/Fail/Skip/NA; Message is the code and its params for
+// a warn, fail or skip, absent for pass and na.
+type StorageNodeCheck struct {
+	ID      string          `json:"id"`
+	Status  string          `json:"status"`
+	Message *ProductMessage `json:"message,omitempty"`
 }
 
 // StorageSharedFS names a shared filesystem as the node's mountinfo does: the

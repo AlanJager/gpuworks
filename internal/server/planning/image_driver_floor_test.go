@@ -16,6 +16,8 @@ type floorReads struct {
 	series map[uint]store.ImageSeries
 	reads  int
 	err    error
+	// seriesErr fails GetImageSeries, as a store whose series read fails.
+	seriesErr error
 }
 
 func (f *floorReads) ImageByRef(ref string) (*store.Image, error) {
@@ -32,6 +34,9 @@ func (f *floorReads) ImageByRef(ref string) (*store.Image, error) {
 
 func (f *floorReads) GetImageSeries(id uint) (*store.ImageSeries, error) {
 	f.reads++
+	if f.seriesErr != nil {
+		return nil, f.seriesErr
+	}
 	series, ok := f.series[id]
 	if !ok {
 		return nil, store.ErrNotFound

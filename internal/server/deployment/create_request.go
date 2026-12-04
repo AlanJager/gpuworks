@@ -24,6 +24,9 @@ func (c *createState) checkRequest() error {
 	if err := planning.RequestPlacementNumbers(c.req.Placement); err != nil {
 		return invalid(err)
 	}
+	if err := c.s.settleImageVendor(c.req); err != nil {
+		return err
+	}
 	c.unitsAuto, err = c.s.autoPlaceRequest(c.req)
 	if err != nil {
 		return unitPlacementKind(err)

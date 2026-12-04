@@ -578,6 +578,10 @@
     "STORAGE_IN_USE": "该存储正被部署或运行中的实例使用，请先停止或迁移它们。",
     "STORAGE_CACHE_NOT_EMPTY": "{{nodes}} 个节点的缓存里还有 {{entries}} 项，其中 {{transferring}} 项正在传输。请等传输完成、停掉使用这些缓存的部署并清除 NFS 上没有副本的缓存，再重新切换。",
     "STORAGE_CACHE_CLEAR_FAILED": "有 {{failed}} 个节点的缓存没能清理，首个是 {{node}}。确认节点在线、上面没有正在启动的部署后重试。",
+    "STORAGE_MOUNT_OPTIONS_OUTDATED": "该节点挂载存储时用的是 {{mounted}}，存储的挂载选项现在是 {{wanted}}。挂载仍可使用，新选项要重新挂载后才生效。",
+    "STORAGE_MOUNT_OPTIONS_UNKNOWN": "该节点没有上报挂载存储时用的选项（不是 agent 挂的、在记录选项之前挂的、agent 版本过旧，或选项超过上报能容纳的长度），无法比较。",
+    "STORAGE_MOUNT_OPTIONS_NOT_MOUNTED": "存储在该节点上还没有挂载，没有可比较的挂载选项。",
+    "STORAGE_MOUNT_OPTIONS_NODE_OFFLINE": "节点离线，只有它最后一次上报，未比较挂载选项。",
     "STORAGE_IS_DEFAULT": "默认存储不能删除，请先把其它存储设为默认。",
     "STORAGE_EXPORT_ALREADY_REGISTERED": "这个导出已经登记为另一个存储。",
     "STORAGE_NAME_TAKEN": "已有同名的存储，请换一个名称。",
@@ -1181,7 +1185,9 @@
     "IDENTITY_SOURCE_CONFLICT": "身份源 {{source}} 属于另一个扩展，或者不是本扩展声明的。",
     "IDENTITY_SOURCE_UNAVAILABLE": "现在不能通过这个身份源登录。请换一种方式登录，或联系管理员。",
     "IDENTITY_SIGN_IN_FAILED": "{{label}} 未确认这次登录。请重试，或换一种方式登录。",
-    "IMAGE_DRIVER_TOO_OLD": "节点 {{node}} 的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像无法在该节点启动。请升级节点驱动或更换节点。"
+    "IMAGE_DRIVER_TOO_OLD": "节点 {{node}} 的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像无法在该节点启动。请升级节点驱动或更换节点。",
+    "CONTAINER_LIMIT_INVALID": "{{resource}} 的值 {{value}} 不是有效的上限。0 表示沿用，-1 表示不限，其余填正数。",
+    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "内存上限 {{limit_gib}} GiB 小于引擎整块写入的 {{need_gib}} GiB（CPU 内存层 {{tier_gib}} GiB 加卸载 {{offload_gib}} GiB），加载时会被杀掉。请调到至少 {{need_gib}} GiB。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {
