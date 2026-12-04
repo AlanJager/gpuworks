@@ -123,12 +123,16 @@
    - 启动时模板层取快照里的值，不读模板规格的当前行。这是快照已有的规则：正在运行的部署保留创建时的模板事实，改模板不会悄悄改变已有部署。
    - 往已有 JSON 里加键与加列同等对待。这两个值是模板作者的决定，推导不出来；快照整体读写，库里不按它们查询，所以不另开列。`template_snapshot` 的列注释同步写明它带这两个键。
    - 缺这两个键的快照（本修订之前写入的）读作 `0`，即沿用站点默认。迁移会把能换算的值写进去（见第 2 条）。
+   - 把部署导出为模板时，导出的模板规格从快照取这两个键，写进它的 `cpu_limit_millis` 与 `memory_limit_bytes`，与 `shm_bytes` 一样（`templateSpecFromSnapshot`）。导出前的核对（`verifyTemplateLaunch` → `sameExecutable`）按导出规格重放出的启动与实际启动比较，比较项加上解析出的上限（`ResolvedLaunch.Resources`）；否则迁移把 `--memory` 搬进这两个键之后，导出会悄悄丢掉模板层的上限，而核对发现不了。
 2. **第 2 部分的迁移同样改写每个部署快照的 `docker_args`**，换算规则与决策 8 相同：
    - `--cpus`、`--cpu-quota`/`--cpu-period`、`--memory`/`-m` 换算进快照的两个键；
    - `--memory-swap`、`--memory-reservation` 以及解析不了的值删除，并写进迁移日志；
    - 迁移之后快照的 `docker_args` 里不再有任何被管理的选项。
    - 与部署自己的 `container_overrides.docker_args` 在同一个事务里处理。
    - 升级同样不触发滚动：迁移直接改库，控制器不比较启动字段（决策 8）。
-3. **旧数据测试补两种快照**：不带这两个键的快照，迁移后两个键读出 `0`；`docker_args` 里仍带 `--memory` 的快照，迁移后 `memory_limit_bytes` 是换算值、`docker_args` 里不再有 `--memory`，之后解析出的启动只有一个内存上限，就是这个值。
+3. **旧数据测试补三种情况**：
+   - 不带这两个键的快照，迁移后两个键读出 `0`；
+   - `docker_args` 里仍带 `--memory` 的快照，迁移后 `memory_limit_bytes` 是换算值、`docker_args` 里不再有 `--memory`，之后解析出的启动只有一个内存上限，就是这个值；
+   - 这样迁移过的部署导出为模板：导出规格带着换算后的 `memory_limit_bytes`，按它重放出的启动与实际启动的上限相同，导出核对通过；导出规格缺这个值时核对失败。
 
-实施拆分：第 2 部分分成 2a（agent：驱动执行、能力与原因码；server 还不下发上限，所以运行时什么都不变）与 2b（server：接入 `ResolveLaunch`、能力拒绝、`docker_args` 迁移，包括本修订的快照，以及管理选项与目录导入的拒绝）。部署创建与编辑请求的 `container_resources` 字段（决策 12）随预览 DTO 放在第 3 部分。2a 与 2b 都在下一次切发布线之前合入。
+实施拆分：第 2 部分分成 2a（agent：驱动执行、能力与原因码；server 还不下发上限，所以运行时什么都不变）与 2b（server：接入 `ResolveLaunch`、能力拒绝、`docker_args` 迁移，包括本修订的快照，模板导出带上限，管理选项与目录导入的拒绝，以及评测的环境记录：它今天从容器参数里带出 `--memory`/`--cpus`，上限成为带类型的字段之后改从解析出的上限取 CPU 与内存上限，不再解析容器参数。按[评测信息与报告规范](../dev/benchmark-reporting-standard.md)这是观测事实，不能悄悄消失）。部署创建与编辑请求的 `container_resources` 字段（决策 12）随预览 DTO 放在第 3 部分。2a 与 2b 都在下一次切发布线之前合入。
