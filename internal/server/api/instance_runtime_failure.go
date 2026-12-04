@@ -71,6 +71,9 @@ func runtimeFailureMessage(failure proto.RuntimeFailure, message string) *dto.Pr
 // failureCauseMessage maps one known engine failure the output showed.
 func failureCauseMessage(c proto.FailureCause) dto.ProductMessage {
 	params := map[string]any{}
+	if c.NativeCode != "" {
+		params["native_code"] = c.NativeCode
+	}
 	if c.GLIBC != "" {
 		params["glibc"] = c.GLIBC
 	}

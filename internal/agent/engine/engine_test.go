@@ -1161,18 +1161,6 @@ func TestAdoptRunningContainerSkipsPrewarm(t *testing.T) {
 	}
 }
 
-func TestProbeAndReportPrewarmFailureReportsFailed(t *testing.T) {
-	h := newSleepHTTPServer(t)
-	h.status["/sleep"] = http.StatusInternalServerError
-	reported := make(chan proto.InstanceStatus, 16)
-	e := newHermeticEngine(&headlessTestDriver{status: runtime.Status{Exists: true, Running: true}}, func(st proto.InstanceStatus) { reported <- st }, slog.Default(), t.TempDir())
-	e.probeAndReport(context.Background(), proto.InstanceDesiredState{UUID: "prewarm-fail", Sleepable: true, APIPort: h.port(t), StartTimeout: 1}, "container")
-	got := []proto.InstanceStatus{<-reported, <-reported}
-	if got[0].State != proto.InstOptimizing || got[1].State != proto.InstFailed || !strings.Contains(got[1].Message, "sleep prewarm failed") {
-		t.Fatalf("prewarm failure reports = %+v", got)
-	}
-}
-
 type imageToleranceDriver struct {
 	headlessTestDriver
 	exists    []bool

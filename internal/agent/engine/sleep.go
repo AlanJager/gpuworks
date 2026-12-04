@@ -3,13 +3,19 @@ package engine
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"gpuworks.ai/gpuworks/internal/commandlog"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/pkg/enginelog"
 )
 
 // sleepOrderTimeout bounds one HTTP order. A wait-mode sleep finishes the
@@ -209,12 +215,14 @@ func (e *Engine) wakeFrom(ctx context.Context, base string, level int) error {
 // prewarmSleep hides the one-time cold L1 sleep cost (17s–307s in the eval) by
 // doing one sleep→wake cycle right after the instance becomes ready. Nothing is
 // in flight yet, so the pause mode is irrelevant and the default is used.
-func (e *Engine) prewarmSleep(ctx context.Context, spec proto.InstanceDesiredState) error {
+func (e *Engine) prewarmSleep(ctx context.Context, spec proto.InstanceDesiredState, id string) error {
 	if !spec.Sleepable {
 		return nil
 	}
 	base := fmt.Sprintf("http://127.0.0.1:%d", spec.APIPort)
-	if err := e.vllmPost(ctx, base+"/sleep?level=1", nil); err != nil {
+	const sleepPath = "/sleep?level=1"
+	if err := postVLLM(ctx, base+sleepPath, nil, true); err != nil {
+		err = e.prewarmSleepFailure(ctx, id, sleepPath, err)
 		e.log.Debug("prewarm sleep failed", "uuid", spec.UUID, "err", err)
 		return err
 	}
@@ -231,6 +239,30 @@ func (e *Engine) prewarmSleep(ctx context.Context, spec proto.InstanceDesiredSta
 	e.mu.Unlock()
 	e.log.Info("sleep prewarm complete", "uuid", spec.UUID)
 	return nil
+}
+
+// prewarmSleepFailure falls back to this container's logs when the response
+// did not explain the failure, before the failed prewarm reclaims it.
+func (e *Engine) prewarmSleepFailure(ctx context.Context, id, uri string, err error) error {
+	var status *engineStatusError
+	if !errors.As(err, &status) || status.status != http.StatusInternalServerError {
+		return err
+	}
+	if status.detail == "" && status.cause == nil {
+		ctx, cancel := context.WithTimeout(ctx, engineHealthTimeout)
+		defer cancel()
+		logs, readErr := e.containerLogTail(ctx, id)
+		if readErr != nil {
+			return err
+		}
+		detail, cause := enginelog.SleepFailureCause(logs, uri, status.status)
+		status.detail, status.cause = commandlog.Redact(detail), cause
+	}
+	if status.cause == nil {
+		return err
+	}
+	failure := proto.RuntimeFailure{Code: proto.ErrorSleepPrewarmFailed, Detail: err.Error(), Causes: []proto.FailureCause{runtimeCause(*status.cause)}}
+	return withFailure(failure, fmt.Errorf("%w: %s", err, status.cause.Fallback()))
 }
 
 // adoptSleepLevel records the level of a container adopted after an agent
@@ -281,6 +313,10 @@ func (e *Engine) holdsL1HostBuffer(uuid string) bool {
 }
 
 func (e *Engine) vllmPost(ctx context.Context, url string, body []byte) error {
+	return postVLLM(ctx, url, body, false)
+}
+
+func postVLLM(ctx context.Context, url string, body []byte, readFailureDetail bool) error {
 	ctx, cancel := context.WithTimeout(ctx, sleepOrderTimeout)
 	defer cancel()
 	var reader io.Reader
@@ -300,9 +336,60 @@ func (e *Engine) vllmPost(ctx context.Context, url string, body []byte) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return &engineStatusError{url: url, status: resp.StatusCode}
+		status := &engineStatusError{url: url, status: resp.StatusCode}
+		if readFailureDetail && resp.StatusCode == http.StatusInternalServerError {
+			timer := time.AfterFunc(engineHealthTimeout, cancel)
+			status.detail, status.cause = sleepResponseCause(resp.Body)
+			timer.Stop()
+		}
+		return status
 	}
 	return nil
+}
+
+// sleepResponseCause accepts a short engine message, including the JSON
+// envelopes used by FastAPI and vLLM. A generic HTTP error has no diagnosis.
+func sleepResponseCause(body io.Reader) (string, *enginelog.Cause) {
+	const maxBody = 4 << 10
+	data, err := io.ReadAll(io.LimitReader(body, maxBody+1))
+	if err != nil || len(data) > maxBody || !utf8.Valid(data) {
+		return "", nil
+	}
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 {
+		return "", nil
+	}
+	messages := []string{string(data)}
+	switch data[0] {
+	case '[', '<':
+		return "", nil
+	case '{':
+		var envelope struct {
+			Detail string `json:"detail"`
+			Error  struct {
+				Message string `json:"message"`
+			} `json:"error"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(data, &envelope) != nil {
+			return "", nil
+		}
+		messages = []string{envelope.Detail, envelope.Error.Message, envelope.Message}
+	}
+	for _, message := range messages {
+		message, cause := enginelog.SleepResponseCause(message)
+		if cause != nil {
+			return "", cause
+		}
+		// Some servers include the numeric status in their generic reason.
+		reason := strings.TrimPrefix(strings.ToLower(message), "http ")
+		reason = strings.TrimLeft(strings.TrimPrefix(reason, "500"), ": ")
+		if reason == "" || reason == "null" || strings.TrimSuffix(reason, ".") == "internal server error" || strings.IndexFunc(message, unicode.IsControl) >= 0 {
+			continue
+		}
+		return proto.RuntimeFailure{Detail: commandlog.Redact(message)}.Bounded().Detail, nil
+	}
+	return "", nil
 }
 
 // engineStatusError is an order the engine answered with an error status: it
@@ -311,6 +398,14 @@ func (e *Engine) vllmPost(ctx context.Context, url string, body []byte) error {
 type engineStatusError struct {
 	url    string
 	status int
+	detail string
+	cause  *enginelog.Cause
 }
 
-func (e *engineStatusError) Error() string { return fmt.Sprintf("%s: http %d", e.url, e.status) }
+func (e *engineStatusError) Error() string {
+	message := fmt.Sprintf("%s: http %d", e.url, e.status)
+	if e.detail != "" {
+		return message + ": " + e.detail
+	}
+	return message
+}
