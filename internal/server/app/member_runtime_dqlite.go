@@ -151,6 +151,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	}
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
+		r.forward.trust = a.proxyTrust
 		// Admission comes first on either end: a member whose business is
 		// not ready neither serves nor forwards.
 		r.forward.local = memberServiceHandler(next, a, r.refusals)

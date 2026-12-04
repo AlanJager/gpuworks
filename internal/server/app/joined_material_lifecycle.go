@@ -36,7 +36,7 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 	if err != nil {
 		return err
 	}
-	lns, err := listenAll(a.cfg.bindings())
+	lns, err := a.listenPublic()
 	if err != nil {
 		return err
 	}
