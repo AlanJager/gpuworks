@@ -40,7 +40,7 @@ Since `v26.11.0`, releases use calendar versions ([Release and embedded assets](
    - every comment starting with `compat:` follows the format of decision 3. A malformed one (such as `compat: until 26.12`, `compat: until v26.012` or `compat: permanent`) fails rather than being treated as absent;
    - the release line in the marker is registered;
    - the marker has not expired (decision 4);
-   - every line of `scripts/release-lines.txt` is well formed, with no duplicates, and there is exactly one `building:` line, naming `next` or a registered line;
+   - every line of `scripts/release-lines.txt` is well formed, with no duplicates, and there is exactly one `building:` line, naming `next` or a registered line. A missing `building:` line fails, saying which line to add; the check never falls back to master's window. When the file does not exist at all (for example on an older release branch with no registry yet), the check runs only the items that do not depend on the window (format, the list) and skips the window and expiry, saying why. On master, deleting the file is caught by the base comparison below;
    - every item of the known-site list `scripts/compat-sites.txt` (one file path and one declaration name per line) exists and carries a valid marker. A listed declaration that no longer exists also fails: when the compatibility code is removed, its line in the list is removed too. New compatibility code adds a line to the list in the same PR, and review checks this as one of the "constraints not visible in the code".
    - compared with the merge base against `origin/master`, the same way `scripts/check_architecture.sh` compares `scripts/arch-constraints.txt`: a line of `scripts/compat-sites.txt` may be removed only in the PR that deletes that code, so a removed line must correspond to a declaration that no longer exists. The release lines of `scripts/release-lines.txt` may only grow, and `building:` may only change from `next` to a registered line (at the cut). Without a base (a shallow clone, or no `origin/master`) this item is skipped and says so. Removing a list line for a declaration that still exists is treated like loosening `arch-constraints.txt` and reviewed separately as a change to a check.
    - `-preview vYY.M` additionally lists the markers that will expire once that line is registered. It does not change the result, and is used before the registering PR to remove the code ahead of time.
@@ -83,14 +83,15 @@ The checker's tests come first, each with a fixture directory:
 - A listed declaration that no longer exists fails.
 - Base comparison: in a fixture with a temporary git repository, removing a list line while its declaration remains fails, and removing both the declaration and the list line passes. Removing or changing a release line of `release-lines.txt` fails; changing `building:` from `next` to a registered line passes and to anything else fails. Without a base, the comparison is skipped and says so.
 - `-preview v27.2` lists the markers that would expire, without changing the exit status.
-- Release build: `scripts/package_release.sh` fails before building when the tag's release line is not registered or differs from `building:`.
+- A registry without `building:` fails, saying the line is missing, and does not compute master's window. Without a registry file, the window and expiry items are skipped with a message, and the format and the list are still checked.
+- Release build: `scripts/package_release.sh` fails before building when the tag's release line is not registered or differs from `building:`; a tree without the registry file skips this item and says so.
 
 The check is merged only after it passes on master with every known site marked and none expired.
 
 ## Consequences
 
 - Every compatibility site has a definite removal time: a new release line is registered before it is cut, the check lists the expired sites, and they are removed in the same round, never entering the new line.
-- The implementing PR adds `scripts/release-lines.txt` on master (registering the lines already cut, `v26.11` and `v26.12`, with `building: next`), and adds one commit to the existing `release/26.12` with the same registry and `building: v26.12`. It gives a verdict for every item in sections A, B and C of GWKS-458: add a marker (naming the newest release line that relies on it), or remove the code now when only builds older than `v26.11.0` rely on it. Section D (the control-plane cluster's old schema) is listed for the HA engine's owner, and section E (migrations) belongs to GWKS-456.
+- The implementing PR adds `scripts/release-lines.txt` on master (registering the lines already cut, `v26.11` and `v26.12`, with `building: next`). Whether the existing `release/26.12` gets one commit with the same registry and `building: v26.12` is decided separately by the product owner and is not part of the implementing PR. Until then that branch has no registry file, and the check skips the window there with a message (decision 5) rather than misjudging it with master's window. It gives a verdict for every item in sections A, B and C of GWKS-458: add a marker (naming the newest release line that relies on it), or remove the code now when only builds older than `v26.11.0` rely on it. Section D (the control-plane cluster's old schema) is listed for the HA engine's owner, and section E (migrations) belongs to GWKS-456.
 - The same PR updates three documents:
   - [Upgrade and compatibility](../how-to/upgrade-and-compatibility.md): the support window, the stepwise upgrade across it, and what a peer outside the window sees once compatibility is removed (for example, failures shown only as English text without a structured code, or an operation refused).
   - [Release and embedded assets](../dev/release.md): a new step in the release process. Before a cut, use `-preview` to remove the compatibility code that is about to expire, then merge the PR that registers the new line, cut the branch from a commit that contains it, and change `building:` on the branch to that line.
@@ -101,8 +102,8 @@ The check is merged only after it passes on master with every known site marked 
 
 <!-- translation-source-sha256: 64c07c1281ca454b8c385559de6b5681ef84c8ccbe2bcd27a1d638b42f8628f0 # ADR 0122: Compatibility Code Is Kept for an N-2 Support Window, Each Site Carries a `compat: until` Marker, and a Check Enforces It -->
 <!-- translation-source-sha256: fcf8a9e2260dcb59e819dfea052bf2606d5e9dc5db2e994d092d983b8257c4cf ## Background -->
-<!-- translation-source-sha256: 8a5ec60328265ba4f496085f8e299c4ca2b47e539e9e069ecbcc5ded91106512 ## Decision -->
+<!-- translation-source-sha256: 0c1069624ba80f7851757a0bd97bdbc3a2d932c5afe21551e79a722ae1e1bfce ## Decision -->
 <!-- translation-source-sha256: 210484511d36f2ea03a07a1b425851e05fffde272dc6a8e9dfd1d5d4d6387187 ## What This ADR Does Not Do -->
 <!-- translation-source-sha256: 7fe980544f0633f587c80a9c9c7760366f8da6cb5c32094fb78fe6d93566dc86 ## Trade-offs -->
-<!-- translation-source-sha256: 4d3a23e2871646ba56c6d7f6b2739f243e606136e5bf6e3344d45390700b861c ## Verification -->
-<!-- translation-source-sha256: b35606d33a3840a9781aeaaa20525fc38d247bc047ea85dd0ed9de23c439dd82 ## Consequences -->
+<!-- translation-source-sha256: 84da071082621cc413946d4432ef697be62fccc16eb9d3d26f21923937bca2eb ## Verification -->
+<!-- translation-source-sha256: 9f707365234ab755e6a1b57ba90cc0780cc5a47423d06ceb1028908ceed2b015 ## Consequences -->
