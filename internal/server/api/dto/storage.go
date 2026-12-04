@@ -78,7 +78,7 @@ type StorageNodeStatus struct {
 	SharedFS *StorageSharedFS `json:"shared_fs,omitempty"`
 	// Checks are the server's checks of the storage on this node (ADR 0067):
 	// mount_options says whether the node's mount has the storage's options
-	// now (ADR 0116).
+	// now (ADR 0116). Always an array: every node row carries its checks.
 	Checks []StorageNodeCheck `json:"checks"`
 }
 
