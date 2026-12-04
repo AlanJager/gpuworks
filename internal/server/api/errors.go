@@ -548,6 +548,7 @@ const (
 	ErrorClusterIdentityMismatch   = "CLUSTER_IDENTITY_MISMATCH"
 	ErrorClusterAdmissionRejected  = "CLUSTER_ADMISSION_REJECTED"
 	ErrorClusterUpgradeInProgress  = "CLUSTER_UPGRADE_IN_PROGRESS" // every business answer of a member during a cluster schema upgrade
+	ErrorClusterClockSkew          = "CLOCK_SKEW"                  // readiness and business of a member whose clock is {offset_ms} off the leader's (beyond {limit_ms})
 )
 
 // WarningBatchModelSleepHeld is the warning on a created batch whose {model}

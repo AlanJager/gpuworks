@@ -150,3 +150,50 @@ func TestManagementHealthCarriesTheMemberCertificateExpiry(t *testing.T) {
 		t.Fatalf("member without a certificate: %q", body)
 	}
 }
+
+// A member judged against the leader says its clock offset under exactly
+// these keys, after the other answers; the leader and a member not yet
+// judged leave the key out, and a caller without a token never sees it.
+func TestManagementHealthCarriesTheMemberClockOffset(t *testing.T) {
+	saved := version.Version
+	t.Cleanup(func() { version.Version = saved })
+	version.Version = "v9.9.9"
+	setEdition(t, "community")
+	measured := time.Date(2026, 12, 4, 18, 30, 5, 0, time.FixedZone("CST", 8*3600)).UTC()
+	offset := &dto.MemberClockOffset{OffsetMS: -41250, UncertaintyMS: 3, Leader: 1, State: "closed", MeasuredAt: measured}
+	r := newTokenRig(t, func(d *Deps) {
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers {
+			return dto.MemberAnswers{Live: true, ClockOffset: offset}
+		}
+	})
+	want := `{"status":"ok","version":"v9.9.9","edition":"community","nodes":0,"sessions":0,"live":true,"business_ready":false,"schedulable":false,"entry_candidate":false,"clock_offset":{"offset_ms":-41250,"uncertainty_ms":3,"leader":1,"state":"closed","measured_at":"2026-12-04T10:30:05Z"}}` + "\n"
+	var body string
+	for _, encoding := range []string{"", "gzip"} {
+		var rec *httptest.ResponseRecorder
+		if rec, body = memberHealthGet(t, r, r.session, encoding); rec.Code != http.StatusOK || body != want {
+			t.Fatalf("encoding %q: %d %q, want %q", encoding, rec.Code, body, want)
+		}
+	}
+	var answers dto.MemberAnswers
+	if err := json.Unmarshal([]byte(body), &answers); err != nil || answers.ClockOffset == nil ||
+		answers.ClockOffset.OffsetMS != offset.OffsetMS || answers.ClockOffset.UncertaintyMS != offset.UncertaintyMS ||
+		answers.ClockOffset.Leader != offset.Leader || answers.ClockOffset.State != offset.State ||
+		!answers.ClockOffset.MeasuredAt.Equal(measured) {
+		t.Fatalf("round trip: %+v %v", answers.ClockOffset, err)
+	}
+	for _, path := range []string{"/healthz", "/api/v1/healthz"} {
+		rec := httptest.NewRecorder()
+		r.h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if strings.Contains(rec.Body.String(), "clock_offset") {
+			t.Fatalf("%s without a token: %q", path, rec.Body.String())
+		}
+	}
+
+	// The leader, or a member not yet judged: no key.
+	r = newTokenRig(t, func(d *Deps) {
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers { return dto.MemberAnswers{Live: true} }
+	})
+	if _, body := memberHealthGet(t, r, r.session, ""); strings.Contains(body, "clock_offset") {
+		t.Fatalf("member without a verdict: %q", body)
+	}
+}

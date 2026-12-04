@@ -93,6 +93,9 @@ func (f *memberForward) serveReach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	// Both answers carry this member's clock: the prober measures its
+	// offset from it (member_clock_skew.go).
+	f.stampMemberClock(w)
 	if leader, known := f.observedLeader(); known && leader == f.memberID() {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -121,6 +124,10 @@ func (f *memberForward) probeLeaderRoute(ctx context.Context) {
 			// Nothing to forward to, or this member serves business itself.
 			f.reach.Store(nil)
 			probed = 0
+			if known {
+				// This member is the clocks' reference now.
+				f.forgetMemberClock()
+			}
 			continue
 		}
 		// A new leader is probed at once, the same one on the interval.
@@ -166,10 +173,16 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 	address := f.routes[leader]
 	f.mu.Unlock()
 	reached, answered := false, true
+	var clock memberClockSample
+	sampled := false
 	if proxy != nil {
-		reached, answered = f.askReach(ctx, proxy, address)
+		reached, answered, clock, sampled = f.askReach(ctx, proxy, address)
 	}
-	if ctx.Err() != nil || !answered {
+	if ctx.Err() != nil {
+		return
+	}
+	f.noteMemberClock(leader, clock, sampled)
+	if !answered {
 		return
 	}
 	previous := f.reach.Load()
@@ -241,27 +254,33 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 //     leader's yes, and a leader whose executable predates the probe
 //     answers its unknown path 400 or 404 (a rolling upgrade that reaches
 //     the followers first).
-func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReverseProxy, address string) (reached, answered bool) {
+//
+// sample is this member's clock offset from the answering member's, when the
+// answer carried its clock (sampled).
+func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReverseProxy, address string) (reached, answered bool, sample memberClockSample, sampled bool) {
 	if address == "" {
-		return false, true
+		return false, true, sample, false
 	}
 	attempt, cancel := context.WithTimeout(withMemberReachProbe(ctx), cluster.ProcessStorageTier().Stretch(memberReachTimeout))
 	defer cancel()
 	request, err := http.NewRequestWithContext(attempt, http.MethodGet, "https://"+address+memberReachPath, nil)
 	if err != nil {
-		return false, true
+		return false, true, sample, false
 	}
+	sent := f.wallNow()
 	response, err := proxy.Transport.RoundTrip(request)
+	received := f.wallNow()
 	if err != nil {
-		return false, true
+		return false, true, sample, false
 	}
 	response.Body.Close()
+	sample, sampled = memberClockSampleOf(sent, received, response.Header.Get(memberClockHeader))
 	switch {
 	case response.StatusCode == http.StatusForbidden:
-		return false, true
+		return false, true, sample, sampled
 	case response.StatusCode == http.StatusServiceUnavailable && response.Header.Get(businessRefusalHeader) != "":
-		return false, false
+		return false, false, sample, sampled
 	default:
-		return true, true
+		return true, true, sample, sampled
 	}
 }

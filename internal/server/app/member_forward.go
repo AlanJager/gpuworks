@@ -106,6 +106,11 @@ type memberForward struct {
 	// withoutReach leaves the route unprobed, for a test that counts the
 	// leader's answers to business connections alone.
 	withoutReach bool
+	// clock is the verdict on this member's clock against the leader's
+	// (member_clock_skew.go); nil while there is none. now is this member's
+	// wall clock, time.Now when nil; a test sets it before the route serves.
+	clock atomic.Pointer[memberClock]
+	now   func() time.Time
 }
 
 type memberLeaderObservation struct {
@@ -342,15 +347,16 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 		if memberProbe(r) {
 			// Readiness also says whether business sent here can reach the
 			// leader; liveness does not.
-			if r.URL.Path == "/api/v1/readyz" && f.refuseUnreachableLeader(w, r) {
+			if r.URL.Path == "/api/v1/readyz" && (f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r)) {
 				return
 			}
 			next.ServeHTTP(w, r)
 			return
 		}
 		if f.agents != nil && f.routed() && agentControlConnect(r) {
-			if f.refuseUnreachableLeader(w, r) {
-				// Not held here while the route cannot carry its session.
+			if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
+				// Not held here while the route cannot carry its session,
+				// nor while this member's clock is off.
 				return
 			}
 			// The agent's connection stays with this member whoever leads.
@@ -366,9 +372,9 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 			f.refusals.refuse(w, r, refusalNoKnownLeader)
 			return
 		}
-		if f.refuseUnreachableLeader(w, r) {
+		if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
 			// Refused at once rather than left to hang on a route that
-			// carries nothing.
+			// carries nothing, or served by a member whose clock is off.
 			return
 		}
 		proxy.ServeHTTP(w, r)
