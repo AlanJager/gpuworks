@@ -166,14 +166,14 @@ soak 第 4 轮（构建 85191693f，代码仍在 master 上）的日志里，控
    **改法。**
    - **只截等 leader 的那几步。** 没有多数派时调用卡住的地方只有两处，截止时间只施加在这两处（`cluster.StopDeadline`，`transaction_connector_linux.go`）：
      - 原生连接池的 `Connect`，即找 leader；
-     - writer 准入的排队（`acquireWriter`），排在前面的写入可能正在找 leader。
+     - writer 准入的排队（`acquireWriter`），排在前面的写入可能正在找 leader。排队只在已有一次找 leader 被放弃（证明这次停止找不到 leader）之后才截；在那之前，排在前面的写入要么连在 leader 上（例如慢存储上的一次提交，可能长于选举窗口），要么正在一次受截止时间约束的找 leader 里，排队的等待随它结束。排队被截不推断「没有 leader」。
 
      已经连到 leader 的连接上的语句从不被截：有多数派时，停止中再晚开始的写入也照常提交。没有多数派时，leader 在一个选举超时内让位，已连上的语句收到 leadership lost，客户端把它报成坏连接（go-dqlite `driver.go` 的 `driverError`），database/sql 换连接重试，就落到被截的 `Connect`。所以总等待仍有上限，也不随语句条数累加。
-   - **截止时间与找 leader 的余量。** 成员的停止开始时（`Run` 的 context 结束），先设截止时间（`Store.BoundForStop`，停止开始后 5 s，即 `enrollmentShutdownTimeout`），再停成员的工作（`joined_material_lifecycle.go`），所以停止引起的每次调用开始时截止时间都已在。classification 在停止之后才交出的 store，交出时同样设上。生命周期因自身错误（接入监听停止）退出时也先设截止时间，再执行延迟的停止步骤。一次等 leader 的调用，要同时满足两个条件才被放弃：已过截止时间；已经等了一个完整的选举窗口（本进程档位的最长选举计时，`standard` 300 ms，`slow-storage` 1.5 s）。这样跨越一次选举的等待（停止中的 leader 交出 leader 身份）仍能找到新 leader。有一次等待被放弃，就说明这次停止找不到 leader，之后的等待立即放弃；之后若又找到了 leader，恢复为只按上面两个条件放弃。截止时间已在的调用从停止开始时就受它约束，停止开始之前开始的也一样（每 50 ms 检查一次）。停止开始之前什么都不截。
+   - **截止时间与找 leader 的余量。** 成员的停止开始时（`Run` 的 context 结束），先设截止时间（`Store.BoundForStop`，停止开始后 5 s，即 `enrollmentShutdownTimeout`），再停成员的工作（`joined_material_lifecycle.go`），所以停止引起的每次调用开始时截止时间都已在。classification 在停止之后才交出的 store，交出时同样设上。生命周期因自身错误（接入监听停止）退出时也先设截止时间，再执行延迟的停止步骤。一次找 leader，要同时满足两个条件才被放弃：已过截止时间；已经找了一个完整的选举窗口（本进程档位的最长选举计时，`standard` 300 ms，`slow-storage` 1.5 s）。这样跨越一次选举的找 leader（停止中的 leader 交出 leader 身份）仍能找到新 leader。只有找 leader 被放弃，才说明这次停止找不到 leader；之后的找 leader 仍真的问一次，问满本档位的最短选举计时（`standard` 150 ms，`slow-storage` 750 ms）才放弃，排队的等待也按这个时长截；任何一次找 leader 得到回答，就恢复为只按上面两个条件放弃。截止时间已在的调用从停止开始时就受它约束，停止开始之前开始的也一样（每 50 ms 检查一次）。停止开始之前什么都不截。
    - **两种结果，两个错误。**
      - **没有发出**（`ErrStopWriteNotSent`，包着 `cluster.ErrStopNotSent` 与客户端自己的错误）：调用在找 leader 或排队时被放弃，从未到达 leader，一定没有做成。写入记一行 Warn `a write of the stopping member was not sent`，读取记 Debug `a read of the stopping member was not sent`。
      - **结果未知**（`ErrStopWriteOutcomeUnknown`）：停止开始之后，COMMIT，或事务外的写入（它自己提交），在往返途中失去了连接或 leader。leader 可能已经追加了这一条，它可能现在提交，也可能在之后的 leader 上任时提交。记一行 Warn `the outcome of a write of the stopping member is unknown`。
-     - 数据库自己的回答（约束、拒绝）与调用方自己的取消不属于以上两种，原样返回。事务外的单行读取（`QueryRowContext`）的错误要到 `Scan` 才出现，不计数、不记日志，错误里仍带 `cluster.ErrStopNotSent`。
+     - 数据库自己的回答（约束、拒绝）不属于以上两种，原样返回。调用方自己的取消：在发出之前就结束的原样返回；COMMIT 或事务外写入在往返途中结束的，结果同样未知，按结果未知报告。事务外的单行读取（`QueryRowContext`）的错误要到 `Scan` 才出现，不计数、不记日志，错误里仍带 `cluster.ErrStopNotSent`。
      - store 关闭时记一行汇总 Warn：`the stopping member gave up database calls it could not complete without a database leader`，带 `writes_not_sent`、`writes_outcome_unknown`、`reads_not_sent`；什么都没放弃时不记。
      - 调用方照常处理这两个错误：记日志、放弃这次写入。**既不当作已做成，也不重做**（见「不做的事」）。
    - **要求的停止以 0 结束。** 被放弃的调用不是停止失败：server 走完自己的关闭，按顺序停下辅助程序（`database node stopped exit=interrupt`），以 0 退出，单元以 `inactive` 结束。决策 4 的路径 A 到 E 不变：不理会取消的请求、用满余量的插件仍以非零退出，`KillMode=mixed` 的预期也不变。
@@ -191,7 +191,7 @@ soak 第 4 轮（构建 85191693f，代码仍在 master 上）的日志里，控
    **不做的事。**
    - 不先判断有没有多数派再决定写不写。判断本身要问集群，同样会等；只截等 leader 的那几步，有多数派的停止什么都不受影响。
    - **不把被放弃的写入记到本地、下次启动再补写。** 两个理由：一是结果未知的写入可能已经提交，补写对累加型的用量增量会重复计数；二是下次启动时这些写入已经过时（节点、插件、会话的状态在那之后由新的 leader 或 agent 重新给出），补写可能盖掉更新的状态。
-   - 截止时间不按存储档位放大。它只截等 leader 的那几步；有多数派时这几步立即完成，碰不到它。找 leader 的余量已经按档位取选举窗口。5 s 加一个选举窗口仍在业务代际的 10 s 时限之内。有多数派时一条提交卡住（例如存储停顿），不归本决策处理，按决策 4 以 `failed` 结束。
+   - 截止时间不按存储档位放大。它只截等 leader 的那几步；有多数派时找 leader 立即完成，碰不到它，排队则不会被截（只有找 leader 被放弃之后排队才截）。找 leader 的余量已经按档位取选举窗口。5 s 加一个选举窗口仍在业务代际的 10 s 时限之内。有多数派时一条提交卡住（例如存储停顿），不归本决策处理，按决策 4 以 `failed` 结束。
 
 ## 不做的事
 
@@ -227,10 +227,10 @@ soak 第 4 轮（构建 85191693f，代码仍在 master 上）的日志里，控
   - 一个不理会取消的请求仍使 `Run` 返回错误（路径 A）。
 - **没有多数派时的停止**（决策 9，开源，`linux && dqlite`，用真实辅助程序，`GPUWORKS_TEST_STRICT=1` 下缺辅助程序即失败）：以安装集群的顺序起三个 `gpuworks serve` 进程，一个按顺序停止，另一个被 SIGKILL（如同主机故障），随即给第三个发 SIGTERM：这时它的业务代际仍在运行，停止本身有复制写入要做（插件状态每次关闭都写高水位）。若后两个都按顺序停，第三个的业务代际可能在多数派还在时就关闭并排空，停止没有要写的东西，证明不了什么（在 master 上约一半这样的停止几十毫秒就以 0 退出）。断言它在 15 s 内以 0 退出，日志里有 `database node stopped exit=interrupt`、停止的汇总，且其中放弃的写入（没有发出或结果未知）至少一条（证明这次停止确实有写入，并由截止时间结束；实测常见的是插件状态的最后一次提交在 leader 让位时结果未知）；有多数派时按顺序停下的那个成员的日志里没有任何被放弃的调用。在不含决策 9 的代码上这个用例失败（`cli/serve_stop_without_majority_dqlite_test.go`）。
 - **截止时间本身**（决策 9，开源）：
-  - `cluster` 包（默认构建）：停止之前不截；停止之前就开始的等待在截止时间被截，原因是停止；截止时间之后才开始的等待仍有一个选举窗口，有一次被截之后的等待立即截；已经结束的等待与调用方自己的取消不算被截；余量等于本档位的最长选举计时；第二次设截止时间不改变第一次的。
-  - `cluster` 包（`dqlite` 标签）：一个已经卡在原生池 `Connect`、照 go-dqlite 重试的读取，与一个排在 writer 准入后面的写入，都在截止时间结束并带 `ErrStopNotSent`；被截的写入没有拿到也没有释放 writer。
+  - `cluster` 包（默认构建）：停止之前不截；停止之前就开始的等待在截止时间被截，原因是停止；截止时间之后才开始的找 leader 仍有一个选举窗口，有一次被截之后的找 leader 仍有最短选举计时；排队在没有找 leader 被截之前从不截、被截也不推断没有 leader；已经结束的等待与调用方自己的取消不算被截；余量与重试分别等于本档位的最长与最短选举计时；第二次设截止时间不改变第一次的。
+  - `cluster` 包（`dqlite` 标签）：一个已经卡在原生池 `Connect`、照 go-dqlite 重试的读取，与一个排在 writer 准入后面的写入，都在截止时间结束并带 `ErrStopNotSent`（排队的写入在前面那条写入找 leader 被放弃之后）；被截的写入没有拿到也没有释放 writer。有 leader 时，截止时间已过，排在一条慢写入（持有准入超过选举窗口）后面的写入不被截，之后 200 次取准入一次都不被截，找 leader 照常到达 leader；之前有一次找 leader 被放弃时，找 leader 仍真的问一次，得到回答就恢复。
   - `store` 包（默认构建，生产的复制池加上带成员 key 的准入读取）：找不到 leader 的写入，事务内外都带 `ErrStopWriteNotSent`，没有写进任何行，各记一行 Warn；找不到 leader 的读取保留错误、只记 Debug；store 关闭时记汇总。COMMIT 与事务外写入在往返途中失去 leader（假连接器先提交、再丢掉回答）时带 `ErrStopWriteOutcomeUnknown`，不带「没有发出」，行确实写进去了；停止之前同样的失败原样返回。有 leader 时，截止时间已过，写入照常提交，数据库的拒绝原样返回，不记任何放弃，关闭时不记汇总。
-  - `store` 包（`dqlite` 标签，真实辅助程序）：一个领导中的真实节点，截止时间已过一分钟、连接不留空闲（每次调用都重新找 leader），事务内、事务外与调度池上的写入都提交并能读回。
+  - `store` 包（`dqlite` 标签，真实辅助程序）：一个领导中的真实节点，截止时间已过一分钟、连接不留空闲（每次调用都重新找 leader），事务内、事务外与调度池上的写入都提交并能读回；两条并发写入，一条在事务里持有 writer 超过选举窗口，排在它后面的写入与之后的 20 条写入都提交，日志里没有任何放弃。
   - `app` 包：停止过的成员第二次 `Run` 返回 `errStoppedMemberRun`，不绑定监听器。
 - **企业仓库 `clustercli`**，用记录调用顺序的假执行器断言：
   - kill-mode drop-in 在 `daemon-reload` 之前写入，`daemon-reload` 在停止之前；

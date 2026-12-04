@@ -65,18 +65,27 @@ func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), er
 		// The local-only scheduling connector deliberately has no admission.
 		return func() {}, nil
 	}
-	// The queue is a wait for a leader too: the writer ahead may be the one
-	// waiting for it.
-	queued, done, cut := c.stop.boundLeaderWait(ctx)
+	// The queue is a wait for a leader too when the writer ahead is the one
+	// waiting for it. The stop cuts it only once a leader search found no
+	// leader, and its cut concludes nothing: the writer ahead may be slow on
+	// a leader that is there.
+	queued, done, cut := c.stop.boundLeaderWait(ctx, false)
 	select {
 	case c.writer <- struct{}{}:
+		// A free writer is taken before anything else: a select between it
+		// and a wait the stop already ended would pick either.
 		done()
-	case <-queued.Done():
-		done()
-		if cut() {
-			return nil, notSent(errWriterQueue)
+	default:
+		select {
+		case c.writer <- struct{}{}:
+			done()
+		case <-queued.Done():
+			done()
+			if cut() {
+				return nil, notSent(errWriterQueue)
+			}
+			return nil, ctx.Err()
 		}
-		return nil, ctx.Err()
 	}
 	var once sync.Once
 	release := func() { once.Do(func() { <-c.writer }) }
@@ -91,14 +100,17 @@ func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), er
 // given up as StopDeadline says and fails with ErrStopNotSent. A connection
 // it returns is never cut by the stop.
 func (c *transactionSQLConnector) Connect(ctx context.Context) (driver.Conn, error) {
-	search, done, cut := c.stop.boundLeaderWait(ctx)
+	search, done, cut := c.stop.boundLeaderWait(ctx, true)
 	conn, err := c.Connector.Connect(search)
+	ended := search.Err() != nil
 	done()
-	if cut() {
-		if err != nil {
-			return nil, notSent(err)
-		}
-		// Found as it was given up: there is a leader after all.
+	if err != nil && cut() {
+		return nil, notSent(err)
+	}
+	if !ended {
+		// The search ended on an answer (a connection, or an error of the
+		// leader's own), not on its context: there is a leader, whatever an
+		// earlier search concluded.
 		c.stop.leaderless.Store(false)
 	}
 	return wrapTransactionSQLConn(conn, err)

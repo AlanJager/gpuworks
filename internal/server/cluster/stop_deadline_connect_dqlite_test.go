@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -84,14 +85,14 @@ func TestBoundConnectsForStopEndsALeaderSearchAlreadyWaiting(t *testing.T) {
 	}
 }
 
-// A write queued behind the writer admission, which the writer ahead may hold
-// while it waits for a leader, is given up by the stop as a leader search is,
-// with ErrStopNotSent; it never took the writer.
+// A write queued behind the writer admission, once a leader search has found
+// no leader (the writer ahead may be the one still searching), is given up
+// by the stop as a search is, with ErrStopNotSent; it never took the writer.
 func TestBoundConnectsForStopEndsAWriteQueuedForTheWriter(t *testing.T) {
 	pool := openTransactionSQL(leaderlessConnector{attempts: make(chan struct{}, 1)}, true)
 	defer pool.Close()
 	owner := pool.Driver().(*transactionSQLConnector)
-	owner.stop.grace = stopGrace
+	owner.stop.grace, owner.stop.retry = stopGrace, stopGrace
 	owner.writer <- struct{}{} // the writer ahead holds the admission
 	done := make(chan error, 1)
 	go func() {
@@ -108,6 +109,10 @@ func TestBoundConnectsForStopEndsAWriteQueuedForTheWriter(t *testing.T) {
 	}
 	deadline := time.Now().Add(200 * time.Millisecond)
 	BoundConnectsForStop(pool, deadline)
+	// The writer ahead is the one searching; its search finds no leader.
+	if _, err := owner.Connect(context.Background()); !errors.Is(err, ErrStopNotSent) {
+		t.Fatalf("the leader search of the writer ahead returned %v, want ErrStopNotSent", err)
+	}
 	select {
 	case err := <-done:
 		if !errors.Is(err, ErrStopNotSent) {
@@ -117,9 +122,81 @@ func TestBoundConnectsForStopEndsAWriteQueuedForTheWriter(t *testing.T) {
 			t.Fatal("the queued write was cut before the deadline")
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("the queued write did not end at the deadline")
+		t.Fatal("the queued write did not end once no leader was found")
 	}
 	if len(owner.writer) != 1 {
 		t.Fatal("the cut write took or released the writer it never held")
+	}
+}
+
+// answeringConnector answers every leader search at once, as go-dqlite does
+// with a leader, and counts the searches that reached it.
+type answeringConnector struct{ searches *atomic.Int64 }
+
+var errAnswered = errors.New("a leader answered")
+
+func (c answeringConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	if ctx.Err() != nil {
+		return nil, errLeaderless
+	}
+	c.searches.Add(1)
+	return nil, errAnswered
+}
+
+func (answeringConnector) Driver() driver.Driver { return nil }
+
+// With a leader, past the deadline, a write queued behind a writer that is
+// only slow (it holds the admission past the grace, as one commit on slow
+// storage does) is not cut: it takes the writer when the slow one is done.
+// Nothing then concludes there is no leader: every later write takes the
+// free writer, and a leader search reaches the leader.
+func TestBoundConnectsForStopKeepsAWriteQueuedBehindASlowWriterWithALeader(t *testing.T) {
+	searches := &atomic.Int64{}
+	pool := openTransactionSQL(answeringConnector{searches: searches}, true)
+	defer pool.Close()
+	owner := pool.Driver().(*transactionSQLConnector)
+	owner.stop.grace, owner.stop.retry = stopGrace, stopGrace
+	BoundConnectsForStop(pool, time.Now().Add(-time.Minute))
+	owner.writer <- struct{}{} // a slow writer on the leader
+	go func() { time.Sleep(stopGrace + 300*time.Millisecond); <-owner.writer }()
+	release, err := owner.acquireWriter(context.Background())
+	if err != nil {
+		t.Fatalf("a write queued behind a slow writer with a leader was cut: %v", err)
+	}
+	release()
+	if owner.stop.leaderless.Load() {
+		t.Fatal("a queue wait concluded there is no leader")
+	}
+	cut := 0
+	for range 200 {
+		release, err := owner.acquireWriter(context.Background())
+		if err != nil {
+			cut++
+			continue
+		}
+		release()
+	}
+	if cut != 0 {
+		t.Fatalf("%d of 200 writes with a free writer were cut", cut)
+	}
+	if _, err := owner.Connect(context.Background()); !errors.Is(err, errAnswered) || searches.Load() != 1 {
+		t.Fatalf("a leader search with a leader returned %v after %d searches, want the leader's answer", err, searches.Load())
+	}
+}
+
+// After a leader search found no leader, a later search still asks: when a
+// leader answers, the search returns its answer, not ErrStopNotSent, and the
+// stop no longer takes the cluster for leaderless.
+func TestBoundConnectsForStopStillAsksForALeaderAfterOneSearchFoundNone(t *testing.T) {
+	searches := &atomic.Int64{}
+	pool := openTransactionSQL(answeringConnector{searches: searches}, true)
+	defer pool.Close()
+	owner := pool.Driver().(*transactionSQLConnector)
+	owner.stop.grace, owner.stop.retry = stopGrace, stopGrace
+	BoundConnectsForStop(pool, time.Now().Add(-time.Minute))
+	owner.stop.leaderless.Store(true) // an earlier search found no leader
+	_, err := owner.Connect(context.Background())
+	if errors.Is(err, ErrStopNotSent) || !errors.Is(err, errAnswered) || searches.Load() != 1 {
+		t.Fatalf("a search after one found no leader returned %v after %d searches, want it to ask and get the leader's answer", err, searches.Load())
 	}
 }
