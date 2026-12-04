@@ -193,6 +193,7 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	fs.StringVar(&cfg.DataDir, "data", cfg.DataDir, "data directory")
 	fs.StringVar(&cfg.DBPath, "db", cfg.DBPath, "sqlite database path")
 	fs.StringVar(&cfg.TrustedProxies, "trusted-proxies", cfg.TrustedProxies, "comma-separated proxy IPs/CIDRs allowed to supply X-Forwarded-* headers")
+	fs.StringVar(&cfg.ProxyProtocolFrom, "proxy-protocol-from", cfg.ProxyProtocolFrom, "comma-separated IPs/CIDRs of TCP entries whose connections must begin with a PROXY protocol header")
 	fs.Int64Var(&cfg.ProxyMaxBodyBytes, "proxy-max-body-bytes", cfg.ProxyMaxBodyBytes, "max /v1 request body spooled to disk before routing (413 beyond)")
 	fs.BoolVar(&cfg.RecoveryEnabled, "recovery-enabled", cfg.RecoveryEnabled, "enable SSH out-of-band agent recovery")
 	fs.DurationVar(&cfg.RecoveryGracePeriod, "recovery-grace-period", cfg.RecoveryGracePeriod, "wait after disconnect before SSH recovery")
@@ -513,7 +514,8 @@ func usageTo(w io.Writer, extra []Command) {
 
 usage:
   gpuworks serve [--config server.yaml] [--addr :8800] [--data ./data]
-                 [--trusted-proxies CIDRS] [--log-file PATH] [--log-max-size 10MB] [--log-keep 20]
+                 [--trusted-proxies CIDRS] [--proxy-protocol-from CIDRS]
+                 [--log-file PATH] [--log-max-size 10MB] [--log-keep 20]
                  [--log-level info] [--stall-report-after 3s] [--supervise]
   gpuworks reset-password [--user admin] [--password NEW_PASSWORD] [--data DIR] [--db PATH]
   gpuworks migrate [--data ./data] [--db PATH]
