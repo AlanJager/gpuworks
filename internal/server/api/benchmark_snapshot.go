@@ -6,7 +6,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
-	"gpuworks.ai/gpuworks/internal/server/dockerlimits"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -50,9 +49,7 @@ type benchmarkTargetSnapshot struct {
 
 // benchmarkContainerLimits is the launch's resolved container limits, as
 // configured, not a cgroup reading. A zero value is no limit; each source
-// names the layer it came from (proto.ContainerResourceSource*), or
-// benchmarkLimitSourceDockerArgs for an instance launched before limits were
-// typed, whose docker args still state them.
+// names the layer it came from (proto.ContainerResourceSource*).
 type benchmarkContainerLimits struct {
 	CPUMillis    int64  `json:"cpu_millis"`
 	MemoryBytes  int64  `json:"memory_bytes"`
@@ -60,30 +57,27 @@ type benchmarkContainerLimits struct {
 	MemorySource string `json:"memory_source"`
 }
 
-// benchmarkLimitSourceDockerArgs: the limit was written in the launch's
-// docker args, as before limits were typed launch fields.
-const benchmarkLimitSourceDockerArgs = "docker_args"
-
-// launchContainerLimits reads the limits a recorded launch applied. A launch
-// resolved since limits were typed carries them in Resources (nil is none);
-// one from before stated them only in its docker args, which docker applied.
+// launchContainerLimits reads the limits a recorded launch was resolved with.
+// A launch resolved since limits were typed carries them in Resources, nil
+// being none. One from before that stated a limit only in its docker args
+// records none here: whether those args took effect depends on the runtime
+// (udocker and the host runtime never applied them), and a configured value
+// is not an applied one (docs/dev/benchmark-reporting-standard.md). The raw
+// docker args stay in the same snapshot.
 func launchContainerLimits(spec proto.InstanceDesiredState) *benchmarkContainerLimits {
+	r := spec.Resources
+	if r == nil && deploy.DockerArgsStateResourceLimits(spec.DockerArgs) {
+		return nil
+	}
 	limits := &benchmarkContainerLimits{CPUSource: proto.ContainerResourceSourceNone, MemorySource: proto.ContainerResourceSourceNone}
-	if r := spec.Resources; r != nil {
-		if r.CPUMillis > 0 {
-			limits.CPUMillis, limits.CPUSource = r.CPUMillis, r.CPUSource
-		}
-		if r.MemoryBytes > 0 {
-			limits.MemoryBytes, limits.MemorySource = r.MemoryBytes, r.MemorySource
-		}
+	if r == nil {
 		return limits
 	}
-	_, legacy, _ := dockerlimits.Split(spec.DockerArgs)
-	if legacy.CPUMillis > 0 {
-		limits.CPUMillis, limits.CPUSource = legacy.CPUMillis, benchmarkLimitSourceDockerArgs
+	if r.CPUMillis > 0 {
+		limits.CPUMillis, limits.CPUSource = r.CPUMillis, r.CPUSource
 	}
-	if legacy.MemoryBytes > 0 {
-		limits.MemoryBytes, limits.MemorySource = legacy.MemoryBytes, benchmarkLimitSourceDockerArgs
+	if r.MemoryBytes > 0 {
+		limits.MemoryBytes, limits.MemorySource = r.MemoryBytes, r.MemorySource
 	}
 	return limits
 }

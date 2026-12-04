@@ -57,3 +57,32 @@ func TestSplitReadsTheLimitsAsDockerDoes(t *testing.T) {
 		}
 	}
 }
+
+// The log line for a dropped limit says why. docker's own spellings of no
+// limit (0, and a quota of -1) are said to be that, not a value that failed
+// to parse, so whoever reads the migration log does not look for bad data.
+func TestSplitSaysWhenADroppedLimitStatedNoLimit(t *testing.T) {
+	reasons := func(args ...string) map[string]string {
+		_, _, dropped := Split(args)
+		out := map[string]string{}
+		for _, d := range dropped {
+			out[d.Option] = d.Reason
+		}
+		return out
+	}
+	const noLimit = "states no limit, the same as leaving the field unset"
+	for _, args := range [][]string{{"--cpus=0"}, {"--cpu-quota", "-1"}, {"--memory", "0"}} {
+		for option, reason := range reasons(args...) {
+			if reason != noLimit {
+				t.Errorf("%v: %s reason %q, want %q", args, option, reason, noLimit)
+			}
+		}
+		if len(reasons(args...)) != 1 {
+			t.Errorf("%v: dropped %v, want one", args, reasons(args...))
+		}
+	}
+	got := reasons("--cpus", "-1", "--memory=lots", "--cpu-quota=x")
+	if got["--cpus"] != "not a CPU count" || got["--memory"] != "not a memory size" {
+		t.Errorf("unparsable values: %v", got)
+	}
+}

@@ -75,12 +75,17 @@ func Split(args []string) (kept []string, limits Limits, dropped []Dropped) {
 	if kept == nil {
 		kept = []string{}
 	}
+	// docker reads 0 (and a quota of -1) as no limit, which is what an
+	// unset field already means, so nothing is lost by dropping it.
+	const noLimit = "states no limit, the same as leaving the field unset"
 	drop := func(option, reason string) {
 		dropped = append(dropped, Dropped{Option: option, Value: stated[option], Reason: reason})
 	}
 	if value, ok := stated["--cpus"]; ok {
 		if cpus, err := strconv.ParseFloat(value, 64); err == nil && cpus > 0 && cpus*1000 < math.MaxInt64 {
 			limits.CPUMillis = int64(math.Round(cpus * 1000))
+		} else if err == nil && cpus == 0 {
+			drop("--cpus", noLimit)
 		} else {
 			drop("--cpus", "not a CPU count")
 		}
@@ -100,6 +105,8 @@ func Split(args []string) (kept []string, limits Limits, dropped []Dropped) {
 		}
 		if quota, err := strconv.ParseInt(value, 10, 64); err == nil && quota > 0 && period > 0 && quota <= math.MaxInt64/1000 {
 			limits.CPUMillis = quota * 1000 / period
+		} else if err == nil && quota <= 0 {
+			drop("--cpu-quota", noLimit)
 		} else {
 			drop("--cpu-quota", "not a CPU quota over a period")
 		}
@@ -109,6 +116,8 @@ func Split(args []string) (kept []string, limits Limits, dropped []Dropped) {
 	if value, ok := stated["--memory"]; ok {
 		if bytes, ok := RAMBytes(value); ok && bytes > 0 {
 			limits.MemoryBytes = bytes
+		} else if ok && bytes == 0 {
+			drop("--memory", noLimit)
 		} else {
 			drop("--memory", "not a memory size")
 		}

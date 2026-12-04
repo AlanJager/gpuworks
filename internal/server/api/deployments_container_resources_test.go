@@ -17,9 +17,9 @@ import (
 // decision 12): {cpu_millis, memory_bytes}, each 0 to inherit the template's
 // and then the site default, -1 for an explicit no limit, or a positive
 // amount. The evaluation shows what the launch resolved and where each value
-// came from; create stores the layer; the draft gives it back; an edit that
-// leaves it out keeps it, one that states it replaces it, and anything below
-// -1 is refused with CONTAINER_LIMIT_INVALID.
+// came from; create stores the layer; the draft gives it back; an edit, and
+// the preview of one, that leaves it out keeps it, one that states it replaces
+// it, and anything below -1 is refused with CONTAINER_LIMIT_INVALID.
 func TestDeploymentContainerResourcesRequestContract(t *testing.T) {
 	encoded, err := json.Marshal(dto.ContainerResourcesRequest{CPUMillis: 0, MemoryBytes: -1})
 	if err != nil || string(encoded) != `{"cpu_millis":0,"memory_bytes":-1}` {
@@ -130,6 +130,17 @@ func TestDeploymentContainerResourcesRequestContract(t *testing.T) {
 			t.Fatalf("create = %d %v", status, out)
 		}
 		id := stored(t, out).ID
+
+		// The edit form's preview names the deployment and leaves the field
+		// out when the user has not touched it: it shows the limits the edit
+		// would keep, the deployment's own, not the site default.
+		status, raw := evaluateForFieldErrors(t, h, request("edited-limits", fmt.Sprintf(`,"deployment_id":%d`, id)))
+		if status != http.StatusOK || len(fieldErrorsOf(t, raw)) != 0 {
+			t.Fatalf("edit preview = %d %s", status, raw["errors"])
+		}
+		if got, want := string(raw["resources"]), `{"cpu_millis":2000,"memory_bytes":17179869184,"cpu_source":"deployment","memory_source":"deployment"}`; got != want {
+			t.Fatalf("edit preview resources = %s, want %s", got, want)
+		}
 
 		// A client that does not know the field leaves it out: nothing changes.
 		draft, _ := getDraft(t, h, id)

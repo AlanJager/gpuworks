@@ -193,7 +193,7 @@ export interface BenchmarkSnapshotGPU {
 export interface BenchmarkContainerLimits {
   cpu_millis: number;
   memory_bytes: number;
-  /** deployment, template, site_default, docker_args or none. */
+  /** deployment, template, site_default or none. */
   cpu_source: string;
   memory_source: string;
 }

@@ -37,9 +37,6 @@ test("the snapshot names the container limits the instance ran with", async () =
   const none = { cpu_millis: 0, memory_bytes: 0, cpu_source: "none", memory_source: "none" };
   assert.match(await limitsRow("en", { container_limits: none }), /CPU unlimited · Memory unlimited/);
   cleanup();
-  const legacy = { cpu_millis: 0, memory_bytes: 16 * 1024 ** 3, cpu_source: "none", memory_source: "docker_args" };
-  assert.match(await limitsRow("en", { container_limits: legacy }), /CPU unlimited · Memory 16\.0 GiB \(Docker arguments\)/);
-  cleanup();
   const unrecorded = await limitsRow("en", {});
   assert.match(unrecorded, /Not recorded/);
   assert.doesNotMatch(unrecorded, /unlimited/);

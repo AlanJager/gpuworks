@@ -149,10 +149,11 @@ func TestManagedBenchmarkTargetSnapshotSurvivesDeploymentDeletion(t *testing.T) 
 	}
 }
 
-// The limits a measured instance ran with are read from its recorded launch:
-// the resolved fields, or for an instance launched before limits were typed,
-// the docker args docker applied them from. An external endpoint records no
-// limits at all, which reads as unknown rather than unlimited.
+// The limits a measured instance ran with are read from its recorded launch's
+// resolved fields. An instance launched before limits were typed, whose docker
+// args state a limit, records none: whether the runtime applied those args is
+// not known, so it reads as not recorded rather than as a value or as
+// unlimited. An external endpoint records no limits either.
 func TestBenchmarkSnapshotRecordsTheLaunchLimits(t *testing.T) {
 	for name, tc := range map[string]struct {
 		spec proto.InstanceDesiredState
@@ -168,7 +169,11 @@ func TestBenchmarkSnapshotRecordsTheLaunchLimits(t *testing.T) {
 		},
 		"launched before typed limits": {
 			spec: proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{DockerArgs: []string{"--ipc=host", "--memory", "16g", "--cpus=2.5"}}},
-			want: `{"cpu_millis":2500,"memory_bytes":17179869184,"cpu_source":"docker_args","memory_source":"docker_args"}`,
+			want: `null`,
+		},
+		"launched before typed limits, memory only": {
+			spec: proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{DockerArgs: []string{"-m=8g"}}},
+			want: `null`,
 		},
 	} {
 		raw, err := json.Marshal(launchContainerLimits(tc.spec))
