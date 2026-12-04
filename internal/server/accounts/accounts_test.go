@@ -176,6 +176,21 @@ func (f *fakeStore) EnableLinkedAccount(_, subject string) (User, error) {
 	return f.find(subject)
 }
 
+// LockLinkedAccount refuses, as the core does, a reason a connector may
+// not write (admin, or one outside the set) before it reads the link.
+func (f *fakeStore) LockLinkedAccount(_, subject, reason string, _ *time.Time) (User, error) {
+	f.calls = append(f.calls, "lock:"+reason)
+	if reason != "policy" && reason != "security" {
+		return User{}, messages.NewProductError(messages.ErrorStateReasonInvalid, "an extension locks with policy or security", map[string]any{"reason": reason})
+	}
+	return f.find(subject)
+}
+
+func (f *fakeStore) UnlockLinkedAccount(_, subject string) (User, error) {
+	f.calls = append(f.calls, "unlock")
+	return f.find(subject)
+}
+
 func (f *fakeStore) RevokeLinkedAccountSessions(_, subject string) (User, int, error) {
 	f.calls = append(f.calls, "revoke")
 	u, err := f.find(subject)
@@ -572,5 +587,46 @@ func TestARefusalNamesTheEntryOfTheOwnersSource(t *testing.T) {
 	out, owned := r.Refusal("other", "acme", cause)
 	if owned || out.Refusal != messages.ErrorServiceUnavailable || out.Params != nil || out.Err != nil {
 		t.Fatalf("a refusal for another's source = %+v %v", out, owned)
+	}
+}
+
+// Lock and Unlock act only on the module's own sources, pass the store's
+// refusals on unchanged (an admin reason, an administrator, an unlinked
+// identity) and log what they changed.
+func TestLockAndUnlockActOnTheModulesSourcesOnly(t *testing.T) {
+	var logs strings.Builder
+	st := &fakeStore{linked: map[string]User{"corp:1": {ID: 1, Username: "alice"}}}
+	r := NewRegistry(st, serverconfig.ProvisionAuto, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err := r.Declare("m", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	a := r.For("m")
+	if err := a.Lock("other", "corp:1", nil, "policy"); code(err) != messages.ErrorIdentitySourceConflict {
+		t.Fatalf("lock in another source = %v", err)
+	}
+	if err := a.Unlock("other", "corp:1"); code(err) != messages.ErrorIdentitySourceConflict {
+		t.Fatalf("unlock in another source = %v", err)
+	}
+	if len(st.calls) != 0 {
+		t.Fatalf("a refused source reached the store: %v", st.calls)
+	}
+	if err := a.Lock("acme", "corp:1", nil, "admin"); code(err) != messages.ErrorStateReasonInvalid {
+		t.Fatalf("lock with admin = %v", err)
+	}
+	if err := a.Lock("acme", "nobody", nil, "policy"); code(err) != messages.ErrorExternalIdentityNotFound {
+		t.Fatalf("lock an unlinked identity = %v", err)
+	}
+	until := time.Now().Add(time.Hour)
+	if err := a.Lock("acme", "corp:1", &until, "security"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Unlock("acme", "corp:1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(st.calls, ","); got != "lock:admin,lock:policy,lock:security,unlock" {
+		t.Fatalf("calls = %s", got)
+	}
+	if !strings.Contains(logs.String(), "action=lock") || !strings.Contains(logs.String(), "action=unlock") || strings.Contains(logs.String(), "corp:1") {
+		t.Fatalf("logs = %s", logs.String())
 	}
 }

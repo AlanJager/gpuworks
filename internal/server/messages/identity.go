@@ -17,7 +17,8 @@ const (
 	ErrorAccountLockUntilInvalid = "ACCOUNT_LOCK_UNTIL_INVALID"
 	// ErrorStateReasonInvalid: the reason ({reason}) of a lock is not one
 	// this caller may write: admin, policy or security from an
-	// administrator, policy or security from an extension.
+	// administrator, policy or security from an extension, which also
+	// cannot change a lock an administrator wrote ({reason} is then admin).
 	ErrorStateReasonInvalid = "STATE_REASON_INVALID"
 	// ErrorExternalIdentityInvalid: a source name, subject or profile does
 	// not have the shape of an external identity.
@@ -37,7 +38,7 @@ const (
 	// browser that started the sign-in.
 	ErrorIdentityTicketInvalid = "IDENTITY_TICKET_INVALID"
 	// ErrorIdentityProtectedUser: an identity connector tried to disable,
-	// enable, rename or sign out an administrator.
+	// enable, lock, unlock, rename or sign out an administrator.
 	ErrorIdentityProtectedUser = "IDENTITY_PROTECTED_USER"
 	// ErrorIdentityNotProvisioned: no account is linked to the external
 	// identity and the site creates none (auth.external.provision:
