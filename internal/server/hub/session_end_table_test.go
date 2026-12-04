@@ -315,6 +315,19 @@ func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEnd
 		f.agentTunnel = <-earlierAgent.tunnels
 		f.lane, f.agent = attach()
 		waitFor(t, sessionEndWait, func() bool { return earlierAgent.notices.Load() == 1 }, "the earlier lane's lane.retire notice")
+		// The retirement writes its "data lane retiring" line only after the
+		// notice went out (retireLane), so the agent can count the notice
+		// first. Wait for the line too: check skips the lines this fixture
+		// produced, and a late one would otherwise be read as the end's.
+		waitFor(t, sessionEndWait, func() bool {
+			n := 0
+			for _, line := range f.log.lines("data lane retiring") {
+				if strings.Contains(line, "session_id="+f.reg.SessionID) && strings.Contains(line, "reason="+retireLaneReplaced) {
+					n++
+				}
+			}
+			return n == 1
+		}, "the earlier lane's retiring line")
 		f.retiringSeen = 1
 		if f.earlier.IsClosed() {
 			t.Fatal("the earlier lane closed under its open tunnel")
