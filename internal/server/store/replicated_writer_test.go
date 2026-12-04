@@ -209,6 +209,10 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// The raw pool: closing, statistics, and SQLite files opened here
 		// (never a member's database).
 		`\.DB\(\)\.DB\(\)|[a-z]db\.DB\(\)|\bdb\.DB\(\)|GDB\.DB\(\)`: {"store/database_files.go": 1, "store/database_open.go": 3, "store/migration_snapshot.go": 1, "store/plugin_trust.go": 1},
+		// The Store's own raw pools after opening them (its definition and
+		// two callers): closing them, and bounding a stopping member's leader
+		// waits. Neither runs a statement.
+		`rawPools\(`:  {"store/database_open.go": 2, "store/replicated_stop_bound.go": 1},
 		`GetDBConn\(`: {"store/replicated_writer.go": 1, "store/stall_watch.go": 3},
 		// Calls on a pool object: the stall watch's pass-through, and import
 		// inside its own transaction.

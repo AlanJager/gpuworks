@@ -81,8 +81,8 @@ func namingSilentMaterialMembers(err error, silent []string) error {
 // that ran out of time, found no database leader or got too few answers
 // stays pending, and the next pass repeats it. Meanwhile the member serves
 // on its proof, a separate check with its own majority, which is at most
-// materialEligibilityWindow old, or materialUnconfirmedLimit when the proof
-// itself gets no answer.
+// one proof window old, or the unconfirmed limit when the proof itself gets
+// no answer (material_proof_timing.go).
 func (a *App) materialReplicationPassFailed(err error) {
 	closes := materialReplicationFailureInvalidates(err)
 	if closes {

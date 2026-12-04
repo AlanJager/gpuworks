@@ -117,13 +117,16 @@ func (s *Store) DeleteLifecycleSchedule(deploymentID, id uint) error {
 	return nil
 }
 
-// MarkLifecycleScheduleFired records that the occurrence scheduled at at was
-// handled. It never moves the mark back, so a late evaluation cannot make an
-// occurrence fire twice.
-func (s *Store) MarkLifecycleScheduleFired(id uint, at time.Time) error {
-	return s.db.Model(&LifecycleSchedule{}).
+// ClaimLifecycleScheduleOccurrence records that the occurrence scheduled at
+// at is being handled and reports whether this call recorded it: one
+// conditional update, so of evaluators racing for one occurrence (two members
+// across a leader change, or a late evaluation) exactly one claims it. It
+// never moves the mark back.
+func (s *Store) ClaimLifecycleScheduleOccurrence(id uint, at time.Time) (bool, error) {
+	res := s.db.Model(&LifecycleSchedule{}).
 		Where("id = ? AND (last_fired_at IS NULL OR last_fired_at < ?)", id, at.UTC()).
-		Update("last_fired_at", at.UTC()).Error
+		Update("last_fired_at", at.UTC())
+	return res.RowsAffected > 0, res.Error
 }
 
 // LifecycleSchedule reads one order of a deployment's schedule.

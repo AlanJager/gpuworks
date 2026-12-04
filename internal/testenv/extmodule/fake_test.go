@@ -252,6 +252,11 @@ func (m *fakeModule) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// Placement runs the fake service only while the server leads scheduling: a
+// single server leads its cluster of one, so it runs whenever the server
+// does, as the contract tests expect.
+func (m *fakeModule) Placement() (app.ServicePlacement, string) { return app.OnLeader, "" }
+
 type errFake string
 
 func (e errFake) Error() string { return string(e) }

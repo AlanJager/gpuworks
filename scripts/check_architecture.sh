@@ -1221,6 +1221,7 @@ tree_forbids ./internal/agent/gpu/cardsmoke 'gpuworks/' 'cardsmoke schedules att
 tree_forbids ./internal/agent/gpu/pcicards 'gpuworks/internal/agent' 'pcicards reads sysfs and knows nothing of the agent'
 tree_forbids ./internal/server/slurmboot 'gpuworks/' 'slurmboot imports nothing from this repository (a leaf: parameters in, script text out)'
 tree_forbids ./internal/server/proxyproto 'gpuworks/' 'proxyproto imports nothing from this repository (a leaf: the PROXY protocol parser and listener, ADR 0117; serverconfig imports it)'
+tree_forbids ./internal/server/leaderterm 'gpuworks/' 'leaderterm imports nothing from this repository (a leaf: it runs workers for a term and knows nothing of how leadership is observed)'
 
 # --- public wire module ------------------------------------------------------
 # pkg/extapi is a module of its own: the wire formats plugins import without

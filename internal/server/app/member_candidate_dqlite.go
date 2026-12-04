@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -21,7 +22,11 @@ func newCandidateMaterialEligibility(a *App) *materialEligibility {
 	if a != nil && a.log != nil {
 		log = a.log
 	}
-	return newJournalledMaterialEligibility(a, log, time.Now, a.CandidateMemberReadyMeasured)
+	eligibility := newJournalledMaterialEligibility(a, log, time.Now, a.CandidateMemberReadyMeasured)
+	// An unanswered renewal carries admission over only while the peers
+	// still answer this member (ADR 0109 decision 11).
+	eligibility.setPeerContact(a.peersAnswer(time.Now, processMaterialProofTiming().interval))
+	return eligibility
 }
 
 // newJournalledMaterialEligibility builds the proof worker around measure and
@@ -39,11 +44,21 @@ func newJournalledMaterialEligibility(a *App, log *slog.Logger, now func() time.
 		return ready, err
 	}
 	eligibility := newMaterialEligibility(now, prove, materialReproofInterval)
-	eligibility.setIdleRest(materialIdleReproofRest)
+	eligibility.setProofTiming(processMaterialProofTiming())
 	if a != nil {
-		eligibility.setOnOutcome(func(proved bool) { a.admissionJournal.outcome(log, proved) })
+		eligibility.setOnOutcome(func(proved bool) {
+			a.admissionJournal.outcome(log, proved)
+			a.proofOutcome(proved)
+		})
 	}
 	return eligibility
+}
+
+// processMaterialProofTiming is the proof timing of the storage tier this
+// process runs: the tier its installation records, or for a joining member
+// the one the cluster told it, set before the database node starts.
+func processMaterialProofTiming() materialProofTiming {
+	return materialProofTimingFor(cluster.ProcessStorageTier())
 }
 
 // CandidateMemberReady proves that this closed App is currently admitted and

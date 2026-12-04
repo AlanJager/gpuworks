@@ -14,7 +14,7 @@ import (
 //
 // End does only the connection and lane work, synchronously: it records the
 // end and takes the data lane off under dataMu, marks the session closed,
-// closes the ctrl stream and its yamux, and applies the lane policy. The
+// closes the ctrl yamux and the ctrl stream, and applies the lane policy. The
 // store work stays on the session's own goroutine, which drains its reports
 // and then deregisters it (serveSession's cleanup), so ending many sessions
 // at once costs no serial store writes.
@@ -35,6 +35,9 @@ const (
 	// endLaneDead is a lane confirmed dead (detachDataIfCurrent); the
 	// session goes on.
 	endLaneDead = "lane_dead"
+	// endRelayLost is a session relayed over the member route whose
+	// connection stopped answering pings (relay_liveness.go).
+	endRelayLost = "relay_lost"
 )
 
 // endPolicy is what an end does to the session's data lane and to the node.
@@ -53,8 +56,9 @@ type endPolicy struct {
 }
 
 // endPolicies is the table of ADR 0110 decision 2. A lane already retiring is
-// left to run out under every reason but revoked; the end of the session work
-// (StopSessions) closes it through its context.
+// left to run out under every reason but revoked, while it answers pings
+// (relay_liveness.go); the end of the session work (StopSessions) closes it
+// through its context.
 var endPolicies = map[string]endPolicy{
 	retireSessionClosed:   {retire: true},
 	endCtrlWriteFailed:    {retire: true},
@@ -63,16 +67,24 @@ var endPolicies = map[string]endPolicy{
 	retireSessionReplaced: {retire: true},
 	endHandshakeFailed:    {},
 	endRevoked:            {closeRetiring: true},
-	retireLaneReplaced:    {retire: true},
-	endLaneDead:           {},
+	// The path the session took is gone, and its lane most likely went the
+	// same way: retired, its tunnels would run to their timeouts (ADR 0110
+	// decision 10).
+	endRelayLost:       {},
+	retireLaneReplaced: {retire: true},
+	endLaneDead:        {},
 }
 
 // End ends the session for reason; see the file comment. In order: under
 // dataMu it records the reason, takes the current data lane off (dataLaneRoute
 // no longer sees it) and closes closed, waking what waits on the session; then
-// it closes the ctrl stream and its yamux, and ends the lane it took off as
-// the reason's policy says. A lane that attaches afterwards finds the reason
-// (attachData).
+// it closes the ctrl yamux and the ctrl stream, and ends the lane it took off
+// as the reason's policy says. A lane that attaches afterwards finds the
+// reason (attachData).
+//
+// The yamux closes before the stream: on a connection that no longer carries,
+// closing the stream alone can wait on a full send queue (go-yamux puts no
+// limit on it), while closing the session ends its streams with it.
 func (s *Session) End(reason string) {
 	policy := endPolicies[reason]
 	s.dataMu.Lock()
@@ -91,11 +103,11 @@ func (s *Session) End(reason string) {
 	if q := s.reportQ.Load(); q != nil {
 		q.wake() // a read loop waiting on a full queue gives up
 	}
-	if s.ctrl != nil {
-		_ = s.ctrl.Close()
-	}
 	if s.ysess != nil {
 		_ = s.ysess.Close()
+	}
+	if s.ctrl != nil {
+		_ = s.ctrl.Close()
 	}
 	if lane != nil {
 		s.endLane(lane, reason)

@@ -52,6 +52,10 @@ type memberRuntime struct {
 	// route is the member route of the generation serving now, shared by
 	// the closed member and its generations (cluster_upgrade_rolling.go).
 	route *memberRoute
+	// grace is the closed member's proof-expiry grace window, borrowed by
+	// each generation: its controller stops and its member route refuses
+	// while the window is open (closed_business_grace.go). nil has none.
+	grace *proofGrace
 }
 
 // startCertificateRenewal runs the member's certificate renewer on st until
@@ -224,8 +228,8 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	}, nil
 }
 
-func (r *memberRuntime) runController(ctx context.Context, a *App, run func(context.Context)) {
-	a.runLeaderController(ctx, run)
+func (r *memberRuntime) runLeaderTerm(ctx context.Context, a *App, run func(context.Context)) {
+	a.runLeaderController(ctx, r.grace, run)
 }
 
 // beforeClose keeps a member's store and runtime lease until every in-flight
@@ -290,7 +294,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 	if err != nil {
 		return nil, err
 	}
-	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates, route: closed.route}
+	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates, route: closed.route, grace: &a.proofGrace}
 	staged, err := assembleBusiness(member.cfg, a.log, a.bus, a.store, master, generation)
 	if err != nil {
 		// A failed assembly has closed what it opened; the member's store

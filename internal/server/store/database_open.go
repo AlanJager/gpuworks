@@ -168,22 +168,12 @@ func (s *Store) Close() error {
 		return nil
 	}
 	defer s.releaseDatabase()
+	// A stopping member's summary of what its stop gave up.
+	s.writerGuard.reportStop()
 	// A replicated store has a third pool; the pools may also be shared.
-	seen := map[*sql.DB]bool{}
-	var closeErr error
-	for _, db := range []*gorm.DB{s.schedulingDB, s.readDB, s.db} {
-		if db == nil {
-			continue
-		}
-		pool, err := db.DB()
-		if err != nil {
-			closeErr = errors.Join(closeErr, err)
-			continue
-		}
-		if !seen[pool] {
-			closeErr = errors.Join(closeErr, pool.Close())
-			seen[pool] = true
-		}
+	pools, closeErr := rawPools(s.schedulingDB, s.readDB, s.db)
+	for _, pool := range pools {
+		closeErr = errors.Join(closeErr, pool.Close())
 	}
 	// The runtime lease and a replicated backend outlive the pools: nothing
 	// else may own the database until its connections are gone.
@@ -192,4 +182,30 @@ func (s *Store) Close() error {
 		s.closeBackend = nil
 	}
 	return closeErr
+}
+
+// rawPools returns the distinct database/sql pools under dbs, skipping a nil
+// one, with the errors of those it could not get. It is the one way the
+// Store reaches its own raw pools after opening them, for what is not a
+// statement: closing them, and bounding a stopping member's leader waits
+// (BoundForStop). A statement goes through the guarded pool.
+func rawPools(dbs ...*gorm.DB) ([]*sql.DB, error) {
+	seen := map[*sql.DB]bool{}
+	var out []*sql.DB
+	var errs error
+	for _, db := range dbs {
+		if db == nil {
+			continue
+		}
+		pool, err := db.DB()
+		if err != nil {
+			errs = errors.Join(errs, err)
+			continue
+		}
+		if !seen[pool] {
+			seen[pool] = true
+			out = append(out, pool)
+		}
+	}
+	return out, errs
 }

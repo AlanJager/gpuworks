@@ -14,11 +14,19 @@
 ## 故障时的行为
 
 - **失去一个成员**：其余两个继续服务。入口应当依据 `GET /api/v1/readyz` 把请求转给返回 200 的成员。
+- **入口的健康检查**：`/api/v1/readyz` 按成员此刻的状态立即回答，不等资格确认续期。资格确认按集群的存储档位（`gpuworks cluster-status` 输出里的「存储档位」）续期；剩余时间少于这个档位的就绪余量（`standard` 5 秒，`slow-storage` 7 秒）时，readyz 回 503 `proof_headroom`，业务照常处理：这个成员快要停止接纳，入口应在余量之内把它摘掉。例行续期不会让剩余时间跌进余量，包括慢存储上一次失败后重试的续期。所以入口检查的 `fall × inter` 不超过余量减 1 秒，检查超时盖过 readyz 的一次业务库读取。参考值：
+
+  | 档位 | HAProxy | keepalived `vrrp_script` |
+  |---|---|---|
+  | `standard` | `inter 2s fall 2 rise 2`，`timeout check 2s` | `interval 2`、`fall 2`、`rise 2`、`timeout 2` |
+  | `slow-storage`（含 `slow-storage@<延迟>`） | `inter 2s fall 3 rise 2`，`timeout check 5s` | `interval 2`、`fall 3`、`rise 2`、`timeout 5` |
+
+  慢存储上 readyz 的业务库读取可能跟着一次慢提交卡住，所以检查超时取 5 秒，`fall 3` 让一次卡住的读取不摘掉成员。readyz 的业务库读取以检查超时减 0.5 秒为限（`standard` 1.5 秒，`slow-storage` 4.5 秒）：失去多数、到不了 leader 的成员在检查超时之内回 503 `request_deadline`，入口按上表在 `fall` 次检查后摘掉它，`standard` 约 7 秒、`slow-storage` 约 20 秒。它的对等方都不回答它，没有答复的续期不再延续它的资格确认：`standard` 上次成功后约 10 秒、`slow-storage` 约 22 秒起 readyz 回 `proof_headroom`，约 15 秒、约 29 秒时业务关闭，此后只有一次成功的续期能重新开放。共用存储卡顿时对等方照常回答，没有答复的续期仍延续资格确认，最多到上次成功后 4 个资格确认窗口（`standard` 60 秒，`slow-storage` 116 秒），卡顿不让入口池整体被摘。推导见 [ADR 0109](../adr/0109-member-serving-state.md) 决策 10。
 - **失去多数成员**：剩下的成员拒绝管理写入，返回 503；不会缩小成员集合来继续写。
 - **复制库里的设置在每个成员上生效**：数据保留、请求追踪导出、镜像拉取的源规则、同步组与代理存在复制数据库里，经任何成员保存都对三个成员生效。保存它的成员立即按新值做，其余成员最多 5 秒后跟上：按新的保留期清理本成员的日志、指标与请求记录，按新的配置导出追踪，按新的规则拉取。读不到数据库时，数据保留与追踪导出沿用正在生效的值，不退回默认值；拉取设置读不到时这次拉取规划失败、稍后重试，不会退回直连。成员启动或换主时读不到这些设置，也不会把默认值写回复制库。经任何成员吊销的 API key、改过的 key 授权范围和停用的用户，在其他成员上最多 5 秒后也按新状态处理。仍写在成员自己 `server.yaml` 里的设置（监听地址、更新通道与自动检查、用量上报、出站策略）只写进当时 leader 所在成员的文件，leader 换到别的成员后不跟着走。
 - **调度跟随数据库 leader**：只有持有数据库 leader 的成员运行调度和控制循环；leader 变化后由新的 leader 接手。没有单独的调度租约。
 - **业务由数据库 leader 所在的成员提供**：其他成员收到业务请求（管理接口、控制台、`/v1` 推理、agent 接入）后，经成员之间的双向 TLS 通道原样转给它，所以经入口访问时落在哪个成员上结果都一样。`/healthz` 和 `/api/v1/readyz` 由收到请求的成员自己回答；`/healthz` 在成员业务关闭时也回 200，只是不带节点数和连接数（见 [API 参考](../reference/api.md)）。暂时观察不到 leader 的成员对业务请求回 503，没有任何内容被提交，客户端可以重发；入口不重放已经发出的请求，只在连接建立失败时改连别的成员。观察不到 leader 的成员 readyz 不因此改变，因为选举期间每个成员都观察不到 leader。
-- **到 leader 的成员通道不通的成员不就绪**：不是 leader 的成员每 2 秒（随存储档位放大）经成员通道探测一次观察到的 leader，连续 2 次失败（连不上、超时、leader 在这条通道上不接纳本成员）后，`/api/v1/readyz` 和业务请求都立即回 503，拒绝代码 `leader_unreachable`，不再把业务转过去挂住；通道对同一个 leader 一直不通超过一次选举的时长后，它中转的 agent 会话被结束一次，agent 经入口重连到能到达 leader 的成员（leader 被杀死后的选举期间看到新 leader 时不结束，中转自己把会话接过去）；通道不通期间新的 agent 连接同样回 503。探测成功 1 次即恢复。leader 和能到达它的其他成员不受影响，所以入口只摘掉这一个成员。日志里记一行 `route to the database leader is down`，恢复时记 `route to the database leader carries again`。依据见 [ADR 0106](../adr/0106-follower-readiness-follows-the-forward-path.md)。
+- **到 leader 的成员通道不通的成员不就绪**：不是 leader 的成员每 2 秒（随存储档位放大）经成员通道探测一次观察到的 leader，连续 2 次失败（连不上、超时、leader 在这条通道上不接纳本成员）后，`/api/v1/readyz` 和业务请求都立即回 503，拒绝代码 `leader_unreachable`，不再把业务转过去挂住；这同一次判定也结束它中转的 agent 会话，只结束一次（但不早于这一轮第一次失败的探测开始之后一次选举的时长；丢包时就是判定那一刻），agent 经入口重连到能到达 leader 的成员（leader 被杀死后的选举期间看到新 leader 时不结束，中转自己把会话接过去）；判定时它到 leader 的全部连接被关闭，经这条通道转发、回应还没有开始的请求得到 503 `leader_unreachable`（带 `Retry-After`），回应已经开始的流被截断；一次失败的探测只关空闲连接。成员通道两端的连接另有与数据库成员连接相同的 keepalive（空闲 1 秒后每秒一次探测，3 个探测没有回答就由内核关闭，随存储档位放大），所以切断之后，已经发出、在等回答的转发通常在约 4 秒内就得到同样的 503，不等客户端超时；对端只是读得慢的连接不受影响。转发失败时记一行 `request not forwarded to the leader`（客户端已经离开时也记）。通道不通期间新的 agent 连接同样回 503。探测成功 1 次即恢复。leader 和能到达它的其他成员不受影响，所以入口只摘掉这一个成员。日志里记一行 `route to the database leader is down`（`connections_closed` 是判定时关闭的连接数），恢复时记 `route to the database leader carries again`。依据见 [ADR 0106](../adr/0106-follower-readiness-follows-the-forward-path.md)。leader 那一侧不等这个成员：经成员通道中继到它的 agent 会话，leader 每秒在会话自己的连接上 ping 一次，3 秒没有回答就结束会话（日志 `relayed agent session stopped answering on the member route`，`agent disconnected` 一行 `reason=relay_lost`），数据通道随之关闭，上面回应还没有开始的推理请求立即得到可重试的 503（回应已经开始的流被截断，不会重试），之后到来的请求在至多 5 秒内等这个节点经别的成员重连。依据见 [ADR 0110](../adr/0110-session-migration.md) 决策 10。
 - **向不能提交写入的成员发写请求**：返回 503，没有任何内容被提交，客户端可以重发。
 - **成员尚未开放业务**（刚启动、与多数失联，或材料尚未校验完成）：业务请求和 `/api/v1/readyz` 都返回 503，正文是 `member business service is not ready`，带 `Retry-After: 2`。
 - **控制面恢复后 agent 多快重连**：成员关闭、正在停止、观察不到 leader 或到 leader 的成员通道不通时，给 agent 接入（`/api/v1/agent/connect`，WebSocket 升级之前）的 503 都带下表的拒绝代码，状态会自己结束的还带 `Retry-After`（一般是 2 秒，集群升级期间是 5 秒）；`member_revoked`、`cluster_identity_conflict`、`target_not_current` 要运维处理才会结束，不带 `Retry-After`。agent 的控制通道和数据通道这样重连：
@@ -46,22 +54,22 @@
   | `no_known_leader`、`not_the_leader`、`leader_unreachable` | 最近几秒没有观察到 leader；转来的请求到了不是 leader 的成员；转给 leader 失败，或到 leader 的成员通道被判定不通（这时也出现在 `/api/v1/readyz`） |
   | `forward_peer_unidentified`、`forward_not_ready`、`forward_peer_undecided`、`forward_peer_not_admitted` | leader 一侧：转发方没有成员证书；成员通道未就绪；对转发方的资格得不到答复；转发方未被接纳（403） |
   | `stopping` | server 进程，或接纳这个请求的业务代际，正在停止；不计入 `business_refusals`，因为回答它的进程或代际正在离开，之后没有人读这个计数 |
-  | `proof_headroom`、`proof_epoch_changed`、`proof_owner_changed`、`renewal_unavailable`、`request_canceled`、`request_deadline` | 只出现在 `/api/v1/readyz`：资格确认即将到期或在探测途中变化，探测被取消或超时 |
+  | `proof_headroom`、`proof_epoch_changed`、`proof_owner_changed`、`request_canceled`、`request_deadline` | 只出现在 `/api/v1/readyz`：资格确认的剩余时间少于就绪余量（成员快要停止接纳），或在探测途中变化；探测被取消；readyz 的业务库读取没有在档位的检查时限内完成（例如成员没有可达的 leader） |
   | `other` | 表中没有的原因 |
 - **成员为什么关闭了业务**：成员关闭业务接纳时，在日志里留一行 `closed business admission`，其中 `caller` 是下表中的一个原因，`first_of_period` 说明它是不是这一段关闭期的第一次。同一段关闭期里每个原因只记一行；成员已经关闭之后，资格确认自己的失败不再记这一行，而是记在 `candidate material proof failed while business admission is closed` 里。恢复时记一行 `candidate material proof succeeded after business admission closed`，其中 `close_callers` 是这段时间里出现过的原因个数。`caller` 的值只会是表里的词，不含函数名和行号；按旧形式（例如 `caller=app.(*materialEligibility).Reprove:422`）匹配日志的采集脚本需要改成匹配这些词。与拒绝代码一样，它们是诊断信息，可能随版本变化。
 
   | `caller` | 含义 |
   |---|---|
-  | `proof_failed` | 一次资格确认得到了否定结论，或者太久得不到答复 |
+  | `proof_failed` | 一次资格确认得到了否定结论，或者得到的答复无法归类 |
   | `proof_expired` | 上一次资格确认的有效期用完了 |
-  | `proof_canceled`、`proof_context_ended`、`proof_run_canceled` | 进行中的资格确认被取消；它的上下文因有效期以外的原因结束；确认还没开始，后台任务就结束了 |
+  | `proof_canceled`、`proof_context_ended`、`proof_run_canceled` | 进行中的资格确认被取消；在窗口结束前就结束了；或者超出了窗口，但此前没有成功过的证明，或者有过拒绝；确认还没开始，后台任务就结束了 |
   | `proof_stopped`、`member_stopping` | 资格确认的后台任务被停止；成员正在停止自己的业务 |
   | `transport_refresh_refused`、`writer_refused` | 成员间连接的资格刷新得到了否定结论；数据库拒绝了一次写入，成员已不被接纳 |
   | `member_absent`、`own_origin_changed`、`origin_registered` | 成员不在观察到的成员名单里；成员的登记地址与已登记的不一致；有成员登记了变化后的地址 |
   | `material_probe_rejected`、`material_startup_rejected`、`material_check_rejected`、`material_pass_rejected` | 关键文件的检查得到了否定结论：对已发布清单的探测、启动后的第一轮同步、对已安装文件的定期检查、一轮同步 |
   | `material_received`、`material_installed` | 接收到其他成员送来的关键文件变化；同步改动了本成员已安装的关键文件 |
   | `other` | 表中没有的原因 |
-- **存储短暂卡顿**：成员凭自己最近一次确认过的成员资格接纳请求。确认由后台每隔几秒续期，单个请求不等待它，所以几秒的存储卡顿不会因为授权拒绝或拖慢请求。续期得不到答复（存储卡顿、超时、找不到数据库 leader）时成员继续接纳请求，距上一次成功确认开始满 60 秒仍未续上才关闭业务。向其他成员同步关键文件的一轮如果超时、找不到数据库 leader，或者一时得不到多数成员的应答（例如一个成员停机、另一个暂时拒绝），同样不关闭成员；文件与已校验的内容不一致、缺失或读不出才关闭。数据库刚引用、还没有成员发布过的模型图标不算缺失：登记模型的成员先写下图标，其余成员要等它下一轮同步才收到，这段时间成员照常服务（[ADR 0095](../adr/0095-material-references-bind-through-publication.md)）。来源发布时一时不可达、被跳过的成员也是这样：它恢复后回答 `MATERIAL_MANIFEST_NOT_RECEIVED`，而集群库里没有它对这份清单的回执，来源就把它当作待复制，与不可达同样不关闭，同一轮的完整同步把文件补给它。确认时逐个问完所有成员再下结论，任何一个成员的否定结论都会关闭来源。其他成员拒绝确认时，日志写明接收方的码：
+- **存储短暂卡顿**：成员凭自己最近一次确认过的成员资格接纳请求。确认由后台每隔几秒续期，单个请求不等待它，所以几秒的存储卡顿不会因为授权拒绝或拖慢请求。续期得不到答复（存储卡顿、超时、找不到数据库 leader）时，只要其他成员中至少一半仍回答本成员，成员就继续接纳请求，距上一次成功确认开始满 4 个资格确认窗口（`standard` 60 秒，`slow-storage` 116 秒）仍未续上才关闭业务；与其他成员都断开的成员在一个窗口（15 秒、29 秒）用完时关闭（[ADR 0109](../adr/0109-member-serving-state.md) 决策 11）。向其他成员同步关键文件的一轮如果超时、找不到数据库 leader，或者一时得不到多数成员的应答（例如一个成员停机、另一个暂时拒绝），同样不关闭成员；文件与已校验的内容不一致、缺失或读不出才关闭。数据库刚引用、还没有成员发布过的模型图标不算缺失：登记模型的成员先写下图标，其余成员要等它下一轮同步才收到，这段时间成员照常服务（[ADR 0095](../adr/0095-material-references-bind-through-publication.md)）。来源发布时一时不可达、被跳过的成员也是这样：它恢复后回答 `MATERIAL_MANIFEST_NOT_RECEIVED`，而集群库里没有它对这份清单的回执，来源就把它当作待复制，与不可达同样不关闭，同一轮的完整同步把文件补给它。确认时逐个问完所有成员再下结论，任何一个成员的否定结论都会关闭来源。其他成员拒绝确认时，日志写明接收方的码：
 
   | 码 | 接收方发现了什么 |
   |---|---|
@@ -69,10 +77,11 @@
   | `MATERIAL_MANIFEST_NOT_CURRENT` | 收到过但对不上：字节缺失或不同、主密钥不同、清单指针或成员关系不符、数据目录不可用 |
   | `MATERIAL_MANIFEST_INTERRUPTED` | 检查没得出结论就停了（还没开始接收、拿不到授权、数据库或连接中断），按不可达处理 |
   | `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`、`MATERIAL_MANIFEST_INSTALL_FAILED`、`MATERIAL_MANIFEST_NOT_INSTALLED`、`MATERIAL_MANIFEST_CHANGED_DURING_CHECK` | 数据库引用没有指向受管路径；装不上清单里的文件；装好的文件与清单不符；检查的内容在回答前变了 |
+- **资格确认用完而没有否定结论时，业务代际保留一个资格确认窗口**：资格确认的有效期用完、而最近一次确认没有得到否定结论（例如续期正卡在存储上）时，成员不撤下业务：agent 会话与它们的数据通道、成员之间的通道与后台工作照常保留，只停下调度与控制循环。这个窗口里（`standard` 15 秒，`slow-storage` 29 秒）它不接纳业务：业务请求、新的 agent 接入与 `/api/v1/readyz` 回 503，拒绝代码是 `proof_expired`，其他成员转来的请求同样如此；管理写入被拒绝，agent 的上报照常落库。期间一次续期成功，业务立即恢复，不重新装配，控制循环重新开始；没有答复的续期既不恢复业务，也不撤下；得到否定结论、出现别的关闭原因、成员停止，或窗口用完，就与以前一样撤下业务、之后重新装配。日志里分别有 `material proof ran out with no verdict`、`material proof is valid again inside the grace window` 与 `material proof grace window ran out` 各一行（[ADR 0109](../adr/0109-member-serving-state.md) 决策 9）。
 - **成员被撤销或失联之后**：
   - 写入：已被撤销的成员即使仍能连到数据库 leader，写入也在提交前被拒绝，随后它关闭自己的业务；与多数失联的成员本来就提交不了。检查本身失败（写入权被占用、找不到 leader、连接中断、超时）不算拒绝，原样返回给调用方。决定成员资格本身的写入、向空数据库载入备份或导入数据、以及 server 启动时自己的工作不经过这项检查。
-  - 读请求和推理请求：数据库答复该成员已被撤销时，成员立即关闭；后台的资格确认被拒绝之后，它上面的请求得到 503，拒绝代码是 `member_revoked`（先由被拒绝的写入关闭、或进程刚重启时，在下一次确认被拒绝之前的几秒里代码是 `proof_missing`）；后台的资格确认在上一次成功后最多 4 秒开始下一次，所以没有写入的成员通常也在撤销后几秒内关闭。只有针对本成员自己的拒绝才立即关闭它：别的成员被撤销、集群处于不提供服务的维护阶段，都不会让它立即关闭。这一版没有撤销或移除单个成员的命令：撤销只发生在从备份恢复时，恢复出来的是只有一个成员的集群，其余成员重新加入，所以不会出现“已被撤销、却仍在数据库成员集合里”的成员。续期一直得不到答复时，最长到上一次成功确认开始后的 60 秒；这段时间里它按最后看到的数据应答。日志里怎么看，见[排障指南](../how-to/troubleshooting.md#控制面集群的成员拒绝请求)。
-  - 成员之间的连接：凭 15 秒内确认过的成员名单接纳；确认不了时最长沿用到 60 秒，与成员自己接纳请求的上限相同；因此存储卡顿期间被撤销的成员，最长 60 秒内仍会被其他成员接受。提交撤销的那个成员立即丢弃名单。已经建立的连接只在建立时核对一次。
+  - 读请求和推理请求：数据库答复该成员已被撤销时，成员立即关闭；后台的资格确认被拒绝之后，它上面的请求得到 503，拒绝代码是 `member_revoked`（先由被拒绝的写入关闭、或进程刚重启时，在下一次确认被拒绝之前的几秒里代码是 `proof_missing`）；后台的资格确认在上一次开始后一个节拍（`standard` 5 秒，`slow-storage` 10 秒）开始下一次，所以没有写入的成员通常也在撤销后几秒内关闭。只有针对本成员自己的拒绝才立即关闭它：别的成员被撤销、集群处于不提供服务的维护阶段，都不会让它立即关闭。这一版没有撤销或移除单个成员的命令：撤销只发生在从备份恢复时，恢复出来的是只有一个成员的集群，其余成员重新加入，所以不会出现“已被撤销、却仍在数据库成员集合里”的成员。续期一直得不到答复时，只要其他成员仍回答它，最长到上一次成功确认开始后的 4 个窗口（60 秒、116 秒），与其他成员都断开时一个窗口（15 秒、29 秒）用完就关闭；这段时间里它按最后看到的数据应答。日志里怎么看，见[排障指南](../how-to/troubleshooting.md#控制面集群的成员拒绝请求)。
+  - 成员之间的连接：凭一个资格确认窗口（15 秒、29 秒）内确认过的成员名单接纳；确认不了时最长沿用到 4 个窗口（60 秒、116 秒），与成员自己接纳请求的上限相同；因此存储卡顿期间被撤销的成员，最长 4 个窗口内仍会被其他成员接受。提交撤销的那个成员立即丢弃名单。已经建立的连接只在建立时核对一次。
 
 ## 边界
 
@@ -83,7 +92,7 @@
 - **成员密钥只在从备份恢复时被吊销**。这一版没有在运行中吊销单个成员的命令。恢复要求所有成员停机，恢复出来的那个成员从启动起就拒绝被吊销密钥的数据库连接；运行中的成员不会在运行期把吊销加进自己的数据库连接策略。被吊销的成员自己，写入立即被拒绝，业务在它下一次资格确认时关闭（几秒）。
 - **没有恢复时间保证**。故障后恢复写入需要一次 leader 选举和成员重新开放业务，耗时取决于存储的同步写延迟和网络。慢盘上会明显变长；这里不给出任何保证的秒数。安装时确定的[存储档位](#存储档位)决定选举等待时间，它列出的是恢复目标，不是保证。
 - **成员不能用单机的命令升级、重启或停止**。`gpuworks upgrade`、`gpuworks restart`、`gpuworks stop` 和控制台里的升级只作用于一台 server，不认识成员自己的服务单元、它的数据库辅助程序和其他成员；在集群成员的安装目录上它们会直接拒绝，不做任何改动。集群用提供集群的发行版的 `gpuworks cluster upgrade` 升级；成员的启停通过它自己的服务单元进行。
-- **成员停止时先排空、撤出，最后停辅助程序；时限内停不完的停止以 `failed` 结束**。成员的服务单元用 `KillMode=mixed`：`systemctl stop`、`systemctl restart` 与升级换台时的停止只给 server 发 SIGTERM。server 先排空进行中的请求（5 秒后断开仍未结束的连接），停下业务（从停止开始最多 10 秒），撤出成员，最后自己停辅助程序，并记一条 `database node stopped`，带耗时 `duration_ms` 与辅助程序的退出方式 `exit`（`interrupt` 是响应中断退出，`killed` 是 15 秒内没有退出、被杀）。server 退出后，单元里剩下的进程由 systemd 以 SIGKILL 清理。空闲的成员一秒内停完，单元以 `inactive` 结束。有进行中的工作、并在这些时限内停不完时（例如不理会取消的请求，或用满停止余量的插件），server 以非零状态退出，单元以 `failed` 结束；30 秒（`TimeoutStopSec`）内还没退出的，systemd 以 SIGKILL 结束全部进程，结果是 `timeout`。被杀的辅助程序留下的 Raft 日志仍是一致的，下次启动照常恢复（[ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md)）。
+- **成员停止时先排空、撤出，最后停辅助程序；时限内停不完的停止以 `failed` 结束**。成员的服务单元用 `KillMode=mixed`：`systemctl stop`、`systemctl restart` 与升级换台时的停止只给 server 发 SIGTERM。server 先排空进行中的请求（5 秒后断开仍未结束的连接），停下业务（从停止开始最多 10 秒），撤出成员，最后自己停辅助程序，并记一条 `database node stopped`，带耗时 `duration_ms` 与辅助程序的退出方式 `exit`（`interrupt` 是响应中断退出，`killed` 是 15 秒内没有退出、被杀）。server 退出后，单元里剩下的进程由 systemd 以 SIGKILL 清理。空闲的成员一秒内停完，单元以 `inactive` 结束。停止开始 5 秒后，等数据库 leader 的调用（找 leader、排队等写入）在再等一个选举窗口后被放弃；已经连到 leader 的写入从不被截，所以有多数派时停止中的写入（会话结束、插件状态、用量的最后一次落库）照常提交。没有多数派时（例如三个成员中两个已经停了或故障，再停最后一个），这些写入提交不了：从未发出的每条记一行 `a write of the stopping member was not sent`，提交途中失去 leader、可能已经提交的每条记一行 `the outcome of a write of the stopping member is unknown`，最后一行汇总 `the stopping member gave up database calls`；停止照常以 0 退出，单元以 `inactive` 结束。下一次启动从集群已提交的状态恢复，与成员在那一刻被杀相同；最后不到一分钟的用量增量可能丢失，但不会被重复计算。停止过的 server 进程不再在同一进程里重新运行。有进行中的工作、并在这些时限内停不完时（例如不理会取消的请求，或用满停止余量的插件），server 以非零状态退出，单元以 `failed` 结束；30 秒（`TimeoutStopSec`）内还没退出的，systemd 以 SIGKILL 结束全部进程，结果是 `timeout`。被杀的辅助程序留下的 Raft 日志仍是一致的，下次启动照常恢复（[ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md)）。
 - **少于三个成员不受支持，也不要手工移除成员**。集群只剩两个成员时，数据库辅助程序只保留一个投票成员，另一个成员不再接收数据，再有一台故障集群就停止服务。成员所在的主机故障后，把它留在成员集合里：三个投票成员剩下两个，仍能提交写入。这一版没有更换成员的操作步骤。成员离开、失去投票权，或有投票成员连不上时，集群状态报告显示 `Overall: degraded` 并写明原因，不再显示 `ready`；集群还在组建时不算：最近一次准入成员后的五分钟内，且从未吊销过成员。
 - **备份是手动的，恢复要停掉整个集群**。集群不自动备份。一个成员可以在集群照常服务时把数据库的完整镜像、主密钥、集群身份和数据库引用的文件写成一个归档；数据库引用的文件（目录包、离线镜像、评测的 tokenizer 与请求明细、模型图标、SSH 主机指纹、agent 覆盖文件）按成员读取它们的路径存进归档。恢复时全部成员停止，由取备份的那个成员用归档在原来的数据目录路径上重建数据目录（数据库按完整路径引用评测文件），另外两个成员重新加入。恢复先核对重建的数据库引用的每个文件都在归档里、内容一致，有缺少或不一致的就拒绝恢复，什么都不留下。归档之后的写入和登录会话在恢复后不存在。单机的 `gpuworks upgrade` 备份不适用于集群：复制库不接受它用的快照方式。
 - **首次启动慢**。新数据库上的迁移逐个提交并同步到多数成员。
@@ -122,7 +131,7 @@
 - `cluster database role event`：数据库进程的一条角色记录。`observed_at` 是事情发生的时间（数据库进程的时钟，纳秒），日志行自己的时间晚不到一秒。
 - `cluster database leader changed`：本成员认到了新的 leader。写明原来的 leader（`old_leader`）、新的 leader（`new_leader`，成员 id）、任期（`term`）、本成员是不是新的 leader（`leads`）、本成员看到的原因（`reason`）和本成员没有 leader 的时长（`without_leader_ms`，按数据库进程的单调时钟量，不受校时影响）。
 - `cluster database leader kept after a campaign`：本成员发起过选举，但随后跟随的还是原来的 leader（`leader`），任期没有变。它不是 leader 变化，查 leader 变化时只看上一条。同一个成员丢掉 leader 又重新当选是一次变化：上一条里 `old_leader` 与 `new_leader` 相同，`old_term` 与 `term` 不同。
-- `business follows a new database leader`：本成员的业务层开始把请求发给另一个 leader。`agent_sessions_closed` 是它为了让 agent 会话向新的 leader 登记而关掉的会话数。声明了 `datalane.retire` 的 agent 的数据通道不随会话关闭，而是退役：上面的推理流跑完后才关闭，开始与结束各记一行 `data lane retiring`、`data lane retired`（`reason=leader_changed`，带退役时的 `tunnel_streams`、通知是否写出的 `notice`（`sent` 或 `failed`；`sent` 只表示通知已交给 yamux 的发送队列，不代表 agent 已收到）与结束时的 `duration`）。中继有时先于这次观察把 agent 会话移到新的 leader，会话已自行结束，`agent_sessions_closed` 为 0；这时数据通道随会话结束退役或关闭，退役日志的原因是 `reason=session_closed`。旧 leader 正在向 agent 写 ctrl 时中继断开了它那一端，写入先失败，原因是 `reason=ctrl_write_failed`，数据通道同样退役；agent 30 秒没读 ctrl、写入超时时，数据通道关闭，不退役。会话结束的原因也记在 `agent disconnected` 一行的 `reason` 上。
+- `business follows a new database leader`：本成员的业务层开始把请求发给另一个 leader。`agent_sessions_closed` 是它为了让 agent 会话向新的 leader 登记而关掉的会话数。声明了 `datalane.retire` 的 agent 的数据通道不随会话关闭，而是退役：上面的推理流跑完后才关闭，开始与结束各记一行 `data lane retiring`、`data lane retired`（`reason=leader_changed`，带退役时的 `tunnel_streams`、通知是否写出的 `notice`（`sent` 或 `failed`；`sent` 只表示通知已交给 yamux 的发送队列，不代表 agent 已收到）与结束时的 `duration`）。中继有时先于这次观察把 agent 会话移到新的 leader，会话已自行结束，`agent_sessions_closed` 为 0；这时数据通道随会话结束退役或关闭，退役日志的原因是 `reason=session_closed`。旧 leader 正在向 agent 写 ctrl 时中继断开了它那一端，写入先失败，原因是 `reason=ctrl_write_failed`，数据通道同样退役；agent 30 秒没读 ctrl、写入超时时，数据通道关闭，不退役。会话结束的原因也记在 `agent disconnected` 一行的 `reason` 上。经成员通道到达、退役中的通道不再回答 ping 时（例如它经过的成员通道被切断了），在约 4 秒内关闭，记一行 `retiring data lane stopped answering`（带同一个 `notice`：`sent` 之后出现这一行，说明通知可能没有送到 agent），上面回应还没有开始的推理请求得到可重试的 503、回应已经开始的被截断，不再挂到超时；agent 直接连到 leader 的退役通道不做这个检查，仍跑到流结束。
 
 `event` 的取值：
 

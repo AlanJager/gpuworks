@@ -190,6 +190,9 @@ func (c *Controller) SetStartTimeout(seconds int) {
 // Run subscribes to change events and processes the reconcile queue until ctx
 // is cancelled.
 func (c *Controller) Run(ctx context.Context) {
+	// Each Run is a leadership term: it starts from the store, not from
+	// what an earlier term kept in memory (term_state.go).
+	c.beginTerm()
 	c.watchingSince = c.now()
 	// A server App may be stopped and started again in-process (and embedders
 	// commonly do this during graceful restarts). The previous worker closes its

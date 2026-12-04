@@ -104,6 +104,9 @@ type Hub struct {
 	// waits wakes whoever waits for one node's session when that node's
 	// entry in sessions changes (session_waits.go).
 	waits sessionWaits
+	// livenessTimer, set only by tests, times the liveness checks
+	// (relay_liveness.go).
+	livenessTimer livenessTimer
 	// recent keeps Reconnecting's answers briefly (session_wait.go).
 	recent reconnectingAnswers
 }
@@ -337,11 +340,16 @@ func (h *Hub) dialAgentWithSecret(ctx context.Context, addr, secret string, tcpT
 
 // RunServerDialReconnect redials registered reverse-connect nodes after server
 // restarts and transient disconnects. Registered nodes authenticate with their
-// stored per-node token.
+// stored per-node token. It runs for one leadership term and starts each with
+// no backoff: what an earlier term, or this member's dials while another
+// led, built up is not this term's, so a new leader dials every node at once.
 func (h *Hub) RunServerDialReconnect(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
+	h.reconnectMu.Lock()
+	h.reconnect = map[string]reconnectState{}
+	h.reconnectMu.Unlock()
 	h.reconnectServerDial(ctx)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

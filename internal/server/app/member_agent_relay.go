@@ -35,12 +35,17 @@ func newMemberAgentRelay(f *memberForward, h *hub.Hub) *memberAgentRelay {
 	return m
 }
 
+// agentConnect reports an agent opening a connection, on any lane.
+func agentConnect(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == agentConnectPath
+}
+
 // agentControlConnect reports an agent opening its control connection. Its
 // data lane is an ordinary upgrade: it is bound to the session identity, so
 // it reaches the leader like any other request and is opened again by the
 // agent when the leader changes.
 func agentControlConnect(r *http.Request) bool {
-	if r.Method != http.MethodGet || r.URL.Path != agentConnectPath {
+	if !agentConnect(r) {
 		return false
 	}
 	lane := r.URL.Query().Get("lane")

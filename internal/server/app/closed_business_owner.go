@@ -57,6 +57,13 @@ func (a *App) stopClosedBusiness(ctx context.Context) error {
 // closes Store admission first and starts route withdrawal without waiting for
 // old work, which the owner drains separately.
 func (a *App) closeBusinessAdmission(cause admissionCloseCause) {
+	if cause == closeProofExpired && a.enterProofGrace() {
+		// A bare expiry keeps the generation for the grace window
+		// (closed_business_grace.go); admission is closed all the same.
+		a.admissionJournal.closed(a.log, cause)
+		return
+	}
+	// Any other close withdraws as before, and ends a grace window.
 	if a.store != nil {
 		a.store.SuspendBusinessWrites()
 		// A member connection must not be admitted from a list confirmed
@@ -67,6 +74,9 @@ func (a *App) closeBusinessAdmission(cause admissionCloseCause) {
 	if owner := a.currentClosedBusiness(); owner != nil {
 		owner.BeginStop()
 	}
+	// After BeginStop, as when the window runs out: the stopping
+	// generation's controller supervisor sees its context end first.
+	a.proofGrace.end(0)
 	a.admissionJournal.closed(a.log, cause)
 	if a.log != nil {
 		// Every close, including those the journal leaves out.
