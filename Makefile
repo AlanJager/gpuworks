@@ -227,6 +227,9 @@ test-unit: check-change-record
 .PHONY: test-unit-checked
 test-unit-checked: ui test-seed-catalog-build check-time-policy check-architecture check-api-conventions check-ci-yaml check-artifacts githooks check-doc-links check-translations test-host-env-adapters test-e2e-coverage-check test-inference-template-assets test-strata-queue-assets test-sglang-video-cancel-assets test-runner-image-scripts
 	CGO_ENABLED=0 $(GO) test -tags='$(TEST_TAGS)' -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) ./...
+	@# The suite compiles the tenant check in; this test runs only without
+	@# it and proves the tenant marks cost nothing there (ADR 0099 decision 2).
+	CGO_ENABLED=0 $(GO) test -count=1 -v -run '^TestTenantMarksAreFreeWithoutTheTag$$' ./internal/server/store/ | tee /dev/stderr | grep '^--- PASS: TestTenantMarksAreFreeWithoutTheTag' >/dev/null
 	cd build/runtime-assets/hygon-vdev-helper && CGO_ENABLED=0 $(GO) test $(GO_TEST_FLAGS) ./...
 	$(MAKE) test-extapi
 	$(MAKE) test-pluginsdk
@@ -568,10 +571,12 @@ check-api-conventions:
 ## shell comments and truncate the assembled command, and needs that name a
 ## job of the same or a later stage (GitLab 14.0 refuses the pipeline).
 ## Every build/test job must also wait for the mandatory change-record gate.
+## Also unit-tests the CI helper scripts (shard split, DinD image seeding).
 check-ci-yaml:
 	./scripts/check_ci_yaml.sh
 	python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
 	python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
+	python3 -B -m unittest discover -s scripts -p test_ci_seed_dind_images.py
 
 .PHONY: check-artifacts
 ## check-artifacts: verify plan-doc frontmatter (status/dates/summary) across
