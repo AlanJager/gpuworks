@@ -2,9 +2,10 @@ package api
 
 // platformLimitRoutes is what a limited server treats other than as a
 // change: every route it serves as a read, as the data plane, as recovery
-// or as a reducing write (served when its body, where it is judged, asks
-// only for a reduction), and the GETs it refuses like a change. A route
-// that is not here is refused while read-only and while locked.
+// as a reducing write (served when its body, where it is judged, asks only
+// for a reduction) or as an upkeep write (served while read-only), and the
+// GETs it refuses like a change. A route that is not here is refused while
+// read-only and while locked.
 //
 // A new route that reads appears in TestPlatformLimitRoutesAreTheKnownOnes
 // as a difference from this list. Before adding it, check that it changes
@@ -263,4 +264,29 @@ serve QUERY /api/v1/playground/v1/*
 serve QUERY /v1/*
 serve TRACE /api/v1/playground/v1/*
 serve TRACE /v1/*
+upkeep DELETE /api/v1/apikeys/{prefix}
+upkeep DELETE /api/v1/deployments/{id}/wake-waiting
+upkeep DELETE /api/v1/pull/proxies/{id}
+upkeep DELETE /api/v1/pull/source-rules/{id}
+upkeep PATCH /api/v1/branding
+upkeep PATCH /api/v1/security/settings
+upkeep PATCH /api/v1/storages/settings
+upkeep POST /api/v1/apikeys
+upkeep POST /api/v1/deployments/{id}/wake
+upkeep POST /api/v1/deployments/{id}/wake-on-request
+upkeep POST /api/v1/instances/{uuid}/wake
+upkeep POST /api/v1/pull/proxies
+upkeep POST /api/v1/pull/source-rules
+upkeep POST /api/v1/pull/source-rules/test
+upkeep POST /api/v1/telemetry/export/test
+upkeep PUT /api/v1/apikeys/{prefix}/priority
+upkeep PUT /api/v1/apikeys/{prefix}/scope
+upkeep PUT /api/v1/data-retention
+upkeep PUT /api/v1/mcp/settings
+upkeep PUT /api/v1/pull/proxies/order
+upkeep PUT /api/v1/pull/proxies/{id}
+upkeep PUT /api/v1/pull/source-rules/order
+upkeep PUT /api/v1/pull/source-rules/{id}
+upkeep PUT /api/v1/settings/{key}
+upkeep PUT /api/v1/telemetry/export
 `

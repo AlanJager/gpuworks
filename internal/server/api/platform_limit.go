@@ -65,6 +65,10 @@ const (
 	// work (platformReducingWrites, ADR 0091): served under any limit when
 	// its body, for a route that names a judge, asks only for a reduction.
 	platformReducing
+	// platformUpkeep configures what is already there or wakes what is
+	// already counted (platformUpkeepWrites, ADR 0091): served while
+	// ReadOnly, refused while Locked.
+	platformUpkeep
 )
 
 // platformRecoveryRoutes are served under any limit, by method and route
@@ -232,6 +236,9 @@ func classifyPlatformRoute(method, pattern, path, owner string) (class platformC
 	if _, ok := platformReducingWrites[key]; ok {
 		return platformReducing, true
 	}
+	if platformUpkeepWrites[key] {
+		return platformUpkeep, true
+	}
 	for _, prefix := range platformRecoveryPrefixes {
 		if pattern == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(pattern, strings.TrimSuffix(prefix, "/")+"/") {
 			return platformRecovery, true
@@ -280,7 +287,9 @@ var (
 		"this server is read-only; what runs keeps running and can be viewed, changes are refused", nil)
 )
 
-// allows reports whether a route of class is served under access.
+// allows reports whether a route of class is served under access. While
+// ReadOnly everything but a change is served, the data plane and the upkeep
+// writes included; while Locked only reads, recovery and reducing writes.
 func (c platformClass) allows(access featuregate.Access) bool {
 	switch access {
 	case featuregate.Full:
