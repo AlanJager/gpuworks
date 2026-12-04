@@ -78,7 +78,8 @@ func (f *memberForward) logMemberClockEdge(previous, next *memberClock) {
 		// refuse business.
 		f.log.Warn("this member's clock offset from the database leader can no longer be measured; it forgets its verdict and serves until it is measured again",
 			"leader", next.leader, "this_member", f.memberID(), "previous_state", before,
-			"previous_offset_ms", previous.offset.Milliseconds(), "probes_without_sample", unmeasuredRun(next.probes))
+			"previous_offset_ms", previous.offset.Milliseconds(), "probes_without_median", next.unjudged,
+			"probes_without_sample", unmeasuredRun(next.probes))
 	case after == memberClockClosed:
 		f.log.Error("this member's clock differs from the database leader's beyond the limit; it is not ready and refuses business until the clock is corrected",
 			"leader", next.leader, "this_member", f.memberID(), "offset_ms", next.offset.Milliseconds(),

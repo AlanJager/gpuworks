@@ -311,7 +311,9 @@ type MemberAnswers struct {
 // leader measured against; the state ok, warn (beyond 5 s) or closed (beyond
 // 30 s, and until back within 5 s: readiness and business answer 503
 // CLUSTER_CLOCK_SKEW); and when that median was taken, which is not the
-// time of the last sample.
+// time of the last sample: a probe without a sample still retakes the median
+// from older samples left in the window, so measured_at can be newer than
+// every sample behind it, by up to about 5 probe periods.
 type MemberClockOffset struct {
 	OffsetMS      int64     `json:"offset_ms"`
 	UncertaintyMS int64     `json:"uncertainty_ms"`
