@@ -28,15 +28,20 @@ import (
 // version only ever rises. Pushed state writes "pstate.<kind>" at version 1
 // for every table kind (package pushstate, Markers; a test keeps the two
 // equal). The store writes "tenancy" at version 1 once the account tables
-// carry a tenant (store.TenancyMarker, ADR 0094 decision 7.4; a store test
-// keeps the two equal).
+// carry a tenant (store.TenancyMarker, ADR 0094 decision 7.4), and
+// "account_states" at version 1 once an account can be locked
+// (store.AccountStatesMarker, ADR 0100 decision 9); a store test keeps each
+// equal to what the store writes.
 var coreMarkers = knownCoreMarkers()
 
-// tenancyMarkerVersion is the version of "tenancy" this build reads.
-const tenancyMarkerVersion = 1
+// The versions of "tenancy" and "account_states" this build reads.
+const (
+	tenancyMarkerVersion       = 1
+	accountStatesMarkerVersion = 1
+)
 
 func knownCoreMarkers() map[string]int {
-	out := map[string]int{"tenancy": tenancyMarkerVersion}
+	out := map[string]int{"tenancy": tenancyMarkerVersion, "account_states": accountStatesMarkerVersion}
 	for _, kind := range extapi.TableKinds() {
 		out["pstate."+kind] = 1
 	}

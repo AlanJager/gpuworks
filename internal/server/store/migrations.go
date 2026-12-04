@@ -1403,6 +1403,7 @@ var migrations = []migration{
 	{Version: 258, Name: "image_kv_offload", Apply: migrateImageKVOffload},
 	{Version: 259, Name: "container_resource_limits", Apply: addContainerResourceLimits},
 	{Version: 260, Name: "storage_node_mount_options", Apply: addStorageNodeMountOptions},
+	{Version: 261, Name: "account_lock", Apply: addAccountLock},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
