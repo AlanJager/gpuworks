@@ -162,6 +162,8 @@ type Conn struct {
 	dataEver bool           // guarded by dataMu; true only after an actual setDataSess
 	lanes    laneRetirement // the lanes it retires (datalane_retire.go)
 	tel      telemetry
+	// redialWait waits before the next data-lane attempt; nil waits on a timer.
+	redialWait func(context.Context, time.Duration) bool
 
 	// localMu guards the local end of the connection to the server and whether
 	// it goes through an HTTP proxy; they decide the management address.

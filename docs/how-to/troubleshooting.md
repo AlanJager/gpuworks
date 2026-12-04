@@ -110,7 +110,7 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
 - `GET /api/v1/agent/rejects` 返回最近被拒的连接：`token_prefix`（token 前 8 位）、`reason`、`remote`、`at`；
   只在内存里保留最近 64 条，重启即丢。`bad_token` 对应不到节点，所以只在这里和 server 日志
   （`agent session failed`）里可见；节点详情「最近拒绝」只记录 `proto_mismatch`。
-- 收到 reject 后 agent 固定等 5 分钟才重连（普通断线从 1 秒翻倍退避到 30 秒）；systemd 安装的节点修好后可执行 `sudo systemctl restart gpuworks-agent` 立即重连，其他安装方式按对应方式重启 agent。接入方式见[接入节点](connect-nodes.md)。
+- 收到 reject 后 agent 固定等 5 分钟才重连（普通断线从 1 秒翻倍退避到 30 秒；server 回带 `Retry-After` 的 503 时按它等，见[控制面集群](../explanation/control-plane-cluster.md#故障时的行为)）；systemd 安装的节点修好后可执行 `sudo systemctl restart gpuworks-agent` 立即重连，其他安装方式按对应方式重启 agent。接入方式见[接入节点](connect-nodes.md)。
 
 **可能原因**
 

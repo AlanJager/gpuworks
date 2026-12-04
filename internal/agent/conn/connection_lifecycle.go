@@ -62,7 +62,9 @@ func (c *Conn) Run(ctx context.Context) (err error) {
 		transportTrace.done("ws_upgrade", nil)
 	} else if response != nil {
 		transportTrace.done("ws_upgrade", err)
-		err = &connectionFailure{reason: "ws_upgrade", cause: err}
+		// A refusal that says to come back later keeps what it said, so the
+		// caller waits for it rather than for its backoff (retry_later.go).
+		err = &connectionFailure{reason: "ws_upgrade", cause: retryLaterOf(response, err, time.Now())}
 	}
 	if err != nil {
 		c.endConnectionPhase("dial", err)
