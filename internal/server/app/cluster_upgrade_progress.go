@@ -130,11 +130,16 @@ func (p *clusterUpgradeProgress) observe(ctx context.Context) clusterUpgradeProg
 		}
 		// Members on two builds with one schema: a rolling upgrade, or one
 		// that stopped part way. A member that does not answer is not
-		// counted; while it is the only one replaced the members that do
-		// answer agree, and the document says idle.
-		if same, other, ok := p.builds(attempt); ok && other > 0 {
+		// counted, in either state: while it is the only one replaced the
+		// members that do answer agree and the document says idle, with
+		// that member missing from on_target rather than counted as there.
+		same, other, ok := p.builds(attempt)
+		if !ok {
+			break
+		}
+		doc.Members.OnTarget = same
+		if other > 0 {
 			doc.State = clusterUpgradeRolling
-			doc.Members.OnTarget = same
 		}
 	}
 	return doc

@@ -184,6 +184,10 @@ func TestClusterUpgradeProgressReportsARollingUpgrade(t *testing.T) {
 			`{"state":"rolling","business_open":true,"schema":{"applied":248,"known":248},"members":{"total":3,"on_target":2,"fresh":3}}`},
 		{"one build", func(context.Context) (int, int, bool) { return 3, 0, true }, serving(),
 			`{"state":"idle","business_open":true,"schema":{"applied":248,"known":248},"members":{"total":3,"on_target":3,"fresh":3}}`},
+		// The replaced member restarts and does not answer: the two that
+		// answer agree, so idle, but on_target counts only them.
+		{"one member silent", func(context.Context) (int, int, bool) { return 2, 0, true }, serving(),
+			`{"state":"idle","business_open":true,"schema":{"applied":248,"known":248},"members":{"total":3,"on_target":2,"fresh":3}}`},
 		{"no route to ask", func(context.Context) (int, int, bool) { return 0, 0, false }, serving(),
 			`{"state":"idle","business_open":true,"schema":{"applied":248,"known":248},"members":{"total":3,"on_target":3,"fresh":3}}`},
 		// While the schema changes the reports decide; builds are not asked.
