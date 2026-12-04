@@ -23,6 +23,8 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `fp8-vllm-nvidia-tp1` | 单卡 ≥ 80 GB（H100/H200、B200/B300、RTX PRO 6000 等） | vLLM 配方原样：FP8 权重、NVFP4 KV cache、FP8 索引器缓存、MTP 3 个草稿 token、`qwen4` 推理与工具调用解析器、前缀缓存；上下文保持原生 1M |
 | `fp8-vllm-nvidia-24g-tp2` | 2 × 24 GB（RTX 4090 等），单机 | 同一份 FP8 权重，张量并行 2，不开 MTP；每卡权重 18.15 GiB，按部署默认的显存使用率 0.9 只剩 0.13 GiB KV、引擎起不来，所以模板把使用率提到 0.95、关掉视觉编码器（纯文本）、上下文限 32K，最多 16 个并发序列：KV cache 207,842 token，32K 请求可并发 6.3 个 |
 | `nvfp4-sglang-nvidia-rtx5090` | 单张 RTX 5090 32 GB（消费级 / 工作站 Blackwell，sm120） | SGLang cookbook 的 RTX 5090 配置：RadixArk 的 NVFP4 权重，N-gram 表卸载到主机内存（`--ple-offload-embedding`），32K token 池与上下文，不开 MTP；Mamba 状态缓存把并发上限压到 6。首次启动要编译 FlashInfer / TileLang 内核，udocker 节点上约 19 分钟，启动超时设为 1 小时 |
+| `bf16-sglang-ppu-810e` | 平头哥 PPU 810E 96 GB × 1 或 2（单机） | SGLang cookbook 的 PPU 配置与 PPU 专用镜像（SGLang 0.5.23+qwen4、PPU SDK 2.2.1）：BF16 权重、FA3 注意力、128K 上下文，张量并行度等于卡数；N-gram 表默认放在主机 pinned 内存；该镜像没有 `qwen4` 工具解析器，用 `auto`；首次启动约 9 分钟，启动超时设为 1 小时 |
+| `bf16-sglang-ppu-810e-mtp` | 同上 | 同上，加 MTP（NEXTN，3 步、4 个草稿 token）；单卡并发上限降到 9，首次启动约 12 分钟 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -58,6 +60,22 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 160 tok/s | 824 tok/s | 160 tok/s | 130 ms | 5.5 ms |
 | 6 | 689 tok/s | 3,548 tok/s | 115 tok/s | 662 ms | 7.4 ms |
+
+## 实测（平头哥 PPU 810E 96 GB，BF16，SGLang）
+
+2026-12-04，自有 16 × PPU-ZW810E 节点（驱动 1.6.1），Docker 运行时。单卡：卡上权重 66.7 GB，BF16 KV 池 394,112 token，最多 22 路；双卡：每卡 34 GB，KV 243 万 token，最多 148 路。随机 2048 / 512，全部请求成功：
+
+| 配置 | 并发 | 输出吞吐 | 单用户输出速度 | TTFT P50 | TPOT P50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 单卡 | 1 | 109 tok/s | 109 tok/s | 234 ms | 8.3 ms |
+| 单卡 | 22 | 682 tok/s | 31 tok/s | 2,918 ms | 26.1 ms |
+| 单卡 · MTP | 1 | 131 tok/s | 131 tok/s | 257 ms | 6.7 ms |
+| 双卡 | 1 | 130 tok/s | 130 tok/s | 159 ms | 7.2 ms |
+| 双卡 | 64 | 1,433 tok/s | 22 tok/s | 4,654 ms | 33.6 ms |
+
+- 长输入（输出 256，单路）：单卡 33.6K / 123K 输入 TTFT 3.2 s / 12.7 s，双卡 2.2 s / 9.0 s。
+- MTP 在真实文本（GSM8K）上接受长度约 2.9，单流生成约 210 tok/s（不开约 124 tok/s）；随机 token 上只有约 2.0。
+- GSM8K 全部 1,319 题（temperature 0）：开思考 0-shot 97.65%，关思考 5-shot 94.09%。
 
 ## 国产卡
 
