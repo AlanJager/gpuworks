@@ -109,18 +109,19 @@ func TestProbeStorageRefusesAnUnmountableDefinitionBeforeCallingANode(t *testing
 	}
 }
 
-// Saving refuses options longer than the storages column holds
-// (MaxMountOptionsLen), a rule of its own: the agent mounts and probes them,
-// so a storage saved before the limit keeps mounting (ADR 0116 decision 2).
+// Submitted options longer than the storages column holds
+// (MaxMountOptionsLen) are refused, a rule of its own: the agent mounts and
+// probes them, so a storage saved before the limit keeps mounting, and the
+// whole-row check a PATCH runs does not apply it (ADR 0116 decision 2).
 func TestValidateStorageRefusesOptionsLongerThanTheColumn(t *testing.T) {
 	nfs := func(options string) *store.Storage {
 		return &store.Storage{Name: "nfs1", Type: proto.StorageNFS, Export: "10.0.0.5:/export", MountOptions: options, Path: "/mnt/gpuworks/nfs1"}
 	}
-	if err := validateStorage(nfs(longOptions(storagerules.MaxMountOptionsLen))); err != nil {
+	if err := validateSubmittedMountOptions(nfs(longOptions(storagerules.MaxMountOptionsLen))); err != nil {
 		t.Fatalf("options as long as the column: %v", err)
 	}
 	long := longOptions(storagerules.MaxMountOptionsLen + 1)
-	err := validateStorage(nfs(long))
+	err := validateSubmittedMountOptions(nfs(long))
 	if err == nil {
 		t.Fatalf("options of %d characters accepted", len(long))
 	}

@@ -228,6 +228,9 @@ func (a *apiHandlers) storageFromRequest(req dto.StorageRequest) (*store.Storage
 	if err := validateStorage(row); err != nil {
 		return nil, nil, err
 	}
+	if err := validateSubmittedMountOptions(row); err != nil {
+		return nil, nil, err
+	}
 	var targets []store.StorageNode
 	if req.Targets != nil {
 		var err error
@@ -282,6 +285,21 @@ func validateStorage(row *store.Storage) error {
 	}
 	if row.CacheMaxBytes < 0 {
 		return productError(ErrorStorageCacheLimitNegative, "cache_max_bytes must be non-negative", nil)
+	}
+	return nil
+}
+
+// validateSubmittedMountOptions applies the length limit to the options a
+// request submits for an NFS storage. validateStorage checks the whole row,
+// and a PATCH runs it on stored options too, so the limit, which storages
+// saved before it may exceed, is applied only here: on create, and on a
+// PATCH that changes the options (ADR 0116 decision 2).
+func validateSubmittedMountOptions(row *store.Storage) error {
+	if row.Type != proto.StorageNFS && row.Type != proto.StorageNFSCache {
+		return nil
+	}
+	if err := store.CheckSubmittedMountOptions(row.MountOptions); err != nil {
+		return productError(ErrorStorageOptionsInvalid, "mount options must be a comma separated list of allowed options: "+err.Error(), map[string]any{"detail": err.Error()})
 	}
 	return nil
 }
@@ -414,6 +432,12 @@ func (a *apiHandlers) patchStorage(w http.ResponseWriter, r *http.Request) {
 	if err := validateStorage(&next); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	if next.MountOptions != current.MountOptions {
+		if err := validateSubmittedMountOptions(&next); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	if req.Enabled != nil && *req.Enabled && proto.StorageShared(current.Type) {
 		if writers, _ := a.d.Store.ReadyStorageNodes(current.ID, true); len(writers) == 0 {

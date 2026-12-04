@@ -44,6 +44,10 @@ func (a *apiHandlers) probeStorage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := validateSubmittedMountOptions(row); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := a.validateStoragePaths(row, nil); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
