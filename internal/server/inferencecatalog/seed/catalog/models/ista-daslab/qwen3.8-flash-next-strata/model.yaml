@@ -186,6 +186,10 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=7.5'
+  # The callable engine runs the template's entrypoint (gpuworks-callable
+  # when none is given), not the image's ENTRYPOINT: name the adapter.
+  entrypoint:
+  - /opt/strata/gpuworks-entrypoint.sh
   weights:
     quantization: GSQ-RCO IQ2_XS
     sources:

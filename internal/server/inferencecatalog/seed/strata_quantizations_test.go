@@ -68,6 +68,9 @@ func TestStrataQuantizationsResolveMatchingWeightsAndLaunch(t *testing.T) {
 			if !reflect.DeepEqual(launch.Argv, want) {
 				t.Fatalf("launch arguments = %v, want %v", launch.Argv, want)
 			}
+			if !reflect.DeepEqual(launch.Entrypoint, []string{strataAdapter}) {
+				t.Fatalf("launch runs %v, want the image's adapter %s", launch.Entrypoint, strataAdapter)
+			}
 			// Quantization changes neither device assignment nor admission, the
 			// queue asset, tokenizer, API, image or its published mirrors.
 			spec.Name = original.Name

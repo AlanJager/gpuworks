@@ -48,6 +48,10 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=7.5'
+  # The callable engine runs the template's entrypoint (gpuworks-callable
+  # when none is given), not the image's ENTRYPOINT: name the adapter.
+  entrypoint:
+  - /opt/strata/gpuworks-entrypoint.sh
   # --parallel: Inkling's engine keeps a slot's fixed state small (about
   # 164 MiB at a 64K context, docs/BATCHING.md upstream) and setup plans the
   # experts with room for the slots it is given. One under 20 GiB, where the
