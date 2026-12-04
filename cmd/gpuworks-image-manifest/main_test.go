@@ -83,8 +83,8 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 56 {
-		t.Fatalf("versions = %d, want 56", len(versions))
+	if len(versions) != 57 {
+		t.Fatalf("versions = %d, want 57", len(versions))
 	}
 	checkTemplateRunnerSelection(t, matrix, versions)
 	// Out of the catalog: sglang 0.5.23 serves MiniCPM-V 4.6 models with a

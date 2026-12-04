@@ -110,6 +110,18 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:19216f47d43e59068266bb4d6d0150f3dea74f202a97e2e3142eeca8240bde9d
     platforms: [linux/amd64]
     manual_only: true
+  # Strata 0.2: the official image (ghcr.io/niko1221/strata:0.2.24-cuda13, MIT)
+  # with the GPUWorks callable adapter appended (build/strata-runner), published
+  # with crane from that image's layers; batch slots (--parallel) and
+  # Prometheus /metrics under vLLM's names.
+  - id: cuda13.0-strata0.2.24
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:3c5d344b5f69ce7b71633ac8ffaffbc8e29e34c002cc01ec3accca22f5f3cc54
+    platforms: [linux/amd64]
+    manual_only: true
   - id: cann8.5-vllm0.18.0
     revision: r1
     backend: cann
