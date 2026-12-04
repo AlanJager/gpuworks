@@ -297,3 +297,42 @@ func TestTenantQueriesCountStatementsOutsideTheHelpers(t *testing.T) {
 		t.Fatal("a type both tenant-owned and a child was not an error")
 	}
 }
+
+// Every way of reading the account state outside the refusal file counts:
+// field selectors, several on one line, keys in a literal of the entity
+// type (by value, by pointer, through the package), and column or field
+// names in SQL text, Select arguments and raw strings. The refusal file and the
+// migrations (by -skip), declarations, struct tags, keys of other types'
+// literals, comments, generated files and words that only contain a column
+// name do not. Several roots are read, and an empty one is refused.
+func TestStateReadsCountsEveryReadOutsideTheRefusal(t *testing.T) {
+	fields := splitSet("DisabledAt,LockedAt,LockedUntil,LockReason,DisableReason")
+	columns := splitSet("disabled_at,locked_at,locked_until,lock_reason,disable_reason")
+	entities := splitSet("store.User,store.Tenant")
+	skip := regexp.MustCompile(`^testdata/statereads/store/(account_state|migration_[a-z0-9_]+)\.go$`)
+	var lines []string
+	got, err := stateReads("testdata/statereads/store,testdata/statereads/api", fields, columns, entities, skip, func(l string) { lines = append(lines, l) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	// auth.go: check, both (two), where, sel, raw, cond, condPtr,
+	// byFieldName; cond.go: the literal through the package name.
+	if got != 10 || len(lines) != 10 {
+		t.Fatalf("statereads = %d, want 10:\n%s", got, strings.Join(lines, "\n"))
+	}
+	for _, l := range lines {
+		if !strings.Contains(l, "store/auth.go") && !strings.Contains(l, "api/cond.go") {
+			t.Fatalf("a finding outside auth.go and cond.go: %s", l)
+		}
+	}
+	// Without the skip, the refusal file and the migration count too.
+	if all, err := stateReads("testdata/statereads", fields, columns, entities, nil, func(string) {}); err != nil || all != 14 {
+		t.Fatalf("statereads without -skip = %d %v, want 14", all, err)
+	}
+	if _, err := stateReads("testdata/statereads", nil, columns, entities, skip, func(string) {}); err == nil {
+		t.Fatal("statereads without fields succeeded")
+	}
+	if _, err := stateReads("testdata/none", fields, columns, entities, nil, func(string) {}); err == nil {
+		t.Fatal("statereads over no Go files succeeded")
+	}
+}

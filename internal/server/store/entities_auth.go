@@ -43,7 +43,8 @@ type User struct {
 	// admin, policy or security. Migration 261 adds the three columns with
 	// the table's constraints: LockedAt and LockReason are empty together,
 	// LockedUntil is empty or after LockedAt, and LockReason is one of the
-	// three.
+	// three. Every read of the state, these columns and DisabledAt, is in
+	// account_state.go (budget account_state_reads_outside_refusal).
 	LockedAt    *time.Time
 	LockedUntil *time.Time
 	LockReason  *string `gorm:"size:16"`

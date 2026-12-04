@@ -10,7 +10,9 @@ import (
 )
 
 // CreateManagementSession creates a revocable credential after verifying that
-// the password snapshot used at login still matches the account in storage.
+// the password snapshot used at login still matches the account in storage
+// and that the account may hold a session now: ErrUserDisabled, or an
+// AccountLockedError, when it may not.
 func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duration) (string, *ManagementSession, error) {
 	if user == nil {
 		return "", nil, ErrNotFound
@@ -31,6 +33,11 @@ func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duratio
 			return sessionLookupError(err)
 		}
 		now := time.Now().UTC()
+		// The account as it is now: disabled or locked since the sign-in
+		// checked it, it gets no session (ADR 0100 decision 7).
+		if err := AccountRefusalWithLock(&current, AccountUseManagementSession, now); err != nil {
+			return err
+		}
 		if err := tx.Where("expires_at <= ? OR absolute_expires_at <= ?", now, now).Delete(&ManagementSession{}).Error; err != nil {
 			return err
 		}
@@ -77,10 +84,11 @@ func managementSessionByHash(db *gorm.DB, hash string, now time.Time) (*User, *M
 	if err := credentialOwners(db).First(&user, session.UserID).Error; err != nil {
 		return nil, nil, sessionLookupError(err)
 	}
-	// Disabling deletes the sessions in the same transaction, so this covers
-	// a session read in another process before that write reached it.
-	if user.DisabledAt != nil {
-		return nil, nil, ErrUserDisabled
+	// Disabling and locking delete the sessions in the same transaction, so
+	// this covers a session read in another process before that write
+	// reached it, and a lock written outside the store.
+	if err := AccountRefusal(&user, AccountUseManagementSession, now); err != nil {
+		return nil, nil, err
 	}
 	return &user, &session, nil
 }

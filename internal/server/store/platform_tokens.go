@@ -168,7 +168,7 @@ func (s *Store) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
 // ErrInvalidPlatformToken is VerifyPlatformToken's answer for a bearer that
 // is not a usable platform token: not a platform token at all, no token has
 // its hash, its owner is not a credential owner (deleted, or of another
-// tenant), it expired, or its owner is disabled. Any other error from
+// tenant), it expired, or its owner is disabled or locked. Any other error from
 // VerifyPlatformToken is the store's: the token could not be checked, which
 // says nothing about the credential.
 var ErrInvalidPlatformToken = errors.New("invalid platform token")
@@ -183,8 +183,10 @@ var errPlatformTokenOwnerDisabled = fmt.Errorf("%w: %w", ErrInvalidPlatformToken
 // VerifyPlatformToken answers the token's row and its user. A refused token
 // is ErrInvalidPlatformToken; a failed read is returned wrapped, so the
 // caller can tell "send another token" from "send the request again". The
-// token of a disabled owner is also ErrUserDisabled. None of them is
-// remembered, so an enable in another process is seen on the next request. A token that verified within platformTokenCacheTTL
+// token of a disabled owner is also ErrUserDisabled, and the token of a
+// locked owner an AccountLockedError (errors.Is ErrAccountLocked). None of
+// them is remembered, so an enable or unlock in another process is seen on
+// the next request. A token that verified within platformTokenCacheTTL
 // is answered from memory.
 func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, error) {
 	if !auth.IsPlatformToken(presented) {
@@ -203,18 +205,22 @@ func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, er
 			return nil, nil, platformTokenReadError("read platform token owner", err)
 		}
 		v.until = now.Add(platformTokenCacheTTL)
-		if v.user.DisabledAt == nil {
+		if AccountRefusal(&v.user, AccountUsePlatformToken, now) == nil {
 			s.platformTokens.remember(generation, hash, v)
 		}
 	}
 	if v.token.ExpiresAt != nil && !now.Before(*v.token.ExpiresAt) {
 		return nil, nil, ErrInvalidPlatformToken
 	}
-	// A disabled user's tokens are refused. The cached user is as new as the
-	// cache entry (platformTokenCacheTTL); disabling through this store
-	// forgets the user's entries in the same process.
-	if v.user.DisabledAt != nil {
+	// A disabled or locked user's tokens are refused (ADR 0100 decision 1).
+	// The cached user is as new as the cache entry (platformTokenCacheTTL);
+	// disabling or locking through this store forgets the user's entries in
+	// the same process.
+	switch err := AccountRefusalWithLock(&v.user, AccountUsePlatformToken, now); {
+	case errors.Is(err, ErrUserDisabled):
 		return nil, nil, errPlatformTokenOwnerDisabled
+	case err != nil:
+		return nil, nil, fmt.Errorf("%w: %w", ErrInvalidPlatformToken, err)
 	}
 	if s.platformTokens.dueLastUsed(v.token.ID, now) {
 		s.db.Model(&PlatformToken{}).Where("id = ?", v.token.ID).Update("last_used_at", now)

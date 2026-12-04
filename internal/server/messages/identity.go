@@ -1,11 +1,18 @@
 package messages
 
+import "time"
+
 // Codes of accounts and external identities (ADR 0085): what an identity
 // connector, the sign-in routes and the account administration refuse with.
 const (
 	// ErrorUserDisabled: the account is disabled; sign-in, sign-in tickets,
 	// platform tokens and inference API keys of the user are refused.
 	ErrorUserDisabled = "USER_DISABLED"
+	// ErrorAccountLocked: the account is locked ({reason}: admin, policy or
+	// security; {until}, when set, is when the lock ends by itself); sign-in,
+	// management sessions and platform tokens of the user are refused, its
+	// inference API keys are not (ADR 0100 decision 1).
+	ErrorAccountLocked = "ACCOUNT_LOCKED"
 	// ErrorExternalIdentityInvalid: a source name, subject or profile does
 	// not have the shape of an external identity.
 	ErrorExternalIdentityInvalid = "EXTERNAL_IDENTITY_INVALID"
@@ -67,6 +74,7 @@ var SignInRefusals = []string{
 	ErrorIdentityTicketInvalid,
 	ErrorIdentitySourceUnavailable,
 	ErrorUserDisabled,
+	ErrorAccountLocked,
 	ErrorIdentityNotProvisioned,
 	ErrorIdentityUsernameTaken,
 	ErrorIdentitySignInFailed,
@@ -81,4 +89,21 @@ func IsSignInRefusal(code string) bool {
 		}
 	}
 	return false
+}
+
+// UserDisabled is the ErrorUserDisabled refusal.
+func UserDisabled() *ProductError {
+	return NewProductError(ErrorUserDisabled, "this account is disabled; ask an administrator to enable it", nil)
+}
+
+// AccountLocked is the ErrorAccountLocked refusal of a lock with reason that
+// ends at until, or only when it is unlocked when until is nil. until is
+// given as RFC 3339 in UTC, to the nanosecond like every time the API
+// answers.
+func AccountLocked(reason string, until *time.Time) *ProductError {
+	params := map[string]any{"reason": reason}
+	if until != nil {
+		params["until"] = until.UTC().Format(time.RFC3339Nano)
+	}
+	return NewProductError(ErrorAccountLocked, "this account is locked; ask an administrator to unlock it", params)
 }

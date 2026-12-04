@@ -550,7 +550,7 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure t
 计数的是 `tenant_store.go` 之外对 `defaultTenant()` 的调用，22 处分两类（按文件与函数）：
 
 - `Store` 上保持旧签名、转给默认租户的方法，18 处：`auth.go` 的 `AuthenticateUser`、`SetUserPassword`、`RecoverUserPassword`；`external_accounts.go` 的 `AccountsBySource`、`CreateExternalUser`、`DisableLinkedAccount`、`EnableLinkedAccount`、`LinkedAccount`、`RenameLinkedAccount`、`RevokeLinkedAccountSessions`；`user_identities.go` 的 `UserByID`、`ListUsers`、`FindUserByIdentity`、`ExternalIdentities`、`LinkIdentity`、`UnlinkIdentity`、`DisableUser`、`EnableUser`。第 3 步把调用方移到 `InTenant` 上，它们随之删掉。
-- 按设计就属于默认租户的，4 处：`user_identities.go` `disableUserTx` 的本地管理员兜底计数（本地管理员只能是默认租户的账号，由 `CHECK (local_admin = 0 OR tenant_id = 1)` 保证）、`cluster_admission.go` `IssueClusterInvitationWithOrigin` 签发邀请的管理员、`auth.go` `EnsureAdmin` 启动时建立的管理员、`business_readiness.go` `CheckBusinessReads` 就绪探针读的一行账号（它只证明账号表可读，读哪个租户都一样）。
+- 按设计就属于默认租户的，4 处：`account_state.go` `disableUserTx` 的本地管理员兜底计数（本地管理员只能是默认租户的账号，由 `CHECK (local_admin = 0 OR tenant_id = 1)` 保证）、`cluster_admission.go` `IssueClusterInvitationWithOrigin` 签发邀请的管理员、`auth.go` `EnsureAdmin` 启动时建立的管理员、`business_readiness.go` `CheckBusinessReads` 就绪探针读的一行账号（它只证明账号表可读，读哪个租户都一样）。
 
 ```sh
 find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/tenant_store\.go$' \
@@ -558,6 +558,22 @@ find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/
 ```
 
 第 3 步把账号方法的调用方移到 `InTenant` 上，转发随之删掉，预算降到只剩按设计属于默认租户的几处。
+
+### account_state_reads_outside_refusal（初值 0，2026-12-03）
+
+意图：账号（第 2 步起还有租户）的状态拒绝什么只在一处决定（ADR 0100 决策 7）：`internal/server/store/account_state.go` 里的拒绝函数 `AccountRefusal` 与投影 `AccountStateOf`，停用、启用、锁定、解锁的幂等判断与最后一个本地管理员的底线计数也在这个文件里。别处读状态就是在拒绝函数之外又判断了一次。
+计数的是 `internal` 与 `cmd` 下生产代码里、这个文件之外的三种读法，从语法树读：字段 `DisabledAt`、`LockedAt`、`LockedUntil`、`LockReason`、`DisableReason` 的选择表达式（`u.DisabledAt`）；这些字段作为 `store.User`、`store.Tenant` 复合字面量的键（`Where(&User{LockedAt: ...})` 这样写的条件，按值、按指针、经包名都算）；以及点名列 `disabled_at`、`locked_at`、`locked_until`、`lock_reason`、`disable_reason` 或上面这些字段名（整词；GORM 两种写法都认）的字符串字面量（SQL 文本、`Select`、`Where`、`Update` 的参数），因为只读列的查询不经过字段。
+不算：测试文件；迁移（按仓库的命名约定，`store/migration_<名字>.go` 与迁移清单 `store/migrations.go`；生产辅助函数不放进以 `migration_` 开头的文件，评审核对）；`internal/testenv` 下的测试辅助（其中云厂商夹具有同名的 `LockReason` 字段）；字段声明、结构体标签（DTO 的 json 名）、别的类型的复合字面量（`dto.User{DisabledAt: ...}`）与注释；生成的文件（`aihelper/apidocs_gen.go`）；`testdata` 目录；只是包含列名的更长的词。
+
+```sh
+CGO_ENABLED=0 go run ./scripts/structcount -dir internal,cmd -measure statereads \
+  -fields DisabledAt,LockedAt,LockedUntil,LockReason,DisableReason \
+  -columns disabled_at,locked_at,locked_until,lock_reason,disable_reason \
+  -type store.User,store.Tenant \
+  -skip '^internal/(testenv/|server/store/(account_state|migration_[a-z0-9_]+|migrations)\.go$)' -v
+```
+
+`-v` 逐条打印位置。测不到的写法：运行时拼出的列名，以及换了名字的字段；评审按 ADR 0100 决策 7 核对。
 
 ### store_credential_owner_reads（初值 6，2026-12-01）
 

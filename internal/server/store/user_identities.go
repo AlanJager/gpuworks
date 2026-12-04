@@ -55,10 +55,11 @@ func (t *TenantStore) ListUsers() ([]User, error) {
 	return out, nil
 }
 
-// FindUserByIdentity answers the enabled account linked to (source, subject):
-// ErrNotFound when no account is linked, and ErrUserDisabled, with no account,
-// when the linked one is disabled, so a sign-in through an identity source
-// cannot skip the disabled check (ADR 0085 decisions 5 and 7). The pair is the
+// FindUserByIdentity answers the account linked to (source, subject) when it
+// may sign in: ErrNotFound when no account is linked, and, with no account,
+// ErrUserDisabled when the linked one is disabled or an AccountLockedError
+// when it is locked, so a sign-in through an identity source cannot skip the
+// state check (ADR 0085 decisions 5 and 7, ADR 0100 decision 1). The pair is the
 // only key, never a username or an email. An administrator who needs the
 // account whatever its state reads it with ExternalIdentities and UserByID.
 func (s *Store) FindUserByIdentity(source, subject string) (*User, error) {
@@ -79,8 +80,8 @@ func (t *TenantStore) FindUserByIdentity(source, subject string) (*User, error) 
 	if err != nil {
 		return nil, err
 	}
-	if u.DisabledAt != nil {
-		return nil, ErrUserDisabled
+	if err := AccountRefusalWithLock(u, AccountUseSignIn, time.Now().UTC()); err != nil {
+		return nil, err
 	}
 	return u, nil
 }
@@ -203,39 +204,6 @@ func (t *TenantStore) DisableUser(id uint) (*User, error) {
 	return &out, nil
 }
 
-// disableUserTx disables u, read in tx, and answers the sessions it deleted.
-// An account already disabled is left as it is. The local administrators'
-// floor counts the whole installation; a local administrator can only be an
-// account of the default tenant (ADR 0094 decision 3, held by a CHECK), so it
-// is counted there.
-func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) ([]ManagementSession, error) {
-	if u.DisabledAt != nil {
-		return nil, nil
-	}
-	if u.IsLocalAdmin() {
-		var remaining int64
-		admins := t.s.defaultTenant()
-		if err := admins.users(admins.mark(tx)).
-			Where("role = ? AND local_admin = ? AND disabled_at IS NULL AND id <> ?", "admin", true, u.ID).
-			Count(&remaining).Error; err != nil {
-			return nil, err
-		}
-		if remaining == 0 {
-			return nil, ErrLastLocalAdmin
-		}
-	}
-	now := time.Now().UTC()
-	if err := t.updateUserTx(tx, u, "disabled_at", now, now); err != nil {
-		return nil, err
-	}
-	u.DisabledAt = &now
-	var sessions []ManagementSession
-	if err := tx.Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
-		return nil, err
-	}
-	return sessions, tx.Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
-}
-
 // userDisabled runs after the commit that disabled an account.
 func (s *Store) userDisabled(id uint, sessions []ManagementSession) {
 	// An open stream re-checks its credential on this topic and ends before
@@ -267,18 +235,6 @@ func (t *TenantStore) EnableUser(id uint) (*User, error) {
 	}
 	t.s.userEnabled(id)
 	return &out, nil
-}
-
-// enableUserTx enables u, read in tx; an enabled account is left as it is.
-func (t *TenantStore) enableUserTx(tx *gorm.DB, u *User) error {
-	if u.DisabledAt == nil {
-		return nil
-	}
-	if err := t.updateUserTx(tx, u, "disabled_at", nil, time.Now().UTC()); err != nil {
-		return err
-	}
-	u.DisabledAt = nil
-	return nil
 }
 
 // updateUserTx writes one column of u's row in tx together with updated_at,

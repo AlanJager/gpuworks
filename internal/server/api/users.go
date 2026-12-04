@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -30,9 +31,10 @@ func (a *apiHandlers) logAccountChange(r *http.Request, action string, target ui
 }
 
 func userDTO(u store.User) dto.User {
+	state := store.AccountStateOf(&u, time.Now().UTC())
 	return dto.User{
 		ID: u.ID, Username: u.Username, Role: u.Role, LocalAdmin: u.IsLocalAdmin(),
-		Disabled: u.DisabledAt != nil, DisabledAt: u.DisabledAt,
+		Disabled: state.State == store.AccountDisabled, DisabledAt: state.DisabledSince,
 		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
 	}
 }

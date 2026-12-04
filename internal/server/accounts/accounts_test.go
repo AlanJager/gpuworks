@@ -200,10 +200,12 @@ func (f *fakeStore) IssueSignInTicket(_, _ uint, _, _ string, ttl time.Duration)
 
 // A sign-in signs the linked account in without renaming it, creates an
 // account for an unlinked identity only when the site provisions accounts,
-// refuses a disabled account, and passes a store refusal on unchanged.
+// refuses a disabled or locked account with the refusal the store read, and
+// passes a store refusal on unchanged.
 func TestASignInFindsOrCreatesTheAccountAndNeverRenamesIt(t *testing.T) {
 	handle := strings.Repeat("a", 64)
-	st := &fakeStore{linked: map[string]User{"corp:1": {ID: 1, Username: "alice"}, "corp:2": {ID: 2, Username: "bob", Disabled: true}}}
+	st := &fakeStore{linked: map[string]User{"corp:1": {ID: 1, Username: "alice"}, "corp:2": {ID: 2, Username: "bob", Disabled: true, SignInRefusal: messages.UserDisabled()},
+		"corp:3": {ID: 3, Username: "dan", SignInRefusal: messages.AccountLocked("security", nil)}}}
 	r := NewRegistry(st, serverconfig.ProvisionAuto, nil)
 	if err := r.Declare("m", "acme"); err != nil {
 		t.Fatal(err)
@@ -222,6 +224,12 @@ func TestASignInFindsOrCreatesTheAccountAndNeverRenamesIt(t *testing.T) {
 	st.calls = nil
 	if _, err := a.SignIn("acme", "corp:2", Profile{Username: "bob"}, handle); code(err) != messages.ErrorUserDisabled || strings.Join(st.calls, ",") != "linked" {
 		t.Fatalf("a disabled account's sign-in = %v, calls %v", err, st.calls)
+	}
+	st.calls = nil
+	var pe *messages.ProductError
+	if _, err := a.SignIn("acme", "corp:3", Profile{Username: "dan"}, handle); !errors.As(err, &pe) || pe.Code() != messages.ErrorAccountLocked ||
+		pe.Params()["reason"] != "security" || strings.Join(st.calls, ",") != "linked" {
+		t.Fatalf("a locked account's sign-in = %v, calls %v", err, st.calls)
 	}
 
 	refusal := messages.NewProductError(messages.ErrorIdentityUsernameTaken, "taken", map[string]any{"username": "carol"})

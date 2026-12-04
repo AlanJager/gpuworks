@@ -48,6 +48,7 @@ const (
 	ErrorAdministratorRequired                  = "ADMINISTRATOR_REQUIRED"
 	ErrorUserNotFound                           = "USER_NOT_FOUND"
 	ErrorUserDisabled                           = messages.ErrorUserDisabled
+	ErrorAccountLocked                          = messages.ErrorAccountLocked
 	ErrorLocalPasswordDisabled                  = "LOCAL_PASSWORD_DISABLED"
 	ErrorLastLocalAdmin                         = "LAST_LOCAL_ADMIN"
 	ErrorExternalIdentityInvalid                = messages.ErrorExternalIdentityInvalid

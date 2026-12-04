@@ -250,6 +250,10 @@ controller_struct_count() {
 
 # --- measurements ----------------------------------------------------------
 
+# The files account_state_reads_outside_refusal does not read: the refusal
+# function's own file, the migrations (each named migration_<what>.go, and
+# the list migrations.go) and the test environment helpers.
+state_reads_skip='^internal/(testenv/|server/store/(account_state|migration_[a-z0-9_]+|migrations)\.go$)'
 # The closed lists of ADR 0094 decision 9, classified by ADR 0099 decision 1,
 # per package (store, store/zstack/cloud, store/pstate): the tenant data
 # that stores tenant_id, the tenant child tables (which take the tenant from
@@ -384,6 +388,25 @@ measure() {
       echo REFUSED
     fi
     rm -f "$tq_err"
+    ;;
+  account_state_reads_outside_refusal)
+    # ADR 0100 decision 7: an account's (and later a tenant's) state is read
+    # only in store/account_state.go, the one refusal function's file:
+    # selectors of the state fields, those fields as keys of a store.User
+    # or store.Tenant literal, and string literals naming the state columns
+    # elsewhere in internal and cmd, migrations, test helpers and tests
+    # excepted, read from the syntax tree. Intent:
+    # scripts/arch-constraints.md.
+    sr_err=$(mktemp)
+    if ! CGO_ENABLED=0 go run ./scripts/structcount -dir internal,cmd -measure statereads \
+      -fields DisabledAt,LockedAt,LockedUntil,LockReason,DisableReason \
+      -columns disabled_at,locked_at,locked_until,lock_reason,disable_reason \
+      -type store.User,store.Tenant \
+      -skip "$state_reads_skip" 2>"$sr_err"; then
+      sed 's/^/    /' "$sr_err" >&2
+      echo REFUSED
+    fi
+    rm -f "$sr_err"
     ;;
   store_credential_owner_reads)
     # ADR 0094 decision 4: the account behind a credential read in the

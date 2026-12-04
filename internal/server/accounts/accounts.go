@@ -54,6 +54,11 @@ type User struct {
 	// Admin: role admin, the local administrators among them.
 	Admin    bool
 	Disabled bool
+	// SignInRefusal is the product error a sign-in to the account is refused
+	// with as it was read (USER_DISABLED, or ACCOUNT_LOCKED naming the lock,
+	// ADR 0100 decision 1), nil when it may sign in. The store decides it;
+	// the rules only pass it on.
+	SignInRefusal error
 }
 
 // ErrNotLinked: no account is linked to the external identity.
@@ -64,8 +69,8 @@ var ErrNotLinked = errors.New("no account is linked to the external identity")
 // *messages.ProductError carrying the code a connector reads
 // (EXTERNAL_IDENTITY_NOT_FOUND, EXTERNAL_IDENTITY_TAKEN,
 // EXTERNAL_IDENTITY_INVALID, IDENTITY_PROTECTED_USER or
-// IDENTITY_USERNAME_TAKEN). A disabled account is refused by SignIn, not by
-// the Store. The writes through a source refuse an administrator in the
+// IDENTITY_USERNAME_TAKEN). A disabled or locked account is refused by
+// SignIn with the User's SignInRefusal, not by the Store. The writes through a source refuse an administrator in the
 // transaction that writes, so an account promoted a moment earlier is never
 // written as an ordinary one.
 type Store interface {
@@ -281,8 +286,8 @@ func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (str
 	if err != nil {
 		return "", err
 	}
-	if u.Disabled {
-		return "", messages.NewProductError(messages.ErrorUserDisabled, "this account is disabled", nil)
+	if u.SignInRefusal != nil {
+		return "", u.SignInRefusal
 	}
 	return a.r.st.IssueSignInTicket(u.ID, link, source, handle, TicketTTL)
 }

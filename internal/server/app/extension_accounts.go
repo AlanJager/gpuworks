@@ -98,8 +98,16 @@ func (h *Host) OfferSignIn(e SignInEntry) error {
 // connector reads.
 type accountStore struct{ st *store.Store }
 
+// accountUser is u as the account rules see it, its state read once at now
+// through the store's one decision (ADR 0100 decision 7).
 func accountUser(u *store.User) accounts.User {
-	return accounts.User{ID: u.ID, Username: u.Username, Admin: u.IsAdmin(), Disabled: u.DisabledAt != nil}
+	now := time.Now().UTC()
+	state := store.AccountStateOf(u, now)
+	out := accounts.User{ID: u.ID, Username: u.Username, Admin: u.IsAdmin(), Disabled: state.State == store.AccountDisabled}
+	if pe, refused := store.AccountRefusalError(store.AccountRefusalWithLock(u, store.AccountUseSignIn, now)); refused {
+		out.SignInRefusal = pe
+	}
+	return out
 }
 
 func (s accountStore) LinkedAccount(source, subject string) (accounts.User, uint, error) {

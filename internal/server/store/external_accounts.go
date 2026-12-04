@@ -277,13 +277,14 @@ func (t *TenantStore) AccountsBySource(source string, after uint, limit int) (ac
 		byID[u.ID] = u
 	}
 	out := make([]SourceAccount, 0, len(links))
+	now := time.Now().UTC()
 	for _, l := range links {
 		u, ok := byID[l.UserID]
 		if !ok {
 			continue
 		}
 		out = append(out, SourceAccount{Subject: l.Subject, UserID: u.ID, Username: u.Username,
-			Protected: u.IsAdmin(), Disabled: u.DisabledAt != nil})
+			Protected: u.IsAdmin(), Disabled: AccountStateOf(&u, now).State == AccountDisabled})
 	}
 	if len(links) < limit {
 		return out, 0, nil
