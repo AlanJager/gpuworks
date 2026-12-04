@@ -94,6 +94,14 @@ func (i MaterialInventory) CheckCoverage(covered []MaterialClass) error {
 // directory. Missing or unreadable referenced bytes fail the entire scan;
 // callers must not treat a partial result as a replication or backup plan.
 func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Store) (MaterialInventory, error) {
+	return inspectRequiredMaterials(ctx, dataDir, "", st)
+}
+
+// inspectRequiredMaterials is InspectRequiredMaterials over files that a
+// member will serve from served once dataDir takes that name, as a restore
+// stages them: a reference by full path below served is read at the same
+// place below dataDir. An empty served is dataDir itself.
+func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *store.Store) (MaterialInventory, error) {
 	if st == nil || dataDir == "" {
 		return MaterialInventory{}, errors.New("material inventory requires a store and data directory")
 	}
@@ -104,6 +112,19 @@ func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Sto
 	root, err = filepath.Abs(root)
 	if err != nil {
 		return MaterialInventory{}, err
+	}
+	reference := func(ref string) string { return ref }
+	if served != "" {
+		reference = func(ref string) string {
+			if !filepath.IsAbs(ref) {
+				return ref
+			}
+			rel, err := filepath.Rel(served, filepath.Clean(ref))
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return ref
+			}
+			return filepath.Join(root, rel)
+		}
 	}
 	result := MaterialInventory{Classes: append([]MaterialClass(nil), requiredMaterialClasses...)}
 	add := func(class MaterialClass, path string) error {
@@ -235,9 +256,9 @@ func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Sto
 	}
 	seenImages := make(map[string]MaterialFile, len(images))
 	for _, image := range images {
-		path, err := containedMaterialPath(filepath.Join(root, "images"), image.OfflineBlobPath)
+		path, err := containedMaterialPath(filepath.Join(root, "images"), reference(image.OfflineBlobPath))
 		if err != nil {
-			return MaterialInventory{}, err
+			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialOfflineImage, err)
 		}
 		if !validMaterialDigest(image.OfflineBlobSHA256) || image.OfflineBlobBytes <= 0 {
 			return MaterialInventory{}, errors.New("offline image material has no valid catalog digest and size")
@@ -281,9 +302,9 @@ func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Sto
 		if reference, err := url.Parse(run.TokenizerRef); err == nil && (reference.Scheme == "http" || reference.Scheme == "https") {
 			continue
 		}
-		path, err := containedMaterialPath(artifactRoot, run.TokenizerRef)
+		path, err := containedMaterialPath(artifactRoot, reference(run.TokenizerRef))
 		if err != nil {
-			return MaterialInventory{}, err
+			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkInput, err)
 		}
 		if err := add(MaterialBenchmarkInput, path); err != nil {
 			return MaterialInventory{}, err
@@ -307,9 +328,9 @@ func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Sto
 		return MaterialInventory{}, err
 	}
 	for _, point := range points {
-		path, err := containedMaterialPath(artifactRoot, point.DetailPath)
+		path, err := containedMaterialPath(artifactRoot, reference(point.DetailPath))
 		if err != nil {
-			return MaterialInventory{}, err
+			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkDetail, err)
 		}
 		if err := add(MaterialBenchmarkDetail, path); err != nil {
 			return MaterialInventory{}, err
@@ -320,17 +341,18 @@ func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Sto
 		return MaterialInventory{}, err
 	}
 	for _, model := range models {
-		pending, err := pendingMaterialReference(root, filepath.Join(root, "model-logos"), model.LogoPath)
+		logo := reference(model.LogoPath)
+		pending, err := pendingMaterialReference(root, filepath.Join(root, "model-logos"), logo)
 		if err != nil {
-			return MaterialInventory{}, err
+			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialModelLogo, err)
 		}
 		if pending != "" {
 			result.Pending = append(result.Pending, pending)
 			continue
 		}
-		path, err := containedMaterialPath(filepath.Join(root, "model-logos"), model.LogoPath)
+		path, err := containedMaterialPath(filepath.Join(root, "model-logos"), logo)
 		if err != nil {
-			return MaterialInventory{}, err
+			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialModelLogo, err)
 		}
 		if err := add(MaterialModelLogo, path); err != nil {
 			return MaterialInventory{}, err

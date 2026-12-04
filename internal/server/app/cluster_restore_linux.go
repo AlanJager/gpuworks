@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -64,8 +65,14 @@ func clusterRestoreAnswering(ctx context.Context, addresses []string) string {
 // cluster backup as the only member of the restored cluster. It is run with
 // every member stopped, on the host that holds the addresses of the member
 // that took the backup, into a data directory that does not exist or is
-// empty. The database keeps the image's schema: no migration runs. The other
-// members' admissions are revoked; they join again like new members.
+// empty, at the path the member's data directory had: the database names
+// some files by their full path. The database keeps the image's schema: no
+// migration runs. The other members' admissions are revoked; they join again
+// like new members.
+//
+// Every file the restored database names must be in the archive, at its path
+// and with its bytes, as the member's material inventory reads them; an
+// archive that lacks one is refused.
 //
 // The data directory appears complete or not at all. A failure leaves the
 // target as it was and removes the private staging directory.
@@ -126,12 +133,19 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 			return result, err
 		}
 	}
-	for _, directory := range clusterBackupMaterialDirectories {
-		err := os.Rename(filepath.Join(unpacked, "data", directory), filepath.Join(data, directory))
+	for _, material := range append(slices.Clone(clusterBackupMaterialDirectories), clusterBackupMaterialFiles...) {
+		err := os.Rename(filepath.Join(unpacked, "data", material), filepath.Join(data, material))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return result, err
 		}
 	}
+	// The member's inventory resolves the database's full paths against the
+	// data directory it serves from, which is the target, not the stage.
+	parent, err := filepath.EvalSymlinks(filepath.Dir(dataDir))
+	if err != nil {
+		return result, err
+	}
+	served := filepath.Join(parent, filepath.Base(dataDir))
 	bundle, err := readEnrollmentBundle(data, false)
 	if err != nil {
 		return result, err
@@ -158,7 +172,7 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 	// A private single member receives the image; the same conversion an
 	// installation uses then gives it this member's address and key.
 	single := filepath.Join(stage, "single", name)
-	rejoin, revoked, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey)
+	rejoin, revoked, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey, data, served)
 	if err != nil {
 		return result, err
 	}
@@ -242,8 +256,10 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 }
 
 // restoreClusterImage loads the image into a new private single-member
-// database and revokes every admission but the restoring member's.
-func restoreClusterImage(ctx context.Context, dir, name, image string, expected store.ClusterIdentity, memberKey string) (rejoin, revoked []string, resultErr error) {
+// database, checks that data holds every file the database names, as the
+// member serving from served will read them, and revokes every admission but
+// the restoring member's.
+func restoreClusterImage(ctx context.Context, dir, name, image string, expected store.ClusterIdentity, memberKey, data, served string) (rejoin, revoked []string, resultErr error) {
 	db, err := cluster.OpenSingleDatabase(ctx, dir, name)
 	if err != nil {
 		return nil, nil, err
@@ -263,6 +279,11 @@ func restoreClusterImage(ctx context.Context, dir, name, image string, expected 
 	}
 	if actual.ClusterID != expected.ClusterID || actual.CAFingerprint != expected.CAFingerprint || actual.Protocol != expected.Protocol {
 		return nil, nil, fmt.Errorf("%w: the database image belongs to another cluster", ErrClusterBackupInvalid)
+	}
+	// The same inventory a member's material replication takes: what fails
+	// it here would close the member once the others join again.
+	if _, err := inspectRequiredMaterials(ctx, data, served, st); err != nil {
+		return nil, nil, fmt.Errorf("%w: the archive does not give the restored member at %s every file its database names: %w", ErrClusterRestoreRefused, served, err)
 	}
 	return st.RevokeOtherClusterAdmissions(ctx, expected.ClusterID, memberKey)
 }
