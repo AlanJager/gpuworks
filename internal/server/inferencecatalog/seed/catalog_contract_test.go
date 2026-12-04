@@ -346,6 +346,8 @@ var functionalArgsExempt = map[string]string{
 	"qwen/qwen3.8-flash-next/int8-vllm-910b-tp4":             "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
 	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e":                "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
 	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-mtp":            "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
+	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-dflash2":        "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
+	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-tp2-1m":         "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
 	"qwen/qwen3.8-flash-next/int8-vllm-910b-tp4-mtp":         "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
 	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4":             "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
 	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4-mtp":         "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",

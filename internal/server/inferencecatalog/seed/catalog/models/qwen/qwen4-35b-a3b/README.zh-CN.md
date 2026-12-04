@@ -23,8 +23,14 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `fp8-vllm-nvidia-tp1` | 单卡 ≥ 80 GB（H100/H200、B200/B300、RTX PRO 6000 等） | vLLM 配方原样：FP8 权重、NVFP4 KV cache、FP8 索引器缓存、MTP 3 个草稿 token、`qwen4` 推理与工具调用解析器、前缀缓存；上下文保持原生 1M |
 | `fp8-vllm-nvidia-24g-tp2` | 2 × 24 GB（RTX 4090 等），单机 | 同一份 FP8 权重，张量并行 2，不开 MTP；每卡权重 18.15 GiB，按部署默认的显存使用率 0.9 只剩 0.13 GiB KV、引擎起不来，所以模板把使用率提到 0.95、关掉视觉编码器（纯文本）、上下文限 32K，最多 16 个并发序列：KV cache 207,842 token，32K 请求可并发 6.3 个 |
 | `nvfp4-sglang-nvidia-rtx5090` | 单张 RTX 5090 32 GB（消费级 / 工作站 Blackwell，sm120） | SGLang cookbook 的 RTX 5090 配置：RadixArk 的 NVFP4 权重，N-gram 表卸载到主机内存（`--ple-offload-embedding`），32K token 池与上下文，不开 MTP；Mamba 状态缓存把并发上限压到 6。首次启动要编译 FlashInfer / TileLang 内核，udocker 节点上约 19 分钟，启动超时设为 1 小时 |
+| `nvfp4-sglang-nvidia-rtx5090-tp2` | 2 × RTX 5090，单机 | 同上，张量并行 2：每卡约 11.7 GB 权重，原生 1M 上下文，KV 池 1M token（按单卡实测推算） |
 | `bf16-sglang-ppu-810e` | 平头哥 PPU 810E 96 GB × 1 或 2（单机） | SGLang cookbook 的 PPU 配置与 PPU 专用镜像（SGLang 0.5.23+qwen4、PPU SDK 2.2.1）：BF16 权重、FA3 注意力、128K 上下文，张量并行度等于卡数；N-gram 表默认放在主机 pinned 内存；该镜像没有 `qwen4` 工具解析器，用 `auto`；首次启动约 9 分钟，启动超时设为 1 小时 |
 | `bf16-sglang-ppu-810e-mtp` | 同上 | 同上，加 MTP（NEXTN，3 步、4 个草稿 token）；单卡并发上限降到 9，首次启动约 12 分钟 |
+| `bf16-sglang-ppu-810e-tp2-1m` | 平头哥 PPU 810E 96 GB × 2（单机） | 同第一个 PPU 档位，固定两卡张量并行，原生 1M 上下文：实测 KV 池 243 万 token，两个 1M 请求可以同时跑 |
+| `nvfp4-sglang-nvidia-dflash2` | 单卡 ≥ 80 GB 的 Blackwell（RTX PRO 6000、B200/B300 等） | SGLang + NVFP4 + DFlash2 投机解码：RadixArk 的块扩散草稿模型 `RadixArk/Qwen4-35B-A3B-Dflash2`（5 层、3.95 亿参数）作为组件挂到 `/models/draft`，块大小 8；原生 1M 上下文。草稿和每个请求的线性注意力状态占显存：并发上限压到 8 路，KV 池才有 114 万 token（不限并发约 21 路、79 万 token；不开投机 59 路），适合看重单用户速度的场景 |
+| `nvfp4-sglang-nvidia-rtx5090-dflash2` | 单张 RTX 5090 | 同上，32K 上下文，N-gram 表放内存；显存只够 **1 路并发**（`--max-running-requests 1`，CUDA graph 只抓 batch 1），分块预填 2048 |
+| `nvfp4-sglang-nvidia-rtx5090-dflash2-tp2` | 2 × RTX 5090，单机 | 同上，张量并行 2：上下文 128K，**最多 8 路并发**，KV 池 256K token（按单卡实测推算） |
+| `bf16-sglang-ppu-810e-dflash2` | 平头哥 PPU 810E 96 GB × 1 或 2 | PPU 镜像 + DFlash2，块大小 8。该镜像的 SGLang 缺少 SGLang 官方 `qwen4` 分支（`lmsysorg/sglang:qwen4` 镜像的来源）上的两处修复，模板的 `pre_start_script` 在引擎启动前回移它们：Qwen4 模型把主模型中间层 hidden states 交给草稿；稀疏注意力的待压缩 key 环形缓冲按草稿 token 数扩容（否则每步最多 4 个草稿 token）。每处都要原文精确匹配，对不上容器就在引擎启动前退出；镜像修好后自动跳过。单卡并发上限 7，首次启动约 20 分钟 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -76,6 +82,23 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 长输入（输出 256，单路）：单卡 33.6K / 123K 输入 TTFT 3.2 s / 12.7 s，双卡 2.2 s / 9.0 s。
 - MTP 在真实文本（GSM8K）上接受长度约 2.9，单流生成约 210 tok/s（不开约 124 tok/s）；随机 token 上只有约 2.0。
 - GSM8K 全部 1,319 题（temperature 0）：开思考 0-shot 97.65%，关思考 5-shot 94.09%。
+
+## 实测（DFlash2 投机解码）
+
+2026-12-04。投机解码要用真实文本测，随机 token 几乎猜不中，结论会反过来。下表「真实文本」是平台评测导入的 240 条混合提示词（GSM8K、HumanEval、MT-Bench 第一轮各 80 条，开思考，自然结束），并发 1；单用户输出速度 = 1000 / TPOT P50。
+
+| 硬件 | 配置 | 平均接受长度（GSM8K） | 真实文本单用户输出速度 | GSM8K 准确率 |
+| --- | --- | ---: | ---: | ---: |
+| RTX PRO 6000 | SGLang NVFP4，不开投机 | — | 166 tok/s | 97.5%（全量） |
+| RTX PRO 6000 | SGLang NVFP4，DFlash2（1M 上下文、并发上限 8） | 5.6–5.9 | **461 tok/s**（GSM8K 单流 495–535） | 97.73%（全量） |
+| RTX 5090 | SGLang NVFP4，DFlash2 | 5.45 | **502 tok/s** | 98.5%（前 200 题） |
+| PPU 810E 单卡 | 不开投机 | — | 124 tok/s | 97.65%（全量） |
+| PPU 810E 单卡 | MTP | 2.91 | 约 210 tok/s（GSM8K 单流） | 98.5%（前 200 题） |
+| PPU 810E 单卡 | DFlash2 块 8（带补丁） | 5.65 | **328 tok/s**（GSM8K 单流峰值 425） | 97.65%（全量） |
+
+- PRO 6000 上用 21 路并发跑完 GSM8K 全量：DFlash2 139.7 s，不开投机 300.9 s。
+- PPU 810E 单卡 DFlash2 真实文本并发 4 / 7：输出 430 / 540 tok/s，单用户 174 / 138 tok/s。
+- 代价是并发上限：PRO 6000 从 59 路降到 8 路（为了留出 1M 上下文；不要 1M 时可到 21 路），PPU 单卡从 22 路降到 7 路，5090 单卡只能 1 路。要几十路以上的批量吞吐，用不开投机或 MTP 档位。
 
 ## 国产卡
 

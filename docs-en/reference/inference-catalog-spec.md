@@ -149,10 +149,11 @@ and the import raises a `CATALOG_ARG_PASSED_THROUGH` warning naming the model, s
 
 Case differences and aliases do not count as decoding failures: `--dtype half`
 and `--speculative-algorithm eagle3` are both accepted and normalized to the dictionary's spelling (`float16` and `EAGLE3`) before storage.
-The dictionary uses each engine's own spelling: SGLang's speculative algorithms are uppercase `EAGLE`/`EAGLE3`/`NEXTN`/`DSPARK`/
-`NGRAM`/`STANDALONE` (its model hook compares against uppercase values before normalization) and form a closed list, while vLLM uses lowercase method names
-that, like the tool call parsers, are only suggestions (including `dflash` and `dspark`): a method outside the list reaches the engine verbatim, and whether
-the image's vLLM supports it is the deployer's to check. For KV precision, each engine's list
+The dictionary uses each engine's own spelling: SGLang's speculative algorithms are uppercase `EAGLE`/`EAGLE3`/`NEXTN`/`DFLASH`/`DSPARK`/`UNO`/
+`FROZEN_KV_MTP`/`NGRAM`/`STANDALONE` (its model hook compares against uppercase values before normalization, so a known name in another case
+takes this spelling, and vLLM's `mtp` and `draft_model` become `NEXTN` and `STANDALONE`), while vLLM uses lowercase method names (including `dflash` and `dspark`).
+On both engines the list, like the tool call parsers, is only a set of suggestions: a name outside it reaches the engine verbatim, and whether
+the image's engine supports it is the deployer's to check. For KV precision, each engine's list
 includes all upstream values (vLLM's `CacheDType` and SGLang's `--kv-cache-dtype` choices).
 
 Similar names, different vocabularies: `--quantization` is the engine's quantization method (such as `modelslim`), while `weights.quantization`
@@ -835,7 +836,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 11f2dc6a5c907ebac9e360954770fd0c505b7ac3cf3ff9722b83b7d87dbf411a ## Overview -->
 <!-- translation-source-sha256: d1cab9aa487c9a1159b67fd447e19bf5893c615e86468538eb50068dd1c9d3b7 ## Model-Level Fields -->
 <!-- translation-source-sha256: e6706c6959237b1746a59ac8b76ec4f509051bc6c8e72113f5eaed4b7f0cc215 ## Spec-Level Fields -->
-<!-- translation-source-sha256: 0d5fe4c6784f8a2b2f8ebb194ed4fcf0149b15f81b7c8dbe54751561ca77e0d1 ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
+<!-- translation-source-sha256: c7802809c3d1a55c04b154b72206569ba0d5115d1b54316d2d1078865922bf53 ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
 <!-- translation-source-sha256: da0b0a8be2391dca43fb283b931a3583caec9c661ce1118fe70a91643b7bda93 ### weights.sources: Compact Single-Key Form -->
 <!-- translation-source-sha256: bee9f386d67fd025872be87fc0d6417ca7ea768faa95f1e839f32af63e0822f4 ### image_sources: Image Sources Declared by the Template -->
 <!-- translation-source-sha256: ad7eaab32f35f7cd46870557a94a23d13cc8e4863699c8207732d7291eac22d4 ### GPU Selectors (gpus / unsupported[].gpus) -->
