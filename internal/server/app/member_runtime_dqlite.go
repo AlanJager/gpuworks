@@ -56,6 +56,10 @@ type memberRuntime struct {
 	// each generation: its controller stops and its member route refuses
 	// while the window is open (closed_business_grace.go). nil has none.
 	grace *proofGrace
+	// stopping: the member's process stops (markServerStopping), so the
+	// hub of every business generation, a late one included, keeps its
+	// nodes' state as their sessions end.
+	stopping atomic.Bool
 }
 
 // startCertificateRenewal runs the member's certificate renewer on st until

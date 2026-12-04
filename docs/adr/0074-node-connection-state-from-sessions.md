@@ -56,6 +56,7 @@
 **范围。**
 
 - **适用于两种情形：** 集群换主，以及控制面进程重启（含单机 server 的升级与重启）。重启之后、agent 重连之前，部署保持最后的状态，不显示离线。
+  - **正常停止不写离线（2026-12-04 补充，GWKS-744）。** 最初的实施只覆盖了换主：正常停止（systemd stop、升级）时会话以 `session_closed` 结束，照写离线，库里节点在停止的那一刻变成 offline，重启之后、重连之前部署读作 `offline`。现在进程停止时会话以 `stopping` 结束，不写离线（[ADR 0110](0110-session-migration.md) 决策 2），节点在新进程里落在窗口内。被 kill 的进程本来什么也不写。成员继续运行、只停业务代际时不变。经一个停止的非 leader 成员中继的 agent 尚未覆盖：leader 上它的会话仍写离线，见 ADR 0110 决策 2 停止一条。
 - **改动的字段：** 只改部署的 `runtime_state` 与 `state`。凡是读这个状态的地方都随之一致，例如监控清单的部署状态、批处理的模型可用状态（`deployment.EffectiveState`）。
 - **不改动的：**
   - `ready_replicas`、`asleep_replicas` 仍按网关的判断计数（`deployment.standingOf`：副本的 leader 所在节点须有本进程的会话），窗口内不计入就绪；

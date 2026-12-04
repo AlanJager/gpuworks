@@ -42,6 +42,9 @@ func (e *Env) nodeReady(name string) (bool, string) {
 	if row.UUID == "" || row.State != store.NodeStateOnline {
 		return false, state
 	}
+	if !e.holdsSession(row.UUID) {
+		return false, state + ", no session"
+	}
 	if row.CPUCores == 0 {
 		return false, state + ", first status report not received"
 	}

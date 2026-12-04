@@ -38,7 +38,24 @@ const (
 	// endRelayLost is a session relayed over the member route whose
 	// connection stopped answering pings (relay_liveness.go).
 	endRelayLost = "relay_lost"
+	// endStopping is a session whose connection ended while the server
+	// process stops (Hub.MarkStopping); see stopTakes. Named as the refusal
+	// a stopping server answers new connections with (proto.RefusalStopping).
+	endStopping = "stopping"
 )
+
+// stopTakes are the ends a closing connection gives a session. Once the
+// server stops they are the stop's doing, or cannot be told from it, so the
+// session ends as stopping instead. The ends something else decides
+// (revoked, leader_changed, session_replaced, relay_lost) and a ctrl write
+// that timed out with the connection still up keep their own.
+// handshake_failed's lane policy turns from close to retire with it, which
+// changes nothing: a session whose handshake failed has no lane yet.
+var stopTakes = map[string]bool{
+	retireSessionClosed: true,
+	endCtrlWriteFailed:  true,
+	endHandshakeFailed:  true,
+}
 
 // endPolicy is what an end does to the session's data lane and to the node.
 type endPolicy struct {
@@ -47,7 +64,8 @@ type endPolicy struct {
 	retire bool
 	// keepNode: the node's stored state is not written when the session
 	// leaves the table. A member that stops leading must not overwrite the
-	// online mark the new leader may already have written.
+	// online mark the new leader may already have written, and a server that
+	// stops leaves the node as the next process will find it.
 	keepNode bool
 	// closeRetiring: every lane already retiring for the node is closed too,
 	// whichever session retired it (lane_retiring.go), their tunnels with
@@ -64,6 +82,7 @@ var endPolicies = map[string]endPolicy{
 	endCtrlWriteFailed:    {retire: true},
 	endCtrlWriteTimeout:   {},
 	retireLeaderChanged:   {retire: true, keepNode: true},
+	endStopping:           {retire: true, keepNode: true},
 	retireSessionReplaced: {retire: true},
 	endHandshakeFailed:    {},
 	endRevoked:            {closeRetiring: true},
@@ -75,7 +94,8 @@ var endPolicies = map[string]endPolicy{
 	endLaneDead:        {},
 }
 
-// End ends the session for reason; see the file comment. In order: under
+// End ends the session for reason; see the file comment. A connection that
+// ends while the server stops ends it as stopping (stopTakes). In order: under
 // dataMu it records the reason, takes the current data lane off (dataLaneRoute
 // no longer sees it) and closes closed, waking what waits on the session; then
 // it closes the ctrl yamux and the ctrl stream, and ends the lane it took off
@@ -86,6 +106,9 @@ var endPolicies = map[string]endPolicy{
 // closing the stream alone can wait on a full send queue (go-yamux puts no
 // limit on it), while closing the session ends its streams with it.
 func (s *Session) End(reason string) {
+	if stopTakes[reason] && s.hub != nil && s.hub.sessionWork.serverStopping.Load() {
+		reason = endStopping
+	}
 	policy := endPolicies[reason]
 	s.dataMu.Lock()
 	if s.endReason != "" {

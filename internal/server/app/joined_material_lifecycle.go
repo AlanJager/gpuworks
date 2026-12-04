@@ -48,7 +48,17 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 	if a.store.StopBegun() {
 		return errStoppedMemberRun
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	if runtime, ok := a.ha.(*memberRuntime); ok {
+		// A Run stopped before its store was classified leaves StopBegun
+		// false and may run again; it starts unmarked, before the mark below
+		// can be taken.
+		runtime.stopping.Store(false)
+	}
+	// Nothing in the member sees the caller's stop before the mark: the
+	// proof's worker, the generation's drain and this Run's own select all
+	// follow ctx, which ends only once the hub of the business generation is
+	// marked (markServerStopping).
+	ctx, cancel := cancelAfter(ctx, a.markServerStopping)
 	defer cancel()
 	log := a.log
 	if log == nil {
@@ -121,6 +131,7 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 		closeConns(lns) // Shutdown leaves hijacked websocket connections open.
 		return nil
 	case err := <-errc:
+		a.markServerStopping()
 		_ = server.Close()
 		return err
 	case err := <-materialDone:
@@ -209,6 +220,10 @@ func (a *App) runJoinedMaterialLifecycle(run context.Context, materialInterval t
 		control.Go(func() { a.runClosedBusiness(ctx) })
 	}
 	defer func() {
+		// The member's Run ends with this, however the lifecycle got here
+		// (a failed enrollment server too): mark before cancel, which ends
+		// the proof's worker and so starts the generation's drain.
+		a.markServerStopping()
 		cancel()
 		control.Wait()
 		shutdown, done := context.WithTimeout(context.Background(), memberBusinessStopTimeout)
@@ -238,6 +253,21 @@ func (a *App) runJoinedMaterialLifecycle(run context.Context, materialInterval t
 		// earlier error returns come before any business generation runs.
 		stop.begin()
 		return err
+	}
+}
+
+// cancelAfter is a context that ends when parent does, but only once first
+// has returned, so nothing that follows it sees parent's end before first's
+// work. Its cancel ends it without first.
+func cancelAfter(parent context.Context, first func()) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
+	stop := context.AfterFunc(parent, func() {
+		first()
+		cancel()
+	})
+	return ctx, func() {
+		stop()
+		cancel()
 	}
 }
 
