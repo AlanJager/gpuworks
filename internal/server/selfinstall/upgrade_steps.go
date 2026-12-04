@@ -133,17 +133,47 @@ func (i *Installer) checkReplicaTarget(ctx context.Context, staged, release stri
 }
 
 // upgradeWithSteps finishes an upgrade whose staged release has steps with
-// work, from the snapshot on: the service is stopped and backup is the
-// snapshot of the installation as it was. It checks the steps again (the
-// snapshot may have used the space they need), records the snapshot as the
-// way back of a pending install, puts the binary and its helper in place,
-// runs the installed release's steps and starts it. Once the record is
+// work, once the snapshot is checked (checkBeforeSteps) and the install
+// hooks have run: it records the snapshot as the way back of a pending
+// install, puts the binary and its helper in place, runs the installed
+// release's steps and starts it. A failure to write the record rolls back
+// from the snapshot (the hooks may have replaced files). Once the record is
 // written nothing is rolled back: a failure leaves the service stopped (or,
 // when it was started, to its service manager) and is an UpgradeHeldError
 // naming the snapshot.
-func (i *Installer) upgradeWithSteps(ctx context.Context, req UpgradeRequest, inst installation, svc Service, staged string, wasActive bool, account ServiceAccount, report *UpgradeReport) error {
-	// Before the record, a refusal removes the snapshot and starts the
-	// previous version again: nothing was changed.
+func (i *Installer) upgradeWithSteps(ctx context.Context, req UpgradeRequest, inst installation, svc Service, staged string, account ServiceAccount, report *UpgradeReport) error {
+	replaced, err := fileSum(i.layout.Binary())
+	if err == nil {
+		var installed string
+		if installed, err = fileSum(staged); err == nil {
+			err = i.writeRecord(ctx, pendingInstall{Snapshot: report.Backup, ReplacedSHA256: replaced, InstalledSHA256: installed})
+		}
+	}
+	if err != nil {
+		// The hooks have run and may have replaced installed files: the
+		// snapshot puts them back, with the previous version.
+		cause := fmt.Errorf("record the pre-upgrade snapshot: %w", err)
+		i.rollback(ctx, svc, inst.ServiceUser, report.Backup, req.Addr, report, cause)
+		return fmt.Errorf("upgrade to %s failed before its steps ran and was rolled back to %s (backup: %s): %w",
+			report.To, report.From, report.Backup, cause)
+	}
+	// From the record on, the upgrade goes to its end and reports, whatever
+	// signal the command gets: the steps change the data, and only a report
+	// and a refreshed record keep the snapshot the way back.
+	ctx = context.WithoutCancel(ctx)
+	i.supersedeConsoleUpgrade(ctx, report.From, ActionUpgrade)
+	if cause := i.applyStepsAndStart(ctx, svc, inst.ServiceUser, staged, req.Addr, account, report.To); cause != nil {
+		return i.holdUpgrade(ctx, report, cause)
+	}
+	i.finishUpgrade(ctx, req, report)
+	return nil
+}
+
+// checkBeforeSteps reads the snapshot back and checks the staged steps again
+// (the snapshot may have used the space they need). Both are read-only and
+// run before the install hooks: a refusal removes the snapshot and starts
+// the previous version again, and nothing was changed.
+func (i *Installer) checkBeforeSteps(ctx context.Context, svc Service, staged string, wasActive bool, account ServiceAccount, report *UpgradeReport) error {
 	refuse := func(err error) error {
 		_ = os.Remove(report.Backup)
 		report.Backup = ""
@@ -160,25 +190,6 @@ func (i *Installer) upgradeWithSteps(ctx context.Context, req UpgradeRequest, in
 	if _, err := i.checkStagedSteps(ctx, staged, report.To, account); err != nil {
 		return refuse(fmt.Errorf("%w (checked again after the snapshot)", err))
 	}
-	replaced, err := fileSum(i.layout.Binary())
-	if err == nil {
-		var installed string
-		if installed, err = fileSum(staged); err == nil {
-			err = i.writeRecord(ctx, pendingInstall{Snapshot: report.Backup, ReplacedSHA256: replaced, InstalledSHA256: installed})
-		}
-	}
-	if err != nil {
-		return refuse(fmt.Errorf("record the pre-upgrade snapshot: %w", err))
-	}
-	// From the record on, the upgrade goes to its end and reports, whatever
-	// signal the command gets: the steps change the data, and only a report
-	// and a refreshed record keep the snapshot the way back.
-	ctx = context.WithoutCancel(ctx)
-	i.supersedeConsoleUpgrade(ctx, report.From, ActionUpgrade)
-	if cause := i.applyStepsAndStart(ctx, svc, inst.ServiceUser, staged, req.Addr, account, report.To); cause != nil {
-		return i.holdUpgrade(ctx, report, cause)
-	}
-	i.finishUpgrade(ctx, req, report)
 	return nil
 }
 

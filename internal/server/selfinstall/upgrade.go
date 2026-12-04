@@ -311,6 +311,14 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 		return fmt.Errorf("create the pre-upgrade backup: %w", err)
 	}
 	report.Backup = backup
+	if steps {
+		// The read-only checks of an upgrade with steps come before the
+		// hooks: a refusal then removes the snapshot and starts the previous
+		// version with nothing changed.
+		if err := i.checkBeforeSteps(ctx, svc, staged, wasActive, account, report); err != nil {
+			return err
+		}
+	}
 	// The hooks may replace installed files (the database helper): they run
 	// once the snapshot holds what they replace, and a failure rolls back.
 	if err := i.reapplyInstallHooks(ctx, svc); err != nil {
@@ -320,7 +328,7 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 			report.To, report.From, backup, cause)
 	}
 	if steps {
-		return i.upgradeWithSteps(ctx, req, inst, svc, staged, wasActive, account, report)
+		return i.upgradeWithSteps(ctx, req, inst, svc, staged, account, report)
 	}
 
 	cause := i.applyAndCheck(ctx, svc, staged, req.Addr, report.To)

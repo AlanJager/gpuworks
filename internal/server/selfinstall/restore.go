@@ -35,6 +35,7 @@ const (
 	stepAside          = "aside"
 	stepSwapped        = "swapped"
 	stepData           = "data"
+	stepHelper         = "helper"
 	stepBinary         = "binary"
 	stepCleaned        = "cleaned"
 )
@@ -396,6 +397,9 @@ func (i *Installer) restoreFiles(path string, policy securefile.Policy, inv back
 			return err
 		}
 		helperTemp = ""
+		if err := crashPoint(stepHelper); err != nil {
+			return err
+		}
 	}
 	if binaryTemp != "" {
 		if err := os.Rename(binaryTemp, i.layout.Binary()); err != nil {
@@ -415,7 +419,7 @@ func restoredMode(header *tar.Header, target string, policy securefile.Policy) o
 		// The snapshot's own files always carry a mode; a missing one is a
 		// hand-built archive, which gets the conservative defaults.
 		mode = 0o600
-		if filepath.Base(target) == binaryName {
+		if base := filepath.Base(target); base == binaryName || base == helperName {
 			mode = binaryMode
 		}
 	}
