@@ -104,6 +104,10 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // the server's English detail when the console does not know the reason.
     params.detail = t(`deploy:argvTextReason.${params.reason}`, { defaultValue: String(params.detail ?? params.reason) });
   }
+  if ((error.code === "STORAGE_REMOUNT_PROBE_FAILED" || error.code === "STORAGE_REMOUNT_MOUNT_FAILED") && typeof params.reason === "string" && params.reason) {
+    // The mount's reason in the words the storage pages use for it.
+    params.reason = t(`storageReason.${params.reason}`, { ns: ["common", "storage"], defaultValue: params.reason });
+  }
   if (error.code === "PULL_SETTING_INVALID") {
     const field = String(params.field ?? "");
     params.field = t(`pullSettingField.${field}`, { defaultValue: field });

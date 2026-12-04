@@ -469,6 +469,7 @@ POST /api/v1/storages/{id}/cache/reconcile [action=storages.manage]
 POST /api/v1/storages/{id}/files/mkdir [action=storages.files]
 POST /api/v1/storages/{id}/files/rename [action=storages.files]
 POST /api/v1/storages/{id}/import [action=storages.manage]
+POST /api/v1/storages/{id}/remount [action=storages.manage]
 POST /api/v1/storages/{id}/scan [action=storages.manage]
 POST /api/v1/telemetry/export/test [action=settings.manage]
 POST /api/v1/updates/prefetch

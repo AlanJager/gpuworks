@@ -1350,6 +1350,8 @@ grep -rnE '\b[A-Za-z_.]*[Rr]ole *(==|!=) *("admin"|[A-Za-z_.]*([Aa]dminRole|Role
 - `internal/proto` 不得 import 本仓库任何包；
 - `internal/server/kvbackend` 是叶子包，本仓库内只许 import `internal/accelerator`、`internal/engines`
   与 `internal/server/pdmode`（它只是一张后端描述表，渲染与门禁在 `internal/server/deploy`）；
+- `internal/server/storageremount`（按需重新挂载的判定与逐节点并行调用，ADR 0116）不得直接 import
+  `net/http`、`api`（含 `api/dto`）与 `store`：节点事实经它声明的窄接口读入，HTTP 映射留在 `api`；
 - `internal/server/distribution`（发布通道客户端，CLI 升级与 api 共用）不得 import 本仓库任何包，
   免得 `selfinstall` 经由它依赖到 server 其余部分（ADR 0040）；
 - `internal/server/proxyproto`（PROXY protocol 的解析器、来源列表与监听器）不得 import 本仓库任何包：

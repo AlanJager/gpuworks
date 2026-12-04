@@ -29,6 +29,7 @@ var storageHandlers = map[string]func(*storageRuntime, context.Context, json.Raw
 	proto.RPCStorageFilesMkdir:  (*storageRuntime).rpcFilesMkdir,
 	proto.RPCStorageFilesRename: (*storageRuntime).rpcFilesRename,
 	proto.RPCStorageFilesDelete: (*storageRuntime).rpcFilesDelete,
+	proto.RPCStorageRemount:     (*storageRuntime).rpcRemount,
 }
 
 // handler is the storage owner's answer to method, nil when it does not

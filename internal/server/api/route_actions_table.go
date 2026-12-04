@@ -195,6 +195,7 @@ var coreRouteActions = map[string]auth.Action{
 	"PATCH /api/v1/storages/{id}":                auth.ActionStoragesManage,
 	"PATCH /api/v1/storages/{id}/node-overrides": auth.ActionStoragesManage,
 	"POST /api/v1/storages/{id}/cache/reconcile": auth.ActionStoragesManage,
+	"POST /api/v1/storages/{id}/remount":         auth.ActionStoragesManage,
 	"DELETE /api/v1/storages/{id}":               auth.ActionStoragesManage,
 	"GET /api/v1/storages/{id}/control-planes":   auth.ActionStoragesRead,
 	"GET /api/v1/storages/{id}/model-files":      auth.ActionStoragesRead,

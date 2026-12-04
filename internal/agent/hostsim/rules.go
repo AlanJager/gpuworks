@@ -87,6 +87,7 @@ var rpcRules = map[string]rule{
 	proto.RPCStorageScan:         refuse,
 	proto.RPCStoragePeers:        refuse,
 	proto.RPCStorageRemove:       refuse,
+	proto.RPCStorageRemount:      refuse, // unmounts and mounts on the real host
 	proto.RPCSourceProbe:         refuse,
 	// A simulated node is never a Kubernetes node: these reach the
 	// cluster's API server.

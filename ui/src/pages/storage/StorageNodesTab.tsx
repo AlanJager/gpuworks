@@ -7,30 +7,23 @@ import { detailExpandable } from "../../components/detail/DetailDrawer";
 import { formatTime } from "../../i18n/datetime";
 import { storageTypeInfo, type Storage, type StorageModelFile, type StorageNodeStatus } from "../../storageTypes";
 import { storageReasonParts, storageReasonText, storageStateLabel } from "../../storageDisplay";
-import { productMessageText } from "../../apiError";
 import { agoText, formatBytes } from "../../format";
 import { nodeRowName } from "../../nodeDisplay";
 import StorageCapacity from "./StorageCapacity";
 import { WarningMark } from "../networks/networkDisplay";
 import { cacheBytesByNode, cacheLimitOf } from "./storageFiles";
+import StorageNodeMountOptions, { mountOptionsText } from "./StorageNodeMountOptions";
 
 const stateColor: Record<string, string> = { ready: "green", mounting: "blue", failed: "red", unresponsive: "orange", unsupported: "default", offline: "default" };
-
-// mountOptionsText is what the server's mount_options check says of a node:
-// its words for a warning or a check that did not run, nothing when the mount
-// has the storage's options or the check does not apply.
-function mountOptionsText(tCommon: (key: string, options?: Record<string, unknown>) => string, n: StorageNodeStatus) {
-  const check = n.checks.find((c) => c.id === "mount_options");
-  return check?.message && (check.status === "warn" || check.status === "skip") ? { warn: check.status === "warn", text: productMessageText(tCommon, check.message) } : null;
-}
 
 /**
  * Every node the storage applies to: its state there, where it is mounted, and
  * the capacity the node last measured (its own disk for a local storage, the
  * shared volume otherwise); an nfs_cache storage adds the cache disk and how
- * much of the cache limit the cached model files use.
+ * much of the cache limit the cached model files use. A node whose mount
+ * has outdated options offers an admin the remount.
  */
-export default function StorageNodesTab({ storage, files }: { storage: Storage; files: StorageModelFile[] }) {
+export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: { storage: Storage; files: StorageModelFile[]; isAdmin: boolean; onChanged: () => void }) {
   const { t } = useTranslation("storage");
   const { t: tCommon } = useTranslation("common");
   const [search, setSearch] = useState("");
@@ -82,7 +75,7 @@ export default function StorageNodesTab({ storage, files }: { storage: Storage; 
     const limit = cacheLimitOf(storage, n.node_uuid);
     const used = cached.get(n.node_uuid) ?? 0;
     const seconds = n.updated_at ? Math.max(0, (Date.now() - new Date(n.updated_at).getTime()) / 1000) : 0;
-    const options = mountOptionsText(tCommon, n);
+    const options = mountOptionsText(tCommon, n) !== null;
     return (
       <dl className="detail-extra">
         <div style={{ gridColumn: "1 / -1" }}>
@@ -108,7 +101,7 @@ export default function StorageNodesTab({ storage, files }: { storage: Storage; 
         {options && (
           <div style={{ gridColumn: "1 / -1" }}>
             <dt>{t("nodes.column.mountOptions")}</dt>
-            <dd className={options.warn ? "text-fg-warning" : undefined}>{options.text}</dd>
+            <dd><StorageNodeMountOptions storageID={storage.id} node={n} isAdmin={isAdmin} onChanged={onChanged} /></dd>
           </div>
         )}
         {(parts || detail || n.state === "offline" || n.needs_own_directory) && (
