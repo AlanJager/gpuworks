@@ -119,11 +119,13 @@
     "serverNotBack": "{{version}} did not answer within 5 minutes and may have been rolled back; check the server log and install-history.jsonl in the install directory.",
     "superviseHost": "On its host, run this to put it behind its supervisor; then it upgrades from here:",
     "superviseContainer": "In a container, make this the container's start command:",
+    "openClusterUpgrade": "Open {{tab}}",
     "blocker": {
       "no_service_manager": "Nothing would start this process again after it exits (systemd, or gpuworks serve --supervise), so it cannot be upgraded from the console.",
       "not_installed": "The server was not installed with gpuworks install, so it cannot be upgraded from the console.",
       "not_installed_binary": "The server does not run the installed binary, so it cannot be upgraded from the console.",
       "cluster_member": "This server is a member of a control-plane cluster, so it cannot be upgraded from the console. Upgrade the cluster with gpuworks cluster upgrade.",
+      "cluster_member_tab": "This server is a cluster member. Upload the package on the {{tab}} tab; it is sent to every member.",
       "not_writable": "The service account cannot write the install directory, so the server cannot be upgraded from the console."
     },
     "channel": "Update channel",
