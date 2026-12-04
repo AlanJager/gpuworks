@@ -222,6 +222,13 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	// The deployment's shape and vendor are not the edit's: an unstated
 	// field reads as the deployment's own.
 	req.NNodes, req.TargetVendor = max(dep.NNodes, 1), planning.RequirementVendor(reqs)
+	// A new image under automatic placement is its vendor's (ADR 0019,
+	// 2026-12-04 amendment): another vendor's is refused, and a deployment
+	// that stored no vendor takes the image's.
+	settledReqs, err := a.deployments().SettleEditedImageVendor(req, dep, reqs)
+	if err != nil {
+		return nil, nil, useCaseStatus(err), err
+	}
 	if shape != deploymentShapeSingle {
 		req.Replicas = max(dep.Replicas, 1)
 	}
@@ -245,7 +252,10 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err != nil {
 		return internal(err)
 	}
-	nextReqs := reqs
+	// A single-node deployment's requirements are read from the request
+	// below; a multi-node or PD one keeps its own, with the vendor a new
+	// image settled.
+	nextReqs := settledReqs
 	node, _ := a.d.Store.NodeWithGPUs(nodeUUIDOf(a.d.Store, dep.NodeID))
 	if shape == deploymentShapeSingle {
 		if deployment.IsAutomaticPlacement(req) {
