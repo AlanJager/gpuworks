@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/cardhealth"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -39,14 +40,10 @@ func (c *cardHealth) Detail(ctx context.Context, nodeUUID, ident, check string) 
 	return c.details.Detail(ctx, nodeUUID, ident, check)
 }
 
-// cardHealthFinalWrite bounds the last write of a term: a leader cut off from
-// its database must still end the term within the drain limit.
-const cardHealthFinalWrite = 3 * time.Second
-
 // run is one leadership term of the card records: it starts from the open
 // episodes in the store, writes the records as they fall due, prunes the
-// old ones once a day, and writes everything still pending, within
-// cardHealthFinalWrite, when ctx ends.
+// old ones once a day, and writes everything still pending, within the
+// tier's final-write limit (termFinalWriteFor), when ctx ends.
 func (c *cardHealth) run(ctx context.Context) {
 	if err := c.Reload(); err != nil {
 		c.log.Warn("open card health records not read; this term continues from memory", "err", err)
@@ -59,7 +56,7 @@ func (c *cardHealth) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			final, cancel := context.WithTimeout(context.WithoutCancel(ctx), cardHealthFinalWrite)
+			final, cancel := context.WithTimeout(context.WithoutCancel(ctx), termFinalWriteFor(cluster.ProcessStorageTier()))
 			err := c.Flush(final, true)
 			cancel()
 			if err != nil {

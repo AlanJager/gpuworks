@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 )
 
 // inferenceRoleObservation is the last leadership edge the controller saw.
@@ -21,7 +24,7 @@ type inferenceRoleObservation struct {
 // Role observation controls lifetime only. Store scheduling transactions still
 // constrain commits; observing a leader is neither a quorum grant nor an RPC fence.
 func (a *App) runLeaderController(ctx context.Context, run func(context.Context)) {
-	timing := termTiming{interval: time.Second, observation: 2 * time.Second, tolerance: leaderFreshness, drainLimit: termDrainLimit}
+	timing := leaderTermTiming(cluster.ProcessStorageTier())
 	superviseTerms(ctx, a.inferenceRoleHeld(), a.store.LocalSchedulingLeader, run, a.log, timing, func(leader bool) error {
 		if leader {
 			if err := a.store.BeginSchedulingLeadership(ctx); err != nil {
@@ -77,6 +80,24 @@ const leaderFreshness = 3 * time.Second
 // that has not returned by then still has to return before the next term
 // starts.
 const termDrainLimit = 5 * time.Second
+
+// termObservation bounds one observation of the role.
+const termObservation = 2 * time.Second
+
+// leaderTermTiming is the supervision's timing on tier: the freshness
+// period, the observation timeout and the drain limit are the values above
+// stretched with the tier's latency (storagetier.Tier.Stretch, as every
+// timing of ADR 0109 decision 2 is), so a tier that elects later is given
+// proportionally longer; standard and slow-storage keep them as written.
+// The observations keep their one-second pace.
+func leaderTermTiming(tier storagetier.Tier) termTiming {
+	return termTiming{
+		interval:    time.Second,
+		observation: tier.Stretch(termObservation),
+		tolerance:   tier.Stretch(leaderFreshness),
+		drainLimit:  tier.Stretch(termDrainLimit),
+	}
+}
 
 // termTiming is how a supervisor looks at the role and how long it waits.
 // A zero tolerance makes every failed observation a loss; a zero drainLimit

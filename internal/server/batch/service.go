@@ -52,6 +52,11 @@ type Config struct {
 	// that served them: a batch whose input file is not here is left
 	// unfinished, held with HeldInputNotHere, instead of failed.
 	FilesElsewhere bool
+	// FinalCheckpoint bounds the last checkpoint of an executor that stops,
+	// so a server cut off from its database still stops. The default is
+	// 3 s; the server sets it from its storage tier, because on slow
+	// storage one commit may take longer than that.
+	FinalCheckpoint time.Duration
 	// Jitter spreads a backoff; the default is ±20% at random.
 	Jitter func(time.Duration) time.Duration
 	Log    *slog.Logger
@@ -78,6 +83,7 @@ func (c Config) withDefaults() Config {
 	defD(&c.AttemptTimeout, time.Hour)
 	defD(&c.OutputRetention, 30*24*time.Hour)
 	defD(&c.SweepEvery, time.Hour)
+	defD(&c.FinalCheckpoint, 3*time.Second)
 	if c.Clock == nil {
 		c.Clock = realClock{}
 	}

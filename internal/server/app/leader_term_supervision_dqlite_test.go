@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 	"gpuworks.ai/gpuworks/internal/server/leaderterm"
 )
 
@@ -286,7 +287,27 @@ func TestAFailedObservationKeepsTheTermWhileTheRoleIsFresh(t *testing.T) {
 }
 
 // productionTiming is the supervision's timing in runLeaderController.
-var productionTiming = termTiming{interval: time.Second, observation: 2 * time.Second, tolerance: leaderFreshness, drainLimit: termDrainLimit}
+var productionTiming = leaderTermTiming(storagetier.Standard)
+
+// The supervision's timings follow the storage tier: unchanged on standard
+// and at slow-storage's own latency, and stretched in proportion on a tier
+// run at a slower latency (ADR 0109 decision 2's end, the factor decision 10
+// uses for the proof's retry interval).
+func TestTheLeaderTermTimingFollowsTheTier(t *testing.T) {
+	standard := termTiming{interval: time.Second, observation: 2 * time.Second, tolerance: 3 * time.Second, drainLimit: 5 * time.Second}
+	for _, tc := range []struct {
+		tier storagetier.Tier
+		want termTiming
+	}{
+		{storagetier.Standard, standard},
+		{storagetier.SlowStorage, standard},
+		{"slow-storage@100ms", termTiming{interval: time.Second, observation: 4 * time.Second, tolerance: 6 * time.Second, drainLimit: 10 * time.Second}},
+	} {
+		if got := leaderTermTiming(tc.tier); got != tc.want {
+			t.Errorf("%s: timing = %+v, want %+v", tc.tier, got, tc.want)
+		}
+	}
+}
 
 // stallingObservation answers that this member leads, except that each of
 // the next stalls observations blocks until its timeout, as during a storage

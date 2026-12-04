@@ -78,9 +78,9 @@ func (r *run) execute(ctx context.Context) {
 		dispatchErr = r.expireRest()
 	}
 	// The last checkpoint is what the next term resumes from; it is written
-	// within finalCheckpoint even when the term has ended, so a leader cut
+	// within FinalCheckpoint even when the term has ended, so a leader cut
 	// off from its database still lets its term end.
-	final, cancelFinal := context.WithTimeout(context.WithoutCancel(ctx), finalCheckpoint)
+	final, cancelFinal := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.FinalCheckpoint)
 	r.checkpoint(final)
 	cancelFinal()
 	_ = p.close()
@@ -152,9 +152,6 @@ func (r *run) watch(finished <-chan struct{}, expiry <-chan time.Time) string {
 		return StatusExpired
 	}
 }
-
-// finalCheckpoint bounds the last checkpoint of an executor that stops.
-const finalCheckpoint = 3 * time.Second
 
 // checkpointLoop writes the batch's progress every CheckpointEvery while
 // results come in.
