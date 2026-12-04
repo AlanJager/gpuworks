@@ -12,7 +12,7 @@ import (
 )
 
 const strataRunnerSpecName = "iq2xs-strata-nvidia"
-const strataRunnerImage = "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1"
+const strataRunnerImage = "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2"
 
 // strataAdapter is the GPUWorks entrypoint the Strata 0.2 runner carries
 // (build/strata-runner/gpuworks-entrypoint.sh).
@@ -20,7 +20,7 @@ const strataAdapter = "/opt/strata/gpuworks-entrypoint.sh"
 
 // The Strata 0.2 runner's published copies, in pull order after the image.
 var strataRunnerMirrors = []string{
-	"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1",
+	"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2",
 }
 
 func TestStrataRunnerBuiltInContract(t *testing.T) {

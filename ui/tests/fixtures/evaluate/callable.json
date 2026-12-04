@@ -298,7 +298,7 @@
           "engine_version": "0.1.38"
         },
         {
-          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1",
+          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2",
           "reason": "catalog_match",
           "compatible": true,
           "engine": "callable",

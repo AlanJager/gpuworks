@@ -1,7 +1,7 @@
 {
   "schema_version": 5,
-  "catalog_version": "2026-12-04.3ae90a3f",
-  "sha256": "b8ce2fb99f852f8fc7c8f7ea998d4b7a87f8a144e18803ba7f63531a86ee9709",
+  "catalog_version": "2026-12-04.993f1f33",
+  "sha256": "92a5128d618db5cc2be811c208ad9b15bc0efac29252ac45b6aa9dc495d2ef0d",
   "series": [
     {
       "name": "MLX Audio · Metal",
@@ -266,15 +266,15 @@
           "auto_select": "manual"
         },
         {
-          "name": "cuda13.0-strata0.2.24-r1",
-          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1",
+          "name": "cuda13.0-strata0.2.24-r2",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2",
           "engine_version": "0.2.24",
           "framework_version": "13.0",
           "arch": "amd64",
           "registry_sources": [
-            "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1"
+            "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2"
           ],
-          "registry_digest": "sha256:3c5d344b5f69ce7b71633ac8ffaffbc8e29e34c002cc01ec3accca22f5f3cc54",
+          "registry_digest": "sha256:5a26bb8f567360f19e6aaa292996e9f8a4c2520f9a54dd8ad814864dd86c87f6",
           "auto_select": "manual"
         }
       ]

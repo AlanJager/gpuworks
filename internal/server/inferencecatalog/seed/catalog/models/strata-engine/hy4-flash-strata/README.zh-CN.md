@@ -16,7 +16,7 @@
 
 每档都另外需要 Engram 查找表（67.6 GB，放在 SSD 上）；仓库里还有图像编码器（0.9 GB），目前的引擎用不上。宿主机内存目前不参与准入（已知问题 T109），请按上表选内存足够的节点。每张卡至少 8 GiB 显存。
 
-镜像与 Qwen3.8-Flash-Next（Strata）相同：`quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1`。
+镜像与 Qwen3.8-Flash-Next（Strata）相同：`quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2`。
 
 ## 权重下载
 

@@ -6,7 +6,7 @@ Thinking Machines 的 [Inkling-2-Mini](https://huggingface.co/thinkingmachines/I
 
 ## 内置规格
 
-「推理模板 → TML Inkling-2-Mini（Strata）」提供三个规格，镜像都是 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1`（官方 Strata 镜像加 GPUWorks 入口，同一镜像也在华为 SWR 与 Docker Hub）：
+「推理模板 → TML Inkling-2-Mini（Strata）」提供三个规格，镜像都是 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2`（官方 Strata 镜像加 GPUWorks 入口，同一镜像也在华为 SWR 与 Docker Hub）：
 
 | 规格 | 文件大小 | 适合的卡 |
 |---|---:|---|

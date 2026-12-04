@@ -2,6 +2,7 @@ package seed
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
@@ -149,11 +150,14 @@ func TestStrata02ProfilesLaunchTheAdapter(t *testing.T) {
 		}
 		launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
 			Engine: engine, Entrypoint: spec.Entrypoint, APIContract: spec.API,
-			Params:             deploy.Params{ModelPath: "/model", APIPort: 30000, TemplateArgs: spec.Args, TemplateEnv: spec.Env},
+			Params:             deploy.Params{ModelPath: "/model", APIPort: 30000, ServedName: "my-model", TemplateArgs: spec.Args, TemplateEnv: spec.Env},
 			PlacementVariables: map[string]any{"STRATA_CONTEXT": 131072, "STRATA_PARALLEL": 4},
 		})
 		if err != nil {
 			t.Fatalf("%s: %v", tc.spec, err)
+		}
+		if !slices.Contains(launch.Argv, "--served-model-name") || !slices.Contains(launch.Argv, "my-model") {
+			t.Errorf("%s argv %v does not hand the served name to the adapter", tc.spec, launch.Argv)
 		}
 		if len(launch.Entrypoint) != 1 || launch.Entrypoint[0] != strataAdapter {
 			t.Errorf("%s launches %v, want %s", tc.spec, launch.Entrypoint, strataAdapter)

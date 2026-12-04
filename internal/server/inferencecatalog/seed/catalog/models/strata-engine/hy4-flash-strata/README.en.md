@@ -16,7 +16,7 @@ The weights come from [strata-engine/Hy4-Flash-Strata](https://huggingface.co/st
 
 Every profile also needs the Engram lookup table (67.6 GB, on the SSD); the repository also holds a picture reader (0.9 GB) that the current engine does not use. Host RAM is not part of admission (known issue T109), so pick a node with enough memory from the table. Every card needs at least 8 GiB of VRAM.
 
-The image is the same as for Qwen3.8-Flash-Next (Strata): `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1`.
+The image is the same as for Qwen3.8-Flash-Next (Strata): `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2`.
 
 ## Downloading the weights
 

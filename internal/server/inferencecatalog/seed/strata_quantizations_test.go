@@ -57,13 +57,16 @@ func TestStrataQuantizationsResolveMatchingWeightsAndLaunch(t *testing.T) {
 			}
 			launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
 				Engine: engine, Entrypoint: spec.Entrypoint, APIContract: spec.API,
-				Params:             deploy.Params{ModelPath: "/model", APIPort: 30000, TemplateArgs: spec.Args, TemplateEnv: spec.Env},
+				Params:             deploy.Params{ModelPath: "/model", APIPort: 30000, ServedName: "qwen38-flash-next-iq2xs-k3", TemplateArgs: spec.Args, TemplateEnv: spec.Env},
 				PlacementVariables: map[string]any{"STRATA_CONTEXT": 131072, "STRATA_PARALLEL": 2},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"--model", "/model", "--host", "0.0.0.0", "--port", "30000", "--family", "qwen", "--model=" + tc.quant,
+			// The served name reaches the adapter, which makes it an alias:
+			// Strata refuses a requested name shaped like its own model IDs.
+			want := []string{"--model", "/model", "--host", "0.0.0.0", "--port", "30000",
+				"--served-model-name", "qwen38-flash-next-iq2xs-k3", "--family", "qwen", "--model=" + tc.quant,
 				"--context", "131072", "--kv", "int8", "--vision", "yes", "--parallel", "2"}
 			if !reflect.DeepEqual(launch.Argv, want) {
 				t.Fatalf("launch arguments = %v, want %v", launch.Argv, want)

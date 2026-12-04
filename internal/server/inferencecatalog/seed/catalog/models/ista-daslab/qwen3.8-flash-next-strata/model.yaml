@@ -14,7 +14,7 @@
 #     避开只读模型挂载。上下文由 setup 推荐,用户 --context 可覆盖。
 #     镜像预置 MTP 层 /opt/strata/preloaded/mtp、strata-vision 编码器和固定
 #     revision 的 /opt/strata/preloaded/mmproj,默认 --vision gpu。
-#   - 四个量化档位使用 Strata 0.2 的 quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1
+#   - 四个量化档位使用 Strata 0.2 的 quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2
 #     (官方 ghcr.io/niko1221/strata:0.2.24-cuda13 + build/strata-runner 的入口),见下方
 #     档位前的说明。gw6 档位仍用 0.1.38 源码,strata-queue-runtime 资产只随它使用。
 model_id: ista-daslab/qwen3.8-flash-next-strata
@@ -178,11 +178,11 @@ specs:
   display_name_en: Turing+ · IQ2_XS · Strata 0.2 (parallel)
   scenario: balanced
   engine: callable
-  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2
   # Pulled in this order (ADR 0038): SWR first, reachable from the mainland
   # without a proxy, then the image itself.
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2
   gpus:
     vendor: nvidia
     cc: '>=7.5'
@@ -209,6 +209,8 @@ specs:
   - ${API_HOST}
   - --port
   - ${API_PORT}
+  - --served-model-name
+  - ${SERVED_MODEL_NAME}
   - --family
   - qwen
   - --model=IQ2_XS
@@ -283,6 +285,8 @@ specs:
   - ${API_HOST}
   - --port
   - ${API_PORT}
+  - --served-model-name
+  - ${SERVED_MODEL_NAME}
   - --family
   - qwen
   - --model=Q2_0
@@ -339,6 +343,8 @@ specs:
   - ${API_HOST}
   - --port
   - ${API_PORT}
+  - --served-model-name
+  - ${SERVED_MODEL_NAME}
   - --family
   - qwen
   - --model=IQ3_XXS
@@ -395,6 +401,8 @@ specs:
   - ${API_HOST}
   - --port
   - ${API_PORT}
+  - --served-model-name
+  - ${SERVED_MODEL_NAME}
   - --family
   - qwen
   - --model=IQ3_S

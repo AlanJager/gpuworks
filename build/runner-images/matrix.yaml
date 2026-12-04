@@ -115,11 +115,11 @@ items:
   # with crane from that image's layers; batch slots (--parallel) and
   # Prometheus /metrics under vLLM's names.
   - id: cuda13.0-strata0.2.24
-    revision: r1
+    revision: r2
     backend: cuda
     builder: prebuilt
-    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1]
-    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:3c5d344b5f69ce7b71633ac8ffaffbc8e29e34c002cc01ec3accca22f5f3cc54
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:5a26bb8f567360f19e6aaa292996e9f8a4c2520f9a54dd8ad814864dd86c87f6
     platforms: [linux/amd64]
     manual_only: true
   - id: cann8.5-vllm0.18.0
