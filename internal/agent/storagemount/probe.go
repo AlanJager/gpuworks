@@ -148,7 +148,7 @@ func (m *Manager) probeNFS(ctx context.Context, spec Spec) ProbeResult {
 	if err := storagerules.ValidateExport(spec.Export); err != nil {
 		return probeFail(ReasonOther, err.Error(), "")
 	}
-	opts, err := effectiveOptions(spec.MountOptions)
+	opts, err := storagerules.EffectiveMountOptions(spec.MountOptions)
 	if err != nil {
 		return probeFail(ReasonOther, err.Error(), "")
 	}

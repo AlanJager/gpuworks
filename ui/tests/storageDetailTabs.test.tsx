@@ -346,3 +346,25 @@ test("a node on which the local directory is on a shared filesystem has an orang
   fireEvent.mouseEnter(mark);
   assert.equal(within(await row("gpu-02")).queryAllByRole("img", { name: /shared filesystem/ }).length, 0);
 });
+
+test("a node whose mount predates the storage's options is marked with what it mounted and what the storage now says; a check that did not run says why; a passing one adds nothing", async () => {
+  const outdated = { id: "mount_options", status: "warn", message: { code: "STORAGE_MOUNT_OPTIONS_OUTDATED", params: { mounted: "rw,noatime", wanted: "rw,vers=4.1,noatime" }, message: "outdated" } };
+  const unknown = { id: "mount_options", status: "skip", message: { code: "STORAGE_MOUNT_OPTIONS_UNKNOWN", message: "unknown" } };
+  stubDetail({ storage: nfsStorage({ id: 5, name: "archive", mount_options: "vers=4.1", nodes: { total: 3, ready: 3, problems: [], all: [
+    nodeStatus("n1", "gpu-01", "ready", { path: "/mnt/archive", writable: true, checks: [outdated] }),
+    nodeStatus("n2", "gpu-02", "ready", { path: "/mnt/archive", writable: true, checks: [unknown] }),
+    nodeStatus("n3", "gpu-03", "ready", { path: "/mnt/archive", writable: true, checks: [{ id: "mount_options", status: "pass" }] }),
+  ] } }) });
+  renderDetail("/storage/5?tab=nodes");
+  const row = async (name: string) => (await screen.findByText(name, { selector: "tbody a" })).closest("tr") as HTMLElement;
+  const outdatedText = locale.common.apiError.STORAGE_MOUNT_OPTIONS_OUTDATED.replace("{{mounted}}", "rw,noatime").replace("{{wanted}}", "rw,vers=4.1,noatime");
+  const gpu1 = await row("gpu-01");
+  assert.ok(within(gpu1).getByRole("img", { name: outdatedText }), "the outdated mount is marked by the node's name");
+  assert.ok(within(detailOf(gpu1)).getByText(outdatedText));
+  const gpu2 = await row("gpu-02");
+  assert.equal(within(gpu2).queryAllByRole("img", { name: locale.common.apiError.STORAGE_MOUNT_OPTIONS_UNKNOWN }).length, 0, "a check that did not run is no warning");
+  assert.ok(within(detailOf(gpu2)).getByText(locale.common.apiError.STORAGE_MOUNT_OPTIONS_UNKNOWN));
+  const gpu3 = await row("gpu-03");
+  assert.equal(within(gpu3).queryAllByRole("img", { name: /mounted the storage with/ }).length, 0);
+  assert.equal(within(detailOf(gpu3)).queryByText(s.nodes.column.mountOptions), null, "a passing check adds no line");
+});

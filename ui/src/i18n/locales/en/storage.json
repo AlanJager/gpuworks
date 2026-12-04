@@ -102,7 +102,8 @@
       "writable": "Writable",
       "capacity": "Capacity",
       "cache": "Cache",
-      "updated": "In this state since"
+      "updated": "In this state since",
+      "mountOptions": "Mount options"
     }
   },
   "files": {

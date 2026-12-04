@@ -7,6 +7,7 @@ import { detailExpandable } from "../../components/detail/DetailDrawer";
 import { formatTime } from "../../i18n/datetime";
 import { storageTypeInfo, type Storage, type StorageModelFile, type StorageNodeStatus } from "../../storageTypes";
 import { storageReasonParts, storageReasonText, storageStateLabel } from "../../storageDisplay";
+import { productMessageText } from "../../apiError";
 import { agoText, formatBytes } from "../../format";
 import { nodeRowName } from "../../nodeDisplay";
 import StorageCapacity from "./StorageCapacity";
@@ -14,6 +15,14 @@ import { WarningMark } from "../networks/networkDisplay";
 import { cacheBytesByNode, cacheLimitOf } from "./storageFiles";
 
 const stateColor: Record<string, string> = { ready: "green", mounting: "blue", failed: "red", unresponsive: "orange", unsupported: "default", offline: "default" };
+
+// mountOptionsText is what the server's mount_options check says of a node:
+// its words for a warning or a check that did not run, nothing when the mount
+// has the storage's options or the check does not apply.
+function mountOptionsText(tCommon: (key: string, options?: Record<string, unknown>) => string, n: StorageNodeStatus) {
+  const check = n.checks.find((c) => c.id === "mount_options");
+  return check?.message && (check.status === "warn" || check.status === "skip") ? { warn: check.status === "warn", text: productMessageText(tCommon, check.message) } : null;
+}
 
 /**
  * Every node the storage applies to: its state there, where it is mounted, and
@@ -23,6 +32,7 @@ const stateColor: Record<string, string> = { ready: "green", mounting: "blue", f
  */
 export default function StorageNodesTab({ storage, files }: { storage: Storage; files: StorageModelFile[] }) {
   const { t } = useTranslation("storage");
+  const { t: tCommon } = useTranslation("common");
   const [search, setSearch] = useState("");
   const cached = useMemo(() => cacheBytesByNode(files), [files]);
   const withCache = storageTypeInfo(storage.type).cache;
@@ -42,7 +52,10 @@ export default function StorageNodesTab({ storage, files }: { storage: Storage; 
       title: t("nodes.column.node"),
       width: 156,
       sortValue: (n) => nodeRowName(n),
-      render: (_, n) => <><Link to="/nodes" state={{ nodeUUID: n.node_uuid }} onClick={(event) => event.stopPropagation()}>{nodeRowName(n)}</Link>{n.shared_fs && <WarningMark summary={t("sharedFS.node", { type: n.shared_fs.type })} />}</>,
+      render: (_, n) => {
+        const options = mountOptionsText(tCommon, n);
+        return <><Link to="/nodes" state={{ nodeUUID: n.node_uuid }} onClick={(event) => event.stopPropagation()}>{nodeRowName(n)}</Link>{n.shared_fs && <WarningMark summary={t("sharedFS.node", { type: n.shared_fs.type })} />}{options?.warn && <WarningMark summary={options.text} />}</>;
+      },
     },
     {
       key: "state",
@@ -69,6 +82,7 @@ export default function StorageNodesTab({ storage, files }: { storage: Storage; 
     const limit = cacheLimitOf(storage, n.node_uuid);
     const used = cached.get(n.node_uuid) ?? 0;
     const seconds = n.updated_at ? Math.max(0, (Date.now() - new Date(n.updated_at).getTime()) / 1000) : 0;
+    const options = mountOptionsText(tCommon, n);
     return (
       <dl className="detail-extra">
         <div style={{ gridColumn: "1 / -1" }}>
@@ -91,6 +105,12 @@ export default function StorageNodesTab({ storage, files }: { storage: Storage; 
           <dt>{t("nodes.column.updated")}</dt>
           <dd>{n.updated_at ? <Tooltip title={formatTime(n.updated_at)}><span>{agoText(t, seconds)}</span></Tooltip> : "—"}</dd>
         </div>
+        {options && (
+          <div style={{ gridColumn: "1 / -1" }}>
+            <dt>{t("nodes.column.mountOptions")}</dt>
+            <dd className={options.warn ? "text-fg-warning" : undefined}>{options.text}</dd>
+          </div>
+        )}
         {(parts || detail || n.state === "offline" || n.needs_own_directory) && (
           <div style={{ gridColumn: "1 / -1" }}>
             <dt>{t("nodes.column.state")}</dt>

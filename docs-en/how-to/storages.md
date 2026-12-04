@@ -36,6 +36,8 @@ For agent-managed NFS mounts, the agent on the node must run as root, have an NF
 If the trial mount succeeds but writing fails (for example, because of `root_squash`), the storage is saved as **Read-only (disabled)**:
 you can scan and import models and deploy from it, but you cannot download into it or delete from it.
 
+Changing the mount options affects only nodes that mount the storage afterwards; nodes that already have it mounted keep the options they mounted with and stay available. The **Nodes** tab of the storage details marks such a node by its name, and its **Mount options** row says which options the node mounted with and which ones the storage has now (check `mount_options` is `warn`, code `STORAGE_MOUNT_OPTIONS_OUTDATED`). When the node is offline, has not mounted the storage yet, or holds a mount this agent did not make with known options (mounted by hand or by an older agent), that row says why the options cannot be compared; local storage, mounted shared directories and nodes that **Use an existing NFS mount** have no such check.
+
 ## Import an Existing Model Library
 
 If the NFS already contains models organized as `<organization>/<repository>/`:
@@ -235,7 +237,7 @@ Images are not stored in storage; they reside in each node's container runtime. 
 - **The node model root directory** is now part of local storage. To switch disks, change the local storage path or add new local storage; it is no longer configured separately on the node.
 
 <!-- translation-source-sha256: 1883433ec089697a91004ce376497f3dd0e72d84e8ea90c1f08ab28ade8eae4f # Use Storage: Local Directories, NFS, and NFS With Local Cache -->
-<!-- translation-source-sha256: 2ea984c1a5c1254d242fa5165525e4ab9ec745efa69fbdc85591cd7e94b3d5a7 ## Add NFS Storage -->
+<!-- translation-source-sha256: 68c5c2bb4876c153a8a5713fb10234f0878f447d05a415201561e57506c34e89 ## Add NFS Storage -->
 <!-- translation-source-sha256: a9160f16b80a6cd23e0c4d59a8eab9ddfe4359f66dab1dcebbf3aef550121cf8 ## Import an Existing Model Library -->
 <!-- translation-source-sha256: 7e84339928f088068ae3629724f458d8778d821c3f1c7409d1d1a427cbb074a3 ### Recognized Formats, Task Types, and Import Boundaries -->
 <!-- translation-source-sha256: a9f079a18e435b3829016e5e8c8c9e0a8c84c3bf1552a3b85e873faf5cb21292 ## Select Storage for a Deployment -->

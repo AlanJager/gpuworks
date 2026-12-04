@@ -102,7 +102,8 @@
       "writable": "可写",
       "capacity": "容量",
       "cache": "缓存",
-      "updated": "状态持续自"
+      "updated": "状态持续自",
+      "mountOptions": "挂载选项"
     }
   },
   "files": {

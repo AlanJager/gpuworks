@@ -132,12 +132,28 @@ var (
 
 // CheckNFSSpec applies the rules the agent enforces when it mounts an NFS
 // export (internal/storagerules), so a storage that saves never fails to
-// mount for its definition alone.
+// mount for its definition alone. The length limit is not one of them: it
+// applies only to options a request submits (CheckSubmittedMountOptions).
 func CheckNFSSpec(export, mountOptions string) error {
 	if err := storagerules.ValidateExport(export); err != nil {
 		return fmt.Errorf("%w: %v", ErrStorageExportInvalid, err)
 	}
 	if _, err := storagerules.ValidateMountOptions(mountOptions); err != nil {
+		return fmt.Errorf("%w: %v", ErrStorageOptionsInvalid, err)
+	}
+	return nil
+}
+
+// CheckSubmittedMountOptions applies the length limit to mount options a
+// request submits: on create, and on an edit that changes them. Options a
+// storage saved before the limit keep working and do not block edits that
+// leave them alone (ADR 0116 decision 2).
+func CheckSubmittedMountOptions(mountOptions string) error {
+	normalized, err := storagerules.ValidateMountOptions(mountOptions)
+	if err == nil {
+		err = storagerules.CheckMountOptionsLen(normalized)
+	}
+	if err != nil {
 		return fmt.Errorf("%w: %v", ErrStorageOptionsInvalid, err)
 	}
 	return nil
