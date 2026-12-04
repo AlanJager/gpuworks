@@ -104,7 +104,7 @@ type DeletedDeployment struct {
 }
 
 func createOperationsUsage(db *gorm.DB) error {
-	return db.AutoMigrate(&UsageHourly{}, &UsageDaily{}, &UsageRolledDay{}, &UsageRollupState{}, &DeletedDeployment{})
+	return db.AutoMigrate(&UsageHourly{}, &UsageDaily{}, &UsageRolledDay{}, &UsageRollupState{}, &deletedDeploymentBeforeTenants{})
 }
 
 // AddUsage adds a delta to the hour rows in one transaction.
