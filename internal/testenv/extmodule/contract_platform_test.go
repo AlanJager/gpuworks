@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -144,6 +145,64 @@ func (m *askingModule) Init(_ context.Context, h *app.Host) error {
 	m.nilPanicked = panics(func() { h.AnswerMembers(nil) })
 	h.AnswerMembers(answer)
 	m.twicePanicked = panics(func() { h.AnswerMembers(answer) })
+	return nil
+}
+
+// A module on a single server registers where the files other members
+// stream to it land, and has nobody to stream to: SendMemberFile says so. The
+// receiver is checked when it is registered: inside the data directory, a
+// bound within MemberFileLimit, a function to hand files to, once per module
+// and only while Init runs.
+func TestASingleServerHasNoMemberToStreamTo(t *testing.T) {
+	m := &streamingModule{}
+	testenv.NewWithExtensions(t, app.Extensions{Modules: []app.Module{m}}, nil)
+	if err := m.host.SendMemberFile(context.Background(), 2, "/nonexistent", strings.Repeat("a", 64), nil); !errors.Is(err, app.ErrNotClusterMember) {
+		t.Fatalf("SendMemberFile on a single server = %v, want %v", err, app.ErrNotClusterMember)
+	}
+	for what, panicked := range m.refused {
+		if !panicked {
+			t.Errorf("a receiver %s was accepted", what)
+		}
+	}
+	if !m.twicePanicked {
+		t.Fatal("a second receiver was accepted")
+	}
+	if !panics(func() { m.host.ReceiveMemberFiles(m.receiver) }) {
+		t.Fatal("ReceiveMemberFiles after Init must panic")
+	}
+}
+
+type streamingModule struct {
+	host          *app.Host
+	receiver      app.MemberFileReceiver
+	refused       map[string]bool
+	twicePanicked bool
+}
+
+func (*streamingModule) Name() string { return "fake" }
+func (m *streamingModule) Init(_ context.Context, h *app.Host) error {
+	m.host = h
+	received := func(context.Context, string, string) error { return nil }
+	inside := filepath.Join(h.DataDir(), "fake-files")
+	m.receiver = app.MemberFileReceiver{Dir: inside, MaxBytes: 1 << 20, Received: received}
+	m.refused = map[string]bool{
+		"outside the data directory": panics(func() {
+			h.ReceiveMemberFiles(app.MemberFileReceiver{Dir: filepath.Join(filepath.Dir(h.DataDir()), "elsewhere"), MaxBytes: 1, Received: received})
+		}),
+		"at the data directory itself": panics(func() {
+			h.ReceiveMemberFiles(app.MemberFileReceiver{Dir: h.DataDir(), MaxBytes: 1, Received: received})
+		}),
+		"with a relative directory": panics(func() {
+			h.ReceiveMemberFiles(app.MemberFileReceiver{Dir: "fake-files", MaxBytes: 1, Received: received})
+		}),
+		"without a bound": panics(func() { h.ReceiveMemberFiles(app.MemberFileReceiver{Dir: inside, Received: received}) }),
+		"over the limit": panics(func() {
+			h.ReceiveMemberFiles(app.MemberFileReceiver{Dir: inside, MaxBytes: app.MemberFileLimit + 1, Received: received})
+		}),
+		"without a function": panics(func() { h.ReceiveMemberFiles(app.MemberFileReceiver{Dir: inside, MaxBytes: 1}) }),
+	}
+	h.ReceiveMemberFiles(m.receiver)
+	m.twicePanicked = panics(func() { h.ReceiveMemberFiles(m.receiver) })
 	return nil
 }
 

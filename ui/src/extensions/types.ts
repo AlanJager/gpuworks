@@ -68,9 +68,18 @@ export interface ExtensionSettingsTab extends FeatureKeyed {
   labelKey: string;
   /** Card fragments that open this tab, like the built-in tabs' anchors. */
   anchors?: string[];
+  /**
+   * What the tab does that a built-in page sends the user to. With
+   * "cluster-upgrade" the tab upgrades a control-plane cluster: Settings →
+   * Updates on a cluster member, which cannot upgrade itself, links to it.
+   */
+  serves?: readonly SettingsTabService[];
   component: ComponentType<SlotProps>;
   locked?: ComponentType<LockedSlotProps>;
 }
+
+/** SettingsTabService is something a built-in page may send the user to a tab for. */
+export type SettingsTabService = "cluster-upgrade";
 
 /**
  * ExtensionSettingsCard is a card on a built-in settings tab, after the tab's

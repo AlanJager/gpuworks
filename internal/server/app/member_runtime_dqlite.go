@@ -49,6 +49,9 @@ type memberRuntime struct {
 	// certificates holds the member's certificate renewer once it runs. A
 	// generation shares its closed member's.
 	certificates *atomic.Pointer[memberCertificateRenewer]
+	// route is the member route of the generation serving now, shared by
+	// the closed member and its generations (cluster_upgrade_rolling.go).
+	route *memberRoute
 }
 
 // startCertificateRenewal runs the member's certificate renewer on st until
@@ -92,7 +95,7 @@ func newClosedMemberRuntime(member closedMember) (*memberRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer])}, nil
+	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}, nil
 }
 
 // newSingleMemberRuntime is the runtime of a single member whose business is
@@ -102,7 +105,7 @@ func newSingleMemberRuntime(cfg Config, bundle *enrollmentBundle) (*memberRuntim
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer])}, nil
+	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}, nil
 }
 
 func (r *memberRuntime) generation() bool { return r.borrowed }
@@ -157,6 +160,10 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		r.forward.local = memberServiceHandler(next, a, r.refusals)
 		r.forward.agents = newMemberAgentRelay(r.forward, a.hub)
 		r.forward.answers = a.memberAnswerer
+		r.forward.files = a.memberFileReceiver
+		if r.route != nil {
+			r.route.current.Store(r.forward)
+		}
 		return memberServiceHandler(r.forward.wrap(next), a, r.refusals)
 	}
 	return memberServiceHandler(next, r.business, r.refusals)
@@ -283,7 +290,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 	if err != nil {
 		return nil, err
 	}
-	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates}
+	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates, route: closed.route}
 	staged, err := assembleBusiness(member.cfg, a.log, a.bus, a.store, master, generation)
 	if err != nil {
 		// A failed assembly has closed what it opened; the member's store

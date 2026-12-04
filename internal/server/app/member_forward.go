@@ -70,6 +70,14 @@ type memberForward struct {
 	// answers is the module that answers a peer's question by name
 	// (member_ask.go); nil answers none.
 	answers func(name string) MemberAnswerer
+	// files is where a module keeps the files a peer streams to it, by
+	// name (member_files.go); fileLocks keeps one piece of a file written
+	// at a time.
+	files     func(name string) (MemberFileReceiver, bool)
+	fileLocks memberFileLocks
+	// build is the build this member tells its peers it runs; empty is
+	// this executable's (memberBuild).
+	build string
 	// agents keeps agent connections this member accepted attached to the
 	// member that leads; nil serves them like any other request.
 	agents *memberAgentRelay
@@ -271,9 +279,21 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 			f.serveAsk(w, r)
 			return
 		}
+		// A file a peer streams is kept by the member it reaches
+		// (member_files_route.go).
+		if strings.HasPrefix(r.URL.Path, memberFilePrefix) {
+			f.serveFile(w, r)
+			return
+		}
 		// The probe of the route is answered by the member it reaches.
 		if r.URL.Path == memberReachPath {
 			f.serveReach(w, r)
+			return
+		}
+		// Which build this member runs, for the progress document of a
+		// rolling upgrade (cluster_upgrade_rolling.go).
+		if r.URL.Path == memberBuildPath {
+			f.serveBuild(w, r)
 			return
 		}
 		http.NotFound(w, r)
