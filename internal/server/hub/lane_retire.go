@@ -24,7 +24,13 @@ import (
 //     stream the agent opens on it afterwards is reset at accept;
 //   - it closes once no stream is left, looked at once a second. There is no
 //     time limit and no GoAway: go-yamux closes a whole session on receiving
-//     a normal GoAway, which would end the streams being kept.
+//     a normal GoAway, which would end the streams being kept;
+//   - a lane another member forwarded closes, too, once it stops answering
+//     pings (relay_liveness.go): the streams it is kept for cannot finish on
+//     a member route that no longer carries, such as one cut after the agent
+//     reconnected elsewhere (ADR 0110 decision 10). A lane that reached this
+//     member directly, over the agent's own network, is left to the yamux
+//     keepalive: a slow uplink would pass for a dead path.
 //
 // A lane retires when its session ends for a reason whose policy retires
 // (End, session_end.go: the ctrl connection ending, a failed ctrl write, the
@@ -70,6 +76,10 @@ type laneStreamResetter interface{ Reset() error }
 // Guarded by the session's dataMu.
 type laneRecord struct {
 	open map[laneStreamResetter]struct{}
+	// viaMemberRoute: another member forwarded the lane, so a retirement
+	// pings it (drainRetiredLane). A lane that reached this member over the
+	// agent's own network retires without a time limit (ADR 0096).
+	viaMemberRoute bool
 }
 
 // laneRecords maps each data lane of a session to its record.
@@ -175,6 +185,7 @@ func (s *Session) retireLane(lane *yamux.Session, reason string) {
 		open = append(open, stream)
 	}
 	rec.open = map[laneStreamResetter]struct{}{}
+	checked := rec.viaMemberRoute
 	s.dataMu.Unlock()
 	tunnels := max(lane.NumStreams()-len(open), 0)
 	// Counted like the session's other work, through begin rather than
@@ -190,14 +201,16 @@ func (s *Session) retireLane(lane *yamux.Session, reason string) {
 	go func() {
 		defer done()
 		defer s.hub.retiring.remove(s.NodeUUID, lane)
-		s.drainRetiredLane(ctx, lane, open, tunnels, reason)
+		s.drainRetiredLane(ctx, lane, open, tunnels, reason, checked)
 	}()
 }
 
 // drainRetiredLane notifies the agent, resets the lane's non-tunnel streams,
 // and closes the lane once it carries no stream. It returns when the lane
-// closes, by itself or because the agent or the session work closed it.
-func (s *Session) drainRetiredLane(sessions context.Context, lane *yamux.Session, open []laneStreamResetter, tunnels int, reason string) {
+// closes, by itself or because the agent or the session work closed it. A
+// lane another member forwards (checked) is also closed once it stops
+// answering pings.
+func (s *Session) drainRetiredLane(sessions context.Context, lane *yamux.Session, open []laneStreamResetter, tunnels int, reason string, checked bool) {
 	defer s.forgetLane(lane)
 	started := s.hub.now()
 	ctx, cancel := context.WithTimeout(sessions, time.Duration(laneRetireNoticeTimeout.Load()))
@@ -224,6 +237,23 @@ func (s *Session) drainRetiredLane(sessions context.Context, lane *yamux.Session
 	defer func() {
 		s.hub.log.Info("data lane retired", "node", s.NodeUUID, "session_id", s.sessionID, "reason", reason, "tunnel_streams", tunnels, "duration", s.hub.now().Sub(started))
 	}()
+	if checked {
+		// The check returns once the lane closes, which every return below
+		// either finds or does.
+		stopped := make(chan struct{})
+		defer func() { <-stopped }()
+		go func() {
+			defer close(stopped)
+			if s.awaitSilence(lane, sessions.Done()) {
+				// notice repeats what "data lane retiring" said: a notice
+				// that was sent and is followed by this line may never have
+				// reached the agent. streams counts every stream left on the
+				// lane, the half-closed notice included.
+				s.hub.log.Warn("retiring data lane stopped answering", "node", s.NodeUUID, "session_id", s.sessionID, "reason", reason, "streams", lane.NumStreams(), "notice", noticed)
+				_ = lane.Close()
+			}
+		}()
+	}
 	ticker := time.NewTicker(time.Duration(laneRetirePoll.Load()))
 	defer ticker.Stop()
 	for {

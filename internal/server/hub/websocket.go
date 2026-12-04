@@ -55,11 +55,12 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	defer stopClose()
 
 	remote := h.agentRemote(r)
+	relayedID, relayed := RelayedSession(r.Context())
 	if lane == proto.LaneData {
-		h.serveDataLane(sessionCtx, netConn, c, remote)
+		h.serveDataLane(sessionCtx, netConn, c, remote, relayed)
 		return
 	}
-	sess, cleanup, err := h.acceptYamuxServerAs(netConn, lane, relayedSessionID(r.Context()), remote)
+	sess, cleanup, err := h.acceptYamuxServerAs(netConn, lane, relayedID, remote)
 	if err != nil {
 		if errors.Is(err, errSmokeHandshake) {
 			_ = netConn.Close()
@@ -75,6 +76,11 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		_ = netConn.Close()
 		_ = c.Close(websocket.StatusInternalError, "session")
 		return
+	}
+	if relayed {
+		// Another member relays it: the leader checks the member-route
+		// connection itself (relay_liveness.go).
+		h.trackSessionWork(sess.watchRelay)
 	}
 	h.serveSession(sess, cleanup, remote)
 }

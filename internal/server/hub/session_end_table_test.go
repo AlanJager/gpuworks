@@ -118,9 +118,15 @@ var (
 	endKicked = sessionEnd{name: "revoked: the node is kicked", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
 		f.h.Kick(f.uuid)
 	}}
+	// What the leader's check of a relayed session does once a ping goes
+	// unanswered; the check itself, over a cut member route, is in
+	// relay_liveness_test.go.
+	endRelayGone = sessionEnd{name: "relay_lost: a relayed session stops answering pings", end: func(_ *testing.T, _ *sessionEndFixture, old *Session) {
+		old.endLostRelay()
+	}}
 )
 
-var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked}
+var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked, endRelayGone}
 
 type sessionEndCell struct {
 	end      sessionEnd
@@ -157,12 +163,18 @@ var sessionEndTable = func() []sessionEndCell {
 	// A node whose credentials were taken back or that was deleted carries
 	// no traffic on any lane: a retiring one closes too, its tunnel with it.
 	row(endKicked, true, sessionEndWant{lane: closesLane, node: offline}, withRetiring...)
+	// The path the relayed session took is gone, and its lane most likely
+	// with it: closed, so its tunnels fail at once and the gateway retries
+	// (ADR 0110 decision 10). A lane already retiring runs on while it
+	// answers pings.
+	row(endRelayGone, true, sessionEndWant{lane: closesLane, earlierDrains: true, node: offline}, withRetiring...)
 
 	// Not declared: the lane closes with the session, whatever ends it.
 	row(endAgentGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endWriteFailed, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endWriteTimeout, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endKicked, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endRelayGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endLeaderChanged, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
 	row(endReplaced, false, sessionEndWant{lane: closesLane, replaced: true, node: online}, all...)
 	row(endStopped, false, sessionEndWant{lane: closesLane, node: offline}, all...)

@@ -216,46 +216,6 @@ func TestNoKnownLeaderLeavesReadinessAlone(t *testing.T) {
 	}
 }
 
-// A failed probe closes the forward transport's idle connections only: a
-// long answer streaming from the leader through the follower goes on.
-func TestFailedRouteProbeLeavesStreamsOpen(t *testing.T) {
-	c := newForwardCluster(t, 1, 2)
-	proxy := newCutProxy(t, c.members[1].route.Addr().String())
-	c.members[2].forward.SetMemberRoute(1, proxy.addr())
-	c.lead(1)
-	follower, leader := c.members[2], c.members[1]
-	resp, err := http.Get(follower.public.URL + "/stream")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	reader := bufio.NewReader(resp.Body)
-	if line, err := reader.ReadString('\n'); err != nil || line != "first from 1\n" {
-		t.Fatalf("stream = %q, %v", line, err)
-	}
-	var streamed *http.Request
-	for streamed == nil {
-		select {
-		case r := <-leader.seen:
-			if r.URL.Path == "/stream" {
-				streamed = r
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("the leader never served the stream")
-		}
-	}
-	// The route stops taking new connections and keeps the stream's. With
-	// the idle ones closed, every probe has to dial, and fails.
-	proxy.refuseNew.Store(true)
-	if transport, ok := follower.forward.proxyTo(1).Transport.(*http.Transport); ok {
-		transport.CloseIdleConnections()
-	}
-	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 20*time.Second)
-	if err := streamed.Context().Err(); err != nil {
-		t.Fatalf("the stream's request ended when probes failed: %v", err)
-	}
-}
-
 // On the member route the probe path needs a member certificate and an
 // admitted member, and says whether the member reached leads.
 func TestMemberReachAnswersOnlyAdmittedMembers(t *testing.T) {
@@ -390,10 +350,12 @@ func (a *relayedAgentConn) connected(waitFor time.Duration) bool {
 
 // The agents a follower relays cannot reach the leader either once its route
 // is down, and an entry layer does not end their sessions when it marks the
-// member down. The follower ends them itself, once when the route goes down,
-// so they dial the entry again and reach a member that can serve them; it
-// refuses new ones while the route stays down. While the route carries, the
-// probes leave relayed sessions alone.
+// member down. The follower ends them itself, once, on the verdict that takes
+// it out of readiness (ADR 0110 decision 10: a route whose packets are
+// dropped is judged down later than the election window), so they dial the
+// entry again and reach a member that can serve them; it refuses new ones
+// while the route stays down. While the route carries, the probes leave
+// relayed sessions alone.
 func TestFollowerWithoutARouteToTheLeaderEndsTheAgentSessionsItRelays(t *testing.T) {
 	c := newForwardCluster(t, 1, 2)
 	proxy := newCutProxy(t, c.members[1].route.Addr().String())
@@ -412,9 +374,10 @@ func TestFollowerWithoutARouteToTheLeaderEndsTheAgentSessionsItRelays(t *testing
 
 	proxy.setCut(true)
 	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 20*time.Second)
-	// The sessions end once the route has stayed down past an election.
-	if agent.connected(memberReachDropAfter() + 3*time.Second) {
-		t.Fatal("the relayed agent session stayed open after the route to the leader stayed down")
+	// The same verdict ends the sessions: waiting out the election window
+	// past it (memberReachDropAfter) would leave them open well beyond this.
+	if agent.connected(2 * time.Second) {
+		t.Fatal("the relayed agent session stayed open after the route to the leader was judged down")
 	}
 	for deadline := time.Now().Add(10 * time.Second); follower.forward.agents.relay.Count() != 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -606,9 +569,10 @@ func TestALeaderKillDoesNotEndRelayedSessionsBeforeTheElection(t *testing.T) {
 	old.waitProbes(t, 1)
 	old.kill()
 	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 10*time.Second)
-	// The drop window counts from when the route was judged down; the test
-	// is meaningful only while it is still open.
-	if reach := follower.forward.reach.Load(); reach == nil || !reach.down || time.Since(reach.downSince) >= memberReachDropAfter() {
+	// The drop window counts from the first failed probe, and a killed
+	// leader's probes fail at once, so the route is judged down inside it;
+	// the test is meaningful only while it is still open.
+	if reach := follower.forward.reach.Load(); reach == nil || !reach.down || time.Since(reach.failingSince) >= memberReachDropAfter() {
 		t.Fatalf("the route was not judged down inside the drop window %s: %+v", memberReachDropAfter(), reach)
 	}
 	if n := follower.forward.agents.relay.Count(); n != 1 {

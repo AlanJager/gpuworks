@@ -104,6 +104,9 @@ type Hub struct {
 	// waits wakes whoever waits for one node's session when that node's
 	// entry in sessions changes (session_waits.go).
 	waits sessionWaits
+	// livenessTimer, set only by tests, times the liveness checks
+	// (relay_liveness.go).
+	livenessTimer livenessTimer
 	// recent keeps Reconnecting's answers briefly (session_wait.go).
 	recent reconnectingAnswers
 }
