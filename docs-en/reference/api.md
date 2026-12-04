@@ -1599,6 +1599,7 @@ When enabled, the server sends a minimal request through the gateway every minut
 for chat, it sends a message containing `1` with `max_tokens:1`; when only embedding is available, it sends the input `1`; when only System One decisions are available, it asks one yes/no question about the state `1`.
 
 - Checks only report results; they do not restart or remove replicas from service. No request is sent if no replica is awake and running.
+- The 32-check concurrency limit applies to each dispatch batch: regular rounds and recovery passes can overlap, each with up to 32 checks. A deployment is deduplicated across batches and has at most one queued or in-flight check.
 - The gateway excludes checks from request counts, token counts, and TTFT/TPOT metrics. It does not save request records or update the last request time.
   The engine's own metrics may still include the once-per-minute, 1-token check; the gateway cannot subtract it from engine metrics.
 - Only the 10 most recent results are retained in memory. New results appear within one minute after the server restarts.
@@ -1607,7 +1608,7 @@ The `health` field in deployment details, deployment lists, and the monitoring s
 
 | Field | Meaning |
 |---|---|
-| `status` | `ok` (responded within the threshold), `timeout` (no response within the threshold), `failed` (returned an error, or the gateway could not connect to the replica), `off` (not enabled), `no_replica` (no replica available to check; no request sent. Also shown when the latest check succeeded but no replica is ready now; that check stays in `last`), `pending` (enabled but not yet checked; also shown when the latest check returned `no_replica` or `failed` while no replica was ready and a replica is ready now: the checker checks again within about 10 seconds, and until then the status is `pending`; that check stays in `last`) |
+| `status` | `ok` (responded within the threshold), `timeout` (no response within the threshold), `failed` (returned an error, or the gateway could not connect to the replica), `off` (not enabled), `no_replica` (no replica available to check; no request sent. Also shown when the latest check succeeded but no replica is ready now; that check stays in `last`), `pending` (enabled but not yet checked; also shown when the latest check returned `no_replica` or `failed` while no replica was ready and a replica is ready now: the checker revisits it on recovery passes, which run about every 10 seconds; if a check for the deployment is already queued or in flight, it is deduplicated and a later pass handles it. Until a check returns, the status is `pending`; the previous check stays in `last`) |
 | `threshold_sec` | Threshold |
 | `last` | Most recent check, `{at_ms, status, latency_ms, http_status?, instance_uuid?, message?}`: `instance_uuid` identifies the replica that responded; `message` is the beginning of the error response or the reason for no response. For timeouts, `latency_ms` is recorded as the threshold. `null` if no check exists |
 | `recent` | Up to 10 most recent checks, oldest first |
@@ -3093,7 +3094,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 9707e2a4bb4efa973a746d329b7a39a18a953dab01b9bd9f598acb7f8adefd38 ### 调度记录 -->
 <!-- translation-source-sha256: 1b8a1d11bf3a8befff73eb9bf32b7fc1f55acd1831414e05383716569f1f4bac ### Adjust Replicas for Regular Deployments -->
 <!-- translation-source-sha256: c8cff49aeda8a82cbcfdfc9fc7d5621821ac1195f9805ccf13f1bfeb8b4674be ### Configuration Fields for Evaluation and Creation -->
-<!-- translation-source-sha256: 754688eaec0708b65df7088bbacd3e1138034173cfc66f266aa46e1b00b1b5f7 ### Health Checks -->
+<!-- translation-source-sha256: 07ac486d0da932946507574301f04527a040bebfab65ab025779605a6abf4426 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 <!-- translation-source-sha256: b4e73a75455076c6341bc7d4040cf85337f3912a59e269efeaa7fb71eab97e79 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->

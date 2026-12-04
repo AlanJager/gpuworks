@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 )
 
@@ -55,7 +54,7 @@ func (s *countingSource) listings() int {
 func newRecoveringChecker(src Source, send *fakeSender, ready Readiness) *Checker {
 	c := New(src, send, ready)
 	c.now = send.clock.now
-	c.slots = make(chan struct{}, 1)
+	c.concurrency = 1
 	return c
 }
 
@@ -112,54 +111,6 @@ func TestAReplicaComingBackIsCheckedAgainOnce(t *testing.T) {
 	if src.listings() != 1 {
 		t.Errorf("recovery passes listed the targets: %d listings", src.listings())
 	}
-}
-
-func TestStartAndRecoverShareTheCheckerConcurrencyLimit(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		clock := &fakeClock{t: time.UnixMilli(0)}
-		send := &fakeSender{clock: clock, replies: map[uint]Reply{2: {NoReplica: true}}, gates: map[uint]chan struct{}{}}
-		src := &fakeSource{targets: []Target{{DeploymentID: 2, Kind: KindChat, Path: "/v1/chat/completions", Threshold: time.Hour, Active: true}}}
-		ready := &fakeReadiness{ready: map[uint]bool{}}
-		c := newRecoveringChecker(src, send, ready)
-
-		// Establish a failed check that is eligible for a recovery pass.
-		round(c)
-		if h := c.Health(2); h.Status != StatusNoReplica || !h.AwaitingReplica {
-			t.Fatalf("initial check did not await a replica: %+v", h)
-		}
-
-		gate1, gate2 := make(chan struct{}), make(chan struct{})
-		send.mu.Lock()
-		send.gates[1], send.gates[2] = gate1, gate2
-		send.mu.Unlock()
-		src.mu.Lock()
-		src.targets = []Target{
-			{DeploymentID: 1, Kind: KindChat, Path: "/v1/chat/completions", Threshold: time.Hour, Active: true},
-			{DeploymentID: 2, Kind: KindChat, Path: "/v1/chat/completions", Threshold: time.Hour},
-		}
-		src.mu.Unlock()
-		ready.set(2, true)
-
-		// The normal round holds the sole slot. Recovery must wait for that
-		// same Checker-owned slot, then proceed after the round's probe exits.
-		ctx := context.Background()
-		c.Start(ctx)
-		synctest.Wait()
-		c.Recover(ctx)
-		synctest.Wait()
-		startedEarly := send.count() != 2 // initial check and the held round check
-
-		close(gate1)
-		synctest.Wait()
-		if got := send.count(); got != 3 {
-			t.Fatalf("queued recovery probe did not proceed after the slot was released: total probes = %d, want 3", got)
-		}
-		close(gate2)
-		c.Wait()
-		if startedEarly {
-			t.Error("recovery probe started while the round held the slot")
-		}
-	})
 }
 
 // A replica that is ready while its engine answers 500 is no recovery: the
