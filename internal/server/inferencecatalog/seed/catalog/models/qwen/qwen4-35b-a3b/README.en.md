@@ -23,10 +23,11 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `fp8-vllm-nvidia-tp1` | One card with at least 80 GB (H100/H200, B200/B300, RTX PRO 6000, …) | The vLLM recipe as published: FP8 weights, NVFP4 KV cache, FP8 indexer cache, MTP with 3 draft tokens, the `qwen4` reasoning and tool-call parsers, prefix caching; the native 1M context |
 | `fp8-vllm-nvidia-24g-tp2` | Two 24 GB cards (RTX 4090, …) on one node | The same FP8 weights, tensor parallel 2, no MTP. Each card holds 18.15 GiB of weights; at the deployment default memory utilization of 0.9 only 0.13 GiB of KV cache is left and the engine exits, so the recipe raises utilization to 0.95, drops the vision encoder (text only), caps the context at 32K and allows 16 sequences: 207,842 KV tokens, 6.3 concurrent 32K requests |
 | `nvfp4-sglang-nvidia-rtx5090` | One RTX 5090 32 GB (consumer / workstation Blackwell, sm120) | The SGLang cookbook's RTX 5090 setting: RadixArk's NVFP4 weights, the n-gram table offloaded to host RAM (`--ple-offload-embedding`), a 32K token pool and context, no MTP; the Mamba state cache caps it at 6 running requests. The first start compiles FlashInfer and TileLang kernels (about 19 minutes on a udocker node), so the start timeout is one hour |
-| `nvfp4-sglang-nvidia-rtx5090-tp2` | Two RTX 5090s on one node | The same, tensor parallel 2: about 11.7 GB of weights per card, 128K context and a 512K-token KV pool (sized from the one-card measurement) |
+| `nvfp4-sglang-nvidia-rtx5090-tp2` | Two RTX 5090s on one node | The same, tensor parallel 2: about 11.7 GB of weights per card, the native 1M context and a 1M-token KV pool (sized from the one-card measurement) |
 | `bf16-sglang-ppu-810e` | T-Head PPU 810E 96 GB × 1 or 2 (one node) | The SGLang cookbook's PPU setting with its PPU image (SGLang 0.5.23+qwen4, PPU SDK 2.2.1): BF16 weights, the FA3 attention backend, 128K context, tensor parallel over the cards given; the n-gram table goes to pinned host memory by default; the image has no `qwen4` tool-call parser, so the recipe uses `auto`; the first start takes about 9 minutes, so the start timeout is one hour |
 | `bf16-sglang-ppu-810e-mtp` | Same | The same with MTP (NEXTN, 3 steps, 4 draft tokens); one card then serves at most 9 requests and the first start takes about 12 minutes |
-| `nvfp4-sglang-nvidia-dflash2` | One Blackwell card with at least 80 GB (RTX PRO 6000, B200/B300, …) | SGLang, NVFP4 and DFlash2 speculative decoding: RadixArk's block-diffusion draft `RadixArk/Qwen4-35B-A3B-Dflash2` (5 layers, 395M parameters) mounted as a component at `/models/draft`, block size 8; 128K context. The draft and each request's linear-attention state take memory, so one card serves at most 21 requests (59 without speculation); it suits per-user speed |
+| `bf16-sglang-ppu-810e-tp2-1m` | T-Head PPU 810E 96 GB × 2 (one node) | The first PPU recipe on exactly two cards with the native 1M context: a measured 2.43M-token KV pool, so two 1M requests run at once |
+| `nvfp4-sglang-nvidia-dflash2` | One Blackwell card with at least 80 GB (RTX PRO 6000, B200/B300, …) | SGLang, NVFP4 and DFlash2 speculative decoding: RadixArk's block-diffusion draft `RadixArk/Qwen4-35B-A3B-Dflash2` (5 layers, 395M parameters) mounted as a component at `/models/draft`, block size 8; the native 1M context. The draft and each request's linear-attention state take memory: capped at 8 running requests the card keeps a 1.14M-token KV pool (uncapped about 21 requests and 790K tokens; 59 without speculation); it suits per-user speed |
 | `nvfp4-sglang-nvidia-rtx5090-dflash2` | One RTX 5090 | The same with 32K context and the n-gram table in host RAM; memory fits **one running request** (`--max-running-requests 1`, decode CUDA graphs for batch 1 only) with 2048-token prefill chunks |
 | `nvfp4-sglang-nvidia-rtx5090-dflash2-tp2` | Two RTX 5090s on one node | The same, tensor parallel 2: 128K context, **up to 8 running requests**, a 256K-token KV pool (sized from the one-card measurement) |
 | `bf16-sglang-ppu-810e-dflash2` | T-Head PPU 810E 96 GB × 1 or 2 | The PPU image with DFlash2, block size 8. The image's SGLang lacks two fixes from SGLang's `qwen4` branch (the source of `lmsysorg/sglang:qwen4`), and the recipe's `pre_start_script` backports them before the engine starts: the Qwen4 model hands the draft the target-layer hidden states, and the sparse-attention pending key ring is sized from the draft-token count (otherwise at most 4 draft tokens per step). Each edit must match the image text exactly or the container exits before the engine starts; a fixed image skips them. One card serves at most 7 requests; the first start takes about 20 minutes |
@@ -89,7 +90,7 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 | Hardware | Setup | Mean accept length (GSM8K) | Per-user output speed, real text | GSM8K accuracy |
 | --- | --- | ---: | ---: | ---: |
 | RTX PRO 6000 | SGLang NVFP4, no speculation | — | 166 tok/s | 97.5% (all) |
-| RTX PRO 6000 | SGLang NVFP4, DFlash2 | 5.6–5.9 | **427 tok/s** (495–535 single-stream on GSM8K) | 97.73% (all) |
+| RTX PRO 6000 | SGLang NVFP4, DFlash2 (1M context, 8 requests) | 5.6–5.9 | **461 tok/s** (495–535 single-stream on GSM8K) | 97.73% (all) |
 | RTX 5090 | SGLang NVFP4, DFlash2 | 5.45 | **502 tok/s** | 98.5% (first 200) |
 | PPU 810E, 1 card | no speculation | — | 124 tok/s | 97.65% (all) |
 | PPU 810E, 1 card | MTP | 2.91 | about 210 tok/s (single-stream on GSM8K) | 98.5% (first 200) |
@@ -97,7 +98,7 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 
 - All of GSM8K at 21 concurrent requests on the PRO 6000: 139.7 s with DFlash2, 300.9 s without speculation.
 - PPU 810E, one card, DFlash2 on real text at concurrency 4 / 7: 430 / 540 tok/s output, 174 / 138 tok/s per user.
-- The cost is the concurrency cap: 59 to 21 requests on the PRO 6000, 22 to 7 on one PPU card, one request on one 5090. For batch throughput beyond a few dozen requests, use the recipes without speculation or with MTP.
+- The cost is the concurrency cap: 59 to 8 requests on the PRO 6000 (to keep the 1M context; 21 without it), 22 to 7 on one PPU card, one request on one 5090. For batch throughput beyond a few dozen requests, use the recipes without speculation or with MTP.
 
 ## Domestic accelerators
 

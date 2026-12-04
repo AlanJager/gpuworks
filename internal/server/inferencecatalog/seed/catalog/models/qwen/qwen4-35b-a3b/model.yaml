@@ -197,11 +197,12 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 # Two RTX 5090s, tensor parallel: each card holds half the NVFP4 weights
-# (about 11.7 GB), which opens 128K context and a 512K-token KV pool. Sized
-# from the one-card measurement.
+# (about 11.7 GB) and half of each token's KV (about 9.5 KB), so a 1M-token
+# pool (about 9.5 GB per card) fits the native 1M context. Sized from the
+# one-card measurement.
 - name: nvfp4-sglang-nvidia-rtx5090-tp2
-  display_name_zh_cn: 2 × RTX 5090 · NVFP4 · 128K · N-gram 表放内存
-  display_name_en: 2 × RTX 5090 · NVFP4 · 128K · n-gram table in host RAM
+  display_name_zh_cn: 2 × RTX 5090 · NVFP4 · 1M · N-gram 表放内存
+  display_name_en: 2 × RTX 5090 · NVFP4 · 1M · n-gram table in host RAM
   scenario: latency
   engine: sglang
   image: lmsysorg/sglang:qwen4
@@ -227,9 +228,9 @@ specs:
   - --mem-fraction-static
   - '0.90'
   - --max-total-tokens
-  - '524288'
+  - '1048576'
   - --context-length
-  - '131072'
+  - '1048576'
   - --reasoning-parser
   - qwen4
   - --tool-call-parser
@@ -319,6 +320,66 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# The same recipe on two cards with the native 1M context: tensor parallel 2
+# leaves a 2.43M-token BF16 KV pool (measured), so two full 1M requests fit.
+- name: bf16-sglang-ppu-810e-tp2-1m
+  display_name_zh_cn: PPU 810E · BF16 · 2 卡 · 1M 上下文
+  display_name_en: PPU 810E · BF16 · 2 cards · 1M context
+  scenario: balanced
+  engine: sglang
+  image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1
+  weights:
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: Qwen/Qwen4-35B-A3B
+        revision: b8b2194032c3a557c617217f12fa0cad4d9ca46a
+    - huggingface:
+        repo_id: Qwen/Qwen4-35B-A3B
+        revision: c06f0c19d9411aba77f8d5948f69ae825c7161cb
+  weight_bytes: 113664855284
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --attention-backend
+  - fa3
+  - --mem-fraction-static
+  - '0.85'
+  - --context-length
+  - '1048576'
+  - --reasoning-parser
+  - qwen4
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
+    SGLANG_SAIL_PLA_CUDA: '1'
+    # This SGLang build's detokenizer process calls logging.config without
+    # importing it, so the platform-provided logging config crashes it; an
+    # explicit empty value keeps SGLang on its default logging.
+    SGLANG_LOGGING_CONFIG_PATH: ''
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs tensor parallel over exactly 2 cards on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("needs 96 GB PPU-ZW810E cards")
+          return accept(gpu_memory_mib_per_device=81920, variables={"TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 # The same recipe with MTP (NEXTN, 3 steps, 4 draft tokens). Measured on one
 # card: accept length 2.9 on GSM8K text and single-stream decoding about 1.7x
 # faster; the MTP state caps one card at 9 running requests and startup takes
@@ -393,11 +454,12 @@ specs:
 # DFlash2 speculative decoding with RadixArk's block-diffusion draft
 # (5 layers, 395M parameters, block size 8; it reads hidden states of the
 # target's middle layers). Measured on one RTX PRO 6000 96 GB: accept length
-# 5.6-5.9 on GSM8K text, single-stream decoding about 500 tok/s against about
-# 170 without speculation, GSM8K 97.73% (97.5% without). The draft and the
-# per-request linear-attention state cap one card at 21 running requests
-# (59 without speculation), so this suits per-user speed, not batch
-# throughput. Startup takes about 6 minutes.
+# 5.6-5.9 on GSM8K text; on real text 461 tok/s per user against 166
+# without speculation; GSM8K 97.73% (97.5% without). Capped at 8 running
+# requests, the card keeps a 1.14M-token KV pool for the native 1M context
+# (uncapped it holds 21 requests and 790K tokens; 59 without speculation),
+# so this suits per-user speed, not batch throughput. Startup takes about
+# 6 minutes.
 - name: nvfp4-sglang-nvidia-dflash2
   display_name_zh_cn: Blackwell · 单卡 ≥80 GB · NVFP4 · DFlash2
   display_name_en: Blackwell · 1 GPU ≥80 GB · NVFP4 · DFlash2
@@ -422,11 +484,13 @@ specs:
   - --trust-remote-code
   - --no-ple-offload-embedding
   - --mem-fraction-static
-  - '0.85'
+  - '0.88'
+  - --max-running-requests
+  - '8'
   - --chunked-prefill-size
   - '8192'
   - --context-length
-  - '131072'
+  - '1048576'
   - --reasoning-parser
   - qwen4
   - --tool-call-parser
@@ -470,6 +534,11 @@ specs:
           revision: 16015839bf4aeba5744c1e8124d600c957d67210
     weight_bytes: 790326352
     mount_path: /models/draft
+  performance_tradeoffs:
+  - param: --max-running-requests
+    reason: memory_fit
+    detail_en: Each running request keeps DFlash's linear-attention state (5 slots); capping at 8 instead of the 21 the card would otherwise hold leaves a 1.14M-token KV pool, so one request can use the native 1M context.
+    detail_zh: 每个运行中的请求都要保留 DFlash 的线性注意力状态（5 个槽）；把并发上限压到 8（否则单卡约 21），KV 池才有 114 万 token，单个请求能用满原生 1M 上下文。
   start_timeout_sec: 3600
   placement:
     language: starlark
