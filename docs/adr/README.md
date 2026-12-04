@@ -77,7 +77,7 @@
 | [0071](0071-installable-extensions.md) | 可安装扩展：通用核心 + 签名插件包。免费由代码决定、热路径判断都在核心、插件经继承 fd 上的 `gwx/1` 推送带类型的表；信任链、掉线宽限与 extclock、本地管理员兜底；扩展路由挂在 `/api/v1/x/<名>/` | 2026-11-17 | 已接受；部分取代 0070；路由前缀已实现，插件宿主尚未实现 |
 | [0072](0072-app-and-run-lifetimes.md) | App 持有固定存储、reader/sink 与 exporter；每轮 Run 停止并排空，幂等 Close 最终释放；Hub 等待包含未认证握手的连接工作 | 2026-11-18 | 已接受；补充 0055 |
 | [0073](0073-personal-inference-keys-and-batch-ownership.md) | 新推理 key 属当前用户；正用户批处理按用户可见，历史零用户按原 key 隔离，采用显式重新发放而不猜归属 | 2026-11-18 | 已接受 |
-| [0074](0074-node-connection-state-from-sessions.md) | 节点连接展示来自认证 session；旧 online 未重连显示 connecting，投影不写回调度事实，保留启动恢复宽限 | 2026-11-18 | 已接受 |
+| [0074](0074-node-connection-state-from-sessions.md) | 节点连接展示来自认证 session；旧 online 未重连显示 connecting，投影不写回调度事实，保留启动恢复宽限 | 2026-11-18 | 已接受；2026-12-04 修订（产品负责人决定）：等待重连的节点上运行中的实例不让部署显示离线，含换主与控制面重启 |
 | [0075](0075-slurm-allocates-node-cards.md) | Slurm 计算节点上卡归 Slurm，实例启动前用占位作业借卡，借到哪张用哪张、server 事后改绑；集群以条目接入，健康检查在每个节点引导 agent | 2026-11-15 | 已接受；补充 0052 |
 | [0076](0076-rank-scoped-weights.md) | 按 rank 拆分的权重：spec 权重来源的 `subfolder` 写 `${GPUWORKS_NODE_RANK}`，创建时解析成每个 rank 一个模型制品（rank 0 即部署模型，其余绑定记入快照），下载、挂载、磁盘准入都按 rank | 2026-11-19 | 已接受 |
 | [0077](0077-template-managed-writable-dirs.md) | 托管的可写目录：推理模板以 `dirs`（`limit_bytes`）声明，与 KV 磁盘层同一机制、两种生命周期；节点在运行时挂载根下按部署（id + 创建秒）持有，跨实例重建保留；部署删除后 server 广播释放，离线节点经 hello 上报、重放回答；准入按 dirs 与 KV 磁盘上限之和加磁盘保留 | 2026-11-19 | 已接受 |
