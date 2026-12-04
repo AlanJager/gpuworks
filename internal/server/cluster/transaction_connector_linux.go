@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 
@@ -23,16 +24,31 @@ func openTransactionSQL(connector driver.Connector, admission bool) *sql.DB {
 	return sql.OpenDB(owner)
 }
 
+// notSent marks err as a wait for a leader the stop gave up.
+func notSent(err error) error {
+	return fmt.Errorf("%w: %w", ErrStopNotSent, err)
+}
+
+// errWriterQueue is what a write cut in the writer admission queue was
+// waiting for.
+var errWriterQueue = errors.New("waiting for the database writer")
+
 type transactionSQLConnector struct {
 	driver.Connector
 	writer chan struct{}
+	// stop bounds the waits for a leader once the member stops: the leader
+	// search in Connect and the writer admission queue (BoundConnectsForStop).
+	stop StopDeadline
 }
+
+func (c *transactionSQLConnector) stopDeadline() *StopDeadline { return &c.stop }
 
 // Returning this per-pool owner preserves admission across independent Store
 // bindings without a global pool registry or a separate Store lifetime.
 func (c *transactionSQLConnector) Driver() driver.Driver { return c }
 
 func (c *transactionSQLConnector) Open(name string) (driver.Conn, error) {
+	// database/sql opens through Connect; Open has no context to bound.
 	return wrapTransactionSQLConn(c.Connector.Driver().Open(name))
 }
 
@@ -49,10 +65,27 @@ func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), er
 		// The local-only scheduling connector deliberately has no admission.
 		return func() {}, nil
 	}
+	// The queue is a wait for a leader too when the writer ahead is the one
+	// waiting for it. The stop cuts it only once a leader search found no
+	// leader, and its cut concludes nothing: the writer ahead may be slow on
+	// a leader that is there.
+	queued, done, cut := c.stop.boundLeaderWait(ctx, false)
 	select {
 	case c.writer <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+		// A free writer is taken before anything else: a select between it
+		// and a wait the stop already ended would pick either.
+		done()
+	default:
+		select {
+		case c.writer <- struct{}{}:
+			done()
+		case <-queued.Done():
+			done()
+			if cut() {
+				return nil, notSent(errWriterQueue)
+			}
+			return nil, ctx.Err()
+		}
 	}
 	var once sync.Once
 	release := func() { once.Do(func() { <-c.writer }) }
@@ -63,8 +96,24 @@ func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), er
 	return release, nil
 }
 
+// Connect searches for the leader; once the member stops, the search is
+// given up as StopDeadline says and fails with ErrStopNotSent. A connection
+// it returns is never cut by the stop.
 func (c *transactionSQLConnector) Connect(ctx context.Context) (driver.Conn, error) {
-	return wrapTransactionSQLConn(c.Connector.Connect(ctx))
+	search, done, cut := c.stop.boundLeaderWait(ctx, true)
+	conn, err := c.Connector.Connect(search)
+	ended := search.Err() != nil
+	done()
+	if err != nil && cut() {
+		return nil, notSent(err)
+	}
+	if !ended {
+		// The search ended on an answer (a connection, or an error of the
+		// leader's own), not on its context: there is a leader, whatever an
+		// earlier search concluded.
+		c.stop.leaderless.Store(false)
+	}
+	return wrapTransactionSQLConn(conn, err)
 }
 
 func wrapTransactionSQLConn(conn driver.Conn, err error) (driver.Conn, error) {
