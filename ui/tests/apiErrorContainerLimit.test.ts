@@ -11,8 +11,8 @@ import { APIError, apiErrorText } from "../src/apiError.ts";
 
 async function textFor(lng: "en" | "zh", params: Record<string, unknown>) {
   const i18n = createInstance();
-  const common = JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lng}/common.json`, import.meta.url), "utf8"));
-  await i18n.init({ lng, resources: { [lng]: { common } }, defaultNS: "common", interpolation: { escapeValue: false } });
+  const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lng}/${ns}.json`, import.meta.url), "utf8"));
+  await i18n.init({ lng, resources: { [lng]: { common: read("common"), deploy: read("deploy") } }, defaultNS: "common", interpolation: { escapeValue: false } });
   return apiErrorText((key, options) => i18n.t(key, options), new APIError("CONTAINER_LIMIT_INVALID", params, "fallback", 400));
 }
 

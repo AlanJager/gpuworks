@@ -41,6 +41,7 @@ func TestDockerArgCodesMatchTheirProducer(t *testing.T) {
 		ErrorDockerArgUseEnvField:        deploy.ErrorDockerArgUseEnvField,
 		ErrorDockerArgUseMountField:      deploy.ErrorDockerArgUseMountField,
 		ErrorDockerArgUseEntrypointField: deploy.ErrorDockerArgUseEntrypointField,
+		ErrorDockerArgUseResourceField:   deploy.ErrorDockerArgUseResourceField,
 		ErrorShmSizeWithHostIPC:          deploy.ErrorShmSizeWithHostIPC,
 		ErrorExtraArgsJSONInvalid:        deploy.ErrorExtraArgsJSONInvalid,
 	} {

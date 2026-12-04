@@ -1705,7 +1705,6 @@
     "cannotAllow": "选中的主机不能通过出站白名单放行。",
     "checkFailed": "未能确认选中主机的访问权限，请检查地址后重试。"
   },
-  "containerLimitName": { "cpu": "CPU 上限", "memory": "内存上限" },
   "placementShortfall": {
     "unmet": "{{n}} 个不满足条件",
     "cordoned": "{{n}} 个已停止调度",

@@ -80,18 +80,18 @@ export function BenchmarkSnapshotPanel({ run, expanded = false }: { run: Benchma
 	return <Collapse activeKey={expanded ? ["snapshot"] : activeKeys} onChange={(keys) => setActiveKeys(typeof keys === "string" ? [keys] : keys)} items={[{
 		key: "snapshot", label: t("detail.snapshot"), children: <Space direction="vertical" size={16} style={{ width: "100%" }}>
 			<Typography.Paragraph data-report-exclude copyable={{ text: rawText }} style={{ marginBottom: 0 }}>{t("detail.snapshotCopy")}</Typography.Paragraph>
-			{!snapshot ? <Alert type="info" showIcon message={t("detail.target.legacyMissing")} /> : <Descriptions title={t("detail.snapshotSection.target")} size="small" bordered column={2}>
-				<Descriptions.Item label={t("detail.target.model")}>{value(snapshot.model_source_id || snapshot.model)}</Descriptions.Item>
-				<Descriptions.Item label={t("detail.snapshotField.engine")}>{value(snapshot.engine)}</Descriptions.Item>
-				<Descriptions.Item label={t("detail.snapshotField.image")} span={2}>{value(snapshot.image)}</Descriptions.Item>
-				<Descriptions.Item label={t("detail.snapshotField.commandMode")}>{value(snapshot.command_mode)}</Descriptions.Item>
-				<Descriptions.Item label={t("detail.snapshotField.gpuIndexes")}>{value(snapshot.gpu_indexes)}</Descriptions.Item>
-				<Descriptions.Item label={t("detail.snapshotField.entrypoint")} span={2}><Typography.Text code data-report-config="entrypoint">{value(snapshot.entrypoint)}</Typography.Text></Descriptions.Item>
-				<Descriptions.Item label={t("detail.snapshotField.argv")} span={2}><Typography.Text code data-report-config="argv">{value(snapshot.argv)}</Typography.Text></Descriptions.Item>
-				<Descriptions.Item label={t("detail.snapshotField.env")} span={2}><pre data-report-config="env" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{JSON.stringify(snapshot.env || {}, null, 2)}</pre></Descriptions.Item>
-				<Descriptions.Item label={t("detail.snapshotField.dockerArgs")} span={2}><Typography.Text code data-report-config="docker_args">{value(snapshot.docker_args)}</Typography.Text></Descriptions.Item>
-				<Descriptions.Item label={t("detail.snapshotField.containerLimits")} span={2}>{containerLimitsText(t, snapshot)}</Descriptions.Item>
-			</Descriptions>}
+			{!snapshot ? <Alert type="info" showIcon message={t("detail.target.legacyMissing")} /> : <Descriptions title={t("detail.snapshotSection.target")} size="small" bordered column={2} items={[
+				{ key: "model", label: t("detail.target.model"), children: value(snapshot.model_source_id || snapshot.model) },
+				{ key: "engine", label: t("detail.snapshotField.engine"), children: value(snapshot.engine) },
+				{ key: "image", label: t("detail.snapshotField.image"), span: 2, children: value(snapshot.image) },
+				{ key: "commandMode", label: t("detail.snapshotField.commandMode"), children: value(snapshot.command_mode) },
+				{ key: "gpuIndexes", label: t("detail.snapshotField.gpuIndexes"), children: value(snapshot.gpu_indexes) },
+				{ key: "entrypoint", label: t("detail.snapshotField.entrypoint"), span: 2, children: <Typography.Text code data-report-config="entrypoint">{value(snapshot.entrypoint)}</Typography.Text> },
+				{ key: "argv", label: t("detail.snapshotField.argv"), span: 2, children: <Typography.Text code data-report-config="argv">{value(snapshot.argv)}</Typography.Text> },
+				{ key: "env", label: t("detail.snapshotField.env"), span: 2, children: <pre data-report-config="env" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{JSON.stringify(snapshot.env || {}, null, 2)}</pre> },
+				{ key: "dockerArgs", label: t("detail.snapshotField.dockerArgs"), span: 2, children: <Typography.Text code data-report-config="docker_args">{value(snapshot.docker_args)}</Typography.Text> },
+				{ key: "containerLimits", label: t("detail.snapshotField.containerLimits"), span: 2, children: containerLimitsText(t, snapshot) },
+			]} />}
 			<Descriptions title={t("detail.snapshotSection.dataset")} size="small" bordered column={2}>
 				<Descriptions.Item label={t("wizard.dataset")}>{value(run.dataset?.kind)}</Descriptions.Item>
 				<Descriptions.Item label={t("detail.snapshotField.datasetConfig")}><Typography.Text code data-report-config="dataset">{JSON.stringify(run.dataset)}</Typography.Text></Descriptions.Item>

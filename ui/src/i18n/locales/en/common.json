@@ -1705,7 +1705,6 @@
     "cannotAllow": "A selected host cannot be allowed by the outbound policy.",
     "checkFailed": "A selected host could not be checked. Check the address and try again."
   },
-  "containerLimitName": { "cpu": "CPU limit", "memory": "memory limit" },
   "placementShortfall": {
     "unmet": "{{n}} do not satisfy the requirements",
     "cordoned": "{{n}} cordoned",

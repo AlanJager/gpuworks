@@ -139,7 +139,7 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "PINNED_GPUS_TOO_FEW" && Array.isArray(params.gpus)) params.gpus = params.gpus.join(", ");
   // The server names the resource by its code (cpu, memory); the reader gets
   // its word.
-  if (error.code === "CONTAINER_LIMIT_INVALID") params.resource = t(`containerLimitName.${String(params.resource)}`, { defaultValue: String(params.resource) });
+  if (error.code === "CONTAINER_LIMIT_INVALID") params.resource = t(`deploy:containerLimitName.${String(params.resource)}`, { defaultValue: String(params.resource) });
   if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
   if (error.code === "BENCHMARK_DATASET_TOO_LARGE") {
     // Sizes for a reader: the same formatter every byte count on the page uses.
