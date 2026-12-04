@@ -37,7 +37,7 @@
    - 标记没有过期（决策 4）。
    - `scripts/release-lines.txt` 每行合乎格式、没有重复，恰好有一行 `building:`，它是 `next` 或一条已登记的线。缺少 `building:` 时失败，并写明要补哪一行；检查不会默认按 master 计算窗口。整个文件不存在时（例如还没有登记的旧发布分支），检查只做与窗口无关的项（格式、清单），跳过窗口与过期并写明原因；在 master 上，文件被删掉由下面的基线对比发现。
    - 已知兼容位置的清单 `scripts/compat-sites.txt`（每行一个文件路径和一个声明名）里，每一项都存在、并带着合格的标记。清单里的声明不存在了也失败：兼容代码删了，清单里的这一行一并删掉。新增兼容代码时，同一个 PR 往清单里加一行，评审按「看代码看不出来的约束」核对。
-   - 与 `scripts/check_architecture.sh` 对比 `scripts/arch-constraints.txt` 的方式一样，检查对比与 `origin/master` 的合并基线：`scripts/compat-sites.txt` 的行只能在删除对应代码的同一个 PR 里删，删掉的行对应的声明在当前代码里必须已经不存在；`scripts/release-lines.txt` 的发布线只能追加，`building:` 只能从 `next` 改成一条已登记的线（切分支时）。拿不到基线时（浅克隆、没有 `origin/master`）跳过这一项并写明。对已存在的声明删清单行，与放宽 `arch-constraints.txt` 同等对待，按「改校验」单独核对。
+   - 与 `scripts/check_architecture.sh` 对比 `scripts/arch-constraints.txt` 的方式一样，检查对比与 `origin/master` 的合并基线：`scripts/compat-sites.txt` 的行只能在删除对应代码的同一个 PR 里删，删掉的行对应的声明在当前代码里必须已经不存在；`scripts/release-lines.txt` 的发布线只能追加，`building:` 只能从 `next` 改成一条已登记的线（切分支时）。拿不到基线时（浅克隆、没有 `origin/master`）跳过这一项并写明；实施 PR 把检查放进 GitHub 带完整历史（`fetch-depth: 0`）的 `checks` job，并在 `GPUWORKS_TEST_STRICT=1` 下把没有基线当作失败。对已存在的声明删清单行，与放宽 `arch-constraints.txt` 同等对待，按「改校验」单独核对。
    - 另有 `-preview vYY.M`：列出登记这条发布线之后会过期的标记，不改变检查结果，在登记 PR 之前用来提前删除。
 
    失败信息写出文件、行号、标记原文，以及失败的原因（格式不对、发布线未登记、已过期并给出当前窗口、清单删行而声明仍在）。`scripts/codehealth` 每周报告里的「older-version compatibility」一栏照旧列出像是兼容代码的注释，用来发现漏进清单的位置，它不是门禁。
@@ -86,6 +86,6 @@
 ## 后果
 
 - 每处兼容代码都有明确的删除时机：切出新发布线之前登记它，检查列出过期的位置，它们在同一轮被删除，不进入新的发布线。
-- 实施的 PR 在 master 上新增 `scripts/release-lines.txt`（登记已经切出的 `v26.11`、`v26.12`，`building: next`）；现有的 `release/26.12` 是否补一个提交（加上同样的登记与 `building: v26.12`），由产品负责人另行决定，不在实施 PR 里做。补之前，这个分支上没有登记文件，检查跳过窗口并写明（决策 5），不会按 master 的窗口误判；`release/26.11` 不补登记，它的补丁 tag 照旧构建；给 GWKS-458 清单 A、B、C 三类的每一项逐条给出结论：带上标记（写明依赖它的最新发布线），或者在依赖它的只有早于 `v26.11.0` 的构建时直接删除。D 类（控制面集群旧 schema）列给 HA 引擎的负责人，E 类（迁移）归 GWKS-456。
+- 实施的 PR 在 master 上新增 `scripts/release-lines.txt`（登记已经切出的 `v26.11`、`v26.12`，`building: next`）；现有的 `release/26.12` 是否补一个提交（加上同样的登记与 `building: v26.12`），由产品负责人另行决定，不在实施 PR 里做。补之前，这个分支上没有登记文件，检查跳过窗口并写明（决策 5），不会按 master 的窗口误判；`release/26.11` 不补登记：它的补丁 tag 用这个分支自己的 `scripts/package_release.sh` 构建，其中没有登记检查，所以不受影响；给 GWKS-458 清单 A、B、C 三类的每一项逐条给出结论：带上标记（写明依赖它的最新发布线），或者在依赖它的只有早于 `v26.11.0` 的构建时直接删除。D 类（控制面集群旧 schema）列给 HA 引擎的负责人，E 类（迁移）归 GWKS-456。
 - 同一个 PR 更新 [升级与版本兼容](../how-to/upgrade-and-compatibility.md)：写明支持窗口、跨窗口的分步升级，以及窗口外的对端在兼容删除之后看到什么（例如失败只以英文原文显示、不再有结构化的码，或者某个操作被拒绝）。在 [发布与内嵌资产](../dev/release.md) 的发布步骤里加一步：切分支前先用 `-preview` 删掉要过期的兼容代码，再合入登记新发布线的 PR，从包含它的提交切出分支，并在分支上把 `building:` 改成这条线。在 `CLAUDE.md` 的代码规约里加一条：兼容代码带 `compat: until` 标记并登记在 `scripts/compat-sites.txt`，清单删行与放宽预算同等对待。这一条与 `package_release.sh` 的登记检查都是新增的规则。
 - ADR 0067「取舍」中老 agent 兼容一条按决策 7 修订，本 PR 同时在 ADR 0067 里加注修订。
