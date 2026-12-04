@@ -32,13 +32,16 @@ const (
 	// window below then ages out.
 	memberClockMaxRoundTrip = time.Second
 	// The window is the last memberClockWindow probes of one leader, with
-	// or without a sample. The verdict is the median of the samples in it
-	// and needs memberClockMinSamples of them, so one outlier or a paused VM
-	// does not flip it. With fewer, for instance after three probes in a row
-	// without a sample, there is no verdict: a skew that cannot be measured
-	// does not refuse business.
-	memberClockWindow     = 5
-	memberClockMinSamples = 3
+	// or without a sample. A verdict is the median of the samples in it and
+	// needs memberClockMinSamples of them, so one outlier or a paused VM
+	// does not flip it. A verdict made stands while fewer remain and is
+	// forgotten only after memberClockForgetAfter probes in a row without a
+	// sample: a skew that cannot be measured does not refuse business, and
+	// samples that come and go (round trips around the gate) neither make
+	// nor drop a verdict on every probe.
+	memberClockWindow      = 5
+	memberClockMinSamples  = 3
+	memberClockForgetAfter = 3
 )
 
 // Levels of a member's clock against the leader's.
@@ -96,9 +99,10 @@ type memberClock struct {
 	leader uint64
 	// probes is the window: the last memberClockWindow probes of leader.
 	probes []memberClockSample
-	// level is empty while fewer than memberClockMinSamples probes in the
-	// window are measured; offset and uncertainty are then the median
-	// sample's. measuredAt is when the last sample was taken.
+	// level is empty until memberClockMinSamples probes in the window are
+	// measured, and again once memberClockForgetAfter probes in a row are
+	// not; offset and uncertainty are the median sample's of the last
+	// verdict. measuredAt is when the last sample was taken.
 	level       string
 	offset      time.Duration
 	uncertainty time.Duration
@@ -108,9 +112,10 @@ type memberClock struct {
 // next is the verdict after one more probe of leader at at; sample is what
 // it measured, if anything. Probes of another leader do not count: a new
 // leader is a new reference, so the verdict starts again from nothing and
-// the member is open until it is judged. A verdict whose window no longer
-// holds enough samples is forgotten the same way, and the next one is made
-// without the hysteresis of the old.
+// the member is open until it is judged. A verdict stands, unchanged, while
+// the window holds too few samples to judge again; after
+// memberClockForgetAfter probes in a row without a sample it is forgotten
+// the same way, and the next one is made without the hysteresis of the old.
 func (c *memberClock) next(leader uint64, sample memberClockSample, at time.Time) *memberClock {
 	out := &memberClock{leader: leader}
 	if c != nil && c.leader == leader {
@@ -131,14 +136,27 @@ func (c *memberClock) next(leader uint64, sample memberClockSample, at time.Time
 			measured = append(measured, probe)
 		}
 	}
-	if len(measured) < memberClockMinSamples {
+	switch {
+	case out.level != "" && unmeasuredRun(out.probes) >= memberClockForgetAfter:
 		out.level, out.offset, out.uncertainty = "", 0, 0
+		return out
+	case len(measured) < memberClockMinSamples:
+		// Too few to judge: no verdict yet, or the last one stands.
 		return out
 	}
 	median := medianMemberClockSample(measured)
 	out.offset, out.uncertainty = median.offset, median.uncertainty
 	out.level = memberClockLevel(out.level, median.offset)
 	return out
+}
+
+// unmeasuredRun is how many of the latest probes in a row gave no sample.
+func unmeasuredRun(probes []memberClockSample) int {
+	run := 0
+	for i := len(probes) - 1; i >= 0 && !probes[i].measured; i-- {
+		run++
+	}
+	return run
 }
 
 // closed reports that the member refuses business for its clock.

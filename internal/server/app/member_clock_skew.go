@@ -36,7 +36,8 @@ func (f *memberForward) stampMemberClock(w http.ResponseWriter) {
 // clocks; sample is not measured when the probe gave none. Such a probe
 // still takes its place in the window, so a verdict that stops being
 // measured is forgotten, and a verdict against another leader is dropped:
-// it has no reference any more.
+// it has no reference any more. A probe the member asked answered that it
+// does not lead is not noted: that member is no reference.
 func (f *memberForward) noteMemberClock(leader uint64, sample memberClockSample) {
 	previous := f.clock.Load()
 	next := previous.next(leader, sample, f.wallNow().UTC())
@@ -72,11 +73,11 @@ func (f *memberForward) logMemberClockEdge(previous, next *memberClock) {
 	}
 	switch {
 	case after == "" && next != nil && previous != nil && next.leader == previous.leader:
-		// The same reference, but too few of the last probes measured the
-		// offset: the skew cannot be judged, so it does not refuse business.
+		// The same reference, but the last probes in a row measured nothing:
+		// the skew cannot be judged, so it does not refuse business.
 		f.log.Warn("this member's clock offset from the database leader can no longer be measured; it forgets its verdict and serves until it is measured again",
 			"leader", next.leader, "this_member", f.memberID(), "previous_state", before,
-			"previous_offset_ms", previous.offset.Milliseconds(), "probes", len(next.probes))
+			"previous_offset_ms", previous.offset.Milliseconds(), "probes_without_sample", unmeasuredRun(next.probes))
 	case after == memberClockClosed:
 		f.log.Error("this member's clock differs from the database leader's beyond the limit; it is not ready and refuses business until the clock is corrected",
 			"leader", next.leader, "this_member", f.memberID(), "offset_ms", next.offset.Milliseconds(),

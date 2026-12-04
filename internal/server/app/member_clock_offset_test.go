@@ -205,3 +205,53 @@ func TestMemberClockForgetsAVerdictItCannotMeasure(t *testing.T) {
 		t.Fatalf("10 s judged afresh after forgetting: level %q, want warn", c.level)
 	}
 }
+
+// Decision 12's two thresholds: a verdict is made on 3 samples among the
+// last 5 probes but forgotten only after 3 probes in a row without one.
+// Samples that come and go every other probe (round trips around the 1 s
+// gate) keep 2 or 3 of the last 5 and never 3 misses in a row, so a clock
+// 111 s ahead closes once and stays closed instead of flapping with the
+// count.
+func TestMemberClockKeepsAVerdictWhileSamplesComeAndGo(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0).UTC()
+	ahead := memberClockSample{offset: 111 * time.Second, uncertainty: 400 * time.Millisecond, measured: true}
+	var c *memberClock
+	var levels []string
+	changes := 0
+	for i := range 12 {
+		previous := ""
+		if c != nil {
+			previous = c.level
+		}
+		sample := memberClockSample{}
+		if i%2 == 0 {
+			sample = ahead
+		}
+		c = c.next(1, sample, at.Add(time.Duration(i)*2*time.Second))
+		levels = append(levels, c.level)
+		if c.level != previous {
+			changes++
+		}
+	}
+	if changes != 1 || !c.closed() || c.offset != 111*time.Second {
+		t.Fatalf("levels over 12 alternating probes %q (%d changes), offset %v; want closed once at 111s and kept", levels, changes, c.offset)
+	}
+	for i, level := range levels[4:] {
+		if level != memberClockClosed {
+			t.Fatalf("probe %d: level %q after closing, want closed (levels %q)", i+5, level, levels)
+		}
+	}
+
+	// After a sample, one or two misses in a row keep it; the third
+	// forgets it.
+	c = c.next(1, ahead, at)
+	c = c.next(1, memberClockSample{}, at)
+	c = c.next(1, memberClockSample{}, at)
+	if !c.closed() {
+		t.Fatalf("after 2 probes in a row without a sample: level %q, want closed", c.level)
+	}
+	c = c.next(1, memberClockSample{}, at)
+	if c.level != "" {
+		t.Fatalf("after 3 probes in a row without a sample: level %q, want no verdict", c.level)
+	}
+}

@@ -181,11 +181,13 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 	if ctx.Err() != nil {
 		return
 	}
-	// Every probe counts for the clock, a probe without a sample too.
-	f.noteMemberClock(leader, clock)
 	if !answered {
+		// The member asked does not lead: neither the route verdict nor
+		// the clock verdict learns anything about the leader from it.
 		return
 	}
+	// Every other probe counts for the clock, a probe without a sample too.
+	f.noteMemberClock(leader, clock)
 	previous := f.reach.Load()
 	next := &memberReach{leader: leader}
 	if previous != nil && previous.leader == leader {

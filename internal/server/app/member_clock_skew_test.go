@@ -157,7 +157,9 @@ func TestClockSkewReachAnswerCarriesTheClock(t *testing.T) {
 
 // reachAnswers is a member route on which every reach probe is answered by
 // leader's own serveReach, after lag, and without the clock header while
-// noClock is set (a leader whose executable predates the measurement).
+// noClock is set (a leader whose executable predates the measurement). The
+// answering member's leader observation is kept fresh, as its observation
+// loop would, so slow probes do not turn its answer into not_the_leader.
 type reachAnswers struct {
 	leader  *memberForward
 	lag     atomic.Int64
@@ -171,6 +173,9 @@ func (a *reachAnswers) RoundTrip(r *http.Request) (*http.Response, error) {
 		case <-r.Context().Done():
 			return nil, r.Context().Err()
 		}
+	}
+	if observed := a.leader.observed.Load(); observed != nil {
+		a.leader.observed.Store(&memberLeaderObservation{leader: observed.leader, at: time.Now()})
 	}
 	rec := httptest.NewRecorder()
 	a.leader.serveReach(rec, r.WithContext(withMemberCall(r.Context(), memberCallOwn)))
@@ -224,12 +229,12 @@ func TestClockSkewVerdictForgottenWhenNoLongerMeasured(t *testing.T) {
 			for i := 1; i <= 2; i++ {
 				f.probeLeaderOnce(ctx, 2)
 				if code, refusal := readyz(); code != http.StatusServiceUnavailable || refusal != refusalClockSkew {
-					t.Fatalf("readyz after %d probes without a sample = %d %q, want 503 clock_skew (3 of the last 5 still measured)", i, code, refusal)
+					t.Fatalf("readyz after %d probes without a sample = %d %q, want 503 clock_skew (fewer than 3 probes in a row without a sample)", i, code, refusal)
 				}
 			}
 			f.probeLeaderOnce(ctx, 2)
 			if code, refusal := readyz(); code != http.StatusOK {
-				t.Fatalf("readyz after 3 probes without a sample = %d %q, want 200: a skew no longer measured does not refuse", code, refusal)
+				t.Fatalf("readyz after 3 probes without a sample = %d %q, want 200: a skew no longer measured does not refuse (verdict %+v)", code, refusal, f.clock.Load())
 			}
 			if answer := f.clockAnswer(); answer != nil {
 				t.Fatalf("clock answer %+v after the verdict was forgotten, want none", answer)
@@ -241,6 +246,71 @@ func TestClockSkewVerdictForgottenWhenNoLongerMeasured(t *testing.T) {
 				t.Fatalf("%d warnings about the lost measurement, want 1:\n%s", got, logs.String())
 			}
 		})
+	}
+}
+
+// Decision 12's forget threshold through the probe: a leader whose clock
+// header comes and goes on every other answer, 111 s behind this member,
+// closes readiness once and keeps it closed. Making a verdict takes 3
+// samples of the last 5 probes, forgetting it 3 probes in a row without one,
+// so the count moving between 2 and 3 does not flap readyz or the log.
+func TestClockSkewVerdictHoldsWhileSamplesComeAndGo(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	leader := routedForward(t, 2, "")
+	leader.id = 2
+	answers := &reachAnswers{leader: leader}
+	var logs bytes.Buffer
+	f := routedForward(t, 2, "leader.invalid:1")
+	f.log = slog.New(slog.NewTextHandler(&logs, nil))
+	f.proxies[2] = &httputil.ReverseProxy{Transport: answers}
+	f.now = func() time.Time { return time.Now().Add(111 * time.Second) }
+	handler := f.wrap(ok)
+	var codes []int
+	for i := range 12 {
+		answers.noClock.Store(i%2 == 1)
+		f.probeLeaderOnce(context.Background(), 2)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))
+		codes = append(codes, rec.Code)
+	}
+	for i, code := range codes[4:] {
+		if code != http.StatusServiceUnavailable {
+			t.Fatalf("readyz after probe %d = %d, want 503 clock_skew from the 5th probe on (codes %v)", i+5, code, codes)
+		}
+	}
+	if got := strings.Count(logs.String(), "beyond the limit"); got != 1 {
+		t.Fatalf("%d lines closing for the clock, want 1:\n%s", got, logs.String())
+	}
+	if strings.Contains(logs.String(), "can no longer be measured") {
+		t.Fatalf("the verdict was forgotten while every other probe measured it:\n%s", logs.String())
+	}
+}
+
+// A probe answered 503 not_the_leader came from a member that does not
+// lead: its clock is no reference. It neither makes a verdict against the
+// leader this member observes nor ages one: the window is left as it was.
+func TestClockSkewIgnoresAnAnswerFromAMemberThatDoesNotLead(t *testing.T) {
+	answering := routedForward(t, 3, "")
+	answering.id = 2 // member 2 answers, but it observes member 3 leading
+	answers := &reachAnswers{leader: answering}
+	f := routedForward(t, 2, "leader.invalid:1")
+	f.proxies[2] = &httputil.ReverseProxy{Transport: answers}
+	f.now = func() time.Time { return time.Now().Add(40 * time.Second) }
+	ctx := context.Background()
+	for range 4 {
+		f.probeLeaderOnce(ctx, 2)
+	}
+	if got := f.clock.Load(); got != nil {
+		t.Fatalf("answers that member 2 does not lead made a verdict against it: %+v", got)
+	}
+
+	before := feedMemberClock(t, nil, 2, repeatOffset(40*time.Second, 3)...)
+	f.clock.Store(before)
+	for range 4 {
+		f.probeLeaderOnce(ctx, 2)
+	}
+	if got := f.clock.Load(); got != before {
+		t.Fatalf("answers that member 2 does not lead changed the verdict from %+v to %+v", before, got)
 	}
 }
 
