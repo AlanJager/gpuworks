@@ -166,6 +166,9 @@ func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval t
 			runTransportAuthorization(ctx, a.closedTransportAuthorizationRefresh(a.store.RefreshTransportAuthorization), a.log, time.Second, 5*time.Second)
 		})
 	}
+	if runtime, ok := a.ha.(*memberRuntime); ok && !a.legacyClosed {
+		runtime.startCertificateRenewal(ctx, a, &control)
+	}
 	if !a.legacyClosed {
 		// Each complete material iteration belongs to enrollment's tracker.
 		// Its bounded Close retains unresolved work for a later App.Close.
