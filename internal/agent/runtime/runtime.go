@@ -244,7 +244,20 @@ type WorkloadSpec struct {
 	// persistent mutations such as Ascend device-share remain in the instance
 	// timeline instead of being visible only in agent logs.
 	PreparationNotes []string
-	// dGPU injection rides on these fields; it needs no interface change.
+	// InheritImagePreload asks a runtime that materializes the image later to
+	// append its original LD_PRELOAD to the platform libraries in Env.
+	InheritImagePreload bool
+}
+
+// PrependLoaderLibrary places a required library first in an LD_PRELOAD list.
+func PrependLoaderLibrary(library, existing string) string {
+	libs := []string{library}
+	for _, entry := range strings.Fields(strings.ReplaceAll(existing, ":", " ")) {
+		if entry != library {
+			libs = append(libs, entry)
+		}
+	}
+	return strings.Join(libs, ":")
 }
 
 // Status is a container's observed state.
