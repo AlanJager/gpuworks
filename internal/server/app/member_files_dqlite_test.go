@@ -93,7 +93,7 @@ func newStreamCluster(t *testing.T) *streamCluster {
 // and serves it on a new loopback address.
 func (c *streamCluster) start(m *streamMember) {
 	c.t.Helper()
-	m.runtime = &memberRuntime{business: m.app, borrowed: true, refusals: newBusinessRefusals(), bundle: &enrollmentBundle{}}
+	m.runtime = &memberRuntime{business: m.app, borrowed: true, refusals: newBusinessRefusals(), bundle: &enrollmentBundle{}, route: &memberRoute{}}
 	m.app.ha = m.runtime
 	_ = m.app.memberHandler(http.NotFoundHandler())
 	forward := m.runtime.forward

@@ -87,6 +87,9 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 	a.joinedRaft, a.businessHTTP = session, gate
 	if source, ok := session.(clusterUpgradeProgressSource); ok {
 		gate.upgradeProgress = newClusterUpgradeProgress(source)
+		if runtime.route != nil {
+			gate.upgradeProgress.builds = runtime.route.builds
+		}
 	}
 	return a
 }

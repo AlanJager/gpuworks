@@ -28,6 +28,7 @@ const (
 	clusterUpgradeWaiting    = "waiting"    // this executable is ahead of the schema and waits for the window
 	clusterUpgradeWindow     = "window"     // the cluster is closed for the upgrade
 	clusterUpgradeMigrating  = "migrating"  // the leader is applying migrations
+	clusterUpgradeRolling    = "rolling"    // the schema stays, and the members run different builds
 	clusterUpgradeUnobserved = "unobserved" // this member could not read the upgrade facts now
 )
 
@@ -42,9 +43,10 @@ type clusterUpgradeProgressDocument struct {
 		Applied int `json:"applied"`
 		Known   int `json:"known"`
 	} `json:"schema"`
-	// Members counts admitted members, those whose last report equals the
-	// answering executable's migration lists, and those that repeated their
-	// report recently.
+	// Members counts admitted members, those on the answering executable's
+	// target, and those that repeated their report recently. The target is
+	// the answering executable's migration lists while the schema changes,
+	// and its build in a rolling upgrade.
 	Members struct {
 		Total    int `json:"total"`
 		OnTarget int `json:"on_target"`
@@ -63,6 +65,10 @@ type clusterUpgradeProgressSource interface {
 type clusterUpgradeProgress struct {
 	source clusterUpgradeProgressSource
 	now    func() time.Time
+	// builds counts the members that run this executable's build (itself
+	// included) and those that run another, as far as they answer; ok is
+	// false when the members cannot be asked. nil asks nobody.
+	builds func(context.Context) (same, other int, ok bool)
 
 	mu   sync.Mutex
 	at   time.Time
@@ -119,6 +125,17 @@ func (p *clusterUpgradeProgress) observe(ctx context.Context) clusterUpgradeProg
 		// The reports are removed when an upgrade finishes; with nothing
 		// pending every member that serves is on this schema.
 		doc.Members.OnTarget = doc.Members.Total
+		if p.builds == nil {
+			break
+		}
+		// Members on two builds with one schema: a rolling upgrade, or one
+		// that stopped part way. A member that does not answer is not
+		// counted; while it is the only one replaced the members that do
+		// answer agree, and the document says idle.
+		if same, other, ok := p.builds(attempt); ok && other > 0 {
+			doc.State = clusterUpgradeRolling
+			doc.Members.OnTarget = same
+		}
 	}
 	return doc
 }

@@ -75,6 +75,9 @@ type memberForward struct {
 	// at a time.
 	files     func(name string) (MemberFileReceiver, bool)
 	fileLocks memberFileLocks
+	// build is the build this member tells its peers it runs; empty is
+	// this executable's (memberBuild).
+	build string
 	// agents keeps agent connections this member accepted attached to the
 	// member that leads; nil serves them like any other request.
 	agents *memberAgentRelay
@@ -285,6 +288,12 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 		// The probe of the route is answered by the member it reaches.
 		if r.URL.Path == memberReachPath {
 			f.serveReach(w, r)
+			return
+		}
+		// Which build this member runs, for the progress document of a
+		// rolling upgrade (cluster_upgrade_rolling.go).
+		if r.URL.Path == memberBuildPath {
+			f.serveBuild(w, r)
 			return
 		}
 		http.NotFound(w, r)
