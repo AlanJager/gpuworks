@@ -244,7 +244,7 @@ func instancePod(spec runtime.WorkloadSpec, o podOptions) (kubeapi.Pod, error) {
 	c := kubeapi.Container{
 		Name: ContainerName, Image: spec.Image, ImagePullPolicy: "IfNotPresent",
 		Command: spec.Entrypoint, Args: spec.Cmd,
-		Resources: &kubeapi.Resources{Requests: map[string]string{"cpu": "500m", "memory": "1Gi"}},
+		Resources: &kubeapi.Resources{Requests: platformRequests()},
 	}
 	if len(tr.Devices) > 0 && !tr.Privileged {
 		c.Resources.Limits = map[string]string{}
@@ -252,6 +252,7 @@ func instancePod(spec runtime.WorkloadSpec, o podOptions) (kubeapi.Pod, error) {
 			c.Resources.Requests[r], c.Resources.Limits[r] = n, n
 		}
 	}
+	applyResourceLimits(c.Resources, spec.Resources)
 	for _, k := range keys {
 		c.Env = append(c.Env, kubeapi.EnvVar{Name: k, Value: env[k]})
 	}

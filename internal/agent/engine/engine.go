@@ -53,6 +53,9 @@ type Engine struct {
 	// startStall configures the watch for a start that makes no progress
 	// (start_stall.go); the zero value uses its constants.
 	startStall startStall
+	// resourceLimits is whether the current runtime can enforce a launch's
+	// container limits (resource_limits.go).
+	resourceLimits resourceLimitsVerdict
 
 	mu          sync.Mutex
 	assetMu     sync.Mutex // serializes content-addressed cache publication
@@ -428,6 +431,7 @@ func toWorkloadSpec(spec proto.InstanceDesiredState, name string) runtime.Worklo
 		ShmBytes:    spec.ShmBytes,
 		Ports:       spec.Ports,
 		DockerArgs:  spec.DockerArgs,
+		Resources:   workloadResources(spec.Resources),
 	}
 	for _, m := range spec.Mounts {
 		ws.Mounts = append(ws.Mounts, runtime.Mount{Source: m.Source, Volume: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly})

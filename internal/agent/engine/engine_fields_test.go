@@ -68,7 +68,8 @@ var perInstanceEngineFields = map[string]bool{
 }
 
 var notPerInstanceEngineFields = map[string]string{
-	"driver": "a dependency", "hostRuntimeFacts": "a dependency", "prober": "a dependency",
+	"resourceLimits": "the current runtime's answer on container limits; it goes with the driver",
+	"driver":         "a dependency", "hostRuntimeFacts": "a dependency", "prober": "a dependency",
 	"report": "a dependency", "log": "a dependency", "runtimeMounts": "a dependency",
 	"extractLibvgpu": "a dependency", "checkPorts": "a dependency",
 	"captureObservationConnection": "a dependency", "reportRuntimeObservation": "a dependency",

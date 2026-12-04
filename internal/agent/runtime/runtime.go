@@ -238,7 +238,10 @@ type WorkloadSpec struct {
 	Labels      map[string]string
 	HostNetwork bool
 	ShmBytes    int64
-	Ports       []int // published ports (ignored under host network)
+	// Resources are the container's CPU and memory limits; the zero value
+	// is none. Only a driver whose entry says ResourceLimits renders them.
+	Resources ResourceLimits
+	Ports     []int // published ports (ignored under host network)
 	// PreparationNotes are factual host/runtime changes or checks performed
 	// while constructing the workload. The engine reports them before launch so
 	// persistent mutations such as Ascend device-share remain in the instance
