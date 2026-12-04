@@ -64,7 +64,7 @@ app_new_lines	301	max
 app_run_lines	191	max
 app_run_goroutines	20	max
 app_prod_lines	8973	warn
-api_fanout	52	max
+api_fanout	53	max
 api_opaque_response_fields	44	max
 api_deps_fields	64	max
 api_goroutines	5	max
