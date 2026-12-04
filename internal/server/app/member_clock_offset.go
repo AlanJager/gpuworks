@@ -2,7 +2,6 @@ package app
 
 import (
 	"slices"
-	"strconv"
 	"time"
 )
 
@@ -12,10 +11,9 @@ import (
 // (docs/adr/0109-member-serving-state.md, decision 12). Every member compares
 // replicated expiry times (sessions, sign-in tickets, tokens, certificates)
 // with its own clock; the limit bounds how wrong those comparisons can be.
-
-// memberClockHeader carries the answering member's wall clock, in Unix
-// milliseconds, on both answers of the member route's reach probe.
-const memberClockHeader = "X-Gpuworks-Member-Time"
+// The leader puts its clock on its reach answers in
+// enrollment.ClusterDiagnosticsClockHeader, the header a diagnostics part
+// already carries it in.
 
 const (
 	// memberClockWarnAfter is the soft limit: beyond it the member warns and
@@ -29,11 +27,16 @@ const (
 	// they protect do not grow when storage slows down.
 	memberClockCloseAfter = 30 * time.Second
 	// memberClockMaxRoundTrip bounds a kept sample's error to half of it,
-	// a tenth of the soft limit.
+	// a tenth of the soft limit. It is not stretched by the tier: it bounds
+	// the error, and a probe slower than it gives no sample, which the
+	// window below then ages out.
 	memberClockMaxRoundTrip = time.Second
-	// The verdict is the median of the last memberClockWindow samples and
-	// needs memberClockMinSamples of them, so one outlier or a paused VM
-	// does not flip it.
+	// The window is the last memberClockWindow probes of one leader, with
+	// or without a sample. The verdict is the median of the samples in it
+	// and needs memberClockMinSamples of them, so one outlier or a paused VM
+	// does not flip it. With fewer, for instance after three probes in a row
+	// without a sample, there is no verdict: a skew that cannot be measured
+	// does not refuse business.
 	memberClockWindow     = 5
 	memberClockMinSamples = 3
 )
@@ -45,26 +48,34 @@ const (
 	memberClockClosed = "closed"
 )
 
-// memberClockSample is one measurement: this member's clock minus the
-// leader's (positive when this member is fast), true to within uncertainty.
+// memberClockSample is one probe in the window. When measured it holds this
+// member's clock minus the leader's (positive when this member is fast),
+// true to within uncertainty; a probe that gave no sample is not measured.
 type memberClockSample struct {
 	offset      time.Duration
 	uncertainty time.Duration
+	measured    bool
 }
 
 // memberClockSampleOf measures one probe: sent and received are this
 // member's clock just before the request and just after the answer's header,
-// and header is the answer's memberClockHeader. The leader read its clock
-// between the two, so the true offset is within half the round trip of the
-// midpoint's. A probe with no or a malformed header, a round trip of
-// memberClockMaxRoundTrip or more, or a negative one (the clock was stepped
-// during the probe) is no sample.
+// and header is the answer's enrollment.ClusterDiagnosticsClockHeader
+// (RFC 3339 with nanoseconds). The leader read its clock between the two, so
+// the true offset is within half the round trip of the midpoint's, the same
+// placement a diagnostics collection makes. A probe with no or a malformed
+// header, or a round trip of memberClockMaxRoundTrip or more, is no sample.
+//
+// sent and received carry the monotonic reading of time.Now, so the round
+// trip is monotonic: a step of the wall clock during the probe does not
+// change it, and only shifts this one sample's offset, which the median
+// outvotes. A negative round trip cannot come from such readings and is
+// refused only as a guard against an injected clock.
 func memberClockSampleOf(sent, received time.Time, header string) (memberClockSample, bool) {
 	if header == "" {
 		return memberClockSample{}, false
 	}
-	leaderMillis, err := strconv.ParseInt(header, 10, 64)
-	if err != nil || leaderMillis <= 0 {
+	leaderClock, err := time.Parse(time.RFC3339Nano, header)
+	if err != nil || leaderClock.IsZero() {
 		return memberClockSample{}, false
 	}
 	roundTrip := received.Sub(sent)
@@ -73,44 +84,58 @@ func memberClockSampleOf(sent, received time.Time, header string) (memberClockSa
 	}
 	midpoint := sent.Add(roundTrip / 2)
 	return memberClockSample{
-		offset:      midpoint.Sub(time.UnixMilli(leaderMillis)),
+		offset:      midpoint.Sub(leaderClock),
 		uncertainty: roundTrip / 2,
+		measured:    true,
 	}, true
 }
 
 // memberClock is the verdict on this member's clock against one leader. A
 // value is never changed once published; next returns a new one.
 type memberClock struct {
-	leader  uint64
-	samples []memberClockSample
-	// level is empty until memberClockMinSamples samples are in; offset and
-	// uncertainty are then the median sample's.
+	leader uint64
+	// probes is the window: the last memberClockWindow probes of leader.
+	probes []memberClockSample
+	// level is empty while fewer than memberClockMinSamples probes in the
+	// window are measured; offset and uncertainty are then the median
+	// sample's. measuredAt is when the last sample was taken.
 	level       string
 	offset      time.Duration
 	uncertainty time.Duration
 	measuredAt  time.Time
 }
 
-// next is the verdict after one more sample against leader, measured at at.
-// Samples against another leader do not count: a new leader is a new
-// reference, so the verdict starts again from nothing and the member is
-// open until it is judged.
+// next is the verdict after one more probe of leader at at; sample is what
+// it measured, if anything. Probes of another leader do not count: a new
+// leader is a new reference, so the verdict starts again from nothing and
+// the member is open until it is judged. A verdict whose window no longer
+// holds enough samples is forgotten the same way, and the next one is made
+// without the hysteresis of the old.
 func (c *memberClock) next(leader uint64, sample memberClockSample, at time.Time) *memberClock {
 	out := &memberClock{leader: leader}
 	if c != nil && c.leader == leader {
-		out.samples = append(out.samples, c.samples...)
-		out.level = c.level
+		out.probes = append(out.probes, c.probes...)
+		out.level, out.measuredAt = c.level, c.measuredAt
+		out.offset, out.uncertainty = c.offset, c.uncertainty
 	}
-	out.samples = append(out.samples, sample)
-	if len(out.samples) > memberClockWindow {
-		out.samples = out.samples[len(out.samples)-memberClockWindow:]
+	out.probes = append(out.probes, sample)
+	if len(out.probes) > memberClockWindow {
+		out.probes = out.probes[len(out.probes)-memberClockWindow:]
 	}
-	out.measuredAt = at
-	if len(out.samples) < memberClockMinSamples {
-		out.level = ""
+	if sample.measured {
+		out.measuredAt = at
+	}
+	measured := make([]memberClockSample, 0, len(out.probes))
+	for _, probe := range out.probes {
+		if probe.measured {
+			measured = append(measured, probe)
+		}
+	}
+	if len(measured) < memberClockMinSamples {
+		out.level, out.offset, out.uncertainty = "", 0, 0
 		return out
 	}
-	median := medianMemberClockSample(out.samples)
+	median := medianMemberClockSample(measured)
 	out.offset, out.uncertainty = median.offset, median.uncertainty
 	out.level = memberClockLevel(out.level, median.offset)
 	return out

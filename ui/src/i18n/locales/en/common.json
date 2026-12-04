@@ -1007,7 +1007,7 @@
     "CLUSTER_REQUEST_INVALID": "The cluster enrollment request is invalid.",
     "CLUSTER_UNAVAILABLE": "The cluster enrollment service is unavailable.",
     "CLUSTER_UPGRADE_IN_PROGRESS": "The control plane is being upgraded. Try again shortly.",
-    "CLOCK_SKEW": "This member's clock differs from the cluster leader's by {{offset_ms}} ms, more than the {{limit_ms}} ms limit. Correct its time synchronization; it reopens by itself.",
+    "CLUSTER_CLOCK_SKEW": "This member's clock differs from the cluster leader's by {{offset_ms}} ms, more than the {{limit_ms}} ms limit. Correct its time synchronization; it reopens by itself.",
     "CLUSTER_INVITATION_REQUIRED": "Cluster enrollment requires an invitation.",
     "CLUSTER_IDENTITY_MISMATCH": "The cluster identity does not match the invitation.",
     "CLUSTER_ADMISSION_REJECTED": "The cluster rejected this enrollment.",

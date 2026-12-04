@@ -4,19 +4,19 @@ package app
 
 import (
 	"net/http"
-	"strconv"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // The member clock verdict (member_clock_offset.go) on the member route: the
 // leader stamps its answers to the reach probe with its wall clock, a member
 // that does not lead samples its offset on each probe, and while the verdict
-// is closed readiness and business answer 503 CLOCK_SKEW. The leader is the
-// reference and never judges itself.
+// is closed readiness and business answer 503 CLUSTER_CLOCK_SKEW. The leader
+// is the reference and never judges itself.
 
 // wallNow is this member's wall clock: the clock its expiry comparisons use.
 func (f *memberForward) wallNow() time.Time {
@@ -26,23 +26,19 @@ func (f *memberForward) wallNow() time.Time {
 	return time.Now()
 }
 
-// stampMemberClock puts this member's wall clock on a reach answer.
+// stampMemberClock puts this member's wall clock on a reach answer, in the
+// header and format a diagnostics part carries it.
 func (f *memberForward) stampMemberClock(w http.ResponseWriter) {
-	w.Header().Set(memberClockHeader, strconv.FormatInt(f.wallNow().UnixMilli(), 10))
+	w.Header().Set(enrollment.ClusterDiagnosticsClockHeader, f.wallNow().UTC().Format(time.RFC3339Nano))
 }
 
 // noteMemberClock records what one probe of leader's route said about the
-// clocks. A probe that gave no sample changes nothing, except that a verdict
-// against another leader is dropped: it has no reference any more.
-func (f *memberForward) noteMemberClock(leader uint64, sample memberClockSample, sampled bool) {
+// clocks; sample is not measured when the probe gave none. Such a probe
+// still takes its place in the window, so a verdict that stops being
+// measured is forgotten, and a verdict against another leader is dropped:
+// it has no reference any more.
+func (f *memberForward) noteMemberClock(leader uint64, sample memberClockSample) {
 	previous := f.clock.Load()
-	if !sampled {
-		if previous != nil && previous.leader != leader {
-			f.clock.Store(nil)
-			f.logMemberClockEdge(previous, nil)
-		}
-		return
-	}
 	next := previous.next(leader, sample, f.wallNow().UTC())
 	f.clock.Store(next)
 	f.logMemberClockEdge(previous, next)
@@ -74,16 +70,22 @@ func (f *memberForward) logMemberClockEdge(previous, next *memberClock) {
 	if before == after || (quiet(before) && quiet(after)) {
 		return
 	}
-	switch after {
-	case memberClockClosed:
+	switch {
+	case after == "" && next != nil && previous != nil && next.leader == previous.leader:
+		// The same reference, but too few of the last probes measured the
+		// offset: the skew cannot be judged, so it does not refuse business.
+		f.log.Warn("this member's clock offset from the database leader can no longer be measured; it forgets its verdict and serves until it is measured again",
+			"leader", next.leader, "this_member", f.memberID(), "previous_state", before,
+			"previous_offset_ms", previous.offset.Milliseconds(), "probes", len(next.probes))
+	case after == memberClockClosed:
 		f.log.Error("this member's clock differs from the database leader's beyond the limit; it is not ready and refuses business until the clock is corrected",
 			"leader", next.leader, "this_member", f.memberID(), "offset_ms", next.offset.Milliseconds(),
 			"uncertainty_ms", next.uncertainty.Milliseconds(), "limit_ms", memberClockCloseAfter.Milliseconds())
-	case memberClockWarn:
+	case after == memberClockWarn:
 		f.log.Warn("this member's clock differs from the database leader's; correct its time synchronization",
 			"leader", next.leader, "this_member", f.memberID(), "offset_ms", next.offset.Milliseconds(),
 			"uncertainty_ms", next.uncertainty.Milliseconds(), "warn_ms", memberClockWarnAfter.Milliseconds())
-	case memberClockOK:
+	case after == memberClockOK:
 		f.log.Info("this member's clock agrees with the database leader's again", "leader", next.leader,
 			"this_member", f.memberID(), "offset_ms", next.offset.Milliseconds())
 	default:
@@ -94,8 +96,8 @@ func (f *memberForward) logMemberClockEdge(previous, next *memberClock) {
 
 // refuseClockSkew answers a request on the public listener at once while this
 // member's clock verdict is closed: readiness and business both get 503
-// CLOCK_SKEW. The leader never refuses for its own clock. Without a known
-// leader the verdict stands.
+// CLUSTER_CLOCK_SKEW. The leader never refuses for its own clock. Without a
+// known leader the verdict stands: no probe runs to age it.
 func (f *memberForward) refuseClockSkew(w http.ResponseWriter, r *http.Request) bool {
 	if !f.routed() {
 		return false

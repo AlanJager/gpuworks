@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/enrollment"
 )
 
 // A member that does not lead is ready only while it can hand business to
@@ -174,14 +175,14 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 	f.mu.Unlock()
 	reached, answered := false, true
 	var clock memberClockSample
-	sampled := false
 	if proxy != nil {
-		reached, answered, clock, sampled = f.askReach(ctx, proxy, address)
+		reached, answered, clock = f.askReach(ctx, proxy, address)
 	}
 	if ctx.Err() != nil {
 		return
 	}
-	f.noteMemberClock(leader, clock, sampled)
+	// Every probe counts for the clock, a probe without a sample too.
+	f.noteMemberClock(leader, clock)
 	if !answered {
 		return
 	}
@@ -255,32 +256,33 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 //     answers its unknown path 400 or 404 (a rolling upgrade that reaches
 //     the followers first).
 //
-// sample is this member's clock offset from the answering member's, when the
-// answer carried its clock (sampled).
-func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReverseProxy, address string) (reached, answered bool, sample memberClockSample, sampled bool) {
+// sample is this member's clock offset from the answering member's; it is
+// measured only when the answer carried that member's clock and came back
+// within memberClockMaxRoundTrip.
+func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReverseProxy, address string) (reached, answered bool, sample memberClockSample) {
 	if address == "" {
-		return false, true, sample, false
+		return false, true, sample
 	}
 	attempt, cancel := context.WithTimeout(withMemberReachProbe(ctx), cluster.ProcessStorageTier().Stretch(memberReachTimeout))
 	defer cancel()
 	request, err := http.NewRequestWithContext(attempt, http.MethodGet, "https://"+address+memberReachPath, nil)
 	if err != nil {
-		return false, true, sample, false
+		return false, true, sample
 	}
 	sent := f.wallNow()
 	response, err := proxy.Transport.RoundTrip(request)
 	received := f.wallNow()
 	if err != nil {
-		return false, true, sample, false
+		return false, true, sample
 	}
 	response.Body.Close()
-	sample, sampled = memberClockSampleOf(sent, received, response.Header.Get(memberClockHeader))
+	sample, _ = memberClockSampleOf(sent, received, response.Header.Get(enrollment.ClusterDiagnosticsClockHeader))
 	switch {
 	case response.StatusCode == http.StatusForbidden:
-		return false, true, sample, sampled
+		return false, true, sample
 	case response.StatusCode == http.StatusServiceUnavailable && response.Header.Get(businessRefusalHeader) != "":
-		return false, false, sample, sampled
+		return false, false, sample
 	default:
-		return true, true, sample, sampled
+		return true, true, sample
 	}
 }

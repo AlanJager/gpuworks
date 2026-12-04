@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strconv"
 	"testing"
 	"time"
 )
@@ -12,7 +11,7 @@ func feedMemberClock(t *testing.T, c *memberClock, leader uint64, offsets ...tim
 	t.Helper()
 	at := time.Unix(1_800_000_000, 0).UTC()
 	for _, offset := range offsets {
-		c = c.next(leader, memberClockSample{offset: offset, uncertainty: 3 * time.Millisecond}, at)
+		c = c.next(leader, memberClockSample{offset: offset, uncertainty: 3 * time.Millisecond, measured: true}, at)
 	}
 	return c
 }
@@ -90,8 +89,8 @@ func TestMemberClockMedianNeedsMinimumSamples(t *testing.T) {
 	if c.closed() || c.offset != 2*time.Second || c.level != memberClockOK {
 		t.Fatalf("outlier: level %q offset %v, want ok at 2s", c.level, c.offset)
 	}
-	if len(c.samples) != memberClockWindow {
-		t.Fatalf("window holds %d samples, want %d", len(c.samples), memberClockWindow)
+	if len(c.probes) != memberClockWindow {
+		t.Fatalf("window holds %d probes, want %d", len(c.probes), memberClockWindow)
 	}
 	// The window slides: three more samples push the outlier and the first
 	// two out, and three large ones of the last five are a majority.
@@ -114,24 +113,25 @@ func TestMemberClockLeaderChangeStartsAgain(t *testing.T) {
 		t.Fatalf("level %q, want closed", c.level)
 	}
 	c = feedMemberClock(t, c, 2, 40*time.Second)
-	if c.closed() || c.level != "" || c.leader != 2 || len(c.samples) != 1 {
-		t.Fatalf("after leader change: leader %d level %q samples %d, want leader 2, no verdict, 1 sample", c.leader, c.level, len(c.samples))
+	if c.closed() || c.level != "" || c.leader != 2 || len(c.probes) != 1 {
+		t.Fatalf("after leader change: leader %d level %q probes %d, want leader 2, no verdict, 1 probe", c.leader, c.level, len(c.probes))
 	}
 }
 
-// Only probes with a round trip under 1 s and a well-formed leader clock are
-// samples; the offset is from the midpoint, the uncertainty half the trip.
+// Only probes with a round trip under 1 s and a well-formed leader clock
+// (RFC 3339 with nanoseconds, as a diagnostics part carries it) are samples;
+// the offset is from the midpoint, the uncertainty half the trip.
 func TestMemberClockSampleRoundTripGate(t *testing.T) {
 	sent := time.UnixMilli(1_800_000_000_000)
-	leaderAt := sent.Add(-40 * time.Second) // this member is 40 s fast
-	header := strconv.FormatInt(leaderAt.UnixMilli(), 10)
+	leaderAt := sent.Add(-40*time.Second + 250*time.Microsecond) // this member is about 40 s fast
+	header := leaderAt.UTC().Format(time.RFC3339Nano)
 
 	sample, ok := memberClockSampleOf(sent, sent.Add(200*time.Millisecond), header)
-	if !ok {
+	if !ok || !sample.measured {
 		t.Fatal("200 ms round trip: no sample")
 	}
-	if want := 40*time.Second + 100*time.Millisecond; sample.offset != want {
-		t.Fatalf("offset %v, want %v", sample.offset, want)
+	if want := 40*time.Second + 100*time.Millisecond - 250*time.Microsecond; sample.offset != want {
+		t.Fatalf("offset %v, want %v (sub-millisecond precision kept)", sample.offset, want)
 	}
 	if sample.uncertainty != 100*time.Millisecond {
 		t.Fatalf("uncertainty %v, want 100ms", sample.uncertainty)
@@ -143,16 +143,65 @@ func TestMemberClockSampleRoundTripGate(t *testing.T) {
 		received time.Time
 		header   string
 	}{
-		"1 s round trip":     {sent.Add(time.Second), header},
-		"3 s round trip":     {sent.Add(3 * time.Second), header},
-		"negative trip":      {sent.Add(-time.Millisecond), header},
-		"no header":          {sent.Add(time.Millisecond), ""},
-		"malformed header":   {sent.Add(time.Millisecond), "12:00"},
-		"zero leader clock":  {sent.Add(time.Millisecond), "0"},
-		"negative leader ms": {sent.Add(time.Millisecond), "-5"},
+		"1 s round trip":    {sent.Add(time.Second), header},
+		"3 s round trip":    {sent.Add(3 * time.Second), header},
+		"negative trip":     {sent.Add(-time.Millisecond), header},
+		"no header":         {sent.Add(time.Millisecond), ""},
+		"unix milliseconds": {sent.Add(time.Millisecond), "1799999960000"},
+		"malformed header":  {sent.Add(time.Millisecond), "12:00"},
+		"zero leader clock": {sent.Add(time.Millisecond), time.Time{}.Format(time.RFC3339Nano)},
+		"no time zone":      {sent.Add(time.Millisecond), "2027-01-15 08:00:00"},
 	} {
-		if sample, ok := memberClockSampleOf(sent, tc.received, tc.header); ok {
+		if sample, ok := memberClockSampleOf(sent, tc.received, tc.header); ok || sample.measured {
 			t.Errorf("%s: sample %+v, want none", name, sample)
 		}
+	}
+}
+
+// Decision 12's window: a probe without a sample still takes its place.
+// A closed verdict survives two such probes (three samples of the last five
+// remain) and is forgotten on the third, so a skew that is no longer
+// measured does not keep the member closed; judging again needs three new
+// samples and starts without the old hysteresis.
+func TestMemberClockForgetsAVerdictItCannotMeasure(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0).UTC()
+	c := feedMemberClock(t, nil, 1, repeatOffset(40*time.Second, 3)...)
+	measuredAt := c.measuredAt
+	miss := memberClockSample{}
+	for i := 1; i <= 2; i++ {
+		c = c.next(1, miss, at.Add(time.Duration(i)*time.Minute))
+		if !c.closed() || c.offset != 40*time.Second {
+			t.Fatalf("after %d probes without a sample: level %q offset %v, want closed at 40s", i, c.level, c.offset)
+		}
+		if !c.measuredAt.Equal(measuredAt) {
+			t.Fatalf("a probe without a sample moved measured_at to %v", c.measuredAt)
+		}
+	}
+	c = c.next(1, miss, at.Add(3*time.Minute))
+	if c.closed() || c.level != "" || c.offset != 0 {
+		t.Fatalf("after 3 probes without a sample: level %q offset %v, want no verdict", c.level, c.offset)
+	}
+	// Two new samples are not enough: the window holds two of five.
+	c = feedMemberClock(t, c, 1, 40*time.Second, 40*time.Second)
+	if c.level != "" {
+		t.Fatalf("2 new samples after forgetting: level %q, want no verdict", c.level)
+	}
+	c = feedMemberClock(t, c, 1, 40*time.Second)
+	if !c.closed() {
+		t.Fatalf("3 new samples at 40 s: level %q, want closed", c.level)
+	}
+	// Forgotten at 10 s, judged again at 10 s: a warning, not the old
+	// closed verdict's hysteresis.
+	c = feedMemberClock(t, nil, 1, repeatOffset(40*time.Second, 3)...)
+	c = feedMemberClock(t, c, 1, repeatOffset(10*time.Second, 5)...)
+	if !c.closed() {
+		t.Fatalf("corrected part way: level %q, want closed", c.level)
+	}
+	for range 3 {
+		c = c.next(1, miss, at)
+	}
+	c = feedMemberClock(t, c, 1, repeatOffset(10*time.Second, 3)...)
+	if c.level != memberClockWarn {
+		t.Fatalf("10 s judged afresh after forgetting: level %q, want warn", c.level)
 	}
 }
