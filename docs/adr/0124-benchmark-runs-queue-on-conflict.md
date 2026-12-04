@@ -44,13 +44,13 @@ GWKS-473 的要求是「支持按资源冲突排队执行任务」：两个评�
    - 优先级、手工调整顺序不在 v1：它们需要新的持久化排位。
 
 4. **准入只有两个入口，都是 `store` 里的一个写事务。**
-   - **创建时。** `CreateBenchmarkRun(run, policy)` 在一个事务里按状态索引读 `queued`、`pending`、`running` 的运行（沿用 `ActiveBenchmarkRuns` 的读法，加上 `queued`），批量查出目标节点，套用决策 3 的规则，然后插入为 `pending`（可以准入，或 `start`）、`queued`（`queue`），或者不插入、返回冲突（`refuse`）。SQLite 与 dqlite 的写事务是串行的，两个同时到达的创建不会都看到「没有冲突」，今天检查与创建之间的竞争就此关闭，不需要进程内的锁。直接以 `pending` 创建的运行，`admitted_at` 等于 `created_at`。
+   - **创建时。** `CreateBenchmarkRun(run, policy)` 在一个事务里按状态索引读 `queued`、`pending`、`running` 的运行（沿用 `ActiveBenchmarkRuns` 的读法，加上 `queued`），批量查出目标节点，套用决策 3 的规则，然后插入为 `pending`（可以准入，或 `start`）、`queued`（`queue`），或者不插入、返回冲突（`refuse`）。写事务是串行的，两个同时到达的创建不会都看到「没有冲突」，今天检查与创建之间的竞争就此关闭，不需要进程内的锁：单机上 store 只有一个写连接（`database_open.go` 的 `SetMaxOpenConns(1)`，`AIConfig` 的先读后写依据的也是这一点）；集群上写事务在 dqlite leader 上串行，而创建与准入都只在 leader 进程里发生。读完之后写入时遇到忙（busy）的事务整体重试，不作为错误返回给用户。直接以 `pending` 创建的运行，`admitted_at` 等于 `created_at`。
    - **准入循环。** 它只在 leader 上运行（决策 6），每一轮：
      1. 读 `queued`、`pending`、`running` 的运行，用规则算出这一轮可以准入的候选；
      2. 为每个候选重新检查目标，取目标快照（决策 5）；
      3. 一个写事务 `AdmitBenchmarkRuns`：把等待超过上限的排队运行写成 `canceled`；把目标已不存在的候选写成 `failed`；在事务里**重新读、重新套用规则**，对仍然可以准入的候选执行条件更新 `SET state='pending', admitted_at=?, target_snapshot=? … WHERE id=? AND state='queued'`，连同变化警告一起写入；第 2 步之后变得不可准入的候选留在 `queued`，快照丢弃；
      4. 提交后，每个被准入、过期或失败的运行各发一次 `benchmark` 变化；agent 发压的运行对其发压节点调用一次 `NodeSync.SyncNode`，由已有的期望状态路径完成下发；server 发压的运行由执行体认领（决策 6）。
-   - 唤醒：总线上的 `benchmark` 变化（运行结束、取消、新的排队）、`instance` 的移动或删除（目标节点会变），合并成每 500 ms 至多一轮；另有 30 s 的定时轮，只为过期。
+   - 唤醒：总线上的 `benchmark` 变化（运行结束、取消、新的排队）、`instance` 的移动或删除（目标节点会变），合并成每 500 ms 至多一轮；另有 30 s 的定时轮，只为过期。没有排队运行时（一次按状态索引的计数）这一轮直接跳过，所以 3000 个实例的 churn 在队列为空时不引起任何准入读。
    - 因为更新带条件，换主重叠时两个循环同时运行也不会把同一个运行准入两次（「先占后做」）。
 
 5. **准入时重新检查目标、重新取快照，快照变了给警告。**
@@ -62,12 +62,13 @@ GWKS-473 的要求是「支持按资源冲突排队执行任务」：两个评�
 
 6. **准入循环与 server 发压执行体移出 `api`，只在 leader 的任期里运行；状态归它们自己的任期，任期结束时整体丢弃。**
    - **所有者。** 新包 `internal/server/benchexec` 拥有：准入循环、server 发压执行体（从 `api/benchmark_execution.go` 与 `api/benchmarks.go` 里的协程移来）、目标快照（从 `api/benchmark_snapshot.go` 移来）。`api` 只做解码、调用 `store` 与 `benchexec` 的窄接口、按 `Kind` 映射 HTTP 状态；`app` 只做装配：构造 `benchexec` 并在 `businessWorkerPlan` 里登记一行，不往 `Run` 里加协程。
-   - **归属。** 在 ADR 0109 决策 2 末段的归属表里新增一行：`benchmarks`（评测准入与 server 发压执行）只在 leader 上；follower 上原来的问题是：执行协程不属于任期，换主后仍在旧 leader 上发压，新 leader 取消不到；`RecoverServerBenchmarkRuns` 在每个成员启动时运行，follower 重启会把 leader 正在执行的运行写失败。登记为 `leaderterm.Leader("benchmarks", exec.RunTerm)`，`TestBusinessWorkerPlacements` 逐项断言它。
+   - **归属。** 在 ADR 0109 决策 2 末段的归属表里新增一行（随本 ADR 写进 0109，标为待实施）：`benchmarks`（评测准入与 server 发压执行）只在 leader 上；follower 上原来的问题是：执行协程不属于任期，换主后仍在旧 leader 上发压，新 leader 取消不到；`RecoverServerBenchmarkRuns` 在每个成员启动时运行，follower 重启会把 leader 正在执行的运行写失败。登记为 `leaderterm.Leader("benchmarks", exec.RunTerm)`，`TestBusinessWorkerPlacements` 逐项断言它。
    - **任期状态。** 本 ADR 的内存状态只有两样：本任期里正在执行的 server 发压运行（运行 id → 取消函数与完成信号），与准入循环的合并唤醒。它们是 `RunTerm` 每次调用时新建的局部值，不是 `benchexec` 长期对象上的字段，也不在 `Controller` 上，所以 `TestEveryControllerFieldIsTermClassified` 不受影响、不需要 `beginTerm` 式的清空：任期开始时从空开始，`RunTerm` 返回时随之丢弃。取消请求要找本任期的执行，经 `benchexec` 上一个受锁保护的「当前任期」指针，`RunTerm` 开始时设置、返回前清空；指针为空表示本成员此刻没有任期，也就没有执行。
-   - **任期开始。** 依次：(1) 把所有 `running` 的 server 发压运行写成 `failed`，码 `BENCHMARK_SERVER_RESTARTED`：任期刚开始，本任期还没有执行任何运行，`running` 的都是上一任期（本进程上一次或别的成员）留下的；(2) 执行体认领 `pending` 的 server 发压运行并开始执行；(3) 准入循环跑第一轮。`pending` 的 server 发压运行不写失败：在本 ADR 里 `pending` 表示「已准入、还没有执行体开始」，没有负载发出过，由新任期执行是安全的；这也避开了「成员成为 leader 之后、任期开始之前」创建的运行被误判。单机的整个 `Run` 是一个任期，所以单机上的行为与今天的启动恢复相同，只是 `pending` 的运行改为被执行而不是被写失败。`RecoverServerBenchmarkRuns` 不再在每个成员启动时调用。
-   - **先占后做。** 执行体开始一个运行之前，用条件更新 `pending → running`（同时写 `started_at`，`WHERE id=? AND state='pending'`）占住它，`RowsAffected` 为 1 才发压。换主重叠时旧任期与新任期不会同时执行同一个运行；新任期第 (1) 步写失败的运行，旧任期之后的状态写入被终态守卫拒绝。旧任期还可能在重叠期间占住一个 `pending` 运行，之后随旧任期结束而停下，没有人再写它的结局；所以任期开始后过了重叠窗口（`leaderFreshness + termDrainLimit`，都随档位放大，此后旧任期已经返回或已被放弃），执行体再做一次第 (1) 步，只针对本任期没有在执行的 `running` 运行。
-   - **任期结束。** `RunTerm` 的 context 被取消时，每个执行的 context 随之取消（执行的 context 派生自任期的 context），负载停止；`RunTerm` 等全部执行返回后才返回，落在 `termDrainLimit` 之内。执行用 `context.Cause` 区分「任期结束」与「用户取消」：任期结束时不写 `canceled`，也不写失败（被隔离的旧 leader 可能写不进），由下一个任期的第 (1) 步统一写 `BENCHMARK_SERVER_RESTARTED`。执行在任期结束时已经采到的点位与样本照常保留。
-   - **取消。** `CancelBenchmarkRun` 接受 `queued`：排队中的运行立即变为 `canceled`，不需要 RPC，也不需要停执行体，回 200。server 发压运行的取消先写 `canceled`，再请本成员当前任期停止这个执行并等待（上限与今天的 `benchmarkCancelTimeout` 相同，超时仍报未确认）。执行体也订阅 `benchmark` 变化，看到自己正在执行的运行变为 `canceled` 时停止。执行从不越过任期，所以「leader 上找不到执行」意味着本成员没有在发压；换主重叠期间旧 leader 的执行至多再跑一个 `termDrainLimit`。agent 发压运行的取消不变。
+   - **任期开始。** 依次：(1) 把所有 `running` 的 server 发压运行写成 `failed`，码 `BENCHMARK_SERVER_RESTARTED`：任期刚开始，本任期还没有执行任何运行，`running` 的都是上一任期（本进程上一次或别的成员）留下的；同时把 `state = 'pending' AND admitted_at IS NULL` 的 server 发压运行同样写失败：这些是升级前的二进制留下的行，那时处理函数一创建行就起执行协程，行要等第一份状态才变成 `running`，在那之前探测、数据集与分词器加载、预热可能已经发出负载，所以按今天的规则处理（本 ADR 之后写下的 `pending` 行都带 `admitted_at`，见决策 4、8）；(2) 执行体认领 `pending` 的 server 发压运行并开始执行；(3) 准入循环跑第一轮。带 `admitted_at` 的 `pending` server 发压运行不写失败：在本 ADR 里它表示「已准入、还没有执行体开始」，没有负载发出过，由新任期执行是安全的；这也避开了「成员成为 leader 之后、任期开始之前」创建的运行被误判。单机的整个 `Run` 是一个任期，所以单机上的行为与今天的启动恢复相同，只是本 ADR 之后写下的 `pending` 运行改为被执行而不是被写失败。`RecoverServerBenchmarkRuns` 不再在每个成员启动时调用。
+   - **先占后做。** 执行体开始一个运行之前，用条件更新 `pending → running`（同时写 `started_at`，`WHERE id=? AND state='pending'`）占住它，`RowsAffected` 为 1 才发压。换主重叠时旧任期与新任期不会同时执行同一个运行；新任期第 (1) 步写失败的运行，旧任期之后的状态写入被终态守卫拒绝。旧任期还可能在重叠期间占住一个 `pending` 运行，之后随旧任期结束而停下，没有人再写它的结局；所以任期开始后过了重叠窗口（`leaderFreshness + termDrainLimit`，都随档位放大），执行体再做一次第 (1) 步，只针对本任期没有在执行的 `running` 运行。
+   - **执行体的每次写入都在任期的 context 下。** 认领、状态、样本、警告与明细引用的写入都用任期的 context（`db.WithContext(termCtx)`），认领之前先检查 `ctx.Err()`，执行的 context 派生自任期的 context。ADR 0109 里卡住超过排空上限的工作者照样记下失去，协程却可能还活着，dqlite 的非 leader 成员也照样能写库（写入转给 leader）；任期的 context 在失去领导时就已取消，所以被放弃的旧执行体之后既占不到运行，也写不进任何东西。旧任期的认领只可能发生在它的 context 结束之前，也就是重叠窗口之内，重叠窗口之后的那一次扫描因此足够，不需要定期重扫。
+   - **任期结束。** `RunTerm` 的 context 被取消时，每个执行的 context 随之取消（执行的 context 派生自任期的 context），负载停止；`RunTerm` 等全部执行返回后才返回，落在 `termDrainLimit` 之内。执行用 `context.Cause` 区分「任期结束」与「用户取消」：任期结束时不写 `canceled`，也不写失败（被隔离的旧 leader 可能写不进），由下一个任期的第 (1) 步统一写 `BENCHMARK_SERVER_RESTARTED`。执行在任期结束时已经采到的点位与样本照常保留。重叠期间旧任期在新任期第 (1) 步之后写下的样本与警告（不受状态守卫约束，至多一个重叠窗口）同样保留：它们是真实发生的负载的测量，时间晚于运行的 `ended_at`，与 ADR 0110 记下的迟到样本同类；报告按样本时间画出，运行的结论仍是 `failed` + `BENCHMARK_SERVER_RESTARTED`，不把它当作完整的测量。
+   - **取消。** `CancelBenchmarkRun` 接受 `queued`：排队中的运行立即变为 `canceled`，不需要 RPC，也不需要停执行体，回 200。server 发压运行的取消先写 `canceled`，再请本成员当前任期停止这个执行并等待（上限与今天的 `benchmarkCancelTimeout` 相同，超时仍报未确认）。执行体也订阅 `benchmark` 变化，看到自己正在执行的运行变为 `canceled` 时停止。执行从不越过任期，所以「leader 上找不到执行」意味着本成员没有在发压；换主重叠期间旧 leader 的执行至多再跑 `leaderFreshness + termDrainLimit`（都随档位放大）。agent 发压运行的取消不变。
    - **评测产物在成员本地。** server 发压的明细写在执行它的成员的 `BenchmarkArtifactDir` 里。执行移到任期里之后仍然只写在当时的 leader 上；产物在成员之间如何可得归 [ADR 0120](0120-member-local-data-in-a-cluster.md) 与 [ADR 0095](0095-material-references-bind-through-publication.md) 第 2 步，本 ADR 不改变它。
 
 7. **最长等待：站点设置，默认 24 h。**
@@ -104,7 +105,7 @@ GWKS-473 的要求是「支持按资源冲突排队执行任务」：两个评�
 
 - **冲突的运行之间先来先到，不做优先级。** 简单、可解释、不饿死；代价是急用的运行要等，用户可以选「仍然立即开始」（带失真提示）或取消前面的运行。
 - **一个站点级的最长等待，不按运行设置。** 不新增列；代价是不能给单个运行更长的等待。
-- **`pending` 的 server 发压运行在新任期里被执行，而不是像今天一样在启动时写失败。** 依据是在本 ADR 里 `pending` 表示还没有发出负载；代价是一个在换主前一刻准入的运行可能由新 leader 晚几秒开始，它的快照取自准入时。
+- **`pending` 的 server 发压运行在新任期里被执行，而不是像今天一样在启动时写失败。** 依据是在本 ADR 里带 `admitted_at` 的 `pending` 表示还没有发出负载（升级前留下的、没有 `admitted_at` 的行仍按今天的规则写失败）；代价是一个在换主前一刻准入的运行可能由新 leader 晚几秒开始，它的快照取自准入时。
 - **任期结束时执行体不写最后一次状态，由下一任期统一写失败。** 被隔离的旧 leader 写不进复制库，把写失败交给新任期的开始，避免每个执行都要一个 `termFinalWriteFor` 期限；代价是从旧任期结束到新任期开始之间，运行在库里仍显示 `running`。
 - **准入分两步（事务外取快照、事务内重新判断）。** 快照要读部署与实例、可能较慢，不放进写事务；事务内重新套用规则保证结果正确，第 2 步之后变了的候选只是留到下一轮。
 
@@ -119,16 +120,16 @@ GWKS-473 的要求是「支持按资源冲突排队执行任务」：两个评�
 ## 验证
 
 - `benchqueue` 规则的纯表格测试：冲突运行之间先来先到、互不冲突的运行并行、等在前面但自己被挡着的运行仍挡住后来者、leader 实例换节点后按新节点判断。
-- `store`：并发创建的测试证明不会两个都以 `pending` 进入；两个准入循环对同一个库各跑一轮，每个运行只被准入一次；状态转换表含 `queued`；迁移的结构、标记、幂等与中途失败回滚。
+- `store`：并发创建的测试证明不会两个都以 `pending` 进入，在单机 SQLite 与 dqlite（真实辅助程序）两种存储上都跑；两个准入循环对同一个库各跑一轮，每个运行只被准入一次；状态转换表含 `queued`；迁移的结构、标记、幂等与中途失败回滚。
 - 准入事务：过期写 `canceled` + `BENCHMARK_QUEUE_EXPIRED`；目标不存在写 `failed` + `BENCHMARK_TARGET_GONE`；快照变化记警告；事务外候选在事务内变得不可准入时留在 `queued`。
-- 任期：经生产的 `RunTerm` 驱动，任期结束时每个 server 发压执行都已返回、运行仍为 `running`、没有写 `canceled`；下一个任期开始时把它写成 `BENCHMARK_SERVER_RESTARTED`，认领并执行 `pending` 的运行；旧任期在新任期开始之后占住的运行在重叠窗口之后被写成 `BENCHMARK_SERVER_RESTARTED`，本任期正在执行的运行不受这次检查影响；follower 不启动 `benchmarks`，follower 重启不改任何运行的状态（先在 master 上失败）。
+- 任期：经生产的 `RunTerm` 驱动，任期结束时每个 server 发压执行都已返回、运行仍为 `running`、没有写 `canceled`；下一个任期开始时把它写成 `BENCHMARK_SERVER_RESTARTED`，认领并执行 `pending` 的运行；旧任期在新任期开始之后占住的运行在重叠窗口之后被写成 `BENCHMARK_SERVER_RESTARTED`，本任期正在执行的运行不受这次检查影响；任期的 context 结束之后，执行体的认领与写入都不成功；迁移前留下的 `pending` server 运行（`admitted_at` 为空）在升级后的第一个任期里被写成 `BENCHMARK_SERVER_RESTARTED`，不被执行；follower 不启动 `benchmarks`，follower 重启不改任何运行的状态（先在 master 上失败）。
 - 取消：排队运行立即 `canceled`；本任期的 server 发压运行被停止并等到返回；当前没有任期的成员上取消不等待。
 - API：`conflict_policy` 三种取值与 `allow_conflict` 映射、二者矛盾的 400、`refuse` 的 409 带 `queue_position`、`queue` 的 202，用字面 wire JSON 与 round-trip 检查 DTO 的 `queue`、`admitted_at`、`queue_wait_ms`（未知为 null）。
-- 规模：新增一条进程级 fleet 用例，200 个节点上 1000 个排队的 agent 发压运行随运行结束逐步排空，断言准入各轮的 server CPU 秒数，且没有一轮读 `benchmark_runs` 中 `queued`、`pending`、`running` 以外的行。
+- 规模：新增一条进程级 fleet 用例，200 个节点上 1000 个排队的 agent 发压运行随运行结束逐步排空，断言准入各轮的 server CPU 秒数，且没有一轮读 `benchmark_runs` 中 `queued`、`pending`、`running` 以外的行；另覆盖队列为空时的实例 churn，断言准入循环不做准入读。
 - 控制台：RTL 覆盖冲突对话框的三个操作、列表的排队文案、详情时间线的排队与准入，以及加载、空、错误状态。
 
 ## 实施
 
 1. 本 ADR 合入。
-2. 一个 PR：`benchqueue`、`store`（状态、事务准入、迁移、设置）、`benchexec`（准入循环、执行体、快照，从 `api` 移来）、归属表一行、API 与码、在 ADR 0109 归属表里补上 `benchmarks` 一行。
+2. 一个 PR，在 GWKS-291 第 2b 部分合入之后（2b 在 `api/benchmark_snapshot.go` 里加了 `container_limits`，快照搬到 `benchexec` 时一起带走）：`benchqueue`、`store`（状态、事务准入、迁移、设置）、`benchexec`（准入循环、执行体、快照，从 `api` 移来）、`businessWorkerPlan` 里的一行、API 与码；把 ADR 0109 归属表里 `benchmarks` 一行的「待实施」改为已实施。
 3. 一个 PR：控制台（对话框、列表、详情、仪表盘）与报告的时序部分。

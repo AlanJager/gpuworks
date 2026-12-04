@@ -85,7 +85,11 @@ GWKS-473 asks for "queueing tasks by resource conflict". When two benchmark runs
      2. It applies decision 3's rule.
      3. It inserts the run as `pending` (admissible, or `start`) or as `queued` (`queue`). Under `refuse` it inserts nothing and returns the conflicts.
 
-     SQLite and dqlite serialize write transactions, so two creates that arrive together cannot both see "no conflict". This closes today's race between the check and the create, with no in-process lock. A run created directly as `pending` has `admitted_at` equal to `created_at`.
+     Write transactions are serialized, so two creates that arrive together cannot both see "no conflict". This closes today's race between the check and the create, with no in-process lock:
+     - on a single server, the store has one write connection (`SetMaxOpenConns(1)` in `database_open.go`, the same ground `AIConfig`'s read-then-write rests on);
+     - on a cluster, write transactions are serialized on the dqlite leader, and create and admission both happen only in the leader's process.
+
+     A transaction that meets busy when it writes after its reads is retried as a whole, not returned to the user as an error. A run created directly as `pending` has `admitted_at` equal to `created_at`.
    - **The admission loop.** It runs only on the leader (decision 6). Each pass:
      1. It reads the `queued`, `pending` and `running` runs and applies the rule to find this pass's candidates.
      2. It re-checks each candidate's target and takes its target snapshot (decision 5).
@@ -97,7 +101,7 @@ GWKS-473 asks for "queueing tasks by resource conflict". When two benchmark runs
      4. After the commit, one `benchmark` change is published for each run admitted, expired or failed.
         - For an agent-origin run, the loop calls `NodeSync.SyncNode` once for its load-origin node, and the existing desired-state path delivers the run.
         - A server-origin run is claimed by the executor (decision 6).
-   - **Wake-ups.** The loop wakes on `benchmark` changes on the bus (a run ending, a cancel, a new queued run) and on an `instance` moving or being deleted, because target nodes change. Wake-ups are coalesced into at most one pass per 500 ms. A separate 30 s timer runs a pass for expiry only.
+   - **Wake-ups.** The loop wakes on `benchmark` changes on the bus (a run ending, a cancel, a new queued run) and on an `instance` moving or being deleted, because target nodes change. Wake-ups are coalesced into at most one pass per 500 ms. A separate 30 s timer runs a pass for expiry only. When no run is queued (one count over the state index), the pass is skipped, so the churn of 3000 instances causes no admission reads while the queue is empty.
    - The update is conditional, so even two loops running at once during a leader-change overlap cannot admit the same run twice ("claim before acting").
 
 5. **Admission re-checks the target and retakes the snapshot, and warns when the snapshot changed.**
@@ -119,7 +123,7 @@ GWKS-473 asks for "queueing tasks by resource conflict". When two benchmark runs
      - the target snapshot, moved from `api/benchmark_snapshot.go`.
 
      `api` only decodes, calls the narrow interfaces of `store` and `benchexec`, and maps `Kind` to an HTTP status. `app` only assembles: it constructs `benchexec` and registers one row in `businessWorkerPlan`. It adds no goroutine to `Run`.
-   - **Placement.** This ADR adds one row to the placement table at the end of ADR 0109 decision 2: `benchmarks` (benchmark admission and server-origin execution), leader-only. The problems it had on followers:
+   - **Placement.** This ADR adds one row to the placement table at the end of ADR 0109 decision 2 (written into 0109 with this ADR, marked not yet implemented): `benchmarks` (benchmark admission and server-origin execution), leader-only. The problems it had on followers:
      - the execution goroutine belonged to no term, so after a leader change it kept generating load on the old leader, and the new leader could not cancel it;
      - `RecoverServerBenchmarkRuns` ran at every member's startup, so a follower restart failed runs the leader was executing.
 
@@ -133,27 +137,35 @@ GWKS-473 asks for "queueing tasks by resource conflict". When two benchmark runs
      A cancel request reaches this term's executions through a lock-protected "current term" pointer on `benchexec`, which `RunTerm` sets when it starts and clears before it returns. A nil pointer means this member has no term right now, and so no execution.
    - **Term start.** In order:
      1. Every `running` server-origin run is written `failed` with the code `BENCHMARK_SERVER_RESTARTED`. The term has just started and has executed nothing yet, so any `running` run was left by an earlier term, in this process or on another member.
+
+        Server-origin runs with `state = 'pending' AND admitted_at IS NULL` are failed the same way. These rows were left by the binary from before the upgrade. There, the handler started the execution goroutine as soon as it created the row, and the row became `running` only with the first status. Before that, the probe, the dataset and tokenizer loading and the warmup may already have sent load, so they are handled by today's rule. Every `pending` row written after this ADR carries `admitted_at` (decisions 4 and 8).
      2. The executor claims the `pending` server-origin runs and starts executing them.
      3. The admission loop runs its first pass.
 
-     `pending` server-origin runs are not failed. In this ADR `pending` means "admitted, but no executor has started it yet": no load has been sent, so the new term can safely execute it. This also avoids misjudging runs created after the member became leader but before its term started.
+     `pending` server-origin runs with `admitted_at` are not failed. In this ADR such a run means "admitted, but no executor has started it yet": no load has been sent, so the new term can safely execute it. This also avoids misjudging runs created after the member became leader but before its term started.
 
-     A single server's whole `Run` is one term. On a single server the behaviour therefore matches today's startup recovery, except that `pending` runs are now executed instead of failed. `RecoverServerBenchmarkRuns` is no longer called at every member's startup.
+     A single server's whole `Run` is one term. On a single server the behaviour therefore matches today's startup recovery, except that `pending` runs written after this ADR are now executed instead of failed. `RecoverServerBenchmarkRuns` is no longer called at every member's startup.
    - **Claim before acting.** Before the executor starts a run, it claims the run with the conditional update `pending → running`, writing `started_at` too (`WHERE id=? AND state='pending'`). It generates load only when `RowsAffected` is 1.
 
      So during a leader-change overlap the old term and the new term cannot both execute the same run. When the new term's step 1 has failed a run, the old term's later status writes for it are rejected by the terminal-state guard.
 
-     The old term may still claim a `pending` run during the overlap and then stop with its term, leaving nobody to write its outcome. So once the overlap window has passed after term start (`leaderFreshness + termDrainLimit`, both stretched by the tier; by then the old term has returned or been abandoned), the executor repeats step 1, for the `running` runs this term is not executing only.
+     The old term may still claim a `pending` run during the overlap and then stop with its term, leaving nobody to write its outcome. So once the overlap window has passed after term start (`leaderFreshness + termDrainLimit`, both stretched by the tier), the executor repeats step 1, for the `running` runs this term is not executing only.
+   - **Every write of the executor is made under the term's context.**
+     - The claim and the status, sample, warning and detail-reference writes all use the term's context (`db.WithContext(termCtx)`). The executor checks `ctx.Err()` before it claims, and each execution's context derives from the term's context.
+     - Under ADR 0109, a worker stuck past the drain limit still has the loss recorded, but its goroutine may still be alive. A dqlite member that is not the leader can still write, too: its writes are forwarded to the leader.
+     - The term's context is cancelled once leadership is lost. So an abandoned old executor can neither claim a run nor write anything afterwards.
+     - The old term can claim only before its context ends, that is, within the overlap window. The one sweep after the overlap window is therefore enough, and no periodic re-sweep is needed.
    - **Term end.**
      - When `RunTerm`'s context is cancelled, every execution's context is cancelled with it (executions derive from the term's context), and the load stops.
      - `RunTerm` returns only after every execution has returned, within `termDrainLimit`.
      - An execution uses `context.Cause` to tell "term ended" from "user cancelled". At term end it writes neither `canceled` nor a failure, because an isolated old leader may be unable to write. The next term's step 1 writes `BENCHMARK_SERVER_RESTARTED` instead.
      - The points and samples the execution had collected by term end are kept as usual.
+     - Samples and warnings the old term wrote during the overlap, after the new term's step 1, are kept too. They are not bound by the state guard, and they span at most one overlap window. They measure load that really happened, and their times are later than the run's `ended_at`, the same class as the late samples ADR 0110 records. The report draws them by sample time. The run's verdict stays `failed` + `BENCHMARK_SERVER_RESTARTED`, so they are not presented as a complete measurement.
    - **Cancel.**
      - `CancelBenchmarkRun` accepts `queued`. A queued run becomes `canceled` at once, with no RPC and no executor to stop, and the response is 200.
      - A server-origin cancel writes `canceled` first. It then asks this member's current term to stop that execution and waits, with the same bound as today's `benchmarkCancelTimeout`; a timeout is still reported as unconfirmed.
      - The executor also subscribes to `benchmark` changes and stops a run it is executing when that run becomes `canceled`.
-     - An execution never outlives its term, so "the leader finds no execution" means this member is not generating load. During a leader-change overlap, the old leader's execution runs for at most one more `termDrainLimit`.
+     - An execution never outlives its term, so "the leader finds no execution" means this member is not generating load. During a leader-change overlap, the old leader's execution runs for at most `leaderFreshness + termDrainLimit` more (both stretched by the tier).
      - Agent-origin cancel does not change.
    - **Benchmark artifacts are member-local.** Server-origin detail is written to the `BenchmarkArtifactDir` of the member that executes the run. With execution moved into the term, it is still written only on the leader of the time. How artifacts become available across members belongs to [ADR 0120](0120-member-local-data-in-a-cluster.md) and step 2 of [ADR 0095](0095-material-references-bind-through-publication.md); this ADR does not change it.
 
@@ -225,7 +237,7 @@ GWKS-473 asks for "queueing tasks by resource conflict". When two benchmark runs
   - Gain: no new column.
   - Cost: a single run cannot be given a longer wait.
 - **A `pending` server-origin run is executed in the new term instead of being failed at startup as today.**
-  - Reason: in this ADR, `pending` means no load has been sent yet.
+  - Reason: in this ADR, a `pending` run with `admitted_at` means no load has been sent yet. Rows left from before the upgrade, without `admitted_at`, are still failed by today's rule.
   - Cost: a run admitted just before a leader change may start a few seconds later on the new leader, with its snapshot taken at admission.
 - **The executor writes no final status at term end; the next term writes the failure.**
   - Gain: an isolated old leader cannot write to the replicated database, so leaving the failure to the next term's start means no execution needs its own `termFinalWriteFor` bound.
@@ -257,7 +269,7 @@ GWKS-473 asks for "queueing tasks by resource conflict". When two benchmark runs
   - a run waiting earlier in line that is itself blocked still blocks later runs;
   - after the leader instance moves, the rule judges by the new node.
 - **`store`:**
-  - a concurrent-create test proves two creates cannot both enter as `pending`;
+  - a concurrent-create test proves two creates cannot both enter as `pending`, run on both stores, single-server SQLite and dqlite (the real helper);
   - two admission loops each run one pass against one database, and every run is admitted once;
   - the transition table includes `queued`;
   - the migration's schema, marker, idempotence and mid-way failure rollback.
@@ -270,6 +282,8 @@ GWKS-473 asks for "queueing tasks by resource conflict". When two benchmark runs
   - at term end every server-origin execution has returned, the run is still `running`, and no `canceled` was written;
   - the next term's start writes it `BENCHMARK_SERVER_RESTARTED`, then claims and executes the `pending` runs;
   - a run the old term claimed after the new term started is written `BENCHMARK_SERVER_RESTARTED` once the overlap window has passed, and the runs this term is executing are not touched by that check;
+  - after the term's context ends, neither the executor's claim nor its writes succeed;
+  - a `pending` server-origin run left from before the migration (`admitted_at` null) is written `BENCHMARK_SERVER_RESTARTED` in the first term after the upgrade, not executed;
   - a follower does not start `benchmarks`, and a follower restart changes no run's state. These tests fail on master first.
 - **Cancel:**
   - a queued run becomes `canceled` at once;
@@ -280,7 +294,7 @@ GWKS-473 asks for "queueing tasks by resource conflict". When two benchmark runs
   - the 400 when the two contradict;
   - `refuse`'s 409 with `queue_position`, and `queue`'s 202;
   - the DTO's `queue`, `admitted_at` and `queue_wait_ms` (null when unknown).
-- **Scale.** A new process-level fleet test: 1000 queued agent-origin runs across 200 nodes drain as runs finish. It asserts the server CPU-seconds of the admission passes, and that no pass reads `benchmark_runs` rows outside `queued`, `pending` and `running`.
+- **Scale.** A new process-level fleet test: 1000 queued agent-origin runs across 200 nodes drain as runs finish. It asserts the server CPU-seconds of the admission passes, and that no pass reads `benchmark_runs` rows outside `queued`, `pending` and `running`. It also covers instance churn with an empty queue, asserting that the admission loop makes no admission reads.
 - **Console**, with RTL:
   - the conflict dialog's three actions;
   - the list's queued text;
@@ -290,20 +304,20 @@ GWKS-473 asks for "queueing tasks by resource conflict". When two benchmark runs
 ## Implementation
 
 1. This ADR merges.
-2. One PR covers the server side:
+2. One PR covers the server side, after GWKS-291 part 2b merges (2b adds `container_limits` in `api/benchmark_snapshot.go`, which moves to `benchexec` with the snapshot):
    - `benchqueue`;
    - `store`: the state, transactional admission, the migration and the setting;
    - `benchexec`: the admission loop, the executor and the snapshot, moved from `api`;
-   - the placement row in the worker plan;
+   - the row in `businessWorkerPlan`;
    - the API and the codes;
-   - the `benchmarks` row added to ADR 0109's placement table.
+   - the `benchmarks` row in ADR 0109's placement table turned from not yet implemented to implemented.
 3. One PR: the console (dialog, list, detail, dashboard) and the report's timing section.
 
 <!-- translation-source-sha256: eba27ed18174ccb5ed732d4debb2619290cbb21be6b3bbd44e0e21bb763c9bc8 # ADR 0124: Benchmark Runs Can Queue on a Resource Conflict: a `queued` State, Admission in a Store Transaction, and Admission and Server-Origin Execution Only in the Leader's Term -->
 <!-- translation-source-sha256: 553ea4f71caec9a785d85e37f0b8a2abfc8b6e5133b974336b008688ab1a942c ## Background -->
-<!-- translation-source-sha256: c4ed66bcd78c1bf63d60d7654e540d2732a35d3ebbf6f3984f00e307143d4950 ## Decision -->
+<!-- translation-source-sha256: 37c1f4734e56b6777e6164a22c74e401a84beb37a45255477cc0d0b5f66a66c7 ## Decision -->
 <!-- translation-source-sha256: 56ebbd401ff02bd04cd6f253bcf4142e6640273a0fb9012d6080b5c5d5ee9a63 ## Options Not Taken -->
-<!-- translation-source-sha256: 122075b5aa5b67a1cf905187ddb370dd9ff8a45248dd4bb50ec24551e6ccef5e ## Trade-offs -->
+<!-- translation-source-sha256: 565efe201557546a2a2449ec4c8f1caa2aabf0b32a2c5ffde6a948e7d14bc15f ## Trade-offs -->
 <!-- translation-source-sha256: 767b928a06fd146c8c5b170c6c306139f52049d6dd6abcf8b1ee522d6d76e941 ## Consequences -->
-<!-- translation-source-sha256: 8ffda46850013598c4d60930d5c8ad9e2c99c33cdad1963cb4f4cdc013c09bbe ## Verification -->
-<!-- translation-source-sha256: e55de45844fc8b7455a5c639a6552ffad27cc28bf31fc6bd82f78bdd1de25bd1 ## Implementation -->
+<!-- translation-source-sha256: b5461af5abdf3bbb4049b1912127cd30e02c9ba0f69adb53ca1f3718a15cb052 ## Verification -->
+<!-- translation-source-sha256: 63d5336835a83ce75ced36effce0c73d069e83d24205416659ee8a93be5dd72b ## Implementation -->

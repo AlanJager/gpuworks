@@ -1,6 +1,6 @@
 # ADR 0109: 成员服务状态只有一个所有者，就绪与业务准入是同一份快照的纯函数
 
-日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 1 末段「本成员自己让位」、决策 9）由产品负责人 2026-12-03 接受，决策 9 已按第 2b 步实施，决策 1 末段尚未实施；2026-12-04 的补充（决策 10，GWKS-707：资格确认的时序由存储档位推出，readyz 不等续期）由产品负责人 2026-12-04 定下要求，随修复一起实施；2026-12-04 的补充（决策 11，GWKS-707：没有答复的续期只在对等方仍回答本成员时承接，过期只由成功的续期重新打开）提议中，等产品负责人合入；2026-12-04 的补充（决策 2 末段「后台工作者的归属」，GWKS-705）提议中；2026-12-04 的补充（决策 12，GWKS-735：成员时钟与 leader 的偏差，测量并在超限时关闭就绪）由产品负责人 2026-12-04 接受，数值同日确认（产品负责人 2026-12-02 确认取舍中的五项决定；保留 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2，把决策 3 的探测收归本 ADR 的所有者并修正其混跑判定；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 中「每 500 ms 运行一次」的触发方式；为成员余量 `critical` 的情形修订 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md) 决策 5；与会话迁移 [ADR 0110](0110-session-migration.md) 配套）
+日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 1 末段「本成员自己让位」、决策 9）由产品负责人 2026-12-03 接受，决策 9 已按第 2b 步实施，决策 1 末段尚未实施；2026-12-04 的补充（决策 10，GWKS-707：资格确认的时序由存储档位推出，readyz 不等续期）由产品负责人 2026-12-04 定下要求，随修复一起实施；2026-12-04 的补充（决策 11，GWKS-707：没有答复的续期只在对等方仍回答本成员时承接，过期只由成功的续期重新打开）提议中，等产品负责人合入；2026-12-04 的补充（决策 2 末段「后台工作者的归属」，GWKS-705）提议中；2026-12-04 的补充（决策 12，GWKS-735：成员时钟与 leader 的偏差，测量并在超限时关闭就绪）由产品负责人 2026-12-04 接受，数值同日确认（产品负责人 2026-12-02 确认取舍中的五项决定；保留 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2，把决策 3 的探测收归本 ADR 的所有者并修正其混跑判定；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 中「每 500 ms 运行一次」的触发方式；为成员余量 `critical` 的情形修订 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md) 决策 5；与会话迁移 [ADR 0110](0110-session-migration.md) 配套）；归属表的 `benchmarks` 一行由 [ADR 0124](0124-benchmark-runs-queue-on-conflict.md) 新增（GWKS-473），提议中，待实施
 
 ## 背景
 
@@ -119,6 +119,7 @@
      | `usage_rollup`：token 用量的日汇总（`RollupUsageDay`、`usage_rolled_days`）与保留（`RetainUsage`） | 只在 leader 上 | 用量行与已汇总标记在复制库里，一个成员写；从 `opsStats` 的统计循环拆出，本成员 stats.db 的汇总与保留留在每个成员 |
      | `usage_backfill`：从请求日志一次性回填用量 | 只在 leader 上 | 回填写复制库的用量与唯一一行进度（`UsageRollupState`），读的是当时 leader 自己的请求日志 |
      | `extension_scheduling_holds`、`extension_plugins` | 只在 leader 上 | 调度保持写复制库；插件进程服务只有 leader 回答的业务请求并写推送状态 |
+     | `benchmarks`：评测准入与 server 发压执行（[ADR 0124](0124-benchmark-runs-queue-on-conflict.md) 新增，待实施） | 只在 leader 上 | 执行协程不属于任期，换主后仍在旧 leader 上发压，新 leader 取消不到；启动恢复在每个成员上运行，follower 重启会把 leader 正在执行的运行写失败 |
      | `node_queues`：报告队列落库 | 每个成员 | 落的是本成员持有的会话的报告；没有会话的成员队列为空 |
      | `ops_statistics` | 每个成员 | 本成员 stats.db 的写入、汇总与保留；把本成员服务过的请求的 token 增量加进复制库（`AddUsage`，各成员只加自己的增量）；卡时在调度事务里写，旧 leader 的写入被调度代拒绝（ADR 0103） |
      | `ops_scheduling_replay`、`self_logs` | 每个成员 | 本成员内存里的调度活动与本成员的服务器日志，别的成员没有 |
