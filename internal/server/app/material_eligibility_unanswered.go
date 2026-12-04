@@ -15,7 +15,7 @@ import (
 // enough for a renewal without an answer to stand in for it. Called with
 // e.mu held.
 func (e *materialEligibility) confirmedRecently(now time.Time) bool {
-	return !e.answered && !e.provedAt.IsZero() && now.Before(e.provedAt.Add(materialUnconfirmedLimit))
+	return !e.answered && !e.provedAt.IsZero() && now.Before(e.provedAt.Add(e.timing.unconfirmedLimit()))
 }
 
 // closeAdmission ends admission on an answer, an invalidation or Stop.
@@ -94,8 +94,8 @@ func (e *materialEligibility) undisturbed(parent, proofCtx context.Context, epoc
 // brought no answer: one more proof window, never past the unconfirmed limit
 // counted from the last successful proof. Called with e.mu held.
 func (e *materialEligibility) unconfirmedDeadline(now time.Time) time.Time {
-	deadline := now.Add(materialEligibilityWindow)
-	if limit := e.provedAt.Add(materialUnconfirmedLimit); limit.Before(deadline) {
+	deadline := now.Add(e.timing.window())
+	if limit := e.provedAt.Add(e.timing.unconfirmedLimit()); limit.Before(deadline) {
 		deadline = limit
 	}
 	return deadline

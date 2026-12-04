@@ -11,13 +11,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// proofGraceWindow is how long a member keeps its business generation after
-// its material proof ran out with no verdict: one proof window, in which a
-// renewal that started by the expiry ends one way or the other. It is not
-// stretched by the storage tier; the proof window is not either
-// (docs/adr/0109-member-serving-state.md, decision 9).
-const proofGraceWindow = materialEligibilityWindow
-
 // proofGrace is the grace window of one closed member. While it is open the
 // installed generation stays (agent sessions, the member route, the workers
 // other than the controller), and nothing is admitted: the gate and the
@@ -25,7 +18,7 @@ const proofGraceWindow = materialEligibilityWindow
 // the controller is held stopped. The window is in memory only.
 type proofGrace struct {
 	mu sync.Mutex
-	// window overrides proofGraceWindow; tests shorten it.
+	// window overrides the proof's window W; tests shorten it.
 	window     time.Duration
 	active     bool
 	seq        uint64
@@ -110,6 +103,10 @@ func (g *proofGrace) leadsUnlessHeld(leads func(context.Context) (bool, error)) 
 // has no refusal. It suspends business writes for a later same-generation
 // reopen, holds the controller stopped, and reports whether the window is
 // open. A proof that succeeded while the window opened reopens at once.
+//
+// The window is one proof window W at the member's storage tier: a renewal
+// that started by the expiry ends one way or the other within it
+// (docs/adr/0109-member-serving-state.md, decisions 9 and 10).
 func (a *App) enterProofGrace() bool {
 	if a.store == nil {
 		return false
@@ -118,7 +115,8 @@ func (a *App) enterProofGrace() bool {
 	if owner == nil || owner.Stopping() {
 		return false
 	}
-	if a.currentClosedMaterialEligibility().refusedAs() != "" {
+	eligibility := a.currentClosedMaterialEligibility()
+	if eligibility.refusedAs() != "" {
 		return false
 	}
 	g := &a.proofGrace
@@ -133,7 +131,7 @@ func (a *App) enterProofGrace() bool {
 	g.suspension = a.store.SuspendBusinessWritesForReopen()
 	window := g.window
 	if window <= 0 {
-		window = proofGraceWindow
+		window = eligibility.proofWindow()
 	}
 	g.timer = time.AfterFunc(window, func() { a.proofGraceRanOut(seq) })
 	g.mu.Unlock()

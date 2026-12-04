@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -13,7 +12,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/messages"
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // businessHandlerGate keeps a closed member's HTTP handler stable while its
@@ -199,93 +197,7 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 				return
 			}
 			if readiness {
-				// Readiness SQL can outlast this handler's admission. Buffer only
-				// this fixed response; a successful read is published after a
-				// final generation and proof check. SQL is never replayed, and
-				// ordinary in-flight business keeps its existing lifecycle.
-				eligibility := g.materialEligibility.Load()
-				epoch := eligibility.readinessEpoch()
-				response := &capturingResponse{}
-				handler.ServeHTTP(response, r)
-				currentReason := "renewal_unavailable"
-				currentReady := func() bool {
-					g.mu.Lock()
-					current := g.active == active && !active.retired
-					g.mu.Unlock()
-					if !current {
-						currentReason = "generation_changed"
-						return false
-					}
-					if r.Context().Err() != nil {
-						currentReason = "request_canceled"
-						return false
-					}
-					if !g.materialRequired.Load() {
-						return true
-					}
-					if g.materialEligibility.Load() != eligibility {
-						currentReason = "proof_owner_changed"
-						return false
-					}
-					if valid, reason := eligibility.readinessEpochMatchesResult(epoch); !valid {
-						currentReason = reason
-						return false
-					}
-					valid, reason, _ := g.admission(0)
-					if !valid {
-						currentReason = reason
-					}
-					return valid
-				}
-				if !currentReady() {
-					g.refuse(w, r, currentReason)
-					g.logReadinessRejection(r, "post_sql", currentReason, started, 0, 0)
-					return
-				}
-				publish := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					// A nearly expired proof must not advertise readiness: an entry
-					// layer should stop choosing this member one membership-grant
-					// timeout before its business closes. Ordinary business
-					// retains its existing eligibility and lifecycle.
-					if !currentReady() {
-						g.refuse(w, r, currentReason)
-						g.logReadinessRejection(r, "final_publish", currentReason, started, 0, 0)
-						return
-					}
-					if g.materialRequired.Load() {
-						valid, reason, remaining := g.admission(store.ClusterMembershipGrantTimeout)
-						if !valid {
-							g.refuse(w, r, reason)
-							g.logReadinessRejection(r, "final_publish", reason, started, remaining, store.ClusterMembershipGrantTimeout)
-							return
-						}
-					}
-					response.replay(w)
-				})
-				if response.status == http.StatusOK && g.materialRequired.Load() {
-					waitHeadroom := store.ClusterMembershipGrantTimeout
-					if eligibility != nil {
-						waitHeadroom += eligibility.interval
-					}
-					if !eligibility.EligibleFor(waitHeadroom) {
-						// A renewal already in flight may restore the required
-						// headroom. Reserve its existing scheduling interval; the
-						// final five-second check remains. This never starts a
-						// proof or repeats the buffered SQL.
-						if err := eligibility.waitForReadinessRenewal(r.Context(), store.ClusterMembershipGrantTimeout, waitHeadroom, epoch, currentReady); err != nil {
-							g.refuse(w, r, currentReason)
-							reason := currentReason
-							if errors.Is(err, context.Canceled) {
-								reason = "request_canceled"
-							} else if errors.Is(err, context.DeadlineExceeded) {
-								reason = "request_deadline"
-							}
-							g.logReadinessRejection(r, "renewal_wait", reason, started, 0, 0)
-							return
-						}
-					}
-				}
-				publish.ServeHTTP(w, r)
+				g.serveReadiness(w, r, active, handler, started)
 				return
 			}
 			handler.ServeHTTP(w, r)
@@ -304,7 +216,8 @@ func (g *businessHandlerGate) logReadinessRejection(r *http.Request, stage, reas
 		attrs = append(attrs, "elapsed_ms", float64(min(max(time.Since(started), 0), time.Minute))/float64(time.Millisecond))
 	}
 	if required > 0 {
-		attrs = append(attrs, "remaining_ms", float64(min(max(remaining, 0), materialEligibilityWindow))/float64(time.Millisecond), "required_ms", float64(required)/float64(time.Millisecond))
+		window := g.materialEligibility.Load().proofWindow()
+		attrs = append(attrs, "remaining_ms", float64(min(max(remaining, 0), window))/float64(time.Millisecond), "required_ms", float64(required)/float64(time.Millisecond))
 	}
 	// No outer trusted request-ID source exists before the staged API pipeline.
 	// Caller headers and low-level errors never cross this diagnostic boundary.

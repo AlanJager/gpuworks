@@ -14,6 +14,14 @@
 ## 故障时的行为
 
 - **失去一个成员**：其余两个继续服务。入口应当依据 `GET /api/v1/readyz` 把请求转给返回 200 的成员。
+- **入口的健康检查**：`/api/v1/readyz` 按成员此刻的状态立即回答，不等资格确认续期。资格确认按集群的存储档位（`gpuworks cluster-status` 输出里的「存储档位」）续期；剩余时间少于这个档位的就绪余量（`standard` 5 秒，`slow-storage` 7 秒）时，readyz 回 503 `proof_headroom`，业务照常处理：这个成员快要停止接纳，入口应在余量之内把它摘掉。例行续期不会让剩余时间跌进余量，包括慢存储上一次失败后重试的续期。所以入口检查的 `fall × inter` 不超过余量减 1 秒，检查超时盖过 readyz 的一次业务库读取。参考值：
+
+  | 档位 | HAProxy | keepalived `vrrp_script` |
+  |---|---|---|
+  | `standard` | `inter 2s fall 2 rise 2`，`timeout check 2s` | `interval 2`、`fall 2`、`rise 2`、`timeout 2` |
+  | `slow-storage`（含 `slow-storage@<延迟>`） | `inter 2s fall 3 rise 2`，`timeout check 5s` | `interval 2`、`fall 3`、`rise 2`、`timeout 5` |
+
+  慢存储上 readyz 的业务库读取可能跟着一次慢提交卡住，所以检查超时取 5 秒，`fall 3` 让一次卡住的读取不摘掉成员。readyz 的业务库读取以检查超时减 0.5 秒为限（`standard` 1.5 秒，`slow-storage` 4.5 秒）：失去多数、到不了 leader 的成员在检查超时之内回 503 `request_deadline`，入口按上表在 `fall` 次检查后摘掉它，`standard` 约 7 秒、`slow-storage` 约 20 秒。它的资格确认在续期没有答复时目前还会延续，最多到上次成功后 4 个资格确认窗口（`standard` 60 秒，`slow-storage` 116 秒），所以摘掉它的是 `request_deadline`，不是 `proof_headroom`。推导见 [ADR 0109](../adr/0109-member-serving-state.md) 决策 10。
 - **失去多数成员**：剩下的成员拒绝管理写入，返回 503；不会缩小成员集合来继续写。
 - **复制库里的设置在每个成员上生效**：数据保留、请求追踪导出、镜像拉取的源规则、同步组与代理存在复制数据库里，经任何成员保存都对三个成员生效。保存它的成员立即按新值做，其余成员最多 5 秒后跟上：按新的保留期清理本成员的日志、指标与请求记录，按新的配置导出追踪，按新的规则拉取。读不到数据库时，数据保留与追踪导出沿用正在生效的值，不退回默认值；拉取设置读不到时这次拉取规划失败、稍后重试，不会退回直连。成员启动或换主时读不到这些设置，也不会把默认值写回复制库。经任何成员吊销的 API key、改过的 key 授权范围和停用的用户，在其他成员上最多 5 秒后也按新状态处理。仍写在成员自己 `server.yaml` 里的设置（监听地址、更新通道与自动检查、用量上报、出站策略）只写进当时 leader 所在成员的文件，leader 换到别的成员后不跟着走。
 - **调度跟随数据库 leader**：只有持有数据库 leader 的成员运行调度和控制循环；leader 变化后由新的 leader 接手。没有单独的调度租约。
@@ -46,7 +54,7 @@
   | `no_known_leader`、`not_the_leader`、`leader_unreachable` | 最近几秒没有观察到 leader；转来的请求到了不是 leader 的成员；转给 leader 失败，或到 leader 的成员通道被判定不通（这时也出现在 `/api/v1/readyz`） |
   | `forward_peer_unidentified`、`forward_not_ready`、`forward_peer_undecided`、`forward_peer_not_admitted` | leader 一侧：转发方没有成员证书；成员通道未就绪；对转发方的资格得不到答复；转发方未被接纳（403） |
   | `stopping` | server 进程，或接纳这个请求的业务代际，正在停止；不计入 `business_refusals`，因为回答它的进程或代际正在离开，之后没有人读这个计数 |
-  | `proof_headroom`、`proof_epoch_changed`、`proof_owner_changed`、`renewal_unavailable`、`request_canceled`、`request_deadline` | 只出现在 `/api/v1/readyz`：资格确认即将到期或在探测途中变化，探测被取消或超时 |
+  | `proof_headroom`、`proof_epoch_changed`、`proof_owner_changed`、`request_canceled`、`request_deadline` | 只出现在 `/api/v1/readyz`：资格确认的剩余时间少于就绪余量（成员快要停止接纳），或在探测途中变化；探测被取消；readyz 的业务库读取没有在档位的检查时限内完成（例如成员没有可达的 leader） |
   | `other` | 表中没有的原因 |
 - **成员为什么关闭了业务**：成员关闭业务接纳时，在日志里留一行 `closed business admission`，其中 `caller` 是下表中的一个原因，`first_of_period` 说明它是不是这一段关闭期的第一次。同一段关闭期里每个原因只记一行；成员已经关闭之后，资格确认自己的失败不再记这一行，而是记在 `candidate material proof failed while business admission is closed` 里。恢复时记一行 `candidate material proof succeeded after business admission closed`，其中 `close_callers` 是这段时间里出现过的原因个数。`caller` 的值只会是表里的词，不含函数名和行号；按旧形式（例如 `caller=app.(*materialEligibility).Reprove:422`）匹配日志的采集脚本需要改成匹配这些词。与拒绝代码一样，它们是诊断信息，可能随版本变化。
 
