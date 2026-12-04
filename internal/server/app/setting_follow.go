@@ -53,8 +53,9 @@ func (o *opsStats) apply(r store.DataRetention) {
 }
 
 // retentionKicks are the loops that retain by the setting and run a pass
-// when it changes.
-func (o *opsStats) retentionKicks() []chan struct{} { return []chan struct{}{o.kick} }
+// when it changes: this member's stats.db maintenance and the leader's token
+// usage retention (runUsageMaintenance).
+func (o *opsStats) retentionKicks() []chan struct{} { return []chan struct{}{o.kick, o.usageKick} }
 
 // run applies the stored setting every followEvery until ctx ends.
 func (t *telemetryService) run(ctx context.Context) {

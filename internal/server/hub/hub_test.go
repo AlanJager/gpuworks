@@ -363,6 +363,30 @@ func TestRunServerDialReconnectUsesRegisteredNodeSecret(t *testing.T) {
 	}
 }
 
+// A leadership term's redial starts with no backoff: what this member built
+// up while another led, or in an earlier term, does not hold back the new
+// leader's first dial. The context is already done, so the term's first pass
+// returns at once after the reset.
+func TestEachServerDialRedialTermStartsWithoutBackoff(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, "hub_server_dial_term_reset"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st, slog.Default())
+	h.reconnectMu.Lock()
+	h.reconnect = map[string]reconnectState{"node-a": {failures: 4, next: time.Now().Add(5 * time.Minute)}}
+	h.reconnectMu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	h.RunServerDialReconnect(ctx, time.Hour)
+	h.reconnectMu.Lock()
+	left := len(h.reconnect)
+	h.reconnectMu.Unlock()
+	if left != 0 {
+		t.Fatalf("the new term kept %d backed-off nodes", left)
+	}
+}
+
 func TestServerDialReconnectRetriesPendingNodeAfterInitialFailure(t *testing.T) {
 	st, err := store.Open(memdb.DSN(t, "hub_server_dial_pending_retry_test"), bus.New())
 	if err != nil {

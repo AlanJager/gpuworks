@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 )
 
 // inferenceRoleObservation is the last leadership edge the controller saw.
@@ -21,7 +24,8 @@ type inferenceRoleObservation struct {
 // Role observation controls lifetime only. Store scheduling transactions still
 // constrain commits; observing a leader is neither a quorum grant nor an RPC fence.
 func (a *App) runLeaderController(ctx context.Context, run func(context.Context)) {
-	superviseControllerFrom(ctx, a.inferenceRoleHeld(), a.store.LocalSchedulingLeader, run, a.log, time.Second, 2*time.Second, func(leader bool) error {
+	timing := leaderTermTiming(cluster.ProcessStorageTier())
+	superviseTerms(ctx, a.inferenceRoleHeld(), a.store.LocalSchedulingLeader, run, a.log, timing, func(leader bool) error {
 		if leader {
 			if err := a.store.BeginSchedulingLeadership(ctx); err != nil {
 				return err
@@ -60,6 +64,50 @@ func (a *App) inferenceDatabaseRoleChanged(context.Context) bool {
 	return changed
 }
 
+// leaderFreshness is how long after the start of the last observation that
+// named this member an observation that got no answer still leaves the term
+// running (ADR 0109 decision 2: the role is lost when it is no longer fresh,
+// not on the first failed look). Both are timed from when the observation
+// began, as decision 2's ObservedAt is, so one observation that runs to its
+// timeout during a storage stall began within the period and keeps the term;
+// the next one, begun after it, decides. An answer, whichever member it
+// names, is taken at once: (false, nil) ends the term with no tolerance,
+// which is how a caller that must stop leading now (a held role) says so.
+const leaderFreshness = 3 * time.Second
+
+// termDrainLimit is how long a lost term is waited for before the loss is
+// recorded (ADR 0109 decision 2, step 1 of the leadership handler). A term
+// that has not returned by then still has to return before the next term
+// starts.
+const termDrainLimit = 5 * time.Second
+
+// termObservation bounds one observation of the role.
+const termObservation = 2 * time.Second
+
+// leaderTermTiming is the supervision's timing on tier: the freshness
+// period, the observation timeout and the drain limit are the values above
+// stretched with the tier's latency (storagetier.Tier.Stretch, as every
+// timing of ADR 0109 decision 2 is), so a tier that elects later is given
+// proportionally longer; standard and slow-storage keep them as written.
+// The observations keep their one-second pace.
+func leaderTermTiming(tier storagetier.Tier) termTiming {
+	return termTiming{
+		interval:    time.Second,
+		observation: tier.Stretch(termObservation),
+		tolerance:   tier.Stretch(leaderFreshness),
+		drainLimit:  tier.Stretch(termDrainLimit),
+	}
+}
+
+// termTiming is how a supervisor looks at the role and how long it waits.
+// A zero tolerance makes every failed observation a loss; a zero drainLimit
+// waits for a lost term however long it takes.
+type termTiming struct {
+	interval, observation time.Duration
+	tolerance             time.Duration
+	drainLimit            time.Duration
+}
+
 func superviseController(ctx context.Context, observe func(context.Context) (bool, error), run func(context.Context), log *slog.Logger, interval, observationTimeout time.Duration, onRole func(bool) error, schedulingOpen func() bool) {
 	superviseControllerFrom(ctx, false, observe, run, log, interval, observationTimeout, onRole, schedulingOpen)
 }
@@ -70,18 +118,58 @@ func superviseController(ctx context.Context, observe func(context.Context) (boo
 // first start is then journaled as a restart. The restart line contains the
 // start line, so a reader that looks for the start line still sees the role.
 func superviseControllerFrom(ctx context.Context, held bool, observe func(context.Context) (bool, error), run func(context.Context), log *slog.Logger, interval, observationTimeout time.Duration, onRole func(bool) error, schedulingOpen func() bool) {
+	superviseTerms(ctx, held, observe, run, log, termTiming{interval: interval, observation: observationTimeout}, onRole, schedulingOpen)
+}
+
+// superviseTerms runs one leadership term at a time with run: a term starts
+// once an observation names this member and onRole(true) commits, and ends
+// on a loss, cancelled and waited for (within the drain limit) before
+// onRole(false) records it. A failed observation is a loss only when it
+// began later than the tolerance after the start of the last one that named
+// this member; an answer that does not name it is a loss at once. No term
+// starts while an earlier one is still returning, so one process never runs
+// two; Run's end waits for every term however long it takes.
+func superviseTerms(ctx context.Context, held bool, observe func(context.Context) (bool, error), run func(context.Context), log *slog.Logger, timing termTiming, onRole func(bool) error, schedulingOpen func() bool) {
 	var cancel context.CancelFunc
 	var done <-chan struct{}
-	drain := func() {
+	// lingering is a lost term that outlived the drain limit; waitLogged
+	// says the wait for it was logged once.
+	var lingering <-chan struct{}
+	var waitLogged bool
+	// named is when the last observation that named this member began; a
+	// role the earlier supervisor held counts as named now.
+	var named time.Time
+	if held {
+		named = time.Now()
+	}
+	defer func() {
 		if cancel != nil {
 			cancel()
 			<-done
-			cancel, done = nil, nil
 		}
+		if lingering != nil {
+			<-lingering
+		}
+	}()
+	drain := func() {
+		cancel()
+		if timing.drainLimit <= 0 {
+			<-done
+		} else {
+			limit := time.NewTimer(timing.drainLimit)
+			select {
+			case <-done:
+			case <-limit.C:
+				log.Warn("leader-only workers still stopping after the drain limit; the loss is recorded now", "limit", timing.drainLimit)
+				lingering = done
+			}
+			limit.Stop()
+		}
+		cancel, done = nil, nil
 	}
-	defer drain()
 	for ctx.Err() == nil {
-		observation, finish := context.WithTimeout(ctx, observationTimeout)
+		began := time.Now()
+		observation, finish := context.WithTimeout(ctx, timing.observation)
 		local, err := observe(observation)
 		if err == nil {
 			err = observation.Err()
@@ -92,15 +180,24 @@ func superviseControllerFrom(ctx context.Context, held bool, observe func(contex
 		}
 		if err != nil {
 			log.Debug("observe local scheduling role", "err", err)
+		} else if local {
+			named = began
 		}
-		if !local || err != nil {
+		// No answer, from an observation begun within the tolerance, keeps
+		// the role as last named.
+		tolerated := err != nil && timing.tolerance > 0 && !named.IsZero() && began.Sub(named) < timing.tolerance
+		switch {
+		case (!local || err != nil) && !tolerated:
 			// A role the earlier supervisor still held is lost here too, and
 			// is journaled and recorded the same way although no controller
 			// of this supervisor is running.
 			if cancel != nil || held {
 				held = false
+				named = time.Time{}
 				log.Info("stopping controller after local scheduling role lost")
-				drain()
+				if cancel != nil {
+					drain()
+				}
 				if onRole != nil {
 					if err := onRole(false); err != nil {
 						// Bounded: the role could not be observed and the
@@ -112,7 +209,21 @@ func superviseControllerFrom(ctx context.Context, held bool, observe func(contex
 				// Do not reuse a role observed before the old work finished draining.
 				continue
 			}
-		} else if cancel == nil && openScheduling(schedulingOpen) {
+		case err == nil && local && cancel == nil && openScheduling(schedulingOpen):
+			if lingering != nil {
+				select {
+				case <-lingering:
+					lingering, waitLogged = nil, false
+				default:
+					if !waitLogged {
+						waitLogged = true
+						log.Info("not starting a term while the previous one is still stopping")
+					}
+				}
+			}
+			if lingering != nil {
+				break
+			}
 			ready := true
 			if onRole != nil {
 				if err := onRole(true); err != nil {
@@ -133,7 +244,7 @@ func superviseControllerFrom(ctx context.Context, held bool, observe func(contex
 				}
 			}
 		}
-		timer := time.NewTimer(interval)
+		timer := time.NewTimer(timing.interval)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

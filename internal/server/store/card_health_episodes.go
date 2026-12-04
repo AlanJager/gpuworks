@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"time"
 
 	"gorm.io/gorm"
@@ -53,11 +54,11 @@ func (s *Store) OpenCardHealthEpisodes() ([]CardHealthEpisode, error) {
 // SaveCardHealthEpisodes writes episodes in one transaction: a row without an
 // id is inserted and gets one, the others are updated whole. Rows of a node
 // that no longer exists are skipped.
-func (s *Store) SaveCardHealthEpisodes(rows []*CardHealthEpisode) error {
+func (s *Store) SaveCardHealthEpisodes(ctx context.Context, rows []*CardHealthEpisode) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// A node deleted since the episode was observed takes its
 		// episodes with it; writing them now would bring them back.
 		ids := make([]uint, 0, len(rows))

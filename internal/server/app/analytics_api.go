@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/analytics"
@@ -163,8 +164,16 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 	a.ops.mu.Lock()
 	last := a.ops.last
 	a.ops.mu.Unlock()
-	out.Retain = dto.DataRetentionPass{AtMS: passMS(last.retainAt), Error: last.retainErr}
-	out.Rollup = dto.DataRetentionPass{AtMS: passMS(last.rollupAt), Error: last.rollupErr}
+	retainErr := last.retainErr
+	if last.usageRetainErr != "" {
+		retainErr = strings.TrimPrefix(retainErr+"; "+last.usageRetainErr, "; ")
+	}
+	out.Retain = dto.DataRetentionPass{AtMS: passMS(last.retainAt), Error: retainErr}
+	rollupErr := last.rollupErr
+	if last.usageRollupErr != "" {
+		rollupErr = strings.TrimPrefix(rollupErr+"; token usage: "+last.usageRollupErr, "; ")
+	}
+	out.Rollup = dto.DataRetentionPass{AtMS: passMS(last.rollupAt), Error: rollupErr}
 	out.UsageFlush = dto.UsageFlush{AtMS: passMS(last.flushAt), Rows: last.flushRows, MS: last.flushMS, Error: last.flushErr}
 	return out, nil
 }

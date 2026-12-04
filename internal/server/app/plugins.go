@@ -129,6 +129,10 @@ func (m *pluginsModule) Init(ctx context.Context, h *Host) error {
 
 func (m *pluginsModule) Run(ctx context.Context) error { return m.bridge.Run(ctx) }
 
+// Placement: plugin processes serve the routes and hooks of business
+// requests, which only the leader answers, and write pushed state.
+func (m *pluginsModule) Placement() (ServicePlacement, string) { return OnLeader, "" }
+
 // pluginCgroups gives plugins cgroups of their own when systemd delegates
 // the server's unit cgroup to it (Delegate=yes, which install writes): the
 // server moves into a leaf beside the plugins' parent, as cgroup v2 asks.

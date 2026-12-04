@@ -1,6 +1,6 @@
 # ADR 0109: 成员服务状态只有一个所有者，就绪与业务准入是同一份快照的纯函数
 
-日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 1 末段「本成员自己让位」、决策 9）由产品负责人 2026-12-03 接受，尚未实施（产品负责人 2026-12-02 确认取舍中的五项决定；保留 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2，把决策 3 的探测收归本 ADR 的所有者并修正其混跑判定；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 中「每 500 ms 运行一次」的触发方式；为成员余量 `critical` 的情形修订 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md) 决策 5；与会话迁移 [ADR 0110](0110-session-migration.md) 配套）
+日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 1 末段「本成员自己让位」、决策 9）由产品负责人 2026-12-03 接受，尚未实施；2026-12-04 的补充（决策 2 末段「后台工作者的归属」，GWKS-705）提议中（产品负责人 2026-12-02 确认取舍中的五项决定；保留 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2，把决策 3 的探测收归本 ADR 的所有者并修正其混跑判定；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 中「每 500 ms 运行一次」的触发方式；为成员余量 `critical` 的情形修订 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md) 决策 5；与会话迁移 [ADR 0110](0110-session-migration.md) 配套）
 
 ## 背景
 
@@ -98,6 +98,46 @@
 
    保留不动的周期性工作：生产者（leader 观察 500 ms、成员通道探测 2 s、资格确认续期、余量采样 10 s）；中继接入失败后的 250 ms 重试（`hub/agent_relay.go:280,460`，这是重试，不是观察状态）；升级 `lead` 步骤与升级会话自己的 leader 检查（`store/cluster_upgrade_lead.go:52,71`，`cluster_upgrade_session_dqlite.go:185,206`，每次步骤一次，要的是现场答案）；单成员观察（`single_member_observation_dqlite.go:74`）；`entryCandidate` 每次带令牌的 healthz 的检查（`entry_candidate.go:39`）；成员连接的接纳续期（`runTransportAuthorization`，1 s）；退役通道的零流检查（`hub/lane_retire.go:232`，归 0110）。`cluster status` 命令经 HTTP 问 readyz（`status_business_observation.go:28`）是进程外的调用方，保留。
 
+   **后台工作者的归属（2026-12-04 补充，GWKS-705，提议中）。** 今天每个业务代际都调用一次 `startBusinessWorkers`（种子成员与单机在 `app.go` 的 `Run` 里，已加入的成员在代际装配时），follower 只要资格确认有效就有一个代际，所以除控制器外的后台循环在每个成员上同时运行：follower 为运行中的批次起执行器，读不到只在接收上传的成员磁盘上的输入文件，把批次写成 Failed（稳态也会发生）；同一个定时 occurrence 被几个成员各自执行（标记写在动作之后）；离线节点被几个成员同时 SSH 恢复（进行中的保护是进程内的 map）；新 leader 的驻留仲裁把空闲起点算作代际启动时刻，可能立即出让旧 leader 上正在出流的持有者。改为：
+   - **每个工作者在注册时声明归属，二选一：「只在 leader 上」，或「每个成员，因为……」并写出理由。** 归属是注册的一部分（`internal/server/leaderterm`：`Leader(name, run)`、`Every(name, reason, run)`；零值归属、缺理由、重名都被拒绝，`assembleBusiness` 在任何循环运行之前校验整张表），新工作者不会因为漏写而默认落到每个成员上。`startBusinessWorkers` 只从这张表启动循环，单元测试 `TestBusinessWorkersStartOnlyFromThePlan` 解析它的语法树，出现表外的 `go` 语句或被跟踪的启动就失败；唯一的例外是三个自带停止顺序的摄入循环（日志、指标、代理计量，它们本来就在每个成员上）。扩展模块的 `Service` 必须实现 `Placement() (ServicePlacement, reason string)`，归属不合法时 `New` 失败；有 `Run(ctx) error` 却没有 `Placement` 的模块（归属出现之前写的服务）同样让 `New` 失败，不会悄悄不再运行。这个检查只看 `startBusinessWorkers` 一个函数体，别处（装配、适配器）新起的循环要靠评审。
+   - **归属表**（社区版服务器，`TestBusinessWorkerPlacements` 逐项断言）：
+
+     | 工作者 | 归属 | 理由（每个成员时）或 follower 上原来的问题（只在 leader 上时） |
+     |---|---|---|
+     | `controller`：控制器与 agent 批量升级 | 只在 leader 上 | 今天已按调度领导门控，并入同一个任期 |
+     | `batches`：批处理执行器 | 只在 leader 上 | 输入文件只在接收上传的成员上，follower 读不到就把批次写成 Failed |
+     | `automation`：定时、自动睡眠、等待唤醒、驻留仲裁 | 只在 leader 上 | 同一个 occurrence 与等待唤醒被几个成员各自执行；驻留的空闲从成为 leader 起算 |
+     | `ssh_recovery`：SSH 旁路恢复 | 只在 leader 上 | 几个成员同时 SSH 恢复同一个离线节点 |
+     | `server_dial_redial`：server_dial 重拨 | 只在 leader 上 | follower 也拨且累积退避；每个任期从零退避开始，新 leader 立即拨 |
+     | `stale_nodes`：过期节点标离线 | 只在 leader 上 | 每个成员按本机墙钟判断，时钟偏快的 follower 把全部节点标离线 |
+     | `cluster_nodes`：Kubernetes/Slurm 离群节点清扫 | 只在 leader 上 | follower 没有会话，空转；写库无防重 |
+     | `pd_verifier`：PD KV 交接校验 | 只在 leader 上 | follower 没有隧道，空转；写实例事件 |
+     | `usage_report`：用量上报 | 只在 leader 上 | 计数只含本进程；业务请求只在 leader 上 |
+     | `health_checks`、`card_health`、`notices` | 只在 leader 上 | 结果写复制库或经网关发请求；卡健康记录靠 leader 的 hub |
+     | `event_retention`：部署事件保留 | 只在 leader 上 | 每个成员重复删除复制库 |
+     | `usage_rollup`：token 用量的日汇总（`RollupUsageDay`、`usage_rolled_days`）与保留（`RetainUsage`） | 只在 leader 上 | 用量行与已汇总标记在复制库里，一个成员写；从 `opsStats` 的统计循环拆出，本成员 stats.db 的汇总与保留留在每个成员 |
+     | `usage_backfill`：从请求日志一次性回填用量 | 只在 leader 上 | 回填写复制库的用量与唯一一行进度（`UsageRollupState`），读的是当时 leader 自己的请求日志 |
+     | `extension_scheduling_holds`、`extension_plugins` | 只在 leader 上 | 调度保持写复制库；插件进程服务只有 leader 回答的业务请求并写推送状态 |
+     | `node_queues`：报告队列落库 | 每个成员 | 落的是本成员持有的会话的报告；没有会话的成员队列为空 |
+     | `ops_statistics` | 每个成员 | 本成员 stats.db 的写入、汇总与保留；把本成员服务过的请求的 token 增量加进复制库（`AddUsage`，各成员只加自己的增量）；卡时在调度事务里写，旧 leader 的写入被调度代拒绝（ADR 0103） |
+     | `ops_scheduling_replay`、`self_logs` | 每个成员 | 本成员内存里的调度活动与本成员的服务器日志，别的成员没有 |
+     | `telemetry_follow`：遥测导出跟随设置 | 每个成员 | 设置在复制库里，导出器是本成员的，导出的是本成员服务过的请求 |
+     | `extension_node_work` | 每个成员 | 只读复制库，通知本进程的模块，模块可在任何成员上 |
+     | 日志、指标摄入与代理计量（自带停止顺序，不在表里） | 每个成员 | 本成员自己的数据 |
+     | 扩展模块的 `Service` | 模块声明 | 企业版的授权、离线、权益模块各自声明 |
+
+   - **一个所有者：领导任期运行器。** 只在 leader 上的工作者由 `leaderterm.RunTerm` 在一个领导任期里一起运行：任期开始时在一个新的子 context 上逐个启动，任期结束时取消并等它们全部返回，`RunTerm` 才返回，不留协程。今天由控制器监督驱动任期（`superviseTerms`，`haRuntime.runLeaderTerm` 取代 `runController`）：失去角色时先取消任期并等它退出，最多 5 s（`termDrainLimit`，随档位放大，与领导处理器第 1 步相同），再 `NoteSchedulingLeadership(false)`，这个成员之后才作为 follower 运行；超过这个期限仍没退出的工作者照样记下失去，但下一个任期要等它真正退出才开始，同一个进程里不会有两个任期。工作者在任期结束时的最后一次写入（卡健康记录、批处理检查点）各有一个期限（`termFinalWriteFor`）：3 s 随档位放大，在 `slow-storage` 上至少一个成员资格授予超时 S = 5 s（`ClusterMembershipGrantTimeout`），因为这个档位的一次提交就可能这么长，更短的期限会在存储慢时每次都放弃这次写；被隔离到少数派的旧 leader 不会卡在这些写上。这个期限从不超过等待失去的任期返回的上限（`termDrainLimit`，5 s 随档位放大）：`slow-storage` 上两者都是 5 s，`slow-storage@100ms` 上是 6 s 与 10 s，所以卡在最后一次写上的工作者仍在这段等待里返回。再次获得角色时开始一个新任期。观察失败不再立即算作失去：一次没有得到回答的观察，如果它的发起时刻距最近一次说本成员是 leader 的观察的发起时刻不到新鲜期（3 s，`leaderFreshness`，随档位放大），任期照常运行。两个时刻都按观察的发起计，与 `ObservedAt` 相同，所以存储卡顿时一次跑满 2 s 超时（`termObservation`，随档位放大）的观察（在上一次成功后 1 s 发起）不结束任期，紧接着的下一次（约 4 s 时发起）如果仍然失败才结束。得到回答而回答不是本成员（`(false, nil)`）时立即失去，不享受新鲜期：要求本成员立即停止领导的调用方（资格确认宽限期压住角色时）就这样回答。这是把决策 2 的「控制器启停按 `DatabaseRole`：观察失败但仍在新鲜期内时不停」提前落在今天的监督上（这些时长现在就随档位放大：新鲜期、观察超时、排空期限与最后一次写入的期限都乘以 `storagetier` 的 `Stretch` 系数，与决策 1 新鲜期所用的系数相同，`leaderTermTiming` 与 `termFinalWriteFor` 按本进程的档位取值；延迟不超过 50 ms 的 `standard` 与 `slow-storage` 系数为 1，即上面写的数，`slow-storage@100ms` 为 2；观察仍每秒一次）；否则存储卡顿时每次 2 s 的观察超时都会让全部只在 leader 上的工作者重启：批处理在途请求被取消、按检查点重发，驻留的空闲起点回到任期开始。单机没有成员运行时，整个 `Run` 是一个任期。第 3、4 步（`memberstate` 与所有者）还没有实施，所以运行器先挂在今天的领导信号上；它只要一个「在任期里运行、任期结束时返回」的函数，不知道领导是怎么观察的，第 6 步把它原样交给领导处理器：`GainedLeadership` 开始一个任期，`CrossedLoss` 取消并等待（与控制器同一步，即领导处理器的第 1、3 步），不需要改工作者本身。
+   - **每个任期从新状态开始。** 一个成员在同一个代际内失去又重新获得领导时，`Controller` 对象被复用，它的内存表（池记忆、准备视图、睡眠推送、排空计时、dGPU 推送、镜像等待、节点替换、下载依赖、模型同步、事件路由、观察刷新、冷却、驱逐阶段、放置等待、放置提示等）带着上一任期的内容（G30）。`Controller.Run` 开始时清空这些表（`beginTerm`），由任期从库里重建；`TestEveryControllerFieldIsTermClassified` 要求每个新字段要么列入任期记忆，要么写明为什么跨任期保留（配置、依赖、每次 `Run` 自己重建的）。其他有内存状态的工作者同理：自动化每个任期新建求值器（驻留的空闲起点即任期开始），server_dial 清空退避，批处理清空模型状态缓存，卡健康在任期开始时用库里打开的记录替换内存（`Tracker.Reload`：别的成员领导期间关闭的记录不会被再次写开，它新开的记录不会再开一条）；健康检查的最近结果保留（那是本成员上一任期的真实结果），任期开始时立即重新检查一轮。
+   - **换主间隙里的按请求唤醒。** 网关的唤醒需求（`SetWakeDemand`）与放置等待的通知每个代际只设一次，设成一个转发器（`termWake`），任期运行时转发给本任期的自动化，任期之间什么也不转发。所以从成员成为 leader 到它的第一个任期开始（以及任期重启之间），给按请求唤醒的睡眠部署的请求照常被挂起，不会立即得到 asleep；下一个任期的第一轮（`Tick` 里的驻留仲裁读网关的挂起表）找到它并唤醒。挂起有 `HoldMax` 上限，停机时被拒绝，与平时相同。
+   - **幂等与重复。** 只在 leader 上是主要的防线；但换主时旧任期可能还没看到失去（今天的观察间隔与 0110 的持有期内），两个成员的任期可能短暂重叠。所以有外部副作用的工作者还要在复制库里**先占后做**，或者动作本身幂等：
+     - 定时：动作之前用一次条件更新占住 occurrence（`last_fired_at < at` 才写，按 `RowsAffected` 判断是否由本次占到），占到的一方才执行；写不了占位就不执行，下一轮再试。原来是先执行后标记，leader 在动作中途切换会让新 leader 再执行一次；改后一个 occurrence 至多执行一次（动作中途被打断的 occurrence 不重做，与原来「失败不重试」一致）。
+     - SSH 恢复：第一次碰主机（探测）之前，用一次条件更新占住这一轮（`recovery_attempts` 与读到的 `last_probe_at` 都没变才写成 `probing`，按时刻比较，不受旧行的时区写法影响）；没占到的成员以 `RecoverySkippedInProgress` 跳过。
+     - 等待唤醒：每轮重读实例的睡眠意图，已经醒了或不再等待的实例退出等待，动作本身幂等；不另加占位。
+     - 其余只在 leader 上的工作者的写入（标离线、清扫、保留删除、健康记录）重复执行也只是重复同一个结果。
+   - **批处理文件在成员本地。** 输入文件只在接收上传的成员的 `batch-files/` 里（备份也不含），leader 可能没有。集群成员（`batch.Config.FilesElsewhere`）上，执行器在占用执行槽之前看输入文件在不在：不在就不启动、不写 Failed，批次保持原状态，错误字段写码 `input_file_not_on_member`（经 `errors` 字段可见），每分钟再看一次，找到文件就清掉码并执行。不需要输入文件的结局不被持有：取消中的批次按取消收尾，过了完成窗口的批次按过期收尾，都用本成员已有的部分结果（没有输入文件，就没有为未完成的请求各写一行 `batch_expired`）。单机仍按原来的规则失败。部分结果文件（`.results`）同样只在执行过它的成员上：新 leader 有输入文件而没有部分结果时从头执行，已完成的请求会重发。文件如何在成员之间可得是另一份 ADR（成员本地数据，G05），本补充只保证没有成员因为本地缺文件把批次写成失败，也不会让批次永远停在非终态。
+   - **时钟。** 标离线（`MarkStaleOffline` 比较本机墙钟与 `last_seen_at`）与 SSH 恢复（宽限与退避）用成员自己的墙钟；只在 leader 上运行后，不再有几个成员按各自的时钟对同一批节点下不同的结论，判断只按当时 leader 的时钟。成员之间的时钟如何定义是另一份 ADR（G21），不在本补充内。
+   - **与决策 9 的关系。** 资格确认过期的宽限期里，「控制器以外的后台工作者都保留」改为：只在 leader 上的工作者与控制器同属一个任期，进入宽限期时随控制器一起停止，恢复时按第 3 步一起开始新任期；每个成员上的工作者保留。
+
 3. **存活、就绪、业务准入是快照的纯函数。** `memberstate` 提供三个函数，输入只有快照、当前时间和路径类，不做 I/O：
 
    - `Live(s)`：进程能回答 HTTP 就是 200。成员不报告「活着但不健康」：不可恢复的状态一律退出进程（决策 6），所以存活没有否定的情形。`/healthz` 的正文按 GWKS-652 的形状给出构建信息，业务开放时附带计数，计数失败时省略，状态码不受影响。
@@ -178,6 +218,7 @@
    1. 先合入已开着的修复：GWKS-641、GWKS-637、GWKS-645、GWKS-652；0106（GWKS-633）合入前先修决策 1 `Route` 一行写的混跑判定。监听器功能的缺口由 GWKS-660（PR #335）单独修（决策 4 末段）。
    2. 决策 5（成员通道分开授权）独立于其余各步，先做。
    2b. 决策 9（2026-12-03 补充）：资格确认过期的宽限期，落在今天的代际装配循环与 `closeBusinessAdmission` 上，不等所有者；第 6 步把它连同装配循环一起换成订阅方。
+   2c. 决策 2 末段「后台工作者的归属」（2026-12-04 补充，GWKS-705）：归属表、领导任期运行器、任期新状态与先占后做，落在今天的 `superviseControllerFrom` 上，不等所有者；第 6 步把运行器交给领导处理器。
    3. `memberstate` 包：快照、纯函数、路径表、架构规则，以及从今天的来源拼出快照的适配器。这一步不改行为：入口仍走旧链，契约测试对着纯函数跑。
    4. 所有者与生产者：一个 leader 观察循环取代转发与控制器各自的观察（含决策 1 末段本成员自己让位时的立即发布），**同时**落地 `LeaderFresh`、`LeaderHeld` 与 `DatabaseRole`，以免控制器在观察失败时不再停下；0106 的探测移到所有者下；成员通道的 `Transport` 改归进程；资格确认、代际、维护与启动阶段改为带围栏的发布；`store` 的 leader 提示改读快照。
    5. 最外层入口处理器，分两步：
@@ -262,6 +303,7 @@
 - **中继：** `RelayTarget` 变为 0 时中继连接不改接；变为另一个非零成员时改接。
 - **棘轮：** 决策 2 表中被取代的轮询删掉之后，`member_*`、`hub/`、`business_gate_reopen.go`、`business_readiness_wait.go` 里不再出现观察服务状态的定时器，由一个测试或 `scripts/arch-constraints.txt` 的预算守护；白名单只有 0110 的 `hub/session_end.go` 兜底与决策 2 列出的保留项。
 - **本成员自己让位**（第 4 步）：角色记录说本成员让位后，下一份快照的 `DatabaseRole` 为假、`HoldsSessions` 仍为真、`Decide` 拒绝 `no_known_leader`，不等观察；让位之前开始、之后才返回「本成员是 leader」的观察被丢弃（用可注入的观察函数固定先后）；让位之后开始的观察回答本成员时 `LeaderFresh` 恢复、`RoleEpoch` 前进、`GainedLeadership` 为真；回答别的成员的旧观察照常接受。
+- **后台工作者的归属**（第 2c 步，先在 master 上失败）：归属表逐项断言，`startBusinessWorkers` 不启动表外的循环（语法树检查），模块服务缺归属时 `New` 失败；follower 的代际不为运行中的批次起执行器，批次在 `Run` 返回后仍是原状态、没有错误码；换主时旧 leader 确认失去之前它的每个只在 leader 上的工作者都已返回，新 leader 启动其中每一个，不领导的成员一个也不启动，重新获得领导时再启动一次（以工作者自己的启停为信号，不靠等待时间）；重新获得领导的控制器不带上一任期的任何内存表；定时 occurrence 在三个成员同一时刻求值时只执行一次，离线节点在三个成员同一时刻恢复时只被探测一次（多成员 dqlite 夹具，真实 helper）；缺输入文件的成员不启动、不失败批次并写码，文件回来后执行完成并清码，持有中的批次取消后为 `cancelled`、过了窗口为 `expired`；换主间隙里给睡眠部署的请求被挂起，下一个任期唤醒它；失去角色在 drain 上限内记下，卡住的工作者退出之前不开始新任期；按生产时序，一次跑满超时的观察不重启任期，连续两次才结束；回答不是本成员时立即结束，不享受新鲜期；任期开始时卡健康用库里打开的记录替换内存。领导变化、drain 上限与新鲜期的测试经生产的 `superviseTerms` 与 `RunTerm` 驱动。
 - **资格确认过期的宽限期**（第 2b 步，先在 master 上失败）：过期而没有否定结论时代际不撤下（同一个代际对象、会话仍在 hub 表里、成员通道上的服务仍在），期间新的业务请求、agent 接入与 readyz 回 503 `proof_expired`，经闸门的写入被拒绝，控制器停下；agent 的上报照常落库；宽限期内续期成功后不重新装配就恢复，一次业务请求立即成功，控制器重新开始领导；**过期前开出的一个慢推理流在跑时**续期成功，下一个业务请求同样立即成功（闸门在有在途事务时也能按同一代际重新打开），而闸门在宽限期里又被别的原因挂起过时不重新打开；宽限期内得到否定结论、或出现别的关闭原因时立即撤下；宽限期用完时撤下。用假时钟与可注入的资格确认结果驱动。L2：在 leader 上制造一次约 2–3 s 的存储卡顿，让同一个成员重新当选，断言业务中断不超过资格确认恢复的时间加一个周期，且 follower 不出现 `leader_unreachable`。
 - **L2 三成员**（带标签，需要 helper，在企业仓库的流水线里以 `GPUWORKS_TEST_STRICT=1` 跑，按测试先行一步的矩阵）：kill -9 helper 后 server 以码退出，模拟 `Restart=always` 的监督拉起后成员重新就绪；只断一个 follower 到 leader 的成员通道；**隔离 leader**：它的控制器在新鲜期后停下，持有期后放开会话，`server_dial` 节点在上界内接到多数派的 leader，少数派成员在约 10 s 内 readyz 503 `proof_headroom`；leader 卷 ENOSPC 后在监督下恢复（GWKS-656 的 dm-delay 配方）。全程检查 readyz 与业务的说法符合决策 3。
 - **余量：** 纯函数测试覆盖级别计算（下限、两次采样的回升、阈值上下）；`statfs` 经可注入的接口测试失败与零值；交接选目标（只选 `ok`、交接前复问、冷却期内与维护阶段不是 `serving` 时不交接、都不 `ok` 时不交接并对 `business_write` 回 507）；摄入限流在 `critical` 时生效：遥测流照常被读、日志被丢弃并留下缺口标记、没有堆积的流与协程，恢复后照常入库；`agent_enroll` 类不受 507 影响；集群模式下 `SQLITE_IOERR` 的写入失败不被当成 507。L2：leader 卷用小 loop 设备逐步写满，在 `critical` 时交出 leader，原 leader 不退出；三个成员都小卷时 leader 对管理写入回 507、推理与登录照常、空间释放后恢复。
@@ -272,6 +314,7 @@
 
 - 第 1 步里还没合入的修复各按自己的单子走；监听器功能的缺口是 GWKS-660（PR #335）。
 - 第 2 至第 5 步、第 7 步各一个 PR；第 5 步的 5a 与 5b 分开；第 2b 步（决策 9）一个 PR，不依赖所有者，可在第 2 步之后任何时候做，含闸门按同一代际重新打开与宽限期内控制器的停启。
+- 第 2c 步（决策 2 末段「后台工作者的归属」）一个 PR（GWKS-705），不依赖所有者。
 - 第 6 步与 ADR 0110 的第 3 步同一个 PR 或相邻落地：领导处理器、`EndSessions`、兜底与取代 `observeLeaderOnce` 的电平关闭要一起换掉。
 - 每一步的 PR 写明在本地跑了什么、带标签的测试与 L2 在哪里跑（企业仓库的流水线，`GPUWORKS_TEST_STRICT=1`），以及「代价」一节要求的测量。
 
