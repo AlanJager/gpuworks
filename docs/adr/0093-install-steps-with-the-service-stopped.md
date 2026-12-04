@@ -488,7 +488,7 @@
 
 ### 错误类型与产品码
 
-**核心不新增产品码。** 核心只给带类型的错误，调用方用 `errors.As` 区分，与决策 8、[ADR 0107](0107-maintenance-commands-open-the-served-backend.md) 的做法相同。四个类型都只在企业版的路径上出现：
+**核心不新增产品码。** 核心只给带类型的错误，调用方用 `errors.As` 区分，与决策 8、[ADR 0107](0107-maintenance-commands-open-the-served-backend.md) 的做法相同。五个类型都只在企业版的路径上出现：
 
 | 类型 | 字段 | 什么时候 |
 |---|---|---|
@@ -496,8 +496,10 @@
 | `*selfinstall.UpgradeHeldError` | `Release`、`Backup`，包着步骤的错误 | `upgrade` 执行步骤之后失败，服务停着、不自动回滚（R2） |
 | `*selfinstall.StagedStepsError` | `Release`、`Detail` | 回答了 `version` 的目标回答不了 `check` 或 `apply`（R2） |
 | `*selfinstall.ReplicaTargetError` | `Release`、`Protocol`、`Required` | 主库是副本库，`upgrade` 的目标协议 <2（R6） |
+| `*selfinstall.UnreadableRecordError` | `Path`、`Snapshots`，包着读不出的原因 | `install` 遇到在、但读不出的未完成安装的记录（空、半截或读不了，例如写它时断电）：不知道之前那次运行是否已经换了二进制、改了库，于是在停服与快照之前拒绝，不拿新快照顶替；`Snapshots` 是 `backups/` 里的快照，新的在前（R2，GWKS-730） |
 
-- **码。** 企业版的错误码映射（R0）把这四个类型映射成企业版自己的码，例如 `DATABASE_CONVERSION_REQUIRED`、`SERVER_UPGRADE_HELD`、`SERVER_UPGRADE_TARGET_CHECK_FAILED`、`SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT`。码与 en、zh 文案写在企业版里。
+- **码。** 企业版的错误码映射（R0）把这五个类型映射成企业版自己的码，例如 `DATABASE_CONVERSION_REQUIRED`、`SERVER_UPGRADE_HELD`、`SERVER_UPGRADE_TARGET_CHECK_FAILED`、`SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT`、`SERVER_INSTALL_RECORD_UNREADABLE`。码与 en、zh 文案写在企业版里。
+- **读不出的记录只在一处是类型。** 停服之前的那次拒绝返回 `*selfinstall.UnreadableRecordError`。步骤的 `check` 先拒绝时（或别的「本次运行什么都没改」的拒绝），错误是步骤的或那次拒绝自己的，读不出的记录与候选快照只写在「本次运行什么都没改」那句文字里，码仍是步骤的码。
 - **与已有企业版码的关系。** 企业版已有的 `DATABASE_CONVERSION_*` 不重名；它们是步骤的码，核心经 `service-stopped-steps` 那一行 JSON 原样转交，不识别文字。决策 8 不变。
 - **控制台路径不新增 HTTP 错误。** 核心的 `docs/reference/api.md` 不变。
 

@@ -227,7 +227,13 @@ func (i *Installer) writeBackupEntries(path string, at time.Time, entries []back
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	// The record that names this snapshot is written next; the snapshot's
+	// name reaches the disk first, so a power loss never leaves a record of
+	// a snapshot that is not there.
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	return syncDir(i.layout.BackupsDir)
 }
 
 func (i *Installer) hardenBackupFiles(policy securefile.Policy, entries []backupEntry) error {
