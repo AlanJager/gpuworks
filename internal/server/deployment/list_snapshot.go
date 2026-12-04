@@ -136,6 +136,8 @@ func (l *Lists) marks0() []uint64 {
 // sameNodeIdentities reports whether nodes are the ones rows were built
 // from: a node's routine status report can change its hostname or state
 // without a node change being announced, and the lists show both.
+// last_seen_at is left out: every heartbeat moves it, and the rows read only
+// whether it is set, which changes with the state (a node's first session).
 func sameNodeIdentities(nodes []store.Node, rows *ListRows) bool {
 	if len(nodes) != len(rows.nodes) {
 		return false

@@ -267,7 +267,14 @@ func (s *Store) VerifyAPIKey(presented string) bool {
 // of a disabled owner is also ErrUserDisabled. None of them is cached.
 func (s *Store) ResolveAPIKey(presented string) (APIKeyIdentity, error) {
 	digest := sha256.Sum256([]byte(presented))
-	if cached, ok := s.apiKeys.lookup(digest); ok {
+	if cached, ok, due := s.apiKeys.lookup(digest); ok {
+		if due {
+			identity, refused := s.recheckAPIKey(digest, cached)
+			if refused != nil {
+				return APIKeyIdentity{}, refused
+			}
+			cached.identity = identity
+		}
 		s.touchAPIKey(cached.identity.KeyID)
 		return cached.identity, nil
 	}
@@ -304,18 +311,11 @@ func (s *Store) checkAPIKey(presented string, digest [sha256.Size]byte) (APIKeyI
 	if !verifyAPIKeyHash(presented, k.Hash) {
 		return APIKeyIdentity{}, ErrInvalidAPIKey
 	}
-	if err := apiKeyOwnerRefused(s.db, k.UserID); err != nil {
+	identity, err := s.apiKeyIdentity(k)
+	if err != nil {
 		// Refused or unread, and not cached: a cache entry would outlive an
 		// enable.
 		return APIKeyIdentity{}, err
-	}
-	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Restricted: k.Restricted, Priority: k.priorityBinding()}
-	if k.Restricted {
-		set, err := apiKeyDeploymentSet(s.db, k.ID)
-		if err != nil {
-			return APIKeyIdentity{}, fmt.Errorf("read API key scope: %w", err)
-		}
-		identity.Deployments = set
 	}
 	s.apiKeys.remember(generation, digest, identity, k.Prefix)
 	s.touchAPIKey(k.ID)

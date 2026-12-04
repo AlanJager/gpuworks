@@ -210,8 +210,8 @@ Environment="TMPDIR=/srv/gpuworks-tmp"
 2. Repeat the read commands above to obtain the new process PID, and check `sysctl` and `/proc/$pid/limits` to confirm that the limits have taken effect. If you changed the temporary directory, confirm that it is writable.
 3. Retest the original load and observe listen queue overflows, memory, and disk usage to confirm that the corresponding issues have improved.
 
-API keys: the gateway caches validated keys in memory for 5 minutes. Revoking a key through the management API invalidates it immediately; only changes
-made directly to the database, bypassing the server, need to wait for cache expiry. Use a separate key for each caller to simplify revocation and troubleshooting with `last_used`
+API keys: the gateway caches validated keys in memory for 5 minutes and reads each key's record, owner and scope again every 5 seconds meanwhile. Revoking a key through the management API invalidates it immediately on the server that handles the request,
+and within 5 seconds on other server processes (the other members of a control-plane cluster) and for changes made directly to the database. Use a separate key for each caller to simplify revocation and troubleshooting with `last_used`
 (at minute granularity).
 
 `/v1` requires an API key by default, and production should keep that default. Keyless access is an exception an administrator turns on explicitly:
@@ -264,7 +264,7 @@ If verification fails, first check the server and reverse proxy logs. Check trus
 <!-- translation-source-sha256: 0a60dc338ef02b0fafac6d0e24ec2489ee2c6c8f95d465c76469798668e9284a ## Gateway Capacity and Host Tuning -->
 <!-- translation-source-sha256: 4d69d1d973719f6d91cb02314f3d91590793c01de843ca82b35fdd1feb0497b8 ### Read the Current Configuration -->
 <!-- translation-source-sha256: 434ca176ac1bd3ffdbf0ef18ec39e36857610ce725594c333537996a529711b2 ### Select Changes Based on Load -->
-<!-- translation-source-sha256: f0166ad7d9650f244a7abe21b74d3c2ccb839530c3f7abec87caf8411dcc68e7 ### Apply Changes and Retest -->
+<!-- translation-source-sha256: 0c5e50fc5543c7b6ba7499ae2c123d50d668241308bab1f1c66cd6b5e1628e36 ### Apply Changes and Retest -->
 <!-- translation-source-sha256: 408608807f3943735d745698f7891db5eb2de06cba6b88349cef76bfd1dccb83 ## Credentials and Backups -->
 <!-- translation-source-sha256: bf25e6ef25bb8383db7f6e9c1718903ff2da37a5e181cbee3758371cdb6f05de ## Operation and Upgrades -->
 <!-- translation-source-sha256: 11e71812cfb7e4cda4dfffa9d2b6ba55ea172b68153d80db49d53ae76f82ce4c ## Verify the Entry Points -->

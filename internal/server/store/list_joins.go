@@ -60,9 +60,10 @@ func (s *Store) RoutingNodes() (uuids map[uint]string, drivers map[uint]string, 
 // so the query count stays constant as the fleet grows.
 
 // NodeIdentities returns only what is needed to name a node and show its
-// connection, newest first as ListNodes orders them: identity, state, labels
-// and recovery_phase (Node.ConnectionState shows a node being restored as
-// connecting). GPUs and credential flags are left out: a list of a thousand
+// connection, newest first as ListNodes orders them: identity, state, labels,
+// recovery_phase (Node.ConnectionState shows a node being restored as
+// connecting) and last_seen_at (Node.AwaitsReconnection tells a node seen
+// before from one never connected). GPUs and credential flags are left out: a list of a thousand
 // nodes would otherwise load every GPU row to print a label.
 func (s *Store) NodeIdentities() ([]Node, error) {
 	var nodes []Node
@@ -71,7 +72,7 @@ func (s *Store) NodeIdentities() ([]Node, error) {
 }
 
 // nodeIdentityColumns are the columns NodeIdentities reads.
-var nodeIdentityColumns = []string{"id", "uuid", "name", "hostname", "state", "labels", "recovery_phase"}
+var nodeIdentityColumns = []string{"id", "uuid", "name", "hostname", "state", "labels", "recovery_phase", "last_seen_at"}
 
 // NodesForStorageStatus is NodeIdentities with the disk usage each node last
 // reported (path_usage and when it was observed): what a storage's per-node
