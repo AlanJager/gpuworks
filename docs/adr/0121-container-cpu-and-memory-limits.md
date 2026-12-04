@@ -59,7 +59,8 @@
      - `--memory`、`-m`：按 docker 接受的写法换算成 `memory_bytes`：纯数字为字节，后缀 `b`、`k`/`kb`、`m`/`mb`、`g`/`gb`、`t`/`tb` 不分大小写、按 1024 进位，允许小数（`1.5g`）。不引入 docker 的解析库；迁移测试的用例取自 docker 对这些写法的实际换算结果。
      - `--cpu-quota` 与 `--cpu-period`：`cpu_millis = quota × 1000 / period`；只有 quota 时 period 取 docker 默认的 100000；只有 period 时没有配额，删除。
      - 同一层既有 `--cpus` 又有 `--cpu-quota` / `--cpu-period`：docker 拒绝两者并用，这样的部署今天起不来；迁移取 `--cpus`，删掉其余并写日志。
-     - `--memory-swap`、`--memory-reservation`：没有对应字段，删除并写进迁移日志（部署或模板、名字、原参数）。
+     - `--memory-swap`：决策 5 定了不给交换空间，删除并写进迁移日志（部署或模板、名字、原参数）。
+     - `--memory-reservation`：软预留只在主机内存紧张时起作用，没有对应字段，也不换算成上限（换算会把软值变成硬上限），删除并写进迁移日志。
      - 解析不了的值：删除并写进迁移日志。docker 本身拒绝这样的 `docker run`，这些部署今天本来就起不来。
      - 迁移只读写这两处的 JSON，不在启动路径上给存量放行，所以校验规则只有一条。
    - 升级不触发滚动：换算出的上限与容器今天经 `docker_args` 拿到的相同，正在运行的容器不需要重建；控制器按快照比较时，新解析的启动只是把同一个值从 `docker_args` 挪到 `Resources`，这种差异不判为需要滚动（实现里由比较函数忽略，带测试）。被删除的 swap 与软预留在下次创建容器时消失。
@@ -74,8 +75,8 @@
    - 不持久化：节点能否执行（hub 会话）、推出的需求下限、预览里按节点的汇总。
 10. **v1 里上限不占节点容量。**
     - 上限是上限，不是预留。调度器不把它算进节点容量，`CPUCores` 与 `MemTotalKB` 不参与放置。
-    - 预览对**钉住的节点**与**本次放置结果选中的节点**（多机时是各 rank 的节点）算一次：节点上已有实例的上限之和加上这一个，与节点的核数、内存比较，超出时警告，码 `CONTAINER_LIMITS_OVERSUBSCRIBE_NODE`。不对 `eligible_nodes` 逐个计算；预览没有选出节点时不算、不警告。
-    - 这是**新增的读取**：今天的评估与预览路径不读实例。按 `node_id` 走索引读这些节点的实例（只取 `spec` 列），从快照解出上限；读的行数等于这几个节点上的实例数，与集群规模无关（1000 节点 / 3000 实例规模约束）。
+    - 只有请求**钉住了节点**时预览才算这个和：手动放置选定的节点，或 `node_requirements` 收窄到的少数几个节点。对每个钉住的节点，节点上已有实例的上限之和加上这一个，与节点的核数、内存比较，超出时警告，码 `CONTAINER_LIMITS_OVERSUBSCRIBE_NODE`。没有钉住节点的自动放置不算、不显示这个和，也不对 `eligible_nodes` 逐个计算。
+    - 这是**新增的读取**：今天的评估与预览路径不读实例。每个钉住的节点一次按 `node_id` 走索引的实例读取（只取 `spec` 列），从快照解出上限；读的行数等于这几个节点上的实例数，与集群规模无关（1000 节点 / 3000 实例规模约束）。
     - kube 的 `requests` 不随上限上调，kube 的调度行为不变。
     - 按容量准入（需要每个实例的上限成为带类型的列、在节点快照里增量维护每个节点的和、调度器新增原因码）与 GWKS-292 的宿主机预留一起另行设计。本 ADR 提供纯函数 `planning.InstanceResourceLimits(launch)`，给那个设计取数。
 11. **多机、PD 与休眠。**
@@ -108,4 +109,4 @@
 - 老 agent 不声明 `launch.resource_limits`：写了上限的部署不会放到它们上，原因是 agent 版本太老；没写上限的部署不受影响。
 - udocker 与 macOS 节点不能承载写了上限的部署；站点默认一旦设了值，这些节点上就只能放明确「不限」的部署。
 - 用 `docker_args` 写过 `--cpus` / `--memory` 的存量部署，迁移后改由新字段表达，在 kube 节点上也能启动了；写过 `--memory-swap` 或 `--memory-reservation` 的部署，下次创建容器时不再有交换空间与软预留，迁移日志逐条列出。
-- 测试：docker 与 nerdctl 的 `info` 夹具取自真实输出（rootful、rootless 有委派、rootless 无委派），断言驱动生成的完整 argv；kube 断言 Pod 的 `limits`；udocker 与 host 断言不声明能力；`planning` 用不开库的表格测试覆盖优先级（每一层的 `-1`）、按卡相乘、需求下限与老 agent 拒绝；L3（docker）真跑一个 512 MiB 上限、分配 1 GiB 的容器，断言实例以带上限参数的 `CONTAINER_OOM_KILLED` 失败。
+- 测试：docker 与 nerdctl 的 `info` 夹具取自真实输出（rootful、rootless 有委派、rootless 无委派），断言驱动生成的完整 argv；kube 断言 Pod 的 `limits`；udocker 与 host 断言不声明能力；`planning` 用不开库的表格测试覆盖优先级（每一层的 `-1`）、按卡相乘、需求下限与老 agent 拒绝；迁移的旧数据测试：在迁移前的 schema 里写入带各种 `--cpus`、`--memory`/`-m`、`--cpu-quota`/`--cpu-period`、`--memory-swap`、`--memory-reservation` 与无法解析写法的部署和模板规格，断言迁移后新列的值、`docker_args` 里不再有任何被管理的选项、迁移日志逐条列出删除项，且之后解析启动不再报 `DOCKER_ARG_USE_RESOURCE_FIELD`；L3（docker）真跑一个 512 MiB 上限、分配 1 GiB 的容器，断言实例以带上限参数的 `CONTAINER_OOM_KILLED` 失败。
