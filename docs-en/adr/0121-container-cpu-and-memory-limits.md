@@ -63,7 +63,7 @@ Inference containers start today with no CPU or memory limit. A site that shares
      - `--memory-reservation`: a soft reservation only acts when host memory is short; there is no field for it, and it is not converted into a limit (that would turn a soft value into a hard limit), so it is removed and written to the migration log.
      - Values that cannot be parsed: removed and written to the migration log. Docker itself refuses such a `docker run`, so these deployments cannot start today anyway.
      - The migration only rewrites the JSON in these two places; the launch path does not let existing values through, so there is one validation rule.
-   - The upgrade does not trigger a roll: the converted limits are the ones the container already gets through `docker_args` today, so running containers do not need to be recreated; when the controller compares snapshots, a newly resolved launch that only moved the same value from `docker_args` to `Resources` is not judged to need a roll (the comparison ignores it, with a test). The removed swap and soft reservation disappear when the container is next created.
+   - The upgrade does not trigger a roll: the migration changes the database directly and does not go through the edit-and-roll path, and the controller does not compare launch fields with the instance snapshot (it compares only the partition fields: whether `VRAMLimitBytes` is above zero, `SMLimitPct`, `PartitionBackend`); a launch-field change takes effect only through edit-and-roll. So no comparison function needs an exception. A running container keeps the same limit it gets through `docker_args` today; the removed swap and soft reservation disappear when the container is next created. A test asserts that the reconcile after the migration replaces no instance.
    - A catalog import (an imported template file, an official catalog) that has these options is **refused** with the same code, and the message says to use the template spec's `cpu_limit_millis` and `memory_limit_bytes` instead; the import does not convert, and the file is fixed by its author. The built-in templates have none of these options.
 9. **Persistence: four typed columns and one site setting, in one migration.**
    - `deployments.cpu_limit_millis`, `deployments.memory_limit_bytes`: `BIGINT NOT NULL DEFAULT 0`, with the values of decision 2, next to `VRAMLimitBytes`.
@@ -91,7 +91,7 @@ Inference containers start today with no CPU or memory limit. A site that shares
     - The site default is read and written through the existing settings API under the `container_resources` key, and the settings page shows the per-card values.
     - The template spec DTO gains the two fields, with catalog validation codes `CATALOG_CPU_LIMIT_INVALID` and `CATALOG_MEMORY_LIMIT_INVALID`.
     - The instance DTO shows the snapshot's limits and sources; "next start uses" appears only in the instance detail (decision 3).
-    - Where the codes live (ADR 0067): `RESOURCE_LIMITS_RUNTIME_UNSUPPORTED` and `RESOURCE_LIMITS_CGROUP_UNAVAILABLE` are produced by the agent and read by the server, so they go in `internal/proto`; `DOCKER_ARG_USE_RESOURCE_FIELD` goes with its siblings in `internal/server/deploy/docker_args.go`; `SLEEP_MEMORY_LIMIT_INSUFFICIENT` goes with its siblings in `internal/server/sleep`; the other `CONTAINER_*` and `CATALOG_*` codes go in `internal/server/messages`.
+    - Where the codes live (ADR 0067): `RESOURCE_LIMITS_RUNTIME_UNSUPPORTED` and `RESOURCE_LIMITS_CGROUP_UNAVAILABLE` are produced by the agent and read by the server, so they go in `internal/proto`; `DOCKER_ARG_USE_RESOURCE_FIELD` goes with its siblings in `internal/server/deploy/docker_args.go`; `SLEEP_MEMORY_LIMIT_INSUFFICIENT` goes with `SLEEP_HOST_MEMORY_INSUFFICIENT` and `SLEEP_HOST_BACKING_INSUFFICIENT` in `internal/server/messages/sleep.go`; the other `CONTAINER_*` and `CATALOG_*` codes go in `internal/server/messages`.
     - Every new code gets en/zh text in the same change, and the route inventory and the DTOs' literal wire-JSON tests are updated with it.
 ## Trade-offs
 
@@ -113,6 +113,6 @@ Inference containers start today with no CPU or memory limit. A site that shares
 
 <!-- translation-source-sha256: b3daac26ac2034070bead9735005f09fa23825816771245acfd7dd3d7076dc5d # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling -->
 <!-- translation-source-sha256: 4f8200a7578fe221a27e835b056136fec10f2adef305dcdd7e324a320048d123 ## Background -->
-<!-- translation-source-sha256: a2b20cef173f345d53469bf683db0575b4d4b54316fefebef54933ebb3bd12cf ## Decision -->
+<!-- translation-source-sha256: 39e7e3e2fd88b363f98eefa0639213a255c0778d74a2a39dae338c30c7f742c5 ## Decision -->
 <!-- translation-source-sha256: 27b27b66f9d9403471128bc3d845ff47adbc088be780b498789ea26335aeefbc ## Trade-offs -->
 <!-- translation-source-sha256: 2eb813b5250a9164be007a2196fdedbf6c9a51a60498c803bcecc4395068c43c ## Consequences -->

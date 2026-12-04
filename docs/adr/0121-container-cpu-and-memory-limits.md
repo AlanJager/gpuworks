@@ -63,7 +63,7 @@
      - `--memory-reservation`：软预留只在主机内存紧张时起作用，没有对应字段，也不换算成上限（换算会把软值变成硬上限），删除并写进迁移日志。
      - 解析不了的值：删除并写进迁移日志。docker 本身拒绝这样的 `docker run`，这些部署今天本来就起不来。
      - 迁移只读写这两处的 JSON，不在启动路径上给存量放行，所以校验规则只有一条。
-   - 升级不触发滚动：换算出的上限与容器今天经 `docker_args` 拿到的相同，正在运行的容器不需要重建；控制器按快照比较时，新解析的启动只是把同一个值从 `docker_args` 挪到 `Resources`，这种差异不判为需要滚动（实现里由比较函数忽略，带测试）。被删除的 swap 与软预留在下次创建容器时消失。
+   - 升级不触发滚动：迁移直接改库，不经过编辑与滚动的路径；控制器也不拿启动字段与实例快照比较（它只比较分区字段：`VRAMLimitBytes` 是否大于零、`SMLimitPct`、`PartitionBackend`），启动字段的改动只经编辑后滚动生效。所以不需要给任何比较函数开例外。正在运行的容器保留它今天经 `docker_args` 拿到的同一个上限；被删除的 swap 与软预留在下次创建容器时消失。测试断言迁移之后的一轮对账不替换任何实例。
    - 目录导入（外部导入的模板文件、官方目录）里带这些选项时**拒绝**，码同上，说明里写应改用模板规格的 `cpu_limit_millis` 与 `memory_limit_bytes`；导入不做换算，导入的文件由它的作者改。内置模板里没有这些选项。
 9. **持久化：四个带类型的列与一条站点设置，同一个迁移。**
    - `deployments.cpu_limit_millis`、`deployments.memory_limit_bytes`：`BIGINT NOT NULL DEFAULT 0`，取值按决策 2。与 `VRAMLimitBytes` 并列。
@@ -91,7 +91,7 @@
     - 站点默认经已有的设置接口在 `container_resources` 键下读写，设置页显示每卡值。
     - 模板规格 DTO 增加两个字段，目录校验码 `CATALOG_CPU_LIMIT_INVALID`、`CATALOG_MEMORY_LIMIT_INVALID`。
     - 实例 DTO 显示快照里的上限与来源；「下次启动用」只出现在实例详情（决策 3）。
-    - 码的归属（ADR 0067）：`RESOURCE_LIMITS_RUNTIME_UNSUPPORTED`、`RESOURCE_LIMITS_CGROUP_UNAVAILABLE` 由 agent 产出、server 读取，放 `internal/proto`；`DOCKER_ARG_USE_RESOURCE_FIELD` 与同类码一起放 `internal/server/deploy/docker_args.go`；`SLEEP_MEMORY_LIMIT_INSUFFICIENT` 与同类码一起放 `internal/server/sleep`；其余 `CONTAINER_*`、`CATALOG_*` 放 `internal/server/messages`。
+    - 码的归属（ADR 0067）：`RESOURCE_LIMITS_RUNTIME_UNSUPPORTED`、`RESOURCE_LIMITS_CGROUP_UNAVAILABLE` 由 agent 产出、server 读取，放 `internal/proto`；`DOCKER_ARG_USE_RESOURCE_FIELD` 与同类码一起放 `internal/server/deploy/docker_args.go`；`SLEEP_MEMORY_LIMIT_INSUFFICIENT` 与 `SLEEP_HOST_MEMORY_INSUFFICIENT`、`SLEEP_HOST_BACKING_INSUFFICIENT` 一起放 `internal/server/messages/sleep.go`；其余 `CONTAINER_*`、`CATALOG_*` 放 `internal/server/messages`。
     - 每个新码在同一个改动里补 en/zh 文案，路由清单与 DTO 的字面 wire JSON 测试同步更新。
 ## 取舍
 
