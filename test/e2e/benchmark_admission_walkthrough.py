@@ -35,7 +35,11 @@ import threading
 import time
 import urllib.request
 
+from pathlib import Path
+
 from playwright.sync_api import sync_playwright
+
+from local_browser_fixture import write_server_config
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SHOTS = sys.argv[1]
@@ -50,6 +54,7 @@ PASSWORD = "walkthrough-password"
 DATA = tempfile.mkdtemp(prefix="gpuworks-walkthrough-data-")
 STATE = tempfile.mkdtemp(prefix="gpuworks-walkthrough-state-")
 LOG = tempfile.mkdtemp(prefix="gpuworks-walkthrough-log-")
+CONFIG = tempfile.mkdtemp(prefix="gpuworks-walkthrough-config-")
 procs = []
 
 # antd separates two Han characters inside a button, so "登录" renders as "登 录".
@@ -193,7 +198,12 @@ def main():
     os.makedirs(DATA, exist_ok=True)
     with open(os.path.join(DATA, "initial-credentials"), "w") as f:
         json.dump({"user": "admin", "password": PASSWORD}, f)
-    start([os.path.join(REPO, "bin/gpuworks"), "serve", "--addr", ADDR, "--data", DATA, "--public-url", BASE,
+    # The server refuses outbound HTTP to loopback unless server.yaml allows
+    # it; the shared fixture's config allows exactly 127.0.0.1, where the fake
+    # endpoint listens. The server has no public-URL flag any more: links in
+    # the UI follow the request origin.
+    config = write_server_config(Path(CONFIG), Path(CONFIG) / "storage", ADDR)
+    start([os.path.join(REPO, "bin/gpuworks"), "serve", "--config", str(config), "--data", DATA,
            "--log-level", "info"], "server", {})
     token = None
     deadline = time.time() + 30
@@ -240,9 +250,9 @@ def main():
         page.wait_for_selector("input[type=password]", state="detached", timeout=30000)
 
         def open_wizard():
-            page.goto(BASE + "/evaluations", wait_until="networkidle")
-            # The SPA renders its shell after hydration, so wait for the button
-            # itself rather than for the network to go quiet.
+            # A signed-in console keeps its event stream open, so the network
+            # never goes quiet; wait for the button itself instead.
+            page.goto(BASE + "/evaluations", wait_until="domcontentloaded")
             page.wait_for_selector("button:has-text('新建评测')", timeout=30000)
             new_run = page.get_by_role("button", name="新建评测").first
             new_run.wait_for(state="visible", timeout=20000)
@@ -332,7 +342,7 @@ def main():
         page.get_by_text("排队中 · 第 1 位").wait_for(timeout=15000)
         shot("queue-detail.png", "排队中的 Run：判定卡给出位置与等待的 Run，运行经过只有创建")
 
-        page.goto(BASE + "/evaluations", wait_until="networkidle")
+        page.goto(BASE + "/evaluations", wait_until="domcontentloaded")
         blocker = run_field(token, first, "name")
         page.get_by_text(f"第 1 位 · 等待 {blocker}").first.wait_for(timeout=15000)
         shot("queue-list.png", f"列表：排队中 · 第 1 位 · 等待 {blocker}")
@@ -344,7 +354,7 @@ def main():
         wait_for(lambda: run_field(token, third, "state") in ("pending", "running"), "the queued run to be admitted", timeout=90)
         wait_ms = run_field(token, third, "queue_wait_ms")
         assert isinstance(wait_ms, int) and wait_ms > 0, wait_ms
-        page.goto(BASE + f"/evaluations/{third}", wait_until="networkidle")
+        page.goto(BASE + f"/evaluations/{third}", wait_until="domcontentloaded")
         lifecycle = page.locator(".ant-card", has_text="运行经过")
         lifecycle.get_by_text(re.compile(r"^排队 .+（观测，server 准入时钟）$")).wait_for(timeout=15000)
         shot("queue-admitted-lifecycle.png", f"准入后：运行经过记下观测到的排队等待（queue_wait_ms={wait_ms}）")
@@ -373,4 +383,5 @@ if __name__ == "__main__":
         stop_all()
         shutil.rmtree(DATA, ignore_errors=True)
         shutil.rmtree(STATE, ignore_errors=True)
+        shutil.rmtree(CONFIG, ignore_errors=True)
         print(f"logs kept in {LOG}", flush=True)
