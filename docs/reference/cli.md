@@ -170,7 +170,7 @@ gpuworks restarted (systemd)
 - 发布通道：同时请求所有源的 `<channel>/index.json`，用第一个签名校验通过的（ed25519，公钥编在二进制里，源本身不需要可信）；压缩包先从该源下载，失败或 30 秒没有新数据就换下一个源并用 Range 续传，最后按索引里的大小与 sha256 校验。输出里写明来自哪个源。内置源是阿里云 OSS（`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`）、华为云 OBS（`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`）与 Cloudflare R2（`https://dl.gpuworks.ai`）。社区版以外的版本类型没有配置自己的源时没有发布通道：不加 `--source` 的升级不请求任何源，报错并提示改用 `--archive` 或 `--source`。
 - `--base-url`：发布站的清单不签名，信任来自站点的 TLS，压缩包按清单里的 sha256 校验；用于内网发布站。
 - `--archive`：从包里解出 `gpuworks` 到 `<dir>/tmp/`，先执行一次它的 `version`，以输出里的 release id 作为目标版本，之后与在线路径相同。解不出、架构不对（先读 ELF 头比对，不靠试运行，装了 qemu binfmt 的主机也拦得住）、跑不起来或报不出 release id（本地构建）的包在停服前就被拒绝；发布包本身原样保留。完整性靠 gzip 自带校验，sha256 请拷到主机后用发布包的 `SHA256SUMS` 自行核对。
-- 用 `<dir>/.upgrade.lock` 互斥，并发升级直接失败；备份含数据库（SQLite 那一组文件，或单成员副本库目录 `gpuworks.db.dqlite` 整体）、`master.key`、`server.yaml` 和二进制。停服前核对快照放得下（副本库按目录里文件的大小累加）；副本库只在服务及数据库辅助程序都停下、两把锁都取得之后拷贝。回滚先停掉起不来的新版本再恢复，停不掉时不恢复、不启动。
+- 用 `<dir>/.upgrade.lock` 互斥，并发升级直接失败；备份含数据库（SQLite 那一组文件，或单成员副本库目录 `gpuworks.db.dqlite` 整体）、`master.key`、`server.yaml`、数据库辅助程序 `gpuworks-dqlite`（二进制旁边有时）和二进制；回滚时辅助程序与二进制一起放回。停服前核对快照放得下（副本库按目录里文件的大小累加）；副本库只在服务及数据库辅助程序都停下、两把锁都取得之后拷贝。回滚先停掉起不来的新版本再恢复，停不掉时不恢复、不启动。
 - 上一次回滚恢复副本库时被打断，数据目录里留下恢复记录 `.restore-in-progress`：`upgrade` 不升级，先按记录做完恢复、交还属主、启动服务，然后退出。
 - 回滚还原的是升级前快照，升级窗口内的写入会丢；回滚后仍打印备份路径。每次安装/升级追加一行审计到 `<data>/install-history.jsonl`；写入失败只告警，不影响升级结果。
 - 只升级控制面；节点上的 agent 不会随之自动升级。

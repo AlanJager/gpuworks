@@ -27,7 +27,7 @@ stderr:
   restoring <dir>/backups/v1.0.0-20260304T050607Z.tar.gz
   the previous version did not come back cleanly: http://<addr>/healthz did not become ready: connection refused
 history:
-  {"action":"upgrade","result":"failed","release_id":"v2.0.0","previous_release_id":"v1.0.0","backup":"<dir>/backups/v1.0.0-20260304T050607Z.tar.gz","mode":"systemd","by":"<user>","at":"2026-03-04T05:06:07Z","error":"http://<addr>/healthz did not become ready: connection refused"}
+  {"rolled_back":true,"action":"upgrade","result":"failed","release_id":"v2.0.0","previous_release_id":"v1.0.0","backup":"<dir>/backups/v1.0.0-20260304T050607Z.tar.gz","mode":"systemd","by":"<user>","at":"2026-03-04T05:06:07Z","error":"http://<addr>/healthz did not become ready: connection refused"}
 snapshot v1.0.0-20260304T050607Z.tar.gz:
   bin/gpuworks = "old binary"
   data/gpuworks.db = "old database"

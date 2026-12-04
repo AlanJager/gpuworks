@@ -295,10 +295,11 @@ The steps belong to the staged new release, not to the binary running `upgrade`.
 - **Companion files are staged with the binary.** When the archive holds `gpuworks-dqlite`, `upgrade` takes it out with `gpuworks` at staging and puts it beside the staged binary, checked the same way as the binary.
   - So `check` can find it, and it is put in place with the binary before `apply` (step 5).
   - The steps' contract: `Check` and `Apply` may assume only these two files beside the binary.
+  - (The next three items are superseded by "Amendment (2026-12-04)" of [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md): the helper goes into the snapshot, the staged helper goes in place before the binary on every upgrade, and a rollback puts it back. The original text is kept.)
   - **The helper is put in place only when there are steps, on purpose.** When the staged release does not answer `pending`, the helper taken out is deleted with the staging directory and the installed helper stays, as today.
   - Always putting it in place would need an amendment to [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) decision 2 adding the helper to the snapshot members; otherwise a rollback would leave the old binary with the new helper. This amendment does not do that.
   - 0108 leaves the helper out because "`upgrade` does not replace it", and that reason now holds only for upgrades without steps. On the path with steps the previous release is a SQLite build that does not use the helper: after going back with the snapshot by R6, the new helper stays beside the old binary and is never started.
-  - A release that raises the helper protocol (`cluster.HelperProtocolVersion`) is still installed with the new package's `install`.
+  - A release that raises the helper protocol (`cluster.HelperProtocolVersion`) can be installed with `upgrade`: a rollback puts the old helper back with the snapshot (ADR 0108, amended 2026-12-04).
 
 Only when the staged release answers `pending` does the order change:
 1. A cluster member is refused as before (`refuseClusterMember`); nothing is touched.
@@ -487,7 +488,7 @@ Once a conversion has succeeded and the new release is confirmed running, `origi
 
 ### Error types and product codes
 
-**The core adds no product code.** It gives only typed errors, which callers tell apart with `errors.As`, as decision 8 and [ADR 0107](0107-maintenance-commands-open-the-served-backend.md) do. All four types appear only on enterprise paths:
+**The core adds no product code.** It gives only typed errors, which callers tell apart with `errors.As`, as decision 8 and [ADR 0107](0107-maintenance-commands-open-the-served-backend.md) do. All five types appear only on enterprise paths:
 
 | Type | Fields | When |
 |---|---|---|
@@ -495,8 +496,10 @@ Once a conversion has succeeded and the new release is confirmed running, `origi
 | `*selfinstall.UpgradeHeldError` | `Release`, `Backup`, wrapping the step's error | `upgrade` failed after running the steps; the service stays stopped and nothing is rolled back automatically (R2) |
 | `*selfinstall.StagedStepsError` | `Release`, `Detail` | A target that answered `version` did not answer `check` or `apply` (R2) |
 | `*selfinstall.ReplicaTargetError` | `Release`, `Protocol`, `Required` | The main database is replicated and the `upgrade` target speaks protocol below 2 (R6) |
+| `*selfinstall.UnreadableRecordError` | `Path`, `Snapshots`, wrapping why the record cannot be read | `install` meets a pending-install record that is there but cannot be read (empty, torn or unreadable, for example after a power loss while it was written). Whether the earlier run already replaced the binary and changed the database is not known, so install refuses before it stops the service or takes a snapshot, and takes no fresh snapshot in place of the earlier one. `Snapshots` are the snapshots in `backups/`, newest first (R2, GWKS-730) |
 
-- **Codes.** The enterprise error-code mapper (R0) maps these four types to the enterprise's own codes, for example `DATABASE_CONVERSION_REQUIRED`, `SERVER_UPGRADE_HELD`, `SERVER_UPGRADE_TARGET_CHECK_FAILED` and `SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT`. The codes and their en and zh text live in the enterprise edition.
+- **Codes.** The enterprise error-code mapper (R0) maps these five types to the enterprise's own codes, for example `DATABASE_CONVERSION_REQUIRED`, `SERVER_UPGRADE_HELD`, `SERVER_UPGRADE_TARGET_CHECK_FAILED`, `SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT` and `SERVER_INSTALL_RECORD_UNREADABLE`. The codes and their en and zh text live in the enterprise edition.
+- **An unreadable record is a type in one place only.** The refusal before the service stops returns `*selfinstall.UnreadableRecordError`. When a step's `check` refuses first (or another refusal that says this run changed nothing), the error is the step's or that refusal's own; the unreadable record and the candidate snapshots appear only in the text of its "this run changed nothing" clause, and the code stays the step's.
 - **The existing enterprise codes.** The enterprise's existing `DATABASE_CONVERSION_*` codes do not clash with these. They are step codes, which the core passes on unchanged in `service-stopped-steps`'s one JSON line, without reading their text. Decision 8 stands.
 - **The console path gains no HTTP error.** The core's `docs/reference/api.md` does not change.
 
@@ -624,9 +627,9 @@ The enterprise part (registering the conversion step and the error-code mapping,
 <!-- translation-source-sha256: 92b29eb379a26045763259573e18b60cec9d90cbf5f51b02a3af22c94fac238f ## Amendment (2026-12-03): An Enterprise Binary Converts a SQLite Single Node When It Upgrades It; the Community Edition's `upgrade` and Console Upload Do Not Change -->
 <!-- translation-source-sha256: 2ea486f9aad418ff1b7847b5894447064a7f44347ae67de979edb79b4ba07607 ### The product owner's decisions -->
 <!-- translation-source-sha256: d3082453980e8e4ef94a06508cfd1f333235c973870797cb1d211c647b7da3e5 ### Background -->
-<!-- translation-source-sha256: a8151e46a8fdf99792d6da22d2bb10e1b91ebf3c001d63b042e768093ab92c79 ### Decision -->
+<!-- translation-source-sha256: 31791f0fa69c2b827de843726b1ef929e12442d2876ae97b8a835e2ba4ec191c ### Decision -->
 <!-- translation-source-sha256: 74948d49283b6c57d8de424a8cc0c2eee26b1423031d1a3d640eb7220016b15b ### Outcome of each path -->
-<!-- translation-source-sha256: 24dde0c57297f727a8d3cafd03efb51b6283f062dfcd58c1cb3e7ecfe633f71d ### Error types and product codes -->
+<!-- translation-source-sha256: ac0b0ea9db9c8a59991e27728f6b98224343303e34637cf1b30fe270214ef0f1 ### Error types and product codes -->
 <!-- translation-source-sha256: 1c674e39f8fc07198982bcdcbdaee1101e078a840099133479c6046e521ef5f6 ### The contract between builds and steps -->
 <!-- translation-source-sha256: cac8caf57a1864a69469dc218c0f29f30d1b64d2b6a7a7884715a39082f0cd0c ### Documentation -->
 <!-- translation-source-sha256: 502b7950c346f81cd8e284a8249808fd194aa7d9626c65dde7bd251f6220301e ### Tests -->

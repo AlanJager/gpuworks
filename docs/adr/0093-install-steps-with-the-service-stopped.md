@@ -295,10 +295,11 @@
 - **辅助文件随二进制一起暂存。** 归档里有 `gpuworks-dqlite` 时，`upgrade` 在暂存时把它与 `gpuworks` 一起取出，放在暂存的二进制旁边，校验方式与二进制相同。
   - 这样 `check` 能找到它；`apply` 之前，它与二进制一起就位（第 5 步）。
   - 步骤的契约：`Check` 与 `Apply` 只能假设二进制旁边有这两个文件。
+  - （下面三条由 [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md)「修订（2026-12-04）」取代：辅助程序进快照，暂存的辅助程序随每次升级在二进制之前就位，回滚时放回。原文保留。）
   - **只在有步骤时就位，这是有意的。** 暂存版本没有回答 `pending` 时，取出的辅助程序随暂存目录删掉，已安装的辅助程序不变，与今天相同。
   - 若要总是就位，就要修订 [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md) 决策 2，把辅助程序加进快照成员，否则回滚会留下旧二进制配新辅助程序；本修订不做。
   - 0108 不归档辅助程序的理由是「`upgrade` 不替换它」，这条理由现在只对没有步骤的升级成立。有步骤的路上，旧版本是 SQLite 构建，不用辅助程序：按 R6 用快照退回后，新的辅助程序留在旧二进制旁边，不会被启动。
-  - 提高辅助程序协议（`cluster.HelperProtocolVersion`）的版本，仍要用新包的 `install` 装。
+  - 提高辅助程序协议（`cluster.HelperProtocolVersion`）的版本，可以经 `upgrade` 装：回滚时旧辅助程序随快照放回（ADR 0108 修订 2026-12-04）。
 
 只有暂存版本回答 `pending` 时，顺序才改变：
 1. 集群成员照常拒绝（`refuseClusterMember`），什么都不动。
@@ -487,7 +488,7 @@
 
 ### 错误类型与产品码
 
-**核心不新增产品码。** 核心只给带类型的错误，调用方用 `errors.As` 区分，与决策 8、[ADR 0107](0107-maintenance-commands-open-the-served-backend.md) 的做法相同。四个类型都只在企业版的路径上出现：
+**核心不新增产品码。** 核心只给带类型的错误，调用方用 `errors.As` 区分，与决策 8、[ADR 0107](0107-maintenance-commands-open-the-served-backend.md) 的做法相同。五个类型都只在企业版的路径上出现：
 
 | 类型 | 字段 | 什么时候 |
 |---|---|---|
@@ -495,8 +496,10 @@
 | `*selfinstall.UpgradeHeldError` | `Release`、`Backup`，包着步骤的错误 | `upgrade` 执行步骤之后失败，服务停着、不自动回滚（R2） |
 | `*selfinstall.StagedStepsError` | `Release`、`Detail` | 回答了 `version` 的目标回答不了 `check` 或 `apply`（R2） |
 | `*selfinstall.ReplicaTargetError` | `Release`、`Protocol`、`Required` | 主库是副本库，`upgrade` 的目标协议 <2（R6） |
+| `*selfinstall.UnreadableRecordError` | `Path`、`Snapshots`，包着读不出的原因 | `install` 遇到在、但读不出的未完成安装的记录（空、半截或读不了，例如写它时断电）：不知道之前那次运行是否已经换了二进制、改了库，于是在停服与快照之前拒绝，不拿新快照顶替；`Snapshots` 是 `backups/` 里的快照，新的在前（R2，GWKS-730） |
 
-- **码。** 企业版的错误码映射（R0）把这四个类型映射成企业版自己的码，例如 `DATABASE_CONVERSION_REQUIRED`、`SERVER_UPGRADE_HELD`、`SERVER_UPGRADE_TARGET_CHECK_FAILED`、`SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT`。码与 en、zh 文案写在企业版里。
+- **码。** 企业版的错误码映射（R0）把这五个类型映射成企业版自己的码，例如 `DATABASE_CONVERSION_REQUIRED`、`SERVER_UPGRADE_HELD`、`SERVER_UPGRADE_TARGET_CHECK_FAILED`、`SERVER_UPGRADE_TARGET_LACKS_REPLICA_SNAPSHOT`、`SERVER_INSTALL_RECORD_UNREADABLE`。码与 en、zh 文案写在企业版里。
+- **读不出的记录只在一处是类型。** 停服之前的那次拒绝返回 `*selfinstall.UnreadableRecordError`。步骤的 `check` 先拒绝时（或别的「本次运行什么都没改」的拒绝），错误是步骤的或那次拒绝自己的，读不出的记录与候选快照只写在「本次运行什么都没改」那句文字里，码仍是步骤的码。
 - **与已有企业版码的关系。** 企业版已有的 `DATABASE_CONVERSION_*` 不重名；它们是步骤的码，核心经 `service-stopped-steps` 那一行 JSON 原样转交，不识别文字。决策 8 不变。
 - **控制台路径不新增 HTTP 错误。** 核心的 `docs/reference/api.md` 不变。
 
