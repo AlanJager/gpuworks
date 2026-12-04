@@ -37,7 +37,7 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | 32 | 1,282 tok/s | 6,592 tok/s | 43 tok/s | 240 ms | 23.2 ms |
 | 64 | 1,800 tok/s | 9,255 tok/s | 30 tok/s | 398 ms | 33.0 ms |
 
-Each point ran once (concurrency × 4 requests): single observations.
+Each point ran once (concurrency × 4 requests): single observations. Per-user output follows the platform's benchmark definition, 1000 / TPOT P50, excluding time to first token.
 
 Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47 s at 134K (prefill about 30K tok/s); TPOT stays at 5.7–6.0 ms.
 
@@ -47,10 +47,10 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 
 | Concurrency | Output throughput | Total throughput | Per-user output | TTFT P50 | TPOT P50 |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 132 tok/s | 676 tok/s | 132 tok/s | 443 ms | 6.8 ms |
-| 4 | 285 tok/s | 1,463 tok/s | 71 tok/s | 847 ms | 10.8 ms |
-| 8 | 426 tok/s | 2,188 tok/s | 53 tok/s | 1,056 ms | 15.6 ms |
-| 16 | 705 tok/s | 3,620 tok/s | 44 tok/s | 1,065 ms | 20.7 ms |
+| 1 | 132 tok/s | 676 tok/s | 148 tok/s | 443 ms | 6.8 ms |
+| 4 | 285 tok/s | 1,463 tok/s | 93 tok/s | 847 ms | 10.8 ms |
+| 8 | 426 tok/s | 2,188 tok/s | 64 tok/s | 1,056 ms | 15.6 ms |
+| 16 | 705 tok/s | 3,620 tok/s | 48 tok/s | 1,065 ms | 20.7 ms |
 
 ## Measured (RTX 5090 32 GB, NVFP4, SGLang)
 
@@ -58,8 +58,8 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 
 | Concurrency | Output throughput | Total throughput | Per-user output | TTFT P50 | TPOT P50 |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 160 tok/s | 824 tok/s | 160 tok/s | 130 ms | 5.5 ms |
-| 6 | 689 tok/s | 3,548 tok/s | 115 tok/s | 662 ms | 7.4 ms |
+| 1 | 160 tok/s | 824 tok/s | 183 tok/s | 130 ms | 5.5 ms |
+| 6 | 689 tok/s | 3,548 tok/s | 135 tok/s | 662 ms | 7.4 ms |
 
 ## Measured (T-Head PPU 810E 96 GB, BF16, SGLang)
 
@@ -67,11 +67,11 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 
 | Setup | Concurrency | Output throughput | Per-user output | TTFT P50 | TPOT P50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 card | 1 | 109 tok/s | 109 tok/s | 234 ms | 8.3 ms |
-| 1 card | 22 | 682 tok/s | 31 tok/s | 2,918 ms | 26.1 ms |
-| 1 card · MTP | 1 | 131 tok/s | 131 tok/s | 257 ms | 6.7 ms |
-| 2 cards | 1 | 130 tok/s | 130 tok/s | 159 ms | 7.2 ms |
-| 2 cards | 64 | 1,433 tok/s | 22 tok/s | 4,654 ms | 33.6 ms |
+| 1 card | 1 | 109 tok/s | 120 tok/s | 234 ms | 8.3 ms |
+| 1 card | 22 | 682 tok/s | 38 tok/s | 2,918 ms | 26.1 ms |
+| 1 card · MTP | 1 | 131 tok/s | 149 tok/s | 257 ms | 6.7 ms |
+| 2 cards | 1 | 130 tok/s | 138 tok/s | 159 ms | 7.2 ms |
+| 2 cards | 64 | 1,433 tok/s | 30 tok/s | 4,654 ms | 33.6 ms |
 
 - Long inputs (256 output tokens, one stream): TTFT 3.2 s / 12.7 s at 33.6K / 123K input on one card, 2.2 s / 9.0 s on two.
 - MTP accepts about 2.9 tokens on real text (GSM8K), about 210 tok/s single-stream against about 124 tok/s without it; about 2.0 on random tokens.
