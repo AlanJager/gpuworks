@@ -196,3 +196,142 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# T-Head PPU ZW810E (96 GB), the SGLang cookbook's PPU setting with its
+# SAIL image (SGLang 0.5.23+qwen4, PPU SDK 2.2.1): BF16 weights, the FA3
+# attention backend, 128K context, tensor parallel over the cards given (one
+# or two). SGLang offloads the n-gram table to pinned host memory by default.
+# Measured on 810E: one card holds 66.7 GB of weights, a BF16 KV pool of
+# 394,112 tokens and up to 22 running requests; two cards hold 34 GB each,
+# 2.43M KV tokens and up to 148 requests. The image has no qwen4 tool-call
+# parser; `auto` resolves to Qwen4's format. The first start captures prefill
+# CUDA graphs for about 6.5 minutes (about 9 minutes to ready).
+- name: bf16-sglang-ppu-810e
+  display_name_zh_cn: PPU 810E · BF16 · 1–2 卡
+  display_name_en: PPU 810E · BF16 · 1–2 cards
+  scenario: balanced
+  engine: sglang
+  image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1
+  weights:
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: Qwen/Qwen4-35B-A3B
+        revision: b8b2194032c3a557c617217f12fa0cad4d9ca46a
+    - huggingface:
+        repo_id: Qwen/Qwen4-35B-A3B
+        revision: c06f0c19d9411aba77f8d5948f69ae825c7161cb
+  weight_bytes: 113664855284
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --attention-backend
+  - fa3
+  - --mem-fraction-static
+  - '0.85'
+  - --context-length
+  - '131072'
+  - --reasoning-parser
+  - qwen4
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
+    SGLANG_SAIL_PLA_CUDA: '1'
+    # This SGLang build's detokenizer process calls logging.config without
+    # importing it, so the platform-provided logging config crashes it; an
+    # explicit empty value keeps SGLang on its default logging.
+    SGLANG_LOGGING_CONFIG_PATH: ''
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          # Two KV heads: tensor parallel 1 or 2, one card per rank.
+          if gpu.nnodes != 1 or gpu.count > 2:
+              return reject("Qwen4-35B-A3B has 2 KV heads; this recipe runs tensor parallel 1 or 2 on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("needs 96 GB PPU-ZW810E cards")
+          return accept(gpu_memory_mib_per_device=81920, variables={"TP_SIZE": gpu.count, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# The same recipe with MTP (NEXTN, 3 steps, 4 draft tokens). Measured on one
+# card: accept length 2.9 on GSM8K text and single-stream decoding about 1.7x
+# faster; the MTP state caps one card at 9 running requests and startup takes
+# about 12 minutes.
+- name: bf16-sglang-ppu-810e-mtp
+  display_name_zh_cn: PPU 810E · BF16 · 1–2 卡 · MTP
+  display_name_en: PPU 810E · BF16 · 1–2 cards · MTP
+  scenario: latency
+  engine: sglang
+  image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1
+  weights:
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: Qwen/Qwen4-35B-A3B
+        revision: b8b2194032c3a557c617217f12fa0cad4d9ca46a
+    - huggingface:
+        repo_id: Qwen/Qwen4-35B-A3B
+        revision: c06f0c19d9411aba77f8d5948f69ae825c7161cb
+  weight_bytes: 113664855284
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --attention-backend
+  - fa3
+  - --mem-fraction-static
+  - '0.85'
+  - --context-length
+  - '131072'
+  - --reasoning-parser
+  - qwen4
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  - --enable-cache-report
+  - --speculative-algorithm
+  - NEXTN
+  - --speculative-num-steps
+  - '3'
+  - --speculative-eagle-topk
+  - '1'
+  - --speculative-num-draft-tokens
+  - '4'
+  env:
+    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
+    SGLANG_SAIL_PLA_CUDA: '1'
+    # This SGLang build's detokenizer process calls logging.config without
+    # importing it, so the platform-provided logging config crashes it; an
+    # explicit empty value keeps SGLang on its default logging.
+    SGLANG_LOGGING_CONFIG_PATH: ''
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          # Two KV heads: tensor parallel 1 or 2, one card per rank.
+          if gpu.nnodes != 1 or gpu.count > 2:
+              return reject("Qwen4-35B-A3B has 2 KV heads; this recipe runs tensor parallel 1 or 2 on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("needs 96 GB PPU-ZW810E cards")
+          return accept(gpu_memory_mib_per_device=81920, variables={"TP_SIZE": gpu.count, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
