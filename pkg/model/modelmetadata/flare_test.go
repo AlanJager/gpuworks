@@ -18,8 +18,8 @@ func TestFlareRuntimeCoreIsOneModel(t *testing.T) {
 		"publisher.json":    `[{"namespace":"local-inference-lab"}]`,
 		"deployments/gb202-tp4/engram-0-shard-0-weights.safetensors": "engram",
 		"deployments/gb202-tp4/rank-0/graphs.safetensors":            "graphs",
-		"weights/tp4/rank-0/layer-000.safetensors":                    "layer",
-		"weights/tp4/rank-0/misc.safetensors":                         "misc",
+		"weights/tp4/rank-0/layer-000.safetensors":                   "layer",
+		"weights/tp4/rank-0/misc.safetensors":                        "misc",
 	})
 	r, err := Parse(context.Background(), Input{Path: "."}, files)
 	if err != nil {
