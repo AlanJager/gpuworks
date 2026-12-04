@@ -993,6 +993,7 @@
     "CLUSTER_INVITATION_REQUIRED": "Cluster enrollment requires an invitation.",
     "CLUSTER_IDENTITY_MISMATCH": "The cluster identity does not match the invitation.",
     "CLUSTER_ADMISSION_REJECTED": "The cluster rejected this enrollment.",
+    "CLUSTER_CERTIFICATE_RENEWAL_REFUSED": "This cluster member may not renew its certificate: it is no longer admitted, or its admission no longer matches its certificate. Join it again with a new invitation.",
     "GATEWAY_TIMEOUT": "Upstream timed out",
     "INSUFFICIENT_STORAGE": "Insufficient storage",
     "INVALID_API_KEY": "The API key is missing or invalid.",
