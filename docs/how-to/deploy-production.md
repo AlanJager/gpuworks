@@ -140,7 +140,7 @@ server 自身对 HTTP 连接不设读写超时（agent WebSocket 与 SSE 都是�
 
 - `proxy_protocol_from` 不能列入回环、未指定地址或全网段。本机的命令（install/upgrade 的探活、控制台升级的确认、`gpuworks expose` 的连接器）都经回环连 server，不需要也不能发头。
 - 入口与 server 在同一台主机时，入口用这台主机的地址连 server，这个地址就要列入；此后从这台主机经该地址直连 server 的调用会被关闭（例如节点的 server 地址写的是本机网卡地址、`expose up --origin` 指向本机网卡地址）。让它们改走回环或经入口。
-- `proxy_protocol_from` 与 `trusted_proxies` 互相独立，经四层入口转来的连接不采信任何 `X-Forwarded-*`，头里的地址即使在 `trusted_proxies` 里也一样。Nginx 在 HAProxy 之前时，server 看到的客户端是 Nginx；要看到浏览器，前面那一层也要发 PROXY 头（HAProxy 的 `bind` 加 `accept-proxy` 接收），或者让它直接转给 server。
+- `proxy_protocol_from` 与 `trusted_proxies` 互相独立，经四层入口转来的连接不采信任何 `X-Forwarded-*`，头里的地址即使在 `trusted_proxies` 里也一样。Nginx 在 HAProxy 之前时，server 看到的客户端是 Nginx；要看到浏览器，前面那一层也要发 PROXY 头（HAProxy 的 `bind` 加 `accept-proxy` 接收），或者让它直接转给 server。TLS 在这个四层入口前面的 Nginx 上终止时，server 不采信 Nginx 的 `X-Forwarded-Proto`，算出的来源是 `http://…`，与浏览器的 `Origin: https://…` 对不上，控制台的写请求（登录、修改）会被来源检查拒绝（`MANAGEMENT_ORIGIN_REJECTED`）；这种拓扑下让 Nginx 直接转给 server，或者把 TLS 留到 server 上终止。
 - 控制面集群中，客户端在接受连接的成员上解析，转给 leader 时一并带上；落到哪个成员都一样（[ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md)）。
 
 ## 网关容量与主机调优
