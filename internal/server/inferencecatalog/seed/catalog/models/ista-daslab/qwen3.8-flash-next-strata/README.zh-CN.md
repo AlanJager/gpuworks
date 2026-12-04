@@ -2,11 +2,13 @@
 
 [Strata](https://github.com/Niko1221/Strata) 把 MoE 专家放在显存、内存和 SSD 之间分层调度，单张 12 GiB 以上的 NVIDIA 卡就能跑 125B 的 Qwen3.8-Flash-Next。本目录提供四种 ISTA-DASLab GSQ-RCO GGUF 量化。每张分配的卡至少需要 12 GiB 显存，宿主机内存和磁盘要满足所选量化的需求（见下表）。
 
+**CPU 需要支持 AVX2。** 显存放不下的专家由 CPU 计算，Strata 预编译的引擎按 AVX2 编译，运行时有 AVX-512 会改用 512 位内核。不支持 AVX2 的老 CPU 上引擎可能以 illegal instruction 退出；可以用 `grep -c avx2 /proc/cpuinfo` 确认节点 CPU 是否支持。
+
 ## 内置规格
 
 打开「推理模板 → Qwen3.8-Flash-Next 125B（Strata）」，选择与权重对应的「Turing 及以上 · <量化> · Strata 0.2（并发）」：IQ2_XS、Q2_0、IQ3_XXS、IQ3_S 各一个。
 
-四个规格使用 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1`（同一镜像也发布在华为 SWR 与 Docker Hub，manifest 摘要 `sha256:3c5d344b5f69ce7b71633ac8ffaffbc8e29e34c002cc01ec3accca22f5f3cc54`）。它是 Strata 官方镜像 `ghcr.io/niko1221/strata:0.2.24-cuda13` 加一层 GPUWorks 入口适配，Strata 本身没有改动。入口把平台给出的模型路径、地址、端口和分配到的 GPU 转成 Strata 的 `setup.py` 参数，生成运行配置后用 `strata serve` 在前台启动服务。
+四个规格使用 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2`（同一镜像也发布在华为 SWR 与 Docker Hub，manifest 摘要 `sha256:5a26bb8f567360f19e6aaa292996e9f8a4c2520f9a54dd8ad814864dd86c87f6`）。它是 Strata 官方镜像 `ghcr.io/niko1221/strata:0.2.24-cuda13` 加一层 GPUWorks 入口适配，Strata 本身没有改动。入口把平台给出的模型路径、地址、端口和分配到的 GPU 转成 Strata 的 `setup.py` 参数，生成运行配置后用 `strata serve` 在前台启动服务。
 
 - 这四个规格的 ID 与之前的 r5 规格相同，原地升级到 Strata 0.2。已有部署保存的是创建时的快照，不受影响；新建或重建部署才使用新镜像。
 - 「Strata gw6（旧镜像）」规格保留给已有部署，ID、镜像和排队计时资产都不变。
@@ -54,6 +56,15 @@ Strata 0.2 的 `--parallel N` 让 N 个请求在同一个解码窗口里一起�
 - 32 GB 卡上 4 个 slot 在 4 路并发时总吞吐高约 22%，单路慢约 32%。经常有 4 个以上用户同时请求时，在自定义参数里加 `--parallel 4`。
 - 1 路的首 token 时间都在 1 秒以内。超出 slot 数的请求在 Strata 内排队，排队时间计入首 token 时间。
 
+48 GB 卡（2026-12-04，Vast.ai RTX 6000 Ada 48 GB，经平台部署，平台「评测」从节点本机发压，输入约 180、输出 256 token，单位同上）：
+
+| 配置 | 1 路 | 2 路 | 4 路 | 8 路 | 4 路首 token P99 |
+|---|---:|---:|---:|---:|---:|
+| `--parallel 1`（DFlash2） | 147 | 148 | 139 | 145 | 6.5 s |
+| `--parallel 4`（模板默认） | 141 | 139 | 195 | 192 | 1.6 s |
+
+48 GB 卡的专家缓存放得下 slot，关掉 DFlash2 只让单路慢约 4%，4 路并发时总吞吐高 40%、首 token 从 6.5 秒降到 1.6 秒，所以 40 GiB 以上默认 4 个。
+
 ## 监控指标
 
 Strata 0.2 的 `/metrics` 在抓取方请求 `text/plain` 时返回 Prometheus 文本，指标沿用 vLLM 的名字，模板按 vLLM 的内置映射读取：运行中与排队的请求数（含 slot）、输入与输出 token、前缀缓存查询与命中、MTP 草稿与接受数、抢占数，以及首 token、token 间隔和端到端耗时的直方图。
@@ -92,6 +103,5 @@ Strata 使用平台分配给这次部署的卡：自动放置时用一张，在�
 
 ## 已知边界
 
-- 4090 48 GB 改版这一档按规则推算，本次没有实测。
 - 宿主机内存不参与准入（T109）。
 - 未实测 MTP 草稿层配合 `--batch-mtp` 的效果。

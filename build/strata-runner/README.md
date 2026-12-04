@@ -38,7 +38,7 @@ from the upstream image's layers, so the large engine layers are copied between
 registries and never pass through a build machine:
 
 ```sh
-TAG=cuda13.0-strata0.2.24-r1
+TAG=cuda13.0-strata0.2.24-r2
 mkdir -p layer/opt/strata && install -m 0755 gpuworks-entrypoint.sh layer/opt/strata/
 tar --owner=0 --group=0 --numeric-owner --mtime=2026-12-03 -C layer -cf adapter.tar opt
 crane append --platform linux/amd64 -b ghcr.io/niko1221/strata:0.2.24-cuda13 \

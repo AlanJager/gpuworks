@@ -2,9 +2,11 @@
 
 Thinking Machines' [Inkling-2-Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini) (a 26.4B multimodal MoE with about 3.4B active per token, Apache-2.0), run in [Strata](https://github.com/Niko1221/Strata)'s native `.strata` format on its dedicated `strata-inkling` engine. The weights come from [strata-engine/Inkling-2-Mini-Strata](https://huggingface.co/strata-engine/Inkling-2-Mini-Strata) at the pinned commit `5623ceb47d7a01db827460ce1c23e7818a75661b` (the one Strata 0.2.24 pins).
 
+**The CPU must support AVX2.** The CPU computes the experts that do not fit in VRAM; Strata's prebuilt engine is compiled for AVX2 and switches to 512-bit kernels at run time where AVX-512 is present. On an older CPU without AVX2 the engine can exit with an illegal instruction; `grep -c avx2 /proc/cpuinfo` shows whether a node's CPU has it.
+
 ## Built-in profiles
 
-**Inference Templates → TML Inkling-2-Mini (Strata)** offers three profiles, all on `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1` (the official Strata image plus the GPUWorks entrypoint, also on Huawei SWR and Docker Hub):
+**Inference Templates → TML Inkling-2-Mini (Strata)** offers three profiles, all on `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2` (the official Strata image plus the GPUWorks entrypoint, also on Huawei SWR and Docker Hub):
 
 | Profile | File size | Cards |
 |---|---:|---|

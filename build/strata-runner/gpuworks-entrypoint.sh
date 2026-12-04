@@ -22,6 +22,12 @@
 #                     serving options, handed to `strata serve`.
 #   --batch-mtp       every slot drafts with the MTP draft layer (the server's
 #                     STRATA_BATCH_MTP=1); goes with --mtp on --drafter mtp.
+#   --served-model-name NAME
+#                     the name clients ask for (the platform's served name).
+#                     It is written into the run config's "aliases": Strata
+#                     refuses a requested name that looks like one of its own
+#                     model IDs (qwen3.8-flash-next-..., inkling-2-mini-...,
+#                     hy4-flash-...) unless it is the loaded model or an alias.
 #   --gpu / --gpus    ignored: the cards are the ones the platform assigned,
 #                     read from CUDA_VISIBLE_DEVICES, which the container
 #                     runtime sets to the numbers nvidia-smi shows inside the
@@ -55,6 +61,7 @@ MODEL_DIR=""
 HOST=0.0.0.0
 PORT=8080
 PARALLEL=""
+SERVED_NAME=""
 SETUP_ARGS=""
 SERVE_ARGS=""
 
@@ -79,6 +86,8 @@ while [ $# -gt 0 ]; do
     --batch-groups|--max-queue|--queue-timeout) add_serve "$1 $2"; shift 2 ;;
     --batch-groups=*|--max-queue=*|--queue-timeout=*) add_serve "$1"; shift ;;
     --batch-mtp) export STRATA_BATCH_MTP=1; shift ;;
+    --served-model-name) SERVED_NAME="$2"; shift 2 ;;
+    --served-model-name=*) SERVED_NAME="${1#--served-model-name=}"; shift ;;
     --gpu|--gpus) say "ignoring $1 $2: Strata runs on the cards the platform assigned"; shift 2 ;;
     --gpu=*|--gpus=*) say "ignoring $1: Strata runs on the cards the platform assigned"; shift ;;
     *) add_setup "$1"; shift ;;
@@ -91,6 +100,13 @@ case "$PARALLEL" in
   ""|auto) PARALLEL="" ;;
   *[!0-9]*) die "--parallel $PARALLEL is not a number of slots (1..8)" ;;
 esac
+
+# The engines are built for AVX2 (the CPU computes the experts that do not fit
+# in VRAM): say so before setup when the CPU lacks it, instead of leaving an
+# "illegal instruction" exit unexplained.
+if [ -r /proc/cpuinfo ] && grep -q '^flags' /proc/cpuinfo && ! grep -m1 '^flags' /proc/cpuinfo | grep -qw avx2; then
+  say "WARNING: this CPU has no AVX2; Strata's engines are built for AVX2 and may stop with 'illegal instruction'"
+fi
 
 # The model files: every .gguf / .strata below the mount (a template download
 # keeps the repository layout, so a quantization subfolder sits below the root),
@@ -146,6 +162,23 @@ mkdir -p "$NOFEED"
 
 CFG=$(ls -t "$STRATA_INSTALL_DIR"/strata-*.json 2>/dev/null | head -1)
 [ -n "$CFG" ] || die "setup wrote no run config under $STRATA_INSTALL_DIR"
+if [ -n "$SERVED_NAME" ]; then
+  "$PY" - "$CFG" "$SERVED_NAME" <<'PYEOF' || die "could not add the served name to $CFG"
+import json, sys
+path, name = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8-sig") as f:
+    cfg = json.load(f)
+aliases = cfg.get("aliases") or []
+if isinstance(aliases, str):
+    aliases = [a.strip() for a in aliases.split(",") if a.strip()]
+if name not in aliases:
+    aliases.append(name)
+cfg["aliases"] = aliases
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(cfg, f, indent=2)
+PYEOF
+  say "answering to the served name $SERVED_NAME"
+fi
 say "serving $(basename "$CFG") on $HOST:$PORT"
 # shellcheck disable=SC2086
 exec "$STRATA" serve --config "$CFG" --host "$HOST" --port "$PORT" $PAR_ARGS $SERVE_ARGS

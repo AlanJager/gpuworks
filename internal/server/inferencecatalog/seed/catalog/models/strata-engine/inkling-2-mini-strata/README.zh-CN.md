@@ -2,9 +2,11 @@
 
 Thinking Machines 的 [Inkling-2-Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini)（26.4B 总参数、每 token 约 3.4B 激活的多模态 MoE，Apache-2.0），用 [Strata](https://github.com/Niko1221/Strata) 的原生 `.strata` 格式和它专用的 `strata-inkling` 引擎运行。权重来自 [strata-engine/Inkling-2-Mini-Strata](https://huggingface.co/strata-engine/Inkling-2-Mini-Strata) 的固定提交 `5623ceb47d7a01db827460ce1c23e7818a75661b`（Strata 0.2.24 钉的同一版本）。
 
+**CPU 需要支持 AVX2。** 显存放不下的专家由 CPU 计算，Strata 预编译的引擎按 AVX2 编译，运行时有 AVX-512 会改用 512 位内核。不支持 AVX2 的老 CPU 上引擎可能以 illegal instruction 退出；可以用 `grep -c avx2 /proc/cpuinfo` 确认节点 CPU 是否支持。
+
 ## 内置规格
 
-「推理模板 → TML Inkling-2-Mini（Strata）」提供三个规格，镜像都是 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1`（官方 Strata 镜像加 GPUWorks 入口，同一镜像也在华为 SWR 与 Docker Hub）：
+「推理模板 → TML Inkling-2-Mini（Strata）」提供三个规格，镜像都是 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2`（官方 Strata 镜像加 GPUWorks 入口，同一镜像也在华为 SWR 与 Docker Hub）：
 
 | 规格 | 文件大小 | 适合的卡 |
 |---|---:|---|

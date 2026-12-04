@@ -2,11 +2,13 @@
 
 [Strata](https://github.com/Niko1221/Strata) keeps the MoE experts tiered across VRAM, RAM and SSD, so a single NVIDIA card with 12 GiB or more runs the 125B Qwen3.8-Flash-Next. This catalog provides four ISTA-DASLab GSQ-RCO GGUF quantizations. Every assigned card needs at least 12 GiB of VRAM, and the host needs the RAM and disk space of the selected quantization (see the table below).
 
+**The CPU must support AVX2.** The CPU computes the experts that do not fit in VRAM; Strata's prebuilt engine is compiled for AVX2 and switches to 512-bit kernels at run time where AVX-512 is present. On an older CPU without AVX2 the engine can exit with an illegal instruction; `grep -c avx2 /proc/cpuinfo` shows whether a node's CPU has it.
+
 ## Built-in profiles
 
 Open **Inference Templates → Qwen3.8-Flash-Next 125B (Strata)** and select **Turing+ · <quantization> · Strata 0.2 (parallel)** matching the weights: one each for IQ2_XS, Q2_0, IQ3_XXS and IQ3_S.
 
-The four profiles use `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1` (also published on Huawei SWR and Docker Hub, manifest digest `sha256:3c5d344b5f69ce7b71633ac8ffaffbc8e29e34c002cc01ec3accca22f5f3cc54`). It is the official Strata image `ghcr.io/niko1221/strata:0.2.24-cuda13` plus one GPUWorks entrypoint layer; Strata itself is unchanged. The entrypoint turns the platform's model path, address, port and assigned GPUs into Strata `setup.py` arguments, writes the run config, and starts the server in the foreground with `strata serve`.
+The four profiles use `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2` (also published on Huawei SWR and Docker Hub, manifest digest `sha256:5a26bb8f567360f19e6aaa292996e9f8a4c2520f9a54dd8ad814864dd86c87f6`). It is the official Strata image `ghcr.io/niko1221/strata:0.2.24-cuda13` plus one GPUWorks entrypoint layer; Strata itself is unchanged. The entrypoint turns the platform's model path, address, port and assigned GPUs into Strata `setup.py` arguments, writes the run config, and starts the server in the foreground with `strata serve`.
 
 - The four profiles keep the IDs of the earlier r5 profiles and move to Strata 0.2 in place. Existing deployments keep the snapshot they were created with; new or recreated deployments use the new image.
 - The **Strata gw6 (legacy image)** profile stays for existing deployments, with its ID, image and queue-timing asset unchanged.
@@ -54,6 +56,15 @@ Measured 2026-12-04 on Vast.ai hosts, 256 output tokens per streaming request, a
 - On a 32 GB card four slots gave about 22% more in total at four concurrent requests and about 32% less for a single request. If four or more users often send requests at the same time, add `--parallel 4` to the custom arguments.
 - Time to first token for a single request stayed under one second. Requests beyond the slots wait in Strata's queue, and the wait counts toward their time to first token.
 
+A 48 GB card (2026-12-04, a Vast.ai RTX 6000 Ada 48 GB, deployed through the platform, load from the platform's evaluation on the node itself, about 180 input and 256 output tokens, same units):
+
+| Setting | 1 request | 2 at once | 4 at once | 8 at once | Max TTFT at 4 |
+|---|---:|---:|---:|---:|---:|
+| `--parallel 1` (DFlash2) | 147 | 148 | 139 | 145 | 6.5 s |
+| `--parallel 4` (template value) | 141 | 139 | 195 | 192 | 1.6 s |
+
+A 48 GB card's expert cache has room for the slots: turning DFlash2 off costs a single request about 4%, while four concurrent requests get 40% more in total and their time to first token drops from 6.5 to 1.6 s. That is why cards of 40 GiB and more default to four slots.
+
 ## Metrics
 
 Strata 0.2's `/metrics` answers Prometheus text under vLLM's metric names when the scraper asks for `text/plain`, and the template reads it with the built-in vLLM mapping: running and waiting requests (slots included), prompt and generated tokens, prefix-cache queries and hits, MTP drafts offered and accepted, preemptions, and the time-to-first-token, inter-token and end-to-end histograms.
@@ -92,6 +103,5 @@ The template shows no card numbers on purpose: the agent writes the assigned car
 
 ## Known limits
 
-- The RTX 4090 48 GB tier follows the rule and was not measured this time.
 - Host RAM is not part of admission (T109).
 - The MTP draft layer with `--batch-mtp` was not measured.

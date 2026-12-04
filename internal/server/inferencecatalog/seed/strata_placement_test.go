@@ -2,8 +2,10 @@ package seed
 
 import (
 	"context"
+	"slices"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
@@ -126,4 +128,39 @@ func toInt(t *testing.T, value any) int64 {
 	}
 	t.Fatalf("variable %v (%T) is not a number", value, value)
 	return 0
+}
+
+// Every Strata 0.2 profile launches the image's adapter: the callable engine
+// would otherwise run gpuworks-callable, which the image does not have.
+func TestStrata02ProfilesLaunchTheAdapter(t *testing.T) {
+	for _, tc := range []struct{ model, spec string }{
+		{strataModelID, "iq2xs-strata-nvidia"}, {strataModelID, "q2-0-strata-nvidia"},
+		{strataModelID, "iq3-xxs-strata-nvidia"}, {strataModelID, "iq3-s-strata-nvidia"},
+		{"strata-engine/inkling-2-mini-strata", "sq15-strata-nvidia"},
+		{"strata-engine/inkling-2-mini-strata", "sq10-strata-nvidia"},
+		{"strata-engine/inkling-2-mini-strata", "sq20-strata-nvidia"},
+		{"strata-engine/hy4-flash-strata", "sq64-strata-nvidia"},
+		{"strata-engine/hy4-flash-strata", "sq96-strata-nvidia"},
+		{"strata-engine/hy4-flash-strata", "sq128-strata-nvidia"},
+	} {
+		_, spec := catalogSpec(t, tc.model, tc.spec)
+		engine, err := deploy.SelectEngine(spec.Engine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
+			Engine: engine, Entrypoint: spec.Entrypoint, APIContract: spec.API,
+			Params:             deploy.Params{ModelPath: "/model", APIPort: 30000, ServedName: "my-model", TemplateArgs: spec.Args, TemplateEnv: spec.Env},
+			PlacementVariables: map[string]any{"STRATA_CONTEXT": 131072, "STRATA_PARALLEL": 4},
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.spec, err)
+		}
+		if !slices.Contains(launch.Argv, "--served-model-name") || !slices.Contains(launch.Argv, "my-model") {
+			t.Errorf("%s argv %v does not hand the served name to the adapter", tc.spec, launch.Argv)
+		}
+		if len(launch.Entrypoint) != 1 || launch.Entrypoint[0] != strataAdapter {
+			t.Errorf("%s launches %v, want %s", tc.spec, launch.Entrypoint, strataAdapter)
+		}
+	}
 }

@@ -12,11 +12,15 @@ import (
 )
 
 const strataRunnerSpecName = "iq2xs-strata-nvidia"
-const strataRunnerImage = "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1"
+const strataRunnerImage = "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2"
+
+// strataAdapter is the GPUWorks entrypoint the Strata 0.2 runner carries
+// (build/strata-runner/gpuworks-entrypoint.sh).
+const strataAdapter = "/opt/strata/gpuworks-entrypoint.sh"
 
 // The Strata 0.2 runner's published copies, in pull order after the image.
 var strataRunnerMirrors = []string{
-	"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1",
+	"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2",
 }
 
 func TestStrataRunnerBuiltInContract(t *testing.T) {
@@ -36,10 +40,12 @@ func TestStrataRunnerBuiltInContract(t *testing.T) {
 		runner.DisplayNameEN != "Turing+ · IQ2_XS · Strata 0.2 (parallel)" {
 		t.Fatal("both display names must identify the Strata line")
 	}
-	// The 0.2 image's own adapter is the entrypoint: no gw6 queue asset or
-	// entrypoint override, and the tokenizer and admission line stay.
-	if len(runner.Entrypoint) != 0 || len(runner.Assets) != 0 {
-		t.Fatalf("entrypoint=%v assets=%d; the 0.2 image carries its own adapter", runner.Entrypoint, len(runner.Assets))
+	// The callable engine runs the template's entrypoint, never the image's
+	// ENTRYPOINT (it falls back to gpuworks-callable, which the Strata image
+	// does not have): the profile names the image's adapter, and carries no
+	// gw6 queue asset.
+	if !reflect.DeepEqual(runner.Entrypoint, []string{strataAdapter}) || len(runner.Assets) != 0 {
+		t.Fatalf("entrypoint=%v assets=%d; want the image's adapter and no asset", runner.Entrypoint, len(runner.Assets))
 	}
 	if runner.API == nil || runner.API.TokenizerRef != original.API.TokenizerRef {
 		t.Fatal("the runner must keep the pinned tokenizer")
