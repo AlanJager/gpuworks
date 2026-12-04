@@ -195,8 +195,8 @@ func technicalOptions(values ...string) []ParamOption {
 
 // fieldOwnedParams are launch settings a deploy request states in a field
 // of its own rather than in quick_params, keyed by the quick_params name a
-// client reaches for and valued by that field's path. They have no
-// dictionary row: the engine adapter writes their flags from the field.
+// client reaches for and valued by that field's path. The launch reads these
+// settings from their own fields.
 //   - The degrees are the placement's (--tensor-parallel-size from
 //     placement.tp). Data parallel is a dictionary row of its own
 //     (data_parallel_size) and is not here.
@@ -204,10 +204,16 @@ func technicalOptions(values ...string) []ParamOption {
 //     (--served-model-name). The stored configuration keeps only that the
 //     alias was left empty (LaunchConfig.ServedModelName), which the server
 //     writes and no request states.
-var fieldOwnedParams = map[string]string{
-	"tensor_parallel_size":   "placement.tp",
-	"pipeline_parallel_size": "placement.pp",
-	"served_model_name":      "served_name",
+var fieldOwnedParams = map[string]struct {
+	use string
+	// Keep values that older versions stored without applying them.
+	keepLegacy bool
+}{
+	"tensor_parallel_size":   {use: "placement.tp"},
+	"pipeline_parallel_size": {use: "placement.pp"},
+	"served_model_name":      {use: "served_name"},
+	"sleepable":              {use: "sleepable", keepLegacy: true},
+	"env_unset":              {use: "container_overrides.env_unset", keepLegacy: true},
 }
 
 var parameterDefinitions = []paramDefinition{
