@@ -2,6 +2,8 @@
 
 日期：2026-12-03 · 状态：已接受（已实施，GWKS-548、GWKS-596、GWKS-582、GWKS-589）。本 ADR 补记已经落地的契约，规则正文见 [API 约定](../reference/api-conventions.md#请求体)；产品负责人 2026-11-30 决定不提供过渡开关，2026-12-01 选定单机钉卡规则（决策 7）。
 
+2026-12-04：`container_overrides` 不再是开放字段，按 `deploy.ContainerOverrides` 逐层严格解码，见文末 2026-12-04 修订。
+
 ## 背景
 
 在这次改动之前，大约 60 个写接口各自解码请求体，接口没声明的键被静默丢掉：
@@ -27,7 +29,7 @@
 4. **同一个键写两次拒收，不取后一个。** 回 400 `REQUEST_FIELD_DUPLICATE`，`params.field` 是第二次出现的路径，任意层级都查。接口声明的字段按决策 2 的大小写不敏感规则比较（`tp` 与 `TP` 是同一个字段）；map 的键（如 `container_overrides.env` 的变量名）与开放字段里的键按原样比较。取后一个值是 `encoding/json` 的默认行为，但两份不同的值说明客户端自己就不一致，静默取一个会让服务端执行一份客户端没想要的请求。
 
 5. **开放字段由接口自己判断；放错位置的键说出该写在哪里。**
-   - 类型为 `any`、`map[string]any` 或 `json.RawMessage` 的字段（如部署的 `quick_params`、`container_overrides`）是开放的，解码器不检查里面的键。
+   - 类型为 `any`、`map[string]any` 或 `json.RawMessage` 的字段（如部署的 `quick_params`、`container_overrides`）是开放的，解码器不检查里面的键（`container_overrides` 已改为按具名类型解码，见 2026-12-04 修订）。
    - 接口认出一个放错位置的键时，回 400 `REQUEST_FIELD_MISPLACED`，`params.field` 是它在请求里的路径，`params.use` 是应写的字段，例如 `quick_params.tensor_parallel_size` → `placement.tp`、`quick_params.served_model_name` → `served_name`。
    - 有具名类型的子对象（如 `placement.Document`）逐层按决策 2 到 4 读，路径一直写到出问题的那一层。
 
@@ -71,3 +73,27 @@
 - 写回读接口的整份响应（包括只读字段）的客户端会被拒收，要改成只写请求的形状。控制台的部署编辑本来就用草稿，不受影响。
 - 新的写接口经同一个入口解码，不需要自己处理未知键；放错位置的键需要接口自己声明（决策 5）。
 - 文档：规则正文在 [API 约定](../reference/api-conventions.md#请求体)，各接口另设的上限与整体错误码在 [API 参考](../reference/api.md)。
+
+## 修订（2026-12-04）：`container_overrides` 按具名类型严格解码
+
+背景：决策 5 把 `container_overrides` 和 `quick_params` 一起列为开放字段，解码器不检查里面的键。但 `container_overrides` 的每个键都由 `deploy.ContainerOverrides` 声明，不像 `quick_params` 那样由参数字典决定。所以挂载行写成 `readonly`、写一个不存在的 `volumes`，请求照常成功，挂载却按可写挂上，或者干脆没挂（GWKS-720）。类型不对的值（`env` 的值写成数字、`read_only` 写成 `"yes"`）倒是被拒收了，创建与编辑回的却是不带码、不带路径的 `BAD_REQUEST`，评估则把它报成 `FIELD_INVALID`，归到 `extra_args` 或 `container_mount_rows` 名下。
+
+1. **按具名类型逐层读。** `container_overrides` 按 `deploy.ContainerOverrides` 解码，`extra_mounts[i]` 按 `deploy.ContainerMount` 解码，规则同决策 2 到 4，路径从请求体的根写起：
+   - 未声明的键回 `REQUEST_FIELD_UNKNOWN`，例如 `container_overrides.volumes`、`container_overrides.extra_mounts[0].readonly`；
+   - 类型不对回 `REQUEST_FIELD_TYPE` 并带 `params.expected`，例如 `container_overrides.env.FLAG` 为 `string`，`container_overrides.extra_mounts[0].read_only` 为 `boolean`；
+   - 写两次回 `REQUEST_FIELD_DUPLICATE`。`env` 的变量名按决策 4 原样比较。
+
+   部署编辑的请求体把部署包在 `deployment` 下，路径相应地以 `deployment.` 开头。`quick_params` 仍是开放字段，按参数字典判断，不受这条修订影响。
+
+2. **认得出的放错位置的键仍说出该写在哪里。** 接口认出的键（例如 GWKS-574 的 `container_overrides.mounts` → `container_overrides.extra_mounts`，`extra_mounts[i].storage` → `extra_mounts[i].host_path`）回 `REQUEST_FIELD_MISPLACED` 和 `params.use`，不报成 `REQUEST_FIELD_UNKNOWN`。
+
+3. **存量行按原样读，草稿只回显含义（决策 6）。**
+   - 已存的 `container_overrides` 列不重新校验。读的时候跳过未声明的键：这些键当初就没有生效，现在也不生效。
+   - 草稿只回显 `deploy.ContainerOverrides` 声明且有含义的字段，所以一条旧行的草稿原样写回时会被接受。
+   - 编辑比较的是含义。一次没改 `container_overrides` 的编辑不产生变更，也不改写这一列。
+
+4. **评估、创建与编辑共用一次解码。** 三个入口经 `deployment` 包里同一个函数把请求里的 `container_overrides` 读成 `deploy.ContainerOverrides`：
+   - 评估把问题作为字段错误返回（200，`ok: false`），`field` 为上面的路径；
+   - 创建与编辑回 400，码和参数与评估相同。
+
+   不再有哪个入口用 `encoding/json` 的报错原文回答这一类问题。

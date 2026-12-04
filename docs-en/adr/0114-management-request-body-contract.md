@@ -2,6 +2,8 @@
 
 Date: 2026-12-03 · Status: Accepted (implemented; GWKS-548, GWKS-596, GWKS-582, GWKS-589). This ADR records a contract that has already shipped; the rule text is in the [API conventions](../reference/api-conventions.md#请求体). The product owner decided on 2026-11-30 not to offer a transition switch, and chose the single-node pinned-card rule on 2026-12-01 (decision 7).
 
+2026-12-04: `container_overrides` is no longer an open field; it is decoded strictly, level by level, as `deploy.ContainerOverrides`. See the 2026-12-04 amendment at the end.
+
 ## Background
 
 Before this change, about 60 write endpoints decoded their bodies on their own, and keys an endpoint did not declare were dropped silently:
@@ -27,7 +29,7 @@ Once clients rely on "an extra key is ignored", the contract can no longer be ti
 4. **A key stated twice is refused, not resolved to the last value.** The answer is 400 `REQUEST_FIELD_DUPLICATE`, with `params.field` set to the path of the second statement, at any depth. Declared fields are compared by the case-insensitive rule of decision 2 (`tp` and `TP` are the same field); map keys (such as the variable names in `container_overrides.env`) and keys inside open fields are compared as written. Keeping the last value is what `encoding/json` does by default, but two different values mean the client itself is inconsistent, and silently picking one makes the server carry out a request the client did not mean.
 
 5. **Open fields are judged by the endpoint; a misplaced key says where it belongs.**
-   - Fields typed `any`, `map[string]any` or `json.RawMessage` (such as a deployment's `quick_params` and `container_overrides`) are open: the decoder does not check the keys inside them.
+   - Fields typed `any`, `map[string]any` or `json.RawMessage` (such as a deployment's `quick_params` and `container_overrides`) are open: the decoder does not check the keys inside them (`container_overrides` is now decoded as a named type; see the 2026-12-04 amendment).
    - When an endpoint recognizes a misplaced key, it answers 400 `REQUEST_FIELD_MISPLACED`, with `params.field` set to the key's path in the request and `params.use` to the field to write instead, for example `quick_params.tensor_parallel_size` → `placement.tp` and `quick_params.served_model_name` → `served_name`.
    - Sub-objects with a named type (such as `placement.Document`) are read level by level under decisions 2 to 4, with the path written down to the level at fault.
 
@@ -72,8 +74,33 @@ Once clients rely on "an extra key is ignored", the contract can no longer be ti
 - New write endpoints decode through the same entry point and need no unknown-key handling of their own; misplaced keys must be declared by the endpoint itself (decision 5).
 - Documentation: the rule text is in the [API conventions](../reference/api-conventions.md#请求体); per-endpoint limits and whole-body codes are in the [API reference](../reference/api.md).
 
-<!-- translation-source-sha256: 6a163eb5759c6373281b8da09ad2b69ac6b1f87ca4e9df70de2cbaf5944782d3 # ADR 0114: Management API Request Bodies Are Decoded Strictly, With Field Problems Reported by Path; Agent Bodies Are Exempt From Unknown Keys; Pinned Cards on One Node Are a Pool -->
+## Amendment (2026-12-04): `container_overrides` Is Decoded Strictly as a Named Type
+
+Background: decision 5 listed `container_overrides` together with `quick_params` as open fields whose keys the decoder does not check. But every key of `container_overrides` is declared by `deploy.ContainerOverrides`; unlike `quick_params`, it is not decided by the parameter dictionary. So a mount row written with `readonly`, or a `volumes` key that does not exist, let the request succeed while the mount was attached writable or not attached at all (GWKS-720). Values of the wrong type (an `env` value written as a number, `read_only` written as `"yes"`) were refused, but create and edit answered with a `BAD_REQUEST` that carried no code and no path, and evaluate reported them as `FIELD_INVALID` under `extra_args` or `container_mount_rows`.
+
+1. **Read level by level as named types.** `container_overrides` is decoded as `deploy.ContainerOverrides` and `extra_mounts[i]` as `deploy.ContainerMount`, under decisions 2 to 4, with the path written from the root of the body:
+   - an undeclared key answers `REQUEST_FIELD_UNKNOWN`, for example `container_overrides.volumes` or `container_overrides.extra_mounts[0].readonly`;
+   - a value of the wrong type answers `REQUEST_FIELD_TYPE` with `params.expected`, for example `string` for `container_overrides.env.FLAG` and `boolean` for `container_overrides.extra_mounts[0].read_only`;
+   - a key written twice answers `REQUEST_FIELD_DUPLICATE`; `env` variable names are compared verbatim, as in decision 4.
+
+   The deployment edit wraps the deployment in `deployment`, so its paths start with `deployment.`. `quick_params` stays an open field judged against the parameter dictionary and is not affected by this amendment.
+
+2. **Keys recognised as misplaced still say where they belong.** A key the endpoint recognises (for example GWKS-574's `container_overrides.mounts` → `container_overrides.extra_mounts` and `extra_mounts[i].storage` → `extra_mounts[i].host_path`) answers `REQUEST_FIELD_MISPLACED` with `params.use`, not `REQUEST_FIELD_UNKNOWN`.
+
+3. **Stored rows are read as they are; the draft echoes only meaning (decision 6).**
+   - A stored `container_overrides` column is not validated again. Reading it skips undeclared keys: they never took effect and still do not.
+   - The draft echoes only fields that `deploy.ContainerOverrides` declares and that carry meaning, so writing an old row's draft back unchanged is accepted.
+   - An edit compares meaning. An edit that does not change `container_overrides` produces no change and does not rewrite the column.
+
+4. **Evaluate, create and edit share one decode.** All three read the request's `container_overrides` into `deploy.ContainerOverrides` through the same function in the `deployment` package:
+   - evaluate returns the problem as a field error (200, `ok: false`) whose `field` is the path above;
+   - create and edit answer 400 with the same code and params as evaluate.
+
+   No entry point answers this kind of problem with `encoding/json`'s error text any more.
+
+<!-- translation-source-sha256: b999230ca03a7ec7e156015c924a733ae2cae6b90d3a75e7d6d00b6343d981f7 # ADR 0114: Management API Request Bodies Are Decoded Strictly, With Field Problems Reported by Path; Agent Bodies Are Exempt From Unknown Keys; Pinned Cards on One Node Are a Pool -->
 <!-- translation-source-sha256: d9d247ebf5ef24ef9d45fceff971ca21125d195be1f4ef1931d32dd50071f912 ## Background -->
-<!-- translation-source-sha256: ea1537f8eb6c16fd3884499973a7b8b5132bb54ba023c28afafcb152c67a470a ## Decision -->
+<!-- translation-source-sha256: 0d59f78f689d9e0b8d83cc7d55862b6e1163bdbb40f7958ec2680735707affc1 ## Decision -->
 <!-- translation-source-sha256: f80ccd853cda7794260dd2399a854a39c00adc4e9e3ba4337b1faa68743dd554 ## Trade-offs -->
-<!-- translation-source-sha256: 84da7552467c451bd5033d31932f65350a458b408c55c80e046c0bdfa429cab7 ## Consequences -->
+<!-- translation-source-sha256: 5c313439fabf0b771e567f61106c27aff419db015e046e9b21f74f51b16708c3 ## Consequences -->
+<!-- translation-source-sha256: 89c0f1161fc8cd4f3d5b75cadc14afdacea2c3babe384672d8eb7ada9b09cd06 ## Amendment (2026-12-04): `container_overrides` Is Decoded Strictly as a Named Type -->
