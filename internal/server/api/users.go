@@ -66,9 +66,10 @@ func (a *apiHandlers) listUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 // disableUser disables an account: its sessions end at once, and its sign-in,
-// platform tokens and inference API keys are refused. The last enabled local
-// administrator cannot be disabled (ADR 0071 decision 11), which also keeps an
-// administrator from locking themselves out by disabling their own account.
+// platform tokens and inference API keys are refused. The last local
+// administrator who can sign in (enabled and not locked) cannot be disabled
+// (ADR 0071 decision 11, ADR 0100 decision 4), which also keeps an
+// administrator from shutting themselves out by disabling their own account.
 func (a *apiHandlers) disableUser(w http.ResponseWriter, r *http.Request) {
 	a.setUserDisabled(w, r, true)
 }
@@ -98,7 +99,7 @@ func (a *apiHandlers) setUserDisabled(w http.ResponseWriter, r *http.Request, di
 		return
 	case errors.Is(err, store.ErrLastLocalAdmin):
 		writeProductError(w, http.StatusForbidden, ErrorLastLocalAdmin,
-			"this is the last enabled local administrator; the platform needs one to stay reachable", nil)
+			"this is the last local administrator who can sign in; the platform needs one to stay reachable, so it cannot be disabled or locked", nil)
 		return
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, err)

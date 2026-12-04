@@ -14,9 +14,10 @@ var (
 	// ErrUserDisabled: the account is disabled; sign-in, platform tokens and
 	// inference API keys of this user are refused (USER_DISABLED).
 	ErrUserDisabled = errors.New("user is disabled")
-	// ErrLastLocalAdmin: disabling this account would leave no enabled local
-	// administrator, the floor of ADR 0071 decision 11.
-	ErrLastLocalAdmin = errors.New("the last enabled local administrator cannot be disabled")
+	// ErrLastLocalAdmin: disabling or locking this account would leave no
+	// local administrator who can sign in (enabled and not locked), the
+	// floor of ADR 0071 decision 11 as ADR 0100 decision 4 counts it.
+	ErrLastLocalAdmin = errors.New("the last local administrator who can sign in cannot be disabled or locked")
 	// ErrIdentityTaken: the (source, subject) pair is already linked, to this
 	// user or another one.
 	ErrIdentityTaken = errors.New("the external identity is already linked")

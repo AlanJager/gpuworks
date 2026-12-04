@@ -1186,7 +1186,7 @@
     "USER_DISABLED": "This account is disabled. An administrator can enable it again.",
     "ACCOUNT_LOCKED": "This account is locked. An administrator can unlock it; a lock with an end time also ends by itself.",
     "LOCAL_PASSWORD_DISABLED": "This server signs users in through an identity source. Only local administrators can sign in with a password.",
-    "LAST_LOCAL_ADMIN": "This is the last enabled local administrator. The platform keeps one so it stays reachable, so this account cannot be disabled.",
+    "LAST_LOCAL_ADMIN": "This is the last local administrator who can sign in (enabled and not locked). The platform keeps one so it stays reachable, so this account cannot be disabled or locked.",
     "EXTERNAL_IDENTITY_INVALID": "The source must match [a-z][a-z0-9_]{1,31} and the subject must be 1 to 256 bytes.",
     "EXTERNAL_IDENTITY_TAKEN": "This external identity is already linked to an account.",
     "EXTERNAL_IDENTITY_NOT_FOUND": "No account is linked to this external identity, or the link is not this account's.",

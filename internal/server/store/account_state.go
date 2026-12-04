@@ -162,27 +162,16 @@ func AccountStateOf(u *User, now time.Time) AccountStateView {
 var accountStateColumns = []string{"id", "disabled_at", "locked_at", "locked_until", "lock_reason"}
 
 // disableUserTx disables u, read in tx, and answers the sessions it deleted.
-// An account already disabled is left as it is. The local administrators'
-// floor counts the whole installation; a local administrator can only be an
-// account of the default tenant (ADR 0094 decision 3, held by a CHECK), so it
-// is counted there.
+// An account already disabled is left as it is. Disabling the last local
+// administrator who can sign in is ErrLastLocalAdmin (keepLocalAdminFloor).
 func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) ([]ManagementSession, error) {
 	if u.DisabledAt != nil {
 		return nil, nil
 	}
-	if u.IsLocalAdmin() {
-		var remaining int64
-		admins := t.s.defaultTenant()
-		if err := admins.users(admins.mark(tx)).
-			Where("role = ? AND local_admin = ? AND disabled_at IS NULL AND id <> ?", "admin", true, u.ID).
-			Count(&remaining).Error; err != nil {
-			return nil, err
-		}
-		if remaining == 0 {
-			return nil, ErrLastLocalAdmin
-		}
-	}
 	now := time.Now().UTC()
+	if err := t.keepLocalAdminFloor(tx, u, now); err != nil {
+		return nil, err
+	}
 	if err := t.updateUserTx(tx, u, "disabled_at", now, now); err != nil {
 		return nil, err
 	}
@@ -192,6 +181,38 @@ func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) ([]ManagementSession, 
 		return nil, err
 	}
 	return sessions, tx.Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
+}
+
+// signInAdmins is db limited to the local administrators who can sign in at
+// now: enabled, and not locked then (ADR 0100 decision 4). A lock with
+// locked_until counts until that time, as lockedAt reads it.
+func signInAdmins(db *gorm.DB, now time.Time) *gorm.DB {
+	return db.Where("role = ? AND local_admin = ? AND disabled_at IS NULL AND (locked_at IS NULL OR (locked_until IS NOT NULL AND locked_until <= ?))",
+		"admin", true, now)
+}
+
+// keepLocalAdminFloor refuses, with ErrLastLocalAdmin, a write that would
+// take u out of the local administrators who can sign in at now when no
+// other one is left: the floor of ADR 0071 decision 11, counted as ADR 0100
+// decision 4 says, so disabling and locking are judged alike and locking
+// one administrator and disabling the other cannot leave none. An account
+// that cannot sign in now is not on the floor, and changing it changes
+// nothing. The floor counts the whole installation; a local administrator
+// can only be an account of the default tenant (ADR 0094 decision 3, held
+// by a CHECK), so it is counted there.
+func (t *TenantStore) keepLocalAdminFloor(tx *gorm.DB, u *User, now time.Time) error {
+	if !u.IsLocalAdmin() || AccountRefusal(u, AccountUseSignIn, now) != nil {
+		return nil //nolint:nilerr // An account that cannot sign in is not on the floor; the write is allowed.
+	}
+	var remaining int64
+	admins := t.s.defaultTenant()
+	if err := signInAdmins(admins.users(admins.mark(tx)), now).Where("id <> ?", u.ID).Count(&remaining).Error; err != nil {
+		return err
+	}
+	if remaining == 0 {
+		return ErrLastLocalAdmin
+	}
+	return nil
 }
 
 // enableUserTx enables u, read in tx; an enabled account is left as it is.

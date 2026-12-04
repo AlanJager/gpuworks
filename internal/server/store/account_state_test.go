@@ -193,3 +193,39 @@ func TestAccountsBySourceProjectsTheState(t *testing.T) {
 		t.Fatalf("accounts = %+v %v, want ann enabled (locked) and bo disabled", page, err)
 	}
 }
+
+// The floor counts the local administrators who can sign in: enabled and
+// not locked now (ADR 0100 decision 4). With the other one locked, the last
+// one cannot be disabled; once that lock has ended, it can. A local
+// administrator who cannot sign in is not on the floor, so disabling one
+// that is locked is allowed even when it is the only other one.
+func TestTheFloorCountsOnlyAdministratorsWhoCanSignIn(t *testing.T) {
+	st := openUserIdentitiesStore(t)
+	first, err := st.AuthenticateUser("admin", "gpuworks-test-password-2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := insertUser(t, st, "admin2", "admin", true)
+	now := time.Now().UTC()
+	until := now.Add(time.Hour)
+	lockRow(t, st, second.ID, now, &until, LockReasonAdmin)
+	if _, err := st.DisableUser(first.ID); !errors.Is(err, ErrLastLocalAdmin) {
+		t.Fatalf("disable the only local admin who can sign in = %v, want ErrLastLocalAdmin", err)
+	}
+	// A locked local administrator is off the floor: disabling it changes
+	// nothing the floor counts.
+	if _, err := st.DisableUser(second.ID); err != nil {
+		t.Fatalf("disable a locked local admin = %v", err)
+	}
+	if _, err := st.EnableUser(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The lock ended: the second one can sign in again, so the first may go.
+	lockRow(t, st, second.ID, now.Add(-2*time.Hour), &now, LockReasonAdmin)
+	if _, err := st.DisableUser(first.ID); err != nil {
+		t.Fatalf("disable with another local admin whose lock ended = %v", err)
+	}
+	if _, err := st.DisableUser(second.ID); !errors.Is(err, ErrLastLocalAdmin) {
+		t.Fatalf("disable the remaining local admin = %v, want ErrLastLocalAdmin", err)
+	}
+}
