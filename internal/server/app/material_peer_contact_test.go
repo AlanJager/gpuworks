@@ -51,7 +51,9 @@ func TestPeersAnswerCountsAnyHTTPAnswer(t *testing.T) {
 	self := store.ClusterTransportMember{ID: 1, EnrollmentOrigin: "https://self.invalid"}
 	notFound, unavailable := member(2, answer(http.StatusNotFound), ""), member(3, answer(http.StatusServiceUnavailable), "")
 	down, silent := member(4, nil, closedURL), member(5, hanging, "")
-	client := func(peer store.ClusterTransportMember) (*http.Client, error) { return clients[peer.EnrollmentOrigin], nil }
+	client := func(peer store.ClusterTransportMember) (*http.Client, error) {
+		return clients[peer.EnrollmentOrigin], nil
+	}
 	for _, tc := range []struct {
 		name    string
 		members []store.ClusterTransportMember
