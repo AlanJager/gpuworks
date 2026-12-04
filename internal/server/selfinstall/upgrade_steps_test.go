@@ -53,14 +53,13 @@ func pendingAnswer(t *testing.T, pending bool) string {
 func (h *harness) stagedSteps(protocol, check string) {
 	h.run.mu.Lock()
 	defer h.run.mu.Unlock()
-	staged := h.installer.stagedBinary()
 	if protocol != "" {
-		h.run.output[staged+" "+ServiceStoppedStepsCommand+" version"] = protocol
+		h.run.output[h.stagedVersionCommand()] = protocol
 	} else {
-		h.run.fail[staged+" "+ServiceStoppedStepsCommand+" version"] = errors.New("exit status 2")
+		h.run.fail[h.stagedVersionCommand()] = exitError(2)
 	}
 	if check != "" {
-		h.run.output[staged+" "+ServiceStoppedStepsCommand+" check --dir "+h.layout.Dir] = check
+		h.run.output[h.stagedCheckCommand()] = check
 	}
 }
 
@@ -73,11 +72,23 @@ func (h *harness) installedApplies(out string) {
 }
 
 func (h *harness) applyCommand() string {
-	return "(as " + currentUserName() + ") " + h.layout.Binary() + " " + ServiceStoppedStepsCommand + " apply --dir " + h.layout.Dir +
+	return h.asSelf() + h.layout.Binary() + " " + ServiceStoppedStepsCommand + " apply --dir " + h.layout.Dir +
 		" --user " + DefaultServiceUser + " --uid " + strconv.Itoa(os.Getuid()) + " --gid " + strconv.Itoa(os.Getegid())
 }
 
 const protocolOne = `{"protocol":1}` + "\n"
+
+// asSelf is how a command run as this process's own account reads: the
+// step commands run so, with the fixed environment (stepsSelf).
+func (h *harness) asSelf() string { return "(as " + h.installer.stepsSelf().Name + ") " }
+
+func (h *harness) stagedVersionCommand() string {
+	return h.asSelf() + h.installer.stagedBinary() + " " + ServiceStoppedStepsCommand + " version"
+}
+
+func (h *harness) stagedCheckCommand() string {
+	return h.asSelf() + h.installer.stagedBinary() + " " + ServiceStoppedStepsCommand + " check --dir " + h.layout.Dir
+}
 
 func recordOf(t *testing.T, h *harness) (pendingInstall, bool) {
 	t.Helper()
@@ -153,9 +164,8 @@ func TestUpgradeRunsTheStagedReleasesStepsWithTheServiceStopped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upgrade: %v (stderr: %s)", err, h.errOut.String())
 	}
-	staged := h.installer.stagedBinary()
-	check := staged + " " + ServiceStoppedStepsCommand + " check --dir " + h.layout.Dir
-	if !h.run.ranInOrder(staged+" "+ServiceStoppedStepsCommand+" version", check, "sudo systemctl stop gpuworks", check, h.applyCommand(), "sudo systemctl restart gpuworks") {
+	check := h.stagedCheckCommand()
+	if !h.run.ranInOrder(h.stagedVersionCommand(), check, "sudo systemctl stop gpuworks", check, h.applyCommand(), "sudo systemctl restart gpuworks") {
 		t.Fatalf("order: %v", h.run.executed())
 	}
 	if own.checks != 0 || own.applies != 0 {
@@ -209,7 +219,7 @@ func TestUpgradeToAReleaseWithoutTheProtocolIsTodaysUpgrade(t *testing.T) {
 			if err != nil || report.RolledBack {
 				t.Fatalf("upgrade = %+v, %v", report, err)
 			}
-			if h.run.ran(h.installer.stagedBinary() + " " + ServiceStoppedStepsCommand + " check") {
+			if h.run.ran(h.stagedCheckCommand()) {
 				t.Fatalf("check was asked of a release without the protocol: %v", h.run.executed())
 			}
 			if _, err := os.Stat(filepath.Join(h.layout.Dir, helperName)); !errors.Is(err, os.ErrNotExist) {
@@ -244,9 +254,10 @@ func TestUpgradeWhoseStagedStepsHaveNoWorkRollsBackAsBefore(t *testing.T) {
 // StagedStepsError, and nothing was changed.
 func TestUpgradeRefusesAStagedReleaseWhoseStepsCannotBeRead(t *testing.T) {
 	cases := map[string]struct {
-		version, check string
-		crash          error
-		checkAsked     bool
+		version, check    string
+		crash             error
+		refusal, answered bool
+		checkAsked        bool
 	}{
 		"unknown protocol":         {version: `{"protocol":2}` + "\n"},
 		"protocol not an integer":  {version: `{"protocol":"1"}` + "\n"},
@@ -255,15 +266,27 @@ func TestUpgradeRefusesAStagedReleaseWhoseStepsCannotBeRead(t *testing.T) {
 		"check prints no JSON":     {version: protocolOne, check: "panic: runtime error\n", checkAsked: true},
 		"check prints half a line": {version: protocolOne, check: `{"pending":tr` + "\n", checkAsked: true},
 		"check answers nothing":    {version: protocolOne, check: "{}\n", checkAsked: true},
+		// A Go panic exits 2, like a usage the binary does not know: what
+		// it printed is no refusal, nor is a refusal with exit status 0.
+		"check panics after a refusal": {version: protocolOne, crash: exitError(2), refusal: true, checkAsked: true},
+		"check refuses with status 0":  {version: protocolOne, check: `{"code":"X","message":"x"}` + "\n", checkAsked: true},
+		"check exits 1 with an answer": {version: protocolOne, crash: exitError(1), answered: true, checkAsked: true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			h, archive, _ := stepsUpgrade(t)
 			h.stagedSteps(tc.version, tc.check)
-			check := h.installer.stagedBinary() + " " + ServiceStoppedStepsCommand + " check --dir " + h.layout.Dir
+			check := h.stagedCheckCommand()
 			if tc.crash != nil {
 				h.run.fail[check] = tc.crash
-				h.run.printed[check] = `{"pend`
+				switch {
+				case tc.refusal:
+					h.run.printed[check] = `{"code":"X","message":"x"}` + "\n"
+				case tc.answered:
+					h.run.printed[check] = pendingAnswer(t, true)
+				default:
+					h.run.printed[check] = `{"pend`
+				}
 			}
 			_, err := h.installer.Upgrade(context.Background(), archiveReq(archive))
 			var staged *StagedStepsError
@@ -283,8 +306,8 @@ func TestUpgradeRefusesAStagedReleaseWhoseStepsCannotBeRead(t *testing.T) {
 func TestUpgradePassesOnTheStagedChecksRefusal(t *testing.T) {
 	h, archive, _ := stepsUpgrade(t)
 	h.stagedSteps(protocolOne, answer(t, StepsAnswer{Code: "DATABASE_CONVERSION_MASTER_KEY_MISSING", Params: map[string]any{"path": "/x/master.key"}, Message: "master.key is missing"}))
-	check := h.installer.stagedBinary() + " " + ServiceStoppedStepsCommand + " check --dir " + h.layout.Dir
-	h.run.fail[check] = errors.New("exit status 1")
+	check := h.stagedCheckCommand()
+	h.run.fail[check] = exitError(1)
 	h.run.printed[check] = answer(t, StepsAnswer{Code: "DATABASE_CONVERSION_MASTER_KEY_MISSING", Params: map[string]any{"path": "/x/master.key"}, Message: "master.key is missing"})
 	_, err := h.installer.Upgrade(context.Background(), archiveReq(archive))
 	var product *messages.ProductError
@@ -319,11 +342,11 @@ func TestUpgradeChecksTheStagedStepsAgainAfterTheSnapshot(t *testing.T) {
 	h.stagedSteps(protocolOne, pendingAnswer(t, true))
 	marker := `{"from":"v0.9.0","to":"v1.0.0","backup":"/b/v0.9.0.tar.gz","started_at":"2026-01-01T00:00:00Z","starts":1}` + "\n"
 	writeFile(t, h.layout.PendingUpgradePath(), marker, 0o600)
-	check := h.installer.stagedBinary() + " " + ServiceStoppedStepsCommand + " check --dir " + h.layout.Dir
+	check := h.stagedCheckCommand()
 	refusal := answer(t, StepsAnswer{Code: "DATABASE_CONVERSION_DISK_SPACE", Message: "not enough space"})
 	h.run.on = func(cmd Command) {
 		if cmd.String() == "sudo systemctl stop gpuworks" {
-			h.run.fail[check] = errors.New("exit status 1")
+			h.run.fail[check] = exitError(1)
 			h.run.printed[check] = refusal
 		}
 	}
@@ -365,7 +388,7 @@ func productCode(err error) (string, map[string]any) {
 func TestUpgradeHeldWhenTheStepsFail(t *testing.T) {
 	h, archive, own := stepsUpgrade(t)
 	h.stagedSteps(protocolOne, pendingAnswer(t, true))
-	h.run.fail[h.applyCommand()] = errors.New("exit status 1")
+	h.run.fail[h.applyCommand()] = exitError(1)
 	h.run.printed[h.applyCommand()] = answer(t, StepsAnswer{Code: "DATABASE_CONVERSION_FAILED", Message: "import failed; follow recovery.txt"})
 	h.run.on = func(cmd Command) {
 		if cmd.String() == h.applyCommand() {
@@ -486,7 +509,7 @@ func TestUpgradeOverTheReplicaNeedsATargetThatSnapshotsIt(t *testing.T) {
 			if tc.protocol != "" {
 				h.run.output[key] = tc.protocol
 			} else {
-				h.run.fail[key] = errors.New("exit status 2")
+				h.run.fail[key] = exitError(2)
 			}
 			_, err := h.installer.Upgrade(context.Background(), archiveReq(archive))
 			var target *ReplicaTargetError
@@ -533,36 +556,6 @@ func TestUpgradeWithStepsSupersedesAnUnconfirmedConsoleUpgrade(t *testing.T) {
 				t.Fatalf("output = %s", h.out.String())
 			}
 		})
-	}
-}
-
-// The steps' apply is not cut off by the terminal: the signals are held
-// while it runs, and only then.
-func TestUpgradeHoldsTheSignalsWhileTheStepsApply(t *testing.T) {
-	h, archive, _ := stepsUpgrade(t)
-	h.stagedSteps(protocolOne, pendingAnswer(t, true))
-	h.installedApplies(answer(t, StepsAnswer{Done: true}))
-	held := false
-	var heldAtCheck, heldAtApply, heldAtStart bool
-	h.installer.deps.HoldSignals = func() func() {
-		held = true
-		return func() { held = false }
-	}
-	h.run.on = func(cmd Command) {
-		switch {
-		case cmd.String() == h.applyCommand():
-			heldAtApply = held
-		case strings.Contains(cmd.String(), ServiceStoppedStepsCommand+" check"):
-			heldAtCheck = heldAtCheck || held
-		case cmd.String() == "sudo systemctl restart gpuworks":
-			heldAtStart = held
-		}
-	}
-	if _, err := h.installer.Upgrade(context.Background(), archiveReq(archive)); err != nil {
-		t.Fatalf("upgrade: %v", err)
-	}
-	if !heldAtApply || heldAtCheck || heldAtStart {
-		t.Fatalf("signals held at check = %v, at apply = %v, at start = %v", heldAtCheck, heldAtApply, heldAtStart)
 	}
 }
 

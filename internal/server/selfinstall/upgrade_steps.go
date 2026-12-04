@@ -1,10 +1,14 @@
 package selfinstall
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -29,7 +33,82 @@ func (i *Installer) stagedStepsPlan(ctx context.Context, staged, release string,
 	if err != nil || !answered {
 		return false, err
 	}
-	return i.checkStagedSteps(ctx, staged, release, account)
+	pending, err = i.checkStagedSteps(ctx, staged, release, account)
+	if err != nil || !pending {
+		return false, err
+	}
+	return true, i.refuseSudoPrompt(ctx, account, "upgrade")
+}
+
+// refuseSudoPrompt refuses, before the service is stopped, a run whose steps
+// would reach the service account through a sudo that asks for a password:
+// they run outside the terminal's foreground process group, where sudo
+// cannot ask, and `sudo -n` would fail them half way with the service
+// stopped. Root, and the service account itself, need no sudo.
+func (i *Installer) refuseSudoPrompt(ctx context.Context, account ServiceAccount, command string) error {
+	euid := i.deps.Euid()
+	if euid == 0 || euid == int(account.UID) {
+		return nil
+	}
+	if err := i.deps.Run.Run(ctx, Command{Path: "sudo", Args: []string{"-n", "true"}, Stderr: io.Discard}); err != nil {
+		return fmt.Errorf("the steps of this %s run as %s through sudo, which would ask for a password once the service is stopped and out of reach of this terminal (%v); run `sudo -v` first, or run %s as root", command, account.Name, err, command)
+	}
+	return nil
+}
+
+// verifySnapshot reads the snapshot just written back before the steps may
+// change the data it holds: it must open and decompress to its end, hold the
+// binary and the master key, and hold the SQLite database (when there is
+// one) at its size on disk.
+func (i *Installer) verifySnapshot(path string) error {
+	members, err := snapshotSizes(path)
+	if err != nil {
+		return fmt.Errorf("read the snapshot %s back: %w", path, err)
+	}
+	for _, name := range []string{binaryPath(), backupDataPrefix + "master.key"} {
+		if _, ok := members[name]; !ok {
+			return fmt.Errorf("the snapshot %s holds no %s", path, name)
+		}
+	}
+	if info, err := os.Stat(filepath.Join(i.layout.DataDir, "gpuworks.db")); err == nil {
+		if size, ok := members[backupDataPrefix+"gpuworks.db"]; !ok || size != info.Size() {
+			return fmt.Errorf("the snapshot %s does not hold gpuworks.db as it is on disk (%d bytes in the snapshot, %d on disk)", path, size, info.Size())
+		}
+	}
+	return nil
+}
+
+// snapshotSizes reads a snapshot to its end and returns its regular members'
+// sizes by name.
+func snapshotSizes(path string) (map[string]int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+	members := map[string]int64{}
+	reader := tar.NewReader(gz)
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return members, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		n, err := io.Copy(io.Discard, reader)
+		if err != nil {
+			return nil, err
+		}
+		if header.Typeflag == tar.TypeReg {
+			members[filepath.Clean(header.Name)] = n
+		}
+	}
 }
 
 // checkReplicaTarget refuses to replace a server on the replicated database
@@ -63,7 +142,9 @@ func (i *Installer) checkReplicaTarget(ctx context.Context, staged, release stri
 // when it was started, to its service manager) and is an UpgradeHeldError
 // naming the snapshot.
 func (i *Installer) upgradeWithSteps(ctx context.Context, req UpgradeRequest, inst installation, svc Service, staged string, wasActive bool, account ServiceAccount, report *UpgradeReport) error {
-	if _, err := i.checkStagedSteps(ctx, staged, report.To, account); err != nil {
+	// Before the record, a refusal removes the snapshot and starts the
+	// previous version again: nothing was changed.
+	refuse := func(err error) error {
 		_ = os.Remove(report.Backup)
 		report.Backup = ""
 		if wasActive {
@@ -71,7 +152,13 @@ func (i *Installer) upgradeWithSteps(ctx context.Context, req UpgradeRequest, in
 				i.io.Warn("warning: could not restart the service: %v", startErr)
 			}
 		}
-		return fmt.Errorf("%w (checked again after the snapshot); %s", err, i.changedSoFar())
+		return fmt.Errorf("%w; %s", err, i.changedSoFar())
+	}
+	if err := i.verifySnapshot(report.Backup); err != nil {
+		return refuse(err)
+	}
+	if _, err := i.checkStagedSteps(ctx, staged, report.To, account); err != nil {
+		return refuse(fmt.Errorf("%w (checked again after the snapshot)", err))
 	}
 	replaced, err := fileSum(i.layout.Binary())
 	if err == nil {
@@ -81,15 +168,12 @@ func (i *Installer) upgradeWithSteps(ctx context.Context, req UpgradeRequest, in
 		}
 	}
 	if err != nil {
-		_ = os.Remove(report.Backup)
-		report.Backup = ""
-		if wasActive {
-			if startErr := svc.Start(ctx); startErr != nil {
-				i.io.Warn("warning: could not restart the service: %v", startErr)
-			}
-		}
-		return fmt.Errorf("record the pre-upgrade snapshot: %w; %s", err, i.changedSoFar())
+		return refuse(fmt.Errorf("record the pre-upgrade snapshot: %w", err))
 	}
+	// From the record on, the upgrade goes to its end and reports, whatever
+	// signal the command gets: the steps change the data, and only a report
+	// and a refreshed record keep the snapshot the way back.
+	ctx = context.WithoutCancel(ctx)
 	i.supersedeConsoleUpgrade(ctx, report.From, ActionUpgrade)
 	if cause := i.applyStepsAndStart(ctx, svc, inst.ServiceUser, staged, req.Addr, account, report.To); cause != nil {
 		return i.holdUpgrade(ctx, report, cause)

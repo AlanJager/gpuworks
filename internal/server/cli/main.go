@@ -342,6 +342,12 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	return a.Run(ctx)
 }
 
+// CommandContext is the context install, upgrade and the other long
+// commands run under: cancelled on SIGINT and SIGTERM, after which those
+// signals have their default action again. A build's tests run its
+// install and upgrade under it to see what a Ctrl-C does.
+func CommandContext() context.Context { return cmdContext() }
+
 // cmdContext is cancelled on the signals that should interrupt a long command
 // (an install that is waiting for the service to come up, an upgrade that is
 // downloading an archive).

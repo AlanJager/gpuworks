@@ -34,6 +34,11 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if spec := os.Getenv(upgraderEnv); spec != "" && os.Getenv(buildEnv) == "" {
+		// The binaries the upgrade runs must not be upgraders in turn.
+		_ = os.Unsetenv(upgraderEnv)
+		os.Exit(runUpgrader(spec))
+	}
 	if build := os.Getenv(buildEnv); build != "" {
 		version.Version, version.Commit, version.BuildDate = os.Getenv(releaseEnv), "cafe1234", "2026-12-03T00:00:00Z"
 		opt := cli.Options{}
@@ -166,17 +171,24 @@ func newConversionFixture(t *testing.T, opt cli.Options) *conversionFixture {
 	if err := os.WriteFile(layout.Binary(), []byte(serverScript(t, "community", "v1.0.0")), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	f := &conversionFixture{layout: layout}
+	archive := releaseArchive(t, "v2.0.0", map[string]string{
+		"gpuworks":        serverScript(t, "acme", "v2.0.0"),
+		"gpuworks-dqlite": "#!/bin/sh\necho acme database helper\n",
+		"INSTALL.txt":     "install notes",
+	})
+	return conversionFixtureFor(layout, archive, opt)
+}
+
+// conversionFixtureFor is the fixture's host and installer for an
+// installation laid out at layout: the installer is the one opt's install
+// and upgrade run (cli.Options.Installer), over the modelled host.
+func conversionFixtureFor(layout selfinstall.Layout, archive string, opt cli.Options) *conversionFixture {
+	f := &conversionFixture{layout: layout, archive: archive}
 	f.run = &upgradeRunner{
 		host: selfinstalltest.NewHost(layout.UnitDir, selfinstall.ServiceName),
 		exec: selfinstall.ExecRunner{Euid: os.Geteuid, Stderr: &f.err},
 		dir:  filepath.Dir(layout.Dir),
 	}
-	f.archive = releaseArchive(t, "v2.0.0", map[string]string{
-		"gpuworks":        serverScript(t, "acme", "v2.0.0"),
-		"gpuworks-dqlite": "#!/bin/sh\necho acme database helper\n",
-		"INSTALL.txt":     "install notes",
-	})
 	deps := selfinstall.Deps{
 		Run:            f.run,
 		Now:            func() time.Time { return time.Date(2026, 12, 3, 4, 5, 6, 0, time.UTC) },
@@ -197,13 +209,17 @@ func newConversionFixture(t *testing.T, opt cli.Options) *conversionFixture {
 		StopTimeout:   time.Second,
 	}
 	streams := &selfinstall.IO{In: strings.NewReader(""), Out: &f.out, Err: &f.err, IsTerminal: func() bool { return false }}
-	f.installer = selfinstall.New(layout, deps, streams).WithServiceStoppedSteps(opt.ServiceStoppedSteps...).WithErrorCodes(opt.ErrorCodes)
+	f.installer = opt.Installer(layout, deps, streams)
 	return f
 }
 
 func (f *conversionFixture) upgrade(t *testing.T) (selfinstall.UpgradeReport, error) {
 	t.Helper()
-	return f.installer.Upgrade(context.Background(), selfinstall.UpgradeRequest{Archive: f.archive, AllowEditionChange: true, Keep: selfinstall.DefaultBackupKeep})
+	return f.upgradeUnder(context.Background())
+}
+
+func (f *conversionFixture) upgradeUnder(ctx context.Context) (selfinstall.UpgradeReport, error) {
+	return f.installer.Upgrade(ctx, selfinstall.UpgradeRequest{Archive: f.archive, AllowEditionChange: true, Keep: selfinstall.DefaultBackupKeep})
 }
 
 func read(t *testing.T, path string) string {
@@ -401,8 +417,10 @@ func TestCommunityUpgradeWithAcmesArchiveAsksNothing(t *testing.T) {
 // first start refuses the database before it opens it, and the start guard
 // puts the previous release back from the console snapshot at once,
 // leaving the database as it was, with acme's code and the install hint in
-// the history (docs/adr/0093 amendments R3 and R4). The policy is the one
-// cli builds for a build that serves the replicated database.
+// the history (docs/adr/0093 amendments R3 and R4). The policy is written
+// out here as cli's startPolicy gives it for a build that serves the
+// replicated database: only a build with the dqlite tag gives one, and
+// TestReplicatedStartPolicyRefusesSQLite in cli checks that it does.
 func TestAcmeConsoleUploadRollsBackFromTheSnapshotWithTheHint(t *testing.T) {
 	f := newConversionFixture(t, acmeOptions())
 	// The console has no flag for an edition change: the release staged is

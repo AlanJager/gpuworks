@@ -24,9 +24,12 @@ const stoppedStepsUsage = `usage:
 // stoppedStepsCommand answers `service-stopped-steps` for a build that
 // registers stopped-service steps (docs/adr/0093 amendment R2): one line of
 // JSON on stdout, printed last (selfinstall.StepsAnswer). Exit status 0 is
-// an answer, 1 a refusal and 2 a usage it does not know. Everything else it,
-// and the commands its steps run, print goes to stderr, which the upgrade
-// asking sends to the steps' log.
+// an answer, 1 a refusal and 2 a usage it does not know; the upgrade asking
+// takes an answer only with 0 and a refusal only with 1, so a crash (a Go
+// panic also exits 2) is never read as either. Everything else it, and the
+// commands its steps run, print goes to stderr, which the upgrade asking
+// sends to the steps' log. SIGTERM (to its process group) cancels its
+// context: the steps stop at their next checkpoint and it refuses.
 func (o Options) stoppedStepsCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, stoppedStepsUsage)
@@ -45,7 +48,10 @@ func (o Options) stoppedStepsCommand(ctx context.Context, args []string, stdout,
 	}
 	inst := func() *selfinstall.Installer {
 		deps := o.installDeps(stderr)
-		deps.Run = selfinstall.ExecRunner{Stderr: stderr}
+		// The steps' commands stay in this process's group, which is the
+		// one of its own the upgrade started it in: the group an operator
+		// sends SIGTERM to (docs/adr/0093 amendment R2).
+		deps.Run = selfinstall.ExecRunner{Stderr: stderr, KeepProcessGroup: true}
 		streams := &selfinstall.IO{In: strings.NewReader(""), Out: stderr, Err: stderr, IsTerminal: func() bool { return false }}
 		return selfinstall.New(selfinstall.NewLayout(*dir, "", ""), deps, streams).WithServiceStoppedSteps(o.ServiceStoppedSteps...)
 	}

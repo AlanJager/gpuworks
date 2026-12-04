@@ -188,6 +188,14 @@ func (o Options) installer(layout selfinstall.Layout, stderr io.Writer, streams 
 	return o.installerWith(layout, o.installDeps(stderr), streams)
 }
 
+// Installer is the installer this build's install and upgrade run, over
+// deps instead of the production dependencies: the core's install hooks and
+// the build's, its stopped-service steps and its error-code mapping. A
+// build's tests drive its install and upgrade through it on a modelled host.
+func (o Options) Installer(layout selfinstall.Layout, deps selfinstall.Deps, streams *selfinstall.IO) *selfinstall.Installer {
+	return o.installerWith(layout, deps, streams)
+}
+
 // installerWith is installer over deps.
 func (o Options) installerWith(layout selfinstall.Layout, deps selfinstall.Deps, streams *selfinstall.IO) *selfinstall.Installer {
 	return selfinstall.New(layout, deps, streams).WithHooks(o.installHooks(layout)...).

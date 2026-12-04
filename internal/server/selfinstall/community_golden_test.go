@@ -55,6 +55,36 @@ func TestCommunityUpgradeMatchesTheRecording(t *testing.T) {
 			h.run.output[h.installer.stagedBinary()+" "+ConsoleUpgradeProtocolCommand] = "1\n"
 			return h.recordUpgrade(t, archiveReq(archive))
 		},
+		// A release that does not come up is rolled back from the snapshot,
+		// and the history records why.
+		"archive-rollback": func(t *testing.T, h *harness) string {
+			archive := h.writeArchive("v2.0.0", []byte("new binary"))
+			h.healthErr = fmt.Errorf("connection refused")
+			return h.recordUpgrade(t, archiveReq(archive))
+		},
+		// install over an installation: a repair that keeps its data.
+		"install-over-an-installation": func(t *testing.T, h *harness) string {
+			h.installSelf("new binary")
+			req := h.quiet()
+			req.Addr, req.AddrSet = "", false
+			report, err := h.installer.Install(context.Background(), req)
+			return h.recording(t, fmt.Sprintf("report: %+v\nerror: %v\n", report, err))
+		},
+		// A console upgrade whose release never comes up: three starts, then
+		// the fourth restores the snapshot.
+		"console-guard-rollback": func(t *testing.T, h *harness) string {
+			h.prepareInServiceDatabase()
+			if _, err := h.installer.StageInService(context.Background(), "v1.0.0", openArchive(t, h.writeArchive("v2.0.0", []byte("new binary"))), writeSnapshot("live copy"), "admin"); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(h.layout.DataDir, "gpuworks.db"), "migrated database", 0o600)
+			var b strings.Builder
+			for start := 1; start <= maxUpgradeStarts+1; start++ {
+				guard, err := GuardStart(h.layout, "v2.0.0", ModeSystemd, h.now)
+				fmt.Fprintf(&b, "start %d: rolled back %v, starts %v, error: %v\n", start, guard.RolledBack, guard.Pending != nil && guard.Pending.Starts == start, err)
+			}
+			return h.recording(t, b.String())
+		},
 		// The console stages a community archive that also holds a helper.
 		"console-community": func(t *testing.T, h *harness) string {
 			h.prepareInServiceDatabase()

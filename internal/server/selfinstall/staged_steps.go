@@ -1,16 +1,17 @@
 package selfinstall
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
@@ -127,34 +128,96 @@ func (e *ReplicaTargetError) Error() string {
 		e.Release, e.Protocol, e.Required)
 }
 
-// stepCommand runs a `service-stopped-steps` command of binary and returns
-// what it printed on stdout, whether or not it failed. Its stderr goes to the
-// steps' log.
-func (i *Installer) stepCommand(ctx context.Context, cmd Command, account ServiceAccount) (string, error) {
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = i.stepLog(account)
+// Bounds on what a staged release may do when it is asked about its steps:
+// its answer is one short line, and a binary that hangs or floods its output
+// must not hang or exhaust the upgrade. `check` reads the database and the
+// data directory; `apply` (the conversion) has no bound.
+const (
+	stepsVersionTimeout = 10 * time.Second
+	stepsCheckTimeout   = 10 * time.Minute
+	stepsOutputLimit    = 1 << 20
+)
+
+// exitStatus is the exit status err carries, -1 for none (a command that
+// did not start, or was killed by a signal).
+func exitStatus(err error) int {
+	var exited interface{ ExitCode() int }
+	if errors.As(err, &exited) {
+		return exited.ExitCode()
+	}
+	return -1
+}
+
+// tailBuffer keeps the last limit bytes written to it: the answer is the
+// last line, and whatever a broken binary printed before it is dropped.
+type tailBuffer struct {
+	buf   []byte
+	limit int
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if len(p) >= t.limit {
+		t.buf = append(t.buf[:0], p[len(p)-t.limit:]...)
+		return n, nil
+	}
+	if over := len(t.buf) + len(p) - t.limit; over > 0 {
+		t.buf = append(t.buf[:0], t.buf[over:]...)
+	}
+	t.buf = append(t.buf, p...)
+	return n, nil
+}
+
+// stepsSelf is this process's own account: the step commands run as it,
+// with the fixed environment of a command run as an account (Command.As),
+// so the caller's GPUWORKS_DQLITE_BIN or secrets reach neither `check` nor
+// `apply`, and in a process group of their own.
+func (i *Installer) stepsSelf() ServiceAccount {
+	euid := i.deps.Euid()
+	name := "root"
+	if euid != 0 {
+		name = strconv.Itoa(euid)
+		if u, err := user.LookupId(name); err == nil {
+			name = u.Username
+		}
+	}
+	return ServiceAccount{Name: name, UID: uint32(euid), GID: uint32(i.egid())}
+}
+
+// stepCommand runs a `service-stopped-steps` command of binary as this
+// process's account and returns the end of what it printed on stdout,
+// whether or not it failed. Its stderr goes to stderr; timeout 0 is none.
+func (i *Installer) stepCommand(ctx context.Context, cmd Command, stderr io.Writer, timeout time.Duration) (string, error) {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	self := i.stepsSelf()
+	out := &tailBuffer{limit: stepsOutputLimit}
+	cmd.As, cmd.Dir = &self, i.layout.DataDir
+	cmd.Stdout, cmd.Stderr = out, stderr
 	err := i.deps.Run.Run(ctx, cmd)
-	return out.String(), err
+	return string(out.buf), err
 }
 
 // probeStagedSteps asks the staged binary which steps protocol it speaks.
-// A release that prints no JSON line (a community build, an enterprise
-// build from before the protocol, a `version` that failed) has no steps:
-// answered is false, as it was for every release before.
+// A release that does not answer with a line of JSON and exit status 0 (a
+// community build, an enterprise build from before the protocol, a
+// `version` that failed or timed out) has no steps: answered is false, as
+// it was for every release before.
 func (i *Installer) probeStagedSteps(ctx context.Context, staged, release string) (answered bool, err error) {
-	var out bytes.Buffer
-	runErr := i.deps.Run.Run(ctx, Command{Path: staged, Args: []string{ServiceStoppedStepsCommand, "version"}, Stdout: &out, Stderr: io.Discard})
+	out, runErr := i.stepCommand(ctx, Command{Path: staged, Args: []string{ServiceStoppedStepsCommand, "version"}}, io.Discard, stepsVersionTimeout)
 	if runErr != nil {
 		return false, nil //nolint:nilerr // A release that cannot answer has no steps, as before the protocol.
 	}
-	answer, ok := lastAnswer(out.String())
+	answer, ok := lastAnswer(out)
 	if !ok {
 		return false, nil
 	}
 	var protocol int
 	if len(answer.Protocol) == 0 || json.Unmarshal(answer.Protocol, &protocol) != nil {
-		return true, &StagedStepsError{Release: release, Detail: fmt.Sprintf("its protocol %s is not a number", strings.TrimSpace(out.String()))}
+		return true, &StagedStepsError{Release: release, Detail: fmt.Sprintf("its protocol %s is not a number", strings.TrimSpace(out))}
 	}
 	if protocol != ServiceStoppedStepsProtocol {
 		return true, &StagedStepsError{Release: release, Detail: fmt.Sprintf("it speaks steps protocol %d and this binary speaks %d", protocol, ServiceStoppedStepsProtocol)}
@@ -162,45 +225,60 @@ func (i *Installer) probeStagedSteps(ctx context.Context, staged, release string
 	return true, nil
 }
 
+// readAnswer is the answer of a check or apply: a refusal only with exit
+// status 1, an answer only with exit status 0. Any other ending (a crash, a
+// Go panic's exit status 2, a timeout, a signal, a usage the binary does
+// not know) is no answer, whatever it printed.
+func readAnswer(out string, err error) (StepsAnswer, bool) {
+	answer, ok := lastAnswer(out)
+	switch {
+	case !ok:
+		return StepsAnswer{}, false
+	case answer.refusal():
+		return answer, err != nil && exitStatus(err) == 1
+	}
+	return answer, err == nil
+}
+
 // checkStagedSteps runs binary's `check` on this installation and returns
 // whether its steps have work. A refusal is the step's code; anything that
 // is not a complete answer is a StagedStepsError.
 func (i *Installer) checkStagedSteps(ctx context.Context, binary, release string, account ServiceAccount) (bool, error) {
-	out, err := i.stepCommand(ctx, Command{Path: binary, Args: []string{ServiceStoppedStepsCommand, "check", "--dir", i.layout.Dir}}, account)
-	answer, ok := lastAnswer(out)
+	out, err := i.stepCommand(ctx, Command{Path: binary, Args: []string{ServiceStoppedStepsCommand, "check", "--dir", i.layout.Dir}}, i.stepLog(account), stepsCheckTimeout)
+	answer, ok := readAnswer(out, err)
 	switch {
 	case ok && answer.refusal():
 		return false, answer.err()
-	case ok && err == nil && answer.Pending != nil:
+	case ok && answer.Pending != nil:
 		return *answer.Pending, nil
 	}
 	return false, &StagedStepsError{Release: release, Detail: "its check gave no answer (" + unanswered(err, out) + ")"}
 }
 
-// applyStagedSteps runs the installed binary's `apply`. It runs as this
-// process, in a process group of its own (Command.As), and the steps inside
-// it drop to account; the terminal's SIGINT and SIGHUP reach neither. This
-// process waits for it whatever it receives (holdSignals, and a context
-// that is not cancelled), so a conversion that may run for long is not cut
-// off by a Ctrl-C or a closed terminal. To stop it, send SIGTERM to its
-// process group: apply passes it on to the commands of its steps.
+// applyStagedSteps runs the installed binary's `apply`, as this process's
+// account, in a process group of its own (Command.As); the steps inside it
+// drop to account, and the commands they start stay in apply's group
+// (ExecRunner.KeepProcessGroup). The terminal's SIGINT and SIGHUP reach none
+// of them. This process ignores SIGINT, SIGTERM and SIGHUP until apply
+// returns (holdSignals), and apply runs on a context they do not cancel, so
+// a conversion that may run for long is not cut off by a Ctrl-C, a second
+// one, or a closed terminal. To stop it, send SIGTERM to apply's process
+// group (`kill -TERM -<pid of apply>`): apply stops its steps and refuses,
+// and the upgrade is held.
 func (i *Installer) applyStagedSteps(ctx context.Context, release string, account ServiceAccount) error {
-	self := ServiceAccount{Name: currentUserName(), UID: uint32(i.deps.Euid()), GID: uint32(i.egid())}
 	cmd := Command{
 		Path: i.layout.Binary(),
 		Args: []string{ServiceStoppedStepsCommand, "apply", "--dir", i.layout.Dir,
 			"--user", account.Name, "--uid", strconv.FormatUint(uint64(account.UID), 10), "--gid", strconv.FormatUint(uint64(account.GID), 10)},
-		Dir: i.layout.DataDir,
-		As:  &self,
 	}
 	resume := i.holdSignals()
-	out, err := i.stepCommand(context.WithoutCancel(ctx), cmd, account)
+	out, err := i.stepCommand(context.WithoutCancel(ctx), cmd, i.stepLog(account), 0)
 	resume()
-	answer, ok := lastAnswer(out)
+	answer, ok := readAnswer(out, err)
 	switch {
 	case ok && answer.refusal():
 		return answer.err()
-	case ok && err == nil && answer.Done:
+	case ok && answer.Done:
 		return nil
 	}
 	return &StagedStepsError{Release: release, Detail: "its apply gave no answer (" + unanswered(err, out) + ")"}
@@ -220,8 +298,8 @@ func unanswered(err error, out string) string {
 	return fmt.Sprintf("it printed %q", out)
 }
 
-// holdSignals keeps a closed terminal from ending this process until the
-// returned function is called.
+// holdSignals makes this process ignore SIGINT, SIGTERM and SIGHUP until
+// the returned function is called.
 func (i *Installer) holdSignals() func() {
 	if i.deps.HoldSignals != nil {
 		return i.deps.HoldSignals()

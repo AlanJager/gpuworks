@@ -8,13 +8,16 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cli"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/version"
 )
 
 // acme is a separately built server that converts a SQLite single server's
@@ -57,10 +60,15 @@ func (acmeConversion) Check(_ context.Context, _ selfinstall.Runner, layout self
 	return true, nil
 }
 
-func (acmeConversion) Apply(_ context.Context, _ selfinstall.Runner, layout selfinstall.Layout, _ selfinstall.ServiceAccount) error {
+func (acmeConversion) Apply(ctx context.Context, _ selfinstall.Runner, layout selfinstall.Layout, _ selfinstall.ServiceAccount) error {
 	db := filepath.Join(layout.DataDir, "gpuworks.db")
 	if !exists(db) {
 		return nil
+	}
+	if exists(filepath.Join(layout.DataDir, acmeHoldApply)) {
+		if err := acmeSlowMigration(ctx, layout, db); err != nil {
+			return err
+		}
 	}
 	op := filepath.Join(layout.DataDir, ".gpuworks-sqlite-import-acme")
 	if err := os.MkdirAll(op, 0o700); err != nil {
@@ -80,6 +88,45 @@ func (acmeConversion) Apply(_ context.Context, _ selfinstall.Runner, layout self
 		return err
 	}
 	return os.WriteFile(filepath.Join(replica, "converted"), []byte("from the SQLite database\n"), 0o600)
+}
+
+// A conversion that takes long: with acme-hold-apply in the data directory,
+// Apply first migrates the source in part, says it runs (acme-applying holds
+// its pid, which is its process group's id), and waits for acme-continue,
+// or for its context to be cancelled: SIGTERM to its process group cancels
+// `service-stopped-steps apply`'s context, and then it stops where it is.
+const (
+	acmeHoldApply = "acme-hold-apply"
+	acmeApplying  = "acme-applying"
+	acmeContinue  = "acme-continue"
+)
+
+func acmeSlowMigration(ctx context.Context, layout selfinstall.Layout, db string) error {
+	f, err := os.OpenFile(db, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString("; migrated in part")
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(layout.DataDir, acmeApplying), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		return err
+	}
+	deadline := time.After(time.Minute)
+	for !exists(filepath.Join(layout.DataDir, acmeContinue)) {
+		select {
+		case <-ctx.Done():
+			return &acmeConversionFailed{OperationDir: filepath.Join(layout.DataDir, ".gpuworks-sqlite-import-acme")}
+		case <-deadline:
+			return errors.New("acme-continue never came")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return nil
 }
 
 func exists(path string) bool {
@@ -131,9 +178,13 @@ func acmeOptions() cli.Options {
 }
 
 // runCLI runs the command line in this process and returns its exit
-// status, what it printed on stdout, and its stderr and log.
+// status, what it printed on stdout, and its stderr and log. cli.Run writes
+// the build's edition into version.Edition; it is put back afterwards, so
+// the tests that follow see the community build again.
 func runCLI(t *testing.T, opt cli.Options, args ...string) (int, string, string) {
 	t.Helper()
+	edition := version.Edition
+	t.Cleanup(func() { version.Edition = edition })
 	read, write, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

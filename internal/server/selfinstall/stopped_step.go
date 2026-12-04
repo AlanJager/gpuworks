@@ -173,6 +173,11 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 		restart()
 		return stoppedSnapshot{}, fmt.Errorf("create the pre-install snapshot: %w; %s", err, unchanged)
 	}
+	if err := i.verifySnapshot(path); err != nil {
+		_ = os.Remove(path)
+		restart()
+		return stoppedSnapshot{}, fmt.Errorf("%w; %s", err, unchanged)
+	}
 	for n, step := range i.stoppedSteps {
 		if _, err := step.Check(ctx, i.deps.Run, i.layout); err != nil {
 			_ = os.Remove(path)
@@ -398,10 +403,11 @@ func (i *Installer) applyStoppedSteps(ctx context.Context, cfg UnitConfig) error
 	if err != nil {
 		return err
 	}
-	// A closed terminal or a Ctrl-C does not cut a step off half way: SIGHUP
-	// is ignored until the steps return, they run without the command's
-	// context (which SIGINT and SIGTERM cancel), and the commands they run
-	// as the account are in a process group of their own (Command.As).
+	// As in upgrade (applyStagedSteps): this process ignores SIGINT, SIGTERM
+	// and SIGHUP until the steps return, the steps run on a context those
+	// signals do not cancel, and every command they run as the account is
+	// in a process group of its own (Command.As), which is the group an
+	// operator sends SIGTERM to in order to stop it.
 	resume := i.holdSignals()
 	defer resume()
 	ctx = context.WithoutCancel(ctx)

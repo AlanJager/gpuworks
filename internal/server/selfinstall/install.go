@@ -176,6 +176,17 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 			}
 		}()
 	}
+	if stoppedWork {
+		// The steps' commands reach the service account through sudo when
+		// this is neither root nor that account; a sudo that would ask for
+		// a password is refused now, before the service stops. An account
+		// that does not exist yet is created later, and checked at Apply.
+		if account, err := i.serviceAccount(i.unitConfig(pf.ServiceUser, pf.Mode)); err == nil {
+			if err := i.refuseSudoPrompt(ctx, account, "install"); err != nil {
+				return InstallReport{}, fmt.Errorf("%w; %s", err, i.unchanged())
+			}
+		}
+	}
 	if stoppedWork && !hasPrevious && req.SkipCheck {
 		// Preflight's address check is what stands in for stopping a
 		// service there is no record of; it was skipped.
@@ -305,6 +316,11 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 		return InstallReport{}, err
 	}
 	if stoppedWork {
+		// From here on the install goes to its end and reports, whatever
+		// signal the command gets (docs/adr/0093 amendment R2): the steps
+		// change the data, the service start and probe follow them, and
+		// the deferred record refresh keeps the snapshot the way back.
+		ctx = context.WithoutCancel(ctx)
 		if err := i.applyStoppedSteps(ctx, cfg); err != nil {
 			return InstallReport{}, err
 		}
