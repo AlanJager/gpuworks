@@ -79,6 +79,11 @@ type InferenceSpecRow struct {
 	ManualCommand string `gorm:"column:manual_command;type:text"`
 	// ShmBytes is the /dev/shm size the spec's engine needs; zero states none.
 	ShmBytes int64 `gorm:"column:shm_bytes"`
+	// CPULimitMillis and MemoryLimitBytes are the container limits the spec
+	// states (ADR 0121): 0 inherits the site default, -1 is an explicit no
+	// limit, a positive value is the limit in millicores or bytes.
+	CPULimitMillis   int64 `gorm:"column:cpu_limit_millis;not null;default:0"`
+	MemoryLimitBytes int64 `gorm:"column:memory_limit_bytes;not null;default:0"`
 	// MemlockUnlimited starts the spec's container with unlimited locked memory.
 	MemlockUnlimited bool `gorm:"column:memlock_unlimited"`
 	// StartTimeoutSec is the instance start timeout the spec states, in

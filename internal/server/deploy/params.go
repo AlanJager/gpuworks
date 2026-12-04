@@ -375,10 +375,7 @@ func PerformanceWarnings(q LaunchConfig, extraArgs, modelArch string, gpuCount i
 	if strings.Contains(strings.ToLower(modelArch), "encoder-decoder") {
 		out = append(out, messages.NewWarning("W9", map[string]any{"model_arch": modelArch}))
 	}
-	need := q.APIServerCount + q.DP + gpuCount
-	if q.DP > 1 {
-		need++
-	}
+	need := EngineCoreNeed(q, gpuCount)
 	if q.CPUCores > 0 && need > 0 && q.CPUCores < need {
 		out = append(out, messages.NewWarning("W10", map[string]any{"cpu_cores": q.CPUCores, "required_cores": need}))
 	}
