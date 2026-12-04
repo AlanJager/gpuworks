@@ -173,7 +173,7 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	}()
 	routeLn := memberRouteListener{Listener: ln, log: func(err error) {
 		if f.log != nil {
-			f.log.Warn("member route connection refused: its socket could not take the liveness bound", "err", err)
+			f.log.Warn("member route connection refused: its socket could not take the route's keepalive", "err", err)
 		}
 	}}
 	err := server.Serve(tls.NewListener(routeLn, config))
@@ -532,7 +532,12 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 		// it ends the response the client is reading instead.
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if f.log != nil {
-				f.log.Warn("request not forwarded to the leader", "member", member, "method", r.Method,
+				// A client that gave up says nothing about the route.
+				level := slog.LevelWarn
+				if r.Context().Err() != nil && errors.Is(err, context.Canceled) {
+					level = slog.LevelInfo
+				}
+				f.log.Log(r.Context(), level, "request not forwarded to the leader", "member", member, "method", r.Method,
 					"path", r.URL.Path, "client_gone", r.Context().Err() != nil, "err", err)
 			}
 			if r.Context().Err() != nil {

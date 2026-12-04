@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -19,8 +20,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/hub"
 )
 
-// peerSocketOptions asserts that conn carries the member liveness bound
-// (cluster.ConfigurePeerSocket).
+// peerSocketOptions asserts that conn carries the member route's keepalive
+// (cluster.ConfigureMemberRouteSocket) and no TCP_USER_TIMEOUT.
 func peerSocketOptions(t *testing.T, what string, conn net.Conn) {
 	t.Helper()
 	if secured, ok := conn.(*tls.Conn); ok {
@@ -39,7 +40,7 @@ func peerSocketOptions(t *testing.T, what string, conn net.Conn) {
 		name                string
 		level, option, want int
 	}{
-		{"user_timeout_ms", unix.IPPROTO_TCP, unix.TCP_USER_TIMEOUT, int(limit / time.Millisecond)},
+		{"user_timeout_ms", unix.IPPROTO_TCP, unix.TCP_USER_TIMEOUT, 0},
 		{"keepalive_enabled", unix.SOL_SOCKET, unix.SO_KEEPALIVE, 1},
 		{"keepalive_idle_seconds", unix.IPPROTO_TCP, unix.TCP_KEEPIDLE, 1},
 		{"keepalive_interval_seconds", unix.IPPROTO_TCP, unix.TCP_KEEPINTVL, 1},
@@ -60,9 +61,9 @@ func peerSocketOptions(t *testing.T, what string, conn net.Conn) {
 }
 
 // Both ends of the member route give their connections the database route's
-// liveness bound: the connections the forward proxy dials (here, after a
+// keepalive, without its TCP_USER_TIMEOUT: the connections the forward proxy dials (here, after a
 // request forwarded to the leader) and the ones the route's listener accepts.
-func TestMemberRouteConnectionsCarryThePeerLivenessBound(t *testing.T) {
+func TestMemberRouteConnectionsCarryTheRouteKeepalive(t *testing.T) {
 	c := newForwardCluster(t, 1, 2)
 	c.lead(1)
 	if status, body, _ := forwardGet(t, c.members[2].public.URL+"/api/v1/nodes"); status != http.StatusOK || !strings.HasPrefix(body, "member=1 ") {
@@ -314,5 +315,71 @@ func TestMemberRouteMarksTheAgentConnectionsItCarries(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("the leader never served the business request")
 		}
+	}
+}
+
+// memberRouteBulk is more than the socket buffers on both legs of a forward
+// hold, so a reader that stops makes the writer's peer advertise a shut
+// window.
+const memberRouteBulk = 64 << 20
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+// memberRoutePause is longer than the route's liveness limit: with
+// TCP_USER_TIMEOUT at that limit, the kernel would cut a connection whose
+// reader pauses this long.
+func memberRoutePause() time.Duration { return cluster.PeerLivenessLimit() + 2*time.Second }
+
+// A download through a follower whose client stops reading for longer than
+// the route's liveness limit, then reads the rest, gets all of it: the
+// leader's end of the route sees a shut window while the follower cannot
+// write on, and that is backpressure, not a dead peer.
+func TestAForwardedDownloadSurvivesAReaderThatPauses(t *testing.T) {
+	c := newForwardCluster(t, 1, 2)
+	c.lead(1)
+	resp, err := http.Get(c.members[2].public.URL + "/big")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("download through the follower = %d", resp.StatusCode)
+	}
+	first := make([]byte, 64<<10)
+	if _, err := io.ReadFull(resp.Body, first); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(memberRoutePause())
+	rest, err := io.Copy(io.Discard, resp.Body)
+	if got := int64(len(first)) + rest; err != nil || got != memberRouteBulk {
+		t.Fatalf("download through the follower after the client paused: %d of %d bytes, %v", got, memberRouteBulk, err)
+	}
+}
+
+// An upload through a follower to a leader that reads it only after a pause
+// longer than the route's liveness limit arrives whole: the follower's end of
+// the route sees a shut window, and that is backpressure, not a dead peer.
+func TestAForwardedUploadSurvivesALeaderThatPausesReading(t *testing.T) {
+	c := newForwardCluster(t, 1, 2)
+	c.lead(1)
+	url := c.members[2].public.URL + "/upload?pause=" + memberRoutePause().String()
+	req, err := http.NewRequest(http.MethodPost, url, io.LimitReader(zeroReader{}, memberRouteBulk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = memberRouteBulk
+	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	if err != nil {
+		t.Fatalf("upload through the follower: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if want := fmt.Sprintf("read=%d err=<nil>", memberRouteBulk); resp.StatusCode != http.StatusOK || string(body) != want {
+		t.Fatalf("upload through the follower after the leader paused = %d %q, want %q", resp.StatusCode, body, want)
 	}
 }
