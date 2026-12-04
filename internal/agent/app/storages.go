@@ -46,6 +46,9 @@ type storageRuntime struct {
 	// (storage_in_use.go).
 	users []func(dir string) bool
 	reads pathUses
+	// gates are the mount points a remount closes to new users
+	// (storages_remount.go).
+	gates mountGates
 
 	mu        sync.RWMutex
 	tasks     map[uint]proto.StorageTask
@@ -100,7 +103,13 @@ func newStorageRuntime(log *slog.Logger, stateDir string, busy func(string) bool
 
 // storageWork is the node's storage owner (ADR 0066): the storages it
 // mounts, their last state, and the model-file tasks waiting for one. Nil
-// only on a node a test builds without it; every method answers for nil.
+// only on a node a test builds without it. The methods NodeRuntime calls
+// straight through answer for nil: apply, do, roots, readyMount, pathUsage,
+// limits, holdRead, enter, the model-file queue, and handler with every RPC
+// it returns. The rest run only where the caller checked first: check, poke
+// and the heartbeat and upload sweeps under runStorages, root under
+// storageRoot, poke under waitForStorage once park took the task, and inUse
+// from the mount manager this owner built.
 func (n *NodeRuntime) storageWork() *storageRuntime { return n.storage }
 
 // mountBusy reports whether a running instance mounts something under path,

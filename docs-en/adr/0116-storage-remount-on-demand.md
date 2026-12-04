@@ -82,7 +82,7 @@ Unmounting and remounting automatically would cut off instances that are reading
      - A remount takes the exclusive hold and keeps it until the mount is done.
      - While the gate is closed, a new user waits for at most the remount's bound: once the gate is closed, steps 2 to 5 are each limited by one mount timeout (the trial mount and its unmount, the unmount of the original mount, the new mount), four mount timeouts in all (80 seconds when the agent passes 20), derived from the same `MountTimeout`. If it still can't pass, it fails at its entry point with the code `STORAGE_REMOUNTING` (`internal/proto`), which is retryable:
        - instance creation uses it as the `RuntimeFailure` code, and deployment reconciliation retries;
-       - downloads, copies and receives use it as the transfer error code, and their own retries handle it.
+       - downloads, copies and receives use it as the transfer error code, and their own retries handle it. (Revised 2026-12-04: downloads and storage copies don't wait at the gate; see the `STORAGE_REMOUNTING` row in decision 7.)
    - **Serialised with reconciliation and stuck recovery.** The remount is a method of `storagemount.Manager`, `Remount`, which holds `recMu` like `Reconcile` does, and then `forceMu` (the same order stuck recovery inside reconciliation uses: `recMu` before `forceMu`). Stuck recovery runs only inside `Reconcile`, so these two locks guarantee that between the unmount and the new mount, the 30-second reconciliation cannot mount the share itself and so stack a second mount or mark the storage failed.
      - Cost: during a remount, reconciliation of every storage on this node waits for it to finish, for at most the remount's bound (below). A remount is a rare manual action, so that is acceptable.
      - A lock per mount point is not used: reconciliation runs storages concurrently, so the lock would have to be threaded through `reconcileOne`, stuck recovery and the unmount of storages no longer listed, a large change whose only gain is not blocking other storages' reconciliation.
@@ -111,6 +111,8 @@ Unmounting and remounting automatically would cut off instances that are reading
    | `STORAGE_REMOUNT_IN_USE` | `internal/proto` | shared by the server's `can_remount` and the agent's refusal |
    | `STORAGE_REMOUNT_UMOUNT_FAILED`, `STORAGE_REMOUNT_BUSY`, `STORAGE_REMOUNTING` | `internal/proto` | produced by the agent |
    | `CapStorageRemount = "storage.remount"`, `RPCStorageRemount` | `internal/proto` | capability and RPC name |
+   | `STORAGE_REMOUNT_PROBE_FAILED`, `STORAGE_REMOUNT_MOUNT_FAILED` | `internal/proto` | produced by the agent (added 2026-12-04): the trial mount of step 3 or the new mount of step 5 of item 5 failed. Params `{reason, detail}`; `reason` is a storage reason code (such as `unreachable` or `permission_denied`), shown with the existing storage-reason copy |
+   | `STORAGE_REMOUNTING` for downloads and storage copies | `internal/proto` | added 2026-12-04: downloads and storage copies do not wait at a closed gate. The task goes into the queue of tasks waiting for a storage, reports `pending` with transfer error code `STORAGE_REMOUNTING`, and is retried by the storage check the remount asks for when it ends (after a failed remount it goes on on the old mount). Reason: these users register inside `OnStateSync`/`OnStateUpdate`, and state sync is synchronous; waiting up to four mount timeouts at the gate would hold up every other state update on the node. Instance creation and transfers in and out between nodes still wait as item 5 says |
 
 ## Trade-offs
 
@@ -127,6 +129,6 @@ Unmounting and remounting automatically would cut off instances that are reading
 
 <!-- translation-source-sha256: 5c21e1f1044d4aa5cdfe8fac74d579bd1f6ed573fdaf4b59ccdf36edc6537ca3 # ADR 0116: Outdated Mount Options of a Mounted Storage Are a Fact the Node Reports and a Check the Server Derives; a Remount Is Only Started by an Administrator, per Node -->
 <!-- translation-source-sha256: c4732ec7d5b4de62f4cecb1f7bb013b793527331a47e68857d14b1255267b0b4 ## Background -->
-<!-- translation-source-sha256: 20d6e2a97383cdc50d6bf5b90f2f57cc2af3ecd9121a6f9469be45ea33fe14df ## Decision -->
+<!-- translation-source-sha256: 3e6f1237860c1ecdf62dd4ff1c4b678046a180d8152cfb0c7d876207195e79d3 ## Decision -->
 <!-- translation-source-sha256: fec9f6396e197fe0406f8214f7059af2a90f9909e7ce55d240f958c72fb4ebdc ## Trade-offs -->
 <!-- translation-source-sha256: e7b05c358ab5be8e2b7dc3714edefe68ec56a9807325ac4336d72093e62fe421 ## Consequences -->

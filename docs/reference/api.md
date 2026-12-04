@@ -726,7 +726,7 @@ macOS 忽略 `no_systemd`。
 | DELETE | `/api/v1/images/{id}/nodes/{uuid}` | 从节点删除该镜像 | JWT(admin) |
 | POST | `/api/v1/images/{id}/nodes/{uuid}/inspect` | 读取节点上镜像的 OCI 配置（`entrypoint`/`cmd`/`env`/`volumes`）与镜像 id；配置只在响应里返回，不写回目录 | JWT(admin) |
 | GET | `/api/v1/storages` | 存储列表（类型、路径或导出、节点汇总与问题节点、模型数、在用部署）；本地存储的 `nodes.on_shared_fs` 是目录落在共享文件系统上的节点数，`?all_nodes=1` 时这些节点的状态带 `shared_fs:{type,source?}`（如 `nfs4`、`10.0.0.5:/opt`；mountinfo 没说时 `type` 为 `network`） | JWT |
-| GET | `/api/v1/storages/{id}` | 单个存储；`?all_nodes=1` 返回每个节点的状态。节点状态带 `checks`（每项 `id`、`status`、可选 `message`）；检查 `mount_options` 比较节点挂载时用的选项与存储现在的有效选项：`pass` 一致，`warn` 码 `STORAGE_MOUNT_OPTIONS_OUTDATED`（`params`：`mounted`、`wanted`），无法比较时 `skip`，码为 `STORAGE_MOUNT_OPTIONS_UNKNOWN`（不知道节点用的选项）、`STORAGE_MOUNT_OPTIONS_NOT_MOUNTED`（尚未挂好）或 `STORAGE_MOUNT_OPTIONS_NODE_OFFLINE`（节点离线），不由 agent 挂载的（本地、已挂好的共享目录、使用已有挂载）为 `na`；过期不影响节点可用 | JWT |
+| GET | `/api/v1/storages/{id}` | 单个存储；`?all_nodes=1` 返回每个节点的状态。节点状态带 `checks`（每项 `id`、`status`、可选 `message`）；检查 `mount_options` 比较节点挂载时用的选项与存储现在的有效选项：`pass` 一致，`warn` 码 `STORAGE_MOUNT_OPTIONS_OUTDATED`（`params`：`mounted`、`wanted`），无法比较时 `skip`，码为 `STORAGE_MOUNT_OPTIONS_UNKNOWN`（不知道节点用的选项）、`STORAGE_MOUNT_OPTIONS_NOT_MOUNTED`（尚未挂好）或 `STORAGE_MOUNT_OPTIONS_NODE_OFFLINE`（节点离线），不由 agent 挂载的（本地、已挂好的共享目录、使用已有挂载）为 `na`；过期不影响节点可用。节点状态还带 `can_remount` 与不能时的 `remount_blocked`（码加参数：`STORAGE_REMOUNT_NOT_NEEDED`、`STORAGE_REMOUNT_NODE_OFFLINE`、`STORAGE_REMOUNT_AGENT_TOO_OLD`，或 `STORAGE_REMOUNT_IN_USE`，`params.instances` 为读取它的运行中实例数），列表接口不带 | JWT |
 | POST | `/api/v1/storages` | 添加存储；NFS 类先在一台节点上试挂，写不进去的保存为停用（只读）。校验错误按原因区分，均为 400：`STORAGE_PATH_INVALID`（路径格式不对，`params.path`）、`STORAGE_PATH_DENIED`（位于 `storage_denied_paths` 下，`params.path`）、`STORAGE_PATH_REQUIRED`（缺目录）、`STORAGE_CACHE_LIMIT_NEGATIVE`（缓存上限为负）；修改、试挂与节点覆盖同样适用 | admin |
 | PATCH | `/api/v1/storages/{id}` | 修改名称、启用、默认、节点范围、路径、挂载选项、缓存目录与上限、`nfs`↔`nfs_cache` 类型；`nfs_cache` 改为 `nfs` 时节点缓存须先清空，否则 409 `STORAGE_CACHE_NOT_EMPTY`（`params`：`entries`、`nodes`、`transferring`、`node_uuids`）；可带读取时的 `expected_updated_at` 防止覆盖并发修改，版本变化返回409 `STORAGE_CONFIG_CHANGED` | admin |
 | DELETE | `/api/v1/storages/{id}` | 移除存储对象（不删文件），并从模型列表移除只存放在此存储上的模型；有部署绑定、或部署所用模型只存放在此存储上时 409 `STORAGE_IN_USE` | admin |
@@ -734,6 +734,7 @@ macOS 忽略 `no_systemd`。
 | GET | `/api/v1/storages/{id}/control-planes` | 共享存储上还有哪些 gpuworks 在用（心跳） | JWT |
 | PATCH | `/api/v1/storages/{id}/node-overrides` | 原子修改固定 `node_uuids` 的缓存例外；`cache_path`/`cache_max_bytes` 缺省保持、null继承，限额0表示不限；新例外不扩大节点范围 | admin |
 | POST | `/api/v1/storages/{id}/cache/reconcile` | `{node_uuids,mode:"trim"或"clear"}` 提交后台缓存整理，202返回accepted数量；逐节点结果见存储详情cache状态 | admin |
+| POST | `/api/v1/storages/{id}/remount` | `{node_uuids}`（1 到 256 个，不重复，否则 400 `FIELD_INVALID`，`params.field` 为 `node_uuids`）：在这些节点上用存储现在的选项重新挂载（[ADR 0116](../adr/0116-storage-remount-on-demand.md)）。逐节点按库里的最新数据重算 `can_remount`，只给可以的节点发 RPC；200 返回 `results`，与请求顺序一致，每项 `node_uuid`、`remounted`，成功时带 `mount_options`，否则带 `error`（码加参数）：节点不存在 `NOT_FOUND`，存储不适用 `STORAGE_REMOUNT_NOT_APPLICABLE`，`remount_blocked` 的各码，或 agent 的拒绝 `STORAGE_REMOUNT_IN_USE`、`STORAGE_REMOUNT_BUSY`、`STORAGE_REMOUNT_PROBE_FAILED`（原挂载未动，`params` 带 `reason`、`detail`）、`STORAGE_REMOUNT_UMOUNT_FAILED`（原挂载仍在，`params.detail`）、`STORAGE_REMOUNT_MOUNT_FAILED`（存储在该节点变为失败，之后由存储检查用新选项重挂，`params` 带 `reason`、`detail`）；存储不存在 404 | admin |
 | GET | `/api/v1/storages/{id}/model-files` | 存储里的模型文件：共享存储每个模型一行，本地存储与 `nfs_cache` 的节点缓存每台节点一行（含最近使用时间与绑定的部署） | JWT |
 | POST | `/api/v1/storages/{id}/scan` | 扫描共享存储里的模型目录，分页（`cursor`） | admin |
 | POST | `/api/v1/storages/{id}/import` | 导入扫描到的目录，只写数据库 | admin |
@@ -2961,6 +2962,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | POST | `/api/v1/storages/{id}/import` | `storages.manage` | 平台 | 管理员 |
 | GET | `/api/v1/storages/{id}/model-files` | `storages.read` | 平台 | 成员 |
 | PATCH | `/api/v1/storages/{id}/node-overrides` | `storages.manage` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/remount` | `storages.manage` | 平台 | 管理员 |
 | POST | `/api/v1/storages/{id}/scan` | `storages.manage` | 平台 | 管理员 |
 | GET | `/api/v1/telemetry/export` | `settings.read` | 平台 | 成员 |
 | PUT | `/api/v1/telemetry/export` | `settings.manage` | 平台 | 管理员 |

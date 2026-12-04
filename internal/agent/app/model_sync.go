@@ -32,7 +32,7 @@ func (n *NodeRuntime) reportModelSyncStatus(active *activeModelSync, status prot
 	}
 }
 
-func (n *NodeRuntime) rpcModelSyncListen(params json.RawMessage) (any, error) {
+func (n *NodeRuntime) rpcModelSyncListen(ctx context.Context, params json.RawMessage) (any, error) {
 	var p proto.ModelSyncListenParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
@@ -75,6 +75,14 @@ func (n *NodeRuntime) rpcModelSyncListen(params json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The receiver passes its mount point's gate before it registers in
+	// modelSyncs, so a remount either counts it as in use or keeps it out
+	// until the new mount is on (storages_remount.go).
+	leave, err := n.storageWork().enter(ctx, absTarget, remountWait)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
 	if p.ExpectedFileBytes > 0 {
 		if err := n.checkDownloadSpace(p.StorageID, absTarget, p.ExpectedFileBytes); err != nil {
 			return nil, err
@@ -187,7 +195,15 @@ func (n *NodeRuntime) modelSyncSend(ctx context.Context, params json.RawMessage,
 		transport = "relay"
 	}
 	observe := n.peerTransferPhaseReporter(p.ReportPhase, p.TransferID, transport)
-	defer n.storageWork().holdRead(p.SourcePath)()
+	// The sender passes the gate of the mount point it reads from before it
+	// marks the read (storages_remount.go).
+	leave, err := n.storageWork().enter(ctx, p.SourcePath, remountWait)
+	if err != nil {
+		return nil, err
+	}
+	release := n.storageWork().holdRead(p.SourcePath)
+	leave()
+	defer release()
 	writeArchive := func(w io.Writer) error {
 		return n.StreamModelArchive(ctx, p.SourcePath, agentmodelsync.RateLimitedWriter(ctx, w, p.RateLimitKBs))
 	}

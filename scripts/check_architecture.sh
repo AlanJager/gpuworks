@@ -1046,6 +1046,23 @@ else
   echo "  ok: deployment imports none of net/http, api, hub, controller, proxy"
 fi
 
+# Remounting a storage on demand (ADR 0116) is decided and fanned out in
+# storageremount; the API reads the rows for it and maps its answers. It
+# knows neither HTTP, the handlers nor the store: the facts come through a
+# narrow interface.
+remount_imports=$(pkg_imports ./internal/server/storageremount)
+remount_bad=$(printf '%s\n' "$remount_imports" | grep -xE 'net/http|gpuworks\.ai/gpuworks/internal/server/(api(/.*)?|store)' || true)
+if [ -z "$remount_imports" ]; then
+  echo "  FAIL: storageremount has no imports to check (package missing or broken)" >&2
+  failures=$((failures + 1))
+elif [ -n "$remount_bad" ]; then
+  echo "  FAIL: storageremount imports none of net/http, api, store" >&2
+  echo "$remount_bad" | sed 's/^/    /' >&2
+  failures=$((failures + 1))
+else
+  echo "  ok: storageremount imports none of net/http, api, store"
+fi
+
 # Network decisions live in netplan (pure) and the network service; the store
 # only keeps the rows, so it must not reach back for either.
 forbid_import ./internal/server/store \

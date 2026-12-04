@@ -260,6 +260,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Patch("/storages/{id}", a.patchStorage)
 			r.Patch("/storages/{id}/node-overrides", a.patchStorageNodeOverrides)
 			r.Post("/storages/{id}/cache/reconcile", a.reconcileStorageCache)
+			r.Post("/storages/{id}/remount", a.remountStorage)
 			r.Delete("/storages/{id}", a.deleteStorage)
 			r.Get("/storages/{id}/control-planes", a.storageControlPlanes)
 			r.Get("/storages/{id}/model-files", a.storageModelFiles)

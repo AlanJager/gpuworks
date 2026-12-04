@@ -88,6 +88,18 @@ export interface StorageNodeStatus {
   shared_fs?: { type: string; source?: string };
   /** The server's checks of the storage on this node; mount_options says whether the node's mount has the storage's options now. */
   checks: StorageNodeCheck[];
+  /** Whether an admin can remount the storage on this node now, as the server decides; only a storage's detail carries it. */
+  can_remount?: boolean;
+  /** Why the storage cannot be remounted on this node now. */
+  remount_blocked?: ProductMessage;
+}
+
+/** How a remount went on one node: remounted with mount_options, or the server's or the agent's refusal. */
+export interface StorageRemountResult {
+  node_uuid: string;
+  remounted: boolean;
+  mount_options?: string;
+  error?: ProductMessage;
 }
 
 /** One check of a storage on a node, as the server derived it: a code and its params for warn, fail or skip. */

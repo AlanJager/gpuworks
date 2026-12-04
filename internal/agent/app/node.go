@@ -324,6 +324,9 @@ func newNodeRuntime(log *slog.Logger, driver runtime.Driver, modelsDir, forceDri
 		options = append(options, engine.WithRuntimeObservationReporter(n.captureObservationConnection, n.reportRuntimeObservation))
 		options = append(options, engine.WithNetworkConfig(n.network))
 		options = append(options, engine.WithLogDrain(n.drainInstanceLogs))
+		options = append(options, engine.WithStorageGate(func(ctx context.Context, paths []string) (func(), error) {
+			return n.storageWork().enterAll(ctx, paths, remountWait)
+		}))
 		if !injected {
 			// A test harness's runtime is not the host's: the host's docker
 			// images are no source for it.

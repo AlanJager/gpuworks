@@ -169,8 +169,8 @@ type Manager struct {
 	o Options
 	g *guard
 
-	recMu   sync.Mutex // serializes Reconcile
-	forceMu sync.Mutex // serializes forced unmounts with the remount after them
+	recMu   timedLock // serializes Reconcile and Remount
+	forceMu timedLock // serializes forced unmounts with the mount after them, and Remount
 
 	mu      sync.Mutex
 	mounted map[string]mountRecord // mount points this agent mounted, by path
@@ -228,7 +228,8 @@ func New(o Options) *Manager {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	m := &Manager{o: o, g: newGuard(o.Now), mounted: map[string]mountRecord{}, stuck: map[uint]stuckSince{}, mounting: map[string]int{}}
+	m := &Manager{o: o, g: newGuard(o.Now), recMu: newTimedLock(), forceMu: newTimedLock(),
+		mounted: map[string]mountRecord{}, stuck: map[uint]stuckSince{}, mounting: map[string]int{}}
 	m.loadState()
 	return m
 }

@@ -443,7 +443,7 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 	case proto.RPCPeerRelayWaitClosed:
 		return n.rpcPeerRelayWaitClosed(ctx, params)
 	case proto.RPCModelSyncListen:
-		return n.rpcModelSyncListen(params)
+		return n.rpcModelSyncListen(ctx, params)
 	case proto.RPCModelSyncSend:
 		return n.rpcModelSyncSend(ctx, params)
 	case proto.RPCModelSyncStop:

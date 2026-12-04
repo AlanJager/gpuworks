@@ -80,6 +80,33 @@ type StorageNodeStatus struct {
 	// mount_options says whether the node's mount has the storage's options
 	// now (ADR 0116). Always an array: every node row carries its checks.
 	Checks []StorageNodeCheck `json:"checks"`
+	// CanRemount says whether an admin can remount the storage on this node
+	// now to pick up its options (ADR 0116 decision 4); RemountBlocked is
+	// why not. Only the storage's detail sets them: absent on the list.
+	CanRemount     *bool           `json:"can_remount,omitempty"`
+	RemountBlocked *ProductMessage `json:"remount_blocked,omitempty"`
+}
+
+// StorageRemountRequest asks to remount a storage on these nodes, one RPC
+// per node (ADR 0116 decision 5).
+type StorageRemountRequest struct {
+	NodeUUIDs []string `json:"node_uuids"`
+}
+
+// StorageRemountResponse is one result per requested node, in the order
+// asked.
+type StorageRemountResponse struct {
+	Results []StorageRemountResult `json:"results"`
+}
+
+// StorageRemountResult is how the remount went on one node: Remounted with
+// the options the node now mounts the storage with, or Error with the code
+// and params of the refusal.
+type StorageRemountResult struct {
+	NodeUUID     string          `json:"node_uuid"`
+	Remounted    bool            `json:"remounted"`
+	MountOptions string          `json:"mount_options,omitempty"`
+	Error        *ProductMessage `json:"error,omitempty"`
 }
 
 // StorageNodeCheck is one check of a storage on a node. Status is one of

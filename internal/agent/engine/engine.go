@@ -124,6 +124,9 @@ type Engine struct {
 	// a start; nil on nodes whose cards are the platform's (card_lease.go).
 	cardLeaser CardLeaser
 	canRebind  func() bool
+	// enterStorage waits out a remount of a storage before a new container
+	// binds it (storage_gate.go); nil passes at once.
+	enterStorage EnterStorage
 }
 
 // WithNetworkConfig injects the node's network configuration reader. Its URL

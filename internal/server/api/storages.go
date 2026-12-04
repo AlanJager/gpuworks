@@ -42,7 +42,9 @@ func (a *apiHandlers) getStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodes, _ := a.d.Store.NodesForStorageStatus()
-	writeJSON(w, http.StatusOK, a.storageDTO(row, nodes, r.URL.Query().Get("all_nodes") == "1"))
+	out := a.storageDTO(row, nodes, r.URL.Query().Get("all_nodes") == "1")
+	a.fillRemount(&out, nodes)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // storageDTO renders a storage with its node summary: how many of the nodes it
