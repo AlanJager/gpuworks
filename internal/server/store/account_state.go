@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -161,26 +162,155 @@ func AccountStateOf(u *User, now time.Time) AccountStateView {
 // state selects, with the id.
 var accountStateColumns = []string{"id", "disabled_at", "locked_at", "locked_until", "lock_reason"}
 
-// disableUserTx disables u, read in tx, and answers the sessions it deleted.
-// An account already disabled is left as it is. Disabling the last local
-// administrator who can sign in is ErrLastLocalAdmin (keepLocalAdminFloor).
-func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) ([]ManagementSession, error) {
-	if u.DisabledAt != nil {
-		return nil, nil
+// Errors of a lock's input (ADR 0100 decision 2).
+var (
+	// ErrLockUntilInvalid: a lock's end is not after now
+	// (ACCOUNT_LOCK_UNTIL_INVALID).
+	ErrLockUntilInvalid = errors.New("a lock must end after now")
+	// ErrStateReasonInvalid: the reason is not one of the closed set, or is
+	// admin from an extension (STATE_REASON_INVALID).
+	ErrStateReasonInvalid = errors.New("the reason is not one this caller may write")
+)
+
+// validLockReason reports whether r is one of the lock reasons.
+func validLockReason(r string) bool {
+	return r == LockReasonAdmin || r == LockReasonPolicy || r == LockReasonSecurity
+}
+
+// checkLock validates a lock's input at now: the reason is one of the set
+// and until, when given, is after now.
+func checkLock(reason string, until *time.Time, now time.Time) error {
+	if !validLockReason(reason) {
+		return ErrStateReasonInvalid
 	}
-	now := time.Now().UTC()
-	if err := t.keepLocalAdminFloor(tx, u, now); err != nil {
-		return nil, err
+	if until != nil && !until.After(now) {
+		return ErrLockUntilInvalid
 	}
-	if err := t.updateUserTx(tx, u, "disabled_at", now, now); err != nil {
-		return nil, err
-	}
-	u.DisabledAt = &now
+	return nil
+}
+
+// accountChange is what a state write did, for the work after its commit
+// (Store.accountChanged): nothing when changed is false.
+type accountChange struct {
+	changed bool
+	// event names the change on the management-session events of the
+	// sessions it deleted ("user-disabled", "user-locked").
+	event    string
+	sessions []ManagementSession
+	// keys says the account's API keys changed with it (a disable or an
+	// enable): the key cache forgets them.
+	keys bool
+	// state is the account's state after the write.
+	state AccountState
+}
+
+// endSessionsTx deletes u's management sessions in tx and answers them.
+func endSessionsTx(tx *gorm.DB, u *User) ([]ManagementSession, error) {
 	var sessions []ManagementSession
 	if err := tx.Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
 		return nil, err
 	}
 	return sessions, tx.Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
+}
+
+// disableUserTx disables u, read in tx, and deletes its sessions. An
+// account already disabled is left as it is. Disabling the last local
+// administrator who can sign in is ErrLastLocalAdmin (keepLocalAdminFloor).
+func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) (accountChange, error) {
+	if u.DisabledAt != nil {
+		return accountChange{}, nil
+	}
+	now := time.Now().UTC()
+	if err := t.keepLocalAdminFloor(tx, u, now); err != nil {
+		return accountChange{}, err
+	}
+	if err := t.updateUserTx(tx, u, map[string]any{"disabled_at": now}, now); err != nil {
+		return accountChange{}, err
+	}
+	u.DisabledAt = &now
+	sessions, err := endSessionsTx(tx, u)
+	return accountChange{changed: true, event: "user-disabled", sessions: sessions, keys: true, state: AccountStateOf(u, now).State}, err
+}
+
+// enableUserTx enables u, read in tx; an enabled account is left as it is.
+// A lock stays: enabling a locked account leaves it locked.
+func (t *TenantStore) enableUserTx(tx *gorm.DB, u *User) (accountChange, error) {
+	if u.DisabledAt == nil {
+		return accountChange{}, nil
+	}
+	now := time.Now().UTC()
+	if err := t.updateUserTx(tx, u, map[string]any{"disabled_at": nil}, now); err != nil {
+		return accountChange{}, err
+	}
+	u.DisabledAt = nil
+	return accountChange{changed: true, keys: true, state: AccountStateOf(u, now).State}, nil
+}
+
+// lockUserTx locks u, read in tx, for reason until until (nil: until it is
+// unlocked), and deletes its sessions (ADR 0100 decisions 1 and 2). The
+// input is checked first (checkLock), then the floor: locking the last local
+// administrator who can sign in is ErrLastLocalAdmin. A lock in force is
+// replaced by the new reason and end and keeps the time it started (unless
+// the new end is not after that start); an expired one is written over. A
+// disable stays as it is.
+func (t *TenantStore) lockUserTx(tx *gorm.DB, u *User, reason string, until *time.Time, now time.Time) (accountChange, error) {
+	if err := checkLock(reason, until, now); err != nil {
+		return accountChange{}, err
+	}
+	if err := t.keepLocalAdminFloor(tx, u, now); err != nil {
+		return accountChange{}, err
+	}
+	// A lock in force keeps its start, unless the new end is not after it
+	// (a member whose clock is behind the one that wrote the lock): the
+	// lock then starts now, so the row keeps locked_until after locked_at.
+	since := now
+	if lockedAt(u, now) && (until == nil || until.After(*u.LockedAt)) {
+		since = *u.LockedAt
+	}
+	if err := t.updateUserTx(tx, u, map[string]any{"locked_at": since, "locked_until": until, "lock_reason": reason}, now); err != nil {
+		return accountChange{}, err
+	}
+	u.LockedAt, u.LockedUntil, u.LockReason = &since, until, &reason
+	sessions, err := endSessionsTx(tx, u)
+	return accountChange{changed: true, event: "user-locked", sessions: sessions, state: AccountStateOf(u, now).State}, err
+}
+
+// connectorMayChangeLock refuses, with ErrAdminLockInForce, a connector's
+// lock or unlock of u while a lock an administrator wrote (reason admin) is
+// in force: admin is the core's own reason (ADR 0100 decision 2), and
+// replacing or clearing it would let a directory sync undo what an
+// administrator decided, such as a lock for suspected leaked credentials.
+// An expired admin lock is no lock and may be written over.
+func connectorMayChangeLock(u *User, now time.Time) error {
+	if lockedAt(u, now) && *u.LockReason == LockReasonAdmin {
+		return ErrAdminLockInForce
+	}
+	return nil
+}
+
+// ErrAdminLockInForce: a connector asked to change a lock an administrator
+// wrote; it is ErrStateReasonInvalid for the reason admin.
+var ErrAdminLockInForce = fmt.Errorf("%w: an administrator locked the account", ErrStateReasonInvalid)
+
+// unlockUserTx unlocks u, read in tx: the three lock columns are cleared,
+// an expired lock's included (announced only when the lock was in force).
+// An account with no lock columns is left as it is. A disable stays as it
+// is.
+func (t *TenantStore) unlockUserTx(tx *gorm.DB, u *User, now time.Time) (accountChange, error) {
+	if u.LockedAt == nil && u.LockedUntil == nil && u.LockReason == nil {
+		return accountChange{}, nil
+	}
+	if err := t.updateUserTx(tx, u, map[string]any{"locked_at": nil, "locked_until": nil, "lock_reason": nil}, now); err != nil {
+		return accountChange{}, err
+	}
+	inForce := lockedAt(u, now)
+	u.LockedAt, u.LockedUntil, u.LockReason = nil, nil, nil
+	if !inForce {
+		// An expired lock read as no lock already: clearing it changes no
+		// state, so nothing is announced.
+		return accountChange{}, nil
+	}
+	return accountChange{changed: true, state: AccountStateOf(u, now).State}, nil
 }
 
 // signInAdmins is db limited to the local administrators who can sign in at
@@ -215,14 +345,22 @@ func (t *TenantStore) keepLocalAdminFloor(tx *gorm.DB, u *User, now time.Time) e
 	return nil
 }
 
-// enableUserTx enables u, read in tx; an enabled account is left as it is.
-func (t *TenantStore) enableUserTx(tx *gorm.DB, u *User) error {
-	if u.DisabledAt == nil {
-		return nil
+// accountChanged runs after the commit of a state write of tenant's account
+// id. An open stream re-checks its credential on the management-session
+// topic and ends before it forwards another change; new requests in this
+// process see the change at once, other processes within their caches'
+// TTLs (ADR 0085 decision 7, ADR 0100 decision 7). A lock leaves the API
+// key cache alone: the keys keep working. Then the account_state event.
+func (s *Store) accountChanged(tenant TenantID, id uint, c accountChange) {
+	if !c.changed {
+		return
 	}
-	if err := t.updateUserTx(tx, u, "disabled_at", nil, time.Now().UTC()); err != nil {
-		return err
+	for _, session := range c.sessions {
+		s.publishManagementSession(session.TokenHash, c.event)
 	}
-	u.DisabledAt = nil
-	return nil
+	if c.keys {
+		s.apiKeys.forgetUser(id)
+	}
+	s.platformTokens.forgetUser(id)
+	s.publishAccountState(tenant, id, c.state)
 }

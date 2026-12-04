@@ -188,70 +188,47 @@ func (s *Store) DisableUser(id uint) (*User, error) { return s.defaultTenant().D
 
 // DisableUser is Store.DisableUser within the tenant.
 func (t *TenantStore) DisableUser(id uint) (*User, error) {
+	return t.changeUser(id, func(tx *gorm.DB, u *User) (accountChange, error) { return t.disableUserTx(tx, u) })
+}
+
+// EnableUser restores a disabled account; its data and keys work again.
+// Enabling an already enabled account changes nothing, and a lock stays.
+func (s *Store) EnableUser(id uint) (*User, error) { return s.defaultTenant().EnableUser(id) }
+
+// EnableUser is Store.EnableUser within the tenant.
+func (t *TenantStore) EnableUser(id uint) (*User, error) {
+	return t.changeUser(id, func(tx *gorm.DB, u *User) (accountChange, error) { return t.enableUserTx(tx, u) })
+}
+
+// changeUser reads the tenant's account id and applies a state write to it
+// in one transaction, then runs what follows its commit.
+func (t *TenantStore) changeUser(id uint, write func(*gorm.DB, *User) (accountChange, error)) (*User, error) {
 	var out User
-	var sessions []ManagementSession
+	var change accountChange
 	err := t.db().Transaction(func(tx *gorm.DB) error {
 		if err := t.users(tx).First(&out, id).Error; err != nil {
 			return sessionLookupError(err)
 		}
 		var err error
-		sessions, err = t.disableUserTx(tx, &out)
+		change, err = write(tx, &out)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	t.s.userDisabled(id, sessions)
+	t.s.accountChanged(t.id, out.ID, change)
 	return &out, nil
 }
 
-// userDisabled runs after the commit that disabled an account.
-func (s *Store) userDisabled(id uint, sessions []ManagementSession) {
-	// An open stream re-checks its credential on this topic and ends before
-	// it forwards another change.
-	for _, session := range sessions {
-		s.publishManagementSession(session.TokenHash, "user-disabled")
-	}
-	// New requests in this process see the disablement at once; other
-	// processes follow within their caches' TTLs (ADR 0085 decision 7).
-	s.apiKeys.forgetUser(id)
-	s.platformTokens.forgetUser(id)
-}
-
-// EnableUser restores a disabled account; its data and keys work again.
-// Enabling an already enabled account changes nothing.
-func (s *Store) EnableUser(id uint) (*User, error) { return s.defaultTenant().EnableUser(id) }
-
-// EnableUser is Store.EnableUser within the tenant.
-func (t *TenantStore) EnableUser(id uint) (*User, error) {
-	var out User
-	err := t.db().Transaction(func(tx *gorm.DB) error {
-		if err := t.users(tx).First(&out, id).Error; err != nil {
-			return sessionLookupError(err)
-		}
-		return t.enableUserTx(tx, &out)
-	})
-	if err != nil {
-		return nil, err
-	}
-	t.s.userEnabled(id)
-	return &out, nil
-}
-
-// updateUserTx writes one column of u's row in tx together with updated_at,
+// updateUserTx writes columns of u's row in tx together with updated_at,
 // set to now, and puts now on u: an account a write answers carries the
 // updated_at the write stored. Left to GORM, updated_at would be stamped in
 // the row only, and the caller would answer the value read before the write.
-func (t *TenantStore) updateUserTx(tx *gorm.DB, u *User, column string, value any, now time.Time) error {
-	if err := t.users(tx).Where("id = ?", u.ID).Updates(map[string]any{column: value, "updated_at": now}).Error; err != nil {
+func (t *TenantStore) updateUserTx(tx *gorm.DB, u *User, columns map[string]any, now time.Time) error {
+	columns["updated_at"] = now
+	if err := t.users(tx).Where("id = ?", u.ID).Updates(columns).Error; err != nil {
 		return err
 	}
 	u.UpdatedAt = now
 	return nil
-}
-
-// userEnabled runs after the commit that enabled an account.
-func (s *Store) userEnabled(id uint) {
-	s.apiKeys.forgetUser(id)
-	s.platformTokens.forgetUser(id)
 }
