@@ -84,9 +84,12 @@ type memberForward struct {
 	peerTLS   func(context.Context, uint64, string) (*tls.Config, error)
 	authorize func(context.Context, *x509.Certificate) error
 	proxies   map[uint64]*httputil.ReverseProxy
-	server    *http.Server
-	stop      context.CancelFunc
-	done      chan struct{}
+	// dialed are the connections each member's proxy dialed
+	// (member_route_conns.go).
+	dialed map[uint64]*memberRouteConns
+	server *http.Server
+	stop   context.CancelFunc
+	done   chan struct{}
 
 	observed atomic.Pointer[memberLeaderObservation]
 	// reach is the verdict on the route to the observed leader
@@ -103,7 +106,7 @@ type memberLeaderObservation struct {
 }
 
 func newMemberForward(log *slog.Logger, refusals *businessRefusals, leader func(context.Context) (uint64, error), sessions func() int, drop func()) *memberForward {
-	return &memberForward{log: log, refusals: refusals, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}}
+	return &memberForward{log: log, refusals: refusals, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}, dialed: map[uint64]*memberRouteConns{}}
 }
 
 // SetMemberIdentity is the route of a store that is not a native cluster. It
@@ -134,6 +137,7 @@ func (f *memberForward) SetMemberRoute(memberID uint64, addr string) {
 	f.mu.Lock()
 	f.routes[memberID] = addr
 	delete(f.proxies, memberID)
+	delete(f.dialed, memberID)
 	f.mu.Unlock()
 }
 
@@ -167,7 +171,12 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 		defer close(done)
 		loops.Wait()
 	}()
-	err := server.Serve(tls.NewListener(ln, config))
+	routeLn := memberRouteListener{Listener: ln, log: func(err error) {
+		if f.log != nil {
+			f.log.Warn("member route connection refused: its socket could not take the liveness bound", "err", err)
+		}
+	}}
+	err := server.Serve(tls.NewListener(routeLn, config))
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -182,6 +191,7 @@ func (f *memberForward) CloseMemberSessions(ctx context.Context) error {
 	f.server, f.stop, f.done = nil, nil, nil
 	proxies := f.proxies
 	f.proxies = map[uint64]*httputil.ReverseProxy{}
+	f.dialed = map[uint64]*memberRouteConns{}
 	f.mu.Unlock()
 	if f.agents != nil {
 		f.agents.relay.Close()
@@ -479,15 +489,29 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 		return nil
 	}
 	target := &url.URL{Scheme: "https", Host: address}
+	dialed := &memberRouteConns{}
+	f.dialed[member] = dialed
 	transport := &http.Transport{
-		DialTLSContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			if f.leaderUnreachable(member) && !memberReachProbe(ctx) {
+				// Not dialed while judged down: a request the transport
+				// would try again on a new connection (an idempotent one
+				// whose connection the verdict closed) is answered now
+				// instead of after a dial into the cut. The probes still
+				// dial, to see the route carry again.
+				return nil, errMemberRouteDown
+			}
 			config, err := peerTLS(ctx, member, address)
 			if err != nil {
 				return nil, err
 			}
 			config = config.Clone()
 			config.NextProtos = []string{"http/1.1"}
-			return (&tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: config}).DialContext(ctx, network, address)
+			conn, err := dialMemberRoute(ctx, config, address)
+			if err != nil {
+				return nil, err
+			}
+			return dialed.track(conn), nil
 		},
 		MaxIdleConnsPerHost:   64,
 		IdleConnTimeout:       30 * time.Second,
@@ -504,9 +528,12 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 			pr.Out.Host = pr.In.Host
 			setForwardedClient(pr.Out.Header, pr.In, f.trust)
 		},
+		// Called only before the leader's answer started: a failure after
+		// it ends the response the client is reading instead.
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if f.log != nil && r.Context().Err() == nil {
-				f.log.Debug("request not forwarded to the leader", "member", member, "err", err)
+			if f.log != nil {
+				f.log.Warn("request not forwarded to the leader", "member", member, "method", r.Method,
+					"path", r.URL.Path, "client_gone", r.Context().Err() != nil, "err", err)
 			}
 			if r.Context().Err() != nil {
 				// The client went away; that says nothing about the leader.

@@ -160,6 +160,7 @@ func (f *memberForward) dropRelayedSessionsAfterOutage(leader uint64) {
 // probeLeaderOnce asks leader's route once and records the verdict.
 func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 	started := time.Now()
+	closed, judged := 0, false
 	proxy := f.proxyTo(leader)
 	f.mu.Lock()
 	address := f.routes[leader]
@@ -183,20 +184,36 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 			next.failingSince = started
 		}
 		next.failures++
-		if !next.down && next.failures >= memberReachFailuresDown {
+		judged = !next.down && next.failures >= memberReachFailuresDown
+		if judged {
 			next.down = true
 		}
 		if proxy != nil {
 			// Business must not land on a connection the route no longer
 			// carries, and a member the leader did not admit on this
 			// connection asks again on a new one (admission is decided once
-			// per connection). Requests in flight keep theirs.
+			// per connection).
 			if transport, ok := proxy.Transport.(*http.Transport); ok {
 				transport.CloseIdleConnections()
 			}
 		}
 	}
 	f.reach.Store(next)
+	if judged {
+		// Nor may a request in flight wait on one: the verdict, stored
+		// first so that no forward dials again into the cut, closes every
+		// connection to the leader. Each forward on them is answered 503
+		// leader_unreachable before its answer started, and a relay's
+		// session attaches again (ADR 0110 decision 10). The socket bound
+		// (member_route_conns.go) usually closes them first; this covers
+		// a path the kernel still takes for live.
+		f.mu.Lock()
+		dialed := f.dialed[leader]
+		f.mu.Unlock()
+		if dialed != nil {
+			closed = dialed.closeAll()
+		}
+	}
 	wasDown := previous != nil && previous.leader == leader && previous.down
 	if f.log == nil {
 		return
@@ -204,7 +221,7 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 	switch {
 	case next.down && !wasDown:
 		f.log.Warn("route to the database leader is down; this member is not ready and refuses business until it carries again",
-			"leader", leader, "this_member", f.memberID(), "failed_probes", next.failures)
+			"leader", leader, "this_member", f.memberID(), "failed_probes", next.failures, "connections_closed", closed)
 	case !next.down && wasDown:
 		f.log.Info("route to the database leader carries again; this member is ready", "leader", leader, "this_member", f.memberID())
 	}
@@ -228,7 +245,7 @@ func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReversePro
 	if address == "" {
 		return false, true
 	}
-	attempt, cancel := context.WithTimeout(ctx, cluster.ProcessStorageTier().Stretch(memberReachTimeout))
+	attempt, cancel := context.WithTimeout(withMemberReachProbe(ctx), cluster.ProcessStorageTier().Stretch(memberReachTimeout))
 	defer cancel()
 	request, err := http.NewRequestWithContext(attempt, http.MethodGet, "https://"+address+memberReachPath, nil)
 	if err != nil {

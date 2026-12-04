@@ -104,7 +104,7 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
 - For a while a node can have one current data lane and some retiring ones; the retiring ones are not in the hub's session table, so they do not affect the node's connection state (ADR 0074) or desired-state pushes.
 - Inference request records (`ux.db`, one per member, not replicated) are written by the member that actually forwarded the request: requests on a retiring lane are recorded on the old leader, like requests forwarded before a leader change today.
 - Once [ADR 0110](0110-session-migration.md) is implemented, the session's end paths become one `End(reason)`. The four situations of decision 1 are then decided by the end-reason table of 0110 decision 2 (which adds a failed ctrl write, `ctrl_write_failed`, and a lane that attaches after its session ended). Decision 6 gains the reason `ctrl_write_failed`. `DropSessions` is replaced by `EndSessions`, which the leadership handler calls on a state edge (ADR 0109).
-- [ADR 0110](0110-session-migration.md) decision 10 (2026-12-04 amendment, GWKS-708) revises this ADR's "no time limit" for a retirement: a retiring lane is pinged every 1 s and closed when a ping is not answered within 3 s, and its tunnels get a retryable 503; while the lane answers there is still no time limit.
+- [ADR 0110](0110-session-migration.md) decision 10 (2026-12-04 amendment, GWKS-708) revises this ADR's "no time limit" for a retirement: a retiring lane that came over the member route is pinged every 1 s and closed when a ping is not answered within 3 s, and its tunnels whose answer has not started get a retryable 503; while the lane answers there is still no time limit, and a retiring lane that reached the leader directly is not pinged and keeps no time limit.
 
 <!-- translation-source-sha256: 7887b4b732f608a5524077b3bc6c4a3f7da487abe94ec3c9a7e484d8a9f4361c # ADR 0096: A Replaced Data Lane Is Retired Instead of Closed, and Inference Streams in Flight Run to Their End -->
 <!-- translation-source-sha256: e57b607e7191e92c029e43e1f1cc497c7dbac85750ac6e2710f679e91fad6bd3 ## Background -->
@@ -112,4 +112,4 @@ The requirements the product owner set on 2026-11-13: only inference forwarding 
 <!-- translation-source-sha256: fb461dce0b5dcc038b264333b9a40feed847f845bddff19fe9a696b28770caf1 ## Not in scope -->
 <!-- translation-source-sha256: d7c2980aa7fb6316ddd89dd591dfe6e7a151241c4e3bdc6221215414679816b7 ## Trade-offs -->
 <!-- translation-source-sha256: 1b4f30d25f46567fe80b946c3b29a62394a9cee211e0c3c177f739e2dfaec065 ## Verification -->
-<!-- translation-source-sha256: 1623b06f9420512d45a71ee44f569be3eb9efb226f0aa3c253269b4c104aa200 ## Consequences -->
+<!-- translation-source-sha256: 750f3b1fbf6f85842d307c801fdbde0606fbcd53d5abb1c38a9a818bad3ee18f ## Consequences -->

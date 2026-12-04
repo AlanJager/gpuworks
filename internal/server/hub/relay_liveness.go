@@ -19,9 +19,13 @@ import (
 // last answer, the same order as the entry member's own verdict on its route
 // (ADR 0106).
 //
-// A retiring data lane is pinged the same way and closed when it stops
-// answering (lane_retire.go): the tunnels it is kept for cannot finish on a
-// dead path, and a retirement has no time limit otherwise (ADR 0096).
+// A retiring data lane another member forwards is pinged the same way and
+// closed when it stops answering (lane_retire.go): the tunnels it is kept for
+// cannot finish on a dead path, and a retirement has no time limit otherwise
+// (ADR 0096). Neither check runs on a connection that reached the leader
+// directly: its pings cross the agent's own network, where 3 s without an
+// answer is a slow uplink as often as a dead one, and the yamux keepalive
+// stays its judge.
 //
 // Neither value is stretched by the storage tier: no storage is on the path.
 

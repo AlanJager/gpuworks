@@ -182,6 +182,9 @@ func (c *forwardCluster) newMember(id uint64) *forwardMember {
 			line, _ := rw.ReadString('\n')
 			fmt.Fprintf(rw, "member %d echoes %s", id, line)
 			_ = rw.Flush()
+		case "/hold":
+			// A long generation: no answer starts while the request lasts.
+			<-r.Context().Done()
 		case "/slow":
 			select {
 			case <-r.Context().Done():

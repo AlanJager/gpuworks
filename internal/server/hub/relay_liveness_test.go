@@ -49,6 +49,9 @@ type routeCut struct {
 	uuid   string
 	token  string
 	parked chan string
+	// dial is the address the agent dials, the entry unless a test puts a
+	// path in front of it.
+	dial string
 }
 
 // memberLeg is one member's way to the leader: its relay for the agent's
@@ -60,6 +63,8 @@ type memberLeg struct {
 	hole  *blackHole
 }
 
+// Its tests must not run in parallel with the retirement tests: the timers
+// are matched by the package-wide durations, which shortRetirePoll changes.
 func newRouteCut(t *testing.T) *routeCut {
 	t.Helper()
 	// Not shortRetirePoll: the liveness durations asked for are the
@@ -87,21 +92,29 @@ func newRouteCut(t *testing.T) *routeCut {
 	// The leader's member route: an agent control connection arriving on it
 	// is a relay's, marked as the member route marks it.
 	c.leader = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("lane") != proto.LaneData {
-			r = r.WithContext(WithRelayedSessionID(r.Context(), r.Header.Get("X-Test-Relayed-Session")))
-		}
+		// Every agent connection here came over the member route, the data
+		// lane included, as serveForwarded marks them (its own test is in
+		// app).
+		r = r.WithContext(WithRelayedSessionID(r.Context(), r.Header.Get("X-Test-Relayed-Session")))
 		c.h.ServeWS(w, r)
 	}))
 	c.f, c.g = c.newLeg(), c.newLeg()
 	c.via.Store(c.f)
 	c.entry = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		leg := c.via.Load()
+		if leg == nil {
+			// The entry hands the agent to the leader itself: no member
+			// route, no mark.
+			c.h.ServeWS(w, r)
+			return
+		}
 		if r.URL.Query().Get("lane") == proto.LaneData {
 			leg.data.ServeHTTP(w, r)
 			return
 		}
 		leg.relay.ServeWS(w, r, "198.51.100.7:4242")
 	}))
+	c.dial = c.entry.URL
 	t.Cleanup(func() {
 		c.f.relay.Close()
 		c.g.relay.Close()
@@ -153,7 +166,7 @@ func (c *routeCut) startAgent() {
 	go func() {
 		defer close(done)
 		for attempt := 0; ctx.Err() == nil && attempt < 50; attempt++ {
-			agent := agentconn.New(agentconn.Credentials{ServerURL: c.entry.URL, NodeUUID: c.uuid, NodeToken: c.token, DataLane: true}, nil, noopHandlers{}, emptyProber{}, slog.Default())
+			agent := agentconn.New(agentconn.Credentials{ServerURL: c.dial, NodeUUID: c.uuid, NodeToken: c.token, DataLane: true}, nil, noopHandlers{}, emptyProber{}, slog.Default())
 			agent.SetRetiringLanes(set)
 			_ = agent.Run(ctx)
 		}
@@ -258,7 +271,9 @@ func TestLeaderEndsARelayedSessionWhoseMemberRouteStopsCarrying(t *testing.T) {
 	}
 
 	// Healthy: the relay answers, and the check only waits for the next round.
-	first := c.clock.await(t, ctrlTick(livenessPingInterval.Load()), "the relayed session's first ping")
+	// Without the leader's own check no timer is ever asked for: the await
+	// fails naming the missing check rather than a later symptom.
+	first := c.clock.await(t, ctrlTick(livenessPingInterval.Load()), "the leader's liveness check of the relayed session (watchRelay never started)")
 	first.fire()
 	c.clock.await(t, func(k *livenessTick) bool {
 		return ctrlTick(livenessPingInterval.Load())(k) && k != first
@@ -393,11 +408,15 @@ func TestRetiringLaneOnACutMemberRouteClosesWhenItStopsAnswering(t *testing.T) {
 	c.request(engine).finish(t, "a request on the session through the other member")
 }
 
-// livenessClock hands the liveness checks timers the test fires.
+// livenessClock hands the liveness checks timers the test fires. It counts
+// the timers asked for per checked yamux session, and fires at once the ones
+// lapse accepts: time that runs past them, as on a slow path.
 type livenessClock struct {
 	mu      sync.Mutex
 	pending []*livenessTick
 	added   chan struct{}
+	asked   map[*yamux.Session]int
+	lapse   func(*livenessTick) bool
 }
 
 // livenessTick is one timer a check asked for: the session, the yamux
@@ -410,11 +429,19 @@ type livenessTick struct {
 	c       chan time.Time
 }
 
-func newLivenessClock() *livenessClock { return &livenessClock{added: make(chan struct{})} }
+func newLivenessClock() *livenessClock {
+	return &livenessClock{added: make(chan struct{}), asked: map[*yamux.Session]int{}}
+}
 
 func (k *livenessClock) after(s *Session, checked *yamux.Session, d time.Duration) (<-chan time.Time, func() bool) {
 	tick := &livenessTick{clock: k, s: s, checked: checked, d: d, c: make(chan time.Time, 1)}
 	k.mu.Lock()
+	k.asked[checked]++
+	if k.lapse != nil && k.lapse(tick) {
+		k.mu.Unlock()
+		tick.c <- time.Now()
+		return tick.c, func() bool { return false }
+	}
 	k.pending = append(k.pending, tick)
 	close(k.added)
 	k.added = make(chan struct{})
@@ -456,6 +483,13 @@ func (k *livenessClock) await(t *testing.T, match func(*livenessTick) bool, what
 			t.Fatalf("no timer for %s", what)
 		}
 	}
+}
+
+// timers reports how many timers a check of checked asked for.
+func (k *livenessClock) timers(checked *yamux.Session) int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.asked[checked]
 }
 
 // fire fires the timer once, if it is still pending.

@@ -78,10 +78,12 @@ func forwardedRequest(r *http.Request) (*http.Request, error) {
 		origin = ""
 	}
 	ctx := auth.WithForwardedClient(r.Context(), r.Header.Get(memberForwardClientHeader), r.Header.Get(memberForwardPeerHeader), origin)
-	if id := r.Header.Get(memberForwardSessionHeader); id != "" || agentControlConnect(r) {
-		// A relay's control-plane end, with the identity it gave the agent
-		// (none for a single-lane one); the leader checks its connection
-		// itself (ADR 0110 decision 10).
+	if id := r.Header.Get(memberForwardSessionHeader); id != "" || agentConnect(r) {
+		// An agent connection that came over the member route: a relay's
+		// control-plane end, with the identity it gave the agent (none for
+		// a single-lane one), or a data lane forwarded byte for byte. The
+		// leader checks the first itself and pings the second while it
+		// retires (ADR 0110 decision 10).
 		ctx = hub.WithRelayedSessionID(ctx, id)
 	}
 	served := r.Clone(ctx)

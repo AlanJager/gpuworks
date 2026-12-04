@@ -216,46 +216,6 @@ func TestNoKnownLeaderLeavesReadinessAlone(t *testing.T) {
 	}
 }
 
-// A failed probe closes the forward transport's idle connections only: a
-// long answer streaming from the leader through the follower goes on.
-func TestFailedRouteProbeLeavesStreamsOpen(t *testing.T) {
-	c := newForwardCluster(t, 1, 2)
-	proxy := newCutProxy(t, c.members[1].route.Addr().String())
-	c.members[2].forward.SetMemberRoute(1, proxy.addr())
-	c.lead(1)
-	follower, leader := c.members[2], c.members[1]
-	resp, err := http.Get(follower.public.URL + "/stream")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	reader := bufio.NewReader(resp.Body)
-	if line, err := reader.ReadString('\n'); err != nil || line != "first from 1\n" {
-		t.Fatalf("stream = %q, %v", line, err)
-	}
-	var streamed *http.Request
-	for streamed == nil {
-		select {
-		case r := <-leader.seen:
-			if r.URL.Path == "/stream" {
-				streamed = r
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("the leader never served the stream")
-		}
-	}
-	// The route stops taking new connections and keeps the stream's. With
-	// the idle ones closed, every probe has to dial, and fails.
-	proxy.refuseNew.Store(true)
-	if transport, ok := follower.forward.proxyTo(1).Transport.(*http.Transport); ok {
-		transport.CloseIdleConnections()
-	}
-	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 20*time.Second)
-	if err := streamed.Context().Err(); err != nil {
-		t.Fatalf("the stream's request ended when probes failed: %v", err)
-	}
-}
-
 // On the member route the probe path needs a member certificate and an
 // admitted member, and says whether the member reached leads.
 func TestMemberReachAnswersOnlyAdmittedMembers(t *testing.T) {
