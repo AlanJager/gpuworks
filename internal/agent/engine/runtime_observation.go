@@ -177,7 +177,7 @@ func sameContainerIdentity(expected, actual string) bool {
 	if expected == actual && expected != "" {
 		return true
 	}
-	if !isHexContainerID(expected) || !isHexContainerID(actual) {
+	if !proto.IsContainerID(expected) || !proto.IsContainerID(actual) {
 		return false
 	}
 	shorter, longer := expected, actual
@@ -185,18 +185,6 @@ func sameContainerIdentity(expected, actual string) bool {
 		shorter, longer = longer, shorter
 	}
 	return len(shorter) >= 12 && strings.HasPrefix(longer, shorter)
-}
-
-func isHexContainerID(value string) bool {
-	if len(value) < 12 || len(value) > 64 {
-		return false
-	}
-	for _, r := range value {
-		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) {
-			return false
-		}
-	}
-	return true
 }
 
 func sameImageIdentity(expected, actual string) bool {

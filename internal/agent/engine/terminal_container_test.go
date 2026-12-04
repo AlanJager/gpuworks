@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,7 +85,7 @@ func (d *inspectedLivenessDriver) idOf(name string) string {
 // A terminal report names the container whose process it ends, by the
 // immutable ID the server was told in that container's observation, so the
 // server can tell it from a container a later attempt of the same instance
-// started (ADR 0110 decision 9, G9). Each start is a new container with its
+// started (ADR 0110 decision 9). Each start is a new container with its
 // own ID; a removal's stopped report names the one it removed.
 func TestTerminalReportsNameTheReportedContainer(t *testing.T) {
 	driver := newInspectedLivenessDriver()
@@ -132,5 +135,38 @@ func TestTerminalReportOmitsAContainerTheServerWasNotTold(t *testing.T) {
 	failed := log.waitFor(t, proto.InstFailed, 1)
 	if failed[0].ContainerID != "" {
 		t.Fatalf("failed report names %q, a container the server was never told of", failed[0].ContainerID)
+	}
+}
+
+// An uncertain sleep fails the generation; its report names the container by
+// the ID its observation sent, not by the container's name (which the server
+// cannot tell from a later container's): the engine refused the sleep yet
+// says it sleeps.
+func TestUncertainSleepNamesTheReportedContainer(t *testing.T) {
+	var refuse atomic.Bool
+	engineAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/sleep" && refuse.Load():
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.URL.Path == "/is_sleeping":
+			_, _ = fmt.Fprintf(w, `{"is_sleeping":%t}`, refuse.Load())
+		}
+	}))
+	t.Cleanup(engineAPI.Close)
+	driver := newInspectedLivenessDriver()
+	e, log := newLivenessEngine(t, driver)
+	spec := runningSpec("uncertain-sleep-container", (&sleepHTTPServer{server: engineAPI}).port(t))
+	serve(t, e, log, spec)
+	started := driver.idOf(containerName(spec.UUID))
+
+	refuse.Store(true)
+	spec.Sleepable, spec.DesiredSleep = true, 1
+	e.reconcileSleep(context.Background(), spec)
+	failed := log.waitFor(t, proto.InstFailed, 1)
+	if f := failed[0].RuntimeFailure; f == nil || f.Code != proto.ErrorSleepStateUncertain {
+		t.Fatalf("failure = %+v, want an uncertain sleep", failed[0])
+	}
+	if failed[0].ContainerID != started {
+		t.Fatalf("uncertain sleep names %q, want the observed container %q", failed[0].ContainerID, started)
 	}
 }

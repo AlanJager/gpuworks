@@ -158,10 +158,9 @@ func TestReplayedRunThatEndedResendsItsTerminalStatusInsteadOfRunningAgain(t *te
 	}
 }
 
-// A failed run is an end the run reached itself and is resent too; a
-// canceled run ended because the server withdrew it, so it is not remembered
-// and listing it again executes it.
-func TestReplayResendsAFailedRunButNotACanceledOne(t *testing.T) {
+// A failed run is an end the run reached itself and is resent when it is
+// listed again.
+func TestReplayResendsAFailedRun(t *testing.T) {
 	var sent []proto.BenchmarkStatus
 	var mu sync.Mutex
 	e := newBenchEngine(func(st proto.BenchmarkStatus) { mu.Lock(); sent = append(sent, st); mu.Unlock() }, slog.Default())
@@ -183,17 +182,62 @@ func TestReplayResendsAFailedRunButNotACanceledOne(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond)
 	mu.Lock()
+	defer mu.Unlock()
 	if len(sent) != 2 || sent[0].State != "failed" || sent[1].State != "failed" || sent[1].Message != sent[0].Message {
 		t.Fatalf("statuses = %+v, want the failure and its resend", sent)
 	}
-	mu.Unlock()
+}
 
-	e.mu.Lock()
-	e.rememberEndedLocked(endedTestSpec(t, 53, "http://127.0.0.1:1"), proto.BenchmarkStatus{ID: 53, State: "canceled"})
-	_, remembered := e.ended[53]
-	e.mu.Unlock()
-	if remembered {
-		t.Fatal("a canceled run was remembered as ended")
+// A canceled run ended because the server withdrew it. Its canceled status
+// is reported after the cancel RPC let go of the run, so it must not be
+// remembered as an end: listed again, the run executes.
+func TestACanceledRunListedAgainExecutes(t *testing.T) {
+	engine := fakehandler.New(fakehandler.Options{Model: "m", ResponseText: "ab", PromptTokens: 8, CompletionTokens: 4})
+	var completions atomic.Int32
+	firstStarted := make(chan struct{})
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" && r.URL.Path != "/v1/completions" {
+			engine.ServeHTTP(w, r)
+			return
+		}
+		if completions.Add(1) == 1 {
+			// A streaming answer that never ends, held until the
+			// cancellation reaches it.
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			close(firstStarted)
+			<-r.Context().Done()
+			return
+		}
+		engine.ServeHTTP(w, r)
+	}))
+	t.Cleanup(target.Close)
+	statuses := &benchSender{}
+	e := newBenchEngine(func(st proto.BenchmarkStatus) { _ = statuses.send(proto.TStatusBenchmark, st) }, slog.Default())
+	spec := endedTestSpec(t, 53, target.URL)
+	e.ApplyUpdate(context.Background(), []proto.BenchmarkSpec{spec}, nil)
+	select {
+	case <-firstStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run did not start")
+	}
+	if running, err := e.Cancel(context.Background(), spec.ID); err != nil || !running {
+		t.Fatalf("cancel running=%v err=%v", running, err)
+	}
+	if got := statuses.terminal(t); got.State != "canceled" {
+		t.Fatalf("terminal = %+v, want canceled", got)
+	}
+	waitBenchIdle(t, e)
+	canceledAt := completions.Load()
+
+	e.ApplyUpdate(context.Background(), []proto.BenchmarkSpec{spec}, nil)
+	waitBenchIdle(t, e)
+	if got := completions.Load(); got <= canceledAt {
+		t.Fatalf("a canceled run listed again did not execute: %d completions, %d at cancellation", got, canceledAt)
+	}
+	if got := statuses.states(); got[len(got)-1] != "done" {
+		t.Fatalf("statuses = %v, want the rerun to end done, not a resent cancellation", got)
 	}
 }
 

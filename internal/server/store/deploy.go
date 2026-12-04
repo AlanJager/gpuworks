@@ -444,6 +444,12 @@ const (
 	instanceEventStatusUpdated = "INSTANCE_STATUS_UPDATED"
 	instanceEventSleepResult   = "INSTANCE_SLEEP_RESULT"
 	instanceEventRemoved       = "INSTANCE_REMOVED"
+	// instanceEventEarlierAttemptEnded records a terminal report of a
+	// container the instance no longer holds (instance_terminal_attempt.go).
+	// It is not a state of the instance: the readers that derive an
+	// instance's state from its timeline (residency, the usage report) do not
+	// read it.
+	instanceEventEarlierAttemptEnded = "INSTANCE_EARLIER_ATTEMPT_ENDED"
 )
 
 // Event kinds carried in InstanceEvent.Kind. The schema reserved `schedule`

@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -15,22 +16,28 @@ var errInstanceAttemptMoved = errors.New("instance attempt changed while a termi
 
 // instanceStatusRereads bounds how often a terminal report is decided again
 // after the row's container identity moved under it. Each reread follows a
-// write by another report of the same instance, so a few are plenty; past
-// them the report is left unapplied, as any refused report is.
+// write by another report of the same instance, so a few are plenty.
 const instanceStatusRereads = 3
 
 // applyInstanceStatusRead applies st to the row read returns, reading it again
-// when a terminal report's guarded update found the attempt changed.
+// when a terminal report's guarded update found the attempt changed. Past the
+// rereads the report is kept as its event and logged, never dropped silently:
+// the row kept changing to other containers, so it holds none this report
+// ended.
 func (s *Store) applyInstanceStatusRead(read func() (*Instance, error), st proto.InstanceStatus) error {
+	var inst *Instance
 	for range instanceStatusRereads {
-		inst, err := read()
-		if err != nil {
+		var err error
+		if inst, err = read(); err != nil {
 			return err
 		}
 		if err := s.updateInstanceStatus(inst, st); !errors.Is(err, errInstanceAttemptMoved) {
 			return err
 		}
 	}
+	slog.Warn("instance terminal report kept as an event only: the instance's container kept changing while it was applied",
+		"instance", st.UUID, "state", st.State, "container", st.ContainerID, "rereads", instanceStatusRereads)
+	s.recordEarlierAttemptTerminal(inst, st)
 	return nil
 }
 
@@ -39,11 +46,15 @@ func (s *Store) applyInstanceStatusRead(read func() (*Instance, error), st proto
 // a report is ordered against the row's attempt (ADR 0110 decision 9): a
 // failed or stopped report queued in an ended session can be written after the
 // desired-state replay restarted the instance on the new session, and must not
-// turn the restarted row failed or stopped. A report without a container (an
-// attempt that failed before it had one, an agent that does not say) and a row
-// the server already took out of service apply as before.
+// turn the restarted row failed or stopped.
+//
+// The report names its container by the immutable runtime ID the container's
+// observation carried. A report naming no container (an attempt that failed
+// before it had one) or a container name (an agent that predates the ID) says
+// nothing a row could be compared with, and applies as before; so does a
+// report against a row the server already took out of service.
 func terminalAttemptGuarded(inst *Instance, st proto.InstanceStatus) bool {
-	return st.ContainerID != "" && slices.Contains(proto.InstanceFinishedStates(), st.State) &&
+	return proto.IsContainerID(st.ContainerID) && slices.Contains(proto.InstanceFinishedStates(), st.State) &&
 		proto.InstanceFillsReplica(inst.State)
 }
 
@@ -78,12 +89,11 @@ func observedContainerID(raw string) string {
 
 // recordEarlierAttemptTerminal writes the timeline event of a terminal report
 // that ended a container the row no longer holds. The event says what the
-// agent reported (the attempt did end, with this reason); the row keeps the
+// agent reported (that container ended, with this reason); the row keeps the
 // attempt that replaced it, so its state, failure and claims are untouched.
 func (s *Store) recordEarlierAttemptTerminal(inst *Instance, st proto.InstanceStatus) {
 	params := WithEventFailure(map[string]any{
-		"state": st.State, "phase": st.Phase, "detail": st.Message, "container_id": st.ContainerID,
-		"progress": st.Progress, "bytes_done": st.BytesDone, "bytes_total": st.BytesTotal, "rate_bps": st.RateBPS,
+		"state": st.State, "detail": st.Message, "container_id": st.ContainerID,
 	}, st.RuntimeFailure)
-	s.AddInstanceEventCode(inst, "state", instanceEventStatusUpdated, params)
+	s.AddInstanceEventCode(inst, "state", instanceEventEarlierAttemptEnded, params)
 }
