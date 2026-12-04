@@ -3,7 +3,6 @@ package store
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -604,14 +603,6 @@ func (s *Store) UpdateInstanceStatusFromNode(nodeID uint, st proto.InstanceStatu
 	}, st)
 }
 
-func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) error {
-	return s.applyInstanceStatus(inst, st, true)
-}
-
-// applyInstanceStatus writes a status report to inst's row. With
-// skipUnchanged, a report that changes nothing is not written
-// (reportChangesNothing); without, every report is, as before that check
-// existed, which its parity test compares against.
 func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, skipUnchanged bool) error {
 	if st.RuntimeFailure != nil && st.RuntimeFailure.Peers != nil {
 		// Only the server puts the other ranks' output on a failure
@@ -746,11 +737,7 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	if st.State != proto.InstStopped {
 		blockedStates = append(blockedStates, proto.InstDraining)
 	}
-	// A report that would rewrite the row with what it holds (an adopting
-	// agent's running result, mostly) only announces the instance's progress,
-	// as the write below would have done.
-	if skipUnchanged && !slices.Contains(blockedStates, inst.State) && reportChangesNothing(inst, st, updates) {
-		s.Bus.PublishChange("instance", st.UUID, bus.ReasonProgress)
+	if skipUnchanged && s.skippedUnchanged(inst, st, updates, blockedStates) {
 		return nil
 	}
 	var rowsAffected int64

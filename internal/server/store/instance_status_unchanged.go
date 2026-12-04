@@ -3,11 +3,13 @@ package store
 import (
 	"context"
 	"reflect"
+	"slices"
 	"sync"
 
 	"gorm.io/gorm/schema"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
 // instanceSchema is Instance's GORM schema, parsed once, to read a row's
@@ -15,6 +17,27 @@ import (
 var instanceSchema = sync.OnceValues(func() (*schema.Schema, error) {
 	return schema.Parse(&Instance{}, &sync.Map{}, schema.NamingStrategy{})
 })
+
+func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) error {
+	return s.applyInstanceStatus(inst, st, true)
+}
+
+// applyInstanceStatus (deploy.go) writes a status report to inst's row. With
+// skipUnchanged, a report that changes nothing is not written
+// (reportChangesNothing); without, every report is, as before that check
+// existed, which its parity test compares against.
+
+// skippedUnchanged is the full path's check before its write: a report that
+// would rewrite the row with what it holds (an adopting agent's running
+// result, mostly) only announces the instance's progress, as the write would
+// have done. blockedStates are the row states the write would refuse.
+func (s *Store) skippedUnchanged(inst *Instance, st proto.InstanceStatus, updates map[string]any, blockedStates []string) bool {
+	if slices.Contains(blockedStates, inst.State) || !reportChangesNothing(inst, st, updates) {
+		return false
+	}
+	s.Bus.PublishChange("instance", st.UUID, bus.ReasonProgress)
+	return true
+}
 
 // reportChangesNothing reports whether a status report would leave inst's row
 // as it is: every column the full path writes for it (updates) already holds
