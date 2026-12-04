@@ -1,0 +1,44 @@
+# Tencent Hy4-Flash（Strata）
+
+腾讯的 [Hy4-Flash](https://huggingface.co/tencent/Hy4-flash)（220B 总参数的多模态 MoE，带 Engram 查找表，腾讯 Hy 许可），用 [Strata](https://github.com/Niko1221/Strata) 的原生 `.strata` 格式和它专用的 `strata-hy4` 引擎运行：专家主要放在宿主机内存里，显卡缓存正在用的专家，67.6 GB 的 Engram 查找表直接从 SSD 流式读取。8 GB 显存的卡就能跑。
+
+权重来自 [strata-engine/Hy4-Flash-Strata](https://huggingface.co/strata-engine/Hy4-Flash-Strata) 的固定提交 `995bac227ab7e0d221772be641e2b5954a9fac06`；ModelScope 上的同名仓库是逐字节一致的副本（文件的 SHA-256 与 Strata 0.2.24 钉住的一致）。
+
+## 内置规格
+
+| 规格 | 模型文件 | 宿主机内存 | 说明 |
+| --- | ---: | ---: | --- |
+| SQ-64 · 62 GB | 62.0 GB | 64 GB 起 | 主推，最小的一档 |
+| SQ-96 · 90 GB | 89.6 GB | 96 GB 起 | 精度更接近原模型 |
+| SQ-128 · 114 GB | 113.7 GB | 128 GB 起 | 最接近原模型 |
+
+每档都另外需要 Engram 查找表（67.6 GB，放在 SSD 上）和图像编码器（0.9 GB）。宿主机内存目前不参与准入（已知问题 T109），请按上表选内存足够的节点。每张卡至少 8 GiB 显存。
+
+镜像与 Qwen3.8-Flash-Next（Strata）相同：`quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r1`。
+
+## 权重下载
+
+平台按仓库下载权重，模板声明的是整个仓库（三种大小、Engram 表和图像编码器，共 334 GB），setup 再按 `--model=` 取所需的那个大小。如果只用一种大小，推荐在节点上只下需要的三个文件，再用「登记节点上已有目录」登记，例如 SQ-64：
+
+```bash
+hf download strata-engine/Hy4-Flash-Strata --revision 995bac227ab7e0d221772be641e2b5954a9fac06 \
+  --include Hy4-Flash-SQ-64.strata --include Hy4-Flash-Engram-Q8.strata --include Hy4-Flash-Vision.strata \
+  --include README.md --local-dir /opt/gpuworks/models/hy4-flash-strata
+```
+
+这样是约 131 GB。
+
+分词器文件不在这个仓库里：首次启动时 setup 会从 `tencent/Hy4-flash` 下载 `tokenizer.json` 和 `chat_template.jinja`，所以节点需要能访问 Hugging Face。
+
+## 参数
+
+| 参数 | 模板取值 | 说明 |
+| --- | --- | --- |
+| `--vision` | `yes` | 图像输入 |
+| 上下文 | 不写，Strata 默认 128K | 自定义参数里写 `--context N` 修改，模型最长 1M |
+
+Hy4 引擎一次只服务一个请求，不支持 `--parallel`，同时到达的请求在 Strata 内排队。
+
+## 监控指标
+
+与其他 Strata 模板相同：`/metrics` 以 vLLM 的指标名返回 Prometheus 文本，模板按 vLLM 的内置映射读取。

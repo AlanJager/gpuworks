@@ -138,6 +138,9 @@ func TestStrata02ProfilesLaunchTheAdapter(t *testing.T) {
 		{"strata-engine/inkling-2-mini-strata", "sq15-strata-nvidia"},
 		{"strata-engine/inkling-2-mini-strata", "sq10-strata-nvidia"},
 		{"strata-engine/inkling-2-mini-strata", "sq20-strata-nvidia"},
+		{"strata-engine/hy4-flash-strata", "sq64-strata-nvidia"},
+		{"strata-engine/hy4-flash-strata", "sq96-strata-nvidia"},
+		{"strata-engine/hy4-flash-strata", "sq128-strata-nvidia"},
 	} {
 		_, spec := catalogSpec(t, tc.model, tc.spec)
 		engine, err := deploy.SelectEngine(spec.Engine)
