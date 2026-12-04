@@ -16,7 +16,7 @@
 
 每档都另外需要 Engram 查找表（67.6 GB，放在 SSD 上）；仓库里还有图像编码器（0.9 GB），目前的引擎用不上。宿主机内存目前不参与准入（已知问题 T109），请按上表选内存足够的节点。每张卡至少 8 GiB 显存。
 
-镜像与 Qwen3.8-Flash-Next（Strata）相同：`quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2`。
+镜像与 Qwen3.8-Flash-Next（Strata）相同：`quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3`。
 
 ## 权重下载
 
@@ -41,9 +41,32 @@ hf download strata-engine/Hy4-Flash-Strata --revision 995bac227ab7e0d221772be641
 
 Hy4 引擎一次只服务一个请求，不支持 `--parallel`，同时到达的请求在 Strata 内排队。
 
+## 宿主机内存与专家摆放
+
+Strata 把专家分在显存、内存和 SSD 三层：显存放不下的专家放在内存里由 CPU 计算，内存层也放不下的留在 SSD 上，每次用到都要读盘（O_DIRECT，不走页缓存），速度会掉到原来的三分之一左右。
+
+Strata setup 按「显卡能放多少专家」的估算给内存层定预算，而引擎实际放进显存的专家比估算少，多出来的那部分就落到了 SSD。所以镜像的入口脚本在 setup 之后把 Hy4-Flash 的内存层预算调到容器还能用的内存（扣掉 8 GiB 或十分之一的余量，最多到模型包的大小），只调高、不调低，setup 选了纯 SSD 模式时不动。用自定义参数可以覆盖：
+
+| 参数 | 含义 |
+| --- | --- |
+| `--ram-experts-gb auto` | 默认，按节点内存自动调整 |
+| `--ram-experts-gb setup` | 用 setup 规划的值 |
+| `--ram-experts-gb N` | 内存层固定 N GiB |
+
+内存越大越快：宿主机内存能放下「模型包减去显存里的专家」时，所有专家都不再读盘。
+
 ## 实测
 
-2026-12-04，Vast.ai 上的 RTX 6000 Ada 48 GB（118 GB 内存，容器磁盘），SQ-64，经平台部署：文本对话正常（思考与回答分开），单请求解码约 6～8 tok/s，首 token 约 2 秒。这明显低于上游在 128 GB 内存的 RTX 4090D 上测得的 37～47 tok/s。我们推测原因是这台机器的内存放下 SQ-64 后缓存不下整张 Engram 表、只能从容器磁盘随机读，但没有进一步排查。部署时建议把 Engram 表放在本地 NVMe 上，并给节点留足内存。
+2026-12-04，Vast.ai 上的 RTX 4090 48 GB（Threadripper PRO 7975WX，376 GB 内存，NVMe），SQ-64，经平台部署，单请求，输出 512 token：
+
+| 内存层预算 | 专家摆放 | 解码 tok/s | 首 token |
+| --- | --- | ---: | ---: |
+| setup 规划的 15.73 GB | 显存 35.4 GB、内存 16.9 GB、SSD 12.6 GB | 13～19 | 0.4～0.5 s |
+| 入口脚本自动调整（57 GiB） | 显存 35.1 GB、内存 33.0 GB、SSD 0 | 49～53 | 0.2～0.36 s |
+
+文本对话正常（思考与回答分开）。平台「评测」（从节点本机发压，随机输入约 150 token、输出 256 token）：单请求每用户约 50 tok/s，TPOT 约 21 ms，首 token P99 1.9 s。引擎一次只服务一个请求，2 路、4 路同时请求时总输出吞吐不变（约 36 tok/s，含首 token 时间），后到的请求排队。
+
+评测的分词器用模板声明的腾讯官方文件（ModelScope `Tencent-Hunyuan/Hy4-flash` 的固定提交），它与 Strata 从包里导出的分词器逐字节一致。
 
 ## 监控指标
 

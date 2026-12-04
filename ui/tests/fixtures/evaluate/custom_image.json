@@ -421,7 +421,7 @@
           "selects_engine": "callable"
         },
         {
-          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2",
+          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3",
           "reason": "catalog_match",
           "compatible": true,
           "engine": "callable",

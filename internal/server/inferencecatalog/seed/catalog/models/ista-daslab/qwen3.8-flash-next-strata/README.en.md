@@ -8,7 +8,7 @@
 
 Open **Inference Templates → Qwen3.8-Flash-Next 125B (Strata)** and select **Turing+ · <quantization> · Strata 0.2 (parallel)** matching the weights: one each for IQ2_XS, Q2_0, IQ3_XXS and IQ3_S.
 
-The four profiles use `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2` (also published on Huawei SWR and Docker Hub, manifest digest `sha256:5a26bb8f567360f19e6aaa292996e9f8a4c2520f9a54dd8ad814864dd86c87f6`). It is the official Strata image `ghcr.io/niko1221/strata:0.2.24-cuda13` plus one GPUWorks entrypoint layer; Strata itself is unchanged. The entrypoint turns the platform's model path, address, port and assigned GPUs into Strata `setup.py` arguments, writes the run config, and starts the server in the foreground with `strata serve`.
+The four profiles use `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3` (also published on Huawei SWR and Docker Hub, manifest digest `sha256:5a26bb8f567360f19e6aaa292996e9f8a4c2520f9a54dd8ad814864dd86c87f6`). It is the official Strata image `ghcr.io/niko1221/strata:0.2.24-cuda13` plus one GPUWorks entrypoint layer; Strata itself is unchanged. The entrypoint turns the platform's model path, address, port and assigned GPUs into Strata `setup.py` arguments, writes the run config, and starts the server in the foreground with `strata serve`.
 
 - The four profiles keep the IDs of the earlier r5 profiles and move to Strata 0.2 in place. Existing deployments keep the snapshot they were created with; new or recreated deployments use the new image.
 - The **Strata gw6 (legacy image)** profile stays for existing deployments, with its ID, image and queue-timing asset unchanged.

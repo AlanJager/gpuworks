@@ -6,7 +6,7 @@ Thinking Machines' [Inkling-2-Mini](https://huggingface.co/thinkingmachines/Inkl
 
 ## Built-in profiles
 
-**Inference Templates → TML Inkling-2-Mini (Strata)** offers three profiles, all on `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2` (the official Strata image plus the GPUWorks entrypoint, also on Huawei SWR and Docker Hub):
+**Inference Templates → TML Inkling-2-Mini (Strata)** offers three profiles, all on `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3` (the official Strata image plus the GPUWorks entrypoint, also on Huawei SWR and Docker Hub):
 
 | Profile | File size | Cards |
 |---|---:|---|

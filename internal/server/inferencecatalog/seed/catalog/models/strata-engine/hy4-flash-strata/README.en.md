@@ -16,7 +16,7 @@ The weights come from [strata-engine/Hy4-Flash-Strata](https://huggingface.co/st
 
 Every profile also needs the Engram lookup table (67.6 GB, on the SSD); the repository also holds a picture reader (0.9 GB) that the current engine does not use. Host RAM is not part of admission (known issue T109), so pick a node with enough memory from the table. Every card needs at least 8 GiB of VRAM.
 
-The image is the same as for Qwen3.8-Flash-Next (Strata): `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2`.
+The image is the same as for Qwen3.8-Flash-Next (Strata): `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3`.
 
 ## Downloading the weights
 
@@ -41,9 +41,32 @@ The tokenizer and chat template come out of the `.strata` pack itself (setup run
 
 The Hy4 engine serves one request at a time and does not take `--parallel`; requests that arrive together wait in Strata's queue.
 
+## Host RAM and expert placement
+
+Strata spreads the experts over three tiers: the ones the card cannot hold live in host RAM and the CPU computes them; the ones the RAM tier cannot hold stay on the SSD and are read on every use (O_DIRECT, past the page cache), which cuts the speed to about a third.
+
+Strata's setup sizes the RAM tier from an estimate of how many experts the card holds, and the engine places fewer on the card than that, so the remainder lands on the SSD. The image's adapter therefore raises Hy4-Flash's RAM tier after setup to the memory the container may still use (less a reserve of 8 GiB or a tenth, at most the size of the model pack). It only ever raises setup's value and leaves setup's SSD-only modes alone. Custom arguments override it:
+
+| Argument | Meaning |
+| --- | --- |
+| `--ram-experts-gb auto` | The default: sized to the node's memory |
+| `--ram-experts-gb setup` | setup's planned value |
+| `--ram-experts-gb N` | A RAM tier of N GiB |
+
+More RAM is faster: once host RAM holds the pack less the experts on the card, no expert is read from the SSD.
+
 ## Measurements
 
-2026-12-04 on a Vast.ai RTX 6000 Ada 48 GB (118 GB RAM, container disk), SQ-64, deployed through the platform: text chat works (thinking and answer split), about 6–8 tok/s decode for a single request and about 2 s to the first token. That is well below the 37–47 tok/s upstream measured on an RTX 4090D with 128 GB of RAM. We suspect that with SQ-64 in RAM this machine cannot cache the whole Engram table and reads it from the container disk at random, but did not investigate further. Keep the Engram table on a local NVMe drive and give the node enough RAM.
+2026-12-04 on a Vast.ai RTX 4090 48 GB (Threadripper PRO 7975WX, 376 GB RAM, NVMe), SQ-64, deployed through the platform, one request, 512 output tokens:
+
+| RAM tier | Expert placement | Decode tok/s | Time to first token |
+| --- | --- | ---: | ---: |
+| setup's 15.73 GB | 35.4 GB VRAM, 16.9 GB RAM, 12.6 GB SSD | 13–19 | 0.4–0.5 s |
+| Sized by the adapter (57 GiB) | 35.1 GB VRAM, 33.0 GB RAM, 0 SSD | 49–53 | 0.2–0.36 s |
+
+Text chat works (thinking and answer split). The platform's evaluation (load from the node itself, about 150 random input tokens, 256 output tokens): about 50 tok/s per user for a single request, about 21 ms per output token, 1.9 s P99 to the first token. The engine serves one request at a time, so two or four requests at once get the same total (about 36 tok/s including the time to first token) while the later ones wait.
+
+Evaluations count tokens with the template's declared tokenizer, Tencent's own file (ModelScope `Tencent-Hunyuan/Hy4-flash` at a pinned commit), byte-identical to the one Strata exports from the pack.
 
 ## Metrics
 

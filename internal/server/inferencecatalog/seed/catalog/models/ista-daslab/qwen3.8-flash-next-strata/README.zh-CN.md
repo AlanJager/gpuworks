@@ -8,7 +8,7 @@
 
 打开「推理模板 → Qwen3.8-Flash-Next 125B（Strata）」，选择与权重对应的「Turing 及以上 · <量化> · Strata 0.2（并发）」：IQ2_XS、Q2_0、IQ3_XXS、IQ3_S 各一个。
 
-四个规格使用 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2`（同一镜像也发布在华为 SWR 与 Docker Hub，manifest 摘要 `sha256:5a26bb8f567360f19e6aaa292996e9f8a4c2520f9a54dd8ad814864dd86c87f6`）。它是 Strata 官方镜像 `ghcr.io/niko1221/strata:0.2.24-cuda13` 加一层 GPUWorks 入口适配，Strata 本身没有改动。入口把平台给出的模型路径、地址、端口和分配到的 GPU 转成 Strata 的 `setup.py` 参数，生成运行配置后用 `strata serve` 在前台启动服务。
+四个规格使用 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3`（同一镜像也发布在华为 SWR 与 Docker Hub，manifest 摘要 `sha256:5a26bb8f567360f19e6aaa292996e9f8a4c2520f9a54dd8ad814864dd86c87f6`）。它是 Strata 官方镜像 `ghcr.io/niko1221/strata:0.2.24-cuda13` 加一层 GPUWorks 入口适配，Strata 本身没有改动。入口把平台给出的模型路径、地址、端口和分配到的 GPU 转成 Strata 的 `setup.py` 参数，生成运行配置后用 `strata serve` 在前台启动服务。
 
 - 这四个规格的 ID 与之前的 r5 规格相同，原地升级到 Strata 0.2。已有部署保存的是创建时的快照，不受影响；新建或重建部署才使用新镜像。
 - 「Strata gw6（旧镜像）」规格保留给已有部署，ID、镜像和排队计时资产都不变。
