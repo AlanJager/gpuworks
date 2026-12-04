@@ -301,7 +301,8 @@ type MemberAnswers struct {
 	// ClockOffset is how far this member's clock is from the leader's, as
 	// measured on its route to the leader (docs/adr/0109, decision 12).
 	// Absent on the leader, which is the reference, until 3 of the member's
-	// last 5 probes measured it, and once 3 probes in a row have not.
+	// last 5 probes measured it, and once 3 probes in a row have taken no
+	// new median.
 	ClockOffset *MemberClockOffset `json:"clock_offset,omitempty"`
 }
 
@@ -309,7 +310,8 @@ type MemberAnswers struct {
 // (positive when the member is fast), true to within uncertainty_ms; the
 // leader measured against; the state ok, warn (beyond 5 s) or closed (beyond
 // 30 s, and until back within 5 s: readiness and business answer 503
-// CLUSTER_CLOCK_SKEW); and when it was last measured.
+// CLUSTER_CLOCK_SKEW); and when that median was taken, which is not the
+// time of the last sample.
 type MemberClockOffset struct {
 	OffsetMS      int64     `json:"offset_ms"`
 	UncertaintyMS int64     `json:"uncertainty_ms"`

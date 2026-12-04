@@ -73,8 +73,9 @@ func (f *memberForward) logMemberClockEdge(previous, next *memberClock) {
 	}
 	switch {
 	case after == "" && next != nil && previous != nil && next.leader == previous.leader:
-		// The same reference, but the last probes in a row measured nothing:
-		// the skew cannot be judged, so it does not refuse business.
+		// The same reference, but the last probes took no new median (too
+		// few samples, or none): the skew cannot be judged, so it does not
+		// refuse business.
 		f.log.Warn("this member's clock offset from the database leader can no longer be measured; it forgets its verdict and serves until it is measured again",
 			"leader", next.leader, "this_member", f.memberID(), "previous_state", before,
 			"previous_offset_ms", previous.offset.Milliseconds(), "probes_without_sample", unmeasuredRun(next.probes))

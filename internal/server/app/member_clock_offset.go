@@ -34,11 +34,13 @@ const (
 	// The window is the last memberClockWindow probes of one leader, with
 	// or without a sample. A verdict is the median of the samples in it and
 	// needs memberClockMinSamples of them, so one outlier or a paused VM
-	// does not flip it. A verdict made stands while fewer remain and is
-	// forgotten only after memberClockForgetAfter probes in a row without a
-	// sample: a skew that cannot be measured does not refuse business, and
-	// samples that come and go (round trips around the gate) neither make
-	// nor drop a verdict on every probe.
+	// does not flip it. A verdict made stands while fewer remain, for at
+	// most memberClockForgetAfter probes without a new median (and is also
+	// forgotten after that many probes in a row without a sample): a skew
+	// that cannot be measured does not refuse business, samples that come
+	// and go every other probe (round trips around the gate) are judged
+	// again every second probe and keep the verdict, and samples too sparse
+	// to judge cannot hold an old verdict that newer samples contradict.
 	memberClockWindow      = 5
 	memberClockMinSamples  = 3
 	memberClockForgetAfter = 3
@@ -100,35 +102,37 @@ type memberClock struct {
 	// probes is the window: the last memberClockWindow probes of leader.
 	probes []memberClockSample
 	// level is empty until memberClockMinSamples probes in the window are
-	// measured, and again once memberClockForgetAfter probes in a row are
-	// not; offset and uncertainty are the median sample's of the last
-	// verdict. measuredAt is when the last sample was taken.
+	// measured, and again once the verdict is forgotten; offset and
+	// uncertainty are the median sample's of the last verdict, and
+	// measuredAt is when that median was taken.
 	level       string
 	offset      time.Duration
 	uncertainty time.Duration
 	measuredAt  time.Time
+	// unjudged counts the probes since the last median. The window cannot
+	// tell it: a median was taken on a probe whose window has slid on.
+	unjudged int
 }
 
 // next is the verdict after one more probe of leader at at; sample is what
 // it measured, if anything. Probes of another leader do not count: a new
 // leader is a new reference, so the verdict starts again from nothing and
 // the member is open until it is judged. A verdict stands, unchanged, while
-// the window holds too few samples to judge again; after
-// memberClockForgetAfter probes in a row without a sample it is forgotten
-// the same way, and the next one is made without the hysteresis of the old.
+// the window holds too few samples to judge again, but only for
+// memberClockForgetAfter probes without a new median, or as many in a row
+// without a sample; then it is forgotten the same way, and the next one is
+// made without the hysteresis of the old.
 func (c *memberClock) next(leader uint64, sample memberClockSample, at time.Time) *memberClock {
 	out := &memberClock{leader: leader}
 	if c != nil && c.leader == leader {
 		out.probes = append(out.probes, c.probes...)
 		out.level, out.measuredAt = c.level, c.measuredAt
 		out.offset, out.uncertainty = c.offset, c.uncertainty
+		out.unjudged = c.unjudged
 	}
 	out.probes = append(out.probes, sample)
 	if len(out.probes) > memberClockWindow {
 		out.probes = out.probes[len(out.probes)-memberClockWindow:]
-	}
-	if sample.measured {
-		out.measuredAt = at
 	}
 	measured := make([]memberClockSample, 0, len(out.probes))
 	for _, probe := range out.probes {
@@ -136,16 +140,18 @@ func (c *memberClock) next(leader uint64, sample memberClockSample, at time.Time
 			measured = append(measured, probe)
 		}
 	}
-	switch {
-	case out.level != "" && unmeasuredRun(out.probes) >= memberClockForgetAfter:
-		out.level, out.offset, out.uncertainty = "", 0, 0
-		return out
-	case len(measured) < memberClockMinSamples:
-		// Too few to judge: no verdict yet, or the last one stands.
+	if len(measured) < memberClockMinSamples {
+		// Too few to judge: no verdict yet, or the last one stands for a
+		// bounded number of probes.
+		out.unjudged++
+		if out.level != "" && (out.unjudged >= memberClockForgetAfter ||
+			unmeasuredRun(out.probes) >= memberClockForgetAfter) {
+			out.level, out.offset, out.uncertainty, out.measuredAt = "", 0, 0, time.Time{}
+		}
 		return out
 	}
 	median := medianMemberClockSample(measured)
-	out.offset, out.uncertainty = median.offset, median.uncertainty
+	out.offset, out.uncertainty, out.measuredAt, out.unjudged = median.offset, median.uncertainty, at, 0
 	out.level = memberClockLevel(out.level, median.offset)
 	return out
 }

@@ -166,15 +166,17 @@ func TestMemberClockSampleRoundTripGate(t *testing.T) {
 func TestMemberClockForgetsAVerdictItCannotMeasure(t *testing.T) {
 	at := time.Unix(1_800_000_000, 0).UTC()
 	c := feedMemberClock(t, nil, 1, repeatOffset(40*time.Second, 3)...)
-	measuredAt := c.measuredAt
 	miss := memberClockSample{}
 	for i := 1; i <= 2; i++ {
-		c = c.next(1, miss, at.Add(time.Duration(i)*time.Minute))
+		probed := at.Add(time.Duration(i) * time.Minute)
+		c = c.next(1, miss, probed)
 		if !c.closed() || c.offset != 40*time.Second {
 			t.Fatalf("after %d probes without a sample: level %q offset %v, want closed at 40s", i, c.level, c.offset)
 		}
-		if !c.measuredAt.Equal(measuredAt) {
-			t.Fatalf("a probe without a sample moved measured_at to %v", c.measuredAt)
+		// The three samples are still in the window: the median is taken
+		// again, and measured_at is when.
+		if !c.measuredAt.Equal(probed) {
+			t.Fatalf("after %d probes without a sample: measured_at %v, want %v (the median taken again)", i, c.measuredAt, probed)
 		}
 	}
 	c = c.next(1, miss, at.Add(3*time.Minute))
@@ -253,5 +255,88 @@ func TestMemberClockKeepsAVerdictWhileSamplesComeAndGo(t *testing.T) {
 	c = c.next(1, memberClockSample{}, at)
 	if c.level != "" {
 		t.Fatalf("after 3 probes in a row without a sample: level %q, want no verdict", c.level)
+	}
+}
+
+// sparseMemberClock feeds probes against leader 1 that measure offset on
+// every third probe only (miss, miss, sample), one probe a minute from
+// start, and returns the verdict after each probe.
+func sparseMemberClock(c *memberClock, start time.Time, offset time.Duration, probes int) []*memberClock {
+	out := make([]*memberClock, 0, probes)
+	for i := range probes {
+		sample := memberClockSample{}
+		if i%3 == 2 {
+			sample = memberClockSample{offset: offset, uncertainty: 400 * time.Millisecond, measured: true}
+		}
+		c = c.next(1, sample, start.Add(time.Duration(i)*time.Minute))
+		out = append(out, c)
+	}
+	return out
+}
+
+// Decision 12, the hold's bound: samples one probe in three never fill 3 of
+// the last 5 and never miss 3 in a row, so an unbounded hold would keep the
+// last verdict for good. It is kept for at most 3 probes without a new
+// median, in either direction: a member closed at 111 s whose clock is
+// corrected does not stay closed on its old offset, and a member judged ok
+// whose clock jumps does not stay ok. measured_at is when the median it
+// reports was taken, not when the last sample came.
+func TestMemberClockSparseSamplesEndAVerdict(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0).UTC()
+	for _, tc := range []struct {
+		name          string
+		judged, later time.Duration
+		level         string
+	}{
+		{"closed, then the clock is corrected", 111 * time.Second, 0, memberClockClosed},
+		{"ok, then the clock jumps", 0, 111 * time.Second, memberClockOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := feedMemberClock(t, nil, 1, repeatOffset(tc.judged, 5)...)
+			if c.level != tc.level || !c.measuredAt.Equal(at) {
+				t.Fatalf("judged on 5 samples: level %q measured_at %v, want %q at %v", c.level, c.measuredAt, tc.level, at)
+			}
+			start := at.Add(time.Hour)
+			trail := sparseMemberClock(c, start, tc.later, 39)
+			ended := -1
+			for i, v := range trail {
+				if v.level == "" {
+					ended = i
+					break
+				}
+				if v.offset != tc.judged {
+					t.Fatalf("probe %d: offset %v while the verdict stands, want the judged %v", i+1, v.offset, tc.judged)
+				}
+				if v.measuredAt.After(start.Add(time.Duration(i)*time.Minute)) || v.measuredAt.Before(at) {
+					t.Fatalf("probe %d: measured_at %v outside the medians taken", i+1, v.measuredAt)
+				}
+			}
+			// The window gives a median on the first probes (old samples
+			// remain) and none from the fourth on; three probes later the
+			// verdict is gone.
+			if ended < 0 || ended+1 > 2*memberClockForgetAfter {
+				levels := make([]string, len(trail))
+				for i, v := range trail {
+					levels[i] = v.level
+				}
+				t.Fatalf("verdict over 39 sparse probes %q, want it forgotten within %d probes", levels, 2*memberClockForgetAfter)
+			}
+			for i, v := range trail[ended:] {
+				if v.level != "" || v.offset != 0 || !v.measuredAt.IsZero() {
+					t.Fatalf("probe %d after forgetting: level %q offset %v measured_at %v, want no verdict", ended+i+1, v.level, v.offset, v.measuredAt)
+				}
+			}
+			// The medians before it ended are dated by when they were taken.
+			for i, v := range trail[:ended] {
+				before := c
+				if i > 0 {
+					before = trail[i-1]
+				}
+				probed := start.Add(time.Duration(i) * time.Minute)
+				if !v.measuredAt.Equal(before.measuredAt) && !v.measuredAt.Equal(probed) {
+					t.Fatalf("probe %d: measured_at %v is neither the last median's %v nor this probe's %v", i+1, v.measuredAt, before.measuredAt, probed)
+				}
+			}
+		})
 	}
 }
