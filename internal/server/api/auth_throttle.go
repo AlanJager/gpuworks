@@ -24,7 +24,9 @@ type loginAttemptState struct {
 
 // loginThrottle bounds password work, including concurrent attempts, by both
 // client and account. Idle records expire; a full table fails closed rather
-// than evicting a locked account or growing with attacker-controlled names.
+// than evicting a throttled account or growing with attacker-controlled
+// names. Throttling is not an account state (ADR 0100 decision 3): it is
+// never stored, never written as a lock, and a lock never passes through it.
 // It is process-local: replicas require an upstream shared rate limiter.
 type loginThrottle struct {
 	mu        sync.Mutex

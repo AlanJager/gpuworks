@@ -962,7 +962,7 @@ ADR 0094。store 里不指明租户就读写[[租户数据]]的唯一途径（`c
 _Avoid_: 平台句柄（与[[平台数据]]混淆：跨租户句柄读的是租户数据）
 
 **停用账号 — Disabled Account**:
-ADR 0085。`users.disabled_at` 不为空的账号：全部管理会话立即删除，登录、平台令牌与推理 API key 一律以 `USER_DISABLED` 拒绝；数据与 key 保留，重新启用后照常可用，已提交的批处理照常完成。只由管理员或身份连接器的明确停用产生，连接器掉线不会停用任何人；最后一个启用的本地管理员（`users.local_admin` 为真的管理员）不能停用（`LAST_LOCAL_ADMIN`）。
+ADR 0085。`users.disabled_at` 不为空的账号：全部管理会话立即删除，登录、平台令牌与推理 API key 一律以 `USER_DISABLED` 拒绝；数据与 key 保留，重新启用后照常可用，已提交的批处理照常完成。只由管理员或身份连接器的明确停用产生，连接器掉线不会停用任何人；最后一个能登录的本地管理员（`users.local_admin` 为真、已启用且没有锁定的管理员）不能停用，也不能锁定（`LAST_LOCAL_ADMIN`，ADR 0100 决策 4）。
 _Avoid_: 停用用户（同一概念，统一叫停用账号）、删除账号、锁定账号（另一种[[账号状态]]，见[[锁定账号]]）
 
 **租户子表 — Tenant Child Table**:
@@ -970,11 +970,11 @@ ADR 0099（分类与两层检查的框架已实施；真实的表在第 3 步逐
 _Avoid_: 派生租户表、弱实体、从表
 
 **账号状态 — Account State**:
-ADR 0100（尚未实施）。账号有三种状态：启用、[[锁定账号|锁定]]、[[停用账号|停用]]；每种只由它拒绝什么来定义，锁定与停用互相独立，同时成立时按停用拒绝。
+ADR 0100。账号有三种状态：启用、[[锁定账号|锁定]]、[[停用账号|停用]]；每种只由它拒绝什么来定义，锁定与停用互相独立，同时成立时按停用拒绝。拒绝什么只在 store 的一处判断（`account_state.go` 的 `AccountRefusal`），由预算 `account_state_reads_outside_refusal` 守住。
 _Avoid_: 账号状态机、active/inactive、冻结
 
 **锁定账号 — Locked Account**:
-ADR 0100（尚未实施）。`users.locked_at` 不为空、且 `locked_until` 为空或晚于当前 UTC 时间的账号：登录（密码、连接器、票据兑换）在密码校验之后以 `ACCOUNT_LOCKED` 拒绝，已有管理会话立即删除，平台令牌被拒；推理 API key 照常可用。原因取[[状态原因]]之一；过期的锁读作未锁定，不写库。
+ADR 0100。`users.locked_at` 不为空、且 `locked_until` 为空或晚于当前 UTC 时间的账号：登录（密码、连接器、票据兑换）在密码校验之后以 `ACCOUNT_LOCKED` 拒绝，已有管理会话立即删除，平台令牌被拒；推理 API key 照常可用。原因取[[状态原因]]之一；过期的锁读作未锁定，不写库。由管理员经 `POST /api/v1/users/{id}/lock` 或编译模块经 `Host.Accounts().Lock` 写入；与[[登录限流]]无关。
 _Avoid_: 登录限流（那是 `LOGIN_THROTTLED`）、冻结、暂停
 
 **登录限流 — Login Throttle**:
@@ -986,7 +986,7 @@ ADR 0100（尚未实施）。`tenants.disabled_at` 不为空的[[租户]]：账�
 _Avoid_: 暂停租户、冻结租户、删除租户
 
 **状态原因 — State Reason**:
-ADR 0100（尚未实施）。锁定账号与停用租户时记下的原因码，取封闭集合 `admin`、`policy`、`security`；`admin` 只由核心管理接口写入，控制台按码显示文案，不存自由文字。
+ADR 0100（锁定账号已实施，停用租户尚未实施）。锁定账号与停用租户时记下的原因码，取封闭集合 `admin`、`policy`、`security`；`admin` 只由核心管理接口写入（扩展写它以 `STATE_REASON_INVALID` 拒绝），控制台按码显示文案，不存自由文字。
 _Avoid_: 备注、说明文字
 
 **动作 — Action**:

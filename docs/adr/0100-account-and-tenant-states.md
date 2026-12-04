@@ -117,9 +117,9 @@
 
 ## 实施状态
 
-未实施。本 ADR 不新增推送表种类，所以不等 ADR 0084 的第 1、2 步。顺序：
+第 1 步已实施，第 2、3 步未实施。本 ADR 不新增推送表种类，所以不等 ADR 0084 的第 1、2 步。顺序：
 
-1. **账号锁定（在默认租户里，不等 ADR 0094 第 3 步）。**
+1. **账号锁定（在默认租户里，不等 ADR 0094 第 3 步）。已实施：** 迁移 261（`account_lock`），拒绝函数与状态写入在 `store/account_state.go`，路由在 `api/users_lock.go`，契约测试 `internal/testenv/extmodule/contract_account_lock_test.go`。
    - 迁移给 `users` 加 `locked_at`、`locked_until`、`lock_reason` 与表约束，并在同一个事务里写核心标记 `account_states`（版本 1，决策 9），加进 `compat.CoreMarkers`；测试结果 schema、重复打开幂等、中途注入失败时迁移步骤、迁移记录与核心标记一起回滚。
    - 决策 7 的拒绝函数与预算 `account_state_reads_outside_refusal`（登记进 `scripts/arch-constraints.txt`，上限 0），七处检查与 `CreateManagementSession` 改为调用它。
    - 底线改为「启用且未锁定」（决策 4），停用与锁定都按它检查。
