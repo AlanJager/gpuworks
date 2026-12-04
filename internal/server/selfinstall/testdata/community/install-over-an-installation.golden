@@ -1,10 +1,10 @@
-report: {Layout:{Dir:<dir> DataDir:<dir>/data LogsDir:<dir>/logs BackupsDir:<dir>/backups UnitDir:<units> LaunchdDir:<launchd>} Mode:systemd ServiceUser:gpuworks AdminUser:admin Password: PasswordSource:unchanged URL:http://<addr> HealthURL:http://<addr>/healthz Credentials:<dir>/data/initial-credentials Adopted:true GroupHint:test was added to the gpuworks group; new terminals get the access, this one needs `newgrp gpuworks` (or a re-login) first. ReleaseID:dev Listen:{Console:[<addr>] Agent:[] Gateway:[]}}
+report: {Layout:{Dir:<dir> DataDir:<dir>/data LogsDir:<dir>/logs BackupsDir:<dir>/backups UnitDir:<units> LaunchdDir:<launchd>} Mode:systemd ServiceUser:gpuworks AdminUser:admin Password: PasswordSource:unchanged URL:http://<addr> HealthURL:http://<addr>/healthz Credentials:<dir>/data/initial-credentials Adopted:true GroupHint:operator was added to the gpuworks group; new terminals get the access, this one needs `newgrp gpuworks` (or a re-login) first. ReleaseID:dev Listen:{Console:[<addr>] Agent:[] Gateway:[]}}
 error: <nil>
 commands:
   <dir>/gpuworks version
   sudo useradd --system --gid gpuworks --home-dir <dir> --no-create-home --shell /usr/sbin/nologin gpuworks
-  id -nG test
-  sudo usermod -aG gpuworks test
+  id -nG operator
+  sudo usermod -aG gpuworks operator
   sudo tee <units>/gpuworks.service
   sudo chmod 0644 <units>/gpuworks.service
   sudo systemctl daemon-reload

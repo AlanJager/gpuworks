@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -94,6 +95,11 @@ func TestCommunityUpgradeMatchesTheRecording(t *testing.T) {
 			return h.recording(t, fmt.Sprintf("result: %+v\nerror: %v\n", up, err))
 		},
 	}
+	// The operator install and upgrade record and add to the service group
+	// is whoever runs them (currentUserName: SUDO_USER, else the invoking
+	// account). It is fixed here, so the recording does not depend on the
+	// account the suite runs as (TestCommunityRecordingIgnoresTheInvokingAccount).
+	t.Setenv("SUDO_USER", goldenOperator)
 	for name, run := range cases {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, t.TempDir())
@@ -118,6 +124,35 @@ func TestCommunityUpgradeMatchesTheRecording(t *testing.T) {
 				t.Fatalf("the community output changed from %s:\n--- got\n%s\n--- want\n%s", golden, got, want)
 			}
 		})
+	}
+}
+
+// goldenOperator is the operator the recordings were made for.
+const goldenOperator = "operator"
+
+// The recordings hold the fixed operator, never the account the suite runs
+// as: the CI runner, a developer and nobody all record the same bytes (the
+// comparison above was also run as nobody, through `sudo -u nobody env -u
+// SUDO_USER` on the test binary).
+func TestCommunityRecordingIgnoresTheInvokingAccount(t *testing.T) {
+	accounts := []string{"runner"}
+	if u, err := user.Current(); err == nil && u.Username != goldenOperator {
+		accounts = append(accounts, u.Username)
+	}
+	matches, err := filepath.Glob(filepath.Join("testdata", "community", "*.golden"))
+	if err != nil || len(matches) == 0 {
+		t.Fatalf("goldens = %v, %v", matches, err)
+	}
+	for _, golden := range matches {
+		raw, err := os.ReadFile(golden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, account := range accounts {
+			if regexp.MustCompile(`(^|[^A-Za-z0-9_.-])` + regexp.QuoteMeta(account) + `([^A-Za-z0-9_.-]|$)`).Match(raw) {
+				t.Errorf("%s names the account %q the suite runs as", golden, account)
+			}
+		}
 	}
 }
 
