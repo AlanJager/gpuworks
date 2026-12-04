@@ -362,20 +362,22 @@ func loggedClose(log string, cause admissionCloseCause) bool {
 //     with closeProofFailed (Reprove's verdict branch), and
 //     closeBusinessAdmission ends the window and withdraws the generation at
 //     once, its 15 s notwithstanding; proofOutcome plays no part;
-//   - a success, or no answer while the last success is recent (the proof
-//     then admits for that attempt's window): the member resumes with the
-//     same generation.
+//   - a success: the member resumes with the same generation;
+//   - no answer: the expiry stays latched, so the member does not resume,
+//     and the generation is kept for the rest of the window, which a
+//     verdict or the window's end still ends (decisions 9 and 11).
 func TestTheRenewalAfterABareExpiryDecidesTheGraceWindow(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		answer  proofAnswer
 		resumed bool
+		kept    bool
 		refusal string
 	}{
 		{name: "refused", answer: proofAnswer{err: &store.ClusterAdmissionRefusal{Key: "member-key"}}, refusal: refusalMemberRevoked},
 		{name: "not ready", answer: proofAnswer{}},
 		{name: "proved", answer: proofAnswer{ready: true}, resumed: true},
-		{name: "no answer", answer: proofAnswer{err: fmt.Errorf("grant: %w", context.DeadlineExceeded)}, resumed: true},
+		{name: "no answer", answer: proofAnswer{err: fmt.Errorf("grant: %w", context.DeadlineExceeded)}, kept: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newGraceMember(t)
@@ -384,6 +386,26 @@ func TestTheRenewalAfterABareExpiryDecidesTheGraceWindow(t *testing.T) {
 				t.Fatal("the bare expiry did not open the grace window")
 			}
 			m.renew(t, tc.answer)
+			if tc.kept {
+				if !m.app.proofGrace.Active() || m.generation.Stopping() {
+					t.Fatal("a renewal without an answer ended the grace window")
+				}
+				if err := m.write(t); err == nil {
+					t.Fatal("a business write after a renewal without an answer was let through")
+				}
+				if loggedClose(m.log.String(), closeProofFailed) {
+					t.Fatalf("a renewal without an answer closed as %s:\n%s", closeProofFailed, m.log)
+				}
+				// The window still ends on the next success.
+				m.renew(t, proofAnswer{ready: true})
+				if m.app.proofGrace.Active() || m.generation.Stopping() {
+					t.Fatal("a success after a renewal without an answer did not resume the generation")
+				}
+				if err := m.write(t); err != nil {
+					t.Fatalf("a business write after the success = %v", err)
+				}
+				return
+			}
 			if m.app.proofGrace.Active() {
 				t.Fatal("the renewal left the grace window open")
 			}

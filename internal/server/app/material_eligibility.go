@@ -56,6 +56,16 @@ type materialEligibility struct {
 	// caused was delivered, whether it was accepted as a fresh confirmation.
 	onOutcome func(proved bool)
 	proving   atomic.Bool
+	// contact asks the peers whether they still answer this member
+	// (material_peer_contact.go); nil leaves the carry-over unconditional,
+	// for a worker that has no peers to ask. contactAt is when the peers
+	// last answered: a successful proof, or a contact check that a
+	// majority answered.
+	contact   func(context.Context) bool
+	contactAt time.Time
+	// peerRecheck wakes the asking of the peers while a renewal is in
+	// flight (material_peer_recheck.go); nil when none is.
+	peerRecheck chan struct{}
 }
 
 func newMaterialEligibility(now func() time.Time, prove func(context.Context) (bool, error), interval time.Duration) *materialEligibility {
@@ -83,6 +93,20 @@ func (e *materialEligibility) setProofTiming(timing materialProofTiming) {
 		return
 	}
 	e.timing, e.interval, e.idleRest = timing, timing.interval, timing.cadence()
+}
+
+// setPeerContact makes the carry-over of an unanswered renewal conditional on
+// the peers' answers (ADR 0109 decision 11). It is a no-op after Run starts.
+func (e *materialEligibility) setPeerContact(contact func(context.Context) bool) {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.running || e.stopped {
+		return
+	}
+	e.contact = contact
 }
 
 // setIdleRest replaces the rest after a successful proof. It is a no-op after
@@ -171,6 +195,9 @@ func (e *materialEligibility) eligibleForResult(minRemaining time.Duration) (boo
 	}
 	now := e.now()
 	remaining := e.deadline.Sub(now)
+	if e.proving.Load() && !e.deadline.IsZero() && !now.Before(e.deadline.Add(-e.timing.margin())) {
+		e.wakePeerRecheck()
+	}
 	if !e.deadline.IsZero() && !now.Before(e.deadline) {
 		// A reproof that has not finished is not a negative answer. A successor
 		// proof that started while the last result was still valid, or one that
@@ -187,6 +214,9 @@ func (e *materialEligibility) eligibleForResult(minRemaining time.Duration) (boo
 		}
 		e.admitUntil(time.Time{})
 		e.bridging = false
+		// An expiry is not reopened by a renewal without an answer; only a
+		// successful proof clears this.
+		e.answered = true
 		onInvalidated := e.onInvalidated
 		e.mu.Unlock()
 		if onInvalidated != nil {
@@ -314,12 +344,18 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 			e.mu.Unlock()
 			return
 		}
+		cause := closeProofContextEnd
+		if e.outlivedWindow(ctx, proofCtx, epoch) && e.ranOutUnanswered(e.now()) {
+			// Its window ran out after admission had: the expiry, as when
+			// the result arrives first, and not another reason.
+			cause = closeProofExpired
+		}
 		e.epoch++
 		e.closeAdmission()
 		onInvalidated := e.onInvalidated
 		e.mu.Unlock()
 		if onInvalidated != nil {
-			onInvalidated(closeProofContextEnd)
+			onInvalidated(cause)
 		}
 	})
 
@@ -327,8 +363,19 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	// leader writer while this proof is still publishing its result.
 	e.proving.Store(true)
 	defer e.proving.Store(false)
+	stopRecheck := e.startPeerRecheck(proofCtx)
 	ready, err := e.prove(proofCtx)
+	stopRecheck()
+	peersAnswered, checkedAt := e.askPeersAfter(ctx, started, ready, err)
 	e.mu.Lock()
+	if e.lapsedUnseen(e.now()) {
+		// Decided on what the peers had answered before this result, as the
+		// expiry timer would have decided had it run first.
+		e.answered = true
+	}
+	if peersAnswered && checkedAt.After(e.contactAt) {
+		e.contactAt = checkedAt
+	}
 	e.cancel = nil
 	e.proofCtx = nil
 	e.bridging = false
@@ -371,9 +418,19 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	renewAttempt := !keepEarlier && noAnswer && live && now.Before(attemptDeadline) && e.confirmedRecently(now)
 	invalidated := !proved && !keepEarlier && !renewAttempt && !outlived
 	notifyInvalidated := invalidated && e.epoch == epoch
+	// No answer after the admission ran out is the expiry itself, not a
+	// verdict: it closes as one, so a grace window that the expiry opened
+	// stays open until a success or its own end (decisions 9 and 11).
+	closeCause := closeProofFailed
+	if noAnswer && !refused && ctx.Err() == nil && !e.stopped && e.ranOutUnanswered(now) {
+		closeCause = closeProofExpired
+	}
 	switch {
 	case proved:
 		e.provedAt, e.answered, e.refusal = started, false, ""
+		if started.After(e.contactAt) {
+			e.contactAt = started
+		}
 		e.admitUntil(attemptDeadline)
 	case keepEarlier:
 		e.answered = e.answered || !noAnswer
@@ -381,11 +438,7 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	case renewAttempt:
 		// Not a successful proof: provedAt stays, so a write gate stops
 		// treating the closure as transient before this deadline ends.
-		limit := e.provedAt.Add(e.timing.unconfirmedLimit())
-		if limit.After(attemptDeadline) {
-			limit = attemptDeadline
-		}
-		e.admitUntil(limit)
+		e.admitUntil(e.carriedUntil(attemptDeadline))
 		ready = false
 	case outlived:
 		e.admitUntil(e.unconfirmedDeadline(now))
@@ -410,7 +463,7 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 		<-callbackDone
 	}
 	if notifyInvalidated && onInvalidated != nil {
-		onInvalidated(closeProofFailed)
+		onInvalidated(closeCause)
 	}
 	if onOutcome != nil {
 		onOutcome(proved)
