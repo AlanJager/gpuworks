@@ -138,8 +138,8 @@ export interface Deployment {
   /** The state to show: runtime_state, except that a deployment the gateway
    *  refuses every request of because the replicas it needs sleep reads
    *  asleep, and one whose sleep order its engines have not carried out yet
-   *  reads sleeping. A partly slept deployment keeps running and says so in
-   *  asleep_replicas. */
+   *  reads sleeping. A PD deployment with a running role but unable to serve
+   *  because another role is missing reads partial. */
   state?: string;
   /** Replicas the gateway refuses because they sleep, over every role: with
    *  ready_replicas it accounts for the replicas the gateway reaches at all. */
@@ -361,6 +361,7 @@ export interface DeploymentPdUnit {
   node_name?: string;
   gpus?: number[];
   followers?: DeploymentPdFollower[];
+  placement_wait?: ScheduleMessage;
   // The unit's spent retry budget (ADR 0029): failed launches, the newest
   // failure's coded reason and its English message, and whether the
   // controller gave up rebuilding it.

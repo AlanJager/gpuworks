@@ -403,7 +403,7 @@ Every count in `GET /api/v1/dashboard/summary` is computed by the server; the da
 | Field | Meaning |
 |---|---|
 | `current_metrics.vram_used_bytes`, `current_metrics.vram_total_bytes` | VRAM used and total of the online nodes' own cards, summed only over cards with a sample of both in the last two minutes, so their ratio is the VRAM utilization; both are `null` when no card has both |
-| `deployments.running`, `warming`, `sleeping`, `pending`, `other` | Deployments bucketed by effective state; each deployment is in exactly one bucket and they add up to `total`. `warming` is pulling an image or starting, `sleeping` is asleep or going to sleep as a whole, `pending` is waiting for a placement, and `other` is every deployment in none of these (stopped, failed, offline and the like) |
+| `deployments.running`, `warming`, `sleeping`, `pending`, `other` | Deployments bucketed by effective state; each deployment is in exactly one bucket and they add up to `total`. `warming` is pulling an image or starting, `sleeping` is asleep or going to sleep as a whole, `pending` is waiting for a placement, and `other` includes partially ready (`partial`) PD deployments as well as stopped, failed, or offline deployments |
 | `cards` | The same card state counts as the `summary` of `GET /api/v1/scheduling/overview`, plus `allocated`; `null` when the scheduling overview cannot be built, meaning unknown rather than no cards |
 | `cards.allocated` | Cards held by deployments, i.e. `awake + asleep`: a sleeping deployment's cards stay reserved for its wake and count as allocated; cards held outside the platform, unhealthy or offline do not. `allocated / cards` is the allocation rate |
 | `tasks.batches` | Batches the caller may see (every user's for an administrator, otherwise the caller's own): `active` are in progress or finalizing, `waiting` are validating their input; `null` when the Batch API is not served or the count failed |
@@ -956,9 +956,9 @@ Sortable columns are `name`, `model`, `state`, `replicas`, and `created_at`; `so
 while the gateway no longer dispatches requests to it. The precedence is:
 
 - A deployment being deleted reads `deleting`, ahead of any runtime state.
-- Otherwise it equals `runtime_state`, with two exceptions that apply only while `runtime_state` is `running`: it reads `asleep` when the gateway refuses every request because the replicas it needs sleep, and `sleeping` when the sleep order has been accepted but at least one engine has not reported its level yet (see [Query Deployment Details](#查询部署详情)).
+- While `runtime_state` is `running`, `state` reads `asleep` or `sleeping` when sleep prevents the gateway from serving requests (see [Query Deployment Details](#查询部署详情)). A PD deployment reads `partial` when some role is ready but the gateway cannot serve without a missing role. Otherwise `state` equals `runtime_state`.
 - `offline` is a value of `runtime_state` itself: no replica can serve (no running, non-headless instance on an online node whose multi-node generation is complete), while running instances remain on nodes that went offline.
-- While a replica serves (a running, non-headless instance whose multi-node generation has every follower running; in every role, for a PD deployment), `runtime_state` is `running`: a new replica pulling or starting during a scale-out or rolling restart does not turn it into `starting` / `pulling`. The same holds when every replica sleeps: `state` stays `asleep`. A headless follower's state never keeps a replica alive: when the leader has failed, or an awake leader has a failed follower in the same generation, and no other replica serves, it reads `failed`. A sleeping leader is judged for sleep first, as in the gateway: even while a follower is not ready, `state` stays `asleep` / `sleeping` and `ready_replicas` stays 0.
+- An online, running, non-headless instance whose multi-node generation has every follower running makes `runtime_state` `running`. A new replica pulling or starting during a scale-out or rolling restart does not turn it into `starting` / `pulling`. The same holds when every replica sleeps: `state` stays `asleep`. A headless follower's state never keeps a replica alive: when the leader has failed, or an awake leader has a failed follower in the same generation, and no other replica serves, it reads `failed`. A sleeping leader is judged for sleep first, as in the gateway: even while a follower is not ready, `state` stays `asleep` / `sleeping` and `ready_replicas` stays 0.
 - A deployment with only some replicas asleep still serves: `state` stays `running` and `asleep_replicas` says how many sleep; such rows also match `state=running`.
 
 Success returns HTTP 200. In the outer response, `items` is an array of deployment objects, and `total` is the total number of matches after filtering (an integer).
@@ -1020,7 +1020,7 @@ The following illustrates the key fields of a regular deployment, omitting other
 | `model_id`, `model_name` | Integer, string | ID and name of the associated registered model |
 | `desired_state` | String | Desired state: `active` (keep running), `stopped` (stopped), or `deleting` (being deleted) |
 | `runtime_state` | String | Current runtime state: `pending`, `pulling`, `starting`, `running`, `offline`, `failed`, or `stopped`. Derived from instances and the desired state only, never from sleep: a sleeping engine is still `running` |
-| `state` | String | The one state to show. Takes the values of the list filter's `state`: `deleting` first for a deployment being deleted; otherwise `runtime_state`, except that it reads `asleep` (every asleep replica's engine reports its level) or `sleeping` (the order is accepted and the gateway already refuses, but at least one engine has not reported its level) when the gateway refuses every request because the replicas it needs sleep |
+| `state` | String | The display state and list filter value. `deleting` takes precedence. When sleep prevents the gateway from serving requests, `asleep` means all the sleeping engines reported their level and `sleeping` means at least one has yet to report it. PD deployments with some role ready and a missing role the gateway cannot bypass show `partial`. Otherwise this field matches `runtime_state`. |
 | `asleep_replicas` (optional) | Integer | Replicas the gateway does not dispatch to because they sleep, across every role; it and `ready_replicas` are two counts of one set of replicas, and their sum is the number of replicas the gateway can reach. Omitted when 0 |
 | `sleep_level` (optional) | Integer | The deepest sleep level an engine reports (1 or 2); omitted while every replica is awake and while a sleep order is still being carried out. An absent field is not awake: ask `state` whether it sleeps |
 | `replicas`, `ready_replicas` | Integer | The deployment's replica count and the number of awake replicas with all ranks running. PD deployments sum the units of each role (`replicas` is the sum of `pd.roles[].desired`, `ready_replicas` the sum of `pd.roles[].ready`), the same pair the list row gives; `asleep_replicas` never exceeds `replicas` |
@@ -3055,7 +3055,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: bb47eaa02b2efc27b50b77c12450c886942bb240653c2df2a6d2027865cf67a4 ## Nodes (Node Connection) -->
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 <!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
-<!-- translation-source-sha256: 0a68e7fac638afa42ac575a6cebd0ec317977c52eaca8dcbebf9022482a36c64 ### Dashboard Summary Response Fields -->
+<!-- translation-source-sha256: e60424e056221d503b489880b6ee948441e75d053860f405bdaf1c59bf33db4d ### Dashboard Summary Response Fields -->
 <!-- translation-source-sha256: d2312562723f9c4da6da1cf0f6a40ecec12992034cc9da48b43ba765245317a7 ### Needs attention -->
 <!-- translation-source-sha256: 53df696a7779573e4d238d09736ace75d8504acc51646d2fdf88f93f273ee14c ### Node Connection Diagnostics -->
 <!-- translation-source-sha256: 0e91626c9bbddd83c53c3302196572740ef93407e91db8579d75eaf158bb2979 ### Connection Parameters for Node Creation -->
@@ -3078,8 +3078,8 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 <!-- translation-source-sha256: 6316b409aab4254232b40465c8c79641e949a6a554713bcf98bebfa01d62012a ## Deployments / Instances (Deployments and Instances) -->
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
-<!-- translation-source-sha256: 3338bc9ecd8619b8b4794888aa8b6581e080e20b0aa4ed8e06bfddf20796d893 ### Deployment List Filters and Response Fields -->
-<!-- translation-source-sha256: 2c51c27615111c694bd73ca778bbdb5fcfdb217c1c047334fbff2cbf8f8e93f5 ### Query Deployment Details -->
+<!-- translation-source-sha256: 54aa4b9eb13f4ad8f755935fe138e4c80c2170638285b249c48aa2327a414233 ### Deployment List Filters and Response Fields -->
+<!-- translation-source-sha256: 2a4cb8e1c42902e304b6d4b061211addde4194ebac168e04094d82357103fee9 ### Query Deployment Details -->
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
 <!-- translation-source-sha256: effc0e3586460f7ca6030654aed8c5302e608126839ea3e74f9771c9dfbda003 ### Edit a Deployment -->

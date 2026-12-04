@@ -317,6 +317,7 @@
       },
       "roleSummary": "{{role}} · TP {{tp}} · {{ready}}/{{desired}} ready",
       "roleAsleep": "{{count}} asleep",
+      "placementWait": "{{role}} replica {{index}} is waiting to be placed",
       "scale": {
         "action": "Scale roles",
         "title": "Scale PD roles",

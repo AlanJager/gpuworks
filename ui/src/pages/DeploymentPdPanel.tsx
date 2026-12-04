@@ -10,6 +10,8 @@ import { replicaCount } from "./DeploymentReplicaActions";
 import { RoleSleepActions } from "./DeploymentSleepControls";
 import { UnitRetryAlert } from "./OrderDialogs";
 import { attemptFailureText } from "../runtimeFailure";
+import { scheduleText } from "./deploy/deploySchedule";
+import DeploymentDetailNotice from "./DeploymentDetailNotice";
 
 // pdStateBadge maps the derived PD state (never persisted, see ADR 0028) to
 // the same Badge status vocabulary the ordinary deployment state column uses.
@@ -21,6 +23,7 @@ function pdStateBadge(state: DeploymentPd["state"]): "success" | "warning" | "de
 
 export default function DeploymentPdPanel({ dep, onChanged }: { dep: Deployment; onChanged: () => void }) {
   const { t } = useTranslation("deployments");
+  const { t: tDeploy } = useTranslation("deploy");
   const [scaleOpen, setScaleOpen] = useState(false);
   const pd = dep.pd;
   if (!pd) return null;
@@ -50,6 +53,11 @@ export default function DeploymentPdPanel({ dep, onChanged }: { dep: Deployment;
             </Tag>
           ))}
         </Space>
+        {pd.roles.map(({ role, units }) => units.map((unit, index) => unit.placement_wait && (
+          <DeploymentDetailNotice key={`${role}/${index}`} type="warning"
+            message={t("detail.pd.placementWait", { role: t(`detail.pd.roleLabel.${role}`), index: index + 1 })}
+            description={scheduleText(tDeploy, unit.placement_wait)} />
+        )))}
         {dep.schedule_capabilities?.sleep.ok && <RoleSleepActions dep={dep} onDone={onChanged} />}
         <PdExhaustedUnits dep={dep} onChanged={onChanged} />
       </div>
