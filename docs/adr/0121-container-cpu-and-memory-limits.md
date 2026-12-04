@@ -1,6 +1,6 @@
 # ADR 0121: 推理容器的 CPU 与内存上限是带类型的启动事实：部署 > 模板 > 站点默认（按卡） > 不限，由运行时执行，执行不了的节点在调度时拒绝
 
-日期：2026-12-04 · 状态：提议中（GWKS-291；产品负责人 2026-12-04 认可设计备忘中的全部建议）
+日期：2026-12-04 · 状态：提议中（GWKS-291；产品负责人 2026-12-04 认可设计备忘中的全部建议）；决策 8、9 由文末「修订（2026-12-04）」补充：部署的模板快照同样带上限，并参与迁移
 
 ## 背景
 
@@ -110,3 +110,25 @@
 - udocker 与 macOS 节点不能承载写了上限的部署；站点默认一旦设了值，这些节点上就只能放明确「不限」的部署。
 - 用 `docker_args` 写过 `--cpus` / `--memory` 的存量部署，迁移后改由新字段表达，在 kube 节点上也能启动了；写过 `--memory-swap` 或 `--memory-reservation` 的部署，下次创建容器时不再有交换空间与软预留，迁移日志逐条列出。
 - 测试：docker 与 nerdctl 的 `info` 夹具取自真实输出（rootful、rootless 有委派、rootless 无委派），断言驱动生成的完整 argv；kube 断言 Pod 的 `limits`；udocker 与 host 断言不声明能力；`planning` 用不开库的表格测试覆盖优先级（每一层的 `-1`）、按卡相乘、需求下限与老 agent 拒绝；迁移的旧数据测试：在迁移前的 schema 里写入带各种 `--cpus`、`--memory`/`-m`、`--cpu-quota`/`--cpu-period`、`--memory-swap`、`--memory-reservation` 与无法解析写法的部署和模板规格，断言迁移后新列的值、`docker_args` 里不再有任何被管理的选项、迁移日志逐条列出删除项，且之后解析启动不再报 `DOCKER_ARG_USE_RESOURCE_FIELD`；L3（docker）真跑一个 512 MiB 上限、分配 1 GiB 的容器，断言实例以带上限参数的 `CONTAINER_OOM_KILLED` 失败。
+
+## 修订（2026-12-04）：部署的模板快照
+
+决策 8、9 只点名了模板规格表 `inference_specs`。但正在运行的部署启动时不读这张表：它按自己的模板快照解析，即 `deployments.template_snapshot`，JSON 类型 `deploy.CatalogSelection`。快照在创建与编辑时从模板规格复制，已经带着模板的 `shm_bytes`、`memlock_unlimited` 与 `docker_args`；启动时快照里的 `docker_args` 原样传下去，不过 `ValidateDockerArgs`。漏掉快照有两个后果：
+
+- 模板的 `docker_args` 里写过 `--memory` 的部署，迁移之后快照里还留着这个选项，等驱动按带类型的上限执行时，容器会拿到两个 `--memory`。
+- 优先级里的模板这一层在启动时没有来源。
+
+1. **快照增加两个键 `cpu_limit_millis`、`memory_limit_bytes`**，取值与模板规格的同名列相同（决策 2：`0` 沿用，`-1` 明确不限，正数是值）。
+   - 创建与编辑时与 `shm_bytes` 一起从模板规格复制。
+   - 启动时模板层取快照里的值，不读模板规格的当前行。这是快照已有的规则：正在运行的部署保留创建时的模板事实，改模板不会悄悄改变已有部署。
+   - 往已有 JSON 里加键与加列同等对待。这两个值是模板作者的决定，推导不出来；快照整体读写，库里不按它们查询，所以不另开列。`template_snapshot` 的列注释同步写明它带这两个键。
+   - 缺这两个键的快照（本修订之前写入的）读作 `0`，即沿用站点默认。迁移会把能换算的值写进去（见第 2 条）。
+2. **第 2 部分的迁移同样改写每个部署快照的 `docker_args`**，换算规则与决策 8 相同：
+   - `--cpus`、`--cpu-quota`/`--cpu-period`、`--memory`/`-m` 换算进快照的两个键；
+   - `--memory-swap`、`--memory-reservation` 以及解析不了的值删除，并写进迁移日志；
+   - 迁移之后快照的 `docker_args` 里不再有任何被管理的选项。
+   - 与部署自己的 `container_overrides.docker_args` 在同一个事务里处理。
+   - 升级同样不触发滚动：迁移直接改库，控制器不比较启动字段（决策 8）。
+3. **旧数据测试补两种快照**：不带这两个键的快照，迁移后两个键读出 `0`；`docker_args` 里仍带 `--memory` 的快照，迁移后 `memory_limit_bytes` 是换算值、`docker_args` 里不再有 `--memory`，之后解析出的启动只有一个内存上限，就是这个值。
+
+实施拆分：第 2 部分分成 2a（agent：驱动执行、能力与原因码；server 还不下发上限，所以运行时什么都不变）与 2b（server：接入 `ResolveLaunch`、能力拒绝、`docker_args` 迁移，包括本修订的快照，以及管理选项与目录导入的拒绝）。部署创建与编辑请求的 `container_resources` 字段（决策 12）随预览 DTO 放在第 3 部分。2a 与 2b 都在下一次切发布线之前合入。

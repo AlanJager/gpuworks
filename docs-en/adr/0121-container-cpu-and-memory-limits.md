@@ -1,6 +1,6 @@
 # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling
 
-Date: 2026-12-04 · Status: Proposed (GWKS-291; the product owner accepted every recommendation of the design memo on 2026-12-04)
+Date: 2026-12-04 · Status: Proposed (GWKS-291; the product owner accepted every recommendation of the design memo on 2026-12-04); decisions 8 and 9 are supplemented by "Amendment (2026-12-04)" at the end: a deployment's template snapshot carries the limits too and is migrated
 
 ## Background
 
@@ -111,8 +111,31 @@ Inference containers start today with no CPU or memory limit. A site that shares
 - Existing deployments that stated `--cpus` / `--memory` in `docker_args` are expressed through the new fields after the migration, and can then start on kube nodes too; deployments that stated `--memory-swap` or `--memory-reservation` have no swap and no soft reservation once their container is next created, and the migration log lists each of them.
 - Tests: docker and nerdctl `info` fixtures are taken from real output (rootful, rootless with delegation, rootless without), and the full argv the drivers produce is asserted; kube asserts the pod's `limits`; udocker and host assert that the capability is not declared; `planning` covers precedence (`-1` at every layer), per-card multiplication, the need floors and the older-agent refusal with table tests that open no database; the migration's old-data test writes deployments and template specs with every kind of `--cpus`, `--memory`/`-m`, `--cpu-quota`/`--cpu-period`, `--memory-swap`, `--memory-reservation` and an unparseable spelling into the pre-migration schema, and asserts the new columns' values, that no managed option remains in `docker_args`, that the migration log lists each removal, and that resolving a launch afterwards no longer reports `DOCKER_ARG_USE_RESOURCE_FIELD`; L3 (docker) really runs a container with a 512 MiB limit that allocates 1 GiB and asserts that the instance fails with `CONTAINER_OOM_KILLED` carrying the limit param.
 
-<!-- translation-source-sha256: b3daac26ac2034070bead9735005f09fa23825816771245acfd7dd3d7076dc5d # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling -->
+## Amendment (2026-12-04): The Deployment's Template Snapshot
+
+Decisions 8 and 9 named only the template spec table `inference_specs`. A running deployment does not read that table at launch, though: it resolves against its own template snapshot, `deployments.template_snapshot`, a JSON `deploy.CatalogSelection`. The snapshot is copied from the template spec at create and edit and already carries the template's `shm_bytes`, `memlock_unlimited` and `docker_args`; at launch the snapshot's `docker_args` are passed on as they are, without `ValidateDockerArgs`. Leaving the snapshot out has two consequences:
+
+- A deployment whose template's `docker_args` had `--memory` keeps that option in its snapshot after the migration, and once the drivers enforce the typed limits its container would get two `--memory` options.
+- The template layer of the precedence has no source at launch.
+
+1. **The snapshot gains two keys, `cpu_limit_millis` and `memory_limit_bytes`**, with the same values as the template spec's columns of the same name (decision 2: `0` inherits, `-1` is explicitly none, a positive number is the value).
+   - They are copied from the template spec at create and edit, together with `shm_bytes`.
+   - At launch the template layer takes the snapshot's values and does not read the template spec's current row. This is the snapshot's existing rule: a running deployment keeps the template facts it was created with, and editing a template does not silently change existing deployments.
+   - Adding keys to an existing JSON counts the same as adding columns. The two values are the template author's decisions and cannot be derived; the snapshot is read and written whole and the database never queries by them, so they get no columns of their own. The column comment of `template_snapshot` is updated to say it carries these two keys.
+   - A snapshot without the keys (written before this amendment) reads as `0`, that is, it inherits the site default. The migration writes in the values it can convert (item 2).
+2. **The part 2 migration also rewrites each deployment snapshot's `docker_args`**, with the same conversion rules as decision 8:
+   - `--cpus`, `--cpu-quota`/`--cpu-period` and `--memory`/`-m` are converted into the snapshot's two keys;
+   - `--memory-swap`, `--memory-reservation` and values that cannot be parsed are removed and written to the migration log;
+   - after the migration no managed option is left in the snapshot's `docker_args`.
+   - It runs in the same transaction as the deployment's own `container_overrides.docker_args`.
+   - The upgrade does not roll anything either: the migration writes the database directly, and the controller does not compare launch fields (decision 8).
+3. **The old-data test adds two snapshots**: one without the two keys, whose keys read `0` after the migration; and one whose `docker_args` still carry `--memory`, whose `memory_limit_bytes` is the converted value after the migration with no `--memory` left in `docker_args`, so that the launch resolved afterwards has exactly one memory limit, that value.
+
+Implementation split: part 2 is split into 2a (agent: driver enforcement, the capability and the reason codes; the server does not send limits yet, so nothing changes at runtime) and 2b (server: wiring into `ResolveLaunch`, the capability refusal, the `docker_args` migration including this amendment's snapshots, and the refusal of the managed options and of catalog import). The `container_resources` field of the deployment create and edit requests (decision 12) goes in part 3 with the preview DTO. Both 2a and 2b merge before the next release cut.
+
+<!-- translation-source-sha256: e71af2dbb90b961205ff14377ee39c8fb852c7c4462d7b2e2dfe6bb90a35eb3e # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling -->
 <!-- translation-source-sha256: 4f8200a7578fe221a27e835b056136fec10f2adef305dcdd7e324a320048d123 ## Background -->
 <!-- translation-source-sha256: a83aba28bf2643b73951142bbaef41a45417e61375bd57a42734c3d8f4f090bf ## Decision -->
 <!-- translation-source-sha256: 27b27b66f9d9403471128bc3d845ff47adbc088be780b498789ea26335aeefbc ## Trade-offs -->
-<!-- translation-source-sha256: 2eb813b5250a9164be007a2196fdedbf6c9a51a60498c803bcecc4395068c43c ## Consequences -->
+<!-- translation-source-sha256: 043c5932cf5517775a4b8ec4ce95d22ddb3043f484685cae64e7b3597ff1047a ## Consequences -->
+<!-- translation-source-sha256: 9a579d9bcd11346fb88eede272fb3e7d114771647a833e0947a06141b4cb278f ## Amendment (2026-12-04): The Deployment's Template Snapshot -->
