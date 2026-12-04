@@ -1,6 +1,6 @@
 # ADR 0101: 核心路由各自声明动作；核心给出角色上限，扩展只能按租户与账号收紧
 
-日期：2026-12-02 · 状态：提议中（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 2、3 步与 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2；修订 [ADR 0081](0081-role-gated-plugin-routes.md) 决策 6（拒绝码 `PLUGIN_ACTION_FORBIDDEN` 改为 `ACTION_NOT_ALLOWED`）、决策 9 与它的实施顺序第 1 步；把以 `role` 为 `admin` 为条件的契约改为平台管理员：ADR 0081 决策 1、5，[ADR 0085](0085-external-identity-connectors.md) 决策 4（`IDENTITY_PROTECTED_USER`），ADR 0071 决策 11（插件管理路由）；表的类别规则沿用 [ADR 0071](0071-installable-extensions.md) 决策 8 到 11；资源归属的分类见 [ADR 0099](0099-resource-ownership-classified.md)）
+日期：2026-12-02 · 状态：已接受，第 1、2 步已实施，其余尚未实施（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 2、3 步与 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2；修订 [ADR 0081](0081-role-gated-plugin-routes.md) 决策 6（拒绝码 `PLUGIN_ACTION_FORBIDDEN` 改为 `ACTION_NOT_ALLOWED`）、决策 9 与它的实施顺序第 1 步；把以 `role` 为 `admin` 为条件的契约改为平台管理员：ADR 0081 决策 1、5，[ADR 0085](0085-external-identity-connectors.md) 决策 4（`IDENTITY_PROTECTED_USER`），ADR 0071 决策 11（插件管理路由）；表的类别规则沿用 [ADR 0071](0071-installable-extensions.md) 决策 8 到 11；资源归属的分类见 [ADR 0099](0099-resource-ownership-classified.md)）
 
 ## 背景
 
