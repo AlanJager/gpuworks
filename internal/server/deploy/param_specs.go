@@ -158,21 +158,24 @@ var sglangKVCacheDtypes = options("auto", "bfloat16", "fp8_e4m3", "fp8_e5m2", "m
 // the engine as written. Refresh them when a runner image moves to a newer
 // engine.
 var (
-	vllmToolCallParsers    = []string{"apertus", "cohere_command3", "cohere_command4", "deepseek_v3", "deepseek_v31", "deepseek_v32", "deepseek_v4", "deepseek_v41", "dots", "ernie45", "functiongemma", "gemma4", "gigachat3", "glm45", "glm47", "granite", "granite-20b-fc", "granite4", "hermes", "hunyuan_a13b", "hy_v3", "hy_v4", "inkling", "internlm", "jamba", "k2_horizon", "kimi_k2", "kimi_k3", "lfm2", "ling3", "llama3_json", "llama4_json", "llama4_pythonic", "longcat", "mimo", "minicpm5", "minimax_m2", "minimax_m3", "mistral", "muse_glimmer", "olmo3", "openai", "phi4_mini_json", "poolside_v1", "pythonic", "qwen3_coder", "qwen3_xml", "seed_oss", "step3", "step3p5", "xlam"}
-	vllmReasoningParsers   = []string{"cohere_command3", "cohere_command4", "deepseek_r1", "deepseek_v3", "deepseek_v4", "deepseek_v41", "ernie45", "gemma4", "glm45", "glm47", "granite", "granite_thinking_parser", "holo2", "hunyuan_a13b", "hy_v3", "hy_v4", "inkling", "k2_horizon", "kimi_k2", "kimi_k3", "ling3", "mimo", "minimax_m2", "minimax_m2_append_think", "minimax_m3", "mistral", "muse_glimmer", "nemotron_v3", "olmo3", "openai_gptoss", "poolside_v1", "qwen3", "seed_oss", "step3", "step3p5"}
-	sglangToolCallParsers  = []string{"apertus2509", "cohere_command4", "deepseekv3", "deepseekv31", "deepseekv32", "deepseekv4", "deepseekv41", "dots", "gemma4", "gigachat3", "gigachat35", "glm", "glm45", "glm47", "gpt-oss", "hermes", "hunyuan", "inkling", "interns1", "iquest_q1", "k2_horizon", "kimi_k2", "kimi_k3", "lfm2", "ling3", "llama3", "mimo", "minicpm5", "minimax-m2", "minimax-m3", "mistral", "muse", "nanbeige", "poolside_v1", "pythonic", "qwen", "qwen25", "qwen3_coder", "spark25", "step3", "step3p5", "trinity"}
-	sglangReasoningParsers = []string{"apertus2509", "cohere_command4", "deepseek-r1", "deepseek-v3", "deepseek-v4", "deepseek-v41", "dots", "gemma4", "gigachat35", "glm45", "gpt-oss", "granite_thinking_parser", "hunyuan", "inkling", "interns1", "iquest_q1", "k2_horizon", "kimi", "kimi_k2", "kimi_k3", "ling3", "mimo", "minimax", "minimax-append-think", "minimax-m3", "mistral", "muse", "nanbeige", "nemotron_3", "poolside_v1", "qwen3", "qwen3-thinking", "step3", "step3p5"}
+	vllmToolCallParsers    = []string{"apertus", "cohere_command3", "cohere_command4", "deepseek_v3", "deepseek_v31", "deepseek_v32", "deepseek_v4", "deepseek_v41", "dots", "ernie45", "functiongemma", "gemma4", "gigachat3", "glm45", "glm47", "granite", "granite-20b-fc", "granite4", "hermes", "hunyuan_a13b", "hy_v3", "hy_v4", "inkling", "internlm", "jamba", "k2_horizon", "kimi_k2", "kimi_k3", "lfm2", "ling3", "llama3_json", "llama4_json", "llama4_pythonic", "longcat", "mimo", "minicpm5", "minimax_m2", "minimax_m3", "mistral", "muse_glimmer", "olmo3", "openai", "phi4_mini_json", "poolside_v1", "pythonic", "qwen3_coder", "qwen3_xml", "qwen4", "seed_oss", "step3", "step3p5", "xlam"}
+	vllmReasoningParsers   = []string{"cohere_command3", "cohere_command4", "deepseek_r1", "deepseek_v3", "deepseek_v4", "deepseek_v41", "ernie45", "gemma4", "glm45", "glm47", "granite", "granite_thinking_parser", "holo2", "hunyuan_a13b", "hy_v3", "hy_v4", "inkling", "k2_horizon", "kimi_k2", "kimi_k3", "ling3", "mimo", "minimax_m2", "minimax_m2_append_think", "minimax_m3", "mistral", "muse_glimmer", "nemotron_v3", "olmo3", "openai_gptoss", "poolside_v1", "qwen3", "qwen4", "seed_oss", "step3", "step3p5"}
+	sglangToolCallParsers  = []string{"apertus2509", "auto", "beam", "cohere_command4", "deepseekv3", "deepseekv31", "deepseekv32", "deepseekv4", "deepseekv41", "dots", "ernie55", "flint", "gemma4", "gigachat3", "gigachat35", "gigachat4", "glm", "glm45", "glm47", "gpt-oss", "granite_toolcall_parser", "hermes", "hunyuan", "inkling", "inkling2", "interns1", "iquest_q1", "k2_horizon", "kimi_k2", "kimi_k3", "lfm2", "ling3", "llama3", "mimo", "minicpm5", "minimax-m2", "minimax-m3", "mistral", "muse", "nanbeige", "poolside_v1", "pythonic", "qwen", "qwen25", "qwen3_coder", "qwen4", "response_template", "spark25", "step3", "step3p5", "trinity", "xing4_0"}
+	sglangReasoningParsers = []string{"apertus2509", "auto", "beam", "cohere_command4", "deepseek-r1", "deepseek-v3", "deepseek-v4", "deepseek-v41", "dots", "ernie55", "flint", "gemma4", "gigachat35", "gigachat4", "glm45", "gpt-oss", "granite_thinking_parser", "hunyuan", "inkling", "interns1", "iquest_q1", "k2_horizon", "kimi", "kimi_k2", "kimi_k3", "ling3", "mimo", "minimax", "minimax-append-think", "minimax-m3", "mistral", "muse", "nanbeige", "nemotron_3", "poolside_v1", "qwen3", "qwen3-thinking", "qwen4", "response_template", "step3", "step3p5", "xing4_0"}
 )
 
 // sglangSpeculativeAlgorithms is SGLang's own vocabulary, spelled as SGLang
 // spells it: its model hooks compare the raw --speculative-algorithm string
 // against upper-case names before normalizing it, so "dspark" fails an
 // assertion that "DSPARK" passes. MTP is NEXTN there and a separate draft
-// model is STANDALONE; vLLM's method names are not SGLang algorithms. The list
+// model is STANDALONE; vLLM's method names are not SGLang algorithms. The
+// names are SGLang's SpeculativeAlgorithm members (0.5.23/0.5.24) plus the
+// NEXTN alias; DFLASH also needs its draft flags (--speculative-draft-model-path,
+// --speculative-dflash-block-size), which pass through as arguments. The list
 // stays closed for SGLang (ClosedFor): a stored configuration renames vLLM's
 // names to these (storedValueRenames), which only holds while a value outside
 // the list is never read into the field.
-var sglangSpeculativeAlgorithms = options("EAGLE", "EAGLE3", "NEXTN", "DSPARK", "NGRAM", "STANDALONE")
+var sglangSpeculativeAlgorithms = options("EAGLE", "EAGLE3", "NEXTN", "DFLASH", "DSPARK", "UNO", "FROZEN_KV_MTP", "NGRAM", "STANDALONE")
 
 // vllmSpeculativeMethods are suggestions for the form's combobox, like the
 // parser lists above, not a gate: any other method, typed or in a template,

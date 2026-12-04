@@ -15,6 +15,7 @@ func TestSGLangSpeculativeAlgorithmReachesTheEngineInItsOwnSpelling(t *testing.T
 	for _, tc := range []struct{ written, want string }{
 		{"DSPARK", "DSPARK"}, {"NEXTN", "NEXTN"}, {"EAGLE", "EAGLE"},
 		{"dspark", "DSPARK"}, {"eagle3", "EAGLE3"}, {"Standalone", "STANDALONE"},
+		{"DFLASH", "DFLASH"}, {"dflash", "DFLASH"}, {"frozen_kv_mtp", "FROZEN_KV_MTP"}, {"UNO", "UNO"},
 	} {
 		raw, residual, err := ReverseArgs(EngineSGLang, []string{"--speculative-algorithm", tc.written})
 		if err != nil || len(residual) != 0 || raw["speculative_algorithm"] != tc.want {

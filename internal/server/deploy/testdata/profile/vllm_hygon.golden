@@ -617,6 +617,7 @@
         "openai_gptoss",
         "poolside_v1",
         "qwen3",
+        "qwen4",
         "seed_oss",
         "step3",
         "step3p5"
@@ -847,6 +848,13 @@
           }
         },
         {
+          "value": "qwen4",
+          "label": {
+            "en": "Qwen4",
+            "zh": "Qwen4"
+          }
+        },
+        {
           "value": "seed_oss",
           "label": {
             "en": "seed_oss",
@@ -932,6 +940,7 @@
         "pythonic",
         "qwen3_coder",
         "qwen3_xml",
+        "qwen4",
         "seed_oss",
         "step3",
         "step3p5",
@@ -1265,6 +1274,13 @@
           "label": {
             "en": "qwen3_xml",
             "zh": "qwen3_xml"
+          }
+        },
+        {
+          "value": "qwen4",
+          "label": {
+            "en": "Qwen4",
+            "zh": "Qwen4"
           }
         },
         {

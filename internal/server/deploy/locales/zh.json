@@ -75,7 +75,8 @@
       "qwen3": "Qwen3",
       "seed_oss": "seed_oss",
       "step3": "Step3",
-      "step3p5": "step3p5"
+      "step3p5": "step3p5",
+      "qwen4": "Qwen4"
     }
   },
   "tool_call_parser": {
@@ -131,7 +132,8 @@
       "seed_oss": "seed_oss",
       "step3": "step3",
       "step3p5": "step3p5",
-      "xlam": "xlam"
+      "xlam": "xlam",
+      "qwen4": "Qwen4"
     }
   },
   "enable_auto_tool_choice": {
@@ -271,7 +273,10 @@
       "NEXTN": "NextN（MTP）",
       "DSPARK": "DSpark",
       "NGRAM": "N-gram",
-      "STANDALONE": "独立草稿模型"
+      "STANDALONE": "独立草稿模型",
+      "DFLASH": "DFlash",
+      "UNO": "UNO",
+      "FROZEN_KV_MTP": "Frozen KV MTP"
     }
   },
   "speculative_draft_model": {
