@@ -29,6 +29,10 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 		{"entry-generation", "entry", "no_business_generation"},
 		{"epoch", "post_sql", "epoch_changed"},
 		{"headroom", "final_publish", "headroom"},
+		{"headroom-before-read", "before_read", "headroom"},
+		{"owner-changed", "post_sql", "proof_owner_changed"},
+		{"owner-removed", "post_sql", "proof_owner_changed"},
+		{"stopped", "post_sql", "stopped"},
 		{"success", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,14 +72,24 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 				if published.Add(1) != 1 {
 					return
 				}
-				if tc.name == "epoch" {
+				switch tc.name {
+				case "epoch":
 					e.Invalidate(closeMaterialPass)
+				case "owner-changed":
+					gate.setMaterialEligibility(newMaterialEligibility(nil, nil, materialReproofInterval))
+				case "owner-removed":
+					gate.setMaterialEligibility(nil)
+				case "stopped":
+					e.Stop()
 				}
 				if tc.name == "headroom" {
 					age.Store(int64(materialEligibilityWindow - store.ClusterMembershipGrantTimeout + time.Nanosecond))
 				}
 			})
 			gate.setBusinessHandler(memberServiceHandler(api.Router(api.Deps{Store: st, AuthSigner: signer}), &App{store: st, memberState: memberState{materialEligibility: e}}, nil))
+			if tc.name == "headroom-before-read" {
+				age.Store(int64(materialEligibilityWindow - store.ClusterMembershipGrantTimeout + time.Nanosecond))
+			}
 			if tc.name == "entry-proof" {
 				e.Invalidate(closeMaterialPass)
 			} else if tc.name == "entry-generation" {
@@ -92,7 +106,7 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 				t.Fatal("diagnostic changed the request ID")
 			}
 			want, wantReads := http.StatusServiceUnavailable, int32(1)
-			if strings.HasPrefix(tc.name, "entry-") {
+			if strings.HasPrefix(tc.name, "entry-") || tc.name == "headroom-before-read" {
 				wantReads = 0
 			}
 			if tc.name == "success" {
@@ -123,7 +137,8 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 			}
 			// The rejection names its reason; the log line keeps the gate's own word.
 			refusal := map[string]string{"proof_missing": refusalProofMissing, "no_business_generation": refusalNoGeneration,
-				"epoch_changed": refusalProofEpochChanged, "headroom": refusalProofHeadroom}[tc.reason]
+				"epoch_changed": refusalProofEpochChanged, "headroom": refusalProofHeadroom,
+				"proof_owner_changed": refusalProofOwnerChanged, "stopped": refusalProofStopped}[tc.reason]
 			if refusal == "" {
 				t.Fatalf("no refusal code expected for the reason %q", tc.reason)
 			}
@@ -154,7 +169,7 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 			} else if value, ok := record["elapsed_ms"].(float64); !ok || value < 0 || value > 60000 {
 				t.Fatal("unbounded elapsed diagnostic")
 			}
-			if tc.name == "headroom" {
+			if tc.reason == "headroom" {
 				if value, ok := record["remaining_ms"].(float64); !ok || value < 0 || value >= 5000 || record["required_ms"] != float64(5000) {
 					t.Fatalf("missing exact headroom diagnostic: %v", record)
 				}

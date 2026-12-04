@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -39,11 +40,18 @@ func newJournalledMaterialEligibility(a *App, log *slog.Logger, now func() time.
 		return ready, err
 	}
 	eligibility := newMaterialEligibility(now, prove, materialReproofInterval)
-	eligibility.setIdleRest(materialIdleReproofRest)
+	eligibility.setProofTiming(processMaterialProofTiming())
 	if a != nil {
 		eligibility.setOnOutcome(func(proved bool) { a.admissionJournal.outcome(log, proved) })
 	}
 	return eligibility
+}
+
+// processMaterialProofTiming is the proof timing of the storage tier this
+// process runs: the tier its installation records, or for a joining member
+// the one the cluster told it, set before the database node starts.
+func processMaterialProofTiming() materialProofTiming {
+	return materialProofTimingFor(cluster.ProcessStorageTier())
 }
 
 // CandidateMemberReady proves that this closed App is currently admitted and

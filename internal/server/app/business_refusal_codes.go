@@ -41,9 +41,8 @@ const (
 	refusalProofHeadroom      = "proof_headroom"              // readiness only: the proof ends too soon to advertise
 	refusalProofEpochChanged  = "proof_epoch_changed"         // readiness only: admission changed under the probe
 	refusalProofOwnerChanged  = "proof_owner_changed"         // readiness only: another proof worker took over
-	refusalRenewalUnavailable = "renewal_unavailable"         // readiness only: no renewal restored the headroom
 	refusalRequestCanceled    = "request_canceled"            // readiness only: the probe was cancelled
-	refusalRequestDeadline    = "request_deadline"            // readiness only: the probe ran out of time
+	refusalRequestDeadline    = "request_deadline"            // readiness only: the business read missed the tier's check bound
 	refusalNoKnownLeader      = "no_known_leader"             // no leader was observed in the last few seconds
 	refusalNotTheLeader       = "not_the_leader"              // a forwarded request reached a member that does not lead
 	refusalLeaderUnreachable  = "leader_unreachable"          // the request could not be forwarded to the leader
@@ -65,7 +64,7 @@ var businessRefusalCodes = []string{
 	refusalSessionsUnroutable, refusalTargetNotCurrent,
 	refusalProofNotEligible, refusalProofMissing, refusalProofExpired, refusalProofStopped,
 	refusalProofRunCanceled, refusalProofCanceled, refusalMemberRevoked, refusalIdentityConflict, refusalProofHeadroom, refusalProofEpochChanged,
-	refusalProofOwnerChanged, refusalRenewalUnavailable, refusalRequestCanceled, refusalRequestDeadline,
+	refusalProofOwnerChanged, refusalRequestCanceled, refusalRequestDeadline,
 	refusalNoKnownLeader, refusalNotTheLeader, refusalLeaderUnreachable,
 	refusalPeerUnidentified, refusalForwardNotReady, refusalPeerUndecided, refusalPeerNotAdmitted,
 	refusalStopping, refusalOther,
