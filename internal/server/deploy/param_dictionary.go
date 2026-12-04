@@ -71,9 +71,6 @@ func engineParams(engine string) map[string]engineParam {
 		spec.Aliases = definition.Aliases
 		spec.Options = definition.optionsFor(engine)
 		spec.Enum = optionValues(spec.Options)
-		if containsString(definition.ClosedFor, engine) {
-			spec.Type, spec.Control = "enum", "select"
-		}
 		value := definition.Default
 		if override, ok := definition.DefaultByEngine[engine]; ok {
 			value = override

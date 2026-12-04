@@ -120,10 +120,6 @@ type paramDefinition struct {
 	Aliases map[string]string
 	// DefaultByEngine overrides Default for the named engines.
 	DefaultByEngine map[string]any
-	// ClosedFor names the engines where a free-text row with options is a
-	// closed list (an enum picked from a select) instead of a combobox: a
-	// value none of the options names is refused there rather than passed.
-	ClosedFor []string
 }
 
 func number(value float64) *float64 { return &value }
@@ -171,10 +167,11 @@ var (
 // model is STANDALONE; vLLM's method names are not SGLang algorithms. The
 // names are SGLang's SpeculativeAlgorithm members (0.5.23/0.5.24) plus the
 // NEXTN alias; DFLASH also needs its draft flags (--speculative-draft-model-path,
-// --speculative-dflash-block-size), which pass through as arguments. The list
-// stays closed for SGLang (ClosedFor): a stored configuration renames vLLM's
-// names to these (storedValueRenames), which only holds while a value outside
-// the list is never read into the field.
+// --speculative-dflash-block-size), which pass through as arguments. Like the
+// parser lists these are suggestions: a name none of them matches (a newer
+// build's algorithm, a plugin) reaches --speculative-algorithm as written, a
+// known name in another case takes SGLang's spelling, and vLLM's mtp and
+// draft_model become NEXTN and STANDALONE (storedValueRenames).
 var sglangSpeculativeAlgorithms = options("EAGLE", "EAGLE3", "NEXTN", "DFLASH", "DSPARK", "UNO", "FROZEN_KV_MTP", "NGRAM", "STANDALONE")
 
 // vllmSpeculativeMethods are suggestions for the form's combobox, like the
@@ -231,7 +228,7 @@ var parameterDefinitions = []paramDefinition{
 	{ParamDefinition: ParamDefinition{Key: "trust_remote_code", Type: "boolean", Control: "switch", Group: "model", Default: false}, Flags: map[string]flagPair{EngineVLLM: {On: "--trust-remote-code"}, EngineSGLang: {On: "--trust-remote-code"}}},
 	{ParamDefinition: ParamDefinition{Key: "reasoning_parser", Type: "string", Control: "combobox", Group: "model", Options: technicalOptions(vllmReasoningParsers...), Layout: "quick", Order: 31}, Flags: map[string]flagPair{EngineVLLM: {On: "--reasoning-parser"}, EngineSGLang: {On: "--reasoning-parser"}}, Options: map[string][]ParamOption{EngineSGLang: technicalOptions(sglangReasoningParsers...)}},
 	{ParamDefinition: ParamDefinition{Key: "tool_call_parser", Type: "string", Control: "combobox", Group: "model", Options: technicalOptions(vllmToolCallParsers...), Layout: "quick", Order: 30}, Flags: map[string]flagPair{EngineVLLM: {On: "--tool-call-parser"}, EngineSGLang: {On: "--tool-call-parser"}}, Options: map[string][]ParamOption{EngineSGLang: technicalOptions(sglangToolCallParsers...)}},
-	{ParamDefinition: ParamDefinition{Key: "enable_auto_tool_choice", Type: "boolean", Control: "switch", Group: "model", Default: false}, Flags: map[string]flagPair{EngineVLLM: {On: "--enable-auto-tool-choice"}, EngineSGLang: {On: "--enable-auto-tool-choice"}}},
+	{ParamDefinition: ParamDefinition{Key: "enable_auto_tool_choice", Type: "boolean", Control: "switch", Group: "model", Default: false, Layout: "quick", Order: 32}, Flags: map[string]flagPair{EngineVLLM: {On: "--enable-auto-tool-choice"}, EngineSGLang: {On: "--enable-auto-tool-choice"}}},
 	{ParamDefinition: ParamDefinition{Key: "limit_mm_per_prompt", Type: "json", Control: "json", Group: "multimodal", MultimodalOnly: true}, Flags: map[string]flagPair{EngineVLLM: {On: "--limit-mm-per-prompt"}}},
 	{ParamDefinition: ParamDefinition{Key: "mm_processor_kwargs", Type: "json", Control: "json", Group: "multimodal", MultimodalOnly: true}, Flags: map[string]flagPair{EngineVLLM: {On: "--mm-processor-kwargs"}}},
 	{ParamDefinition: ParamDefinition{Key: "media_io_kwargs", Type: "json", Control: "json", Group: "multimodal", MultimodalOnly: true}, Flags: map[string]flagPair{EngineVLLM: {On: "--media-io-kwargs"}}},
@@ -289,7 +286,7 @@ var parameterDefinitions = []paramDefinition{
 	// form: turning it off means emitting nothing.
 	{OmitDefault: true, ParamDefinition: ParamDefinition{Key: "enforce_eager", Type: "boolean", Control: "switch", Group: "performance", Default: false, Layout: "quick", Order: 35}, Flags: map[string]flagPair{EngineVLLM: {On: "--enforce-eager"}, EngineSGLang: {On: "--disable-cuda-graph"}}},
 
-	{ParamDefinition: ParamDefinition{Key: "speculative_algorithm", Type: "string", Control: "combobox", Group: "speculative", Options: options(vllmSpeculativeMethods...), Layout: "quick", Order: 32}, Flags: map[string]flagPair{EngineVLLM: {On: "--speculative-config", Composed: true}, EngineSGLang: {On: "--speculative-algorithm"}}, Options: map[string][]ParamOption{EngineSGLang: sglangSpeculativeAlgorithms}, ClosedFor: []string{EngineSGLang}},
+	{ParamDefinition: ParamDefinition{Key: "speculative_algorithm", Type: "string", Control: "combobox", Group: "speculative", Options: options(vllmSpeculativeMethods...), Layout: "quick", Order: 32}, Flags: map[string]flagPair{EngineVLLM: {On: "--speculative-config", Composed: true}, EngineSGLang: {On: "--speculative-algorithm"}}, Options: map[string][]ParamOption{EngineSGLang: sglangSpeculativeAlgorithms}},
 	{ParamDefinition: ParamDefinition{Key: "speculative_draft_model", Type: "string", Control: "text", Group: "speculative"}, Flags: map[string]flagPair{EngineVLLM: {On: "--speculative-config", Composed: true}, EngineSGLang: {On: "--speculative-draft-model-path"}}},
 	{ParamDefinition: ParamDefinition{Key: "speculative_tokens", Type: "integer", Control: "number", Group: "speculative", Min: number(1), Step: number(1)}, Flags: map[string]flagPair{EngineVLLM: {On: "--speculative-config", Composed: true}, EngineSGLang: {On: "--speculative-num-draft-tokens"}}},
 	{ParamDefinition: ParamDefinition{Key: "speculative_num_steps", Type: "integer", Control: "number", Group: "speculative", Min: number(1), Step: number(1)}, Flags: map[string]flagPair{EngineSGLang: {On: "--speculative-num-steps"}}},

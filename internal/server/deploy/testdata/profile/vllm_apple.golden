@@ -1335,7 +1335,9 @@
       },
       "engines": [
         "vllm"
-      ]
+      ],
+      "layout": "quick",
+      "order": 32
     },
     {
       "key": "limit_mm_per_prompt",

@@ -1421,7 +1421,9 @@
       },
       "engines": [
         "sglang"
-      ]
+      ],
+      "layout": "quick",
+      "order": 32
     },
     {
       "key": "gpu_memory_utilization",
@@ -1646,8 +1648,8 @@
         "en": "Speculative Decoding Algorithm",
         "zh": "投机解码算法"
       },
-      "type": "enum",
-      "control": "select",
+      "type": "string",
+      "control": "combobox",
       "group": "speculative",
       "enum": [
         "EAGLE",
