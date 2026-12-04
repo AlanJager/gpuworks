@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -604,6 +605,14 @@ func (s *Store) UpdateInstanceStatusFromNode(nodeID uint, st proto.InstanceStatu
 }
 
 func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) error {
+	return s.applyInstanceStatus(inst, st, true)
+}
+
+// applyInstanceStatus writes a status report to inst's row. With
+// skipUnchanged, a report that changes nothing is not written
+// (reportChangesNothing); without, every report is, as before that check
+// existed, which its parity test compares against.
+func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, skipUnchanged bool) error {
 	if st.RuntimeFailure != nil && st.RuntimeFailure.Peers != nil {
 		// Only the server puts the other ranks' output on a failure
 		// (AddFailurePeers, the controller's generation failure): an
@@ -667,20 +676,17 @@ func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) er
 		updates["transcription_served"] = served
 	}
 	if st.RuntimeObservation != nil {
-		observation, err := json.Marshal(st.RuntimeObservation)
+		// The image the container was created from is what the replica runs,
+		// whichever registry it came from and whether or not the catalog
+		// knows it: comparing replicas reads image_digest_id. Only a content
+		// digest identifies it: nerdctl reports the image's name in that
+		// field, which every replica of a deployment shares whatever it runs.
+		observed, err := observationUpdates(st.RuntimeObservation, time.Now().UTC())
 		if err != nil {
 			return err
 		}
-		now := time.Now().UTC()
-		updates["runtime_observation"] = string(observation)
-		updates["runtime_observation_received_at"] = now
-		// The image the container was created from is what the replica runs,
-		// whichever registry it came from and whether or not the catalog
-		// knows it: comparing replicas reads this. Only a content digest
-		// identifies it: nerdctl reports the image's name in that field, which
-		// every replica of a deployment shares whatever it runs.
-		if imageID := strings.TrimSpace(st.RuntimeObservation.Container.ImageID); strings.HasPrefix(imageID, "sha256:") {
-			updates["image_digest_id"] = imageID
+		for column, value := range observed {
+			updates[column] = value
 		}
 	}
 	if len(st.GPUIdents) > 0 {
@@ -739,6 +745,13 @@ func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) er
 	}
 	if st.State != proto.InstStopped {
 		blockedStates = append(blockedStates, proto.InstDraining)
+	}
+	// A report that would rewrite the row with what it holds (an adopting
+	// agent's running result, mostly) only announces the instance's progress,
+	// as the write below would have done.
+	if skipUnchanged && !slices.Contains(blockedStates, inst.State) && reportChangesNothing(inst, st, updates) {
+		s.Bus.PublishChange("instance", st.UUID, bus.ReasonProgress)
+		return nil
 	}
 	var rowsAffected int64
 	rolledBack := false
