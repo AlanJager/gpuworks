@@ -1,6 +1,6 @@
 # ADR 0091: While the Whole Server Is Limited, Writes That Only Reduce Usage Are Served: a Closed List of Routes, Judged From the Body Where the Effect Depends on It
 
-Date: 2026-12-01 · Status: Accepted (adds to the route classification of the whole server's availability in [Extension Points](../dev/extensions.md#整台-server-的可用性); read with [ADR 0071](0071-installable-extensions.md) decision 13, "running work is never interrupted")
+Date: 2026-12-01 · Status: Accepted (adds to the route classification of the whole server's availability in [Extension Points](../dev/extensions.md#整台-server-的可用性); read with [ADR 0071](0071-installable-extensions.md) decision 13, "running work is never interrupted"); amended 2026-12-04: while read-only, the upkeep writes (settings, API keys, waking) are served too
 
 ## Background
 
@@ -59,10 +59,69 @@ The availability authority that sets the limit (outside this repository) has dec
 
 Implemented: `platformReducingWrites` and its three judges, the reducing class and the body read in `platformGuard`, the comparison with the store in `scaleReplicas` while limited, the contract test `TestReducingWritesAreServedUnderAnyPlatformLimit` and the core-side tests, and the descriptions in [Extension Points](../dev/extensions.md#整台-server-的可用性) and the [API reference](../reference/api.md).
 
-<!-- translation-source-sha256: 0eb344f7e7df03101a83c1618ddf1296c2f586d06ee0a0061c530111620f1946 # ADR 0091: While the Whole Server Is Limited, Writes That Only Reduce Usage Are Served: a Closed List of Routes, Judged From the Body Where the Effect Depends on It -->
+## Amendment (2026-12-04): While Read-Only, Upkeep Writes Are Served Too: Settings, API Keys and Waking
+
+### Background
+
+Read-only exists only to keep new things from coming in: what already runs keeps running and keeps answering on the data plane. Yet on a read-only server an operator could not even do that much: changing a setting, giving a new API key to a model that already runs, or waking a sleeping deployment were all refused with 403 as changes. A sleeping deployment therefore slept until the limit was lifted; the data plane answered, but clients could not get a new key; and every save on the settings page failed. The availability authority that sets the limit (outside this repository) tells its users that "only new nodes, new deployments and scale-ups are refused; stopping, deleting and scaling down keep working", and the server refused more than that.
+
+The availability authority that sets the limit has decided: while read-only, waking, settings writes and API key management are served; new nodes, new deployments and scale-ups stay refused; locked is unchanged.
+
+### Decision
+
+1. **Upkeep writes are a second closed category: served while read-only, refused while locked.** They make the server run nothing more and give new work no node, card or replica it did not have: they either configure what is already there, or put a replica that is already counted back on its own cards. Like the reducing writes, the category is decided route by route, never inferred from a method or a route name; the list is in `internal/server/api/platform_limit_upkeep.go` (`platformUpkeepWrites`), and today it is these twenty-five:
+
+   | Route | What it is |
+   |---|---|
+   | `POST /api/v1/deployments/{id}/wake` | Wake a deployment (including `role`, `partial`, `wait`, `yield`) |
+   | `POST /api/v1/instances/{uuid}/wake` | Wake one replica |
+   | `POST /api/v1/deployments/{id}/wake-on-request` | Let requests wake the held sleepers; wakes nothing itself |
+   | `DELETE /api/v1/deployments/{id}/wake-waiting` | Withdraw the wakes waiting for room |
+   | `PUT /api/v1/settings/{key}` | Generic settings |
+   | `PATCH /api/v1/security/settings` | Security switches |
+   | `PATCH /api/v1/branding` | Branding |
+   | `PUT /api/v1/data-retention` | Data retention |
+   | `PUT /api/v1/telemetry/export`, `POST /api/v1/telemetry/export/test` | Telemetry export, and the test of the collector before saving |
+   | `PUT /api/v1/mcp/settings` | The MCP service switch |
+   | `PATCH /api/v1/storages/settings` | Storage settings (this control plane's name, the free space kept) |
+   | `POST`, `PUT /order`, `PUT /{id}`, `DELETE /{id}` on `/api/v1/pull/source-rules`, and `POST /api/v1/pull/source-rules/test` | Pull site rules, and the test of a node's reach while editing one |
+   | `POST`, `PUT /order`, `PUT /{id}`, `DELETE /{id}` on `/api/v1/pull/proxies` | Pull proxies |
+   | `POST /api/v1/apikeys`, `DELETE /api/v1/apikeys/{prefix}`, `PUT /api/v1/apikeys/{prefix}/scope`, `PUT /api/v1/apikeys/{prefix}/priority` | Creating, deleting, scoping and prioritising API keys |
+
+   Limits other than read-only are unchanged: while locked, only the recovery surface, reads and reducing writes are served, and upkeep writes stay refused as changes (the data plane is refused while locked anyway, so a new key is of no use and a woken replica cannot answer). Growth on the same resources stays a change: creating, starting and restarting a deployment, scaling up, adding and installing a node, making something schedulable again.
+
+2. **Waking is not growth: a sleeping replica stays counted, and so do its cards.** This holds in the code:
+   - A sleeping instance is still an active instance: `store.NodeWork.ActiveInstances` counts every state but stopped and failed, sleeping included; the node occupancy the limiting party sees, and the order in which it keeps nodes by their instances, do not change while it sleeps.
+   - Sleep does not release the placement: the deployment's replica count, the replica's units and the cards they are bound to (`gpu_indices`) stay the same; sleep leaves only a per-instance residue on the cards (`SleepingBytes` in the `planning` ledger, ADR 0058).
+   - A wake restores only on the original cards: `planning.OrderWake` asks `AdmitWake`, per node's ledger, whether these replicas still fit on their own cards, and changes only the desired sleep level; it creates no replica, changes no placement and moves to no other node or card.
+   - The only cost is GPU memory: while the replica sleeps, the memory on its card beyond the residue may be taken by another deployment on the same card, and the wake takes it back; when it is taken the wake answers 409 with the shortfall (`partial` wakes only what fits, `wait` waits for room, `yield` first puts the occupants to sleep). What it takes back is memory on cards the platform already uses, never a new card or node.
+   `wake-on-request` only turns an operator's or a schedule's sleep into one a request may end, and `wake-waiting` only withdraws waiting wakes; neither places anything.
+
+3. **Settings and API keys are not growth.** Settings configure the server itself and what already runs (timeouts, the terminal policy, orphan container clean-up, image pull sites and proxies, branding, data retention, telemetry, security switches, the MCP switch, storage settings); none adds a node, deployment, replica, card or schedulable capacity. The checks that make a node open a listener or mount something (the deployment's network preflight, the storage probe) are not on the list. The terminal policy can switch the web terminal back on, but opening a terminal (`GET /api/v1/nodes/{uuid}/terminal`) stays refused under any limit. The two test routes only check whether unsaved configuration connects and store nothing. API keys are the data plane's credentials; the data plane is served while read-only, and a client with a new key only reaches models that already run, which makes the platform run nothing more.
+
+4. **Classification and the guard.** `platformUpkeep` is a class of `classifyPlatformRoute`, judged right after the reducing writes; `platformClass.allows` serves it while read-only and refuses it while locked. The guard does not judge these routes' bodies: their effect does not depend on the body. Once served they go through management authentication, action authorisation and the handler's own validation as usual (400, 404 and 409 unchanged). Without a limit the behaviour is unchanged byte for byte.
+
+5. **Tests.** On the core side, `platform_limit_upkeep_test.go` pins the list route by route, that the class is served while read-only and refused while locked and hidden, that growth on the same resources is still a change, and, on the wire under a limit, that while read-only every upkeep write reaches its handler and a new deployment, a new node and a scale-up answer 403, and while locked upkeep writes answer 403 and reducing writes are still served; `platform_limit_test.go` fails when a route the list names no longer exists; the full list in `platform_limit_routes_test.go` gains an `upkeep` class. The contract test `TestUpkeepWritesAreServedWhileReadOnly` in `internal/testenv/extmodule/contract_upkeep_test.go` calls the routes through a real server while read-only and while locked, confirming that while read-only settings, API keys and waking reach the store and growth is refused, and that while locked they are all refused and the store is unchanged; an extension that sets a limit relies on the behaviour this test pins.
+
+### Trade-offs
+
+- **A second category vs merging into the reducing writes**: reducing writes are served while locked too, and upkeep writes mean nothing while locked (the data plane does not answer); merging them would serve twenty-five more writes while locked. The cost of keeping them apart is one more class.
+- **Naming each route vs serving settings by prefix**: besides `/api/v1/settings`, settings are spread over a dozen routes; serving by prefix or name would let a later write (say, a check that opens a listener) bypass the limit as soon as it is added. The cost is that a new settings route has to be added explicitly.
+- **Serving API key creation while read-only vs only deletion and tightening**: the data plane is served while read-only, and a client that cannot get a new key cannot use a model that already runs; a key adds nothing the platform runs.
+
+### Implementation status
+
+Implemented: `platformUpkeepWrites` and the `platformUpkeep` class, the classification in `classifyPlatformRoute` and `platformClass.allows`, the core and contract tests, and the descriptions in [Extension Points](../dev/extensions.md#整台-server-的可用性), the [API reference](../reference/api.md) and `CONTEXT.md`.
+
+<!-- translation-source-sha256: 110852954b3b43c715bc9f6ca0f16fc3f3aec7d4c639026eda6c8cfacb4c03ec # ADR 0091: While the Whole Server Is Limited, Writes That Only Reduce Usage Are Served: a Closed List of Routes, Judged From the Body Where the Effect Depends on It -->
 <!-- translation-source-sha256: acf87c06212c1ba7b9138ca013c4209273c6322df96a6cac4c31535e5b823b43 ## Background -->
 <!-- translation-source-sha256: 0493acfbfbe1fd7c8548ac457e3154cfdd54c252b87bf88c60d55bbf1198f156 ## Decision -->
 <!-- translation-source-sha256: 6ac93a13297a02d6fe1e48663f23f30ba9ffcf32b941b28403cea8158980835a ## Extension level -->
 <!-- translation-source-sha256: 38afa0bee317c90bdbc7b0b63879ad4ed1a2e691b893a35675fc52196e7dc450 ## Trade-offs -->
 <!-- translation-source-sha256: a96cd2170675df7f9f878459915f2ea75805724e47293c91856d8c78e6c1f35a ## Consequences -->
-<!-- translation-source-sha256: 9ff881ca8c346c36ad9a5f30371716ff3cbf69a391d0ed08c4375d354c47582d ## Implementation status -->
+<!-- translation-source-sha256: f9d8f99dda5c356a76fb32e6baba7568a3fb0f01a43f45af1f0f8d05cc3585dc ## Implementation status -->
+<!-- translation-source-sha256: 681fd9d658fa6b4e9065c0eacc0177c982f5d2380007f33809ec581507a4b607 ## Amendment (2026-12-04): While Read-Only, Upkeep Writes Are Served Too: Settings, API Keys and Waking -->
+<!-- translation-source-sha256: 820d04f45dae86046c7ec926ceb7e67996cba3dc830ad122c1e705067ccc4f4a ### Background -->
+<!-- translation-source-sha256: 3956c47eff7ce1fe6063e30b35d06907d74dd4d5a8b98461745f929d35ea3596 ### Decision -->
+<!-- translation-source-sha256: 910621b8d9a856ff22d6c822b50924c567ba85e99efff8e11630c6dbac14ff27 ### Trade-offs -->
+<!-- translation-source-sha256: e0a8156873c3a6d8aa8faa1b308d2cb6adaaf9a9862f8dfd659bdb2bfb930c7f ### Implementation status -->
