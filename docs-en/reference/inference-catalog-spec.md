@@ -635,7 +635,7 @@ api:
 Only `hf://org/repo@<40-hex-commit>` or `ms://org/repo@<40-hex-commit>` is accepted; arbitrary URLs, file paths, and mutable branches are not allowed.
 Automatic resolution still tries the inference service's tokenize endpoints and the node's existing vocabulary first. Without a node vocabulary, it uses this declaration, or the weight repository if none is declared. Manually selected sources are unaffected.
 
-New deployments save the declaration in their snapshot, and an existing snapshot's declaration takes precedence. Deployments that have deviated from the template do not automatically use template declarations, including those in the snapshot. If an old snapshot lacks one, a declaration added to the current template applies only when the model, spec and source, engine, image, and the actual weights' provider, repository, revision, and subfolder all match. Managed evaluations from legacy clients that omit the source and leave the reference empty also use this declaration; tokenizer repositories are never guessed from model names or READMEs.
+New deployments save the declaration in their snapshot, and an existing snapshot's declaration takes precedence. The tokenizer follows the weights: as long as the weights a deployment actually mounts are still the provider, repository, revision and subfolder declared by the spec it was created from, the declaration applies, even after its arguments, image or other settings were changed (the deployment deviates from the template). If an old snapshot lacks one, a declaration added to the current template applies under the same condition: the model, spec and source, and the actual weights' provider, repository, revision, and subfolder all match. Managed evaluations from legacy clients that omit the source and leave the reference empty also use this declaration; tokenizer repositories are never guessed from model names or READMEs.
 
 ### api.metrics: Engine Metric Mapping
 
@@ -849,7 +849,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
 <!-- translation-source-sha256: 337fd141dfd2b52db1656e6c86d6e8edf190f60f84c7666315f6e06f907847a7 ## api: External HTTP Contract -->
-<!-- translation-source-sha256: 4070ee0770711185358f42c24fdc671a935929a1849ef47543173cae553e89a3 ### api.tokenizer_ref: Independent Tokenizer Source -->
+<!-- translation-source-sha256: 75cb40c1939c8cdde57f7bd9725a60ef6833cac64140a595a9d88c85da2a1c7f ### api.tokenizer_ref: Independent Tokenizer Source -->
 <!-- translation-source-sha256: 7a250e5a02165b91282a0bc517187d409ca0a3991ff66ccde34262b5bda86067 ### api.metrics: Engine Metric Mapping -->
 <!-- translation-source-sha256: c43a7f1c915e00849d832b88aa1423056a03dc492634a4d24793ca3c94807e8d ### api.request_stats: Per-Request Statistics in Responses -->
 <!-- translation-source-sha256: 9203eaf09250b38d293f241e7f2aee52baa7d892ee3c1ebfa30c885089dc3235 ## components: Multiple Weight Sets -->
