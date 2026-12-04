@@ -374,15 +374,14 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 						node: targetNode?.name || targetNode?.hostname || targetNodeUUID || "",
 					})}
 				</div>
-				<div className="text-fg-muted">{t("wizard.conflictRun", { id: params.run_id, name: String(params.run_name || "").trim() || t("wizard.unnamedRun") })}</div>
-				{Number(params.count || 1) > 1 && <div className="text-fg-muted">{t("wizard.conflictMore", { count: params.count })}</div>}
-				<div className="text-fg-muted">{t("wizard.conflictChoice", { wait: durationText(t, meta.queue_max_wait_s * 1000) })}</div>
+				<div className="text-fg-muted">{t(Number(params.count || 1) > 1 ? "wizard.conflictRuns" : "wizard.conflictRun", { id: params.run_id, name: String(params.run_name || "").trim() || t("wizard.unnamedRun"), count: params.count })}</div>
 			</div>,
-			okText: t("wizard.conflictQueue", { position }),
+			okText: t("wizard.conflictQueue", { position, wait: durationText(t, meta.queue_max_wait_s * 1000) }),
 			cancelText: t("wizard.conflictCancel"),
 			onOk: () => resend("queue"),
 			// Starting anyway sits between the two: it is today's override, and
-			// the run carries the distortion warning.
+			// the run carries the distortion warning. The queue button says how
+			// long a queued run may wait.
 			footer: (_, { OkBtn, CancelBtn }) => <>
 				<CancelBtn />
 				<Button onClick={() => { dialog.destroy(); resend("start"); }}>{t("wizard.conflictStart")}</Button>

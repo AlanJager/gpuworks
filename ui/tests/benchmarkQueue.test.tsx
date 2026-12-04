@@ -177,11 +177,15 @@ test("a queued run's detail shows its place, its lifecycle so far, and can be ca
 	await waitFor(() => assert.deepEqual(canceled, [21]));
 });
 
-test("an ended run shows the observed wait with its clock, and no cancel", async () => {
+test("an ended run shows the observed wait, its clock in the ⓘ, and no cancel", async () => {
 	stubApi([done]);
 	wrap("/evaluations/22", <EvaluationDetailPage />, "/evaluations/:id");
 	const lifecycle = await screen.findByRole("list", { name: "Run lifecycle" });
-	assert.ok(within(lifecycle).getByText("Queued 1 min 30 s (observed, server admission clock)"));
+	const wait = within(lifecycle).getByText("Queued 1 min 30 s");
+	// Where the number comes from is the ⓘ's, not the page's (docs/dev/ui.md "Never inline").
+	assert.equal(within(lifecycle).queryByText(/observed|clock/), null);
+	within(wait).getByRole("button").focus();
+	assert.equal((await screen.findByRole("tooltip")).textContent, evaluations.lifecycle.observedWaitHelp);
 	assert.deepEqual(within(lifecycle).getAllByRole("listitem").map((step) => step.getAttribute("data-recorded")), ["true", "true", "true", "true"]);
 	assert.equal(screen.queryByRole("button", { name: /Cancel/ }), null);
 });

@@ -257,8 +257,13 @@ export function benchmarkErrorText(t: TFunction | undefined, value: string | und
 	return tr(t, `benchmarkError.${text}`, "The server restarted and interrupted the evaluation; completed points were retained.");
 }
 
+/** Whether the run has ended: done, failed and canceled are its final states (queued, pending and running are open). */
+export function runEnded(run: Pick<BenchmarkRun, "state">): boolean {
+	return run.state === "done" || run.state === "failed" || run.state === "canceled";
+}
+
 export function metricCardState(run: BenchmarkRun, t?: TFunction): MetricCardState {
-	const terminal = run.state === "done" || run.state === "failed" || run.state === "canceled";
+	const terminal = runEnded(run);
 	if (terminal) {
 		const point = bestPoint(run) as BenchmarkPoint | undefined;
 		if (!point) return { kind: "waiting", label: tr(t, "utility.metric.waitingPoint", "Waiting for the first point to complete") };
@@ -303,7 +308,7 @@ export function verdictPresentation(run: BenchmarkRun, t?: TFunction): VerdictPr
 	const point = bestPoint(run);
 	if (run.state === "queued") {
 		const queue = run.queue;
-		return { tone: "info", title: tr(t, "utility.verdict.queuedTitle", "Queued · Position {{position}}", { position: queue?.position ?? "?" }), description: tr(t, "utility.verdict.queuedDescription", "Starts by itself once {{blockers}} ends. If it has not started by {{expires}}, it is canceled.", { blockers: queueBlockersText(run, t) || "—", expires: queue ? formatTime(queue.expires_at) : "—" }) };
+		return { tone: "info", title: (queue ? tr(t, "utility.verdict.queuedTitle", "Queued · Position {{position}}", { position: queue.position }) : tr(t, "utility.verdict.queuedTitleUnplaced", "Queued")), description: tr(t, "utility.verdict.queuedDescription", "Starts by itself once {{blockers}} ends. If it has not started by {{expires}}, it is canceled.", { blockers: queueBlockersText(run, t) || "—", expires: queue ? formatTime(queue.expires_at) : "—" }) };
 	}
 	if (run.state === "pending") return { tone: "info", title: tr(t, "utility.verdict.pendingTitle", "Waiting to Start"), description: tr(t, "utility.verdict.pendingDescription", "The load task is queued and waiting for an executor.") };
 	if (run.state === "running") {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { benchmarkSeriesName, bestPoint, deletedTargetLabelKeys, durationText, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, interactivity, metricCardState, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates, pointLoadLabel, pointMeetsSLA, pointParameterLabel, pointSLAValues, pointSLAViolations, pointTimingValue, verdictPresentation } from "../src/pages/evaluations/evaluationUtils.ts";
+import { benchmarkSeriesName, bestPoint, deletedTargetLabelKeys, durationText, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, interactivity, metricCardState, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates, pointLoadLabel, pointMeetsSLA, pointParameterLabel, pointSLAValues, pointSLAViolations, pointTimingValue, runEnded, verdictPresentation } from "../src/pages/evaluations/evaluationUtils.ts";
 import type { BenchmarkMeta, BenchmarkPoint, BenchmarkRun } from "../src/api.ts";
 
 test("parseNumbers accepts Chinese separators and rejects invalid values", () => {
@@ -400,4 +400,19 @@ test("durationText states a wait in at most two units", () => {
 	assert.equal(durationText(undefined, 3_600_000), "1 h");
 	assert.equal(durationText(undefined, 86_400_000 + 2 * 3_600_000 + 59_000), "1 d 2 h");
 	assert.equal(durationText(undefined, 7 * 86_400_000), "7 d");
+});
+
+// A queued run's title names its place when the server sent one, and no
+// placeholder when it did not.
+test("a queued run's title claims no place it was not given", () => {
+	const queued = { state: "queued", queue: { position: 2, blockers: [], expires_at: "2026-12-05T08:00:00Z" }, points: [] } as unknown as BenchmarkRun;
+	assert.equal(verdictPresentation(queued).title, "Queued · Position 2");
+	assert.equal(verdictPresentation({ ...queued, queue: undefined }).title, "Queued");
+});
+
+// Whether a run has ended follows its state alone, not whether it may be
+// canceled.
+test("runEnded is the final states", () => {
+	for (const state of ["done", "failed", "canceled"]) assert.equal(runEnded({ state } as BenchmarkRun), true, state);
+	for (const state of ["queued", "pending", "running"]) assert.equal(runEnded({ state } as BenchmarkRun), false, state);
 });

@@ -296,8 +296,9 @@ def main():
         page.wait_for_timeout(800)
         text = dialog.inner_text()
         print("  dialog:\n" + "\n".join("    " + line for line in text.splitlines()), flush=True)
-        shot("admission-conflict-dialog.png", "第二次创建命中准入：弹窗给出冲突类型与正在运行的 Run")
-        assert "正在运行" in text, text
+        shot("admission-conflict-dialog.png", "第二次创建命中准入：弹窗给出冲突类型与冲突的评测")
+        assert f"冲突的评测 #{first}" in text, text
+        assert "正在运行" not in text, text
         assert "服务端" in text or "发压" in text, text
 
         # Queueing is the primary action; this run is started anyway, the
@@ -328,10 +329,11 @@ def main():
         dialog.wait_for(state="visible", timeout=20000)
         page.wait_for_timeout(800)
         text = dialog.inner_text()
-        assert "排队最多等 1 天" in text, text
-        shot("queue-conflict-dialog.png", "第三次创建命中准入：主操作是「排队（第 1 位）」，次操作「仍然立即开始」，另有取消")
+        assert f"冲突的评测 #{first}" in text, text
+        # How long a queued run may wait is on the queue button itself.
+        shot("queue-conflict-dialog.png", "第三次创建命中准入：主操作是「排队（第 1 位 · 最多等 1 天）」，次操作「仍然立即开始」，另有取消")
         with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/api/v1/benchmarks")) as queued_request:
-            dialog.get_by_role("button", name="排队（第 1 位）").click()
+            dialog.get_by_role("button", name="排队（第 1 位 · 最多等 1 天）").click()
         assert queued_request.value.post_data_json.get("conflict_policy") == "queue", queued_request.value.post_data
         dialog.wait_for(state="detached", timeout=20000)
         page.wait_for_url(re.compile(r".*/evaluations/\d+$"), timeout=30000)
@@ -356,7 +358,11 @@ def main():
         assert isinstance(wait_ms, int) and wait_ms > 0, wait_ms
         page.goto(BASE + f"/evaluations/{third}", wait_until="domcontentloaded")
         lifecycle = page.locator(".ant-card", has_text="运行经过")
-        lifecycle.get_by_text(re.compile(r"^排队 .+（观测，server 准入时钟）$")).wait_for(timeout=15000)
+        observed = lifecycle.get_by_text(re.compile(r"^排队 \S.*$")).first
+        observed.wait_for(timeout=15000)
+        assert "观测" not in observed.inner_text(), observed.inner_text()
+        observed.get_by_role("button").hover()
+        page.get_by_role("tooltip").get_by_text(re.compile("^观测值：")).wait_for(timeout=10000)
         shot("queue-admitted-lifecycle.png", f"准入后：运行经过记下观测到的排队等待（queue_wait_ms={wait_ms}）")
         api(f"/api/v1/benchmarks/{third}/cancel", {}, token)
         browser.close()
