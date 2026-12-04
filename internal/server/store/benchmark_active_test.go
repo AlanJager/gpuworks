@@ -5,79 +5,99 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The active runs are found over the state index and their instances over
 // the instance indexes: no read walks a whole table, so the cost of creating
-// a run stays with the runs still active as the history grows.
+// a run stays with the runs still active as the history grows. The fixture is
+// fleet-sized (3000 instances over 600 deployments, 2000 finished runs) and the
+// plans are checked twice: without statistics, as the server runs (it never
+// runs ANALYZE), and after ANALYZE over that data. Statistics gathered over a
+// handful of rows make SQLite scan a table it would otherwise search, which
+// says nothing about a fleet.
+//
+//	go test ./internal/server/store -run TestActiveBenchmarkRunsReadOverIndexes -v
 func TestActiveBenchmarkRunsReadOverIndexes(t *testing.T) {
-	s, err := Open(memdb.DSN(t, "active_benchmark_runs_plans"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestStore(t)
 	defer s.Close()
-	node, err := s.RegisterNode("plan-node", HashToken("plan-node"), "plan-node")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dep, err := s.CreateDeployment(&Deployment{Name: "plan", ServedName: "plan-served", State: "active"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.CreateInstance(&Instance{UUID: "plan-leader", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning}); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 50; i++ {
-		if _, err := s.CreateBenchmarkRun(&BenchmarkRun{Name: fmt.Sprintf("old-%d", i), TargetKind: "instance", DeploymentID: dep.ID, InstanceUUID: "plan-leader", State: "done"}); err != nil {
+	const nodes, deployments, instances, finished = 200, 600, 3000, 2000
+	db := s.DB()
+	for i := 1; i <= nodes; i++ {
+		if err := db.Exec("INSERT INTO nodes (id, uuid, gpu_count) VALUES (?, ?, 8)", i, fmt.Sprintf("plan-%d", i)).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.CreateBenchmarkRun(&BenchmarkRun{Name: "pinned", TargetKind: "instance", DeploymentID: dep.ID, InstanceUUID: "plan-leader", State: "running"}); err != nil {
+	for i := 1; i <= deployments; i++ {
+		if err := db.Exec("INSERT INTO deployments (id, name) VALUES (?, ?)", i, fmt.Sprintf("plan-dep-%d", i)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Instance i is on node i%200+1 of deployment i%600+1, rank 0 in the
+	// first and third rounds of 600 and rank 1 in the second.
+	for i := 0; i < instances; i++ {
+		if err := db.Exec("INSERT INTO instances (uuid, node_id, deployment_id, node_rank, state, phase) VALUES (?, ?, ?, ?, ?, '')",
+			fmt.Sprintf("plan-inst-%d", i), i%nodes+1, i%deployments+1, (i/deployments)%2, proto.InstRunning).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < finished; i++ {
+		if err := db.Exec("INSERT INTO benchmark_runs (name, target_kind, deployment_id, instance_uuid, state) VALUES (?, 'instance', ?, ?, 'done')",
+			fmt.Sprintf("old-%d", i), i%deployments+1, fmt.Sprintf("plan-inst-%d", i%instances)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// pinned measures plan-inst-0 (node 1); unpinned measures deployment 2,
+	// whose newest rank 0 instance is plan-inst-1201 (node 2).
+	if _, err := s.CreateBenchmarkRun(&BenchmarkRun{Name: "pinned", TargetKind: "instance", DeploymentID: 1, InstanceUUID: "plan-inst-0", State: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateBenchmarkRun(&BenchmarkRun{Name: "unpinned", TargetKind: "instance", DeploymentID: dep.ID, State: "pending"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.Exec("ANALYZE").Error; err != nil {
+	if _, err := s.CreateBenchmarkRun(&BenchmarkRun{Name: "unpinned", TargetKind: "instance", DeploymentID: 2, State: "pending"}); err != nil {
 		t.Fatal(err)
 	}
 
-	var runs []ActiveBenchmarkRun
-	plans := executedPlans(t, s.db, func() {
-		runs, err = s.ActiveBenchmarkRuns()
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(runs) != 2 || runs[0].Name != "unpinned" || runs[1].Name != "pinned" || runs[0].TargetNodeID != node.ID || runs[1].TargetNodeID != node.ID {
-		t.Fatalf("runs = %+v, want unpinned then pinned, both on node %d", runs, node.ID)
-	}
-	if len(plans) != 3 {
-		t.Fatalf("ran %d reads, want the active runs, the pinned instances and the deployments' leaders: %+v", len(plans), plans)
-	}
-	for _, plan := range plans {
-		for _, table := range []string{"benchmark_runs", "instances"} {
-			if plan.scans(table) {
-				t.Fatalf("%s walks the whole of %s: %v", plan.SQL, table, plan.Plan)
+	check := func(stats string) {
+		t.Helper()
+		var runs []ActiveBenchmarkRun
+		var err error
+		plans := executedPlans(t, s.db, func() {
+			runs, err = s.ActiveBenchmarkRuns()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(runs) != 2 || runs[0].Name != "unpinned" || runs[1].Name != "pinned" || runs[0].TargetNodeID != 2 || runs[1].TargetNodeID != 1 {
+			t.Fatalf("%s: runs = %+v, want unpinned on node 2 then pinned on node 1", stats, runs)
+		}
+		if len(plans) != 3 {
+			t.Fatalf("%s: ran %d reads, want the active runs, the pinned instances and the deployments' leaders: %+v", stats, len(plans), plans)
+		}
+		for _, plan := range plans {
+			t.Logf("%s: %s -> %v", stats, plan.SQL, plan.Plan)
+			for _, table := range []string{"benchmark_runs", "instances"} {
+				if plan.scans(table) {
+					t.Fatalf("%s: %s walks the whole of %s: %v", stats, plan.SQL, table, plan.Plan)
+				}
 			}
 		}
+		if !plans[0].uses("idx_benchmark_runs_state") {
+			t.Fatalf("%s: the active runs are not read over the state index: %s %v", stats, plans[0].SQL, plans[0].Plan)
+		}
 	}
-	if !plans[0].uses("idx_benchmark_runs_state") {
-		t.Fatalf("the active runs are not read over the state index: %s %v", plans[0].SQL, plans[0].Plan)
+	check("no statistics")
+	if err := db.Exec("ANALYZE").Error; err != nil {
+		t.Fatal(err)
 	}
+	check("after ANALYZE")
 }
 
 // A run whose pinned instance is gone, or that pinned none, is measuring the
 // deployment's newest rank 0 instance; an external target and a deployment
 // with no instance left have no node.
 func TestActiveBenchmarkRunsResolveTheTargetNode(t *testing.T) {
-	s, err := Open(memdb.DSN(t, "active_benchmark_runs_nodes"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestStore(t)
 	defer s.Close()
 	nodes := make([]*Node, 3)
+	var err error
 	for i := range nodes {
 		if nodes[i], err = s.RegisterNode(fmt.Sprintf("n%d", i), HashToken(fmt.Sprintf("n%d", i)), fmt.Sprintf("n%d", i)); err != nil {
 			t.Fatal(err)
