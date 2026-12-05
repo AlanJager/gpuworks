@@ -229,9 +229,11 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	_ = c.Close(websocket.StatusNormalClosure, "session ended")
 }
 
-// termWriter serializes WebSocket writes. The output pump, the idle notice and
-// the error path all write from different goroutines, and coder/websocket allows
-// only one writer at a time.
+// termWriter keeps the bridge's own writes in order. coder/websocket already
+// takes a lock per message (one message is never split by another), and that
+// lock gives up with its context; this one does not, so a write that must not
+// wait behind a pump blocked on a slow browser goes on the connection itself
+// (writeTermServerMsg, with its bound).
 type termWriter struct {
 	mu sync.Mutex
 	c  *websocket.Conn

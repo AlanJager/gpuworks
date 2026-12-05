@@ -241,10 +241,7 @@ func (a *apiHandlers) managementStreamAccess(r *http.Request, act auth.Action) s
 		}
 		return streamRefused
 	}
-	var locked *platformTokenOwnerLocked
-	if errors.Is(err, errPlatformTokenOwnerDisabled) || errors.As(err, &locked) ||
-		errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrUserDisabled) || errors.Is(err, store.ErrAccountLocked) ||
-		errors.Is(err, auth.ErrInvalidToken) || errors.Is(err, auth.ErrExpiredToken) {
+	if platformTokenRefused(err) || signInGone(err) {
 		return streamRefused
 	}
 	return streamUnchecked
@@ -270,6 +267,21 @@ type platformTokenOwnerLocked struct{ err error }
 
 func (e *platformTokenOwnerLocked) Error() string { return "the platform token's account is locked" }
 
+// signInGone reports whether authenticateIdentity's err says the sign-in is
+// gone (answered 401): the session or token is unknown, invalid or expired,
+// or its account was disabled or locked.
+func signInGone(err error) bool {
+	return errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrUserDisabled) || errors.Is(err, store.ErrAccountLocked) ||
+		errors.Is(err, auth.ErrInvalidToken) || errors.Is(err, auth.ErrExpiredToken)
+}
+
+// platformTokenRefused reports whether err refuses a platform token for its
+// account's state (answered 403).
+func platformTokenRefused(err error) bool {
+	var locked *platformTokenOwnerLocked
+	return errors.Is(err, errPlatformTokenOwnerDisabled) || errors.As(err, &locked)
+}
+
 func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errPlatformTokenOwnerDisabled) {
 		writeProductError(w, http.StatusForbidden, ErrorUserDisabled, "this account is disabled; ask an administrator to enable it", nil)
@@ -288,8 +300,7 @@ func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error)
 	// A disabled or locked account's session is answered like a gone one:
 	// it was deleted when the account was disabled or locked, and 401 is
 	// what the console's session handling already means.
-	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrUserDisabled) || errors.Is(err, store.ErrAccountLocked) ||
-		errors.Is(err, auth.ErrInvalidToken) || errors.Is(err, auth.ErrExpiredToken) {
+	if signInGone(err) {
 		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 		return
 	}
