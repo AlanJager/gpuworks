@@ -160,6 +160,7 @@ type legLane struct {
 	stalled  *atomic.Bool // the agent's reader
 	slow     *atomic.Bool // the agent's reader, throttled
 	got      *atomic.Int64
+	notices  *atomic.Int32 // data.lane_lost notices sent on the session's ctrl
 	agent    *yamux.Session
 	push     func() // starts the leader pushing on one stream for as long as the lane is open
 }
@@ -225,14 +226,24 @@ func newLegLane(t *testing.T, clock *livenessClock) *legLane {
 	go func() { _, _ = io.Copy(io.Discard, pb) }()
 	s := newSession(h, ctrl, pa)
 	s.NodeUUID, s.sessionID = "node-770", "sess-770"
+	notices := &atomic.Int32{}
+	s.sendFn = func(typ string, _ uint64, _ any) error {
+		if typ == proto.TDataLaneLost {
+			notices.Add(1)
+		}
+		return nil
+	}
 
 	// The leader ↔ F leg, with the member route's keepalive on the
-	// leader's end.
+	// leader's end as production sets it at the standard tier
+	// (cluster.ConfigureMemberRouteSocket: 1 s idle, 1 s interval, a count of
+	// the peer liveness limit, 3 s): the kernel's own abort must not be what
+	// closes a cut lane before the check does.
 	leaderLn, fPort := listenTCP(t)
 	leaderAccepted := acceptOne(t, leaderLn)
 	fToLeader := dialTCP(t, fPort, smallBuffers)
 	leaderEnd := (<-leaderAccepted).(*net.TCPConn)
-	if err := leaderEnd.SetKeepAliveConfig(net.KeepAliveConfig{Enable: true, Idle: time.Second, Interval: time.Second, Count: 30}); err != nil {
+	if err := leaderEnd.SetKeepAliveConfig(net.KeepAliveConfig{Enable: true, Idle: time.Second, Interval: time.Second, Count: 3}); err != nil {
 		t.Fatal(err)
 	}
 	// F ↔ the agent.
@@ -280,7 +291,7 @@ func newLegLane(t *testing.T, clock *livenessClock) *legLane {
 			go func() { _, _ = io.Copy(io.Discard, stream) }()
 		}
 	}()
-	l := &legLane{s: s, lane: lane, activity: activity, fPort: fPort, stalled: stalled, slow: slow, got: got, agent: agent}
+	l := &legLane{s: s, lane: lane, activity: activity, fPort: fPort, stalled: stalled, slow: slow, got: got, notices: notices, agent: agent}
 	l.push = func() {
 		stream, err := lane.OpenStream(context.Background())
 		if err != nil {
@@ -303,12 +314,16 @@ func (l *legLane) attach() {
 	l.s.attachDataVia(l.lane, laneVia{memberRoute: true, id: "lane-770", activity: l.activity})
 }
 
-// The bound on a cut leg: the last acknowledgement counts for legAckFresh
-// more, then a timeout (or a ping interval plus a timeout where it was
-// already stale), plus a sample's granularity and the scheduler.
+// The bound on a cut leg (ADR 0110 decision 10.6): the last sample that
+// sees the acknowledgement fresh is at most legAckFresh after the cut, and
+// the verdict a timeout after it; where it was already stale, a ping
+// interval plus a timeout. legCutMargin covers the timers and the kernel's
+// millisecond readings, not another sample.
 func legCutBound() time.Duration {
-	return max(legAckFresh, time.Duration(livenessPingInterval.Load())) + time.Duration(livenessPingTimeout.Load()+livenessSampleInterval.Load())
+	return max(legAckFresh, time.Duration(livenessPingInterval.Load())) + time.Duration(livenessPingTimeout.Load()) + legCutMargin
 }
+
+const legCutMargin = 300 * time.Millisecond
 
 // An agent whose link stalls (its reader stops, as behind a congested or dead
 // last mile) answers no pong, but the leg to F is healthy. An idle lane keeps
@@ -362,6 +377,9 @@ func TestARelayedLaneOnAStalledAgentLinkIsJudgedByItsLegToTheForwardingMember(t 
 		if took > legCutBound() {
 			t.Fatalf("closed %s after the cut, want within %s", took, legCutBound())
 		}
+		if l.notices.Load() != 1 {
+			t.Fatalf("%d data.lane_lost notices: the lane was not closed by the check (the kernel's keepalive abort, or yamux, came first)", l.notices.Load())
+		}
 		if got := l.s.endedFor(); got != "" {
 			t.Fatalf("the session ended as %q; only its lane is dead", got)
 		}
@@ -404,6 +422,25 @@ func TestARelayedLaneOnAStalledAgentLinkIsJudgedByItsLegToTheForwardingMember(t 
 		}
 		t.Logf("the agent read %d bytes in %s", l.got.Load()-before, hold)
 	})
+
+	// The control: the same three lanes judged by the pong and bytes read
+	// only, as before the leg was read, are each closed after a timeout.
+	for _, tc := range []struct {
+		name  string
+		setup func(*legLane)
+	}{
+		{"idle lane", func(l *legLane) { l.stalled.Store(true); time.Sleep(time.Second) }},
+		{"push the agent does not read", func(l *legLane) { l.stalled.Store(true); l.push(); time.Sleep(time.Second) }},
+		{"push the agent reads slowly", func(l *legLane) { l.slow.Store(true); l.push() }},
+	} {
+		t.Run("without the leg/"+tc.name, func(t *testing.T) {
+			l := newLegLane(t, nil)
+			l.activity.leg = nil
+			tc.setup(l)
+			l.attach()
+			waitFor(t, hold, l.lane.IsClosed, "the lane judged by its pong alone to close")
+		})
+	}
 }
 
 // Each signal on its own keeps the lane: a pong (the agent answers), bytes

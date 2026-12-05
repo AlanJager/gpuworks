@@ -63,6 +63,16 @@ type laneProgress struct {
 	leg  bool // the leg was read and answers
 }
 
+// mark is the reading a ping starts from: only the bytes read, since
+// progressedSince never compares the leg with an earlier reading. A lane
+// whose pong comes before the first sample reads no TCP_INFO at all.
+func (a *laneActivity) mark() laneProgress {
+	if a == nil {
+		return laneProgress{}
+	}
+	return laneProgress{read: a.read.Load()}
+}
+
 // load reads the lane's activity now; nil reports nothing ever.
 func (a *laneActivity) load() laneProgress {
 	if a == nil {

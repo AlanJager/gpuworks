@@ -10,6 +10,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -382,5 +383,55 @@ func TestTheAttachLineSaysWhetherTheLaneCameOverTheMemberRoute(t *testing.T) {
 				t.Fatalf("attach lines = %q, want one with %s", lines, tc.want)
 			}
 		})
+	}
+}
+
+// A lane whose agent answers its ping before the first sample costs no
+// TCP_INFO read: the reading a ping starts from is the bytes read only, and
+// the leg is read only at a sample (ADR 0110 decision 10.6, the cost).
+//
+//	go test ./internal/server/hub -count=1 -run '^TestAnAnsweredPingReadsNoLeg$'
+func TestAnAnsweredPingReadsNoLeg(t *testing.T) {
+	h := newTestHub(t)
+	clock := newLivenessClock()
+	h.livenessTimer = clock.after
+	ctrl, _ := yamuxPairData(t)
+	pa, pb := net.Pipe()
+	t.Cleanup(func() { _ = pa.Close(); _ = pb.Close() })
+	go func() { _, _ = io.Copy(io.Discard, pb) }()
+	s := newSession(h, ctrl, pa)
+	s.NodeUUID, s.sessionID = "node-770", "sess-770"
+
+	reads := &atomic.Int32{}
+	activity := &laneActivity{leg: func() (legReading, bool) {
+		reads.Add(1)
+		return legReading{lastAck: time.Hour}, true
+	}}
+	serverRaw, agentRaw := net.Pipe()
+	t.Cleanup(func() { _ = serverRaw.Close(); _ = agentRaw.Close() })
+	lane, err := yamux.Server(activityConn{Conn: serverRaw, activity: activity}, laneYamuxConfig(proto.LaneData, io.Discard), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lane.Close() })
+	agent, err := yamux.Client(agentRaw, laneYamuxConfig(proto.LaneData, io.Discard), nil) // answers pings
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = agent.Close() })
+	s.attachDataVia(lane, laneVia{memberRoute: true, id: "lane-770", activity: activity})
+
+	ofLane := func(k *livenessTick) bool { return k.s == s && k.checked == lane && k.check == checkCurrentLane }
+	// Each round asks for two timers: the ping's first sample, cancelled when
+	// the pong comes, and the wait before the next ping.
+	for i := 1; i <= 3; i++ {
+		clock.await(t, ofLane, "the next ping").fire()
+		waitFor(t, sessionEndWait, func() bool { return clock.timers(lane) >= 1+2*i }, "the pong and the wait for the next ping")
+	}
+	if n := reads.Load(); n != 0 {
+		t.Fatalf("%d TCP_INFO reads for pings answered before their first sample, want 0", n)
+	}
+	if lane.IsClosed() {
+		t.Fatal("a lane whose agent answers was closed")
 	}
 }

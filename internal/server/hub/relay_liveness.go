@@ -117,7 +117,7 @@ func (s *Session) awaitSilence(checked *yamux.Session, check livenessCheck, acti
 		case <-wait:
 		}
 		answered := make(chan error, 1)
-		seen := activity.load()
+		seen := activity.mark()
 		go func() {
 			_, err := checked.Ping()
 			answered <- err
