@@ -202,7 +202,7 @@ tail -n 50 <安装目录>/slurm-check.log
 
 ## 控制面集群的成员拒绝请求
 
-**现象**：经某个成员发来的请求得到 503，代码 `CLUSTER_MEMBER_NOT_READY`（更早版本的正文是纯文本 `member business service is not ready`）；控制台显示「控制面正在切换，这次请求没有被处理」。
+**现象**：经某个成员发来的请求得到 503，代码 `CLUSTER_MEMBER_NOT_READY`（更早版本的正文是纯文本 `member business service is not ready`）；控制台显示「控制面暂时不能处理这次请求」。
 
 **怎么确认**：看响应头 `X-Gpuworks-Refusal` 的代码（含义见[控制面集群的行为与边界](../explanation/control-plane-cluster.md#故障时的行为)），再看该成员的 server 日志里它为什么关闭了业务（`<install-dir>` 是该成员的安装目录）：
 
