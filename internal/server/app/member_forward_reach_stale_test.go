@@ -73,8 +73,11 @@ func TestAStaleLeaderObservationKeepsTheRouteVerdict(t *testing.T) {
 	if agent.connected(memberReachDropAfter() + 2*time.Second) {
 		t.Fatal("the relayed agent session stayed open on a member with no known leader and its route to the last one down")
 	}
-	if n := follower.forward.agents.relay.Count(); n != 0 {
-		t.Fatalf("the follower still relays %d agent sessions", n)
+	// The agent sees its connection close before the relay leaves the table.
+	for deadline := time.Now().Add(10 * time.Second); follower.forward.agents.relay.Count() != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the follower still relays %d agent sessions", follower.forward.agents.relay.Count())
+		}
 	}
 	if status := dialAgentStatus(t, follower.public.URL); status != http.StatusServiceUnavailable {
 		t.Fatalf("a new agent connection with no known leader and the route to the last one down was answered %d, want 503", status)
