@@ -37,13 +37,14 @@ Beyond the System One protocol, `/v1/systemone` uses these fields for audio and 
 |---|---|---|
 | `state` | request | Required by the protocol; may be an empty string. The runtime does not pass it to the model: the only state the model sees is each clip's id (`audio_0`, `audio_1`) and role. The Playground decision form sends only `state` and `questions`, so without `audios` the clips are read from a JSON `state.audios` |
 | `audios` | request | 1–2 `data:audio/wav;base64,...` entries; a single string is accepted for one clip |
-| `audio_roles` | request, optional | One role name per clip, as many as `audios`; defaults to `input` for one clip and `reference`, `comparison` for two |
-| `questions.<id>.score_values` | request, optional, `score` only | One finite number per level, as many as `criteria` |
+| `audio_roles` | request, optional | One role per clip, as many as `audios`, and only the roles the model was trained with: `input`, `reference`, `comparison`; other values return 400. Defaults to `input` for one clip and `reference`, `comparison` for two, unlike the upstream SDK, which defaults to `input` for both |
+| `questions.<id>.score_values` | request, optional, `score` only | One finite number per level, as many as `criteria`, strictly increasing in level order |
 | `mapped_score` | answer, only with `score_values` | `sum(probabilities[i] * score_values[i])` |
 | `score_mapping` | answer, only with `score_values` | The `values` used and the formula |
 
 - At most 16 questions per request; each question is one forward pass.
-- Audio must be PCM (8/16/24/32-bit) or IEEE-float (32/64-bit) WAV at 8–192 kHz; other formats return 400 `unsupported_audio`.
+- Audio must be PCM (8/16/24/32-bit) or IEEE-float (32/64-bit) WAV at 8–192 kHz; other formats return 400 `unsupported_audio`. Other rates are resampled to 16 kHz; above 16 kHz, a low-pass filter (cutoff about 7.76 kHz) first removes content above 8 kHz.
+- `criteria` are validated as in the upstream SDK: choice descriptions must be nonempty strings or `null`, and the noul `true` and `false` descriptions must be nonempty strings.
 - Playground Chat reads audio from `input_audio` (base64) or `audio_url` (data URLs only; remote URLs are not fetched). More than 2 clips return 400; a message without audio returns usage instructions and does not run the model.
 
 ## Notes

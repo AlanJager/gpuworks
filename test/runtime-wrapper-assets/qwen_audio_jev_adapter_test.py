@@ -2,10 +2,11 @@
 """Unit tests for the Qwen-Audio-Jev adapter without a GPU or a checkpoint.
 
 Request validation, prompt parsing and the HTTP error paths need only the
-standard library. WAV sample conversion needs numpy, and the full decode path
-(resampling, tensors) needs torch: those cases skip without them, and fail under
-GPUWORKS_TEST_STRICT=1. Only the model forward pass is replaced, by a stub that
-checks the decoded tensors it receives.
+standard library. WAV decoding and resampling need numpy; the endpoint cases
+that hand tensors to the model need torch. Those cases skip without them, and
+fail under GPUWORKS_TEST_STRICT=1. Here only the model forward pass is replaced,
+by a stub that checks the decoded tensors it receives; the prompt and tensors
+the forward pass gets are checked in qwen_audio_jev_prompt_test.py.
 """
 
 import base64
@@ -121,7 +122,13 @@ class RequestValidationTest(unittest.TestCase):
             ("choice", {"a": "x", " a": "y"}),
             ("choice", ["x"] * 65),
             ("choice", "a,b"),
+            ("choice", {"a": "x", "b": 3}),
+            ("choice", {"a": "x", "b": " "}),
             ("noul", {"maybe": 1}),
+            ("noul", {"true": None, "false": ""}),
+            ("noul", {"true": "T", "false": "F", "extra": "x"}),
+            ("noul", [True, 1]),
+            ("score", ["low", 2]),
             ("score", ["low"]),
             ("score", ["a", "a", "b"]),
             ("score", [str(i) for i in range(11)]),
@@ -132,12 +139,14 @@ class RequestValidationTest(unittest.TestCase):
             with self.subTest(task=task, criteria=criteria), self.assertRaises(self.req.RequestError):
                 self.req.normalize_criteria(task, criteria)
         self.assertEqual(self.req.normalize_criteria("noul", {"yes": "Y", "no": "N"}), {"true": "Y", "false": "N"})
+        self.assertEqual(self.req.normalize_criteria("choice", {" a ": None, "b": " B "}), {"a": None, "b": "B"})
 
     def test_validate_score_values(self):
         levels = ["bad", "ok", "good"]
         self.assertIsNone(self.req.validate_score_values(None, levels, "sv"))
         self.assertEqual(self.req.validate_score_values([1, 2.5, 4], levels, "sv"), [1.0, 2.5, 4.0])
-        for bad in ("abc", ["x", 1, 2], [1, 2], [1, 2, 3, 4], [True, 2, 3], [1, 2, math.inf], {"0": 1}):
+        for bad in ("abc", ["x", 1, 2], [1, 2], [1, 2, 3, 4], [True, 2, 3], [1, 2, math.inf], {"0": 1},
+                    [5, 3, 1], [1, 1, 2]):
             with self.subTest(bad), self.assertRaises(self.req.RequestError):
                 self.req.validate_score_values(bad, levels, "sv")
         with self.assertRaises(self.req.RequestError):
@@ -146,8 +155,11 @@ class RequestValidationTest(unittest.TestCase):
     def test_validate_audio_roles(self):
         self.assertEqual(self.req.validate_audio_roles(None, 2, "r"), ["reference", "comparison"])
         self.assertEqual(self.req.validate_audio_roles(None, 1, "r"), ["input"])
-        self.assertEqual(self.req.validate_audio_roles([" a ", "b"], 2, "r"), ["a", "b"])
-        for bad in (["a"], "a", ["a", ""], ["a", 1]):
+        self.assertEqual(
+            self.req.validate_audio_roles([" input ", "comparison"], 2, "r"), ["input", "comparison"]
+        )
+        # Upstream trained only these three roles; anything else is out of distribution.
+        for bad in (["input"], "input", ["input", ""], ["input", 1], ["speaker", "noise"]):
             with self.subTest(bad), self.assertRaises(self.req.RequestError):
                 self.req.validate_audio_roles(bad, 2, "r")
 
@@ -192,7 +204,7 @@ class WavSamplesTest(unittest.TestCase):
                 self.samples(raw)
 
 
-@unittest.skipUnless(have("torch") and have("numpy"), "torch/numpy are not installed")
+@unittest.skipUnless(have("numpy"), "numpy is not installed")
 class DecodeAudioBytesTest(unittest.TestCase):
     def setUp(self):
         self.req = load("qwen_audio_jev_request")
@@ -204,6 +216,32 @@ class DecodeAudioBytesTest(unittest.TestCase):
         self.assertAlmostEqual(float(wave.mean()), 1000 / 32768.0, places=4)
         same, _ = self.req.decode_audio_bytes(pcm16([0] * 1600))
         self.assertEqual(tuple(same.shape), (1600,))
+
+    def test_resampling_removes_content_above_8k_and_keeps_the_passband(self):
+        import numpy as np
+
+        def tone(freq, rate, amp=0.5):
+            t = np.arange(rate) / rate
+            return pcm16((amp * 32767 * np.sin(2 * np.pi * freq * t)).astype(int).tolist(), rate=rate)
+
+        def rms(wave):
+            core = np.asarray(wave)[800:-800]  # skip the filter's edge transient
+            return float(np.sqrt(np.mean(core ** 2)))
+
+        for rate in (44100, 48000, 96000):
+            with self.subTest(rate=rate):
+                # Without a low-pass, 12 kHz at 48 kHz folds onto 4 kHz at full level.
+                high, _ = self.req.decode_audio_bytes(tone(12000, rate))
+                self.assertLess(rms(high), 0.001)
+                low, duration = self.req.decode_audio_bytes(tone(1000, rate))
+                self.assertEqual(len(low), 16000)
+                self.assertAlmostEqual(duration, 1.0)
+                self.assertAlmostEqual(rms(low), 0.5 / math.sqrt(2), delta=0.005)
+        # A rate with no small ratio to 16 kHz takes the filter-then-interpolate path.
+        odd_high, _ = self.req.decode_audio_bytes(tone(12000, 44101))
+        self.assertLess(rms(odd_high), 0.001)
+        odd_low, _ = self.req.decode_audio_bytes(tone(1000, 44101))
+        self.assertAlmostEqual(rms(odd_low), 0.5 / math.sqrt(2), delta=0.01)
 
     def test_clips_out_of_range_float_samples(self):
         wave, _ = self.req.decode_audio_bytes(wav(struct.pack("<2f", 2.0, -3.0), tag=3, bits=32))
@@ -251,8 +289,12 @@ class ChatPromptTest(unittest.TestCase):
     def test_structured_lines(self):
         s = self.chat.parse_chat_prompt("任务: score\n问题: 清晰吗\n等级: 差,中,好\n分值: 0, 50, 100", 1)
         self.assertEqual((s["criteria"], s["score_values"]), (["差", "中", "好"], [0.0, 50.0, 100.0]))
-        r = self.chat.parse_chat_prompt("question: same?\nroles: a b\naudio_roles: ref, cmp", 2)
-        self.assertEqual((r["task"], r["audio_roles"]), ("noul", ["ref", "cmp"]))
+        r = self.chat.parse_chat_prompt("question: same?\naudio_roles: input, input", 2)
+        self.assertEqual((r["task"], r["audio_roles"]), ("noul", ["input", "input"]))
+        for text in ("问题: 同一人?\n角色: a,b,c", "问题: 同一人?\n角色: speaker, noise", "任务: foo\n问题: x"):
+            with self.subTest(text), self.assertRaises(self.req.RequestError) as ctx:
+                self.chat.parse_chat_prompt(text, 2)
+            self.assertEqual(ctx.exception.http_status, 400)
         with self.assertRaises(self.req.RequestError):
             self.chat.parse_chat_prompt("任务: choice\n选项: 只有一个", 1)
         with self.assertRaises(self.req.RequestError) as ctx:
@@ -371,6 +413,9 @@ class EndpointRejectionTest(unittest.TestCase):
             "audio is not a data url": {"audios": ["https://example.com/a.wav"], "questions": {"q": noul}},
             "bad base64": {"audios": ["data:audio/wav;base64,!!"], "questions": {"q": noul}},
             "bad audio_roles": {"audios": [clip, clip], "audio_roles": ["only-one"], "questions": {"q": noul}},
+            "untrained audio_roles": {"audios": [clip, clip], "audio_roles": ["speaker", "noise"], "questions": {"q": noul}},
+            "decreasing score_values": {"audios": [clip], "questions": {"q": {
+                "type": "score", "instructions": "x", "criteria": ["a", "b"], "score_values": [5, 1]}}},
             "three clips in state.audios": {"state": {"audios": [clip] * 3}, "questions": {"q": noul}},
             "state without audios": {"state": {"task": "x"}, "questions": {"q": noul}},
         }
@@ -397,6 +442,10 @@ class EndpointRejectionTest(unittest.TestCase):
                 {"type": "audio_url", "audio_url": {"url": "https://example.com/a.wav"}}]}]},
             "wrong json roles": {"messages": [{"role": "user", "content": [
                 {"type": "text", "text": '{"task":"noul","question":"q","audio_roles":["a","b"]}'}, part]}]},
+            "roles line count": {"messages": [{"role": "user", "content": [
+                {"type": "text", "text": "问题: 同一人?\n角色: a,b,c"}, part, part]}]},
+            "unknown structured task": {"messages": [{"role": "user", "content": [
+                {"type": "text", "text": "任务: foo\n问题: x"}, part]}]},
             "input_audio is a string": {"messages": [{"role": "user", "content": [
                 {"type": "input_audio", "input_audio": b64}]}]},
         }
@@ -424,7 +473,7 @@ class EndpointDecodeTest(unittest.TestCase):
             "model": "svc",
             "state": "speaker verification",
             "audios": [data_url(pcm16([0] * 1600)), data_url(pcm16([0] * 800, rate=8000))],
-            "audio_roles": ["enrolled", "probe"],
+            "audio_roles": ["reference", "comparison"],
             "questions": {
                 "same": {"type": "noul", "instructions": "Same speaker?"},
                 "mos": {"type": "score", "instructions": "Quality?", "criteria": ["bad", "ok", "good"],
@@ -438,7 +487,7 @@ class EndpointDecodeTest(unittest.TestCase):
         self.assertEqual(body["answers"]["mos"]["mapped_score"], 5.0)
         self.assertEqual(body["usage"], {"input_tokens": 310, "output_tokens": 2})
         self.assertEqual([c["shapes"] for c in h.calls], [[(1600,), (1600,)]] * 2)
-        self.assertEqual(h.calls[0]["roles"], ["enrolled", "probe"])
+        self.assertEqual(h.calls[0]["roles"], ["reference", "comparison"])
         self.assertEqual(h.calls[1]["score_values"], [1.0, 3.0, 5.0])
 
     def test_systemone_reads_clips_from_a_json_state(self):

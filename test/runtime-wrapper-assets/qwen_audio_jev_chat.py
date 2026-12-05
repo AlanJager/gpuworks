@@ -19,6 +19,7 @@ from qwen_audio_jev_request import (
     decode_audio_data_url,
     decode_base64,
     normalize_criteria,
+    validate_audio_roles,
 )
 
 
@@ -56,6 +57,11 @@ STRUCTURED_KEYS = {
     "levels": ("等级", "评分", "量表", "levels"),
     "score_values": ("分值", "score_values"),
     "audio_roles": ("角色", "audio_roles"),
+}
+TASK_ALIASES = {
+    "choice": ("choice", "多选", "分类", "选择"),
+    "noul": ("noul", "判断", "是非"),
+    "score": ("score", "评分", "打分"),
 }
 
 
@@ -141,14 +147,17 @@ def _parse_structured_prompt(lines: list[str], fallback: str, num_audios: int) -
     roles = default_roles(num_audios)
     if kv.get("audio_roles"):
         parsed = [r.strip() for r in re.split(r"[,，、/|\s]+", kv["audio_roles"]) if r.strip()]
-        if len(parsed) == num_audios:
-            roles = parsed
+        roles = validate_audio_roles(parsed, num_audios, "角色 / audio_roles")
     question = kv.get("question") or " ".join(free_lines) or fallback
     task = kv.get("task") or (
         "score" if ("levels" in kv or "score_values" in kv) else "choice" if "options" in kv else "noul"
     )
+    if not any(task in aliases for aliases in TASK_ALIASES.values()):
+        raise RequestError(
+            f"未知的任务类型 / unknown task {task!r}: 可选 choice（选择）、noul（判断）、score（评分）"
+        )
 
-    if task in ("choice", "多选", "分类", "选择"):
+    if task in TASK_ALIASES["choice"]:
         options = _split_options(kv.get("options", ""))
         if len(options) < 2:
             raise RequestError(
@@ -156,7 +165,7 @@ def _parse_structured_prompt(lines: list[str], fallback: str, num_audios: int) -
                 "Choice needs at least 2 options separated by commas or slashes"
             )
         return _choice(question, options, roles)
-    if task in ("score", "评分", "打分"):
+    if task in TASK_ALIASES["score"]:
         levels = _split_options(kv["levels"]) if kv.get("levels") else list(DEFAULT_SCORE_LEVELS)
         spec: dict[str, Any] = {
             "task": "score",

@@ -114,22 +114,62 @@ def wav_samples(info: WavInfo) -> Any:
     return arr.astype(np.float32, copy=False)
 
 
-def resample_16k(waveform: Any, src_rate: int) -> Any:
+# Resampling filter: windowed sinc with a cutoff just below the lower Nyquist
+# frequency, so content above 8 kHz is removed before decimating to 16 kHz
+# (upstream resamples with ffmpeg, whose swresample also low-passes first).
+RESAMPLE_ZERO_CROSSINGS = 16
+RESAMPLE_ROLLOFF = 0.97
+RESAMPLE_KAISER_BETA = 9.0
+# Above this many kernel coefficients (rates with no small ratio to 16 kHz),
+# filter at the source rate and interpolate instead of using a polyphase bank.
+RESAMPLE_MAX_KERNEL = 1 << 22
+AUDIO_ROLES = ("input", "reference", "comparison")
+
+
+def _polyphase_kernel(orig: int, new: int, width: int) -> Any:
+    """Filter taps for every output phase when resampling by new/orig (both reduced)."""
     import numpy as np
-    import torch
+
+    base = min(orig, new) * RESAMPLE_ROLLOFF
+    idx = np.arange(-width, width + orig, dtype=np.float64)[None, :] / orig
+    t = (idx - np.arange(new, dtype=np.float64)[:, None] / new) * base
+    t = np.clip(t, -RESAMPLE_ZERO_CROSSINGS, RESAMPLE_ZERO_CROSSINGS)
+    window = np.i0(RESAMPLE_KAISER_BETA * np.sqrt(1.0 - (t / RESAMPLE_ZERO_CROSSINGS) ** 2))
+    window /= np.i0(RESAMPLE_KAISER_BETA)
+    return np.sinc(t) * window * (base / orig)
+
+
+def resample_16k(waveform: Any, src_rate: int) -> Any:
+    """Band-limit and resample mono float32 samples from src_rate to 16 kHz."""
+    import numpy as np
 
     if src_rate == SAMPLE_RATE or waveform.size == 0:
         return waveform
-    dst_len = max(1, int(round(waveform.shape[0] * SAMPLE_RATE / src_rate)))
-    t = torch.from_numpy(np.ascontiguousarray(waveform)).view(1, 1, -1)
-    out = torch.nn.functional.interpolate(t, size=dst_len, mode="linear", align_corners=False)
-    return out.view(-1).numpy().astype(np.float32, copy=False)
+    g = math.gcd(src_rate, SAMPLE_RATE)
+    orig, new = src_rate // g, SAMPLE_RATE // g
+    dst_len = int(math.ceil(waveform.shape[0] * new / orig))
+    x = waveform.astype(np.float64)
+    width = int(math.ceil(RESAMPLE_ZERO_CROSSINGS * orig / (min(orig, new) * RESAMPLE_ROLLOFF)))
+    if new * (2 * width + orig) <= RESAMPLE_MAX_KERNEL:
+        kernel = _polyphase_kernel(orig, new, width)
+        padded = np.pad(x, (width, width + orig))
+        frames = np.lib.stride_tricks.sliding_window_view(padded, kernel.shape[1])[::orig]
+        out = (frames @ kernel.T).reshape(-1)[:dst_len]
+    else:
+        # Low-pass at the source rate, then interpolate linearly onto the 16 kHz grid.
+        cutoff = min(src_rate, SAMPLE_RATE) / 2 * RESAMPLE_ROLLOFF / src_rate
+        half = int(math.ceil(RESAMPLE_ZERO_CROSSINGS / (2 * cutoff)))
+        n = np.arange(-half, half + 1, dtype=np.float64)
+        taps = 2 * cutoff * np.sinc(2 * cutoff * n) * np.kaiser(2 * half + 1, RESAMPLE_KAISER_BETA)
+        filtered = np.convolve(x, taps, mode="same")
+        positions = np.arange(dst_len, dtype=np.float64) * src_rate / SAMPLE_RATE
+        out = np.interp(positions, np.arange(x.shape[0], dtype=np.float64), filtered)
+    return out.astype(np.float32)
 
 
 def decode_audio_bytes(raw: bytes) -> tuple[Any, float]:
-    """Decode a WAV upload to a 16 kHz mono float32 tensor and its duration in seconds."""
+    """Decode a WAV upload to 16 kHz mono float32 samples and their duration in seconds."""
     import numpy as np
-    import torch
 
     if not raw:
         raise RequestError("Audio payload is empty")
@@ -146,8 +186,8 @@ def decode_audio_bytes(raw: bytes) -> tuple[Any, float]:
         finite = bool(np.isfinite(arr).all())
     if arr.size == 0 or not finite:
         raise RequestError("Decoded audio is empty or contains non-finite values", "unsupported_audio")
-    arr = np.clip(resample_16k(arr, info.sample_rate), -1.0, 1.0)
-    return torch.from_numpy(arr.copy()), float(arr.size) / float(SAMPLE_RATE)
+    arr = np.clip(resample_16k(arr, info.sample_rate), -1.0, 1.0).astype(np.float32)
+    return arr, float(arr.size) / float(SAMPLE_RATE)
 
 
 def decode_base64(data: Any, where: str) -> bytes:
@@ -181,33 +221,31 @@ def normalize_criteria(task: str, criteria: Any) -> Any:
         for k, v in criteria.items():
             if not isinstance(k, str) or not k.strip():
                 raise RequestError("Choice candidate names must be nonempty strings")
-            if v is None:
-                out[k.strip()] = None
-            elif isinstance(v, str):
-                out[k.strip()] = v.strip() or k.strip()
-            else:
-                out[k.strip()] = str(v)
+            if v is not None and not (isinstance(v, str) and v.strip()):
+                raise RequestError("Choice candidate descriptions must be nonempty strings or null")
+            out[k.strip()] = v.strip() if isinstance(v, str) else None
         if len(out) != len(criteria):
             raise RequestError("Choice candidate names must stay distinct after trimming spaces")
         return out
     if task == "noul":
-        if criteria in (None, [0, 1]):
+        if criteria is None or (criteria == [0, 1] and not any(isinstance(x, bool) for x in criteria)):
             return {
                 "true": "The proposition in the question is true.",
                 "false": "The proposition in the question is false.",
             }
-        if isinstance(criteria, dict):
-            if "true" in criteria and "false" in criteria:
-                return {"true": str(criteria["true"]).strip(), "false": str(criteria["false"]).strip()}
-            if "yes" in criteria and "no" in criteria:
-                return {"true": str(criteria["yes"]).strip(), "false": str(criteria["no"]).strip()}
-        raise RequestError("Noul criteria must be omitted, [0,1], or {true, false}")
+        if isinstance(criteria, dict) and set(criteria) in ({"true", "false"}, {"yes", "no"}):
+            true, false = (criteria["true"], criteria["false"]) if "true" in criteria else (criteria["yes"], criteria["no"])
+            if isinstance(true, str) and true.strip() and isinstance(false, str) and false.strip():
+                return {"true": true.strip(), "false": false.strip()}
+        raise RequestError("Noul criteria must be omitted, [0,1], or {true, false} with nonempty string descriptions")
     if task == "score":
         if not isinstance(criteria, list) or not 2 <= len(criteria) <= 10:
             raise RequestError("Score criteria must be a list of 2-10 ordered levels")
-        levels = [str(x).strip() for x in criteria]
-        if any(not x for x in levels) or len(set(levels)) != len(levels):
-            raise RequestError("Score levels must be distinct nonempty strings")
+        if not all(isinstance(x, str) and x.strip() for x in criteria):
+            raise RequestError("Score levels must be nonempty strings")
+        levels = [x.strip() for x in criteria]
+        if len(set(levels)) != len(levels):
+            raise RequestError("Score levels must be distinct")
         return levels
     raise RequestError(f"Unsupported task type: {task!r} (must be choice, noul, or score)")
 
@@ -225,16 +263,18 @@ def validate_score_values(values: Any, levels: Any, where: str) -> list[float] |
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
             raise RequestError(f"{where} must contain only finite numbers")
         out.append(float(v))
+    if any(a >= b for a, b in zip(out, out[1:])):
+        raise RequestError(f"{where} must be strictly increasing, in the order of the score levels")
     return out
 
 
 def validate_audio_roles(roles: Any, count: int, where: str) -> list[str]:
+    """The checkpoint was trained only with the roles input, reference and comparison."""
     if roles is None:
         return ["reference", "comparison"] if count == 2 else ["input"] * count
-    if (
-        not isinstance(roles, list)
-        or len(roles) != count
-        or not all(isinstance(r, str) and r.strip() for r in roles)
-    ):
-        raise RequestError(f"{where} must list one nonempty role per audio ({count})")
-    return [r.strip() for r in roles]
+    if not isinstance(roles, list) or len(roles) != count:
+        raise RequestError(f"{where} must list one role per audio ({count})")
+    out = [r.strip() if isinstance(r, str) else r for r in roles]
+    if any(r not in AUDIO_ROLES for r in out):
+        raise RequestError(f"{where} entries must be one of {', '.join(AUDIO_ROLES)}")
+    return out

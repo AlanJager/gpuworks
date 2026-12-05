@@ -268,8 +268,10 @@ class QwenAudioJevAdapter:
     def _decode_waveforms(self, raws: list[bytes]) -> tuple[list[Any], list[float]]:
         if not 1 <= len(raws) <= MAX_AUDIOS:
             raise RequestError(f"Qwen-Audio-Jev accepts 1 or {MAX_AUDIOS} audio clips per request, got {len(raws)}")
+        import torch
+
         decoded = [decode_audio_bytes(raw) for raw in raws]
-        return [wave for wave, _ in decoded], [duration for _, duration in decoded]
+        return [torch.from_numpy(wave) for wave, _ in decoded], [duration for _, duration in decoded]
 
     def _handle_systemone(self, payload: dict[str, Any]) -> dict[str, Any]:
         questions = payload.get("questions")
