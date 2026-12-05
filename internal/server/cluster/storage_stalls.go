@@ -23,6 +23,29 @@ const (
 	stallsFireMinutes   = 3
 )
 
+// The database process reads its measures once a minute, from a ticker it
+// starts as it starts, and a health record carries the longest since the
+// previous read. Records of a start or of a cluster upgrade do not count
+// (GWKS-790); how long after each is left out follows from that cadence.
+//
+// stallsStartGrace: a start replays the log, rejoins and may hold an
+// election (on a test cluster, stalls at 4.5, 11.8 and 57.7 s after the
+// start, the next at 283 s). Its stalls are in the first interval record,
+// about 60 s after the start; 90 s drops that one and keeps the second, at
+// about 120 s, with half a minute either way. Not a multiple of the election
+// timeout: a start takes as long whatever the tier.
+//
+// stallsUpgradeGrace: the ticker is not in step with the end of an upgrade,
+// so a record within a minute of the end may still carry stalls from before
+// it; one a minute or more after carries none. While the database answers,
+// the member marks the wait at least every 15 s (a 5 s classification
+// attempt, a 5 s report, the 1 s wait), so a minute and 15 s after the last
+// mark.
+const (
+	stallsStartGrace   = 90 * time.Second
+	stallsUpgradeGrace = time.Minute + 15*time.Second
+)
+
 // stallsSlot is one minute of the window. minute is the slot's minute since
 // the window began; a slot whose minute is not the one being asked about
 // holds an older minute and counts as empty.
@@ -40,19 +63,59 @@ type storageStalls struct {
 	now func() time.Time
 	log func() *slog.Logger
 
+	// startGrace and upgradeGrace are stallsStartGrace and
+	// stallsUpgradeGrace; the tests that only check where a started
+	// process's records go set startGrace to zero.
+	startGrace, upgradeGrace time.Duration
+
 	mu              sync.Mutex
 	base            time.Time
 	slots           [stallsWindowMinutes]stallsSlot
 	electionTimeout time.Duration
 	firing          bool
 	since           time.Time
+	// awaitedUpgrade is when this member last said it waits for a cluster
+	// upgrade: records within upgradeGrace of it do not count. It says so at
+	// least every 15 s while it waits and the database answers, so the
+	// exclusion ends upgradeGrace after the wait and cannot outlast it; when
+	// the database does not answer the marks stop and records count again,
+	// which leaves less out, never warns falsely. The start of a database process is its tracker's
+	// (roleTracker.started), not the window's.
+	awaitedUpgrade time.Time
 }
 
 func newStorageStalls(now func() time.Time, log func() *slog.Logger) *storageStalls {
 	if log == nil {
 		log = slog.Default
 	}
-	return &storageStalls{now: now, log: log, base: now()}
+	return &storageStalls{now: now, log: log, base: now(), startGrace: stallsStartGrace, upgradeGrace: stallsUpgradeGrace}
+}
+
+// stallsWindow is the window a database process files into: the one it was
+// given, or this server process's.
+func stallsWindow(given *storageStalls) *storageStalls {
+	if given == nil {
+		return processStorageStalls
+	}
+	return given
+}
+
+// startedAt is the instant a database process that files here starts, on
+// the window's clock.
+func (s *storageStalls) startedAt() time.Time { return s.now() }
+
+// StorageStallsAwaitUpgrade tells this server process's window that the
+// member waits for a cluster upgrade now: records until stallsUpgradeGrace
+// after the last such call do not count. The app calls it where it sets the business
+// gate's upgrade flag, each time it finds the upgrade still awaited.
+func StorageStallsAwaitUpgrade() {
+	processStorageStalls.awaitUpgrade()
+}
+
+func (s *storageStalls) awaitUpgrade() {
+	s.mu.Lock()
+	s.awaitedUpgrade = s.now()
+	s.mu.Unlock()
 }
 
 // processStorageStalls is the window of this server process.
@@ -64,10 +127,11 @@ func (s *storageStalls) minuteAt(at time.Time) int64 {
 	return int64(at.Sub(s.base) / time.Minute)
 }
 
-// observe takes one role record. Only health records with the election
-// timeout they were measured against count; a measure that is missing or
-// unreadable is no evidence.
-func (s *storageStalls) observe(fields []roleField) {
+// observe takes one role record of a database process started at started
+// (zero when unknown). Only health records with the election timeout they
+// were measured against count; a measure that is missing or unreadable is no
+// evidence, and neither is a record of a start or an upgrade.
+func (s *storageStalls) observe(fields []roleField, started time.Time) {
 	if roleValue(fields, "event") != "health" {
 		return
 	}
@@ -83,6 +147,11 @@ func (s *storageStalls) observe(fields []roleField) {
 	over := !coveredBy(timeout, max(logWrite, loopLate))
 	s.mu.Lock()
 	now := s.now()
+	if within(now, started, s.startGrace) || within(now, s.awaitedUpgrade, s.upgradeGrace) {
+		// A start's or an upgrade's own stalls: dropped, the window as it was.
+		s.mu.Unlock()
+		return
+	}
 	minute := s.minuteAt(now)
 	slot := &s.slots[minute%stallsWindowMinutes]
 	if !slot.set || slot.minute != minute {
@@ -96,6 +165,11 @@ func (s *storageStalls) observe(fields []roleField) {
 	r, change := s.evaluateLocked(now)
 	s.mu.Unlock()
 	s.logChange(change, r)
+}
+
+// within reports that now is less than grace after at (never for a zero at).
+func within(now, at time.Time, grace time.Duration) bool {
+	return !at.IsZero() && now.Sub(at) < grace
 }
 
 // coveredBy is the tier rule on the timeout a record names: the database runs

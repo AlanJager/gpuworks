@@ -36,14 +36,14 @@ func TestStorageStallsFireOnThreeMinutesAndClearAfterFifteenQuiet(t *testing.T) 
 	s, clock, logs := newTestStalls(t)
 	over := healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3")
 	for minute := 1; minute <= 2; minute++ {
-		s.observe(over)
-		s.observe(over) // a second record in the same minute is the same minute
+		s.observe(over, time.Time{})
+		s.observe(over, time.Time{}) // a second record in the same minute is the same minute
 		clock.advance(time.Minute)
 	}
 	if got := s.report(); got.Firing || got.OverMinutes != 2 {
 		t.Fatalf("after two over minutes: %+v, want not firing", got)
 	}
-	s.observe(over)
+	s.observe(over, time.Time{})
 	got := s.report()
 	if !got.Firing || got.OverMinutes != 3 || got.LogWriteMax != 1900*time.Millisecond || got.ElectionTimeout != 750*time.Millisecond || got.WindowMinutes != 15 {
 		t.Fatalf("third over minute: %+v, want firing with 3 minutes, 1900 ms, 750 ms", got)
@@ -96,13 +96,13 @@ func TestStorageStallsCountOnlyThisMembersOwnStalls(t *testing.T) {
 		{"unparsable", "election_timeout_ms=750 log_write_max_ms=x", false},
 	} {
 		s, _, _ := newTestStalls(t)
-		s.observe(healthRecord(tc.fields))
+		s.observe(healthRecord(tc.fields), time.Time{})
 		if got := s.report().OverMinutes == 1; got != tc.over {
 			t.Errorf("%s: over %v, want %v", tc.name, got, tc.over)
 		}
 	}
 	s, _, _ := newTestStalls(t)
-	s.observe(parseRoleRecord("at=1 event=slow_log_write ms=2000 election_timeout_ms=750"))
+	s.observe(parseRoleRecord("at=1 event=slow_log_write ms=2000 election_timeout_ms=750"), time.Time{})
 	if s.report().OverMinutes != 0 {
 		t.Fatal("a slow_log_write counted; only health records do")
 	}
@@ -126,7 +126,7 @@ func TestStorageStallsWarningNamesTheTierToGoTo(t *testing.T) {
 	stalls := func(logWrite, loopLate string) *storageStalls {
 		s, clock, _ := newTestStalls(t)
 		for i := 0; i < 3; i++ {
-			s.observe(healthRecord("election_timeout_ms=750 log_write_max_ms=" + logWrite + " loop_late_max_ms=" + loopLate))
+			s.observe(healthRecord("election_timeout_ms=750 log_write_max_ms="+logWrite+" loop_late_max_ms="+loopLate), time.Time{})
 			clock.advance(time.Minute)
 		}
 		clock.advance(-time.Minute)
@@ -165,13 +165,13 @@ func TestStorageStallsReadTheRecordedTierOnlyWhileWarning(t *testing.T) {
 	recorded := func() storagetier.Tier { reads++; return storagetier.SlowStorage }
 	over := healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3")
 	for i := 0; i < 2; i++ {
-		s.observe(over)
+		s.observe(over, time.Time{})
 		if w := s.warningFor(storagetier.SlowStorage, recorded); w != nil || reads != 0 {
 			t.Fatalf("over minute %d: %+v, recorded tier read %d times", i+1, w, reads)
 		}
 		clock.advance(time.Minute)
 	}
-	s.observe(over)
+	s.observe(over, time.Time{})
 	if w := s.warningFor(storagetier.SlowStorage, recorded); w == nil || reads != 1 {
 		t.Fatalf("firing: %+v, recorded tier read %d times", w, reads)
 	}
@@ -191,7 +191,7 @@ func TestStorageStallsLogOutsideTheLock(t *testing.T) {
 	go func() {
 		defer close(done)
 		for range stallsFireMinutes {
-			s.observe(healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3"))
+			s.observe(healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3"), time.Time{})
 			clock.advance(time.Minute)
 		}
 	}()
@@ -202,5 +202,78 @@ func TestStorageStallsLogOutsideTheLock(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "storage stalls past the storage tier") {
 		t.Fatalf("no warning logged: %s", logs.String())
+	}
+}
+
+// A database process's records within 90 s of its start do not count: a
+// start replays the log, rejoins and may hold an election, and the database
+// process's first interval record, a minute after the start, carries the
+// longest stalls since it began (GWKS-790). A rolling upgrade that restarts
+// the process three times makes no over minute, even with that record at
+// 60.5 s; the records from 90 s on count as usual.
+func TestStorageStallsLeaveOutTheRecordsOfAStart(t *testing.T) {
+	s, clock, logs := newTestStalls(t)
+	over := healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=1580")
+	var started time.Time
+	for start := 0; start < 3; start++ {
+		started = s.startedAt()
+		s.observe(over, started) // a role change at the start
+		clock.advance(60500 * time.Millisecond)
+		s.observe(over, started) // the first interval record, a little after a minute
+		clock.advance(29 * time.Second)
+		s.observe(over, started) // the last instant of the grace
+		clock.advance(31 * time.Second)
+	}
+	if got := s.report(); got.Firing || got.OverMinutes != 0 || got.ElectionTimeout != 0 {
+		t.Fatalf("after three starts with stalls inside each start's grace: %+v, want nothing counted", got)
+	}
+	// The last start's records from 90 s on count; a record of no known start
+	// counts at once.
+	for minute := 0; minute < 2; minute++ {
+		s.observe(over, started)
+		clock.advance(time.Minute)
+	}
+	s.observe(over, time.Time{})
+	if got := s.report(); !got.Firing || got.OverMinutes != 3 || got.LogWriteMax != 1900*time.Millisecond || got.ElectionTimeout != 750*time.Millisecond {
+		t.Fatalf("three over minutes after the grace: %+v, want firing", got)
+	}
+	if !strings.Contains(logs.String(), "storage stalls past the storage tier") {
+		t.Fatalf("fired without its log line:\n%s", logs.String())
+	}
+}
+
+// While the member waits for a cluster upgrade its records do not count, nor
+// for 75 s after it last said so: a record of the first minute after the wait
+// may still carry its stalls. The member says so while it waits, so nothing
+// needs to clear it, and a wait whose end is never reported cannot hide later
+// stalls (GWKS-790).
+func TestStorageStallsLeaveOutAClusterUpgrade(t *testing.T) {
+	s, clock, _ := newTestStalls(t)
+	previous := processStorageStalls
+	processStorageStalls = s
+	t.Cleanup(func() { processStorageStalls = previous })
+	over := healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3")
+	for second := 0; second < 240; second += 10 {
+		StorageStallsAwaitUpgrade()
+		if second%60 == 0 {
+			s.observe(over, time.Time{})
+		}
+		clock.advance(10 * time.Second)
+	}
+	// The wait ended; nobody says so. Records up to 75 s after the last mark
+	// are left out, the next ones count.
+	clock.advance(64 * time.Second)
+	s.observe(over, time.Time{}) // the last instant left out
+	if got := s.report(); got.Firing || got.OverMinutes != 0 {
+		t.Fatalf("over minutes while waiting for the upgrade and just after: %+v, want none counted", got)
+	}
+	clock.advance(time.Second)
+	for minute := 0; minute < 3; minute++ {
+		s.observe(over, time.Time{})
+		clock.advance(time.Minute)
+	}
+	clock.advance(-time.Minute)
+	if got := s.report(); !got.Firing || got.OverMinutes != 3 {
+		t.Fatalf("over minutes after the wait: %+v, want firing on three", got)
 	}
 }
