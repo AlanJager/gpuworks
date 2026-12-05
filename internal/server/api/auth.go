@@ -369,10 +369,24 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 			// well be valid. Never an identity either.
 			return identity{}, &platformTokenUnchecked{err: err}
 		}
-		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: uint(user.TenantID)}, token: token}, nil
+		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: uint(user.TenantID),
+			Restrictions: a.actionRestrictions()}, token: token}, nil
 	}
 	claims, _, err := a.authenticateManagement(r)
+	if err == nil {
+		claims.Restrictions = a.actionRestrictions()
+	}
 	return identity{claims: claims}, err
+}
+
+// actionRestrictions are the action restrictions in force now, which the
+// identity of a request carries for every check of it (ADR 0101 decision
+// 6): one atomic load, nil without a source.
+func (a *apiHandlers) actionRestrictions() *auth.ActionRestrictions {
+	if f := a.d.Extensions.Restrictions; f != nil {
+		return f()
+	}
+	return nil
 }
 
 // sessionOnly refuses platform tokens: the routes it guards (the platform

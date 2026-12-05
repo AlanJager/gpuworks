@@ -48,10 +48,49 @@ func ceilingGuard(scope auth.ActionScope, level auth.ActionLevel, refusal func(*
 	})
 }
 
-// actionGuard is ceilingGuard for core action act.
+// actionGuard lets a request through when its caller may take core action
+// act (auth.Claims.Decide): the role ceiling, then the action restrictions
+// the identity carries (ADR 0101 decisions 4 to 6). It stands where
+// ceilingGuard does; a missing level is 403 ADMINISTRATOR_REQUIRED, any
+// other refusal 403 ACTION_NOT_ALLOWED, built once with the route. The
+// allow path is one call that reads the claims and allocates nothing.
 func actionGuard(act auth.Action, next http.Handler) http.Handler {
 	refusal := actionNotAllowed(act.Name(), "")
-	return ceilingGuard(act.Scope(), act.Level(), func(*http.Request) error { return refusal }, next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := r.Context().Value(identityKey{}).(identity)
+		if !ok {
+			writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+			return
+		}
+		switch id.claims.Decide(act) {
+		case auth.CeilingAllows:
+			next.ServeHTTP(w, r)
+		case auth.CeilingAdministratorRequired:
+			writeErr(w, http.StatusForbidden, administratorRequired)
+		default:
+			writeErr(w, http.StatusForbidden, refusal)
+		}
+	})
+}
+
+// extensionActionGuard lets a request of extension's route through when the
+// action restrictions leave its action to the caller (ADR 0101 decision
+// 7); refusal is the route's ACTION_NOT_ALLOWED, built with the route. The
+// route's access level has already stood for the role ceiling. Without the
+// identity managementAuth resolves nothing passes, as for a core route.
+func extensionActionGuard(extension, action string, refusal error, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := r.Context().Value(identityKey{}).(identity)
+		if !ok {
+			writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+			return
+		}
+		if !id.claims.MayExtension(extension, action) {
+			writeErr(w, http.StatusForbidden, refusal)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // withRouteAction binds the core route method pattern (the full pattern,
@@ -84,7 +123,7 @@ func (a *apiHandlers) requireAction(w http.ResponseWriter, r *http.Request, act 
 			return false
 		}
 	}
-	return writeCeilingRefusal(w, id.claims.Ceiling(act), act)
+	return writeCeilingRefusal(w, id.claims.Decide(act), act)
 }
 
 // writeCeilingRefusal writes the refusal of ceiling's answer for act and

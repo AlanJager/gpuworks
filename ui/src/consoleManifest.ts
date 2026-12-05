@@ -54,6 +54,10 @@ export interface ConsoleManifest {
   banners: ConsoleBanner[];
   // Absent while nothing is limited.
   platform?: ConsolePlatform;
+  // The core actions ("deployments.create", ...) the viewer may take now,
+  // computed by the server (its role ceiling less the action restrictions),
+  // for hiding the entries it may not use; no page reads it yet.
+  actions: string[];
 }
 
 // An object rather than bare functions, so tests can replace the request.

@@ -77,6 +77,21 @@ func (e *dynamicEndpoint) serve(w http.ResponseWriter, r *http.Request, c Dynami
 		writeProductError(w, http.StatusNotFound, messages.ErrorNotFound, "the assistant does not read this route", nil)
 		return
 	}
+	// The action restrictions of the package's namespace, after the
+	// feature gate and the assistant rule, as on a compiled route (ADR 0101
+	// decision 7). A public route has no caller; any other came through
+	// managementAuth, and without its identity nothing passes.
+	if c.Kind != dynamicCallerPublic {
+		id, ok := r.Context().Value(identityKey{}).(identity)
+		if !ok {
+			writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+			return
+		}
+		if !id.claims.MayExtension(route.Plugin, route.Action) {
+			writeErr(w, http.StatusForbidden, actionNotAllowed(route.Action, route.Plugin))
+			return
+		}
+	}
 	status := 0
 	if write := !isReadMethod(r.Method); write {
 		start := time.Now().UTC()

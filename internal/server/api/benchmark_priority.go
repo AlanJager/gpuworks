@@ -22,7 +22,7 @@ func (a *apiHandlers) benchmarkPriorityClass(w http.ResponseWriter, r *http.Requ
 	}
 	ceiling := auth.CeilingAdministratorRequired
 	if claims, ok := a.claimsFromRequest(r); ok {
-		ceiling = claims.Ceiling(auth.ActionPriorityClassesAssign)
+		ceiling = claims.Decide(auth.ActionPriorityClassesAssign)
 	}
 	if ceiling == auth.CeilingAdministratorRequired {
 		// The level's refusal keeps the benchmark's own fallback text.
