@@ -40,6 +40,40 @@ func checkpointRefused(err error) bool {
 	return errors.As(err, &native) && native.Code == checkpointRefusalCode && native.Message == checkpointRefusalMessage
 }
 
+// RefusedForCheckpoint reports a statement the database leader refused for
+// its WAL checkpoint, so that it never ran: CLUSTER_DATABASE_CHECKPOINT_BUSY,
+// or the gateway's refusal itself, which a wait that its context ended
+// carries beside the context's error. It is the one place above the native
+// connection that recognises the refusal, so callers do not read the
+// gateway's text. It follows one chain of causes; an error that joins
+// several is the caller's to split, so that a second cause is never hidden.
+//
+// It differs from checkpointRefused on purpose: that one sees errors
+// straight from the native connection, where errors.As through any shape is
+// right, while this one sees errors callers built, and a wait its context
+// ended joins the context's error with the refusal (sendPastCheckpoint); a
+// caller must hear the context's error, not "never ran", so the two are not
+// to be merged.
+func RefusedForCheckpoint(err error) bool {
+	for err != nil {
+		if _, joined := err.(interface{ Unwrap() []error }); joined {
+			return false
+		}
+		if product, ok := err.(*messages.ProductError); ok && product.Code() == messages.ErrorClusterDatabaseCheckpointBusy {
+			return true
+		}
+		if native, ok := err.(dqlitedriver.Error); ok {
+			return native.Code == checkpointRefusalCode && native.Message == checkpointRefusalMessage
+		}
+		wrapped, ok := err.(interface{ Unwrap() error })
+		if !ok {
+			return false
+		}
+		err = wrapped.Unwrap()
+	}
+	return false
+}
+
 // checkpointWaitFloor is the shortest a refused statement is sent again for.
 // The lock is held by work on the leader's own threads, in memory: copying
 // the WAL into the database, or rebuilding the WAL index after a large
