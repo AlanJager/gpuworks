@@ -19,7 +19,7 @@ readyz said "send to me", yet business sent there was bound to fail or hang, and
 
 2. **Without an observed leader readyz is unchanged and stays 200.** During an election every member is a non-leader and none observes a leader. If readyz answered 503 then, all three members would be not ready together. With HAProxy at `inter 2s fall 2 rise 2`, for example, the whole backend pool would be marked DOWN and come back only about 4 seconds after the new leader is elected: every election would become an outage of the whole entry, with an extra recovery delay. Business sent in that time already gets an immediate 503 `no_known_leader`, so readyz dropping as well would add nothing. GWKS-633 is a different case: the other members reach the leader and one member does not, and only that member should be taken out.
 
-   **2026-12-05 revision ([ADR 0109](0109-member-serving-state.md) decision 14, GWKS-781, proposed):** what this decision rejects is deciding by the observation's freshness. When this member's own database node has had no leader for longer than the tier's election timeout (at least 1 s), readyz answers 503 `no_known_leader`; when only the observation is stale and the node still has a leader, readyz answers 200 as this decision says. Reasons and cost are in ADR 0109 decision 14, "Relation to ADR 0106 decision 2".
+   **2026-12-05 revision ([ADR 0109](0109-member-serving-state.md) decision 14, GWKS-781, proposed):** what this decision rejects is deciding by the observation's freshness. When this member's own database node finds the majority lost (it stepped down because a majority did not confirm it, or it has had no leader for longer than max(the tier's election timeout, 2 s)), readyz answers 503 `no_known_leader`; when only the observation is stale and the node still has a leader, readyz answers 200 as this decision says. Reasons and cost are in ADR 0109 decision 14, "Relation to ADR 0106 decision 2".
 
 3. **The forward path is judged by a background probe whose verdict is cached; no request makes a network call for it.**
    - The member route gets a new path, `GET /_member/reach`. Like a forwarded request it first checks the member certificate and admission; the member it reaches answers 204 when it leads, and 503 with `not_the_leader` when it does not. The probe is not counted as a refusal.
@@ -53,6 +53,6 @@ readyz said "send to me", yet business sent there was bound to fail or hang, and
 
 <!-- translation-source-sha256: cdb93f8014993e65d8204028eebd54ed456011fdc7449bcf3b17a3cb985df1b3 # ADR 0106: A Member That Does Not Lead Is Ready Only While It Can Hand Business to the Leader -->
 <!-- translation-source-sha256: c0bf2312bb985c6ac0a016c436ea6cef6f58d4d17848a1aef21dc3f0f56f1dc8 ## Background -->
-<!-- translation-source-sha256: 11bef9aab665ce5caa69725b27dbeab4b1b81df70310efd6378cdd6a153e200e ## Decision -->
+<!-- translation-source-sha256: da78d9c1efc27b2f3eb478cc450fde126007fb249d3446411f1323b174110235 ## Decision -->
 <!-- translation-source-sha256: 78e579a8b25cbe91bc49829b844cd0a0d26042cb65ea0e2ec76c0e92db61720a ## Trade-offs -->
 <!-- translation-source-sha256: bd8cc6ad5905b3d7f83062ac2a53b2b82f5b76f140e6a10774e52a15143e8e00 ## Consequences -->
