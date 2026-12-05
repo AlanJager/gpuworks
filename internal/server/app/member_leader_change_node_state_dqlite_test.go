@@ -38,16 +38,15 @@ import (
 // and a follower the lead never reaches. While it moves, every member's node
 // read is sampled.
 //
-// What the code guarantees today is half of ADR 0110's: decision 2 writes no
-// offline for leader_changed (hub/session_end.go), the end the old leader
-// gives when it observes the new leader before the relay does. The relay can
-// observe it first (decision 3.3); the old leader's session then ends as
-// session_closed, which writes the node offline (hub/hub.go deregister), and
-// a read served before the new leader registers the session shows it. Keeping
-// that end from writing offline is decision 3.5, not implemented yet. The
-// test therefore watches every member's store for an offline write of the
-// node: a run with none asserts; a run with one logs it, and when decision
-// 3.5 lands, its change makes the assertion unconditional.
+// No member writes the node offline during the moves (ADR 0110 decision 11,
+// GWKS-746). The old leader's session ends in one of three ways, none of
+// which writes: leader_changed when the old leader observes the new one
+// first (decision 2); leader_changed too when its own relay, which runs the
+// session in-process, moves the agent first (decision 11, the in-process
+// relay); and for an agent that dialled another member, a member-route
+// session whose connection ended (decision 11). Before decision 11 the relay
+// moving first ended the session as session_closed, which wrote the node
+// offline. The test watches every member's store for an offline write.
 //
 // A session ended during its handshake (the lead moves again while the relay
 // re-attaches: the hub registers it, then fails to send Registered) leaves
@@ -219,11 +218,7 @@ func leaderChangeNodeState(t *testing.T, dials string) {
 			t.Fatal(err)
 		}
 		if stored.State != store.NodeStateOnline {
-			if writes.count() == 0 {
-				t.Errorf("move %d to member %d: the stored state is %q while member %d holds the agent's session, and no member wrote the node offline", move, to, stored.State, to)
-			} else {
-				t.Logf("move %d to member %d: the stored state is %q after %s (ADR 0110 decision 3.5, not implemented)", move, to, stored.State, writes)
-			}
+			t.Errorf("move %d to member %d: the stored state is %q while member %d holds the agent's session (offline writes: %s)", move, to, stored.State, to, writes)
 		}
 	}
 	stop()
@@ -236,14 +231,12 @@ func leaderChangeNodeState(t *testing.T, dials string) {
 	if n := writes.coalesced(); n != 0 {
 		t.Errorf("%d node events were coalesced on a member's bus: whether a session end wrote offline is not known", n)
 	}
+	if n := writes.count(); n != 0 {
+		t.Errorf("a member wrote the node offline during the moves: %s; the session ends were %s", writes, ends.String())
+	}
 	for _, what := range []*string{deploymentOffline.Load(), offline.Load()} {
-		if what == nil {
-			continue
-		}
-		if writes.count() == 0 {
-			t.Errorf("%s; no member wrote the node offline and the agent stayed connected (reads %v)", *what, counts)
-		} else {
-			t.Logf("%s, after %s: a session end that writes offline during a move is ADR 0110 decision 3.5, not implemented", *what, writes)
+		if what != nil {
+			t.Errorf("%s (offline writes: %s, reads %v)", *what, writes, counts)
 		}
 	}
 	if n := agent.connects.Load(); n != 1 {

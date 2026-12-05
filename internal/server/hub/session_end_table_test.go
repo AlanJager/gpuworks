@@ -80,6 +80,16 @@ type sessionEndWant struct {
 type sessionEnd struct {
 	name string
 	end  func(t *testing.T, f *sessionEndFixture, old *Session)
+	// memberRoute: the agent's connections reach the hub over the member
+	// route, marked as another member's relay marks them.
+	memberRoute bool
+}
+
+// overMemberRoute is end for a session another member relays to the hub.
+func overMemberRoute(end sessionEnd) sessionEnd {
+	end.name += ", over the member route"
+	end.memberRoute = true
+	return end
 }
 
 var (
@@ -148,7 +158,20 @@ var (
 	}}
 )
 
-var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked, endRelayGone, endServerStops, endServerClosesConns, endServerFailsWrite, endRelayGoneWhileStopping}
+// The ends of a session another member relays over the member route (ADR
+// 0110 decision 11): a connection that only ended keeps the node, since the
+// hub cannot tell the agent leaving the entry member from that member
+// stopping; revoked and a ctrl write timeout still write it offline.
+var (
+	endRouteAgentGone    = overMemberRoute(endAgentGone)
+	endRouteWriteFailed  = overMemberRoute(endWriteFailed)
+	endRouteWriteTimeout = overMemberRoute(endWriteTimeout)
+	endRouteKicked       = overMemberRoute(endKicked)
+	endRouteRelayGone    = overMemberRoute(endRelayGone)
+)
+
+var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked, endRelayGone, endServerStops, endServerClosesConns, endServerFailsWrite, endRelayGoneWhileStopping,
+	endRouteAgentGone, endRouteWriteFailed, endRouteWriteTimeout, endRouteKicked, endRouteRelayGone}
 
 type sessionEndCell struct {
 	end      sessionEnd
@@ -198,6 +221,13 @@ var sessionEndTable = func() []sessionEndCell {
 	row(endServerStops, true, sessionEndWant{lane: closesLane, nodeKept: true}, withRetiring...)
 	row(endServerClosesConns, true, sessionEndWant{lane: retires(endStopping), earlierDrains: true, nodeKept: true}, withRetiring...)
 	row(endServerFailsWrite, true, sessionEndWant{lane: retires(endStopping), earlierDrains: true, nodeKept: true}, withRetiring...)
+	// Over the member route the lanes go as for the same end of a direct
+	// session; only the node differs (ADR 0110 decision 11).
+	row(endRouteAgentGone, true, sessionEndWant{lane: retires(retireSessionClosed), earlierDrains: true, nodeKept: true}, withRetiring...)
+	row(endRouteWriteFailed, true, sessionEndWant{lane: retires("ctrl_write_failed"), earlierDrains: true, nodeKept: true}, withRetiring...)
+	row(endRouteRelayGone, true, sessionEndWant{lane: closesLane, earlierDrains: true, nodeKept: true}, withRetiring...)
+	row(endRouteWriteTimeout, true, sessionEndWant{lane: closesLane, earlierDrains: true, node: offline}, withRetiring...)
+	row(endRouteKicked, true, sessionEndWant{lane: closesLane, node: offline}, withRetiring...)
 
 	// Not declared: the lane closes with the session, whatever ends it.
 	row(endAgentGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
@@ -212,6 +242,11 @@ var sessionEndTable = func() []sessionEndCell {
 	row(endServerStops, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
 	row(endServerClosesConns, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
 	row(endServerFailsWrite, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endRouteAgentGone, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endRouteWriteFailed, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endRouteRelayGone, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endRouteWriteTimeout, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endRouteKicked, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	return cells
 }()
 
@@ -220,7 +255,7 @@ func TestEverySessionEndLeavesItsLanesOnce(t *testing.T) {
 		name := fmt.Sprintf("%s/%s/%s", cell.end.name, map[bool]string{true: "declared", false: "not declared"}[cell.declared], cell.lanes)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newSessionEndFixture(t, cell.declared, cell.lanes)
+			f := newSessionEndFixtureVia(t, cell.declared, cell.lanes, cell.end.memberRoute)
 			old := f.h.session(f.uuid)
 			if old == nil {
 				t.Fatal("no session holds the node before the end")
@@ -302,6 +337,14 @@ type sessionEndFixture struct {
 
 func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEndFixture {
 	t.Helper()
+	return newSessionEndFixtureVia(t, declared, lanes, false)
+}
+
+// newSessionEndFixtureVia is newSessionEndFixture with the agent's
+// connections arriving over the member route when memberRoute is set: every
+// one carries the relay mark, as serveForwarded marks them.
+func newSessionEndFixtureVia(t *testing.T, declared bool, lanes string, memberRoute bool) *sessionEndFixture {
+	t.Helper()
 	shortRetirePoll(t)
 	f := &sessionEndFixture{h: newTestHub(t), log: &retireLog{}}
 	f.h.log = slog.New(slog.NewTextHandler(f.log, nil))
@@ -313,7 +356,12 @@ func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEnd
 			goneOnce.Do(func() { close(f.gone) })
 		}
 	}
-	f.srv = httptest.NewServer(http.HandlerFunc(f.h.ServeWS))
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if memberRoute {
+			r = r.WithContext(WithRelayedSessionID(r.Context(), r.Header.Get("X-Test-Relayed-Session")))
+		}
+		f.h.ServeWS(w, r)
+	}))
 	t.Cleanup(f.srv.Close)
 	t.Cleanup(f.h.StopSessions)
 	if declared {
