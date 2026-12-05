@@ -58,6 +58,12 @@ type DatabaseConfig struct {
 	// nil, for serve and the cluster commands, keeps this process's account
 	// and environment.
 	RunAs *HelperAccount
+	// stalls is the storage stall window the database process files its
+	// health records into. nil, for every caller outside tests, takes the
+	// one window of this server process, which a process restarted in place
+	// keeps (docs/adr/0125-storage-stalls-against-the-election-timeout.md);
+	// tests that start several members in one process name one each.
+	stalls *storageStalls
 }
 
 // HelperAccount is the account a database process runs as. It is only ever

@@ -39,8 +39,8 @@ type ClusterObservation struct {
 	Shortfall ClusterShortfall
 	Members   []ClusterObservedMember
 	// StorageStalls is the cluster's suggestion from the members' storage
-	// stall warnings, nil when no member's warning names a tier or too slow
-	// a storage (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
+	// stall warnings, nil while no member warns
+	// (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
 	StorageStalls *ClusterStallsAdvice
 }
 

@@ -198,15 +198,18 @@ func helperAccountEnvironment() []string {
 }
 
 func startHelperUntilReady(ctx context.Context, args []string) (*helperProcess, helperIdentity, error) {
-	return startHelperUntilReadyAs(ctx, args, nil)
+	return startHelperUntilReadyAs(ctx, args, nil, nil)
 }
 
-func startHelperUntilReadyAs(ctx context.Context, args []string, as *HelperAccount) (*helperProcess, helperIdentity, error) {
+// startHelperUntilReadyAs starts the database process as the account as
+// (nil for this process's) and files its health records into stalls (nil for
+// the window of this server process).
+func startHelperUntilReadyAs(ctx context.Context, args []string, as *HelperAccount, stalls *storageStalls) (*helperProcess, helperIdentity, error) {
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, helperIdentity{}, err
 		}
-		process, info, err := startHelperAs(ctx, args, as)
+		process, info, err := startHelperAs(ctx, args, as, stalls)
 		if err == nil {
 			return process, info, nil
 		}
@@ -244,10 +247,10 @@ func checkHelperProtocol(reported int) error {
 // startHelper starts the child and waits for its identity line. The child is
 // not bound to ctx after that: only stop ends it.
 func startHelper(ctx context.Context, args []string) (*helperProcess, helperIdentity, error) {
-	return startHelperAs(ctx, args, nil)
+	return startHelperAs(ctx, args, nil, nil)
 }
 
-func startHelperAs(ctx context.Context, args []string, as *HelperAccount) (*helperProcess, helperIdentity, error) {
+func startHelperAs(ctx context.Context, args []string, as *HelperAccount, stalls *storageStalls) (*helperProcess, helperIdentity, error) {
 	var info helperIdentity
 	cmd, err := helperCommandAs(nil, as, args...)
 	if err != nil {
@@ -257,7 +260,7 @@ func startHelperAs(ctx context.Context, args []string, as *HelperAccount) (*help
 	if err != nil {
 		return nil, info, err
 	}
-	notes := &cappedStderr{}
+	notes := &cappedStderr{stalls: stalls}
 	cmd.Stderr = notes
 	// Tells the database process that this server files its role records.
 	// One that is not told keeps them to itself, so a server without this
@@ -350,18 +353,24 @@ func (p *helperProcess) stop(wait time.Duration) error {
 
 // cappedStderr keeps the start of the child's diagnostics for a startup error
 // and passes everything through to the server's own stderr, except the
-// child's role records, which go to the server's log.
+// child's role records, which go to the server's log and, for health
+// records, into the storage stall window stalls (nil for the window of this
+// server process).
 type cappedStderr struct {
-	mu    sync.Mutex
-	b     bytes.Buffer
-	once  sync.Once
-	lines *roleLineWriter
+	stalls *storageStalls
+	mu     sync.Mutex
+	b      bytes.Buffer
+	once   sync.Once
+	lines  *roleLineWriter
 }
 
 func (c *cappedStderr) Write(p []byte) (int, error) {
 	c.once.Do(func() {
 		tracker := newRoleTracker(nil)
-		tracker.stalls = processStorageStalls
+		tracker.stalls = c.stalls
+		if tracker.stalls == nil {
+			tracker.stalls = processStorageStalls
+		}
 		c.lines = &roleLineWriter{tracker: tracker, rest: stderrNotes{c}}
 	})
 	return c.lines.Write(p)

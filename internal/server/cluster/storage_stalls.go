@@ -3,6 +3,7 @@ package cluster
 import (
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -160,10 +161,27 @@ func (s *storageStalls) evaluateLocked(now time.Time) StorageStallsReport {
 	return r
 }
 
+// stallsLogAttrs are the warning's parameters for the log line. The tier the
+// installation records is not read here; the code is the one the window
+// gives on its own (a recorded tier can only turn the first into the second).
 func stallsLogAttrs(r StorageStallsReport) []any {
-	return []any{"tier", string(ProcessStorageTier()), "election_timeout_ms", r.ElectionTimeout.Milliseconds(),
+	running := ProcessStorageTier()
+	attrs := []any{"tier", string(running), "election_timeout_ms", r.ElectionTimeout.Milliseconds(),
+		"threshold_ms", (r.ElectionTimeout * 100 / 125).Milliseconds(),
 		"log_write_max_ms", r.LogWriteMax.Milliseconds(), "loop_late_max_ms", r.LoopLateMax.Milliseconds(),
 		"over_minutes", r.OverMinutes, "window_minutes", r.WindowMinutes}
+	if r.OverMinutes == 0 {
+		return attrs
+	}
+	suggested, ok := storagetier.ForLongestStall(max(r.LogWriteMax, r.LoopLateMax))
+	if !ok {
+		return append(attrs, "code", messages.ErrorClusterStallsTooLongForAnyTier, "limit_ms", storagetier.LongestCoveredStall().Milliseconds())
+	}
+	steps := make([]string, 0, 2)
+	for _, step := range storagetier.RollingSteps(running, suggested) {
+		steps = append(steps, string(step))
+	}
+	return append(attrs, "code", messages.ErrorClusterStallsExceedTier, "suggested_tier", string(suggested), "steps", strings.Join(steps, ","))
 }
 
 // StorageStallsWarning is the warning a member gives while its window

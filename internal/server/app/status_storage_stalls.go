@@ -90,50 +90,40 @@ func stallsOf(answer statusStalls) (ClusterStallsState, *ClusterMemberStalls) {
 	}}
 }
 
-// stallsAdvice is the cluster's suggestion from the members' warnings: the
-// members must run one tier, so it is the slowest tier any member needs,
-// reached from the fastest tier a warned member runs; when a member stalls
-// for longer than any tier allows, the storage is too slow and no tier is
-// named. nil when no member suggests a tier: a member that already records
-// a tier covering its stalls needs only a restart, which its own warning
-// says.
+// stallsAdvice is the cluster's suggestion from the members' warnings. The
+// members must run one tier, so it is the tier that covers the longest stall
+// any warned member measured, whatever its code (a member that needs only a
+// restart still needs the others on its tier), reached from the fastest tier
+// a warned member runs (storagetier.ForMembers). When no tier covers that
+// stall, the storage is too slow and no tier is named. nil while no member
+// warns.
 func (s clusterStatus) stallsAdvice() *ClusterStallsAdvice {
 	answers := []statusStalls{s.stalls}
 	for _, peer := range s.peers {
 		answers = append(answers, peer.stalls)
 	}
-	var advice *ClusterStallsAdvice
-	var suggested, from storagetier.Tier
+	var running []storagetier.Tier
+	var longest time.Duration
+	warned := false
 	for _, answer := range answers {
 		w := answer.warning
 		if w == nil {
 			continue
 		}
-		switch w.Code {
-		case messages.ErrorClusterStallsTooLongForAnyTier:
-			return &ClusterStallsAdvice{Code: w.Code, LimitMS: w.LimitMS}
-		case messages.ErrorClusterStallsExceedTier:
-			tier, err := storagetier.Parse(w.SuggestedTier)
-			if err != nil {
-				continue
-			}
-			if running, err := storagetier.Parse(w.Tier); err == nil && (from == "" || from.Slower(running)) {
-				from = running
-			}
-			if advice == nil || tier.Slower(suggested) {
-				suggested = tier
-				advice = &ClusterStallsAdvice{Code: w.Code}
-			}
+		warned = true
+		longest = max(longest, time.Duration(max(w.LogWriteMaxMS, w.LoopLateMaxMS))*time.Millisecond)
+		if tier, err := storagetier.Parse(w.Tier); err == nil {
+			running = append(running, tier)
 		}
 	}
-	if advice == nil {
+	if !warned {
 		return nil
 	}
-	advice.SuggestedTier = string(suggested)
-	steps := storagetier.RollingSteps(from, suggested)
-	if from == "" {
-		steps = []storagetier.Tier{suggested}
+	suggested, steps, ok := storagetier.ForMembers(running, longest)
+	if !ok {
+		return &ClusterStallsAdvice{Code: messages.ErrorClusterStallsTooLongForAnyTier, LimitMS: storagetier.LongestCoveredStall().Milliseconds()}
 	}
+	advice := &ClusterStallsAdvice{Code: messages.ErrorClusterStallsExceedTier, SuggestedTier: string(suggested)}
 	for _, step := range steps {
 		advice.Steps = append(advice.Steps, string(step))
 	}
@@ -160,7 +150,12 @@ func (s clusterStatus) formatStorageStalls(b *strings.Builder) {
 			fmt.Fprintf(&body, "  %d %s: unknown (%s)\n", l.id, l.address, l.answer.unknown)
 		case l.answer.warning != nil:
 			_, warning := stallsOf(l.answer)
-			fmt.Fprintf(&body, "  %d %s: %s\n", l.id, l.address, messages.ClusterStallsFallback(warning.Code, warning.Params))
+			text := messages.ClusterStallsFallback(warning.Code, warning.Params)
+			if text == "" {
+				// A code from a newer member: its measures still say what it saw.
+				text = fmt.Sprintf("%s (log writes took up to %d ms, its main loop ran up to %d ms late)", warning.Code, warning.Params.LogWriteMaxMS, warning.Params.LoopLateMaxMS)
+			}
+			fmt.Fprintf(&body, "  %d %s: %s\n", l.id, l.address, text)
 		}
 	}
 	if body.Len() == 0 {

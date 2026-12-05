@@ -77,3 +77,24 @@ func RollingSteps(from, to Tier) []Tier {
 		at = next
 	}
 }
+
+// ForMembers is the tier a cluster needs when its members stalled for at most
+// longest: every member runs one tier, so it is the tier that covers the
+// longest stall any member measured, reached from running, the fastest tier
+// a member runs, in RollingSteps. false when no tier covers longest.
+func ForMembers(running []Tier, longest time.Duration) (Tier, []Tier, bool) {
+	to, ok := ForLongestStall(longest)
+	if !ok {
+		return "", nil, false
+	}
+	var from Tier
+	for _, tier := range running {
+		if from == "" || from.Slower(tier) {
+			from = tier
+		}
+	}
+	if from == "" || !to.Slower(from) {
+		return to, []Tier{to}, true
+	}
+	return to, RollingSteps(from, to), true
+}

@@ -23,10 +23,12 @@ func exceedWarning(tier, suggested string, steps ...string) *enrollment.ClusterS
 // member that could not say as unknown with the reason, and closes with what
 // the whole cluster needs, the slowest tier any member needs.
 func TestStatusReportWordsEachMembersStorageStalls(t *testing.T) {
+	slower := exceedWarning("slow-storage", "slow-storage@190ms", "slow-storage@160ms", "slow-storage@190ms")
+	slower.LogWriteMaxMS = 2252
 	s := clusterStatus{id: 7, address: "10.0.0.7:9001",
 		stalls: statusStalls{warning: exceedWarning("slow-storage", "slow-storage@160ms", "slow-storage@160ms")},
 		peers: []statusPeer{
-			{id: 8, address: "10.0.0.8:9001", stalls: statusStalls{warning: exceedWarning("slow-storage", "slow-storage@190ms", "slow-storage@160ms", "slow-storage@190ms")}},
+			{id: 8, address: "10.0.0.8:9001", stalls: statusStalls{warning: slower}},
 			{id: 9, address: "10.0.0.9:9001", stalls: statusStalls{unknown: "its program does not know the question"}},
 			{id: 10, address: "10.0.0.10:9001", stalls: statusStalls{}},
 		}}
@@ -34,7 +36,7 @@ func TestStatusReportWordsEachMembersStorageStalls(t *testing.T) {
 	s.formatStorageStalls(&b)
 	want := "Storage stalls:\n" +
 		"  7 10.0.0.7:9001: In 4 of the last 15 minutes this member's database stalled for longer than storage tier slow-storage allows (600 ms, its 750 ms election timeout ÷ 1.25): log writes took up to 1900 ms and its main loop ran up to 1580 ms late. While it leads, or when the other members stall at the same time, such a stall makes the database leader step down. The tier needed is slow-storage@160ms: on each member in turn run cluster-storage-tier --set and restart it, going through slow-storage@160ms; or stop every member and use --offline to go to slow-storage@160ms at once.\n" +
-		"  8 10.0.0.8:9001: In 4 of the last 15 minutes this member's database stalled for longer than storage tier slow-storage allows (600 ms, its 750 ms election timeout ÷ 1.25): log writes took up to 1900 ms and its main loop ran up to 1580 ms late. While it leads, or when the other members stall at the same time, such a stall makes the database leader step down. The tier needed is slow-storage@190ms: on each member in turn run cluster-storage-tier --set and restart it, going through slow-storage@160ms → slow-storage@190ms; or stop every member and use --offline to go to slow-storage@190ms at once.\n" +
+		"  8 10.0.0.8:9001: In 4 of the last 15 minutes this member's database stalled for longer than storage tier slow-storage allows (600 ms, its 750 ms election timeout ÷ 1.25): log writes took up to 2252 ms and its main loop ran up to 1580 ms late. While it leads, or when the other members stall at the same time, such a stall makes the database leader step down. The tier needed is slow-storage@190ms: on each member in turn run cluster-storage-tier --set and restart it, going through slow-storage@160ms → slow-storage@190ms; or stop every member and use --offline to go to slow-storage@190ms at once.\n" +
 		"  9 10.0.0.9:9001: unknown (its program does not know the question)\n" +
 		"  Cluster: every member needs storage tier slow-storage@190ms: on each member in turn run cluster-storage-tier --set and restart it, going through slow-storage@160ms → slow-storage@190ms; or stop every member and use --offline to go to slow-storage@190ms at once.\n"
 	if b.String() != want {
@@ -51,14 +53,24 @@ func TestStatusReportWordsEachMembersStorageStalls(t *testing.T) {
 		t.Fatalf("too slow:\n%s", b.String())
 	}
 
-	// A member that needs only a restart names no cluster tier.
+	// A member that needs only a restart still needs the others on a tier
+	// that covers its stalls.
 	recorded := &enrollment.ClusterStorageStalls{Code: messages.ErrorClusterStallsTierRecorded, Tier: "slow-storage", RecordedTier: "slow-storage@160ms",
 		ElectionTimeoutMS: 750, ThresholdMS: 600, LogWriteMaxMS: 1700, LoopLateMaxMS: 2, OverMinutes: 3, WindowMinutes: 15}
 	s = clusterStatus{id: 7, address: "10.0.0.7:9001", stalls: statusStalls{warning: recorded}}
 	b.Reset()
 	s.formatStorageStalls(&b)
-	if b.String() != "Storage stalls:\n  7 10.0.0.7:9001: In 3 of the last 15 minutes this member's database stalled for longer than storage tier slow-storage allows (600 ms): log writes took up to 1700 ms and its main loop ran up to 2 ms late. It already records storage tier slow-storage@160ms, which covers that; restart it to run that tier.\n" {
+	if b.String() != "Storage stalls:\n  7 10.0.0.7:9001: In 3 of the last 15 minutes this member's database stalled for longer than storage tier slow-storage allows (600 ms): log writes took up to 1700 ms and its main loop ran up to 2 ms late. It already records storage tier slow-storage@160ms, which covers that; restart it to run that tier.\n"+
+		"  Cluster: every member needs storage tier slow-storage@150ms: on each member in turn run cluster-storage-tier --set and restart it, going through slow-storage@150ms; or stop every member and use --offline to go to slow-storage@150ms at once.\n" {
 		t.Fatalf("recorded:\n%s", b.String())
+	}
+
+	// A code from a newer member still shows its measures.
+	s = clusterStatus{id: 7, address: "10.0.0.7:9001", stalls: statusStalls{warning: &enrollment.ClusterStorageStalls{Code: "CLUSTER_STALLS_SOMETHING_NEW", Tier: "slow-storage", LogWriteMaxMS: 900, LoopLateMaxMS: 3}}}
+	b.Reset()
+	s.formatStorageStalls(&b)
+	if !strings.Contains(b.String(), "  7 10.0.0.7:9001: CLUSTER_STALLS_SOMETHING_NEW (log writes took up to 900 ms, its main loop ran up to 3 ms late)\n") {
+		t.Fatalf("unknown code:\n%s", b.String())
 	}
 
 	s = clusterStatus{id: 7, address: "10.0.0.7:9001", peers: []statusPeer{{id: 8, address: "10.0.0.8:9001"}}}
@@ -73,7 +85,9 @@ func TestStatusReportWordsEachMembersStorageStalls(t *testing.T) {
 // a member still on standard needs more steps than one already on
 // slow-storage.
 func TestClusterStallsAdviceRollsFromTheFastestRunningTier(t *testing.T) {
-	s := clusterStatus{stalls: statusStalls{warning: exceedWarning("standard", "slow-storage@100ms", "slow-storage@30ms", "slow-storage@100ms")},
+	standard := exceedWarning("standard", "slow-storage@100ms", "slow-storage@30ms", "slow-storage@100ms")
+	standard.LogWriteMaxMS, standard.LoopLateMaxMS = 1100, 2
+	s := clusterStatus{stalls: statusStalls{warning: standard},
 		peers: []statusPeer{{id: 8, stalls: statusStalls{warning: exceedWarning("slow-storage", "slow-storage@160ms", "slow-storage@160ms")}}}}
 	got := s.stallsAdvice()
 	want := &ClusterStallsAdvice{Code: messages.ErrorClusterStallsExceedTier, SuggestedTier: "slow-storage@160ms",

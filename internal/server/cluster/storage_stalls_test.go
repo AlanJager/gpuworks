@@ -156,3 +156,23 @@ func TestStorageStallsWarningNamesTheTierToGoTo(t *testing.T) {
 		t.Fatal("a warning with no evidence")
 	}
 }
+
+// The tier the installation records is a file read; it is read only while
+// the warning stands, never on a quiet member's healthz.
+func TestStorageStallsReadTheRecordedTierOnlyWhileWarning(t *testing.T) {
+	s, clock, _ := newTestStalls(t)
+	reads := 0
+	recorded := func() storagetier.Tier { reads++; return storagetier.SlowStorage }
+	over := healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3")
+	for i := 0; i < 2; i++ {
+		s.observe(over)
+		if w := s.warningFor(storagetier.SlowStorage, recorded); w != nil || reads != 0 {
+			t.Fatalf("over minute %d: %+v, recorded tier read %d times", i+1, w, reads)
+		}
+		clock.advance(time.Minute)
+	}
+	s.observe(over)
+	if w := s.warningFor(storagetier.SlowStorage, recorded); w == nil || reads != 1 {
+		t.Fatalf("firing: %+v, recorded tier read %d times", w, reads)
+	}
+}

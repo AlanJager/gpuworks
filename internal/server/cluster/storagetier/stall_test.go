@@ -91,3 +91,30 @@ func TestRollingStepsReachTheTargetInStepsThatRollTogether(t *testing.T) {
 		}
 	}
 }
+
+// The cluster needs the tier that covers the longest stall any member
+// measured, reached from the fastest tier a member runs.
+func TestForMembersCoversTheLongestStallFromTheFastestTier(t *testing.T) {
+	at := func(ms int) Tier {
+		tier, err := SlowStorage.WithLatency(time.Duration(ms) * time.Millisecond)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tier
+	}
+	to, steps, ok := ForMembers([]Tier{SlowStorage, Standard}, 1900*time.Millisecond)
+	if !ok || to != at(160) || !reflect.DeepEqual(steps, []Tier{at(30), at(100), at(160)}) {
+		t.Fatalf("from standard: %s %v %v", to, steps, ok)
+	}
+	to, steps, ok = ForMembers([]Tier{SlowStorage}, 2252*time.Millisecond)
+	if !ok || to != at(190) || !reflect.DeepEqual(steps, []Tier{at(160), at(190)}) {
+		t.Fatalf("from slow-storage: %s %v %v", to, steps, ok)
+	}
+	if to, steps, ok = ForMembers([]Tier{SlowStorage}, 2543*time.Millisecond); ok || to != "" || steps != nil {
+		t.Fatalf("too long: %s %v %v", to, steps, ok)
+	}
+	// Members whose running tier is unknown: the tier alone.
+	if to, steps, ok = ForMembers(nil, 1900*time.Millisecond); !ok || !reflect.DeepEqual(steps, []Tier{to}) {
+		t.Fatalf("no running tier: %s %v %v", to, steps, ok)
+	}
+}

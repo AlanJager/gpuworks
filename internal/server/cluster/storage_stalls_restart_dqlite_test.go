@@ -7,17 +7,14 @@ import (
 	"time"
 )
 
-// Every database process the server starts writes its role records into the
-// one window of the server process: a process started again in place keeps
-// the evidence its predecessor left, and the warning stands across it.
+// The supervisor files the role records of every database process it starts
+// into one window: a process started again in place keeps the evidence its
+// predecessor left, and the warning stands across it.
 func TestStorageStallsWindowOutlivesARestartedDatabaseProcess(t *testing.T) {
 	s, clock, _ := newTestStalls(t)
-	previous := processStorageStalls
-	processStorageStalls = s
-	t.Cleanup(func() { processStorageStalls = previous })
 	over := roleLinePrefix + "at=1 event=health trigger=interval election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3\n"
 
-	first := &cappedStderr{}
+	first := &cappedStderr{stalls: s}
 	if _, err := first.Write([]byte(over)); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +24,7 @@ func TestStorageStallsWindowOutlivesARestartedDatabaseProcess(t *testing.T) {
 	}
 	// The process exits and the supervisor starts another: a new stderr.
 	clock.advance(time.Minute)
-	second := &cappedStderr{}
+	second := &cappedStderr{stalls: s}
 	if _, err := second.Write([]byte(over)); err != nil {
 		t.Fatal(err)
 	}
@@ -36,5 +33,62 @@ func TestStorageStallsWindowOutlivesARestartedDatabaseProcess(t *testing.T) {
 	}
 	if first.String() != "" || second.String() != "" {
 		t.Fatalf("role records reached the startup diagnostics: %q %q", first.String(), second.String())
+	}
+}
+
+// A database process started without a window of its own files into the one
+// window of this server process, the one healthz and the listener read.
+func TestStorageStallsDefaultToTheProcessWindow(t *testing.T) {
+	notes := &cappedStderr{}
+	if _, err := notes.Write([]byte("starting\n")); err != nil {
+		t.Fatal(err)
+	}
+	if notes.lines.tracker.stalls != processStorageStalls {
+		t.Fatal("a database process without a window of its own did not file into the process window")
+	}
+}
+
+// Tests start several members in one process. Each database process files its
+// health records into the window it was given, through its own standard
+// error, and neither member's evidence reaches the other's window or the
+// process window.
+func TestTwoMembersInOneProcessKeepTheirOwnWindows(t *testing.T) {
+	fakeHelper(t, `case "$*" in
+*9001*) printf 'gpuworks-raft: at=1 event=health trigger=interval election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3\n' >&2; echo '{"id":1,"address":"127.0.0.1:9001","protocol":1}' ;;
+*) printf 'gpuworks-raft: at=1 event=health trigger=interval election_timeout_ms=1500 log_write_max_ms=10 loop_late_max_ms=2\n' >&2; echo '{"id":2,"address":"127.0.0.1:9002","protocol":1}' ;;
+esac
+exec 1>&-; exec sleep 60`)
+	before := processStorageStalls.report()
+	slow, _, _ := newTestStalls(t)
+	quiet, _, _ := newTestStalls(t)
+	for _, member := range []struct {
+		address string
+		stalls  *storageStalls
+	}{{"127.0.0.1:9001", slow}, {"127.0.0.1:9002", quiet}} {
+		process, _, err := startHelperUntilReadyAs(t.Context(), []string{"--dir", t.TempDir(), "--address", member.address}, nil, member.stalls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = process.stop(0) })
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		a, b := slow.report(), quiet.report()
+		if a.ElectionTimeout == 750*time.Millisecond && b.ElectionTimeout == 1500*time.Millisecond {
+			if a.OverMinutes != 1 || a.LogWriteMax != 1900*time.Millisecond {
+				t.Fatalf("slow member's window: %+v, want its own over minute", a)
+			}
+			if b.OverMinutes != 0 || b.LogWriteMax != 0 {
+				t.Fatalf("quiet member's window: %+v, want no over minute", b)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("windows did not receive their members' records: slow %+v, quiet %+v", a, b)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if after := processStorageStalls.report(); after != before {
+		t.Fatalf("members with windows of their own reached the process window: %+v, was %+v", after, before)
 	}
 }
