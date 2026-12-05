@@ -126,7 +126,7 @@ func TestManagedBenchmarkTargetSnapshotSurvivesDeploymentDeletion(t *testing.T) 
 		Name: "snapshot run", TargetKind: "instance", DeploymentID: deployment.ID,
 		InstanceUUID: instance.UUID, Model: deployment.ServedName, LoadOrigin: node.UUID,
 		TargetSnapshot: raw, State: "done",
-	})
+	}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

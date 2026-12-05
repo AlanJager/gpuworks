@@ -21,7 +21,7 @@ func TestBenchmarkCurveAPIAndHistoricalRunFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	withCurve, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "with curve", State: "done"})
+	withCurve, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "with curve", State: "done"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestBenchmarkCurveAPIAndHistoricalRunFallback(t *testing.T) {
 	if err := st.UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: withCurve.ID, Seq: 1, State: "done", Concurrency: 8}); err != nil {
 		t.Fatal(err)
 	}
-	historical, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "historical", State: "done"})
+	historical, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "historical", State: "done"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

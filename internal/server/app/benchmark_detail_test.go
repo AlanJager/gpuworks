@@ -39,7 +39,7 @@ func newDetailFixture(t *testing.T, capMB int) detailFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "detail", State: "running", LoadOrigin: node.UUID, KeepDetail: true, DetailCapMB: capMB})
+	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "detail", State: "running", LoadOrigin: node.UUID, KeepDetail: true, DetailCapMB: capMB}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,15 +311,15 @@ func TestDetailSinkSettlesStagingWhenItIsAssembled(t *testing.T) {
 	if err := f.store.ApplyBenchmarkStatus(mustNodeID(t, f), proto.BenchmarkStatus{ID: f.run.ID, State: "done"}); err != nil {
 		t.Fatal(err)
 	}
-	live, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "running", LoadOrigin: f.node, KeepDetail: true})
+	live, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "running", LoadOrigin: f.node, KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: "server", KeepDetail: true})
+	server, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: "server", KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	published, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: f.node, KeepDetail: true})
+	published, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: f.node, KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

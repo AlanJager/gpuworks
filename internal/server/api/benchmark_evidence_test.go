@@ -62,7 +62,7 @@ func TestBenchmarkEvidenceServerExecutionToReport(t *testing.T) {
 	}
 	samples[3].Messages[0].Content = "fail"
 	dc, _ := json.Marshal(dataset.Config{Kind: "imported", Seed: 42, Samples: samples})
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "Evidence execution", TargetKind: "external", BaseURL: endpoint.URL, Model: "m", LoadOrigin: "server", Mode: "grid", Dataset: string(dc), Search: `{"concurrency":[1],"isl":[8],"osl":[220],"sessions_per_point":{"1":4},"warmup_requests":0}`, KeepDetail: true, DetailCapMB: 1})
+	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "Evidence execution", TargetKind: "external", BaseURL: endpoint.URL, Model: "m", LoadOrigin: "server", Mode: "grid", Dataset: string(dc), Search: `{"concurrency":[1],"isl":[8],"osl":[220],"sessions_per_point":{"1":4},"warmup_requests":0}`, KeepDetail: true, DetailCapMB: 1}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

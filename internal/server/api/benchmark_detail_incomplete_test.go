@@ -60,7 +60,7 @@ func TestBenchmarkRequestTimelineIncompleteWire(t *testing.T) {
 	assertTimelineWire(t, f, `{"status":"incomplete","records":[]}`)
 
 	// A run still in progress may still receive the point's detail.
-	running, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{Name: "live", State: "running", Mode: "grid", Model: "fixture-model", KeepDetail: true})
+	running, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{Name: "live", State: "running", Mode: "grid", Model: "fixture-model", KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

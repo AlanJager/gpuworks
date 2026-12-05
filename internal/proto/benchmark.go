@@ -126,6 +126,11 @@ const (
 	// results of both may be depressed; the warning keeps that decision visible
 	// on the run instead of only in the dialog that approved it.
 	BenchmarkWarningConflictOverridden = "BENCHMARK_CONFLICT_OVERRIDDEN"
+	// BenchmarkWarningTargetChangedWhileQueued marks a run whose target's
+	// image, launch arguments or replica set changed while it waited in the
+	// queue: the snapshot taken at admission, which it measures, differs
+	// from the one taken when it was created (ADR 0124).
+	BenchmarkWarningTargetChangedWhileQueued = "BENCHMARK_TARGET_CHANGED_WHILE_QUEUED"
 	// BenchmarkWarningWarmupUnsupported marks a run whose load-origin agent
 	// predates warmup (no CapBenchWarmup); it ran without warmup requests.
 	BenchmarkWarningWarmupUnsupported = "BENCHMARK_WARMUP_UNSUPPORTED"

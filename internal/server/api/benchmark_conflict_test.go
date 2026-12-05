@@ -76,7 +76,7 @@ func (a *benchmarkAdmission) activeRun(t *testing.T, run store.BenchmarkRun) *st
 	if run.State == "" {
 		run.State = "running"
 	}
-	created, err := a.store.CreateBenchmarkRun(&run)
+	created, err := a.store.CreateBenchmarkRun(&run, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestBenchmarkAdmissionRefusesThenAdmitsOnRequest(t *testing.T) {
 	}
 	// An unrelated create still carries no warning: the record marks the
 	// override, not the run.
-	clean, err := a.store.CreateBenchmarkRun(&store.BenchmarkRun{Name: "clean", TargetKind: "external", LoadOrigin: "elsewhere"})
+	clean, err := a.store.CreateBenchmarkRun(&store.BenchmarkRun{Name: "clean", TargetKind: "external", LoadOrigin: "elsewhere"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestBenchmarkAdmissionRefusesThenAdmitsOnRequest(t *testing.T) {
 
 func TestBenchmarkAdmissionServerGateNamesTheRunningRun(t *testing.T) {
 	a := newBenchmarkAdmission(t, "benchmark_admission_server")
-	active, err := a.store.CreateBenchmarkRun(&store.BenchmarkRun{Name: "server-run", TargetKind: "external", LoadOrigin: "server"})
+	active, err := a.store.CreateBenchmarkRun(&store.BenchmarkRun{Name: "server-run", TargetKind: "external", LoadOrigin: "server"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

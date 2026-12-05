@@ -79,6 +79,7 @@ func TestPutSettingChecksTheTypeOfKeysTheServerReads(t *testing.T) {
 		{"mcp.enabled", `1`, "the value must be a JSON boolean", "true\n", `true`},
 		{"storage_policy", `{"reserve_free_bytes":-1}`, "reserve_free_bytes must be non-negative", `{"reserve_free_bytes":1024}`, `{"reserve_free_bytes":1024}`},
 		{"container_resources", `{"memory_per_card_bytes":-1}`, "cpu_per_card_millis and memory_per_card_bytes must be non-negative", `{"cpu_per_card_millis":4000, "memory_per_card_bytes":0}`, `{"cpu_per_card_millis":4000,"memory_per_card_bytes":0}`},
+		{"benchmark_queue", `{"max_wait_s":59}`, "max_wait_s must be between 60 seconds and 7 days", `{"max_wait_s": 3600}`, `{"max_wait_s":3600}`},
 		{"control_plane", `{"name":"no id"}`, "control_plane must have an id", `{"id":"cp-1","name":"site a"}`, `{"id":"cp-1","name":"site a"}`},
 		{"usage_report_last_day", `20261201`, "usage_report_last_day must be a JSON string", `"2026-12-01"`, `"2026-12-01"`},
 		{"official_catalogs", `[]`, "official_catalogs must be a JSON object describing the official catalogs last applied", `{"seeded_build":"b1"}`, `{"seeded_build":"b1"}`},
@@ -109,6 +110,7 @@ func TestPutSettingChecksTheTypeOfKeysTheServerReads(t *testing.T) {
 		"storage_policy":        "storage_policy must be a JSON object whose reserve_free_bytes is a whole number of bytes",
 		"container_resources":   "container_resources must be a JSON object whose cpu_per_card_millis and memory_per_card_bytes are whole numbers",
 		"official_catalogs":     "official_catalogs must be a JSON object describing the official catalogs last applied",
+		"benchmark_queue":       "benchmark_queue must be a JSON object whose max_wait_s is a whole number of seconds",
 		"usage_report_last_day": "usage_report_last_day must be a JSON string",
 		"control_plane":         "control_plane must have an id",
 	} {

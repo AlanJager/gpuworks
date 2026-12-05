@@ -26,11 +26,11 @@ func TestNewRecoversOnlyServerOriginBenchmarkRuns(t *testing.T) {
 	// three lines down) rather than leak it ticking against a closed db for
 	// the rest of the test binary.
 	defer first.proxy.Close()
-	serverRun, err := first.Store().CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "running"})
+	serverRun, err := first.Store().CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "running"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	agentRun, err := first.Store().CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "node-1", State: "running"})
+	agentRun, err := first.Store().CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "node-1", State: "running"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

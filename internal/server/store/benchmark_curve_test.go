@@ -18,7 +18,7 @@ func TestBenchmarkCurveIsIncrementalBoundedAndPreservedByFinalPoint(t *testing.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	run, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "curve", State: "running"})
+	run, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "curve", State: "running"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestBenchmarkDeletedRunCannotAcquireLateCurve(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"})
+	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestBenchmarkTerminalRunRetainsFinalCurveWithoutChangingFacts(t *testing.T)
 	defer st.Close()
 	for _, state := range []string{"done", "failed", "canceled"} {
 		t.Run(state, func(t *testing.T) {
-			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: state, Mode: "grid", Error: "terminal reason"})
+			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: state, Mode: "grid", Error: "terminal reason"}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -22,7 +22,7 @@ func benchmarkCurveHTTPFixture(t *testing.T, log *slog.Logger, curves ...string)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: t.Name(), State: "done"})
+	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: t.Name(), State: "done"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

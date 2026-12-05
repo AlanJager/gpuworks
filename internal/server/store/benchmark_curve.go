@@ -55,6 +55,13 @@ func appendBoundedCurve(samples []BenchmarkCurveSample, sample BenchmarkCurveSam
 	return compacted
 }
 
+// AppendCurveSample appends one process sample to point seq's curve under
+// the term's context: the curve writer's form for the server executor
+// (BenchmarkExecutionWrites).
+func (w BenchmarkExecutionWrites) AppendCurveSample(runID uint, seq int, at time.Time, sample metrics.ProcessSample) error {
+	return w.s.AppendBenchmarkCurveSample(runID, seq, at, sample)
+}
+
 // AppendBenchmarkCurveSample incrementally persists the same progress samples
 // used for live reporting. A point row may be created before its aggregate is
 // complete; UpsertBenchmarkPoint preserves the curve when final results arrive.

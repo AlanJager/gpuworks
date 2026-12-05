@@ -35,7 +35,7 @@ func newTimelineHTTPFixture(t *testing.T, keep bool, raw string) timelineHTTPFix
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "timeline", State: "done", Mode: "grid", Model: "fixture-model", KeepDetail: keep, DetailCapMB: 1})
+	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "timeline", State: "done", Mode: "grid", Model: "fixture-model", KeepDetail: keep, DetailCapMB: 1}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
