@@ -14,4 +14,11 @@ const (
 	// not a regular file, reached through a link, or differs from what the
 	// database records for it.
 	ErrorClusterBackupMaterialInvalid = "CLUSTER_BACKUP_MATERIAL_INVALID"
+	// ErrorClusterRestoreReplicaCopyDiscarded: the archive held {count}
+	// replication copies whose bytes are not the digest they are named by, on
+	// the member that took the backup; the restore left them out ({paths},
+	// data-directory-relative, comma-separated, the first 20 followed by
+	// "(+N)"). A copy is a cache the members send again, so the restore goes on;
+	// the disk of the member that took the backup deserves a check.
+	ErrorClusterRestoreReplicaCopyDiscarded = "CLUSTER_RESTORE_REPLICA_COPY_DISCARDED"
 )

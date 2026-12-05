@@ -341,46 +341,77 @@ func TestRevokeOtherClusterAdmissionsTakesARemovedSeedsSlot(t *testing.T) {
 
 // GWKS-764: a restored member keeps only the index of the copies its archive
 // gave it, at its own paths, and no receipt or manifest pointer of the
-// members the image was taken among.
-func TestReplaceRestoredMaterialIndex(t *testing.T) {
-	st, id, _ := membershipFixture(t)
+// members the image was taken among; the index and the revocation commit
+// together or not at all.
+func TestTakeRestoredImageReplacesTheMaterialIndex(t *testing.T) {
+	st, id, admissions := membershipFixture(t)
+	keep := admissions[1].KeyFingerprint
 	digest, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	now := time.Now().UTC()
 	for _, row := range []any{
 		&MaterialReplica{Digest: digest, MemberID: 7, Path: "/previous-seed/material-replicas/aa/" + digest, RecordedAt: now},
 		&MaterialReplica{Digest: other, MemberID: 8, Path: "/other/material-replicas/bb/" + other, RecordedAt: now},
 		&MaterialRemoteReceipt{Digest: digest, MemberID: 8, Bytes: 3, RecordedAt: now},
-		&MaterialManifestRecord{SourceMemberID: 7, ClusterID: id.ClusterID, SourceKey: strings.Repeat("5", 64), Digest: digest, Bytes: 3, RecordedAt: now},
+		&MaterialManifestRecord{SourceMemberID: 7, ClusterID: id.ClusterID, SourceKey: admissions[0].KeyFingerprint, Digest: digest, Bytes: 3, RecordedAt: now},
 	} {
 		if err := st.db.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	unchanged := func(t *testing.T) {
+	unchanged := func(t *testing.T, name string) {
 		t.Helper()
 		replicas, receipts, pointers := materialIndexCounts(t, st)
 		if replicas != 2 || receipts != 1 || pointers != 1 {
-			t.Fatalf("a refused replacement changed the index: %d replicas, %d receipts, %d pointers", replicas, receipts, pointers)
+			t.Fatalf("%s: a refused restore changed the index: %d replicas, %d receipts, %d pointers", name, replicas, receipts, pointers)
+		}
+		if admission, err := st.ClusterAdmissionForVerifiedKey(t.Context(), id.ClusterID, admissions[0].KeyFingerprint); err != nil || admission.RevokedAt != nil {
+			t.Fatalf("%s: a refused restore revoked the seed: %+v %v", name, admission, err)
 		}
 	}
+	want := "/restored/material-replicas/aa/" + digest
 	for name, call := range map[string]func() error{
-		"no member": func() error { return st.ReplaceRestoredMaterialIndex(t.Context(), 0, nil) },
+		"no member": func() error {
+			_, _, err := st.TakeRestoredImage(t.Context(), id.ClusterID, keep, RestoredMaterialIndex{Paths: map[string]string{digest: want}})
+			return err
+		},
 		"bad digest": func() error {
-			return st.ReplaceRestoredMaterialIndex(t.Context(), 7, map[string]string{"x": "/data/x"})
+			_, _, err := st.TakeRestoredImage(t.Context(), id.ClusterID, keep, RestoredMaterialIndex{MemberID: 7, Paths: map[string]string{"x": "/data/x"}})
+			return err
 		},
 		"relative path": func() error {
-			return st.ReplaceRestoredMaterialIndex(t.Context(), 7, map[string]string{digest: "material-replicas/aa/" + digest})
+			_, _, err := st.TakeRestoredImage(t.Context(), id.ClusterID, keep, RestoredMaterialIndex{MemberID: 7, Paths: map[string]string{digest: "material-replicas/aa/" + digest}})
+			return err
 		},
-		"empty path": func() error { return st.ReplaceRestoredMaterialIndex(t.Context(), 7, map[string]string{digest: ""}) },
+		"empty path": func() error {
+			_, _, err := st.TakeRestoredImage(t.Context(), id.ClusterID, keep, RestoredMaterialIndex{MemberID: 7, Paths: map[string]string{digest: ""}})
+			return err
+		},
+		// Fails inside the transaction, after the index was replaced: the
+		// replacement must roll back with it.
+		"key without an admission": func() error {
+			_, _, err := st.TakeRestoredImage(t.Context(), id.ClusterID, strings.Repeat("9", 64), RestoredMaterialIndex{MemberID: 7, Paths: map[string]string{digest: want}})
+			if !errors.Is(err, ErrClusterAdmissionRejected) {
+				t.Fatalf("a key without an admission: %v", err)
+			}
+			return err
+		},
+		"another cluster": func() error {
+			_, _, err := st.TakeRestoredImage(t.Context(), strings.Repeat("c", 32), keep, RestoredMaterialIndex{MemberID: 7, Paths: map[string]string{digest: want}})
+			return err
+		},
 	} {
 		if err := call(); err == nil {
-			t.Fatalf("%s: replacement accepted", name)
+			t.Fatalf("%s: restore accepted", name)
 		}
-		unchanged(t)
+		unchanged(t, name)
 	}
+	// Revoking alone leaves the material facts as they are.
+	if _, _, err := st.RevokeOtherClusterAdmissions(t.Context(), id.ClusterID, strings.Repeat("9", 64)); !errors.Is(err, ErrClusterAdmissionRejected) {
+		t.Fatal(err)
+	}
+	unchanged(t, "revocation alone")
 
-	want := "/restored/material-replicas/aa/" + digest
-	if err := st.ReplaceRestoredMaterialIndex(t.Context(), 7, map[string]string{digest: want}); err != nil {
+	if _, _, err := st.TakeRestoredImage(t.Context(), id.ClusterID, keep, RestoredMaterialIndex{MemberID: 7, Paths: map[string]string{digest: want}}); err != nil {
 		t.Fatal(err)
 	}
 	var replicas []MaterialReplica
@@ -393,9 +424,19 @@ func TestReplaceRestoredMaterialIndex(t *testing.T) {
 	if _, receipts, pointers := materialIndexCounts(t, st); receipts != 0 || pointers != 0 {
 		t.Fatalf("restored image keeps %d receipts and %d pointers", receipts, pointers)
 	}
+	var previous ClusterAdmission
+	if err := st.db.Where("key_fingerprint = ?", admissions[0].KeyFingerprint).Take(&previous).Error; err != nil || previous.RevokedAt == nil {
+		t.Fatalf("the previous seed after the restore: %+v %v; want it revoked in the same transaction", previous, err)
+	}
+}
 
-	// An archive with no copies leaves an empty index.
-	if err := st.ReplaceRestoredMaterialIndex(t.Context(), 7, nil); err != nil {
+// An archive with no copies leaves an empty index.
+func TestTakeRestoredImageWithNoCopies(t *testing.T) {
+	st, id, admissions := membershipFixture(t)
+	if err := st.db.Create(&MaterialReplica{Digest: strings.Repeat("a", 64), MemberID: 7, Path: "/previous-seed/x", RecordedAt: time.Now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.TakeRestoredImage(t.Context(), id.ClusterID, admissions[1].KeyFingerprint, RestoredMaterialIndex{MemberID: 7}); err != nil {
 		t.Fatal(err)
 	}
 	if left, _, _ := materialIndexCounts(t, st); left != 0 {

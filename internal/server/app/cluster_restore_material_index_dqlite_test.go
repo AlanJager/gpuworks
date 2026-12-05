@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -89,6 +91,10 @@ func TestClusterRestoreIndexesTheArchivedCopiesAsTheRestoredMembers(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(result.Notices) != 1 || result.Notices[0].Code() != messages.ErrorClusterRestoreReplicaCopyDiscarded ||
+		result.Notices[0].Params()["count"] != 1 || result.Notices[0].Params()["paths"] != "material-replicas/"+corruptDigest[:2]+"/"+corruptDigest {
+		t.Fatalf("restore notices = %+v, want one %s naming the corrupted copy", result.Notices, messages.ErrorClusterRestoreReplicaCopyDiscarded)
+	}
 	if result.Member.ID != restoredAs {
 		t.Fatalf("restored member ID = %#x, want the previous seed's %#x", result.Member.ID, restoredAs)
 	}
@@ -163,5 +169,24 @@ func TestRestoredMaterialReplicas(t *testing.T) {
 	}
 	if wantCorrupt := []string{files[1].Name}; !reflect.DeepEqual(corrupt, wantCorrupt) {
 		t.Fatalf("corrupt = %v, want %v", corrupt, wantCorrupt)
+	}
+}
+
+func TestDiscardedReplicaCopiesNotice(t *testing.T) {
+	if notice := discardedReplicaCopies(nil); notice != nil {
+		t.Fatalf("no discarded copy gave %+v", notice)
+	}
+	var names []string
+	for i := range 23 {
+		digest := materialTestDigest([]byte{byte(i)})
+		names = append(names, "data/material-replicas/"+digest[:2]+"/"+digest)
+	}
+	notice := discardedReplicaCopies(names)
+	if notice == nil || notice.Code() != messages.ErrorClusterRestoreReplicaCopyDiscarded || notice.Params()["count"] != 23 {
+		t.Fatalf("notice = %+v", notice)
+	}
+	paths, _ := notice.Params()["paths"].(string)
+	if !strings.HasSuffix(paths, " (+3)") || strings.Count(paths, ", ") != 19 || strings.Contains(paths, "data/") {
+		t.Fatalf("paths = %q, want the first 20 data-directory-relative paths and (+3)", paths)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -41,6 +42,9 @@ type ClusterRestoreResult struct {
 	Manifest ClusterBackupManifest
 	Member   cluster.Member
 	Rejoin   []string
+	// Notices are what the restore found and went on past, each a code with
+	// its parameters: CLUSTER_RESTORE_REPLICA_COPY_DISCARDED.
+	Notices []*messages.ProductError
 }
 
 // clusterRestoreAnswering returns the first address a process still listens
@@ -175,11 +179,15 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 	single := filepath.Join(stage, "single", name)
 	replicas, corrupt := restoredMaterialReplicas(manifest.Files, served)
 	// A copy whose bytes are not its name's would answer a rejoining member's
-	// probe wrongly and refuse the upload that replaces it: leave it out.
+	// probe wrongly and refuse the upload that replaces it: leave it out, and
+	// say so.
 	for _, name := range corrupt {
 		if err := os.Remove(filepath.Join(data, filepath.FromSlash(strings.TrimPrefix(name, "data/")))); err != nil {
 			return result, err
 		}
+	}
+	if notice := discardedReplicaCopies(corrupt); notice != nil {
+		result.Notices = append(result.Notices, notice)
 	}
 	rejoin, revoked, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey, data, served, replicas)
 	if err != nil {
@@ -295,10 +303,7 @@ func restoreClusterImage(ctx context.Context, dir, name, image string, expected 
 	if _, err := inspectRequiredMaterials(ctx, data, served, st); err != nil {
 		return nil, nil, fmt.Errorf("%w: the archive does not give the restored member at %s every file its database names: %w", ErrClusterRestoreRefused, served, err)
 	}
-	if err := st.ReplaceRestoredMaterialIndex(ctx, db.ID, replicas); err != nil {
-		return nil, nil, err
-	}
-	return st.RevokeOtherClusterAdmissions(ctx, expected.ClusterID, memberKey)
+	return st.TakeRestoredImage(ctx, expected.ClusterID, memberKey, store.RestoredMaterialIndex{MemberID: db.ID, Paths: replicas})
 }
 
 // restoredMaterialReplicas names the content-addressed copies an archive
@@ -327,6 +332,25 @@ func restoredMaterialReplicas(files []ClusterBackupFile, served string) (paths m
 		paths[digest] = filepath.Join(served, "material-replicas", prefix, digest)
 	}
 	return paths, corrupt
+}
+
+// discardedReplicaCopies is the notice of the replication copies a restore
+// left out, nil when there are none.
+func discardedReplicaCopies(names []string) *messages.ProductError {
+	if len(names) == 0 {
+		return nil
+	}
+	missing := &materialsMissingError{}
+	for _, name := range names {
+		missing.files = append(missing.files, MaterialFile{Path: strings.TrimPrefix(name, "data/")})
+	}
+	paths, more := missing.named()
+	if more > 0 {
+		paths = fmt.Sprintf("%s (+%d)", paths, more)
+	}
+	return messages.NewProductError(messages.ErrorClusterRestoreReplicaCopyDiscarded,
+		fmt.Sprintf("the archive held %d replication copies whose bytes differ from their names; the restore left them out: %s", len(names), paths),
+		map[string]any{"count": len(names), "paths": paths})
 }
 
 // restoredClusterIdentity reads the cluster identity through the restored
