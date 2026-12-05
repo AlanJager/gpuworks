@@ -45,7 +45,9 @@ func (f *memberForward) followMembership(ctx context.Context) {
 // one to the session address of its database address, and drops the route
 // of every member missing from it. A route whose address changes or goes
 // away loses its proxy and the connections that proxy dialed; a route that
-// stays the same keeps both.
+// stays the same keeps both. A request already holding the old proxy may
+// still dial through it once; that connection is not tracked here and ends
+// with the transport's idle timeout.
 //
 // An empty list, or one that does not name this member, says nothing about
 // the others (this member's own admission is closing), so it changes
