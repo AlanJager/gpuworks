@@ -168,11 +168,18 @@ var handoverOpenCells = map[string]string{
 	"E14/C8": "GWKS-778",
 	"E9s/C8": "GWKS-778",
 	// The end of the term cancels the operator's model copy and records no
-	// outcome; the row stays syncing and a retry returns it unchanged.
-	"E10/C7": "GWKS-779",
-	// Alone without a majority, the lost term's workers stay blocked in
-	// database reads on contexts the term does not cancel.
-	"E9/" + handoverDrain: "GWKS-784",
+	// outcome; the row stays syncing and a retry returns it unchanged. Any
+	// way a term ends can do it; these are the events it was seen on.
+	"E15/C7":  "GWKS-779",
+	"E9/C7":   "GWKS-779",
+	"E10/C7":  "GWKS-779",
+	"E10m/C7": "GWKS-779",
+	// A leader left without a majority (two members down, or a rolling
+	// restart that takes a second member while the first is still coming
+	// back): the lost term's workers stay blocked in database reads on
+	// contexts the term does not cancel.
+	"E9/" + handoverDrain:  "GWKS-784",
+	"E10/" + handoverDrain: "GWKS-784",
 }
 
 // handoverDrain is the open-cell row of the drain check, which is the
