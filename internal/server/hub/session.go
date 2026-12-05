@@ -77,6 +77,7 @@ type Session struct {
 	NodeUUID        string
 	nodeID          uint // authenticated identity, immutable after registration
 	remote          string
+	path            sessionPath // how the connection reached the hub; set before handshake
 	proto           int
 	lastSeen        atomic.Int64 // unix ms
 	// instanceID and hostname are the agent process's, from its hello;

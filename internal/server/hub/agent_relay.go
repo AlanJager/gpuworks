@@ -402,6 +402,11 @@ func (a *relayedAgent) serveEnd(ctx context.Context, end *relayEnd) {
 				if a.relay.log != nil {
 					a.relay.log.Info("agent connection moves to the member that serves now", "remote", a.remote, "from", end.target, "to", serving)
 				}
+				// The end in this process learns why it closes: its session
+				// ends as leader_changed, keeping the node (session_path.go).
+				if mover, ok := end.conn.(relayMover); ok {
+					mover.MoveAway()
+				}
 				return
 			}
 		}

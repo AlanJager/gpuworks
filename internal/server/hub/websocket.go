@@ -60,7 +60,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		h.serveDataLane(sessionCtx, netConn, c, remote, relayed)
 		return
 	}
-	sess, cleanup, err := h.acceptYamuxServerAs(netConn, lane, relayedID, remote)
+	sess, cleanup, err := h.acceptYamuxServerAs(netConn, lane, relayedID, sessionPath{memberRoute: relayed}, remote)
 	if err != nil {
 		if errors.Is(err, errSmokeHandshake) {
 			_ = netConn.Close()
@@ -90,8 +90,13 @@ func (h *Hub) AgentRemote(r *http.Request) string { return h.agentRemote(r) }
 
 // ServeRelayedConn runs an agent session on a connection a relay in this
 // process opened (agent_relay.go), until the session ends. sessionID is the
-// identity the relay gave the agent.
+// identity the relay gave the agent. RelayInProcess is the same with the
+// relay able to say it moved the agent away.
 func (h *Hub) ServeRelayedConn(netConn net.Conn, lane, sessionID, remote string) {
+	h.serveRelayedConn(netConn, lane, sessionID, remote, sessionPath{})
+}
+
+func (h *Hub) serveRelayedConn(netConn net.Conn, lane, sessionID, remote string, path sessionPath) {
 	sessionCtx, done, ok := h.sessionWork.begin()
 	if !ok {
 		_ = netConn.Close()
@@ -100,7 +105,7 @@ func (h *Hub) ServeRelayedConn(netConn net.Conn, lane, sessionID, remote string)
 	defer done()
 	stopClose := context.AfterFunc(sessionCtx, func() { _ = netConn.Close() })
 	defer stopClose()
-	sess, cleanup, err := h.acceptYamuxServerAs(netConn, lane, sessionID, remote)
+	sess, cleanup, err := h.acceptYamuxServerAs(netConn, lane, sessionID, path, remote)
 	if err != nil {
 		if !errors.Is(err, errSmokeHandshake) {
 			h.log.Warn("relayed agent session failed", "err", err, "remote", remote)
