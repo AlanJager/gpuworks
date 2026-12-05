@@ -56,7 +56,7 @@ func TestPlanLaunchTakesTheTemplateMemlockFromTheSnapshot(t *testing.T) {
 			controller.Source = LaunchSourceFromDeployment(dep)
 			preview := request
 			preview.Preview = true
-			preview.Source = LaunchSourceFromRequest(dep.Image, LaunchSourceFromDeployment(dep).Overrides)
+			preview.Source = LaunchSourceFromRequest(dep.Image, LaunchSourceFromDeployment(dep).Overrides, deploy.ResourceLayer{})
 			for name, req := range map[string]LaunchRequest{"controller": controller, "preview": preview} {
 				plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), req)
 				if err != nil {

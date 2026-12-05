@@ -468,7 +468,7 @@ func TestCatalogImageSizeIsTheUnpackedCatalogSize(t *testing.T) {
 		t.Fatalf("missing image bytes=%d, want unknown", got)
 	}
 	// A request launchInput is handed without PlanLaunch reads its image itself.
-	if in, err := launchInput(st, LaunchRequest{Engine: "vllm", Source: LaunchSourceFromRequest(image.ImageRef, deploy.ContainerOverrides{}), Node: &store.Node{}}); err != nil || in.RuntimeImageBytes != 12345 {
+	if in, err := launchInput(st, LaunchRequest{Engine: "vllm", Source: LaunchSourceFromRequest(image.ImageRef, deploy.ContainerOverrides{}, deploy.ResourceLayer{}), Node: &store.Node{}}); err != nil || in.RuntimeImageBytes != 12345 {
 		t.Fatalf("launchInput image bytes=%d err=%v", in.RuntimeImageBytes, err)
 	}
 }

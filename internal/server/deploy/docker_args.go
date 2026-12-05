@@ -27,6 +27,11 @@ const (
 	// ErrorDockerArgUseEntrypointField reports --entrypoint, which the
 	// deployment's entrypoint override states.
 	ErrorDockerArgUseEntrypointField = "DOCKER_ARG_USE_ENTRYPOINT_FIELD"
+	// ErrorDockerArgUseResourceField reports a CPU or memory limit (--cpus,
+	// --cpu-quota, --cpu-period, -m/--memory, --memory-swap,
+	// --memory-reservation), which the deployment's and the template spec's
+	// container limit fields state (ADR 0121).
+	ErrorDockerArgUseResourceField = "DOCKER_ARG_USE_RESOURCE_FIELD"
 	// ErrorShmSizeWithHostIPC reports a shared memory size together with
 	// --ipc=host: the container then uses the host's /dev/shm and the size
 	// would have no effect.
@@ -54,13 +59,20 @@ var managedDockerOptions = map[string]string{
 	"--volume":      ErrorDockerArgUseMountField,
 	"--mount":       ErrorDockerArgUseMountField,
 	"--entrypoint":  ErrorDockerArgUseEntrypointField,
+	// Pinning (--cpuset-cpus) is placement, not a limit, and stays allowed.
+	"--cpus":               ErrorDockerArgUseResourceField,
+	"--cpu-quota":          ErrorDockerArgUseResourceField,
+	"--cpu-period":         ErrorDockerArgUseResourceField,
+	"--memory":             ErrorDockerArgUseResourceField,
+	"--memory-swap":        ErrorDockerArgUseResourceField,
+	"--memory-reservation": ErrorDockerArgUseResourceField,
 }
 
 // managedDockerShortOptions are the single-letter spellings of the managed
 // options above, and shortValueOptions the docker run letters that take a
 // value, after which the rest of a combined short token is that value.
 var (
-	managedDockerShortOptions = map[byte]string{'d': "--detach", 'a': "--attach", 'p': "--publish", 'P': "--publish-all", 'e': "--env", 'v': "--volume"}
+	managedDockerShortOptions = map[byte]string{'d': "--detach", 'a': "--attach", 'p': "--publish", 'P': "--publish-all", 'e': "--env", 'v': "--volume", 'm': "--memory"}
 	shortValueOptions         = "acehlmpuvw"
 )
 
@@ -102,6 +114,18 @@ func DockerArgErrors(args []string, shmBytes int64) []error {
 		}
 	}
 	return errs
+}
+
+// DockerArgsStateResourceLimits reports whether args state a CPU or memory
+// limit option. A launch resolved before limits became typed fields carried
+// them this way, and its record still does.
+func DockerArgsStateResourceLimits(args []string) bool {
+	for _, arg := range args {
+		if managedDockerOptions[dockerOptionName(strings.TrimSpace(arg))] == ErrorDockerArgUseResourceField {
+			return true
+		}
+	}
+	return false
 }
 
 // DockerArgHostAccessWarnings names each docker arg that hands the container

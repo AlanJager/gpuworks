@@ -296,6 +296,10 @@ type NodeRuntimeHooks interface {
 	// DialedServerURL is the server address the node's agent reported dialing
 	// for its live connection, "" when unknown; live, never stored.
 	DialedServerURL(uuid string) string
+	// ResourceLimitsUnavailable is why the node's agent cannot enforce
+	// container limits (a proto.ErrorResourceLimits* code), "" when it can,
+	// predates saying so, or the node is offline; live, never stored.
+	ResourceLimitsUnavailable(uuid string) string
 }
 type apiHandlers struct {
 	sessionPolicy        auth.SessionPolicy

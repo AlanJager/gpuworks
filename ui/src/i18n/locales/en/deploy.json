@@ -1,4 +1,5 @@
 {
+  "containerLimitName": { "cpu": "CPU limit", "memory": "memory limit" },
   "argvTextReason": {
     "unterminated_quote": "a quote is never closed",
     "trailing_escape": "the text ends with a backslash that escapes nothing",

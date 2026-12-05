@@ -76,6 +76,8 @@ func (r *evaluateState) materializeLaunch() bool {
 		r.out.err = internal(err)
 		return false
 	}
+	// The preview of an edit runs with the limits the edit would keep.
+	KeepStoredContainerResources(r.req, r.base.stored())
 	// One materialization decides this deployment's launch configuration. The
 	// preview below, the estimate, and a create submitted from this form all
 	// read the same object.

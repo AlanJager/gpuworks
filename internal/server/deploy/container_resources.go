@@ -28,16 +28,30 @@ type SiteResourceDefault struct {
 	MemoryPerCardBytes int64
 }
 
+// ResourceLayers are the layers a launch's container limits are resolved
+// from: the deployment's own, the template snapshot's, and the site default.
+type ResourceLayers struct {
+	Deployment ResourceLayer
+	Template   ResourceLayer
+	Site       SiteResourceDefault
+}
+
+// The resources ValidateResourceLayer names, as the codes a client words.
+const (
+	ResourceCPU    = "cpu"
+	ResourceMemory = "memory"
+)
+
 // ValidateResourceLayer refuses a layer value that is neither 0, -1 nor a
 // positive amount.
 func ValidateResourceLayer(layer ResourceLayer) error {
 	for _, field := range []struct {
 		name  string
 		value int64
-	}{{"cpu_millis", layer.CPUMillis}, {"memory_bytes", layer.MemoryBytes}} {
+	}{{ResourceCPU, layer.CPUMillis}, {ResourceMemory, layer.MemoryBytes}} {
 		if field.value < ResourceNoLimit {
 			return messages.NewProductError(messages.ErrorContainerLimitInvalid,
-				fmt.Sprintf("%s %d is not a limit: use 0 to inherit, -1 for no limit, or a positive amount", field.name, field.value),
+				fmt.Sprintf("the %s limit %d is not a limit: use 0 to inherit, -1 for no limit, or a positive amount", field.name, field.value),
 				map[string]any{"resource": field.name, "value": field.value})
 		}
 	}
@@ -145,4 +159,26 @@ func saturatingSum(values ...int64) int64 {
 		sum += v
 	}
 	return sum
+}
+
+// launchResources resolves the launch's limits for the cards placement
+// assigned it and checks them against what the launch is known to need: the
+// CPU KV tier and the CPU offload the engine will actually run with, written
+// in full, and the /dev/shm size it got. A preview without assigned cards
+// resolves the site default for one card.
+func launchResources(layers ResourceLayers, params Params, shmBytes, tierBytes, offloadBytes int64) (*proto.ContainerResources, []messages.Warning, error) {
+	for _, layer := range []ResourceLayer{layers.Deployment, layers.Template} {
+		if err := ValidateResourceLayer(layer); err != nil {
+			return nil, nil, err
+		}
+	}
+	resources := ResolveContainerResources(layers.Deployment, layers.Template, layers.Site, params.AssignedGPUs)
+	warnings, err := ContainerResourceChecks(resources, ResourceNeed{
+		KVCPUTierBytes: tierBytes, CPUOffloadBytes: offloadBytes, ShmBytes: shmBytes,
+		EngineCores: EngineCoreNeed(params.Quick, params.AssignedGPUs),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return resources, warnings, nil
 }

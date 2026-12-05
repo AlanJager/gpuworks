@@ -144,7 +144,7 @@ func editColumnValues(next *Deployment) map[string]any {
 		"replicas": next.Replicas, "routing_policy": next.RoutingPolicy,
 		"health_check": next.HealthCheck, "health_check_threshold_sec": next.HealthCheckThresholdSec,
 		"tokenize_disabled": next.TokenizeDisabled, "priority_scheduling": next.PriorityScheduling, "start_timeout_sec": next.StartTimeoutSec,
-		"placement_strategy": next.PlacementStrategy,
+		"placement_strategy": next.PlacementStrategy, "cpu_limit_millis": next.CPULimitMillis, "memory_limit_bytes": next.MemoryLimitBytes,
 	}
 }
 

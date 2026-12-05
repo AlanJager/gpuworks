@@ -190,6 +190,13 @@ export interface BenchmarkSnapshotGPU {
   node_id?: number;
   node_name?: string;
 }
+export interface BenchmarkContainerLimits {
+  cpu_millis: number;
+  memory_bytes: number;
+  /** deployment, template, site_default or none. */
+  cpu_source: string;
+  memory_source: string;
+}
 export interface BenchmarkTargetSnapshot {
   target_kind: "instance" | "external";
   deployment_id?: number;
@@ -207,6 +214,8 @@ export interface BenchmarkTargetSnapshot {
   argv?: string[];
   env?: Record<string, string>;
   docker_args?: string[];
+  /** The launch's resolved container limits; absent is not recorded (an external endpoint, an older run), not unlimited. Zero is no limit. */
+  container_limits?: BenchmarkContainerLimits;
   gpu_indexes?: number[];
   gpus?: BenchmarkSnapshotGPU[];
   num_gpus: number;

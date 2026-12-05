@@ -89,7 +89,7 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 			return key
 		}
 	case deploy.ErrorDockerArgPlatformManaged, deploy.ErrorDockerArgUseShmField, deploy.ErrorDockerArgUseEnvField,
-		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField:
+		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField, deploy.ErrorDockerArgUseResourceField:
 		return FieldContainerDocker
 	case messages.ErrorContainerEnvSetAndUnset:
 		return FieldContainerEnv

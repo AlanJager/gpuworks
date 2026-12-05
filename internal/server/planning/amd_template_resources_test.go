@@ -59,7 +59,7 @@ func TestAMDTemplatePreservesResourcesAndPlacementPreference(t *testing.T) {
 		Engine: "vllm", Model: model, Node: node, Selection: selection,
 		Placement: Placement{GPUIndexes: []int{0}}, Topology: DistTopology{NNodes: 1, Role: "leader"},
 		ModelMount: deploy.DefaultModelMount, ServedName: "qwen", APIPort: 31000,
-		Quick: launchConfig(t, "vllm"), Source: LaunchSourceFromRequest(selection.Image, deploy.ContainerOverrides{}),
+		Quick: launchConfig(t, "vllm"), Source: LaunchSourceFromRequest(selection.Image, deploy.ContainerOverrides{}, deploy.ResourceLayer{}),
 	}
 	plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), request)
 	if err != nil {

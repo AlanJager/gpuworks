@@ -17,7 +17,7 @@ type Deployment struct {
 	TemplateSpecName         string `gorm:"size:160;index"`
 	TemplateScenario         string `gorm:"size:32"`
 	TemplateDeviated         bool
-	CatalogSelectionSnapshot string `gorm:"column:template_snapshot;type:text"` // JSON deploy.CatalogSelection
+	CatalogSelectionSnapshot string `gorm:"column:template_snapshot;type:text"` // JSON deploy.CatalogSelection; carries the template layer of the container limits (cpu_limit_millis, memory_limit_bytes; ADR 0121)
 	NodeID                   uint   `gorm:"index"`                              // user-selected node (system selects GPUs)
 	NodeIDs                  string `gorm:"type:text"`                          // JSON []uint for distributed deployments; read through StoredNodeIDs
 	ServedName               string `gorm:"size:128;index"`                     // model name for /v1 routing

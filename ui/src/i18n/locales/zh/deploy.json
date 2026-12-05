@@ -1,4 +1,5 @@
 {
+  "containerLimitName": { "cpu": "CPU 上限", "memory": "内存上限" },
   "argvTextReason": {
     "unterminated_quote": "有引号没有闭合",
     "trailing_escape": "末尾的反斜杠后面没有字符",

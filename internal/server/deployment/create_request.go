@@ -41,6 +41,9 @@ func (c *createState) checkRequest() error {
 	if err := ValidateStartTimeout(c.req); err != nil {
 		return invalid(err)
 	}
+	if err := ValidateContainerResources(c.req); err != nil {
+		return invalid(err)
+	}
 	if err := ValidateHealthCheckThreshold(c.req); err != nil {
 		return invalid(err)
 	}

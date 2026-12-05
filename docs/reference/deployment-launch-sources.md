@@ -113,6 +113,7 @@ dtype 兼容矩阵只用于准入与告警，不改写 argv。
 | `api` | API 契约与健康检查路径 |
 | `shm_bytes` | 容器 `/dev/shm` 的下限，见「`/dev/shm` 大小」；随档位快照保存，之后改模板不影响已有部署 |
 | `memlock_unlimited` | 为 `true` 时容器带 `--ulimit memlock=-1:-1`，见「锁定内存」；随档位快照保存 |
+| `cpu_limit_millis` / `memory_limit_bytes` | 容器 CPU 与内存上限的模板层，见「容器 CPU 与内存上限」；随档位快照保存，之后改模板不影响已有部署 |
 | `start_timeout_sec` | 启动等待上限的模板一步（来源 `template`），见「启动等待上限」；随档位快照保存，之后改模板不影响已有部署 |
 | `docker_args` | 追加到 `docker run` 的最前面，排在部署自己的 `docker_args` 与平台追加的参数之前，见「docker run 参数的三层顺序」；随档位快照保存，之后改模板不影响已有部署 |
 | `image` | 部署使用的镜像；无需先在镜像目录登记 |
@@ -256,6 +257,15 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 - 取消上限需要容器有权限：docker 在默认配置下允许 `--ulimit memlock=-1`；udocker 只解析 `--device`，不应用 ulimit。
 - 档位的值随部署的档位快照保存，之后改模板不影响已有部署。
 
+### 容器 CPU 与内存上限
+
+容器的 CPU 上限（CFS 配额，单位毫核，不是绑核）与内存硬上限各自取第一个给出值的层：部署 > 模板档位快照 > 站点默认 > 不限（[ADR 0121](../adr/0121-container-cpu-and-memory-limits.md)）。每层 `0` 表示沿用下一层，`-1` 表示明确不限，小于 `-1` 报 `CONTAINER_LIMIT_INVALID`（`params.resource` 为 `cpu` 或 `memory`；模板档位在导入时就报 `CATALOG_CPU_LIMIT_INVALID` / `CATALOG_MEMORY_LIMIT_INVALID`）。部署层是创建与编辑请求的 `container_resources`（编辑时不写就保持，见 [API 参考](api.md)），模板层是档位的 `cpu_limit_millis`、`memory_limit_bytes`，站点默认是设置项 `container_resources` 的每卡值乘以实例的卡数，没有卡的实例按 1 张算。评估响应的 `resources` 给出解析结果。
+
+- 解析结果在启动配置的 `resources` 里，每项带来源（`deployment`、`template`、`site_default`）；两项都不限时不带 `resources`。
+- 内存上限不能低于引擎整块写入主机内存的量（CPU 内存层加 `cpu_offload_gb`），否则报 `CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED`。容器不另给 swap：`--memory-swap` 等于 `--memory`。
+- 带上限的启动只放到 agent 宣告了 `launch.resource_limits` 能力的节点，否则该节点被拒（`agent_capability_missing`）。agent 能说明自己为什么不能执行时，原因随 `params.unavailable_code` 与 `params.runtime` 给出：`RESOURCE_LIMITS_RUNTIME_UNSUPPORTED`（运行时本身没有容器上限，如 runveil）或 `RESOURCE_LIMITS_CGROUP_UNAVAILABLE`（缺少 cgroup 控制器，或探测没有应答）；没有原因说明 agent 版本早于这项能力。
+- 上限只写在这些字段里，docker 参数里的上限选项被拒绝（`DOCKER_ARG_USE_RESOURCE_FIELD`，见「docker 参数里不允许的项」）。升级时，部署、部署的档位快照与模板档位的 docker 参数里写着的上限，按 docker 的读法搬进同一层的字段（该字段已有值时保留字段的值）；没有字段对应的（swap、软预留、单独的 `--cpu-period`、读不懂的值）丢弃并写一条日志。
+
 ### docker run 参数的三层顺序
 
 模板档位自己的 `docker_args`（推理目录字段，见 [推理目录语法](inference-catalog-spec.md)）是部署
@@ -289,6 +299,7 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 | `-e`、`--env`、`--env-file` | `DOCKER_ARG_USE_ENV_FIELD` | 环境变量行 |
 | `-v`、`--volume`、`--mount` | `DOCKER_ARG_USE_MOUNT_FIELD` | 挂载行 |
 | `--entrypoint` | `DOCKER_ARG_USE_ENTRYPOINT_FIELD` | entrypoint 覆盖 |
+| `--cpus`、`--cpu-quota`、`--cpu-period`、`-m`/`--memory`、`--memory-swap`、`--memory-reservation` | `DOCKER_ARG_USE_RESOURCE_FIELD` | CPU 与内存上限字段（绑核 `--cpuset-cpus` 不受限） |
 | `--ipc=host` 且同一层自己的 `shm_bytes` 非零 | `SHM_SIZE_WITH_HOST_IPC` | 清空该层 `shm_bytes`，或去掉 `--ipc=host` |
 
 评估接口一次给出全部不合规的项，挂在部署表单的 docker 参数或共享内存控件旁；创建接口返回 400。udocker 运行时只解析其中的 `--device`。
