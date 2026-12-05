@@ -39,7 +39,7 @@ By the product rule that complexity belongs to the system, a routine leader chan
    - the node's session registers in this process and it displays online;
    - existing rules write the node offline. In the current code those writes are:
      - a session end whose reason writes offline: `session_closed`, `ctrl_write_failed`, `ctrl_write_timeout` and `revoked` (the rows of ADR 0110 decision 2 whose "writes the node offline" column is not "no");
-     - the handshake that registered and then failed to send `Registered` (the `deregister` on a handshake error in `hub/hub.go`). It ends as `handshake_failed`, which does not keep the node. The "no (never registered)" in that cell of the 0110 table is the behaviour once decision 3.5 is implemented;
+     - the handshake that registered and then failed to send `Registered` (the `deregister` on a handshake error in `hub/hub.go`). It ends as `handshake_failed`, which does not keep the node. The "no (never registered)" in that cell of the 0110 table is the behaviour once decision 3.5 is implemented. (Corrected 2026-12-05, ADR 0110 decision 11.2: when the write fails, `writeCtrl` has already ended the session as `ctrl_write_failed`, so that is the reason, not `handshake_failed`; a session that arrived over the member route therefore writes no offline.)
      - the stale sweep: `StaleAfter`, by default 90 s after the last heartbeat, checked every `StaleCheckInterval` (30 s).
 
    With the defaults the window therefore lasts at most about 120 s after the last heartbeat.
@@ -78,4 +78,4 @@ By the product rule that complexity belongs to the system, a routine leader chan
 <!-- translation-source-sha256: d7c789e9bd666af0010836fda02dac36d1e4bae595afee33526187d542ec5007 ## Decision -->
 <!-- translation-source-sha256: 61296fa38fea0612f717ee7a843e716de7e20f6053e8a178d0ce9d475a6e35fc ## Trade-offs -->
 <!-- translation-source-sha256: 8f3124f5f9f2e50a35f1844b4b29f6713afad6b85013574782427cb78fc4a195 ## Verification -->
-<!-- translation-source-sha256: a0c8ca10783287e6cec8d09366975498f100e9588d71971600890682506d74ac ## Amendment (2026-12-04): a node awaiting reconnection does not make its deployment read offline -->
+<!-- translation-source-sha256: a35dd6d266caa23fa1ebc5e0993e0b210b6987abdf1bd7543428ee6fded3fd4a ## Amendment (2026-12-04): a node awaiting reconnection does not make its deployment read offline -->

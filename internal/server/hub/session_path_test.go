@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -15,6 +16,7 @@ import (
 
 	agentconn "gpuworks.ai/gpuworks/internal/agent/conn"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -22,12 +24,19 @@ import (
 type offlineWrites struct {
 	n         atomic.Int64
 	coalesced func() int64
+	st        *store.Store
+	// marks receives each drain mark (none) as the subscription reaches it.
+	marks chan string
+	seq   atomic.Int64
 }
+
+// offlineWatchMark is the key of none's drain marks: no node has it.
+const offlineWatchMark = "offline-watch-mark"
 
 func watchNodeOffline(t *testing.T, st *store.Store, uuid string) *offlineWrites {
 	t.Helper()
 	sub := st.Bus.Subscribe(1<<12, "node")
-	w := &offlineWrites{coalesced: sub.CoalescedCount}
+	w := &offlineWrites{coalesced: sub.CoalescedCount, st: st, marks: make(chan string, 16)}
 	done := make(chan struct{})
 	var drained sync.WaitGroup
 	drained.Go(func() {
@@ -38,6 +47,9 @@ func watchNodeOffline(t *testing.T, st *store.Store, uuid string) *offlineWrites
 			case e := <-sub.C():
 				if e.Key == uuid && e.Reason == "state:"+store.NodeStateOffline {
 					w.n.Add(1)
+				}
+				if e.Key == offlineWatchMark {
+					w.marks <- e.Reason
 				}
 			}
 		}
@@ -50,8 +62,19 @@ func watchNodeOffline(t *testing.T, st *store.Store, uuid string) *offlineWrites
 // away, so that a write could have been missed.
 func (w *offlineWrites) none(t *testing.T) {
 	t.Helper()
-	// Publishing is synchronous with the write; the drain may still hold one.
-	time.Sleep(50 * time.Millisecond)
+	// A write publishes before it returns, and one subscription delivers in
+	// order: once a mark published now comes through, every write before it
+	// has been counted.
+	mark := fmt.Sprint(w.seq.Add(1))
+	w.st.Bus.Publish(bus.Event{Topic: "node", Key: offlineWatchMark, Reason: mark})
+	timeout := time.After(sessionEndWait)
+	for seen := ""; seen != mark; {
+		select {
+		case seen = <-w.marks:
+		case <-timeout:
+			t.Fatal("the node events never drained")
+		}
+	}
 	if n := w.coalesced(); n != 0 {
 		t.Fatalf("%d node events were merged on the bus: an offline write could have been missed", n)
 	}
@@ -82,31 +105,23 @@ func TestARelayedNodeStaysOnlineWhileItsAgentMovesMembers(t *testing.T) {
 		}
 	}
 
-	c.via.Store(c.g)
+	// F stops; the entry hands the agent to G only once the leader has taken
+	// the session through F out of its table, so that session ends by its
+	// connection, not by being replaced (which writes nothing either way).
 	c.f.relay.Close()
-
-	second, _ := c.session(first)
 	select {
-	case <-first.closed:
+	case <-gone:
 	case <-time.After(sessionEndWait):
-		t.Fatal("the session through F never ended")
+		t.Fatal("the session through F never left the leader's table")
 	}
 	switch reason := first.endedFor(); reason {
 	case retireSessionClosed, endCtrlWriteFailed:
-		// It left the table itself: whatever it writes is written once the
-		// hub reports the node gone.
-		select {
-		case <-gone:
-		case <-time.After(sessionEndWait):
-			t.Fatal("the session through F never left the leader's table")
-		}
-	case retireSessionReplaced:
-		// The agent came back through G before the leader saw F's
-		// connection end: the new session took the table, and the old one
-		// writes nothing either way.
 	default:
 		t.Fatalf("the session through F ended as %q, want a connection end", reason)
 	}
+	writes.none(t)
+	c.via.Store(c.g)
+	second, _ := c.session(first)
 	writes.none(t)
 	node, err := c.h.store.NodeByUUID(c.uuid)
 	if err != nil {

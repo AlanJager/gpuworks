@@ -39,7 +39,7 @@
    - 节点的会话在本进程登记，显示 online；
    - 已有规则把节点写成离线。按现行代码，这些写入是：
      - 会话结束时写离线的原因：`session_closed`、`ctrl_write_failed`、`ctrl_write_timeout`、`revoked`（ADR 0110 决策 2 中「写节点离线」一列不为「否」的各行）；
-     - 握手中已登记、随后发送 `Registered` 失败的那条路径（`hub/hub.go` 里握手出错时的 `deregister`）。它以 `handshake_failed` 结束，而这个原因不保留节点。0110 表里这一格的「否（从未登记）」，说的是决策 3.5 实施以后的行为；
+     - 握手中已登记、随后发送 `Registered` 失败的那条路径（`hub/hub.go` 里握手出错时的 `deregister`）。它以 `handshake_failed` 结束，而这个原因不保留节点。0110 表里这一格的「否（从未登记）」，说的是决策 3.5 实施以后的行为。（2026-12-05 更正，ADR 0110 决策 11.2：写失败时 `writeCtrl` 已以 `ctrl_write_failed` 结束会话，原因是它而不是 `handshake_failed`；经成员通道到达的会话因此不写离线。）
      - 过期清扫：`StaleAfter`，默认距上次心跳 90 s，每 `StaleCheckInterval`（30 s）检查一次。
 
    所以按默认配置，窗口至多持续到上次心跳之后约 120 s。
