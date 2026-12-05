@@ -9,7 +9,11 @@ import (
 
 // enrollmentAction guards the standalone enrollment listener with the same
 // live session check the main API uses, and the role ceiling for act. A
-// signed token alone is not enough.
+// signed token alone is not enough. Its claims carry no action
+// restrictions: the one action it checks, server.configure, is a platform
+// administrator's of platform scope, so only a platform administrator
+// passes the ceiling, and no restriction binds one (ADR 0101 decision 5);
+// TestEnrollmentActionIsAnExemptCallersAlone holds that.
 func enrollmentAction(st *store.Store, signer *auth.TokenSigner, act auth.Action) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -18,7 +22,7 @@ func enrollmentAction(st *store.Store, signer *auth.TokenSigner, act auth.Action
 				writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 				return
 			}
-			if writeCeilingRefusal(w, claims.Ceiling(act), act) {
+			if writeCeilingRefusal(w, claims.Decide(act), act) {
 				next.ServeHTTP(w, r)
 			}
 		})

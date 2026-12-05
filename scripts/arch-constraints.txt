@@ -78,7 +78,7 @@ files_over_600	7	max
 milestone_named_files	0	max
 process_name_refs	0	max
 dto_test_lines_min	81	min
-store_text_columns	83	max
+store_text_columns	84	max
 store_text_columns_undocumented	0	max
 store_sql_json_lines	2	max
 error_text_classification	0	max

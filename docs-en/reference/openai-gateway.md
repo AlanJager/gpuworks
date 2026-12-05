@@ -15,7 +15,7 @@ The only exception is an explicit administrator switch: the `inference_open_acce
 
 The rule covers every `/v1` route, including `/v1/models`, `/v1/key`, `/v1/files`, `/v1/batches`, `/v1/tokenize`, and `/v1/detokenize`. The 401 code depends on the entry point: gateway routes return `INVALID_API_KEY` (`type` `authentication_error`; see [Errors](#错误)), while Files and Batches return the OpenAI-format `invalid_api_key`.
 
-When the key itself is valid but the account it belongs to is disabled, the answer is 403, not 401: code `USER_DISABLED` on gateway routes (`type` `permission_error`) and `user_disabled` on Files and Batches. Keep the key; it works again once an administrator enables the account (see [Accounts in the API reference](api.md#accounts账号与外部身份)). Only a request carrying the whole, correct key gets this code; a wrong key is still 401.
+When the key itself is valid but the account it belongs to is disabled, the answer is 403, not 401: code `USER_DISABLED` on gateway routes (`type` `permission_error`) and `user_disabled` on Files and Batches. Keep the key; it works again once an administrator enables the account (see [Accounts in the API reference](api.md#accounts账号与外部身份)). Only a request carrying the whole, correct key gets this code; a wrong key is still 401. Files and Batches also check the route's action for the account that owns the key: when an action restriction an extension pushed does not allow it, the answer is 403 `ACTION_NOT_ALLOWED` (`params.action` is `batches.read` or `batches.submit`; see [Route Actions in the API reference](api.md#路由的动作)).
 
 When a request presents a key but the server cannot read the key's record right now (for example, while the control-plane database changes leader), the key's validity cannot be decided, so the answer is not 401 but 503 with `Retry-After: 2`: code `SERVICE_UNAVAILABLE` on gateway routes and `service_unavailable` on Files and Batches. Keep the key and send the request again later; the cause is in the server log (`proxy could not check the API key`, one line per about 10 seconds of the same failure).
 
@@ -326,7 +326,7 @@ The gateway does not emulate all OpenAI product APIs. For the exact capabilities
 Streaming SSE and binary responses (such as WAV) are forwarded with their original content type without truncation.
 
 <!-- translation-source-sha256: 146ba1db59f6915d93d5c0497a63492d4efae6d2c61d64e6ba4f34e24120be14 # OpenAI-Compatible Gateway -->
-<!-- translation-source-sha256: 9f6e97748ee66956e0d029de80815fab306451c541f0bf15fecd26df9e006265 ## Authentication -->
+<!-- translation-source-sha256: 6b8ef64fe5976bc68fdc73bfc6bd26e7e4ae32d70a8dbedf9ab66a691ab31eb9 ## Authentication -->
 <!-- translation-source-sha256: 389d4b5522a5bd3216a5041c7dac412010d158cc57bd4bb5ad5788145d664111 ## Supported Operations -->
 <!-- translation-source-sha256: 7bf01655b1c8196029d9b3ac65802f9f07b54314ee15dfcd83cb02319629c518 ## Replica Selection and Retries -->
 <!-- translation-source-sha256: 6acb770e47b044aaa2f5ae020be8de5399e18f1c1a2ca8766b6335625d6cff3b ## Batches (Files and Batches) -->

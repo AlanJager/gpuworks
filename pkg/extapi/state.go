@@ -33,9 +33,13 @@ const (
 
 // tableKind is one table kind as this package defines it: its class and
 // the body of each schema version, by version. A version is never removed.
+// A kind only compiled modules push (moduleOnly) is decoded like any other
+// but is not offered to plugins: no manifest may ask to push it and no
+// handshake offers its capability (ModuleTableKinds).
 type tableKind struct {
-	class   Class
-	schemas map[int]func() Table
+	class      Class
+	schemas    map[int]func() Table
+	moduleOnly bool
 }
 
 // tableKinds is every table kind this package defines; a kind is added here
@@ -46,17 +50,35 @@ var tableKinds = map[string]tableKind{
 	KindNodeHolds:     {class: Restrict, schemas: map[int]func() Table{1: func() Table { return &NodeHoldsV1{} }}},
 	KindBanners:       {class: DisplayClass, schemas: map[int]func() Table{1: func() Table { return &BannersV1{} }}},
 	KindAttestations:  {class: Opaque, schemas: map[int]func() Table{1: func() Table { return &AttestationsV1{} }}},
+	KindActionRestrictions: {class: Restrict, moduleOnly: true,
+		schemas: map[int]func() Table{1: func() Table { return &ActionRestrictionsV1{} }}},
 }
 
-// tableSchemas lists, per kind, every schema version tableKinds defines,
-// ascending.
+// tableSchemas lists, per kind a plugin may push, every schema version
+// tableKinds defines, ascending.
 var tableSchemas = func() map[string][]int {
 	out := make(map[string][]int, len(tableKinds))
 	for kind, k := range tableKinds {
-		out[kind] = slices.Sorted(maps.Keys(k.schemas))
+		if !k.moduleOnly {
+			out[kind] = slices.Sorted(maps.Keys(k.schemas))
+		}
 	}
 	return out
 }()
+
+// ModuleTableKinds returns the table kinds only compiled modules push,
+// sorted: this package decodes them, but they are outside the plugin
+// vocabulary (TableKinds, Permissions) until a package needs one.
+func ModuleTableKinds() []string {
+	var out []string
+	for kind, k := range tableKinds {
+		if k.moduleOnly {
+			out = append(out, kind)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // ClassOf returns the class of a kind this package defines, or 0.
 func ClassOf(kind string) Class { return tableKinds[kind].class }
@@ -107,7 +129,7 @@ func DecodeStatePush(data []byte) (*StatePush, error) {
 // Validate checks the envelope's rules.
 func (p *StatePush) Validate() error {
 	f := first(
-		matches("kind", p.Kind, wordPattern),
+		matches("kind", p.Kind, kindPattern),
 		inRange("schema", int64(p.Schema), 1, maxSafeInteger),
 		inRange("generation", int64(min(p.Generation, maxSafeInteger+1)), 1, maxSafeInteger),
 	)
@@ -135,14 +157,14 @@ func DecodeTable(kind string, schema int, body []byte) (Table, error) {
 	newTable := tableKinds[kind].schemas[schema]
 	switch {
 	case newTable != nil:
-	case !wordPattern.MatchString(kind):
+	case !kindPattern.MatchString(kind):
 		return nil, wireInvalid(objectStatePush, &fieldError{field: "kind", rule: RuleGrammar})
 	case schema < 1:
 		return nil, wireInvalid(objectStatePush, &fieldError{field: "schema", rule: RuleRange})
 	default:
 		known := 0
-		if s := tableSchemas[kind]; len(s) > 0 {
-			known = s[len(s)-1]
+		for v := range tableKinds[kind].schemas {
+			known = max(known, v)
 		}
 		return nil, newError(ErrorSchemaTooNew,
 			map[string]any{"object": TableCapability(kind), "version": schema, "known": known},
@@ -193,7 +215,7 @@ func DecodeStateAck(data []byte) (*StateAck, error) {
 // Validate checks the acknowledgement's rules.
 func (a *StateAck) Validate() error {
 	f := first(
-		matches("kind", a.Kind, wordPattern),
+		matches("kind", a.Kind, kindPattern),
 		inRange("generation", int64(min(a.Generation, maxSafeInteger+1)), 1, maxSafeInteger),
 		inRange("superseded_by", int64(min(a.SupersededBy, maxSafeInteger+1)), 0, maxSafeInteger),
 	)

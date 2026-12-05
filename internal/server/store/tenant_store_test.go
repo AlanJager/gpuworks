@@ -190,17 +190,17 @@ func TestCredentialOwnersAreReadInTheDefaultTenant(t *testing.T) {
 	// An API key of the second tenant's account is refused, enabled or
 	// disabled, as its session, token and ticket are; a key whose owner has
 	// no row at all, and the user 0 keys, are not.
-	if err := apiKeyOwnerRefused(st.db, carol.ID); !errors.Is(err, ErrInvalidAPIKey) || errors.Is(err, ErrUserDisabled) {
+	if _, err := apiKeyOwnerRefused(st.db, carol.ID); !errors.Is(err, ErrInvalidAPIKey) || errors.Is(err, ErrUserDisabled) {
 		t.Fatalf("the key of the second tenant's enabled account = %v, want ErrInvalidAPIKey and not ErrUserDisabled", err)
 	}
 	if _, err := second.DisableUser(carol.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := apiKeyOwnerRefused(st.db, carol.ID); !errors.Is(err, ErrInvalidAPIKey) || errors.Is(err, ErrUserDisabled) {
+	if _, err := apiKeyOwnerRefused(st.db, carol.ID); !errors.Is(err, ErrInvalidAPIKey) || errors.Is(err, ErrUserDisabled) {
 		t.Fatalf("the key of the second tenant's disabled account = %v, want ErrInvalidAPIKey and not ErrUserDisabled", err)
 	}
 	for _, owner := range []uint{0, carol.ID + 1000} {
-		if err := apiKeyOwnerRefused(st.db, owner); err != nil {
+		if _, err := apiKeyOwnerRefused(st.db, owner); err != nil {
 			t.Fatalf("the key of owner %d, which has no account = %v, want accepted", owner, err)
 		}
 	}

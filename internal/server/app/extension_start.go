@@ -196,8 +196,14 @@ func (set *extensionSet) apiDeps() (api.ExtensionDeps, error) {
 	if err != nil {
 		return api.ExtensionDeps{}, err
 	}
-	return api.ExtensionDeps{Extensions: set.apis, Features: gate, Banners: set.banners, Edition: version.Edition, Plugins: set.plugins,
-		Platform: set.platform, PlatformOwner: set.platformBy}, nil
+	deps := api.ExtensionDeps{Extensions: set.apis, Features: gate, Banners: set.banners, Edition: version.Edition, Plugins: set.plugins,
+		Platform: set.platform, PlatformOwner: set.platformBy}
+	// Pushed state answers the action restrictions the modules push, and
+	// learns which actions the compiled extensions' routes take.
+	if state := set.state.Load(); state != nil {
+		deps.Restrictions, deps.RouteActions = state.ActionRestrictions, state.SetExtensionActions
+	}
+	return deps, nil
 }
 
 // moduleService is a module's Service as a worker in its declared placement:

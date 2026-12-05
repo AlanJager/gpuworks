@@ -13,10 +13,15 @@ import (
 // refused owner is ErrInvalidAPIKey (errAPIKeyOwnerDisabled for a disabled
 // one); a read that fails is returned wrapped.
 func (s *Store) apiKeyIdentity(k APIKey) (APIKeyIdentity, error) {
-	if err := apiKeyOwnerRefused(s.db, k.UserID); err != nil {
+	owner, err := apiKeyOwnerRefused(s.db, k.UserID)
+	if err != nil {
 		return APIKeyIdentity{}, err
 	}
-	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Restricted: k.Restricted, Priority: k.priorityBinding()}
+	tenant := owner.tenant
+	if tenant == 0 {
+		tenant = DefaultTenantID
+	}
+	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Role: owner.role, TenantID: uint(tenant), Restricted: k.Restricted, Priority: k.priorityBinding()}
 	if k.Restricted {
 		set, err := apiKeyDeploymentSet(s.db, k.ID)
 		if err != nil {

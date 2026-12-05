@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -79,10 +80,12 @@ func (t *TenantStore) AuthenticateUser(username, password string) (*User, error)
 	return &u, nil
 }
 
-// apiKeyOwnerRefused answers whether a key's owner refuses the key: nil when
-// it does not (a locked owner does not), errAPIKeyOwnerDisabled for a
-// disabled owner, ErrInvalidAPIKey
-// for an owner of another tenant, and the store's error, wrapped, when the
+// apiKeyOwnerRefused answers whether a key's owner refuses the key, with the
+// owner's stored role and tenant when it does not (zero for a key without
+// an account):
+// a nil error when it does not (a locked owner does not),
+// errAPIKeyOwnerDisabled for a disabled owner, ErrInvalidAPIKey for an
+// owner of another tenant, and the store's error, wrapped, when the
 // owner could not be read. It is read on the paths that authenticate a
 // long-lived credential (an inference API key): the row's own copy is what
 // counts, and a cache in another process reaches it when its TTL runs out
@@ -96,29 +99,36 @@ func (t *TenantStore) AuthenticateUser(username, password string) (*User, error)
 // a session or platform token, while a key with no account row at all (the
 // historical user 0 keys of ADR 0073, or an owner deleted outside the API) is
 // not refused, since only an account that exists can be disabled.
-func apiKeyOwnerRefused(db *gorm.DB, userID uint) error {
+func apiKeyOwnerRefused(db *gorm.DB, userID uint) (apiKeyOwner, error) {
 	if userID == 0 {
-		return nil
+		return apiKeyOwner{}, nil
 	}
 	var owners []User
-	if err := credentialOwners(db).Select(accountStateColumns).Where("id = ?", userID).Limit(1).Find(&owners).Error; err != nil {
-		return fmt.Errorf("read API key owner: %w", err)
+	if err := credentialOwners(db).Select(slices.Concat(accountStateColumns, []string{"role", "tenant_id"})).Where("id = ?", userID).Limit(1).Find(&owners).Error; err != nil {
+		return apiKeyOwner{}, fmt.Errorf("read API key owner: %w", err)
 	}
 	if len(owners) == 1 {
 		// A locked owner's keys keep working (ADR 0100 decision 1).
 		if errors.Is(AccountRefusal(&owners[0], AccountUseAPIKey, time.Now().UTC()), ErrUserDisabled) {
-			return errAPIKeyOwnerDisabled
+			return apiKeyOwner{}, errAPIKeyOwnerDisabled
 		}
-		return nil
+		return apiKeyOwner{role: owners[0].Role, tenant: owners[0].TenantID}, nil
 	}
 	var elsewhere int64
 	if err := acrossTenants(db).users().Where("id = ?", userID).Count(&elsewhere).Error; err != nil {
-		return fmt.Errorf("read API key owner: %w", err)
+		return apiKeyOwner{}, fmt.Errorf("read API key owner: %w", err)
 	}
 	if elsewhere > 0 {
-		return ErrInvalidAPIKey
+		return apiKeyOwner{}, ErrInvalidAPIKey
 	}
-	return nil
+	return apiKeyOwner{}, nil
+}
+
+// apiKeyOwner is what the key check reads of a key's owner beside its
+// state: its stored role and its tenant.
+type apiKeyOwner struct {
+	role   string
+	tenant TenantID
 }
 
 // SetUserPassword replaces a user's password hash, in the default tenant.
@@ -234,8 +244,16 @@ func (s *Store) RevokeAPIKey(prefix string) error {
 // the deployments it may call (see Allows). Deployments is shared with the
 // cache and must not be modified.
 type APIKeyIdentity struct {
-	KeyID       uint
-	UserID      uint
+	KeyID  uint
+	UserID uint
+	// Role is the owner's stored role and TenantID the owner's tenant
+	// (ADR 0099 decision 4), both read from the owner's row; a key without
+	// an account has no role and the default tenant. The role ceiling and
+	// the action restrictions of the /v1 batch routes ask with them (ADR
+	// 0101 decision 2). Keys resolve only for accounts of the default
+	// tenant until ADR 0094 step 2 (credentialOwners).
+	Role        string
+	TenantID    uint
 	Restricted  bool
 	Deployments map[uint]struct{}
 	// Priority is the key's priority class binding (package priority).

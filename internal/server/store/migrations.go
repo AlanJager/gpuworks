@@ -1406,6 +1406,7 @@ var migrations = []migration{
 	{Version: 261, Name: "account_lock", Apply: addAccountLock},
 	{Version: 262, Name: "container_limits_out_of_docker_args", Apply: moveContainerLimitsOutOfDockerArgs},
 	{Version: 263, Name: "benchmark_run_admitted_at", Apply: addBenchmarkRunAdmittedAt},
+	{Version: 264, Name: "pushed_state_action_restrictions", Apply: createActionRestrictionTable},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

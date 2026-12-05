@@ -1006,7 +1006,7 @@ ADR 0094、ADR 0101（尚未实施）。非默认租户里 role 为 admin 的账
 _Avoid_: 租户 owner、组织管理员
 
 **动作收紧 — Action Restriction**:
-ADR 0101（尚未实施）。推送表 `actions.restrictions` 的一行：给一个租户（`user_id` 为 0）或一个账号、在一个命名空间（核心或一个扩展）里列出允许的[[动作]]；有效集合 = [[角色上限]] ∩ 租户行 ∩ 账号行，没有行即为上限。
+ADR 0101（编译模块推送已实施，`internal/server/pushstate/kind_action_restrictions.go`；插件包推送尚未实施）。限制类推送表 `actions.restrictions` 的一行：给一个租户（`user_id` 为 0）或一个账号、在一个命名空间（核心或一个扩展）里列出允许的[[动作]]；有效集合 = [[角色上限]] ∩ 租户行 ∩ 账号行，没有行即为上限，多个推送方对同一行取交集。[[平台管理员]]与本地管理员不受约束；被收紧的动作回 `403 ACTION_NOT_ALLOWED`。
 _Avoid_: 禁用动作、拒绝列表、权限授予
 
 **计数上限 — Count Limit**:
