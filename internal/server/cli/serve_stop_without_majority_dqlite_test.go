@@ -319,10 +319,11 @@ func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 	// asked to stop once its database has stepped down for want of a
 	// majority. Without a majority that write cannot commit, whether the stop
 	// begins it or the end of the term already has; either way the stop must
-	// give it up, and the test requires that it did. Had the last two stopped in order, the leader could hand
-	// over or drain while a majority still existed and its stop would prove
-	// nothing (on code without the stop deadline such a stop exits 0 in tens
-	// of milliseconds about half the time).
+	// give it up, and the test requires that it did. Had the last two
+	// stopped in order, the leader could hand over or drain while a majority
+	// still existed and its stop would prove nothing (on code without the
+	// stop deadline such a stop exits 0 in tens of milliseconds about half
+	// the time).
 	//
 	// The stop waits for the step-down so that every write it makes begins
 	// without a leader and can only be given up at the deadline. Asked to stop
@@ -377,9 +378,9 @@ func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 		t.Fatalf("no record of the server stopping its database helper on the interrupt:\n%s", logged)
 	}
 	// The stop had writes to make and gave at least one up for want of a
-	// leader, never sent or lost on its commit (pushed state's last commit is
-	// often the one already on the leader when it steps down): without that,
-	// a fast exit proves nothing about the deadline.
+	// leader: with the step-down before the stop, they are writes never sent,
+	// and a commit lost on its way counts too. Without that, a fast exit
+	// proves nothing about the deadline.
 	if given := writesGivenUp(string(logged)); given == 0 {
 		t.Fatalf("the stop without a majority gave no write up, or logged no summary:\n%s", logged)
 	}
