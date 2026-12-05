@@ -323,13 +323,13 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
       - 单机 server：期限是结束时刻，会话自己的协程在出表时认领并立即写（单机不等观察，决策 3.5），与今天的时刻相同，只是多了与重新登记的互斥。agent 只能回到同一个进程，ADR 0074 的行为不变。
       - 不写离线的照旧：`leader_changed`、`stopping`、`session_replaced`、从未登记的 `handshake_failed`，以及决策 11 中经成员通道到达的会话。它们不放记录。
    2. **宽限期是 `laneKeepAliveInterval + Stretch(10 s)`**：标准档与 `slow-storage` 档 20 s，@170ms 档 44 s。两部分：
-      - **两端判死的时间差**，不随档位变化。agent 与 server 的 ctrl yamux 配置相同（`KeepAliveInterval` 10 s、`ConnectionWriteTimeout` 30 s，`internal/server/hub/yamux.go`、`internal/agent/conn/yamux.go`）：ping 在上一次 ping 之后 10 s 发出，回答至多等 30 s，所以网络断开后两端各自在 30–40 s 内判死，彼此独立，相差不到一个 `KeepAliveInterval`。leader 先判死时，agent 还要再过这么久才开始重连；关闭连接的消息到不了 agent。
+      - **两端判死的时间差**，不随档位变化。agent 与 server 的 ctrl yamux 配置相同（`KeepAliveInterval` 10 s、`ConnectionWriteTimeout` 30 s，`internal/server/hub/yamux.go`、`internal/agent/conn/yamux.go`）：ping 在最后收到一帧或上一次 ping 结束之后 10 s 发出（`extendKeepalive` 在每收到一帧时重置定时器），回答至多等 30 s，所以网络断开后两端各自在 30–40 s 内判死，彼此独立，相差不到一个 `KeepAliveInterval`。leader 先判死时，agent 还要再过这么久才开始重连；关闭连接的消息到不了 agent。
       - **agent 的重连节奏与重新登记**（`internal/agent/app/reconnect_policy.go`），随档位放大。服务满 10 s 的会话结束后，第一次重连在 [0, 1 s) 内随机；没有得到控制面回答时，按近期丢失的序列 1、2、4 s（各取上半段，封顶 5 s）再试，到第三次重试的等待合计至多 1 + 1 + 2 + 4 = 8 s，再加经入口与中继成员重新登记的时间（握手与 `register` 的在线写，标准档约 1–2 s），取 10 s。登记要写库，所以这一部分随存储档位放大（`storagetier.StretchFor`，与成员的其他界限同一个倍数）。
       - S20 测到的 0.8–7.9 s 主要是第一部分（两端判死的先后），在界内。不在界内的：一次连接挂满 15 s 的拨号超时（入口把包黑洞掉），或 agent 的退避已经到了 30 s 一档（不在近期丢失的窗口内）。这时离线在期限到时写下，agent 回来时 `register` 照常写在线，与今天相同。
-   3. **记录（取代决策 3.5 在 `h.mu` 下的 `pendingOffline`，同一种事实只有这一张表）。** hub 上一个具名类型 `offlineGrace`，自带锁，按节点 UUID 至多一条 `{owner *Session, endedAt, deadline, observedBefore, writing, done}`。锁序是 `h.mu` → `offlineGrace` 的锁，锁内不做 I/O。会话在出表的那一次 `h.mu` 内放入自己的记录（只在表里还是自己时），所以 `register` 不会落在出表与放记录之间。同一节点较新的结束替换较旧的、还没开始写的记录；节点同一时刻只有一个会话，条数不超过节点数。`Forget(uuid)` 与 `ForgetAll()` 只动内存，不删已在写的记录（它们的 `done` 由认领者关闭）。记录只在内存里，不新增持久化事实。
+   3. **记录（取代决策 3.5 在 `h.mu` 下的 `pendingOffline`，同一种事实只有这一张表）。** hub 上一个具名类型 `offlineGrace`，自带锁，按节点 UUID 至多一条 `{owner *Session, endedAt, deadline, observedBefore, fenced, writing, done}`。锁序是 `h.mu` → `offlineGrace` 的锁，锁内不做 I/O。会话在出表的那一次 `h.mu` 内放入自己的记录（只在表里还是自己时），所以 `register` 不会落在出表与放记录之间。所有者放锁之后照旧 `fenceReports`，完成后才置上 `fenced`；扫描只认领已置上的记录（单机由所有者在 `fenceReports` 之后自己写），所以已通过校验、还在途中的报告写（状态上报会写在线）总在离线写之前落下，与今天 `deregister` 的先后相同。`register` 不看 `fenced`，照常取消。同一节点较新的结束替换较旧的、还没开始写的记录；节点同一时刻只有一个会话，条数不超过节点数。`Forget(uuid)` 与 `ForgetAll()` 只动内存，不删已在写的记录（它们的 `done` 由认领者关闭）。记录只在内存里，不新增持久化事实。
    4. **重新登记取消或等待（决策 3.5 的互斥）。** `register` 在把会话放进表的那一次 `h.mu` 内取出这个节点的记录：还没开始写的，删掉（取消）；已经在写的，放锁后等它的 `done`，再写在线。所以同一 leader 上的重连不论先后，在线写总在离线写之后。等待的上限是一个批量写事务（第 5 项，一批至多 `nodeQueueBatchMax` 个节点）；这段时间这个握手还没发出 `Registered`。
    5. **出表时记下结束时刻；到期由一个协程按批写，不为每个会话开定时器。**
-      - 放记录时把 `endedAt` 交给已有的心跳队列（`touchQ`，按节点合并、`TouchNodesAt` 一个事务批量写，不发节点事件），所以宽限期内库里的 `last_seen_at` 是结束时刻，与今天出表时 `SetNodeState` 写下的时刻相同：副本替换与秩的失联宽限（`planning.NodeLost`、`offlineGraceRemaining`）、网关为它等会话（`hub.Reconnecting`，`last_seen_at` 在 30 s 内）与过期清扫都从结束时刻起算，与今天相同。宽限期（至多 44 s）短于过期清扫的 `StaleAfter`（90 s），清扫不会抢先。
+      - 放记录时把 `endedAt` 交给已有的心跳队列（`touchQ`，按节点合并、`TouchNodesAt` 一个事务批量写，不发节点事件），所以宽限期内库里的 `last_seen_at` 是结束时刻，与今天出表时 `SetNodeState` 写下的时刻相同：副本替换与秩的失联宽限（`planning.NodeLost`、`offlineGraceRemaining`）、网关为它等会话（`hub.Reconnecting`，`last_seen_at` 在 30 s 内）与过期清扫都从结束时刻起算，与今天相同。宽限期加到期之后的一次观察，在最慢的档位（`storagetier.MaxLatency` 200 ms：10 + 40 s，再加 Stretch(3 s) = 12 s，约 63 s）也短于过期清扫的 `StaleAfter`（90 s），清扫不会抢先。心跳队列是异步落库的：`register` 取出记录时一并丢掉这个节点在队列里尚未落库的结束时刻（`touchQ.forget`），所以同一成员上 `last_seen_at` 不会被晚到的结束时刻拉回；旧 leader 的队列晚于新 leader 的登记落库时，`last_seen_at` 会往回退几秒，到下一次心跳（15 s）为止，无害。
       - hub 的节点队列协程（`RunNodeQueues`）里多一个每秒一次的扫描：在锁内认领到期、且满足第 6 项的记录（置 `writing`），放锁后在一个写事务里把它们写成离线，`last_seen_at` 写各自的 `endedAt`（store 加一个按节点列表、带时刻的离线写）。逐个节点照常发布节点事件；写完在锁内删掉记录、关闭 `done`。认领时表里已有这个节点的会话的，不写、删掉。写失败时记一行警告并丢掉记录：agent 回来时照常写在线，不回来的由过期清扫写下。
    6. **集群里只在「到期之后开始的观察」看到自己领导时才写**（把决策 3.5 的「结束之后开始的观察」移到期限之后；`DropSessions` 不再参与）：
       - 记录到期后第一次扫描时记下 `observedBefore = observationsStarted()`。此后的扫描在成员的 leader 观察里看到一次序号大于它、且 leader 是本成员的成功观察时才认领；看到另一个成员领导，或到期之后 Stretch(3 s) 内没有这样的观察，丢掉记录、不写，真正消失的 agent 由过期清扫写下（决策 11.4）。
@@ -408,7 +408,7 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
 - **经中继的会话由 leader 自己判断存活**（决策 10，2026-12-04 补充）：取舍写在决策 10 末尾；代价是每个经中继的会话与每条经成员通道的退役通道每秒一次 ping、成员通道每条连接空闲时每秒一个 keepalive 探测，判定时 follower 上经这条路径的流被结束；换来的是成员通道被切断时：其他成员上回应尚未开始的推理请求在约 4 s 内得到可重试的 503，或在 5 s 内等到 agent 经别的成员重连；被切断的 follower 自己转发、在等回答的请求在约 4 s（keepalive）、至多到判定（4–6 s）得到 503 `leader_unreachable`；回应已经开始的流被截断而不是挂满 30 s。
 - **T5 纯边沿还是边沿加兜底：** 产品负责人 2026-12-02 决定边沿加兜底（决策 3.1）：兜底每 500 ms 一次原子读加 `RLock` 与 `len`，让漏掉的边沿无害，`server_dial` 也不会卡住；纯边沿要求 0109 的订阅与发布永远正确，一次缺陷就会让 `server_dial` 节点无法换到新 leader。
 - **经成员通道到达的会话结束时不写离线**（决策 11，2026-12-05 补充）：代价是经非 leader 成员接入的 agent 真的消失时，节点显示 connecting 75–120 s 而不是立即 offline，SSH 旁路恢复相应晚开始，副本替换与秩的失联宽限最多晚约 120 s 生效，读库里 `state` 的放置与校验在这段时间把它当作 online（决策 11.4）；离线的时效因此取决于 agent 从哪个成员接入（经 leader 接入的照旧立即写）。换来的是成员的正常停止、崩溃、成员通道被切断，以及经 follower 接入的 agent 自己重启，都不再让节点闪离线；决策 3.5 的跨成员竞争对这类会话不存在；结束路径少一次写事务，不新增读、状态与协议。75–120 s 取自已有的过期规则，与 ADR 0074 修订为「agent 随控制面一起消失」接受的界限相同。不可接受时按决策 11.7 补反方向的通知。
-- **集群里直连会话的离线写推迟一个重连宽限期**（决策 12，2026-12-05 补充）：代价是直接接到 leader 的 agent 真的消失时，离线晚一个宽限期（标准档与 `slow-storage` 档 20 s，@170ms 档 44 s）加至多 1 s 的扫描间隔与一次观察写下，这段时间节点显示 connecting，放置与校验仍把它当作 online，SSH 旁路恢复相应晚开始；副本替换与秩的失联宽限不受影响（`last_seen_at` 记结束时刻）。hub 的待写记录从「出表到约 3 s 后」延长到「出表到宽限期满」，每节点至多一条；多一个每秒一次的扫描，出表时多一次心跳队列的提交。换来的是 agent 在成员之间改接（切断 agent 与 leader 的网络、leader 一侧先判定连接已死）不再让节点闪离线。
+- **集群里直连会话的离线写推迟一个重连宽限期**（决策 12，2026-12-05 补充）：代价是直接接到 leader 的 agent 真的消失时，离线晚一个宽限期（标准档与 `slow-storage` 档 20 s，@170ms 档 44 s，最慢的 @200ms 档 50 s）加至多 1 s 的扫描间隔与一次观察写下；`revoked`、`ctrl_write_timeout` 与 `server_dial` 在集群里也晚一次扫描与一次观察，这段时间节点显示 connecting，放置与校验仍把它当作 online，SSH 旁路恢复相应晚开始；副本替换与秩的失联宽限不受影响（`last_seen_at` 记结束时刻）。hub 的待写记录从「出表到约 3 s 后」延长到「出表到宽限期满」，每节点至多一条；多一个每秒一次的扫描，出表时多一次心跳队列的提交。换来的是 agent 在成员之间改接（切断 agent 与 leader 的网络、leader 一侧先判定连接已死）不再让节点闪离线。
 
 ## 验证
 
@@ -476,7 +476,8 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
   - 没有重新登记：离线在期限之后的第一次「看到自己领导、序号更大」的观察之后写下；`last_seen_at` 从出表起就是结束时刻；宽限期内 `Reconnecting` 为真；副本替换的 `after` 取 60 s、最后一次心跳早于结束 50 s 时，宽限期内不触发替换。
   - 认领之后、写完之前重新登记：在线写等离线写完成，最终是 online；`ForgetAll` 不删已在写的记录，等它的 `register` 不会挂住。
   - 到期之后看到另一个成员领导、或 Stretch(3 s) 内没有看到自己领导：不写，记录丢掉；`StopSessions` 之后不剩记录（`TestEveryHubFieldIsClassified` 与清理测试）。
-  - `revoked`、`ctrl_write_timeout`、`server_dial` 与单机：期限是结束时刻，与今天同一时刻写；单机上断开后 0–250 ms 重连回同一进程，在线写在后。
+  - `revoked`、`ctrl_write_timeout`、`server_dial` 与单机：期限是结束时刻。单机与今天同一时刻写；集群里要多等至多一次扫描（1 s）加到期之后的一次观察（约 0.5–2.5 s × 档位）。单机上断开后 0–250 ms 重连回同一进程，在线写在后。
+  - 报告先于离线：注入一个慢的在途状态上报写，断言离线写在它之后落下（扫描不认领 `fenced` 未置上的记录）。
   - 规模：1000 个会话同时结束、宽限期满，扫描用一个写事务写完（store 的批量离线写按事务计数断言）。fleet 规模用例是单机，走不到推迟的路径，所以本条另在 `hub` 里做；`GPUWORKS_FLEET_NODES=200` 的 churn 照常跑，确认单机出表路径改走记录之后 CPU 不退化。
   - soak：S20 c 按决策 12.9。
 - 实现 PR 写明本地跑了什么；`linux && dqlite` 的组件链测试注明在哪里跑。
