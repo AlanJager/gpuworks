@@ -1212,7 +1212,8 @@
     "IDENTITY_SIGN_IN_FAILED": "{{label}} 未确认这次登录。请重试，或换一种方式登录。",
     "IMAGE_DRIVER_TOO_OLD": "节点 {{node}} 的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像无法在该节点启动。请升级节点驱动或更换节点。",
     "CONTAINER_LIMIT_INVALID": "{{resource}}的值 {{value}} 无效。0 表示沿用，-1 表示不限，其余填正数。",
-    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "内存上限 {{limit_gib}} GiB 小于引擎整块写入的 {{need_gib}} GiB（CPU 内存层 {{tier_gib}} GiB 加卸载 {{offload_gib}} GiB），加载时会被杀掉。请调到至少 {{need_gib}} GiB。"
+    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "内存上限 {{limit_gib}} GiB 小于引擎整块写入的 {{need_gib}} GiB（CPU 内存层 {{tier_gib}} GiB 加卸载 {{offload_gib}} GiB），加载时会被杀掉。请调到至少 {{need_gib}} GiB。",
+    "TERMINAL_AGENT_DISCONNECTED": "节点 Agent 与控制面的连接中断（如控制面换主或成员重启），终端会话已结束。重新连接会打开新的 Shell。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

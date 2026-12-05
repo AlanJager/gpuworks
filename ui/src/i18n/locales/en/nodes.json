@@ -581,7 +581,8 @@
       "globalLimit": "too many terminal sessions on this platform",
       "containerUnsupported": "this node's agent does not support container terminals",
       "runveilUnavailable": "runveil container shell is unavailable on this agent"
-    }
+    },
+    "connectionLost": "The connection to the control plane was lost, so the terminal session ended. Reconnecting opens a new shell."
   },
   "labels": {
     "title": "Node labels",

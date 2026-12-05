@@ -43,6 +43,17 @@ type termServerMsg struct {
 	Code    *int32 `json:"code,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message,omitempty"`
+	// Cause, on an exit the shell did not report, says why the session
+	// ended, as a code the console localizes.
+	Cause *dto.ProductMessage `json:"cause,omitempty"`
+}
+
+// terminalAgentDisconnected is the cause of a session whose stream from the
+// node's agent ended without the shell's exit: the agent's connection to
+// this member ended (a leader change, a member restart, the node's network).
+func terminalAgentDisconnected() *dto.ProductMessage {
+	return &dto.ProductMessage{Code: ErrorTerminalAgentDisconnected,
+		Message: "the connection to the node's agent ended, so the terminal session ended; reconnecting opens a new shell"}
 }
 
 const (
@@ -271,9 +282,12 @@ func pumpAgentToClient(ctx context.Context, tw *termWriter, stream net.Conn, ses
 	for {
 		f, err := fr.Next()
 		if err != nil {
-			// EOF here means the agent closed the stream, which for a pty means
-			// the shell is gone.
-			return webterm.ReasonShellExited
+			// The agent ends every session it runs with an exit frame (the
+			// shell's, or a setup failure's); a stream that ends without one
+			// was cut under the shell: the agent's connection to this member
+			// ended. A browser that already left reads nothing of this.
+			writeTermMsg(ctx, tw, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: terminalAgentDisconnected()})
+			return webterm.ReasonNodeGone
 		}
 		switch f.Type {
 		case proto.TermData:
