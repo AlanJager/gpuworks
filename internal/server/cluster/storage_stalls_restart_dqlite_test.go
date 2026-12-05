@@ -55,36 +55,38 @@ func TestStorageStallsDefaultToTheProcessWindow(t *testing.T) {
 func TestTwoMembersInOneProcessKeepTheirOwnWindows(t *testing.T) {
 	fakeHelper(t, `case "$*" in
 *9001*) printf 'gpuworks-raft: at=1 event=health trigger=interval election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3\n' >&2; echo '{"id":1,"address":"127.0.0.1:9001","protocol":1}' ;;
-*) printf 'gpuworks-raft: at=1 event=health trigger=interval election_timeout_ms=1500 log_write_max_ms=10 loop_late_max_ms=2\n' >&2; echo '{"id":2,"address":"127.0.0.1:9002","protocol":1}' ;;
+*) printf 'gpuworks-raft: at=1 event=health trigger=interval election_timeout_ms=1500 log_write_max_ms=2000 loop_late_max_ms=2\n' >&2; echo '{"id":2,"address":"127.0.0.1:9002","protocol":1}' ;;
 esac
 exec 1>&-; exec sleep 60`)
 	before := processStorageStalls.report()
-	slow, _, _ := newTestStalls(t)
-	quiet, _, _ := newTestStalls(t)
+	first, _, _ := newTestStalls(t)
+	second, _, _ := newTestStalls(t)
 	for _, member := range []struct {
 		address string
 		stalls  *storageStalls
-	}{{"127.0.0.1:9001", slow}, {"127.0.0.1:9002", quiet}} {
+	}{{"127.0.0.1:9001", first}, {"127.0.0.1:9002", second}} {
 		process, _, err := startHelperUntilReadyAs(t.Context(), []string{"--dir", t.TempDir(), "--address", member.address}, nil, member.stalls)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = process.stop(0) })
 	}
+	// Each window holds exactly its own member's over minute: its election
+	// timeout and its longest log write, and nothing of the other's.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		a, b := slow.report(), quiet.report()
-		if a.ElectionTimeout == 750*time.Millisecond && b.ElectionTimeout == 1500*time.Millisecond {
-			if a.OverMinutes != 1 || a.LogWriteMax != 1900*time.Millisecond {
-				t.Fatalf("slow member's window: %+v, want its own over minute", a)
+		a, b := first.report(), second.report()
+		if a.ElectionTimeout != 0 && b.ElectionTimeout != 0 {
+			if a.OverMinutes != 1 || a.ElectionTimeout != 750*time.Millisecond || a.LogWriteMax != 1900*time.Millisecond || a.LoopLateMax != 3*time.Millisecond {
+				t.Fatalf("first member's window: %+v, want only its own record", a)
 			}
-			if b.OverMinutes != 0 || b.LogWriteMax != 0 {
-				t.Fatalf("quiet member's window: %+v, want no over minute", b)
+			if b.OverMinutes != 1 || b.ElectionTimeout != 1500*time.Millisecond || b.LogWriteMax != 2000*time.Millisecond || b.LoopLateMax != 2*time.Millisecond {
+				t.Fatalf("second member's window: %+v, want only its own record", b)
 			}
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("windows did not receive their members' records: slow %+v, quiet %+v", a, b)
+			t.Fatalf("windows did not receive their members' records: first %+v, second %+v", a, b)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

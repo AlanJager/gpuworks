@@ -80,20 +80,17 @@ func (p ClusterStalls) Params(code string) map[string]any {
 // ClusterStallsFallback is the English text of a ErrorClusterStalls*
 // code, the same as the client's English copy; empty for another code.
 func ClusterStallsFallback(code string, p ClusterStalls) string {
-	stalled := fmt.Sprintf("In %d of the last %d minutes this member's database stalled for longer than storage tier %s allows",
-		p.OverMinutes, p.WindowMinutes, p.Tier)
-	took := fmt.Sprintf("log writes took up to %d ms and its main loop ran up to %d ms late", p.LogWriteMaxMS, p.LoopLateMaxMS)
+	took := fmt.Sprintf("log writes up to %d ms, main loop up to %d ms late", p.LogWriteMaxMS, p.LoopLateMaxMS)
 	switch code {
 	case ErrorClusterStallsExceedTier:
-		return fmt.Sprintf("%s (%d ms, its %d ms election timeout ÷ 1.25): %s. While it leads, or when the other members stall at the same time, such a stall makes the database leader step down. "+
-			"The tier needed is %s: on each member in turn run cluster-storage-tier --set and restart it, going through %s; or stop every member and use --offline to go to %s at once.",
-			stalled, p.ThresholdMS, p.ElectionTimeoutMS, took, p.SuggestedTier, strings.Join(p.Steps, " → "), p.SuggestedTier)
+		return fmt.Sprintf("In %d of the last %d minutes this member stalled longer than storage tier %s allows (%d ms): %s. On each member in turn, change the storage tier and restart, going through %s.",
+			p.OverMinutes, p.WindowMinutes, p.Tier, p.ThresholdMS, took, strings.Join(p.Steps, " → "))
 	case ErrorClusterStallsTierRecorded:
-		return fmt.Sprintf("%s (%d ms): %s. It already records storage tier %s, which covers that; restart it to run that tier.",
-			stalled, p.ThresholdMS, took, p.RecordedTier)
+		return fmt.Sprintf("In %d of the last %d minutes this member stalled longer than storage tier %s allows (%d ms): %s. It already records %s, which covers that: restart this member.",
+			p.OverMinutes, p.WindowMinutes, p.Tier, p.ThresholdMS, took, p.RecordedTier)
 	case ErrorClusterStallsTooLongForAnyTier:
-		return fmt.Sprintf("%s (%d ms): %s, longer than any storage tier allows (%d ms). Move the member's data directory to faster storage, or the member to a less loaded host.",
-			stalled, p.ThresholdMS, took, p.LimitMS)
+		return fmt.Sprintf("In %d of the last %d minutes this member stalled longer than any storage tier allows (%d ms): %s. Move its data directory to faster storage or a less loaded host.",
+			p.OverMinutes, p.WindowMinutes, p.LimitMS, took)
 	}
 	return ""
 }

@@ -153,7 +153,7 @@ func (s clusterStatus) formatStorageStalls(b *strings.Builder) {
 			text := messages.ClusterStallsFallback(warning.Code, warning.Params)
 			if text == "" {
 				// A code from a newer member: its measures still say what it saw.
-				text = fmt.Sprintf("%s (log writes took up to %d ms, its main loop ran up to %d ms late)", warning.Code, warning.Params.LogWriteMaxMS, warning.Params.LoopLateMaxMS)
+				text = fmt.Sprintf("%s (log writes up to %d ms, main loop up to %d ms late)", warning.Code, warning.Params.LogWriteMaxMS, warning.Params.LoopLateMaxMS)
 			}
 			fmt.Fprintf(&body, "  %d %s: %s\n", l.id, l.address, text)
 		}
