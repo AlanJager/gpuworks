@@ -56,7 +56,7 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 	if err := ctx.Err(); err != nil {
 		return veto.result(err)
 	}
-	err := replicateRequiredMaterialsObserving(ctx, a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, func() { a.invalidateCandidateMaterialEligibility(closeMaterialInstalled) }, a.log, a.yieldWarmMaterialBatch,
+	err := replicateRequiredMaterialsObserving(ctx, a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, a.log, a.yieldWarmMaterialBatch,
 		func(inventory MaterialInventory) {
 			now := time.Now()
 			a.materialReferencesPendingObserved(now, inventory.Pending)
