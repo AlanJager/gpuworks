@@ -216,6 +216,18 @@ func smallBuffers(_, _ string, raw syscall.RawConn) error {
 
 func newLegLane(t *testing.T, clock *livenessClock) *legLane {
 	t.Helper()
+	return newLegLaneKeepAlive(t, clock, productionKeepAliveCount)
+}
+
+// productionKeepAliveCount is the member route's keepalive probe count at
+// the standard tier (cluster.ConfigureMemberRouteSocket: the peer liveness
+// limit, 3 s, over a 1 s interval).
+const productionKeepAliveCount = 3
+
+// newLegLaneKeepAlive is newLegLane with count keepalive probes on the
+// leader's end before the kernel aborts the connection.
+func newLegLaneKeepAlive(t *testing.T, clock *livenessClock, count int) *legLane {
+	t.Helper()
 	h := newTestHub(t)
 	if clock != nil {
 		h.livenessTimer = clock.after
@@ -243,7 +255,7 @@ func newLegLane(t *testing.T, clock *livenessClock) *legLane {
 	leaderAccepted := acceptOne(t, leaderLn)
 	fToLeader := dialTCP(t, fPort, smallBuffers)
 	leaderEnd := (<-leaderAccepted).(*net.TCPConn)
-	if err := leaderEnd.SetKeepAliveConfig(net.KeepAliveConfig{Enable: true, Idle: time.Second, Interval: time.Second, Count: 3}); err != nil {
+	if err := leaderEnd.SetKeepAliveConfig(net.KeepAliveConfig{Enable: true, Idle: time.Second, Interval: time.Second, Count: count}); err != nil {
 		t.Fatal(err)
 	}
 	// F ↔ the agent.
@@ -356,34 +368,49 @@ func TestARelayedLaneOnAStalledAgentLinkIsJudgedByItsLegToTheForwardingMember(t 
 		return shut, windowKnown
 	}
 
-	t.Run("idle lane", func(t *testing.T) {
-		l := newLegLane(t, nil)
-		l.stalled.Store(true)
-		time.Sleep(time.Second) // what the agent sent before its reader stalled arrives
-		l.attach()
-		start := l.activity.read.Load()
-		time.Sleep(hold)
-		if l.lane.IsClosed() {
-			t.Fatal("an idle lane whose agent link stalled was closed while its leg to the forwarding member answered")
-		}
-		if read := l.activity.read.Load(); read != start {
-			t.Fatalf("the stalled agent sent %d bytes; the test means the pong to stay unanswered", read-start)
-		}
-		cut := time.Now()
-		iptablesDrop(t, l.fPort)
-		waitFor(t, legCutBound()+time.Second, l.lane.IsClosed, "the lane whose leg to the forwarding member was cut to close")
-		took := time.Since(cut)
-		t.Logf("closed %s after the cut", took)
-		if took > legCutBound() {
-			t.Fatalf("closed %s after the cut, want within %s", took, legCutBound())
-		}
-		if l.notices.Load() != 1 {
-			t.Fatalf("%d data.lane_lost notices: the lane was not closed by the check (the kernel's keepalive abort, or yamux, came first)", l.notices.Load())
-		}
-		if got := l.s.endedFor(); got != "" {
-			t.Fatalf("the session ended as %q; only its lane is dead", got)
-		}
-	})
+	// An idle lane on a stalled agent link, then a cut. With production's
+	// keepalive the kernel aborts the leader's end about 4 s after the last
+	// acknowledgement, which races the check's 3.5-4.5 s (ADR 0110 decision
+	// 10.6): either may close it, so only the bound is required. With a
+	// keepalive that cannot abort within the window, the check must close it
+	// itself and send the notice.
+	for _, tc := range []struct {
+		name    string
+		count   int
+		byCheck bool
+	}{
+		{"idle lane, production keepalive", productionKeepAliveCount, false},
+		{"idle lane, closed by the check", 30, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLegLaneKeepAlive(t, nil, tc.count)
+			l.stalled.Store(true)
+			time.Sleep(time.Second) // what the agent sent before its reader stalled arrives
+			l.attach()
+			start := l.activity.read.Load()
+			time.Sleep(hold)
+			if l.lane.IsClosed() {
+				t.Fatal("an idle lane whose agent link stalled was closed while its leg to the forwarding member answered")
+			}
+			if read := l.activity.read.Load(); read != start {
+				t.Fatalf("the stalled agent sent %d bytes; the test means the pong to stay unanswered", read-start)
+			}
+			cut := time.Now()
+			iptablesDrop(t, l.fPort)
+			waitFor(t, legCutBound()+time.Second, l.lane.IsClosed, "the lane whose leg to the forwarding member was cut to close")
+			took := time.Since(cut)
+			t.Logf("closed %s after the cut, %d data.lane_lost notices", took, l.notices.Load())
+			if took > legCutBound() {
+				t.Fatalf("closed %s after the cut, want within %s", took, legCutBound())
+			}
+			if tc.byCheck && l.notices.Load() != 1 {
+				t.Fatalf("%d data.lane_lost notices: the check did not close the lane", l.notices.Load())
+			}
+			if got := l.s.endedFor(); got != "" {
+				t.Fatalf("the session ended as %q; only its lane is dead", got)
+			}
+		})
+	}
 
 	t.Run("lane with a push the agent does not read", func(t *testing.T) {
 		l := newLegLane(t, nil)
@@ -544,10 +571,16 @@ func TestABusyLaneCutDuringAPingIsJudgedATimeoutAfterTheCut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stream.Write(make([]byte, 512)); err != nil {
+	const sent = 512
+	if _, err := stream.Write(make([]byte, sent)); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, func() bool { return l.activity.read.Load() > atPing }, "the bytes sent after the ping to arrive")
+	// All of it, the frame header and the body: bytes still arriving at a
+	// later sample would be progress of their own, after the cut.
+	waitFor(t, 5*time.Second, func() bool { return l.activity.read.Load() >= atPing+sent+12 }, "the bytes sent after the ping to arrive")
+	for last := uint64(0); last != l.activity.read.Load(); time.Sleep(200 * time.Millisecond) {
+		last = l.activity.read.Load() // until nothing more arrives (the stream's opening frame)
+	}
 	// The cut, and the leg's last acknowledgement goes stale.
 	iptablesDrop(t, l.fPort)
 	waitFor(t, 2*legAckFresh+time.Second, func() bool { return !l.activity.load().leg }, "the leg to stop answering after the cut")
