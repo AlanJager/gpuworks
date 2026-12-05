@@ -60,7 +60,7 @@ func TestTwoMembersInOneProcessKeepTheirOwnWindows(t *testing.T) {
 *) printf 'gpuworks-raft: at=1 event=health trigger=interval election_timeout_ms=1500 log_write_max_ms=2000 loop_late_max_ms=2\n' >&2; echo '{"id":2,"address":"127.0.0.1:9002","protocol":1}' ;;
 esac
 exec 1>&-; exec sleep 60`)
-	before := processStorageStalls.report()
+	process := emptyProcessStalls(t)
 	first, _, _ := newTestStalls(t)
 	second, _, _ := newTestStalls(t)
 	for _, member := range []struct {
@@ -92,8 +92,8 @@ exec 1>&-; exec sleep 60`)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if after := processStorageStalls.report(); after != before {
-		t.Fatalf("members with windows of their own reached the process window: %+v, was %+v", after, before)
+	if got := process.report(); got.ElectionTimeout != 0 || got.OverMinutes != 0 {
+		t.Fatalf("members with windows of their own reached the process window: %+v", got)
 	}
 }
 
@@ -103,7 +103,7 @@ exec 1>&-; exec sleep 60`)
 func TestStartDatabaseFilesIntoTheWindowItsConfigurationNames(t *testing.T) {
 	fakeHelper(t, `printf 'gpuworks-raft: at=1 event=health trigger=interval election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3\n' >&2
 echo '{"id":7,"address":"127.0.0.1:9777","protocol":1}'; exec 1>&-; exec sleep 60`)
-	before := processStorageStalls.report()
+	process := emptyProcessStalls(t)
 	own, _, _ := newTestStalls(t)
 	cfg := DatabaseConfig{Dir: filepath.Join(t.TempDir(), "raft"), Address: "127.0.0.1:9001", Name: "gpuworks.db", stalls: own}
 	if _, err := StartDatabase(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "differs from configured address") {
@@ -112,7 +112,19 @@ echo '{"id":7,"address":"127.0.0.1:9777","protocol":1}'; exec 1>&-; exec sleep 6
 	if got := own.report(); got.OverMinutes != 1 || got.ElectionTimeout != 750*time.Millisecond || got.LogWriteMax != 1900*time.Millisecond {
 		t.Fatalf("named window: %+v, want the process's record", got)
 	}
-	if after := processStorageStalls.report(); after != before {
-		t.Fatalf("a process with a window of its own reached the process window: %+v, was %+v", after, before)
+	if got := process.report(); got.ElectionTimeout != 0 || got.OverMinutes != 0 {
+		t.Fatalf("a process with a window of its own reached the process window: %+v", got)
 	}
+}
+
+// emptyProcessStalls puts an empty process window on a fixed clock in place
+// for one test, so that "nothing reached it" does not depend on what earlier
+// tests left there or on a minute passing between two reads.
+func emptyProcessStalls(t *testing.T) *storageStalls {
+	t.Helper()
+	previous := processStorageStalls
+	process, _, _ := newTestStalls(t)
+	processStorageStalls = process
+	t.Cleanup(func() { processStorageStalls = previous })
+	return process
 }

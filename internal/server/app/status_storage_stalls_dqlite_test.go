@@ -153,3 +153,26 @@ func TestClusterObservationCarriesEachMembersStorageStalls(t *testing.T) {
 		t.Fatalf("cluster advice = %+v", o.StorageStalls)
 	}
 }
+
+// No member warns, but a peer's database port does not answer: the report
+// lists every member, says why that peer was not asked, and suggests nothing.
+func TestStatusReportSaysWhyAMemberWasNotAsked(t *testing.T) {
+	previous := statusStallsAsk
+	t.Cleanup(func() { statusStallsAsk = previous })
+	statusStallsAsk = func(context.Context, clusterStatus, string, string, time.Duration) statusStalls {
+		return statusStalls{}
+	}
+	s := clusterStatus{id: 7, address: "10.0.0.7:9001", enrollmentListen: "10.0.0.7:8443",
+		peers: []statusPeer{{id: 8, address: "10.0.0.8:9001", database: "open", origin: "https://10.0.0.8:8443", key: "k8"},
+			{id: 9, address: "10.0.0.9:9001", database: "connection refused", origin: "https://10.0.0.9:8443", key: "k9"}}}
+	s.observeStorageStalls(context.Background(), time.Second)
+	var b strings.Builder
+	s.formatStorageStalls(&b)
+	want := "Storage stalls:\n" +
+		"  7 10.0.0.7:9001: none\n" +
+		"  8 10.0.0.8:9001: none\n" +
+		"  9 10.0.0.9:9001: unknown (not asked: its database is connection refused)\n"
+	if b.String() != want {
+		t.Fatalf("report\n got %s\nwant %s", b.String(), want)
+	}
+}

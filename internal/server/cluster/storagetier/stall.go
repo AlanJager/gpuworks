@@ -4,10 +4,11 @@ import "time"
 
 // A tier covers a stall of a member's database (a log write, or its main loop
 // running late) when its election timeout is at least StallMargin times the
-// stall: a leader that stalls past the election timeout steps down, and a
-// 30-second measurement does not see the rarer, longer stalls. The same rule
-// chooses the tier an installation recommends and decides when a running
-// member warns (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
+// stall: a stall past the election timeout risks the leadership (a leader that
+// hears from no majority within it steps down, and members on shared storage
+// tend to stall together), and a 30-second measurement does not see the
+// rarer, longer stalls. The same rule chooses the tier an installation
+// recommends and decides when a running member warns (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
 const (
 	stallMarginNum = 125
 	stallMarginDen = 100
