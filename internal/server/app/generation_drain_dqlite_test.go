@@ -159,33 +159,50 @@ func TestAVerdictCloseDrainsAdmittedRequests(t *testing.T) {
 		}
 	})
 
-	t.Run("a stopping member adds no drain of its own", func(t *testing.T) {
+	t.Run("a stopping member drains for the same bound as a withdraw", func(t *testing.T) {
+		// On a stop the listener's shutdown and this drain start together
+		// (ADR 0112): the admitted request gets the same 5 s, then its coded
+		// refusal, and the whole stop still fits its budget.
 		admitted := make(chan struct{})
 		m := newDrainMember(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			close(admitted)
 			<-r.Context().Done()
 		}))
-		got := make(chan int, 1)
+		type answer struct {
+			status  int
+			refusal string
+			err     error
+		}
+		got := make(chan answer, 1)
 		go func() {
 			resp, err := http.Get(m.public.URL + "/v1/chat/completions")
 			if err != nil {
-				got <- 0
+				got <- answer{err: err}
 				return
 			}
 			_ = resp.Body.Close()
-			got <- resp.StatusCode
+			got <- answer{status: resp.StatusCode, refusal: resp.Header.Get(businessRefusalHeader)}
 		}()
 		<-admitted
 		m.closed.markServerStopping()
 		closedAt := time.Now()
 		m.closed.closeBusinessAdmission(closeMemberStopping)
-		ctx, cancel := context.WithTimeout(t.Context(), generationRequestDrain/2)
+		select {
+		case a := <-got:
+			t.Fatalf("a stopping member cut its admitted request %v after the stop, inside the drain: %+v", time.Since(closedAt), a)
+		case <-time.After(generationRequestDrain / 2):
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), memberBusinessStopTimeout)
 		defer cancel()
 		if err := m.generation.Wait(ctx); err != nil {
-			t.Fatalf("the withdraw of a stopping member waited for its requests: %v", err)
+			t.Fatalf("the stop of the member did not finish within its budget: %v", err)
 		}
-		if status := <-got; status != http.StatusServiceUnavailable {
-			t.Fatalf("a request cut by a stopping member got %d after %v", status, time.Since(closedAt))
+		a := <-got
+		if a.err != nil || a.status != http.StatusServiceUnavailable || a.refusal != refusalGenerationChanged {
+			t.Fatalf("a request cut by a stopping member got %+v, want 503 %s", a, refusalGenerationChanged)
+		}
+		if elapsed := time.Since(closedAt); elapsed < generationRequestDrain-100*time.Millisecond || elapsed > memberBusinessStopTimeout {
+			t.Fatalf("the stop took %v, want the %v drain and no more than %v", elapsed, generationRequestDrain, memberBusinessStopTimeout)
 		}
 	})
 }

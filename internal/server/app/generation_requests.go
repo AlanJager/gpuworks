@@ -37,6 +37,7 @@ type generationRequests struct {
 	mu       sync.Mutex
 	busy     int
 	draining bool
+	idleDone bool
 	idle     chan struct{}
 }
 
@@ -45,10 +46,10 @@ func newGenerationRequests(refusals *businessRefusals) *generationRequests {
 	return &generationRequests{cut: cut, cutNow: cutNow, refusals: refusals, idle: make(chan struct{})}
 }
 
-// drain stops waiting once every admitted business request has ended or
-// bound has passed, whichever is first, and then cuts the requests that are
-// left, sessions included. A bound of zero or less cuts at once. It returns
-// at once; Done reports the cut. Only the first call counts.
+// drain stops admitting and waits until every admitted business request has
+// ended or bound has passed, whichever is first, then cuts the requests that
+// are left, sessions included. A bound of zero or less cuts at once. It
+// returns at once; Done reports the cut. Only the first call counts.
 func (q *generationRequests) drain(bound time.Duration) {
 	q.mu.Lock()
 	if q.draining {
@@ -57,7 +58,7 @@ func (q *generationRequests) drain(bound time.Duration) {
 	}
 	q.draining = true
 	if q.busy == 0 {
-		close(q.idle)
+		q.closeIdleLocked()
 	}
 	q.mu.Unlock()
 	if bound <= 0 {
@@ -76,22 +77,36 @@ func (q *generationRequests) drain(bound time.Duration) {
 	}()
 }
 
+// closeIdleLocked announces that no admitted request is left. Caller holds mu.
+func (q *generationRequests) closeIdleLocked() {
+	if !q.idleDone {
+		q.idleDone = true
+		close(q.idle)
+	}
+}
+
 // Done is closed once the remaining requests were cut.
 func (q *generationRequests) Done() <-chan struct{} { return q.cut.Done() }
 
-func (q *generationRequests) enter() {
+// enter admits one business request. It reports false once the generation
+// drains: nothing new joins what the drain waits for.
+func (q *generationRequests) enter() bool {
 	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.draining {
+		return false
+	}
 	q.busy++
-	q.mu.Unlock()
+	return true
 }
 
 func (q *generationRequests) leave() {
 	q.mu.Lock()
+	defer q.mu.Unlock()
 	q.busy--
 	if q.busy == 0 && q.draining {
-		close(q.idle)
+		q.closeIdleLocked()
 	}
-	q.mu.Unlock()
 }
 
 // handler binds each request to the generation: it ends when the
@@ -100,35 +115,49 @@ func (q *generationRequests) leave() {
 // the store admission it holds, from ever draining.
 func (q *generationRequests) handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-		if sessionRequest(r) {
-			// A session holds its connection until the generation ends it;
-			// it neither holds the drain open nor gets an answer once cut
-			// (its connection may have been taken over).
-			stop := context.AfterFunc(q.cut, cancel)
-			defer stop()
-			next.ServeHTTP(w, r.WithContext(ctx))
-			return
-		}
-		q.enter()
-		defer q.leave()
-		out := &generationResponse{inner: w}
-		stop := context.AfterFunc(q.cut, func() {
-			out.markCut()
-			cancel()
-		})
-		defer stop()
-		next.ServeHTTP(out, r.WithContext(ctx))
-		out.finish(func(w http.ResponseWriter) {
-			if q.refusals != nil {
-				q.refusals.mark(w, r, refusalGenerationChanged)
-			} else {
-				w.Header().Set(businessRefusalHeader, refusalGenerationChanged)
-			}
-			answerNotReady(w)
-		})
+		q.serve(w, r, next)
 	})
+}
+
+// serve runs one request through the generation as handler does. The
+// member route's forwarded requests go through it too, so the leader counts
+// and refuses them the same way (member_forward.go).
+func (q *generationRequests) serve(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	if sessionRequest(r) {
+		// A session holds its connection until the generation ends it;
+		// it neither holds the drain open nor gets an answer once cut
+		// (its connection may have been taken over).
+		stop := context.AfterFunc(q.cut, cancel)
+		defer stop()
+		next.ServeHTTP(w, r.WithContext(ctx))
+		return
+	}
+	if !q.enter() {
+		q.refuse(w, r)
+		return
+	}
+	defer q.leave()
+	out := &generationResponse{inner: w}
+	stop := context.AfterFunc(q.cut, func() {
+		out.markCut()
+		cancel()
+	})
+	defer stop()
+	next.ServeHTTP(out, r.WithContext(ctx))
+	out.finish(func(w http.ResponseWriter) { q.refuse(w, r) })
+}
+
+// refuse answers a request the generation does not take: its refusal code
+// and a retryable not-ready answer.
+func (q *generationRequests) refuse(w http.ResponseWriter, r *http.Request) {
+	if q.refusals != nil {
+		q.refusals.mark(w, r, refusalGenerationChanged)
+	} else {
+		w.Header().Set(businessRefusalHeader, refusalGenerationChanged)
+	}
+	answerNotReady(w)
 }
 
 // withinGeneration ends a request admitted by one business generation as
