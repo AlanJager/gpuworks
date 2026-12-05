@@ -82,13 +82,13 @@ func (p *fencePause) AfterInstanceTerminal(context.Context, provider.InferenceNo
 // the replica on its own, and a second write is a second replica on the same
 // card. ADR 0109 decision 2: until the old controller stops, the scheduling
 // transaction is checked against the leader and cannot commit
-// (「旧控制器停下之前，调度事务按 leader 校验、提交不了」); the placement is
-// that transaction (store.WithSchedulingTx, commitSchedulingDecision).
+// (「旧控制器停下之前，调度事务按 leader 校验、提交不了」); the placement
+// should be that transaction (store.WithSchedulingTx, commitSchedulingDecision).
 //
 // The two members are two stores on one database, each with its own
 // scheduling state, as two processes have. The old member's term stays live
-// throughout, as a member's does while its process or its database process
-// is frozen (E15, E4): its controller is held between its decision and its
+// throughout, as a member's does while its server process or its database
+// process is frozen long enough for another member to be elected: its controller is held between its decision and its
 // write (fencePause) while the new member begins its term, which advances
 // the scheduling generation, and places the replica.
 //
@@ -159,6 +159,9 @@ func TestAPlacementFromAStaleTermDoesNotCommit(t *testing.T) {
 	if len(live) != 1 || live[0].UUID != newPlacement.InstanceUUID {
 		t.Fatalf("live instances = %d (%+v) for one replica, want only the new term's %s", len(live), live, newPlacement.InstanceUUID)
 	}
+	// The stale pass must surface the refusal rather than return quietly:
+	// the worker logs it, and a pass that reported success for a write it
+	// did not make would hide the lost term.
 	if !errors.Is(oldPass, store.ErrStaleSchedulingGeneration) {
 		t.Fatalf("the stale term's pass = %v, want it refused as a stale scheduling generation", oldPass)
 	}
