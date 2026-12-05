@@ -33,8 +33,23 @@ type User struct {
 	// are deleted when the account is disabled; their data and keys are kept,
 	// so enabling the account again restores everything.
 	DisabledAt *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// LockedAt, LockedUntil and LockReason are the account's lock (ADR 0100
+	// decision 2), independent of DisabledAt: a locked account cannot sign
+	// in or be used to manage the platform, while its inference API keys
+	// keep working. LockedAt is when it was locked, empty while it is not;
+	// LockedUntil, when set, is when the lock ends by itself, judged on
+	// every read against the server's UTC clock, so an expired lock stays on
+	// the row until the next lock or unlock writes over it; LockReason is
+	// admin, policy or security. Migration 261 adds the three columns with
+	// the table's constraints: LockedAt and LockReason are empty together,
+	// LockedUntil is empty or after LockedAt, and LockReason is one of the
+	// three. Every read of the state, these columns and DisabledAt, is in
+	// account_state.go (budget account_state_reads_outside_refusal).
+	LockedAt    *time.Time
+	LockedUntil *time.Time
+	LockReason  *string `gorm:"size:16"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // UserIdentity links a user to an identity in an outside identity source

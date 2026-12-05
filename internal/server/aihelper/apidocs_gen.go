@@ -355,7 +355,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/usage-report/preview": "下一份报告的原文（`application/json`，与实际发送的字节相同，不取走进程内计数）；未接入改进计划的服务端 404 `USAGE_REPORT_UNAVAILABLE`",
 
-	"/api/v1/users": "全部账号，含已停用的：`{items:[{id,username,role,local_admin,disabled,disabled_at,created_at,updated_at}], total}`",
+	"/api/v1/users": "本租户的全部账号，含已停用、已锁定的：`{items:[{id,username,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段)",
 
 	"/api/v1/users/{}/identities": "该账号的外部身份链接：`{items:[{id,source,subject,created_at,last_sign_in_at}], total}`",
 }

@@ -478,6 +478,9 @@ POST /api/v1/updates/server/upload [action=server.upgrade]
 POST /api/v1/users/{id}/disable [action=users.manage]
 POST /api/v1/users/{id}/enable [action=users.manage]
 POST /api/v1/users/{id}/identities [action=users.manage]
+POST /api/v1/users/{id}/lock [action=users.manage]
+POST /api/v1/users/{id}/revoke-api-keys [action=users.manage]
+POST /api/v1/users/{id}/unlock [action=users.manage]
 POST /v1/*
 PUT /*
 PUT /api/v1/apikeys/{prefix}/priority [action=priority_classes.assign]

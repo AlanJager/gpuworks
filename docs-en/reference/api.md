@@ -165,9 +165,9 @@ The Cookie is set to `HttpOnly` and `SameSite=Lax` and stores an opaque session 
 When a request includes both Bearer and Cookie credentials, Bearer takes precedence; an invalid Bearer does not fall back to the Cookie.
 
 An incorrect username or password returns `401 INVALID_CREDENTIALS`; overly frequent login attempts return `429 LOGIN_THROTTLED`.
-Wait for the number of seconds specified by the `Retry-After` response header before retrying. A disabled account returns `403 USER_DISABLED`; when
+Wait for the number of seconds specified by the `Retry-After` response header before retrying. A disabled account returns `403 USER_DISABLED`; a locked account returns `403 ACCOUNT_LOCKED` (`params.reason`, plus `params.until` when the lock has an end); when
 `auth.local_password` in `server.yaml` is `local_admin` and the user is not a local administrator, it returns `403 LOCAL_PASSWORD_DISABLED`
-(both are judged only after the password checks out, so neither tells anyone else about the account's state). For other errors, see [Common HTTP Statuses and Error Codes](api-conventions.md#常见-http-状态与错误码).
+(all of these are judged only after the password checks out, so none tells anyone else about the account's state). For other errors, see [Common HTTP Statuses and Error Codes](api-conventions.md#常见-http-状态与错误码).
 
 ### Signing In Through an Identity Connector
 
@@ -207,6 +207,7 @@ When a sign-in is refused, the server writes a one-time refusal cookie `gpuworks
 | `IDENTITY_TICKET_INVALID` | The ticket does not exist, expired, was used, was not issued for the source this browser started with, or does not match this browser's binding (for example, the redemption link was opened in another browser) |
 | `IDENTITY_SOURCE_UNAVAILABLE` | Sign-in through the source is not available when the sign-in starts, or became unavailable after the ticket was issued (no extension offers a sign-in through it, or its feature is locked or hidden); `params.source` when the source has a sign-in entry |
 | `USER_DISABLED` | The account is disabled |
+| `ACCOUNT_LOCKED` | The account is locked (`params.reason` is `admin`, `policy` or `security`, plus `params.until` when the lock has an end) |
 | `IDENTITY_NOT_PROVISIONED` | No account is linked to the external identity, and `auth.external.provision` is `existing` |
 | `IDENTITY_USERNAME_TAKEN` | The username of the account the connector would create is taken (`params.username`) |
 | `IDENTITY_SIGN_IN_FAILED` | The identity source did not confirm the sign-in: it refused, or what came back did not check out (`params.source`, `params.label`; the text uses `label`) |
@@ -251,6 +252,7 @@ and must also be associated with a valid session. An unexpired JWT alone does no
 | Performing management write requests through a login session, or calling `auth/activity` to report real activity | Extends the idle timeout but not the absolute deadline measured from login |
 | Password change or reset (console or `reset-password`) | Revokes the user's management sessions and invalidates associated JWTs; does not revoke platform API tokens or API keys |
 | The account is disabled (`POST /api/v1/users/{id}/disable`) | Deletes all of the user's management sessions at once; sign-in, platform tokens and inference API keys are refused (`USER_DISABLED`); the data and keys are kept and work again once the account is enabled |
+| The account is locked (`POST /api/v1/users/{id}/lock`) | Deletes all of the user's management sessions at once; sign-in and platform tokens are refused (`ACCOUNT_LOCKED`), while inference API keys keep working; sign-in works again once it is unlocked or the lock ends |
 | Logout | Revokes the session associated with the submitted credential, invalidates associated JWTs, and clears the Cookie; repeated logout still succeeds |
 | A JWT not bound to a session before the upgrade, or an old Cookie | Requires logging in again |
 
@@ -263,14 +265,17 @@ Login, logout, and management write requests using login sessions check the requ
 
 ## Accounts (Accounts and External Identities)
 
-The only account is the administrator created at installation by default. Administrators list accounts here, disable and enable them, and maintain the links from an account to an outside identity source
-([ADR 0085](../adr/0085-external-identity-connectors.md)); an identity connector (DingTalk, for example) finds the account by its link at sign-in, and it can neither create an administrator nor disable or change one.
+The only account is the administrator created at installation by default. Administrators list accounts here, disable and enable them, lock and unlock them, revoke all of an account's API keys, and maintain the links from an account to an outside identity source
+([ADR 0085](../adr/0085-external-identity-connectors.md), [ADR 0100](../adr/0100-account-and-tenant-states.md)); an identity connector (DingTalk, for example) finds the account by its link at sign-in, and it can neither create an administrator nor disable, lock or change one.
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/users` | Every account, disabled ones included: `{items:[{id,username,role,local_admin,disabled,disabled_at,created_at,updated_at}], total}` | Administrator login session |
+| GET | `/api/v1/users` | Every account of the tenant, disabled and locked ones included: `{items:[{id,username,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`; the fields are described in [the account's state fields](#账号的状态字段) below | Administrator login session |
 | POST | `/api/v1/users/{id}/disable` | Disables the account: deletes all of its sessions, and sign-in, platform tokens and inference API keys are refused. Returns the updated account | Administrator login session |
-| POST | `/api/v1/users/{id}/enable` | Enables the account; its data and keys work again. Returns the updated account | Administrator login session |
+| POST | `/api/v1/users/{id}/enable` | Enables the account; its data and keys work again, and a lock stays. Returns the updated account | Administrator login session |
+| POST | `/api/v1/users/{id}/lock` | Locks the account: `{reason, until?}`, where `reason` is `admin`, `policy` or `security` and `until` (RFC 3339, optional) is when it unlocks by itself. Deletes all of its sessions; sign-in and platform tokens are refused with `ACCOUNT_LOCKED`, while inference API keys keep working. Locking a locked account replaces the reason and the end and keeps the time the lock started. Returns the updated account | Administrator login session |
+| POST | `/api/v1/users/{id}/unlock` | Unlocks the account; an account that is not locked is returned as it is, and a disable stays. Returns the updated account | Administrator login session |
+| POST | `/api/v1/users/{id}/revoke-api-keys` | Revokes every unrevoked API key of the account in one transaction: `{revoked, user}`, where `revoked` is how many were revoked and `user` the updated account | Administrator login session |
 | GET | `/api/v1/users/{id}/identities` | The account's links to outside identity sources: `{items:[{id,source,subject,created_at,last_sign_in_at}], total}` | Administrator login session |
 | POST | `/api/v1/users/{id}/identities` | Adds a link: `{source, subject}`; returns 201 and the link | Administrator login session |
 | DELETE | `/api/v1/users/{id}/identities/{identityID}` | Removes one of the account's links; returns 204 | Administrator login session |
@@ -279,10 +284,34 @@ The only account is the administrator created at installation by default. Admini
 - A missing account (or an id that is not a positive integer) returns `404 USER_NOT_FOUND`; a missing link, or one that belongs to another account, returns `404 EXTERNAL_IDENTITY_NOT_FOUND`.
 - `source` is the identity connector's source name and must match `[a-z][a-z0-9_]{1,31}`; `subject` is the identity source's immutable id, 1 to 256 bytes. A violation returns `400 EXTERNAL_IDENTITY_INVALID`, and a pair that is already linked returns `409 EXTERNAL_IDENTITY_TAKEN`.
 - While the whole server is limited (read-only or locked), disabling an account and removing a link still work: they only take access away. Enabling an account and adding a link give access and are refused as changes (`403 PLATFORM_READ_ONLY` / `PLATFORM_LOCKED`).
-- The last enabled local administrator (an administrator whose `local_admin` is true) cannot be disabled; that returns `403 LAST_LOCAL_ADMIN`. The platform keeps one account that can sign in while the identity source is unreachable, and this also keeps an administrator from locking themselves out. Disabling an ordinary administrator or a member is unrestricted.
-- Disabling takes effect at once in this process; other cluster members refuse the user's inference API keys within 5 seconds (a cached key's owner is read again every 5 seconds), and its platform tokens at the latest when their cache (1 minute) expires. Sessions are read from the database per request, so they end at once everywhere.
+- A missing account, an id that is not a positive integer, or an account of another tenant returns `404 USER_NOT_FOUND` from `lock`, `unlock` and `revoke-api-keys`.
+- A lock's input: a `reason` outside `admin`, `policy` and `security` (an omitted one included) returns `400 STATE_REASON_INVALID{reason}`; an `until` that is not after now returns `400 ACCOUNT_LOCK_UNTIL_INVALID{until}`; the input is checked before the account.
+- While the whole server is limited, locking an account and revoking all of its keys still work (they only take access away); unlocking gives access and is refused as a change.
+- The last local administrator who can sign in (an administrator whose `local_admin` is true, enabled and not locked now) can be neither disabled nor locked; that returns `403 LAST_LOCAL_ADMIN`. The platform keeps one account that can sign in while the identity source is unreachable, and this also keeps an administrator from shutting themselves out. A lock with `until` counts until it ends; a local administrator who already cannot sign in is not on this floor. Disabling or locking an ordinary administrator or a member is unrestricted.
+- Disabling takes effect at once in this process; other cluster members refuse the user's inference API keys within 5 seconds (a cached key's owner is read again every 5 seconds), and its platform tokens at the latest when their cache (1 minute) expires. Sessions are read from the database per request, so they end at once everywhere. Locking deletes the sessions at once too; platform tokens are refused at once in this process and at the latest after 1 minute on other members; a lock leaves the API keys alone. Revoking all keys takes effect at once in this process and on other members at the latest when the API key cache expires.
+- Whether a lock has ended is judged on read, never written: once `until` has passed, the account reads as not locked, `lock` is `null`, and no event is sent; the expired lock stays on the row until the next lock or unlock.
+- Lock and disable are independent: an account can be locked and disabled at once, and is then refused as disabled; unlocking a disabled account leaves it disabled; enabling a locked account leaves it locked.
+- A password sign-in to a locked account returns `403 ACCOUNT_LOCKED` after the password matched, with the params `reason` and, when set, `until`; a sign-in through an identity source shows the same code on the sign-in page. Its platform tokens return the same `403 ACCOUNT_LOCKED`; its existing sessions read as gone (`401 AUTHENTICATION_REQUIRED`).
 - Disabling does not interrupt work already running: a [batch](#batches批处理任务) submitted with the account's key before it was disabled still sends its requests, while new requests and new batches are refused.
 - A link is looked up only by `(source, subject)`, never matched automatically by username or email; linking an existing account to an external identity is done explicitly by an administrator here.
+
+### The account's state fields
+
+The server computes an account's state; the console shows it as it is:
+
+| Field | Meaning |
+|---|---|
+| `state` | `enabled`, `locked` or `disabled`; an account that is disabled and locked is `disabled` |
+| `lock` | The lock in force `{reason, locked_at, until}` (also given on a disabled account); `null` when there is none or it has ended; an `until` of `null` means until it is unlocked |
+| `api_keys_active` | The number of the account's unrevoked API keys |
+| `api_keys_usable` | Whether those keys can call the gateway now: `true` for a locked account (a lock does not cut off keys), `false` for a disabled one |
+| `actions` | The actions open now `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys}`: `can_lock` and `can_disable` already count the last local administrator's floor, and a locked account can be locked again (with another reason or end); `can_unlock` is true while a lock is in force; `can_revoke_api_keys` is true while `api_keys_active` is above 0. They look at the account only, not at whether the whole server is limited (while it is, unlocking and enabling are refused as changes, see above) |
+
+When credentials may have leaked, a lock does not stop whoever holds an API key: disable the account, or revoke its keys.
+
+```json
+{"id":2,"username":"member","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
+```
 
 ## Nodes (Node Connection)
 
@@ -2972,6 +3001,9 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/users/{id}/identities` | `users.read` | tenant | administrator |
 | POST | `/api/v1/users/{id}/identities` | `users.manage` | tenant | administrator |
 | DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | tenant | administrator |
+| POST | `/api/v1/users/{id}/lock` | `users.manage` | tenant | administrator |
+| POST | `/api/v1/users/{id}/revoke-api-keys` | `users.manage` | tenant | administrator |
+| POST | `/api/v1/users/{id}/unlock` | `users.manage` | tenant | administrator |
 | GET | `/v1/batches` | `batches.read` | tenant | member |
 | POST | `/v1/batches` | `batches.submit` | tenant | member |
 | GET | `/v1/batches/{id}` | `batches.read` | tenant | member |
@@ -3048,12 +3080,13 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 07bbb1333fa351e29a815227a6849f59fad7ef2bedb4deeba1dfd62b5a75ac5d ### Real-Time Event Streams and Response Compression -->
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 <!-- translation-source-sha256: f868194ef6ff2a8ff6ba8e327e5551ba8ee183645c769957e7a4bfe0290bb8d7 ## Auth -->
-<!-- translation-source-sha256: dfc4613cc2a88f811c4b1d0c1db326b19ef7263ba6659098e9fa8812b0b44a23 ### Login Request and Response -->
-<!-- translation-source-sha256: ed97391f78d6fbecbfcbaac5ad97ff9f27da80ae87b6013e00aaa6d49ec3f156 ### Signing In Through an Identity Connector -->
+<!-- translation-source-sha256: 97389f7d1985efff8ce3f4e324fba2464402234428a5625e35df47a7f8be50f8 ### Login Request and Response -->
+<!-- translation-source-sha256: 67a09157b855130303f88d08cde70c43be4dd9a65bd1be23f088a4b50dc923b3 ### Signing In Through an Identity Connector -->
 <!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
-<!-- translation-source-sha256: 0567ae0b4b828c1e3b362f672b58365c8847feb841dd46ff763a72b9cd395ffe ### When Sessions Expire -->
+<!-- translation-source-sha256: 4f24046394287003a95a81b5d7b605a18db5d078df0730acf40fa6c3b5e4a56a ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
-<!-- translation-source-sha256: 8c461fd0556dbe0448af54074ca8142a6d4ee6c54f1f4ee113ef916daedc6012 ## Accounts (Accounts and External Identities) -->
+<!-- translation-source-sha256: b06c1f8c051ed5eb44f58b949dd028206f5013fba48775dc9e6a2e6428294cf8 ## Accounts (Accounts and External Identities) -->
+<!-- translation-source-sha256: a9eed19ac58c51821dc79fdeaa73e7daebca75766711c0d5bb5053fd22140e9e ### The account's state fields -->
 <!-- translation-source-sha256: 7608eb273c3ce5eb060ccbc7efc33aabc105e6fab1485e98c0540b4c6b15bf2a ## Nodes (Node Connection) -->
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 <!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
@@ -3137,7 +3170,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->
 <!-- translation-source-sha256: fab893a3efb3fa86d45b0a6e875f1cebad71738dc6424310e5af4b801fa794f4 ### Console Endpoints `/api/v1/batches` -->
 <!-- translation-source-sha256: 1df04b0cf26edb8f34b0b624c7a42d468fa17cd4504ee34efcbc2ff3310e7a83 ### OpenAI-Compatible Files and Batches Endpoints -->
-<!-- translation-source-sha256: 0b0b23fc458df8ae8988112f3d516c5d8fee9029902b729d28fad6fb228a245e ## Route Actions -->
+<!-- translation-source-sha256: 4cc110905d14c7fc2e06a37dce792794ad8615f5d451ce7b1a17f6669b98d987 ## Route Actions -->
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 <!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
 <!-- translation-source-sha256: 44af76a5f326a099773cfcdffc51b8a060be3ee524656db886091e3ca1f19b65 ### Console manifest and extension routes -->

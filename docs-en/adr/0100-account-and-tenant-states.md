@@ -117,9 +117,9 @@ The existing rule is that a limit refuses only new work and never interrupts run
 
 ## Implementation status
 
-Not implemented. This ADR adds no pushed table kind, so it does not wait for steps 1 and 2 of ADR 0084. Order:
+Step 1 is implemented; steps 2 and 3 are not. This ADR adds no pushed table kind, so it does not wait for steps 1 and 2 of ADR 0084. Order:
 
-1. **Account locks (in the default tenant, not waiting for step 3 of ADR 0094).**
+1. **Account locks (in the default tenant, not waiting for step 3 of ADR 0094). Implemented:** migration 261 (`account_lock`), the refusal function and the state writes in `store/account_state.go`, the routes in `api/users_lock.go`, the contract test `internal/testenv/extmodule/contract_account_lock_test.go`.
    - A migration adds `locked_at`, `locked_until`, `lock_reason` and the table constraints to `users` and, in the same transaction, writes the core marker `account_states` (version 1, decision 9), added to `compat.CoreMarkers`; tested for the resulting schema, an idempotent re-open, and an injected mid-migration failure that rolls back the migration step, the migration record and the core marker together.
    - The refusal function of decision 7 and the budget `account_state_reads_outside_refusal` (registered in `scripts/arch-constraints.txt`, limit 0); the seven checks and `CreateManagementSession` call it.
    - The floor becomes "enabled and not locked" (decision 4), checked on both disable and lock.
@@ -139,4 +139,4 @@ Not implemented. This ADR adds no pushed table kind, so it does not wait for ste
 <!-- translation-source-sha256: 6a699d24448530f3362b9a2bcafc53a3a9230d82d1c71cb0935bab13f73afafc ## Decision -->
 <!-- translation-source-sha256: 15975b793c7aa3e0d6ce082471abd7d548a1cff04aaf87cbce888142f1c87a70 ## Extension level -->
 <!-- translation-source-sha256: 0f9a709d22fe7e76bf299a6401666d1ef87d50c89d0678c9b71e656306045a57 ## Trade-offs -->
-<!-- translation-source-sha256: f7b7c6ecebfa80f1328eabb1ba1c3ee886fc513cf3d1e2636a93d4373353aba5 ## Implementation status -->
+<!-- translation-source-sha256: 309aa9b12af7abde06e8de5381fa9b154d07cd0ed0dffb44da41542eceb4b960 ## Implementation status -->

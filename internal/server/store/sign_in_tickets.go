@@ -66,8 +66,9 @@ func (s *Store) DiscardSignInTicket(ticket string) error {
 // deleted whether or not it matches, so a ticket tried in the wrong browser
 // cannot be tried again; one presented where it cannot reach redemption is
 // spent by DiscardSignInTicket. Every ticket presented is spent. It answers the ticket's account when the ticket is unexpired,
-// was issued for source and bound to handle, and the account is enabled; a
-// disabled account is ErrUserDisabled, anything else ErrSignInTicketInvalid.
+// was issued for source and bound to handle, and the account may sign in; a
+// disabled account is ErrUserDisabled, a locked one an AccountLockedError
+// (ADR 0100 decision 1), anything else ErrSignInTicketInvalid.
 // A redeemed ticket records the sign-in on its identity link. Any other error
 // is the database's, and the transaction rolled back: the ticket is not spent.
 //
@@ -127,9 +128,9 @@ func (s *Store) RedeemSignInTicket(ticket, source, handle string) (*User, error)
 			}
 			return err
 		}
-		if user.DisabledAt != nil {
-			outcome = ErrUserDisabled
-			return nil
+		if refusal := AccountRefusalWithLock(&user, AccountUseSignIn, now); refusal != nil {
+			outcome = refusal
+			return nil //nolint:nilerr // The refusal is the redemption's answer; the spent ticket still commits.
 		}
 		return credentialOwnerLinks(tx).Where("id = ? AND user_id = ?", t.IdentityID, t.UserID).Update("last_sign_in_at", now).Error
 	})

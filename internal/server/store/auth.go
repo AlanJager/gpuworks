@@ -70,16 +70,18 @@ func (t *TenantStore) AuthenticateUser(username, password string) (*User, error)
 	if !auth.VerifyPassword(password, u.PasswordHash) {
 		return nil, ErrNotFound
 	}
-	// Checked after the password, so a disabled account is told apart only
-	// for someone who already proved they hold its password.
-	if u.DisabledAt != nil {
-		return nil, ErrUserDisabled
+	// Checked after the password, so a disabled or locked account is told
+	// apart only for someone who already proved they hold its password
+	// (ADR 0100 decision 1).
+	if err := AccountRefusalWithLock(&u, AccountUseSignIn, time.Now().UTC()); err != nil {
+		return nil, err
 	}
 	return &u, nil
 }
 
 // apiKeyOwnerRefused answers whether a key's owner refuses the key: nil when
-// it does not, errAPIKeyOwnerDisabled for a disabled owner, ErrInvalidAPIKey
+// it does not (a locked owner does not), errAPIKeyOwnerDisabled for a
+// disabled owner, ErrInvalidAPIKey
 // for an owner of another tenant, and the store's error, wrapped, when the
 // owner could not be read. It is read on the paths that authenticate a
 // long-lived credential (an inference API key): the row's own copy is what
@@ -99,11 +101,12 @@ func apiKeyOwnerRefused(db *gorm.DB, userID uint) error {
 		return nil
 	}
 	var owners []User
-	if err := credentialOwners(db).Select("id", "disabled_at").Where("id = ?", userID).Limit(1).Find(&owners).Error; err != nil {
+	if err := credentialOwners(db).Select(accountStateColumns).Where("id = ?", userID).Limit(1).Find(&owners).Error; err != nil {
 		return fmt.Errorf("read API key owner: %w", err)
 	}
 	if len(owners) == 1 {
-		if owners[0].DisabledAt != nil {
+		// A locked owner's keys keep working (ADR 0100 decision 1).
+		if errors.Is(AccountRefusal(&owners[0], AccountUseAPIKey, time.Now().UTC()), ErrUserDisabled) {
 			return errAPIKeyOwnerDisabled
 		}
 		return nil

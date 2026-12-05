@@ -102,7 +102,8 @@ func (t *TenantStore) LinkedAccount(source, subject string) (*User, *UserIdentit
 
 // ErrProtectedAccount: the account linked to the identity is an
 // administrator, out of an identity connector's reach (ADR 0085 decision 4):
-// it is not disabled, enabled, renamed or signed out through its source.
+// it is not disabled, enabled, locked, unlocked, renamed or signed out
+// through its source.
 var ErrProtectedAccount = errors.New("the account is an administrator")
 
 // linkedAccountTx reads, in tx, the account linked to (source, subject) for a
@@ -149,7 +150,7 @@ func (t *TenantStore) RenameLinkedAccount(source, subject, username string) (*Us
 		if n > 0 {
 			return ErrUsernameTaken
 		}
-		if err := t.updateUserTx(tx, u, "username", username, time.Now().UTC()); err != nil {
+		if err := t.updateUserTx(tx, u, map[string]any{"username": username}, time.Now().UTC()); err != nil {
 			if errors.Is(identityWriteError(err), ErrIdentityTaken) {
 				return ErrUsernameTaken
 			}
@@ -170,22 +171,7 @@ func (s *Store) DisableLinkedAccount(source, subject string) (*User, error) {
 
 // DisableLinkedAccount is Store.DisableLinkedAccount within the tenant.
 func (t *TenantStore) DisableLinkedAccount(source, subject string) (*User, error) {
-	var out *User
-	var sessions []ManagementSession
-	err := t.db().Transaction(func(tx *gorm.DB) error {
-		u, err := t.linkedAccountTx(tx, source, subject)
-		if err != nil {
-			return err
-		}
-		out = u
-		sessions, err = t.disableUserTx(tx, u)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	t.s.userDisabled(out.ID, sessions)
-	return out, nil
+	return t.changeLinkedAccount(source, subject, func(tx *gorm.DB, u *User) (accountChange, error) { return t.disableUserTx(tx, u) })
 }
 
 // EnableLinkedAccount enables the account linked to (source, subject) again.
@@ -195,19 +181,65 @@ func (s *Store) EnableLinkedAccount(source, subject string) (*User, error) {
 
 // EnableLinkedAccount is Store.EnableLinkedAccount within the tenant.
 func (t *TenantStore) EnableLinkedAccount(source, subject string) (*User, error) {
+	return t.changeLinkedAccount(source, subject, func(tx *gorm.DB, u *User) (accountChange, error) { return t.enableUserTx(tx, u) })
+}
+
+// LockLinkedAccount locks the account linked to (source, subject) for
+// reason, until until or until it is unlocked (nil), as a connector asks
+// (ADR 0100 decision 6). A connector writes policy or security only: admin
+// says an administrator locked the account, so it is ErrStateReasonInvalid
+// here, as is any reason outside the set, and so is relocking an account an
+// administrator locked (connectorMayChangeLock). An administrator is
+// ErrProtectedAccount, as for every connector write.
+func (t *TenantStore) LockLinkedAccount(source, subject, reason string, until *time.Time) (*User, error) {
+	if reason == LockReasonAdmin {
+		return nil, ErrStateReasonInvalid
+	}
+	until = utcTime(until)
+	if err := checkLock(reason, until, time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	return t.changeLinkedAccount(source, subject, func(tx *gorm.DB, u *User) (accountChange, error) {
+		now := time.Now().UTC()
+		if err := connectorMayChangeLock(u, now); err != nil {
+			return accountChange{}, err
+		}
+		return t.lockUserTx(tx, u, reason, until, now)
+	})
+}
+
+// UnlockLinkedAccount unlocks the account linked to (source, subject), as
+// a connector asks: a lock it or another extension wrote (policy or
+// security), never one an administrator wrote (connectorMayChangeLock).
+func (t *TenantStore) UnlockLinkedAccount(source, subject string) (*User, error) {
+	return t.changeLinkedAccount(source, subject, func(tx *gorm.DB, u *User) (accountChange, error) {
+		now := time.Now().UTC()
+		if err := connectorMayChangeLock(u, now); err != nil {
+			return accountChange{}, err
+		}
+		return t.unlockUserTx(tx, u, now)
+	})
+}
+
+// changeLinkedAccount reads the account linked to (source, subject) for a
+// connector's write (linkedAccountTx) and applies a state write to it in
+// one transaction, then runs what follows its commit.
+func (t *TenantStore) changeLinkedAccount(source, subject string, write func(*gorm.DB, *User) (accountChange, error)) (*User, error) {
 	var out *User
+	var change accountChange
 	err := t.db().Transaction(func(tx *gorm.DB) error {
 		u, err := t.linkedAccountTx(tx, source, subject)
 		if err != nil {
 			return err
 		}
 		out = u
-		return t.enableUserTx(tx, u)
+		change, err = write(tx, u)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	t.s.userEnabled(out.ID)
+	t.s.accountChanged(t.id, out.ID, change)
 	return out, nil
 }
 
@@ -277,13 +309,14 @@ func (t *TenantStore) AccountsBySource(source string, after uint, limit int) (ac
 		byID[u.ID] = u
 	}
 	out := make([]SourceAccount, 0, len(links))
+	now := time.Now().UTC()
 	for _, l := range links {
 		u, ok := byID[l.UserID]
 		if !ok {
 			continue
 		}
 		out = append(out, SourceAccount{Subject: l.Subject, UserID: u.ID, Username: u.Username,
-			Protected: u.IsAdmin(), Disabled: u.DisabledAt != nil})
+			Protected: u.IsAdmin(), Disabled: AccountStateOf(&u, now).State == AccountDisabled})
 	}
 	if len(links) < limit {
 		return out, 0, nil

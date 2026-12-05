@@ -108,11 +108,14 @@ var platformRecoveryRoutes = map[string]bool{
 	// The check of a Kubernetes cluster's agents only reads the cluster.
 	"GET /kube/check.sh": true,
 	// Writes that only take access away (ADR 0071: a limit never stops an
-	// administrator from tightening): disabling an account, and removing one
-	// of its links to an external identity, which removes a way to sign in.
-	// Enabling an account and adding a link give access, so they stay
-	// refused like any other change.
+	// administrator from tightening): disabling or locking an account,
+	// revoking all of its API keys, and removing one of its links to an
+	// external identity, which removes a way to sign in (ADR 0100 decision
+	// 6). Enabling or unlocking an account and adding a link give access,
+	// so they stay refused like any other change.
 	"POST /api/v1/users/{id}/disable":                   true,
+	"POST /api/v1/users/{id}/lock":                      true,
+	"POST /api/v1/users/{id}/revoke-api-keys":           true,
 	"DELETE /api/v1/users/{id}/identities/{identityID}": true,
 }
 

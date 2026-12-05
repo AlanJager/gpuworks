@@ -236,6 +236,8 @@ recovery POST /api/v1/updates/prefetch
 recovery POST /api/v1/updates/server
 recovery POST /api/v1/updates/server/upload
 recovery POST /api/v1/users/{id}/disable
+recovery POST /api/v1/users/{id}/lock
+recovery POST /api/v1/users/{id}/revoke-api-keys
 recovery PUT /api/v1/updates/auto-check
 recovery PUT /api/v1/updates/channel
 reducing DELETE /api/v1/deployments/{id}
