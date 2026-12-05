@@ -18,11 +18,11 @@ const until = async (check: () => boolean, ms = 4000) => {
 test("Retry-After is read as seconds or an HTTP date, capped, and absent or unreadable gives null", () => {
   assert.equal(retryAfterMs("2"), 2000);
   assert.equal(retryAfterMs(" 5 "), 5000);
-  assert.equal(retryAfterMs("0"), 0);
+  assert.equal(retryAfterMs("0"), 500, "zero still waits a moment");
   assert.equal(retryAfterMs("86400"), 60_000);
   const now = Date.parse("2026-12-05T10:00:00Z");
   assert.equal(retryAfterMs("Sat, 05 Dec 2026 10:00:03 GMT", now), 3000);
-  assert.equal(retryAfterMs("Sat, 05 Dec 2026 09:59:00 GMT", now), 0);
+  assert.equal(retryAfterMs("Sat, 05 Dec 2026 09:59:00 GMT", now), 500, "a past date still waits a moment");
   assert.equal(retryAfterMs(null), null);
   assert.equal(retryAfterMs(""), null);
   assert.equal(retryAfterMs("soon"), null);

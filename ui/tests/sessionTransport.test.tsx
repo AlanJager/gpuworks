@@ -277,6 +277,62 @@ test("a new login switches active worker subscriptions without an intervening ex
   }
 });
 
+test("without a shared worker, a stream a refusal closed is reopened after a growing wait, retryNow reopens it at once, and state reaches the page", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(Math, "random", () => 0.5);
+  const { openChangeStream } = await import("../src/events/changeStream.ts");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "SharedWorker");
+  Reflect.deleteProperty(globalThis, "SharedWorker");
+  const states: string[] = [];
+  let errors = 0;
+  const stream = openChangeStream(() => { errors++; }, (state) => states.push(state));
+  try {
+    const seen: string[] = [];
+    stream.addEventListener("node", (event) => seen.push((event as MessageEvent<string>).data));
+    const first = EventSourceFixture.sources.at(-1)!;
+    first.readyState = EventSourceFixture.OPEN;
+    first.onopen?.();
+    first.emit("node", { key: "one" });
+    // A dropped connection: the browser retries it itself (CONNECTING).
+    first.readyState = 0;
+    first.fail();
+    t.mock.timers.tick(60_000);
+    assert.equal(EventSourceFixture.sources.at(-1), first, "a CONNECTING stream is left to the browser");
+    // A refusal closes it: reopened after 2.7 s (3 s x 0.9), then 5.4 s.
+    first.readyState = EventSourceFixture.CLOSED;
+    first.fail();
+    t.mock.timers.tick(2_699);
+    assert.equal(EventSourceFixture.sources.at(-1), first);
+    t.mock.timers.tick(1);
+    const second = EventSourceFixture.sources.at(-1)!;
+    assert.notEqual(second, first);
+    assert.equal(first.closeCount, 1);
+    second.readyState = EventSourceFixture.CLOSED;
+    second.fail();
+    t.mock.timers.tick(5_399);
+    assert.equal(EventSourceFixture.sources.at(-1), second);
+    // The page's "Reconnect now" does not wait.
+    stream.retryNow();
+    const third = EventSourceFixture.sources.at(-1)!;
+    assert.notEqual(third, second);
+    t.mock.timers.tick(10_000);
+    assert.equal(EventSourceFixture.sources.at(-1), third, "the scheduled reopen was replaced by the retry");
+    third.readyState = EventSourceFixture.OPEN;
+    third.onopen?.();
+    third.emit("node", { key: "two" });
+    assert.deepEqual(seen, ['{"key":"one"}', '{"key":"two"}'], "subscriptions move to the new stream");
+    assert.deepEqual(states, ["open", "down", "down", "down", "open"]);
+    assert.equal(errors, 3);
+    stream.retryNow();
+    assert.equal(EventSourceFixture.sources.at(-1), third, "retryNow on an open stream does nothing");
+    stream.close();
+    assert.equal(third.closeCount, 1);
+  } finally {
+    stream.close();
+    if (original) Object.defineProperty(globalThis, "SharedWorker", original);
+  }
+});
+
 test("two console tabs share one server connection and receive only their subscribed changes", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   t.mock.method(Math, "random", () => 0.5);

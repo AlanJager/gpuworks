@@ -49,11 +49,11 @@ type termServerMsg struct {
 }
 
 // terminalAgentDisconnected is the cause of a session whose stream from the
-// node's agent ended without the shell's exit: the agent's connection to
-// this member ended (a leader change, a member restart, the node's network).
+// node's agent ended without the shell's exit: the path between this member
+// and the node's agent was cut.
 func terminalAgentDisconnected() *dto.ProductMessage {
 	return &dto.ProductMessage{Code: ErrorTerminalAgentDisconnected,
-		Message: "the connection to the node's agent ended, so the terminal session ended; reconnecting opens a new shell"}
+		Message: "the connection to the node was interrupted, so the terminal session ended; reconnecting opens a new shell"}
 }
 
 const (
@@ -259,6 +259,12 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 				return webterm.ReasonClientClosed
 			default:
 			}
+			if reason == webterm.ReasonNodeGone {
+				// Said here, before the bridge returns and its context ends:
+				// the pump itself must not write after an idle timeout, a
+				// revocation or a browser close has ended the session.
+				writeTermMsg(ctx, tw, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: terminalAgentDisconnected()})
+			}
 			return reason
 		case <-clientDone:
 			// The tab closed or the socket broke. Closing the stream ends the agent's
@@ -285,8 +291,8 @@ func pumpAgentToClient(ctx context.Context, tw *termWriter, stream net.Conn, ses
 			// The agent ends every session it runs with an exit frame (the
 			// shell's, or a setup failure's); a stream that ends without one
 			// was cut under the shell: the agent's connection to this member
-			// ended. A browser that already left reads nothing of this.
-			writeTermMsg(ctx, tw, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: terminalAgentDisconnected()})
+			// ended (bridgeTerminal tells the browser), or this side closed
+			// it (the bridge already returned and nothing more is said).
 			return webterm.ReasonNodeGone
 		}
 		switch f.Type {

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -41,17 +42,17 @@ func (b *bridgeSessions) CloseTerminalSession(_ uint, _, _ int64, reason string)
 	return nil
 }
 
-// pumpAgent runs pumpAgentToClient between a browser WebSocket and an agent
-// stream (a net.Pipe, as a yamux stream looks), returns the pump's close
-// reason and every message the browser received.
-func pumpAgent(t *testing.T, agent func(stream net.Conn)) (string, []websocket.MessageType, [][]byte) {
+// bridge runs the terminal handler's bridgeTerminal between a browser
+// WebSocket and an agent stream (a net.Pipe, as a yamux stream looks), then
+// closes the stream and the socket the way the handler does, and returns the
+// bridge's close reason and every message the browser received. agent plays
+// the node's side; authorized answers the revocation check.
+func bridge(t *testing.T, mgr *webterm.Manager, authorized func() bool, agent func(stream net.Conn)) (string, []websocket.MessageType, [][]byte) {
 	t.Helper()
-	mgr := webterm.New(&bridgeSessions{})
 	sess, err := mgr.Begin(webterm.Request{UserID: 1, NodeUUID: "node-1", Target: "host"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sess.Close(webterm.ReasonClientClosed)
 	reason := make(chan string, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, nil)
@@ -62,7 +63,10 @@ func pumpAgent(t *testing.T, agent func(stream net.Conn)) (string, []websocket.M
 		defer c.CloseNow()
 		serverSide, agentSide := net.Pipe()
 		go agent(agentSide)
-		reason <- pumpAgentToClient(r.Context(), &termWriter{c: c}, serverSide, sess)
+		got := bridgeTerminal(r.Context(), c, serverSide, sess, authorized, nil)
+		_ = serverSide.Close()
+		_ = sess.Close(got)
+		reason <- got
 		_ = c.Close(websocket.StatusNormalClosure, "session ended")
 	}))
 	defer srv.Close()
@@ -86,11 +90,32 @@ func pumpAgent(t *testing.T, agent func(stream net.Conn)) (string, []websocket.M
 	return <-reason, types, payloads
 }
 
+func always() bool { return true }
+
+// holdOpen plays an agent whose shell stays up: the stream ends only when the
+// server closes it.
+func holdOpen(stream net.Conn) {
+	_, _ = io.Copy(io.Discard, stream)
+	_ = stream.Close()
+}
+
+func exitMessages(t *testing.T, payloads [][]byte) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, p := range payloads {
+		var msg map[string]any
+		if json.Unmarshal(p, &msg) == nil && msg["type"] == "exit" {
+			out = append(out, msg)
+		}
+	}
+	return out
+}
+
 // A stream from the agent that ends without the shell's exit was cut under the
 // shell: the browser is told so with a coded cause it localizes (GWKS-769),
 // and the audit records the node as gone.
 func TestTerminalAgentStreamCutSendsTheCause(t *testing.T) {
-	reason, types, payloads := pumpAgent(t, func(stream net.Conn) {
+	reason, types, payloads := bridge(t, webterm.New(&bridgeSessions{}), always, func(stream net.Conn) {
 		_ = proto.WriteTermFrame(stream, proto.TermData, []byte("$ "))
 		_ = stream.Close()
 	})
@@ -100,7 +125,7 @@ func TestTerminalAgentStreamCutSendsTheCause(t *testing.T) {
 	if len(payloads) != 2 || types[0] != websocket.MessageBinary || string(payloads[0]) != "$ " || types[1] != websocket.MessageText {
 		t.Fatalf("browser got %v %q", types, payloads)
 	}
-	want := `{"type":"exit","code":-1,"cause":{"code":"TERMINAL_AGENT_DISCONNECTED","message":"the connection to the node's agent ended, so the terminal session ended; reconnecting opens a new shell"}}`
+	want := `{"type":"exit","code":-1,"cause":{"code":"TERMINAL_AGENT_DISCONNECTED","message":"the connection to the node was interrupted, so the terminal session ended; reconnecting opens a new shell"}}`
 	if string(payloads[1]) != want {
 		t.Fatalf("exit message = %s\nwant %s", payloads[1], want)
 	}
@@ -108,7 +133,7 @@ func TestTerminalAgentStreamCutSendsTheCause(t *testing.T) {
 
 // The shell's own exit is passed on as it was, with no cause: nothing was cut.
 func TestTerminalShellExitCarriesNoCause(t *testing.T) {
-	reason, _, payloads := pumpAgent(t, func(stream net.Conn) {
+	reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}), always, func(stream net.Conn) {
 		_ = proto.WriteTermFrame(stream, proto.TermExit, proto.EncodeExit(0, ""))
 		_ = stream.Close()
 	})
@@ -124,5 +149,25 @@ func TestTerminalShellExitCarriesNoCause(t *testing.T) {
 	}
 	if msg["type"] != "exit" || msg["code"] != float64(0) || msg["cause"] != nil {
 		t.Fatalf("exit message = %s", payloads[0])
+	}
+}
+
+// A session the server ends itself (idle timeout, revocation) closes the
+// agent stream after the bridge returned: the browser gets the server's own
+// exit, or none, and never the cut cause (the agent pump sees that stream end
+// too). Repeated because the pump and the close race.
+func TestTerminalServerEndedSessionsGiveNoCutCause(t *testing.T) {
+	for i := 0; i < 20; i++ {
+		reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}, webterm.WithIdleTimeout(50*time.Millisecond)), always, holdOpen)
+		exits := exitMessages(t, payloads)
+		if reason != webterm.ReasonIdleTimeout || len(exits) != 1 || exits[0]["reason"] != "idle timeout" || exits[0]["cause"] != nil {
+			t.Fatalf("idle run %d: reason %q, exits %v", i, reason, exits)
+		}
+	}
+	for i := 0; i < 20; i++ {
+		reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}), func() bool { return false }, holdOpen)
+		if exits := exitMessages(t, payloads); reason != webterm.ReasonClientClosed || len(exits) != 0 {
+			t.Fatalf("revoked run %d: reason %q, exits %v", i, reason, exits)
+		}
 	}
 }

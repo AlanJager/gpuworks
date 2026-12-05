@@ -17,9 +17,6 @@ import { quickRange } from "../timeRange";
 // The persisted viewer's window: 2000 lines matches the upstream tail the
 // instance drawer reads (upstream behavior kept through the console rewrite).
 const LOG_TAIL_LIMIT = 2000;
-// The agent starts every live stream with the container's last 200 lines;
-// after a reconnect only those can repeat what is shown.
-const REPLAY_LINES = 200;
 // The replay arrives as one burst; this long without a line ends it.
 const REPLAY_QUIET_MS = 300;
 
@@ -161,9 +158,10 @@ export function LogStream({
       url: `/api/v1/instances/${uuid}/logs`,
       onOpen: () => {
         endReplay();
-        // Every open replays the container's last lines; compare them with
-        // what is already shown so a reconnect does not repeat them.
-        overlap = new ReplayOverlap(linesRef.current.slice(-REPLAY_LINES).map((line) => line.text));
+        // Every open replays the container's last lines (the agent decides
+        // how many); compare them with what is already shown so a reconnect
+        // does not repeat them.
+        overlap = new ReplayOverlap(linesRef.current.map((line) => line.text));
       },
       onEvent: (_event, data) => {
         const text = decodeLogEvent(data);

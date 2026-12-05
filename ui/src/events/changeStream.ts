@@ -11,23 +11,65 @@ type ChangeStream = {
 /** Whether the change stream delivers ("open") or is reconnecting ("down"). */
 export type ChangeStreamState = "open" | "down";
 
+/**
+ * Without a shared worker the page keeps its own EventSource. It reconnects
+ * by itself after a dropped connection; one a refusal closed is opened again
+ * after a growing wait, or at once on retryNow.
+ */
+function nativeStream(onError: (response?: Response) => void, onState: (state: ChangeStreamState) => void): ChangeStream {
+  const listeners = new Map<string, Set<EventListener>>();
+  let source: EventSource | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let delay = 3_000;
+  let closed = false;
+  function open() {
+    clearTimeout(timer);
+    timer = undefined;
+    source?.close();
+    if (closed) return;
+    const current = new EventSource("/api/v1/events");
+    source = current;
+    for (const [topic, handlers] of listeners) for (const handler of handlers) current.addEventListener(topic, handler);
+    current.onopen = () => { delay = 3_000; onState("open"); };
+    current.onerror = () => {
+      if (source !== current) return;
+      onState("down");
+      onError();
+      if (current.readyState === EventSource.CLOSED) {
+        timer = setTimeout(open, delay * (0.8 + 0.2 * Math.random()));
+        delay = Math.min(30_000, delay * 2);
+      }
+    };
+  }
+  open();
+  return {
+    addEventListener(topic, handler) {
+      const set = listeners.get(topic) ?? new Set();
+      set.add(handler);
+      listeners.set(topic, set);
+      source?.addEventListener(topic, handler);
+    },
+    removeEventListener(topic, handler) {
+      listeners.get(topic)?.delete(handler);
+      source?.removeEventListener(topic, handler);
+    },
+    retryNow() { if (source?.readyState !== EventSource.OPEN) open(); },
+    close() {
+      closed = true;
+      clearTimeout(timer);
+      source?.close();
+      source = null;
+    },
+  };
+}
+
 /** Fall back to one native stream per page when the browser cannot run a shared worker. */
 export function openChangeStream(onError: (response?: Response) => void, onState: (state: ChangeStreamState) => void = () => {}): ChangeStream {
-  function native() {
-    const source = new EventSource("/api/v1/events");
-    source.onerror = () => { onState("down"); onError(); };
-    source.onopen = () => onState("open");
-    return source;
-  }
-  if (typeof SharedWorker === "undefined") {
-    // Without a shared worker the page's own EventSource reconnects by itself.
-    const source = native();
-    return Object.assign(source, { retryNow() {} });
-  }
+  if (typeof SharedWorker === "undefined") return nativeStream(onError, onState);
 
   const listeners = new Map<string, Set<EventListener>>();
   const events = new EventTarget();
-  let fallback: EventSource | null = null;
+  let fallback: ChangeStream | null = null;
   let port: MessagePort | null = null;
   let closed = false;
   let heartbeat: number | undefined;
@@ -48,7 +90,7 @@ export function openChangeStream(onError: (response?: Response) => void, onState
   function useNative() {
     disconnect();
     if (closed) return;
-    fallback = native();
+    fallback = nativeStream(onError, onState);
     for (const [topic, handlers] of listeners) for (const handler of handlers) fallback.addEventListener(topic, handler);
   }
   function connect() {
@@ -108,7 +150,7 @@ export function openChangeStream(onError: (response?: Response) => void, onState
     },
     retryNow() {
       if (port) port.postMessage({ retry: true });
-      else if (fallback) useNative();
+      else fallback?.retryNow();
     },
     close() {
       closed = true;

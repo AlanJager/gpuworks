@@ -31,18 +31,21 @@ export interface LiveStream {
  */
 export const LIVE_STREAM_NETWORK_RETRY_MS = 2_000;
 const MAX_RETRY_AFTER_MS = 60_000;
+// A Retry-After of 0 (or a date already past) still waits this long, so a
+// proxy that answers so cannot drive a tight loop.
+const MIN_RETRY_AFTER_MS = 500;
 
 /** Retry-After in milliseconds (delta seconds or an HTTP date), or null when absent or unreadable. */
 export function retryAfterMs(header: string | null, now = Date.now()): number | null {
   if (!header) return null;
   const value = header.trim();
-  if (/^\d+$/.test(value)) return Math.min(MAX_RETRY_AFTER_MS, Number(value) * 1000);
+  if (/^\d+$/.test(value)) return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_AFTER_MS, Number(value) * 1000));
   // An HTTP date has a weekday and a month name; a bare number that is not
   // delta seconds (a negative one) is unreadable, not a year.
   if (!/[A-Za-z]/.test(value)) return null;
   const at = Date.parse(value);
   if (Number.isNaN(at)) return null;
-  return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, at - now));
+  return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_AFTER_MS, at - now));
 }
 
 const jitter = (ms: number) => ms * (0.8 + 0.2 * Math.random());
