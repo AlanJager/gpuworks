@@ -15,7 +15,7 @@ server 的 `/v1/*` 默认要求 API key 鉴权，规则见下文[认证](#认证
 
 这条规则覆盖全部 `/v1` 路由，包括 `/v1/models`、`/v1/key`、`/v1/files`、`/v1/batches`、`/v1/tokenize` 与 `/v1/detokenize`。401 的码按入口不同：网关路由返回 `INVALID_API_KEY`（`type` 为 `authentication_error`，见[错误](#错误)），Files 与 Batches 返回 OpenAI 格式的 `invalid_api_key`。
 
-key 本身有效、但它所属的账号已被停用时，返回 403 而不是 401：网关路由的码是 `USER_DISABLED`（`type` 为 `permission_error`），Files 与 Batches 是 `user_disabled`。key 不用换，由管理员重新启用账号后照常可用（见 [API 参考的账号](api.md#accounts账号与外部身份)）。只有带了完整、正确 key 的请求才会得到这个码；key 不对时仍是 401。
+key 本身有效、但它所属的账号已被停用时，返回 403 而不是 401：网关路由的码是 `USER_DISABLED`（`type` 为 `permission_error`），Files 与 Batches 是 `user_disabled`。key 不用换，由管理员重新启用账号后照常可用（见 [API 参考的账号](api.md#accounts账号与外部身份)）。只有带了完整、正确 key 的请求才会得到这个码；key 不对时仍是 401。Files 与 Batches 还按 key 所属账号检查路由的动作：扩展推的动作收紧不放行时回 403 `ACTION_NOT_ALLOWED`（`params.action` 为 `batches.read` 或 `batches.submit`，见 [API 参考的路由的动作](api.md#路由的动作)）。
 
 带了 key、但 server 此刻读不到 key 的记录（例如控制面数据库正在换 leader）时，不能判断 key 是否有效，不返回 401，而是返回 503，带 `Retry-After: 2`：网关路由的码是 `SERVICE_UNAVAILABLE`，Files 与 Batches 是 `service_unavailable`。key 不用换，稍后重发即可；原因记在 server 日志里（`proxy could not check the API key`，同一段故障约 10 秒记一行）。
 
