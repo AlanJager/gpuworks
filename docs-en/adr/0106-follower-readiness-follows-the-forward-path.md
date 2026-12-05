@@ -1,6 +1,6 @@
 # ADR 0106: A Member That Does Not Lead Is Ready Only While It Can Hand Business to the Leader
 
-Date: 2026-12-02 · Status: Accepted; implemented
+Date: 2026-12-02 · Status: Accepted; implemented; decision 2 revised by [ADR 0109](0109-member-serving-state.md) decision 14 (2026-12-05, GWKS-781, proposed)
 
 ## Background
 
@@ -18,6 +18,8 @@ readyz said "send to me", yet business sent there was bound to fail or hang, and
 1. **A member that does not lead, observes a leader, and has its member route to that leader judged down answers `/api/v1/readyz` with 503 and the refusal code `leader_unreachable`.** The leader's answer is unchanged. The refusal code table already has this code, meaning the forward to the leader failed; no new code is added. `/healthz` says only that the process is alive and is not affected.
 
 2. **Without an observed leader readyz is unchanged and stays 200.** During an election every member is a non-leader and none observes a leader. If readyz answered 503 then, all three members would be not ready together. With HAProxy at `inter 2s fall 2 rise 2`, for example, the whole backend pool would be marked DOWN and come back only about 4 seconds after the new leader is elected: every election would become an outage of the whole entry, with an extra recovery delay. Business sent in that time already gets an immediate 503 `no_known_leader`, so readyz dropping as well would add nothing. GWKS-633 is a different case: the other members reach the leader and one member does not, and only that member should be taken out.
+
+   **2026-12-05 revision ([ADR 0109](0109-member-serving-state.md) decision 14, GWKS-781, proposed):** what this decision rejects is deciding by the observation's freshness. When this member's own database node has had no leader for longer than the tier's election timeout (at least 1 s), readyz answers 503 `no_known_leader`; when only the observation is stale and the node still has a leader, readyz answers 200 as this decision says. Reasons and cost are in ADR 0109 decision 14, "Relation to ADR 0106 decision 2".
 
 3. **The forward path is judged by a background probe whose verdict is cached; no request makes a network call for it.**
    - The member route gets a new path, `GET /_member/reach`. Like a forwarded request it first checks the member certificate and admission; the member it reaches answers 204 when it leads, and 503 with `not_the_leader` when it does not. The probe is not counted as a refusal.
@@ -49,8 +51,8 @@ readyz said "send to me", yet business sent there was bound to fail or hang, and
 - Tests: on a real in-process member route, a TCP relay that can be cut simulates dropped packets. They assert that a cut follower's readyz becomes 503 `leader_unreachable` within a bounded time and that business through it gets 503 at once instead of hanging, both back to 200 after recovery; the leader and the other follower stay 200 throughout; readyz is unchanged without an observed leader; a failed probe does not end a stream in progress; relayed agent sessions are ended once when the route stays down past an election and are not ended when a new leader is observed during the election after a leader kill, new agent connections are then refused, and sessions are untouched while the route carries; `/_member/` paths are unreachable on the public listener and answer only admitted members on the member route.
 - [ADR 0110](0110-session-migration.md) decision 10 (2026-12-04 amendment, GWKS-708) revises the wait of decision 5: the relayed sessions are ended on the down verdict itself, but no earlier than one leader-observation freshness (3 seconds, stretched by the tier) after the run's first failed probe started; when packets are dropped that is the verdict itself, and an election after the leader is killed still has that time. The leader also pings each session relayed over the member route itself and judges it gone in about 4 seconds. Decision 10.5 also revises this ADR's "a failed probe does not interrupt streams in flight": one failed probe still closes only idle connections, while the down verdict closes every connection to that leader, so forwards in flight get 503 `leader_unreachable` before their answer starts; the connections at both ends of the member route carry the same keepalive as the database member connections (an idle connection to a dead peer closed in about 4 seconds, stretched by the tier), without their `TCP_USER_TIMEOUT`.
 
-<!-- translation-source-sha256: 76a90c2eca1b42d3dbd232999bc6b2aee41e4198dd53650f6daf027bb6916029 # ADR 0106: A Member That Does Not Lead Is Ready Only While It Can Hand Business to the Leader -->
+<!-- translation-source-sha256: cdb93f8014993e65d8204028eebd54ed456011fdc7449bcf3b17a3cb985df1b3 # ADR 0106: A Member That Does Not Lead Is Ready Only While It Can Hand Business to the Leader -->
 <!-- translation-source-sha256: c0bf2312bb985c6ac0a016c436ea6cef6f58d4d17848a1aef21dc3f0f56f1dc8 ## Background -->
-<!-- translation-source-sha256: 6f1cd74c6ca803c2e9d64bf65ede3b47abbeab2809442baf2e8cb85a65913005 ## Decision -->
+<!-- translation-source-sha256: 11bef9aab665ce5caa69725b27dbeab4b1b81df70310efd6378cdd6a153e200e ## Decision -->
 <!-- translation-source-sha256: 78e579a8b25cbe91bc49829b844cd0a0d26042cb65ea0e2ec76c0e92db61720a ## Trade-offs -->
 <!-- translation-source-sha256: bd8cc6ad5905b3d7f83062ac2a53b2b82f5b76f140e6a10774e52a15143e8e00 ## Consequences -->
