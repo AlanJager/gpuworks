@@ -93,13 +93,13 @@ func TestNativeMaterialVerdictClosesOnlyProofsBeforeItsRepublication(t *testing.
 		proof := m.proveOnFirst(f, isReplicaReadback)
 		m.run(ctx)
 		m.afterProofPassEnds(t, ctx, proof, "startup")
-		m.assertProofClosed(t, proof, "startup")
+		m.assertProofClosed(t, proof, "startup", closeMaterialStartup)
 
 		m.settle(t, ctx)
 		retier()
 		proof = m.proveOnFirst(f, isReplicaReadback)
 		m.afterProofPassEnds(t, ctx, proof, "periodic")
-		m.assertProofClosed(t, proof, "periodic")
+		m.assertProofClosed(t, proof, "periodic", closeMaterialCheck)
 	})
 
 	t.Run("the restart check names the difference from the publication", func(t *testing.T) {
@@ -382,10 +382,12 @@ func (m *vetoMember) assertProofStands(t *testing.T, proof *vetoProof, stage str
 	}
 }
 
-func (m *vetoMember) assertProofClosed(t *testing.T, proof *vetoProof, stage string) {
+// assertProofClosed requires the verdict's own close (cause) after the proof:
+// an expiry alone, which a loaded machine can bring, does not count.
+func (m *vetoMember) assertProofClosed(t *testing.T, proof *vetoProof, stage string, cause admissionCloseCause) {
 	t.Helper()
-	if closes := m.causesSince(proof.closes); len(closes) == 0 || m.gate.Eligible() {
-		t.Fatalf("%s: a proof against the old publication was left open (closes %v, eligible=%v)", stage, closes, m.gate.Eligible())
+	if closes := m.causesSince(proof.closes); !slices.Contains(closes, cause) || m.gate.Eligible() {
+		t.Fatalf("%s: a proof against the old publication was not closed by its verdict (want %s, closes %v, eligible=%v)", stage, cause, closes, m.gate.Eligible())
 	}
 }
 
