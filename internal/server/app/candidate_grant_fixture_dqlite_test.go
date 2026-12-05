@@ -43,6 +43,10 @@ type candidateGrantFixture struct {
 	down   [3]atomic.Bool
 	mu     sync.Mutex
 	before func()
+	// intercept, when set, sees every request to the alias fixture's member
+	// endpoints first: index is the member, and an answer of true means it
+	// has handled the request.
+	intercept func(index int, w http.ResponseWriter, r *http.Request) bool
 }
 
 // The fixture owns actual authorized native voters and production mTLS batch

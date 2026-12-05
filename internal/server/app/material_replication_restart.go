@@ -30,6 +30,12 @@ var errMaterialSourceUnpublished = errors.New("material source has published no 
 // not a finding about material.
 var errMaterialInventoryUnpublished = errors.New("material inventory changed since its publication")
 
+// errMaterialRestartUnpublishedBytes is the restart check's verdict when this
+// member holds bytes its own publication does not list, as after an offline
+// edit of its own files (GWKS-766). It closes the member like any difference
+// from the publication; the full pass that follows republishes.
+var errMaterialRestartUnpublishedBytes = errors.New("material restart inventory differs from published bytes")
+
 // unpublishedMaterialClasses are the classes whose newly referenced bytes may
 // reach a member after the database reference does (ADR 0095, step 1).
 var unpublishedMaterialClasses = map[MaterialClass]bool{MaterialModelLogo: true}
@@ -168,8 +174,18 @@ func checkLocalRestartMaterial(ctx context.Context, dataDir string, st *store.St
 		return err
 	}
 	if !unpublished {
+		// Bytes the publication does not name have no canonical copy yet, as
+		// after an offline edit of this member's own files; that is the
+		// difference from the publication, not a lost copy.
+		listed := make(map[string]bool, len(manifest.Files))
+		for _, file := range manifest.Files {
+			listed[file.SHA256] = true
+		}
 		paths := make(map[string]string, len(inventory.Files))
 		for _, file := range inventory.Files {
+			if !listed[file.SHA256] {
+				return fmt.Errorf("%w: unpublished %s material", errMaterialRestartUnpublishedBytes, file.Class)
+			}
 			paths[file.SHA256] = filepath.Join(receiver.root, file.SHA256[:2], file.SHA256)
 		}
 		current, err := buildMaterialManifest(dataDir, inventory, paths, expected, receiver.memberID, pointer.SourceKey)
