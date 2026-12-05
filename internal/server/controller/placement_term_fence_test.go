@@ -82,15 +82,16 @@ func (p *fencePause) AfterInstanceTerminal(context.Context, provider.InferenceNo
 // the replica on its own, and a second write is a second replica on the same
 // card. ADR 0109 decision 2: until the old controller stops, the scheduling
 // transaction is checked against the leader and cannot commit
-// (「旧控制器停下之前，调度事务按 leader 校验、提交不了」); the placement
-// should be that transaction (store.WithSchedulingTx, commitSchedulingDecision).
+// (「旧控制器停下之前，调度事务按 leader 校验、提交不了」); the placement is
+// that transaction (commitSchedulingDecision).
 //
 // The two members are two stores on one database, each with its own
 // scheduling state, as two processes have. The old member's term stays live
 // throughout, as a member's does while its server process or its database
-// process is frozen long enough for another member to be elected: its controller is held between its decision and its
-// write (fencePause) while the new member begins its term, which advances
-// the scheduling generation, and places the replica.
+// process is frozen long enough for another member to be elected: its
+// controller is held between its decision and its write (fencePause) while
+// the new member begins its term, which advances the scheduling generation,
+// and places the replica.
 //
 // The replica's instance rows are written in the scheduling transaction
 // (store.CreateInstances through commitSchedulingDecision), which checks the
