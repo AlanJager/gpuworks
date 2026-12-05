@@ -1,6 +1,6 @@
 # ADR 0109: 成员服务状态只有一个所有者，就绪与业务准入是同一份快照的纯函数
 
-日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 1 末段「本成员自己让位」、决策 9）由产品负责人 2026-12-03 接受，决策 9 已按第 2b 步实施，决策 1 末段尚未实施；2026-12-04 的补充（决策 10，GWKS-707：资格确认的时序由存储档位推出，readyz 不等续期）由产品负责人 2026-12-04 定下要求，随修复一起实施；2026-12-04 的补充（决策 11，GWKS-707：没有答复的续期只在对等方仍回答本成员时承接，过期只由成功的续期重新打开）提议中，等产品负责人合入；2026-12-04 的补充（决策 2 末段「后台工作者的归属」，GWKS-705）提议中；2026-12-04 的补充（决策 12，GWKS-735：成员时钟与 leader 的偏差，测量并在超限时关闭就绪）由产品负责人 2026-12-04 接受，数值同日确认（产品负责人 2026-12-02 确认取舍中的五项决定；保留 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2，把决策 3 的探测收归本 ADR 的所有者并修正其混跑判定；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 中「每 500 ms 运行一次」的触发方式；为成员余量 `critical` 的情形修订 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md) 决策 5；与会话迁移 [ADR 0110](0110-session-migration.md) 配套）；归属表的 `benchmarks` 一行由 [ADR 0124](0124-benchmark-runs-queue-on-conflict.md) 新增（GWKS-473），提议中，待实施
+日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 1 末段「本成员自己让位」、决策 9）由产品负责人 2026-12-03 接受，决策 9 已按第 2b 步实施，决策 1 末段尚未实施；2026-12-04 的补充（决策 10，GWKS-707：资格确认的时序由存储档位推出，readyz 不等续期）由产品负责人 2026-12-04 定下要求，随修复一起实施；2026-12-04 的补充（决策 11，GWKS-707：没有答复的续期只在对等方仍回答本成员时承接，过期只由成功的续期重新打开）提议中，等产品负责人合入；2026-12-04 的补充（决策 2 末段「后台工作者的归属」，GWKS-705）提议中；2026-12-04 的补充（决策 12，GWKS-735：成员时钟与 leader 的偏差，测量并在超限时关闭就绪）由产品负责人 2026-12-04 接受，数值同日确认；2026-12-05 的补充（决策 13，GWKS-763：带迁移的集群升级里业务从真正停止到重新开放只用升级的拒绝代码）提议中，等产品负责人合入（产品负责人 2026-12-02 确认取舍中的五项决定；保留 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2，把决策 3 的探测收归本 ADR 的所有者并修正其混跑判定；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 中「每 500 ms 运行一次」的触发方式；为成员余量 `critical` 的情形修订 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md) 决策 5；与会话迁移 [ADR 0110](0110-session-migration.md) 配套）；归属表的 `benchmarks` 一行由 [ADR 0124](0124-benchmark-runs-queue-on-conflict.md) 新增（GWKS-473），提议中，待实施
 
 ## 背景
 
@@ -347,6 +347,46 @@
      leader 观察的新鲜、持有、资格确认的有效期、成员通道探测的判定用的是单调时钟（本 ADR 决策 1），不在清单里。
    - **与快照的关系。** 第 4 步之后 `ClockOffset` 是快照的一个字段（决策 1 的表），生产者就是 `Route` 的探测；第 5a 步 `Decide` 与 `Ready` 各加一项 `ClockOffset.State == closed → refuse(clock_skew)`，紧跟 `Route`。在那之前，本决策落在今天的 `probeLeaderRoute` 与 `wrap`（`refuseUnreachableLeader` 旁边）上。
 
+13. **带迁移的集群升级里，业务从真正停止到重新开放只用升级的拒绝代码（2026-12-05 补充，GWKS-763，提议中）。** 带迁移的滚动替换依次是 follower、follower、leader（ADR 0110 决策 11 第 6 项：这时不交接，原样替换 leader）。soak 三成员（`slow-storage`）上的一次 S10 带迁移滚动：
+
+   - **窗口之前约 26 s 业务已停，代码是 `proof_expired`。** 第二台 follower 停止之后，旧 leader 的续期再也凑不到核对物料的对等方：资格确认要求至少 ⌊n/2⌋ 个对等方核对本成员的物料（`app/cluster_join_material_ready_dqlite.go:184`），换上新程序、等待迁移的成员没有物料接收方，对每个物料请求回 503 `X-Gpuworks-Material-Refusal: receiver-not-started`（`app/closed_material_startup.go:18,96`）；续期走的批量读取把任何 503 当作 `errRemoteMaterialBatchUnavailable`（`app/material_transport_batch.go:183`），按 `materialPeerVote`（`app/cluster_join_material_ready_dqlite.go:292`）不投票。续期没有否定结论、对等方照常回答，按决策 9、11，接纳在上一次成功之后一个窗口 W（29 s）过期，之后旧 leader 回 503 `proof_expired`，直到它自己被替换：本次 17 s、36 个回答。升级的代码只在 `businessHandlerGate.clusterUpgrade` 为真时给出（`app/business_handler_gate.go:81`），而它只在成员启动的两处设置（`app/joined_classification.go:202,273`），业务开放的成员从不设置；这台成员的升级进度按它自己（旧程序）的迁移列表算，回 `idle`（`app/cluster_upgrade_progress.go:116-123`）。升级命令在替换 leader、等它回来、确认备份之后才说「进入维护窗口」，比旧 leader 停止晚约 9 s。
+   - **迁移完成之后约 8 s 回别的代码。** 启动期读维护阶段的循环一读到 `serving` 就清掉升级标记（`app/joined_classification.go:273`），之后还要装目录、跑第一次资格确认、装上代际、成员通道探测判通；这期间按决策 3 依次是 `proof_missing`、`no_business_generation`、`leader_unreachable`：本次三个成员共 41 个回答。
+   - **这是定义，不是故障。** 三个成员里两台换上新程序之后，剩下那台不论是不是 leader 都凑不到核对物料的多数（是 follower 时，它转发到的 leader 已经关闭），业务在第二台停止之后至多 W 就停。升级码只覆盖维护阶段不是 `serving` 的那一段，没有覆盖「多数成员已在等待迁移、本成员的资格确认因此续不上」与「阶段回到 `serving` 到业务真正打开」两段。
+
+   规则：
+
+   1. **等待迁移的成员在物料拒绝上说明原因。** 成员因程序比表结构新而等待集群升级时（分类得到 `ErrSchemaUpgradePending`，或缺扩展模块的迁移，`app/joined_classification.go:86,108`），以及启动时读到维护阶段为 `upgrading` 时，它的 503 `receiver-not-started` 另带一个头 `X-Gpuworks-Material-Awaiting: cluster-upgrade`；维护阶段为 `freezing`、`frozen`、`drained`、`recovering` 时不带（今天闸门把任何不是 `serving` 的阶段都当升级回答，这个混同不在本补充内，也不经这个头带到成员之间）。
+      - 标签不变：探测与清单核对的路径读这个标签，旧版本的发送方把不认识的标签当作否定结论（`app/material_transport.go:555` 的 `uninspectedMaterialRefusal`，否定结论按 `proof_failed` 立即关闭，没有宽限），换标签会让下一次混跑的旧 leader 立即撤下代际；多一个头，旧发送方不看（`newMaterialReceiverStatus` 只读两个拒绝头，`material_transport.go:348-360`）。
+      - 续期的批量读取今天不看 503 的头，第 2 条要它把这个头带回给资格确认（第 2e 步的一部分）。
+   2. **续期只被等待迁移的对等方挡住时，资格确认引起的拒绝改用升级码。**
+      - **条件。** 一次续期在对等方那一步没有凑够票、也没有否定结论，而且：回了上面那个头的对等方若都投了票，票数就够；问到的对等方里没有一个因别的原因不投票（连接被拒、超时、被窗口截止取消、不带这个头的 503 都算别的原因）。按对等方逐个记下结果，记在核对闭包里（`runCandidatePeerQuorum` 自己不留每个对等方的原因）；对冲的备份没有开始的对等方不计。续期在对等方那一步之前失败（本地核对、授予）的，不算。
+      - 满足条件时资格确认的工作者记下「被升级挡住」；下一次成功的续期、一次否定结论，或一次不满足条件的续期清掉它。所以第二台 follower 正在重启（一个对等方带头、另一个连不上）时不记；它以等待迁移的身份回来之后的下一次续期才记。
+      - **重启的空档。** 这一段什么都不记。若这台 follower 重启的时间超过 leader 剩下的续期窗口（W 减去从上一次成功续期到它停止的时间），接纳先过期，用户在升级码出现之前看到 `proof_expired`，直到它回来、下一次续期记下。不为盖住这一段放宽条件：连不上的对等方是在重启还是坏了，续期分不出来，放宽就会把真故障说成升级；这一段由第 4 条的公告事先说明，S10 的断言单独计它（见「验证」）。
+      - **记下期间，只替换资格确认失效引起的拒绝**：过期之前就绪余量 M 内 readyz 的 `proof_headroom`；接纳失效之后的 `proof_expired`，以及决策 9 的宽限期用完、代际撤下之后的 `proof_missing`、`proof_stopped`、`no_business_generation`。这些按窗口回答：503，`X-Gpuworks-Refusal: cluster_upgrade`，产品码 `CLUSTER_UPGRADE_IN_PROGRESS`，`Retry-After`，控制台得到升级进度页。
+      - 其余拒绝保留各自的代码。接纳仍有效时成员照常服务，升级只挡住续期，而续期在接纳过期之前不影响业务；这时的拒绝（`no_known_leader`、`leader_unreachable`、决策 7 的 507 `storage_full` 等）不是升级造成的，换成「正在升级」会把真故障藏起来。否定结论、要运维处理的状态（`member_revoked`、`identity_conflict`、`proof_not_eligible`、`clock_skew`、`target_not_current`、`forward_peer_not_admitted`）与进程停止（`stopping`）同样保留。接纳失效之后按 `Decide` 的次序，`no_known_leader`、`storage_full`、`leader_unreachable` 排在资格确认之后，本来就不会出现。成员之间的回答（`/_member/`、物料传输）保留各自的代码。
+      - 别的不变：决策 9 的宽限期照常（代际保留，过期前已接纳的请求跑完），决策 11 的承接照常，过期不重开。这一条对 leader 与 follower 一样：两台换上之后剩下的那台若是 follower，它自己的续期同样被挡住。
+      - 记下期间，本成员的升级进度回 `waiting`（而不是按自己的迁移列表得出的 `idle` 或 `rolling`），`business_open` 照实。
+      - **不设时限。** 有成员换上了新程序却一直没有进入窗口（运维手工换了两台、没有跑升级命令），剩下那台会一直回升级码：这与事实相符，集群确实停在升级中途，升级命令再跑一次就继续。挡住续期的对等方真的出了别的问题时，按上面的条件不记，回各自的代码。每次记下与清掉各记一行日志，带每个对等方的结果。
+   3. **重新开放时，升级码保持到业务真正打开。** 本进程因集群升级关闭过业务的成员（第 1 条那几种情形）读到维护阶段回到 `serving` 时不清掉升级标记，记下「重新开放中」；业务第一次真正打开时清掉：闸门的 `businessOpen()`（`app/business_handler_gate.go:138`，代际已装上且资格确认有效）第一次为真，在装上代际或资格确认成功的那一处判断，不等请求。
+      - 在此之前，第 2 条替换的那一组（`proof_expired`、`proof_missing`、`proof_stopped`、`no_business_generation`，readyz 的 `proof_headroom`），加上 `no_known_leader` 与转发路径上的 `leader_unreachable`（`app/member_forward.go:574`、`member_forward_reach.go:81`），按窗口回答：leader 刚被替换或正在选出，这两个是这一段预期的过渡，而且至多持续 W（见下）。其余回各自的代码：否定结论、要运维处理的状态、`stopping`，以及决策 7 的 507 `storage_full`。成员之间的回答保留各自的代码。
+      - 出现否定结论或要运维处理的状态时立即清掉。
+      - 读到 `serving` 之后一个窗口 W（`standard` 15 s，`slow-storage` 29 s）还没打开时清掉：之后回各自的代码，打不开的原因（没有 leader、到不了 leader、资格确认失败）不躲在「正在升级」后面。
+   4. **升级命令的公告与实际中断对齐（企业仓库，随后）。** 表结构要变、成员替换到不再留下能核对物料的多数时（三个成员时是第二台），命令在开始替换这一台之前就说业务将在它停止之后至多 W 停止、直到迁移完成，并从这一刻起算最后一行的「业务不可用约」。真正进入窗口（`begin`）仍在全部替换之后：`begin` 要求每个成员都报告了这份迁移列表（`store/cluster_upgrade_status.go:77`），旧程序不能在迁移过的表结构上继续运行。
+
+   **前提：** 第 2 条要在旧程序上生效：作判断的是还没被替换的那台，所以只有起点版本已含本补充的滚动才在保证之内（与 ADR 0110 决策 11 第 6 项同一个前提）；第 1 条要在目标版本上（等待迁移的是新程序）。第 3 条只要求目标版本含本补充。从不含它的版本升上来的那一次，窗口之前照旧是 `proof_expired`，重新开放的尾巴已是升级码。
+
+   **只在内存里：** 第 2 条是资格确认工作者的一个状态，第 3 条是闸门上已有的升级标记换一个清除时机加一个截止时刻；第 1 条是成员之间的一个响应头。不新增持久化事实，不改公开的线格式，客户端看到的码与头都是窗口里已有的。
+
+   **与其他决策的关系：**
+   - 决策 3：`Decide` 与 `Ready` 的判断与次序不变，第 2、3 条只替换给出的拒绝代码。「各状态下的确切说法」中「资格确认过期」一条在第 2 条的条件下改为升级码。决策 3 第一处例外（就绪余量 M 内 readyz 先 503、业务仍被处理）在第 2 条的条件下，readyz 的代码是 `cluster_upgrade`；这 M 内 `gpuworks cluster status` 会把这台显示为因升级关闭（`status_business_observation.go:51`），而业务还在处理，至多 M 之后业务也关闭。
+   - 决策 9、11：不变，见第 2 条。
+   - 决策 1：所有者落地后（第 4 步），快照多一个字段 `UpgradeHold`（`none`、`blocked`、`reopening`），`blocked` 的生产者是资格确认的工作者，`reopening` 的生产者是启动期读维护阶段的循环（置上）与代际装配（清掉）；它不是 `Decide` 里的一项拒绝，只决定拒绝时用哪个代码。决策 1 表中 `Maintenance` 一行不变。
+
+   **不采用：**
+   - **让等待迁移的成员照常回答物料核对**，旧 leader 一直服务到它自己被替换。等待中的成员不打开业务库（表结构比程序旧），而物料接收方回答私有字节之前要为请求方做一次新鲜的多数写入（ADR 0115 决策 4）；在没有业务库的成员上另做这一步，改动大且碰安全门，收益只是把中断缩短不到一个 W，窗口照样有。有需要时另立。
+   - **按库里的升级报告判断**（续期失败时读 `cluster.upgrade.member:*`，多数成员报告了比自己新的迁移列表就用升级码）：不改成员间的头，但说的是相关而不是原因，一个报告了新程序却因别的原因不投票的成员也会被说成升级；头来自挡住续期的那些回答本身。
+   - **只改升级命令的公告、或让命令在替换第二台之前就进入窗口**：只改公告时，用户看到的仍是 `proof_expired` 与 `proof_missing`，期望的第一条不满足，作为第 4 条保留；提前进入窗口做不到，见第 4 条。
+
 ## 不采用的方案
 
 - **观察不到 leader 超过新鲜期时 readyz 回 503 `no_known_leader`**（本 ADR 的初稿）。新鲜期是 3 s，只在延迟超过 50 ms 时放大（`storagetier/tier.go:243-249`）。一个成员在选举期间的观察空档 = 距上次成功（最多 0.5 s 加一次尝试）+ 无 leader 的时间 + 等下一次成功（最多 0.5 s）；readyz 503 的窗口 W = 空档 − 新鲜期。在部署说明的 HAProxy `inter 2s fall 2 rise 2` 后面，W ≤ 2 s 不会被摘，2–4 s 有 (W−2)/2 的概率被摘，≥ 4 s 一定被摘，摘掉后 `rise 2` 再加 2–4 s：
@@ -433,6 +473,12 @@
 
 - **承接的条件与过期不重开**（决策 11）：假时钟与真实的 `Reprove`，每次续期回没有答复（没有 leader）。对等方都不回答时，`proof_headroom` 在 W − M 出现、持续不少于 `fall × inter`，接纳在 W 关闭，到 4W 都不再打开；对等方回答时，同样的续期序列让接纳一直保持；对等方先不回答、接纳过期之后又回答时，没有答复的续期不重新打开，只有一次成功的续期打开。每一项都先在 PR 1 上失败（在 PR 1 的代码上补一个空的对等方回答注入点，行为照旧）。对等方计数（不少于 ⌊n/2⌋、任何 HTTP 回答都算、请求以 I 为限）用真实的成员 mTLS 与 httptest 监听器测；带 `dqlite` 标签的三成员测试走生产的拨号，让对等方监听器断开连接，断言没有多数时日志写出原因代码与每个对等方的错误。进行中的续期：对等方回答时接纳越过截止保持，对等方不回答时在截止关闭，对等方停止回答后在最近一次回答 + W 关闭（在没有后台确认的代码上失败）；过期之后对等方一直回答，没有答复的续期也不重新打开。
 
+- **升级的拒绝代码**（决策 13，第 2e 步，先在 master 上失败）：
+  - 等待迁移的成员（分类得到 `ErrSchemaUpgradePending`，或启动时阶段为 `upgrading`）对物料请求回 503 `receiver-not-started` 并带 `X-Gpuworks-Material-Awaiting: cluster-upgrade`；阶段为 `frozen`、`recovering` 等与因别的原因关闭的成员不带。批量读取与探测路径都把这个头带回。混跑：旧接收方不带头、旧发送方不认识头，两种都仍算没有答复，不是否定结论。
+  - 假时钟与真实的 `Reprove`，三成员：两个对等方都回这个头时记下「被升级挡住」，过期之前 readyz 的 `proof_headroom`、过期之后业务请求、agent 接入与 readyz 都回 503 `CLUSTER_UPGRADE_IN_PROGRESS`、`X-Gpuworks-Refusal: cluster_upgrade` 与 `Retry-After`，宽限期用完、代际撤下之后同样；代际在宽限期内照常保留（决策 9）；一次成功的续期恢复业务并清掉。接纳仍有效时（过期之前）`no_known_leader`、`leader_unreachable` 与 507 `storage_full` 保留各自的代码。一个对等方带头、另一个连接被拒时不记，仍是 `proof_expired`。否定结论回它自己的代码。升级进度在记下期间回 `waiting`。
+  - 重新开放：维护阶段读到 `serving` 之后，代际装上、资格确认有效之前，业务请求、readyz、`no_known_leader` 与转发路径上的 `leader_unreachable` 都回升级码，507 `storage_full` 保留它自己的代码；`businessOpen()` 第一次为真时清掉，不需要有请求；W 之内没打开时回各自的代码；`member_revoked` 立即回它自己的代码；成员之间的回答保留各自的代码。外层链契约表加「被升级挡住」与「重新开放中」两行。
+  - L4 S10 的断言 a 按本决策收紧，从第二台 follower 停止起算，不从它回来起算：从它停止之后旧 leader 的第一个非 200 的业务回答，到迁移完成后第一个 200，每个 503 都是 `CLUSTER_UPGRADE_IN_PROGRESS`，唯一的例外是重启空档里的 `proof_expired`：它只允许出现在这台 follower 以等待迁移的身份第一次回答物料请求之前，且不早于 leader 上一次成功续期 + W（从 leader 日志取）；空档里的条数与时长单独报告。正在停止或重启的那台连不上不算回答。起点版本含本补充时才判第 2 条，否则只判第 3 条。
+
 ## 实施
 
 本 ADR 合入后按决策 8 的步骤实施，每一步一个 PR，每个 PR 先写在 master 上失败的测试，再改代码：
@@ -441,6 +487,7 @@
 - 第 2 至第 5 步、第 7 步各一个 PR；第 5 步的 5a 与 5b 分开；第 2b 步（决策 9）一个 PR，不依赖所有者，可在第 2 步之后任何时候做，含闸门按同一代际重新打开与宽限期内控制器的停启。决策 10 一个 PR（GWKS-707），决策 11 在它之上一个 PR，都不依赖所有者；它与第 2b 步都改资格确认与 gate，后合入的一方在前者之上调整（宽限期改取档位的 W）。
 - 第 2c 步（决策 2 末段「后台工作者的归属」）一个 PR（GWKS-705），不依赖所有者。
 - 第 2d 步（决策 12）一个 PR（GWKS-735），不依赖所有者；控制台成员卡片的显示随后在企业仓库做。
+- 第 2e 步（决策 13）一个 PR（GWKS-763），不依赖所有者；升级命令的公告（决策 13 第 4 条）随后在企业仓库做。
 - 第 6 步与 ADR 0110 的第 3 步同一个 PR 或相邻落地：领导处理器、`EndSessions`、兜底与取代 `observeLeaderOnce` 的电平关闭要一起换掉。
 - 每一步的 PR 写明在本地跑了什么、带标签的测试与 L2 在哪里跑（企业仓库的流水线，`GPUWORKS_TEST_STRICT=1`），以及「代价」一节要求的测量。
 
@@ -449,4 +496,5 @@
 - 文档（同一改动里同步 `docs-en` 同路径页面并更新哈希标记）：[控制面集群的行为与边界](../explanation/control-plane-cluster.md#故障时的行为)写明 readyz 的不变式与三处例外、成员只在服务单元下受支持与 helper 退出后的恢复路径；落地 5b 时拒绝代码表中只出现在 readyz 的代码只保留 `proof_headroom`；[API 参考](../reference/api.md)中 readyz 的说明随之更新并重新生成 `aihelper/apidocs_gen.go`（`make api-docs`，今天它说「业务库不可读……时 503」）；`CONTEXT.md` 增加「成员服务状态」词条；[故障排查](../how-to/troubleshooting.md)中「服务端主机的磁盘已满」补上集群成员的情形（级别、交接、507、日志缺口与指标丢弃、释放空间后的恢复）。ADR 0064 决策 5 已加一行指向本 ADR（随本 ADR 合入）。
 - ADR 0106 的探测与判定规则保留（混跑判定按决策 1 修正），归属改到所有者；决策 2 保留。ADR 0096 的退役机制不变，触发由电平改为边沿。
 - 决策 12：[控制面集群的行为与边界](../explanation/control-plane-cluster.md)写明成员时钟的要求（与 leader 相差不超过 30 s，超过 5 s 告警）、拒绝代码表加 `clock_skew`；[API 约定](../reference/api-conventions.md)的错误码表加 `CLUSTER_CLOCK_SKEW`；[API 参考](../reference/api.md)的 healthz 字段加 `clock_offset` 并重新生成 `aihelper/apidocs_gen.go`；`CONTEXT.md` 增加「成员时钟偏差」词条。
+- 决策 13：[控制面集群的行为与边界](../explanation/control-plane-cluster.md#升级集群的表结构)的「窗口内的回答」扩展到从业务停止到重新打开的整段（「直到最后一台被替换，业务都还在」一句与今天的行为不符，已随本补充的 PR 改正为第二台换上之后至多一个资格确认窗口业务就停止）。
 - 会话怎么结束、Online 怎么判定、离线写入归会话迁移 ADR（0110）。存储后端怎么选留给 ADR 0080；`memberstate` 不依赖构建标签，0080 落地时不需要再动它。
