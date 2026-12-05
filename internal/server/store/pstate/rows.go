@@ -141,6 +141,27 @@ type NodeHold struct {
 // TableName names the table.
 func (NodeHold) TableName() string { return "pstate_node_hold" }
 
+// ActionRestriction is one row of an owner's action restrictions
+// (pstate_action_restriction, ADR 0101 decision 5): the actions of one
+// namespace (Extension, "" for the core's) that one account (UserID) of
+// TenantID may take, UserID 0 standing for every account of the tenant.
+// The row names the tenant and the account by id; it is the pushing
+// extension's configuration, kept with the rest of pushed state.
+//
+// Ownership: platform.
+type ActionRestriction struct {
+	Owner     string `gorm:"primaryKey;size:64"`
+	TenantID  int64  `gorm:"primaryKey;autoIncrement:false"`
+	UserID    int64  `gorm:"primaryKey;autoIncrement:false"`
+	Extension string `gorm:"primaryKey;size:32"`
+	// Allow is read and written whole, never queried by its contents: a
+	// JSON array of the sorted action names (ActionSet).
+	Allow ActionSet `gorm:"type:text;not null"`
+}
+
+// TableName names the table.
+func (ActionRestriction) TableName() string { return "pstate_action_restriction" }
+
 // Banner is one banner of an owner (pstate_banner).
 //
 // Ownership: platform.
@@ -287,6 +308,6 @@ func Models() []any {
 	return []any{
 		&Owner{}, &AvailabilityTable{}, &AvailabilityRow{}, &AvailabilityStep{}, &AvailabilityLimit{},
 		&FleetCapacity{}, &CapacityStep{}, &CapacityKeep{}, &NodeHold{}, &Banner{}, &BannerStep{}, &Attestation{},
-		&NoticeParam{}, &Down{}, &Override{}, &Clock{}, &Marker{},
+		&NoticeParam{}, &Down{}, &Override{}, &Clock{}, &Marker{}, &ActionRestriction{},
 	}
 }
