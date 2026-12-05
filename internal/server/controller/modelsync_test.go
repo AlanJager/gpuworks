@@ -74,6 +74,10 @@ func (h *modelSyncHub) CopyModelPath(ctx context.Context, req proto.ModelSyncCop
 	}
 	copyFn := h.copyFn
 	h.mu.Unlock()
+	// The target agent refuses a listen outside its model directory.
+	if _, err := proto.CleanModelSyncTargetPath(req.TargetPath); err != nil {
+		return proto.ModelSyncCopyResult{}, err
+	}
 	if copyFn != nil {
 		return copyFn(ctx, req)
 	}
@@ -696,7 +700,9 @@ type probingHub struct {
 
 func (h *probingHub) ProbeModelPath(_ context.Context, req proto.ModelSyncCopyRequest) error {
 	h.probed = append(h.probed, req)
-	return nil
+	// The probe opens a listen on the target, which refuses the same paths.
+	_, err := proto.CleanModelSyncTargetPath(req.TargetPath)
+	return err
 }
 
 // A target row left by a path registration holds an absolute path, which the
