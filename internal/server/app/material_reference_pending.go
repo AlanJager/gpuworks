@@ -4,6 +4,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -52,5 +53,25 @@ func (a *App) materialReferencesPendingObserved(now time.Time, pending []string)
 	if report {
 		a.log.Warn("cluster material references are pending replication; no member has published their bytes to this member yet",
 			"pending", len(pending), "example", slices.Min(pending), "pending_for", now.Sub(since).Round(time.Second).String())
+	}
+}
+
+// unmanagedTokenizerRunsObserved reports the server-origin benchmark runs one
+// full pass found naming a tokenizer file no member's artifact directory
+// holds. They were created before the create endpoint refused such a
+// reference; they are not material and close nothing, so this line is how an
+// operator learns of them (ADR 0095, addendum of 2026-12-05).
+func (a *App) unmanagedTokenizerRunsObserved(now time.Time, runs []uint) {
+	report, ended, since := a.unmanagedTokenizerRuns.observe(now, len(runs))
+	if a.log == nil {
+		return
+	}
+	if ended {
+		a.log.Info("no benchmark run names an unmanaged server tokenizer file any more", "was_present_for", now.Sub(since).Round(time.Second).String())
+		return
+	}
+	if report {
+		a.log.Warn("benchmark runs name a server tokenizer file outside the benchmark artifact directory; they are not replicated and cannot run again",
+			"runs", len(runs), "example_run_id", strconv.FormatUint(uint64(slices.Min(runs)), 10), "present_for", now.Sub(since).Round(time.Second).String())
 	}
 }

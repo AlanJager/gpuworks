@@ -646,6 +646,7 @@
     "BENCHMARK_TOKENIZER_EMPTY": "Tokenizer 文件为空。",
     "BENCHMARK_TOKENIZER_UNSUPPORTED": "该文件不是受支持的 tokenizer.json。",
     "BENCHMARK_TOKENIZER_SOURCE_INVALID": "未知的 Tokenizer 来源；自动来源仅托管实例可用。",
+    "BENCHMARK_TOKENIZER_NOT_MANAGED": "server 发起的评测只能用上传的 Tokenizer，节点发起的用节点上的路径，{{tokenizer_ref}} 都不是。请上传，或改用仓库或目标自带的 Tokenizer。",
     "BENCHMARK_TARGET_SNAPSHOT_FAILED": "保存被测对象快照失败。",
     "BENCHMARK_DATASET_RETIRED": "ETO WebShop 已移除，不能用于新建或重跑。",
     "BENCHMARK_AGENTIC_CONFIG_INVALID": "Agentic 合成负载参数无效：{{detail}}",

@@ -262,6 +262,13 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		}
 		req.TokenizerRef = resolved
 	}
+	// The stored reference is the one checked: no surrounding space for a
+	// reader to strip differently.
+	req.TokenizerRef = strings.TrimSpace(req.TokenizerRef)
+	if err := a.checkBenchmarkTokenizerFile(req.TokenizerRef, req.LoadOrigin); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if datasetConfig.Kind == "agentic" {
 		if strings.TrimSpace(req.TokenizerRef) == "" {
 			writeProductError(w, 400, ErrorBenchmarkAgenticTokenizer, "agentic workload requires a tokenizer: upload a tokenizer.json or name the model repository", nil)

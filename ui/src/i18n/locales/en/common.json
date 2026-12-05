@@ -646,6 +646,7 @@
     "BENCHMARK_TOKENIZER_EMPTY": "The tokenizer file is empty.",
     "BENCHMARK_TOKENIZER_UNSUPPORTED": "The file is not a supported tokenizer.json.",
     "BENCHMARK_TOKENIZER_SOURCE_INVALID": "Unknown tokenizer source; automatic resolution also needs a managed target.",
+    "BENCHMARK_TOKENIZER_NOT_MANAGED": "Server-sent runs use only uploaded tokenizers, node-sent runs a node path; {{tokenizer_ref}} is neither. Upload it, or pick a repository or the target's tokenizer.",
     "BENCHMARK_TARGET_SNAPSHOT_FAILED": "Failed to snapshot the benchmark target.",
     "BENCHMARK_DATASET_RETIRED": "ETO WebShop has been removed and cannot be used for new runs or reruns.",
     "BENCHMARK_AGENTIC_CONFIG_INVALID": "The Agentic synthetic workload configuration is invalid: {{detail}}",

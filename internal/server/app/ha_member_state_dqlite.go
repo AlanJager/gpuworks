@@ -38,6 +38,9 @@ type memberState struct {
 	// materialReferencesPending says since when full passes have found
 	// database references this member has not received (ADR 0095).
 	materialReferencesPending materialReferencePendingNotice
+	// unmanagedTokenizerRuns says since when full passes have found
+	// server-origin benchmark runs whose tokenizer no member keeps.
+	unmanagedTokenizerRuns materialReferencePendingNotice
 
 	// entryCheck observes whether this process may hold the cluster entry.
 	// Nil leaves a business-ready member in the candidate set.

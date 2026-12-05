@@ -34,12 +34,13 @@ func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st
 	return replicateRequiredMaterialsObserving(ctx, dataDir, st, bundle, installedDigest, forceInstall, onChange, log, beforeWarmBatch, nil, nil)
 }
 
-// replicateRequiredMaterialsObserving is a full pass that also hands the
-// references this member has not received to onPending, once its scan is done,
-// and calls onPublished once a new manifest of this member is committed as
-// its publication, before anything is installed on the peers. A pass whose
+// replicateRequiredMaterialsObserving is a full pass that also hands its
+// scan to onScan once the scan is done (the references this member has not
+// received, and the benchmark runs whose tokenizer no member keeps), and calls
+// onPublished once a new manifest of this member is committed as its
+// publication, before anything is installed on the peers. A pass whose
 // manifest is the one already published does not call it.
-func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger, beforeWarmBatch func(context.Context) error, onPending func([]string), onPublished func()) error {
+func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger, beforeWarmBatch func(context.Context) error, onScan func(MaterialInventory), onPublished func()) error {
 	changed := false
 	markChanged := func() {
 		if !changed {
@@ -61,8 +62,8 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 	if err := checkOwnPublishedMaterialPending(ctx, dataDir, st, routeID, localKey, expected, inventory.Pending); err != nil {
 		return err
 	}
-	if onPending != nil {
-		onPending(inventory.Pending)
+	if onScan != nil {
+		onScan(inventory)
 	}
 	local, err := persistLocalMaterialInventory(ctx, dataDir, st, routeID, inventory)
 	if err != nil {

@@ -33,7 +33,7 @@ For external endpoints, prepare the address, model name, and required API key. S
    A GGUF weight repository may lack independent tokenizer files. For example, the Strata template uses a commit-pinned `api.tokenizer_ref` to name the base model's tokenizer.
    The evaluation saves the resolved reference; a template never overrides a manually selected source. For an external endpoint, **Automatic** uses only the endpoint's own tokenize endpoints.
    You can also use only the **Inference service (de)tokenize endpoints** (if it is unavailable the evaluation stops before inference rather than switching sources), name a model repository (`org/repo`),
-   or upload `tokenizer.json` / `tiktoken.model`.
+   or upload `tokenizer.json` / `tiktoken.model`. When a run created through the API is sent from the server, the file can only be the path `POST /api/v1/benchmarks/tokenizers/import` answered; any other server path answers 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`. A run sent from a node may name an absolute path on that node.
 4. Review warmup, request timeout, output policy, experience thresholds, and per-request details in **Advanced Settings**. To view individual timelines in the report, enable **Keep per-request details** and set the capacity.
    If every warmup request fails transiently (network interruption, 408/429, or recoverable 5xx),
    recovery waits up to 6 minutes (or the request timeout, if longer), sending one probe every 5 seconds. Authentication and parameter errors stop immediately.
@@ -160,7 +160,7 @@ Information that cannot be obtained automatically from external endpoints, such 
 images, and startup arguments. Configuration values cannot substitute for logs or profiler evidence of the kernel actually running.
 
 <!-- translation-source-sha256: f9739b38f9f61cd86aadbd5a826ad69c9d2be2d06af88ef48c6ce0da975faf06 # Run Evaluations and Interpret Reports -->
-<!-- translation-source-sha256: f0edfa37cd04f9dfe0be64f577997bfdad097b4469ad4d3e302005c5a60ca031 ## Create and Complete an Evaluation Run -->
+<!-- translation-source-sha256: 548744fe367dcbe8201879c8646671970e8cd165a19196f15fafbfd2c9a2a124 ## Create and Complete an Evaluation Run -->
 <!-- translation-source-sha256: 31e536c2a0ab236e8edb522663d6ea858d86f46947b21739891a061b81312a0e ## Metric Definitions -->
 <!-- translation-source-sha256: 871cc2986b1a6760bc8e1ecc6f88d9a205d64ae4ead29ea543600667846329a3 ## Advanced Settings -->
 <!-- translation-source-sha256: ccc5f7a7ffa359583469d7f8fbb4edb89fc3eb27359ca9031ad7ce3825f316ba ### Choose a Load Mode -->

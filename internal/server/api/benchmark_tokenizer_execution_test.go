@@ -29,6 +29,18 @@ func benchmarkTestTokenizer(t *testing.T) string {
 	return path
 }
 
+// benchmarkArtifactTokenizer is a tokenizer in a server's benchmark artifact
+// directory under the name upload gives it: the only file a server-origin
+// create accepts.
+func benchmarkArtifactTokenizer(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "tokenizer-test.json")
+	if err := os.WriteFile(path, []byte(`{"model":{"vocab":{"a":0,"b":1}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestServerBenchmarkPersistsTokenizerFailureWithoutMeasurements(t *testing.T) {
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {

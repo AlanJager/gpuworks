@@ -10,13 +10,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -37,6 +37,11 @@ type MaterialInventory struct {
 	// covers them; whether another member's publication does is the
 	// readiness proof's question, not the scan's (ADR 0095).
 	Pending []string
+	// UnmanagedTokenizerRuns lists the server-origin benchmark runs whose
+	// tokenizer names a file that is not shaped like one a server keeps: bad
+	// data the create endpoint now refuses. They are not material and not a
+	// verdict, only reported (ADR 0095, addendum of 2026-12-05).
+	UnmanagedTokenizerRuns []uint
 }
 
 // CheckCoverage rejects a transfer or archive plan that omitted a required
@@ -358,30 +363,27 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	}
 	artifactRoot := filepath.Join(root, "benchmark-artifacts")
 	for _, run := range runs {
-		if strings.HasPrefix(run.TokenizerRef, "artifact://") {
-			name := strings.TrimPrefix(run.TokenizerRef, "artifact://")
-			if filepath.Base(name) != name || strings.ContainsAny(name, "/\\\x00") || !strings.HasPrefix(name, "tokenizer-") || !strings.HasSuffix(name, ".json") {
-				return MaterialInventory{}, errors.New("invalid uploaded tokenizer reference")
-			}
-			path, err := contained(MaterialBenchmarkInput, artifactRoot, name)
-			if err != nil {
-				return MaterialInventory{}, err
-			}
-			if path == "" {
-				continue
-			}
-			if err := add(MaterialBenchmarkInput, path); err != nil {
-				return MaterialInventory{}, err
+		// Only a server-origin reference shaped like a tokenizer a server
+		// keeps is material. The engine, a repository, whatever a node reads
+		// and a path no server wrote are not: what follows from the replicated
+		// row alone is the same on every member, so it is no verdict on one
+		// (ADR 0095, addendum of 2026-12-05). A managed reference keeps every
+		// check.
+		file, named := benchrun.TokenizerFileRef(run.TokenizerRef)
+		if !named {
+			continue
+		}
+		if !benchrun.ManagedTokenizerRef(file, run.LoadOrigin) {
+			if benchrun.ServerReadsTokenizer(run.LoadOrigin) {
+				result.UnmanagedTokenizerRuns = append(result.UnmanagedTokenizerRuns, run.ID)
 			}
 			continue
 		}
-		if strings.HasPrefix(run.TokenizerRef, "hf://") || strings.HasPrefix(run.TokenizerRef, "ms://") {
-			continue
+		ref := reference(file)
+		if name, ok := benchrun.ArtifactTokenizerName(file); ok {
+			ref = name
 		}
-		if reference, err := url.Parse(run.TokenizerRef); err == nil && (reference.Scheme == "http" || reference.Scheme == "https") {
-			continue
-		}
-		path, err := contained(MaterialBenchmarkInput, artifactRoot, reference(run.TokenizerRef))
+		path, err := contained(MaterialBenchmarkInput, artifactRoot, ref)
 		if err != nil {
 			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkInput, err)
 		}

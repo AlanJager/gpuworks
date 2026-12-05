@@ -216,6 +216,7 @@ grep -E 'closed business admission|candidate material proof (failed|succeeded)' 
 | 代码 `cluster_identity_conflict`；日志同上，其中 `err_class=identity_conflict` | 这个成员连到的数据库属于另一个集群，或数据库的协议版本与这个程序的不同 | 核对该成员的集群身份文件和数据库地址是否指向本集群；各成员的程序版本是否一致 |
 | 代码 `proof_missing`，日志里没有 `closed business admission` | 成员刚启动，还没有完成第一次资格确认 | 等几秒；一直不变再看同一条日志里的 `failure_stage` |
 | 多个成员同时拒绝：响应头先有一次 `proof_expired`，之后一直是 `proof_missing`；日志 `closed business admission caller=proof_expired` | 这些成员的资格确认完成不了，手里的确认用完了 | 看这些成员日志里 `candidate material proof failed` 一行的 `failure_stage` 和 `err_class` 定位原因。“成员已被撤销但仍在数据库的成员集合里”不是原因：这一版里撤销只发生在从备份恢复时，恢复出来的是只有一个成员的集群，其余成员重新加入 |
+| 三个成员同时一直回 `proof_missing`；日志 `candidate material proof failed` 的 `failure_stage=consumer_references`，物料同步报 `benchmark-input material: material reference escapes its managed directory` 或 `required material files are missing: benchmark-input benchmark-artifacts/engine:` | 旧版本把评测的 `tokenizer_ref` 都当作 server 的文件：创建评测时直接填了 server 上评测物料目录以外的路径、用了目标自带的分词器（`engine:`）或节点上的路径，复制库里的这一行让每个成员的资格确认都失败 | 升级到不把这些引用当物料的版本，下一轮资格确认后成员恢复，不需要删数据。升级后日志里的 `benchmark runs name a server tokenizer file outside the benchmark artifact directory` 列出条数和一个评测 ID：这些评测不会再执行，按需删除；新建评测时 server 发起的负载只能用经上传得到的分词器，否则回 400 `BENCHMARK_TOKENIZER_NOT_MANAGED` |
 
 
 ## 节点掉线后的自愈与 recovery
