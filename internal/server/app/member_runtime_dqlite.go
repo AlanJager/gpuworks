@@ -192,6 +192,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		// not ready neither serves nor forwards.
 		r.forward.local = memberServiceHandler(next, a, r.refusals)
 		r.forward.agents = newMemberAgentRelay(r.forward, a.hub)
+		a.hub.SetReconnectGrace(memberReconnectGrace(r.forward))
 		r.forward.answers = a.memberAnswerer
 		r.forward.files = a.memberFileReceiver
 		if r.route != nil {

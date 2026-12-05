@@ -107,6 +107,9 @@ type memberForward struct {
 	done   chan struct{}
 
 	observed atomic.Pointer[memberLeaderObservation]
+	// attempts numbers each leader observation as it starts, failed ones
+	// included (memberLeaderObservations).
+	attempts atomic.Uint64
 	// reach is the verdict on the route to the observed leader
 	// (member_forward_reach.go); nil while there is none.
 	reach atomic.Pointer[memberReach]
@@ -126,6 +129,8 @@ type memberForward struct {
 type memberLeaderObservation struct {
 	leader uint64
 	at     time.Time
+	// seq is the attempt number the observation started with.
+	seq uint64
 }
 
 func newMemberForward(log *slog.Logger, refusals *businessRefusals, leader func(context.Context) (uint64, error), sessions func() int, drop func()) *memberForward {
@@ -482,6 +487,7 @@ func (f *memberForward) observeLeaderOnce(ctx context.Context) {
 	if f.leader == nil {
 		return
 	}
+	seq := f.attempts.Add(1)
 	attempt, cancel := context.WithTimeout(ctx, memberLeaderObserveTimeout)
 	leader, err := f.leader(attempt)
 	cancel()
@@ -491,7 +497,7 @@ func (f *memberForward) observeLeaderOnce(ctx context.Context) {
 		return
 	}
 	now := time.Now()
-	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: now})
+	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: now, seq: seq})
 	f.hold.reconsider("leader_observed")
 	id := f.memberID()
 	closed := 0
