@@ -3,17 +3,27 @@ import { lastSessionChange, subscribeSessionChanges } from "../session";
 type ChangeStream = {
   addEventListener(topic: string, listener: EventListener): void;
   removeEventListener(topic: string, listener: EventListener): void;
+  /** Ask the shared stream to reconnect now instead of at its scheduled time. */
+  retryNow(): void;
   close(): void;
 };
 
+/** Whether the change stream delivers ("open") or is reconnecting ("down"). */
+export type ChangeStreamState = "open" | "down";
+
 /** Fall back to one native stream per page when the browser cannot run a shared worker. */
-export function openChangeStream(onError: (response?: Response) => void): ChangeStream {
+export function openChangeStream(onError: (response?: Response) => void, onState: (state: ChangeStreamState) => void = () => {}): ChangeStream {
   function native() {
     const source = new EventSource("/api/v1/events");
-    source.onerror = () => onError();
+    source.onerror = () => { onState("down"); onError(); };
+    source.onopen = () => onState("open");
     return source;
   }
-  if (typeof SharedWorker === "undefined") return native();
+  if (typeof SharedWorker === "undefined") {
+    // Without a shared worker the page's own EventSource reconnects by itself.
+    const source = native();
+    return Object.assign(source, { retryNow() {} });
+  }
 
   const listeners = new Map<string, Set<EventListener>>();
   const events = new EventTarget();
@@ -55,6 +65,10 @@ export function openChangeStream(onError: (response?: Response) => void): Change
           onError(Response.json({ code: data.code }, { status: data.status }));
           return;
         }
+        if (data.stream) {
+          onState(data.stream === "open" ? "open" : "down");
+          return;
+        }
         const event = new MessageEvent<string>(data.topic, { data: data.data });
         events.dispatchEvent(event);
       };
@@ -91,6 +105,10 @@ export function openChangeStream(onError: (response?: Response) => void): Change
       }
       events.removeEventListener(topic, handler);
       fallback?.removeEventListener(topic, handler);
+    },
+    retryNow() {
+      if (port) port.postMessage({ retry: true });
+      else if (fallback) useNative();
     },
     close() {
       closed = true;
