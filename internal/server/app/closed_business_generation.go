@@ -59,18 +59,26 @@ func (g *closedBusinessGeneration) BeginStop() {
 			g.cancel()
 		}
 		if g.requests != nil {
-			// New requests are refused from here on; the admitted ones
-			// run out their drain. A stopping process drained its requests
-			// already (ADR 0112), so it cuts what is left at once.
-			bound := generationRequestDrain
-			if g.owner.serverStopping() {
-				bound = 0
-			}
-			g.requests.drain(bound)
+			// New requests are refused from here on; the admitted ones run
+			// out the same drain on a stop as on a withdraw (ADR 0112), which
+			// the listener's own shutdown runs alongside.
+			g.requests.drain(generationRequestDrain)
 		}
 		g.phaseMu.Unlock()
 		go g.drain()
 	})
+}
+
+// admittedRequests is the request set of the generation this App retains,
+// nil when none is retained or it has not activated (generation_requests.go).
+func (a *App) admittedRequests() *generationRequests {
+	g, ok := a.currentClosedBusiness().(*closedBusinessGeneration)
+	if !ok || g == nil {
+		return nil
+	}
+	g.phaseMu.Lock()
+	defer g.phaseMu.Unlock()
+	return g.requests
 }
 
 func (g *closedBusinessGeneration) Wait(ctx context.Context) error {

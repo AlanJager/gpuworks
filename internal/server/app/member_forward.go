@@ -67,6 +67,10 @@ type memberForward struct {
 	local    http.Handler
 	sessions func() int
 	drop     func()
+	// admitted is the request set of the generation local serves, so a
+	// forwarded request counts toward its drain and is refused once it
+	// drains; nil when no generation is open (generation_requests.go).
+	admitted func() *generationRequests
 	// answers is the module that answers a peer's question by name
 	// (member_ask.go); nil answers none.
 	answers func(name string) MemberAnswerer
@@ -267,7 +271,7 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 	}
 	peer, _ := r.Context().Value(memberPeerKey{}).(*memberPeer)
 	f.mu.Lock()
-	authorize, local := f.authorize, f.local
+	authorize, local, admitted := f.authorize, f.local, f.admitted
 	f.mu.Unlock()
 	if peer == nil || authorize == nil || local == nil {
 		f.refusals.refuse(w, r, refusalForwardNotReady)
@@ -340,6 +344,12 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	if admitted != nil {
+		if q := admitted(); q != nil {
+			q.serve(w, served, local)
+			return
+		}
 	}
 	local.ServeHTTP(w, served)
 }
