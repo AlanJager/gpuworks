@@ -1,0 +1,191 @@
+//go:build linux && dqlite
+
+package app
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// drainMember is a closed member whose business generation is installed as
+// activateClosedBusiness installs it: its requests are bound to the
+// generation through the member's gate, and a close withdraws it.
+type drainMember struct {
+	closed     *App
+	generation *closedBusinessGeneration
+	public     *httptest.Server
+}
+
+func newDrainMember(t *testing.T, business http.Handler) *drainMember {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "drain.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	gate := newBusinessHandlerGate()
+	gate.refusals = newBusinessRefusals()
+	closed := &App{store: st, ha: &memberRuntime{}, memberState: memberState{businessHTTP: gate,
+		enrollment: &enrollmentServer{handler: &enrollmentHandlerGate{}}}}
+	setup := make(chan struct{})
+	close(setup)
+	g := &closedBusinessGeneration{owner: closed, business: &App{}, setupDone: setup, done: make(chan struct{})}
+	if err := closed.retainClosedBusiness(g); err != nil {
+		t.Fatal(err)
+	}
+	g.requests = newGenerationRequests(gate.refusals)
+	gate.setBusinessHandler(g.requests.handler(business))
+	public := httptest.NewServer(gate)
+	t.Cleanup(public.Close)
+	return &drainMember{closed: closed, generation: g, public: public}
+}
+
+// GWKS-801: ADR 0109 decision 9 says requests admitted before a close run to
+// completion, as the withdraw drains them. A verdict close withdrew the
+// business generation and cancelled every request it had admitted in the
+// same instant: on the soak cluster an admitted chat got a bare 502 with no
+// bytes. Now the withdraw stops admitting, lets admitted requests run for at
+// most generationRequestDrain, and answers one it then cuts, before its
+// response began, with the closed member's coded 503.
+//
+//	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags dqlite,nosqlite3 -count=1 \
+//	  -run TestAVerdictCloseDrainsAdmittedRequests ./internal/server/app
+func TestAVerdictCloseDrainsAdmittedRequests(t *testing.T) {
+	t.Run("a streaming request finishes inside the drain", func(t *testing.T) {
+		begun := make(chan struct{})
+		m := newDrainMember(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			close(begun)
+			for i := range 10 {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(100 * time.Millisecond):
+				}
+				_, _ = io.WriteString(w, "data: "+string(rune('0'+i))+"\n\n")
+				w.(http.Flusher).Flush()
+			}
+			_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		}))
+		body := make(chan string, 1)
+		go func() {
+			resp, err := http.Get(m.public.URL + "/v1/chat/completions")
+			if err != nil {
+				body <- "error: " + err.Error()
+				return
+			}
+			defer resp.Body.Close()
+			got, _ := io.ReadAll(resp.Body)
+			body <- string(got)
+		}()
+		<-begun
+		closedAt := time.Now()
+		m.closed.closeBusinessAdmission(closeMaterialPass)
+		got := <-body
+		if !strings.HasSuffix(got, "data: [DONE]\n\n") || strings.Count(got, "data: ") != 11 {
+			t.Fatalf("the admitted stream was cut by the close after %v: %q", time.Since(closedAt), got)
+		}
+		if err := m.generation.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if elapsed := time.Since(closedAt); elapsed > generationRequestDrain {
+			t.Fatalf("the withdraw waited %v for a stream that ended in about 1 s", elapsed)
+		}
+	})
+
+	t.Run("a request past the drain gets the coded refusal", func(t *testing.T) {
+		admitted := make(chan struct{})
+		m := newDrainMember(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(admitted)
+			<-r.Context().Done()
+			// What the gateway's proxy answers for a cancelled upstream.
+			http.Error(w, `{"code":"UPSTREAM_UNAVAILABLE"}`, http.StatusBadGateway)
+		}))
+		type answer struct {
+			status     int
+			refusal    string
+			retryAfter string
+			err        error
+		}
+		got := make(chan answer, 1)
+		go func() {
+			resp, err := http.Post(m.public.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{}`))
+			if err != nil {
+				got <- answer{err: err}
+				return
+			}
+			defer resp.Body.Close()
+			_, _ = io.Copy(io.Discard, resp.Body)
+			got <- answer{status: resp.StatusCode, refusal: resp.Header.Get(businessRefusalHeader), retryAfter: resp.Header.Get("Retry-After")}
+		}()
+		<-admitted
+		closedAt := time.Now()
+		m.closed.closeBusinessAdmission(closeMaterialPass)
+		select {
+		case a := <-got:
+			t.Fatalf("the admitted request was answered %+v after %v, inside the drain", a, time.Since(closedAt))
+		case <-time.After(generationRequestDrain / 2):
+		}
+		// A request arriving now is refused at once: the handler is withdrawn.
+		resp, err := http.Get(m.public.URL + "/v1/models")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("a request during the drain was answered %d", resp.StatusCode)
+		}
+		a := <-got
+		elapsed := time.Since(closedAt)
+		if a.err != nil || a.status != http.StatusServiceUnavailable || a.refusal != refusalGenerationChanged || a.retryAfter == "" {
+			t.Fatalf("a request cut by the drain got %+v, want 503 %s with Retry-After", a, refusalGenerationChanged)
+		}
+		if elapsed < generationRequestDrain-100*time.Millisecond || elapsed > generationRequestDrain+2*time.Second {
+			t.Fatalf("the request was cut %v after the close, want about %v", elapsed, generationRequestDrain)
+		}
+		if err := m.generation.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("a stopping member adds no drain of its own", func(t *testing.T) {
+		admitted := make(chan struct{})
+		m := newDrainMember(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(admitted)
+			<-r.Context().Done()
+		}))
+		got := make(chan int, 1)
+		go func() {
+			resp, err := http.Get(m.public.URL + "/v1/chat/completions")
+			if err != nil {
+				got <- 0
+				return
+			}
+			_ = resp.Body.Close()
+			got <- resp.StatusCode
+		}()
+		<-admitted
+		m.closed.markServerStopping()
+		closedAt := time.Now()
+		m.closed.closeBusinessAdmission(closeMemberStopping)
+		ctx, cancel := context.WithTimeout(t.Context(), generationRequestDrain/2)
+		defer cancel()
+		if err := m.generation.Wait(ctx); err != nil {
+			t.Fatalf("the withdraw of a stopping member waited for its requests: %v", err)
+		}
+		if status := <-got; status != http.StatusServiceUnavailable {
+			t.Fatalf("a request cut by a stopping member got %d after %v", status, time.Since(closedAt))
+		}
+	})
+}
