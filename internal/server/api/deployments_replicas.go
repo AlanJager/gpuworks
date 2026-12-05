@@ -157,7 +157,7 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 	if len(req.PlaceOn) > 0 {
 		a.orders().HintPlacement(dep.ID, req.PlaceOn)
 	}
-	a.recordReplicasChanged(r, dep.ID, current, replicas)
+	a.recordReplicasChanged(r, dep, current, replicas)
 	updated, err := a.d.Store.GetDeployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -188,15 +188,15 @@ func (a *apiHandlers) setReplicaUnits(w http.ResponseWriter, r *http.Request, de
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	a.recordReplicasChanged(r, dep.ID, max(dep.Replicas, 1), max(updated.Replicas, 1))
+	a.recordReplicasChanged(r, dep, max(dep.Replicas, 1), max(updated.Replicas, 1))
 	writeJSON(w, http.StatusOK, a.deploymentDTO(updated, true))
 }
 
 // recordReplicasChanged puts an operator's change of the replica count on the
 // deployment's timeline; an order that changes nothing leaves no entry.
-func (a *apiHandlers) recordReplicasChanged(r *http.Request, id uint, from, to int) {
+func (a *apiHandlers) recordReplicasChanged(r *http.Request, dep *store.Deployment, from, to int) {
 	if from != to {
-		a.operatorEvent(r, id, store.EventReplicasChanged, map[string]any{"from": from, "to": to})
+		a.operatorEvent(r, dep, store.EventReplicasChanged, map[string]any{"from": from, "to": to})
 	}
 }
 

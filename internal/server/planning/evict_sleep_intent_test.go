@@ -32,7 +32,7 @@ func TestEvictionSkipsAnInstanceOrderedAsleepBeforeTheEngineReports(t *testing.T
 		t.Fatal(err)
 	}
 	node.GPUs = []store.GPU{{Index: 0, UUID: "gpu-0", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotal: 16 << 30}}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "sleepable-intent", ModelID: 1, NodeID: node.ID, ServedName: "intent", Engine: "vllm", Sleepable: true, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "sleepable-intent", ModelID: 1, NodeID: node.ID, ServedName: "intent", Engine: "vllm", Sleepable: true, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

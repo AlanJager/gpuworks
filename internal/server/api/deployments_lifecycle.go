@@ -104,13 +104,13 @@ func (a *apiHandlers) restartDeployment(w http.ResponseWriter, r *http.Request) 
 		if a.restartRefused(w, dep, err) {
 			return
 		}
-		a.operatorEvent(r, dep.ID, store.EventDeploymentRollingRestarted, map[string]any{"replicas": replicas})
+		a.operatorEvent(r, dep, store.EventDeploymentRollingRestarted, map[string]any{"replicas": replicas})
 	} else {
 		restarted, err := a.d.Store.RestartDeploymentNow(dep.ID)
 		if a.restartRefused(w, dep, err) {
 			return
 		}
-		a.operatorEvent(r, dep.ID, store.EventDeploymentRestarted, map[string]any{"instances": restarted})
+		a.operatorEvent(r, dep, store.EventDeploymentRestarted, map[string]any{"instances": restarted})
 	}
 	updated, err := a.d.Store.GetDeployment(dep.ID)
 	if err != nil {

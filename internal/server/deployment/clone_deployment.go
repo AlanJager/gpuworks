@@ -15,16 +15,21 @@ import (
 // cases.
 type Cloning struct {
 	s        *Service
+	caller   Caller
 	original *store.Deployment
 }
 
-// Clone reads the deployment to copy; store.ErrNotFound when there is none.
-func (s *Service) Clone(id uint) (*Cloning, error) {
-	original, err := s.d.Store.GetDeployment(id)
+// Clone reads the deployment to copy in the caller's tenant; store.ErrNotFound
+// when there is none, or it is another tenant's.
+func (s *Service) Clone(caller Caller, id uint) (*Cloning, error) {
+	if err := caller.check(); err != nil {
+		return nil, err
+	}
+	original, err := s.d.Store.InTenant(caller.Tenant).Deployment(id)
 	if err != nil {
 		return nil, err
 	}
-	return &Cloning{s: s, original: original}, nil
+	return &Cloning{s: s, caller: caller, original: original}, nil
 }
 
 // Create writes the copy: active and awake, named "<name>-clone" and served
@@ -32,10 +37,15 @@ func (s *Service) Clone(id uint) (*Cloning, error) {
 // as name when it is not blank. Host access the original's container options
 // state is judged again, as for a new deployment. The copy runs where the original may: its
 // node requirements are rows of their own, which copying the row does not
-// carry, so they are read and written with it.
+// carry, so they are read and written with it. The copy is owned by the
+// caller, not by the original's owner (ADR 0099 decision 3): otherwise an
+// account could charge its copy to another account's limits and metering,
+// and a copy of a deployment from before owners (owner 0) would charge
+// none.
 func (c *Cloning) Create(name string) (*store.Deployment, error) {
 	clone := *c.original
 	clone.ID = 0
+	clone.OwnerAccountID = c.caller.Account
 	clone.Name = c.original.Name + "-clone"
 	clone.ServedName = withServedNameSuffix(c.original.ServedName)
 	clone.State = store.DeployActive
@@ -58,7 +68,7 @@ func (c *Cloning) Create(name string) (*store.Deployment, error) {
 	if err != nil {
 		return nil, CreateRowError(err)
 	}
-	created, err := c.s.d.Store.CreateDeploymentWithRequirements(&clone, reqs)
+	created, err := c.s.d.Store.InTenant(c.caller.Tenant).CreateDeploymentWithRequirements(&clone, reqs)
 	if err != nil {
 		return nil, CreateRowError(err)
 	}

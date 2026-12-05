@@ -62,7 +62,7 @@ func TestClearedServedNamePreservesPublicNameAndNamesEngineAfterMount(t *testing
 				t.Fatalf("preview engine name=%q, want %q: %s", got, engineName, evaluation.Body.String())
 			}
 			created := httptest.NewRecorder()
-			handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			handler.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 			}

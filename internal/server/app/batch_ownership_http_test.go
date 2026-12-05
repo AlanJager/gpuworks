@@ -60,7 +60,7 @@ func TestConsoleBatchesAreReadableByTheirUsersHTTPKeys(t *testing.T) {
 		}
 		return false
 	})
-	otherDep, err := st.CreateDeployment(&store.Deployment{Name: "other-model", ServedName: "other-model"})
+	otherDep, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{Name: "other-model", ServedName: "other-model", OwnerAccountID: 1}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

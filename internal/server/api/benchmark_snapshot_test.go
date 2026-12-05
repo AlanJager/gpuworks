@@ -32,7 +32,7 @@ func TestManagedBenchmarkTargetSnapshotSurvivesDeploymentDeletion(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := st.CreateDeployment(&store.Deployment{Name: "snapshot deployment", ModelID: model.ID, ServedName: "served-snapshot", Engine: "vllm", Image: "fallback:image", State: "active"})
+	deployment, err := createDeployment(st, &store.Deployment{Name: "snapshot deployment", ModelID: model.ID, ServedName: "served-snapshot", Engine: "vllm", Image: "fallback:image", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

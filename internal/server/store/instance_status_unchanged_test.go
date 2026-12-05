@@ -96,6 +96,7 @@ func TestAReportThatChangesNothingIsNotWritten(t *testing.T) {
 		for _, c := range combos {
 			row := c.row
 			row.NodeID = node.ID
+			row.DeploymentID = fixtureDeploymentID(t, s)
 			if _, err := s.CreateInstance(&row); err != nil {
 				t.Fatal(err)
 			}
@@ -197,7 +198,7 @@ func TestAReportThatChangesNothingLeavesTheRecoveryVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	dep := Deployment{Name: "version-dep", State: DeployActive}
-	if err := s.DB().Create(&dep).Error; err != nil {
+	if _, err := s.CreateDeployment(&dep); err != nil {
 		t.Fatal(err)
 	}
 	failed := Instance{UUID: "version-failed", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstFailed}

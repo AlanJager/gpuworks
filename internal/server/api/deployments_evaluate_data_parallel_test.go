@@ -130,7 +130,7 @@ func TestAutomaticDataParallelPreviewAndCreateAdmission(t *testing.T) {
 			}
 			create := httptest.NewRecorder()
 			request := fmt.Sprintf(`{"name":"auto-dp-%d","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_uuid":%q,"quick_params":{"data_parallel_size":2}}`, cards, model.ID, selected.UUID)
-			h.createDeployment(create, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request)))
+			h.createDeployment(create, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request))))
 			if create.Code != http.StatusCreated {
 				t.Fatalf("two-card create = %d %s", create.Code, create.Body.String())
 			}

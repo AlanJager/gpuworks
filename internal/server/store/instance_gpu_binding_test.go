@@ -22,7 +22,7 @@ func card(index int, bdf string) proto.GPUInfo {
 
 func instanceRow(t *testing.T, s *Store, uuid string, nodeID uint, indexes []int, idents []string) {
 	t.Helper()
-	inst := &Instance{UUID: uuid, NodeID: nodeID, State: proto.InstRunning, GPUIndexes: jsonOf(t, indexes)}
+	inst := &Instance{TenantID: DefaultTenantID, UUID: uuid, NodeID: nodeID, State: proto.InstRunning, GPUIndexes: jsonOf(t, indexes)}
 	if len(idents) > 0 {
 		inst.GPUIdents = jsonOf(t, idents)
 	}
@@ -149,7 +149,7 @@ func TestInstanceGPUIdentsMigrationBackfillsFromTheCurrentCards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&SchemaMigration{}, &Node{}, &GPU{}, &Instance{}); err != nil {
+	if err := db.AutoMigrate(&SchemaMigration{}, &Node{}, &GPU{}, &instanceBeforeTenants{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec("ALTER TABLE instances DROP COLUMN gpu_idents").Error; err != nil {

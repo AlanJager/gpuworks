@@ -35,7 +35,7 @@ func TestDeleteModelsReportsEachModelAndKeepsTheOthersDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DB().Create(&Instance{UUID: "live-1", DeploymentID: live.ID, State: proto.InstRunning}).Error; err != nil {
+	if err := s.DB().Create(&Instance{TenantID: DefaultTenantID, UUID: "live-1", DeploymentID: live.ID, State: proto.InstRunning}).Error; err != nil {
 		t.Fatal(err)
 	}
 	stopped, err := s.CreateDeployment(&Deployment{Name: "stopped", ServedName: "stopped", ModelID: idle.ID, State: DeployStopped})

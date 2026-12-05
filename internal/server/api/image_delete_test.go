@@ -30,7 +30,7 @@ func TestDeleteImageAPIRejectsRunningReference(t *testing.T) {
 	if err := st.DB().Create(image).Error; err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

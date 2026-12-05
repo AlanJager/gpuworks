@@ -91,7 +91,7 @@ func TestBatchDeleteReportsEveryModelWithTheSingleDeletesCode(t *testing.T) {
 	}
 
 	kept, pending, free := r.model("huggingface", "org/kept", "kept"), r.model("local", "shard-1", ""), r.model("huggingface", "org/free", "free")
-	dep, err := r.st.CreateDeployment(&store.Deployment{Name: "shell", ServedName: "shell", ModelID: kept.ID, State: store.DeployStopped})
+	dep, err := createDeployment(r.st, &store.Deployment{Name: "shell", ServedName: "shell", ModelID: kept.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}

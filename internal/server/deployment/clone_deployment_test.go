@@ -22,7 +22,7 @@ func cloneFixture(t *testing.T) (*Service, *store.Store, *store.Deployment) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	original, err := st.CreateDeploymentWithRequirements(&store.Deployment{
+	original, err := createDeploymentWithRequirements(st, &store.Deployment{
 		Name: "chat", ServedName: "chat", Engine: "vllm", Replicas: 2, State: store.DeployStopped, DesiredSleep: 1,
 	}, nodelabel.Requirements{"zone": {"a", "b"}})
 	if err != nil {
@@ -36,7 +36,7 @@ func cloneFixture(t *testing.T) (*Service, *store.Store, *store.Deployment) {
 // suffixed name, or under the name the caller gives.
 func TestCloneCopiesTheDeploymentAndItsRequirements(t *testing.T) {
 	svc, st, original := cloneFixture(t)
-	cloning, err := svc.Clone(original.ID)
+	cloning, err := svc.Clone(testCaller, original.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +70,10 @@ func TestCloneCopiesTheDeploymentAndItsRequirements(t *testing.T) {
 // a wrong request, and nothing is written for it.
 func TestCloneRefusesAMissingOriginalAndAnInvalidName(t *testing.T) {
 	svc, st, original := cloneFixture(t)
-	if _, err := svc.Clone(original.ID + 100); !errors.Is(err, store.ErrNotFound) {
+	if _, err := svc.Clone(testCaller, original.ID+100); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("clone of a missing deployment = %v, want ErrNotFound", err)
 	}
-	cloning, err := svc.Clone(original.ID)
+	cloning, err := svc.Clone(testCaller, original.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,5 +86,64 @@ func TestCloneRefusesAMissingOriginalAndAnInvalidName(t *testing.T) {
 	deps, err := st.ListDeployments()
 	if err != nil || len(deps) != 1 {
 		t.Fatalf("deployments after refused clones = %d, %v; want the original only", len(deps), err)
+	}
+}
+
+// A clone is owned by the account that asks for it, not by the original's
+// owner (ADR 0099 decision 3), and it is made in the caller's tenant; a
+// deployment of another tenant cannot be cloned, and a caller that names no
+// account clones nothing.
+func TestCloneIsOwnedByTheCallerInTheCallersTenant(t *testing.T) {
+	svc, st, original := cloneFixture(t)
+	if original.OwnerAccountID != 1 {
+		t.Fatalf("the original's owner = %d, want 1", original.OwnerAccountID)
+	}
+	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	carol, _, err := st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := st.InTenant(2).CreateDeploymentWithRequirements(&store.Deployment{Name: "theirs", ServedName: "theirs", OwnerAccountID: carol.ID}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dora := Caller{Tenant: store.DefaultTenantID, Account: 7}
+	cloning, err := svc.Clone(dora, original.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := cloning.Create("mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copied.OwnerAccountID != 7 || copied.TenantID != store.DefaultTenantID {
+		t.Fatalf("clone owner %d in tenant %d, want account 7 of the default tenant", copied.OwnerAccountID, copied.TenantID)
+	}
+
+	if _, err := svc.Clone(dora, theirs.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("cloning another tenant's deployment = %v, want ErrNotFound", err)
+	}
+	theirCaller := Caller{Tenant: 2, Account: carol.ID}
+	if _, err := svc.Clone(theirCaller, original.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("tenant 2 cloning the default tenant's deployment = %v, want ErrNotFound", err)
+	}
+	cloning, err = svc.Clone(theirCaller, theirs.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The copy may take the name the default tenant's deployment serves:
+	// served names are free per tenant.
+	theirCopy, err := cloning.Create("chat")
+	if err != nil || theirCopy.TenantID != 2 || theirCopy.OwnerAccountID != carol.ID {
+		t.Fatalf("tenant 2's clone = %+v, %v; want it in tenant 2 owned by carol", theirCopy, err)
+	}
+
+	for _, nobody := range []Caller{{Tenant: store.DefaultTenantID}, {Account: 7}} {
+		if _, err := svc.Clone(nobody, original.ID); err == nil || KindOf(err) != KindInternal {
+			t.Fatalf("a clone for %+v = %v, want the server's refusal", nobody, err)
+		}
 	}
 }

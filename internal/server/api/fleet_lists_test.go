@@ -210,7 +210,7 @@ func TestDashboardSummaryCountsTheFleet(t *testing.T) {
 		t.Fatal(err)
 	}
 	deploy := func(name string, sleepable bool, instanceState string) {
-		dep, err := n.store.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: nodeA.ID, Replicas: 1, Sleepable: sleepable})
+		dep, err := createDeployment(n.store, &store.Deployment{Name: name, ModelID: model.ID, NodeID: nodeA.ID, Replicas: 1, Sleepable: sleepable})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -400,7 +400,7 @@ func TestDashboardSummaryDoesNotCountSleepingDeploymentsAsRunning(t *testing.T) 
 		t.Fatal(err)
 	}
 	mk := func(name string) uint {
-		dep, err := n.store.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: nodeA.ID, Replicas: 1, Sleepable: true})
+		dep, err := createDeployment(n.store, &store.Deployment{Name: name, ModelID: model.ID, NodeID: nodeA.ID, Replicas: 1, Sleepable: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -452,10 +452,10 @@ func TestDashboardSummaryCountsUnnamedStatesAsOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.store.CreateDeployment(&store.Deployment{Name: "queued", ModelID: model.ID, Replicas: 1}); err != nil {
+	if _, err := createDeployment(n.store, &store.Deployment{Name: "queued", ModelID: model.ID, Replicas: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.store.CreateDeployment(&store.Deployment{Name: "stopped", ModelID: model.ID, Replicas: 1, State: store.DeployStopped}); err != nil {
+	if _, err := createDeployment(n.store, &store.Deployment{Name: "stopped", ModelID: model.ID, Replicas: 1, State: store.DeployStopped}); err != nil {
 		t.Fatal(err)
 	}
 	var got dto.DashboardSummary

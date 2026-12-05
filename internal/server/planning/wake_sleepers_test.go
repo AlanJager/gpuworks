@@ -33,7 +33,7 @@ func countDeploymentReads(t *testing.T, st *store.Store, id uint) *int {
 func TestAnAdmittedWakeReadsTheOtherSleepersNamesOnlyWhenRefused(t *testing.T) {
 	st, node, dep := residueFixture(t, 16<<30, "bfloat16")
 	sleepReported(t, st, dep, 900<<20)
-	other, err := st.CreateDeployment(&store.Deployment{Name: "other", ModelID: dep.ModelID, NodeID: node.ID, ServedName: "other", Engine: "vllm", Sleepable: true, State: "active", DesiredSleep: 2})
+	other, err := createDeployment(st, &store.Deployment{Name: "other", ModelID: dep.ModelID, NodeID: node.ID, ServedName: "other", Engine: "vllm", Sleepable: true, State: "active", DesiredSleep: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

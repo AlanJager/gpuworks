@@ -12,9 +12,11 @@ import (
 // raw SQL may read and delete the rows of every tenant. It never writes one
 // in raw SQL: a row is inserted by the handle of its tenant (ADR 0094
 // decision 5), and an update of a tenant-owned or child row goes through
-// GORM. Finding the target of a raw write is the check's whole job here, so
-// it refuses the forms that could hide it rather than parse them: a
-// comment, in raw SQL that names a guarded table.
+// GORM, where the check refuses one that moves the row to another tenant or
+// parent (movesRows; ADR 0099 decision 2). Finding the target of a raw
+// write is the check's whole job here, so it refuses the forms that could
+// hide it rather than parse them: a comment, in raw SQL that names a
+// guarded table.
 
 // acrossRawReason names raw SQL of the cross-tenant handle that it may not
 // issue, or is empty: SQL naming a tenant-owned or child table with a

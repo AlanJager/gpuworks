@@ -165,7 +165,7 @@ func instanceNodes(db *gorm.DB, uuids []string) (map[string]uint, error) {
 		return out, nil
 	}
 	var rows []Instance
-	if err := db.Model(&Instance{}).Select("uuid", "node_id").
+	if err := acrossTenants(db).db.Model(&Instance{}).Select("uuid", "node_id").
 		Where("uuid IN ?", slices.Compact(slices.Sorted(slices.Values(uuids)))).Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -183,7 +183,7 @@ func deploymentLeaderNodes(db *gorm.DB, ids []uint) (map[uint]uint, error) {
 		return out, nil
 	}
 	var rows []Instance
-	if err := db.Model(&Instance{}).Select("id", "deployment_id", "node_id").
+	if err := acrossTenants(db).db.Model(&Instance{}).Select("id", "deployment_id", "node_id").
 		Where("deployment_id IN ? AND node_rank = 0", slices.Compact(slices.Sorted(slices.Values(ids)))).Find(&rows).Error; err != nil {
 		return nil, err
 	}

@@ -326,7 +326,7 @@ func opsDeployment(t *testing.T, st *store.Store, nodeID uint, enginePort int) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: nodeID, ServedName: "gwks-460", Engine: "vllm", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: nodeID, ServedName: "gwks-460", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

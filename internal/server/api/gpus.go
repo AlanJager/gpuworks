@@ -130,7 +130,7 @@ func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, deps, insts, err := a.listRows()
+	rows, deps, insts, err := a.fleetListRows()
 	if err != nil {
 		return nil, err
 	}

@@ -138,7 +138,7 @@ func TestInferenceKeyManagementUsesTheAuthenticatedOwner(t *testing.T) {
 	// An unavailable owner read must not become a successful mutation, even
 	// when writes remain healthy. Keep the callback registered throughout;
 	// toggling an atomic flag also keeps this fixture safe under -race.
-	deployment, err := rig.st.CreateDeployment(&store.Deployment{Name: "scope-target", ServedName: "scope-target"})
+	deployment, err := createDeployment(rig.st, &store.Deployment{Name: "scope-target", ServedName: "scope-target"})
 	if err != nil {
 		t.Fatal(err)
 	}

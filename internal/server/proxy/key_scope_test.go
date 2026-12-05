@@ -52,7 +52,7 @@ func newKeyScopeRig(t *testing.T) *keyScopeRig {
 	}
 	rig := &keyScopeRig{st: st, upstreamHits: &hits}
 	for i, name := range []string{"alpha", "beta"} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"})
+		dep, err := createDeployment(st, &store.Deployment{Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -213,7 +213,7 @@ func TestScopedSelectionAmongDeploymentsSharingAName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serving, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "shared", Engine: "vllm", State: "active"})
+	serving, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "shared", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

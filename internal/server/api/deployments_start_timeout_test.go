@@ -64,7 +64,7 @@ func TestDeploymentStartTimeoutRequestContract(t *testing.T) {
 			// not answer under the name the first holds.
 			creates++
 			body := fmt.Sprintf(`{"name":"timeout","served_name":"timeout-%d","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","quick_params":{}%s}`, creates, modelID, extra)
-			h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			var out map[string]any
 			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 				t.Fatalf("body is not JSON: %s", rec.Body)

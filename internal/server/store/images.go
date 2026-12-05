@@ -724,7 +724,7 @@ func (s *Store) ImageNode(imageID, nodeID uint) (*ImageNode, error) {
 
 func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeStatus) error {
 	var current ImageNode
-	err := s.db.Where("image_version_id = ? AND node_id = ?", imageID, nodeID).First(&current).Error
+	err := acrossTenants(s.db).db.Where("image_version_id = ? AND node_id = ?", imageID, nodeID).First(&current).Error
 	if err != nil {
 		return err
 	}
@@ -796,7 +796,7 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 	} else if st.TransferID != "" {
 		updates["transfer_id"] = st.TransferID
 	}
-	res := s.db.Model(&ImageNode{}).Where("id = ? AND state = ? AND COALESCE(transfer_id, '') = ? AND transfer_error_code = ? AND last_transfer_id = ?", current.ID, current.State, current.TransferID, current.TransferErrorCode, current.LastTransferID).Updates(updates)
+	res := acrossTenants(s.db).db.Model(&ImageNode{}).Where("id = ? AND state = ? AND COALESCE(transfer_id, '') = ? AND transfer_error_code = ? AND last_transfer_id = ?", current.ID, current.State, current.TransferID, current.TransferErrorCode, current.LastTransferID).Updates(updates)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -808,12 +808,12 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 	// rewriting an existing instance snapshot on later refreshes.
 	if st.ImageID != "" {
 		var image Image
-		if err := s.db.First(&image, imageID).Error; err != nil {
+		if err := acrossTenants(s.db).db.First(&image, imageID).Error; err != nil {
 			return err
 		}
 		// A finished attempt never ran this image; only instances still
 		// on their way up or running take the observation.
-		if err := s.db.Model(&Instance{}).
+		if err := acrossTenants(s.db).db.Model(&Instance{}).
 			Where("node_id = ? AND image = ? AND (image_digest_id IS NULL OR image_digest_id = '')", nodeID, image.ImageRef).
 			Where("state NOT IN ?", append(proto.InstanceFinishedStates(), proto.InstRemoving)).
 			Update("image_digest_id", st.ImageID).Error; err != nil {

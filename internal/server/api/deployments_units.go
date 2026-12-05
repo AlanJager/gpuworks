@@ -107,7 +107,7 @@ func (a *apiHandlers) retryUnit(w http.ResponseWriter, r *http.Request) {
 	if nodes, err := a.d.Store.NodeUUIDsOfInstances(uuidsOf(attempts)); err == nil && len(nodes) > 0 {
 		params[store.EventParamNodeUUIDs] = nodes
 	}
-	a.operatorEvent(r, dep.ID, store.EventUnitRetried, params)
+	a.operatorEvent(r, dep, store.EventUnitRetried, params)
 	updated, err := a.d.Store.GetDeployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

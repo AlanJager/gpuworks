@@ -97,7 +97,7 @@ func TestGatewayReachesAFlaglessHostProcessEngine(t *testing.T) {
 				t.Fatal(err)
 			}
 			setRuntimeDriver(t, st, node.ID, driver)
-			dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "qwen", Engine: "vllm", State: "active"})
+			dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "qwen", Engine: "vllm", State: "active"})
 			if err != nil {
 				t.Fatal(err)
 			}

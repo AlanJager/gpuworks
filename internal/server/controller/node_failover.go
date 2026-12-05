@@ -210,7 +210,7 @@ func (c *Controller) failoverPoolReplicas(deployment *unitDeployment, insts []st
 	for _, inst := range lost {
 		node := nodes[inst.NodeID]
 		c.log.Warn("replica's node lost; replacing it on another node", "dep", dep.ID, "instance", inst.UUID, "node", node.UUID)
-		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeReplaced, map[string]any{
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeReplaced, map[string]any{
 			"from": node.DisplayName(), "instances": []string{inst.UUID}, "after_sec": dep.NodeReplaceAfterSec,
 			store.EventParamNodeUUIDs: []string{node.UUID},
 		})
@@ -306,7 +306,7 @@ func (c *Controller) failoverNamedUnits(ctx context.Context, deployment *unitDep
 		if move.Role != "" {
 			params["role"] = move.Role
 		}
-		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeReplaced, params)
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeReplaced, params)
 		c.log.Warn("rank's node lost; unit moved to another node", "dep", dep.ID, "role", move.Role, "unit", move.Unit, "rank", move.Rank, "from", move.From, "to", move.To)
 	}
 	c.failover.set(dep.ID, moves)
@@ -374,7 +374,7 @@ func (c *Controller) revertFailovers(ctx context.Context, dep *store.Deployment,
 		if move.Role != "" {
 			params["role"] = move.Role
 		}
-		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeReplaceReverted, params)
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeReplaceReverted, params)
 	}
 	c.failover.set(dep.ID, keep)
 	c.q.add(depKey(dep.ID))
@@ -468,7 +468,7 @@ func (c *Controller) recordNoCandidate(dep *store.Deployment, lost map[string]bo
 		params["ucx_netlink_hang"] = counts.UCXNetlink
 		params["ucx_netlink_nodes"] = counts.UCXNetlinkNodes
 	}
-	c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeReplaceNoCandidate, params)
+	c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeReplaceNoCandidate, params)
 	c.q.addAfter(depKey(dep.ID), time.Minute)
 }
 

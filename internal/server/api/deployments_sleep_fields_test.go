@@ -33,7 +33,7 @@ func TestSleepFieldsInQuickParamsNameTheirRequestFields(t *testing.T) {
 			body := fmt.Sprintf(`{"name":"misplaced-sleep","served_name":"misplaced-sleep","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","quick_params":%s}`, modelID, quick)
 			t.Run("create", func(t *testing.T) {
 				rec := httptest.NewRecorder()
-				h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+				h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 				refusal := decodeRefusal(t, rec.Body.String())
 				if rec.Code != http.StatusBadRequest || refusal.Code != ErrorRequestFieldMisplaced || refusal.Params["field"] != field || refusal.Params["use"] != tc.use {
 					t.Fatalf("create = %d %s, want %s on %s using %s", rec.Code, rec.Body, ErrorRequestFieldMisplaced, field, tc.use)
@@ -164,7 +164,7 @@ func TestLegacySleepQuickParamsDraftRoundTripsUnchanged(t *testing.T) {
 func TestEditPDDeploymentCanClearStoredPriorityScheduling(t *testing.T) {
 	h, modelID, st := pdAPIFixture(t)
 	create := httptest.NewRecorder()
-	h.createDeployment(create, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, ""))))
+	h.createDeployment(create, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, "")))))
 	var dep dto.Deployment
 	if err := json.Unmarshal(create.Body.Bytes(), &dep); create.Code != http.StatusCreated || err != nil {
 		t.Fatalf("create PD = %d %s, decode=%v", create.Code, create.Body, err)

@@ -62,7 +62,7 @@ func TestScheduledReplicasGrowReadsTheStoredCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "limits", ModelID: model.ID, ServedName: "limits", Engine: "vllm", State: store.DeployActive, Replicas: 2})
+	dep, err := createDeployment(st, &store.Deployment{Name: "limits", ModelID: model.ID, ServedName: "limits", Engine: "vllm", State: store.DeployActive, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

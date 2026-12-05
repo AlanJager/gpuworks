@@ -43,7 +43,7 @@ func newTargetsRig(t *testing.T) *targetsRig {
 
 func (r *targetsRig) deployment(t *testing.T, name string, replicas int, sleepable bool) *store.Deployment {
 	t.Helper()
-	dep, err := r.st.CreateDeployment(&store.Deployment{Name: name, ModelID: 1, NodeID: r.node.ID, ServedName: name, Engine: "vllm", Sleepable: sleepable, State: store.DeployActive, Replicas: replicas})
+	dep, err := createDeployment(r.st, &store.Deployment{Name: name, ModelID: 1, NodeID: r.node.ID, ServedName: name, Engine: "vllm", Sleepable: sleepable, State: store.DeployActive, Replicas: replicas})
 	if err != nil {
 		t.Fatal(err)
 	}

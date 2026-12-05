@@ -86,7 +86,7 @@ func fitParityAnswers(t *testing.T, h *apiHandlers, body string) (evaluate map[s
 		t.Fatal(err)
 	}
 	rec = httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	return evaluate, rec.Code, rec.Body.String()
 }
 
@@ -158,7 +158,7 @@ func TestEvaluateAndCreateAgreeOnWhetherADeploymentFits(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					occupant, err := st.CreateDeployment(&store.Deployment{Name: "occupant-" + uuid, ModelID: modelID, NodeID: node.ID, Engine: "vllm"})
+					occupant, err := createDeployment(st, &store.Deployment{Name: "occupant-" + uuid, ModelID: modelID, NodeID: node.ID, Engine: "vllm"})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -169,7 +169,7 @@ func TestEvaluateAndCreateAgreeOnWhetherADeploymentFits(t *testing.T) {
 			}
 			create := func(name, mode, extra string) (int, string) {
 				rec := httptest.NewRecorder()
-				h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(body, name, modelID, templateID, mode, tc.extra+extra+`,"served_name":"`+name+`"`))))
+				h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(body, name, modelID, templateID, mode, tc.extra+extra+`,"served_name":"`+name+`"`)))))
 				return rec.Code, rec.Body.String()
 			}
 			evaluate, status, created := fitParityAnswers(t, h, fmt.Sprintf(body, tc.name, modelID, templateID, "auto", tc.extra))

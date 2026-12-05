@@ -16,11 +16,15 @@ import "gorm.io/gorm"
 //	    decision 4); the one use is telling an API key's owner of another
 //	    tenant from one that has no row (apiKeyOwnerRefused);
 //	(c) whole-installation maintenance and platform flows, such as startup
-//	    seeding. Migrations and the in-memory schema replay run outside both
-//	    checks of decision 5 and use no handle.
+//	    seeding, scheduling, the controller's reconcile, the gateway's
+//	    route table and retention (ADR 0099 decision 6). Migrations and the
+//	    in-memory schema replay run outside both checks of decision 5 and
+//	    use no handle.
 //
 // Everything else goes through a tenant handle (Store.InTenant). The
-// cross-tenant handle never inserts.
+// cross-tenant handle never inserts: a platform flow that writes a row of a
+// tenant does so through the handle of that row's tenant (markTenant), as
+// creating an instance writes it in its deployment's tenant.
 type crossTenantDB struct{ db *gorm.DB }
 
 // acrossTenants is db as the cross-tenant handle.

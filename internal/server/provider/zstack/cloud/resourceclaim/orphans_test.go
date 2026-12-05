@@ -180,7 +180,7 @@ func TestReservationStillRefusesLeaseOfLiveInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.DB().Create(&store.Instance{NodeID: f.node.ID, UUID: "live-instance", State: proto.InstRunning}).Error; err != nil {
+	if err := f.st.DB().Create(&store.Instance{TenantID: store.DefaultTenantID, NodeID: f.node.ID, UUID: "live-instance", State: proto.InstRunning}).Error; err != nil {
 		t.Fatal(err)
 	}
 	f.driver.gpus["gpu-3"].State = "Enabled"

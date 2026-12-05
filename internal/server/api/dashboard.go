@@ -21,7 +21,7 @@ func (a *apiHandlers) dashboardSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodes = a.nodeConnectionViews(nodes)
-	rows, deps, _, err := a.listRows()
+	rows, deps, _, err := a.fleetListRows()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

@@ -31,7 +31,7 @@ func sleepingDeployment(t *testing.T, a *App) (depID uint, key string) {
 	if err := st.DB().Create(&store.GPU{NodeID: node.ID, Ident: "GPU-omni", Index: 0, Name: "A100", MemoryTotal: 80 << 30}).Error; err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "omni", ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", Sleepable: true, State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "omni", ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", Sleepable: true, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

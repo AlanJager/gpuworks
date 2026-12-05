@@ -96,7 +96,7 @@ func TestARuleThatTakesAFixedCardCountRefusesAnotherCountOnItsField(t *testing.T
 	create := func(body string) (int, refusal, string) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 		var got refusal
 		_ = json.Unmarshal(rec.Body.Bytes(), &got)
 		return rec.Code, got, rec.Body.String()
@@ -208,7 +208,7 @@ func TestACardCountRefusalForAPoolNamesTheNodeThatCanTakeTheCount(t *testing.T) 
 			h := &apiHandlers{d: Deps{Store: st}}
 			body := fmt.Sprintf(`{"name":"pool-count","model_id":%d,"template_id":%d,"template_spec_source":"upstream","template_spec_name":"exactly-eight","engine":"vllm","image":"example/vllm:test","placement_mode":"auto","placement":{"tp":4},"quick_params":{}}`, model.ID, template.ID)
 			rec := httptest.NewRecorder()
-			h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			var got struct {
 				Code   string         `json:"code"`
 				Params map[string]any `json:"params"`

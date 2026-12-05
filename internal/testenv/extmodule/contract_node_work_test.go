@@ -32,9 +32,16 @@ func TestAHolderLearnsWhichNodesRunInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The instances belong to a stopped deployment: the controller recovers
+	// none of them, so a failed one leaves its node (a failed replica of an
+	// active deployment it may still recover keeps the node busy).
+	stopped, err := createDeployment(e.Store(), &store.Deployment{Name: "work", State: store.DeployStopped})
+	if err != nil {
+		t.Fatal(err)
+	}
 	place := func(node uint, uuid, state string) {
 		t.Helper()
-		if _, err := e.Store().CreateInstance(&store.Instance{UUID: uuid, NodeID: node, State: state}); err != nil {
+		if _, err := e.Store().CreateInstance(&store.Instance{DeploymentID: stopped.ID, UUID: uuid, NodeID: node, State: state}); err != nil {
 			t.Fatal(err)
 		}
 	}

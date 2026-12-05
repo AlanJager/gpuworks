@@ -29,7 +29,7 @@ func TestTheLeaderTermFailsAGatewayRunWhoseCredentialLapsed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "d", ServedName: "d-served", State: store.DeployActive, Image: "engine:1"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "d", ServedName: "d-served", State: store.DeployActive, Image: "engine:1"})
 	if err != nil {
 		t.Fatal(err)
 	}

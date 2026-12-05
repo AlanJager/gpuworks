@@ -1407,6 +1407,7 @@ var migrations = []migration{
 	{Version: 262, Name: "container_limits_out_of_docker_args", Apply: moveContainerLimitsOutOfDockerArgs},
 	{Version: 263, Name: "benchmark_run_admitted_at", Apply: addBenchmarkRunAdmittedAt},
 	{Version: 264, Name: "pushed_state_action_restrictions", Apply: createActionRestrictionTable},
+	{Version: 265, Name: "deployment_tenants", Apply: addDeploymentTenants},
 	{Version: 266, Name: "deployment_launch_config_changed_at", Apply: addDeploymentLaunchConfigChangedAt},
 }
 

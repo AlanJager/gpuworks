@@ -113,7 +113,7 @@ func reconnectFixture(t *testing.T) (*store.Store, *store.Node, *store.Deploymen
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "reconnect", ModelID: model.ID, NodeID: node.ID, Replicas: 1, State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "reconnect", ModelID: model.ID, NodeID: node.ID, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

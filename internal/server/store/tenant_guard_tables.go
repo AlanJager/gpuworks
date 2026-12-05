@@ -35,6 +35,9 @@ type guardTables struct {
 	childBare   map[string]*regexp.Regexp
 	childInsert map[string]*regexp.Regexp
 	keyColumn   map[string]map[string]*regexp.Regexp
+	// parents are the tables a child names as a parent: rewriting a row's
+	// id there moves the children that name it.
+	parents map[string]bool
 }
 
 var guardTablesNow atomic.Pointer[guardTables]
@@ -122,7 +125,7 @@ func newGuardTables(owned []string, children []tenantChildTable) (*guardTables, 
 	g := &guardTables{owned: map[string]bool{}, children: map[string]tenantChildTable{},
 		childName: map[string]*regexp.Regexp{}, qualified: map[string]*regexp.Regexp{},
 		childRef: map[string]*regexp.Regexp{}, childBare: map[string]*regexp.Regexp{}, childInsert: map[string]*regexp.Regexp{},
-		keyColumn: map[string]map[string]*regexp.Regexp{}}
+		keyColumn: map[string]map[string]*regexp.Regexp{}, parents: map[string]bool{}}
 	for _, t := range owned {
 		g.owned[t] = true
 	}
@@ -151,6 +154,7 @@ func newGuardTables(owned []string, children []tenantChildTable) (*guardTables, 
 				if !g.owned[p] {
 					return nil, fmt.Errorf("%s.%s: parent %s is not tenant-owned", c.table, k.column, p)
 				}
+				g.parents[p] = true
 				if slices.Contains(k.parents[:i], p) {
 					return nil, fmt.Errorf("%s.%s: parent %s named twice", c.table, k.column, p)
 				}

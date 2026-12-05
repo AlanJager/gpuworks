@@ -62,7 +62,7 @@ func TestNodeOfflineRefusalOnlyWhenNothingElseAnswers(t *testing.T) {
 				}
 				nodes[uuid] = node
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: nodes["lost"].ID, ServedName: "offline-model", Engine: "vllm", State: "active", Sleepable: true})
+			dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: nodes["lost"].ID, ServedName: "offline-model", Engine: "vllm", State: "active", Sleepable: true})
 			if err != nil {
 				t.Fatal(err)
 			}

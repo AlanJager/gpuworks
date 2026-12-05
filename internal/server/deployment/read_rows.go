@@ -237,8 +237,11 @@ type ListRows struct {
 	byUUID  map[string]*store.Node
 	latest  map[uint]store.InstanceEvent
 	timeout time.Duration
-	// st is the store the list was read from.
-	st *store.Store
+	// st is the store the list was read from; tenant, when it is not nil,
+	// the tenant handle its deployments and instances were read through,
+	// which Fresh reads them again through.
+	st     *store.Store
+	tenant *store.TenantStore
 	PreparationReads
 	// deploymentRows and instanceRows are the rows the list was built from,
 	// in their read order.

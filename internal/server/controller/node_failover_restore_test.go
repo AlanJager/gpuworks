@@ -110,7 +110,7 @@ func TestARestartReadsBackOnlyMovesStillStanding(t *testing.T) {
 	dep := movedOff(t, f, "restore-settled")
 	// The event log says it was undone (as a revert writes it), though the
 	// placement still has the rank on nodes[2].
-	f.st.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeReplaceReverted, map[string]any{
+	f.st.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeReplaceReverted, map[string]any{
 		"unit": 1, "rank": 1, store.EventParamNodeUUIDs: []string{f.nodes[2].UUID, f.nodes[1].UUID},
 	})
 	f.restartController()

@@ -25,7 +25,7 @@ func TestStorageDeleteOtherSourceReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := f.st.CreateDeployment(&store.Deployment{Name: "reader", ServedName: "reader", ModelID: m.ID,
+	dep, err := createDeployment(f.st, &store.Deployment{Name: "reader", ServedName: "reader", ModelID: m.ID,
 		State: store.DeployActive, SaveToStorageID: f.target.ID})
 	if err != nil {
 		t.Fatal(err)

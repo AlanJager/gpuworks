@@ -52,7 +52,7 @@ func TestDeletingAModelFromACacheStorageSeesTheCacheReaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "q05", ServedName: "q05", ModelID: model.ID, State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "q05", ServedName: "q05", ModelID: model.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestStorageNameConflictAndRefusedDeleteKeepTheHeartbeat(t *testing.T) {
 		t.Fatalf("duplicate name response = %d %s", rec.Code, rec.Body.String())
 	}
 
-	if _, err := st.CreateDeploymentWithRequirements(&store.Deployment{Name: "d", ServedName: "d"},
+	if _, err := createDeploymentWithRequirements(st, &store.Deployment{Name: "d", ServedName: "d"},
 		map[string][]string{"gpuworks.ai/storage": {fmt.Sprint(nfs.ID)}}); err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@ func (a *apiHandlers) listInstances(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	rows, _, insts, err := a.listRows()
+	rows, _, insts, err := a.listRows(r)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -158,7 +158,8 @@ func (a *apiHandlers) instanceEvents(w http.ResponseWriter, r *http.Request) {
 	// The timeline is addressed by UUID, not by loading the instance first. The
 	// history outlives the instance row, so requiring the row to still exist
 	// would hide exactly the events a deleted deployment is diagnosed from.
-	evs, err := a.d.Store.InstanceTimeline(uuid, before, limit)
+	tenant := a.inTenant(r)
+	evs, err := tenant.InstanceTimeline(uuid, before, limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -167,12 +168,12 @@ func (a *apiHandlers) instanceEvents(w http.ResponseWriter, r *http.Request) {
 		// No events yet is not the same as no such instance. Only an unknown
 		// UUID is a 404. A cursor that has run off the end of a real timeline
 		// is an empty page, not a missing instance.
-		if _, err := a.d.Store.InstanceByUUID(uuid); err != nil && before == 0 {
+		if _, err := tenant.InstanceByUUID(uuid); err != nil && before == 0 {
 			writeErr(w, http.StatusNotFound, err)
 			return
 		}
 	}
-	items, err := a.instanceEventDTOs(evs)
+	items, err := a.instanceEventDTOs(tenant, evs)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -198,12 +199,13 @@ func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, code, detail, nil)
 		return
 	}
-	evs, err := a.d.Store.DeploymentTimeline(id, before, limit)
+	tenant := a.inTenant(r)
+	evs, err := tenant.DeploymentTimeline(id, before, limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	items, err := a.instanceEventDTOs(evs)
+	items, err := a.instanceEventDTOs(tenant, evs)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -211,14 +213,14 @@ func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dto.NewCursorPage(items))
 }
 
-func (a *apiHandlers) instanceEventDTOs(evs []store.InstanceEvent) ([]dto.InstanceEvent, error) {
+func (a *apiHandlers) instanceEventDTOs(t *store.TenantStore, evs []store.InstanceEvent) ([]dto.InstanceEvent, error) {
 	params := make([]map[string]any, len(evs))
 	for i, e := range evs {
 		if e.Code != "" && e.Data != "" {
 			_ = json.Unmarshal([]byte(e.Data), &params[i])
 		}
 	}
-	limits, err := a.eventMemoryLimits(evs, params)
+	limits, err := a.eventMemoryLimits(t, evs, params)
 	if err != nil {
 		return nil, err
 	}

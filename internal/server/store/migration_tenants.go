@@ -90,12 +90,50 @@ func tenantCheck(table string) string { return "chk_" + table + "_tenant_id" }
 // entity in its own migration). It runs inside the migration's transaction,
 // so a failure leaves the old table as it was.
 func rebuildWithTenant(db *gorm.DB, table string, model any) error {
+	return rebuildTable(db, table, model, tenantRebuild{})
+}
+
+// tenantRebuild is how rebuildTable treats what the old table had beyond
+// the entity's own schema.
+type tenantRebuild struct {
+	// extra are columns written with one value on every copied row, beside
+	// tenant_id.
+	extra []rebuildColumn
+	// keepIndexes recreates the old table's indexes that the entity does
+	// not declare (ones a migration wrote as SQL), on columns the new table
+	// still has. Migration 257 leaves it off: the account tables' old
+	// indexes were the global keys it replaces.
+	keepIndexes bool
+}
+
+// rebuildColumn is a column a rebuild adds with one value on every copied
+// row, beside tenant_id.
+type rebuildColumn struct {
+	name  string
+	value any
+}
+
+// rebuildTable is rebuildWithTenant with the options of how. It copies the
+// columns the old and the new table share: a column the entity no longer
+// has (one an old release added and nothing reads) is not carried into the
+// rebuilt table, which then has exactly the entity's columns, as on a new
+// database.
+func rebuildTable(db *gorm.DB, table string, model any, how tenantRebuild) error {
 	m := db.Migrator()
 	if !m.HasTable(table) || m.HasColumn(table, "tenant_id") {
 		return nil
 	}
-	var columns []string
-	if err := db.Raw(`SELECT name FROM pragma_table_info(?) ORDER BY cid`, table).Scan(&columns).Error; err != nil {
+	var oldColumns []string
+	if err := db.Raw(`SELECT name FROM pragma_table_info(?) ORDER BY cid`, table).Scan(&oldColumns).Error; err != nil {
+		return err
+	}
+	// The old table's indexes as written, before the rename rewrites them
+	// to name the renamed table.
+	var oldIndexes []struct {
+		Name string
+		SQL  string
+	}
+	if err := db.Raw(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL ORDER BY name`, table).Scan(&oldIndexes).Error; err != nil {
 		return err
 	}
 	old := table + "_before_tenants"
@@ -116,18 +154,68 @@ func rebuildWithTenant(db *gorm.DB, table string, model any) error {
 	if err := createTableStably(db, table, model); err != nil {
 		return err
 	}
-	quoted := make([]string, len(columns))
-	for i, c := range columns {
-		quoted[i] = "`" + c + "`"
+	var newColumns []string
+	if err := db.Raw(`SELECT name FROM pragma_table_info(?) ORDER BY cid`, table).Scan(&newColumns).Error; err != nil {
+		return err
+	}
+	var quoted []string
+	for _, c := range oldColumns {
+		if slices.Contains(newColumns, c) {
+			quoted = append(quoted, "`"+c+"`")
+		}
 	}
 	list := strings.Join(quoted, ", ")
-	if err := db.Exec("INSERT INTO `"+table+"` (`tenant_id`, "+list+") SELECT ?, "+list+" FROM `"+old+"`", DefaultTenantID).Error; err != nil {
+	targets, values := "`tenant_id`", []any{DefaultTenantID}
+	for _, c := range how.extra {
+		targets += ", `" + c.name + "`"
+		values = append(values, c.value)
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(values)), ", ")
+	if err := db.Exec("INSERT INTO `"+table+"` ("+targets+", "+list+") SELECT "+placeholders+", "+list+" FROM `"+old+"`", values...).Error; err != nil {
 		return err
 	}
 	if err := keepIDSequence(db, old, table); err != nil {
 		return err
 	}
-	return db.Exec("DROP TABLE `" + old + "`").Error
+	if err := db.Exec("DROP TABLE `" + old + "`").Error; err != nil {
+		return err
+	}
+	if !how.keepIndexes {
+		return nil
+	}
+	for _, index := range oldIndexes {
+		var present int64
+		if err := db.Raw(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, index.Name).Scan(&present).Error; err != nil {
+			return err
+		}
+		if present > 0 {
+			continue
+		}
+		if !indexColumnsKept(index.SQL, newColumns) {
+			continue
+		}
+		if err := db.Exec(index.SQL).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// indexColumnsKept reports whether every column the index sql names in its
+// column list is among columns: an index of a column the rebuild did not
+// carry over is not recreated.
+func indexColumnsKept(sql string, columns []string) bool {
+	open, end := strings.LastIndex(sql, "("), strings.LastIndex(sql, ")")
+	if open < 0 || end < open {
+		return false
+	}
+	for _, part := range strings.Split(sql[open+1:end], ",") {
+		name := strings.Trim(strings.Fields(strings.TrimSpace(part) + " ")[0], "`\"[]")
+		if !slices.Contains(columns, name) {
+			return false
+		}
+	}
+	return true
 }
 
 // keepIDSequence carries the AUTOINCREMENT record of the renamed table old

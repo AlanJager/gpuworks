@@ -89,7 +89,7 @@ func TestTemplateImageBelowTheDriverFloorIsRefused(t *testing.T) {
 	if resp.OK || !hasWarningCode(resp.Warnings, messages.WarningImageDriverTooOld) {
 		t.Fatalf("550 evaluate ok=%t warnings=%+v, want a refusal with IMAGE_DRIVER_TOO_OLD", resp.OK, resp.Warnings)
 	}
-	_, createErr := s.Create(ctx, req)
+	_, createErr := s.Create(ctx, testCaller, req)
 	var refusal *messages.ProductError
 	if !errors.As(createErr, &refusal) || refusal.Code() != messages.ErrorImageDriverTooOld || KindOf(createErr) != KindInvalid {
 		t.Fatalf("550 create = %v, want an invalid IMAGE_DRIVER_TOO_OLD", createErr)
@@ -106,7 +106,7 @@ func TestTemplateImageBelowTheDriverFloorIsRefused(t *testing.T) {
 	if err != nil || !resp.OK || hasWarningCode(resp.Warnings, messages.WarningImageDriverTooOld) || hasWarningCode(resp.Warnings, messages.WarningImageDriverCompatibility) {
 		t.Fatalf("580 evaluate ok=%t warnings=%+v errors=%+v err=%v, want a clean preview", resp.OK, resp.Warnings, resp.Errors, err)
 	}
-	if _, err := s.Create(ctx, req); err != nil {
+	if _, err := s.Create(ctx, testCaller, req); err != nil {
 		t.Fatalf("580 create = %v", err)
 	}
 }
@@ -126,7 +126,7 @@ func TestUserImageBelowTheDriverFloorStaysAdvisory(t *testing.T) {
 	}
 	// A caller that creates without evaluating first gets the same advisory,
 	// code and params, on the create's result (GWKS-625).
-	created, err := s.Create(ctx, req)
+	created, err := s.Create(ctx, testCaller, req)
 	if err != nil {
 		t.Fatalf("create = %v, want it created", err)
 	}
@@ -216,7 +216,7 @@ func TestEvaluateAutomaticPlacementSkipsNodesBelowTheDriverFloor(t *testing.T) {
 		t.Fatalf("only a 550 node: selected %+v candidates %+v, want no placement and the driver reason", resp.SelectedNode, resp.Candidates)
 	}
 	// A create that leaves the node to the server answers the same way.
-	_, createErr := s.Create(ctx, req)
+	_, createErr := s.Create(ctx, testCaller, req)
 	var refusal *messages.ProductError
 	if !errors.As(createErr, &refusal) || refusal.Code() != messages.ErrorAutomaticPlacementUnavailable {
 		t.Fatalf("create = %v, want AUTOMATIC_PLACEMENT_UNAVAILABLE", createErr)
@@ -248,7 +248,7 @@ func TestEvaluateAutomaticPlacementFallsBackBelowAUserImageFloor(t *testing.T) {
 		t.Fatalf("no compatible node: selected %+v warnings %+v, want old-node with the advisory", resp.SelectedNode, resp.Warnings)
 	}
 	// A create that leaves the node to the server says so too.
-	created, err := s.Create(ctx, req)
+	created, err := s.Create(ctx, testCaller, req)
 	if err != nil {
 		t.Fatalf("create = %v", err)
 	}

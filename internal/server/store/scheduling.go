@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -177,12 +176,19 @@ func (t *SchedulingTx) CreateInstance(i *Instance) error {
 	if i.State == "" {
 		i.State = proto.InstPending
 	}
-	if e := t.store.db.Create(i).Error; e != nil {
+	// The instance is written in its deployment's tenant, through that
+	// tenant's handle (ADR 0099 decision 6).
+	tenant, e := deploymentTenant(t.store.db, i.DeploymentID)
+	if e != nil {
 		t.err = e
 		return e
 	}
-	data, _ := json.Marshal(map[string]any{"state": i.State})
-	e := t.store.db.Create(&InstanceEvent{InstanceID: i.ID, InstanceUUID: i.UUID, DeploymentID: i.DeploymentID, Kind: "state", Code: instanceEventCreated, Data: string(data), CreatedAt: time.Now().UTC()}).Error
+	i.TenantID = tenant
+	if e := markTenant(t.store.db, tenant).Create(i).Error; e != nil {
+		t.err = e
+		return e
+	}
+	e = addEventTo(t.store.db, tenant, &InstanceEvent{InstanceID: i.ID, InstanceUUID: i.UUID, DeploymentID: i.DeploymentID}, "state", instanceEventCreated, map[string]any{"state": i.State})
 	if e != nil {
 		t.err = e
 		return e

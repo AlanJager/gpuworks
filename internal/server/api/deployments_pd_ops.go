@@ -74,7 +74,7 @@ func (a *apiHandlers) updatePD(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(roles)
 	for _, role := range roles {
 		if from, to := len(placement.PD.Units(role)), len(next.Units(role)); from != to {
-			a.operatorEvent(r, dep.ID, store.EventReplicasChanged, map[string]any{"role": role, "from": from, "to": to})
+			a.operatorEvent(r, dep, store.EventReplicasChanged, map[string]any{"role": role, "from": from, "to": to})
 		}
 	}
 	updated, err := a.d.Store.GetDeployment(dep.ID)

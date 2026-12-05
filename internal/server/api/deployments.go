@@ -15,9 +15,13 @@ import (
 
 // cloneDeployment copies a deployment (deployment.Service.Clone).
 func (a *apiHandlers) cloneDeployment(w http.ResponseWriter, r *http.Request) {
-	cloning, err := a.storeDeployments().Clone(parseUint(chi.URLParam(r, "id")))
-	if err != nil {
+	cloning, err := a.storeDeployments().Clone(a.deploymentCaller(r), parseUint(chi.URLParam(r, "id")))
+	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeUseCaseErr(w, err)
 		return
 	}
 	var override struct {

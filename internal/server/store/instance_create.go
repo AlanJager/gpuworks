@@ -36,7 +36,7 @@ func (s *Store) CreateInstances(ctx context.Context, insts []*Instance, reads []
 			}
 			for _, read := range reads[i] {
 				read.ID, read.InstanceID = 0, inst.ID
-				if err := tx.Create(&read).Error; err != nil {
+				if err := markTenant(tx, inst.TenantID).Create(&read).Error; err != nil {
 					return err
 				}
 			}

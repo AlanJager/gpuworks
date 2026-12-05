@@ -157,6 +157,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"InstallSh":                                memberNone,
 	"KickNode":                                 memberCall,
 	"Lists.Rows":                               memberRead, // assembled with Online and the preparation reads
+	"Lists.TenantRows":                         memberRead, // Rows over one tenant: the same read
 	"Log.*":                                    memberNone, // the server's log: every method, by type (deps_sessions_test.go)
 	"LogsContext":                              memberNone,
 	"LogsHistogram":                            memberNone,

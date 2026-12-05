@@ -87,7 +87,7 @@ func (r *autoRig) occupy(t *testing.T, node string, cards ...int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := r.st.CreateDeployment(&store.Deployment{Name: "hold-" + node, ServedName: "hold-" + node, State: store.DeployActive, NodeID: n.ID, Replicas: 1})
+	dep, err := createDeployment(r.st, &store.Deployment{Name: "hold-" + node, ServedName: "hold-" + node, State: store.DeployActive, NodeID: n.ID, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

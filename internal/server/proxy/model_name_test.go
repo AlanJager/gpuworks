@@ -57,10 +57,11 @@ func TestProxyKeepsPublicDiscoveryAndRewritesJSONModel(t *testing.T) {
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	}))
 	defer closeUpstream()
-	deployment, err := storeOf(p.store).DeploymentByServedName("omni")
-	if err != nil {
-		t.Fatal(err)
+	serving, err := storeOf(p.store).DeploymentsByServedName("omni")
+	if err != nil || len(serving) == 0 {
+		t.Fatalf("deployments serving omni = %v, %v", serving, err)
 	}
+	deployment := serving[0]
 	if _, err := storeOf(p.store).SetModelInferenceConfig(deployment.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
 		t.Fatal(err)
 	}

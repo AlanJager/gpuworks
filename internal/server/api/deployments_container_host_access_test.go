@@ -41,7 +41,7 @@ func TestDeploymentContainerHostAccess(t *testing.T) {
 	create := func(t *testing.T, body string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 		var out map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("body is not JSON: %s", rec.Body)
@@ -104,8 +104,8 @@ func TestDeploymentContainerHostAccess(t *testing.T) {
 			t.Fatalf("mount create = %d %v", status, out)
 		}
 		for _, name := range []string{"refused", "refused-mount"} {
-			if _, err := st.DeploymentByServedName(name); err == nil {
-				t.Fatalf("a refused create stored %s", name)
+			if stored, err := st.DeploymentsByServedName(name); err != nil || len(stored) != 0 {
+				t.Fatalf("a refused create stored %s: %v err=%v", name, stored, err)
 			}
 		}
 		// Options outside the closed set are not affected.
@@ -175,13 +175,13 @@ func TestDeploymentContainerHostAccess(t *testing.T) {
 	t.Run("a clone is a new deployment", func(t *testing.T) {
 		allow(t, false)
 		rec := httptest.NewRecorder()
-		h.cloneDeployment(rec, withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID))
+		h.cloneDeployment(rec, asDeploymentCaller(withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID)))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorDockerArgHostAccessRefused) {
 			t.Fatalf("clone with the setting off = %d %s", rec.Code, rec.Body)
 		}
 		allow(t, true)
 		rec = httptest.NewRecorder()
-		h.cloneDeployment(rec, withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID))
+		h.cloneDeployment(rec, asDeploymentCaller(withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID)))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("clone with the setting on = %d %s", rec.Code, rec.Body)
 		}
@@ -206,7 +206,7 @@ func TestDeploymentContainerHostAccessSettingUnreadable(t *testing.T) {
 	create := func(t *testing.T, body string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 		var out map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("body is not JSON: %s", rec.Body)
@@ -250,8 +250,8 @@ func TestDeploymentContainerHostAccessSettingUnreadable(t *testing.T) {
 	if failedReads == 0 {
 		t.Fatal("the create did not read the security setting")
 	}
-	if _, err := st.DeploymentByServedName("unreadable"); err == nil {
-		t.Fatal("a create whose setting could not be read stored the deployment")
+	if stored, err := st.DeploymentsByServedName("unreadable"); err != nil || len(stored) != 0 {
+		t.Fatalf("a create whose setting could not be read stored the deployment: %v err=%v", stored, err)
 	}
 
 	status, raw := evaluateForFieldErrors(t, h, request("evaluated", hostAccess))

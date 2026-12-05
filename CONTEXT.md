@@ -950,7 +950,7 @@ ADR 0085。账号在某个身份源里的身份，`user_identities` 的一行 `(
 _Avoid_: 第三方账号、绑定账号（链接只由核心建立）、按登录名匹配
 
 **租户 — Tenant**:
-ADR 0094（第 1 步已实施：账号与外部身份）。核心数据的归属边界：一行[[租户数据]]只属于一个租户，存在该行的 `tenant_id` 列上。账号按租户各自独立：同一个人在两个租户里是两个账号，用户名与[[外部身份]]都在租户内唯一。今天 `users` 与 `user_identities` 带租户，store 经 `Store.InTenant` 的租户句柄读写它们；只有[[默认租户]]存在，没有任何接口能建第二个租户。部署、API key 等资源表与会话还不带租户。[[平台数据]]不属于任何租户。
+ADR 0094（第 1 步已实施：账号与外部身份）。核心数据的归属边界：一行[[租户数据]]只属于一个租户，存在该行的 `tenant_id` 列上。账号按租户各自独立：同一个人在两个租户里是两个账号，用户名与[[外部身份]]都在租户内唯一。今天 `users`、`user_identities`、部署（`deployments`、删掉的部署 `deleted_deployments`）与实例带租户，store 经 `Store.InTenant` 的租户句柄读写它们，平台流程（调度、网关路由、收敛）经[[跨租户句柄]]读所有租户；只有[[默认租户]]存在，没有任何接口能建第二个租户。API key、批处理、基准测试、用量与会话还不带租户。[[平台数据]]不属于任何租户。
 _Avoid_: 使用方（只在说明来由时用）、组织（已指[[模型组织]]）、项目（尚未定义）、scope（`APIKeyScope` 指一个 key 能调用哪些部署）、workspace、空间
 
 **默认租户 — Default Tenant**:
@@ -958,7 +958,7 @@ ADR 0094。迁移 257 建立、永不删除的那个[[租户]]（id 1，slug `de
 _Avoid_: 根租户、系统租户（[[平台数据]]不属于任何租户，也不属于默认租户）
 
 **租户数据 — Tenant-Owned Data**:
-ADR 0094、ADR 0099（分类已落到代码；今天带 `tenant_id` 的只有 `users` 与 `user_identities`，资源表的列尚未加）。属于某一个[[租户]]的核心表行：账号与外部身份、管理会话、平台令牌与登录票据，以及部署（含删掉的部署记录 `DeletedDeployment`）、实例、API key、批处理与其文件、基准测试和按 key 的用量行；归属存在该行的 `tenant_id` 列上。[[租户子表]]的行不存这一列、取父行的租户：部署的节点需求与生命周期计划、实例事件、实例的模型文件、基准测试的点、批处理元数据、key 的部署范围与公告已读。新的核心表在实体文档注释里写 `// Ownership: tenant.`，子表写 `// Ownership: tenant, from <父类型>.`。
+ADR 0094、ADR 0099（分类已落到代码；今天带 `tenant_id` 的是 `users`、`user_identities`、`deployments`、`deleted_deployments` 与 `instances`，其余资源表的列逐组加上）。属于某一个[[租户]]的核心表行：账号与外部身份、管理会话、平台令牌与登录票据，以及部署（含删掉的部署记录 `DeletedDeployment`）、实例、API key、批处理与其文件、基准测试和按 key 的用量行；归属存在该行的 `tenant_id` 列上。部署另记属主账号 `owner_account_id`（建它或克隆它的账号，迁移 265 之前的部署为 0），只用于计数上限与计量的归属，不决定谁看得到：租户里的每个账号都看得到租户的全部部署。[[租户子表]]的行不存这一列、取父行的租户：部署的节点需求与生命周期计划、实例事件、实例的模型文件、基准测试的点、批处理元数据、key 的部署范围与公告已读。新的核心表在实体文档注释里写 `// Ownership: tenant.`，子表写 `// Ownership: tenant, from <父类型>.`。
 _Avoid_: 租户表（会和 `tenants` 表混淆）
 
 **平台数据 — Platform-Owned Data**:
@@ -966,7 +966,7 @@ ADR 0094。不属于任何[[租户]]、必须跨租户的核心表行，现有�
 _Avoid_: 单说「平台」（与[[平台资源]]、平台令牌、平台受限混淆）、默认租户的数据
 
 **跨租户句柄 — Cross-Tenant Handle**:
-ADR 0094。store 里不指明租户就读写[[租户数据]]的唯一途径（`cross_tenant.go`）。只用于三种情形：跨租户视图（方法名以 `AcrossTenants` 结尾）、在知道租户之前按凭证找到凭证行本身（凭证带租户之后）、整台安装的维护与平台流程（如启动时的种子）。调用点逐个列在 `scripts/arch-constraints.md`。按凭证读出的账号不经它，在默认租户里读；其余读写一律经租户句柄（`Store.InTenant`）。
+ADR 0094。store 里不指明租户就读写[[租户数据]]的唯一途径（`cross_tenant.go`）。只用于三种情形：跨租户视图（方法名以 `AcrossTenants` 结尾）、在知道租户之前按凭证找到凭证行本身（凭证带租户之后）、整台安装的维护与平台流程（如启动时的种子、调度、网关路由、保留期）。调用点逐个列在 `scripts/arch-constraints.md`。它不插入：平台流程在一个部署下写行时，读出部署的租户，经那个租户的句柄写。按凭证读出的账号不经它，在默认租户里读；其余读写一律经租户句柄（`Store.InTenant`）。
 _Avoid_: 平台句柄（与[[平台数据]]混淆：跨租户句柄读的是租户数据）
 
 **停用账号 — Disabled Account**:
@@ -974,7 +974,7 @@ ADR 0085。`users.disabled_at` 不为空的账号：全部管理会话立即删�
 _Avoid_: 停用用户（同一概念，统一叫停用账号）、删除账号、锁定账号（另一种[[账号状态]]，见[[锁定账号]]）
 
 **租户子表 — Tenant Child Table**:
-ADR 0099（分类与两层检查的框架已实施；真实的表在第 3 步逐组接入检查）。不存 `tenant_id`、租户取父行的[[租户数据]]表（如 `instance_events` 取部署的租户，部署删掉后取 `DeletedDeployment` 的）；只能经先在租户内读出父行、或带着句柄读出的父行 id 的句柄方法读写，两层检查按子表到父表的映射核对。实体注释写 `// Ownership: tenant, from <父类型>.`；两个父表时，两个外键各到一个父表写 `from P and Q`（如 `APIKeyDeployment` 的 `from APIKey and Deployment`），一个外键、父行在两张表之一写 `from P or Q`（如 `InstanceEvent` 的 `from Deployment or DeletedDeployment`）。
+ADR 0099（分类与两层检查的框架已实施；部署的节点需求与生命周期计划、实例事件、实例的模型文件已接入检查，其余在第 3 步逐组接入）。不存 `tenant_id`、租户取父行的[[租户数据]]表（如 `instance_events` 取部署的租户，部署删掉后取 `DeletedDeployment` 的）；只能经先在租户内读出父行、或带着句柄读出的父行 id 的句柄方法读写，两层检查按子表到父表的映射核对。实体注释写 `// Ownership: tenant, from <父类型>.`；两个父表时，两个外键各到一个父表写 `from P and Q`（如 `APIKeyDeployment` 的 `from APIKey and Deployment`），一个外键、父行在两张表之一写 `from P or Q`（如 `InstanceEvent` 的 `from Deployment or DeletedDeployment`）。
 _Avoid_: 派生租户表、弱实体、从表
 
 **账号状态 — Account State**:

@@ -73,7 +73,7 @@ func TestManualCreateSizesATieredEngineByItsTemplateContract(t *testing.T) {
 		body := fmt.Sprintf(`{"name":%q,"model_id":%d,"template_id":%d,"template_spec_source":"upstream","template_spec_name":%q,"engine":"vllm","image":"example/vllm:test","node_uuid":"a40","placement_mode":"manual","quick_params":{}}`,
 			specName, model.ID, template.ID, specName)
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 		return rec.Code, rec.Body.String()
 	}
 	if status, body := create("no-contract"); status != http.StatusBadRequest || !strings.Contains(body, ErrorDeploymentNeverFits) {

@@ -89,7 +89,7 @@ func TestStorageDetailListsModelFilesAndNodeCapacity(t *testing.T) {
 	}
 	// The deployment's instance on gpu3 reads gpu3's cache entry; that row,
 	// not the storage's shared copy, lists it.
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "q8", ServedName: "q8", ModelID: model.ID, SaveToStorageID: cache.ID})
+	dep, err := createDeployment(st, &store.Deployment{Name: "q8", ServedName: "q8", ModelID: model.ID, SaveToStorageID: cache.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

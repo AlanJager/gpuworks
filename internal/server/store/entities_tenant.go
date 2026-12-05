@@ -25,7 +25,7 @@ const DefaultTenantSlug = "default"
 // tenantOwnedTables are the tables whose rows belong to a tenant (ADR 0094
 // decision 1). The list only grows: the checks of decision 5 and the raw
 // inserts below look a table up here.
-var tenantOwnedTables = []string{"users", "user_identities"}
+var tenantOwnedTables = []string{"users", "user_identities", "deployments", "deleted_deployments", "instances"}
 
 // tenantChildTable is a tenant child table (ADR 0099 decision 2): its rows
 // store no tenant_id and belong to the tenant of the parent rows their
@@ -50,7 +50,14 @@ type tenantParentKey struct {
 // group of tables at a time, together with their handle methods and the
 // static lists in scripts/check_architecture.sh (ADR 0099, implementation
 // step 3); a parent is on tenantOwnedTables.
-var tenantChildTables = []tenantChildTable{}
+var tenantChildTables = []tenantChildTable{
+	{table: "deployment_node_requirements", keys: []tenantParentKey{{column: "deployment_id", parents: []string{"deployments"}}}},
+	{table: "lifecycle_schedules", keys: []tenantParentKey{{column: "deployment_id", parents: []string{"deployments"}}}},
+	// An event outlives its deployment: after the deletion its parent is
+	// the deleted_deployments row written in the same transaction.
+	{table: "instance_events", keys: []tenantParentKey{{column: "deployment_id", parents: []string{"deployments", "deleted_deployments"}}}},
+	{table: "instance_model_files", keys: []tenantParentKey{{column: "instance_id", parents: []string{"instances"}}}},
+}
 
 // writesTenant refuses a raw insert into a tenant-owned table that does not
 // name tenant_id. The column has no default (ADR 0094 decision 6), so the

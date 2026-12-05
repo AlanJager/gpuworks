@@ -39,7 +39,7 @@ func TestStorageNewNodeCacheWhileAnotherNodeIsServing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "serving", ServedName: "serving", ModelID: model.ID, NodeID: old.ID})
+	dep, err := createDeployment(st, &store.Deployment{Name: "serving", ServedName: "serving", ModelID: model.ID, NodeID: old.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

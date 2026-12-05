@@ -81,7 +81,7 @@ func TestEvaluateAndCreateRefuseSleepTheHostCannotBackOnHygon(t *testing.T) {
 	}
 
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	var refusal struct {
 		Code   string          `json:"code"`
 		Error  string          `json:"error"`
@@ -123,7 +123,7 @@ func TestSleepHostBackingRefusesNothingElse(t *testing.T) {
 				t.Fatalf("evaluate errors = %s", wire["errors"])
 			}
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 			}
@@ -138,7 +138,7 @@ func TestSleepHostBackingDoesNotRefuseAnEditPreview(t *testing.T) {
 	h.d.MetricsLatest = metricsFor("host-node", 256*hostGiB, 7*hostGiB)
 	body := fmt.Sprintf(`{"name":"hy-sleep","model_id":%d,"node_uuid":"host-node","engine":"vllm","image":"example/vllm:test","sleepable":true,"quick_params":{"max_model_len":512}`, modelID)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body+"}")))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body+"}"))))
 	var deployment struct {
 		ID uint `json:"id"`
 	}

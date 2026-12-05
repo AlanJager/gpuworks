@@ -50,7 +50,7 @@ func TestAscendNativeKVOffloadIsRejectedBeforeDeployment(t *testing.T) {
 			t.Fatalf("missing compatibility error: %s", raw["errors"])
 		}
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 		createCode := code
 		if code == "FIELD_INVALID" {
 			createCode = "BAD_REQUEST"

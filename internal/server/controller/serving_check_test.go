@@ -90,7 +90,7 @@ func TestServingPathIsCheckedBeforeAnInstanceStarts(t *testing.T) {
 		t.Fatal("the scheduler would still place instances on the node")
 	}
 	// An instance placed there anyway is failed with the reason, coded.
-	inst, err := st.CreateInstance(&store.Instance{UUID: "no-serving-path", NodeID: plain.ID, State: proto.InstPending, DesiredStateJSON: `{"uuid":"no-serving-path","desired_state":"running"}`})
+	inst, err := st.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: "no-serving-path", NodeID: plain.ID, State: proto.InstPending, DesiredStateJSON: `{"uuid":"no-serving-path","desired_state":"running"}`})
 	if err != nil {
 		t.Fatal(err)
 	}

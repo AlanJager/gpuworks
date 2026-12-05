@@ -339,7 +339,7 @@ func TestDeploymentMultiNodeIncompleteAsleepReadsAsleep(t *testing.T) {
 	}
 	a, _ := f.st.NodeByUUID("list-a")
 	b, _ := f.st.NodeByUUID("list-b")
-	dep, err := f.st.CreateDeployment(&store.Deployment{Name: "incomplete", State: store.DeployActive, Sleepable: true,
+	dep, err := createDeployment(f.st, &store.Deployment{Name: "incomplete", State: store.DeployActive, Sleepable: true,
 		NodeID: a.ID, NodeIDs: fmt.Sprintf("[%d,%d]", a.ID, b.ID), NNodes: 2, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)

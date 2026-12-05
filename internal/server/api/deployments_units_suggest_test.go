@@ -68,7 +68,7 @@ func suggestFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deployment
 		t.Fatal(err)
 	}
 	nodeIDs, _ := json.Marshal([]uint{nodes["s-1"].ID, nodes["s-2"].ID})
-	dep, err := st.CreateDeploymentWithRequirements(&store.Deployment{Name: "multi", ModelID: model.ID, NodeID: nodes["s-1"].ID, NodeIDs: string(nodeIDs),
+	dep, err := createDeploymentWithRequirements(st, &store.Deployment{Name: "multi", ModelID: model.ID, NodeID: nodes["s-1"].ID, NodeIDs: string(nodeIDs),
 		Engine: "vllm", Image: "example/vllm:test", NNodes: 2, Replicas: 1, Placement: `{"tp":2}`, State: store.DeployActive, DistGroup: "g"}, map[string][]string{"gpuworks.ai/vendor": {"nvidia"}})
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +174,7 @@ func TestSuggestUnitLeavesTheCardsOfAStoppedReplica(t *testing.T) {
 // and unknown deployments are refused.
 func TestSuggestUnitRefusals(t *testing.T) {
 	h, st, dep := suggestFixture(t)
-	single, err := st.CreateDeployment(&store.Deployment{Name: "single", ModelID: dep.ModelID, NodeID: dep.NodeID, Engine: "vllm", State: store.DeployActive})
+	single, err := createDeployment(st, &store.Deployment{Name: "single", ModelID: dep.ModelID, NodeID: dep.NodeID, Engine: "vllm", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -62,7 +62,7 @@ func newLogtailHandlers(t *testing.T, open func(nodeUUID, ref string) (net.Conn,
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := st.CreateDeployment(&store.Deployment{Name: "logs", ServedName: "logs-served", State: "active"})
+	deployment, err := createDeployment(st, &store.Deployment{Name: "logs", ServedName: "logs-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

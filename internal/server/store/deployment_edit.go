@@ -76,7 +76,7 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 	var retired []Instance
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var current Deployment
-		if err := tx.First(&current, id).Error; err != nil {
+		if err := acrossTenants(tx).db.First(&current, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -102,22 +102,22 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		if edit.LaunchConfigChanged {
 			updates["launch_config_changed_at"] = now
 		}
-		if err := tx.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+		if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err
 		}
 		if edit.Requirements != nil {
-			if err := tx.Where("deployment_id = ?", id).Delete(&DeploymentNodeRequirement{}).Error; err != nil {
+			if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Delete(&DeploymentNodeRequirement{}).Error; err != nil {
 				return err
 			}
 			if rows := requirementRows(id, normalized); len(rows) > 0 {
-				if err := tx.Create(&rows).Error; err != nil {
+				if err := markTenant(tx, current.TenantID).Create(&rows).Error; err != nil {
 					return err
 				}
 			}
 		}
 		if edit.Wake {
 			var insts []Instance
-			if err := tx.Where("deployment_id = ?", id).Find(&insts).Error; err != nil {
+			if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Find(&insts).Error; err != nil {
 				return err
 			}
 			if err := writeSleepIntent(tx, insts, 0, "", false); err != nil {
@@ -179,7 +179,7 @@ func sameEditBasis(current, read *Deployment) bool {
 
 func requirementsTx(tx *gorm.DB, id uint) (nodelabel.Requirements, error) {
 	var rows []DeploymentNodeRequirement
-	if err := tx.Where("deployment_id = ?", id).Order("key, value").Find(&rows).Error; err != nil {
+	if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Order("key, value").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := nodelabel.Requirements{}

@@ -46,7 +46,7 @@ func TestUnitSuggestDoesNotDoubleChargeACardHeldByAnOrderedSleeper(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "unit", ModelID: model.ID, NodeID: node.ID, ServedName: "unit-served", Engine: "vllm", Sleepable: true, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "unit", ModelID: model.ID, NodeID: node.ID, ServedName: "unit-served", Engine: "vllm", Sleepable: true, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

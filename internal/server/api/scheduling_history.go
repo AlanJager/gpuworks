@@ -90,7 +90,7 @@ func (a *apiHandlers) schedulingHistory(w http.ResponseWriter, r *http.Request) 
 		note(store.EventForDeployment(ev.Data))
 	}
 	// A failed attempt's coded reason, worded as the timeline words it.
-	limits, err := a.eventMemoryLimits(events, params)
+	limits, err := a.eventMemoryLimits(a.inTenant(r), events, params)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

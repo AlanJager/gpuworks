@@ -88,7 +88,7 @@ func TestDeploymentEventWithoutInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.AddDeploymentEventCode(dep.ID, EventKindSchedule, EventDeploymentUnschedulable,
+	st.AddDeploymentEventCode(dep.TenantID, dep.ID, EventKindSchedule, EventDeploymentUnschedulable,
 		map[string]any{"code": "no_free_gpu", "tp": 2})
 
 	ev, found, err := st.LatestScheduleEvent(dep.ID)

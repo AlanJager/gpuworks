@@ -13,8 +13,8 @@ import "testing"
 // by function (scripts/arch-constraints.md). It never writes a
 // tenant-owned or child table in raw SQL, however the table is named, and
 // raw SQL of it that names one has no comment; it updates such rows only
-// through GORM, and a clause of it writes no other table and replaces no
-// conflicting row. From a
+// through GORM, never moving one to another tenant or parent, and a clause
+// of it writes no other table and replaces no conflicting row. From a
 // tenant handle the same forms stay refused.
 func TestTenantGuardCrossTenantHandleReadsEveryTenantButNeverInserts(t *testing.T) {
 	st, first, _ := openChildFixture(t)
@@ -95,7 +95,13 @@ func TestTenantGuardCrossTenantHandleReadsEveryTenantButNeverInserts(t *testing.
 		t.Fatalf("%d rows were inserted or moved past the check (%v)", changed, err)
 	}
 
-	// An update goes through GORM.
+	// An update goes through GORM, which refuses one that moves a row to
+	// another tenant or the children of a parent to another parent.
+	refused(t, "an update that moves a row to another tenant", across().db.Model(&fixtureDeployment{}).Where("id = ?", 1).Update("tenant_id", 2).Error)
+	refused(t, "an update that moves a child under another parent", across().db.Model(&fixtureEvent{}).Where("deployment_id = ?", 1).Update("deployment_id", 2).Error)
+	for _, column := range []string{"id", "rowid", "_rowid_", "oid"} {
+		refused(t, "an update of a parent's "+column, across().db.Model(&fixtureDeployment{}).Where("id = ?", 1).Update(column, 99).Error)
+	}
 	passed(t, "an update of another column", across().db.Model(&fixtureDeployment{}).Where("id = ?", 1).Update("state", "stopped").Error)
 	passed(t, "an update of every tenant's child rows", across().db.Model(&fixtureEvent{}).Where("kind = ?", "a").Update("kind", "b").Error)
 
@@ -103,4 +109,43 @@ func TestTenantGuardCrossTenantHandleReadsEveryTenantButNeverInserts(t *testing.
 	refused(t, "a raw read from a tenant handle", h.Raw("SELECT count(*) FROM fixture_deployments").Scan(&n).Error)
 	refused(t, "a join from a tenant handle", h.Model(&fixtureDeployment{}).Where("tenant_id = ?", DefaultTenantID).
 		Joins("JOIN fixture_keys ON fixture_keys.id = fixture_deployments.id").Count(&n).Error)
+}
+
+// A deployment is inserted with its owner, an account of its tenant, and
+// an instance in its deployment's tenant (ADR 0099 decisions 1 and 3); only
+// migration 265 writes owner 0, for the rows from before owners.
+func TestTenantGuardChecksDeploymentOwnersAndInstanceTenants(t *testing.T) {
+	st := newTestStore(t)
+	first, second := probe(t, st)
+	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, other := probeTenantGuard(first.db()), probeTenantGuard(second.db())
+
+	refused(t, "a deployment without its owner", h.Create(&Deployment{TenantID: DefaultTenantID, Name: "a"}).Error)
+	refused(t, "a map deployment without its owner", h.Model(&Deployment{}).Create(map[string]any{"tenant_id": 1, "name": "b"}).Error)
+	refused(t, "a deployment owned by another tenant's account", h.Create(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: carol.ID, Name: "c"}).Error)
+	owned := &Deployment{TenantID: 2, OwnerAccountID: carol.ID, Name: "d"}
+	passed(t, "a deployment owned by an account of its tenant", other.Create(owned).Error)
+	mine := &Deployment{TenantID: DefaultTenantID, OwnerAccountID: dora.ID, Name: "e"}
+	passed(t, "a deployment owned by the default tenant's account", h.Create(mine).Error)
+
+	refused(t, "an instance of another tenant's deployment", h.Create(&Instance{TenantID: DefaultTenantID, UUID: "x", DeploymentID: owned.ID}).Error)
+	refused(t, "an instance of no deployment", h.Create(&Instance{TenantID: DefaultTenantID, UUID: "y", DeploymentID: 999}).Error)
+	passed(t, "an instance of its tenant's deployment", h.Create(&Instance{TenantID: DefaultTenantID, UUID: "z", DeploymentID: mine.ID}).Error)
+
+	// An instance's events and model reads name its parents, which the
+	// child check reads: another tenant's deployment or instance is refused.
+	refused(t, "an event under another tenant's deployment", h.Create(&InstanceEvent{DeploymentID: owned.ID, Kind: "state"}).Error)
+	refused(t, "an event with no deployment", h.Create(&InstanceEvent{InstanceID: 1, Kind: "state"}).Error)
+	refused(t, "node requirements of another tenant's deployment", h.Create(&DeploymentNodeRequirement{DeploymentID: owned.ID, Key: "zone", Value: "a"}).Error)
+	refused(t, "a read of events with no parent", h.Where("instance_uuid = ?", "z").Find(&[]InstanceEvent{}).Error)
+	refused(t, "a read of another tenant's events", h.Where("deployment_id = ?", owned.ID).Find(&[]InstanceEvent{}).Error)
+	refused(t, "a read of deployments without the tenant", h.Where("id = ?", owned.ID).Find(&[]Deployment{}).Error)
+	refused(t, "a read of another tenant's deployments", second.deployments(h).Find(&[]Deployment{}).Error)
 }

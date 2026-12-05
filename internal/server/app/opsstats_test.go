@@ -216,8 +216,8 @@ func TestOpsStatsSamplesCardTime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	whole, _ := st.CreateDeployment(&store.Deployment{Name: "whole", ServedName: "whole", State: store.DeployActive})
-	dgpu, _ := st.CreateDeployment(&store.Deployment{Name: "dgpu", ServedName: "dgpu", State: store.DeployActive, VRAMLimitBytes: 21 << 30})
+	whole, _ := createDeployment(st, &store.Deployment{Name: "whole", ServedName: "whole", State: store.DeployActive})
+	dgpu, _ := createDeployment(st, &store.Deployment{Name: "dgpu", ServedName: "dgpu", State: store.DeployActive, VRAMLimitBytes: 21 << 30})
 	for _, in := range []store.Instance{
 		{UUID: "w", DeploymentID: whole.ID, NodeID: node.ID, State: "running", GPUIndexes: "[0]", GPUIdents: `["GPU-a"]`},
 		{UUID: "d", DeploymentID: dgpu.ID, NodeID: node.ID, State: "running", GPUIndexes: "[1]", GPUIdents: `["GPU-b"]`},

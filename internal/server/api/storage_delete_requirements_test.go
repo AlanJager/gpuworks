@@ -59,7 +59,7 @@ func TestStorageDeleteRequirements(t *testing.T) {
 			if err != nil || len(files) != 1 {
 				t.Fatalf("prepare model files: %+v, %v", files, err)
 			}
-			dep, err := f.st.CreateDeployment(&store.Deployment{Name: "reader", ServedName: "reader", ModelID: m.ID, State: store.DeployActive})
+			dep, err := createDeployment(f.st, &store.Deployment{Name: "reader", ServedName: "reader", ModelID: m.ID, State: store.DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -78,7 +78,7 @@ func TestStorageDeleteRequirements(t *testing.T) {
 	t.Run("explicit_storage_requirement_blocks_delete", func(t *testing.T) {
 		f := newStorageDeleteFixture(t)
 		m := f.model("pinned", f.target)
-		dep, err := f.st.CreateDeploymentWithRequirements(&store.Deployment{Name: "pinned", ServedName: "pinned", ModelID: m.ID},
+		dep, err := createDeploymentWithRequirements(f.st, &store.Deployment{Name: "pinned", ServedName: "pinned", ModelID: m.ID},
 			nodelabel.Requirements{nodelabel.KeyStorage: {fmt.Sprint(f.target.ID)}})
 		if err != nil {
 			t.Fatal(err)

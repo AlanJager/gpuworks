@@ -21,7 +21,7 @@ func hostBackingDeployment(t *testing.T, h *apiHandlers, modelID uint) uint {
 	h.d.MetricsLatest = metricsFor("host-node", 256*hostGiB, 7*hostGiB)
 	body := fmt.Sprintf(`{"name":"hy-edit","model_id":%d,"node_uuid":"host-node","engine":"vllm","image":"example/vllm:test","quick_params":{"max_model_len":512}}`, modelID)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	var deployment struct {
 		ID uint `json:"id"`
 	}
@@ -150,7 +150,7 @@ func sleepableHostBackingDeployment(t *testing.T, h *apiHandlers, modelID uint, 
 	h.d.MetricsLatest = metricsFor("host-node", 256*hostGiB, 7*hostGiB)
 	body := fmt.Sprintf(`{"name":"hy-sleeping","model_id":%d,"node_uuid":"host-node","engine":"vllm","image":"example/vllm:test","sleepable":true,"quick_params":%s}`, modelID, quick)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	var deployment struct {
 		ID uint `json:"id"`
 	}

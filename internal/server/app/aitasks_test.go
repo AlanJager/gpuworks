@@ -24,9 +24,9 @@ func TestDeploymentContextCarriesTheSchedulersRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.instance(t, "ai-dep-running", proto.InstRunning, "", nil)
-	f.st.AddDeploymentEventCode(f.dep.ID, store.EventKindSchedule, "pool_no_fit", map[string]any{"scheduler": map[string]any{"code": "pool_no_fit", "params": map[string]any{"busy": 3, "closest": []any{map[string]any{"node": "n9", "name": "gpu-b9"}}}}})
+	f.st.AddDeploymentEventCode(f.dep.TenantID, f.dep.ID, store.EventKindSchedule, "pool_no_fit", map[string]any{"scheduler": map[string]any{"code": "pool_no_fit", "params": map[string]any{"busy": 3, "closest": []any{map[string]any{"node": "n9", "name": "gpu-b9"}}}}})
 	time.Sleep(5 * time.Millisecond)
-	f.st.AddDeploymentEventCode(f.dep.ID, store.EventKindSchedule, "pool_no_fit", map[string]any{"scheduler": map[string]any{"code": "pool_no_fit", "params": map[string]any{"busy": 4}}})
+	f.st.AddDeploymentEventCode(f.dep.TenantID, f.dep.ID, store.EventKindSchedule, "pool_no_fit", map[string]any{"scheduler": map[string]any{"code": "pool_no_fit", "params": map[string]any{"busy": 4}}})
 
 	c, err := f.ai.deploymentContext(f.dep.ID)
 	if err != nil {

@@ -29,7 +29,7 @@ func TestCachedRouteRejectsKnownNonRunningInstance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "callable", State: store.DeployActive})
+			dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "callable", State: store.DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}

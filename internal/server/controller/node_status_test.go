@@ -34,7 +34,7 @@ func TestNodeStatusReportsReconcileOnlyUnsettledDeployments(t *testing.T) {
 		if d.State == "" {
 			d.State = store.DeployActive
 		}
-		dep, err := st.CreateDeployment(&d)
+		dep, err := createDeployment(st, &d)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,7 +92,7 @@ func TestNodeStatusSettleAtThreeThousandDeployments(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	deps := make([]store.Deployment, 3000)
 	for i := range deps {
-		deps[i] = store.Deployment{Name: fmt.Sprintf("d-%d", i), ModelID: 1, NodeID: 1, State: store.DeployActive, Replicas: 1}
+		deps[i] = store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: fmt.Sprintf("d-%d", i), ModelID: 1, NodeID: 1, State: store.DeployActive, Replicas: 1}
 	}
 	if err := st.DB().CreateInBatches(&deps, 500).Error; err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestNodeStatusSettleAtThreeThousandDeployments(t *testing.T) {
 		if i%100 == 0 {
 			continue // every hundredth deployment waits for a node
 		}
-		insts = append(insts, store.Instance{UUID: fmt.Sprintf("i-%d", i), DeploymentID: d.ID, NodeID: 1, State: proto.InstRunning})
+		insts = append(insts, store.Instance{TenantID: store.DefaultTenantID, UUID: fmt.Sprintf("i-%d", i), DeploymentID: d.ID, NodeID: 1, State: proto.InstRunning})
 	}
 	if err := st.DB().CreateInBatches(&insts, 500).Error; err != nil {
 		t.Fatal(err)

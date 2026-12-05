@@ -158,7 +158,12 @@ func checkStatement(tx *gorm.DB, update bool) {
 		// A join, subquery or table expression of the cross-tenant handle
 		// reads what its listed call site may read anyway; a clause that
 		// writes another table or replaces a conflicting row is refused as
-		// from any handle.
+		// from any handle, and so is an update that moves rows to another
+		// tenant or under another parent: a row's tenant does not change
+		// (ADR 0099 decision 2).
+		if writes == "" && update {
+			writes = movesRows(st, g, table)
+		}
 		if writes != "" {
 			refuseStatement(tx, writes)
 		}
@@ -206,6 +211,38 @@ func checkStatement(tx *gorm.DB, update bool) {
 			}
 		}
 	}
+}
+
+// movesRows names an update on a guarded table that writes its tenant or,
+// on a child, one of its keys, or is empty.
+func movesRows(st *gorm.Statement, g *guardTables, table string) string {
+	columns := []string{"tenant_id"}
+	if child, ok := g.children[table]; ok {
+		columns = columns[:0]
+		for _, k := range child.keys {
+			columns = append(columns, k.column)
+		}
+	} else if !g.owned[table] {
+		return ""
+	}
+	for _, column := range columns {
+		if len(updatedValues(st, column)) > 0 {
+			return fmt.Sprintf("an update of %s.%s from the cross-tenant handle, which would move rows to another tenant", table, column)
+		}
+	}
+	// A parent's id moves the children that name it. Only an id the update
+	// sets by name is one: a row saved whole carries its own id, which GORM
+	// puts in the WHERE.
+	if g.parents[table] {
+		// rowid, _rowid_ and oid are the same column as an INTEGER
+		// PRIMARY KEY id.
+		for _, column := range []string{"id", "rowid", "_rowid_", "oid"} {
+			if len(setValues(st, column)) > 0 {
+				return fmt.Sprintf("an update of %s.%s from the cross-tenant handle, which would move the rows under it to another parent", table, column)
+			}
+		}
+	}
+	return ""
 }
 
 // statementTable is the table a statement reads or writes. GORM's
@@ -347,6 +384,10 @@ func checkTenantCreate(tx *gorm.DB) {
 		}
 		if !sameTenant(got, want) {
 			refuseStatement(tx, fmt.Sprintf("an insert into %s of a row in tenant %v from the handle of tenant %d", table, got, want))
+			return
+		}
+		if r := rowOwnerReason(tx, table, row, want); r != "" {
+			refuseStatement(tx, r)
 			return
 		}
 	}

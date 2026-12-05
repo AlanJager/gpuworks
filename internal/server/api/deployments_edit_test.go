@@ -541,7 +541,7 @@ func TestMultiNodeDraftLocksItsRanks(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
 	big, labelled := nodeIDOf(t, st, "auto-big"), nodeIDOf(t, st, "auto-labelled")
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(st, &store.Deployment{
 		Name: "multi", ServedName: "multi", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", State: store.DeployActive,
 		NodeID: big, NodeIDs: fmt.Sprintf("[%d,%d]", big, labelled), NNodes: 2, Replicas: 1,
 		Placement: `{"tp":1,"pp":2}`, QuickParams: `{"max_model_len":8192}`, MasterAddr: "10.0.0.1", MasterPort: 29500,
@@ -574,7 +574,7 @@ func TestEditDGPUReshapeCannotRoll(t *testing.T) {
 	st := h.d.Store
 	rec := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"name":"reshaped","model_id":%d,"engine":"vllm","node_uuid":"reshape-node","replicas":2,"quick_params":{},"vram_limit_gib":8}`, modelID)
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}

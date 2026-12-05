@@ -82,7 +82,7 @@ func TestAScheduleOccurrenceFiresOnceAcrossThreeMembers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	stores := memberStores(t, ctx)
-	dep, err := stores[0].CreateDeployment(&store.Deployment{Name: "scheduled", ServedName: "scheduled", State: store.DeployActive})
+	dep, err := createDeployment(stores[0], &store.Deployment{Name: "scheduled", ServedName: "scheduled", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

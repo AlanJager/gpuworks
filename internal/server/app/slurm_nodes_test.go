@@ -47,7 +47,7 @@ func TestSlurmSweepRemovesOnlyNodesTheirClusterNoLongerLists(t *testing.T) {
 	if _, err := st.ReplaceSlurmGPUNodes(c.ID, []store.SlurmGPUNode{{Name: "peer", State: "idle", GPUs: 1}, {Name: "rebooting", State: "down", GPUs: 1}, {Name: "nogres", ListedOnly: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Instance{NodeID: busy.ID, UUID: "inst-1", State: proto.InstRunning}).Error; err != nil {
+	if err := st.DB().Create(&store.Instance{TenantID: store.DefaultTenantID, NodeID: busy.ID, UUID: "inst-1", State: proto.InstRunning}).Error; err != nil {
 		t.Fatal(err)
 	}
 	var kicked []string
@@ -178,7 +178,7 @@ func TestSlurmSweepStoreKeepsANodeADeploymentNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: named.ID, State: store.DeployStopped})
+	dep, err := createDeployment(st, &store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: named.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
