@@ -214,10 +214,12 @@ func (g *businessHandlerGate) installBusinessHandler(handler http.Handler) {
 	}
 }
 
-// noteOpen ends a reopening after a cluster upgrade once business is open.
+// noteOpen ends a reopening after a cluster upgrade once business really
+// opens (clusterUpgradeHold.reconsider). It asks the gate itself first, so a
+// hold not yet given the gate's half does not end on the forwarder's alone.
 func (g *businessHandlerGate) noteOpen() {
 	if g.hold.reopening() && g.businessOpen() {
-		g.hold.endReopening("business_open", "")
+		g.hold.reconsider("business_open")
 	}
 }
 

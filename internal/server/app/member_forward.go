@@ -487,6 +487,7 @@ func (f *memberForward) observeLeaderOnce(ctx context.Context) {
 	}
 	now := time.Now()
 	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: now})
+	f.hold.reconsider("leader_observed")
 	id := f.memberID()
 	closed := 0
 	if leader != id && f.sessions != nil && f.drop != nil {
@@ -565,6 +566,9 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 		// Called only before the leader's answer started: a failure after
 		// it ends the response the client is reading instead.
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if f.answerRelayedReopening(w, r, err) {
+				return
+			}
 			if f.log != nil {
 				// A client that gave up says nothing about the route.
 				level := slog.LevelWarn
@@ -582,13 +586,8 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 			f.refusePublic(w, r, refusalLeaderUnreachable)
 		},
 		// The leader's answer, unless it is itself a refusal, ends a run of
-		// refusals on this member.
-		ModifyResponse: func(resp *http.Response) error {
-			if resp.Header.Get(businessRefusalHeader) == "" {
-				f.refusals.served()
-			}
-			return nil
-		},
+		// refusals on this member, and a reopening (relayedAnswer).
+		ModifyResponse: f.relayedAnswer,
 	}
 	f.proxies[member] = proxy
 	return proxy

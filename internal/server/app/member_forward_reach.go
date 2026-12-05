@@ -239,6 +239,9 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 		}
 	}
 	f.reach.Store(next)
+	if reached {
+		f.hold.reconsider("route_up")
+	}
 	if judged {
 		// Nor may a request in flight wait on one: the verdict, stored
 		// first so that no forward dials again into the cut, closes every

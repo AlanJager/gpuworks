@@ -77,6 +77,7 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 	gate := newBusinessHandlerGate(log)
 	gate.refusals = runtime.refusals
 	gate.hold = runtime.upgradeHold
+	runtime.upgradeHold.setBusinessOpen(gate.businessOpen)
 	gate.requireMaterialEligibility()
 	// What an address serves is decided in front of the gate, open or
 	// closed; a generation installed behind it is composed without a check

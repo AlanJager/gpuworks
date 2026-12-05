@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -38,6 +39,10 @@ type clusterUpgradeHold struct {
 	blocked          bool
 	// reopenUntil is the end of the reopening; zero when not reopening.
 	reopenUntil time.Time
+	// businessOpen and routeReady are the two halves of "business really
+	// opens" (rule 3): the gate's, set once, and the forwarder's of the
+	// generation serving now. nil is true.
+	businessOpen, routeReady func() bool
 }
 
 func newClusterUpgradeHold(log *slog.Logger) *clusterUpgradeHold {
@@ -164,6 +169,46 @@ func (h *clusterUpgradeHold) reopening() bool {
 	return false
 }
 
+// setBusinessOpen is the gate's half of rule 3's clear.
+func (h *clusterUpgradeHold) setBusinessOpen(open func() bool) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.businessOpen = open
+	h.mu.Unlock()
+}
+
+// setRouteReady is the forwarder's half of rule 3's clear; each generation's
+// forwarder replaces its predecessor's.
+func (h *clusterUpgradeHold) setRouteReady(ready func() bool) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.routeReady = ready
+	h.mu.Unlock()
+}
+
+// reconsider ends a reopening once business really opens (rule 3): the
+// gate's businessOpen, and, for a member that forwards, its route to the
+// leader it observes judged up on a counted answer. It is a state, not an
+// event: whoever changes one of its inputs (the generation, the proof, a
+// route verdict, the leader observation) calls it, whatever the order the
+// inputs change in. Neither predicate runs under the hold's lock.
+func (h *clusterUpgradeHold) reconsider(why string) {
+	if !h.reopening() {
+		return
+	}
+	h.mu.Lock()
+	open, route := h.businessOpen, h.routeReady
+	h.mu.Unlock()
+	if (open != nil && !open()) || (route != nil && !route()) {
+		return
+	}
+	h.endReopening(why, "")
+}
+
 // endReopening ends rule 3's state: business opened, a verdict or an
 // operator's state appeared, or the window passed.
 func (h *clusterUpgradeHold) endReopening(why, reason string) {
@@ -262,4 +307,65 @@ func (f *memberForward) refusePublic(w http.ResponseWriter, r *http.Request, rea
 		return
 	}
 	f.refusals.refuse(w, r, reason)
+}
+
+// routeReadyForReopening is the forwarder's half of rule 3's clear: true on
+// a member that does not forward (no member route, or it leads by a fresh
+// observation); otherwise its verdict on the leader it observes exists,
+// counts no failure and is not down. This is stricter than readiness, for
+// which no verdict yet is reachable (ADR 0106 decision 3), and a member with
+// no fresh observation forwards nowhere and is not ready.
+func (f *memberForward) routeReadyForReopening() bool {
+	if !f.routed() {
+		return true
+	}
+	leader, known := f.observedLeader()
+	if !known {
+		return false
+	}
+	if leader == f.memberID() {
+		return true
+	}
+	reach := f.reach.Load()
+	return reach != nil && reach.leader == leader && reach.failures == 0 && !reach.down
+}
+
+// refusalsRelayedInAReopening are the leader's own refusals a forward
+// carries back while the leader settles: its observation not yet fresh, a
+// member that does not lead yet, or no word yet on this member's admission.
+// While this member reopens they answer as the upgrade, as its own do.
+var refusalsRelayedInAReopening = []string{refusalNoKnownLeader, refusalNotTheLeader, refusalPeerUndecided}
+
+// errRelayedReopening turns a relayed refusal into the upgrade's answer, in
+// the proxy's error handler.
+var errRelayedReopening = errors.New("the leader's refusal is answered as the cluster upgrade while this member reopens")
+
+// relayedAnswer is the proxy's view of the leader's answer. Any answer but a
+// refusal ends a run of refusals, and a reopening: business is served. A
+// refusal of the leader's settling, while this member reopens, is replaced
+// by the upgrade's answer; every other refusal reaches the client as the
+// leader gave it.
+func (f *memberForward) relayedAnswer(resp *http.Response) error {
+	reason := resp.Header.Get(businessRefusalHeader)
+	if reason == "" {
+		f.refusals.served()
+		if f.hold.reopening() {
+			f.hold.endReopening("relayed_served", "")
+		}
+		return nil
+	}
+	if slices.Contains(refusalsRelayedInAReopening, reason) && f.hold.reopening() {
+		return errRelayedReopening
+	}
+	return nil
+}
+
+// answerRelayedReopening answers a request whose relayed refusal
+// relayedAnswer replaced.
+func (f *memberForward) answerRelayedReopening(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, errRelayedReopening) {
+		return false
+	}
+	answerClusterUpgrade(w, r, f.refusals)
+	return true
 }
