@@ -205,7 +205,7 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" o
 
 - 最近 15 分钟里有 3 分钟超过，告警成立，server 日志写一行 `WARN` 的 `cluster database storage stalls past the storage tier`；之后连续 15 分钟没有超过才解除，写一行 `INFO` 的 `cluster database storage stalls cleared`。窗口在 server 内存里，server 重启后清空；数据库进程被原地重启时保留。
 - 告警给出三种码之一：`CLUSTER_STALLS_EXCEED_TIER` 给出能盖住这些停顿的档位与逐个成员重启时依次换到的档位（`cluster-storage-tier --set`，或停止全部成员后加 `--offline` 一次到位）；`CLUSTER_STALLS_TIER_RECORDED` 说本成员记录的档位已经够用，重启即生效；`CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER` 说停顿超过了任何档位能容忍的 2.4 秒，要换更快的存储或负载更低的主机。建议的档位与安装检查用同一条规则：选举超时不短于最长停顿的 1.25 倍。
-- 在哪里看：带令牌的 `/api/v1/healthz` 的 `storage_stalls`；`cluster-status` 的 `Storage stalls` 一节（逐个成员向注册监听问一次，旧版本的成员显示为 `unknown`），末尾给出整个集群需要的档位（各成员建议中最慢的一个）；企业版控制台的集群页。
+- 在哪里看：带令牌的 `/api/v1/healthz` 的 `storage_stalls`；`cluster-status` 的 `Storage stalls` 一节（逐个成员向注册监听问一次，数据库端口不通的成员不问；有成员告警或答不上来时每个成员一行，没有告警的写 `none`，答不上来的与旧版本的成员写 `unknown`），末尾给出整个集群需要的档位（能盖住各成员最长停顿的档位，成员已记录、待重启的更慢档位不被退回）；企业版控制台的集群页。
 - 告警只是提示：不影响 readyz、业务准入和入口候选，也不自动更换档位。
 
 ## 数据库辅助程序的协议版本

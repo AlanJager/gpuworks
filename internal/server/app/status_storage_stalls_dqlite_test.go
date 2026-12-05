@@ -38,6 +38,7 @@ func TestStatusReportWordsEachMembersStorageStalls(t *testing.T) {
 		"  7 10.0.0.7:9001: In 4 of the last 15 minutes this member stalled longer than storage tier slow-storage allows (600 ms): log writes up to 1900 ms, main loop up to 1580 ms late. On each member in turn, change the storage tier and restart, going through slow-storage@160ms.\n" +
 		"  8 10.0.0.8:9001: In 4 of the last 15 minutes this member stalled longer than storage tier slow-storage allows (600 ms): log writes up to 2252 ms, main loop up to 1580 ms late. On each member in turn, change the storage tier and restart, going through slow-storage@160ms → slow-storage@190ms.\n" +
 		"  9 10.0.0.9:9001: unknown (its program does not know the question)\n" +
+		"  10 10.0.0.10:9001: none\n" +
 		"  Cluster: every member needs storage tier slow-storage@190ms: on each member in turn run cluster-storage-tier --set and restart it, going through slow-storage@160ms → slow-storage@190ms; or stop every member and use --offline to go to slow-storage@190ms at once.\n"
 	if b.String() != want {
 		t.Fatalf("report\n got %s\nwant %s", b.String(), want)
@@ -48,7 +49,7 @@ func TestStatusReportWordsEachMembersStorageStalls(t *testing.T) {
 		ElectionTimeoutMS: 750, ThresholdMS: 600, LogWriteMaxMS: 2543, LoopLateMaxMS: 1853, OverMinutes: 15, WindowMinutes: 15, LimitMS: 2400}}
 	b.Reset()
 	s.formatStorageStalls(&b)
-	if !strings.Contains(b.String(), "  9 10.0.0.9:9001: In 15 of the last 15 minutes this member stalled longer than any storage tier allows (2400 ms): log writes up to 2543 ms, main loop up to 1853 ms late. Move its data directory to faster storage or a less loaded host.\n") ||
+	if !strings.Contains(b.String(), "  9 10.0.0.9:9001: In 15 of the last 15 minutes this member stalled past 600 ms, the longest more than any tier allows (2400 ms): log writes 2543 ms, main loop 1853 ms late. Move its data directory to faster storage or a faster host.\n") ||
 		!strings.HasSuffix(b.String(), "  Cluster: a member stalls for longer than any storage tier allows (2400 ms); move its data directory to faster storage, or the member to a less loaded host.\n") {
 		t.Fatalf("too slow:\n%s", b.String())
 	}

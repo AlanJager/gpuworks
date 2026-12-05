@@ -142,9 +142,10 @@ func (s clusterStatus) stallsAdvice() *ClusterStallsAdvice {
 	return advice
 }
 
-// formatStorageStalls writes the report's storage stall lines: a member
-// with a warning gets its English text, one that could not say gets the
-// reason, and the cluster's suggestion closes the section.
+// formatStorageStalls writes the report's storage stall lines. While any
+// member warns or could not say, every member gets a line: a warning's
+// English text, the reason it could not say, or "none"; the cluster's
+// suggestion closes the section. A quiet cluster gets one line.
 func (s clusterStatus) formatStorageStalls(b *strings.Builder) {
 	type line struct {
 		id      uint64
@@ -156,8 +157,20 @@ func (s clusterStatus) formatStorageStalls(b *strings.Builder) {
 		lines = append(lines, line{peer.id, peer.address, peer.stalls})
 	}
 	var body strings.Builder
+	quiet := true
+	for _, l := range lines {
+		if l.answer.unknown != "" || l.answer.warning != nil {
+			quiet = false
+		}
+	}
+	if quiet {
+		fmt.Fprintln(b, "Storage stalls: none")
+		return
+	}
 	for _, l := range lines {
 		switch {
+		case l.answer.unknown == "" && l.answer.warning == nil:
+			fmt.Fprintf(&body, "  %d %s: none\n", l.id, l.address)
 		case l.answer.unknown != "":
 			fmt.Fprintf(&body, "  %d %s: unknown (%s)\n", l.id, l.address, l.answer.unknown)
 		case l.answer.warning != nil:
@@ -169,10 +182,6 @@ func (s clusterStatus) formatStorageStalls(b *strings.Builder) {
 			}
 			fmt.Fprintf(&body, "  %d %s: %s\n", l.id, l.address, text)
 		}
-	}
-	if body.Len() == 0 {
-		fmt.Fprintln(b, "Storage stalls: none")
-		return
 	}
 	fmt.Fprintf(b, "Storage stalls:\n%s", body.String())
 	switch advice := s.stallsAdvice(); {

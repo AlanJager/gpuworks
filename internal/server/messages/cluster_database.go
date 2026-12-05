@@ -89,8 +89,8 @@ func ClusterStallsFallback(code string, p ClusterStalls) string {
 		return fmt.Sprintf("In %d of the last %d minutes this member stalled longer than storage tier %s allows (%d ms): %s. It already records %s, which covers that: restart this member.",
 			p.OverMinutes, p.WindowMinutes, p.Tier, p.ThresholdMS, took, p.RecordedTier)
 	case ErrorClusterStallsTooLongForAnyTier:
-		return fmt.Sprintf("In %d of the last %d minutes this member stalled longer than any storage tier allows (%d ms): %s. Move its data directory to faster storage or a less loaded host.",
-			p.OverMinutes, p.WindowMinutes, p.LimitMS, took)
+		return fmt.Sprintf("In %d of the last %d minutes this member stalled past %d ms, the longest more than any tier allows (%d ms): log writes %d ms, main loop %d ms late. Move its data directory to faster storage or a faster host.",
+			p.OverMinutes, p.WindowMinutes, p.ThresholdMS, p.LimitMS, p.LogWriteMaxMS, p.LoopLateMaxMS)
 	}
 	return ""
 }

@@ -205,7 +205,7 @@ A member judges from its own `health` role records whether its storage keeps up 
 
 - With 3 minutes over in the last 15 the warning stands and the server logs one `WARN` line, `cluster database storage stalls past the storage tier`; it clears only after 15 minutes in a row with none, with one `INFO` line, `cluster database storage stalls cleared`. The window is in the server's memory and a server restart empties it; a database process restarted in place keeps it.
 - The warning gives one of three codes: `CLUSTER_STALLS_EXCEED_TIER` names the tier that covers the stalls and the tiers to go through restarting one member at a time (`cluster-storage-tier --set`, or stop every member and use `--offline` to go at once); `CLUSTER_STALLS_TIER_RECORDED` says the tier this member records already covers them and a restart applies it; `CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER` says the stalls are longer than any tier allows (2.4 seconds) and the member needs faster storage or a less loaded host. The suggested tier follows the same rule as the install check: an election timeout at least 1.25 times the longest stall.
-- Where it shows: `storage_stalls` in the authenticated `/api/v1/healthz`; the `Storage stalls` section of `cluster-status` (each member is asked once on its enrollment listener, and a member of an older version shows as `unknown`), ending with the tier the whole cluster needs (the slowest any member suggests); and the cluster page of the enterprise console.
+- Where it shows: `storage_stalls` in the authenticated `/api/v1/healthz`; the `Storage stalls` section of `cluster-status` (each member is asked once on its enrollment listener, except a member whose database port does not answer; while any member warns or cannot say, every member gets a line: `none` without a warning, `unknown` when it cannot say or is of an older version), ending with the tier the whole cluster needs (the tier that covers the longest stall any member measured; a slower tier a member already records and waits to restart into is not undone); and the cluster page of the enterprise console.
 - The warning is a notice only: it changes neither readyz, business admission nor the entry candidacy, and it does not change the tier by itself.
 
 ## Protocol Version of the Database Helper
@@ -243,6 +243,6 @@ Current limits:
 <!-- translation-source-sha256: c2f8d5fbd3cbf3171d0337be0a9edf922ff6f4157b01f52fabcad183768ac7f9 ## Member Certificates -->
 <!-- translation-source-sha256: 9e89485ec3a2abdb08f0d3078725abc743c57e8b2ccd468f545b1e19926fb1d6 ## Storage Tiers -->
 <!-- translation-source-sha256: c2352b0b1e00b7605de683dc724c53631a00512997c70968dd83fcece19acfcc ## Why the Database Leader Changed: Role Records -->
-<!-- translation-source-sha256: b271d8c94531a4eb4a33b1d8a7a56753e2b060822f1f80e42c87cf0cba24125c ## Storage Stall Warning -->
+<!-- translation-source-sha256: 7930818b3c20eb673f3f89c0f54e9b4112f4fa0083f6d343d19c94b102a34b98 ## Storage Stall Warning -->
 <!-- translation-source-sha256: 9b96146bc7e489115d22400989c2b903be8bc9a419f87816c8507334f89c60d6 ## Protocol Version of the Database Helper -->
 <!-- translation-source-sha256: 63581d6b29f79d315ed0ab17f08533eef3856cd35374f85a462e30e925806da0 ## Upgrading the Cluster's Schema -->
