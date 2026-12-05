@@ -1,6 +1,6 @@
 # ADR 0125: A Member Compares the Stalls of Its Own Log Writes and Database Main Loop with What Its Tier Allows and Warns with a Code; the Tier Recommendation Rule Lives in `storagetier`
 
-Date: 2026-12-05 · Status: proposed (GWKS-754; the second half of GWKS-751; the threshold, the signals and how the suggestion is put were decided by the product owner on 2026-12-05, see "Decision Record" and "The Three Elections, Reconciled")
+Date: 2026-12-05 · Status: Accepted (2026-12-05, GWKS-754; the second half of GWKS-751; the threshold, the signals, how the suggestion is put and the stalls of restarts and upgrades were decided by the product owner on 2026-12-05, see "Decision Record" and "The Three Elections, Reconciled"; not counting the stalls of restarts and upgrades fixes GWKS-790)
 
 ## Background
 
@@ -46,6 +46,12 @@ GWKS-751 (enterprise repository !111) fixed the recommendation of install and pr
    - **Clearing**: once standing, the warning clears only when the window holds no over minute (15 minutes in a row without one). With 1–2 over minutes the state stays as it is and does not flip back and forth at the threshold.
    - **Why 3 in 15**: one stall may be incidental (a snapshot, a backup). Three in 15 minutes is about one chance of a step-down every 5 minutes, the same order as what was seen on the same storage: on `standard`, an idle cluster changed leader by itself about every 5–6 minutes. With an over record every minute the warning stands after 3 minutes; on the soak cluster each member had 59–68 records with `log_write_max_ms ≥ 600` in the hour ("The Three Elections, Reconciled"), nearly one a minute.
    - **No record, no evidence**: when the helper writes no `health` (storage is fine, or the helper does not write such records) there is no warning. The warning rests on positive evidence only.
+   - **Records from a restart or an upgrade do not count** (GWKS-790):
+     - Records that arrive within 60 s of the helper starting do not count. The start is the moment `startHelperAs` starts this helper process, on the server's monotonic clock; when the helper restarts in place in the same server process, the count starts again. At start the database replays its log, rejoins the cluster and may hold an election, and the stalls of that time come from the start itself; they do not say the storage is slower than the tier assumes. When 754 was verified on a three-member test cluster, the stalls a rolling upgrade's restart brought at 19:20:10–17 kept the cluster-wide suggestion at `@200ms` for about 15 minutes afterwards.
+     - Records that arrive while this member keeps business closed for a cluster upgrade do not count either. That is the time business requests are refused with `CLUSTER_UPGRADE_IN_PROGRESS`: the member found the schema older than this executable and waits for the cluster upgrade to apply the migrations, or the maintenance phase is not `serving`, until it reads `serving` and opens business. It is a state the member already holds (the business gate's upgrade flag), and the app tells the window where it sets that flag; no database read or request is added for it. A rolling upgrade without migrations does not close business (`rolling` in the progress document is worked out on the reading side by asking the members for their builds, and a member does not hold it), so only the 60 s of the item above covers its restarts.
+     - A record that does not count is dropped: it enters no slot, does not change the election timeout the window holds, and leaves the slots already in the window alone. A server restart clears the window, so in practice this affects the first minute after a start and the time spent waiting for an upgrade.
+     - 60 s is one slot of the window: none of the start minute's stalls count, so one restart alone cannot make an over minute. It is not a multiple of the election timeout: replaying the log and rejoining take as long whatever the tier.
+     - The cost: a member that restarts more often than once a minute never warns, and real storage stalls while an upgrade is awaited go unseen. The first shows through the restarts themselves, in the log and in `cluster-status`; the second counts as usual once the upgrade has finished and business is open.
    - **Suggested tier**: `ForLongestStall` of the largest stall (the larger of the two measures) among the window's over slots. When there is none (the longest is over 2.4 s), the third code is given (decision 4). The suggestion names the final tier and each step from the tier this member runs to it (`RollingSteps`).
    - **Owner and lifetime (ADR 0066)**: today `cappedStderr` creates a new `roleTracker` each time the helper starts. The window is a named type with its own lock in `internal/server/cluster`, `storageStalls`. `DatabaseConfig` hands it per database node to `startHelperAs`, which gives it to the `cappedStderr` and `roleTracker` built at each start, and they write to it. When `DatabaseConfig` names no window (`nil`), the server process's window `processStorageStalls` is used, held per process like the process's tier (`ProcessStorageTier`). The database nodes a server starts name none, so a server process has this one window, and a helper restarted in place writes to the same window; only the `cluster` package's own tests name a window (the field is unexported), to keep the records of the database processes they start out of the process window other tests read. healthz and the enrollment-listener question read a snapshot of the process window through the read-only accessor `cluster.StorageStalls`. When the helper exits unexpectedly the server exits with it (`helperDied`), so in practice the window lives as long as the server process. A tier change restarts the members, and the evidence gathered under the old tier goes with it. Nothing is stored; no new persisted fact.
    - **Log**: one line only on a change of state (`warn` when it fires, `info` when it clears), with all the parameters below; not one per record.
@@ -92,6 +98,8 @@ GWKS-751 (enterprise repository !111) fixed the recommendation of install and pr
 - **Changing the tier automatically**: see decision 5.
 - **A new record or field from the helper**: `health` already carries the two values needed; only one write threshold drops (decision 2). A new record or field would also touch the helper's protocol version with the server.
 - **Counting `slow_log_write`**: see decision 2.
+- **Count the stalls after a restart and have the warning say "after a restart"** (GWKS-790's other option): see Decision Record item 8.
+- **Set the time after a start that does not count as a multiple of the election timeout**: replaying the log and rejoining the cluster take as long whatever the tier; a few election timeouts on `standard` are a few hundred milliseconds, which does not cover a restart.
 - **A threshold equal to the election timeout** (warn only on stalls that really pass it): a tier the install check would not recommend (for example `@150ms` for a measured 1.9 s) would not warn at run time, and the two rules would differ. The product owner chose ÷ 1.25 on 2026-12-05.
 
 ## Trade-offs
@@ -120,6 +128,8 @@ GWKS-751 (enterprise repository !111) fixed the recommendation of install and pr
   - A `health` where only `ack_gap` or `leader_gap` passed does not count as over; one where only `loop_late` passed does.
   - Records with missing or unparsable fields are not counted; records not written to the log are counted.
   - It survives another start of the helper in the same server process.
+  - Over records within 60 s of the helper starting do not count, and do not warn even when they fill 3 minutes; those after 60 s count as usual. A restart in place starts the count again. The current code warns on such records, so this test fails before the change.
+  - Records while the cluster upgrade is awaited do not count; those after business opens count as usual.
   - A longest stall above 2.4 s gives the third code; a recorded tier already no faster than the suggestion gives the second.
   - The state is logged once, only when it changes.
 - Wire format:
@@ -138,8 +148,9 @@ GWKS-751 (enterprise repository !111) fixed the recommendation of install and pr
 3. **The signals** (product owner: reconcile first, then decide): the reconciliation is in the next section. The member's own log writes and main loop lateness count; `ack_gap` and `leader_gap` do not (decision 2).
 4. **Window and hysteresis**: fire on 3 over minutes in 15, clear only after 15 minutes in a row without one.
 5. **The channel**: a new question on the enrollment listener, `cluster-storage-stalls`.
-6. **How the suggestion is put** (product owner): the final tier with its steps, for example "the tier needed is `@190ms`: first `@160ms`, then `@190ms` (or `--offline` at once)". As implemented, this wording stays whole in the cluster-wide suggestion line of `cluster-status`; a member's warning copy, bound by the 80-character rule, gives only the tiers in turn (the end point is the last one) and no `--offline` (decision 4). This change awaits the product owner's confirmation.
+6. **How the suggestion is put** (product owner): the final tier with its steps, for example "the tier needed is `@190ms`: first `@160ms`, then `@190ms` (or `--offline` at once)". As implemented, this wording stays whole in the cluster-wide suggestion line of `cluster-status`; a member's warning copy, bound by the 80-character rule, gives only the tiers in turn (the end point is the last one) and no `--offline` (decision 4). The product owner confirmed it on 2026-12-05.
 7. **Where it shows**: not on the public `/healthz` or readyz. readyz decides the entry's backends, and a warning must never take a member out.
+8. **Stalls of restarts and upgrades** (product owner, GWKS-790): records within 60 s of the helper starting, and while this member waits for a cluster upgrade, do not count; later stalls count as usual (decision 3). Counting them and having the warning say "after a restart" was not chosen: with that note the operator still has to judge whether to change tier, and it would appear after every rolling upgrade. Nor do the docs tell operators to ignore the warning after an upgrade.
 
 ## The Three Elections, Reconciled
 
@@ -162,13 +173,13 @@ Material: the role records of the soak cluster's three members (`slow-storage`, 
 - The install recommendation and the run-time recommendation come from one function and cannot give two answers.
 - The enterprise repository needs three follow-up changes: the helper lowers its write threshold for log writes, `clustercli` calls `storagetier.ForLongestStall`, and the console shows the check and the cluster-wide suggestion. The last two come after the open-source pin is bumped.
 
-<!-- translation-source-sha256: 894d05c5f36e26dece667fbb67517b4a81636a36118bfc68f73cf139a4cd3081 # ADR 0125: A Member Compares the Stalls of Its Own Log Writes and Database Main Loop with What Its Tier Allows and Warns with a Code; the Tier Recommendation Rule Lives in `storagetier` -->
+<!-- translation-source-sha256: 0e740a6895617f8feebbdc0934ffe5cd7d496daadccb2538cc1cefaed61ddcfd # ADR 0125: A Member Compares the Stalls of Its Own Log Writes and Database Main Loop with What Its Tier Allows and Warns with a Code; the Tier Recommendation Rule Lives in `storagetier` -->
 <!-- translation-source-sha256: 996e37beb61994f26b56aff6eacaacfa690272a2b536b5fd3468b620ee5ac37f ## Background -->
-<!-- translation-source-sha256: e11411d72a357b2e9546992aa7588880fccd7b245263daf6d0065aed9fc95fdb ## Decision -->
-<!-- translation-source-sha256: b646a662e9541bc183d364ad22609568dafd0f866abeddd256ebec8bbe496b98 ## Options Not Taken -->
+<!-- translation-source-sha256: 1dcb63cdd4811cd33dd550f41306cdc639b415f1c22f438d228a20f979a7dd66 ## Decision -->
+<!-- translation-source-sha256: dbfdd9306b34c3bbb801e2fe311dd2a07396ea16a642c27c586b9c8020c9b1e5 ## Options Not Taken -->
 <!-- translation-source-sha256: df506b842e7dd86fc891060d0a9a1baff2bc263504e5d58adc067dad0a170eb7 ## Trade-offs -->
 <!-- translation-source-sha256: 49a832665246f6696d6f0267f20455379645e5c58d7e384731f28dee09a0cb6b ## Cost (at 1000 Nodes / 3000 Instances) -->
-<!-- translation-source-sha256: f1a6ce648428fde2813dcafcee86dd44acf7ae05ae35ffd44a3f9da1a2b3221d ## Verification -->
-<!-- translation-source-sha256: 5d726d122ea46f95be77f3dae79578b7797631e511c261e63805d9616046492a ## Decision Record (2026-12-05) -->
+<!-- translation-source-sha256: 35ff7d2cd0b67a7ceb70d2b6a49277b805c18b62068b39c1e4b42dd4de2fa7ab ## Verification -->
+<!-- translation-source-sha256: fd39f80d428a59d090decd3bd3e3f4e8e5bcdc7035590f0f7555d9c84410984f ## Decision Record (2026-12-05) -->
 <!-- translation-source-sha256: 94e12b303bc4712a9e972de95f0aa43ebddbc46e52927ce32bc6c3adb5be1b16 ## The Three Elections, Reconciled -->
 <!-- translation-source-sha256: f0ebdae0e2bf5b455f92df79a3ce233a51c908346399c6f03d28f3eb7cd048fa ## Consequences -->
