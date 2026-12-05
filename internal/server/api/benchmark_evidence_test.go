@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
@@ -244,7 +245,7 @@ func TestBenchmarkReportDetailBudgetIsSharedAcrossPoints(t *testing.T) {
 	handlers := &apiHandlers{d: Deps{BenchmarkArtifactDir: root}}
 	published := map[int]string{}
 	for seq := 1; seq <= 2; seq++ {
-		detail, err := newBenchmarkDetail(root, run.ID, seq, true, 1)
+		detail, err := benchexec.NewDetailWriter(root, run.ID, seq, true, 1)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,4 +1,4 @@
-package api
+package benchexec
 
 import (
 	"bufio"
@@ -29,15 +29,15 @@ const benchmarkDetailTruncatedMarker = "{\"truncated\":true}\n"
 // The dot keeps them out of every reference and material listing.
 const benchmarkDetailStagingPrefix = ".run-"
 
-// BenchmarkDetailStagingPath is where point seq of run runID is staged.
-func BenchmarkDetailStagingPath(root string, runID uint, seq int) string {
+// DetailStagingPath is where point seq of run runID is staged.
+func DetailStagingPath(root string, runID uint, seq int) string {
 	return filepath.Join(root, fmt.Sprintf("%s%d-point-%d.partial", benchmarkDetailStagingPrefix, runID, seq))
 }
 
-// ParseBenchmarkDetailStaging reports the run and point a staging file name
+// ParseDetailStaging reports the run and point a staging file name
 // belongs to. Other names that start like one are a crashed writer's
 // temporary files (staged reports false, temporary true).
-func ParseBenchmarkDetailStaging(name string) (runID uint, seq int, staged, temporary bool) {
+func ParseDetailStaging(name string) (runID uint, seq int, staged, temporary bool) {
 	rest, ok := strings.CutPrefix(name, benchmarkDetailStagingPrefix)
 	if !ok {
 		return 0, 0, false, false
@@ -46,28 +46,28 @@ func ParseBenchmarkDetailStaging(name string) (runID uint, seq int, staged, temp
 	run, point, found := strings.Cut(body, "-point-")
 	id, runErr := strconv.ParseUint(run, 10, 64)
 	n, pointErr := strconv.Atoi(point)
-	if !ok || !found || runErr != nil || pointErr != nil || id == 0 || n <= 0 || BenchmarkDetailStagingPath("", uint(id), n) != name {
+	if !ok || !found || runErr != nil || pointErr != nil || id == 0 || n <= 0 || DetailStagingPath("", uint(id), n) != name {
 		return 0, 0, false, true
 	}
 	return uint(id), n, true, false
 }
 
-// RemoveBenchmarkRunDetailStaging removes the staging files of runID in root.
-func RemoveBenchmarkRunDetailStaging(root string, runID uint) {
+// RemoveRunDetailStaging removes the staging files of runID in root.
+func RemoveRunDetailStaging(root string, runID uint) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return
 	}
 	for _, entry := range entries {
-		if id, _, staged, _ := ParseBenchmarkDetailStaging(entry.Name()); staged && id == runID && entry.Type().IsRegular() {
+		if id, _, staged, _ := ParseDetailStaging(entry.Name()); staged && id == runID && entry.Type().IsRegular() {
 			_ = os.Remove(filepath.Join(root, entry.Name()))
 		}
 	}
 }
 
-// BenchmarkDetailValid reports whether path is a whole gzip stream (its
+// DetailValid reports whether path is a whole gzip stream (its
 // checksum and length verified) of at most limit decompressed bytes.
-func BenchmarkDetailValid(path string, limit int64) bool {
+func DetailValid(path string, limit int64) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
@@ -82,12 +82,12 @@ func BenchmarkDetailValid(path string, limit int64) bool {
 	return err == nil && n <= limit
 }
 
-// SalvageBenchmarkDetail writes the whole records at the start of the staged
+// SalvageDetail writes the whole records at the start of the staged
 // stream as a new valid gzip stream ending in the truncation marker. It reads
 // at most limit decompressed bytes and stops at the first decompression error
 // or incomplete line. It returns the temporary file and the records kept, or
 // an empty path when no record is usable.
-func SalvageBenchmarkDetail(staged string, limit int64) (string, int, error) {
+func SalvageDetail(staged string, limit int64) (string, int, error) {
 	in, err := os.Open(staged)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -144,7 +144,7 @@ func SalvageBenchmarkDetail(staged string, limit int64) (string, int, error) {
 	return out.Name(), records, nil
 }
 
-// PublishBenchmarkDetail publishes the file at staged as the detail of point
+// PublishDetail publishes the file at staged as the detail of point
 // seq of run runID and returns the published path, which is what the point
 // may then reference. The caller removes staged once it no longer needs it
 // (after committing the reference). The name carries the content's
@@ -152,7 +152,7 @@ func SalvageBenchmarkDetail(staged string, limit int64) (string, int, error) {
 // the directory synced before the caller commits the reference. The same
 // bytes already there are kept; other bytes under the name (a broken earlier
 // write) are replaced as a whole.
-func PublishBenchmarkDetail(root string, runID uint, seq int, staged string) (string, error) {
+func PublishDetail(root string, runID uint, seq int, staged string) (string, error) {
 	f, err := os.OpenFile(staged, os.O_RDWR, 0)
 	if err != nil {
 		return "", err
@@ -212,9 +212,9 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
-// IsPublishedBenchmarkDetailName reports a name PublishBenchmarkDetail gives:
+// IsPublishedDetailName reports a name PublishDetail gives:
 // run-<id>-point-<seq>-<sha256>.jsonl.gz. Older versions wrote fixed names.
-func IsPublishedBenchmarkDetailName(name string) bool {
+func IsPublishedDetailName(name string) bool {
 	body, ok := strings.CutSuffix(name, ".jsonl.gz")
 	if !ok {
 		return false
@@ -235,11 +235,11 @@ func IsPublishedBenchmarkDetailName(name string) bool {
 	return fmt.Sprintf("run-%d-point-%d", runID, seq) == body[:cut] && runID > 0 && seq > 0
 }
 
-// DetachBenchmarkDetailStaging gives a staging file that shares its bytes
+// DetachDetailStaging gives a staging file that shares its bytes
 // with another name (a publication whose reference was never committed) its
 // own copy, so writing to it never changes the published bytes. A missing
 // file or one with a single name is left as it is.
-func DetachBenchmarkDetailStaging(staged string) error {
+func DetachDetailStaging(staged string) error {
 	info, err := os.Stat(staged)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

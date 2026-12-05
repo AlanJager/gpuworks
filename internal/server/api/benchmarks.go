@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -78,7 +79,7 @@ func (a *apiHandlers) downloadBenchmarkDetail(w http.ResponseWriter, r *http.Req
 			}
 			// Only a whole gzip stream is served; a fragment an older writer
 			// left is no detail at all (ADR 0118 decision 9).
-			if !BenchmarkDetailValid(clean, int64(benchmeta.MaxDetailCapMB)*1024*1024) {
+			if !benchexec.DetailValid(clean, int64(benchmeta.MaxDetailCapMB)*1024*1024) {
 				writeErr(w, 404, store.ErrNotFound)
 				return
 			}
@@ -269,7 +270,10 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeBenchmarkConflict(w, conflicts)
 		return
 	}
-	targetSnapshot, err := a.benchmarkTargetSnapshot(req.TargetKind, entry, req.BaseURL, req.Model, req.LoadOrigin, req.NumGPUs, targetDeployment, targetInstance, targetInstances)
+	targetSnapshot, err := benchexec.TargetSnapshot(a.d.Store, benchexec.SnapshotInput{
+		TargetKind: req.TargetKind, Entry: entry, BaseURL: req.BaseURL, Model: req.Model, LoadOrigin: req.LoadOrigin, NumGPUs: req.NumGPUs,
+		Deployment: targetDeployment, Leader: targetInstance, Instances: targetInstances,
+	})
 	if err != nil {
 		writeProductError(w, 500, ErrorBenchmarkTargetSnapshotFailed, fmt.Sprintf("snapshot benchmark target: %v", err), nil)
 		return

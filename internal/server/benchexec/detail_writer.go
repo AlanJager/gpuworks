@@ -1,4 +1,4 @@
-package api
+package benchexec
 
 import (
 	"compress/gzip"
@@ -11,9 +11,9 @@ import (
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
-// benchmarkDetail writes a server-origin point's detail to its staging file
+// DetailWriter writes a server-origin point's detail to its staging file
 // and publishes it on Close (ADR 0118 decision 4).
-type benchmarkDetail struct {
+type DetailWriter struct {
 	mu        sync.Mutex
 	file      *os.File
 	gz        *gzip.Writer
@@ -49,7 +49,7 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func newBenchmarkDetail(root string, runID uint, seq int, keep bool, capMB int) (*benchmarkDetail, error) {
+func NewDetailWriter(root string, runID uint, seq int, keep bool, capMB int) (*DetailWriter, error) {
 	if !keep || root == "" {
 		return nil, nil
 	}
@@ -62,17 +62,17 @@ func newBenchmarkDetail(root string, runID uint, seq int, keep bool, capMB int) 
 	if err := os.MkdirAll(root, 0755); err != nil {
 		return nil, err
 	}
-	staged := BenchmarkDetailStagingPath(root, runID, seq)
+	staged := DetailStagingPath(root, runID, seq)
 	f, err := os.Create(staged)
 	if err != nil {
 		return nil, err
 	}
 	gz := gzip.NewWriter(f)
 	cw := &limitedWriter{w: gz, max: int64(capMB)*1024*1024 - 4096}
-	return &benchmarkDetail{file: f, cw: cw, gz: gz, root: root, staged: staged, runID: runID, seq: seq}, nil
+	return &DetailWriter{file: f, cw: cw, gz: gz, root: root, staged: staged, runID: runID, seq: seq}, nil
 }
 
-func (d *benchmarkDetail) Add(r loadgen.Result) {
+func (d *DetailWriter) Add(r loadgen.Result) {
 	if d == nil {
 		return
 	}
@@ -95,7 +95,7 @@ func (d *benchmarkDetail) Add(r loadgen.Result) {
 	}
 }
 
-func (d *benchmarkDetail) Close() (string, error) {
+func (d *DetailWriter) Close() (string, error) {
 	if d == nil {
 		return "", nil
 	}
@@ -113,7 +113,7 @@ func (d *benchmarkDetail) Close() (string, error) {
 		_ = os.Remove(d.staged)
 		return "", err
 	}
-	d.published, err = PublishBenchmarkDetail(d.root, d.runID, d.seq, d.staged)
+	d.published, err = PublishDetail(d.root, d.runID, d.seq, d.staged)
 	_ = os.Remove(d.staged)
 	return d.published, err
 }
