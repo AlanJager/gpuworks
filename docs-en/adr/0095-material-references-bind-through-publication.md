@@ -1,6 +1,6 @@
 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication
 
-Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) proposed
+Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented
 
 ## Background
 
@@ -91,7 +91,7 @@ In addition, the receiver labels only three kinds of refusal (not started, not a
 
 [ADR 0120](0120-member-local-data-in-a-cluster.md) adds two material classes: batch inputs, result segments and outputs (`batch-file`), and plugin packages (`plugin-package`). From the day they are added they follow decision 1: when this member lacks a referenced file that is in no published manifest, the listing omits it and records it as pending, which is not a negative verdict; the readiness proof checks only the entries of published manifests. The check decision 5 step 2 reworks (receivers and the readiness proof require every reference to appear in every source's manifest) does not apply to these two classes, which do not wait for the other classes of step 2. How the bytes reach a majority before they are referenced, and how the executor fetches them, is in ADR 0120 decisions 1 and 5.
 
-<!-- translation-source-sha256: e35ce889d1d566d9c3d5f11ed2538c0c7f9e0f10d96eaa31871b796ac0678393 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+<!-- translation-source-sha256: 711ea901a6e59ad5773d02c847a3d403c763bc50d458872d0a277219e2a64342 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 <!-- translation-source-sha256: 8077c4bfee90d816c9b419d4eef8fd79c005638f2e9c726324a89d5564ae9fe0 ## Decision -->
 <!-- translation-source-sha256: a833e52955daccc0ec9e81a28eb970e70af3dff26220759f0ab236e87f2555e3 ## Trade-offs -->
