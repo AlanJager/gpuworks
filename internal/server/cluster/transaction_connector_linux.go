@@ -124,15 +124,15 @@ func wrapTransactionSQLConn(conn driver.Conn, err error) (driver.Conn, error) {
 	if !ok {
 		return nil, errors.Join(errors.New("transaction SQL requires a native dqlite connection"), conn.Close())
 	}
-	return &transactionSQLConn{Conn: native}, nil
+	return &transactionSQLConn{checkpointConn: checkpointConn{native}}, nil
 }
 
 // Embedding the concrete SDK connection preserves its optional execution,
 // preparation, and row interfaces. Transaction completion is wrapped, and
 // every statement, BEGIN and COMMIT included, is sent past a checkpoint
-// (checkpoint_busy_linux.go).
+// (checkpointConn).
 type transactionSQLConn struct {
-	*dqlitedriver.Conn
+	checkpointConn
 	invalid atomic.Bool
 }
 

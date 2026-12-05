@@ -32,7 +32,9 @@ const (
 
 // checkpointRefused reports the gateway's refusal of a statement it never
 // ran. It is recognised here, at the native connection, by the driver's
-// code and the gateway's fixed text, and nowhere above.
+// code and the gateway's fixed text. Callers above see it only once a
+// statement was refused past the limit, inside
+// CLUSTER_DATABASE_CHECKPOINT_BUSY.
 func checkpointRefused(err error) bool {
 	var native dqlitedriver.Error
 	return errors.As(err, &native) && native.Code == checkpointRefusalCode && native.Message == checkpointRefusalMessage
@@ -121,8 +123,15 @@ func statementName(query string) string {
 	return strings.ToUpper(query)
 }
 
+// checkpointConn is a native connection whose statements are sent past a
+// checkpoint. The ordinary and scheduling pools' connection
+// (transactionSQLConn) embeds it; the quorum read pools use it as it is.
+type checkpointConn struct {
+	*dqlitedriver.Conn
+}
+
 // ExecContext sends a statement past a checkpoint (sendPastCheckpoint).
-func (c *transactionSQLConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+func (c checkpointConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	var result driver.Result
 	err := sendPastCheckpoint(ctx, statementName(query), func() (err error) {
 		result, err = c.Conn.ExecContext(ctx, query, args)
@@ -133,7 +142,7 @@ func (c *transactionSQLConn) ExecContext(ctx context.Context, query string, args
 
 // QueryContext sends a query past a checkpoint (sendPastCheckpoint). The
 // refusal comes before any row.
-func (c *transactionSQLConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+func (c checkpointConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	var rows driver.Rows
 	err := sendPastCheckpoint(ctx, statementName(query), func() (err error) {
 		rows, err = c.Conn.QueryContext(ctx, query, args)
@@ -145,7 +154,7 @@ func (c *transactionSQLConn) QueryContext(ctx context.Context, query string, arg
 // PrepareContext prepares on the native connection; the gateway does not
 // check the lock to prepare, but does to run the prepared statement, so its
 // runs are sent past a checkpoint too.
-func (c *transactionSQLConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+func (c checkpointConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
 	stmt, err := c.Conn.PrepareContext(ctx, query)
 	if err != nil {
 		return nil, err
@@ -155,6 +164,41 @@ func (c *transactionSQLConn) PrepareContext(ctx context.Context, query string) (
 		return stmt, nil
 	}
 	return &checkpointStmt{Stmt: native, name: statementName(query)}, nil
+}
+
+// BeginTx sends the SDK's BEGIN, and later its COMMIT or ROLLBACK, past a
+// checkpoint. transactionSQLConn has its own.
+func (c checkpointConn) BeginTx(ctx context.Context, options driver.TxOptions) (driver.Tx, error) {
+	var tx driver.Tx
+	err := sendPastCheckpoint(ctx, "BEGIN", func() (err error) {
+		tx, err = c.Conn.BeginTx(ctx, options)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return checkpointTx{tx}, nil
+}
+
+// checkpointTx completes an SDK transaction past a checkpoint. The SDK sends
+// its COMMIT and ROLLBACK without the begin's context.
+type checkpointTx struct{ driver.Tx }
+
+func (tx checkpointTx) Commit() error {
+	return sendPastCheckpoint(context.Background(), "COMMIT", tx.Tx.Commit)
+}
+
+func (tx checkpointTx) Rollback() error {
+	return sendPastCheckpoint(context.Background(), "ROLLBACK", tx.Tx.Rollback)
+}
+
+// pastCheckpoint wraps a native connection a connector returned; any other
+// is returned as it is.
+func pastCheckpoint(conn driver.Conn, err error) (driver.Conn, error) {
+	if native, ok := conn.(*dqlitedriver.Conn); ok && err == nil {
+		return checkpointConn{native}, nil
+	}
+	return conn, err
 }
 
 // checkpointStmt is a prepared statement whose runs are sent past a
@@ -183,6 +227,10 @@ func (s *checkpointStmt) QueryContext(ctx context.Context, args []driver.NamedVa
 }
 
 var (
-	_ driver.StmtExecContext  = (*checkpointStmt)(nil)
-	_ driver.StmtQueryContext = (*checkpointStmt)(nil)
+	_ driver.StmtExecContext    = (*checkpointStmt)(nil)
+	_ driver.StmtQueryContext   = (*checkpointStmt)(nil)
+	_ driver.ConnBeginTx        = checkpointConn{}
+	_ driver.ConnPrepareContext = checkpointConn{}
+	_ driver.ExecerContext      = checkpointConn{}
+	_ driver.QueryerContext     = checkpointConn{}
 )

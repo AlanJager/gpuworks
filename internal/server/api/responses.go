@@ -57,8 +57,11 @@ func writeErrWith(w http.ResponseWriter, code int, err error, extra map[string]a
 	// Both mean "not here, now": a closed member, or a follower asked for a
 	// write only the scheduling leader may commit. 503 tells the client it may
 	// send the request again instead of surfacing a server error for a healthy
-	// cluster; the entry does not replay it.
-	if errors.Is(err, store.ErrBusinessWritesClosed) || errors.Is(err, store.ErrStaleSchedulingGeneration) {
+	// cluster; the entry does not replay it. So does a statement the cluster
+	// database leader refused for a checkpoint for longer than the storage
+	// tier waits: it did not run.
+	if errors.Is(err, store.ErrBusinessWritesClosed) || errors.Is(err, store.ErrStaleSchedulingGeneration) ||
+		checkpointBusy(err) {
 		code = http.StatusServiceUnavailable
 	}
 	response := map[string]any{"error": err.Error()}
@@ -173,3 +176,11 @@ func noteProductError(w http.ResponseWriter, code string, params map[string]any)
 // errStreamingUnsupported answers a streaming route whose response writer
 // cannot flush.
 var errStreamingUnsupported = errors.New("streaming unsupported")
+
+// checkpointBusy is CLUSTER_DATABASE_CHECKPOINT_BUSY: the cluster database
+// leader refused a statement for a checkpoint for as long as the storage
+// tier waits, and the statement never ran.
+func checkpointBusy(err error) bool {
+	var product *messages.ProductError
+	return errors.As(err, &product) && product.Code() == messages.ErrorClusterDatabaseCheckpointBusy
+}

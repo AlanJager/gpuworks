@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/canonical/go-dqlite/v3/client"
 	dqlitedriver "github.com/canonical/go-dqlite/v3/driver"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
@@ -101,6 +102,23 @@ func TestNativeStatementsWaitOutACheckpointRefusal(t *testing.T) {
 		})
 	}
 
+	t.Run("a prepared query's run", func(t *testing.T) {
+		stmt, err := plain.PrepareContext(t.Context(), "SELECT count(*) FROM contention")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stmt.Close()
+		refusals.arm(func(kind byte, _ string) bool { return kind == wireRequestQuery }, 3)
+		defer refusals.disarm()
+		var count int
+		if err := stmt.QueryRowContext(t.Context()).Scan(&count); err != nil {
+			t.Fatalf("prepared query refused three times for a checkpoint failed: %v", err)
+		}
+		if refusals.refusedCount() != 3 || count != len(cases) {
+			t.Fatalf("refused=%d count=%d", refusals.refusedCount(), count)
+		}
+	})
+
 	t.Run("a query", func(t *testing.T) {
 		refusals.arm(sqlPrefix("SELECT count(*)"), 3)
 		defer refusals.disarm()
@@ -112,6 +130,60 @@ func TestNativeStatementsWaitOutACheckpointRefusal(t *testing.T) {
 			t.Fatalf("refused=%d count=%d", refusals.refusedCount(), count)
 		}
 	})
+}
+
+// The quorum read pools (openQuorumSQL), which the store reads a quorum
+// snapshot through, send their statements past a checkpoint too: the read
+// transaction's BEGIN, its query and its COMMIT.
+func TestQuorumReadsWaitOutACheckpointRefusal(t *testing.T) {
+	requireDatabaseHelper(t)
+	db := contentionDatabase(t)
+	if _, err := db.SQL.ExecContext(t.Context(), "INSERT INTO contention (id) VALUES (1)"); err != nil {
+		t.Fatal(err)
+	}
+	refusals := newCheckpointRefusals()
+	seeds := client.NewInmemNodeStore()
+	if err := seeds.Set(t.Context(), []client.NodeInfo{{ID: db.ID, Address: db.Address}}); err != nil {
+		t.Fatal(err)
+	}
+	native, err := dqlitedriver.New(seeds, dqlitedriver.WithDialFunc(refusals.dial))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{"BEGIN", "SELECT", "COMMIT"} {
+		t.Run(statement, func(t *testing.T) {
+			connector, err := native.OpenConnector("contention.db")
+			if err != nil {
+				t.Fatal(err)
+			}
+			pool, cleanup, err := openQuorumSQL(t.Context(), connector)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := cleanup(); err != nil {
+					t.Error(err)
+				}
+			}()
+			refusals.arm(sqlPrefix(statement), 3)
+			defer refusals.disarm()
+			tx, err := pool.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
+			if err != nil {
+				t.Fatalf("BEGIN: %v", err)
+			}
+			var count int
+			if err := tx.QueryRowContext(t.Context(), "SELECT count(*) FROM contention").Scan(&count); err != nil {
+				_ = tx.Rollback()
+				t.Fatalf("SELECT: %v", err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatalf("COMMIT: %v", err)
+			}
+			if count != 1 || refusals.refusedCount() != 3 {
+				t.Fatalf("count=%d refused=%d", count, refusals.refusedCount())
+			}
+		})
+	}
 }
 
 // Past the tier's limit the caller hears CLUSTER_DATABASE_CHECKPOINT_BUSY,
