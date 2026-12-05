@@ -67,9 +67,39 @@ func (i MaterialInventory) CheckCoverage(covered []MaterialClass) error {
 	return nil
 }
 
+// materialsMissingError is an inventory that found database references with
+// nothing at their path. It names every one, with its data-directory-relative
+// path, so whoever repairs the member sees them all at once.
+type materialsMissingError struct {
+	files []MaterialFile
+}
+
+func (e *materialsMissingError) Error() string {
+	names := make([]string, 0, len(e.files))
+	for _, file := range e.files {
+		names = append(names, string(file.Class)+" "+file.Path)
+	}
+	return fmt.Sprintf("%d referenced material files are missing: %s", len(e.files), strings.Join(names, ", "))
+}
+
+// Unwrap keeps a missing file an os.ErrNotExist, as a single one was before
+// the scan named them all.
+func (e *materialsMissingError) Unwrap() error { return os.ErrNotExist }
+
+// paths lists the missing files' data-directory-relative paths.
+func (e *materialsMissingError) paths() []string {
+	paths := make([]string, 0, len(e.files))
+	for _, file := range e.files {
+		paths = append(paths, file.Path)
+	}
+	return paths
+}
+
 // InspectRequiredMaterials reads database references and the managed data
 // directory. Missing or unreadable referenced bytes fail the entire scan;
 // callers must not treat a partial result as a replication or backup plan.
+// Referenced files that are absent do not stop the scan: it reads on and
+// fails with all of them (materialsMissingError).
 func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Store) (MaterialInventory, error) {
 	return inspectRequiredMaterials(ctx, dataDir, "", st)
 }
@@ -104,11 +134,36 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		}
 	}
 	result := MaterialInventory{Classes: append([]MaterialClass(nil), requiredMaterialClasses...)}
+	var missing []MaterialFile
+	absent := func(class MaterialClass, path string) {
+		if rel, err := filepath.Rel(root, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			path = filepath.ToSlash(rel)
+		}
+		missing = append(missing, MaterialFile{Class: class, Path: path})
+	}
+	// contained is containedMaterialPath that records a reference with
+	// nothing at its path as absent and answers no path for it.
+	contained := func(class MaterialClass, dir, ref string) (string, error) {
+		path, err := containedMaterialPath(dir, ref)
+		if errors.Is(err, os.ErrNotExist) {
+			lexical, lexicalErr := lexicalMaterialPath(dir, ref)
+			if lexicalErr != nil {
+				return "", lexicalErr
+			}
+			absent(class, lexical)
+			return "", nil
+		}
+		return path, err
+	}
 	add := func(class MaterialClass, path string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			absent(class, path)
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("%s material is unavailable: %w", class, err)
 		}
@@ -193,19 +248,31 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	packageRoot := filepath.Join(root, "catalog-packages")
 	var cache *packages.Store
 	if len(digests) != 0 {
-		if info, err := os.Lstat(packageRoot); err != nil || !info.IsDir() {
+		info, err := os.Lstat(packageRoot)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			for _, digest := range digests {
+				absent(MaterialCatalogPackage, filepath.Join(packageRoot, digest))
+			}
+			digests = nil
+		case err != nil || !info.IsDir():
 			return MaterialInventory{}, errors.New("referenced catalog package root is unavailable")
-		}
-		cache, err = packages.New(packageRoot)
-		if err != nil {
-			return MaterialInventory{}, err
+		default:
+			cache, err = packages.New(packageRoot)
+			if err != nil {
+				return MaterialInventory{}, err
+			}
 		}
 	}
 	for _, digest := range digests {
+		packageDir := filepath.Join(packageRoot, digest)
+		if _, err := os.Lstat(packageDir); errors.Is(err, os.ErrNotExist) {
+			absent(MaterialCatalogPackage, packageDir)
+			continue
+		}
 		if _, err := cache.LoadContext(ctx, digest); err != nil {
 			return MaterialInventory{}, fmt.Errorf("catalog package %s is unavailable: %w", digest, err)
 		}
-		packageDir := filepath.Join(packageRoot, digest)
 		if err := addTree(MaterialCatalogPackage, packageDir); err != nil {
 			return MaterialInventory{}, err
 		}
@@ -233,17 +300,24 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	}
 	seenImages := make(map[string]MaterialFile, len(images))
 	for _, image := range images {
-		path, err := containedMaterialPath(filepath.Join(root, "images"), reference(image.OfflineBlobPath))
+		path, err := contained(MaterialOfflineImage, filepath.Join(root, "images"), reference(image.OfflineBlobPath))
 		if err != nil {
 			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialOfflineImage, err)
 		}
 		if !validMaterialDigest(image.OfflineBlobSHA256) || image.OfflineBlobBytes <= 0 {
 			return MaterialInventory{}, errors.New("offline image material has no valid catalog digest and size")
 		}
+		if path == "" {
+			continue
+		}
 		file, exists := seenImages[path]
 		if !exists {
+			listed := len(result.Files)
 			if err := add(MaterialOfflineImage, path); err != nil {
 				return MaterialInventory{}, err
+			}
+			if len(result.Files) == listed {
+				continue // removed since it was resolved; recorded as absent
 			}
 			file = result.Files[len(result.Files)-1]
 			seenImages[path] = file
@@ -264,9 +338,12 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 			if filepath.Base(name) != name || strings.ContainsAny(name, "/\\\x00") || !strings.HasPrefix(name, "tokenizer-") || !strings.HasSuffix(name, ".json") {
 				return MaterialInventory{}, errors.New("invalid uploaded tokenizer reference")
 			}
-			path, err := containedMaterialPath(artifactRoot, name)
+			path, err := contained(MaterialBenchmarkInput, artifactRoot, name)
 			if err != nil {
 				return MaterialInventory{}, err
+			}
+			if path == "" {
+				continue
 			}
 			if err := add(MaterialBenchmarkInput, path); err != nil {
 				return MaterialInventory{}, err
@@ -279,9 +356,12 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		if reference, err := url.Parse(run.TokenizerRef); err == nil && (reference.Scheme == "http" || reference.Scheme == "https") {
 			continue
 		}
-		path, err := containedMaterialPath(artifactRoot, reference(run.TokenizerRef))
+		path, err := contained(MaterialBenchmarkInput, artifactRoot, reference(run.TokenizerRef))
 		if err != nil {
 			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkInput, err)
+		}
+		if path == "" {
+			continue
 		}
 		if err := add(MaterialBenchmarkInput, path); err != nil {
 			return MaterialInventory{}, err
@@ -305,9 +385,12 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		return MaterialInventory{}, err
 	}
 	for _, point := range points {
-		path, err := containedMaterialPath(artifactRoot, reference(point.DetailPath))
+		path, err := contained(MaterialBenchmarkDetail, artifactRoot, reference(point.DetailPath))
 		if err != nil {
 			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkDetail, err)
+		}
+		if path == "" {
+			continue
 		}
 		if err := add(MaterialBenchmarkDetail, path); err != nil {
 			return MaterialInventory{}, err
@@ -335,6 +418,11 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 			return MaterialInventory{}, err
 		}
 	}
+	// No row names the SSH host pins, so their absence is not a missing
+	// reference: a member without the file trusts on first use again (and
+	// pins are not checked while host-key verification is off). A cluster
+	// backup's manifest records that the file was there; a restore requires
+	// every entry its manifest lists.
 	if _, err := os.Lstat(filepath.Join(root, "ssh-hostkeys.json")); err == nil {
 		if err := add(MaterialSSHHostKeys, filepath.Join(root, "ssh-hostkeys.json")); err != nil {
 			return MaterialInventory{}, err
@@ -344,6 +432,11 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	}
 	if err := addTree(MaterialAgentOverride, filepath.Join(root, "dl")); err != nil {
 		return MaterialInventory{}, err
+	}
+	if len(missing) != 0 {
+		sort.Slice(missing, func(a, b int) bool { return missing[a].Path < missing[b].Path })
+		missing = slices.CompactFunc(missing, func(a, b MaterialFile) bool { return a.Path == b.Path })
+		return MaterialInventory{}, &materialsMissingError{files: missing}
 	}
 	sort.Slice(result.Files, func(a, b int) bool {
 		if result.Files[a].Class != result.Files[b].Class {

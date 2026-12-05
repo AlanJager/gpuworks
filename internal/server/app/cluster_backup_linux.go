@@ -11,10 +11,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
 )
@@ -56,6 +58,33 @@ func clusterBackupLeader(ctx context.Context, addresses []string, dial func(cont
 	return cluster.QuorumProof{}, "", fmt.Errorf("%w: no member answered as the leader: %w", ErrClusterBackupUnavailable, errors.Join(failures...))
 }
 
+// clusterBackupMaterialInventory runs, over the database image about to be
+// archived, the material inventory a restore from the archive runs: a member
+// that lacks a file the image names would write an archive no restore
+// accepts. Every missing file is named. The inventory reads every referenced
+// file whole, so it is bounded by ctx, not by the timeout of the database
+// reads.
+func clusterBackupMaterialInventory(ctx context.Context, dataDir, image string) (resultErr error) {
+	st, err := store.OpenDatabaseImage(ctx, image)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, st.Close()) }()
+	_, err = InspectRequiredMaterials(ctx, dataDir, st)
+	var missing *materialsMissingError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &missing):
+		return messages.WrapProductError(messages.ErrorClusterBackupMaterialMissing, "cluster backup refused: "+err.Error(),
+			map[string]any{"count": len(missing.files), "paths": strings.Join(missing.paths(), ", ")}, err)
+	case ctx.Err() != nil:
+		return err
+	default:
+		return messages.WrapProductError(messages.ErrorClusterBackupMaterialInvalid, "cluster backup refused: "+err.Error(), nil, err)
+	}
+}
+
 // BackupCluster writes one archive of the cluster this installation is a
 // member of, without stopping anything: the database as the leader holds it
 // between two of its barriers, this member's master key and enrollment
@@ -63,6 +92,11 @@ func clusterBackupLeader(ctx context.Context, addresses []string, dial func(cont
 // database refers to by digest. It reads the database processes directly with
 // this member's key, so it needs no session and works while business is
 // closed. The archive holds secrets and is written as a private file.
+//
+// Before writing, it runs over the image the material inventory a restore
+// runs: a member that lacks a file the image names, or cannot read one as
+// the database records it, refuses with CLUSTER_BACKUP_MATERIAL_MISSING or
+// CLUSTER_BACKUP_MATERIAL_INVALID and writes no archive.
 func BackupCluster(ctx context.Context, cfg Config, options ClusterBackupOptions) (backup ClusterBackup, resultErr error) {
 	if options.Timeout <= 0 {
 		return backup, errors.New("a cluster backup requires a positive timeout")
@@ -154,6 +188,9 @@ func BackupCluster(ctx context.Context, cfg Config, options ClusterBackupOptions
 	}
 	extensions, err := store.ImageExtensionMigrationVersions(callCtx, imagePath)
 	if err != nil {
+		return backup, err
+	}
+	if err := clusterBackupMaterialInventory(ctx, cfg.DataDir, imagePath); err != nil {
 		return backup, err
 	}
 	manifest := ClusterBackupManifest{

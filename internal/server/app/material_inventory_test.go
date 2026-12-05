@@ -349,6 +349,23 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	if partial, err := InspectRequiredMaterials(t.Context(), root, st); err == nil || len(partial.Files) != 0 {
 		t.Fatalf("missing committed detail returned a usable partial inventory: %+v %v", partial, err)
 	}
+	// Every absent file is named, not only the first: whoever repairs the
+	// member (or refuses its backup) sees the whole list at once.
+	if err := os.Remove(offline); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(tokenizer); err != nil {
+		t.Fatal(err)
+	}
+	_, err = InspectRequiredMaterials(t.Context(), root, st)
+	var missing *materialsMissingError
+	if !errors.As(err, &missing) || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("absent referenced files = %v, want them named as missing", err)
+	}
+	want := []string{"benchmark-artifacts/detail.jsonl.gz", "benchmark-artifacts/tokenizer-inventory.json", "images/offline.tar"}
+	if got := missing.paths(); !slices.Equal(got, want) {
+		t.Fatalf("missing material paths = %v, want %v", got, want)
+	}
 }
 
 func TestRequiredMaterialInventoryRejectsEscapingReferencesAndMissingIdentity(t *testing.T) {

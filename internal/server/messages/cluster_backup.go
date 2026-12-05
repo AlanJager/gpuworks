@@ -1,0 +1,16 @@
+package messages
+
+// Control-plane cluster backup product errors: why a member refused to write
+// an archive. A refused backup leaves no archive behind.
+const (
+	// ErrorClusterBackupMaterialMissing: the database image names files this
+	// member does not hold, so a restore from the archive would be refused.
+	// {count} files are missing; {paths} lists their data-directory-relative
+	// paths, comma-separated.
+	ErrorClusterBackupMaterialMissing = "CLUSTER_BACKUP_MATERIAL_MISSING"
+	// ErrorClusterBackupMaterialInvalid: a file the database image names is
+	// on this member but cannot be archived as it stands: it is unreadable,
+	// not a regular file, reached through a link, or differs from what the
+	// database records for it.
+	ErrorClusterBackupMaterialInvalid = "CLUSTER_BACKUP_MATERIAL_INVALID"
+)

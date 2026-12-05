@@ -10,6 +10,8 @@ import (
 	"sort"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
 // ErrRestoreImageSchema reports a database image this executable cannot
@@ -60,6 +62,26 @@ func ImageExtensionMigrationVersions(ctx context.Context, imagePath string) (map
 		versions[namespace] = append(versions[namespace], version)
 	}
 	return versions, rows.Err()
+}
+
+// OpenDatabaseImage reads a database image as a Store, the way a cluster
+// backup checks what the image names before archiving it: the file is opened
+// read-only and kept as it is, and no migration, seeding or recovery runs.
+// Only reads succeed. The caller closes the Store.
+func OpenDatabaseImage(ctx context.Context, imagePath string) (*Store, error) {
+	normal, err := openRestoreImage(ctx, imagePath)
+	if err != nil {
+		return nil, err
+	}
+	scheduling, err := openRestoreImage(ctx, imagePath)
+	if err != nil {
+		return nil, errors.Join(err, normal.Close())
+	}
+	st, err := OpenReplicated(ctx, normal, scheduling, bus.New(), RuntimeBackend{})
+	if err != nil {
+		return nil, errors.Join(err, normal.Close(), scheduling.Close())
+	}
+	return st, nil
 }
 
 func openRestoreImage(ctx context.Context, imagePath string) (*sql.DB, error) {

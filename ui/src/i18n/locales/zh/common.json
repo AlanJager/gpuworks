@@ -265,6 +265,8 @@
     "SERVER_LISTEN_LOCKOUT": "你正通过 {{address}} 访问，重启后该地址将不再提供控制台。请把它保留在控制台监听地址中。",
     "SERVER_LISTEN_READ_ONLY": "本服务的监听地址不能在控制台修改。",
     "SERVER_RESTART_MANUAL": "没有服务管理器会自动拉起本服务，请在服务器上执行：{{command}}",
+    "CLUSTER_BACKUP_MATERIAL_INVALID": "未备份：本成员读不了数据库引用的某个文件，或它与库中记录不符。",
+    "CLUSTER_BACKUP_MATERIAL_MISSING": "未备份：本成员缺少数据库引用的文件 {{paths}}，补齐后重试。",
     "CLUSTER_DATABASE_LOCAL_WRITE_FAILED": "本成员写不进 {{path}} 的数据库日志，已停止。如磁盘已满请清理，服务会自动拉起它并追上集群。",
     "MATERIAL_MANIFEST_NOT_RECEIVED": "集群成员 {{member}} 还没收到成员 {{source}} 的清单 {{digest}}，下一次完整同步会送到；持续出现再排查。",
     "MATERIAL_MANIFEST_NOT_CURRENT": "集群成员 {{member}} 确认不了成员 {{source}} 的清单 {{digest}}：它的副本缺失、不同或过期。请检查该成员的数据目录和日志。",
