@@ -376,7 +376,7 @@
         - 通常的次序是探测先判通：激活时成员通道与探测先启动，处理器最后才装上；leader 已经在服务时，第一次探测在观察到它之后 0.5 s 内发出。只在「判通」那一刻判断会错过这次清除（之后成功的探测不是变化），标记会一直留到 W。
         - 重新开放期间领导关系变了，同样按当时的输入判断：本成员成为 leader 时只看 `businessOpen()`；观察到的 leader 从 L1 换成还没有结论的 L2 时，要等 L2 的结论。
         - 经转发得到一次不是拒绝的回答（业务已经被服务，`ModifyResponse` 里的 `refusals.served()`）也清掉。
-      - **leader 经转发回来的拒绝。** 重新开放期间，follower 转发之后，leader 自己给出的拒绝经代理原样到客户端：leader 的观察还不新鲜时的 `no_known_leader`、`not_the_leader`、授予给出的 `forward_peer_undecided`。这一段 follower 的探测同样只得到带拒绝代码的 503，不计成败，所以 follower 仍在重新开放中。这三个码这时由 follower 改写为升级码，与它自己给出的同一组码一样；其余经转发回来的码（否定结论、`storage_full` 等）保留 leader 给的代码。leader 在自己的成员通道开始监听后约 0.5 s 内观察到自己，这一段很短。
+      - **leader 经转发回来的拒绝。** 重新开放期间，follower 转发之后，leader 自己给出的拒绝经代理原样到客户端：leader 的观察还不新鲜时的 `no_known_leader`、`not_the_leader`、授予给出的 `forward_peer_undecided`。这一段 follower 的探测同样只得到带拒绝代码的 503，不计成败，所以 follower 仍在重新开放中。这三个码这时由 follower 改写为升级码，与它自己给出的同一组码一样；其余经转发回来的码（否定结论、`storage_full` 等）保留 leader 给的代码；其中只有 `forward_peer_not_admitted` 说的是本成员（leader 不接纳它），它同时立即结束重新开放，其余说的是 leader，不结束。leader 在自己的成员通道开始监听后约 0.5 s 内观察到自己，这一段很短。
       - 上限不变：仍是读到 `serving` 之后的 W，所以通道一直不通的成员 W 之后回 `leader_unreachable`，不躲在「正在升级」后面。
       - 在此之前，第 2 条替换的那一组（`proof_expired`、`proof_missing`、`proof_stopped`、`no_business_generation`，readyz 的 `proof_headroom`），加上 `no_known_leader` 与转发路径上的 `leader_unreachable`（`app/member_forward.go:579`、`member_forward_reach.go:81`），按窗口回答：leader 刚被替换或正在选出，这两个是这一段预期的过渡，而且至多持续 W（见下）。其余回各自的代码：否定结论、要运维处理的状态、`stopping`，以及决策 7 的 507 `storage_full`。成员之间的回答保留各自的代码。
       - 出现否定结论或要运维处理的状态时立即清掉。
