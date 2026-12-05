@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -282,4 +283,46 @@ func takeClusterSeedAdmission(tx *gorm.DB, kept ClusterAdmission) (bool, error) 
 		}
 	}
 	return true, nil
+}
+
+// ReplaceRestoredMaterialIndex gives a restored database the material facts
+// of the member it now runs on. The image keeps the index rows, receipts and
+// manifest pointers of the members it was taken among, and the restored
+// member takes the previous seed's member ID. The seed's rows would name the
+// seed's data directory as this member's copies; a member that finds a row or
+// receipt for its peer only probes the bytes instead of sending them, so such
+// a row would never be rewritten and this member would refuse every manifest
+// that lists its digest. Every receipt attests bytes on a member that is now
+// revoked or on another disk, and every pointer is a publication by a member
+// that is revoked or held another key, so none is kept: the restored member
+// publishes again, as a new seed does. paths maps each digest the restored
+// member holds to its canonical copy; the caller has verified those bytes.
+func (s *Store) ReplaceRestoredMaterialIndex(ctx context.Context, memberID uint64, paths map[string]string) error {
+	if memberID == 0 {
+		return errors.New("restored material index requires a member")
+	}
+	digests := make([]string, 0, len(paths))
+	for digest, path := range paths {
+		if !materialDigest(digest) || path == "" || !filepath.IsAbs(path) {
+			return errors.New("restored material index requires a digest and an absolute file")
+		}
+		digests = append(digests, digest)
+	}
+	sort.Strings(digests)
+	now := time.Now().UTC()
+	rows := make([]MaterialReplica, 0, len(digests))
+	for _, digest := range digests {
+		rows = append(rows, MaterialReplica{Digest: digest, MemberID: int64(memberID), Path: paths[digest], RecordedAt: now})
+	}
+	return s.membershipWriteTransaction(ctx, func(tx *gorm.DB) error {
+		for _, table := range []any{&MaterialManifestRecord{}, &MaterialRemoteReceipt{}, &MaterialReplica{}} {
+			if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(table).Error; err != nil {
+				return err
+			}
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		return tx.CreateInBatches(rows, 64).Error
+	})
 }

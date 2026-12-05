@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -336,4 +337,81 @@ func TestRevokeOtherClusterAdmissionsTakesARemovedSeedsSlot(t *testing.T) {
 	if _, err := st.ClusterTransportAdmissions(t.Context(), id.ClusterID); err != nil {
 		t.Fatalf("transport admissions: %v", err)
 	}
+}
+
+// GWKS-764: a restored member keeps only the index of the copies its archive
+// gave it, at its own paths, and no receipt or manifest pointer of the
+// members the image was taken among.
+func TestReplaceRestoredMaterialIndex(t *testing.T) {
+	st, id, _ := membershipFixture(t)
+	digest, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	now := time.Now().UTC()
+	for _, row := range []any{
+		&MaterialReplica{Digest: digest, MemberID: 7, Path: "/previous-seed/material-replicas/aa/" + digest, RecordedAt: now},
+		&MaterialReplica{Digest: other, MemberID: 8, Path: "/other/material-replicas/bb/" + other, RecordedAt: now},
+		&MaterialRemoteReceipt{Digest: digest, MemberID: 8, Bytes: 3, RecordedAt: now},
+		&MaterialManifestRecord{SourceMemberID: 7, ClusterID: id.ClusterID, SourceKey: strings.Repeat("5", 64), Digest: digest, Bytes: 3, RecordedAt: now},
+	} {
+		if err := st.db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	unchanged := func(t *testing.T) {
+		t.Helper()
+		replicas, receipts, pointers := materialIndexCounts(t, st)
+		if replicas != 2 || receipts != 1 || pointers != 1 {
+			t.Fatalf("a refused replacement changed the index: %d replicas, %d receipts, %d pointers", replicas, receipts, pointers)
+		}
+	}
+	for name, call := range map[string]func() error{
+		"no member": func() error { return st.ReplaceRestoredMaterialIndex(t.Context(), 0, nil) },
+		"bad digest": func() error {
+			return st.ReplaceRestoredMaterialIndex(t.Context(), 7, map[string]string{"x": "/data/x"})
+		},
+		"relative path": func() error {
+			return st.ReplaceRestoredMaterialIndex(t.Context(), 7, map[string]string{digest: "material-replicas/aa/" + digest})
+		},
+		"empty path": func() error { return st.ReplaceRestoredMaterialIndex(t.Context(), 7, map[string]string{digest: ""}) },
+	} {
+		if err := call(); err == nil {
+			t.Fatalf("%s: replacement accepted", name)
+		}
+		unchanged(t)
+	}
+
+	want := "/restored/material-replicas/aa/" + digest
+	if err := st.ReplaceRestoredMaterialIndex(t.Context(), 7, map[string]string{digest: want}); err != nil {
+		t.Fatal(err)
+	}
+	var replicas []MaterialReplica
+	if err := st.db.Find(&replicas).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(replicas) != 1 || replicas[0].Digest != digest || replicas[0].MemberID != 7 || replicas[0].Path != want {
+		t.Fatalf("restored index = %+v, want only %s for member 7", replicas, want)
+	}
+	if _, receipts, pointers := materialIndexCounts(t, st); receipts != 0 || pointers != 0 {
+		t.Fatalf("restored image keeps %d receipts and %d pointers", receipts, pointers)
+	}
+
+	// An archive with no copies leaves an empty index.
+	if err := st.ReplaceRestoredMaterialIndex(t.Context(), 7, nil); err != nil {
+		t.Fatal(err)
+	}
+	if left, _, _ := materialIndexCounts(t, st); left != 0 {
+		t.Fatalf("an archive with no copies left %d index rows", left)
+	}
+}
+
+func materialIndexCounts(t *testing.T, st *Store) (replicas, receipts, pointers int64) {
+	t.Helper()
+	for _, count := range []struct {
+		model any
+		n     *int64
+	}{{&MaterialReplica{}, &replicas}, {&MaterialRemoteReceipt{}, &receipts}, {&MaterialManifestRecord{}, &pointers}} {
+		if err := st.db.Model(count.model).Count(count.n).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	return replicas, receipts, pointers
 }
