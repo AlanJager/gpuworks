@@ -57,6 +57,11 @@ type memberRuntime struct {
 	// each generation: its controller stops and its member route refuses
 	// while the window is open (closed_business_grace.go). nil has none.
 	grace *proofGrace
+	// gate is the closed member's business gate, borrowed by each
+	// generation: its readiness rule on the member's proof is what the
+	// member's answers say about readiness (memberHealthAnswers). nil has
+	// none.
+	gate *businessHandlerGate
 	// stopping: the member's process stops (markServerStopping), so the
 	// hub of every business generation, a late one included, keeps its
 	// nodes' state as their sessions end.
@@ -305,7 +310,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 	if err != nil {
 		return nil, err
 	}
-	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates, route: closed.route, grace: &a.proofGrace}
+	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates, route: closed.route, grace: &a.proofGrace, gate: a.businessHTTP}
 	staged, err := assembleBusiness(member.cfg, a.log, a.bus, a.store, master, generation)
 	if err != nil {
 		// A failed assembly has closed what it opened; the member's store

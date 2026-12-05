@@ -123,3 +123,14 @@ func (c *chainCluster) awaitChainState(t *testing.T, state string) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// A closed member's gate reads the member route its generations serve on, so
+// the upgrade progress it answers says business is not open while the route
+// to the leader is down (GWKS-674), as the outer chain contract checks.
+func TestClosedMemberGateFollowsItsMemberRoute(t *testing.T) {
+	runtime := &memberRuntime{member: closedMember{cfg: Config{DataDir: t.TempDir()}}, route: &memberRoute{}}
+	a := newWaitingClosedMemberApp(runtime, nil)
+	if a.businessHTTP.route != runtime.route {
+		t.Fatal("the closed member's gate does not read the member route its generations serve on")
+	}
+}
