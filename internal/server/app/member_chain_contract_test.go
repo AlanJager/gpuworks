@@ -236,6 +236,8 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		m.gate.refusals = refusals
 		m.gate.requireMaterialEligibility()
 		m.gate.setMaterialEligibility(eligibility)
+		hold := newClusterUpgradeHold(log)
+		m.gate.hold = hold
 		// The upgrade facts agree with the member's state: an upgrade window
 		// while its business is closed for one, serving otherwise.
 		phase := store.MaintenanceServing
@@ -245,7 +247,7 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		m.gate.upgradeProgress = newClusterUpgradeProgress(&fakeUpgradeProgress{status: upgradeFacts(phase, 1, 1)})
 		m.hub = hub.New(st, log)
 		business := &App{store: st, hub: m.hub, log: log, memberState: memberState{materialEligibility: eligibility}}
-		m.runtime = &memberRuntime{business: business, borrowed: true, refusals: refusals, route: &memberRoute{}, gate: m.gate}
+		m.runtime = &memberRuntime{business: business, borrowed: true, refusals: refusals, route: &memberRoute{}, gate: m.gate, upgradeHold: hold}
 		m.gate.followMemberRoute(m.runtime.route)
 		business.ha = m.runtime
 		// The member's answers come from the router, as New wires them.
@@ -315,6 +317,13 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 				if ready, reason, _ := eligibility.readiness(); ready || reason != "headroom" || !eligibility.Eligible() {
 					t.Fatalf("member 1's proof is not in its readiness margin: ready %t, %q, eligible %t", ready, reason, eligibility.Eligible())
 				}
+			case stateUpgradeBlocked:
+				lapsed.Store(true)
+				hold.renewed(true, false, []renewalPeerOutcome{{2, renewalPeerAwaiting}})
+			case stateUpgradeReopening:
+				install = false
+				hold.awaitSchema()
+				hold.observePhase(store.MaintenanceServing, time.Hour)
 			}
 		}
 		if install {

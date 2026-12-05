@@ -58,7 +58,7 @@ func (a *App) prepareClosedFactsListener(bundle *enrollmentBundle) error {
 	if strings.TrimSpace(bundle.info.ListenAddress) == "" || strings.TrimSpace(bundle.info.PublicURL) == "" {
 		return nil
 	}
-	server, err := newClosedFactsEnrollmentServer(bundle, a.joinedRaft, a.cfg, a.log)
+	server, err := newClosedFactsEnrollmentServer(bundle, a.joinedRaft, a.cfg, a.log, a.businessHTTP.upgradeHold())
 	if err != nil {
 		return err
 	}
@@ -76,6 +76,7 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 	}
 	gate := newBusinessHandlerGate(log)
 	gate.refusals = runtime.refusals
+	gate.hold = runtime.upgradeHold
 	gate.requireMaterialEligibility()
 	// What an address serves is decided in front of the gate, open or
 	// closed; a generation installed behind it is composed without a check
@@ -88,6 +89,7 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 	gate.grace = &a.proofGrace
 	if source, ok := session.(clusterUpgradeProgressSource); ok {
 		gate.upgradeProgress = newClusterUpgradeProgress(source)
+		gate.upgradeProgress.hold = runtime.upgradeHold
 	}
 	gate.followMemberRoute(runtime.route)
 	return a
@@ -269,6 +271,7 @@ func (a *App) startClosedMaterialEligibility(ctx context.Context) error {
 	a.materialEligibilityCancel = cancel
 	a.materialEligibilityDone = done
 	if a.businessHTTP != nil {
+		eligibility.setUpgradeHold(a.businessHTTP.upgradeHold())
 		a.businessHTTP.setMaterialEligibility(eligibility)
 	}
 	go func() {

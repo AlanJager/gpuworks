@@ -96,10 +96,15 @@ const (
 	// ADR 0119: member 1's member certificate has expired, so the leader's
 	// member route refuses its handshake.
 	stateCertificateExpired = "follower, member certificate expired"
+	// ADR 0109 decision 13: member 1's proof ran out while its renewals were
+	// held up only by peers awaiting a cluster upgrade (rule 2); member 1
+	// read the upgrade's end and has no generation yet (rule 3).
+	stateUpgradeBlocked   = "closed, proof blocked by a cluster upgrade"
+	stateUpgradeReopening = "reopening after a cluster upgrade"
 )
 
 var chainStates = []string{stateLeader, stateFollower, stateNoGeneration, stateProofLapsed, stateClusterUpgrade, stateLeaderUnknown, stateForwardUnreachable,
-	stateProofGrace, stateLeaderInGrace, stateProofHeadroom, stateClockSkew, stateCertificateExpired}
+	stateProofGrace, stateLeaderInGrace, stateProofHeadroom, stateClockSkew, stateCertificateExpired, stateUpgradeBlocked, stateUpgradeReopening}
 
 // chainGraceMember is, in the grace states, the member in the window.
 var chainGraceMember = map[string]uint64{stateProofGrace: 1, stateLeaderInGrace: 2}
@@ -249,6 +254,24 @@ func closedCells(refusal string) map[string]chainWant {
 	}
 }
 
+// upgradeCells is every cell of a member whose business answers as a
+// cluster upgrade.
+func upgradeCells() map[string]chainWant {
+	return map[string]chainWant{
+		"public healthz":       liveClosed,
+		"member healthz":       upgradeRefusal,
+		"member healthz, gzip": upgradeRefusal,
+		"readyz":               upgradeRefusal,
+		"upgrade progress":     progress(false),
+		"agent ctrl connect":   upgradeRefusal,
+		"agent data connect":   upgradeRefusal,
+		"auth":                 upgradeRefusal,
+		"business read":        upgradeRefusal,
+		"business write":       upgradeRefusal,
+		chainInvariant:         holds,
+	}
+}
+
 // chainExpectations is the table: state, then path class.
 var chainExpectations = map[string]map[string]chainWant{
 	stateLeader: {
@@ -291,6 +314,10 @@ var chainExpectations = map[string]map[string]chainWant{
 	// The first refusal after the proof runs out names it expired; the
 	// admission it closed is then missing.
 	stateProofLapsed: closedCells(refusalProofExpired + "|" + refusalProofMissing),
+	// Both answer as the window does: the refusals a stalled proof gives
+	// carry the upgrade's code.
+	stateUpgradeBlocked:   upgradeCells(),
+	stateUpgradeReopening: upgradeCells(),
 	stateClusterUpgrade: {
 		"public healthz":       liveClosed,
 		"member healthz":       upgradeRefusal,
@@ -434,6 +461,10 @@ var chainGaps = []chainGap{
 	{stateProofLapsed, "member route path", "ADR 0109"},
 	{stateClusterUpgrade, "member ask", "ADR 0109"},
 	{stateClusterUpgrade, "member route path", "ADR 0109"},
+	{stateUpgradeBlocked, "member ask", "ADR 0109"},
+	{stateUpgradeBlocked, "member route path", "ADR 0109"},
+	{stateUpgradeReopening, "member ask", "ADR 0109"},
+	{stateUpgradeReopening, "member route path", "ADR 0109"},
 
 	// ADR 0109 decision 4, as for the other closed states.
 	{stateProofGrace, "member ask", "ADR 0109"},

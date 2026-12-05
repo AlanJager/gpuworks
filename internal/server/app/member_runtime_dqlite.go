@@ -53,6 +53,10 @@ type memberRuntime struct {
 	// route is the member route of the generation serving now, shared by
 	// the closed member and its generations (cluster_upgrade_rolling.go).
 	route *memberRoute
+	// upgradeHold is what the member knows of a cluster upgrade it is part
+	// of, shared by its gate, its forwarder and its proof worker
+	// (cluster_upgrade_hold.go). nil on a member that never closes for one.
+	upgradeHold *clusterUpgradeHold
 	// grace is the closed member's proof-expiry grace window, borrowed by
 	// each generation: its controller stops and its member route refuses
 	// while the window is open (closed_business_grace.go). nil has none.
@@ -109,7 +113,7 @@ func newClosedMemberRuntime(member closedMember) (*memberRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}, nil
+	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), upgradeHold: newClusterUpgradeHold(member.log), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}, nil
 }
 
 // newSingleMemberRuntime is the runtime of a single member whose business is
@@ -169,6 +173,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
 		r.forward.trust = a.proxyTrust
+		r.forward.hold = r.upgradeHold
 		// Routes follow the membership the material proof keeps
 		// confirming, not the members of the moment the database opened.
 		st := a.store

@@ -88,6 +88,9 @@ type memberForward struct {
 	// recent enough to route by; the routes to the other members follow it
 	// (member_forward_membership.go). nil keeps the routes as they are set.
 	members func() ([]store.ClusterTransportMember, bool)
+	// hold answers a refusal on the public path as a cluster upgrade while
+	// the member reopens after one (cluster_upgrade_hold.go); nil never.
+	hold *clusterUpgradeHold
 
 	mu        sync.Mutex
 	id        uint64
@@ -374,7 +377,7 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 			return
 		}
 		if proxy == nil {
-			f.refusals.refuse(w, r, refusalNoKnownLeader)
+			f.refusePublic(w, r, refusalNoKnownLeader)
 			return
 		}
 		if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
@@ -576,7 +579,7 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 				answerNotReady(w)
 				return
 			}
-			f.refusals.refuse(w, r, refusalLeaderUnreachable)
+			f.refusePublic(w, r, refusalLeaderUnreachable)
 		},
 		// The leader's answer, unless it is itself a refusal, ends a run of
 		// refusals on this member.

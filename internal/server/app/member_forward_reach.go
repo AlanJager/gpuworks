@@ -74,7 +74,7 @@ func (f *memberForward) refuseUnreachableLeader(w http.ResponseWriter, r *http.R
 	if !f.routeDown() {
 		return false
 	}
-	f.refusals.refuse(w, r, refusalLeaderUnreachable)
+	f.refusePublic(w, r, refusalLeaderUnreachable)
 	return true
 }
 
