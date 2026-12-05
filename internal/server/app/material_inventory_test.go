@@ -366,6 +366,13 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	if got := missing.paths(); !slices.Equal(got, want) {
 		t.Fatalf("missing material paths = %v, want %v", got, want)
 	}
+	// A dangling link where a referenced file was is not an absence.
+	if err := os.Symlink(filepath.Join(root, "nowhere"), offline); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InspectRequiredMaterials(t.Context(), root, st); err == nil || errors.As(err, &missing) || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("dangling link at a referenced path = %v, want it refused as a link", err)
+	}
 }
 
 func TestRequiredMaterialInventoryRejectsEscapingReferencesAndMissingIdentity(t *testing.T) {

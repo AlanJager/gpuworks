@@ -64,25 +64,72 @@ func clusterBackupLeader(ctx context.Context, addresses []string, dial func(cont
 // accepts. Every missing file is named. The inventory reads every referenced
 // file whole, so it is bounded by ctx, not by the timeout of the database
 // reads.
-func clusterBackupMaterialInventory(ctx context.Context, dataDir, image string) (resultErr error) {
+//
+// It answers the archive names of the inventory's files under the data
+// directory, which the written archive must hold.
+func clusterBackupMaterialInventory(ctx context.Context, dataDir, image string) (required []string, resultErr error) {
 	st, err := store.OpenDatabaseImage(ctx, image)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, st.Close()) }()
-	_, err = InspectRequiredMaterials(ctx, dataDir, st)
+	inventory, err := InspectRequiredMaterials(ctx, dataDir, st)
 	var missing *materialsMissingError
 	switch {
 	case err == nil:
-		return nil
 	case errors.As(err, &missing):
-		return messages.WrapProductError(messages.ErrorClusterBackupMaterialMissing, "cluster backup refused: "+err.Error(),
-			map[string]any{"count": len(missing.files), "paths": strings.Join(missing.paths(), ", ")}, err)
+		return nil, clusterBackupMaterialMissing(missing, err)
 	case ctx.Err() != nil:
-		return err
+		return nil, err
 	default:
-		return messages.WrapProductError(messages.ErrorClusterBackupMaterialInvalid, "cluster backup refused: "+err.Error(), nil, err)
+		return nil, messages.WrapProductError(messages.ErrorClusterBackupMaterialInvalid, "cluster backup refused: "+err.Error(), nil, err)
 	}
+	root, err := filepath.EvalSymlinks(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range inventory.Files {
+		rel, err := filepath.Rel(root, file.Path)
+		if err != nil {
+			return nil, err
+		}
+		name := "data/" + filepath.ToSlash(rel)
+		if validClusterBackupName(name) {
+			required = append(required, name)
+		}
+	}
+	return required, nil
+}
+
+func clusterBackupMaterialMissing(missing *materialsMissingError, cause error) error {
+	paths, more := missing.named()
+	if more > 0 {
+		paths = fmt.Sprintf("%s (+%d)", paths, more)
+	}
+	return messages.WrapProductError(messages.ErrorClusterBackupMaterialMissing, "cluster backup refused: "+cause.Error(),
+		map[string]any{"count": len(missing.files), "paths": paths}, cause)
+}
+
+// clusterBackupHoldsRequired removes a written archive that lost a file the
+// inventory required: one removed between the inventory and the copy. The
+// archive writer leaves out a material file that vanished while it read; a
+// restore would refuse the archive for it.
+func clusterBackupHoldsRequired(dest string, written ClusterBackupManifest, required []string) error {
+	held := make(map[string]bool, len(written.Files))
+	for _, file := range written.Files {
+		held[file.Name] = true
+	}
+	var gone []MaterialFile
+	for _, name := range required {
+		if !held[name] {
+			gone = append(gone, MaterialFile{Path: strings.TrimPrefix(name, "data/")})
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	missing := &materialsMissingError{files: gone}
+	return errors.Join(clusterBackupMaterialMissing(missing, missing), os.Remove(dest))
 }
 
 // BackupCluster writes one archive of the cluster this installation is a
@@ -190,7 +237,8 @@ func BackupCluster(ctx context.Context, cfg Config, options ClusterBackupOptions
 	if err != nil {
 		return backup, err
 	}
-	if err := clusterBackupMaterialInventory(ctx, cfg.DataDir, imagePath); err != nil {
+	required, err := clusterBackupMaterialInventory(ctx, cfg.DataDir, imagePath)
+	if err != nil {
 		return backup, err
 	}
 	manifest := ClusterBackupManifest{
@@ -219,7 +267,11 @@ func BackupCluster(ctx context.Context, cfg Config, options ClusterBackupOptions
 	}
 	entries = append(entries, material...)
 	dest := filepath.Join(dir, clusterBackupArchiveName(manifest.CreatedAt))
-	if _, err := writeClusterBackupArchive(dest, manifest, entries); err != nil {
+	written, err := writeClusterBackupArchive(dest, manifest, entries)
+	if err != nil {
+		return backup, err
+	}
+	if err := clusterBackupHoldsRequired(dest, written, required); err != nil {
 		return backup, err
 	}
 	// What is returned is what a later reader will find, checked in full.

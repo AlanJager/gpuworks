@@ -67,19 +67,28 @@ func (i MaterialInventory) CheckCoverage(covered []MaterialClass) error {
 	return nil
 }
 
-// materialsMissingError is an inventory that found database references with
-// nothing at their path. It names every one, with its data-directory-relative
+// materialsMissingError is an inventory that found required material (a file
+// the database names, or the member's own master key and identity) with
+// nothing at its path. It names every one, with its data-directory-relative
 // path, so whoever repairs the member sees them all at once.
 type materialsMissingError struct {
 	files []MaterialFile
 }
 
+// materialsMissingNamed bounds how many missing files an error names; the
+// count is always complete.
+const materialsMissingNamed = 20
+
 func (e *materialsMissingError) Error() string {
-	names := make([]string, 0, len(e.files))
-	for _, file := range e.files {
+	names := make([]string, 0, min(len(e.files), materialsMissingNamed))
+	for _, file := range e.files[:min(len(e.files), materialsMissingNamed)] {
 		names = append(names, string(file.Class)+" "+file.Path)
 	}
-	return fmt.Sprintf("%d referenced material files are missing: %s", len(e.files), strings.Join(names, ", "))
+	more := ""
+	if len(e.files) > materialsMissingNamed {
+		more = fmt.Sprintf(" and %d more", len(e.files)-materialsMissingNamed)
+	}
+	return fmt.Sprintf("%d required material files are missing: %s%s", len(e.files), strings.Join(names, ", "), more)
 }
 
 // Unwrap keeps a missing file an os.ErrNotExist, as a single one was before
@@ -93,6 +102,13 @@ func (e *materialsMissingError) paths() []string {
 		paths = append(paths, file.Path)
 	}
 	return paths
+}
+
+// named is the first materialsMissingNamed paths, with how many it leaves out.
+func (e *materialsMissingError) named() (string, int) {
+	paths := e.paths()
+	shown := paths[:min(len(paths), materialsMissingNamed)]
+	return strings.Join(shown, ", "), len(paths) - len(shown)
 }
 
 // InspectRequiredMaterials reads database references and the managed data
@@ -145,15 +161,24 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	// nothing at its path as absent and answers no path for it.
 	contained := func(class MaterialClass, dir, ref string) (string, error) {
 		path, err := containedMaterialPath(dir, ref)
-		if errors.Is(err, os.ErrNotExist) {
-			lexical, lexicalErr := lexicalMaterialPath(dir, ref)
-			if lexicalErr != nil {
-				return "", lexicalErr
-			}
-			absent(class, lexical)
-			return "", nil
+		if !errors.Is(err, os.ErrNotExist) {
+			return path, err
 		}
-		return path, err
+		lexical, lexicalErr := lexicalMaterialPath(dir, ref)
+		if lexicalErr != nil {
+			return "", lexicalErr
+		}
+		// A dangling link, at the path or above it, is not an absence.
+		if _, err := os.Lstat(lexical); !errors.Is(err, os.ErrNotExist) {
+			return "", errors.New("material reference traverses a symbolic link")
+		}
+		if parent, err := filepath.EvalSymlinks(filepath.Dir(lexical)); err == nil && parent != filepath.Dir(lexical) {
+			return "", errors.New("material reference traverses a symbolic link")
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		absent(class, lexical)
+		return "", nil
 	}
 	add := func(class MaterialClass, path string) error {
 		if err := ctx.Err(); err != nil {

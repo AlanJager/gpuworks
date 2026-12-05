@@ -5,8 +5,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,5 +76,48 @@ func TestClusterBackupRefusesAMemberMissingAReferencedFile(t *testing.T) {
 	}
 	if _, err := InspectClusterBackup(backup.Path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A file removed after the inventory and before the copy is left out of the
+// archive by its writer; the backup removes that archive and refuses with the
+// same code, naming the file.
+func TestClusterBackupRemovesAnArchiveThatLostARequiredFile(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "cluster-backup.tar")
+	if err := os.WriteFile(dest, []byte("archive"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	written := ClusterBackupManifest{Files: []ClusterBackupFile{{Name: "data/model-logos/logo.png"}}}
+	required := []string{"data/images/offline.tar", "data/model-logos/logo.png"}
+	err := clusterBackupHoldsRequired(dest, written, required)
+	var product *messages.ProductError
+	if !errors.As(err, &product) || product.Code() != messages.ErrorClusterBackupMaterialMissing || product.Params()["paths"] != "images/offline.tar" {
+		t.Fatalf("archive without a required file = %v, want %s naming images/offline.tar", err, messages.ErrorClusterBackupMaterialMissing)
+	}
+	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the archive that lost a required file was kept: %v", err)
+	}
+	if err := clusterBackupHoldsRequired(dest, ClusterBackupManifest{Files: []ClusterBackupFile{{Name: "data/images/offline.tar"}}}, required[:1]); err != nil {
+		t.Fatalf("complete archive refused: %v", err)
+	}
+}
+
+// Only the first names fit in the code's parameter; the count is complete.
+func TestClusterBackupMissingNamesAreBounded(t *testing.T) {
+	var files []MaterialFile
+	for i := range materialsMissingNamed + 3 {
+		files = append(files, MaterialFile{Class: MaterialBenchmarkDetail, Path: fmt.Sprintf("benchmark-artifacts/d%02d", i)})
+	}
+	missing := &materialsMissingError{files: files}
+	var product *messages.ProductError
+	if !errors.As(clusterBackupMaterialMissing(missing, missing), &product) {
+		t.Fatal("not a product error")
+	}
+	paths, _ := product.Params()["paths"].(string)
+	if product.Params()["count"] != materialsMissingNamed+3 || !strings.HasSuffix(paths, "(+3)") || strings.Count(paths, ",") != materialsMissingNamed-1 {
+		t.Fatalf("params = %v", product.Params())
+	}
+	if !strings.HasSuffix(missing.Error(), "and 3 more") {
+		t.Fatalf("error = %q", missing.Error())
 	}
 }
