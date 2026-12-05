@@ -124,13 +124,15 @@ func wrapTransactionSQLConn(conn driver.Conn, err error) (driver.Conn, error) {
 	if !ok {
 		return nil, errors.Join(errors.New("transaction SQL requires a native dqlite connection"), conn.Close())
 	}
-	return &transactionSQLConn{Conn: native}, nil
+	return &transactionSQLConn{checkpointConn: checkpointConn{native}}, nil
 }
 
 // Embedding the concrete SDK connection preserves its optional execution,
-// preparation, and row interfaces. Only transaction completion is wrapped.
+// preparation, and row interfaces. Transaction completion is wrapped, and
+// every statement, BEGIN and COMMIT included, is sent past a checkpoint
+// (checkpointConn).
 type transactionSQLConn struct {
-	*dqlitedriver.Conn
+	checkpointConn
 	invalid atomic.Bool
 }
 
@@ -150,7 +152,11 @@ func (c *transactionSQLConn) Begin() (driver.Tx, error) {
 	if !c.IsValid() {
 		return nil, driver.ErrBadConn
 	}
-	tx, err := c.Conn.Begin()
+	var tx driver.Tx
+	err := sendPastCheckpoint(context.Background(), "BEGIN", func() (err error) {
+		tx, err = c.Conn.Begin()
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +174,10 @@ func (c *transactionSQLConn) BeginTx(ctx context.Context, options driver.TxOptio
 	if release != nil && !options.ReadOnly {
 		tx, err = c.beginOwningWriter(ctx)
 	} else {
-		tx, err = c.Conn.BeginTx(ctx, options)
+		err = sendPastCheckpoint(ctx, "BEGIN", func() (err error) {
+			tx, err = c.Conn.BeginTx(ctx, options)
+			return err
+		})
 	}
 	if observed != nil {
 		observed()
@@ -187,7 +196,7 @@ func (c *transactionSQLConn) BeginTx(ctx context.Context, options driver.TxOptio
 // snapshot conflict that no busy timeout can wait out. Owning the writer up
 // front makes the other writer wait instead.
 func (c *transactionSQLConn) beginOwningWriter(ctx context.Context) (driver.Tx, error) {
-	if _, err := c.Conn.ExecContext(ctx, "BEGIN IMMEDIATE", nil); err != nil {
+	if _, err := c.ExecContext(ctx, "BEGIN IMMEDIATE", nil); err != nil {
 		return nil, err
 	}
 	return ownedWriterTx{conn: c.Conn}, nil
@@ -229,7 +238,7 @@ func (tx *transactionSQLTx) complete(statement string, legacy func() error) erro
 	var err error
 	if tx.ctx == nil {
 		// Begin has no lifetime context; retain the SDK compatibility path.
-		err = legacy()
+		err = sendPastCheckpoint(context.Background(), statement, legacy)
 	} else if err = tx.ctx.Err(); err == nil {
 		// The pinned SDK Tx methods replace the BeginTx context with
 		// Background. Send their same single statement through the native
@@ -238,7 +247,10 @@ func (tx *transactionSQLTx) complete(statement string, legacy func() error) erro
 		// links also ends an in-flight call on cancellation and never reports
 		// a canceled or timed-out call as driver.ErrBadConn, which would
 		// replay it (ADR 0080, decision 6).
-		_, err = tx.conn.Conn.ExecContext(tx.ctx, statement, nil)
+		// A refusal for a checkpoint comes before the statement runs, so
+		// it is sent again on this connection (sendPastCheckpoint); the
+		// transaction is still open as it was.
+		_, err = tx.conn.ExecContext(tx.ctx, statement, nil)
 	}
 	if err != nil {
 		// A failed or canceled completion may leave the native transaction
