@@ -232,9 +232,12 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// are checked: the runtime, a joined member, the legacy joined runtime
 		// and the join's authorization refresher. The others are offline tools
 		// on a database that is out of service (import, restore, address
-		// activation) and the upgrade session, which acts for the operator.
+		// activation), the upgrade session, which acts for the operator, and a
+		// backup's read of its own database image: a closed file opened
+		// read-only and immutable, never a member's database (GWKS-750).
 		`OpenReplicated\(`: {"store/replicated.go": 1, "store/runtime_dqlite.go": 2, "store/cluster_join_store_dqlite.go": 2, "store/legacy_joined_runtime_dqlite.go": 1,
-			"store/import_runtime_dqlite.go": 1, "store/cluster_upgrade_session_dqlite.go": 1, "app/cluster_restore_linux.go": 2, "app/address_activation_linux.go": 2},
+			"store/import_runtime_dqlite.go": 1, "store/cluster_upgrade_session_dqlite.go": 1, "app/cluster_restore_linux.go": 2, "app/address_activation_linux.go": 2,
+			"store/restore_image.go": 1},
 	}
 	found := map[string]map[string]int{}
 	matchers := map[string]*regexp.Regexp{}

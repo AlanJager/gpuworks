@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -389,5 +391,61 @@ func TestClusterBackupSkipsStrayModelLogoTemporaries(t *testing.T) {
 	}
 	if got := strings.Join(names, " "); got != "data/model-logos/logo.png" {
 		t.Fatalf("archived material = %s", got)
+	}
+}
+
+// GWKS-750: the database names no SSH host pin, so the material inventory
+// cannot ask for one; the archive's manifest is what records that the member
+// had ssh-hostkeys.json when it was backed up. An archive whose manifest
+// lists the pins but does not hold them is refused, by inspect and so by
+// restore, which unpacks through the same reader.
+func TestClusterBackupRefusesAManifestListedHostPinThatIsNotArchived(t *testing.T) {
+	_, manifest, entries := backupFixture(t)
+	dest := filepath.Join(t.TempDir(), "cluster-backup.tar")
+	written, err := writeClusterBackupArchive(dest, manifest, entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pins = "data/ssh-hostkeys.json"
+	if !slices.ContainsFunc(written.Files, func(file ClusterBackupFile) bool { return file.Name == pins }) {
+		t.Fatalf("the manifest does not list %s although the member had it", pins)
+	}
+	in, err := os.Open(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	var out bytes.Buffer
+	reader, writer := tar.NewReader(in), tar.NewWriter(&out)
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if header.Name == pins {
+			continue
+		}
+		if err := writer.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(writer, reader); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	altered := filepath.Join(t.TempDir(), "without-pins.tar")
+	if err := os.WriteFile(altered, out.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InspectClusterBackup(altered); !errors.Is(err, ErrClusterBackupInvalid) || !strings.Contains(err.Error(), pins) {
+		t.Fatalf("inspect of an archive without its listed host pins = %v, want it refused naming %s", err, pins)
+	}
+	if _, err := readClusterBackup(altered, t.TempDir()); !errors.Is(err, ErrClusterBackupInvalid) {
+		t.Fatalf("unpack of an archive without its listed host pins = %v", err)
 	}
 }
