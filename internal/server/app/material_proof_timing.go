@@ -44,10 +44,10 @@ type materialProofTiming struct {
 // replicated log write 0.5-3.9 s (measured on the soak cluster); an attempt
 // whose membership grant takes longer than the grant timeout has already
 // failed, so S is the grant timeout. The grant timeout is not stretched, so
-// neither is S. readyz still reads the business database until it answers
-// from the member's snapshot alone; on slow storage that read can stall
-// behind a slow commit, so the check waits one grant timeout and the entry
-// takes a member out on the third failed check, not the second.
+// neither is S. readyz answers without reading anything (ADR 0109 decision
+// 14), so the check waits 2 s on every tier; the business read it reports on
+// runs in the background, bounded by S, and the entry takes a member out on
+// the third failed check, not the second, so that one storage stall does not.
 //
 // The retry interval follows the election: a failed renewal mostly met a
 // leader change or a stall, which two seconds outlast on slow-storage's
@@ -60,7 +60,7 @@ func materialProofTimingFor(tier storagetier.Tier) materialProofTiming {
 	}
 	if tier.Base() == storagetier.SlowStorage {
 		timing.slowRenewal = store.ClusterMembershipGrantTimeout
-		timing.entry = entryReadinessCheck{inter: 2 * time.Second, fall: 3, timeout: store.ClusterMembershipGrantTimeout}
+		timing.entry = entryReadinessCheck{inter: 2 * time.Second, fall: 3, timeout: 2 * time.Second}
 	}
 	return timing
 }
@@ -75,17 +75,14 @@ func (t materialProofTiming) margin() time.Duration {
 	return time.Duration(t.entry.fall)*t.entry.inter + time.Second
 }
 
-// readBound is how long readyz may spend on its business read: the entry's
-// check timeout less half a second for the answer to reach the entry. A read
-// that cannot reach a leader would otherwise outlast the check, and the entry
-// would take the member out on timeouts instead of an answer it can log.
+// readBound is how long the background business read readyz reports on may
+// take (ADR 0109 decision 14): S, the longest a routine renewal takes, which
+// is as long as one slow commit on the tier. A read slower than that makes
+// readyz answer 503 request_deadline; one that is merely slow does not, so a
+// slow commit on shared storage does not take every member out at once.
 func (t materialProofTiming) readBound() time.Duration {
-	return t.entry.timeout - readinessAnswerSlack
+	return t.slowRenewal
 }
-
-// readinessAnswerSlack is the part of the entry's check timeout kept for the
-// answer itself.
-const readinessAnswerSlack = 500 * time.Millisecond
 
 // reserve is the proof lifetime left when a renewal starts: one renewal as
 // slow as S ends without success, the retry interval passes, a second renewal

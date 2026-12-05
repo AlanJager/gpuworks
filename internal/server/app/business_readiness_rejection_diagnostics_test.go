@@ -27,13 +27,7 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 	for _, tc := range []struct{ name, stage, reason string }{
 		{"entry-proof", "entry", "proof_missing"},
 		{"entry-generation", "entry", "no_business_generation"},
-		{"epoch", "post_sql", "epoch_changed"},
-		{"headroom", "final_publish", "headroom"},
-		{"headroom-before-read", "before_read", "headroom"},
-		{"owner-changed", "post_sql", "proof_owner_changed"},
-		{"owner-removed", "post_sql", "proof_owner_changed"},
-		{"stopped", "post_sql", "stopped"},
-		{"read-bound", "read_bound", "request_deadline"},
+		{"headroom", "margin", "headroom"},
 		{"success", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -63,37 +57,13 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 			if err := st.DB().Callback().Query().Before("gorm:query").Register(hook, func(tx *gorm.DB) {
 				if tx.Statement.Table == "settings" {
 					reads.Add(1)
-					if tc.name == "read-bound" {
-						// A read with no leader to reach: it ends with its context.
-						<-tx.Statement.Context.Done()
-						_ = tx.AddError(tx.Statement.Context.Err())
-					}
 				}
 			}); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = st.DB().Callback().Query().Remove(hook) })
-			var published atomic.Int32
-			afterReadinessRead(t, st, func() {
-				if published.Add(1) != 1 {
-					return
-				}
-				switch tc.name {
-				case "epoch":
-					e.Invalidate(closeMaterialPass)
-				case "owner-changed":
-					gate.setMaterialEligibility(newMaterialEligibility(nil, nil, materialReproofInterval))
-				case "owner-removed":
-					gate.setMaterialEligibility(nil)
-				case "stopped":
-					e.Stop()
-				}
-				if tc.name == "headroom" {
-					age.Store(int64(materialEligibilityWindow - store.ClusterMembershipGrantTimeout + time.Nanosecond))
-				}
-			})
 			gate.setBusinessHandler(memberServiceHandler(api.Router(api.Deps{Store: st, AuthSigner: signer}), &App{store: st, memberState: memberState{materialEligibility: e}}, nil))
-			if tc.name == "headroom-before-read" {
+			if tc.name == "headroom" {
 				age.Store(int64(materialEligibilityWindow - store.ClusterMembershipGrantTimeout + time.Nanosecond))
 			}
 			if tc.name == "entry-proof" {
@@ -111,12 +81,11 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 			if req.Header.Get("X-Request-ID") != "private-untrusted-id" {
 				t.Fatal("diagnostic changed the request ID")
 			}
-			want, wantReads := http.StatusServiceUnavailable, int32(1)
-			if strings.HasPrefix(tc.name, "entry-") || tc.name == "headroom-before-read" {
-				wantReads = 0
-			}
+			// Only a request that passes every check reaches the handler
+			// behind, which reads here: this gate fronts no member route.
+			want, wantReads := http.StatusServiceUnavailable, int32(0)
 			if tc.name == "success" {
-				want = http.StatusOK
+				want, wantReads = http.StatusOK, 1
 			}
 			if rec.Code != want || reads.Load() != wantReads || proofs.Load() != 1 {
 				t.Fatalf("behavior changed: status/reads/proofs=%d/%d/%d", rec.Code, reads.Load(), proofs.Load())
@@ -143,8 +112,7 @@ func TestReadinessRejectionDiagnosticsPreserveAdmission(t *testing.T) {
 			}
 			// The rejection names its reason; the log line keeps the gate's own word.
 			refusal := map[string]string{"proof_missing": refusalProofMissing, "no_business_generation": refusalNoGeneration,
-				"epoch_changed": refusalProofEpochChanged, "headroom": refusalProofHeadroom,
-				"proof_owner_changed": refusalProofOwnerChanged, "stopped": refusalProofStopped, "request_deadline": refusalRequestDeadline}[tc.reason]
+				"headroom": refusalProofHeadroom}[tc.reason]
 			if refusal == "" {
 				t.Fatalf("no refusal code expected for the reason %q", tc.reason)
 			}

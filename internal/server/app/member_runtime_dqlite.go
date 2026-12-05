@@ -169,6 +169,14 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
 		r.forward.trust = a.proxyTrust
+		// The reader runs with the member route (ServeMemberSessions). A
+		// server with no noted route identity or no enrollment bundle never
+		// starts that route, so it has no reader; its readyz answers as a
+		// server that is no member does, rather than 503 with no code forever
+		// (ADR 0109 decision 14).
+		if _, routed := a.store.ClusterSessionRoute(); routed && r.bundle != nil {
+			r.forward.readiness = newMemberReadiness(a.store, a.log)
+		}
 		// Routes follow the membership the material proof keeps
 		// confirming, not the members of the moment the database opened.
 		st := a.store
