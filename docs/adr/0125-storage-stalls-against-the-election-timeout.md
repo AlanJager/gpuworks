@@ -47,7 +47,7 @@ GWKS-751（企业仓库 !111）已经修了安装与预检查的建议：比假�
    - **为什么是 3/15**：一次停顿可能是偶发的（一次快照、一次备份）。15 分钟里 3 次，相当于大约每 5 分钟一次让位的机会，与已观察到的「`standard` 档位在同样的存储上空闲时约每 5–6 分钟自行切换一次」同一个量级。每分钟都有一条超过的记录时，告警在 3 分钟成立；soak 集群一小时里每个成员有 59–68 条 `log_write_max_ms ≥ 600` 的记录（「三次选举的核对」），几乎每分钟一条。
    - **没有记录就没有证据**：辅助程序没写 `health`（存储正常，或辅助程序不写这类记录）时不告警。告警只建立在正面的证据上。
    - **建议档位**：对窗口内超过的格里最大的停顿（两项中较大的）求 `ForLongestStall`。求不出来时（最长超过 2.4 s）给第三个码（决策 4）。建议给出最终档位，并给出从本成员正在运行的档位到它的每一步（`RollingSteps`）。
-   - **所有者与生命周期（ADR 0066）**：今天每次启动辅助程序，`cappedStderr` 都新建一个 `roleTracker`。窗口是 `internal/server/cluster` 里一个自带锁的具名类型 `storageStalls`，每个 server 进程一个，由启动数据库节点的那一方创建，经 `DatabaseConfig` 传到 `startHelperAs`，交给那里每次新建的 `cappedStderr` 和 `roleTracker` 写入；healthz 与注册监听上的问答经一个只读访问器拿到它的快照。辅助程序意外退出时 server 随之退出（`helperDied`），所以窗口的生命周期实际上就是 server 进程的生命周期。更换档位要重启成员，旧档位下的证据也就随之作废。不落库，不新增持久化事实。
+   - **所有者与生命周期（ADR 0066）**：今天每次启动辅助程序，`cappedStderr` 都新建一个 `roleTracker`。窗口是 `internal/server/cluster` 里一个自带锁的具名类型 `storageStalls`，每个 server 进程一个（包级的 `processStorageStalls`），与进程的档位（`ProcessStorageTier`）一样按进程持有。`DatabaseConfig` 可以指定另一个窗口，只有在同一个进程里启动多个成员的测试这样做；不指定时用进程的窗口。窗口经 `startHelperAs` 交给那里每次新建的 `cappedStderr` 和 `roleTracker` 写入；healthz 与注册监听上的问答经只读访问器 `cluster.StorageStalls` 拿到进程窗口的快照。辅助程序意外退出时 server 随之退出（`helperDied`），所以窗口的生命周期实际上就是 server 进程的生命周期。更换档位要重启成员，旧档位下的证据也就随之作废。不落库，不新增持久化事实。
    - **日志**：只在状态变化时记一行（成立时 `warn`，解除时 `info`），带下面的全部参数；不逐条记录。
 
 4. **码、参数与文案（ADR 0067）。** 定义在 `internal/server/messages`，因为只在 server 之间以带类型的 `code` 字段传递，不经过 readyz。带 `CLUSTER_` 前缀，与集群的其他码一致。门槛参数 `threshold_ms` 是选举超时 ÷ 1.25；`steps` 是 `RollingSteps` 给出的档位列表，由客户端按语言用「→」连接。
