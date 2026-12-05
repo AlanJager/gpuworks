@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { benchmarkSeriesName, bestPoint, deletedTargetLabelKeys, durationText, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, interactivity, metricCardState, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates, pointLoadLabel, pointMeetsSLA, pointParameterLabel, pointSLAValues, pointSLAViolations, pointTimingValue, runEnded, verdictPresentation } from "../src/pages/evaluations/evaluationUtils.ts";
+import { benchmarkSeriesName, bestPoint, deletedTargetLabelKeys, durationText, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, interactivity, metricCardState, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates, pointLoadLabel, pointMeetsSLA, pointParameterLabel, pointSLAValues, pointSLAViolations, pointTimingValue, verdictPresentation } from "../src/pages/evaluations/evaluationUtils.ts";
 import type { BenchmarkMeta, BenchmarkPoint, BenchmarkRun } from "../src/api.ts";
 
 test("parseNumbers accepts Chinese separators and rejects invalid values", () => {
@@ -79,7 +79,7 @@ test("live cards use current cumulative sample and terminal cards use verdict po
 	assert.ok(Math.abs(live.successRate - 200 / 3) < 1e-10);
 	const waiting = { ...running, progress: { ...running.progress, sample: { ...running.progress!.sample!, success: 0, errors: 0 } } } as BenchmarkRun;
 	assert.equal(metricCardState(waiting).kind, "waiting");
-	const done = { state: "done", mode: "grid", verdict: { kind: "grid_done", best_point_seq: 1 }, points: [{ seq: 1, concurrency: 2, success: 3, errors: 1, output_tput: 20, total_tput: 24, request_tput: 1, p50_ttft: 5, p50_tpot: 2 }] } as BenchmarkRun;
+	const done = { state: "done", ended: true, mode: "grid", verdict: { kind: "grid_done", best_point_seq: 1 }, points: [{ seq: 1, concurrency: 2, success: 3, errors: 1, output_tput: 20, total_tput: 24, request_tput: 1, p50_ttft: 5, p50_tpot: 2 }] } as BenchmarkRun;
 	assert.equal(metricCardState(done).kind, "formal");
 	assert.equal(metricCardState(done).values?.successRate, 75);
 	assert.equal(metricCardState(done).values?.interactivity, 500);
@@ -310,7 +310,7 @@ test("formal token rates cannot turn missing aggregate evidence into measured ze
 			long_tail: { evidence: { version: 1, all: { success: 2, ttft: metric, tpot: metric, last_output_latency: metric,
 				tokens: { input: { count: input, total: 0 }, output: { count: output, total: 0 } } } } },
 		} as unknown as BenchmarkPoint;
-		const state = metricCardState({ state: "failed", verdict: { kind: "failed", best_point_seq: 1 }, points: [point] } as BenchmarkRun);
+		const state = metricCardState({ state: "failed", ended: true, verdict: { kind: "failed", best_point_seq: 1 }, points: [point] } as BenchmarkRun);
 		assert.equal(state.values?.outputTput, expected);
 		assert.equal(state.values?.totalTput, expected);
 		assert.equal(state.values?.requestTput, 2);
@@ -320,7 +320,7 @@ test("formal token rates cannot turn missing aggregate evidence into measured ze
 test("terminal recommendations never recreate an invalid point rejected by the server", () => {
 	const base = { success: 3, concurrency: 1, request_tput: 2, output_tput: 100 };
 	const invalid = ["failed", "canceled", "running"].map((state, index) => ({ ...base, state, seq: index + 1 }));
-	const run = { state: "failed", mode: "grid", verdict: { kind: "failed" }, points: invalid } as unknown as BenchmarkRun;
+	const run = { state: "failed", ended: true, mode: "grid", verdict: { kind: "failed" }, points: invalid } as unknown as BenchmarkRun;
 	assert.equal(bestPoint(run), undefined);
 	assert.equal(metricCardState(run).values, undefined);
 	const completed = { ...base, seq: 4, state: "done", output_tput: 10 };
@@ -410,9 +410,14 @@ test("a queued run's title claims no place it was not given", () => {
 	assert.equal(verdictPresentation({ ...queued, queue: undefined }).title, "Queued");
 });
 
-// Whether a run has ended follows its state alone, not whether it may be
-// canceled.
-test("runEnded is the final states", () => {
-	for (const state of ["done", "failed", "canceled"]) assert.equal(runEnded({ state } as BenchmarkRun), true, state);
-	for (const state of ["queued", "pending", "running"]) assert.equal(runEnded({ state } as BenchmarkRun), false, state);
+// Whether a run has ended is the server's ended, not a list of states kept
+// in the console: a state the console does not know still reads as final
+// when the server says the run ended, and a known final state does not
+// when it says otherwise.
+test("the metric cards follow the server's ended", () => {
+	const point = { seq: 1, concurrency: 2, success: 3, errors: 1, output_tput: 20, total_tput: 24, request_tput: 1, p50_ttft: 5, p50_tpot: 2 };
+	const unknownState = { state: "archived", ended: true, mode: "grid", verdict: { kind: "grid_done", best_point_seq: 1 }, points: [point] } as unknown as BenchmarkRun;
+	assert.equal(metricCardState(unknownState).kind, "formal");
+	const notEnded = { ...unknownState, state: "done", ended: false } as unknown as BenchmarkRun;
+	assert.notEqual(metricCardState(notEnded).kind, "formal");
 });

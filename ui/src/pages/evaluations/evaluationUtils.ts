@@ -257,14 +257,8 @@ export function benchmarkErrorText(t: TFunction | undefined, value: string | und
 	return tr(t, `benchmarkError.${text}`, "The server restarted and interrupted the evaluation; completed points were retained.");
 }
 
-/** Whether the run has ended: done, failed and canceled are its final states (queued, pending and running are open). */
-export function runEnded(run: Pick<BenchmarkRun, "state">): boolean {
-	return run.state === "done" || run.state === "failed" || run.state === "canceled";
-}
-
 export function metricCardState(run: BenchmarkRun, t?: TFunction): MetricCardState {
-	const terminal = runEnded(run);
-	if (terminal) {
+	if (run.ended) {
 		const point = bestPoint(run) as BenchmarkPoint | undefined;
 		if (!point) return { kind: "waiting", label: tr(t, "utility.metric.waitingPoint", "Waiting for the first point to complete") };
 		const total = point.success + point.errors;

@@ -12,7 +12,7 @@ import BenchmarkWizard, { type WizardPreset } from "./BenchmarkWizard";
 import ParetoChart from "./ParetoChart";
 import PointResultsTable from "./PointResultsTable";
 import VerdictCard from "./VerdictCard";
-import { benchmarkSeriesName, bestPoint, metricCardState, pointParameterLabel, runEnded } from "./evaluationUtils";
+import { benchmarkSeriesName, bestPoint, metricCardState, pointParameterLabel } from "./evaluationUtils";
 import { createRefreshCoalescer } from "./evaluationRefresh";
 import { localizedText } from "../../i18n/localizedText";
 import { BenchmarkSnapshotPanel, BenchmarkTargetCard, benchmarkDatasetProfile, benchmarkReusesSamples } from "./BenchmarkSnapshotPanel";
@@ -69,7 +69,7 @@ function EvaluationDetail({ id }: { id: number }) {
 	useEventPayload("benchmark", (event) => { if (event.key === String(id) || event.reason === "resync") coalescer.trigger(); });
 	// An open run (queued, admitted or running) is also refreshed on a timer in
 	// case an event is missed.
-	const open = !!run && !runEnded(run);
+	const open = !!run && !run.ended;
 	useEffect(() => {
 		if (!open) return;
 		const fallback = setInterval(() => coalescer.trigger(), 10000);

@@ -9,7 +9,8 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 // The console's side of the benchmark queue (ADR 0124 decision 9): the list
 // says where a queued run stands and what it waits for, the detail shows the
 // run's lifecycle with the observed wait, and what the user may do with a run
-// (cancel, delete) is the server's can_cancel / can_delete, not the state.
+// (cancel, delete) is the server's can_cancel / can_delete, and whether it
+// ended is the server's ended, not the state.
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
 for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "Document", "KeyboardEvent", "HTMLBodyElement"] as const) {
@@ -92,17 +93,17 @@ const base = {
 	dataset: { kind: "random" }, search: {}, keep_detail: false, detail_cap_mb: 20, created_at: "2026-12-04T08:00:00Z", queue_wait_ms: null,
 };
 const queued = {
-	...base, id: 21, name: "waiting run", state: "queued", can_cancel: true, can_delete: false,
+	...base, id: 21, name: "waiting run", state: "queued", can_cancel: true, can_delete: false, ended: false,
 	queue: { position: 2, blockers: [{ run_id: 7, run_name: "holder", kind: "load_origin" }, { run_id: 9, run_name: "", kind: "target_node" }], expires_at: "2026-12-05T08:00:00Z" },
 } as unknown as BenchmarkRun;
 const done = {
-	...base, id: 22, name: "finished run", state: "done", can_cancel: false, can_delete: true,
+	...base, id: 22, name: "finished run", state: "done", can_cancel: false, can_delete: true, ended: true,
 	admitted_at: "2026-12-04T08:01:30.500Z", queue_wait_ms: 90_500, started_at: "2026-12-04T08:01:31Z", ended_at: "2026-12-04T08:05:00Z",
 } as unknown as BenchmarkRun;
 // A run from before admission was recorded: no admission, wait unknown.
-const legacy = { ...base, id: 23, name: "old run", state: "done", can_cancel: false, can_delete: true, started_at: "2026-12-04T08:00:01Z", ended_at: "2026-12-04T08:02:00Z" } as unknown as BenchmarkRun;
+const legacy = { ...base, id: 23, name: "old run", state: "done", can_cancel: false, can_delete: true, ended: true, started_at: "2026-12-04T08:00:01Z", ended_at: "2026-12-04T08:02:00Z" } as unknown as BenchmarkRun;
 const expired = {
-	...base, id: 24, name: "expired run", state: "canceled", can_cancel: false, can_delete: true, ended_at: "2026-12-05T08:00:00Z",
+	...base, id: 24, name: "expired run", state: "canceled", can_cancel: false, can_delete: true, ended: true, ended_at: "2026-12-05T08:00:00Z",
 	error: "BENCHMARK_QUEUE_EXPIRED", failure: { code: "BENCHMARK_QUEUE_EXPIRED", params: { waited_s: 86400 }, message: "waited 86400 s" },
 } as unknown as BenchmarkRun;
 

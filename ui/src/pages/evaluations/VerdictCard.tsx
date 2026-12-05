@@ -1,7 +1,7 @@
 import { Alert, Button, Card, Col, Empty, Row, Space, Statistic, Tag, Typography } from "antd";
 import type { BenchmarkMeta, BenchmarkPoint, BenchmarkRun } from "../../api";
 import { useTranslation } from "react-i18next";
-import { bestPoint, format, pointMeetsSLA, pointParameterLabel, pointTokenRate, runEnded, verdictPresentation } from "./evaluationUtils";
+import { bestPoint, format, pointMeetsSLA, pointParameterLabel, pointTokenRate, verdictPresentation } from "./evaluationUtils";
 import { localizedText } from "../../i18n/localizedText";
 import MetricLabel from "./MetricLabel";
 import BenchmarkLifecycle from "./BenchmarkLifecycle";
@@ -14,7 +14,7 @@ export default function VerdictCard({ run, meta, onRerun }: { run: BenchmarkRun;
 	const status = meta?.statuses.find((item) => item.value === run.state);
 	const successRate = point ? point.success / Math.max(1, point.success + point.errors) * 100 : undefined;
 	// An ended run has a verdict; an open one only a best point so far.
-	const terminal = runEnded(run);
+	const terminal = run.ended;
 	const nearest = !terminal && run.mode === "sla" && point && !pointMeetsSLA(run, point);
 	const cardTitle = terminal ? t("verdictCard.verdict") : nearest ? t("verdictCard.nearest") : t("verdictCard.best");
 	return (

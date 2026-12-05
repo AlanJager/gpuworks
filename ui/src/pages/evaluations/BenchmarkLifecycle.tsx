@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { BenchmarkRun } from "../../api";
 import { formatTimeSec } from "../../i18n/datetime";
-import { durationText, runEnded } from "./evaluationUtils";
+import { durationText } from "./evaluationUtils";
 import { HelpTip } from "../../ui-kit/HelpTip";
 
 // BenchmarkLifecycle is the run's timeline: created (and queued, if it
@@ -25,7 +25,7 @@ export default function BenchmarkLifecycle({ run }: { run: BenchmarkRun }) {
 		<ol aria-label={title} className="m-0 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-4">
 			{steps.map((step) => <li key={step.key} data-step={step.key} data-recorded={step.at ? "true" : "false"} className={`border-l-2 pl-2 ${step.at ? "border-brand" : "border-border"}`}>
 				<div className="text-fg-default">{t(`lifecycle.step.${step.key}`)}</div>
-				<div className={step.at ? "text-fg-default" : "text-fg-muted"}>{step.at ? formatTimeSec(step.at) : runEnded(run) ? t("lifecycle.notRecorded") : "—"}</div>
+				<div className={step.at ? "text-fg-default" : "text-fg-muted"}>{step.at ? formatTimeSec(step.at) : run.ended ? t("lifecycle.notRecorded") : "—"}</div>
 				{step.extra && <div className="flex items-center gap-1 text-fg-muted">{step.extra}{step.help && <HelpTip content={step.help} />}</div>}
 			</li>)}
 		</ol>

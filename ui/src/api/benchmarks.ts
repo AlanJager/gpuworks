@@ -155,6 +155,8 @@ export interface BenchmarkRun {
   /** Whether the run can be canceled or deleted now, as the server decides. */
   can_cancel: boolean;
   can_delete: boolean;
+  /** Whether the run has finished (done, failed or canceled); the server derives it. */
+  ended: boolean;
   verdict?: BenchmarkVerdict;
   progress?: {
     point_index?: number;
