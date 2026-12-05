@@ -278,6 +278,9 @@ type DashboardTasks struct {
 	// Benchmarks are the evaluation runs pending or running, of every user:
 	// evaluation runs are not owned per user.
 	Benchmarks int `json:"benchmarks"`
+	// BenchmarksQueued are the evaluation runs waiting in the queue, counted
+	// apart from those admitted (ADR 0124).
+	BenchmarksQueued int `json:"benchmarks_queued"`
 }
 
 // DashboardBatches counts the batches the caller may see: Active are in

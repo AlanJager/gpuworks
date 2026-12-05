@@ -93,7 +93,7 @@ func TestManagedBenchmarkTargetSnapshotSurvivesDeploymentDeletion(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dto := handlers.benchmarkDTO(run, false); dto.DeploymentDeleted || dto.InstanceDeleted {
+	if dto := handlers.benchmarkDTO(run, false, store.BenchmarkQueueView{}); dto.DeploymentDeleted || dto.InstanceDeleted {
 		t.Fatalf("live target marked deleted: %+v", dto)
 	}
 	if err := st.DeleteDeployment(deployment.ID); err != nil {
@@ -106,7 +106,7 @@ func TestManagedBenchmarkTargetSnapshotSurvivesDeploymentDeletion(t *testing.T) 
 	if persisted.TargetSnapshot != raw {
 		t.Fatalf("snapshot changed after target deletion:\n got %s\nwant %s", persisted.TargetSnapshot, raw)
 	}
-	dto := handlers.benchmarkDTO(persisted, false)
+	dto := handlers.benchmarkDTO(persisted, false, store.BenchmarkQueueView{})
 	if !dto.DeploymentDeleted || !dto.InstanceDeleted || string(dto.TargetSnapshot) != raw {
 		t.Fatalf("deleted target DTO = %+v", dto)
 	}

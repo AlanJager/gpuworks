@@ -210,7 +210,7 @@ function tr(t: TFunction | undefined, key: string, fallback: string, params: Rec
 	return fallback.replace(/{{(\w+)}}/g, (_match, name: string) => String(params[name] ?? ""));
 }
 
-export const benchmarkErrorCodes = ["BENCHMARK_SERVER_RESTARTED", "BENCHMARK_DATASET_LOAD_FAILED"] as const;
+export const benchmarkErrorCodes = ["BENCHMARK_SERVER_RESTARTED", "BENCHMARK_DATASET_LOAD_FAILED", "BENCHMARK_QUEUE_EXPIRED", "BENCHMARK_TARGET_GONE"] as const;
 
 const knownBenchmarkErrorCodes = new Set<string>(benchmarkErrorCodes);
 
@@ -219,7 +219,10 @@ export function benchmarkErrorText(t: TFunction | undefined, value: string | und
 	if (failure && knownBenchmarkErrorCodes.has(failure.code)) {
 		const fallback = failure.message || value?.trim() || "";
 		if (!t) return fallback;
-		return String(t(`benchmarkError.${failure.code}`, { ...failure.params, defaultValue: fallback }));
+		const params: Record<string, unknown> = { ...failure.params };
+		// The kind of target a code names (deployment, instance, node) is a word of its own.
+		if (typeof params.what === "string") params.what = String(t(`benchmarkTarget.${params.what}`, { defaultValue: params.what }));
+		return String(t(`benchmarkError.${failure.code}`, { ...params, defaultValue: fallback }));
 	}
 	const text = value?.trim() ?? "";
 	if (!knownBenchmarkErrorCodes.has(text)) return text;

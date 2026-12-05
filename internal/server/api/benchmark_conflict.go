@@ -27,7 +27,8 @@ func benchmarkConflictPolicy(policy string, allowConflict bool) (store.Benchmark
 }
 
 // writeBenchmarkConflict refuses a conflicting create. The params carry the
-// oldest run holding the new one back, the kind of overlap, how many runs it
+// oldest run holding the new one back (queued, pending or running: the
+// texts do not claim its state), the kind of overlap, how many runs it
 // conflicts with and the place it would take if it queued, so the client can
 // offer to queue; the English fallback stays readable for clients that do
 // not. Two server-origin runs keep their own code.
@@ -36,11 +37,11 @@ func writeBenchmarkConflict(w http.ResponseWriter, loadOrigin string, conflict *
 	position := conflict.Standing.Position
 	if conflict.SameOrigin() && loadOrigin == "server" {
 		writeProductError(w, http.StatusConflict, ErrorBenchmarkServerActive,
-			fmt.Sprintf("a server benchmark is already running (run %d)", first.RunID),
+			fmt.Sprintf("a server benchmark has not finished yet (run %d)", first.RunID),
 			map[string]any{"run_id": first.RunID, "run_name": first.RunName, "queue_position": position})
 		return
 	}
 	writeProductError(w, http.StatusConflict, ErrorBenchmarkRunConflict,
-		fmt.Sprintf("benchmark conflicts with running run %d", first.RunID),
+		fmt.Sprintf("benchmark conflicts with run %d, which has not finished", first.RunID),
 		map[string]any{"run_id": first.RunID, "run_name": first.RunName, "kind": first.Kind, "count": conflict.Conflicts, "queue_position": position})
 }

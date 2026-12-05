@@ -285,6 +285,32 @@ func TestBenchmarkAdmissionServerOriginKeepsItsCode(t *testing.T) {
 	}
 }
 
+// The run a refusal names can itself be queued (ADR 0124 decision 3), so the
+// English fallback names it without claiming it runs, for either code, and
+// against a real queued holder.
+func TestBenchmarkRefusalDoesNotClaimTheHolderRuns(t *testing.T) {
+	a := newBenchmarkAdmission(t, "benchmark_refusal_holder_state")
+	deployment, node := a.managedTarget(t, "queued-holder-node")
+	a.activeRun(t, store.BenchmarkRun{Name: "holder", TargetKind: "instance", DeploymentID: deployment.ID, InstanceUUID: "queued-holder-node-leader", LoadOrigin: node.UUID})
+	if rec := a.create(t, policyBody(deployment.ID, node.UUID, "queue", false)); rec.Code != http.StatusAccepted {
+		t.Fatalf("queue: %d %s", rec.Code, rec.Body)
+	}
+	rec := a.create(t, policyBody(deployment.ID, node.UUID, "refuse", false))
+	refusal := decodeBenchmarkRefusal(t, rec)
+	if rec.Code != http.StatusConflict || refusal.Params["queue_position"] != float64(2) {
+		t.Fatalf("refused behind a queued run: %d %s", rec.Code, rec.Body)
+	}
+	refusals := []benchmarkRefusal{refusal}
+	server := httptest.NewRecorder()
+	writeBenchmarkConflict(server, "server", &store.BenchmarkConflictError{Conflicts: 1, Standing: benchqueue.Standing{Position: 2, Blockers: []benchqueue.Blocker{{RunID: 9, RunName: "queued-server-run", Kind: benchqueue.KindLoadOrigin}}}})
+	refusals = append(refusals, decodeBenchmarkRefusal(t, server))
+	for _, body := range refusals {
+		if strings.Contains(strings.ToLower(body.Error), "running") {
+			t.Fatalf("%s says the holder is running: %q", body.Code, body.Error)
+		}
+	}
+}
+
 // conflict_policy: refuse is the default, queue creates the run queued and
 // answers 202, start is allow_conflict; naming both with different meanings
 // is refused.

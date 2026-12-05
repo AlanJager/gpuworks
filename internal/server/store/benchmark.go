@@ -19,6 +19,19 @@ const BenchmarkErrorServerRestarted = "BENCHMARK_SERVER_RESTARTED"
 // constant by TestBenchmarkErrorCodesMatchTheirProducers.
 const BenchmarkErrorDatasetLoadFailed = "BENCHMARK_DATASET_LOAD_FAILED"
 
+// Failure codes the queue writes on a run it ends (ADR 0124). Both are
+// stored like the codes an executor reports: in the run's progress document,
+// with their parameters.
+const (
+	// BenchmarkErrorQueueExpired ends a queued run that waited longer than
+	// the site allows; params {waited_s}.
+	BenchmarkErrorQueueExpired = "BENCHMARK_QUEUE_EXPIRED"
+	// BenchmarkErrorTargetGone fails a queued run whose target was deleted
+	// while it waited; params {what, id}, what one of deployment, instance
+	// or node.
+	BenchmarkErrorTargetGone = "BENCHMARK_TARGET_GONE"
+)
+
 var ErrBenchmarkActive = errors.New("benchmark is active; cancel it before deleting")
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
@@ -122,7 +135,7 @@ func (s *Store) DeleteBenchmarkRun(id uint) error {
 	if err != nil {
 		return err
 	}
-	if run.State == "queued" || run.State == "pending" || run.State == "running" {
+	if BenchmarkRunOpen(run.State) {
 		return ErrBenchmarkActive
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {

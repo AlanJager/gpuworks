@@ -96,6 +96,7 @@ type Meta struct {
 	SLAConstraints   []NumberField              `json:"sla_constraints"`
 	Objectives       []Option                   `json:"objectives"`
 	Statuses         []Option                   `json:"statuses"`
+	ConflictKinds    []Option                   `json:"conflict_kinds"`
 	TokenizerSchemes map[string]string          `json:"tokenizer_schemes"`
 	DetailCapMB      DetailCapMeta              `json:"detail_cap_mb"`
 	AgenticPresets   []dataset.AgenticPreset    `json:"agentic_presets"`
@@ -172,8 +173,11 @@ func dictionaryDefinition() Meta {
 			{Key: "min_interactivity", Unit: "tok/s/user", Direction: "min", Min: 0, Max: 100000, Step: .1},
 			{Key: "min_session_completion", Direction: "min", Min: 0, Max: 1, Step: .01},
 		},
-		Objectives:       []Option{{Value: "rps"}, {Value: "output_tps"}, {Value: "total_tps"}},
-		Statuses:         []Option{{Value: "pending", Color: "gold"}, {Value: "running", Color: "blue"}, {Value: "done", Color: "green"}, {Value: "failed", Color: "red"}, {Value: "canceled", Color: "default"}},
+		Objectives: []Option{{Value: "rps"}, {Value: "output_tps"}, {Value: "total_tps"}},
+		Statuses:   []Option{{Value: "queued", Color: "purple"}, {Value: "pending", Color: "gold"}, {Value: "running", Color: "blue"}, {Value: "done", Color: "green"}, {Value: "failed", Color: "red"}, {Value: "canceled", Color: "default"}},
+		// The ways two runs contend, in the order a conflict names them; the
+		// server's queue rule decides with the same values (ADR 0124).
+		ConflictKinds:    []Option{{Value: "load_origin"}, {Value: "deployment"}, {Value: "target_node"}},
 		TokenizerSchemes: map[string]string{"huggingface": "hf", "modelscope": "ms", "upload": "file"},
 		DetailCapMB:      DetailCapMeta{Default: DefaultDetailCapMB, Min: MinDetailCapMB, Max: MaxDetailCapMB, Unit: "MB"},
 		LoadDefaults: LoadDefaultsMeta{

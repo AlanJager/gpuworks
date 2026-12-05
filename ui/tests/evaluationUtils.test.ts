@@ -362,3 +362,22 @@ test("benchmark failures render from the code and fall back to the English messa
 	assert.equal(benchmarkErrorText(t, "boom", { code: "SOMETHING_NEW", message: "boom" }), "boom");
 	assert.equal(benchmarkErrorText(t, "all 3 warmup requests failed"), "all 3 warmup requests failed");
 });
+
+test("a target deleted while queued is named in the reader's language", async () => {
+	const { createInstance } = await import("i18next");
+	const { benchmarkErrorText } = await import("../src/pages/evaluations/evaluationUtils.ts");
+	const zh = (await import("../src/i18n/locales/zh/evaluations.json", { with: { type: "json" } })).default;
+	const en = (await import("../src/i18n/locales/en/evaluations.json", { with: { type: "json" } })).default;
+	const i18n = createInstance();
+	await i18n.init({ lng: "zh", fallbackLng: false, defaultNS: "evaluations", interpolation: { escapeValue: false }, resources: { zh: { evaluations: zh }, en: { evaluations: en } } });
+	// The kinds the server's admission recheck names (internal/server/benchexec/admission.go).
+	const targets = { deployment: "12", instance: "inst-7f3a", node: "node-b2c4" };
+	for (const [what, id] of Object.entries(targets)) {
+		const failure = { code: "BENCHMARK_TARGET_GONE", params: { what, id }, message: `The evaluation's ${what} ${id} was deleted while the evaluation was queued.` };
+		const zhText = benchmarkErrorText(i18n.getFixedT("zh"), failure.message, failure);
+		assert.ok(zhText.includes(id), zhText);
+		assert.doesNotMatch(zhText.replace(id, ""), /[A-Za-z]/, `zh names the ${what} in English: ${zhText}`);
+		const enText = benchmarkErrorText(i18n.getFixedT("en"), failure.message, failure);
+		assert.ok(enText.includes(`(${what} ${id})`), enText);
+	}
+});

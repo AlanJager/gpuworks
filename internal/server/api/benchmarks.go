@@ -25,8 +25,15 @@ import (
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
+// benchmarkMetaDTO is the benchmark dictionary and the site's queue limit:
+// how long a queued run may wait before it ends unadmitted (ADR 0124).
+type benchmarkMetaDTO struct {
+	benchmeta.Meta
+	QueueMaxWaitS int64 `json:"queue_max_wait_s"`
+}
+
 func (a *apiHandlers) getBenchmarkMeta(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, benchmeta.Dictionary())
+	writeJSON(w, http.StatusOK, benchmarkMetaDTO{Meta: benchmeta.Dictionary(), QueueMaxWaitS: a.d.Store.BenchmarkQueuePolicy().MaxWaitSeconds})
 }
 
 func (a *apiHandlers) listBenchmarks(w http.ResponseWriter, r *http.Request) {
@@ -35,9 +42,10 @@ func (a *apiHandlers) listBenchmarks(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	out := make([]benchmarkDTO, 0, len(runs))
-	for i := range runs {
-		out = append(out, a.benchmarkDTO(&runs[i], false))
+	out, err := a.benchmarkDTOs(runs, false)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(out))
 }
@@ -51,7 +59,12 @@ func (a *apiHandlers) getBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, a.benchmarkDTO(run, true))
+	out, err := a.oneBenchmarkDTO(run, true)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, out)
 }
 
 func (a *apiHandlers) downloadBenchmarkDetail(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +312,12 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	if run.State == "pending" && req.LoadOrigin != "server" && a.d.NodeSync != nil {
 		_ = a.d.NodeSync.SyncNode(req.LoadOrigin)
 	}
-	writeJSON(w, 202, a.benchmarkDTO(run, false))
+	out, err := a.oneBenchmarkDTO(run, false)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	writeJSON(w, 202, out)
 }
 
 func (a *apiHandlers) probeExternalBenchmark(ctx context.Context, origin, baseURL, apiKey string) error {
@@ -344,7 +362,12 @@ func (a *apiHandlers) cancelBenchmark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if run.State == "done" || run.State == "failed" || run.State == "canceled" {
-		writeJSON(w, 200, a.benchmarkDTO(run, false))
+		out, err := a.oneBenchmarkDTO(run, false)
+		if err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		writeJSON(w, 200, out)
 		return
 	}
 	if err := a.d.Store.CancelBenchmarkRun(id, "canceled by user"); err != nil {
@@ -384,7 +407,12 @@ func (a *apiHandlers) cancelBenchmark(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
-	writeJSON(w, 200, a.benchmarkDTO(updated, false))
+	out, err := a.oneBenchmarkDTO(updated, false)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, out)
 }
 
 func (a *apiHandlers) cancelServerBenchmark(id uint) error {

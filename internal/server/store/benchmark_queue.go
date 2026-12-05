@@ -12,19 +12,6 @@ import (
 	benchmeta "gpuworks.ai/gpuworks/pkg/bench"
 )
 
-// Failure codes the queue writes on a run it ends (ADR 0124). Both are
-// stored like the codes an executor reports: in the run's progress document,
-// with their parameters.
-const (
-	// BenchmarkErrorQueueExpired ends a queued run that waited longer than
-	// the site allows; params {waited_s}.
-	BenchmarkErrorQueueExpired = "BENCHMARK_QUEUE_EXPIRED"
-	// BenchmarkErrorTargetGone fails a queued run whose target was deleted
-	// while it waited; params {what, id}, what one of deployment, instance
-	// or node.
-	BenchmarkErrorTargetGone = "BENCHMARK_TARGET_GONE"
-)
-
 // BenchmarkConflictPolicy is what a create does when the new run conflicts
 // with a run not yet finished (ADR 0124 decision 2). It is not stored: the
 // run's state, or its BENCHMARK_CONFLICT_OVERRIDDEN warning, says which one

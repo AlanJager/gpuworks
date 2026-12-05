@@ -18,6 +18,10 @@ var activeBenchmarkStates = []string{"pending", "running"}
 // included (ADR 0124).
 var openBenchmarkStates = []string{"queued", "pending", "running"}
 
+// BenchmarkRunOpen says whether a run in state is not finished yet: it can
+// still be canceled and cannot be deleted.
+func BenchmarkRunOpen(state string) bool { return slices.Contains(openBenchmarkStates, state) }
+
 // ActiveBenchmarkRun is what deciding whether a run contends with a run not
 // yet finished needs of it.
 type ActiveBenchmarkRun struct {
@@ -55,14 +59,30 @@ func (s *Store) ActiveBenchmarkRuns() ([]ActiveBenchmarkRun, error) {
 	return openBenchmarkRuns(s.reader())
 }
 
-// BenchmarkQueue places every queued run (ADR 0124 decision 3), for the read
-// model: where each stands and who holds it back.
-func (s *Store) BenchmarkQueue() (*benchqueue.Queue, error) {
+// BenchmarkQueueView is where every queued run stands now and how long a run
+// may wait, read once for a whole list (ADR 0124 decision 9): one read of the
+// open runs, never of the finished ones.
+type BenchmarkQueueView struct {
+	queue   *benchqueue.Queue
+	MaxWait time.Duration
+}
+
+// BenchmarkQueueView reads the queue as it stands now.
+func (s *Store) BenchmarkQueueView() (BenchmarkQueueView, error) {
 	runs, err := s.ActiveBenchmarkRuns()
 	if err != nil {
-		return nil, err
+		return BenchmarkQueueView{}, err
 	}
-	return benchqueue.Evaluate(queueRuns(runs)), nil
+	return BenchmarkQueueView{queue: benchqueue.Evaluate(queueRuns(runs)), MaxWait: s.BenchmarkQueuePolicy().MaxWait()}, nil
+}
+
+// Standing is where run id stands in the queue; false when it is not queued,
+// or was not when the view was read.
+func (v BenchmarkQueueView) Standing(id uint) (benchqueue.Standing, bool) {
+	if v.queue == nil {
+		return benchqueue.Standing{}, false
+	}
+	return v.queue.Standing(id)
 }
 
 func queueRuns(runs []ActiveBenchmarkRun) []benchqueue.Run {
