@@ -65,7 +65,10 @@ func (r *recordingRuntime) assemble(*App, *auth.TokenSigner, *packages.Store) er
 func (r *recordingRuntime) handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if r.refuse {
-			http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+			// What a closed member answers (ADR 0109 decision 15).
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, closedMemberAnswer)
 			return
 		}
 		next.ServeHTTP(w, req)
@@ -189,6 +192,9 @@ func TestSingleNodeServesReadinessWithoutMemberRuntime(t *testing.T) {
 	}
 }
 
+// closedMemberAnswer is a closed member's body as the cluster runtime writes it.
+const closedMemberAnswer = `{"code":"CLUSTER_MEMBER_NOT_READY","error":"member business service is not ready"}` + "\n"
+
 func TestMemberRuntimeTakesPartInRunAndClose(t *testing.T) {
 	ha := &recordingRuntime{controllerRan: make(chan struct{})}
 	a := newMemberApp(t, ha)
@@ -206,7 +212,7 @@ func TestMemberRuntimeTakesPartInRunAndClose(t *testing.T) {
 	ha.refuse = true
 	ha.mu.Unlock()
 	for _, path := range []string{"/api/v1/readyz", "/api/v1/nodes", "/healthz"} {
-		if code, body := getStatus(t, "http://"+addr+path); code != http.StatusServiceUnavailable || body != "member business service is not ready\n" {
+		if code, body := getStatus(t, "http://"+addr+path); code != http.StatusServiceUnavailable || body != closedMemberAnswer {
 			t.Fatalf("refused %s = %d %q", path, code, body)
 		}
 	}

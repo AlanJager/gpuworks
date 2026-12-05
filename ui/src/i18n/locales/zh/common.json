@@ -1016,6 +1016,7 @@
     "CLUSTER_UNAVAILABLE": "集群注册服务暂不可用。",
     "CLUSTER_UPGRADE_IN_PROGRESS": "控制面正在升级，请稍后重试。",
     "CLUSTER_CLOCK_SKEW": "本成员的时钟与集群 leader 相差 {{offset_ms}} 毫秒，超过 {{limit_ms}} 毫秒的上限。请修正它的时间同步，修正后自动恢复。",
+    "CLUSTER_MEMBER_NOT_READY": "控制面正在切换，这次请求没有被处理。请重试；持续出现时，请管理员在「设置 › 高可用」查看成员状态。",
     "CLUSTER_INVITATION_REQUIRED": "集群注册需要邀请。",
     "CLUSTER_IDENTITY_MISMATCH": "集群身份与邀请不一致。",
     "CLUSTER_ADMISSION_REJECTED": "集群拒绝了这次注册。",

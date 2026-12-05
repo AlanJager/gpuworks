@@ -201,7 +201,7 @@ Once fixed, confirm the node appears on the Compute Nodes page and is online. If
 
 ## A Control-Plane Cluster Member Refuses Requests
 
-**Symptom**: requests sent through one member get 503 with the body `member business service is not ready`.
+**Symptom**: requests sent through one member get 503 with the code `CLUSTER_MEMBER_NOT_READY` (earlier versions answer the plain-text body `member business service is not ready`); the console says "The control plane is switching over, so this request was not processed".
 
 **How to confirm**: read the code in the response header `X-Gpuworks-Refusal` (meanings in [Control-Plane Cluster Behaviour and Limits](../explanation/control-plane-cluster.md#故障时的行为)), then look in that member's server log for why it closed its business (`<install-dir>` is that member's installation directory):
 
@@ -1647,7 +1647,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: f23ee5e62dd504028e025eea2612f577193aacc5df3f3b43d0d000f33760fc8c ## Node Stays Connecting or Does Not Come Online -->
 <!-- translation-source-sha256: 1dded79df2d71dff55191d9e41fb145adb36659c89c27895775e2ac8e797bb1d ## Kubernetes Node Does Not Join or Does Not Come Online -->
 <!-- translation-source-sha256: 5063b7bd23f4b8a1300866f0a58f968b44a51dc23d1a3535012132ec037571e2 ## Slurm Node Does Not Join or Does Not Come Online -->
-<!-- translation-source-sha256: 49f0802da7bae01f3448aafcccf2d7cc4d2018f96830c7d4325f87af5dbc577e ## A Control-Plane Cluster Member Refuses Requests -->
+<!-- translation-source-sha256: 4a4c1639c8184308ffac5d6ef4d6cfc932044141086d886bae182ca73de58dce ## A Control-Plane Cluster Member Refuses Requests -->
 <!-- translation-source-sha256: fc8263c67b6c2225a36d30fbd133f1a560cc7ba87dbb0da987cb34f48aef0e05 ## Automatic Recovery After a Node Disconnects -->
 <!-- translation-source-sha256: f5d0d9e846c70e500b3966eb47977458ce0749b0d0b7373d0f73edb28941459f ### Check Recovery Progress -->
 <!-- translation-source-sha256: eff0f8cdc1fc6886c10dc53cd6c1f66d5c3447d6318015a3a7fa450ff2a50ed1 ### Reconnect Manually -->

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // gateWordCodes is the refusal code of each reason the gate and the material
@@ -204,10 +206,19 @@ func (b *businessRefusals) refuse(w http.ResponseWriter, r *http.Request, reason
 // connect comes back after the Retry-After instead of its growing backoff.
 // A state an operator has to end (the refusal code mark set is one that
 // persists) says nothing about when, and the agent keeps its backoff.
+//
+// The body is the product error CLUSTER_MEMBER_NOT_READY with no params (ADR
+// 0109 decision 15): the reason stays in X-Gpuworks-Refusal, diagnostic
+// information clients do not depend on. The English is only the fallback.
 func answerNotReady(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if !proto.RefusalPersists(w.Header().Get(businessRefusalHeader)) {
 		w.Header().Set("Retry-After", closedRetryAfter)
 	}
-	http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+	messages.WriteHTTPError(w, http.StatusServiceUnavailable, messages.NewProductError(api.ErrorClusterMemberNotReady, memberNotReadyFallback, nil))
 }
+
+// memberNotReadyFallback is CLUSTER_MEMBER_NOT_READY's English fallback: the
+// sentence the plain-text body of earlier versions was.
+const memberNotReadyFallback = "member business service is not ready"

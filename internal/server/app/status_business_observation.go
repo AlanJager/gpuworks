@@ -45,7 +45,10 @@ func observeBusiness(ctx context.Context, httpAddr string, timeout time.Duration
 		return "not observed", "readyz response body exceeds 512 bytes"
 	}
 	text := strings.Join(strings.Fields(string(body)), " ")
-	if strings.Contains(text, "member business service is not ready") {
+	// A closed member's code; the whole plain-text sentence is what a member
+	// from before ADR 0109 decision 15 answers while versions are mixed, kept
+	// until the compatibility window no longer includes one.
+	if strings.Contains(text, api.ErrorClusterMemberNotReady) || text == memberNotReadyFallback {
 		return "member business service is not ready", ""
 	}
 	if strings.Contains(text, api.ErrorClusterUpgradeInProgress) {

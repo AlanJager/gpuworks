@@ -16,6 +16,7 @@ const ExpandedIcon = ConsoleIcon.chevronDown;
 const CollapsedIcon = ConsoleIcon.chevronRight;
 import { Spinner } from "../../ui-kit/Spinner";
 import EmptyState, { type EmptyStateKind } from "../EmptyState";
+import { apiErrorText } from "../../apiError";
 import { formatClock, formatTime } from "../../i18n/datetime";
 import ColumnSettingsDrawer from "./ColumnSettingsDrawer";
 import { PAGE_SIZE_OPTIONS, arrangeColumns, defaultColumnPrefs, loadColumnPrefs, minWidthOf, saveColumnPrefs, widthOf, type ColumnPrefs } from "./columnPrefs";
@@ -330,7 +331,7 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
         {columnSettings && <Button iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={t("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ColumnsIcon /></Button>}
       </div>
     </div>}
-    {error && !errorContent ? <div role="alert" className="flex flex-wrap items-center gap-2 text-fg-danger"><strong>{t("dataTable.loadFailed")}</strong><span>{error.message}</span>{onRefresh && <Button onClick={onRefresh}>{t("actions.retry")}</Button>}</div> : <>
+    {error && !errorContent ? <div role="alert" className="flex flex-wrap items-center gap-2 text-fg-danger"><strong>{t("dataTable.loadFailed")}</strong><span>{apiErrorText(t, error)}</span>{onRefresh && <Button onClick={onRefresh}>{t("actions.retry")}</Button>}</div> : <>
       {loading && !loadingRows && <Spinner label={t("dataTable.refresh")} />}
       {/* DataTable has no row-props or header-cell slot at the pinned release. Table preserves
           row-specific state/title and resize handles; useDataTable owns all query mechanics. */}

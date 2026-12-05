@@ -177,6 +177,33 @@ test("loading shows no false empty state; an error offers a keyboard-operable re
   assert.equal(retries, 1);
 });
 
+// A list page whose poll met a closed cluster member (ADR 0109 decision 15):
+// the table says it in the reader's words, never the member's English line,
+// and the retry still works from the keyboard.
+for (const language of ["en", "zh"] as const) {
+  test(`${language}: a closed member's refusal is shown in the reader's language`, async () => {
+    const locale = JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/common.json`, import.meta.url), "utf8"));
+    await i18n.changeLanguage(language);
+    i18n.addResourceBundle(language, "common", locale, true, true);
+    const { apiResponseError } = await import("../src/apiError.ts");
+    const answer = new Response(`{"code":"CLUSTER_MEMBER_NOT_READY","error":"member business service is not ready"}\n`,
+      { status: 503, headers: { "Content-Type": "application/json", "Retry-After": "2", "X-Gpuworks-Refusal": "no_known_leader" } });
+    const error = await apiResponseError(answer, "");
+    let retries = 0;
+    try {
+      renderTable({ error, onRefresh: () => retries++ });
+      const alert = screen.getByRole("alert");
+      assert.ok(alert.textContent?.includes(locale.apiError.CLUSTER_MEMBER_NOT_READY), `alert: ${alert.textContent}`);
+      assert.equal(alert.textContent?.includes("member business service is not ready"), false, "no English raw text");
+      screen.getByRole("button", { name: locale.actions.retry }).focus();
+      await userEvent.setup().keyboard("{Enter}");
+      assert.equal(retries, 1);
+    } finally {
+      await i18n.changeLanguage("en");
+    }
+  });
+}
+
 test("saved preferences keep the viewer's choices across column changes and fall back when unreadable", () => {
   const cols = columns();
   assert.deepEqual(parseColumnPrefs("{not json", cols), defaultColumnPrefs(cols));

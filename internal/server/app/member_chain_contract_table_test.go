@@ -155,7 +155,7 @@ var (
 	// rather than after its backoff.
 	notReady = func(refusal string) chainWant {
 		return chainWant{status: http.StatusServiceUnavailable, refusal: refusal, noStore: true, retryAfter: closedRetryAfter,
-			body: "member business service is not ready\n"}
+			body: memberNotReadyBody}
 	}
 	upgradeRefusal = chainWant{status: http.StatusServiceUnavailable, refusal: refusalClusterUpgrade, noStore: true, retryAfter: "5",
 		code: "CLUSTER_UPGRADE_IN_PROGRESS"}

@@ -145,12 +145,12 @@ func TestGateAndMemberHandlerRefusalsNameTheirReason(t *testing.T) {
 		counted bool
 		body    string
 	}{
-		{"gate without a generation", gate, "/api/v1/nodes", 503, refusalNoGeneration, true, "member business service is not ready"},
-		{"gate without a generation, readiness probe", gate, "/api/v1/readyz", 503, refusalNoGeneration, false, "member business service is not ready"},
+		{"gate without a generation", gate, "/api/v1/nodes", 503, refusalNoGeneration, true, memberNotReadyBody},
+		{"gate without a generation, readiness probe", gate, "/api/v1/readyz", 503, refusalNoGeneration, false, memberNotReadyBody},
 		{"gate closed for a cluster upgrade", upgrading, "/api/v1/nodes", 503, refusalClusterUpgrade, true, "CLUSTER_UPGRADE_IN_PROGRESS"},
 		{"gate liveness", gate, "/healthz", 200, "", false, `"status":"ok"`},
-		{"member handler without business", func(b *businessRefusals) http.Handler { return memberServiceHandler(nil, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, "member business service is not ready"},
-		{"member handler without a member", func(b *businessRefusals) http.Handler { return memberServiceHandler(ok, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, "member business service is not ready"},
+		{"member handler without business", func(b *businessRefusals) http.Handler { return memberServiceHandler(nil, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, memberNotReadyBody},
+		{"member handler without a member", func(b *businessRefusals) http.Handler { return memberServiceHandler(ok, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, memberNotReadyBody},
 		{"member handler liveness", func(b *businessRefusals) http.Handler { return memberServiceHandler(ok, nil, b) }, "/healthz", 200, "", false, ""},
 	}
 	for _, tc := range cases {
@@ -160,6 +160,18 @@ func TestGateAndMemberHandlerRefusalsNameTheirReason(t *testing.T) {
 			tc.handler(b).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
 			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.body) {
 				t.Fatalf("answered %d %q", rec.Code, rec.Body.String())
+			}
+			if tc.body == memberNotReadyBody {
+				// The whole answer, as a client reads it (ADR 0109 decision 15).
+				if rec.Body.String() != memberNotReadyBody {
+					t.Fatalf("body %q, want %q", rec.Body.String(), memberNotReadyBody)
+				}
+				for name, want := range map[string]string{"Content-Type": "application/json", "X-Content-Type-Options": "nosniff",
+					"Cache-Control": "no-store", "Retry-After": closedRetryAfter} {
+					if got := rec.Header().Get(name); got != want {
+						t.Fatalf("header %s = %q, want %q", name, got, want)
+					}
+				}
 			}
 			if got := rec.Header().Get(businessRefusalHeader); got != tc.reason {
 				t.Fatalf("refusal header %q, want %q", got, tc.reason)
@@ -174,6 +186,10 @@ func TestGateAndMemberHandlerRefusalsNameTheirReason(t *testing.T) {
 		})
 	}
 }
+
+// memberNotReadyBody is a closed member's answer on the wire: the product
+// error CLUSTER_MEMBER_NOT_READY, no params (ADR 0109 decision 15).
+const memberNotReadyBody = `{"code":"CLUSTER_MEMBER_NOT_READY","error":"member business service is not ready"}` + "\n"
 
 // The header carries a value of the one list and nothing else: each reason
 // the gate and the proof give in their own words has its code there, and a

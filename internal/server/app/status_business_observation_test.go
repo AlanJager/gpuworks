@@ -29,6 +29,11 @@ func TestStatusBusinessObservationExplainsUnconfirmedReadiness(t *testing.T) {
 		{"oversize", "not observed", "readyz response body exceeds 512 bytes"},
 		{"malformed", "invalid readiness response", "readyz response does not match the readiness contract"},
 		{"rejected", "member business service is not ready", ""},
+		// A member from before ADR 0109 decision 15 answers the plain sentence.
+		{"rejected-plain-text", "member business service is not ready", ""},
+		// Only the code or that whole sentence says closed: the English inside
+		// another answer is never parsed.
+		{"sentence-in-another-answer", "HTTP 503", ""},
 		{"clock-skew", "closed: clock differs from the leader's", ""},
 		// Another product's clock code is not the cluster's.
 		{"provider-clock-skew", "HTTP 503", ""},
@@ -52,7 +57,15 @@ func TestStatusBusinessObservationExplainsUnconfirmedReadiness(t *testing.T) {
 					_ = conn.Close()
 					return
 				case "rejected":
+					answerNotReady(w)
+					return
+				case "rejected-plain-text":
 					http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+					return
+				case "sentence-in-another-answer":
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = w.Write([]byte(`{"code":"SERVICE_UNAVAILABLE","error":"upstream said: member business service is not ready"}`))
 					return
 				case "clock-skew":
 					skewed.ServeHTTP(w, r)
