@@ -88,14 +88,9 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 // AgentRemote is the agent's address as this server records it for r.
 func (h *Hub) AgentRemote(r *http.Request) string { return h.agentRemote(r) }
 
-// ServeRelayedConn runs an agent session on a connection a relay in this
-// process opened (agent_relay.go), until the session ends. sessionID is the
-// identity the relay gave the agent. RelayInProcess is the same with the
-// relay able to say it moved the agent away.
-func (h *Hub) ServeRelayedConn(netConn net.Conn, lane, sessionID, remote string) {
-	h.serveRelayedConn(netConn, lane, sessionID, remote, sessionPath{})
-}
-
+// serveRelayedConn runs an agent session on a connection a relay in this
+// process opened (RelayInProcess), until the session ends. sessionID is the
+// identity the relay gave the agent.
 func (h *Hub) serveRelayedConn(netConn net.Conn, lane, sessionID, remote string, path sessionPath) {
 	sessionCtx, done, ok := h.sessionWork.begin()
 	if !ok {
