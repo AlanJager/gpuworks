@@ -27,6 +27,10 @@ import (
 //     borrows the closed member's store, listeners and enrollment endpoint.
 //   - a single member, whose business is open on its own store.
 type memberRuntime struct {
+	// admitted is the request set of the closed member's generation: the
+	// generation runtime is assembled inside the closed App, so the member
+	// route needs the owner's accessor (generation_requests.go).
+	admitted func() *generationRequests
 	// member is what New established before any store; a closed member
 	// assembles every generation from it.
 	member closedMember
@@ -178,7 +182,10 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		// Admission comes first on either end: a member whose business is
 		// not ready neither serves nor forwards.
 		r.forward.local = memberServiceHandler(next, a, r.refusals)
-		r.forward.admitted = a.admittedRequests
+		r.forward.admitted = r.admitted
+		if r.forward.admitted == nil {
+			r.forward.admitted = a.admittedRequests
+		}
 		r.forward.agents = newMemberAgentRelay(r.forward, a.hub)
 		r.forward.answers = a.memberAnswerer
 		r.forward.files = a.memberFileReceiver
@@ -311,7 +318,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 	if err != nil {
 		return nil, err
 	}
-	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates, route: closed.route, grace: &a.proofGrace, gate: a.businessHTTP}
+	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates, route: closed.route, grace: &a.proofGrace, gate: a.businessHTTP, admitted: a.admittedRequests}
 	staged, err := assembleBusiness(member.cfg, a.log, a.bus, a.store, master, generation)
 	if err != nil {
 		// A failed assembly has closed what it opened; the member's store
