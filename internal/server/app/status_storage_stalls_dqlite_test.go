@@ -49,7 +49,7 @@ func TestStatusReportWordsEachMembersStorageStalls(t *testing.T) {
 		ElectionTimeoutMS: 750, ThresholdMS: 600, LogWriteMaxMS: 2543, LoopLateMaxMS: 1853, OverMinutes: 15, WindowMinutes: 15, LimitMS: 2400}}
 	b.Reset()
 	s.formatStorageStalls(&b)
-	if !strings.Contains(b.String(), "  9 10.0.0.9:9001: In 15 of the last 15 minutes this member stalled past 600 ms, the longest more than any tier allows (2400 ms): log writes 2543 ms, main loop 1853 ms late. Move its data directory to faster storage or a faster host.\n") ||
+	if !strings.Contains(b.String(), "  9 10.0.0.9:9001: In 15 of the last 15 minutes this member stalled past 600 ms, the longest more than any tier allows (2400 ms): log writes up to 2543 ms, main loop up to 1853 ms late. Move its data directory to faster storage or a less loaded host.\n") ||
 		!strings.HasSuffix(b.String(), "  Cluster: a member stalls for longer than any storage tier allows (2400 ms); move its data directory to faster storage, or the member to a less loaded host.\n") {
 		t.Fatalf("too slow:\n%s", b.String())
 	}

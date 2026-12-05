@@ -33,5 +33,5 @@ test("a recorded tier that covers the stalls asks for a restart only", async () 
 
 test("stalls longer than any tier name the limit and no tier", async () => {
   const text = await textFor("zh", "CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER", { ...base, log_write_max_ms: 2543, limit_ms: 2400 });
-  assert.equal(text, "近 15 分钟有 12 分钟停顿超过 600 毫秒，最长的超过任何档位的上限 2400 毫秒（写盘 2543、主循环晚到 1580 毫秒）。请把数据目录换到更快的存储或主机。");
+  assert.equal(text, "近 15 分钟有 12 分钟停顿超过 600 毫秒，最长超过所有档位的上限 2400 毫秒（写盘最长 2543、主循环晚到 1580 毫秒）。请换更快的存储或负载更低的主机。");
 });

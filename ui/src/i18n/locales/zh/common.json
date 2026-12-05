@@ -273,7 +273,7 @@
     "CLUSTER_DATABASE_LOCAL_WRITE_FAILED": "本成员写不进 {{path}} 的数据库日志，已停止。如磁盘已满请清理，服务会自动拉起它并追上集群。",
     "CLUSTER_STALLS_EXCEED_TIER": "近 {{window_minutes}} 分钟有 {{over_minutes}} 分钟停顿超过档位 {{tier}} 能容忍的 {{threshold_ms}} 毫秒（写盘最长 {{log_write_max_ms}}、主循环晚到 {{loop_late_max_ms}} 毫秒）。请逐个成员更换存储档位并重启，依次换到 {{steps}}。",
     "CLUSTER_STALLS_TIER_RECORDED": "近 {{window_minutes}} 分钟有 {{over_minutes}} 分钟停顿超过档位 {{tier}} 能容忍的 {{threshold_ms}} 毫秒（写盘最长 {{log_write_max_ms}}、主循环晚到 {{loop_late_max_ms}} 毫秒）。已记录的 {{recorded_tier}} 能容忍，请重启本成员。",
-    "CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER": "近 {{window_minutes}} 分钟有 {{over_minutes}} 分钟停顿超过 {{threshold_ms}} 毫秒，最长的超过任何档位的上限 {{limit_ms}} 毫秒（写盘 {{log_write_max_ms}}、主循环晚到 {{loop_late_max_ms}} 毫秒）。请把数据目录换到更快的存储或主机。",
+    "CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER": "近 {{window_minutes}} 分钟有 {{over_minutes}} 分钟停顿超过 {{threshold_ms}} 毫秒，最长超过所有档位的上限 {{limit_ms}} 毫秒（写盘最长 {{log_write_max_ms}}、主循环晚到 {{loop_late_max_ms}} 毫秒）。请换更快的存储或负载更低的主机。",
     "MATERIAL_MANIFEST_NOT_RECEIVED": "集群成员 {{member}} 还没收到成员 {{source}} 的清单 {{digest}}，下一次完整同步会送到；持续出现再排查。",
     "MATERIAL_MANIFEST_NOT_CURRENT": "集群成员 {{member}} 确认不了成员 {{source}} 的清单 {{digest}}：它的副本缺失、不同或过期。请检查该成员的数据目录和日志。",
     "MATERIAL_MANIFEST_INTERRUPTED": "集群成员 {{member}} 检查成员 {{source}} 的清单 {{digest}} 时中断，没有得出结论；按不可达处理，下次再问。",
