@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -124,13 +125,35 @@ func (c *chainCluster) awaitChainState(t *testing.T, state string) {
 	}
 }
 
-// A closed member's gate reads the member route its generations serve on, so
-// the upgrade progress it answers says business is not open while the route
-// to the leader is down (GWKS-674), as the outer chain contract checks.
+// A closed member's gate reads the member route its generations serve on:
+// with business otherwise open, the upgrade progress it answers says
+// business is not open while the route to the leader is judged down, and
+// open again once the route is up (GWKS-674). The clock verdict is covered
+// through the whole chain by TestMemberOuterChainContract.
 func TestClosedMemberGateFollowsItsMemberRoute(t *testing.T) {
-	runtime := &memberRuntime{member: closedMember{cfg: Config{DataDir: t.TempDir()}}, route: &memberRoute{}}
+	runtime := &memberRuntime{member: closedMember{cfg: Config{DataDir: t.TempDir()}}, refusals: newBusinessRefusals(), route: &memberRoute{}}
 	a := newWaitingClosedMemberApp(runtime, nil)
-	if a.businessHTTP.route != runtime.route {
-		t.Fatal("the closed member's gate does not read the member route its generations serve on")
+	gate := a.businessHTTP
+	eligibility := newMaterialEligibility(time.Now, func(context.Context) (bool, error) { return true, nil }, time.Hour)
+	if ready, err := eligibility.Reprove(context.Background()); err != nil || !ready {
+		t.Fatalf("material proof: %t %v", ready, err)
+	}
+	gate.setMaterialEligibility(eligibility)
+	gate.setBusinessHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	if !gate.businessOpen() {
+		t.Fatal("business is not open on a closed member with a proof, a generation and no member route yet")
+	}
+	forward := routedForward(t, 2, closedPort(t))
+	runtime.route.current.Store(forward)
+	if !gate.businessOpen() {
+		t.Fatal("business is not open while the route to the leader is up")
+	}
+	forward.reach.Store(&memberReach{leader: 2, down: true})
+	if gate.businessOpen() {
+		t.Fatal("business is open while the route to the leader is judged down")
+	}
+	forward.reach.Store(&memberReach{leader: 2})
+	if !gate.businessOpen() {
+		t.Fatal("business stays closed after the route to the leader is up again")
 	}
 }

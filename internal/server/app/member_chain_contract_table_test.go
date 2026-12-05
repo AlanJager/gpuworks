@@ -379,7 +379,7 @@ var chainExpectations = map[string]map[string]chainWant{
 	}),
 	// ADR 0109 decision 12: readiness, business and a new agent connection
 	// are refused at once with CLUSTER_CLOCK_SKEW; liveness and the member's
-	// own answers stay open.
+	// own answers still answer, and say business is not ready and not open.
 	stateClockSkew: refusedCells(map[string]chainWant{
 		"public healthz":       liveOpen(1),
 		"member healthz":       memberNotReady(1),

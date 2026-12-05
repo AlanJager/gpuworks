@@ -14,7 +14,7 @@
 ## 故障时的行为
 
 - **失去一个成员**：其余两个继续服务。入口应当依据 `GET /api/v1/readyz` 把请求转给返回 200 的成员。
-- **入口的健康检查**：`/api/v1/readyz` 按成员此刻的状态立即回答，不等资格确认续期。资格确认按集群的存储档位（`gpuworks cluster-status` 输出里的「存储档位」）续期；剩余时间少于这个档位的就绪余量（`standard` 5 秒，`slow-storage` 7 秒）时，readyz 回 503 `proof_headroom`，业务照常处理：这个成员快要停止接纳，入口应在余量之内把它摘掉。例行续期不会让剩余时间跌进余量，包括慢存储上一次失败后重试的续期。所以入口检查的 `fall × inter` 不超过余量减 1 秒，检查超时盖过 readyz 的一次业务库读取。参考值：
+- **入口的健康检查**：`/api/v1/readyz` 按成员此刻的状态立即回答，不等资格确认续期。资格确认按集群的存储档位（`gpuworks cluster-status` 输出里的「存储档位」）续期；剩余时间少于这个档位的就绪余量（`standard` 5 秒，`slow-storage` 7 秒）时，readyz 回 503 `proof_headroom`，成员健康检查的 `business_ready`、`entry_candidate` 同为 false，业务照常处理：这个成员快要停止接纳，入口应在余量之内把它摘掉。例行续期不会让剩余时间跌进余量，包括慢存储上一次失败后重试的续期。所以入口检查的 `fall × inter` 不超过余量减 1 秒，检查超时盖过 readyz 的一次业务库读取。参考值：
 
   | 档位 | HAProxy | keepalived `vrrp_script` |
   |---|---|---|
