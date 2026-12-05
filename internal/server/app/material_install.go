@@ -136,18 +136,16 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 // local replicas. A partial installation never changes member readiness;
 // repeating this operation accepts identical files and rejects conflicts.
 func materializeReceivedManifest(ctx context.Context, receiver *materialReceiver, manifest materialManifest) error {
-	return materializeReceivedManifestWithChange(ctx, receiver, manifest, nil, nil)
+	return materializeReceivedManifestWithProgress(ctx, receiver, manifest, nil, nil)
 }
 
 // dataRoot is the consumer directory the caller already verified. When it is
 // set, installation keeps that directory and does not open the path again.
 // A nil root opens the consumer path for a caller that holds no directory.
-func materializeReceivedManifestWithChange(ctx context.Context, receiver *materialReceiver, manifest materialManifest, onChange func(), dataRoot *os.Root) error {
-	return materializeReceivedManifestWithProgress(ctx, receiver, manifest, onChange, dataRoot, nil)
-}
-
 // Progress follows completed, verified work; it never acknowledges a manifest.
-func materializeReceivedManifestWithProgress(ctx context.Context, receiver *materialReceiver, manifest materialManifest, onChange func(), dataRoot *os.Root, progress func() error) error {
+// Installing new files changes nothing about this member's admission: a proof
+// checks the published manifests, and new bytes cannot make it false.
+func materializeReceivedManifestWithProgress(ctx context.Context, receiver *materialReceiver, manifest materialManifest, dataRoot *os.Root, progress func() error) error {
 	if receiver == nil || manifest.SourceMemberID == 0 || manifest.SourceMemberID == receiver.memberID {
 		return errors.New("material installation requires a verified remote source")
 	}
@@ -243,10 +241,7 @@ func materializeReceivedManifestWithProgress(ctx context.Context, receiver *mate
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		name := "catalog-packages/" + digest
-		_, beforeErr := target.Lstat(name)
 		installErr := installReceivedPackageWithProgress(ctx, source, target, dataDir, digest, packagesByDigest[digest], progress)
-		notifyReceivedMaterialPublication(target, name, beforeErr, onChange)
 		if installErr != nil {
 			return fmt.Errorf("install catalog package %s: %w", digest, installErr)
 		}
@@ -266,9 +261,7 @@ func materializeReceivedManifestWithProgress(ctx context.Context, receiver *mate
 			}
 			cleanedParents[parent] = true
 		}
-		_, beforeErr := target.Lstat(file.Path)
 		installErr := copyReceivedMaterial(ctx, source, target, file.Path, file.SHA256, file.Bytes, true)
-		notifyReceivedMaterialPublication(target, file.Path, beforeErr, onChange)
 		if installErr != nil {
 			return fmt.Errorf("install %s material %s: %w", file.Class, file.Path, installErr)
 		}
@@ -282,15 +275,6 @@ func materializeReceivedManifestWithProgress(ctx context.Context, receiver *mate
 		}
 	}
 	return ctx.Err()
-}
-
-func notifyReceivedMaterialPublication(target *os.Root, name string, beforeErr error, onChange func()) {
-	if onChange == nil || !errors.Is(beforeErr, os.ErrNotExist) {
-		return
-	}
-	if _, err := target.Lstat(name); err == nil {
-		onChange()
-	}
 }
 
 // The receiver serializes installation under its lock. New individual files
