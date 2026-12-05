@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
@@ -39,7 +39,7 @@ func newDetailFixture(t *testing.T, capMB int) detailFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "detail", State: "running", LoadOrigin: node.UUID, KeepDetail: true, DetailCapMB: capMB})
+	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "detail", State: "running", LoadOrigin: node.UUID, KeepDetail: true, DetailCapMB: capMB}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func (f detailFixture) warned(t *testing.T) bool {
 // the truncation marker; the file must be one whole gzip stream.
 func readDetail(t *testing.T, path string) (records int, truncated bool) {
 	t.Helper()
-	if !api.BenchmarkDetailValid(path, 64<<20) {
+	if !benchexec.DetailValid(path, 64<<20) {
 		t.Fatalf("%s is not a whole gzip stream", path)
 	}
 	f, err := os.Open(path)
@@ -311,15 +311,15 @@ func TestDetailSinkSettlesStagingWhenItIsAssembled(t *testing.T) {
 	if err := f.store.ApplyBenchmarkStatus(mustNodeID(t, f), proto.BenchmarkStatus{ID: f.run.ID, State: "done"}); err != nil {
 		t.Fatal(err)
 	}
-	live, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "running", LoadOrigin: f.node, KeepDetail: true})
+	live, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "running", LoadOrigin: f.node, KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: "server", KeepDetail: true})
+	server, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: "server", KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	published, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: f.node, KeepDetail: true})
+	published, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: f.node, KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,15 +327,15 @@ func TestDetailSinkSettlesStagingWhenItIsAssembled(t *testing.T) {
 		t.Fatal(err)
 	}
 	keep := map[string]bool{
-		filepath.Base(api.BenchmarkDetailStagingPath(root, live.ID, 1)):   true,
-		filepath.Base(api.BenchmarkDetailStagingPath(root, server.ID, 1)): true,
+		filepath.Base(benchexec.DetailStagingPath(root, live.ID, 1)):   true,
+		filepath.Base(benchexec.DetailStagingPath(root, server.ID, 1)): true,
 	}
 	for _, path := range []string{
-		api.BenchmarkDetailStagingPath(root, live.ID, 1),
-		api.BenchmarkDetailStagingPath(root, server.ID, 1),
-		api.BenchmarkDetailStagingPath(root, published.ID, 1),
-		api.BenchmarkDetailStagingPath(root, 9999, 1),
-		api.BenchmarkDetailStagingPath(root, f.run.ID, 1) + ".salvage-123",
+		benchexec.DetailStagingPath(root, live.ID, 1),
+		benchexec.DetailStagingPath(root, server.ID, 1),
+		benchexec.DetailStagingPath(root, published.ID, 1),
+		benchexec.DetailStagingPath(root, 9999, 1),
+		benchexec.DetailStagingPath(root, f.run.ID, 1) + ".salvage-123",
 	} {
 		if err := os.WriteFile(path, []byte("staged"), 0o600); err != nil {
 			t.Fatal(err)
@@ -360,7 +360,7 @@ func TestDetailSinkSettlesStagingWhenItIsAssembled(t *testing.T) {
 		t.Fatalf("another node's departure settled %v", dotFiles(t, root))
 	}
 	f.sink(t, root).NodeLeft(f.node)
-	if left := dotFiles(t, root); len(left) != 1 || left[0] != filepath.Base(api.BenchmarkDetailStagingPath(root, server.ID, 1)) {
+	if left := dotFiles(t, root); len(left) != 1 || left[0] != filepath.Base(benchexec.DetailStagingPath(root, server.ID, 1)) {
 		t.Fatalf("after the node left: %v", left)
 	}
 }
@@ -504,7 +504,7 @@ func TestDetailSinkOwnWriteFailureIsNotMissingParts(t *testing.T) {
 	chunks := f.agentChunks(t, 400)
 	sink := f.sink(t, root)
 	f.send(sink, chunks[0])
-	staged := api.BenchmarkDetailStagingPath(root, f.run.ID, 1)
+	staged := benchexec.DetailStagingPath(root, f.run.ID, 1)
 	if err := os.Chmod(staged, 0o400); err != nil {
 		t.Fatal(err)
 	}

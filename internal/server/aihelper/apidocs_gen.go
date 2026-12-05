@@ -57,9 +57,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/batches/{}/files/{}": "下载任务的文件，`kind` 为 `input`、`output`、`error`，响应是 JSON Lines（`application/x-ndjson`，带附件文件名）；`kind` 非法返回 400 `BATCH_REQUEST_INVALID`，文件不存在或已删除返回 404 `BATCH_NOT_FOUND`",
 
-	"/api/v1/benchmarks": "评测任务列表",
+	"/api/v1/benchmarks": "评测任务列表；排队、准入与可执行的操作见[评测冲突与排队](#评测冲突与排队)",
 
-	"/api/v1/benchmarks/meta": "评测字典（数据集/指标元信息）",
+	"/api/v1/benchmarks/meta": "评测字典（数据集/指标元信息）；另含 `queue_max_wait_s`（站点允许的最长排队秒数）与 `conflict_kinds`（冲突种类及各语言的名称与说明），`statuses` 含 `queued`",
 
 	"/api/v1/benchmarks/{}": "评测任务详情",
 

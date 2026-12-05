@@ -9,7 +9,6 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	benchmeta "gpuworks.ai/gpuworks/pkg/bench"
 )
 
 const BenchmarkErrorServerRestarted = "BENCHMARK_SERVER_RESTARTED"
@@ -20,31 +19,25 @@ const BenchmarkErrorServerRestarted = "BENCHMARK_SERVER_RESTARTED"
 // constant by TestBenchmarkErrorCodesMatchTheirProducers.
 const BenchmarkErrorDatasetLoadFailed = "BENCHMARK_DATASET_LOAD_FAILED"
 
-var ErrBenchmarkActive = errors.New("benchmark is active; cancel it before deleting")
+// Failure codes the queue writes on a run it ends (ADR 0124). Both are
+// stored like the codes an executor reports: in the run's progress document,
+// with their parameters.
+const (
+	// BenchmarkErrorQueueExpired ends a queued run that waited longer than
+	// the site allows; params {waited_s}.
+	BenchmarkErrorQueueExpired = "BENCHMARK_QUEUE_EXPIRED"
+	// BenchmarkErrorTargetGone fails a queued run whose target was deleted
+	// while it waited; params {what, id}, what one of deployment, instance
+	// or node.
+	BenchmarkErrorTargetGone = "BENCHMARK_TARGET_GONE"
+	// BenchmarkErrorCredentialExpired fails a queued run whose stored
+	// gateway credential the gateway would refuse at admission (ADR 0124,
+	// 2026-12-04 amendment); params {reason}, one of benchexec's
+	// Credential* reasons.
+	BenchmarkErrorCredentialExpired = "BENCHMARK_CREDENTIAL_EXPIRED"
+)
 
-func (s *Store) CreateBenchmarkRun(run *BenchmarkRun) (*BenchmarkRun, error) {
-	if run.State == "" {
-		run.State = "pending"
-	}
-	if run.DetailCapMB <= 0 {
-		run.DetailCapMB = benchmeta.DefaultDetailCapMB
-	}
-	if run.DetailCapMB > benchmeta.MaxDetailCapMB {
-		run.DetailCapMB = benchmeta.MaxDetailCapMB
-	}
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := requirePriorityClass(tx, run.PriorityClass); err != nil {
-			return err
-		}
-		return tx.Create(run).Error
-	}); err != nil {
-		return nil, err
-	}
-	if s.Bus != nil {
-		s.Bus.PublishChange("benchmark", fmt.Sprint(run.ID), "created")
-	}
-	return run, nil
-}
+var ErrBenchmarkActive = errors.New("benchmark is active; cancel it before deleting")
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 
@@ -62,41 +55,13 @@ func (s *Store) ListBenchmarkRuns() ([]BenchmarkRun, error) {
 	return out, s.db.Order("id desc").Find(&out).Error
 }
 
-// CountActiveBenchmarkRuns counts the runs not yet finished.
+// CountActiveBenchmarkRuns counts the runs admitted and not yet finished;
+// queued runs are counted apart (CountQueuedBenchmarkRuns).
 func (s *Store) CountActiveBenchmarkRuns() (int64, error) {
 	var n int64
-	return n, s.db.Model(&BenchmarkRun{}).Where("state IN ?", []string{"pending", "running"}).Count(&n).Error
+	return n, s.db.Model(&BenchmarkRun{}).Where("state IN ?", activeBenchmarkStates).Count(&n).Error
 }
 
-// RecoverServerBenchmarkRuns fails workloads that could only have been driven
-// by the previous server process. Agent-origin runs remain reconcilable through
-// desired state and are intentionally left untouched.
-func (s *Store) RecoverServerBenchmarkRuns() (int64, error) {
-	var ids []uint
-	if err := s.db.Model(&BenchmarkRun{}).
-		Where("load_origin = ? AND state IN ?", "server", []string{"pending", "running"}).
-		Pluck("id", &ids).Error; err != nil {
-		return 0, err
-	}
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	now := time.Now().UTC()
-	verdict := string(mustJSON(BenchmarkVerdict{Kind: "failed"}))
-	result := s.db.Model(&BenchmarkRun{}).Where("id IN ?", ids).Updates(map[string]any{
-		"state": "failed", "error": BenchmarkErrorServerRestarted, "verdict": verdict,
-		"ended_at": now, "updated_at": now,
-	})
-	if result.Error != nil {
-		return 0, result.Error
-	}
-	if s.Bus != nil {
-		for _, id := range ids {
-			s.Bus.PublishChange("benchmark", fmt.Sprint(id), "status")
-		}
-	}
-	return result.RowsAffected, nil
-}
 func (s *Store) ListBenchmarkPoints(runID uint) ([]BenchmarkPoint, error) {
 	var out []BenchmarkPoint
 	return out, s.db.Where("run_id = ?", runID).Order("seq asc").Find(&out).Error
@@ -160,7 +125,7 @@ func (s *Store) CancelBenchmarkRun(id uint, reason string) error {
 	now := time.Now().UTC()
 	updates := map[string]any{"state": "canceled", "error": reason, "ended_at": now, "updated_at": now}
 	result := s.db.Model(&BenchmarkRun{}).
-		Where("id = ? AND state IN ?", id, []string{"", "pending", "running"}).Updates(updates)
+		Where("id = ? AND state IN ?", id, []string{"", "queued", "pending", "running"}).Updates(updates)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -175,7 +140,7 @@ func (s *Store) DeleteBenchmarkRun(id uint) error {
 	if err != nil {
 		return err
 	}
-	if run.State == "pending" || run.State == "running" {
+	if BenchmarkRunOpen(run.State) {
 		return ErrBenchmarkActive
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -202,6 +167,11 @@ func (s *Store) ApplyBenchmarkStatus(nodeID uint, st proto.BenchmarkStatus) erro
 		if err != nil || n.UUID != run.LoadOrigin {
 			return errors.New("benchmark status node mismatch")
 		}
+	}
+	if run.State == "queued" {
+		// No executor has seen a queued run: a status naming it is a stale
+		// report and moves nothing.
+		return nil
 	}
 	if terminalBenchmarkState(run.State) {
 		if run.State == "canceled" && len(st.Warmup) > 0 {
@@ -432,6 +402,12 @@ func terminalBenchmarkState(s string) bool { return s == "done" || s == "failed"
 func validBenchmarkTransition(from, to string) bool {
 	if to == "" {
 		return false
+	}
+	if from == "queued" {
+		// Admission, cancellation, the wait limit and a vanished target
+		// (ADR 0124); executor reports never move a queued run, see
+		// ApplyBenchmarkStatus.
+		return to == "pending" || to == "failed" || to == "canceled"
 	}
 	if from == "" || from == "pending" {
 		return to == "pending" || to == "running" || terminalBenchmarkState(to)

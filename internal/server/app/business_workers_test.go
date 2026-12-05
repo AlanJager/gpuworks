@@ -38,7 +38,7 @@ func TestBusinessWorkerPlacements(t *testing.T) {
 		t.Fatal(err)
 	}
 	leader := []string{"controller", "stale_nodes", "event_retention", "cluster_nodes", "server_dial_redial", "ssh_recovery",
-		"pd_verifier", "automation", "health_checks", "card_health", "usage_report", "notices", "batches", "usage_rollup", "usage_backfill",
+		"pd_verifier", "automation", "health_checks", "card_health", "usage_report", "notices", "batches", "benchmarks", "usage_rollup", "usage_backfill",
 		"extension_plugins", "extension_scheduling_holds"}
 	every := []string{"node_queues", "ops_statistics", "ops_scheduling_replay", "self_logs", "telemetry_follow", "extension_node_work"}
 	if got := workerNames(plan.LeaderOnly()); !slices.Equal(got, leader) {

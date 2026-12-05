@@ -362,3 +362,30 @@ test("benchmark failures render from the code and fall back to the English messa
 	assert.equal(benchmarkErrorText(t, "boom", { code: "SOMETHING_NEW", message: "boom" }), "boom");
 	assert.equal(benchmarkErrorText(t, "all 3 warmup requests failed"), "all 3 warmup requests failed");
 });
+
+test("a target deleted while queued is named in the reader's language", async () => {
+	const { createInstance } = await import("i18next");
+	const { benchmarkErrorText } = await import("../src/pages/evaluations/evaluationUtils.ts");
+	const zh = (await import("../src/i18n/locales/zh/evaluations.json", { with: { type: "json" } })).default;
+	const en = (await import("../src/i18n/locales/en/evaluations.json", { with: { type: "json" } })).default;
+	const i18n = createInstance();
+	await i18n.init({ lng: "zh", fallbackLng: false, defaultNS: "evaluations", interpolation: { escapeValue: false }, resources: { zh: { evaluations: zh }, en: { evaluations: en } } });
+	// The kinds the server's admission recheck names (internal/server/benchexec/admission.go).
+	const targets = { deployment: "12", instance: "inst-7f3a", node: "node-b2c4" };
+	for (const [what, id] of Object.entries(targets)) {
+		const failure = { code: "BENCHMARK_TARGET_GONE", params: { what, id }, message: `The evaluation's ${what} ${id} was deleted while the evaluation was queued.` };
+		const zhText = benchmarkErrorText(i18n.getFixedT("zh"), failure.message, failure);
+		assert.ok(zhText.includes(id), zhText);
+		assert.doesNotMatch(zhText.replace(id, ""), /[A-Za-z]/, `zh names the ${what} in English: ${zhText}`);
+		const enText = benchmarkErrorText(i18n.getFixedT("en"), failure.message, failure);
+		assert.ok(enText.includes(`(${what} ${id})`), enText);
+	}
+	// A run whose stored credential was refused while it waited says why in
+	// the reader's language, from the code and its reason; a reason this
+	// console has no sentence for falls back to the code's own.
+	const lapsed = { code: "BENCHMARK_CREDENTIAL_EXPIRED", params: { reason: "account_locked" }, message: "The account that created the evaluation was locked while it was queued. Ask an administrator to unlock it, then run it again." };
+	assert.equal(benchmarkErrorText(i18n.getFixedT("zh"), lapsed.message, lapsed), zh.benchmarkErrorReason.BENCHMARK_CREDENTIAL_EXPIRED.account_locked);
+	assert.equal(benchmarkErrorText(i18n.getFixedT("en"), lapsed.message, lapsed), en.benchmarkErrorReason.BENCHMARK_CREDENTIAL_EXPIRED.account_locked);
+	const unknown = { ...lapsed, params: { reason: "a_later_reason" } };
+	assert.equal(benchmarkErrorText(i18n.getFixedT("zh"), unknown.message, unknown), zh.benchmarkError.BENCHMARK_CREDENTIAL_EXPIRED);
+});

@@ -1,4 +1,4 @@
-package api
+package benchexec
 
 import (
 	"bufio"
@@ -15,7 +15,7 @@ import (
 
 func TestBenchmarkDetailConcurrentAddsProduceValidJSONL(t *testing.T) {
 	root := t.TempDir()
-	detail, err := newBenchmarkDetail(root, 7, 1, true, 1)
+	detail, err := NewDetailWriter(root, 7, 1, true, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestBenchmarkDetailConcurrentAddsProduceValidJSONL(t *testing.T) {
 	if err != nil || path != filepath.Join(root, "run-7-point-1-"+digest+".jsonl.gz") {
 		t.Fatalf("path=%q digest=%q err=%v", path, digest, err)
 	}
-	if _, err := os.Stat(BenchmarkDetailStagingPath(root, 7, 1)); !os.IsNotExist(err) {
+	if _, err := os.Stat(DetailStagingPath(root, 7, 1)); !os.IsNotExist(err) {
 		t.Fatalf("staging left after publishing: %v", err)
 	}
 	f, err := os.Open(path)
@@ -70,7 +70,7 @@ func TestBenchmarkDetailConcurrentAddsProduceValidJSONL(t *testing.T) {
 
 func TestBenchmarkDetailCapRetainsValidTruncatedGzip(t *testing.T) {
 	dir := t.TempDir()
-	d, err := newBenchmarkDetail(dir, 17, 1, true, 1)
+	d, err := NewDetailWriter(dir, 17, 1, true, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

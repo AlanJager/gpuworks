@@ -237,7 +237,7 @@ func (a *apiHandlers) fetchBenchmarkTokenizer(ctx context.Context, nodeUUID, pat
 	if a.d.NodeStreams == nil {
 		return "", errors.New("node file streams are unavailable")
 	}
-	dir := strings.TrimSpace(a.d.BenchmarkArtifactDir)
+	dir := strings.TrimSpace(a.d.Benchmarks.ArtifactDir)
 	if dir == "" {
 		return "", errors.New("benchmark artifact directory unavailable")
 	}

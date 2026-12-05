@@ -49,7 +49,7 @@ func TestServerBenchmarkPersistsTokenizerFailureWithoutMeasurements(t *testing.T
 		Dataset: `{"kind":"random","input_tokens":2,"output_tokens":1}`,
 		Mode:    "grid", Search: `{"concurrency":[1],"isl":[2],"osl":[1],"requests_per_point_multiplier":1}`,
 		TokenizerRef: filepath.Join(t.TempDir(), "missing-tokenizer.json"),
-	})
+	}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestTokenizerTransportFailurePersistsOnlySafeDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "safe tokenizer failure", Model: "m", LoadOrigin: "server", TokenizerRef: ref, Dataset: `{"kind":"random"}`, Search: `{}`, Mode: "sla"})
+	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "safe tokenizer failure", Model: "m", LoadOrigin: "server", TokenizerRef: ref, Dataset: `{"kind":"random"}`, Search: `{}`, Mode: "sla"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

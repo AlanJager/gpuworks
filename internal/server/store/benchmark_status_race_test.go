@@ -59,7 +59,7 @@ func TestBenchmarkConcurrentCancelPreservesTerminalStateAndPoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid"})
+			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid"}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -134,7 +134,7 @@ func TestBenchmarkConcurrentCompletionWinsStaleCancel(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid", Search: `{"concurrency":[1]}`})
+			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid", Search: `{"concurrency":[1]}`}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,7 +179,7 @@ func TestBenchmarkPointFailureRollsBackStatusWithoutPublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid"})
+	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestBenchmarkDeletedCanceledRunCannotAcquireLatePoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"})
+	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

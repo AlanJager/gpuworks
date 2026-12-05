@@ -48,10 +48,10 @@ func TestActiveBenchmarkRunsReadOverIndexes(t *testing.T) {
 	}
 	// pinned measures plan-inst-0 (node 1); unpinned measures deployment 2,
 	// whose newest rank 0 instance is plan-inst-1201 (node 2).
-	if _, err := s.CreateBenchmarkRun(&BenchmarkRun{Name: "pinned", TargetKind: "instance", DeploymentID: 1, InstanceUUID: "plan-inst-0", State: "running"}); err != nil {
+	if _, err := s.CreateBenchmarkRun(&BenchmarkRun{Name: "pinned", TargetKind: "instance", DeploymentID: 1, InstanceUUID: "plan-inst-0", State: "running"}, BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateBenchmarkRun(&BenchmarkRun{Name: "unpinned", TargetKind: "instance", DeploymentID: 2, State: "pending"}); err != nil {
+	if _, err := s.CreateBenchmarkRun(&BenchmarkRun{Name: "unpinned", TargetKind: "instance", DeploymentID: 2, State: "pending"}, BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 
@@ -137,7 +137,7 @@ func TestActiveBenchmarkRunsResolveTheTargetNode(t *testing.T) {
 		if run.State == "" {
 			run.State = "running"
 		}
-		if _, err := s.CreateBenchmarkRun(&run); err != nil {
+		if _, err := s.CreateBenchmarkRun(&run, BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 		if run.State == "running" {

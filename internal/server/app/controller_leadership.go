@@ -103,6 +103,14 @@ func leaderTermTiming(tier storagetier.Tier) termTiming {
 	}
 }
 
+// leaderTermOverlap is how long after a term begins the previous leader's
+// term may still act: until it notices the loss (the freshness period) and
+// its drain limit passes, both stretched with the tier.
+func leaderTermOverlap() time.Duration {
+	timing := leaderTermTiming(cluster.ProcessStorageTier())
+	return timing.tolerance + timing.drainLimit
+}
+
 // termTiming is how a supervisor looks at the role and how long it waits.
 // A zero tolerance makes every failed observation a loss; a zero drainLimit
 // waits for a lost term however long it takes.

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
@@ -93,8 +94,8 @@ func seedEveryMaterial(t *testing.T, dataDir string, st *store.Store) clusterRes
 	}
 	seeded.runID, seeded.detail = run.ID, compressed.Bytes()
 	root := filepath.Join(dataDir, "benchmark-artifacts")
-	staged := write("benchmark-artifacts/"+filepath.Base(api.BenchmarkDetailStagingPath("", run.ID, 1)), seeded.detail)
-	detail, err := api.PublishBenchmarkDetail(root, run.ID, 1, staged)
+	staged := write("benchmark-artifacts/"+filepath.Base(benchexec.DetailStagingPath("", run.ID, 1)), seeded.detail)
+	detail, err := benchexec.PublishDetail(root, run.ID, 1, staged)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +260,7 @@ func TestClusterRestorePutsEveryMaterialAtItsPath(t *testing.T) {
 	}
 
 	signer, token := adminSession(t, reopened)
-	router := api.Router(api.Deps{Store: reopened, AuthSigner: signer, BenchmarkArtifactDir: filepath.Join(cfg.DataDir, "benchmark-artifacts")})
+	router := api.Router(api.Deps{Store: reopened, AuthSigner: signer, Benchmarks: api.BenchmarkHooks{ArtifactDir: filepath.Join(cfg.DataDir, "benchmark-artifacts")}})
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/benchmarks/%d/points/1/detail", seeded.runID), nil)
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()

@@ -44,6 +44,10 @@ type runtimeDatabase interface {
 	readMaintenance(ctx context.Context, path string, o OpenOptions, read func(context.Context, *gorm.DB) error) error
 	leaderUnavailable(err error) bool
 	readInterrupted(err error) bool
+	// writerBusy reports a statement that did not run because the
+	// database's one writer stayed taken: the transaction changed nothing
+	// and may be run again whole.
+	writerBusy(err error) bool
 }
 
 func (b RuntimeBackend) runtimeDatabase() runtimeDatabase {
@@ -68,6 +72,12 @@ func (b RuntimeBackend) ReplicatedLeaderUnavailable(err error) bool {
 // local read has no leadership transfer to retry across.
 func (b RuntimeBackend) ReplicatedReadInterrupted(err error) bool {
 	return b.runtimeDatabase().readInterrupted(err)
+}
+
+// writerBusy reports a write that did not run because the database's one
+// writer stayed taken; the transaction it was in changed nothing.
+func (s *Store) writerBusy(err error) bool {
+	return s.RuntimeBackend().runtimeDatabase().writerBusy(err)
 }
 
 // RuntimeBackend is the backend whose connections this Store holds, so a

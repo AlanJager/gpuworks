@@ -49,6 +49,8 @@ func CheckSettingValue(key SettingKey, raw string) error {
 		_, err = decodeStoragePolicy(raw)
 	case SettingContainerResources:
 		_, err = decodeContainerResourcePolicy(raw)
+	case SettingBenchmarkQueue:
+		_, err = decodeBenchmarkQueuePolicy(raw)
 	case SettingControlPlane:
 		_, err = decodeControlPlaneIdentity(raw)
 	case SettingTerminalPolicy:

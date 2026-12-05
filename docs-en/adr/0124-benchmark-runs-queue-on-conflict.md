@@ -1,8 +1,8 @@
 # ADR 0124: Benchmark Runs Can Queue on a Resource Conflict: a `queued` State, Admission in a Store Transaction, and Admission and Server-Origin Execution Only in the Leader's Term
 
-Date: 2026-12-04 · Status: Proposed (GWKS-473; the product owner adopted every recommendation of the design memo on 2026-12-04); refines [ADR 0105](0105-held-actions.md) decision 8 and adds one row to the placement table in the "background worker placement" part at the end of [ADR 0109](0109-member-serving-state.md) decision 2
+Date: 2026-12-04 · Status: Accepted, implemented (GWKS-473; the product owner adopted every recommendation of the design memo on 2026-12-04); refines [ADR 0105](0105-held-actions.md) decision 8 and adds one row to the placement table in the "background worker placement" part at the end of [ADR 0109](0109-member-serving-state.md) decision 2
 
-2026-12-04: a queued run that loads through the gateway has the gateway credential stored at creation checked at admission, and ends as failed with `BENCHMARK_CREDENTIAL_EXPIRED` when it is no longer valid; see the 2026-12-04 amendment at the end.
+2026-12-04: a queued run that loads through the gateway has the gateway credential stored at creation checked at admission, and ends as failed with `BENCHMARK_CREDENTIAL_EXPIRED` when it is no longer valid; see the 2026-12-04 amendment at the end. Implemented.
 
 ## Background
 
@@ -349,7 +349,7 @@ Consequences:
 
 Verification: an expired session token, a bad signature, a signed-out or timed-out session, an expired or deleted platform token, a disabled account and a locked account each turn a queued run that loads through the gateway into `failed` + `BENCHMARK_CREDENTIAL_EXPIRED` with the matching `reason` at admission, with no request reaching the endpoint. In each case the check's answer matches the gateway route's answer for the same credential. A credential that is still valid is admitted as usual. A read error on the credential leaves the run `queued`. Runs against an external endpoint, direct agent runs and runs created directly as `pending` are not checked. The DTO's `failure` is checked with literal wire JSON, and the console's en/zh copy is rendered for every `reason`.
 
-<!-- translation-source-sha256: fc1d1ae80180e8a0903ef5d0dc5c9e079156fd0d3ccea8c3a9df961557264657 # ADR 0124: Benchmark Runs Can Queue on a Resource Conflict: a `queued` State, Admission in a Store Transaction, and Admission and Server-Origin Execution Only in the Leader's Term -->
+<!-- translation-source-sha256: 12c0947b01acd9f5a3e2256ed789ec6a4e36f52c6c798a827d831b78f0dfc781 # ADR 0124: Benchmark Runs Can Queue on a Resource Conflict: a `queued` State, Admission in a Store Transaction, and Admission and Server-Origin Execution Only in the Leader's Term -->
 <!-- translation-source-sha256: 553ea4f71caec9a785d85e37f0b8a2abfc8b6e5133b974336b008688ab1a942c ## Background -->
 <!-- translation-source-sha256: 37c1f4734e56b6777e6164a22c74e401a84beb37a45255477cc0d0b5f66a66c7 ## Decision -->
 <!-- translation-source-sha256: 56ebbd401ff02bd04cd6f253bcf4142e6640273a0fb9012d6080b5c5d5ee9a63 ## Options Not Taken -->

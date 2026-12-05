@@ -23,7 +23,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	if len(policies) > 0 {
 		policy = policies[0].Normalized()
 	}
-	a := &apiHandlers{d: d, sessionPolicy: policy, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	a := &apiHandlers{d: d, sessionPolicy: policy}
 	// One limiter for every route anyone may call (the core's sign-in
 	// routes and the extensions' AccessPublic routes), made before any
 	// request: a handler never creates it.

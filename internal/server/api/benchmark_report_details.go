@@ -41,10 +41,10 @@ func (a *apiHandlers) readBenchmarkReportDetailsWithin(ctx context.Context, run 
 	if budget.bytes <= 0 || budget.records <= 0 {
 		return nil, "truncated", "The shared report detail limit was reached; point aggregates remain complete."
 	}
-	if point.DetailPath == "" || a.d.BenchmarkArtifactDir == "" {
+	if point.DetailPath == "" || a.d.Benchmarks.ArtifactDir == "" {
 		return nil, "unavailable", "No retained request detail is available."
 	}
-	root, err := filepath.EvalSymlinks(a.d.BenchmarkArtifactDir)
+	root, err := filepath.EvalSymlinks(a.d.Benchmarks.ArtifactDir)
 	if err != nil {
 		return nil, "unavailable", "The request detail directory is unavailable."
 	}

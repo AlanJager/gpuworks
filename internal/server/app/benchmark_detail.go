@@ -9,7 +9,7 @@ import (
 	"sync"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	benchmeta "gpuworks.ai/gpuworks/pkg/bench"
 )
@@ -98,7 +98,7 @@ func (d *agentBenchmarkDetailSink) Handle(nodeUUID string, st proto.BenchmarkSta
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	key := detailKey(st.ID, st.PointIndex)
-	staged := api.BenchmarkDetailStagingPath(d.root, st.ID, st.PointIndex)
+	staged := benchexec.DetailStagingPath(d.root, st.ID, st.PointIndex)
 	if st.DetailSeq == 0 {
 		_ = os.Remove(staged)
 		delete(d.writeFailed, key)
@@ -125,7 +125,7 @@ func (d *agentBenchmarkDetailSink) Handle(nodeUUID string, st proto.BenchmarkSta
 // first given its own copy, so appending never changes published bytes
 // (ADR 0095 decision 4).
 func appendChunk(path string, chunk []byte) error {
-	if err := api.DetachBenchmarkDetailStaging(path); err != nil {
+	if err := benchexec.DetachDetailStaging(path); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
@@ -168,7 +168,7 @@ func (d *agentBenchmarkDetailSink) settleStaged(node string, onlyRun uint, sweep
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, entry := range entries {
-		runID, seq, staged, temporary := api.ParseBenchmarkDetailStaging(entry.Name())
+		runID, seq, staged, temporary := benchexec.ParseDetailStaging(entry.Name())
 		path := filepath.Join(d.root, entry.Name())
 		if !entry.Type().IsRegular() || (temporary && !sweep) || (!staged && !temporary) || (onlyRun != 0 && runID != onlyRun) {
 			continue
@@ -207,8 +207,8 @@ func (d *agentBenchmarkDetailSink) pointHasDetail(runID uint, seq int) bool {
 	if err != nil || point.DetailPath == "" {
 		return false
 	}
-	return api.IsPublishedBenchmarkDetailName(filepath.Base(point.DetailPath)) ||
-		api.BenchmarkDetailValid(point.DetailPath, int64(benchmeta.MaxDetailCapMB)*1024*1024)
+	return benchexec.IsPublishedDetailName(filepath.Base(point.DetailPath)) ||
+		benchexec.DetailValid(point.DetailPath, int64(benchmeta.MaxDetailCapMB)*1024*1024)
 }
 
 // settleLocked publishes point seq's staged detail: as it is when it is a
@@ -221,10 +221,10 @@ func (d *agentBenchmarkDetailSink) pointHasDetail(runID uint, seq int) bool {
 // file is removed only once what it settles is committed, so a failed write
 // is settled again when the run ends or the next sink is assembled.
 func (d *agentBenchmarkDetailSink) settleLocked(run *store.BenchmarkRun, seq int, whole bool) {
-	staged := api.BenchmarkDetailStagingPath(d.root, run.ID, seq)
+	staged := benchexec.DetailStagingPath(d.root, run.ID, seq)
 	key := detailKey(run.ID, seq)
 	limit, raw := benchmarkDetailLimits(run)
-	if api.BenchmarkDetailValid(staged, raw) {
+	if benchexec.DetailValid(staged, raw) {
 		if d.publish(run.ID, seq, staged) {
 			_ = os.Remove(staged)
 			delete(d.writeFailed, key)
@@ -243,7 +243,7 @@ func (d *agentBenchmarkDetailSink) settleLocked(run *store.BenchmarkRun, seq int
 			return
 		}
 	}
-	salvaged, records, err := api.SalvageBenchmarkDetail(staged, raw)
+	salvaged, records, err := benchexec.SalvageDetail(staged, raw)
 	if err != nil {
 		d.log.Warn("benchmark detail prefix was not salvaged", "run", run.ID, "point", seq, "err", err)
 		return
@@ -263,7 +263,7 @@ func (d *agentBenchmarkDetailSink) settleLocked(run *store.BenchmarkRun, seq int
 // publish publishes file as the point's detail and commits the reference,
 // reporting whether both succeeded. The caller still owns file.
 func (d *agentBenchmarkDetailSink) publish(runID uint, seq int, file string) bool {
-	path, err := api.PublishBenchmarkDetail(d.root, runID, seq, file)
+	path, err := benchexec.PublishDetail(d.root, runID, seq, file)
 	if err == nil {
 		err = d.store.SetBenchmarkPointDetail(runID, seq, path)
 	}

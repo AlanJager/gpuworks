@@ -1,4 +1,8 @@
-package api
+// Package benchexec admits queued benchmark runs and executes the
+// server-origin ones, only on the leader and only within its term (ADR 0124
+// decision 6). It owns the target snapshot both a create and an admission
+// take.
+package benchexec
 
 import (
 	"encoding/json"
@@ -10,7 +14,24 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-type benchmarkTargetSnapshot struct {
+// Entries of a managed target, recorded in the snapshot so a result says what
+// it measured.
+const (
+	// EntryGateway measures the deployment the way clients reach it: the /v1
+	// gateway, from the server, with its load balancing and, for a PD
+	// deployment, its two-stage handoff.
+	EntryGateway = "gateway"
+	// EntryInstance measures one instance directly from its node. On a PD
+	// deployment that is not an end-to-end result: a prefill instance
+	// answers like an ordinary engine and a decode instance computes the
+	// prefill itself.
+	EntryInstance = "instance"
+)
+
+// Snapshot is what a run records about its target: what it measures, taken
+// when the run is admitted (ADR 0124 decision 5), the JSON of
+// BenchmarkRun.TargetSnapshot.
+type Snapshot struct {
 	TargetKind string `json:"target_kind"`
 	// Entry is gateway or instance for a managed target; Role is the PD role
 	// of a directly measured instance, whose result is then not end-to-end.
@@ -38,19 +59,19 @@ type benchmarkTargetSnapshot struct {
 	// ContainerLimits are the CPU and memory limits the measured instance
 	// was launched with (ADR 0121); absent for an external endpoint and runs
 	// from before it, which are unknown, not unlimited.
-	ContainerLimits *benchmarkContainerLimits `json:"container_limits,omitempty"`
-	GPUIndexes      []int                     `json:"gpu_indexes,omitempty"`
-	GPUs            []benchmarkSnapshotGPU    `json:"gpus,omitempty"`
-	NumGPUs         int                       `json:"num_gpus"`
-	TensorParallel  int                       `json:"tensor_parallel,omitempty"`
-	NodeID          uint                      `json:"node_id,omitempty"`
-	NodeName        string                    `json:"node_name,omitempty"`
+	ContainerLimits *ContainerLimits `json:"container_limits,omitempty"`
+	GPUIndexes      []int            `json:"gpu_indexes,omitempty"`
+	GPUs            []SnapshotGPU    `json:"gpus,omitempty"`
+	NumGPUs         int              `json:"num_gpus"`
+	TensorParallel  int              `json:"tensor_parallel,omitempty"`
+	NodeID          uint             `json:"node_id,omitempty"`
+	NodeName        string           `json:"node_name,omitempty"`
 }
 
-// benchmarkContainerLimits is the launch's resolved container limits, as
+// ContainerLimits is the launch's resolved container limits, as
 // configured, not a cgroup reading. A zero value is no limit; each source
 // names the layer it came from (proto.ContainerResourceSource*).
-type benchmarkContainerLimits struct {
+type ContainerLimits struct {
 	CPUMillis    int64  `json:"cpu_millis"`
 	MemoryBytes  int64  `json:"memory_bytes"`
 	CPUSource    string `json:"cpu_source"`
@@ -64,12 +85,12 @@ type benchmarkContainerLimits struct {
 // (udocker and the host runtime never applied them), and a configured value
 // is not an applied one (docs/dev/benchmark-reporting-standard.md). The raw
 // docker args stay in the same snapshot.
-func launchContainerLimits(spec proto.InstanceDesiredState) *benchmarkContainerLimits {
+func launchContainerLimits(spec proto.InstanceDesiredState) *ContainerLimits {
 	r := spec.Resources
 	if r == nil && deploy.DockerArgsStateResourceLimits(spec.DockerArgs) {
 		return nil
 	}
-	limits := &benchmarkContainerLimits{CPUSource: proto.ContainerResourceSourceNone, MemorySource: proto.ContainerResourceSourceNone}
+	limits := &ContainerLimits{CPUSource: proto.ContainerResourceSourceNone, MemorySource: proto.ContainerResourceSourceNone}
 	if r == nil {
 		return limits
 	}
@@ -82,7 +103,8 @@ func launchContainerLimits(spec proto.InstanceDesiredState) *benchmarkContainerL
 	return limits
 }
 
-type benchmarkSnapshotGPU struct {
+// SnapshotGPU is one card the measured deployment was serving from.
+type SnapshotGPU struct {
 	Index    int    `json:"index"`
 	Name     string `json:"name,omitempty"`
 	ArchID   string `json:"arch_id,omitempty"`
@@ -140,9 +162,29 @@ func displayBenchmarkNodeName(node *store.Node) string {
 	return node.UUID
 }
 
-func (a *apiHandlers) benchmarkTargetSnapshot(targetKind, entry, baseURL, model, loadOrigin string, numGPUs int, dep *store.Deployment, leader *store.Instance, instances []store.Instance) (string, error) {
-	snapshot := benchmarkTargetSnapshot{TargetKind: targetKind, Entry: entry, BaseURL: baseURL, Model: model, LoadOrigin: loadOrigin, NumGPUs: numGPUs}
-	if entry == benchmarkEntryInstance && leader != nil {
+// SnapshotInput is the resolved target a snapshot describes.
+type SnapshotInput struct {
+	TargetKind, Entry, BaseURL, Model, LoadOrigin string
+	NumGPUs                                       int
+	Deployment                                    *store.Deployment
+	// Leader is the instance the snapshot describes: the measured one, or
+	// the deployment's leader for a gateway run.
+	Leader    *store.Instance
+	Instances []store.Instance
+}
+
+// SnapshotReader is what taking a snapshot reads beyond its input.
+type SnapshotReader interface {
+	GetModel(id uint) (*store.Model, error)
+	NodeByID(id uint) (*store.Node, error)
+}
+
+// TargetSnapshot takes the snapshot of a resolved target, as JSON.
+func TargetSnapshot(st SnapshotReader, in SnapshotInput) (string, error) {
+	targetKind, entry, baseURL, model, loadOrigin, numGPUs := in.TargetKind, in.Entry, in.BaseURL, in.Model, in.LoadOrigin, in.NumGPUs
+	dep, leader, instances := in.Deployment, in.Leader, in.Instances
+	snapshot := Snapshot{TargetKind: targetKind, Entry: entry, BaseURL: baseURL, Model: model, LoadOrigin: loadOrigin, NumGPUs: numGPUs}
+	if entry == EntryInstance && leader != nil {
 		snapshot.Role = leader.Role
 	}
 	if dep == nil || leader == nil {
@@ -153,7 +195,7 @@ func (a *apiHandlers) benchmarkTargetSnapshot(targetKind, entry, baseURL, model,
 	snapshot.DeploymentName = dep.Name
 	snapshot.InstanceUUID = leader.UUID
 	snapshot.ServedName = dep.ServedName
-	if storedModel, err := a.d.Store.GetModel(dep.ModelID); err == nil {
+	if storedModel, err := st.GetModel(dep.ModelID); err == nil {
 		snapshot.ModelSourceID = storedModel.SourceID
 	}
 	var spec proto.InstanceDesiredState
@@ -188,7 +230,7 @@ func (a *apiHandlers) benchmarkTargetSnapshot(targetKind, entry, baseURL, model,
 	snapshot.ContainerLimits = launchContainerLimits(spec)
 	snapshot.GPUIndexes = append([]int(nil), spec.GPUIndexes...)
 	snapshot.TensorParallel = benchmarkTensorParallel(spec.Engine, spec.Argv, numGPUs)
-	if node, err := a.d.Store.NodeByID(leader.NodeID); err == nil {
+	if node, err := st.NodeByID(leader.NodeID); err == nil {
 		snapshot.NodeID = node.ID
 		snapshot.NodeName = displayBenchmarkNodeName(node)
 	}
@@ -199,7 +241,7 @@ func (a *apiHandlers) benchmarkTargetSnapshot(targetKind, entry, baseURL, model,
 		if instance.State != proto.InstRunning || planning.InstanceAsleep(&instance) {
 			continue
 		}
-		node, err := a.d.Store.NodeByID(instance.NodeID)
+		node, err := st.NodeByID(instance.NodeID)
 		if err != nil {
 			continue
 		}
@@ -216,7 +258,7 @@ func (a *apiHandlers) benchmarkTargetSnapshot(targetKind, entry, baseURL, model,
 		}
 		for _, index := range indexes {
 			gpu := gpuByIndex[index]
-			snapshot.GPUs = append(snapshot.GPUs, benchmarkSnapshotGPU{Index: index, Name: gpu.Name, ArchID: gpu.ArchID, Vendor: gpu.Vendor, UUID: gpu.UUID, NodeID: node.ID, NodeName: displayBenchmarkNodeName(node)})
+			snapshot.GPUs = append(snapshot.GPUs, SnapshotGPU{Index: index, Name: gpu.Name, ArchID: gpu.ArchID, Vendor: gpu.Vendor, UUID: gpu.UUID, NodeID: node.ID, NodeName: displayBenchmarkNodeName(node)})
 		}
 	}
 	raw, err := json.Marshal(snapshot)
