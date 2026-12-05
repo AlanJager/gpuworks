@@ -316,13 +316,21 @@ func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 	// state commits its high-water mark whenever it stops: the leader's stop
 	// always has a replicated write to make. One follower stops in order;
 	// the other is lost abruptly, as a host that fails is, and the leader is
-	// asked to stop at once, while its term still runs. Without a majority
-	// that write cannot commit, whether the stop begins it or the end of the
-	// term already has; either way the stop must give it up, and the test
-	// requires that it did. Had the last two stopped in order, the leader
-	// could hand over or drain while a majority still existed and its stop
-	// would prove nothing (on code without the stop deadline such a stop
-	// exits 0 in tens of milliseconds about half the time).
+	// asked to stop once its database has stepped down for want of a
+	// majority. Without a majority that write cannot commit, whether the stop
+	// begins it or the end of the term already has; either way the stop must
+	// give it up, and the test requires that it did. Had the last two
+	// stopped in order, the leader could hand over or drain while a majority
+	// still existed and its stop would prove nothing (on code without the
+	// stop deadline such a stop exits 0 in tens of milliseconds about half
+	// the time).
+	//
+	// The stop waits for the step-down so that every write it makes begins
+	// without a leader and can only be given up at the deadline. Asked to stop
+	// at once, the leader steps down at a moment the test does not choose: on
+	// a slow runner the pushed state's last transaction was between its BEGIN
+	// and its COMMIT then, failed on the lost connection before the stop's
+	// deadline had any part in it, and the stop had no write left to give up.
 	last, followers := leaderWithTermRunning(t, members, 2*time.Minute)
 	second, third := followers[0], followers[1]
 	if err, took := second.stop(t, time.Minute); err != nil {
@@ -333,6 +341,7 @@ func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 		last.dump(t)
 		t.Fatalf("%s no longer leads after a follower stopped in order (last seen leader %d)", last.name, leader)
 	}
+	before := logSize(t, last)
 	if err := third.server.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
@@ -341,6 +350,7 @@ func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatalf("%s did not exit on SIGKILL", third.name)
 	}
+	awaitSteppedDown(t, last, before, 30*time.Second)
 	if status, err := last.get("/api/v1/readyz"); err != nil || status != http.StatusOK {
 		t.Logf("readyz of the last member when it is stopped: %d %v", status, err)
 	}
@@ -368,9 +378,9 @@ func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 		t.Fatalf("no record of the server stopping its database helper on the interrupt:\n%s", logged)
 	}
 	// The stop had writes to make and gave at least one up for want of a
-	// leader, never sent or lost on its commit (pushed state's last commit is
-	// often the one already on the leader when it steps down): without that,
-	// a fast exit proves nothing about the deadline.
+	// leader: with the step-down before the stop, they are writes never sent,
+	// and a commit lost on its way counts too. Without that, a fast exit
+	// proves nothing about the deadline.
 	if given := writesGivenUp(string(logged)); given == 0 {
 		t.Fatalf("the stop without a majority gave no write up, or logged no summary:\n%s", logged)
 	}
@@ -400,6 +410,40 @@ func writesGivenUp(logged string) int {
 		return notSent + unknown
 	}
 	return 0
+}
+
+// steppedDown is a role event that says a member's database lost its
+// leadership for want of a majority: the leader stepping down, or its
+// elections failing for want of votes. Both carry a reason, so the log's
+// throttle keeps them apart from other role events.
+var steppedDown = regexp.MustCompile(`msg="cluster database role event".* event=(step_down reason=no_majority_contact|election_retry reason=no_majority_of_votes)`)
+
+// logSize is the length of m's log now.
+func logSize(t *testing.T, m *clusterServeMember) int {
+	t.Helper()
+	logged, err := os.ReadFile(m.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(logged)
+}
+
+// awaitSteppedDown waits until m's log, past its first from bytes, records
+// that its database lost its leadership for want of a majority.
+func awaitSteppedDown(t *testing.T, m *clusterServeMember, from int, bound time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(bound)
+	for {
+		logged, _ := os.ReadFile(m.log)
+		if len(logged) > from && steppedDown.Match(logged[from:]) {
+			return
+		}
+		if time.Now().After(deadline) {
+			m.dump(t)
+			t.Fatalf("%s recorded no step-down for want of a majority within %s", m.name, bound)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // leaderChange is a member's "cluster database leader changed" record: the

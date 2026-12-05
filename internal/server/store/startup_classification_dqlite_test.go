@@ -128,7 +128,7 @@ type beginFailures struct {
 	readOnly []bool
 	read     func(begin int, query string) error
 	// production counts transactions whose reads went through the pool's
-	// own read-only transaction (readOnlyTx).
+	// own read-only transaction (readOnlyTx, inside stopClassifiedTx).
 	production int
 }
 
@@ -170,7 +170,14 @@ func (p *beginFailures) BeginTx(ctx context.Context, options *sql.TxOptions) (go
 	p.mu.Lock()
 	begin := p.begins
 	if watched, ok := tx.(*watchedTx); ok {
-		if _, ok := watched.watchedPool.ConnPool.(readOnlyTx); ok {
+		// The replicated pool hands its transactions out in the wrapper a
+		// stopping member classifies their commit through; the read-only
+		// transaction is the one it wraps.
+		begun := watched.watchedPool.ConnPool
+		if classified, ok := begun.(*stopClassifiedTx); ok {
+			begun = classified.stopBoundTxPool
+		}
+		if _, ok := begun.(readOnlyTx); ok {
 			p.production++
 		}
 	}
