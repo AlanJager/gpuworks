@@ -477,7 +477,7 @@ The product owner decided each of T1–T5 on 2026-12-02; each item states the de
   - A re-registration after the claim and before the write finishes: the online write waits for the offline write, and the end state is online; `ForgetAll` does not delete a record being written, and the `register` waiting on it does not hang.
   - After the deadline another member is seen leading, or no observation within Stretch(3 s) sees this member leading: nothing is written and the record is dropped; no record is left after `StopSessions` (`TestEveryHubFieldIsClassified` and the cleanup test).
   - `revoked`, `ctrl_write_timeout`, `server_dial` and a single server: the deadline is the end. A single server writes at the same moment as today; a cluster waits at most one more scan (1 s) plus one observation after the deadline (about 0.5–2.5 s × the tier). On a single server a reconnect to the same process 0–250 ms after the drop has its online write land last.
-  - Reports before offline: with a slow status-report write injected in flight, the offline write lands after it (the scan does not claim a record whose `fenced` is not set).
+  - Reports before offline: before its owner's `fenceReports`, a record is not claimed even when it is due and the observation qualifies; it is claimed once `fenced` is set.
   - Scale: 1000 sessions end together and, when the grace runs out, the scan writes them in one write transaction (asserted by counting transactions in the store's batched offline write). The fleet scale cases are single-server and do not reach the deferred path, so this case lives in `hub`; the `GPUWORKS_FLEET_NODES=200` churn is run as usual to confirm the single-server path through the record does not regress CPU.
   - Soak: S20 c by decision 12.9.
 - Implementation PRs state what ran locally; where the `linux && dqlite` component-chain tests ran is stated.
@@ -519,6 +519,6 @@ Decision 12 (2026-12-05 amendment, GWKS-786) is one PR of its own after the ADR 
 <!-- translation-source-sha256: cfb069252d21e8692087fb3f65b480ae7af5c4efe4177934a372c047599c4b6e ## Not in scope -->
 <!-- translation-source-sha256: 4ad9a3f71d943ecadb2fe2292487e5772a165f46d90d25bf22b600b81114bf28 ## Rejected alternatives -->
 <!-- translation-source-sha256: 499bf0332f4c6f9ae6c6ad6deae1a3f42068c53ec7f3afd073057d5c914cd7d0 ## Trade-offs -->
-<!-- translation-source-sha256: a0637953dd1f3540ad6d3a036f0fa51e4a738f89dc77a20629c404017acdc7a4 ## Verification -->
+<!-- translation-source-sha256: 08208654a2cffa2bf007c2eb230d37ba9fc89cce22ba770d7392813dd548118d ## Verification -->
 <!-- translation-source-sha256: bb78e59152ed0517f3dd62195ec6eb48521ade1a29e8b75adbc8d28c2d0d778f ## Implementation -->
 <!-- translation-source-sha256: 43ce52f54cb0830f9b662b4dff4016cc4cf1d7411e9baec7c5b598ab98c76c39 ## Consequences -->
