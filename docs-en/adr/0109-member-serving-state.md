@@ -553,11 +553,11 @@ Once this ADR is merged it is implemented in decision 8's steps, one PR per step
 - Decision 14: the reference entry table in [control-plane cluster behaviour and limits](../explanation/control-plane-cluster.md) changes the `slow-storage` check timeout to 2 s, and the time a minority member takes to leave the entry and the "no leader observed" item are rewritten by decision 14; ADR 0106 decision 2 gains a line pointing to decision 14 (merged with this amendment).
 - How sessions end, how Online is judged and the offline write belong to the session migration ADR (0110). How the storage backend is chosen stays with ADR 0080; `memberstate` does not depend on build tags, so it does not need to change again when 0080 lands.
 
-<!-- translation-source-sha256: 2c503810d679f451ec63df013d4d149a5e7791c0f55deefc31921726c9b4ee22 # ADR 0109: A Member's Serving State Has One Owner, and Readiness and Business Admission Are Pure Functions of One Snapshot -->
+<!-- translation-source-sha256: 20057ebb64d6c9dc5a8f5e96fc96cf1f6afefeb3179e54b226a6fe6fc558dba9 # ADR 0109: A Member's Serving State Has One Owner, and Readiness and Business Admission Are Pure Functions of One Snapshot -->
 <!-- translation-source-sha256: bcc62b420640405277bb3242f88a8327673213fe8fe967013a4e67930295343c ## Background -->
-<!-- translation-source-sha256: 20d82793df2d7d90cfd60b0f7671eefc78a17c009b30f2a442147c29c2679b18 ## Decision -->
-<!-- translation-source-sha256: d9924a91677853744e62a19ba4cbbdcd32ed63534b1d17679e87c72d932c5bc9 ## Rejected alternatives -->
-<!-- translation-source-sha256: 4509fb550e87e641de03569d4051b3d9457ba8d08dcb133e7fabb055d92de0f4 ## Trade-offs -->
+<!-- translation-source-sha256: 6030b08ef2f2eb4e11190f816e53d4ade6cb983a08693146d9057d9443d58740 ## Decision -->
+<!-- translation-source-sha256: aa4ab4b9eb2ea82654ff0dce54ef585ba1dd6d6582fd24246ef5358053daa81c ## Rejected alternatives -->
+<!-- translation-source-sha256: f9590f4ef7850b6cc14736f8a02a3550758c8be014956e25ae907e3ea651a414 ## Trade-offs -->
 <!-- translation-source-sha256: 16b7502e33e219471b2df9fb13da3b2f94e45ac44a09ffcadc26d48c462e9680 ## Cost (at 1000 nodes / 3000 instances) -->
 <!-- translation-source-sha256: 4e5b8cb7846913963ff05d351db7e583213df75124e13b8d10c3331df001923a ## Verification -->
 <!-- translation-source-sha256: 43ca03126a71057047b56094b5a264cd472264a0b35bcab249aca273261fa307 ## Implementation -->
