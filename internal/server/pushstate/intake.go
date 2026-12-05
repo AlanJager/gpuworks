@@ -123,8 +123,10 @@ func permitted(p *Pusher, kind string) *extapi.WireError {
 		return nil
 	}
 	ok, needs := k.access.allows(p, kind)
-	if ok && p.Module {
-		ok, needs = p.hasPermission("push:"+kind), "push:"+kind
+	if ok && (p.Module || k.modulesOnly) {
+		// A module pushes only what it declared; a kind only modules push
+		// needs a module's declaration of it.
+		ok, needs = p.Module && p.hasPermission("push:"+kind), "push:"+kind
 	}
 	if ok {
 		return nil
@@ -158,7 +160,7 @@ func (s *State) ownsLocked(p *Pusher, t extapi.Table) *extapi.WireError {
 		return notOwner(kind, field, row, "package %s does not answer for feature %s", p.ID, k)
 	}
 	if k := kindOf(t); k != nil && k.owns != nil {
-		return k.owns(&ownership{code: code, key: key}, t)
+		return k.owns(&ownership{code: code, key: key, action: s.declaresActionLocked, extension: s.declaresExtensionLocked}, t)
 	}
 	return nil
 }

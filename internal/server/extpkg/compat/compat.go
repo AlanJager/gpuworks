@@ -42,7 +42,8 @@ const (
 
 func knownCoreMarkers() map[string]int {
 	out := map[string]int{"tenancy": tenancyMarkerVersion, "account_states": accountStatesMarkerVersion}
-	for _, kind := range extapi.TableKinds() {
+	// Every kind pushed state stores, the module-only ones among them.
+	for _, kind := range append(extapi.TableKinds(), extapi.ModuleTableKinds()...) {
 		out["pstate."+kind] = 1
 	}
 	return out

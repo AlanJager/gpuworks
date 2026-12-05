@@ -31,6 +31,10 @@ type tableKind struct {
 	access access
 	// merge is the rule the kind's combine follows across owners.
 	merge merge
+	// modulesOnly is set for a kind only compiled modules push
+	// (extapi.ModuleTableKinds): a plugin's push of it is refused whatever
+	// permissions it holds.
+	modulesOnly bool
 
 	// owns checks every row of t names only what the pusher answers for
 	// (o); nil when access alone decides.
@@ -104,13 +108,17 @@ const (
 	mergeExclusive
 	// mergeNone never combines the kind: it is stored and relayed.
 	mergeNone
+	// mergeIntersect allows, per key, only what every owner that names
+	// the key allows (ADR 0084 decision 5's "全体放行"): one more owner
+	// can only take away (intersect).
+	mergeIntersect
 )
 
 // mergesOf are the merge rules a kind of each class may follow: a
 // restriction only tightens, a grant has one answer per key, display is
 // shown whole, and opaque rows are never combined.
 var mergesOf = map[extapi.Class][]merge{
-	extapi.Restrict:     {mergeUnion, mergeMin},
+	extapi.Restrict:     {mergeUnion, mergeMin, mergeIntersect},
 	extapi.Grant:        {mergeExclusive},
 	extapi.DisplayClass: {mergeUnion},
 	extapi.Opaque:       {mergeNone},
@@ -129,6 +137,24 @@ func unionFirst[K comparable, V any](out map[K]V, k K, v V) {
 // so the owner first by id keeps it.
 func tighter(cur, next fleetcap.Limit) bool {
 	return next.Limited && (!cur.Limited || next.Max < cur.Max)
+}
+
+// intersect is what both sorted sets a and b hold, sorted (mergeIntersect):
+// never more than either.
+func intersect(a, b []string) []string {
+	var out []string
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		switch {
+		case a[i] < b[j]:
+			i++
+		case a[i] > b[j]:
+			j++
+		default:
+			out = append(out, a[i])
+			i, j = i+1, j+1
+		}
+	}
+	return out
 }
 
 // combineEnv is what one combination gives each kind's combine.
@@ -185,7 +211,7 @@ var (
 )
 
 func init() {
-	kindList = []*tableKind{attestationsKind, availabilityKind, bannersKind, fleetCapacityKind, nodeHoldsKind}
+	kindList = []*tableKind{actionRestrictionsKind, attestationsKind, availabilityKind, bannersKind, fleetCapacityKind, nodeHoldsKind}
 	slices.SortFunc(kindList, func(a, b *tableKind) int { return strings.Compare(a.name, b.name) })
 	kindsByName = make(map[string]*tableKind, len(kindList))
 	for _, k := range kindList {
@@ -213,6 +239,11 @@ type ownership struct {
 	// key refuses a feature key the pusher does not answer for; "" names
 	// none.
 	key func(field, row, k string) *extapi.WireError
+	// action reports whether extension (an installed package or a
+	// compiled extension of this server) declares action on a route;
+	// extension whether it declares any.
+	action    func(extension, action string) bool
+	extension func(extension string) bool
 }
 
 // loader rebuilds tables from stored rows: tables holds one empty table per

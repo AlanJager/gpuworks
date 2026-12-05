@@ -34,8 +34,9 @@ type Impact struct {
 	Banners int
 	// Overrides are the ids of the owner's overrides, which go with it.
 	Overrides []int64
-	// UsersAffected counts the users whose roles or mappings the owner
-	// pushed; no table kind of schema 1 binds users, so it is 0.
+	// UsersAffected counts the accounts whose own action restriction
+	// (ADR 0101 decision 5) the uninstall loosens; a tenant's row, which
+	// binds every account of the tenant, is not counted per account.
 	UsersAffected int
 	// Digest is over everything above and each table's generation and
 	// digest, so a push between the preview and the confirmation changes

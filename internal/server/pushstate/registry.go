@@ -39,6 +39,10 @@ type Package struct {
 	Grants extapi.CertGrants
 	// Features are the feature keys the package declares.
 	Features []extapi.FeatureDecl
+	// Actions are the actions the package's routes declare
+	// (extapi.RouteDecl.Action), which an action restriction of its
+	// namespace may name.
+	Actions []string
 	// Verified is false for a package that is installed but no longer
 	// verifies (a broken or missing file, revoked by digest): its
 	// restrictions and banners stay enforced and only its grants are
@@ -98,6 +102,8 @@ type registry struct {
 	// modules are the compiled modules among pkgs, by name: they are never
 	// down, and own only the kinds they declared.
 	modules map[string]Module
+	// actions are the actions each package's routes declare, by package.
+	actions map[string]map[string]bool
 }
 
 // newRegistry indexes the compiled modules mods, then the packages pkgs. A
@@ -107,7 +113,7 @@ type registry struct {
 // answering for another's key. A package with a module's id (one a module
 // added in a later build took) is left out too.
 func newRegistry(mods map[string]Module, pkgs []Package) *registry {
-	r := &registry{pkgs: make(map[string]Package, len(mods)+len(pkgs)), decls: map[featuregate.Key]decl{}, modules: mods}
+	r := &registry{pkgs: make(map[string]Package, len(mods)+len(pkgs)), decls: map[featuregate.Key]decl{}, modules: mods, actions: map[string]map[string]bool{}}
 	mpkgs := make([]Package, 0, len(mods))
 	for _, m := range mods {
 		mpkgs = append(mpkgs, m.Package())
@@ -125,6 +131,12 @@ func (r *registry) add(pkgs []Package) {
 			continue
 		}
 		r.pkgs[p.ID] = p
+		if len(p.Actions) > 0 {
+			r.actions[p.ID] = map[string]bool{}
+			for _, a := range p.Actions {
+				r.actions[p.ID][a] = true
+			}
+		}
 		for _, f := range p.Features {
 			k := featuregate.Key(f.Key)
 			ns, ok := namespaceOf(p.Publisher, f.Key)

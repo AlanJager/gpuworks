@@ -136,6 +136,10 @@ type State struct {
 	// boot extension. It is not persisted, so a restarted server computes
 	// the extension again from the persisted down start.
 	ready map[string]uint64
+	// routeActions are the actions the compiled extensions' routes take,
+	// by extension (SetExtensionActions): what an action restriction of a
+	// compiled extension's namespace may name.
+	routeActions map[string]map[string]bool
 	// partsDirty marks the parts for recombination: a commit, an installed
 	// package set or a load changed them or who owns them, so a kind whose
 	// combination does not follow the clock (the explicit holds) combines
@@ -323,6 +327,36 @@ func (s *State) SetPackages(pkgs []Package) {
 	s.reg = newRegistry(s.reg.modules, pkgs)
 	s.partsDirty = true
 	s.changed()
+}
+
+// SetExtensionActions records the actions the compiled extensions' routes
+// take, by extension name, once the router is built: an action
+// restriction may name an action of an extension only when the extension
+// declares it (ADR 0101 decision 5). A plugin package's come with it
+// (Package.Actions).
+func (s *State) SetExtensionActions(actions map[string][]string) {
+	m := make(map[string]map[string]bool, len(actions))
+	for ext, list := range actions {
+		m[ext] = make(map[string]bool, len(list))
+		for _, a := range list {
+			m[ext][a] = true
+		}
+	}
+	s.mu.Lock()
+	s.routeActions = m
+	s.mu.Unlock()
+}
+
+// declaresExtensionLocked reports whether extension, compiled or an
+// installed package, declares any action.
+func (s *State) declaresExtensionLocked(extension string) bool {
+	return len(s.routeActions[extension]) > 0 || len(s.reg.actions[extension]) > 0
+}
+
+// declaresActionLocked reports whether extension, compiled or an
+// installed package, declares action.
+func (s *State) declaresActionLocked(extension, action string) bool {
+	return s.routeActions[extension][action] || s.reg.actions[extension][action]
 }
 
 // Held is the state the core holds for owner, per kind: what the
