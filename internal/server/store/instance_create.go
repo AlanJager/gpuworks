@@ -19,7 +19,11 @@ import (
 // nothing and gets ErrStaleSchedulingGeneration (ADR 0109 decision 2). Until
 // the old controller stops, the member that leads now places the replica; a
 // second write from the old term would be a second replica on the same cards.
+// Like WithSchedulingTx, the transaction holds the writer for at most
+// schedulingTransactionTimeout.
 func (s *Store) CreateInstances(ctx context.Context, insts []*Instance, reads [][]InstanceModelFile) error {
+	ctx, cancel := context.WithTimeout(ctx, schedulingTransactionTimeout)
+	defer cancel()
 	var created []InstanceEvent
 	if err := s.commitSchedulingDecision(ctx, func(tx *gorm.DB) error {
 		created = created[:0]

@@ -215,8 +215,11 @@ func rankAt(rank planning.GroupRank, node *store.Node) *rankPlace {
 
 // placementCompensationTimeout bounds releasing a placement's external
 // reservations (provider.InferenceNodeLifecycleHandler.OnCreateFailed) after
-// the placement was not written.
-const placementCompensationTimeout = 30 * time.Second
+// the placement was not written. A term that lost its role waits for this
+// release before it returns, so it is of the order of the supervisor's drain
+// limit; a release that runs out leaves the lease to the platform's orphan
+// settlement, which releases leases whose instance does not exist.
+const placementCompensationTimeout = 10 * time.Second
 
 // persistGeneration writes a planned generation's instances in one
 // transaction, then starts each on its node and re-queues the deployment. It
@@ -245,9 +248,11 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		insts = append(insts, inst)
 	}
 	reserved := 0
-	persisted := false
+	// owned says the reservations belong to written instance rows, which
+	// release them when they end (AfterInstanceTerminal).
+	owned := false
 	defer func() {
-		if persisted || reserved == 0 {
+		if owned || reserved == 0 {
 			return
 		}
 		// The reservations are released whatever ended the pass: a term
@@ -284,9 +289,10 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	// current; a term another member's has superseded gets
 	// store.ErrStaleSchedulingGeneration, and its reservations are released.
 	if err := c.store.CreateInstances(ctx, insts, reads); err != nil {
+		owned = c.placementMayBeWritten(insts, err)
 		return false, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
-	persisted = true
+	owned = true
 	c.waits.Done(dep.ID)
 	// Every rank is pushed even when one push fails: the rows are written,
 	// and a rank whose push is skipped would wait for a push nothing else
@@ -305,6 +311,28 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	// replicas>1 deployment cannot stall forever after its first replica.
 	c.q.add(depKey(dep.ID))
 	return true, errors.Join(pushErrs...)
+}
+
+// placementMayBeWritten reports whether a generation whose write failed with
+// err may still have been written, so its reservations are not released: a
+// commit that lost its connection or its leader on the round trip may have
+// committed, and releasing its cards would let the platform lease them again
+// under a live instance. A refusal of the scheduling generation (inside the
+// transaction or before it) wrote nothing; otherwise the rows are looked for,
+// all of a generation or none being written, and a failed look counts as
+// written (the lease is then settled as an orphan if no row appears).
+func (c *Controller) placementMayBeWritten(insts []*store.Instance, err error) bool {
+	if errors.Is(err, store.ErrStaleSchedulingGeneration) {
+		return false
+	}
+	if errors.Is(err, store.ErrStopWriteOutcomeUnknown) {
+		return true
+	}
+	if len(insts) == 0 {
+		return false
+	}
+	_, lookErr := c.store.InstanceByUUID(insts[0].UUID)
+	return !errors.Is(lookErr, store.ErrNotFound)
 }
 
 // planRank assembles and checks one rank of an ordinary or multi-node

@@ -12,8 +12,11 @@ import (
 // placement, so it commits only while this process's scheduling generation is
 // current (commitSchedulingDecision, ADR 0109 decision 2). A term another
 // member's term has superseded gets ErrStaleSchedulingGeneration and writes
-// nothing; the member that leads now decides where the replicas go.
+// nothing; the member that leads now decides where the replicas go. The
+// transaction holds the writer for at most schedulingTransactionTimeout.
 func (s *Store) ScheduleDeploymentReplicaUnits(ctx context.Context, id uint, patch ReplicaUnitsPatch) error {
+	ctx, cancel := context.WithTimeout(ctx, schedulingTransactionTimeout)
+	defer cancel()
 	err := s.commitSchedulingDecision(ctx, func(tx *gorm.DB) error {
 		return setDeploymentReplicaUnits(tx, id, patch)
 	})
@@ -27,6 +30,8 @@ func (s *Store) ScheduleDeploymentReplicaUnits(ctx context.Context, id uint, pat
 // controller (a PD deployment's units moved to other nodes), fenced as
 // ScheduleDeploymentReplicaUnits is.
 func (s *Store) ScheduleDeploymentPlacement(ctx context.Context, id uint, placement, nodeIDs string, nodeID uint) error {
+	ctx, cancel := context.WithTimeout(ctx, schedulingTransactionTimeout)
+	defer cancel()
 	err := s.commitSchedulingDecision(ctx, func(tx *gorm.DB) error {
 		return setDeploymentPlacement(tx, id, placement, nodeIDs, nodeID)
 	})

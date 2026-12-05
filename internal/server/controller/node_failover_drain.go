@@ -184,21 +184,20 @@ func (c *Controller) completeDrainSurge(ctx context.Context, deployment *unitDep
 	}
 	current := c.currentUnits(deployment)
 	var keep []drainSurge
-	changed := false
+	var moved []map[string]any
 	for _, surge := range surges {
 		if !surgeRunning(match, surge) {
 			keep = append(keep, surge)
 			continue
 		}
 		current[surge.Role][surge.Index] = surge.To
-		changed = true
 		params := map[string]any{"unit": surge.Index + 1, store.EventParamNodeUUIDs: nodeUUIDList(append(rankUUIDs(surge.From), rankUUIDs(surge.To)...)...)}
 		if surge.Role != "" {
 			params["role"] = surge.Role
 		}
-		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeDrainMoved, params)
+		moved = append(moved, params)
 	}
-	if !changed {
+	if len(moved) == 0 {
 		return false, nil
 	}
 	if err := c.writeUnits(ctx, dep, deployment, current); err != nil {
@@ -207,6 +206,10 @@ func (c *Controller) completeDrainSurge(ctx context.Context, deployment *unitDep
 		}
 		c.log.Warn("drain move could not be written", "dep", dep.ID, "err", err)
 		return false, nil
+	}
+	// Recorded once the move is written, so a refused one leaves no event.
+	for _, params := range moved {
+		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeDrainMoved, params)
 	}
 	c.failover.setSurges(dep.ID, keep)
 	c.q.add(depKey(dep.ID))

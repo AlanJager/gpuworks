@@ -1,6 +1,7 @@
 package planning
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,34 @@ type Scaling struct {
 	// UCXNetlinkHang is the live UCX hang fact of a node (the hub's); nil
 	// leaves no node out of a PD placement.
 	UCXNetlinkHang UCXNetlinkHangOf
+	// Scheduling says the nodes this scaling picks are a scheduling decision
+	// of the leadership term (the scheduling automation's replica orders):
+	// they are written only while the term's scheduling generation is
+	// current (store.ScheduleDeploymentReplicaUnits, ADR 0109 decision 2),
+	// so a term another member's has superseded does not move the units the
+	// new leader placed. An operator's request leaves it false and is
+	// written as the business write it is. A count alone (a single-node
+	// deployment's) is written either way: it is a compare-and-set on the
+	// count it read, and the new leader places whatever count stands.
+	Scheduling bool
+}
+
+// writeReplicaUnits writes a multi-node deployment's replicas, fenced by
+// the term's scheduling generation when the scaling is a scheduling one.
+func (s Scaling) writeReplicaUnits(id uint, patch store.ReplicaUnitsPatch) error {
+	if s.Scheduling {
+		return s.Store.ScheduleDeploymentReplicaUnits(context.Background(), id, patch)
+	}
+	return s.Store.SetDeploymentReplicaUnits(id, patch)
+}
+
+// writePlacement writes a PD deployment's placement, fenced as
+// writeReplicaUnits is.
+func (s Scaling) writePlacement(id uint, placement, nodeIDs string, nodeID uint) error {
+	if s.Scheduling {
+		return s.Store.ScheduleDeploymentPlacement(context.Background(), id, placement, nodeIDs, nodeID)
+	}
+	return s.Store.SetDeploymentPlacement(id, placement, nodeIDs, nodeID)
 }
 
 // ScaleErrorKind is what a scaling failure is, for the caller's response:
@@ -201,7 +230,7 @@ func (s Scaling) ApplyPDUpdate(dep *store.Deployment, current *PDPlacement, upda
 		primary = nodeIDs[0]
 	}
 	nodeIDsJSON, _ := json.Marshal(nodeIDs)
-	if err := s.Store.SetDeploymentPlacement(dep.ID, encoded, string(nodeIDsJSON), primary); err != nil {
+	if err := s.writePlacement(dep.ID, encoded, string(nodeIDsJSON), primary); err != nil {
 		return nil, err
 	}
 	return next, nil
