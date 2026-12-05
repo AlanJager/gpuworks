@@ -169,6 +169,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
 		r.forward.trust = a.proxyTrust
+		r.forward.readiness = newMemberReadiness(a.store, a.log)
 		// Routes follow the membership the material proof keeps
 		// confirming, not the members of the moment the database opened.
 		st := a.store

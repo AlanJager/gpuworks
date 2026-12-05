@@ -19,6 +19,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -331,4 +332,50 @@ func memberHealthEntry(t *testing.T, st *store.Store, signer *auth.TokenSigner, 
 	member := &App{store: st}
 	member.ha = &memberRuntime{business: member, refusals: refusals}
 	return member, member.memberHandler(api.Router(api.Deps{Store: st, AuthSigner: signer, Health: api.HealthHooks{MemberAnswers: member.memberHealthAnswers()}}))
+}
+
+// A member whose database node has lost the majority answers readyz 503
+// no_known_leader (ADR 0109 decision 14), so its authenticated health does not
+// say it is ready or an entry candidate either (GWKS-674); a node that knows
+// its leader again, or one that is no voter, leaves both as they were.
+func TestMemberHealthFollowsTheNodeLeaderVerdict(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "member.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	st.SetLocalSchedulingLeader(func(context.Context) (bool, error) { return false, nil })
+	signer, token := memberAdminSession(t, st, "node-leader")
+	refusals, _ := newTestRefusals(time.Nanosecond)
+	member, entry := memberHealthEntry(t, st, signer, refusals)
+	now := time.Now()
+	var node atomic.Pointer[cluster.NodeLeader]
+	node.Store(&cluster.NodeLeader{Known: true})
+	runtime := member.ha.(*memberRuntime)
+	runtime.forward = &memberForward{readiness: &memberReadiness{
+		node: func() cluster.NodeLeader { return *node.Load() },
+		hold: 2 * time.Second,
+		now:  func() time.Time { return now },
+	}}
+	for _, tc := range []struct {
+		name  string
+		node  cluster.NodeLeader
+		ready bool
+	}{
+		{"a node that knows its leader", cluster.NodeLeader{Known: true}, true},
+		{"a node within the hold", cluster.NodeLeader{Since: now.Add(-time.Second)}, true},
+		{"a node past the hold", cluster.NodeLeader{Since: now.Add(-3 * time.Second)}, false},
+		{"a node that stepped down for want of a majority", cluster.NodeLeader{Since: now, NoMajority: true}, false},
+		{"a node that is no voter", cluster.NodeLeader{Since: now.Add(-time.Hour), NonVoter: true}, true},
+	} {
+		node.Store(&tc.node)
+		got := readEntryHealth(t, entry, token)
+		if !got.Live || got.BusinessReady != tc.ready || got.EntryCandidate != tc.ready || got.Schedulable {
+			t.Errorf("%s: %+v, want business_ready and entry_candidate %t", tc.name, got, tc.ready)
+		}
+	}
 }

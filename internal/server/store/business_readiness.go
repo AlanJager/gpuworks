@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
 
 // CheckBusinessReads exercises the settings, node and login tables.
@@ -16,7 +18,13 @@ func (s *Store) CheckBusinessReads(ctx context.Context) error {
 		return err
 	}
 	// Store holds mutexes, so this read uses its own value instead of copying s.
-	scoped := &Store{db: s.db.WithContext(ctx)}
+	// A replicated store reads on connections of its own, never behind the
+	// business pool's statements (ADR 0109 decision 14).
+	db := s.db
+	if s.readinessDB != nil {
+		db = s.readinessDB
+	}
+	scoped := &Store{db: db.WithContext(ctx)}
 	if err := scoped.RequireServingMaintenancePhase(ctx); err != nil {
 		return err
 	}
@@ -40,4 +48,14 @@ func (s *Store) CheckBusinessReads(ctx context.Context) error {
 		return err
 	}
 	return ctx.Err()
+}
+
+// DatabaseNodeLeader is what this member's own database node says about its
+// leader (ADR 0109 decision 14); a store without a node of its own always
+// knows one. It does no I/O.
+func (s *Store) DatabaseNodeLeader() cluster.NodeLeader {
+	if s == nil || s.nodeLeader == nil {
+		return cluster.NodeLeader{Known: true}
+	}
+	return s.nodeLeader()
 }

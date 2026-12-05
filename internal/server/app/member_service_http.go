@@ -121,9 +121,10 @@ func (a *App) memberHealthAnswers() func(context.Context) dto.MemberAnswers {
 	return func(ctx context.Context) dto.MemberAnswers {
 		service := a.memberService(ctx, true)
 		// The member does not say it is ready while its readiness says it
-		// is not (GWKS-674): readiness refuses for the forward path, and
-		// inside the proof's readiness margin (ADR 0109 decisions 3 and 10).
-		ready := service.BusinessReady && runtime.forward.businessRefusal() == "" && runtime.gate.proofReady()
+		// is not (GWKS-674): readiness refuses for the forward path, inside
+		// the proof's readiness margin, and while its database node has lost
+		// the majority (ADR 0109 decisions 3, 10 and 14).
+		ready := service.BusinessReady && runtime.forward.businessRefusal() == "" && runtime.gate.proofReady() && !runtime.forward.readinessNodeLost()
 		answers := dto.MemberAnswers{
 			Live:           service.Live,
 			BusinessReady:  ready,
