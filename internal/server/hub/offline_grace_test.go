@@ -35,10 +35,24 @@ func (o *fakeObservations) Latest() (uint64, bool) {
 
 // observe records one observation, started and answered now.
 func (o *fakeObservations) observe(self bool) {
+	o.answer(o.start(), self)
+}
+
+// start begins an attempt and returns its number, as observeLeaderOnce
+// numbers each attempt when it begins.
+func (o *fakeObservations) start() uint64 {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.started++
-	o.latest, o.self = o.started, self
+	return o.started
+}
+
+// answer records attempt seq's successful answer. An attempt that fails is
+// started and never answered: Latest keeps the last success.
+func (o *fakeObservations) answer(seq uint64, self bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.latest, o.self = seq, self
 }
 
 // graceClock is the hub's clock in these tests: the expiry scan runs by
@@ -77,7 +91,6 @@ func newGraceMember(t *testing.T, grace time.Duration) *graceMember {
 	m := &graceMember{h: h, obs: &fakeObservations{}, clock: &graceClock{now: time.Now()}}
 	// The grace and the gateway's wait read the same clock: the end recorded
 	// as last-seen is measured against it (Reconnecting).
-	h.offline.clock = m.clock.Now
 	h.now = m.clock.Now
 	h.SetReconnectGrace(ReconnectGraceConfig{Grace: grace, ObserveWithin: 3 * time.Second, Observations: m.obs})
 	m.uuid, m.token = newTestNode(t, h.store)
@@ -259,7 +272,7 @@ func TestARegistrationWaitsForAnOfflineWriteInFlight(t *testing.T) {
 	if rec.writing {
 		t.Fatal("a cluster record was claimed by its owner")
 	}
-	if !g.markFenced("n1", rec) {
+	if !g.markFenced("n1", rec, func() {}) {
 		t.Fatal("the record was not there to mark")
 	}
 	g.mu.Lock()
@@ -291,7 +304,7 @@ func TestARegistrationWaitsForAnOfflineWriteInFlight(t *testing.T) {
 	if again, had := g.takeLocked("n1"); again != nil || !had {
 		t.Fatal("the registration waited for a record not in flight, or found none")
 	}
-	if g.markFenced("n1", rec) {
+	if g.markFenced("n1", rec, func() { t.Fatal("a canceled record queued its end") }) {
 		t.Fatal("a canceled record was marked fenced")
 	}
 }
@@ -336,7 +349,7 @@ func TestDueOfflineWritesAreBatched(t *testing.T) {
 	h := newTestHub(t)
 	obs := &fakeObservations{}
 	clock := &graceClock{now: time.Unix(1000, 0)}
-	h.offline.clock = clock.Now
+	h.now = clock.Now
 	h.SetReconnectGrace(ReconnectGraceConfig{Grace: time.Second, ObserveWithin: time.Second, Observations: obs})
 	const nodes = 1000
 	for i := range nodes {
@@ -350,7 +363,7 @@ func TestDueOfflineWritesAreBatched(t *testing.T) {
 		h.mu.Lock()
 		rec := h.offline.placeLocked(&Session{NodeUUID: n.UUID}, clock.Now(), time.Second)
 		h.mu.Unlock()
-		h.offline.markFenced(n.UUID, rec)
+		h.offline.markFenced(n.UUID, rec, func() {})
 	}
 	clock.advance(time.Second)
 	h.writeDueOffline() // due: notes the observations started so far
@@ -393,10 +406,118 @@ func TestTheScanWaitsForTheOwnerToFenceItsReports(t *testing.T) {
 			t.Fatal("the scan claimed a record whose owner had not fenced its reports")
 		}
 	}
-	g.markFenced("n1", rec)
+	g.markFenced("n1", rec, func() {})
 	g.claimDue(at.Add(time.Minute), nodeQueueBatchMax, none) // due: notes the observations so far
 	obs.observe(true)
 	if claimed, _ := g.claimDue(at.Add(time.Minute), nodeQueueBatchMax, none); claimed["n1"] != rec {
 		t.Fatal("the fenced record was not claimed after an observation of this member leading")
 	}
+}
+
+// Only an observation that started after the deadline counts: one answered
+// before it, a failed attempt, and one that started before the deadline and
+// answers after it all say nothing about who leads now (ADR 0110 decision
+// 12.6).
+//
+//	go test ./internal/server/hub -count=1 -run '^TestOnlyAnObservationStartedAfterTheDeadlineCounts$'
+func TestOnlyAnObservationStartedAfterTheDeadlineCounts(t *testing.T) {
+	obs := &fakeObservations{}
+	g := offlineGrace{cfg: ReconnectGraceConfig{Grace: time.Second, ObserveWithin: 3 * time.Second, Observations: obs}}
+	at := time.Unix(100, 0)
+	none := func(string) bool { return false }
+	rec := g.placeLocked(&Session{NodeUUID: "n1"}, at, time.Second)
+	g.markFenced("n1", rec, func() {})
+	obs.observe(true)         // answered before the deadline
+	straddling := obs.start() // starts before the deadline
+	due := at.Add(time.Second)
+	if claimed, _ := g.claimDue(due, nodeQueueBatchMax, none); len(claimed) != 0 {
+		t.Fatal("the first due scan claimed on an observation answered before the deadline")
+	}
+	obs.start() // fails: never answered
+	if claimed, _ := g.claimDue(due.Add(time.Second), nodeQueueBatchMax, none); len(claimed) != 0 {
+		t.Fatal("the scan claimed with no observation started after the deadline")
+	}
+	obs.answer(straddling, true) // answers after the deadline
+	if claimed, _ := g.claimDue(due.Add(2*time.Second), nodeQueueBatchMax, none); len(claimed) != 0 {
+		t.Fatal("the scan claimed on an observation that started before the deadline")
+	}
+	obs.observe(true)
+	if claimed, _ := g.claimDue(due.Add(2*time.Second), nodeQueueBatchMax, none); claimed["n1"] != rec {
+		t.Fatal("an observation started after the deadline that saw this member leading did not count")
+	}
+}
+
+// A registration that arrives while the scan writes the node offline waits
+// for that write: the online write lands after it, whatever the order, and
+// the registration does not answer before (ADR 0110 decision 12.4).
+//
+//	go test ./internal/server/hub -count=1 -run '^TestARegistrationDuringTheOfflineWriteLandsOnline$'
+func TestARegistrationDuringTheOfflineWriteLandsOnline(t *testing.T) {
+	m := newGraceMember(t, 20*time.Second)
+	writing, release := make(chan struct{}), make(chan struct{})
+	m.h.offline.write = func(lastSeen map[string]time.Time) error {
+		close(writing)
+		<-release
+		return m.h.store.SetNodesOfflineAt(lastSeen)
+	}
+	drop := m.connect(t)
+	drop()
+	m.clock.advance(20 * time.Second)
+	m.h.writeDueOffline()
+	m.obs.observe(true)
+	scanned := make(chan struct{})
+	go func() { defer close(scanned); m.h.writeDueOffline() }()
+	<-writing
+	registered := make(chan struct{})
+	go func() { defer close(registered); m.connect(t) }()
+	waitFor(t, sessionEndWait, func() bool { return m.h.session(m.uuid) != nil }, "the registration to reach the table")
+	select {
+	case <-registered:
+		t.Fatal("the registration answered before the offline write in flight landed")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	<-scanned
+	<-registered
+	if n := m.node(t); n.State != store.NodeStateOnline {
+		t.Fatalf("the node is %s: the offline write landed after the registration", n.State)
+	}
+}
+
+// A registration drops the end still queued as the node's last-seen time: a
+// late heartbeat-queue write must not pull last_seen_at back to the end of
+// the session the agent replaced (ADR 0110 decision 12.5).
+//
+//	go test ./internal/server/hub -count=1 -run '^TestARegistrationDropsTheQueuedEndTime$'
+func TestARegistrationDropsTheQueuedEndTime(t *testing.T) {
+	h := newTestHub(t)
+	clock := &graceClock{now: time.Now()}
+	h.now = clock.Now
+	h.SetReconnectGrace(ReconnectGraceConfig{Grace: 20 * time.Second, ObserveWithin: 3 * time.Second, Observations: &fakeObservations{}})
+	uuid, _ := newTestNode(t, h.store)
+	ended := clock.Now()
+	old := ctrlSessionWithID(t, h, uuid, "old")
+	h.register(old)
+	old.End(retireSessionClosed)
+	h.deregister(old) // touchQ is not running: the end stays queued
+	if !queuedTouch(h, uuid) {
+		t.Fatal("the end was not queued as the node's last-seen time")
+	}
+	clock.advance(5 * time.Second)
+	next := ctrlSessionWithID(t, h, uuid, "next")
+	h.register(next)
+	t.Cleanup(func() { h.deregister(next); next.End(endRevoked) })
+	if queuedTouch(h, uuid) {
+		t.Fatal("the registration left the old end queued; a late write would pull last_seen_at back to it")
+	}
+	if n, err := h.store.NodeByUUID(uuid); err != nil || n.LastSeenAt == nil || !n.LastSeenAt.After(ended) {
+		t.Fatalf("last seen %v after the registration, want after the end %v (%v)", n.LastSeenAt, ended, err)
+	}
+}
+
+func queuedTouch(h *Hub, uuid string) bool {
+	h.touchQ.mu.Lock()
+	defer h.touchQ.mu.Unlock()
+	_, ok := h.touchQ.pending[uuid]
+	return ok
 }
