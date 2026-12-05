@@ -160,6 +160,15 @@ jobs:
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/selfinstall.test" ./internal/server/selfinstall
           cd internal/server/selfinstall
           sudo GPUWORKS_TEST_STRICT=1 "$RUNNER_TEMP/selfinstall.test" -test.count=1 -test.run '^TestInterruptedRootRestoreIsFinishedByTheServiceAccount$' -test.v
+      # A forwarded current data lane is judged by its leg to the forwarding
+      # member (docs/adr/0110 decision 10.6): real TCP legs in a private
+      # network namespace, cut with iptables, which needs root.
+      - name: Forwarded data lane judged on real TCP legs
+        if: matrix.shard == 1
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/hub.test" ./internal/server/hub
+          cd internal/server/hub
+          sudo GPUWORKS_TEST_STRICT=1 "$RUNNER_TEMP/hub.test" -test.count=1 -test.run '^(TestARelayedLaneOnAStalledAgentLinkIsJudgedByItsLegToTheForwardingMember|TestEachLegSignalKeepsARelayedLaneAlone|TestABusyLaneCutDuringAPingIsJudgedATimeoutAfterTheCut)$' -test.v
 
   # Everything else in the core gate that is not the unit suite, in one job:
   # each step takes seconds to a few minutes, and a job of its own per step
