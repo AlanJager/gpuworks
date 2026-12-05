@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -259,5 +260,28 @@ func TestALostTermStillRunningIsRefusedAsStale(t *testing.T) {
 	}
 	if len(hold.reserved) != 1 || len(hold.released) != 1 || hold.released[0].InstanceUUID != hold.reserved[0].InstanceUUID {
 		t.Fatalf("reserved %+v released %+v, want the one hold released", hold.reserved, hold.released)
+	}
+}
+
+// A placement whose commit's outcome is unknown keeps its reservations: the
+// rows may stand, and releasing their cards would let the platform lease them
+// again under a live instance. A stale refusal or any other failure wrote
+// nothing and releases them (GWKS-785).
+//
+//	go test ./internal/server/controller -count=1 -run '^TestOnlyAnUnknownCommitKeepsAPlacementsHold$'
+func TestOnlyAnUnknownCommitKeepsAPlacementsHold(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		keep bool
+	}{
+		{fmt.Errorf("deployment 1 placement: %w", fmt.Errorf("%w: bad connection", store.ErrPlacementOutcomeUnknown)), true},
+		{fmt.Errorf("%w: bad connection", store.ErrStopWriteOutcomeUnknown), true},
+		{fmt.Errorf("deployment 1 placement: %w", store.ErrStaleSchedulingGeneration), false},
+		{context.Canceled, false},
+		{errors.New("UNIQUE constraint failed: instances.uuid"), false},
+	} {
+		if got := placementMayBeWritten(c.err); got != c.keep {
+			t.Errorf("placementMayBeWritten(%v) = %v, want %v", c.err, got, c.keep)
+		}
 	}
 }

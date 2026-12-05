@@ -289,7 +289,7 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	// current; a term another member's has superseded gets
 	// store.ErrStaleSchedulingGeneration, and its reservations are released.
 	if err := c.store.CreateInstances(ctx, insts, reads); err != nil {
-		owned = c.placementMayBeWritten(insts, err)
+		owned = placementMayBeWritten(err)
 		return false, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
 	owned = true
@@ -317,22 +317,12 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 // err may still have been written, so its reservations are not released: a
 // commit that lost its connection or its leader on the round trip may have
 // committed, and releasing its cards would let the platform lease them again
-// under a live instance. A refusal of the scheduling generation (inside the
-// transaction or before it) wrote nothing; otherwise the rows are looked for,
-// all of a generation or none being written, and a failed look counts as
-// written (the lease is then settled as an orphan if no row appears).
-func (c *Controller) placementMayBeWritten(insts []*store.Instance, err error) bool {
-	if errors.Is(err, store.ErrStaleSchedulingGeneration) {
-		return false
-	}
-	if errors.Is(err, store.ErrStopWriteOutcomeUnknown) {
-		return true
-	}
-	if len(insts) == 0 {
-		return false
-	}
-	_, lookErr := c.store.InstanceByUUID(insts[0].UUID)
-	return !errors.Is(lookErr, store.ErrNotFound)
+// under a live instance. The store tells that failure apart
+// (store.ErrPlacementOutcomeUnknown); any other failure, a refusal of the
+// scheduling generation included, wrote nothing. Nothing is read back: a
+// commit still on its way may not be visible yet.
+func placementMayBeWritten(err error) bool {
+	return errors.Is(err, store.ErrPlacementOutcomeUnknown) || errors.Is(err, store.ErrStopWriteOutcomeUnknown)
 }
 
 // planRank assembles and checks one rank of an ordinary or multi-node

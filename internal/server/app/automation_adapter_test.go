@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -403,5 +404,23 @@ func TestAWakeLeavesTheCardsAPlacementWaitsFor(t *testing.T) {
 	}
 	if woken, err := adapter.WakeWaiting(dep.ID, []string{"auto-1"}); err != nil || len(woken) != 1 {
 		t.Fatalf("waiting wake past a lower placement = %v err=%v", woken, err)
+	}
+}
+
+// A replica order whose nodes were refused as a stale scheduling generation
+// is the order cut short by a new leadership term (automation.ErrOrderCut),
+// which the automation neither records as failed nor repeats (GWKS-785).
+func TestAReplicaOrderRefusedAsStaleIsCutShort(t *testing.T) {
+	adapter, _, dep := automationFixture(t)
+	adapter.scale = func(uint, string, int) error {
+		return fmt.Errorf("deployment placement: %w", store.ErrStaleSchedulingGeneration)
+	}
+	err := adapter.ScaleReplicas(dep.ID, "", 2)
+	if !errors.Is(err, automation.ErrOrderCut) || !errors.Is(err, store.ErrStaleSchedulingGeneration) {
+		t.Fatalf("a stale refusal = %v, want the order cut short", err)
+	}
+	adapter.scale = func(uint, string, int) error { return store.ErrNotFound }
+	if err := adapter.ScaleReplicas(dep.ID, "", 2); errors.Is(err, automation.ErrOrderCut) {
+		t.Fatalf("another failure taken as cut short: %v", err)
 	}
 }

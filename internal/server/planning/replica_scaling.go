@@ -35,9 +35,8 @@ type Scaling struct {
 	// current (store.ScheduleDeploymentReplicaUnits, ADR 0109 decision 2),
 	// so a term another member's has superseded does not move the units the
 	// new leader placed. An operator's request leaves it false and is
-	// written as the business write it is. A count alone (a single-node
-	// deployment's) is written either way: it is a compare-and-set on the
-	// count it read, and the new leader places whatever count stands.
+	// written as the business write it is. A single-node deployment's count
+	// is fenced the same way (store.ScheduleDeploymentReplicas).
 	Scheduling bool
 }
 
@@ -161,6 +160,9 @@ func (s Scaling) ScaleScheduled(deploymentID uint, role string, replicas int) er
 			return err
 		}
 		return s.ApplyReplicaUnits(dep, units)
+	}
+	if s.Scheduling {
+		return s.Store.ScheduleDeploymentReplicas(context.Background(), dep.ID, dep.Replicas, replicas)
 	}
 	return s.Store.ScaleDeploymentReplicas(dep.ID, dep.Replicas, replicas, nil)
 }
