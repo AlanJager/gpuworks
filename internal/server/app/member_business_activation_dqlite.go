@@ -42,6 +42,9 @@ func (a *App) activateClosedBusiness(ctx context.Context) (resultErr error) {
 		g.phaseMu.Unlock()
 		return errors.New("business activation was withdrawn")
 	}
+	// The request set exists before the member route serves this
+	// generation, so a forwarded request is counted from its first moment.
+	g.requests = newGenerationRequests(a.businessHTTP.refusals)
 	a.startGenerationSessions(staged.hub)
 	staged.proxy.Start()
 	g.started = true
@@ -87,7 +90,6 @@ func (a *App) activateClosedBusiness(ctx context.Context) (resultErr error) {
 		g.phaseMu.Unlock()
 		return errors.New("business activation was withdrawn")
 	}
-	g.requests = newGenerationRequests(a.businessHTTP.refusals)
 	a.businessHTTP.setBusinessHandler(g.requests.handler(staged.http.Handler))
 	g.phaseMu.Unlock()
 	return nil
