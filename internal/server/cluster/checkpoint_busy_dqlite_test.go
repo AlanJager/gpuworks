@@ -294,7 +294,7 @@ func TestStopDeadlineDoesNotCutACheckpointWait(t *testing.T) {
 	if err := pool.PingContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	BoundConnectsForStop(pool, time.Now().Add(-time.Minute))
+	BoundConnectsForStop(pool, time.Now().Add(-time.Minute), time.Now().Add(time.Hour))
 
 	refusals.arm(sqlPrefix("COMMIT"), 5)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

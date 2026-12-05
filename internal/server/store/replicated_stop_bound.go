@@ -95,19 +95,19 @@ func (g *writerGuard) reportStop() {
 // BoundForStop begins a requested stop for the Store's replicated pools:
 // from the deadline on, a call that waits for a database leader (a leader
 // search, or the writer admission queue) is given up, the ones already
-// waiting included, and fails with ErrStopWriteNotSent for a write. A call
-// on a connection to a leader is never cut, so with a majority every write
-// the stop makes is made. A member calls it when a requested stop begins,
-// before it stops its work. A Store that is not replicated has no such wait
-// and ignores it.
-func (s *Store) BoundForStop(deadline time.Time) {
+// waiting included, and fails with ErrStopWriteNotSent for a write; no
+// such wait lasts past end (cluster.StopDeadline). A call on a connection to
+// a leader is never cut, so with a majority every write the stop makes is
+// made. A member calls it when a requested stop begins, before it stops its
+// work. A Store that is not replicated has no such wait and ignores it.
+func (s *Store) BoundForStop(deadline, end time.Time) {
 	if s == nil || s.writerGuard == nil {
 		return
 	}
 	s.writerGuard.stopped.begun.Store(true)
 	pools, _ := rawPools(s.db, s.schedulingDB)
 	for _, pool := range pools {
-		cluster.BoundConnectsForStop(pool, deadline)
+		cluster.BoundConnectsForStop(pool, deadline, end)
 	}
 }
 

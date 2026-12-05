@@ -29,6 +29,14 @@ func notSent(err error) error {
 	return fmt.Errorf("%w: %w", ErrStopNotSent, err)
 }
 
+// errSearchAbandoned is what a leader search the stop gave up while the
+// client was still searching returns; the client's call finishes on its own.
+var errSearchAbandoned = errors.New("leader search given up while the database client was still searching")
+
+// errSearchNotBegun is why a leader search the stop had already given up
+// before it began made no attempt.
+var errSearchNotBegun = errors.New("no leader search made: the stop already found no database leader")
+
 // errWriterQueue is what a write cut in the writer admission queue was
 // waiting for.
 var errWriterQueue = errors.New("waiting for the database writer")
@@ -99,19 +107,63 @@ func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), er
 // Connect searches for the leader; once the member stops, the search is
 // given up as StopDeadline says and fails with ErrStopNotSent. A connection
 // it returns is never cut by the stop.
+//
+// A search the stop gives up returns when it is given up (within a poll),
+// not when the database client returns: every go-dqlite client sleeps its
+// backoff between attempts without watching its context (200 ms doubling to
+// 1 s), and the unpatched v3.0.4 client also lets an attempt already
+// waiting on a member's answer end only with that answer or the attempt's
+// own timeout (15 s). The client's call is left to finish on its own; it
+// holds no slot of the pool. A connection it still returns (the leader was
+// found before the cut and the connection was being opened) is closed and
+// shows there is a leader, see StopDeadline.foundLeader.
 func (c *transactionSQLConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	search, done, cut := c.stop.boundLeaderWait(ctx, true)
-	conn, err := c.Connector.Connect(search)
+	if cut() {
+		// Given up before it began (the stop found no leader and its end
+		// is past): the client would still make an attempt and sleep its
+		// first backoff before it looked at the context.
+		done()
+		return nil, notSent(errSearchNotBegun)
+	}
+	type answer struct {
+		conn driver.Conn
+		err  error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		conn, err := c.Connector.Connect(search)
+		answered <- answer{conn, err}
+	}()
+	var got answer
+	select {
+	case got = <-answered:
+	case <-search.Done():
+		if cut() {
+			done()
+			go func() {
+				if late := <-answered; late.conn != nil {
+					_ = late.conn.Close()
+					c.stop.foundLeader()
+				}
+			}()
+			return nil, notSent(errSearchAbandoned)
+		}
+		// The caller's own end: the client returns on it as it always has.
+		got = <-answered
+	}
+	conn, err := got.conn, got.err
 	ended := search.Err() != nil
 	done()
 	if err != nil && cut() {
 		return nil, notSent(err)
 	}
-	if !ended {
+	if err == nil || !ended {
 		// The search ended on an answer (a connection, or an error of the
 		// leader's own), not on its context: there is a leader, whatever an
-		// earlier search concluded.
-		c.stop.leaderless.Store(false)
+		// earlier search concluded. A connection proves it even when the
+		// stop cut the search in the moment it returned.
+		c.stop.foundLeader()
 	}
 	return wrapTransactionSQLConn(conn, err)
 }
