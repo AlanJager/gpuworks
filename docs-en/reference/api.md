@@ -407,7 +407,9 @@ Stopping cancels the nodes that have not started: queued ones, and those still d
 `q` matches node names, hostnames, and UUIDs. `state` indicates only the agent connection state: `online`, `offline`, or `connecting`;
 accelerator problems do not change it. Sortable columns are `name`, `state`, `agent_version`, `gpu_count`, `cpu_cores`, `mem_total`, and `created_at`.
 
-With pagination, node objects omit `topology` (topology) and `path_usage` (path usage); see `GET /api/v1/nodes/{uuid}` for details.
+With pagination, node objects omit `topology` (topology) and `path_usage` (path usage); see `GET /api/v1/nodes/{uuid}` carries `container_resource_limits`, whether the node can enforce inference container CPU and memory limits (ADR 0121), read from the agent's live connection and not stored: `status` is `supported` (the agent declared `launch.resource_limits`), `unsupported` (`code` is the reason the agent reported, `RESOURCE_LIMITS_RUNTIME_UNSUPPORTED` or `RESOURCE_LIMITS_CGROUP_UNAVAILABLE`, with the node's runtime in `params.runtime`, or `AGENT_UPGRADE_REQUIRED` for an agent too old to report one) or `unknown` (the node is offline). A deployment with limits is not placed on an `unsupported` node. The node list does not carry the field.
+
+`GET /api/v1/nodes/{uuid}` for details.
 Paginated responses also include two fields unaffected by filters: `all`, the total number of nodes, and `labels`, user labels across all nodes, in the form `[{"key", "values"}]`.
 
 Filter by labels using `label=key=value`, which can be repeated. Multiple values for the same key use OR; different keys use AND,
@@ -3126,7 +3128,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 7e0e5ac2a4d5d4d48a7a029e0d2800a700aa47c593c4d6abaf43f8e2b30a13a9 ### Change the Management Node Address -->
 <!-- translation-source-sha256: 96787df8c0b929736a27c091821dc3f9357db3edc9c8205d82fb5faf2b93db61 ### Change the Address of a Server-Dialed Node -->
 <!-- translation-source-sha256: fce169a4cb7bee2f56727bb980cfdae24b94c38dfa145e356f59cd220e7c594a ### SSH Checks and Installation -->
-<!-- translation-source-sha256: aa00b08b5098c0358cf7fc4a1837bfeddfd38e55bc7e046680c50493b0c03f66 ### Node Scheduling and Accelerator Switching -->
+<!-- translation-source-sha256: 768587b9e56e4ee5ce4b0d2a61012ec3ddd9a1052572c009e1285bfad86645f1 ### Node Scheduling and Accelerator Switching -->
 <!-- translation-source-sha256: b4e11dbe33d4099c767c7382b562dcb10ba534decc2f13323aff9b76eaaa6000 ### Node Labels: Written and Generated -->
 <!-- translation-source-sha256: 7cdac56e049a71eb8aaeca29ff709ced9e40da396c1e16f04f9f260f98721572 ## Kubernetes (Cluster Connection) -->
 <!-- translation-source-sha256: 146f9e0fd42298bc13935db9fcbba8b68e20b2b467b335eef6ffad44fcc40eca ## Slurm (Cluster Connection) -->
