@@ -327,7 +327,7 @@ The GWKS-473 implementation review found this gap. A run that loads through the 
    |---|---|---|
    | `token_expired` | The session token is past its signed lifetime | Sign in again and run it again |
    | `token_invalid` | The session token's signature or content no longer verifies (for example, the server's key changed) | Sign in again and run it again |
-   | `session_ended` | The sign-in session the token carries no longer exists: signed out, or idle or absolute timeout | Sign in again and run it again |
+   | `session_ended` | The sign-in session the token carries no longer exists: signed out, idle or absolute timeout, or deleted with the rest when the account was disabled or locked (so a session-token run reads this reason in those two cases) | Sign in again and run it again; if sign-in fails, ask an administrator to enable or unlock the account |
    | `platform_token_invalid` | The platform token expired or was deleted (authentication does not tell the two apart) | Run it again with a valid platform token |
    | `account_disabled` | The account is disabled | Ask an administrator to enable the account, then run it again |
    | `account_locked` | The account is locked | Run it again once the account is unlocked |
@@ -357,4 +357,4 @@ Verification: an expired session token, a bad signature, a signed-out or timed-o
 <!-- translation-source-sha256: 767b928a06fd146c8c5b170c6c306139f52049d6dd6abcf8b1ee522d6d76e941 ## Consequences -->
 <!-- translation-source-sha256: b5461af5abdf3bbb4049b1912127cd30e02c9ba0f69adb53ca1f3718a15cb052 ## Verification -->
 <!-- translation-source-sha256: cdf5e53ff1b2ca9baf4f8fa2610755d2b71700eb31e2e9d252927dfd2b71c19e ## Implementation -->
-<!-- translation-source-sha256: 143c3aa23bbf9361efde177be3ebcb36e2a798672c3027ce5a55b1a43624f74b ## Amendment (2026-12-04): Admission Checks the Credential Stored for a Run That Loads Through the Gateway -->
+<!-- translation-source-sha256: 34d3e89828f7fc2364faa8ed611f5d00b6466d7469641ae9a7b7ca4042cb48f3 ## Amendment (2026-12-04): Admission Checks the Credential Stored for a Run That Loads Through the Gateway -->
