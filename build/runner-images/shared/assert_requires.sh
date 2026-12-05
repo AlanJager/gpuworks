@@ -116,11 +116,23 @@ print(','.join(sorted(set(v.values()))) if len(set(v.values())) > 1 else '')
 # Qwen-Audio-Jev。推理代码随权重仓库（Laya 是 PyPI 包 laya），镜像要保证的是它们依赖的东西：
 # Python ≥3.12（Intern-Decision 的 inference.py 用了 3.12 的 f-string 语法）、钉住版本的 torch 与
 # transformers、Intern-Decision 用的 Qwen3_5ForConditionalGeneration / AutoProcessor / Pillow、
-# laya.load，以及 Qwen-Audio-Jev 权重仓库里 modeling_jev.py 按模块路径 import 的类：
-# Tiny 用 Qwen3_5TextModel + Qwen3_5MoeTextModel，35B 用 Qwen3_5TextModel + Qwen3_5MoeForCausalLM，
-# 两者都用 PreTrainedModel 与 transformers.utils.ModelOutput。路径照 modeling_jev.py 写，
-# 换 transformers 版本时类挪了模块也要在这里失败，而不是到加载权重时才失败。
+# laya.load，以及 Qwen-Audio-Jev 权重仓库里三个 checkpoint 模块（configuration_jev.py、audio_jev.py、
+# modeling_jev.py）按模块路径 import 的类：configuration_jev 用 PreTrainedConfig 与 Qwen3.5 /
+# Qwen3.5-MoE 的 TextConfig；audio_jev 用 Qwen3 的 Config、DecoderLayer、RMSNorm、RotaryEmbedding；
+# modeling_jev 在 Tiny 用 Qwen3_5TextModel + Qwen3_5MoeTextModel，35B 用 Qwen3_5TextModel +
+# Qwen3_5MoeForCausalLM，两者都用 PreTrainedModel 与 transformers.utils.ModelOutput。路径照这三个
+# 文件写，换 transformers 版本时类挪了模块也要在这里失败，而不是到加载权重时才失败。
 SYSTEMONE_JEV_IMPORTS=(
+    # configuration_jev.py
+    "transformers:PreTrainedConfig"
+    "transformers.models.qwen3_5.configuration_qwen3_5:Qwen3_5TextConfig"
+    "transformers.models.qwen3_5_moe.configuration_qwen3_5_moe:Qwen3_5MoeTextConfig"
+    # audio_jev.py
+    "transformers.models.qwen3.configuration_qwen3:Qwen3Config"
+    "transformers.models.qwen3.modeling_qwen3:Qwen3DecoderLayer"
+    "transformers.models.qwen3.modeling_qwen3:Qwen3RMSNorm"
+    "transformers.models.qwen3.modeling_qwen3:Qwen3RotaryEmbedding"
+    # modeling_jev.py
     "transformers:PreTrainedModel"
     "transformers.utils:ModelOutput"
     "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5TextModel"

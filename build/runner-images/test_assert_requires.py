@@ -22,12 +22,22 @@ COMPLETE_STACK = {
         class AutoTokenizer: pass
         class Qwen3_5ForConditionalGeneration: pass
         class PreTrainedModel: pass
+        class PreTrainedConfig: pass
     """,
     "transformers/utils/__init__.py": "class ModelOutput: pass\n",
     "transformers/models/__init__.py": "",
+    "transformers/models/qwen3/__init__.py": "",
+    "transformers/models/qwen3/configuration_qwen3.py": "class Qwen3Config: pass\n",
+    "transformers/models/qwen3/modeling_qwen3.py": """
+        class Qwen3DecoderLayer: pass
+        class Qwen3RMSNorm: pass
+        class Qwen3RotaryEmbedding: pass
+    """,
     "transformers/models/qwen3_5/__init__.py": "",
+    "transformers/models/qwen3_5/configuration_qwen3_5.py": "class Qwen3_5TextConfig: pass\n",
     "transformers/models/qwen3_5/modeling_qwen3_5.py": "class Qwen3_5TextModel: pass\n",
     "transformers/models/qwen3_5_moe/__init__.py": "",
+    "transformers/models/qwen3_5_moe/configuration_qwen3_5_moe.py": "class Qwen3_5MoeTextConfig: pass\n",
     "transformers/models/qwen3_5_moe/modeling_qwen3_5_moe.py": """
         class Qwen3_5MoeTextModel: pass
         class Qwen3_5MoeForCausalLM: pass
@@ -37,14 +47,37 @@ COMPLETE_STACK = {
     "laya/agent.py": "",
 }
 
+# What the three pinned checkpoint modules import from transformers by module path.
+JEV_CONFIGURATION = ("transformers:PreTrainedConfig",
+                     "transformers.models.qwen3_5.configuration_qwen3_5:Qwen3_5TextConfig",
+                     "transformers.models.qwen3_5_moe.configuration_qwen3_5_moe:Qwen3_5MoeTextConfig")
+JEV_AUDIO = ("transformers.models.qwen3.configuration_qwen3:Qwen3Config",
+             "transformers.models.qwen3.modeling_qwen3:Qwen3DecoderLayer",
+             "transformers.models.qwen3.modeling_qwen3:Qwen3RMSNorm",
+             "transformers.models.qwen3.modeling_qwen3:Qwen3RotaryEmbedding")
 JEV_TINY = ("transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5TextModel",
             "transformers.models.qwen3_5_moe.modeling_qwen3_5_moe:Qwen3_5MoeTextModel")
 JEV_35B = ("transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5TextModel",
            "transformers.models.qwen3_5_moe.modeling_qwen3_5_moe:Qwen3_5MoeForCausalLM")
 JEV_SHARED = ("transformers:PreTrainedModel", "transformers.utils:ModelOutput")
+JEV_IMPORTS = sorted(set(JEV_CONFIGURATION + JEV_AUDIO + JEV_TINY + JEV_35B + JEV_SHARED))
 
 
 class SystemoneCheckTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # assert_requires.sh runs python3 from PATH and asserts Python >= 3.12 for systemone, so an
+        # older interpreter fails every test for a reason unrelated to the change under test.
+        probe = subprocess.run(["python3", "-c", "import sys; print(sys.version.split()[0]); "
+                                "sys.exit(0 if sys.version_info >= (3, 12) else 1)"],
+                               capture_output=True, text=True)
+        if probe.returncode != 0:
+            reason = (f"python3 on PATH is {probe.stdout.strip() or 'unusable'}; "
+                      "assert_requires.sh's systemone check needs Python >= 3.12")
+            if os.environ.get("GPUWORKS_TEST_STRICT") == "1":
+                raise RuntimeError(reason + " (GPUWORKS_TEST_STRICT=1)")
+            raise unittest.SkipTest(reason)
+
     def setUp(self):
         self.fresh_site()
 
@@ -98,7 +131,7 @@ class SystemoneCheckTest(unittest.TestCase):
         self.assertIn("assert_requires OK", result.stdout)
 
     def test_each_class_jev_imports_is_required(self):
-        for entry in sorted(set(JEV_TINY + JEV_35B + JEV_SHARED)):
+        for entry in JEV_IMPORTS:
             module, cls = entry.split(":")
             with self.subTest(entry=entry):
                 self.fresh_site()
@@ -122,15 +155,16 @@ class SystemoneCheckTest(unittest.TestCase):
             f"import Qwen3_5MoeTextModel', which transformers {VERSIONS['transformers']} cannot satisfy"])
 
     def test_missing_qwen3_5_moe_package_names_every_class_from_it(self):
-        for rel in ("modeling_qwen3_5_moe.py", "__init__.py"):
-            (self.site / "transformers/models/qwen3_5_moe" / rel).unlink()
-        (self.site / "transformers/models/qwen3_5_moe").rmdir()
+        pkg = self.site / "transformers/models/qwen3_5_moe"
+        for rel in ("modeling_qwen3_5_moe.py", "configuration_qwen3_5_moe.py", "__init__.py"):
+            (pkg / rel).unlink()
+        pkg.rmdir()
         result = self.run_check()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         failures = self.jev_failures(result.stderr)
-        self.assertEqual(len(failures), 2, failures)
-        self.assertIn("import Qwen3_5MoeTextModel'", failures[1])
-        self.assertIn("import Qwen3_5MoeForCausalLM'", failures[0])
+        self.assertEqual(len(failures), 3, failures)
+        for cls in ("Qwen3_5MoeTextConfig", "Qwen3_5MoeTextModel", "Qwen3_5MoeForCausalLM"):
+            self.assertEqual(sum(f"import {cls}'" in f for f in failures), 1, failures)
 
 
 if __name__ == "__main__":
