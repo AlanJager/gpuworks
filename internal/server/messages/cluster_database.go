@@ -1,5 +1,10 @@
 package messages
 
+import (
+	"fmt"
+	"strings"
+)
+
 // Control-plane cluster product errors: what a member's own database process
 // reports about itself.
 const (
@@ -17,3 +22,78 @@ const (
 	// Nothing was written; the request can be sent again.
 	ErrorClusterDatabaseCheckpointBusy = "CLUSTER_DATABASE_CHECKPOINT_BUSY"
 )
+
+// A member's database stalled, over the last {window_minutes} minutes, for
+// longer than its storage tier {tier} allows: {threshold_ms}, its
+// {election_timeout_ms} election timeout divided by 1.25, in {over_minutes}
+// of them. {log_write_max_ms} and {loop_late_max_ms} are the longest log write
+// and the latest main loop among those minutes
+// (docs/adr/0125-storage-stalls-against-the-election-timeout.md). A notice
+// only: the member keeps serving. They are named Error like every product
+// code whose text the client keeps under apiError.
+const (
+	// ErrorClusterStallsExceedTier: {suggested_tier} covers the stalls;
+	// {steps} are the tiers to go through one member at a time to reach it.
+	ErrorClusterStallsExceedTier = "CLUSTER_STALLS_EXCEED_TIER"
+	// ErrorClusterStallsTierRecorded: the member already records
+	// {recorded_tier}, which covers the stalls, and runs it from its next
+	// restart.
+	ErrorClusterStallsTierRecorded = "CLUSTER_STALLS_TIER_RECORDED"
+	// ErrorClusterStallsTooLongForAnyTier: no tier covers the stalls; the
+	// slowest covers {limit_ms}.
+	ErrorClusterStallsTooLongForAnyTier = "CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER"
+)
+
+// ClusterStalls are the parameters of a ErrorClusterStalls* code,
+// durations in milliseconds. SuggestedTier and Steps belong to
+// ErrorClusterStallsExceedTier, RecordedTier to
+// ErrorClusterStallsTierRecorded and LimitMS to
+// ErrorClusterStallsTooLongForAnyTier.
+type ClusterStalls struct {
+	Tier, RecordedTier, SuggestedTier string
+	Steps                             []string
+	ElectionTimeoutMS, ThresholdMS    int64
+	LogWriteMaxMS, LoopLateMaxMS      int64
+	LimitMS                           int64
+	OverMinutes, WindowMinutes        int
+}
+
+// Params are the code's parameters on the wire; steps stays a list, which
+// the client joins with " → " (ClusterStallsFallback does the same).
+func (p ClusterStalls) Params(code string) map[string]any {
+	params := map[string]any{
+		"tier": p.Tier, "election_timeout_ms": p.ElectionTimeoutMS, "threshold_ms": p.ThresholdMS,
+		"log_write_max_ms": p.LogWriteMaxMS, "loop_late_max_ms": p.LoopLateMaxMS,
+		"over_minutes": p.OverMinutes, "window_minutes": p.WindowMinutes,
+	}
+	switch code {
+	case ErrorClusterStallsExceedTier:
+		params["suggested_tier"], params["steps"] = p.SuggestedTier, p.Steps
+	case ErrorClusterStallsTierRecorded:
+		params["recorded_tier"] = p.RecordedTier
+	case ErrorClusterStallsTooLongForAnyTier:
+		params["limit_ms"] = p.LimitMS
+	}
+	return params
+}
+
+// ClusterStallsFallback is the English text of a ErrorClusterStalls*
+// code, the same as the client's English copy; empty for another code.
+func ClusterStallsFallback(code string, p ClusterStalls) string {
+	stalled := fmt.Sprintf("In %d of the last %d minutes this member's database stalled for longer than storage tier %s allows",
+		p.OverMinutes, p.WindowMinutes, p.Tier)
+	took := fmt.Sprintf("log writes took up to %d ms and its main loop ran up to %d ms late", p.LogWriteMaxMS, p.LoopLateMaxMS)
+	switch code {
+	case ErrorClusterStallsExceedTier:
+		return fmt.Sprintf("%s (%d ms, its %d ms election timeout ÷ 1.25): %s. While it leads, or when the other members stall at the same time, such a stall makes the database leader step down. "+
+			"The tier needed is %s: on each member in turn run cluster-storage-tier --set and restart it, going through %s; or stop every member and use --offline to go to %s at once.",
+			stalled, p.ThresholdMS, p.ElectionTimeoutMS, took, p.SuggestedTier, strings.Join(p.Steps, " → "), p.SuggestedTier)
+	case ErrorClusterStallsTierRecorded:
+		return fmt.Sprintf("%s (%d ms): %s. It already records storage tier %s, which covers that; restart it to run that tier.",
+			stalled, p.ThresholdMS, took, p.RecordedTier)
+	case ErrorClusterStallsTooLongForAnyTier:
+		return fmt.Sprintf("%s (%d ms): %s, longer than any storage tier allows (%d ms). Move the member's data directory to faster storage, or the member to a less loaded host.",
+			stalled, p.ThresholdMS, took, p.LimitMS)
+	}
+	return ""
+}

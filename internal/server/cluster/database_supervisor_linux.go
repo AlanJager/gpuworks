@@ -360,7 +360,9 @@ type cappedStderr struct {
 
 func (c *cappedStderr) Write(p []byte) (int, error) {
 	c.once.Do(func() {
-		c.lines = &roleLineWriter{tracker: newRoleTracker(nil), rest: stderrNotes{c}}
+		tracker := newRoleTracker(nil)
+		tracker.stalls = processStorageStalls
+		c.lines = &roleLineWriter{tracker: tracker, rest: stderrNotes{c}}
 	})
 	return c.lines.Write(p)
 }

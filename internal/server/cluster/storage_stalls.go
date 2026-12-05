@@ -1,0 +1,218 @@
+package cluster
+
+import (
+	"log/slog"
+	"strconv"
+	"sync"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
+	"gpuworks.ai/gpuworks/internal/server/messages"
+)
+
+// The storage stall warning
+// (docs/adr/0125-storage-stalls-against-the-election-timeout.md): a member
+// whose own database stalls (a Raft log write, or its main loop running late)
+// for longer than its tier covers, in 3 of the last 15 minutes, warns with a
+// code that names the tier that would. The evidence is the health records the
+// database process writes once a minute when a measure passes a share of the
+// election timeout; nothing is stored, and the warning changes no service.
+const (
+	stallsWindowMinutes = 15
+	stallsFireMinutes   = 3
+)
+
+// stallsSlot is one minute of the window. minute is the slot's minute since
+// the window began; a slot whose minute is not the one being asked about
+// holds an older minute and counts as empty.
+type stallsSlot struct {
+	minute             int64
+	set, over          bool
+	logWrite, loopLate time.Duration
+}
+
+// storageStalls is the window of one server process. Every database process
+// it starts writes its health records here (cappedStderr); readers take a
+// report. A process the server restarts in place keeps the window: what is
+// slow is the host and its storage. The server's own restart clears it.
+type storageStalls struct {
+	now func() time.Time
+	log func() *slog.Logger
+
+	mu              sync.Mutex
+	base            time.Time
+	slots           [stallsWindowMinutes]stallsSlot
+	electionTimeout time.Duration
+	firing          bool
+	since           time.Time
+}
+
+func newStorageStalls(now func() time.Time, log func() *slog.Logger) *storageStalls {
+	if log == nil {
+		log = slog.Default
+	}
+	return &storageStalls{now: now, log: log, base: now()}
+}
+
+// processStorageStalls is the window of this server process.
+var processStorageStalls = newStorageStalls(time.Now, nil)
+
+// minuteAt is the minute of the window at, on the monotonic clock time.Now
+// carries.
+func (s *storageStalls) minuteAt(at time.Time) int64 {
+	return int64(at.Sub(s.base) / time.Minute)
+}
+
+// observe takes one role record. Only health records with the election
+// timeout they were measured against count; a measure that is missing or
+// unreadable is no evidence.
+func (s *storageStalls) observe(fields []roleField) {
+	if roleValue(fields, "event") != "health" {
+		return
+	}
+	timeout, ok := roleMillis(fields, "election_timeout_ms")
+	if !ok || timeout <= 0 {
+		return
+	}
+	logWrite, hasWrite := roleMillis(fields, "log_write_max_ms")
+	loopLate, hasLoop := roleMillis(fields, "loop_late_max_ms")
+	if !hasWrite && !hasLoop {
+		return
+	}
+	over := !coveredBy(timeout, max(logWrite, loopLate))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	minute := s.minuteAt(now)
+	slot := &s.slots[minute%stallsWindowMinutes]
+	if !slot.set || slot.minute != minute {
+		*slot = stallsSlot{minute: minute, set: true}
+	}
+	if over {
+		slot.over = true
+		slot.logWrite, slot.loopLate = max(slot.logWrite, logWrite), max(slot.loopLate, loopLate)
+		s.electionTimeout = timeout
+	}
+	s.evaluateLocked(now)
+}
+
+// coveredBy is the tier rule on the timeout a record names: the database runs
+// it whatever this server was told.
+func coveredBy(electionTimeout, stall time.Duration) bool {
+	return int64(electionTimeout)*100 >= int64(stall)*125
+}
+
+func roleMillis(fields []roleField, key string) (time.Duration, bool) {
+	text := roleValue(fields, key)
+	if text == "" {
+		return 0, false
+	}
+	ms, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || ms < 0 {
+		return 0, false
+	}
+	return time.Duration(ms) * time.Millisecond, true
+}
+
+// StorageStallsReport is what the window holds now: whether the warning
+// stands and, over the minutes in the window that were over, the longest log
+// write, the latest main loop and the election timeout they were measured
+// against.
+type StorageStallsReport struct {
+	Firing                   bool
+	Since                    time.Time
+	OverMinutes              int
+	WindowMinutes            int
+	ElectionTimeout          time.Duration
+	LogWriteMax, LoopLateMax time.Duration
+}
+
+func (s *storageStalls) report() StorageStallsReport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.evaluateLocked(s.now())
+}
+
+// evaluateLocked lets the minutes that have left the window go, by the clock
+// and not by the records (a quiet minute has none), and moves the warning.
+func (s *storageStalls) evaluateLocked(now time.Time) StorageStallsReport {
+	current := s.minuteAt(now)
+	r := StorageStallsReport{WindowMinutes: stallsWindowMinutes, ElectionTimeout: s.electionTimeout}
+	for _, slot := range s.slots {
+		if !slot.set || !slot.over || slot.minute <= current-stallsWindowMinutes || slot.minute > current {
+			continue
+		}
+		r.OverMinutes++
+		r.LogWriteMax, r.LoopLateMax = max(r.LogWriteMax, slot.logWrite), max(r.LoopLateMax, slot.loopLate)
+	}
+	switch {
+	case !s.firing && r.OverMinutes >= stallsFireMinutes:
+		s.firing, s.since = true, now
+		s.log().Warn("cluster database storage stalls past the storage tier", stallsLogAttrs(r)...)
+	case s.firing && r.OverMinutes == 0:
+		s.firing = false
+		s.log().Info("cluster database storage stalls cleared", stallsLogAttrs(r)...)
+	}
+	r.Firing, r.Since = s.firing, s.since
+	if !r.Firing {
+		r.Since = time.Time{}
+	}
+	return r
+}
+
+func stallsLogAttrs(r StorageStallsReport) []any {
+	return []any{"tier", string(ProcessStorageTier()), "election_timeout_ms", r.ElectionTimeout.Milliseconds(),
+		"log_write_max_ms", r.LogWriteMax.Milliseconds(), "loop_late_max_ms", r.LoopLateMax.Milliseconds(),
+		"over_minutes", r.OverMinutes, "window_minutes", r.WindowMinutes}
+}
+
+// StorageStallsWarning is the warning a member gives while its window
+// fires: a code of messages.ErrorClusterStalls* and its parameters.
+type StorageStallsWarning struct {
+	Code string
+	StorageStallsReport
+	// Tier is the tier this member runs and RecordedTier the one its
+	// installation records; Threshold is the longest stall Tier covers.
+	Tier, RecordedTier storagetier.Tier
+	Threshold          time.Duration
+	// SuggestedTier and Steps: the tier that covers the stalls and the
+	// tiers to go through to it (ErrorClusterStallsExceedTier).
+	SuggestedTier storagetier.Tier
+	Steps         []storagetier.Tier
+	// Limit is the longest stall any tier covers
+	// (ErrorClusterStallsTooLongForAnyTier).
+	Limit time.Duration
+}
+
+// warning is the warning for a member that runs one tier and records
+// another; nil while the window does not fire.
+func (s *storageStalls) warning(running, recorded storagetier.Tier) *StorageStallsWarning {
+	return s.warningFor(running, func() storagetier.Tier { return recorded })
+}
+
+// warningFor reads the recorded tier only while the window fires.
+func (s *storageStalls) warningFor(running storagetier.Tier, recorded func() storagetier.Tier) *StorageStallsWarning {
+	r := s.report()
+	if !r.Firing {
+		return nil
+	}
+	w := &StorageStallsWarning{StorageStallsReport: r, Tier: running, RecordedTier: recorded(),
+		Threshold: time.Duration(int64(r.ElectionTimeout) * 100 / 125)}
+	suggested, ok := storagetier.ForLongestStall(max(r.LogWriteMax, r.LoopLateMax))
+	switch {
+	case !ok:
+		w.Code, w.Limit = messages.ErrorClusterStallsTooLongForAnyTier, storagetier.LongestCoveredStall()
+	case w.RecordedTier != "" && w.RecordedTier != running && !suggested.Slower(w.RecordedTier):
+		w.Code = messages.ErrorClusterStallsTierRecorded
+	default:
+		w.Code, w.SuggestedTier, w.Steps = messages.ErrorClusterStallsExceedTier, suggested, storagetier.RollingSteps(running, suggested)
+	}
+	return w
+}
+
+// StorageStalls is this member's storage stall warning, nil when there is
+// none. recorded reads the tier its installation records (empty when it
+// cannot be read); it is called only while the warning stands.
+func StorageStalls(recorded func() storagetier.Tier) *StorageStallsWarning {
+	return processStorageStalls.warningFor(ProcessStorageTier(), recorded)
+}

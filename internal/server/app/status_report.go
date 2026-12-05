@@ -63,6 +63,7 @@ func observeClusterStatus(ctx context.Context, cfg Config, httpAddr string, time
 	report.probeLocal(ctx, httpAddr, timeout)
 	report.peers = probePeerDatabases(ctx, report, timeout)
 	report.observeQuorum(ctx, cfg, timeout)
+	report.observeStorageStalls(ctx, timeout)
 	report.observeTransportPolicy(cfg)
 	report.observedAt, report.probeTimeout = time.Now(), timeout
 	return report, nil
@@ -109,6 +110,8 @@ type clusterStatus struct {
 	policyChanged time.Time
 	observedAt    time.Time
 	probeTimeout  time.Duration
+	// stalls is this member's answer to the storage stall question.
+	stalls statusStalls
 }
 
 type statusMember struct {
@@ -129,6 +132,7 @@ type statusPeer struct {
 	// fingerprint, as the leader reported them; empty when no leader was
 	// read.
 	origin, key string
+	stalls      statusStalls
 }
 
 type persistedRaftNode struct {
@@ -427,5 +431,6 @@ func (s clusterStatus) format() string {
 	for _, peer := range s.peers {
 		fmt.Fprintf(&b, "  %d %s database: %s enrollment: %s material route: %s\n", peer.id, peer.address, peer.database, peer.enrollment, peer.material)
 	}
+	s.formatStorageStalls(&b)
 	return b.String()
 }

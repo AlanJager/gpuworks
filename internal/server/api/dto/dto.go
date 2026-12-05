@@ -304,6 +304,37 @@ type MemberAnswers struct {
 	// last 5 probes measured it, and once 3 probes in a row have taken no
 	// new median.
 	ClockOffset *MemberClockOffset `json:"clock_offset,omitempty"`
+	// StorageStalls is this member's storage stall warning while it stands
+	// (docs/adr/0125-storage-stalls-against-the-election-timeout.md). It is a
+	// notice only: it changes none of the answers above.
+	StorageStalls *MemberStorageStalls `json:"storage_stalls,omitempty"`
+}
+
+// MemberStorageStalls is a storage stall warning: the code (one of
+// CLUSTER_STALLS_EXCEED_TIER, CLUSTER_STALLS_TIER_RECORDED and
+// CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER) and its parameters, durations in
+// milliseconds. In over_minutes of the last window_minutes minutes this
+// member's own log writes (log_write_max_ms, the longest) or its database's
+// main loop (loop_late_max_ms, the latest) stalled past threshold_ms, its
+// election_timeout_ms ÷ 1.25, under the storage tier it runs (tier) and
+// records (recorded_tier, absent when it cannot be read). suggested_tier is
+// the tier that covers the stalls and steps the tiers to roll through to it,
+// both only for the first code; limit_ms is the longest stall any tier
+// covers, only for the third. since is when the warning began.
+type MemberStorageStalls struct {
+	Code              string    `json:"code"`
+	Tier              string    `json:"tier"`
+	RecordedTier      string    `json:"recorded_tier,omitempty"`
+	ElectionTimeoutMS int64     `json:"election_timeout_ms"`
+	ThresholdMS       int64     `json:"threshold_ms"`
+	LogWriteMaxMS     int64     `json:"log_write_max_ms"`
+	LoopLateMaxMS     int64     `json:"loop_late_max_ms"`
+	OverMinutes       int       `json:"over_minutes"`
+	WindowMinutes     int       `json:"window_minutes"`
+	SuggestedTier     string    `json:"suggested_tier,omitempty"`
+	Steps             []string  `json:"steps,omitempty"`
+	LimitMS           int64     `json:"limit_ms,omitempty"`
+	Since             time.Time `json:"since"`
 }
 
 // MemberClockOffset is a member's clock minus the leader's, in milliseconds

@@ -104,6 +104,11 @@ func TestASingleMemberAnswersTheMemberQuestions(t *testing.T) {
 		if counted, err := client.ClusterUpgrade(ctx, cert, key, enrollment.ClusterUpgradeStatus); err != nil || counted.AgentConnections == nil || *counted.AgentConnections != 0 {
 			t.Fatalf("%s: upgrade status after the agent left: %+v, %v; want agent_connections 0", start, counted, err)
 		}
+		// A member whose database has not stalled answers that it gives no
+		// storage stall warning, not that it does not know the question.
+		if stalls, err := client.ClusterStorageStalls(ctx, cert, key, self.KeyFingerprint); err != nil || stalls != nil {
+			t.Fatalf("%s: storage stalls: %+v, %v; want no warning", start, stalls, err)
+		}
 		refusedWithoutAnAdmittedKey(t, a.EnrollmentAddr(), cfg, files)
 		// The prepared routes still answer behind the observation routes.
 		if policy, err := client.FetchTransportPolicy(ctx, cert, key); err != nil || len(policy.AllowedKeys) == 0 {
@@ -219,6 +224,7 @@ func refusedWithoutAnAdmittedKey(t *testing.T, listen string, cfg Config, files 
 			enrollment.ClusterQuorumDiscoveryPath: `{"nonce":"` + strings.Repeat("b", 64) + `"}`,
 			enrollment.ClusterUpgradePath:         `{"action":"status"}`,
 			enrollment.ClusterDiagnosticsPath:     `{}`,
+			enrollment.ClusterStorageStallsPath:   `{}`,
 		} {
 			response, err := client.Post("https://"+listen+path, "application/json", strings.NewReader(body))
 			if err != nil {

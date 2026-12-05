@@ -1,0 +1,158 @@
+package cluster
+
+import (
+	"bytes"
+	"log/slog"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
+	"gpuworks.ai/gpuworks/internal/server/messages"
+)
+
+type stallsClock struct{ at time.Time }
+
+func (c *stallsClock) now() time.Time          { return c.at }
+func (c *stallsClock) advance(d time.Duration) { c.at = c.at.Add(d) }
+
+func newTestStalls(t *testing.T) (*storageStalls, *stallsClock, *bytes.Buffer) {
+	t.Helper()
+	clock := &stallsClock{at: time.Date(2026, 12, 5, 9, 0, 30, 0, time.UTC)}
+	var logs bytes.Buffer
+	s := newStorageStalls(clock.now, func() *slog.Logger { return slog.New(slog.NewTextHandler(&logs, nil)) })
+	return s, clock, &logs
+}
+
+func healthRecord(fields string) []roleField {
+	return parseRoleRecord("at=1 event=health trigger=interval " + fields)
+}
+
+// The window fires on the third minute whose stall the tier does not cover
+// (election timeout / 1.25), holds while one or two remain, and clears only
+// once 15 minutes in a row had none, read by the clock with no records at all.
+func TestStorageStallsFireOnThreeMinutesAndClearAfterFifteenQuiet(t *testing.T) {
+	s, clock, logs := newTestStalls(t)
+	over := healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3")
+	for minute := 1; minute <= 2; minute++ {
+		s.observe(over)
+		s.observe(over) // a second record in the same minute is the same minute
+		clock.advance(time.Minute)
+	}
+	if got := s.report(); got.Firing || got.OverMinutes != 2 {
+		t.Fatalf("after two over minutes: %+v, want not firing", got)
+	}
+	s.observe(over)
+	got := s.report()
+	if !got.Firing || got.OverMinutes != 3 || got.LogWriteMax != 1900*time.Millisecond || got.ElectionTimeout != 750*time.Millisecond || got.WindowMinutes != 15 {
+		t.Fatalf("third over minute: %+v, want firing with 3 minutes, 1900 ms, 750 ms", got)
+	}
+	since := got.Since
+	// The window is the current minute and the 14 before it. Thirteen
+	// minutes on, the first over minute has left it; one more and only the
+	// third remains. The warning holds on one.
+	clock.advance(13 * time.Minute)
+	if got := s.report(); !got.Firing || got.OverMinutes != 2 {
+		t.Fatalf("13 minutes on: %+v, want firing with 2", got)
+	}
+	clock.advance(time.Minute)
+	if got := s.report(); !got.Firing || got.OverMinutes != 1 || !got.Since.Equal(since) {
+		t.Fatalf("one over minute left: %+v, want still firing since %s", got, since)
+	}
+	// Still in the 14th quiet minute after the last over one.
+	clock.advance(time.Minute - time.Second)
+	if got := s.report(); !got.Firing {
+		t.Fatalf("14th quiet minute: %+v, want still firing", got)
+	}
+	clock.advance(time.Second)
+	if got := s.report(); got.Firing || got.OverMinutes != 0 {
+		t.Fatalf("15th quiet minute: %+v, want cleared", got)
+	}
+	if n := strings.Count(logs.String(), "storage stalls"); n != 2 {
+		t.Fatalf("logged %d state lines, want one when it fired and one when it cleared:\n%s", n, logs.String())
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "level=INFO") {
+		t.Fatalf("want a warn line and an info line:\n%s", logs.String())
+	}
+}
+
+// What counts: the member's own log writes and main loop past the election
+// timeout / 1.25, judged by the timeout the record names. The gaps measure
+// other members and do not count; a record without the fields is no evidence.
+func TestStorageStallsCountOnlyThisMembersOwnStalls(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		fields string
+		over   bool
+	}{
+		{"log write at the threshold", "election_timeout_ms=750 log_write_max_ms=600", false},
+		{"log write past it", "election_timeout_ms=750 log_write_max_ms=601", true},
+		{"main loop past it", "election_timeout_ms=750 loop_late_max_ms=1580", true},
+		{"same write on a slower tier", "election_timeout_ms=2400 log_write_max_ms=1900", false},
+		{"same write past the slower tier", "election_timeout_ms=2400 log_write_max_ms=1921", true},
+		{"answer gaps only", "election_timeout_ms=750 ack_gap_max_ms=1557 leader_gap_max_ms=1583", false},
+		{"no election timeout", "log_write_max_ms=1900", false},
+		{"unparsable", "election_timeout_ms=750 log_write_max_ms=x", false},
+	} {
+		s, _, _ := newTestStalls(t)
+		s.observe(healthRecord(tc.fields))
+		if got := s.report().OverMinutes == 1; got != tc.over {
+			t.Errorf("%s: over %v, want %v", tc.name, got, tc.over)
+		}
+	}
+	s, _, _ := newTestStalls(t)
+	s.observe(parseRoleRecord("at=1 event=slow_log_write ms=2000 election_timeout_ms=750"))
+	if s.report().OverMinutes != 0 {
+		t.Fatal("a slow_log_write counted; only health records do")
+	}
+}
+
+// Every record reaches the window, whether the log budget files it or not.
+func TestStorageStallsSeeRecordsTheLogBudgetLeavesOut(t *testing.T) {
+	s, _, _ := newTestStalls(t)
+	tracker := newRoleTracker(func() *slog.Logger { return slog.New(slog.DiscardHandler) })
+	tracker.stalls = s
+	for i := 0; i < roleRecordsPerMinute+5; i++ {
+		tracker.record("event=loop_late late_ms=1")
+	}
+	tracker.record("at=1 event=health trigger=interval election_timeout_ms=750 log_write_max_ms=1900")
+	if s.report().OverMinutes != 1 {
+		t.Fatal("a health record past the log budget did not reach the window")
+	}
+}
+
+func TestStorageStallsWarningNamesTheTierToGoTo(t *testing.T) {
+	stalls := func(logWrite, loopLate string) *storageStalls {
+		s, clock, _ := newTestStalls(t)
+		for i := 0; i < 3; i++ {
+			s.observe(healthRecord("election_timeout_ms=750 log_write_max_ms=" + logWrite + " loop_late_max_ms=" + loopLate))
+			clock.advance(time.Minute)
+		}
+		clock.advance(-time.Minute)
+		return s
+	}
+	running := storagetier.SlowStorage
+	got := stalls("1900", "4").warning(running, running)
+	if got == nil || got.Code != messages.ErrorClusterStallsExceedTier || got.SuggestedTier != "slow-storage@160ms" ||
+		!reflect.DeepEqual(got.Steps, []storagetier.Tier{"slow-storage@160ms"}) || got.Threshold != 600*time.Millisecond || got.Tier != running {
+		t.Fatalf("1.9 s: %+v", got)
+	}
+	got = stalls("700", "2252").warning(running, running)
+	if got == nil || got.Code != messages.ErrorClusterStallsExceedTier || got.SuggestedTier != "slow-storage@190ms" ||
+		!reflect.DeepEqual(got.Steps, []storagetier.Tier{"slow-storage@160ms", "slow-storage@190ms"}) || got.LoopLateMax != 2252*time.Millisecond {
+		t.Fatalf("main loop 2.25 s: %+v", got)
+	}
+	got = stalls("1900", "4").warning(running, "slow-storage@190ms")
+	if got == nil || got.Code != messages.ErrorClusterStallsTierRecorded || got.RecordedTier != "slow-storage@190ms" || got.Steps != nil {
+		t.Fatalf("slower tier recorded: %+v", got)
+	}
+	got = stalls("2543", "4").warning(running, running)
+	if got == nil || got.Code != messages.ErrorClusterStallsTooLongForAnyTier || got.SuggestedTier != "" || got.Limit != 2400*time.Millisecond {
+		t.Fatalf("2.5 s: %+v", got)
+	}
+	s, _, _ := newTestStalls(t)
+	if s.warning(running, running) != nil {
+		t.Fatal("a warning with no evidence")
+	}
+}

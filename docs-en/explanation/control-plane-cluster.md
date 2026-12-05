@@ -199,6 +199,15 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database role event" obser
 time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" old_leader=12341872649424584096 new_leader=13029695054750815211 term=3 this_member=12341872649424584096 leads=false reason="this member stepped down: higher_term from=3297041220608546238 new_term=3" observed_at=2026-11-23T22:50:56.765822683Z without_leader_ms=11
 ```
 
+## Storage Stall Warning
+
+A member judges from its own `health` role records whether its storage keeps up with the tier ([ADR 0125](../adr/0125-storage-stalls-against-the-election-timeout.md)). The database helper writes that minute's `health` when a log write reaches four fifths of the election timeout, or the main loop runs a quarter of it late; the server reads every one (including those past the 240-a-minute limit that are not logged) and takes this member's own two measures, the log write `log_write_max_ms` and the main loop's lateness `loop_late_max_ms`. When the larger is longer than the election timeout ÷ 1.25 (600 milliseconds on `slow-storage`), the minute is over. `ack_gap` and `leader_gap` measure the other members and do not count.
+
+- With 3 minutes over in the last 15 the warning stands and the server logs one `WARN` line, `cluster database storage stalls past the storage tier`; it clears only after 15 minutes in a row with none, with one `INFO` line, `cluster database storage stalls cleared`. The window is in the server's memory and a server restart empties it; a database process restarted in place keeps it.
+- The warning gives one of three codes: `CLUSTER_STALLS_EXCEED_TIER` names the tier that covers the stalls and the tiers to go through restarting one member at a time (`cluster-storage-tier --set`, or stop every member and use `--offline` to go at once); `CLUSTER_STALLS_TIER_RECORDED` says the tier this member records already covers them and a restart applies it; `CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER` says the stalls are longer than any tier allows (2.4 seconds) and the member needs faster storage or a less loaded host. The suggested tier follows the same rule as the install check: an election timeout at least 1.25 times the longest stall.
+- Where it shows: `storage_stalls` in the authenticated `/api/v1/healthz`; the `Storage stalls` section of `cluster-status` (each member is asked once on its enrollment listener, and a member of an older version shows as `unknown`), ending with the tier the whole cluster needs (the slowest any member suggests); and the cluster page of the enterprise console.
+- The warning is a notice only: it changes neither readyz, business admission nor the entry candidacy, and it does not change the tier by itself.
+
 ## Protocol Version of the Database Helper
 
 When the server starts the helper it reads the helper's one-line ready announcement, in which `protocol` is the protocol version the helper implements. The server accepts only the version it supports; with a different version, or with no version in the announcement, it refuses to start the database and the error names both versions. Install the helper and the server as a pair.
@@ -234,5 +243,6 @@ Current limits:
 <!-- translation-source-sha256: c2f8d5fbd3cbf3171d0337be0a9edf922ff6f4157b01f52fabcad183768ac7f9 ## Member Certificates -->
 <!-- translation-source-sha256: 9e89485ec3a2abdb08f0d3078725abc743c57e8b2ccd468f545b1e19926fb1d6 ## Storage Tiers -->
 <!-- translation-source-sha256: c2352b0b1e00b7605de683dc724c53631a00512997c70968dd83fcece19acfcc ## Why the Database Leader Changed: Role Records -->
+<!-- translation-source-sha256: b271d8c94531a4eb4a33b1d8a7a56753e2b060822f1f80e42c87cf0cba24125c ## Storage Stall Warning -->
 <!-- translation-source-sha256: 9b96146bc7e489115d22400989c2b903be8bc9a419f87816c8507334f89c60d6 ## Protocol Version of the Database Helper -->
 <!-- translation-source-sha256: 63581d6b29f79d315ed0ab17f08533eef3856cd35374f85a462e30e925806da0 ## Upgrading the Cluster's Schema -->

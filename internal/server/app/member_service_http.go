@@ -134,6 +134,10 @@ func (a *App) memberHealthAnswers() func(context.Context) dto.MemberAnswers {
 			answers.CertificateExpiresAt = &expires
 		}
 		answers.ClockOffset = runtime.forward.clockAnswer()
+		if stalls := memberStorageStalls(a.cfg.DataDir); stalls != nil {
+			converted := dto.MemberStorageStalls(*stalls)
+			answers.StorageStalls = &converted
+		}
 		return answers
 	}
 }

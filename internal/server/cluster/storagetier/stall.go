@@ -1,0 +1,79 @@
+package storagetier
+
+import "time"
+
+// A tier covers a stall of a member's database (a log write, or its main loop
+// running late) when its election timeout is at least StallMargin times the
+// stall: a leader that stalls past the election timeout steps down, and a
+// 30-second measurement does not see the rarer, longer stalls. The same rule
+// chooses the tier an installation recommends and decides when a running
+// member warns (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
+const (
+	stallMarginNum = 125
+	stallMarginDen = 100
+)
+
+// LatencyStep keeps a recommended latency a round number.
+const LatencyStep = 10 * time.Millisecond
+
+// Covers reports whether t's election timeout covers a stall this long with
+// the margin.
+func (t Tier) Covers(stall time.Duration) bool { return coversAt(t.NetworkLatency(), stall) }
+
+func coversAt(latency, stall time.Duration) bool {
+	return int64(ElectionTimeoutFor(latency))*stallMarginDen >= int64(stall)*stallMarginNum
+}
+
+// StallThreshold is the longest stall t covers: its election timeout divided
+// by the margin.
+func (t Tier) StallThreshold() time.Duration {
+	return time.Duration(int64(t.ElectionTimeout()) * stallMarginDen / stallMarginNum)
+}
+
+// LongestCoveredStall is the longest stall any tier covers (2.4 s).
+func LongestCoveredStall() time.Duration {
+	return time.Duration(int64(ElectionTimeoutFor(MaxLatency)) * stallMarginDen / stallMarginNum)
+}
+
+// ForLongestStall is the tier recommended for storage whose longest stall is
+// this long: slow-storage at the smallest latency, in LatencyStep steps from
+// its own, that covers it. False when none up to MaxLatency does.
+func ForLongestStall(stall time.Duration) (Tier, bool) {
+	for latency := profiles[SlowStorage].latency; latency <= MaxLatency; latency += LatencyStep {
+		if coversAt(latency, stall) {
+			tier, err := SlowStorage.WithLatency(latency)
+			return tier, err == nil
+		}
+	}
+	return "", false
+}
+
+// RollingSteps are the timings to go through, restarting one member at a
+// time at each, to bring a cluster from one timing to a slower one: each is
+// the slowest latency in whole LatencyStep units that runs beside the one
+// before it, and the last is the target. Nil when to is not slower than from.
+func RollingSteps(from, to Tier) []Tier {
+	if !to.Slower(from) {
+		return nil
+	}
+	var steps []Tier
+	at := from
+	for {
+		if at.RollsWith(to) {
+			return append(steps, to)
+		}
+		next := at
+		for latency := at.NetworkLatency() + LatencyStep; latency < to.NetworkLatency(); latency += LatencyStep {
+			tier, err := SlowStorage.WithLatency(latency)
+			if err != nil || !at.RollsWith(tier) {
+				break
+			}
+			next = tier
+		}
+		if next == at { // no step forward rolls: give the target alone
+			return append(steps, to)
+		}
+		steps = append(steps, next)
+		at = next
+	}
+}
