@@ -238,6 +238,7 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		m.gate.setMaterialEligibility(eligibility)
 		hold := newClusterUpgradeHold(log)
 		m.gate.hold = hold
+		hold.setBusinessOpen(m.gate.openUnrecorded)
 		// The upgrade facts agree with the member's state: an upgrade window
 		// while its business is closed for one, serving otherwise.
 		phase := store.MaintenanceServing

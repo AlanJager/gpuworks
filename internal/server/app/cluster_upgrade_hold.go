@@ -4,6 +4,7 @@ package app
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -40,8 +41,9 @@ type clusterUpgradeHold struct {
 	// reopenUntil is the end of the reopening; zero when not reopening.
 	reopenUntil time.Time
 	// businessOpen and routeReady are the two halves of "business really
-	// opens" (rule 3): the gate's, set once, and the forwarder's of the
-	// generation serving now. nil is true.
+	// opens" (rule 3): the gate's, set once (nil: business never opens), and
+	// the forwarder's of the generation serving now (nil: no forwarder, the
+	// member serves locally).
 	businessOpen, routeReady func() bool
 }
 
@@ -203,7 +205,9 @@ func (h *clusterUpgradeHold) reconsider(why string) {
 	h.mu.Lock()
 	open, route := h.businessOpen, h.routeReady
 	h.mu.Unlock()
-	if (open != nil && !open()) || (route != nil && !route()) {
+	// Without the gate's half nothing says business opened: only the window
+	// or a verdict ends the reopening then.
+	if open == nil || !open() || (route != nil && !route()) {
 		return
 	}
 	h.endReopening(why, "")
@@ -258,9 +262,12 @@ func (h *clusterUpgradeHold) renewed(blocked, verdict bool, peers []renewalPeerO
 
 // verdictCloseCauses are the closes that are verdicts on this member: a
 // cluster upgrade does not explain them, so they end both rule 2's and rule
-// 3's state.
+// 3's state. closeProofFailed is not one: the proof worker gives it to a
+// renewal with no answer too (a member's first proof in this process, while
+// its peers still refuse unstarted), and the worker tells the hold itself
+// whether a renewal was a verdict (materialEligibility.noteRenewal).
 var verdictCloseCauses = []admissionCloseCause{
-	closeProofFailed, closeTransportRefused, closeOwnOriginChanged, closeMemberAbsent, closeMaterialProbe,
+	closeTransportRefused, closeOwnOriginChanged, closeMemberAbsent, closeMaterialProbe,
 	closeMaterialStartup, closeMaterialCheck, closeMaterialPass, closeWriterRefused,
 }
 
@@ -354,11 +361,23 @@ func (f *memberForward) relayedAnswer(resp *http.Response) error {
 		}
 		return nil
 	}
+	if slices.Contains(refusalsThatEndAReopening, reason) {
+		f.hold.endReopening("operator_state", reason)
+		return nil
+	}
 	if slices.Contains(refusalsRelayedInAReopening, reason) && f.hold.reopening() {
+		// Read the short refusal so that the connection to the leader is
+		// kept: the leader decides admission once per connection, and a new
+		// one would ask again (forward_peer_undecided).
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, relayedRefusalDrain))
 		return errRelayedReopening
 	}
 	return nil
 }
+
+// relayedRefusalDrain bounds what is read of a relayed refusal replaced by
+// the upgrade's answer; a refusal is a short JSON error.
+const relayedRefusalDrain = 16 << 10
 
 // answerRelayedReopening answers a request whose relayed refusal
 // relayedAnswer replaced.

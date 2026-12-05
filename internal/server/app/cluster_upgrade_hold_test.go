@@ -182,6 +182,7 @@ func TestReopeningAfterAnUpgradeEndsWhenBusinessOpensOrTheWindowPasses(t *testin
 		gate := newBusinessHandlerGate()
 		gate.refusals = newBusinessRefusals()
 		gate.hold = hold
+		hold.setBusinessOpen(gate.openUnrecorded)
 		return gate, hold, &at
 	}
 	refusal := func(gate *businessHandlerGate, reason string) string {
@@ -252,7 +253,7 @@ func TestReopeningAfterAnUpgradeEndsWhenBusinessOpensOrTheWindowPasses(t *testin
 		hold.awaitSchema()
 		hold.observePhase(store.MaintenanceServing, window)
 		a := &App{memberState: memberState{businessHTTP: &businessHandlerGate{hold: hold}}}
-		a.closeBusinessAdmission(closeProofFailed)
+		a.closeBusinessAdmission(closeMaterialCheck)
 		if hold.reopening() {
 			t.Fatal("a verdict did not end the reopening")
 		}
@@ -369,7 +370,8 @@ func TestReopeningAfterTheUpgradingPhaseAnswersAsTheUpgrade(t *testing.T) {
 		gate.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))
 		return rec
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	// Opening and migrating the store takes most of a minute under -race.
+	deadline := time.Now().Add(2 * time.Minute)
 	for !gate.clusterUpgrade.Load() {
 		if time.Now().After(deadline) {
 			t.Fatal("the member never read the upgrading phase")

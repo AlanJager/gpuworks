@@ -174,7 +174,6 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
 		r.forward.trust = a.proxyTrust
 		r.forward.hold = r.upgradeHold
-		r.upgradeHold.setRouteReady(r.forward.routeReadyForReopening)
 		// Routes follow the membership the material proof keeps
 		// confirming, not the members of the moment the database opened.
 		st := a.store
@@ -190,6 +189,8 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		if r.route != nil {
 			r.route.current.Store(r.forward)
 		}
+		// The forwarder serving now is the route half of rule 3's clear.
+		r.upgradeHold.setRouteReady(r.forward.routeReadyForReopening)
 		return memberServiceHandler(r.forward.wrap(next), a, r.refusals)
 	}
 	return memberServiceHandler(next, r.business, r.refusals)

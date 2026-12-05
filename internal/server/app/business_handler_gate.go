@@ -215,12 +215,26 @@ func (g *businessHandlerGate) installBusinessHandler(handler http.Handler) {
 }
 
 // noteOpen ends a reopening after a cluster upgrade once business really
-// opens (clusterUpgradeHold.reconsider). It asks the gate itself first, so a
-// hold not yet given the gate's half does not end on the forwarder's alone.
+// opens (clusterUpgradeHold.reconsider). It may run under a generation's
+// phaseMu (activation installs the handler there), so it only reads:
+// openUnrecorded never latches an expiry or runs a close.
 func (g *businessHandlerGate) noteOpen() {
-	if g.hold.reopening() && g.businessOpen() {
-		g.hold.reconsider("business_open")
+	g.hold.reconsider("business_open")
+}
+
+// openUnrecorded is businessOpen for the upgrade hold: the same question
+// without its side effects. businessOpen asks the proof as admission does,
+// which records an expiry it finds and runs the close, and the close takes
+// the generation's phaseMu; the hold asks from activation (under phaseMu),
+// from the proof worker and from the forwarder's loops, none of which may
+// run a close. An expiry not yet recorded reads as closed here.
+func (g *businessHandlerGate) openUnrecorded() bool {
+	if g.materialRequired.Load() && (!g.materialEligibility.Load().admitsUnrecorded() || g.grace.Active()) {
+		return false
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.active != nil
 }
 
 // upgradeHold is the hold the gate answers by; nil on a gate without one.

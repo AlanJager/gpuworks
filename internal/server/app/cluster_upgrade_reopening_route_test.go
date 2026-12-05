@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -80,7 +82,7 @@ func newReopeningMember(t *testing.T, leader *reopeningLeader, routed bool) *reo
 	m.gate = newBusinessHandlerGate()
 	m.gate.refusals = newBusinessRefusals()
 	m.gate.hold = m.hold
-	m.hold.setBusinessOpen(m.gate.businessOpen)
+	m.hold.setBusinessOpen(m.gate.openUnrecorded)
 	m.gate.requireMaterialEligibility()
 	m.eligibility = newMaterialEligibility(nil, func(context.Context) (bool, error) { return true, nil }, time.Hour)
 	m.gate.setMaterialEligibility(m.eligibility)
@@ -89,7 +91,7 @@ func newReopeningMember(t *testing.T, leader *reopeningLeader, routed bool) *reo
 	m.forward.hold = m.hold
 	m.hold.setRouteReady(m.forward.routeReadyForReopening)
 	m.forward.id = reopeningSelf
-	if routed {
+	if routed && leader != nil {
 		clientTLS := leader.server.Client().Transport.(*http.Transport).TLSClientConfig
 		m.forward.server = &http.Server{}
 		m.forward.peerTLS = func(context.Context, uint64, string) (*tls.Config, error) { return clientTLS, nil }
@@ -293,5 +295,103 @@ func TestRelayedAnswersDuringAReopening(t *testing.T) {
 		if code, refusal := m.business(t); code != http.StatusServiceUnavailable || refusal != settling {
 			t.Fatalf("relayed %s after the reopening: %d %q", settling, code, refusal)
 		}
+	}
+}
+
+// The member handler wires what rule 3 reads: the forwarder that serves now
+// answers by the member's hold, and is the hold's route half. A forwarder
+// without the hold would answer no_known_leader and leader_unreachable with
+// their own codes while the member reopens.
+func TestMemberHandlerWiresTheUpgradeHold(t *testing.T) {
+	st, err := store.Open(t.TempDir()+"/wire.db", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	hold := newClusterUpgradeHold(nil)
+	business := &App{store: st, hub: hub.New(st, nil)}
+	runtime := &memberRuntime{business: business, borrowed: true, refusals: newBusinessRefusals(), upgradeHold: hold, route: &memberRoute{}}
+	business.ha = runtime
+	business.memberHandler(http.NotFoundHandler())
+	forward := runtime.forward
+	if forward == nil || forward.hold != hold {
+		t.Fatal("the member's forwarder does not answer by its upgrade hold")
+	}
+	hold.mu.Lock()
+	route := hold.routeReady
+	hold.mu.Unlock()
+	if route == nil {
+		t.Fatal("the hold has no route half")
+	}
+	// A routed forwarder that observes another leader and has no verdict
+	// on it: the hold's route half must be this forwarder's.
+	forward.id, forward.server = reopeningSelf, &http.Server{}
+	forward.peerTLS = func(context.Context, uint64, string) (*tls.Config, error) { return &tls.Config{}, nil }
+	forward.observed.Store(&memberLeaderObservation{leader: reopeningL1, at: time.Now()})
+	if route() {
+		t.Fatal("the route half is not the forwarder serving now")
+	}
+	forward.reach.Store(&memberReach{leader: reopeningL1})
+	if !route() {
+		t.Fatal("the route half ignores the forwarder's verdict")
+	}
+}
+
+// Activation installs the generation under its phaseMu, and the hold asks
+// the gate there. The proof's deadline passing between activation's last
+// check and the install must not run a close from inside that lock: the
+// close (closeBusinessAdmission) takes phaseMu too, and the member would
+// stay closed until restarted.
+func TestInstallingDuringAReopeningRunsNoClose(t *testing.T) {
+	m := newReopeningMember(t, nil, false)
+	clock := &upgradeClock{at: time.Now()}
+	eligibility := newMaterialEligibility(clock.now, func(context.Context) (bool, error) { return true, nil }, time.Hour)
+	if ready, err := eligibility.Reprove(t.Context()); !ready || err != nil {
+		t.Fatal(ready, err)
+	}
+	m.gate.setMaterialEligibility(eligibility)
+	var closes []admissionCloseCause
+	var mu sync.Mutex
+	eligibility.setOnInvalidated(func(cause admissionCloseCause) {
+		mu.Lock()
+		closes = append(closes, cause)
+		mu.Unlock()
+	})
+	clock.set(clock.now().Add(2 * time.Hour))
+	m.install()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(closes) != 0 {
+		t.Fatalf("installing the generation ran closes %v from inside the activation lock", closes)
+	}
+	if !m.hold.reopening() {
+		t.Fatal("an expired proof counted as business open")
+	}
+}
+
+// A renewal with no answer is no verdict, even when it is this process'
+// first (no earlier proof to carry): the reopening holds. An answer that
+// refuses this member ends it.
+func TestAnUnansweredProofDoesNotEndAReopening(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		answer  func() (bool, error)
+		reopens bool
+	}{
+		{"no answer", func() (bool, error) { return false, context.DeadlineExceeded }, true},
+		{"a negative answer", func() (bool, error) { return false, nil }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newReopeningMember(t, nil, false)
+			a := &App{memberState: memberState{businessHTTP: m.gate}}
+			eligibility := newMaterialEligibility(nil, func(context.Context) (bool, error) { return c.answer() }, time.Hour)
+			eligibility.setOnInvalidated(a.closeBusinessAdmission)
+			eligibility.setUpgradeHold(m.hold)
+			m.gate.setMaterialEligibility(eligibility)
+			_, _ = eligibility.Reprove(t.Context())
+			if got := m.hold.reopening(); got != c.reopens {
+				t.Fatalf("reopening = %t, want %t", got, c.reopens)
+			}
+		})
 	}
 }

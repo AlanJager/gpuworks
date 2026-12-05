@@ -169,3 +169,22 @@ func markAwaitingUpgrade(w http.ResponseWriter, hold *clusterUpgradeHold) {
 		w.Header().Set(materialAwaitingHeader, materialAwaitingClusterUpgrade)
 	}
 }
+
+// admitsUnrecorded reports whether the proof admits now, reading only: no
+// expiry is recorded and no close runs (businessHandlerGate.openUnrecorded).
+// A renewal bridging past the deadline reads as not admitting; the next
+// proof that succeeds asks again.
+func (e *materialEligibility) admitsUnrecorded() bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.stopped || e.deadline.IsZero() || (e.runCtx != nil && e.runCtx.Err() != nil) {
+		return false
+	}
+	if e.proofCtx != nil && e.proofCtx.Err() != nil {
+		return false
+	}
+	return e.now().Before(e.deadline)
+}
