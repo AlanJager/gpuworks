@@ -242,28 +242,30 @@ func TestStorageStallsLeaveOutTheRecordsOfAStart(t *testing.T) {
 	}
 }
 
-// While the member keeps business closed for a cluster upgrade its records do
-// not count, nor for 90 s after it opens business: the first interval record
-// after the upgrade still carries the upgrade's stalls. Later records count
-// (GWKS-790).
+// While the member waits for a cluster upgrade its records do not count, nor
+// for 75 s after it last said so: a record of the first minute after the wait
+// may still carry its stalls. The member says so while it waits, so nothing
+// needs to clear it, and a wait whose end is never reported cannot hide later
+// stalls (GWKS-790).
 func TestStorageStallsLeaveOutAClusterUpgrade(t *testing.T) {
 	s, clock, _ := newTestStalls(t)
 	previous := processStorageStalls
 	processStorageStalls = s
 	t.Cleanup(func() { processStorageStalls = previous })
 	over := healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3")
-	SetStorageStallsUpgrading(true)
-	for minute := 0; minute < 4; minute++ {
-		s.observe(over, time.Time{})
-		clock.advance(time.Minute)
+	for second := 0; second < 240; second += 10 {
+		StorageStallsAwaitUpgrade()
+		if second%60 == 0 {
+			s.observe(over, time.Time{})
+		}
+		clock.advance(10 * time.Second)
 	}
-	SetStorageStallsUpgrading(false)
-	clock.advance(59 * time.Second)
-	s.observe(over, time.Time{}) // the interval record that straddles the end
-	clock.advance(30 * time.Second)
-	s.observe(over, time.Time{}) // the last instant of the grace
+	// The wait ended; nobody says so. Records up to 75 s after the last mark
+	// are left out, the next ones count.
+	clock.advance(64 * time.Second)
+	s.observe(over, time.Time{}) // the last instant left out
 	if got := s.report(); got.Firing || got.OverMinutes != 0 {
-		t.Fatalf("over minutes while upgrading and just after: %+v, want none counted", got)
+		t.Fatalf("over minutes while waiting for the upgrade and just after: %+v, want none counted", got)
 	}
 	clock.advance(time.Second)
 	for minute := 0; minute < 3; minute++ {
@@ -272,14 +274,6 @@ func TestStorageStallsLeaveOutAClusterUpgrade(t *testing.T) {
 	}
 	clock.advance(-time.Minute)
 	if got := s.report(); !got.Firing || got.OverMinutes != 3 {
-		t.Fatalf("over minutes once serving: %+v, want firing on three", got)
-	}
-	// Saying "not upgrading" again does not start another grace.
-	SetStorageStallsUpgrading(false)
-	s.mu.Lock()
-	upgraded := s.upgraded
-	s.mu.Unlock()
-	if clock.now().Sub(upgraded) < 3*time.Minute {
-		t.Fatalf("a repeated false moved the end of the upgrade to %v", upgraded)
+		t.Fatalf("over minutes after the wait: %+v, want firing on three", got)
 	}
 }

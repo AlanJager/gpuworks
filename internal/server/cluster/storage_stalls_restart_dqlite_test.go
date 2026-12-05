@@ -64,7 +64,7 @@ exec 1>&-; exec sleep 60`)
 	first, _, _ := newTestStalls(t)
 	second, _, _ := newTestStalls(t)
 	// Where the records go, not whether a start's first minute counts.
-	first.grace, second.grace = 0, 0
+	first.startGrace, second.startGrace = 0, 0
 	for _, member := range []struct {
 		address string
 		stalls  *storageStalls
@@ -107,7 +107,7 @@ func TestStartDatabaseFilesIntoTheWindowItsConfigurationNames(t *testing.T) {
 echo '{"id":7,"address":"127.0.0.1:9777","protocol":1}'; exec 1>&-; exec sleep 60`)
 	process := emptyProcessStalls(t)
 	own, _, _ := newTestStalls(t)
-	own.grace = 0
+	own.startGrace = 0
 	cfg := DatabaseConfig{Dir: filepath.Join(t.TempDir(), "raft"), Address: "127.0.0.1:9001", Name: "gpuworks.db", stalls: own}
 	if _, err := StartDatabase(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "differs from configured address") {
 		t.Fatalf("err=%v", err)

@@ -217,14 +217,17 @@ func (a *App) waitForClusterUpgrade(ctx context.Context, announced *bool) bool {
 
 // markClusterUpgrade says whether this member keeps business closed for a
 // cluster upgrade: to the business gate, which refuses with
-// CLUSTER_UPGRADE_IN_PROGRESS while it is set, and to the storage stall
-// window, which does not count the stalls of that time
+// CLUSTER_UPGRADE_IN_PROGRESS while it is set, and, while it waits, to the
+// storage stall window, which leaves out the stalls of that time and of the
+// 90 s after it last waited
 // (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
 func (a *App) markClusterUpgrade(upgrading bool) {
 	if a.businessHTTP != nil {
 		a.businessHTTP.clusterUpgrade.Store(upgrading)
 	}
-	cluster.SetStorageStallsUpgrading(upgrading)
+	if upgrading {
+		cluster.StorageStallsAwaitUpgrade()
+	}
 }
 
 // reportClusterUpgradeCapability records which executable this member runs,

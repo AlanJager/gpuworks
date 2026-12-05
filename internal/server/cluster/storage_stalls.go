@@ -23,16 +23,27 @@ const (
 	stallsFireMinutes   = 3
 )
 
-// stallsGrace is how long after a database process starts, and after this
-// member stops waiting for a cluster upgrade, its records do not count
-// (GWKS-790): a start replays the log, rejoins and may hold an election, and
-// those stalls come from the start, not from slow storage. The database
-// process reads its measures once a minute (the helper's roleStatsEvery), and
-// a health record carries the longest since the previous read, so the record
-// that holds a start's stalls arrives up to a minute after it. 90 s drops that
-// record and keeps the next one, with half a minute either way. Not a
-// multiple of the election timeout: a start takes as long whatever the tier.
-const stallsGrace = 90 * time.Second
+// The database process reads its measures once a minute, from a ticker it
+// starts as it starts, and a health record carries the longest since the
+// previous read. Records of a start or of a cluster upgrade do not count
+// (GWKS-790); how long after each is left out follows from that cadence.
+//
+// stallsStartGrace: a start replays the log, rejoins and may hold an
+// election (on a test cluster, stalls at 4.5, 11.8 and 57.7 s after the
+// start, the next at 283 s). Its stalls are in the first interval record,
+// about 60 s after the start; 90 s drops that one and keeps the second, at
+// about 120 s, with half a minute either way. Not a multiple of the election
+// timeout: a start takes as long whatever the tier.
+//
+// stallsUpgradeGrace: the ticker is not in step with the end of an upgrade,
+// so a record within a minute of the end may still carry stalls from before
+// it; one a minute or more after carries none. The member marks the wait at
+// least every 15 s (a 5 s classification attempt, a 5 s report, the 1 s
+// wait), so a minute and 15 s after the last mark.
+const (
+	stallsStartGrace   = 90 * time.Second
+	stallsUpgradeGrace = time.Minute + 15*time.Second
+)
 
 // stallsSlot is one minute of the window. minute is the slot's minute since
 // the window began; a slot whose minute is not the one being asked about
@@ -51,9 +62,10 @@ type storageStalls struct {
 	now func() time.Time
 	log func() *slog.Logger
 
-	// grace is stallsGrace; the tests that only check where a started
-	// process's records go set it to zero.
-	grace time.Duration
+	// startGrace and upgradeGrace are stallsStartGrace and
+	// stallsUpgradeGrace; the tests that only check where a started
+	// process's records go set startGrace to zero.
+	startGrace, upgradeGrace time.Duration
 
 	mu              sync.Mutex
 	base            time.Time
@@ -61,19 +73,19 @@ type storageStalls struct {
 	electionTimeout time.Duration
 	firing          bool
 	since           time.Time
-	// upgrading is set while this member keeps business closed for a cluster
-	// upgrade, and upgraded is when it last stopped: records then and for
-	// grace after do not count. The start of a database process is its
-	// tracker's (roleTracker.started), not the window's.
-	upgrading bool
-	upgraded  time.Time
+	// awaitedUpgrade is when this member last said it waits for a cluster
+	// upgrade: records within upgradeGrace of it do not count. It says so every
+	// second while it waits, so the exclusion ends grace after the wait and
+	// cannot outlast it. The start of a database process is its tracker's
+	// (roleTracker.started), not the window's.
+	awaitedUpgrade time.Time
 }
 
 func newStorageStalls(now func() time.Time, log func() *slog.Logger) *storageStalls {
 	if log == nil {
 		log = slog.Default
 	}
-	return &storageStalls{now: now, log: log, base: now(), grace: stallsGrace}
+	return &storageStalls{now: now, log: log, base: now(), startGrace: stallsStartGrace, upgradeGrace: stallsUpgradeGrace}
 }
 
 // stallsWindow is the window a database process files into: the one it was
@@ -89,20 +101,17 @@ func stallsWindow(given *storageStalls) *storageStalls {
 // the window's clock.
 func (s *storageStalls) startedAt() time.Time { return s.now() }
 
-// SetStorageStallsUpgrading tells this server process's window whether the
-// member keeps business closed for a cluster upgrade: the records of that time
-// do not count. The app calls it where it sets the business gate's upgrade
-// flag.
-func SetStorageStallsUpgrading(upgrading bool) {
-	processStorageStalls.setUpgrading(upgrading)
+// StorageStallsAwaitUpgrade tells this server process's window that the
+// member waits for a cluster upgrade now: records until stallsUpgradeGrace
+// after the last such call do not count. The app calls it where it sets the business
+// gate's upgrade flag, each time it finds the upgrade still awaited.
+func StorageStallsAwaitUpgrade() {
+	processStorageStalls.awaitUpgrade()
 }
 
-func (s *storageStalls) setUpgrading(upgrading bool) {
+func (s *storageStalls) awaitUpgrade() {
 	s.mu.Lock()
-	if s.upgrading && !upgrading {
-		s.upgraded = s.now()
-	}
-	s.upgrading = upgrading
+	s.awaitedUpgrade = s.now()
 	s.mu.Unlock()
 }
 
@@ -135,7 +144,7 @@ func (s *storageStalls) observe(fields []roleField, started time.Time) {
 	over := !coveredBy(timeout, max(logWrite, loopLate))
 	s.mu.Lock()
 	now := s.now()
-	if s.upgrading || within(now, started, s.grace) || within(now, s.upgraded, s.grace) {
+	if within(now, started, s.startGrace) || within(now, s.awaitedUpgrade, s.upgradeGrace) {
 		// A start's or an upgrade's own stalls: dropped, the window as it was.
 		s.mu.Unlock()
 		return
