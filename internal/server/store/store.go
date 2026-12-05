@@ -22,6 +22,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
 
 type Store struct {
@@ -118,6 +119,12 @@ type Store struct {
 	// presentedDatabaseCertificate observes the member certificate the
 	// replicated database's own process presents (docs/adr/0119).
 	presentedDatabaseCertificate func(context.Context) (*x509.Certificate, error)
+	// readinessDB is the handle CheckBusinessReads reads through: the
+	// replicated database's readiness pool, nil to read through db.
+	readinessDB *gorm.DB
+	// nodeLeader is what the replicated database's own node says about its
+	// leader; nil on a store without one.
+	nodeLeader func() cluster.NodeLeader
 
 	businessWriteBarrier *businessWriteBarrier
 	inferenceMembership  func(context.Context) error

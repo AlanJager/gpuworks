@@ -8,7 +8,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// The numbers ADR 0109 decision 10 tabulates, derived per tier.
+// The numbers ADR 0109 decision 10 tabulates, derived per tier, with the
+// check timeout and read bound of decision 14.
 func TestMaterialProofTimingPerTier(t *testing.T) {
 	for _, tc := range []struct {
 		tier                                                         storagetier.Tier
@@ -17,10 +18,10 @@ func TestMaterialProofTimingPerTier(t *testing.T) {
 		checkTimeout                                                 time.Duration
 	}{
 		{storagetier.Standard, 1500 * time.Millisecond, 2 * time.Second, 5 * time.Second, 10 * time.Second, 5 * time.Second, 15 * time.Second, 60 * time.Second, 2, 2 * time.Second},
-		{storagetier.SlowStorage, 5 * time.Second, 2 * time.Second, 7 * time.Second, 19 * time.Second, 10 * time.Second, 29 * time.Second, 116 * time.Second, 3, 5 * time.Second},
-		{"slow-storage@30ms", 5 * time.Second, 2 * time.Second, 7 * time.Second, 19 * time.Second, 10 * time.Second, 29 * time.Second, 116 * time.Second, 3, 5 * time.Second},
-		{"slow-storage@100ms", 5 * time.Second, 4 * time.Second, 7 * time.Second, 21 * time.Second, 10 * time.Second, 31 * time.Second, 124 * time.Second, 3, 5 * time.Second},
-		{"slow-storage@200ms", 5 * time.Second, 8 * time.Second, 7 * time.Second, 25 * time.Second, 10 * time.Second, 35 * time.Second, 140 * time.Second, 3, 5 * time.Second},
+		{storagetier.SlowStorage, 5 * time.Second, 2 * time.Second, 7 * time.Second, 19 * time.Second, 10 * time.Second, 29 * time.Second, 116 * time.Second, 3, 2 * time.Second},
+		{"slow-storage@30ms", 5 * time.Second, 2 * time.Second, 7 * time.Second, 19 * time.Second, 10 * time.Second, 29 * time.Second, 116 * time.Second, 3, 2 * time.Second},
+		{"slow-storage@100ms", 5 * time.Second, 4 * time.Second, 7 * time.Second, 21 * time.Second, 10 * time.Second, 31 * time.Second, 124 * time.Second, 3, 2 * time.Second},
+		{"slow-storage@200ms", 5 * time.Second, 8 * time.Second, 7 * time.Second, 25 * time.Second, 10 * time.Second, 35 * time.Second, 140 * time.Second, 3, 2 * time.Second},
 	} {
 		t.Run(string(tc.tier), func(t *testing.T) {
 			tier, err := storagetier.Parse(string(tc.tier))
@@ -31,7 +32,7 @@ func TestMaterialProofTimingPerTier(t *testing.T) {
 			if got.slowRenewal != tc.slow || got.interval != tc.interval || got.margin() != tc.margin || got.reserve() != tc.reserve ||
 				got.cadence() != tc.cadence || got.window() != tc.window || got.unconfirmedLimit() != tc.unanswered ||
 				got.entry.fall != tc.fall || got.entry.timeout != tc.checkTimeout || got.entry.inter != 2*time.Second ||
-				got.readBound() != tc.checkTimeout-500*time.Millisecond {
+				got.readBound() != tc.slow {
 				t.Fatalf("timing %+v: margin %s reserve %s cadence %s window %s unanswered %s", got, got.margin(), got.reserve(), got.cadence(), got.window(), got.unconfirmedLimit())
 			}
 		})
@@ -59,9 +60,10 @@ func TestMaterialProofTimingRelations(t *testing.T) {
 		if timing.cadence() < timing.slowRenewal || timing.window()-timing.cadence() != timing.reserve() {
 			t.Errorf("%s: cadence %s window %s reserve %s", tier, timing.cadence(), timing.window(), timing.reserve())
 		}
-		// readyz answers inside the entry's check, read bound and all.
-		if bound := timing.readBound(); bound <= 0 || bound+readinessAnswerSlack != timing.entry.timeout {
-			t.Errorf("%s: read bound %s against the check timeout %s", tier, bound, timing.entry.timeout)
+		// readyz reads nothing to answer, so the check is 2 s on every tier;
+		// the background read it reports on is allowed one slow renewal.
+		if timing.entry.timeout != 2*time.Second || timing.readBound() != timing.slowRenewal {
+			t.Errorf("%s: check timeout %s, read bound %s", tier, timing.entry.timeout, timing.readBound())
 		}
 		// The entry takes a member out before its business closes.
 		if taken := time.Duration(timing.entry.fall) * timing.entry.inter; taken > timing.margin()-time.Second {

@@ -118,6 +118,9 @@ type memberForward struct {
 	// wall clock, time.Now when nil; a test sets it before the route serves.
 	clock atomic.Pointer[memberClock]
 	now   func() time.Time
+	// readiness is what readyz answers from beyond the proof (ADR 0109
+	// decision 14); nil leaves readyz to the business handler.
+	readiness *memberReadiness
 }
 
 type memberLeaderObservation struct {
@@ -185,6 +188,9 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	loops.Go(func() { f.followMembership(ctx) })
 	if !f.withoutReach {
 		loops.Go(func() { f.probeLeaderRoute(ctx) })
+	}
+	if f.readiness.begin() {
+		loops.Go(func() { f.readiness.run(ctx) })
 	}
 	go func() {
 		defer close(done)
@@ -353,7 +359,8 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 		if memberProbe(r) {
 			// Readiness also says whether business sent here can reach the
 			// leader; liveness does not.
-			if r.URL.Path == "/api/v1/readyz" && (f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r)) {
+			if r.URL.Path == "/api/v1/readyz" {
+				f.serveReadiness(w, r, next)
 				return
 			}
 			next.ServeHTTP(w, r)
