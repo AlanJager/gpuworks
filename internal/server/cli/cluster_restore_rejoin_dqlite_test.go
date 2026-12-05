@@ -5,11 +5,14 @@ package cli
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/app"
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // A cluster restored from a member's backup becomes three ready members
@@ -21,6 +24,12 @@ import (
 // every manifest handover to it was refused (MATERIAL_MANIFEST_NOT_CURRENT)
 // and no member became ready. The seed's own backup restored at the seed's
 // own path is the case that happened to work, and must go on working.
+//
+// Without the fix the restored member's replication also failed on every
+// pass ("published material manifest differs from current sender") while a
+// reference was pending, since the image's pointer under its reused ID
+// carried the previous seed's key, so its own index rows were never
+// rewritten and the members it joined stayed closed.
 //
 // The joiners' readiness is the proof that the restored member's material
 // facts came back: a joined member is ready only once a manifest pointer
@@ -65,6 +74,21 @@ func TestRestoredClusterRejoinsAndStaysReady(t *testing.T) {
 			if len(result.Notices) != 0 {
 				t.Fatalf("restore notices = %+v, want none", result.Notices)
 			}
+			// A model whose logo was registered on another member and not yet
+			// published when the backup was taken: the restored member holds a
+			// reference to a logo no member has (ADR 0095). Its replication
+			// then reads the manifest this member's ID published, which in the
+			// image is the previous seed's, under another key.
+			restoredStore, err := store.OpenRuntime(ctx, filepath.Join(taker.data, "gpuworks.db"), bus.New(), store.ReplicatedBackend())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restoredStore.DB().Create(&store.Model{Source: "local", SourceID: "pending-logo", LogoPath: "pending-logo.png"}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := restoredStore.Close(); err != nil {
+				t.Fatal(err)
+			}
 			taker.start(t)
 			taker.awaitStatus(t, "/api/v1/readyz", http.StatusOK, 3*time.Minute)
 
@@ -103,6 +127,10 @@ func TestRestoredClusterRejoinsAndStaysReady(t *testing.T) {
 				if n := strings.Count(string(logged), "MATERIAL_MANIFEST_NOT_CURRENT"); n != 0 {
 					t.Logf("%s logged MATERIAL_MANIFEST_NOT_CURRENT %d times before all members were ready", m.name, n)
 				}
+			}
+			logged, _ := os.ReadFile(taker.log)
+			if n := strings.Count(string(logged), "published material manifest differs from current sender"); n != 0 {
+				t.Errorf("the restored member read the image's manifest pointer as its own %d times", n)
 			}
 		})
 	}

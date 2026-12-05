@@ -186,9 +186,6 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 			return result, err
 		}
 	}
-	if notice := discardedReplicaCopies(corrupt); notice != nil {
-		result.Notices = append(result.Notices, notice)
-	}
 	rejoin, revoked, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey, data, served, replicas)
 	if err != nil {
 		return result, err
@@ -269,7 +266,14 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 	if err := unix.Renameat2(unix.AT_FDCWD, data, unix.AT_FDCWD, dataDir, unix.RENAME_NOREPLACE); err != nil {
 		return result, fmt.Errorf("publish the restored data directory: %w", err)
 	}
-	return result, syncEnrollmentDirectory(filepath.Dir(dataDir))
+	if err := syncEnrollmentDirectory(filepath.Dir(dataDir)); err != nil {
+		return result, err
+	}
+	// Only a restore that completed says what it went on past.
+	if notice := discardedReplicaCopies(corrupt); notice != nil {
+		result.Notices = append(result.Notices, notice)
+	}
+	return result, nil
 }
 
 // restoreClusterImage loads the image into a new private single-member
