@@ -128,7 +128,8 @@ func TestClosedGateServesUpgradeProgressAndPage(t *testing.T) {
 	for _, path := range []string{"/", "/settings", "/deployments/7"} {
 		w := answer(http.MethodGet, path, browser)
 		body := w.Body.String()
-		if w.Code != http.StatusServiceUnavailable || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || w.Header().Get("Retry-After") != "5" || w.Header().Get("Cache-Control") != "no-store" {
+		if w.Code != http.StatusServiceUnavailable || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || w.Header().Get("Retry-After") != "5" || w.Header().Get("Cache-Control") != "no-store" ||
+			w.Header().Get(businessRefusalHeader) != refusalClusterUpgrade {
 			t.Fatalf("%s: %d %v", path, w.Code, w.Header())
 		}
 		if !strings.Contains(body, ClusterUpgradeProgressPath) || !strings.Contains(body, "控制面正在升级") || !strings.Contains(body, "The control plane is being upgraded") {

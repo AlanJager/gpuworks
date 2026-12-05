@@ -75,6 +75,9 @@ func (g *businessHandlerGate) serveClosed(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if g.clusterUpgrade.Load() && wantsUpgradePage(r) {
+		// The page is a refusal like any other answer in the window: an
+		// entry or a diagnosis counts it under its code.
+		g.refusals.mark(w, r, refusalClusterUpgrade)
 		serveClusterUpgradePage(w)
 		return
 	}
