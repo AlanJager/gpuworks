@@ -362,7 +362,7 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 			return
 		}
 		if f.agents != nil && f.routed() && agentControlConnect(r) {
-			if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
+			if f.refuseAgentWithoutRoute(w, r) || f.refuseClockSkew(w, r) {
 				// Not held here while the route cannot carry its session,
 				// nor while this member's clock is off.
 				return
