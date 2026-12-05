@@ -151,6 +151,12 @@ func superviseTerms(ctx context.Context, held bool, observe func(context.Context
 	}
 	defer func() {
 		if cancel != nil {
+			// The supervisor ends with its business generation (withdrawn,
+			// or the process stopping) while its term runs. The journal
+			// says the term ended, so it does not end on a start that no
+			// longer holds. It is not the loss line: the role may still be
+			// this member's, and the next generation's supervisor decides.
+			log.Info("stopping controller with its business generation")
 			cancel()
 			<-done
 		}
@@ -257,6 +263,12 @@ func superviseTerms(ctx context.Context, held bool, observe func(context.Context
 			timer.Stop()
 			return
 		case <-done:
+			if ctx.Err() != nil {
+				// The term returned because the supervisor's context ended;
+				// the deferred cleanup journals it with its generation.
+				timer.Stop()
+				return
+			}
 			// Unexpected controller exit is retried only after a fresh observation.
 			cancel()
 			cancel, done = nil, nil
