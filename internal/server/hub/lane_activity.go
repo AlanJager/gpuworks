@@ -4,71 +4,84 @@ import (
 	"context"
 	"net"
 	"sync/atomic"
+	"time"
 )
 
-// laneActivity is what a forwarded data lane's connection has moved. The
-// leader's check of the current forwarded lane (watchRelayedLane) uses it
-// (ADR 0110 decision 10.6): it judges the lane dead only when a ping goes
-// unanswered for a whole timeout in which the lane moved nothing, counted
-// from the ping or from the last sample that showed progress. On a cut
-// path nothing arrives and nothing more is acknowledged. A busy lane whose
-// pong comes late is not taken for a dead one:
-//   - up, a transfer from the agent over a slow uplink keeps arriving while
-//     the pong waits behind it in the agent's socket buffer: any byte read
-//     counts;
-//   - down, a push to an agent behind a slow downlink keeps draining through
-//     the forwarding member while the ping waits behind it in the buffers on
-//     the way, and the agent sends nothing back until it has consumed half a
-//     window: the forwarding member's kernel acknowledging more than
-//     laneAckedTransfer of it counts.
+// laneActivity is what the leader's check of a current lane another member
+// forwards (watchRelayedLane) reads besides the pong: what the lane delivered,
+// and the state of the TCP connection between the leader and the forwarding
+// member (ADR 0110 decision 10.6). The check judges that leg, not the agent's:
+// the pong is answered by the agent across its own network, so on its own it
+// would take an agent whose uplink or downlink is congested for a dead path.
+// The lane counts as answering at a sample when any of these holds:
+//   - a byte arrived from the agent's side since the ping or the last time it
+//     counted (a transfer up, the pong queued behind it);
+//   - the forwarding member's kernel acknowledged something within
+//     legAckFresh: data the leader wrote, or a keepalive probe, which the
+//     leader's end of the member route sends after 1 s idle (decision 10.5);
+//   - the forwarding member advertises a shut receive window and answered the
+//     last probe of it: its relay has stopped reading because the agent's end
+//     has, which is backpressure, not a cut. The window is read from Linux 6.2.
 //
-// Without that, every such transfer would be cut at every attempt.
+// On a cut leg none holds once legAckFresh has passed, so a lane is judged
+// dead at most legAckFresh plus a ping timeout after the cut, as sampled. What the leg
+// does not show is left to the agent's own keepalive and the forwarding
+// member's verdict: a relay stuck at the forwarding member, an agent whose
+// own link to it is gone, and a cut while the window is already shut (its
+// next probe can be up to two minutes away).
 type laneActivity struct {
 	read atomic.Uint64
-	// acked reads the bytes of the lane's connection the forwarding member's
-	// kernel acknowledged; nil where it cannot be read (not Linux, not TCP).
-	acked func() (uint64, bool)
+	// leg reads the TCP state of the leader's end of the lane; nil where it
+	// cannot be read (not Linux, not TCP).
+	leg func() (legReading, bool)
 }
 
-// laneAckedTransfer is how much more the forwarding member's kernel must
-// acknowledge since the ping, or since the lane last progressed, for the lane
-// to count as carrying a push; the lane is judged dead when a ping timeout
-// passes without that. The leader's own pings, keepalives and window updates on the lane
-// come to well under 1 KiB in a timeout, and the forwarding member's kernel
-// acknowledges them even when its relay is stuck or the agent's end is gone,
-// so they must not count; 8 KiB keeps 8 times that margin. 8 KiB per 3 s is
-// about 22 kbit/s: a push slower than that is judged on pings and reads
-// alone, and is closed whenever its ping waits behind more than a timeout of
-// it (ADR 0110 decision 10.6).
-const laneAckedTransfer = 8 << 10
+// legAckFresh is how recent the forwarding member's last acknowledgement must
+// be for the leg to count as answering: one keepalive idle second, a probe
+// interval's worth of round trip and scheduling to spare.
+const legAckFresh = 1500 * time.Millisecond
+
+// legReading is one TCP_INFO reading of the leg (tcpLegOf).
+type legReading struct {
+	lastAck time.Duration // since the forwarding member's kernel last acknowledged anything
+	// windowKnown: the kernel reports the peer's window (Linux 6.2 and later).
+	windowKnown bool
+	// shutAndAnswered: the peer advertises a shut window and has answered the
+	// last probe of it.
+	shutAndAnswered bool
+}
+
+// answering reports whether the reading shows the forwarding member's kernel
+// taking part in the connection.
+func (r legReading) answering() bool {
+	return r.lastAck <= legAckFresh || r.shutAndAnswered
+}
 
 // laneProgress is one reading of laneActivity.
 type laneProgress struct {
-	read  uint64
-	acked uint64
-	known bool // acked was read
+	read uint64
+	leg  bool // the leg was read and answers
 }
 
-// load reads what the lane has moved so far; nil reports nothing ever.
+// load reads the lane's activity now; nil reports nothing ever.
 func (a *laneActivity) load() laneProgress {
 	if a == nil {
 		return laneProgress{}
 	}
 	p := laneProgress{read: a.read.Load()}
-	if a.acked != nil {
-		p.acked, p.known = a.acked()
+	if a.leg != nil {
+		if r, ok := a.leg(); ok {
+			p.leg = r.answering()
+		}
 	}
 	return p
 }
 
-// progressedSince reports whether the lane moved data since before, the
-// reading at the ping or at the last progress: a byte read from the agent's
-// side, or more than laneAckedTransfer acknowledged.
+// progressedSince reports whether the lane counts as answering now, before
+// being the reading at the ping or at the last time it counted: a byte read
+// since, or the leg answering.
 func (p laneProgress) progressedSince(before laneProgress) bool {
-	if p.read != before.read {
-		return true
-	}
-	return p.known && before.known && p.acked >= before.acked && p.acked-before.acked > laneAckedTransfer
+	return p.read != before.read || p.leg
 }
 
 // activityConn is a connection whose reads laneActivity counts.
@@ -90,19 +103,20 @@ type relayedConnKey struct{}
 // WithRelayedConn records, on a connection the member route accepted, that
 // connection, before any TLS or WebSocket wrapping: for a data lane the
 // member route marked as relayed (WithRelayedSessionID), the leader's check
-// reads its TCP state to tell a slow push from a cut path (ADR 0110 decision
-// 10.6). Only the member route sets it, from its server's ConnContext.
+// reads its TCP state to judge the leg to the forwarding member (ADR 0110
+// decision 10.6). Only the member route sets it, from its server's
+// ConnContext.
 func WithRelayedConn(ctx context.Context, conn net.Conn) context.Context {
 	return context.WithValue(ctx, relayedConnKey{}, conn)
 }
 
-// relayedAcked is the acknowledged-bytes reader of the connection
-// WithRelayedConn recorded, or nil: none recorded, not TCP underneath, or not
-// Linux (tcpAckedOf).
-func relayedAcked(ctx context.Context) func() (uint64, bool) {
+// relayedLeg is the TCP state reader of the connection WithRelayedConn
+// recorded, or nil: none recorded, not TCP underneath, or not Linux
+// (tcpLegOf).
+func relayedLeg(ctx context.Context) func() (legReading, bool) {
 	conn, _ := ctx.Value(relayedConnKey{}).(net.Conn)
 	if conn == nil {
 		return nil
 	}
-	return tcpAckedOf(conn)
+	return tcpLegOf(conn)
 }

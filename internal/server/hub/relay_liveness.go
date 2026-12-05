@@ -48,11 +48,11 @@ import (
 // A check that also counts what the lane moves (laneActivity) samples it
 // every livenessSampleInterval while a ping is outstanding, and judges the
 // lane dead once livenessPingTimeout passes from the ping or from the last
-// sample that showed progress, with no answer in between. Progress before a
-// cut is seen by the first sample after it, so the verdict comes at most
-// livenessPingInterval (no ping outstanding at the cut) or
+// sample that showed progress, with no answer in between. Progress made
+// before a cut is seen by the first sample after it, so the verdict comes at
+// most livenessPingInterval (no ping outstanding at the cut) or
 // livenessSampleInterval (one outstanding) plus livenessPingTimeout after the
-// cut, however busy the lane was (ADR 0110 decision 10.6).
+// last progress, however busy the lane was (ADR 0110 decision 10.6).
 var (
 	livenessPingInterval   atomic.Int64 // time.Duration
 	livenessPingTimeout    atomic.Int64 // time.Duration
@@ -189,8 +189,10 @@ func (s *Session) watchRelay() {
 // replaced, or the session ended), whichever comes first; what took it off
 // decides what becomes of it then.
 //
-// The lane is judged on pings and on what it delivers (laneActivity): a lane
-// still delivering bytes is not dead, however late its pong.
+// The lane is judged on the leg between the leader and the forwarding
+// member, not on the agent's own network (laneActivity): a pong, a byte read,
+// or the forwarding member's kernel still answering on the connection keeps
+// it, however late the agent's pong.
 //
 // The lane is closed as lane_dead and the session goes on (ADR 0024): tunnels
 // on the lane fail at once with the retryable ErrDataLaneUnavailable, and an

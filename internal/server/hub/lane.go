@@ -300,10 +300,11 @@ func (h *Hub) CtrlDataPlaneStreamCount(uuid string) int64 {
 //
 // viaMemberRoute says another member forwarded the lane (WithRelayedSessionID):
 // while it is current and while it retires, the leader pings it
-// (relay_liveness.go, lane_retire.go). acked, when the member route recorded
-// the connection (WithRelayedConn) and TCP_INFO can be read, reads what the
-// forwarding member acknowledged of it, for the check of the current lane.
-func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.Conn, remote string, viaMemberRoute bool, acked func() (uint64, bool)) {
+// (relay_liveness.go, lane_retire.go). leg, when the member route recorded
+// the connection (WithRelayedConn) and TCP_INFO can be read, reads the state
+// of its TCP connection to the forwarding member, for the check of the
+// current lane.
+func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.Conn, remote string, viaMemberRoute bool, leg func() (legReading, bool)) {
 	line, err := readLine(netConn)
 	if err != nil {
 		// No usable hello line: close without attaching and without a reply.
@@ -370,7 +371,7 @@ func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.
 	var activity *laneActivity
 	if viaMemberRoute {
 		// Its liveness check needs to see whether it still delivers.
-		activity = &laneActivity{acked: acked}
+		activity = &laneActivity{leg: leg}
 		conn = activityConn{Conn: netConn, activity: activity}
 	}
 	data, err := yamux.Server(conn, ycfg, nil)

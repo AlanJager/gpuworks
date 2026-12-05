@@ -57,7 +57,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	remote := h.agentRemote(r)
 	relayedID, relayed := RelayedSession(r.Context())
 	if lane == proto.LaneData {
-		h.serveDataLane(sessionCtx, netConn, c, remote, relayed, relayedAcked(r.Context()))
+		h.serveDataLane(sessionCtx, netConn, c, remote, relayed, relayedLeg(r.Context()))
 		return
 	}
 	sess, cleanup, err := h.acceptYamuxServerAs(netConn, lane, relayedID, sessionPath{memberRoute: relayed}, remote)

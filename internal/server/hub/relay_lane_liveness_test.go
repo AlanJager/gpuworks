@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
@@ -162,7 +162,7 @@ func TestLeaderClosesARelayedDataLaneWhoseMemberRouteStopsCarrying(t *testing.T)
 // answers: the server's end reads through the activity counter, the agent's
 // end is a raw pipe the test writes yamux frames on by hand, so pings get no
 // answer (as behind a full socket buffer) while the bytes the test chooses
-// arrive. acked stands in for what the forwarding member's kernel
+// arrive. leg stands in for the TCP state of the connection to the forwarding member's kernel
 // acknowledged; the real reader on a real connection is
 // TestARelayedLaneOnARealConnectionIsJudgedByWhatItsPeerAcknowledges.
 type silentRelayedLane struct {
@@ -173,7 +173,7 @@ type silentRelayedLane struct {
 	clock    *livenessClock
 }
 
-func newSilentRelayedLane(t *testing.T, acked func() (uint64, bool)) *silentRelayedLane {
+func newSilentRelayedLane(t *testing.T, leg func() (legReading, bool)) *silentRelayedLane {
 	t.Helper()
 	h := newTestHub(t)
 	clock := newLivenessClock()
@@ -188,7 +188,7 @@ func newSilentRelayedLane(t *testing.T, acked func() (uint64, bool)) *silentRela
 	serverRaw, agentRaw := net.Pipe()
 	t.Cleanup(func() { _ = serverRaw.Close(); _ = agentRaw.Close() })
 	go func() { _, _ = io.Copy(io.Discard, agentRaw) }() // what the server writes, its pings included, is never answered
-	activity := &laneActivity{acked: acked}
+	activity := &laneActivity{leg: leg}
 	lane, err := yamux.Server(activityConn{Conn: serverRaw, activity: activity}, laneYamuxConfig(proto.LaneData, io.Discard), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -277,58 +277,78 @@ func TestARelayedLaneThatStillDeliversIsNotClosed(t *testing.T) {
 	l.fireUntilDead(t, sample, samplesPerTimeout())
 }
 
-// The rule for the other direction, with acknowledged counts the test sets:
-// once the forwarding member's kernel has acknowledged more than
-// laneAckedTransfer since the ping or the last progress, the timeout starts
-// again from the sample that sees it; a timeout in which it acknowledged only
-// as much as the leader's control traffic (no more than the threshold, however
-// it is spread over the samples) closes the lane, as does any amount where the
-// count cannot be read. The same rule on a real connection, at rates either side of the
-// threshold, is TestARelayedLaneOnARealConnectionIsJudgedByWhatItsPeerAcknowledges.
+// The leg between the leader and the forwarding member, with TCP readings the
+// test sets: each signal on its own restarts the timeout of the same
+// unanswered ping at the sample that sees it (an acknowledgement within
+// legAckFresh; a shut window whose last probe was answered), and the lane is
+// closed a whole timeout after the leg last answered. A stale
+// acknowledgement, a shut window whose probe went unanswered, or a reading
+// that fails leave the ping alone to judge. The same rules on real TCP
+// connections, with a real cut, are in relay_lane_leg_netns_linux_test.go.
 //
-//	go test ./internal/server/hub -count=1 -run '^TestARelayedLaneThatStillTakesAPushIsNotClosed$'
-func TestARelayedLaneThatStillTakesAPushIsNotClosed(t *testing.T) {
-	counter := func(known bool) (*atomic.Uint64, func() (uint64, bool)) {
-		var acked atomic.Uint64
-		acked.Store(1 << 20)
-		return &acked, func() (uint64, bool) { return acked.Load(), known }
+//	go test ./internal/server/hub -count=1 -run '^TestARelayedLaneIsJudgedByItsLegToTheForwardingMember$'
+func TestARelayedLaneIsJudgedByItsLegToTheForwardingMember(t *testing.T) {
+	type leg struct {
+		mu sync.Mutex
+		r  legReading
+		ok bool
+	}
+	newLeg := func() (*leg, func() (legReading, bool)) {
+		l := &leg{r: legReading{lastAck: time.Hour}, ok: true}
+		return l, func() (legReading, bool) {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			return l.r, l.ok
+		}
+	}
+	set := func(l *leg, r legReading, ok bool) {
+		l.mu.Lock()
+		l.r, l.ok = r, ok
+		l.mu.Unlock()
+	}
+	cut := legReading{lastAck: time.Hour}
+
+	for _, tc := range []struct {
+		name    string
+		reading legReading
+	}{
+		{"acknowledgement within the freshness", legReading{lastAck: legAckFresh}},
+		{"shut window, last probe answered", legReading{lastAck: time.Minute, windowKnown: true, shutAndAnswered: true}},
+	} {
+		t.Run(tc.name+" keeps the lane", func(t *testing.T) {
+			state, read := newLeg()
+			l := newSilentRelayedLane(t, read)
+			sample := l.firstSample(t)
+			for i := 0; i < 2*samplesPerTimeout(); i++ {
+				set(state, tc.reading, true)
+				sample = l.fireOpen(t, sample, "a lane whose leg answers")
+			}
+			// The cut: from here the leg answers nothing.
+			set(state, cut, true)
+			l.fireUntilDead(t, sample, samplesPerTimeout())
+		})
 	}
 
-	t.Run("push acknowledged", func(t *testing.T) {
-		acked, read := counter(true)
-		l := newSilentRelayedLane(t, read)
-		sample := l.firstSample(t)
-		// The push drains in pieces: no one sample sees more than the
-		// threshold, but together they pass it within the timeout.
-		half := uint64(laneAckedTransfer/2 + 1)
-		acked.Add(half)
-		sample = l.fireOpen(t, sample, "a lane whose push the forwarding member kept acknowledging")
-		acked.Add(half)
-		sample = l.fireOpen(t, sample, "a lane whose push the forwarding member kept acknowledging")
-		// Only control traffic now: the push stopped draining.
-		for i := 0; i < samplesPerTimeout(); i++ {
-			acked.Add(200)
-			if i < samplesPerTimeout()-1 {
-				sample = l.fireOpen(t, sample, "a lane less than a timeout after its push stopped")
-			}
-		}
-		l.fireUntilDead(t, sample, 1)
-	})
+	for _, tc := range []struct {
+		name    string
+		reading legReading
+		ok      bool
+	}{
+		{"acknowledgement older than the freshness", legReading{lastAck: legAckFresh + time.Millisecond}, true},
+		{"shut window, probe unanswered", legReading{lastAck: time.Minute, windowKnown: true}, true},
+		{"reading fails", legReading{lastAck: 0}, false},
+	} {
+		t.Run(tc.name+" leaves the ping to judge", func(t *testing.T) {
+			state, read := newLeg()
+			set(state, tc.reading, tc.ok)
+			l := newSilentRelayedLane(t, read)
+			l.fireUntilDead(t, l.firstSample(t), samplesPerTimeout())
+		})
+	}
 
-	t.Run("control traffic alone", func(t *testing.T) {
-		acked, read := counter(true)
-		l := newSilentRelayedLane(t, read)
-		sample := l.firstSample(t)
-		acked.Add(laneAckedTransfer)
-		l.fireUntilDead(t, sample, samplesPerTimeout())
-	})
-
-	t.Run("acknowledgements unknown", func(t *testing.T) {
-		acked, read := counter(false)
-		l := newSilentRelayedLane(t, read)
-		sample := l.firstSample(t)
-		acked.Add(1 << 20)
-		l.fireUntilDead(t, sample, samplesPerTimeout())
+	t.Run("no reader leaves the ping and the bytes read to judge", func(t *testing.T) {
+		l := newSilentRelayedLane(t, nil)
+		l.fireUntilDead(t, l.firstSample(t), samplesPerTimeout())
 	})
 }
 
