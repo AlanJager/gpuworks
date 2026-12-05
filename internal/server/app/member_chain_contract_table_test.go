@@ -2,7 +2,11 @@
 
 package app
 
-import "net/http"
+import (
+	"net/http"
+
+	"gpuworks.ai/gpuworks/internal/server/installscript"
+)
 
 // This file is the one table of what a cluster member's public listener
 // answers: every member state against every class of path. The driver is
@@ -55,6 +59,13 @@ var chainPaths = []chainPath{
 	{name: "auth", method: http.MethodGet, path: "/api/v1/auth/me", auth: true},
 	{name: "business read", method: http.MethodGet, path: "/api/v1/nodes", auth: true},
 	{name: "business write", method: http.MethodPost, path: "/api/v1/nodes", auth: true, body: `{"name":"chain-write","server_url":"https://gpuworks.example:8800"}`},
+	// What a member serves to agents and browsers besides the API. ADR 0109
+	// decision 4 classes them as business reads: a member that does not lead
+	// forwards them, and a closed one refuses them.
+	{name: "install script", method: http.MethodGet, path: "/install.sh"},
+	{name: "agent download", method: http.MethodGet, path: "/dl/" + chainAgentName},
+	// A browser opening the console.
+	{name: "console page", method: http.MethodGet, path: "/", header: map[string]string{"Accept": "text/html"}},
 }
 
 // chainAskedModule is the module every member of the chain answers for, so
@@ -76,10 +87,19 @@ const (
 	// follower whose leader, member 2, is in it.
 	stateProofGrace    = "closed, proof-expiry grace window"
 	stateLeaderInGrace = "follower, leader in its proof-expiry grace window"
+	// ADR 0109 decision 10: member 1's proof has less than the readiness
+	// margin left; it still admits business.
+	stateProofHeadroom = "follower, proof inside its readiness margin"
+	// ADR 0109 decision 12: member 1's clock runs past the limit ahead of
+	// the leader's.
+	stateClockSkew = "follower, clock too far from the leader's"
+	// ADR 0119: member 1's member certificate has expired, so the leader's
+	// member route refuses its handshake.
+	stateCertificateExpired = "follower, member certificate expired"
 )
 
 var chainStates = []string{stateLeader, stateFollower, stateNoGeneration, stateProofLapsed, stateClusterUpgrade, stateLeaderUnknown, stateForwardUnreachable,
-	stateProofGrace, stateLeaderInGrace}
+	stateProofGrace, stateLeaderInGrace, stateProofHeadroom, stateClockSkew, stateCertificateExpired}
 
 // chainGraceMember is, in the grace states, the member in the window.
 var chainGraceMember = map[string]uint64{stateProofGrace: 1, stateLeaderInGrace: 2}
@@ -158,9 +178,47 @@ var (
 	me = func(by uint64) chainWant {
 		return chainWant{status: http.StatusOK, servedBy: by, contentType: "application/json", fields: map[string]any{"username": "admin"}}
 	}
+	// clockRefusal is a member whose clock verdict is closed (ADR 0109
+	// decision 12: after the upgrade window, the proof and the route).
+	clockRefusal = chainWant{status: http.StatusServiceUnavailable, refusal: refusalClockSkew, noStore: true, retryAfter: closedRetryAfter,
+		contentType: "application/json", code: "CLUSTER_CLOCK_SKEW"}
+	installScript = func(by uint64) chainWant {
+		return chainWant{status: http.StatusOK, servedBy: by, contentType: "text/x-shellscript", body: installscript.Script}
+	}
+	agentDownload = func(by uint64) chainWant {
+		return chainWant{status: http.StatusOK, servedBy: by, contentType: "application/octet-stream", body: chainAgentBinary}
+	}
+	consolePage = func(by uint64) chainWant {
+		return chainWant{status: http.StatusOK, servedBy: by, contentType: "text/html; charset=utf-8", body: chainConsoleIndex}
+	}
+	// upgradePage is what a browser gets in a cluster upgrade window: the
+	// page that polls the progress document, still a 503 to an entry.
+	upgradePage = chainWant{status: http.StatusServiceUnavailable, refusal: refusalClusterUpgrade, noStore: true, retryAfter: "5", contentType: "text/html; charset=utf-8"}
 	// holds marks an invariant cell: the invariant has no answer of its own.
 	holds = chainWant{}
 )
+
+// forwardedCells are the cells of an open member that does not lead for the
+// paths it forwards to the leader, member 2.
+func forwardedCells(cells map[string]chainWant) map[string]chainWant {
+	cells["install script"] = installScript(2)
+	cells["agent download"] = agentDownload(2)
+	cells["console page"] = consolePage(2)
+	return cells
+}
+
+// refusedCells sets want on every path a member refuses business on.
+func refusedCells(cells map[string]chainWant, want chainWant, paths ...string) map[string]chainWant {
+	for _, path := range paths {
+		cells[path] = want
+	}
+	return cells
+}
+
+// businessPaths are the paths that follow business admission (ADR 0109
+// decision 4) on an open member that does not lead.
+var businessPaths = []string{"agent ctrl connect", "agent data connect", "auth", "business read", "business write",
+	"install script", "agent download", "console page"}
 
 // closedCells is every cell of a member whose gate refuses business, for
 // the refusal it gives business requests.
@@ -177,6 +235,9 @@ func closedCells(refusal string) map[string]chainWant {
 		"auth":                 refused,
 		"business read":        refused,
 		"business write":       refused,
+		"install script":       refused,
+		"agent download":       refused,
+		"console page":         refused,
 		chainInvariant:         holds,
 	}
 }
@@ -196,9 +257,12 @@ var chainExpectations = map[string]map[string]chainWant{
 		"auth":                 me(1),
 		"business read":        listed(1),
 		"business write":       created(1),
+		"install script":       installScript(1),
+		"agent download":       agentDownload(1),
+		"console page":         consolePage(1),
 		chainInvariant:         holds,
 	},
-	stateFollower: {
+	stateFollower: forwardedCells(map[string]chainWant{
 		"public healthz":    liveOpen(1),
 		"member ask":        notPublic,
 		"member route path": notPublic,
@@ -215,7 +279,7 @@ var chainExpectations = map[string]map[string]chainWant{
 		"business read":      listed(2),
 		"business write":     created(2),
 		chainInvariant:       holds,
-	},
+	}),
 	stateNoGeneration: closedCells(refusalNoGeneration),
 	// The first refusal after the proof runs out names it expired; the
 	// admission it closed is then missing.
@@ -231,9 +295,12 @@ var chainExpectations = map[string]map[string]chainWant{
 		"auth":                 upgradeRefusal,
 		"business read":        upgradeRefusal,
 		"business write":       upgradeRefusal,
+		"install script":       upgradeRefusal,
+		"agent download":       upgradeRefusal,
+		"console page":         upgradePage,
 		chainInvariant:         holds,
 	},
-	stateLeaderUnknown: {
+	stateLeaderUnknown: refusedCells(map[string]chainWant{
 		"public healthz":    liveOpen(1),
 		"member ask":        notPublic,
 		"member route path": notPublic,
@@ -241,8 +308,8 @@ var chainExpectations = map[string]map[string]chainWant{
 		// readiness and the member's answers stay as a follower's (ADR 0106
 		// decision 2, kept by ADR 0109): an ordinary slow election does not
 		// take every member out of the entry. Business is refused until a
-		// leader is observed. The state is the one named exception to the
-		// readiness invariant, so it has no invariant cell.
+		// leader is observed. The state is a named exception to the readiness
+		// invariant (ADR 0109 decision 3), so it has no invariant cell.
 		"member healthz":       memberHealth(1, true),
 		"member healthz, gzip": memberHealth(1, true),
 		"readyz":               ready(1),
@@ -252,11 +319,11 @@ var chainExpectations = map[string]map[string]chainWant{
 		"auth":                 notReady(refusalNoKnownLeader),
 		"business read":        notReady(refusalNoKnownLeader),
 		"business write":       notReady(refusalNoKnownLeader),
-	},
+	}, notReady(refusalNoKnownLeader), "install script", "agent download", "console page"),
 	// The window refuses with proof_expired throughout, never with
 	// proof_missing: the generation is kept, nothing is admitted.
 	stateProofGrace: closedCells(refusalProofExpired),
-	stateLeaderInGrace: {
+	stateLeaderInGrace: refusedCells(map[string]chainWant{
 		"public healthz":       liveOpen(1),
 		"member ask":           notPublic,
 		"member route path":    notPublic,
@@ -273,22 +340,54 @@ var chainExpectations = map[string]map[string]chainWant{
 		"auth":               notReady(refusalProofExpired),
 		"business read":      notReady(refusalProofExpired),
 		"business write":     notReady(refusalProofExpired),
-	},
-	stateForwardUnreachable: {
-		// A follower whose route to the leader is down refuses readiness,
-		// business and a new agent connection at once with the same code
-		// (ADR 0106), so readiness agrees with business.
+	}, notReady(refusalProofExpired), "install script", "agent download", "console page"),
+	// A follower whose route to the leader is down refuses readiness,
+	// business and a new agent connection at once with the same code (ADR
+	// 0106), so readiness agrees with business.
+	stateForwardUnreachable: routeDownCells(),
+	// An expired member certificate fails the member route's handshake, and
+	// so is a route that is down: readiness answers 503 at once rather than
+	// hanging. It is the first state of such a member: replication fails
+	// with the route, so its proof lapses next and a restart leaves it
+	// closed (ADR 0119; decision 7 is how it comes back).
+	stateCertificateExpired: routeDownCells(),
+	// Readiness refuses inside the margin so an entry stops choosing the
+	// member before its business closes (ADR 0109 decision 10); business is
+	// still served, through the leader.
+	stateProofHeadroom: forwardedCells(map[string]chainWant{
 		"public healthz":     liveOpen(1),
-		"readyz":             notReady(refusalLeaderUnreachable),
+		"readyz":             notReady(refusalProofHeadroom),
+		"upgrade progress":   progress(true),
 		"member ask":         notPublic,
 		"member route path":  notPublic,
-		"agent ctrl connect": notReady(refusalLeaderUnreachable),
-		"agent data connect": notReady(refusalLeaderUnreachable),
-		"auth":               notReady(refusalLeaderUnreachable),
-		"business read":      notReady(refusalLeaderUnreachable),
-		"business write":     notReady(refusalLeaderUnreachable),
-		chainInvariant:       holds,
-	},
+		"agent ctrl connect": {agentOn: 2},
+		"agent data connect": {agentOn: 2},
+		"auth":               me(2),
+		"business read":      listed(2),
+		"business write":     created(2),
+	}),
+	// ADR 0109 decision 12: readiness, business and a new agent connection
+	// are refused at once with CLUSTER_CLOCK_SKEW; liveness and the member's
+	// own answers stay open.
+	stateClockSkew: refusedCells(map[string]chainWant{
+		"public healthz":    liveOpen(1),
+		"readyz":            clockRefusal,
+		"member ask":        notPublic,
+		"member route path": notPublic,
+		chainInvariant:      holds,
+	}, clockRefusal, businessPaths...),
+}
+
+// routeDownCells are the cells of a follower whose route to the leader is
+// judged down.
+func routeDownCells() map[string]chainWant {
+	return refusedCells(map[string]chainWant{
+		"public healthz":    liveOpen(1),
+		"readyz":            notReady(refusalLeaderUnreachable),
+		"member ask":        notPublic,
+		"member route path": notPublic,
+		chainInvariant:      holds,
+	}, notReady(refusalLeaderUnreachable), businessPaths...)
 }
 
 // chainGap is a state x path pair the table does not assert yet. It names
@@ -310,10 +409,22 @@ var chainGaps = []chainGap{
 	// ADR 0109: the member's own answers follow its readiness. With the
 	// route down, member healthz says business_ready false (with gzip
 	// accepted too) and upgrade progress business_open false. GWKS-633
-	// refuses readiness and business but leaves both saying open.
-	{stateForwardUnreachable, "member healthz", "ADR 0109"},
-	{stateForwardUnreachable, "member healthz, gzip", "ADR 0109"},
-	{stateForwardUnreachable, "upgrade progress", "ADR 0109"},
+	// refuses readiness and business but leaves both saying open. The
+	// same holds with the clock closed. Inside the readiness margin business
+	// is open, so only member healthz is wrong: readiness refuses while it
+	// says business_ready true (ADR 0109 decision 3, business_ready follows
+	// Ready).
+	{stateForwardUnreachable, "member healthz", "GWKS-674"},
+	{stateForwardUnreachable, "member healthz, gzip", "GWKS-674"},
+	{stateForwardUnreachable, "upgrade progress", "GWKS-674"},
+	{stateCertificateExpired, "member healthz", "GWKS-674"},
+	{stateCertificateExpired, "member healthz, gzip", "GWKS-674"},
+	{stateCertificateExpired, "upgrade progress", "GWKS-674"},
+	{stateProofHeadroom, "member healthz", "GWKS-674"},
+	{stateProofHeadroom, "member healthz, gzip", "GWKS-674"},
+	{stateClockSkew, "member healthz", "GWKS-674"},
+	{stateClockSkew, "member healthz, gzip", "GWKS-674"},
+	{stateClockSkew, "upgrade progress", "GWKS-674"},
 
 	// ADR 0109 decision 4: no /_member/ path is answered on a public
 	// listener in any state, so a closed member answers 404 too; today it
@@ -335,9 +446,13 @@ var chainGaps = []chainGap{
 	{stateLeaderInGrace, chainInvariant, "ADR 0109"},
 
 	// ADR 0109 (ADR 0106 decision 2): with the leader unknown readyz stays
-	// 200 while business is refused. This is the one intended exception to
-	// the invariant; the cell stays a gap for as long as the ADR keeps it.
+	// 200 while business is refused. This is one of decision 3's intended
+	// exceptions to the invariant; the cell stays a gap for as long as the
+	// ADR keeps it.
 	{stateLeaderUnknown, chainInvariant, "ADR 0109"},
+	// ADR 0109 decision 3 names the readiness margin as an intended
+	// exception too: readyz 503 while business is still served.
+	{stateProofHeadroom, chainInvariant, "ADR 0109"},
 }
 
 // GWKS-660 (PR #335) adds a second axis, the listener function, rather than

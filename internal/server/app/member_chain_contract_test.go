@@ -71,17 +71,7 @@ var chainClient = &http.Client{Transport: &http.Transport{DisableCompression: tr
 //	  go test -tags=dqlite,nosqlite3 ./internal/server/app -count=1 -run '^TestMemberOuterChainContract$'
 func TestMemberOuterChainContract(t *testing.T) {
 	requireChainDatabaseHelper(t)
-	// The replicated backend: the store runs on the database process, as a
-	// member's does.
-	st, err := store.OpenRuntimeWith(t.Context(), filepath.Join(t.TempDir(), "gpuworks.db"), bus.New(), store.OpenOptions{Backend: store.ReplicatedBackend()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := st.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	st := openChainStore(t)
 	signer, token := memberAdminSession(t, st, "outer-chain-contract")
 	for _, state := range chainStates {
 		cells := chainExpectations[state]
@@ -104,6 +94,22 @@ func TestMemberOuterChainContract(t *testing.T) {
 			}
 		})
 	}
+}
+
+// openChainStore is the replicated backend: the store runs on the database
+// process, as a member's does.
+func openChainStore(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.OpenRuntimeWith(t.Context(), filepath.Join(t.TempDir(), "gpuworks.db"), bus.New(), store.OpenOptions{Backend: store.ReplicatedBackend()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return st
 }
 
 // requireChainDatabaseHelper skips without the database process, which this
@@ -190,6 +196,9 @@ type chainMember struct {
 	// when lapsed is set, and each attempt returns answer.
 	proof  *materialEligibility
 	lapsed *atomic.Bool
+	// ahead moves the proof's clock forward, as the time a renewal has not
+	// yet answered for (member_chain_states_test.go).
+	ahead  *atomic.Int64
 	answer atomic.Pointer[proofAnswer]
 	// closed is the closed member around this member's generation, in the
 	// states that need one (member_chain_grace_test.go).
@@ -207,17 +216,17 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	for _, id := range []uint64{1, 2} {
-		m := &chainMember{id: id, lapsed: &atomic.Bool{}}
+		m := &chainMember{id: id, lapsed: &atomic.Bool{}, ahead: &atomic.Int64{}}
 		m.answer.Store(&proofAnswer{ready: true})
 		refusals := newBusinessRefusals()
 		refusals.log.Store(log)
 		clock := time.Now()
-		lapsed := m.lapsed
+		lapsed, ahead := m.lapsed, m.ahead
 		eligibility := newMaterialEligibility(func() time.Time {
 			if lapsed.Load() {
 				return clock.Add(materialEligibilityWindow)
 			}
-			return clock
+			return clock.Add(time.Duration(ahead.Load()))
 		}, func(context.Context) (bool, error) { a := m.answer.Load(); return a.ready, a.err }, time.Hour)
 		m.proof = eligibility
 		if ready, err := eligibility.Reprove(ctx); err != nil || !ready {
@@ -239,7 +248,9 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		m.runtime = &memberRuntime{business: business, borrowed: true, refusals: refusals}
 		business.ha = m.runtime
 		// The member's answers come from the router, as New wires them.
+		assets := newChainEntryAssets(t, business)
 		router := api.Router(api.Deps{Store: st, AuthSigner: signer, AgentConnect: m.hub.ServeWS,
+			InstallSh: assets.installScript, UIHandler: assets.ui,
 			Health: api.HealthHooks{SessionCount: m.hub.SessionCount, MemberAnswers: business.memberHealthAnswers()}})
 		handler := business.memberHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(chainServedByHeader, fmt.Sprint(id))
@@ -265,6 +276,14 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 			}
 		}
 		cert := authority.certificate(fmt.Sprintf("member-%d", id), int64(id)+10)
+		if id == 1 && state == stateCertificateExpired {
+			cert = expiredCertificate(t, authority, fmt.Sprintf("member-%d", id), int64(id)+10)
+		}
+		if id == 1 && state == stateClockSkew {
+			// Member 1's wall clock, which its clock verdict reads; the
+			// leader's answers carry the real time.
+			forward.now = func() time.Time { return time.Now().Add(chainClockAhead) }
+		}
 		serverTLS := &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: authority.pool, MinVersion: tls.VersionTLS13}
 		peerTLS := func(context.Context, uint64, string) (*tls.Config, error) {
 			return &tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: authority.pool, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS13}, nil
@@ -290,6 +309,11 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 				m.gate.clusterUpgrade.Store(true)
 			case stateProofLapsed:
 				lapsed.Store(true)
+			case stateProofHeadroom:
+				ahead.Store(int64(chainInHeadroom(eligibility)))
+				if ready, reason, _ := eligibility.readiness(); ready || reason != "headroom" || !eligibility.Eligible() {
+					t.Fatalf("member 1's proof is not in its readiness margin: ready %t, %q, eligible %t", ready, reason, eligibility.Eligible())
+				}
 			}
 		}
 		if install {
@@ -347,18 +371,7 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	if state == stateForwardUnreachable {
-		// Member 1 judges the route down after two probes in a row get no
-		// answer (ADR 0106): about two probe intervals after it observes
-		// the leader.
-		deadline := time.Now().Add(15 * time.Second)
-		for !c.member(1).runtime.forward.leaderUnreachable(2) {
-			if time.Now().After(deadline) {
-				t.Fatal("member 1 never judged its route to leader 2 down")
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-	}
+	c.awaitChainState(t, state)
 	return c
 }
 
