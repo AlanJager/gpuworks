@@ -1174,6 +1174,8 @@ This message alone does not prove that GPU memory is insufficient. First examine
 
 The platform identifies OOM by the runtime OOM flag, or by exit code 137 together with `OutOfMemoryError` / `CUDA out of memory` in recent logs. nerdctl has no OOM flag and uses only the latter criterion. Exit code 137 alone is not evidence of insufficient GPU memory.
 
+When the killed instance's launch snapshot has a container memory limit, the `params` of the failure code `CONTAINER_OOM_KILLED` carry one more field, `memory_limit_bytes` (the limit it was killed at, in bytes), and the explanation reads "killed at the memory limit X": the container was killed at that limit, so raise the deployment's memory limit (it applies when the container is next created) or reduce host memory use (`cpu_offload_gb`, the CPU KV tier). Without a limit in the snapshot, or for a failure that is not a kill, the field is absent; judge as in the previous paragraph.
+
 **`container exited (code N)` / `run failed: …` / `pre-start preparation failed: …`**
 
 Check the image and command against the engine logs. If you see `container glibc too old`, check the image's glibc version.
@@ -1687,7 +1689,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 66ba431de7482b7c2a84d407a1f8a53b05266d0fc87c39eb5e6e6b4ef7c44932 ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
 <!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
 <!-- translation-source-sha256: 71da95ca5ab9db8518ad2524787a82835f8ca14f9d5ce4d4724e240444103463 ### Find the Cause of This Failure -->
-<!-- translation-source-sha256: 2767b9a17fd44ed4e114c17cf95320e87486bc057a517077bf2be5a2b2a58bfc ### Insufficient GPU Memory or an Incorrect Startup Command -->
+<!-- translation-source-sha256: e1d5d8802656ff8ba1315b1c00583c96ddad43bc3cc3b74b55dc91d2379525db ### Insufficient GPU Memory or an Incorrect Startup Command -->
 <!-- translation-source-sha256: 29b39160ec92c3f3d14b7054f3017365c1182710bc4442cffb190b1b6c5da517 ### Distinguish the Two Startup Timeouts -->
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
 <!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->

@@ -404,17 +404,28 @@ type Instance struct {
 	Headless      bool   `json:"headless,omitempty"`
 	DistAttempt   int    `json:"dist_attempt,omitempty"`
 	// Role is the instance's PD role; empty outside PD deployments.
-	Role        string            `json:"role,omitempty"`
-	Schedule    any               `json:"schedule,omitempty"` // {explain, breakdown} from scheduling
-	Measured    any               `json:"measured,omitempty"` // vllm-log measured breakdown
-	Entrypoint  []string          `json:"entrypoint,omitempty"`
-	Argv        []string          `json:"argv,omitempty"`
-	Env         map[string]string `json:"env,omitempty"`
-	DockerArgs  []string          `json:"docker_args,omitempty"`
-	ShmBytes    int64             `json:"shm_bytes,omitempty"`
-	Mounts      []EvaluateMount   `json:"mounts,omitempty"`
-	CommandMode string            `json:"command_mode,omitempty"`
-	ModelMount  string            `json:"model_mount_path,omitempty"`
+	Role       string            `json:"role,omitempty"`
+	Schedule   any               `json:"schedule,omitempty"` // {explain, breakdown} from scheduling
+	Measured   any               `json:"measured,omitempty"` // vllm-log measured breakdown
+	Entrypoint []string          `json:"entrypoint,omitempty"`
+	Argv       []string          `json:"argv,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	DockerArgs []string          `json:"docker_args,omitempty"`
+	ShmBytes   int64             `json:"shm_bytes,omitempty"`
+	// Resources are the container limits the instance runs with, from its
+	// launch snapshot, each with the layer it came from; absent when it runs
+	// with none (ADR 0121).
+	Resources *ContainerResources `json:"resources,omitempty"`
+	// NextResources are the limits its next container would start with,
+	// set on the instance detail only and only when they differ from
+	// Resources: a deployment, template or site default changed since.
+	// Nil next to a Resources means the next container runs unlimited, so
+	// NextUnlimited says so explicitly.
+	NextResources *ContainerResources `json:"next_resources,omitempty"`
+	NextUnlimited bool                `json:"next_unlimited,omitempty"`
+	Mounts        []EvaluateMount     `json:"mounts,omitempty"`
+	CommandMode   string              `json:"command_mode,omitempty"`
+	ModelMount    string              `json:"model_mount_path,omitempty"`
 	// KVOffloadBackend: see KVOffloadBackendRef.
 	KVOffloadBackend *KVOffloadBackendRef `json:"kv_offload_backend,omitempty"`
 	// ModelFiles are the model files the instance reads, as recorded when it

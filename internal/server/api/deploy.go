@@ -118,7 +118,9 @@ func (a *apiHandlers) getInstance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.instanceDTO(inst))
+	out := a.instanceDTO(inst)
+	a.fillNextResources(&out, inst)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // eventPage reads the timeline cursor and page size. `before` is the exclusive

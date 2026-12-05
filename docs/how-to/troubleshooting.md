@@ -1176,6 +1176,8 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 
 平台的 OOM 判据是运行时 OOM 标志，或退出码 137 且最近日志含 `OutOfMemoryError` / `CUDA out of memory`；nerdctl 没有 OOM 标志，只用后一项判据。不能把退出码 137 本身当作显存不足的证据。
 
+被杀实例的启动快照带容器内存上限时，失败码 `CONTAINER_OOM_KILLED` 的 `params` 多一个 `memory_limit_bytes`（被杀时的上限，字节），说明写成「在内存上限 X 处被杀」：容器按这个上限被杀，调高部署的内存上限（下次创建容器时生效），或减少主机内存占用（`cpu_offload_gb`、CPU KV 层）。快照不带上限，或失败不是被杀，就没有这个参数，按上一段判断。
+
 **`container exited (code N)` / `run failed: …` / `pre-start preparation failed: …`**
 
 结合引擎日志核对镜像和命令。出现 `container glibc too old` 时检查镜像的 glibc 版本。
