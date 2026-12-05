@@ -199,7 +199,9 @@ func (s *Store) RevokeOtherClusterAdmissions(ctx context.Context, clusterID, key
 // it was restored onto, in one transaction: it revokes the other admissions,
 // as RevokeOtherClusterAdmissions does, and replaces the image's material
 // index, receipts and manifest pointers with material, the copies this
-// member holds.
+// member holds. It is for the private database of an offline restore only:
+// the material write shares the membership transaction, which the writer
+// guard does not check, because no member serves from that database yet.
 func (s *Store) TakeRestoredImage(ctx context.Context, clusterID, key string, material RestoredMaterialIndex) (addresses, revokedKeys []string, err error) {
 	return s.takeRestoredImage(ctx, clusterID, key, &material)
 }
