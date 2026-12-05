@@ -562,7 +562,7 @@ func (h *Hub) deregister(s *Session) {
 		reason := s.endedFor()
 		var offline *pendingOffline
 		if !s.keepsNode(reason) {
-			offline = h.offline.placeLocked(s, h.offline.now(), h.offline.graceFor(s, reason))
+			offline = h.offline.placeLocked(s, h.now(), h.offline.graceFor(s, reason))
 		}
 		h.mu.Unlock()
 		h.statusQ.forget(s.NodeUUID) // a stale report would mark it online again

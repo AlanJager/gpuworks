@@ -90,15 +90,8 @@ type offlineGrace struct {
 	mu      sync.Mutex
 	cfg     ReconnectGraceConfig
 	pending map[string]*pendingOffline
-	// clock, set only by tests, times ends and the scan; time.Now when nil.
-	clock func() time.Time
-}
-
-func (g *offlineGrace) now() time.Time {
-	if g.clock != nil {
-		return g.clock()
-	}
-	return time.Now()
+	// write, set only by tests, stands in for the batched store write.
+	write func(lastSeen map[string]time.Time) error
 }
 
 // graceFor is how long the offline write of s, ended for reason, waits.
@@ -135,14 +128,17 @@ func (g *offlineGrace) placeLocked(s *Session, endedAt time.Time, grace time.Dur
 }
 
 // markFenced lets the expiry scan claim rec, whose owner's reports are
-// fenced; false when a registration already canceled it.
-func (g *offlineGrace) markFenced(uuid string, rec *pendingOffline) bool {
+// fenced, and runs then (memory only) in the same hold: a registration that
+// takes the record afterwards sees what then did. False, without running
+// then, when a registration already canceled it.
+func (g *offlineGrace) markFenced(uuid string, rec *pendingOffline, then func()) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.pending[uuid] != rec {
 		return false
 	}
 	rec.fenced = true
+	then()
 	return true
 }
 
@@ -174,15 +170,6 @@ func (g *offlineGrace) finish(uuid string, rec *pendingOffline) {
 	close(rec.done)
 }
 
-// Forget drops the node's record unless its write is in flight. Memory only.
-func (g *offlineGrace) Forget(uuid string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if rec := g.pending[uuid]; rec != nil && !rec.writing {
-		delete(g.pending, uuid)
-	}
-}
-
 // ForgetAll drops every record whose write is not in flight: the business
 // generation stops, and its nodes belong to the next process or the new
 // leader. Memory only.
@@ -199,7 +186,7 @@ func (g *offlineGrace) ForgetAll() {
 // claimDue claims up to limit records that are due and may be written now,
 // and drops those that may not. held reports whether the table has a
 // session for a node. Called under Hub.mu (read).
-func (g *offlineGrace) claimDue(now time.Time, limit int, held func(uuid string) bool) (claimed map[string]*pendingOffline, dropped int) {
+func (g *offlineGrace) claimDue(now time.Time, limit int, held func(uuid string) bool) (claimed map[string]*pendingOffline, dropped []string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	obs := g.cfg.Observations
@@ -223,13 +210,13 @@ func (g *offlineGrace) claimDue(now time.Time, limit int, held func(uuid string)
 			if seq <= rec.observedBefore {
 				if now.Sub(rec.deadline) >= g.cfg.ObserveWithin {
 					delete(g.pending, uuid)
-					dropped++
+					dropped = append(dropped, uuid)
 				}
 				continue
 			}
 			if !self {
 				delete(g.pending, uuid)
-				dropped++
+				dropped = append(dropped, uuid)
 				continue
 			}
 		}
@@ -269,9 +256,9 @@ func (h *Hub) writeDueOffline() {
 
 func (h *Hub) writeDueOfflineBatch() int {
 	h.mu.RLock()
-	claimed, dropped := h.offline.claimDue(h.offline.now(), nodeQueueBatchMax, func(uuid string) bool { return h.sessions[uuid] != nil })
+	claimed, dropped := h.offline.claimDue(h.now(), nodeQueueBatchMax, func(uuid string) bool { return h.sessions[uuid] != nil })
 	h.mu.RUnlock()
-	if dropped > 0 {
+	if len(dropped) > 0 {
 		h.log.Info("offline write dropped: this member no longer leads", "nodes", dropped)
 	}
 	if len(claimed) == 0 {
@@ -281,11 +268,14 @@ func (h *Hub) writeDueOfflineBatch() int {
 	for uuid, rec := range claimed {
 		at[uuid] = rec.endedAt
 	}
-	err := h.store.SetNodesOfflineAt(at)
-	grace := h.offline.graceNow()
+	write := h.store.SetNodesOfflineAt
+	if h.offline.write != nil {
+		write = h.offline.write
+	}
+	err := write(at)
 	for uuid, rec := range claimed {
 		if err == nil {
-			h.log.Info("node written offline after the reconnect grace", "node", uuid, "ended_at", rec.endedAt, "grace", grace)
+			h.log.Info("node written offline after the reconnect grace", "node", uuid, "ended_at", rec.endedAt, "grace", rec.deadline.Sub(rec.endedAt))
 		}
 		h.offline.finish(uuid, rec)
 	}
@@ -293,12 +283,6 @@ func (h *Hub) writeDueOfflineBatch() int {
 		h.log.Warn("offline write after the reconnect grace failed; the stale sweep writes the nodes that do not come back", "nodes", len(claimed), "err", err)
 	}
 	return len(claimed)
-}
-
-func (g *offlineGrace) graceNow() time.Duration {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.cfg.Grace
 }
 
 // settleOffline goes on with s's record once s left the table and fenced its
@@ -315,7 +299,8 @@ func (h *Hub) settleOffline(s *Session, rec *pendingOffline) {
 		h.offline.finish(s.NodeUUID, rec)
 		return
 	}
-	if h.offline.markFenced(s.NodeUUID, rec) {
-		h.touchQ.submit(s.NodeUUID, rec.endedAt.UTC())
-	}
+	// Queued in the same hold that lets the scan claim it: a registration
+	// that cancels the record afterwards forgets the queued end (register),
+	// one before it leaves nothing to queue.
+	h.offline.markFenced(s.NodeUUID, rec, func() { h.touchQ.submit(s.NodeUUID, rec.endedAt.UTC()) })
 }
