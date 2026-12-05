@@ -173,9 +173,7 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	server := &http.Server{
 		Handler:           http.HandlerFunc(f.serveForwarded),
 		ReadHeaderTimeout: 15 * time.Second,
-		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
-			return context.WithValue(ctx, memberPeerKey{}, &memberPeer{})
-		},
+		ConnContext:       memberRouteConnContext,
 		// HTTP/2 cannot hand a connection over to an upgrade.
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
 	}
@@ -538,7 +536,7 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 			}
 			config, err := peerTLS(ctx, member, address)
 			if err != nil {
-				return nil, err
+				return nil, memberRouteLocalError{err}
 			}
 			config = config.Clone()
 			config.NextProtos = []string{"http/1.1"}
