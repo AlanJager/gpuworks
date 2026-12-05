@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -38,6 +39,12 @@ type clusterServeMember struct {
 	server                       *exec.Cmd
 	exited                       chan error
 	log                          string
+	// frozen is set while a test holds the server process stopped.
+	frozen atomic.Bool
+	// began is when the member's server process last started.
+	began time.Time
+	// env is added to the environment of the member's next starts.
+	env []string
 }
 
 func newClusterServeMember(t *testing.T, name string) *clusterServeMember {
@@ -57,13 +64,14 @@ func (m *clusterServeMember) cfg() app.Config {
 func (m *clusterServeMember) start(t *testing.T) {
 	t.Helper()
 	m.server = exec.Command(os.Args[0], "serve", "--data", m.data, "--db", filepath.Join(m.data, "gpuworks.db"), "--addr", m.http, "--log-file", m.log, "--recovery-enabled=false")
-	m.server.Env = append(os.Environ(), serveStopChildEnv+"=1", "GPUWORKS_ADMIN_PASSWORD="+majorityTestPassword)
+	m.server.Env = append(append(os.Environ(), serveStopChildEnv+"=1", "GPUWORKS_ADMIN_PASSWORD="+majorityTestPassword), m.env...)
 	output, err := os.OpenFile(m.log+".out", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = output.Close() })
 	m.server.Stdout, m.server.Stderr = output, output
+	m.began = time.Now()
 	if err := m.server.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -89,6 +97,8 @@ func (m *clusterServeMember) stop(t *testing.T, within time.Duration) (error, ti
 	}
 	select {
 	case err := <-m.exited:
+		// Put the exit back: running reads it to tell a stopped member.
+		m.exited <- err
 		return err, time.Since(began)
 	case <-time.After(within):
 		_ = m.server.Process.Signal(syscall.SIGQUIT)

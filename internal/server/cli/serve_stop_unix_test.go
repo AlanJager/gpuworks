@@ -22,7 +22,11 @@ func serveStopTestChild() {
 	if os.Getenv(serveStopChildEnv) != "1" {
 		return
 	}
-	os.Exit(Main(os.Args[1:], Options{}))
+	options := Options{}
+	if os.Getenv(handoverNewerBuildEnv) == "1" {
+		options.Extensions = handoverNewerBuild()
+	}
+	os.Exit(Main(os.Args[1:], options))
 }
 
 // A single-node server that is asked to stop exits 0 and leaves nothing held:
