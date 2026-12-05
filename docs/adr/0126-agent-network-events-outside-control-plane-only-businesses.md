@@ -47,11 +47,12 @@
 2. **其中经 agent 会话的路由按 agent 路径的业务保证。** 背景里「调用会话」的路由在这两类事件期间的行为，由它所操作的节点或资源那一行规定：发往不在线节点的调用与节点操作、模型与镜像下发、诊断的格子相同（离线节点的调用失败并带码，节点回来之后照常；推送类在节点重新登记时按期望状态补齐）。AI 助手与 MCP 的工具调用按被调用路由的行。「只读会话状态来显示」的路由照常回答，显示的在线、能力、进度按节点在线状态那一行的期望变化（离线判定的上界写在那一行），不另设期望。
 3. **每条路由归类，每个依赖成员归类，类别由静态的引用检查守护。**
    - **路由分类表**：在 `internal/server/api` 的全量路由清单旁边加一张表，每条路由三选一：`control_plane`（不读也不调用 agent 会话）、`session_display`（只读会话状态来显示）、`session`（调用会话）。新增路由必须归类，表与路由清单（`fullRouteInventory`）对不上时测试失败。
-   - **依赖成员分类表**：`Deps` 的每个函数字段、每个接口字段的每个方法（含嵌入的接口与嵌套结构里的钩子，例如 `Health.SessionCount`、`AgentUpgrades.Errors`）归为三组之一，表与 `dependencies.go` 同处维护：
-     - `read`：读取 agent 会话的状态。例如 `Online`、`NodeCaps`、`Health.SessionCount`、`UsageReport` 的预览（在线数取会话计数）、`Preparation` 的复制进度读。
-     - `call`：向 agent 会话或节点主机发送、等待或打开流，包括经 SSH 到节点主机（主机断网时同样不通）。例如 `CallNode`、`KickNode`、`NodeSync`、`ImageFetch`、`NodeInstaller`、`CardHealth.Detail`、`CatalogTemplates`（经网关探测实例）、`Diagnostics.StartBundle`、`AI.Ask` 与 `AI.ToolEnv`，以及 `AgentUpgrades.Service` 中经 `Transport` 判断候选节点的方法（预览、继续预览、创建、单节点升级与机群视图）。
-     - `none`：不经会话。例如 `AI.Available`、`AI.ModelFit`、`AI.InstanceFindings`、`Diagnostics.Bundles`、`Diagnostics.OpenBundle`、`AgentUpgrades.Service.BeginServerUpgrade`、`WakeHeld`（网关自己内存里挂起的请求）。
-     初始归类按 `internal/server/app` 里的装配逐个核对实现得出。新增字段或方法不归类时测试失败（用反射列出 `Deps` 的字段与接口方法，与表比较），所以新的包装 hub 的依赖不会漏掉。
+   - **依赖成员分类表**：`Deps` 的每个字段都归类，表与 `dependencies.go` 同处维护。函数字段整体归为一组；接口字段与具体类型的字段（例如 `Lists *deployment.Lists`、`Terminal *webterm.Manager`、`Providers`、`Networks`）按每个导出方法归组；嵌套结构里的钩子按各自的类型归类（例如 `Health.SessionCount`、`AgentUpgrades.Errors`）。三组：
+     - `read`：读取 agent 会话的状态。例如 `Online`、`NodeCaps`、`Health.SessionCount`、`UsageReport` 的预览（在线数取会话计数）、`Preparation` 的复制进度读、`Lists`（装配时带着 `Online` 与准备进度）、`AgentUpgrades.Service` 的 `Fleet`、`Preview`、`ContinuePreview`、`Create` 与 `UpgradeNode`（只读 `Transport` 给出的会话是否在线来判断候选节点；推送与调用发生在之后的升级执行器里，不在请求里）。
+     - `call`：向 agent 会话或节点主机发送、等待或打开流，包括经 SSH 到节点主机（主机断网时同样不通）。例如 `CallNode`、`KickNode`、`NodeSync`、`ImageFetch`、`NodeInstaller`、`NodeRuntime.RestartRuntime`、`CardHealth.Detail`、`CatalogTemplates`（经网关探测实例）、`Diagnostics.StartBundle`、`AI.Ask` 与 `AI.ToolEnv`，以及 `Preparation` 里的重试缓存复制。
+     - `none`：不经会话。例如 `AI.Available`、`AI.ModelFit`、`AI.InstanceFindings`、`Diagnostics.Bundles`、`Diagnostics.OpenBundle`、`AgentUpgrades.Service.BeginServerUpgrade`、`WakeHeld`（网关自己内存里挂起的请求）、`Terminal`（只用 store 做准入与审计）。
+     初始归类按 `internal/server/app` 里的装配逐个核对实现得出。新增字段或方法不归类时测试失败（用反射列出 `Deps` 的全部字段，以及接口字段与具体类型字段的导出方法，与表比较），所以新的包装 hub 的依赖，无论是函数、接口还是具体类型，都不会漏掉。
+   - **整体使用一个字段时取它最强的组**：处理函数不调用方法、而是把字段本身当作值使用（作为参数传出、赋给变量或结构、对它做类型断言、取它的方法集）时，按这个字段所有方法中最强的组计（`call` 强于 `read` 强于 `none`）；经类型断言得到的方法同样如此，不另列。因此一个字段的方法跨组、又被整体传出时，按 `call` 计。现在就有这种情况：列表、就位汇总与仪表盘把整个 `Preparation` 传给 `deployment` 包，而 `Preparation` 里有调用节点的重试缓存复制。实施时先把重试缓存复制从 `Preparation` 拆成单独的 `Deps` 成员（只有 `POST /api/v1/models/{id}/nodes/{uuid}/cache/retry` 用它），`Preparation` 只剩读取方法，归 `read`。以后遇到同样的情况也这样拆接口，不在检查里加例外。
    - **检查的算法**：在 `internal/server/api` 包内建一张引用图，边是静态调用，以及对函数、方法值、闭包的任何引用（取了方法值或写了闭包，就当作会调用它）；不按接口或函数签名展开到所有实现。从每条路由的处理方法出发沿图走，到达对 `a.d` 上某个字段的选取或对它的方法调用时，按依赖成员分类表的组判定：`control_plane` 的路由不能到达 `read` 或 `call`，`session_display` 的路由不能到达 `call`。违反即失败并输出路径。把会话依赖装进一个服务的构造函数（例如 `a.deployments()`）算作到达构造函数引用的全部成员；只用到该服务其他方法的处理函数，拆出不带会话依赖的构造，或改归 `session` 并写明原因，不加例外名单。不按接口展开是有意的：按所有实现展开会经 `net/http` 与数据库事务回调到达每一个会话字段，按函数签名展开会让每个 `func()` 值都指向某个调用节点的闭包，路由无一能通过。
    - **路由到处理方法的对应**：清单来自运行时的 `chi.Walk`，处理函数被鉴权、动作与适配器包着，所以检查从源码里的注册语句取对应：嵌套的 `r.Route` 前缀、插件路由、`analyticsRoute` 这类适配器、注册处写的闭包，以及处理函数就是 `Deps` 字段的路由（`ProxyV1`、`PlaygroundV1`、`UIHandler`、`AgentConnect`，后三者归 `session` 或 `control_plane` 直接写在表里）。取出的路由集合与 `fullRouteInventory` 不一致时检查失败。
    - **检查看不见的地方，按类别写死**：路由表构建时存进 `apiHandlers` 字段、之后才调用的闭包，以及在进程内重新进入路由的处理函数（AI 助手与 MCP 的工具）。后者的路由固定归 `session`；前者在检查里当作从构建处引用，构建时引用了会话依赖的闭包不能存进 `control_plane` 路由会用到的字段。
@@ -71,7 +72,7 @@
 ## 取舍
 
 - 引用图会多报：取了方法值、写了闭包就当作会调用，构造函数引用的成员全算到达。多报时改代码让路径变清楚（拆出不带会话依赖的构造），或改归 `session`，不加放过的名单；代价是少数处理函数要重构。
-- 引用图也会漏：不按接口展开，所以经 `a.d` 以外的接口值接触会话的路径看不见。依赖成员分类表要求 `Deps` 的每个成员都归类，会话只能经 `a.d` 进入这个包，前提是 `internal/server/api` 不导入 `internal/server/hub`（现在不导入；检查同时断言这一点，导入时失败）；剩下的盲区在决策 3 里按类别写死。
+- 引用图也会漏：不按接口展开，所以经 `a.d` 以外的接口值接触会话的路径看不见。依赖成员分类表要求 `Deps` 的每个字段都归类、整体使用时取最强的组，会话只能经 `a.d` 进入这个包，前提是 `internal/server/api` 不导入 `internal/server/hub`（现在不导入；检查同时断言这一点，导入时失败）；剩下的盲区在决策 3 里按类别写死。
 - `session_display` 承认在线、能力、进度这些显示值会在事件期间变化；这是节点状态的期望，不另算为这些业务的失败。
 - 来自客户端主机自己的请求（例如 Slurm 主机上的上报脚本）在该主机断网时到不了 server，是客户端网络的问题，不在任何一行的保证范围内，客户端按自己的重试处理。
 - 决策 1 只排除两类 agent 侧事件。成员停机、成员之间断网、存储卡顿、失去多数、升级窗口等事件对这些业务的期望不变，仍要验证。
@@ -82,14 +83,15 @@
 
 ## 验证
 
-- 路由分类表覆盖 `fullRouteInventory` 的每一条，类别取值只有三种；新增一条路由而不归类时测试失败。依赖成员分类表覆盖 `Deps` 的每个函数字段与接口方法；新增字段或方法而不归类时测试失败。
+- 路由分类表覆盖 `fullRouteInventory` 的每一条，类别取值只有三种；新增一条路由而不归类时测试失败。依赖成员分类表覆盖 `Deps` 的每个字段，以及接口字段与具体类型字段的每个导出方法；新增字段或方法而不归类时测试失败。
 - 现有路由的初始分类按背景的核对填写：调用会话的路由归 `session`，只读会话状态来显示的归 `session_display`，其余归 `control_plane`；背景业务以外的路由按同一办法逐条归类。
-- 对现有代码运行检查，结果与背景的核对一致：创建 API key、登录、保存遥测导出、启用插件、server 升级这些路由不到达任何 `read` 或 `call` 成员；检查更新只经 `fleetReport` 到达 `Online`；仪表盘只到达 `read` 成员。把一条 `session` 路由（例如 `PUT /api/v1/nodes/{uuid}/labels`）改归 `control_plane` 时检查失败并输出经节点同步辅助函数的路径；让一个 `control_plane` 处理函数经辅助函数调用 `Online`，或调用一个新加的 `call` 成员，检查失败。
-- 检查自身的测试：给一个夹具包，含经同包辅助函数、方法值、闭包、服务构造与存进处理器字段的闭包到达会话依赖的五种路径，各断言被发现；不到达的处理函数不报；经接口的无关调用不被展开成到达。
+- 按背景的核对，对现有代码（先完成上面拆分 `Preparation` 的改动）运行检查的预期结果是：创建 API key、登录、保存遥测导出、启用插件、server 升级这些路由不到达任何 `read` 或 `call` 成员；检查更新只经 `fleetReport` 到达 `Online`；仪表盘与节点列表只到达 `read` 成员。实施的 PR 写明第一次运行的实际结果，与预期不符的逐条说明是改分类还是改代码。把一条 `session` 路由（例如 `PUT /api/v1/nodes/{uuid}/labels`）改归 `control_plane` 时检查失败并输出经节点同步辅助函数的路径；让一个 `control_plane` 处理函数经辅助函数调用 `Online`，或调用一个新加的 `call` 成员，检查失败。
+- 检查自身的测试：给一个夹具包，含经同包辅助函数、方法值、闭包、服务构造与存进处理器字段的闭包到达会话依赖的五种路径，各断言被发现；把一个方法跨组的字段整体传出、或对它做类型断言时，按最强的组判定；不到达的处理函数不报；经接口的无关调用不被展开成到达。
 - 源码里取出的路由集合与 `fullRouteInventory` 一致；故意漏写一个适配器的识别时检查失败。
 
 ## 后果
 
 - 验证表把这 38 格记为不适用，并在每格写明「见 ADR 0126」；agent 网络事件的真机场景只给 agent 路径的业务加负载。
 - 新增路由多一步归类；`Deps` 新增的字段或方法同样要归类。
+- `Preparation` 拆出重试缓存复制，是这个决定要求的一处代码改动；方法跨组的其他字段（例如 `NodeRuntime`）以后被整体传出时，同样先拆。
 - 背景里的「调用会话」路由在这两类事件期间的期望，由节点、部署、模型与镜像、诊断各行负责；那些行的格子仍在验证范围内。
