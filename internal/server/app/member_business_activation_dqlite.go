@@ -42,7 +42,7 @@ func (a *App) activateClosedBusiness(ctx context.Context) (resultErr error) {
 		g.phaseMu.Unlock()
 		return errors.New("business activation was withdrawn")
 	}
-	staged.hub.StartSessions()
+	a.startGenerationSessions(staged.hub)
 	staged.proxy.Start()
 	g.started = true
 	g.stopSessions, err = staged.routeClusterMemberSessions(ctx, staged.memberSessions())

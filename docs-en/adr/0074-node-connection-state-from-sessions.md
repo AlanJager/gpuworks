@@ -56,6 +56,7 @@ By the product rule that complexity belongs to the system, a routine leader chan
 **Scope.**
 
 - **It applies to both cases:** cluster leader changes, and control-plane process restarts (including a single server's upgrades and restarts). After a restart, deployments keep their last state, not offline, until the agents reconnect.
+  - **A graceful stop writes no offline (2026-12-04 amendment, GWKS-744).** The first implementation covered only leader changes: on a graceful stop (systemd stop, an upgrade) sessions ended as `session_closed` and wrote offline, so the nodes turned offline in the database at the instant of the stop and deployments read `offline` after the restart until the agents reconnected. Now sessions end as `stopping` when the process stops, which writes no offline ([ADR 0110](0110-session-migration.md) decision 2), and the nodes are in the window in the new process. A killed process never wrote anything. A member that keeps running and stops only its business generation is unchanged. Agents relayed through a stopping non-leader member are not covered yet: their sessions on the leader still write offline, see the stopping item of ADR 0110 decision 2.
 - **Fields changed:** only a deployment's `runtime_state` and `state`. Everything that reads that state follows, such as the monitor inventory's deployment state and the batch model availability (`deployment.EffectiveState`).
 - **Unchanged:**
   - `ready_replicas` and `asleep_replicas` still count the way the gateway judges a replica (`deployment.standingOf`: the replica leader's node must have a session in this process), so a replica in the window does not count as ready;
@@ -77,4 +78,4 @@ By the product rule that complexity belongs to the system, a routine leader chan
 <!-- translation-source-sha256: d7c789e9bd666af0010836fda02dac36d1e4bae595afee33526187d542ec5007 ## Decision -->
 <!-- translation-source-sha256: 61296fa38fea0612f717ee7a843e716de7e20f6053e8a178d0ce9d475a6e35fc ## Trade-offs -->
 <!-- translation-source-sha256: 8f3124f5f9f2e50a35f1844b4b29f6713afad6b85013574782427cb78fc4a195 ## Verification -->
-<!-- translation-source-sha256: 82ccc844a81dca74df9e7bc621798b313f868d1c5cbfa0ca166eebabf1d18ed2 ## Amendment (2026-12-04): a node awaiting reconnection does not make its deployment read offline -->
+<!-- translation-source-sha256: 4c017009269c259cd7e4fc962334e4446df3114956b422300d3209602b0f2ae4 ## Amendment (2026-12-04): a node awaiting reconnection does not make its deployment read offline -->

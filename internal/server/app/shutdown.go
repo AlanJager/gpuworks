@@ -11,6 +11,9 @@ import (
 // stopRun is the one stop/drain order for cancellation and listener failure.
 // App resources stay open after it; Close owns their final release.
 func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *businessWorkers) {
+	// Before any connection closes: the agents' sessions end as stopping and
+	// leave their nodes' state for the next process (Hub.MarkStopping).
+	a.hub.MarkStopping()
 	a.proxy.StopHolding()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -112,6 +112,7 @@ var (
 		_, _, synced := dialCtrlLaneWithCaps(t, f.srv, f.token, f.caps)
 		<-synced
 	}}
+	// A business generation that closes on a member that keeps running.
 	endStopped = sessionEnd{name: "stopped: the hub stops its sessions", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
 		f.h.StopSessions()
 	}}
@@ -124,9 +125,30 @@ var (
 	endRelayGone = sessionEnd{name: "relay_lost: a relayed session stops answering pings", end: func(_ *testing.T, _ *sessionEndFixture, old *Session) {
 		old.endLostRelay()
 	}}
+	// The server process stops (GWKS-744): the App marks the hub before it
+	// closes anything, then closes the connections and stops the sessions
+	// (App.stopRun), in either order.
+	endServerStops = sessionEnd{name: "stopping: the server process stops its sessions", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
+		f.h.MarkStopping()
+		f.h.StopSessions()
+	}}
+	endServerClosesConns = sessionEnd{name: "stopping: the connection closes while the server process stops", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
+		f.h.MarkStopping()
+		_ = f.ctrl.Close()
+	}}
+	endServerFailsWrite = sessionEnd{name: "stopping: a ctrl write fails while the server process stops", end: func(t *testing.T, f *sessionEndFixture, old *Session) {
+		f.h.MarkStopping()
+		endWriteFailed.end(t, f, old)
+	}}
+	// A relayed session whose member route went silent is not the stop's
+	// doing: it keeps relay_lost while the process stops.
+	endRelayGoneWhileStopping = sessionEnd{name: "relay_lost: a relayed session stops answering pings while the server process stops", end: func(t *testing.T, f *sessionEndFixture, old *Session) {
+		f.h.MarkStopping()
+		endRelayGone.end(t, f, old)
+	}}
 )
 
-var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked, endRelayGone}
+var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked, endRelayGone, endServerStops, endServerClosesConns, endServerFailsWrite, endRelayGoneWhileStopping}
 
 type sessionEndCell struct {
 	end      sessionEnd
@@ -166,8 +188,16 @@ var sessionEndTable = func() []sessionEndCell {
 	// The path the relayed session took is gone, and its lane most likely
 	// with it: closed, so its tunnels fail at once and the gateway retries
 	// (ADR 0110 decision 10). A lane already retiring runs on while it
-	// answers pings.
+	// answers pings. A stopping process does not change that.
 	row(endRelayGone, true, sessionEndWant{lane: closesLane, earlierDrains: true, node: offline}, withRetiring...)
+	row(endRelayGoneWhileStopping, true, sessionEndWant{lane: closesLane, earlierDrains: true, node: offline}, withRetiring...)
+	// A server process that stops writes nothing to the node: the agent comes
+	// back to the next process, and until then its deployments keep their
+	// last state (ADR 0074, 2026-12-04 amendment). Stopped session work closes
+	// the lanes as above; a connection that closes first retires them.
+	row(endServerStops, true, sessionEndWant{lane: closesLane, nodeKept: true}, withRetiring...)
+	row(endServerClosesConns, true, sessionEndWant{lane: retires(endStopping), earlierDrains: true, nodeKept: true}, withRetiring...)
+	row(endServerFailsWrite, true, sessionEndWant{lane: retires(endStopping), earlierDrains: true, nodeKept: true}, withRetiring...)
 
 	// Not declared: the lane closes with the session, whatever ends it.
 	row(endAgentGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
@@ -175,9 +205,13 @@ var sessionEndTable = func() []sessionEndCell {
 	row(endWriteTimeout, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endKicked, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endRelayGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endRelayGoneWhileStopping, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endLeaderChanged, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
 	row(endReplaced, false, sessionEndWant{lane: closesLane, replaced: true, node: online}, all...)
 	row(endStopped, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endServerStops, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endServerClosesConns, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endServerFailsWrite, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
 	return cells
 }()
 
