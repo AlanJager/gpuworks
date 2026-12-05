@@ -1,6 +1,6 @@
 # ADR 0110: 会话迁移——一个 `End(reason)`，按原因决定子资源，换主不依赖先后
 
-日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 2 的 `revoked` 一行与等待一列、决策 3.2 末项、决策 2 停止一条的宽限期、「不采用的方案」）由产品负责人 2026-12-03 接受，其中决策 2 停止一条的宽限期已由 ADR 0109 第 2b 步实施，其余尚未实施（产品负责人 2026-12-02 逐条决定 T1–T5；修订 [ADR 0024](0024-data-lane-no-ctrl-fallback.md)「数据通道是 ctrl 会话的子资源」的落实方式；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 的「四种情形」与决策 6 的原因；依赖 [ADR 0109](0109-member-serving-state.md) 的成员状态快照与边沿）；2026-12-03 的第二项补充（决策 9，旧会话结束之后排空的报告按种类处理，GWKS-661）已接受（按产品负责人授权的规则决定，经本地评审 r1 修订），尚未实施；2026-12-04 随实现细化决策 9 中 G7（GWKS-690）与 G9（GWKS-692）的修法与剩余窗口，已实施；2026-12-04 的第三项补充（决策 10，经成员通道中继的会话由 leader 自己判断存活，GWKS-708；修订 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 5 的等待与「探测失败不中断进行中的流」、ADR 0096 退役的「不设时限」；第 4 项的范围与第 5 项经本地评审 r1 修订）按产品负责人的规则决定（企业版尚未发布，取正确的行为，不受兼容约束），与实现同一个 PR；2026-12-04 的第四项补充（GWKS-744，决策 2 的 `stopping` 一行与停止一条的「进程停止」，落实 [ADR 0074](0074-node-connection-state-from-sessions.md) 2026-12-04 修订对控制面重启的适用范围）按产品负责人授权的规则决定，与实现同一个 PR，由产品负责人合入时接受；2026-12-05 的第五项补充（决策 11，经成员通道到达的会话因连接结束而结束时 leader 不写节点离线，真正消失的 agent 由过期清扫写下，GWKS-746；修订决策 2「写节点离线」一列、停止一条的末句与决策 3.5，落实 ADR 0074 2026-12-04 修订对成员重启的适用范围）提议中，待产品负责人决定
+日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 2 的 `revoked` 一行与等待一列、决策 3.2 末项、决策 2 停止一条的宽限期、「不采用的方案」）由产品负责人 2026-12-03 接受，其中决策 2 停止一条的宽限期已由 ADR 0109 第 2b 步实施，其余尚未实施（产品负责人 2026-12-02 逐条决定 T1–T5；修订 [ADR 0024](0024-data-lane-no-ctrl-fallback.md)「数据通道是 ctrl 会话的子资源」的落实方式；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 的「四种情形」与决策 6 的原因；依赖 [ADR 0109](0109-member-serving-state.md) 的成员状态快照与边沿）；2026-12-03 的第二项补充（决策 9，旧会话结束之后排空的报告按种类处理，GWKS-661）已接受（按产品负责人授权的规则决定，经本地评审 r1 修订），尚未实施；2026-12-04 随实现细化决策 9 中 G7（GWKS-690）与 G9（GWKS-692）的修法与剩余窗口，已实施；2026-12-04 的第三项补充（决策 10，经成员通道中继的会话由 leader 自己判断存活，GWKS-708；修订 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 5 的等待与「探测失败不中断进行中的流」、ADR 0096 退役的「不设时限」；第 4 项的范围与第 5 项经本地评审 r1 修订）按产品负责人的规则决定（企业版尚未发布，取正确的行为，不受兼容约束），与实现同一个 PR；2026-12-04 的第四项补充（GWKS-744，决策 2 的 `stopping` 一行与停止一条的「进程停止」，落实 [ADR 0074](0074-node-connection-state-from-sessions.md) 2026-12-04 修订对控制面重启的适用范围）按产品负责人授权的规则决定，与实现同一个 PR，由产品负责人合入时接受；2026-12-05 的第五项补充（决策 11，经成员通道到达的会话因连接结束而结束时 leader 不写节点离线，真正消失的 agent 由过期清扫写下，GWKS-746；第 8 项 leader 进程内的中继改接时以 `leader_changed` 结束本地会话；修订决策 2「写节点离线」一列与 `leader_changed` 的来源、停止一条的末句与决策 3.5，落实 ADR 0074 2026-12-04 修订对成员重启的适用范围）由产品负责人 2026-12-05 接受（方案 A，并要求与实现同一个 PR，滚动升级与成员重启不能让用户重新提交工作），第 8 项按同一要求补充，与实现同一个 PR，由产品负责人合入时接受
 
 ## 背景
 
@@ -45,15 +45,15 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
 
    | 原因 | 来自 | 当前数据通道（声明 `datalane.retire`） | 已在退役中的通道 | 写节点离线 | agent 得知什么 | 等这个节点的会话的开流（2026-12-03 补充） |
    |---|---|---|---|---|---|---|
-   | `session_closed` | 1、9、10 的 ctrl 结束 | 退役 | 照常跑完 | 决策 3.5；经成员通道到达的不写（决策 11，2026-12-05 提议） | 退役通道上的 `lane.retire`；直连的 agent 与中继被关闭（`AgentRelay.Close`、`DropAll`）时另看到 ctrl 断开；中继改接时看不到 | 在 5 s 预算内照常等节点的下一个会话（agent 会重连到本成员）；本成员不持有会话时按决策 3.2 末项立即回答 |
-   | `ctrl_write_failed` | 2（流已关闭）、3 | 退役 | 照常跑完 | 决策 3.5；经成员通道到达的不写（决策 11，2026-12-05 提议） | 同上 | 同上 |
+   | `session_closed` | 1、9、10 的 ctrl 结束 | 退役 | 照常跑完 | 决策 3.5；经成员通道到达的不写（决策 11） | 退役通道上的 `lane.retire`；直连的 agent 与中继被关闭（`AgentRelay.Close`、`DropAll`）时另看到 ctrl 断开；中继改接时看不到 | 在 5 s 预算内照常等节点的下一个会话（agent 会重连到本成员）；本成员不持有会话时按决策 3.2 末项立即回答 |
+   | `ctrl_write_failed` | 2（流已关闭）、3 | 退役 | 照常跑完 | 决策 3.5；经成员通道到达的不写（决策 11） | 同上 | 同上 |
    | `ctrl_write_timeout` | 2（30 s 写超时，即流自己的写截止，按 `errors.Is(err, yamux.ErrTimeout)` 判断。会话级的 keepalive 超时与连接写超时（`yamux.ErrKeepAliveTimeout`、`ErrConnectionWriteTimeout`，`Timeout()` 同样为真）说明连接已断，按 `ctrl_write_failed` 处理，与读循环的 `session_closed` 同为退役，结局不依赖先后。2026-12-03 更正：初稿写「按 `net.Error` 的 `Timeout()` 判断」，会把这两种也判成写超时） | **关闭** | 照常跑完 | 决策 3.5 | 连接关闭，agent 照常重连 | 同上 |
-   | `leader_changed` | 决策 3.1 的边沿与兜底 | 退役 | 照常跑完 | 否 | `lane.retire`；中继改接 | **立即回可重试的 503**：下一个会话在别的成员上，本成员等不到 |
+   | `leader_changed` | 决策 3.1 的边沿与兜底；leader 进程内的中继改接时连接结束给出的 `session_closed`、`ctrl_write_failed`、`handshake_failed`（决策 11.8） | 退役 | 照常跑完 | 否 | `lane.retire`；中继改接 | **立即回可重试的 503**：下一个会话在别的成员上，本成员等不到 |
    | `stopping`（2026-12-04 补充，GWKS-744） | 8 中的进程停止（单机 server 与成员的升级、重启）：`Hub.MarkStopping` 之后连接结束给出的 `session_closed`、`ctrl_write_failed`、`handshake_failed` 改记为它 | 退役 | 照常跑完 | 否 | 连接随进程停止关闭，agent 照常重连到下一个进程 | 等待随请求结束，而不是等到下一个会话（它不会来到这个进程）：单机在 HTTP 优雅关停之后才结束会话，仍在等待的开流随优雅关停结束断开（ADR 0059 2026-11-13 修订第 4 项）；成员撤下代际时取消它接纳的请求，等待随之结束 |
    | `session_replaced` | 6 | 退役 | 照常跑完 | 否（表里已是新会话） | 旧通道上的 `lane.retire`；新会话照常 | 转到新会话（ADR 0024 的按节点等待） |
    | `handshake_failed` | 4，含决策 3.2 的拒绝登记 | 关闭 | 不会有 | 否（从未登记） | 握手里已写的 `reject`（如有）；拒绝登记不写 | 不涉及（会话从未登记） |
    | `revoked`（2026-12-03 补充） | 7 | 关闭 | **关闭** | 决策 3.5 | 连接关闭；旧令牌或已删除的节点在重连时被拒 | 照常等满预算后 503，与今天相同（令牌重新生成后旧 agent 以旧令牌重连被拒 `bad_token`，除非它被重新接入；节点已删除时同样等不到） |
-   | `relay_lost`（2026-12-04 补充） | 12：leader 在经中继的会话自己的 ctrl yamux 上发的 ping 在上限内没有回答（决策 10.1） | **关闭** | 照常跑完 | 不写（决策 11，2026-12-05 提议；它只出现在经成员通道到达的会话上） | 什么都收不到（路径已断）；入口成员按 ADR 0106 的判定结束它中转的会话（决策 10.3），agent 经入口重连 | 在 5 s 预算内照常等节点的下一个会话（agent 经别的成员重连回本成员） |
+   | `relay_lost`（2026-12-04 补充） | 12：leader 在经中继的会话自己的 ctrl yamux 上发的 ping 在上限内没有回答（决策 10.1） | **关闭** | 照常跑完 | 不写（决策 11；它只出现在经成员通道到达的会话上） | 什么都收不到（路径已断）；入口成员按 ADR 0106 的判定结束它中转的会话（决策 10.3），agent 经入口重连 | 在 5 s 预算内照常等节点的下一个会话（agent 经别的成员重连回本成员） |
    | 通道级 `lane_replaced` | 数据通道被替换 | 退役 | 照常跑完 | — | 旧通道上的 `lane.retire` | — |
    | 通道级 `lane_dead` | 确认已死 | 关闭 | — | — | 无（通道已断） | — |
 
@@ -61,7 +61,7 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
    - 「照常跑完」指通道还在回答 ping：退役中的通道不再回答时，在决策 10.4 的上限内关闭（2026-12-04 补充）。
    - 退役的含义、`tunnel` 白名单、不设时限、agent 侧至多 4 条，全部沿用 ADR 0096。server 侧每个节点的上限是：agent 仍保留的退役通道（至多 4 条），加上半开、等 keepalive 结束的（约 40 s），加上被永不结束的 `tunnel` 流占着的（ADR 0096「不设时限」，不变）。一次换主在旧 leader 上每个声明能力的节点至多多一条，与 0096 的 `leader_changed` 相同。
    - 停止（8）不再有自己的原因，也不在 `StopSessions` 里逐个调 `End`：取消 ctx 后连接关闭，会话经 1 以 `session_closed` 结束，`retireLane` 的 `begin` 失败而关闭当前通道，退役中的通道由 `drainRetiredLane` 的 ctx 关闭（`hub/lane_retire.go:269-273`）。结局就是「全部关闭」，与今天相同；只有日志里的原因不精确，不值得一个串行循环。
-     - **进程停止不写离线（2026-12-04 补充，GWKS-744）。** 停止有两种：进程停止（单机 server 或成员的升级、重启），与成员继续运行、只停业务代际（资格确认被拒、成员不在列表等）。前者按 [ADR 0074](0074-node-connection-state-from-sessions.md) 2026-12-04 修订的适用范围（含重启），会话结束不写节点离线：App 在关闭任何连接之前调 `Hub.MarkStopping`（单机在 `stopRun` 的第一步；成员在 Run 的 ctx 结束时先标记当前业务代际的 hub，成员里的其他部分（资格确认的 worker、代际的排空、Run 自己的等待）在标记之后才看到停止，此后才激活的代际在 `StartSessions` 之后也标记），此后连接结束给出的 `session_closed`、`ctrl_write_failed`、`handshake_failed` 记为 `stopping`，按上表不写离线。`revoked`、`leader_changed`、`session_replaced`、`relay_lost` 与连接仍在时的 `ctrl_write_timeout` 保留各自的原因。`stopRun` 随即关闭全部连接并 `StopSessions`，退役的通道很快随之关闭：进程停止不为 `tunnel` 流另留排空时间。后者不标记，结局照旧（`session_closed`，写离线）。确认真正消失的 agent 仍由过期清扫写离线，不变。本条只管停止的进程自己持有的会话：经一个停止的非 leader 成员中继到 leader 的会话，在 leader 上以 `session_closed` 结束；今天按决策 3.5 写离线，直到 agent 经别的成员重连回来，因为 leader 分不清停止的入口成员与消失的 agent。决策 11（2026-12-05 补充，GWKS-746，提议中）让它不写离线，真正消失的 agent 由过期清扫写下。
+     - **进程停止不写离线（2026-12-04 补充，GWKS-744）。** 停止有两种：进程停止（单机 server 或成员的升级、重启），与成员继续运行、只停业务代际（资格确认被拒、成员不在列表等）。前者按 [ADR 0074](0074-node-connection-state-from-sessions.md) 2026-12-04 修订的适用范围（含重启），会话结束不写节点离线：App 在关闭任何连接之前调 `Hub.MarkStopping`（单机在 `stopRun` 的第一步；成员在 Run 的 ctx 结束时先标记当前业务代际的 hub，成员里的其他部分（资格确认的 worker、代际的排空、Run 自己的等待）在标记之后才看到停止，此后才激活的代际在 `StartSessions` 之后也标记），此后连接结束给出的 `session_closed`、`ctrl_write_failed`、`handshake_failed` 记为 `stopping`，按上表不写离线。`revoked`、`leader_changed`、`session_replaced`、`relay_lost` 与连接仍在时的 `ctrl_write_timeout` 保留各自的原因。`stopRun` 随即关闭全部连接并 `StopSessions`，退役的通道很快随之关闭：进程停止不为 `tunnel` 流另留排空时间。后者不标记，结局照旧（`session_closed`，写离线）。确认真正消失的 agent 仍由过期清扫写离线，不变。本条只管停止的进程自己持有的会话：经一个停止的非 leader 成员中继到 leader 的会话，在 leader 上以 `session_closed` 结束；今天按决策 3.5 写离线，直到 agent 经别的成员重连回来，因为 leader 分不清停止的入口成员与消失的 agent。决策 11（2026-12-05 补充，GWKS-746）让它不写离线，真正消失的 agent 由过期清扫写下。
      - **资格确认过期而没有否定结论时不停止（2026-12-03 补充，2026-12-03 已接受，由 ADR 0109 第 2b 步实施）。** 停止的条件按 ADR 0109 决策 9 区分拒绝与过期：资格确认过期、最近一次确认没有否定结论时，代际进入一个证明窗口 W 的宽限期（随档位变化：`standard` 15 s，`slow-storage` 29 s，见 ADR 0109 决策 10），不调 `StopSessions`，会话一个都不结束、不调 `End`，数据通道与退役中的通道照常；宽限期内新的业务请求与 agent 接入由入口以 `proof_expired` 拒绝，经闸门的写入被拒绝，控制器停下；agent 的上报不经闸门，照常落库（与今天撤下排空时相同，见 0109 决策 9）。宽限期内续期成功，什么都不结束；得到否定结论、出现别的关闭原因或宽限期用完时，与今天一样停止，本条照旧。换主不受宽限期影响：会话照常由领导处理器以 `leader_changed` 结束（决策 3.1）。不变式是 0109 决策 9 的：没有有效资格确认就不接纳新的业务请求、不提交经业务写入闸门的写入。失败场景（soak 第 4 轮）：一次存储卡顿后同一个成员约 2.6 s 后重新当选，资格确认在卡顿中过期、1.1 s 后已恢复，但停止与重新装配用了约 11 s，其间全部会话被结束、agent 重连，安静期内出现一次 12.8 s 的业务中断；按本条，会话不动，中断约 1.1 s。
    - **GWKS-655 在这张表下的结果：** 旧 leader 写 ctrl 时中继关了它那一端，2 以 `ctrl_write_failed` 先到，或 1 以 `session_closed` 先到，或 3.1 以 `leader_changed` 先到，结局都是退役，`tunnel` 流跑完。GWKS-645 同理，包括通道晚于结束才挂上的 11。
    - 退役日志的 `reason` 取自这张表：原有的四个值不变（文档与 soak 判定已按它们检索），新增 `ctrl_write_failed`，让 soak 能单独数这一类（GWKS-655 的要求）；`ctrl_write_timeout` 不退役，记在 `agent disconnected` 这一行新增的 `reason` 上。
@@ -104,7 +104,7 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
       - 记录只在内存里，不新增持久化事实；寿命从出表到写完或下一次登记，至多等待上限加一次写；`StopSessions` 等会话工作结束，所以停止之后不剩记录。节点在等待中被删除时，离线写更新 0 行，无害。
       - 剩下的窗口：观察在等待上限内一直失败（旧 leader 不知道换主），仍会写，由新 leader 上的首次状态上报纠正，与今天相同。
       - 代价：集群里 agent 真的掉线时，离线标记最多晚约 3 s（慢档位按倍数）写入；调度的失联宽限（`StaleAfter` 90 s、控制器的 watching 规则）远长于它。
-      - **经成员通道到达的会话（2026-12-05 补充，决策 11，提议中）。** 它们以 `session_closed`、`ctrl_write_failed`、`relay_lost` 或已登记之后的 `handshake_failed` 结束时不写离线，不放待写记录、不等观察；本条的两个竞争只剩直连与 leader 进程内中继的会话。它们的 agent 真的掉线时，离线由过期清扫写下（决策 11.4），不是约 3 s。
+      - **经成员通道到达的会话与 leader 进程内中继的改接（2026-12-05 补充，决策 11）。** 经成员通道到达的会话以 `session_closed`、`ctrl_write_failed` 或 `relay_lost` 结束时不写离线，不放待写记录、不等观察，它们的 agent 真的掉线时离线由过期清扫写下（决策 11.4），不是约 3 s；leader 进程内中继改接造成的结束是 `leader_changed`（决策 11.8），也不写。跨成员的竞争因此在滚动升级与换主的正常路径上不再出现；本条剩下要管的是 agent 自己断开后很快重连回同一个 leader（同一 leader 竞争）、直连的会话，以及旧 leader 的观察一直失败、仍以为自己领导的情形。
 
    6. **`server_dial` 跟随持有者重拨。** `RunServerDialReconnect` 是不分 leader 的业务后台循环（`app/business_workers.go:39`），followers 也在拨，失败一直累积到 5 分钟一档（`hub/hub.go:381-383`），换主后新 leader 可能要等 5 分钟才拨它的 `server_dial` 节点；决策 3.2 之后 followers 的成功拨号也会变成失败。改为：
       - 每一轮读一次 `owner.Load().DatabaseRole`（`Leader == Self && LeaderFresh`，0109 决策 2），为假就跳过这一轮，不拨、不计失败；少数派的旧 leader 因此不再拨。单机 server 不传，照常拨。
@@ -264,22 +264,22 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
    - leader 往被切断的 follower 写回应（第 5 项）：路径断开时那条连接上有未确认的数据，keepalive 不发，没有 `TCP_USER_TIMEOUT`，所以 leader 一侧的写与它的处理器挂到路径恢复（follower 已在判定时关掉自己那一端，leader 的重传收到 RST，写立即失败）、内核重传上限（约 15 分钟）或请求自己的期限，取最早的。回应还没开始的请求，客户端在 follower 那边早已得到 503；回应已经开始的流，客户端看到的是截断。代价是 leader 上一个协程与一条连接；挂住的是网关转发的推理回应时，网关的租约与这个实例的在途计数要到处理器返回才释放，期间忙时拒绝把它算作在途，副本的排空（agent 升级、驻留）也要等它，至多等到各自的排空上限。重新考虑的条件：soak 上出现这类连接堆积；那时给成员通道设一个远大于可接受停顿的 `TCP_USER_TIMEOUT`，或在 leader 一侧对写设期限。
    - 判定时关闭全部连接（第 5 项）：在判定为假的时候（leader 两次 2 s 内没有回答探测，而连接其实还通），经这个 follower 的流也被结束，客户端可以重发；ADR 0106 原来为此只关空闲连接。换来的是在途请求不会在已断的路径上挂到客户端超时。
 
-11. **经成员通道到达的会话因连接结束而结束时，leader 不写节点离线（2026-12-05 补充，GWKS-746；提议中，待产品负责人决定）。**
+11. **经成员通道到达的会话因连接结束而结束时，leader 不写节点离线（2026-12-05 补充，GWKS-746；产品负责人 2026-12-05 接受方案 A，并要求与实现同一个 PR；第 8 项按同一要求补充）。**
 
    失败场景（HA 矩阵 S10，滚动升级）：agent 经非 leader 成员 F 接入时，F 的中继（`hub/agent_relay.go`）终结 agent 的连接，自己开一条经成员通道到 leader 的连接，leader 在上面跑这个会话。F 正常停止（升级、重启）时，`AgentRelay.Close` 关掉每条中继，leader 上这些会话以 `session_closed` 结束（F 关闭时 leader 正在写 ctrl 的，是 `ctrl_write_failed`），按决策 2 写离线；agent 几秒内经别的成员（或漂移后的 VIP）重连，节点又写回 online。GWKS-744 的 `stopping`（决策 2 停止一条）只管停止的进程自己持有的会话，F 不持有会话，管不到。这在 [ADR 0074](0074-node-connection-state-from-sessions.md) 2026-12-04 修订的范围内（控制面重启，含成员），是缺陷：不修，S10「滚动升级期间不出现 offline」这条断言过不了。
 
    leader 分不清这几件事：agent 自己的连接结束时，F 的中继关闭它到 leader 的一端（`relayedAgent.close`）；F 停止时，`AgentRelay.Close` 对每条中继做同一件事；两种情形 leader 看到的都是同一条连接的正常关闭。成员通道被切断时是 `relay_lost`（决策 10），同样说不出 agent 还在不在。
 
    规则：
-   1. **会话记下它是否经成员通道到达。** hub 接受控制连接时，按成员通道给的中继标记（`hub.WithRelayedSessionID`，与决策 10.1 决定是否 ping 的是同一个标记，`hub/websocket.go`）在会话上记一个不变的布尔值。leader 自己进程内的中继（`ServeRelayedConn`）与直连的 agent 不带这个标记。只在内存里，不新增持久化事实。
+   1. **会话记下它是否经成员通道到达。** hub 接受控制连接时，按成员通道给的中继标记（`hub.WithRelayedSessionID`，与决策 10.1 决定是否 ping 的是同一个标记，`hub/websocket.go`）在会话上记一个不变的布尔值。leader 自己进程内的中继（`hub.RelayInProcess`，第 8 项）与直连的 agent 不带这个标记。只在内存里，不新增持久化事实。
    2. **这类会话的以下结束不写离线：** `session_closed`、`ctrl_write_failed`、`relay_lost`。它们说的都是「承载会话的那条连接结束了」，在 leader 上说不出是 agent 走了、入口成员停了，还是成员通道断了。
       - 握手中已登记、随后 `Registered` 写失败的那条出错路径（`hub/hub.go` 里握手出错时的 `deregister`）不另列：写失败时 `writeCtrl` 已经以 `ctrl_write_failed` 结束会话（`hub/session_write.go`），之后的 `End(handshake_failed)` 不生效（第一个原因生效，决策 1），所以它按 `ctrl_write_failed` 落在本项；写超时是 `ctrl_write_timeout`，按第 3 项照写离线。ADR 0074 修订第 1 项把这条路径记作 `handshake_failed`，结局（写离线）相同，原因写错了。
-      - 原因本身不变：通道策略、`agent disconnected` 一行与退役日志的 `reason` 仍按决策 2 的行（`session_closed` 与 `ctrl_write_failed` 退役，`relay_lost` 关闭），soak 判定按原因的计数不受影响。`agent disconnected` 一行加 `relayed=true`，排查时能看出这次结束为什么没有写离线。
-      - 实现上是 `deregister` 的判断从 `endPolicies[reason].keepNode` 扩为「`keepNode`，或会话经成员通道到达、且原因是上面三个之一」，表的通道列不动。
+      - 原因本身不变：通道策略、`agent disconnected` 一行与退役日志的 `reason` 仍按决策 2 的行（`session_closed` 与 `ctrl_write_failed` 退役，`relay_lost` 关闭），soak 判定按原因的计数不受影响。`agent disconnected` 一行加 `relayed`（经成员通道到达时为 `true`），排查时能看出这次结束为什么没有写离线。
+      - 实现上是 `deregister` 的判断从 `endPolicies[reason].keepNode` 扩为 `Session.keepsNode`：「`keepNode`，或会话经成员通道到达、且原因是上面三个之一」（`hub/session_path.go`），表的通道列不动。
    3. **照写离线的：**
       - `revoked`：凭据或节点没了，与路径无关。
       - `ctrl_write_timeout`：连接还在，对端 30 s 不读 ctrl，状态未知（取舍 T1）。
-      - 直连的会话与 leader 进程内中继的会话：这时由 leader 自己终结 agent 的连接，会话结束就是 agent 的连接结束；leader 自己停止时是 `stopping`。
+      - 直连的会话（单机 server、`server_dial`），以及 leader 进程内中继里 agent 自己的连接结束：这时由 leader 自己终结 agent 的连接，会话结束就是 agent 的连接结束；leader 自己停止时是 `stopping`，中继改接时是 `leader_changed`（第 8 项）。
    4. **真正消失的 agent 由过期清扫写离线，界限不变。** `stale_nodes` 只在 leader 上跑（`app/business_workers.go`），每 `StaleCheckInterval`（30 s）把库里 online、`last_seen_at` 早于 `StaleAfter`（90 s）的节点写成离线（`store.MarkStaleOffline`）。agent 每 15 s 一次心跳，leader 收到时按自己的时钟记下（`Session.handleHeartbeat`）。所以经非 leader 成员接入的 agent 真的消失（崩溃、停止、断网、关机）时，离线至迟在它最后一次心跳之后 120 s 写下，即消失之后 75–120 s；今天是会话结束时立即写（决策 3.5 实施后晚约 3 s）。
       - 这段时间就是 ADR 0074 修订第 1 项的窗口，界限相同：节点显示 connecting（库里 online、本进程没有会话，0074 决策 2），部署保持上一次的状态，`ready_replicas` 不计入；网关只在 `last_seen_at` 落在最近 30 s 内时为它等会话（`hub.Reconnecting`），之后回 503；清扫写离线会把 `last_seen_at` 推到清扫时刻，所以清扫之后还有一段 30 s 的等待（今天这一段在断开时）。
       - 副本替换与秩的失联宽限按本进程有无会话与 `last_seen_at` 计时（`controller/node_failover.go`、`planning.NodeLost`、`controller/units.go` 的 `offlineGraceRemaining`），而写离线本身会移动 `last_seen_at`（`store.SetNodeState` 同时写 `state` 与 `last_seen_at = now`，`MarkStaleOffline` 经它）。今天这类节点的计时从会话结束起算；按本补充，先从最后一次心跳起算（最多早 15 s），清扫写离线时又被推到清扫时刻，即断开之后 75–120 s。所以副本替换（默认 10 min）与秩的失联宽限最多晚约 120 s 生效；`node_replace_after_sec` 短于清扫的部署可能在清扫之前就按最后一次心跳替换。新副本的节点池要求有会话（`planning/pool.go` 的 `Online`），不受影响。
@@ -292,15 +292,21 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
       - 只有 agent 与入口成员之间断开：F 在它与 agent 之间的 yamux keepalive 判死之后才结束中继（约 40 s），leader 不写，清扫照第 4 项写。
       - 分区，agent 只到得了 F、F 到不了 leader：leader 以 `relay_lost` 结束、不写；agent 回不来，清扫照第 4 项写。
       - agent 自己重启（agent 升级、`systemctl restart`）且经 F 接入：今天闪一次离线，此后不闪。经 leader 接入的照旧，按决策 3.5 写离线、重连后写回。
-      - 换主时中继先于旧 leader 观察到换主（决策 3.3）：旧 leader 上经成员通道到达的会话以 `session_closed` 结束，不写；决策 3.5 的跨成员竞争只剩 leader 进程内中继与直连的会话。
-   6. **S10 可以断言的。** 滚动升级期间，三个成员的存储里都没有写过任何节点的离线；任何成员上的节点读取不出现 offline（可以是 connecting），部署读取不出现 `offline`。前提有三条：
-      - 升级的起点版本已含本补充与 GWKS-744。滚动先停 follower，作判断的 leader 这时还跑着起点版本（leader 最后升级、先交接），所以从不含它的版本升上来的那一次滚动不在保证之内。
+      - 换主时中继先于旧 leader 观察到换主（决策 3.3）：旧 leader 上经成员通道到达的会话以 `session_closed` 结束，不写（第 2 项）；旧 leader 进程内中继的会话以 `leader_changed` 结束，不写（第 8 项）。
+   6. **S10 可以断言的。** 滚动升级期间，三个成员的存储里都没有写过任何节点的离线；任何成员上的节点读取不出现 offline（可以是 connecting），部署读取不出现 `offline`。带迁移与表结构不变的两种滚动都一样。前提有两条：
+      - 升级的起点版本已含本补充与 GWKS-744。滚动先停 follower，作判断的 leader 这时还跑着起点版本（leader 最后升级），所以从不含它的版本升上来的那一次滚动不在保证之内。
       - 每个 agent 在最后一次心跳之后 90 s 内重新登记（即断开之后 75 s 内）。经入口重连到别的成员只要几秒；只认一个成员地址、要等这个成员回来的 agent 不在保证之内。S10 记下每个节点「最后一次心跳到重新登记」的时长，超过时把失败归到它。换主之后这 90 s 按两台的时钟偏差缩短或延长（第 4 项）。
-      - 决策 3.5 已实施，或者 leader 在 `Hub.MarkStopping` 之后才交接。集群里直连 leader 的 agent 经 leader 自己进程内的中继（`ServeRelayedConn`），这类会话不带中继标记、不归本补充。交接时 leader 由领导处理器以 `leader_changed` 结束它们，不写离线；但中继可能先于它改接（决策 3.3），会话以 `session_closed` 结束，此时 `holdsSessions()` 仍为真，在决策 3.5 实施之前照写离线。两种停止 leader 的方式，先后不同：
-        - 普通的正常停止，以及带待执行迁移的集群升级（`cluster upgrade` 此时不交接，原样替换 leader）：标记在 Run 的 ctx 结束时最先发生（`app/joined_material_lifecycle.go` 的 `cancelAfter`），数据库进程在 Run 返回之后才随 `Database.Close` 停止，leader 在那时才把领导权交出（数据库进程收到中断后交接，见 `cluster/stop_deadline.go` 的说明）。所以这些会话以 `stopping` 结束，不写离线，不需要决策 3.5。
-        - 没有待执行迁移的集群升级：`cluster upgrade` 在替换 leader 之前先请一个已替换的成员取得领导权（企业版的升级命令，交接一步在 `swap` 之前），旧 leader 此时还在照常运行、没有标记。它进程内中继的会话由 `DropSessions` 以 `leader_changed` 结束，或者中继先改接（每 250 ms 复查目标，`hub/agent_relay.go` 的 `relayTargetRecheck`），以 `session_closed` 结束并写离线。今天 hub 里没有 `holdsSessions` 与待写记录，这一种要决策 3.5。
-        - 所以在决策 3.5 实施之前，S10 的「不出现 offline」对直连 leader 的 agent 只在带迁移的滚动里可以断言；表结构不变的滚动里，对这一类只记录、不断言，并把写下的离线归到决策 3.5。
+
+      直连 leader 的 agent（集群里经 leader 进程内的中继）不另设前提，两种停止 leader 的方式先后不同，结局相同：
+      - 普通的正常停止，以及带待执行迁移的集群升级（`cluster upgrade` 此时不交接，原样替换 leader）：标记在 Run 的 ctx 结束时最先发生（`app/joined_material_lifecycle.go` 的 `cancelAfter`），数据库进程在 Run 返回之后才随 `Database.Close` 停止，leader 在那时才把领导权交出（数据库进程收到中断后交接，见 `cluster/stop_deadline.go` 的说明）。会话以 `stopping` 结束。
+      - 表结构不变的集群升级：`cluster upgrade` 在替换 leader 之前先请一个已替换的成员取得领导权（企业版的升级命令，交接一步在 `swap` 之前），旧 leader 此时还在照常运行、没有标记。会话由领导处理器的 `DropSessions` 或中继改接（每 250 ms 复查目标，`hub/agent_relay.go` 的 `relayTargetRecheck`）结束，两者都是 `leader_changed`（第 8 项）。
    7. **可选的后续，不在本补充内：agent 离开时由 F 告诉 leader。** 第 4 项的 75–120 s 若不可接受，可以让 F 的中继在 agent 自己的连接结束时（`relayedAgent.run` 看到 `agent.CloseChan()`），先在到 leader 的 ctrl 流上写一行「agent 已离开」再关闭，leader 据此立即写离线。方向是失败安全的：这一行丢了（F 崩溃、先后不对、旧版本的 F）只是退回到过期清扫，所以不要确认、不要先后保证；旧版本的 leader 不认识这一行，按未知消息忽略（`Session.handle` 的 `default`，只记 debug）。也可以不加消息，让 F 以一个专用的 WebSocket 关闭码关闭它到 leader 的一端：关闭帧排在同一条连接的全部数据之后，leader 从读错误里取出。leader 一侧据此写离线时，与 agent 经 G 在几毫秒后重新登记竞争，这是决策 3.5 的同一 leader 竞争，所以这次写要走决策 3.5 的待写记录。代价是成员内部多一种 ctrl 消息或关闭码，agent 协议不变。与「不采用的方案」中的 B 方向相反：B 要证明「成员在停止」才能不写，证明不了就写；这一条要证明「agent 走了」才写，证明不了就不写。
+
+   8. **leader 进程内的中继改接时，本地会话以 `leader_changed` 结束（2026-12-05 补充，与本决策同一个 PR）。** 集群里经入口接到 leader 的 agent，由 leader 自己的中继在进程内接到本成员的 hub：`hub.RelayInProcess` 开一对管道、在另一端跑会话，取代 app 原来直接调的 `ServeRelayedConn`。中继观察到另一个成员领导时（`relayedAgent.serveEnd` 看到目标变了），先在这条连接上记下「已改接」（`MoveAway`），再关闭它；hub 上这个会话随后因连接结束给出的 `session_closed`、`ctrl_write_failed`、`handshake_failed` 改记为 `leader_changed`。转换与 `stopping` 在 `End` 的同一处，进程停止时 `stopping` 优先。按决策 2 的 `leader_changed` 一行：不写离线，声明能力的数据通道退役，评测明细按 `NodeLeft` 交给新的 leader（ADR 0118 决策 5）。
+      - 它与领导处理器的 `DropSessions` 说的是同一件事（本成员不再领导），谁先到结局都一样：决策 3.3 的「结局不依赖先后」对离线写也成立了。改接以前，中继先到时会话以 `session_closed` 结束并写离线，ADR 0074 修订验证里的三成员换主测试因此只能记录、不能断言。
+      - 不记「已改接」的关闭照旧：agent 自己的连接结束、中继随之关闭时，按 `session_closed` 立即写离线（经 leader 接入的 agent 真的走了，离线不推迟）；中继在停止时关闭（`AgentRelay.Close`）是进程停止，会话为 `stopping`。
+      - 对这一种为什么不需要决策 3.5：3.5 要消掉的跨成员竞争，是旧 leader 在自己还不知道换主时写离线。改接只在本成员的中继已经观察到另一个成员领导之后才发生，改接造成的结束于是带着这个事实，不写。经成员通道到达的会话由第 2 项不写。所以滚动升级与换主的正常路径上不再有离线写，3.5 剩下要管的是第 3.5 项写明的几种，不在 S10 的路径上。
+      - 只在内存里：一个按连接的原子布尔值，记在会话的 `sessionPath` 上（`hub/session_path.go`），不新增持久化事实，不改线格式。
 
 ## 不做的事
 
@@ -360,7 +366,7 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
 - **旧会话结束之后的报告按种类处理**（决策 9，2026-12-03 补充，已接受）：代价是每次报告写入多一次非阻塞读，每个会话多一个等待连接关闭的协程，有序队列上多一张按对象的内存表（这个节点的实例、模型文件与镜像数）；结束之后节点状态至多晚 60 s 由新会话的周期上报带到，评测进度文档至多晚到下一份评测状态（被丢掉或不替换的那一份本来就更旧）；读循环在结束之后为手里的一条事件类报告至多多等一次写事务。换来的是节点、存储、实例、模型文件与镜像不再被旧 leader 改回去（只剩 G1、G4–G6 的「没有上一份」与 ABA），评测数据不会丢在排空里，包括晚于新会话终态的点位。剩余缺口 G1–G9 写在决策 9 末尾，其中 G3（GWKS-691）由 ADR 0118 决策 3、5 处理，G7（GWKS-690）早于本 ADR、单独跟踪，G9 的修法在 GWKS-692。
 - **经中继的会话由 leader 自己判断存活**（决策 10，2026-12-04 补充）：取舍写在决策 10 末尾；代价是每个经中继的会话与每条经成员通道的退役通道每秒一次 ping、成员通道每条连接空闲时每秒一个 keepalive 探测，判定时 follower 上经这条路径的流被结束；换来的是成员通道被切断时：其他成员上回应尚未开始的推理请求在约 4 s 内得到可重试的 503，或在 5 s 内等到 agent 经别的成员重连；被切断的 follower 自己转发、在等回答的请求在约 4 s（keepalive）、至多到判定（4–6 s）得到 503 `leader_unreachable`；回应已经开始的流被截断而不是挂满 30 s。
 - **T5 纯边沿还是边沿加兜底：** 产品负责人 2026-12-02 决定边沿加兜底（决策 3.1）：兜底每 500 ms 一次原子读加 `RLock` 与 `len`，让漏掉的边沿无害，`server_dial` 也不会卡住；纯边沿要求 0109 的订阅与发布永远正确，一次缺陷就会让 `server_dial` 节点无法换到新 leader。
-- **经成员通道到达的会话结束时不写离线**（决策 11，2026-12-05 补充，提议中）：代价是经非 leader 成员接入的 agent 真的消失时，节点显示 connecting 75–120 s 而不是立即 offline，SSH 旁路恢复相应晚开始，副本替换与秩的失联宽限最多晚约 120 s 生效，读库里 `state` 的放置与校验在这段时间把它当作 online（决策 11.4）；离线的时效因此取决于 agent 从哪个成员接入（经 leader 接入的照旧立即写）。换来的是成员的正常停止、崩溃、成员通道被切断，以及经 follower 接入的 agent 自己重启，都不再让节点闪离线；决策 3.5 的跨成员竞争对这类会话不存在；结束路径少一次写事务，不新增读、状态与协议。75–120 s 取自已有的过期规则，与 ADR 0074 修订为「agent 随控制面一起消失」接受的界限相同。不可接受时按决策 11.7 补反方向的通知。
+- **经成员通道到达的会话结束时不写离线**（决策 11，2026-12-05 补充）：代价是经非 leader 成员接入的 agent 真的消失时，节点显示 connecting 75–120 s 而不是立即 offline，SSH 旁路恢复相应晚开始，副本替换与秩的失联宽限最多晚约 120 s 生效，读库里 `state` 的放置与校验在这段时间把它当作 online（决策 11.4）；离线的时效因此取决于 agent 从哪个成员接入（经 leader 接入的照旧立即写）。换来的是成员的正常停止、崩溃、成员通道被切断，以及经 follower 接入的 agent 自己重启，都不再让节点闪离线；决策 3.5 的跨成员竞争对这类会话不存在；结束路径少一次写事务，不新增读、状态与协议。75–120 s 取自已有的过期规则，与 ADR 0074 修订为「agent 随控制面一起消失」接受的界限相同。不可接受时按决策 11.7 补反方向的通知。
 
 ## 验证
 
@@ -412,13 +418,15 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
   - 经网关：回应还没有开始的推理请求在 `relay_lost` 之后得到 503 `DATA_LANE_UNAVAILABLE` 与 `Retry-After`（真实的 `proxy`、hub 与中继）。
   - `End` 的关闭顺序：yamux 发送队列已满、写入永不完成时，`End` 仍在上限内返回；改回先关 ctrl 流，这个测试挂住。
   - `app`：成员通道两端的连接带 `cluster.ConfigureMemberRouteSocket` 的 keepalive、不带 `TCP_USER_TIMEOUT`（拨出经真实的转发代理）；经 follower 的下载客户端停读 `limit + 2 s`、经 follower 的上传 leader 停读 `limit + 2 s`，都完整到达（设上 `TCP_USER_TIMEOUT` 时两者都失败）；转发在途时切断（用户态黑洞，内核界限不触发），请求在判定的上限内得到 503 `leader_unreachable` 与 `Retry-After`，而不是客户端超时；一次失败的探测不结束流，判定结束它；经 `serveForwarded` 的 `lane=ctrl`、不带 `lane`、`lane=data` 的 agent 接入带中继标记，客户端带的会话标识被去掉，直连 leader 的接入与普通业务不带。
-- **经成员通道到达的会话结束时不写离线（决策 11，2026-12-05 补充）。** 除注明的护栏行外，每一条都先在 master 上失败：
-  - `hub` 不带标签的表驱动测试 `TestARelayedSessionEndKeepsItsNode`：真实的 agent 连接代码（`agent/conn`）、两个 `AgentRelay`（代表 F 与另一个成员 G）经 WebSocket 带中继标记接到同一个 leader hub（与决策 10 的夹具相同），`store` 是 `t.TempDir()` 下真实的 SQLite，库上记下每一次节点状态写入。行名用结束原因：F 的 `AgentRelay.Close`（成员停止）→ `session_closed`；agent 自己断开 F → `session_closed`；F 关闭时 leader 正在写 ctrl（用接缝固定先后）→ `ctrl_write_failed`；成员通道被扣住、注入的存活定时器到期 → `relay_lost`；握手中 `Registered` 写失败 → `ctrl_write_failed`（经握手出错路径的 `deregister`）。每行断言：会话出表之后库里节点仍是 online、期间没有一次离线写；原因与通道结局与决策 2 的行相同；`agent disconnected` 带 `relayed=true`。
-  - 同一个表的护栏行（在 master 上本来就通过，防止修得过宽）：直连的 `session_closed`、leader 进程内中继（`ServeRelayedConn`）的 `session_closed`、经成员通道的 `revoked` 与 `ctrl_write_timeout`，照写离线。生命周期表（`TestSessionEndTableNamesItsCells`）给每个原因加「经成员通道到达时写不写离线」一格，新加的原因不填就失败。
-  - `TestARelayedNodeStaysOnlineWhileItsAgentMovesMembers`：F 停止，agent 经 G 重连，节点从头到尾是 online，库里没有离线写，新会话登记。
-  - `TestAVanishedRelayedAgentGoesOfflineOnTheStaleSweep`：F 后面的 agent 消失，会话结束之后节点仍是 online、读作 connecting，部署读作 `running`；把 `last_seen_at` 改到 `StaleAfter` 以前之后（`MarkStaleOffline` 读墙钟，测试改写这一列而不注入时钟），`MarkStaleOffline` 写离线，部署随之读作 `offline`。前半在 master 上失败。
-  - `app`（`linux && dqlite`，真实数据库辅助程序，用 `member_node_operations_dqlite_test.go` 的三成员夹具 `newOpsCluster`）：agent 经一个 follower 接入，按 App 的停止路径停止这个 follower 的进程：三个成员的存储都没有写过这个节点的离线，agent 经另一个成员重新登记。ADR 0074 修订验证里的三成员换主测试（`member_leader_change_node_state_dqlite_test.go` 的 `TestALeaderChangeNeverShowsTheRelayedNodeOffline`），只有 `other follower` 一行由「写过离线时只记录」改为断言不写；`leader` 与 `next leader` 两行里 agent 的入口成员会成为 leader，此后它的会话经进程内中继，仍归决策 3.5（决策 11.6 第三条）。
-  - 规模：结束路径少一次写，不新增读；按开发规约用 `GPUWORKS_FLEET_NODES=200` 跑 churn 用例，对比 server CPU-seconds。
+- **经成员通道到达的会话结束时不写离线，leader 进程内的中继改接时以 `leader_changed` 结束（决策 11，2026-12-05 补充）。** `hub` 的测试不带标签，用真实的 agent 连接代码（`agent/conn`）、真实的 `AgentRelay`、真实的 WebSocket 与 go-yamux，`store` 是内存里的真实 SQLite，离线写从 store 的事件总线上数（合并过事件就算失败）。除注明的护栏外，每一条都在没有对应修复时失败（PR 里写明逐条撤回修复后的结果）：
+  - 结束表 `TestEverySessionEndLeavesItsLanesOnce` 加「经成员通道到达」的五个结束，连接都带中继标记：`session_closed`、`ctrl_write_failed`、`relay_lost` 保留节点；`ctrl_write_timeout`、`revoked` 照写离线（护栏）。通道一列与直连的同一个结束相同。
+  - `TestARelayedNodeStaysOnlineWhileItsAgentMovesMembers`：两个 `AgentRelay` 代表 F 与 G，F 的中继 `Close`（与成员停止时 `CloseMemberSessions` 做的相同），agent 经 G 重新登记；节点从头到尾没有离线写，`agent disconnected` 一行带 `relayed=true`。
+  - `TestAVanishedRelayedAgentGoesOfflineOnTheStaleSweep`：经成员通道的会话结束之后节点仍是 online；最后一次心跳在 `StaleAfter` 以内时 `MarkStaleOffline` 不动它，移到 `StaleAfter` 以前之后写离线（清扫读墙钟，测试改写 `last_seen_at`）。这类节点上部署读作 `running`、清扫之后读作 `offline`，由 ADR 0074 修订的 `deployment` 单元测试覆盖，不重复。
+  - `TestTheInProcessRelayMovingAnAgentEndsItsSessionAsLeaderChanged`：一个中继经 `RelayInProcess` 接到两个 hub 中领导的那个，领导换到另一个、旧 hub 自己没有观察到（中继先到）：旧会话以 `leader_changed` 结束、没有离线写，新 hub 登记。撤回 `MoveAway` 时以 `session_closed` 结束。
+  - `TestAnAgentLeavingTheInProcessRelayIsWrittenOffline`（护栏）：经 leader 进程内的中继接入的 agent 自己断开，仍以 `session_closed` 立即写离线。
+  - `app`（`linux && dqlite`，真实数据库辅助程序，`GPUWORKS_TEST_STRICT=1`）：ADR 0074 修订验证里的 `TestALeaderChangeNeverShowsTheRelayedNodeOffline` 三行（agent 接到 leader、下一个 leader、另一个 follower）由「写过离线时只记录」改为无条件断言没有离线写、读取不出现 offline。这个夹具里旧 leader 的观察通常先于中继，所以撤回第 8 项时它多半仍通过；第 8 项的确定性证明是上面 `hub` 的测试。
+  - 没有加三成员「停止一个 follower」的 `dqlite` 测试：现有夹具里 agent 只拨一个固定成员的地址，没有入口可换；成员停止由上面 `hub` 的测试（真实中继的 `Close`）与 S10 的真机滚动覆盖。
+  - 规模：结束路径少一次写，不新增读；每个会话多一个值，每次中继改接多一次原子写。
   - S10：按决策 11.6 断言，并记下每个节点「最后一次心跳到重新登记」的时长。
 - 实现 PR 写明本地跑了什么；`linux && dqlite` 的组件链测试注明在哪里跑。
 
@@ -438,7 +446,7 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
 
 决策 10（2026-12-04 补充，GWKS-708）与本补充同一个分支、一个 PR：leader 一侧的存活检查与 `relay_lost`、经成员通道的退役通道的存活检查、F 一侧的结束时刻、成员通道连接的存活界限与判定时关闭全部连接，以及 `docs/explanation/control-plane-cluster.md` 的相应说明。它只依赖第 1 步（`End(reason)` 与原因表）。
 
-决策 11（2026-12-05 补充，GWKS-746，提议中）在产品负责人接受之后单独一个 PR，排在 GWKS-744（#492）之后：它用 #492 的 `keepNode` 列与 `stopping`。先在 master 上加入上面会失败的测试，再改 `deregister` 的判断与握手出错路径；`docs/explanation/control-plane-cluster.md` 角色记录一节里「经它中继到 leader 的会话……照写离线」一句随实现改写，`docs-en` 同步。
+决策 11（2026-12-05 补充，GWKS-746）与实现同一个 PR，在 GWKS-744（#492）之后：`hub/session_path.go` 的 `sessionPath`、`Session.keepsNode` 与 `RelayInProcess`，`End` 里「已改接」的转换，`deregister` 按 `keepsNode`，`agent disconnected` 的 `relayed`，中继改接前的 `MoveAway`，app 的 `memberAgentRelay` 改用 `RelayInProcess`；`docs/explanation/control-plane-cluster.md` 的相应说明与 `docs-en` 同步。
 
 ## 后果
 
@@ -448,4 +456,4 @@ T1–T5 都由产品负责人在 2026-12-02 逐条决定，结果写在每一条
 - GWKS-655 按决策 2 修复。
 - 决策 10（2026-12-04 补充，GWKS-708）修订 ADR 0106 决策 5（中转会话结束的时刻）与「探测失败不中断进行中的流」（判定时关闭到 leader 的全部连接），以及 ADR 0096 退役的「不设时限」（经成员通道、不再回答 ping 的退役通道关闭；直连的不变）；两篇的「后果」各加了一条指向本 ADR。
 - 旧 leader 失去持有后仍排空报告队列、把过时的报告写进复制库，是早于本 ADR 的问题，另立 GWKS-661 跟踪，本 ADR 不改：一律丢弃会永久丢掉评测数据点（评测状态也经 `applyCurrent` 写入，经中继的迁移不是新连接，agent 不重放），违反[评测信息与报告规范](../dev/benchmark-reporting-standard.md)。2026-12-03 补充：决策 9 按种类处理它，不一律丢弃；剩余缺口 G1–G9 见决策 9，其中 G3（GWKS-691）早于本 ADR，由 ADR 0118 决策 3、5 处理；G7（GWKS-690）早于本 ADR，另立单号（G7 的「已结束运行重发终态」在 agent 侧，不需要线上新消息；点位的端到端确认要单独的 ADR）；G9 按产品负责人授权的规则列为缺口，修法在 GWKS-692。2026-12-04：G7 的重发终态与 G9 的容器比较已实施，剩余窗口见决策 9 的 G9。
-- 决策 11（2026-12-05 补充，GWKS-746，提议中）落实 ADR 0074 2026-12-04 修订对成员重启的适用范围，0074 修订「范围」一节的对应一句已指向它。接受并实施之后，经非 leader 成员接入的 agent 真的消失时，离线只由过期清扫写下（决策 11.4）。
+- 决策 11（2026-12-05 补充，GWKS-746）落实 ADR 0074 2026-12-04 修订对成员重启的适用范围，0074 修订「范围」一节的对应一句已指向它。经非 leader 成员接入的 agent 真的消失时，离线只由过期清扫写下（决策 11.4）；leader 进程内中继改接造成的结束是 `leader_changed`（决策 11.8），退役日志与 `agent disconnected` 里原来在这种先后下记为 `session_closed` 的，现在记为 `leader_changed`。

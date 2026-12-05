@@ -23,14 +23,15 @@ import (
 type memberAgentRelay struct {
 	forward *memberForward
 	relay   *hub.AgentRelay
-	// local runs an agent session of this member's hub on a connection;
-	// remote is the agent's address for a request.
-	local  func(conn net.Conn, lane, sessionID, remote string)
+	// local opens a connection to an agent session of this member's hub and
+	// returns the relay's end (hub.RelayInProcess); remote is the agent's
+	// address for a request.
+	local  func(lane, sessionID, remote string) net.Conn
 	remote func(*http.Request) string
 }
 
 func newMemberAgentRelay(f *memberForward, h *hub.Hub) *memberAgentRelay {
-	m := &memberAgentRelay{forward: f, local: h.ServeRelayedConn, remote: h.AgentRemote}
+	m := &memberAgentRelay{forward: f, local: h.RelayInProcess, remote: h.AgentRemote}
 	m.relay = hub.NewAgentRelay(f.log, m.attach, f.observedLeader)
 	return m
 }
@@ -62,9 +63,7 @@ func (m *memberAgentRelay) attach(ctx context.Context, lane, sessionID, remote s
 		return nil, 0, false, nil
 	}
 	if leader == m.forward.memberID() {
-		near, far := net.Pipe()
-		go m.local(far, lane, sessionID, remote)
-		return near, leader, true, nil
+		return m.local(lane, sessionID, remote), leader, true, nil
 	}
 	proxy := m.forward.proxyTo(leader)
 	if proxy == nil {
