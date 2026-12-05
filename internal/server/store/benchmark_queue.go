@@ -205,6 +205,16 @@ type BenchmarkAdmissionRound struct {
 	MaxWait time.Duration
 	Admit   []BenchmarkAdmission
 	Gone    []BenchmarkTargetGone
+	// CredentialExpired are queued runs whose stored gateway credential the
+	// gateway would refuse (ADR 0124, 2026-12-04 amendment).
+	CredentialExpired []BenchmarkCredentialExpired
+}
+
+// BenchmarkCredentialExpired is a queued run whose stored gateway credential
+// the gateway would refuse, and why: one of the reasons benchexec names.
+type BenchmarkCredentialExpired struct {
+	RunID  uint
+	Reason string
 }
 
 // BenchmarkAdmissionOutcome is what a round changed.
@@ -218,7 +228,8 @@ type BenchmarkAdmissionOutcome struct {
 
 // AdmitBenchmarkRuns writes one admission round in one write transaction
 // (ADR 0124 decision 4): queued runs past the wait limit end canceled,
-// queued runs whose target is gone end failed, and each candidate still
+// queued runs whose target is gone or whose gateway credential no longer
+// authenticates end failed, and each candidate still
 // admissible under the rule, re-applied here to what the transaction reads,
 // moves to pending with its snapshot. Every change is conditional on the run
 // still being queued, so two loops writing one database admit a run once. A
@@ -252,6 +263,15 @@ func (s *Store) AdmitBenchmarkRuns(round BenchmarkAdmissionRound) (BenchmarkAdmi
 			}
 			if ended {
 				out.Failed = append(out.Failed, gone.RunID)
+			}
+		}
+		for _, lapsed := range round.CredentialExpired {
+			ended, err := endQueuedBenchmarkRun(tx, lapsed.RunID, "failed", now, BenchmarkErrorCredentialExpired, map[string]any{"reason": lapsed.Reason})
+			if err != nil {
+				return err
+			}
+			if ended {
+				out.Failed = append(out.Failed, lapsed.RunID)
 			}
 		}
 		if len(round.Admit) == 0 {

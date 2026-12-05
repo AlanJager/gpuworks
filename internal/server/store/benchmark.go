@@ -30,6 +30,11 @@ const (
 	// while it waited; params {what, id}, what one of deployment, instance
 	// or node.
 	BenchmarkErrorTargetGone = "BENCHMARK_TARGET_GONE"
+	// BenchmarkErrorCredentialExpired fails a queued run whose stored
+	// gateway credential the gateway would refuse at admission (ADR 0124,
+	// 2026-12-04 amendment); params {reason}, one of benchexec's
+	// Credential* reasons.
+	BenchmarkErrorCredentialExpired = "BENCHMARK_CREDENTIAL_EXPIRED"
 )
 
 var ErrBenchmarkActive = errors.New("benchmark is active; cancel it before deleting")

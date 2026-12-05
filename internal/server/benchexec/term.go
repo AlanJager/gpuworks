@@ -49,6 +49,11 @@ type Deps struct {
 	Transport func() http.RoundTripper
 	// LoopbackURL is the address this server reaches its own gateway on.
 	LoopbackURL func() string
+	// GatewayCredential asks the gateway's own authentication about a
+	// credential stored for it (ADR 0124, 2026-12-04 amendment): nil when it
+	// would be accepted, a *CredentialRefused when it would be refused, any
+	// other error when it cannot be checked now. Nil checks nothing.
+	GatewayCredential func(bearer string) error
 	// Overlap is how long a previous leader's term may still claim a run
 	// after this term began: leaderFreshness plus the term drain limit.
 	Overlap func() time.Duration

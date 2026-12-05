@@ -252,6 +252,8 @@ func benchmarkFailure(rn *store.BenchmarkRun) *dto.ProductMessage {
 		message = fmt.Sprintf("The evaluation waited %v s in the queue without being admitted, the longest a run may wait, and was canceled.", progress.Params["waited_s"])
 	case store.BenchmarkErrorTargetGone:
 		message = fmt.Sprintf("The evaluation's %v %v was deleted while the evaluation was queued.", progress.Params["what"], progress.Params["id"])
+	case store.BenchmarkErrorCredentialExpired:
+		message = credentialRefusalFallback(progress.Params["reason"])
 	}
 	return &dto.ProductMessage{Code: proto.NormalizeCode(progress.Code), Params: progress.Params, Message: message}
 }

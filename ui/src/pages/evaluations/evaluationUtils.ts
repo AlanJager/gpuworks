@@ -210,7 +210,7 @@ function tr(t: TFunction | undefined, key: string, fallback: string, params: Rec
 	return fallback.replace(/{{(\w+)}}/g, (_match, name: string) => String(params[name] ?? ""));
 }
 
-export const benchmarkErrorCodes = ["BENCHMARK_SERVER_RESTARTED", "BENCHMARK_DATASET_LOAD_FAILED", "BENCHMARK_QUEUE_EXPIRED", "BENCHMARK_TARGET_GONE"] as const;
+export const benchmarkErrorCodes = ["BENCHMARK_SERVER_RESTARTED", "BENCHMARK_DATASET_LOAD_FAILED", "BENCHMARK_QUEUE_EXPIRED", "BENCHMARK_TARGET_GONE", "BENCHMARK_CREDENTIAL_EXPIRED"] as const;
 
 const knownBenchmarkErrorCodes = new Set<string>(benchmarkErrorCodes);
 
@@ -222,7 +222,10 @@ export function benchmarkErrorText(t: TFunction | undefined, value: string | und
 		const params: Record<string, unknown> = { ...failure.params };
 		// The kind of target a code names (deployment, instance, node) is a word of its own.
 		if (typeof params.what === "string") params.what = String(t(`benchmarkTarget.${params.what}`, { defaultValue: params.what }));
-		return String(t(`benchmarkError.${failure.code}`, { ...params, defaultValue: fallback }));
+		const text = String(t(`benchmarkError.${failure.code}`, { ...params, defaultValue: fallback }));
+		// A code that carries a reason has a sentence of its own per reason.
+		if (typeof params.reason === "string") return String(t(`benchmarkErrorReason.${failure.code}.${params.reason}`, { ...params, defaultValue: text }));
+		return text;
 	}
 	const text = value?.trim() ?? "";
 	if (!knownBenchmarkErrorCodes.has(text)) return text;

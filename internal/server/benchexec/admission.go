@@ -43,11 +43,21 @@ func (e *Executor) admit(t *term) bool {
 			continue
 		}
 		admission, gone, err := e.recheck(run)
-		switch {
-		case err != nil:
+		if err != nil {
 			e.d.Log.Warn("benchmark admission: recheck target", "run", id, "err", err)
-		case gone != nil:
+			continue
+		}
+		if gone != nil {
 			round.Gone = append(round.Gone, *gone)
+			continue
+		}
+		var refused *CredentialRefused
+		switch err := e.checkCredential(run); {
+		case errors.As(err, &refused):
+			round.CredentialExpired = append(round.CredentialExpired, store.BenchmarkCredentialExpired{RunID: id, Reason: refused.Reason})
+		case err != nil:
+			// Not a verdict: the run stays queued and is checked again.
+			e.d.Log.Warn("benchmark admission: check gateway credential", "run", id, "err", err)
 		default:
 			round.Admit = append(round.Admit, admission)
 		}
@@ -123,6 +133,30 @@ func (e *Executor) recheck(run *store.BenchmarkRun) (store.BenchmarkAdmission, *
 		admission.Warnings = []string{proto.BenchmarkWarningTargetChangedWhileQueued}
 	}
 	return admission, nil, nil
+}
+
+// checkCredential asks, for a run that loads through the gateway, whether
+// the credential its create stored would still authenticate (ADR 0124,
+// 2026-12-04 amendment): a queued run may wait longer than the sign-in it
+// was created with lives. It answers as Deps.GatewayCredential does. Other
+// runs carry the user's own endpoint key or no credential, and are not
+// checked.
+func (e *Executor) checkCredential(run *store.BenchmarkRun) error {
+	if e.d.GatewayCredential == nil || run.TargetKind != "instance" || run.LoadOrigin != "server" {
+		return nil
+	}
+	var created Snapshot
+	if run.TargetSnapshot != "" {
+		_ = json.Unmarshal([]byte(run.TargetSnapshot), &created)
+	}
+	if entryOf(run, created) != EntryGateway {
+		return nil
+	}
+	bearer, err := store.DecryptAIKey(e.d.Secretbox, run.APIKey)
+	if err != nil {
+		return fmt.Errorf("read the stored gateway credential: %w", err)
+	}
+	return e.d.GatewayCredential(bearer)
 }
 
 // entryOf is the entry a run was created with; a snapshot from before

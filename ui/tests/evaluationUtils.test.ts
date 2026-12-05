@@ -380,4 +380,12 @@ test("a target deleted while queued is named in the reader's language", async ()
 		const enText = benchmarkErrorText(i18n.getFixedT("en"), failure.message, failure);
 		assert.ok(enText.includes(`(${what} ${id})`), enText);
 	}
+	// A run whose stored credential was refused while it waited says why in
+	// the reader's language, from the code and its reason; a reason this
+	// console has no sentence for falls back to the code's own.
+	const lapsed = { code: "BENCHMARK_CREDENTIAL_EXPIRED", params: { reason: "account_locked" }, message: "The account that created the evaluation was locked while it was queued. Ask an administrator to unlock it, then run it again." };
+	assert.equal(benchmarkErrorText(i18n.getFixedT("zh"), lapsed.message, lapsed), zh.benchmarkErrorReason.BENCHMARK_CREDENTIAL_EXPIRED.account_locked);
+	assert.equal(benchmarkErrorText(i18n.getFixedT("en"), lapsed.message, lapsed), en.benchmarkErrorReason.BENCHMARK_CREDENTIAL_EXPIRED.account_locked);
+	const unknown = { ...lapsed, params: { reason: "a_later_reason" } };
+	assert.equal(benchmarkErrorText(i18n.getFixedT("zh"), unknown.message, unknown), zh.benchmarkError.BENCHMARK_CREDENTIAL_EXPIRED);
 });

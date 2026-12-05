@@ -28,6 +28,7 @@ func TestBenchmarkDTOFailureWire(t *testing.T) {
 	// What the queue writes when it ends a run it never admitted.
 	expired, _ := json.Marshal(proto.BenchmarkStatus{State: "canceled", Code: store.BenchmarkErrorQueueExpired, Params: map[string]any{"waited_s": 86400}})
 	gone, _ := json.Marshal(proto.BenchmarkStatus{State: "failed", Code: store.BenchmarkErrorTargetGone, Params: map[string]any{"what": "deployment", "id": "7"}})
+	lapsed, _ := json.Marshal(proto.BenchmarkStatus{State: "failed", Code: store.BenchmarkErrorCredentialExpired, Params: map[string]any{"reason": "account_locked"}})
 	// Through the store, as a server-origin run's terminal report lands.
 	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "dataset failure", TargetKind: "external", LoadOrigin: "server", State: "running"}, store.BenchmarkConflictStart)
 	if err != nil {
@@ -58,6 +59,8 @@ func TestBenchmarkDTOFailureWire(t *testing.T) {
 			`{"code":"BENCHMARK_QUEUE_EXPIRED","params":{"waited_s":86400},"message":"The evaluation waited 86400 s in the queue without being admitted, the longest a run may wait, and was canceled."}`},
 		{"target gone", store.BenchmarkRun{State: "failed", Progress: string(gone), Error: store.BenchmarkErrorTargetGone},
 			`{"code":"BENCHMARK_TARGET_GONE","params":{"id":"7","what":"deployment"},"message":"The evaluation's deployment 7 was deleted while the evaluation was queued."}`},
+		{"credential expired", store.BenchmarkRun{State: "failed", Progress: string(lapsed), Error: store.BenchmarkErrorCredentialExpired},
+			`{"code":"BENCHMARK_CREDENTIAL_EXPIRED","params":{"reason":"account_locked"},"message":"The account that created the evaluation was locked while it was queued. Ask an administrator to unlock it, then run it again."}`},
 		// A user cancel leaves the last report in Progress; it is no ending code.
 		{"canceled by user", store.BenchmarkRun{State: "canceled", Progress: string(progress), Error: "canceled by user"}, ``},
 		{"uncoded", store.BenchmarkRun{State: "failed", Progress: string(uncoded), Error: "all 3 warmup requests failed"}, ``},
