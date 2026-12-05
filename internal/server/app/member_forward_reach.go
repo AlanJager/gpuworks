@@ -65,6 +65,36 @@ func (f *memberForward) leaderUnreachable(leader uint64) bool {
 	return reach != nil && reach.leader == leader && reach.down
 }
 
+// lastObservedLeader is the leader this member last observed, however long
+// ago, or 0 before any observation.
+func (f *memberForward) lastObservedLeader() uint64 {
+	if observation := f.observed.Load(); observation != nil {
+		return observation.leader
+	}
+	return 0
+}
+
+// refuseAgentWithoutRoute answers a new agent control connection at once
+// when its session could not reach the leader through this member: the
+// route to the leader is judged down (leader_unreachable), or no leader is
+// observed now and the route to the one last observed is judged down
+// (no_known_leader, the code business gets in that state too, ADR 0109
+// decision 3). Unlike readiness it does not wait for a known leader: the
+// relay would hold the connection until the route carries again, and the
+// agent would not dial another member meanwhile.
+func (f *memberForward) refuseAgentWithoutRoute(w http.ResponseWriter, r *http.Request) bool {
+	leader, known := f.observedLeader()
+	refusal := refusalLeaderUnreachable
+	if !known {
+		leader, refusal = f.lastObservedLeader(), refusalNoKnownLeader
+	}
+	if leader == 0 || leader == f.memberID() || !f.leaderUnreachable(leader) {
+		return false
+	}
+	f.refusals.refuse(w, r, refusal)
+	return true
+}
+
 // refuseUnreachableLeader answers a request on the public listener at once
 // when this member does not lead and its route to the leader is down: a
 // readiness probe and business both get 503 leader_unreachable. Without a
@@ -145,7 +175,17 @@ func (f *memberForward) probeLeaderRoute(ctx context.Context) {
 		case <-ticker.C:
 		}
 		leader, known := f.observedLeader()
-		if !known || leader == f.memberID() {
+		if !known {
+			// An observation that ages out is not a new leader: the route to
+			// the leader last observed is still the one the relayed sessions
+			// need, and its verdict stands. A member cut into the minority
+			// loses its view of the leader about as soon as the route is
+			// judged down; dropping the verdict then would leave the agents
+			// it relays on it until the cut heals (ADR 0106 decision 5).
+			// Its clock is not measured meanwhile (ADR 0109 decision 12).
+			leader = f.lastObservedLeader()
+		}
+		if leader == 0 || leader == f.memberID() {
 			// Nothing to forward to, or this member serves business itself.
 			f.reach.Store(nil)
 			probed = 0
@@ -158,15 +198,16 @@ func (f *memberForward) probeLeaderRoute(ctx context.Context) {
 		// A new leader is probed at once, the same one on the interval.
 		if leader != probed || time.Since(last) >= interval {
 			probed, last = leader, time.Now()
-			f.probeLeaderOnce(ctx, leader)
+			f.probeLeader(ctx, leader, known)
 		}
 		f.dropRelayedSessionsAfterOutage(leader)
 	}
 }
 
 // dropRelayedSessionsAfterOutage ends the agent sessions this member relays
-// once the route to leader, still the leader observed, is judged down and has
-// been failing for memberReachDropAfter. The agents cannot reach the leader
+// once the route to leader, still the leader observed (or the leader last
+// observed, while none is known now), is judged down and has been failing
+// for memberReachDropAfter. The agents cannot reach the leader
 // through this member, and an entry layer that marks the member down leaves
 // their sessions open; ended, they dial the entry again, and new ones are
 // refused here while the route stays down. A leader observed in between
@@ -189,8 +230,16 @@ func (f *memberForward) dropRelayedSessionsAfterOutage(leader uint64) {
 	}
 }
 
-// probeLeaderOnce asks leader's route once and records the verdict.
+// probeLeaderOnce asks leader's route once and records the verdict and the
+// clock sample.
 func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
+	f.probeLeader(ctx, leader, true)
+}
+
+// probeLeader asks leader's route once and records the verdict; the clock
+// sample only when measureClock is set, which the probe loop sets while
+// leader is the one observed now.
+func (f *memberForward) probeLeader(ctx context.Context, leader uint64, measureClock bool) {
 	started := time.Now()
 	closed, judged := 0, false
 	proxy := f.proxyTo(leader)
@@ -210,8 +259,12 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 		// the clock verdict learns anything about the leader from it.
 		return
 	}
-	// Every other probe counts for the clock, a probe without a sample too.
-	f.noteMemberClock(leader, clock)
+	// Every other probe counts for the clock, a probe without a sample too,
+	// unless no leader is observed now: the window then does not move, and
+	// the samples and the level stand (ADR 0109 decision 12).
+	if measureClock {
+		f.noteMemberClock(leader, clock)
+	}
 	previous := f.reach.Load()
 	next := &memberReach{leader: leader}
 	if previous != nil && previous.leader == leader {
