@@ -269,7 +269,6 @@
     "CLUSTER_BACKUP_MATERIAL_INVALID": "未备份：本成员读不了数据库引用的某个文件，或它与库中记录不符。",
     "CLUSTER_BACKUP_MATERIAL_MISSING": "未备份：本成员缺少数据库引用的文件 {{paths}}，补齐后重试。",
     "CLUSTER_RESTORE_REPLICA_COPY_DISCARDED": "已恢复，但归档中有 {{count}} 份复制副本与其名称不符，已略过（{{paths}}）。成员会重新同步这些副本；请检查取备份的成员的磁盘。",
-    "CLUSTER_DATABASE_CHECKPOINT_BUSY": "集群数据库正在做检查点，没有执行 {{statement}}（已等待 {{waited_ms}} 毫秒），未保存任何内容，请重试。",
     "CLUSTER_DATABASE_CHECKPOINT_BUSY": "集群数据库正在做检查点，没有执行 {{statement}}（已等待 {{waited_ms}} 毫秒），请重试。",
     "CLUSTER_DATABASE_LOCAL_WRITE_FAILED": "本成员写不进 {{path}} 的数据库日志，已停止。如磁盘已满请清理，服务会自动拉起它并追上集群。",
     "MATERIAL_MANIFEST_NOT_RECEIVED": "集群成员 {{member}} 还没收到成员 {{source}} 的清单 {{digest}}，下一次完整同步会送到；持续出现再排查。",

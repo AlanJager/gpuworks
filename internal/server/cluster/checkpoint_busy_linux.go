@@ -181,7 +181,9 @@ func (c checkpointConn) BeginTx(ctx context.Context, options driver.TxOptions) (
 }
 
 // checkpointTx completes an SDK transaction past a checkpoint. The SDK sends
-// its COMMIT and ROLLBACK without the begin's context.
+// its COMMIT and ROLLBACK without the begin's context, so a refused one is
+// sent again for the tier's limit whatever the caller's context: bounded,
+// and on the quorum read pools only a read transaction's completion.
 type checkpointTx struct{ driver.Tx }
 
 func (tx checkpointTx) Commit() error {
