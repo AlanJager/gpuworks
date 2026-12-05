@@ -43,7 +43,7 @@ func TestCanceledBenchmarkCSVRetainsReportContext(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	signer, _ := auth.NewTokenSigner("benchmark-cancel-report-context", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
-	artifacts := t.TempDir()
+	artifacts := benchmarkArtifactDir(t)
 	handler := Router(withBenchmarkTerm(t, Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer, Benchmarks: BenchmarkHooks{ArtifactDir: artifacts}}))
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()

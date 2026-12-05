@@ -57,10 +57,12 @@ func (a *App) materialReferencesPendingObserved(now time.Time, pending []string)
 }
 
 // unmanagedTokenizerRunsObserved reports the server-origin benchmark runs one
-// full pass found naming a tokenizer file no member's artifact directory
-// holds. They were created before the create endpoint refused such a
-// reference; they are not material and close nothing, so this line is how an
-// operator learns of them (ADR 0095, addendum of 2026-12-05).
+// full pass found whose tokenizer file reference is not of the managed shape
+// (benchrun.ManagedTokenizerRef). They were written before the create
+// endpoint refused such a reference; they are not material and close
+// nothing, so this line is how an operator learns of them. One that is still
+// queued or admitted reads the path on whichever leader executes it (ADR
+// 0095, addendum of 2026-12-05, decision 10).
 func (a *App) unmanagedTokenizerRunsObserved(now time.Time, runs []uint) {
 	report, ended, since := a.unmanagedTokenizerRuns.observe(now, len(runs))
 	if a.log == nil {
@@ -71,7 +73,7 @@ func (a *App) unmanagedTokenizerRunsObserved(now time.Time, runs []uint) {
 		return
 	}
 	if report {
-		a.log.Warn("benchmark runs name a server tokenizer file outside the benchmark artifact directory; they are not replicated and cannot run again",
+		a.log.Warn("benchmark runs name a server tokenizer file that is not a managed upload or fetch; it is not replicated, and a run that still executes reads it from the leader's own disk",
 			"runs", len(runs), "example_run_id", strconv.FormatUint(uint64(slices.Min(runs)), 10), "present_for", now.Sub(since).Round(time.Second).String())
 	}
 }

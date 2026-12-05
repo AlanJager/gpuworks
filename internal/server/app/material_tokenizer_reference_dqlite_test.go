@@ -136,8 +136,19 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 			t.Fatalf("member %d uploaded tokenizer after the source's pass: %q %v", i, got, err)
 		}
 	}
+	// Each member's proof checks the run against every source's manifest,
+	// so the others publish theirs with the received file before every
+	// member proves again (the window ADR 0095 decision 5 step 2 closes).
+	for _, i := range []int{1, 2} {
+		if err := pass(i, published[i]); err != nil {
+			t.Fatalf("member %d pass after receiving the uploaded tokenizer: %v", i, err)
+		}
+	}
 	for i := range f.bundles {
 		ready(i)
+		if err := selfCheck(i); err != nil {
+			t.Fatalf("member %d self-check after every member published the uploaded tokenizer: %v", i, err)
+		}
 	}
 
 	// Narrowing what is material must not hide a real fault in what still

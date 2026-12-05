@@ -237,9 +237,9 @@ func (a *apiHandlers) fetchBenchmarkTokenizer(ctx context.Context, nodeUUID, pat
 	if a.d.NodeStreams == nil {
 		return "", errors.New("node file streams are unavailable")
 	}
-	dir := strings.TrimSpace(a.d.Benchmarks.ArtifactDir)
-	if dir == "" {
-		return "", errors.New("benchmark artifact directory unavailable")
+	dir, err := a.benchmarkTokenizerDir()
+	if err != nil {
+		return "", err
 	}
 	conn, err := a.d.NodeStreams.OpenLargeFileRead(ctx, nodeUUID, path)
 	if err != nil {
@@ -370,9 +370,9 @@ func (a *apiHandlers) checkBenchmarkTokenizerFile(reference, loadOrigin string) 
 	}
 	usable := false
 	if loadOrigin == "server" {
-		dir := strings.TrimSpace(a.d.Benchmarks.ArtifactDir)
+		dir, err := a.benchmarkTokenizerDir()
 		_, artifact := benchrun.ArtifactTokenizerName(file)
-		if dir != "" && !artifact && benchrun.ManagedTokenizerRef(file, loadOrigin) && filepath.Dir(file) == filepath.Clean(dir) {
+		if err == nil && !artifact && benchrun.ManagedTokenizerRef(file, loadOrigin) && filepath.Dir(file) == dir {
 			// Lstat: a link out of the directory is not a file the server keeps.
 			info, err := os.Lstat(file)
 			usable = err == nil && info.Mode().IsRegular()
@@ -386,4 +386,17 @@ func (a *apiHandlers) checkBenchmarkTokenizerFile(reference, loadOrigin string) 
 	return productError(ErrorBenchmarkTokenizerNotManaged,
 		"the tokenizer reference names a file this run cannot read: upload a tokenizer through /api/v1/benchmarks/tokenizers/import, or choose a repository or the target's own tokenizer",
 		map[string]any{"tokenizer_ref": reference})
+}
+
+// benchmarkTokenizerDir is the artifact directory as an absolute path, the
+// form upload and node fetch answer and the create check compares against.
+// A server started with a relative data directory would otherwise answer a
+// relative path that no loader in a cluster can place, and that the create
+// check refuses (ADR 0095, addendum of 2026-12-05, decision 9).
+func (a *apiHandlers) benchmarkTokenizerDir() (string, error) {
+	dir := strings.TrimSpace(a.d.Benchmarks.ArtifactDir)
+	if dir == "" {
+		return "", errors.New("benchmark artifact directory unavailable")
+	}
+	return filepath.Abs(dir)
 }

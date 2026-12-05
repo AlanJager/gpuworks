@@ -32,7 +32,7 @@ func TestManagedTokenizerRefIsTheShapeUploadAndFetchWrite(t *testing.T) {
 	for file, want := range map[string]bool{
 		"/var/lib/gpuworks/benchmark-artifacts/tokenizer-1.json":       true,
 		"/srv/other/benchmark-artifacts/tokenizer-fetched-ab.tiktoken": true,
-		"/var/lib/gpuworks/benchmark-artifacts/./tokenizer-1.json":     true,
+		"/var/lib/gpuworks/benchmark-artifacts/./tokenizer-1.json":     false,
 		"artifact://tokenizer-1.json":                                  true,
 		"artifact://tokenizer-1.tiktoken":                              false,
 		"artifact://../tokenizer-1.json":                               false,

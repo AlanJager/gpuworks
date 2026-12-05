@@ -29,6 +29,18 @@ func benchmarkTestTokenizer(t *testing.T) string {
 	return path
 }
 
+// benchmarkArtifactDir is a server's benchmark artifact directory as the
+// server lays it out, <data dir>/benchmark-artifacts: a managed tokenizer is
+// a file directly in a directory of that name.
+func benchmarkArtifactDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "benchmark-artifacts")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // benchmarkArtifactTokenizer is a tokenizer in a server's benchmark artifact
 // directory under the name upload gives it: the only file a server-origin
 // create accepts.

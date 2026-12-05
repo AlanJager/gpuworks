@@ -194,7 +194,7 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	signer, _ := auth.NewTokenSigner("benchmark-api-test", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
-	artifacts := t.TempDir()
+	artifacts := benchmarkArtifactDir(t)
 	h := Router(withBenchmarkTerm(t, Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer, Benchmarks: BenchmarkHooks{ArtifactDir: artifacts}}))
 	body := `{"name":"x","target_kind":"external","base_url":"` + fixture.URL + `","tokenizer_ref":"` + benchmarkArtifactTokenizer(t, artifacts) + `","model":"m","load_origin":"server","num_gpus":4,"dataset":{"kind":"random"}}`
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
@@ -280,7 +280,7 @@ func TestManagedBenchmarkKeepsServerOriginAndTargetInstance(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"message":"synthetic invalid request","type":"invalid_request_error"}}`))
 	}))
 	defer gateway.Close()
-	artifacts := t.TempDir()
+	artifacts := benchmarkArtifactDir(t)
 	h := &apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, AuthSigner: signer, AISecretbox: box, Server: StaticServerSettings{Loopback: gateway.URL}, Benchmarks: BenchmarkHooks{ArtifactDir: artifacts}}}
 	body := fmt.Sprintf(`{"name":"managed-server","target_kind":"instance","deployment_id":%d,"load_origin":"server","tokenizer_ref":%q,"dataset":{"kind":"random","input_tokens":8,"output_tokens":4},"mode":"grid","search":{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":1,"warmup_requests":1}}`, dep.ID, benchmarkArtifactTokenizer(t, artifacts))
 	req := httptest.NewRequest(http.MethodPost, "http://gpuworks.example/api/v1/benchmarks", strings.NewReader(body))
@@ -381,7 +381,7 @@ func TestCancelServerBenchmarkWaitsForInFlightRequestToStop(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	signer, _ := auth.NewTokenSigner("benchmark-cancel-server", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
-	artifacts := t.TempDir()
+	artifacts := benchmarkArtifactDir(t)
 	h := Router(withBenchmarkTerm(t, Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer, Benchmarks: BenchmarkHooks{ArtifactDir: artifacts}}))
 	createBody := fmt.Sprintf(`{"name":"cancel-server","target_kind":"external","base_url":%q,"tokenizer_ref":%q,"model":"m","load_origin":"server","dataset":{"kind":"random","input_tokens":8,"output_tokens":4},"mode":"grid","search":{"concurrency":1,"requests_per_point_multiplier":3}}`, fixture.URL, benchmarkArtifactTokenizer(t, artifacts))
 	create := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(createBody))
