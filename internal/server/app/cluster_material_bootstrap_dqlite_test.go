@@ -196,7 +196,14 @@ func newAliasBootstrapMaterialFixture(t *testing.T, ctx context.Context, hosts [
 		}
 		f.receivers = append(f.receivers, receiver)
 		handler := enrollmentMaterialHandlerWithReceiver(bundle, st, http.NotFoundHandler(), nil, receiver)
+		index := i
 		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			f.mu.Lock()
+			intercept := f.intercept
+			f.mu.Unlock()
+			if intercept != nil && intercept(index, w, r) {
+				return
+			}
 			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/installed") {
 				f.requests.Add(1)
 				f.mu.Lock()
