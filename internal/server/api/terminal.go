@@ -56,6 +56,34 @@ func terminalAgentDisconnected() *dto.ProductMessage {
 		Message: "the connection to the node was interrupted, so the terminal session ended; reconnecting opens a new shell"}
 }
 
+// terminalAccessEnded is the cause of a session the server ended because its
+// caller may no longer open the terminal: told so, a revocation does not read
+// as a lost connection that Reconnect would mend.
+func terminalAccessEnded() *dto.ProductMessage {
+	return &dto.ProductMessage{Code: ErrorTerminalAccessEnded,
+		Message: "your sign-in or permission no longer allows this terminal, so the session ended; sign in again or ask an administrator for terminal access"}
+}
+
+// terminalAccessUnchecked is the cause of a session ended because the store
+// could not re-check its caller: not a refusal, so Reconnect is the fix once
+// the service answers again.
+func terminalAccessUnchecked() *dto.ProductMessage {
+	return &dto.ProductMessage{Code: ErrorTerminalAccessUnchecked,
+		Message: "the server could not confirm your access to this terminal, so the session ended; reconnect once the service answers again"}
+}
+
+// endForAccess tells the browser why a re-check ended the session. It writes
+// on the connection itself with a bounded wait, like the idle timeout: the
+// shared writer may be held by an agent pump stuck on a slow browser, and the
+// session must end at once whatever the browser does.
+func endForAccess(ctx context.Context, c *websocket.Conn, access streamAccess) {
+	cause := terminalAccessEnded()
+	if access == streamUnchecked {
+		cause = terminalAccessUnchecked()
+	}
+	writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: cause})
+}
+
 const (
 	// termMaxClientMsg caps a single inbound message. Keystrokes and pastes are
 	// small; anything larger is a client bug or an attempt to push the agent
@@ -195,7 +223,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		defer sub.Close()
 		changes = sub.C()
 	}
-	reason := bridgeTerminal(r.Context(), c, stream, sess, func() bool { return a.managementStreamAllowed(r, auth.ActionNodesTerminal) }, changes)
+	reason := bridgeTerminal(r.Context(), c, stream, sess, func() streamAccess { return a.managementStreamAccess(r, auth.ActionNodesTerminal) }, changes)
 	_ = stream.Close()
 	_ = sess.Close(reason)
 	_ = c.Close(websocket.StatusNormalClosure, "session ended")
@@ -217,7 +245,7 @@ func (tw *termWriter) write(ctx context.Context, typ websocket.MessageType, b []
 
 // bridgeTerminal pumps bytes both ways until one side ends, and reports the
 // close reason for the audit record.
-func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, sess *webterm.Session, authorized func() bool, changes <-chan bus.Event) string {
+func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, sess *webterm.Session, checkAccess func() streamAccess, changes <-chan bus.Event) string {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -242,11 +270,13 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 	for {
 		select {
 		case <-changes:
-			if !authorized() {
+			if access := checkAccess(); access != streamAllowed {
+				endForAccess(ctx, c, access)
 				return webterm.ReasonClientClosed
 			}
 		case <-ticker.C:
-			if !authorized() {
+			if access := checkAccess(); access != streamAllowed {
+				endForAccess(ctx, c, access)
 				return webterm.ReasonClientClosed
 			}
 		case reason := <-agentDone:

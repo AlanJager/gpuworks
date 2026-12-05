@@ -10,21 +10,29 @@ import (
 const (
 	// ErrorResponseEncodingFailed: a response's data could not be encoded
 	// as JSON, so the server answered this error instead.
-	ErrorResponseEncodingFailed = "RESPONSE_ENCODING_FAILED"
-	ErrorAgentUpgradeRefused    = "AGENT_UPGRADE_REFUSED"
-	ErrorModelCacheRetryBlocked = "MODEL_CACHE_RETRY_BLOCKED"
-	ErrorNodeLabelsInvalid      = "NODE_LABELS_INVALID"
-	ErrorNodeRPCUnavailable     = "NODE_RPC_UNAVAILABLE"
+	ErrorResponseEncodingFailed   = "RESPONSE_ENCODING_FAILED"
+	ErrorAgentUpgradeRefused      = "AGENT_UPGRADE_REFUSED"
+	ErrorModelCacheRetryBlocked   = "MODEL_CACHE_RETRY_BLOCKED"
+	ErrorNodeLabelsInvalid        = "NODE_LABELS_INVALID"
+	ErrorNodeRPCUnavailable       = "NODE_RPC_UNAVAILABLE"
+	ErrorNodeOffline              = messages.ErrorNodeOffline
+	ErrorNodeSchedulable          = "NODE_SCHEDULABLE"
+	ErrorNodeRuntimeInvalid       = "NODE_RUNTIME_INVALID"
+	ErrorNodeRuntimeKube          = "NODE_RUNTIME_KUBE_NODE" // a Kubernetes node's runtime is its cluster's, not a choice
+	ErrorNodeDeleteForceInvalid   = "NODE_DELETE_FORCE_INVALID"
+	ErrorNodeAcceleratorInvalid   = "NODE_ACCELERATOR_INVALID"
+	ErrorNodeAcceleratorNotOnHost = "NODE_ACCELERATOR_NOT_ON_HOST"
+	// ErrorTerminalAccessEnded ends a web terminal whose caller may no longer
+	// open it (the sign-in was revoked or expired, or the role lost the
+	// terminal permission) while the session ran (sent in the exit message).
+	ErrorTerminalAccessEnded = "TERMINAL_ACCESS_ENDED"
+	// ErrorTerminalAccessUnchecked ends a web terminal whose caller's access
+	// the server could not re-check (the store did not answer), so the session
+	// ended without a refusal (sent in the exit message).
+	ErrorTerminalAccessUnchecked = "TERMINAL_ACCESS_UNCHECKED"
 	// ErrorTerminalAgentDisconnected ends a web terminal whose stream from
 	// the node's agent was cut under the shell (sent in the exit message).
 	ErrorTerminalAgentDisconnected = "TERMINAL_AGENT_DISCONNECTED"
-	ErrorNodeOffline               = messages.ErrorNodeOffline
-	ErrorNodeSchedulable           = "NODE_SCHEDULABLE"
-	ErrorNodeRuntimeInvalid        = "NODE_RUNTIME_INVALID"
-	ErrorNodeRuntimeKube           = "NODE_RUNTIME_KUBE_NODE" // a Kubernetes node's runtime is its cluster's, not a choice
-	ErrorNodeDeleteForceInvalid    = "NODE_DELETE_FORCE_INVALID"
-	ErrorNodeAcceleratorInvalid    = "NODE_ACCELERATOR_INVALID"
-	ErrorNodeAcceleratorNotOnHost  = "NODE_ACCELERATOR_NOT_ON_HOST"
 	// ErrorCardNotOwned answers an operator making schedulable a card that is
 	// not the node's to use (lent to a virtual machine, without a driver).
 	ErrorCardNotOwned = "CARD_NOT_OWNED"

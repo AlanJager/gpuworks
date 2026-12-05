@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,8 +47,8 @@ func (b *bridgeSessions) CloseTerminalSession(_ uint, _, _ int64, reason string)
 // WebSocket and an agent stream (a net.Pipe, as a yamux stream looks), then
 // closes the stream and the socket the way the handler does, and returns the
 // bridge's close reason and every message the browser received. agent plays
-// the node's side; authorized answers the revocation check.
-func bridge(t *testing.T, mgr *webterm.Manager, authorized func() bool, agent func(stream net.Conn)) (string, []websocket.MessageType, [][]byte) {
+// the node's side; access answers the revocation check.
+func bridge(t *testing.T, mgr *webterm.Manager, access func() streamAccess, agent func(stream net.Conn)) (string, []websocket.MessageType, [][]byte) {
 	t.Helper()
 	sess, err := mgr.Begin(webterm.Request{UserID: 1, NodeUUID: "node-1", Target: "host"})
 	if err != nil {
@@ -63,7 +64,7 @@ func bridge(t *testing.T, mgr *webterm.Manager, authorized func() bool, agent fu
 		defer c.CloseNow()
 		serverSide, agentSide := net.Pipe()
 		go agent(agentSide)
-		got := bridgeTerminal(r.Context(), c, serverSide, sess, authorized, nil)
+		got := bridgeTerminal(r.Context(), c, serverSide, sess, access, nil)
 		_ = serverSide.Close()
 		_ = sess.Close(got)
 		reason <- got
@@ -90,7 +91,8 @@ func bridge(t *testing.T, mgr *webterm.Manager, authorized func() bool, agent fu
 	return <-reason, types, payloads
 }
 
-func always() bool { return true }
+func always() streamAccess  { return streamAllowed }
+func refused() streamAccess { return streamRefused }
 
 // holdOpen plays an agent whose shell stays up: the stream ends only when the
 // server closes it.
@@ -154,8 +156,8 @@ func TestTerminalShellExitCarriesNoCause(t *testing.T) {
 
 // A session the server ends itself (idle timeout, revocation) closes the
 // agent stream after the bridge returned: the browser gets the server's own
-// exit, or none, and never the cut cause (the agent pump sees that stream end
-// too). Repeated because the pump and the close race.
+// exit and never the cut cause (the agent pump sees that stream end too).
+// Repeated because the pump and the close race.
 func TestTerminalServerEndedSessionsGiveNoCutCause(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}, webterm.WithIdleTimeout(50*time.Millisecond)), always, holdOpen)
@@ -165,9 +167,102 @@ func TestTerminalServerEndedSessionsGiveNoCutCause(t *testing.T) {
 		}
 	}
 	for i := 0; i < 20; i++ {
-		reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}), func() bool { return false }, holdOpen)
-		if exits := exitMessages(t, payloads); reason != webterm.ReasonClientClosed || len(exits) != 0 {
+		reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}), refused, holdOpen)
+		exits := exitMessages(t, payloads)
+		if reason != webterm.ReasonClientClosed || len(exits) != 1 {
 			t.Fatalf("revoked run %d: reason %q, exits %v", i, reason, exits)
 		}
+		if cause, _ := exits[0]["cause"].(map[string]any); cause["code"] != ErrorTerminalAccessEnded {
+			t.Fatalf("revoked run %d: exit %v", i, exits[0])
+		}
+	}
+}
+
+// A revoked caller is told the session ended because it may no longer open the
+// terminal, not that a connection was lost: Reconnect would not mend it.
+func TestTerminalRevocationSendsTheAccessCause(t *testing.T) {
+	reason, types, payloads := bridge(t, webterm.New(&bridgeSessions{}), refused, holdOpen)
+	if reason != webterm.ReasonClientClosed {
+		t.Fatalf("close reason = %q, want %q", reason, webterm.ReasonClientClosed)
+	}
+	if len(payloads) != 1 || types[0] != websocket.MessageText {
+		t.Fatalf("browser got %v %q", types, payloads)
+	}
+	want := `{"type":"exit","code":-1,"cause":{"code":"TERMINAL_ACCESS_ENDED","message":"your sign-in or permission no longer allows this terminal, so the session ended; sign in again or ask an administrator for terminal access"}}`
+	if string(payloads[0]) != want {
+		t.Fatalf("exit message = %s\nwant %s", payloads[0], want)
+	}
+}
+
+// A re-check the store could not answer is not a refusal: the session ends as
+// before, but says so, with Reconnect as the fix once the service answers.
+func TestTerminalUncheckedAccessSaysSoNotRevoked(t *testing.T) {
+	reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}), func() streamAccess { return streamUnchecked }, holdOpen)
+	if reason != webterm.ReasonClientClosed {
+		t.Fatalf("close reason = %q, want %q", reason, webterm.ReasonClientClosed)
+	}
+	want := `{"type":"exit","code":-1,"cause":{"code":"TERMINAL_ACCESS_UNCHECKED","message":"the server could not confirm your access to this terminal, so the session ended; reconnect once the service answers again"}}`
+	if len(payloads) != 1 || string(payloads[0]) != want {
+		t.Fatalf("browser got %q\nwant %s", payloads, want)
+	}
+}
+
+// A revoked caller whose browser stopped reading while the shell floods
+// output must still lose the shell at once: telling the browser why may not
+// wait behind the agent pump stuck on that browser.
+func TestTerminalRevocationEndsTheSessionWhileTheBrowserStalls(t *testing.T) {
+	sess, err := webterm.New(&bridgeSessions{}).Begin(webterm.Request{UserID: 1, NodeUUID: "node-1", Target: "host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var written, lastWrite atomic.Int64
+	flood := func(stream net.Conn) {
+		chunk := []byte(strings.Repeat("x", 32<<10))
+		for {
+			if err := proto.WriteTermFrame(stream, proto.TermData, chunk); err != nil {
+				return
+			}
+			written.Add(int64(len(chunk)))
+			lastWrite.Store(time.Now().UnixNano())
+		}
+	}
+	// Allowed until the flood has stalled (the browser's socket is full and
+	// the agent pump blocked on it), then revoked.
+	access := func() streamAccess {
+		if written.Load() > 0 && time.Since(time.Unix(0, lastWrite.Load())) > 300*time.Millisecond {
+			return streamRefused
+		}
+		return streamAllowed
+	}
+	reason := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.CloseNow()
+		serverSide, agentSide := net.Pipe()
+		go flood(agentSide)
+		got := bridgeTerminal(r.Context(), c, serverSide, sess, access, nil)
+		_ = serverSide.Close()
+		_ = sess.Close(got)
+		reason <- got
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow() // never read: the browser stalls
+	select {
+	case got := <-reason:
+		if got != webterm.ReasonClientClosed {
+			t.Fatalf("close reason = %q, want %q", got, webterm.ReasonClientClosed)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatalf("the bridge did not end the revoked session while the browser stalled (%d bytes flooded)", written.Load())
 	}
 }

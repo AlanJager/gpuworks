@@ -27,7 +27,7 @@ Object.defineProperty(dom.window, "cancelAnimationFrame", { value: globalThis.ca
 const context = new Proxy({}, { get: (_target, key) => key === "measureText" ? () => ({ width: 8 }) : () => undefined });
 dom.window.HTMLCanvasElement.prototype.getContext = () => context as CanvasRenderingContext2D;
 
-const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
+const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const NodeTerminal = (await import("../src/components/NodeTerminal.tsx")).default;
 const originalFetch = globalThis.fetch;
@@ -273,7 +273,17 @@ function admitTerminal() {
 
 const agentCut = {
   type: "exit", code: -1,
-  cause: { code: "TERMINAL_AGENT_DISCONNECTED", message: "the connection to the node's agent ended, so the terminal session ended; reconnecting opens a new shell" },
+  cause: { code: "TERMINAL_AGENT_DISCONNECTED", message: "the connection to the node was interrupted, so the terminal session ended; reconnecting opens a new shell" },
+};
+
+const accessUnchecked = {
+  type: "exit", code: -1,
+  cause: { code: "TERMINAL_ACCESS_UNCHECKED", message: "the server could not confirm your access to this terminal, so the session ended; reconnect once the service answers again" },
+};
+
+const accessEnded = {
+  type: "exit", code: -1,
+  cause: { code: "TERMINAL_ACCESS_ENDED", message: "your sign-in or permission no longer allows this terminal, so the session ended; sign in again or ask an administrator for terminal access" },
 };
 
 for (const language of ["en", "zh"] as const) {
@@ -298,6 +308,35 @@ for (const language of ["en", "zh"] as const) {
     await screen.findByText(view.status.open, { exact: true });
     assert.equal(ServerSocket.all.length, 2);
     assert.equal(screen.queryByRole("alert"), null, "the cause goes once the new session is open");
+  });
+
+  test(`${language}: a revoked sign-in states that access ended, not that the connection was lost`, async () => {
+    const { i18n, locale } = await createI18n(["nodes", "common"], language);
+    admitTerminal();
+    render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" /></I18nextProvider>);
+    const view = locale.nodes.terminalView;
+    await screen.findByText(view.status.open, { exact: true });
+    ServerSocket.all[0].exit(accessEnded);
+    const alert = await screen.findByRole("alert");
+    assert.equal(alert.textContent?.includes(locale.common.apiError.TERMINAL_ACCESS_ENDED), true, `alert: ${alert.textContent}`);
+    assert.equal(alert.textContent?.includes(view.connectionLost), false, "a revocation never reads as a lost connection");
+    assert.equal(alert.textContent?.includes(locale.common.apiError.TERMINAL_AGENT_DISCONNECTED), false);
+    assert.equal(alert.textContent?.includes(accessEnded.cause.message), false, "the English fallback must not replace the localized cause");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(ServerSocket.all.length, 1, "the terminal does not reconnect by itself");
+  });
+
+  test(`${language}: an access check the server could not answer says so, not that access was revoked`, async () => {
+    const { i18n, locale } = await createI18n(["nodes", "common"], language);
+    admitTerminal();
+    render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" /></I18nextProvider>);
+    const view = locale.nodes.terminalView;
+    await screen.findByText(view.status.open, { exact: true });
+    ServerSocket.all[0].exit(accessUnchecked);
+    const alert = await screen.findByRole("alert");
+    assert.equal(alert.textContent?.includes(locale.common.apiError.TERMINAL_ACCESS_UNCHECKED), true, `alert: ${alert.textContent}`);
+    assert.equal(alert.textContent?.includes(locale.common.apiError.TERMINAL_ACCESS_ENDED), false);
+    assert.ok(within(alert).getByRole("button", { name: view.reconnect }));
   });
 
   test(`${language}: a dropped connection states that the connection to the control plane was lost`, async () => {
