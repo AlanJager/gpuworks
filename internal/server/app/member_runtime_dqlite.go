@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/restorehold"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // memberRuntime is the haRuntime of a server on a replicated store, in one
@@ -163,6 +164,12 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
 		r.forward.trust = a.proxyTrust
+		// Routes follow the membership the material proof keeps
+		// confirming, not the members of the moment the database opened.
+		st := a.store
+		r.forward.members = func() ([]store.ClusterTransportMember, bool) {
+			return st.ConfirmedClusterMembership(memberRouteMembershipAge())
+		}
 		// Admission comes first on either end: a member whose business is
 		// not ready neither serves nor forwards.
 		r.forward.local = memberServiceHandler(next, a, r.refusals)

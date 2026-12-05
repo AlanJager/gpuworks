@@ -84,6 +84,10 @@ type memberForward struct {
 	// trust resolves the client of a request this member forwards, as its
 	// public listener's business chain would; nil names the socket peer.
 	trust *auth.ProxyTrust
+	// members is the membership this member last confirmed, when that is
+	// recent enough to route by; the routes to the other members follow it
+	// (member_forward_membership.go). nil keeps the routes as they are set.
+	members func() ([]store.ClusterTransportMember, bool)
 
 	mu        sync.Mutex
 	id        uint64
@@ -177,6 +181,7 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	f.mu.Unlock()
 	var loops sync.WaitGroup
 	loops.Go(func() { f.observeLeader(ctx) })
+	loops.Go(func() { f.followMembership(ctx) })
 	if !f.withoutReach {
 		loops.Go(func() { f.probeLeaderRoute(ctx) })
 	}
