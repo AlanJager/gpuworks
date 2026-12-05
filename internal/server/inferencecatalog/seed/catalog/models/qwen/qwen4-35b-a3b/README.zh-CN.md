@@ -31,6 +31,8 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `nvfp4-sglang-nvidia-rtx5090-dflash2` | 单张 RTX 5090 | 同上，32K 上下文，N-gram 表放内存；显存只够 **1 路并发**（`--max-running-requests 1`，CUDA graph 只抓 batch 1），分块预填 2048 |
 | `nvfp4-sglang-nvidia-rtx5090-dflash2-tp2` | 2 × RTX 5090，单机 | 同上，张量并行 2：上下文 128K，**最多 8 路并发**，KV 池 256K token（按单卡实测推算） |
 | `bf16-sglang-ppu-810e-dflash2` | 平头哥 PPU 810E 96 GB × 1 或 2 | PPU 镜像 + DFlash2，块大小 8。该镜像的 SGLang 缺少 SGLang 官方 `qwen4` 分支（`lmsysorg/sglang:qwen4` 镜像的来源）上的两处修复，模板的 `pre_start_script` 在引擎启动前回移它们：Qwen4 模型把主模型中间层 hidden states 交给草稿；稀疏注意力的待压缩 key 环形缓冲按草稿 token 数扩容（否则每步最多 4 个草稿 token）。每处都要原文精确匹配，对不上容器就在引擎启动前退出；镜像修好后自动跳过。单卡并发上限 7，首次启动约 20 分钟 |
+| `w8a8-sglang-ppu-810e-dflash2` | 平头哥 PPU 810E 96 GB × 1 或 2 | 同上，主模型换成 W8A8 INT8 权重 `gpuworks/Qwen4-35B-A3B-W8A8-INT8`（ModelScope）：36 层路由专家逐通道 INT8、激活按 token 动态 INT8，其余保持 BF16，PPU 镜像用自带的 INT8 MoE 内核。权重显存从约 70 GB 降到 39.8 GB，单卡并发上限 23 |
+| `w8a8-sglang-ppu-810e-dflash2-tp2-1m` | 平头哥 PPU 810E 96 GB × 2（单机） | 同上，固定两卡张量并行，原生 1M 上下文：KV 池约 295 万 token，并发上限 48 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -99,6 +101,21 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - PRO 6000 上用 21 路并发跑完 GSM8K 全量：DFlash2 139.7 s，不开投机 300.9 s。
 - PPU 810E 单卡 DFlash2 真实文本并发 4 / 7：输出 430 / 540 tok/s，单用户 174 / 138 tok/s。
 - 代价是并发上限：PRO 6000 从 59 路降到 8 路（为了留出 1M 上下文；不要 1M 时可到 21 路），PPU 单卡从 22 路降到 7 路，5090 单卡只能 1 路。要几十路以上的批量吞吐，用不开投机或 MTP 档位。
+
+## 实测（PPU 810E，W8A8 INT8 + DFlash2）
+
+2026-12-05，GSM8K 测试集，开思考，0-shot。单流速度为引擎日志在单路请求期间的生成速度；整机吞吐为全部 1,319 题按并发上限一次压上去时的总输出 token ÷ 用时。
+
+| 配置 | 单流平均 / 峰值 | 接受长度 | GSM8K 准确率（全量） | 并发上限 | 整机吞吐 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 单卡 BF16 + DFlash2 | 323 / 425 tok/s | 5.65 | 97.65% | 7 | 930 tok/s |
+| 单卡 W8A8 + DFlash2 | 361 / 489 tok/s | 5.65 | 97.42% | 23 | 1,751 tok/s |
+| 两卡 W8A8 + DFlash2 | 439 / 608 tok/s | 5.58 | 97.35% | 48 | 2,515 tok/s |
+| 单卡 W8A8 + MTP | 212 / 258 tok/s | 2.91 | 97.50% | 32 | 1,199 tok/s |
+
+- 量化主要换来显存：单卡 KV 池从 29.8 万涨到 88.4 万 token，并发上限从 7 到 23，单流只快约 12%。
+- 把线性注意力、共享专家和注意力投影也量化成 INT8，准确率不变，速度也没有提升（单流 365 tok/s、整机 1,770 tok/s），所以模板只量化路由专家。
+- 810E 不支持 FP8（官方 FP8 权重只能在 M890P 上跑）。
 
 ## 国产卡
 

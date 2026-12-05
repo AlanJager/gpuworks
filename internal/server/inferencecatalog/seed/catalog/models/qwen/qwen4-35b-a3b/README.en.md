@@ -31,6 +31,8 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `nvfp4-sglang-nvidia-rtx5090-dflash2` | One RTX 5090 | The same with 32K context and the n-gram table in host RAM; memory fits **one running request** (`--max-running-requests 1`, decode CUDA graphs for batch 1 only) with 2048-token prefill chunks |
 | `nvfp4-sglang-nvidia-rtx5090-dflash2-tp2` | Two RTX 5090s on one node | The same, tensor parallel 2: 128K context, **up to 8 running requests**, a 256K-token KV pool (sized from the one-card measurement) |
 | `bf16-sglang-ppu-810e-dflash2` | T-Head PPU 810E 96 GB × 1 or 2 | The PPU image with DFlash2, block size 8. The image's SGLang lacks two fixes from SGLang's `qwen4` branch (the source of `lmsysorg/sglang:qwen4`), and the recipe's `pre_start_script` backports them before the engine starts: the Qwen4 model hands the draft the target-layer hidden states, and the sparse-attention pending key ring is sized from the draft-token count (otherwise at most 4 draft tokens per step). Each edit must match the image text exactly or the container exits before the engine starts; a fixed image skips them. One card serves at most 7 requests; the first start takes about 20 minutes |
+| `w8a8-sglang-ppu-810e-dflash2` | T-Head PPU 810E 96 GB × 1 or 2 | The same with the W8A8 INT8 checkpoint `gpuworks/Qwen4-35B-A3B-W8A8-INT8` (ModelScope): routed experts in 36 layers are per-channel INT8 with dynamic per-token INT8 activations, everything else stays BF16, and the PPU image runs them on its INT8 MoE kernel. The weights take 39.8 GB instead of about 70 GB, so one card serves up to 23 requests |
+| `w8a8-sglang-ppu-810e-dflash2-tp2-1m` | T-Head PPU 810E 96 GB × 2 (one node) | The same over exactly two cards with tensor parallel 2 and the native 1M context: a KV pool of about 2.95M tokens and up to 48 running requests |
 
 ## Measured (RTX PRO 6000 Blackwell Server 96 GB, FP8, vLLM)
 
@@ -99,6 +101,21 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 - All of GSM8K at 21 concurrent requests on the PRO 6000: 139.7 s with DFlash2, 300.9 s without speculation.
 - PPU 810E, one card, DFlash2 on real text at concurrency 4 / 7: 430 / 540 tok/s output, 174 / 138 tok/s per user.
 - The cost is the concurrency cap: 59 to 8 requests on the PRO 6000 (to keep the 1M context; 21 without it), 22 to 7 on one PPU card, one request on one 5090. For batch throughput beyond a few dozen requests, use the recipes without speculation or with MTP.
+
+## Measured (PPU 810E, W8A8 INT8 + DFlash2)
+
+2026-12-05, GSM8K test set, thinking on, 0-shot. Single-stream speed is the engine's generation rate while one request runs; throughput is total output tokens over wall time with all 1,319 questions in flight at the concurrency cap.
+
+| Setup | Single-stream mean / peak | Accept length | GSM8K accuracy (all) | Max running requests | Throughput |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 card, BF16 + DFlash2 | 323 / 425 tok/s | 5.65 | 97.65% | 7 | 930 tok/s |
+| 1 card, W8A8 + DFlash2 | 361 / 489 tok/s | 5.65 | 97.42% | 23 | 1,751 tok/s |
+| 2 cards, W8A8 + DFlash2 | 439 / 608 tok/s | 5.58 | 97.35% | 48 | 2,515 tok/s |
+| 1 card, W8A8 + MTP | 212 / 258 tok/s | 2.91 | 97.50% | 32 | 1,199 tok/s |
+
+- Quantization mostly buys memory: one card's KV pool grows from 298K to 884K tokens and the cap from 7 to 23 requests; single-stream is only about 12% faster.
+- Quantizing linear attention, the shared expert and the attention projections to INT8 as well keeps the accuracy and adds no speed (365 tok/s single-stream, 1,770 tok/s throughput), so the recipes quantize only the routed experts.
+- The 810E has no FP8 (the official FP8 checkpoint runs only on the M890P).
 
 ## Domestic accelerators
 
