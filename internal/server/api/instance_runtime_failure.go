@@ -17,14 +17,25 @@ func instanceRuntimeFailure(in *store.Instance) *dto.ProductMessage {
 	if failure == nil {
 		return nil
 	}
-	return runtimeFailureMessage(*failure, in.Message)
+	return runtimeFailureMessage(*failure, in.Message, oomLimit(*failure, in.MemoryLimit))
+}
+
+// oomLimit is the memory limit a kill for memory happened at (ADR 0121
+// decision 4): the limit in the instance's launch snapshot, the value its
+// container was started with. 0 for any other failure, read only for a kill.
+func oomLimit(failure proto.RuntimeFailure, limit func() int64) int64 {
+	if failure.Code != proto.ErrorContainerOOMKilled {
+		return 0
+	}
+	return limit()
 }
 
 // runtimeFailureMessage maps a runtime failure to a product message: the
 // code, its typed fields as params, message as the English fallback (the
 // code itself when there is none). The params map exists only here, at the
-// API boundary (ADR 0032).
-func runtimeFailureMessage(failure proto.RuntimeFailure, message string) *dto.ProductMessage {
+// API boundary (ADR 0032). memoryLimit is the limit a kill for memory
+// happened at, sent as memory_limit_bytes when there was one.
+func runtimeFailureMessage(failure proto.RuntimeFailure, message string, memoryLimit int64) *dto.ProductMessage {
 	if message == "" {
 		message = failure.Code
 	}
@@ -43,6 +54,9 @@ func runtimeFailureMessage(failure proto.RuntimeFailure, message string) *dto.Pr
 	}
 	if failure.OOMKilled {
 		params["oom_killed"] = true
+	}
+	if memoryLimit > 0 {
+		params["memory_limit_bytes"] = memoryLimit
 	}
 	if failure.Port != 0 {
 		params["port"] = failure.Port
@@ -99,8 +113,9 @@ func failureCauseMessage(c proto.FailureCause) dto.ProductMessage {
 // with the product message the client renders; the event's English text
 // stays its fallback: a transition's detail param, an attempt entry's reason.
 // An event carries one of the two, never both, so the order does not choose
-// between them.
-func eventRuntimeFailure(params map[string]any) {
+// between them. limits are the memory limits of the instances the events
+// belong to (eventMemoryLimits), keyed by instance UUID.
+func eventRuntimeFailure(params map[string]any, instance string, limits map[string]int64) {
 	if _, ok := params["failure"]; !ok {
 		return
 	}
@@ -113,5 +128,24 @@ func eventRuntimeFailure(params map[string]any) {
 	if fallback == "" {
 		fallback, _ = params["reason"].(string)
 	}
-	params["failure"] = runtimeFailureMessage(*failure, fallback)
+	params["failure"] = runtimeFailureMessage(*failure, fallback, oomLimit(*failure, func() int64 { return limits[instance] }))
+}
+
+// eventMemoryLimits reads the memory limit of each instance whose event
+// reports a kill for memory, in one read of just those instances; none, and
+// no read, when no event does. params[i] are evs[i]'s decoded params.
+func (a *apiHandlers) eventMemoryLimits(evs []store.InstanceEvent, params []map[string]any) (map[string]int64, error) {
+	var uuids []string
+	for i, ev := range evs {
+		if _, ok := params[i]["failure"]; !ok || ev.InstanceUUID == "" {
+			continue
+		}
+		if failure := store.EventFailure(params[i]); failure != nil && failure.Code == proto.ErrorContainerOOMKilled {
+			uuids = append(uuids, ev.InstanceUUID)
+		}
+	}
+	if len(uuids) == 0 {
+		return nil, nil
+	}
+	return a.d.Store.InstanceMemoryLimits(uuids)
 }

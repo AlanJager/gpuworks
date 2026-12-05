@@ -86,10 +86,17 @@ func (a *apiHandlers) schedulingHistory(w http.ResponseWriter, r *http.Request) 
 		if params[i] == nil {
 			params[i] = map[string]any{}
 		}
-		// A failed attempt's coded reason, worded as the timeline words it.
-		eventRuntimeFailure(params[i])
 		note(ev.DeploymentID)
 		note(store.EventForDeployment(ev.Data))
+	}
+	// A failed attempt's coded reason, worded as the timeline words it.
+	limits, err := a.eventMemoryLimits(events, params)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	for i, ev := range events {
+		eventRuntimeFailure(params[i], ev.InstanceUUID, limits)
 	}
 	names, err := a.d.Store.DeploymentNames(ids)
 	if err != nil {

@@ -64,6 +64,21 @@ for (const language of ["en", "zh"]) {
     }
   });
 
+  // A kill for memory under a limit names the limit the server read from the
+  // launch snapshot and the setting to raise; without one it reads as before.
+  test(`a kill for memory names its memory limit in ${language}`, async () => {
+    const t = await translator(language);
+    const killed = { code: "CONTAINER_OOM_KILLED", params: { exit_code: 137, oom_killed: true, memory_limit_bytes: 512 * 1024 * 1024 }, message: "The container was killed for memory." };
+    const atLimit = runtimeFailureText(t, killed);
+    assert.match(atLimit, /512 MiB/, atLimit);
+    assert.match(atLimit, /137/, atLimit);
+    assert.doesNotMatch(atLimit, /\{\{/, atLimit);
+    const { memory_limit_bytes: _, ...unlimited } = killed.params;
+    const plain = runtimeFailureText(t, { ...killed, params: unlimited });
+    assert.doesNotMatch(plain, /512 MiB/, plain);
+    assert.equal(plain, productMessageText(t, { ...killed, params: unlimited }));
+  });
+
   test(`a sleep prewarm shows the requested pinned memory and native code in ${language}`, async () => {
     const i18n = await translations(language);
     const t = i18n.getFixedT(language, "common");

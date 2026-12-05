@@ -170,7 +170,12 @@ func (a *apiHandlers) instanceEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, dto.NewCursorPage(instanceEventDTOs(evs)))
+	items, err := a.instanceEventDTOs(evs)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.NewCursorPage(items))
 }
 
 // deploymentEvents returns a deployment's whole timeline, including entries
@@ -196,28 +201,41 @@ func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.NewCursorPage(instanceEventDTOs(evs)))
+	items, err := a.instanceEventDTOs(evs)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.NewCursorPage(items))
 }
 
-func instanceEventDTOs(evs []store.InstanceEvent) []dto.InstanceEvent {
+func (a *apiHandlers) instanceEventDTOs(evs []store.InstanceEvent) ([]dto.InstanceEvent, error) {
+	params := make([]map[string]any, len(evs))
+	for i, e := range evs {
+		if e.Code != "" && e.Data != "" {
+			_ = json.Unmarshal([]byte(e.Data), &params[i])
+		}
+	}
+	limits, err := a.eventMemoryLimits(evs, params)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]dto.InstanceEvent, 0, len(evs))
-	for _, e := range evs {
-		var params map[string]any
+	for i, e := range evs {
 		raw := e.Data
 		if e.Code != "" && e.Data != "" {
-			_ = json.Unmarshal([]byte(e.Data), &params)
 			// A coded row's Data is exactly these params. Sending both doubled
 			// the payload for nothing. Rows written before events carried codes
 			// have no params, and their Data is the only thing that describes
 			// them, so it is still sent.
 			raw = ""
-			eventRuntimeFailure(params)
+			eventRuntimeFailure(params[i], e.InstanceUUID, limits)
 		}
 		out = append(out, dto.InstanceEvent{
-			ID: e.ID, Kind: e.Kind, Code: e.Code, Params: params, Message: e.Message, Data: raw, CreatedAt: utcTime(e.CreatedAt),
+			ID: e.ID, Kind: e.Kind, Code: e.Code, Params: params[i], Message: e.Message, Data: raw, CreatedAt: utcTime(e.CreatedAt),
 		})
 	}
-	return out
+	return out, nil
 }
 
 // ---- helpers ----
