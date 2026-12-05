@@ -197,9 +197,14 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	if err := json.Unmarshal(respLine, &env); err != nil {
 		return err
 	}
+	var laneID string
 	switch env.T {
 	case proto.TDataAck:
-		// proceed to yamux
+		// proceed to yamux; an older server's ack has no body
+		var ack proto.DataAck
+		if len(env.D) > 0 && json.Unmarshal(env.D, &ack) == nil {
+			laneID = ack.LaneID
+		}
 	case proto.TReject:
 		var rej proto.Reject
 		_ = json.Unmarshal(env.D, &rej)
@@ -222,7 +227,7 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	// from here only the lane's own close closes the connection.
 	owned = true
 	retired := c.watchLaneRetire()
-	c.setDataSess(data)
+	c.setDataSess(data, laneID)
 	c.log.Info("data lane connected")
 	stage = "session"
 
@@ -269,10 +274,10 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	}
 }
 
-func (c *Conn) setDataSess(s *yamux.Session) {
+func (c *Conn) setDataSess(s *yamux.Session, laneID string) {
 	c.dataMu.Lock()
 	old := c.dataSess
-	c.dataSess = s
+	c.dataSess, c.dataLaneID = s, laneID
 	if s != nil {
 		c.dataEver = true
 	}
@@ -285,10 +290,34 @@ func (c *Conn) setDataSess(s *yamux.Session) {
 func (c *Conn) clearDataSess(s *yamux.Session) {
 	c.dataMu.Lock()
 	if c.dataSess == s {
-		c.dataSess = nil
+		c.dataSess, c.dataLaneID = nil, ""
 	}
 	c.dataMu.Unlock()
 	_ = s.Close()
+}
+
+// handleDataLaneLost closes the current data lane when it is the lane the
+// server says it found dead (proto.TDataLaneLost): its attempt then returns
+// and a new lane is dialed at once. The server closed its end already; on
+// the cut path that close never arrives, so without the notice this end
+// would wait for the lane's keepalive. A notice naming another lane, or
+// none, is ignored: the lane it named was replaced meanwhile.
+func (c *Conn) handleDataLaneLost(env proto.Envelope) {
+	var lost proto.DataLaneLost
+	if err := json.Unmarshal(env.D, &lost); err != nil || lost.LaneID == "" {
+		c.log.Debug("bad data.lane_lost")
+		return
+	}
+	c.dataMu.Lock()
+	lane := c.dataSess
+	if lane == nil || c.dataLaneID != lost.LaneID {
+		c.dataMu.Unlock()
+		return
+	}
+	c.dataSess, c.dataLaneID = nil, ""
+	c.dataMu.Unlock()
+	c.log.Info("the server found the data lane dead; dialing a new one")
+	_ = lane.Close()
 }
 
 // closeDataLane tears down any live data lane. Called when a server_dial ctrl
@@ -297,7 +326,7 @@ func (c *Conn) clearDataSess(s *yamux.Session) {
 func (c *Conn) closeDataLane() {
 	c.dataMu.Lock()
 	s := c.dataSess
-	c.dataSess = nil
+	c.dataSess, c.dataLaneID = nil, ""
 	c.dataMu.Unlock()
 	if s != nil {
 		_ = s.Close()
