@@ -54,6 +54,29 @@ type handoverCluster struct {
 	hubModel uint
 	// engine is the fake engine binary the agents' runtimes start.
 	engine string
+	// openOutcomes tallies, per listed open cell, the events that
+	// reproduced its defect and those that did not.
+	openOutcomes map[string]*openOutcome
+}
+
+// openOutcome is one listed open cell's tally over a run.
+type openOutcome struct{ reproduced, notReproduced int }
+
+// noteOpen records an open cell's outcome in this event.
+func (c *handoverCluster) noteOpen(cell string, reproduced bool) {
+	if c.openOutcomes == nil {
+		c.openOutcomes = map[string]*openOutcome{}
+	}
+	o := c.openOutcomes[cell]
+	if o == nil {
+		o = &openOutcome{}
+		c.openOutcomes[cell] = o
+	}
+	if reproduced {
+		o.reproduced++
+	} else {
+		o.notReproduced++
+	}
 }
 
 // handoverEntry forwards each TCP connection to the first member in order

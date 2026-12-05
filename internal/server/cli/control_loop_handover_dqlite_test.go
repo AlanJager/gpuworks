@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"syscall"
 	"testing"
@@ -153,10 +154,13 @@ var handoverEvents = []handoverEvent{
 
 // handoverOpenCells are the cells a known defect fails today, keyed
 // "<event>/<row>" (handoverCell), with the ticket that tracks it. A listed
-// cell is not skipped: the test asserts the defect's behaviour there (the
-// work still syncing when its wait ends, or a lost term outliving the drain
-// limit) and fails when the cell starts passing, so the fix removes its
-// entries in the same change. An unlisted cell that fails fails the test.
+// cell is not skipped: its outcome must be the defect's behaviour (the work
+// still syncing when its wait ends, or a lost term outliving the drain
+// limit) or a pass, and the test logs which. The listed defects are races
+// that a run hits or misses, so a pass alone does not prove a fix; the fix
+// carries its own deterministic test and removes its entries here. Any
+// other failure of a listed cell, and any failure of an unlisted cell,
+// fails the test.
 var handoverOpenCells = map[string]string{
 	// The image copy driven by the process that died stays syncing: the
 	// node inventory keeps refreshing the row, so neither the stall watch
@@ -237,7 +241,8 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 //   - then checks each row's work under the new leader (rowProbes).
 //
 // The cells a known defect fails are listed in handoverOpenCells with their
-// tickets; there the test asserts the defect and fails once it is gone.
+// tickets; there the test accepts the defect's behaviour or a pass and logs
+// which.
 //
 // Rows whose work this harness cannot drive (PD, multi-node, storage, Agent
 // upgrades, cloud providers, usage report) are not claimed here; a server
@@ -280,6 +285,22 @@ func TestEveryControllerHandsOverOnEveryWayLeadershipEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	probes := c.rowProbes(model, watched)
+	// Every run reports each listed cell's outcome, so a defect that stops
+	// reproducing shows rather than passing silently.
+	defer func() {
+		cells := make([]string, 0, len(handoverOpenCells))
+		for cell := range handoverOpenCells {
+			cells = append(cells, cell)
+		}
+		sort.Strings(cells)
+		for _, cell := range cells {
+			o := c.openOutcomes[cell]
+			if o == nil {
+				o = &openOutcome{}
+			}
+			t.Logf("open cell %s (%s): reproduced %d, not reproduced %d", cell, handoverOpenCells[cell], o.reproduced, o.notReproduced)
+		}
+	}()
 	for _, ev := range handoverEvents {
 		if !t.Run(ev.name, func(t *testing.T) { c.handover(t, ev, watched, probes) }) {
 			// A failed event can leave the cluster where the next one
@@ -347,12 +368,15 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 			if open := handoverOpenCells[handoverCell(ev, w.row)]; open != "" {
 				switch {
 				case err == nil:
-					t.Fatalf("%s is open for %s, but the work now completes: remove the cell from handoverOpenCells", open, handoverCell(ev, w.row))
-				case !errors.Is(err, errStillSyncing):
+					c.noteOpen(handoverCell(ev, w.row), false)
+					t.Logf("%s not reproduced on %s: the work completed", open, handoverCell(ev, w.row))
+				case errors.Is(err, errStillSyncing):
+					c.noteOpen(handoverCell(ev, w.row), true)
+					t.Logf("%s reproduced on %s: %v", open, handoverCell(ev, w.row), err)
+				default:
 					c.dumpTerms(t)
 					t.Fatalf("%s is open for %s, which leaves the work syncing, but it failed otherwise: %v", open, handoverCell(ev, w.row), err)
 				}
-				t.Logf("%s: %v", open, err)
 				return
 			}
 			if err != nil {
@@ -379,10 +403,11 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 		}
 	}
 	if open := handoverOpenCells[handoverCell(ev, handoverDrain)]; open != "" {
+		c.noteOpen(handoverCell(ev, handoverDrain), overran > 0)
 		if overran == 0 {
-			t.Errorf("%s is open for %s, but no lost term outlived the drain limit: remove the cell from handoverOpenCells", open, handoverCell(ev, handoverDrain))
+			t.Logf("%s not reproduced on %s: every lost term drained within the limit", open, handoverCell(ev, handoverDrain))
 		} else {
-			t.Logf("%s: a lost term outlived the drain limit %d times", open, overran)
+			t.Logf("%s reproduced on %s: a lost term outlived the drain limit %d times", open, handoverCell(ev, handoverDrain), overran)
 		}
 	}
 	if final := c.leadership(t, nil, time.Minute); final != next {
