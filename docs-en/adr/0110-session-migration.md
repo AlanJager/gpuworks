@@ -272,7 +272,7 @@ How GWKS-631 (an entry member stops) maps under this ADR: the entry stopping is 
       - The cost of a misjudgement:
         - When the agent's side delivers not a single byte for 3 s while the path still carries (for example the agent process stalls as a whole), a healthy current lane is closed, its tunnels get a retryable 503, and the agent redials once.
         - A downlink push below the floor rate (about 22 kbit/s): once more than about 3 s of it queues ahead of the ping it is taken for dead, and the send buffers at the leader and at F hold far more than that, so such a push is closed every time, the agent redials and the push starts over, and it may never finish. Accepted: a lower threshold would count the leader's own control traffic as a push and would no longer see a cut or a stuck relay; and at this rate a 1 GB model takes over 4 days to push, which is not a usable push anyway. The log line is the signal.
-        - Conditions to reconsider: `relayed data lane stopped answering` on the soak or a site while the member route was not cut (as in item 4), or that line together with an agent downlink below about 22 kbit/s through the member route.
+        - Conditions to reconsider: `relayed data lane stopped answering` on the soak or a site while the member route was not cut (as in item 4), or that line together with an agent downlink below about 22 kbit/s through the member route; or that line together with congestion of the agent host's uplink or downlink: the agent itself answers the pong, across its own wide-area network, so when other traffic fills its uplink or downlink while this lane itself moves nothing, 3 s takes a healthy lane for a dead one (when the agent's downlink stalls, F's receive window fills with it and the acknowledged count stops too). Judging on the leader-to-F leg alone, no longer depending on the agent's wide-area network, is GWKS-789.
       - Chosen over "end the whole session as `relay_lost` when the current lane is dead": that would also make the agent reconnect, but it turns a lost data lane into an ended session, a new registration and a desired-state replay, against ADR 0024's "the data lane is a child resource of the session and reconnects on its own". Also chosen over "close the lane without telling the agent": the agent would redial only on F's verdict or its own keepalive (up to about 40 s), new opens would get a 503 after waiting 5 s, and inference on the healthy members would still be down until F's verdict.
 
    Trade-offs:
@@ -480,7 +480,7 @@ Decision 11 (2026-12-05 amendment, GWKS-746) is in the same PR as its implementa
 
 <!-- translation-source-sha256: dece60bc3650591ce25370d50b20442f7d17de7a88eb0f662464eac9826d57ba # ADR 0110: Session Migration: One `End(reason)`, Sub-Resources Decided by Reason, a Leader Change That Does Not Depend on Order -->
 <!-- translation-source-sha256: 84da73ca0c3329bed7427f7fd881f9dae34575c57d04b7f66593ac1cf7f090a1 ## Background -->
-<!-- translation-source-sha256: f7515b396fc738c0eb53be52b3a84c2e0a2250a17dd497de272b3199d6b03da8 ## Decision -->
+<!-- translation-source-sha256: cd5302ab48ba3213daec1db123280be691d8a0aab1079eb351141b5a93e971bc ## Decision -->
 <!-- translation-source-sha256: cfb069252d21e8692087fb3f65b480ae7af5c4efe4177934a372c047599c4b6e ## Not in scope -->
 <!-- translation-source-sha256: e6dca0c2b67adc62f193c92cefca9cc963ef69a6a04b2971d4be6234978dd4cf ## Rejected alternatives -->
 <!-- translation-source-sha256: 1e6afaa20eb42022422cd22c25145edb9235a39566af5eff020d5a5ad00cce12 ## Trade-offs -->
