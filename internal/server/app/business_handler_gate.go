@@ -33,6 +33,9 @@ type businessHandlerGate struct {
 	upgradeProgress *clusterUpgradeProgress
 	// grace is the closed member's proof-expiry grace window; nil has none.
 	grace *proofGrace
+	// route is the member route of the generation serving now; nil without
+	// one. Business it refuses on the forward path is not open.
+	route *memberRoute
 }
 
 type businessHandler struct {
@@ -141,12 +144,16 @@ func (g *businessHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 }
 
 // businessOpen reports whether a request arriving now would reach the
-// business handler.
+// business handler: admitted by the gate, and not refused on the forward
+// path of the generation serving now (GWKS-674).
 func (g *businessHandlerGate) businessOpen() bool {
 	if g.materialRequired.Load() {
 		if ready, _, _ := g.admission(0); !ready {
 			return false
 		}
+	}
+	if g.route != nil && g.route.current.Load().businessRefusal() != "" {
+		return false
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()

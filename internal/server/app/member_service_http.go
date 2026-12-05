@@ -120,11 +120,15 @@ func (a *App) memberHealthAnswers() func(context.Context) dto.MemberAnswers {
 	}
 	return func(ctx context.Context) dto.MemberAnswers {
 		service := a.memberService(ctx, true)
+		// The member does not say it is ready while its readiness says it
+		// is not (GWKS-674): readiness refuses for the forward path, and
+		// inside the proof's readiness margin (ADR 0109 decisions 3 and 10).
+		ready := service.BusinessReady && runtime.forward.businessRefusal() == "" && runtime.gate.proofReady()
 		answers := dto.MemberAnswers{
 			Live:           service.Live,
-			BusinessReady:  service.BusinessReady,
+			BusinessReady:  ready,
 			Schedulable:    service.Schedulable,
-			EntryCandidate: a.entryCandidate(ctx, service.BusinessReady),
+			EntryCandidate: a.entryCandidate(ctx, ready),
 		}
 		if refused := runtime.refusals.snapshot(); len(refused) != 0 {
 			answers.BusinessRefusals = refused

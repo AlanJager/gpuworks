@@ -88,10 +88,8 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 	gate.grace = &a.proofGrace
 	if source, ok := session.(clusterUpgradeProgressSource); ok {
 		gate.upgradeProgress = newClusterUpgradeProgress(source)
-		if runtime.route != nil {
-			gate.upgradeProgress.builds = runtime.route.builds
-		}
 	}
+	gate.followMemberRoute(runtime.route)
 	return a
 }
 
