@@ -128,6 +128,7 @@ func (s *Session) End(reason string) {
 	lane := s.data
 	if lane != nil {
 		s.data = nil
+		s.takeOffLocked(lane)
 		s.notifyDataChangeLocked()
 	}
 	close(s.closed)
