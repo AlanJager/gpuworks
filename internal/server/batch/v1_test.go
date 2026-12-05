@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // v1Rig serves the /v1 handler over a rig: keys "k1" and "k2" belong to
@@ -32,12 +34,12 @@ func newV1Rig(t *testing.T) *v1Rig {
 	r := newRig(t, Config{}, echo)
 	r.start()
 	keys := map[string]Owner{"k1": {UserID: 1, APIKeyID: 11}, "k1b": {UserID: 1, APIKeyID: 12}, "k2": {UserID: 2, APIKeyID: 21}}
-	return &v1Rig{rig: r, h: r.svc.V1Handler(func(req *http.Request) (Owner, error) {
+	return &v1Rig{rig: r, h: r.svc.V1Handler(func(req *http.Request) (Owner, auth.Claims, error) {
 		owner, ok := keys[strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")]
 		if !ok {
-			return Owner{}, ErrInvalidAPIKey
+			return Owner{}, auth.Claims{}, ErrInvalidAPIKey
 		}
-		return owner, nil
+		return owner, auth.Claims{UserID: owner.UserID, Role: "user"}, nil
 	})}
 }
 
@@ -142,7 +144,7 @@ func TestV1RoutesAnswerAnUncheckedKeyWith503(t *testing.T) {
 	r := newRig(t, Config{}, echo)
 	r.start()
 	storeDown := errors.New("read API key: driver: bad connection")
-	v := &v1Rig{rig: r, h: r.svc.V1Handler(func(*http.Request) (Owner, error) { return Owner{}, storeDown })}
+	v := &v1Rig{rig: r, h: r.svc.V1Handler(func(*http.Request) (Owner, auth.Claims, error) { return Owner{}, auth.Claims{}, storeDown })}
 	for _, route := range V1Routes {
 		parts := strings.SplitN(route, " ", 2)
 		path := strings.ReplaceAll(parts[1], "{id}", "file-000000000000000000000000")
@@ -155,7 +157,7 @@ func TestV1RoutesAnswerAnUncheckedKeyWith503(t *testing.T) {
 		}
 	}
 	// The refused key keeps its 401 and carries no Retry-After.
-	v.h = r.svc.V1Handler(func(*http.Request) (Owner, error) { return Owner{}, ErrInvalidAPIKey })
+	v.h = r.svc.V1Handler(func(*http.Request) (Owner, auth.Claims, error) { return Owner{}, auth.Claims{}, ErrInvalidAPIKey })
 	if rec := v.do("k1", "GET", "/v1/batches", "", nil); rec.Code != 401 || rec.Header().Get("Retry-After") != "" {
 		t.Errorf("refused key = %d Retry-After=%q, want 401 without Retry-After", rec.Code, rec.Header().Get("Retry-After"))
 	}
@@ -167,7 +169,7 @@ func TestV1RoutesAnswerAnUncheckedKeyWith503(t *testing.T) {
 func TestV1RoutesAnswerADisabledAccountsKeyWith403(t *testing.T) {
 	r := newRig(t, Config{}, echo)
 	r.start()
-	v := &v1Rig{rig: r, h: r.svc.V1Handler(func(*http.Request) (Owner, error) { return Owner{}, ErrUserDisabled })}
+	v := &v1Rig{rig: r, h: r.svc.V1Handler(func(*http.Request) (Owner, auth.Claims, error) { return Owner{}, auth.Claims{}, ErrUserDisabled })}
 	for _, route := range V1Routes {
 		parts := strings.SplitN(route, " ", 2)
 		path := strings.ReplaceAll(parts[1], "{id}", "file-000000000000000000000000")
@@ -640,7 +642,9 @@ func TestAnInternalFailureIsLogged(t *testing.T) {
 	var logged bytes.Buffer
 	r := newRig(t, Config{Log: slog.New(slog.NewTextHandler(&logged, nil))}, echo)
 	r.start()
-	h := r.svc.V1Handler(func(*http.Request) (Owner, error) { return Owner{UserID: 1, APIKeyID: 11}, nil })
+	h := r.svc.V1Handler(func(*http.Request) (Owner, auth.Claims, error) {
+		return Owner{UserID: 1, APIKeyID: 11}, auth.Claims{}, nil
+	})
 	v := &v1Rig{rig: r, h: h}
 	file := v.uploadBatchFile("k1", `{"custom_id":"a","method":"POST","url":"/v1/chat/completions","body":{"model":"m","messages":[]}}`+"\n")
 	r.repo.mu.Lock()

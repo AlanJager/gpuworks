@@ -54,6 +54,12 @@ func (p *Proxy) Identify(r *http.Request) (uxrecord.Caller, error) {
 	return caller, err
 }
 
+// IdentifyKey is Identify that also returns the key's identity: its owner's
+// role and tenant, which the /v1 batch routes check their actions with.
+func (p *Proxy) IdentifyKey(r *http.Request) (uxrecord.Caller, store.APIKeyIdentity, error) {
+	return p.identifyKey(r)
+}
+
 // identifyKey is Identify that also returns the key's identity, whose scope
 // limits the deployments the request may reach.
 //

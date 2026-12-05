@@ -403,6 +403,9 @@ type Error struct {
 	Models []string
 	// Line is the line of the input file the error is about, 0 for none.
 	Line int
+	// Params are the values of an UPPER_SNAKE product code (the action
+	// of ACTION_NOT_ALLOWED), sent beside it; nil for the OpenAI codes.
+	Params map[string]any
 }
 
 func (e *Error) Error() string { return e.Message }

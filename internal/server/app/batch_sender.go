@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/batch"
 	"gpuworks.ai/gpuworks/internal/server/proxy"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -37,19 +38,38 @@ func priorityClassExists(st *store.Store) batch.PriorityClasses {
 }
 
 // batchAuth names the caller of a batch or file request from its API key, as
-// the gateway does for a model request.
-func batchAuth(px *proxy.Proxy) batch.Authenticate {
-	return func(r *http.Request) (batch.Owner, error) {
-		caller, err := px.Identify(r)
+// the gateway does for a model request, and the claims of the key's
+// account that its route's action is checked against: the owner's role and
+// tenant and the action restrictions in force (ADR 0101 decision 2).
+// restrictions reads the restrictions once per request; it may answer nil.
+func batchAuth(px *proxy.Proxy, restrictions func() *auth.ActionRestrictions) batch.Authenticate {
+	return func(r *http.Request) (batch.Owner, auth.Claims, error) {
+		caller, key, err := px.IdentifyKey(r)
 		if errors.Is(err, store.ErrUserDisabled) {
-			return batch.Owner{}, batch.ErrUserDisabled
+			return batch.Owner{}, auth.Claims{}, batch.ErrUserDisabled
 		}
 		if errors.Is(err, store.ErrInvalidAPIKey) {
-			return batch.Owner{}, batch.ErrInvalidAPIKey
+			return batch.Owner{}, auth.Claims{}, batch.ErrInvalidAPIKey
 		}
 		if err != nil {
-			return batch.Owner{}, err
+			return batch.Owner{}, auth.Claims{}, err
 		}
-		return batch.Owner{UserID: caller.UserID, APIKeyID: caller.APIKeyID}, nil
+		claims := auth.Claims{UserID: key.UserID, Role: key.Role, TenantID: key.TenantID, Restrictions: restrictions()}
+		return batch.Owner{UserID: caller.UserID, APIKeyID: caller.APIKeyID}, claims, nil
 	}
+}
+
+// ActionRestrictions are the action restrictions pushed state holds now
+// (ADR 0101 decision 5), which every management request and every /v1
+// batch request reads once: one atomic load. Nil before the extensions
+// started or while no row is in force. Contract tests measure the check
+// against it.
+func (a *App) ActionRestrictions() *auth.ActionRestrictions {
+	if a.ext == nil {
+		return nil
+	}
+	if state := a.ext.state.Load(); state != nil {
+		return state.ActionRestrictions()
+	}
+	return nil
 }
