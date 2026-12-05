@@ -41,7 +41,7 @@ func LaunchSourceFromDeployment(dep *store.Deployment) LaunchSource {
 		return LaunchSource{}
 	}
 	source := LaunchSource{DeploymentID: dep.ID, Image: strings.TrimSpace(dep.Image),
-		Resources: deploy.ResourceLayer{CPUMillis: dep.CPULimitMillis, MemoryBytes: dep.MemoryLimitBytes}}
+		Resources: DeploymentResourceLayer(dep)}
 	if !dep.CreatedAt.IsZero() {
 		// A row that was never stored has no identity a directory could keep.
 		source.ManagedDirGroup = proto.ManagedDirGroupKey(dep.ID, dep.CreatedAt.Unix())

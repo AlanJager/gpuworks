@@ -20,6 +20,11 @@ const errorLine = /(^|[\s:])[a-z_.]*(error|exception)\b|\berror:/i;
 export function runtimeFailureText(t: APIErrorTranslator, failure: ProductMessage): string {
   const params = failure.params ?? {};
   let text = productMessageText(t, failure);
+  // A kill for memory under a memory limit names the limit and the setting to
+  // raise (ADR 0121); the server sends the limit only then.
+  if (typeof params.memory_limit_bytes === "number") {
+    text = t("deployments:runtimeFailure.oomKilledAtLimitError", { ...params, limit: formatBytes(params.memory_limit_bytes, { compact: true }), defaultValue: failure.message || text });
+  }
   const causes = (Array.isArray(params.causes) ? params.causes : []) as ProductMessage[];
   const titles = causes
     .filter((cause) => cause && typeof cause.code === "string")

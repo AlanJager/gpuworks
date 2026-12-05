@@ -246,6 +246,28 @@ type Node struct {
 	// over NIXL cannot start on it; absent otherwise, and while the node is
 	// offline.
 	UCXNetlinkHang *NodeUCXNetlinkHang `json:"ucx_netlink_hang,omitempty"`
+	// ContainerResourceLimits says whether the node's agent can enforce
+	// container CPU and memory limits (ADR 0121 decision 7), from its live
+	// session; set on the node detail only.
+	ContainerResourceLimits *NodeContainerResourceLimits `json:"container_resource_limits,omitempty"`
+}
+
+// NodeContainerResourceLimits is whether a node can enforce container
+// limits. Status is supported, unsupported or unknown (the node is offline);
+// Code says why an unsupported node cannot: a RESOURCE_LIMITS_* code the
+// agent reported, or AGENT_UPGRADE_REQUIRED for an agent that predates
+// saying so. Params are the code's parameters: a RESOURCE_LIMITS_* code
+// names the node's runtime, as the launch refusal of the same code does.
+type NodeContainerResourceLimits struct {
+	Status string                             `json:"status"`
+	Code   string                             `json:"code,omitempty"`
+	Params *NodeContainerResourceLimitsParams `json:"params,omitempty"`
+}
+
+// NodeContainerResourceLimitsParams are the parameters of a node's
+// container limit code.
+type NodeContainerResourceLimitsParams struct {
+	Runtime string `json:"runtime"`
 }
 
 // SystemLabel is one generated node label: a key in the reserved

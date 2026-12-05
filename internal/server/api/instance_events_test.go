@@ -214,11 +214,16 @@ func TestInstanceEventsRejectInvalidPaging(t *testing.T) {
 // a client renders from, and no duplicated raw payload on a coded row.
 func TestInstanceEventWireJSON(t *testing.T) {
 	created := time.Date(2026, 9, 17, 10, 30, 0, 0, time.UTC)
-	coded := instanceEventDTOs([]store.InstanceEvent{{
+	// No event here reports a kill for memory, so nothing is read.
+	a := &apiHandlers{}
+	coded, err := a.instanceEventDTOs([]store.InstanceEvent{{
 		ID: 42, Kind: "state", Code: "INSTANCE_STATUS_UPDATED",
 		Data:      `{"state":"starting","phase":"container_start","detail":"starting container","prev_phase":"image_pull","prev_bytes_done":1024}`,
 		CreatedAt: created,
 	}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	encoded, err := json.Marshal(coded)
 	if err != nil {
 		t.Fatal(err)
@@ -228,9 +233,12 @@ func TestInstanceEventWireJSON(t *testing.T) {
 		t.Fatalf("coded event JSON =\n%s\nwant\n%s", encoded, want)
 	}
 
-	legacy := instanceEventDTOs([]store.InstanceEvent{{
+	legacy, err := a.instanceEventDTOs([]store.InstanceEvent{{
 		ID: 7, Kind: "template_feedback", Message: "template review", Data: `{"queue":"pending"}`, CreatedAt: created,
 	}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	encodedLegacy, err := json.Marshal(legacy)
 	if err != nil {
 		t.Fatal(err)

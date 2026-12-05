@@ -1173,5 +1173,8 @@
     "listSeparator": "、",
     "sleepers": "节点 {{node}} 的 GPU {{gpu_indexes}} 无法容纳休眠实例唤醒，缺少 {{shortfall_gib}} GiB。休眠中的部署 {{sleepers}} 仍占着这张卡的部分显存，停止它们可以释放。",
     "unknown": "节点 {{node}} 的 GPU {{gpu_indexes}} 无法容纳休眠实例唤醒，缺少 {{shortfall_gib}} GiB。"
+  },
+  "runtimeFailure": {
+    "oomKilledAtLimitError": "容器在内存上限 {{limit}} 处被终止（退出码 {{exit_code}}），请调高部署的内存上限。"
   }
 }

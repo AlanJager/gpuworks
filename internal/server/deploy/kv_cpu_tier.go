@@ -45,10 +45,23 @@ func KVCPUTierBytes(q LaunchConfig) int64 {
 // command override (a manual script, or an argv the deployment states in full)
 // replaces them, so a tier left in the quick parameters is not in effect there.
 func launchKVCPUTierBytes(engine Engine, q LaunchConfig, command EffectiveCommand, overrides ContainerOverrides) int64 {
-	if !command.InterpretEngineDialect || overrides.CmdDisplay != "" {
+	return kvCPUTierInEffect(engine.Name(), q, command.InterpretEngineDialect, overrides.CmdDisplay)
+}
+
+// StoredKVCPUTierBytes is the CPU tier a stored deployment's launch runs
+// with, under launchKVCPUTierBytes' rule, read from what the deployment
+// stores: its engine, launch configuration and container overrides. A
+// command mode of manual is the one that does not interpret the engine's
+// dialect (ResolveEffectiveCommand).
+func StoredKVCPUTierBytes(engineName string, q LaunchConfig, overrides ContainerOverrides) int64 {
+	return kvCPUTierInEffect(engineName, q, CommandMode(overrides.CommandMode) != CommandManual, overrides.CmdDisplay)
+}
+
+func kvCPUTierInEffect(engineName string, q LaunchConfig, interpretsDialect bool, cmdDisplay string) int64 {
+	if !interpretsDialect || cmdDisplay != "" {
 		return 0
 	}
-	if _, expressible := engineParams(engine.Name())[paramKVOffloadingSize]; !expressible {
+	if _, expressible := engineParams(engineName)[paramKVOffloadingSize]; !expressible {
 		return 0
 	}
 	return KVCPUTierBytes(q)

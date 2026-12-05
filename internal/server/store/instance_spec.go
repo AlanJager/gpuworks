@@ -58,3 +58,48 @@ func rewriteDesiredState(tx *gorm.DB, in *Instance, change func(*proto.InstanceD
 	in.DesiredStateJSON = string(raw)
 	return nil
 }
+
+// MemoryLimit is the container memory limit the instance was launched with
+// (ADR 0121), from its launch snapshot; 0 when it had none or the spec
+// cannot be read. It decodes only that field.
+func (in *Instance) MemoryLimit() int64 {
+	if in == nil || in.DesiredStateJSON == "" {
+		return 0
+	}
+	return launchMemoryLimit(in.DesiredStateJSON)
+}
+
+func launchMemoryLimit(spec string) int64 {
+	var desired struct {
+		Launch struct {
+			Resources *proto.ContainerResources `json:"resources"`
+		} `json:"launch"`
+	}
+	if json.Unmarshal([]byte(spec), &desired) != nil || desired.Launch.Resources == nil {
+		return 0
+	}
+	return desired.Launch.Resources.MemoryBytes
+}
+
+// InstanceMemoryLimits reads the container memory limit each of uuids was
+// launched with, from the spec of just those rows. An instance launched
+// without one, or no longer on record, is absent.
+func (s *Store) InstanceMemoryLimits(uuids []string) (map[string]int64, error) {
+	out := map[string]int64{}
+	if len(uuids) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		UUID string
+		Spec string
+	}
+	if err := s.reader().Model(&Instance{}).Select("uuid, spec").Where("uuid IN ?", uuids).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if limit := launchMemoryLimit(row.Spec); limit > 0 {
+			out[row.UUID] = limit
+		}
+	}
+	return out, nil
+}

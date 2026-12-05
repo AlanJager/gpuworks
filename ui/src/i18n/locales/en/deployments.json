@@ -1173,5 +1173,8 @@
     "listSeparator": ", ",
     "sleepers": "GPU {{gpu_indexes}} on {{node}} cannot take the sleeping instance back: {{shortfall_gib}} GiB short. The sleeping deployments {{sleepers}} keep part of its memory; stopping them frees it.",
     "unknown": "GPU {{gpu_indexes}} on {{node}} cannot take the sleeping instance back: {{shortfall_gib}} GiB short."
+  },
+  "runtimeFailure": {
+    "oomKilledAtLimitError": "The container was killed at its memory limit of {{limit}} (code {{exit_code}}). Raise the deployment's memory limit."
   }
 }

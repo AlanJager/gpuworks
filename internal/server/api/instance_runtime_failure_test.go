@@ -156,7 +156,7 @@ func TestPrewarmPinnedAllocationCauseWire(t *testing.T) {
 	if err := json.Unmarshal([]byte(stored), &failure); err != nil {
 		t.Fatal(err)
 	}
-	msg := runtimeFailureMessage(failure.Bounded(), "legacy diagnostic")
+	msg := runtimeFailureMessage(failure.Bounded(), "legacy diagnostic", 0)
 	wire, err := json.Marshal(msg.Params["causes"])
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +179,7 @@ func TestInstanceRuntimeFailureOldRows(t *testing.T) {
 		t.Fatalf("lower-case row = %+v", got)
 	}
 	// A server-decided failure without a message falls back to its code.
-	got = runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorUnitRankGone}, "")
+	got = runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorUnitRankGone}, "", 0)
 	if got.Message != proto.ErrorUnitRankGone {
 		t.Fatalf("fallback = %+v", got)
 	}
@@ -235,7 +235,7 @@ func TestInstanceEventCarriesTheFailure(t *testing.T) {
 // failure without peers has no such param (ADR 0057, 2026-12-02 revision).
 func TestRuntimeFailureMessageCarriesPeers(t *testing.T) {
 	got := runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout, Phase: proto.PhaseHealthCheck,
-		Peers: []proto.PeerOutput{{Rank: 1, Node: "gpu-b", Evidence: []string{"SymmMemCommunicator: Device capability 8.6 not supported"}}}}, "health check timed out")
+		Peers: []proto.PeerOutput{{Rank: 1, Node: "gpu-b", Evidence: []string{"SymmMemCommunicator: Device capability 8.6 not supported"}}}}, "health check timed out", 0)
 	wire, err := json.Marshal(got.Params["peers"])
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +243,7 @@ func TestRuntimeFailureMessageCarriesPeers(t *testing.T) {
 	if want := `[{"rank":1,"node":"gpu-b","evidence":["SymmMemCommunicator: Device capability 8.6 not supported"]}]`; string(wire) != want {
 		t.Fatalf("peers = %s\nwant    %s", wire, want)
 	}
-	if got := runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout}, ""); got.Params["peers"] != nil {
+	if got := runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout}, "", 0); got.Params["peers"] != nil {
 		t.Fatalf("a failure without peers = %v", got.Params)
 	}
 }
