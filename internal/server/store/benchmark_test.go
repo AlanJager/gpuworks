@@ -138,32 +138,6 @@ func TestBenchmarkProgressPersistsCurrentPointAndTrueRequestTotal(t *testing.T) 
 	}
 }
 
-func TestRecoverServerBenchmarkRunsPreservesAgentAndPoints(t *testing.T) {
-	st, err := Open(memdb.DSN(t, "benchmark_orphan_recovery"), bus.New())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	serverRun, _ := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running"}, BenchmarkConflictStart)
-	agentRun, _ := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "node-1", State: "running"}, BenchmarkConflictStart)
-	if err := st.UpsertBenchmarkPoint(&BenchmarkPoint{RunID: serverRun.ID, Seq: 1, OutputTput: 42}); err != nil {
-		t.Fatal(err)
-	}
-	count, err := st.RecoverServerBenchmarkRuns()
-	if err != nil || count != 1 {
-		t.Fatalf("count=%d err=%v", count, err)
-	}
-	serverRun, _ = st.GetBenchmarkRun(serverRun.ID)
-	agentRun, _ = st.GetBenchmarkRun(agentRun.ID)
-	points, _ := st.ListBenchmarkPoints(serverRun.ID)
-	if serverRun.State != "failed" || serverRun.Error != BenchmarkErrorServerRestarted || serverRun.EndedAt == nil || len(points) != 1 {
-		t.Fatalf("server=%+v points=%+v", serverRun, points)
-	}
-	if agentRun.State != "running" {
-		t.Fatalf("agent run should be untouched: %+v", agentRun)
-	}
-}
-
 func TestDeleteBenchmarkRunCascadesPointsAndRejectsActive(t *testing.T) {
 	st, err := Open(memdb.DSN(t, "benchmark_delete"), bus.New())
 	if err != nil {

@@ -1,5 +1,7 @@
-// Package benchexec owns what a benchmark run records about its target (the
-// target snapshot) and the format of a server-origin point's detail file.
+// Package benchexec admits queued benchmark runs and executes the
+// server-origin ones, only on the leader and only within its term (ADR 0124
+// decision 6). It owns the target snapshot both a create and an admission
+// take.
 package benchexec
 
 import (

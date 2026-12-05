@@ -22,7 +22,7 @@ type BenchmarkRun struct {
 	Mode           string `gorm:"size:16;index"`
 	Search         string `gorm:"type:text"` // JSON search.Document (pkg/bench/search)
 	TokenizerRef   string `gorm:"size:512"`
-	TargetSnapshot string `gorm:"type:text"` // JSON benchexec.TargetSnapshot, taken at admission
+	TargetSnapshot string `gorm:"type:text"` // JSON benchexec.Snapshot, taken at admission
 	Warnings       string `gorm:"type:text"` // JSON []string
 	KeepDetail     bool
 	DetailCapMB    int

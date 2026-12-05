@@ -43,7 +43,7 @@ func TestBenchmarkPriorityClassNeedsTheGateway(t *testing.T) {
 	}
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
 	box, _ := auth.NewSecretbox("prio-test")
-	h := &apiHandlers{d: Deps{Store: st, AuthSigner: signer, AISecretbox: box, Server: StaticServerSettings{Loopback: "http://127.0.0.1:1"}}, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	h := &apiHandlers{d: Deps{Store: st, AuthSigner: signer, AISecretbox: box, Server: StaticServerSettings{Loopback: "http://127.0.0.1:1"}}}
 	var createAs func(bearer, target string) (int, map[string]any)
 	user, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 2, Username: "user", Role: "user"})
 	create := func(target string) (int, map[string]any) {

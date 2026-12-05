@@ -25,13 +25,6 @@ import (
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
-const benchmarkCancelTimeout = 10 * time.Second
-
-type benchmarkExecution struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-}
-
 func (a *apiHandlers) getBenchmarkMeta(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, benchmeta.Dictionary())
 }
@@ -72,7 +65,7 @@ func (a *apiHandlers) downloadBenchmarkDetail(w http.ResponseWriter, r *http.Req
 	for _, p := range points {
 		if uint(p.Seq) == seq && p.DetailPath != "" {
 			clean := filepath.Clean(p.DetailPath)
-			root := filepath.Clean(a.d.BenchmarkArtifactDir)
+			root := filepath.Clean(a.d.Benchmarks.ArtifactDir)
 			if root == "." || clean == "." || !strings.HasPrefix(clean, root+string(os.PathSeparator)) {
 				writeErr(w, 404, store.ErrNotFound)
 				return
@@ -115,8 +108,10 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		NumGPUs         int             `json:"num_gpus"`
 		TokenizerRef    string          `json:"tokenizer_ref"`
 		TokenizerSource string          `json:"tokenizer_source"`
-		// AllowConflict admits a run the admission check would otherwise refuse.
-		// The client sends it only after showing the conflicts to the user.
+		// ConflictPolicy is what to do when the run conflicts with one not
+		// yet finished: refuse (the default), queue, or start anyway.
+		ConflictPolicy string `json:"conflict_policy"`
+		// AllowConflict is the older spelling of conflict_policy "start".
 		AllowConflict bool `json:"allow_conflict"`
 		// InstanceUUID measures one instance of the deployment directly instead
 		// of the deployment through the gateway (plan D9).
@@ -129,6 +124,11 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validateName(w, req.Name) {
+		return
+	}
+	policy, err := benchmarkConflictPolicy(req.ConflictPolicy, req.AllowConflict)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	if req.TargetKind == "" {
@@ -184,7 +184,6 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	var targetInstance *store.Instance
 	var targetInstances []store.Instance
 	var targetNode *store.Node
-	var targetNodeID uint
 	entry := ""
 	if req.TargetKind == "instance" {
 		target, targetErr := a.resolveManagedBenchmarkTarget(r, req.DeploymentID, req.InstanceUUID, req.LoadOrigin)
@@ -193,9 +192,6 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		targetDeployment, targetInstances, targetInstance, targetNode = target.deployment, target.instances, target.instance, target.node
-		if targetNode != nil {
-			targetNodeID = targetNode.ID
-		}
 		req.BaseURL, req.Model, req.LoadOrigin, entry = target.baseURL, target.model, target.origin, target.entry
 		instanceUUID = target.instanceUUID
 		if target.apiKey != "" {
@@ -265,11 +261,6 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err)
 		return
 	}
-	conflicts := a.benchmarkConflicts(req.LoadOrigin, req.TargetKind, req.DeploymentID, targetNodeID)
-	if len(conflicts) > 0 && !req.AllowConflict {
-		writeBenchmarkConflict(w, conflicts)
-		return
-	}
 	targetSnapshot, err := benchexec.TargetSnapshot(a.d.Store, benchexec.SnapshotInput{
 		TargetKind: req.TargetKind, Entry: entry, BaseURL: req.BaseURL, Model: req.Model, LoadOrigin: req.LoadOrigin, NumGPUs: req.NumGPUs,
 		Deployment: targetDeployment, Leader: targetInstance, Instances: targetInstances,
@@ -283,7 +274,14 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	run, err := a.d.Store.CreateBenchmarkRun(&store.BenchmarkRun{Name: req.Name, TargetKind: req.TargetKind, DeploymentID: req.DeploymentID, InstanceUUID: instanceUUID, BaseURL: req.BaseURL, APIKey: encryptedKey, Model: req.Model, LoadOrigin: req.LoadOrigin, PriorityClass: req.PriorityClass, NumGPUs: req.NumGPUs, Dataset: string(req.Dataset), Mode: req.Mode, Search: string(req.Search), TokenizerRef: req.TokenizerRef, TargetSnapshot: targetSnapshot, KeepDetail: req.KeepDetail, DetailCapMB: req.DetailCapMB}, store.BenchmarkConflictStart)
+	// The store decides, in the transaction that inserts it, whether the run
+	// starts, queues or is refused (ADR 0124 decision 4).
+	run, err := a.d.Store.CreateBenchmarkRun(&store.BenchmarkRun{Name: req.Name, TargetKind: req.TargetKind, DeploymentID: req.DeploymentID, InstanceUUID: instanceUUID, BaseURL: req.BaseURL, APIKey: encryptedKey, Model: req.Model, LoadOrigin: req.LoadOrigin, PriorityClass: req.PriorityClass, NumGPUs: req.NumGPUs, Dataset: string(req.Dataset), Mode: req.Mode, Search: string(req.Search), TokenizerRef: req.TokenizerRef, TargetSnapshot: targetSnapshot, KeepDetail: req.KeepDetail, DetailCapMB: req.DetailCapMB}, policy)
+	var conflict *store.BenchmarkConflictError
+	if errors.As(err, &conflict) {
+		writeBenchmarkConflict(w, req.LoadOrigin, conflict)
+		return
+	}
 	if errors.Is(err, store.ErrPriorityClassGone) {
 		writeProductError(w, http.StatusBadRequest, messages.ErrorPriorityClassNotFound, "no request priority class is named "+req.PriorityClass, nil)
 		return
@@ -292,31 +290,14 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	// Reaching this point with conflicts means the user overrode them; the run
-	// carries that decision so the detail page and the report can show it.
-	a.recordBenchmarkConflictWarning(run.ID, conflicts)
 	for _, warning := range loadWarnings {
 		_ = a.d.Store.AddBenchmarkWarning(run.ID, warning)
 	}
-	if req.LoadOrigin != "server" && a.d.NodeSync != nil {
+	// An admitted agent-origin run reaches its node through desired state;
+	// a server-origin one is claimed by the leader's executor, which the
+	// creation event wakes. A queued run waits for the admission loop.
+	if run.State == "pending" && req.LoadOrigin != "server" && a.d.NodeSync != nil {
 		_ = a.d.NodeSync.SyncNode(req.LoadOrigin)
-	} else if req.LoadOrigin == "server" {
-		ctx, cancel := context.WithCancel(context.Background())
-		execution := &benchmarkExecution{cancel: cancel, done: make(chan struct{})}
-		a.benchmarkMu.Lock()
-		a.benchmarkExecutions[run.ID] = execution
-		a.benchmarkMu.Unlock()
-		go func() {
-			defer func() {
-				close(execution.done)
-				a.benchmarkMu.Lock()
-				if a.benchmarkExecutions[run.ID] == execution {
-					delete(a.benchmarkExecutions, run.ID)
-				}
-				a.benchmarkMu.Unlock()
-			}()
-			a.runServerBenchmark(ctx, run)
-		}()
 	}
 	writeJSON(w, 202, a.benchmarkDTO(run, false))
 }
@@ -371,9 +352,12 @@ func (a *apiHandlers) cancelBenchmark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var stopErr error
-	if run.LoadOrigin == "server" {
+	switch {
+	case run.State == "queued":
+		// Nothing executes a queued run: canceling it is the write alone.
+	case run.LoadOrigin == "server":
 		stopErr = a.cancelServerBenchmark(id)
-	} else {
+	default:
 		stopErr = a.cancelAgentBenchmark(r.Context(), run.LoadOrigin, id)
 		// A full desired-state sync excludes the now-terminal run. It is the
 		// reconnect/fallback convergence path in addition to the acknowledged
@@ -404,28 +388,17 @@ func (a *apiHandlers) cancelBenchmark(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) cancelServerBenchmark(id uint) error {
-	a.benchmarkMu.Lock()
-	execution := a.benchmarkExecutions[id]
-	a.benchmarkMu.Unlock()
-	if execution == nil {
+	if a.d.Benchmarks.Executions == nil {
 		return nil
 	}
-	execution.cancel()
-	timer := time.NewTimer(benchmarkCancelTimeout)
-	defer timer.Stop()
-	select {
-	case <-execution.done:
-		return nil
-	case <-timer.C:
-		return fmt.Errorf("server execution did not stop within %s", benchmarkCancelTimeout)
-	}
+	return a.d.Benchmarks.Executions.Cancel(id)
 }
 
 func (a *apiHandlers) cancelAgentBenchmark(parent context.Context, nodeUUID string, id uint) error {
 	if a.d.CallNode == nil {
 		return errors.New("agent cancellation RPC unavailable")
 	}
-	ctx, cancel := context.WithTimeout(parent, benchmarkCancelTimeout)
+	ctx, cancel := context.WithTimeout(parent, benchexec.CancelTimeout)
 	defer cancel()
 	raw, err := a.d.CallNode(ctx, nodeUUID, proto.RPCBenchCancel, proto.BenchmarkCancelParams{ID: id})
 	if err != nil {
@@ -534,7 +507,7 @@ func writeBenchmarkProbeError(w http.ResponseWriter, err error, normalizedURL st
 }
 
 func (a *apiHandlers) importBenchmarkTokenizer(w http.ResponseWriter, r *http.Request) {
-	if strings.TrimSpace(a.d.BenchmarkArtifactDir) == "" {
+	if strings.TrimSpace(a.d.Benchmarks.ArtifactDir) == "" {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorBenchmarkArtifactDirUnavailable, "benchmark artifact directory unavailable", nil)
 		return
 	}
@@ -553,12 +526,12 @@ func (a *apiHandlers) importBenchmarkTokenizer(w http.ResponseWriter, r *http.Re
 		writeProductError(w, http.StatusBadRequest, ErrorBenchmarkTokenizerUnsupported, "file is not a supported tokenizer.json or tiktoken vocabulary", nil)
 		return
 	}
-	if err := os.MkdirAll(a.d.BenchmarkArtifactDir, 0o750); err != nil {
+	if err := os.MkdirAll(a.d.Benchmarks.ArtifactDir, 0o750); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	name := fmt.Sprintf("tokenizer-%d%s", time.Now().UTC().UnixNano(), ext)
-	path := filepath.Join(a.d.BenchmarkArtifactDir, name)
+	path := filepath.Join(a.d.Benchmarks.ArtifactDir, name)
 	if err := os.WriteFile(path, raw, 0o640); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

@@ -111,8 +111,3 @@ func TestManagedBenchmarkTargetSnapshotSurvivesDeploymentDeletion(t *testing.T) 
 		t.Fatalf("deleted target DTO = %+v", dto)
 	}
 }
-
-// benchmarkSnapshotOf takes a target snapshot the way a create does.
-func benchmarkSnapshotOf(a *apiHandlers, targetKind, entry, baseURL, model, loadOrigin string, numGPUs int, dep *store.Deployment, leader *store.Instance, instances []store.Instance) (string, error) {
-	return benchexec.TargetSnapshot(a.d.Store, benchexec.SnapshotInput{TargetKind: targetKind, Entry: entry, BaseURL: baseURL, Model: model, LoadOrigin: loadOrigin, NumGPUs: numGPUs, Deployment: dep, Leader: leader, Instances: instances})
-}

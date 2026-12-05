@@ -59,6 +59,8 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		leaderterm.Leader("notices", a.notices.Run),
 		// The batches in progress, resumed from their checkpoints.
 		leaderterm.Leader("batches", a.runBatches),
+		// Benchmark admission and server-origin execution (ADR 0124).
+		leaderterm.Leader("benchmarks", a.benchmarks.RunTerm),
 		leaderterm.Every("node_queues", "persists the reports of the agent sessions this member holds; a member without sessions has none queued",
 			func(ctx context.Context) { a.hub.RunNodeQueues(ctx) }),
 	}

@@ -44,36 +44,6 @@ func (s *Store) CountActiveBenchmarkRuns() (int64, error) {
 	return n, s.db.Model(&BenchmarkRun{}).Where("state IN ?", activeBenchmarkStates).Count(&n).Error
 }
 
-// RecoverServerBenchmarkRuns fails workloads that could only have been driven
-// by the previous server process. Agent-origin runs remain reconcilable through
-// desired state and are intentionally left untouched.
-func (s *Store) RecoverServerBenchmarkRuns() (int64, error) {
-	var ids []uint
-	if err := s.db.Model(&BenchmarkRun{}).
-		Where("load_origin = ? AND state IN ?", "server", []string{"pending", "running"}).
-		Pluck("id", &ids).Error; err != nil {
-		return 0, err
-	}
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	now := time.Now().UTC()
-	verdict := string(mustJSON(BenchmarkVerdict{Kind: "failed"}))
-	result := s.db.Model(&BenchmarkRun{}).Where("id IN ?", ids).Updates(map[string]any{
-		"state": "failed", "error": BenchmarkErrorServerRestarted, "verdict": verdict,
-		"ended_at": now, "updated_at": now,
-	})
-	if result.Error != nil {
-		return 0, result.Error
-	}
-	if s.Bus != nil {
-		for _, id := range ids {
-			s.Bus.PublishChange("benchmark", fmt.Sprint(id), "status")
-		}
-	}
-	return result.RowsAffected, nil
-}
-
 func (s *Store) ListBenchmarkPoints(runID uint) ([]BenchmarkPoint, error) {
 	var out []BenchmarkPoint
 	return out, s.db.Where("run_id = ?", runID).Order("seq asc").Find(&out).Error

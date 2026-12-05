@@ -246,9 +246,25 @@ type Deps struct {
 	Extensions ExtensionDeps
 
 	// Management-plane authentication. Data-plane /v1 uses API keys separately.
-	AuthSigner           *auth.TokenSigner
-	AISecretbox          *auth.Secretbox
-	BenchmarkArtifactDir string
+	AuthSigner  *auth.TokenSigner
+	AISecretbox *auth.Secretbox
+	Benchmarks  BenchmarkHooks
+}
+
+// BenchmarkHooks are what the benchmark routes use besides the store.
+type BenchmarkHooks struct {
+	// ArtifactDir holds tokenizers, imported datasets and per-request
+	// detail; empty refuses what needs it.
+	ArtifactDir string
+	// Executions stops a server-origin run this member's leader term is
+	// executing (benchexec.Executor). Nil: this server executes none.
+	Executions BenchmarkExecutions
+}
+
+// BenchmarkExecutions is what a cancellation asks of the server-side
+// executor: stop the run if this member executes it, and wait.
+type BenchmarkExecutions interface {
+	Cancel(id uint) error
 }
 
 // HealthHooks are what /healthz and /api/v1/healthz read besides the store.
@@ -312,8 +328,6 @@ type apiHandlers struct {
 	gpuCacheGeneration   uint64
 	networkSearch        networkSearchCache
 	overview             overviewCache // the scheduling overview (scheduling_overview.go)
-	benchmarkMu          sync.Mutex
-	benchmarkExecutions  map[uint]*benchmarkExecution
 	serverUpgradeMu      sync.Mutex
 	verifiedRunningBuild atomic.Pointer[dto.ServerBuildInfo]
 	progressMu           sync.Mutex

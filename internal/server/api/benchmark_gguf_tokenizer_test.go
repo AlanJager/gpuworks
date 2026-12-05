@@ -260,7 +260,7 @@ func testBenchmarkGGUFTokenizerViaAPI(t *testing.T, tc ggufTokenizerCase) {
 	d := f.admission.handlers.d
 	d.Server = StaticServerSettings{Loopback: "http://" + server.Listener.Addr().String()}
 	d.PlaygroundV1, d.ProxyV1 = gateway.PlaygroundHandler(d.AISecretbox), gateway.Handler()
-	server.Config.Handler = Router(d)
+	server.Config.Handler = Router(withBenchmarkTerm(t, d))
 	server.Start()
 	t.Cleanup(server.Close)
 	client := server.Client()

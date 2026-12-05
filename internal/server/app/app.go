@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/obsingest"
 	"gpuworks.ai/gpuworks/internal/server/offlinepkg"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -65,6 +66,9 @@ type App struct {
 	obs           *observability
 	ops           *opsStats // usage analytics' long-term statistics
 	recovery      *recovery.Recoverer
+	// benchmarks admits queued benchmark runs and executes the server-origin
+	// ones in the leader's terms (ADR 0124).
+	benchmarks *benchexec.Executor
 	// proxyTrust is whom the public listeners trust to name a request's
 	// client; a member forwarding a request resolves its client with it.
 	proxyTrust *auth.ProxyTrust
@@ -339,6 +343,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	})
 	a.recovery = recoverer
 
+	artifactDir := filepath.Join(cfg.DataDir, "benchmark-artifacts")
+	a.benchmarks = newBenchmarkExecutor(st, b, h, box, artifactDir, obs.IngestMetrics, readPrivateHosts, a.settings.LoopbackURL, log)
 	metadataClient := &http.Client{Transport: outbound.TransportWithPrivateHosts(func() (proto.NetworkConfig, error) { return planning.ControlPlaneNetwork(st) }, readPrivateHosts)}
 	apiDeps := api.Deps{
 		NodeDoctor: newNodeDoctor(st, h, nodeInstaller),
@@ -381,41 +387,41 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		FetchModelMeta: func(ctx context.Context, source, repo, revision, subfolder string, candidates []string) (*modelmeta.Meta, error) {
 			return modelmeta.FetchFrom(ctx, source, repo, revision, subfolder, candidates, metadataClient, planning.ModelLogins(st))
 		},
-		ServerDialAgent:      h.DialAgentWithSecret,
-		NodeStreams:          peerTransferStreams{h},
-		OpenTerminal:         h.OpenTerminal,
-		NodeCaps:             h.NodeCaps,
-		Terminal:             webterm.New(st),
-		WakeHeld:             wakeHeldBy(px),
-		ProxyV1:              dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px)), px.Handler()),
-		Batches:              batchConsole{batches},
-		PlaygroundV1:         px.PlaygroundHandler(box),
-		NodePrecheck:         nodePrechecker,
-		NodeInstaller:        connectionInstaller(nodeInstaller, cfg.DataDir),
-		Providers:            provSvc,
-		Networks:             networks,
-		Server:               a.settings,
-		MetricsQuery:         obs.queryMetrics,
-		MetricsLatest:        obs.latestMetrics,
-		MetricsIngest:        obs.IngestMetrics,
-		LogsSearch:           obs.searchLogs,
-		LogsContext:          obs.contextLogs,
-		LogsHistogram:        obs.histogramLogs,
-		Monitor:              monitorService{monSvc},
-		Telemetry:            telemetry,
-		Analytics:            newAnalyticsAPI(ops, st, obs, cfg.DataDir),
-		SchedulingActivity:   ops.sched,
-		CardHealth:           a.cards,
-		Experience:           experienceLauncher(cfg, log),
-		UsageReport:          a.usage,
-		Notices:              a.notices,
-		AI:                   ai,
-		CatalogTemplates:     catalogTemplates{store: st, probe: templateProbe(px)},
-		AuthSigner:           jwtSigner,
-		AISecretbox:          box,
-		BenchmarkArtifactDir: filepath.Join(cfg.DataDir, "benchmark-artifacts"),
-		Recovery:             recoverer,
-		Diagnostics:          diag,
+		ServerDialAgent:    h.DialAgentWithSecret,
+		NodeStreams:        peerTransferStreams{h},
+		OpenTerminal:       h.OpenTerminal,
+		NodeCaps:           h.NodeCaps,
+		Terminal:           webterm.New(st),
+		WakeHeld:           wakeHeldBy(px),
+		ProxyV1:            dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px)), px.Handler()),
+		Batches:            batchConsole{batches},
+		PlaygroundV1:       px.PlaygroundHandler(box),
+		NodePrecheck:       nodePrechecker,
+		NodeInstaller:      connectionInstaller(nodeInstaller, cfg.DataDir),
+		Providers:          provSvc,
+		Networks:           networks,
+		Server:             a.settings,
+		MetricsQuery:       obs.queryMetrics,
+		MetricsLatest:      obs.latestMetrics,
+		MetricsIngest:      obs.IngestMetrics,
+		LogsSearch:         obs.searchLogs,
+		LogsContext:        obs.contextLogs,
+		LogsHistogram:      obs.histogramLogs,
+		Monitor:            monitorService{monSvc},
+		Telemetry:          telemetry,
+		Analytics:          newAnalyticsAPI(ops, st, obs, cfg.DataDir),
+		SchedulingActivity: ops.sched,
+		CardHealth:         a.cards,
+		Experience:         experienceLauncher(cfg, log),
+		UsageReport:        a.usage,
+		Notices:            a.notices,
+		AI:                 ai,
+		CatalogTemplates:   catalogTemplates{store: st, probe: templateProbe(px)},
+		AuthSigner:         jwtSigner,
+		AISecretbox:        box,
+		Benchmarks:         api.BenchmarkHooks{ArtifactDir: artifactDir, Executions: a.benchmarks},
+		Recovery:           recoverer,
+		Diagnostics:        diag,
 	}
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err

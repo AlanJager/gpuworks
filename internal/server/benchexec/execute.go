@@ -14,9 +14,11 @@ import (
 	"gpuworks.ai/gpuworks/pkg/bench/metrics"
 )
 
-// Execute drives a server-origin run until it ends or ctx does. Statuses,
-// warnings and process samples are written through w; per-request detail
-// goes to the artifact directory.
+// Execute drives a claimed server-origin run until it ends or ctx does.
+// Statuses, warnings and process samples are written through w, bound to the
+// term's context; per-request detail goes to the artifact directory. When
+// the term ends first its writes fail and nothing records an ending: the
+// next term's first sweep does (ADR 0124 decision 6).
 func (e *Executor) Execute(ctx context.Context, w store.BenchmarkExecutionWrites, run *store.BenchmarkRun) {
 	client, own := e.httpClient(run)
 	defer client.CloseIdleConnections()
@@ -67,8 +69,9 @@ func (e *Executor) writeSample(w store.BenchmarkExecutionWrites, runID uint, seq
 		return
 	}
 	now := time.Now().UTC()
-	_ = w.AppendCurveSample(runID, seq, now, sample)
-	if e.d.MetricsIngest == nil {
+	if err := w.AppendCurveSample(runID, seq, now, sample); err != nil || e.d.MetricsIngest == nil {
+		// A sample the term could no longer record stays out of the TSDB
+		// too, so the curve and the metrics agree.
 		return
 	}
 	labels := map[string]string{"benchmark": fmt.Sprint(runID), "point": fmt.Sprint(seq), "node": "server"}

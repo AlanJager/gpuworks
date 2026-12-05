@@ -260,7 +260,7 @@ func TestClusterRestorePutsEveryMaterialAtItsPath(t *testing.T) {
 	}
 
 	signer, token := adminSession(t, reopened)
-	router := api.Router(api.Deps{Store: reopened, AuthSigner: signer, BenchmarkArtifactDir: filepath.Join(cfg.DataDir, "benchmark-artifacts")})
+	router := api.Router(api.Deps{Store: reopened, AuthSigner: signer, Benchmarks: api.BenchmarkHooks{ArtifactDir: filepath.Join(cfg.DataDir, "benchmark-artifacts")}})
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/benchmarks/%d/points/1/detail", seeded.runID), nil)
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()

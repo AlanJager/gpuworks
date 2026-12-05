@@ -36,7 +36,7 @@ func TestReportReadsASalvagedDetailAsTruncated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &apiHandlers{d: Deps{BenchmarkArtifactDir: root}}
+	h := &apiHandlers{d: Deps{Benchmarks: BenchmarkHooks{ArtifactDir: root}}}
 	run := &store.BenchmarkRun{ID: 5, State: "done", KeepDetail: true, DetailCapMB: 1}
 	rows, status, _ := h.readBenchmarkReportDetails(context.Background(), run, store.BenchmarkPoint{Seq: 2, State: "done", DetailPath: published})
 	if status != "truncated" || len(rows) != records || rows[records-1].SessionID != fmt.Sprintf("session-%d", records-1) {

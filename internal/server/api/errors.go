@@ -310,11 +310,14 @@ const (
 	ErrorBenchmarkExternalURLRequired  = "BENCHMARK_EXTERNAL_URL_REQUIRED"
 	ErrorBenchmarkServerActive         = "BENCHMARK_SERVER_ACTIVE"
 	ErrorBenchmarkRunConflict          = "BENCHMARK_RUN_CONFLICT"
-	ErrorBenchmarkAgentRPCUnavailable  = "BENCHMARK_AGENT_RPC_UNAVAILABLE"
-	ErrorBenchmarkCancelUnconfirmed    = "BENCHMARK_CANCEL_UNCONFIRMED"
-	ErrorBenchmarkURLRequired          = "BENCHMARK_URL_REQUIRED"
-	ErrorBenchmarkModelsEmpty          = "BENCHMARK_MODELS_EMPTY"
-	ErrorBenchmarkDatasetEmpty         = "BENCHMARK_DATASET_EMPTY"
+	// ErrorBenchmarkConflictPolicyAmbiguous: a create sent allow_conflict
+	// and a conflict_policy {conflict_policy} other than start.
+	ErrorBenchmarkConflictPolicyAmbiguous = "BENCHMARK_CONFLICT_POLICY_AMBIGUOUS"
+	ErrorBenchmarkAgentRPCUnavailable     = "BENCHMARK_AGENT_RPC_UNAVAILABLE"
+	ErrorBenchmarkCancelUnconfirmed       = "BENCHMARK_CANCEL_UNCONFIRMED"
+	ErrorBenchmarkURLRequired             = "BENCHMARK_URL_REQUIRED"
+	ErrorBenchmarkModelsEmpty             = "BENCHMARK_MODELS_EMPTY"
+	ErrorBenchmarkDatasetEmpty            = "BENCHMARK_DATASET_EMPTY"
 	// ErrorBenchmarkDatasetTooLarge: the imported dataset, answered as the
 	// create carries it, is {bytes} bytes, over the {limit} a create takes;
 	// {samples} is how many samples it holds.

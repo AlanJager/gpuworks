@@ -50,6 +50,15 @@ func (p BenchmarkConflictPolicy) Valid() bool {
 // queued and the runs that hold it back.
 type BenchmarkConflictError struct {
 	Standing benchqueue.Standing
+	// Conflicts counts every open run the new one conflicts with; the
+	// blockers name only the oldest of each kind.
+	Conflicts int
+}
+
+// SameOrigin reports whether the oldest run holding the new one back
+// generates load from the same place.
+func (e *BenchmarkConflictError) SameOrigin() bool {
+	return e.Standing.Blockers[0].Kind == benchqueue.KindLoadOrigin
 }
 
 func (e *BenchmarkConflictError) Error() string {
@@ -129,14 +138,21 @@ func admitNewBenchmarkRun(tx *gorm.DB, run *BenchmarkRun, policy BenchmarkConfli
 	if err != nil {
 		return err
 	}
-	standing := benchqueue.Evaluate(queueRuns(open)).Place(self[0].QueueRun())
+	candidate := self[0].QueueRun()
+	standing := benchqueue.Evaluate(queueRuns(open)).Place(candidate)
 	now := time.Now().UTC()
 	run.CreatedAt = now
 	switch {
 	case standing.Admit:
 		run.State, run.AdmittedAt = "pending", &now
 	case policy == BenchmarkConflictRefuse:
-		return &BenchmarkConflictError{Standing: standing}
+		conflicts := 0
+		for _, other := range open {
+			if benchqueue.Conflict(candidate, other.QueueRun()) != "" {
+				conflicts++
+			}
+		}
+		return &BenchmarkConflictError{Standing: standing, Conflicts: conflicts}
 	case policy == BenchmarkConflictQueue:
 		run.State = "queued"
 	default:
@@ -180,6 +196,9 @@ type BenchmarkAdmission struct {
 	RunID          uint
 	TargetSnapshot string
 	Warnings       []string
+	// InstanceUUID, when set, replaces the instance a gateway run names to
+	// describe its deployment: the one it named is gone, this one serves now.
+	InstanceUUID string
 }
 
 // BenchmarkTargetGone is a queued run whose target no longer exists.
@@ -266,8 +285,11 @@ func (s *Store) AdmitBenchmarkRuns(round BenchmarkAdmissionRound) (BenchmarkAdmi
 			if !ok || !standing.Admit {
 				continue
 			}
-			result := tx.Model(&BenchmarkRun{}).Where("id = ? AND state = ?", admission.RunID, "queued").
-				Updates(map[string]any{"state": "pending", "admitted_at": now, "target_snapshot": admission.TargetSnapshot, "updated_at": now})
+			updates := map[string]any{"state": "pending", "admitted_at": now, "target_snapshot": admission.TargetSnapshot, "updated_at": now}
+			if admission.InstanceUUID != "" {
+				updates["instance_uuid"] = admission.InstanceUUID
+			}
+			result := tx.Model(&BenchmarkRun{}).Where("id = ? AND state = ?", admission.RunID, "queued").Updates(updates)
 			if result.Error != nil {
 				return result.Error
 			}

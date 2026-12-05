@@ -36,7 +36,7 @@ func (a *apiHandlers) deleteBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	root := filepath.Clean(a.d.BenchmarkArtifactDir)
+	root := filepath.Clean(a.d.Benchmarks.ArtifactDir)
 	if root != "." {
 		benchexec.RemoveRunDetailStaging(root, id)
 		for _, point := range points {
