@@ -213,6 +213,11 @@ func rankAt(rank planning.GroupRank, node *store.Node) *rankPlace {
 	return nil
 }
 
+// placementCompensationTimeout bounds releasing a placement's external
+// reservations (provider.InferenceNodeLifecycleHandler.OnCreateFailed) after
+// the placement was not written.
+const placementCompensationTimeout = 30 * time.Second
+
 // persistGeneration writes a planned generation's instances in one
 // transaction, then starts each on its node and re-queues the deployment. It
 // reports whether the generation was written: a rank whose node's external
@@ -242,12 +247,17 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	reserved := 0
 	persisted := false
 	defer func() {
-		if persisted {
+		if persisted || reserved == 0 {
 			return
 		}
+		// The reservations are released whatever ended the pass: a term
+		// that lost its role is cancelled, and a handler refuses a cancelled
+		// context, so the release runs on its own bounded context.
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), placementCompensationTimeout)
+		defer cancel()
 		for index := range reserved {
 			launch := launches[index]
-			if releaseErr := c.inferenceNodeHandlerCreateFailed(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, insts[index].UUID); releaseErr != nil {
+			if releaseErr := c.inferenceNodeHandlerCreateFailed(release, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, insts[index].UUID); releaseErr != nil {
 				err = errors.Join(err, fmt.Errorf("external resource compensation: %w", releaseErr))
 			}
 		}
@@ -270,8 +280,11 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		}
 		reserved++
 	}
-	if err := c.store.CreateInstances(insts, reads); err != nil {
-		return false, err
+	// The rows commit only while this term's scheduling generation is
+	// current; a term another member's has superseded gets
+	// store.ErrStaleSchedulingGeneration, and its reservations are released.
+	if err := c.store.CreateInstances(ctx, insts, reads); err != nil {
+		return false, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
 	persisted = true
 	c.waits.Done(dep.ID)

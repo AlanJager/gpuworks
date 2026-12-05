@@ -65,21 +65,25 @@ type ReplicaUnitsPatch struct {
 // A replica left out of the list drains by the controller's hand.
 func (s *Store) SetDeploymentReplicaUnits(id uint, patch ReplicaUnitsPatch) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var dep Deployment
-		if err := tx.Select("id", "node_id").First(&dep, id).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrNotFound
-			}
-			return err
-		}
-		updates := map[string]any{"placement": patch.Placement, "node_ids": patch.NodeIDs, "node_id": patch.NodeID, "replicas": patch.Replicas}
-		if dep.NodeID != patch.NodeID {
-			updates["master_addr"] = ""
-		}
-		return tx.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error
+		return setDeploymentReplicaUnits(tx, id, patch)
 	})
 	if err == nil {
 		s.Bus.PublishChange("deployment", uintKey(id), "replicas")
 	}
 	return err
+}
+
+func setDeploymentReplicaUnits(tx *gorm.DB, id uint, patch ReplicaUnitsPatch) error {
+	var dep Deployment
+	if err := tx.Select("id", "node_id").First(&dep, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		return err
+	}
+	updates := map[string]any{"placement": patch.Placement, "node_ids": patch.NodeIDs, "node_id": patch.NodeID, "replicas": patch.Replicas}
+	if dep.NodeID != patch.NodeID {
+		updates["master_addr"] = ""
+	}
+	return tx.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error
 }

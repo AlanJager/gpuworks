@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -92,7 +93,7 @@ func TestStorageDetailListsModelFilesAndNodeCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateInstances([]*store.Instance{{UUID: "q8-0", DeploymentID: dep.ID, NodeID: gpu3.ID, State: proto.InstRunning}},
+	if err := st.CreateInstances(context.Background(), []*store.Instance{{UUID: "q8-0", DeploymentID: dep.ID, NodeID: gpu3.ID, State: proto.InstRunning}},
 		[][]store.InstanceModelFile{{{ModelID: model.ID, ModelFileID: gpu3Cache.ID, HostPath: gpu3Cache.Path}}}); err != nil {
 		t.Fatal(err)
 	}
