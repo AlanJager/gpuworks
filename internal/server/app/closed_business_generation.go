@@ -5,7 +5,6 @@ package app
 import (
 	"context"
 	"errors"
-	"net/http"
 	"sync"
 )
 
@@ -22,8 +21,11 @@ type closedBusinessGeneration struct {
 	done      chan struct{}
 	stopErr   error
 	cancel    context.CancelFunc
-	started   bool
-	workers   *businessWorkers
+	// requests are the business requests this generation admitted; a
+	// withdraw drains them for a bounded time before its sessions end.
+	requests *generationRequests
+	started  bool
+	workers  *businessWorkers
 	// stopSessions closes the member-session route this generation opened.
 	stopSessions func() error
 	public       *businessHandlerDrain
@@ -56,6 +58,16 @@ func (g *closedBusinessGeneration) BeginStop() {
 		if g.cancel != nil {
 			g.cancel()
 		}
+		if g.requests != nil {
+			// New requests are refused from here on; the admitted ones
+			// run out their drain. A stopping process drained its requests
+			// already (ADR 0112), so it cuts what is left at once.
+			bound := generationRequestDrain
+			if g.owner.serverStopping() {
+				bound = 0
+			}
+			g.requests.drain(bound)
+		}
 		g.phaseMu.Unlock()
 		go g.drain()
 	})
@@ -78,7 +90,16 @@ func (g *closedBusinessGeneration) drain() {
 		g.cancel()
 	}
 	if g.started {
+		// Requests held for a wake are refused with their own answer.
 		a.proxy.StopHolding()
+	}
+	if g.requests != nil {
+		// Admitted requests, inference streams included, run until they end
+		// or the drain's bound cuts them; the sessions they ride on stay
+		// until then (ADR 0109 decision 9, GWKS-801).
+		<-g.requests.Done()
+	}
+	if g.started {
 		a.hub.StopSessions()
 	}
 	if g.stopSessions != nil {
@@ -103,18 +124,4 @@ func (g *closedBusinessGeneration) drain() {
 	// The generation borrowed the member's store: Close releases only what
 	// its assembly opened.
 	g.stopErr = errors.Join(g.stopErr, a.Close())
-}
-
-// withinGeneration ends a request admitted by one business generation when
-// that generation ends. The member's listeners outlive every generation, so
-// without this a long-lived response would keep a withdrawn generation, and
-// the store admission it holds, from ever draining.
-func withinGeneration(generation context.Context, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-		stop := context.AfterFunc(generation, cancel)
-		defer stop()
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
 }
