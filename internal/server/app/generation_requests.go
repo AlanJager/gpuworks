@@ -139,7 +139,7 @@ func (q *generationRequests) serve(w http.ResponseWriter, r *http.Request, next 
 		return
 	}
 	defer q.leave()
-	out := &generationResponse{inner: w}
+	out := &generationResponse{inner: w, before: w.Header().Clone()}
 	stop := context.AfterFunc(q.cut, func() {
 		out.markCut()
 		cancel()
@@ -176,6 +176,9 @@ func withinGeneration(generation context.Context, next http.Handler) http.Handle
 // the handler returns. A response already started can only end.
 type generationResponse struct {
 	inner http.ResponseWriter
+	// before is the inner writer's headers when the request came in: a
+	// refusal drops what the handler set and keeps what came before it.
+	before http.Header
 
 	mu      sync.Mutex
 	started bool
@@ -248,7 +251,12 @@ func (o *generationResponse) finish(refuse func(http.ResponseWriter)) {
 	}
 	header := o.inner.Header()
 	for key := range header {
-		delete(header, key)
+		if _, ok := o.before[key]; !ok {
+			delete(header, key)
+		}
+	}
+	for key, values := range o.before {
+		header[key] = values
 	}
 	refuse(o.inner)
 }

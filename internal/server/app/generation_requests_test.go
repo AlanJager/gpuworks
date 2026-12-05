@@ -71,4 +71,25 @@ func TestGenerationRequestsDrainIsIdempotentAndCloses(t *testing.T) {
 			t.Fatal("the refusal carries no Retry-After")
 		}
 	})
+
+	t.Run("a cut refusal keeps the headers set before the handler ran", func(t *testing.T) {
+		q := newGenerationRequests(nil)
+		h := q.handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Handler", "dropped")
+			q.cutNow()
+			<-r.Context().Done()
+		}))
+		rec := httptest.NewRecorder()
+		rec.Header().Set("X-Outer", "kept")
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/chat/completions", nil))
+		if got := rec.Header().Get("X-Outer"); got != "kept" {
+			t.Fatalf("the refusal dropped the outer header: %q", got)
+		}
+		if got := rec.Header().Get("X-Handler"); got != "" {
+			t.Fatalf("the refusal kept the handler's header: %q", got)
+		}
+		if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
+			t.Fatalf("status %d with Retry-After %q, want the coded 503", rec.Code, rec.Header().Get("Retry-After"))
+		}
+	})
 }
