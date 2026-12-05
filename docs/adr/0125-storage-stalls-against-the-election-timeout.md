@@ -47,7 +47,7 @@ GWKS-751（企业仓库 !111）已经修了安装与预检查的建议：比假�
    - **为什么是 3/15**：一次停顿可能是偶发的（一次快照、一次备份）。15 分钟里 3 次，相当于大约每 5 分钟一次让位的机会，与已观察到的「`standard` 档位在同样的存储上空闲时约每 5–6 分钟自行切换一次」同一个量级。每分钟都有一条超过的记录时，告警在 3 分钟成立；soak 集群一小时里每个成员有 59–68 条 `log_write_max_ms ≥ 600` 的记录（「三次选举的核对」），几乎每分钟一条。
    - **没有记录就没有证据**：辅助程序没写 `health`（存储正常，或辅助程序不写这类记录）时不告警。告警只建立在正面的证据上。
    - **建议档位**：对窗口内超过的格里最大的停顿（两项中较大的）求 `ForLongestStall`。求不出来时（最长超过 2.4 s）给第三个码（决策 4）。建议给出最终档位，并给出从本成员正在运行的档位到它的每一步（`RollingSteps`）。
-   - **所有者与生命周期（ADR 0066）**：今天每次启动辅助程序，`cappedStderr` 都新建一个 `roleTracker`。窗口是 `internal/server/cluster` 里一个自带锁的具名类型 `storageStalls`，每个 server 进程一个（包级的 `processStorageStalls`），与进程的档位（`ProcessStorageTier`）一样按进程持有。`DatabaseConfig` 可以指定另一个窗口，只有测试这样做，让它启动的数据库进程的记录不进入其他测试读的进程窗口；不指定时用进程的窗口。窗口经 `startHelperAs` 交给那里每次新建的 `cappedStderr` 和 `roleTracker` 写入；healthz 与注册监听上的问答经只读访问器 `cluster.StorageStalls` 拿到进程窗口的快照。辅助程序意外退出时 server 随之退出（`helperDied`），所以窗口的生命周期实际上就是 server 进程的生命周期。更换档位要重启成员，旧档位下的证据也就随之作废。不落库，不新增持久化事实。
+   - **所有者与生命周期（ADR 0066）**：今天每次启动辅助程序，`cappedStderr` 都新建一个 `roleTracker`。窗口是 `internal/server/cluster` 里一个自带锁的具名类型 `storageStalls`。它经 `DatabaseConfig` 按数据库节点交给 `startHelperAs`，再交给那里每次新建的 `cappedStderr` 和 `roleTracker` 写入；`DatabaseConfig` 不指定窗口时（`nil`）用 server 进程的窗口 `processStorageStalls`，与进程的档位（`ProcessStorageTier`）一样按进程持有。server 启动的数据库节点都不指定，所以一个 server 进程只有这一个窗口，原地重启的辅助程序写进同一个窗口；只有在一个进程里启动多个数据库节点的测试为每个节点指定各自的窗口。healthz 与注册监听上的问答经只读访问器 `cluster.StorageStalls` 读进程窗口的快照。辅助程序意外退出时 server 随之退出（`helperDied`），所以窗口的生命周期实际上就是 server 进程的生命周期。更换档位要重启成员，旧档位下的证据也就随之作废。不落库，不新增持久化事实。
    - **日志**：只在状态变化时记一行（成立时 `warn`，解除时 `info`），带下面的全部参数；不逐条记录。
 
 4. **码、参数与文案（ADR 0067）。** 定义在 `internal/server/messages`，因为只在 server 之间以带类型的 `code` 字段传递，不经过 readyz。带 `CLUSTER_` 前缀，与集群的其他码一致。门槛参数 `threshold_ms` 是选举超时 ÷ 1.25；`steps` 是 `RollingSteps` 给出的档位列表，由客户端按语言用「→」连接。
@@ -58,8 +58,8 @@ GWKS-751（企业仓库 !111）已经修了安装与预检查的建议：比假�
      - en：「In {over_minutes} of the last {window_minutes} minutes this member stalled longer than storage tier {tier} allows ({threshold_ms} ms): log writes up to {log_write_max_ms} ms, main loop up to {loop_late_max_ms} ms late. It already records {recorded_tier}, which covers that: restart this member.」
      - zh：「近 {window_minutes} 分钟有 {over_minutes} 分钟停顿超过档位 {tier} 能容忍的 {threshold_ms} 毫秒（写盘最长 {log_write_max_ms}、主循环晚到 {loop_late_max_ms} 毫秒）。已记录的 {recorded_tier} 能容忍，请重启本成员。」
    - `CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER`，参数 `tier`、`election_timeout_ms`、`threshold_ms`、`log_write_max_ms`、`loop_late_max_ms`、`over_minutes`、`window_minutes`、`limit_ms`（2400）：
-     - en：「In {over_minutes} of the last {window_minutes} minutes this member stalled longer than any storage tier allows ({limit_ms} ms): log writes up to {log_write_max_ms} ms, main loop up to {loop_late_max_ms} ms late. Move its data directory to faster storage or a less loaded host.」
-     - zh：「近 {window_minutes} 分钟有 {over_minutes} 分钟停顿超过任何档位能容忍的 {limit_ms} 毫秒（写盘最长 {log_write_max_ms}、主循环晚到 {loop_late_max_ms} 毫秒）。请把数据目录迁到更快的存储或负载更低的主机。」
+     - en：「In {over_minutes} of the last {window_minutes} minutes this member stalled past {threshold_ms} ms, the longest more than any tier allows ({limit_ms} ms): log writes {log_write_max_ms} ms, main loop {loop_late_max_ms} ms late. Move its data directory to faster storage or a faster host.」
+     - zh：「近 {window_minutes} 分钟有 {over_minutes} 分钟停顿超过 {threshold_ms} 毫秒，最长的超过任何档位的上限 {limit_ms} 毫秒（写盘 {log_write_max_ms}、主循环晚到 {loop_late_max_ms} 毫秒）。请把数据目录换到更快的存储或主机。」
    - 文案进 `ui/src/i18n/locales` 的 en/zh，受页面文案规则约束（`scripts/ui_copy_audit.mjs`：一条消息不超过 80 字、两句）。它只说测得的停顿和下一步；更换档位的命令和 `--offline` 一次换完的做法由 `cluster-status` 的集群级建议行和操作文档给出。英文原文同时是 `messages` 里的 fallback，`cluster-status` 直接用它。
 
 5. **只是提示，不改变服务。**
@@ -71,8 +71,8 @@ GWKS-751（企业仓库 !111）已经修了安装与预检查的建议：比假�
    - **带令牌的 `/api/v1/healthz`**：`MemberAnswers` 增加 `storage_stalls`，告警成立时才有，字段为 `code`、`tier`、`recorded_tier`、`election_timeout_ms`、`threshold_ms`、`log_write_max_ms`、`loop_late_max_ms`、`over_minutes`、`window_minutes`、`suggested_tier` 与 `steps`（只有第一个码带）和 `since`（成立的时刻）。读本成员自己的窗口，不发请求。
    - **`cluster-status` 与控制台共用一条通道：注册监听上一个新的问答 `cluster-storage-stalls`。** 今天 `cluster-status` 不向其他成员问计时（它连数据库端口、探 readyz）；控制台读的 `ClusterObservation` 就是进程内运行的同一份 `cluster-status` 观察（`observeClusterStatus`）。
      - 新问答由成员凭本安装的成员身份发起，与 `ClusterMemberTimings` 用同一种客户端，答方只读自己的窗口快照和本安装记录档位的文件（用于第二个码），不读库。旧成员不认识这个问答，回答当作「未知」，与「没有告警」分开显示。
-     - 观察对每个成员（包括它自己的 server）各问一次。`ClusterObservedMember` 带上每个成员的结果。`ClusterObservation` 另带一个集群级的建议：各成员建议中最慢的一个（`Slower`），因为三个成员必须运行同一个档位；有成员是第三个码时，集群级只说存储过慢。集群级建议在 server 一侧算出，控制台不再自己合并。
-     - `cluster-status` 为每个有告警的成员加一行英文 fallback 文案，末尾给出集群级建议。
+     - 观察对每个成员（包括它自己的 server）各问一次。`ClusterObservedMember` 带上每个成员的结果。数据库端口不通的成员不问，记为未知。`ClusterObservation` 另带一个集群级的建议：能盖住各告警成员测得的最长停顿的档位，从告警成员正在运行的最快档位起给出每一步（`storagetier.ForMembers`），因为三个成员必须运行同一个档位；有成员已经记录了更慢的档位、只待重启时，取这个档位，不让它退回；没有档位盖得住时，集群级只说存储过慢。集群级建议在 server 一侧算出，控制台不再自己合并。
+     - `cluster-status` 在有成员告警或答不上来时为每个成员写一行：告警写英文 fallback 文案，答不上来写 `unknown` 与原因，没有告警写 `none`；末尾给出集群级建议。全部成员都没有告警时只写一行 `none`。
    - **控制台**：企业仓库的集群模块把每个成员的结果作为成员的一项检查（`MemberDTO.Checks`，名字 `storage_stalls`，级别 warning），把集群级建议作为 `StatusDTO.Notice`，都按码本地化。这一步随后在企业仓库实施。
    - **文档**：`docs/explanation/control-plane-cluster.md` 的角色记录一节说明这条告警与 `health` 的关系；API 参考的 healthz 字段随之更新，并重新生成 `aihelper/apidocs_gen.go`；`CONTEXT.md` 增加「存储停顿告警」词条。
 
@@ -98,7 +98,7 @@ GWKS-751（企业仓库 !111）已经修了安装与预检查的建议：比假�
 
 - 窗口按分钟计，最快 3 分钟成立、15 分钟解除。比按记录逐条判断慢，但不会因为一次停顿就告警，也不会在门槛上来回翻。
 - 判断建立在辅助程序的 `health` 上。辅助程序改了写法时告警会静默消失（失败时不告警），而不会误报。由 `role_events` 的解析测试和 soak 验收发现这种情况。
-- 告警是逐个成员的。三个成员的存储不一样时，各成员的建议不同；集群级的建议取最慢的一个，这对较快的成员是多付的恢复时间。
+- 告警是逐个成员的。三个成员的存储不一样时，各成员的建议不同；集群级的建议取盖得住最长停顿的档位，这对较快的成员是多付的恢复时间。
 - 只有一个跟随成员停顿时，告警照样成立，尽管单独这一个停顿不会让 leader 让位。它说明这台主机比档位假设的慢，换主之后它当上 leader 时就会让位。
 
 ## 代价（按 1000 节点 / 3000 实例）
