@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -198,9 +199,7 @@ func (a *App) retryStartupRead(ctx context.Context, step string, op func() error
 // waitForClusterUpgrade reports this member's executable for the cluster
 // upgrade and waits one interval. It returns false when ctx ended.
 func (a *App) waitForClusterUpgrade(ctx context.Context, announced *bool) bool {
-	if a.businessHTTP != nil {
-		a.businessHTTP.clusterUpgrade.Store(true)
-	}
+	a.markClusterUpgrade(true)
 	if !*announced {
 		*announced = true
 		a.log.Info("database schema is older than this executable; business stays closed until the cluster upgrade applies the migrations")
@@ -214,6 +213,18 @@ func (a *App) waitForClusterUpgrade(ctx context.Context, announced *bool) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+// markClusterUpgrade says whether this member keeps business closed for a
+// cluster upgrade: to the business gate, which refuses with
+// CLUSTER_UPGRADE_IN_PROGRESS while it is set, and to the storage stall
+// window, which does not count the stalls of that time
+// (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
+func (a *App) markClusterUpgrade(upgrading bool) {
+	if a.businessHTTP != nil {
+		a.businessHTTP.clusterUpgrade.Store(upgrading)
+	}
+	cluster.SetStorageStallsUpgrading(upgrading)
 }
 
 // reportClusterUpgradeCapability records which executable this member runs,
@@ -268,10 +279,8 @@ func (a *App) prepareJoinedMaterialRuntime(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
-		if a.businessHTTP != nil {
-			// A phase other than serving is a cluster upgrade under way.
-			a.businessHTTP.clusterUpgrade.Store(phase.Phase != store.MaintenanceServing)
-		}
+		// A phase other than serving is a cluster upgrade under way.
+		a.markClusterUpgrade(phase.Phase != store.MaintenanceServing)
 		if phase.Phase != store.MaintenanceServing {
 			// Keep the report fresh until the upgrade finishes.
 			a.reportClusterUpgradeCapability(ctx)

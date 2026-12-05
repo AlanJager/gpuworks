@@ -23,6 +23,17 @@ const (
 	stallsFireMinutes   = 3
 )
 
+// stallsGrace is how long after a database process starts, and after this
+// member stops waiting for a cluster upgrade, its records do not count
+// (GWKS-790): a start replays the log, rejoins and may hold an election, and
+// those stalls come from the start, not from slow storage. The database
+// process reads its measures once a minute (the helper's roleStatsEvery), and
+// a health record carries the longest since the previous read, so the record
+// that holds a start's stalls arrives up to a minute after it. 90 s drops that
+// record and keeps the next one, with half a minute either way. Not a
+// multiple of the election timeout: a start takes as long whatever the tier.
+const stallsGrace = 90 * time.Second
+
 // stallsSlot is one minute of the window. minute is the slot's minute since
 // the window began; a slot whose minute is not the one being asked about
 // holds an older minute and counts as empty.
@@ -40,19 +51,59 @@ type storageStalls struct {
 	now func() time.Time
 	log func() *slog.Logger
 
+	// grace is stallsGrace; the tests that only check where a started
+	// process's records go set it to zero.
+	grace time.Duration
+
 	mu              sync.Mutex
 	base            time.Time
 	slots           [stallsWindowMinutes]stallsSlot
 	electionTimeout time.Duration
 	firing          bool
 	since           time.Time
+	// upgrading is set while this member keeps business closed for a cluster
+	// upgrade, and upgraded is when it last stopped: records then and for
+	// grace after do not count. The start of a database process is its
+	// tracker's (roleTracker.started), not the window's.
+	upgrading bool
+	upgraded  time.Time
 }
 
 func newStorageStalls(now func() time.Time, log func() *slog.Logger) *storageStalls {
 	if log == nil {
 		log = slog.Default
 	}
-	return &storageStalls{now: now, log: log, base: now()}
+	return &storageStalls{now: now, log: log, base: now(), grace: stallsGrace}
+}
+
+// stallsWindow is the window a database process files into: the one it was
+// given, or this server process's.
+func stallsWindow(given *storageStalls) *storageStalls {
+	if given == nil {
+		return processStorageStalls
+	}
+	return given
+}
+
+// startedAt is the instant a database process that files here starts, on
+// the window's clock.
+func (s *storageStalls) startedAt() time.Time { return s.now() }
+
+// SetStorageStallsUpgrading tells this server process's window whether the
+// member keeps business closed for a cluster upgrade: the records of that time
+// do not count. The app calls it where it sets the business gate's upgrade
+// flag.
+func SetStorageStallsUpgrading(upgrading bool) {
+	processStorageStalls.setUpgrading(upgrading)
+}
+
+func (s *storageStalls) setUpgrading(upgrading bool) {
+	s.mu.Lock()
+	if s.upgrading && !upgrading {
+		s.upgraded = s.now()
+	}
+	s.upgrading = upgrading
+	s.mu.Unlock()
 }
 
 // processStorageStalls is the window of this server process.
@@ -64,10 +115,11 @@ func (s *storageStalls) minuteAt(at time.Time) int64 {
 	return int64(at.Sub(s.base) / time.Minute)
 }
 
-// observe takes one role record. Only health records with the election
-// timeout they were measured against count; a measure that is missing or
-// unreadable is no evidence.
-func (s *storageStalls) observe(fields []roleField) {
+// observe takes one role record of a database process started at started
+// (zero when unknown). Only health records with the election timeout they
+// were measured against count; a measure that is missing or unreadable is no
+// evidence, and neither is a record of a start or an upgrade.
+func (s *storageStalls) observe(fields []roleField, started time.Time) {
 	if roleValue(fields, "event") != "health" {
 		return
 	}
@@ -83,6 +135,11 @@ func (s *storageStalls) observe(fields []roleField) {
 	over := !coveredBy(timeout, max(logWrite, loopLate))
 	s.mu.Lock()
 	now := s.now()
+	if s.upgrading || within(now, started, s.grace) || within(now, s.upgraded, s.grace) {
+		// A start's or an upgrade's own stalls: dropped, the window as it was.
+		s.mu.Unlock()
+		return
+	}
 	minute := s.minuteAt(now)
 	slot := &s.slots[minute%stallsWindowMinutes]
 	if !slot.set || slot.minute != minute {
@@ -96,6 +153,11 @@ func (s *storageStalls) observe(fields []roleField) {
 	r, change := s.evaluateLocked(now)
 	s.mu.Unlock()
 	s.logChange(change, r)
+}
+
+// within reports that now is less than grace after at (never for a zero at).
+func within(now, at time.Time, grace time.Duration) bool {
+	return !at.IsZero() && now.Sub(at) < grace
 }
 
 // coveredBy is the tier rule on the timeout a record names: the database runs

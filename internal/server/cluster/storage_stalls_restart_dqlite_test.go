@@ -63,6 +63,8 @@ exec 1>&-; exec sleep 60`)
 	process := emptyProcessStalls(t)
 	first, _, _ := newTestStalls(t)
 	second, _, _ := newTestStalls(t)
+	// Where the records go, not whether a start's first minute counts.
+	first.grace, second.grace = 0, 0
 	for _, member := range []struct {
 		address string
 		stalls  *storageStalls
@@ -105,6 +107,7 @@ func TestStartDatabaseFilesIntoTheWindowItsConfigurationNames(t *testing.T) {
 echo '{"id":7,"address":"127.0.0.1:9777","protocol":1}'; exec 1>&-; exec sleep 60`)
 	process := emptyProcessStalls(t)
 	own, _, _ := newTestStalls(t)
+	own.grace = 0
 	cfg := DatabaseConfig{Dir: filepath.Join(t.TempDir(), "raft"), Address: "127.0.0.1:9001", Name: "gpuworks.db", stalls: own}
 	if _, err := StartDatabase(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "differs from configured address") {
 		t.Fatalf("err=%v", err)
@@ -127,4 +130,32 @@ func emptyProcessStalls(t *testing.T) *storageStalls {
 	processStorageStalls = process
 	t.Cleanup(func() { processStorageStalls = previous })
 	return process
+}
+
+// Starting a database process hands its tracker the instant it started, so
+// that the window leaves out the records of the start (GWKS-790); the start of
+// another process in place is a new instant.
+func TestStartingADatabaseProcessMarksItsStart(t *testing.T) {
+	fakeHelper(t, `printf 'gpuworks-raft: at=1 event=health trigger=interval election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3\n' >&2
+echo '{"id":1,"address":"127.0.0.1:9001","protocol":1}'; exec 1>&-; exec sleep 60`)
+	own, clock, _ := newTestStalls(t)
+	for start := 0; start < 2; start++ {
+		clock.advance(5 * time.Minute)
+		process, _, err := startHelperUntilReadyAs(t.Context(), []string{"--dir", t.TempDir(), "--address", "127.0.0.1:9001"}, nil, own)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = process.stop(0) })
+		notes, ok := process.cmd.Stderr.(*cappedStderr)
+		if !ok || !notes.started.Equal(clock.now()) {
+			t.Fatalf("start %d: the process's stderr is %T started %v, want started at %v", start, process.cmd.Stderr, notes.started, clock.now())
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		if got := own.report(); got.OverMinutes != 0 || got.ElectionTimeout != 0 {
+			t.Fatalf("a start's own record counted: %+v", got)
+		}
+	}
 }
