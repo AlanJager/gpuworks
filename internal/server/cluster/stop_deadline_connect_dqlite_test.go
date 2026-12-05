@@ -408,3 +408,66 @@ func TestBoundConnectsForStopLeavesTheCallersOwnEndToTheClient(t *testing.T) {
 		t.Fatal("Connect did not return after the client did")
 	}
 }
+
+// A stop completes while a client call it left behind is still blocked: the
+// call holds no slot of the pool, so the reads after it get a connection
+// slot, are given up at once after the end without reaching the client, and
+// the pool has nothing open or in use. One abandoned call per search: only
+// the search that was running at the cut ever reached the client, and the
+// searches after the end made no call, so the total is the number of cuts
+// that found a search with the client.
+func TestBoundConnectsForStopCompletesWhileAnAbandonedCallIsStillBlocked(t *testing.T) {
+	client := &blockedClient{release: make(chan struct{})}
+	defer close(client.release)
+	pool := openTransactionSQL(client, true)
+	defer pool.Close()
+	pool.SetMaxOpenConns(1) // the local scheduling pool's size
+	stop := &pool.Driver().(*transactionSQLConnector).stop
+	stop.grace, stop.retry = time.Hour, time.Hour
+	end := time.Now().Add(300 * time.Millisecond)
+	BoundConnectsForStop(pool, end.Add(-time.Hour), end)
+	const reads = 5
+	for i := range reads {
+		began := time.Now()
+		rows, err := pool.QueryContext(context.Background(), "SELECT 1")
+		if err == nil {
+			_ = rows.Close()
+		}
+		if !errors.Is(err, ErrStopNotSent) {
+			t.Fatalf("read %d returned %v, want ErrStopNotSent", i, err)
+		}
+		if took := time.Since(began); i > 0 && took > 2*stopPoll {
+			t.Fatalf("read %d after the end took %s, want given up at once", i, took)
+		}
+	}
+	if time.Since(end) > time.Second {
+		t.Fatalf("the reads ended %s after the end", time.Since(end))
+	}
+	if calls := client.calls.Load(); calls != 1 {
+		t.Fatalf("%d searches reached the client, want only the one running at the cut", calls)
+	}
+	if client.returned.Load() {
+		t.Fatal("the abandoned call returned: the test proves nothing about a blocked one")
+	}
+	if stats := pool.Stats(); stats.InUse != 0 || stats.OpenConnections != 0 {
+		t.Fatalf("the pool holds connections for the abandoned call: %+v", stats)
+	}
+}
+
+// blockedClient is a client call that neither watches its context nor
+// returns until released, as an attempt of the unpatched client waiting on a
+// member that does not answer.
+type blockedClient struct {
+	release  chan struct{}
+	calls    atomic.Int32
+	returned atomic.Bool
+}
+
+func (c *blockedClient) Connect(context.Context) (driver.Conn, error) {
+	c.calls.Add(1)
+	<-c.release
+	c.returned.Store(true)
+	return nil, errors.New("no leader")
+}
+
+func (*blockedClient) Driver() driver.Driver { return nil }

@@ -113,10 +113,25 @@ func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), er
 // backoff between attempts without watching its context (200 ms doubling to
 // 1 s), and the unpatched v3.0.4 client also lets an attempt already
 // waiting on a member's answer end only with that answer or the attempt's
-// own timeout (15 s). The client's call is left to finish on its own; it
-// holds no slot of the pool. A connection it still returns (the leader was
-// found before the cut and the connection was being opened) is closed and
-// shows there is a leader, see StopDeadline.foundLeader.
+// own timeout (15 s). The client's call is left to finish on its own (ADR
+// 0112, decision 9: the waits after the end fail at once). It holds nothing
+// the stop waits on: no lock of the stop, and no slot of the pool, which
+// database/sql frees when Connect returns the error. A connection it still
+// returns (the leader was found before the cut and the connection was being
+// opened) is closed and shows there is a leader, see
+// StopDeadline.foundLeader.
+//
+// One abandoned call per search: a cut leaves behind only the search's own
+// call. A single cut abandons at most as many calls as the pool has
+// connections (4 replicated, 1 local scheduling), each search holding one
+// when it is cut. Abandoned calls hold no slot, so they are not bounded by
+// the pool over time: the total is bounded by the number of cuts, one per
+// search cut between the deadline and the end (a serial caller can be cut
+// once per retry), and none after the end once the mark is set, when
+// searches are not handed to the client. Each ends at the client's next look
+// at its context: within its backoff (1 s at most), or, on the unpatched
+// client, its attempt's timeout (15 s), so calls abandoned at different
+// cuts can be in flight together.
 func (c *transactionSQLConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	search, done, cut := c.stop.boundLeaderWait(ctx, true)
 	if cut() {
