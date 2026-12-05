@@ -115,6 +115,7 @@ with `Content-Type: text/event-stream`. Do not read them as a single JSON respon
 `/api/v1/events` only indicates which resources have changed; it does not carry resource objects. After receiving a notification, clients fetch the corresponding resources again.
 Every agent reports its status once a minute, which arrives as a `node` event with `reason` `status`; one stream forwards at most one such event every 5 seconds:
 the first in a window goes out at once and the rest collapse into one event, with an empty `key`, at the window's end. Other node changes (going online or offline, scheduling, deletion) are never coalesced.
+`/api/v1/instances/{uuid}/logs` starts with the container's last 200 lines and then follows new output. While the agent of the instance's node is not connected it answers 503 with `Retry-After: 2`; clients wait that many seconds and open it again.
 
 For regular management resource endpoints that return `Content-Type: application/json`, send `Accept-Encoding: gzip` to enable gzip compression.
 Event streams, log streams, file transfers, and image transfers remain unchanged. WebSocket upgrades are unaffected.
@@ -3106,7 +3107,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: b800a03ab8d388ff374983e970c96499cbd1d6ba26bfd5a3a1f34890aed3d738 ### JSON Fields and List Structure -->
 <!-- translation-source-sha256: a5858d91e1c4eba669657ee25d54358c070f8aff5f6e7048230e5a553564cfca ### Reading Error Responses -->
 <!-- translation-source-sha256: 06631f83b0adb24ba6491245dfef917f9c19764c2234cf226cb743c253e3a8c2 ### Nodes and Deployments: Pages, Filters, and Sorting -->
-<!-- translation-source-sha256: 07bbb1333fa351e29a815227a6849f59fad7ef2bedb4deeba1dfd62b5a75ac5d ### Real-Time Event Streams and Response Compression -->
+<!-- translation-source-sha256: 0b9ff8317112a02fce647b3e32928918725c057e5a03716ba1d63a958f6cde11 ### Real-Time Event Streams and Response Compression -->
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 <!-- translation-source-sha256: f868194ef6ff2a8ff6ba8e327e5551ba8ee183645c769957e7a4bfe0290bb8d7 ## Auth -->
 <!-- translation-source-sha256: 97389f7d1985efff8ce3f4e324fba2464402234428a5625e35df47a7f8be50f8 ### Login Request and Response -->
