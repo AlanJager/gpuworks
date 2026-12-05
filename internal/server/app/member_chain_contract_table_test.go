@@ -268,6 +268,9 @@ func upgradeCells() map[string]chainWant {
 		"auth":                 upgradeRefusal,
 		"business read":        upgradeRefusal,
 		"business write":       upgradeRefusal,
+		"install script":       upgradeRefusal,
+		"agent download":       upgradeRefusal,
+		"console page":         upgradePage,
 		chainInvariant:         holds,
 	}
 }

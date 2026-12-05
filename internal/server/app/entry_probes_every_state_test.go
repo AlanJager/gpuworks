@@ -46,7 +46,7 @@ import (
 //	E9   two members down, then back               as E6m
 //	E9s  all down, staggered start                 as E4
 //	E10  rolling upgrade, same schema              as E3 (each member restarts; lead moves the leader)
-//	E10m upgrade with migrations                   as E4 and E3, + cluster upgrade window
+//	E10m upgrade with migrations                   as E4 and E3, + blocked by the upgrade, window, reopening
 //	E10x the replaced member does not come back    as E10m
 //	E11  remove or replace a member                as E3
 //	E12  install, join, grow to three              as E2 (a joining member is closed until its proof)
@@ -108,7 +108,7 @@ var entryEventStates = map[string][]string{
 	"E9":   entryStatesCut,
 	"E9s":  entryStatesStall,
 	"E10":  entryStatesLeaderGone,
-	"E10m": entryStates(entryStatesStall, entryStatesLeaderGone, []string{stateClusterUpgrade}),
+	"E10m": entryStates(entryStatesStall, entryStatesLeaderGone, []string{stateUpgradeBlocked, stateClusterUpgrade, stateUpgradeReopening}),
 	"E10x": entryStates(entryStatesStall, entryStatesLeaderGone, []string{stateClusterUpgrade}),
 	"E11":  entryStatesLeaderGone,
 	"E12":  entryStatesRestart,
@@ -130,17 +130,17 @@ var entryProbes = map[string][]string{
 	"P5": {"install script", "agent download", "console page"},
 }
 
-// entryCells is every event x probe this test answers for. P3 and P5 under
-// E10m are not here: ADR 0109 decision 13 (GWKS-763) has a member closed by
-// a renewal only migrating peers block answer as the upgrade window does,
-// which the table's closed states do not say yet.
+// entryCells is every event x probe this test answers for. E10m passes
+// through ADR 0109 decision 13's states besides the window: the remaining
+// member whose renewals only migrating peers block, and a member reopening
+// after the migration; both answer as the window does.
 var entryCells = map[string][]string{
 	"E1": {"P4", "P5"}, "E2": {"P1", "P3", "P4", "P5"}, "E2r": {"P1", "P3", "P4", "P5"}, "E3": {"P1", "P3", "P4", "P5"},
 	"E3r": {"P1", "P3", "P4", "P5"}, "E4": {"P1", "P3", "P4", "P5"}, "E4s": {"P1", "P3", "P4", "P5"}, "E4t": {"P1", "P3", "P4", "P5"},
 	"E5": {"P1", "P3", "P4", "P5"}, "E5b": {"P1", "P3", "P4", "P5"}, "E6": {"P5"}, "E6m": {"P1", "P3", "P4", "P5"},
 	"E6l": {"P1", "P3", "P4", "P5"}, "E6a": {"P1", "P3", "P4", "P5"}, "E6g": {"P1", "P3", "P4", "P5"}, "E7": {"P1", "P3", "P4", "P5"},
 	"E7x": {"P1", "P3", "P4", "P5"}, "E8": {"P1", "P3", "P4", "P5"}, "E8f": {"P1", "P3", "P4", "P5"}, "E9": {"P1", "P3", "P4", "P5"},
-	"E9s": {"P1", "P3", "P4", "P5"}, "E10": {"P1", "P3", "P4", "P5"}, "E10m": {"P1"}, "E10x": {"P1", "P3", "P4", "P5"},
+	"E9s": {"P1", "P3", "P4", "P5"}, "E10": {"P1", "P3", "P4", "P5"}, "E10m": {"P1", "P3", "P4", "P5"}, "E10x": {"P1", "P3", "P4", "P5"},
 	"E11": {"P1", "P3", "P4", "P5"}, "E12": {"P1", "P3", "P4", "P5"}, "E13": {"P1", "P3", "P4", "P5"}, "E14": {"P1", "P3", "P4", "P5"},
 	"E15": {"P1", "P3", "P4", "P5"}, "E16": {"P1", "P3", "P4", "P5"}, "E17": {"P1", "P3", "P4", "P5"}, "E17c": {"P1", "P2", "P4", "P5"},
 	"E18": {"P1", "P3", "P4", "P5"},

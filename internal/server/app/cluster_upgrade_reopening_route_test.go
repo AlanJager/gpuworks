@@ -284,6 +284,12 @@ func TestRelayedAnswersDuringAReopening(t *testing.T) {
 		if !m.hold.reopening() {
 			t.Fatalf("a relayed refusal ended the reopening")
 		}
+		// A refusal that describes the leader keeps its code and does not
+		// end this member's reopening.
+		leader.answer(refusalNotTheLeader, refusalMemberRevoked)
+		if code, refusal := m.business(t); code != http.StatusServiceUnavailable || refusal != refusalMemberRevoked || !m.hold.reopening() {
+			t.Fatalf("relayed member_revoked while reopening: %d %q reopening=%t", code, refusal, m.hold.reopening())
+		}
 		leader.answer(refusalNotTheLeader, "")
 		if code, refusal := m.business(t); code != http.StatusOK || refusal != "" {
 			t.Fatalf("served through the leader: %d %q", code, refusal)
@@ -393,5 +399,22 @@ func TestAnUnansweredProofDoesNotEndAReopening(t *testing.T) {
 				t.Fatalf("reopening = %t, want %t", got, c.reopens)
 			}
 		})
+	}
+}
+
+// The leader saying it does not admit this member is about this member: it
+// ends the reopening at once and reaches the client as the leader gave it.
+func TestARelayedRefusalOfThisMemberEndsAReopening(t *testing.T) {
+	leader := newReopeningLeader(t)
+	m := newReopeningMember(t, leader, true)
+	m.prove(t)
+	m.observe(t, reopeningL1)
+	m.install()
+	leader.answer(refusalNotTheLeader, refusalPeerNotAdmitted)
+	if code, refusal := m.business(t); code != http.StatusServiceUnavailable || refusal != refusalPeerNotAdmitted {
+		t.Fatalf("relayed forward_peer_not_admitted: %d %q", code, refusal)
+	}
+	if m.hold.reopening() {
+		t.Fatal("the leader refusing this member did not end the reopening")
 	}
 }

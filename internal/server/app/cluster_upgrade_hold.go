@@ -361,7 +361,10 @@ func (f *memberForward) relayedAnswer(resp *http.Response) error {
 		}
 		return nil
 	}
-	if slices.Contains(refusalsThatEndAReopening, reason) {
+	if reason == refusalPeerNotAdmitted {
+		// The leader's only relayed refusal about this member: an
+		// operator's state, which a reopening does not hide. Its other
+		// codes describe the leader and keep the leader's code alone.
 		f.hold.endReopening("operator_state", reason)
 		return nil
 	}
