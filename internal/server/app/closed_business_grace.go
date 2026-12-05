@@ -175,7 +175,13 @@ func (a *App) proofGraceRanOut(seq uint64) {
 // the eligibility check in ReopenBusinessWrites decides, not proved. A
 // verdict is not handled here: it closes admission (closeProofFailed), and
 // closeBusinessAdmission ends the window and withdraws the generation.
-func (a *App) proofOutcome(bool) { a.resumeFromProofGrace() }
+func (a *App) proofOutcome(proved bool) {
+	a.resumeFromProofGrace()
+	if proved && a.businessHTTP != nil {
+		// A reopening after a cluster upgrade ends when business opens.
+		a.businessHTTP.noteOpen()
+	}
+}
 
 // resumeFromProofGrace ends the grace window when the proof is valid again:
 // it checks the proof, reopens business writes for the same generation

@@ -343,11 +343,15 @@ type materialReceiverStatus struct {
 	text         string
 	unauthorized bool
 	code         string
+	// awaitingUpgrade: the receiver also said it awaits a cluster upgrade
+	// (materialAwaitingHeader); still no verdict.
+	awaitingUpgrade bool
 }
 
 func newMaterialReceiverStatus(response *http.Response, text string) *materialReceiverStatus {
 	status := &materialReceiverStatus{status: response.StatusCode, text: text,
 		unauthorized: response.StatusCode == http.StatusServiceUnavailable && uninspectedMaterialRefusal(response.Header.Get(materialRefusalHeader))}
+	status.awaitingUpgrade = status.unauthorized && response.Header.Get(materialAwaitingHeader) == materialAwaitingClusterUpgrade
 	if response.StatusCode == http.StatusServiceUnavailable {
 		switch code := response.Header.Get(materialManifestRefusalHeader); {
 		case status.unauthorized:

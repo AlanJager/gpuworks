@@ -69,6 +69,9 @@ type clusterUpgradeProgress struct {
 	// included) and those that run another, as far as they answer; ok is
 	// false when the members cannot be asked. nil asks nobody.
 	builds func(context.Context) (same, other int, ok bool)
+	// hold says this member's proof is blocked by the upgrade; it waits for
+	// the window then, whatever its own migrations say. nil never is.
+	hold *clusterUpgradeHold
 
 	mu   sync.Mutex
 	at   time.Time
@@ -88,6 +91,11 @@ func (p *clusterUpgradeProgress) document(ctx context.Context, businessOpen bool
 	}
 	doc := p.last
 	doc.BusinessOpen = businessOpen
+	if p.hold.isBlocked() && (doc.State == clusterUpgradeIdle || doc.State == clusterUpgradeRolling) {
+		// This member's own migrations are done, but its proof waits for
+		// members that wait for the window (ADR 0109 decision 13 rule 2).
+		doc.State = clusterUpgradeWaiting
+	}
 	return doc
 }
 

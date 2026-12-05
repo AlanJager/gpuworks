@@ -43,7 +43,7 @@ type candidateGrantFixture struct {
 	down   [3]atomic.Bool
 	mu     sync.Mutex
 	before func()
-	// intercept, when set, sees every request to the alias fixture's member
+	// intercept, when set, sees every request to a fixture's member
 	// endpoints first: index is the member, and an answer of true means it
 	// has handled the request.
 	intercept func(index int, w http.ResponseWriter, r *http.Request) bool
@@ -237,6 +237,12 @@ func newCandidateGrantFixtureWithSourceID(t *testing.T, sourceID uint64) *candid
 		handler := enrollmentMaterialHandlerWithReceiver(bundle, st, http.NotFoundHandler(), nil, receiver)
 		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			f.asked[i].Add(1)
+			f.mu.Lock()
+			intercept := f.intercept
+			f.mu.Unlock()
+			if intercept != nil && intercept(i, w, r) {
+				return
+			}
 			if f.down[i].Load() {
 				if hijacker, ok := w.(http.Hijacker); ok {
 					if conn, _, err := hijacker.Hijack(); err == nil {

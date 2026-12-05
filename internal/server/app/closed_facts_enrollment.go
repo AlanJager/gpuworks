@@ -24,13 +24,14 @@ import (
 // This listener exposes a leader's fixed quorum observation. It neither grants
 // material authorization nor proves that every voter process is closed.
 // local is this member's own configuration: where its database and log are.
-func newClosedFactsEnrollmentServer(bundle *enrollmentBundle, session joinedRaftSession, local Config, log *slog.Logger) (*enrollmentServer, error) {
+// hold says whether the member awaits a cluster upgrade; nil never does.
+func newClosedFactsEnrollmentServer(bundle *enrollmentBundle, session joinedRaftSession, local Config, log *slog.Logger, hold *clusterUpgradeHold) (*enrollmentServer, error) {
 	requests := newMaterialRequestTracker()
 	router := chi.NewRouter()
 	if err := registerMemberObservation(router, bundle, session, requests, nil, local, log); err != nil {
 		return nil, err
 	}
-	registerClosedMaterialUnavailable(router, bundle, session, requests)
+	registerClosedMaterialUnavailable(router, bundle, session, requests, hold)
 	config := bundle.tls.Clone()
 	config.ClientAuth = tls.RequireAndVerifyClientCert
 	server, err := newEnrollmentServer(bundle.info.ListenAddress, router, config, log)

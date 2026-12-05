@@ -200,6 +200,7 @@ func (a *App) retryStartupRead(ctx context.Context, step string, op func() error
 func (a *App) waitForClusterUpgrade(ctx context.Context, announced *bool) bool {
 	if a.businessHTTP != nil {
 		a.businessHTTP.clusterUpgrade.Store(true)
+		a.businessHTTP.hold.awaitSchema()
 	}
 	if !*announced {
 		*announced = true
@@ -269,8 +270,10 @@ func (a *App) prepareJoinedMaterialRuntime(ctx context.Context) error {
 			return err
 		}
 		if a.businessHTTP != nil {
-			// A phase other than serving is a cluster upgrade under way.
+			// A phase other than serving is a cluster upgrade under way. Its
+			// end reopens: the refusals until business opens still say so.
 			a.businessHTTP.clusterUpgrade.Store(phase.Phase != store.MaintenanceServing)
+			a.businessHTTP.hold.observePhase(phase.Phase, processMaterialProofTiming().window())
 		}
 		if phase.Phase != store.MaintenanceServing {
 			// Keep the report fresh until the upgrade finishes.
