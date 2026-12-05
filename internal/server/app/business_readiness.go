@@ -128,6 +128,18 @@ func (g *businessHandlerGate) readinessCurrent(r *http.Request, active *business
 	return valid, reason
 }
 
+// proofReady is the readiness rule on the member's proof as readyz applies
+// it before its business read, without the read: the proof is valid with
+// at least the readiness margin left, and no grace window holds. A gate that
+// requires no proof, and nil, have no rule.
+func (g *businessHandlerGate) proofReady() bool {
+	if g == nil || !g.materialRequired.Load() {
+		return true
+	}
+	ready, _, _ := g.readiness(g.materialEligibility.Load())
+	return ready
+}
+
 // readiness is the readiness rule as the gate reads it: the proof's readiness
 // on the current result, refused with proof_expired while the closed member's
 // proof-expiry grace window holds, as admission is.

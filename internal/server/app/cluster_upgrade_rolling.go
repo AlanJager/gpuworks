@@ -116,6 +116,19 @@ func (f *memberForward) askBuild(ctx context.Context, member uint64) (string, bo
 // closed member and its generations share one.
 type memberRoute struct{ current atomic.Pointer[memberForward] }
 
+// followMemberRoute has the gate read route, the member route of whichever
+// generation serves: the progress document counts the builds it reaches,
+// and business it refuses on the forward path is not open. Nil does nothing.
+func (g *businessHandlerGate) followMemberRoute(route *memberRoute) {
+	if route == nil {
+		return
+	}
+	g.route = route
+	if g.upgradeProgress != nil {
+		g.upgradeProgress.builds = route.builds
+	}
+}
+
 // builds is the progress document's look at the other members' builds:
 // this member counts as running its own build. ok is false while no route
 // serves or the route cannot ask the others yet.

@@ -245,7 +245,8 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		m.gate.upgradeProgress = newClusterUpgradeProgress(&fakeUpgradeProgress{status: upgradeFacts(phase, 1, 1)})
 		m.hub = hub.New(st, log)
 		business := &App{store: st, hub: m.hub, log: log, memberState: memberState{materialEligibility: eligibility}}
-		m.runtime = &memberRuntime{business: business, borrowed: true, refusals: refusals}
+		m.runtime = &memberRuntime{business: business, borrowed: true, refusals: refusals, route: &memberRoute{}, gate: m.gate}
+		m.gate.followMemberRoute(m.runtime.route)
 		business.ha = m.runtime
 		// The member's answers come from the router, as New wires them.
 		assets := newChainEntryAssets(t, business)

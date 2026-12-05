@@ -71,15 +71,39 @@ func (f *memberForward) leaderUnreachable(leader uint64) bool {
 // known leader it does nothing; business is refused further on and
 // readiness stays as it is (an election takes every member's leader away).
 func (f *memberForward) refuseUnreachableLeader(w http.ResponseWriter, r *http.Request) bool {
-	if !f.routed() {
-		return false
-	}
-	leader, known := f.observedLeader()
-	if !known || leader == f.memberID() || !f.leaderUnreachable(leader) {
+	if !f.routeDown() {
 		return false
 	}
 	f.refusals.refuse(w, r, refusalLeaderUnreachable)
 	return true
+}
+
+// routeDown reports that this member does not lead and its route to the
+// leader it observes is judged down.
+func (f *memberForward) routeDown() bool {
+	if !f.routed() {
+		return false
+	}
+	leader, known := f.observedLeader()
+	return known && leader != f.memberID() && f.leaderUnreachable(leader)
+}
+
+// businessRefusal is the refusal readiness and business both get on the
+// public listener from this member's forward path, before either is served:
+// leader_unreachable while the route to the leader is down, clock_skew while
+// the clock verdict is closed; empty otherwise. The member's own answers
+// (member health, upgrade progress) read it, so they do not say ready while
+// readiness refuses (GWKS-674). Nil has none.
+func (f *memberForward) businessRefusal() string {
+	switch {
+	case f == nil:
+		return ""
+	case f.routeDown():
+		return refusalLeaderUnreachable
+	case f.closedClock() != nil:
+		return refusalClockSkew
+	}
+	return ""
 }
 
 // serveReach is the leader's end of the probe, after the peer's admission.

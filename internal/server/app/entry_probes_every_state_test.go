@@ -150,18 +150,7 @@ var entryCells = map[string][]string{
 // for yet, with the ticket or ADR whose change closes them. It must name
 // exactly the cells one of whose state x path pairs is a gap, so a change
 // that moves a pair into the table moves its cells out of here.
-var entryOpenCells = map[string]string{
-	// The member's own answers (P3, P4) say ready while readiness refuses
-	// on its forward path or inside its proof margin.
-	"E3/P3": "GWKS-674", "E3/P4": "GWKS-674", "E3r/P3": "GWKS-674", "E3r/P4": "GWKS-674",
-	"E4/P3": "GWKS-674", "E4s/P3": "GWKS-674", "E6a/P3": "GWKS-674", "E6a/P4": "GWKS-674",
-	"E6l/P3": "GWKS-674", "E6l/P4": "GWKS-674", "E6m/P3": "GWKS-674", "E6m/P4": "GWKS-674",
-	"E7/P3": "GWKS-674", "E7x/P3": "GWKS-674", "E8/P3": "GWKS-674", "E8f/P3": "GWKS-674",
-	"E9/P3": "GWKS-674", "E9/P4": "GWKS-674", "E9s/P3": "GWKS-674", "E10/P3": "GWKS-674",
-	"E10/P4": "GWKS-674", "E10x/P3": "GWKS-674", "E10x/P4": "GWKS-674",
-	"E11/P3": "GWKS-674", "E11/P4": "GWKS-674", "E13/P3": "GWKS-674", "E13/P4": "GWKS-674",
-	"E14/P3": "GWKS-674", "E14/P4": "GWKS-674", "E15/P3": "GWKS-674", "E17c/P4": "GWKS-674",
-}
+var entryOpenCells = map[string]string{}
 
 // entryGap names the open work a cell waits for when one of its states has
 // no table cell for one of its paths, and "" when every state has one.

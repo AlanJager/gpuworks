@@ -102,14 +102,8 @@ func (f *memberForward) logMemberClockEdge(previous, next *memberClock) {
 // CLUSTER_CLOCK_SKEW. The leader never refuses for its own clock. Without a
 // known leader the verdict stands: no probe runs to age it.
 func (f *memberForward) refuseClockSkew(w http.ResponseWriter, r *http.Request) bool {
-	if !f.routed() {
-		return false
-	}
-	if leader, known := f.observedLeader(); known && leader == f.memberID() {
-		return false
-	}
-	clock := f.clock.Load()
-	if !clock.closed() {
+	clock := f.closedClock()
+	if clock == nil {
 		return false
 	}
 	f.refusals.mark(w, r, refusalClockSkew)
@@ -121,6 +115,21 @@ func (f *memberForward) refuseClockSkew(w http.ResponseWriter, r *http.Request) 
 		"this member's clock differs from the cluster leader's beyond the limit; the request was not processed",
 		map[string]any{"offset_ms": clock.offset.Milliseconds(), "limit_ms": memberClockCloseAfter.Milliseconds()}))
 	return true
+}
+
+// closedClock is the clock verdict this member, not leading, refuses for;
+// nil while it does not.
+func (f *memberForward) closedClock() *memberClock {
+	if !f.routed() {
+		return nil
+	}
+	if leader, known := f.observedLeader(); known && leader == f.memberID() {
+		return nil
+	}
+	if clock := f.clock.Load(); clock.closed() {
+		return clock
+	}
+	return nil
 }
 
 // clockAnswer is the clock offset the member health answers carry: nil on
