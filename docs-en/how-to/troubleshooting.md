@@ -1376,6 +1376,7 @@ See [Sleep / Wake](sleep-wake.md).
 | `WAKE_GPU_HELD_OUTSIDE` | 409 | A process outside the platform holds the card, so the platform cannot see its usage and does not allow the wake (waiting and yielding do not help either). `params` as above, and `refused[].held_outside` is true. Release that process on the node and retry; see [Card Is in Use by Processes Outside the Platform](#卡被平台外进程占用) |
 | `WAKE_YIELD_BLOCKED` | 409 | A yielding wake cannot be done and nothing changed: `params.occupants` includes a deployment that cannot sleep, the last awake role of a PD deployment, or a process outside the platform. Wait for room instead, or deal with the occupants by hand |
 | `SLEEP_HOST_MEMORY_INSUFFICIENT` | 409 | An L1 sleep moves the weights into host memory, and the available memory minus the headroom (the larger of 5% of total memory and 4 GiB) cannot hold them. `params` contains `node`, `need_gib`, and `available_gib`; use L2 |
+| `SLEEP_MEMORY_LIMIT_INSUFFICIENT` | 409 | The instance runs under a container memory limit, and the share of the weights an L1 sleep moves into its engine plus the CPU KV tier it already holds and the engine process's own memory (no engine states it yet, so it counts as 0) exceeds the limit, so the container would be killed for memory. `params` contains `node`, `limit_gib`, and `need_gib`; use L2 or raise the deployment's memory limit |
 | `SCHEDULE_INVALID` | 400 | A field of the schedule is invalid: `params.field` and `params.reason` say which (weekdays, the `HH:MM` time format, sleep level, replica count 1–32, action) |
 | `SCHEDULE_TIMEZONE_UNKNOWN` | 400 | The server does not know the time zone name; use an IANA name (such as `Asia/Shanghai`), or leave it empty for the server's time zone |
 | `SCHEDULE_REPLICAS_MANUAL_PLACEMENT` | 400 | A multi-node or PD deployment placed by hand cannot have its replica count scheduled; switch it to automatic placement first with `PUT /deployments/{id}/placement-mode`. For an entry written before the deployment was switched to manual placement, the entry fails when due and records `SCHEDULE_ACTION_FAILED` |
@@ -1693,7 +1694,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 1cfd1818dcb0d63cfe78faed02a20b69636a8989edf6fc03afe4006a8fe78d5d ### Retry After Fixing the Cause -->
 <!-- translation-source-sha256: 47217fc2724181924cb3f2b10bc637f8222a5512c81e00d6f347ac22e221f005 ## Gateway Returns 401, 404, or 503 -->
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
-<!-- translation-source-sha256: e5eec969d0b7f580954de002573c35f8609768cfea2feb69ed520216dd7bd181 ## Sleep / Wake Failure -->
+<!-- translation-source-sha256: 4fa4e5b7681d64a68fd49a0f9ce81c1d52562e205bb3e232db5598c99dd90b5a ## Sleep / Wake Failure -->
 <!-- translation-source-sha256: 6bed70deff3f0668d6c10fbbf64777d85d384d8c080f53cef873e0f3e0a97a34 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
 <!-- translation-source-sha256: 96ed37d6947f20add6ccdbc4b3bc793162ca81cf119771342c205b9cb01db5e4 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->

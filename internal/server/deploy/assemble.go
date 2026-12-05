@@ -319,7 +319,7 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
 	}
 	var resourceWarnings []messages.Warning
-	launch.Resources, resourceWarnings, err = launchResources(input.Resources, params, launch.ShmBytes, kvCPUTier,
+	launch.Resources, resourceWarnings, err = launchResources(input.Resources, input.Engine.Name(), params, launch.ShmBytes, kvCPUTier,
 		launchCPUOffloadBytes(input.Engine, params.Quick, command, overrides))
 	if err != nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
