@@ -78,9 +78,12 @@
 #                                   （patches/vllm_dtk/001），且 mooncake 在位
 #                 mooncake_hybrid   GDN/Mamba 混合模型的 vllm-mooncake PD 补丁在位
 #                                   （patches/vllm_dtk/002、003、004），且 mooncake_load_errors 成立
-#                 systemone         System One 决策模型线的 Python 栈：Python >= 3.12，torch、
-#                                   transformers 与 laya 是 args 钉的版本，Qwen3_5ForConditionalGeneration
-#                                   与 laya.load 可取
+#                 systemone         System One 决策模型线（Intern-Decision、Laya、Qwen-Audio-Jev）的
+#                                   Python 栈：Python >= 3.12，torch、transformers 与 laya 是 args 钉的
+#                                   版本，Qwen3_5ForConditionalGeneration 与 laya.load 可取，Qwen-Audio-Jev
+#                                   三个 checkpoint 模块（configuration_jev、audio_jev、modeling_jev）
+#                                   按模块路径 import 的类都能按原路径 import（清单见
+#                                   shared/assert_requires.sh 的 SYSTEMONE_JEV_IMPORTS）
 #   base_requires_clean_history
 #               true = 该 base 的 image history 里有内网凭据，必须先用
 #               prepare-base.sh 在 base 这一层压掉 history，再以干净 base 构建；
@@ -516,7 +519,9 @@ items:
   # NVIDIA：System One 决策模型（目录引擎 callable）
   # -----------------------------------------------------------------------
   # Intern-Decision、Laya 等决策模型没有 vLLM / SGLang 实现：Intern-Decision 的推理代码随权重仓库走原生
-  # Transformers，Laya 的是 PyPI 包 laya。本档只装它们共用的 Python 栈；adapter（gpuworks_serve.py +
+  # Transformers，Laya 的是 PyPI 包 laya。Qwen-Audio-Jev（Tiny / 35B）的 callable 模板也复用本档，
+  # 它的三个 checkpoint 模块（configuration_jev.py、audio_jev.py、modeling_jev.py）随权重仓库，从
+  # transformers 按模块路径 import Qwen3 / Qwen3.5 / Qwen3.5-MoE 的类，requires: systemone 一并断言。本档只装它们共用的 Python 栈；adapter（gpuworks_serve.py +
   # systemone_adapter.py / laya_adapter.py）随推理模板的 assets 发布。引擎版本 1.0 是这条线自己的配方版本，torch / transformers 的实际版本见 args 与镜像的
   # /opt/gpuworks/image.json。
 
