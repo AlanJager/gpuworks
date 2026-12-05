@@ -82,8 +82,8 @@ func forwardedRequest(r *http.Request) (*http.Request, error) {
 		// An agent connection that came over the member route: a relay's
 		// control-plane end, with the identity it gave the agent (none for
 		// a single-lane one), or a data lane forwarded byte for byte. The
-		// leader checks the first itself and pings the second while it
-		// retires (ADR 0110 decision 10). A member that routes agents
+		// leader checks the first itself and pings the second while it is
+		// current and while it retires (ADR 0110 decision 10). A member that routes agents
 		// always relays their control connection (wrap), so a ctrl
 		// connect without the session header here is a relay's
 		// single-lane one; one forwarded as is would be the agent's own,

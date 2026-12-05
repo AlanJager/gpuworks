@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/hub"
 )
 
 // A connection on the member route carries business forwarded to the leader,
@@ -151,4 +152,14 @@ func (s *memberRouteConns) closeAll() int {
 		_ = conn.Close()
 	}
 	return len(conns)
+}
+
+// memberRouteConnContext starts the context of one connection the member
+// route accepted: its authorization, decided once (memberPeer), and the
+// connection itself, of which the leader's check of a data lane forwarded on
+// it reads how much the forwarding member acknowledged, to tell a slow push
+// from a cut path (ADR 0110 decision 10.6).
+func memberRouteConnContext(ctx context.Context, conn net.Conn) context.Context {
+	ctx = context.WithValue(ctx, memberPeerKey{}, &memberPeer{})
+	return hub.WithRelayedConn(ctx, conn)
 }

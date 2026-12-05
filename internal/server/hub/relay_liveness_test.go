@@ -46,9 +46,12 @@ type routeCut struct {
 	entry  *httptest.Server
 	f, g   *memberLeg
 	via    atomic.Pointer[memberLeg]
-	uuid   string
-	token  string
-	parked chan string
+	// dataVia, when set, is the member the entry hands the agent's data lane
+	// to, whatever via says for its control connection.
+	dataVia atomic.Pointer[memberLeg]
+	uuid    string
+	token   string
+	parked  chan string
 	// dial is the address the agent dials, the entry unless a test puts a
 	// path in front of it.
 	dial string
@@ -101,6 +104,10 @@ func newRouteCut(t *testing.T) *routeCut {
 	c.f, c.g = c.newLeg(), c.newLeg()
 	c.via.Store(c.f)
 	c.entry = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if leg := c.dataVia.Load(); leg != nil && r.URL.Query().Get("lane") == proto.LaneData {
+			leg.data.ServeHTTP(w, r)
+			return
+		}
 		leg := c.via.Load()
 		if leg == nil {
 			// The entry hands the agent to the leader itself: no member
@@ -266,7 +273,7 @@ func TestLeaderEndsARelayedSessionWhoseMemberRouteStopsCarrying(t *testing.T) {
 	phase("session with its lane")
 	ctrlTick := func(d int64) func(*livenessTick) bool {
 		return func(k *livenessTick) bool {
-			return k.s == old && k.checked == old.ysess && k.d == time.Duration(d)
+			return k.s == old && k.checked == old.ysess && k.check == checkRelayedSession && k.d == time.Duration(d)
 		}
 	}
 
@@ -386,7 +393,9 @@ func TestRetiringLaneOnACutMemberRouteClosesWhenItStopsAnswering(t *testing.T) {
 		t.Fatalf("the old session ended as %q, want %q", got, retireSessionReplaced)
 	}
 	laneTick := func(d int64) func(*livenessTick) bool {
-		return func(k *livenessTick) bool { return k.s == old && k.checked == oldLane && k.d == time.Duration(d) }
+		return func(k *livenessTick) bool {
+			return k.s == old && k.checked == oldLane && k.check == checkRetiringLane && k.d == time.Duration(d)
+		}
 	}
 	c.clock.await(t, laneTick(livenessPingInterval.Load()), "the retiring lane's first ping").fire()
 	if oldLane.IsClosed() {
@@ -425,6 +434,7 @@ type livenessTick struct {
 	clock   *livenessClock
 	s       *Session
 	checked *yamux.Session
+	check   livenessCheck
 	d       time.Duration
 	c       chan time.Time
 }
@@ -433,8 +443,8 @@ func newLivenessClock() *livenessClock {
 	return &livenessClock{added: make(chan struct{}), asked: map[*yamux.Session]int{}}
 }
 
-func (k *livenessClock) after(s *Session, checked *yamux.Session, d time.Duration) (<-chan time.Time, func() bool) {
-	tick := &livenessTick{clock: k, s: s, checked: checked, d: d, c: make(chan time.Time, 1)}
+func (k *livenessClock) after(s *Session, checked *yamux.Session, check livenessCheck, d time.Duration) (<-chan time.Time, func() bool) {
+	tick := &livenessTick{clock: k, s: s, checked: checked, check: check, d: d, c: make(chan time.Time, 1)}
 	k.mu.Lock()
 	k.asked[checked]++
 	if k.lapse != nil && k.lapse(tick) {

@@ -142,8 +142,7 @@ func TestAForwardInFlightOnACutRouteGetsA503(t *testing.T) {
 	cut := time.Now()
 	// Judged down after memberReachFailuresDown failed probes, each waiting
 	// out its timeout, the first up to one interval after the cut.
-	tier := cluster.ProcessStorageTier()
-	bound := tier.Stretch(memberReachInterval) + memberReachFailuresDown*tier.Stretch(memberReachTimeout) + tier.Stretch(memberReachInterval) + 2*time.Second
+	bound := memberReachInterval + memberReachFailuresDown*memberReachTimeout + memberReachInterval + 2*time.Second
 	var a answer
 	select {
 	case a = <-answered:
