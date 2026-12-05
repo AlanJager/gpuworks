@@ -31,7 +31,6 @@ func tcpLegOf(conn net.Conn) func() (legReading, bool) {
 	if err != nil {
 		return nil
 	}
-	sndWndEnd := uint32(unsafe.Offsetof(unix.TCPInfo{}.Snd_wnd) + unsafe.Sizeof(unix.TCPInfo{}.Snd_wnd))
 	return func() (legReading, bool) {
 		var info unix.TCPInfo
 		size := uint32(unsafe.Sizeof(info))
@@ -42,11 +41,22 @@ func tcpLegOf(conn net.Conn) func() (legReading, bool) {
 		}); err != nil || errno != 0 {
 			return legReading{}, false
 		}
-		r := legReading{lastAck: time.Duration(info.Last_ack_recv) * time.Millisecond}
-		if size >= sndWndEnd {
-			r.windowKnown = true
-			r.shutAndAnswered = info.Snd_wnd == 0 && info.Probes == 0
-		}
-		return r, true
+		return legFromTCPInfo(&info, size), true
 	}
+}
+
+// tcpInfoSndWndEnd is how much of struct tcp_info a kernel must copy for
+// tcpi_snd_wnd to be in it (Linux 6.2 and later).
+var tcpInfoSndWndEnd = uint32(unsafe.Offsetof(unix.TCPInfo{}.Snd_wnd) + unsafe.Sizeof(unix.TCPInfo{}.Snd_wnd))
+
+// legFromTCPInfo reads a TCP_INFO the kernel filled size bytes of. A kernel
+// before 6.2 copies less than tcpi_snd_wnd: the window is then not known,
+// and a shut window never counts as the peer answering.
+func legFromTCPInfo(info *unix.TCPInfo, size uint32) legReading {
+	r := legReading{lastAck: time.Duration(info.Last_ack_recv) * time.Millisecond}
+	if size >= tcpInfoSndWndEnd {
+		r.windowKnown = true
+		r.shutAndAnswered = info.Snd_wnd == 0 && info.Probes == 0
+	}
+	return r
 }
