@@ -82,7 +82,6 @@ func (s *storageStalls) observe(fields []roleField) {
 	}
 	over := !coveredBy(timeout, max(logWrite, loopLate))
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.now()
 	minute := s.minuteAt(now)
 	slot := &s.slots[minute%stallsWindowMinutes]
@@ -94,7 +93,9 @@ func (s *storageStalls) observe(fields []roleField) {
 		slot.logWrite, slot.loopLate = max(slot.logWrite, logWrite), max(slot.loopLate, loopLate)
 		s.electionTimeout = timeout
 	}
-	s.evaluateLocked(now)
+	r, change := s.evaluateLocked(now)
+	s.mu.Unlock()
+	s.logChange(change, r)
 }
 
 // coveredBy is the tier rule on the timeout a record names: the database runs
@@ -130,13 +131,36 @@ type StorageStallsReport struct {
 
 func (s *storageStalls) report() StorageStallsReport {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.evaluateLocked(s.now())
+	r, change := s.evaluateLocked(s.now())
+	s.mu.Unlock()
+	s.logChange(change, r)
+	return r
+}
+
+// stallsChange is how one evaluation moved the warning.
+type stallsChange int
+
+const (
+	stallsUnchanged stallsChange = iota
+	stallsFired
+	stallsCleared
+)
+
+// logChange logs a move of the warning, outside the window's lock: a slow
+// log handler must not hold up healthz or the listener question.
+func (s *storageStalls) logChange(change stallsChange, r StorageStallsReport) {
+	switch change {
+	case stallsFired:
+		s.log().Warn("cluster database storage stalls past the storage tier", stallsLogAttrs(r)...)
+	case stallsCleared:
+		s.log().Info("cluster database storage stalls cleared", stallsLogAttrs(r)...)
+	}
 }
 
 // evaluateLocked lets the minutes that have left the window go, by the clock
 // and not by the records (a quiet minute has none), and moves the warning.
-func (s *storageStalls) evaluateLocked(now time.Time) StorageStallsReport {
+// The caller logs the move once it has let the lock go.
+func (s *storageStalls) evaluateLocked(now time.Time) (StorageStallsReport, stallsChange) {
 	current := s.minuteAt(now)
 	r := StorageStallsReport{WindowMinutes: stallsWindowMinutes, ElectionTimeout: s.electionTimeout}
 	for _, slot := range s.slots {
@@ -146,19 +170,18 @@ func (s *storageStalls) evaluateLocked(now time.Time) StorageStallsReport {
 		r.OverMinutes++
 		r.LogWriteMax, r.LoopLateMax = max(r.LogWriteMax, slot.logWrite), max(r.LoopLateMax, slot.loopLate)
 	}
+	change := stallsUnchanged
 	switch {
 	case !s.firing && r.OverMinutes >= stallsFireMinutes:
-		s.firing, s.since = true, now
-		s.log().Warn("cluster database storage stalls past the storage tier", stallsLogAttrs(r)...)
+		s.firing, s.since, change = true, now, stallsFired
 	case s.firing && r.OverMinutes == 0:
-		s.firing = false
-		s.log().Info("cluster database storage stalls cleared", stallsLogAttrs(r)...)
+		s.firing, change = false, stallsCleared
 	}
 	r.Firing, r.Since = s.firing, s.since
 	if !r.Firing {
 		r.Since = time.Time{}
 	}
-	return r
+	return r, change
 }
 
 // stallsLogAttrs are the warning's parameters for the log line. The tier the

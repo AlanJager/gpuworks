@@ -113,6 +113,16 @@ func TestForMembersCoversTheLongestStallFromTheFastestTier(t *testing.T) {
 	if to, steps, ok = ForMembers([]Tier{SlowStorage}, 2543*time.Millisecond); ok || to != "" || steps != nil {
 		t.Fatalf("too long: %s %v %v", to, steps, ok)
 	}
+	// A member that already records a slower tier is not sent back: the
+	// recorded tier is the target. A faster recorded tier changes nothing.
+	to, steps, ok = ForMembers([]Tier{SlowStorage}, 1700*time.Millisecond, at(160))
+	if !ok || to != at(160) || !reflect.DeepEqual(steps, []Tier{at(160)}) {
+		t.Fatalf("recorded slower: %s %v %v", to, steps, ok)
+	}
+	to, steps, ok = ForMembers([]Tier{SlowStorage}, 2252*time.Millisecond, at(160))
+	if !ok || to != at(190) || !reflect.DeepEqual(steps, []Tier{at(160), at(190)}) {
+		t.Fatalf("recorded faster: %s %v %v", to, steps, ok)
+	}
 	// Members whose running tier is unknown: the tier alone.
 	if to, steps, ok = ForMembers(nil, 1900*time.Millisecond); !ok || !reflect.DeepEqual(steps, []Tier{to}) {
 		t.Fatalf("no running tier: %s %v %v", to, steps, ok)

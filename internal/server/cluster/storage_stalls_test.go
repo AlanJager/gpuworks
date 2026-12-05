@@ -176,3 +176,31 @@ func TestStorageStallsReadTheRecordedTierOnlyWhileWarning(t *testing.T) {
 		t.Fatalf("firing: %+v, recorded tier read %d times", w, reads)
 	}
 }
+
+// A move of the warning is logged once the window's lock is let go: the log
+// handler here reads the window, which would wait forever under the lock.
+func TestStorageStallsLogOutsideTheLock(t *testing.T) {
+	clock := &stallsClock{at: time.Date(2026, 12, 5, 9, 0, 30, 0, time.UTC)}
+	var s *storageStalls
+	var logs bytes.Buffer
+	s = newStorageStalls(clock.now, func() *slog.Logger {
+		_ = s.report()
+		return slog.New(slog.NewTextHandler(&logs, nil))
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range stallsFireMinutes {
+			s.observe(healthRecord("election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3"))
+			clock.advance(time.Minute)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("logging the warning waited for the window's lock")
+	}
+	if !strings.Contains(logs.String(), "storage stalls past the storage tier") {
+		t.Fatalf("no warning logged: %s", logs.String())
+	}
+}

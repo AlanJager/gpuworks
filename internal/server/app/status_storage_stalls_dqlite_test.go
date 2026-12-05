@@ -54,14 +54,15 @@ func TestStatusReportWordsEachMembersStorageStalls(t *testing.T) {
 	}
 
 	// A member that needs only a restart still needs the others on a tier
-	// that covers its stalls.
+	// that covers its stalls: the tier it records, not a faster one that
+	// would undo it.
 	recorded := &enrollment.ClusterStorageStalls{Code: messages.ErrorClusterStallsTierRecorded, Tier: "slow-storage", RecordedTier: "slow-storage@160ms",
 		ElectionTimeoutMS: 750, ThresholdMS: 600, LogWriteMaxMS: 1700, LoopLateMaxMS: 2, OverMinutes: 3, WindowMinutes: 15}
 	s = clusterStatus{id: 7, address: "10.0.0.7:9001", stalls: statusStalls{warning: recorded}}
 	b.Reset()
 	s.formatStorageStalls(&b)
 	if b.String() != "Storage stalls:\n  7 10.0.0.7:9001: In 3 of the last 15 minutes this member stalled longer than storage tier slow-storage allows (600 ms): log writes up to 1700 ms, main loop up to 2 ms late. It already records slow-storage@160ms, which covers that: restart this member.\n"+
-		"  Cluster: every member needs storage tier slow-storage@150ms: on each member in turn run cluster-storage-tier --set and restart it, going through slow-storage@150ms; or stop every member and use --offline to go to slow-storage@150ms at once.\n" {
+		"  Cluster: every member needs storage tier slow-storage@160ms: on each member in turn run cluster-storage-tier --set and restart it, going through slow-storage@160ms; or stop every member and use --offline to go to slow-storage@160ms at once.\n" {
 		t.Fatalf("recorded:\n%s", b.String())
 	}
 
@@ -102,7 +103,8 @@ func TestClusterStallsAdviceRollsFromTheFastestRunningTier(t *testing.T) {
 
 // The observation asks every member on the listener the leader reported for
 // it, bound to that member's key, and this member on its own; a member with
-// no listener to ask is unknown, not quiet.
+// no listener to ask, or whose database port does not answer, is unknown,
+// not quiet, and is not asked.
 func TestClusterObservationCarriesEachMembersStorageStalls(t *testing.T) {
 	previous := statusStallsAsk
 	t.Cleanup(func() { statusStallsAsk = previous })
@@ -119,25 +121,30 @@ func TestClusterObservationCarriesEachMembersStorageStalls(t *testing.T) {
 	s := clusterStatus{id: 7, address: "10.0.0.7:9001", enrollmentListen: "10.0.0.7:8443",
 		members: []statusMember{{id: 7, address: "10.0.0.7:9001", role: "voter", source: "live raft"},
 			{id: 8, address: "10.0.0.8:9001", role: "voter", source: "live raft"},
-			{id: 9, address: "10.0.0.9:9001", role: "voter", source: "live raft"}},
-		peers: []statusPeer{{id: 8, address: "10.0.0.8:9001", origin: "https://10.0.0.8:8443", key: "k8"}, {id: 9, address: "10.0.0.9:9001"}}}
+			{id: 9, address: "10.0.0.9:9001", role: "voter", source: "live raft"},
+			{id: 10, address: "10.0.0.10:9001", role: "voter", source: "live raft"}},
+		peers: []statusPeer{{id: 8, address: "10.0.0.8:9001", database: "open", origin: "https://10.0.0.8:8443", key: "k8"}, {id: 9, address: "10.0.0.9:9001"},
+			{id: 10, address: "10.0.0.10:9001", database: "connection refused", origin: "https://10.0.0.10:8443", key: "k10"}}}
 	s.observeStorageStalls(context.Background(), time.Second)
 	if want := []asked{{"https://10.0.0.7:8443", ""}, {"https://10.0.0.8:8443", "k8"}}; !reflect.DeepEqual(calls, want) {
 		t.Fatalf("asked %+v, want %+v", calls, want)
 	}
 	o := s.observation()
 	states := map[uint64]ClusterStallsState{}
+	var self ClusterObservedMember
 	for _, m := range o.Members {
 		states[m.ID] = m.StorageStalls
+		if m.Self {
+			self = m
+		}
 		if (m.StorageStalls == ClusterStallsWarning) != (m.Stalls != nil) {
 			t.Fatalf("member %d: %+v", m.ID, m)
 		}
 	}
-	if want := map[uint64]ClusterStallsState{7: ClusterStallsWarning, 8: ClusterStallsNone, 9: ClusterStallsUnknown}; !reflect.DeepEqual(states, want) {
+	if want := map[uint64]ClusterStallsState{7: ClusterStallsWarning, 8: ClusterStallsNone, 9: ClusterStallsUnknown, 10: ClusterStallsUnknown}; !reflect.DeepEqual(states, want) {
 		t.Fatalf("states = %v, want %v", states, want)
 	}
-	self := o.Members[0]
-	if self.Stalls.Code != messages.ErrorClusterStallsExceedTier || self.Stalls.Params.SuggestedTier != "slow-storage@160ms" ||
+	if self.Stalls == nil || self.Stalls.Code != messages.ErrorClusterStallsExceedTier || self.Stalls.Params.SuggestedTier != "slow-storage@160ms" ||
 		self.Stalls.Params.LogWriteMaxMS != 1900 || !self.Stalls.Since.Equal(time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC)) {
 		t.Fatalf("self warning = %+v", self.Stalls)
 	}

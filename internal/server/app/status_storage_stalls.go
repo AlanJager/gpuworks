@@ -69,6 +69,12 @@ func (s *clusterStatus) observeStorageStalls(ctx context.Context, timeout time.D
 			s.peers[i].stalls = statusStalls{unknown: "not asked"}
 			continue
 		}
+		// A member whose database port does not answer has no database
+		// process measuring, and asking it would only wait out the timeout.
+		if db := s.peers[i].database; db != "" && db != "open" {
+			s.peers[i].stalls = statusStalls{unknown: "not asked: its database is " + db}
+			continue
+		}
 		s.peers[i].stalls = statusStallsAsk(ctx, *s, s.peers[i].origin, s.peers[i].key, timeout)
 	}
 }
@@ -93,7 +99,8 @@ func stallsOf(answer statusStalls) (ClusterStallsState, *ClusterMemberStalls) {
 // stallsAdvice is the cluster's suggestion from the members' warnings. The
 // members must run one tier, so it is the tier that covers the longest stall
 // any warned member measured, whatever its code (a member that needs only a
-// restart still needs the others on its tier), reached from the fastest tier
+// restart still needs the others on its tier), or the slower tier a member
+// already records and waits to restart into, reached from the fastest tier
 // a warned member runs (storagetier.ForMembers). When no tier covers that
 // stall, the storage is too slow and no tier is named. nil while no member
 // warns.
@@ -102,7 +109,7 @@ func (s clusterStatus) stallsAdvice() *ClusterStallsAdvice {
 	for _, peer := range s.peers {
 		answers = append(answers, peer.stalls)
 	}
-	var running []storagetier.Tier
+	var running, recorded []storagetier.Tier
 	var longest time.Duration
 	warned := false
 	for _, answer := range answers {
@@ -115,11 +122,16 @@ func (s clusterStatus) stallsAdvice() *ClusterStallsAdvice {
 		if tier, err := storagetier.Parse(w.Tier); err == nil {
 			running = append(running, tier)
 		}
+		if w.Code == messages.ErrorClusterStallsTierRecorded {
+			if tier, err := storagetier.Parse(w.RecordedTier); err == nil {
+				recorded = append(recorded, tier)
+			}
+		}
 	}
 	if !warned {
 		return nil
 	}
-	suggested, steps, ok := storagetier.ForMembers(running, longest)
+	suggested, steps, ok := storagetier.ForMembers(running, longest, recorded...)
 	if !ok {
 		return &ClusterStallsAdvice{Code: messages.ErrorClusterStallsTooLongForAnyTier, LimitMS: storagetier.LongestCoveredStall().Milliseconds()}
 	}

@@ -3,6 +3,8 @@
 package cluster
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -92,5 +94,25 @@ exec 1>&-; exec sleep 60`)
 	}
 	if after := processStorageStalls.report(); after != before {
 		t.Fatalf("members with windows of their own reached the process window: %+v, was %+v", after, before)
+	}
+}
+
+// StartDatabase hands the window its configuration names to the database
+// process it starts. The process here reports another address, so the start
+// fails and stops it; its records are filed by then.
+func TestStartDatabaseFilesIntoTheWindowItsConfigurationNames(t *testing.T) {
+	fakeHelper(t, `printf 'gpuworks-raft: at=1 event=health trigger=interval election_timeout_ms=750 log_write_max_ms=1900 loop_late_max_ms=3\n' >&2
+echo '{"id":7,"address":"127.0.0.1:9777","protocol":1}'; exec 1>&-; exec sleep 60`)
+	before := processStorageStalls.report()
+	own, _, _ := newTestStalls(t)
+	cfg := DatabaseConfig{Dir: filepath.Join(t.TempDir(), "raft"), Address: "127.0.0.1:9001", Name: "gpuworks.db", stalls: own}
+	if _, err := StartDatabase(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "differs from configured address") {
+		t.Fatalf("err=%v", err)
+	}
+	if got := own.report(); got.OverMinutes != 1 || got.ElectionTimeout != 750*time.Millisecond || got.LogWriteMax != 1900*time.Millisecond {
+		t.Fatalf("named window: %+v, want the process's record", got)
+	}
+	if after := processStorageStalls.report(); after != before {
+		t.Fatalf("a process with a window of its own reached the process window: %+v, was %+v", after, before)
 	}
 }
