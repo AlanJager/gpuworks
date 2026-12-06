@@ -115,6 +115,7 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 其中 `/api/v1/events` 只通知哪些资源发生了变化，不携带资源对象；客户端收到通知后重新拉取相应资源。
 每个 agent 每分钟上报一次状态，对应 `node` 事件的 `reason` 为 `status`；同一条连接上这类事件每 5 秒最多推送一次：
 窗口内第一条立即推送，其余合并为窗口结束时的一条，`key` 为空。节点的其他变化（上下线、调度、删除等）不合并。
+`/api/v1/instances/{uuid}/logs` 打开时先推送容器最近 200 行，之后跟随新输出；实例所在节点的 agent 暂未连接时返回 503 并带 `Retry-After: 2`，客户端按它的秒数等待后重新打开。
 
 常规管理资源接口返回 `Content-Type: application/json` 时，请求带 `Accept-Encoding: gzip` 可启用 gzip 压缩。
 事件流、日志流、文件与镜像传输保持原样，WebSocket 升级不受影响。
@@ -2091,7 +2092,7 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/nodes/{uuid}/terminal` | 打开 Web 终端会话（WS upgrade；host 或 container target） | JWT(admin) |
+| GET | `/api/v1/nodes/{uuid}/terminal` | 打开 Web 终端会话（WS upgrade；host 或 container target）。会话结束时服务端发 `{"type":"exit","code":…}`；不是 Shell 自己退出时另带 `cause`（`{code, message}`，`message` 为英文 fallback）：`TERMINAL_AGENT_DISCONNECTED`（与节点 agent 的连接被切断）、`TERMINAL_ACCESS_ENDED`（会话期间调用方的登录或终端权限失效）、`TERMINAL_ACCESS_UNCHECKED`（服务端一时无法复核调用方的权限，不是拒绝）；空闲超时带 `reason`。没有 exit 就断开的连接是与控制面的连接中断 | JWT(admin) |
 | GET | `/api/v1/nodes/{uuid}/terminal/settings` | 该节点终端能力与限制（kill switch、并发上限等） | JWT(admin) |
 | GET | `/api/v1/terminal/sessions` | 终端会话审计记录（仅元数据，不留终端内容） | JWT(admin) |
 
