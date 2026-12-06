@@ -1,6 +1,6 @@
 # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling
 
-Date: 2026-12-04 · Status: Proposed (GWKS-291; the product owner accepted every recommendation of the design memo on 2026-12-04); decisions 8 and 9 are supplemented by "Amendment (2026-12-04)" at the end: a deployment's template snapshot carries the limits too and is migrated
+Date: 2026-12-04 · Status: Proposed (GWKS-291; the product owner accepted every recommendation of the design memo on 2026-12-04); decisions 8 and 9 are supplemented by "Amendment (2026-12-04)" at the end: a deployment's template snapshot carries the limits too and is migrated; the process overhead of decisions 4 and 11 is supplemented by "Amendment (2026-12-05)": it counts as 0 until the engine profile states it
 
 ## Background
 
@@ -137,9 +137,26 @@ Decisions 8 and 9 named only the template spec table `inference_specs`. A runnin
 
 Implementation split: part 2 is split into 2a (agent: driver enforcement, the capability and the reason codes; the server does not send limits yet, so nothing changes at runtime) and 2b (server: wiring into `ResolveLaunch`, the capability refusal, the `docker_args` migration including this amendment's snapshots, template export carrying the limits, the refusal of the managed options and of catalog import, and the benchmark environment record: today it carries `--memory`/`--cpus` out of the container args; once the limits are typed fields it takes the CPU and memory limits from the resolved limits instead of parsing container args. Under the [benchmark reporting standard](../dev/benchmark-reporting-standard.md) this is an observed fact and must not silently disappear). The `container_resources` field of the deployment create and edit requests (decision 12) goes in part 3 with the preview DTO. Both 2a and 2b merge before the next release cut.
 
-<!-- translation-source-sha256: e71af2dbb90b961205ff14377ee39c8fb852c7c4462d7b2e2dfe6bb90a35eb3e # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling -->
+## Amendment (2026-12-05): Process Overhead Counts as 0 Until the Engine Profile States It
+
+The `CONTAINER_MEMORY_LIMIT_TIGHT` warning of decision 4 and the L1 check of decision 11 both count "the process overhead from the engine profile", the engine process's own host memory (CUDA context, Python runtime, tokenizer and so on). The engine profiles have no such entry: no engine states it, the figure varies with engine version, parallelism and card model, and the repository has no figure with a stated basis.
+
+1. **Until the engine profile states it, the process overhead counts as 0** (chosen by the product owner on 2026-12-05).
+   - The figure has one source, `deploy.EngineProcessHostBytes(engine)`; the TIGHT warning and the L1 check both take it from there, and it currently returns `0` for every engine. On multiple nodes each rank counts a whole copy; it is not split across ranks.
+   - No estimate is filled in here: an estimate that is too high raises false TIGHT warnings and refuses L1 sleeps that would fit; one that is too low misses memory just as 0 does, while suggesting it was counted.
+2. **Consequence: both checks cover only the known parts.**
+   - TIGHT looks only at the refusal floor (CPU KV tier + `cpu_offload_gb`) plus the `/dev/shm` headroom; the L1 check looks only at the weight share + CPU KV tier.
+   - When the memory limit is only slightly above these known parts, there is no TIGHT warning and L1 is allowed, yet the container may still be OOM-killed while loading or in an L1 sleep. The instance then fails with `CONTAINER_OOM_KILLED` carrying `memory_limit_bytes` (decision 4); the explanation names the limit it was killed at, and the operator raises the limit or uses L2, as it says.
+   - The "Host Memory Check Before L1 Sleep" section of the "Sleep and Wake Operations" page and the `SLEEP_MEMORY_LIMIT_INSUFFICIENT` row of the "Sleep / Wake Failure" table on the "Troubleshooting Guide" page state that the engine process's own memory counts as 0 for now.
+3. **Withdrawal condition.**
+   - Once the engine profile gives a measured process host memory for an engine (per engine version, and per parallelism and card model where needed, with the method and source of the measurement), `EngineProcessHostBytes` returns that figure for the engine, both checks count it, and the docs drop "counts as 0" for that engine.
+   - When every built-in engine has a measured figure, this amendment is withdrawn. The measurement is tracked by GWKS-795.
+4. **Verification.** The `planning` table tests cover the process overhead pushing the need over the limit and each rank counting a whole process overhead on multiple nodes; the API's literal wire JSON asserts the code and parameters when L1 is refused.
+
+<!-- translation-source-sha256: 35fea50b17002febf9b034554b05ac5ab45e5c5730b707dbada434aec4331ad5 # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling -->
 <!-- translation-source-sha256: 4f8200a7578fe221a27e835b056136fec10f2adef305dcdd7e324a320048d123 ## Background -->
 <!-- translation-source-sha256: a83aba28bf2643b73951142bbaef41a45417e61375bd57a42734c3d8f4f090bf ## Decision -->
 <!-- translation-source-sha256: 27b27b66f9d9403471128bc3d845ff47adbc088be780b498789ea26335aeefbc ## Trade-offs -->
 <!-- translation-source-sha256: 043c5932cf5517775a4b8ec4ce95d22ddb3043f484685cae64e7b3597ff1047a ## Consequences -->
-<!-- translation-source-sha256: 738834a478115160ff800eb0077c1693c5d0bd834254b596a04d33dad7df14b8 ## Amendment (2026-12-04): The Deployment's Template Snapshot -->
+<!-- translation-source-sha256: 4b8bc69b5b2a4a9bc4021e48a737e94d0b724bd3ac5e62ff2578a4f8e01c3a42 ## Amendment (2026-12-04): The Deployment's Template Snapshot -->
+<!-- translation-source-sha256: 7544e0536bffb0f6a0e32475c3d98ecdfd8a4124b2cef58bf8f8d4233304669f ## Amendment (2026-12-05): Process Overhead Counts as 0 Until the Engine Profile States It -->
