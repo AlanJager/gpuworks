@@ -66,6 +66,9 @@ type materialEligibility struct {
 	// peerRecheck wakes the asking of the peers while a renewal is in
 	// flight (material_peer_recheck.go); nil when none is.
 	peerRecheck chan struct{}
+	// upgrade is told whether each renewal was blocked by a cluster upgrade
+	// (material_upgrade_block.go); nil tells nobody.
+	upgrade *clusterUpgradeHold
 }
 
 func newMaterialEligibility(now func() time.Time, prove func(context.Context) (bool, error), interval time.Duration) *materialEligibility {
@@ -364,7 +367,8 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 	e.proving.Store(true)
 	defer e.proving.Store(false)
 	stopRecheck := e.startPeerRecheck(proofCtx)
-	ready, err := e.prove(proofCtx)
+	peers := &renewalPeers{}
+	ready, err := e.prove(withRenewalPeers(proofCtx, peers))
 	stopRecheck()
 	peersAnswered, checkedAt := e.askPeersAfter(ctx, started, ready, err)
 	e.mu.Lock()
@@ -455,13 +459,15 @@ func (e *materialEligibility) Reprove(ctx context.Context) (bool, error) {
 		}
 		ready = false
 	}
-	onInvalidated, onOutcome := e.onInvalidated, e.onOutcome
+	onInvalidated, onOutcome, hold := e.onInvalidated, e.onOutcome, e.upgrade
 	e.mu.Unlock()
 	// An already-started callback must finish before the slot can admit a
 	// replacement proof; it may still be withdrawing the previous routes.
 	if !stopOnCancel() {
 		<-callbackDone
 	}
+	// Before the close it may cause, so that the close answers as it should.
+	e.noteRenewal(hold, peers, proved, verdict || refused)
 	if notifyInvalidated && onInvalidated != nil {
 		onInvalidated(closeCause)
 	}

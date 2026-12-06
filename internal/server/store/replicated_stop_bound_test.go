@@ -139,7 +139,7 @@ var stoppingWrites = map[string]func(*Store, string) error{
 // logs one summary with the counts.
 func TestAStoppingMembersWritesWithNoLeaderAreNotSent(t *testing.T) {
 	st, conn, logged := stoppingMember(t)
-	st.BoundForStop(time.Now())
+	st.BoundForStop(time.Now(), time.Now().Add(time.Hour))
 	conn.gaveUp.Store(true)
 	for name, write := range stoppingWrites {
 		err := write(st, name)
@@ -188,7 +188,7 @@ func TestAStoppingMembersWriteWhoseCommitLostTheLeaderHasAnUnknownOutcome(t *tes
 			t.Fatalf("a lost commit %s outside a stop returned %v, want the client's error as it is", name, err)
 		}
 	}
-	st.BoundForStop(time.Now())
+	st.BoundForStop(time.Now(), time.Now().Add(time.Hour))
 	before := usageRows(t, st)
 	for name, write := range stoppingWrites {
 		err := write(st, name)
@@ -209,7 +209,7 @@ func TestAStoppingMembersWriteWhoseCommitLostTheLeaderHasAnUnknownOutcome(t *tes
 // what lost its leader.
 func TestAStoppingMembersWritesWithALeaderKeepTheirOwnResults(t *testing.T) {
 	st, _, logged := stoppingMember(t)
-	st.BoundForStop(time.Now().Add(-time.Minute))
+	st.BoundForStop(time.Now().Add(-time.Minute), time.Now().Add(time.Hour))
 	for name, write := range stoppingWrites {
 		if err := write(st, name); err != nil {
 			t.Fatalf("a write %s with a leader during the stop: %v", name, err)
@@ -240,12 +240,12 @@ func TestStopBegunIsSetByBoundForStopOnly(t *testing.T) {
 	if st.StopBegun() {
 		t.Fatal("a store that never stopped reports a stop")
 	}
-	st.BoundForStop(time.Now())
+	st.BoundForStop(time.Now(), time.Now().Add(time.Hour))
 	if !st.StopBegun() {
 		t.Fatal("BoundForStop did not record the stop")
 	}
 	var none *Store
-	none.BoundForStop(time.Now())
+	none.BoundForStop(time.Now(), time.Now())
 	if none.StopBegun() {
 		t.Fatal("a nil store reports a stop")
 	}

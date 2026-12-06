@@ -34,10 +34,26 @@ const memberBusinessStopTimeout = memberHTTPShutdownTimeout + enrollmentShutdown
 // so with a majority the stop's writes (stop markers, lease releases, session
 // ends, final flushes) commit as usual. Without a majority they are given up,
 // logged and skipped, and the next start recovers from what the cluster
-// holds (ADR 0112, decision 9). It and the election window fit inside the
-// generation's stop bound, so that bound is not what ends a stop without a
-// majority.
+// holds (ADR 0112, decision 9).
 const memberStopWriteBudget = enrollmentShutdownTimeout
+
+// memberStopLeaderWaitEnd is how long after a requested stop begins any wait
+// for a database leader may last at all, the grace and the retry of
+// cluster.StopDeadline included. Each of those is a whole election timer,
+// seconds on a slow tier, and the drain makes its writes one after another,
+// so without this end a stop without a majority waits one timer per write
+// and runs out of the generation's bound. memberStopDrainReserve of that
+// bound is left for the drain's steps after the last wait (ADR 0112,
+// decision 9), so that bound is not what ends a stop without a majority.
+const memberStopLeaderWaitEnd = memberBusinessStopTimeout - memberStopDrainReserve
+
+// memberStopDrainReserve is the part of the generation's stop bound kept for
+// what the drain does after the end: per pool, at most one search that asks
+// for cluster.StopEndProbe (none was cut by the end), each wait returning
+// within cluster.StopCutLateness of its cut; calls that then fail at once;
+// and the steps that do not wait for a leader (accounting and metrics stop
+// on this member's own databases, the generation closes its own resources).
+const memberStopDrainReserve = 2 * time.Second
 
 // errStoppedMemberRun refuses a second Run of a member whose stop began: its
 // store gives up every wait for a database leader from then on, so the
@@ -271,21 +287,22 @@ func cancelAfter(parent context.Context, first func()) (context.Context, context
 	}
 }
 
-// memberStopWrites gives the member's store the stop's deadline when the stop
-// begins, or when the store is classified after that.
+// memberStopWrites gives the member's store the stop's deadline and end when
+// the stop begins, or when the store is classified after that.
 type memberStopWrites struct {
-	mu       sync.Mutex
-	store    *store.Store
-	deadline time.Time
+	mu            sync.Mutex
+	store         *store.Store
+	deadline, end time.Time
 }
 
 func (w *memberStopWrites) begin() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.deadline.IsZero() {
-		w.deadline = time.Now().Add(memberStopWriteBudget)
+		began := time.Now()
+		w.deadline, w.end = began.Add(memberStopWriteBudget), began.Add(memberStopLeaderWaitEnd)
 	}
-	w.store.BoundForStop(w.deadline)
+	w.store.BoundForStop(w.deadline, w.end)
 }
 
 func (w *memberStopWrites) bind(st *store.Store) {
@@ -293,6 +310,6 @@ func (w *memberStopWrites) bind(st *store.Store) {
 	defer w.mu.Unlock()
 	w.store = st
 	if !w.deadline.IsZero() {
-		st.BoundForStop(w.deadline)
+		st.BoundForStop(w.deadline, w.end)
 	}
 }

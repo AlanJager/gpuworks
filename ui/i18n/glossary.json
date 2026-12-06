@@ -2318,6 +2318,12 @@
       }
     },
     {
+      "term_en": "Storage Stall Warning",
+      "translations": {
+        "zh": "存储停顿告警"
+      }
+    },
+    {
       "term_en": "Key Information",
       "translations": {
         "zh": "令牌信息"

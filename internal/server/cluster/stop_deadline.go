@@ -32,19 +32,51 @@ var errStopCut = errors.New("stop deadline")
 // mark. A wait in the writer admission queue is cut only while that mark is
 // set, with the same timing: without it, the writer ahead is on a leader
 // (slow storage, say) or in a leader search the stop bounds, and a queue
-// wait cut then would drop a write the cluster could make. The zero value is
-// ready to use.
+// wait cut then would drop a write the cluster could make.
+//
+// The stop also has an end, after the deadline. A leader search still
+// waiting at the end is given up there, whatever grace or retry it would
+// still have, and records that there is no leader, so the queue waits behind
+// it end too and every wait that begins later is given up at once. A search
+// that begins after the end while no search has been given up asks for
+// StopEndProbe at most (a stop with a majority may still open a connection
+// then). The grace and the retry are whole election timers, seconds on a
+// slow tier, and a stop's drain makes its writes one after another: without
+// the end, a stop without a majority waits a timer per write and runs out of
+// the member's bound for the whole drain. The zero value is ready to use.
 type StopDeadline struct {
 	mu       sync.Mutex
 	deadline time.Time
-	begun    bool
+	// end is when every wait for a leader is given up, the queue's
+	// included; never before deadline.
+	end   time.Time
+	begun bool
 	// grace is the leader search a wait gets after the deadline; zero is
 	// leaderSearchGrace. retry is the search a leader search still gets once
 	// the stop found no leader; zero is leaderRetry.
 	grace, retry time.Duration
 	// leaderless is set when a leader search was cut: no leader was found
 	// for an election window past the deadline. A queue wait never sets it.
+	// It is cleared only through foundLeader.
 	leaderless atomic.Bool
+}
+
+// foundLeader records that a leader search got an answer, which shows there
+// is a leader whatever an earlier search concluded, and clears the mark;
+// once the end has passed the mark is never cleared. A search left behind
+// at a cut can answer much later, after a later search set the mark again,
+// and after the end each clear would let one more search ask for
+// StopEndProbe: a stop gets at most one such search per pool.
+func (d *StopDeadline) foundLeader() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.begun && !time.Now().Before(d.end) {
+		return
+	}
+	d.leaderless.Store(false)
 }
 
 // leaderRetry is how long a leader search still asks once the stop has
@@ -63,15 +95,17 @@ func leaderSearchGrace() time.Duration {
 	return longest
 }
 
-// Begin sets the deadline once; a later call changes nothing.
-func (d *StopDeadline) Begin(deadline time.Time) {
+// Begin sets the deadline and the end once; a later call changes nothing.
+// An end before the deadline, the zero time included, is the deadline: a
+// caller that wants no end of its own passes one far ahead.
+func (d *StopDeadline) Begin(deadline, end time.Time) {
 	if d == nil {
 		return
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !d.begun {
-		d.begun, d.deadline = true, deadline
+		d.begun, d.deadline, d.end = true, deadline, later(deadline, end)
 	}
 }
 
@@ -94,25 +128,44 @@ func (d *StopDeadline) cutAt(start time.Time, search bool) (time.Time, bool) {
 	if !d.begun {
 		return time.Time{}, false
 	}
-	if !search && !d.leaderless.Load() {
+	// The mark is read once: Connect clears it without the lock, and a queue
+	// wait must not be timed as a search because it changed in between.
+	leaderless := d.leaderless.Load()
+	if !search && !leaderless {
 		// A queue wait is cut only once a leader search has shown there is
 		// no leader: until then the writer ahead is on a leader, slow or
 		// not, or in a leader search the stop bounds, so the queue ends
-		// with it.
+		// with it. A search the end cuts shows it too, and the queue then
+		// ends.
 		return time.Time{}, false
 	}
-	if d.leaderless.Load() {
-		retry := d.retry
-		if retry <= 0 {
-			retry = leaderRetry()
-		}
-		return later(d.deadline, start.Add(retry)), true
+	retry := d.retry
+	if retry <= 0 {
+		retry = leaderRetry()
+	}
+	if leaderless {
+		return earlier(d.end, later(d.deadline, start.Add(retry))), true
 	}
 	grace := d.grace
 	if grace <= 0 {
 		grace = leaderSearchGrace()
 	}
-	return later(d.deadline, start.Add(grace)), true
+	at := earlier(d.end, later(d.deadline, start.Add(grace)))
+	if !start.Before(d.end) {
+		// Past the end with no search having found no leader, the stop may
+		// still have a majority: the search asks briefly before it is given
+		// up, and a pool that opens a connection then still reaches a leader
+		// that is there.
+		at = start.Add(min(retry, StopEndProbe))
+	}
+	return at, true
+}
+
+func earlier(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
 }
 
 func later(a, b time.Time) time.Time {
@@ -121,6 +174,18 @@ func later(a, b time.Time) time.Time {
 	}
 	return b
 }
+
+// StopEndProbe is the longest a leader search that begins after the stop's
+// end asks, while no search has found the cluster without a leader: long
+// enough for one attempt to reach a leader that is there, short enough to
+// fit the drain's reserve after the end.
+const StopEndProbe = 500 * time.Millisecond
+
+// StopCutLateness is how long after its cut a wait for a leader may still
+// take to return: the poll that notices the cut. A leader search returns at
+// its cut whatever the database client is doing (transactionSQLConnector.
+// Connect leaves the client's call to finish on its own).
+const StopCutLateness = stopPoll
 
 // stopPoll is how often a wait for a leader checks whether the stop has
 // reached it.
@@ -175,12 +240,13 @@ func (d *StopDeadline) boundLeaderWait(ctx context.Context, search bool) (bounde
 // BoundConnectsForStop begins the stop for a native pool's waits for a
 // leader (StopDeadline): its leader searches and its writer admission
 // queue, the ones already waiting included, whatever context their caller
-// gave. A pool that is not native has no such wait and is left as it is.
-func BoundConnectsForStop(pool *sql.DB, deadline time.Time) {
+// gave, from deadline on and none past end. A pool that is not native has no
+// such wait and is left as it is.
+func BoundConnectsForStop(pool *sql.DB, deadline, end time.Time) {
 	if pool == nil {
 		return
 	}
 	if owner, ok := pool.Driver().(interface{ stopDeadline() *StopDeadline }); ok {
-		owner.stopDeadline().Begin(deadline)
+		owner.stopDeadline().Begin(deadline, end)
 	}
 }

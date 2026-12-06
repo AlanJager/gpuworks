@@ -130,6 +130,9 @@ type roleTracker struct {
 	hadLeader bool
 	term      string // term of the leader this member has
 	ledBefore bool   // this member led and stopped leading since the last summary
+	// stalls receives every record, filed or not (storage_stalls.go); nil
+	// keeps none.
+	stalls *storageStalls
 }
 
 func newRoleTracker(log func() *slog.Logger) *roleTracker {
@@ -217,6 +220,9 @@ func (t *roleTracker) record(record string) {
 			continue
 		}
 		attrs = append(attrs, f.key, f.value)
+	}
+	if t.stalls != nil {
+		t.stalls.observe(fields)
 	}
 	log := t.log()
 	file, leftOut, decisiveLeftOut := t.admit(fields)
