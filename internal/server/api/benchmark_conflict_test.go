@@ -49,7 +49,7 @@ func newBenchmarkAdmission(t *testing.T, dsn string) *benchmarkAdmission {
 	return &benchmarkAdmission{
 		store:    st,
 		token:    token,
-		handlers: &apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer, AISecretbox: box, Benchmarks: BenchmarkHooks{ArtifactDir: t.TempDir()}}},
+		handlers: &apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer, AISecretbox: box, Benchmarks: BenchmarkHooks{ArtifactDir: benchmarkArtifactDir(t)}}},
 	}
 }
 
