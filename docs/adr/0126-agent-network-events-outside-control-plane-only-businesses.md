@@ -1,6 +1,6 @@
 # ADR 0126: 只由控制面回答的业务不随 agent 网络事件另做高可用保证；其中经 agent 会话的路由按 agent 路径的业务保证，由路由分类守护
 
-日期：2026-12-05 · 状态：已接受，尚未实施（三成员控制面集群高可用验证的边界；产品负责人 2026-12-06 接受）
+日期：2026-12-05 · 状态：已接受，决策 3 已实施（三成员控制面集群高可用验证的边界；产品负责人 2026-12-06 接受；决策 3 的检查 `scripts/sessionreach` 2026-12-07 起由 `make check-architecture` 运行）
 
 ## 背景
 
@@ -52,6 +52,8 @@
      - `call`：向 agent 会话或节点主机发送、等待或打开流，包括经 SSH 到节点主机（主机断网时同样不通）。例如 `CallNode`、`KickNode`、`NodeSync`、`ImageFetch`、`NodeInstaller`、`NodeRuntime.RestartRuntime`、`CardHealth.Detail`、`CatalogTemplates`（经网关探测实例）、`Diagnostics.StartBundle`、`AI.Ask` 与 `AI.ToolEnv`，以及 `Preparation` 里的重试缓存复制。
      - `none`：不经会话。例如 `AI.Available`、`AI.ModelFit`、`AI.InstanceFindings`、`Diagnostics.Bundles`、`Diagnostics.OpenBundle`、`AgentUpgrades.Service.BeginServerUpgrade`、`WakeHeld`（网关自己内存里挂起的请求）、`Terminal`（只用 store 做准入与审计）。
      初始归类按 `internal/server/app` 里的装配逐个核对实现得出。新增字段或方法不归类时测试失败（用反射列出 `Deps` 的全部字段，以及接口字段与具体类型字段的导出方法，与表比较），所以新的包装 hub 的依赖，无论是函数、接口还是具体类型，都不会漏掉。
+
+     2026-12-07 实施时补记：`Store`（`*store.Store`，八百多个方法）与 `Log`（`*slog.Logger`）不逐个列方法，在表里整体写作 `Store.*`、`Log.*` 归 `none`。store 包不能导入 hub（hub 导入 store，反过来是导入环），日志只写日志；检查断言整体归类的类型所在的包不导入 `internal/server/hub`，测试只允许这两个类型整体归类，其余具体类型仍逐个方法归组。
    - **整体使用一个字段时取它最强的组**：处理函数不调用方法、而是把字段本身当作值使用（作为参数传出、赋给变量或结构、对它做类型断言、取它的方法集）时，按这个字段所有方法中最强的组计（`call` 强于 `read` 强于 `none`）；经类型断言得到的方法同样如此，不另列。因此一个字段的方法跨组、又被整体传出时，按 `call` 计。现在就有这种情况：列表、就位汇总与仪表盘把整个 `Preparation` 传给 `deployment` 包，而 `Preparation` 里有调用节点的重试缓存复制。实施时先把重试缓存复制从 `Preparation` 移到已有的 `ModelTransfers` 接口上（它同样由控制器提供，整体归 `call`；只有 `POST /api/v1/models/{id}/nodes/{uuid}/cache/retry` 用到这个方法），`Preparation` 只剩读取方法，归 `read`。这样不新增 `Deps` 字段，不触动 `api_deps_fields` 预算。以后遇到同样的情况也这样把方法移到同组的接口上，不在检查里加例外。
    - **与 nil 比较不算使用**：处理函数里 `a.d.X != nil`、`a.d.X == nil` 这类判断依赖是否装配的比较，不算到达任何组；只有调用方法、或把字段当值传出、赋值、断言才算。所以「助手是否可用」「诊断是否可用」这类判断不会让只读路由到达 `call`。
    - 经一个返回整个字段的辅助函数取用时（例如 agent 升级的各路由经同一个函数取 `AgentUpgrades.Service`），按整体使用计，这些路由都至少到达 `read`；其中只读 store 的列表与详情因此归 `session_display`，这是预期的多报，不为它加例外。
