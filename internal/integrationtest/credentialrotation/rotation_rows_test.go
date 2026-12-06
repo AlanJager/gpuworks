@@ -8,7 +8,7 @@ import "testing"
 // work before the rotation, kept doing it across it, and does it afterwards
 // — on the rotated node too, with the token it was given.
 //
-//	go test ./internal/integrationtest/credentialrotation -run '^TestRotatingOneCredentialLeavesOtherBusinessesServing$' -count=1 -v
+//	go test ./internal/integrationtest/credentialrotation -run '^TestRotatingOneCredentialLeavesOtherBusinessesServing$' -count=1 -v -timeout 30m
 func TestRotatingOneCredentialLeavesOtherBusinessesServing(t *testing.T) {
 	w := newWorld(t)
 	rows := w.rows()

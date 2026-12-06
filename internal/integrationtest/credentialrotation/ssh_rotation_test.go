@@ -226,10 +226,12 @@ func (w *world) rowSSHKey() row {
 				t.Fatalf("probe of the server_dial node = %+v", probe)
 			}
 			onlyKey(t, dial, mark, oldFingerprint)
-			dialled = proxy.accepted.Load()
-			if dialled == 0 {
-				t.Fatal("the server_dial node is online without the server having dialled it")
+			// The server dials both lanes: the control lane and the data
+			// lane.
+			if !w.env.EventuallyNoFail(30*time.Second, func() bool { return proxy.accepted.Load() >= 2 }) {
+				t.Fatalf("the server dialled the two-lane server_dial node %d times", proxy.accepted.Load())
 			}
+			dialled = proxy.accepted.Load()
 		},
 		after: func(t *testing.T, r rotation) {
 			if r.oldFingerprint != oldFingerprint {
@@ -300,8 +302,9 @@ func (w *world) rowSSHKey() row {
 				t.Fatalf("recovery of the server_dial node = %+v", out)
 			}
 			onlyKey(t, dial, mark, r.newFingerprint)
-			if proxy.accepted.Load() <= dialled || !w.env.Hub().Online(dialUUID) {
-				t.Fatalf("the server_dial node was not dialled again: %d connections, %d before", proxy.accepted.Load(), dialled)
+			// Both lanes again.
+			if !w.env.EventuallyNoFail(30*time.Second, func() bool { return proxy.accepted.Load() >= dialled+2 }) || !w.env.Hub().Online(dialUUID) {
+				t.Fatalf("the server_dial node was not dialled again on both lanes: %d connections, %d before", proxy.accepted.Load(), dialled)
 			}
 		},
 	}
@@ -333,7 +336,10 @@ func (w *world) startServerDialAgent(t *testing.T, token, listen string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ag := agentapp.New(agentapp.Config{
 		Token: token, StateDir: w.t.TempDir(), Driver: driver, ForceDriver: "docker", ConnectMode: "server_dial", ListenAddr: listen,
-		Prober: testenv.NewFakeProber([]proto.GPUInfo{{Index: 0, UUID: "GPU-dial-0", Name: "A100", Vendor: "nvidia", PCIeBDF: "0000:02:00.0", MemoryTotalBytes: 80 << 30, Healthy: true}}),
+		// Two lanes, as the agent's command line defaults to: the server
+		// dials the data lane too.
+		DataLane: true,
+		Prober:   testenv.NewFakeProber([]proto.GPUInfo{{Index: 0, UUID: "GPU-dial-0", Name: "A100", Vendor: "nvidia", PCIeBDF: "0000:02:00.0", MemoryTotalBytes: 80 << 30, Healthy: true}}),
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	done := make(chan struct{})
 	go func() { defer close(done); _ = ag.Run(ctx) }()

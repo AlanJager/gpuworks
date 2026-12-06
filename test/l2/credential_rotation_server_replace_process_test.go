@@ -3,7 +3,6 @@
 package l2
 
 import (
-	"bytes"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,6 +13,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/testenv/apiwire"
 )
 
 // Credentials rotated on a server stay rotated when the server upgrades
@@ -68,6 +68,69 @@ func TestServerUpgradeAndRestartKeepRotatedCredentials(t *testing.T) {
 	online := func(uuid string) {
 		t.Helper()
 		waitNode(t, fx.base, token, func(n processNode) bool { return n.UUID == uuid && n.State == "online" })
+	}
+	// served holds that the server process answering now has a session
+	// with the node: a node's row still reads online right after a server
+	// stops, so only a call that goes to the agent tells.
+	served := func(uuid, when string) {
+		t.Helper()
+		deadline := time.Now().Add(serverHealthTimeout)
+		for {
+			req, err := http.NewRequest(http.MethodGet, fx.base+"/api/v1/nodes/"+uuid+"/fs?path=/", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := processHTTPClient.Do(req)
+			status := 0
+			if err == nil {
+				status = resp.StatusCode
+				resp.Body.Close()
+			}
+			if status == http.StatusOK {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("node %s answered no call through the server %s: last status %d, %v", uuid, when, status, err)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	// refusedSince holds that the server refused a token with prefix, for a
+	// bad token, after since.
+	refusedSince := func(prefix string, since time.Time, when string) {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			req, err := http.NewRequest(http.MethodGet, fx.base+"/api/v1/agent/rejects", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := processHTTPClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rejects []struct {
+				TokenPrefix string    `json:"token_prefix"`
+				Reason      string    `json:"reason"`
+				At          time.Time `json:"at"`
+			}
+			err = apiwire.ReadList(resp.Body, &rejects)
+			resp.Body.Close()
+			if err != nil {
+				t.Fatalf("decode /agent/rejects: %v", err)
+			}
+			for _, r := range rejects {
+				if r.TokenPrefix == prefix && r.Reason == proto.RejectBadToken && r.At.After(since) {
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the server did not refuse the regenerated node's old token %s: %+v", when, rejects)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 	steady, steadyToken := createNode(t, fx.base, token, "rotation-steady")
 	startAgent("steady", steadyToken, t.TempDir())
@@ -132,7 +195,7 @@ func TestServerUpgradeAndRestartKeepRotatedCredentials(t *testing.T) {
 	// server process answers now.
 	kept := func(when string) {
 		t.Helper()
-		online(steady.UUID)
+		served(steady.UUID, when)
 		if status := models(keys["revoked"]); status != http.StatusUnauthorized {
 			t.Fatalf("the revoked API key %s: /v1/models = %d", when, status)
 		}
@@ -147,18 +210,10 @@ func TestServerUpgradeAndRestartKeepRotatedCredentials(t *testing.T) {
 			t.Fatalf("the platform SSH key %s is %q, rotated to %q", when, key.Fingerprint, rotatedKey.Fingerprint)
 		}
 		// An agent still holding the old token is refused for it.
-		_, oldLog := startAgent("rotated-old-"+strings.ReplaceAll(when, " ", "-"), oldToken, t.TempDir())
-		deadline := time.Now().Add(30 * time.Second)
-		for {
-			raw, _ := os.ReadFile(oldLog)
-			if bytes.Contains(raw, []byte("server rejected connection")) && bytes.Contains(raw, []byte("reason="+proto.RejectBadToken)) {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("an agent with the regenerated node's old token was not refused for it %s:\n%s", when, raw)
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
+		since := time.Now()
+		oldAgent, _ := startAgent("rotated-old-"+strings.ReplaceAll(when, " ", "-"), oldToken, t.TempDir())
+		refusedSince(oldToken[:8], since, when)
+		stopProcess(oldAgent)
 		if state := nodeState(rotated.UUID); state == "online" {
 			t.Fatalf("the rotated node is online with its old token %s", when)
 		}

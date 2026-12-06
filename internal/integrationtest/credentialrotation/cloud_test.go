@@ -143,6 +143,9 @@ func (d *cloudDriver) NewDriver(st *store.Store, svc *provider.Service, _ provis
 	return d.Driver.NewDriver(st, svc, d.installer)
 }
 
+// precheckPasses is the hosts' SSH precheck, which this row does not test:
+// a login with the password the install carries passes, any other is
+// refused as a host's sshd refuses it, and a request naming no host fails.
 type precheckPasses struct{}
 
 func (precheckPasses) PrecheckSSH(_ context.Context, req provision.SSHPrecheckRequest) (provision.SSHPrecheckReport, error) {
@@ -150,9 +153,13 @@ func (precheckPasses) PrecheckSSH(_ context.Context, req provision.SSHPrecheckRe
 	if err != nil {
 		return provision.SSHPrecheckReport{}, err
 	}
-	return provision.SSHPrecheckReport{Target: req.Target, User: user, Host: host, Port: port, Checks: []provision.CheckResult{
-		{ID: "ssh_auth", Status: "pass", Message: "password accepted"},
-	}}, nil
+	report := provision.SSHPrecheckReport{Target: req.Target, User: user, Host: host, Port: port}
+	if req.Password != "ssh-secret" {
+		report.Checks = []provision.CheckResult{{ID: "ssh_auth", Status: "fail", Message: "permission denied"}}
+		return report, nil
+	}
+	report.Checks = []provision.CheckResult{{ID: "ssh_auth", Status: "pass", Message: "password accepted"}}
+	return report, nil
 }
 
 // newEnv builds the server with the fixture's Cloud driver registered for

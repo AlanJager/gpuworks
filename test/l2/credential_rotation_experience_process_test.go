@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -85,22 +86,23 @@ func TestExperienceEnvironmentServesAcrossCredentialRotation(t *testing.T) {
 	}
 	password := status.Password
 	session := loginWithPassword(t, expBase, password)
-	// onlineNodes counts the environment's simulated nodes that are online,
-	// once there is one.
-	onlineNodes := func(what string) int {
+	// allOnline waits until the environment lists its simulated nodes and
+	// every one of them is online, and returns their UUIDs.
+	allOnline := func(what string) []string {
 		t.Helper()
 		deadline := time.Now().Add(serverHealthTimeout)
 		for {
-			if n := experienceOnline(t, expBase, session); n > 0 {
-				return n
+			uuids, offline := experienceNodes(t, expBase, session)
+			if len(uuids) > 0 && offline == 0 {
+				return uuids
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("no simulated node of the experience environment is online %s", what)
+				t.Fatalf("the experience environment's nodes %s: %d listed, %d not online", what, len(uuids)+offline, offline)
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
 	}
-	nodesBefore := onlineNodes("before the rotation")
+	nodesBefore := allOnline("before the rotation")
 
 	// The server's own node and API key, and their rotation.
 	node, nodeToken := createNode(t, base, token, "rotation-node")
@@ -139,8 +141,8 @@ func TestExperienceEnvironmentServesAcrossCredentialRotation(t *testing.T) {
 		t.Fatalf("the experience environment after the rotation = %+v, password before %q", status, password)
 	}
 	upgradeJSON(t, expBase, session, http.MethodGet, "/auth/me", nil, http.StatusOK, nil)
-	if n := onlineNodes("after the rotation"); n != nodesBefore {
-		t.Fatalf("%d simulated nodes online after the rotation, %d before", n, nodesBefore)
+	if after := allOnline("after the rotation"); !slices.Equal(after, nodesBefore) {
+		t.Fatalf("the simulated nodes online after the rotation are %v, before %v", after, nodesBefore)
 	}
 
 	// Its own operations work afterwards.
@@ -156,7 +158,7 @@ func TestExperienceEnvironmentServesAcrossCredentialRotation(t *testing.T) {
 		t.Fatalf("the reset changed the experience password from %q to %q", password, status.Password)
 	}
 	session = loginWithPassword(t, expBase, password)
-	onlineNodes("after its reset")
+	allOnline("after its reset")
 
 	// Switched off, it stops before the server does.
 	upgradeJSON(t, base, token, http.MethodPut, "/experience/enabled", map[string]bool{"enabled": false}, http.StatusOK, &status)
@@ -187,8 +189,9 @@ func experienceFreePorts(t *testing.T) int {
 	return 0
 }
 
-// experienceOnline counts the online nodes the experience console lists.
-func experienceOnline(t *testing.T, base, token string) int {
+// experienceNodes lists the experience console's nodes: the sorted UUIDs of
+// the online ones and how many are not online. An unanswered list is none.
+func experienceNodes(t *testing.T, base, token string) (online []string, offline int) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, base+"/api/v1/nodes", nil)
 	if err != nil {
@@ -197,21 +200,23 @@ func experienceOnline(t *testing.T, base, token string) int {
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := processHTTPClient.Do(req)
 	if err != nil {
-		return 0
+		return nil, 0
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0
+		return nil, 0
 	}
 	var nodes []processNode
 	if err := apiwire.ReadList(resp.Body, &nodes); err != nil {
 		t.Fatalf("decode the experience nodes: %v", err)
 	}
-	online := 0
 	for _, n := range nodes {
 		if n.State == "online" {
-			online++
+			online = append(online, n.UUID)
+		} else {
+			offline++
 		}
 	}
-	return online
+	slices.Sort(online)
+	return online, offline
 }
