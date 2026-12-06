@@ -233,7 +233,9 @@ var businessPaths = []string{"agent ctrl connect", "agent data connect", "auth",
 	"install script", "agent download", "console page"}
 
 // closedCells is every cell of a member whose gate refuses business, for
-// the refusal it gives business requests.
+// the refusal it gives business requests. Member healthz is that refusal
+// too: probe_member on a member whose business is closed answers with the
+// closed refusal readyz gives (ADR 0109 decision 4).
 func closedCells(refusal string) map[string]chainWant {
 	refused := notReady(refusal)
 	return map[string]chainWant{
