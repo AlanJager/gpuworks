@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 
 	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
@@ -71,7 +72,7 @@ var (
 func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	id, authErr := a.authenticateIdentity(r)
 	if authErr != nil {
-		// The route also carries managementAdmin; this is belt and braces for a
+		// The route also checks nodes.terminal; this is belt and braces for a
 		// feature that hands out a root shell.
 		a.writeManagementAuthError(w, authErr)
 		return
@@ -183,7 +184,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		defer sub.Close()
 		changes = sub.C()
 	}
-	reason := bridgeTerminal(r.Context(), c, stream, sess, func() bool { return a.managementStreamAllowed(r, true) }, changes)
+	reason := bridgeTerminal(r.Context(), c, stream, sess, func() bool { return a.managementStreamAllowed(r, auth.ActionNodesTerminal) }, changes)
 	_ = stream.Close()
 	_ = sess.Close(reason)
 	_ = c.Close(websocket.StatusNormalClosure, "session ended")

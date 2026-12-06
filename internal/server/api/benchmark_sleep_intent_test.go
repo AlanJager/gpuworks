@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // Benchmark target selection must judge sleep by planning.InstanceAsleep, the
@@ -107,7 +109,7 @@ func TestBenchmarkTargetSkipsAReplicaOrderedAsleepBeforeTheEngineReports(t *test
 // answer from, so counting its GPU would attribute the run to hardware that
 // never carried a token.
 func TestBenchmarkSnapshotLeavesOutAReplicaOrderedAsleep(t *testing.T) {
-	st, err := store.Open("file:benchmark_snapshot_intent?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_snapshot_intent"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,12 +162,12 @@ func TestBenchmarkSnapshotLeavesOutAReplicaOrderedAsleep(t *testing.T) {
 	}
 
 	handlers := &apiHandlers{d: Deps{Store: st}}
-	raw, err := handlers.benchmarkTargetSnapshot("instance", "instance", "http://127.0.0.1:31000",
+	raw, err := benchmarkSnapshotOf(handlers, "instance", "instance", "http://127.0.0.1:31000",
 		dep.ServedName, node.UUID, 1, dep, leader, insts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var snapshot benchmarkTargetSnapshot
+	var snapshot benchexec.Snapshot
 	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
 		t.Fatal(err)
 	}

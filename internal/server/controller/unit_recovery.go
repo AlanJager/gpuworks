@@ -44,16 +44,17 @@ func (r *replicaRecovery) rankNode(rank int) (string, bool) {
 }
 
 // recoveryOf is the recovery the slot's launch makes, nil when it makes none:
-// the newest failure of the slot's key that no launch replaced yet and no
-// other slot of the key recovers this pass, or a unit moved back to a node
-// that returned (nodeFailover.returnedTo).
+// the newest failure of the slot's key it may still recover
+// (planning.Recoverable: no launch replaced it yet, and the key's retry
+// budget is not spent) that no other slot of the key recovers this pass, or
+// a unit moved back to a node that returned (nodeFailover.returnedTo).
 func (c *Controller) recoveryOf(deployment *unitDeployment, slot planning.UnitSlot, attempts []store.Instance) *replicaRecovery {
 	if deployment.recoveries == nil {
 		deployment.recoveries = map[string][]store.Instance{}
 	}
 	left, read := deployment.recoveries[slot.Key]
 	if !read && len(attempts) > 0 {
-		left = planning.Unrecovered(slot.Key, attempts, deployment.insts)
+		left = planning.Recoverable(slot.Key, attempts, deployment.insts, c.attemptCap())
 	}
 	if len(left) > 0 {
 		deployment.recoveries[slot.Key] = left[1:]
@@ -71,29 +72,20 @@ func (c *Controller) recoveryOf(deployment *unitDeployment, slot planning.UnitSl
 
 // failedGeneration is the recovery of a failed leader: its node and cards,
 // and the node of each rank of its generation still on record, the
-// leader's and its followers' (a follower row is removed soon after its
-// leader fails).
+// leader's and its followers' (planning.GenerationRanks; a follower row is
+// removed soon after its leader fails).
 func failedGeneration(deployment *unitDeployment, leader store.Instance) *replicaRecovery {
-	rec := &replicaRecovery{node: leader.NodeID, gpus: instanceGPUIndexes(leader), ranks: map[int]string{}}
-	if uuid := deployment.nodeUUIDs[leader.NodeID]; uuid != "" {
-		rec.ranks[0] = uuid
-	}
-	for _, inst := range deployment.insts {
-		if inst.Headless && inst.NodeRank > 0 && planning.SameGeneration(inst, leader) {
-			if uuid := deployment.nodeUUIDs[inst.NodeID]; uuid != "" {
-				rec.ranks[inst.NodeRank] = uuid
-			}
-		}
-	}
-	return rec
+	return &replicaRecovery{node: leader.NodeID, gpus: instanceGPUIndexes(leader), ranks: planning.GenerationRanks(leader, deployment.insts, deployment.nodeUUIDs)}
 }
 
 // takesUnit reports whether a unit's rank may start on node, one of the
 // nodes the rank names (candidates): a node that takes replicas, or for a
-// recovery a node only a scheduling holder holds that the rank ran on. That
-// is the node on record for the rank (replicaRecovery.ranks); for a rank
-// with none on record, only the one node the rank names, never one of
-// several candidates.
+// recovery a node only a scheduling holder holds that the recovery starts
+// the rank on (planning.RecoveryRankNode): the node on record for the rank
+// (replicaRecovery.ranks), or for a rank with none on record the one node
+// the rank names, never one of several candidates. The server counts a
+// recoverable failure on the same nodes (planning.RecoveryNodes), so a held
+// node a recovery goes back to reads as working until then.
 func takesUnit(node *store.Node, rec *replicaRecovery, rank int, candidates []string) bool {
 	if node.Scheduling.TakesReplicas() {
 		return true
@@ -101,10 +93,8 @@ func takesUnit(node *store.Node, rec *replicaRecovery, rank int, candidates []st
 	if rec == nil || !node.RecoversReplicas() {
 		return false
 	}
-	if ran, ok := rec.rankNode(rank); ok {
-		return ran == node.UUID
-	}
-	return len(candidates) == 1 && candidates[0] == node.UUID
+	uuid, ok := planning.RecoveryRankNode(rec.ranks, rank, candidates)
+	return ok && uuid == node.UUID
 }
 
 // recoverInPlace is the node a recovered pool replica starts on again: the
@@ -124,6 +114,12 @@ func (c *Controller) recoverInPlace(ctx context.Context, deployment *unitDeploym
 		return nil, false
 	}
 	if !c.hub.Online(node.UUID) || c.matchDeploymentRequirements(deployment, node) != nil {
+		return nil, false
+	}
+	if refusal := c.hardDriverRefusal(deployment, node); refusal != nil {
+		// The pool placement that follows says so when nothing else can
+		// take the replica (pickPoolNode).
+		deployment.driverFloor.recovery = refusal
 		return nil, false
 	}
 	if refusal, err := c.modelUnavailable(dep, node, model, 0); refusal != nil || err != nil {

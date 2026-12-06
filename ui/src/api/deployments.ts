@@ -6,9 +6,11 @@ import type { PdRoleName } from "./engines";
 import type { ModelNodePresence } from "./models";
 import type { ProductWarning, ScheduleMessage } from "./scheduling";
 import type { Instance } from "./instances";
+import type { ProductMessage } from "../apiError";
 
 // The server's health check of a deployment: a minimal request through the
-// gateway every minute. It only reports.
+// gateway every minute, and again soon after a replica comes back. It only
+// reports.
 export type HealthStatus = "ok" | "timeout" | "failed" | "off" | "no_replica" | "pending";
 
 export interface HealthProbe {
@@ -136,8 +138,8 @@ export interface Deployment {
   /** The state to show: runtime_state, except that a deployment the gateway
    *  refuses every request of because the replicas it needs sleep reads
    *  asleep, and one whose sleep order its engines have not carried out yet
-   *  reads sleeping. A partly slept deployment keeps running and says so in
-   *  asleep_replicas. */
+   *  reads sleeping. A PD deployment with a running role but unable to serve
+   *  because another role is missing reads partial. */
   state?: string;
   /** Replicas the gateway refuses because they sleep, over every role: with
    *  ready_replicas it accounts for the replicas the gateway reaches at all. */
@@ -183,7 +185,9 @@ export interface Deployment {
   // retry_exhausted names the replica of an ordinary deployment that the
   // controller gave up rebuilding; retryDeploymentUnit({role: "", index})
   // gives it back. A PD deployment reports this per unit instead.
-  retry_exhausted?: { index: number; failed_attempts: number; last_failure?: string };
+  // last_runtime_failure is the newest attempt's coded reason (the shape of
+  // an instance's runtime_failure); last_failure is its English fallback.
+  retry_exhausted?: { index: number; failed_attempts: number; last_failure?: string; last_runtime_failure?: ProductMessage };
   // restart_requested_at is set while a rolling restart replaces the
   // replicas one at a time.
   restart_requested_at?: string;
@@ -357,10 +361,13 @@ export interface DeploymentPdUnit {
   node_name?: string;
   gpus?: number[];
   followers?: DeploymentPdFollower[];
+  placement_wait?: ScheduleMessage;
   // The unit's spent retry budget (ADR 0029): failed launches, the newest
-  // failure's message, and whether the controller gave up rebuilding it.
+  // failure's coded reason and its English message, and whether the
+  // controller gave up rebuilding it.
   failed_attempts?: number;
   last_failure?: string;
+  last_runtime_failure?: ProductMessage;
   retry_exhausted?: boolean;
 }
 

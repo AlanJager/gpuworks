@@ -12,12 +12,7 @@ type DeploymentOnNode struct {
 // per node, read in bulk and never per node: the nodes over their uuid
 // index; their instances, and the deployments whose node_id they are, over
 // the node indexes; and the stored node lists that can name a node other than
-// the deployment's own node_id. That condition misses nothing whatever the
-// list's encoding — a list of two or more nodes never equals
-// '[' || node_id || ']', and one that does names only node_id, already read —
-// and skips every single-node deployment, whose list create writes as exactly
-// `[node_id]`; NULL, the empty string, null and [] name nothing. The lists are decoded
-// here (Deployment.StoredNodeIDs), not in SQL. unreadable is the deployments
+// the deployment's own node_id (listsOtherNodes). unreadable is the deployments
 // whose list read does not decode: it names no node, and the caller says so.
 // Nodes not asked about are not returned.
 func (s *Store) DeploymentsOnNodes(uuids []string) (pairs []DeploymentOnNode, unreadable []uint, err error) {
@@ -63,7 +58,7 @@ UNION SELECT id, node_id FROM deployments WHERE node_id IN @ids`, map[string]any
 		NodeIDs string
 	}
 	if err := db.Model(&Deployment{}).Select("id", "node_ids").
-		Where("node_ids NOT IN ('', 'null', '[]') AND node_ids <> '[' || node_id || ']'").
+		Where(listsOtherNodes).
 		Find(&listed).Error; err != nil {
 		return nil, nil, err
 	}

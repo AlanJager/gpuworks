@@ -10,13 +10,14 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // sharedMemoryDSN names a shared-cache memory database for this run of the
 // test alone: a fixed name outlives the test while a connection stays open,
 // so a second run (-count=2) would find the first run's tables.
 func sharedMemoryDSN(t *testing.T, name string) string {
-	return fmt.Sprintf("file:%s-%s-%x?mode=memory&cache=shared", t.Name(), name, rand.Uint64())
+	return memdb.DSN(t, fmt.Sprintf("%s-%s-%x", t.Name(), name, rand.Uint64()))
 }
 
 // newRunStore is a store for this run of the test alone (sharedMemoryDSN).

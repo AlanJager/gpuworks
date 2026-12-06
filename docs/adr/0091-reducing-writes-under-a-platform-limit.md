@@ -1,6 +1,6 @@
 # ADR 0091: 整台服务端受限时，只缩减占用的写入照常放行：一张封闭的路由清单，取决于请求体的按请求体判断
 
-日期：2026-12-01 · 状态：已接受（补充[扩展点](../dev/extensions.md#整台-server-的可用性)里整台服务端可用性的路由分类；与 [ADR 0071](0071-installable-extensions.md) 决策 13「运行中的工作永不中断」一起读）
+日期：2026-12-01 · 状态：已接受（补充[扩展点](../dev/extensions.md#整台-server-的可用性)里整台服务端可用性的路由分类；与 [ADR 0071](0071-installable-extensions.md) 决策 13「运行中的工作永不中断」一起读）；2026-12-04 修订：只读时另放行维护写入（设置、API key、唤醒）
 
 ## 背景
 
@@ -58,3 +58,57 @@
 ## 实施状态
 
 已实施：`platformReducingWrites` 与三个判断函数、`platformGuard` 的缩减类别与请求体读取、`scaleReplicas` 在受限时与存储比较、契约测试 `TestReducingWritesAreServedUnderAnyPlatformLimit` 与核心一侧的测试，以及[扩展点](../dev/extensions.md#整台-server-的可用性)与 [API 参考](../reference/api.md)的说明。
+
+## 修订（2026-12-04）：只读时另放行维护写入：设置、API key 与唤醒
+
+### 背景
+
+只读本来只为不让新的东西进来：已在运行的照常运行、照常回答数据面。可在只读的整台服务端上，运维连这些都做不了：改一项设置、给已在运行的模型发一把新的 API key、把一个休眠的部署唤醒，都按改动回 403。休眠的部署因此一直睡到限制解除；数据面照常，但客户端拿不到新的 key；设置页上的任何保存都失败。设限的可用性权威（在本仓库之外）告诉用户的是「只拒绝新增节点、新建部署和扩容，停止、删除、缩容照常」，实际拒绝的比这多。
+
+设限的可用性权威已经决定：只读时，唤醒、设置写入与 API key 的管理照常；新增节点、新建部署与扩容仍拒绝；锁定不变。
+
+### 决策
+
+1. **维护写入是第二个封闭类别：只读时放行，锁定时拒绝。** 它们不新增节点、部署、副本或卡，也不让新工作多出可用的节点、卡或副本：要么只是配置已有的东西，要么只是让已经在册的副本回到它原来的卡上。和缩减写入一样，它只按逐条点名的路由决定，从不按方法或路由名推断；清单在 `internal/server/api/platform_limit_upkeep.go`（`platformUpkeepWrites`），今天是这二十五条：
+
+   | 路由 | 是什么 |
+   |---|---|
+   | `POST /api/v1/deployments/{id}/wake` | 唤醒部署（含 `role`、`partial`、`wait`、`yield`） |
+   | `POST /api/v1/instances/{uuid}/wake` | 唤醒一个副本 |
+   | `POST /api/v1/deployments/{id}/wake-on-request` | 让请求可以唤醒被保持的休眠副本，本身不唤醒 |
+   | `DELETE /api/v1/deployments/{id}/wake-waiting` | 撤回等卡的唤醒 |
+   | `PUT /api/v1/settings/{key}` | 通用设置 |
+   | `PATCH /api/v1/security/settings` | 安全开关 |
+   | `PATCH /api/v1/branding` | 品牌 |
+   | `PUT /api/v1/data-retention` | 数据保留 |
+   | `PUT /api/v1/telemetry/export`、`POST /api/v1/telemetry/export/test` | 遥测导出，及保存前对采集端的测试 |
+   | `PUT /api/v1/mcp/settings` | MCP 服务开关 |
+   | `PATCH /api/v1/storages/settings` | 存储设置（本控制面的名字、保留的空闲空间） |
+   | `POST`、`PUT /order`、`PUT /{id}`、`DELETE /{id}` 于 `/api/v1/pull/source-rules`，及 `POST /api/v1/pull/source-rules/test` | 拉取的站点规则，及编辑时对节点可达性的测试 |
+   | `POST`、`PUT /order`、`PUT /{id}`、`DELETE /{id}` 于 `/api/v1/pull/proxies` | 拉取的代理 |
+   | `POST /api/v1/apikeys`、`DELETE /api/v1/apikeys/{prefix}`、`PUT /api/v1/apikeys/{prefix}/scope`、`PUT /api/v1/apikeys/{prefix}/priority` | API key 的创建、删除、范围与优先级 |
+
+   只读之外的限制不变：锁定时只放行恢复面、读与缩减写入，维护写入照旧按改动拒绝（锁定时数据面本来就拒绝，新的 key 没有用处，唤醒的副本也答不了请求）。同一资源上增长的写入照旧是改动：创建、启动、重启部署，扩容，添加与安装节点，恢复调度。
+
+2. **唤醒不是增长：休眠的副本一直在册，它的卡也一直算它的。** 代码里这样成立：
+   - 休眠的实例仍是活跃实例：`store.NodeWork.ActiveInstances` 计除了已停止与失败之外的所有状态，休眠也在内；设限的一方看到的节点占用、按实例保有节点的顺序，在休眠期间都不变。
+   - 休眠不释放放置：部署的副本数、副本的单元与它绑定的卡（`Instance.GPUIndexes`）都不变，休眠只在卡上留下每实例的残留（`planning` 账本里的 `SleepingBytes`，ADR 0058）。
+   - 唤醒只在原来的卡上恢复：`planning.OrderWake` 经 `AdmitWake` 按每个节点的账本判断这些副本在原来的卡上是否还放得下，只改期望的休眠级别，不新建副本、不改放置、不换节点或卡。
+   - 唯一的代价是显存：休眠期间，这张卡上残留之外的显存可以被同卡的其他部署占用，唤醒要把它拿回来；被占了时唤醒回 409 与短缺（`partial` 只唤醒放得下的，`wait` 等卡，`yield` 先让占用者休眠）。拿回的是平台已经在用的卡上的显存，不是新的卡或节点。`yield` 让同卡占用者休眠是这次唤醒的一部分，受限时也照常；直接的休眠路由不在清单上，仍被拒绝。
+   `wake-on-request` 只把运维或计划的休眠改成请求可以结束的休眠，`wake-waiting` 只撤回等卡；两者都不放置任何东西。
+
+3. **设置与 API key 不是增长。** 设置配置的是 server 自身与已在运行的东西（超时、终端策略、孤儿容器清理、镜像拉取的站点与代理、品牌、数据保留、遥测、安全开关、MCP 开关、存储设置），没有一项会新增节点、部署、副本或卡。它们可能改变准入阈值，或解除限制之前已有期望状态的阻塞：调小部署策略的外部进程余量或存储的 `reserve_free_bytes` 会多出可放置的显存或磁盘，改拉取规则或代理会让此前因拉取失败而 pending 的部署开始运行；新副本能否落到节点上仍由设限的一方（持有者）决定；会让节点开监听或挂载的检查（部署前的网络预检、存储探测）不在清单上。终端策略可以重新打开 web 终端，但打开终端（`GET /api/v1/nodes/{uuid}/terminal`）在任何限制下仍被拒绝。两条测试路由只测未保存的配置能否连通，什么也不存。API key 是数据面的凭据，只读时数据面照常，客户端拿到新的 key 只是访问已经在运行的模型，不让平台多运行任何东西。
+
+4. **分类与守卫。** `platformUpkeep` 是 `classifyPlatformRoute` 的一个类别，紧跟在缩减写入之后判断；`platformClass.allows` 在只读时放行它、在锁定时拒绝。这些路由的请求体不由守卫判断：它们的效果不取决于请求体。放行之后照常走管理鉴权、动作权限与处理函数自己的校验（400、404、409 照旧）。没有限制时行为逐字节不变。
+
+5. **测试。** 核心一侧：`platform_limit_upkeep_test.go` 钉住清单逐条、类别在只读放行、在锁定与隐藏下拒绝，同一资源上的增长写入仍是改动，并在受限时经线上请求确认：只读时每条维护写入都到达处理函数，新建部署、添加节点与扩容回 403；锁定时维护写入回 403，缩减写入照常；`platform_limit_test.go` 在清单点名的路由不再存在时失败；`platform_limit_routes_test.go` 的全量清单多一个 `upkeep` 类别。契约测试 `internal/testenv/extmodule/contract_upkeep_test.go` 的 `TestUpkeepWritesAreServedWhileReadOnly` 在只读与锁定下经真实 server 逐条调用，确认只读时设置、API key 与唤醒写进了存储、增长写入被拒，锁定时它们都被拒、存储不变；设限的扩展依赖这个测试钉住的行为。
+
+### 取舍
+
+- **第二个类别 vs 并进缩减写入**：缩减写入在锁定下也放行，维护写入在锁定时没有意义（数据面不答），并进去会在锁定时多放行二十五条写入。分开的代价是多一个类别。
+- **逐条点名 vs 按前缀放行设置**：`/api/v1/settings` 之外，设置分散在十几条路由上；按前缀或名字放行会让以后加进来的写入（例如会开监听的检查）一加进来就绕过限制。代价是新的设置路由要显式加进来。
+- **只读时放行 API key 的创建 vs 只放行删除与收紧**：只读时数据面照常，拿不到新 key 的客户端用不上已经在运行的模型；key 不增加平台运行的东西。
+
+### 实施状态
+
+已实施：`platformUpkeepWrites` 与 `platformUpkeep` 类别、`classifyPlatformRoute` 与 `platformClass.allows` 的分类、核心一侧与契约测试，以及[扩展点](../dev/extensions.md#整台-server-的可用性)、[API 参考](../reference/api.md)与 `CONTEXT.md` 的说明。

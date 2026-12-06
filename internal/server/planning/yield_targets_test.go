@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/sleep"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // targetsRig is a node of two 48 GiB cards for a wake that does not fit and
@@ -21,7 +22,7 @@ type targetsRig struct {
 
 func newTargetsRig(t *testing.T) *targetsRig {
 	t.Helper()
-	st, err := store.Open("file:planning_yield_targets_"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_yield_targets_"+t.Name()), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

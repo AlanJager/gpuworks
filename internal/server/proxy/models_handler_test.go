@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // modelIDs reads GET /v1/models as a client does.
@@ -56,7 +57,7 @@ func modelIDs(t *testing.T, p *Proxy, key string) (int, []string) {
 // polling it reads no deployment rows, the names it lists are the ones a
 // request can reach, and a name two deployments share is listed once.
 func TestModelsListsTheRoutedNamesWithoutReadingDeployments(t *testing.T) {
-	st, err := store.Open("file:proxy_models_routes?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_models_routes"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

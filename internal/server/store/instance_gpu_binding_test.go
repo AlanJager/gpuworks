@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // card is one probed NVIDIA card at a device index.
@@ -144,7 +145,7 @@ func TestCardIdentsForNeedsEveryCardIdentified(t *testing.T) {
 }
 
 func TestInstanceGPUIdentsMigrationBackfillsFromTheCurrentCards(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:instance-gpu-idents-migration?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(memdb.DSN(t, "instance-gpu-idents-migration")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

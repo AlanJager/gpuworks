@@ -430,5 +430,23 @@
       "stopped": "已停止",
       "deleting": "删除中"
     }
+  },
+  "batch": {
+    "aria": "批量删除",
+    "selectModel": "选择 {{name}}",
+    "selected": "已选 {{count}} 项",
+    "allFiltered": "已选全部 {{count}} 项筛选结果",
+    "selectAllFiltered": "选择全部 {{count}} 项筛选结果",
+    "overLimit": "筛选结果超过 {{limit}} 项，缩小筛选后可全选",
+    "clear": "清除选择",
+    "delete": "删除 {{count}} 个模型",
+    "confirmSelected": "删除所选的 {{count}} 个模型？",
+    "confirmFiltered": "删除当前筛选结果中的全部 {{count}} 个模型？",
+    "confirmBody": "节点副本记录一并清理；被部署引用的模型会保留，结果里列出原因。",
+    "confirmAction": "删除 {{count}} 个模型",
+    "summary": "已删除 {{deleted}} 个，已不存在 {{notFound}} 个，未删除 {{failed}} 个",
+    "resultTitle": "批量删除结果",
+    "failedList": "未删除的模型",
+    "deleteWithStopped": "连同已停止的部署删除这 {{count}} 个模型"
   }
 }

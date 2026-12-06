@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // RoutingDeployments returns the active deployment rows needed by the proxy's
@@ -58,9 +60,10 @@ func (s *Store) RoutingNodes() (uuids map[uint]string, drivers map[uint]string, 
 // so the query count stays constant as the fleet grows.
 
 // NodeIdentities returns only what is needed to name a node and show its
-// connection, newest first as ListNodes orders them: identity, state, labels
-// and recovery_phase (Node.ConnectionState shows a node being restored as
-// connecting). GPUs and credential flags are left out: a list of a thousand
+// connection, newest first as ListNodes orders them: identity, state, labels,
+// recovery_phase (Node.ConnectionState shows a node being restored as
+// connecting) and last_seen_at (Node.AwaitsReconnection tells a node seen
+// before from one never connected). GPUs and credential flags are left out: a list of a thousand
 // nodes would otherwise load every GPU row to print a label.
 func (s *Store) NodeIdentities() ([]Node, error) {
 	var nodes []Node
@@ -69,7 +72,7 @@ func (s *Store) NodeIdentities() ([]Node, error) {
 }
 
 // nodeIdentityColumns are the columns NodeIdentities reads.
-var nodeIdentityColumns = []string{"id", "uuid", "name", "hostname", "state", "labels", "recovery_phase"}
+var nodeIdentityColumns = []string{"id", "uuid", "name", "hostname", "state", "labels", "recovery_phase", "last_seen_at"}
 
 // NodesForStorageStatus is NodeIdentities with the disk usage each node last
 // reported (path_usage and when it was observed): what a storage's per-node
@@ -144,4 +147,19 @@ func recentScheduleEventsQuery(db *gorm.DB, firstID uint) *gorm.DB {
 	latest := db.Model(&InstanceEvent{}).Select("MAX(id)").
 		Where("kind = ? AND deployment_id <> 0 AND id >= ?", EventKindSchedule, firstID).Group("deployment_id")
 	return db.Where("id IN (?)", latest)
+}
+
+// NodesWithoutRuntime is those of nodeIDs whose agent reports that the
+// runtime it was told to use never came up (proto.RuntimeUnavailable, ADR
+// 0097), with their identity and the code, in one query however many nodes
+// are asked about.
+func (s *Store) NodesWithoutRuntime(nodeIDs []uint) ([]Node, error) {
+	if len(nodeIDs) == 0 {
+		return nil, nil
+	}
+	var nodes []Node
+	err := s.reader().Select(append(append([]string(nil), nodeIdentityColumns...), "runtime_driver", "runtime_gpu_blocked")).
+		Where("id IN ? AND runtime_gpu_blocked IN ?", nodeIDs, proto.RuntimeUnavailableCodes()).
+		Find(&nodes).Error
+	return nodes, err
 }

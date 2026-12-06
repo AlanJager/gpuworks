@@ -62,6 +62,33 @@ func Unrecovered(key string, attempts, insts []store.Instance) []store.Instance 
 	return out
 }
 
+// UnitAttempts is a unit's retry budget: how many failed attempts it is
+// charged (ChargedAttempts) before the controller gives it up. It is the
+// controller's default; a test harness may lower it.
+const UnitAttempts = 3
+
+// AttemptsExhausted says a unit's failed attempts spent its retry budget of
+// maxAttempts: the controller gives the unit up, launches it no more and so
+// recovers none of its failures until an operator retries it.
+func AttemptsExhausted(attempts []store.Instance, maxAttempts int) bool {
+	return len(ChargedAttempts(attempts)) >= maxAttempts
+}
+
+// Recoverable are the failed attempts of a unit key the controller may
+// still recover, newest failure first: none once the key's retry budget is
+// spent (AttemptsExhausted), otherwise those no later launch replaced
+// (Unrecovered). The controller starts each again on the node it failed on
+// when that node may take it (the controller's recoverInPlace and
+// takesUnit), which a scheduling hold does not stop. attempts are the key's failed leaders once the attempts
+// the deployment left behind are retired (UnitMatch.KeptAttempts), insts
+// the deployment's instances. It reads nothing.
+func Recoverable(key string, attempts, insts []store.Instance, maxAttempts int) []store.Instance {
+	if AttemptsExhausted(attempts, maxAttempts) {
+		return nil
+	}
+	return Unrecovered(key, attempts, insts)
+}
+
 // failedAt is when a failed attempt failed: the time its row recorded
 // (store.Instance.FailedAt), or for a row that failed before that was
 // recorded, its last update.
@@ -109,6 +136,14 @@ func LeftAttempts(match UnitMatch, insts []store.Instance) []store.Instance {
 		}
 	}
 	return out
+}
+
+// KeptAttempts is the match without the failed attempts it leaves behind
+// (LeftAttempts), and those attempts: what a reconcile pass recovers from
+// once it has retired them.
+func (m UnitMatch) KeptAttempts(insts []store.Instance) (UnitMatch, []store.Instance) {
+	left := LeftAttempts(m, insts)
+	return m.WithoutAttempts(left), left
 }
 
 // WithoutAttempts is the match with rows no longer counted among the failed

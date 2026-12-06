@@ -7,11 +7,13 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/restorehold"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // memberRuntime is the haRuntime of a server on a replicated store, in one
@@ -45,6 +47,50 @@ type memberRuntime struct {
 	// forward hands business requests to the member that leads, and serves
 	// what the other members hand over (member_forward.go).
 	forward *memberForward
+	// certificates holds the member's certificate renewer once it runs. A
+	// generation shares its closed member's.
+	certificates *atomic.Pointer[memberCertificateRenewer]
+	// route is the member route of the generation serving now, shared by
+	// the closed member and its generations (cluster_upgrade_rolling.go).
+	route *memberRoute
+	// grace is the closed member's proof-expiry grace window, borrowed by
+	// each generation: its controller stops and its member route refuses
+	// while the window is open (closed_business_grace.go). nil has none.
+	grace *proofGrace
+	// gate is the closed member's business gate, borrowed by each
+	// generation: its readiness rule on the member's proof is what the
+	// member's answers say about readiness (memberHealthAnswers). nil has
+	// none.
+	gate *businessHandlerGate
+	// stopping: the member's process stops (markServerStopping), so the
+	// hub of every business generation, a late one included, keeps its
+	// nodes' state as their sessions end.
+	stopping atomic.Bool
+}
+
+// startCertificateRenewal runs the member's certificate renewer on st until
+// ctx ends (docs/adr/0119). wait runs it.
+func (r *memberRuntime) startCertificateRenewal(ctx context.Context, a *App, wait *sync.WaitGroup) {
+	renewer := newMemberCertificateRenewer(r.bundle, a.store, a.cfg, a.log)
+	if renewer == nil || r.certificates == nil {
+		return
+	}
+	r.certificates.Store(renewer)
+	wait.Go(func() { renewer.run(ctx) })
+}
+
+// certificateExpiresAt is when the first certificate this member presents
+// runs out; zero on a member without one.
+func (r *memberRuntime) certificateExpiresAt() time.Time {
+	if r.certificates != nil {
+		if renewer := r.certificates.Load(); renewer != nil {
+			return renewer.expiresAt()
+		}
+	}
+	if leaf := r.bundle.leaf(); leaf != nil {
+		return leaf.NotAfter
+	}
+	return time.Time{}
 }
 
 // newJoiningMemberRuntime is the runtime of a member with a join marker.
@@ -63,7 +109,7 @@ func newClosedMemberRuntime(member closedMember) (*memberRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals()}, nil
+	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}, nil
 }
 
 // newSingleMemberRuntime is the runtime of a single member whose business is
@@ -73,7 +119,7 @@ func newSingleMemberRuntime(cfg Config, bundle *enrollmentBundle) (*memberRuntim
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals()}, nil
+	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}, nil
 }
 
 func (r *memberRuntime) generation() bool { return r.borrowed }
@@ -122,11 +168,22 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	}
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
+		r.forward.trust = a.proxyTrust
+		// Routes follow the membership the material proof keeps
+		// confirming, not the members of the moment the database opened.
+		st := a.store
+		r.forward.members = func() ([]store.ClusterTransportMember, bool) {
+			return st.ConfirmedClusterMembership(memberRouteMembershipAge())
+		}
 		// Admission comes first on either end: a member whose business is
 		// not ready neither serves nor forwards.
 		r.forward.local = memberServiceHandler(next, a, r.refusals)
 		r.forward.agents = newMemberAgentRelay(r.forward, a.hub)
 		r.forward.answers = a.memberAnswerer
+		r.forward.files = a.memberFileReceiver
+		if r.route != nil {
+			r.route.current.Store(r.forward)
+		}
 		return memberServiceHandler(r.forward.wrap(next), a, r.refusals)
 	}
 	return memberServiceHandler(next, r.business, r.refusals)
@@ -160,6 +217,9 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 		})
 	}
 	if a.enrollment != nil {
+		r.startCertificateRenewal(ctx, a, &control)
+	}
+	if a.enrollment != nil {
 		// The enrollment owner tracks every material iteration and bounds its
 		// shutdown. Waiting here could block forever in a filesystem sync.
 		go a.runMaterialReplication(ctx, time.Minute)
@@ -184,8 +244,8 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	}, nil
 }
 
-func (r *memberRuntime) runController(ctx context.Context, a *App, run func(context.Context)) {
-	a.runLeaderController(ctx, run)
+func (r *memberRuntime) runLeaderTerm(ctx context.Context, a *App, run func(context.Context)) {
+	a.runLeaderController(ctx, r.grace, run)
 }
 
 // beforeClose keeps a member's store and runtime lease until every in-flight
@@ -250,7 +310,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 	if err != nil {
 		return nil, err
 	}
-	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals}
+	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates, route: closed.route, grace: &a.proofGrace, gate: a.businessHTTP}
 	staged, err := assembleBusiness(member.cfg, a.log, a.bus, a.store, master, generation)
 	if err != nil {
 		// A failed assembly has closed what it opened; the member's store

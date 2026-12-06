@@ -22,6 +22,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // fakeForwarder implements the agent side of proto.ServingForwardMagic: TLS
@@ -181,7 +182,7 @@ func TestProxyReachesInstancesOverTheServingNetwork(t *testing.T) {
 		io.WriteString(w, `{"ok":true}`)
 	}))
 	t.Cleanup(upstream.Close)
-	st, err := store.Open("file:proxy_serving_e2e?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_serving_e2e"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

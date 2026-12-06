@@ -8,10 +8,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestManualGPUPoolWithTP1AllocatesOnlyTheFreeCard(t *testing.T) {
-	st, err := store.Open("file:controller_manual_gpu_placement?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_manual_gpu_placement"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

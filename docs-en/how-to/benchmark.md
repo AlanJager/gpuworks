@@ -141,8 +141,12 @@ Long records are paginated, with the current page and retained record count stat
 
 In HTML, turn on **Show full metrics** to see the original columns on the same point rows. Expand the detailed results below the preview for all retained points, percentiles, samples and warnings.
 
-Metrics with the same name use consistent count accounting, grouping, and statistical definitions across formats. Disabled, unavailable, or truncated per-request details are explicitly indicated.
+Metrics with the same name use consistent count accounting, grouping, and statistical definitions across formats. Disabled, unavailable, truncated, or incomplete per-request details are explicitly indicated.
 Core session and turn summaries do not depend on detail files; unobserved events remain unknown. CLI and existing report API exports remain compatible.
+
+The detail status `incomplete` means the evaluation has ended but the point has no whole per-request detail. The usual cause is a leader change in the control-plane cluster during the few seconds of the detail upload,
+so some detail parts did not reach the member that stores them; the evaluation then carries the warning `BENCHMARK_DETAIL_PARTS_MISSING`, a usable prefix is shown as `truncated`,
+and the timeline states how many requests it shows and how many were attempted ("The timeline shows m of N attempted requests"). Older records without this warning show "cause unknown". Point aggregates are unaffected; to keep per-request detail, use Run Again.
 
 Enable **Keep per-request details** to download compressed JSONL from a point or the evidence panel. It contains Run, point, session, and turn identities,
 finish_reason, error text, HTTP status, timing, raw usage, and local estimates. Bodies may contain sensitive information,
@@ -162,4 +166,4 @@ images, and startup arguments. Configuration values cannot substitute for logs o
 <!-- translation-source-sha256: ccc5f7a7ffa359583469d7f8fbb4edb89fc3eb27359ca9031ad7ce3825f316ba ### Choose a Load Mode -->
 <!-- translation-source-sha256: c5b36f04f4e5e599581d9aab784a1b91ed28bd76d637cf34e519a5fcbbb50973 ### Set Experience Thresholds -->
 <!-- translation-source-sha256: c3b231348f08f97ababe242abec0e4617299abc20e50ce15ffeb73d2ea31f888 ## Request and Session Evidence -->
-<!-- translation-source-sha256: 9a602f5c6614aa956670c2b2240f069094d97b51555ec2e08a6b9d723167c497 ## Export and Compare -->
+<!-- translation-source-sha256: bf8205bb60e59f34d9b5606ead5d639917299324a16464051faba4898933ccc2 ## Export and Compare -->

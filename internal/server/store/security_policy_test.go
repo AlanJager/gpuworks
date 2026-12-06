@@ -4,12 +4,13 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A database without the row, or with a corrupt one, is the restrictive
 // policy; a written policy reads back unchanged.
 func TestSecurityPolicyDefaultsAndRoundTrip(t *testing.T) {
-	st, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ func TestSecurityPolicyDefaultsAndRoundTrip(t *testing.T) {
 // The decision path reports an unreadable setting instead of answering with
 // the default, so the gateway can tell "closed" from "cannot tell".
 func TestInferenceOpenAccessFailsClosedAndReportsReadErrors(t *testing.T) {
-	st, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

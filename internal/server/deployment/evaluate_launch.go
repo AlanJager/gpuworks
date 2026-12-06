@@ -23,6 +23,9 @@ func (r *evaluateState) resolveEngineAndModel() bool {
 	if sleepErr := planning.SleepDeclarable(r.req.Sleepable, r.eng.Name(), ""); sleepErr != nil {
 		r.errs.add("sleepable", SleepDeclarationError(sleepErr))
 	}
+	if r.excludeDeployment != 0 {
+		r.errs.add("yield_policy", ValidateEditYieldPolicy(r.req.YieldPolicy, "yield_policy"))
+	}
 	// Whether the form may offer a yield policy other than never: the create's
 	// own check, answered even when a field error stops the preview below.
 	yieldEligible := dto.EligibilityOf(planning.DraftYieldPolicyRefusal(r.req.Sleepable, r.eng.Name(), r.req.NNodes, placementPD(r.req) != nil))
@@ -73,6 +76,8 @@ func (r *evaluateState) materializeLaunch() bool {
 		r.out.err = internal(err)
 		return false
 	}
+	// The preview of an edit runs with the limits the edit would keep.
+	KeepStoredContainerResources(r.req, r.base.stored())
 	// One materialization decides this deployment's launch configuration. The
 	// preview below, the estimate, and a create submitted from this form all
 	// read the same object.
@@ -113,9 +118,11 @@ func (r *evaluateState) materializeLaunch() bool {
 	r.resp.TemplateParams = r.launch.TemplateParams
 	r.resp.TemplateResidualArgs = r.launch.TemplateResidual
 	// The form values are already answered, so the deployer sees the share
-	// the refusal is about and can lower it. An edit is not asked: the
-	// deployment's own engine already holds the host memory in question.
-	if r.base == nil && r.errs.add("sleepable", r.s.sleepHostBacking(r.eng.Name(), r.req, r.quick, r.profileNode)) {
+	// the refusal is about and can lower it. An edit preview is asked as the
+	// edit is (CheckEditSleepHostBacking): a deployment that already sleeps
+	// is not asked again while it stays on its nodes at a share that does
+	// not grow.
+	if r.errs.add("sleepable", r.s.CheckEditSleepHostBacking(r.eng.Name(), r.req, r.quick, r.base.stored(), r.profileNode)) {
 		r.writeFieldErrors()
 		return false
 	}

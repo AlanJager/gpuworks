@@ -8,10 +8,11 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestModelSyncStatusRejectsStaleTransfersAndRegressions(t *testing.T) {
-	st, err := Open("file:store_model_sync_status?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "store_model_sync_status"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestModelSyncTimeoutAcceptsLaterFailure(t *testing.T) {
 }
 
 func TestExplicitAcquisitionChoiceClearsPeerTransferIdentity(t *testing.T) {
-	st, err := Open("file:store_model_sync_choice?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "store_model_sync_choice"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +198,7 @@ func TestRegisteredModelMayRegressOnlyOnExplicitAbsentInventory(t *testing.T) {
 }
 
 func TestModelFileAcquisitionMigration(t *testing.T) {
-	st, err := Open("file:store_model_sync_migration?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "store_model_sync_migration"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,7 @@ func TestModelFileAcquisitionMigration(t *testing.T) {
 }
 
 func TestEvictModelFileRejectsActiveDeploymentAndIsIdempotent(t *testing.T) {
-	st, err := Open("file:evict_model_file?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "evict_model_file"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +253,7 @@ func TestEvictModelFileRejectsActiveDeploymentAndIsIdempotent(t *testing.T) {
 }
 
 func TestEvictModelFileRejectsDistributedDeploymentParticipant(t *testing.T) {
-	st, err := Open("file:evict_model_file_dist?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "evict_model_file_dist"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +276,7 @@ func TestEvictModelFileRejectsDistributedDeploymentParticipant(t *testing.T) {
 }
 
 func TestEvictModelFileFailsClosedOnMalformedDistributedNodes(t *testing.T) {
-	st, err := Open("file:evict_model_file_malformed?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "evict_model_file_malformed"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +335,7 @@ func TestDesiredStateCarriesTheDirectoryOfAURLModel(t *testing.T) {
 // model files that replica uses are still referenced. Once the replica has
 // stopped they are not, and a node the pool merely could use never is.
 func TestEvictModelFileRejectsWhereAPoolReplicaRuns(t *testing.T) {
-	st, err := Open("file:evict_model_file_pool?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "evict_model_file_pool"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

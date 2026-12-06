@@ -12,15 +12,15 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // twoCardFixture is one NVIDIA node with two 24 GiB cards and a 4 GiB model,
 // so a deployment fits on one card and on both.
 func twoCardFixture(t *testing.T) (*apiHandlers, *store.Store, uint) {
 	t.Helper()
-	st, err := store.Open("file:"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,9 +37,8 @@ func twoCardFixture(t *testing.T) (*apiHandlers, *store.Store, uint) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The same value the engines fixture case pins; each request below names
-	// its own image, so no other engine default is left set for later cases.
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	// The same value the engines fixture case pins.
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/two-card", Revision: "main", Name: "two-card", WeightBytes: 4 << 30})
 	if err != nil {
 		t.Fatal(err)

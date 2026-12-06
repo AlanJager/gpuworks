@@ -15,13 +15,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // An instance on an nfs_cache storage reads its node's cache entry, not the
 // authoritative copy: deleting the model from the storage must see that
 // reader, and must not touch any file while it is refused.
 func TestDeletingAModelFromACacheStorageSeesTheCacheReaders(t *testing.T) {
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestDeletingAModelFromACacheStorageSeesTheCacheReaders(t *testing.T) {
 // say, not an internal error; a refused storage delete leaves this control
 // plane's heartbeat in place for the others to see.
 func TestStorageNameConflictAndRefusedDeleteKeepTheHeartbeat(t *testing.T) {
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +161,7 @@ func TestStorageNameConflictAndRefusedDeleteKeepTheHeartbeat(t *testing.T) {
 // trial mount of a shared storage without a path is tried where a create
 // would mount it.
 func TestStorageDefaultsComeFromTheServer(t *testing.T) {
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

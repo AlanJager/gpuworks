@@ -10,10 +10,11 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestInferenceTemplateDeleteWholeTemplate(t *testing.T) {
-	st, err := store.Open("file:flat_api_delete_template?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "flat_api_delete_template"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestInferenceTemplateDeleteWholeTemplate(t *testing.T) {
 }
 
 func TestInferenceTemplateDeleteUserSpecScenarios(t *testing.T) {
-	st, err := store.Open("file:flat_api_delete_spec?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "flat_api_delete_spec"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,7 @@ func TestInferenceTemplateDeleteUserSpecScenarios(t *testing.T) {
 }
 
 func TestInferenceTemplateDeleteUserSpecRefusesWhileReferenced(t *testing.T) {
-	st, err := store.Open("file:flat_api_delete_ref?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "flat_api_delete_ref"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

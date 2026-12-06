@@ -204,19 +204,28 @@ func apiKeyDeploymentSet(db *gorm.DB, keyID uint) (map[uint]struct{}, error) {
 	return set, nil
 }
 
-// dropDeploymentGrants removes a deployment's grants inside its delete
-// transaction and returns the prefixes of the keys that had one, whose cached
-// scope must then be forgotten.
-func dropDeploymentGrants(tx *gorm.DB, deploymentID uint) ([]string, error) {
-	var prefixes []string
+// dropDeploymentGrants removes the deployments' grants inside their delete
+// transaction and returns, per deployment, the prefixes of the keys that had
+// one, whose cached scope must then be forgotten.
+func dropDeploymentGrants(tx *gorm.DB, deploymentIDs []uint) (map[uint][]string, error) {
+	var grants []struct {
+		DeploymentID uint
+		Prefix       string
+	}
 	if err := tx.Model(&APIKey{}).
+		Select("g.deployment_id AS deployment_id, api_keys.prefix AS prefix").
 		Joins("JOIN api_key_deployments g ON g.api_key_id = api_keys.id").
-		Where("g.deployment_id = ?", deploymentID).
-		Pluck("api_keys.prefix", &prefixes).Error; err != nil {
+		Where("g.deployment_id IN ?", deploymentIDs).
+		Order("api_keys.id").
+		Scan(&grants).Error; err != nil {
 		return nil, err
 	}
-	if err := tx.Where("deployment_id = ?", deploymentID).Delete(&APIKeyDeployment{}).Error; err != nil {
+	if err := tx.Where("deployment_id IN ?", deploymentIDs).Delete(&APIKeyDeployment{}).Error; err != nil {
 		return nil, err
 	}
-	return prefixes, nil
+	out := make(map[uint][]string, len(grants))
+	for _, g := range grants {
+		out[g.DeploymentID] = append(out[g.DeploymentID], g.Prefix)
+	}
+	return out, nil
 }

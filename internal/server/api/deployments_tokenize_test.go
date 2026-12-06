@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A new deployment's tokenize routes are open unless the request turns them
@@ -127,7 +128,7 @@ func TestSetTokenizeRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open("file:tokenize_route?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "tokenize_route"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

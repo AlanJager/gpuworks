@@ -1,4 +1,11 @@
 {
+  "containerLimitName": { "cpu": "CPU 上限", "memory": "内存上限" },
+  "argvTextReason": {
+    "unterminated_quote": "有引号没有闭合",
+    "trailing_escape": "末尾的反斜杠后面没有字符",
+    "json_array_invalid": "以 [ 开头的文本要写成由字符串组成的 JSON 数组",
+    "empty": "命令不能为空"
+  },
   "noOperations": {
     "title": "这个部署不会暴露任何推理 API",
     "description": "这个模型没有声明任何推理接口（对话、文本补全、Embedding 等）：部署后不会出现在试验场里，也无法开启健康检查。请先在「模型」页设置它的接口，再部署。"
@@ -110,12 +117,14 @@
     "TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH": "该模板会在容器内修补引擎，补丁按它自己的镜像 {{image}} 编写。{{requested}} 可能启动失败；除非确认补丁适用于另一镜像，否则请用 {{image}}。",
     "MANUAL_DRAFT_UNAVAILABLE": "本部署的各 rank 有平台变量表达不了的差异（例如两个节点的 RDMA 设备名不同），无法用一段脚本启动所有 rank，因此不能编辑命令。下方分别展示各 rank 的实际启动配置。",
     "COMPUTE_NETWORK_FALLBACK": "所选节点中有的在参数网络上，但不全在同一个参数网络上，因此本部署将走管理网。如需避免，请让所有节点加载同一个参数网络，或在这些节点上关闭管理网可承担参数同步。",
+    "DISTRIBUTED_ARCH_MIXED": "节点“{{node}}”（rank {{rank}}）是 {{arch}} 架构，rank 0 是 {{expected_arch}}，跨架构的张量并行会卡在引擎初始化。请换同架构的节点，或只用流水线并行。",
     "IMAGE_DIGEST_UNVERIFIED": "所选镜像 {{image}} 使用摘要固定版本。节点将使用本地实际摘要，请在确认页核对。",
     "IMAGE_CATALOG_NO_MATCH": "镜像目录中没有匹配当前节点的启用条目，已回退到引擎默认镜像。",
     "IMAGE_CATALOG_NO_MATCH_DOMESTIC": "国产卡没有匹配当前节点的兼容镜像目录条目，已阻止自动回退到 latest；请导入匹配镜像或手动指定经过验证的私有镜像后重试。",
     "IMAGE_CATALOG_UNAVAILABLE": "读取镜像目录失败，已回退到引擎默认镜像。",
     "IMAGE_CATALOG_UNAVAILABLE_DOMESTIC": "读取镜像目录失败，国产卡自动镜像解析已阻止。",
-    "IMAGE_DRIVER_COMPATIBILITY": "{{framework}} {{framework_version}} 镜像的驱动兼容性提示为 {{level}}：{{reason}}，仍可继续部署。",
+    "IMAGE_DRIVER_COMPATIBILITY": "节点驱动 {{driver}} 不满足 {{framework}} {{framework_version}} 镜像的要求（{{driver_requirement}}），仍可继续部署。",
+    "IMAGE_DRIVER_UNVERIFIED": "无法确认节点驱动是否满足 {{framework}} {{framework_version}} 镜像的要求，仍可继续部署。",
     "PLANNING_ENGINE_UNAVAILABLE": "推理引擎 {{engine}} 的配置不可用：{{detail}}；请重新选择引擎。",
     "PLANNING_GPU_ARCH_CAUTION": "GPU 架构注意事项：{{detail}}；请核对所选精度与镜像版本。",
     "PLANNING_MODEL_WEIGHT_UNKNOWN": "模型权重大小未知，当前显存估算不完整；请刷新模型元数据后重试。",
@@ -141,7 +150,10 @@
     "PD_UCX_NETLINK_HANG": "节点 {{names}} 的内核会让 UCX 卡住，而 PD 模式 {{mode}} 经以太网用 NIXL 传 KV，引擎很可能一直起不来。部署仍允许创建；请先在该节点上关闭整机 IPv6，修复命令见下方。",
     "PD_UCX_NETLINK_HANG_RDMA": "节点 {{names}} 的内核会让 UCX 卡住。网络 {{network}} 走 RDMA，UCX 可能不触发该问题，部署允许创建；若引擎启动卡住，请在该节点关闭整机 IPv6：{{fix}}",
     "DOCKER_ARG_PRIVILEGED": "{{arg}} 让容器可以使用本机全部设备并改动内核设置，等于拿到本机的控制权。仅在镜像确实需要时保留。",
-    "DOCKER_ARG_SHARED_PID": "{{arg}} 让容器能看到并结束本机其他实例的进程。仅在镜像确实需要时保留。"
+    "DOCKER_ARG_SHARED_PID": "{{arg}} 让容器能看到并结束本机其他实例的进程。仅在镜像确实需要时保留。",
+    "IMAGE_DRIVER_TOO_OLD": "节点的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像在该节点上无法启动。请把节点驱动升级到 {{minimum_driver}} 或更高版本，或更换节点。",
+    "CONTAINER_MEMORY_LIMIT_TIGHT": "内存上限 {{limit_gib}} GiB 在引擎整块写入的内存之外余量很少。{{want_gib}} GiB 才能同时容下 NCCL 用的共享内存与引擎进程。",
+    "CONTAINER_CPU_LIMIT_BELOW_ENGINE_NEED": "CPU 上限 {{limit_cores}} 核低于 API server、DP 和 GPU 工作线程需要的 {{required_cores}} 核。引擎能启动，但会变慢。"
   },
   "warningFeature": {
     "dgpu": "动态 GPU（dGPU）",
@@ -168,6 +180,7 @@
     "pd_unsupported_on_node": "{{vendor}} 节点不支持 PD 分离；请改选其他节点。",
     "kv_disk_unsupported_on_node": "{{vendor}} 节点不支持 KV 磁盘层；请关闭 KV 磁盘层，或改选其他节点。",
     "kv_backend_unsupported_on_node": "{{vendor}} 节点不能运行所选的 KV 卸载后端；请改选其他 KV 卸载方式，或改选其他节点。",
+    "kv_disk_kernel_too_old": "镜像的 KV 磁盘层要求内核 {{min_kernel}} 及以上，该节点为 {{kernel}}；请关闭 KV 磁盘层，或改选其他节点。",
     "storage_unavailable": "这台节点上能读到该模型的存储还没就绪；请查看这些存储的节点状态，或更换节点。",
     "model_exceeds_cache_limit": "模型比该存储在这台节点上的缓存上限还大；请调高缓存上限，或改用直接读的存储。",
     "cache_full_in_use": "这台节点上该存储的缓存已被正在使用的模型占满，无法腾出空间；请调高缓存上限，或停止使用这些模型的部署。",
@@ -218,7 +231,8 @@
     "runtime_unreported": "{{vendor}} 需要 {{required}}；此节点尚未上报完整的运行时信息。",
     "accelerator_feature_unsupported": "{{vendor}} 不支持{{feature}}。请调整启动选项或选择其他加速卡。",
     "accelerator_device_selection_required": "{{vendor}} 启动前必须明确分配 GPU。",
-    "launch_features_unknown": "无法检查 {{vendor}} 的启动命令功能，请提供可识别的引擎入口或结构化启动参数。"
+    "launch_features_unknown": "无法检查 {{vendor}} 的启动命令功能，请提供可识别的引擎入口或结构化启动参数。",
+    "image_driver_too_old": "节点的 NVIDIA 驱动 {{driver}} 低于 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}。请把驱动升级到 {{minimum_driver}} 或更高版本，或更换节点。"
   },
   "placementReason": {
     "node_cordoned": "该节点已停止调度。请恢复它的调度或选择其他节点。",
@@ -1048,8 +1062,8 @@
   "containerOverrides": {
     "environment": "环境变量",
     "envUnset": "删除的环境变量",
-    "envUnsetHelp": "例如删除 HF_HUB_OFFLINE 让自定义镜像可以联网下载。上面设置的同名变量仍会生效。",
-    "envUnsetLine": "去掉引擎或模板设置、这个容器不该有的变量",
+    "envUnsetHelp": "例如删除 HF_HUB_OFFLINE 让自定义镜像可以联网下载。同一环境变量不能同时设置和删除。",
+    "envUnsetLine": "从部署的启动环境中删除的变量",
     "environmentHelp": "每行一个 KEY/VALUE；空行会被忽略",
     "invalidKey": "KEY 格式不正确",
     "deleteEnvironmentAria": "删除环境变量",
@@ -1241,5 +1255,15 @@
     "previous_generation_leaving": "副本已落在节点 {{node}}，等它替换的上一代实例离开该节点后启动。",
     "pool_unreadable": "读取该部署的候选节点失败，平台稍后重试；若一直如此，请查看服务端日志。",
     "node_missing": "该副本指定的节点（{{node}}）已不在部署的放置中；请在“调整副本”里换一台节点。"
+  },
+  "kvTier": {
+    "memory": "KV 内存层",
+    "disk": "KV 磁盘层"
+  },
+  "hmaSource": {
+    "user": "自定义参数",
+    "template": "推理模板",
+    "pd": "含循环层模型的 PD 部署",
+    "command": "启动命令"
   }
 }

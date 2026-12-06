@@ -70,7 +70,11 @@ type Controller struct {
 	// while the server itself was down is unknown, and its agent has not had
 	// the chance to reconnect yet.
 	watchingSince time.Time
-	maxAttempts   int
+	// maxAttempts is a unit's retry budget (planning.UnitAttempts unless
+	// Retries().Set set another). The count of the fleet's recoverable
+	// instances reads it from another goroutine (Retries().MaxAttempts), so
+	// it is atomic.
+	maxAttempts atomic.Int64
 	// enginePorts is the host-port range engine instances are allocated
 	// from. The hub reads it through EnginePorts to tell agents which
 	// listeners to report, so it is atomic.
@@ -80,8 +84,9 @@ type Controller struct {
 	startTimeout int
 	// syncs are the peer model syncs this controller runs (model_sync_runs.go).
 	syncs modelSyncRuns
-	// drainProbe and drainClocks time the instances being drained (drain.go).
-	drainProbe  DrainProbe
+	// views are what other subsystems know of instances (instance_views.go);
+	// drainClocks time the instances being drained (drain.go).
+	views       instanceViews
 	drainClocks drainClocks
 	// sleepPushes is the sleep intent last pushed per instance (sleep.go).
 	sleepPushes sleepPushes
@@ -150,10 +155,10 @@ func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
 	c := &Controller{
 		store: st, networks: network.New(st, network.StoreCatalog{Store: st}), hub: hub, log: log, q: newWorkq(300 * time.Millisecond), cacheQ: newWorkq(300 * time.Millisecond),
 		retryBackoff: 15 * time.Second, offlineGrace: 2 * time.Minute,
-		maxAttempts: 3,
-		now:         time.Now, observation: newObservationRefresh(), evictions: prepobs.NewPhases[store.FileRef](),
+		now: time.Now, observation: newObservationRefresh(), evictions: prepobs.NewPhases[store.FileRef](),
 		waits: placewait.New(), imageRefsNotify: make(chan struct{}, 1), orders: &lifecycle.Orders{},
 	}
+	c.maxAttempts.Store(planning.UnitAttempts)
 	c.SetEnginePorts(defaultEnginePorts.Start, defaultEnginePorts.End)
 	return c
 }
@@ -162,13 +167,6 @@ func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
 // its replica starts read. The app hands the same Orders to the API and the
 // automation, so every order and hint goes through one.
 func (c *Controller) Orders() *lifecycle.Orders { return c.orders }
-
-// SetRetryPolicy overrides the failed-instance retry backoff and attempt cap
-// (used by tests to exercise the bound quickly).
-func (c *Controller) SetRetryPolicy(backoff time.Duration, maxAttempts int) {
-	c.retryBackoff = backoff
-	c.maxAttempts = maxAttempts
-}
 
 // SetOfflineGrace overrides how long a distributed rank may remain
 // disconnected before its whole collective is reset. It is primarily used by
@@ -192,6 +190,9 @@ func (c *Controller) SetStartTimeout(seconds int) {
 // Run subscribes to change events and processes the reconcile queue until ctx
 // is cancelled.
 func (c *Controller) Run(ctx context.Context) {
+	// Each Run is a leadership term: it starts from the store, not from
+	// what an earlier term kept in memory (term_state.go).
+	c.beginTerm()
 	c.watchingSince = c.now()
 	// A server App may be stopped and started again in-process (and embedders
 	// commonly do this during graceful restarts). The previous worker closes its
@@ -203,6 +204,9 @@ func (c *Controller) Run(ctx context.Context) {
 	if c.cacheQ.isClosed() {
 		c.cacheQ = newWorkq(300 * time.Millisecond)
 	}
+	// Node replacement's moves are this run's: answered while it runs and
+	// dropped after its last pass (node_failover_term.go).
+	defer c.failover.lead()()
 	if err := c.store.RecoverCacheOperations(); err != nil {
 		c.log.Warn("recover cache operations", "err", err)
 	}

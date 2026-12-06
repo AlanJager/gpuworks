@@ -13,9 +13,24 @@ import (
 // startDeployment brings a stopped deployment back: the controller schedules
 // its replicas again from the configuration it kept. Stopping removed every
 // instance, failed attempts included, so each replica starts with its whole
-// retry budget. Starting an active deployment changes nothing.
+// retry budget. Starting an active deployment changes nothing. A stopped
+// sleepable deployment is judged for the host memory behind its sleep pool
+// as a create is (deployment.Service.CheckStartSleepHostBacking).
 func (a *apiHandlers) startDeployment(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
+	dep, err := a.d.Store.GetDeployment(id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := a.deployments().CheckStartSleepHostBacking(dep); err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
 	state, err := a.d.Store.StartDeployment(id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)

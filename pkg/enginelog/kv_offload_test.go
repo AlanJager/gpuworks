@@ -6,7 +6,8 @@ import "testing"
 // startup on a line deep in the connector, and the exit alone reads
 // "AssertionError" or "ValueError". The three facts have different fixes, so
 // each has its own code. Every hit is a line the EngineCore printed on a
-// K100_AI (172.25.17.133, 2026-12-02), verbatim (GWKS-591/592).
+// Hygon K100_AI node with the dtk26.04 vLLM images on 2026-12-02, verbatim
+// (GWKS-591/592).
 func TestMatchNamesWhyKVOffloadCannotStart(t *testing.T) {
 	for _, tc := range []struct {
 		code, line string

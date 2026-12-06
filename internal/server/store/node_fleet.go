@@ -12,13 +12,14 @@ import (
 // changed the node's hold facts (NodeHoldFacts: its card count or vendor;
 // its id, UUID, enrollment time and Kubernetes cluster never change), and,
 // once a module has read NodeFleetWork through its Host, a node whose
-// active instances went from none to some or from some to none
-// (NodeWorkWatch), as seen by two reads of the busy set: a node that went
-// from none to some and back between them is not announced, since what it
-// runs is as it was. Each event names the node by its id, which is never
-// used again once the node is deleted. Nothing else is published on it: a
-// routine status report that changed no fact is not, nor is an instance
-// change that leaves a node with active instances, or without, as it was.
+// work (its active and recoverable instances, NodeWork.Working) went from
+// none to some or from some to none (NodeWorkWatch), as seen by two reads of
+// the busy set: a node that went from none to some and back between them is
+// not announced, since what it runs is as it was. Each event names the node
+// by its id, which is never used again once the node is deleted. Nothing
+// else is published on it: a routine status report that changed no fact is
+// not, nor is an instance change that leaves a node with work, or without,
+// as it was.
 //
 // Read events with NodeFleetChangeOf. Each event is published after its
 // own transaction commits, so events of one node from different writers (a
@@ -40,9 +41,11 @@ const (
 	NodeDeleted NodeFleetChangeKind = "deleted"
 	// NodeFactsChanged: a status report changed the node's hold facts.
 	NodeFactsChanged NodeFleetChangeKind = "facts"
-	// NodeWorkChanged: the node's active instances (NodeWork) went from
-	// none to some or from some to none between two reads of the busy set;
-	// a node back where it was by the next read is not announced.
+	// NodeWorkChanged: the node's work (NodeWork.Working: its active
+	// instances and the failed ones the controller may still recover in
+	// place) went from none to some or from some to none between two reads
+	// of the busy set; a node back where it was by the next read is not
+	// announced.
 	NodeWorkChanged NodeFleetChangeKind = "work"
 )
 

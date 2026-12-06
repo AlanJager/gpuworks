@@ -283,12 +283,12 @@ func TestBenchmarkTokenizerAutoIgnoresAnIncompleteCopy(t *testing.T) {
 
 func TestBenchmarkTokenizerAutoFetchesFromTheTargetMachineForAServerOrigin(t *testing.T) {
 	f := newTokenizerFixture(t, "benchmark_tokenizer_auto_fetch")
-	f.admission.handlers.d.BenchmarkArtifactDir = t.TempDir()
+	f.admission.handlers.d.Benchmarks.ArtifactDir = t.TempDir()
 	dir := t.TempDir()
 	remote := f.placeTokenizer(t, dir)
 
 	got := f.resolve(t, f.autoRequest("server"))
-	if got == remote || !strings.HasPrefix(got, f.admission.handlers.d.BenchmarkArtifactDir+string(os.PathSeparator)) {
+	if got == remote || !strings.HasPrefix(got, f.admission.handlers.d.Benchmarks.ArtifactDir+string(os.PathSeparator)) {
 		t.Fatalf("ref = %q, want a copy under the artifact directory", got)
 	}
 	raw, err := os.ReadFile(got)
@@ -337,13 +337,13 @@ func TestBenchmarkTokenizerAutoFallsBackWhenTheFetchCannotRun(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTokenizerFixture(t, "benchmark_tokenizer_auto_fallback_"+strings.ReplaceAll(tc.name, " ", "_"))
-			f.admission.handlers.d.BenchmarkArtifactDir = t.TempDir()
+			f.admission.handlers.d.Benchmarks.ArtifactDir = t.TempDir()
 			tc.apply(t, f, t.TempDir())
 
 			if got, want := f.resolve(t, f.autoRequest("server")), f.repositoryRef(t); got != want {
 				t.Fatalf("ref = %q, want the repository %q", got, want)
 			}
-			entries, err := os.ReadDir(f.admission.handlers.d.BenchmarkArtifactDir)
+			entries, err := os.ReadDir(f.admission.handlers.d.Benchmarks.ArtifactDir)
 			if err != nil {
 				t.Fatal(err)
 			}

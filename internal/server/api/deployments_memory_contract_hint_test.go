@@ -10,8 +10,8 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A deployment refused because the weight-derived memory estimate does not fit
@@ -22,7 +22,7 @@ import (
 // estimate's - a card count, a resolver that turns the cards down, a figure
 // the template already declared - never carry it.
 func TestMemoryRefusalNamesThePlacementContractOnlyWhenTheEstimateIsWhatRefused(t *testing.T) {
-	st, err := store.Open("file:memory_contract_hint?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "memory_contract_hint"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestMemoryRefusalNamesThePlacementContractOnlyWhenTheEstimateIsWhatRefused(
 	}); err != nil {
 		t.Fatal(err)
 	}
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	const weightBytes = 68026093024 // 63 GiB on a 48 GiB card
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "acme/offload-8b", Name: "offload", WeightBytes: weightBytes})
 	if err != nil {

@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { api, type Deployment } from "../api";
 import { ConfirmOrderModal, UnitRetryAlert } from "./OrderDialogs";
 import { useOrder } from "./useOrder";
+import { attemptFailureText } from "../runtimeFailure";
 
 interface DeploymentAction {
   key: string;
@@ -110,11 +111,13 @@ function RestartConfirm({ open, deploymentID, onClose, onChanged }: { open: bool
 // deployment shows this per unit instead).
 export function ReplicaRetryAlert({ dep, onChanged }: { dep: Deployment; onChanged: () => void }) {
   const { t } = useTranslation("deployments");
+  const { t: tCommon } = useTranslation(["common", "ai"]);
   const exhausted = dep.retry_exhausted;
   if (!exhausted || dep.pd) return null;
+  const reason = attemptFailureText(tCommon, exhausted.last_runtime_failure, exhausted.last_failure);
   return (
     <UnitRetryAlert
-      message={t("detail.retry.exhausted", { attempts: exhausted.failed_attempts, reason: exhausted.last_failure ?? "" })}
+      message={t("detail.retry.exhausted", { attempts: exhausted.failed_attempts, reason })}
       retry={() => api.retryDeploymentUnit(dep.id, { role: "", index: exhausted.index })}
       onDone={onChanged}
       editHref={`/deploy?edit=${dep.id}`}

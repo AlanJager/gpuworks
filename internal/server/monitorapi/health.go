@@ -15,7 +15,11 @@ import (
 // result can predate the last replica going away; with none ready there is
 // nothing to check, and a stale ok reads no_replica. Pending, failed and
 // timeout claim nothing a deployment that cannot serve contradicts, so they
-// stay. The checks themselves remain as history.
+// stay. The other way round, a no_replica or failed result the checker took
+// with no replica ready is contradicted by one ready now: it reads pending
+// until the checker checks again, which it does as soon as it sees the
+// replica (healthcheck.Checker.Recover). The checks themselves remain as
+// history.
 func (s *Service) Health(id uint, enabled bool, thresholdSec int, ready *int) dto.DeploymentHealth {
 	out := dto.DeploymentHealth{Status: string(healthcheck.StatusOff), ThresholdSec: thresholdSec, Recent: []dto.HealthProbe{}}
 	if !enabled {
@@ -31,6 +35,9 @@ func (s *Service) Health(id uint, enabled bool, thresholdSec int, ready *int) dt
 	}
 	if ready != nil && *ready == 0 && h.Status == healthcheck.StatusOK {
 		out.Status = string(healthcheck.StatusNoReplica)
+	}
+	if ready != nil && *ready > 0 && h.AwaitingReplica && (h.Status == healthcheck.StatusNoReplica || h.Status == healthcheck.StatusFailed) {
+		out.Status = string(healthcheck.StatusPending)
 	}
 	for _, p := range h.Recent {
 		out.Recent = append(out.Recent, dto.HealthProbe{

@@ -33,6 +33,9 @@ const (
 	// full disk also produces. Classify reports it; Match, reading lines
 	// someone else kept, cannot tell nothing from not kept.
 	CodeNoOutput = "ENGINE_NO_OUTPUT"
+
+	// Only a correlated sleep traceback can identify a pinned host allocation.
+	CodePinnedHostAllocationFailed = "PINNED_HOST_ALLOCATION_FAILED"
 )
 
 // MaxEvidence bounds the lines kept per cause: the ones nearest the failure,
@@ -53,6 +56,10 @@ type Cause struct {
 	Device      int
 	NeededBytes int64
 	LimitBytes  int64
+
+	// NativeCode is the runtime diagnostic for a failed pinned host allocation.
+	// NeededBytes is the requested allocation size in that case.
+	NativeCode string
 }
 
 // Evidence is one line that matched. Index is its position in the lines the
@@ -75,6 +82,13 @@ func (c Cause) Lines() []string {
 // message old clients read. Clients render the code in their own locale.
 func (c Cause) Fallback() string {
 	switch c.Code {
+	case CodePinnedHostAllocationFailed:
+		size := strconv.FormatInt(c.NeededBytes, 10) + " bytes"
+		const mib = 1 << 20
+		if c.NeededBytes%mib == 0 {
+			size = strconv.FormatInt(c.NeededBytes/mib, 10) + " MiB"
+		}
+		return "failed to allocate " + size + " of pinned host memory (" + c.NativeCode + ")"
 	case CodeGLIBCTooOld:
 		return "container glibc too old: missing " + c.GLIBC + "; Ascend dGPU images require glibc 2.33 or newer"
 	case CodeDGPUMemoryLimit:
@@ -248,19 +262,22 @@ var signatures = []signature{
 const noOutputHypothesis = "The engine exited without printing anything. Check the node's free disk space (a full disk produces exactly this), the image's entrypoint, and whether the runtime could start the process at all."
 
 // Codes lists every failure code the classifications report, in table order,
-// then CodeNoOutput.
+// followed by the causes that require more than a matching line.
 func Codes() []string {
-	out := make([]string, 0, len(signatures)+1)
+	out := make([]string, 0, len(signatures)+2)
 	for _, s := range signatures {
 		out = append(out, s.code)
 	}
-	return append(out, CodeNoOutput)
+	return append(out, CodeNoOutput, CodePinnedHostAllocationFailed)
 }
 
 // Hypothesis is what an LLM is asked to verify for code; empty for a code
 // that is not an engine failure code.
 func Hypothesis(code string) string {
-	if code == CodeNoOutput {
+	switch code {
+	case CodePinnedHostAllocationFailed:
+		return "Check the requested pinned host allocation and the native runtime error reported by the sleep traceback."
+	case CodeNoOutput:
 		return noOutputHypothesis
 	}
 	for _, s := range signatures {

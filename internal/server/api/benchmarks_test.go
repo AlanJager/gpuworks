@@ -19,12 +19,13 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/dataset"
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
 func TestBenchmarkTokenizerImport(t *testing.T) {
-	st, err := store.Open("file:benchmark_tokenizer_import_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_tokenizer_import_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +33,7 @@ func TestBenchmarkTokenizerImport(t *testing.T) {
 	signer, _ := auth.NewTokenSigner("benchmark-tokenizer-import-test", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
 	dir := t.TempDir()
-	h := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer, BenchmarkArtifactDir: dir})
+	h := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer, Benchmarks: BenchmarkHooks{ArtifactDir: dir}})
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks/tokenizers/import", strings.NewReader(`{"model":{"vocab":{}},"added_tokens":[]}`))
 	r.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
@@ -50,7 +51,7 @@ func TestBenchmarkTokenizerImport(t *testing.T) {
 }
 
 func TestBenchmarkMetaDictionarySchema(t *testing.T) {
-	st, err := store.Open("file:benchmark_meta_api?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_meta_api"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,7 @@ func TestBenchmarkMetaDictionarySchema(t *testing.T) {
 }
 
 func TestCreateBenchmarkRejectsRetiredAgentTrace(t *testing.T) {
-	st, err := store.Open("file:benchmark_retired_dataset?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_retired_dataset"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestCreateBenchmarkRejectsRetiredAgentTrace(t *testing.T) {
 }
 
 func TestBenchmarkDatasetImportReturnsProfileAndPreservesSampleShape(t *testing.T) {
-	st, err := store.Open("file:benchmark_dataset_import_profile?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_dataset_import_profile"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,14 +185,16 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 	}))
 	defer fixture.Close()
 	defer close(release)
-	st, err := store.Open("file:benchmark_api_test?mode=memory&cache=shared", bus.New())
+	b := bus.New()
+	st, err := store.Open(memdb.DSN(t, "benchmark_api_test"), b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	// After the executor's term, which ends in a cleanup.
+	t.Cleanup(func() { _ = st.Close() })
 	signer, _ := auth.NewTokenSigner("benchmark-api-test", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
-	h := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer})
+	h := Router(withBenchmarkTerm(t, Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer}))
 	body := `{"name":"x","target_kind":"external","base_url":"` + fixture.URL + `","tokenizer_ref":"` + benchmarkTestTokenizer(t) + `","model":"m","load_origin":"server","num_gpus":4,"dataset":{"kind":"random"}}`
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
@@ -207,7 +210,7 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 	}
 	select {
 	case <-started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("server benchmark did not start its first request")
 	}
 	r = httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
@@ -220,7 +223,7 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 }
 
 func TestManagedBenchmarkKeepsServerOriginAndTargetInstance(t *testing.T) {
-	st, err := store.Open("file:benchmark_managed_server_create?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_managed_server_create"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +279,7 @@ func TestManagedBenchmarkKeepsServerOriginAndTargetInstance(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"message":"synthetic invalid request","type":"invalid_request_error"}}`))
 	}))
 	defer gateway.Close()
-	h := &apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, AuthSigner: signer, AISecretbox: box, Server: StaticServerSettings{Loopback: gateway.URL}}, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	h := &apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, AuthSigner: signer, AISecretbox: box, Server: StaticServerSettings{Loopback: gateway.URL}}}
 	body := fmt.Sprintf(`{"name":"managed-server","target_kind":"instance","deployment_id":%d,"load_origin":"server","tokenizer_ref":%q,"dataset":{"kind":"random","input_tokens":8,"output_tokens":4},"mode":"grid","search":{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":1,"warmup_requests":1}}`, dep.ID, benchmarkTestTokenizer(t))
 	req := httptest.NewRequest(http.MethodPost, "http://gpuworks.example/api/v1/benchmarks", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -304,20 +307,16 @@ func TestManagedBenchmarkKeepsServerOriginAndTargetInstance(t *testing.T) {
 	if claims, err := signer.Verify(internalToken); err != nil || claims.UserID != 1 {
 		t.Fatalf("internal gateway token claims=%+v err=%v", claims, err)
 	}
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		h.benchmarkMu.Lock()
-		running := len(h.benchmarkExecutions)
-		h.benchmarkMu.Unlock()
-		if running == 0 {
-			break
-		}
-		time.Sleep(time.Millisecond)
+	// The leader's executor claims the admitted run; here the test does.
+	// A permanent gateway error stops the execution, so it returns.
+	if persisted.State != "pending" {
+		t.Fatalf("created %q, want pending for the executor to claim", persisted.State)
 	}
-	h.benchmarkMu.Lock()
-	running := len(h.benchmarkExecutions)
-	h.benchmarkMu.Unlock()
-	if running != 0 {
+	done := make(chan struct{})
+	go func() { h.runServerBenchmark(context.Background(), persisted); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
 		t.Fatal("server benchmark execution did not stop after the permanent internal gateway error")
 	}
 	select {
@@ -371,14 +370,16 @@ func TestCancelServerBenchmarkWaitsForInFlightRequestToStop(t *testing.T) {
 	}))
 	defer fixture.Close()
 
-	st, err := store.Open("file:benchmark_cancel_server?mode=memory&cache=shared", bus.New())
+	b := bus.New()
+	st, err := store.Open(memdb.DSN(t, "benchmark_cancel_server"), b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	// After the executor's term, which ends in a cleanup.
+	t.Cleanup(func() { _ = st.Close() })
 	signer, _ := auth.NewTokenSigner("benchmark-cancel-server", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
-	h := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer})
+	h := Router(withBenchmarkTerm(t, Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer}))
 	createBody := fmt.Sprintf(`{"name":"cancel-server","target_kind":"external","base_url":%q,"tokenizer_ref":%q,"model":"m","load_origin":"server","dataset":{"kind":"random","input_tokens":8,"output_tokens":4},"mode":"grid","search":{"concurrency":1,"requests_per_point_multiplier":3}}`, fixture.URL, benchmarkTestTokenizer(t))
 	create := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(createBody))
 	create.Header.Set("Authorization", "Bearer "+token)
@@ -394,7 +395,7 @@ func TestCancelServerBenchmarkWaitsForInFlightRequestToStop(t *testing.T) {
 	}
 	select {
 	case <-started:
-	case <-time.After(time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("server benchmark request did not start")
 	}
 
@@ -438,12 +439,12 @@ func TestCancelAgentBenchmarkRequiresExecutionAcknowledgement(t *testing.T) {
 		{name: "agent offline", callErr: errors.New("node not connected: agent-1"), wantStatus: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := store.Open("file:benchmark_cancel_agent_"+strings.ReplaceAll(tc.name, " ", "_")+"?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, "benchmark_cancel_agent_"+strings.ReplaceAll(tc.name, " ", "_")), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: tc.name, LoadOrigin: "agent-1", State: "running"})
+			run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: tc.name, LoadOrigin: "agent-1", State: "running"}, store.BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -496,7 +497,7 @@ func TestCancelAgentBenchmarkRequiresExecutionAcknowledgement(t *testing.T) {
 }
 
 func TestBenchmarkListIncludesOnlyPersistedBestPointSummary(t *testing.T) {
-	st, err := store.Open("file:benchmark_list_summary?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_list_summary"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +505,7 @@ func TestBenchmarkListIncludesOnlyPersistedBestPointSummary(t *testing.T) {
 	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{
 		Name: "grid summary", LoadOrigin: "server", State: "done", Mode: "grid",
 		Verdict: `{"kind":"grid_done","best_point_seq":2}`,
-	})
+	}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +562,7 @@ func TestBenchmarkModelsProbeServerEndpoint(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"model-a"},{"id":"model-b"}]}`))
 	}))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_api_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_api_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +588,7 @@ func TestBenchmarkModelsProbeNormalizesV1Suffix(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"model-v1"}]}`))
 	}))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_v1_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_v1_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,7 +608,7 @@ func TestBenchmarkModelsProbeNormalizesV1Suffix(t *testing.T) {
 func TestBenchmarkModelsProbe404ReturnsSuggestion(t *testing.T) {
 	fixture := httptest.NewServer(http.NotFoundHandler())
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_404_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_404_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -629,7 +630,7 @@ func TestBenchmarkModelsProbeAutoUsesServer(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"auto-model"}]}`))
 	}))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_auto_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_auto_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -649,7 +650,7 @@ func TestBenchmarkModelsProbeAutoUsesServer(t *testing.T) {
 func TestBenchmarkModelsProbeEmptyEndpointFails(t *testing.T) {
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"data":[]}`)) }))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_empty_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_empty_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +670,7 @@ func TestBenchmarkModelsProbeEmptyEndpointFails(t *testing.T) {
 func TestBenchmarkModelsProbeHTTPError(t *testing.T) {
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "offline", http.StatusServiceUnavailable) }))
 	defer fixture.Close()
-	st, err := store.Open("file:benchmark_models_http_error_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_models_http_error_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,7 +711,7 @@ func TestBenchmarkProbeErrorReadsTheCodeNotTheText(t *testing.T) {
 }
 
 func TestBenchmarkDatasetImportJSONL(t *testing.T) {
-	st, err := store.Open("file:benchmark_dataset_import_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_dataset_import_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -728,7 +729,7 @@ func TestBenchmarkDatasetImportJSONL(t *testing.T) {
 }
 
 func TestDeleteBenchmarkRemovesArtifactAndRejectsActiveRun(t *testing.T) {
-	st, err := store.Open("file:benchmark_delete_api?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "benchmark_delete_api"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -738,12 +739,12 @@ func TestDeleteBenchmarkRemovesArtifactAndRejectsActiveRun(t *testing.T) {
 	if err := os.WriteFile(artifact, []byte("detail"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	done, _ := st.CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "done"})
+	done, _ := st.CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "done"}, store.BenchmarkConflictStart)
 	_ = st.UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: done.ID, Seq: 1, DetailPath: artifact})
-	active, _ := st.CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "running"})
+	active, _ := st.CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "running"}, store.BenchmarkConflictStart)
 	signer, _ := auth.NewTokenSigner("benchmark-delete-api", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
-	h := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer, BenchmarkArtifactDir: dir})
+	h := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer, Benchmarks: BenchmarkHooks{ArtifactDir: dir}})
 	del := func(id uint) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/benchmarks/%d", id), nil)
 		r.Header.Set("Authorization", "Bearer "+token)

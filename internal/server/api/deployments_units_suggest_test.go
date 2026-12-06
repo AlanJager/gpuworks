@@ -14,9 +14,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // suggestFixture is five one-card nodes: s-1..s-4 on the "ib" compute
@@ -25,7 +25,7 @@ import (
 // holds.
 func suggestFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deployment) {
 	t.Helper()
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func suggestFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deployment
 	if _, err := st.SetNodeScheduling("s-4", store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/suggest", Revision: "main", Name: "suggest", WeightBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)

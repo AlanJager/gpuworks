@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -108,6 +109,47 @@ func withStatedPipeline(doc *placement.Document) *placement.Document {
 	one := 1
 	out.PP = &one
 	return out
+}
+
+// WithStoredUnits is an edited multi-node placement with the deployment's
+// stored replicas (the placement's units). An edit does not move them: PUT
+// /deployments/{id}/replicas does, and writes the node list with them, which
+// is what the controller starts ranks on and a node deletion checks. So an
+// edit that leaves the units out keeps the stored ones; one that names other
+// units is refused before this (the draft locks placement.units).
+func WithStoredUnits(stored string, edited *placement.Document) (*placement.Document, error) {
+	current, err := planning.StoredPlacementDocument(stored)
+	if err != nil {
+		return nil, err
+	}
+	if current == nil || len(current.Units) == 0 || (edited != nil && len(edited.Units) > 0) {
+		return edited, nil
+	}
+	out := edited.Clone()
+	if out == nil {
+		out = &placement.Document{}
+	}
+	out.Units = current.Units
+	return out, nil
+}
+
+// UnitsChanged reports whether an edit's placement puts the replicas on
+// other nodes than the draft's (was): each replica's ranks, node by node in
+// rank order. The cards a rank pins are the edit's like any other placement
+// field; the nodes are the replicas' (PUT /deployments/{id}/replicas), which
+// write the node list with them. Units the edit leaves out keep the stored
+// ones (WithStoredUnits).
+func UnitsChanged(was, edited *placement.Document) bool {
+	if edited == nil || len(edited.Units) == 0 {
+		return false
+	}
+	var stored []placement.Unit
+	if was != nil {
+		stored = was.Units
+	}
+	return !slices.EqualFunc(stored, edited.Units, func(a, b placement.Unit) bool {
+		return slices.EqualFunc(a.Ranks(), b.Ranks(), func(x, y placement.Rank) bool { return x.NodeUUID == y.NodeUUID })
+	})
 }
 
 // KeepStoredPlacement is the placement column an edit stores: the stored

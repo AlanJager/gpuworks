@@ -11,10 +11,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestServingPathIsCheckedBeforeAnInstanceStarts(t *testing.T) {
-	st, err := store.Open("file:controller_serving_check?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_serving_check"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

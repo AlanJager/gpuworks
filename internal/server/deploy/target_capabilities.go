@@ -3,8 +3,6 @@ package deploy
 import (
 	"encoding/json"
 	"reflect"
-	"strconv"
-	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	enginenames "gpuworks.ai/gpuworks/internal/engines"
@@ -56,7 +54,7 @@ func ResolveRequestedFeatures(engine string, launch ResolvedLaunch, p Params) *p
 		}
 	}
 	features, known := enginenames.CommandFeatures(engine, args, valueFlags...)
-	f := &proto.RequestedFeatures{CommandKnown: known, EngineSleep: p.Sleepable, MultiNode: p.NNodes > 1 || p.NodeRank != 0 || p.Headless || p.DistGroup != "" || p.DistAttempt != 0 || (p.DistRole != "" && p.DistRole != "leader" && p.DistRole != "standalone"), PD: p.PD != nil, KVDiskTier: p.Quick.KVDiskOffload, PipelineParallel: p.PipelineParallel > 1, DataParallel: p.Quick.DP > 1, ExternalKVCache: kvBackendRequestsExternalCache(engine, p.Quick)}
+	f := &proto.RequestedFeatures{CommandKnown: known, EngineSleep: p.Sleepable, MultiNode: p.NNodes > 1 || p.NodeRank != 0 || p.Headless || p.DistGroup != "" || p.DistAttempt != 0 || (p.DistRole != "" && p.DistRole != "leader" && p.DistRole != "standalone"), PD: p.PD != nil, KVDiskTier: p.Quick.KVDiskOffload || engine == EngineVLLM && nativeKVDiskTierInArgs(args), PipelineParallel: p.PipelineParallel > 1, DataParallel: p.Quick.DP > 1, ExternalKVCache: kvBackendRequestsExternalCache(engine, p.Quick)}
 	for _, feature := range features {
 		switch feature {
 		case enginenames.EngineSleep:
@@ -149,6 +147,11 @@ func ValidateTargetFeatures(engine string, launch ResolvedLaunch, p Params) erro
 	if err := validateKVBackendTarget(engine, requestedTopology{nodes: nodes, pp: snapshot.PipelineParallel, dp: snapshot.DataParallel}, kvParams); err != nil {
 		return err
 	}
+	if engine == EngineVLLM {
+		if err := validateImageKVOffload(append(append([]string{}, launch.Entrypoint...), launch.Argv...), p); err != nil {
+			return err
+		}
+	}
 
 	for _, f := range RequestedLaunchFeatures(engine, launch, p) {
 		if !accelerator.Supports(p.Vendor, f) {
@@ -161,49 +164,11 @@ func ValidateTargetFeatures(engine string, launch ResolvedLaunch, p Params) erro
 	return nil
 }
 
+// nativeKVOffloadInArgs reports whether a command has either of vLLM's native
+// KV offload tiers in effect. It reads the command the way the image's
+// declaration is judged (nativeKVTiers), so the vendor gate and the image
+// gate never disagree about what the launch asks for.
 func nativeKVOffloadInArgs(args []string) bool {
-	for i, arg := range args {
-		name, value, equal := strings.Cut(unquoteArgument(arg), "=")
-		if strings.HasPrefix(name, "--") {
-			args[i] = normalizeFlagSpelling(name)
-			if equal {
-				args[i] += "=" + value
-			}
-		}
-	}
-	backend, _ := lastFlagValue(args, "--kv-offloading-backend")
-	if backend == "" || unquoteArgument(backend) == "native" {
-		if raw, ok := lastFlagValue(args, "--kv-offloading-size"); ok {
-			if size, err := strconv.ParseFloat(unquoteArgument(raw), 64); err == nil && size > 0 {
-				return true
-			}
-		}
-	}
-	raw, ok := lastFlagValue(args, "--kv-transfer-config")
-	if !ok {
-		return false
-	}
-	var config any
-	return json.Unmarshal([]byte(unquoteArgument(raw)), &config) == nil && nativeKVConnector(config)
-}
-
-func nativeKVConnector(value any) bool {
-	config, ok := value.(map[string]any)
-	if !ok {
-		return false
-	}
-	if config["kv_connector"] == "OffloadingConnector" {
-		return true
-	}
-	if config["kv_connector"] != "MultiConnector" {
-		return false
-	}
-	extra, _ := config["kv_connector_extra_config"].(map[string]any)
-	children, _ := extra["connectors"].([]any)
-	for _, child := range children {
-		if nativeKVConnector(child) {
-			return true
-		}
-	}
-	return false
+	memory, disk := nativeKVTiers(args)
+	return memory || disk
 }

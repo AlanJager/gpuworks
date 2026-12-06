@@ -48,6 +48,7 @@ const (
 	ErrorAdministratorRequired                  = "ADMINISTRATOR_REQUIRED"
 	ErrorUserNotFound                           = "USER_NOT_FOUND"
 	ErrorUserDisabled                           = messages.ErrorUserDisabled
+	ErrorAccountLocked                          = messages.ErrorAccountLocked
 	ErrorLocalPasswordDisabled                  = "LOCAL_PASSWORD_DISABLED"
 	ErrorLastLocalAdmin                         = "LAST_LOCAL_ADMIN"
 	ErrorExternalIdentityInvalid                = messages.ErrorExternalIdentityInvalid
@@ -138,6 +139,7 @@ const (
 	ErrorMasterPortInvalid                      = messages.ErrorMasterPortInvalid
 	ErrorDistributedDuplicateNode               = messages.ErrorDistributedDuplicateNode
 	ErrorDistributedNodeOffline                 = messages.ErrorDistributedNodeOffline
+	ErrorDistributedVendorMismatch              = messages.ErrorDistributedVendorMismatch
 	ErrorDistributedGPUCount                    = messages.ErrorDistributedGPUCount
 	ErrorDistributedParallelIndivisible         = messages.ErrorDistributedParallelIndivisible
 	ErrorDistributedPartitionBackendUnavailable = messages.ErrorDistributedPartitionBackendUnavailable
@@ -181,6 +183,9 @@ const (
 	// setting with a route of its own.
 	ErrorSettingHasOwnRoute          = "SETTING_HAS_OWN_ROUTE"
 	ErrorSecuritySettingsUnavailable = "SECURITY_SETTINGS_UNAVAILABLE"
+	// ErrorBrandingUnavailable is GET /branding when the stored branding
+	// cannot be read; the route is open, so the answer carries no cause.
+	ErrorBrandingUnavailable = "BRANDING_UNAVAILABLE"
 	// Telemetry export setting (telemetry_export.go).
 	ErrorTelemetryEndpointInvalid         = "TELEMETRY_ENDPOINT_INVALID"
 	ErrorTelemetryHeaderInvalid           = "TELEMETRY_HEADER_INVALID"
@@ -305,11 +310,14 @@ const (
 	ErrorBenchmarkExternalURLRequired  = "BENCHMARK_EXTERNAL_URL_REQUIRED"
 	ErrorBenchmarkServerActive         = "BENCHMARK_SERVER_ACTIVE"
 	ErrorBenchmarkRunConflict          = "BENCHMARK_RUN_CONFLICT"
-	ErrorBenchmarkAgentRPCUnavailable  = "BENCHMARK_AGENT_RPC_UNAVAILABLE"
-	ErrorBenchmarkCancelUnconfirmed    = "BENCHMARK_CANCEL_UNCONFIRMED"
-	ErrorBenchmarkURLRequired          = "BENCHMARK_URL_REQUIRED"
-	ErrorBenchmarkModelsEmpty          = "BENCHMARK_MODELS_EMPTY"
-	ErrorBenchmarkDatasetEmpty         = "BENCHMARK_DATASET_EMPTY"
+	// ErrorBenchmarkConflictPolicyAmbiguous: a create sent allow_conflict
+	// and a conflict_policy {conflict_policy} other than start.
+	ErrorBenchmarkConflictPolicyAmbiguous = "BENCHMARK_CONFLICT_POLICY_AMBIGUOUS"
+	ErrorBenchmarkAgentRPCUnavailable     = "BENCHMARK_AGENT_RPC_UNAVAILABLE"
+	ErrorBenchmarkCancelUnconfirmed       = "BENCHMARK_CANCEL_UNCONFIRMED"
+	ErrorBenchmarkURLRequired             = "BENCHMARK_URL_REQUIRED"
+	ErrorBenchmarkModelsEmpty             = "BENCHMARK_MODELS_EMPTY"
+	ErrorBenchmarkDatasetEmpty            = "BENCHMARK_DATASET_EMPTY"
 	// ErrorBenchmarkDatasetTooLarge: the imported dataset, answered as the
 	// create carries it, is {bytes} bytes, over the {limit} a create takes;
 	// {samples} is how many samples it holds.
@@ -328,8 +336,7 @@ const (
 	ErrorBenchmarkAgentArrivalUnsupported       = "BENCHMARK_AGENT_ARRIVAL_UNSUPPORTED"
 	ErrorBenchmarkAgentInteractivityUnsupported = "BENCHMARK_AGENT_INTERACTIVITY_UNSUPPORTED"
 	ErrorBenchmarkAgentEvidenceUnsupported      = "BENCHMARK_AGENT_EVIDENCE_UNSUPPORTED"
-	ErrorSettingJSONInvalid                     = "SETTING_JSON_INVALID"
-	ErrorCommunityCatalogJSONInvalid            = "COMMUNITY_CATALOG_JSON_INVALID"
+	ErrorSettingJSONInvalid                     = messages.ErrorSettingJSONInvalid
 	ErrorCommunityCatalogSchemaInvalid          = "COMMUNITY_CATALOG_SCHEMA_INVALID"
 	ErrorNetworkRewriteInvalid                  = "NETWORK_REWRITE_INVALID"
 	ErrorDeploymentNodeInvalid                  = messages.ErrorDeploymentNodeInvalid
@@ -376,6 +383,7 @@ const (
 	ErrorDockerArgUseEnvField        = "DOCKER_ARG_USE_ENV_FIELD"
 	ErrorDockerArgUseMountField      = "DOCKER_ARG_USE_MOUNT_FIELD"
 	ErrorDockerArgUseEntrypointField = "DOCKER_ARG_USE_ENTRYPOINT_FIELD"
+	ErrorDockerArgUseResourceField   = "DOCKER_ARG_USE_RESOURCE_FIELD"
 	ErrorShmSizeWithHostIPC          = "SHM_SIZE_WITH_HOST_IPC"
 	// The data-parallel codes are produced by each engine's topology
 	// validation in deploy and spelled out here for the same inventory reason;
@@ -488,6 +496,7 @@ const (
 	ErrorReplicaUnitGPUs             = messages.ErrorReplicaUnitGPUs
 	ErrorReplicaUnitGPUsInsufficient = messages.ErrorReplicaUnitGPUsInsufficient
 	ErrorReplicaUnitRequirements     = messages.ErrorReplicaUnitRequirements
+	ErrorReplicaUnitVendorMismatch   = messages.ErrorReplicaUnitVendorMismatch
 	ErrorReplicaLeaderShared         = messages.ErrorReplicaLeaderShared
 	ErrorInstanceNotServing          = messages.ErrorInstanceNotServing
 	ErrorSleepRoleCannotEmpty        = messages.ErrorSleepRoleCannotEmpty
@@ -544,6 +553,7 @@ const (
 	ErrorClusterIdentityMismatch   = "CLUSTER_IDENTITY_MISMATCH"
 	ErrorClusterAdmissionRejected  = "CLUSTER_ADMISSION_REJECTED"
 	ErrorClusterUpgradeInProgress  = "CLUSTER_UPGRADE_IN_PROGRESS" // every business answer of a member during a cluster schema upgrade
+	ErrorClusterClockSkew          = "CLUSTER_CLOCK_SKEW"          // readiness and business of a member whose clock is {offset_ms} off the leader's (beyond {limit_ms})
 )
 
 // WarningBatchModelSleepHeld is the warning on a created batch whose {model}
@@ -557,42 +567,3 @@ const WarningBatchModelWaits = "BATCH_MODEL_WAITS"
 // ErrorServerStorageFull answers any request whose write failed because the
 // server's disk is full (store.IsStorageFull), whichever handler it reached.
 const ErrorServerStorageFull = "SERVER_STORAGE_FULL"
-
-// Kubernetes cluster codes (/kube/clusters, /kube/enroll).
-const (
-	// ErrorKubeClusterInvalid: a cluster parameter cannot be used
-	// ({field}, {reason}).
-	ErrorKubeClusterInvalid = "KUBE_CLUSTER_INVALID"
-	// ErrorKubeClusterNameTaken: another cluster already has {name}.
-	ErrorKubeClusterNameTaken = "KUBE_CLUSTER_NAME_TAKEN"
-	// ErrorKubeClusterHasNodes: the cluster still has nodes; remove them first.
-	ErrorKubeClusterHasNodes = "KUBE_CLUSTER_HAS_NODES"
-	// ErrorKubeEnrollRefused: the enrollment token is unknown, revoked or
-	// belongs to another cluster ({reason}: unknown_token | other_cluster).
-	ErrorKubeEnrollRefused = "KUBE_ENROLL_REFUSED"
-	// ErrorKubeClusterSourceTaken: an entry was already made from cluster
-	// {cluster} of the cloud account.
-	ErrorKubeClusterSourceTaken = "KUBE_CLUSTER_SOURCE_TAKEN"
-	// ErrorKubeClusterNoSource: the entry was not made from a cloud
-	// account's cluster, so the server has no way into the cluster; apply
-	// the manifest with kubectl.
-	ErrorKubeClusterNoSource = "KUBE_CLUSTER_NO_SOURCE"
-	// ErrorKubeClusterOperationFailed: applying to or removing from the
-	// cluster failed at {step} (kubeconfig | api_server): {reason}.
-	ErrorKubeClusterOperationFailed = "KUBE_CLUSTER_OPERATION_FAILED"
-	// ErrorKubeSelectionDropsInstances: the new node selection leaves out
-	// nodes that still run instances ({nodes}: node_uuid, node_name,
-	// kube_node and deployments of each; {verified}: false when no agent
-	// could be asked, so they only may be affected). The request is repeated
-	// with confirm_drop_instances to go ahead, which first asks the instances
-	// on those nodes to stop.
-	ErrorKubeSelectionDropsInstances = "KUBE_SELECTION_DROPS_INSTANCES"
-	// ErrorProviderInstanceInCluster: the instance is a node of the
-	// account's Kubernetes cluster {cluster}; connect the cluster instead.
-	ErrorProviderInstanceInCluster = "PROVIDER_INSTANCE_IN_CLUSTER"
-	// ErrorProviderInstanceInHPCCluster: the instance is a compute node of
-	// the account's HPC cluster {cluster}, whose queue powers and releases
-	// it and which is connected as a cluster, not node by node (no agent is
-	// installed on it by itself either).
-	ErrorProviderInstanceInHPCCluster = "PROVIDER_INSTANCE_IN_HPC_CLUSTER"
-)

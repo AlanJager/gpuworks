@@ -8,9 +8,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestCreateRowErrorForDeletedCatalogSelection(t *testing.T) {
@@ -24,7 +24,7 @@ func TestCreateRowErrorForDeletedCatalogSelection(t *testing.T) {
 // smallest cluster a create can succeed on.
 func createFixture(t *testing.T) (*Service, *store.Store, uint) {
 	t.Helper()
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func createFixture(t *testing.T) (*Service, *store.Store, uint) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	return New(Deps{Store: st}), st, model.ID
 }
 

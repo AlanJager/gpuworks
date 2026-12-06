@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The commands are what an operator pastes: their text is the contract, so a
@@ -196,7 +197,7 @@ func TestOrdinaryDeploymentOnANodeThatHangsUCXIsUntouched(t *testing.T) {
 // fixes, as wire JSON; a node that did not report it carries nothing, and the
 // list stays lean.
 func TestNodeAPICarriesTheUCXNetlinkHangAsWireJSON(t *testing.T) {
-	st, err := store.Open("file:node_ucx_netlink_"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "node_ucx_netlink_"+t.Name()), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

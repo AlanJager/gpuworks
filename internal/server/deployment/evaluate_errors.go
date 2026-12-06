@@ -16,6 +16,8 @@ import (
 
 const fieldExtraArgs = deploy.ParamFieldExtraArgs
 
+const FieldContainerEnv = "container_env_rows"
+
 const FieldContainerMounts = "container_mount_rows"
 
 const FieldContainerDocker = "container_docker_args"
@@ -81,18 +83,21 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 	switch productErr.Code() {
 	case deploy.ErrorLaunchConfigConflict, deploy.ErrorLaunchConfigUnsetConflict,
 		deploy.ErrorQuickParamJSON, deploy.ErrorQuickParamPath,
-		deploy.ErrorDataParallelGPUCount, deploy.ErrorDataParallelAttentionDivisor:
+		deploy.ErrorDataParallelGPUCount, deploy.ErrorDataParallelAttentionDivisor,
+		messages.ErrorKVOffloadTierUnsupportedByImage, messages.ErrorKVOffloadNeedsHMAOff:
 		if key, ok := productErr.Params()["key"].(string); ok && key != "" {
 			return key
 		}
 	case deploy.ErrorDockerArgPlatformManaged, deploy.ErrorDockerArgUseShmField, deploy.ErrorDockerArgUseEnvField,
-		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField:
+		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField, deploy.ErrorDockerArgUseResourceField:
 		return FieldContainerDocker
+	case messages.ErrorContainerEnvSetAndUnset:
+		return FieldContainerEnv
 	case deploy.ErrorShmSizeWithHostIPC, messages.ErrorShmBelowKVCPUTier:
 		return FieldContainerShm
 	case deploy.ErrorAscendSleepWeightNZConflict:
 		return fieldExtraArgs
-	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementGPUDuplicate, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorRequestFieldMisplaced:
+	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementGPUDuplicate, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorPlacementGPUCountRejected, messages.ErrorPlacementGPUCountExceedsNode, messages.ErrorRequestFieldMisplaced:
 		if field, ok := productErr.Params()["field"].(string); ok && field != "" {
 			return field
 		}

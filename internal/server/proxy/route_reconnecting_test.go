@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // reconnectingHub behaves as the hub does while a node's agent reconnects:
@@ -105,7 +106,7 @@ func reconnectFixtureVia(t *testing.T, hub *reconnectingHub, tunnels storeplane.
 	}))
 	t.Cleanup(engine.Close)
 	hub.engine = strings.TrimPrefix(engine.URL, "http://")
-	st, err := store.Open("file:proxy_reconnect_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_reconnect_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

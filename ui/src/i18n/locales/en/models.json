@@ -430,5 +430,23 @@
       "stopped": "stopped",
       "deleting": "deleting"
     }
+  },
+  "batch": {
+    "aria": "Batch delete",
+    "selectModel": "Select {{name}}",
+    "selected": "{{count}} selected",
+    "allFiltered": "All {{count}} filter results selected",
+    "selectAllFiltered": "Select all {{count}} filter results",
+    "overLimit": "More than {{limit}} filter results; narrow the filter to select them all",
+    "clear": "Clear selection",
+    "delete": "Delete {{count}} models",
+    "confirmSelected": "Delete the {{count}} selected models?",
+    "confirmFiltered": "Delete all {{count}} models in the current filter results?",
+    "confirmBody": "Their node copy records are cleaned up too; a model a deployment uses is kept, and the results say why.",
+    "confirmAction": "Delete {{count}} models",
+    "summary": "{{deleted}} deleted, {{notFound}} already gone, {{failed}} not deleted",
+    "resultTitle": "Batch delete results",
+    "failedList": "Models not deleted",
+    "deleteWithStopped": "Delete these {{count}} models with their stopped deployments"
   }
 }

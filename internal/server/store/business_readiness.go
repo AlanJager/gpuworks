@@ -2,12 +2,10 @@ package store
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"time"
 )
 
-// CheckBusinessReads exercises public settings and the node and login tables.
+// CheckBusinessReads exercises the settings, node and login tables.
 // It returns no business data and does not seed, recover, or authorize writes.
 // Ordinary replicated reads may reach the leader; the HTTP entry must retain
 // its separate current membership and material admission checks.
@@ -22,17 +20,16 @@ func (s *Store) CheckBusinessReads(ctx context.Context) error {
 	if err := scoped.RequireServingMaintenancePhase(ctx); err != nil {
 		return err
 	}
-	settings, err := scoped.AllSettings()
-	if err != nil {
-		return err
-	}
-	for _, value := range settings {
-		if value != "" && !json.Valid([]byte(value)) {
-			return errors.New("public setting document is invalid")
-		}
-	}
 	// Bounded real column reads detect broken business tables without loading
 	// a fleet or publishing node details, login identities, or password hashes.
+	// The settings read proves the table answers and nothing about its values:
+	// one setting that does not parse is that setting's fault, reported by
+	// GET /settings and by its readers, and must not take every member out of
+	// the entry while the rest of the service works.
+	var settingRows []Setting
+	if err := scoped.db.Select("key", "value").Limit(1).Find(&settingRows).Error; err != nil {
+		return err
+	}
 	var nodeIDs []uint
 	if err := scoped.db.Model(&Node{}).Limit(1).Pluck("id", &nodeIDs).Error; err != nil {
 		return err

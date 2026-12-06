@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // pdVerifyFixture is one active PD deployment with a prefill and a decode
@@ -14,7 +15,7 @@ import (
 // sqlite DSN distinct per test.
 func pdVerifyFixture(t *testing.T, uuid string) (*store.Store, *store.Deployment) {
 	t.Helper()
-	st, err := store.Open("file:pdverify_"+uuid+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "pdverify_"+uuid), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

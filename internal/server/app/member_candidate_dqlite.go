@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -21,7 +22,11 @@ func newCandidateMaterialEligibility(a *App) *materialEligibility {
 	if a != nil && a.log != nil {
 		log = a.log
 	}
-	return newJournalledMaterialEligibility(a, log, time.Now, a.CandidateMemberReadyMeasured)
+	eligibility := newJournalledMaterialEligibility(a, log, time.Now, a.CandidateMemberReadyMeasured)
+	// An unanswered renewal carries admission over only while the peers
+	// still answer this member (ADR 0109 decision 11).
+	eligibility.setPeerContact(a.peersAnswer(time.Now, processMaterialProofTiming().interval))
+	return eligibility
 }
 
 // newJournalledMaterialEligibility builds the proof worker around measure and
@@ -39,11 +44,21 @@ func newJournalledMaterialEligibility(a *App, log *slog.Logger, now func() time.
 		return ready, err
 	}
 	eligibility := newMaterialEligibility(now, prove, materialReproofInterval)
-	eligibility.setIdleRest(materialIdleReproofRest)
+	eligibility.setProofTiming(processMaterialProofTiming())
 	if a != nil {
-		eligibility.setOnOutcome(func(proved bool) { a.admissionJournal.outcome(log, proved) })
+		eligibility.setOnOutcome(func(proved bool) {
+			a.admissionJournal.outcome(log, proved)
+			a.proofOutcome(proved)
+		})
 	}
 	return eligibility
+}
+
+// processMaterialProofTiming is the proof timing of the storage tier this
+// process runs: the tier its installation records, or for a joining member
+// the one the cluster told it, set before the database node starts.
+func processMaterialProofTiming() materialProofTiming {
+	return materialProofTimingFor(cluster.ProcessStorageTier())
 }
 
 // CandidateMemberReady proves that this closed App is currently admitted and
@@ -135,7 +150,7 @@ func (a *App) candidateEnrollmentWithCause(ctx context.Context) (*enrollmentBund
 		return nil, 0, "", nil
 	}
 	bundle, err := readEnrollmentBundle(a.cfg.DataDir, false)
-	if err != nil || bundle == nil || bundle.trust == nil || bundle.tls == nil || len(bundle.tls.Certificates) != 1 || bundle.tls.Certificates[0].Leaf == nil {
+	if err != nil || bundle == nil || bundle.trust == nil || bundle.tls == nil || !bundle.hasCertificate() {
 		return nil, 0, "", nil
 	}
 	if err := verifyEnrollmentState(ctx, a.store, bundle); err != nil {
@@ -145,7 +160,7 @@ func (a *App) candidateEnrollmentWithCause(ctx context.Context) (*enrollmentBund
 		// key and leaves the proof as "not ready".
 		return nil, 0, "", err
 	}
-	key, err := bundle.trust.VerifyMember(bundle.tls.Certificates[0].Leaf, time.Now().UTC())
+	key, err := bundle.trust.VerifyMember(bundle.leaf(), time.Now().UTC())
 	if err != nil {
 		return nil, 0, "", nil
 	}

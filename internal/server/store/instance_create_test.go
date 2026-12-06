@@ -4,13 +4,14 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A replica generation is written whole or not at all: a rank that fails to
 // insert takes the ranks before it with it, and nothing is announced. A clean
 // write announces every rank after the commit.
 func TestCreateInstancesWritesAGenerationWholeOrNotAtAll(t *testing.T) {
-	st, err := Open("file:store_create_instances_test?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "store_create_instances_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // accountDatabaseAt is a file database migrated through every migration up
@@ -87,7 +88,7 @@ func closeGorm(t *testing.T, db *gorm.DB) {
 // touched an existing table would try to add tenant_id NOT NULL without a
 // default, which SQLite refuses.
 func TestEveryUpgradePathEndsWithTheNewAccountSchema(t *testing.T) {
-	fresh, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	fresh, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

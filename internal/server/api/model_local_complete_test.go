@@ -12,13 +12,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 const offlineCommit = "25d1d1fa49de445ab1f3a41f3537d7dad222826e"
 
 func registerPathRig(t *testing.T, name string, answer func(params map[string]any) string) (*apiHandlers, *store.Store) {
 	t.Helper()
-	st, err := store.Open("file:"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

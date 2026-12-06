@@ -99,6 +99,9 @@ func roleLevel(fields []roleField) slog.Level {
 			return slog.LevelError
 		}
 		return slog.LevelWarn
+	case "local_append_failed", "failstop":
+		// The node stopped itself; its process exits next.
+		return slog.LevelError
 	}
 	return slog.LevelInfo
 }
@@ -143,7 +146,7 @@ func newRoleTracker(log func() *slog.Logger) *roleTracker {
 // leaves nothing else.
 func roleDecisive(fields []roleField) string {
 	switch event := roleValue(fields, "event"); event {
-	case "step_down", "election_won", "following", "dropped":
+	case "step_down", "election_won", "following", "dropped", "local_append_failed", "failstop":
 		return event
 	case "peer_io", "tcp":
 		if trigger := roleValue(fields, "trigger"); trigger == "step_down" || trigger == "election_start" || trigger == "role_change" {

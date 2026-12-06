@@ -243,14 +243,30 @@ func qualifyingByCapacity(req Request, gpus []GPU) []GPU {
 // therefore the easiest to satisfy — carries the binding constraint. Reporting
 // that rejection, instead of a separately derived verdict, is what keeps the
 // message consistent with the decision that was actually made.
+//
+// An option the template's placement resolver refused is not a smaller version
+// of the deployment but one the recipe never runs: on an eight-card node a
+// recipe for exactly eight cards refuses two and four. When the resolver
+// accepted some option, the binding constraint is among those it accepted
+// (an eight-card set whose cards are too small, say), so they are reported
+// first; the resolver's own refusal only when it accepted none.
 func blockingReason(rejected []Rejected) Reason {
 	if len(rejected) == 0 {
 		// Unreachable while allowedTPs always yields at least one option; a bare
 		// code beats inventing numbers for a verdict nobody computed.
 		return Reason{Code: ReasonNoFit}
 	}
-	least := rejected[0]
-	for _, r := range rejected[1:] {
+	considered := make([]Rejected, 0, len(rejected))
+	for _, r := range rejected {
+		if r.Reason.Code != ReasonPlacementRejected {
+			considered = append(considered, r)
+		}
+	}
+	if len(considered) == 0 {
+		considered = rejected
+	}
+	least := considered[0]
+	for _, r := range considered[1:] {
 		if r.TP < least.TP {
 			least = r
 		}

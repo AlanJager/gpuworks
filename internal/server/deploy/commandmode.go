@@ -1,6 +1,10 @@
 package deploy
 
-import "gpuworks.ai/gpuworks/internal/server/messages"
+import (
+	"errors"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
+)
 
 // CommandMode controls which part of a container's command is owned by the
 // platform. Empty values are normalized by source at the API boundary.
@@ -87,12 +91,13 @@ var commandFieldPaths = map[string]string{
 func ParseCommandDisplay(field, display string) ([]string, error) {
 	argv, err := parseArgvText(field, display)
 	if err == nil && len(argv) == 0 {
-		err = paramErrorf(field, "command must not be empty")
+		err = argvTextError(field, ArgvTextEmpty, errors.New("command must not be empty"))
 	}
 	if err != nil {
 		path := commandFieldPaths[field]
-		return nil, messages.WrapProductError(messages.ErrorFieldInvalid, path+": "+err.Error(),
-			map[string]any{"field": path, "detail": err.Error()}, err)
+		params := ArgvTextParams(err)
+		params["field"] = path
+		return nil, messages.WrapProductError(messages.ErrorFieldInvalid, path+": "+err.Error(), params, err)
 	}
 	return argv, nil
 }

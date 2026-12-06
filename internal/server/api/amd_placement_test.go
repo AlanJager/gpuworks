@@ -12,12 +12,13 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // An incompatible host may be first in node order or outnumber the trial
 // budget. Neither may stop the default draft from finding a Docker host.
 func TestAMDDefaultPlacementSkipsIncompatibleRuntime(t *testing.T) {
-	st, err := store.Open("file:amd_default_placement?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "amd_default_placement"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

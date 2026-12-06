@@ -40,9 +40,11 @@ const (
 // NOT NULL column with a default, and that default would stay on upgraded
 // databases, so an insert that forgot its tenant would land in the default
 // tenant there while failing on a new database. Rebuilt, every database has
-// the table the current entity describes: tenant_id NOT NULL with its CHECK
-// and no default, and the account keys unique within a tenant. Neither
-// table is referenced by a foreign key.
+// the same table: tenant_id NOT NULL with its CHECK and no default, and the
+// account keys unique within a tenant. users is built from its frozen shape
+// at this migration (usersV257), so the later lock columns come from
+// migration 261 on every database. Neither table is referenced by a foreign
+// key.
 func addTenants(db *gorm.DB) error {
 	if err := db.AutoMigrate(&Tenant{}); err != nil {
 		return err
@@ -51,7 +53,7 @@ func addTenants(db *gorm.DB) error {
 		DefaultTenantID, DefaultTenantSlug, "Default", time.Now().UTC(), DefaultTenantID).Error; err != nil {
 		return err
 	}
-	if err := rebuildWithTenant(db, "users", &User{}); err != nil {
+	if err := rebuildWithTenant(db, "users", &usersV257{}); err != nil {
 		return err
 	}
 	if err := rebuildWithTenant(db, "user_identities", &UserIdentity{}); err != nil {
@@ -60,12 +62,20 @@ func addTenants(db *gorm.DB) error {
 	return writeTenancyMarker(db)
 }
 
-// writeTenancyMarker records TenancyMarker at TenancyMarkerVersion, written
-// by this build, unless a marker of that name is already there: a version
-// is never lowered.
+// writeTenancyMarker records TenancyMarker at TenancyMarkerVersion.
 func writeTenancyMarker(db *gorm.DB) error {
-	return db.Exec(`INSERT INTO plugin_markers (name, version, written_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO NOTHING`,
-		TenancyMarker, TenancyMarkerVersion, version.Version, time.Now().UTC()).Error
+	return writeCoreMarker(db, TenancyMarker, TenancyMarkerVersion)
+}
+
+// writeCoreMarker records the core marker name at least at v, written by
+// this build, in the caller's transaction (ADR 0071 decision 16). A marker
+// of that name at v or above is left as it is: a version is never lowered,
+// and the build that wrote it stays named.
+func writeCoreMarker(db *gorm.DB, name string, v int) error {
+	return db.Exec(`INSERT INTO plugin_markers (name, version, written_by, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET version = excluded.version, written_by = excluded.written_by, updated_at = excluded.updated_at
+		WHERE plugin_markers.version < excluded.version`,
+		name, v, version.Version, time.Now().UTC()).Error
 }
 
 // tenantCheck names the CHECK on a table's tenant_id, as GORM names the

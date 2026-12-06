@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A KV prediction is advisory at every stage, including the ever-fits create
@@ -25,7 +26,7 @@ import (
 func TestKVContextWarningAllowsEvaluateCreateAndStoredLaunch(t *testing.T) {
 	for _, explicit := range []bool{true, false} {
 		t.Run(fmt.Sprintf("explicit-context=%t", explicit), func(t *testing.T) {
-			st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, ""), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}

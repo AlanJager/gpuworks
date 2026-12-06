@@ -26,10 +26,12 @@ type channelMirror struct {
 	requests []string
 }
 
-func newChannelMirror(t *testing.T) *channelMirror {
-	t.Helper()
+// newChannelMirror starts a mirror off the installation's reserved addresses
+// (fixtureListener).
+func (h *harness) newChannelMirror() *channelMirror {
+	h.t.Helper()
 	m := &channelMirror{objects: map[string][]byte{}}
-	m.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	m.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.URL.Path, "/")
 		m.mu.Lock()
 		m.requests = append(m.requests, key)
@@ -43,7 +45,10 @@ func newChannelMirror(t *testing.T) *channelMirror {
 		}
 		http.ServeContent(w, r, key, time.Unix(0, 0), strings.NewReader(string(body)))
 	}))
-	t.Cleanup(m.Close)
+	m.Server.Listener.Close()
+	m.Server.Listener = h.fixtureListener()
+	m.Server.Start()
+	h.t.Cleanup(m.Close)
 	return m
 }
 
@@ -158,7 +163,7 @@ func channelReq() UpgradeRequest {
 func TestUpgradeFromTheChannel(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.writeExistingInstall("v1.0.0")
-	first, second := newChannelMirror(t), newChannelMirror(t)
+	first, second := h.newChannelMirror(), h.newChannelMirror()
 	publishChannel(t, channelRelease{releaseID: "v2.0.0", binary: []byte("new binary")}, first, second)
 	h.useChannel(first, second)
 
@@ -188,7 +193,7 @@ func TestUpgradeFromTheChannel(t *testing.T) {
 func TestUpgradeFromTheChannelFallsBackToAnotherSource(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.writeExistingInstall("v1.0.0")
-	partial, complete := newChannelMirror(t), newChannelMirror(t)
+	partial, complete := h.newChannelMirror(), h.newChannelMirror()
 	key := publishChannel(t, channelRelease{releaseID: "v2.0.0", binary: []byte("new binary")}, partial, complete)
 	partial.mu.Lock()
 	delete(partial.objects, key)
@@ -215,7 +220,7 @@ func TestUpgradeFromTheChannelRefusesAnUntrustedIndex(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.writeExistingInstall("v1.0.0")
 	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
-	mirror := newChannelMirror(t)
+	mirror := h.newChannelMirror()
 	publishChannel(t, channelRelease{releaseID: "v2.0.0", binary: []byte("evil"), keyID: "test", key: stranger}, mirror)
 	h.useChannel(mirror)
 
@@ -234,7 +239,7 @@ func TestUpgradeFromTheChannelRefusesAnUntrustedIndex(t *testing.T) {
 func TestUpgradeFromTheChannelRefusesACorruptArchive(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.writeExistingInstall("v1.0.0")
-	mirror := newChannelMirror(t)
+	mirror := h.newChannelMirror()
 	publishChannel(t, channelRelease{releaseID: "v2.0.0", binary: []byte("new binary"), archive: []byte("not the archive the index describes")}, mirror)
 	h.useChannel(mirror)
 
@@ -250,7 +255,7 @@ func TestUpgradeFromTheChannelRefusesACorruptArchive(t *testing.T) {
 func TestPinnedCLIUpgradeInstallsHistoricalBinary(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.writeExistingInstall("v1.0.0")
-	m := newChannelMirror(t)
+	m := h.newChannelMirror()
 	old := channelRelease{releaseID: "v2.0.0", binary: []byte("selected binary")}
 	publishChannel(t, old, m)
 	data, _, err := distribution.Open(m.objects["nightly/index.json"], distribution.Keys{"test": channelKeyPublic})
@@ -275,7 +280,7 @@ func TestPinnedCLIUpgradeInstallsHistoricalBinary(t *testing.T) {
 func TestUpgradeFromTheChannelChecksWithoutDownloading(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.writeExistingInstall("v1.0.0")
-	mirror := newChannelMirror(t)
+	mirror := h.newChannelMirror()
 	publishChannel(t, channelRelease{releaseID: "v2.0.0", binary: []byte("new binary")}, mirror)
 	h.useChannel(mirror)
 	req := channelReq()
@@ -321,7 +326,7 @@ func TestUpgradeFromTheChannelRefuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, t.TempDir())
 			h.writeExistingInstall("v1.0.0")
-			mirror := newChannelMirror(t)
+			mirror := h.newChannelMirror()
 			publishChannel(t, tc.release, mirror)
 			h.useChannel(mirror)
 			_, err := h.installer.Upgrade(context.Background(), tc.req(channelReq()))
@@ -415,7 +420,7 @@ func TestUpgradeFollowsTheConfiguredChannel(t *testing.T) {
 	cfg := h.config()
 	cfg.UpdateChannel = "release"
 	h.writeConfig(cfg)
-	mirror := newChannelMirror(t)
+	mirror := h.newChannelMirror()
 	publishChannel(t, channelRelease{releaseID: "nightly-build", binary: []byte("nightly")}, mirror)
 	publishChannel(t, channelRelease{releaseID: "v1.1.0", binary: []byte("release binary"), channel: "release"}, mirror)
 	h.useChannel(mirror)
@@ -437,7 +442,7 @@ func TestUpgradeDoesNotGoBackToAnOlderRelease(t *testing.T) {
 	h.run.mu.Lock()
 	h.run.output[h.layout.Binary()+" version"] = "gpuworks abc1234 (abc1234, 2026-12-01T00:00:00Z)\n"
 	h.run.mu.Unlock()
-	mirror := newChannelMirror(t)
+	mirror := h.newChannelMirror()
 	publishChannel(t, channelRelease{releaseID: "v1.1.0", binary: []byte("older release"), channel: "release", builtAt: "2026-11-01T00:00:00Z"}, mirror)
 	h.useChannel(mirror)
 

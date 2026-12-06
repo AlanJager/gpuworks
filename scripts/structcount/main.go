@@ -22,18 +22,31 @@
 //	                  Type.Field pairs in -exempt (see uniquekeys.go)
 //	-measure ownership
 //	                  exported GORM entity types of -dir whose doc comment
-//	                  lacks the `// Ownership: tenant.` or `platform.` line of
-//	                  ADR 0094 decision 9.1, or disagrees with -tenant and
-//	                  -platform, the comma-separated closed lists of
-//	                  decision 9 (see ownership.go); -v prints each one
+//	                  lacks the `// Ownership:` line of ADR 0094 decision
+//	                  9.1, or disagrees with -tenant, -child and -platform,
+//	                  the comma-separated closed lists of decision 9 as ADR
+//	                  0099 decision 1 classifies them; a child's line names
+//	                  parents on -tenant (see ownership.go); -v prints each
+//	                  one
 //	-measure tenantqueries
 //	                  reads, updates and deletes of the -type entities in
 //	                  -dir (type-checked, also with -tags when set) whose
 //	                  GORM chain calls none of the -helpers, in files whose
-//	                  base name does not match -skip: the static layer of
-//	                  ADR 0094 decision 5 for statements that do not name
-//	                  the table in text (see tenantqueries.go); -v prints
-//	                  each one
+//	                  base name does not match -skip; statements on the
+//	                  -child types (tenant child tables, ADR 0099) count
+//	                  unless the chain calls one of that type's helpers in
+//	                  -childhelpers, Type:helper pairs: the
+//	                  static layer of ADR 0094 decision 5 for statements
+//	                  that do not name the table in text (see
+//	                  tenantqueries.go); -v prints each one
+//	-measure statereads
+//	                  reads of an account's or tenant's state under the
+//	                  comma-separated -dir roots, outside the files whose
+//	                  slash path matches -skip: selectors of the -fields,
+//	                  keys of the -fields in literals of the -type
+//	                  entities, and string literals naming the -columns,
+//	                  the budget of ADR 0100 decision 7 (see
+//	                  statereads.go); -v prints each one
 //
 // A field of a named struct type counts once: moving state into a type of
 // its own is how it leaves the composition root.
@@ -54,14 +67,18 @@ import (
 func main() {
 	dir := flag.String("dir", "", "package directory")
 	typ := flag.String("type", "", "struct type name")
-	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs | uniquekeys | ownership | tenantqueries")
+	measure := flag.String("measure", "", "fields | mutexes | maps | methods | rpcs | uniquekeys | ownership | tenantqueries | statereads")
 	exempt := flag.String("exempt", "", "uniquekeys: comma-separated Type.Field pairs not counted")
-	tenant := flag.String("tenant", "", "ownership: comma-separated tenant-owned types")
+	tenant := flag.String("tenant", "", "ownership: comma-separated tenant-owned types that store their tenant")
+	child := flag.String("child", "", "ownership, tenantqueries: comma-separated tenant child types, which take the tenant from a parent")
+	childHelpers := flag.String("childhelpers", "", "tenantqueries: comma-separated Type:helper pairs, the functions and methods that scope a statement on that child type to its parent rows")
 	platform := flag.String("platform", "", "ownership: comma-separated platform-owned types")
 	helpers := flag.String("helpers", "", "tenantqueries: comma-separated functions and methods that scope a statement to a tenant")
-	skip := flag.String("skip", "", "tenantqueries: regular expression of file base names not read")
+	skip := flag.String("skip", "", "tenantqueries: regular expression of file base names not read; statereads: of slash paths under the -dir roots")
+	stateFields := flag.String("fields", "", "statereads: comma-separated field names whose selectors are reads")
+	stateColumns := flag.String("columns", "", "statereads: comma-separated column names whose string literals are reads")
 	tags := flag.String("tags", "", "tenantqueries: build tags of a second build to read")
-	verbose := flag.Bool("v", false, "ownership, tenantqueries: print each finding on stderr")
+	verbose := flag.Bool("v", false, "ownership, tenantqueries, statereads: print each finding on stderr")
 	flag.Parse()
 	var n int
 	var err error
@@ -71,7 +88,15 @@ func main() {
 	}
 	switch *measure {
 	case "ownership":
-		n, err = ownership(*dir, splitSet(*tenant), splitSet(*platform), report)
+		n, err = ownership(*dir, splitSet(*tenant), splitSet(*child), splitSet(*platform), report)
+	case "statereads":
+		var skipFiles *regexp.Regexp
+		if *skip != "" {
+			if skipFiles, err = regexp.Compile(*skip); err != nil {
+				break
+			}
+		}
+		n, err = stateReads(*dir, splitSet(*stateFields), splitSet(*stateColumns), splitSet(*typ), skipFiles, report)
 	case "tenantqueries":
 		var skipFiles *regexp.Regexp
 		if *skip != "" {
@@ -79,7 +104,11 @@ func main() {
 				break
 			}
 		}
-		n, err = tenantQueries(*dir, splitSet(*typ), splitSet(*helpers), skipFiles, *tags, report)
+		var pairs map[string]map[string]bool
+		if pairs, err = splitPairs(*childHelpers); err != nil {
+			break
+		}
+		n, err = tenantQueries(*dir, splitSet(*typ), splitSet(*helpers), splitSet(*child), pairs, skipFiles, *tags, report)
 	default:
 		n, err = countWith(*dir, *typ, *measure, splitSet(*exempt))
 	}
@@ -130,6 +159,25 @@ func splitSet(list string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// splitPairs reads comma-separated Type:name pairs into the names per type.
+func splitPairs(list string) (map[string]map[string]bool, error) {
+	out := map[string]map[string]bool{}
+	for _, item := range strings.Split(list, ",") {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		typ, name, ok := strings.Cut(item, ":")
+		if !ok || typ == "" || name == "" {
+			return nil, fmt.Errorf("%q is not a Type:helper pair", item)
+		}
+		if out[typ] == nil {
+			out[typ] = map[string]bool{}
+		}
+		out[typ][name] = true
+	}
+	return out, nil
 }
 
 func parsePackage(dir string) ([]*ast.File, error) {

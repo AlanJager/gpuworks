@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestCanceledBenchmarkCSVRetainsReportContext(t *testing.T) {
@@ -34,14 +35,15 @@ func TestCanceledBenchmarkCSVRetainsReportContext(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(fixture.Close)
-	st, err := store.Open("file:benchmark_cancel_report_context?mode=memory&cache=shared", bus.New())
+	b := bus.New()
+	st, err := store.Open(memdb.DSN(t, "benchmark_cancel_report_context"), b)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	signer, _ := auth.NewTokenSigner("benchmark-cancel-report-context", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
-	handler := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer})
+	handler := Router(withBenchmarkTerm(t, Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer}))
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		request := httptest.NewRequest(method, path, strings.NewReader(body))

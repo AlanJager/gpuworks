@@ -144,19 +144,45 @@ func (s *Session) DataLaneState() string {
 }
 
 // attachData binds a freshly negotiated data-lane yamux session to this ctrl
-// session, replacing (and closing) any prior one. A watcher goroutine detaches
+// session, replacing any prior one: closed, or retired for an agent that
+// declared proto.CapDataLaneRetire (lane_retire.go). A watcher goroutine detaches
 // it when it closes so DataLaneState falls back to "detached" and data-plane
 // stream opens wait (awaitDataLane) for the agent to reconnect the lane,
 // rather than sliding onto ctrl.
-func (s *Session) attachData(data *yamux.Session) {
+//
+// A lane that arrives after the session ended (serveDataLane and the
+// server_dial dial both look the session up before they build the lane) is
+// not attached: the session's end policy applies to it (End).
+func (s *Session) attachData(data *yamux.Session) { s.attachDataVia(data, false) }
+
+// attachDataVia is attachData for a lane that came over the member route or
+// not (serveDataLane); the record keeps which (laneRecord).
+func (s *Session) attachDataVia(data *yamux.Session, viaMemberRoute bool) {
+	s.hub.parked(waitSiteAttach)
 	s.dataMu.Lock()
+	if reason := s.endReason; reason != "" {
+		retire := endPolicies[reason].retire && s.retiresLanes()
+		if retire {
+			s.recordLaneLocked(data) // off the session: a stream the agent opens on it is reset
+			s.lanes[data].viaMemberRoute = viaMemberRoute
+		}
+		s.dataMu.Unlock()
+		s.hub.log.Info("data lane attached after its session ended", "node", s.NodeUUID, "reason", reason)
+		if retire {
+			s.hub.trackSessionWork(func() { s.acceptDataStreams(data) })
+		}
+		s.endLane(data, reason)
+		return
+	}
 	old := s.data
 	s.data = data
 	s.dataEver = true
+	s.recordLaneLocked(data)
+	s.lanes[data].viaMemberRoute = viaMemberRoute
 	s.notifyDataChangeLocked()
 	s.dataMu.Unlock()
 	if old != nil && old != data {
-		_ = old.Close()
+		s.endReplacedLane(old) // retired or closed (lane_retire.go)
 	}
 	s.hub.log.Info("data lane attached", "node", s.NodeUUID)
 	s.hub.trackSessionWork(func() { s.watchData(data) })
@@ -165,6 +191,7 @@ func (s *Session) attachData(data *yamux.Session) {
 
 // watchData clears the data pointer once the lane closes, but only if it is
 // still the current one (a replacement must not be detached by the old watcher).
+// When the session ends first, End already took the lane off and ended it.
 func (s *Session) watchData(data *yamux.Session) {
 	select {
 	case <-data.CloseChan():
@@ -178,6 +205,7 @@ func (s *Session) watchData(data *yamux.Session) {
 		detached = true
 		s.notifyDataChangeLocked()
 	}
+	delete(s.lanes, data) // the lane is closed: nothing of it is left to record
 	s.dataMu.Unlock()
 	if detached {
 		s.hub.log.Info("data lane detached", "node", s.NodeUUID)
@@ -203,7 +231,7 @@ func (s *Session) detachDataIfCurrent(dead *yamux.Session) {
 	}
 	s.dataMu.Unlock()
 	if replaced {
-		_ = dead.Close()
+		s.endLane(dead, endLaneDead) // closed (session_end.go)
 	}
 }
 
@@ -242,7 +270,10 @@ func (h *Hub) CtrlDataPlaneStreamCount(uuid string) int64 {
 // one line before yamux in every case: a TDataAck envelope on success or a
 // TReject envelope for rejected credentials or sessions. An unreadable hello
 // or unavailable authentication store closes the lane without a rejection.
-func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.Conn, remote string) {
+//
+// viaMemberRoute says another member forwarded the lane (WithRelayedSessionID):
+// while it retires, the leader pings it (lane_retire.go).
+func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.Conn, remote string, viaMemberRoute bool) {
 	line, err := readLine(netConn)
 	if err != nil {
 		// No usable hello line: close without attaching and without a reply.
@@ -304,7 +335,7 @@ func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.
 		_ = c.Close(websocket.StatusInternalError, "yamux")
 		return
 	}
-	sess.attachData(data)
+	sess.attachDataVia(data, viaMemberRoute)
 
 	// The ctrl session owns node liveness, and attachData serves the streams
 	// the agent opens on the lane, so waiting on close is enough to keep the

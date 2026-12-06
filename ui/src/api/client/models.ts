@@ -1,7 +1,7 @@
 import type { ModelLocationRef } from "../../storageTypes";
 import type { InferenceAPIOperation } from "../../inferenceApi";
 import { getJSON, listQueryString, sendJSON, type List, type ListQuery } from "../http";
-import type { LocalModelPreview, Model, ModelPage, ModelPresenceSummary, URLModelPreview } from "../models";
+import type { LocalModelPreview, Model, ModelBatchDeleteRequest, ModelBatchDeleteResult, ModelPage, ModelPresenceSummary, URLModelPreview } from "../models";
 
 export const modelsApi = {
   models: () => getJSON<List<Model>>("/api/v1/models"),
@@ -9,6 +9,7 @@ export const modelsApi = {
   modelPresence: (ids: number[]) => getJSON<Record<number, ModelPresenceSummary>>(`/api/v1/models/presence?ids=${ids.join(",")}`),
   model: (id: number) => getJSON<Model>(`/api/v1/models/${id}`),
   deleteModel: (id: number, opts?: { withStoppedDeployments?: boolean }) => sendJSON<void>("DELETE", `/api/v1/models/${id}${opts?.withStoppedDeployments ? "?delete_stopped_deployments=true" : ""}`),
+  batchDeleteModels: (body: ModelBatchDeleteRequest) => sendJSON<ModelBatchDeleteResult>("POST", "/api/v1/models/batch-delete", body),
   createModel: (body: {
     source: string;
     source_id: string;

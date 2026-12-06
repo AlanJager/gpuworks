@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/manifest"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // oldGPUStackSeed is the 72-row gpustack/runner catalog every install before
@@ -48,7 +49,7 @@ func seedRefs(t *testing.T) map[string]struct{} {
 // and emptied series), keeps those four as older versions (deprecated), and
 // keeps the archive URL an operator registered on one of them.
 func TestSyncSeedReplacesGPUStackCatalog(t *testing.T) {
-	st, err := store.Open("file:image_sync_upgrade?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "image_sync_upgrade"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +204,7 @@ func TestSyncSeedReplacesGPUStackCatalog(t *testing.T) {
 
 // The sync runs on every start, so it must never undo an operator's switch.
 func TestSyncSeedKeepsOperatorSwitches(t *testing.T) {
-	st, err := store.Open("file:image_sync_switches?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "image_sync_switches"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +246,7 @@ func TestSyncSeedKeepsOperatorSwitches(t *testing.T) {
 // catalog ref, are left alone by the startup sync, which skips those entries
 // instead of refusing to start.
 func TestSyncSeedSkipsConflicts(t *testing.T) {
-	st, err := store.Open("file:image_sync_conflicts?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "image_sync_conflicts"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

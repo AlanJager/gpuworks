@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type modelSyncHub struct {
@@ -99,7 +100,7 @@ func (h *modelSyncHub) requestCount() int {
 }
 
 func TestPushModelFilePreservesSparseRepositoryIdentity(t *testing.T) {
-	st, err := store.Open("file:controller_sparse_model_task?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_sparse_model_task"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func managementInventoryJSON(t *testing.T, ip string) string {
 
 func setupModelSyncController(t *testing.T) (*store.Store, *store.Model, *store.Node, *store.Node, *store.ModelFile) {
 	t.Helper()
-	st, err := store.Open("file:controller_modelsync_"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "controller_modelsync_"+t.Name()), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

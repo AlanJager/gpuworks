@@ -119,11 +119,13 @@
     "serverNotBack": "5 分钟内没有看到 {{version}} 应答，可能已回滚，请查看服务端日志与安装目录下的 install-history.jsonl。",
     "superviseHost": "在主机上执行下面的命令，改由守护进程运行后就能在这里升级：",
     "superviseContainer": "在容器里，把容器的启动命令改为：",
+    "openClusterUpgrade": "打开「{{tab}}」",
     "blocker": {
       "no_service_manager": "这个进程退出后没有服务管理器把它拉起来（systemd 或 gpuworks serve --supervise），所以不能在控制台升级。",
       "not_installed": "服务端不是用 gpuworks install 安装的，不能在控制台升级。",
       "not_installed_binary": "服务端运行的不是安装目录里的二进制，不能在控制台升级。",
       "cluster_member": "集群成员请用 gpuworks cluster upgrade 升级。",
+      "cluster_member_tab": "本机是集群成员，请在「{{tab}}」页签上传升级包，包会发到每个成员。",
       "not_writable": "服务账户没有安装目录的写权限，不能在控制台升级。"
     },
     "channel": "更新渠道",

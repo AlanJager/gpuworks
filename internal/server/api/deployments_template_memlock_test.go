@@ -9,13 +9,14 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The preview is the launch the instance will get, so the runtime block the
 // deploy page and the instance detail show carries the ulimit the spec asked
 // for, and the deployment's own memlock setting replaces it.
 func TestEvaluatePreviewCarriesTheTemplateMemlockUlimit(t *testing.T) {
-	st, err := store.Open("file:evaluate_template_memlock?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "evaluate_template_memlock"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

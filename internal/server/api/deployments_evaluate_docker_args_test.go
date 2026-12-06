@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A docker args list pasted from a docker run command: every refused arg is
@@ -18,7 +19,7 @@ import (
 // docker args field without a message). The host-access options are allowed
 // and come back as warnings.
 func TestEvaluateDockerArgsRefusalsLandOnTheDockerArgsField(t *testing.T) {
-	st, err := store.Open("file:evaluate_docker_args_field?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "evaluate_docker_args_field"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +29,7 @@ func TestEvaluateDockerArgsRefusalsLandOnTheDockerArgsField(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := evaluateFieldErrorFixture(t, st)
-	pasted := `["--shm-size 256g","--network=host ","--name Qwen3.8_INT","--privileged","--device=/dev/kfd","--device=/dev/dri","--device=/dev/mkfd","--group-add video ","--cap-add=SYS_PTRACE","--security-opt seccomp=unconfined","--pid=host"]`
+	pasted := `["--shm-size 256g","--network=host ","--name Qwen3.8_INT","--privileged","--device=/dev/kfd","--device=/dev/dri","--device=/dev/mkfd","--group-add video ","--cap-add=SYS_PTRACE","--security-opt seccomp=unconfined","--pid=host","--memory 64g"]`
 	status, raw := evaluateForFieldErrors(t, h, fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","container_overrides":{"docker_args":%s}}`, model.ID, pasted))
 	if status != http.StatusOK || string(raw["ok"]) != "false" {
 		t.Fatalf("status = %d ok = %s", status, raw["ok"])
@@ -38,6 +39,8 @@ func TestEvaluateDockerArgsRefusalsLandOnTheDockerArgsField(t *testing.T) {
 		{ErrorDockerArgUseShmField, "--shm-size 256g"},
 		{ErrorDockerArgPlatformManaged, "--network=host"},
 		{ErrorDockerArgPlatformManaged, "--name Qwen3.8_INT"},
+		// A container limit is a typed field (ADR 0121), refused here too.
+		{ErrorDockerArgUseResourceField, "--memory 64g"},
 	}
 	if len(errors) != len(want) {
 		t.Fatalf("errors = %+v, want %d docker args errors", errors, len(want))

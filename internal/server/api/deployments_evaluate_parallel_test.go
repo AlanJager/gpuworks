@@ -15,9 +15,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type parallelSummary struct {
@@ -57,7 +57,7 @@ func newParallelEvaluate(t *testing.T) (func(string) parallelEvaluation, uint) {
 // newParallelEvaluateWith lets a test add dependencies to the handler.
 func newParallelEvaluateWith(t *testing.T, extend func(*Deps)) (func(string) parallelEvaluation, uint, *store.Store) {
 	t.Helper()
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func newParallelEvaluateWith(t *testing.T, extend func(*Deps)) (func(string) par
 			t.Fatal(err)
 		}
 	}
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	deps := Deps{Store: st}
 	if extend != nil {
 		extend(&deps)
@@ -484,7 +484,7 @@ func TestDistributedRecommendationFollowsManualCommandCheck(t *testing.T) {
 // replaced by the recommendation a blank one gets (GWKS-582/589); a fraction
 // is refused when the body is decoded, by the same path.
 func TestDistributedEvaluationRefusesAnUnusableDegreeByItsPath(t *testing.T) {
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestDistributedEvaluationRefusesAnUnusableDegreeByItsPath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	h := &apiHandlers{d: Deps{Store: st}}
 	for _, tc := range []struct {
 		placement, code, field string

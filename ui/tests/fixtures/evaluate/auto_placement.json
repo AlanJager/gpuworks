@@ -215,7 +215,7 @@
   "image": "gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1",
   "warnings": [
     {
-      "code": "IMAGE_DRIVER_COMPATIBILITY",
+      "code": "IMAGE_DRIVER_UNVERIFIED",
       "params": {
         "framework": "cuda",
         "framework_version": "13.0",
@@ -501,6 +501,22 @@
           "engine": "callable",
           "engine_version": "0.1.38",
           "selects_engine": "callable"
+        },
+        {
+          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "callable",
+          "engine_version": "0.2.24",
+          "selects_engine": "callable"
+        },
+        {
+          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.2-flare0.5.3-r1",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "callable",
+          "engine_version": "0.5.3",
+          "selects_engine": "callable"
         }
       ]
     },
@@ -556,8 +572,7 @@
     "gpu_memory_utilization": 0.9,
     "kv_cache_dtype": "auto",
     "max_model_len": -1,
-    "performance_mode": "balanced",
-    "served_model_name": ""
+    "performance_mode": "balanced"
   },
   "defaults": {
     "model_mount": "/model",
@@ -571,8 +586,7 @@
     "gpu_memory_utilization": 0.9,
     "kv_cache_dtype": "auto",
     "max_model_len": -1,
-    "performance_mode": "balanced",
-    "served_model_name": ""
+    "performance_mode": "balanced"
   },
   "yield_policy_eligible": {
     "ok": false,

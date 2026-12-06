@@ -8,6 +8,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // suggestEviction must skip a replica by the same predicate every other reader
@@ -21,7 +22,7 @@ import (
 // The drain window (order given, engine silent) is the case that separates the
 // two spellings: intent 1, reported level 0.
 func TestEvictionSkipsAnInstanceOrderedAsleepBeforeTheEngineReports(t *testing.T) {
-	st, err := store.Open("file:planning_evict_intent_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_evict_intent_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

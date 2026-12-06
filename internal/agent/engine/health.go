@@ -287,8 +287,8 @@ func (e *Engine) reportHealthy(ctx context.Context, client *http.Client, spec pr
 	e.mu.Unlock()
 	if doPrewarm {
 		e.reportState(spec, proto.InstOptimizing, id, "", "prewarming sleep")
-		if err := e.prewarmSleep(ctx, spec); err != nil {
-			e.failAfterContainer(ctx, spec, proto.RuntimeFailure{Code: proto.ErrorSleepPrewarmFailed, Phase: proto.PhaseHealthCheck, Detail: err.Error()}, "sleep prewarm failed: "+err.Error())
+		if err := e.prewarmSleep(ctx, spec, id); err != nil {
+			e.failAfterContainer(ctx, spec, failureOf(err, proto.ErrorSleepPrewarmFailed, proto.PhaseHealthCheck), "sleep prewarm failed: "+err.Error())
 			return false
 		}
 	}
@@ -390,7 +390,7 @@ func (e *Engine) probeHeadlessAndReport(ctx context.Context, spec proto.Instance
 				e.log.Info("headless worker stable", "uuid", spec.UUID, "rank", spec.NodeRank)
 				e.report(proto.InstanceStatus{
 					UUID: spec.UUID, State: proto.InstRunning, ContainerID: id,
-					Message: fmt.Sprintf("headless rank %d ready", spec.NodeRank),
+					Phase: proto.PhaseHeadlessUp,
 				})
 				return true
 			}

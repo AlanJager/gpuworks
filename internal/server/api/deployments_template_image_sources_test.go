@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 const (
@@ -49,7 +50,7 @@ type imageSourcesRig struct {
 
 func newImageSourcesRig(t *testing.T, name string) imageSourcesRig {
 	t.Helper()
-	st, err := store.Open("file:api_image_sources_"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_image_sources_"+name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

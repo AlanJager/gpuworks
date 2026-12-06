@@ -82,7 +82,7 @@ func failInstance(t *testing.T, st *store.Store, uuid string) {
 func TestAPinnedReplicaOnAHeldNodeIsRecoveredInPlace(t *testing.T) {
 	st, hub, nodes, dep, first := pinnedOnHeldNode(t, "recover_pinned")
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	ctx := context.Background()
 	failInstance(t, st, first.UUID)
 
@@ -125,7 +125,7 @@ func TestEveryReplicaOfARebootedHeldNodeIsRecoveredOnce(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "recover_reboot", 1, 2)
 	dep := poolDeployment(t, st, model, nodes[0].ID, 2, store.PlacementBinpack, map[string][]string{nodelabel.KeyNode: {nodes[0].UUID}})
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	ctx := context.Background()
 	if err := c.reconcileDeployment(ctx, dep.ID); err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestAnOperatorCordonOrDrainStopsRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := New(st, hub, nil)
-			c.SetRetryPolicy(0, 3)
+			c.Retries().Set(0, 3)
 			failInstance(t, st, first.UUID)
 			for pass := 0; pass < 2; pass++ {
 				if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -189,7 +189,7 @@ func TestARecoveryThatNeedsAnotherNodeIsNewScheduling(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "recover_elsewhere", 2, 1)
 	dep := poolDeployment(t, st, model, nodes[0].ID, 1, store.PlacementSpread, nil)
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	ctx := context.Background()
 	if err := c.reconcileDeployment(ctx, dep.ID); err != nil {
 		t.Fatal(err)
@@ -401,7 +401,7 @@ func TestAScaleUpDoesNotRecoverAFailureAScaleDownLeftBehind(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "recover_scaled_down", 2, 2)
 	dep := poolDeployment(t, st, model, nodes[0].ID, 2, store.PlacementBinpack, map[string][]string{nodelabel.KeyNode: {nodes[0].UUID}})
 	c := New(st, hub, nil)
-	c.SetRetryPolicy(0, 3)
+	c.Retries().Set(0, 3)
 	ctx := context.Background()
 	if err := c.reconcileDeployment(ctx, dep.ID); err != nil {
 		t.Fatal(err)

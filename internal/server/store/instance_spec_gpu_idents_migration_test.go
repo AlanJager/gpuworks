@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // legacySpecDB is a database as migration 143 left one placed before cards
@@ -19,7 +20,7 @@ import (
 // reported as processes outside the platform.
 func legacySpecDB(t *testing.T, name string) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:"+name+"?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(memdb.DSN(t, name)), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +159,7 @@ func TestInstanceSpecGPUIdentsMigrationRollsBackWithItsMarker(t *testing.T) {
 // A schema built from scratch (or one older than the column) has nothing to
 // copy and must not fail.
 func TestInstanceSpecGPUIdentsMigrationSkipsAMissingColumn(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:instance-spec-gpu-idents-empty?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(memdb.DSN(t, "instance-spec-gpu-idents-empty")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

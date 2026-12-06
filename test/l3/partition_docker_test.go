@@ -42,7 +42,7 @@ func TestPartitionBackendsReachRealDockerAndCleanInstanceState(t *testing.T) {
 		{name: "nvidia", vendor: "nvidia", framework: "cuda", version: "12.4", model: "NVIDIA A100", archID: "sm_80", backend: accelerator.BackendNVIDIALogical,
 			wantEnv: map[string]string{"LD_PRELOAD": "/gpuworks/libvgpu.so", "CUDA_DEVICE_MEMORY_LIMIT_0": "8589934592"}, wantMounts: []string{"/gpuworks/libvgpu.so", "/gpuworks/cache"}},
 		{name: "ascend", vendor: "ascend", framework: "cann", version: "9.0.0", model: "Ascend 910B4", archID: "910B4", backend: accelerator.BackendAscendLogical,
-			files: []string{"libvruntime.so"}, wantEnv: map[string]string{"ENPU_DSMI_HOOK": "1"}, wantMounts: []string{"/opt/gpuworks/partition/libvruntime.so", "/etc/ld.so.preload", "/etc/enpu/vcann-rt/npu_info.config"}, domesticState: true},
+			files: []string{"libvruntime.so"}, wantEnv: map[string]string{"ENPU_DSMI_HOOK": "1", "LD_PRELOAD": accelerator.AscendLibraryTarget}, wantMounts: []string{"/opt/gpuworks/partition/libvruntime.so", "/etc/ld.so.preload", "/etc/enpu/vcann-rt/npu_info.config"}, domesticState: true},
 		{name: "ppu", vendor: "ppu", framework: "hggc", version: "13.0", model: "PPU-ZW810E", archID: "Beethoven", backend: accelerator.BackendPPULogical,
 			files: []string{"hggc_quota.so", "hgml_dlsym_hook.so"}, wantEnv: map[string]string{"NVIDIA_VISIBLE_DEVICES": "void", "HGGC_DEVICE_MEMORY_LIMIT_0": "8192", "LD_PRELOAD": "/opt/gpuworks/partition/hgml_dlsym_hook.so:/opt/gpuworks/partition/hggc_quota.so"}, wantMounts: []string{"/opt/gpuworks/partition/hggc_quota.so", "/opt/gpuworks/partition/hgml_dlsym_hook.so"}, domesticState: true},
 	}
@@ -80,10 +80,16 @@ func TestPartitionBackendsReachRealDockerAndCleanInstanceState(t *testing.T) {
 			// status is written by hand: any later report of the agent would
 			// replace it.
 			if tt.domesticState {
-				env.Eventually(t, 60*time.Second, func() bool {
+				if !env.EventuallyNoFail(60*time.Second, func() bool {
 					row, err := env.Store().NodeWithGPUs(node.UUID)
 					return err == nil && strings.Contains(row.PartitionProbes, `"status":"`+proto.PartitionProbePassed+`"`) && strings.Contains(row.PartitionProbes, tt.backend)
-				})
+				}) {
+					row, err := env.Store().NodeWithGPUs(node.UUID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Fatalf("%s probe did not pass: %s", tt.backend, row.PartitionProbes)
+				}
 				launches := driver.probeLaunches()
 				if len(launches) == 0 {
 					t.Fatal("the agent reported a passing probe without starting one")

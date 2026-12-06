@@ -13,13 +13,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A storage's detail page lists what it holds: the shared copy first, then
 // each node's cache with when it was last used, and the deployments bound to
 // the storage that use the model. Its node list carries each node's capacity.
 func TestStorageDetailListsModelFilesAndNodeCapacity(t *testing.T) {
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

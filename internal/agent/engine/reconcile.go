@@ -221,6 +221,7 @@ func (e *Engine) finishEnsure(spec proto.InstanceDesiredState) {
 		// The old attempt has exited. A removal followed by a same-UUID add
 		// still has to reclaim its container and partition before replacement.
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ended := e.endedContainerID(uuid)
 		cleanupErr := e.reclaimInstance(cleanupCtx, uuid)
 		cancel()
 		if cleanupErr != nil {
@@ -246,7 +247,7 @@ func (e *Engine) finishEnsure(spec proto.InstanceDesiredState) {
 		current, desired := e.desired[uuid]
 		if !desired || current.DesiredState == "stopped" {
 			e.mu.Unlock()
-			e.report(proto.InstanceStatus{UUID: uuid, State: proto.InstStopped})
+			e.report(proto.InstanceStatus{UUID: uuid, State: proto.InstStopped, ContainerID: ended})
 			e.log.Info("instance torn down", "uuid", uuid)
 			e.mu.Lock()
 		}
@@ -380,10 +381,18 @@ func (e *Engine) startOrAdoptEpoch(ctx context.Context, spec proto.InstanceDesir
 		e.failLaunch(spec, err, proto.ErrorMountVolumeUnsupported, proto.PhaseContainerPrepare, err.Error())
 		return
 	}
+	if err := e.checkResourceLimits(ctx, spec, driver); err != nil {
+		e.failLaunch(spec, err, proto.ErrorResourceLimitsRuntimeUnsupported, proto.PhaseContainerPrepare, err.Error())
+		return
+	}
 	// A model path that is not there must fail the launch, not reach the
 	// runtime: docker creates a missing bind-mount source as an empty
 	// directory, so an unmounted NFS would otherwise start the engine on an
-	// empty /model and leave a stray directory under the mount point.
+	// empty /model and leave a stray directory under the mount point. A
+	// remount under way is waited out first, so the check sees the new mount.
+	if !e.passStorageGate(ctx, spec) {
+		return
+	}
 	if err := checkModelPaths(spec); err != nil {
 		e.failLaunch(spec, err, proto.ErrorModelPathUnavailable, proto.PhaseContainerPrepare, err.Error())
 		return

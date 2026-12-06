@@ -50,6 +50,11 @@ type memberState struct {
 
 	closedBusinessMu sync.Mutex
 	closedBusiness   revocableBusiness
+	// proofGrace keeps the installed generation through a proof that ran
+	// out with no verdict, refusing business and holding its controller
+	// stopped meanwhile (closed_business_grace.go). Each generation's
+	// runtime borrows it.
+	proofGrace proofGrace
 
 	// disaster is set when startup finds a restored data directory that
 	// still requires the old member to be isolated.

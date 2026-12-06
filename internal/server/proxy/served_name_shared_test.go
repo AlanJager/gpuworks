@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A new deployment may not take a served name another holds, but deployments
@@ -16,7 +17,7 @@ import (
 // newest one that can answer takes every request, and an older one answers
 // only while every newer one cannot (asleep, failed, still starting).
 func TestSharedServedNameRoutesToTheNewestDeploymentThatCanAnswer(t *testing.T) {
-	st, err := store.Open("file:proxy_shared_served_name?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_shared_served_name"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

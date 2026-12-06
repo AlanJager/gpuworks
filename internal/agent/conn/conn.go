@@ -38,8 +38,14 @@ type Credentials struct {
 	// DataLane enables the dedicated high-throughput data lane on agent_dial
 	// connections (default true). server_dial and smoke never open one; against
 	// an old server that issues no SessionID the agent silently stays single-lane.
-	DataLane   bool
-	BinaryPath string
+	DataLane bool
+	// NoLaneRetire makes the connection behave as an agent from before ADR
+	// 0096: it opens its data lane without declaring proto.CapDataLaneRetire
+	// and closes that lane with its ctrl connection. Test use only: the
+	// mixed-version tests set it; no flag, environment variable or config
+	// file reaches it, so an operator cannot.
+	NoLaneRetire bool
+	BinaryPath   string
 	// ResumeArgs are the arguments the manual upgrade command restarts `run`
 	// with (after "run"). The RPC upgrade path leaves this empty and preserves
 	// os.Args verbatim.
@@ -153,8 +159,11 @@ type Conn struct {
 	// dataMu guards the current data-lane yamux session (nil when detached).
 	dataMu   sync.Mutex
 	dataSess *yamux.Session
-	dataEver bool // guarded by dataMu; true only after an actual setDataSess
+	dataEver bool           // guarded by dataMu; true only after an actual setDataSess
+	lanes    laneRetirement // the lanes it retires (datalane_retire.go)
 	tel      telemetry
+	// redialWait waits before the next data-lane attempt; nil waits on a timer.
+	redialWait func(context.Context, time.Duration) bool
 
 	// localMu guards the local end of the connection to the server and whether
 	// it goes through an HTTP proxy; they decide the management address.
@@ -258,7 +267,7 @@ func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []stri
 		// name; the handler must provide the concrete PTY implementation.
 	}
 	caps = append(caps, proto.CapNetworkUpdate, proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates,
-		proto.CapStorageFiles, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile)
+		proto.CapStorageFiles, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile, proto.CapStorageRemount)
 	if upgradeSupported() {
 		caps = append(caps, proto.CapUpgradePush)
 		if kubeboot.Running() {
@@ -585,16 +594,4 @@ func (c *Conn) handleRPC(ctx context.Context, env proto.Envelope) {
 		resp = rpcErrorBody(err)
 	}
 	_ = c.send(proto.TRPCResp, env.ID, resp)
-}
-
-func (c *Conn) writeStreamHeader(h proto.StreamHeader) error {
-	b, err := json.Marshal(h)
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.ctrl.Write(b)
-	return err
 }

@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A pool replica's replacement is placed across the whole pool, so a card
@@ -17,7 +18,7 @@ import (
 // pool node takes the replacement: only a replica that cannot move is kept
 // (ADR 0068).
 func TestRollingRestartDrainsAPoolReplicaOnACardHeldSince(t *testing.T) {
-	st, err := store.Open("file:rolling_foreign_pool?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "rolling_foreign_pool"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func TestRollingRestartDrainsAPoolReplicaOnACardHeldSince(t *testing.T) {
 	// Placed while only the shared node was online.
 	hub := &distributedTestHub{online: map[string]bool{shared.UUID: true}, updates: map[string][]proto.StateUpdate{}}
 	c := New(st, hub, nil)
-	c.SetDrainProbe(fakeDrainProbe{})
+	c.SetInstanceViews(fakeDrainProbe{}, nil)
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)
 	}

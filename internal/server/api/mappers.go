@@ -381,6 +381,7 @@ func (a *apiHandlers) instanceDTOFrom(rows deployment.Rows, in *store.Instance) 
 			d.PreStartArgv, d.PreStartScript = spec.PreStartArgv, spec.PreStartScript
 			d.Entrypoint, d.Argv, d.Env, d.DockerArgs, d.ModelMount = spec.Entrypoint, spec.Argv, spec.Env, spec.DockerArgs, spec.ModelMount
 			d.ShmBytes = spec.ShmBytes
+			d.Resources = containerResourcesDTO(spec.Resources)
 			d.VRAMLimitBytes = spec.VRAMLimitBytes
 			if d.Env == nil {
 				d.Env = map[string]string{}

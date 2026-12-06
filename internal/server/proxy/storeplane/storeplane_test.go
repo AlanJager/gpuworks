@@ -17,11 +17,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func openStore(t *testing.T, b *bus.Bus) *store.Store {
 	t.Helper()
-	st, err := store.Open("file:storeplane_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", b)
+	st, err := store.Open(memdb.DSN(t, "storeplane_"+strings.ReplaceAll(t.Name(), "/", "_")), b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestLookupsOfMissingRowsAreNotFound(t *testing.T) {
 			t.Errorf("%s of a missing row: %v, want plane.ErrNotFound", name, err)
 		}
 	}
-	if _, ok := src.ResolveAPIKey("gw-no-such-key"); ok {
+	if _, resolveErr := src.ResolveAPIKey("gw-no-such-key"); resolveErr == nil {
 		t.Error("ResolveAPIKey resolved a key nobody issued")
 	}
 	if deps, err := src.DeploymentsByServedName("no-such-name"); err != nil || len(deps) != 0 {

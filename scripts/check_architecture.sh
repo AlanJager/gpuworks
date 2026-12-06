@@ -93,17 +93,33 @@ store_prod_files() {
 # (import_sqlite*.go, which copies whole tables and must write tenant_id).
 tenant_table_skip='^(tenant_store|cross_tenant|tenant_guard[a-z_]*|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*)\.go$'
 
+# The tables and entity types both static measures of the tenant handles
+# check (ADR 0094 decision 5): tenant_handle_tables store tenant_id and are
+# scoped by the tenant helpers; tenant_handle_child_tables are tenant child
+# tables (ADR 0099 decision 2), which store no tenant and are scoped only by
+# their own child-table helpers, the handle methods that bind the parent rows
+# they read, given as Type:helper pairs (InstanceEvent:events). Each list
+# grows with the tables a commit moves onto the handles, in that commit; the dynamic check's lists (tenantOwnedTables and
+# tenantChildTables in internal/server/store/entities_tenant.go) grow with it.
+tenant_handle_tables="users,user_identities"
+tenant_handle_types="User,UserIdentity"
+tenant_handle_helpers="users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks"
+tenant_handle_child_tables=""
+tenant_handle_child_types=""
+tenant_handle_child_helpers=""
+
 # tenant_table_hits prints "file:line:text" for every production store line
-# that names a tenant-owned table (users, user_identities) in text outside
-# the tenant and cross-tenant handles: Table("users"...), or SQL text that
-# reads or writes either table, in any case and after a comma of a FROM or
+# that names a table of tenant_handle_tables or tenant_handle_child_tables in
+# text outside the tenant and cross-tenant handles: Table("users"...), or SQL
+# text that reads or writes one, in any case and after a comma of a FROM or
 # JOIN list. Statements that reach the tables through a GORM model or
 # destination are counted by type instead (structcount -measure
 # tenantqueries).
 tenant_table_hits() {
+  tenant_tables_re=$(printf '%s,%s' "$tenant_handle_tables" "$tenant_handle_child_tables" | tr ',' '\n' | grep . | paste -sd'|' -)
   store_prod_files \
     | grep -vE "/${tenant_table_skip#^}" \
-    | xargs grep -nHiE 'Table\("[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[`"]?(users|user_identities)([^a-z0-9_]|$)|(FROM|JOIN)[^"`]*,[[:space:]]*[`"]?(users|user_identities)([^a-z0-9_]|$)' 2>/dev/null \
+    | xargs grep -nHiE "Table\(\"[\`\"]?($tenant_tables_re)([^a-z0-9_]|\$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[\`\"]?($tenant_tables_re)([^a-z0-9_]|\$)|(FROM|JOIN)[^\"\`]*,[[:space:]]*[\`\"]?($tenant_tables_re)([^a-z0-9_]|\$)" 2>/dev/null \
     | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true
 }
 
@@ -234,16 +250,23 @@ controller_struct_count() {
 
 # --- measurements ----------------------------------------------------------
 
-# The closed lists of ADR 0094 decision 9: which core entity types are tenant
-# data (decided, and those classified in step 2, treated as tenant data until
-# then) and which are platform data, per package (store, store/zstack/cloud,
-# store/pstate). store_entities_without_ownership compares
-# each entity's `// Ownership:` line with them. A new entity type goes into a
-# list here, into the ADR, and gets its comment, in the same change.
-ownership_tenant="User,UserIdentity,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,SignInTicket,Deployment,DeploymentNodeRequirement,DeletedDeployment,Instance,InstanceEvent,InstanceModelFile,LifecycleSchedule,Model,ModelFile,InferenceModel,InferenceSpecRow,Image,ImageNode,ImageSeries,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,Batch,BatchFile,BatchMetadata,BenchmarkRun,BenchmarkPoint,UsageHourly,UsageDaily,UsageRolledDay,UsageRollupState,NoticeRead,ClientRequestClaim,TerminalSession"
-ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant"
+# The files account_state_reads_outside_refusal does not read: the refusal
+# function's own file, the migrations (each named migration_<what>.go, and
+# the list migrations.go) and the test environment helpers.
+state_reads_skip='^internal/(testenv/|server/store/(account_state|migration_[a-z0-9_]+|migrations)\.go$)'
+# The closed lists of ADR 0094 decision 9, classified by ADR 0099 decision 1,
+# per package (store, store/zstack/cloud, store/pstate): the tenant data
+# that stores tenant_id, the tenant child tables (which take the tenant from
+# a parent row and name it in `// Ownership: tenant, from <parent>.`), and
+# the platform data. store_entities_without_ownership compares each entity's
+# `// Ownership:` line with them, and a child's parents with the tenant list.
+# A new entity type goes into a list here, into the ADRs, and gets its
+# comment, in the same change.
+ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignInTicket,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily"
+ownership_tenant_child="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,BenchmarkPoint,BatchMetadata,APIKeyDeployment,NoticeRead"
+ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession"
 ownership_cloud="CloudHost,CloudResourceLease"
-ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,NoticeParam,Down,Override,Clock,Marker"
+ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,ActionRestriction,NoticeParam,Down,Override,Clock,Marker"
 
 measure() {
   key="$1"
@@ -348,21 +371,42 @@ measure() {
     ;;
   store_tenant_tables_outside_handles)
     # ADR 0094 decision 5, static layer: statements on a tenant-owned table
-    # outside the handles, named in text (tenant_table_hits) or reached
-    # through a GORM model or destination of User or UserIdentity, found
-    # with go/types in the default and the dqlite build. Intent and the
-    # -v command that lists them: scripts/arch-constraints.md.
+    # or a tenant child table outside the handles, named in text
+    # (tenant_table_hits) or reached through a GORM model or destination of
+    # their entity types (tenant_handle_types, tenant_handle_child_types),
+    # found with go/types in the default and the dqlite build. Intent and
+    # the -v command that lists them: scripts/arch-constraints.md.
     text=$(tenant_table_hits | grep -c . || true)
     tq_err=$(mktemp)
     if typed=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure tenantqueries \
-      -type User,UserIdentity -tags dqlite -skip "$tenant_table_skip" \
-      -helpers users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks 2>"$tq_err"); then
+      -type "$tenant_handle_types" -helpers "$tenant_handle_helpers" \
+      -child "$tenant_handle_child_types" -childhelpers "$tenant_handle_child_helpers" \
+      -tags dqlite -skip "$tenant_table_skip" 2>"$tq_err"); then
       echo $((text + typed))
     else
       sed 's/^/    /' "$tq_err" >&2
       echo REFUSED
     fi
     rm -f "$tq_err"
+    ;;
+  account_state_reads_outside_refusal)
+    # ADR 0100 decision 7: an account's (and later a tenant's) state is read
+    # only in store/account_state.go, the one refusal function's file:
+    # selectors of the state fields, those fields as keys of a store.User
+    # or store.Tenant literal, and string literals naming the state columns
+    # elsewhere in internal and cmd, migrations, test helpers and tests
+    # excepted, read from the syntax tree. Intent:
+    # scripts/arch-constraints.md.
+    sr_err=$(mktemp)
+    if ! CGO_ENABLED=0 go run ./scripts/structcount -dir internal,cmd -measure statereads \
+      -fields DisabledAt,LockedAt,LockedUntil,LockReason,DisableReason \
+      -columns disabled_at,locked_at,locked_until,lock_reason,disable_reason \
+      -type store.User,store.Tenant \
+      -skip "$state_reads_skip" 2>"$sr_err"; then
+      sed 's/^/    /' "$sr_err" >&2
+      echo REFUSED
+    fi
+    rm -f "$sr_err"
     ;;
   store_credential_owner_reads)
     # ADR 0094 decision 4: the account behind a credential read in the
@@ -382,11 +426,11 @@ measure() {
     ;;
   store_entities_without_ownership)
     # Exported GORM entity types of store, store/zstack/cloud and store/pstate
-    # whose doc comment lacks its `// Ownership:` line or disagrees with ADR
-    # 0094 decision 9's closed lists (above). Intent:
-    # scripts/arch-constraints.md.
+    # whose doc comment lacks its `// Ownership:` line or disagrees with the
+    # closed lists (above), and children whose parents are not on the tenant
+    # list. Intent: scripts/arch-constraints.md.
     a=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure ownership \
-      -tenant "$ownership_tenant" -platform "$ownership_platform" 2>/dev/null) || a=NOTFOUND
+      -tenant "$ownership_tenant" -child "$ownership_tenant_child" -platform "$ownership_platform" 2>/dev/null) || a=NOTFOUND
     b=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/zstack/cloud -measure ownership \
       -platform "$ownership_cloud" 2>/dev/null) || b=NOTFOUND
     c=$(CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -measure ownership \
@@ -587,6 +631,28 @@ measure() {
     # assigned to a featuregate.Key constant, set as a route's Feature, or
     # given as a feature declaration's Key in a file importing featuregate.
     feature_key_literal_hits | grep -c . || true
+    ;;
+  pushstate_kind_refs_outside_descriptors)
+    # A pushed table kind is described once, in its descriptor file
+    # (internal/server/pushstate/kind_*.go, ADR 0084 decision 5); the rest
+    # of the package reads kinds through the descriptors and names none.
+    # Counts every reference to an extapi.Kind* constant or a table body
+    # type (extapi.NodeHoldsV1, ...) there, whatever the construct (a switch
+    # case, a type switch, a map key, an argument).
+    grep -rnoE 'extapi\.(Kind[A-Z][A-Za-z0-9]*|[A-Z][A-Za-z0-9]*V[0-9]+)\b' internal/server/pushstate --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -vE '^internal/server/pushstate/kind_[a-z0-9_]+\.go:' | grep -c . || true
+    ;;
+  role_checks_outside_ceiling)
+    # Comparisons of an account's role with the administrator's (the literal
+    # or a constant named for it, such as auth.RoleAdmin or a local
+    # adminRole; with == or !=, in a case clause or with strings.EqualFold,
+    # whatever the role variable is called), outside the role ceiling (internal/server/auth/
+    # action_ceiling.go, ADR 0101): every other caller asks the ceiling
+    # (auth.Claims.May, Ceiling, PlatformAdministrator) or the two
+    # store.User methods that define the stored role (IsAdmin,
+    # IsLocalAdmin), which are the two counted.
+    grep -rnE '\b[A-Za-z_.]*[Rr]ole *(==|!=) *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)\b)|("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)) *(==|!=) *[A-Za-z_.]*[Rr]ole\b|\bcase +("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin))( *,[^:]*)? *:|EqualFold\([^)]*[Rr]ole[^)]*, *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin))\)|EqualFold\( *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)) *,[^)]*[Rr]ole[^)]*\)' internal/server --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -v '^internal/server/auth/action_ceiling\.go:' | grep -c . || true
     ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
@@ -1003,6 +1069,23 @@ else
   echo "  ok: deployment imports none of net/http, api, hub, controller, proxy"
 fi
 
+# Remounting a storage on demand (ADR 0116) is decided and fanned out in
+# storageremount; the API reads the rows for it and maps its answers. It
+# knows neither HTTP, the handlers nor the store: the facts come through a
+# narrow interface.
+remount_imports=$(pkg_imports ./internal/server/storageremount)
+remount_bad=$(printf '%s\n' "$remount_imports" | grep -xE 'net/http|gpuworks\.ai/gpuworks/internal/server/(api(/.*)?|store)' || true)
+if [ -z "$remount_imports" ]; then
+  echo "  FAIL: storageremount has no imports to check (package missing or broken)" >&2
+  failures=$((failures + 1))
+elif [ -n "$remount_bad" ]; then
+  echo "  FAIL: storageremount imports none of net/http, api, store" >&2
+  echo "$remount_bad" | sed 's/^/    /' >&2
+  failures=$((failures + 1))
+else
+  echo "  ok: storageremount imports none of net/http, api, store"
+fi
+
 # Network decisions live in netplan (pure) and the network service; the store
 # only keeps the rows, so it must not reach back for either.
 forbid_import ./internal/server/store \
@@ -1160,6 +1243,9 @@ tree_forbids ./internal/server/mcp 'gpuworks/' 'mcp speaks the protocol only: it
 tree_forbids ./internal/agent/gpu/cardsmoke 'gpuworks/' 'cardsmoke schedules attempts and knows no vendor'
 tree_forbids ./internal/agent/gpu/pcicards 'gpuworks/internal/agent' 'pcicards reads sysfs and knows nothing of the agent'
 tree_forbids ./internal/server/slurmboot 'gpuworks/' 'slurmboot imports nothing from this repository (a leaf: parameters in, script text out)'
+tree_forbids ./internal/server/proxyproto 'gpuworks/' 'proxyproto imports nothing from this repository (a leaf: the PROXY protocol parser and listener, ADR 0117; serverconfig imports it)'
+tree_forbids ./internal/server/leaderterm 'gpuworks/' 'leaderterm imports nothing from this repository (a leaf: it runs workers for a term and knows nothing of how leadership is observed)'
+tree_forbids ./internal/server/benchqueue 'gpuworks/' 'benchqueue imports nothing from this repository (a leaf: the queue rule the store and the read model share, ADR 0124)'
 
 # --- public wire module ------------------------------------------------------
 # pkg/extapi is a module of its own: the wire formats plugins import without

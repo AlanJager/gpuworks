@@ -10,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A deployment's own instance health budget travels as start_timeout_sec:
@@ -19,7 +20,7 @@ import (
 // default applies, and the deployment carries no start_timeout_sec at all.
 func TestDeploymentStartTimeoutRequestContract(t *testing.T) {
 	t.Run("evaluate", func(t *testing.T) {
-		st, err := store.Open("file:evaluate_start_timeout?mode=memory&cache=shared", bus.New())
+		st, err := store.Open(memdb.DSN(t, "evaluate_start_timeout"), bus.New())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -22,6 +22,7 @@ import { useConsoleUpgrade } from "./useConsoleUpgrade";
 import ServerAgentNotice from "./ServerAgentNotice";
 import TemplatesSkippedNotice from "./TemplatesSkippedNotice";
 import UsageReportSwitch from "./UsageReportSwitch";
+import { consoleExtensions } from "../../extensions";
 
 const { Text } = Typography;
 
@@ -256,6 +257,17 @@ export default function UpdatesCard() {
         // A cluster member is not offered the single-server command: it
         // refuses there too. Without a channel it upgrades from an archive.
         const offerCommand = status?.server.self_upgrade_blocker !== "cluster_member";
+        // A settings tab that upgrades the cluster takes the package there.
+        const clusterTab = offerCommand ? undefined : clusterUpgradeTab();
+        if (clusterTab) {
+          const tab = t(clusterTab.labelKey);
+          return (
+            <div className="flex flex-col gap-0.5">
+              <span className="text-muted-foreground">{t("updates.blocker.cluster_member_tab", { tab })}</span>
+              <a href={`#${clusterTab.key}`}>{t("updates.openClusterUpgrade", { tab })}</a>
+            </div>
+          );
+        }
         const command = hasChannel ? "sudo gpuworks upgrade" : "sudo gpuworks upgrade --archive <file>";
         return (
           <Space direction="vertical" size={2}>
@@ -482,4 +494,9 @@ function UnavailableAlert({ status, channelName }: { status: UpdateStatus; chann
     default:
       return <Notice tone="warning" title={t("updates.unavailable")}>{t("updates.unavailableHelp")}</Notice>;
   }
+}
+
+/** clusterUpgradeTab is the extension settings tab that upgrades a control-plane cluster, if one is registered. */
+function clusterUpgradeTab() {
+  return consoleExtensions().flatMap((extension) => extension.settingsTabs ?? []).find((tab) => tab.serves?.includes("cluster-upgrade"));
 }

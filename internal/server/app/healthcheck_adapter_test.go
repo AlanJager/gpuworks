@@ -9,13 +9,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/healthcheck"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The checks go to the deployments with the check on, each with what its
 // model serves: chat first, else text completion, else embeddings; a stopped one is listed
 // inactive, and one serving neither is not checked.
 func TestHealthSourceListsTheCheckedDeploymentsAndWhatToAsk(t *testing.T) {
-	st, err := store.Open("file:health_source?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "health_source"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

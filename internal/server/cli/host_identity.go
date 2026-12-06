@@ -50,7 +50,15 @@ const removeTool = "/bin/rm"
 // systemd supervises the service), or off Linux, it does nothing.
 type hostIdentityHook struct{}
 
-var _ selfinstall.InstallHook = hostIdentityHook{}
+var (
+	_ selfinstall.InstallHook = hostIdentityHook{}
+	_ selfinstall.DropInOwner = hostIdentityHook{}
+)
+
+// DropIns is the one drop-in the hook writes, under the same name in every
+// release since the first, so uninstall recognises it
+// (docs/adr/0113-uninstall-removes-product-drop-ins.md).
+func (hostIdentityHook) DropIns() []string { return []string{hostIdentityDropIn} }
 
 // hostIdentityHookApplies is whether the hook acts for layout on this
 // system.
@@ -71,7 +79,7 @@ func (hostIdentityHook) Install(ctx context.Context, run selfinstall.Runner, lay
 	}
 	// The new drop-in replaces the one that ran the legacy copy before the
 	// copy goes, so no reload sees a drop-in naming a missing program.
-	if err := selfinstall.WriteDropIn(ctx, run, layout, hostIdentityDropIn, content); err != nil {
+	if err := selfinstall.WriteDropIn(ctx, run, layout, hostIdentityHook{}, hostIdentityDropIn, content); err != nil {
 		return err
 	}
 	return removeLegacyHostIdentityExecutable(ctx, run, layout)

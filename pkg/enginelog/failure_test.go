@@ -33,7 +33,8 @@ func TestMatchRecognisesEachSignature(t *testing.T) {
 		{CodeModelFilesMissing, "OSError: /models/qwen does not appear to have a file named config.json.", "INFO: Loading config.json"},
 		{CodeHFDownloadFailed, "huggingface_hub.errors.RepositoryNotFoundError: 401 Client Error. Repository Not Found for url: https://huggingface.co/api/models/x", "INFO: Downloading from https://huggingface.co"},
 	}
-	covered := map[string]bool{CodeNoOutput: true}
+	// No output and a correlated sleep failure are tested at their own entry points.
+	covered := map[string]bool{CodeNoOutput: true, CodePinnedHostAllocationFailed: true}
 	for _, c := range cases {
 		covered[c.code] = true
 		got := Match([]string{c.hit})

@@ -52,6 +52,11 @@ type Deps struct {
 	// the controller will send that node (planning.TranslatesServedName); nil
 	// counts every agent as offline.
 	NodeCaps func(nodeUUID string) []string
+	// ResourceLimitsUnavailable is why a connected node's agent cannot
+	// enforce container limits (hub.Hub.ResourceLimitsUnavailable); nil or
+	// empty says nothing, and a limited launch on an agent without the
+	// capability then reads as an older agent.
+	ResourceLimitsUnavailable func(nodeUUID string) string
 	// HostMemory is a node's host memory as its agent recently reported it
 	// (planning.RecentHostMemory); nil knows nothing and refuses nothing.
 	HostMemory planning.HostMemory

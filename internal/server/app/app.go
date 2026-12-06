@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/obsingest"
 	"gpuworks.ai/gpuworks/internal/server/offlinepkg"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -29,6 +30,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/batch"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/controller"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
@@ -36,6 +38,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/healthcheck"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/leaderterm"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/outbound"
@@ -63,6 +66,12 @@ type App struct {
 	obs           *observability
 	ops           *opsStats // usage analytics' long-term statistics
 	recovery      *recovery.Recoverer
+	// benchmarks admits queued benchmark runs and executes the server-origin
+	// ones in the leader's terms (ADR 0124).
+	benchmarks *benchexec.Executor
+	// proxyTrust is whom the public listeners trust to name a request's
+	// client; a member forwarding a request resolves its client with it.
+	proxyTrust *auth.ProxyTrust
 	// proxyAcct is proxy request accounting (see accounting.go in the proxy
 	// package).
 	proxyAcct *proxy.Accountant
@@ -96,6 +105,13 @@ type App struct {
 	scaleReplicas func(deploymentID uint, role string, replicas int) error
 	// ext is what the extension modules registered (extension_start.go).
 	ext *extensionSet
+	// termTrace is told when each leader-only worker of a leadership term
+	// starts and stops (business_workers.go); tests set it, production
+	// leaves it nil.
+	termTrace leaderterm.Trace
+	// wake is the gateway's and the placement waits' wake demand, set once
+	// per generation and forwarded to the running term's automation.
+	wake *termWake
 	// ha is the replicated control plane's part of this member's lifecycle
 	// (ha_runtime.go); nil on a single-node server. memberState is the
 	// state that lifecycle keeps on the App.
@@ -109,6 +125,11 @@ type App struct {
 // New builds the server from config.
 func New(cfg Config, log *slog.Logger) (*App, error) {
 	cfg = normalizeRuntimeConfig(cfg)
+	// An entry list that cannot be used stops the server before anything
+	// is opened (ADR 0117 decision 5).
+	if _, err := cfg.proxyEntries(); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -169,13 +190,12 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	if err != nil {
 		return nil, err
 	}
-	// Besides the listed proxies, the public entry point's connector on this
-	// host while `gpuworks expose` has it enabled (ADR 0049).
-	proxies, invalidProxies := auth.NewProxyTrust(cfg.TrustedProxies, expose.NewStore(cfg.DataDir).WatchEnabled().Enabled)
+	proxies, invalidProxies := publicProxyTrust(cfg)
 	for _, raw := range invalidProxies {
 		log.Warn("invalid trusted proxy, ignored", "value", raw)
 	}
 	h.SetProxyTrust(proxies)
+	a.proxyTrust = proxies
 	modelLogoDir := filepath.Join(cfg.DataDir, "model-logos")
 	if err := os.MkdirAll(modelLogoDir, 0o755); err != nil {
 		return nil, err
@@ -198,7 +218,6 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	h.SetEnginePorts(ctrl.EnginePorts)
 	px := proxy.New(storeplane.New(st), networks, storeplane.Tunnels(h), log, cfg.ProxyMaxBodyBytes)
 	a.proxy = px
-	ctrl.SetDrainProbe(px)
 
 	// Credential encryption for cloud providers (master secret persisted in data dir).
 	box, err := auth.NewSecretbox(master)
@@ -236,6 +255,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		return nil, err
 	}
 	a.obs = obs
+	ctrl.SetInstanceViews(px, obs)
 	diag := newDiagnostics(cfg, st, h, obs, px, log)
 	obs.SetDeploymentResolver(obsingest.WrapDeploymentLookup(func(instanceUUID string) (uint, error) {
 		inst, err := st.InstanceByUUID(instanceUUID)
@@ -249,7 +269,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		px.ObserveEngineMetrics(samples)
 	}, obs.IngestLogs)
 	h.SetLogIngestWait(obs.IngestLogsWait)
-	h.SetBenchmarkDetailSink(newAgentBenchmarkDetailSink(filepath.Join(cfg.DataDir, "benchmark-artifacts"), st).Handle)
+	h.SetBenchmarkDetailSink(newAgentBenchmarkDetailSink(filepath.Join(cfg.DataDir, "benchmark-artifacts"), st, log))
 
 	// Proxy request accounting (plan-9-18-monitor-center.md §4.3): counts
 	// completed /v1 requests per deployment+class and flushes to tsdb every
@@ -264,20 +284,28 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	ai := newAIService(st, obs, box, h.Online)
 	ai.log = log
 	ai.readPrivateHosts = readPrivateHosts
-	health := healthcheck.New(healthSource{store: st}, healthSender{proxy: px})
+	health := healthcheck.New(healthSource{store: st}, healthSender{proxy: px}, healthSender{proxy: px})
 	// The deployment and instance lists, the dashboard, the monitor and the
 	// batches' model list share one snapshot of every deployment and instance.
 	lists := deployment.NewListsWithConnections(st, modelPreparation{h, ctrl}, nil, h.Online)
-	batches := batch.New(batchRepo{st}, batchSender{px}, batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), Models: batchModels{st, modelPreparation{h, ctrl}, lists}, PriorityClasses: priorityClassExists(st), Log: log})
+	batches := batch.New(batchRepo{st}, batchSender{px}, batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), Models: batchModels{st, modelPreparation{h, ctrl}, lists}, PriorityClasses: priorityClassExists(st), Log: log,
+		// A cluster member holds a batch whose upload landed on another member.
+		FilesElsewhere: ha != nil, FinalCheckpoint: termFinalWriteFor(cluster.ProcessStorageTier())})
 	monSvc := newMonitorAPIServiceOn(lists, st, obs.TSDB(), nil, newRequestSource(st, px.LiveRequests, obs.UX()), health.Health, modelPreparation{h, ctrl}, h.Online)
 
 	a.hub, a.ctrl, a.proxyAcct, a.health, a.batches = h, ctrl, acct, health, batches
+	// The gateway holds requests for sleeping deployments for the whole
+	// generation; a term's automation wakes them (term_wake.go).
+	a.wake = &termWake{}
+	px.SetWakeDemand(a.wake.demand)
+	ctrl.PlacementWaits().OnWait(a.wake.demand)
 	a.slurmSweep = newSlurmSweep(log, st, provSvc, h.Kick)
 	var restart func()
 	if cfg.SelfRestart {
 		restart = a.requestRestart
 	}
 	a.settings = newServerSettings(cfg, restart, st.SnapshotTo)
+	a.settings.replicated = st.RuntimeBackend().Replicated()
 	a.settings.readPrivateHosts = readPrivateHosts
 	a.settings.installID = installIDOf(master)
 	outside := outsideSources(st, readPrivateHosts, cfg.Distribution)
@@ -315,6 +343,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	})
 	a.recovery = recoverer
 
+	artifactDir := filepath.Join(cfg.DataDir, "benchmark-artifacts")
+	a.benchmarks = newBenchmarkExecutor(st, b, h, box, artifactDir, obs.IngestMetrics, readPrivateHosts, a.settings.LoopbackURL, api.GatewayCredentialCheck(st, jwtSigner), log)
 	metadataClient := &http.Client{Transport: outbound.TransportWithPrivateHosts(func() (proto.NetworkConfig, error) { return planning.ControlPlaneNetwork(st) }, readPrivateHosts)}
 	apiDeps := api.Deps{
 		NodeDoctor: newNodeDoctor(st, h, nodeInstaller),
@@ -322,7 +352,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Store:          st,
 		Bus:            b,
 		Log:            log,
-		SessionCount:   h.SessionCount,
+		Health:         api.HealthHooks{SessionCount: h.SessionCount, MemberAnswers: a.memberHealthAnswers()},
 		AgentConnect:   h.ServeWS,
 		InstallSh:      a.installHandler(),
 		RecentRejects:  func() []dto.AgentReject { return agentRejectDTOs(h.RecentRejects()) },
@@ -335,17 +365,17 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		CallNode:       h.CallNode,
 		ModelTransfers: ctrl.Transfers(),
 		PeerSync: api.PeerSyncHooks{
-			SyncImageWithRate: h.SyncImageFromRate,
+			SyncImageWithRate: h.SyncImageFromRateForRequest,
 			ProbeImage:        h.ProbeImagePath,
 			ProbeImageResult:  h.ProbeImagePathResult,
-			RetryImage:        h.RetryImageSync,
+			RetryImage:        h.RetryImageSyncForRequest,
 		},
 		Preparation: modelPreparation{h, ctrl},
 		Lists:       lists,
 		NodeRuntime: h,
 		Outside:     outside,
 		ImageFetch: api.ImageFetchHooks{
-			Pull:   h.PullImage,
+			Pull:   h.PullImageForRequest,
 			Cancel: h.CancelImageTransfer,
 			Remove: h.RemoveImageFromNode,
 		},
@@ -357,52 +387,57 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		FetchModelMeta: func(ctx context.Context, source, repo, revision, subfolder string, candidates []string) (*modelmeta.Meta, error) {
 			return modelmeta.FetchFrom(ctx, source, repo, revision, subfolder, candidates, metadataClient, planning.ModelLogins(st))
 		},
-		ServerDialAgent:      h.DialAgentWithSecret,
-		NodeStreams:          peerTransferStreams{h},
-		OpenTerminal:         h.OpenTerminal,
-		NodeCaps:             h.NodeCaps,
-		Terminal:             webterm.New(st),
-		WakeHeld:             wakeHeldBy(px),
-		ProxyV1:              dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px)), px.Handler()),
-		Batches:              batchConsole{batches},
-		PlaygroundV1:         px.PlaygroundHandler(box),
-		NodePrecheck:         nodePrechecker,
-		NodeInstaller:        connectionInstaller(nodeInstaller, cfg.DataDir),
-		Providers:            provSvc,
-		Networks:             networks,
-		Server:               a.settings,
-		MetricsQuery:         obs.queryMetrics,
-		MetricsLatest:        obs.latestMetrics,
-		MetricsIngest:        obs.IngestMetrics,
-		LogsSearch:           obs.searchLogs,
-		LogsContext:          obs.contextLogs,
-		LogsHistogram:        obs.histogramLogs,
-		Monitor:              monitorService{monSvc},
-		Telemetry:            telemetry,
-		Analytics:            newAnalyticsAPI(ops, st, obs, cfg.DataDir),
-		SchedulingActivity:   ops.sched,
-		CardHealth:           a.cards,
-		Experience:           experienceLauncher(cfg, log),
-		UsageReport:          a.usage,
-		Notices:              a.notices,
-		AI:                   ai,
-		CatalogTemplates:     catalogTemplates{store: st, probe: templateProbe(px)},
-		AuthSigner:           jwtSigner,
-		AISecretbox:          box,
-		BenchmarkArtifactDir: filepath.Join(cfg.DataDir, "benchmark-artifacts"),
-		Recovery:             recoverer,
-		Diagnostics:          diag,
+		ServerDialAgent:    h.DialAgentWithSecret,
+		NodeStreams:        peerTransferStreams{h},
+		OpenTerminal:       h.OpenTerminal,
+		NodeCaps:           h.NodeCaps,
+		Terminal:           webterm.New(st),
+		WakeHeld:           wakeHeldBy(px),
+		ProxyV1:            dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px, a.ActionRestrictions)), px.Handler()),
+		Batches:            batchConsole{batches},
+		PlaygroundV1:       px.PlaygroundHandler(box),
+		NodePrecheck:       nodePrechecker,
+		NodeInstaller:      connectionInstaller(nodeInstaller, cfg.DataDir),
+		Providers:          provSvc,
+		Networks:           networks,
+		Server:             a.settings,
+		MetricsQuery:       obs.queryMetrics,
+		MetricsLatest:      obs.latestMetrics,
+		MetricsIngest:      obs.IngestMetrics,
+		LogsSearch:         obs.searchLogs,
+		LogsContext:        obs.contextLogs,
+		LogsHistogram:      obs.histogramLogs,
+		Monitor:            monitorService{monSvc},
+		Telemetry:          telemetry,
+		Analytics:          newAnalyticsAPI(ops, st, obs, cfg.DataDir),
+		SchedulingActivity: ops.sched,
+		CardHealth:         a.cards,
+		Experience:         experienceLauncher(cfg, log),
+		UsageReport:        a.usage,
+		Notices:            a.notices,
+		AI:                 ai,
+		CatalogTemplates:   catalogTemplates{store: st, probe: templateProbe(px)},
+		AuthSigner:         jwtSigner,
+		AISecretbox:        box,
+		Benchmarks:         api.BenchmarkHooks{ArtifactDir: artifactDir, Executions: a.benchmarks},
+		Recovery:           recoverer,
+		Diagnostics:        diag,
 	}
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err
 	}
+	// Every background loop has a placement before any runs.
+	if _, err := a.businessWorkerPlan(); err != nil {
+		return nil, fmt.Errorf("background workers: %w", err)
+	}
 	handler := a.apiRouter(apiDeps, cfg.sessionPolicy(proxies))
 	a.scaleReplicas = planning.Scaling{Store: st, Resolve: networks.Resolve, Online: h.Online, UCXNetlinkHang: h.UCXNetlinkHang}.ScaleScheduled
-	handler = api.WithSecurityHeaders(proxies, accessLogHandlerFor(log, cfg.DataDir, a.routeByFunction(cfg.experienceGuard(handler))))
+	handler = businessChain(proxies, log, cfg.DataDir, cfg.experienceGuard(handler))
+	handler = publicHandler(handler, a.memberHandler, notServedAnswer(proxies, log, cfg.DataDir), generation)
 
 	// No read/write timeouts: the agent WS and SSE are long-lived. The WS
 	// route bypasses these via hijacking; SSE flushes keepalives.
-	a.http = &http.Server{Handler: a.memberHandler(handler)}
+	a.http = &http.Server{Handler: handler}
 	return a, nil
 }
 
@@ -423,7 +458,7 @@ func (a *App) Run(ctx context.Context) error {
 	// Bind before starting any background loops. This makes a failed bind a
 	// synchronous startup error and, for Addr :0, publishes the real port before
 	// the first agent is started by an in-process harness.
-	lns, err := listenAll(a.cfg.bindings())
+	lns, err := a.listenPublic()
 	if err != nil {
 		return err
 	}

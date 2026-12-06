@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // When an instance failed is written once, by the server's failure and by an
@@ -16,7 +17,7 @@ import (
 //
 //	go test ./internal/server/store -run TestFailedAtIsWrittenOncePerFailure
 func TestFailedAtIsWrittenOncePerFailure(t *testing.T) {
-	st, err := Open("file:failed-at?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "failed-at"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +95,7 @@ func TestFailedAtIsWrittenOncePerFailure(t *testing.T) {
 
 func TestInstanceFailedAtMigration(t *testing.T) {
 	open := func(name string) *gorm.DB {
-		db, err := gorm.Open(sqlite.Open("file:"+name+"?mode=memory&cache=shared"), &gorm.Config{})
+		db, err := gorm.Open(sqlite.Open(memdb.DSN(t, name)), &gorm.Config{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +159,7 @@ func TestInstanceFailedAtMigration(t *testing.T) {
 		t.Fatalf("restart after rollback: err=%v", err)
 	}
 
-	empty, err := gorm.Open(sqlite.Open("file:instance-failed-at-empty?mode=memory&cache=shared"), &gorm.Config{})
+	empty, err := gorm.Open(sqlite.Open(memdb.DSN(t, "instance-failed-at-empty")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

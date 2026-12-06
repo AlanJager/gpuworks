@@ -79,5 +79,12 @@ type StorageNodeState struct {
 	// same files, which a local storage does not expect.
 	SharedFSType   string `gorm:"size:32"`
 	SharedFSSource string `gorm:"size:256"`
-	UpdatedAt      time.Time
+	// MountOptions are the options the node reported it passed to mount -o
+	// when its agent mounted the storage's export (proto
+	// StorageStatus.MountOptions): what a mount is compared against the
+	// storage's options with, to tell that it predates a change of them (ADR
+	// 0116). Empty when the agent did not mount it or did not say. The size
+	// is storagerules.MaxEffectiveMountOptionsLen.
+	MountOptions string `gorm:"size:266"`
+	UpdatedAt    time.Time
 }

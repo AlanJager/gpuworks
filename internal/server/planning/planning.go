@@ -68,8 +68,12 @@ type Input struct {
 	Quick           deploy.LaunchConfig
 	// Parallel is the deployment's parallelism; an unstated one lets the
 	// scheduler choose the GPU count on a single node.
-	Parallel   parallelism.Spec
-	GPUIndexes []int // optional manual GPU selection
+	Parallel parallelism.Spec
+	// ExpertParallel is set when the launch spreads the routed experts over
+	// every data-parallel replica (deploy.ExpertParallelAcrossReplicas): a
+	// replica's cards then hold only its share of the experts.
+	ExpertParallel bool
+	GPUIndexes     []int // optional manual GPU selection
 	// Consent is what the request says about the cards beyond GPUIndexes:
 	// the operator chose them (Placement.OperatorPinned), which consents to
 	// sharing them with processes outside the platform. It is set in one
@@ -84,8 +88,12 @@ type Input struct {
 	PartitionBackend  string
 	PlacementResolver string
 	RequestedFeatures *proto.RequestedFeatures
-	TargetRequests    map[int]TargetCardRequest
-	ValidateGPU       func(store.GPU) error
+	// KVDiskMinKernel is the lowest kernel the launch's KV disk tier runs on,
+	// as its image declares it (ADR 0098); empty without a disk tier or a
+	// declared floor.
+	KVDiskMinKernel string
+	TargetRequests  map[int]TargetCardRequest
+	ValidateGPU     func(store.GPU) error
 	// ServingUnavailable rejects the node: its management network may not
 	// serve and it has no serving network of its own. PlanLaunch sets it from
 	// its Networks.
@@ -159,20 +167,6 @@ type Output struct {
 	PlacementError error
 }
 
-// CatalogImageBytes returns the catalog's unpacked image size estimate. A
-// missing/unknown catalog entry returns zero so old catalogs remain schedulable
-// while nodes that do report both facts get an admission check.
-func CatalogImageBytes(st *store.Store, imageRef string) int64 {
-	if st == nil || strings.TrimSpace(imageRef) == "" {
-		return 0
-	}
-	image, err := st.ResolveImageRef(strings.TrimSpace(imageRef))
-	if err != nil || image.SizeBytes <= 0 {
-		return 0
-	}
-	return image.SizeBytes
-}
-
 // engineReserveBase is what the engine itself holds back besides weights and
 // KV. It is declared by the engine's own profile rather than by the estimator,
 // because only the adapter knows which engine it is; an engine that declares
@@ -211,6 +205,15 @@ func (in Input) Evaluate(st *store.Store) Output {
 		weightBytes = in.RuntimeWeightBytes
 	}
 	weightBytes *= int64(max(in.WeightRanks, 1)) // one rank's share stated; the group holds every rank's
+	// residentWeightBytes is what the cards of one data-parallel replica hold,
+	// the figure the scheduler and the breakdown divide over its
+	// tensor-parallel group. With the experts spread over every replica that
+	// is the non-expert part whole and only the replica's share of the
+	// experts; disk and the KV disk tier still count the whole checkpoint.
+	residentWeightBytes := weightBytes
+	if in.ExpertParallel {
+		residentWeightBytes = estimate.ExpertParallelReplicaWeightBytes(weightBytes, in.Parallel.Normalized().DP)
+	}
 	componentWeightBytes := in.ComponentWeightBytes
 	if componentWeightBytes < 0 {
 		componentWeightBytes = 0
@@ -286,7 +289,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 	req := scheduler.Request{
 		ReserveBytes:         reserve,
 		ReserveBase:          reserveBase,
-		WeightBytes:          totalWeightBytes,
+		WeightBytes:          residentWeightBytes + componentWeightBytes,
 		MMEncoderBytes:       mmEncoder,
 		DiskNeedBytes:        diskNeedBytes,
 		RuntimeDiskNeedBytes: runtimeImageBytes,
@@ -298,6 +301,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 		PartitionBackend:     in.PartitionBackend,
 		GPUMemUtil:           util,
 		StorageRefusal:       storageAdmit.Refusal,
+		KVDiskMinKernel:      in.KVDiskMinKernel,
 		Features:             requestedInputFeaturesForVendor(in, snap.Vendor),
 		UtilizationIsShare:   deploy.UtilizationSizesMemory(in.Engine),
 	}
@@ -355,7 +359,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 		runtimeMemoryBytesPerGPU = refusedPlacementContract(in.PlacementResolver, in.Node, in.GPUIndexes, in.Parallel.NNodes)
 	}
 	out.Breakdown = estimate.Compute(estimate.Params{
-		Config: cfg, ReserveBase: reserveBase, WeightBytes: weightBytes, ComponentWeightBytes: componentWeightBytes, PerDtype: nil,
+		Config: cfg, ReserveBase: reserveBase, WeightBytes: residentWeightBytes, ComponentWeightBytes: componentWeightBytes, PerDtype: nil,
 		KVDtype: kvDtype, Dtype: in.Quick.Dtype, KVBytesPerToken: in.KVBytesPerToken,
 		ReserveBytes: reserve,
 		MaxModelLen:  maxLen, TP: tp,

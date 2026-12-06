@@ -13,16 +13,16 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The automatic-placement world: a small node the model does not fit, a big
 // one it does, and a stale-labelled one for the create conflict case.
 func automaticPlacementFixture(t *testing.T) (*apiHandlers, *store.Store) {
 	t.Helper()
-	st, err := store.Open("file:auto_placement_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "auto_placement_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func automaticPlacementFixture(t *testing.T) (*apiHandlers, *store.Store) {
 	if _, err := st.SetNodeLabels("auto-labelled", map[string]string{"pool": "inference"}); err != nil {
 		t.Fatal(err)
 	}
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	return &apiHandlers{d: Deps{Store: st}}, st
 }
 
@@ -407,7 +407,7 @@ func TestAutomaticPlacementCreateRejectsWhenVRAMWasTaken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	occupier, err := st.CreateDeployment(&store.Deployment{Name: "occupier", ModelID: small.ID, NodeID: nodeRow.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)

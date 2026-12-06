@@ -191,3 +191,25 @@ func TestManagedModeNamesWhatRestartsTheServer(t *testing.T) {
 		t.Fatalf("under systemd = %q", got)
 	}
 }
+
+// A CLI upgrade of a launch daemon installation with hooks (the server's
+// own build always has one) leaves the plist as install wrote it: only a
+// systemd unit is rendered again before the stop.
+func TestUpgradeOfALaunchDaemonLeavesThePlist(t *testing.T) {
+	h := macHarness(t)
+	h.installSelf("gpuworks binary v1")
+	h.mustInstall(h.quiet())
+	// The server's first start writes the master key.
+	writeFile(t, h.layout.DataDir+"/master.key", "key", 0o600)
+	h.reportsRelease("v1.0.0")
+	h.offline()
+	archive := h.writeArchive("v2.0.0", []byte("new binary"))
+	h.installer.WithHooks(&fakeHook{name: "core", log: &hookLog{}})
+	h.run.calls = nil
+	if _, err := h.installer.Upgrade(t.Context(), archiveReq(archive)); err != nil {
+		t.Fatalf("upgrade: %v (stderr: %s)", err, h.errOut.String())
+	}
+	if h.run.ran("sudo tee "+h.layout.LaunchdPath()) || h.run.ran("sudo chown root:wheel "+h.layout.LaunchdPath()) {
+		t.Fatalf("the upgrade rewrote the plist: %v", h.run.executed())
+	}
+}

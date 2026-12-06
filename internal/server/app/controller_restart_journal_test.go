@@ -27,7 +27,7 @@ func superviseForJournal(t *testing.T, held bool, observe func(context.Context) 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		superviseControllerFrom(ctx, held, observe, func(ctx context.Context) { <-ctx.Done() }, log, time.Millisecond, time.Second, onRole, nil)
+		superviseControllerFrom(ctx, held, observe, func(ctx context.Context) { <-ctx.Done() }, log, time.Millisecond, time.Second, onRole, nil, nil)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	return journal

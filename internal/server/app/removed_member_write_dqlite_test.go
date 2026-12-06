@@ -23,9 +23,9 @@ import (
 // bound to the member's key: the same writes commit there, so it is the read,
 // and nothing else about a revoked member, that refuses them.
 func TestNativeRevokedMemberCannotCommitOnAnyWritePath(t *testing.T) {
+	f := newCandidateGrantFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
-	f := newCandidateGrantFixture(t, ctx)
 	expected := f.expected()
 	leader, revoked := f.stores[0], f.stores[1]
 	unguarded, err := store.OpenReplicated(ctx, f.databases[1].SQL, f.databases[1].Scheduling, bus.New(), store.ReplicatedBackend())
@@ -172,9 +172,9 @@ func TestNativeRevokedMemberStopsServingAtItsNextAnswer(t *testing.T) {
 		{"renewals unanswered", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			f := newCandidateGrantFixture(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 			defer cancel()
-			f := newCandidateGrantFixture(t, ctx)
 			expected := f.expected()
 			revoked := f.stores[1]
 			key := store.SettingKey("revoked-member-serving")

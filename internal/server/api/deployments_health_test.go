@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func setModelOperations(t *testing.T, st *store.Store, modelID uint, ops string) {
@@ -101,7 +102,7 @@ func TestSetHealthCheckRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open("file:health_check_route?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "health_check_route"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

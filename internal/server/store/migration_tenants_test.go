@@ -11,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/extpkg/compat"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/internal/version"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
@@ -30,7 +31,7 @@ func tenancyMarkers(t *testing.T, db *gorm.DB) []PluginMarker {
 // accounts and one link.
 func tenantsDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(memdb.DSN(t, "")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +324,7 @@ func TestTenantsMigrationRollsBackItsStepAndMarker(t *testing.T) {
 // 257, like an upgraded one, and keeps none of the global keys the earlier
 // migrations created.
 func TestNewDatabaseHasTheDefaultTenantAndTenantKeys(t *testing.T) {
-	st, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,8 +334,8 @@ func TestNewDatabaseHasTheDefaultTenantAndTenantKeys(t *testing.T) {
 	if err := db.First(&tenant, DefaultTenantID).Error; err != nil || tenant.Slug != DefaultTenantSlug {
 		t.Fatalf("default tenant = %+v err=%v", tenant, err)
 	}
-	if got, err := st.PluginMarkers(); err != nil || len(got) != 1 || got[0].Name != TenancyMarker || got[0].Version != TenancyMarkerVersion {
-		t.Fatalf("markers of a new database = %+v err=%v, want the tenancy marker only", got, err)
+	if got, err := st.PluginMarkers(); err != nil || len(got) != 2 || got[0].Name != AccountStatesMarker || got[0].Version != AccountStatesMarkerVersion || got[1].Name != TenancyMarker || got[1].Version != TenancyMarkerVersion {
+		t.Fatalf("markers of a new database = %+v err=%v, want the account_states and tenancy markers only", got, err)
 	}
 	for name, want := range map[string]string{
 		legacyUsernameIndex:       "",
@@ -468,7 +469,7 @@ func TestUpgradedAndNewDatabasesHaveTheSameAccountSchema(t *testing.T) {
 		t.Fatalf("upgrading a schema-40 database: %v", err)
 	}
 	t.Cleanup(func() { _ = upgraded.Close() })
-	fresh, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	fresh, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,7 +491,7 @@ func TestUpgradedAndNewDatabasesHaveTheSameAccountSchema(t *testing.T) {
 // decision 5 is not compiled in. GORM writes the zero TenantID because the
 // entity has no default (decision 6).
 func TestAnInsertWithoutATenantIsRefusedByTheCheck(t *testing.T) {
-	st, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +516,7 @@ func TestAnInsertWithoutATenantIsRefusedByTheCheck(t *testing.T) {
 // default tenant, is the whole installation's. The database refuses a local
 // administrator in any other tenant, whether written or moved there.
 func TestOnlyTheDefaultTenantHasLocalAdministrators(t *testing.T) {
-	st, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

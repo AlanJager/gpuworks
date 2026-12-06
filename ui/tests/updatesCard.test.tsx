@@ -592,6 +592,27 @@ test("a cluster member shows why it cannot upgrade and offers no single-server c
   }
 });
 
+test("a cluster member sends the package to the settings tab that upgrades the cluster", async () => {
+  const registry = await import("../src/extensions/index.ts");
+  const Tab = () => null;
+  registry.setConsoleExtensionsForTest([{ id: "ha", settingsTabs: [{ key: "ha", labelKey: "High availability", component: Tab, serves: ["cluster-upgrade"] }] }]);
+  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "cluster_member" } })]);
+  try {
+    renderCard();
+    const text = u.blocker.cluster_member_tab.replace("{{tab}}", "High availability");
+    await waitFor(() => assert.ok(within(row(u.server)).getByText(text)));
+    const link = within(row(u.server)).getByRole("link", { name: u.openClusterUpgrade.replace("{{tab}}", "High availability") });
+    assert.equal(link.getAttribute("href"), "#ha");
+    link.focus();
+    assert.equal(document.activeElement, link, "the link is reached with the keyboard");
+    assert.equal(within(row(u.server)).queryByText(u.blocker.cluster_member), null, "the command-only text is replaced");
+    assert.equal(within(row(u.server)).queryByText("sudo gpuworks upgrade"), null);
+  } finally {
+    s.restore();
+    registry.setConsoleExtensionsForTest(undefined);
+  }
+});
+
 test("a server that cannot upgrade itself shows the command and why", async () => {
   const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "not_writable" } })]);
   try {

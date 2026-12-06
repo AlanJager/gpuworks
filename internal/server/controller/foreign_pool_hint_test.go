@@ -8,6 +8,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // A replica an operator asked to start on a named node goes there when it
@@ -15,7 +16,7 @@ import (
 // another node has a clean card: the clean-card preference ranks nodes the
 // scheduler chooses, not one the operator named (ADR 0068).
 func TestPoolPlacementHintWinsOverTheCleanCardPreference(t *testing.T) {
-	st, err := store.Open("file:foreign_pool_hint?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "foreign_pool_hint"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

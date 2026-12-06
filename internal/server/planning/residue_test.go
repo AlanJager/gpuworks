@@ -10,13 +10,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/lifecycle"
 	"gpuworks.ai/gpuworks/internal/server/sleep"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // residueFixture is one 48 GiB card on one node and a sleepable deployment of
 // a model of the given size and dtype, its one instance on the card.
 func residueFixture(t *testing.T, weightBytes int64, dtype string) (*store.Store, *store.Node, *store.Deployment) {
 	t.Helper()
-	st, err := store.Open("file:planning_residue_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "planning_residue_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

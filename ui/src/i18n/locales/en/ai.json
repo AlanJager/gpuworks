@@ -21,6 +21,11 @@
       "title": "Container glibc too old",
       "fix": "Use an image with glibc 2.33 or newer, or deploy without a dGPU limit."
     },
+    "PINNED_HOST_ALLOCATION_FAILED": {
+      "title": "Pinned host memory allocation failed",
+      "title_allocation": "Failed to allocate {{size}} of pinned host memory ({{native_code}})",
+      "fix": "Check the available host memory and the runtime’s allocation error on the node."
+    },
     "DGPU_MEMORY_LIMIT_EXCEEDED": {
       "title": "dGPU memory limit reached",
       "fix": "Raise the dGPU memory limit, or lower the GPU memory utilization or --max-model-len."

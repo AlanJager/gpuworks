@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // go test ./internal/server/api -run TestRawPoolingDeploymentMaterializesTask -count=1
@@ -24,7 +25,7 @@ func TestRawPoolingDeploymentMaterializesTask(t *testing.T) {
 		{"openai.embeddings", "0.9.0", "--task", "embed"},
 	} {
 		t.Run(tc.operation+"/"+tc.version, func(t *testing.T) {
-			st, err := store.Open("file:raw_pooling_task?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, "raw_pooling_task"), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
