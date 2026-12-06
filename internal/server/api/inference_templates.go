@@ -456,7 +456,7 @@ func (a *apiHandlers) backfillInferenceCatalogWeightBytes(r *http.Request, catal
 			for _, source := range sources {
 				// A rank-scoped spec states one rank's size: rank 0's subfolder.
 				subfolder := deploy.ExpandRankSubfolder(source.Subfolder, 0)
-				meta, err := a.deployments().FetchModelMeta(r.Context(), source.Provider, source.RepoID, source.Revision, subfolder, "")
+				meta, err := a.storeDeployments().FetchModelMeta(r.Context(), source.Provider, source.RepoID, source.Revision, subfolder, "")
 				if err == nil && meta != nil && meta.WeightBytes > 0 {
 					spec.WeightBytes = meta.WeightBytes
 					break
