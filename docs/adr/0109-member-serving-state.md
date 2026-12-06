@@ -1,6 +1,6 @@
 # ADR 0109: 成员服务状态只有一个所有者，就绪与业务准入是同一份快照的纯函数
 
-日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 1 末段「本成员自己让位」、决策 9）由产品负责人 2026-12-03 接受，决策 9 已按第 2b 步实施，决策 1 末段尚未实施；2026-12-04 的补充（决策 10，GWKS-707：资格确认的时序由存储档位推出，readyz 不等续期）由产品负责人 2026-12-04 定下要求，随修复一起实施；2026-12-04 的补充（决策 11，GWKS-707：没有答复的续期只在对等方仍回答本成员时承接，过期只由成功的续期重新打开）产品负责人 2026-12-04 合入（已接受），已实施；2026-12-04 的补充（决策 2 末段「后台工作者的归属」，GWKS-705）产品负责人 2026-12-04 合入（已接受），已实施（第 2c 步）；2026-12-04 的补充（决策 12，GWKS-735：成员时钟与 leader 的偏差，测量并在超限时关闭就绪）由产品负责人 2026-12-04 接受，数值同日确认；2026-12-05 的补充（决策 13，GWKS-763：带迁移的集群升级里业务从真正停止到重新开放只用升级的拒绝代码）由产品负责人 2026-12-05 合入（已接受），尚未实施；同日对决策 13 第 3 条的修订（转发的成员清掉「重新开放中」还要等到 leader 的通道判通，按状态判断）提议中；2026-12-05 的补充（决策 14，GWKS-781：失去多数的成员 readyz 立即回 503，readyz 的回答不做 I/O，修订 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2）由产品负责人 2026-12-05 合入（已接受），尚未实施；2026-12-05 的补充（决策 4「业务关闭的成员上的 `probe_member`」：回这个状态的关闭拒绝）提议中，等产品负责人合入（产品负责人 2026-12-02 确认取舍中的五项决定；保留 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2（决策 14 修订之），把决策 3 的探测收归本 ADR 的所有者并修正其混跑判定；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 中「每 500 ms 运行一次」的触发方式；为成员余量 `critical` 的情形修订 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md) 决策 5；与会话迁移 [ADR 0110](0110-session-migration.md) 配套）；归属表的 `benchmarks` 一行由 [ADR 0124](0124-benchmark-runs-queue-on-conflict.md) 新增（GWKS-473），已实施
+日期：2026-12-02 · 状态：已接受，尚未实施；2026-12-03 的补充（决策 1 末段「本成员自己让位」、决策 9）由产品负责人 2026-12-03 接受，决策 9 已按第 2b 步实施，决策 1 末段尚未实施；2026-12-04 的补充（决策 10，GWKS-707：资格确认的时序由存储档位推出，readyz 不等续期）由产品负责人 2026-12-04 定下要求，随修复一起实施；2026-12-04 的补充（决策 11，GWKS-707：没有答复的续期只在对等方仍回答本成员时承接，过期只由成功的续期重新打开）产品负责人 2026-12-04 合入（已接受），已实施；2026-12-04 的补充（决策 2 末段「后台工作者的归属」，GWKS-705）产品负责人 2026-12-04 合入（已接受），已实施（第 2c 步）；2026-12-04 的补充（决策 12，GWKS-735：成员时钟与 leader 的偏差，测量并在超限时关闭就绪）由产品负责人 2026-12-04 接受，数值同日确认；2026-12-05 的补充（决策 13，GWKS-763：带迁移的集群升级里业务从真正停止到重新开放只用升级的拒绝代码）由产品负责人 2026-12-05 合入（已接受），尚未实施；同日对决策 13 第 3 条的修订（转发的成员清掉「重新开放中」还要等到 leader 的通道判通，按状态判断）提议中；2026-12-05 的补充（决策 14，GWKS-781：失去多数的成员 readyz 立即回 503，readyz 的回答不做 I/O，修订 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2）由产品负责人 2026-12-05 合入（已接受），尚未实施；2026-12-05 的补充（决策 4「业务关闭的成员上的 `probe_member`」：回这个状态的关闭拒绝）提议中，等产品负责人合入（产品负责人 2026-12-02 确认取舍中的五项决定；保留 [ADR 0106](0106-follower-readiness-follows-the-forward-path.md) 决策 2（决策 14 修订之），把决策 3 的探测收归本 ADR 的所有者并修正其混跑判定；修订 [ADR 0096](0096-inference-streams-survive-a-session-move.md) 决策 1 中「每 500 ms 运行一次」的触发方式；为成员余量 `critical` 的情形修订 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md) 决策 5；与会话迁移 [ADR 0110](0110-session-migration.md) 配套）；2026-12-05 的补充（决策 15，GWKS-769：成员关闭时的 503 正文是带码的产品错误 `CLUSTER_MEMBER_NOT_READY`）提议中，等产品负责人合入；归属表的 `benchmarks` 一行由 [ADR 0124](0124-benchmark-runs-queue-on-conflict.md) 新增（GWKS-473），已实施
 
 ## 背景
 
@@ -221,6 +221,7 @@
    - 只开网关功能的监听器上，不是 leader 的成员不再转发控制台与管理接口；
    - 本成员自己让位时立即停止接纳（决策 1 末段）；资格确认过期而没有否定结论时代际保留一个资格确认窗口 W 的宽限期（随档位，决策 10），其间业务回 503 `proof_expired`，会话不断（决策 9，2026-12-03 补充）；
    - 不是 leader 的成员的时钟与 leader 相差超过 30 s 时，readyz 与业务回 503 `CLUSTER_CLOCK_SKEW`（拒绝代码 `clock_skew`），带令牌的 `/api/v1/healthz` 的成员摘要多一个 `clock_offset`（决策 12，2026-12-04 补充）。
+   - 成员关闭时的 503 正文由纯文本改为产品错误 `CLUSTER_MEMBER_NOT_READY`，状态码与头不变（决策 15，2026-12-05 补充）。
 
    步骤：
    1. 先合入已开着的修复：GWKS-641、GWKS-637、GWKS-645、GWKS-652；0106（GWKS-633）合入前先修决策 1 `Route` 一行写的混跑判定。监听器功能的缺口由 GWKS-660（PR #335）单独修（决策 4 末段）。
@@ -449,6 +450,20 @@
    - **把保持时间 H 取为最长的选举计时（两个选举超时）。** 被切开的 follower 在 `slow-storage@160ms` 上最迟约 9.6 s、`@200ms` 上约 12 s 才回 503，加上进行中的写就超出 10 s。
    - **按成员间的连通（对等方是否回答）判定失去多数。** 节点自己的让位与竞选已经是 raft 的判定；另测一遍会与它不一致，还要多一类成员间的请求。
 
+15. **成员关闭时的 503 正文是带码的产品错误（2026-12-05 补充，GWKS-769，提议中）。** 成员关闭业务时，`answerNotReady`（`app/business_refusal.go`）写下的每一个回答，今天都是 503、正文纯文本 `member business service is not ready`（`http.Error` 写出，带 `X-Content-Type-Options: nosniff`），`docs/reference/api-conventions.md` 写明它不是 JSON。写它的有闸门的拒绝与关闭（`business_handler_gate.go`）、`memberServiceHandler`、转发的检查（`member_forward.go`，含 `leader_unreachable`），以及客户端已断开的转发；readyz 的 503 也是它。同为成员的 503，升级窗口的 `CLUSTER_UPGRADE_IN_PROGRESS` 与决策 12 的 `CLUSTER_CLOCK_SKEW` 已经是产品错误。控制台轮询的页面拿到纯文本时只能把英文原文当错误显示：换主或成员重启的那几秒，中文界面上出现一行英文（GWKS-769）。控制台按产品码给文案，纯文本没有码可用。
+
+   规则：
+   - **正文改为产品错误**：`answerNotReady` 写出 `Content-Type: application/json`，正文 `{"code":"CLUSTER_MEMBER_NOT_READY","error":"member business service is not ready"}`，不带参数。readyz 的 503 正文随之改变。
+   - **状态码与头不变**：仍是 503；`X-Gpuworks-Refusal` 照旧（客户端已断开的转发今天不带，仍不带）；会自己结束的状态照旧带 `Retry-After`；`Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff` 保留。拒绝代码只在头里，不进正文的参数：它是给运维和采集工具的诊断信息，可能随版本变化（`control-plane-cluster.md`），不让客户端依赖。
+   - **读者按码识别，不按英文。** 本仓库的读者（`gpuworks status` 与 `gpuworks cluster status` 的业务一列，`app/status_business_observation.go`）改为认 `CLUSTER_MEMBER_NOT_READY`；为了读混跑中还没换程序的成员，同时保留对旧纯文本整句的识别，到兼容窗口里不再有早于本改动的版本时去掉（ADR 0067：本仓库自己的错误文本不作契约，这一行只为旧版本的回答）。英文那一句只是 fallback，可能随版本变化。
+   - **码带 `CLUSTER_` 前缀**，与集群的另外两个码一致。
+   - **文案**：en「The control plane cannot process this request right now. Try again; if this lasts, an administrator can check the members under Settings › High availability.」；zh「控制面暂时不能处理这次请求。请重试；持续出现时，请管理员在『设置 › 高可用』查看成员状态。」只有带集群运行时的构建会回这个码（`answerNotReady` 在 `linux && dqlite` 标签后），所以文案指向那个构建的设置页。轮询的页面会自己再请求；用户点出来的操作不会，所以文案让用户重试，不说页面会自动重试。
+   - **不变**：readyz 的 200 正文、带令牌的 `/api/v1/healthz`；成员通道上 leader 对未被接纳的成员回的 403 `member is not admitted`（只有成员之间看得到）；升级窗口与时钟偏差的两个产品错误。
+
+   **迁移**：只改正文，不改状态码和头，入口（按状态码与 readyz 摘除）与 agent（只看头，`agent/conn/retry_later.go`）不受影响。旧的控制台读到 JSON 时显示 `error` 字段，与今天显示的英文相同；新的控制台读旧成员的纯文本时照旧显示原文。
+
+   **验证**：带标签的 app 包里，拒绝表测试（`business_refusal_test.go`）、拒绝诊断测试与外层链契约测试按字面 wire JSON 断言正文、`Content-Type`、`X-Content-Type-Options`、`X-Gpuworks-Refusal` 与 `Retry-After`；状态观察测试一行旧纯文本、一行新正文，两者都得到关闭；控制台的 RTL 测试断言轮询页面按语言显示这条拒绝，不出现英文原文；i18n-check 要求码有 en/zh 文案。
+
 ## 不采用的方案
 
 - **观察不到 leader 超过新鲜期时 readyz 回 503 `no_known_leader`**（本 ADR 的初稿）。新鲜期是 3 s，只在延迟超过 50 ms 时放大（`storagetier/tier.go:243-249`）。一个成员在选举期间的观察空档 = 距上次成功（最多 0.5 s 加一次尝试）+ 无 leader 的时间 + 等下一次成功（最多 0.5 s）；readyz 503 的窗口 W = 空档 − 新鲜期。在部署说明的 HAProxy `inter 2s fall 2 rise 2` 后面，W ≤ 2 s 不会被摘，2–4 s 有 (W−2)/2 的概率被摘，≥ 4 s 一定被摘，摘掉后 `rise 2` 再加 2–4 s：
@@ -556,6 +571,7 @@
 - 第 2d 步（决策 12）一个 PR（GWKS-735），不依赖所有者；控制台成员卡片的显示随后在企业仓库做。
 - 第 2e 步（决策 13）一个 PR（GWKS-763），不依赖所有者；升级命令的公告（决策 13 第 4 条）随后在企业仓库做。
 - 第 2f 步（决策 14）一个 PR（GWKS-781），不依赖所有者，在决策 10、11 之上；参考入口的修改随同一个 PR 写进运维文档。
+- 第 2g 步（决策 15）一个 PR（GWKS-769），不依赖所有者；控制台的文案，以及写着纯文本正文的 `docs/reference/api-conventions.md`、`docs/explanation/control-plane-cluster.md`、`docs/how-to/troubleshooting.md`（连同 `docs-en`）随同一个 PR。企业仓库随后把控制台测试里关闭成员的纯文本夹具（`ui/console/tests/cluster/harness.tsx` 的 `closed`）换成新正文。
 - 第 6 步与 ADR 0110 的第 3 步同一个 PR 或相邻落地：领导处理器、`EndSessions`、兜底与取代 `observeLeaderOnce` 的电平关闭要一起换掉。
 - 每一步的 PR 写明在本地跑了什么、带标签的测试与 L2 在哪里跑（企业仓库的流水线，`GPUWORKS_TEST_STRICT=1`），以及「代价」一节要求的测量。
 
