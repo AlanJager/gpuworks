@@ -130,10 +130,7 @@ var processStorageStalls = newStorageStalls(time.Now, nil)
 // configuration files its stall records into: the one the configuration
 // names, else the window of this server process.
 func (c DatabaseConfig) stallWindow() *storageStalls {
-	if c.stalls != nil {
-		return c.stalls
-	}
-	return processStorageStalls
+	return stallsWindow(c.stalls)
 }
 
 // minuteAt is the minute of the window at, on the monotonic clock time.Now
