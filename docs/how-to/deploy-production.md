@@ -143,6 +143,15 @@ server 自身对 HTTP 连接不设读写超时（agent WebSocket 与 SSE 都是�
 - `proxy_protocol_from` 与 `trusted_proxies` 互相独立，经四层入口转来的连接不采信任何 `X-Forwarded-*`，头里的地址即使在 `trusted_proxies` 里也一样。Nginx 在 HAProxy 之前时，server 看到的客户端是 Nginx；要看到浏览器，前面那一层也要发 PROXY 头（HAProxy 的 `bind` 加 `accept-proxy` 接收），或者让它直接转给 server。TLS 在这个四层入口前面的 Nginx 上终止时，server 不采信 Nginx 的 `X-Forwarded-Proto`，算出的来源是 `http://…`，与浏览器的 `Origin: https://…` 对不上，控制台的写请求（登录、修改）会被来源检查拒绝（`MANAGEMENT_ORIGIN_REJECTED`）；这种拓扑下让 Nginx 直接转给 server，或者把 TLS 留到 server 上终止。
 - 控制面集群中，客户端在接受连接的成员上解析，转给 leader 时一并带上；落到哪个成员都一样（[ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md)）。
 
+### 入口要交出客户端地址
+
+登录限流按客户端地址计数（账号名另计一份）：同一个地址连续 5 次登录失败后，这个地址上的登录回 429 `LOGIN_THROTTLED`，退避随失败次数加倍，最长 15 分钟；登录成功不清除地址的计数，免得有人用一个已知账号掩护对其他账号的猜测。所以 server 在任何入口后面（反代、负载均衡、转发连接的 VIP，单机或控制面集群都一样）时，入口必须把真实的客户端地址交给 server，二选一：
+
+- 七层入口（Nginx、七层负载均衡）在 `X-Forwarded-For` 里带上客户端（上文 Nginx 配置的 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`），并把入口连接 server 时用的源地址列入 `trusted_proxies`（`--trusted-proxies`）。
+- 四层入口发 PROXY protocol 头，并把入口的源地址列入 `proxy_protocol_from`（`--proxy-protocol-from`），见上一节。
+
+两者都没有时，server 把入口当作客户端：经这个入口的所有人共用一份限流计数，一个人输错几次密码，其他人的登录也一起被拒绝最长 15 分钟，访问日志的 `client_addr` 也都是入口。这是部署要求，不是可选的优化。keepalived 这类只漂移地址、不转发连接的 VIP 不改变源地址，连接直接到达 server，不需要配置。控制面集群中，接受连接的成员解析出客户端后带给 leader，所以每个成员的 `server.yaml` 都要有同样的 `trusted_proxies` 或 `proxy_protocol_from`（[ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md) 决策 11）。
+
 ## 网关容量与主机调优
 
 `/v1` 数据面全部经过 server 进程：鉴权、选副本、经 agent 隧道转发请求体与流式响应。
