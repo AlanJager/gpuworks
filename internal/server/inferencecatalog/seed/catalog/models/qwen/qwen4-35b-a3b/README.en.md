@@ -27,6 +27,7 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `bf16-sglang-ppu-810e` | T-Head PPU 810E 96 GB × 1 or 2 (one node) | The SGLang cookbook's PPU setting with its PPU image (SGLang 0.5.23+qwen4, PPU SDK 2.2.1): BF16 weights, the FA3 attention backend, 128K context, tensor parallel over the cards given; the n-gram table goes to pinned host memory by default; the image has no `qwen4` tool-call parser, so the recipe uses `auto`; the first start takes about 9 minutes, so the start timeout is one hour |
 | `bf16-sglang-ppu-810e-mtp` | Same | The same with MTP (NEXTN, 3 steps, 4 draft tokens); one card then serves at most 9 requests and the first start takes about 12 minutes |
 | `bf16-sglang-ppu-810e-tp2-1m` | T-Head PPU 810E 96 GB × 2 (one node) | The first PPU recipe on exactly two cards with the native 1M context: a measured 2.43M-token KV pool, so two 1M requests run at once |
+| `fp8-vllm-h20-3e-tp1-1m-dflash2` | 1 × H20-3e 140 GiB | vLLM, FP8 weights and KV, native 1M context, RadixArk DFlash2 with seven proposals per step. |
 | `nvfp4-sglang-nvidia-dflash2` | One Blackwell card with at least 80 GB (RTX PRO 6000, B200/B300, …) | SGLang, NVFP4 and DFlash2 speculative decoding: RadixArk's block-diffusion draft `RadixArk/Qwen4-35B-A3B-Dflash2` (5 layers, 395M parameters) mounted as a component at `/models/draft`, block size 8; the native 1M context. The draft and each request's linear-attention state take memory: capped at 8 running requests the card keeps a 1.14M-token KV pool (uncapped about 21 requests and 790K tokens; 59 without speculation); it suits per-user speed |
 | `nvfp4-sglang-nvidia-rtx5090-dflash2` | One RTX 5090 | The same with 32K context and the n-gram table in host RAM; memory fits **one running request** (`--max-running-requests 1`, decode CUDA graphs for batch 1 only) with 2048-token prefill chunks |
 | `nvfp4-sglang-nvidia-rtx5090-dflash2-tp2` | Two RTX 5090s on one node | The same, tensor parallel 2: 128K context, **up to 8 running requests**, a 256K-token KV pool (sized from the one-card measurement) |
@@ -116,6 +117,25 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 - Quantization mostly buys memory: one card's KV pool grows from 298K to 884K tokens and the cap from 7 to 23 requests; single-stream is only about 12% faster.
 - Quantizing linear attention, the shared expert and the attention projections to INT8 as well keeps the accuracy and adds no speed (365 tok/s single-stream, 1,770 tok/s throughput), so the recipes quantize only the routed experts.
 - The 810E has no FP8 (the official FP8 checkpoint runs only on the M890P).
+
+## Single H20-3e benchmark · vLLM DFlash2 and MTP
+
+On 2026-12-06, two H20-3e GPUs on the same host each served one TP1 instance. Both used the same vLLM build, official Qwen FP8 target weights, FP8 KV and FP8 QSA index cache. Each allowed 1,048,576 context tokens, eight concurrent sequences, 8,192 batched tokens and 0.88 GPU memory utilization. MTP proposed three tokens per step with index sharing. DFlash2 used BF16 draft weights and proposed seven tokens per step. Its 12-token QSA ring requires an attention block size divisible by 12, so the recipe sets `--block-size 2304`.
+
+The node-local `benchmark-a-fixed.py` client sent identical random text and checked each prompt hash and the actual token counts. Each case had one warm-up and two measured rounds. All 52 measured requests per method succeeded with prefix caching enabled and zero hits. TTFT and TPOT are request means. Output throughput includes prefill and waiting time.
+
+| Input tokens | Output tokens | Concurrency | MTP TTFT (s) | DFlash2 TTFT (s) | MTP TPOT (ms) | DFlash2 TPOT (ms) | MTP output (tok/s) | DFlash2 output (tok/s) | Throughput change |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100000 | 220 | 1 | 5.62 | 5.49 | 2.63 | 2.31 | 35.49 | 36.70 | +3.40% |
+| 100000 | 220 | 4 | 14.56 | 14.01 | 41.53 | 39.41 | 36.99 | 38.60 | +4.37% |
+| 100000 | 220 | 8 | 26.31 | 25.24 | 91.37 | 81.31 | 37.24 | 38.90 | +4.45% |
+| 200000 | 220 | 1 | 11.47 | 11.14 | 2.79 | 2.59 | 18.21 | 18.79 | +3.18% |
+| 200000 | 220 | 4 | 29.46 | 28.37 | 81.91 | 73.84 | 18.43 | 19.15 | +3.93% |
+| 200000 | 220 | 8 | 53.67 | 51.26 | 122.48 | 108.76 | 18.34 | 19.20 | +4.66% |
+
+Across the six equally weighted cases, DFlash2 increased the geometric mean output throughput by 4.00%, reduced TTFT by 3.56% and reduced TPOT by 9.44%. Both servers also returned HTTP 200 for 1,048,000 input and 16 output tokens. DFlash2 produced the first token in 67.60 s and MTP in 70.44 s. The measurements cover text generation.
+
+The recipe pins the official `vllm/vllm-openai:qwen4` linux/amd64 image digest. GPUWorks mounts the target at `/model` and the draft at `/models/draft`. A bundled pre-start patch enables DFlash for Qwen4 and passes five intermediate target states to the drafter. The installer checks the source and result SHA-256 hashes, skips files already patched on restart and rejects an unrecognized build. [Upstream patch](https://github.com/tonyd2wild/Qwen4-35B-A3B-RTX3090/blob/2cab4a319078d730eb09f601e558484822339f45/patches/qwen4_dflash2_taps.diff)
 
 ## Domestic accelerators
 
