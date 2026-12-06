@@ -1,6 +1,6 @@
 # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling
 
-Date: 2026-12-04 · Status: Proposed (GWKS-291; the product owner accepted every recommendation of the design memo on 2026-12-04); decisions 8 and 9 are supplemented by "Amendment (2026-12-04)" at the end: a deployment's template snapshot carries the limits too and is migrated; the process overhead of decisions 4 and 11 is supplemented by "Amendment (2026-12-05)": it counts as 0 until the engine profile states it
+Date: 2026-12-04 · Status: Proposed (GWKS-291; the product owner accepted every recommendation of the design memo on 2026-12-04); decisions 8 and 9 are supplemented by "Amendment (2026-12-04)" at the end: a deployment's template snapshot carries the limits too and is migrated; the process overhead of decisions 4 and 11 is supplemented by "Amendment (2026-12-05)": it counts as 0 until the engine profile states it; decision 11 is supplemented by "Amendment (2026-12-06)": the startup prewarm is an L1 sleep the server decides on, an engine that dies during a sleep order is reported by its real cause, and a kill at the limit during startup is not retried
 
 ## Background
 
@@ -153,10 +153,58 @@ The `CONTAINER_MEMORY_LIMIT_TIGHT` warning of decision 4 and the L1 check of dec
    - When every built-in engine has a measured figure, this amendment is withdrawn. The measurement is tracked by GWKS-795.
 4. **Verification.** The `planning` table tests cover the process overhead pushing the need over the limit and each rank counting a whole process overhead on multiple nodes; the API's literal wire JSON asserts the code and parameters when L1 is refused.
 
-<!-- translation-source-sha256: 35fea50b17002febf9b034554b05ac5ab45e5c5730b707dbada434aec4331ad5 # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling -->
+## Amendment (2026-12-06): The Startup Prewarm Is an L1 Sleep the Server Decides On; an Engine That Dies During a Sleep Order Is Reported by Its Real Cause
+
+GWKS-808 found this on real hardware: a sleepable deployment with 7.5 GiB of model weights and a 6 GiB memory limit. Once the instance was healthy, the agent ran its usual startup prewarm ([ADR 0059](0059-service-levels-and-the-residency-arbiter.md): every sleepable instance does one L1 sleep and wake after it starts). That L1 moved the weights into host memory, and the container's cgroup killed the engine core process at once. vLLM's API process waits for open connections to close before it exits, so the agent's sleep request hung until the 10-minute order timeout and was then reported as `SLEEP_PREWARM_FAILED` rather than `CONTAINER_OOM_KILLED`. The controller rebuilt the instance under the same limit three times, about 12 minutes each.
+
+There are two problems:
+
+- **Definition.** Decision 11 covers only the L1 sleeps the server orders and misses the one the agent makes itself, the prewarm. After a successful prewarm the instance holds the host buffer (`L1HostBufferHeld`), and decision 11 never refuses it again; an instance decision 11 should refuse has already had its engine killed by the prewarm. So on a fresh instance, decision 11's refusal cannot be reached.
+- **Logic.** After sending a sleep request the agent only waits for the engine's answer; it does not check whether the engine is still there.
+
+1. **The server decides whether the prewarm runs; the agent has no rule of its own.**
+   - The resolved launch (`proto.ResolvedLaunch`) gains `skip_sleep_prewarm` (a boolean, `omitempty`; `true` means no prewarm), which is `launch.skip_sleep_prewarm` in the desired state, of the same kind as `api_port_unstated`: the server decides and the agent follows.
+   - It is saved with the instance's launch snapshot (`instances.spec`), alongside the resolved limits, with no new column; its zero value is not written, so the snapshot of an instance that does not skip is byte-for-byte what it is today. Adding a key to existing JSON counts the same as adding a column: it is this launch's decision: the agent cannot derive it (it does not know the weight size and must not compute the rule itself), the value is fixed with the launch snapshot, and computing it whenever the desired state is sent would read the model per instance, which is not acceptable; the snapshot is read and written whole, and nothing queries by it.
+   - The server sets it when it resolves the launch, when all three hold: the deployment is sleepable; the resolved launch has a memory limit; and by decision 11's arithmetic (weight share + CPU KV tier share + process overhead) the L1 need exceeds the limit.
+   - One function computes the need, and both the launch and decision 11's check call it. When the model's weight size is unknown, the prewarm is not skipped, matching the case where decision 11 does not refuse.
+   - The agent makes no judgement: it prewarms as usual unless this field says to skip (the console and the agent make no business decisions).
+   - Consequence: such an instance never holds the host buffer, so decision 11 refuses every L1 for it. An explicit L1 returns 409 and an automatic sleep falls back to L2, so it can only sleep at L2. The prewarm exists to absorb the cold cost of the first L1; since L1 never happens, nothing is lost by skipping it.
+   - The field is phrased negatively, so its zero value is today's behavior: a launch from a server that does not know the field still prewarms on a new agent. An agent that does not know the field still prewarms, but the only such agents are builds after part 2a merged and before this amendment is implemented (agents enforce limits only from part 2a on), and none of them was released.
+   - The prewarm does not look at the node's available host memory (the `SLEEP_HOST_MEMORY_INSUFFICIENT` check); that is outside this amendment and stays as it is.
+2. **An engine that dies during a sleep or wake order is reported by its real cause, promptly.**
+   - Scope: while the agent waits for the engine to answer a sleep or wake request, both for the startup prewarm and for orders the server sends.
+   - Every 5 seconds the agent checks the container's status and tries to connect to the engine's API port, at the same address the health check uses (the host and port of `engineHealthRequest`). The engine counts as dead on any of these:
+     - the container is gone or has stopped;
+     - the runtime reports the OOM flag;
+     - the API port refuses connections 3 times in a row. After the engine core dies, vLLM's API process starts shutting down and closes its listening port first, so connections are refused. For an engine that does not shut down this way (SGLang, for one), the container status and the OOM flag cover it.
+   - The agent then abandons the request, waits up to 30 seconds for the container to exit, and reports the failure the way a container that stopped on its own is reported. Each keeps the phase it reports today: `health_check` for the startup prewarm, `sleep` for an ordered sleep or wake. The codes are:
+     - if the runtime ever reported the OOM flag, `CONTAINER_OOM_KILLED` with `oom_killed`; also when the container still has not exited after 30 seconds, just without an exit code;
+     - if the container exited without the OOM flag, `CONTAINER_EXITED` with the known failures found in its output;
+     - when the server renders it, it adds `memory_limit_bytes` from the snapshot (decision 4).
+   - When the container is still running after 30 seconds and there is no OOM flag, a prewarm reports `SLEEP_PREWARM_FAILED` and an order reports `SLEEP_STATE_UNCERTAIN`, as today, but without waiting out the 10 minutes.
+   - nerdctl has no OOM flag, so on nerdctl such a kill is reported as an exit, with the engine's output. This is an existing limitation.
+3. **A kill at the memory limit during startup is not retried.**
+   - All three must hold: the code is `CONTAINER_OOM_KILLED`; the attempt's launch snapshot has a memory limit; and it failed while starting, by the same test as the controller's existing `failedStarting`: the phase is set and is neither `serving` nor `sleep`. The startup prewarm reports `health_check` and counts as starting; an old row without a phase does not. The test moves to `planning` so that the controller and the retry budget share one copy.
+   - Such an attempt is charged the whole retry budget (`ChargedAttempts`), and the controller gives the unit up at once. `UNIT_RETRY_EXHAUSTED` carries the failure, whose explanation says it was killed at limit X and to raise the limit. After raising the limit, the operator retries the unit (`POST /api/v1/deployments/{id}/units/retry`).
+   - Reason: the same model, the same launch and the same limit get killed at the same point again. After item 2 each failure takes only a minute or two, but retrying only delays the message, and the card stays held meanwhile.
+   - Unaffected: an OOM while serving depends on load and keeps the normal budget; an OOM during an ordered sleep (phase `sleep`) happens only at that sleep, and the rebuilt instance serves as usual, so it keeps the normal budget too; an OOM without a memory limit depends on what else runs on the host and is unchanged.
+4. **Verification.**
+   - Server:
+     - `planning` table tests without a store cover the skip decision: fits, does not fit, split per rank on multiple nodes, no limit, unknown weights;
+     - the launch's literal wire JSON carries `skip_sleep_prewarm`;
+     - the retry budget covers a kill during startup (given up at once), a kill while serving (retried as usual), a kill during an ordered sleep (phase `sleep`, retried as usual), an old row without a phase (retried as usual), and no limit (retried as usual).
+   - Agent:
+     - fake runtime and fake engine cover a skipped prewarm and a successful prewarm;
+     - an OOM injected during the prewarm must be reported as `CONTAINER_OOM_KILLED` quickly, without waiting for the order timeout;
+     - these paths are injected as well: the port refusing connections, the container exiting, the container still there after 30 seconds, a request timeout, a cancelled context, and a status query error.
+   - The implementation PR includes the logs from the GWKS-808 scene showing that vLLM's API port closes first after the engine core dies.
+   - L2 and L3 are left to CI; after the fix, the same scenario is verified again on real hardware.
+
+<!-- translation-source-sha256: 0903a2b604f0fb884d236bf3dc26860ff1dbd76747b7bc50391b6b27e114d2bb # ADR 0121: Inference Container CPU and Memory Limits Are a Typed Launch Fact: Deployment > Template > Site Default (per Card) > None, Enforced by the Runtime, and Nodes That Cannot Enforce Them Are Refused at Scheduling -->
 <!-- translation-source-sha256: 4f8200a7578fe221a27e835b056136fec10f2adef305dcdd7e324a320048d123 ## Background -->
 <!-- translation-source-sha256: a83aba28bf2643b73951142bbaef41a45417e61375bd57a42734c3d8f4f090bf ## Decision -->
 <!-- translation-source-sha256: 27b27b66f9d9403471128bc3d845ff47adbc088be780b498789ea26335aeefbc ## Trade-offs -->
 <!-- translation-source-sha256: 043c5932cf5517775a4b8ec4ce95d22ddb3043f484685cae64e7b3597ff1047a ## Consequences -->
 <!-- translation-source-sha256: 4b8bc69b5b2a4a9bc4021e48a737e94d0b724bd3ac5e62ff2578a4f8e01c3a42 ## Amendment (2026-12-04): The Deployment's Template Snapshot -->
-<!-- translation-source-sha256: 7544e0536bffb0f6a0e32475c3d98ecdfd8a4124b2cef58bf8f8d4233304669f ## Amendment (2026-12-05): Process Overhead Counts as 0 Until the Engine Profile States It -->
+<!-- translation-source-sha256: 53f949ff64b66f8ce1bb1e56af1076fa9b84e5b5539a9c136254570a0b2f1d80 ## Amendment (2026-12-05): Process Overhead Counts as 0 Until the Engine Profile States It -->
+<!-- translation-source-sha256: 4a00fb28110b7bd7dedd8394c9cc9710a422c7de8ddb08cc0c7cf574951950dc ## Amendment (2026-12-06): The Startup Prewarm Is an L1 Sleep the Server Decides On; an Engine That Dies During a Sleep Order Is Reported by Its Real Cause -->
