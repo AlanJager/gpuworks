@@ -3378,3 +3378,94 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Basalt (https://github.com/jesdga95/basalt, MIT): a single-card engine for
+# Blackwell (sm_120) that serves Qwen4-35B-A3B from its own one-file pack:
+# calibrated NVFP4 routed experts, int8 dense projections and output head, FP8
+# hyper-connections, an IQ4_NL n-gram table, the vision tower and both drafters
+# (the model's MTP layer and RadixArk's DFlash 2, the default on one card).
+# Drafted tokens are verified: greedy output is bitwise the same with drafting
+# on or off. The image is the official 0.7.0 release archive on the CUDA 13.0
+# runtime (build/basalt-runner); the pack's ModelScope copy is an older format
+# that 0.7.0 does not read, so the weights come from Hugging Face only.
+#   --kv int8      the engine's recommended KV format;
+#   --ple-io ram   the n-gram table's rows from host RAM (about 11 GiB) instead
+#                  of reading them from the pack on disk, as upstream measures;
+#   --max-context  262144 (default 8192): KV cells come from one pool that grows
+#                  with each conversation, so the cap costs no memory up front.
+- name: nvfp4-basalt-nvidia-rtx5090
+  display_name_zh_cn: RTX 5090 / RTX PRO 6000 · NVFP4 · Basalt · DFlash2
+  display_name_en: RTX 5090 / RTX PRO 6000 · NVFP4 · Basalt · DFlash2
+  scenario: latency
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-basalt0.7.0-r1
+  # Pulled in this order (ADR 0038): SWR first, reachable from the mainland
+  # without a proxy, then the image itself.
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-basalt0.7.0-r1
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: jesdga/Qwen4-35B-A3B-Basalt
+        revision: 6c7102b35b5ab96076652f771ad25fb6df8d5062
+  weight_bytes: 34386959675
+  gpus:
+    vendor: nvidia
+    cc: '12.0'
+  entrypoint:
+  - /opt/basalt/bin/basalt
+  - serve
+  args:
+  - ${GPUWORKS_MODEL_PATH}/Qwen4-35B-A3B-NVFP4.basalt
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --alias
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --kv
+  - int8
+  - --ple-io
+  - ram
+  - --max-context
+  - '262144'
+  start_timeout_sec: 1800
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("Basalt serves Qwen4-35B-A3B on exactly 1 GPU")
+          if gpu.min_memory_gib < 31:
+              return reject("needs a 32 GB card to keep every expert resident")
+          return accept(gpu_memory_mib_per_device=28672)
+  api:
+    # The pack carries its own tokenizer; benchmarks read the checkpoint's.
+    tokenizer_ref: hf://Qwen/Qwen4-35B-A3B@c06f0c19d9411aba77f8d5948f69ae825c7161cb
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # /metrics answers Prometheus text under basalt_* names when the scraper
+    # asks for text/plain (JSON for the server's own stats page otherwise).
+    metrics:
+      endpoint: /metrics
+      map:
+        basalt_requests_running: requests_running
+        basalt_requests_waiting: requests_waiting
+        basalt_requests_finished_total: requests_success_total
+        basalt_prompt_tokens_total: prompt_tokens_total
+        basalt_generation_tokens_total: generation_tokens_total
+        basalt_prefix_cache_query_tokens_total: kv_queries_total
+        basalt_prefix_cache_hit_tokens_total: kv_hits_total
+        basalt_draft_tokens_total: spec_draft_tokens_total
+        basalt_draft_tokens_accepted_total: spec_accepted_tokens_total
+        basalt_time_to_first_token_seconds: ttft_seconds
+        basalt_time_per_output_token_seconds: tpot_seconds
+        basalt_request_duration_seconds: e2e_seconds
+    # The last event of every reply carries llama.cpp-style timings beside
+    # usage: prompt_ms is the prompt's reading, predicted_ms the generation.
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}

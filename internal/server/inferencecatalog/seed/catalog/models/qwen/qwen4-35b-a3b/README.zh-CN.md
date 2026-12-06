@@ -37,6 +37,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `w4a8-vllm-ascend-910b-tp2-dflash2` | 昇腾 910B（A2）64 GB × 2，单机 | 同一份权重与镜像，把 MTP 换成社区 DFlash2 草稿（`RadixArk/Qwen4-35B-A3B-Dflash2`，BF16，790 MB），每步 7 个草稿 token。0-day 镜像认 `dflash` 方法但对这个模型拒绝、也不给草稿自己的 KV bank，所以模板用一个归档 asset 下发 4 个覆盖文件（上游补丁移植到该镜像）与安装脚本，启动前把 4 个文件覆盖到镜像源码里：逐个核对目标文件仍是该镜像原始摘要（或已是覆盖后的摘要），对不上就让启动失败，不会带着半打补丁的引擎跑起来。草稿作为 `speculative_draft` 组件挂在 `/draft` |
 | `w4a8-vllm-ascend-910c-tp2` | 昇腾 910C（A3）1 颗（2 个 64 GB die） | 官方 A3 配方与 A3 镜像（vLLM-Ascend，`qwen4-35b-a3b-a3`）：W4A8 权重、N-gram 表卸载到主机内存、两个 die 张量并行 2 + 专家并行、MTP 3 个草稿 token、最多 8 路并发、上下文 1M；去掉了多机网卡与 IP 绑定。A3 镜像对这份权重无需额外 chat template |
 | `w4a8-vllm-ascend-910c-tp2-nospec` | 同上 | 同上，不开投机解码、最多 32 路并发，偏吞吐 |
+| `nvfp4-basalt-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 6000 等，sm120，x86-64） | [Basalt](https://github.com/jesdga95/basalt) 0.7.0（MIT）官方发行包：单卡引擎，读自己的单文件 pack `jesdga/Qwen4-35B-A3B-Basalt`（34.4 GB：校准过的 NVFP4 专家、int8 稠密层与输出头、FP8 hyper-connection、IQ4_NL N-gram 表，内含视觉塔、MTP 与 DFlash2 两个草稿模型）。全部专家常驻显存，N-gram 表放主机内存（`--ple-io ram`，约 11 GiB），int8 KV，上下文 256K，单卡 DFlash2 投机解码，**最多 64 路并发**（连续批处理）；启动约 1 分钟 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -120,6 +121,21 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 量化主要换来显存：单卡 KV 池从 29.8 万涨到 88.4 万 token，并发上限从 7 到 23，单流只快约 12%。
 - 把线性注意力、共享专家和注意力投影也量化成 INT8，准确率不变，速度也没有提升（单流 365 tok/s、整机 1,770 tok/s），所以模板只量化路由专家。
 - 810E 不支持 FP8（官方 FP8 权重只能在 M890P 上跑）。
+
+## 实测（RTX 5090，Basalt 0.7.0）
+
+2026-12-06，Vast RTX 5090 32 GB（驱动 620.73，AMD EPYC 7C13，251 GB 内存），从平台模板 `nvfp4-basalt-nvidia-rtx5090` 部署，镜像 `gpuworks-runner:cuda13.0-basalt0.7.0-r1`。
+
+| 测法 | 结构化输出（JSON） | 对话 | 散文 | 代码 |
+| --- | ---: | ---: | ---: | ---: |
+| `basalt-bench` 官方题目，单路，贪心，上下文按题目长度 | **1,072 tok/s** | 503 | 404 | — |
+| 同上，`--max-context 262144`（模板的取值） | **1,194 tok/s** | 506 | 427 | — |
+| 模板部署的 HTTP 接口，单路，贪心，关思考，本机直连 | 735 tok/s | 430 | 347 | 850 |
+
+- 官方 0.7.0 发布说明的数字（400 W、`--kv int8`、`--ple-io ram`、单路、DFlash2）是结构化 1,099 / 对话 531 / 散文 410 tok/s，复现结果在 3% 以内。两轮 `basalt-bench` 都是 3 次的均值，`--kv int8 --ple-io ram`，期间宿主机把功率上限从 400 W 改成了 575 W（工具的告警），两轮之间的差别不能只归因于上下文。「每秒上千 token」只出现在结构化输出这类草稿几乎全中的文本上（官方题目接受率 94%，每个验证窗口 6.8 个 token）；普通对话、散文是 400–500 tok/s。
+- 真实文本（与上面 DFlash2 小节同一份 240 条数据集，开思考，平台评测，节点本地发压）：并发 1 单用户 **657 tok/s**（TPOT P50 1.52 ms，TTFT P50 101 ms，输出 504 tok/s），同卡 SGLang DFlash2 为 502 tok/s；并发 2 / 4 / 8 / 16 输出 659 / 877 / 1,190 / 1,718 tok/s（TPOT P50 1.9 / 2.7 / 4.1 / 5.8 ms），而 SGLang 在单张 5090 上只能跑 1 路。
+- GSM8K 全量 1319 题 96.74%（开思考，并发 8，用时 238 s），比 SGLang NVFP4 档位低约 1 个百分点：Basalt 的稠密层与输出头是 int8，官方对 BF16 的 KLD 为 0.072。
+- 贪心输出与是否开投机逐位一致（官方说明）；采样默认值取 checkpoint 的 temperature 1.0、top-p 0.95、top-k 20。
 
 ## 国产卡
 

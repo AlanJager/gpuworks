@@ -37,6 +37,7 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `w4a8-vllm-ascend-910b-tp2-dflash2` | Two Ascend 910B (A2) 64 GB cards on one node | The same weights and image with the community DFlash2 draft (`RadixArk/Qwen4-35B-A3B-Dflash2`, BF16, 790 MB) instead of MTP, 7 draft tokens per step. The 0-day image knows the `dflash` method but refuses it for this model and gives the drafter no KV bank of its own, so the recipe ships one archive asset with four overlay files (the upstream patches ported to that image) and an installer, and installs them over the image's sources before start: each target must still carry the digest that image ships (or already carry the overlay's), otherwise the start fails instead of running a half-patched engine. The draft is mounted as a `speculative_draft` component on `/draft` |
 | `w4a8-vllm-ascend-910c-tp2` | One Ascend 910C (A3) package (two 64 GB dies) | The vendor A3 recipe with its A3 image (vLLM-Ascend, `qwen4-35b-a3b-a3`): W4A8 weights, the n-gram table offloaded to host memory, tensor parallel 2 plus expert parallel over the two dies, MTP with three draft tokens, up to 8 requests, 1M context; the multi-node NIC and IP bindings are left out. The A3 image needs no extra chat template for this checkpoint |
 | `w4a8-vllm-ascend-910c-tp2-nospec` | Same | The same without speculative decoding and with up to 32 requests: the throughput tier |
+| `nvfp4-basalt-nvidia-rtx5090` | One 32 GB consumer / workstation Blackwell card (RTX 5090, RTX PRO 6000, …; sm120, x86-64) | The official [Basalt](https://github.com/jesdga95/basalt) 0.7.0 release (MIT): a single-card engine that reads its own one-file pack `jesdga/Qwen4-35B-A3B-Basalt` (34.4 GB: calibrated NVFP4 experts, int8 dense projections and output head, FP8 hyper-connections, an IQ4_NL n-gram table, with the vision tower and both the MTP and DFlash2 drafters inside). Every expert stays in GPU memory, the n-gram table in host RAM (`--ple-io ram`, about 11 GiB), int8 KV, 256K context, DFlash2 speculative decoding on the one card, **up to 64 running requests** (continuous batching); starts in about a minute |
 
 ## Measured (RTX PRO 6000 Blackwell Server 96 GB, FP8, vLLM)
 
@@ -120,6 +121,21 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 - Quantization mostly buys memory: one card's KV pool grows from 298K to 884K tokens and the cap from 7 to 23 requests; single-stream is only about 12% faster.
 - Quantizing linear attention, the shared expert and the attention projections to INT8 as well keeps the accuracy and adds no speed (365 tok/s single-stream, 1,770 tok/s throughput), so the recipes quantize only the routed experts.
 - The 810E has no FP8 (the official FP8 checkpoint runs only on the M890P).
+
+## Measured (RTX 5090, Basalt 0.7.0)
+
+2026-12-06 on a Vast RTX 5090 32 GB (driver 620.73, AMD EPYC 7C13, 251 GB RAM), deployed from the platform template `nvfp4-basalt-nvidia-rtx5090` with the image `gpuworks-runner:cuda13.0-basalt0.7.0-r1`.
+
+| Measurement | Structured output (JSON) | Conversation | Prose | Code |
+| --- | ---: | ---: | ---: | ---: |
+| `basalt-bench` fixtures, one request, greedy, context sized to the fixtures | **1,072 tok/s** | 503 | 404 | — |
+| The same with `--max-context 262144` (the template's value) | **1,194 tok/s** | 506 | 427 | — |
+| The template deployment's HTTP API, one request, greedy, thinking off, on the node | 735 tok/s | 430 | 347 | 850 |
+
+- The 0.7.0 release notes give structured 1,099 / conversation 531 / prose 410 tok/s (400 W, `--kv int8`, `--ple-io ram`, one request, DFlash2); the reproduction is within 3%. Both `basalt-bench` rows are means of 3 runs with `--kv int8 --ple-io ram`; during them the host moved the power limit from 400 W to 575 W (the tool warns), so the difference between the rows is not the context alone. A thousand tokens a second comes only on text the drafter almost always guesses, such as structured output (94% of drafts accepted on the fixture, 6.8 tokens per verify window); conversation and prose run at 400–500 tok/s.
+- Real text (the 240-prompt set of the DFlash2 section above, thinking on, platform benchmark with the load generated on the node): at concurrency 1, **657 tok/s per user** (TPOT P50 1.52 ms, TTFT P50 101 ms, 504 tok/s output), against 502 for SGLang with DFlash2 on the same card; at concurrency 2 / 4 / 8 / 16, 659 / 877 / 1,190 / 1,718 tok/s output (TPOT P50 1.9 / 2.7 / 4.1 / 5.8 ms), where SGLang runs one request on one 5090.
+- GSM8K, all 1,319 questions: 96.74% (thinking on, concurrency 8, 238 s), about one point under the SGLang NVFP4 recipes: Basalt's dense projections and output head are int8 (KLD 0.072 against BF16 by its own measurement).
+- Greedy output is bitwise the same with drafting on or off (upstream); the sampling defaults are the checkpoint's temperature 1.0, top-p 0.95, top-k 20.
 
 ## Domestic accelerators
 
