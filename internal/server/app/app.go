@@ -215,6 +215,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	}
 	ctrl := controller.New(st, h, log)
 	ctrl.SetNetworks(networks)
+	ctrl.SetEnginePorts(cfg.EnginePorts.Start, cfg.EnginePorts.End)
 	h.SetEnginePorts(ctrl.EnginePorts)
 	px := proxy.New(storeplane.New(st), networks, storeplane.Tunnels(h), log, cfg.ProxyMaxBodyBytes)
 	a.proxy = px
