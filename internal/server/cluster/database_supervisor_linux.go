@@ -260,7 +260,8 @@ func startHelperAs(ctx context.Context, args []string, as *HelperAccount, stalls
 	if err != nil {
 		return nil, info, err
 	}
-	notes := &cappedStderr{stalls: stalls}
+	// Taken before the start, so that no record of it comes before the mark.
+	notes := &cappedStderr{stalls: stalls, started: stallsWindow(stalls).startedAt()}
 	cmd.Stderr = notes
 	// Tells the database process that this server files its role records.
 	// One that is not told keeps them to itself, so a server without this
@@ -358,19 +359,18 @@ func (p *helperProcess) stop(wait time.Duration) error {
 // server process).
 type cappedStderr struct {
 	stalls *storageStalls
-	mu     sync.Mutex
-	b      bytes.Buffer
-	once   sync.Once
-	lines  *roleLineWriter
+	// started is when the database process writing here started.
+	started time.Time
+	mu      sync.Mutex
+	b       bytes.Buffer
+	once    sync.Once
+	lines   *roleLineWriter
 }
 
 func (c *cappedStderr) Write(p []byte) (int, error) {
 	c.once.Do(func() {
 		tracker := newRoleTracker(nil)
-		tracker.stalls = c.stalls
-		if tracker.stalls == nil {
-			tracker.stalls = processStorageStalls
-		}
+		tracker.stalls, tracker.started = stallsWindow(c.stalls), c.started
 		c.lines = &roleLineWriter{tracker: tracker, rest: stderrNotes{c}}
 	})
 	return c.lines.Write(p)
