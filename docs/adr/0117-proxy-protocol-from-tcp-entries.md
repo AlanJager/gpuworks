@@ -1,6 +1,6 @@
 # ADR 0117: 四层入口用 PROXY protocol 告诉 server 客户端是谁，成员转发显式带上解析好的客户端
 
-日期：2026-12-04 · 状态：提议中（修订 [ADR 0049](0049-expose-trusts-same-host-connector.md) 决策 3；GWKS-643、GWKS-703）；2026-12-06 补充（决策 11：在使 server 看到入口地址的入口后面，入口必须经 PROXY protocol 或可信代理的 `X-Forwarded-For` 交出真实的客户端地址，否则所有人共用一个登录限流桶；这是部署要求）产品负责人 2026-12-06 接受
+日期：2026-12-04 · 状态：提议中；决策 1–9 已实施（#457），决策 10 的企业版部分（`cluster.yaml` 下发列表、入口文档、真实 HAProxy 入口的验收）尚未实施（修订 [ADR 0049](0049-expose-trusts-same-host-connector.md) 决策 3；GWKS-643、GWKS-703）；2026-12-06 补充（决策 11：在使 server 看到入口地址的入口后面，入口必须经 PROXY protocol 或可信代理的 `X-Forwarded-For` 交出真实的客户端地址，否则所有人共用一个登录限流桶；这是部署要求）产品负责人 2026-12-06 接受
 
 ## 背景
 
