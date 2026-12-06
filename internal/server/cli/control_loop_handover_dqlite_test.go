@@ -5,11 +5,14 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -23,14 +26,10 @@ import (
 // handoverEvent is one way a member stops leading. apply makes it happen to
 // leader and brings every member back, as the hosts' service managers and
 // operators do; moves says the leadership must end up on another member.
-// without names in-flight rows (inflightWork) this event does not start, or
-// handoverDrain for the drain-limit check it does not make: a known defect
-// fails them under this event, and they are not claimed here.
 type handoverEvent struct {
-	name    string
-	moves   bool
-	without []string
-	apply   func(t *testing.T, c *handoverCluster, leader *clusterServeMember)
+	name  string
+	moves bool
+	apply func(t *testing.T, c *handoverCluster, leader *clusterServeMember)
 }
 
 // handoverEvents are the ways leadership ends that three serve processes on
@@ -90,19 +89,30 @@ var handoverEvents = []handoverEvent{
 		c.leadership(t, c.followersOf(leader), 2*time.Minute)
 		c.restart(t, leader)
 	}},
-	// Without C8: the image copy the dead process drove stays syncing
-	// (GWKS-778).
-	{name: "E14 database process killed", moves: true, without: []string{"C8"}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+	{name: "E14 database process killed", moves: true, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
 		// The server exits when its database process does (E8's exit 75
 		// takes the same path: cluster.helperDied), and is started again.
 		c.helperKill(t, leader)
 		c.leadership(t, c.followersOf(leader), 2*time.Minute)
 		c.restart(t, leader)
 	}},
-	// Without C8: as E14 (GWKS-778). Without the drain check: a staggered
-	// start can leave the first leader without majority contact, and its
-	// lost term's workers outlive the drain limit (GWKS-784).
-	{name: "E9s all stopped, staggered start", without: []string{"C8", handoverDrain}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+	{name: "E9 two members down for 2 min", apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+		down := c.followersOf(leader)
+		for _, m := range down {
+			c.kill(t, m)
+		}
+		// Alone, the leader loses its majority and its term ends; nothing
+		// leader-only runs anywhere until a majority is back.
+		c.eventually(t, "the lone leader's term ending", time.Minute, func() bool { return !leader.termNow() })
+		time.Sleep(2 * time.Minute)
+		if leader.termNow() {
+			t.Fatalf("%s runs a term without a majority", leader.name)
+		}
+		for _, m := range down {
+			c.restart(t, m)
+		}
+	}},
+	{name: "E9s all stopped, staggered start", apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
 		for _, m := range c.members {
 			c.kill(t, m)
 		}
@@ -118,6 +128,21 @@ var handoverEvents = []handoverEvent{
 		for _, m := range c.members {
 			m.awaitStatus(t, "/healthz", http.StatusOK, 3*time.Minute)
 		}
+	}},
+	{name: "E10 rolling restart, lead step before the leader", moves: true, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+		for _, m := range c.followersOf(leader) {
+			stopped(t, m)
+			c.restart(t, m)
+			c.leadership(t, nil, 2*time.Minute)
+		}
+		target := c.followersOf(leader)[0]
+		response, err := app.ClusterUpgradeStep(background(), target.cfg(), enrollment.ClusterUpgradeLead, time.Minute)
+		if err != nil || response.Refused != "" || response.Error != "" {
+			t.Fatalf("lead on %s: %v (refused %q, error %q)", target.name, err, response.Refused, response.Error)
+		}
+		c.leadership(t, nil, 2*time.Minute)
+		stopped(t, leader)
+		c.restart(t, leader)
 	}},
 	{name: "E10m upgrade with a migration window", moves: false, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
 		// The followers, then the leader, are replaced by a build with one
@@ -137,8 +162,51 @@ var handoverEvents = []handoverEvent{
 	}},
 }
 
-// handoverDrain is the drain-limit check's name in an event's without.
+// handoverOpenCells are the cells a known defect fails today, keyed
+// "<event>/<row>" (handoverCell), with the ticket that tracks it. A listed
+// cell is not skipped: its outcome must be the defect's behaviour (the work
+// still syncing when its wait ends, or a lost term outliving the drain
+// limit) or a pass, and the test logs which. The listed defects are races
+// that a run hits or misses, so a pass alone does not prove a fix; the fix
+// carries its own deterministic test and removes its entries here. Any
+// other failure of a listed cell, and any failure of an unlisted cell,
+// fails the test.
+var handoverOpenCells = map[string]string{
+	// The image copy driven by the process that died stays syncing: the
+	// node inventory keeps refreshing the row, so neither the stall watch
+	// nor the resume acts on it.
+	"E14/C8": "GWKS-778",
+	"E9s/C8": "GWKS-778",
+	// The end of the term cancels the operator's model copy and records no
+	// outcome; the row stays syncing and a retry returns it unchanged. Any
+	// way a term ends can do it; these are the events it was seen on.
+	"E4t/C7":  "GWKS-779",
+	"E15/C7":  "GWKS-779",
+	"E9/C7":   "GWKS-779",
+	"E10/C7":  "GWKS-779",
+	"E10m/C7": "GWKS-779",
+	// A leader left without a majority (two members down, or a rolling
+	// restart that takes a second member while the first is still coming
+	// back): the lost term's workers stay blocked in database reads on
+	// contexts the term does not cancel.
+	"E9/" + handoverDrain:  "GWKS-784",
+	"E9s/" + handoverDrain: "GWKS-784",
+	"E10/" + handoverDrain: "GWKS-784",
+}
+
+// handoverDrain is the open-cell row of the drain check, which is the
+// event's and not one row's.
 const handoverDrain = "drain"
+
+// errStillSyncing is the outcome of in-flight work whose row was still
+// syncing when its wait ended.
+var errStillSyncing = errors.New("still syncing")
+
+// handoverCell is the open-list key of row under ev: the event's code, a
+// slash and the row.
+func handoverCell(ev handoverEvent, row string) string {
+	return strings.Fields(ev.name)[0] + "/" + row
+}
 
 // upgradeStep runs one step of a cluster upgrade on the database leader,
 // asking every member until the leader takes it; a step refused because a
@@ -185,37 +253,45 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 //     first one kept, every one running, and the agents running exactly
 //     their containers: no duplicate replica, no orphan container;
 //   - requires no member's term to have outlived the drain limit;
-//   - starts a model download and an image copy between the nodes just
-//     before the event, and requires the download to land and the copy to
-//     land or end failed in a way one operator retry completes, one more
-//     allowed for each further leader change (inflightWork, retryAllowed);
+//   - starts a model download, a model copy and an image copy between the
+//     nodes just before the event, and requires each to end complete, or
+//     failed in a way one operator retry completes, one more allowed for
+//     each further leader change (inflightWork, retryAllowed);
 //   - then checks each row's work under the new leader (rowProbes).
 //
-// Events and rows a known defect fails are not here: a lone leader without a
-// majority (two members down, a rolling restart) leaves a lost term's
-// workers past the drain limit (GWKS-784), so those events are left out; a
-// peer model copy can be left syncing by any end of a term (GWKS-779), so
-// that row is left out; and an event's without names the in-flight rows or
-// the drain check a defect fails under it. Each comes back with its fix.
-// Every cell this test runs must pass.
+// The cells a known defect fails are listed in handoverOpenCells with their
+// tickets; there the test accepts the defect's behaviour or a pass and logs
+// which.
 //
 // Rows whose work this harness cannot drive (PD, multi-node, storage, Agent
 // upgrades, cloud providers, usage report) are not claimed here; a server
 // benchmark has its own test (TestAServerBenchmarkDoesNotOutliveTheMemberThatDroveIt).
 //
-// The matrix takes 10 to 20 minutes, so it has a tag of its own and the
+// The matrix takes more than an hour, so it has a tag of its own and the
 // clustered engine suite (make test-dqlite-engine) does not run it.
 //
 //	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags=dqlite,nosqlite3,hamatrix ./internal/server/cli -count=1 -timeout 90m -run '^TestEveryControllerHandsOverOnEveryWayLeadershipEnds$'
 func TestEveryControllerHandsOverOnEveryWayLeadershipEnds(t *testing.T) {
-	// Each event's left-out rows must be rows of inflightWork or the drain
-	// check, checked before the cluster is built.
-	rows := append(inflightRows(&handoverCluster{}), handoverDrain)
+	// The open list names cells by event code; check it before the cluster
+	// is built, so a stale entry costs nothing.
+	codes := map[string]string{}
 	for _, ev := range handoverEvents {
-		for _, row := range ev.without {
-			if !slices.Contains(rows, row) {
-				t.Fatalf("%s leaves out %s, which is no in-flight row", ev.name, row)
+		code := handoverCell(ev, "")
+		if other, dup := codes[code]; dup {
+			t.Fatalf("events %q and %q share the code %s", other, ev.name, code)
+		}
+		codes[code] = ev.name
+	}
+	rows := append([]string{handoverDrain}, inflightRows(&handoverCluster{})...)
+	for cell := range handoverOpenCells {
+		known := false
+		for _, ev := range handoverEvents {
+			for _, row := range rows {
+				known = known || handoverCell(ev, row) == cell
 			}
+		}
+		if !known {
+			t.Fatalf("handoverOpenCells lists %s, which no event and row of this test is", cell)
 		}
 	}
 	c := newHandoverCluster(t)
@@ -228,6 +304,22 @@ func TestEveryControllerHandsOverOnEveryWayLeadershipEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	probes := c.rowProbes(model, watched)
+	// Every run reports each listed cell's outcome, so a defect that stops
+	// reproducing shows rather than passing silently.
+	defer func() {
+		cells := make([]string, 0, len(handoverOpenCells))
+		for cell := range handoverOpenCells {
+			cells = append(cells, cell)
+		}
+		sort.Strings(cells)
+		for _, cell := range cells {
+			o := c.openOutcomes[cell]
+			if o == nil {
+				o = &openOutcome{}
+			}
+			t.Logf("open cell %s (%s): reproduced %d, not reproduced %d", cell, handoverOpenCells[cell], o.reproduced, o.notReproduced)
+		}
+	}()
 	for _, ev := range handoverEvents {
 		if !t.Run(ev.name, func(t *testing.T) { c.handover(t, ev, watched, probes) }) {
 			// A failed event can leave the cluster where the next one
@@ -255,9 +347,7 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 	}
 	checks := map[string]func(*testing.T) error{}
 	for _, w := range c.inflightWork() {
-		if !slices.Contains(ev.without, w.row) {
-			checks[w.row] = w.begin(t)
-		}
+		checks[w.row] = w.begin(t)
 	}
 	ev.apply(t, c, leader)
 	next := c.leadership(t, nil, 3*time.Minute)
@@ -292,12 +382,23 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 		t.Fatalf("scaled back to 1: %v", err)
 	}
 	for _, w := range c.inflightWork() {
-		check := checks[w.row]
-		if check == nil {
-			continue
-		}
 		t.Run(w.row, func(t *testing.T) {
-			if err := check(t); err != nil {
+			err := checks[w.row](t)
+			if open := handoverOpenCells[handoverCell(ev, w.row)]; open != "" {
+				switch {
+				case err == nil:
+					c.noteOpen(handoverCell(ev, w.row), false)
+					t.Logf("%s not reproduced on %s: the work completed", open, handoverCell(ev, w.row))
+				case errors.Is(err, errStillSyncing):
+					c.noteOpen(handoverCell(ev, w.row), true)
+					t.Logf("%s reproduced on %s: %v", open, handoverCell(ev, w.row), err)
+				default:
+					c.dumpTerms(t)
+					t.Fatalf("%s is open for %s, which leaves the work syncing, but it failed otherwise: %v", open, handoverCell(ev, w.row), err)
+				}
+				return
+			}
+			if err != nil {
 				c.dumpTerms(t)
 				t.Fatal(err)
 			}
@@ -311,15 +412,21 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 			}
 		})
 	}
+	overran := 0
 	for _, m := range c.members {
-		n := m.recordedSince(termDrain, since)
-		switch {
-		case n <= drained[m]:
-		case slices.Contains(ev.without, handoverDrain):
-			// Not judged here; logged so the defect stays visible.
-			t.Logf("%s: a lost term outlived the drain limit %d times (left out of this event)", m.name, n-drained[m])
-		default:
-			t.Errorf("%s: a lost term outlived the drain limit %d times", m.name, n-drained[m])
+		if n := m.recordedSince(termDrain, since); n > drained[m] {
+			overran += n - drained[m]
+			if handoverOpenCells[handoverCell(ev, handoverDrain)] == "" {
+				t.Errorf("%s: a lost term outlived the drain limit %d times", m.name, n-drained[m])
+			}
+		}
+	}
+	if open := handoverOpenCells[handoverCell(ev, handoverDrain)]; open != "" {
+		c.noteOpen(handoverCell(ev, handoverDrain), overran > 0)
+		if overran == 0 {
+			t.Logf("%s not reproduced on %s: every lost term drained within the limit", open, handoverCell(ev, handoverDrain))
+		} else {
+			t.Logf("%s reproduced on %s: a lost term outlived the drain limit %d times", open, handoverCell(ev, handoverDrain), overran)
 		}
 	}
 	if final := c.leadership(t, nil, time.Minute); final != next {

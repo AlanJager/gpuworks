@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -41,9 +42,9 @@ func (c *handoverCluster) retryAllowed(retries int, lastRetry time.Time) error {
 	return nil
 }
 
-// recentRead is how recent the last answered read must be for a copy that
-// did not land to be reported as such, rather than as a cluster that stopped
-// answering.
+// recentRead is how recent the last answered read must be for a copy seen
+// syncing to count as still syncing when its wait ends, rather than as a
+// cluster that stopped answering.
 const recentRead = 30 * time.Second
 
 // inflight is work a scenario starts just before the event and checks after
@@ -56,6 +57,7 @@ type inflight struct {
 // inflightWork is the work started before each event.
 func (c *handoverCluster) inflightWork() []inflight {
 	return []inflight{
+		{"C7", c.modelSyncAcrossTheEvent},
 		{"C8", c.imageSyncAcrossTheEvent},
 		{"C6", c.downloadAcrossTheEvent},
 	}
@@ -68,6 +70,110 @@ func inflightRows(c *handoverCluster) []string {
 		rows = append(rows, w.row)
 	}
 	return rows
+}
+
+// modelSyncAcrossTheEvent registers a model held by the first node only and
+// starts copying it to the second at a rate that keeps the copy going
+// through the event; the check requires the copy to land whole on the
+// second node, the bytes the first holds.
+func (c *handoverCluster) modelSyncAcrossTheEvent(t *testing.T) func(t *testing.T) error {
+	t.Helper()
+	src, dst := c.agents[0], c.agents[1]
+	var model struct {
+		ID uint `json:"id"`
+	}
+	name := fmt.Sprintf("handover/sync-%d", time.Now().UnixNano())
+	// browser_metadata keeps registration offline: no request to a hub.
+	if err := c.try(http.MethodPost, "/api/v1/models", map[string]any{
+		"source": "huggingface", "source_id": name, "revision": "main", "browser_metadata": true,
+		"config_raw":   `{"model_type":"qwen3","num_hidden_layers":1,"hidden_size":256,"num_attention_heads":8,"num_key_value_heads":8,"max_position_embeddings":2048}`,
+		"weight_bytes": 4096,
+	}, http.StatusCreated, &model); err != nil || model.ID == 0 {
+		t.Fatalf("create the model to copy: %v (id %d)", err, model.ID)
+	}
+	dir := filepath.Join(t.TempDir(), "sync-source")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 96 KiB at 2 KiB/s: about 48 s of copying.
+	weights := bytes.Repeat([]byte("handover-peer-weight-"), 96<<10/21+1)
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"model_type":"qwen3"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "model.safetensors"), weights, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.api(t, http.MethodPost, fmt.Sprintf("/api/v1/models/%d/register-path", model.ID), map[string]string{"node_uuid": src.uuid, "path": dir}, http.StatusOK, nil)
+	sync := fmt.Sprintf("/api/v1/models/%d/nodes/%s/sync", model.ID, dst.uuid)
+	c.api(t, http.MethodPost, sync, map[string]any{"source_node": src.uuid, "rate_limit_kib_s": 2}, http.StatusAccepted, nil)
+	return func(t *testing.T) error {
+		var last, state string
+		// A copy the leadership change cut off may end retryable: the row
+		// says download_required or failed, on the target node's entry of
+		// the model, naming the node it copied from. The operator's retry
+		// (the body-less POST the UI sends, which retries either state from
+		// the recorded source) must then carry it through on the same row,
+		// with nothing removed first. It does not continue on its own.
+		retries := 0
+		var lastRetry time.Time
+		for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+			var got struct {
+				Nodes []struct {
+					NodeUUID          string `json:"node_uuid"`
+					State             string `json:"state"`
+					Path              string `json:"path"`
+					Message           string `json:"message"`
+					TransferErrorCode string `json:"transfer_error_code"`
+					SourceNodeUUID    string `json:"source_node_uuid"`
+				} `json:"nodes"`
+			}
+			if err := c.try(http.MethodGet, fmt.Sprintf("/api/v1/models/%d", model.ID), nil, http.StatusOK, &got); err != nil {
+				last = err.Error()
+				continue
+			}
+			entries := 0
+			for _, n := range got.Nodes {
+				if n.NodeUUID != dst.uuid {
+					continue
+				}
+				entries++
+				state = n.State
+				last = fmt.Sprintf("%s %q (code %q)", n.State, n.Message, n.TransferErrorCode)
+				switch n.State {
+				case "present":
+					copied, err := os.ReadFile(filepath.Join(n.Path, "model.safetensors"))
+					if err != nil || !bytes.Equal(copied, weights) {
+						return fmt.Errorf("the copy on %s holds %d bytes (%v), want the %d the source holds", dst.name, len(copied), err, len(weights))
+					}
+				case "download_required", "failed":
+					if err := c.retryAllowed(retries, lastRetry); err != nil {
+						return fmt.Errorf("the copy to %s ended %s %v", dst.name, last, err)
+					}
+					if n.SourceNodeUUID != src.uuid {
+						return fmt.Errorf("the copy to %s ended %s naming source %q, want %s: the retry would not know where to copy from", dst.name, last, n.SourceNodeUUID, src.name)
+					}
+					t.Logf("C7: the copy cut off by a leadership change ended retryable (%s); retrying", last)
+					lastRetry = time.Now()
+					if err := c.retryUnavailable(http.MethodPost, sync, map[string]any{}, http.StatusAccepted, nil, time.Minute); err != nil {
+						return fmt.Errorf("retry the copy: %w", err)
+					}
+					retries++
+				case "canceled":
+					return fmt.Errorf("the copy to %s ended %s", dst.name, last)
+				}
+			}
+			if entries > 1 {
+				return fmt.Errorf("the model lists %s %d times", dst.name, entries)
+			}
+			if state == "present" {
+				return nil
+			}
+		}
+		if state == "syncing" {
+			return fmt.Errorf("the copy to %s did not land within 4 minutes: %s: %w", dst.name, last, errStillSyncing)
+		}
+		return fmt.Errorf("the copy to %s did not land within 4 minutes: %s", dst.name, last)
+	}
 }
 
 // imageSyncAcrossTheEvent seeds an image on the first node from an archive
@@ -143,6 +249,9 @@ func (c *handoverCluster) imageSyncAcrossTheEvent(t *testing.T) func(t *testing.
 		}
 		if time.Since(lastRead) > recentRead {
 			return fmt.Errorf("the image copy to %s: the cluster stopped answering, last read %s ago (%q): %v", dst.name, time.Since(lastRead).Round(time.Second), last, readErr)
+		}
+		if last == "syncing" {
+			return fmt.Errorf("the image copy to %s did not land within 4 minutes: %s: %w", dst.name, last, errStillSyncing)
 		}
 		return fmt.Errorf("the image copy to %s did not land within 4 minutes: %s", dst.name, last)
 	}
