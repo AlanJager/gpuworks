@@ -1934,3 +1934,208 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Ascend 910C (Atlas A3): the vendor A3 recipe for Qwen4-35B-A3B on its A3
+# image - the W4A8 checkpoint with the n-gram (PLE / Engram) table in host
+# memory, tensor parallel 2 plus expert parallel over the two dies of one 910C
+# package, MTP with three draft tokens, at most 8 requests (the recipe's
+# value). The multi-node NIC and IP bindings of the published recipe are left
+# out. The A3 image answers chat requests with this checkpoint without an extra
+# chat template. Measured on one 910C (2 x 64 GiB dies, driver 26.0.rc3) on a
+# udocker node, mixed real-text prompts: 105.6 tok/s per user at concurrency 1
+# (TPOT P50 9.47 ms), 363 tok/s at 8, mean acceptance length 2.34 (2.88 on
+# GSM8K); GSM8K first 40 with thinking 38/40; 14.16 GiB per die on load.
+- name: w4a8-vllm-ascend-910c-tp2
+  display_name_zh_cn: 910C (A3) · W4A8 · 1 颗（2 die）· MTP
+  display_name_en: 910C (A3) · W4A8 · 1 package (2 dies) · MTP
+  scenario: latency
+  engine: vllm
+  # The A3 recipe image, pinned to its multi-architecture index digest (tag
+  # qwen4-35b-a3b-a3, 2026-12-05).
+  image: quay.io/ascend/vllm-ascend@sha256:fd7cf649218cb648b44723623e84264495744a0e076cc737c76e16b25e8a4f82
+  # The nju mirror serves the same index digest (verified with the registry v2 API).
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:fd7cf649218cb648b44723623e84264495744a0e076cc737c76e16b25e8a4f82
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: 7c3c16e953919b82385bed9311a3c3c8db8e3e0c
+  # 48,891,416,680 bytes: the 32 files of the pinned revision.
+  weight_bytes: 48891416680
+  # Measured on this image: 14.16 GiB per die (checkpoint without the n-gram
+  # table, plus the MTP head).
+  runtime_weight_bytes: 30408368455
+  gpus:
+    vendor: ascend
+    # A 910C package exposes two 64 GiB dies; the recipe runs tensor parallel over
+    # the two dies of one package.
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  # The engine pins the offloaded n-gram table in host memory.
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  # Measured from deploy to running: about 14 minutes on a udocker node (model
+  # load 170 s, the rest compile and graph capture), about 5 minutes when the
+  # engine runs without PRoot. The env below states the engine's own deadline.
+  start_timeout_sec: 3600
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --dtype
+  - bfloat16
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen4
+  - --reasoning-parser
+  - qwen4
+  - --limit-mm-per-prompt
+  - '{"image":{"count":1,"width":448,"height":448},"video":0}'
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --block-size
+  - '1024'
+  - --max-model-len
+  - '1048576'
+  - --max-num-seqs
+  - '8'
+  - --max-num-batched-tokens
+  - '8192'
+  - --gpu-memory-utilization
+  - '0.9'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,4,8,16,32,64]}'
+  - --additional-config
+  - '{"enable_shared_expert_dp":true,"multistream_overlap_shared_expert":true,"enable_fused_mc2":0,"ascend_compilation_config":{"enable_static_kernel":false,"enable_super_kernel":false}}'
+  env:
+    VLLM_USE_MODELSCOPE: 'True'
+    PYTHONHASHSEED: '0'
+    HCCL_BUFFSIZE: '768'
+    HCCL_BUFFSIZE_EP: '768'
+    ASCEND_ENABLE_USE_FABRIC_MEM: '1'
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    PYTORCH_NPU_ALLOC_CONF: pinned_mem_register:True
+    VLLM_ENGINE_READY_TIMEOUT_S: '2400'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '1800'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs on the 2 dies of one 910C package")
+          if gpu.min_memory_gib < 60:
+              return reject("each die requires at least 64 GiB")
+          # Scheduling reserves the die's nominal size times --gpu-memory-utilization
+          # (64 GiB * 0.90 = 58,982 MiB); the request stays under that.
+          return accept(gpu_memory_mib_per_device=58900, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# The same A3 recipe without speculative decoding and with up to 32 requests:
+# the throughput tier. Measured on the same 910C, mixed real-text prompts: 48.3
+# tok/s per user at concurrency 1 (TPOT P50 20.7 ms), 693 tok/s at 32; GSM8K
+# full set with thinking 96.29% at 472 tok/s (concurrency 32); 13.18 GiB per die.
+- name: w4a8-vllm-ascend-910c-tp2-nospec
+  display_name_zh_cn: 910C (A3) · W4A8 · 1 颗（2 die）· 高吞吐
+  display_name_en: 910C (A3) · W4A8 · 1 package (2 dies) · throughput
+  scenario: throughput
+  engine: vllm
+  # The A3 recipe image, pinned to its multi-architecture index digest (tag
+  # qwen4-35b-a3b-a3, 2026-12-05).
+  image: quay.io/ascend/vllm-ascend@sha256:fd7cf649218cb648b44723623e84264495744a0e076cc737c76e16b25e8a4f82
+  # The nju mirror serves the same index digest (verified with the registry v2 API).
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:fd7cf649218cb648b44723623e84264495744a0e076cc737c76e16b25e8a4f82
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: 7c3c16e953919b82385bed9311a3c3c8db8e3e0c
+  # 48,891,416,680 bytes: the 32 files of the pinned revision.
+  weight_bytes: 48891416680
+  # Measured on this image: 13.18 GiB per die.
+  runtime_weight_bytes: 28303834481
+  gpus:
+    vendor: ascend
+    # A 910C package exposes two 64 GiB dies; the recipe runs tensor parallel over
+    # the two dies of one package.
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  # The engine pins the offloaded n-gram table in host memory.
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  # Measured from deploy to running: about 14 minutes on a udocker node (model
+  # load 170 s, the rest compile and graph capture), about 5 minutes when the
+  # engine runs without PRoot. The env below states the engine's own deadline.
+  start_timeout_sec: 3600
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --dtype
+  - bfloat16
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen4
+  - --reasoning-parser
+  - qwen4
+  - --limit-mm-per-prompt
+  - '{"image":{"count":1,"width":448,"height":448},"video":0}'
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --block-size
+  - '1024'
+  - --max-model-len
+  - '1048576'
+  - --max-num-seqs
+  - '32'
+  - --max-num-batched-tokens
+  - '8192'
+  - --gpu-memory-utilization
+  - '0.9'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,4,8,16,32]}'
+  - --additional-config
+  - '{"enable_shared_expert_dp":true,"multistream_overlap_shared_expert":true,"enable_fused_mc2":0,"ascend_compilation_config":{"enable_static_kernel":false,"enable_super_kernel":false}}'
+  env:
+    VLLM_USE_MODELSCOPE: 'True'
+    PYTHONHASHSEED: '0'
+    HCCL_BUFFSIZE: '768'
+    HCCL_BUFFSIZE_EP: '768'
+    ASCEND_ENABLE_USE_FABRIC_MEM: '1'
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    PYTORCH_NPU_ALLOC_CONF: pinned_mem_register:True
+    VLLM_ENGINE_READY_TIMEOUT_S: '2400'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '1800'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs on the 2 dies of one 910C package")
+          if gpu.min_memory_gib < 60:
+              return reject("each die requires at least 64 GiB")
+          # Scheduling reserves the die's nominal size times --gpu-memory-utilization
+          # (64 GiB * 0.90 = 58,982 MiB); the request stays under that.
+          return accept(gpu_memory_mib_per_device=58900, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
