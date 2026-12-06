@@ -18,7 +18,7 @@ func macHarness(t *testing.T) *harness {
 	t.Setenv("SUDO_USER", "alice")
 	h := newHarness(t, t.TempDir())
 	h.systemd, h.launchd = false, true
-	h.binaries = map[string]bool{"sudo": true, "launchctl": true, "ps": true}
+	h.binaries = map[string]bool{SudoProgram: true, "launchctl": true, "ps": true}
 	h.run.output["id -gn alice"] = "staff"
 	service := "sudo launchctl print " + launchdDomain + "/" + launchd.ServerLabel
 	h.run.fail[service] = errors.New("exit status 113")

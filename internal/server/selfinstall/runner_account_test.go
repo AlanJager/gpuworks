@@ -59,7 +59,7 @@ func TestExecRunnerRunsAnotherAccountThroughSudo(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	other := ServiceAccount{Name: "gpuworks", UID: 4242, GID: 4343}
 
-	err := ExecRunner{Euid: func() int { return 1000 }}.Run(context.Background(), Command{
+	err := ExecRunner{Euid: func() int { return 1000 }, SudoPath: filepath.Join(bin, "sudo")}.Run(context.Background(), Command{
 		Path: "/opt/gpuworks/server/gpuworks", Args: []string{"convert-sqlite", "--data-dir", "/opt/gpuworks/server/data"},
 		Dir: t.TempDir(), As: &other,
 	})
@@ -102,17 +102,17 @@ func TestAccountCommandForEachIdentity(t *testing.T) {
 	as := ServiceAccount{Name: "gpuworks", UID: 990, GID: 991}
 	cmd := Command{Path: "/opt/gpuworks/server/gpuworks", Args: []string{"convert-sqlite"}, Dir: "/data", As: &as}
 
-	root := accountCmd(context.Background(), 0, cmd, true)
+	root := accountCmd(context.Background(), 0, SudoProgram, cmd, true)
 	cred := root.SysProcAttr.Credential
 	if root.Path != cmd.Path || cred == nil || cred.Uid != 990 || cred.Gid != 991 || cred.Groups == nil || len(cred.Groups) != 0 {
 		t.Fatalf("root: %v %+v", root.Args, cred)
 	}
-	self := accountCmd(context.Background(), 990, cmd, true)
+	self := accountCmd(context.Background(), 990, SudoProgram, cmd, true)
 	if self.Path != cmd.Path || self.SysProcAttr.Credential != nil {
 		t.Fatalf("self: %v %+v", self.Args, self.SysProcAttr)
 	}
-	other := accountCmd(context.Background(), 1000, cmd, true)
-	want := []string{"sudo", "-n", "-u", "#990", "--", "env", "-i", "PATH=" + accountPath, "HOME=/", "LANG=C", cmd.Path, "convert-sqlite"}
+	other := accountCmd(context.Background(), 1000, SudoProgram, cmd, true)
+	want := []string{SudoProgram, "-n", "-u", "#990", "--", "env", "-i", "PATH=" + accountPath, "HOME=/", "LANG=C", cmd.Path, "convert-sqlite"}
 	if !slices.Equal(other.Args, want) || other.SysProcAttr.Credential != nil {
 		t.Fatalf("other: %q, want %q", other.Args, want)
 	}
@@ -130,7 +130,7 @@ func TestAccountCommandForEachIdentity(t *testing.T) {
 	// Inside `service-stopped-steps apply` the steps' commands stay in
 	// apply's group, the one an operator signals; still cancelled with
 	// SIGTERM.
-	kept := accountCmd(context.Background(), 990, cmd, false)
+	kept := accountCmd(context.Background(), 990, SudoProgram, cmd, false)
 	if (kept.SysProcAttr != nil && kept.SysProcAttr.Setpgid) || kept.Cancel == nil {
 		t.Fatalf("kept: %+v, cancel %v", kept.SysProcAttr, kept.Cancel != nil)
 	}

@@ -8,7 +8,7 @@ This guide explains how to install, verify, upgrade, and uninstall the GPUWorks 
 
 - The installation host runs linux-amd64 or is an Apple silicon Mac (macOS 15+; see [macOS](#macos) for installation instructions). For a first installation, the file system containing the installation directory must have at least 2 GiB of free space, and no other process may occupy the listening port.
 - You need a release package to install or upgrade. If the host cannot download it from the internet, download it on another machine and copy it to the host. For upgrades, see [Offline Upgrade](#离线升级).
-- Using systemd on Linux or launchd on Mac requires root or sudo. Without sudo, install to a user directory; see [Systemd and Nohup](#systemd-与-nohup). For container environments, first read the persistence requirements in [Run in a Container](#在容器里运行).
+- Using systemd on Linux or launchd on Mac requires root or sudo. The installer calls sudo by its absolute path `/usr/bin/sudo`, not whatever comes first on PATH under that name (such as gcc-toolset's sudo wrapper script on EL8); run as root, it uses no sudo. Without sudo, install to a user directory; see [Systemd and Nohup](#systemd-与-nohup). For container environments, first read the persistence requirements in [Run in a Container](#在容器里运行).
 
 ## Replace an Existing Inference Platform
 
@@ -337,7 +337,7 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 </details>
 
 <!-- translation-source-sha256: a89c83a8453bfba3b21cd04a5227d8245022112493522ce7bb5f9fe3975812dd # Install and Upgrade the Control Plane -->
-<!-- translation-source-sha256: 05e6df413e476f7eef22390d1dd9420652a0d70d9e69c9ed33db87ee0687d79b ## Prerequisites -->
+<!-- translation-source-sha256: a01a622d0dbe44545ff49117231f8c0d2fc49023b36cae6feb804f705c1dd745 ## Prerequisites -->
 <!-- translation-source-sha256: 11939a84f84a3ba2459a11deede92420a868ba9a1423f80aadede6834a8c2b8b ## Replace an Existing Inference Platform -->
 <!-- translation-source-sha256: 283dc47b83caaed2e53e1f59eaa05167b5d26010ef41dc7efa0ccff61adb6b52 ## Installation -->
 <!-- translation-source-sha256: 12bcfa5b5c193c7f7a2c9fb2dad9eaaeab7b5a6be8f5f7ccdb2e83c240e51887 ### One-Line Install -->

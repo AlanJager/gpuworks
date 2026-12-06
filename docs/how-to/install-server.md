@@ -8,7 +8,7 @@
 
 - 安装主机为 linux-amd64，或 Apple silicon Mac（macOS 15+，安装方式见 [macOS](#macos)）。首次安装时，安装目录所在文件系统至少有 2 GiB 空闲，监听端口未被其他进程占用。
 - 安装或升级时需取得发布包。主机不能联网下载时，先从其他机器下载并拷入，升级见[离线升级](#离线升级)。
-- Linux 使用 systemd、Mac 使用 launchd 时需要 root 或 sudo。没有 sudo 时安装到用户目录，见 [systemd 与 nohup](#systemd-与-nohup)。容器环境先看[在容器里运行](#在容器里运行)中的持久化要求。
+- Linux 使用 systemd、Mac 使用 launchd 时需要 root 或 sudo。安装器按绝对路径 `/usr/bin/sudo` 调用 sudo，不用 PATH 里排在前面的同名程序（比如 EL8 上 gcc-toolset 的 sudo 包装脚本）；root 运行时不经 sudo。没有 sudo 时安装到用户目录，见 [systemd 与 nohup](#systemd-与-nohup)。容器环境先看[在容器里运行](#在容器里运行)中的持久化要求。
 
 ## 替换已有推理平台
 

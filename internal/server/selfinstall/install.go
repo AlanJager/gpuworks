@@ -450,7 +450,7 @@ func (i *Installer) prepareDirs(ctx context.Context) error {
 		if err == nil {
 			continue
 		}
-		if i.deps.Euid() != 0 && !i.deps.hasBinary("sudo") {
+		if i.deps.Euid() != 0 && !i.deps.hasSudo() {
 			return err
 		}
 		if err := i.deps.Run.Run(ctx, Command{Path: "mkdir", Args: []string{"-p", dir}, Sudo: true}); err != nil {
