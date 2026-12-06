@@ -55,7 +55,14 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		return
 	}
 
-	err := e.applySleepLevel(ctx, spec, cur, spec.DesiredSleep)
+	orderCtx, stop := e.watchEngine(ctx, spec)
+	err := e.applySleepLevel(orderCtx, spec, cur, spec.DesiredSleep)
+	died := diedDuring(orderCtx)
+	stop()
+	if died != nil {
+		e.failDiedInSleepOrder(ctx, spec, died)
+		return
+	}
 	if err != nil {
 		target := spec.DesiredSleep
 		e.log.Warn("sleep reconcile failed", "uuid", spec.UUID, "desired", spec.DesiredSleep, "err", err)
@@ -167,6 +174,19 @@ func (e *Engine) reportUncertainSleep(spec proto.InstanceDesiredState, orderErr,
 		"sleep level uncertain after "+detail, failedStatus{ContainerID: e.endedContainerID(spec.UUID), Phase: proto.PhaseSleep})
 }
 
+// failDiedInSleepOrder fails an instance whose engine died during a sleep or
+// wake order, with the container's own reason (ADR 0121, amendment of
+// 2026-12-06): the generation ends here, so its container's later exit is no
+// news to the liveness monitor.
+func (e *Engine) failDiedInSleepOrder(ctx context.Context, spec proto.InstanceDesiredState, died *engineDied) {
+	e.mu.Lock()
+	delete(e.servingEpoch, spec.UUID)
+	e.mu.Unlock()
+	e.log.Warn("engine died during a sleep order", "uuid", spec.UUID, "desired", spec.DesiredSleep, "reason", died.reason)
+	failure, message := e.deadEngineFailure(ctx, spec, died, proto.PhaseSleep, proto.ErrorSleepStateUncertain, "sleep order")
+	e.failAfterContainer(ctx, spec, failure, message)
+}
+
 // applySleepLevel issues the orders that take the engine from level cur to
 // level want. A change between two sleep levels goes through awake, because
 // the engine only sleeps from awake.
@@ -215,10 +235,26 @@ func (e *Engine) wakeFrom(ctx context.Context, base string, level int) error {
 // prewarmSleep hides the one-time cold L1 sleep cost (17s–307s in the eval) by
 // doing one sleep→wake cycle right after the instance becomes ready. Nothing is
 // in flight yet, so the pause mode is irrelevant and the default is used.
+//
+// While a request waits, the engine is watched (watchEngine): when it dies
+// the request is given up and the error is the *engineDied the caller reports
+// the container's own reason for.
 func (e *Engine) prewarmSleep(ctx context.Context, spec proto.InstanceDesiredState, id string) error {
 	if !spec.Sleepable {
 		return nil
 	}
+	ctx, stop := e.watchEngine(ctx, spec)
+	defer stop()
+	if err := e.prewarmSleepWake(ctx, spec, id); err != nil {
+		if died := diedDuring(ctx); died != nil {
+			return died
+		}
+		return err
+	}
+	return nil
+}
+
+func (e *Engine) prewarmSleepWake(ctx context.Context, spec proto.InstanceDesiredState, id string) error {
 	base := fmt.Sprintf("http://127.0.0.1:%d", spec.APIPort)
 	const sleepPath = "/sleep?level=1"
 	if err := postVLLM(ctx, base+sleepPath, nil, true); err != nil {

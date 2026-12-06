@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -33,8 +34,7 @@ func L1MemoryLimitRefusal(weightBytes, tierBytes, processBytes int64, named []st
 		if limit <= 0 {
 			continue
 		}
-		ranks := int64(max(in.NNodes, 1))
-		need := weightBytes/ranks + tierBytes/ranks + processBytes
+		need := deploy.L1SleepHostNeedBytes(weightBytes, tierBytes, processBytes, in.NNodes)
 		if need > limit {
 			return &SleepRefusal{Code: messages.ErrorSleepMemoryLimitInsufficient, Params: map[string]any{
 				"node":      node(in),

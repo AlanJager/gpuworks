@@ -86,9 +86,10 @@ type ResolveLaunchInput struct {
 	StoredLaunch bool
 	HealthPath   string
 	// ModelWeightBytes is the estimator's weight total for this deployment. It
-	// is the only input to the KV disk tier's automatic capacity ceiling, and
-	// nothing else reads it; a caller that has no estimate leaves it zero and
-	// the mount goes out without a size hint.
+	// is the input to the KV disk tier's automatic capacity ceiling and to the
+	// decision to skip the startup sleep prewarm under a memory limit
+	// (skipSleepPrewarm); a caller that has no estimate leaves it zero, and
+	// the mount goes out without a size hint and the prewarm is not skipped.
 	ModelWeightBytes int64
 	// TemplateShmBytes is the /dev/shm size the selected template spec states
 	// (shm_bytes); zero when the deployment has no template or the spec states
@@ -324,6 +325,7 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	if err != nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
 	}
+	launch.SkipSleepPrewarm = skipSleepPrewarm(params, launch.Resources, input.Engine.Name(), input.ModelWeightBytes, kvCPUTier)
 	launch.Mounts = convertMounts(overrides.ExtraMounts, input.ModelPaths)
 	launch.Mounts = append(launch.Mounts, input.ComponentMounts...)
 	// The disk KV tier writes into a container path that has to survive the
