@@ -3,6 +3,8 @@
 package app
 
 import (
+	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -152,6 +154,52 @@ var entryCells = map[string][]string{
 // that moves a pair into the table moves its cells out of here.
 var entryOpenCells = map[string]string{}
 
+// entryClosedStates are the chain states whose business is closed at the
+// gate, as ADR 0109 decision 4 lists them for probe_member on a closed
+// member: no business generation; a proof that does not admit, the grace
+// window of decision 9 included; a cluster upgrade window, and the two
+// states decision 13 answers as the window does.
+var entryClosedStates = []string{stateNoGeneration, stateProofLapsed, stateProofGrace, stateClusterUpgrade, stateUpgradeBlocked, stateUpgradeReopening}
+
+// checkMemberProbeAnswers holds the table's P3 cells to ADR 0109 decision 4:
+// probe_member answers with the member's summary while business is open at
+// the gate, and with the gate's closed refusal while it is closed: the same
+// answer readyz gives at that moment, with or without gzip. A closed state is
+// the one whose liveness the gate answers from the build, so a table change
+// that opens or closes a state moves it here as well.
+func checkMemberProbeAnswers(t *testing.T) {
+	t.Helper()
+	for _, state := range chainStates {
+		cells := chainExpectations[state]
+		closed := reflect.DeepEqual(cells["public healthz"], liveClosed)
+		if listed := slices.Contains(entryClosedStates, state); closed != listed {
+			t.Errorf("%s: the gate answers liveness from the build: %t; ADR 0109 decision 4 lists it as closed: %t", state, closed, listed)
+		}
+		readyz, ok := cells["readyz"]
+		if !ok {
+			t.Errorf("%s has no readyz cell", state)
+		}
+		business, ok := cells["business read"]
+		if !ok {
+			t.Errorf("%s has no business read cell", state)
+		}
+		for _, path := range entryProbes["P3"] {
+			want, ok := cells[path]
+			switch {
+			case !ok:
+				t.Errorf("%s has no %s cell", state, path)
+			// The same answer as readyz and as a business request, and that
+			// answer a refusal with its code, so readyz drifting to 200 in a
+			// closed state does not carry member healthz with it.
+			case closed && (!reflect.DeepEqual(want, readyz) || !reflect.DeepEqual(want, business) || want.status != http.StatusServiceUnavailable || want.refusal == ""):
+				t.Errorf("%s x %s: a closed member answers probe_member with its closed refusal, as readyz and business do (%+v); the table has %+v", state, path, readyz, want)
+			case !closed && (want.status != http.StatusOK || want.fields["live"] != true):
+				t.Errorf("%s x %s: a member whose business is open answers probe_member with its summary; the table has %+v", state, path, want)
+			}
+		}
+	}
+}
+
 // entryGap names the open work a cell waits for when one of its states has
 // no table cell for one of its paths, and "" when every state has one.
 func entryGap(states, paths []string) string {
@@ -182,6 +230,7 @@ func entryGap(states, paths []string) string {
 //
 //	CGO_ENABLED=0 go test -tags=dqlite,nosqlite3 ./internal/server/app -count=1 -run '^TestEntryProbesAnswerInEveryMemberState$' -v
 func TestEntryProbesAnswerInEveryMemberState(t *testing.T) {
+	checkMemberProbeAnswers(t)
 	events := make([]string, 0, len(entryCells))
 	for event := range entryCells {
 		events = append(events, event)
@@ -216,6 +265,13 @@ func TestEntryProbesAnswerInEveryMemberState(t *testing.T) {
 				continue
 			}
 			t.Logf("%s closed by TestMemberOuterChainContract on %s", cell, strings.Join(states, "; "))
+			// Which of those states answer P3 with the closed refusal; the
+			// rule itself is checkMemberProbeAnswers.
+			if probe == "P3" {
+				if closed := slices.DeleteFunc(slices.Clone(states), func(s string) bool { return !slices.Contains(entryClosedStates, s) }); len(closed) != 0 {
+					t.Logf("%s: closed refusal on %s (ADR 0109 decision 4, probe_member on a closed member)", cell, strings.Join(closed, "; "))
+				}
+			}
 		}
 	}
 	for cell, ticket := range open {
