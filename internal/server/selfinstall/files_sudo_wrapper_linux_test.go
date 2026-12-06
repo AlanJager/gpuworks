@@ -7,112 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/sudowrappertest"
 )
-
-// toolsetSudoWrapper is the sudo that gcc-toolset-9-runtime installs
-// as /opt/rh/gcc-toolset-9/root/usr/bin/sudo on EL8, which /etc/bashrc puts
-// ahead of /usr/bin on PATH once it sources the toolset's enable script. It
-// is the packaged script with two substitutions only: it execs
-// $GWKS_REAL_SUDO instead of /usr/bin/sudo, and it logs its arguments. Like
-// the original it empties every argument that contains a single quote, and
-// hands the rest to `scl enable` as one string (GWKS-816).
-const toolsetSudoWrapper = `#! /bin/bash
-printf '%s\n' "$*" >> "$GWKS_WRAPPER_LOG"
-# Emulate /usr/bin/sudo, so that SCL environment variables
-# are passed through via an /usr/bin/env wrapper.
-cmd_started=false
-is_option_param_next=false
-for arg in "$@"
-do
-   case "$arg" in
-    *\'*)
-      arg= ;;
-   esac
-   if [ "$cmd_started" = true ]; then
-       cmd_options="$cmd_options '$arg'"
-   elif [ "$is_option_param_next" = true ]; then
-       sudo_options="$sudo_options $arg"
-       is_option_param_next=false
-   elif [[ $arg == -* ]]; then
-       sudo_options="$sudo_options $arg"
-       case "$arg" in
-        # all the options that take a parameter
-        "-g" | "-h" | "-p" | "-u" | "-U" | "-C" | "-s" | "-r" | "-t" | "-T")
-          is_option_param_next=true
-        ;;
-       esac
-   elif [[ $arg == *=* ]]; then
-       sudo_options="$sudo_options $arg"
-   else
-       cmd_options="$cmd_options '$arg'"
-       cmd_started=true
-   fi
-done
-if [ "$sudo_options" == "" ]; then
-    sudo_options="-E"
-fi
-exec "$GWKS_REAL_SUDO" $sudo_options LD_LIBRARY_PATH=$LD_LIBRARY_PATH PATH=$PATH scl enable gcc-toolset-9 "$cmd_options"
-`
-
-// realSudoStandIn stands for /usr/bin/sudo with NOPASSWD for the test
-// account: it drops its options, takes VAR=value arguments as environment
-// (as sudo does) and runs the command as the same account. It logs each call.
-const realSudoStandIn = `#!/bin/sh
-printf '%s\n' "$1" >> "$GWKS_REAL_SUDO_LOG"
-while test "$#" -gt 0; do
-  case "$1" in -*) shift ;; *) break ;; esac
-done
-exec env "$@"
-`
-
-// sclStandIn stands for scl: `scl enable COLLECTION COMMAND` runs COMMAND,
-// one string, through a shell.
-const sclStandIn = `#!/bin/sh
-test "$1" = enable || exit 64
-exec /bin/sh -c "$3"
-`
-
-type sudoWrapperHost struct {
-	wrapper, real, wrapperLog, realLog string
-}
-
-// newSudoWrapperHost puts gcc-toolset's sudo wrapper first on PATH, as an
-// EL8 login whose /etc/bashrc enables the toolset has it, with the real sudo
-// and scl it hands on to.
-func newSudoWrapperHost(t *testing.T) sudoWrapperHost {
-	t.Helper()
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Fatalf("the wrapper fixture needs bash: %v", err)
-	}
-	toolset, system := t.TempDir(), t.TempDir()
-	h := sudoWrapperHost{wrapper: filepath.Join(toolset, "sudo"), real: filepath.Join(system, "sudo"), wrapperLog: filepath.Join(system, "wrapper.log"), realLog: filepath.Join(system, "real.log")}
-	for path, script := range map[string]string{h.wrapper: toolsetSudoWrapper, h.real: realSudoStandIn, filepath.Join(system, "scl"): sclStandIn} {
-		if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", toolset+":"+system+":/usr/bin:/bin")
-	t.Setenv("GWKS_REAL_SUDO", h.real)
-	t.Setenv("GWKS_WRAPPER_LOG", h.wrapperLog)
-	t.Setenv("GWKS_REAL_SUDO_LOG", h.realLog)
-	return h
-}
-
-func (h sudoWrapperHost) calls(t *testing.T, log string) string {
-	t.Helper()
-	raw, err := os.ReadFile(log)
-	if errors.Is(err, os.ErrNotExist) {
-		return ""
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
-}
 
 // privilegedWrite runs the installer's privileged atomic write of content to
 // target through runner: writePrivileged as installs and upgrades call it,
@@ -145,7 +45,7 @@ func stagesLeft(t *testing.T, dir string) []string {
 // refused because the closing line is missing; nothing is written and the
 // stage is cleaned.
 func TestPrivilegedWriteThroughASudoWrapperIsRefused(t *testing.T) {
-	h := newSudoWrapperHost(t)
+	h := sudowrappertest.Install(t)
 	target := filepath.Join(t.TempDir(), "config.yaml")
 	err := privilegedWrite(t, ExecRunner{Euid: func() int { return 1000 }, SudoPath: "sudo"}, target, "listen: 8800\n")
 	if !errors.Is(err, ErrPrivilegedStepUnconfirmed) {
@@ -157,17 +57,17 @@ func TestPrivilegedWriteThroughASudoWrapperIsRefused(t *testing.T) {
 	if left := stagesLeft(t, filepath.Dir(target)); len(left) != 0 {
 		t.Fatalf("stages left behind: %v", left)
 	}
-	if !strings.Contains(h.calls(t, h.wrapperLog), "sh -c ") {
-		t.Fatalf("the wrapper on PATH did not run the script: %q", h.calls(t, h.wrapperLog))
+	if !strings.Contains(h.Calls(t, h.WrapperLog), "sh -c ") {
+		t.Fatalf("the wrapper on PATH did not run the script: %q", h.Calls(t, h.WrapperLog))
 	}
 }
 
 // The installer's own runner goes through sudo by its absolute path, so the
 // wrapper on PATH never runs and the write lands.
 func TestPrivilegedWriteBypassesASudoWrapperOnPath(t *testing.T) {
-	h := newSudoWrapperHost(t)
+	h := sudowrappertest.Install(t)
 	target := filepath.Join(t.TempDir(), "config.yaml")
-	if err := privilegedWrite(t, ExecRunner{Euid: func() int { return 1000 }, SudoPath: h.real}, target, "listen: 8800\n"); err != nil {
+	if err := privilegedWrite(t, ExecRunner{Euid: func() int { return 1000 }, SudoPath: h.Real}, target, "listen: 8800\n"); err != nil {
 		t.Fatal(err)
 	}
 	if raw, err := os.ReadFile(target); err != nil || string(raw) != "listen: 8800\n" {
@@ -176,11 +76,11 @@ func TestPrivilegedWriteBypassesASudoWrapperOnPath(t *testing.T) {
 	if left := stagesLeft(t, filepath.Dir(target)); len(left) != 0 {
 		t.Fatalf("stages left behind: %v", left)
 	}
-	if calls := h.calls(t, h.wrapperLog); calls != "" {
+	if calls := h.Calls(t, h.WrapperLog); calls != "" {
 		t.Fatalf("the wrapper on PATH ran: %q", calls)
 	}
 	// mktemp for the stage, the script, rm of the stage.
-	if calls := h.calls(t, h.realLog); calls != "mktemp\nsh\nrm\n" {
+	if calls := h.Calls(t, h.RealLog); calls != "mktemp\nsh\nrm\n" {
 		t.Fatalf("real sudo calls = %q", calls)
 	}
 	if (ExecRunner{}).sudo() != "/usr/bin/sudo" {
@@ -189,7 +89,7 @@ func TestPrivilegedWriteBypassesASudoWrapperOnPath(t *testing.T) {
 }
 
 // emptiedScriptRunner hands privileged commands on to Runner with the script
-// of `sh -c SCRIPT` emptied: what the toolset's wrapper (toolsetSudoWrapper)
+// of `sh -c SCRIPT` emptied: what the toolset's wrapper (package sudowrappertest)
 // makes of a script that contains a single quote.
 type emptiedScriptRunner struct{ Runner }
 
