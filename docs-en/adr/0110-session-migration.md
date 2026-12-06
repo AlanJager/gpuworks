@@ -226,7 +226,7 @@ How GWKS-631 (an entry member stops) maps under this ADR: the entry stopping is 
 
    The failure (three-member soak, the member-route cut): an agent connects through follower F, the entry hands both of its connections to F, and F relays the control connection to the leader and forwards the data lane to it byte for byte; then the packets on F's member route to the leader (tcp/9002) are dropped for 60 s. F itself turns readyz 503 `leader_unreachable` within 5 s (ADR 0106), which is right; but on the other two members, which were not cut, every chat sent in the first 11 s or so after the cut hung for the client's full 30 s (21–22 failures per member), and the last ones got 503 `data lane unavailable`. Why:
    - The leader's transport for this session is F's member-route connection. Once its packets are dropped, the leader has only two liveness checks left: the yamux keepalive (every 10 s, waiting at most 30 s for the answer, `hub/yamux.go:40-41`) and the 30 s write timeout. Until then it keeps opening tunnels on the session's data lane; an open only writes to the local send queue, so it "succeeds", and the answer never comes.
-   - F ends the sessions it relays only after `memberReachDropAfter` past the route's down verdict (the leader observation's 3 s freshness (a 2026-12-05 revision drops the added 2 s probe interval; see ADR 0106 decision 6), `app/member_forward_reach.go`), about 12 s after the cut; the agent reconnects through another member 0.4 s later.
+   - F ends the sessions it relays only once the route's down verdict is in (the one that turns readyz 503), and no earlier than `memberReachDropAfter` (`Stretch(memberLeaderFresh)`: 3 s at standard; a 2026-12-05 revision drops the added probe interval; see ADR 0106 decision 6, `app/member_forward_reach.go`) after the first failed probe of the run started. At standard, a cut that drops packets is judged in 4–6.5 s, later than that floor, so the sessions end at the verdict; at @160 the floor is 9.6 s and at @170 10.2 s, and the sessions end at the floor; the agent reconnects through another member 0.4 s later.
    - The new session's registration ends the old one as `session_replaced` (decision 2) and retires its lane: the 59 tunnels on it ran until the lane broke by itself 29 s later. The retirement log's `notice=sent` only says that the notice was written to the local yamux send queue, not that it was delivered.
 
    The rule:
@@ -542,7 +542,7 @@ Decision 12 (2026-12-05 amendment, GWKS-786) is one PR of its own after the ADR 
 
 <!-- translation-source-sha256: 2b28931f5ef8d006b44789eda0da2d573352139454cb3e125c07920a625f72ce # ADR 0110: Session Migration: One `End(reason)`, Sub-Resources Decided by Reason, a Leader Change That Does Not Depend on Order -->
 <!-- translation-source-sha256: 84da73ca0c3329bed7427f7fd881f9dae34575c57d04b7f66593ac1cf7f090a1 ## Background -->
-<!-- translation-source-sha256: 498a03659b64651ecae620c0b82be286d2a1121c4030a693bcc94cddbc112264 ## Decision -->
+<!-- translation-source-sha256: 2f17c475153c7b800c6ad6105fa71ac81f524fb550e41a30a6d601cbd647550a ## Decision -->
 <!-- translation-source-sha256: cfb069252d21e8692087fb3f65b480ae7af5c4efe4177934a372c047599c4b6e ## Not in scope -->
 <!-- translation-source-sha256: 4ad9a3f71d943ecadb2fe2292487e5772a165f46d90d25bf22b600b81114bf28 ## Rejected alternatives -->
 <!-- translation-source-sha256: 07cf076b38839fc27d57168e06888c51cdf13336f0d5391c0543987efd93a2c0 ## Trade-offs -->

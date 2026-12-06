@@ -226,7 +226,7 @@ GWKS-631（入口成员停止）在本 ADR 下的映射：入口停止是 9，le
 
    失败场景（三成员 soak，成员通道切断一类）：agent 经 follower F 接入，入口把它的两条连接都交给 F，F 把控制连接中继到 leader、把数据通道逐字节转发过去；随后丢弃 F 到 leader 的成员通道（tcp/9002）上的包 60 s。F 自己 5 s 内 readyz 变成 503 `leader_unreachable`（ADR 0106），这是对的；但另外两个没被切断的成员上，切断后约 11 s 内发出的每个对话都挂满客户端的 30 s（每个成员 21–22 个失败），最后几个得到 503 `data lane unavailable`。原因：
    - leader 上这个会话的传输是 F 的成员通道连接。它被丢包之后，leader 只剩两个存活判断：yamux keepalive（10 s 一次，等回答至多 30 s，`hub/yamux.go:40-41`）与 30 s 写超时。在那之前 leader 照样在这个会话的数据通道上开隧道，开流只是写进本地发送队列，所以「成功」，然后等不到回答。
-   - F 要在通道判为不通之后再等 `memberReachDropAfter`（leader 观察的有效期 3 s，2026-12-05 修订：不再加一个探测间隔，见 ADR 0106 决策 6，`app/member_forward_reach.go`）才结束它中转的会话，约在切断后 12 s；agent 0.4 s 后经别的成员重连。
+   - F 结束它中转的会话，要等 `memberReachDropAfter`（`Stretch(memberLeaderFresh)`，标准档 3 s；2026-12-05 修订：不再加一个探测间隔，见 ADR 0106 决策 6，`app/member_forward_reach.go`）：从这一轮第一次失败的探测开始算，且不早于通道判为不通（readyz 变 503 的同一次判定）。标准档丢包时判定在 4–6.5 s，晚于下限，结束就在判定那一刻；@160 时下限 9.6 s、@170 时 10.2 s，结束等到下限；agent 0.4 s 后经别的成员重连。
    - 新会话登记时旧会话以 `session_replaced` 结束（决策 2），旧数据通道被退役：上面的 59 个隧道跑到 29 s 后通道自己断开。退役日志的 `notice=sent` 只说明通知写进了本地 yamux 的发送队列，不说明送达。
 
    规则：
