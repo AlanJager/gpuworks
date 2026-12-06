@@ -58,6 +58,16 @@ func newStorageStalls(now func() time.Time, log func() *slog.Logger) *storageSta
 // processStorageStalls is the window of this server process.
 var processStorageStalls = newStorageStalls(time.Now, nil)
 
+// stallWindow is the window a database process started with this
+// configuration files its stall records into: the one the configuration
+// names, else the window of this server process.
+func (c DatabaseConfig) stallWindow() *storageStalls {
+	if c.stalls != nil {
+		return c.stalls
+	}
+	return processStorageStalls
+}
+
 // minuteAt is the minute of the window at, on the monotonic clock time.Now
 // carries.
 func (s *storageStalls) minuteAt(at time.Time) int64 {
