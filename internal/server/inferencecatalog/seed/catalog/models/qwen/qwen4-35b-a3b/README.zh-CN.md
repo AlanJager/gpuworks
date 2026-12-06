@@ -33,6 +33,8 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `bf16-sglang-ppu-810e-dflash2` | 平头哥 PPU 810E 96 GB × 1 或 2 | PPU 镜像 + DFlash2，块大小 8。该镜像的 SGLang 缺少 SGLang 官方 `qwen4` 分支（`lmsysorg/sglang:qwen4` 镜像的来源）上的两处修复，模板的 `pre_start_script` 在引擎启动前回移它们：Qwen4 模型把主模型中间层 hidden states 交给草稿；稀疏注意力的待压缩 key 环形缓冲按草稿 token 数扩容（否则每步最多 4 个草稿 token）。每处都要原文精确匹配，对不上容器就在引擎启动前退出；镜像修好后自动跳过。单卡并发上限 7，首次启动约 20 分钟 |
 | `w8a8-sglang-ppu-810e-dflash2` | 平头哥 PPU 810E 96 GB × 1 或 2 | 同上，主模型换成 W8A8 INT8 权重 `gpuworks/Qwen4-35B-A3B-W8A8-INT8`（ModelScope）：36 层路由专家逐通道 INT8、激活按 token 动态 INT8，其余保持 BF16，PPU 镜像用自带的 INT8 MoE 内核。权重显存从约 70 GB 降到 39.8 GB，单卡并发上限 23 |
 | `w8a8-sglang-ppu-810e-dflash2-tp2-1m` | 平头哥 PPU 810E 96 GB × 2（单机） | 同上，固定两卡张量并行，原生 1M 上下文：KV 池约 295 万 token，并发上限 48 |
+| `w4a8-vllm-ascend-910b-tp2` | 昇腾 910B（A2）64 GB × 2，单机 | 官方 0-day 配方与 0-day 镜像（vLLM-Ascend）：W4A8 权重、N-gram（PLE / Engram）表卸载到主机内存、张量并行 2、MTP 3 个草稿 token、`qwen4` 推理与工具调用解析器、上下文 1M。W4A8 权重仓不带 chat template，模板用一个归档 asset 下发官方模板并显式传 `--chat-template`（归档解到目录，单文件挂载在 udocker 节点上不可靠）。0-day 镜像冷启动约 12 分钟；档位的 `start_timeout_sec` 是 3 小时下限，env 里引擎自己的 `VLLM_ENGINE_READY_TIMEOUT_S=36000` 会把实际等待抬到 36030 s；32 GiB 的 910B4 显存不够，本档不覆盖 |
+| `w4a8-vllm-ascend-910b-tp2-dflash2` | 昇腾 910B（A2）64 GB × 2，单机 | 同一份权重与镜像，把 MTP 换成社区 DFlash2 草稿（`RadixArk/Qwen4-35B-A3B-Dflash2`，BF16，790 MB），每步 7 个草稿 token。0-day 镜像认 `dflash` 方法但对这个模型拒绝、也不给草稿自己的 KV bank，所以模板用一个归档 asset 下发 4 个覆盖文件（上游补丁移植到该镜像）与安装脚本，启动前把 4 个文件覆盖到镜像源码里：逐个核对目标文件仍是该镜像原始摘要（或已是覆盖后的摘要），对不上就让启动失败，不会带着半打补丁的引擎跑起来。草稿作为 `speculative_draft` 组件挂在 `/draft` |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -119,4 +121,24 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 
 ## 国产卡
 
-2026-12-03 在 Gitee AI 上试过昇腾 910B2（vLLM-Ascend 0.30.0）和沐曦 C500（vLLM-MACA 0.26.0）：两者都还不认识 `qwen4_moe` 架构，没有收录。
+2026-12-05 昇腾发布 0-day 支持后复测：910B2C 上 W4A8 + MTP 的 `w4a8-vllm-ascend-910b-tp2` 与 W4A8 + DFlash2 的 `w4a8-vllm-ascend-910b-tp2-dflash2` 都已收录，见上表与下方实测。
+
+## 实测（昇腾 910B2C 64 GB × 2，W4A8，vLLM-Ascend TP2）
+
+2026-12-05，4 × Ascend 910B2C 64 GB，驱动 25.3.rc1，CANN 9.3.0。同一份 W4A8 权重与 MTP 3 个草稿 token，
+同口径对比（GSM8K 全量 1,319 题、temperature 0、并发 8、输出上限 2048）：
+
+| 配置 | GSM8K 5-shot 关思考 | 聚合吞吐 | 接受长度 | 1M 上下文并发 |
+| --- | ---: | ---: | ---: | ---: |
+| 不开投机 | 92.72% | 246.5 tok/s | — | 3.65× |
+| MTP 3（本档） | 92.57% | 367.6 tok/s | 2.85 | 3.19× |
+| DFlash2 7（外层镜像 + 5 个补丁；本档在 0-day 镜像上用 4 个覆盖文件） | 92.65% | 288.3 tok/s | 2.75 | 1.65× |
+| MTP 3，TP4 跨 HCCS 岛走 RoCE（未收录） | 92.42% | 360.2 tok/s | 2.85 | — |
+
+- 单用户随机 token 口径在这套栈上不可比：同一引擎复测，TPOT P50 在约 7.3 ms 与约 9.5 ms 之间双峰，DFlash2 相差到 1.8 倍。配置之间只用聚合吞吐比较。
+- 真实文本（512 输出）单用户：MTP 80.7–83.0 tok/s，不开投机 46.3 tok/s，DFlash2 61.1–69.3 tok/s。
+- 平台真容器路径（内网 910B4 32 GB × 2，nerdctl）：GSM8K 91.81%、183.7 tok/s，接受长度 2.865，与本表逐位置重合；0-day 镜像冷启动 11 min 56 s。
+- 平台按「卡数 + 显存」选卡，不看 HCCS 拓扑：两岛机器上 TP4 部署会起不来，TP2 跨岛选卡同样会踩，所以本档只收 TP2。
+- 上表的 DFlash2 一行是在外层镜像上打 5 个补丁测的。0-day 镜像上只需 4 个覆盖文件（第五个补丁在该镜像里没有对应代码）；这 4 个文件的内容已用与档位同一份镜像 digest 验证（内网 910B4 32 GB × 2，nerdctl 手工容器，只读挂载覆盖）：约 14.5 分钟冷启动到 `/health`，chat 正常（思考文本在 `message.reasoning`），`spec_decode_num_draft_tokens_total / num_drafts_total` = 7.0 个/步；每卡权重 13.97 GiB（目标 + 草稿），KV 9.90 GiB。
+- 这次验证只发了两条短对话（161 个草稿步、草稿接受率 42.6%、接受长度 3.98），样本太小，只作连通性证据，不与上表的 GSM8K 数字比较；1M 上下文与 32 并发沿用外层镜像上的实测，0-day 镜像上的 DFlash2 只在 128K 上下文、16 并发的 32 GiB 卡上跑过。
+- MTP 档的卡上权重按 0-day 镜像实测是每卡 14.13 GiB（含 MTP 头），DFlash2 是每卡 13.97 GiB（目标 + 草稿，草稿没有自己的 lm_head）。

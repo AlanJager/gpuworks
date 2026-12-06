@@ -26,6 +26,8 @@ var upstreamAscendImages = map[string]string{
 	"quay.io/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188": "910B",
 	// The A2 build the GLM-5.3-Flash 910B source overlay is pinned to.
 	"quay.io/ascend/vllm-ascend@sha256:28351d337b7f9367073344240fa4e28d99794d549d577eaf317689950064150a": "910B",
+	// The 0-day Qwen4-35B-A3B recipe, measured on 910B2C and 910B4.
+	"quay.io/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1": "910B",
 }
 
 func TestBuiltinAscendSpecsRunReviewedImages(t *testing.T) {
