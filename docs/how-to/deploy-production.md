@@ -145,12 +145,12 @@ server 自身对 HTTP 连接不设读写超时（agent WebSocket 与 SSE 都是�
 
 ### 入口要交出客户端地址
 
-登录限流按客户端地址计数（账号名另计一份）：同一个地址累计 5 次登录失败后（距最近一次未被拒绝的登录尝试 30 分钟后才清零），这个地址上的登录回 429 `LOGIN_THROTTLED`，退避随失败次数加倍，最长 15 分钟；同一个地址同时进行中的登录超过 5 个也回 429。登录成功不清除地址的计数，免得有人用一个已知账号掩护对其他账号的猜测。所以 server 在自己另开连接连 server（或做源地址转换）、使 server 看到入口地址的入口后面（反代、负载均衡、转发连接的 VIP，单机或控制面集群都一样）时，入口必须把真实的客户端地址交给 server，二选一：
+登录限流按客户端地址计数（账号名另计一份）：同一个地址累计 5 次登录失败后（距最近一次未被拒绝的登录尝试 30 分钟后才清零），这个地址上的登录回 429 `LOGIN_THROTTLED`，退避随失败次数加倍，最长 15 分钟；进行中的登录加上未清零的失败达到 5 次也回 429，超过之后同一时刻只放行一次登录。登录成功不清除地址的计数，免得有人用一个已知账号掩护对其他账号的猜测。所以 server 在自己另开连接连 server（或做源地址转换）、使 server 看到入口地址的入口后面（反代、负载均衡、转发连接的 VIP，单机或控制面集群都一样）时，入口必须把真实的客户端地址交给 server，二选一：
 
 - 七层入口（Nginx、七层负载均衡）在 `X-Forwarded-For` 里带上客户端（上文 Nginx 配置的 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`），并把入口连接 server 时用的源地址列入 `trusted_proxies`（`--trusted-proxies`）。
 - 四层入口发 PROXY protocol 头，并把入口的源地址列入 `proxy_protocol_from`（`--proxy-protocol-from`），见上一节。
 
-两者都没有时，server 把入口当作客户端：经这个入口的所有人共用一份限流计数，一个人反复输错密码，所有人的登录都会被拒绝，起初 1 秒，此后每次失败加倍，最长 15 分钟，访问日志的 `client_addr` 也都是入口。这是部署要求，不是可选的优化。keepalived 这类只漂移地址、不转发连接的 VIP，以及保留客户端源地址的负载均衡（例如直接路由模式的 LVS），不改变源地址，不需要配置；`gpuworks expose` 的连接器与 server 同机，由同机信任覆盖，也不需要。控制面集群中，接受连接的成员解析出客户端后带给 leader，所以每个成员的 `server.yaml` 都要有同样的 `trusted_proxies` 或 `proxy_protocol_from`（[ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md) 决策 11）。
+两者都没有时，server 把入口当作客户端：经这个入口的所有人共用一份限流计数：任何人的失败都累加在一起，只要 30 分钟内还有人登录就不会清零，累计 5 次之后所有人的登录都会被拒绝，起初 1 秒，此后每次失败加倍，最长 15 分钟，访问日志的 `client_addr` 也都是入口。这是部署要求，不是可选的优化。keepalived 这类只漂移地址、不转发连接的 VIP，以及保留客户端源地址的负载均衡（例如直接路由模式的 LVS），不改变源地址，不需要配置；`gpuworks expose` 的连接器与 server 同机，由同机信任覆盖，也不需要。控制面集群中，接受连接的成员解析出客户端后带给 leader，所以每个成员的 `server.yaml` 都要有同样的 `trusted_proxies` 或 `proxy_protocol_from`（[ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md) 决策 7、11）。
 
 ## 网关容量与主机调优
 
