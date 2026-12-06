@@ -93,6 +93,8 @@ type helperProcess struct {
 	waitErr  error
 	guarded  atomic.Bool
 	stopping atomic.Bool
+	// leadership is what the node's role records say about its leader.
+	leadership *nodeLeadership
 }
 
 // spawnHelper starts the child from a goroutine that stays locked to its OS
@@ -261,7 +263,8 @@ func startHelperAs(ctx context.Context, args []string, as *HelperAccount, stalls
 		return nil, info, err
 	}
 	// Taken before the start, so that no record of it comes before the mark.
-	notes := &cappedStderr{stalls: stalls, started: stallsWindow(stalls).startedAt()}
+	leadership := newNodeLeadership(time.Now())
+	notes := &cappedStderr{stalls: stalls, started: stallsWindow(stalls).startedAt(), leadership: leadership}
 	cmd.Stderr = notes
 	// Tells the database process that this server files its role records.
 	// One that is not told keeps them to itself, so a server without this
@@ -275,6 +278,7 @@ func startHelperAs(ctx context.Context, args []string, as *HelperAccount, stalls
 	if err != nil {
 		return nil, info, err
 	}
+	process.leadership = leadership
 	line := make(chan error, 1)
 	go func() {
 		raw, err := bufio.NewReader(stdout).ReadBytes('\n')
@@ -365,12 +369,16 @@ type cappedStderr struct {
 	b       bytes.Buffer
 	once    sync.Once
 	lines   *roleLineWriter
+	// leadership receives the node's losses and findings of a leader; nil
+	// keeps none.
+	leadership *nodeLeadership
 }
 
 func (c *cappedStderr) Write(p []byte) (int, error) {
 	c.once.Do(func() {
 		tracker := newRoleTracker(nil)
 		tracker.stalls, tracker.started = stallsWindow(c.stalls), c.started
+		tracker.leadership = c.leadership
 		c.lines = &roleLineWriter{tracker: tracker, rest: stderrNotes{c}}
 	})
 	return c.lines.Write(p)
