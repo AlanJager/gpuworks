@@ -71,19 +71,28 @@ func TestACancelMidPassStopsAtTheNextClaim(t *testing.T) {
 	f.firstNodeConfirmed(t, r.Record.ID, "n1")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	// The second claim's node is read for its drain plan: the cancel lands
-	// between the first claim and the second.
-	f.tr.mu.Lock()
-	f.tr.onConnection = func(uuid string) {
-		if uuid == "n3" {
+	// The cancel lands as n2's claim commits, between the first claim and the
+	// second, so n2's attempt starts on an ended context. Cancelling when the
+	// pass reads n3 instead left n2's attempt racing it: it could send n2's
+	// upgrade first, which is right then, and fail the test. Only a claim
+	// sets the phase to transferring; observing n1 earlier in the pass names
+	// that phase only in its condition.
+	claims := 0
+	if err := f.st.DB().Callback().Update().After("gorm:update").Register("test:cancel-after-first-claim", func(tx *gorm.DB) {
+		if values, ok := tx.Statement.Dest.(map[string]any); ok && values["phase"] == "transferring" && tx.RowsAffected == 1 {
+			claims++
 			cancel()
 		}
+	}); err != nil {
+		t.Fatal(err)
 	}
-	f.tr.mu.Unlock()
 	if err := f.s.reconcile(ctx); err != nil && ctx.Err() == nil {
 		t.Fatal(err)
 	}
 	f.s.attempts.wait()
+	if claims != 1 {
+		t.Fatalf("claims = %d; want the pass to claim n2 and nothing after the cancel", claims)
+	}
 	// n2, claimed before the cancel, is returned to the queue before it is
 	// sent anything; the nodes after the cancel are never claimed.
 	if p := f.phases(t, r.Record.ID); p["n2"] != "queued" || p["n3"] != "queued" || p["n4"] != "queued" || p["n5"] != "queued" {
