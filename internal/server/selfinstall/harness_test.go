@@ -149,7 +149,7 @@ func newHarness(t *testing.T, dir string) *harness {
 		systemd:   true,
 		nextPID:   4242,
 		users:     map[string]bool{},
-		binaries:  map[string]bool{"sudo": true, "systemctl": true, "useradd": true, "ps": true},
+		binaries:  map[string]bool{SudoProgram: true, "systemctl": true, "useradd": true, "ps": true},
 		now:       time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
 		freeBytes: 10 << 30,
 	}

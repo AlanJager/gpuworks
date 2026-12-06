@@ -71,7 +71,7 @@ var syncFile = (*os.File).Sync
 
 // canSudo reports whether a failed direct write has anywhere to fall back to.
 func (i *Installer) canSudo() bool {
-	return i.deps.Euid() == 0 || i.deps.hasBinary("sudo")
+	return i.deps.Euid() == 0 || i.deps.hasSudo()
 }
 
 // writeInstalled stores content at path, falling back to a private sudo stage.
@@ -141,14 +141,39 @@ sync content
 `
 const privilegedWriteScript = privilegedStageContentScript + `mv "$5" -- content "$2"
 sync "$(dirname "$2")"
+echo ` + privilegedScriptDone + `
 `
+
+// privilegedScriptDone is the line the privileged scripts print at their end.
+// A sudo that does not run a script as given (one that empties arguments
+// containing a single quote runs an empty script) exits 0 without it, so
+// runConfirmed requires the line, not only the exit status.
+const privilegedScriptDone = "gpuworks-privileged-done"
+
+// ErrPrivilegedStepUnconfirmed is a privileged script that exited 0 without
+// its closing line: it did not run as given, and wrote nothing.
+var ErrPrivilegedStepUnconfirmed = errors.New("a privileged step exited without confirming its work: its script did not run as given")
+
+// runConfirmed runs a privileged `sh -c SCRIPT NAME ...` whose script ends by
+// printing privilegedScriptDone, and fails when it exits 0 without it.
+func (i *Installer) runConfirmed(ctx context.Context, cmd Command) error {
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := i.deps.Run.Run(ctx, cmd); err != nil {
+		return err
+	}
+	if strings.TrimSpace(out.String()) != privilegedScriptDone {
+		return fmt.Errorf("%s: %w", cmd.Args[2], ErrPrivilegedStepUnconfirmed)
+	}
+	return nil
+}
 
 // writePrivileged is intentionally limited to a tree writable only by root,
 // this operator, or the already authorized platform group. A private stage in
 // an untrusted writable parent could itself be renamed/replaced by a symlink.
 func (i *Installer) writePrivileged(ctx context.Context, path string, content io.Reader, size int64, mode os.FileMode) error {
 	return i.withPrivilegedStage(ctx, path, func(stage, target, rename string) error {
-		return i.deps.Run.Run(ctx, Command{Path: "sh", Args: []string{"-c", privilegedWriteScript, "gpuworks-atomic-write", stage, target, fmt.Sprintf("%04o", mode.Perm()), strconv.FormatInt(size, 10), rename}, Sudo: true, Stdin: content})
+		return i.runConfirmed(ctx, Command{Path: "sh", Args: []string{"-c", privilegedWriteScript, "gpuworks-atomic-write", stage, target, fmt.Sprintf("%04o", mode.Perm()), strconv.FormatInt(size, 10), rename}, Sudo: true, Stdin: content})
 	})
 }
 

@@ -55,7 +55,7 @@ func sudoAccountArgs(account ServiceAccount, path string, args []string) []strin
 // to that group. `service-stopped-steps apply` passes false for the
 // commands of its steps, which then stay in apply's own group: one group
 // to signal (docs/adr/0093 amendment R2).
-func accountCmd(ctx context.Context, euid int, cmd Command, group bool) *exec.Cmd {
+func accountCmd(ctx context.Context, euid int, sudo string, cmd Command, group bool) *exec.Cmd {
 	as := *cmd.As
 	var c *exec.Cmd
 	switch {
@@ -65,7 +65,7 @@ func accountCmd(ctx context.Context, euid int, cmd Command, group bool) *exec.Cm
 		c = exec.CommandContext(ctx, cmd.Path, cmd.Args...)
 		setCredential(c, as)
 	default:
-		c = exec.CommandContext(ctx, "sudo", sudoAccountArgs(as, cmd.Path, cmd.Args)...)
+		c = exec.CommandContext(ctx, sudo, sudoAccountArgs(as, cmd.Path, cmd.Args)...)
 	}
 	c.Dir = cmd.Dir
 	c.Env = accountEnv()
@@ -78,7 +78,7 @@ func accountCmd(ctx context.Context, euid int, cmd Command, group bool) *exec.Cm
 
 // execAs runs cmd as cmd.As (see accountCmd).
 func (r ExecRunner) execAs(ctx context.Context, cmd Command, stdout, stderr io.Writer) error {
-	c := accountCmd(ctx, r.euid(), cmd, !r.KeepProcessGroup)
+	c := accountCmd(ctx, r.euid(), r.sudo(), cmd, !r.KeepProcessGroup)
 	c.Stdin = cmd.Stdin
 	c.Stdout = stdout
 	c.Stderr = stderr
