@@ -113,17 +113,51 @@ func checkPart(part map[string]json.RawMessage) error {
 		}
 		return nil
 	case "input_audio":
-		var audio struct {
-			Data   string `json:"data"`
-			Format string `json:"format"`
+		raw, present := part["input_audio"]
+		if !present || string(raw) == "null" {
+			return nil // vLLM skips a part whose content is None
 		}
-		if json.Unmarshal(part["input_audio"], &audio) != nil || audio.Data == "" {
-			return nil
+		audio, err := parseInputAudio(raw)
+		if err != nil {
+			return err
+		}
+		if audio.Data == "" {
+			return nil // vLLM passes no audio on (the part may carry a uuid instead)
 		}
 		return loadMediaURL("data:audio/" + audio.Format + ";base64," + audio.Data)
 	default:
 		return fmt.Errorf("Unknown part type: %s", partType)
 	}
+}
+
+type parsedInputAudio struct{ Data, Format string }
+
+// parseInputAudio refuses what vLLM's request validation refuses before the
+// chat template runs: the part's input_audio is the OpenAI InputAudio type,
+// data a string and format "wav" or "mp3", both required. The messages use
+// pydantic's wording for the field.
+func parseInputAudio(raw json.RawMessage) (parsedInputAudio, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return parsedInputAudio{}, fmt.Errorf("input_audio: Input should be a valid dictionary")
+	}
+	var audio parsedInputAudio
+	for _, f := range []struct {
+		name string
+		into *string
+	}{{"data", &audio.Data}, {"format", &audio.Format}} {
+		v, ok := fields[f.name]
+		if !ok {
+			return parsedInputAudio{}, fmt.Errorf("input_audio.%s: Field required", f.name)
+		}
+		if err := json.Unmarshal(v, f.into); err != nil || string(v) == "null" {
+			return parsedInputAudio{}, fmt.Errorf("input_audio.%s: Input should be a valid string", f.name)
+		}
+	}
+	if audio.Format != "wav" && audio.Format != "mp3" {
+		return parsedInputAudio{}, fmt.Errorf("input_audio.format: Input should be 'wav' or 'mp3'")
+	}
+	return audio, nil
 }
 
 // loadMediaURL is vLLM's MediaConnector.load_from_url up to the bytes: the

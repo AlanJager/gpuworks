@@ -69,6 +69,8 @@ func TestChatPartsFollowVLLMParsing(t *testing.T) {
 		"untyped part with image_url":   `[{"image_url":{"url":"https://example.invalid/a.png"}}]`,
 		"untyped part with input_audio": `[{"input_audio":{"data":"UklGRg==","format":"wav"}}]`,
 		"input_image":                   `[{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo="}]`,
+		"input_audio null is skipped":   `[{"type":"input_audio","input_audio":null}]`,
+		"input_audio empty data":        `[{"type":"input_audio","input_audio":{"data":"","format":"mp3"},"uuid":"a1"}]`,
 	} {
 		if status, message := send(content); status != http.StatusOK {
 			t.Fatalf("%s: status=%d %s, want 200 as vLLM parses it", name, status, message)
@@ -84,6 +86,12 @@ func TestChatPartsFollowVLLMParsing(t *testing.T) {
 		"local file":                 {`[{"type":"image_url","image_url":{"url":"file:///etc/passwd"}}]`, "Cannot load local files without `--allowed-local-media-path`."},
 		"unknown scheme":             {`[{"type":"video_url","video_url":{"url":"ftp://x/y.mp4"}}]`, "The URL must be either a HTTP, data or file URL."},
 		"input_audio not base64":     {`[{"type":"input_audio","input_audio":{"data":"UklGR","format":"wav"}}]`, "cannot decode the media data"},
+		"input_audio not an object":  {`[{"type":"input_audio","input_audio":"UklGRg=="}]`, "input_audio: Input should be a valid dictionary"},
+		"input_audio without format": {`[{"type":"input_audio","input_audio":{"data":"UklGRg=="}}]`, "input_audio.format: Field required"},
+		"input_audio without data":   {`[{"type":"input_audio","input_audio":{"format":"wav"}}]`, "input_audio.data: Field required"},
+		"input_audio data a number":  {`[{"type":"input_audio","input_audio":{"data":7,"format":"wav"}}]`, "input_audio.data: Input should be a valid string"},
+		"input_audio other format":   {`[{"type":"input_audio","input_audio":{"data":"UklGRg==","format":"flac"}}]`, "input_audio.format: Input should be 'wav' or 'mp3'"},
+		"untyped input_audio string": {`[{"input_audio":"UklGRg=="}]`, "input_audio: Input should be a valid dictionary"},
 		"content is a number":        {`7`, "content must be a string or an array"},
 	} {
 		if status, message := send(want.content); status != http.StatusBadRequest || !strings.Contains(message, want.message) {
