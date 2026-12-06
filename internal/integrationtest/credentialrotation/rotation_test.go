@@ -14,7 +14,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
-	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv"
 )
 
@@ -292,17 +291,6 @@ func (wt *watch) finish(t *testing.T, r rotation) {
 	for _, failure := range wt.failed {
 		t.Errorf("failed across the rotation: %s", failure)
 	}
-}
-
-// instancesOn returns a deployment's instances on node.
-func instancesOn(rows []store.Instance, nodeID uint) []store.Instance {
-	var out []store.Instance
-	for _, row := range rows {
-		if row.NodeID == nodeID {
-			out = append(out, row)
-		}
-	}
-	return out
 }
 
 // probe sends one request from a watching goroutine, which must not stop the
