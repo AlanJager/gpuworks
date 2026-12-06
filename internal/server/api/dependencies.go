@@ -285,9 +285,9 @@ type PeerSyncHooks struct {
 	ProbeImageResult  func(ctx context.Context, imageID uint, targetNodeUUID, sourceNodeUUID string) (proto.ImageSyncCopyResult, error)
 }
 
-// ModelTransfers start, probe and cancel a model's peer transfer to a node
-// and copy its files between two locations (a storage, and a node for a
-// local storage): controller.ModelTransfers.
+// ModelTransfers start, probe and cancel a model's peer transfer to a node,
+// copy its files between two locations (a storage, and a node for a local
+// storage) and retry a failed cache copy: controller.ModelTransfers.
 type ModelTransfers interface {
 	// Sync starts or retries the peer transfer; an empty source lets the
 	// controller choose, and a rate of -1 keeps the one recorded.
@@ -295,6 +295,8 @@ type ModelTransfers interface {
 	Probe(ctx context.Context, modelID uint, targetNodeUUID, sourceNodeUUID string) error
 	Cancel(ctx context.Context, modelID uint, nodeUUID string) (*store.ModelFile, error)
 	Copy(ctx context.Context, modelID uint, src, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error)
+	// RetryCacheCopy restarts a failed cache copy (controller.RetryCacheCopy).
+	RetryCacheCopy(ctx context.Context, ref store.FileRef) error
 }
 
 // NodeRuntimeHooks is the hub's view of a node's container runtime: the
