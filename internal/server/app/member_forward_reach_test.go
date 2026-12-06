@@ -118,6 +118,23 @@ func (c *cutConn) pipe(dst, src net.Conn) {
 	}
 }
 
+// reset tears down every connection the proxy relays, as a middlebox that
+// resets the route does: both ends see the connection end at once. A stall
+// through a userspace proxy (setCut) is not judged dead by the leader's leg:
+// the proxy's kernel keeps acknowledging and its reads keep draining, and a
+// stopped reader is backpressure (ADR 0110 decision 10, item 6). A stall the
+// leader would judge needs a real packet drop, which the hub's netns tests make.
+func (p *cutProxy) reset() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.conns {
+		_ = c.client.Close()
+		if c.up != nil {
+			_ = c.up.Close()
+		}
+	}
+}
+
 func (p *cutProxy) setCut(cut bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
