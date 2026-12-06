@@ -37,6 +37,14 @@ bash <(curl -fsSL https://dl.gpuworks.ai/get.sh)
 脚本后面的参数原样传给 `gpuworks install`，例如 `bash <(curl -fsSL https://dl.gpuworks.ai/get.sh) --quiet`；
 用环境变量 `GPUWORKS_CHANNEL=nightly` 指定渠道，`GPUWORKS_SOURCE=<源地址>` 指定发布源。脚本源码见仓库 `scripts/get.sh`。
 
+只下载不安装（例如给离线主机准备发布包）时加 `--download-only`：脚本照常挑源、下载并校验，把压缩包和它的校验行
+`<包名>.tar.gz.sha256` 存到当前目录（`--download-dir DIR` 另指目录）后退出。`--os linux|darwin`、`--arch amd64|arm64`
+下载其他平台的包。这几个选项由脚本自己处理，不传给 `gpuworks install`；拷到目标主机后按下文[手动安装](#手动安装)第 2 步解压安装。
+
+```bash
+bash <(curl -fsSL https://dl.gpuworks.ai/get.sh) --download-only --os linux --arch arm64
+```
+
 ### 手动安装
 
 需要自己核对每一步，或主机只能离线拷入发布包时，按以下步骤在 Linux 目标主机的终端执行。

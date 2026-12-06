@@ -35,6 +35,12 @@ bash <(curl -fsSL https://dl.gpuworks.ai/get.sh)
 The script picks the source that responds fastest (in mainland China usually Alibaba Cloud OSS or Huawei Cloud OBS), downloads the release package for the local platform, verifies it against `SHA256SUMS`, and then runs `./gpuworks install`; the interactive prompts that follow are the same as steps 3 and 4 below. If no `release` build exists yet, it installs `nightly` instead.
 Arguments after the script are passed to `gpuworks install` unchanged, for example `bash <(curl -fsSL https://dl.gpuworks.ai/get.sh) --quiet`. Set `GPUWORKS_CHANNEL=nightly` to choose the channel and `GPUWORKS_SOURCE=<source URL>` to choose the source. The script source is `scripts/get.sh` in the repository.
 
+To download without installing, for example to prepare a package for an offline host, add `--download-only`. The script picks a source, downloads, and verifies as usual, saves the archive and its checksum line `<package>.tar.gz.sha256` in the current directory (`--download-dir DIR` chooses another), and exits. `--os linux|darwin` and `--arch amd64|arm64` download the package for another platform. The script handles these options itself and does not pass them to `gpuworks install`. After copying the files to the target host, unpack and install them as in step 2 of [Manual Install](#手动安装) below.
+
+```bash
+bash <(curl -fsSL https://dl.gpuworks.ai/get.sh) --download-only --os linux --arch arm64
+```
+
 ### Manual Install
 
 To check each step yourself, or when the host can only receive a copied release package, run the following steps in a terminal on the target Linux host.
@@ -334,7 +340,7 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 <!-- translation-source-sha256: 05e6df413e476f7eef22390d1dd9420652a0d70d9e69c9ed33db87ee0687d79b ## Prerequisites -->
 <!-- translation-source-sha256: 11939a84f84a3ba2459a11deede92420a868ba9a1423f80aadede6834a8c2b8b ## Replace an Existing Inference Platform -->
 <!-- translation-source-sha256: 283dc47b83caaed2e53e1f59eaa05167b5d26010ef41dc7efa0ccff61adb6b52 ## Installation -->
-<!-- translation-source-sha256: bccd6cfaebef411b4086c30319a486f133b56268a0c7f49d6baa58b37ce10bf0 ### One-Line Install -->
+<!-- translation-source-sha256: 12bcfa5b5c193c7f7a2c9fb2dad9eaaeab7b5a6be8f5f7ccdb2e83c240e51887 ### One-Line Install -->
 <!-- translation-source-sha256: 41f79ec2b33e0d0f2fa6eeb2fb550c54ad397b10582ce1b60fe780426a701bf4 ### Manual Install -->
 <!-- translation-source-sha256: d2cda12b1d76135579588852433052bfce4bdac24532d83f0d1c2943cb66868e ## Verification and First Login -->
 <!-- translation-source-sha256: 6393b5a804719e75a13b7443adf9b3fbf4f3e0bd2b98ad9ca3c67134cdec8d43 ## Systemd and Nohup -->
