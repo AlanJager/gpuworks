@@ -184,6 +184,13 @@ func (e *Engine) failDiedInSleepOrder(ctx context.Context, spec proto.InstanceDe
 	e.mu.Unlock()
 	e.log.Warn("engine died during a sleep order", "uuid", spec.UUID, "desired", spec.DesiredSleep, "reason", died.reason)
 	failure, message := e.deadEngineFailure(ctx, spec, died, proto.PhaseSleep, proto.ErrorSleepStateUncertain, "sleep order")
+	if failure.Code == proto.ErrorSleepStateUncertain {
+		// The container still runs without an OOM flag: report it as any
+		// uncertain sleep is (reportUncertainSleep), keeping the container and
+		// the full GPU claim until the controller rebuilds the instance.
+		e.reportFailed(spec.UUID, failure, message, failedStatus{ContainerID: e.endedContainerID(spec.UUID), Phase: proto.PhaseSleep})
+		return
+	}
 	e.failAfterContainer(ctx, spec, failure, message)
 }
 

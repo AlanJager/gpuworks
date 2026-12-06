@@ -14,17 +14,18 @@ import (
 // decision 11). An L1 sleep moves an instance's share of the weights into
 // its engine's host memory, which its memory cgroup charges, on top of the
 // CPU KV tier the engine already holds there and the engine process's own
-// host memory; above the limit the kernel kills the engine. weightBytes and
-// tierBytes are the deployment's, and each rank of a multi-node replica holds
-// its own share of both; processBytes is each rank's own
-// (deploy.EngineProcessHostBytes, 0 while no engine profile states it). An instance
-// launched without a memory limit, already asleep, filling no replica, or
-// already holding the host buffer of an earlier L1 sleep is not refused.
-// node names an instance's node in the refusal.
-func L1MemoryLimitRefusal(weightBytes, tierBytes, processBytes int64, named []store.Instance, node func(*store.Instance) string) *SleepRefusal {
-	if weightBytes <= 0 {
-		return nil
-	}
+// host memory; above the limit the kernel kills the engine. An instance's
+// weights are the ones its launch was resolved with (LaunchWeightBytes), so
+// the refusal and the launch's skipped prewarm are one decision;
+// modelWeightBytes stands in for an instance that has no record of them.
+// tierBytes is the deployment's, and each rank of a multi-node replica holds
+// its own share of the weights and the tier; processBytes is each rank's own
+// (deploy.EngineProcessHostBytes, 0 while no engine profile states it). An
+// instance launched without a memory limit, already asleep, filling no
+// replica, already holding the host buffer of an earlier L1 sleep, or whose
+// weights are unknown is not refused. node names an instance's node in the
+// refusal.
+func L1MemoryLimitRefusal(modelWeightBytes, tierBytes, processBytes int64, named []store.Instance, node func(*store.Instance) string) *SleepRefusal {
 	for i := range named {
 		in := &named[i]
 		if in.SleepLevel > 0 || !proto.InstanceFillsReplica(in.State) || in.L1HostBufferHeld {
@@ -32,6 +33,10 @@ func L1MemoryLimitRefusal(weightBytes, tierBytes, processBytes int64, named []st
 		}
 		limit := in.MemoryLimit()
 		if limit <= 0 {
+			continue
+		}
+		weightBytes := LaunchWeightBytes(in, modelWeightBytes)
+		if weightBytes <= 0 {
 			continue
 		}
 		need := deploy.L1SleepHostNeedBytes(weightBytes, tierBytes, processBytes, in.NNodes)
@@ -44,4 +49,17 @@ func L1MemoryLimitRefusal(weightBytes, tierBytes, processBytes int64, named []st
 		}
 	}
 	return nil
+}
+
+// LaunchWeightBytes is the weight total the instance's launch was resolved
+// with: the estimator's figure for its plan (runtime weights, every rank's
+// share, the replica's experts, template components), which the launch
+// decides the startup prewarm by (deploy.ResolveLaunchInput.ModelWeightBytes)
+// and the controller records with the instance (ScheduleRecord.Breakdown).
+// modelWeightBytes stands in when the record has none.
+func LaunchWeightBytes(in *store.Instance, modelWeightBytes int64) int64 {
+	if recorded := ReadScheduleRecord(in.ScheduleExpl).Breakdown.WeightBytes; recorded > 0 {
+		return recorded
+	}
+	return modelWeightBytes
 }

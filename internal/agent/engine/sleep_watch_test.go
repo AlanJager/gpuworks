@@ -415,6 +415,46 @@ func TestAnEngineThatDiesUnderASleepOrderFailsWithItsOwnReason(t *testing.T) {
 	}
 }
 
+// A sleep order whose engine's port stops answering while its container
+// keeps running without an OOM flag is reported as any uncertain sleep is:
+// SLEEP_STATE_UNCERTAIN in the sleep phase, once the exit wait is over rather
+// than after the order timeout, with the container kept for the controller to
+// rebuild.
+func TestASleepOrderWhoseContainerOutlivesItsEngineKeepsTheContainer(t *testing.T) {
+	fastSleepWatch(t)
+	h := newHangingSleepEngine(t, true)
+	driver := &dyingEngineDriver{headlessTestDriver: &headlessTestDriver{}, st: runtime.Status{Exists: true, Running: true}}
+	var got reports
+	e := newHermeticEngine(driver, got.add, slog.Default(), t.TempDir())
+	spec := proto.InstanceDesiredState{UUID: "outlived", Sleepable: true, APIPort: h.port(t), DesiredSleep: 1}
+	e.mu.Lock()
+	e.setSleepLevelLocked(spec.UUID, 0)
+	e.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		e.reconcileSleep(t.Context(), spec)
+		close(done)
+	}()
+	h.awaitCall(t, "POST /sleep")
+	h.closePort()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the sleep order still waits on a dead engine")
+	}
+	failed := got.last()
+	f := failed.RuntimeFailure
+	if failed.State != proto.InstFailed || f == nil || f.Code != proto.ErrorSleepStateUncertain || f.Phase != proto.PhaseSleep || f.OOMKilled {
+		t.Fatalf("last report = %+v (failure %+v), want %s in %s", failed, f, proto.ErrorSleepStateUncertain, proto.PhaseSleep)
+	}
+	if failed.Phase != proto.PhaseSleep || !strings.Contains(failed.Message, "refused 3 connections in a row") {
+		t.Fatalf("report phase %q message %q", failed.Phase, failed.Message)
+	}
+	if driver.removed {
+		t.Fatal("the container was removed; an uncertain sleep keeps it for the controller")
+	}
+}
+
 // An order that times out on an engine that is still there keeps today's
 // handling: the watch saw nothing, so the reason is the request's own.
 func TestASleepOrderTimeoutOnALiveEngineIsNotAnEngineDeath(t *testing.T) {

@@ -283,15 +283,15 @@ func (e *Engine) reportHealthy(ctx context.Context, client *http.Client, spec pr
 	// The server decides whether the prewarm may run (SkipSleepPrewarm): an
 	// L1 sleep a memory limit cannot hold would get the engine killed. A
 	// skipped prewarm counts as done; the instance only sleeps at L2.
-	doPrewarm := spec.Sleepable && spec.DesiredSleep == 0 && !process.prewarmed && !spec.SkipSleepPrewarm
-	skipPrewarm := spec.Sleepable && spec.DesiredSleep == 0 && !process.prewarmed && spec.SkipSleepPrewarm
+	due := spec.Sleepable && spec.DesiredSleep == 0 && !process.prewarmed
+	doPrewarm := due && !spec.SkipSleepPrewarm
+	skipPrewarm := due && spec.SkipSleepPrewarm
+	if due {
+		process.prewarmed = true
+	}
 	if skipPrewarm {
 		// A prewarm would leave the engine awake; so does not running it.
-		process.prewarmed = true
 		e.setSleepLevelLocked(spec.UUID, 0)
-	}
-	if doPrewarm {
-		process.prewarmed = true
 	}
 	e.mu.Unlock()
 	if skipPrewarm {

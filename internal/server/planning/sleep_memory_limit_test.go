@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/estimate"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
@@ -20,6 +22,13 @@ func limitedInstance(uuid string, memoryLimit int64, nnodes int) store.Instance 
 	}
 	raw, _ := json.Marshal(desired)
 	return store.Instance{UUID: uuid, State: proto.InstRunning, NNodes: nnodes, DesiredStateJSON: string(raw)}
+}
+
+// launchedWith records weightBytes as the weight total in's launch was
+// resolved with, as the controller does (ScheduleRecord.Breakdown).
+func launchedWith(in store.Instance, weightBytes int64) store.Instance {
+	in.ScheduleExpl = ScheduleRecord{Breakdown: estimate.Breakdown{WeightBytes: weightBytes}}.Encode()
+	return in
 }
 
 // An L1 sleep is refused when the weights it moves into the engine's host
@@ -56,6 +65,11 @@ func TestL1MemoryLimitRefusal(t *testing.T) {
 		{"no limit", 400 * gibibyte, 0, 0, []store.Instance{limitedInstance("free", 0, 1)}, nil},
 		{"asleep, held, failed", 400 * gibibyte, 0, 0, []store.Instance{asleep, held, failed}, nil},
 		{"unknown weights", 0, 64 * gibibyte, 0, []store.Instance{limitedInstance("a", 8*gibibyte, 1)}, nil},
+		{"the launch's weights over the model's", 16 * gibibyte, 0, 0, []store.Instance{launchedWith(limitedInstance("a", 24*gibibyte, 1), 30*gibibyte)},
+			map[string]any{"node": "node-of-a", "limit_gib": "24.0", "need_gib": "30.0"}},
+		{"the launch's weights under the model's", 30 * gibibyte, 0, 0, []store.Instance{launchedWith(limitedInstance("a", 24*gibibyte, 1), 16*gibibyte)}, nil},
+		{"the launch's weights where the model's are unknown", 0, 0, 0, []store.Instance{launchedWith(limitedInstance("a", 24*gibibyte, 1), 30*gibibyte)},
+			map[string]any{"node": "node-of-a", "limit_gib": "24.0", "need_gib": "30.0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := L1MemoryLimitRefusal(tc.weights, tc.tier, tc.process, tc.named, node)
@@ -126,5 +140,41 @@ func TestResolveSleepLevelHonoursTheMemoryLimit(t *testing.T) {
 	}
 	if level, refusal := resolve(t, tier, ``, yieldpolicy.LevelL2); level != proto.SleepLevelL2 || refusal != nil {
 		t.Fatalf("l2: level %d refusal %+v", level, refusal)
+	}
+}
+
+// An instance whose launch skipped the startup prewarm because its weights do
+// not fit its memory limit (the template adds a component the model's own
+// size does not count, so the launch's weight total is above the model's) is
+// refused every L1 sleep, and an automatic sleep lands at L2: the launch and
+// the refusal decide from the same weights (ADR 0121, amendment of
+// 2026-12-06). Judged by the model's weights alone, 20 GiB would fit the
+// 24 GiB limit, and the instance that never prewarmed would be sent into an
+// L1 sleep its engine is killed in.
+func TestAnInstanceThatSkippedThePrewarmIsRefusedL1(t *testing.T) {
+	st, _, dep := residueFixture(t, 20*gibibyte, "bfloat16")
+	limit, launchWeights := 24*gibibyte, 30*gibibyte
+	if deploy.L1SleepHostNeedBytes(launchWeights, 0, deploy.EngineProcessHostBytes(dep.Engine), 1) <= limit {
+		t.Fatal("the fixture's launch would not skip the prewarm")
+	}
+	desired := proto.InstanceDesiredState{UUID: "residue-1", DesiredState: "running", Sleepable: true}
+	desired.Resources = &proto.ContainerResources{MemoryBytes: limit, MemorySource: proto.ContainerResourceSourceDeployment}
+	desired.SkipSleepPrewarm = true
+	raw, _ := json.Marshal(desired)
+	record := ScheduleRecord{Breakdown: estimate.Breakdown{WeightBytes: launchWeights}}.Encode()
+	if err := st.DB().Model(&store.Instance{}).Where("uuid = ?", "residue-1").Updates(map[string]any{"spec": string(raw), "schedule_expl": record}).Error; err != nil {
+		t.Fatal(err)
+	}
+	insts, err := st.InstancesForDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roomy := func(string) (int64, int64, bool) { return 500 * gibibyte, 1024 * gibibyte, true }
+	level, refusal := ResolveSleepLevel(st, dep, insts, yieldpolicy.LevelL1, roomy)
+	if level != 0 || refusal == nil || refusal.Code != messages.ErrorSleepMemoryLimitInsufficient || refusal.Params["need_gib"] != "30.0" || refusal.Params["limit_gib"] != "24.0" {
+		t.Fatalf("explicit L1: level %d refusal %+v, want %s needing 30.0 GiB", level, refusal, messages.ErrorSleepMemoryLimitInsufficient)
+	}
+	if level, refusal := ResolveSleepLevel(st, dep, insts, yieldpolicy.LevelAuto, roomy); level != proto.SleepLevelL2 || refusal != nil {
+		t.Fatalf("auto: level %d refusal %+v, want L2", level, refusal)
 	}
 }

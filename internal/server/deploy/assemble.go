@@ -88,8 +88,11 @@ type ResolveLaunchInput struct {
 	// ModelWeightBytes is the estimator's weight total for this deployment. It
 	// is the input to the KV disk tier's automatic capacity ceiling and to the
 	// decision to skip the startup sleep prewarm under a memory limit
-	// (skipSleepPrewarm); a caller that has no estimate leaves it zero, and
-	// the mount goes out without a size hint and the prewarm is not skipped.
+	// (skipSleepPrewarm), which the L1 sleep refusal repeats from the same
+	// figure as the controller records it with the instance
+	// (planning.LaunchWeightBytes); a caller that has no estimate leaves it
+	// zero, and the mount goes out without a size hint and the prewarm is not
+	// skipped.
 	ModelWeightBytes int64
 	// TemplateShmBytes is the /dev/shm size the selected template spec states
 	// (shm_bytes); zero when the deployment has no template or the spec states
