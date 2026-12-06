@@ -144,8 +144,17 @@ func TestControllerEndedWithItsGenerationIsJournaledAsStopped(t *testing.T) {
 		assertEndedWithGeneration(t, journal)
 	}
 	// A supervisor that ends with no term running journals nothing.
-	quiet := superviseForJournal(t, false, func(context.Context) (bool, error) { return false, nil }, nil)
+	quiet := &syncedLog{}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		superviseControllerFrom(ctx, false, func(context.Context) (bool, error) { return false, nil }, func(ctx context.Context) { <-ctx.Done() },
+			slog.New(slog.NewTextHandler(quiet, &slog.HandlerOptions{Level: slog.LevelInfo})), time.Millisecond, time.Second, nil, nil, nil)
+	}()
 	time.Sleep(20 * time.Millisecond)
+	cancel()
+	<-done
 	if quiet.count("stopping controller") != 0 {
 		t.Fatalf("a follower journaled a stop:\n%s", quiet.String())
 	}
