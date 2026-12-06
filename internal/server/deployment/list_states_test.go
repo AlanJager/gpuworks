@@ -1,7 +1,6 @@
 package deployment
 
 import (
-	"context"
 	"reflect"
 	"slices"
 	"sync"
@@ -127,8 +126,6 @@ func (p *placementPreparation) PreparationGeneration() uint64 {
 	defer p.mu.Unlock()
 	return p.gen
 }
-
-func (p *placementPreparation) RetryCacheCopy(context.Context, store.FileRef) error { return nil }
 
 // A deployment with no instance reads its state from the model files on the
 // nodes the controller chose for it, a choice held in memory that no write

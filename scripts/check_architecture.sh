@@ -58,6 +58,45 @@ failures=0
 warnings=0
 waivers=0
 
+# scripts/sessionreach (ADR 0126 decision 3) loads and type-checks the api
+# and proxy packages, so it runs once: its four measure lines feed the
+# api_route_session_* budgets and its report the "agent sessions" section.
+sessionreach_dir=$(mktemp -d)
+trap 'rm -rf "$sessionreach_dir"' EXIT
+run_sessionreach() {
+  if [ -f "$sessionreach_dir/status" ]; then
+    return 0
+  fi
+  if ! CGO_ENABLED=0 go build -o "$sessionreach_dir/sessionreach" ./scripts/sessionreach >"$sessionreach_dir/out" 2>&1; then
+    echo BROKEN >"$sessionreach_dir/status"
+    return 0
+  fi
+  if "$sessionreach_dir/sessionreach" >"$sessionreach_dir/out" 2>&1; then
+    echo 0 >"$sessionreach_dir/status"
+  else
+    echo $? >"$sessionreach_dir/status"
+  fi
+}
+# sessionreach_measure prints one of its measurements, or BROKEN when it did
+# not build and REFUSED when the packages did not load (status 2), with the
+# reason on stderr the first time; a status of 1 is a violation, which
+# still measures.
+sessionreach_measure() {
+  run_sessionreach
+  sr_status=$(cat "$sessionreach_dir/status")
+  case "$sr_status" in
+  0 | 1)
+    awk -v k="$1" '$1 == "measure" && $2 == k {print $3; found = 1} END {if (!found) print "NOTFOUND"}' "$sessionreach_dir/out"
+    return 0
+    ;;
+  esac
+  if [ ! -f "$sessionreach_dir/told" ]; then
+    : >"$sessionreach_dir/told"
+    sed 's/^/    /' "$sessionreach_dir/out" >&2
+  fi
+  if [ "$sr_status" = BROKEN ]; then echo BROKEN; else echo REFUSED; fi
+}
+
 # --- source file sets ------------------------------------------------------
 # Production Go: internal/, pkg/, cmd/ minus *_test.go.
 go_prod_files() {
@@ -527,6 +566,12 @@ measure() {
   api_fanout)
     go list -e -f '{{join .Imports "\n"}}' ./internal/server/api 2>/dev/null \
       | grep '^gpuworks\.ai/gpuworks/' | sort -u | grep -c . || true
+    ;;
+  api_route_session_violations | api_routes_unclassified | api_deps_members_unclassified | api_routes_session)
+    # ADR 0126 decision 3: routes whose class toward agent sessions the
+    # reference graph breaks, routes and Deps members without a class, and
+    # the routes classed session. Intent: scripts/arch-constraints.md.
+    sessionreach_measure "$key"
     ;;
   api_deps_fields)
     awk '/^type Deps struct/ {inside=1; next}
@@ -1246,6 +1291,27 @@ tree_forbids ./internal/server/slurmboot 'gpuworks/' 'slurmboot imports nothing 
 tree_forbids ./internal/server/proxyproto 'gpuworks/' 'proxyproto imports nothing from this repository (a leaf: the PROXY protocol parser and listener, ADR 0117; serverconfig imports it)'
 tree_forbids ./internal/server/leaderterm 'gpuworks/' 'leaderterm imports nothing from this repository (a leaf: it runs workers for a term and knows nothing of how leadership is observed)'
 tree_forbids ./internal/server/benchqueue 'gpuworks/' 'benchqueue imports nothing from this repository (a leaf: the queue rule the store and the read model share, ADR 0124)'
+
+# --- agent sessions -----------------------------------------------------------
+# ADR 0126 decision 3: every route keeps its class toward agent sessions
+# (internal/server/api/route_sessions.go) through the reference graph of its
+# handler to the members of Deps (deps_sessions.go); the api package does
+# not import the hub; the gateway's model list and per-key authentication
+# reach no Tunneler. Not a budget: any violation fails, with its path.
+echo "agent sessions (scripts/sessionreach, ADR 0126):"
+run_sessionreach
+sessionreach_status=$(cat "$sessionreach_dir/status")
+if [ "$sessionreach_status" = 0 ]; then
+  echo "  ok: $(grep '^sessionreach:' "$sessionreach_dir/out" | sed 's/^sessionreach: //')"
+else
+  case "$sessionreach_status" in
+  BROKEN) echo "  FAIL: scripts/sessionreach did not build" >&2 ;;
+  1) echo "  FAIL: a route reaches more of the agent sessions than its class allows, or a route or member has no class (go run ./scripts/sessionreach -route 'METHOD /path' prints every path of one route)" >&2 ;;
+  *) echo "  FAIL: scripts/sessionreach could not load the api and proxy packages" >&2 ;;
+  esac
+  grep -v '^measure ' "$sessionreach_dir/out" | sed 's/^/    /' >&2
+  failures=$((failures + 1))
+fi
 
 # --- public wire module ------------------------------------------------------
 # pkg/extapi is a module of its own: the wire formats plugins import without
