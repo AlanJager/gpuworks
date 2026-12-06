@@ -1,6 +1,6 @@
 # ADR 0126: Businesses Answered by the Control Plane Alone Get No Separate High-Availability Guarantee Under Agent Network Events; Routes Among Them That Go Through an Agent Session Are Guaranteed by the Agent-Path Businesses, Guarded by a Route Classification
 
-Date: 2026-12-05 · Status: proposed (the boundary of high-availability verification for the three-member control-plane cluster; awaiting confirmation by the product owner)
+Date: 2026-12-05 · Status: accepted, not yet implemented (the boundary of high-availability verification for the three-member control-plane cluster; accepted by the product owner on 2026-12-06)
 
 ## Background
 
@@ -98,7 +98,7 @@ No new runtime path, state or persisted fact. The check runs only in builds and 
 - Moving the cache-copy retry from `Preparation` to `ModelTransfers` is one code change this decision requires; other fields whose methods span groups (for example `NodeRuntime`) are split the same way first if they are ever passed as a whole.
 - The expectations for the background's "call a session" routes during these two kinds of events belong to the node, deployment, model and image, and diagnostics rows; those rows' cells remain in verification.
 
-<!-- translation-source-sha256: 921c22de4faf437b0ab3880324f4021910f38fb416229f5de71d2bed5ba036ca # ADR 0126: Businesses Answered by the Control Plane Alone Get No Separate High-Availability Guarantee Under Agent Network Events; Routes Among Them That Go Through an Agent Session Are Guaranteed by the Agent-Path Businesses, Guarded by a Route Classification -->
+<!-- translation-source-sha256: 444ae411247abbf18a867c4c10fa1a7c5d4eb9f58ed4c967aa491e5a92edf20b # ADR 0126: Businesses Answered by the Control Plane Alone Get No Separate High-Availability Guarantee Under Agent Network Events; Routes Among Them That Go Through an Agent Session Are Guaranteed by the Agent-Path Businesses, Guarded by a Route Classification -->
 <!-- translation-source-sha256: 48700401e6efa064c80d2c483be1d64ba92bbfdb555336a441715659bac58c39 ## Background -->
 <!-- translation-source-sha256: a581f476c27a72b1bbec407caee2f2844960ce0daf722bc5d57f70cd6961b9cf ## Decision -->
 <!-- translation-source-sha256: 9be9138045bffaba1764575c3bb33e7d8f86922d878816500f32a49e0fe44f3b ## Alternatives Not Adopted -->

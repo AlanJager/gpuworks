@@ -240,7 +240,7 @@ Current limits:
 <!-- translation-source-sha256: d893a7614f922930a0120a0577e4098bee4fbdbc0a805c47575855a11736c20c # Control-Plane Cluster Behaviour and Limits -->
 <!-- translation-source-sha256: 759f9f888c6cdaa0e610709be4e93ac8423ae04edf6c39dc34a64a1eae8fa022 ## Composition -->
 <!-- translation-source-sha256: 1520076bb7abfe13134a4eeef1d67e06cc8d1ba344974a4f3cd6fb61c03c7748 ## Behaviour on Failure -->
-<!-- translation-source-sha256: c8da6c6d2326b199f86d2c47af5cfdbdc644ab679e468ce8052d54b617005c53 ## Limits -->
+<!-- translation-source-sha256: ea0d55a8fe9d1d1109d85c1e2dfe508fb229f252e14dde2aab94b92190cdb792 ## Limits -->
 <!-- translation-source-sha256: c2f8d5fbd3cbf3171d0337be0a9edf922ff6f4157b01f52fabcad183768ac7f9 ## Member Certificates -->
 <!-- translation-source-sha256: 9e89485ec3a2abdb08f0d3078725abc743c57e8b2ccd468f545b1e19926fb1d6 ## Storage Tiers -->
 <!-- translation-source-sha256: c2352b0b1e00b7605de683dc724c53631a00512997c70968dd83fcece19acfcc ## Why the Database Leader Changed: Role Records -->
