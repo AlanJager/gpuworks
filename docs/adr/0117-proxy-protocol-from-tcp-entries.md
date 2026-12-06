@@ -1,6 +1,6 @@
 # ADR 0117: 四层入口用 PROXY protocol 告诉 server 客户端是谁，成员转发显式带上解析好的客户端
 
-日期：2026-12-04 · 状态：提议中（修订 [ADR 0049](0049-expose-trusts-same-host-connector.md) 决策 3；GWKS-643、GWKS-703）
+日期：2026-12-04 · 状态：提议中（修订 [ADR 0049](0049-expose-trusts-same-host-connector.md) 决策 3；GWKS-643、GWKS-703）；2026-12-06 补充（决策 11：在使 server 看到入口地址的入口后面，入口必须经 PROXY protocol 或可信代理的 `X-Forwarded-For` 交出真实的客户端地址，否则所有人共用一个登录限流桶；这是部署要求）产品负责人 2026-12-06 接受
 
 ## 背景
 
@@ -64,6 +64,12 @@ server 有三处要知道客户端是谁：登录失败限流（按客户端地�
     - `cluster.yaml` 增加入口地址列表，由 `cluster install`/`upgrade` 写进每个成员 `server.yaml` 的 `proxy_protocol_from`，加 HAProxy 机器时也走它；
     - 入口部署说明（`control-plane-cluster.md`「用 HAProxy 做入口」）的 server 行改为 `check send-proxy-v2 check-send-proxy`，写清两端要一起开、可以逐台切换（改一台成员并重启、同时改 HAProxy 对应的 server 行并 reload，其余成员照常服务，代价是这台成员上的 agent 重连一次），以及决策 6 的同机限制，删掉"TCP 模式看不到客户端地址"的已知限制；
     - 三成员验收换成真实 HAProxy 入口，逐台切换一次。
+
+11. **入口必须把真实的客户端地址交给 server，这是部署要求（2026-12-06 补充，产品负责人 2026-12-06 接受）。** 登录限流按客户端地址分桶（`ip:` 一个桶，账号名另一个桶，[ADR 0100](0100-account-and-tenant-states.md) 决策 3），地址就是 `auth.ProxyTrust.ClientAddr` 的结果。server（单机或集群成员）放在自己另开连接连 server（或做源地址转换）、使 server 看到的是入口地址的入口（反向代理、负载均衡、转发连接的 VIP）后面时，入口必须用下面两种方式之一交出真实的客户端地址：
+    - 四层入口发 PROXY protocol 头，入口连接 server 时用的源地址列在 `proxy_protocol_from`（`serve --proxy-protocol-from`），决策 1、2；
+    - 七层入口在 `X-Forwarded-For` 里带上客户端，入口的源地址列在 `trusted_proxies`（`serve --trusted-proxies`）。
+
+    两者都没有时，server 看到的客户端都是入口：经这个入口的所有人共用一个限流桶，一个人连续输错密码，其他人的登录也一起被 429 `LOGIN_THROTTLED` 拒绝，退避最长 15 分钟；访问日志的 `client_addr` 也都是入口。这不是产品缺陷，是部署没有满足要求。keepalived 这类只漂移地址、不转发连接的 VIP，以及保留客户端源地址的负载均衡（例如直接路由模式的 LVS），不改变连接的源地址，不需要额外配置；`gpuworks expose` 的连接器与 server 同机，由同机信任覆盖（[ADR 0049](0049-expose-trusts-same-host-connector.md)），同样不需要。产品不另加按入口自动识别客户端的办法：转发头与 PROXY 头只能由列出的来源给出，否则任何人都能冒充任何客户端（决策 4、5）。部署说明写进[生产环境部署](../how-to/deploy-production.md#入口要交出客户端地址)。
 
 ## 取舍
 
