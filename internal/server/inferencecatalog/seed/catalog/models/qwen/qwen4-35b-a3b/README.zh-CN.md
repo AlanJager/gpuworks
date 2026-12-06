@@ -35,6 +35,8 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `w8a8-sglang-ppu-810e-dflash2-tp2-1m` | 平头哥 PPU 810E 96 GB × 2（单机） | 同上，固定两卡张量并行，原生 1M 上下文：KV 池约 295 万 token，并发上限 48 |
 | `w4a8-vllm-ascend-910b-tp2` | 昇腾 910B（A2）64 GB × 2，单机 | 官方 0-day 配方与 0-day 镜像（vLLM-Ascend）：W4A8 权重、N-gram（PLE / Engram）表卸载到主机内存、张量并行 2、MTP 3 个草稿 token、`qwen4` 推理与工具调用解析器、上下文 1M。W4A8 权重仓不带 chat template，模板用一个归档 asset 下发官方模板并显式传 `--chat-template`（归档解到目录，单文件挂载在 udocker 节点上不可靠）。0-day 镜像冷启动约 12 分钟；档位的 `start_timeout_sec` 是 3 小时下限，env 里引擎自己的 `VLLM_ENGINE_READY_TIMEOUT_S=36000` 会把实际等待抬到 36030 s；32 GiB 的 910B4 显存不够，本档不覆盖 |
 | `w4a8-vllm-ascend-910b-tp2-dflash2` | 昇腾 910B（A2）64 GB × 2，单机 | 同一份权重与镜像，把 MTP 换成社区 DFlash2 草稿（`RadixArk/Qwen4-35B-A3B-Dflash2`，BF16，790 MB），每步 7 个草稿 token。0-day 镜像认 `dflash` 方法但对这个模型拒绝、也不给草稿自己的 KV bank，所以模板用一个归档 asset 下发 4 个覆盖文件（上游补丁移植到该镜像）与安装脚本，启动前把 4 个文件覆盖到镜像源码里：逐个核对目标文件仍是该镜像原始摘要（或已是覆盖后的摘要），对不上就让启动失败，不会带着半打补丁的引擎跑起来。草稿作为 `speculative_draft` 组件挂在 `/draft` |
+| `w4a8-vllm-ascend-910c-tp2` | 昇腾 910C（A3）1 颗（2 个 64 GB die） | 官方 A3 配方与 A3 镜像（vLLM-Ascend，`qwen4-35b-a3b-a3`）：W4A8 权重、N-gram 表卸载到主机内存、两个 die 张量并行 2 + 专家并行、MTP 3 个草稿 token、最多 8 路并发、上下文 1M；去掉了多机网卡与 IP 绑定。A3 镜像对这份权重无需额外 chat template |
+| `w4a8-vllm-ascend-910c-tp2-nospec` | 同上 | 同上，不开投机解码、最多 32 路并发，偏吞吐 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -121,7 +123,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 
 ## 国产卡
 
-2026-12-05 昇腾发布 0-day 支持后复测：910B2C 上 W4A8 + MTP 的 `w4a8-vllm-ascend-910b-tp2` 与 W4A8 + DFlash2 的 `w4a8-vllm-ascend-910b-tp2-dflash2` 都已收录，见上表与下方实测。
+2026-12-05 昇腾发布 0-day 支持后复测：910B2C 上 W4A8 + MTP 的 `w4a8-vllm-ascend-910b-tp2` 与 W4A8 + DFlash2 的 `w4a8-vllm-ascend-910b-tp2-dflash2` 都已收录，见上表与下方实测。910C 上 W4A8 + MTP 的 `w4a8-vllm-ascend-910c-tp2` 与不开投机的 `w4a8-vllm-ascend-910c-tp2-nospec` 于 2026-12-06 收录。
 
 ## 实测（昇腾 910B2C 64 GB × 2，W4A8，vLLM-Ascend TP2）
 
@@ -142,3 +144,21 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 上表的 DFlash2 一行是在外层镜像上打 5 个补丁测的。0-day 镜像上只需 4 个覆盖文件（第五个补丁在该镜像里没有对应代码）；这 4 个文件的内容已用与档位同一份镜像 digest 验证（内网 910B4 32 GB × 2，nerdctl 手工容器，只读挂载覆盖）：约 14.5 分钟冷启动到 `/health`，chat 正常（思考文本在 `message.reasoning`），`spec_decode_num_draft_tokens_total / num_drafts_total` = 7.0 个/步；每卡权重 13.97 GiB（目标 + 草稿），KV 9.90 GiB。
 - 这次验证只发了两条短对话（161 个草稿步、草稿接受率 42.6%、接受长度 3.98），样本太小，只作连通性证据，不与上表的 GSM8K 数字比较；1M 上下文与 32 并发沿用外层镜像上的实测，0-day 镜像上的 DFlash2 只在 128K 上下文、16 并发的 32 GiB 卡上跑过。
 - MTP 档的卡上权重按 0-day 镜像实测是每卡 14.13 GiB（含 MTP 头），DFlash2 是每卡 13.97 GiB（目标 + 草稿，草稿没有自己的 lm_head）。
+
+## 实测（昇腾 910C 1 颗，W4A8，vLLM-Ascend TP2）
+
+2026-12-06，1 颗 910C（2 × 64 GB die，驱动 26.0.rc3），udocker 节点，A3 镜像 `qwen4-35b-a3b-a3`。平台评测：对话、代码、数学混合的真实提示词，每档并发跑「并发 × 12」个请求；单用户速度 = 1000 / TPOT P50。
+
+| 档位 | 并发 | 单用户 | 输出吞吐 | TTFT P50 | TPOT P50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MTP（本档 `-910c-tp2`） | 1 | 105.6 tok/s | 78 tok/s | 313 ms | 9.47 ms |
+| | 4 | 78.8 tok/s | 247 tok/s | 372 ms | 12.69 ms |
+| | 8 | 65.1 tok/s | 363 tok/s | 402 ms | 15.37 ms |
+| 不开投机（`-910c-tp2-nospec`） | 1 | 48.3 tok/s | 43 tok/s | 293 ms | 20.69 ms |
+| | 8 | 36.7 tok/s | 249 tok/s | 344 ms | 27.28 ms |
+| | 32 | 24.8 tok/s | 693 tok/s | 358 ms | 40.39 ms |
+
+- MTP 接受长度：真实文本 2.34，GSM8K 2.88。
+- GSM8K（0-shot、开思考、temperature 0）：前 40 题两档都是 38/40；不开投机全部 1,319 题 96.29%，并发 32 整机 472 tok/s。
+- 每 die 权重：MTP 14.16 GiB，不开投机 13.18 GiB。udocker 节点上从部署到就绪约 14 分钟（模型加载 170 s，其余为编译与图捕获）。
+- 这个 A3 镜像对 Qwen4 拒绝 DFlash（只放行自带 MTP 与 n-gram），未收录 DFlash2 档。

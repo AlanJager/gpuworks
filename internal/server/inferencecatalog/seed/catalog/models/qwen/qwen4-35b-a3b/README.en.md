@@ -35,6 +35,8 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `w8a8-sglang-ppu-810e-dflash2-tp2-1m` | T-Head PPU 810E 96 GB × 2 (one node) | The same over exactly two cards with tensor parallel 2 and the native 1M context: a KV pool of about 2.95M tokens and up to 48 running requests |
 | `w4a8-vllm-ascend-910b-tp2` | Two Ascend 910B (A2) 64 GB cards on one node | The vendor 0-day recipe with its 0-day image (vLLM-Ascend): W4A8 weights, the n-gram (PLE / Engram) table offloaded to host RAM, tensor parallel 2, MTP with 3 draft tokens, the `qwen4` reasoning and tool-call parsers, the native 1M context. The W4A8 repository ships no chat template, so the recipe delivers the official one as one archive asset and passes `--chat-template` explicitly (an archive unpacks to a directory; a single-file mount is not reliable on udocker nodes). The 0-day image needs about 12 minutes for a cold start, so `start_timeout_sec` is a three-hour floor; the env's own `VLLM_ENGINE_READY_TIMEOUT_S=36000` raises the effective wait to 36030 s; the 32 GiB 910B4 does not have the memory and is not covered |
 | `w4a8-vllm-ascend-910b-tp2-dflash2` | Two Ascend 910B (A2) 64 GB cards on one node | The same weights and image with the community DFlash2 draft (`RadixArk/Qwen4-35B-A3B-Dflash2`, BF16, 790 MB) instead of MTP, 7 draft tokens per step. The 0-day image knows the `dflash` method but refuses it for this model and gives the drafter no KV bank of its own, so the recipe ships one archive asset with four overlay files (the upstream patches ported to that image) and an installer, and installs them over the image's sources before start: each target must still carry the digest that image ships (or already carry the overlay's), otherwise the start fails instead of running a half-patched engine. The draft is mounted as a `speculative_draft` component on `/draft` |
+| `w4a8-vllm-ascend-910c-tp2` | One Ascend 910C (A3) package (two 64 GB dies) | The vendor A3 recipe with its A3 image (vLLM-Ascend, `qwen4-35b-a3b-a3`): W4A8 weights, the n-gram table offloaded to host memory, tensor parallel 2 plus expert parallel over the two dies, MTP with three draft tokens, up to 8 requests, 1M context; the multi-node NIC and IP bindings are left out. The A3 image needs no extra chat template for this checkpoint |
+| `w4a8-vllm-ascend-910c-tp2-nospec` | Same | The same without speculative decoding and with up to 32 requests: the throughput tier |
 
 ## Measured (RTX PRO 6000 Blackwell Server 96 GB, FP8, vLLM)
 
@@ -121,7 +123,7 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 
 ## Domestic accelerators
 
-On 2026-12-05, after Ascend published 0-day support, we measured again: `w4a8-vllm-ascend-910b-tp2` (W4A8 + MTP on 910B2C) and `w4a8-vllm-ascend-910b-tp2-dflash2` (W4A8 + DFlash2) are now included, see the table above and the measurements below.
+On 2026-12-05, after Ascend published 0-day support, we measured again: `w4a8-vllm-ascend-910b-tp2` (W4A8 + MTP on 910B2C) and `w4a8-vllm-ascend-910b-tp2-dflash2` (W4A8 + DFlash2) are now included, see the table above and the measurements below. The 910C tiers `w4a8-vllm-ascend-910c-tp2` (W4A8 + MTP) and `w4a8-vllm-ascend-910c-tp2-nospec` (no speculation) were added on 2026-12-06.
 
 ## Measured (two Ascend 910B2C 64 GB cards, W4A8, vLLM-Ascend TP2)
 
@@ -141,3 +143,21 @@ On 2026-12-05, after Ascend published 0-day support, we measured again: `w4a8-vl
 - The DFlash2 row above was measured on the outer image with 5 patches. The 0-day image needs only 4 overlay files (the fifth patch has no counterpart there); the content of those four files was verified against the digest the recipe pins (in-house 910B4 32 GB x 2, hand-run nerdctl container with read-only overlay mounts): about 14.5 minutes from cold to `/health`, chat answers (the thinking text arrives in `message.reasoning`), and `spec_decode_num_draft_tokens_total / num_drafts_total` is 7.0 tokens per step; 13.97 GiB of weights per card (target plus draft) and 9.90 GiB of KV cache.
 - That verification sent only two short chats (161 draft steps, 42.6% draft acceptance, acceptance length 3.98): too small to compare with the GSM8K numbers above, it is connectivity evidence only. The 1M context and 32 sequences come from the outer-image measurement; on the 0-day image DFlash2 was run only at 128K context and 16 sequences on 32 GiB cards.
 - Measured on the 0-day image, weights on the card are 14.13 GiB per card with MTP (the MTP head included) and 13.97 GiB per card with DFlash2 (target plus draft; the draft has no lm_head of its own).
+
+## Measured (one Ascend 910C, W4A8, vLLM-Ascend TP2)
+
+2026-12-06, one 910C (two 64 GB dies, driver 26.0.rc3) on a udocker node, A3 image `qwen4-35b-a3b-a3`. Platform benchmark with mixed real-text prompts (chat, code, math), concurrency × 12 requests per point; per-user speed = 1000 / TPOT P50.
+
+| Tier | Concurrency | Per user | Output throughput | TTFT P50 | TPOT P50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MTP (this tier, `-910c-tp2`) | 1 | 105.6 tok/s | 78 tok/s | 313 ms | 9.47 ms |
+| | 4 | 78.8 tok/s | 247 tok/s | 372 ms | 12.69 ms |
+| | 8 | 65.1 tok/s | 363 tok/s | 402 ms | 15.37 ms |
+| No speculation (`-910c-tp2-nospec`) | 1 | 48.3 tok/s | 43 tok/s | 293 ms | 20.69 ms |
+| | 8 | 36.7 tok/s | 249 tok/s | 344 ms | 27.28 ms |
+| | 32 | 24.8 tok/s | 693 tok/s | 358 ms | 40.39 ms |
+
+- MTP acceptance length: 2.34 on real text, 2.88 on GSM8K.
+- GSM8K (0-shot, thinking, temperature 0): both tiers 38/40 on the first 40; the no-speculation tier scores 96.29% on all 1,319 at 472 tok/s (concurrency 32).
+- Weights per die: 14.16 GiB with MTP, 13.18 GiB without. About 14 minutes from deploy to ready on a udocker node (170 s model load, the rest compile and graph capture).
+- This A3 image refuses DFlash for Qwen4 (it admits only the native MTP and n-gram proposers), so no DFlash2 tier is listed.

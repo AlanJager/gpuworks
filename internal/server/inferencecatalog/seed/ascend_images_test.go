@@ -28,6 +28,8 @@ var upstreamAscendImages = map[string]string{
 	"quay.io/ascend/vllm-ascend@sha256:28351d337b7f9367073344240fa4e28d99794d549d577eaf317689950064150a": "910B",
 	// The 0-day Qwen4-35B-A3B recipe, measured on 910B2C and 910B4.
 	"quay.io/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1": "910B",
+	// The qwen4-35b-a3b-a3 tag, the Qwen4-35B-A3B recipe for Atlas A3, measured on 910C.
+	"quay.io/ascend/vllm-ascend@sha256:fd7cf649218cb648b44723623e84264495744a0e076cc737c76e16b25e8a4f82": "910C",
 }
 
 func TestBuiltinAscendSpecsRunReviewedImages(t *testing.T) {
@@ -124,7 +126,7 @@ func TestEvery910CClaimingBuiltInTemplateSelectsAnA3Image(t *testing.T) {
 	}
 	// This exact count audits the current catalog's image-routing contract. It
 	// is deliberately not presented as a count of real-hardware validations.
-	const current910CClaimingTemplates = 111
+	const current910CClaimingTemplates = 113
 	if checked != current910CClaimingTemplates {
 		t.Fatalf("910C-claiming template count = %d, want the reviewed catalog count %d", checked, current910CClaimingTemplates)
 	}
