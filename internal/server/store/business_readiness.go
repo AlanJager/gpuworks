@@ -3,6 +3,10 @@ package store
 import (
 	"context"
 	"time"
+
+	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
 
 // CheckBusinessReads exercises the settings, node and login tables.
@@ -16,7 +20,9 @@ func (s *Store) CheckBusinessReads(ctx context.Context) error {
 		return err
 	}
 	// Store holds mutexes, so this read uses its own value instead of copying s.
-	scoped := &Store{db: s.db.WithContext(ctx)}
+	// A replicated store reads on connections of its own, never behind the
+	// business pool's statements (ADR 0109 decision 14).
+	scoped := &Store{db: s.readinessHandle().WithContext(ctx)}
 	if err := scoped.RequireServingMaintenancePhase(ctx); err != nil {
 		return err
 	}
@@ -40,4 +46,22 @@ func (s *Store) CheckBusinessReads(ctx context.Context) error {
 		return err
 	}
 	return ctx.Err()
+}
+
+// readinessHandle is the handle CheckBusinessReads reads through.
+func (s *Store) readinessHandle() *gorm.DB {
+	if s.readinessDB != nil {
+		return s.readinessDB
+	}
+	return s.db
+}
+
+// DatabaseNodeLeader is what this member's own database node says about its
+// leader (ADR 0109 decision 14); a store without a node of its own always
+// knows one. It does no I/O.
+func (s *Store) DatabaseNodeLeader() cluster.NodeLeader {
+	if s == nil || s.nodeLeader == nil {
+		return cluster.NodeLeader{Known: true}
+	}
+	return s.nodeLeader()
 }
