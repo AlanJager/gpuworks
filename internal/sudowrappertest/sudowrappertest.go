@@ -57,14 +57,21 @@ fi
 exec "$GWKS_REAL_SUDO" $sudo_options LD_LIBRARY_PATH=$LD_LIBRARY_PATH PATH=$PATH scl enable gcc-toolset-9 "$cmd_options"
 `
 
-// realSudoStandIn stands for /usr/bin/sudo with NOPASSWD for the test
-// account: it drops its options, takes VAR=value arguments as environment
-// (as sudo does) and runs the command as the same account. It logs the first
-// argument of each call.
+// realSudoStandIn stands for /usr/bin/sudo for the test account: it parses
+// its options as sudo does (the ones that take a value consume it; with -S it
+// reads the password line from stdin and accepts any), takes VAR=value
+// arguments as environment and runs the command as the same account. It logs
+// the first argument of each call.
 const realSudoStandIn = `#!/bin/sh
 printf '%s\n' "$1" >> "$GWKS_REAL_SUDO_LOG"
 while test "$#" -gt 0; do
-  case "$1" in -*) shift ;; *) break ;; esac
+  case "$1" in
+    -S) IFS= read -r gwks_password || :; shift ;;
+    -p|-u|-g|-h|-C|-D|-R|-r|-T|-t|-U) shift 2 ;;
+    --) shift; break ;;
+    -*) shift ;;
+    *) break ;;
+  esac
 done
 exec env "$@"
 `

@@ -57,7 +57,9 @@ func configureProviderDNS(ctx context.Context, client *ssh.Client, providerKind,
 // sudoProgram is the sudo the remote commands that hand sudo a quoted script
 // run, by absolute path: the sudo first on PATH can be a wrapper script, such
 // as gcc-toolset's on EL8, that empties every argument containing a single
-// quote and so runs `sh -c ”`, which exits 0 having done nothing.
+// quote and so runs an empty script, which exits 0 having done nothing. A
+// host whose only sudo is elsewhere (needsSudo looks on PATH) gets the
+// step's best-effort warning instead.
 const sudoProgram = "/usr/bin/sudo"
 
 // providerDNSDone is the line the resolver command prints once it has written

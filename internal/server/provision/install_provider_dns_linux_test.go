@@ -100,7 +100,7 @@ func TestProviderDNSRunsThroughUsrBinSudoPastAWrapperOnPath(t *testing.T) {
 }
 
 // Through the wrapper (sudo looked up on PATH, as before GWKS-816) the script
-// is emptied: `sh -c ”` exits 0 and writes nothing. The missing closing line
+// is emptied: the empty script exits 0 and writes nothing. The missing closing line
 // turns that into the not-set warning, its evidence naming the cause.
 func TestProviderDNSThroughASudoWrapperWarnsThatItDidNotRun(t *testing.T) {
 	h := newProviderDNSHost(t, true)
@@ -134,18 +134,37 @@ func TestProviderDNSAsRootRunsWithoutSudo(t *testing.T) {
 	}
 }
 
-// The password fallback (no passwordless sudo) goes through /usr/bin/sudo too.
+// The password fallback (no passwordless sudo) goes through /usr/bin/sudo
+// too, the password on sudo's stdin only. The direct write is refused and so
+// is the one under sudo (the stand-in sudo runs as the same account), so the
+// step warns; the warning never carries the password.
 func TestProviderDNSPasswordFallbackUsesUsrBinSudo(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("requires an ordinary caller, for whom a read-only resolv.conf refuses the direct write")
+		t.Skip("requires an ordinary caller, for whom a read-only resolv.conf refuses the write")
 	}
+	const password = "s3cret-sudo-password"
 	h := newProviderDNSHost(t, false)
-	if err := os.Chmod(h.resolv, 0o444); err != nil { // the direct write is refused
+	if err := os.Chmod(h.resolv, 0o444); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = configureProviderDNS(context.Background(), h.client, "compshare", "cn-wlcb", false, "pw")
+	check, ok := configureProviderDNS(context.Background(), h.client, "compshare", "cn-wlcb", false, password)
+	if !ok || check.Status != proto.CheckWarn || check.Code != messages.CheckProviderDNSNotSet {
+		t.Fatalf("check = %+v", check)
+	}
+	if strings.Contains(check.Evidence, password) || strings.Contains(check.Message, password) {
+		t.Fatalf("the warning carries the password: %+v", check)
+	}
+	if !strings.Contains(check.Evidence, "Permission denied") {
+		t.Fatalf("evidence = %q, want the write under sudo refused", check.Evidence)
+	}
 	sent := h.sent()
-	if len(sent) < 2 || !strings.HasPrefix(sent[1], sudoProgram+" -S -p '' sh -c ") {
-		t.Fatalf("commands = %q, want the fallback through %s", sent, sudoProgram)
+	if len(sent) < 2 || !strings.HasPrefix(sent[1], sudoProgram+" -S -p '' sh -c ") || strings.Contains(strings.Join(sent, "\n"), password) {
+		t.Fatalf("commands = %q, want the fallback through %s without the password", sent, sudoProgram)
+	}
+	if calls := h.Calls(t, h.RealLog); calls != "-S\n" {
+		t.Fatalf("real sudo calls = %q", calls)
+	}
+	if calls := h.Calls(t, h.WrapperLog); calls != "" {
+		t.Fatalf("the wrapper on PATH ran: %q", calls)
 	}
 }
