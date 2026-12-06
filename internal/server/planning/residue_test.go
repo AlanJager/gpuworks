@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/estimate"
 	"gpuworks.ai/gpuworks/internal/server/lifecycle"
 	"gpuworks.ai/gpuworks/internal/server/sleep"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -169,6 +170,32 @@ func TestL1SleepIsRefusedWhenTheHostCannotHoldTheWeights(t *testing.T) {
 	insts, _ = st.InstancesForDeployment(dep.ID)
 	if refusal := L1HostMemoryRefusal(st, dep, insts, host(1<<30, 64<<30)); refusal != nil {
 		t.Fatalf("an already sleeping instance was charged again: %+v", refusal)
+	}
+}
+
+// The host check counts the weights the instance's launch was resolved with
+// (here a template component brings 40 GiB of model weights to 56 GiB), the
+// same figure the memory limit check and the skipped prewarm use; the
+// model's size stands in for a row without a record, and a host that holds
+// the model alone but not the launch's total is refused.
+func TestL1HostCheckCountsTheLaunchWeights(t *testing.T) {
+	st, node, dep := residueFixture(t, 40<<30, "bfloat16")
+	host := func(string) (int64, int64, bool) { return 52 << 30, 64 << 30, true }
+	insts, err := st.InstancesForDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refusal := L1HostMemoryRefusal(st, dep, insts, host); refusal != nil {
+		t.Fatalf("40 GiB of model weights onto 52 GiB free (4 GiB headroom) refused without a record: %+v", refusal)
+	}
+	record := ScheduleRecord{Breakdown: estimate.Breakdown{WeightBytes: 56 << 30}}.Encode()
+	if err := st.DB().Model(&store.Instance{}).Where("uuid = ?", "residue-1").Update("schedule_expl", record).Error; err != nil {
+		t.Fatal(err)
+	}
+	insts, _ = st.InstancesForDeployment(dep.ID)
+	refusal := L1HostMemoryRefusal(st, dep, insts, host)
+	if refusal == nil || refusal.Code != sleep.CodeHostMemoryInsufficient || refusal.Params["need_gib"] != "56.0" || refusal.Params["node"] != node.DisplayName() {
+		t.Fatalf("56 GiB launched onto 52 GiB free = %+v", refusal)
 	}
 }
 

@@ -89,7 +89,7 @@ Sleep state after recreation depends on the sleep scope:
 
 ## Host Memory Check Before L1 Sleep
 
-L1 moves weights into host memory. Before sleeping, the platform estimates the weights to move for the instances about to sleep on each node (each rank of a multi-node replica counts its share) and compares them with the node's most recently reported available memory. If the need exceeds the available memory minus the headroom, it refuses; the headroom is the larger of 5% of total host memory and 4 GiB. The refusal is 409 `SLEEP_HOST_MEMORY_INSUFFICIENT` with the parameters `node`, `need_gib`, and `available_gib`; use L2 instead. A node with no recent host memory observation is not judged, and the decision is left to you.
+L1 moves weights into host memory. Before sleeping, the platform estimates the weights to move for the instances about to sleep on each node (the weight total the instance's launch was scheduled with, including runtime weights and template components; each rank of a multi-node replica counts its share) and compares them with the node's most recently reported available memory. If the need exceeds the available memory minus the headroom, it refuses; the headroom is the larger of 5% of total host memory and 4 GiB. The refusal is 409 `SLEEP_HOST_MEMORY_INSUFFICIENT` with the parameters `node`, `need_gib`, and `available_gib`; use L2 instead. A node with no recent host memory observation is not judged, and the decision is left to you.
 
 An engine that has already slept at L1 once is not counted. On its first L1 sleep vLLM copies the weights into pinned host memory and keeps that memory afterwards, awake as well, without returning it to the system; the platform does an L1 prewarm right after a sleepable instance starts (except one whose memory limit cannot hold an L1 sleep, see below), so the memory is held from startup and already excluded from the available memory the node reports. Counting the weights again would count the same memory twice and refuse sleeps that need no new memory. The agent reports this after the prewarm or an L1 sleep succeeds; when an instance gets a new process (rebuilt or restarted) it is counted again until its own prewarm completes. An older agent that does not report it is still counted by its weights.
 
@@ -193,7 +193,7 @@ When one instance fails to sleep, only its own desired state and any still-activ
 <!-- translation-source-sha256: 511172006e1d718c4b0d3f3fc2ecc3ca4a89a385af612e4795a5042b9a8f6cf4 ## Put an Entire Deployment to Sleep -->
 <!-- translation-source-sha256: 45afaf25004af0333ea370473277c050e99ca8c4f4015bdb1d758c4824877e63 ## Confirming That a Deployment Is Asleep -->
 <!-- translation-source-sha256: 3e697c28a82b270cdf215faccd830bc1a833ea07fee25e8f82dc565389bc11cd ## Partial Sleep: Replicas and PD Roles -->
-<!-- translation-source-sha256: 487cf8a9fe10fe798040139a6ab6aebe87c773386ecab26d02943e2760a53ae9 ## Host Memory Check Before L1 Sleep -->
+<!-- translation-source-sha256: 5094299b8e76a6614cbae1adf38e9c6d3943e3b9ed5a8a25005262e9c9cb175b ## Host Memory Check Before L1 Sleep -->
 <!-- translation-source-sha256: 1597a6f000b1b1c5d8f42ded63c2d100532c260f72b37797b576b0e65a67fd80 ## What the GPU Can Do After Sleep -->
 <!-- translation-source-sha256: 429e30b3456894eaaa49950c7f2247b237aeff858d8b490f82b263077d603105 ## Wake -->
 <!-- translation-source-sha256: e43452f23297cd87ce66ba2d6952f265c267943b3aa767277380afb1e7dd74ed ### Wait or Yield When It Does Not Fit -->
