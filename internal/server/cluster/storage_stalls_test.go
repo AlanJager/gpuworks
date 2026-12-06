@@ -277,3 +277,13 @@ func TestStorageStallsLeaveOutAClusterUpgrade(t *testing.T) {
 		t.Fatalf("over minutes after the wait: %+v, want firing on three", got)
 	}
 }
+
+func TestADatabaseConfigFilesStallsIntoTheWindowItNamesElseTheProcessWindow(t *testing.T) {
+	if got := (DatabaseConfig{}).stallWindow(); got != processStorageStalls {
+		t.Fatalf("a configuration naming no window files into %p, want the process window %p", got, processStorageStalls)
+	}
+	own, _, _ := newTestStalls(t)
+	if got := (DatabaseConfig{stalls: own}).stallWindow(); got != own {
+		t.Fatalf("a configuration naming its window files into %p, want %p", got, own)
+	}
+}
