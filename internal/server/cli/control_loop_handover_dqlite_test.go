@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -248,6 +249,7 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 		t.Fatal(err)
 	}
 	t.Logf("%s leads; the watched deployment runs %v", leader.name, before.uuids(watched))
+	logLoad(t, "before the event")
 	since := time.Now()
 	drained := map[*clusterServeMember]int{}
 	for _, m := range c.members {
@@ -266,6 +268,7 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 	next := c.leadership(t, nil, 3*time.Minute)
 	c.ledAt = time.Now()
 	t.Logf("%s leads after the event", next.name)
+	logLoad(t, "after the event")
 	if ev.moves && next == leader {
 		c.dumpTerms(t)
 		t.Fatalf("%s still leads after %s", leader.name, ev.name)
@@ -443,4 +446,14 @@ func engineRange(t *testing.T) proto.PortRange {
 	t.Helper()
 	start, end := testenv.ReserveEnginePorts(t)
 	return proto.PortRange{Start: start, End: end}
+}
+
+// logLoad logs the host's load averages, so a run whose timing a load spike
+// spoiled can be told from its own log. A missing /proc/loadavg logs
+// nothing.
+func logLoad(t *testing.T, when string) {
+	t.Helper()
+	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
+		t.Logf("host load %s: %s", when, strings.Join(strings.Fields(string(raw))[:3], " "))
+	}
 }
