@@ -191,9 +191,12 @@ func (h *Host) ProvideFeatures(src featuregate.Source) error {
 // LimitPlatform makes src the answer for how far the whole server is
 // available (api.PlatformLimiter): read-only refuses every change and keeps
 // serving reads and the data plane; locked serves reads as well and refuses
-// the data plane too. This module's own routes are served under either. At most one module limits the server;
-// without one it is never limited. src runs on every request and must
-// answer from a snapshot: one atomic load, no I/O, no lock, no allocation.
+// the data plane too. Full access with PlatformLimit.Growth (growth
+// refused, ADR 0131) refuses only the growth writes and serves everything
+// else. This module's own routes are served under any limit. At most one
+// module limits the server; without one it is never limited. src runs on
+// every request and must answer from a snapshot: one atomic load, no I/O,
+// no lock, no allocation.
 func (h *Host) LimitPlatform(src api.PlatformLimiter) error {
 	if h.reg.closed {
 		return ErrHostClosed

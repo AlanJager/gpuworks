@@ -10,9 +10,10 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// PlatformLimiter answers how far the whole server is available right now.
-// A separately built server registers one (app.Host.LimitPlatform); the
-// community server has none and never limits itself.
+// PlatformLimiter answers how far the whole server is available right now:
+// fully (possibly refusing growth, PlatformLimit.Growth), read-only or
+// locked. A separately built server registers one (app.Host.LimitPlatform);
+// the community server has none and never limits itself.
 //
 // It runs on every request, so it answers from a snapshot it swaps
 // atomically: one atomic load, no I/O, no lock and no allocation.
@@ -22,14 +23,18 @@ type PlatformLimiter interface {
 
 // PlatformLimit is a PlatformLimiter's answer.
 type PlatformLimit struct {
-	// Access is featuregate.Full (nothing is limited), ReadOnly (reads and
-	// the data plane are served, changes are refused) or Locked (reads are
+	// Access is featuregate.Full (nothing is limited, unless Growth is set:
+	// then only the growth writes are refused), ReadOnly (reads and the
+	// data plane are served, changes are refused) or Locked (reads are
 	// served; the data plane and changes are refused). Hidden is not an
 	// answer for a whole server and reads as Locked, so the zero value
-	// refuses.
+	// refuses. Whether a limit refuses anything is Refusal() != nil, not
+	// Access != Full.
 	Access featuregate.Access
-	// Notice is the refusal to return instead of the core's own, built
-	// when the snapshot changed; nil uses the core's.
+	// Notice is the refusal to return instead of the core's own while
+	// Access is ReadOnly or Locked, built when the snapshot changed; nil
+	// uses the core's. A limit that refuses growth alone carries its code
+	// on Growth, not here.
 	Notice *messages.ProductError
 	// Link is the console page where an administrator lifts the limit;
 	// the console's notice opens it. Empty for none.
