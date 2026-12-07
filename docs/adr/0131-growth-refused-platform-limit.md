@@ -100,8 +100,8 @@
      - 控制台清单的 `growth_refused`。
      - `automation` 受限时跳过定时扩容、照常缩容并记事件。
    - **契约测试**：`internal/testenv/extmodule/contract_growth_test.go` 的 `TestGrowthWritesAreRefusedWhileGrowthIsRefused` 经真实 server 运行。
-     - 增长写入被拒且存储不变：新建、克隆、启动、重启部署与副本，扩容，编辑调大副本数，添加节点，接入材料。
-     - 非增长写入写进了存储：新建用户、注册模型、改路由策略、改设置、建 API key、停止、删除、缩容、原卡唤醒、`apply: none` 的编辑。
+     - 增长写入被拒且存储不变：新建、克隆、启动、重启部署，扩容与副本数不变的 `replicas`，编辑调大副本数，添加节点，恢复调度，接入材料。副本的重启由核心的 `TestGrowthWritesOnTheWire` 覆盖。
+     - 非增长写入写进了存储：注册模型、改路由策略、改设置、建 API key、停止、删除、缩容、停止调度、原卡唤醒、`apply: none` 的编辑。开源核心没有新建用户的路由；用户的写入经扩展路由，按决策 5 放行，在决策 6 的钉住清单里以扩展路由那一行为代表。
      - `/v1` 照常。
      - 设限的扩展依赖这个测试钉住的行为。
 

@@ -100,8 +100,8 @@ The limiting party stops the latter with a scheduling holder. While limited, the
      - `growth_refused` in the console manifest.
      - Under a limit, `automation` skips scheduled scale-ups, still runs scale-downs, and records the event.
    - **Contract test**: `TestGrowthWritesAreRefusedWhileGrowthIsRefused` in `internal/testenv/extmodule/contract_growth_test.go` runs against a real server.
-     - Growth writes are refused and the store is unchanged: creating, cloning, starting and restarting deployments and replicas, scaling up, edits that raise the replicas, adding nodes, enrollment material.
-     - Writes that are not growth reach the store: creating a user, registering a model, changing the routing policy, changing a setting, creating an API key, stopping, deleting, scaling down, waking on the original cards, and an edit with `apply: none`.
+     - Growth writes are refused and the store is unchanged: creating, cloning, starting and restarting deployments, `replicas` that scale up or keep the count, edits that raise the replicas, adding nodes, uncordoning, enrollment material. Restarting a replica is covered by the core's `TestGrowthWritesOnTheWire`.
+     - Writes that are not growth reach the store: registering a model, changing the routing policy, changing a setting, creating an API key, stopping, deleting, scaling down, cordoning, waking on the original cards, and an edit with `apply: none`. The open-source core has no route that creates a user; user writes go through extension routes, served by decision 5 and represented by the extension route's row in the pinned list of decision 6.
      - `/v1` is served.
      - A limiting extension relies on the behaviour this test pins.
 
@@ -142,7 +142,7 @@ Implemented: `PlatformLimit.Growth` and `Refusal`, `platformGrowthWrites` and it
 
 <!-- translation-source-sha256: 75de308fb9fbecbaccac0b4c6674f2746a6b69d899d1081a7a02cbed0f6b40aa # ADR 0131: The Whole Server Can Refuse Only Growth: `PlatformLimit.Growth` and a Closed List of Growth Writes -->
 <!-- translation-source-sha256: 4ae6792d247f0dadd0be5cfb3a535a7d65de560733f128d0a70deea83e499678 ## Background -->
-<!-- translation-source-sha256: c5cbf1a8e87deb911c7197bb52af41e43f6dedfe69d803d6d30f4e8348f11f45 ## Decision -->
+<!-- translation-source-sha256: 203d52cf782f336bd49f09beae6de3fd4ddffbbdb7e7e0a96e7bd68e73c1431c ## Decision -->
 <!-- translation-source-sha256: 83a5f4f1781c36d274fcc4e3693079a1267f81bf966f578983c87a6e3fa27d8d ## Extension level -->
 <!-- translation-source-sha256: 6f2b9278dbd4cdf1908b3c0bbb7034b73433da65e37f553f3807f8f98fced7dd ## Trade-offs -->
 <!-- translation-source-sha256: f0bdc34170b7a95adfb794c47292b79ca2e23a20c7cfbaf4bc33e5dd1f43d22d ## Consequences -->

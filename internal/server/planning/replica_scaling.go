@@ -50,12 +50,15 @@ func (s Scaling) writeReplicaUnits(id uint, patch store.ReplicaUnitsPatch) error
 }
 
 // writePlacement writes a PD deployment's placement, fenced as
-// writeReplicaUnits is.
-func (s Scaling) writePlacement(id uint, placement, nodeIDs string, nodeID uint) error {
+// writeReplicaUnits is. An operator's write happens only while the stored
+// placement is still from, the one its request was judged against
+// (store.ErrStateChanged otherwise, ADR 0131 decision 3); the scheduling
+// controller's is fenced by its scheduling generation.
+func (s Scaling) writePlacement(id uint, from, placement, nodeIDs string, nodeID uint) error {
 	if s.Scheduling {
 		return s.Store.ScheduleDeploymentPlacement(context.Background(), id, placement, nodeIDs, nodeID)
 	}
-	return s.Store.SetDeploymentPlacement(id, placement, nodeIDs, nodeID)
+	return s.Store.SetDeploymentPlacement(id, from, placement, nodeIDs, nodeID)
 }
 
 // ScaleErrorKind is what a scaling failure is, for the caller's response:
@@ -232,7 +235,7 @@ func (s Scaling) ApplyPDUpdate(dep *store.Deployment, current *PDPlacement, upda
 		primary = nodeIDs[0]
 	}
 	nodeIDsJSON, _ := json.Marshal(nodeIDs)
-	if err := s.writePlacement(dep.ID, encoded, string(nodeIDsJSON), primary); err != nil {
+	if err := s.writePlacement(dep.ID, dep.Placement, encoded, string(nodeIDsJSON), primary); err != nil {
 		return nil, err
 	}
 	return next, nil

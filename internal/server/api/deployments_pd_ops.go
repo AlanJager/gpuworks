@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 
@@ -62,6 +63,17 @@ func (a *apiHandlers) updatePD(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next, err := a.scaling().ApplyPDUpdate(dep, placement.PD, planning.PDUpdate{Mode: req.Mode, Roles: req.Roles, KVLoadFailure: req.KVLoadFailure, Fallback: req.Fallback})
+	// The write happens only while the placement is still the one read and
+	// judged here; another write in between is answered as the replica
+	// count's is, to be read again and retried.
+	if errors.Is(err, store.ErrStateChanged) {
+		writeProductError(w, http.StatusConflict, ErrorReplicasChanged, "the replicas changed since the request was read; read them again", nil)
+		return
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
 	if err != nil {
 		writeScaleErr(w, err)
 		return

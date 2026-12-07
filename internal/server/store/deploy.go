@@ -255,13 +255,29 @@ func (s *Store) HealthCheckedDeployments() ([]Deployment, error) {
 }
 
 // SetDeploymentPlacement replaces a deployment's placement and node list,
-// the two columns a PD deployment's per-role scaling changes (ADR 0028).
-func (s *Store) SetDeploymentPlacement(id uint, placement, nodeIDs string, nodeID uint) error {
-	err := setDeploymentPlacement(s.db, id, placement, nodeIDs, nodeID)
-	if err == nil {
-		s.Bus.PublishChange("deployment", uintKey(id), "placement")
+// the two columns a PD deployment's per-role scaling changes (ADR 0028),
+// only while the stored placement is still from, the one the caller read
+// and judged the change against (ADR 0131 decision 3): a placement another
+// write changed meanwhile is ErrStateChanged and writes nothing, and a
+// deployment deleted meanwhile is ErrNotFound.
+func (s *Store) SetDeploymentPlacement(id uint, from, placement, nodeIDs string, nodeID uint) error {
+	res := s.db.Model(&Deployment{}).Where("id = ? AND placement = ?", id, from).
+		Updates(map[string]any{"placement": placement, "node_ids": nodeIDs, "node_id": nodeID})
+	if res.Error != nil {
+		return res.Error
 	}
-	return err
+	if res.RowsAffected == 0 {
+		var n int64
+		if err := s.db.Model(&Deployment{}).Where("id = ?", id).Count(&n).Error; err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return ErrStateChanged
+	}
+	s.Bus.PublishChange("deployment", uintKey(id), "placement")
+	return nil
 }
 
 // UpdateInstanceDesiredState replaces the serialized desired state for an
