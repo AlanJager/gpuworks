@@ -1,6 +1,6 @@
 # ADR 0131：整台服务端可以只禁止增长：`PlatformLimit.Growth` 与增长写入的封闭清单
 
-日期：2026-12-07 · 状态：提议中（GWKS-732），未实施；补充[扩展点](../dev/extensions.md#整台-server-的可用性)里整台服务端可用性的路由分类，与 [ADR 0091](0091-reducing-writes-under-a-platform-limit.md) 一起读
+日期：2026-12-07 · 状态：已接受，已实施（GWKS-732）；补充[扩展点](../dev/extensions.md#整台-server-的可用性)里整台服务端可用性的路由分类，与 [ADR 0091](0091-reducing-writes-under-a-platform-limit.md) 一起读
 
 ## 背景
 
@@ -138,4 +138,4 @@
 
 ## 实施状态
 
-未实施。实施时同改[扩展点](../dev/extensions.md#整台-server-的可用性)、[API 参考](../reference/api.md)与 `CONTEXT.md`。第一个使用方是企业版的授权模块：超额时禁止增长。
+已实施：`PlatformLimit.Growth` 与 `Refusal`，`platformGrowthWrites` 及其判断方式，守卫的增长分支，编辑与 PD 在处理函数里与存储的比较（`planning.EditGrows`、`planning.PDUpdateGrows`），`automation` 的跳过与 `SCHEDULE_ACTION_SKIPPED` 事件，控制台清单的 `growth_refused` 与提示，全量钉住清单 `platform_limit_growth_routes_test.go`，核心测试与契约测试 `TestGrowthWritesAreRefusedWhileGrowthIsRefused`，以及[扩展点](../dev/extensions.md#整台-server-的可用性)、[API 参考](../reference/api.md)与 `CONTEXT.md` 的说明。第一个使用方是企业版的授权模块：超额时禁止增长。
