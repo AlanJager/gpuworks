@@ -688,12 +688,12 @@ macOS 忽略 `no_systemd`。
 | POST | `/api/v1/models/{id}/download/cancel` | 取消指定存储的模型下载（`storage_id`，本地存储另带 `node_uuid`）；保留已下载数据以供重试 | JWT |
 | POST | `/api/v1/models/{id}/copy` | 在两个位置之间复制模型文件：`source`/`target` 各为 `{storage_id, node_uuid?}`；同一节点能读源写目标时本机复制，否则节点间直传；源与目标为同一位置返回 400，共享存储按存储 ID 判定（忽略节点）；离线或不可写等状态冲突仍返回 409 | JWT |
 | POST | `/api/v1/models/{id}/nodes/{uuid}/cache/retry` | 重试失败的 NFS Cache 复制（`preparation.retryable=true`），请求体 `{storage_id}`，接受返回 202。非失败任务、节点未连接、容量不足、旧任务未确认退出或并发变化返回 409 `MODEL_CACHE_RETRY_BLOCKED` | JWT |
-| DELETE | `/api/v1/models/{id}/storages/{storage_id}` | 从共享存储删除模型文件（及 NFS 加缓存的各节点缓存），返回 `{"deleted","size_bytes","files_kept"?}`；别的 gpuworks 在用时 409 `STORAGE_SHARED_BY_OTHER_CONTROL_PLANES`，`?force=1` 强制。本安装的控制面身份读不出或存不进时不删除、不问节点：与数据库的连接断开回 503（可重试），其他数据库错误回 500。导入来的目录删除前重新检查，已不是一个完整模型（如强制导入的上级目录）时只删记录、保留文件，`files_kept` 为 true；检查失败时返回 409，什么都不删 | JWT(admin) |
+| DELETE | `/api/v1/models/{id}/storages/{storage_id}` | 从共享存储删除模型文件（及 NFS 加缓存的各节点缓存），返回 `{"deleted","size_bytes","files_kept"?}`；别的 gpuworks 在用时 409 `STORAGE_SHARED_BY_OTHER_CONTROL_PLANES`，`?force=1` 强制。本安装的控制面身份读不出或存不进时不删除、不问节点：与数据库的连接断开回 503（可重试），其他数据库错误回 500。导入来的目录删除前经一个能检查的可写节点重新检查，已不是一个完整模型（如强制导入的上级目录）时只删记录、保留文件，`files_kept` 为 true；目录已不在时只删记录；可写节点都是老 agent 时返回 409 `AGENT_UPGRADE_REQUIRED`，检查失败时返回 409，都什么都不删 | JWT(admin) |
 | POST | `/api/v1/models/{id}/register-path` | 将节点已有路径登记为该模型的本地文件 | JWT |
 | POST | `/api/v1/models/{id}/nodes/{uuid}/sync` | 从显式选定的源节点做节点间直传同步（`source_node`、可选 `rate_limit_kib_s`；不带源节点时沿用失败记录的源节点重试） | JWT |
 | POST | `/api/v1/models/{id}/nodes/{uuid}/sync/probe` | 测试源节点到目标节点的直连握手，不传字节 | JWT |
 | POST | `/api/v1/models/{id}/nodes/{uuid}/sync/cancel` | 取消节点间同步 | JWT |
-| DELETE | `/api/v1/models/{id}/nodes/{uuid}` | 驱逐节点上的模型文件（本地存储或节点缓存，`?storage_id=` 指定存储）（拒绝有活跃 deployment 占用的节点），返回 `{"logical_bytes","physical_bytes","files_kept"?}`；该路径上进行中的下载先被取消并等其结束，返回后可立即重新下载。登记或导入来的目录删除前重新检查，已不是一个完整模型（如强制登记的上级目录）时只删记录、保留文件，`files_kept` 为 true；检查失败时返回 409，什么都不删 | JWT(admin) |
+| DELETE | `/api/v1/models/{id}/nodes/{uuid}` | 驱逐节点上的模型文件（本地存储或节点缓存，`?storage_id=` 指定存储）（拒绝有活跃 deployment 占用的节点），返回 `{"logical_bytes","physical_bytes","files_kept"?}`；该路径上进行中的下载先被取消并等其结束，返回后可立即重新下载。登记或导入来的目录删除前重新检查，已不是一个完整模型（如强制登记的上级目录）时只删记录、保留文件，`files_kept` 为 true；目录已不在时只删记录；节点是老 agent 时返回 409 `AGENT_UPGRADE_REQUIRED`，检查失败时返回 409，都什么都不删 | JWT(admin) |
 
 自动下载、复制及部署获取在同一存储、同一节点上为不同模型保留独立目录。空 `revision` 仍表示来源的默认分支，与显式 `main` 是不同身份；若历史默认目录已被另一模型占用，新副本使用带 `-model-<模型ID>` 后缀的目录，重试保留该目录。节点回报绝对路径后仍检查占用；后缀目录也被占用时拒绝写入，下载、复制和同步接口返回 409 `MODEL_FILE_PATH_OCCUPIED`（`storage_id`、`path`、`model_id`）。既有副本不会自动搬迁，手动登记仍使用调用方指定的目录；该检查不识别不同存储定义或符号链接指向同一物理目录的情况。
 

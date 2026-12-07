@@ -317,14 +317,14 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	remove := true
+	removal := removeDir
 	if mf != nil && a.d.CallNode != nil && operatorDirectory(mf) {
-		if remove, err = a.holdsOneModel(r.Context(), node.UUID, mf.Path, 0); err != nil {
+		if removal, err = a.operatorDirRemoval(r.Context(), node.UUID, mf.Path, 0); err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
 		}
 	}
-	if mf != nil && a.d.CallNode != nil && remove {
+	if mf != nil && a.d.CallNode != nil && removal == removeDir {
 		if _, err := a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": mf.Path}); err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
@@ -341,7 +341,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.ModelFileEviction{LogicalBytes: result.LogicalBytes, PhysicalBytes: result.PhysicalBytes, FilesKept: !remove})
+	writeJSON(w, http.StatusOK, dto.ModelFileEviction{LogicalBytes: result.LogicalBytes, PhysicalBytes: result.PhysicalBytes, FilesKept: removal == keepDir})
 }
 
 // deleteModelInStorage removes a model from a shared storage: the one copy
@@ -398,28 +398,18 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 			map[string]any{"control_planes": inUse, "storage": storage.Name})
 		return
 	}
-	node, err := a.storageWriteNode(storage)
+	// An operator's directory is removed only through a writer that
+	// inspected it; any other directory through the first writer.
+	removal := removeDir
+	var node *store.Node
+	if operatorDirectory(row) {
+		node, removal, err = a.storageOperatorDirRemoval(r.Context(), storage, row)
+	} else {
+		node, err = a.storageWriteNode(storage)
+	}
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
-	}
-	remove := true
-	if operatorDirectory(row) {
-		state, err := a.d.Store.StorageNodeStateFor(storage.ID, node.ID)
-		if err != nil {
-			writeErr(w, http.StatusConflict, err)
-			return
-		}
-		host, ok := store.SharedHostPath(state.Path, row.Path)
-		if !ok {
-			writeProductError(w, http.StatusConflict, ErrorStorageUnavailableOnNode, "cannot resolve the model directory on the storage's write node",
-				map[string]any{"storage": storage.Name, "node": node.UUID})
-			return
-		}
-		if remove, err = a.holdsOneModel(r.Context(), node.UUID, host, storage.ID); err != nil {
-			writeErr(w, http.StatusConflict, err)
-			return
-		}
 	}
 	// Node caches of an nfs_cache storage go first: they are this control
 	// plane's own and must not outlive the authoritative copy.
@@ -436,7 +426,7 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 			}
 		}
 	}
-	if remove {
+	if removal == removeDir {
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
 		if _, err := a.d.CallNode(ctx, node.UUID, proto.RPCStorageRemove, proto.StorageRemoveParams{StorageID: storage.ID, RelPath: row.Path}); err != nil {
@@ -448,7 +438,7 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.StorageModelDeleted{Deleted: row.Path, SizeBytes: row.SizeBytes, FilesKept: !remove})
+	writeJSON(w, http.StatusOK, dto.StorageModelDeleted{Deleted: row.Path, SizeBytes: row.SizeBytes, FilesKept: removal == keepDir})
 }
 
 func (a *apiHandlers) storageWriteNode(storage *store.Storage) (*store.Node, error) {

@@ -10,8 +10,16 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
+
+// agentRefusal is an agent's coded refusal as the hub hands it on: a product
+// error wrapping the proto.RPCError (hub.remoteRPCError).
+func agentRefusal(code, detail string) error {
+	coded := proto.RPCErrorFromWire(code, detail, nil)
+	return messages.WrapProductError(code, detail, nil, coded)
+}
 
 func TestDirectoryRemovalRechecksOperatorFilesBeforeDeleting(t *testing.T) {
 	for _, target := range []string{"node", "storage"} {
@@ -19,15 +27,24 @@ func TestDirectoryRemovalRechecksOperatorFilesBeforeDeleting(t *testing.T) {
 			name, acquisition, state string
 			inspect, remove          bool
 			inspectErr               error
+			// gone: the directory is no longer there, so only the record goes.
+			gone bool
+			// code is the refusal's code when the record stays.
+			code string
 		}{
-			{"incomplete registered directory keeps files", proto.ModelAcquireRegistered, proto.MFRegistered, true, false, nil},
-			{"incomplete imported directory keeps files", proto.ModelAcquireImported, proto.MFPresent, true, false, nil},
-			{"complete directory is removed", proto.ModelAcquireRegistered, proto.MFRegistered, true, true, nil},
-			{"download skips inspection", proto.ModelAcquireDownload, proto.MFPresent, false, true, nil},
-			{"copy skips inspection", proto.ModelAcquireCopy, proto.MFPresent, false, true, nil},
-			{"absent operator row skips inspection", proto.ModelAcquireImported, proto.MFAbsent, false, true, nil},
-			{"older agent removes files", proto.ModelAcquireImported, proto.MFPresent, true, true, proto.UnknownRPCMethod(proto.RPCModelInspectDir)},
-			{"inspection error keeps record", proto.ModelAcquireRegistered, proto.MFRegistered, true, false, errors.New("inspection unavailable")},
+			{name: "incomplete registered directory keeps files", acquisition: proto.ModelAcquireRegistered, state: proto.MFRegistered, inspect: true},
+			{name: "incomplete imported directory keeps files", acquisition: proto.ModelAcquireImported, state: proto.MFPresent, inspect: true},
+			{name: "complete directory is removed", acquisition: proto.ModelAcquireRegistered, state: proto.MFRegistered, inspect: true, remove: true},
+			{name: "download skips inspection", acquisition: proto.ModelAcquireDownload, state: proto.MFPresent, remove: true},
+			{name: "copy skips inspection", acquisition: proto.ModelAcquireCopy, state: proto.MFPresent, remove: true},
+			{name: "absent operator row skips inspection", acquisition: proto.ModelAcquireImported, state: proto.MFAbsent, remove: true},
+			{name: "older agent removes nothing and asks for an upgrade", acquisition: proto.ModelAcquireImported, state: proto.MFPresent, inspect: true,
+				inspectErr: proto.UnknownRPCMethod(proto.RPCModelInspectDir), code: messages.ErrorAgentUpgradeRequired},
+			{name: "inspection error keeps record", acquisition: proto.ModelAcquireRegistered, state: proto.MFRegistered, inspect: true, inspectErr: errors.New("inspection unavailable")},
+			{name: "vanished registered directory drops the record", acquisition: proto.ModelAcquireRegistered, state: proto.MFRegistered, inspect: true,
+				inspectErr: agentRefusal(proto.ErrorPathNotFound, "stat /models/custom: no such file or directory"), gone: true},
+			{name: "missing imported directory drops the record", acquisition: proto.ModelAcquireImported, state: proto.MFMissing, inspect: true,
+				inspectErr: agentRefusal(proto.ErrorPathNotFound, "stat /mnt/gpuworks/team-nfs/custom: no such file or directory"), gone: true},
 		} {
 			t.Run(target+"/"+tc.name, func(t *testing.T) {
 				r := newSaveToRig(t)
@@ -97,9 +114,13 @@ func TestDirectoryRemovalRechecksOperatorFilesBeforeDeleting(t *testing.T) {
 					t.Fatalf("RPCs = %v, want %v (response %d %s)", calls, wantCalls, w.Code, w.Body)
 				}
 				got, err := r.st.ModelFileAt(store.FileRef{ModelID: row.ModelID, NodeID: row.NodeID, StorageID: row.StorageID})
-				if tc.inspectErr != nil && !tc.remove {
+				if tc.inspectErr != nil && !tc.gone {
 					if w.Code != http.StatusConflict || err != nil || got.ID != row.ID || got.State != row.State || got.Path != row.Path {
 						t.Fatalf("inspection error: response %d %s, row %+v, err %v", w.Code, w.Body, got, err)
+					}
+					var refusal struct{ Code string }
+					if err := json.Unmarshal(w.Body.Bytes(), &refusal); err != nil || tc.code != "" && refusal.Code != tc.code {
+						t.Fatalf("refusal = %s (%v), want code %q", w.Body, err, tc.code)
 					}
 					return
 				}
@@ -111,8 +132,8 @@ func TestDirectoryRemovalRechecksOperatorFilesBeforeDeleting(t *testing.T) {
 					t.Fatal(err)
 				}
 				kept, present := body["files_kept"]
-				if tc.remove && present || !tc.remove && string(kept) != "true" {
-					t.Fatalf("remove=%v, files_kept=%s", tc.remove, kept)
+				if (tc.remove || tc.gone) && present || !tc.remove && !tc.gone && string(kept) != "true" {
+					t.Fatalf("remove=%v gone=%v, files_kept=%s", tc.remove, tc.gone, kept)
 				}
 			})
 		}
@@ -148,5 +169,87 @@ func TestDeleteModelInStorageWithoutAMountPathKeepsTheImportedRow(t *testing.T) 
 	}
 	if _, err := r.st.ModelFileByID(row.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A forced import may have gone through a newer agent while the storage's
+// first writer still runs an older one: the deletion inspects, and removes,
+// through a writer that can inspect, and removes nothing when none can.
+func TestStorageDeletionInspectsThroughAWriterThatCan(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		newerAgent bool
+		// unresolved: the first writer reports no mount path, so the
+		// directory cannot be named there and it is skipped uninspected.
+		unresolved bool
+	}{
+		{name: "second writer inspects and removes", newerAgent: true},
+		{name: "no writer can inspect", newerAgent: false},
+		{name: "writer without a mount path is skipped", newerAgent: true, unresolved: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newSaveToRig(t)
+			if tc.unresolved {
+				if err := r.st.ApplyStorageStatus(r.node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{
+					{ID: r.nfs.ID, State: proto.StorageStateReady, Writable: true},
+				}}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				r.nfsState(t, proto.StorageStateReady, true)
+			}
+			second, err := r.st.RegisterNode("gpu-b", store.HashToken("b"), "gpu-b")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.st.ApplyStorageStatus(second.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{
+				{ID: r.nfs.ID, State: proto.StorageStateReady, Path: "/mnt/gpuworks/team-nfs", Writable: true},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			row, err := r.st.UpsertModelFile(&store.ModelFile{ModelID: r.model.ID, StorageID: r.nfs.ID,
+				Path: "custom", State: proto.MFPresent, Acquisition: proto.ModelAcquireImported})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var inspected, removedBy []string
+			router, token := modelEvictionRouter(t, r.st, func(_ context.Context, uuid, method string, params any) (json.RawMessage, error) {
+				switch method {
+				case proto.RPCStoragePeers:
+					return json.RawMessage(`{"peers":[]}`), nil
+				case proto.RPCModelInspectDir:
+					inspected = append(inspected, uuid)
+					if uuid == r.node.UUID || !tc.newerAgent {
+						return nil, proto.UnknownRPCMethod(proto.RPCModelInspectDir)
+					}
+					return inspectionAnswer(t, "/mnt/gpuworks/team-nfs/custom", 4096, recognizedReport), nil
+				case proto.RPCStorageRemove:
+					removedBy = append(removedBy, uuid)
+					return json.RawMessage(`{}`), nil
+				}
+				t.Fatalf("unexpected RPC %s to %s", method, uuid)
+				return nil, nil
+			})
+			w := modelEvictionRequest(t, router, token, fmt.Sprintf("/api/v1/models/%d/storages/%d", r.model.ID, r.nfs.ID))
+			want := []string{r.node.UUID, second.UUID}
+			if tc.unresolved {
+				want = want[1:]
+			}
+			if !reflect.DeepEqual(inspected, want) {
+				t.Fatalf("inspected through %v, want %v (response %d %s)", inspected, want, w.Code, w.Body)
+			}
+			_, rowErr := r.st.ModelFileByID(row.ID)
+			if tc.newerAgent {
+				if w.Code != http.StatusOK || !reflect.DeepEqual(removedBy, []string{second.UUID}) || !errors.Is(rowErr, store.ErrNotFound) {
+					t.Fatalf("response %d %s, removed by %v, row err %v", w.Code, w.Body, removedBy, rowErr)
+				}
+				return
+			}
+			var refusal struct{ Code string }
+			if err := json.Unmarshal(w.Body.Bytes(), &refusal); err != nil || w.Code != http.StatusConflict ||
+				refusal.Code != messages.ErrorAgentUpgradeRequired || len(removedBy) != 0 || rowErr != nil {
+				t.Fatalf("response %d %s, removed by %v, row err %v", w.Code, w.Body, removedBy, rowErr)
+			}
+		})
 	}
 }

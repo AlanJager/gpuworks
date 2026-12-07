@@ -30,7 +30,7 @@ func (a *apiHandlers) inspectModelDir(ctx context.Context, nodeUUID, dir string,
 	}
 	raw, err := a.d.CallNode(ctx, nodeUUID, proto.RPCModelInspectDir, params)
 	if errors.Is(err, proto.ErrRPCUnknownMethod) {
-		return modelmetadata.DirInspection{}, messages.WrapProductError(messages.ErrorAgentUpgradeRequired, "upgrade the agent on this node to register a model directory", nil, err)
+		return modelmetadata.DirInspection{}, messages.WrapProductError(messages.ErrorAgentUpgradeRequired, "upgrade the agent on this node to inspect a model directory", nil, err)
 	}
 	if err != nil {
 		return modelmetadata.DirInspection{}, err

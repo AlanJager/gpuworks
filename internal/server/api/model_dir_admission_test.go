@@ -165,10 +165,12 @@ func TestEntryPointsAdmitThroughTheDirectoryCheck(t *testing.T) {
 		disk   []modelmetadata.Finding
 		force  bool
 		admit  bool
+		// forceable is the refusal's literal wire param.
+		forceable string
 	}{
-		{"ordinary unverified component", unverifiedReport, nil, false, false},
-		{"forced unverified component", unverifiedReport, nil, true, true},
-		{"forced empty directory", modelmetadata.Report{}, []modelmetadata.Finding{empty}, true, false},
+		{"ordinary unverified component", unverifiedReport, nil, false, false, `"forceable":true`},
+		{"forced unverified component", unverifiedReport, nil, true, true, ""},
+		{"forced empty directory", modelmetadata.Report{}, []modelmetadata.Finding{empty}, true, false, `"forceable":false`},
 	} {
 		for _, entrance := range []string{"local", "path", "storage"} {
 			t.Run(c.name+"/"+entrance, func(t *testing.T) {
@@ -214,8 +216,8 @@ func TestEntryPointsAdmitThroughTheDirectoryCheck(t *testing.T) {
 					t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 				}
 				if refused {
-					if !strings.Contains(w.Body.String(), messages.ErrorModelDirectoryRejected) {
-						t.Fatalf("refusal without its code: %s", w.Body.String())
+					if !strings.Contains(w.Body.String(), `"code":"`+messages.ErrorModelDirectoryRejected+`"`) || !strings.Contains(w.Body.String(), c.forceable) {
+						t.Fatalf("refusal without its code or %s: %s", c.forceable, w.Body.String())
 					}
 					after, _ := r.st.ListModels()
 					files, _ := r.st.ModelFilesForModel(r.model.ID)

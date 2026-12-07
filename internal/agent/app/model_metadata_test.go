@@ -93,3 +93,30 @@ func TestStorageMetadataReconstructsComponentOwnership(t *testing.T) {
 		t.Fatal("storage metadata parsing escaped mount")
 	}
 }
+
+// A directory that is gone is coded PATH_NOT_FOUND, locally and on a
+// storage, so the server drops a deleted model's record instead of refusing
+// for good; a directory that is there but escapes the mount is not.
+func TestInspectingAVanishedDirectoryIsPathNotFound(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+	if _, err := (&NodeRuntime{}).OnRPC(context.Background(), proto.RPCModelInspectDir, mustRaw(t, map[string]string{"path": gone})); !errors.Is(err, proto.ErrPathNotFound) {
+		t.Fatalf("local inspection of a vanished directory: %v, want PATH_NOT_FOUND", err)
+	}
+	r := newStorageTestRuntime(t)
+	root := t.TempDir()
+	r.applyStorages([]proto.StorageTask{{ID: 2, Name: "models", Type: proto.StorageSharedDir, Path: root}})
+	<-r.storage.trigger
+	r.checkStorages(context.Background(), true)
+	_, err := r.OnRPC(context.Background(), proto.RPCModelInspectDir, mustRaw(t, map[string]any{"path": filepath.Join(root, "gone"), "storage_id": 2}))
+	var coded *proto.RPCError
+	if !errors.As(err, &coded) || coded.Code != proto.ErrorPathNotFound || coded.Params["path"] != filepath.Join(root, "gone") {
+		t.Fatalf("storage inspection of a vanished directory: %v, want PATH_NOT_FOUND with its path", err)
+	}
+	outside := t.TempDir()
+	writeModel(t, outside, "weights")
+	for _, path := range []string{outside, filepath.Join(outside, "gone"), root} {
+		if _, err := r.OnRPC(context.Background(), proto.RPCModelInspectDir, mustRaw(t, map[string]any{"path": path, "storage_id": 2})); err == nil || errors.Is(err, proto.ErrPathNotFound) {
+			t.Fatalf("inspection of %s, not under the mount: %v, want a refusal that is not PATH_NOT_FOUND", path, err)
+		}
+	}
+}

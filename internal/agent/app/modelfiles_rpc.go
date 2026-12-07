@@ -34,22 +34,42 @@ func (n *NodeRuntime) rpcInspectModelDir(ctx context.Context, params json.RawMes
 		return nil, fmt.Errorf("path is required")
 	}
 	if p.StorageID == 0 {
-		return modelscan.InspectDir(ctx, "", p.Path)
+		result, err := modelscan.InspectDir(ctx, "", p.Path)
+		if err != nil {
+			return nil, inspectDirError(p.Path, err)
+		}
+		return result, nil
 	}
 	root, _, err := n.storageWork().readyMount(p.StorageID)
 	if err != nil {
 		return nil, err
 	}
+	// Only a path under this node's mount can be "not found" there: one the
+	// server built from a stale mount path is refused, not reported gone.
+	if !pathWithin(root, p.Path) || filepath.Clean(root) == p.Path {
+		return nil, fmt.Errorf("path %s is outside storage %d", p.Path, p.StorageID)
+	}
 	var result modelmetadata.DirInspection
+	// storageDo returns fn's error unchanged when fn finishes, and its own
+	// when the mount does not answer; result is read only after success.
 	err = n.storageDo(p.StorageID, "parse_metadata", 50*time.Second+n.storageTimeouts().scanGrace, func() error {
 		var err error
 		result, err = modelscan.InspectDir(ctx, root, p.Path)
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, inspectDirError(p.Path, err)
 	}
 	return result, nil
+}
+
+// inspectDirError codes a directory that is not there as PATH_NOT_FOUND, so
+// the server can tell "nothing left to delete" from "could not look".
+func inspectDirError(path string, err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return &proto.RPCError{Code: proto.ErrorPathNotFound, Message: err.Error(), Params: map[string]any{"path": path}}
+	}
+	return err
 }
 
 // validateModelDir is the finished-model-directory check; modelscan owns it so

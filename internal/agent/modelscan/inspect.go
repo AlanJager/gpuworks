@@ -16,8 +16,15 @@ import (
 // (absent, not a directory, unreadable, outside root), never that it is not a
 // model: what the server may register is decided from the findings.
 func InspectDir(ctx context.Context, root, dir string) (modelmetadata.DirInspection, error) {
+	// Stat first, so an absent directory is reported as fs.ErrNotExist.
+	info, err := os.Stat(dir)
+	if err != nil {
+		return modelmetadata.DirInspection{}, err
+	}
+	if !info.IsDir() {
+		return modelmetadata.DirInspection{}, fmt.Errorf("path is not a directory: %s", dir)
+	}
 	var report modelmetadata.Report
-	var err error
 	if root != "" {
 		report, err = ParseMetadataWithin(ctx, root, dir)
 	} else {
@@ -25,13 +32,6 @@ func InspectDir(ctx context.Context, root, dir string) (modelmetadata.DirInspect
 	}
 	if err != nil {
 		return modelmetadata.DirInspection{}, err
-	}
-	info, err := os.Stat(dir)
-	if err != nil {
-		return modelmetadata.DirInspection{}, err
-	}
-	if !info.IsDir() {
-		return modelmetadata.DirInspection{}, fmt.Errorf("path is not a directory: %s", dir)
 	}
 	contents, err := readModelDir(dir)
 	if err != nil {
