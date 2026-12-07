@@ -207,7 +207,9 @@
       "confirmOk": "Restart",
       "cancel": "Cancel",
       "started": "Restart requested",
-      "failed": "Failed to restart: {{detail}}"
+      "failed": "Failed to restart: {{detail}}",
+      "outdated_one": "{{count}} instance still runs the configuration from before {{time}}; a restart (replacing every replica) applies it.",
+      "outdated_other": "{{count}} instances still run the configuration from before {{time}}; a restart (replacing every replica) applies it."
     },
     "retry": {
       "exhausted": "A replica stopped being rebuilt after {{attempts}} failed attempts: {{reason}}",
@@ -586,6 +588,7 @@
     },
     "diagnoseButton": "AI Diagnosis",
     "previousAttempt": "Previous attempt",
+    "outdatedConfig": "Earlier configuration",
     "commandMode": {
       "manual": "Manual command"
     },

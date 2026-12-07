@@ -76,6 +76,7 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 		DistGroup: d.DistGroup, DistRole: d.DistRole, NNodes: d.NNodes, NodeRank: d.NodeRank,
 		MasterAddr: d.MasterAddr, MasterPort: d.MasterPort,
 		RoutingPolicy: policy, StartTimeoutSec: d.StartTimeoutSec, RestartRequestedAt: utcTimePtr(d.RestartRequestedAt),
+		LaunchConfigChangedAt: utcTimePtr(d.LaunchConfigChangedAt), OutdatedInstances: planning.OutdatedInstances(d, insts),
 	}
 	out.ExtraArgs = d.ExtraArgs
 	out.TokenizeEnabled = !d.TokenizeDisabled
@@ -335,6 +336,7 @@ func replicaFields(out *dto.Instance, dep *store.Deployment, view replicaView, i
 	}
 	out.CanSleepAlone = planning.InstanceSleepRefusal(dep, match, in, true) == nil
 	out.CanWakeAlone = planning.InstanceSleepRefusal(dep, match, in, false) == nil
+	out.LaunchConfigOutdated = planning.LaunchConfigOutdated(dep, in)
 }
 
 func (a *apiHandlers) instanceDTOFrom(rows deployment.Rows, in *store.Instance) dto.Instance {

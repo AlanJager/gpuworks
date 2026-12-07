@@ -1,6 +1,6 @@
 # ADR 0128: Record When the Launch Configuration Changed, Derive "Instances Still Run an Earlier Configuration" from It, and Let an Edit with No Changes Restart Lagging Instances
 
-Date: 2026-12-07 · Status: Proposed (GWKS-740; the product owner chose option A on 2026-12-07, accepted on merge), not yet implemented
+Date: 2026-12-07 · Status: Accepted (GWKS-740; the product owner chose option A and merged it on 2026-12-07), implemented
 
 ## Context
 
@@ -91,7 +91,7 @@ This is a definition problem: "saved but not applied" is a state the model allow
 - **Console.** RTL tests for the notice's display and action (with and without lagging instances) and for the edit dialog's options when nothing changed.
 - **Migration.** Tests as in decision 6.
 
-<!-- translation-source-sha256: 1b08982db203a4bd09c2ad55efa3b0f87618fad314b4c66444628ac45288d835 # ADR 0128: Record When the Launch Configuration Changed, Derive "Instances Still Run an Earlier Configuration" from It, and Let an Edit with No Changes Restart Lagging Instances -->
+<!-- translation-source-sha256: 7e4cb4deec0aa5fcd0cbccdad679ae8c2026085076d9d7609310ec0776616eef # ADR 0128: Record When the Launch Configuration Changed, Derive "Instances Still Run an Earlier Configuration" from It, and Let an Edit with No Changes Restart Lagging Instances -->
 <!-- translation-source-sha256: 149ac7b883932affaa14395c0a6ac4c390a210d6303408caa3f23d216b4a097d ## Context -->
 <!-- translation-source-sha256: 2ea2c02dfb5387df7961851054d294660c0769ee6bbeb496f0dcf35ee94dbb1f ## Decision -->
 <!-- translation-source-sha256: 64a138266132a08e0e1ad04f32c2ff1e20c0316e1efab307b888269e5d9d9f18 ## Consequences -->
