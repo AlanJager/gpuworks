@@ -595,7 +595,7 @@ The `GPUWORKS_FLEET_NODES=200` churn case runs an untagged single server (with `
 - **Raft progress per member** (decision 16, step 2h):
   - The cluster package, untagged: the answer is decoded from literal bytes, covering a normal answer, a wrong version, an id that is not the member asked, a state out of range, `last_applied` above `commit_index`, extra or missing words, a failure answer (the real gateway's `DQLITE_PARSE` 1005) and an answer over the size bound; the request bytes are asserted word by word; timeout and cancellation.
   - The cluster package, `dqlite` tag, real helper: three members each answer, with matching ids and states, and the followers name the leader; with one follower's database process stopped, its question gets no answer (unknown, not 0); after writes on the leader, the leader's commit index C is above that follower's `last_applied` from before it stopped; once it is started again, its own answer reaches `last_applied` ≥ C within a bound.
-  - The app package, tagged: the report's "Raft progress" section and `ClusterObservation` come from the same observation: a member whose port is not open is not asked, one asked that does not answer, a refusal, an answer that is not the asked member's, no member certificate and a normal answer, one line each with matching reason codes; the members are asked at once (two members that each wait for the other's question to arrive both answer); the "Leader commit index" line.
+  - The app package, tagged: the report's "Raft progress" section and `ClusterObservation` come from the same observation: a member whose port is not open is not asked, one asked that does not answer, a refusal, an answer that is not the asked member's, no member certificate and a normal answer, one line each with matching reason codes; the members are asked at once (three members that each answer only once all three questions have arrived all answer); the "Leader commit index" line.
 
 ## Implementation
 
@@ -628,6 +628,6 @@ Once this ADR is merged it is implemented in decision 8's steps, one PR per step
 <!-- translation-source-sha256: 5f6b8389940fbf3607733b679b1d883cfafd02ce5f96ca8f9e0a6c011cf46e72 ## Rejected alternatives -->
 <!-- translation-source-sha256: f9590f4ef7850b6cc14736f8a02a3550758c8be014956e25ae907e3ea651a414 ## Trade-offs -->
 <!-- translation-source-sha256: 82997a325ee4100b2aa05f6cdae63f2438dc7671a30b8648c36a41c2745f2184 ## Cost (at 1000 nodes / 3000 instances) -->
-<!-- translation-source-sha256: 2474c5055313facf3aadb6280c913894c4a33586a82971821ca5c5822195fd0a ## Verification -->
+<!-- translation-source-sha256: de7c4e3b28a72f29ea1236de8d3a00eece91496c190244a4558f22d76f14ae8e ## Verification -->
 <!-- translation-source-sha256: ba8500aaa23c5b9a7f5e03e4a8a671c80564db0a1b767a16ba4f527a9a4ac618 ## Implementation -->
 <!-- translation-source-sha256: ee6059009313e5e7cccceb904a177b6d0728f8b02e375101f870a9be8a769cf1 ## Consequences -->

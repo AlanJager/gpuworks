@@ -595,7 +595,7 @@
 - **按成员的 Raft 进度**（决策 16，第 2h 步）：
   - cluster 包，不带标签：回答按字面字节解码，覆盖正常、版本不对、id 不是所问的成员、状态越界、`last_applied` 大于 `commit_index`、多余或缺少的字、失败回答（按真实网关的 `DQLITE_PARSE` 1005）、超出上限；请求的字节逐字断言；超时与取消。
   - cluster 包，带 `dqlite` 标签、真实 helper：三个成员各自回答，id 与状态对得上，follower 回答的 leader 是 leader；停掉一个 follower 的数据库进程，它的问题回答不了（unknown，不是 0）；在 leader 上写入，读到 leader 的提交索引 C 大于这个 follower 停止前的 `last_applied`；重新启动它，在上界内读到它自己回答的 `last_applied` ≥ C。
-  - app 包，带标签：报告的「Raft progress」一节与 `ClusterObservation` 出自同一份观察：端口不通不问、问了不回答、拒绝、回答不是所问成员的、没有成员证书、正常回答各一行，原因代码对得上；各成员同时问（两个成员互相等对方的问题到达时都能回答）；「Leader commit index」一行。
+  - app 包，带标签：报告的「Raft progress」一节与 `ClusterObservation` 出自同一份观察：端口不通不问、问了不回答、拒绝、回答不是所问成员的、没有成员证书、正常回答各一行，原因代码对得上；各成员同时问（三个成员各自等到三个问题都到达才回答，全都答得上）；「Leader commit index」一行。
 
 ## 实施
 
