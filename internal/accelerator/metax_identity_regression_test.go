@@ -22,3 +22,20 @@ func TestMetaXIdentityFromModelAndAliases(t *testing.T) {
 		t.Errorf("explicit vendor lost: %s", got)
 	}
 }
+
+// The bound kernel module is read from the sysfs driver symlink, whose name
+// the host reports uppercase. Pin both spellings so neither is dropped as a
+// duplicate, and pin the near misses that must stay unattributable.
+func TestMetaXAcceleratorDriverNames(t *testing.T) {
+	const vendorID = 0x9999
+	for _, driver := range []string{"metax", "METAX"} {
+		if !IsVendorAcceleratorDriver(vendorID, driver) {
+			t.Errorf("IsVendorAcceleratorDriver(%#x, %q) = false, want true", vendorID, driver)
+		}
+	}
+	for _, driver := range []string{"", "MetaX", "metax_drv", "mxc", "mxcd", " metax", "vfio-pci", "pci-stub"} {
+		if IsVendorAcceleratorDriver(vendorID, driver) {
+			t.Errorf("IsVendorAcceleratorDriver(%#x, %q) = true, want false", vendorID, driver)
+		}
+	}
+}
