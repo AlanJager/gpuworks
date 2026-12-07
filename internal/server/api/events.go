@@ -22,6 +22,19 @@ var nodeStatusWindow = 5 * time.Second
 // announced and cut the stream before its next event.
 var streamAuthRecheck = time.Second
 
+// streamKeepalive is how often an open stream sends a ping event. The console
+// treats a stream that has delivered no frame for about two of these as dead
+// and reconnects at once: a connection that hangs without a reset, as after
+// the control-plane address moves to another member, otherwise stays silent
+// until TCP gives up. The ping is a named event, not an SSE comment, because
+// an EventSource never shows comments to the page.
+var streamKeepalive = 2 * time.Second
+
+// pingFrame is the keepalive on the wire. Its data is an empty object like
+// every other event's, so a client that parses each event's data as JSON
+// reads it too.
+var pingFrame = []byte("event: ping\ndata: {}\n\n")
+
 // events streams change notifications to the UI over Server-Sent Events.
 // The UI re-fetches affected resources on each event (events carry no payload),
 // which keeps the stream tiny and the client logic idempotent.
@@ -37,15 +50,21 @@ func (a *apiHandlers) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
+	// A buffering reverse proxy would hold the pings back and the console
+	// would take the stream for dead.
+	w.Header().Set("X-Accel-Buffering", "no")
 
 	sub := a.d.Bus.Subscribe(128) // all topics
 	defer sub.Close()
 
-	// Prime the client so it does an initial fetch on connect.
+	// Prime the client so it does an initial fetch on connect, and show it at
+	// once that this stream sends keepalives (the console only watches for
+	// silence on a stream that has sent a ping).
 	writeSSE(w, "node", map[string]string{"reason": "connected"})
+	_, _ = w.Write(pingFrame)
 	fl.Flush()
 
-	ticker := time.NewTicker(20 * time.Second)
+	ticker := time.NewTicker(streamKeepalive)
 	defer ticker.Stop()
 	authTicker := time.NewTicker(streamAuthRecheck)
 	defer authTicker.Stop()
@@ -91,8 +110,8 @@ func (a *apiHandlers) events(w http.ResponseWriter, r *http.Request) {
 			writeSSE(w, "node", map[string]string{"key": "", "reason": store.NodeChangeStatus})
 			fl.Flush()
 		case <-ticker.C:
-			// Keepalive comment frame.
-			_, _ = w.Write([]byte(": ping\n\n"))
+			// One write and one flush per tick: nothing here reads the store.
+			_, _ = w.Write(pingFrame)
 			fl.Flush()
 		}
 	}

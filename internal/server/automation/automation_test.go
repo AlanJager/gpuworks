@@ -293,6 +293,23 @@ func TestAScheduledReplicaCountIsApplied(t *testing.T) {
 	}
 }
 
+// An order cut short because another member's leadership term has begun
+// (ErrOrderCut: the nodes it picked were refused as a stale scheduling
+// generation) is not recorded as failed, and the claimed occurrence is not
+// carried out again (GWKS-785).
+func TestAScheduledOrderCutByANewTermIsNotRecordedAsFailed(t *testing.T) {
+	w := newFakeWorld()
+	start := time.Date(2026, 10, 26, 9, 0, 30, 0, shanghai)
+	w.schedules = []Schedule{{ID: 1, DeploymentID: 7, Action: "replicas", Replicas: 4, Weekdays: AllWeekdays, Minute: 9 * 60, Location: shanghai, LastFiredAt: start.Add(-time.Hour)}}
+	w.scaleErr = fmt.Errorf("%w: scheduling generation changed", ErrOrderCut)
+	e, _ := newEvaluator(w, start)
+	e.Tick()
+	e.Tick()
+	if !slices.Equal(w.orders, []string{"replicas 7=4"}) || len(w.events) != 0 {
+		t.Fatalf("orders %v events %v, want the order once and no event", w.orders, w.events)
+	}
+}
+
 // A PD deployment's replicas order names its role: the count goes to that
 // role, the timeline event carries the role, and a refusal is recorded with
 // the role and its code.

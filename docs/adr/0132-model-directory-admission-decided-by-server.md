@@ -1,4 +1,4 @@
-# ADR 0129: 模型目录登记由 server 按 agent 报告的事实判定，force 按拒绝清单放行，越过的发现只记日志，删除登记目录前重新检查，不保留 `model.register_path`
+# ADR 0132: 模型目录登记由 server 按 agent 报告的事实判定，force 按拒绝清单放行，越过的发现只记日志，删除登记目录前重新检查，不保留 `model.register_path`
 
 日期：2026-12-07 · 状态：提议中（GWKS-199）
 

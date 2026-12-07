@@ -432,7 +432,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		return nil, fmt.Errorf("background workers: %w", err)
 	}
 	handler := a.apiRouter(apiDeps, cfg.sessionPolicy(proxies))
-	a.scaleReplicas = planning.Scaling{Store: st, Resolve: networks.Resolve, Online: h.Online, UCXNetlinkHang: h.UCXNetlinkHang}.ScaleScheduled
+	a.scaleReplicas = planning.Scaling{Store: st, Resolve: networks.Resolve, Online: h.Online, UCXNetlinkHang: h.UCXNetlinkHang, Scheduling: true}.ScaleScheduled
 	handler = businessChain(proxies, log, cfg.DataDir, cfg.experienceGuard(handler))
 	handler = publicHandler(handler, a.memberHandler, notServedAnswer(proxies, log, cfg.DataDir), generation)
 

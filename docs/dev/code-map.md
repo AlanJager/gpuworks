@@ -192,6 +192,7 @@
 - `l3/`（`-tags=docker`，容器级）、
 - `l4/`（`-tags=cloudgpu,<provider>`，云/真机；`l4/cmd/` 含 `cleanup-leaked`、`prepare-compshare-golden`、`prepare-aliyun-golden`、`ascend-nerdctl-verify`）、
 - `fake-engine/` / `fake-model/`（fake 引擎镜像与 tiny 模型）、
+- `fake-modelhub/` / `fake-digitalocean/`（真机测试用的独立进程：Hugging Face/ModelScope 镜像站与 DigitalOcean API 的 fake，后者的实现在 `internal/testenv/fakedigitalocean`、Go 测试可在进程内启动；不进发布包）、
 - `ocifixture`（确定性合成 OCI 镜像，覆盖硬链接/软链接/whiteout/opaque dir/大 layer 等 Dockerfile 表达不了的边界）、
 - `runtime-wrapper-*`（runtime 包装镜像）、
 - `e2e/`（Playwright Python 脚本，真 Chrome 跑 Playground/推理目录验收，只属于显式 gpu3/L4 job，不进离线 suite）。

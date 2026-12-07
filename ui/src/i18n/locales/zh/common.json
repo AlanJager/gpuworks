@@ -955,6 +955,7 @@
     "PEER_TRANSFER_QUERY_INVALID": "请指定一个非空、最多 128 个字符的传输 ID。",
     "PEER_RELAY_BUSY": "管理节点中继暂时繁忙，请稍后重试；已选择的源节点会保留。",
     "PEER_TRANSFER_CANCELED": "节点间传输已取消。可重试原来源或选择下载。",
+    "PEER_TRANSFER_INTERRUPTED": "协调这次节点间传输的管理服务在完成前停止，源节点或本节点没有及时重新连上。可重试原来源或选择下载。",
     "PEER_DIRECT_CONNECT_FAILED": "源节点连不上该节点，未能复制。原因：{{reason}}",
     "IMAGE_REFETCH_FAILED": "重新获取失败，该节点保留原有镜像。原因：{{reason}}",
     "ACCELERATOR_PARTITION_CONTRACT_INVALID": "{{vendor}} 只接受自身的整卡 dGPU 后端。",
@@ -1682,17 +1683,6 @@
   },
   "serverStorageFull": {
     "at": "服务端主机的磁盘已满，本次操作未能保存：数据目录 {{path}} 所在磁盘剩余 {{available}}（共 {{total}}）。请清理这块磁盘后重试。"
-  },
-  "acceleratorFeature": {
-    "unsupported": "{{vendor}} 不支持{{feature}}。请关闭此能力或选择其他加速卡。",
-    "names": {
-      "engine_sleep": "引擎休眠",
-      "multi_node": "多机推理",
-      "pipeline_parallelism": "流水线并行",
-      "data_parallelism": "数据并行",
-      "prefill_decode_disaggregation": "PD 解耦",
-      "kv_disk_tier": "KV 磁盘层"
-    }
   },
   "feedback": {
     "requestFailed": "请求失败，请重试。"
