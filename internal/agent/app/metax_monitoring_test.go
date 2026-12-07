@@ -53,7 +53,7 @@ func TestMetaXDoctorReportsVendorFindingWithoutRuntimeClaim(t *testing.T) {
 	var report proto.DoctorReport
 	doctorAccelerators(context.Background(), &report, prober)
 	text := renderDoctorText(report)
-	for _, want := range []string{"VENDOR_HEALTH_FAULT", "vendor-reported card fault", "reason = ECC fault", "mx-smi -L"} {
+	for _, want := range []string{"VENDOR_HEALTH_FAULT", "the vendor tool reports an alarm or critical fault", "reason = ECC fault", "mx-smi -L"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("doctor output lacks %q: %s", want, text)
 		}
