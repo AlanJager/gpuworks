@@ -104,6 +104,28 @@ type ClusterObservedMember struct {
 	// Stalls is its warning when the answer is ClusterStallsWarning.
 	StorageStalls ClusterStallsState
 	Stalls        *ClusterMemberStalls
+	// RaftProgress is the member's own Raft progress as its database node
+	// answered it (docs/adr/0109-member-serving-state.md decision 16); nil
+	// when the member was not asked or gave no answer, and
+	// RaftProgressUnknown then says why. It is never a zero standing in for
+	// an unknown.
+	RaftProgress        *ClusterRaftProgress
+	RaftProgressUnknown string
+}
+
+// ClusterRaftProgress is what one member's database node answered about its
+// own Raft progress, and when the answer arrived on the observing member's
+// clock. Commit is the highest entry the node knows to be committed, Stored
+// the last entry on its own disk and Applied the last entry applied to its
+// state machine; Leader is the leader the node knows, 0 for none. A member
+// has caught up with a confirmed write once its Applied reaches the leader's
+// commit index read after that write.
+type ClusterRaftProgress struct {
+	ObservedAt time.Time
+	// State is "unavailable", "follower", "candidate" or "leader".
+	State                   string
+	Term, Leader            uint64
+	Commit, Stored, Applied uint64
 }
 
 // ClusterStallsState is a member's answer to the storage stall question.

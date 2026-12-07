@@ -62,6 +62,7 @@ func (s clusterStatus) observation() ClusterObservation {
 			m.Database, m.Listener = peer.database, peer.enrollment
 			m.StorageStalls, m.Stalls = stallsOf(peer.stalls)
 		}
+		m.RaftProgress, m.RaftProgressUnknown = s.progressOf(member.id)
 		o.Members = append(o.Members, m)
 	}
 	sort.SliceStable(o.Members, func(i, j int) bool { return o.Members[i].Address < o.Members[j].Address })
@@ -81,4 +82,19 @@ func localListener(state string) string {
 	default:
 		return "not observed"
 	}
+}
+
+// progressOf is a member's Raft progress as the observation's values.
+func (s clusterStatus) progressOf(id uint64) (*ClusterRaftProgress, string) {
+	p, ok := s.progress[id]
+	if !ok {
+		return nil, "not asked"
+	}
+	if !p.known {
+		return nil, p.unknown
+	}
+	return &ClusterRaftProgress{
+		ObservedAt: p.observedAt, State: p.progress.State, Term: p.progress.Term, Leader: p.progress.Leader,
+		Commit: p.progress.Commit, Stored: p.progress.Stored, Applied: p.progress.Applied,
+	}, ""
 }

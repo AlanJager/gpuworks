@@ -1,0 +1,159 @@
+//go:build linux && dqlite
+
+package cluster
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"testing"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+)
+
+// Each member's own database node answers its own Raft progress, and a
+// follower that fell behind while its database process was stopped is seen
+// catching up (docs/adr/0109-member-serving-state.md decision 16). Needs the
+// helper built with the progress patch:
+//
+//	GPUWORKS_DQLITE_BIN=/path/to/gpuworks-dqlite go test -tags dqlite -run TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp ./internal/server/cluster/
+func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) {
+	requireDatabaseHelper(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	defer cancel()
+	trust, policy, fixtures := authorizedDatabaseFixtures(t, 3)
+	dbs := make([]*Database, len(fixtures))
+	for i := range fixtures {
+		if i > 0 {
+			fixtures[i].config.Seeds = []string{fixtures[0].config.Address}
+		}
+		if err := identity.PublishTransportPolicy(fixtures[i].policyPath, 0, policy); err != nil {
+			t.Fatal(err)
+		}
+		db, err := OpenAuthorizedDatabase(ctx, fixtures[i].config, fixtures[i].policyPath, trust, fixtures[i].certificate, fixtures[i].key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dbs[i] = db
+	}
+	t.Cleanup(func() {
+		for _, db := range dbs {
+			if db != nil {
+				_ = db.Close()
+			}
+		}
+	})
+	conversionWait(t, ctx, "three voters", func() bool {
+		members, err := dbs[0].Members(ctx)
+		return err == nil && len(members) == 3 && members[0].Role == "voter" && members[1].Role == "voter" && members[2].Role == "voter"
+	})
+	proof := settledQuorumProof(t, ctx, "first proof", dbs[0])
+	// The status report asks every member with one member's transport.
+	dial := func(ctx context.Context, address string) (net.Conn, error) {
+		return dialMember(ctx, fixtures[0].config.DialTLS, address)
+	}
+	ask := func(i int) (RaftProgress, error) {
+		return ReadRaftProgress(ctx, dbs[i].Address, dbs[i].ID, dial)
+	}
+	leader, follower := -1, -1
+	for i, db := range dbs {
+		if db.ID == proof.LeaderID {
+			leader = i
+		} else if follower < 0 {
+			follower = i
+		}
+	}
+	if leader < 0 || follower < 0 {
+		t.Fatalf("no leader or follower among %d, %d, %d (leader %d)", dbs[0].ID, dbs[1].ID, dbs[2].ID, proof.LeaderID)
+	}
+
+	// Every node answers for itself; the followers name the leader.
+	conversionWait(t, ctx, "every member answers and the followers have applied what the leader committed", func() bool {
+		top, err := ask(leader)
+		if err != nil {
+			t.Fatal("leader", err)
+		}
+		for i := range dbs {
+			p, err := ask(i)
+			if err != nil {
+				t.Fatal(i, err)
+			}
+			want := "follower"
+			if i == leader {
+				want = "leader"
+			}
+			if p.ID != dbs[i].ID || p.State != want || p.Leader != dbs[leader].ID || p.Term != proof.Term || p.Applied > p.Commit {
+				t.Fatalf("member %d answered %+v (leader %d, term %d)", dbs[i].ID, p, dbs[leader].ID, proof.Term)
+			}
+			if p.Applied < top.Commit {
+				return false
+			}
+		}
+		return true
+	})
+	before, err := ask(follower)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The follower's database process stops: its question gets no answer,
+	// which is not a zero.
+	stopped := fixtures[follower]
+	if err := dbs[follower].Close(); err != nil {
+		t.Fatal(err)
+	}
+	dbs[follower] = nil
+	if p, err := ReadRaftProgress(ctx, stopped.config.Address, before.ID, dial); err == nil || p != (RaftProgress{}) {
+		t.Fatalf("a stopped member answered %+v err=%v", p, err)
+	}
+
+	// The two others commit without it.
+	if _, err := dbs[leader].SQL.ExecContext(ctx, "CREATE TABLE progress_fixture (id INTEGER PRIMARY KEY, value TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50; i++ {
+		if _, err := dbs[leader].SQL.ExecContext(ctx, "INSERT INTO progress_fixture (value) VALUES (?)", fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	committed, err := ask(leader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if committed.Commit <= before.Applied {
+		t.Fatalf("the leader's commit index %d is not beyond the stopped follower's applied %d", committed.Commit, before.Applied)
+	}
+
+	// Started again, the follower reports its own progress until it reaches
+	// what the leader had committed.
+	restarted, err := OpenAuthorizedDatabase(ctx, stopped.config, stopped.policyPath, trust, stopped.certificate, stopped.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbs[follower] = restarted
+	if restarted.ID != before.ID {
+		t.Fatalf("restarted as %d, was %d", restarted.ID, before.ID)
+	}
+	began := time.Now()
+	var seen []RaftProgress
+	conversionWait(t, ctx, "the restarted follower applies what the leader committed", func() bool {
+		p, err := ask(follower)
+		if err != nil {
+			// The node may not take questions for a moment after it starts.
+			return false
+		}
+		if p.ID != before.ID || p.Applied > p.Commit {
+			t.Fatalf("restarted follower answered %+v", p)
+		}
+		if len(seen) == 0 || seen[len(seen)-1] != p {
+			seen = append(seen, p)
+		}
+		return p.Applied >= committed.Commit && p.State == "follower" && p.Leader == dbs[leader].ID
+	})
+	t.Logf("CATCH_UP before=%+v leader_commit=%d after=%s answers=%+v", before, committed.Commit, time.Since(began), seen)
+	var count int
+	if err := restarted.SQL.QueryRowContext(ctx, "SELECT count(*) FROM progress_fixture").Scan(&count); err != nil || count != 50 {
+		t.Fatalf("rows through the restarted member = %d err=%v", count, err)
+	}
+}
