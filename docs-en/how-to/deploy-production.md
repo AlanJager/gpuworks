@@ -227,7 +227,7 @@ Environment="TMPDIR=/srv/gpuworks-tmp"
 3. Retest the original load and observe listen queue overflows, memory, and disk usage to confirm that the corresponding issues have improved.
 
 API keys: the gateway caches validated keys in memory for 5 minutes and reads each key's record, owner and scope again every 5 seconds meanwhile. Revoking a key through the management API invalidates it immediately on the server that handles the request,
-and within 5 seconds on other server processes (the other members of a control-plane cluster) and for changes made directly to the database. Use a separate key for each caller to simplify revocation and troubleshooting with `last_used`
+and within 5 seconds on other server processes (the other members of a control-plane cluster) and for changes made directly to the database; while a server cannot read the database, within 30 seconds at most: a key it has not re-read successfully for 30 seconds is refused as temporarily unavailable (503 `SERVICE_UNAVAILABLE` with `Retry-After`, not 401), and a re-read that succeeds restores it without the full check. Use a separate key for each caller to simplify revocation and troubleshooting with `last_used`
 (at minute granularity).
 
 `/v1` requires an API key by default, and production should keep that default. Keyless access is an exception an administrator turns on explicitly:
@@ -291,7 +291,7 @@ If verification fails, first check the server and reverse proxy logs. Check trus
 
 <!-- translation-source-sha256: 434ca176ac1bd3ffdbf0ef18ec39e36857610ce725594c333537996a529711b2 ### Select Changes Based on Load -->
 
-<!-- translation-source-sha256: 0c5e50fc5543c7b6ba7499ae2c123d50d668241308bab1f1c66cd6b5e1628e36 ### Apply Changes and Retest -->
+<!-- translation-source-sha256: 3b00700e6d934522b65960beb70a96720bccd5e1665c78c318c458b8fa4e3c4c ### Apply Changes and Retest -->
 
 <!-- translation-source-sha256: 408608807f3943735d745698f7891db5eb2de06cba6b88349cef76bfd1dccb83 ## Credentials and Backups -->
 
