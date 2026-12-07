@@ -49,7 +49,7 @@ func TestAStoppingMembersWritesAfterTheDeadlineAreMadeWhileALeaderExists(t *test
 		pool.SetMaxIdleConns(0)
 	}
 
-	st.BoundForStop(time.Now().Add(-time.Minute))
+	st.BoundForStop(time.Now().Add(-time.Minute), time.Now().Add(time.Hour))
 	writes := map[string]func() error{
 		"in a transaction": func() error {
 			return st.db.Transaction(func(tx *gorm.DB) error { return tx.Exec("INSERT INTO stop_writes VALUES ('tx')").Error })
@@ -99,7 +99,7 @@ func TestAStoppingMembersWriteQueuedBehindASlowOneIsMadeWhileALeaderExists(t *te
 	if err := st.db.Exec("CREATE TABLE stop_writes (k TEXT PRIMARY KEY)").Error; err != nil {
 		t.Fatal(err)
 	}
-	st.BoundForStop(time.Now().Add(-time.Minute))
+	st.BoundForStop(time.Now().Add(-time.Minute), time.Now().Add(time.Hour))
 	_, longest := cluster.ProcessStorageTier().ElectionTimer()
 	holding := make(chan struct{})
 	slow := make(chan error, 1)

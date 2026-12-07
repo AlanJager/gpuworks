@@ -161,9 +161,16 @@ func TestEmbeddedCatalogMatchesReportedHygonNames(t *testing.T) {
 		supported := []string{"K100", "K100AI", "K100_AI"}
 		unsupported := []string{"K500", "BWX"}
 		bwNames := []string{"BW", "BW100", "BW150", "BW1000", "BW1100", "BW3000"}
-		if model.ModelID == "deepseek-ai/deepseek-v4-flash" {
+		switch model.ModelID {
+		case "deepseek-ai/deepseek-v4-flash":
+			// Its Hygon recipe is K100-only.
 			unsupported = append(unsupported, bwNames...)
-		} else {
+		case "qwen/qwen4-35b-a3b":
+			// Measured on BW only: the recipe wants two 64 GB cards and
+			// carries a gfx936-gated QSA fallback. K100_AI is untested.
+			unsupported = append(unsupported, supported...)
+			supported = bwNames
+		default:
 			supported = append(supported, bwNames...)
 		}
 		for _, name := range supported {

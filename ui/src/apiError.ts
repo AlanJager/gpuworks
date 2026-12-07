@@ -127,6 +127,10 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
       params.reason = reason ? t(`slurmApplyReason.${reason}`, { defaultValue: step }) : t("slurmApplyReason.unknown", {});
     }
   }
+  if (error.code === "CLUSTER_STALLS_EXCEED_TIER" && Array.isArray(params.steps)) {
+    // The tiers to roll through, in order (ADR 0125).
+    params.steps = params.steps.map(String).join(" → ");
+  }
   if (error.code === "SLURM_APPLY_NOT_APPLICABLE") {
     const reason = String(params.reason ?? "");
     params.reason = t(`slurmApplyNotApplicable.${reason}`, { defaultValue: reason });

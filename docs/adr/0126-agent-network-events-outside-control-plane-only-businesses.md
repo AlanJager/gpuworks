@@ -1,6 +1,6 @@
 # ADR 0126: 只由控制面回答的业务不随 agent 网络事件另做高可用保证；其中经 agent 会话的路由按 agent 路径的业务保证，由路由分类守护
 
-日期：2026-12-05 · 状态：提议中（三成员控制面集群高可用验证的边界；等产品负责人确认）
+日期：2026-12-05 · 状态：已接受，决策 3 已实施（三成员控制面集群高可用验证的边界；产品负责人 2026-12-06 接受；决策 3 的检查 `scripts/sessionreach` 2026-12-07 起由 `make check-architecture` 运行）
 
 ## 背景
 
@@ -52,13 +52,15 @@
      - `call`：向 agent 会话或节点主机发送、等待或打开流，包括经 SSH 到节点主机（主机断网时同样不通）。例如 `CallNode`、`KickNode`、`NodeSync`、`ImageFetch`、`NodeInstaller`、`NodeRuntime.RestartRuntime`、`CardHealth.Detail`、`CatalogTemplates`（经网关探测实例）、`Diagnostics.StartBundle`、`AI.Ask` 与 `AI.ToolEnv`，以及 `Preparation` 里的重试缓存复制。
      - `none`：不经会话。例如 `AI.Available`、`AI.ModelFit`、`AI.InstanceFindings`、`Diagnostics.Bundles`、`Diagnostics.OpenBundle`、`AgentUpgrades.Service.BeginServerUpgrade`、`WakeHeld`（网关自己内存里挂起的请求）、`Terminal`（只用 store 做准入与审计）。
      初始归类按 `internal/server/app` 里的装配逐个核对实现得出。新增字段或方法不归类时测试失败（用反射列出 `Deps` 的全部字段，以及接口字段与具体类型字段的导出方法，与表比较），所以新的包装 hub 的依赖，无论是函数、接口还是具体类型，都不会漏掉。
+
+     2026-12-07 实施时补记：`Store`（`*store.Store`，八百多个方法）与 `Log`（`*slog.Logger`）不逐个列方法，在表里整体写作 `Store.*`、`Log.*` 归 `none`。store 包不能导入 hub（hub 导入 store，反过来是导入环），日志只写日志；检查断言整体归类的类型所在的包不导入 `internal/server/hub`，测试只允许这两个类型整体归类，其余具体类型仍逐个方法归组。
    - **整体使用一个字段时取它最强的组**：处理函数不调用方法、而是把字段本身当作值使用（作为参数传出、赋给变量或结构、对它做类型断言、取它的方法集）时，按这个字段所有方法中最强的组计（`call` 强于 `read` 强于 `none`）；经类型断言得到的方法同样如此，不另列。因此一个字段的方法跨组、又被整体传出时，按 `call` 计。现在就有这种情况：列表、就位汇总与仪表盘把整个 `Preparation` 传给 `deployment` 包，而 `Preparation` 里有调用节点的重试缓存复制。实施时先把重试缓存复制从 `Preparation` 移到已有的 `ModelTransfers` 接口上（它同样由控制器提供，整体归 `call`；只有 `POST /api/v1/models/{id}/nodes/{uuid}/cache/retry` 用到这个方法），`Preparation` 只剩读取方法，归 `read`。这样不新增 `Deps` 字段，不触动 `api_deps_fields` 预算。以后遇到同样的情况也这样把方法移到同组的接口上，不在检查里加例外。
    - **与 nil 比较不算使用**：处理函数里 `a.d.X != nil`、`a.d.X == nil` 这类判断依赖是否装配的比较，不算到达任何组；只有调用方法、或把字段当值传出、赋值、断言才算。所以「助手是否可用」「诊断是否可用」这类判断不会让只读路由到达 `call`。
    - 经一个返回整个字段的辅助函数取用时（例如 agent 升级的各路由经同一个函数取 `AgentUpgrades.Service`），按整体使用计，这些路由都至少到达 `read`；其中只读 store 的列表与详情因此归 `session_display`，这是预期的多报，不为它加例外。
    - **检查的算法**：在 `internal/server/api` 包内建一张引用图，边是静态调用，以及对函数、方法值、闭包的任何引用（取了方法值或写了闭包，就当作会调用它）；不按接口或函数签名展开到所有实现。从每条路由的处理方法出发沿图走，到达对 `a.d` 上某个字段的选取或对它的方法调用时，按依赖成员分类表的组判定：`control_plane` 的路由不能到达 `read` 或 `call`，`session_display` 的路由不能到达 `call`。违反即失败并输出路径。把会话依赖装进一个服务的构造函数（例如 `a.deployments()`）算作到达构造函数引用的全部成员；只用到该服务其他方法的处理函数，拆出不带会话依赖的构造，或改归 `session` 并写明原因，不加例外名单。不按接口展开是有意的：按所有实现展开会经 `net/http` 与数据库事务回调到达每一个会话字段，按函数签名展开会让每个 `func()` 值都指向某个调用节点的闭包，路由无一能通过。
    - **路由到处理方法的对应**：清单来自运行时的 `chi.Walk`，处理函数被鉴权、动作与适配器包着，所以检查从源码里的注册语句取对应：嵌套的 `r.Route` 前缀、插件路由、`analyticsRoute` 这类适配器、注册处写的闭包，以及处理函数就是 `Deps` 字段的路由（`ProxyV1`、`PlaygroundV1`、`UIHandler`、`AgentConnect`，后三者归 `session` 或 `control_plane` 直接写在表里）。取出的路由集合与 `fullRouteInventory` 不一致时检查失败。
    - **检查看不见的地方，按类别写死**：路由表构建时存进 `apiHandlers` 字段、之后才调用的闭包，以及在进程内重新进入路由的处理函数（AI 助手与 MCP 的工具）。后者的路由固定归 `session`；前者在检查里当作从构建处引用，构建时引用了会话依赖的闭包不能存进 `control_plane` 路由会用到的字段。
-   - **`/v1/models` 与网关鉴权**在 `internal/server/proxy`，那里不依赖 `internal/server/hub`，经 `Tunneler` 接口（`Proxy.hub`、`routeTable.hub` 两个字段）接触 agent。同一个检查从 `ModelsHandler` 与按 key 鉴权的函数出发，到达这两个字段的选取或 `Tunneler` 的方法即失败。
+   - **`/v1/models` 与网关鉴权**在 `internal/server/proxy`，那里不依赖 `internal/server/hub`，经 `Tunneler` 接口（`Proxy.hub`、`routeTable.hub`、`retryTransport.hub` 三个字段；2026-12-06 更正，原文漏了网关重试传输上的第三个）接触 agent。同一个检查从 `ModelsHandler` 与按 key 鉴权的函数出发，到达这三个字段的选取或 `Tunneler` 的方法即失败。
    - **企业版的授权路由**不在本仓库，经扩展注册。它们的分类与检查由企业仓库按同一规则做；在那之前，授权检查与授权申请两行的 4 格只以本次核对为依据。
    - 检查用 `golang.org/x/tools`（已在 `go.mod` 里，`scripts/` 里已有用例）加载这两个包，放进 `scripts/`、由 `make check-architecture` 运行，不进默认 `go test ./...`；两张表的完整性由 `internal/server/api` 里的普通测试检查。
 4. **范围随分类走，不随业务名单走。** 以后某条 `control_plane` 路由开始用会话，它要么改归 `session`、按决策 2 由 agent 路径的业务保证，要么去掉对会话的依赖；不会悄悄让决策 1 的前提失效。一行业务里 `session` 路由多到决策 1 不再成立时（例如批处理按节点执行），这一行与这两类事件的格子回到验证范围。批处理正是如此，所以不在这 38 格里。

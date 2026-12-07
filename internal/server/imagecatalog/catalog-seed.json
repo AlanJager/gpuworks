@@ -1,8 +1,28 @@
 {
   "schema_version": 5,
-  "catalog_version": "2026-12-04.5570dd0a",
-  "sha256": "baf6cbf00ab9d013561554374149fcb4321397d1b08603ab66e3150d8a652d16",
+  "catalog_version": "2026-12-06.844de807",
+  "sha256": "297b19b644b9ae15d20287de967b16c7aa05fc52ac5a2b47fc628537ec016dc9",
   "series": [
+    {
+      "name": "Basalt · CUDA",
+      "engine": "callable",
+      "purpose": "inference",
+      "framework": "cuda",
+      "versions": [
+        {
+          "name": "cuda13.0-basalt0.7.0-r1",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-basalt0.7.0-r1",
+          "engine_version": "0.7.0",
+          "framework_version": "13.0",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cuda13.0-basalt0.7.0-r1"
+          ],
+          "registry_digest": "sha256:51fd9f521af10b970890524991d9e2fbb7e622668de7dae656082225d433341f",
+          "auto_select": "manual"
+        }
+      ]
+    },
     {
       "name": "Hyperflare · CUDA",
       "engine": "callable",

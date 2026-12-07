@@ -162,7 +162,7 @@ func privilegedWriteFixture(t *testing.T, observe bool) (*Installer, *privileged
 	runner := &privilegedWriteRunner{parent: parent, target: target, observe: observe}
 	layout := NewLayout(parent, "", "")
 	layout.UnitDir = parent // never inspect a real host service definition
-	installer := New(layout, Deps{Run: runner, Euid: func() int { return 1000 }, HasBinary: func(name string) bool { return name == "sudo" }}, nil)
+	installer := New(layout, Deps{Run: runner, Euid: func() int { return 1000 }, HasBinary: func(name string) bool { return name == SudoProgram }}, nil)
 	return installer, runner, target
 }
 

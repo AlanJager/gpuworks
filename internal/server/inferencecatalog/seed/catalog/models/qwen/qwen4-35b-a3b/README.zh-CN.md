@@ -34,6 +34,16 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `bf16-sglang-ppu-810e-dflash2` | 平头哥 PPU 810E 96 GB × 1 或 2 | PPU 镜像 + DFlash2，块大小 8。该镜像的 SGLang 缺少 SGLang 官方 `qwen4` 分支（`lmsysorg/sglang:qwen4` 镜像的来源）上的两处修复，模板的 `pre_start_script` 在引擎启动前回移它们：Qwen4 模型把主模型中间层 hidden states 交给草稿；稀疏注意力的待压缩 key 环形缓冲按草稿 token 数扩容（否则每步最多 4 个草稿 token）。每处都要原文精确匹配，对不上容器就在引擎启动前退出；镜像修好后自动跳过。单卡并发上限 7，首次启动约 20 分钟 |
 | `w8a8-sglang-ppu-810e-dflash2` | 平头哥 PPU 810E 96 GB × 1 或 2 | 同上，主模型换成 W8A8 INT8 权重 `gpuworks/Qwen4-35B-A3B-W8A8-INT8`（ModelScope）：36 层路由专家逐通道 INT8、激活按 token 动态 INT8，其余保持 BF16，PPU 镜像用自带的 INT8 MoE 内核。权重显存从约 70 GB 降到 39.8 GB，单卡并发上限 23 |
 | `w8a8-sglang-ppu-810e-dflash2-tp2-1m` | 平头哥 PPU 810E 96 GB × 2（单机） | 同上，固定两卡张量并行，原生 1M 上下文：KV 池约 295 万 token，并发上限 48 |
+| `w4a8-vllm-ascend-910b-tp2` | 昇腾 910B（A2）64 GB × 2，单机 | 官方 0-day 配方与 0-day 镜像（vLLM-Ascend）：W4A8 权重、N-gram（PLE / Engram）表卸载到主机内存、张量并行 2、MTP 3 个草稿 token、`qwen4` 推理与工具调用解析器、上下文 1M。W4A8 权重仓不带 chat template，模板用一个归档 asset 下发官方模板并显式传 `--chat-template`（归档解到目录，单文件挂载在 udocker 节点上不可靠）。0-day 镜像冷启动约 12 分钟；档位的 `start_timeout_sec` 是 3 小时下限，env 里引擎自己的 `VLLM_ENGINE_READY_TIMEOUT_S=36000` 会把实际等待抬到 36030 s；32 GiB 的 910B4 显存不够，本档不覆盖 |
+| `w4a8-vllm-ascend-910b-tp2-dflash2` | 昇腾 910B（A2）64 GB × 2，单机 | 同一份权重与镜像，把 MTP 换成社区 DFlash2 草稿（`RadixArk/Qwen4-35B-A3B-Dflash2`，BF16，790 MB），每步 7 个草稿 token。0-day 镜像认 `dflash` 方法但对这个模型拒绝、也不给草稿自己的 KV bank，所以模板用一个归档 asset 下发 4 个覆盖文件（上游补丁移植到该镜像）与安装脚本，启动前把 4 个文件覆盖到镜像源码里：逐个核对目标文件仍是该镜像原始摘要（或已是覆盖后的摘要），对不上就让启动失败，不会带着半打补丁的引擎跑起来。草稿作为 `speculative_draft` 组件挂在 `/draft` |
+| `w4a8-vllm-ascend-910c-tp2` | 昇腾 910C（A3）1 颗（2 个 64 GB die） | 官方 A3 配方与 A3 镜像（vLLM-Ascend，`qwen4-35b-a3b-a3`）：W4A8 权重、N-gram 表卸载到主机内存、两个 die 张量并行 2 + 专家并行、MTP 3 个草稿 token、最多 8 路并发、上下文 1M；去掉了多机网卡与 IP 绑定。A3 镜像对这份权重无需额外 chat template |
+| `w4a8-vllm-ascend-910c-tp2-nospec` | 同上 | 同上，不开投机解码、最多 32 路并发，偏吞吐 |
+| `bf16-sglang-hygon-bw-tp2` | 海光 BW 64 GB × 2（单机） | 海光自家的 SGLang 0.5.23（DTK 26.04.1）镜像：BF16、张量并行 2、32K 上下文、FA3、关掉自定义 all-reduce（两卡只有 PCIe，自定义实现比 RCCL 慢 4 倍）。**N-gram 表必须留在卡上**：这张卡上放主机内存会让单流慢 10 倍，与 NVIDIA / PPU 的结论相反，代价是每卡约 20 GB。该镜像认的是 Qwen4 预发布的名字，还漏了几处 HCU 适配，所以模板的 `pre_start_script` 在引擎启动前打 5 处精确匹配、幂等的补丁；镜像修好后自动失效。该镜像没有 `qwen4` 推理与工具解析器，思考文本留在正文里 |
+| `fp8-sglang-hygon-bw-tp2-128k` | 同上 | 同一镜像换 FP8 权重，上下文到 128K、并发上限 74。这张卡**没有 FP8 张量指令**，FP8 只省显存不省算力，单流反而比 BF16 低；要速度用下面两个 int8 档 |
+| `w8a8-sglang-hygon-bw-tp2` | 同上 | int8 权重（INT8 硬件加速是 BF16 的 2.4 倍），加三个必须一起调的并发参数（状态缓存与 KV 的配比、CUDA graph 的最大批、静态显存比例）和一处把 QSA 打分交给厂商 boltops kernel 的补丁。偏吞吐：并发上限 174 |
+| `w8a8-sglang-hygon-bw-tp2-mtp` | 同上 | 同一份 int8 权重加 Qwen4 自带的 MTP（3 步、4 个草稿 token），共 10 处补丁。其中最关键的一处取消了镜像里对「MTP 草稿步不抓 CUDA graph」的硬编码跳过：不抓图时三次草稿前向比 40 层的目标还贵，MTP 反而比不开还慢；抓图后接受长度不变（2.2–2.7）。偏延迟：单流翻倍，代价是并发上限从 174 降到 34 |
+| `w4a8-vllm-hygon-bw-tp2` | 同上，**但需要 DTK 26.10 一代的驱动** | 海光给出的 vLLM 0.28.1（DTK 26.10）W4A8 配方，逐个参数原样收录：`slimquant_w4a8` 权重、aiter MoE、boltops 稀疏注意力、MTP 3 个草稿 token、128K 上下文、前缀缓存。**本平台未验证**，详见下节 |
+| `nvfp4-basalt-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 6000 等，sm120，x86-64） | [Basalt](https://github.com/jesdga95/basalt) 0.7.0（MIT）官方发行包：单卡引擎，读自己的单文件 pack `jesdga/Qwen4-35B-A3B-Basalt`（34.4 GB：校准过的 NVFP4 专家、int8 稠密层与输出头、FP8 hyper-connection、IQ4_NL N-gram 表，内含视觉塔、MTP 与 DFlash2 两个草稿模型）。全部专家常驻显存，N-gram 表放主机内存（`--ple-io ram`，约 11 GiB），int8 KV，上下文 256K，单卡 DFlash2 投机解码，**最多 64 路并发**（连续批处理）；启动约 1 分钟 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -118,6 +128,21 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 把线性注意力、共享专家和注意力投影也量化成 INT8，准确率不变，速度也没有提升（单流 365 tok/s、整机 1,770 tok/s），所以模板只量化路由专家。
 - 810E 不支持 FP8（官方 FP8 权重只能在 M890P 上跑）。
 
+## 实测（RTX 5090，Basalt 0.7.0）
+
+2026-12-06，Vast RTX 5090 32 GB（驱动 620.73，AMD EPYC 7C13，251 GB 内存），从平台模板 `nvfp4-basalt-nvidia-rtx5090` 部署，镜像 `gpuworks-runner:cuda13.0-basalt0.7.0-r1`。
+
+| 测法 | 结构化输出（JSON） | 对话 | 散文 | 代码 |
+| --- | ---: | ---: | ---: | ---: |
+| `basalt-bench` 官方题目，单路，贪心，上下文按题目长度 | **1,072 tok/s** | 503 | 404 | — |
+| 同上，`--max-context 262144`（模板的取值） | **1,194 tok/s** | 506 | 427 | — |
+| 模板部署的 HTTP 接口，单路，贪心，关思考，本机直连 | 735 tok/s | 430 | 347 | 850 |
+
+- 官方 0.7.0 发布说明的数字（400 W、`--kv int8`、`--ple-io ram`、单路、DFlash2）是结构化 1,099 / 对话 531 / 散文 410 tok/s，复现结果在 3% 以内。两轮 `basalt-bench` 都是 3 次的均值，`--kv int8 --ple-io ram`，期间宿主机把功率上限从 400 W 改成了 575 W（工具的告警），两轮之间的差别不能只归因于上下文。「每秒上千 token」只出现在结构化输出这类草稿几乎全中的文本上（官方题目接受率 94%，每个验证窗口 6.8 个 token）；普通对话、散文是 400–500 tok/s。
+- 真实文本（与上面 DFlash2 小节同一份 240 条数据集，开思考，平台评测，节点本地发压）：并发 1 单用户 **657 tok/s**（TPOT P50 1.52 ms，TTFT P50 101 ms，输出 504 tok/s），同卡 SGLang DFlash2 为 502 tok/s；并发 2 / 4 / 8 / 16 输出 659 / 877 / 1,190 / 1,718 tok/s（TPOT P50 1.9 / 2.7 / 4.1 / 5.8 ms），而 SGLang 在单张 5090 上只能跑 1 路。
+- GSM8K 全量 1319 题 96.74%（开思考，并发 8，用时 238 s），比 SGLang NVFP4 档位低约 1 个百分点：Basalt 的稠密层与输出头是 int8，官方对 BF16 的 KLD 为 0.072。
+- 贪心输出与是否开投机逐位一致（官方说明）；采样默认值取 checkpoint 的 temperature 1.0、top-p 0.95、top-k 20。
+
 ## H20-3e 单卡实测 · vLLM DFlash2 与 MTP
 
 2026-12-06，在同一台服务器的两张 H20-3e 上各跑一个 TP1 实例。两边使用同一版 vLLM、Qwen 官方 FP8 主权重、FP8 KV 和 FP8 QSA 索引。上下文 1,048,576，并发上限 8，每批最多 8,192 token，显存利用率 0.88。MTP 每步提议 3 个 token，并复用索引。DFlash2 使用 BF16 草稿权重，每步提议 7 个 token。其 QSA 环形缓冲区容量为 12，指定 `--block-size 2304` 使注意力块大小能被 12 整除。
@@ -139,4 +164,68 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 
 ## 国产卡
 
-2026-12-03 在 Gitee AI 上试过昇腾 910B2（vLLM-Ascend 0.30.0）和沐曦 C500（vLLM-MACA 0.26.0）：两者都还不认识 `qwen4_moe` 架构，没有收录。
+2026-12-05 昇腾发布 0-day 支持后复测：910B2C 上 W4A8 + MTP 的 `w4a8-vllm-ascend-910b-tp2` 与 W4A8 + DFlash2 的 `w4a8-vllm-ascend-910b-tp2-dflash2` 都已收录，见上表与下方实测。910C 上 W4A8 + MTP 的 `w4a8-vllm-ascend-910c-tp2` 与不开投机的 `w4a8-vllm-ascend-910c-tp2-nospec` 于 2026-12-06 收录。
+
+## 实测（昇腾 910B2C 64 GB × 2，W4A8，vLLM-Ascend TP2）
+
+2026-12-05，4 × Ascend 910B2C 64 GB，驱动 25.3.rc1，CANN 9.3.0。同一份 W4A8 权重与 MTP 3 个草稿 token，
+同口径对比（GSM8K 全量 1,319 题、temperature 0、并发 8、输出上限 2048）：
+
+| 配置 | GSM8K 5-shot 关思考 | 聚合吞吐 | 接受长度 | 1M 上下文并发 |
+| --- | ---: | ---: | ---: | ---: |
+| 不开投机 | 92.72% | 246.5 tok/s | — | 3.65× |
+| MTP 3（本档） | 92.57% | 367.6 tok/s | 2.85 | 3.19× |
+| DFlash2 7（外层镜像 + 5 个补丁；本档在 0-day 镜像上用 4 个覆盖文件） | 92.65% | 288.3 tok/s | 2.75 | 1.65× |
+| MTP 3，TP4 跨 HCCS 岛走 RoCE（未收录） | 92.42% | 360.2 tok/s | 2.85 | — |
+
+- 单用户随机 token 口径在这套栈上不可比：同一引擎复测，TPOT P50 在约 7.3 ms 与约 9.5 ms 之间双峰，DFlash2 相差到 1.8 倍。配置之间只用聚合吞吐比较。
+- 真实文本（512 输出）单用户：MTP 80.7–83.0 tok/s，不开投机 46.3 tok/s，DFlash2 61.1–69.3 tok/s。
+- 平台真容器路径（内网 910B4 32 GB × 2，nerdctl）：GSM8K 91.81%、183.7 tok/s，接受长度 2.865，与本表逐位置重合；0-day 镜像冷启动 11 min 56 s。
+- 平台按「卡数 + 显存」选卡，不看 HCCS 拓扑：两岛机器上 TP4 部署会起不来，TP2 跨岛选卡同样会踩，所以本档只收 TP2。
+- 上表的 DFlash2 一行是在外层镜像上打 5 个补丁测的。0-day 镜像上只需 4 个覆盖文件（第五个补丁在该镜像里没有对应代码）；这 4 个文件的内容已用与档位同一份镜像 digest 验证（内网 910B4 32 GB × 2，nerdctl 手工容器，只读挂载覆盖）：约 14.5 分钟冷启动到 `/health`，chat 正常（思考文本在 `message.reasoning`），`spec_decode_num_draft_tokens_total / num_drafts_total` = 7.0 个/步；每卡权重 13.97 GiB（目标 + 草稿），KV 9.90 GiB。
+- 这次验证只发了两条短对话（161 个草稿步、草稿接受率 42.6%、接受长度 3.98），样本太小，只作连通性证据，不与上表的 GSM8K 数字比较；1M 上下文与 32 并发沿用外层镜像上的实测，0-day 镜像上的 DFlash2 只在 128K 上下文、16 并发的 32 GiB 卡上跑过。
+- MTP 档的卡上权重按 0-day 镜像实测是每卡 14.13 GiB（含 MTP 头），DFlash2 是每卡 13.97 GiB（目标 + 草稿，草稿没有自己的 lm_head）。
+
+## 实测（昇腾 910C 1 颗，W4A8，vLLM-Ascend TP2）
+
+2026-12-06，1 颗 910C（2 × 64 GB die，驱动 26.0.rc3），udocker 节点，A3 镜像 `qwen4-35b-a3b-a3`。平台评测：对话、代码、数学混合的真实提示词，每档并发跑「并发 × 12」个请求；单用户速度 = 1000 / TPOT P50。
+
+| 档位 | 并发 | 单用户 | 输出吞吐 | TTFT P50 | TPOT P50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MTP（本档 `-910c-tp2`） | 1 | 105.6 tok/s | 78 tok/s | 313 ms | 9.47 ms |
+| | 4 | 78.8 tok/s | 247 tok/s | 372 ms | 12.69 ms |
+| | 8 | 65.1 tok/s | 363 tok/s | 402 ms | 15.37 ms |
+| 不开投机（`-910c-tp2-nospec`） | 1 | 48.3 tok/s | 43 tok/s | 293 ms | 20.69 ms |
+| | 8 | 36.7 tok/s | 249 tok/s | 344 ms | 27.28 ms |
+| | 32 | 24.8 tok/s | 693 tok/s | 358 ms | 40.39 ms |
+
+- MTP 接受长度：真实文本 2.34，GSM8K 2.88。
+- GSM8K（0-shot、开思考、temperature 0）：前 40 题两档都是 38/40；不开投机全部 1,319 题 96.29%，并发 32 整机 472 tok/s。
+- 每 die 权重：MTP 14.16 GiB，不开投机 13.18 GiB。udocker 节点上从部署到就绪约 14 分钟（模型加载 170 s，其余为编译与图捕获）。
+- 这个 A3 镜像对 Qwen4 拒绝 DFlash（只放行自带 MTP 与 n-gram），未收录 DFlash2 档。
+
+## 海光 BW：W4A8 档位未验证，需要新一代驱动
+
+`w4a8-vllm-hygon-bw-tp2` 是厂商自己验证过的配方，我们按原样收录，但**没能在手上的机器上跑通**，原因与权重和参数都无关：
+
+- 这份 vLLM 0.28.1 镜像里 aiter 的预编译内核是 **v6 代码对象**（设备 ELF 的 `EI_ABIVERSION` = 4），而我们这台 BW 的驱动是 `6.3.31-V1.5.3.beta`，只能加载 **v5**（上面四个 SGLang 档位用的 DTK 26.04.1 镜像正是 v5）。于是每一次前向都以 `hipErrorNoBinaryForGpu`（no kernel image is available）结束：先是 MoE 的 `moe_sorting_fwd`，绕开后是 GDN 线性注意力的融合算子。BF16 矩阵乘能跑，是因为 hipBLASLt 的内核不在这些 bundle 里。
+- 换句话说，这个档位要的是**随 DTK 26.10 一起发布的驱动**。在旧驱动的节点上请用上面四个 int8 / BF16 / FP8 档位，它们都是实测过的。
+- 裸机（非容器）调试这套镜像时还有一个坑：必须先 `. /opt/dtk/env.sh`，它会把 `dcc/gcvm/lib` 加进库搜索路径；否则镜像自带的 comgr 以 `undefined symbol: gcvmClearOptions, version GCVM` 加载失败，HIP 直接报「没有设备」。模板的 `pre_start_script` 已经做了这件事。
+
+顺带一个选型结论：在这张卡上 **W4A8 是显存牌，不是算力牌**。35B 参数里有 20B 是谁都不量化的 n-gram 表，所以 int4 权重 60 GiB、int8 权重 74 GiB，只少 19%；激活仍是 int8，矩阵乘走同一条路径、速度相同。省下的约 14 GB 换来的是状态缓存和并发。
+
+## 实测（海光 BW 64 GB × 2，SGLang）
+
+2026-12-05/06，2 × 海光 BW（gfx936、80 CU、65,520 MiB/卡，PCIe 直连无 XGMI），驱动 `6.3.31-V1.5.3.beta`，128 核 Hygon C86 + 503 GB 内存，udocker（PRoot）运行时 —— PRoot 只拖慢编译，不影响推理。单流为固定 256 token 输出、`ignore_eos` 的单路速度；整机吞吐为该档位最佳并发下的总输出 token ÷ 用时。
+
+| 档位 | 上下文 | 并发上限 | 单流 | 峰值整机吞吐 | GSM8K |
+| --- | --- | ---: | ---: | ---: | ---: |
+| BF16 | 32K | 25 | 28.8 tok/s | 469 tok/s（并发 32） | 99%（前 100 题） |
+| FP8 | 128K | 74 | 16.2 tok/s | 576 tok/s（并发 32） | 98%（前 100 题） |
+| W8A8 int8（高并发） | 32K | 174 | 37 tok/s | **3,049 tok/s（并发 160）** | 98%（前 200 题） |
+| W8A8 + MTP（低延迟） | 32K | 34 | **63 tok/s** | 1,283 tok/s（并发 32） | 97%（前 200 题） |
+
+- 起服约 9 分钟（BF16）/ 7 分钟（FP8）/ 8 分钟（W8A8）；MTP 档因为要多抓草稿图，从平台下发到运行中约 19 分钟，高并发档约 11 分钟。
+- 单流速度与提示词有关：MTP 档在 chat / code / math 三类真实提示上接受长度 2.2–2.7、单流 63–75 tok/s，换成更长的中文提示接受长度降到 1.9、单流 40–51 tok/s。
+- 平台网关这一跳不吃性能：同一时刻同一负载，经网关与直连引擎在噪声内一致（并发 118：2,253 / 1,990 tok/s；并发 160：2,634 / 2,691 tok/s）。但引擎起来后的**第一轮压测要丢掉**，MoE 内核还在按需加载，数字会低一半。
+- 四卡（TP4，同一份 int8 配方）峰值 5,902 tok/s，约为两卡的 2.0 倍；单流不变。平台模板只收两卡档位。

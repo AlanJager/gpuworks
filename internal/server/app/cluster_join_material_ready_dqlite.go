@@ -181,7 +181,8 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		return cmp.Compare(a.ID-memberID, b.ID-memberID)
 	})
 	peers = orderMaterialProofPeers(peers, time.Now().UTC())
-	if err := runCandidateProgressHedgedPeerQuorum(ctx, len(peers), len(members)/2, candidateRemoteConcurrency, materialReproofInterval, func(workCtx context.Context, index int, started, progress func()) (bool, error) {
+	required := len(members) / 2
+	if err := runCandidateProgressHedgedPeerQuorum(ctx, len(peers), required, candidateRemoteConcurrency, materialReproofInterval, func(workCtx context.Context, index int, started, progress func()) (bool, error) {
 		peer := peers[index]
 		err := withCandidateRemoteSlot(workCtx, func(requestCtx context.Context) error {
 			started()
@@ -193,6 +194,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 			return verifyCandidateRemoteMaterialSetsWithProgress(requestCtx, client, peer.EnrollmentOrigin, pointers, manifestsBySource, peer.ID, progress)
 		})
 		recordMaterialPeerOutcome(peer.EnrollmentOrigin, workCtx, err)
+		renewalPeerAnswered(ctx, peer.ID, err)
 		if err != nil {
 			log.DebugContext(workCtx, "candidate remote material verification failed",
 				"stage", "remote_material_set", "peer_id", peer.ID, "peer_address", peer.Address,
@@ -201,6 +203,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		}
 		return materialPeerVote(err)
 	}); err != nil {
+		renewalPeerStepEnded(ctx, required, err)
 		recordCandidateProofFailure(ctx, "remote_quorum", err)
 		return fail(err)
 	}

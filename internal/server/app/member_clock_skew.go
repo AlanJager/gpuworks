@@ -106,6 +106,8 @@ func (f *memberForward) refuseClockSkew(w http.ResponseWriter, r *http.Request) 
 	if clock == nil {
 		return false
 	}
+	// A state an operator has to end: not hidden behind a reopening.
+	f.hold.endReopening("operator_state", refusalClockSkew)
 	f.refusals.mark(w, r, refusalClockSkew)
 	// The state passes once the clock is corrected; an agent comes back
 	// after the Retry-After, through the entry, to another member.

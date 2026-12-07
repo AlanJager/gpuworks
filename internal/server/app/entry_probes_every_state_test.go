@@ -3,6 +3,8 @@
 package app
 
 import (
+	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -46,7 +48,7 @@ import (
 //	E9   two members down, then back               as E6m
 //	E9s  all down, staggered start                 as E4
 //	E10  rolling upgrade, same schema              as E3 (each member restarts; lead moves the leader)
-//	E10m upgrade with migrations                   as E4 and E3, + cluster upgrade window
+//	E10m upgrade with migrations                   as E4 and E3, + blocked by the upgrade, window, reopening
 //	E10x the replaced member does not come back    as E10m
 //	E11  remove or replace a member                as E3
 //	E12  install, join, grow to three              as E2 (a joining member is closed until its proof)
@@ -108,7 +110,7 @@ var entryEventStates = map[string][]string{
 	"E9":   entryStatesCut,
 	"E9s":  entryStatesStall,
 	"E10":  entryStatesLeaderGone,
-	"E10m": entryStates(entryStatesStall, entryStatesLeaderGone, []string{stateClusterUpgrade}),
+	"E10m": entryStates(entryStatesStall, entryStatesLeaderGone, []string{stateUpgradeBlocked, stateClusterUpgrade, stateUpgradeReopening}),
 	"E10x": entryStates(entryStatesStall, entryStatesLeaderGone, []string{stateClusterUpgrade}),
 	"E11":  entryStatesLeaderGone,
 	"E12":  entryStatesRestart,
@@ -130,17 +132,17 @@ var entryProbes = map[string][]string{
 	"P5": {"install script", "agent download", "console page"},
 }
 
-// entryCells is every event x probe this test answers for. P3 and P5 under
-// E10m are not here: ADR 0109 decision 13 (GWKS-763) has a member closed by
-// a renewal only migrating peers block answer as the upgrade window does,
-// which the table's closed states do not say yet.
+// entryCells is every event x probe this test answers for. E10m passes
+// through ADR 0109 decision 13's states besides the window: the remaining
+// member whose renewals only migrating peers block, and a member reopening
+// after the migration; both answer as the window does.
 var entryCells = map[string][]string{
 	"E1": {"P4", "P5"}, "E2": {"P1", "P3", "P4", "P5"}, "E2r": {"P1", "P3", "P4", "P5"}, "E3": {"P1", "P3", "P4", "P5"},
 	"E3r": {"P1", "P3", "P4", "P5"}, "E4": {"P1", "P3", "P4", "P5"}, "E4s": {"P1", "P3", "P4", "P5"}, "E4t": {"P1", "P3", "P4", "P5"},
 	"E5": {"P1", "P3", "P4", "P5"}, "E5b": {"P1", "P3", "P4", "P5"}, "E6": {"P5"}, "E6m": {"P1", "P3", "P4", "P5"},
 	"E6l": {"P1", "P3", "P4", "P5"}, "E6a": {"P1", "P3", "P4", "P5"}, "E6g": {"P1", "P3", "P4", "P5"}, "E7": {"P1", "P3", "P4", "P5"},
 	"E7x": {"P1", "P3", "P4", "P5"}, "E8": {"P1", "P3", "P4", "P5"}, "E8f": {"P1", "P3", "P4", "P5"}, "E9": {"P1", "P3", "P4", "P5"},
-	"E9s": {"P1", "P3", "P4", "P5"}, "E10": {"P1", "P3", "P4", "P5"}, "E10m": {"P1"}, "E10x": {"P1", "P3", "P4", "P5"},
+	"E9s": {"P1", "P3", "P4", "P5"}, "E10": {"P1", "P3", "P4", "P5"}, "E10m": {"P1", "P3", "P4", "P5"}, "E10x": {"P1", "P3", "P4", "P5"},
 	"E11": {"P1", "P3", "P4", "P5"}, "E12": {"P1", "P3", "P4", "P5"}, "E13": {"P1", "P3", "P4", "P5"}, "E14": {"P1", "P3", "P4", "P5"},
 	"E15": {"P1", "P3", "P4", "P5"}, "E16": {"P1", "P3", "P4", "P5"}, "E17": {"P1", "P3", "P4", "P5"}, "E17c": {"P1", "P2", "P4", "P5"},
 	"E18": {"P1", "P3", "P4", "P5"},
@@ -151,6 +153,52 @@ var entryCells = map[string][]string{
 // exactly the cells one of whose state x path pairs is a gap, so a change
 // that moves a pair into the table moves its cells out of here.
 var entryOpenCells = map[string]string{}
+
+// entryClosedStates are the chain states whose business is closed at the
+// gate, as ADR 0109 decision 4 lists them for probe_member on a closed
+// member: no business generation; a proof that does not admit, the grace
+// window of decision 9 included; a cluster upgrade window, and the two
+// states decision 13 answers as the window does.
+var entryClosedStates = []string{stateNoGeneration, stateProofLapsed, stateProofGrace, stateClusterUpgrade, stateUpgradeBlocked, stateUpgradeReopening}
+
+// checkMemberProbeAnswers holds the table's P3 cells to ADR 0109 decision 4:
+// probe_member answers with the member's summary while business is open at
+// the gate, and with the gate's closed refusal while it is closed: the same
+// answer readyz gives at that moment, with or without gzip. A closed state is
+// the one whose liveness the gate answers from the build, so a table change
+// that opens or closes a state moves it here as well.
+func checkMemberProbeAnswers(t *testing.T) {
+	t.Helper()
+	for _, state := range chainStates {
+		cells := chainExpectations[state]
+		closed := reflect.DeepEqual(cells["public healthz"], liveClosed)
+		if listed := slices.Contains(entryClosedStates, state); closed != listed {
+			t.Errorf("%s: the gate answers liveness from the build: %t; ADR 0109 decision 4 lists it as closed: %t", state, closed, listed)
+		}
+		readyz, ok := cells["readyz"]
+		if !ok {
+			t.Errorf("%s has no readyz cell", state)
+		}
+		business, ok := cells["business read"]
+		if !ok {
+			t.Errorf("%s has no business read cell", state)
+		}
+		for _, path := range entryProbes["P3"] {
+			want, ok := cells[path]
+			switch {
+			case !ok:
+				t.Errorf("%s has no %s cell", state, path)
+			// The same answer as readyz and as a business request, and that
+			// answer a refusal with its code, so readyz drifting to 200 in a
+			// closed state does not carry member healthz with it.
+			case closed && (!reflect.DeepEqual(want, readyz) || !reflect.DeepEqual(want, business) || want.status != http.StatusServiceUnavailable || want.refusal == ""):
+				t.Errorf("%s x %s: a closed member answers probe_member with its closed refusal, as readyz and business do (%+v); the table has %+v", state, path, readyz, want)
+			case !closed && (want.status != http.StatusOK || want.fields["live"] != true):
+				t.Errorf("%s x %s: a member whose business is open answers probe_member with its summary; the table has %+v", state, path, want)
+			}
+		}
+	}
+}
 
 // entryGap names the open work a cell waits for when one of its states has
 // no table cell for one of its paths, and "" when every state has one.
@@ -182,6 +230,7 @@ func entryGap(states, paths []string) string {
 //
 //	CGO_ENABLED=0 go test -tags=dqlite,nosqlite3 ./internal/server/app -count=1 -run '^TestEntryProbesAnswerInEveryMemberState$' -v
 func TestEntryProbesAnswerInEveryMemberState(t *testing.T) {
+	checkMemberProbeAnswers(t)
 	events := make([]string, 0, len(entryCells))
 	for event := range entryCells {
 		events = append(events, event)
@@ -216,6 +265,13 @@ func TestEntryProbesAnswerInEveryMemberState(t *testing.T) {
 				continue
 			}
 			t.Logf("%s closed by TestMemberOuterChainContract on %s", cell, strings.Join(states, "; "))
+			// Which of those states answer P3 with the closed refusal; the
+			// rule itself is checkMemberProbeAnswers.
+			if probe == "P3" {
+				if closed := slices.DeleteFunc(slices.Clone(states), func(s string) bool { return !slices.Contains(entryClosedStates, s) }); len(closed) != 0 {
+					t.Logf("%s: closed refusal on %s (ADR 0109 decision 4, probe_member on a closed member)", cell, strings.Join(closed, "; "))
+				}
+			}
 		}
 	}
 	for cell, ticket := range open {
