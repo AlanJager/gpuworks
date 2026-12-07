@@ -212,11 +212,27 @@ A member judges from its own `health` role records whether its storage keeps up 
 - Where it shows: `storage_stalls` in the authenticated `/api/v1/healthz`; the `Storage stalls` section of `cluster-status` (present once the distribution that ships the cluster runtime carries a server with this section; each member is asked once on its enrollment listener, except a member whose database port does not answer; while any member warns or cannot say, every member gets a line: `none` without a warning, `unknown` when it cannot say or is of an older version), ending with the tier the whole cluster needs (the tier that covers the longest stall any member measured; a slower tier a member already records and waits to restart into is not undone). The cluster page of the enterprise console does not show this warning yet.
 - The warning is a notice only: it changes neither readyz, business admission nor the entry candidacy, and it does not change the tier by itself.
 
+## Has a Member Caught Up: Raft Progress
+
+The `Leader commit index` of `cluster-status` is the index of one fresh barrier on the leader: every member shows the leader's number, which says nothing about where this member itself is. Each member's own progress is in the `Raft progress` section, one line per member, answered by that member's own database node ([ADR 0109](../adr/0109-member-serving-state.md) decision 16):
+
+```text
+Raft progress:
+  3297041220608546238 192.0.2.5:9061 applied=1520 stored=1520 commit=1520 term=3 state=leader leader=3297041220608546238 observed_at=2026-12-07T06:12:03.418Z
+  12341872649424584096 192.0.2.7:9061 applied=1388 stored=1388 commit=1388 term=3 state=follower leader=3297041220608546238 observed_at=2026-12-07T06:12:03.431Z
+  13029695054750815211 192.0.2.6:9061 unknown (not_asked: database connection refused)
+```
+
+- `applied` is the last entry the member has applied to its state machine, `stored` the last entry on its own disk (0 while it installs a snapshot sent by the leader), `commit` the commit index it knows, `state` and `leader` its role and the leader it knows (`none` when it knows none; a leader handing over leadership also shows `none`), and `observed_at` the time on the host running `cluster-status` when the answer arrived (UTC).
+- To tell that a member has caught up with a write: run `cluster-status` once after that write was confirmed and note the `Leader commit index`; once the member's `applied` is not below it, the member has caught up. A business read through the member is forwarded to the leader and proves nothing about it. No upper bound on the catch-up time is promised: it depends on the backlog, on whether a restart is involved (a follower whose disk write fails exits with 75 and the service unit starts it again) and on the storage tier.
+- `unknown` is not 0, and the reason's code and a description are in brackets: `not_asked` means the database port is not open and nothing was asked; `no_transport` means this member has no usable member certificate or transport policy, so nobody was asked; `timeout` means no answer within the deadline; `no_answer` means the connection failed or dropped; `refused` means the database process answered with a failure (one that predates the question answers `code 1005 unrecognized cluster format`); `unusable` means the answer was not the asked member's own or its numbers do not add up. `applied=0` from a member that has just started and applied nothing yet is a measured 0.
+- This member and each member whose database port is open are asked once, all at the same time, with this member's member certificate; the deadline is the shorter of the probe timeout and 5 seconds, so a member that does not answer adds one deadline to the observation. The cluster observation the enterprise edition reads (`ClusterObservation`) carries the same values per member (`RaftProgress`, empty when not known, with the reason code in `RaftProgressUnknown`). The authenticated `/api/v1/healthz` does not give it.
+
 ## Protocol Version of the Database Helper
 
 When the server starts the helper it reads the helper's one-line ready announcement, in which `protocol` is the protocol version the helper implements. The server accepts only the version it supports; with a different version, or with no version in the announcement, it refuses to start the database and the error names both versions. Install the helper and the server as a pair.
 
-When the helper exits while it serves, the server exits after it and the service unit starts both again. A helper that stopped because its local log write failed exits with status 75 (see `failstop` above); a server that knows the status names the failure code `CLUSTER_DATABASE_LOCAL_WRITE_FAILED` and the data directory as it exits, and one that does not treats it as any other unexpected exit. The status is not part of the protocol version: different versions on the two sides do not stop a start.
+When the helper exits while it serves, the server exits after it and the service unit starts both again. A helper that stopped because its local log write failed exits with status 75 (see `failstop` above); a server that knows the status names the failure code `CLUSTER_DATABASE_LOCAL_WRITE_FAILED` and the data directory as it exits, and one that does not treats it as any other unexpected exit. The status is not part of the protocol version: different versions on the two sides do not stop a start. Nor is the question `cluster-status` asks each member about its Raft progress: a helper that predates it answers with a failure, and the server records `unknown`.
 
 ## Upgrading the Cluster's Schema
 
@@ -248,5 +264,6 @@ Current limits:
 <!-- translation-source-sha256: 9e89485ec3a2abdb08f0d3078725abc743c57e8b2ccd468f545b1e19926fb1d6 ## Storage Tiers -->
 <!-- translation-source-sha256: c2352b0b1e00b7605de683dc724c53631a00512997c70968dd83fcece19acfcc ## Why the Database Leader Changed: Role Records -->
 <!-- translation-source-sha256: c7cbf0d0e33ffc0fa66d8931894de4d677c5adb55f682124ab248590c88fcdd4 ## Storage Stall Warning -->
-<!-- translation-source-sha256: 9b96146bc7e489115d22400989c2b903be8bc9a419f87816c8507334f89c60d6 ## Protocol Version of the Database Helper -->
+<!-- translation-source-sha256: 10f3474db74a7f3807c7e38dfc2d98e707e3c568c15e163ddb49cf21e7ca4c60 ## Has a Member Caught Up: Raft Progress -->
+<!-- translation-source-sha256: 9e43c0c183ddde7536680b24e833318d34570d6454ff3ff113e9b57909d89f7b ## Protocol Version of the Database Helper -->
 <!-- translation-source-sha256: 4b1b3475580c9537a8c33a4ca32b0c2dca06c944f97e2852384c87e62a997776 ## Upgrading the Cluster's Schema -->
