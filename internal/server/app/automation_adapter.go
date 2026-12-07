@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -296,8 +297,16 @@ func (a *automationAdapter) EndWaiting(deploymentID uint, uuids []string) error 
 // scaled through the PD update, and a refusal (a deployment placed by hand,
 // no room for a replica, a role below its minimum) comes back as the product
 // error the failure event records.
+//
+// The nodes it picks are written in the term's scheduling transaction
+// (planning.Scaling.Scheduling): a term another member's has superseded is
+// refused, and the refusal is the order cut short (automation.ErrOrderCut).
 func (a *automationAdapter) ScaleReplicas(deploymentID uint, role string, replicas int) error {
-	return a.scale(deploymentID, role, replicas)
+	err := a.scale(deploymentID, role, replicas)
+	if errors.Is(err, store.ErrStaleSchedulingGeneration) {
+		return fmt.Errorf("%w: %w", automation.ErrOrderCut, err)
+	}
+	return err
 }
 
 func (a *automationAdapter) ClaimOccurrence(scheduleID uint, at time.Time) (bool, error) {

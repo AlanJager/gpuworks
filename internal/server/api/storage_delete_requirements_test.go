@@ -63,7 +63,7 @@ func TestStorageDeleteRequirements(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = f.st.CreateInstances([]*store.Instance{{UUID: "known-reader", DeploymentID: dep.ID, NodeID: f.node.ID, State: state}},
+			err = f.st.CreateInstances(context.Background(), []*store.Instance{{UUID: "known-reader", DeploymentID: dep.ID, NodeID: f.node.ID, State: state}},
 				[][]store.InstanceModelFile{{{ModelID: m.ID, ModelFileID: files[0].ID, HostPath: filepath.Join(f.target.Path, files[0].Path)}}})
 			if err != nil {
 				t.Fatal(err)

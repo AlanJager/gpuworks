@@ -90,7 +90,7 @@ func newRemountFixture(t *testing.T) *remountFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateInstances([]*store.Instance{{UUID: "reader-1", DeploymentID: dep.ID, NodeID: f.nodes["busy"].ID, State: proto.InstRunning}},
+	if err := st.CreateInstances(context.Background(), []*store.Instance{{UUID: "reader-1", DeploymentID: dep.ID, NodeID: f.nodes["busy"].ID, State: proto.InstRunning}},
 		[][]store.InstanceModelFile{{{ModelID: model.ID, ModelFileID: file.ID, HostPath: "/mnt/share/m"}}}); err != nil {
 		t.Fatal(err)
 	}

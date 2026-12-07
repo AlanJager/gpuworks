@@ -235,7 +235,7 @@ func TestRestartIsRefusedWhileTheSharedStorageIsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	inst := &store.Instance{UUID: "q06-0", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning}
-	if err := st.CreateInstances([]*store.Instance{inst, {UUID: "near-0", DeploymentID: nearby.ID, NodeID: node.ID, State: proto.InstRunning}},
+	if err := st.CreateInstances(context.Background(), []*store.Instance{inst, {UUID: "near-0", DeploymentID: nearby.ID, NodeID: node.ID, State: proto.InstRunning}},
 		[][]store.InstanceModelFile{{{ModelID: model.ID, ModelFileID: shared.ID, HostPath: "/mnt/gpuworks/team-nfs/Qwen/Qwen3-0.6B"}}, {{ModelID: nearModel.ID, ModelFileID: own.ID, HostPath: own.Path}}}); err != nil {
 		t.Fatal(err)
 	}
