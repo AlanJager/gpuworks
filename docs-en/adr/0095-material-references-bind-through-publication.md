@@ -1,6 +1,6 @@
 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication
 
-Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) proposed
+Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) merged by the product owner on 2026-12-06 (accepted), implemented (#583)
 
 ## Background
 
@@ -132,7 +132,7 @@ When the inventory is listed these rows either get a negative verdict as "refere
 - Replication and negative verdicts for uploaded or fetched tokenizers (managed references, including the `engine:<directory>/tokenizer-fetched-*` the automatic source fetches for a server-origin load) are unchanged, and the two windows under "Trade-offs" remain.
 - New code `BENCHMARK_TOKENIZER_NOT_MANAGED` with en/zh copy. A caller that typed a server-local path that is not an existing managed file in this server's benchmark artifact directory gets 400 and uploads first instead.
 
-<!-- translation-source-sha256: f130eeb0b3699b031498ec15b15c6eb8623a57f38cde707b7bc0f943913fe7a5 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+<!-- translation-source-sha256: 11d5bc8b93ee821c5fdd3a8ee63551fbc8d9f4eae5904256abbca360664b0a2d # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 <!-- translation-source-sha256: 8077c4bfee90d816c9b419d4eef8fd79c005638f2e9c726324a89d5564ae9fe0 ## Decision -->
 <!-- translation-source-sha256: a833e52955daccc0ec9e81a28eb970e70af3dff26220759f0ab236e87f2555e3 ## Trade-offs -->
