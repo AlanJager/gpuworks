@@ -185,38 +185,49 @@ func TestServeInCountsTowardTheDrain(t *testing.T) {
 	}
 }
 
-// A session neither holds the drain open nor gets an answer once cut: the
-// drain sees the set idle while the session runs, and the cut ends it.
+// A session neither holds the drain open nor gets an answer once cut: while
+// a request keeps the drain open the session runs on; when that request
+// leaves, the drain sees the set idle although the session still runs, and
+// its cut ends the session without the refusal.
 func TestASessionIsEndedByTheCutWithoutHoldingTheDrain(t *testing.T) {
 	q := newTestSet()
-	entered, ended := make(chan struct{}), make(chan struct{})
-	rec := httptest.NewRecorder()
+	sessionIn, sessionEnded := make(chan struct{}), make(chan struct{})
+	sessionRec := httptest.NewRecorder()
 	go func() {
-		defer close(ended)
-		q.Serve(rec, httptest.NewRequest(http.MethodGet, "/session", nil), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			close(entered)
+		defer close(sessionEnded)
+		q.Serve(sessionRec, httptest.NewRequest(http.MethodGet, "/session", nil), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(sessionIn)
 			<-r.Context().Done()
 		}))
 	}()
-	<-entered
+	requestIn, release, requestDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(requestDone)
+		q.Serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(requestIn)
+			<-release
+		}))
+	}()
+	<-sessionIn
+	<-requestIn
 	q.Drain(time.Hour)
 	select {
 	case <-q.Idle():
-	default:
-		t.Fatal("a running session held the drain open")
-	}
-	select {
-	case <-ended:
-		t.Fatal("the session ended before the cut")
+		t.Fatal("the set was idle while an admitted request runs")
+	case <-sessionEnded:
+		t.Fatal("the session ended while the drain still waits")
 	default:
 	}
-	q.Cut()
-	select {
-	case <-ended:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the cut did not end the session")
+	close(release)
+	<-requestDone
+	for name, done := range map[string]<-chan struct{}{"idle": q.Idle(), "cut": q.Done(), "session end": sessionEnded} {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no %s after the last admitted request left, though a session still ran", name)
+		}
 	}
-	if rec.Header().Get(testRefusalHeader) != "" {
+	if sessionRec.Header().Get(testRefusalHeader) != "" {
 		t.Fatal("a cut session was answered with the refusal")
 	}
 }

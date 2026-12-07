@@ -32,6 +32,23 @@ func TestAGenerationsRequestSetAnswersAsAClosedMember(t *testing.T) {
 		t.Fatalf("%s counted %d times, want once", refusalGenerationChanged, got)
 	}
 
+	// Through the set: a session the generation admitted does not hold
+	// its drain open.
+	sessions := newGenerationRequests(refusals)
+	entered := make(chan struct{})
+	go sessions.Serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, agentConnectPath, nil),
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(entered)
+			<-r.Context().Done()
+		}))
+	<-entered
+	sessions.Drain(time.Hour)
+	select {
+	case <-sessions.Idle():
+	case <-time.After(5 * time.Second):
+		t.Fatal("an agent session held the generation's drain open")
+	}
+
 	for _, r := range []*http.Request{
 		httptest.NewRequest(http.MethodGet, agentConnectPath, nil),
 		func() *http.Request {
