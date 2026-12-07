@@ -67,7 +67,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	}
 	tier := cfg.storageTier()
 	args = append(args, storageTierArguments(tier)...)
-	process, info, err := startHelperUntilReadyAs(ctx, args, cfg.RunAs)
+	process, info, err := startHelperUntilReadyAs(ctx, args, cfg.RunAs, cfg.stallWindow())
 	if err != nil {
 		return nil, fmt.Errorf("start dqlite: %w", err)
 	}
@@ -127,9 +127,30 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	// The local-only scheduling pool deliberately has no writer admission.
 	local := openTransactionSQL(localConnector, false)
 	local.SetMaxOpenConns(1)
-	db := &Database{SQL: normal, Scheduling: local, ID: info.ID, Address: info.Address, stop: func() error {
+	// readyz's business read has connections of its own, so it never waits
+	// behind statements of the business pool (ADR 0109 decision 14). One
+	// reads; the second is for a read abandoned past its bound that has
+	// not returned yet.
+	readiness := openTransactionSQL(normalConnector, false)
+	readiness.SetMaxOpenConns(2)
+	queryCtx, stopQuery := context.WithCancel(context.Background())
+	queried := make(chan struct{})
+	db := &Database{SQL: normal, Scheduling: local, Readiness: readiness, ID: info.ID, Address: info.Address, leadership: process.leadership, stop: func() error {
+		stopQuery()
+		<-queried
 		return stopDatabaseNode(process, helperStopWait)
 	}}
+	go func() {
+		defer close(queried)
+		queryNodeLeader(queryCtx, self, localDial, process.leadership)
+	}()
+	defer func() {
+		if err != nil {
+			stopQuery()
+			<-queried
+			_ = readiness.Close()
+		}
+	}()
 	openLeader := func(ctx context.Context) (*client.Client, error) {
 		return client.FindLeader(ctx, members, client.WithDialFunc(dial))
 	}

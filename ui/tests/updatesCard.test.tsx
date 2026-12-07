@@ -580,6 +580,25 @@ test("an uploaded release goes to the server upload endpoint", async () => {
   }
 });
 
+test("a browser without AbortSignal.any (Chrome 109) still sees the uploaded release answer", async () => {
+  const s = stubServerUpgrade([statusFixture({ available: false, server: { ...selfUpgradable, latest: undefined, update_available: false } })], ["f62e36c0", "f90e474e"]);
+  const any = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+  Reflect.deleteProperty(AbortSignal, "any");
+  try {
+    apiModule.api.agentFleetSummary = async () => ({ target: "f90e474e", align: 1, check: 0 });
+    const { container } = renderCard();
+    await waitFor(() => assert.ok(within(row(u.server)).getByRole("button", { name: new RegExp(u.uploadServer) })));
+    await userEvent.upload(container.querySelectorAll<HTMLInputElement>("input[type=file]")[0],
+      new File([new Uint8Array([0x1f, 0x8b])], "gpuworks-f90e474e-linux-amd64.tar.gz", { type: "application/gzip" }));
+    await waitFor(() => assert.ok(s.probes() >= 2, "the probe retries after the old release answers"));
+    const notice = (await screen.findByRole("link", { name: u.viewNodes })).closest("tr")!;
+    assert.match(notice.textContent ?? "", /Server upgraded to f90e474e/);
+  } finally {
+    if (any) Object.defineProperty(AbortSignal, "any", any);
+    s.restore();
+  }
+});
+
 test("a cluster member shows why it cannot upgrade and offers no single-server command", async () => {
   const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "cluster_member" } })]);
   try {

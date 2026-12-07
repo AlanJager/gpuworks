@@ -200,9 +200,9 @@ func TestPrivilegedWriteSyncsTheContentBeforeTheMoveAndTheDirectoryAfter(t *test
 
 // The script's text, for the hosts the test above cannot see: the sync of the
 // content is the last thing before the move, and the directory's the first
-// after it.
+// after it; only the closing line the caller requires follows.
 func TestPrivilegedWriteScriptSyncsAroundTheMove(t *testing.T) {
-	const tail = "chmod \"$3\" content\nsync content\nmv \"$5\" -- content \"$2\"\nsync \"$(dirname \"$2\")\"\n"
+	const tail = "chmod \"$3\" content\nsync content\nmv \"$5\" -- content \"$2\"\nsync \"$(dirname \"$2\")\"\necho " + privilegedScriptDone + "\n"
 	if !strings.HasSuffix(privilegedWriteScript, tail) {
 		t.Fatalf("privilegedWriteScript ends:\n%s\nwant it to end:\n%s", privilegedWriteScript[strings.LastIndex(privilegedWriteScript, "chmod \"$3\""):], tail)
 	}

@@ -39,11 +39,8 @@ const (
 	refusalMemberRevoked      = proto.RefusalMemberRevoked    // the database refused this member's admission: it was revoked
 	refusalIdentityConflict   = proto.RefusalIdentityConflict // the database is another cluster's, or its protocol is not this program's
 	refusalProofHeadroom      = "proof_headroom"              // readiness only: the proof ends too soon to advertise
-	refusalProofEpochChanged  = "proof_epoch_changed"         // readiness only: admission changed under the probe
-	refusalProofOwnerChanged  = "proof_owner_changed"         // readiness only: another proof worker took over
-	refusalRequestCanceled    = "request_canceled"            // readiness only: the probe was cancelled
-	refusalRequestDeadline    = "request_deadline"            // readiness only: the business read missed the tier's check bound
-	refusalNoKnownLeader      = "no_known_leader"             // no leader was observed in the last few seconds
+	refusalRequestDeadline    = "request_deadline"            // readiness only: the background business read has run past its bound
+	refusalNoKnownLeader      = "no_known_leader"             // no leader was observed lately, or this member's database node knows none
 	refusalNotTheLeader       = "not_the_leader"              // a forwarded request reached a member that does not lead
 	refusalLeaderUnreachable  = "leader_unreachable"          // the request could not be forwarded to the leader
 	refusalClockSkew          = "clock_skew"                  // this member's clock differs from the leader's beyond the limit
@@ -64,8 +61,8 @@ var businessRefusalCodes = []string{
 	refusalNoGeneration, refusalGenerationChanged, refusalClusterUpgrade, refusalNoHandler,
 	refusalSessionsUnroutable, refusalTargetNotCurrent,
 	refusalProofNotEligible, refusalProofMissing, refusalProofExpired, refusalProofStopped,
-	refusalProofRunCanceled, refusalProofCanceled, refusalMemberRevoked, refusalIdentityConflict, refusalProofHeadroom, refusalProofEpochChanged,
-	refusalProofOwnerChanged, refusalRequestCanceled, refusalRequestDeadline,
+	refusalProofRunCanceled, refusalProofCanceled, refusalMemberRevoked, refusalIdentityConflict, refusalProofHeadroom,
+	refusalRequestDeadline,
 	refusalNoKnownLeader, refusalNotTheLeader, refusalLeaderUnreachable, refusalClockSkew,
 	refusalPeerUnidentified, refusalForwardNotReady, refusalPeerUndecided, refusalPeerNotAdmitted,
 	refusalStopping, refusalOther,

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
-	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // businessHandlerGate keeps a closed member's HTTP handler stable while its
@@ -26,8 +25,10 @@ type businessHandlerGate struct {
 	// refusals is the member's record of what it refused; nil counts nothing.
 	refusals *businessRefusals
 	// clusterUpgrade is set while this member's business is closed for a
-	// cluster upgrade; the closed answer then says so.
+	// cluster upgrade; the closed answer then says so. hold answers some
+	// refusals as the upgrade outside that (cluster_upgrade_hold.go).
 	clusterUpgrade atomic.Bool
+	hold           *clusterUpgradeHold
 	// upgradeProgress answers the public progress document of a cluster
 	// upgrade in either state; nil for a gate without a database session.
 	upgradeProgress *clusterUpgradeProgress
@@ -77,21 +78,8 @@ func (g *businessHandlerGate) serveClosed(w http.ResponseWriter, r *http.Request
 		api.WriteLiveness(w)
 		return
 	}
-	if g.clusterUpgrade.Load() && wantsUpgradePage(r) {
-		// The page is a refusal like any other answer in the window: an
-		// entry or a diagnosis counts it under its code.
-		g.refusals.mark(w, r, refusalClusterUpgrade)
-		serveClusterUpgradePage(w)
-		return
-	}
-	if g.clusterUpgrade.Load() {
-		g.refusals.mark(w, r, refusalClusterUpgrade)
-		// The same status as any closed member, so an entry layer keeps
-		// treating it as not ready; the code tells a client why, and
-		// that the answer will change without its doing anything.
-		w.Header().Set("Retry-After", "5")
-		messages.WriteHTTPError(w, http.StatusServiceUnavailable, messages.NewProductError(api.ErrorClusterUpgradeInProgress,
-			"the control-plane cluster is being upgraded; the request was not processed", nil))
+	if g.clusterUpgrade.Load() || g.hold.answersAsUpgrade(reason) {
+		answerClusterUpgrade(w, r, g.refusals)
 		return
 	}
 	g.refusals.mark(w, r, reason)
@@ -177,6 +165,15 @@ func (g *businessHandlerGate) setMaterialEligibility(eligibility *materialEligib
 // window. No request waits for a replicated write to be admitted, so a
 // storage stall shorter than that window delays no request and refuses none.
 func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
+	g.installBusinessHandler(handler)
+	if handler != nil {
+		// Business may be open now: a reopening after a cluster upgrade
+		// ends here, not at the next request.
+		g.noteOpen()
+	}
+}
+
+func (g *businessHandlerGate) installBusinessHandler(handler http.Handler) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.retire(g.active)
@@ -215,6 +212,37 @@ func (g *businessHandlerGate) setBusinessHandler(handler http.Handler) {
 		active.Handler = business
 		g.active = active
 	}
+}
+
+// noteOpen ends a reopening after a cluster upgrade once business really
+// opens (clusterUpgradeHold.reconsider). It may run under a generation's
+// phaseMu (activation installs the handler there), so it only reads:
+// openUnrecorded never latches an expiry or runs a close.
+func (g *businessHandlerGate) noteOpen() {
+	g.hold.reconsider("business_open")
+}
+
+// openUnrecorded is businessOpen for the upgrade hold: the same question
+// without its side effects. businessOpen asks the proof as admission does,
+// which records an expiry it finds and runs the close, and the close takes
+// the generation's phaseMu; the hold asks from activation (under phaseMu),
+// from the proof worker and from the forwarder's loops, none of which may
+// run a close. An expiry not yet recorded reads as closed here.
+func (g *businessHandlerGate) openUnrecorded() bool {
+	if g.materialRequired.Load() && (!g.materialEligibility.Load().admitsUnrecorded() || g.grace.Active()) {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.active != nil
+}
+
+// upgradeHold is the hold the gate answers by; nil on a gate without one.
+func (g *businessHandlerGate) upgradeHold() *clusterUpgradeHold {
+	if g == nil {
+		return nil
+	}
+	return g.hold
 }
 
 func (g *businessHandlerGate) logReadinessRejection(r *http.Request, stage, reason string, started time.Time, remaining, required time.Duration) {

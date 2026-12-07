@@ -97,6 +97,10 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return FieldContainerShm
 	case deploy.ErrorAscendSleepWeightNZConflict:
 		return fieldExtraArgs
+	case messages.ErrorPDSpecModeMismatch, messages.ErrorPDModeUnknown, messages.ErrorPDModeEngineMismatch:
+		return fieldPDMode
+	case messages.ErrorPDFallbackInvalid:
+		return fieldPDPlacement + ".fallback"
 	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementGPUDuplicate, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorPlacementGPUCountRejected, messages.ErrorPlacementGPUCountExceedsNode, messages.ErrorRequestFieldMisplaced:
 		if field, ok := productErr.Params()["field"].(string); ok && field != "" {
 			return field

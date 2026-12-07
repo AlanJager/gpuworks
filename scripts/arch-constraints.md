@@ -469,7 +469,7 @@ grep -lE '"gpuworks\.ai/gpuworks/internal/server/store"' internal/server/proxy/*
 单独构建的服务器所加模块的表经 `(*store.Store).ExtensionTables(namespace)`（只限该命名空间前缀的表）。
 
 ```sh
-grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' \
+grep -rnE '\.(Readiness)?DB\(\)' internal cmd pkg scripts test --include='*.go' \
   | grep -v '_test\.go' | grep -v '^internal/server/store/' | grep -c .
 ```
 
@@ -477,6 +477,8 @@ grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' \
 模式按文本匹配任何 `.DB()`，所以 store 之外直接持有 gorm 再取 `*sql.DB` 也会计入——那同样是绕过 store，计入是有意的。
 建立时实测 0：ZStack Cloud 的三处调用改走 `CloudLedger()`，`scripts/seeddemo` 改为按节点接入的真实路径写入
 （`RegisterNode` + `UpdateNodeStatus`，拓扑以 `nvidia-smi topo -m` 文本给出）。
+
+- 收紧（GWKS-781 后续，2026-12-06）：模式同时匹配 `.ReadinessDB()`。`(*store.Store).ReadinessDB()` 把 readyz 业务读所用的就绪连接池句柄（ADR 0109 决策 14）交给测试，与 `DB()` 一样只留给测试；预算仍为 0。
 
 ### store_global_unique_account_keys（初值 3，2026-11-30；收紧到 0，2026-12-01）
 
@@ -914,6 +916,47 @@ grep -rnE '[A-Za-z_]\.Body\b|\breadJSONBody\(' internal/server/api --include='*.
 - 集群注册 1 处（同时计入上一项）。
 
 目标保持不升；新的写接口用 helper，确需自己读字节的，JSON 部分交给 `decodeJSONBytes` / `decodeJSONBodyBytes`。
+
+### api_route_session_violations / api_routes_unclassified / api_deps_members_unclassified / api_routes_session（初值 0 / 0 / 0 / 127，2026-12-07）
+
+意图：[ADR 0126](../docs/adr/0126-agent-network-events-outside-control-plane-only-businesses.md) 决策 3。
+管理接口的每条路由在 `internal/server/api/route_sessions.go` 里归为 `control_plane`（不读也不调用 agent 会话）、
+`session_display`（只读会话状态来显示）或 `session`（调用会话或节点主机）；`Deps` 的每个成员在
+`deps_sessions.go` 里归为 `none`、`read` 或 `call`。`scripts/sessionreach` 从源码里的注册语句取出路由与处理函数，
+核对它们就是路由清单（`fullRouteInventory`），再在 `internal/server/api` 包内的引用图上从每条路由的处理函数与
+中间件走到它到达的 `Deps` 成员：`control_plane` 不能到达 `read` 或 `call`，`session_display` 不能到达 `call`。
+
+```sh
+CGO_ENABLED=0 go run ./scripts/sessionreach            # 末尾四行 measure <键> <值>
+CGO_ENABLED=0 go run ./scripts/sessionreach -route 'GET /api/v1/nodes'   # 一条路由到达的每个成员及路径
+CGO_ENABLED=0 go run ./scripts/sessionreach -members   # 每个成员与它的组
+```
+
+- `api_route_session_violations`：类别被引用图打破的路由数，必须为 0。第一次就不为 0 时改代码（例如把带会话依赖的构造拆开，
+  见 `deployments_usecase.go` 的 `storeDeployments`）或改类别，不调预算、不加放过名单。
+- `api_routes_unclassified`、`api_deps_members_unclassified`：没有类别的路由与成员，必须为 0；
+  `route_sessions_test.go`、`deps_sessions_test.go` 在 `go test` 里同样拦截，这两个键让 `make check-architecture` 的输出里也看得见。
+- `api_routes_session`：归 `session` 的路由数，只降不升。新路由要归 `session` 时先看能否让它不经会话；
+  确需放宽，按本文开头的格式写 `- 放宽` 行，原因写明它为什么必须调用会话（ADR 0126 决策 4：范围随分类走）。
+
+图的规则（`scripts/sessionreach/graph.go`）：边是静态调用，以及对本包函数、方法值、闭包的任何引用；构造本包类型的值
+（复合字面量、`new`、类型转换）引用它的全部方法；写进本包变量（局部变量、包级变量）与结构字段的值，从读它的地方都可到达，
+写进元素（`m[k] = v`、`*p = v`）或别的包的结构字段（`t.Proxy = v`）的算作写进它所在的那个变量或字段，追不到变量又可能
+带代码的写入直接报错。读一个存下的值只算它带着的代码（闭包、函数与方法值、接口值），不重新算出它的那次调用。
+路由表构建时存进 `apiHandlers` 字段的闭包、构建时存在局部变量里再注册的处理函数，因此都从读它的路由可达。不按接口或函数签名展开。
+整体使用一个字段（传出、赋值、类型断言）按它下面最强的组计；与 nil 比较不计。读 `apiHandlers.mux`
+（在进程内重新进入路由，AI 助手与 MCP 的工具）按 `call` 计。`/v1/models` 与按 key 鉴权（`internal/server/proxy`
+的 `ModelsHandler`、`authenticate`）不能到达类型为 `Tunneler` 的字段（`Proxy.hub`、`routeTable.hub`、`retryTransport.hub`）
+或它的方法；`internal/server/api` 不能导入 `internal/server/hub`。这两条与路由、成员的不一致都不是预算，由
+check_architecture.sh 的「agent sessions」一节直接判失败。
+
+排除：`*_test.go`；扩展与插件的路由（`mountExtensions`、`mountDynamic` 注册，路由清单在没有扩展时取得，企业仓库按同一规则检查）。
+成员表里只有 `*store.Store` 与 `*slog.Logger` 可以用 `字段.*` 整体归类（`deps_sessions_test.go` 的 `wholeTypeMembers`），
+检查同时断言整体归类的类型所在的包不导入 `internal/server/hub`（ADR 0126 决策 3 的 2026-12-07 实施补记）。
+同一条路由注册两次、注册语句写在检查不读的语句里（`go`、`defer` 等）、把路由器交给追不到的函数，都直接报错，不会悄悄漏掉一条路由。
+
+初值取 2026-12-07 在 github master 8cf4369c9 之上、先把重试缓存复制移到 `ModelTransfers`、把只读 store 与模型来源的
+部署服务拆出之后的第一次运行：466 条路由中 251 条 `control_plane`、88 条 `session_display`、127 条 `session`。
 
 ### store_domain_imports（初值 9）
 

@@ -1,6 +1,6 @@
 # ADR 0125: A Member Compares the Stalls of Its Own Log Writes and Database Main Loop with What Its Tier Allows and Warns with a Code; the Tier Recommendation Rule Lives in `storagetier`
 
-Date: 2026-12-05 · Status: Accepted, not yet implemented (2026-12-05, GWKS-754; the second half of GWKS-751; the threshold, the signals, how the suggestion is put and the stalls of restarts and upgrades were decided by the product owner on 2026-12-05, see "Decision Record" and "The Three Elections, Reconciled"; not counting the stalls of restarts and upgrades fixes GWKS-790)
+Date: 2026-12-05 · Status: Accepted; the open-source part implemented (#552: the `storagetier` recommendation rule, the per-minute window and the three codes, the tokened healthz, the `cluster-storage-stalls` question and the `cluster-status` section); decision 3's exclusion of stalls during restarts and upgrades (GWKS-790) and the three enterprise changes (the database helper lowering its log-write threshold, `clustercli` switching to `ForLongestStall`, the console check and cluster notice) not yet implemented (2026-12-05, GWKS-754; the second half of GWKS-751; the threshold, the signals, how the suggestion is put and the stalls of restarts and upgrades were decided by the product owner on 2026-12-05, see "Decision Record" and "The Three Elections, Reconciled"; excluding the stalls of restarts and upgrades is meant to fix GWKS-790); the 2026-12-06 amendment (decision 8: when all three members' storage stalls at once past any tier, the product's promise ends at the `CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER` warning, and the business interruption meanwhile is a limit of the environment) was accepted by the product owner on 2026-12-06
 
 ## Background
 
@@ -90,6 +90,11 @@ GWKS-751 (enterprise repository !111) fixed the recommendation of install and pr
    - After the change and restart the window is empty, and only new evidence under the new tier warns again.
    - The third code has no tier to change to; the only remedy is to move the storage or the host.
 
+8. **When all three members' storage stalls at once past any tier, the product's promise ends at the warning (2026-12-06 amendment, accepted by the product owner on 2026-12-06).**
+   - **The case:** the storage the three members share (for example shared network storage) stalls on all of them at once, and the longest stall is past what any tier allows (`LongestCoveredStall()`, 2.4 s). The leader gets no majority of answers and steps down; while the stall lasts there is no leader that can commit and the proof cannot be renewed; after it ends there is still an election and business reopening. Business requests fail meanwhile and streams in progress are cut. How long the interruption lasts depends on how long the stall lasts, and the product gives no bound.
+   - **This is a limit of the environment, not a defect.** No tier covers such a stall, and taking out or replacing any member does not make the storage faster (decision 5). The product's promise in this case ends at decision 4's `CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER`: the warning says the member stalled past {threshold_ms} ms, the longest more than any tier allows, and names the next step, faster storage or a less loaded host. The warning stands by decision 3's window (3 over minutes in 15); a stall of a minute or two does not raise it and is recorded only in the role record's `health`.
+   - **How acceptance judges it:** a business interruption in such a stall is not a product failure; how business reopens after the stall ends is still judged by [ADR 0109](0109-member-serving-state.md). This amendment covers only stalls of all three members at once past any tier, and does not change what is required under stalls a tier covers.
+
 ## Options Not Taken
 
 - **The leader gathers every member's records**: that needs a new push between members, and each member only has to judge its own storage. The gathering is on the reading side (`ClusterObservation`).
@@ -175,9 +180,9 @@ Material: the role records of the soak cluster's three members (`slow-storage`, 
 - The install recommendation and the run-time recommendation come from one function and cannot give two answers.
 - The enterprise repository needs three follow-up changes: the helper lowers its write threshold for log writes, `clustercli` calls `storagetier.ForLongestStall`, and the console shows the check and the cluster-wide suggestion. The last two come after the open-source pin is bumped.
 
-<!-- translation-source-sha256: 16912d4c6615b88331270b534f7bb2680f39c8202931265e1b8664289faf3130 # ADR 0125: A Member Compares the Stalls of Its Own Log Writes and Database Main Loop with What Its Tier Allows and Warns with a Code; the Tier Recommendation Rule Lives in `storagetier` -->
+<!-- translation-source-sha256: 48926355a1ad3609175ce4b4e4f2bfd03516113805dd823e8fe15de9a411d2e3 # ADR 0125: A Member Compares the Stalls of Its Own Log Writes and Database Main Loop with What Its Tier Allows and Warns with a Code; the Tier Recommendation Rule Lives in `storagetier` -->
 <!-- translation-source-sha256: 996e37beb61994f26b56aff6eacaacfa690272a2b536b5fd3468b620ee5ac37f ## Background -->
-<!-- translation-source-sha256: 0c37d088b8e6ddd4bedb860e0bab4c36084bccd813ea26f763b0134e90702c84 ## Decision -->
+<!-- translation-source-sha256: 93262e82a39f635f896399632400d06eb41ec62084906d81c92863eeded907a0 ## Decision -->
 <!-- translation-source-sha256: dbfdd9306b34c3bbb801e2fe311dd2a07396ea16a642c27c586b9c8020c9b1e5 ## Options Not Taken -->
 <!-- translation-source-sha256: 88ba4b8150b901adb74e2eef6bc1f24e781df05ed06b03dd05bf251f2c2f7747 ## Trade-offs -->
 <!-- translation-source-sha256: 49a832665246f6696d6f0267f20455379645e5c58d7e384731f28dee09a0cb6b ## Cost (at 1000 Nodes / 3000 Instances) -->

@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
@@ -38,6 +40,12 @@ type clusterServeMember struct {
 	server                       *exec.Cmd
 	exited                       chan error
 	log                          string
+	// frozen is set while a test holds the server process stopped.
+	frozen atomic.Bool
+	// began is when the member's server process last started.
+	began time.Time
+	// env is added to the environment of the member's next starts.
+	env []string
 }
 
 func newClusterServeMember(t *testing.T, name string) *clusterServeMember {
@@ -57,13 +65,14 @@ func (m *clusterServeMember) cfg() app.Config {
 func (m *clusterServeMember) start(t *testing.T) {
 	t.Helper()
 	m.server = exec.Command(os.Args[0], "serve", "--data", m.data, "--db", filepath.Join(m.data, "gpuworks.db"), "--addr", m.http, "--log-file", m.log, "--recovery-enabled=false")
-	m.server.Env = append(os.Environ(), serveStopChildEnv+"=1", "GPUWORKS_ADMIN_PASSWORD="+majorityTestPassword)
+	m.server.Env = append(append(os.Environ(), serveStopChildEnv+"=1", "GPUWORKS_ADMIN_PASSWORD="+majorityTestPassword), m.env...)
 	output, err := os.OpenFile(m.log+".out", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = output.Close() })
 	m.server.Stdout, m.server.Stderr = output, output
+	m.began = time.Now()
 	if err := m.server.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -89,6 +98,8 @@ func (m *clusterServeMember) stop(t *testing.T, within time.Duration) (error, ti
 	}
 	select {
 	case err := <-m.exited:
+		// Put the exit back: running reads it to tell a stopped member.
+		m.exited <- err
 		return err, time.Since(began)
 	case <-time.After(within):
 		_ = m.server.Process.Signal(syscall.SIGQUIT)
@@ -252,6 +263,14 @@ func requireServeDatabaseHelper(t *testing.T) {
 // waits until each one serves business.
 func newThreeMemberServeCluster(t *testing.T) []*clusterServeMember {
 	t.Helper()
+	return newThreeMemberServeClusterOnTier(t, storagetier.Standard)
+}
+
+// newThreeMemberServeClusterOnTier is newThreeMemberServeCluster with the
+// cluster installed on tier: the seed records it, and the joiners take it
+// from the cluster.
+func newThreeMemberServeClusterOnTier(t *testing.T, tier storagetier.Tier) []*clusterServeMember {
+	t.Helper()
 	requireServeDatabaseHelper(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
@@ -263,7 +282,7 @@ func newThreeMemberServeCluster(t *testing.T) []*clusterServeMember {
 		seed.dump(t)
 		t.Fatalf("the single member stopped with %v", err)
 	}
-	if _, err := app.InitializeEnrollment(ctx, seed.cfg(), seed.enroll, "https://"+seed.enroll); err != nil {
+	if _, err := app.InitializeEnrollmentWithTier(ctx, seed.cfg(), seed.enroll, "https://"+seed.enroll, tier); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.ActivateDatabaseAddress(ctx, seed.cfg(), seed.database); err != nil {
@@ -307,7 +326,30 @@ const stopBudget = 15 * time.Second
 //
 //	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags=dqlite,nosqlite3 ./internal/server/cli -count=1 -run '^TestServeStopWithoutAMajority'
 func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
-	members := newThreeMemberServeCluster(t)
+	stopLeaderWithoutAMajority(t, newThreeMemberServeCluster(t))
+}
+
+// The same stop on a cluster installed on the slow-storage tier run at
+// 160 ms, the timing of the hosts where it was found: the election timer
+// is then 2.4 to 4.8 s, so each leader search the stop gives up costs
+// seconds, not the standard tier's 150 to 300 ms. The member must still exit
+// 0 within the unit's stop budget, with its business generation drained (the
+// leadership term and every business worker ended) and its helper stopped on
+// the interrupt. Before the stop's leader waits had one end for the whole
+// stop, each write the drain made after the first one given up still asked
+// for a leader for a full shortest election timer, one after the other, and
+// the generation ran out of its 10 s bound: exit 1 after 15 s, the helper
+// SIGKILLed.
+//
+//	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags=dqlite,nosqlite3 ./internal/server/cli -count=1 -run '^TestServeStopWithoutAMajorityExitsCleanlyOnSlowStorage$'
+func TestServeStopWithoutAMajorityExitsCleanlyOnSlowStorage(t *testing.T) {
+	stopLeaderWithoutAMajority(t, newThreeMemberServeClusterOnTier(t, "slow-storage@160ms"))
+}
+
+// stopLeaderWithoutAMajority stops the three members as the full stop on
+// the hosts does, the leader last and alone, and requires its clean exit.
+func stopLeaderWithoutAMajority(t *testing.T, members []*clusterServeMember) {
+	t.Helper()
 	// The member that leads the database is the one stopped last, as on the
 	// hosts. Any member may lead once the three have formed (the seed's
 	// second start can hand the leadership on), so the test finds it. Its
@@ -383,6 +425,11 @@ func TestServeStopWithoutAMajorityExitsCleanly(t *testing.T) {
 	// proves nothing about the deadline.
 	if given := writesGivenUp(string(logged)); given == 0 {
 		t.Fatalf("the stop without a majority gave no write up, or logged no summary:\n%s", logged)
+	}
+	// Exit 0 already means the business generation drained in time; say so
+	// in the log's own words, so a failure names the step that ran out.
+	if strings.Contains(string(logged), "stop joined business generation") || strings.Contains(string(logged), "close server resources") {
+		t.Fatalf("the business generation of the member stopped without a majority did not drain:\n%s", logged)
 	}
 	// The follower stopped in order while a majority existed gave nothing up.
 	if orderly, _ := os.ReadFile(second.log); strings.Contains(string(orderly), "of the stopping member") || strings.Contains(string(orderly), "gave up database calls") {

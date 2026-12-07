@@ -152,6 +152,9 @@ func (d Deps) healthTimeout() time.Duration {
 	return 60 * time.Second
 }
 
+// hasSudo reports whether SudoProgram, the sudo the installer runs, exists.
+func (d Deps) hasSudo() bool { return d.hasBinary(SudoProgram) }
+
 func (d Deps) hasBinary(name string) bool {
 	if d.HasBinary != nil {
 		return d.HasBinary(name)

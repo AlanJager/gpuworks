@@ -262,6 +262,13 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		}
 		req.TokenizerRef = resolved
 	}
+	// The stored reference is the one checked: no surrounding space for a
+	// reader to strip differently.
+	req.TokenizerRef = strings.TrimSpace(req.TokenizerRef)
+	if err := a.checkBenchmarkTokenizerFile(req.TokenizerRef, req.LoadOrigin); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if datasetConfig.Kind == "agentic" {
 		if strings.TrimSpace(req.TokenizerRef) == "" {
 			writeProductError(w, 400, ErrorBenchmarkAgenticTokenizer, "agentic workload requires a tokenizer: upload a tokenizer.json or name the model repository", nil)
@@ -554,12 +561,17 @@ func (a *apiHandlers) importBenchmarkTokenizer(w http.ResponseWriter, r *http.Re
 		writeProductError(w, http.StatusBadRequest, ErrorBenchmarkTokenizerUnsupported, "file is not a supported tokenizer.json or tiktoken vocabulary", nil)
 		return
 	}
-	if err := os.MkdirAll(a.d.Benchmarks.ArtifactDir, 0o750); err != nil {
+	dir, err := a.benchmarkTokenizerDir()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	name := fmt.Sprintf("tokenizer-%d%s", time.Now().UTC().UnixNano(), ext)
-	path := filepath.Join(a.d.Benchmarks.ArtifactDir, name)
+	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, raw, 0o640); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

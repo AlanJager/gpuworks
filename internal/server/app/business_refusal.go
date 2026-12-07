@@ -18,11 +18,10 @@ import (
 // proof name differently in the readiness log line; their other reasons are
 // the codes themselves.
 var gateWordCodes = map[string]string{
-	"expired":       refusalProofExpired,
-	"stopped":       refusalProofStopped,
-	"run_canceled":  refusalProofRunCanceled,
-	"headroom":      refusalProofHeadroom,
-	"epoch_changed": refusalProofEpochChanged,
+	"expired":      refusalProofExpired,
+	"stopped":      refusalProofStopped,
+	"run_canceled": refusalProofRunCanceled,
+	"headroom":     refusalProofHeadroom,
 }
 
 // refusalCodeOf is the refusal code of a reason given as a code or in the

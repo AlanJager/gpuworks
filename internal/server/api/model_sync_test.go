@@ -172,6 +172,7 @@ type fakeTransfers struct {
 	probe  func(modelID uint, targetUUID, sourceUUID string) error
 	cancel func(modelID uint, nodeUUID string) (*store.ModelFile, error)
 	copy   func(modelID uint, src, dst store.FileRef, rate int) (*store.ModelFile, error)
+	retry  func(ctx context.Context, ref store.FileRef) error
 }
 
 var errUnexpectedTransfer = errors.New("unexpected model transfer")
@@ -202,4 +203,11 @@ func (f *fakeTransfers) Copy(_ context.Context, modelID uint, src, dst store.Fil
 		return nil, errUnexpectedTransfer
 	}
 	return f.copy(modelID, src, dst, rate)
+}
+
+func (f *fakeTransfers) RetryCacheCopy(ctx context.Context, ref store.FileRef) error {
+	if f.retry == nil {
+		return errUnexpectedTransfer
+	}
+	return f.retry(ctx, ref)
 }

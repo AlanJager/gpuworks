@@ -58,6 +58,14 @@ type DatabaseConfig struct {
 	// nil, for serve and the cluster commands, keeps this process's account
 	// and environment.
 	RunAs *HelperAccount
+	// stalls is the storage stall window the database process files its
+	// health records into. nil, for every caller outside this package's
+	// tests, takes the one window of this server process, the one healthz
+	// and the listener question read, which a process restarted in place
+	// keeps (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
+	// A test names one so that the records of the database processes it
+	// starts stay out of the process window other tests read.
+	stalls *storageStalls
 }
 
 // HelperAccount is the account a database process runs as. It is only ever
@@ -74,9 +82,14 @@ type Member struct {
 // Scheduling may be opened on a follower, but cannot execute through a remote
 // leader. Close releases both pools before stopping the embedded database.
 type Database struct {
-	transportPolicy         *identity.RuntimeTransportPolicy
-	SQL                     *sql.DB
-	Scheduling              *sql.DB
+	transportPolicy *identity.RuntimeTransportPolicy
+	SQL             *sql.DB
+	Scheduling      *sql.DB
+	// Readiness is the pool readyz's business read runs on; nil where the
+	// database has none, and the read then uses SQL.
+	Readiness *sql.DB
+	// leadership is what the node says about its leader (NodeLeader).
+	leadership              *nodeLeadership
 	ID                      uint64
 	Address                 string
 	leader                  func(context.Context) (Member, error)
@@ -113,7 +126,17 @@ func (d *Database) PresentedCertificate(ctx context.Context) (*x509.Certificate,
 // TransportMemberKey is the public-key identity actually loaded by the authorized transport.
 func (d *Database) TransportMemberKey() string { return d.transportKeyFingerprint }
 
-func (d *Database) Leader(ctx context.Context) (Member, error)    { return d.leader(ctx) }
+func (d *Database) Leader(ctx context.Context) (Member, error) { return d.leader(ctx) }
+
+// NodeLeader is what this member's own database node says about its leader
+// now, from its role records and its answers to a local query; it does no
+// I/O. A database without a node of its own always knows one.
+func (d *Database) NodeLeader() NodeLeader {
+	if d == nil {
+		return NodeLeader{Known: true}
+	}
+	return d.leadership.state()
+}
 func (d *Database) Members(ctx context.Context) ([]Member, error) { return d.members(ctx) }
 func (d *Database) Transfer(ctx context.Context, id uint64) error { return d.transfer(ctx, id) }
 
@@ -144,7 +167,11 @@ func (d *Database) Close() error {
 		if d.closeQuorum != nil {
 			d.closeQuorum()
 		}
-		d.closeErr = errors.Join(d.Scheduling.Close(), d.SQL.Close(), d.stop())
+		var readiness error
+		if d.Readiness != nil {
+			readiness = d.Readiness.Close()
+		}
+		d.closeErr = errors.Join(d.Scheduling.Close(), d.SQL.Close(), readiness, d.stop())
 	})
 	return d.closeErr
 }

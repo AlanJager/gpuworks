@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/hub"
 )
@@ -59,6 +60,10 @@ func (a *App) stopClosedBusiness(ctx context.Context) error {
 // closes Store admission first and starts route withdrawal without waiting for
 // old work, which the owner drains separately.
 func (a *App) closeBusinessAdmission(cause admissionCloseCause) {
+	if a.businessHTTP != nil && slices.Contains(verdictCloseCauses, cause) {
+		// A verdict is not hidden behind a cluster upgrade.
+		a.businessHTTP.hold.verdict(cause)
+	}
 	if cause == closeProofExpired && a.enterProofGrace() {
 		// A bare expiry keeps the generation for the grace window
 		// (closed_business_grace.go); admission is closed all the same.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -57,6 +58,14 @@ type laneTestServer struct {
 	// data lane attached under, so a ctrl connection that ends ends only the
 	// lane that belongs to it, as the hub's session does.
 	ctrlEpoch, dataEpoch int
+	// bareAck plays an older server: the data ack has no body, so the lane
+	// has no id. Otherwise each ack names its lane lane-<laneSeq>, and
+	// dataLaneID is the current lane's.
+	bareAck    bool
+	laneSeq    int
+	dataLaneID string
+	// ctrlWrite sends one envelope on the current ctrl stream.
+	ctrlWrite func(t string, d any)
 }
 
 func (s *laneTestServer) handle(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +144,9 @@ func (s *laneTestServer) serveCtrl(nc net.Conn, lane string) {
 	}
 	write(proto.TRegistered, proto.Registered{NodeUUID: "node-1", NodeToken: "secret", Proto: 1, SessionID: sid})
 	write(proto.THello, proto.Hello{ProtoMin: 1, ProtoMax: 1, Caps: s.caps})
+	s.mu.Lock()
+	s.ctrlWrite = write
+	s.mu.Unlock()
 	// Record status/heartbeats until the agent hangs up.
 	for {
 		var env proto.Envelope
@@ -204,7 +216,18 @@ func (s *laneTestServer) serveData(nc net.Conn) {
 		_, _ = io.Copy(io.Discard, nc)
 		return
 	}
-	ack, _ := json.Marshal(proto.Envelope{T: proto.TDataAck})
+	// As the hub does: the ack names the lane, unless the test plays an
+	// older server, whose ack has no body.
+	ackEnv := proto.Envelope{T: proto.TDataAck}
+	s.mu.Lock()
+	s.laneSeq++
+	laneID := ""
+	if !s.bareAck {
+		laneID = fmt.Sprintf("lane-%d", s.laneSeq)
+		ackEnv.D, _ = json.Marshal(proto.DataAck{LaneID: laneID})
+	}
+	s.mu.Unlock()
+	ack, _ := json.Marshal(ackEnv)
 	if _, err := nc.Write(append(ack, '\n')); err != nil {
 		return
 	}
@@ -221,6 +244,7 @@ func (s *laneTestServer) serveData(nc net.Conn) {
 	}
 	s.mu.Lock()
 	s.dataSess = ys
+	s.dataLaneID = laneID
 	s.dataEpoch = s.ctrlEpoch
 	s.mu.Unlock()
 	for {

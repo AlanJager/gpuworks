@@ -50,7 +50,7 @@ func (i *Installer) refuseSudoPrompt(ctx context.Context, account ServiceAccount
 	if euid == 0 || euid == int(account.UID) {
 		return nil
 	}
-	if err := i.deps.Run.Run(ctx, Command{Path: "sudo", Args: []string{"-n", "true"}, Stderr: io.Discard}); err != nil {
+	if err := i.deps.Run.Run(ctx, Command{Path: SudoProgram, Args: []string{"-n", "true"}, Stderr: io.Discard}); err != nil {
 		return fmt.Errorf("the steps of this %s run as %s through sudo, which would ask for a password once the service is stopped and out of reach of this terminal (%v); run `sudo -v` first, or run %s as root", command, account.Name, err, command)
 	}
 	return nil

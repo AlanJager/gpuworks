@@ -95,6 +95,13 @@ type ResolvedLaunch struct {
 	// command contract; the agent names it as a possible cause when nothing
 	// answers on the API port. An agent that predates the field ignores it.
 	APIPortUnstated bool `json:"api_port_unstated,omitempty"`
+
+	// SkipSleepPrewarm says the agent must not run the startup sleep prewarm
+	// (an L1 sleep and wake) for this launch: its container memory limit
+	// cannot hold an L1 sleep, which would get the engine killed (ADR 0121,
+	// amendment of 2026-12-06). The server decides it; the agent follows it.
+	// An agent that predates the field prewarms as before.
+	SkipSleepPrewarm bool `json:"skip_sleep_prewarm,omitempty"`
 }
 
 // InstanceDesiredState is the desired state for one concrete inference instance. The

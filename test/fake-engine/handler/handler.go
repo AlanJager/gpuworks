@@ -258,6 +258,7 @@ func New(opts Options) *Engine {
 		}
 		writeJSON(w, map[string]any{"created": 1, "data": []any{map[string]string{"b64_json": fakePNGBase64}}})
 	})
+	mux.HandleFunc("/v1/images/edits", imageEditsHandler())
 	mux.HandleFunc("/v1/videos", func(w http.ResponseWriter, r *http.Request) {
 		if !requireMethod(w, r, http.MethodPost) {
 			return

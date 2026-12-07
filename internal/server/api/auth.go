@@ -218,6 +218,35 @@ func (a *apiHandlers) managementStreamAllowed(r *http.Request, act auth.Action) 
 	return err == nil && streamMay(id.claims, act)
 }
 
+// streamAccess is what a long-lived stream's re-check found.
+type streamAccess int
+
+const (
+	streamAllowed streamAccess = iota
+	// streamRefused: the sign-in is gone (revoked, expired, its account
+	// disabled or locked) or the role may no longer take the action.
+	streamRefused
+	// streamUnchecked: the store could not answer, so neither is known.
+	streamUnchecked
+)
+
+// managementStreamAccess is managementStreamAllowed that tells a refusal from
+// a check the store could not answer, split as writeManagementAuthError
+// splits 401/403 from 503.
+func (a *apiHandlers) managementStreamAccess(r *http.Request, act auth.Action) streamAccess {
+	id, err := a.authenticateIdentity(r)
+	if err == nil {
+		if streamMay(id.claims, act) {
+			return streamAllowed
+		}
+		return streamRefused
+	}
+	if platformTokenRefused(err) || signInGone(err) {
+		return streamRefused
+	}
+	return streamUnchecked
+}
+
 // streamMay reports whether a stream's caller, re-read, may still take act:
 // always for auth.NoAction, else what the role ceiling says.
 func streamMay(claims auth.Claims, act auth.Action) bool {
@@ -238,6 +267,21 @@ type platformTokenOwnerLocked struct{ err error }
 
 func (e *platformTokenOwnerLocked) Error() string { return "the platform token's account is locked" }
 
+// signInGone reports whether authenticateIdentity's err says the sign-in is
+// gone (answered 401): the session or token is unknown, invalid or expired,
+// or its account was disabled or locked.
+func signInGone(err error) bool {
+	return errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrUserDisabled) || errors.Is(err, store.ErrAccountLocked) ||
+		errors.Is(err, auth.ErrInvalidToken) || errors.Is(err, auth.ErrExpiredToken)
+}
+
+// platformTokenRefused reports whether err refuses a platform token for its
+// account's state (answered 403).
+func platformTokenRefused(err error) bool {
+	var locked *platformTokenOwnerLocked
+	return errors.Is(err, errPlatformTokenOwnerDisabled) || errors.As(err, &locked)
+}
+
 func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errPlatformTokenOwnerDisabled) {
 		writeProductError(w, http.StatusForbidden, ErrorUserDisabled, "this account is disabled; ask an administrator to enable it", nil)
@@ -256,8 +300,7 @@ func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error)
 	// A disabled or locked account's session is answered like a gone one:
 	// it was deleted when the account was disabled or locked, and 401 is
 	// what the console's session handling already means.
-	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrUserDisabled) || errors.Is(err, store.ErrAccountLocked) ||
-		errors.Is(err, auth.ErrInvalidToken) || errors.Is(err, auth.ErrExpiredToken) {
+	if signInGone(err) {
 		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 		return
 	}

@@ -195,8 +195,7 @@ func TestRefusalHeaderCarriesOnlyListedCodes(t *testing.T) {
 		"no_business_generation": "no_business_generation", "generation_changed": "generation_changed",
 		"proof_missing": "proof_missing", "expired": "proof_expired", "stopped": "proof_stopped",
 		"run_canceled": "proof_run_canceled", "proof_canceled": "proof_canceled", "headroom": "proof_headroom",
-		"epoch_changed": "proof_epoch_changed", "proof_owner_changed": "proof_owner_changed",
-		"request_canceled": "request_canceled", "renewal_unavailable": "other", "request_deadline": "request_deadline",
+		"renewal_unavailable": "other", "request_deadline": "request_deadline",
 		"10.0.0.7:9002 refused": "other", "": "other",
 	}
 	for word := range gateWordCodes {

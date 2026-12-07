@@ -53,6 +53,10 @@ type memberRuntime struct {
 	// route is the member route of the generation serving now, shared by
 	// the closed member and its generations (cluster_upgrade_rolling.go).
 	route *memberRoute
+	// upgradeHold is what the member knows of a cluster upgrade it is part
+	// of, shared by its gate, its forwarder and its proof worker
+	// (cluster_upgrade_hold.go). nil on a member that never closes for one.
+	upgradeHold *clusterUpgradeHold
 	// grace is the closed member's proof-expiry grace window, borrowed by
 	// each generation: its controller stops and its member route refuses
 	// while the window is open (closed_business_grace.go). nil has none.
@@ -109,7 +113,7 @@ func newClosedMemberRuntime(member closedMember) (*memberRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}, nil
+	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), upgradeHold: newClusterUpgradeHold(member.log), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}, nil
 }
 
 // newSingleMemberRuntime is the runtime of a single member whose business is
@@ -169,6 +173,15 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
 		r.forward.trust = a.proxyTrust
+		r.forward.hold = r.upgradeHold
+		// The reader runs with the member route (ServeMemberSessions). A
+		// server with no noted route identity or no enrollment bundle never
+		// starts that route, so it has no reader; its readyz answers as a
+		// server that is no member does, rather than 503 with no code forever
+		// (ADR 0109 decision 14).
+		if _, routed := a.store.ClusterSessionRoute(); routed && r.bundle != nil {
+			r.forward.readiness = newMemberReadiness(a.store, a.log)
+		}
 		// Routes follow the membership the material proof keeps
 		// confirming, not the members of the moment the database opened.
 		st := a.store
@@ -184,6 +197,8 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		if r.route != nil {
 			r.route.current.Store(r.forward)
 		}
+		// The forwarder serving now is the route half of rule 3's clear.
+		r.upgradeHold.setRouteReady(r.forward.routeReadyForReopening)
 		return memberServiceHandler(r.forward.wrap(next), a, r.refusals)
 	}
 	return memberServiceHandler(next, r.business, r.refusals)
@@ -310,7 +325,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 	if err != nil {
 		return nil, err
 	}
-	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates, route: closed.route, grace: &a.proofGrace, gate: a.businessHTTP}
+	generation := closed.generationRuntime(bundle, a.enrollment, holdScheduling, &a.proofGrace, a.businessHTTP)
 	staged, err := assembleBusiness(member.cfg, a.log, a.bus, a.store, master, generation)
 	if err != nil {
 		// A failed assembly has closed what it opened; the member's store
@@ -320,6 +335,15 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 		return nil, err
 	}
 	return staged, nil
+}
+
+// generationRuntime is a business generation's runtime on this closed
+// member: it borrows the closed member's enrollment and shares what lives
+// for the member process, not for one generation (refusal counts, the
+// certificate renewer, the member route, the upgrade hold).
+func (closed *memberRuntime) generationRuntime(bundle *enrollmentBundle, owner *enrollmentServer, holdScheduling bool, grace *proofGrace, gate *businessHandlerGate) *memberRuntime {
+	return &memberRuntime{bundle: bundle, owner: owner, borrowed: true, holdScheduling: holdScheduling,
+		refusals: closed.refusals, upgradeHold: closed.upgradeHold, certificates: closed.certificates, route: closed.route, grace: grace, gate: gate}
 }
 
 // discardBusinessGeneration releases a generation that was assembled but

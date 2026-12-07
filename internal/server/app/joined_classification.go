@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -198,8 +199,9 @@ func (a *App) retryStartupRead(ctx context.Context, step string, op func() error
 // waitForClusterUpgrade reports this member's executable for the cluster
 // upgrade and waits one interval. It returns false when ctx ended.
 func (a *App) waitForClusterUpgrade(ctx context.Context, announced *bool) bool {
+	a.markClusterUpgrade(true)
 	if a.businessHTTP != nil {
-		a.businessHTTP.clusterUpgrade.Store(true)
+		a.businessHTTP.hold.awaitSchema()
 	}
 	if !*announced {
 		*announced = true
@@ -215,6 +217,27 @@ func (a *App) waitForClusterUpgrade(ctx context.Context, announced *bool) bool {
 		return true
 	}
 }
+
+// markClusterUpgrade says whether this member keeps business closed for a
+// cluster upgrade: to the business gate, which refuses with
+// CLUSTER_UPGRADE_IN_PROGRESS while it is set, and, while it waits, to the
+// storage stall window, which leaves out the stalls of that time and of the
+// 75 s after it last waited
+// (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
+func (a *App) markClusterUpgrade(upgrading bool) {
+	if a.businessHTTP != nil {
+		a.businessHTTP.clusterUpgrade.Store(upgrading)
+	}
+	if upgrading {
+		markStorageStallsAwaiting()
+	}
+}
+
+// markStorageStallsAwaiting is cluster.StorageStallsAwaitUpgrade; a variable
+// so that a test can see the calls the app makes. A test that swaps it must
+// not run in parallel with another test that marks an upgrade, and must put
+// the original back when it ends.
+var markStorageStallsAwaiting = cluster.StorageStallsAwaitUpgrade
 
 // reportClusterUpgradeCapability records which executable this member runs,
 // for the cluster upgrade. A failure is retried by the next report.
@@ -268,9 +291,11 @@ func (a *App) prepareJoinedMaterialRuntime(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
+		// A phase other than serving is a cluster upgrade under way. Its
+		// end reopens: the refusals until business opens still say so.
+		a.markClusterUpgrade(phase.Phase != store.MaintenanceServing)
 		if a.businessHTTP != nil {
-			// A phase other than serving is a cluster upgrade under way.
-			a.businessHTTP.clusterUpgrade.Store(phase.Phase != store.MaintenanceServing)
+			a.businessHTTP.hold.observePhase(phase.Phase, processMaterialProofTiming().window())
 		}
 		if phase.Phase != store.MaintenanceServing {
 			// Keep the report fresh until the upgrade finishes.

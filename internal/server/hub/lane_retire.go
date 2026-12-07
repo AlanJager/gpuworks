@@ -76,10 +76,15 @@ type laneStreamResetter interface{ Reset() error }
 // Guarded by the session's dataMu.
 type laneRecord struct {
 	open map[laneStreamResetter]struct{}
-	// viaMemberRoute: another member forwarded the lane, so a retirement
-	// pings it (drainRetiredLane). A lane that reached this member over the
-	// agent's own network retires without a time limit (ADR 0096).
+	// viaMemberRoute: another member forwarded the lane, so it is pinged
+	// while current (watchRelayedLane) and while it retires
+	// (drainRetiredLane). A lane that reached this member over the agent's
+	// own network retires without a time limit (ADR 0096).
 	viaMemberRoute bool
+	// current is open while a forwarded lane is the session's data lane and
+	// closed when it stops being so (takeOffLocked), which ends the check of
+	// the current lane. Nil for a lane that reached this member directly.
+	current chan struct{}
 }
 
 // laneRecords maps each data lane of a session to its record.
@@ -93,6 +98,16 @@ func (s *Session) recordLaneLocked(lane *yamux.Session) {
 	}
 	if s.lanes[lane] == nil {
 		s.lanes[lane] = &laneRecord{open: map[laneStreamResetter]struct{}{}}
+	}
+}
+
+// takeOffLocked records that lane stopped being the session's data lane:
+// its current-lane check, if any, ends. Callers hold dataMu and take the
+// lane off s.data in the same critical section.
+func (s *Session) takeOffLocked(lane *yamux.Session) {
+	if rec := s.lanes[lane]; rec != nil && rec.current != nil {
+		close(rec.current)
+		rec.current = nil
 	}
 }
 
@@ -244,7 +259,7 @@ func (s *Session) drainRetiredLane(sessions context.Context, lane *yamux.Session
 		defer func() { <-stopped }()
 		go func() {
 			defer close(stopped)
-			if s.awaitSilence(lane, sessions.Done()) {
+			if s.awaitSilence(lane, checkRetiringLane, nil, sessions.Done()) {
 				// notice repeats what "data lane retiring" said: a notice
 				// that was sent and is followed by this line may never have
 				// reached the agent. streams counts every stream left on the

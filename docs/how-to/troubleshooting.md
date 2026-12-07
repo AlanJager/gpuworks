@@ -216,6 +216,7 @@ grep -E 'closed business admission|candidate material proof (failed|succeeded)' 
 | 代码 `cluster_identity_conflict`；日志同上，其中 `err_class=identity_conflict` | 这个成员连到的数据库属于另一个集群，或数据库的协议版本与这个程序的不同 | 核对该成员的集群身份文件和数据库地址是否指向本集群；各成员的程序版本是否一致 |
 | 代码 `proof_missing`，日志里没有 `closed business admission` | 成员刚启动，还没有完成第一次资格确认 | 等几秒；一直不变再看同一条日志里的 `failure_stage` |
 | 多个成员同时拒绝：响应头先有一次 `proof_expired`，之后一直是 `proof_missing`；日志 `closed business admission caller=proof_expired` | 这些成员的资格确认完成不了，手里的确认用完了 | 看这些成员日志里 `candidate material proof failed` 一行的 `failure_stage` 和 `err_class` 定位原因。“成员已被撤销但仍在数据库的成员集合里”不是原因：这一版里撤销只发生在从备份恢复时，恢复出来的是只有一个成员的集群，其余成员重新加入 |
+| 三个成员同时一直回 `proof_missing`；日志 `candidate material proof failed` 的 `failure_stage=consumer_references`，物料同步报 `benchmark-input material: material reference escapes its managed directory` 或 `required material files are missing: benchmark-input benchmark-artifacts/engine:` | 旧版本把评测的 `tokenizer_ref` 都当作 server 的文件：创建评测时直接填了 server 上评测物料目录以外的路径、用了目标自带的分词器（`engine:`）或节点上的路径，复制库里的这一行让每个成员的资格确认都失败 | 升级到不把这些引用当物料的版本，下一轮资格确认后成员恢复，不需要删数据。升级后日志里的 `benchmark runs name a server tokenizer file that is not a managed upload or fetch` 列出条数和一个评测 ID：其中还在排队的评测执行时只在 leader 自己的磁盘上读这个路径，读不到只让它自己失败，按需取消或删除；新建评测时 server 发起的负载只能用经上传得到的分词器，否则回 400 `BENCHMARK_TOKENIZER_NOT_MANAGED` |
 
 
 ## 节点掉线后的自愈与 recovery
@@ -1289,6 +1290,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 平台通过 controller 重建实例，容器使用 `--restart no`，不依赖 Docker 重启策略。
 每个 unit 最多尝试 3 次，新尝试距上次尝试创建至少 15 秒；每次使用新 UUID，并保留旧失败记录。
 启动前因主机端口被别的进程占用而被拒绝（`ENGINE_PORT_REFUSED`，此时什么都没有启动）的尝试例外：立即换端口重试，最早的 10 次不计入这 3 次。
+启动期间（含可休眠实例的启动预热）在容器内存上限处被 OOM 杀掉（`CONTAINER_OOM_KILLED`，启动快照带内存上限）的尝试也例外：同样的上限会在同一处再杀一次，所以一次就用尽预算，直接给出 `UNIT_RETRY_EXHAUSTED`。调高部署的内存上限后再按下文重试。服务期间或休眠指令期间被杀的尝试照常计入。
 预算用尽时产生 `UNIT_RETRY_EXHAUSTED`（`params` 含 `attempts`、`reason`，以及最新一次失败的结构化原因 `failure`），不再自动重建。部署详情顶部的放弃重试提示按这个失败码以界面语言写出原因，与实例面板一致。
 
 处理原因后，调用 `POST /api/v1/deployments/{id}/units/retry`，body 为 `{"role":"","index":0}`（普通部署 `role` 为空）。

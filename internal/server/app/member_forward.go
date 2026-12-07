@@ -88,6 +88,9 @@ type memberForward struct {
 	// recent enough to route by; the routes to the other members follow it
 	// (member_forward_membership.go). nil keeps the routes as they are set.
 	members func() ([]store.ClusterTransportMember, bool)
+	// hold answers a refusal on the public path as a cluster upgrade while
+	// the member reopens after one (cluster_upgrade_hold.go); nil never.
+	hold *clusterUpgradeHold
 
 	mu        sync.Mutex
 	id        uint64
@@ -115,6 +118,9 @@ type memberForward struct {
 	// wall clock, time.Now when nil; a test sets it before the route serves.
 	clock atomic.Pointer[memberClock]
 	now   func() time.Time
+	// readiness is what readyz answers from beyond the proof (ADR 0109
+	// decision 14); nil leaves readyz to the business handler.
+	readiness *memberReadiness
 }
 
 type memberLeaderObservation struct {
@@ -170,9 +176,7 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	server := &http.Server{
 		Handler:           http.HandlerFunc(f.serveForwarded),
 		ReadHeaderTimeout: 15 * time.Second,
-		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
-			return context.WithValue(ctx, memberPeerKey{}, &memberPeer{})
-		},
+		ConnContext:       memberRouteConnContext,
 		// HTTP/2 cannot hand a connection over to an upgrade.
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
 	}
@@ -184,6 +188,9 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	loops.Go(func() { f.followMembership(ctx) })
 	if !f.withoutReach {
 		loops.Go(func() { f.probeLeaderRoute(ctx) })
+	}
+	if f.readiness.begin() {
+		loops.Go(func() { f.readiness.run(ctx) })
 	}
 	go func() {
 		defer close(done)
@@ -352,14 +359,15 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 		if memberProbe(r) {
 			// Readiness also says whether business sent here can reach the
 			// leader; liveness does not.
-			if r.URL.Path == "/api/v1/readyz" && (f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r)) {
+			if r.URL.Path == "/api/v1/readyz" {
+				f.serveReadiness(w, r, next)
 				return
 			}
 			next.ServeHTTP(w, r)
 			return
 		}
 		if f.agents != nil && f.routed() && agentControlConnect(r) {
-			if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
+			if f.refuseAgentWithoutRoute(w, r) || f.refuseClockSkew(w, r) {
 				// Not held here while the route cannot carry its session,
 				// nor while this member's clock is off.
 				return
@@ -374,7 +382,7 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 			return
 		}
 		if proxy == nil {
-			f.refusals.refuse(w, r, refusalNoKnownLeader)
+			f.refusePublic(w, r, refusalNoKnownLeader)
 			return
 		}
 		if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
@@ -484,6 +492,7 @@ func (f *memberForward) observeLeaderOnce(ctx context.Context) {
 	}
 	now := time.Now()
 	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: now})
+	f.hold.reconsider("leader_observed")
 	id := f.memberID()
 	closed := 0
 	if leader != id && f.sessions != nil && f.drop != nil {
@@ -534,7 +543,7 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 			}
 			config, err := peerTLS(ctx, member, address)
 			if err != nil {
-				return nil, err
+				return nil, memberRouteLocalError{err}
 			}
 			config = config.Clone()
 			config.NextProtos = []string{"http/1.1"}
@@ -562,6 +571,9 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 		// Called only before the leader's answer started: a failure after
 		// it ends the response the client is reading instead.
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if f.answerRelayedReopening(w, r, err) {
+				return
+			}
 			if f.log != nil {
 				// A client that gave up says nothing about the route.
 				level := slog.LevelWarn
@@ -576,16 +588,11 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 				answerNotReady(w)
 				return
 			}
-			f.refusals.refuse(w, r, refusalLeaderUnreachable)
+			f.refusePublic(w, r, refusalLeaderUnreachable)
 		},
 		// The leader's answer, unless it is itself a refusal, ends a run of
-		// refusals on this member.
-		ModifyResponse: func(resp *http.Response) error {
-			if resp.Header.Get(businessRefusalHeader) == "" {
-				f.refusals.served()
-			}
-			return nil
-		},
+		// refusals on this member, and a reopening (relayedAnswer).
+		ModifyResponse: f.relayedAnswer,
 	}
 	f.proxies[member] = proxy
 	return proxy

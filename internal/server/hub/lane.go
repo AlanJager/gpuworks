@@ -153,11 +153,21 @@ func (s *Session) DataLaneState() string {
 // A lane that arrives after the session ended (serveDataLane and the
 // server_dial dial both look the session up before they build the lane) is
 // not attached: the session's end policy applies to it (End).
-func (s *Session) attachData(data *yamux.Session) { s.attachDataVia(data, false) }
+func (s *Session) attachData(data *yamux.Session) { s.attachDataVia(data, laneVia{}) }
 
-// attachDataVia is attachData for a lane that came over the member route or
-// not (serveDataLane); the record keeps which (laneRecord).
-func (s *Session) attachDataVia(data *yamux.Session, viaMemberRoute bool) {
+// laneVia is how a lane serveDataLane accepted reached this member: over the
+// member route or not, the id its ack gave the agent, and for a forwarded
+// lane what its connection delivers.
+type laneVia struct {
+	memberRoute bool
+	id          string
+	activity    *laneActivity
+}
+
+// attachDataVia is attachData for a lane serveDataLane accepted; the record
+// keeps whether another member forwarded it (laneRecord).
+func (s *Session) attachDataVia(data *yamux.Session, via laneVia) {
+	viaMemberRoute := via.memberRoute
 	s.hub.parked(waitSiteAttach)
 	s.dataMu.Lock()
 	if reason := s.endReason; reason != "" {
@@ -175,18 +185,32 @@ func (s *Session) attachDataVia(data *yamux.Session, viaMemberRoute bool) {
 		return
 	}
 	old := s.data
+	if old != nil && old != data {
+		s.takeOffLocked(old)
+	}
 	s.data = data
 	s.dataEver = true
 	s.recordLaneLocked(data)
-	s.lanes[data].viaMemberRoute = viaMemberRoute
+	rec := s.lanes[data]
+	rec.viaMemberRoute = viaMemberRoute
+	var current chan struct{}
+	if viaMemberRoute && rec.current == nil {
+		current = make(chan struct{})
+		rec.current = current
+	}
 	s.notifyDataChangeLocked()
 	s.dataMu.Unlock()
 	if old != nil && old != data {
 		s.endReplacedLane(old) // retired or closed (lane_retire.go)
 	}
-	s.hub.log.Info("data lane attached", "node", s.NodeUUID)
+	s.hub.log.Info("data lane attached", "node", s.NodeUUID, "via_member_route", viaMemberRoute)
 	s.hub.trackSessionWork(func() { s.watchData(data) })
 	s.hub.trackSessionWork(func() { s.acceptDataStreams(data) })
+	if current != nil {
+		// Another member forwards it: the leader checks it itself while it
+		// is current (relay_liveness.go).
+		s.hub.trackSessionWork(func() { s.watchRelayedLane(data, via.id, via.activity, current) })
+	}
 }
 
 // watchData clears the data pointer once the lane closes, but only if it is
@@ -203,6 +227,7 @@ func (s *Session) watchData(data *yamux.Session) {
 	if s.data == data {
 		s.data = nil
 		detached = true
+		s.takeOffLocked(data)
 		s.notifyDataChangeLocked()
 	}
 	delete(s.lanes, data) // the lane is closed: nothing of it is left to record
@@ -221,18 +246,20 @@ func (s *Session) watchData(data *yamux.Session) {
 // start reconnecting the lane sooner rather than later. A no-op if dead is no
 // longer the current data lane (already replaced or detached by the ordinary
 // watchData path) — Close is called only by whichever caller actually wins
-// the detach, not unconditionally.
-func (s *Session) detachDataIfCurrent(dead *yamux.Session) {
+// the detach, not unconditionally. It reports whether it detached the lane.
+func (s *Session) detachDataIfCurrent(dead *yamux.Session) bool {
 	s.dataMu.Lock()
 	replaced := s.data == dead
 	if replaced {
 		s.data = nil
+		s.takeOffLocked(dead)
 		s.notifyDataChangeLocked()
 	}
 	s.dataMu.Unlock()
 	if replaced {
 		s.endLane(dead, endLaneDead) // closed (session_end.go)
 	}
+	return replaced
 }
 
 // notifyDataChangeLocked wakes every waiter parked in awaitDataLane on an
@@ -272,8 +299,12 @@ func (h *Hub) CtrlDataPlaneStreamCount(uuid string) int64 {
 // or unavailable authentication store closes the lane without a rejection.
 //
 // viaMemberRoute says another member forwarded the lane (WithRelayedSessionID):
-// while it retires, the leader pings it (lane_retire.go).
-func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.Conn, remote string, viaMemberRoute bool) {
+// while it is current and while it retires, the leader pings it
+// (relay_liveness.go, lane_retire.go). leg, when the member route recorded
+// the connection (WithRelayedConn) and TCP_INFO can be read, reads the state
+// of its TCP connection to the forwarding member, for the check of the
+// current lane.
+func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.Conn, remote string, viaMemberRoute bool, leg func() (legReading, bool)) {
 	line, err := readLine(netConn)
 	if err != nil {
 		// No usable hello line: close without attaching and without a reply.
@@ -322,20 +353,34 @@ func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.
 		return
 	}
 
-	// Ack before yamux so the agent knows to start its client session.
-	if err := writeEnvelopeLine(netConn, proto.TDataAck, nil); err != nil {
+	// Ack before yamux so the agent knows to start its client session. The
+	// lane's id lets the leader name it in a later data.lane_lost.
+	laneID, err := newSessionID()
+	if err != nil {
+		_ = netConn.Close()
+		_ = c.Close(websocket.StatusInternalError, "lane id")
+		return
+	}
+	if err := writeEnvelopeLine(netConn, proto.TDataAck, proto.DataAck{LaneID: laneID}); err != nil {
 		_ = netConn.Close()
 		_ = c.Close(websocket.StatusInternalError, "ack")
 		return
 	}
 	ycfg := laneYamuxConfig(proto.LaneData, &slogWriter{log: h.log})
-	data, err := yamux.Server(netConn, ycfg, nil)
+	var conn net.Conn = netConn
+	var activity *laneActivity
+	if viaMemberRoute {
+		// Its liveness check needs to see whether it still delivers.
+		activity = &laneActivity{leg: leg}
+		conn = activityConn{Conn: netConn, activity: activity}
+	}
+	data, err := yamux.Server(conn, ycfg, nil)
 	if err != nil {
 		_ = netConn.Close()
 		_ = c.Close(websocket.StatusInternalError, "yamux")
 		return
 	}
-	sess.attachDataVia(data, viaMemberRoute)
+	sess.attachDataVia(data, laneVia{memberRoute: viaMemberRoute, id: laneID, activity: activity})
 
 	// The ctrl session owns node liveness, and attachData serves the streams
 	// the agent opens on the lane, so waiting on close is enough to keep the

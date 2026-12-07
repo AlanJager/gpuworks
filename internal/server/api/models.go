@@ -119,7 +119,7 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 		// Best-effort metadata fetch (config.json + weight size) so the estimator
 		// works before download. Network failures leave fields unknown, and the
 		// answer says why.
-		if meta, err := a.deployments().FetchModelMeta(r.Context(), req.Source, req.SourceID, req.Revision, "", ""); err == nil {
+		if meta, err := a.storeDeployments().FetchModelMeta(r.Context(), req.Source, req.SourceID, req.Revision, "", ""); err == nil {
 			notice = a.metadataNotice(meta, entity)
 			// A site that says it has no such repository or revision has
 			// nothing to register: the model would stay without metadata and

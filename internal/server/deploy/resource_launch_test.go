@@ -1,8 +1,10 @@
 package deploy
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -76,5 +78,66 @@ func TestResolveLaunchChecksTheLimitsAgainstTheLaunch(t *testing.T) {
 		Resources: ResourceLayers{Template: ResourceLayer{CPUMillis: -3}}})
 	if !errors.As(err, &product) || product.Code() != messages.ErrorContainerLimitInvalid || product.Params()["resource"] != ResourceCPU {
 		t.Fatalf("err = %v, want %s naming cpu", err, messages.ErrorContainerLimitInvalid)
+	}
+}
+
+// A sleepable launch whose memory limit cannot hold an L1 sleep of one rank
+// (its share of the weights and of the CPU KV tier, and the engine process's
+// own memory) tells the agent to skip the startup prewarm, an L1 sleep (ADR
+// 0121, amendment of 2026-12-06); the L1 refusal reads the same need. Unknown
+// weights, no limit and a launch that is not sleepable do not skip it, and a
+// launch that does not skip it has no such key on the wire.
+func TestResolveLaunchSkipsTheSleepPrewarmTheLimitCannotHold(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		sleepable  bool
+		nnodes     int
+		weight     int64
+		tierGB     float64
+		limitBytes int64
+		skip       bool
+	}{
+		{"weights over the limit", true, 1, 15 << 29, 0, 6 << 30, true},
+		{"weights fit", true, 1, 4 << 30, 0, 6 << 30, false},
+		{"weights and the tier over the limit", true, 1, 4 << 30, 4, 7 << 30, true},
+		{"exactly at the limit", true, 1, 6 << 30, 0, 6 << 30, false},
+		{"unknown weights", true, 1, 0, 0, 6 << 30, false},
+		{"no memory limit", true, 1, 15 << 29, 0, 0, false},
+		{"not sleepable", false, 1, 15 << 29, 0, 6 << 30, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params := Params{ModelPath: "/model", APIPort: 30000, AssignedGPUs: 1, TensorParallel: 1, Sleepable: tc.sleepable, NNodes: tc.nnodes,
+				Quick: LaunchConfig{KVOffloadingSize: tc.tierGB}}
+			launch, err := ResolveLaunch(ResolveLaunchInput{Engine: vLLMEngine{}, Params: params, ModelWeightBytes: tc.weight,
+				Resources: ResourceLayers{Deployment: ResourceLayer{MemoryBytes: tc.limitBytes}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if launch.SkipSleepPrewarm != tc.skip {
+				t.Fatalf("skip the prewarm = %v, want %v", launch.SkipSleepPrewarm, tc.skip)
+			}
+			wire, err := json.Marshal(launch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(wire), `"skip_sleep_prewarm":true`); got != tc.skip {
+				t.Fatalf("wire carries skip_sleep_prewarm = %v, want %v: %s", got, tc.skip, wire)
+			}
+			if !tc.skip && strings.Contains(string(wire), "skip_sleep_prewarm") {
+				t.Fatalf("a launch that prewarms names the key: %s", wire)
+			}
+		})
+	}
+	// Each rank of a multi-node replica holds its own share: 10 GiB of
+	// weights over two ranks fit a 6 GiB limit, over one they do not.
+	limit := &proto.ContainerResources{MemoryBytes: 6 << 30}
+	if skipSleepPrewarm(Params{Sleepable: true, NNodes: 2}, limit, "vllm", 10<<30, 0) {
+		t.Fatal("two ranks of 5 GiB each skip the prewarm under 6 GiB")
+	}
+	if !skipSleepPrewarm(Params{Sleepable: true, NNodes: 1}, limit, "vllm", 10<<30, 0) {
+		t.Fatal("one rank of 10 GiB prewarms under 6 GiB")
+	}
+	if got := L1SleepHostNeedBytes(10<<30, 4<<30, 1<<30, 2); got != 8<<30 {
+		t.Fatalf("two ranks need %d, want 8 GiB: half the weights and half the tier, and a whole process each", got)
 	}
 }
