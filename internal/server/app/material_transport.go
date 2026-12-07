@@ -496,7 +496,13 @@ func verifyRemoteMaterialReplica(ctx context.Context, client *http.Client, endpo
 	if response.TLS == nil || len(response.TLS.PeerCertificates) == 0 || (len(response.TLS.VerifiedChains) == 0 && !transport.TLSClientConfig.InsecureSkipVerify) {
 		return errors.New("remote material peer identity was not verified")
 	}
-	if response.StatusCode != http.StatusOK || response.Header.Get("X-Gpuworks-Material-Member") != fmt.Sprint(expectedMemberID) || response.ContentLength != size {
+	if response.StatusCode != http.StatusOK {
+		// Keep the receiver's own account of a refusal, as the probe does: one
+		// it labels as reaching no verdict (its grant timed out, no receiver
+		// yet, an interrupted check) is an unavailable peer, not missing bytes.
+		return newMaterialReceiverStatus(response, fmt.Sprintf("remote material read did not return current bytes: HTTP %d", response.StatusCode))
+	}
+	if response.Header.Get("X-Gpuworks-Material-Member") != fmt.Sprint(expectedMemberID) || response.ContentLength != size {
 		return errors.New("remote material member or length does not match")
 	}
 	hash := sha256.New()
