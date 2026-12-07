@@ -140,7 +140,7 @@ func TestLMCacheBackendPreservesMooncakeTransportModes(t *testing.T) {
 
 func TestLMCacheBackendVendorTopologyAndConflictGates(t *testing.T) {
 	q := LaunchConfig{KVOffloadBackend: kvbackend.LMCache}
-	for _, vendor := range []string{accelerator.VendorNVIDIA, accelerator.VendorAscend, ""} {
+	for _, vendor := range []string{accelerator.VendorNVIDIA, ""} {
 		launch, err := resolveKVTest(kvTestParams(q, vendor), ValidateAssignedTarget)
 		if err != nil {
 			t.Fatalf("vendor %q rejected: %v", vendor, err)
@@ -155,13 +155,25 @@ func TestLMCacheBackendVendorTopologyAndConflictGates(t *testing.T) {
 			t.Fatalf("vendor %q produced disk mounts: %+v", vendor, launch.Mounts)
 		}
 	}
-	_, err := resolveKVTest(kvTestParams(q, accelerator.VendorKunlunxin), ValidateAssignedTarget)
-	wantCode(t, err, messages.ErrorKVOffloadBackendUnsupportedOnTarget)
+	// No Ascend runner image ships lmcache, so Ascend is refused like Kunlun
+	// instead of exiting at start with ModuleNotFoundError (GWKS-546).
+	for _, vendor := range []string{accelerator.VendorKunlunxin, accelerator.VendorAscend} {
+		_, err := resolveKVTest(kvTestParams(q, vendor), ValidateAssignedTarget)
+		wantCode(t, err, messages.ErrorKVOffloadBackendUnsupportedOnTarget)
+		for _, backend := range kvBackendProfiles(EngineVLLM, vendor) {
+			if backend.ID == kvbackend.LMCache {
+				t.Fatalf("the %s deploy form still offers LMCache", vendor)
+			}
+		}
+	}
+	if offered := kvBackendProfiles(EngineVLLM, accelerator.VendorNVIDIA); len(offered) != 1 || offered[0].ID != kvbackend.LMCache {
+		t.Fatalf("NVIDIA deploy form backends = %+v, want LMCache", offered)
+	}
 
 	multiNode := kvTestParams(q, accelerator.VendorNVIDIA)
 	multiNode.NNodes = 2
 	multiNode.PipelineParallel = 2
-	_, err = resolveKVTest(multiNode, ValidateAssignedTarget)
+	_, err := resolveKVTest(multiNode, ValidateAssignedTarget)
 	wantCode(t, err, messages.ErrorKVOffloadBackendTopologyUnsupported)
 
 	for name, conflict := range map[string]LaunchConfig{

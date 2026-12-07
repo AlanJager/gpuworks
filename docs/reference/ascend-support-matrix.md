@@ -133,6 +133,11 @@ PRoot 兼容脚本。MiniMax-M3 的 Docker 结果同样不外推到 runveil。
 失败才标记 `RUNTIME_UNUSABLE`。driver-only 节点缺少 `libascendcl.so` 时跳过，不把缺工具
 当成硬件故障。失败分级、退避和排查见[运行时不可用](../how-to/troubleshooting.md#某张卡运行时不可用或驱动初始化失败)。
 
+昇腾不提供 LMCache KV 卸载后端：它的 connector 要从推理镜像里的 lmcache 包导入，昇腾 runner 镜像都不带这个包，
+选了它的实例启动即报 `ModuleNotFoundError`。部署表单在昇腾卡上不列 LMCache，评估、创建与启动返回
+`KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET`（`backend` 为 `lmcache`）。vLLM 原生的内存层与磁盘层同样不在昇腾上提供，
+所以昇腾目前没有可选的 KV 卸载（[ADR 0069](../adr/0069-kv-offload-backends.md)「修订（2026-12-07）」）。
+
 ## 覆盖层级
 
 1. **探测**：架构、NPU、driver/toolkit、runtime 和dGPU 能力原因。
