@@ -82,6 +82,20 @@ func DockerArgAnnotationWarnings(args []string) []messages.Warning {
 	return warnings
 }
 
+// PartitionLimitEnvWarnings names each key of env that HAMi-core would read
+// for a limit the platform sets on an NVIDIA slice. The agent drops them
+// from the launch (accelerator.DGPULimitEnvKey), so a deployment that
+// states one is told it is ignored (GWKS-898).
+func PartitionLimitEnvWarnings(env map[string]string, computeLimited bool) []messages.Warning {
+	var warnings []messages.Warning
+	for _, name := range sortedEnvKeys(env) {
+		if accelerator.DGPULimitEnvKey(name, computeLimited) {
+			warnings = append(warnings, messages.NewWarning(messages.WarningEnvPartitionLimitIgnored, map[string]any{"key": name}))
+		}
+	}
+	return warnings
+}
+
 // LaunchLayerWarnings are the warnings one layer's own environment and
 // docker args get whoever wrote them (ADR 0129 decisions 2 and 8).
 func LaunchLayerWarnings(env map[string]string, dockerArgs []string) []messages.Warning {

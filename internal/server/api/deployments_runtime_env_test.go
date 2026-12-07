@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -172,6 +175,69 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 		status, body = putEdit(t, h, allowedID, dto.DeploymentEditRequest{Deployment: edit, BaseRevision: draft.Revision, Apply: string(store.EditApplyNone)}, false)
 		if status != http.StatusBadRequest || !strings.Contains(body, messages.ErrorEnvPlatformOwnedRefused) || !strings.Contains(body, `"key":"ASCEND_VNPU_SPECS"`) {
 			t.Fatalf("edit changing a platform-owned key = %d %s", status, body)
+		}
+	})
+
+	t.Run("a slice's own limit keys are named as ignored", func(t *testing.T) {
+		// The key list the agent's drop test reads too: the server warns
+		// about exactly the keys the agent drops on an NVIDIA slice
+		// (GWKS-898; the agent half is
+		// TestADGPUInstanceDropsTheKeysTheServerWarnsAbout). No request
+		// carries a compute limit, so the agent's is 0 and the list is
+		// asked with compute not limited.
+		allow(t, false)
+		raw, err := os.ReadFile(filepath.Join("..", "..", "accelerator", "testdata", "dgpu_limit_env_keys.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := map[string]string{}
+		var dropped []string
+		for _, line := range strings.Split(string(raw), "\n") {
+			if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			env[line] = "own-" + line
+			if accelerator.DGPULimitEnvKey(line, accelerator.DGPUComputeLimited(0)) {
+				dropped = append(dropped, line)
+			}
+		}
+		slices.Sort(dropped)
+		encoded, err := json.Marshal(map[string]any{"env": env})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sliced := func(extra string) string {
+			return strings.Replace(request("sliced", string(encoded)), `"quick_params":{}`, `"quick_params":{}`+extra, 1)
+		}
+		ignored := func(t *testing.T, body string) []string {
+			t.Helper()
+			_, raw := evaluateForFieldErrors(t, h, body)
+			var warnings []messages.Warning
+			if err := json.Unmarshal(raw["warnings"], &warnings); err != nil {
+				t.Fatalf("warnings %s: %v", raw["warnings"], err)
+			}
+			var got []string
+			for _, w := range warnings {
+				if w.Code == messages.WarningEnvPartitionLimitIgnored {
+					got = append(got, fmt.Sprint(w.Params["key"]))
+				}
+			}
+			slices.Sort(got)
+			return got
+		}
+		if len(dropped) == 0 {
+			t.Fatal("the list drops nothing")
+		}
+		for _, extra := range []string{`,"vram_limit_gib":8`, `,"vram_limit_gib":8,"partition_backend":"nvidia-dgpu"`} {
+			if got := ignored(t, sliced(extra)); !slices.Equal(got, dropped) {
+				t.Fatalf("%s: warned %v, the agent drops %v", extra, got, dropped)
+			}
+		}
+		// Not a slice, or not NVIDIA's: nothing is dropped, nothing warned.
+		for _, extra := range []string{``, `,"vram_limit_gib":8,"partition_backend":"ascend-dgpu"`} {
+			if got := ignored(t, sliced(extra)); got != nil {
+				t.Fatalf("%q: warned %v, want none", extra, got)
+			}
 		}
 	})
 

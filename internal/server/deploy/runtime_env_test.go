@@ -68,3 +68,40 @@ func containsCode(err error, code string) bool {
 	var product *messages.ProductError
 	return errors.As(err, &product) && product.Code() == code
 }
+
+// On an NVIDIA slice the keys HAMi-core reads for a limit the platform sets
+// are named as ignored (GWKS-898), from the list the agent drops them by:
+// memory keys always, compute keys only when the compute is limited.
+//
+//	go test ./internal/server/deploy/ -run TestPartitionLimitEnvWarningsNameWhatTheAgentDrops
+func TestPartitionLimitEnvWarningsNameWhatTheAgentDrops(t *testing.T) {
+	env := map[string]string{
+		"CUDA_DEVICE_MEMORY_LIMIT":        "80g",
+		"CUDA_DEVICE_MEMORY_LIMIT_0":      "80g",
+		"CUDA_DEVICE_MEMORY_SHARED_CACHE": "/tmp/x",
+		"CUDA_REDIRECT":                   "/usr/lib/libcuda.so.1",
+		"CUDA_DEVICE_SM_LIMIT":            "100",
+		"GPU_CORE_UTILIZATION_POLICY":     "DISABLE",
+		"CUDA_VISIBLE_DEVICES":            "0",
+		"HF_HOME":                         "/cache",
+	}
+	keys := func(warnings []messages.Warning) []string {
+		var got []string
+		for _, w := range warnings {
+			if w.Code != messages.WarningEnvPartitionLimitIgnored {
+				t.Fatalf("code %s", w.Code)
+			}
+			got = append(got, fmt.Sprint(w.Params["key"]))
+		}
+		return got
+	}
+	if got, want := fmt.Sprint(keys(PartitionLimitEnvWarnings(env, false))), "[CUDA_DEVICE_MEMORY_LIMIT CUDA_DEVICE_MEMORY_LIMIT_0 CUDA_DEVICE_MEMORY_SHARED_CACHE CUDA_REDIRECT]"; got != want {
+		t.Fatalf("compute not limited: %s, want %s", got, want)
+	}
+	if got, want := fmt.Sprint(keys(PartitionLimitEnvWarnings(env, true))), "[CUDA_DEVICE_MEMORY_LIMIT CUDA_DEVICE_MEMORY_LIMIT_0 CUDA_DEVICE_MEMORY_SHARED_CACHE CUDA_DEVICE_SM_LIMIT CUDA_REDIRECT GPU_CORE_UTILIZATION_POLICY]"; got != want {
+		t.Fatalf("compute limited: %s, want %s", got, want)
+	}
+	if got := PartitionLimitEnvWarnings(map[string]string{"HF_HOME": "/x"}, true); got != nil {
+		t.Fatalf("ordinary env: %v", got)
+	}
+}

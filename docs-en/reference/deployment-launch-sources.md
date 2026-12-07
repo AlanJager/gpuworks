@@ -403,7 +403,7 @@ The agent does not reconstruct catalog, image, or command semantics. It only mak
    - `--runtime runc` keeps a node whose default runtime is a vendor's from adding cards by environment variable; a Kubernetes pod does not carry it (the kubelet's default runtime is runc already).
    - The vendor's device switches and platform-owned keys that the launch configuration does not state are written with their off value, over the image's own: NVIDIA's `NVIDIA_GDS`, `NVIDIA_MOFED`, `NVIDIA_NVSWITCH` and `NVIDIA_GDRCOPY` get `disabled`, `NVIDIA_IMEX_CHANNELS` gets `void`; Ascend's `ASCEND_VNPU_SPECS` and `ASCEND_RUNTIME_OPTIONS` get an empty value. See [Environment Variables Vendor Runtimes Read](#厂商运行时读取的环境变量).
 8. **dGPU partitioning**: the server sends only the GPU memory limit, compute percentage, and backend name; all injection happens in the agent:
-   - HAMi-core: mounts `libvgpu.so`; sets `LD_PRELOAD`, `CUDA_DEVICE_MEMORY_LIMIT_<i>`, and `CUDA_DEVICE_SM_LIMIT` when the deployment carries a compute percentage (deployment requests currently do not accept a compute percentage; see [dGPU Explained](../explanation/dgpu.md))
+   - HAMi-core: mounts `libvgpu.so`; sets `LD_PRELOAD`, `CUDA_DEVICE_MEMORY_LIMIT_<i>`, and `CUDA_DEVICE_SM_LIMIT` when the deployment carries a compute percentage (deployment requests currently do not accept a compute percentage; see [dGPU Explained](../explanation/dgpu.md)). The keys HAMi-core reads for its limits are removed from the launch configuration before the platform's values are written: the memory limit (`CUDA_DEVICE_MEMORY_LIMIT` and `_<i>`), the shared cache path `CUDA_DEVICE_MEMORY_SHARED_CACHE` and `CUDA_REDIRECT` always, the compute keys (`CUDA_DEVICE_SM_LIMIT` and `_<i>`, `GPU_CORE_UTILIZATION_POLICY`) only when the platform limits compute. When the deployment or the template states one of the first group and the deployment is an NVIDIA slice (a memory limit, with backend `nvidia-dgpu` or none named), evaluation and the edit preview warn `ENV_PARTITION_LIMIT_IGNORED` (`key`)
    - vcann-rt: mounts `libvruntime.so`, etc.; sets `ENPU_DSMI_HOOK=1` and `LD_LIBRARY_PATH`
    - HGGC: mounts `hggc_quota.so`, etc.; sets `LD_PRELOAD` and `HGGC_DEVICE_MEMORY_LIMIT_<i>`
 
@@ -469,7 +469,7 @@ For example `docker ps -a --filter label=gpuworks.server=https://gpuworks.exampl
 <!-- translation-source-sha256: 99b335171c079ef2ccccf80c3e3dd11b85713797d865528d365392695d2b9565 ## Startup Wait Limit -->
 <!-- translation-source-sha256: 26d8436b6d37095616a101da2443a1ef6de6e162268e69fb1fe09d8f3e77b157 ## Environment Variable Layers -->
 <!-- translation-source-sha256: 5db8a885d66eb6f5288f23c22744d0c85031fbd017e3af540a33d47061712e2d ## Variable Expansion -->
-<!-- translation-source-sha256: c8e290af2627a868bce732420227766e8e0eae6185735314bfa44f3e08fd24a7 ## Agent Injection -->
+<!-- translation-source-sha256: 37516e684097828e742ac4fd792dce8e4f68e0cd5f49fa5c926bc976c104d413 ## Agent Injection -->
 <!-- translation-source-sha256: 8726e92ccab82993e82b6a6784882697af08ee5e4c185866e0f9d09e50c13d99 ## Runtime Assembly -->
 <!-- translation-source-sha256: 7458cea11e4c8b0e87bcf9b6871c25b82d6f36953dc9b2116d085dc942761d5e ## Related Documentation -->
 <!-- translation-localized-code-block: 87810a25cc9d7f6adbb697b3c419cb2727115525f01d20d8ba378215c02d16e7 9f5706e114d2dd907dd8185a9c7d45f2bdd0387155df33a59bb6930888f598f1 Translate explanatory comments and placeholders in runtime assembly illustration. -->

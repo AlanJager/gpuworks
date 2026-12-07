@@ -122,6 +122,11 @@ const (
 	// the node's administrator set up for the vendor's runtime, such as
 	// extra mount lists (ADR 0129 decision 8). Params: key.
 	WarningEnvVendorRuntimeOption = "ENV_VENDOR_RUNTIME_OPTION"
+	// WarningEnvPartitionLimitIgnored: on a GPU slice the platform sets the
+	// limits; an environment key the slicing library reads for one (its
+	// memory limit, its cache path, the library it forwards to) is dropped
+	// at every start (GWKS-898). Params: key.
+	WarningEnvPartitionLimitIgnored = "ENV_PARTITION_LIMIT_IGNORED"
 	// WarningDockerArgAnnotation: a docker arg states an OCI annotation,
 	// which a runtime that reads annotations can turn into devices the
 	// platform did not grant (ADR 0129 decision 2). Params: arg (the token

@@ -108,6 +108,12 @@ func (r *evaluateState) resolveTemplate() bool {
 	// and 8).
 	r.resp.Warnings = append(r.resp.Warnings, deploy.LaunchLayerWarnings(r.selection.Env, r.selection.dockerArgs())...)
 	r.resp.Warnings = append(r.resp.Warnings, deploy.LaunchLayerWarnings(ownOverrides.Env, ownOverrides.DockerArgs)...)
+	if requestsNVIDIASlice(r.req) {
+		// No request sets a compute limit, so only the keys that are
+		// always the platform's are dropped (GWKS-898).
+		r.resp.Warnings = append(r.resp.Warnings, deploy.PartitionLimitEnvWarnings(r.selection.Env, false)...)
+		r.resp.Warnings = append(r.resp.Warnings, deploy.PartitionLimitEnvWarnings(ownOverrides.Env, false)...)
+	}
 	// A placement read failure was collected above; the zero placement keeps
 	// the rest of the answer renderable.
 	r.pool, r.poolErr = requestPool(r.req)
