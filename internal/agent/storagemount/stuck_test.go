@@ -2,6 +2,7 @@ package storagemount
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -44,10 +45,10 @@ func stuckNFS(t *testing.T, e *env, mut ...func(*Options)) (*Manager, *stuckCloc
 	m, clock, sp, unblock := hangingNFS(t, e, mut...)
 	// The blocked statfs times out after 10ms rather than the call time
 	// limit, so no test waits it out.
-	if err := m.g.run(context.Background(), storageKey(sp.ID), 10*time.Millisecond, func() error {
+	if err := m.g.run(t.Context(), storageKey(sp.ID), 10*time.Millisecond, func() error {
 		_, err := m.o.Statfs(sp.Path)
 		return err
-	}); err != ErrUnresponsive {
+	}); !errors.Is(err, ErrUnresponsive) {
 		t.Fatalf("statfs on the hung mount = %v", err)
 	}
 	return m, clock, sp, unblock

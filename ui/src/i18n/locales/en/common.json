@@ -649,6 +649,7 @@
     "BENCHMARK_TOKENIZER_EMPTY": "The tokenizer file is empty.",
     "BENCHMARK_TOKENIZER_UNSUPPORTED": "The file is not a supported tokenizer.json.",
     "BENCHMARK_TOKENIZER_SOURCE_INVALID": "Unknown tokenizer source; automatic resolution also needs a managed target.",
+    "BENCHMARK_TOKENIZER_NOT_MANAGED": "Server-sent runs use only uploaded tokenizers, node-sent runs a node path; {{tokenizer_ref}} is neither. Upload it, or pick a repository or the target's tokenizer.",
     "BENCHMARK_TARGET_SNAPSHOT_FAILED": "Failed to snapshot the benchmark target.",
     "BENCHMARK_DATASET_RETIRED": "ETO WebShop has been removed and cannot be used for new runs or reruns.",
     "BENCHMARK_AGENTIC_CONFIG_INVALID": "The Agentic synthetic workload configuration is invalid: {{detail}}",
@@ -1216,7 +1217,10 @@
     "IDENTITY_SIGN_IN_FAILED": "{{label}} did not confirm this sign-in. Try again, or sign in another way.",
     "IMAGE_DRIVER_TOO_OLD": "Node {{node}} has NVIDIA driver {{driver}}, older than {{minimum_driver}}, which the platform's {{framework}} {{framework_version}} image {{image}} needs; it cannot start there. Upgrade the node's driver or choose another node.",
     "CONTAINER_LIMIT_INVALID": "The {{resource}} {{value}} is not valid. Use 0 to inherit, -1 for no limit, or a positive amount.",
-    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "The memory limit of {{limit_gib}} GiB is below the {{need_gib}} GiB the engine writes in full (CPU memory tier {{tier_gib}} GiB, CPU offload {{offload_gib}} GiB), so the container would be killed while loading. Raise the limit to at least {{need_gib}} GiB."
+    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "The memory limit of {{limit_gib}} GiB is below the {{need_gib}} GiB the engine writes in full (CPU memory tier {{tier_gib}} GiB, CPU offload {{offload_gib}} GiB), so the container would be killed while loading. Raise the limit to at least {{need_gib}} GiB.",
+    "TERMINAL_ACCESS_ENDED": "Your sign-in or permission no longer allows this terminal, so the session ended. Sign in again, or ask an administrator for terminal access.",
+    "TERMINAL_ACCESS_UNCHECKED": "The server could not confirm your access to this terminal, so the session ended. Reconnect once the service answers again.",
+    "TERMINAL_AGENT_DISCONNECTED": "The connection to the node was interrupted, so the terminal session ended. Reconnecting opens a new shell."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {

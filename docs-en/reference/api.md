@@ -115,6 +115,7 @@ with `Content-Type: text/event-stream`. Do not read them as a single JSON respon
 `/api/v1/events` only indicates which resources have changed; it does not carry resource objects. After receiving a notification, clients fetch the corresponding resources again.
 Every agent reports its status once a minute, which arrives as a `node` event with `reason` `status`; one stream forwards at most one such event every 5 seconds:
 the first in a window goes out at once and the rest collapse into one event, with an empty `key`, at the window's end. Other node changes (going online or offline, scheduling, deletion) are never coalesced.
+`/api/v1/instances/{uuid}/logs` starts with the container's last 200 lines and then follows new output. While the agent of the instance's node is not connected it answers 503 with `Retry-After: 2`; clients wait that many seconds and open it again.
 
 For regular management resource endpoints that return `Content-Type: application/json`, send `Accept-Encoding: gzip` to enable gzip compression.
 Event streams, log streams, file transfers, and image transfers remain unchanged. WebSocket upgrades are unaffected.
@@ -1847,7 +1848,7 @@ Scripts and third-party clients cannot directly reuse vLLM parameters for SGLang
 |---|---|---|---|
 | GET | `/api/v1/benchmarks` | List benchmark tasks; queueing, admission and the actions a run allows are described in [Benchmark conflicts and the queue](#评测冲突与排队) | JWT |
 | GET | `/api/v1/benchmarks/meta` | Benchmark dictionary (dataset/metric metadata); also `queue_max_wait_s` (the longest a run may wait in the queue on this site, in seconds) and `conflict_kinds` (the kinds of conflict, with a name and description per language); `statuses` includes `queued` | JWT |
-| POST | `/api/v1/benchmarks` | Create a benchmark task; the optional `priority_class` is the request priority class every request asks the gateway for (not case-sensitive), allowed only for a managed deployment measured from the server, otherwise 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`, 400 `PRIORITY_CLASS_NOT_FOUND` for a class that does not exist and 403 when the caller is not an administrator; the task object returns it (omitted when none), and the per-request detail's `priority_class` is the class the gateway ran the request at; a conflict with a run not yet finished is handled by `conflict_policy`, see [Benchmark conflicts and the queue](#评测冲突与排队) | JWT |
+| POST | `/api/v1/benchmarks` | Create a benchmark task; the optional `priority_class` is the request priority class every request asks the gateway for (not case-sensitive), allowed only for a managed deployment measured from the server, otherwise 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`, 400 `PRIORITY_CLASS_NOT_FOUND` for a class that does not exist and 403 when the caller is not an administrator; the task object returns it (omitted when none), and the per-request detail's `priority_class` is the class the gateway ran the request at; when `tokenizer_ref` names a file, a run sent from the server takes only the path `tokenizers/import` answered and a run sent from a node only an absolute path on that node, otherwise 400 `BENCHMARK_TOKENIZER_NOT_MANAGED` (parameter `tokenizer_ref`); a conflict with a run not yet finished is handled by `conflict_policy`, see [Benchmark conflicts and the queue](#评测冲突与排队) | JWT |
 | POST | `/api/v1/benchmarks/probe` | Probe an external benchmark target (connectivity/authentication) | JWT |
 | POST | `/api/v1/benchmarks/models` | List models available for benchmarking | JWT |
 | POST | `/api/v1/benchmarks/datasets/import` | Import a benchmark dataset (JSONL, up to 5 MiB). Each line may be plain text, `{"prompt":...}`, a messages array or `{"messages":...}`, and is answered in the messages format; the dataset it returns goes into a benchmark create's `dataset` as it is (a create takes up to 15 MiB). An answer that would exceed 15 MiB less 256 KiB is not returned: 400 `BENCHMARK_DATASET_TOO_LARGE` (`params.bytes` the converted size, `limit` the limit, `samples` the sample count), so a dataset that imports always creates | JWT |
@@ -2082,7 +2083,7 @@ Installation failures return 424 `{error}`, with reasons requiring action, such 
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/nodes/{uuid}/terminal` | Open a web terminal session (WS upgrade; host or container target) | JWT(admin) |
+| GET | `/api/v1/nodes/{uuid}/terminal` | Open a web terminal session (WS upgrade; host or container target). When the session ends the server sends `{"type":"exit","code":…}`; when the shell did not exit by itself it also carries `cause` (`{code, message}`, `message` being the English fallback): `TERMINAL_AGENT_DISCONNECTED` (the connection to the node's agent was cut), `TERMINAL_ACCESS_ENDED` (the caller's sign-in or terminal permission ended during the session), or `TERMINAL_ACCESS_UNCHECKED` (the server could not re-check the caller's access for a moment; not a refusal); an idle timeout carries `reason`. A connection that closes without an exit is a lost connection to the control plane | JWT(admin) |
 | GET | `/api/v1/nodes/{uuid}/terminal/settings` | Terminal capabilities and limits for this node (kill switch, concurrency limit, etc.) | JWT(admin) |
 | GET | `/api/v1/terminal/sessions` | Terminal session audit records (metadata only; terminal content is not retained) | JWT(admin) |
 
@@ -3115,7 +3116,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: b800a03ab8d388ff374983e970c96499cbd1d6ba26bfd5a3a1f34890aed3d738 ### JSON Fields and List Structure -->
 <!-- translation-source-sha256: a5858d91e1c4eba669657ee25d54358c070f8aff5f6e7048230e5a553564cfca ### Reading Error Responses -->
 <!-- translation-source-sha256: 06631f83b0adb24ba6491245dfef917f9c19764c2234cf226cb743c253e3a8c2 ### Nodes and Deployments: Pages, Filters, and Sorting -->
-<!-- translation-source-sha256: 07bbb1333fa351e29a815227a6849f59fad7ef2bedb4deeba1dfd62b5a75ac5d ### Real-Time Event Streams and Response Compression -->
+<!-- translation-source-sha256: 0b9ff8317112a02fce647b3e32928918725c057e5a03716ba1d63a958f6cde11 ### Real-Time Event Streams and Response Compression -->
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 <!-- translation-source-sha256: f868194ef6ff2a8ff6ba8e327e5551ba8ee183645c769957e7a4bfe0290bb8d7 ## Auth -->
 <!-- translation-source-sha256: 97389f7d1985efff8ce3f4e324fba2464402234428a5625e35df47a7f8be50f8 ### Login Request and Response -->
@@ -3175,7 +3176,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 <!-- translation-source-sha256: 25ecb368741b1a542fef0361068af2635a24504b05e5ea2eaf75456ff6f6ad89 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
-<!-- translation-source-sha256: c1f7d3dc5dada20940e51e0b6bdb8603306cf977ead5bc2e633188e397c4f716 ## Benchmarks -->
+<!-- translation-source-sha256: fea3006648218c4b6cd579dc624dbe639c4ddb31c71a9370012f60ef53d057ef ## Benchmarks -->
 <!-- translation-source-sha256: 102b953c2615623b3c450d697431811bf7d453b184942849547f4d21a3db4c29 ### Benchmark conflicts and the queue -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->
 <!-- translation-source-sha256: 8b6ffd2276631c3b7fd5394a404f9e78f11a9def77a00e19cf643435700e77c5 ### GPU Filters and Allocation States -->
@@ -3186,7 +3187,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 27e7237d7d4898fe1d91b63f5541e270fcfe0753ea4b49747532acd75d0c5729 ## Providers (Cloud Instance Rental) -->
 <!-- translation-source-sha256: 943c135b4dd17cb7a5163ff1ef96f31bfe4cc8daf3b1332d2dae254d1ff3a973 ### Provider Connection Test -->
 <!-- translation-source-sha256: 4a41e54a2a7691fc464f2c3bff6c62ff401cee25b2e8ede1d1511164ab86791e ### Cloud Instance Installation and Restart Confirmation -->
-<!-- translation-source-sha256: dff84f5e2e143ca7701c66cd40683e1ca6428f5d803325e20c3a4e6b759a19ae ## Web Terminal -->
+<!-- translation-source-sha256: d7ae42e9210cab6bfb3d338d77407f18c84672c72a95506d8fea6edb7e7d0831 ## Web Terminal -->
 <!-- translation-source-sha256: 7858bdfd14670c6316f95db08d7f9198accf3451a7e655c9513ff13cf428941c ## Networks -->
 <!-- translation-source-sha256: 7509ab4da9b9cf97a02240aeb4782818fc3b9ca8f6af6423a0c0fb02fed733b5 ## Settings / Network Presets -->
 <!-- translation-source-sha256: 7fc45037d44ddd8a6302af90e46748cc927b369a8419d1f1d640741c89191390 ### Update Check Results -->

@@ -112,6 +112,9 @@ func roleLevel(fields []roleField) slog.Level {
 // had no leader.
 type roleTracker struct {
 	log func() *slog.Logger
+	// leadership receives every loss and finding of a leader; nil for a
+	// process that serves no member.
+	leadership *nodeLeadership
 
 	mu        sync.Mutex
 	now       func() time.Time
@@ -131,8 +134,10 @@ type roleTracker struct {
 	term      string // term of the leader this member has
 	ledBefore bool   // this member led and stopped leading since the last summary
 	// stalls receives every record, filed or not (storage_stalls.go); nil
-	// keeps none.
-	stalls *storageStalls
+	// keeps none. started is when the database process this tracker reads
+	// started, so that the window leaves out the records of its start.
+	stalls  *storageStalls
+	started time.Time
 }
 
 func newRoleTracker(log func() *slog.Logger) *roleTracker {
@@ -222,7 +227,7 @@ func (t *roleTracker) record(record string) {
 		attrs = append(attrs, f.key, f.value)
 	}
 	if t.stalls != nil {
-		t.stalls.observe(fields)
+		t.stalls.observe(fields, t.started)
 	}
 	log := t.log()
 	file, leftOut, decisiveLeftOut := t.admit(fields)
@@ -288,33 +293,45 @@ func (t *roleTracker) follow(fields []roleField, at time.Time, mono int64) ([]an
 		if roleValue(fields, "old") == "UNAVAILABLE" {
 			// The process has just started and knows no leader yet.
 			lose()
+			t.leadership.lost(at, false)
 		}
 		if roleValue(fields, "old") == "LEADER" {
 			why("this member stopped leading", false)
 			lose()
+			t.leadership.lost(at, false)
 			t.ledBefore = true
 		}
 		if roleValue(fields, "new") == "LEADER" {
 			newLeader = t.self
+			t.leadership.found(at)
 		}
 	case "step_down":
 		why(join("this member stepped down: "+roleValue(fields, "reason"), "contacts", "voters", "peer_ack_age_ms", "from", "new_term"), true)
 		lose()
+		t.leadership.lost(at, roleValue(fields, "reason") == "no_majority_contact")
 	case "election_start":
 		why(join("this member started an election: "+roleValue(fields, "reason"), "since_leader_contact_ms", "timeout_ms", "from"), true)
 		lose()
+		t.leadership.lost(at, false)
 	case "term_bump":
 		why(join("another member raised the term", "from", "new_term"), false)
 		lose()
+		t.leadership.lost(at, false)
 	case "vote_reply":
 		if roleValue(fields, "granted") == "1" && roleValue(fields, "pre_vote") == "0" {
 			why(join("this member voted for another", "candidate", "disrupt_leader"), false)
 			lose()
+			t.leadership.lost(at, false)
 		}
 	case "transfer_start":
 		why(join("this member was asked to hand the leadership over", "to"), true)
+	case "election_won":
+		// The state record that follows names the new leader; the win
+		// alone ends this node's span without one.
+		t.leadership.found(at)
 	case "following":
 		newLeader = roleValue(fields, "leader")
+		t.leadership.found(at)
 	}
 	if newLeader == "" || (newLeader == t.leader && t.lostAt.IsZero()) {
 		return nil, false

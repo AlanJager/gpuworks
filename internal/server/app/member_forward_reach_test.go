@@ -118,6 +118,23 @@ func (c *cutConn) pipe(dst, src net.Conn) {
 	}
 }
 
+// reset tears down every connection the proxy relays, as a middlebox that
+// resets the route does: both ends see the connection end at once. A stall
+// through a userspace proxy (setCut) is not judged dead by the leader's leg:
+// the proxy's kernel keeps acknowledging and its reads keep draining, and a
+// stopped reader is backpressure (ADR 0110 decision 10, item 6). A stall the
+// leader would judge needs a real packet drop, which the hub's netns tests make.
+func (p *cutProxy) reset() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.conns {
+		_ = c.client.Close()
+		if c.up != nil {
+			_ = c.up.Close()
+		}
+	}
+}
+
 func (p *cutProxy) setCut(cut bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -550,13 +567,15 @@ func TestRefusalCodedAnswerKeepsTheLastVerdict(t *testing.T) {
 	waitReadyz(t, follower, http.StatusOK, "", 20*time.Second)
 }
 
-// When the leader is killed, its route stops answering at once, while the
-// followers still see it lead until the election ends (in the field the new
-// leader was observed about 2.4 s after a kill). The probes can judge the
-// route down before then; the relayed agent sessions must not be ended for
-// it: once the new leader is observed the relay attaches them to it by
-// itself. The test observes the new leader right after the route is judged
-// down, the case where ending the sessions on that judgement would end them.
+// When the leader is killed, its route refuses at once, while the followers
+// still see it lead until the election ends (in the field the new leader was
+// observed about 2.4 s after a kill). A run of refusals is judged down no
+// earlier than the floor (memberReachDropAfter, ADR 0106 decision 6), and
+// the relayed agent sessions are ended no earlier either: once the new
+// leader is observed the relay attaches them to it by itself. The test
+// observes the new leader shortly before the floor, with a few probe ticks
+// to spare so that a slow readiness poll on a loaded machine does not carry
+// it past the floor.
 func TestALeaderKillDoesNotEndRelayedSessionsBeforeTheElection(t *testing.T) {
 	c := newForwardCluster(t, 2, 3)
 	follower := c.members[2]
@@ -568,18 +587,17 @@ func TestALeaderKillDoesNotEndRelayedSessionsBeforeTheElection(t *testing.T) {
 	agent, _ := dialAgent(t, follower)
 	old.waitProbes(t, 1)
 	old.kill()
-	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 10*time.Second)
-	// The drop window counts from the first failed probe, and a killed
-	// leader's probes fail at once, so the route is judged down inside it;
-	// the test is meaningful only while it is still open.
-	if reach := follower.forward.reach.Load(); reach == nil || !reach.down || time.Since(reach.failingSince) >= memberReachDropAfter() {
-		t.Fatalf("the route was not judged down inside the drop window %s: %+v", memberReachDropAfter(), reach)
-	}
+	run := waitFailingRun(t, follower, 9)
+	spare := 3 * memberLeaderObserveInterval
+	readyzStaysOK(t, follower, memberReachDropAfter()-time.Since(run.failingSince)-spare, "during the election after a leader kill")
 	if n := follower.forward.agents.relay.Count(); n != 1 {
-		t.Fatalf("the follower relays %d agent sessions once the route is judged down, want 1", n)
+		t.Fatalf("the follower relays %d agent sessions during the election, want 1", n)
 	}
 	follower.leader.Store(3)
 	c.members[3].leader.Store(3)
+	if left := memberReachDropAfter() - time.Since(run.failingSince); left < memberLeaderObserveInterval {
+		t.Fatalf("the test observed the new leader %s before the floor, less than a probe tick: it overran its own timing, not a product failure", left)
+	}
 	if !agent.connected(memberReachDropAfter() + 2*time.Second) {
 		t.Fatal("the relayed agent session was ended during the election; the relay should have moved it to the new leader")
 	}

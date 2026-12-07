@@ -69,9 +69,17 @@ const UnitAttempts = 3
 
 // AttemptsExhausted says a unit's failed attempts spent its retry budget of
 // maxAttempts: the controller gives the unit up, launches it no more and so
-// recovers none of its failures until an operator retries it.
+// recovers none of its failures until an operator retries it. An attempt
+// killed for memory at its limit while it started spends the whole budget
+// (killedStartingAtLimit).
 func AttemptsExhausted(attempts []store.Instance, maxAttempts int) bool {
-	return len(ChargedAttempts(attempts)) >= maxAttempts
+	charged := ChargedAttempts(attempts)
+	for i := range charged {
+		if killedStartingAtLimit(&charged[i]) {
+			return true
+		}
+	}
+	return len(charged) >= maxAttempts
 }
 
 // Recoverable are the failed attempts of a unit key the controller may

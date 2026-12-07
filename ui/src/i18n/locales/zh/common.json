@@ -649,6 +649,7 @@
     "BENCHMARK_TOKENIZER_EMPTY": "Tokenizer 文件为空。",
     "BENCHMARK_TOKENIZER_UNSUPPORTED": "该文件不是受支持的 tokenizer.json。",
     "BENCHMARK_TOKENIZER_SOURCE_INVALID": "未知的 Tokenizer 来源；自动来源仅托管实例可用。",
+    "BENCHMARK_TOKENIZER_NOT_MANAGED": "server 发起的评测只能用上传的 Tokenizer，节点发起的用节点上的路径，{{tokenizer_ref}} 都不是。请上传，或改用仓库或目标自带的 Tokenizer。",
     "BENCHMARK_TARGET_SNAPSHOT_FAILED": "保存被测对象快照失败。",
     "BENCHMARK_DATASET_RETIRED": "ETO WebShop 已移除，不能用于新建或重跑。",
     "BENCHMARK_AGENTIC_CONFIG_INVALID": "Agentic 合成负载参数无效：{{detail}}",
@@ -1216,7 +1217,10 @@
     "IDENTITY_SIGN_IN_FAILED": "{{label}} 未确认这次登录。请重试，或换一种方式登录。",
     "IMAGE_DRIVER_TOO_OLD": "节点 {{node}} 的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像无法在该节点启动。请升级节点驱动或更换节点。",
     "CONTAINER_LIMIT_INVALID": "{{resource}}的值 {{value}} 无效。0 表示沿用，-1 表示不限，其余填正数。",
-    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "内存上限 {{limit_gib}} GiB 小于引擎整块写入的 {{need_gib}} GiB（CPU 内存层 {{tier_gib}} GiB 加卸载 {{offload_gib}} GiB），加载时会被杀掉。请调到至少 {{need_gib}} GiB。"
+    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "内存上限 {{limit_gib}} GiB 小于引擎整块写入的 {{need_gib}} GiB（CPU 内存层 {{tier_gib}} GiB 加卸载 {{offload_gib}} GiB），加载时会被杀掉。请调到至少 {{need_gib}} GiB。",
+    "TERMINAL_ACCESS_ENDED": "你的登录或权限已不允许使用此终端，会话已结束。请重新登录，或联系管理员开通终端权限。",
+    "TERMINAL_ACCESS_UNCHECKED": "服务端暂时无法确认你的终端权限，会话已结束。服务恢复后请重新连接。",
+    "TERMINAL_AGENT_DISCONNECTED": "与节点的连接已中断，终端会话已结束。重新连接会打开新的 Shell。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

@@ -24,7 +24,7 @@ import (
 // serving, or one no process printed (a rank gone, a node offline, which
 // has no phase), reads nothing.
 func (c *Controller) generationPeers(deployment *unitDeployment, slot planning.UnitSlot, ranks []*store.Instance, failed int, failure proto.RuntimeFailure) []proto.PeerOutput {
-	if c.views.output == nil || !failedStarting(failure) {
+	if c.views.output == nil || !planning.FailedStarting(failure) {
 		return nil
 	}
 	var peers []proto.PeerOutput
@@ -48,12 +48,6 @@ func (c *Controller) generationPeers(deployment *unitDeployment, slot planning.U
 	return peers
 }
 
-// failedStarting says a failure happened while its instance started: it
-// has a phase, and the phase is neither serving nor a sleep order.
-func failedStarting(failure proto.RuntimeFailure) bool {
-	return failure.Phase != "" && failure.Phase != proto.PhaseServing && failure.Phase != proto.PhaseSleep
-}
-
 // recordOrphanOutput is the same for a leader that failed by itself (its
 // start timeout, an exit): MatchUnits gives its followers back as orphans,
 // to be retired. Before they go, their last lines are put on the leader's
@@ -68,7 +62,7 @@ func (c *Controller) recordOrphanOutput(deployment *unitDeployment, insts []stor
 			continue
 		}
 		failure := leader.Failure()
-		if failure == nil || len(failure.Peers) > 0 || !failedStarting(*failure) {
+		if failure == nil || len(failure.Peers) > 0 || !planning.FailedStarting(*failure) {
 			continue
 		}
 		var ranks []store.Instance
