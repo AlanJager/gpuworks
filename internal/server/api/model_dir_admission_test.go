@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,6 +52,7 @@ func TestAdmissionByMode(t *testing.T) {
 		strict, forced bool // admitted
 	}{
 		{"complete", recognizedReport, nil, true, true},
+		{"complete with an advisory", modelmetadata.Report{Entries: recognizedReport.Entries, Issues: []modelmetadata.Issue{{Code: "unknown_task"}}}, nil, true, true},
 		{"unverified component", unverifiedReport, nil, false, true},
 		{"nothing recognized", modelmetadata.Report{}, nil, false, true},
 		{"several models", modelmetadata.Report{Entries: []modelmetadata.Entry{{Path: "a"}, {Path: "b"}}}, nil, false, true},
@@ -75,13 +78,20 @@ func TestAdmissionByMode(t *testing.T) {
 					if !errors.As(err, &refusal) || refusal.Code() != messages.ErrorModelDirectoryRejected {
 						t.Fatalf("refusal without its code: %v", err)
 					}
+					if got, want := refusal.Params()["forceable"], mode == admitStrict && c.forced; got != want {
+						t.Fatalf("mode %d: forceable=%v, want %v", mode, got, want)
+					}
 					listed, _ := refusal.Params()["findings"].([]dto.ModelDirFinding)
 					if len(listed) != len(in.Findings) {
 						t.Fatalf("refusal lists %d of %d findings", len(listed), len(in.Findings))
 					}
 					continue
 				}
-				if mode == admitStrict && len(findings) != 0 || mode == admitForced && len(findings) != len(in.Findings) {
+				wantWarnings := 0
+				if !c.strict {
+					wantWarnings = len(in.Findings)
+				}
+				if len(findings) != wantWarnings {
 					t.Fatalf("mode %d warnings=%+v", mode, findings)
 				}
 				for _, f := range findings {
@@ -91,6 +101,32 @@ func TestAdmissionByMode(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestForcedAdmissionWarnsOnlyWhenItPassesFindings(t *testing.T) {
+	var logs bytes.Buffer
+	h := apiHandlers{d: Deps{Log: slog.New(slog.NewJSONHandler(&logs, nil))}}
+	in := modelmetadata.DirInspection{Path: "/models/custom", Report: unverifiedReport, Findings: unverifiedReport.Findings()}
+	if _, err := h.admitInspectedDir("gpu-a", in, admitStrict); err == nil {
+		t.Fatal("strict registration accepted an incomplete model")
+	}
+	complete := modelmetadata.DirInspection{Path: in.Path, Report: recognizedReport, Findings: []modelmetadata.Finding{{Check: "unknown_task"}}}
+	if _, err := h.admitInspectedDir("gpu-a", complete, admitForced); err != nil {
+		t.Fatal(err)
+	}
+	if logs.Len() != 0 {
+		t.Fatalf("unexpected registration log: %s", &logs)
+	}
+	if _, err := h.admitInspectedDir("gpu-a", in, admitForced); err != nil {
+		t.Fatal(err)
+	}
+	var record struct{ Level, Node, Path, Checks string }
+	if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record.Level != "WARN" || record.Node != "gpu-a" || record.Path != in.Path || record.Checks != "unverified_component" {
+		t.Fatalf("admission warning = %+v", record)
 	}
 }
 
@@ -211,7 +247,10 @@ func TestEntryPointsAdmitThroughTheDirectoryCheck(t *testing.T) {
 // committed about the model.
 func TestForcedRegistrationKeepsExistingMetadata(t *testing.T) {
 	r := newSaveToRig(t)
-	r.h.d.CallNode = func(context.Context, string, string, any) (json.RawMessage, error) {
+	r.h.d.CallNode = func(_ context.Context, _ string, method string, _ any) (json.RawMessage, error) {
+		if method != proto.RPCModelInspectDir {
+			t.Fatalf("unexpected RPC %s", method)
+		}
 		return inspectionAnswer(t, "/models/custom", 4096, unverifiedReport), nil
 	}
 	old, err := r.st.UpsertModel(&store.Model{Source: "local", SourceID: "custom", Revision: "local", Name: "existing", Meta: `{"model_type":"kept"}`, Arch: "kept", WeightBytes: 123})
@@ -229,5 +268,46 @@ func TestForcedRegistrationKeepsExistingMetadata(t *testing.T) {
 	files, _ := r.st.ModelFilesForModel(old.ID)
 	if got.Meta != old.Meta || got.Arch != old.Arch || got.WeightBytes != old.WeightBytes || len(files) != 1 {
 		t.Fatalf("metadata/identity changed: %+v %+v", got, files)
+	}
+}
+
+func TestForcedRegistrationOfCompleteDirectoryRefreshesExistingMetadata(t *testing.T) {
+	for _, entrance := range []string{"local", "storage"} {
+		t.Run(entrance, func(t *testing.T) {
+			r := newSaveToRig(t)
+			old, err := r.st.UpsertModel(&store.Model{Source: "local", SourceID: "custom", Revision: "local", Name: "custom", Meta: `{"model_type":"old"}`, Arch: "old", WeightBytes: 123})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.h.d.CallNode = func(_ context.Context, _ string, method string, params any) (json.RawMessage, error) {
+				if method != proto.RPCModelInspectDir {
+					t.Fatalf("unexpected RPC %s", method)
+				}
+				return inspectionAnswer(t, params.(map[string]any)["path"].(string), 4096, recognizedReport), nil
+			}
+			w := httptest.NewRecorder()
+			if entrance == "storage" {
+				r.nfsState(t, proto.StorageStateReady, true)
+				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"items":[{"rel_path":"custom","force":true}]}`))
+				req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.nfs.ID)}))
+				r.h.importStorageModels(w, req)
+				if w.Code != http.StatusOK {
+					t.Fatalf("import: %d %s", w.Code, w.Body)
+				}
+				var result dto.StorageImportResult
+				if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Imported) != 1 || result.Imported[0].ModelID != old.ID {
+					t.Fatalf("import response: %s (%v)", w.Body, err)
+				}
+			} else {
+				r.h.registerLocalModel(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"node_uuid":"gpu-a","path":"/models/custom","force":true}`)))
+				if w.Code != http.StatusCreated {
+					t.Fatalf("register: %d %s", w.Code, w.Body)
+				}
+			}
+			got, err := r.st.GetModel(old.ID)
+			if err != nil || got.Meta != recognizedReport.ConfigRaw || got.Arch != "Qwen3ForCausalLM" || got.WeightBytes != 4096 {
+				t.Fatalf("refreshed model = %+v, err = %v", got, err)
+			}
+		})
 	}
 }

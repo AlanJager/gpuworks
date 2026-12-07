@@ -6,13 +6,15 @@ import type { ModelDirFinding } from "../../storageTypes";
 // language. Check ids of the recognizer's issues share the storage scan's
 // wording; the rest are the registration's own.
 
-/** One finding: where, what (by its check id) and the node's detail. */
+/** One finding: where and what, by its check id. The node's detail is
+ * English; it stands in only for a check this console has no words for. */
 export function modelDirFindingText(t: APIErrorTranslator, finding: ModelDirFinding): string {
   const scanned = t(`storage:scan.metadataIssue.${finding.check}`, { defaultValue: finding.check });
   const what = t(`register.finding.${finding.check}`, { defaultValue: scanned });
   const where = finding.path && finding.path !== "." ? `${finding.path}: ` : "";
+  const detail = what === finding.check && finding.detail ? ` (${finding.detail})` : "";
   const blocking = finding.status === "fail" ? ` [${t("register.findingBlocking", {})}]` : "";
-  return `${where}${what}${finding.detail ? ` (${finding.detail})` : ""}${blocking}`;
+  return `${where}${what}${detail}${blocking}`;
 }
 
 /** Findings one per line, as the registration dialogs list them. */
@@ -20,10 +22,27 @@ export function modelDirFindingsText(t: APIErrorTranslator, findings: ModelDirFi
   return findings.map((finding) => `- ${modelDirFindingText(t, finding)}`).join("\n");
 }
 
+const REJECTED = "MODEL_DIRECTORY_REJECTED";
+
+/** A refused registration: the API error, or a storage import's error detail. */
+type Refusal = APIError | ProductMessage | undefined;
+
+/** Whether a refusal is the directory check's, which the dialogs title as
+ * the check's findings rather than as a failure. */
+export function directoryRejected(refusal: unknown): boolean {
+  return (refusal as Refusal)?.code === REJECTED;
+}
+
+/** Whether the server said retrying the refused registration with force
+ * would register it; only then is forcing offered. */
+export function forceableRefusal(refusal: unknown): boolean {
+  return directoryRejected(refusal) && (refusal as Refusal)?.params?.forceable === true;
+}
+
 const common = (t: APIErrorTranslator): APIErrorTranslator => (key, options) => t(key, { ns: "common", ...options });
 
 function withFindings(t: APIErrorTranslator, text: string, code: string, params?: Record<string, unknown>): string {
-  const findings = code === "MODEL_DIRECTORY_REJECTED" ? params?.findings as ModelDirFinding[] | undefined : undefined;
+  const findings = code === REJECTED ? params?.findings as ModelDirFinding[] | undefined : undefined;
   return findings?.length ? `${text}\n${modelDirFindingsText(t, findings)}` : text;
 }
 

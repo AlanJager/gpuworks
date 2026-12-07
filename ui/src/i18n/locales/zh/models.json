@@ -155,7 +155,6 @@
   "unrecognized": "未识别",
   "presenceMessage": {
     "downloadCanceled": "下载已取消",
-
     "downloadStarted": "已开始公网下载",
     "syncStarted": "已开始计算节点同步",
     "syncCanceled": "已取消计算节点同步"
@@ -163,7 +162,6 @@
   "presenceAction": {
     "cancelDownload": "取消下载",
     "cancelDownloadConfirm": "取消本次下载？已下载的数据会保留，供重试时使用。",
-
     "cancelConfirm": "取消当前计算节点同步？",
     "cancelSync": "取消同步",
     "continueSync": "继续同步",
@@ -208,7 +206,7 @@
   },
   "register": {
     "forceDirectory": "强制登记（检查发现只作警告）",
-    "forceHelp": "用于 GPUWorks 识别规则或识别代码误判时登记目录。空目录和未完成的下载仍会拒绝，其余检查发现会在登记后作为警告列出。",
+    "forceHelp": "用于 GPUWorks 识别规则或识别代码误判时登记目录。检查发现会在登记后作为警告列出。",
     "findingBlocking": "阻止登记",
     "finding": {
       "model_component": "该目录是模型的组件，不是独立模型",
@@ -224,6 +222,7 @@
     },
     "forceConfirm": "强制登记",
     "inspectionWarning": "模型检查发现问题",
+    "failedTitle": "登记失败",
     "manualDirectory": "手动登记目录",
     "relativePath": "模型目录（相对于存储根目录）",
     "chooseSource": "请选择仓库",
@@ -292,8 +291,7 @@
     "directory": "目录",
     "file": "文件",
     "listFailed": "列目录失败：{{detail}}",
-    "registered": "模型路径已登记",
-    "registerFailed": "登记失败：{{detail}}"
+    "registered": "模型路径已登记"
   },
   "source": {
     "huggingface": "Hugging Face",
@@ -324,7 +322,6 @@
   },
   "presence": {
     "canceled": "已取消",
-
     "deleting": "删除待确认",
     "pending": "等待处理",
     "downloading": "公网下载",
@@ -376,7 +373,8 @@
     "deleteOnNodeConfirm": "删除 {{node}} 上的模型文件？",
     "deleteOnNodeDescription": "使用这些文件的部署需要先停止。",
     "deleteCacheDescription": "只清掉这台节点上的缓存，存储里的文件不动。",
-    "nodeDeleted": "模型文件已删除"
+    "nodeDeleted": "模型文件已删除",
+    "filesKept": "已解除登记。GPUWorks 无法确认该目录只包含一个模型，已保留文件。"
   },
   "storageDelete": {
     "readOnly": "{{storage}} 是只读的：这里不会删除它上面的文件。",

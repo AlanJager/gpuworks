@@ -155,7 +155,6 @@
   "unrecognized": "Unrecognized",
   "presenceMessage": {
     "downloadCanceled": "Download canceled",
-
     "downloadStarted": "Internet download started",
     "syncStarted": "Node sync started",
     "syncCanceled": "Node sync canceled"
@@ -163,7 +162,6 @@
   "presenceAction": {
     "cancelDownload": "Cancel download",
     "cancelDownloadConfirm": "Cancel this download? Downloaded data is kept for a retry.",
-
     "cancelConfirm": "Cancel the current node sync?",
     "cancelSync": "Cancel sync",
     "continueSync": "Continue sync",
@@ -208,7 +206,7 @@
   },
   "register": {
     "forceDirectory": "Force registration (findings become warnings)",
-    "forceHelp": "Registers a directory that GPUWorks' recognition rejects, for when the recognition is wrong. An empty directory and an unfinished download are still refused; every other finding is listed as a warning after registration.",
+    "forceHelp": "Registers a directory that GPUWorks' recognition rejects, for when the recognition is wrong. The findings are listed as warnings after registration.",
     "findingBlocking": "refuses registration",
     "finding": {
       "model_component": "The directory is a component of a model, not a model",
@@ -224,6 +222,7 @@
     },
     "forceConfirm": "Force register",
     "inspectionWarning": "Model check found problems",
+    "failedTitle": "Registration failed",
     "manualDirectory": "Register directory manually",
     "relativePath": "Model directory (relative to storage root)",
     "chooseSource": "Select a repository",
@@ -292,8 +291,7 @@
     "directory": "Directory",
     "file": "File",
     "listFailed": "Failed to list directory: {{detail}}",
-    "registered": "Model path registered",
-    "registerFailed": "Registration failed: {{detail}}"
+    "registered": "Model path registered"
   },
   "source": {
     "huggingface": "Hugging Face",
@@ -324,7 +322,6 @@
   },
   "presence": {
     "canceled": "Canceled",
-
     "deleting": "Deletion awaiting confirmation",
     "pending": "Pending",
     "downloading": "Internet download",
@@ -376,7 +373,8 @@
     "deleteOnNodeConfirm": "Delete the model files on {{node}}?",
     "deleteOnNodeDescription": "Deployments that use these files must be stopped first.",
     "deleteCacheDescription": "Only the cache on this node is removed; the files in the storage stay.",
-    "nodeDeleted": "Model files deleted"
+    "nodeDeleted": "Model files deleted",
+    "filesKept": "Unregistered. The files were kept: the directory is not one model GPUWorks can confirm."
   },
   "storageDelete": {
     "readOnly": "{{storage}} is read-only: its files are never deleted from here.",

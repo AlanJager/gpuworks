@@ -237,7 +237,7 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 	if err != nil {
 		return result, err
 	}
-	result.RegistrationFindings, err = admitModelDir(inspection, admissionModeFor(item.Force))
+	result.RegistrationFindings, err = a.admitInspectedDir(node.UUID, inspection, admissionModeFor(item.Force))
 	if err != nil {
 		return result, err
 	}
@@ -271,7 +271,7 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 	} else if m := a.bindingModel(item.Source, item.SourceID, item.Revision, item.Subfolder); m != nil {
 		model = m
 	} else {
-		created, err := a.modelFromParsedDir(dir, item)
+		created, err := a.modelFromParsedDir(dir, item, len(result.RegistrationFindings) > 0)
 		if err != nil {
 			return result, err
 		}
@@ -309,7 +309,9 @@ func (a *apiHandlers) modelRecordedAt(storageID uint, relPath string) *store.Mod
 	return model
 }
 
-func (a *apiHandlers) modelFromParsedDir(dir modelDir, item dto.StorageImportItem) (*store.Model, error) {
+// modelFromParsedDir is the model item names, created from dir when there is
+// none. Metadata read past findings never replaces an existing model's.
+func (a *apiHandlers) modelFromParsedDir(dir modelDir, item dto.StorageImportItem, pastFindings bool) (*store.Model, error) {
 	source := strings.ToLower(strings.TrimSpace(item.Source))
 	if source == "" {
 		source = "local"
@@ -328,7 +330,7 @@ func (a *apiHandlers) modelFromParsedDir(dir modelDir, item dto.StorageImportIte
 	}
 	model := dir.model(source, sourceID, revision, name, max(item.SizeBytes, 0))
 	model.ArtifactSubfolder = item.Subfolder
-	if item.Force {
+	if pastFindings {
 		return a.d.Store.FindOrCreateModel(model)
 	}
 	return a.d.Store.UpsertModel(model)

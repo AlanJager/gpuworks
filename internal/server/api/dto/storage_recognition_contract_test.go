@@ -45,11 +45,26 @@ func TestStorageRecognitionWireContracts(t *testing.T) {
 }
 
 func TestModelRegistrationWireContracts(t *testing.T) {
+	model := Model{ID: 7, Source: "local", SourceID: "custom", Revision: "local", Name: "custom", Arch: "qwen3", WeightGiB: 2}
+	const modelFields = `"id":7,"source":"local","source_id":"custom","revision":"local","name":"custom","arch":"qwen3","quant_label":"","weight_gib":2,"operations":null,"input_modalities":null,"created_at":"0001-01-01T00:00:00Z"`
+	warnings := []ModelDirFinding{{Check: "unverified_component", Status: proto.CheckWarn, Path: "encoder"}}
 	for _, tt := range []struct {
 		name  string
 		wire  string
 		value any
 	}{
+		{
+			name:  "registered model with warnings",
+			wire:  `{` + modelFields + `,"registration_findings":[{"check":"unverified_component","status":"warn","path":"encoder"}]}`,
+			value: RegisteredModel{Model: model, RegistrationFindings: warnings},
+		},
+		{"registered model omits empty findings", `{` + modelFields + `}`, RegisteredModel{Model: model}},
+		{"registered path with warnings", `{"status":"registered","registration_findings":[{"check":"unverified_component","status":"warn","path":"encoder"}]}`, ModelPathRegistered{Status: "registered", RegistrationFindings: warnings}},
+		{"registered path omits empty findings", `{"status":"registered"}`, ModelPathRegistered{Status: "registered"}},
+		{"eviction keeps files", `{"logical_bytes":100,"physical_bytes":80,"files_kept":true}`, ModelFileEviction{LogicalBytes: 100, PhysicalBytes: 80, FilesKept: true}},
+		{"eviction removes files", `{"logical_bytes":100,"physical_bytes":80}`, ModelFileEviction{LogicalBytes: 100, PhysicalBytes: 80}},
+		{"storage deletion keeps files", `{"deleted":"org/model","size_bytes":100,"files_kept":true}`, StorageModelDeleted{Deleted: "org/model", SizeBytes: 100, FilesKept: true}},
+		{"storage deletion removes files", `{"deleted":"org/model","size_bytes":100}`, StorageModelDeleted{Deleted: "org/model", SizeBytes: 100}},
 		{
 			name:  "forced selection",
 			wire:  `{"rel_path":"org/model","force":true}`,

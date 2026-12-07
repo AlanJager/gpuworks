@@ -73,7 +73,7 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
-	findings, err := admitModelDir(inspection, mode)
+	findings, err := a.admitInspectedDir(nodeUUID, inspection, mode)
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
@@ -180,8 +180,10 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 		writeProductError(w, http.StatusBadRequest, ErrorStorageTypeInvalid, "a node's directory is registered into a local storage", nil)
 		return
 	}
+	// Metadata read past findings never replaces what an earlier
+	// registration committed about the model.
 	register := a.d.Store.RegisterLocalModel
-	if req.Force {
+	if len(findings) > 0 {
 		register = a.d.Store.RegisterLocalModelKeepingMetadata
 	}
 	m, _, err := register(entity, store.FileRef{StorageID: storage.ID, NodeID: node.ID}, preview.Path, preview.WeightBytes)
@@ -189,14 +191,7 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if len(findings) > 0 {
-		writeJSON(w, http.StatusCreated, struct {
-			dto.Model
-			RegistrationFindings []dto.ModelDirFinding `json:"registration_findings"`
-		}{a.modelDTO(m, true), findings})
-		return
-	}
-	writeJSON(w, http.StatusCreated, a.modelDTO(m, true))
+	writeJSON(w, http.StatusCreated, dto.RegisteredModel{Model: a.modelDTO(m, true), RegistrationFindings: findings})
 }
 
 func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) {
@@ -239,7 +234,7 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	findings, err := admitModelDir(inspection, admissionModeFor(req.Force))
+	findings, err := a.admitInspectedDir(node.UUID, inspection, admissionModeFor(req.Force))
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
@@ -257,11 +252,7 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	response := map[string]any{"status": "registered"}
-	if len(findings) > 0 {
-		response["registration_findings"] = findings
-	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, http.StatusOK, dto.ModelPathRegistered{Status: "registered", RegistrationFindings: findings})
 }
 
 // fsListResponse is the agent's fs.list answer (proto.RPCFSList).

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -77,37 +80,47 @@ var forceRefuses = map[string]bool{
 
 // admitModelDir decides whether an inspected directory may be registered in
 // mode. It returns the findings a forced registration went past, to be shown
-// beside it, or a MODEL_DIRECTORY_REJECTED error whose findings param lists
-// every finding, those that refused it with status fail.
+// beside it - none when the directory is complete - or a
+// MODEL_DIRECTORY_REJECTED error whose params list every finding, those that
+// refused it with status fail, and say whether forcing would admit it.
 func admitModelDir(in modelmetadata.DirInspection, mode admissionMode) ([]dto.ModelDirFinding, error) {
 	if in.Complete() {
-		if mode == admitForced {
-			return modelDirFindings(in.Findings, func(modelmetadata.Finding) string { return proto.CheckWarn }), nil
-		}
 		return nil, nil
 	}
-	verdict := func(modelmetadata.Finding) string { return proto.CheckFail }
-	if mode == admitForced {
-		verdict = func(f modelmetadata.Finding) string {
-			if forceRefuses[f.Check] {
-				return proto.CheckFail
-			}
-			return proto.CheckWarn
+	forced := modelDirFindings(in.Findings, func(f modelmetadata.Finding) string {
+		if forceRefuses[f.Check] {
+			return proto.CheckFail
 		}
-	}
-	findings := modelDirFindings(in.Findings, verdict)
+		return proto.CheckWarn
+	})
 	// An incomplete directory with no finding to show cannot be told apart
 	// from a broken answer.
-	refused := mode == admitStrict || len(findings) == 0
-	for _, f := range findings {
-		refused = refused || f.Status == proto.CheckFail
+	forceable := len(forced) > 0 && !slices.ContainsFunc(forced, func(f dto.ModelDirFinding) bool { return f.Status == proto.CheckFail })
+	if mode == admitForced && forceable {
+		return forced, nil
 	}
-	if refused {
-		return nil, messages.NewProductError(messages.ErrorModelDirectoryRejected,
-			"the directory cannot be registered as a model:\n"+modelmetadata.FindingsText(in.Findings),
-			map[string]any{"findings": findings})
+	findings := forced
+	if mode == admitStrict {
+		findings = modelDirFindings(in.Findings, func(modelmetadata.Finding) string { return proto.CheckFail })
 	}
-	return findings, nil
+	return nil, messages.NewProductError(messages.ErrorModelDirectoryRejected,
+		"the directory cannot be registered as a model:\n"+modelmetadata.FindingsText(in.Findings),
+		map[string]any{"findings": findings, "forceable": mode == admitStrict && forceable})
+}
+
+// admitInspectedDir is admitModelDir for a directory on nodeUUID, leaving in
+// the server log every registration forced past findings: the findings are
+// not stored with the model.
+func (a *apiHandlers) admitInspectedDir(nodeUUID string, in modelmetadata.DirInspection, mode admissionMode) ([]dto.ModelDirFinding, error) {
+	findings, err := admitModelDir(in, mode)
+	if len(findings) > 0 && a.d.Log != nil {
+		checks := make([]string, 0, len(findings))
+		for _, f := range findings {
+			checks = append(checks, f.Check)
+		}
+		a.d.Log.Warn("model directory admitted past its findings", slog.String("node", nodeUUID), slog.String("path", in.Path), slog.String("checks", strings.Join(checks, ",")))
+	}
+	return findings, err
 }
 
 func modelDirFindings(findings []modelmetadata.Finding, verdict func(modelmetadata.Finding) string) []dto.ModelDirFinding {

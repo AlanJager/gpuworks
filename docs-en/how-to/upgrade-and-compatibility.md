@@ -197,7 +197,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 <!-- translation-source-sha256: 0edcca9f1f69dc90201e8fe0fd9766b1cfe3ebfabd1411daac65883c83463959 ### Nodes of a Slurm Cluster -->
 <!-- translation-source-sha256: 055276d2e625869088ff0f0825c15cbdbb8030295aabe009de531bd40f76917e ### Rerun the Installation Script on the Node -->
 <!-- translation-source-sha256: b5ab0107e2535151e567e4efbd1b31c757bffd26351231b62c5b96cf27896339 ## Verify the Results -->
-<!-- translation-source-sha256: 53aa679c8b88f450a387dd5ce6bc5e83e2e45a3289e625611c108abbb060f3d9 ## What Happens When Versions Differ -->
+<!-- translation-source-sha256: c9482e6c0904ffcfccf8c79e188cd9b16e36fa60f74fc9d93c51cc4ba99bab43 ## What Happens When Versions Differ -->
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
 <!-- translation-source-sha256: f81dbe6f6c9b81da1b57d49252215267465be1d163365ceab15564c303d63e66 ### Rollback -->
 <!-- translation-localized-code-block: 3922c94b253dd971ff8ee6ae0ddcc7cfd4f7c28127fe2cdc7a322efe51808c1c 4afd6537a965876c65d49343fb5e1f684063bc8ac4f4c50eda0eac4ed077140b Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->

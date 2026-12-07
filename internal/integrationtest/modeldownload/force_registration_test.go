@@ -21,7 +21,7 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 	node := env.AddNode("forced-registration", testenv.WithDriverName("fake"))
 	env.WaitNodeOnline(t, node.Name)
 	api := env.API(t)
-	post := func(path string, force bool, status int) map[string]any {
+	post := func(t *testing.T, path string, force bool, status int) map[string]any {
 		t.Helper()
 		request := map[string]any{"node_uuid": node.UUID, "path": path}
 		if force {
@@ -43,9 +43,13 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 		}
 		return result
 	}
-	write := func(t *testing.T, files map[string]string) (string, int64) {
+	write := func(t *testing.T, name string, files map[string]string) (string, int64) {
 		t.Helper()
-		dir := filepath.Join(t.TempDir(), "model")
+		// Local registrations take their default source ID from the directory name.
+		dir, err := os.MkdirTemp(t.TempDir(), name+"-")
+		if err != nil {
+			t.Fatal(err)
+		}
 		var size int64
 		for name, content := range files {
 			path := filepath.Join(dir, name)
@@ -57,11 +61,6 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 			}
 			size += int64(len(content))
 		}
-		if len(files) == 0 {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
 		return dir, size
 	}
 	unchanged := func(t *testing.T, dir string, files map[string]string) {
@@ -69,7 +68,7 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 		for name, content := range files {
 			got, err := os.ReadFile(filepath.Join(dir, name))
 			if err != nil || string(got) != content {
-				t.Fatalf("registration changed %s", name)
+				t.Fatalf("file %s: got %q, want %q, err=%v", name, got, content, err)
 			}
 		}
 	}
@@ -87,12 +86,12 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 		"text_encoder/model.safetensors":                  "weights",
 	}
 	t.Run("rules only", func(t *testing.T) {
-		dir, size := write(t, pipeline)
-		refusal := post(dir, false, http.StatusBadRequest)
+		dir, size := write(t, "pipeline", pipeline)
+		refusal := post(t, dir, false, http.StatusBadRequest)
 		if refusal["code"] != "MODEL_DIRECTORY_REJECTED" {
 			t.Fatalf("ordinary refusal: %v", refusal)
 		}
-		result := post(dir, true, http.StatusCreated)
+		result := post(t, dir, true, http.StatusCreated)
 		if !strings.Contains(fmt.Sprint(result["registration_findings"]), "unverified_component") {
 			t.Fatalf("findings lost: %v", result)
 		}
@@ -113,10 +112,43 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 		if err != nil || len(detail.Nodes) != 1 || detail.Nodes[0].Path != dir || detail.Nodes[0].State != "registered" || detail.Nodes[0].SizeBytes != size {
 			t.Fatalf("want the directory's %d bytes: detail=%+v err=%v", size, detail, err)
 		}
-		if again := post(dir, true, http.StatusCreated); again["id"] != id {
+		if again := post(t, dir, true, http.StatusCreated); again["id"] != id {
 			t.Fatal("duplicate model")
 		}
 		unchanged(t, dir, pipeline)
+	})
+
+	t.Run("deleting a forced parent registration preserves both models", func(t *testing.T) {
+		files := map[string]string{
+			"qwen/config.json":        `{"model_type":"qwen3","architectures":["Qwen3ForCausalLM"]}`,
+			"qwen/model.safetensors":  "qwen weights",
+			"llama/config.json":       `{"model_type":"llama","architectures":["LlamaForCausalLM"]}`,
+			"llama/model.safetensors": "llama weights",
+		}
+		dir, _ := write(t, "two-model-library", files)
+		refusal := post(t, dir, false, http.StatusBadRequest)
+		params, _ := refusal["params"].(map[string]any)
+		if refusal["code"] != "MODEL_DIRECTORY_REJECTED" || params["forceable"] != true {
+			t.Fatalf("strict registration: %v", refusal)
+		}
+		result := post(t, dir, true, http.StatusCreated)
+		id, ok := result["id"].(float64)
+		if !ok || id <= 0 {
+			t.Fatalf("missing model id: %v", result)
+		}
+		response, err := api.Delete(fmt.Sprintf("/api/v1/models/%.0f/nodes/%s", id, node.UUID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		var body map[string]any
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil || response.StatusCode != http.StatusOK || body["files_kept"] != true {
+			t.Fatalf("delete: status=%d body=%v err=%v", response.StatusCode, body, err)
+		}
+		unchanged(t, dir, files)
+		for _, child := range []string{"qwen", "llama"} {
+			post(t, filepath.Join(dir, child), false, http.StatusCreated)
+		}
 	})
 
 	for name, c := range map[string]struct {
@@ -128,9 +160,9 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 		"broken config": {map[string]string{"config.json": "{", "model.safetensors": "weights"}, "metadata_unreadable"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir, _ := write(t, c.files)
-			post(dir, false, http.StatusBadRequest)
-			result := post(dir, true, http.StatusCreated)
+			dir, _ := write(t, "model", c.files)
+			post(t, dir, false, http.StatusBadRequest)
+			result := post(t, dir, true, http.StatusCreated)
 			if !strings.Contains(fmt.Sprint(result["registration_findings"]), "check:"+c.check) {
 				t.Fatalf("findings lost: %v", result)
 			}
@@ -145,13 +177,13 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 		"partial": {map[string]string{"config.json": `{"model_type":"qwen3"}`, "model.safetensors": "weights", "model-2.safetensors.part": "partial"}, "unfinished_download"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir, _ := write(t, c.files)
-			refusal := post(dir, true, http.StatusBadRequest)
+			dir, _ := write(t, "model", c.files)
+			refusal := post(t, dir, true, http.StatusBadRequest)
 			if refusal["code"] != "MODEL_DIRECTORY_REJECTED" || !strings.Contains(fmt.Sprint(refusal["params"]), "check:"+c.check) || !strings.Contains(fmt.Sprint(refusal["params"]), "status:fail") {
 				t.Fatalf("forced refusal without the finding that refused it: %v", refusal)
 			}
 			unchanged(t, dir, c.files)
 		})
 	}
-	post(filepath.Join(t.TempDir(), "missing"), true, http.StatusBadRequest)
+	post(t, filepath.Join(t.TempDir(), "missing"), true, http.StatusBadRequest)
 }

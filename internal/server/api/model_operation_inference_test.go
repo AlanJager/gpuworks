@@ -76,7 +76,7 @@ func TestDirectoryModelOperationInference(t *testing.T) {
 			assertOperation("local registration", registered.Operations)
 			item := dto.StorageImportItem{RelPath: "artifact", Source: "huggingface", SourceID: fixture.Name, SizeBytes: 123}
 			dir := modelDirFromReport(report)
-			imported, err := h.modelFromParsedDir(dir, item)
+			imported, err := h.modelFromParsedDir(dir, item, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +89,7 @@ func TestDirectoryModelOperationInference(t *testing.T) {
 			if err := st.DB().Model(imported).Update("operations", edited).Error; err != nil {
 				t.Fatal(err)
 			}
-			imported, err = h.modelFromParsedDir(dir, item)
+			imported, err = h.modelFromParsedDir(dir, item, false)
 			if err != nil || imported.Operations != edited {
 				t.Fatalf("reimport overwrote contract: model=%+v err=%v", imported, err)
 			}

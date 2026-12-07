@@ -235,6 +235,12 @@ export interface ModelDirFinding {
   detail?: string;
 }
 
+/** A deletion's answer: files_kept is set when the record went but the
+ * directory stayed, as it is no longer one model GPUWorks can confirm. */
+export interface ModelFilesDeleted {
+  files_kept?: boolean;
+}
+
 export interface StorageImportItem {
   force?: boolean;
   rel_path: string;

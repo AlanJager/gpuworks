@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -316,7 +317,14 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if mf != nil && a.d.CallNode != nil {
+	remove := true
+	if mf != nil && a.d.CallNode != nil && operatorDirectory(mf) {
+		if remove, err = a.holdsOneModel(r.Context(), node.UUID, mf.Path, 0); err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+	}
+	if mf != nil && a.d.CallNode != nil && remove {
 		if _, err := a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": mf.Path}); err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
@@ -333,7 +341,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, http.StatusOK, dto.ModelFileEviction{LogicalBytes: result.LogicalBytes, PhysicalBytes: result.PhysicalBytes, FilesKept: !remove})
 }
 
 // deleteModelInStorage removes a model from a shared storage: the one copy
@@ -390,6 +398,29 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 			map[string]any{"control_planes": inUse, "storage": storage.Name})
 		return
 	}
+	node, err := a.storageWriteNode(storage)
+	if err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	remove := true
+	if operatorDirectory(row) {
+		state, err := a.d.Store.StorageNodeStateFor(storage.ID, node.ID)
+		if err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+		host, ok := store.SharedHostPath(state.Path, row.Path)
+		if !ok {
+			writeProductError(w, http.StatusConflict, ErrorStorageUnavailableOnNode, "cannot resolve the model directory on the storage's write node",
+				map[string]any{"storage": storage.Name, "node": node.UUID})
+			return
+		}
+		if remove, err = a.holdsOneModel(r.Context(), node.UUID, host, storage.ID); err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+	}
 	// Node caches of an nfs_cache storage go first: they are this control
 	// plane's own and must not outlive the authoritative copy.
 	if storage.Type == proto.StorageNFSCache {
@@ -405,22 +436,19 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 			}
 		}
 	}
-	node, err := a.storageWriteNode(storage)
-	if err != nil {
-		writeErr(w, http.StatusConflict, err)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-	defer cancel()
-	if _, err := a.d.CallNode(ctx, node.UUID, proto.RPCStorageRemove, proto.StorageRemoveParams{StorageID: storage.ID, RelPath: row.Path}); err != nil {
-		writeErr(w, http.StatusConflict, err)
-		return
+	if remove {
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		if _, err := a.d.CallNode(ctx, node.UUID, proto.RPCStorageRemove, proto.StorageRemoveParams{StorageID: storage.ID, RelPath: row.Path}); err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
 	}
 	if err := a.d.Store.DeleteModelFileRow(row.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": row.Path, "size_bytes": row.SizeBytes})
+	writeJSON(w, http.StatusOK, dto.StorageModelDeleted{Deleted: row.Path, SizeBytes: row.SizeBytes, FilesKept: !remove})
 }
 
 func (a *apiHandlers) storageWriteNode(storage *store.Storage) (*store.Node, error) {

@@ -69,7 +69,11 @@ export interface Model {
   storages?: ModelStoragePresence[];
   /** On a registration's answer only: why the management node read no metadata. */
   metadata_notice?: ProductMessage;
-  /** On a forced registration's answer only: what it went past. */
+}
+
+/** POST /models/local's answer (dto.RegisteredModel): the model, and what a
+ * forced registration went past. */
+export interface RegisteredModel extends Model {
   registration_findings?: ModelDirFinding[];
 }
 

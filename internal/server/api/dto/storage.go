@@ -264,6 +264,36 @@ type ModelDirFinding struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// RegisteredModel answers POST /models/local: the model, and the findings a
+// forced registration went past.
+type RegisteredModel struct {
+	Model
+	RegistrationFindings []ModelDirFinding `json:"registration_findings,omitempty"`
+}
+
+// ModelPathRegistered answers POST /models/{id}/register-path.
+type ModelPathRegistered struct {
+	Status               string            `json:"status"`
+	RegistrationFindings []ModelDirFinding `json:"registration_findings,omitempty"`
+}
+
+// ModelFileEviction answers DELETE /models/{id}/nodes/{uuid}. FilesKept is
+// set when the record went but the directory stayed: it is a directory an
+// operator registered that no longer inspects as one complete model.
+type ModelFileEviction struct {
+	LogicalBytes  int64 `json:"logical_bytes"`
+	PhysicalBytes int64 `json:"physical_bytes"`
+	FilesKept     bool  `json:"files_kept,omitempty"`
+}
+
+// StorageModelDeleted answers DELETE /models/{id}/storages/{storage_id};
+// FilesKept as in ModelFileEviction.
+type StorageModelDeleted struct {
+	Deleted   string `json:"deleted"`
+	SizeBytes int64  `json:"size_bytes"`
+	FilesKept bool   `json:"files_kept,omitempty"`
+}
+
 // StorageControlPlane is another gpuworks installation using a shared storage.
 type StorageControlPlane struct {
 	ID              string `json:"id"`
