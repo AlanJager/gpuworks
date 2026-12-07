@@ -97,6 +97,8 @@ func TestLMCacheBackendPDAndNonPDShapes(t *testing.T) {
 
 func TestLMCacheBackendPreservesMooncakeTransportModes(t *testing.T) {
 	q := LaunchConfig{KVOffloadBackend: kvbackend.LMCache}
+	// Renderer structure only: Ascend is refused by the backend's vendor
+	// allow-list before this is reached (ADR 0069 amendment 2026-12-07).
 	t.Run("ascend mooncake hccs", func(t *testing.T) {
 		p := pdParams(pdmode.RolePrefill, q, ComputeNetwork{Type: netplan.TypeAcceleratorHCCS, Interface: "eth0"})
 		p.Vendor = accelerator.VendorAscend
@@ -208,25 +210,50 @@ func TestLMCacheBackendTemplateExportAndRoundTrip(t *testing.T) {
 	}
 }
 
+// The Ascend PD pair the round trip below used to run on no longer gets a
+// draft: the backend's vendor allow-list refuses it before anything renders,
+// with the same code the deployment gate returns (GWKS-546).
+func TestLMCacheBackendPDManualCommandDraftIsRefusedOnAscend(t *testing.T) {
+	q := LaunchConfig{KVOffloadBackend: kvbackend.LMCache}
+	net := ComputeNetwork{Type: netplan.TypeAcceleratorHCCS, Interface: "eth0"}
+	var ranks []ResolveLaunchInput
+	for _, role := range []string{pdmode.RolePrefill, pdmode.RoleDecode} {
+		p := pdParams(role, PDRoleLaunchConfig(EngineVLLM, q, role), net)
+		p.Vendor = accelerator.VendorAscend
+		p.PD.Mode = "vllm-ascend-mooncake"
+		p.PD.RoleTP = map[string]int{pdmode.RolePrefill: 16, pdmode.RoleDecode: 16}
+		ranks = append(ranks, ResolveLaunchInput{Engine: vLLMEngine{}, Params: p})
+	}
+	draft, ok, err := ManualCommandDraft(ranks)
+	if ok || draft != "" {
+		t.Fatalf("ManualCommandDraft = %q, ok=%v; want no draft on Ascend", draft, ok)
+	}
+	if params := wantCode(t, err, messages.ErrorKVOffloadBackendUnsupportedOnTarget); params["backend"] != kvbackend.LMCache || params["vendor"] != "Ascend" {
+		t.Fatalf("refusal params = %+v, want backend %s on Ascend", params, kvbackend.LMCache)
+	}
+}
+
+// The PD pair runs on NVIDIA: LMCache is not offered on Ascend, whose runner
+// images do not ship lmcache (GWKS-546).
 func TestLMCacheBackendPDManualCommandDraftRoundTrip(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no /bin/sh")
 	}
 	stubs := engineStubs(t, "vllm")
 	q := LaunchConfig{KVOffloadBackend: kvbackend.LMCache}
-	net := ComputeNetwork{Type: netplan.TypeAcceleratorHCCS, Interface: "eth0"}
+	net := ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "eth0", HCAs: []string{"mlx5_0:1"}}
 
 	prefill := pdParams(pdmode.RolePrefill, PDRoleLaunchConfig(EngineVLLM, q, pdmode.RolePrefill), net)
-	prefill.Vendor = accelerator.VendorAscend
+	prefill.Vendor = accelerator.VendorNVIDIA
 	prefill.APIPort = 30000
-	prefill.PD.Mode = "vllm-ascend-mooncake"
+	prefill.PD.Mode = "vllm-mooncake"
 	prefill.PD.SideChannelPort = 30011
 	prefill.PD.RoleTP = map[string]int{pdmode.RolePrefill: 16, pdmode.RoleDecode: 16}
 
 	decode := pdParams(pdmode.RoleDecode, PDRoleLaunchConfig(EngineVLLM, q, pdmode.RoleDecode), net)
-	decode.Vendor = accelerator.VendorAscend
+	decode.Vendor = accelerator.VendorNVIDIA
 	decode.APIPort = 30010
-	decode.PD.Mode = "vllm-ascend-mooncake"
+	decode.PD.Mode = "vllm-mooncake"
 	decode.PD.SideChannelPort = 30022
 	decode.PD.RoleTP = map[string]int{pdmode.RolePrefill: 16, pdmode.RoleDecode: 16}
 
