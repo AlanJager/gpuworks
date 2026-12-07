@@ -1,4 +1,4 @@
-package main
+package fakedigitalocean
 
 import (
 	"fmt"
@@ -129,7 +129,7 @@ func (d *droplet) json() map[string]any {
 	}
 	return map[string]any{
 		"id": d.ID, "name": d.Name, "memory": d.Size.Memory, "vcpus": d.Size.VCPUs, "disk": d.Size.Disk,
-		"locked": d.Status == "new", "status": d.Status, "kernel": nil, "created_at": d.Created.Format(time.RFC3339),
+		"locked": false, "status": d.Status, "kernel": nil, "created_at": d.Created.UTC().Format(time.RFC3339),
 		"features": []string{"monitoring", "droplet_agent", "private_networking"}, "backup_ids": []any{}, "snapshot_ids": []any{},
 		"next_backup_window": nil, "volume_ids": []any{}, "image": image, "size": d.Size.json(), "size_slug": d.Size.Slug,
 		"networks": map[string]any{"v4": v4, "v6": []any{}},
@@ -140,7 +140,7 @@ func (d *droplet) json() map[string]any {
 
 func actionJSON(id int64, kind string, d *droplet, started time.Time) map[string]any {
 	return map[string]any{
-		"id": id, "status": "in-progress", "type": kind, "started_at": started.Format(time.RFC3339), "completed_at": nil,
+		"id": id, "status": "in-progress", "type": kind, "started_at": started.UTC().Format(time.RFC3339), "completed_at": nil,
 		"resource_id": d.ID, "resource_type": "droplet", "region_slug": d.Region,
 		"region": map[string]any{"slug": d.Region, "name": regions[d.Region], "available": true},
 	}

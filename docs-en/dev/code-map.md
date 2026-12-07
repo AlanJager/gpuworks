@@ -190,7 +190,7 @@ Top-level shared packages in `internal/`:
 - `l3/` (`-tags=docker`, container-level),
 - `l4/` (`-tags=cloudgpu,<provider>`, cloud/physical machines; `l4/cmd/` includes `cleanup-leaked`, `prepare-compshare-golden`, `prepare-aliyun-golden`, and `ascend-nerdctl-verify`),
 - `fake-engine/` / `fake-model/` (fake engine images and tiny models),
-- `fake-modelhub/` / `fake-digitalocean/` (standalone processes for real-host test runs: a Hugging Face/ModelScope mirror and a DigitalOcean API fake, not in release packages),
+- `fake-modelhub/` / `fake-digitalocean/` (standalone processes for real-host test runs: a Hugging Face/ModelScope mirror and a DigitalOcean API fake, the latter implemented in `internal/testenv/fakedigitalocean`, which Go tests can start in process; not in release packages),
 - `ocifixture` (deterministic synthetic OCI images covering edge cases that Dockerfiles cannot express, such as hard links/symbolic links/whiteouts/opaque directories/large layers),
 - `runtime-wrapper-*` (runtime wrapper images),
 - `e2e/` (Playwright Python scripts, using real Chrome for Playground/inference catalog acceptance tests; included only in explicit gpu3/L4 jobs, not the offline suite).
@@ -204,5 +204,5 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 <!-- translation-source-sha256: 3f4004f8625c5fa819fabcaec61f34834fb9894bad1e26121aaff7cf60ca0e56 ## Agent Side (`internal/agent/`) -->
 <!-- translation-source-sha256: f4bee11227a4742cbead3d88f990c02d348d3bd28da3d155754703899bed799f ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
-<!-- translation-source-sha256: d272d81ddb0b2be1d2c6596ff1261d2ef8429e4d1bacabb3f84403c3a0f02f13 ## Test Assets (`test/`) -->
+<!-- translation-source-sha256: 6a69d253c94b390216da20de6fcb82292dec8131e2da5a83bb7a118a56dcbb90 ## Test Assets (`test/`) -->
 <!-- translation-source-sha256: 0cf534a1e01ef0258a30dafd393fad03c94f48c7dfd17bd35626668d76f3eecc ## Frontend (`ui/`) -->

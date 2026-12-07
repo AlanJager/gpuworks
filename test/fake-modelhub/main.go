@@ -4,7 +4,8 @@
 // platform's registration and download paths rely on. See README.md.
 //
 //	fake-modelhub seed  --root DIR
-//	fake-modelhub serve --root DIR [--listen ADDR] [--rate-limit-kib N] [--access-log FILE]
+//	fake-modelhub serve --root DIR [--listen ADDR] [--lfs-listen ADDR [--lfs-url URL]]
+//	                    [--tokens T1,T2] [--rate-limit-kib N] [--access-log FILE]
 //
 // It is test infrastructure and is not part of any release package.
 package main
@@ -20,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -63,17 +65,31 @@ func serve(args []string, stdout io.Writer) error {
 	listen := flags.String("listen", "127.0.0.1:8890", "address to listen on")
 	rateKiB := flags.Int64("rate-limit-kib", 0, "cap each file response at this many KiB/s (0: no cap)")
 	logPath := flags.String("access-log", "", "write one JSON line per request to this file (- for stdout)")
+	lfsListen := flags.String("lfs-listen", "", "serve LFS files on this second address and redirect to it, as the Hub redirects to its CDN (default: the hub's own address)")
+	lfsURL := flags.String("lfs-url", "", "the address clients reach --lfs-listen at (default http://<lfs-listen>)")
+	tokens := flags.String("tokens", "", "comma-separated Hugging Face tokens taken as a login; any other Authorization is refused")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if *root == "" {
 		return errors.New("serve: --root is required")
 	}
+	if *rateKiB < 0 {
+		return errors.New("serve: --rate-limit-kib must not be negative")
+	}
+	if *lfsURL != "" && *lfsListen == "" {
+		return errors.New("serve: --lfs-url needs --lfs-listen")
+	}
 	repos, err := loadRepositories(*root)
 	if err != nil {
 		return err
 	}
-	h := &hub{repos: repos, rateLimit: *rateKiB << 10, log: &accessLog{}}
+	h := &hub{repos: repos, rateLimit: *rateKiB << 10, log: &accessLog{}, tokens: map[string]bool{}}
+	for _, token := range strings.Split(*tokens, ",") {
+		if token = strings.TrimSpace(token); token != "" {
+			h.tokens[token] = true
+		}
+	}
 	switch *logPath {
 	case "":
 	case "-":
@@ -90,6 +106,22 @@ func serve(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	var servers []*http.Server
+	if *lfsListen != "" {
+		lfsLn, err := net.Listen("tcp", *lfsListen)
+		if err != nil {
+			ln.Close()
+			return err
+		}
+		h.lfsBase = strings.TrimRight(*lfsURL, "/")
+		if h.lfsBase == "" {
+			h.lfsBase = "http://" + lfsLn.Addr().String()
+		}
+		lfsSrv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+		servers = append(servers, lfsSrv)
+		go func() { _ = lfsSrv.Serve(lfsLn) }()
+		fmt.Fprintf(stdout, "lfs files at %s\n", h.lfsBase)
+	}
 	ids := make([]string, 0, len(repos))
 	for id := range repos {
 		ids = append(ids, id)
@@ -100,13 +132,16 @@ func serve(args []string, stdout io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "serving http://%s\n", ln.Addr())
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	servers = append(servers, srv)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(shutdown)
+		for _, s := range servers {
+			_ = s.Shutdown(shutdown)
+		}
 	}()
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return err

@@ -1,10 +1,13 @@
 # fake-digitalocean
 
-A test-only DigitalOcean API with in-memory state, for real-host test runs
-that rent cloud machines without renting any. A DigitalOcean cloud account
-whose endpoint is the fake creates, lists, reads, powers and deletes GPU
-droplets as through the real API; no machine boots behind them. It is not
-part of any release package.
+A test-only DigitalOcean API with in-memory state, for test runs that rent
+cloud machines without renting any. A DigitalOcean cloud account whose
+endpoint is the fake creates, lists, reads, powers and deletes GPU droplets as
+through the real API; no machine boots behind them. The fake is the package
+`internal/testenv/fakedigitalocean`: Go tests start it in process with
+`fakedigitalocean.Start` (`Server.URL`, `Account`, `Droplets`, `QueueFault`),
+and this command serves the same handler as a standalone process for runs on
+real hosts. Neither is part of any release package.
 
 ```sh
 CGO_ENABLED=0 go build -o fake-digitalocean ./test/fake-digitalocean
@@ -44,8 +47,8 @@ until `--settle` (5s) has passed, then `active` with a public address in
 203.0.113.0/24; a power action completes after the same time, and another
 action while one is pending is refused. Creates are validated like the API's:
 name (hostname characters), region, size, the size's regions, image (the GPU
-base images and two Ubuntu images), SSH keys by id or fingerprint, and the
-account's `--droplet-limit` (25). Errors are the API's
+base images and two Ubuntu images, by slug or numeric id), SSH keys by id or
+fingerprint, and the account's `--droplet-limit` (25). Errors are the API's
 `{"id","message","request_id"}`: 401 `Unauthorized`, 404 `not_found`,
 422 `unprocessable_entity`.
 

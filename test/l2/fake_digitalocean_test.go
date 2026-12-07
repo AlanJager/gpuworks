@@ -3,7 +3,6 @@
 package l2
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -155,16 +154,5 @@ func startFakeDigitalOcean(t *testing.T, bin, token string) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stopProcess(fake) })
-	lines := bufio.NewScanner(stdout)
-	for lines.Scan() {
-		if address, ok := strings.CutPrefix(lines.Text(), "serving "); ok {
-			go func() {
-				for lines.Scan() {
-				}
-			}()
-			return address
-		}
-	}
-	t.Fatalf("the fake exited before serving: %v", lines.Err())
-	return ""
+	return waitServing(t, stdout, func([]string) {})
 }

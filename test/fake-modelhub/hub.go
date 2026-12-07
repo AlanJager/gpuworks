@@ -22,14 +22,37 @@ type hub struct {
 	repos map[string]*repository
 	// rateLimit caps each file response in bytes per second; zero is no cap.
 	rateLimit int64
-	log       *accessLog
+	// lfsBase, when set, is the other address LFS files are redirected to,
+	// as the Hub redirects them to its CDN's host; empty keeps them on the
+	// hub's own address.
+	lfsBase string
+	// tokens are the Hugging Face tokens taken as a login; any other
+	// Authorization is refused as the Hub refuses a bad token.
+	tokens map[string]bool
+	faults faultQueue
+	log    *accessLog
 }
 
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	rec := &recorder{ResponseWriter: w, status: http.StatusOK}
+	defer func() {
+		// A cut-off answer aborts the handler; it is still logged.
+		h.log.write(r, rec.status, rec.bytes, time.Since(started))
+	}()
+	if strings.HasPrefix(r.URL.Path, "/_fake/") {
+		h.faults.control(rec, r)
+		return
+	}
+	if f, ok := h.faults.take(r.URL.Path); ok {
+		if f.TruncateAfter == 0 {
+			answerFault(rec, r.URL.Path, f)
+			return
+		}
+		h.route(&cutWriter{ResponseWriter: rec, limit: f.TruncateAfter}, r)
+		return
+	}
 	h.route(rec, r)
-	h.log.write(r, rec.status, rec.bytes, time.Since(started))
 }
 
 func (h *hub) route(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +132,12 @@ func (r *recorder) WriteHeader(status int) {
 		r.status, r.wrote = status, true
 	}
 	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *recorder) Flush() {
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }
 
 func (r *recorder) Write(p []byte) (int, error) {

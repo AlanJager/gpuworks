@@ -19,7 +19,8 @@ architecture and size and `test/fake-engine` starts on it; it is not a model
 to infer with. Seeding a root that already holds it changes nothing.
 
 Any other repository is served too: lay it out as `<root>/<org>/<name>/`
-(a snapshot of a real model works). Each repository has one commit, derived
+(a snapshot of a real model works, including a hub client's cache snapshot
+whose files are links into its blob store). Each repository has one commit, derived
 from its files' contents; `serve` prints it at start, followed by
 `serving http://<address>`.
 
@@ -60,5 +61,24 @@ a 401, with a token a 404 `RepoNotFound`; a missing file is a 404
 `EntryNotFound`, an unknown revision a 404 `RevisionNotFound`; ModelScope
 answers in its envelope with its own codes.
 
+An anonymous request is the default. `--tokens T1,T2` names the tokens taken
+as a Hugging Face login; any other `Authorization` gets the Hub's 401 for a bad
+token. LFS objects refuse a request carrying `Authorization` (400), as the
+CDN's signed URLs do.
+
+`--lfs-listen ADDR` serves LFS files on a second address and redirects to it,
+as the Hub redirects to its CDN's host; `--lfs-url URL` is how clients reach
+it when that is not `http://ADDR`. Without it the redirect stays on the hub's
+own address.
+
 `--rate-limit-kib N` caps each file response at N KiB/s, to keep downloads in
 flight. `--access-log FILE` (or `-`) writes one JSON line per request.
+
+Faults: `POST /_fake/faults` with
+`{"path": "/api/models/", "status": 429, "retry_after": "5", "count": 3}`
+answers the next matching requests (`path` is a prefix, optional) with that
+status in the site's error shape; `{"path": "/lfs-files/", "truncate_after":
+1048576, "count": 1}` sends the real answer but drops the connection after
+that many body bytes. `DELETE /_fake/faults` clears them. The downloader's
+one-byte range probe counts as a request, so a cut meant for the transfer
+needs one use more. Gated and private repositories are not modelled.

@@ -32,10 +32,15 @@ func hfError(w http.ResponseWriter, status int, code, message string) {
 // show: an anonymous client cannot tell a missing repository from a private
 // one and gets 401; a logged-in one gets 404.
 func (h *hub) hfRepo(w http.ResponseWriter, r *http.Request, id string) *repository {
+	auth := r.Header.Get("Authorization")
+	if token, _ := strings.CutPrefix(auth, "Bearer "); auth != "" && !h.tokens[token] {
+		hfError(w, http.StatusUnauthorized, "", "Invalid credentials in Authorization header")
+		return nil
+	}
 	if repo, ok := h.repos[id]; ok {
 		return repo
 	}
-	if r.Header.Get("Authorization") == "" {
+	if auth == "" {
 		hfError(w, http.StatusUnauthorized, "", "Invalid username or password.")
 	} else {
 		hfError(w, http.StatusNotFound, "RepoNotFound", "Repository not found")
@@ -199,6 +204,9 @@ func (h *hub) hfResolve(w http.ResponseWriter, r *http.Request, id, revision str
 		// path the hub is reached at: up from resolve/<rev>/<dirs> and the
 		// repository to the root.
 		location := strings.Repeat("../", 3+len(fileSegs)) + "lfs-files/" + repo.ID + "/" + file.SHA256
+		if h.lfsBase != "" {
+			location = h.lfsBase + "/lfs-files/" + repo.ID + "/" + file.SHA256
+		}
 		body := "Found. Redirecting to " + location
 		w.Header().Set("Location", location)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -213,7 +221,13 @@ func (h *hub) hfResolve(w http.ResponseWriter, r *http.Request, id, revision str
 }
 
 // lfsObject serves an LFS object by its digest, the redirect target above.
+// Like a CDN's signed URL it takes no Authorization: a client that carries
+// the hub login across the redirect is refused, as the CDN refuses it.
 func (h *hub) lfsObject(w http.ResponseWriter, r *http.Request, id, digest string) {
+	if r.Header.Get("Authorization") != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Only one auth mechanism allowed"})
+		return
+	}
 	repo, ok := h.repos[id]
 	var file *repoFile
 	if ok {

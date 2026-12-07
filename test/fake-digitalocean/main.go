@@ -1,9 +1,7 @@
-// fake-digitalocean is a test-only DigitalOcean API with in-memory state
-// that a real-host test run points a DigitalOcean cloud account at (the
-// account's endpoint field): GPU droplets are created, listed, read,
-// powered and deleted as through the real API, with its paging, validation
-// and error answers, but nothing is rented and no machine boots. See
-// README.md.
+// fake-digitalocean serves internal/testenv/fakedigitalocean, a test-only
+// DigitalOcean API with in-memory state, as a standalone process that a
+// real-host test run points a DigitalOcean cloud account at (the account's
+// endpoint field). See README.md.
 //
 //	fake-digitalocean --token TOKEN [--listen ADDR] [--settle 5s] [--droplet-limit 25]
 //
@@ -22,6 +20,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/testenv/fakedigitalocean"
 )
 
 func main() {
@@ -46,12 +46,20 @@ func run(args []string, stdout io.Writer) error {
 	if *settle < 0 || *limit < 1 {
 		return errors.New("--settle must not be negative and --droplet-limit must be at least 1")
 	}
+	opts := fakedigitalocean.Options{Token: *token, Settle: *settle, DropletLimit: *limit}
+	if *settle == 0 {
+		opts.Settle = -1 // the package's spelling of "no wait"
+	}
+	handler, err := fakedigitalocean.NewHandler(opts)
+	if err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "serving http://%s\n", ln.Addr())
-	srv := &http.Server{Handler: newAPI(*token, *settle, *limit), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {

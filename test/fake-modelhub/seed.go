@@ -63,13 +63,31 @@ func tinyTensors() [2][]tensor {
 // seed writes the default repository under root/<DefaultRepo>. An existing
 // repository there is left alone, so a host keeps the commit id it had.
 func seed(root string) (string, error) {
-	dir := filepath.Join(root, filepath.FromSlash(DefaultRepo))
-	if _, err := os.Stat(filepath.Join(dir, "config.json")); err == nil {
-		return dir, nil
+	final := filepath.Join(root, filepath.FromSlash(DefaultRepo))
+	if _, err := os.Stat(final); err == nil {
+		return final, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
 		return "", err
 	}
+	// Written beside it under a hidden name (which serving skips) and
+	// renamed into place, so an interrupted seed leaves no half repository.
+	dir, err := os.MkdirTemp(filepath.Dir(final), ".seed-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	if err := writeTiny(dir); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		return "", err
+	}
+	return final, os.Rename(dir, final)
+}
+
+// writeTiny writes the default repository's files into dir.
+func writeTiny(dir string) error {
 	s := tinyShape
 	files := map[string]any{
 		"config.json": map[string]any{
@@ -92,10 +110,10 @@ func seed(root string) (string, error) {
 	for name, body := range files {
 		raw, err := json.MarshalIndent(body, "", "  ")
 		if err != nil {
-			return "", err
+			return err
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), append(raw, '\n'), 0o644); err != nil {
-			return "", err
+			return err
 		}
 	}
 	weightMap := map[string]string{}
@@ -106,7 +124,7 @@ func seed(root string) (string, error) {
 		name := fmt.Sprintf("model-%05d-of-%05d.safetensors", i+1, len(shards))
 		size, err := writeSafetensors(filepath.Join(dir, name), tensors, random)
 		if err != nil {
-			return "", err
+			return err
 		}
 		total += size
 		for _, t := range tensors {
@@ -115,15 +133,15 @@ func seed(root string) (string, error) {
 	}
 	index, _ := json.MarshalIndent(map[string]any{"metadata": map[string]any{"total_size": total}, "weight_map": weightMap}, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, "model.safetensors.index.json"), append(index, '\n'), 0o644); err != nil {
-		return "", err
+		return err
 	}
 	readme := "---\nlicense: apache-2.0\nlibrary_name: transformers\npipeline_tag: text-generation\n---\n\n" +
 		"# tiny-qwen3\n\nA Qwen3-shaped test fixture with random weights, served by gpuworks's fake model hub. Not a model to infer with.\n"
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(readme), 0o644); err != nil {
-		return "", err
+		return err
 	}
 	attributes := "*.safetensors filter=lfs diff=lfs merge=lfs -text\n"
-	return dir, os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte(attributes), 0o644)
+	return os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte(attributes), 0o644)
 }
 
 // byteLevelTokenizer is a tokenizers-format byte-level BPE: one token per

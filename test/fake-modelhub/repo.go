@@ -54,7 +54,7 @@ type repository struct {
 	Modified time.Time
 	Files    []*repoFile // sorted by path
 	byPath   map[string]*repoFile
-	bySHA256 map[string]*repoFile
+	bySHA256 map[string]*repoFile // LFS files, by content digest
 }
 
 // author is the namespace of the repository.
@@ -130,7 +130,13 @@ func loadRepository(id, dir string) (*repository, error) {
 			}
 			return nil
 		}
-		if !entry.Type().IsRegular() {
+		if entry.Type()&fs.ModeSymlink != 0 {
+			// A hub client's cache snapshot links its files into a blob
+			// store: a link to a regular file is that file.
+			if info, err := os.Stat(p); err != nil || !info.Mode().IsRegular() {
+				return nil
+			}
+		} else if !entry.Type().IsRegular() {
 			return nil
 		}
 		rel, err := filepath.Rel(dir, p)
@@ -151,7 +157,9 @@ func loadRepository(id, dir string) (*repository, error) {
 	commit := sha1.New()
 	for i, f := range repo.Files {
 		repo.byPath[f.Path] = f
-		repo.bySHA256[f.SHA256] = f
+		if f.LFS {
+			repo.bySHA256[f.SHA256] = f
+		}
 		fmt.Fprintf(commit, "%s %s\n", f.BlobID, f.Path)
 		if i == 0 || f.ModTime.Before(repo.Created) {
 			repo.Created = f.ModTime
@@ -171,7 +179,7 @@ func describeFile(rel, disk string) (*repoFile, error) {
 		return nil, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	info, err := f.Stat() // of the file a link points at
 	if err != nil {
 		return nil, err
 	}

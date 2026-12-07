@@ -1,4 +1,4 @@
-package main
+package fakedigitalocean
 
 import (
 	"bytes"
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,14 +41,15 @@ func (c *clock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-func startFake(t *testing.T, limit int) (*httptest.Server, *api, *clock) {
+func startFake(t *testing.T, limit int) (*Server, *api, *clock) {
 	t.Helper()
 	c := &clock{now: time.Date(2026, 12, 7, 8, 0, 0, 0, time.UTC)}
-	a := newAPI(testToken, 5*time.Second, limit)
-	a.now = c.Now
-	srv := httptest.NewServer(a)
-	t.Cleanup(srv.Close)
-	return srv, a, c
+	srv, err := Start(Options{Token: testToken, DropletLimit: limit, Now: c.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	return srv, srv.api, c
 }
 
 func publicKey(t *testing.T) string {
@@ -241,18 +241,93 @@ func TestPagingThrottlingAndWire(t *testing.T) {
 	if resp.StatusCode != 404 || body["id"] != "not_found" || resp.Header.Get("Ratelimit-Limit") == "" {
 		t.Fatalf("missing droplet = %d %v %v", resp.StatusCode, body, resp.Header)
 	}
+	// Two queued faults answer in order, each with its own status.
+	for _, f := range []map[string]any{{"status": 429, "count": 1, "retry_after": "7"}, {"status": 503, "count": 1}} {
+		if resp, _ := call(t, http.MethodPost, srv.URL+"/_fake/faults", "", f); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("queue fault = %d", resp.StatusCode)
+		}
+	}
+	resp, body = call(t, http.MethodGet, srv.URL+"/v2/sizes", testToken, nil)
+	if resp.StatusCode != 429 || body["id"] != "too_many_requests" || resp.Header.Get("Retry-After") != "7" {
+		t.Fatalf("first fault = %d %v %q, want the 429 with its Retry-After", resp.StatusCode, body, resp.Header.Get("Retry-After"))
+	}
+	if resp, body = call(t, http.MethodGet, srv.URL+"/v2/sizes", testToken, nil); resp.StatusCode != 503 || body["id"] != "server_error" {
+		t.Fatalf("second fault = %d %v, want the 503", resp.StatusCode, body)
+	}
+	if resp, _ = call(t, http.MethodGet, srv.URL+"/v2/sizes", testToken, nil); resp.StatusCode != 200 {
+		t.Fatalf("after the faults = %d, want 200", resp.StatusCode)
+	}
+	// An image by numeric id, as the API takes it.
+	resp, body = call(t, http.MethodPost, srv.URL+"/v2/droplets", testToken, map[string]any{"name": "by-id", "region": "nyc2", "size": "gpu-h100x1-80gb", "image": 191457505})
+	if resp.StatusCode != http.StatusAccepted || body["droplet"].(map[string]any)["image"].(map[string]any)["slug"] != "gpu-h100x1-base" {
+		t.Fatalf("create by image id = %d %v", resp.StatusCode, body)
+	}
+
 	resp, _ = call(t, http.MethodPost, srv.URL+"/_fake/faults", "", map[string]any{"status": 200, "count": 1})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("a fault that is not an error = %d, want 400", resp.StatusCode)
 	}
 }
 
-func TestCommandLine(t *testing.T) {
-	t.Setenv("FAKE_DIGITALOCEAN_TOKEN", "")
-	var out bytes.Buffer
-	for _, args := range [][]string{nil, {"--token", "x", "--droplet-limit", "0"}, {"--token", "x", "--settle", "-1s"}} {
-		if err := run(args, &out); err == nil {
-			t.Fatalf("run %v succeeded, want a usage error", args)
+// What an in-process caller gets: the account body, the droplets as they
+// settle, and faults queued without HTTP.
+func TestServerForInProcessCallers(t *testing.T) {
+	for _, opts := range []Options{{}, {Token: "x", DropletLimit: -1}, {Token: "x", Listen: "256.0.0.1:0"}} {
+		if s, err := Start(opts); err == nil {
+			s.Close()
+			t.Fatalf("Start(%+v) succeeded", opts)
 		}
+	}
+	srv, _, clk := startFake(t, 25)
+	if got := srv.Account("fake-do"); got["kind"] != "digitalocean" || got["endpoint"] != srv.URL || got["api_key"] != testToken || got["name"] != "fake-do" {
+		t.Fatalf("account = %v", got)
+	}
+	ctx := context.Background()
+	d := digitalocean.New()
+	creds := provider.Credentials{APIKey: testToken, Endpoint: srv.URL}
+	inst, err := d.CreateInstance(ctx, creds, provider.CreateInstanceRequest{Name: "rental-1", Region: "atl1", Extra: map[string]string{"size": "gpu-mi300x1-192gb"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.Droplets(); len(got) != 1 || got[0].Status != "new" || got[0].PublicIP != "" || got[0].Size != "gpu-mi300x1-192gb" || strconv.FormatInt(got[0].ID, 10) != inst.ExternalID {
+		t.Fatalf("droplets right after create = %+v", got)
+	}
+	clk.advance(5 * time.Second)
+	if got := srv.Droplets(); got[0].Status != "active" || got[0].PublicIP == "" {
+		t.Fatalf("droplets after settling = %+v", got)
+	}
+	if err := srv.QueueFault(Fault{Status: 200, Count: 1}); err == nil {
+		t.Fatal("a fault that is not an error was queued")
+	}
+	if err := srv.QueueFault(Fault{Method: http.MethodDelete, Status: http.StatusForbidden, Count: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DeleteInstance(ctx, creds, inst.ExternalID); err == nil || !strings.Contains(err.Error(), "status 403") {
+		t.Fatalf("a refused delete = %v, want the 403", err)
+	}
+	if got := srv.Droplets(); len(got) != 1 {
+		t.Fatalf("a refused delete removed the droplet: %+v", got)
+	}
+	srv.ClearFaults()
+	if err := d.DeleteInstance(ctx, creds, inst.ExternalID); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.Droplets(); len(got) != 0 {
+		t.Fatalf("droplets after delete = %+v", got)
+	}
+	if srv.Created("rental-1") != 1 || srv.Created("other") != 0 {
+		t.Fatalf("created rental-1 %d, other %d; want 1 and 0", srv.Created("rental-1"), srv.Created("other"))
+	}
+	var creates, refused int
+	for _, r := range srv.Requests() {
+		if r.Method == http.MethodPost && r.Path == "/v2/droplets" && r.Status == http.StatusAccepted {
+			creates++
+		}
+		if r.Method == http.MethodDelete && r.Status == http.StatusForbidden {
+			refused++
+		}
+	}
+	if creates != 1 || refused != 1 {
+		t.Fatalf("request log: %d creates, %d refused deletes; want 1 and 1", creates, refused)
 	}
 }

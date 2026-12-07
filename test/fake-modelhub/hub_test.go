@@ -60,8 +60,10 @@ func (b *lockedBuffer) lines(t *testing.T) []logLine {
 	return out
 }
 
-// startHub seeds a root, loads it and serves it the way serve does.
-func startHub(t *testing.T) (*httptest.Server, *repository, *lockedBuffer) {
+// startHub seeds a root, loads it and serves it the way serve does; with
+// lfsHost, LFS files are redirected to a second listener as with
+// --lfs-listen.
+func startHub(t *testing.T, lfsHost bool) (*httptest.Server, *hub, *lockedBuffer) {
 	t.Helper()
 	root := t.TempDir()
 	if _, err := seed(root); err != nil {
@@ -72,9 +74,15 @@ func startHub(t *testing.T) (*httptest.Server, *repository, *lockedBuffer) {
 		t.Fatal(err)
 	}
 	log := &lockedBuffer{}
-	srv := httptest.NewServer(&hub{repos: repos, log: &accessLog{out: log}})
+	h := &hub{repos: repos, log: &accessLog{out: log}, tokens: map[string]bool{"hf_valid": true}}
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return srv, repos[DefaultRepo], log
+	if lfsHost {
+		lfs := httptest.NewServer(h)
+		t.Cleanup(lfs.Close)
+		h.lfsBase = lfs.URL
+	}
+	return srv, h, log
 }
 
 func sha256File(t *testing.T, path string) string {
@@ -90,9 +98,10 @@ func sha256File(t *testing.T, path string) string {
 // The server's registration reads the record, pins the default branch to the
 // commit and sizes the weights from the index; the agent's fetch lists the
 // pinned commit and downloads every file in ranges, following the LFS
-// redirect. Both are the platform's own code.
+// redirect to the other host. Both are the platform's own code.
 func TestPlatformRegistersAndDownloadsFromEitherSite(t *testing.T) {
-	srv, repo, log := startHub(t)
+	srv, h, log := startHub(t, true)
+	repo := h.repos[DefaultRepo]
 	var indexTotal int64
 	{
 		raw, err := os.ReadFile(repo.byPath["model.safetensors.index.json"].Disk)
@@ -183,7 +192,7 @@ func TestPlatformRegistersAndDownloadsFromEitherSite(t *testing.T) {
 // What registration concludes from the error answers: the outcomes the
 // platform derives from the real sites' answers.
 func TestErrorAnswersReadAsTheSitesDo(t *testing.T) {
-	srv, _, _ := startHub(t)
+	srv, _, _ := startHub(t, false)
 	for name, tc := range map[string]struct {
 		source, repo, revision string
 		want                   modelmeta.Outcome
@@ -228,7 +237,8 @@ func get(t *testing.T, client *http.Client, method, url string, header map[strin
 // The wire details a client other than gpuworks's may lean on: headers,
 // ranges, HEAD and the error headers.
 func TestWireAnswers(t *testing.T) {
-	srv, repo, _ := startHub(t)
+	srv, h, _ := startHub(t, false)
+	repo := h.repos[DefaultRepo]
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	shard := repo.byPath["model-00002-of-00002.safetensors"]
 	content, err := os.ReadFile(shard.Disk)
@@ -263,7 +273,9 @@ func TestWireAnswers(t *testing.T) {
 	}{
 		{"/" + DefaultRepo + "/resolve/main/missing.json", "", 404, "EntryNotFound", `{"error":"Entry not found"}`},
 		{"/nobody/missing/resolve/main/config.json", "", 401, "", `{"error":"Invalid username or password."}`},
-		{"/api/models/nobody/missing", "Bearer hf_x", 404, "RepoNotFound", `{"error":"Repository not found"}`},
+		{"/api/models/nobody/missing", "Bearer hf_valid", 404, "RepoNotFound", `{"error":"Repository not found"}`},
+		{"/api/models/" + DefaultRepo, "Bearer hf_wrong", 401, "", `{"error":"Invalid credentials in Authorization header"}`},
+		{"/lfs-files/" + DefaultRepo + "/" + shard.SHA256, "Bearer hf_valid", 400, "", `{"error":"Only one auth mechanism allowed"}`},
 		{"/api/models/" + DefaultRepo + "/revision/v9", "", 404, "RevisionNotFound", `{"error":"Invalid rev id: v9"}`},
 	} {
 		header := map[string]string{}
@@ -397,8 +409,96 @@ func TestCommandLine(t *testing.T) {
 	if err := run([]string{"serve", "--root", t.TempDir()}, &out); err == nil || !strings.Contains(err.Error(), "no repository") {
 		t.Fatalf("serve on an empty root = %v, want it refused", err)
 	}
+	for _, args := range [][]string{{"serve", "--root", "x", "--rate-limit-kib", "-1"}, {"serve", "--root", "x", "--lfs-url", "http://cdn"}} {
+		if err := run(args, &out); err == nil {
+			t.Fatalf("run %v succeeded, want a usage error", args)
+		}
+	}
 	root := t.TempDir()
 	if err := run([]string{"seed", "--root", root}, &out); err != nil || !strings.Contains(out.String(), "seeded "+DefaultRepo) {
 		t.Fatalf("seed = %v, %q", err, out.String())
+	}
+}
+
+// A throttled listing and a download cut off mid-file, injected through the
+// fake's faults: the agent's fetch waits out the 429 and resumes the file.
+// The cut is queued twice: the downloader's one-byte range probe takes the
+// first use without reaching the limit.
+func TestFetchRidesOutInjectedFaults(t *testing.T) {
+	srv, h, log := startHub(t, false)
+	repo := h.repos[DefaultRepo]
+	for _, f := range []string{
+		`{"path":"/api/models/","status":429,"retry_after":"1","count":1}`,
+		`{"path":"/lfs-files/","truncate_after":100000,"count":2}`,
+	} {
+		resp, err := http.Post(srv.URL+"/_fake/faults", "application/json", strings.NewReader(f))
+		if err != nil || resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("queue %s = %v %v", f, resp, err)
+		}
+		resp.Body.Close()
+	}
+	if resp, _ := http.Post(srv.URL+"/_fake/faults", "application/json", strings.NewReader(`{"status":503,"truncate_after":5,"count":1}`)); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a fault both failing and cutting = %d, want 400", resp.StatusCode)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	var retries int
+	fetcher, err := modelfetch.New(modelfetch.Config{
+		Source: modelrepo.SourceHF, Repo: DefaultRepo,
+		Candidates: []proto.ModelFetchCandidate{{Base: srv.URL}},
+		Client:     func(string) (*http.Client, error) { return srv.Client(), nil },
+		Retry:      modelfetch.RetryPolicy{MaxAttempts: 4, LastAttempts: 4, InitialBackoff: 10 * time.Millisecond, MaxBackoff: 50 * time.Millisecond},
+		OnRetry:    func(string, int, int, time.Duration, error) { retries++ },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fetcher.List(ctx, repo.Commit); err != nil {
+		t.Fatal(err)
+	}
+	shard := repo.byPath["model-00001-of-00002.safetensors"]
+	dest := filepath.Join(t.TempDir(), "shard.safetensors")
+	if err := fetcher.Fetch(ctx, modelfetch.File{Path: shard.Path, Revision: repo.Commit, Dest: dest, Concurrency: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := sha256File(t, dest); got != shard.SHA256 {
+		t.Fatalf("resumed shard sha256 = %s, want %s", got, shard.SHA256)
+	}
+	var throttled, cut bool
+	for _, line := range log.lines(t) {
+		throttled = throttled || (line.Status == http.StatusTooManyRequests && strings.HasPrefix(line.Path, "/api/models/"))
+		cut = cut || (strings.HasPrefix(line.Path, "/lfs-files/") && line.Bytes == 100000)
+	}
+	if !throttled || !cut || retries < 2 {
+		t.Fatalf("throttled %v, cut %v, retries %d; want the 429 waited out and the cut file retried", throttled, cut, retries)
+	}
+}
+
+// A hub client's cache snapshot, whose files are links into a blob store,
+// serves as the repository the links point at.
+func TestSnapshotOfLinksIsARepository(t *testing.T) {
+	seeded := t.TempDir()
+	dir, err := seed(seeded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	snapshot := filepath.Join(root, "acme", "linked")
+	if err := os.MkdirAll(snapshot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		if err := os.Symlink(filepath.Join(dir, entry.Name()), filepath.Join(snapshot, entry.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repos, err := loadRepositories(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, _ := loadRepositories(seeded)
+	if linked := repos["acme/linked"]; linked == nil || len(linked.Files) != len(original[DefaultRepo].Files) || linked.Commit != original[DefaultRepo].Commit {
+		t.Fatalf("linked snapshot = %+v, want the seeded repository's files and commit", linked)
 	}
 }

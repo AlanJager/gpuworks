@@ -1,4 +1,4 @@
-package main
+package fakedigitalocean
 
 import (
 	"crypto/rand"
@@ -30,12 +30,29 @@ type api struct {
 	droplets []*droplet
 	keys     []map[string]any
 	nextID   int64
-	faults   []fault
+	faults   []Fault
+	// created counts the droplets ever created by name, deleted ones too.
+	created map[string]int
+
+	// The request log has a lock of its own: it is written after a request
+	// released mu.
+	logMu    sync.Mutex
+	requests []Request
 }
 
-// fault is an answer forced on the next matching requests, for exercising
-// rate limits and outages; set through /_fake/faults.
-type fault struct {
+// Request is one API request the account answered (the fake's own
+// /_fake/ endpoint aside).
+type Request struct {
+	Method string
+	Path   string
+	Status int
+	At     time.Time // by Options.Now, when it arrived
+}
+
+// Fault is an answer forced on the next matching requests, for exercising
+// rate limits and outages: queued with Server.QueueFault in process, or
+// with POST /_fake/faults from outside.
+type Fault struct {
 	Method     string `json:"method,omitempty"` // empty: any
 	Path       string `json:"path,omitempty"`   // prefix; empty: any
 	Status     int    `json:"status"`
@@ -43,8 +60,8 @@ type fault struct {
 	RetryAfter string `json:"retry_after,omitempty"`
 }
 
-func newAPI(token string, settle time.Duration, dropletLimit int) *api {
-	return &api{token: token, settle: settle, dropletLimit: dropletLimit, now: time.Now, nextID: 520000000}
+func newAPI(opts Options) *api {
+	return &api{token: opts.Token, settle: opts.Settle, dropletLimit: opts.DropletLimit, now: opts.Now, nextID: 520000000, created: map[string]int{}}
 }
 
 func requestID() string {
@@ -78,6 +95,36 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.control(w, r)
 		return
 	}
+	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	at := a.now()
+	defer func() {
+		a.logMu.Lock()
+		a.requests = append(a.requests, Request{Method: r.Method, Path: r.URL.Path, Status: rec.status, At: at})
+		a.logMu.Unlock()
+	}()
+	a.serve(rec, r)
+}
+
+// statusRecorder keeps the status a request was answered with.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (s *statusRecorder) WriteHeader(status int) {
+	if !s.wrote {
+		s.status, s.wrote = status, true
+	}
+	s.ResponseWriter.WriteHeader(status)
+}
+
+func (s *statusRecorder) Write(p []byte) (int, error) {
+	s.wrote = true
+	return s.ResponseWriter.Write(p)
+}
+
+func (a *api) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Ratelimit-Limit", "5000")
 	w.Header().Set("Ratelimit-Remaining", "4999")
 	w.Header().Set("Ratelimit-Reset", strconv.FormatInt(a.now().Add(time.Minute).Unix(), 10))
@@ -229,7 +276,9 @@ var hostname = regexp.MustCompile(`^[a-zA-Z0-9.-]+$`)
 // in status "new", without addresses yet.
 func (a *api) createDroplet(w http.ResponseWriter, body map[string]any) {
 	str := func(k string) string { s, _ := body[k].(string); return strings.TrimSpace(s) }
-	name, region, slug, image := str("name"), str("region"), str("size"), str("image")
+	name, region, slug := str("name"), str("region"), str("size")
+	// An image is a slug or a numeric id, as a JSON number or a string.
+	image := imageSlug(body["image"])
 	switch {
 	case name == "":
 		unprocessable(w, "You specified an invalid name for Droplet creation.")
@@ -240,7 +289,7 @@ func (a *api) createDroplet(w http.ResponseWriter, body map[string]any) {
 	case regions[region] == "":
 		unprocessable(w, "You specified an invalid region for Droplet creation.")
 		return
-	case images[image] == nil:
+	case image == "":
 		unprocessable(w, "You specified an invalid image for Droplet creation.")
 		return
 	}
@@ -282,10 +331,39 @@ func (a *api) createDroplet(w http.ResponseWriter, body map[string]any) {
 	d := &droplet{ID: a.nextID, Name: name, Status: "new", Size: s, Region: region, Image: image, Tags: tags,
 		SSHKeys: keyIDs, Created: now, PublicIP: public, PrivateIP: private, next: "active", settleAt: now.Add(a.settle)}
 	a.droplets = append(a.droplets, d)
+	a.created[name]++
 	a.nextID++
 	reply(w, http.StatusAccepted, map[string]any{"droplet": d.json(), "links": map[string]any{"actions": []any{
 		map[string]any{"id": a.nextID, "rel": "create", "href": fmt.Sprintf("https://api.digitalocean.com/v2/actions/%d", a.nextID)},
 	}}})
+}
+
+// imageSlug resolves a create's image, by slug or id, to a known slug; ""
+// when it names no image the account may use.
+func imageSlug(ref any) string {
+	var id int64
+	switch v := ref.(type) {
+	case string:
+		v = strings.TrimSpace(v)
+		if images[v] != nil {
+			return v
+		}
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return ""
+		}
+		id = n
+	case float64:
+		id = int64(v)
+	default:
+		return ""
+	}
+	for slug, image := range images {
+		if image["id"] == int(id) {
+			return slug
+		}
+	}
+	return ""
 }
 
 func (a *api) deleteDroplet(w http.ResponseWriter, id string) {
@@ -375,14 +453,22 @@ func (a *api) createKey(w http.ResponseWriter, body map[string]any) {
 	reply(w, http.StatusCreated, map[string]any{"ssh_key": key})
 }
 
+func (f Fault) validate() error {
+	if f.Status < 400 || f.Status > 599 || f.Count < 1 {
+		return fmt.Errorf("a fault needs a status of 400-599 and a count of at least 1, got %d and %d", f.Status, f.Count)
+	}
+	return nil
+}
+
 // forced answers a request with the first matching fault, if any.
 func (a *api) forced(w http.ResponseWriter, r *http.Request) bool {
 	for i := range a.faults {
-		f := &a.faults[i]
-		if (f.Method != "" && f.Method != r.Method) || !strings.HasPrefix(r.URL.Path, f.Path) {
+		if f := a.faults[i]; (f.Method != "" && f.Method != r.Method) || !strings.HasPrefix(r.URL.Path, f.Path) {
 			continue
 		}
-		if f.Count--; f.Count <= 0 {
+		// Copied before the queue shifts under it.
+		f := a.faults[i]
+		if a.faults[i].Count--; a.faults[i].Count <= 0 {
 			a.faults = append(a.faults[:i], a.faults[i+1:]...)
 		}
 		if f.RetryAfter != "" {
@@ -413,8 +499,8 @@ func (a *api) control(w http.ResponseWriter, r *http.Request) {
 	defer a.mu.Unlock()
 	switch r.Method {
 	case http.MethodPost:
-		var f fault
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&f); err != nil || f.Status < 400 || f.Status > 599 || f.Count < 1 {
+		var f Fault
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&f); err != nil || f.validate() != nil {
 			http.Error(w, `want {"status":400-599,"count":>=1,"method"?,"path"?,"retry_after"?}`, http.StatusBadRequest)
 			return
 		}

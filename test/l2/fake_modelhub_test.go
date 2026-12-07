@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -126,8 +127,9 @@ func TestFakeModelHubServesRegistrationAndDownload(t *testing.T) {
 // the commit it reports for the seeded repository.
 func startFakeModelHub(t *testing.T, bin, root string) (string, string) {
 	t.Helper()
-	port := freePort(t)
-	hub := exec.Command(bin, "serve", "--root", root, "--listen", "127.0.0.1:"+port)
+	// LFS files on a second listener, so downloads follow a redirect to
+	// another host as they do from the Hub to its CDN.
+	hub := exec.Command(bin, "serve", "--root", root, "--listen", "127.0.0.1:"+freePort(t), "--lfs-listen", "127.0.0.1:"+freePort(t))
 	stdout, err := hub.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -137,26 +139,47 @@ func startFakeModelHub(t *testing.T, bin, root string) (string, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stopProcess(hub) })
-	lines := bufio.NewScanner(stdout)
 	var commit string
-	for lines.Scan() {
-		fields := strings.Fields(lines.Text())
+	address := waitServing(t, stdout, func(fields []string) {
 		if len(fields) >= 4 && fields[0] == "repository" && fields[1] == fakeHubRepo && fields[2] == "commit" {
 			commit = fields[3]
 		}
-		if len(fields) == 2 && fields[0] == "serving" {
-			go func() {
+	})
+	if commit == "" {
+		t.Fatalf("the hub did not report a commit for %s", fakeHubRepo)
+	}
+	return address, commit
+}
+
+// waitServing reads a fixture's stdout until its "serving <address>" line,
+// handing each earlier line's fields to seen, and keeps draining it after.
+func waitServing(t *testing.T, stdout io.Reader, seen func([]string)) string {
+	t.Helper()
+	lines := bufio.NewScanner(stdout)
+	served := make(chan string, 1)
+	go func() {
+		defer close(served)
+		for lines.Scan() {
+			fields := strings.Fields(lines.Text())
+			if len(fields) == 2 && fields[0] == "serving" {
+				served <- fields[1]
 				for lines.Scan() {
 				}
-			}()
-			if commit == "" {
-				t.Fatalf("the hub did not report a commit for %s", fakeHubRepo)
+				return
 			}
-			return fields[1], commit
+			seen(fields)
 		}
+	}()
+	select {
+	case address, ok := <-served:
+		if !ok {
+			t.Fatalf("the fixture exited before serving: %v", lines.Err())
+		}
+		return address
+	case <-time.After(30 * time.Second):
+		t.Fatal("the fixture did not start serving within 30s")
 	}
-	t.Fatalf("the hub exited before serving: %v", lines.Err())
-	return "", ""
+	return ""
 }
 
 // seededDigests maps each file under dir (hidden directories aside) to its
