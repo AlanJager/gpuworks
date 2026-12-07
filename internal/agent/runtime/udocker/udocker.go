@@ -60,6 +60,7 @@ type Driver struct {
 	procMu             sync.Mutex
 	tracker            procgroup.Tracker       // pid and exit files of launched workloads, under stateDir
 	freeSpace          func(path string) int64 // free bytes for the run user; nil measures the disk (tests stand in a full one)
+	pinResolver        *native.Client          // resolves a pinned digest before a CLI pull; nil uses native.NewClient (tests stand in a registry)
 }
 
 // Option configures the driver.

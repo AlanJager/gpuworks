@@ -259,7 +259,7 @@ func (d *Driver) cliPull(ctx context.Context, image string, onLine func(string))
 	var expected []manifestLayer
 	if pinned {
 		var err error
-		expected, err = resolvePinnedDescriptors(ctx, image)
+		expected, err = d.resolvePinnedDescriptors(ctx, image)
 		if err != nil {
 			return fmt.Errorf("resolve pinned udocker image %q: %w", image, err)
 		}
@@ -336,9 +336,13 @@ type manifestLayer struct {
 }
 
 // resolvePinnedDescriptors resolves the manifest a digest reference names for
-// this platform: the descriptors the tag udocker pulls must match.
-func resolvePinnedDescriptors(ctx context.Context, image string) ([]manifestLayer, error) {
-	resolved, err := native.NewClient().Resolve(ctx, native.ParseRef(image))
+// this platform: the descriptors the image udocker pulls must match.
+func (d *Driver) resolvePinnedDescriptors(ctx context.Context, image string) ([]manifestLayer, error) {
+	client := d.pinResolver
+	if client == nil {
+		client = native.NewClient()
+	}
+	resolved, err := client.Resolve(ctx, native.ParseRef(image))
 	if err != nil {
 		return nil, err
 	}
@@ -367,22 +371,33 @@ type pinnedImageVerification struct {
 	Descriptors []manifestLayer `json:"descriptors"`
 }
 
-// udockerCLIImage bridges an udocker CLI limitation without weakening the
-// catalog contract. udocker 1.3 rejects repo:tag@sha256:... references, so the
-// CLI receives repo:tag while GPUWorks verifies the resulting local manifest
-// against the pinned digest before create/launch is allowed.
+// udockerCLIImage is the reference the udocker CLI is given for image, and
+// whether image pins a digest. udocker 1.3 splits a reference at its first "@"
+// and then accepts it only as a name without a "/", so neither
+// repo@sha256:... nor repo:tag@sha256:... reaches it intact. The digest goes
+// in the tag position instead, repo:sha256:<hex>, which udocker fetches as
+// /v2/<repo>/manifests/sha256:<hex> and stores under repos/<repo>/sha256:<hex>,
+// the directory the native pipeline uses for a digest reference too. A tag
+// written in front of the digest is dropped: only the digest decides what is
+// pulled, and pulling the tag (or completing a bare digest reference to
+// repo:latest) would fetch whatever that tag points at today. GPUWorks still
+// verifies the local manifest against the pinned digest, for this platform,
+// before create/launch is allowed.
 func udockerCLIImage(image string) (string, bool) {
 	image = strings.TrimSpace(image)
 	at := strings.LastIndexByte(image, '@')
 	if at < 0 {
 		return image, false
 	}
-	base := strings.TrimSpace(image[:at])
+	repository := strings.TrimSpace(image[:at])
 	digest := strings.TrimSpace(image[at+1:])
-	if base == "" || !strings.HasPrefix(digest, "sha256:") {
+	if repository == "" || !strings.HasPrefix(digest, "sha256:") {
 		return image, false
 	}
-	return normalizeImage(base), true
+	if colon, slash := strings.LastIndexByte(repository, ':'), strings.LastIndexByte(repository, '/'); colon > slash {
+		repository = repository[:colon]
+	}
+	return normalizeImage(repository + ":" + digest), true
 }
 
 func (d *Driver) recordPinnedImageVerification(image, cliImage string, expected []manifestLayer) error {
@@ -519,11 +534,16 @@ func pullManifest(root, image string) (udockerManifest, bool) {
 // repos/<repository>/<tag>, where repository is the reference as given to
 // `udocker pull`, registry host included (udocker localrepo.setup_imagerepo
 // uses it verbatim; "quay.io/a/b:t" lives in repos/quay.io/a/b/t, "a/b:t" in
-// repos/a/b/t).
+// repos/a/b/t). A digest in the tag position, as udockerCLIImage writes it,
+// is the tag directory whole: "a/b:sha256:<hex>" lives in
+// repos/a/b/sha256:<hex>.
 func splitImageRef(image string) (repository, tag string) {
 	image = strings.TrimSpace(image)
 	if image == "" || strings.Contains(image, "@") {
 		return "", ""
+	}
+	if i := strings.Index(image, ":sha256:"); i > 0 {
+		return image[:i], image[i+1:]
 	}
 	lastSlash := strings.LastIndex(image, "/")
 	lastColon := strings.LastIndex(image, ":")
