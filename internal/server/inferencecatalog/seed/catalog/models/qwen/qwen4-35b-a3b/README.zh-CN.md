@@ -231,4 +231,5 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 起服约 7 分钟（权重 1 分钟、torch.compile 2 分钟、抓图 1 分钟，其余是插件预热）。
 - 开思考时别配 `--reasoning-parser qwen3`：它对不上 Qwen4 的格式，400 个 token 全部生成，但 `reasoning_content` 与 `content` 都是空串。本档不配解析器，思考文本留在正文里，和海光的 SGLang 档一致。
 - MTP 在这套栈上是负收益（单流 66 → 43 tok/s 一个草稿 token、23 tok/s 三个），默认参数下还会在预热阶段段错误。抓图、草稿步重建 metadata、n-gram 表放主机内存三个猜测都用对照实验否掉了，原因尚未定位，所以本档不开投机解码。
+- 不要给这套栈换 int8 权重：同一镜像、同一两卡，W8A8（`Apsara-Stack/Qwen4-35B-A3B-INT8`）每卡权重从 34.2 GiB 降到 18.7 GiB、KV 池从 150 万涨到 274 万，但单流只有 27.1 tok/s、并发 256 只有 1,209 tok/s —— 比 BF16 慢一倍。这张卡是算力受限，量化省下的显存换不来速度，而且这条路还要补四处精确匹配的补丁（Dynamo 与 FlagGems 的 Triton 启动器冲突两处、int8 kernel 候选列表与平台守卫各一处）才跑得起来。海光的 SGLang 档位里 int8 快于 BF16，是因为那套栈的 BF16 底子差，不是这张卡偏爱 int8。
 - 预填吞吐偏低有已定位的原因：插件每次 QSA 预填的计时显示 `pack` 与 `post+scatter` 各约 1 s，真正的 flash-attention 调用只有 2 ms —— 开销在稀疏索引的打包与散回，不在注意力计算。
