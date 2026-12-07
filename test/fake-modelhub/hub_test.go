@@ -527,6 +527,39 @@ func TestSnapshotOfLinksIsARepository(t *testing.T) {
 			t.Fatalf("%s = %+v, want the seeded repository", id, repo)
 		}
 	}
+
+	// A linked subdirectory is part of the repository; a link back up does
+	// not loop.
+	nested := filepath.Join(t.TempDir(), "acme", "nested")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, "config.json"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, filepath.Join(nested, "weights")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(nested, filepath.Join(nested, "loop")); err != nil {
+		t.Fatal(err)
+	}
+	repos, err = loadRepositories(filepath.Dir(filepath.Dir(nested)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := repos["acme/nested"]
+	if got == nil || got.byPath["config.json"] == nil || got.byPath["weights/model-00001-of-00002.safetensors"] == nil ||
+		len(got.Files) != 1+len(original[DefaultRepo].Files) {
+		t.Fatalf("nested repository = %+v, want config.json plus the seeded files under weights/", got)
+	}
+
+	// A link whose target is gone is an incomplete snapshot: refused, by name.
+	if err := os.Symlink(filepath.Join(dir, "missing.safetensors"), filepath.Join(nested, "gone.safetensors")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadRepositories(filepath.Dir(filepath.Dir(nested))); err == nil || !strings.Contains(err.Error(), "gone.safetensors") {
+		t.Fatalf("a dangling link = %v, want the repository refused naming it", err)
+	}
 }
 
 func TestLoginCrossesARedirectOnTheSameHostname(t *testing.T) {

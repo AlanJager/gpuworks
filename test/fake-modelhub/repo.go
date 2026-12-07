@@ -125,6 +125,64 @@ func loadRepositories(root string) (map[string]*repository, error) {
 	return repos, nil
 }
 
+// walkRepository adds the files under dir to repo, at paths under prefix.
+// Links are followed, as a hub client's cache snapshot links its files (and
+// may link directories) into a blob store; seen holds the directories already
+// walked, so a link loop ends. A link whose target is missing is an
+// incomplete snapshot and refuses the repository: serving it without that
+// file would give another commit.
+func walkRepository(repo *repository, dir, prefix string, seen map[string]bool) error {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	if seen[resolved] {
+		return nil
+	}
+	seen[resolved] = true
+	// WalkDir does not descend into a root that is a link: walk its target.
+	return filepath.WalkDir(resolved, func(p string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if p != resolved && strings.HasPrefix(entry.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(resolved, p)
+		if err != nil {
+			return err
+		}
+		rel = path.Join(prefix, filepath.ToSlash(rel))
+		mode := entry.Type()
+		if mode&fs.ModeSymlink != 0 {
+			info, err := os.Stat(p)
+			if err != nil {
+				return fmt.Errorf("link %s: %w", rel, err)
+			}
+			mode = info.Mode().Type()
+		}
+		switch {
+		case mode.IsDir():
+			if strings.HasPrefix(entry.Name(), ".") {
+				return nil
+			}
+			return walkRepository(repo, p, rel, seen)
+		case !mode.IsRegular():
+			// Sockets, devices and pipes are not repository files.
+			return nil
+		}
+		file, err := describeFile(rel, p)
+		if err != nil {
+			return err
+		}
+		repo.Files = append(repo.Files, file)
+		return nil
+	})
+}
+
 // isDir reports whether a directory entry is a directory, following a link.
 func isDir(path string, entry fs.DirEntry) bool {
 	if entry.IsDir() {
@@ -139,37 +197,7 @@ func isDir(path string, entry fs.DirEntry) bool {
 
 func loadRepository(id, dir string) (*repository, error) {
 	repo := &repository{ID: id, byPath: map[string]*repoFile{}, bySHA256: map[string]*repoFile{}}
-	err := filepath.WalkDir(dir, func(p string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			if p != dir && strings.HasPrefix(entry.Name(), ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.Type()&fs.ModeSymlink != 0 {
-			// A hub client's cache snapshot links its files into a blob
-			// store: a link to a regular file is that file.
-			if info, err := os.Stat(p); err != nil || !info.Mode().IsRegular() {
-				return nil
-			}
-		} else if !entry.Type().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		file, err := describeFile(filepath.ToSlash(rel), p)
-		if err != nil {
-			return err
-		}
-		repo.Files = append(repo.Files, file)
-		return nil
-	})
-	if err != nil {
+	if err := walkRepository(repo, dir, "", map[string]bool{}); err != nil {
 		return nil, fmt.Errorf("read repository %s: %w", id, err)
 	}
 	sort.Slice(repo.Files, func(i, j int) bool { return repo.Files[i].Path < repo.Files[j].Path })
