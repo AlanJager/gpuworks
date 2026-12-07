@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"sync"
+
+	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 )
 
 // closedBusinessGeneration borrows the closed App's Store and listeners. A
@@ -23,7 +25,7 @@ type closedBusinessGeneration struct {
 	cancel    context.CancelFunc
 	// requests are the business requests this generation admitted; a
 	// withdraw drains them for a bounded time before its sessions end.
-	requests *generationRequests
+	requests *requestdrain.Set
 	started  bool
 	workers  *businessWorkers
 	// stopSessions closes the member-session route this generation opened.
@@ -62,7 +64,7 @@ func (g *closedBusinessGeneration) BeginStop() {
 			// New requests are refused from here on; the admitted ones run
 			// out the same drain on a stop as on a withdraw (ADR 0112), which
 			// the listener's own shutdown runs alongside.
-			g.requests.drain(generationRequestDrain)
+			g.requests.Drain(generationRequestDrain)
 		}
 		g.phaseMu.Unlock()
 		go g.drain()
@@ -71,7 +73,7 @@ func (g *closedBusinessGeneration) BeginStop() {
 
 // admittedRequests is the request set of the generation this App retains,
 // nil when none is retained or it has not activated (generation_requests.go).
-func (a *App) admittedRequests() *generationRequests {
+func (a *App) admittedRequests() *requestdrain.Set {
 	g, ok := a.currentClosedBusiness().(*closedBusinessGeneration)
 	if !ok || g == nil {
 		return nil

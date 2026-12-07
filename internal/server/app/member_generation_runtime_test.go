@@ -5,6 +5,8 @@ package app
 import (
 	"sync/atomic"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 )
 
 // A business generation shares what lives for the member process with its
@@ -18,7 +20,7 @@ func TestBusinessGenerationSharesTheClosedMembersState(t *testing.T) {
 	grace := &proofGrace{}
 	gate := newBusinessHandlerGate()
 	requests := newGenerationRequests(closed.refusals)
-	generation := closed.generationRuntime(nil, nil, true, grace, gate, func() *generationRequests { return requests })
+	generation := closed.generationRuntime(nil, nil, true, grace, gate, func() *requestdrain.Set { return requests })
 	switch {
 	case generation.upgradeHold != closed.upgradeHold:
 		t.Fatal("the generation has its own upgrade hold")

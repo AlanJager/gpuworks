@@ -12,6 +12,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 	"gpuworks.ai/gpuworks/internal/server/restorehold"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -30,7 +31,7 @@ type memberRuntime struct {
 	// admitted is the request set of the closed member's generation: the
 	// generation runtime is assembled inside the closed App, so the member
 	// route needs the owner's accessor (generation_requests.go).
-	admitted func() *generationRequests
+	admitted func() *requestdrain.Set
 	// member is what New established before any store; a closed member
 	// assembles every generation from it.
 	member closedMember
@@ -349,7 +350,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 // for the member process, not for one generation (refusal counts, the
 // certificate renewer, the member route, the upgrade hold). admitted is the
 // owner's accessor for the request set of the generation it serves.
-func (closed *memberRuntime) generationRuntime(bundle *enrollmentBundle, owner *enrollmentServer, holdScheduling bool, grace *proofGrace, gate *businessHandlerGate, admitted func() *generationRequests) *memberRuntime {
+func (closed *memberRuntime) generationRuntime(bundle *enrollmentBundle, owner *enrollmentServer, holdScheduling bool, grace *proofGrace, gate *businessHandlerGate, admitted func() *requestdrain.Set) *memberRuntime {
 	return &memberRuntime{bundle: bundle, owner: owner, borrowed: true, holdScheduling: holdScheduling,
 		refusals: closed.refusals, upgradeHold: closed.upgradeHold, certificates: closed.certificates, route: closed.route, grace: grace, gate: gate, admitted: admitted}
 }

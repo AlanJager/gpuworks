@@ -90,7 +90,7 @@ func (a *App) activateClosedBusiness(ctx context.Context) (resultErr error) {
 		g.phaseMu.Unlock()
 		return errors.New("business activation was withdrawn")
 	}
-	a.businessHTTP.setBusinessHandler(g.requests.handler(staged.http.Handler))
+	a.businessHTTP.setBusinessHandler(g.requests.Handler(staged.http.Handler))
 	g.phaseMu.Unlock()
 	return nil
 }

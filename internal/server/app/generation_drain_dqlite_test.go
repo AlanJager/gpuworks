@@ -15,6 +15,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/hub"
+	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -45,7 +46,7 @@ func newDrainMember(t *testing.T, business http.Handler) *drainMember {
 		t.Fatal(err)
 	}
 	g.requests = newGenerationRequests(gate.refusals)
-	gate.setBusinessHandler(g.requests.handler(business))
+	gate.setBusinessHandler(g.requests.Handler(business))
 	public := httptest.NewServer(gate)
 	t.Cleanup(public.Close)
 	return &drainMember{closed: closed, generation: g, public: public}
@@ -218,12 +219,12 @@ func TestAVerdictCloseDrainsAdmittedRequests(t *testing.T) {
 //	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags dqlite,nosqlite3 -count=1 \
 //	  -run TestTheLeaderDrainsTheRequestsItsMembersForward ./internal/server/app
 func TestTheLeaderDrainsTheRequestsItsMembersForward(t *testing.T) {
-	var leaderRequests *generationRequests
+	var leaderRequests *requestdrain.Set
 	c := newForwardClusterWith(t, func(m *forwardMember) {
 		m.forward.withoutReach = true
 		if m.id == 2 {
 			leaderRequests = newGenerationRequests(m.forward.refusals)
-			m.forward.admitted = func() *generationRequests { return leaderRequests }
+			m.forward.admitted = func() *requestdrain.Set { return leaderRequests }
 		}
 	}, 1, 2)
 	c.lead(2)
@@ -251,9 +252,9 @@ func TestTheLeaderDrainsTheRequestsItsMembersForward(t *testing.T) {
 		t.Fatal("the forwarded request never reached the leader's generation")
 	}
 
-	leaderRequests.drain(time.Hour)
+	leaderRequests.Drain(time.Hour)
 	select {
-	case <-leaderRequests.idle:
+	case <-leaderRequests.Idle():
 		t.Fatal("the leader's drain saw its generation idle while a forwarded request runs")
 	default:
 	}
@@ -268,7 +269,7 @@ func TestTheLeaderDrainsTheRequestsItsMembersForward(t *testing.T) {
 
 	// The drain's bound runs out: the forwarded request is cut before its
 	// answer began.
-	leaderRequests.cutNow()
+	leaderRequests.Cut()
 	select {
 	case a := <-held:
 		if a.err != nil || a.status != http.StatusServiceUnavailable || a.refusal != refusalGenerationChanged {
@@ -278,7 +279,7 @@ func TestTheLeaderDrainsTheRequestsItsMembersForward(t *testing.T) {
 		t.Fatal("the cut forwarded request never got an answer")
 	}
 	select {
-	case <-leaderRequests.idle:
+	case <-leaderRequests.Idle():
 	case <-time.After(5 * time.Second):
 		t.Fatal("the cut forwarded request never left the leader's request set")
 	}
