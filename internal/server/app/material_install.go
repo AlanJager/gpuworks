@@ -79,7 +79,10 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 	if len(referencedImages) != len(offlineFiles) {
 		return errors.New("offline image material manifest contains unreferenced bytes")
 	}
-	check := func(ref string, class MaterialClass) error {
+	// pending says a reference this manifest does not list binds only once
+	// its source publishes it (ADR 0095 decision 14): it is no verdict on this
+	// source's publication. What the manifest does list keeps every check.
+	check := func(ref string, class MaterialClass, pending bool) error {
 		if ref == "" || filepath.Clean(ref) != ref {
 			return errors.New("benchmark material reference is not canonical")
 		}
@@ -92,7 +95,11 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 		if ref == "." || ref == ".." || filepath.Base(ref) != ref || strings.ContainsAny(ref, "/\\\x00") {
 			return errors.New("benchmark material reference is not a plain file name")
 		}
-		if paths["benchmark-artifacts/"+ref] != class {
+		listed, ok := paths["benchmark-artifacts/"+ref]
+		if !ok && pending {
+			return nil
+		}
+		if listed != class {
 			return errors.New("benchmark material reference is absent from the current manifest")
 		}
 		return nil
@@ -113,7 +120,7 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 		if name, ok := benchrun.ArtifactTokenizerName(file); ok {
 			path = name
 		}
-		if err := check(path, MaterialBenchmarkInput); err != nil {
+		if err := check(path, MaterialBenchmarkInput, false); err != nil {
 			return err
 		}
 	}
@@ -122,7 +129,7 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 		return err
 	}
 	for _, point := range points {
-		if err := check(point.DetailPath, MaterialBenchmarkDetail); err != nil {
+		if err := check(point.DetailPath, MaterialBenchmarkDetail, true); err != nil {
 			return err
 		}
 	}
