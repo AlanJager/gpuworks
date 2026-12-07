@@ -392,6 +392,7 @@ func TestRuntimeInjectionForDriverNerdctl(t *testing.T) {
 		t.Fatalf("NPU_VISIBLE_DEVICES = %q", got)
 	}
 	wantArgs := []string{
+		"--runtime", "runc",
 		"--device", "/dev/davinci2",
 		"--device", "/dev/davinci4",
 		"--device", "/dev/davinci_manager",
@@ -491,6 +492,7 @@ func TestNerdctlInjectionPassesOnlyTheDeviceNodesTheHostHas(t *testing.T) {
 	withDeviceNodes(t, "/dev/davinci_manager", "/dev/ummu", "/dev/uburma")
 	asc := (&AscendProber{}).RuntimeInjectionForDriver([]int{3}, runtime.TargetNamed("nerdctl"))
 	want := []string{
+		"--runtime", "runc",
 		"--device", "/dev/davinci3",
 		"--device", "/dev/davinci_manager",
 		"--device", "/dev/ummu",
@@ -502,7 +504,7 @@ func TestNerdctlInjectionPassesOnlyTheDeviceNodesTheHostHas(t *testing.T) {
 
 	withDeviceNodes(t)
 	asc = (&AscendProber{}).RuntimeInjectionForDriver([]int{3}, runtime.TargetNamed("nerdctl"))
-	if strings.Join(asc.Grant.DockerDeviceArgs(), ",") != "--device,/dev/davinci3" {
+	if strings.Join(asc.Grant.DockerDeviceArgs(), ",") != "--runtime,runc,--device,/dev/davinci3" {
 		t.Fatalf("device args without any shared node = %+v", asc.Grant.DockerDeviceArgs())
 	}
 }

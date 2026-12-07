@@ -13,18 +13,23 @@ import (
 
 // Exercise the real existing backends through the shared extension seam.
 // Neither prober needs host I/O for Docker injection, so this also runs on Mac.
+// The off values of the vendor's device switches and platform-owned keys
+// come with every grant (ADR 0129 decision 8).
 func TestExistingBackendInjectionPreservedWithTopology(t *testing.T) {
+	nvidiaOff := map[string]string{"NVIDIA_GDS": "disabled", "NVIDIA_MOFED": "disabled", "NVIDIA_NVSWITCH": "disabled", "NVIDIA_GDRCOPY": "disabled", "NVIDIA_IMEX_CHANNELS": "void"}
+	ascendOff := map[string]string{"ASCEND_VNPU_SPECS": "", "ASCEND_RUNTIME_OPTIONS": ""}
 	for _, tc := range []struct {
 		name   string
 		prober gpu.Prober
 		driver string
 		args   []string
 		env    map[string]string
+		off    map[string]string
 	}{
-		{"nvidia-docker", &gpu.SMIProber{}, "docker", []string{"--gpus", `"device=3,7"`}, map[string]string{"CUDA_VISIBLE_DEVICES": "0,1"}},
-		{"nvidia-nerdctl", &gpu.SMIProber{}, "nerdctl", []string{"--gpus", `"device=3,7"`}, map[string]string{"CUDA_VISIBLE_DEVICES": "0,1"}},
-		{"nvidia-udocker", &gpu.SMIProber{}, "udocker", []string{"--gpus", `"device=3,7"`}, map[string]string{"CUDA_VISIBLE_DEVICES": "3,7"}},
-		{"ascend-docker", &gpu.AscendProber{}, "docker", []string{"--runtime", "ascend"}, map[string]string{"ASCEND_VISIBLE_DEVICES": "3,7", "ASCEND_RT_VISIBLE_DEVICES": "0,1", "NPU_VISIBLE_DEVICES": "0,1"}},
+		{"nvidia-docker", &gpu.SMIProber{}, "docker", []string{"--gpus", `"device=3,7"`}, map[string]string{"CUDA_VISIBLE_DEVICES": "0,1"}, nvidiaOff},
+		{"nvidia-nerdctl", &gpu.SMIProber{}, "nerdctl", []string{"--gpus", `"device=3,7"`}, map[string]string{"CUDA_VISIBLE_DEVICES": "0,1"}, nvidiaOff},
+		{"nvidia-udocker", &gpu.SMIProber{}, "udocker", []string{"--gpus", `"device=3,7"`}, map[string]string{"CUDA_VISIBLE_DEVICES": "3,7"}, nvidiaOff},
+		{"ascend-docker", &gpu.AscendProber{}, "docker", []string{"--runtime", "ascend"}, map[string]string{"ASCEND_VISIBLE_DEVICES": "3,7", "ASCEND_RT_VISIBLE_DEVICES": "0,1", "NPU_VISIBLE_DEVICES": "0,1"}, ascendOff},
 	} {
 		for _, nodes := range []int{1, 2} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -37,6 +42,9 @@ func TestExistingBackendInjectionPreservedWithTopology(t *testing.T) {
 				}
 				wantEnv := map[string]string{"USER_SETTING": "kept"}
 				for k, v := range tc.env {
+					wantEnv[k] = v
+				}
+				for k, v := range tc.off {
 					wantEnv[k] = v
 				}
 				if !reflect.DeepEqual(ws.DockerRunArgs(), append(user, tc.args...)) || !reflect.DeepEqual(ws.Env, wantEnv) || !reflect.DeepEqual(ws.Mounts, []runtime.Mount{mount}) {

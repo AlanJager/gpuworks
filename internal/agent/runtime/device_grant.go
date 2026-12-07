@@ -1,9 +1,12 @@
 package runtime
 
 import (
+	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"gpuworks.ai/gpuworks/internal/accelerator"
 )
 
 // DeviceAccessAll is read, write and mknod: what a compute device needs.
@@ -125,6 +128,28 @@ func (g DeviceGrant) DockerDeviceArgs() []string {
 func (s WorkloadSpec) DockerRunArgs() []string {
 	return append(s.OwnDockerArgs(), s.Grant.DockerDeviceArgs()...)
 }
+
+// DockerRunEnv is the workload's environment as the drivers whose CLI takes
+// `docker run` options (docker, nerdctl) pass it. Where the grant names
+// toolkit devices, the toolkit's selection variable is void, whatever the
+// workload or its image says: those CLIs hand the granted cards to the
+// toolkit on their own (docker appends its own value after the container's,
+// nerdctl names them to the hook), so the container's value is read only by
+// a node whose default runtime is the toolkit's, which would then add every
+// card it names (ADR 0129 decision 8). A pod is different: its spec carries
+// the granted cards in that variable, so the kube driver does not use this.
+func (s WorkloadSpec) DockerRunEnv() map[string]string {
+	if len(s.Grant.ToolkitDevices) == 0 {
+		return s.Env
+	}
+	env := make(map[string]string, len(s.Env)+1)
+	maps.Copy(env, s.Env)
+	env[accelerator.EnvNVIDIAVisibleDevices] = toolkitSelectsNothing
+	return env
+}
+
+// toolkitSelectsNothing is the toolkit's selection value for no device.
+const toolkitSelectsNothing = "void"
 
 // OwnDockerArgs is the workload's own options without the accelerator
 // settings its grant replaces. The granted selection is authoritative: an

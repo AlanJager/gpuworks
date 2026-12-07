@@ -24,6 +24,11 @@ type RuntimeInjection struct {
 	// before Env is applied.
 	ClearEnv []string
 	Env      map[string]string
+	// UnstatedEnv is written for the keys the workload does not state: the
+	// off value of every device switch and platform-owned key the grant's
+	// vendor's runtime reads, so that an image's own cannot turn one on
+	// (ADR 0129 decision 8). ResolveInjection sets it with Grant.Vendor.
+	UnstatedEnv map[string]string
 	// Grant is the devices handed over. ResolveInjection sets its Vendor.
 	Grant             runtime.DeviceGrant
 	Mounts            []RuntimeMount
@@ -117,8 +122,25 @@ func ResolveInjection(ctx context.Context, p Prober, req InjectionRequest) Runti
 	// The grant's vendor is the backend's, written here for every backend.
 	if len(req.Indexes) > 0 && inj.UnsupportedReason == "" && inj.Failure == nil {
 		inj.Grant.Vendor = accelerator.NormalizeVendor(p.Vendor())
+		inj.UnstatedEnv = unstatedRuntimeEnv(inj.Grant.Vendor)
 	}
 	return inj
+}
+
+// unstatedRuntimeEnv is the value written for each of the vendor's device
+// switches and platform-owned keys a workload does not state.
+func unstatedRuntimeEnv(vendor string) map[string]string {
+	var env map[string]string
+	for _, key := range accelerator.VendorRuntimeEnv(vendor) {
+		if key.Prefix || (key.Class != accelerator.RuntimeEnvDeviceSwitch && key.Class != accelerator.RuntimeEnvPlatformOwned) {
+			continue
+		}
+		if env == nil {
+			env = map[string]string{}
+		}
+		env[key.Key] = key.Off
+	}
+	return env
 }
 
 // AcceleratorPortProber is an optional Prober extension for accelerators
