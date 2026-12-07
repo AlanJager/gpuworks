@@ -1749,7 +1749,7 @@ extra_args parsing (`EXTRA_ARGS_INVALID`), command and entrypoint override text 
 `MOUNT_TARGET_DUPLICATE`/`MOUNT_TARGET_NESTED`/`MOUNT_VOLUME_INVALID`), JSON parameters (`QUICK_PARAM_JSON_INVALID`),
 container path parameters (`QUICK_PARAM_PATH_INVALID`), setting and removing the same environment variable (`CONTAINER_ENV_SET_AND_UNSET`, with the variable name in `params.key`), Docker arguments that duplicate platform-managed settings or dedicated fields
 (`DOCKER_ARG_PLATFORM_MANAGED`/`DOCKER_ARG_USE_SHM_FIELD`/`DOCKER_ARG_USE_ENV_FIELD`/
-`DOCKER_ARG_USE_MOUNT_FIELD`/`DOCKER_ARG_USE_ENTRYPOINT_FIELD`/`DOCKER_ARG_USE_RESOURCE_FIELD`), Docker arguments and mounts of the deployment's own that take host access while the security setting `container_host_access` is off (`DOCKER_ARG_HOST_ACCESS_REFUSED`, `params.arg`/`option`; `MOUNT_HOST_PATH_HOST_ACCESS_REFUSED`, `params.host_path`/`protected`, see [Items That Take Host Access](deployment-launch-sources.md#取得宿主访问的项); create, edit and clone answer 400), setting both shared memory size and `--ipc=host`
+`DOCKER_ARG_USE_MOUNT_FIELD`/`DOCKER_ARG_USE_ENTRYPOINT_FIELD`/`DOCKER_ARG_USE_RESOURCE_FIELD`), Docker arguments and mounts of the deployment's own that take host access while the security setting `container_host_access` is off (`DOCKER_ARG_HOST_ACCESS_REFUSED`, `params.arg`/`option`; `MOUNT_HOST_PATH_HOST_ACCESS_REFUSED`, `params.host_path`/`protected`, see [Items That Take Host Access](deployment-launch-sources.md#取得宿主访问的项); create, edit and clone answer 400), vendor device switches turned on in the deployment's own environment keys (`ENV_HOST_ACCESS_REFUSED`, while the same setting is off) and platform-owned keys (`ENV_PLATFORM_OWNED_REFUSED`, whatever the setting), `params.key`, see [Environment Variables Vendor Runtimes Read](deployment-launch-sources.md#厂商运行时读取的环境变量), setting both shared memory size and `--ipc=host`
 (`SHM_SIZE_WITH_HOST_IPC`), shared memory size below the CPU memory tier (`SHM_BELOW_KV_CPU_TIER`), parameter conflicts (`LAUNCH_CONFIG_CONFLICT`/
 `LAUNCH_CONFIG_UNSET_CONFLICT`), and numeric bounds
 (`FIELD_INVALID`, with English fallback text in `detail`). The response also includes the contract version `schema_version` (currently 1).
@@ -3188,7 +3188,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 754688eaec0708b65df7088bbacd3e1138034173cfc66f266aa46e1b00b1b5f7 ### Health Checks -->
 <!-- translation-source-sha256: 4a17972cabd72b0edae5a0cd906c5412b8438c9faaaacbabac347f3dbf4c4913 ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
-<!-- translation-source-sha256: 86915b99953b87b9b6a1a68f96fa537cb1d37a4df243ad3414051d87f655206b ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: 4df11b52a2a01b64ce67bc04e2f62fcd8e6309b866fde19d135af569c95f2335 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: fea3006648218c4b6cd579dc624dbe639c4ddb31c71a9370012f60ef53d057ef ## Benchmarks -->
 <!-- translation-source-sha256: 102b953c2615623b3c450d697431811bf7d453b184942849547f4d21a3db4c29 ### Benchmark conflicts and the queue -->
