@@ -175,10 +175,15 @@ func TestRewriteModelHandlesEscapedKeysDuplicateFieldsAndWebSocket(t *testing.T)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/v1/realtime?model=public&voice=alloy", nil)
 	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits")
 	cleanup, err := rewriteModel(req, "/model", DefaultMaxBodyBytes)
 	defer cleanup()
 	if err != nil || req.URL.Query().Get("model") != "/model" || req.URL.Query().Get("voice") != "alloy" {
 		t.Fatalf("websocket query=%s, error=%v", req.URL.RawQuery, err)
+	}
+	// The frames the gateway renames in must reach it uncompressed.
+	if offer := req.Header.Get("Sec-WebSocket-Extensions"); offer != "" {
+		t.Fatalf("forwarded extension offer %q", offer)
 	}
 	tooBig := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"public"}`))
 	cleanup, err = rewriteModel(tooBig, "/model", 8)

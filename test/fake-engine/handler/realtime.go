@@ -43,7 +43,9 @@ func realtimeHandler(opts Options) http.HandlerFunc {
 		if !requireMethod(w, r, http.MethodGet) {
 			return
 		}
-		conn, err := websocket.Accept(w, r, nil)
+		// vLLM's server (uvicorn, ws_per_message_deflate on by default)
+		// accepts a client's permessage-deflate offer.
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionContextTakeover})
 		if err != nil {
 			return
 		}

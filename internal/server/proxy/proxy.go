@@ -302,6 +302,7 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 			if err := boundUpstreamError(resp); err != nil {
 				return err
 			}
+			wrapRealtimeModel(resp, engineNameFor(resp.Request.Context()), publicNameFor(resp.Request.Context()))
 			if resp.StatusCode != http.StatusSwitchingProtocols && wrapReplyModel(resp, engineNameFor(resp.Request.Context()), publicNameFor(resp.Request.Context())) && ob != nil {
 				ob.declaredLen = -1
 			}
