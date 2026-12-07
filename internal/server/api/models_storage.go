@@ -315,7 +315,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.d.Store.CheckModelFileEviction(ref); err != nil {
 		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, err)
+			writeModelFileReferenced(w, r, err)
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
 			writeStoreErr(w, err)
 		} else {
@@ -345,7 +345,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 	result, err := a.d.Store.EvictModelFile(ref)
 	if err != nil {
 		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, err)
+			writeModelFileReferenced(w, r, err)
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
 			writeStoreErr(w, err)
 		} else {
@@ -384,7 +384,7 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 	// instance reads the cache, not the authoritative row.
 	if err := a.d.Store.CheckModelFilesInStorage(modelID, storage.ID); err != nil {
 		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, err)
+			writeModelFileReferenced(w, r, err)
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
 			writeStoreErr(w, err)
 		} else {
