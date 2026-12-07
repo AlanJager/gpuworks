@@ -519,3 +519,53 @@ func TestGenerateRequiresAnISOCatalogDate(t *testing.T) {
 		t.Fatalf("ISO date: %v", err)
 	}
 }
+
+func TestRunnerOmniSupportMatchesMatrix(t *testing.T) {
+	matrix, err := os.ReadFile(matrixPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := generate(matrix, options{Date: "2026-12-03"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := manifest.Parse(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]*bool{
+		"cuda13.0-vllm0.30.0-r4":      new(false),
+		"cuda13.0-vllm-omni0.30.0-r4": new(true),
+		"hggc13.0-vllm0.23.0-r2":      new(true),
+		"hggc13.0-vllm0.34.0-r1":      nil,
+	}
+	for _, series := range catalog.Series {
+		for _, version := range series.Versions {
+			if expected, ok := want[version.Name]; ok {
+				got := version.VLLMOmni
+				if (got == nil) != (expected == nil) || got != nil && *got != *expected {
+					t.Errorf("%s: unexpected Omni declaration", version.Name)
+				}
+				delete(want, version.Name)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing catalog versions: %v", want)
+	}
+}
+
+func TestRunnerRejectsConflictingOmniDeclarations(t *testing.T) {
+	matrix := []byte(`items:
+  - id: cuda13.0-vllm0.30.0
+    revision: r4
+    backend: cuda
+    platforms: [linux/amd64]
+    requires: [omni]
+    vllm_omni: false
+`)
+	_, err := generate(matrix, options{Date: "2026-12-03"})
+	if err == nil || !strings.Contains(err.Error(), "requires omni") {
+		t.Fatalf("conflicting declarations: got %v", err)
+	}
+}

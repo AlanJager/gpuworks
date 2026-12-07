@@ -76,6 +76,8 @@ export default function DeployStepSummary({
       showIcon
       message={<span className="inline-flex items-center gap-1">{t("catalog.replicaEstimate", { count: replicas })}<HelpTip content={t("catalog.replicaEstimateHelp")} /></span>}
     />
+  ) : warnings.some((warning) => warning.severity === "error") ? (
+    null
   ) : warnings.length > 0 ? (
     <Typography.Text type="warning">{t("summary.risk")}</Typography.Text>
   ) : (
@@ -92,7 +94,7 @@ export default function DeployStepSummary({
         {warnings.map((warning) => (
           <Alert
             key={warningKey(warning)}
-            type="warning"
+            type={warning.severity ?? "warning"}
             showIcon
             message={warningText(t, warning)}
             description={<WarningCommandFixes warning={warning} />}

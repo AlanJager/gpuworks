@@ -1409,6 +1409,7 @@ var migrations = []migration{
 	{Version: 264, Name: "pushed_state_action_restrictions", Apply: createActionRestrictionTable},
 	{Version: 265, Name: "deployment_tenants", Apply: addDeploymentTenants},
 	{Version: 266, Name: "deployment_launch_config_changed_at", Apply: addDeploymentLaunchConfigChangedAt},
+	{Version: 269, Name: "image_vllm_omni", Apply: migrateImageVLLMOmni},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

@@ -98,6 +98,8 @@
     "cloneFailed": "Failed to clone template: {{detail}}"
   },
   "warning": {
+    "VLLM_OMNI_MISSING": "The launch command uses --omni, but {{image}} does not include vLLM-Omni. Startup is expected to fail. Select an Omni-capable image.",
+    "VLLM_OMNI_UNVERIFIED": "The launch command uses --omni. GPUWorks cannot confirm whether {{image}} includes vLLM-Omni. Check the image contents.",
     "DGPU_STARTUP_MEMORY": "At {{utilization}}, Decode graph capture may run out of memory in the {{quota_gib}} GiB dGPU slice. You can continue, or use {{max_utilization}} or lower to leave more room.",
     "EXTRA_ARGS_ENGINE_UNVERIFIED": "GPUWorks cannot confirm that {{flag}} is supported by this {{engine}} image; it is listed for {{documented_engine}}. Check the image's supported arguments. The argument will be passed through unchanged.",
     "W1": "W1: Max batched tokens ({{max_num_batched_tokens}}) exceeds max sequences × context length ({{max_num_seqs}} × {{max_model_len}}) and may waste VRAM.",

@@ -4,14 +4,27 @@
 // interpolation parameters.
 package messages
 
+// WarningSeverity controls presentation independently of whether creation is allowed.
+type WarningSeverity string
+
+const (
+	SeverityWarning WarningSeverity = "warning"
+	SeverityError   WarningSeverity = "error"
+)
+
 // Warning is a non-blocking, language-neutral product warning.
 type Warning struct {
+	Severity WarningSeverity `json:"severity,omitempty"`
+
 	Code   string         `json:"code"`
 	Params map[string]any `json:"params,omitempty"`
 }
 
 // Warning codes used by deployment evaluation.
 const (
+	WarningVLLMOmniMissing    = "VLLM_OMNI_MISSING"
+	WarningVLLMOmniUnverified = "VLLM_OMNI_UNVERIFIED"
+
 	WarningModelNotFound                   = "MODEL_NOT_FOUND"
 	WarningImageOverrideIncompatible       = "IMAGE_OVERRIDE_INCOMPATIBLE"
 	WarningImageEngineDefaultIncompatible  = "IMAGE_ENGINE_DEFAULT_INCOMPATIBLE"
