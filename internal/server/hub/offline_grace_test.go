@@ -112,7 +112,13 @@ func newGraceMember(t *testing.T, grace time.Duration) *graceMember {
 // connection and waits until its session left the table.
 func (m *graceMember) connect(t *testing.T) (drop func()) {
 	t.Helper()
-	ctrl, _, synced := dialCtrlLaneWithCaps(t, m.srv, m.token, nil)
+	return m.connectAt(t, m.srv.URL)
+}
+
+// connectAt is connect through the entry at baseURL.
+func (m *graceMember) connectAt(t *testing.T, baseURL string) (drop func()) {
+	t.Helper()
+	ctrl, _, synced := dialCtrlLaneAt(t, baseURL, m.token, nil)
 	<-synced
 	s := m.h.session(m.uuid)
 	if s == nil {
@@ -170,7 +176,8 @@ func TestAnAgentBackWithinTheReconnectGraceIsNeverWrittenOffline(t *testing.T) {
 		t.Fatal("the gateway does not wait for the node during the grace")
 	}
 
-	m.connect(t)
+	// The agent registers again through another relay in the same process.
+	m.connectAt(t, m.newEntry(t).URL)
 	if m.pending() {
 		t.Fatal("the registration left the offline write pending")
 	}
@@ -351,6 +358,12 @@ func TestDueOfflineWritesAreBatched(t *testing.T) {
 	clock := &graceClock{now: time.Unix(1000, 0)}
 	h.now = clock.Now
 	h.SetReconnectGrace(ReconnectGraceConfig{Grace: time.Second, ObserveWithin: time.Second, Observations: obs})
+	// Each write is one SetNodesOfflineAt call, one transaction.
+	var writes []int
+	h.offline.write = func(lastSeen map[string]time.Time) error {
+		writes = append(writes, len(lastSeen))
+		return h.store.SetNodesOfflineAt(lastSeen)
+	}
 	const nodes = 1000
 	for i := range nodes {
 		n, _, err := h.store.CreateNodePending(fmt.Sprintf("n%d", i))
@@ -377,6 +390,14 @@ func TestDueOfflineWritesAreBatched(t *testing.T) {
 	h.offline.mu.Unlock()
 	if left != 0 {
 		t.Fatalf("%d records left after the scan", left)
+	}
+	if want := (nodes + nodeQueueBatchMax - 1) / nodeQueueBatchMax; len(writes) != want {
+		t.Fatalf("the scan wrote %d transactions (%v), want %d of at most %d nodes", len(writes), writes, want, nodeQueueBatchMax)
+	}
+	for _, n := range writes {
+		if n > nodeQueueBatchMax {
+			t.Fatalf("one transaction wrote %d nodes (%v), more than %d", n, writes, nodeQueueBatchMax)
+		}
 	}
 	all, err := h.store.ListNodes()
 	if err != nil {
