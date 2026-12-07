@@ -448,14 +448,19 @@ type InstanceModelFile struct {
 // ID is the pagination cursor: pass the id of the last entry of a page as
 // `before` to read the entries before it. Data carries the raw payload of rows
 // written before events had codes; a coded row describes itself with Params.
+// InstanceUUID names the instance the entry belongs to, so a deployment's
+// timeline, which interleaves every replica's entries, says which one moved;
+// it is empty for an entry recorded for the deployment itself, such as a
+// scheduling outcome before any instance existed.
 type InstanceEvent struct {
-	ID        uint           `json:"id"`
-	Kind      string         `json:"kind"`
-	Code      string         `json:"code,omitempty"`
-	Params    map[string]any `json:"params,omitempty"`
-	Message   string         `json:"message,omitempty"`
-	Data      string         `json:"data,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
+	ID           uint           `json:"id"`
+	InstanceUUID string         `json:"instance_uuid,omitempty"`
+	Kind         string         `json:"kind"`
+	Code         string         `json:"code,omitempty"`
+	Params       map[string]any `json:"params,omitempty"`
+	Message      string         `json:"message,omitempty"`
+	Data         string         `json:"data,omitempty"`
+	CreatedAt    time.Time      `json:"created_at"`
 }
 
 // DeployRequest is the create-deployment body.

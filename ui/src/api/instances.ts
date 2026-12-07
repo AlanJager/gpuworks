@@ -278,6 +278,8 @@ export interface InstanceLaunchFacts {
 export interface InstanceEvent {
   /** Pagination cursor: pass the last entry's id back as `before`. */
   id: number;
+  /** The instance the entry belongs to; absent on an entry for the deployment itself. */
+  instance_uuid?: string;
   kind: string;
   code?: string;
   params?: Record<string, unknown>;
