@@ -226,6 +226,12 @@ type Deployment struct {
 	// RestartRequestedAt is set while a rolling restart replaces the
 	// deployment's replicas one at a time: when it was asked for.
 	RestartRequestedAt *time.Time `json:"restart_requested_at,omitempty"`
+	// LaunchConfigChangedAt is when an edit last changed what a launch reads
+	// (ADR 0128); OutdatedInstances is how many of the instances were created
+	// before it and still run the earlier configuration, which a restart
+	// replaces. Both are omitted when there is nothing to report.
+	LaunchConfigChangedAt *time.Time `json:"launch_config_changed_at,omitempty"`
+	OutdatedInstances     int        `json:"outdated_instances,omitempty"`
 	// PlacementStatus is set while replicas of an ordinary single-node
 	// deployment have no instance.
 	PlacementStatus *DeploymentPlacementStatus `json:"placement_status,omitempty"`
@@ -393,6 +399,10 @@ type Instance struct {
 	// PreviousAttempt is a retained failed attempt superseded by a later
 	// failure or a filled replica; absent for the current failure.
 	PreviousAttempt bool `json:"previous_attempt,omitempty"`
+	// LaunchConfigOutdated: the instance was created before its deployment's
+	// launch configuration last changed and still runs the earlier one until
+	// it is replaced (ADR 0128). Omitted when false.
+	LaunchConfigOutdated bool `json:"launch_config_outdated,omitempty"`
 	// CanSleepAlone and CanWakeAlone say whether the instance takes a sleep
 	// or wake order of its own now (POST /instances/{uuid}/sleep|wake).
 	CanSleepAlone bool   `json:"can_sleep_alone"`

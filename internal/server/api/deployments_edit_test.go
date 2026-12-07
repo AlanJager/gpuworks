@@ -253,7 +253,7 @@ func TestEditDeploymentRejectsLegacyEnvConflictWithoutChanges(t *testing.T) {
 	}
 	legacy := *row
 	legacy.ContainerOverrides = `{"env":{"DROP_ME":"legacy"},"env_unset":["DROP_ME"]}`
-	if err := st.EditDeployment(row, reqs, store.DeploymentEdit{Next: &legacy}); err != nil {
+	if _, err := st.EditDeployment(row, reqs, store.DeploymentEdit{Next: &legacy}); err != nil {
 		t.Fatal(err)
 	}
 	instance, err := st.CreateInstance(&store.Instance{UUID: "legacy-env-0", DeploymentID: dep.ID, NodeID: nodeIDOf(t, st, "auto-big"), State: proto.InstRunning})

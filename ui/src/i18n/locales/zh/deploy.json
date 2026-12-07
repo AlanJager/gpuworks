@@ -1166,7 +1166,9 @@
       "startAfter": "保存后启动部署",
       "conflict": "部署已被他人修改",
       "conflictHelp": "重新载入以查看当前配置，你自己的修改会保留。",
-      "reload": "重新载入"
+      "reload": "重新载入",
+      "outdated_one": "{{count}} 个实例仍是旧配置。滚动更新或全部重启会替换全部副本。",
+      "outdated_other": "{{count}} 个实例仍是旧配置。滚动更新或全部重启会替换全部副本。"
     },
     "applyNote": {
       "partition_change": "开启或关闭 dGPU、更换分区后端时，旧实例要全部退出后新实例才能启动，无法逐个替换，服务会中断到新实例就绪。"

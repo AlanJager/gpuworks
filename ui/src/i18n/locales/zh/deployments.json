@@ -207,7 +207,9 @@
       "confirmOk": "重启",
       "cancel": "取消",
       "started": "已发起重启",
-      "failed": "重启失败：{{detail}}"
+      "failed": "重启失败：{{detail}}",
+      "outdated_one": "{{count}} 个实例仍是 {{time}} 前的配置，重启（替换全部副本）后生效。",
+      "outdated_other": "{{count}} 个实例仍是 {{time}} 前的配置，重启（替换全部副本）后生效。"
     },
     "retry": {
       "exhausted": "有一个副本连续失败 {{attempts}} 次，已停止重建：{{reason}}",
@@ -586,6 +588,7 @@
     },
     "diagnoseButton": "AI 诊断",
     "previousAttempt": "先前的尝试",
+    "outdatedConfig": "旧配置",
     "commandMode": {
       "manual": "手动命令"
     },

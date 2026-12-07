@@ -462,10 +462,8 @@ const (
 	ErrorDeploymentFieldNotEditable = "DEPLOYMENT_FIELD_NOT_EDITABLE"
 	// ErrorDeploymentChanged: the deployment's configuration changed since
 	// the draft the edit was made on was read.
-	ErrorDeploymentChanged = "DEPLOYMENT_CHANGED"
-	// ErrorDeploymentEditApplyInvalid: the edit asks to reach the instances
-	// in a way ({apply}) its plan does not offer ({options}).
-	ErrorDeploymentEditApplyInvalid = "DEPLOYMENT_EDIT_APPLY_INVALID"
+	ErrorDeploymentChanged          = "DEPLOYMENT_CHANGED"
+	ErrorDeploymentEditApplyInvalid = messages.ErrorDeploymentEditApplyInvalid
 )
 
 // dGPU quota codes: why a deployment's dGPU quota could not be changed
