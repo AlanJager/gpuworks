@@ -80,6 +80,8 @@ type handoverCluster struct {
 	// notInFlight is what they found.
 	armed       []armedRow
 	notInFlight map[string]error
+	// cloudAccount is the fake DigitalOcean account C12 rents from.
+	cloudAccount cloudAccount
 }
 
 // handoverEntry forwards each TCP connection to the first member in order
