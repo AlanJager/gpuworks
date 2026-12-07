@@ -1288,6 +1288,7 @@ SGLang's default `/health` submits a request that generates a single token to th
 The platform recreates instances through the controller. Containers use `--restart no` and do not rely on Docker restart policies.
 Each unit allows up to 3 attempts, with each new attempt created at least 15 seconds after the previous one. Each attempt uses a new UUID and retains the previous failure record.
 An attempt refused before starting because another process holds one of its host ports (`ENGINE_PORT_REFUSED`; nothing has started) is the exception: it is retried at once on other ports, and a unit's first 10 such refusals do not count toward the 3.
+An attempt OOM-killed at its container memory limit while it started (`CONTAINER_OOM_KILLED` with a memory limit in its launch snapshot), including a sleepable instance's startup prewarm, is the other exception: the same limit kills it at the same point again, so it spends the whole budget at once and `UNIT_RETRY_EXHAUSTED` follows directly. Raise the deployment's memory limit, then retry as below. An attempt killed while serving or during a sleep order counts as usual.
 When the budget is exhausted, `UNIT_RETRY_EXHAUSTED` is emitted (`params` contains `attempts`, `reason`, and `failure`, the newest failure's structured reason), and automatic recreation stops. The give-up notice at the top of the deployment details words the reason from that failure code in the console's language, as the instance panel does.
 
 After resolving the cause, call `POST /api/v1/deployments/{id}/units/retry` with body `{"role":"","index":0}` (`role` is empty for a regular deployment).
@@ -1694,7 +1695,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 29b39160ec92c3f3d14b7054f3017365c1182710bc4442cffb190b1b6c5da517 ### Distinguish the Two Startup Timeouts -->
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
 <!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->
-<!-- translation-source-sha256: 1cfd1818dcb0d63cfe78faed02a20b69636a8989edf6fc03afe4006a8fe78d5d ### Retry After Fixing the Cause -->
+<!-- translation-source-sha256: f686d1c10d0fb4cf01ae6257d53663d9b04b0be264330ef65b999e9cc91556fb ### Retry After Fixing the Cause -->
 <!-- translation-source-sha256: 47217fc2724181924cb3f2b10bc637f8222a5512c81e00d6f347ac22e221f005 ## Gateway Returns 401, 404, or 503 -->
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
 <!-- translation-source-sha256: 4fa4e5b7681d64a68fd49a0f9ce81c1d52562e205bb3e232db5598c99dd90b5a ## Sleep / Wake Failure -->

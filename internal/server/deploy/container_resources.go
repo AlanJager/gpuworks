@@ -123,6 +123,28 @@ func EngineProcessHostBytes(engineName string) int64 {
 	return 0
 }
 
+// L1SleepHostNeedBytes is what an L1 sleep of one rank charges to its
+// container's memory cgroup (ADR 0121 decision 11): the rank's share of the
+// weights it moves into the engine's host memory, its share of the CPU KV
+// tier the engine already holds, and the engine process's own host memory
+// (EngineProcessHostBytes). ranks below 1 count as one. The L1 refusal and
+// the launch's decision to skip the startup prewarm both read it.
+func L1SleepHostNeedBytes(weightBytes, tierBytes, processBytes int64, ranks int) int64 {
+	n := int64(max(ranks, 1))
+	return saturatingSum(weightBytes/n, tierBytes/n, processBytes)
+}
+
+// skipSleepPrewarm says a sleepable launch must not run the startup sleep
+// prewarm, an L1 sleep (ADR 0121, amendment of 2026-12-06): it has a memory
+// limit below what an L1 sleep of one rank needs. Unknown weights do not
+// skip it, as they do not refuse an L1 sleep.
+func skipSleepPrewarm(params Params, resources *proto.ContainerResources, engineName string, weightBytes, tierBytes int64) bool {
+	if !params.Sleepable || resources == nil || resources.MemoryBytes <= 0 || weightBytes <= 0 {
+		return false
+	}
+	return L1SleepHostNeedBytes(weightBytes, tierBytes, EngineProcessHostBytes(engineName), params.NNodes) > resources.MemoryBytes
+}
+
 // ContainerResourceChecks refuses a memory limit below what the engine writes
 // in full, and warns when the memory limit leaves no room for the /dev/shm
 // headroom and the process, or the CPU limit is under the engine's core need.
