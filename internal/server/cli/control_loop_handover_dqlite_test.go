@@ -428,13 +428,23 @@ func (c *handoverCluster) keepLogsOnFailure(t *testing.T) {
 			}
 			_ = os.WriteFile(filepath.Join(kept, m.name+"-"+filepath.Base(path)), data, 0o600)
 		}
+		// The stall reports name the goroutines a drain overrun or a
+		// stalled statement was waiting in; they live in the member's
+		// data directory, which the test's temporary directory takes away.
+		stalls, _ := filepath.Glob(filepath.Join(m.data, "diagnostics", "stalls", "*"))
+		for _, path := range stalls {
+			if data, err := os.ReadFile(path); err == nil {
+				_ = os.MkdirAll(filepath.Join(kept, m.name+"-stalls"), 0o700)
+				_ = os.WriteFile(filepath.Join(kept, m.name+"-stalls", filepath.Base(path)), data, 0o600)
+			}
+		}
 	}
 	for _, a := range c.agents {
 		if data, err := os.ReadFile(filepath.Join(a.stateDir, "agent.log")); err == nil {
 			_ = os.WriteFile(filepath.Join(kept, a.name+"-agent.log"), data, 0o600)
 		}
 	}
-	t.Logf("the members' and agents' logs are kept in %s", kept)
+	t.Logf("the members' and agents' logs and the members' stall reports are kept in %s", kept)
 }
 
 // engineRange is an engine port range of a node's own: the server hands each
