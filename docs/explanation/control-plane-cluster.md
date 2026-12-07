@@ -211,11 +211,27 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" o
 - 在哪里看：带令牌的 `/api/v1/healthz` 的 `storage_stalls`；`cluster-status` 的 `Storage stalls` 一节（提供集群的发行版带上含这一节的 server 之后才有；逐个成员向注册监听问一次，数据库端口不通的成员不问；有成员告警或答不上来时每个成员一行，没有告警的写 `none`，答不上来的与旧版本的成员写 `unknown`），末尾给出整个集群需要的档位（能盖住各成员最长停顿的档位，成员已记录、待重启的更慢档位不被退回）。企业版控制台的集群页还不显示这条告警。
 - 告警只是提示：不影响 readyz、业务准入和入口候选，也不自动更换档位。
 
+## 成员追上了没有：Raft 进度
+
+`cluster-status` 的 `Leader commit index` 是 leader 一次新屏障的索引，在每个成员上看到的都是 leader 的这个数，说明不了本成员自己到了哪里。每个成员自己的进度在 `Raft progress` 一节，每个成员一行，由那个成员自己的数据库节点回答（[ADR 0109](../adr/0109-member-serving-state.md) 决策 16）：
+
+```text
+Raft progress:
+  3297041220608546238 192.0.2.5:9061 applied=1520 stored=1520 commit=1520 term=3 state=leader leader=3297041220608546238 observed_at=2026-12-07T06:12:03.418Z
+  12341872649424584096 192.0.2.7:9061 applied=1388 stored=1388 commit=1388 term=3 state=follower leader=3297041220608546238 observed_at=2026-12-07T06:12:03.431Z
+  13029695054750815211 192.0.2.6:9061 unknown (not_asked: database connection refused)
+```
+
+- `applied` 是本成员已应用到状态机的最后一条，`stored` 是本成员磁盘上的最后一条（正在装入 leader 发来的快照时为 0），`commit` 是本成员知道的提交索引，`state` 与 `leader` 是本成员的角色与它知道的 leader（`none` 为不知道；正在交出 leader 的 leader 也写 `none`），`observed_at` 是回答到达运行 `cluster-status` 的主机时那台主机的时间（UTC）。
+- 判断一个成员追上了一次写：那次写确认之后运行一次 `cluster-status`，记下 `Leader commit index`；之后这个成员的 `applied` 不小于它时，就追上了。经这个成员的业务读会转给 leader，证明不了它已经应用。追上的用时没有承诺的上界：取决于积压的条数、是否经过一次重启（写盘失败的 follower 以 75 退出、由服务单元拉起）和存储档位。
+- `unknown` 不是 0，括号里是原因的代码和说明：`not_asked` 是数据库端口不通、没有问；`no_transport` 是本成员没有可用的成员证书或传输策略，谁都没问；`timeout` 是在时限内没有回答；`no_answer` 是连接失败或断开；`refused` 是数据库进程回了失败（早于这个问题的数据库进程回 `code 1005 unrecognized cluster format`）；`unusable` 是回答不是所问成员自己的，或数不合理。刚启动、还没有应用任何条目的成员回答的 `applied=0` 是测得的 0。
+- 本成员与数据库端口通的成员同时各问一次，用本成员的成员证书，时限取探测超时与 5 秒中较短的一个，所以一个不回答的成员只让这次观察多等一个时限。企业版读的集群观察（`ClusterObservation`）里每个成员带同样的值（`RaftProgress`，问不到时为空，`RaftProgressUnknown` 给出原因代码）。带令牌的 `/api/v1/healthz` 不给这一项。
+
 ## 数据库辅助程序的协议版本
 
 server 启动辅助程序时读它的一行就绪声明，其中 `protocol` 是辅助程序实现的协议版本。server 只接受自己支持的版本；版本不同或声明里没有版本时拒绝启动数据库，错误信息写出两边的版本。辅助程序与 server 要成对安装。
 
-辅助程序运行中退出时 server 跟着退出，由服务单元把两者一起拉起。辅助程序因写本地日志失败而停下时以状态 75 退出（见上面的 `failstop`）；认得这个状态的 server 退出时写明失败码 `CLUSTER_DATABASE_LOCAL_WRITE_FAILED` 和数据目录，不认得的 server 把它当作一次普通的意外退出。这个状态不属于协议版本：两边版本不同不影响启动。
+辅助程序运行中退出时 server 跟着退出，由服务单元把两者一起拉起。辅助程序因写本地日志失败而停下时以状态 75 退出（见上面的 `failstop`）；认得这个状态的 server 退出时写明失败码 `CLUSTER_DATABASE_LOCAL_WRITE_FAILED` 和数据目录，不认得的 server 把它当作一次普通的意外退出。这个状态不属于协议版本：两边版本不同不影响启动。`cluster-status` 问各成员 Raft 进度的问题同样不属于协议版本：早于它的辅助程序回失败，server 记 `unknown`。
 
 ## 升级集群的表结构
 
