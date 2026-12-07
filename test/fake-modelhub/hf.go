@@ -240,10 +240,10 @@ func (h *hub) hfResolve(w http.ResponseWriter, r *http.Request, id, revision str
 }
 
 // lfsObject serves an LFS object by its digest, the redirect target above.
-// Like a CDN's signed URL it takes no Authorization when it is on another
-// hostname (see lfsRefusesAuth).
+// Like a CDN's signed URL it takes no Authorization on a hostname the hub
+// was not reached at (see reachedAt).
 func (h *hub) lfsObject(w http.ResponseWriter, r *http.Request, id, digest string) {
-	if h.lfsRefusesAuth && r.Header.Get("Authorization") != "" {
+	if _, hub := h.reachedAt.Load(hostname(r.Host)); !hub && r.Header.Get("Authorization") != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Only one auth mechanism allowed"})
 		return
 	}

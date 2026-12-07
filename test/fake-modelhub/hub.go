@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -26,18 +27,17 @@ type hub struct {
 	// as the Hub redirects them to its CDN's host; empty keeps them on the
 	// hub's own address.
 	lfsBase string
-	// lfsRefusesAuth makes LFS objects refuse a request carrying
-	// Authorization, as the CDN's signed URLs do. It holds only when the LFS
-	// address has another hostname than the hub: an HTTP client carries the
-	// header across a redirect to the same hostname (whatever the port) and
-	// drops it for another one, so on one hostname the real pair of sites
-	// never sees it.
-	lfsRefusesAuth bool
+	// reachedAt holds the hostnames the hub's own routes were reached at.
+	// An HTTP client carries Authorization across a redirect to the same
+	// hostname (whatever the port) and drops it for another one, so an LFS
+	// object refuses a login only on a hostname the hub was not reached at:
+	// the CDN's case, where the Hub's signed URLs refuse one.
+	reachedAt sync.Map
 	// tokens are the Hugging Face tokens taken as a login; any other
 	// Authorization is refused as the Hub refuses a bad token.
 	tokens map[string]bool
 	// private makes every Hugging Face repository need one of tokens, as a
-	// private or gated repository does: without one it answers as a missing
+	// private repository does: without one it answers as a missing
 	// repository does.
 	private bool
 	faults  faultQueue
@@ -73,6 +73,9 @@ func (h *hub) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	segs := splitPath(r.URL.Path)
+	if len(segs) == 0 || segs[0] != "lfs-files" {
+		h.reachedAt.Store(hostname(r.Host), true)
+	}
 	switch {
 	case len(segs) >= 3 && segs[0] == "api" && segs[1] == "v1" && segs[2] == "models":
 		h.modelScopeAPI(w, r, segs[3:])
@@ -208,10 +211,19 @@ func (l *accessLog) write(r *http.Request, status int, bytes int64, took time.Du
 	}
 	line, _ := json.Marshal(map[string]any{
 		"time": time.Now().UTC().Format(time.RFC3339Nano), "remote": r.RemoteAddr,
-		"method": r.Method, "path": r.URL.Path, "query": r.URL.RawQuery, "range": r.Header.Get("Range"),
+		"method": r.Method, "host": r.Host, "path": r.URL.Path, "query": r.URL.RawQuery, "range": r.Header.Get("Range"),
+		"login":  r.Header.Get("Authorization") != "",
 		"status": status, "bytes": bytes, "ms": took.Milliseconds(),
 	})
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	_, _ = l.out.Write(append(line, '\n'))
+}
+
+// hostname is a Host header without its port, lower-cased.
+func hostname(host string) string {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	return strings.ToLower(strings.Trim(host, "[]"))
 }

@@ -21,7 +21,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"sort"
@@ -74,19 +73,22 @@ func run(args []string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "certificate for %s in %s, signed by %s\n", strings.Join(splitHosts(*hosts), ", "), *dir, ca)
 		return nil
 	case "serve":
-		return serve(args[1:], stdout)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return serve(ctx, args[1:], stdout)
 	}
 	return fmt.Errorf("unknown command %q: use seed, cert or serve", args[0])
 }
 
-func serve(args []string, stdout io.Writer) error {
+// serve runs the hub until ctx ends.
+func serve(ctx context.Context, args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	root := flags.String("root", "", "directory holding the repositories as <org>/<name>/")
 	listen := flags.String("listen", "127.0.0.1:8890", "address to listen on")
 	rateKiB := flags.Int64("rate-limit-kib", 0, "cap each file response at this many KiB/s (0: no cap)")
 	logPath := flags.String("access-log", "", "write one JSON line per request to this file (- for stdout)")
 	lfsListen := flags.String("lfs-listen", "", "serve LFS files on this second address and redirect to it, as the Hub redirects to its CDN (default: the hub's own address)")
-	lfsURL := flags.String("lfs-url", "", "the address clients reach --lfs-listen at (default http://<lfs-listen>)")
+	lfsURL := flags.String("lfs-url", "", "the address clients reach --lfs-listen at (default http(s)://<lfs-listen>)")
 	tokens := flags.String("tokens", "", "comma-separated Hugging Face tokens taken as a login; any other Authorization is refused")
 	private := flags.Bool("private", false, "Hugging Face repositories need one of --tokens; without one they answer as a missing repository does")
 	tlsCert := flags.String("tls-cert", "", "serve https with this certificate (cert.pem from the cert command)")
@@ -169,7 +171,6 @@ func serve(args []string, stdout io.Writer) error {
 		if h.lfsBase == "" {
 			h.lfsBase = scheme + "://" + lfsLn.Addr().String()
 		}
-		h.lfsRefusesAuth = otherHostname(*listen, h.lfsBase)
 		lfsSrv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 		servers = append(servers, lfsSrv)
 		go func() { _ = lfsSrv.Serve(lfsLn) }()
@@ -186,8 +187,6 @@ func serve(args []string, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "serving %s://%s\n", scheme, ln.Addr())
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	servers = append(servers, srv)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -200,22 +199,4 @@ func serve(args []string, stdout io.Writer) error {
 		return err
 	}
 	return nil
-}
-
-// otherHostname reports whether the LFS base URL names another hostname than
-// the hub's listen address. A wildcard listen address has no hostname of its
-// own, so any named LFS host counts as another one.
-func otherHostname(listen, lfsBase string) bool {
-	host, _, err := net.SplitHostPort(listen)
-	if err != nil {
-		host = listen
-	}
-	u, err := url.Parse(lfsBase)
-	if err != nil {
-		return true
-	}
-	if host == "" || host == "0.0.0.0" || host == "::" {
-		return true
-	}
-	return !strings.EqualFold(host, u.Hostname())
 }

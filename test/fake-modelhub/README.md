@@ -63,24 +63,26 @@ answers in its envelope with its own codes.
 
 An anonymous request is the default. `--tokens T1,T2` names the tokens taken
 as a Hugging Face login; any other `Authorization` gets the Hub's 401 for a bad
-token. When LFS files are on another hostname (`--lfs-url`), LFS objects refuse
-a request carrying `Authorization` (400), as the CDN's signed URLs do; on the
-hub's own hostname a client carries the login across the redirect and they take
+token. An HTTP client carries `Authorization` across a redirect to the same
+hostname (whatever the port) and drops it for another one, so an LFS object
+refuses a request carrying it (400, as the CDN's signed URLs do) only on a
+hostname the hub itself was not reached at; on the hub's own hostname it takes
 it. The platform sends a stored token only over https, so the platform's token
 path needs `--tls-cert` (see "Over https with a login" below). `--private`
-makes every Hugging Face repository need one of the tokens, as a private or
-gated repository does: without one it answers as a missing repository does
+makes every Hugging Face repository need one of the tokens, as a private
+repository does: without one it answers as a missing repository does
 (401 anonymously). `/api/whoami-v2` answers a token check: the account for a
 token in `--tokens`, the Hub's 401 for any other.
 
 `--lfs-listen ADDR` serves LFS files on a second address and redirects to it,
 as the Hub redirects to its CDN's host; `--lfs-url URL` is how clients reach
-it when that is not `http://ADDR`, and is required when ADDR listens on every
-interface (`0.0.0.0:8892`). Without it the redirect stays on the hub's
-own address.
+it when that is not `http://ADDR` (`https://ADDR` with `--tls-cert`), and is
+required when ADDR listens on every interface (`0.0.0.0:8892`). Without it the
+redirect stays on the hub's own address.
 
 `--rate-limit-kib N` caps each file response at N KiB/s, to keep downloads in
-flight. `--access-log FILE` (or `-`) writes one JSON line per request.
+flight. `--access-log FILE` (or `-`) writes one JSON line per request, with
+the `host` it was sent to and whether it carried a `login`.
 
 Faults: `POST /_fake/faults` with
 `{"path": "/api/models/", "status": 429, "retry_after": "5", "count": 3}`
@@ -120,8 +122,9 @@ cp ca.pem /usr/local/share/ca-certificates/fake-modelhub.crt && update-ca-certif
 cp ca.pem /etc/pki/ca-trust/source/anchors/fake-modelhub.pem && update-ca-trust
 ```
 
-On the platform, the site rules name the hub with `https://<host>:8890`, and
-the token is a login for that host (`POST /api/v1/pull/credentials`):
+On the platform, both site rules (Hugging Face and ModelScope) name the hub
+with `https://<host>:8890`, since the listener now speaks only https, and the
+token is a login for that host (`POST /api/v1/pull/credentials`):
 
 ```json
 {"host": "hub.example:8890", "secret": "hf_fixture_token"}
@@ -129,5 +132,6 @@ the token is a login for that host (`POST /api/v1/pull/credentials`):
 
 The login applies to its own host only, so it is the hub's host and port, not
 `huggingface.co`. `POST /api/v1/pull/credentials/{id}/test` checks it against
-`/api/whoami-v2`. With `--private`, registering `gpuworks-fixture/tiny-qwen3`
+`/api/whoami-v2`. `--private` applies to Hugging Face only; ModelScope
+repositories stay public. With `--private`, registering `gpuworks-fixture/tiny-qwen3`
 without the login is refused as denied, and with it registers and downloads.

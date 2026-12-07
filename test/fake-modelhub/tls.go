@@ -38,12 +38,28 @@ func issueCert(dir string, hosts []string, now time.Time) (string, error) {
 	if len(hosts) == 0 {
 		return "", errors.New("no host to issue the certificate for")
 	}
+	for _, host := range hosts {
+		// A name or an address, as clients put it in a URL without the
+		// port: "hub.example:8890" or "[::1]" would become a name no client
+		// ever checks against.
+		if net.ParseIP(host) == nil && strings.ContainsAny(host, ":[]/ ") {
+			return "", fmt.Errorf("%q is not a host name or an IP address (leave out the port and brackets)", host)
+		}
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	caCert, caKey, err := loadOrCreateCA(dir, now)
 	if err != nil {
 		return "", err
+	}
+	if !now.Before(caCert.NotAfter) {
+		return "", fmt.Errorf("the CA in %s expired at %s: move %s and %s away to make a new one, and trust the new ca.pem", dir, caCert.NotAfter.Format(time.RFC3339), caCertFile, caKeyFile)
+	}
+	notAfter := now.Add(certValidity)
+	if notAfter.After(caCert.NotAfter) {
+		// A certificate outliving its CA would stop verifying silently.
+		notAfter = caCert.NotAfter
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -53,7 +69,7 @@ func issueCert(dir string, hosts []string, now time.Time) (string, error) {
 		SerialNumber: serial(),
 		Subject:      pkix.Name{CommonName: hosts[0]},
 		NotBefore:    now.Add(-time.Hour),
-		NotAfter:     now.Add(certValidity),
+		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
@@ -68,14 +84,14 @@ func issueCert(dir string, hosts []string, now time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := writePEM(filepath.Join(dir, certFile), "CERTIFICATE", der, 0o644); err != nil {
-		return "", err
-	}
 	keyDER, err := x509.MarshalECPrivateKey(key)
 	if err != nil {
 		return "", err
 	}
 	if err := writePEM(filepath.Join(dir, keyFile), "EC PRIVATE KEY", keyDER, 0o600); err != nil {
+		return "", err
+	}
+	if err := writePEM(filepath.Join(dir, certFile), "CERTIFICATE", der, 0o644); err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, caCertFile), nil
@@ -145,8 +161,26 @@ func parsePEM[T any](raw []byte, kind string, parse func([]byte) (T, error)) (T,
 	return parse(block.Bytes)
 }
 
+// writePEM replaces path through a temporary file, so a reader never sees
+// half a file, and with mode even when path existed with another one.
 func writePEM(path, kind string, der []byte, mode os.FileMode) error {
-	return os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}), mode)
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der})); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func serial() *big.Int {
