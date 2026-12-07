@@ -293,7 +293,7 @@ export default function DeploymentsPage() {
     },
     { key: "health", title: <Space size={0}>{t("page.column.health")}<HealthCheckHelp /></Space>, width: 140, render: (_: unknown, d: DeploymentListItem) => <HealthTag health={d.health} /> },
     // A list row carries the replica counts; the detail lists the instances.
-    { key: "replicas", title: t("page.column.instances"), width: 160, align: "right", serverSort: true, render: (_: unknown, d: DeploymentListItem) => replicaCount(d) },
+    { key: "replicas", title: t("page.column.instances"), width: 160, serverSort: true, render: (_: unknown, d: DeploymentListItem) => replicaCount(d) },
     { key: "created_at", title: t("page.column.createdAt"), width: 180, serverSort: true, render: (_: unknown, d: DeploymentListItem) => formatTime(d.created_at) },
     {
       key: "action",
