@@ -19,10 +19,24 @@ test("an already aborted parent gives an aborted signal", () => {
   assert.equal(signal.reason, "gone");
 });
 
+// Node's AbortSignal.timeout runs on an unref'd timer: it does not keep the
+// process alive. Waiting on the abort alone left this test's liveness to
+// whatever else happened to be in flight (the reporter's pipe writes), so the
+// runner sometimes found the event loop empty first and cancelled it, and the
+// case after it with it. abortWithin holds a ref'd timer while it
+// waits, which also turns a signal that never aborts into a failure instead
+// of a cancellation.
+function abortWithin(signal: AbortSignal, milliseconds: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const guard = setTimeout(() => reject(new Error(`the signal did not abort within ${milliseconds} ms`)), milliseconds);
+    signal.addEventListener("abort", () => { clearTimeout(guard); resolve(); }, { once: true });
+  });
+}
+
 test("the signal times out with a TimeoutError while the parent stays open", async () => {
   const parent = new AbortController();
   const signal = timeoutSignal(parent.signal, 10);
-  await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+  await abortWithin(signal, 10_000);
   assert.equal((signal.reason as DOMException).name, "TimeoutError");
   assert.equal(parent.signal.aborted, false);
 });
