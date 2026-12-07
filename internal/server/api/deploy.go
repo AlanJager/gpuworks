@@ -113,13 +113,14 @@ func instanceMatches(rows deployment.Rows, in *store.Instance, query listQuery) 
 }
 
 func (a *apiHandlers) getInstance(w http.ResponseWriter, r *http.Request) {
-	inst, err := a.d.Store.InstanceByUUID(chi.URLParam(r, "uuid"))
+	tenant := a.inTenant(r)
+	inst, err := tenant.InstanceByUUID(chi.URLParam(r, "uuid"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	out := a.instanceDTO(inst)
-	a.fillNextResources(&out, inst)
+	a.fillNextResources(tenant, &out, inst)
 	writeJSON(w, http.StatusOK, out)
 }
 

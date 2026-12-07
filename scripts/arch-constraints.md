@@ -651,12 +651,12 @@ API key 在第 2 步带上租户，它的那一处随之改为按 key 的租户�
 
 第 1 步只有账号与外部身份是租户数据，所以清单只含碰这两张表的调用点。凭证表还不是租户数据，按凭证找行不经这个句柄；按凭证读出账号是决策 4 的默认租户读取，由预算 `store_credential_owner_reads` 计数。ADR 0099 第 3 步的 API key 一组之后，API key 是租户数据：网关按前缀找 key 是（b）类（`apiKeyByPrefix`、`verifyAPIKey`），找到之后按 key 的租户经句柄读属主。
 
-ADR 0099 第 3 步的第一组（部署、`DeletedDeployment`、实例与它们的子表：节点要求、计划、实例事件、实例的模型读取）把这些表的调用点加进来，都是（c）类：调度、规划与卡的占用、controller 的观察与收敛、agent 上报、agent 升级、保留期、平台数据删除时的引用检查、`Host.NodeFleetWork`，以及按 id 读写一个部署或实例的 `Store` 方法（调用方是平台流程，或按 id 读出了部署的 API 处理器；按 id 读的处理器在会话带上租户时改到租户句柄，ADR 0094 第 3 步）。跨租户句柄不插入：平台流程在一个部署下写行（建实例、写事件、写节点要求与计划、删除部署时记下 `deleted_deployments`）时读出部署的租户，经那个租户的句柄写（`deploymentTenant`）。把整张租户数据表交给登录用户的接口（部署与实例列表、事件时间线、试验场的模型）经租户句柄读（`tenant_store_deployments.go`、`tenant_store_timeline.go`）。
+ADR 0099 第 3 步的第一组（部署、`DeletedDeployment`、实例与它们的子表：节点要求、计划、实例事件、实例的模型读取）把这些表的调用点加进来，都是（c）类：调度、规划与卡的占用、controller 的观察与收敛、agent 上报、agent 升级、保留期、平台数据删除时的引用检查、`Host.NodeFleetWork`，以及按 id 读写一个部署或实例的 `Store` 方法（调用方是平台流程，或已经在调用方租户里按 id 读出了部署的 API 处理器：处理器先经租户句柄读出请求点名的部署或实例，另一个租户的读作不存在，之后的写仍按 id 经这些方法，2026-12-07）。跨租户句柄不插入：平台流程在一个部署下写行（建实例、写事件、写节点要求与计划、删除部署时记下 `deleted_deployments`）时读出部署的租户，经那个租户的句柄写（`deploymentTenant`）。把整张租户数据表交给登录用户的接口（部署与实例列表、事件时间线、试验场的模型）与按 id 或 uuid 读一个部署或实例的接口（连同它的实例、节点要求与计划）经租户句柄读（`tenant_store_deployments.go`、`tenant_store_timeline.go`）。
 
 ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-12-07）把这两张表的调用点加进来，都是（c）类：准入循环、server 发压执行体、agent 下发与上报、负载曲线与明细的写入、保留期与托管材料的引用，以及冲突检查（它读所有租户未结束的运行，回答只点名本租户的运行，决策 6）。按 id 读运行的 `Store.GetBenchmarkRun` 只给平台流程用；评测接口的列表与按 id 的读写都经租户句柄（`tenant_store_benchmarks.go`），另一个租户的运行按 id 读不到。平台流程写负载点时先读出运行的租户，再经那个租户的句柄写（`benchmarkRunTenant`）。
 - `analytics_names.go` `UserNamesAcrossTenants`（a）：用量分析的整台安装视图按用户 id 取名字。
 - `auth.go` `EnsureAdmin`（c）：启动时判断整台安装有没有任何账号。
-- `analytics_names.go` `DeploymentNames`（c）：按部署 id 取名字。调用方只传它能点名的 id（占卡的拒绝与按 trace 查请求先按租户筛出本租户的部署），或是平台视图（用量分析的整台安装视图、指标的 `deployment_name` 标签、调度记录）。
+- `analytics_names.go` `DeploymentNames`（c）：按部署 id 取名字。回答里只出现调用方能点名的名字：钉住的卡与按 trace 查请求先按租户筛出本租户的部署再取名；规划的占卡读出所有租户的不让出者的名字，`HeldRefusal` 在拒绝里去掉别的租户的；其余是平台视图（用量、质量、卡时与 GPU 利用分析的整台安装视图，指标的 `deployment_name` 标签，调度记录）。
 - `api_key_auth.go` `AuthenticateAPIKey`（c）：网关没有任何 key 时的开发策略，在业务写事务里再确认整台安装（所有租户）没有 key。
 - `api_key_auth.go` `HasAnyAPIKeyContext`（c）：整台安装有没有任何 key，决定不带 key 的请求怎样处理。
 - `api_key_auth.go` `verifyAPIKey`（b）：按请求出示的前缀找 key，那时还不知道它的租户；`last_used` 经 key 所在租户的句柄写。
@@ -694,14 +694,14 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `catalog_package_references_complete.go` `CompleteCatalogPackageReferences`（c）：同上，完整清单。
 - `deploy.go` `DeploymentEvents`（c）：诊断快照与监控按部署读事件。
 - `deploy.go` `DesiredStateForNode`（c）：给节点下发期望状态时读所有租户在这个节点发压的运行。
-- `deploy.go` `GetDeployment`（c）：调度、controller 与 API 按 id 读部署；API 按 id 读的处理器随会话带租户（ADR 0094 第 3 步）改到租户句柄。
+- `deploy.go` `GetDeployment`（c）：调度、controller、平台视图（节点的副本与驱逐、调度看板）与 AI 助手的上下文（提问点名的部署已在提问者租户里读出）按 id 读部署；接口读请求点名的部署经租户句柄的 `Deployment`。
 - `deploy.go` `HealthCheckedDeployments`（c）：健康检查器读所有开着检查的部署，经网关发请求。
-- `deploy.go` `InstanceByUUID`（c）：agent 上报、controller 与 API 按 uuid 读实例。
+- `deploy.go` `InstanceByUUID`（c）：agent 上报、controller、网关与 AI 助手按 uuid 读实例；接口读请求点名的实例经租户句柄的同名方法。
 - `deploy.go` `InstanceEvents`（c）：按实例 id 读事件（测试与诊断）。
 - `deploy.go` `InstanceEventsByUUID`（c）：PD 校验按实例 uuid 读事件。
-- `deploy.go` `InstancesForDeployment`（c）：调度、controller 与 API 按部署读实例；调用方按 id 读出了部署。
+- `deploy.go` `InstancesForDeployment`（c）：调度、controller、平台视图（驱逐节点、调度看板）与 AI 助手的上下文按部署读实例；调用方按 id 读出了部署。接口经租户句柄的同名方法。
 - `deploy.go` `InstancesForDeployments`（c）：列表快照的跨租户视图按部署读实例。
-- `deploy.go` `InstancesForNode`（c）：调度、规划与 agent 升级读一个节点上的所有实例（`agentupgrade/drain.go`）。
+- `deploy.go` `InstancesForNode`（c）：调度、规划与 agent 升级读一个节点上的所有实例（`agentupgrade/drain.go`）；AI 助手以节点为对象的提问也读它，列出所有租户的实例（ADR 0099 实施状态「还剩」）。
 - `deploy.go` `ListDeployments`（c）：整台安装的部署列表：controller 的模型下载与缓存、启动规范化、PD 校验与列表快照的跨租户视图。
 - `deploy.go` `ListInstances`（c）：列表快照的跨租户视图（监控清单、批处理模型）。
 - `deploy.go` `SetDeploymentHealthCheck`（c）：按 id 改健康检查；调用方按 id 读出了部署。
@@ -726,7 +726,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deployment_references.go` `deploymentReferences`（c）：删除平台数据（模型、存储、节点）前读引用它的部署与实例（决策 7）。
 - `deployment_replicas.go` `scaleDeploymentReplicas`（c）：按 id 改副本数（`ScaleDeploymentReplicas` 与按任期写的 `ScheduleDeploymentReplicas`）；调用方按 id 读出了部署。
 - `deployment_replicas.go` `setDeploymentReplicaUnits`（c）：controller 与规划按 id 改多机部署的单元（`SetDeploymentReplicaUnits` 与按任期写的 `ScheduleDeploymentReplicaUnits`）。
-- `deployment_requirements.go` `DeploymentRequirementsFor`（c）：调度与列表快照按部署读节点要求。
+- `deployment_requirements.go` `DeploymentRequirementsFor`（c）：调度、列表快照与 AI 助手的上下文按部署读节点要求。
 - `deployment_requirements.go` `DeploymentsRequiring`（c）：删除网络、清空节点时找点名它的部署。
 - `deployment_requirements.go` `SetDeploymentRequirements`（c）：按 id 改节点要求；新行经部署所在租户的句柄写。
 - `deployment_restart.go` `FinishRollingRestart`（c）：controller 结束滚动重启。
@@ -774,8 +774,6 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `latest_event.go` `LatestDeploymentEvent`（c）：自动化读部署最新的事件。
 - `lifecycle_schedules.go` `DeleteLifecycleSchedule`（c）：按部署与 id 删一条计划。
 - `lifecycle_schedules.go` `EnabledLifecycleSchedules`（c）：自动化每分钟读所有启用的计划。
-- `lifecycle_schedules.go` `LifecycleSchedule`（c）：按部署与 id 读一条计划。
-- `lifecycle_schedules.go` `LifecycleSchedules`（c）：按部署读计划；调用方按 id 读出了部署。
 - `lifecycle_schedules.go` `ClaimLifecycleScheduleOccurrence`（c）：自动化认领计划的一次执行。
 - `lifecycle_schedules.go` `UpdateLifecycleSchedule`（c）：按部署与 id 改一条计划。
 - `list_joins.go` `FirstScheduleEvents`（c）：部署列表快照读每个部署最早的调度事件，与所有租户的列表快照共用。

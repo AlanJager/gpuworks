@@ -2454,7 +2454,7 @@ Failures before the model call, such as an unconfigured LLM or a nonexistent tar
 | The body exceeds every image allowed plus text | 413 |
 | Images sent while the AI service in use does not have "Accepts image input" on | 409 `AI_IMAGE_INPUT_OFF`; the AI service is not called |
 | The AI service refused the images (400/415/422 naming no model) | 422 `AI_IMAGE_REJECTED` |
-| Instance, model, deployment, or node does not exist | 404 |
+| Instance, model, deployment, or node does not exist; a deployment or instance of another tenant is answered as a missing one | 404 |
 | The AI service sent nothing for 5 minutes in a row | 504 `AI_UPSTREAM_STALLED` |
 | LLM endpoint failure | 502 |
 
@@ -3221,7 +3221,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 8102fb9618ccf7fe682b7e78ddaf9a0ff199f3be46e5f0a056bfc05317ed3988 ## Analytics (Usage Analysis) -->
 <!-- translation-source-sha256: 3106033257c7a0fb62d6324d11aa9b27a2a24df47a9a76fee4f0125c1fe430b6 ## AI Helper (AI Assistant) -->
 <!-- translation-source-sha256: cc96478af8cba8876b10d8d992d3b2a84827297cbc405f43f3c1a2305033c425 ### Model Fit Results -->
-<!-- translation-source-sha256: e083eb0d3b0b9a6c592b3b324474f70c6ccfc0116cde374eea66ccbda3019af3 ### AI Ask Request and Response -->
+<!-- translation-source-sha256: 6cf7cf65fcb78f7b4dc5fcd99f1d53ef7d4170216c6c46068fb40f1e16ce79e6 ### AI Ask Request and Response -->
 <!-- translation-source-sha256: b2e5f0670c9a4caed02c24b8d1cdcc588ffba84c7e37ef5da460c9e5ae14d72c ### MCP -->
 <!-- translation-source-sha256: 8c9f7cff863992af234e27888ecb43b46f4a1937ccfc8bedc8d44ddca11d8aad ## Playground -->
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->

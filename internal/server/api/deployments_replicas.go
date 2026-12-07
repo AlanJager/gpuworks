@@ -32,7 +32,8 @@ type replicasRequest struct {
 }
 
 func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	tenant := a.inTenant(r)
+	dep, err := tenant.Deployment(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -104,7 +105,7 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.Remove) > 0 {
-		insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+		insts, err := tenant.InstancesForDeployment(dep.ID)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -158,7 +159,7 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		a.orders().HintPlacement(dep.ID, req.PlaceOn)
 	}
 	a.recordReplicasChanged(r, dep, current, replicas)
-	updated, err := a.d.Store.GetDeployment(dep.ID)
+	updated, err := tenant.Deployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -183,7 +184,7 @@ func (a *apiHandlers) setReplicaUnits(w http.ResponseWriter, r *http.Request, de
 		writeScaleErr(w, err)
 		return
 	}
-	updated, err := a.d.Store.GetDeployment(dep.ID)
+	updated, err := a.inTenant(r).Deployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -206,7 +207,7 @@ func (a *apiHandlers) recordReplicasChanged(r *http.Request, dep *store.Deployme
 // trial plan the candidate pool runs, counting a node named twice twice). It
 // writes the response on refusal.
 func (a *apiHandlers) checkPlaceOn(w http.ResponseWriter, r *http.Request, dep *store.Deployment, uuids []string) bool {
-	reqs, err := a.d.Store.DeploymentRequirements(dep.ID)
+	reqs, err := a.inTenant(r).DeploymentRequirements(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return false

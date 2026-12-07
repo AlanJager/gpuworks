@@ -200,11 +200,14 @@ func (a *apiHandlers) benchmarkDTO(rn *store.BenchmarkRun, points bool, queue st
 		_ = json.Unmarshal([]byte(rn.Warnings), &d.Warnings)
 	}
 	if rn.TargetKind == "instance" {
-		if _, err := a.d.Store.GetDeployment(rn.DeploymentID); err == store.ErrNotFound {
+		// The run's target is a deployment of the run's tenant: one of
+		// another tenant reads as deleted (ADR 0099 decision 6).
+		tenant := a.d.Store.InTenant(rn.TenantID)
+		if _, err := tenant.Deployment(rn.DeploymentID); err == store.ErrNotFound {
 			d.DeploymentDeleted = true
 		}
 		if rn.InstanceUUID != "" {
-			if _, err := a.d.Store.InstanceByUUID(rn.InstanceUUID); err == store.ErrNotFound {
+			if _, err := tenant.InstanceByUUID(rn.InstanceUUID); err == store.ErrNotFound {
 				d.InstanceDeleted = true
 			}
 		}
