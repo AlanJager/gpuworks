@@ -151,6 +151,9 @@ const (
 	ReasonWaitingForYield = "waiting_for_yield"
 	// ReasonDGPUStartupMemory remains a wire code for persisted scheduling history.
 	ReasonDGPUStartupMemory = "dgpu_startup_memory"
+	// ReasonDGPUStartupBudgetExceeded means {required_gib} cannot fit the
+	// engine's {budget_gib} share of a {quota_gib} GiB dGPU slice.
+	ReasonDGPUStartupBudgetExceeded = "dgpu_startup_budget_exceeded"
 	// ReasonReservedForSleepers: the replica would fit on {node}'s cards
 	// {gpus} but deployments asleep there ({sleepers}: each one's {deployment}
 	// and yield {policy}) keep them for a request's wake, and the replica's
