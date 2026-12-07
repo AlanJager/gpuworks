@@ -376,6 +376,9 @@ func persistLocalMaterialInventory(ctx context.Context, dataDir string, st *stor
 			}
 			_, receivedErr := receiver.receive(ctx, material.SHA256, source)
 			closeErr := source.Close()
+			if errors.Is(receivedErr, errMaterialTransferDigestMismatch) {
+				receivedErr = newMaterialLocalDigestMismatch(ctx, material, receivedErr)
+			}
 			if err := errors.Join(receivedErr, closeErr); err != nil {
 				return nil, fmt.Errorf("persist %s material locally: %w", material.Class, err)
 			}

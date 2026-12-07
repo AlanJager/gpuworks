@@ -51,6 +51,11 @@ const (
 	proofStageRecheckConsumerReferences  candidateProofFailureStage = "recheck_consumer_references"
 	proofStageClosingGrant               candidateProofFailureStage = "closing_grant"
 	proofStagePointersChangedDuringProof candidateProofFailureStage = "pointers_changed"
+
+	// Not a proof stage: the replication pass that publishes what the proof
+	// reads. Logged with the pass's failure; kept here so one list holds
+	// every failure_stage value.
+	passStagePersistLocalDigestMismatch candidateProofFailureStage = "persist_local_digest_mismatch"
 )
 
 // proofNotReadyClass is the failure class of a step that ended "not ready"

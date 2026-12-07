@@ -198,7 +198,7 @@ func (receiver *materialReceiver) receive(ctx context.Context, digest string, so
 	stage = "digest"
 	if hex.EncodeToString(hash.Sum(nil)) != digest {
 		_ = temporary.Close()
-		return receipt, errors.New("material transfer digest mismatch")
+		return receipt, errMaterialTransferDigestMismatch
 	}
 	stage = "file_sync"
 	if err := receiver.syncFile(temporary); err != nil {
