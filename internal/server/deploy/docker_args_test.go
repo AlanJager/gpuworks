@@ -200,9 +200,10 @@ func TestContainerOverridesDecodeAndValidateShm(t *testing.T) {
 	}
 }
 
-// Every refused arg is answered at once, in argument order, and an allowed
-// host-access option ahead of them does not hide them: the deploy form shows
-// them all beside the docker args field.
+// Every refused arg is answered at once, in argument order, and a
+// host-access option ahead of them (judged by the deployment layer, ADR 0129)
+// does not hide them: the deploy form shows them all beside the docker args
+// field.
 func TestDockerArgErrorsAnswersEveryRefusedArg(t *testing.T) {
 	args := []string{"--shm-size 256g", "--network=host ", "--name Qwen3.8_INT", "--privileged",
 		"--device=/dev/kfd", "--group-add video ", "--cap-add=SYS_PTRACE", "--security-opt seccomp=unconfined"}
@@ -223,38 +224,5 @@ func TestDockerArgErrorsAnswersEveryRefusedArg(t *testing.T) {
 	}
 	if err := ValidateDockerArgs(args, 0); err == nil || err.Error() != errs[0].Error() {
 		t.Fatalf("ValidateDockerArgs = %v, want the first of DockerArgErrors %v", err, errs[0])
-	}
-}
-
-func TestDockerArgHostAccessWarnings(t *testing.T) {
-	for _, tc := range []struct {
-		args []string
-		want []string // the arg param of each warning
-	}{
-		{[]string{"--privileged"}, []string{"--privileged"}},
-		{[]string{" --privileged "}, []string{"--privileged"}},
-		{[]string{"--privileged=true"}, []string{"--privileged=true"}},
-		{[]string{"--privileged=false"}, nil},
-		{[]string{"--pid=host"}, []string{"--pid=host"}},
-		{[]string{"--pid host"}, []string{"--pid host"}},
-		{[]string{"--pid", "host"}, []string{"--pid"}},
-		{[]string{"--pid=container:abc"}, []string{"--pid=container:abc"}},
-		{[]string{"--pid"}, nil},
-		{[]string{"--cap-add=SYS_PTRACE", "--ipc=host", "--group-add", "video"}, nil},
-		{[]string{"--privileged", "--pid=host"}, []string{"--privileged", "--pid=host"}},
-	} {
-		warnings := DockerArgHostAccessWarnings(tc.args)
-		if len(warnings) != len(tc.want) {
-			t.Fatalf("%q: warnings = %+v, want %q", tc.args, warnings, tc.want)
-		}
-		for i, w := range warnings {
-			want := messages.WarningDockerArgSharedPID
-			if w.Params["option"] == "--privileged" {
-				want = messages.WarningDockerArgPrivileged
-			}
-			if w.Code != want || w.Params["arg"] != tc.want[i] {
-				t.Fatalf("%q: warnings[%d] = %+v, want %s for %q", tc.args, i, w, want, tc.want[i])
-			}
-		}
 	}
 }

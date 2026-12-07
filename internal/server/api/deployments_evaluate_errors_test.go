@@ -105,6 +105,11 @@ func TestEvaluateCollectsFieldErrorsInsteadOfRejecting(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := evaluateFieldErrorFixture(t, st)
+	// Host IPC is container host access (ADR 0129); allowed here, so the
+	// cases about it reach the rule they are about.
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		body string
 		want dto.FieldError
@@ -304,6 +309,11 @@ func TestEvaluatePreviewCarriesTheResolvedShmSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := evaluateFieldErrorFixture(t, st)
+	// Host IPC is container host access (ADR 0129); allowed here, so the
+	// cases about it reach the rule they are about.
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+		t.Fatal(err)
+	}
 	for body, want := range map[string]string{
 		fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm"}`, model.ID):                                                 "17179869184",
 		fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","container_overrides":{"shm_bytes":34359738368}}`, model.ID): "34359738368",

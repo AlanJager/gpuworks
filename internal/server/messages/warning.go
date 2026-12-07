@@ -76,15 +76,17 @@ const (
 	// device names of two nodes, say). The command cannot be edited from the
 	// form; no params.
 	WarningManualDraftUnavailable = "MANUAL_DRAFT_UNAVAILABLE"
-	// WarningDockerArgPrivileged: a docker arg runs the container privileged
-	// (every device, the host's kernel interfaces). It is allowed; the warning
-	// says what it does. Params: arg (the token as written), option.
-	WarningDockerArgPrivileged = "DOCKER_ARG_PRIVILEGED"
-	// WarningDockerArgSharedPID: a docker arg (--pid) puts the container in
-	// the host's or another container's process namespace, whose processes it
-	// can then read and signal. Allowed and warned the same way. Params: arg,
-	// option.
-	WarningDockerArgSharedPID = "DOCKER_ARG_SHARED_PID"
+	// WarningDockerArgHostAccess: a docker arg takes host access (ADR 0129
+	// decision 2) and is accepted: the template layer states it, the
+	// platform setting container_host_access allows it, or an edit keeps
+	// what the deployment already states. Params: arg (the token as
+	// written), option. Its refusal is ErrorDockerArgHostAccessRefused.
+	WarningDockerArgHostAccess = "DOCKER_ARG_HOST_ACCESS"
+	// WarningMountHostPathHostAccess: an extra mount of a protected host
+	// directory (ADR 0129 decision 3), accepted the same ways. Params:
+	// host_path, protected. Its refusal is
+	// ErrorMountHostPathHostAccessRefused.
+	WarningMountHostPathHostAccess = "MOUNT_HOST_PATH_HOST_ACCESS"
 	// Container CPU and memory limit warnings (ADR 0121; their error
 	// siblings are in container_resources.go).
 	// WarningContainerMemoryLimitTight: the memory limit {limit_gib} GiB

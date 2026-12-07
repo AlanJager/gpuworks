@@ -299,7 +299,31 @@ The platform's own docker arguments (RDMA) are exempt from these restrictions; t
 The evaluation API reports every refused argument at once, beside the docker arguments or shared memory control in the deployment form; the creation API returns 400. The udocker runtime only parses `--device` among these arguments.
 A template spec's `docker_args` that fails this validation is rejected on import, so it is never discovered only at deployment time.
 
-`--privileged` and `--pid` (such as `--pid=host`) hand the container the host: the first gets every device, the second can see and end the processes of the host or of other containers. They are not refused; the evaluation warns `DOCKER_ARG_PRIVILEGED` or `DOCKER_ARG_SHARED_PID` for each one, in the template layer and in the deployment's own arguments.
+### Items That Take Host Access
+
+In a deployment's own `docker_args` and extra mounts, the items below give the container access to the node itself or bypass its isolation ([ADR 0129](../adr/0129-container-host-access-refused-by-default.md)).
+While the security setting `container_host_access` (off by default, changed by a platform administrator only, see [Security](security.md)) is off they are refused; once it is on they are accepted, and evaluation warns about each one.
+
+| Item | When it counts |
+|---|---|
+| `--privileged` | Anything but `--privileged=false` |
+| `--pid` | Any value |
+| `--ipc` | `host`, `container:<name>` |
+| `--uts`, `--userns`, `--cgroupns` | `host` |
+| `--cap-add` | Any capability outside docker's defaults, and `ALL` (case and a `CAP_` prefix do not matter) |
+| `--security-opt` | Anything but `no-new-privileges` |
+| `--device`, `--device-cgroup-rule`, `--volumes-from`, `--cgroup-parent`, `--cidfile`, `--label-file` | Any value |
+| nerdctl's `--pidfile`, `--init-binary` | Any value |
+| nerdctl's `--rootfs` | Anything but `--rootfs=false` |
+| nerdctl's `--log-driver`, `--log-opt` | A logging driver starting with `binary://`; `log-path=` |
+| `--sysctl` | A key outside the Pod Security Baseline safe set |
+| A mount row's `host_path` | Cleaned as written, it equals, lies inside or is a parent of one of these directories: `/etc`, `/root`, `/boot`, `/proc`, `/sys`, `/dev`, `/run`, `/var/run`, `/var/lib`, `/usr`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/libx32`, `/opt/gpuworks` (not `/opt/gpuworks/models` or below) |
+
+- When refused, evaluation reports `DOCKER_ARG_HOST_ACCESS_REFUSED` (`arg`, `option`) beside the docker arguments control and `MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` (`host_path`, `protected`) beside the mount rows, all at once; create, edit and clone return 400 with the same code and params.
+- When accepted, the warnings are `DOCKER_ARG_HOST_ACCESS` and `MOUNT_HOST_PATH_HOST_ACCESS`.
+- A template spec's own `docker_args` stating these items is not refused, only warned about: only a platform administrator can write templates. Arguments the platform adds itself (RDMA, memlock) do not count.
+- Deployments already carrying these items keep running, and restart, wake and the like do not judge them again; an edit may keep the items the deployment already has (another spelling is the same item), items it adds are judged by the switch; a clone is judged as a new deployment.
+- Mounts are judged by the path as written; symlinks on the node are not resolved.
 
 ## Startup Wait Limit
 
@@ -420,7 +444,8 @@ For example `docker ps -a --filter label=gpuworks.server=https://gpuworks.exampl
 <!-- translation-source-sha256: 48a7b71d1828df37d9707175d380a78ceddfc7234253976351bd0422b9d84871 ### Locked Memory (memlock) -->
 <!-- translation-source-sha256: f7477b3329db98d912ad95cf7ff04e3cce49afa299dcc0a42f6e51f1bf70cdf1 ### Container CPU and Memory Limits -->
 <!-- translation-source-sha256: eff371b0fb65c4ff21140a51c92e187284d66a31bf159ce7c23c8b83f580eed6 ### The three-layer order of docker run arguments -->
-<!-- translation-source-sha256: 4186aeb5e3f20d0c2d77d8e7098a75fe2e279a67c638a38e2fb96bd53540150e ### Disallowed Docker Arguments -->
+<!-- translation-source-sha256: c030419fbac669d444e937e6a59a9ab381818dc1cdd03428c23a5d7f343f166c ### Disallowed Docker Arguments -->
+<!-- translation-source-sha256: 55d51d1ab5ee0e734c12e90711ad6cbf52c3fc87d5527db2ba2f9f270c15cf1f ### Items That Take Host Access -->
 <!-- translation-source-sha256: 99b335171c079ef2ccccf80c3e3dd11b85713797d865528d365392695d2b9565 ## Startup Wait Limit -->
 <!-- translation-source-sha256: 26d8436b6d37095616a101da2443a1ef6de6e162268e69fb1fe09d8f3e77b157 ## Environment Variable Layers -->
 <!-- translation-source-sha256: 5db8a885d66eb6f5288f23c22744d0c85031fbd017e3af540a33d47061712e2d ## Variable Expansion -->

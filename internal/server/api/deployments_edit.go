@@ -361,6 +361,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err != nil {
 		return bad(err)
 	}
+	// An edit may keep the host access the deployment states; what it adds
+	// is judged by the security setting (ADR 0129 decision 6).
+	if err := a.deployments().CheckContainerHostAccess(overrides, dep); err != nil {
+		return nil, nil, useCaseStatus(err), err
+	}
 	command, err := deploy.ResolveEffectiveCommand(overrides, snapshot.Entrypoint)
 	if err != nil {
 		return bad(err)

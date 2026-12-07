@@ -51,7 +51,7 @@ func TestEvaluatePreviewCarriesTheTemplateMemlockUlimit(t *testing.T) {
 		"the spec asks for unlimited locked memory": {body("pinned", ""), []string{"--ulimit", "memlock=-1:-1"}},
 		"a spec stating none adds nothing":          {body("plain", ""), nil},
 		"the draft's own limit replaces the spec's": {body("pinned", `,"container_overrides":{"docker_args":["--ulimit","memlock=4096"]}`), []string{"--ulimit", "memlock=4096"}},
-		"other docker args keep their place":        {body("pinned", `,"container_overrides":{"docker_args":["--cap-add","SYS_NICE"]}`), []string{"--cap-add", "SYS_NICE", "--ulimit", "memlock=-1:-1"}},
+		"other docker args keep their place":        {body("pinned", `,"container_overrides":{"docker_args":["--group-add","video"]}`), []string{"--group-add", "video", "--ulimit", "memlock=-1:-1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, raw := evaluateForFieldErrors(t, h, test.body)

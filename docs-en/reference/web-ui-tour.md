@@ -158,7 +158,7 @@ See [Configure Image and Model Pulls](../how-to/configure-pull-settings.md).
 
 #### Security & Access
 
-- **Security**: two switches, both administrator-only. One allows Playground HTML previews to make network requests; the other, "Accept /v1 inference requests without a token" (`inference_open_access`, off by default), lets `/v1` accept requests that carry no inference token while a request that presents one is still verified. See [Gateway Authentication](openai-gateway.md#认证).
+- **Security**: three switches, all administrator-only. The first allows Playground HTML previews to make network requests; the second, "Accept /v1 inference requests without a token" (`inference_open_access`, off by default), lets `/v1` accept requests that carry no inference token while a request that presents one is still verified, see [Gateway Authentication](openai-gateway.md#认证); the third, "Allow deployments' container options to take host access" (`container_host_access`, off by default), stops refusing `--privileged`, host devices, mounts of protected host directories and the like in a deployment's own options, see [Host Access from Inference Containers](security.md#推理容器的宿主访问).
 - **Web Terminal**: Enable/disable, idle timeout, and concurrency limit.
 - **MCP service**: Enable/disable, endpoint, and connection examples. Only administrators can change the toggle.
 
@@ -187,5 +187,5 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 <!-- translation-source-sha256: a14a44efbbe6d3e078fbc37136b41c0024ff9ada258ca779e45e0d9e98697178 ## Models -->
 <!-- translation-source-sha256: c47c7bac268fc35c04c75f28d66a4b7fc2829a8f1d3c62454730d05b4425442a ## Inference -->
 <!-- translation-source-sha256: eddceb7ecf3e155e1388d7fbcb530b0d399f331fccbaa412c3c40024593447f4 ## Administration -->
-<!-- translation-source-sha256: 0fa92768ce99a49401b297fd04c27d19575dd8bc999ad9f220a3be504424d086 ### Settings -->
+<!-- translation-source-sha256: 1d09659cfaa03ab4944424332f76619332f2791e36633004af3f5d0b34444441 ### Settings -->
 <!-- translation-source-sha256: 04542ee877955cacdd78f381a1d9c1a5386c2a3213b4b8eee639a716d0049038 ## Mapping to the API -->
