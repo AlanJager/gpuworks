@@ -21,7 +21,10 @@ import (
 )
 
 // scriptedLLM is an OpenAI-compatible endpoint that plays fixed turns and
-// records each request, so a test can see what the server sent the model.
+// records each request, so a test can see what the server sent the model. A
+// turn written as a whole completion is sent as one when the request does not
+// stream, and as the stream a real endpoint sends for it when it does; a turn
+// already written as SSE is sent as is.
 type scriptedLLM struct {
 	mu    sync.Mutex
 	turns []string
@@ -41,7 +44,47 @@ func (s *scriptedLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unexpected", http.StatusInternalServerError)
 		return
 	}
-	_, _ = w.Write([]byte(s.turns[n-1]))
+	turn := s.turns[n-1]
+	if req.Stream && strings.HasPrefix(turn, "{") {
+		turn = streamedCompletion(turn)
+	}
+	_, _ = w.Write([]byte(turn))
+}
+
+// streamedCompletion is a whole chat completion as an endpoint streams it:
+// the content and each tool call as deltas, the finish reason, a usage chunk
+// with no choices, then [DONE].
+func streamedCompletion(whole string) string {
+	var cr aihelper.ChatResponse
+	if err := json.Unmarshal([]byte(whole), &cr); err != nil || len(cr.Choices) == 0 {
+		return whole
+	}
+	type call struct {
+		Index int `json:"index"`
+		aihelper.ToolCall
+	}
+	type delta struct {
+		Role      string `json:"role,omitempty"`
+		Content   string `json:"content,omitempty"`
+		ToolCalls []call `json:"tool_calls,omitempty"`
+	}
+	type choice struct {
+		Delta        delta   `json:"delta"`
+		FinishReason *string `json:"finish_reason"`
+	}
+	frame := func(v any) string { raw, _ := json.Marshal(v); return "data: " + string(raw) + "\n\n" }
+	c := cr.Choices[0]
+	d := delta{Role: "assistant", Content: c.Message.Content}
+	for i, tc := range c.Message.ToolCalls {
+		d.ToolCalls = append(d.ToolCalls, call{Index: i, ToolCall: tc})
+	}
+	finish := c.FinishReason
+	var b strings.Builder
+	b.WriteString(frame(map[string]any{"choices": []choice{{Delta: d}}}))
+	b.WriteString(frame(map[string]any{"choices": []choice{{FinishReason: &finish}}}))
+	b.WriteString(frame(map[string]any{"choices": []choice{}, "usage": cr.Usage}))
+	b.WriteString("data: [DONE]\n\n")
+	return b.String()
 }
 
 func toolCallTurn(name, args string) string {

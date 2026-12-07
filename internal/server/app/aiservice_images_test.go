@@ -27,6 +27,14 @@ func (l *rawLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	l.mu.Lock()
 	l.bodies = append(l.bodies, raw)
 	l.mu.Unlock()
+	var req struct {
+		Stream bool `json:"stream"`
+	}
+	_ = json.Unmarshal(raw, &req)
+	if req.Stream {
+		_, _ = w.Write([]byte(streamedCompletion(finalTurn)))
+		return
+	}
 	_, _ = w.Write([]byte(finalTurn))
 }
 
