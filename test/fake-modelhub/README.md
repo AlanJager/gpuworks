@@ -66,8 +66,12 @@ as a Hugging Face login; any other `Authorization` gets the Hub's 401 for a bad
 token. When LFS files are on another hostname (`--lfs-url`), LFS objects refuse
 a request carrying `Authorization` (400), as the CDN's signed URLs do; on the
 hub's own hostname a client carries the login across the redirect and they take
-it. The platform sends a token only over https, so `--tokens` is for clients
-that call the hub directly, not for registration or download through it.
+it. The platform sends a stored token only over https, so the platform's token
+path needs `--tls-cert` (see "Over https with a login" below). `--private`
+makes every Hugging Face repository need one of the tokens, as a private or
+gated repository does: without one it answers as a missing repository does
+(401 anonymously). `/api/whoami-v2` answers a token check: the account for a
+token in `--tokens`, the Hub's 401 for any other.
 
 `--lfs-listen ADDR` serves LFS files on a second address and redirects to it,
 as the Hub redirects to its CDN's host; `--lfs-url URL` is how clients reach
@@ -85,4 +89,45 @@ status in the site's error shape; `{"path": "/lfs-files/", "truncate_after":
 1048576, "count": 1}` sends the real answer but drops the connection after
 that many body bytes. `DELETE /_fake/faults` clears them. The downloader's
 one-byte range probe counts as a request, so a cut meant for the transfer
-needs one use more. Gated and private repositories are not modelled.
+needs one use more. Gated repositories' access requests are not modelled.
+
+## Over https with a login
+
+`cert` issues a certificate for the names and addresses clients reach the hub
+(and its LFS address) at, from a CA it creates in the same directory on the
+first run and reuses afterwards, so a host that trusts `ca.pem` once trusts
+every later certificate from that directory:
+
+```sh
+./fake-modelhub cert  --dir /srv/fake-hub-tls --hosts hub.example,192.0.2.10
+./fake-modelhub serve --root /srv/fake-hub --listen 0.0.0.0:8890 \
+    --tls-cert /srv/fake-hub-tls/cert.pem --tls-key /srv/fake-hub-tls/key.pem \
+    --tokens hf_fixture_token --private \
+    [--lfs-listen 0.0.0.0:8892 --lfs-url https://hub.example:8892]
+```
+
+Both listeners then serve https and the redirect names `https://`. Keep
+`ca-key.pem` on the machine that runs `cert`; only `ca.pem` goes to other hosts.
+
+Every server member and every agent node that reads from the hub has to trust
+`ca.pem`; they read the system trust store when they start, so restart them
+after adding it:
+
+```sh
+# Debian, Ubuntu
+cp ca.pem /usr/local/share/ca-certificates/fake-modelhub.crt && update-ca-certificates
+# RHEL, Rocky, openEuler
+cp ca.pem /etc/pki/ca-trust/source/anchors/fake-modelhub.pem && update-ca-trust
+```
+
+On the platform, the site rules name the hub with `https://<host>:8890`, and
+the token is a login for that host (`POST /api/v1/pull/credentials`):
+
+```json
+{"host": "hub.example:8890", "secret": "hf_fixture_token"}
+```
+
+The login applies to its own host only, so it is the hub's host and port, not
+`huggingface.co`. `POST /api/v1/pull/credentials/{id}/test` checks it against
+`/api/whoami-v2`. With `--private`, registering `gpuworks-fixture/tiny-qwen3`
+without the login is refused as denied, and with it registers and downloads.

@@ -36,8 +36,12 @@ type hub struct {
 	// tokens are the Hugging Face tokens taken as a login; any other
 	// Authorization is refused as the Hub refuses a bad token.
 	tokens map[string]bool
-	faults faultQueue
-	log    *accessLog
+	// private makes every Hugging Face repository need one of tokens, as a
+	// private or gated repository does: without one it answers as a missing
+	// repository does.
+	private bool
+	faults  faultQueue
+	log     *accessLog
 }
 
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +78,8 @@ func (h *hub) route(w http.ResponseWriter, r *http.Request) {
 		h.modelScopeAPI(w, r, segs[3:])
 	case len(segs) >= 5 && segs[0] == "models" && segs[3] == "resolve":
 		h.modelScopeResolve(w, r, segs[1]+"/"+segs[2], segs[4], segs[5:])
+	case len(segs) == 2 && segs[0] == "api" && segs[1] == "whoami-v2":
+		h.hfWhoami(w, r)
 	case len(segs) >= 2 && segs[0] == "api" && segs[1] == "models":
 		h.hfAPI(w, r, segs[2:])
 	case len(segs) == 4 && segs[0] == "api" && (segs[1] == "organizations" || segs[1] == "users") && segs[3] == "avatar":

@@ -37,7 +37,7 @@ func (h *hub) hfRepo(w http.ResponseWriter, r *http.Request, id string) *reposit
 		hfError(w, http.StatusUnauthorized, "", "Invalid credentials in Authorization header")
 		return nil
 	}
-	if repo, ok := h.repos[id]; ok {
+	if repo, ok := h.repos[id]; ok && (!h.private || auth != "") {
 		return repo
 	}
 	if auth == "" {
@@ -46,6 +46,25 @@ func (h *hub) hfRepo(w http.ResponseWriter, r *http.Request, id string) *reposit
 		hfError(w, http.StatusNotFound, "RepoNotFound", "Repository not found")
 	}
 	return nil
+}
+
+// hfWhoami answers /api/whoami-v2, where a client checks a token: the
+// account behind a token it takes, the Hub's 401 for any other.
+func (h *hub) hfWhoami(w http.ResponseWriter, r *http.Request) {
+	auth := r.Header.Get("Authorization")
+	token, bearer := strings.CutPrefix(auth, "Bearer ")
+	switch {
+	case auth == "":
+		hfError(w, http.StatusUnauthorized, "", "Invalid username or password.")
+	case !bearer || !h.tokens[token]:
+		hfError(w, http.StatusUnauthorized, "", "Invalid credentials in Authorization header")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"type": "user", "id": "000000000000000000000001", "name": "fake-user", "fullname": "Fake User",
+			"isPro": false, "orgs": []any{},
+			"auth": map[string]any{"type": "access_token", "accessToken": map[string]any{"displayName": "fake-modelhub", "role": "read"}},
+		})
+	}
 }
 
 // hfRevision accepts the default branch and the full commit id.

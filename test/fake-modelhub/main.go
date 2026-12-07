@@ -4,14 +4,17 @@
 // platform's registration and download paths rely on. See README.md.
 //
 //	fake-modelhub seed  --root DIR
+//	fake-modelhub cert  --dir DIR --hosts NAME,IP,...
 //	fake-modelhub serve --root DIR [--listen ADDR] [--lfs-listen ADDR [--lfs-url URL]]
-//	                    [--tokens T1,T2] [--rate-limit-kib N] [--access-log FILE]
+//	                    [--tls-cert FILE --tls-key FILE] [--tokens T1,T2 [--private]]
+//	                    [--rate-limit-kib N] [--access-log FILE]
 //
 // It is test infrastructure and is not part of any release package.
 package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -36,7 +39,7 @@ func main() {
 
 func run(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: fake-modelhub seed|serve --root DIR [flags]")
+		return errors.New("usage: fake-modelhub seed|cert|serve [flags]")
 	}
 	switch args[0] {
 	case "seed":
@@ -54,10 +57,26 @@ func run(args []string, stdout io.Writer) error {
 		}
 		fmt.Fprintf(stdout, "seeded %s at %s\n", DefaultRepo, dir)
 		return nil
+	case "cert":
+		flags := flag.NewFlagSet("cert", flag.ContinueOnError)
+		dir := flags.String("dir", "", "directory for ca.pem, ca-key.pem, cert.pem and key.pem")
+		hosts := flags.String("hosts", "", "comma-separated names and IP addresses clients reach the hub (and its LFS address) at")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *dir == "" || len(splitHosts(*hosts)) == 0 {
+			return errors.New("cert: --dir and --hosts are required")
+		}
+		ca, err := issueCert(*dir, splitHosts(*hosts), time.Now())
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "certificate for %s in %s, signed by %s\n", strings.Join(splitHosts(*hosts), ", "), *dir, ca)
+		return nil
 	case "serve":
 		return serve(args[1:], stdout)
 	}
-	return fmt.Errorf("unknown command %q: use seed or serve", args[0])
+	return fmt.Errorf("unknown command %q: use seed, cert or serve", args[0])
 }
 
 func serve(args []string, stdout io.Writer) error {
@@ -69,6 +88,9 @@ func serve(args []string, stdout io.Writer) error {
 	lfsListen := flags.String("lfs-listen", "", "serve LFS files on this second address and redirect to it, as the Hub redirects to its CDN (default: the hub's own address)")
 	lfsURL := flags.String("lfs-url", "", "the address clients reach --lfs-listen at (default http://<lfs-listen>)")
 	tokens := flags.String("tokens", "", "comma-separated Hugging Face tokens taken as a login; any other Authorization is refused")
+	private := flags.Bool("private", false, "Hugging Face repositories need one of --tokens; without one they answer as a missing repository does")
+	tlsCert := flags.String("tls-cert", "", "serve https with this certificate (cert.pem from the cert command)")
+	tlsKey := flags.String("tls-key", "", "the certificate's key (key.pem)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -77,6 +99,16 @@ func serve(args []string, stdout io.Writer) error {
 	}
 	if *rateKiB < 0 {
 		return errors.New("serve: --rate-limit-kib must not be negative")
+	}
+	if (*tlsCert == "") != (*tlsKey == "") {
+		return errors.New("serve: --tls-cert and --tls-key go together")
+	}
+	if *private && strings.TrimSpace(*tokens) == "" {
+		return errors.New("serve: --private needs --tokens")
+	}
+	scheme := "http"
+	if *tlsCert != "" {
+		scheme = "https"
 	}
 	if *lfsURL != "" && *lfsListen == "" {
 		return errors.New("serve: --lfs-url needs --lfs-listen")
@@ -91,7 +123,7 @@ func serve(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	h := &hub{repos: repos, rateLimit: *rateKiB << 10, log: &accessLog{}, tokens: map[string]bool{}}
+	h := &hub{repos: repos, rateLimit: *rateKiB << 10, log: &accessLog{}, tokens: map[string]bool{}, private: *private}
 	for _, token := range strings.Split(*tokens, ",") {
 		if token = strings.TrimSpace(token); token != "" {
 			h.tokens[token] = true
@@ -113,6 +145,16 @@ func serve(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	var tlsConfig *tls.Config
+	if *tlsCert != "" {
+		cert, err := tls.LoadX509KeyPair(*tlsCert, *tlsKey)
+		if err != nil {
+			ln.Close()
+			return err
+		}
+		tlsConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		ln = tls.NewListener(ln, tlsConfig)
+	}
 	var servers []*http.Server
 	if *lfsListen != "" {
 		lfsLn, err := net.Listen("tcp", *lfsListen)
@@ -120,9 +162,12 @@ func serve(args []string, stdout io.Writer) error {
 			ln.Close()
 			return err
 		}
+		if tlsConfig != nil {
+			lfsLn = tls.NewListener(lfsLn, tlsConfig)
+		}
 		h.lfsBase = strings.TrimRight(*lfsURL, "/")
 		if h.lfsBase == "" {
-			h.lfsBase = "http://" + lfsLn.Addr().String()
+			h.lfsBase = scheme + "://" + lfsLn.Addr().String()
 		}
 		h.lfsRefusesAuth = otherHostname(*listen, h.lfsBase)
 		lfsSrv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
@@ -138,7 +183,7 @@ func serve(args []string, stdout io.Writer) error {
 	for _, id := range ids {
 		fmt.Fprintf(stdout, "repository %s commit %s files %d\n", id, repos[id].Commit, len(repos[id].Files))
 	}
-	fmt.Fprintf(stdout, "serving http://%s\n", ln.Addr())
+	fmt.Fprintf(stdout, "serving %s://%s\n", scheme, ln.Addr())
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	servers = append(servers, srv)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
