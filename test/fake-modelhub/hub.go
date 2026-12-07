@@ -27,11 +27,12 @@ type hub struct {
 	// as the Hub redirects them to its CDN's host; empty keeps them on the
 	// hub's own address.
 	lfsBase string
-	// reachedAt holds the hostnames the hub's own routes were reached at.
-	// An HTTP client carries Authorization across a redirect to the same
-	// hostname (whatever the port) and drops it for another one, so an LFS
-	// object refuses a login only on a hostname the hub was not reached at:
-	// the CDN's case, where the Hub's signed URLs refuse one.
+	// reachedAt holds the hostnames LFS redirects were issued from. An HTTP
+	// client carries Authorization across a redirect to the same hostname
+	// (whatever the port) and drops it for another one, so an LFS object
+	// refuses a login only on a hostname no redirect came from: the CDN's
+	// case, where the Hub's signed URLs refuse one. Only the redirect counts,
+	// so a probe of the LFS address under its own name does not make it one.
 	reachedAt sync.Map
 	// tokens are the Hugging Face tokens taken as a login; any other
 	// Authorization is refused as the Hub refuses a bad token.
@@ -73,9 +74,6 @@ func (h *hub) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	segs := splitPath(r.URL.Path)
-	if len(segs) == 0 || segs[0] != "lfs-files" {
-		h.reachedAt.Store(hostname(r.Host), true)
-	}
 	switch {
 	case len(segs) >= 3 && segs[0] == "api" && segs[1] == "v1" && segs[2] == "models":
 		h.modelScopeAPI(w, r, segs[3:])

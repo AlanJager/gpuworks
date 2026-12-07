@@ -119,7 +119,7 @@ func lfsReads(t *testing.T, path string) (withLogin, withoutLogin, refused int) 
 // download all carry it, and a private repository answers only with it; the
 // same calls without the login are refused as the Hub refuses them.
 func TestTokenPathOverTLS(t *testing.T) {
-	port, _, accessLog, repo, client := startTLSHub(t)
+	port, lfsBase, accessLog, repo, client := startTLSHub(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	shard := repo.byPath["model-00001-of-00002.safetensors"]
@@ -194,6 +194,20 @@ func TestTokenPathOverTLS(t *testing.T) {
 				t.Fatalf("hub at %s: LFS reads with a login %d -> %d, refused %d; want the login carried only to the same hostname, nothing refused", name, before, after, refused)
 			}
 		})
+	}
+
+	// A probe of the LFS listener under a name of its own (lfs.test, which
+	// no resolve was reached at) does not make that name the hub's: a login
+	// sent there directly is still refused.
+	lfsName := map[string]string{"Host": "lfs.test"}
+	resp, _ := get(t, client, http.MethodGet, lfsBase+"/", lfsName)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET / on the LFS listener = %d, want 404", resp.StatusCode)
+	}
+	resp, body := get(t, client, http.MethodGet, lfsBase+"/lfs-files/"+DefaultRepo+"/"+shard.SHA256,
+		map[string]string{"Host": "lfs.test", "Authorization": "Bearer hf_valid"})
+	if resp.StatusCode != http.StatusBadRequest || string(body) != `{"error":"Only one auth mechanism allowed"}` {
+		t.Fatalf("a login sent straight to the LFS listener as lfs.test = %d %.80q, want 400", resp.StatusCode, body)
 	}
 
 	// A host that has not trusted the CA cannot reach the hub at all.

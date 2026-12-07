@@ -66,8 +66,8 @@ as a Hugging Face login; any other `Authorization` gets the Hub's 401 for a bad
 token. An HTTP client carries `Authorization` across a redirect to the same
 hostname (whatever the port) and drops it for another one, so an LFS object
 refuses a request carrying it (400, as the CDN's signed URLs do) only on a
-hostname the hub itself was not reached at; on the hub's own hostname it takes
-it. The platform sends a stored token only over https, so the platform's token
+hostname no LFS redirect was issued from; on the hostname of the resolve that
+redirected it takes it. The platform sends a stored token only over https, so the platform's token
 path needs `--tls-cert` (see "Over https with a login" below). `--private`
 makes every Hugging Face repository need one of the tokens, as a private
 repository does: without one it answers as a missing repository does

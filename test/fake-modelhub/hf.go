@@ -226,6 +226,7 @@ func (h *hub) hfResolve(w http.ResponseWriter, r *http.Request, id, revision str
 		if h.lfsBase != "" {
 			location = h.lfsBase + "/lfs-files/" + repo.ID + "/" + file.SHA256
 		}
+		h.reachedAt.Store(hostname(r.Host), true)
 		body := "Found. Redirecting to " + location
 		w.Header().Set("Location", location)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -240,8 +241,8 @@ func (h *hub) hfResolve(w http.ResponseWriter, r *http.Request, id, revision str
 }
 
 // lfsObject serves an LFS object by its digest, the redirect target above.
-// Like a CDN's signed URL it takes no Authorization on a hostname the hub
-// was not reached at (see reachedAt).
+// Like a CDN's signed URL it takes no Authorization on a hostname no
+// redirect came from (see reachedAt).
 func (h *hub) lfsObject(w http.ResponseWriter, r *http.Request, id, digest string) {
 	if _, hub := h.reachedAt.Load(hostname(r.Host)); !hub && r.Header.Get("Authorization") != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Only one auth mechanism allowed"})
