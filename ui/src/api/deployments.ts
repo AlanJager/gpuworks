@@ -191,6 +191,11 @@ export interface Deployment {
   // restart_requested_at is set while a rolling restart replaces the
   // replicas one at a time.
   restart_requested_at?: string;
+  // launch_config_changed_at is when an edit last changed what a launch
+  // reads; outdated_instances is how many instances still run the earlier
+  // configuration, which a restart replaces. Both absent when nothing lags.
+  launch_config_changed_at?: string;
+  outdated_instances?: number;
   // units lists a multi-node deployment's replicas (leader and follower
   // nodes, spent retry budget); scaleReplicas({units}) replaces the list.
   units?: DeploymentPdUnit[];
@@ -288,6 +293,10 @@ export interface DeploymentEditPlan {
   default_apply: DeploymentEditApply;
   can_start: boolean;
   can_wake: boolean;
+  // outdated_instances is how many instances ran an earlier configuration
+  // before the edit; while it is above zero the plan offers rolling or all
+  // even when nothing changed, with none still the default.
+  outdated_instances?: number;
   // apply_note names why the apply options are narrower than the state
   // alone allows: "partition_change" (dGPU on/off or another backend).
   apply_note?: "partition_change";

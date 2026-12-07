@@ -1096,6 +1096,7 @@ const importBody = {
   原因参数包含各类计数、最多 3 台最接近的候选及拒绝原因；每个等待超时窗口最多记录一次。
 - `placement_mode` 只在多机与 PD 部署出现：`auto` 表示节点由平台挑选（创建时按空闲卡挑，单元启动时放不下再换），`manual` 表示节点是运维写的；升级前已有的部署都是 `manual`。单机部署不带这个字段，它的放置写在节点条件里（`GET /deployments/{id}/draft` 的 `placement_mode` 与 `node_uuid`）。
 - `max_replicas` 是调整副本数的上限；`restart_requested_at` 只在滚动重启进行中出现。
+- `launch_config_changed_at` 是最近一次 `restart` 层编辑写入配置的时间，从未有过时省略。`outdated_instances` 是仍在运行这之前配置的实例数（创建早于它且不在退役中，睡眠中与失败未移除的实例都算），0 时省略；`instances[]` 里这样的实例带 `launch_config_outdated: true`，否则省略。用 `apply: "none"` 保存的配置要等实例被替换才生效，替换方式见[编辑部署](#编辑部署)与[重启策略](#重启策略)。
 - 普通部署的 `retry_exhausted{index,failed_attempts,last_failure,last_runtime_failure}` 指出耗尽重试次数的副本，可用 `units/retry` 重试；`last_runtime_failure` 是最新一次失败尝试的结构化原因（形状同实例的 `runtime_failure`，界面按它的码显示），`last_failure` 是它的英文 fallback，旧行没有结构化原因时只有 `last_failure`；多机部署的 `units[]` 给出各副本 leader 与 `followers[]`。调整方式见[普通部署的副本调整](#普通部署的副本调整)。
 
 请求示例见[查询一个部署的详情](api-conventions.md#3-查询一个部署的详情)。
@@ -1179,6 +1180,7 @@ const importBody = {
 | `changes[]` | 逐字段的变化 `{field, layer, from, to}`，字段名同请求（启动参数为 `quick_params.<key>`，容器参数为 `container_overrides.<key>`）。环境变量逐个列出为 `container_overrides.env.<NAME>`，只带 `masked: true`，不带取值 |
 | `changes[].layer` | `live`：立即生效（副本数、路由、健康检查、分词、启动超时、节点条件与放置策略）；`restart`：实例启动时读取（启动参数、额外参数、镜像、容器参数、并行度、休眠能力、dGPU 配额），运行中的实例在被替换前保持旧值 |
 | `restart` | 是否有 `restart` 层的变化 |
+| `outdated_instances` | 编辑之前仍在运行更早配置的实例数（同部署详情的同名字段），0 时省略 |
 | `apply_options`、`default_apply` | 当前状态下可选的生效方式与默认值，见下表 |
 | `can_start` | 部署已停止，可随编辑启动（`start: true`） |
 | `can_wake` | 部署处于睡眠命令下，可随 `apply: "all"` 一并撤销（`wake: true`），替换出的实例醒着启动 |
@@ -1197,11 +1199,11 @@ const importBody = {
 - `all` 立即替换全部实例，期间服务中断，失败的尝试同样退役。
 - `none` 只写入配置，实例下次启动时生效。
 - 改变分区形态时，旧实例要全部退出后新实例才能启动（dGPU 的缓存与卡上占用按实例记录，新旧两代不能同时存在），所以不能滚动替换，服务会中断到新实例就绪；只调整 dGPU 显存大小不算改变分区形态，可以滚动。
-- 没有变化或只有 `live` 层变化时不重启任何实例，`apply` 只能省略或为 `none`。
+- 没有变化或只有 `live` 层变化时，若没有实例落后（`outdated_instances` 为 0），`apply` 只能省略或为 `none`。有实例仍在运行更早的配置时，按部署状态给出同上表的选项（分区形态那一行除外），但默认仍是 `none`：要替换，必须显式写 `rolling` 或 `all`，省略 `apply` 不会重启；替换的是全部副本，已经跟上的副本也一起替换，与重启接口相同。
 
 `apply` 不在 `apply_options` 中、`start` 用于未停止的部署、`wake` 不在睡眠命令下或未配合 `all`，均 400 `DEPLOYMENT_EDIT_APPLY_INVALID`（`params.apply`、`params.options`）；没有任何变化的编辑同样按这条检查。
 
-不带 `dry_run` 时在一个事务里写入配置、节点条件和生效方式，返回 200 `{"plan": {...}, "deployment": {...}}`，`plan.revision` 为编辑后的新 revision。没有任何变化时直接返回，不写入、不记录；已停止的部署带 `start: true` 时照常启动，同样不记录编辑。
+不带 `dry_run` 时在一个事务里写入配置、节点条件和生效方式，返回 200 `{"plan": {...}, "deployment": {...}}`，`plan.revision` 为编辑后的新 revision。没有任何变化、也不替换实例时直接返回，不写入、不记录；没有变化但替换落后实例时不记录编辑，按重启接口的方式记 `DEPLOYMENT_RESTARTED{instances}`（`all`）或 `DEPLOYMENT_ROLLING_RESTARTED{replicas}`（`rolling`）；已停止的部署带 `start: true` 时照常启动，同样不记录编辑。
 
 冲突与限制：
 

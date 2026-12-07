@@ -234,7 +234,7 @@ func TestEditOfAnAlreadyMismatchedDeployment(t *testing.T) {
 	}
 	stale := *read
 	stale.Placement = `{"gpus":[0,1],"tp":2}`
-	if err := st.EditDeployment(read, reqs, store.DeploymentEdit{Next: &stale, Apply: store.EditApplyNone}); err != nil {
+	if _, err := st.EditDeployment(read, reqs, store.DeploymentEdit{Next: &stale, Apply: store.EditApplyNone}); err != nil {
 		t.Fatal(err)
 	}
 

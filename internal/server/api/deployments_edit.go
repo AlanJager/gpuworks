@@ -72,7 +72,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	changes := deploymentChanges(a.d.Store, dep, reqs, next, nextReqs)
-	plan, err := a.deploymentEditPlan(dep, changes, draft.Revision, partitionReshaped(dep, next))
+	plan, err := a.deploymentEditPlan(dep, next, changes, draft.Revision)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -84,7 +84,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 	// How the edit asks to reach the instances is judged whether or not it
 	// changes anything: an apply, wake or start the plan does not offer is
 	// refused, not answered as a no-op (GWKS-593).
-	edit, refusal := editApply(plan, body)
+	edit, refusal := deployment.EditApply(plan, body)
 	if refusal != nil {
 		writeErr(w, http.StatusBadRequest, refusal)
 		return
@@ -97,7 +97,10 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if len(changes) == 0 && !edit.Start {
+	// Nothing changed and nothing to start or replace: there is nothing to
+	// write. With instances on an earlier configuration, an apply of rolling
+	// or all with no change replaces them (ADR 0128).
+	if len(changes) == 0 && !edit.Start && edit.Apply == store.EditApplyNone {
 		writeJSON(w, http.StatusOK, dto.DeploymentEditResult{Plan: plan, Deployment: a.deploymentDTO(dep, true)})
 		return
 	}
@@ -107,11 +110,25 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Nothing changed and instances on an earlier configuration are replaced:
+	// that is a restart, recorded as the restart endpoint records it (ADR
+	// 0128). A rolling one records the replicas it replaces, counted before
+	// the write as the endpoint counts them.
+	restartOnly := len(changes) == 0 && edit.Apply != store.EditApplyNone
+	rollingReplicas := 0
+	if restartOnly && edit.Apply == store.EditApplyRolling {
+		var err error
+		if rollingReplicas, err = a.rollingRestartReplicas(dep); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	edit.Next = next
 	if !sameRequirementSets(reqs, nextReqs) {
 		edit.Requirements = nextReqs
 	}
-	if err := a.d.Store.EditDeployment(dep, reqs, edit); err != nil {
+	retired, err := a.d.Store.EditDeployment(dep, reqs, edit)
+	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrStateChanged):
 			writeProductError(w, http.StatusConflict, ErrorDeploymentChanged, "the deployment changed while the edit was written; read the draft again", nil)
@@ -121,6 +138,12 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err)
 		}
 		return
+	}
+	switch {
+	case restartOnly && edit.Apply == store.EditApplyAll:
+		a.operatorEvent(r, dep.ID, store.EventDeploymentRestarted, map[string]any{"instances": retired})
+	case restartOnly:
+		a.operatorEvent(r, dep.ID, store.EventDeploymentRollingRestarted, map[string]any{"replicas": rollingReplicas})
 	}
 	if len(changes) > 0 {
 		// A start with nothing changed is no edit to record.
