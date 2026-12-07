@@ -1,0 +1,98 @@
+package deploy
+
+import (
+	"slices"
+	"strings"
+
+	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/server/messages"
+)
+
+// EnvHostAccess lists the environment keys of ADR 0129 decision 8 that are
+// judged like host access, in key order: a vendor's device switch turned on
+// (refused unless the platform setting allows host access), and a
+// platform-owned key with a value (refused whatever the setting says). A
+// switch left at its off value, or a key left empty, takes nothing. The
+// key of an item is its name and value, so an edit keeps the same setting
+// and nothing else.
+func EnvHostAccess(env map[string]string) []HostAccess {
+	var items []HostAccess
+	for _, name := range sortedEnvKeys(env) {
+		declared, ok := accelerator.RuntimeEnvOf(name)
+		if !ok {
+			continue
+		}
+		value := strings.TrimSpace(env[name])
+		switch declared.Class {
+		case accelerator.RuntimeEnvDeviceSwitch:
+			if value == "" || strings.EqualFold(value, declared.Off) {
+				continue
+			}
+			items = append(items, HostAccess{EnvKey: name, key: "env:" + name + "=" + value})
+		case accelerator.RuntimeEnvPlatformOwned:
+			if value == "" {
+				continue
+			}
+			items = append(items, HostAccess{EnvKey: name, Owned: true, key: "env:" + name + "=" + value})
+		}
+	}
+	return items
+}
+
+// RuntimeEnvWarnings names, in key order, the environment keys of ADR 0129
+// decision 8 that are accepted but do not do what they say: a card
+// selection key, which the agent makes unread at every start, and a
+// runtime option, which chooses among what the node's administrator set up
+// for the runtime. Either layer, template or deployment, gets them.
+func RuntimeEnvWarnings(env map[string]string) []messages.Warning {
+	var warnings []messages.Warning
+	for _, name := range sortedEnvKeys(env) {
+		declared, ok := accelerator.RuntimeEnvOf(name)
+		if !ok {
+			continue
+		}
+		switch declared.Class {
+		case accelerator.RuntimeEnvCardSelection:
+			warnings = append(warnings, messages.NewWarning(messages.WarningEnvIgnored, map[string]any{"key": name}))
+		case accelerator.RuntimeEnvRuntimeOption:
+			warnings = append(warnings, messages.NewWarning(messages.WarningEnvVendorRuntimeOption, map[string]any{"key": name}))
+		}
+	}
+	return warnings
+}
+
+// DockerArgAnnotationWarnings names each --annotation among docker args. It
+// is outside the closed set of ADR 0129 decision 2 by the product owner's
+// choice and only warned about: a runtime that reads annotations (the
+// NVIDIA runtime, containerd's CRI, crun, kata) can be handed devices the
+// platform did not grant through one.
+func DockerArgAnnotationWarnings(args []string) []messages.Warning {
+	var warnings []messages.Warning
+	for index, arg := range args {
+		token := strings.TrimSpace(arg)
+		if dockerOptionName(token) != "--annotation" {
+			continue
+		}
+		// The annotation is named with its value, wherever it is written.
+		if _, inline := writtenOptionValue(token); !inline && index+1 < len(args) {
+			token += " " + strings.TrimSpace(args[index+1])
+		}
+		warnings = append(warnings, messages.NewWarning(messages.WarningDockerArgAnnotation, map[string]any{"arg": token}))
+	}
+	return warnings
+}
+
+// LaunchLayerWarnings are the warnings one layer's own environment and
+// docker args get whoever wrote them (ADR 0129 decisions 2 and 8).
+func LaunchLayerWarnings(env map[string]string, dockerArgs []string) []messages.Warning {
+	return append(RuntimeEnvWarnings(env), DockerArgAnnotationWarnings(dockerArgs)...)
+}
+
+func sortedEnvKeys(env map[string]string) []string {
+	keys := make([]string, 0, len(env))
+	for key := range env {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	return keys
+}

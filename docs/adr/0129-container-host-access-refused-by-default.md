@@ -94,7 +94,7 @@
    |---|---|---|---|
    | 选卡 | NVIDIA 的 `NVIDIA_VISIBLE_DEVICES`；海光的 `HCU_VISIBLE_DEVICES`、`VHCU_VISIBLE_DEVICES`；AMD 的 `AMD_VISIBLE_DEVICES` 与 `DOCKER_RESOURCE_` 开头的键；昇腾的 `ASCEND_VISIBLE_DEVICES` | 接受，评估警告「会被忽略」（`ENV_IGNORED`，参数 `key`） | 每次启动由平台写值，部署、模板、镜像写的都被覆盖：NVIDIA 在 docker 与 nerdctl 上写 `NVIDIA_VISIBLE_DEVICES=void`（显卡由 `--gpus` 授予，docker 把它的值追加在最后）；按 `--device` 授卡的厂商（海光、AMD，以及 nerdctl 上的昇腾）固定使用普通运行时（`runc`），节点的默认运行时是厂商运行时也不读这些键，与昆仑相同 |
    | 设备开关 | NVIDIA 的 `NVIDIA_MOFED`、`NVIDIA_GDS`、`NVIDIA_NVSWITCH`、`NVIDIA_GDRCOPY`、`NVIDIA_IMEX_CHANNELS` | 并入决策 4 的开关：关闭时拒绝（`ENV_HOST_ACCESS_REFUSED`，参数 `key`），打开时接受并警告（`ENV_HOST_ACCESS`） | 启动配置里没有这个键时写关闭值（`disabled`，IMEX 写 `void`），盖掉镜像自带的；启动配置里有的（模板写的，或者经开关放行、或者存量沿用的部署值）照用 |
-   | 运行时选项（第一档） | 昇腾的 `ASCEND_VNPU_SPECS`（在宿主机上切出 vNPU）、`ASCEND_RUNTIME_OPTIONS`（`VIRTUAL`、`NODRV` 改变挂进来的东西） | 拒绝，没有开关（`ENV_PLATFORM_OWNED_REFUSED`，参数 `key`） | 启动配置里没有这个键时写空值，盖掉镜像自带的 |
+   | 运行时选项（第一档） | 昇腾的 `ASCEND_VNPU_SPECS`（在宿主机上切出 vNPU）、`ASCEND_RUNTIME_OPTIONS`（`VIRTUAL`、`NODRV` 改变挂进来的东西） | 拒绝，没有开关（`ENV_PLATFORM_OWNED_REFUSED`，参数 `key`）；模板层写的和编辑时沿用的只警告（`ENV_PLATFORM_OWNED`） | 启动配置里没有这个键时写空值，盖掉镜像自带的 |
    | 运行时选项（第二档） | 昇腾的 `ASCEND_RUNTIME_MOUNTS`、`ASCEND_ALLOW_LINK` | 接受，评估警告（`ENV_VENDOR_RUNTIME_OPTION`，参数 `key`）：挂载清单本身由节点管理员放在 `/etc/ascend-docker-runtime.d/` | 不改 |
 
    - Kubernetes 上不写 `NVIDIA_VISIBLE_DEVICES=void`，这不是遗漏：pod 里没有 `--gpus`，所选的卡就写在这个变量里交给节点的 NVIDIA 运行时，写 `void` 会让 pod 一张卡都拿不到；部署自己写的值同样被所选的卡覆盖（工作负载自己写的 `void`/`none` 保留）。固定普通运行时在 pod 里也不写，kubelet 的默认运行时本来就是普通的。
@@ -118,4 +118,4 @@
 - 默认设置下，成员和管理员都不能再在部署自己的 `docker_args` 或挂载里写决策 2、3 的项。需要的站点由平台管理员打开 `container_host_access`。
 - 已有的这类部署照常运行；编辑可以保留，克隆被拒绝，直到管理员打开开关。
 - 新增四个码，两个旧警告码不再产生。文档要改的有：[部署启动参数来源](../reference/deployment-launch-sources.md)「docker 参数里不允许的项」、[推理模板规范](../reference/inference-catalog-spec.md)的 `docker_args` 一行、[安全](../reference/security.md)、[API 参考](../reference/api.md)的安全设置一行（随后 `make api-docs`）、[控制台导览](../reference/web-ui-tour.md)的安全卡片，以及各页的英文译本。
-- 修订（决策 8、决策 2 最后一条）新增 `ENV_HOST_ACCESS_REFUSED`、`ENV_PLATFORM_OWNED_REFUSED` 两个拒绝码和 `ENV_HOST_ACCESS`、`ENV_IGNORED`、`ENV_VENDOR_RUNTIME_OPTION`、`DOCKER_ARG_ANNOTATION` 四个警告码；部署里写选卡变量的，下次启动起只看到平台授予的卡。
+- 修订（决策 8、决策 2 最后一条）新增 `ENV_HOST_ACCESS_REFUSED`、`ENV_PLATFORM_OWNED_REFUSED` 两个拒绝码和 `ENV_HOST_ACCESS`、`ENV_PLATFORM_OWNED`、`ENV_IGNORED`、`ENV_VENDOR_RUNTIME_OPTION`、`DOCKER_ARG_ANNOTATION` 五个警告码；部署里写选卡变量的，下次启动起只看到平台授予的卡。

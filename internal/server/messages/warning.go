@@ -104,6 +104,29 @@ const (
 	// host_path, protected. Its refusal is
 	// ErrorMountHostPathHostAccessRefused.
 	WarningMountHostPathHostAccess = "MOUNT_HOST_PATH_HOST_ACCESS"
+	// WarningEnvHostAccess: an environment key turns on a vendor runtime's
+	// device switch (ADR 0129 decision 8), accepted the same ways as
+	// WarningDockerArgHostAccess. Params: key. Its refusal is
+	// ErrorEnvHostAccessRefused.
+	WarningEnvHostAccess = "ENV_HOST_ACCESS"
+	// WarningEnvPlatformOwned: an environment key the platform owns (ADR
+	// 0129 decision 8) is accepted because the template layer states it or
+	// an edit keeps what the deployment already states. Params: key. Its
+	// refusal is ErrorEnvPlatformOwnedRefused.
+	WarningEnvPlatformOwned = "ENV_PLATFORM_OWNED"
+	// WarningEnvIgnored: an environment key picks the cards a vendor's
+	// runtime hands over, which the platform alone decides; the agent makes
+	// it unread at every start (ADR 0129 decision 8). Params: key.
+	WarningEnvIgnored = "ENV_IGNORED"
+	// WarningEnvVendorRuntimeOption: an environment key chooses among what
+	// the node's administrator set up for the vendor's runtime, such as
+	// extra mount lists (ADR 0129 decision 8). Params: key.
+	WarningEnvVendorRuntimeOption = "ENV_VENDOR_RUNTIME_OPTION"
+	// WarningDockerArgAnnotation: a docker arg states an OCI annotation,
+	// which a runtime that reads annotations can turn into devices the
+	// platform did not grant (ADR 0129 decision 2). Params: arg (the token
+	// as written).
+	WarningDockerArgAnnotation = "DOCKER_ARG_ANNOTATION"
 	// Container CPU and memory limit warnings (ADR 0121; their error
 	// siblings are in container_resources.go).
 	// WarningContainerMemoryLimitTight: the memory limit {limit_gib} GiB

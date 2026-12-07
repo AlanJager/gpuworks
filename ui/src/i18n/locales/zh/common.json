@@ -253,6 +253,8 @@
     "TELEMETRY_TRACE_LINK_INVALID": "Trace 链接需是含 {trace_id} 的 http(s) 地址。",
     "DOCKER_ARG_HOST_ACCESS_REFUSED": "{{arg}} 会让容器取得节点本身的访问权限（{{option}}），平台默认拒绝。请去掉这一项，或请平台管理员在「设置 → 安全」中允许容器取得宿主访问。",
     "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "挂载宿主路径 {{host_path}} 会把节点的 {{protected}} 交给容器，平台默认拒绝。请换一个目录，或请平台管理员在「设置 → 安全」中允许容器取得宿主访问。",
+    "ENV_HOST_ACCESS_REFUSED": "{{key}} 会把授予的卡之外的节点设备交给容器，平台默认拒绝。请去掉这一项，或请平台管理员在「设置 → 安全」中允许容器取得宿主访问。",
+    "ENV_PLATFORM_OWNED_REFUSED": "{{key}} 会让容器运行时改变节点或挂载的内容，只能由平台设置。请去掉这一项。",
     "DOCKER_ARG_PLATFORM_MANAGED": "{{arg}} 不能写在 Docker 参数里：{{option}} 由平台设置（容器名称与生命周期、网络与端口、调度分配的 GPU）。",
     "DOCKER_ARG_USE_SHM_FIELD": "{{arg}} 不能写在 Docker 参数里，请在「共享内存（/dev/shm）」中设置大小。",
     "DOCKER_ARG_USE_ENV_FIELD": "{{arg}} 不能写在 Docker 参数里，请在「环境变量」中添加。",
