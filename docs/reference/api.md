@@ -2282,7 +2282,7 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 
 时间线会在**读取时合并连续重复事件**：同一实例内，`kind`、`code`、`state`、`phase` 都相同的连续记录，
 只返回最新的一条。因此，旧库里大量重复的进度上报会呈现为较少的状态里程碑。
-每条记录用 `instance_uuid` 标明所属实例（部署时间线混合各副本的记录时靠它区分）；部署自身的记录（如实例创建之前的调度结果）没有该字段。带 `code` 的记录用 `params` 承载详细值，不再重复下发 `data` 原文；早于 code 机制的历史记录仍带 `data`。进入 `failed` 的记录在 `params.failure` 带结构化失败原因（形状同实例的 `runtime_failure`），`params.detail` 仍是英文 fallback。
+每条记录用 `instance_uuid` 标明所属实例（部署时间线混合各副本的记录时靠它区分），并用 `node_uuid`、`node_name` 标明该实例所在的节点（`node_name` 只用于显示，节点已删除时取删除时的名字）。节点在写入记录时一并保存，实例删除后仍可查到；保存节点之前写入的旧记录，在实例仍存在时按实例当前所在节点补出，实例已删除的则不带节点。部署自身的记录（如实例创建之前的调度结果）这三个字段都没有。带 `code` 的记录用 `params` 承载详细值，不再重复下发 `data` 原文；早于 code 机制的历史记录仍带 `data`。进入 `failed` 的记录在 `params.failure` 带结构化失败原因（形状同实例的 `runtime_failure`），`params.detail` 仍是英文 fallback。
 
 
 | Method | Path | 说明 | 鉴权 |

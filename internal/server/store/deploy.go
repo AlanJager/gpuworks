@@ -461,7 +461,7 @@ func (s *Store) createInstance(tx *gorm.DB, i *Instance) (InstanceEvent, error) 
 	if err := markTenant(tx, tenant).Create(i).Error; err != nil {
 		return InstanceEvent{}, err
 	}
-	ev := InstanceEvent{InstanceID: i.ID, InstanceUUID: i.UUID, DeploymentID: i.DeploymentID}
+	ev := instanceEventOf(tx, i)
 	if err := addEventTo(tx, tenant, &ev, "state", instanceEventCreated, map[string]any{"state": i.State}); err != nil {
 		return InstanceEvent{}, err
 	}
@@ -698,7 +698,8 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 			return err
 		}
 		if rolledBack {
-			return addEventTo(tx, inst.TenantID, &InstanceEvent{InstanceID: inst.ID, InstanceUUID: inst.UUID, DeploymentID: inst.DeploymentID}, "sleep", instanceEventSleepResult, map[string]any{"result": "failed_rollback", "target": *st.SleepTarget, "actual": st.SleepLevel, "detail": st.Message})
+			ev := instanceEventOf(tx, inst)
+			return addEventTo(tx, inst.TenantID, &ev, "sleep", instanceEventSleepResult, map[string]any{"result": "failed_rollback", "target": *st.SleepTarget, "actual": st.SleepLevel, "detail": st.Message})
 		}
 		return nil
 	}); err != nil {
@@ -826,16 +827,15 @@ func deleteInstanceRecords(tx *gorm.DB, inst *Instance) ([]InstanceEvent, error)
 // stored as JSON in Data so old rows and old clients retain their Message/Data
 // contract without a bulk migration.
 //
-// The instance's UUID and deployment are copied onto the row. The row outlives
-// the instance, so it has to be readable without joining back to a table that
-// may no longer have the answer.
+// The instance's UUID, deployment and node are copied onto the row. The row
+// outlives the instance, so it has to be readable without joining back to a
+// table that may no longer have the answer.
 func (s *Store) AddInstanceEventCode(inst *Instance, kind, code string, params map[string]any) {
 	if inst == nil {
 		return
 	}
-	s.addEvent(inst.TenantID, &InstanceEvent{
-		InstanceID: inst.ID, InstanceUUID: inst.UUID, DeploymentID: inst.DeploymentID,
-	}, kind, code, params)
+	ev := instanceEventOf(s.db, inst)
+	s.addEvent(inst.TenantID, &ev, kind, code, params)
 }
 
 // AddDeploymentEventCode appends a timeline entry for a deployment that has no

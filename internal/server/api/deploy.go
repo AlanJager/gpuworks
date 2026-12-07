@@ -224,6 +224,12 @@ func (a *apiHandlers) instanceEventDTOs(t *store.TenantStore, evs []store.Instan
 	if err != nil {
 		return nil, err
 	}
+	nodes := make([]store.NodeRef, len(evs))
+	if a.d.Store != nil {
+		if nodes, err = a.d.Store.EventNodes(evs); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]dto.InstanceEvent, 0, len(evs))
 	for i, e := range evs {
 		raw := e.Data
@@ -236,7 +242,7 @@ func (a *apiHandlers) instanceEventDTOs(t *store.TenantStore, evs []store.Instan
 			eventRuntimeFailure(params[i], e.InstanceUUID, limits)
 		}
 		out = append(out, dto.InstanceEvent{
-			ID: e.ID, InstanceUUID: e.InstanceUUID, Kind: e.Kind, Code: e.Code, Params: params[i], Message: e.Message, Data: raw, CreatedAt: utcTime(e.CreatedAt),
+			ID: e.ID, InstanceUUID: e.InstanceUUID, NodeUUID: nodes[i].UUID, NodeName: nodes[i].Name, Kind: e.Kind, Code: e.Code, Params: params[i], Message: e.Message, Data: raw, CreatedAt: utcTime(e.CreatedAt),
 		})
 	}
 	return out, nil
