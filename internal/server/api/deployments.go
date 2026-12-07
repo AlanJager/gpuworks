@@ -43,6 +43,14 @@ func (a *apiHandlers) cloneDeployment(w http.ResponseWriter, r *http.Request) {
 	if !validateName(w, clone.Name) || !validateTextField(w, "served_name", clone.ServedName, deployment.MaxNameRunes) {
 		return
 	}
+	// A clone is a new deployment: host access the original states is
+	// judged by the security setting, not kept (ADR 0129 decision 6). The
+	// judgement reads only the store, so the clone route takes the service
+	// built without agent sessions (ADR 0126 decision 3).
+	if err := a.storeDeployments().CheckClonedHostAccess(original); err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
 	var created *store.Deployment
 	// The copy runs where the original may: its requirements are rows of
 	// their own, which copying the row does not carry.

@@ -251,6 +251,8 @@
     "TELEMETRY_HEADER_VALUE_REQUIRED": "Header {{name}} has no value yet; fill it in.",
     "TELEMETRY_SAMPLE_RATIO_INVALID": "The sample ratio must be between 0% and 100%.",
     "TELEMETRY_TRACE_LINK_INVALID": "The trace link must be an http(s) URL containing {trace_id}.",
+    "DOCKER_ARG_HOST_ACCESS_REFUSED": "{{arg}} gives the container access to the node itself ({{option}}), which the platform refuses by default. Remove it, or ask a platform administrator to allow host access for containers under Settings → Security.",
+    "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "Mounting the host path {{host_path}} gives the container the node's {{protected}}, which the platform refuses by default. Mount another directory, or ask a platform administrator to allow host access for containers under Settings → Security.",
     "DOCKER_ARG_PLATFORM_MANAGED": "{{arg}} cannot be set in Docker arguments: the platform sets {{option}} itself (container name and lifecycle, network and ports, and the GPUs the scheduler assigned).",
     "DOCKER_ARG_USE_SHM_FIELD": "{{arg}} cannot be set in Docker arguments. Set the size in the Shared memory (/dev/shm) field instead.",
     "DOCKER_ARG_USE_ENV_FIELD": "{{arg}} cannot be set in Docker arguments. Add the variable in the Environment variables rows instead.",

@@ -305,7 +305,31 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 评估接口一次给出全部不合规的项，挂在部署表单的 docker 参数或共享内存控件旁；创建接口返回 400。udocker 运行时只解析其中的 `--device`。
 模板档位的 `docker_args` 不合规会在导入时被拒绝，不会留到部署阶段才发现。
 
-`--privileged` 与 `--pid`（如 `--pid=host`）把主机交给容器：前者拿到全部设备，后者能看到并结束主机或其他容器的进程。它们不被拒绝，评估结果对模板层与部署自己写的每一处分别给出警告 `DOCKER_ARG_PRIVILEGED`、`DOCKER_ARG_SHARED_PID`。
+### 取得宿主访问的项
+
+部署自己写的 `docker_args` 与额外挂载里，下面这些项让容器取得节点本身的访问权限或绕过隔离（[ADR 0129](../adr/0129-container-host-access-refused-by-default.md)）。
+安全设置 `container_host_access`（默认关闭，只有平台管理员能改，见 [安全](security.md)）关闭时它们被拒绝；打开后照常接受，评估对每一项给出警告。
+
+| 项 | 什么时候算 |
+|---|---|
+| `--privileged` | 除了 `--privileged=false` |
+| `--pid` | 任何值 |
+| `--ipc` | `host`、`container:<名字>` |
+| `--uts`、`--userns`、`--cgroupns` | `host` |
+| `--cap-add` | docker 默认能力之外的任何能力，以及 `ALL`（大小写、`CAP_` 前缀不影响） |
+| `--security-opt` | 除了 `no-new-privileges` |
+| `--device`、`--device-cgroup-rule`、`--volumes-from`、`--cgroup-parent`、`--cidfile`、`--label-file` | 任何值 |
+| nerdctl 的 `--pidfile`、`--init-binary` | 任何值 |
+| nerdctl 的 `--rootfs` | 除了 `--rootfs=false` |
+| nerdctl 的 `--log-driver`、`--log-opt` | `binary://` 开头的日志驱动；`log-path=` |
+| `--sysctl` | Pod Security Baseline 安全集合之外的键 |
+| 挂载行的 `host_path` | 按字面清理后等于、在里面或者是这些目录的上级：`/etc`、`/root`、`/boot`、`/proc`、`/sys`、`/dev`、`/run`、`/var/run`、`/var/lib`、`/usr`、`/bin`、`/sbin`、`/lib`、`/lib32`、`/lib64`、`/libx32`、`/opt/gpuworks`（`/opt/gpuworks/models` 及其下面不算） |
+
+- 拒绝时评估把 `DOCKER_ARG_HOST_ACCESS_REFUSED`（`arg`、`option`）报在 docker 参数控件旁、`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED`（`host_path`、`protected`）报在挂载行旁，一次列出全部；创建、编辑、克隆返回 400，码与参数相同。
+- 接受时的警告是 `DOCKER_ARG_HOST_ACCESS` 与 `MOUNT_HOST_PATH_HOST_ACCESS`。
+- 模板档位自己的 `docker_args` 写了这些项不拒绝，只警告：模板只有平台管理员能写。平台自己加的参数（RDMA、memlock）不算。
+- 已经带着这些项的部署照常运行，重启、唤醒等不再判断；编辑可以保留部署已有的项（换一种写法也算同一项），新加的按开关判断；克隆按新部署判断。
+- 挂载只按路径字面判断，节点上的符号链接不解析。
 
 ## 启动等待上限
 

@@ -20,6 +20,11 @@ func TestEvaluatePreviewCarriesTheTemplateShmSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := evaluateFieldErrorFixture(t, st)
+	// Host IPC is container host access (ADR 0129); allowed here, so the
+	// cases about it reach the rule they are about.
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+		t.Fatal(err)
+	}
 	spec := func(name string, shmBytes int64) store.InferenceSpecRow {
 		return store.InferenceSpecRow{
 			Name: name, Scenario: "balanced", Engine: "vllm", Quantization: "bf16", Image: "vllm/vllm-openai:latest", WeightBytes: 1 << 30, ShmBytes: shmBytes,

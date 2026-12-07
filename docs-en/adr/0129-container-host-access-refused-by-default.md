@@ -1,6 +1,6 @@
 # ADR 0129: Container Options a Deployment Writes Itself Cannot Take Host Access by Default; a Platform Administrator Can Allow Them in the Security Settings
 
-Date: 2026-12-07 · Status: Proposed (GWKS-578; the product owner decided on 2026-12-07: refuse by default, a platform administrator can allow)
+Date: 2026-12-07 · Status: Accepted (GWKS-578; the product owner decided on 2026-12-07: refuse by default, a platform administrator can allow, and merged it), implemented
 
 ## Background
 
@@ -103,7 +103,7 @@ Anyone who can create a deployment can therefore run the inference container pri
 - Existing deployments of this kind keep running; edits may keep the items, and clones are refused until an administrator turns the switch on.
 - Four codes are added and two old warning codes are no longer produced. Docs to change: "Items not allowed in docker args" in [Deployment Launch Sources](../reference/deployment-launch-sources.md), the `docker_args` row of [Inference Catalog Spec](../reference/inference-catalog-spec.md), [Security](../reference/security.md), the security settings row of the [API reference](../reference/api.md) (then `make api-docs`), the security card in the [Web UI tour](../reference/web-ui-tour.md), and each page's English translation.
 
-<!-- translation-source-sha256: 6948e04ac2ab4988951bb53354e1a9393e2f96b6aa1405102edfddb6768f00aa # ADR 0129: Container Options a Deployment Writes Itself Cannot Take Host Access by Default; a Platform Administrator Can Allow Them in the Security Settings -->
+<!-- translation-source-sha256: 81c15a9e375ce5a7aacc5394d3a632495bee7a8c2cf8f50c3ecdb314a8f77bf1 # ADR 0129: Container Options a Deployment Writes Itself Cannot Take Host Access by Default; a Platform Administrator Can Allow Them in the Security Settings -->
 <!-- translation-source-sha256: 3bf7fe8ad1edbe78a4b7ebeb9f0cd47ecb628d76d55edfff403431d821185272 ## Background -->
 <!-- translation-source-sha256: 74a6fbd85208a9e1c40a9d292f27a84be3d9cfea35da497cf7cd69664801f2a9 ## Decision -->
 <!-- translation-source-sha256: 2d4b371a5ad950b8fdc38daab6ad6493fe95641d098ab8d983299026ac37ab94 ## Trade-offs -->

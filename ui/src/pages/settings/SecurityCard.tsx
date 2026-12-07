@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { api, type SecuritySettings } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { useIsAdmin } from "../../components/useIsAdmin";
+import { Field, FieldDescription } from "../../components/ui/field";
+import { Switch as HostAccessSwitch } from "../../components/ui/switch";
 
 const { Text } = Typography;
 
@@ -19,6 +21,7 @@ export default function SecurityCard() {
   const isAdmin = useIsAdmin();
   const [previewNetwork, setPreviewNetwork] = useState<boolean>();
   const [openAccess, setOpenAccess] = useState<boolean>();
+  const [hostAccess, setHostAccess] = useState<boolean>();
   // The policy as last read from (or written to) the server. Comparing against
   // it keeps a save to the switches the administrator actually moved, so the
   // partial PATCH never carries a stale value for the other one.
@@ -31,6 +34,7 @@ export default function SecurityCard() {
     .then((settings) => {
       setPreviewNetwork(settings.playground_preview_network);
       setOpenAccess(settings.inference_open_access);
+      setHostAccess(settings.container_host_access);
       setStored(settings);
       setLoadError("");
     })
@@ -75,6 +79,9 @@ export default function SecurityCard() {
     if (openAccess !== undefined && openAccess !== stored.inference_open_access) {
       pending.inference_open_access = openAccess;
     }
+    if (hostAccess !== undefined && hostAccess !== stored.container_host_access) {
+      pending.container_host_access = hostAccess;
+    }
   }
   const dirty = Object.keys(pending).length > 0;
 
@@ -85,6 +92,7 @@ export default function SecurityCard() {
       const saved = await api.updateSecuritySettings(pending);
       setPreviewNetwork(saved.playground_preview_network);
       setOpenAccess(saved.inference_open_access);
+      setHostAccess(saved.container_host_access);
       setStored(saved);
       message.success(t("security.saved"));
     } catch (error) {
@@ -94,7 +102,7 @@ export default function SecurityCard() {
     }
   };
 
-  const loaded = previewNetwork !== undefined && openAccess !== undefined;
+  const loaded = previewNetwork !== undefined && openAccess !== undefined && hostAccess !== undefined;
   return (
     <div id={SECURITY_ANCHOR} ref={cardRef}>
       <Card
@@ -124,6 +132,18 @@ export default function SecurityCard() {
                 aria-label={t("security.inferenceOpenAccess")}
               />
             </Form.Item>
+            <Field className="mt-2">
+              <HostAccessSwitch
+                id="security-container-host-access"
+                label={t("security.containerHostAccess")}
+                className="p-0"
+                checked={hostAccess ?? false}
+                aria-busy={!loaded && !loadError}
+                disabled={!isAdmin || !loaded}
+                onCheckedChange={setHostAccess}
+              />
+              <FieldDescription>{t("security.containerHostAccessHelp")}</FieldDescription>
+            </Field>
           </Form>
         </Space>
       </Card>
