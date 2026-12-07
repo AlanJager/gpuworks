@@ -227,9 +227,14 @@ func (w *world) rowSSHKey() row {
 			}
 			onlyKey(t, dial, mark, oldFingerprint)
 			// The server dials both lanes: the control lane and the data
-			// lane.
-			if !w.env.EventuallyNoFail(30*time.Second, func() bool { return proxy.accepted.Load() >= 2 }) {
-				t.Fatalf("the server dialled the two-lane server_dial node %d times", proxy.accepted.Load())
+			// lane. The count is taken once the data lane is attached: until
+			// then the server is still dialling it, and an attempt that
+			// reaches the agent before it has read the session it belongs to
+			// is refused (stale_session) and dialled again 200 ms later.
+			if !w.env.EventuallyNoFail(30*time.Second, func() bool {
+				return w.env.Hub().DataLaneState(dialUUID) == "attached" && proxy.accepted.Load() >= 2
+			}) {
+				t.Fatalf("the server dialled the two-lane server_dial node %d times, data lane %s", proxy.accepted.Load(), w.env.Hub().DataLaneState(dialUUID))
 			}
 			dialled = proxy.accepted.Load()
 		},
@@ -239,8 +244,8 @@ func (w *world) rowSSHKey() row {
 			}
 			// The server_dial session from before the rotation is the one
 			// still serving: the rotation dialled nothing.
-			if n := proxy.accepted.Load(); n != dialled || !w.env.Hub().Online(dialUUID) {
-				t.Fatalf("after the rotation the server_dial node was dialled %d times (%d before), online %v", n, dialled, w.env.Hub().Online(dialUUID))
+			if n, lane := proxy.accepted.Load(), w.env.Hub().DataLaneState(dialUUID); n != dialled || !w.env.Hub().Online(dialUUID) || lane != "attached" {
+				t.Fatalf("after the rotation the server_dial node was dialled %d times (%d before), online %v, data lane %s", n, dialled, w.env.Hub().Online(dialUUID), lane)
 			}
 
 			// A host that authorized only the old key refuses the server now:
