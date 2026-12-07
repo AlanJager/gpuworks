@@ -32,12 +32,23 @@ import (
 // the forwarding member's verdict on its route or the yamux keepalive (ADR
 // 0110 decision 10.6, GWKS-770). A current lane that stops answering is
 // closed as dead and the agent is told over its control connection to dial
-// a new one (watchRelayedLane); a retiring one is closed, since the tunnels
+// a new one (watchCurrentLane); a retiring one is closed, since the tunnels
 // it is kept for cannot finish on a dead path, and a retirement has no time
-// limit otherwise (ADR 0096). No check runs on a connection that reached the
-// leader directly: its pings cross the agent's own network, where 3 s without
-// an answer is a slow uplink as often as a dead one, and the yamux keepalive
-// stays its judge.
+// limit otherwise (ADR 0096). Outside a cluster member no check runs on a
+// connection that reached the leader directly: its pings cross the agent's
+// own network, where 3 s without an answer is a slow uplink as often as a
+// dead one, and the yamux keepalive stays its judge.
+//
+// One direct lane is checked all the same: on a cluster member, the current
+// lane of a session whose control connection also reached the leader directly
+// (or through its own in-process relay). Without it a cut between the leader
+// and the agent holds every request on the lane until the session's keepalive
+// ends the session, 30-40 s, while a forwarded lane answers within 5 s; which
+// member the agent reaches is the entry's choice, not the user's (ADR 0110
+// decision 10.8, GWKS-820). It counts only the pong and the bytes the lane
+// delivers, not the peer's kernel: behind a proxy entry the peer is the proxy,
+// which keeps acknowledging after the agent's side of it is cut. An agent
+// stalled for a few seconds loses its lane, and redials when it resumes.
 //
 // No value is stretched by the storage tier: no storage is on the path.
 
@@ -72,11 +83,15 @@ const (
 	// checkRelayedSession is a relayed session's own connection (watchRelay).
 	checkRelayedSession livenessCheck = "relayed_session"
 	// checkCurrentLane is a session's current data lane that another member
-	// forwards (watchRelayedLane).
+	// forwards (watchCurrentLane).
 	checkCurrentLane livenessCheck = "current_lane"
 	// checkRetiringLane is a retiring data lane that another member forwards
 	// (drainRetiredLane).
 	checkRetiringLane livenessCheck = "retiring_lane"
+	// checkDirectLane is the current data lane of a session whose control
+	// connection and lane both reached this cluster member directly
+	// (watchCurrentLane, ADR 0110 decision 10.8).
+	checkDirectLane livenessCheck = "direct_lane"
 )
 
 // livenessTimer is a timer of a liveness check: the channel it fires on and a
@@ -181,30 +196,39 @@ func (s *Session) watchRelay() {
 	}
 }
 
-// watchRelayedLane closes lane, the session's current data lane that another
-// member forwards, once it stops answering pings, and asks the agent over the
-// control connection for a new one (proto.TDataLaneLost, naming the lane by
-// the id its ack gave it). It returns when
+// watchCurrentLane closes lane, the session's current data lane that another
+// member forwards (or, on a cluster member, a direct one; see check), once it
+// stops answering pings, and asks the agent over the control connection for
+// a new one (proto.TDataLaneLost, naming the lane by the id its ack gave it).
+// It returns when
 // the lane closes or stops being the session's (current closes: it was
 // replaced, or the session ended), whichever comes first; what took it off
 // decides what becomes of it then.
 //
-// The lane is judged on the leg between the leader and the forwarding
-// member, not on the agent's own network (laneActivity): a pong, a byte read,
-// or the forwarding member's kernel still answering on the connection keeps
-// it, however late the agent's pong.
+// A forwarded lane is judged on the leg between the leader and the
+// forwarding member, not on the agent's own network (laneActivity): a pong, a
+// byte read, or the forwarding member's kernel still answering on the
+// connection keeps it, however late the agent's pong. A direct one is judged
+// on the pong and the bytes read alone.
 //
 // The lane is closed as lane_dead and the session goes on (ADR 0024): tunnels
 // on the lane fail at once with the retryable ErrDataLaneUnavailable, and an
 // open waits for the agent's next lane (awaitDataLane). Closing it alone does
 // not reach the agent: on the cut path no close is delivered, and the agent's
 // end of the lane, forwarded by a member that has not judged its own route,
-// looks alive. The notice travels the control connection, which carries, or
-// the session's own check (watchRelay) ends the session instead. An agent
-// that predates the notice ignores it; its lane is found dead when the
-// forwarding member's verdict closes the forwarded connection.
-func (s *Session) watchRelayedLane(lane *yamux.Session, laneID string, activity *laneActivity, current <-chan struct{}) {
-	if !s.awaitSilence(lane, checkCurrentLane, activity, current) {
+// looks alive (behind a proxy entry, the proxy's end of a direct lane
+// likewise). The notice travels the control connection, which carries, or the
+// session's own check (watchRelay) ends the session instead. An agent that
+// predates the notice ignores it; its lane is found dead when the forwarding
+// member's verdict closes the forwarded connection, or, for a direct lane,
+// by the agent's own keepalive.
+//
+// check says which lane it is: checkCurrentLane for one another member
+// forwards, checkDirectLane for a direct lane of a direct session on a
+// cluster member (decision 10.8), whose activity carries no leg reading, so
+// only the pong and the bytes read keep it.
+func (s *Session) watchCurrentLane(lane *yamux.Session, laneID string, check livenessCheck, activity *laneActivity, current <-chan struct{}) {
+	if !s.awaitSilence(lane, check, activity, current) {
 		return
 	}
 	if !s.detachDataIfCurrent(lane) {
@@ -212,7 +236,11 @@ func (s *Session) watchRelayedLane(lane *yamux.Session, laneID string, activity 
 		// closed it.
 		return
 	}
-	s.hub.log.Warn("relayed data lane stopped answering on the member route; closed it and asked the agent for a new one",
+	msg := "relayed data lane stopped answering on the member route; closed it and asked the agent for a new one"
+	if check == checkDirectLane {
+		msg = "direct data lane stopped answering; closed it and asked the agent for a new one"
+	}
+	s.hub.log.Warn(msg,
 		"node", s.NodeUUID, "session_id", s.sessionID, "lane_id", laneID, "unanswered_for", time.Duration(livenessPingTimeout.Load()))
 	if err := s.send(proto.TDataLaneLost, 0, proto.DataLaneLost{LaneID: laneID}); err != nil {
 		s.hub.log.Debug("data lane lost notice not sent", "node", s.NodeUUID, "err", err)

@@ -27,6 +27,12 @@ type haRuntime interface {
 	// and listeners, so assembly leaves the stored state as the cluster has
 	// it and Close leaves the store open.
 	generation() bool
+	// clusterMember reports a member of a cluster: a generation, or a
+	// server with enrollment material. A server of the cluster build that
+	// was never initialized as a cluster is a single server and reports
+	// false. Initialization runs on a stopped server, so the answer holds
+	// for the App's life.
+	clusterMember() bool
 	// assemble adds the member's part to a business App being assembled, once
 	// its token signer and catalog package store exist: it checks the store
 	// against the member's enrollment and prepares the enrollment endpoint.
