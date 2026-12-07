@@ -30,7 +30,7 @@ func TestStorageDeleteOtherSourceReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.CreateInstances([]*store.Instance{{UUID: "other-reader", DeploymentID: dep.ID, NodeID: f.node.ID, State: proto.InstRunning}},
+	if err := f.st.CreateInstances(context.Background(), []*store.Instance{{UUID: "other-reader", DeploymentID: dep.ID, NodeID: f.node.ID, State: proto.InstRunning}},
 		[][]store.InstanceModelFile{{{ModelID: m.ID, ModelFileID: file.ID, HostPath: filepath.Join(other.Path, file.Path)}}}); err != nil {
 		t.Fatal(err)
 	}

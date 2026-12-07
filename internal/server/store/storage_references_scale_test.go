@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -72,7 +73,7 @@ func TestStorageUsersBoundsReplicaReads(t *testing.T) {
 		reads = append(reads, []InstanceModelFile{{ModelID: dep.ModelID, ModelFileID: shared[2*i+1].ID, HostPath: "/mnt/B/" + models[i].Name}})
 		bUsers = append(bUsers, dep.ID)
 	}
-	if err := st.CreateInstances(instances, reads); err != nil {
+	if err := st.CreateInstances(context.Background(), instances, reads); err != nil {
 		t.Fatal(err)
 	}
 	for _, count := range []int{1, 1000} {

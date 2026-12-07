@@ -303,6 +303,14 @@ func (c *Controller) worker(ctx context.Context) {
 		case "dep":
 			if err := c.reconcileDeploymentGuarded(ctx, id); err != nil {
 				c.log.Warn("reconcile deployment failed", "id", id, "err", err)
+				if staleTerm(err) {
+					// A placement refused as stale is retried after the
+					// back-off: the refusal ends the pass without the
+					// requeue its own path makes, and a brief look that
+					// did not name this member may not have ended the term.
+					// A term that did end has closed its queue.
+					c.q.addAfter(key, c.retryBackoff)
+				}
 			}
 		}
 	}

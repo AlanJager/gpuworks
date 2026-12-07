@@ -154,7 +154,7 @@ func TestStorageDeleteOtherCopyDoesNotOverrideExplicitReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.CreateInstances([]*store.Instance{{UUID: "stopped-reader", DeploymentID: dep.ID, NodeID: f.node.ID, State: proto.InstStopped}},
+	if err := f.st.CreateInstances(context.Background(), []*store.Instance{{UUID: "stopped-reader", DeploymentID: dep.ID, NodeID: f.node.ID, State: proto.InstStopped}},
 		[][]store.InstanceModelFile{{{ModelID: m.ID, ModelFileID: file.ID, HostPath: filepath.Join(f.target.Path, file.Path)}}}); err != nil {
 		t.Fatal(err)
 	}

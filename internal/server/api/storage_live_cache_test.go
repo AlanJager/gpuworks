@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +43,7 @@ func TestStorageNewNodeCacheWhileAnotherNodeIsServing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateInstances([]*store.Instance{{UUID: "serving-instance", DeploymentID: dep.ID, NodeID: old.ID, State: proto.InstRunning}},
+	if err := st.CreateInstances(context.Background(), []*store.Instance{{UUID: "serving-instance", DeploymentID: dep.ID, NodeID: old.ID, State: proto.InstRunning}},
 		[][]store.InstanceModelFile{{{ModelID: model.ID, ModelFileID: file.ID, HostPath: file.Path}}}); err != nil {
 		t.Fatal(err)
 	}

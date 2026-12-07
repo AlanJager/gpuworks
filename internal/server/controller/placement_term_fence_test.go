@@ -82,25 +82,25 @@ func (p *fencePause) AfterInstanceTerminal(context.Context, provider.InferenceNo
 // the replica on its own, and a second write is a second replica on the same
 // card. ADR 0109 decision 2: until the old controller stops, the scheduling
 // transaction is checked against the leader and cannot commit
-// (「旧控制器停下之前，调度事务按 leader 校验、提交不了」); the placement
-// should be that transaction (store.WithSchedulingTx, commitSchedulingDecision).
+// (「旧控制器停下之前，调度事务按 leader 校验、提交不了」); the placement is
+// that transaction (commitSchedulingDecision).
 //
 // The two members are two stores on one database, each with its own
 // scheduling state, as two processes have. The old member's term stays live
 // throughout, as a member's does while its server process or its database
-// process is frozen long enough for another member to be elected: its controller is held between its decision and its
-// write (fencePause) while the new member begins its term, which advances
-// the scheduling generation, and places the replica.
+// process is frozen long enough for another member to be elected: its
+// controller is held between its decision and its write (fencePause) while
+// the new member begins its term, which advances the scheduling generation,
+// and places the replica.
 //
-// GWKS-785 is open: today the replica's instance rows are written in an
-// ordinary transaction (store.CreateInstances) that checks no generation, so
-// the old member's write commits and the card is held twice.
-// placementFenceOpen keeps this test asserting that, and fails once the write
-// is fenced; the fix removes it.
+// The replica's instance rows are written in the scheduling transaction
+// (store.CreateInstances through commitSchedulingDecision), which checks the
+// generation this member's term began with: the old member's pass is refused
+// as a stale generation, writes nothing, and releases only its own hold, on a
+// context its refusal did not cancel (GWKS-785).
 //
 //	go test ./internal/server/controller -count=1 -run '^TestAPlacementFromAStaleTermDoesNotCommit$'
 func TestAPlacementFromAStaleTermDoesNotCommit(t *testing.T) {
-	const placementFenceOpen = "GWKS-785"
 	const name = "placement_term_fence"
 	oldStore, hub, nodes, model := poolFixture(t, name, 1, 1)
 	newStore, err := store.Open(memdb.DSN(t, name), bus.New())
@@ -148,16 +148,12 @@ func TestAPlacementFromAStaleTermDoesNotCommit(t *testing.T) {
 			live = append(live, inst)
 		}
 	}
-	if placementFenceOpen != "" {
-		if len(live) != 2 || live[0].NodeID != live[1].NodeID || live[0].GPUIndexes != live[1].GPUIndexes || oldPass != nil {
-			t.Fatalf("%s is open, but the stale term's placement no longer commits a second replica on the same card "+
-				"(live %d, old pass %v): remove placementFenceOpen and its note", placementFenceOpen, len(live), oldPass)
-		}
-		t.Logf("%s: the stale term committed a second replica on card %s of the node the new term already placed it on (old pass error %v)", placementFenceOpen, live[0].GPUIndexes, oldPass)
-		return
-	}
 	if len(live) != 1 || live[0].UUID != newPlacement.InstanceUUID {
-		t.Fatalf("live instances = %d (%+v) for one replica, want only the new term's %s", len(live), live, newPlacement.InstanceUUID)
+		var uuids []string
+		for _, inst := range live {
+			uuids = append(uuids, inst.UUID+" gpus "+inst.GPUIndexes)
+		}
+		t.Fatalf("live instances = %v for one replica, want only the new term's %s", uuids, newPlacement.InstanceUUID)
 	}
 	// The stale pass must surface the refusal rather than return quietly:
 	// the worker logs it, and a pass that reported success for a write it

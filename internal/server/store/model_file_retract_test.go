@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -166,7 +167,7 @@ func TestALaunchRefusedForAMissingDirectoryTakesBackWhatItRead(t *testing.T) {
 			}
 			row := f.row(t, nodeID, tc.state, tc.acquisition, "")
 			inst := &Instance{UUID: "retract-instance", NodeID: f.node.ID, State: proto.InstStarting}
-			if err := f.st.CreateInstances([]*Instance{inst}, [][]InstanceModelFile{{{ModelID: f.model.ID, ModelFileID: row.ID, HostPath: mounted}}}); err != nil {
+			if err := f.st.CreateInstances(context.Background(), []*Instance{inst}, [][]InstanceModelFile{{{ModelID: f.model.ID, ModelFileID: row.ID, HostPath: mounted}}}); err != nil {
 				t.Fatal(err)
 			}
 			if err := f.st.UpdateInstanceStatusFromNode(f.node.ID, proto.InstanceStatus{

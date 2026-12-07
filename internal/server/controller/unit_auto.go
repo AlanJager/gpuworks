@@ -99,7 +99,10 @@ func (c *Controller) autoPlaceUnit(ctx context.Context, deployment *unitDeployme
 		return false, nil
 	}
 	current[role][index] = moved
-	if err := c.writeUnits(dep, deployment, current); err != nil {
+	if err := c.writeUnits(ctx, dep, deployment, current); err != nil {
+		if staleTerm(err) {
+			return false, err
+		}
 		c.log.Warn("automatic placement could not be written", "dep", dep.ID, "err", err)
 		c.autoRepickFailed(dep.ID)
 		return false, nil

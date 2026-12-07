@@ -312,7 +312,7 @@ func (s *Store) HealthCheckedDeployments() ([]Deployment, error) {
 // SetDeploymentPlacement replaces a deployment's placement and node list,
 // the two columns a PD deployment's per-role scaling changes (ADR 0028).
 func (s *Store) SetDeploymentPlacement(id uint, placement, nodeIDs string, nodeID uint) error {
-	err := s.db.Model(&Deployment{}).Where("id = ?", id).Updates(map[string]any{"placement": placement, "node_ids": nodeIDs, "node_id": nodeID}).Error
+	err := setDeploymentPlacement(s.db, id, placement, nodeIDs, nodeID)
 	if err == nil {
 		s.Bus.PublishChange("deployment", uintKey(id), "placement")
 	}

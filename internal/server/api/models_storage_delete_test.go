@@ -56,7 +56,7 @@ func TestDeletingAModelFromACacheStorageSeesTheCacheReaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateInstances([]*store.Instance{{UUID: "q05-0", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning}},
+	if err := st.CreateInstances(context.Background(), []*store.Instance{{UUID: "q05-0", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning}},
 		[][]store.InstanceModelFile{{{ModelID: model.ID, ModelFileID: cached.ID, HostPath: cached.Path}}}); err != nil {
 		t.Fatal(err)
 	}
