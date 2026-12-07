@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/healthcheck"
 	"gpuworks.ai/gpuworks/internal/testenv/apiwire"
 )
 
@@ -225,10 +226,10 @@ func (c *handoverCluster) rowProbes(model, watched uint) []probe {
 			// leader's memory, checks the watched deployment within one
 			// round (healthcheck.Interval) of taking over and finds it ok:
 			// every check recorded after the event is ok, the first of them
-			// within the round, and the status read is never no_replica,
-			// failed or timeout (a no_replica result is not kept in the
-			// history, so only a read can see it). The replica ran
-			// throughout. The history is judged when read, so the probe
+			// within the round, and the status read is never no_replica (a
+			// no_replica result is not kept in the history, so only a read
+			// can see it; a failed or timeout one is, with its time). The
+			// replica ran throughout. The history is judged when read, so the probe
 			// may run after the round is over; it runs first among the
 			// probes, before any of them sleeps or scales the deployment.
 			led := c.ledAt
@@ -243,8 +244,11 @@ func (c *handoverCluster) rowProbes(model, watched uint) []probe {
 					Health struct {
 						Status string `json:"status"`
 						Recent []struct {
-							AtMS   int64  `json:"at_ms"`
-							Status string `json:"status"`
+							AtMS         int64  `json:"at_ms"`
+							Status       string `json:"status"`
+							HTTPStatus   int    `json:"http_status"`
+							Message      string `json:"message"`
+							InstanceUUID string `json:"instance_uuid"`
 						} `json:"recent"`
 					} `json:"health"`
 				}
@@ -252,10 +256,13 @@ func (c *handoverCluster) rowProbes(model, watched uint) []probe {
 				switch {
 				case err != nil:
 					last = err.Error()
-				case dep.Health.Status == "no_replica" || dep.Health.Status == "failed" || dep.Health.Status == "timeout":
-					return fmt.Errorf("the health check reports the watched deployment %s after the change, its replica running throughout", dep.Health.Status)
-				case len(dep.Health.Recent) > 0 && dep.Health.Recent[0].AtMS > since.UnixMilli():
-					return fmt.Errorf("the health history no longer reaches back to the change (oldest check %s), so the first check after it is not known", time.UnixMilli(dep.Health.Recent[0].AtMS).Format(time.TimeOnly))
+				case dep.Health.Status == "no_replica":
+					return fmt.Errorf("the health check reports the watched deployment no_replica after the change, its replica running throughout")
+				case len(dep.Health.Recent) == healthcheck.RecentSize && dep.Health.Recent[0].AtMS > since.UnixMilli():
+					// A new leader's history starts with its own first check,
+					// after the change; only a full history can have lost
+					// the checks since.
+					return fmt.Errorf("the health history no longer reaches back to the change (oldest of %d checks %s), so the first check after it is not known", len(dep.Health.Recent), time.UnixMilli(dep.Health.Recent[0].AtMS).Format(time.TimeOnly))
 				default:
 					var first time.Time
 					for _, p := range dep.Health.Recent {
@@ -263,7 +270,8 @@ func (c *handoverCluster) rowProbes(model, watched uint) []probe {
 							continue
 						}
 						if p.Status != "ok" {
-							return fmt.Errorf("a health check after the change ended %s", p.Status)
+							return fmt.Errorf("a health check at %s, after the change, ended %s (HTTP %d, instance %s, message %q), the replica running throughout",
+								time.UnixMilli(p.AtMS).Format("15:04:05.000"), p.Status, p.HTTPStatus, p.InstanceUUID, p.Message)
 						}
 						if first.IsZero() {
 							first = time.UnixMilli(p.AtMS)
