@@ -22,6 +22,17 @@ const (
 	ErrorNodeDeleteForceInvalid   = "NODE_DELETE_FORCE_INVALID"
 	ErrorNodeAcceleratorInvalid   = "NODE_ACCELERATOR_INVALID"
 	ErrorNodeAcceleratorNotOnHost = "NODE_ACCELERATOR_NOT_ON_HOST"
+	// ErrorTerminalAccessEnded ends a web terminal whose caller may no longer
+	// open it (the sign-in was revoked or expired, or the role lost the
+	// terminal permission) while the session ran (sent in the exit message).
+	ErrorTerminalAccessEnded = "TERMINAL_ACCESS_ENDED"
+	// ErrorTerminalAccessUnchecked ends a web terminal whose caller's access
+	// the server could not re-check (the store did not answer), so the session
+	// ended without a refusal (sent in the exit message).
+	ErrorTerminalAccessUnchecked = "TERMINAL_ACCESS_UNCHECKED"
+	// ErrorTerminalAgentDisconnected ends a web terminal whose stream from
+	// the node's agent was cut under the shell (sent in the exit message).
+	ErrorTerminalAgentDisconnected = "TERMINAL_AGENT_DISCONNECTED"
 	// ErrorCardNotOwned answers an operator making schedulable a card that is
 	// not the node's to use (lent to a virtual machine, without a driver).
 	ErrorCardNotOwned = "CARD_NOT_OWNED"
@@ -326,6 +337,7 @@ const (
 	ErrorBenchmarkTokenizerEmpty                = "BENCHMARK_TOKENIZER_EMPTY"
 	ErrorBenchmarkTokenizerUnsupported          = "BENCHMARK_TOKENIZER_UNSUPPORTED"
 	ErrorBenchmarkTokenizerSourceInvalid        = "BENCHMARK_TOKENIZER_SOURCE_INVALID"
+	ErrorBenchmarkTokenizerNotManaged           = "BENCHMARK_TOKENIZER_NOT_MANAGED" // {tokenizer_ref}: a file the run cannot read from where its load comes
 	ErrorBenchmarkTargetSnapshotFailed          = "BENCHMARK_TARGET_SNAPSHOT_FAILED"
 	ErrorBenchmarkDatasetRetired                = "BENCHMARK_DATASET_RETIRED"
 	ErrorBenchmarkAgenticInvalid                = "BENCHMARK_AGENTIC_CONFIG_INVALID"

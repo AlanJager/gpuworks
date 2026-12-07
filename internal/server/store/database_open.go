@@ -158,6 +158,14 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 // statements a test file issues on it.
 func (s *Store) DB() *gorm.DB { return s.db }
 
+// ReadinessDB exposes to tests the handle CheckBusinessReads reads through:
+// the replicated database's readiness pool (ADR 0109 decision 14), or the
+// store's own handle where there is none. Like DB, it is for tests only:
+// production code outside the store goes through Store's methods and never
+// calls it; the architecture check holds its non-test callers at zero with
+// DB's (store_db_accessor_callers).
+func (s *Store) ReadinessDB() *gorm.DB { return s.readinessHandle() }
+
 // Close releases the underlying SQLite connection pool. Applications usually
 // keep a Store for their entire process lifetime, while tests may create
 // several in-memory stores with the same named shared-cache DSN (for example

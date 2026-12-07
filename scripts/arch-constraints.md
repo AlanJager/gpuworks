@@ -469,7 +469,7 @@ grep -lE '"gpuworks\.ai/gpuworks/internal/server/store"' internal/server/proxy/*
 单独构建的服务器所加模块的表经 `(*store.Store).ExtensionTables(namespace)`（只限该命名空间前缀的表）。
 
 ```sh
-grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' \
+grep -rnE '\.(Readiness)?DB\(\)' internal cmd pkg scripts test --include='*.go' \
   | grep -v '_test\.go' | grep -v '^internal/server/store/' | grep -c .
 ```
 
@@ -477,6 +477,8 @@ grep -rnE '\.DB\(\)' internal cmd pkg scripts test --include='*.go' \
 模式按文本匹配任何 `.DB()`，所以 store 之外直接持有 gorm 再取 `*sql.DB` 也会计入——那同样是绕过 store，计入是有意的。
 建立时实测 0：ZStack Cloud 的三处调用改走 `CloudLedger()`，`scripts/seeddemo` 改为按节点接入的真实路径写入
 （`RegisterNode` + `UpdateNodeStatus`，拓扑以 `nvidia-smi topo -m` 文本给出）。
+
+- 收紧（GWKS-781 后续，2026-12-06）：模式同时匹配 `.ReadinessDB()`。`(*store.Store).ReadinessDB()` 把 readyz 业务读所用的就绪连接池句柄（ADR 0109 决策 14）交给测试，与 `DB()` 一样只留给测试；预算仍为 0。
 
 ### store_global_unique_account_keys（初值 3，2026-11-30；收紧到 0，2026-12-01）
 

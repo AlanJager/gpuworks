@@ -57,7 +57,11 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 		return veto.result(err)
 	}
 	err := replicateRequiredMaterialsObserving(ctx, a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, func() { a.invalidateCandidateMaterialEligibility(closeMaterialInstalled) }, a.log, a.yieldWarmMaterialBatch,
-		func(pending []string) { a.materialReferencesPendingObserved(time.Now(), pending) },
+		func(inventory MaterialInventory) {
+			now := time.Now()
+			a.materialReferencesPendingObserved(now, inventory.Pending)
+			a.unmanagedTokenizerRunsObserved(now, inventory.UnmanagedTokenizerRuns)
+		},
 		func() { a.enforceAtPublication(&veto) })
 	return veto.result(err)
 }

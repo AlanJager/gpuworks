@@ -230,7 +230,7 @@ func (c *Conn) retireDataLane(lane *yamux.Session, notify bool) bool {
 	c.dataMu.Lock()
 	current := c.dataSess == lane
 	if current {
-		c.dataSess = nil
+		c.dataSess, c.dataLaneID = nil, ""
 	}
 	c.dataMu.Unlock()
 	if current && notify {
