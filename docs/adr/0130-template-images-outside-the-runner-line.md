@@ -1,6 +1,6 @@
 # ADR 0130：内置模板默认用官方 runner；模型首发镜像可以例外，但要登记、钉住内容，官方档出了正式版就迁移
 
-日期：2026-12-07 · 状态：提议中（GWKS-474）
+日期：2026-12-07 · 状态：提议中（GWKS-474）；2026-12-07 修订：条目可以在 digest 前保留上游 tag
 
 ## 背景
 
@@ -21,12 +21,12 @@ CLAUDE.md 规定，推理模板用的内置（主推）镜像一律发布为 `gp
 2. **只有模型首发镜像可以例外，三个条件同时满足才行：**
    - 官方 runner 里没有等价档。等价档指同一 backend（有型号的含同一型号，如 `910b`、`a3`）、同一引擎，引擎版本不低于首个支持该模型的正式版，覆盖原镜像的全部平台（例如原镜像有 amd64 和 arm64，档也要两个都有；GB10、GH200 这类节点是 arm64），并且进了镜像目录（不是 `catalog: false`）的档。
    - 镜像由引擎上游项目、芯片厂商或模型发布方发布。个人或社区构建（如 `eugr/*`）不算例外；要用，就把逐字节相同的副本推到 gpuworks 命名空间，把副本写成 `image`，原件可以留在 `image_sources` 里（ADR 0038），如 tensorfold 的 GB10 档。这样的 spec 按决策 1 不是例外。
-   - 内容钉死：清单里的条目一律用 digest 引用（`@sha256:`），上游的 tag 只写进 `note` 供人看。今天按 tag 引用的 spec（包括背景里举的 `dev-dsv41`、`kimi-k31`、`qwen4-35b-a3b-a3`），登记时改成当天解析到的 digest。原因：一个 tag 会不会被重推，测试判断不了，按模型命名的 tag 上游也常常重推；同一个部署的两个副本可能跑到不同构建，镜像目录对 `RollingTag` 的处理也是同一个理由。
+   - 内容钉死：清单里的条目一律写成 `仓库[:tag]@sha256:<digest>`，必须带 digest；上游的 tag 可以留在 digest 前面，digest 的解析日期写进 `note`；不保留 tag 的，`note` 里同时写上原 tag。今天按 tag 引用的 spec（包括背景里举的 `dev-dsv41`、`kimi-k31`、`qwen4-35b-a3b-a3`），登记时在引用后面加上当天解析到的 digest。必须带 digest，是因为一个 tag 会不会被重推，测试判断不了，按模型命名的 tag 上游也常常重推；同一个部署的两个副本可能跑到不同构建，镜像目录对 `RollingTag` 的处理也是同一个理由。tag 可以保留，是因为镜像目录里没有记录的镜像，引擎版本是从 spec `image` 的 tag 读出来的（`deploy.ImageEngineVersion`），按版本开启的默认参数要用它，例如 vLLM 的 `--max-model-len auto`（0.14 起）和 `--enable-per-request-metrics`（0.25 起）；只写 digest 就读不出版本，这些默认参数会在没有硬件验证的情况下被去掉。保留 tag 不影响内容钉死：拉哪份内容只由 digest 决定。udocker 节点目前对两种钉住写法各有一条路径拉不下来（GWKS-872）：默认的 native 管线解析不了 `仓库:tag@sha256:`，会把 tag 和 digest 拼进同一个 manifest 路径；关掉 native 走 CLI 时，只写 digest 的引用会被补成 `仓库:latest` 去拉，按 digest 校验随后失败，而 tag@digest 在 CLI 路径上解析 digest 时同样经过 native 的解析。所以 GWKS-872 修复合入之前，udocker 节点上的模板不能用 tag@digest；实施本修订的改动排在 GWKS-872 之后。
 
 3. **公网可拉取对所有模板镜像生效，不分是否例外。** `image` 和 `image_sources` 只写普通用户不需要内网就能拉的地址。门禁 `TestBuiltinTemplateImagesArePubliclyPullable` 扩到已知的内网域名（`registry.zstack.ai` 加上 `*.alibaba-inc.com`；以后发现新的就补上）。这是收紧检查，按规则变更单独评审；在现有的 4 个内网引用改成公网副本之前合入会让 CI 变红，所以和改引用同批合入，或者排在改引用之后。
 
 4. **例外要登记，并写明迁移条件。** 新增清单文件 `internal/server/inferencecatalog/seed/upstream_images.yaml`，每个例外镜像一条，带类型的字段：
-   - `image`：digest 引用，与 spec 的 `image` 整条相同才算匹配。
+   - `image`：带 digest 的引用（`仓库[:tag]@sha256:<digest>`），与 spec 的 `image` 整条相同才算匹配。
    - `publisher`：`engine`、`vendor`、`model`，对应决策 2 的三种发布方。
    - `models`：用它的模型 id 列表。
    - `platforms`：条目镜像的平台列表，如 `[linux/amd64, linux/arm64]`。登记时按 digest 解析 manifest 写入；种子测试离线运行，平台信息只能从这里读。
@@ -38,13 +38,13 @@ CLAUDE.md 规定，推理模板用的内置（主推）镜像一律发布为 `gp
      - 档进了镜像目录（不是 `catalog: false`）。
 
      暂时说不出版本的写 `unknown`，并在 `note` 里写原因；`unknown` 的条目在评审里单独看。
-   - `note`：为什么官方档跑不了，以及验证过的硬件。
+   - `note`：为什么官方档跑不了、验证过的硬件，以及 digest 的解析日期（`image` 里没有保留 tag 时，连同原 tag）。
 
    种子测试强制四件事：
    - 模板里任何不属于 gpuworks 命名空间的 `image`（决策 1）都必须在清单里，没登记的 spec 测试失败。
    - 清单里的条目必须仍被模板引用，模板不再用了的条目测试失败，要求删掉。
    - 有了满足 `migrate_when` 的官方档，测试失败，提示迁移哪几个 spec。
-   - 清单里的条目都是 digest 引用，`publisher` 只能是三种发布方之一。
+   - 清单里的条目都带 digest，`publisher` 只能是三种发布方之一。
 
    种子测试同时在日志里输出清单条数，供决策 6 的发版说明取数。
 
@@ -56,7 +56,7 @@ CLAUDE.md 规定，推理模板用的内置（主推）镜像一律发布为 `gp
 
 - **立即全部换成官方 runner**：要出约 70 个新档，多数硬件不在手上，会把可用的首发支持换成未经验证的镜像。
 - **只要求公网可拉取，不登记**：没有迁移触发，滚动 tag 和社区构建会混进来，就是今天 97 个的由来。
-- **允许上游承诺不移动的版本 tag 进清单**：哪个 tag 会被重推，测试分不出来，只能靠评审逐条判断；按 `dev`、`nightly` 前缀拒绝又会误伤 `dev-dsv41`、`nightly-20260704` 这类首发 tag。一律用 digest，测试就能完整检查。
+- **允许只写 tag、不带 digest 的条目进清单（哪怕上游承诺这个版本 tag 不移动）**：哪个 tag 会被重推，测试分不出来，只能靠评审逐条判断；按 `dev`、`nightly` 前缀拒绝又会误伤 `dev-dsv41`、`nightly-20260704` 这类首发 tag。一律要求 digest，测试就能完整检查。
 - **按总数设预算（`scripts/arch-constraints.txt` 计数）**：只能看到数量，看不到为什么、什么时候该迁；新模型一来就得放宽。
 - **在 spec 里加一个"例外"字段**：会把审查依据分散到 390 个模型文件里，而且模板 schema 要随之变化（目录分发到已安装的服务时要兼容）。清单放在 seed 测试旁边，不进模板 schema，不进分发目录。
 
@@ -65,6 +65,6 @@ CLAUDE.md 规定，推理模板用的内置（主推）镜像一律发布为 `gp
 - 现有引用的处理（GWKS-474）：
   - 约 27 个有官方等价档的 spec 分批换掉，顺序是 PPU、昇腾 910B、海光/ROCm/第三方 callable、CUDA omni，每批在有硬件的地方先验证。
   - 4 个内网引用改成公网副本，与门禁扩展同批合入。
-  - 其余的进清单，各自写 `migrate_when`。清单和种子测试在同一个改动里落地。同一个改动里：所有按 tag 引用的 spec 钉成当天解析到的 digest，原 tag 和日期写进 `note`；社区构建（`eugr/*` 5 个 spec）先把 gpuworks 副本写成 `image`，副本没到位的就在这个改动之前迁走或删掉。
+  - 其余的进清单，各自写 `migrate_when`。清单和种子测试在同一个改动里落地。同一个改动里：所有按 tag 引用的 spec 加上当天解析到的 digest，解析日期写进 `note`；社区构建（`eugr/*` 5 个 spec）先把 gpuworks 副本写成 `image`，副本没到位的就在这个改动之前迁走或删掉。
 - CLAUDE.md 的「内置镜像命名」一节加一句：模板可以引用的非 gpuworks 镜像只限本 ADR 的例外，登记在清单里。
 - 本 ADR 不改变镜像目录、部署时的镜像选择和拉取顺序（ADR 0019、0038、0048 照旧），也不改变已安装服务读取模板的方式。

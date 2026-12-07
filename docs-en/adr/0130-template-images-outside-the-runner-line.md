@@ -1,6 +1,6 @@
 # ADR 0130: Built-in Templates Use the Official Runner by Default; A Model's Day-0 Image May Be an Exception, but It Must Be Registered and Pinned, and the Spec Moves Once an Official Tier Ships a Release
 
-Date: 2026-12-07 · Status: Proposed (GWKS-474)
+Date: 2026-12-07 · Status: Proposed (GWKS-474); amended 2026-12-07: an entry may keep the upstream tag in front of the digest
 
 ## Background
 
@@ -21,12 +21,12 @@ Moving every template to the official runner right now is not possible: it means
 2. **Only a model's day-0 image may be an exception, and only when all three conditions hold:**
    - The official runner has no equivalent tier. An equivalent tier has the same backend (and, where the tier names one, the same model, such as `910b` or `a3`), the same engine, an engine version no lower than the first release that supports the model, covers every platform of the original image (if the original has amd64 and arm64, the tier needs both; GB10 and GH200 nodes are arm64), and is in the image catalog (not `catalog: false`).
    - The image is published by the upstream engine project, the chip vendor or the model publisher. Personal or community builds (such as `eugr/*`) are not exceptions; to use one, push a byte-identical copy to the gpuworks namespace and make the copy the `image`, keeping the original in `image_sources` if wanted (ADR 0038), as the tensorfold GB10 profile does. Under decision 1 such a spec is not an exception.
-   - Its content is pinned: every list entry is a digest reference (`@sha256:`), and the upstream tag goes only into `note` for people to read. Specs that reference a tag today (including `dev-dsv41`, `kimi-k31` and `qwen4-35b-a3b-a3` from the background) are changed to the digest the tag resolves to on the day they are registered. The reason: no test can tell whether a tag will be pushed again, and upstream often re-pushes tags named after a model; two replicas of one deployment could then run different builds, which is also why the image catalog treats `RollingTag` the way it does.
+   - Its content is pinned: every list entry is written `repository[:tag]@sha256:<digest>`, and the digest is required; the upstream tag may stay in front of it, and the day the digest was resolved goes into `note`; an entry that does not keep the tag also records the original tag in `note`. Specs that reference a tag today (including `dev-dsv41`, `kimi-k31` and `qwen4-35b-a3b-a3` from the background) get the digest the tag resolves to on the day they are registered appended to the reference. The digest is required because no test can tell whether a tag will be pushed again, and upstream often re-pushes tags named after a model; two replicas of one deployment could then run different builds, which is also why the image catalog treats `RollingTag` the way it does. The tag may stay because, for an image the image catalog has no record of, the engine release is read from the tag of the spec's `image` (`deploy.ImageEngineVersion`), and defaults that depend on the release use it, such as vLLM's `--max-model-len auto` (from 0.14) and `--enable-per-request-metrics` (from 0.25); a digest-only reference yields no release, and those defaults would be dropped without hardware verification. Keeping the tag does not loosen the pin: only the digest decides which content is pulled. On udocker nodes, each of the two pinned forms currently fails on one path (GWKS-872): udocker's default native pipeline cannot parse `repository:tag@sha256:` and joins the tag and the digest into one manifest path; with native turned off, the CLI path completes a digest-only reference to `repository:latest` before pulling, so the digest check then fails, and it resolves a tag-plus-digest reference through the same native parser. Until the GWKS-872 fix merges, templates that run on udocker nodes cannot use tag-plus-digest, and the change implementing this amendment lands after GWKS-872.
 
 3. **Public pullability applies to every template image, exception or not.** `image` and `image_sources` name only addresses an ordinary user can pull without an internal network. The check `TestBuiltinTemplateImagesArePubliclyPullable` is extended to the known internal domains (`registry.zstack.ai` plus `*.alibaba-inc.com`, and any others found later). This tightens a check and is reviewed separately as a rule change; merging it while the 4 internal references remain would turn CI red, so it merges together with, or after, the change that replaces those references with public copies.
 
 4. **Exceptions are registered with their migration condition.** A new list file, `internal/server/inferencecatalog/seed/upstream_images.yaml`, has one entry per exception image, with typed fields:
-   - `image`: a digest reference; it matches a spec only when the spec's `image` is the same string.
+   - `image`: a reference carrying a digest (`repository[:tag]@sha256:<digest>`); it matches a spec only when the spec's `image` is the same string.
    - `publisher`: `engine`, `vendor` or `model`, the three publishers of decision 2.
    - `models`: the ids of the models that use it.
    - `platforms`: the platforms of the entry's image, such as `[linux/amd64, linux/arm64]`, written from the manifest the digest resolves to when the entry is registered. The seed test runs offline, so this field is its only source for them.
@@ -38,13 +38,13 @@ Moving every template to the official runner right now is not possible: it means
      - The tier is in the image catalog (not `catalog: false`).
 
      An entry whose version cannot be named yet says `unknown` and gives the reason in `note`; `unknown` entries get their own look in review.
-   - `note`: why the official tier cannot run it, and the hardware it was verified on.
+   - `note`: why the official tier cannot run it, the hardware it was verified on, and the day the digest was resolved (with the original tag when `image` does not keep it).
 
    A seed test enforces four things:
    - Every template `image` outside the gpuworks namespace (decision 1) is in the list; an unregistered spec fails the test.
    - Every list entry is still referenced by a template; an entry no template uses fails the test and must be deleted.
    - Once an official tier satisfies a `migrate_when`, the test fails and names the specs to migrate.
-   - Every list entry is a digest reference, and its `publisher` is one of the three publishers.
+   - Every list entry carries a digest, and its `publisher` is one of the three publishers.
 
    The seed test also logs the number of entries, which the release notes of decision 6 take.
 
@@ -56,7 +56,7 @@ Moving every template to the official runner right now is not possible: it means
 
 - **Switch everything to the official runner now**: about 70 new tiers, mostly on hardware we do not have, replacing working day-0 support with unverified images.
 - **Require only public pullability, without registration**: no migration trigger, and rolling tags and community builds slip in; that is how today's 97 came about.
-- **Let version tags upstream promises not to move into the list**: no test can tell which tag will be pushed again, so every entry would rest on review alone; rejecting tags by a `dev` or `nightly` prefix would also reject day-0 tags such as `dev-dsv41` and `nightly-20260704`. With digests only, the test checks everything.
+- **Let entries that name only a tag, with no digest, into the list (even a version tag upstream promises not to move)**: no test can tell which tag will be pushed again, so every entry would rest on review alone; rejecting tags by a `dev` or `nightly` prefix would also reject day-0 tags such as `dev-dsv41` and `nightly-20260704`. With a digest required on every entry, the test checks everything.
 - **A count budget (in `scripts/arch-constraints.txt`)**: it sees the number, not why or when to migrate, and every new model needs a relaxation.
 - **An "exception" field in the spec**: it scatters the review basis across 390 model files and changes the template schema (which has to stay compatible when the catalog is distributed to installed servers). The list sits next to the seed tests, outside the template schema and outside the distributed catalog.
 
@@ -65,12 +65,12 @@ Moving every template to the official runner right now is not possible: it means
 - Handling the existing references (GWKS-474):
   - The ~27 specs with an official equivalent are switched in batches, in the order PPU, Ascend 910B, Hygon/ROCm/third-party callable, CUDA omni, each verified first where hardware exists.
   - The 4 internal references are replaced with public copies, merged together with the check extension.
-  - The rest go into the list, each with its `migrate_when`. The list and the seed test land in one change. In that change, every spec that references a tag is pinned to the digest the tag resolves to that day, with the original tag and the date in `note`; the community builds (the 5 `eugr/*` specs) first get an gpuworks copy as their `image`, and any without a copy by then are moved or removed before that change.
+  - The rest go into the list, each with its `migrate_when`. The list and the seed test land in one change. In that change, every spec that references a tag gets the digest the tag resolves to that day appended, with the date in `note`; the community builds (the 5 `eugr/*` specs) first get an gpuworks copy as their `image`, and any without a copy by then are moved or removed before that change.
 - The "built-in image naming" section of CLAUDE.md gains one sentence: the non-gpuworks images a template may reference are limited to the exceptions of this ADR, registered in the list.
 - This ADR does not change the image catalog, image selection at deploy time or pull order (ADRs 0019, 0038 and 0048 stand), nor how installed servers read templates.
 
-<!-- translation-source-sha256: e336ea5c7bc45b8f972c6ea6cd55d1c58b51536089bd0938f2884b49b88313d0 # ADR 0130: Built-in Templates Use the Official Runner by Default; A Model's Day-0 Image May Be an Exception, but It Must Be Registered and Pinned, and the Spec Moves Once an Official Tier Ships a Release -->
+<!-- translation-source-sha256: c0507e950a7a162d906f68e6e60c5b2028693c0f569e29c0235e530938cb23f8 # ADR 0130: Built-in Templates Use the Official Runner by Default; A Model's Day-0 Image May Be an Exception, but It Must Be Registered and Pinned, and the Spec Moves Once an Official Tier Ships a Release -->
 <!-- translation-source-sha256: c4f72162e7f02d39ad2f6ef2f0f9e82473abfe7678a206cdecdf1b9c71d3bcc3 ## Background -->
-<!-- translation-source-sha256: a8c1cf7b89edd69ecd5682ed0148c769724980b0a406dde5bb72a8b27d0c0624 ## Decision -->
-<!-- translation-source-sha256: ed30a45f6e7245821298493f19348002f5be0a62634f533e7f41eecf3425a42d ## Options Not Taken -->
-<!-- translation-source-sha256: a7fca00e10e563e8440d4291ecf411e0b19b2dac26981cac92d2940a677207bb ## Consequences -->
+<!-- translation-source-sha256: 3969cac3ffd611113ae960bd1cf7f9a99b2dbddf2991eac00002f44029b0094e ## Decision -->
+<!-- translation-source-sha256: d143e6151a3098037a62632ac78dc75fb52fb2fa352196a78ad03053d7d1dde0 ## Options Not Taken -->
+<!-- translation-source-sha256: 897b414cdfd578053d4fbcdc4e8d352bbd99e3db263c8e46cc8e1283898dc4c0 ## Consequences -->
