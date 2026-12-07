@@ -202,6 +202,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		// a single member has none (nil).
 		r.forward.admitted = r.admitted
 		r.forward.agents = newMemberAgentRelay(r.forward, a.hub)
+		a.hub.SetReconnectGrace(memberReconnectGrace(r.forward))
 		r.forward.answers = a.memberAnswerer
 		r.forward.files = a.memberFileReceiver
 		if r.route != nil {
