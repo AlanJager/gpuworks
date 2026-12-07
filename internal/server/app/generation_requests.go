@@ -146,7 +146,23 @@ func (q *generationRequests) serve(w http.ResponseWriter, r *http.Request, next 
 	})
 	defer stop()
 	next.ServeHTTP(out, r.WithContext(ctx))
+	// The handler has returned: a cut from now on leaves its answer alone.
+	out.passes()
 	out.finish(func(w http.ResponseWriter) { q.refuse(w, r) })
+}
+
+// serveAdmitted serves a request another member forwarded within the request
+// set of the generation next serves, so it counts toward that generation's
+// drain and is refused once the drain starts. admitted is nil, or returns
+// nil, when no generation is open; next then serves it as it is.
+func serveAdmitted(admitted func() *generationRequests, w http.ResponseWriter, r *http.Request, next http.Handler) {
+	if admitted != nil {
+		if q := admitted(); q != nil {
+			q.serve(w, r, next)
+			return
+		}
+	}
+	next.ServeHTTP(w, r)
 }
 
 // refuse answers a request the generation does not take: its refusal code
@@ -158,15 +174,6 @@ func (q *generationRequests) refuse(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(businessRefusalHeader, refusalGenerationChanged)
 	}
 	answerNotReady(w)
-}
-
-// withinGeneration ends a request admitted by one business generation as
-// soon as that generation's context ends, with no drain. A cut request that
-// wrote nothing gets the closed member's answer.
-func withinGeneration(generation context.Context, next http.Handler) http.Handler {
-	q := newGenerationRequests(nil)
-	context.AfterFunc(generation, func() { q.drain(0) })
-	return q.handler(next)
 }
 
 // generationResponse passes a request's response through until the

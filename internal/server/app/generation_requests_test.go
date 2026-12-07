@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -92,4 +93,93 @@ func TestGenerationRequestsDrainIsIdempotentAndCloses(t *testing.T) {
 			t.Fatalf("status %d with Retry-After %q, want the coded 503", rec.Code, rec.Header().Get("Retry-After"))
 		}
 	})
+
+	t.Run("a handler that returns before the cut keeps its answer", func(t *testing.T) {
+		q := newGenerationRequests(nil)
+		var out *generationResponse
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			out = w.(*generationResponse)
+		})
+		rec := httptest.NewRecorder()
+		q.serve(rec, httptest.NewRequest(http.MethodGet, "/api/v1/nodes", nil), h)
+		// The cut lands after serve marked the response started.
+		out.markCut()
+		out.finish(func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) })
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: a request that had already returned was refused", rec.Code)
+		}
+	})
+}
+
+// A request another member forwards is served within the request set of the
+// generation its leader serves (memberForward.serveForwarded): it holds the
+// drain open while it runs, and once the drain starts it is refused with the
+// coded 503 rather than reaching the generation's handler.
+func TestForwardedRequestsCountTowardTheGenerationDrain(t *testing.T) {
+	refusals := newBusinessRefusals()
+	q := newGenerationRequests(refusals)
+	admitted := func() *generationRequests { return q }
+	entered, release := make(chan struct{}), make(chan struct{})
+	served := make(chan int, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		serveAdmitted(admitted, rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil),
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				close(entered)
+				<-release
+				w.WriteHeader(http.StatusOK)
+			}))
+		served <- rec.Code
+	}()
+	<-entered
+	q.drain(time.Hour)
+	select {
+	case <-q.idle:
+		t.Fatal("the drain saw the generation idle while a forwarded request runs")
+	default:
+	}
+
+	reached := false
+	rec := httptest.NewRecorder()
+	serveAdmitted(admitted, rec, httptest.NewRequest(http.MethodGet, "/api/v1/nodes", nil),
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	if reached {
+		t.Fatal("a request forwarded after the drain started reached the generation")
+	}
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get(businessRefusalHeader) != refusalGenerationChanged || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("status %d code %q Retry-After %q, want the coded 503", rec.Code, rec.Header().Get(businessRefusalHeader), rec.Header().Get("Retry-After"))
+	}
+
+	close(release)
+	if code := <-served; code != http.StatusOK {
+		t.Fatalf("the admitted forwarded request got %d", code)
+	}
+	select {
+	case <-q.idle:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the drain did not see idle after the forwarded request left")
+	}
+	select {
+	case <-q.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the drain did not cut after the generation went idle")
+	}
+
+	// With no generation open, a forwarded request is served as it is.
+	reached = false
+	serveAdmitted(func() *generationRequests { return nil }, httptest.NewRecorder(),
+		httptest.NewRequest(http.MethodGet, "/api/v1/nodes", nil),
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	if !reached {
+		t.Fatal("with no generation open the forwarded request was not served")
+	}
+}
+
+// withinGeneration ends a request admitted by one business generation as
+// soon as that generation's context ends, with no drain. A cut request that
+// wrote nothing gets the closed member's answer.
+func withinGeneration(generation context.Context, next http.Handler) http.Handler {
+	q := newGenerationRequests(nil)
+	context.AfterFunc(generation, func() { q.drain(0) })
+	return q.handler(next)
 }

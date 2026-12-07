@@ -104,7 +104,9 @@ func (a *App) runClosedBusiness(ctx context.Context) {
 		ready := eligibility != nil && eligibility.Eligible()
 		switch {
 		case owner != nil && a.closedBusinessStopWanted(owner, ready):
-			shutdown, cancel := context.WithTimeout(ctx, enrollmentShutdownTimeout)
+			// The admitted requests drain first (generationRequestDrain), then
+			// the generation stops within its own bound.
+			shutdown, cancel := context.WithTimeout(ctx, generationRequestDrain+enrollmentShutdownTimeout)
 			err := a.stopClosedBusiness(shutdown)
 			cancel()
 			if err != nil && ctx.Err() == nil {
