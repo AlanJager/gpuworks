@@ -8,7 +8,7 @@ import (
 )
 
 // laneActivity is what the leader's check of a current lane another member
-// forwards (watchRelayedLane) reads besides the pong: what the lane delivered,
+// forwards (watchCurrentLane) reads besides the pong: what the lane delivered,
 // and the state of the TCP connection between the leader and the forwarding
 // member (ADR 0110 decision 10.6). The check judges that leg, not the agent's:
 // the pong is answered by the agent across its own network, so on its own it
@@ -29,6 +29,9 @@ import (
 // member's verdict: a relay stuck at the forwarding member, an agent whose
 // own link to it is gone, and a cut while the window is already shut (its
 // next probe can be up to two minutes away).
+//
+// The check of a direct lane on a cluster member (ADR 0110 decision 10.8)
+// has no leg: only the bytes read count besides the pong.
 type laneActivity struct {
 	read atomic.Uint64
 	// leg reads the TCP state of the leader's end of the lane; nil where it

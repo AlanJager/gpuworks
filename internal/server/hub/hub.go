@@ -107,6 +107,11 @@ type Hub struct {
 	// livenessTimer, set only by tests, times the liveness checks
 	// (relay_liveness.go).
 	livenessTimer livenessTimer
+	// clusterMember: this hub runs on a member of a replicated control
+	// plane, so a data lane whose session and lane both reached it directly
+	// is checked too (relay_liveness.go, ADR 0110 decision 10.8). A single
+	// server leaves it false.
+	clusterMember bool
 	// recent keeps Reconnecting's answers briefly (session_wait.go).
 	recent reconnectingAnswers
 }
@@ -132,6 +137,15 @@ type RejectEvent struct {
 func (h *Hub) SetRuntimeAssetLoader(loader func(packageDigest, modelID, file string) ([]byte, error)) {
 	h.runtimeAssetLoader = loader
 }
+
+// SetClusterMember marks the hub as a member of a replicated control plane:
+// the current data lane of a session whose control connection and lane both
+// reached it directly is pinged like a forwarded one and closed when it goes
+// silent (ADR 0110 decision 10.8). Call before the first agent connects.
+func (h *Hub) SetClusterMember() { h.clusterMember = true }
+
+// ClusterMember reports whether SetClusterMember was called.
+func (h *Hub) ClusterMember() bool { return h.clusterMember }
 
 // SetUsageCounters wires the usage report's in-process counters. Call before
 // the first agent connects.
