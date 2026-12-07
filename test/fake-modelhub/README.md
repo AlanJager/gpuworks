@@ -1,0 +1,64 @@
+# fake-modelhub
+
+A test-only stand-in for Hugging Face and ModelScope that a real-host test
+run points the platform at. It serves the model repositories under a
+directory, on one listener, for both sites. It is not part of any release
+package.
+
+```sh
+CGO_ENABLED=0 go build -o fake-modelhub ./test/fake-modelhub
+./fake-modelhub seed  --root /srv/fake-hub
+./fake-modelhub serve --root /srv/fake-hub --listen 0.0.0.0:8890
+```
+
+`seed` writes `gpuworks-fixture/tiny-qwen3`: a Qwen3-shaped model of about
+4 MiB in two safetensors shards with an index, a byte-level BPE
+`tokenizer.json`, a chat template and a README. The tensors have the shapes
+`config.json` declares and random BF16 values, so registration reads a real
+architecture and size and `test/fake-engine` starts on it; it is not a model
+to infer with. Seeding a root that already holds it changes nothing.
+
+Any other repository is served too: lay it out as `<root>/<org>/<name>/`
+(a snapshot of a real model works). Each repository has one commit, derived
+from its files' contents; `serve` prints it at start, followed by
+`serving http://<address>`.
+
+## Pointing the platform at it
+
+Add a site rule per hub (`POST /api/v1/pull/source-rules`), with the hub as
+the only endpoint and `control_plane` on so the management node reads metadata
+through it too:
+
+```json
+{"match": "https://huggingface.co", "endpoints": ["http://<host>:8890"], "allow_upstream": false, "control_plane": true}
+{"match": "https://modelscope.cn",   "endpoints": ["http://<host>:8890"], "allow_upstream": false, "control_plane": true}
+```
+
+The management node reaches a loopback address only when `server.yaml` lists
+it in `outbound_allow_private_hosts`, and a private address too while
+`outbound_restrict_private_hosts` is on: list the hub's host there when it runs
+on the server's own machine or the server restricts private addresses.
+
+## What it answers
+
+Hugging Face: `/api/models/<repo>` (record, `?blobs=true`),
+`/api/models/<repo>/revision/<rev>`, `/api/models/<repo>/tree/<rev>[/<dir>]`
+(`?recursive=true`), `/api/{organizations,users}/<name>/avatar`, and
+`/<repo>/resolve/<rev>/<path>`, where an LFS file (safetensors and the other
+patterns of the Hub's default `.gitattributes`, or anything from 10 MiB) is a
+302 to its content-addressed object, as the Hub redirects to its CDN.
+Revisions are `main` and the commit id.
+
+ModelScope: `/api/v1/models/<repo>` (record), `/api/v1/models/<repo>/repo/files`
+(`Recursive`, `Revision`, `Root`), `/api/v1/models/<repo>/repo?FilePath=` and
+`/models/<repo>/resolve/<rev>/<path>`. Revisions are `master`, the commit id
+or its abbreviation; the resolve endpoints also take `main`.
+
+File responses support byte ranges, `HEAD` and validators. Errors have the
+sites' shapes: an anonymous request for a repository the Hub does not show is
+a 401, with a token a 404 `RepoNotFound`; a missing file is a 404
+`EntryNotFound`, an unknown revision a 404 `RevisionNotFound`; ModelScope
+answers in its envelope with its own codes.
+
+`--rate-limit-kib N` caps each file response at N KiB/s, to keep downloads in
+flight. `--access-log FILE` (or `-`) writes one JSON line per request.

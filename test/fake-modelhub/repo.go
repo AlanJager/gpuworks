@@ -1,0 +1,196 @@
+package main
+
+import (
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// lfsThreshold is the size from which the Hub stores a file in LFS whatever
+// its name (a large tokenizer.json, say).
+const lfsThreshold = 10 << 20
+
+// lfsExtensions are the patterns of the .gitattributes the Hub gives a new
+// model repository: files with these extensions live in LFS.
+var lfsExtensions = map[string]bool{
+	".7z": true, ".arrow": true, ".bin": true, ".bz2": true, ".ckpt": true, ".ftz": true,
+	".gguf": true, ".gz": true, ".h5": true, ".joblib": true, ".mlmodel": true, ".model": true,
+	".msgpack": true, ".npy": true, ".npz": true, ".onnx": true, ".ot": true, ".parquet": true,
+	".pb": true, ".pickle": true, ".pkl": true, ".pt": true, ".pth": true, ".rar": true,
+	".safetensors": true, ".tar": true, ".tflite": true, ".tgz": true, ".wasm": true,
+	".xz": true, ".zip": true, ".zst": true,
+}
+
+// repoFile is one file of a repository as both hubs describe it.
+type repoFile struct {
+	Path    string // slash-separated, relative to the repository root
+	Disk    string // where its bytes are
+	Size    int64
+	ModTime time.Time
+	// BlobID is the git blob id the Hub lists as the file's oid: of the
+	// file itself, or of its LFS pointer.
+	BlobID string
+	// SHA256 is the content digest; set for every file (ModelScope lists it
+	// for all of them, the Hub names it only for LFS files).
+	SHA256      string
+	LFS         bool
+	PointerSize int
+}
+
+// repository is one model repository at its only commit.
+type repository struct {
+	ID       string // "org/name"
+	Commit   string // 40 hex digits
+	Created  time.Time
+	Modified time.Time
+	Files    []*repoFile // sorted by path
+	byPath   map[string]*repoFile
+	bySHA256 map[string]*repoFile
+}
+
+// author is the namespace of the repository.
+func (r *repository) author() string {
+	author, _, _ := strings.Cut(r.ID, "/")
+	return author
+}
+
+// shortID is the abbreviated commit id ModelScope's GitLab names it by.
+func (r *repository) shortID() string { return r.Commit[:8] }
+
+// dirs are the directories of the repository, sorted.
+func (r *repository) dirs() []string {
+	seen := map[string]bool{}
+	for _, f := range r.Files {
+		for dir := path.Dir(f.Path); dir != "."; dir = path.Dir(dir) {
+			seen[dir] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for dir := range seen {
+		out = append(out, dir)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// loadRepositories reads every <root>/<org>/<name> directory as one
+// repository. Hidden directories (.git, the .cache a hub client leaves) are
+// not part of a repository; hidden files such as .gitattributes are.
+func loadRepositories(root string) (map[string]*repository, error) {
+	orgs, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	repos := map[string]*repository{}
+	for _, org := range orgs {
+		if !org.IsDir() || strings.HasPrefix(org.Name(), ".") {
+			continue
+		}
+		names, err := os.ReadDir(filepath.Join(root, org.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
+			if !name.IsDir() || strings.HasPrefix(name.Name(), ".") {
+				continue
+			}
+			repo, err := loadRepository(org.Name()+"/"+name.Name(), filepath.Join(root, org.Name(), name.Name()))
+			if err != nil {
+				return nil, err
+			}
+			if len(repo.Files) > 0 {
+				repos[repo.ID] = repo
+			}
+		}
+	}
+	if len(repos) == 0 {
+		return nil, fmt.Errorf("no repository under %s: lay one out as <root>/<org>/<name>/ or run the seed command", root)
+	}
+	return repos, nil
+}
+
+func loadRepository(id, dir string) (*repository, error) {
+	repo := &repository{ID: id, byPath: map[string]*repoFile{}, bySHA256: map[string]*repoFile{}}
+	err := filepath.WalkDir(dir, func(p string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if p != dir && strings.HasPrefix(entry.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		file, err := describeFile(filepath.ToSlash(rel), p)
+		if err != nil {
+			return err
+		}
+		repo.Files = append(repo.Files, file)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read repository %s: %w", id, err)
+	}
+	sort.Slice(repo.Files, func(i, j int) bool { return repo.Files[i].Path < repo.Files[j].Path })
+	commit := sha1.New()
+	for i, f := range repo.Files {
+		repo.byPath[f.Path] = f
+		repo.bySHA256[f.SHA256] = f
+		fmt.Fprintf(commit, "%s %s\n", f.BlobID, f.Path)
+		if i == 0 || f.ModTime.Before(repo.Created) {
+			repo.Created = f.ModTime
+		}
+		if f.ModTime.After(repo.Modified) {
+			repo.Modified = f.ModTime
+		}
+	}
+	repo.Commit = hex.EncodeToString(commit.Sum(nil))
+	return repo, nil
+}
+
+// describeFile hashes one file the way the hubs identify it.
+func describeFile(rel, disk string) (*repoFile, error) {
+	f, err := os.Open(disk)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	content := sha256.New()
+	blob := sha1.New()
+	fmt.Fprintf(blob, "blob %d\x00", info.Size())
+	if _, err := io.Copy(io.MultiWriter(content, blob), f); err != nil {
+		return nil, err
+	}
+	file := &repoFile{
+		Path: rel, Disk: disk, Size: info.Size(), ModTime: info.ModTime().UTC(),
+		SHA256: hex.EncodeToString(content.Sum(nil)), BlobID: hex.EncodeToString(blob.Sum(nil)),
+		LFS: info.Size() >= lfsThreshold || lfsExtensions[strings.ToLower(path.Ext(rel))],
+	}
+	if file.LFS {
+		pointer := fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", file.SHA256, file.Size)
+		pointerBlob := sha1.New()
+		fmt.Fprintf(pointerBlob, "blob %d\x00%s", len(pointer), pointer)
+		file.BlobID, file.PointerSize = hex.EncodeToString(pointerBlob.Sum(nil)), len(pointer)
+	}
+	return file, nil
+}
