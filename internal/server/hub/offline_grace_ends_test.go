@@ -281,6 +281,11 @@ func TestASingleServerRegistrationWaitsForTheOfflineWriteInFlight(t *testing.T) 
 	t.Cleanup(srv.Close)
 	t.Cleanup(h.StopSessions)
 	writing, release := make(chan struct{}), make(chan struct{})
+	// Registered after StopSessions, so it runs first: a failure before the
+	// release must not leave the held write blocking StopSessions.
+	var releaseOnce sync.Once
+	free := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(free)
 	var held sync.Once
 	h.offline.write = func(lastSeen map[string]time.Time) error {
 		held.Do(func() { close(writing); <-release })
@@ -307,7 +312,7 @@ func TestASingleServerRegistrationWaitsForTheOfflineWriteInFlight(t *testing.T) 
 		t.Fatal("the registration answered before the offline write in flight landed")
 	case <-time.After(100 * time.Millisecond):
 	}
-	close(release)
+	free()
 	select {
 	case <-registered:
 	case <-time.After(sessionEndWait):

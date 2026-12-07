@@ -476,6 +476,9 @@ func TestOnlyAnObservationStartedAfterTheDeadlineCounts(t *testing.T) {
 func TestARegistrationDuringTheOfflineWriteLandsOnline(t *testing.T) {
 	m := newGraceMember(t, 20*time.Second)
 	writing, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	free := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(free) // a failure before the release does not leave the scan blocked
 	m.h.offline.write = func(lastSeen map[string]time.Time) error {
 		close(writing)
 		<-release
@@ -497,7 +500,7 @@ func TestARegistrationDuringTheOfflineWriteLandsOnline(t *testing.T) {
 		t.Fatal("the registration answered before the offline write in flight landed")
 	case <-time.After(100 * time.Millisecond):
 	}
-	close(release)
+	free()
 	<-scanned
 	<-registered
 	if n := m.node(t); n.State != store.NodeStateOnline {
