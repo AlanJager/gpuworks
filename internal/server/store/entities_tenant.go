@@ -68,6 +68,7 @@ var tenantChildTables = []tenantChildTable{
 	}},
 	{table: "batch_metadata", keys: []tenantParentKey{{column: "batch_id", parents: []string{"batches"}, text: true}}},
 	{table: "benchmark_points", keys: []tenantParentKey{{column: "run_id", parents: []string{"benchmark_runs"}}}},
+	{table: "notice_reads", keys: []tenantParentKey{{column: "user_id", parents: []string{"users"}}}},
 }
 
 // writesTenant refuses a raw insert into a tenant-owned table that does not

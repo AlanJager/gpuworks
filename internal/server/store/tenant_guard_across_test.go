@@ -4,6 +4,7 @@ package store
 
 import (
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -236,4 +237,27 @@ func TestTenantGuardChecksUsageUpserts(t *testing.T) {
 	if err := first.reader().Where("tenant_id = ?", first.Tenant()).Find(&got).Error; err != nil || len(got) != 1 || got[0].Requests != 3 {
 		t.Fatalf("rows = %+v (%v), want one row of 3 requests", got, err)
 	}
+}
+
+// A notice read mark names an account of the handle's tenant, read or
+// written (ADR 0099 decision 2).
+func TestTenantGuardChecksNoticeReadAccounts(t *testing.T) {
+	st := newTestStore(t)
+	first, second := probe(t, st)
+	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, other := probeTenantGuard(first.db()), probeTenantGuard(second.db())
+	at := time.Date(2026, 12, 7, 8, 0, 0, 0, time.UTC)
+	refused(t, "a mark for another tenant's account", h.Create(&NoticeRead{UserID: carol.ID, NoticeID: "a", ReadAt: at}).Error)
+	passed(t, "a mark for an account of the tenant", h.Create(&NoticeRead{UserID: dora.ID, NoticeID: "a", ReadAt: at}).Error)
+	passed(t, "a mark in tenant 2", other.Create(&NoticeRead{UserID: carol.ID, NoticeID: "a", ReadAt: at}).Error)
+	refused(t, "a read of another tenant's account's marks", h.Where("user_id = ?", carol.ID).Find(&[]NoticeRead{}).Error)
+	refused(t, "a read of marks without the account", h.Where("notice_id = ?", "a").Find(&[]NoticeRead{}).Error)
+	passed(t, "a read of the account's marks", h.Where("user_id = ?", dora.ID).Find(&[]NoticeRead{}).Error)
 }
