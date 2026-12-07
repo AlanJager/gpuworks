@@ -109,6 +109,9 @@ type Hub struct {
 	livenessTimer livenessTimer
 	// recent keeps Reconnecting's answers briefly (session_wait.go).
 	recent reconnectingAnswers
+	// offline holds the offline writes of sessions that left the table and
+	// have not landed yet (offline_grace.go).
+	offline offlineGrace
 }
 
 type reconnectState struct {
@@ -171,7 +174,8 @@ func New(st *store.Store, log *slog.Logger) *Hub {
 // the store under a write in flight.
 func (h *Hub) RunNodeQueues(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(5)
+	go func() { defer wg.Done(); h.runOfflineGrace(ctx, offlineGraceScanInterval) }()
 	go func() { defer wg.Done(); h.statusQ.run(ctx) }()
 	go func() { defer wg.Done(); h.touchQ.run(ctx) }()
 	go func() { defer wg.Done(); h.storageQ.run(ctx) }()
@@ -306,7 +310,7 @@ func (h *Hub) dialAgentWithSecret(ctx context.Context, addr, secret string, tcpT
 	if dualLane {
 		lane = proto.LaneCtrl
 	}
-	sess, cleanup, err := h.acceptYamuxServer(netConn, lane, addr)
+	sess, cleanup, err := h.acceptYamuxServerAs(netConn, lane, "", sessionPath{serverDial: true}, addr)
 	if err != nil {
 		_ = netConn.Close()
 		return err
@@ -505,7 +509,13 @@ func (h *Hub) register(s *Session) {
 	duplicate, flagged := h.duplicates.observe(s, old, h.now()) // under h.mu: in replacement order
 	h.waits.notify(s.NodeUUID)
 	h.recent.forget(s.NodeUUID)
+	offlineInFlight, hadOffline := h.offline.takeLocked(s.NodeUUID)
 	h.mu.Unlock()
+	if hadOffline {
+		// The old session's end, still queued as the node's last-seen time,
+		// must not land after the online write below (ADR 0110 decision 12.5).
+		h.touchQ.forget(s.NodeUUID)
+	}
 	if flagged {
 		h.logDuplicateAgents(s, duplicate)
 	}
@@ -518,6 +528,9 @@ func (h *Hub) register(s *Session) {
 	}
 	h.copies.ForgetNode(s.nodeID)
 	h.retries.ForgetNode(s.nodeID)
+	if offlineInFlight != nil {
+		<-offlineInFlight // the online write lands after it (ADR 0110 decision 12.4)
+	}
 	_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOnline)
 	_ = h.store.ClearNodeRecovery(s.NodeUUID)
 	h.trackSessionWork(func() { h.resumeDirectImageTransfers(s.NodeUUID) })
@@ -536,14 +549,21 @@ func (h *Hub) trackSessionWork(fn func()) {
 // waitSessionWork blocks until session goroutines that use the store return.
 func (h *Hub) waitSessionWork() { h.sessionWork.Wait() }
 
-// deregister removes the session and marks the node offline (unless a newer
-// session already replaced this one).
+// deregister removes the session and has the node written offline (unless a
+// newer session already replaced this one, or the end keeps the node): at
+// once on a single server, after the reconnect grace or at the end in a
+// cluster (offline_grace.go).
 func (h *Hub) deregister(s *Session) {
 	h.mu.Lock()
 	if cur, ok := h.sessions[s.NodeUUID]; ok && cur == s {
 		delete(h.sessions, s.NodeUUID)
 		h.waits.notify(s.NodeUUID)
 		h.recent.forget(s.NodeUUID)
+		reason := s.endedFor()
+		var offline *pendingOffline
+		if !s.keepsNode(reason) {
+			offline = h.offline.placeLocked(s, h.now(), h.offline.graceFor(s, reason))
+		}
 		h.mu.Unlock()
 		h.statusQ.forget(s.NodeUUID) // a stale report would mark it online again
 		h.storageQ.forget(s.NodeUUID)
@@ -552,10 +572,7 @@ func (h *Hub) deregister(s *Session) {
 		s.fenceReports()
 		h.copies.ForgetNode(s.nodeID)
 		h.retries.ForgetNode(s.nodeID)
-		reason := s.endedFor()
-		if !s.keepsNode(reason) {
-			_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOffline)
-		}
+		h.settleOffline(s, offline)
 		if reason == retireLeaderChanged && h.onBenchmarkDetail != nil {
 			h.onBenchmarkDetail.NodeLeft(s.NodeUUID)
 		}
