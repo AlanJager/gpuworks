@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -76,5 +78,89 @@ func TestAPDUpdateThatWasNotWrittenOnTheWire(t *testing.T) {
 		if got := strings.TrimSpace(rec.Body.String()); tc.wire != "" && got != tc.wire {
 			t.Fatalf("%s: body = %s, want %s", tc.name, got, tc.wire)
 		}
+	}
+}
+
+// beforePlacementWrite runs between once, just before the next write of a
+// deployment's placement begins: after the handler read the deployment and
+// judged the update, before its write.
+func beforePlacementWrite(t *testing.T, st *store.Store, between func()) {
+	t.Helper()
+	const name = "test:before_placement_write"
+	done := false
+	if err := st.DB().Callback().Update().Before("gorm:begin_transaction").Register(name, func(tx *gorm.DB) {
+		updates, ok := tx.Statement.Dest.(map[string]any)
+		if done || tx.Statement.Table != "deployments" || !ok {
+			return
+		}
+		if _, ok := updates["placement"]; !ok {
+			return
+		}
+		done = true
+		between()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Callback().Update().Remove(name) })
+}
+
+// Through the handler: a placement written by another request between this
+// one's read and its write is answered 409 REPLICAS_CHANGED and keeps the
+// other request's placement; a deployment deleted there is answered 404.
+//
+//	go test ./internal/server/api -run '^TestAPDUpdateInterleavedOnTheWire$' -count=1 -v
+func TestAPDUpdateInterleavedOnTheWire(t *testing.T) {
+	h, st, created := createPDForOps(t)
+	// Another request's write: the same roles stored as another text.
+	other := mustDeployment(t, st, created.ID).Placement + "\n"
+	beforePlacementWrite(t, st, func() {
+		if err := st.DB().Exec("UPDATE deployments SET placement = ? WHERE id = ?", other, created.ID).Error; err != nil {
+			t.Error(err)
+		}
+	})
+	rec := pdOpsRequest(h.updatePD, http.MethodPut, created.ID, `{"roles":{"prefill":{"units":[{"node_uuid":"pd-a","gpus":[0]}]}}}`)
+	if want := `{"code":"REPLICAS_CHANGED","error":"the replicas changed since the request was read; read them again"}`; rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("interleaved update = %d %s, want 409 %s", rec.Code, rec.Body, want)
+	}
+	if got := mustDeployment(t, st, created.ID).Placement; got != other {
+		t.Fatalf("placement = %s, want the other write's %s", got, other)
+	}
+
+	beforePlacementWrite(t, st, func() {
+		if err := st.DeleteDeployment(created.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	rec = pdOpsRequest(h.updatePD, http.MethodPut, created.ID, `{"roles":{"prefill":{"units":[{"node_uuid":"pd-a","gpus":[0]}]}}}`)
+	if rec.Code != http.StatusNotFound || strings.TrimSpace(rec.Body.String()) != noRowWire {
+		t.Fatalf("update of a deployment deleted meanwhile = %d %s, want 404 %s", rec.Code, rec.Body, noRowWire)
+	}
+}
+
+// A placement stored in a text no current encoder writes (an older
+// version's spacing and key order) is compared as read: a valid update of
+// it is written.
+//
+//	go test ./internal/server/api -run '^TestAPDUpdateOverAnOlderPlacementTextIsWritten$' -count=1 -v
+func TestAPDUpdateOverAnOlderPlacementTextIsWritten(t *testing.T) {
+	h, st, created := createPDForOps(t)
+	var document map[string]any
+	if err := json.Unmarshal([]byte(mustDeployment(t, st, created.ID).Placement), &document); err != nil {
+		t.Fatal(err)
+	}
+	older, err := json.MarshalIndent(document, "", "   ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Exec("UPDATE deployments SET placement = ? WHERE id = ?", string(older), created.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec := pdOpsRequest(h.updatePD, http.MethodPut, created.ID, `{"roles":{"prefill":{"units":[{"node_uuid":"pd-a","gpus":[0]}]}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update over the older text = %d %s, want 200", rec.Code, rec.Body)
+	}
+	placement, err := planning.ParsePlacement(mustDeployment(t, st, created.ID).Placement)
+	if err != nil || placement.PD == nil || len(placement.PD.Units("prefill")) != 1 {
+		t.Fatalf("stored placement = %+v, %v; want one prefill unit", placement.PD, err)
 	}
 }
