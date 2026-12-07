@@ -95,7 +95,7 @@ func askStatusProgress(ctx context.Context, transport *tls.Config, address strin
 	if err == nil {
 		return statusProgress{known: true, progress: progress, observedAt: observedAt}
 	}
-	var failure *cluster.ClusterFailure
+	var failure *cluster.NodeFailure
 	var unusable *cluster.RaftProgressUnusable
 	var netErr net.Error
 	switch {

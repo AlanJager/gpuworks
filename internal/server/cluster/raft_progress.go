@@ -54,7 +54,7 @@ func unusable(format string, args ...any) error {
 // progress (CLUSTER format 3) on a connection of its own and checks that the
 // answer is from the node id the caller expects. The dial must authenticate
 // the member transport. A node that predates the question answers with a
-// failure, returned as a *ClusterFailure; there is no fallback.
+// failure, returned as a *NodeFailure; there is no fallback.
 func ReadRaftProgress(ctx context.Context, address string, id uint64, dial func(context.Context, string) (net.Conn, error)) (RaftProgress, error) {
 	if id == 0 {
 		return RaftProgress{}, errors.New("raft progress requires the id of the member asked")

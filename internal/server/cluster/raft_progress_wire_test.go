@@ -144,7 +144,7 @@ func TestReadRaftProgressRefusesWhatIsNotTheMembersOwnAnswer(t *testing.T) {
 			if !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("error = %v, want it to say %q", err, c.want)
 			}
-			var failure *ClusterFailure
+			var failure *NodeFailure
 			if errors.As(err, &failure) {
 				t.Fatalf("a malformed answer is not the node's failure: %v", err)
 			}
@@ -171,7 +171,7 @@ func TestReadRaftProgressReturnsTheNodesFailure(t *testing.T) {
 	packet[0] = byte((len(packet) - 8) / 8)
 	dial, done := progressFixtureDial(t, packet, false)
 	_, err := ReadRaftProgress(t.Context(), "node.example:9001", 11, dial)
-	var failure *ClusterFailure
+	var failure *NodeFailure
 	if !errors.As(err, &failure) || failure.Code != 1005 || failure.Message != "unrecognized cluster format" || failure.Question != "raft progress" {
 		t.Fatalf("err = %v (%#v)", err, failure)
 	}

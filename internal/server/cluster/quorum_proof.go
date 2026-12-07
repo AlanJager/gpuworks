@@ -42,16 +42,16 @@ func ReadQuorumProof(parent context.Context, address string, dial func(context.C
 	return proof, nil
 }
 
-// ClusterFailure is the failure a database node answered a CLUSTER question
+// NodeFailure is the failure a database node answered a CLUSTER question
 // with, rather than an answer. Question names the question, Code is the
 // node's error code and Message its text, which is shown, never parsed.
-type ClusterFailure struct {
+type NodeFailure struct {
 	Question string
 	Code     uint64
 	Message  string
 }
 
-func (f *ClusterFailure) Error() string {
+func (f *NodeFailure) Error() string {
 	return fmt.Sprintf("%s server failure %d: %s", f.Question, f.Code, f.Message)
 }
 
@@ -209,7 +209,7 @@ func decodeClusterFailure(body []byte, what string) error {
 	if offset != len(body) {
 		return fmt.Errorf("%s failure has trailing data", what)
 	}
-	return &ClusterFailure{Question: what, Code: code, Message: message}
+	return &NodeFailure{Question: what, Code: code, Message: message}
 }
 
 func quorumProofWord(body []byte, offset *int) (uint64, error) {

@@ -70,7 +70,7 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 	ask := func(i int) (RaftProgress, error) {
 		p, err := ReadRaftProgress(ctx, dbs[i].Address, dbs[i].ID, dials[i])
 		var unusable *RaftProgressUnusable
-		var failure *ClusterFailure
+		var failure *NodeFailure
 		switch {
 		case errors.As(err, &failure):
 			t.Fatalf("member %d refused the progress question (is the helper built with raft-progress.patch?): %v", dbs[i].ID, err)
