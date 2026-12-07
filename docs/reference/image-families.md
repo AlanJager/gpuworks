@@ -132,7 +132,7 @@ image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 de
 {"catalog_version":"2026-10-09.f085e40b","created":0,"updated":25,"deleted":0,"deprecated":0,"skipped":[],"series":[...]}
 ```
 
-系统镜像目录的 Omni 声明随镜像行写入控制面数据库。导入或同步后，部署评估会读取新声明，主节点切换和数据库恢复后也使用这份声明。未收录的镜像（例如 MiniMax H3 FastH3 模板的社区镜像）或没有声明的镜像，在最终命令带有 `--omni` 时提示能力未知。
+系统镜像目录的 Omni 声明随镜像行写入控制面数据库。导入或同步后，部署评估会读取新声明，主节点切换和数据库恢复后也使用这份声明。从目录撤回但仍被保留的旧镜像会清除 Omni 声明，标签和镜像源仍可用于已有部署。未收录的镜像（例如 MiniMax H3 FastH3 模板的社区镜像）或没有声明的镜像，在最终命令带有 `--omni` 时提示能力未知。
 
 ### manifest 格式
 

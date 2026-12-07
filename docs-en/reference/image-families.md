@@ -132,7 +132,7 @@ Response (the startup sync log uses these same counters):
 {"catalog_version":"2026-10-09.f085e40b","created":0,"updated":25,"deleted":0,"deprecated":0,"skipped":[],"series":[...]}
 ```
 
-Omni declarations from the system catalog are stored with the image rows in the control-plane database. Deployment evaluation reads updated declarations after import or sync and retains them after a leader change or database restore. Images without a declaration, including unlisted community images such as the MiniMax H3 FastH3 template image, report unknown support when the final command includes `--omni`.
+Omni declarations from the system catalog are stored with the image rows in the control-plane database. Deployment evaluation reads updated declarations after import or sync and retains them after a leader change or database restore. When an image is withdrawn from the catalog but retained for existing deployments, its Omni declaration is cleared and its tag and image sources remain usable. Images without a declaration, including unlisted community images such as the MiniMax H3 FastH3 template image, report unknown support when the final command includes `--omni`.
 
 ### Manifest Format
 
@@ -257,7 +257,7 @@ runtime explanation.
 <!-- translation-source-sha256: 883ab9f8b2d790c67dcf7570053662a81dc49f9ffb70f511ff169cbee4275bd2 ## Node Image Identity and Periodic Inventory -->
 <!-- translation-source-sha256: e2b838cefca66793fc982b53cee60799b35fbb3f686107db9c5ee6d098b8afed ## System Images -->
 <!-- translation-source-sha256: 39168c329fca1b60b4dac45940c92fb95a7eac8dab8b30e86e9ea76fcc060e2a ### Startup Sync -->
-<!-- translation-source-sha256: bcc048640301c9a45ae5b2b62f3a9d9acddf42da3ba77fc65858013e8b81798a ### Updating the Catalog -->
+<!-- translation-source-sha256: 44da4d03f0fdf2954910dad439ef763ecf153d02c4f3ef541aa61922e0c03c57 ### Updating the Catalog -->
 <!-- translation-source-sha256: 88aa1ffe6ec6e32882b855e890c4e36935d390bb633a275d8c2307a5c8e83d7c ### Manifest Format -->
 <!-- translation-source-sha256: da92f9dfca846e8a1b55ab4708a4b1f01f97ccd6dd44145d4619b20fd54ee18e ## Community Images -->
 <!-- translation-source-sha256: 77522a45a9d473abc1fd18744cbf1bd083213fe1c1c54f96fe725d892d366f57 ## Custom Images -->

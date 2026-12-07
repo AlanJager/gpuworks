@@ -72,3 +72,68 @@ func TestCatalogSyncResolvesOmniBySelectedImage(t *testing.T) {
 		t.Fatalf("registry digest lookup leaked into general image resolution: %v", err)
 	}
 }
+
+func TestCatalogSyncWithdrawsOmniEvidenceFromRetainedImage(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, "catalog_omni_withdrawn"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	const ref = "example/runner:r5"
+	const mirror = "mirror.example/team/run:r5"
+	digest := "sha256:" + strings.Repeat("a", 64)
+	pin := "mirror.example/team/run@" + digest
+	listed := manifest.ManifestVersion{
+		ImageRef: ref, RegistrySources: []string{mirror}, RegistryDigest: digest, VLLMOmni: new(false),
+	}
+	other := manifest.ManifestVersion{ImageRef: "example/runner:r6"}
+	apply := func(version string, entries ...manifest.ManifestVersion) {
+		t.Helper()
+		m := manifest.Manifest{
+			SchemaVersion: manifest.RunnerSchema, CatalogVersion: version,
+			Series: []manifest.ManifestSeries{{Name: "runner", Engine: "vllm", Purpose: "inference", Versions: entries}},
+		}
+		body, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ImportManifest(st, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkMissing := func() {
+		t.Helper()
+		for _, selected := range []string{ref, mirror, pin} {
+			if support := st.ImageOmniSupport(selected); support == nil || *support {
+				t.Fatalf("%s: expected declared missing Omni support", selected)
+			}
+		}
+	}
+	apply("catalog-a", listed, other)
+	checkMissing()
+	row, err := st.ImageByRef(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{Name: "uses-withdrawn-image", OwnerAccountID: 1, Image: ref}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	apply("catalog-b", other)
+	retained, err := st.ResolveImageRef(mirror)
+	if err != nil || retained.ID != row.ID || !retained.Deprecated {
+		t.Fatalf("withdrawn image must retain its identity and mirror: %+v, err=%v", retained, err)
+	}
+	for _, selected := range []string{ref, mirror, pin} {
+		if support := st.ImageOmniSupport(selected); support != nil {
+			t.Fatalf("%s: retained image still has withdrawn Omni evidence", selected)
+		}
+	}
+	if retained.RegistryDigest != "" {
+		t.Fatal("retained image still has the withdrawn catalog digest")
+	}
+
+	apply("catalog-c", listed, other)
+	checkMissing()
+}
