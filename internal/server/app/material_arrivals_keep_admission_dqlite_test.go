@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -262,5 +263,137 @@ func TestNativeUnmanagedTokenizerRunsAndNewMaterialCloseNoSource(t *testing.T) {
 	}
 	if ready, err := m.gate.Reprove(ctx); err != nil || !ready {
 		t.Fatalf("proof after the publication: ready=%v err=%v", ready, err)
+	}
+}
+
+// GWKS-800 review: with the blanket close on publication gone, a pass the
+// periodic check skips (a forced installation, a changed membership) must
+// still judge this member's own material against its publication. A forced
+// cycle that finds only a new logo publishes it and closes nothing; one that
+// finds the member's own configuration rewritten closes on material_check at
+// the publication, as the periodic check would (ADR 0095 decision 3), and so
+// does the cycle after a membership change that finds it rewritten again.
+// Without the judgement those cycles republished the rewritten
+// configuration without any verdict.
+//
+//	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags dqlite,nosqlite3 -count=1 \
+//	  -run TestNativeAForcedPassStillJudgesItsOwnMaterial ./internal/server/app
+func TestNativeAForcedPassStillJudgesItsOwnMaterial(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Second)
+	defer cancel()
+	f, _, _ := newAliasBootstrapMaterialFixture(t, ctx, []string{"127.0.0.1", "127.0.0.2", "127.0.0.3"})
+	for i := range f.bundles {
+		// Setup only: on a loaded machine a peer may answer that the
+		// manifest changed while it checked; the next pass completes it.
+		var err error
+		for range 3 {
+			if err = replicateRequiredMaterials(ctx, f.bundles[i].dataDir, f.stores[i], f.bundles[i], "", true, enrollmentNativeLog()); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			t.Fatalf("initial publication of member %d: %v", i, err)
+		}
+	}
+	m := startVetoMember(t, ctx, f)
+	sourceID, sourceKey, expected, members, err := materialSenderMembers(ctx, f.stores[0], f.bundles[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pointer := func() string {
+		t.Helper()
+		record, err := f.stores[0].MaterialManifestBySource(ctx, int64(sourceID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return record.Digest
+	}
+	// forced runs one cycle as an installation-due pass does: the periodic
+	// check is skipped. A peer answering that the manifest changed while it
+	// checked is retried, as the loop's next pass would.
+	// cycle runs one cycle as the loop runs it. forceInstall is an
+	// installation-due pass; sameMembers false is the loop having observed
+	// a membership other than the last one. Either skips the periodic check.
+	// A peer answering that the manifest changed while it checked is
+	// retried, as the loop's next pass would.
+	cycle := func(stage string, sameMembers, forceInstall bool) error {
+		t.Helper()
+		var err error
+		for range 3 {
+			if ready, proofErr := m.gate.Reprove(ctx); proofErr != nil || !ready {
+				t.Fatalf("%s: proof before the cycle: ready=%v err=%v", stage, ready, proofErr)
+			}
+			if err = m.a.replicateMaterialCycle(ctx, f.bundles[0], sourceID, sourceKey, expected, members, pointer(), sameMembers, forceInstall, materialVeto{}); err == nil || materialReplicationFailureInvalidates(err) {
+				return err
+			}
+		}
+		return err
+	}
+	forced := func(stage string) error { return cycle(stage, true, true) }
+	nonExpiry := func(closes []admissionCloseCause) []admissionCloseCause {
+		return slices.DeleteFunc(closes, func(c admissionCloseCause) bool { return c == closeProofExpired })
+	}
+
+	// New material only: a logo another write just referenced.
+	body := []byte("ModelScope avatar of Qwen/Qwen2.5-7B-Instruct")
+	name := materialTestDigest(body) + ".jpg"
+	for i, bundle := range f.bundles {
+		if err := os.MkdirAll(filepath.Join(bundle.dataDir, "model-logos"), 0755); err != nil {
+			t.Fatalf("member %d logo directory: %v", i, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(f.bundles[0].dataDir, "model-logos", name), body, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.stores[0].DB().WithContext(ctx).Create(&store.Model{Source: "modelscope", SourceID: "Qwen/Qwen2.5-7B-Instruct", Revision: "main", Name: "Qwen2.5-7B-Instruct", LogoPath: name}).Error; err != nil {
+		t.Fatal(err)
+	}
+	before, closesBefore := pointer(), len(m.causesSince(0))
+	if err := forced("new logo"); err != nil {
+		t.Fatalf("a forced cycle with a new logo failed: %v", err)
+	}
+	if pointer() == before {
+		t.Fatal("the forced cycle did not publish the new logo")
+	}
+	if closes := nonExpiry(m.causesSince(closesBefore)); len(closes) != 0 {
+		t.Fatalf("a forced cycle that found only a new logo closed the member: %v", closes)
+	}
+
+	// The member's own configuration rewritten while it runs.
+	tier, err := storagetier.Parse("slow-storage@61ms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RecordStorageTier(f.bundles[0].dataDir, tier); err != nil {
+		t.Fatal(err)
+	}
+	before, closesBefore = pointer(), len(m.causesSince(0))
+	if err := forced("rewritten configuration"); err != nil {
+		t.Fatalf("the forced cycle that republished the verdict's material returned %v; the verdict is enforced at the publication", err)
+	}
+	if pointer() == before {
+		t.Fatal("the forced cycle did not republish the rewritten configuration")
+	}
+	if closes := nonExpiry(m.causesSince(closesBefore)); !slices.Contains(closes, closeMaterialCheck) {
+		t.Fatalf("a forced cycle that found this member's own configuration rewritten closed with %v, want %s", closes, closeMaterialCheck)
+	}
+
+	// The same rewrite on the cycle after a membership change.
+	tier, err = storagetier.Parse("slow-storage@62ms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RecordStorageTier(f.bundles[0].dataDir, tier); err != nil {
+		t.Fatal(err)
+	}
+	before, closesBefore = pointer(), len(m.causesSince(0))
+	if err := cycle("membership change", false, false); err != nil {
+		t.Fatalf("the cycle after a membership change that republished the verdict's material returned %v", err)
+	}
+	if pointer() == before {
+		t.Fatal("the cycle after a membership change did not republish the rewritten configuration")
+	}
+	if closes := nonExpiry(m.causesSince(closesBefore)); !slices.Contains(closes, closeMaterialCheck) {
+		t.Fatalf("the cycle after a membership change that found this member's own configuration rewritten closed with %v, want %s", closes, closeMaterialCheck)
 	}
 }
