@@ -222,7 +222,8 @@ func (s *Store) PriorityClassesBound() (map[uint]bool, error) {
 		}
 	}
 	var named []uint
-	if err := s.reader().Model(&PriorityClass{}).Where("name IN (?) OR name IN (?)", unfinishedBatchClasses(s.reader()), activeBenchmarkClasses(s.reader())).
+	// Classes are platform data; a batch of any tenant may run at one.
+	if err := acrossTenants(s.reader()).db.Model(&PriorityClass{}).Where("name IN (?) OR name IN (?)", unfinishedBatchClasses(s.reader()), activeBenchmarkClasses(s.reader())).
 		Pluck("id", &named).Error; err != nil {
 		return nil, err
 	}
@@ -237,7 +238,7 @@ func (s *Store) PriorityClassesBound() (map[uint]bool, error) {
 // runs at: deleting one of those classes would change their requests' class
 // part way.
 func unfinishedBatchClasses(db *gorm.DB) *gorm.DB {
-	return db.Model(&Batch{}).Select("priority_class").
+	return acrossTenants(db).db.Model(&Batch{}).Select("priority_class").
 		Where("priority_class <> '' AND status IN ?", []string{BatchValidating, BatchInProgress, BatchFinalizing, BatchCancelling})
 }
 

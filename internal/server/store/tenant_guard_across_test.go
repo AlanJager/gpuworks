@@ -149,3 +149,35 @@ func TestTenantGuardChecksDeploymentOwnersAndInstanceTenants(t *testing.T) {
 	refused(t, "a read of deployments without the tenant", h.Where("id = ?", owned.ID).Find(&[]Deployment{}).Error)
 	refused(t, "a read of another tenant's deployments", second.deployments(h).Find(&[]Deployment{}).Error)
 }
+
+// An API key is inserted in its owner's tenant, a key without an owner only
+// in the default tenant, and a grant names a key and a deployment of the
+// handle's tenant (ADR 0099 decisions 1 and 2).
+func TestTenantGuardChecksAPIKeyOwnersAndGrants(t *testing.T) {
+	st := newTestStore(t)
+	first, second := probe(t, st)
+	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, other := probeTenantGuard(first.db()), probeTenantGuard(second.db())
+	refused(t, "a key owned by another tenant's account", h.Create(&APIKey{TenantID: DefaultTenantID, Prefix: "gw_a", UserID: carol.ID}).Error)
+	refused(t, "a key without an owner outside the default tenant", other.Create(&APIKey{TenantID: 2, Prefix: "gw_b"}).Error)
+	mine := &APIKey{TenantID: DefaultTenantID, Prefix: "gw_c", UserID: dora.ID}
+	passed(t, "a key owned by an account of its tenant", h.Create(mine).Error)
+	passed(t, "the default key", h.Create(&APIKey{TenantID: DefaultTenantID, Prefix: "gw_d"}).Error)
+	theirs := &APIKey{TenantID: 2, Prefix: "gw_e", UserID: carol.ID}
+	passed(t, "a key of tenant 2", other.Create(theirs).Error)
+
+	dep := &Deployment{TenantID: 2, OwnerAccountID: carol.ID, Name: "d"}
+	passed(t, "tenant 2's deployment", other.Create(dep).Error)
+	refused(t, "a grant of another tenant's deployment", h.Create(&APIKeyDeployment{APIKeyID: mine.ID, DeploymentID: dep.ID}).Error)
+	refused(t, "a grant on another tenant's key", h.Create(&APIKeyDeployment{APIKeyID: theirs.ID, DeploymentID: dep.ID}).Error)
+	passed(t, "a grant of tenant 2's key on its deployment", other.Create(&APIKeyDeployment{APIKeyID: theirs.ID, DeploymentID: dep.ID}).Error)
+	refused(t, "a read of another tenant's grants", h.Where("api_key_id = ?", theirs.ID).Find(&[]APIKeyDeployment{}).Error)
+	refused(t, "a read of keys without the tenant", h.Where("prefix = ?", "gw_e").Find(&[]APIKey{}).Error)
+}

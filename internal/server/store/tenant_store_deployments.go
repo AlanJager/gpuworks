@@ -67,6 +67,16 @@ func (t *TenantStore) DeploymentsByServedName(name string) ([]Deployment, error)
 	return deployments, err
 }
 
+// DeploymentsServingName are the tenant's deployments of a served name that
+// a batch may be sent to, newest first: the active ones and the stopped ones,
+// which serve again once started. A deployment being deleted is neither, and
+// another tenant's are not the tenant's (ADR 0099 decision 4).
+func (t *TenantStore) DeploymentsServingName(name string) ([]Deployment, error) {
+	var deployments []Deployment
+	err := t.deployments(t.reader()).Where("served_name = ? AND desired_state IN ?", name, []DeploymentState{DeployActive, DeployStopped}).Order("id desc").Find(&deployments).Error
+	return deployments, err
+}
+
 // ListInstances is the tenant's instances, newest first, in the order
 // InstancesForDeployment and InstancesForDeployments share.
 func (t *TenantStore) ListInstances() ([]Instance, error) {

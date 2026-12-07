@@ -189,13 +189,11 @@ func TestCredentialOwnersAreReadInTheDefaultTenant(t *testing.T) {
 	}
 	// An API key stores its tenant, its owner's (ADR 0099 decision 4): a key
 	// of the second tenant's account is made in that tenant and resolves
-	// there, with its owner read in it, while the default tenant cannot make
-	// one for that account. A disabled owner refuses its key; a key whose
+	// there, with its owner read in it (the dynamic check refuses a key of
+	// another tenant's account, TestTenantGuardChecksAPIKeyOwnersAndGrants).
+	// A disabled owner refuses its key; a key whose
 	// owner has no row in the key's tenant, and the user 0 keys, are not
 	// refused.
-	if _, err := st.InTenant(DefaultTenantID).CreateAPIKey("carol-key", carol.ID); err == nil {
-		t.Fatal("the default tenant made a key for the second tenant's account")
-	}
 	key, err := second.CreateAPIKey("carol-key", carol.ID)
 	if err != nil {
 		t.Fatal(err)

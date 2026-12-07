@@ -71,7 +71,7 @@ func (w *world) rowBatch() row {
 		}
 		var batch *store.Batch
 		if !w.env.EventuallyNoFail(60*time.Second, func() bool {
-			batch, err = w.env.Store().GetBatch(created.ID)
+			batch, err = w.env.Store().InTenant(store.DefaultTenantID).GetBatch(created.ID)
 			return err == nil && batch.Status == store.BatchCompleted
 		}) {
 			t.Fatalf("batch %s did not complete: %+v %v", created.ID, batch, err)

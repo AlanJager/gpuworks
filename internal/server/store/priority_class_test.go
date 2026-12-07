@@ -284,10 +284,14 @@ func TestPriorityClassesBound(t *testing.T) {
 }
 
 // A batch still sending requests, or an evaluation run still to send them,
-// holds the class it runs at; a finished one does not.
+// holds the class it runs at; a finished one does not. Classes are platform
+// data, so a batch of another tenant holds one as well.
+//
+//	CGO_ENABLED=0 go test -tags tenantguard -run 'TestPriorityClassesHeldByBatchesAndRuns' ./internal/server/store/
 func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 	st := newTestStore(t)
-	for _, name := range []string{"copper", "tin", "iron", "zinc"} {
+	second := secondTenant(t, st)
+	for _, name := range []string{"copper", "tin", "iron", "zinc", "nickel"} {
 		if err := st.CreatePriorityClass(&PriorityClass{Name: name, Value: 5}); err != nil {
 			t.Fatal(err)
 		}
@@ -297,9 +301,12 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 		{ID: "batch_running", Endpoint: "/v1/chat/completions", InputFileID: "file-a", CompletionWindow: "24h", Status: BatchInProgress, PriorityClass: "copper", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
 		{ID: "batch_done", Endpoint: "/v1/chat/completions", InputFileID: "file-b", CompletionWindow: "24h", Status: BatchCompleted, PriorityClass: "tin", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
 	} {
-		if err := st.CreateBatch(b, nil); err != nil {
+		if err := st.InTenant(DefaultTenantID).CreateBatch(b, nil); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := second.CreateBatch(&Batch{ID: "batch_theirs", Endpoint: "/v1/chat/completions", InputFileID: "file-c", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: "nickel", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
+		t.Fatal(err)
 	}
 	for _, run := range []*BenchmarkRun{{Name: "active", State: "running", PriorityClass: "iron"}, {Name: "done", State: "succeeded", PriorityClass: "zinc"}} {
 		if _, err := st.CreateBenchmarkRun(run, BenchmarkConflictStart); err != nil {
@@ -314,7 +321,7 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, held := range map[string]bool{"copper": true, "iron": true, "tin": false, "zinc": false} {
+	for name, held := range map[string]bool{"copper": true, "iron": true, "nickel": true, "tin": false, "zinc": false} {
 		c, _ := table.ByName(name)
 		if bound[c.ID] != held {
 			t.Fatalf("%s bound = %v, want %v", name, bound[c.ID], held)
@@ -335,18 +342,18 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 func TestRowsNamingAGoneClassAreRefused(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Now()
-	err := st.CreateBatch(&Batch{ID: "batch_gone", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: "gone", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil)
+	err := st.InTenant(DefaultTenantID).CreateBatch(&Batch{ID: "batch_gone", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: "gone", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil)
 	if !errors.Is(err, ErrPriorityClassGone) {
 		t.Fatalf("batch err = %v", err)
 	}
-	if _, err := st.GetBatch("batch_gone"); !errors.Is(err, ErrNotFound) {
+	if _, err := st.InTenant(DefaultTenantID).GetBatch("batch_gone"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a refused batch was written: %v", err)
 	}
 	if _, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "gone", PriorityClass: "gone"}, BenchmarkConflictStart); !errors.Is(err, ErrPriorityClassGone) {
 		t.Fatalf("run err = %v", err)
 	}
 	// A class that exists, and none at all, are written.
-	if err := st.CreateBatch(&Batch{ID: "batch_high", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: priority.High, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
+	if err := st.InTenant(DefaultTenantID).CreateBatch(&Batch{ID: "batch_high", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: priority.High, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "none"}, BenchmarkConflictStart); err != nil {
