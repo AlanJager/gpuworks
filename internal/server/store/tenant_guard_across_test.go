@@ -2,7 +2,12 @@
 
 package store
 
-import "testing"
+import (
+	"testing"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
 
 // Run with the tag that compiles the check in, as make test does:
 //
@@ -208,4 +213,27 @@ func TestTenantGuardChecksBenchmarkCreatorsAndPoints(t *testing.T) {
 	passed(t, "a point of the tenant's run", h.Create(&BenchmarkPoint{RunID: mine.ID, Seq: 1}).Error)
 	refused(t, "a read of another tenant's points", h.Where("run_id = ?", theirs.ID).Find(&[]BenchmarkPoint{}).Error)
 	refused(t, "a read of runs without the tenant", h.Where("name = ?", "d").Find(&[]BenchmarkRun{}).Error)
+}
+
+// A usage row is written in its handle's tenant, and an upsert adds to a row
+// only when its conflict target holds the tenant: without it the row it
+// updates could be another tenant's (ADR 0099 decision 3).
+func TestTenantGuardChecksUsageUpserts(t *testing.T) {
+	st := newTestStore(t)
+	first, _ := probe(t, st)
+	h := probeTenantGuard(first.db())
+	refused(t, "an hour row of another tenant", h.Create(&UsageHourly{HourMS: 1, TenantID: 2, APIKeyID: 3}).Error)
+	withoutTenant := clause.OnConflict{
+		Columns:   []clause.Column{{Name: "hour_ms"}, {Name: "api_key_id"}, {Name: "user_id"}, {Name: "deployment_id"}, {Name: "source"}},
+		DoUpdates: clause.Assignments(map[string]any{"requests": gorm.Expr("requests + excluded.requests")}),
+	}
+	refused(t, "an upsert whose conflict target lacks tenant_id", h.Clauses(withoutTenant).Create(&UsageHourly{HourMS: 1, TenantID: 1, APIKeyID: 3}).Error)
+	rows := []UsageHourly{{HourMS: 1, TenantID: 1, APIKeyID: 3, UsageCounts: UsageCounts{Requests: 1}}}
+	passed(t, "the usage upsert", h.Clauses(usageHourUpsert).Create(&rows).Error)
+	rows[0].Requests = 2
+	passed(t, "the usage upsert again", probeTenantGuard(first.db()).Clauses(usageHourUpsert).Create(&rows).Error)
+	var got []UsageHourly
+	if err := first.reader().Where("tenant_id = ?", first.Tenant()).Find(&got).Error; err != nil || len(got) != 1 || got[0].Requests != 3 {
+		t.Fatalf("rows = %+v (%v), want one row of 3 requests", got, err)
+	}
 }

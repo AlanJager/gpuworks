@@ -1414,6 +1414,7 @@ var migrations = []migration{
 	{Version: 270, Name: "api_key_tenants", Apply: addAPIKeyTenants},
 	{Version: 271, Name: "batch_tenants", Apply: addBatchTenants},
 	{Version: 272, Name: "benchmark_tenants", Apply: addBenchmarkTenants},
+	{Version: 273, Name: "usage_tenants", Apply: addUsageTenants},
 	{Version: 290, Name: "image_vllm_omni", Apply: migrateImageVLLMOmni},
 }
 

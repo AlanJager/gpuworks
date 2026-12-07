@@ -2384,6 +2384,8 @@ Each range-based response includes `range`: `from_ms`, `to_ms`, `granularity`, `
 | GET | `/api/v1/analytics/gpu-time` | GPU-hours; optional `deployment` filter. `rows[]` has one row per deployment × GPU model: `gpu_hours` (dGPU usage weighted by its memory share), `whole_gpu_hours`, `avg_instances` (average replica count up to now), `max_instances`, `prompt_tokens`/`completion_tokens` for the deployment in the same period, and `gpu_hours_per_million_output`/`gpu_hours_per_million_tokens` (`null` without token data). `series[]` gives each deployment's GPU-hours per bucket. `capacity[]` gives each GPU model's `total_gpu_hours` (platform-usable cards on online nodes), `schedulable_gpu_hours`, and `allocated_gpu_hours` | JWT |
 | GET | `/api/v1/analytics/key-usage` | Counts for each API key with usage today and in the last 7 days, including today: `{items:[{prefix, today, last_7_days}], time_zone}`. Used by the API Tokens page | JWT |
 
+`key-usage` lists only the API keys of the caller's tenant and counts only that tenant's usage; another tenant's keys and usage never appear, even under the same key id. The tokens of `usage` and `gpu-time` are a view of the whole installation and count every tenant's usage.
+
 ## AI Helper (AI Assistant)
 
 | Method | Path | Description | Authentication |
@@ -3215,7 +3217,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: d53f3fa5bcd7abaf2ac6df9efa27cf061e9e5d9f49abf349ed222cd7baa035fa ### Find Requests Across Deployments -->
 <!-- translation-source-sha256: 909217ceee4a6d4598149501677e551fbd3af0eb6decb1dec4de54d97aabda4e ### Per-Request Queries -->
 <!-- translation-source-sha256: 9f324281249cb8d28d339dc165940ef0bcf0f1c535ce67068975be3f128d50b4 ### Latency Aggregation Rules -->
-<!-- translation-source-sha256: e87918ec1ee9d43dad9d629404f9343a4042bc4748d0324e5e8c4c0325e7038e ## Analytics (Usage Analysis) -->
+<!-- translation-source-sha256: 8102fb9618ccf7fe682b7e78ddaf9a0ff199f3be46e5f0a056bfc05317ed3988 ## Analytics (Usage Analysis) -->
 <!-- translation-source-sha256: 3106033257c7a0fb62d6324d11aa9b27a2a24df47a9a76fee4f0125c1fe430b6 ## AI Helper (AI Assistant) -->
 <!-- translation-source-sha256: cc96478af8cba8876b10d8d992d3b2a84827297cbc405f43f3c1a2305033c425 ### Model Fit Results -->
 <!-- translation-source-sha256: e083eb0d3b0b9a6c592b3b324474f70c6ccfc0116cde374eea66ccbda3019af3 ### AI Ask Request and Response -->

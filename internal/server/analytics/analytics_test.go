@@ -122,7 +122,7 @@ func TestUsageAcrossRolledAndUnrolledDays(t *testing.T) {
 	if len(again.Rows) != 1 || !again.Rows[0].APIKeyRevoked || again.Rows[0].APIKeyName != "customer" {
 		t.Fatalf("revoked = %+v", again.Rows)
 	}
-	keyUsage, err := f.svc.KeyUsage(ctx)
+	keyUsage, err := f.svc.KeyUsage(ctx, store.DefaultTenantID)
 	if err != nil || len(keyUsage.Items) != 1 || keyUsage.Items[0].Today.Requests != 1 || keyUsage.Items[0].Last7Days.Requests != 3 {
 		t.Fatalf("key usage = %+v %v", keyUsage, err)
 	}

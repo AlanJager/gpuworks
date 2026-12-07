@@ -121,3 +121,46 @@ type benchmarkRunBeforeTenants struct {
 }
 
 func (benchmarkRunBeforeTenants) TableName() string { return "benchmark_runs" }
+
+// usageHourlyBeforeTenants is usage_hourly before migration 273
+// (usage_tenants), as migration 170 creates it. Its counts are spelled out
+// rather than embedded from UsageCounts, so the shape stays as it was.
+type usageHourlyBeforeTenants struct {
+	HourMS              int64 `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_key,priority:2"`
+	APIKeyID            uint  `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_key,priority:1"`
+	UserID              uint  `gorm:"primaryKey;autoIncrement:false"`
+	DeploymentID        uint  `gorm:"primaryKey;autoIncrement:false"`
+	Source              uint8 `gorm:"primaryKey;autoIncrement:false"`
+	Requests            int64
+	NoUsage             int64
+	PromptTokens        int64
+	CompletionTokens    int64
+	ReasoningTokens     int64
+	ReasoningReported   int64
+	CachedTokens        int64
+	CacheReported       int64
+	CacheReportedPrompt int64
+}
+
+func (usageHourlyBeforeTenants) TableName() string { return "usage_hourly" }
+
+// usageDailyBeforeTenants is usage_daily before migration 273, as migration
+// 170 creates it.
+type usageDailyBeforeTenants struct {
+	Day                 int32 `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_key,priority:2"`
+	APIKeyID            uint  `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_key,priority:1"`
+	UserID              uint  `gorm:"primaryKey;autoIncrement:false"`
+	DeploymentID        uint  `gorm:"primaryKey;autoIncrement:false"`
+	Source              uint8 `gorm:"primaryKey;autoIncrement:false"`
+	Requests            int64
+	NoUsage             int64
+	PromptTokens        int64
+	CompletionTokens    int64
+	ReasoningTokens     int64
+	ReasoningReported   int64
+	CachedTokens        int64
+	CacheReported       int64
+	CacheReportedPrompt int64
+}
+
+func (usageDailyBeforeTenants) TableName() string { return "usage_daily" }

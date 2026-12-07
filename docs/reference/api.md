@@ -2396,6 +2396,8 @@ trace id 为 32 位十六进制、不区分大小写，查询该 trace 的全部
 | GET | `/api/v1/analytics/gpu-time` | 卡时，`deployment` 可选。`rows[]` 每个「部署 × 卡型」一行：`gpu_hours`（dGPU 按显存份额折算）、`whole_gpu_hours`、`avg_instances`（到现在为止的平均副本数）、`max_instances`、该部署同一时段的 `prompt_tokens`/`completion_tokens`、`gpu_hours_per_million_output`/`gpu_hours_per_million_tokens`（没有 token 为 `null`）；`series[]` 每个部署各桶的卡时；`capacity[]` 每种卡型的 `total_gpu_hours`（在线节点上平台可用的卡）、`schedulable_gpu_hours`、`allocated_gpu_hours` | JWT |
 | GET | `/api/v1/analytics/key-usage` | 每个有用量的 API key 今天与近 7 天（含今天）的计数：`{items:[{prefix, today, last_7_days}], time_zone}`，供 API 令牌页 | JWT |
 
+`key-usage` 只列调用方租户的 API key，只计这个租户的用量；别的租户的 key 与用量不出现，即使 key id 相同。`usage` 与 `gpu-time` 的 token 是整台安装的视图，计所有租户的用量。
+
 ## AI Helper（AI 助手）
 
 | Method | Path | 说明 | 鉴权 |

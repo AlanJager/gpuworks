@@ -112,6 +112,12 @@ type Request struct {
 	// open access is on).
 	APIKeyID uint
 	UserID   uint
+	// TenantID is the tenant the request acted in, its caller's
+	// (Caller.TenantID); 0 for a request the gateway accepted without a key,
+	// which is the default tenant's. In memory only: the request log keeps
+	// no tenant (ADR 0099 decision 5), so a request read back from it has 0,
+	// and the diagnostics bundle's copy of the log leaves it out.
+	TenantID uint `json:"-"`
 	Source   Source
 	// Path is the gateway request path, for example /v1/chat/completions.
 	Path   string
