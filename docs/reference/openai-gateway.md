@@ -34,7 +34,7 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 | image generation | /v1/images/generations | JSON 或 multipart |
 | image editing | /v1/images/edits | multipart；必须以源图作为 `image` 文件字段 |
 | video generation | /v1/videos | JSON 或 multipart；可 async |
-| realtime | /v1/realtime | WebSocket |
+| realtime | /v1/realtime | WebSocket；按查询参数 `model` 选部署，客户端 `session.update` 事件里的同名 `model` 一并改成引擎的模型名；需要改名时（引擎用别名或模型挂载路径应答），网关转发握手时去掉压缩扩展（`Sec-WebSocket-Extensions`），这条连接的帧不压缩 |
 | System One | /v1/systemone | JSON；`state` 加一组带类型的问题（`noul` 是/否、`choice` 单选、`score` 打分；每次的问题数与选项数上限由模型决定，如 Intern-Decision 16 个问题、Laya 64 个），回每个问题的概率分布，不生成文本。线格式同 TypeSafe 的 System One API；用量只记 `usage.input_tokens` |
 | batch（Files 与 Batches） | /v1/files、/v1/batches | JSON；上传文件为 multipart。异步批处理，见[批处理](#批处理files-与-batches) |
 

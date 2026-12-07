@@ -34,7 +34,7 @@ When a request presents a key but the server cannot read the key's record right 
 | image generation | /v1/images/generations | JSON or multipart |
 | image editing | /v1/images/edits | multipart; the source image must be uploaded as the `image` file field |
 | video generation | /v1/videos | JSON or multipart; supports async |
-| realtime | /v1/realtime | WebSocket |
+| realtime | /v1/realtime | WebSocket; the deployment is chosen by the query parameter `model`, and the same `model` in the client's `session.update` event is renamed to the engine's model name as well; when a rename is needed (the engine answers under an alias or the model mount path), the gateway drops the compression extension (`Sec-WebSocket-Extensions`) from the handshake it forwards, so that connection's frames are not compressed |
 | System One | /v1/systemone | JSON; a `state` and a set of typed questions (`noul` yes/no, `choice`, `score`; the model sets the per-request limits on questions and options, such as 16 questions for Intern-Decision and 64 for Laya), answered with a probability distribution per question and no generated text. The wire format is TypeSafe's System One API; usage records only `usage.input_tokens` |
 | batch (Files and Batches) | /v1/files, /v1/batches | JSON; file upload is multipart. Asynchronous batches, see [Batches](#批处理files-与-batches) |
 
@@ -327,7 +327,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 146ba1db59f6915d93d5c0497a63492d4efae6d2c61d64e6ba4f34e24120be14 # OpenAI-Compatible Gateway -->
 <!-- translation-source-sha256: 6b8ef64fe5976bc68fdc73bfc6bd26e7e4ae32d70a8dbedf9ab66a691ab31eb9 ## Authentication -->
-<!-- translation-source-sha256: 389d4b5522a5bd3216a5041c7dac412010d158cc57bd4bb5ad5788145d664111 ## Supported Operations -->
+<!-- translation-source-sha256: aec82d2257162f93a7a18c541e0d81c93ffdbfc592a487b727c381f0f5611586 ## Supported Operations -->
 <!-- translation-source-sha256: 7bf01655b1c8196029d9b3ac65802f9f07b54314ee15dfcd83cb02319629c518 ## Replica Selection and Retries -->
 <!-- translation-source-sha256: 6acb770e47b044aaa2f5ae020be8de5399e18f1c1a2ca8766b6335625d6cff3b ## Batches (Files and Batches) -->
 <!-- translation-source-sha256: 475124ec8de50b9072b50ee962f92870520b5df325b80187af159d220745f2a7 ## Tokenization (tokenize) -->
