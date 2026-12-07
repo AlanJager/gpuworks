@@ -144,6 +144,9 @@ func (h *Hub) SetRuntimeAssetLoader(loader func(packageDigest, modelID, file str
 // silent (ADR 0110 decision 10.8). Call before the first agent connects.
 func (h *Hub) SetClusterMember() { h.clusterMember = true }
 
+// ClusterMember reports whether SetClusterMember was called.
+func (h *Hub) ClusterMember() bool { return h.clusterMember }
+
 // SetUsageCounters wires the usage report's in-process counters. Call before
 // the first agent connects.
 func (h *Hub) SetUsageCounters(c *usagereport.Counters) { h.usage = c }

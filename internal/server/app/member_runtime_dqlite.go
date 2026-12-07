@@ -128,6 +128,8 @@ func newSingleMemberRuntime(cfg Config, bundle *enrollmentBundle) (*memberRuntim
 
 func (r *memberRuntime) generation() bool { return r.borrowed }
 
+func (r *memberRuntime) clusterMember() bool { return r.borrowed || r.bundle != nil }
+
 func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *packages.Store) error {
 	r.business = a
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

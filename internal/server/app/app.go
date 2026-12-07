@@ -190,9 +190,9 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	if err != nil {
 		return nil, err
 	}
-	if ha != nil {
+	if ha != nil && ha.clusterMember() {
 		// A member checks a direct session's direct data lane too (ADR 0110
-		// decision 10.8).
+		// decision 10.8); a single server leaves it to the keepalive.
 		h.SetClusterMember()
 	}
 	proxies, invalidProxies := publicProxyTrust(cfg)

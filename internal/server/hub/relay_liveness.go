@@ -34,10 +34,10 @@ import (
 // closed as dead and the agent is told over its control connection to dial
 // a new one (watchCurrentLane); a retiring one is closed, since the tunnels
 // it is kept for cannot finish on a dead path, and a retirement has no time
-// limit otherwise (ADR 0096). No check runs on a connection that reached the
-// leader directly: its pings cross the agent's own network, where 3 s without
-// an answer is a slow uplink as often as a dead one, and the yamux keepalive
-// stays its judge.
+// limit otherwise (ADR 0096). Outside a cluster member no check runs on a
+// connection that reached the leader directly: its pings cross the agent's
+// own network, where 3 s without an answer is a slow uplink as often as a
+// dead one, and the yamux keepalive stays its judge.
 //
 // One direct lane is checked all the same: on a cluster member, the current
 // lane of a session whose control connection also reached the leader directly
@@ -216,10 +216,12 @@ func (s *Session) watchRelay() {
 // open waits for the agent's next lane (awaitDataLane). Closing it alone does
 // not reach the agent: on the cut path no close is delivered, and the agent's
 // end of the lane, forwarded by a member that has not judged its own route,
-// looks alive. The notice travels the control connection, which carries, or
-// the session's own check (watchRelay) ends the session instead. An agent
-// that predates the notice ignores it; its lane is found dead when the
-// forwarding member's verdict closes the forwarded connection.
+// looks alive (behind a proxy entry, the proxy's end of a direct lane
+// likewise). The notice travels the control connection, which carries, or the
+// session's own check (watchRelay) ends the session instead. An agent that
+// predates the notice ignores it; its lane is found dead when the forwarding
+// member's verdict closes the forwarded connection, or, for a direct lane,
+// by the agent's own keepalive.
 //
 // check says which lane it is: checkCurrentLane for one another member
 // forwards, checkDirectLane for a direct lane of a direct session on a

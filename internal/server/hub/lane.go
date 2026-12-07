@@ -156,8 +156,8 @@ func (s *Session) DataLaneState() string {
 func (s *Session) attachData(data *yamux.Session) { s.attachDataVia(data, laneVia{}) }
 
 // laneVia is how a lane serveDataLane accepted reached this member: over the
-// member route or not, the id its ack gave the agent, and for a forwarded
-// lane what its connection delivers.
+// member route or not, the id its ack gave the agent, and for a lane the
+// leader checks while current what its connection delivers.
 type laneVia struct {
 	memberRoute bool
 	id          string
@@ -311,7 +311,9 @@ func (h *Hub) CtrlDataPlaneStreamCount(uuid string) int64 {
 // (relay_liveness.go, lane_retire.go). leg, when the member route recorded
 // the connection (WithRelayedConn) and TCP_INFO can be read, reads the state
 // of its TCP connection to the forwarding member, for the check of the
-// current lane.
+// current lane. On a cluster member a direct lane of a direct session is
+// checked while current too (directLaneChecked), on the pong and the bytes
+// it delivers alone.
 func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.Conn, remote string, viaMemberRoute bool, leg func() (legReading, bool)) {
 	line, err := readLine(netConn)
 	if err != nil {

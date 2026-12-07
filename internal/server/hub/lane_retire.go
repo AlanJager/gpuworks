@@ -81,9 +81,10 @@ type laneRecord struct {
 	// (drainRetiredLane). A lane that reached this member over the agent's
 	// own network retires without a time limit (ADR 0096).
 	viaMemberRoute bool
-	// current is open while a forwarded lane is the session's data lane and
+	// current is open while a checked lane (a forwarded one, or a direct one
+	// on a cluster member, directLaneChecked) is the session's data lane and
 	// closed when it stops being so (takeOffLocked), which ends the check of
-	// the current lane. Nil for a lane that reached this member directly.
+	// the current lane. Nil for a lane that is not checked.
 	current chan struct{}
 }
 

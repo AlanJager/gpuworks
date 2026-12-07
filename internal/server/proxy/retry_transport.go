@@ -145,11 +145,16 @@ func (t *retryTransport) rename(clone *http.Request, a *routeAttempt, engineName
 }
 
 // skipNode keeps a retry off every replica on node: its data lane failed
-// (plane.ErrDataLaneUnavailable), the tunnel already waited for the node's
-// next lane, and a replica beside the failed one rides the same lane, so it
-// would only wait as long again before the same answer. Skipping them keeps
-// the answer within that one wait however many replicas the node runs (ADR
-// 0110 decision 10.8, a revision of ADR 0023's retry for this failure only).
+// (plane.ErrDataLaneUnavailable), and a replica beside the failed one rides
+// the same lane. When the open failed, the tunnel already waited the reattach
+// wait for the node's next lane, and each such replica would wait as long
+// again for the same answer. When the lane closed under a request before its
+// answer began (the stream reset, which net/http wraps but leaves matchable),
+// a retry on the node would wait on the node's next lane; skipping keeps such
+// a request's answer within the bound of the lane's close, however many
+// replicas the node runs, at the cost that it is not carried on that next lane
+// even when the agent redials at once. ADR 0110 decision 10.8, a revision of
+// ADR 0023's retry for this failure only.
 func (a *routeAttempt) skipNode(node string) {
 	if node == "" {
 		return

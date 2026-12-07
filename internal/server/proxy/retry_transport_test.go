@@ -239,17 +239,21 @@ func TestRetryPickPassesOverAnInstanceOrderedToSleep(t *testing.T) {
 	}
 }
 
-// A replica whose node's data lane failed (plane.ErrDataLaneUnavailable)
-// takes the node's other replicas off the retry: they ride the same lane, so
-// each would only wait the hub's reattach wait again for the same answer (ADR
-// 0110 decision 10.8, the revision of ADR 0023 for this failure). The retry
-// goes to a replica on another node when there is one; with none, the first
-// failure is the answer, after one wait instead of three. Any other failure
-// still tries the next replica on the same node.
+// A replica whose node's data lane failed (plane.ErrDataLaneUnavailable),
+// at the open or under the request before its answer began, takes the node's
+// other replicas off the retry: they ride the same lane, so each would only
+// wait on it again (ADR 0110 decision 10.8, the revision of ADR 0023 for this
+// failure). The retry goes to a replica on another node when there is one;
+// with none, the first failure is the answer. Any other failure still tries
+// the next replica on the same node.
 //
 //	go test ./internal/server/proxy -count=1 -run '^TestARetryAfterADataLaneFailureSkipsTheNodesOtherReplicas$'
 func TestARetryAfterADataLaneFailureSkipsTheNodesOtherReplicas(t *testing.T) {
 	laneLost := &tunnelOpenError{err: fmt.Errorf("%w: node node-a did not reattach within 5s", plane.ErrDataLaneUnavailable)}
+	// The lane closed under the request before its answer began: the hub's
+	// stream error as net/http's transport wraps a broken connection.
+	laneClosed := fmt.Errorf("net/http: HTTP/1.x transport connection broken: %w",
+		fmt.Errorf("%w: node node-a data lane closed under an open stream: %w", plane.ErrDataLaneUnavailable, io.ErrUnexpectedEOF))
 	dialFailed := &tunnelOpenError{err: errors.New("dial failed")}
 	for _, tc := range []struct {
 		name       string
@@ -275,6 +279,23 @@ func TestARetryAfterADataLaneFailureSkipsTheNodesOtherReplicas(t *testing.T) {
 				{instanceUUID: "a2", nodeUUID: "node-a", modelName: "model"},
 			},
 			failure: laneLost, want: []string{"a1"},
+		},
+		{
+			name: "lane closed under the request, another node",
+			candidates: []candidate{
+				{instanceUUID: "a1", nodeUUID: "node-a", modelName: "model"},
+				{instanceUUID: "a2", nodeUUID: "node-a", modelName: "model"},
+				{instanceUUID: "b1", nodeUUID: "node-b", modelName: "model"},
+			},
+			failure: laneClosed, want: []string{"a1", "b1"}, ok: true,
+		},
+		{
+			name: "lane closed under the request, one node",
+			candidates: []candidate{
+				{instanceUUID: "a1", nodeUUID: "node-a", modelName: "model"},
+				{instanceUUID: "a2", nodeUUID: "node-a", modelName: "model"},
+			},
+			failure: laneClosed, want: []string{"a1"},
 		},
 		{
 			name: "dial failed, one node",
