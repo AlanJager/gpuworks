@@ -190,7 +190,8 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 //     land or end failed in a way one operator retry completes, one more
 //     allowed for each further leader change (inflightWork, retryAllowed);
 //   - then checks each row's work under the new leader (rowProbes), and
-//     that every live member exports its gateway traces (telemetryRow).
+//     that a chat through each live member is traced to the export
+//     (telemetryRow).
 //
 // Events and rows a known defect fails are not here: a lone leader without a
 // majority (two members down, a rolling restart) leaves a lost term's

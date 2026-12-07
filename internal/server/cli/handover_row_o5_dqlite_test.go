@@ -22,8 +22,10 @@ import (
 // OpenTelemetry Collector answers one: POST /v1/traces with a JSON
 // ExportTraceServiceRequest, gzip when Content-Encoding says so, answered
 // with an ExportTraceServiceResponse. Anything else is refused with 400, as
-// the collector's otlp receiver does (test/l2/trace_export_process_test.go
-// holds the same shape against the shipped binary).
+// the exporter's final, non-retryable answer (the collector itself answers
+// 404, 405 or 415 by case, which the exporter treats the same way;
+// test/l2/trace_export_process_test.go holds the same shape against the
+// shipped binary).
 type otlpReceiver struct {
 	server *httptest.Server
 	mu     sync.Mutex
@@ -125,16 +127,20 @@ func chatOn(m *clusterServeMember, key, served, trace string) error {
 }
 
 // telemetryRow is O5. The trace export is set once, through the API, to a
-// receiver in the test process. After each leader change every live member
-// must export a span of a request it served: a member that started again
-// reads the setting back from the replicated store, and one that stayed
-// keeps sending. The span is found by the trace id the request continued.
+// receiver in the test process. After each leader change a chat that
+// continues a caller's trace is sent through every live member; a member
+// forwards business to the leader (member_forward.go), so each must reach
+// the leader that now serves, and the span the leader's exporter sends must
+// reach the receiver, found by the trace id. A leader that started again
+// reads the setting back from the replicated store. Followers' own
+// exporters serve no request and are not observed.
 //
 // The usage report, the row's other half, runs in the leader's term
 // (businessWorkerPlan's usage_report), which moves with every other
 // leader-only worker (TestALeaderChangeMovesEveryLeaderOnlyWorker and this
 // test's one-term check). Its delivery is not driven: the endpoints are
-// constants of the binary and the report goes once a day.
+// constants of the binary (usagereport.DefaultEndpoints), and it is sent once
+// a day besides a first start or being switched back on.
 func (c *handoverCluster) telemetryRow(t *testing.T, served string) probe {
 	t.Helper()
 	receiver := newOTLPReceiver(t)
@@ -163,7 +169,7 @@ func (c *handoverCluster) telemetryRow(t *testing.T, served string) probe {
 					Status json.RawMessage `json:"status"`
 				}
 				_ = c.tryOn(m, http.MethodGet, "/api/v1/telemetry/export", nil, http.StatusOK, &status)
-				problems = append(problems, fmt.Sprintf("%s served trace %s and exported no span of it within a minute (export status %s)", m.name, trace, status.Status))
+				problems = append(problems, fmt.Sprintf("a chat through %s (trace %s) answered and no span of it was exported within a minute (export status through %s: %s)", m.name, trace, m.name, status.Status))
 			}
 		}
 		if len(problems) > 0 {
