@@ -239,30 +239,6 @@ func (f *memberForward) CloseMemberSessions(ctx context.Context) error {
 	return server.Close()
 }
 
-type memberPeerKey struct{}
-
-// memberPeer is one member connection's authorization: decided once, by the
-// first answer. An attempt that brought no answer decides nothing.
-type memberPeer struct {
-	mu      sync.Mutex
-	decided bool
-	err     error
-}
-
-func (p *memberPeer) authorize(decide func() error) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.decided {
-		return p.err
-	}
-	err := decide()
-	if err != nil && store.GrantUndecided.Unanswered(err) {
-		return err
-	}
-	p.decided, p.err = true, err
-	return err
-}
-
 // serveForwarded is the leader's end: an admitted member's request is served
 // as if the client had connected here.
 func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {

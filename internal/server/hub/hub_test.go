@@ -303,7 +303,7 @@ func TestDialAgentRegistersRawServerDial(t *testing.T) {
 		if s == nil || !s.path.serverDial {
 			t.Fatalf("the dialed session is not marked server_dial: %+v", s)
 		}
-		h.offline.cfg.Grace = time.Minute
+		h.SetReconnectGrace(ReconnectGraceConfig{Grace: time.Minute})
 		if grace := h.offline.graceFor(s, retireSessionClosed); grace != 0 {
 			t.Fatalf("a dialed session's end waits %s", grace)
 		}
