@@ -77,7 +77,7 @@ type laneStreamResetter interface{ Reset() error }
 type laneRecord struct {
 	open map[laneStreamResetter]struct{}
 	// viaMemberRoute: another member forwarded the lane, so it is pinged
-	// while current (watchRelayedLane) and while it retires
+	// while current (watchCurrentLane) and while it retires
 	// (drainRetiredLane). A lane that reached this member over the agent's
 	// own network retires without a time limit (ADR 0096).
 	viaMemberRoute bool

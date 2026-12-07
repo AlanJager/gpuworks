@@ -7,6 +7,8 @@ import (
 	"maps"
 	"net/http"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
 )
 
 type tunnelOpenError struct{ err error }
@@ -72,6 +74,9 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return resp, nil
 		}
 		if a.current != nil {
+			if errors.Is(err, plane.ErrDataLaneUnavailable) {
+				a.skipNode(a.current.c.nodeUUID)
+			}
 			outcome := outcomeConnFailure
 			if req.Context().Err() != nil || errors.Is(err, context.Canceled) {
 				outcome = outcomeCanceled
@@ -137,6 +142,23 @@ func (t *retryTransport) rename(clone *http.Request, a *routeAttempt, engineName
 	a.renamed = append(a.renamed, release)
 	a.modelName = engineName
 	return nil
+}
+
+// skipNode keeps a retry off every replica on node: its data lane failed
+// (plane.ErrDataLaneUnavailable), the tunnel already waited for the node's
+// next lane, and a replica beside the failed one rides the same lane, so it
+// would only wait as long again before the same answer. Skipping them keeps
+// the answer within that one wait however many replicas the node runs (ADR
+// 0110 decision 10.8, a revision of ADR 0023's retry for this failure only).
+func (a *routeAttempt) skipNode(node string) {
+	if node == "" {
+		return
+	}
+	for _, c := range a.candidates {
+		if c.nodeUUID == node {
+			a.tried[c.instanceUUID] = true
+		}
+	}
 }
 
 // releaseRenamed frees the bodies retries rewrote; the request is done.

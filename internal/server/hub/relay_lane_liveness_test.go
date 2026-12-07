@@ -172,9 +172,18 @@ type silentRelayedLane struct {
 	activity *laneActivity
 	agentRaw net.Conn
 	clock    *livenessClock
+	check    livenessCheck
 }
 
 func newSilentRelayedLane(t *testing.T, leg func() (legReading, bool)) *silentRelayedLane {
+	t.Helper()
+	activity := &laneActivity{leg: leg}
+	return newSilentLane(t, activity, laneVia{memberRoute: true, id: "lane-770", activity: activity}, checkCurrentLane)
+}
+
+// newSilentLane is a silent current lane attached as via says, its reads
+// counted by activity, checked as check.
+func newSilentLane(t *testing.T, activity *laneActivity, via laneVia, check livenessCheck) *silentRelayedLane {
 	t.Helper()
 	h := newTestHub(t)
 	clock := newLivenessClock()
@@ -189,19 +198,18 @@ func newSilentRelayedLane(t *testing.T, leg func() (legReading, bool)) *silentRe
 	serverRaw, agentRaw := net.Pipe()
 	t.Cleanup(func() { _ = serverRaw.Close(); _ = agentRaw.Close() })
 	go func() { _, _ = io.Copy(io.Discard, agentRaw) }() // what the server writes, its pings included, is never answered
-	activity := &laneActivity{leg: leg}
 	lane, err := yamux.Server(activityConn{Conn: serverRaw, activity: activity}, laneYamuxConfig(proto.LaneData, io.Discard), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = lane.Close() })
-	s.attachDataVia(lane, laneVia{memberRoute: true, id: "lane-770", activity: activity})
-	return &silentRelayedLane{s: s, lane: lane, activity: activity, agentRaw: agentRaw, clock: clock}
+	s.attachDataVia(lane, via)
+	return &silentRelayedLane{s: s, lane: lane, activity: activity, agentRaw: agentRaw, clock: clock, check: check}
 }
 
 func (l *silentRelayedLane) tick(d int64) func(*livenessTick) bool {
 	return func(k *livenessTick) bool {
-		return k.s == l.s && k.checked == l.lane && k.check == checkCurrentLane && k.d == time.Duration(d)
+		return k.s == l.s && k.checked == l.lane && k.check == l.check && k.d == time.Duration(d)
 	}
 }
 
