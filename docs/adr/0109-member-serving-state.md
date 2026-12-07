@@ -483,9 +483,9 @@
    规则：
    - **新的问题，由成员自己的节点回答**：数据库端口上 CLUSTER 请求的格式 3。节点在自己的事件循环里同步回答，不分角色，不经 leader，不写日志，不做屏障。回答（类型 SERVERS，schema 3）是 8 个字：版本 1、回答节点的 id、Raft 状态（0 unavailable、1 follower、2 candidate、3 leader）、当前任期、它知道的 leader（不知道为 0）、它知道的提交索引 `commit_index`、本地已落盘的最后一条 `last_stored`、已应用到状态机的最后一条 `last_applied`。原生补丁在企业仓库的补丁集里，与资格确认的格式 2 同一处。
    - **只记测得的值，不推导结论**：读的一方记下回答到达的时间（读的一方的时钟）和这些数，原样给出，不给「已追上」这类结论。一个成员追上了一次已确认的写，是指在那次写确认之后读到 leader 的提交索引 C，这个成员之后某次回答的 `last_applied` ≥ C；比较由读的人做。
-   - **不知道与零分开**：没有问（数据库端口不通）、没有回答（超时、连接断开）、拒绝（早于本补充的数据库进程把格式 3 当作不认识的格式回失败；回答的 id 不是所问的成员；回答不合格式，例如 `last_applied` 大于 `commit_index`）都记为 unknown 并带原因，不写 0。数据库进程刚启动、还没有应用任何条目时回答的 0 是测得的 0。
-   - **`cluster-status`**：「Commit index」一行改名为「Leader commit index」，值不变，明确它是 leader 的屏障索引；新增「Raft progress」一节，每个成员一行。本成员和数据库端口探测为通的成员各问一次，经与资格确认读同一个成员证书和传输策略的 TLS 连接，超时与其他探测相同，逐个进行。一行是 `<id> <address> applied=<n> stored=<n> commit=<n> term=<n> state=<follower|candidate|leader|unavailable> leader=<id 或 none> observed_at=<UTC，毫秒>`，或 `<id> <address> unknown (<原因>)`。
-   - **`ClusterObservation`**：每个成员多一个 `RaftProgress`（问到时有值；没问到时为 nil，`RaftProgressUnknown` 给出原因），与报告的这一节用同一份观察。企业版控制台显不显示由企业仓库另定。
+   - **不知道与零分开**：问不到的成员记为 unknown，带一个原因代码，不写 0：`not_asked`（数据库端口不通，或没有地址）、`no_transport`（本成员没有可用的成员证书或传输策略，谁都没问）、`timeout`（时限内没有回答）、`no_answer`（连接失败或断开）、`refused`（节点回了失败，带节点的错误码；早于本补充的数据库进程把格式 3 当作不认识的格式，回 `DQLITE_PARSE` 1005）、`unusable`（回答的 id 不是所问的成员，或不合格式，例如 `last_applied` 大于 `commit_index`）。数据库进程刚启动、还没有应用任何条目时回答的 0 是测得的 0；节点正在装入 leader 发来的快照时 `last_stored` 为 0，正在交出 leader 的 leader 回答的 leader 为 0，这两处照原样给出，文档写明。
+   - **`cluster-status`**：「Commit index」一行改名为「Leader commit index」，值不变，明确它是 leader 的屏障索引；新增「Raft progress」一节，每个成员一行。本成员和数据库端口探测为通的成员同时各问一次，经与资格确认读同一个成员证书和传输策略的 TLS 连接，时限取探测超时与一次数据库端口问答的上限（5 s）中较短的一个；同时问，一个不回答的成员只让观察多等一个时限，而不是每个成员一个。一行是 `<id> <address> applied=<n> stored=<n> commit=<n> term=<n> state=<follower|candidate|leader|unavailable> leader=<id 或 none> observed_at=<UTC，毫秒>`，或 `<id> <address> unknown (<原因代码>: <说明>)`。
+   - **`ClusterObservation`**：每个成员多一个 `RaftProgress`（问到时有值，状态是带类型的常量；没问到时为 nil，`RaftProgressUnknown` 给出上面的原因代码与参数：`refused` 带节点的错误码，`timeout` 带用的时限），与报告的这一节用同一份观察。企业版控制台显不显示由企业仓库另定。
    - **带令牌的 healthz 不加这一项**：healthz 从内存回答，问节点就是一次 I/O；按成员看进度的是排障和验收，`cluster-status` 与 `ClusterObservation` 已经逐个成员问。
    - **追上的用时不承诺上界**：用时取决于积压的条数、是否经过一次重启（决策 6 的 3 s 间隔加日志重放）和存储档位。本补充只让追上看得见。决策 7 开头的「约 1.5 s 追上」是 GWKS-656 小卷上的一次实测，不是承诺。
    - **协议版本不变**：这个问题可以被忽略。旧的数据库进程回失败，server 记 unknown；新 server 配旧数据库进程、旧 server 配新数据库进程都照常工作，`HelperProtocolVersion` 不升。
@@ -550,7 +550,7 @@
 - **readyz：** 落地 5b 后每次少一次转到 leader 的业务库读取。
 - **余量：** 每个成员每 10 s 一次 `statfs` 与一次目录列举，leader 每 30 s 两次成员提问；与节点数、实例数无关。
 - **时钟偏差（决策 12）：** 不新增请求：每次成员通道探测的回答多一个头，follower 每 2 s × 档位多算一个中位数（5 个数）；每个业务请求多一次原子读。
-- **按成员的 Raft 进度（决策 16）：** 一次 `cluster-status` 或控制台观察，每个数据库端口通的成员多一个 TLS 连接、一问一答；控制台的观察缓存 3 s。节点回答只读内存里的几个数，不写日志。与节点数、实例数无关。
+- **按成员的 Raft 进度（决策 16）：** 每一次 `ClusterObservation`（企业版的集群页、许可证、离线包与升级分发都调用它，其中控制台缓存 3 s、许可证缓存 3 分钟）与 `cluster-status`，每个数据库端口通的成员多一个 TLS 连接、一问一答，各成员同时进行。正常时多一个往返；一个成员端口通而节点不回答（例如它的存储正卡住）时，这次观察多等一个时限（探测超时与 5 s 中较短的一个）。离线包的观察在持有它自己的锁时进行，这段等待也落在锁内，与今天向注册监听通而不回答的成员问存储停顿时相同。节点回答只读内存里的几个数，不写日志。与节点数、实例数无关。
 - **发布：** 每次成功观察分配一份快照（每个成员每秒 2 份），重设一个定时器，关闭一个 `Superseded()` 通道；`Changed()` 在内容变化时关闭，包括每个成员按节拍的资格确认续期（`standard` 每 5 s、`slow-storage` 每 10 s，决策 10）与每 10 s 一次的余量采样，等它的少数订阅方（转发、领导处理器、代际装配、等待中的请求）随之醒来；1000 条中继连接等的是 `LeaderChanged()`，既不被重发、也不被续期与采样唤醒。
 
 `GPUWORKS_FLEET_NODES=200` 的 churn 用例跑的是不带标签的单机 server（`schedulingDB` 为空时 `LocalSchedulingLeader` 不查询，`store/scheduling_role.go:29-31`），本 ADR 改的路径一条都不经过，不能作为证据。实现 PR 要给出，在企业仓库的流水线里跑：带标签的三成员基准，一个 follower 上 1000 个假的中继 agent，改动前后的 server CPU 秒数与定时器唤醒次数；调度事务的微基准，改读快照前后；入口决定的基准（ns/op、allocs/op），与今天三层链的对比。
@@ -593,9 +593,9 @@
   - L4：停两台、少数派分区与隔离 leader 的场景按 2 s 的探测超时重跑；kill leader 的普通选举里报告每个成员回 `no_known_leader` 的次数与时长。
 
 - **按成员的 Raft 进度**（决策 16，第 2h 步）：
-  - cluster 包，不带标签：回答按字面字节解码，覆盖正常、版本不对、id 不是所问的成员、状态越界、`last_applied` 大于 `commit_index`、多余或缺少的字、失败回答、超出上限；请求的字节逐字断言；超时与取消。
+  - cluster 包，不带标签：回答按字面字节解码，覆盖正常、版本不对、id 不是所问的成员、状态越界、`last_applied` 大于 `commit_index`、多余或缺少的字、失败回答（按真实网关的 `DQLITE_PARSE` 1005）、超出上限；请求的字节逐字断言；超时与取消。
   - cluster 包，带 `dqlite` 标签、真实 helper：三个成员各自回答，id 与状态对得上，follower 回答的 leader 是 leader；停掉一个 follower 的数据库进程，它的问题回答不了（unknown，不是 0）；在 leader 上写入，读到 leader 的提交索引 C 大于这个 follower 停止前的 `last_applied`；重新启动它，在上界内读到它自己回答的 `last_applied` ≥ C。
-  - app 包，带标签：报告的「Raft progress」一节与 `ClusterObservation` 出自同一份观察：端口不通不问、问了不回答、拒绝、正常回答各一行；「Leader commit index」一行。
+  - app 包，带标签：报告的「Raft progress」一节与 `ClusterObservation` 出自同一份观察：端口不通不问、问了不回答、拒绝、回答不是所问成员的、没有成员证书、正常回答各一行，原因代码对得上；各成员同时问（两个成员互相等对方的问题到达时都能回答）；「Leader commit index」一行。
 
 ## 实施
 
