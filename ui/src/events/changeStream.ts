@@ -1,4 +1,5 @@
 import { lastSessionChange, subscribeSessionChanges } from "../session";
+import { CHANGE_STREAM_IDLE_MS, CHANGE_STREAM_KEEPALIVE_EVENT } from "./keepalive";
 
 type ChangeStream = {
   addEventListener(topic: string, listener: EventListener): void;
@@ -14,7 +15,8 @@ export type ChangeStreamState = "open" | "down";
 /**
  * Without a shared worker the page keeps its own EventSource. It reconnects
  * by itself after a dropped connection; one a refusal closed is opened again
- * after a growing wait, or at once on retryNow.
+ * after a growing wait, or at once on retryNow. One that went silent after
+ * its keepalive (keepalive.ts) is closed and opened again at once.
  */
 function nativeStream(onError: (response?: Response) => void, onState: (state: ChangeStreamState) => void): ChangeStream {
   const listeners = new Map<string, Set<EventListener>>();
@@ -22,17 +24,42 @@ function nativeStream(onError: (response?: Response) => void, onState: (state: C
   let timer: ReturnType<typeof setTimeout> | undefined;
   let delay = 3_000;
   let closed = false;
+  // The silence watchdog: armed by a ping on the current connection and
+  // pushed back by every frame after it.
+  let watched = false;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const stopWatching = () => { watched = false; clearTimeout(idle); idle = undefined; };
+  const frame: EventListener = (event) => {
+    if (event.currentTarget !== source) return;
+    watched ||= event.type === CHANGE_STREAM_KEEPALIVE_EVENT;
+    if (!watched) return;
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      // Reported as a break is; reopened without the refusal backoff.
+      onState("down");
+      onError();
+      open();
+    }, CHANGE_STREAM_IDLE_MS);
+  };
   function open() {
     clearTimeout(timer);
     timer = undefined;
+    stopWatching();
     source?.close();
     if (closed) return;
     const current = new EventSource("/api/v1/events");
     source = current;
-    for (const [topic, handlers] of listeners) for (const handler of handlers) current.addEventListener(topic, handler);
+    current.addEventListener(CHANGE_STREAM_KEEPALIVE_EVENT, frame);
+    for (const [topic, handlers] of listeners) {
+      current.addEventListener(topic, frame);
+      for (const handler of handlers) current.addEventListener(topic, handler);
+    }
     current.onopen = () => { delay = 3_000; onState("open"); };
     current.onerror = () => {
       if (source !== current) return;
+      // A break or a refusal takes its own way back; the next connection
+      // arms the watchdog again with its first ping.
+      stopWatching();
       onState("down");
       onError();
       if (current.readyState === EventSource.CLOSED) {
@@ -47,16 +74,23 @@ function nativeStream(onError: (response?: Response) => void, onState: (state: C
       const set = listeners.get(topic) ?? new Set();
       set.add(handler);
       listeners.set(topic, set);
+      source?.addEventListener(topic, frame);
       source?.addEventListener(topic, handler);
     },
     removeEventListener(topic, handler) {
-      listeners.get(topic)?.delete(handler);
+      const set = listeners.get(topic);
+      set?.delete(handler);
+      if (set?.size === 0) {
+        listeners.delete(topic);
+        if (topic !== CHANGE_STREAM_KEEPALIVE_EVENT) source?.removeEventListener(topic, frame);
+      }
       source?.removeEventListener(topic, handler);
     },
     retryNow() { if (source?.readyState !== EventSource.OPEN) open(); },
     close() {
       closed = true;
       clearTimeout(timer);
+      stopWatching();
       source?.close();
       source = null;
     },

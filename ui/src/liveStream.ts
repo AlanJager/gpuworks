@@ -16,6 +16,13 @@ export interface LiveStreamOptions {
    * default such a refusal ends the stream.
    */
   refusedDelay?: (refusals: number) => number | null;
+  /**
+   * A connection that has delivered an `event` frame (the server's keepalive)
+   * and then delivers no frame for idleMs is dropped and asked again at once,
+   * reporting "retrying" as a break does. A connection that never sends one
+   * is not watched.
+   */
+  keepalive?: { event: string; idleMs: number };
 }
 
 export interface LiveStream {
@@ -66,6 +73,8 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let state: LiveStreamState | null = null;
   let refusals = 0;
+  // The silence watchdog of the current connection.
+  let idle: ReturnType<typeof setTimeout> | undefined;
 
   const set = (next: LiveStreamState, refusal?: Response) => {
     if (next === state && !refusal) return;
@@ -84,6 +93,8 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
 
   async function connect() {
     if (closed) return;
+    clearTimeout(idle);
+    idle = undefined;
     controller?.abort();
     const current = new AbortController();
     controller = current;
@@ -115,12 +126,35 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
     refusals = 0;
     set("open");
     options.onOpen?.();
+    const keepalive = options.keepalive;
+    let watched = false;
+    // Silence after a keepalive: drop this connection and open the next at
+    // once (connect aborts this read, so it schedules nothing more).
+    const stale = () => {
+      if (controller !== current || closed) return;
+      set("retrying");
+      void connect();
+    };
     try {
-      await readSSE(response.body, (event, data) => { if (controller === current && !closed) options.onEvent(event, data); });
+      await readSSE(response.body, (event, data) => {
+        if (controller !== current || closed) return;
+        if (keepalive) {
+          watched ||= event === keepalive.event;
+          if (watched) {
+            clearTimeout(idle);
+            idle = setTimeout(stale, keepalive.idleMs);
+          }
+        }
+        options.onEvent(event, data);
+      });
     } catch {
       // A reset or an abort ends the read like the end of the body.
     }
-    if (controller === current) again();
+    if (controller === current) {
+      clearTimeout(idle);
+      idle = undefined;
+      again();
+    }
   }
 
   void connect();
@@ -128,6 +162,7 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
     close() {
       closed = true;
       clearTimeout(timer);
+      clearTimeout(idle);
       controller?.abort();
       controller = null;
     },
