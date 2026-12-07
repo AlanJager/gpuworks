@@ -832,6 +832,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `tenant_store_batches.go` `BatchMetadataAcrossTenants`（c）：执行器读所有租户没结束的批处理时，按批处理 id 读它们的元数据。
 - `tenant_store_timeline.go` `DeploymentTimeline`（c）：`Store.DeploymentTimeline`：监控按部署 id 读时间线；接口经租户句柄的同名方法。
 - `tenant_store_timeline.go` `InstanceTimeline`（c）：`Store.InstanceTimeline`：AI 助手按实例 uuid 读时间线；接口经租户句柄的同名方法。
+- `tenant_store_timeline.go` `EventTargetsOfOtherTenants`（c）：租户的时间线里，事件让位给的部署（`for_deployment`）是不是别的租户的，按 id 读所有租户的部署与删掉的部署；是别的租户的就不点名（决策 7）。
 - `units_auto.go` `SetDeploymentUnitsAuto`（c）：按 id 改单元自动放置。
 - `usage_report.go` `UsageFacts`（c）：卡时报表读所有租户的实例与事件。
 - `usage_report.go` `usageLifecycle`（c）：同上，实例的生命周期事件。

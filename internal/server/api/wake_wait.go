@@ -82,13 +82,15 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 			// (ADR 0099 decision 7). A process outside the platform is no
 			// tenant's and is named as before.
 			names := make([]string, 0, len(blockers))
-			var elsewhere []string
+			var elsewhere []uint
 			for _, b := range blockers {
 				name := b.Deployment
 				if name == "" {
 					name = "process outside the platform"
 				} else if !planning.SameTenant(b.Tenant, dep.TenantID) {
-					elsewhere = appendUnique(elsewhere, name)
+					// Names are unique only in a tenant: another
+					// tenant's are counted by deployment.
+					elsewhere = appendUniqueIDs(elsewhere, b.DeploymentID)
 					continue
 				}
 				names = appendUnique(names, name)
@@ -102,7 +104,7 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 			writeProductError(w, http.StatusConflict, messages.ErrorWakeYieldBlocked, fallback, params)
 			return
 		}
-		var elsewhere []string
+		var elsewhere []uint
 		for _, target := range targets {
 			// An occupant that shares its cards by yield policy gives them
 			// up as it would to the platform: a request wakes it again. One
@@ -123,7 +125,7 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 				"deployment": dep.Name, "for_deployment": dep.ID, "instances": uuidsOf(target.Members), "level": level, "wake_on_request": wakes,
 			})
 			if !planning.SameTenant(target.Deployment.TenantID, dep.TenantID) {
-				elsewhere = appendUnique(elsewhere, target.Deployment.Name)
+				elsewhere = appendUniqueIDs(elsewhere, target.Deployment.ID)
 				continue
 			}
 			result.Yielded = appendUnique(result.Yielded, target.Deployment.Name)

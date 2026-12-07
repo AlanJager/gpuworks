@@ -108,9 +108,11 @@ type YieldTarget struct {
 type YieldBlocker struct {
 	Deployment string
 	Code       string
-	// Tenant is the blocking deployment's tenant; zero for a process
-	// outside the platform, which is no tenant's.
-	Tenant store.TenantID
+	// DeploymentID and Tenant are the blocking deployment's; zero for a
+	// process outside the platform, which is no tenant's. Names are unique
+	// only in a tenant, so other tenants' blockers are counted by id.
+	DeploymentID uint
+	Tenant       store.TenantID
 }
 
 // YieldTargets are the awake instances occupying the GPUs the refused wakes
@@ -165,7 +167,7 @@ func YieldTargets(st *store.Store, refusals []WakeRefusal) ([]YieldTarget, []Yie
 					inst = *slot.Inst
 				}
 				if refusal := InstanceSleepRefusal(dep, match, &inst, true); refusal != nil {
-					blockers = append(blockers, YieldBlocker{Deployment: dep.Name, Code: refusal.Code, Tenant: dep.TenantID})
+					blockers = append(blockers, YieldBlocker{Deployment: dep.Name, Code: refusal.Code, DeploymentID: dep.ID, Tenant: dep.TenantID})
 					continue
 				}
 				// A target has a slot: an instance without one is refused

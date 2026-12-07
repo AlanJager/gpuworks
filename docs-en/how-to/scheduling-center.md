@@ -426,13 +426,13 @@ Automatic actions are written to the deployment timeline (event kind `automation
 
 | code | Meaning | Main params |
 |---|---|---|
-| `AUTO_SLEEP` | A schedule or yielding cards put the deployment to sleep | `trigger` (`schedule` a schedule / `preempt` yielding cards), `schedule_id`, `scheduled_at`, `level` (the level the platform chose, 1 or 2); when yielding cards also `reason` (`idle` idle for the idle time / `rank` the other ranks higher / `turn` it is the other yield-on-a-turn deployment's turn), `for_deployment` (the deployment it yields for), `abort` (whether in-flight requests were interrupted), `instances` |
+| `AUTO_SLEEP` | A schedule or yielding cards put the deployment to sleep | `trigger` (`schedule` a schedule / `preempt` yielding cards), `schedule_id`, `scheduled_at`, `level` (the level the platform chose, 1 or 2); when yielding cards also `reason` (`idle` idle for the idle time / `rank` the other ranks higher / `turn` it is the other yield-on-a-turn deployment's turn), `for_deployment` (the deployment it yields for; when that is another tenant's deployment, the tenant's timeline has `for_other_tenant` instead), `abort` (whether in-flight requests were interrupted), `instances` |
 | `AUTO_WAKE` | A schedule, a waiting wake, a request, or a resume woke instances | `trigger` (`schedule` / `wake_waiting` / `request` a request is waiting / `resume` taking cards back after yielding, once no one holds them), `schedule_id`, `instances` |
 | `AUTO_SCALE` | A schedule changed the replica count | `trigger`, `schedule_id`, `replicas`, `role` (PD) |
 | `WAKE_WAITING` | A wake did not fit and now waits for room | `trigger` (`schedule` / `operator`), `instances`, `yielded` |
 | `WAKE_WAIT_TIMEOUT` | The wait ended after 30 minutes | `trigger`, `instances`, `waited_sec` |
-| `SCHEDULE_ACTION_FAILED` | An automatic action did not succeed and is not retried | `trigger`, `action`, `reason`, `reason_code`, `schedule_id`, `level`, `replicas`, `role` (PD) |
-| `YIELDED_FOR_WAKE` | Recorded on the deployment put to sleep to make room: for whom, and to which level; the scheduling history links the deployment named by `for_deployment` | `deployment`, `for_deployment`, `instances`, `level` |
+| `SCHEDULE_ACTION_FAILED` | An automatic action did not succeed and is not retried | `trigger`, `action`, `reason`, `reason_code`, `schedule_id`, `level`, `replicas`, `role` (PD); a failed yielding sleep also has `for_deployment` (replaced by `for_other_tenant` for another tenant's deployment, as in `AUTO_SLEEP`) |
+| `YIELDED_FOR_WAKE` | Recorded on the deployment put to sleep to make room: for whom, and to which level; the scheduling history links the deployment named by `for_deployment`; when it gave way to another tenant's deployment, the tenant's timeline does not name that deployment (no `deployment` or `for_deployment`, and `for_other_tenant` instead) | `deployment`, `for_deployment`, `for_other_tenant`, `instances`, `level` |
 
 An order an operator gives through the API is also written to the deployment timeline (event kind `schedule`) with `actor` (the user name):
 
@@ -472,5 +472,5 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 <!-- translation-source-sha256: f581b30447a20f24d9bbdb958f53f7f5db1072489ec67694786c5c43d81ce553 ### How a New Deployment Gets onto a Shared Card -->
 <!-- translation-source-sha256: 83c9d1dd209e8ca9d7a2a9ed7f79490f19ad4bd4feaa2068b0165d3d86fe4fc2 ## 调度记录 -->
 <!-- translation-source-sha256: 89794a190b6707e9fd247eb1e3ee454da99606670f835d5f928be8d781915b15 ## First Placement Nodes -->
-<!-- translation-source-sha256: c06ec06cf16774eec26da9a25d3ecb7da2f1aef22eab0325d4816d01ed0c794a ## Timeline Events -->
+<!-- translation-source-sha256: c334383d31049e50cdda49b61d51a0b28d26009e068e5944b33c92c7f51e3f93 ## Timeline Events -->
 <!-- translation-source-sha256: e9bedbade3cb1769c2334b50d2ed49e70fd308e179c74a5715f105fbcda1fef5 ## Limitations -->

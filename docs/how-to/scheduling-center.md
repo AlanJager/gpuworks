@@ -426,13 +426,13 @@ curl --fail-with-body -sS "$API_URL/api/v1/scheduling/yield-policies" \
 
 | code | 含义 | 主要参数 |
 |---|---|---|
-| `AUTO_SLEEP` | 定时计划或让卡把部署休眠了 | `trigger`（`schedule` 定时计划 / `preempt` 让卡）、`schedule_id`、`scheduled_at`、`level`（平台实际选的级别，1 或 2）；让卡时另有 `reason`（`idle` 闲置满闲置时间 / `rank` 对方等级更高 / `turn` 按时自动出让轮到对方）、`for_deployment`（为哪个部署让卡）、`abort`（是否中断了进行中的请求）、`instances` |
+| `AUTO_SLEEP` | 定时计划或让卡把部署休眠了 | `trigger`（`schedule` 定时计划 / `preempt` 让卡）、`schedule_id`、`scheduled_at`、`level`（平台实际选的级别，1 或 2）；让卡时另有 `reason`（`idle` 闲置满闲置时间 / `rank` 对方等级更高 / `turn` 按时自动出让轮到对方）、`for_deployment`（为哪个部署让卡；让给别的租户的部署时，本租户的时间线没有它，带 `for_other_tenant`）、`abort`（是否中断了进行中的请求）、`instances` |
 | `AUTO_WAKE` | 定时计划、唤醒等位、请求或恢复唤醒了实例 | `trigger`（`schedule` / `wake_waiting` / `request` 有请求在等 / `resume` 让卡后在卡没人占时拿回）、`schedule_id`、`instances` |
 | `AUTO_SCALE` | 定时计划改了副本数 | `trigger`、`schedule_id`、`replicas`、`role`（PD） |
 | `WAKE_WAITING` | 一次唤醒放不下，进入等位 | `trigger`（`schedule` / `operator`）、`instances`、`yielded` |
 | `WAKE_WAIT_TIMEOUT` | 等位满 30 分钟放弃 | `trigger`、`instances`、`waited_sec` |
-| `SCHEDULE_ACTION_FAILED` | 自动动作没成功，不自动重试 | `trigger`、`action`、`reason`、`reason_code`、`schedule_id`、`level`、`replicas`、`role`（PD） |
-| `YIELDED_FOR_WAKE` | 记在被让位休眠的部署上：为谁让位、休眠到几级；调度记录据 `for_deployment` 链接到被让位的部署 | `deployment`、`for_deployment`、`instances`、`level` |
+| `SCHEDULE_ACTION_FAILED` | 自动动作没成功，不自动重试 | `trigger`、`action`、`reason`、`reason_code`、`schedule_id`、`level`、`replicas`、`role`（PD）；让卡的休眠失败时另有 `for_deployment`（让给别的租户的部署时同 `AUTO_SLEEP`，换成 `for_other_tenant`） |
+| `YIELDED_FOR_WAKE` | 记在被让位休眠的部署上：为谁让位、休眠到几级；调度记录据 `for_deployment` 链接到被让位的部署；让位给别的租户的部署时，本租户的时间线不点名它（没有 `deployment`、`for_deployment`，带 `for_other_tenant`） | `deployment`、`for_deployment`、`for_other_tenant`、`instances`、`level` |
 
 运维通过接口下的指令也写进部署时间线（事件类型 `schedule`），并带 `actor`（用户名）：
 
