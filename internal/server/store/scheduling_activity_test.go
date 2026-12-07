@@ -34,6 +34,7 @@ func TestSchedulingActivityReasons(t *testing.T) {
 		{EventDeploymentUnschedulable, `{}`, ActivityQueued},
 		{"WAKE_WAIT_TIMEOUT", `{}`, ActivityFailure},
 		{"SCHEDULE_ACTION_FAILED", `{}`, ActivityFailure},
+		{"SCHEDULE_ACTION_SKIPPED", `{}`, ActivityFailure},
 		{EventReplicaRebuilt, `{}`, ActivityFailure},
 		{"NODE_REPLACED", `{}`, ActivityFailure},
 		{"NODE_REPLACE_NO_CANDIDATE", `{}`, ActivityFailure},

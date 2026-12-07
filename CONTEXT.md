@@ -897,6 +897,10 @@ _Avoid_: 按方法推断（不是所有 DELETE 都缩减）、把恢复面或只
 整台服务端只读时放行、锁定时拒绝的写入：只配置已有的东西，或让已经在册的副本回到它原来的卡上，不新增节点、部署、副本或卡（ADR 0091 2026-12-04 修订）。它是 `internal/server/api/platform_limit_upkeep.go` 里逐条点名的封闭清单：唤醒（部署、副本、`wake-on-request`、撤回等卡）、所有设置写入、API key 的创建、删除、范围与优先级。唤醒不是增长：休眠的副本一直是活跃实例，副本数、单元与卡都不变，唤醒只在原来的卡上放得下时才放行。
 _Avoid_: 把维护写入叫作缩减写入（锁定时它不放行）、按路由前缀放行设置
 
+**增长写入 — Growth Write**:
+整台服务端增长受限（`api.PlatformLimit.Growth`，只在完整可用时起作用，ADR 0131）时拒绝的写入：接入节点或发放接入材料、新建部署、增加副本或卡、重新放置实例（启动、重启、重试、驱逐）。它是 `internal/server/api/platform_limit_growth.go` 里逐条点名的封闭清单；副本数、编辑与 PD 三条由处理函数与存着的部署比较。其余写入在增长受限时照常，包括唤醒、休眠、缩减写入与只写配置的部署写入。
+_Avoid_: 按方法推断、把唤醒叫作增长、把增长受限叫作一档新的可用性（`featuregate.Access` 不变）
+
 **节点身份 — Node Identity**:
 认出「同一台机器、同一批卡」的加盐摘要，由核心算出、原始值不出核心（`app.Host.NodeIdentity`）：主机部分摘的是 agent 在 hello 里上报的主机系统 UUID（固件的 DMI/SMBIOS `product_uuid` 或 macOS 的 `IOPlatformUUID`，存于 `nodes.host_system_uuid`），卡部分摘的是本节点可用的卡中带硬件序列号的那些（`accelerator.CardSerial`；昇腾按序号编出的标识不算）。每项是以调用方的盐为密钥的 HMAC-SHA256 前 8 字节，外加原始值末 4 位供人核对。它描述硬件而不是节点：同一台机器上的两个逻辑节点主机部分相同、卡各归各；节点 UUID 才是节点在平台里的身份（`docs/dev/extensions.md`）。
 _Avoid_: 节点 UUID、节点 token（那是平台发的身份，换硬件不变）、机器指纹（只有主机系统 UUID 与卡序列号，不采集别的机器特征）

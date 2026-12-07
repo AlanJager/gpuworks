@@ -486,6 +486,7 @@
       "WAKE_WAIT_TIMEOUT": "等位 {{waited}} 仍未腾出空间，已放弃唤醒实例 {{instances}}",
       "SCHEDULE_ACTION_FAILED": "定时{{action}}失败：{{reason}}",
       "SCHEDULE_ACTION_FAILED_preempt": "让出 GPU 时{{action}}失败：{{reason}}",
+      "SCHEDULE_ACTION_SKIPPED": "定时{{action}}已跳过：平台当前的限制不允许，下一次到点时再判断",
       "YIELDED_FOR_WAKE": "已休眠（L{{level}}），为 {{deployment}} 的唤醒让位",
       "NODE_REPLACED": "节点失联重调度：节点 {{from}} 离线超过 {{after}}，{{what}} {{target}}",
       "NODE_REPLACE_REVERTED": "{{what}} 在 {{from}} 上跑起来前节点 {{to}} 已恢复，重调度已撤回",

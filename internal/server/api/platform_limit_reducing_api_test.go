@@ -37,7 +37,12 @@ type reducingRig struct {
 
 func newReducingRig(t *testing.T) *reducingRig {
 	t.Helper()
-	limiter := newSwitchLimiter(featuregate.Locked)
+	return newLimitedRig(t, newSwitchLimiter(featuregate.Locked))
+}
+
+// newLimitedRig is the reducing rig's server, its limit answered by limiter.
+func newLimitedRig(t *testing.T, limiter PlatformLimiter) *reducingRig {
+	t.Helper()
 	var signer *auth.TokenSigner
 	rig := newTokenRig(t, func(d *Deps) { d.Extensions, signer = ExtensionDeps{Platform: limiter}, d.AuthSigner })
 	t.Cleanup(func() { _ = rig.st.Close() })

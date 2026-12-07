@@ -55,6 +55,12 @@ func (a *apiHandlers) updatePD(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
+	// While the server refuses growth (ADR 0131 decision 3) more units, or
+	// units with more cards, are refused; fewer and the fallback are served.
+	if growth := platformGrowthRefusal(r.Context()); growth != nil && planning.PDUpdateGrows(placement.PD, req.Roles) {
+		writeErr(w, http.StatusForbidden, growth)
+		return
+	}
 	next, err := a.scaling().ApplyPDUpdate(dep, placement.PD, planning.PDUpdate{Mode: req.Mode, Roles: req.Roles, KVLoadFailure: req.KVLoadFailure, Fallback: req.Fallback})
 	if err != nil {
 		writeScaleErr(w, err)

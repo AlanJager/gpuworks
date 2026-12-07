@@ -116,7 +116,7 @@ func SchedulingActivityReason(code, data string) (ActivityReason, bool) {
 		return ActivityPlacement, true
 	case "WAKE_WAITING", EventDeploymentUnschedulable:
 		return ActivityQueued, true
-	case "WAKE_WAIT_TIMEOUT", "SCHEDULE_ACTION_FAILED":
+	case "WAKE_WAIT_TIMEOUT", "SCHEDULE_ACTION_FAILED", "SCHEDULE_ACTION_SKIPPED":
 		return ActivityFailure, true
 	}
 	if category, ok := SchedulingCategoryOf(code); ok && category == SchedulingFailure {

@@ -119,6 +119,9 @@ type Evaluator struct {
 	wake    chan struct{}
 	// res is the residency arbiter, nil when off (WithResidency).
 	res *residencyState
+	// limits is the server's limit, nil when nothing limits it
+	// (WithLimits).
+	limits Limits
 }
 
 // New returns an evaluator. log may be nil.
@@ -305,6 +308,13 @@ func (e *Evaluator) fire(s Schedule, at time.Time) {
 		return
 	}
 	params := map[string]any{"trigger": TriggerSchedule, "schedule_id": s.ID, "scheduled_at": at.UTC().Format(time.RFC3339)}
+	if code, skip := e.skipped(s); skip {
+		skipped := copyParams(params)
+		skipped["action"] = s.Action
+		skipped["reason_code"] = code
+		e.actions.Record(s.DeploymentID, EventScheduleActionSkipped, skipped)
+		return
+	}
 	switch s.Action {
 	case "sleep":
 		params["level"] = s.SleepLevel
