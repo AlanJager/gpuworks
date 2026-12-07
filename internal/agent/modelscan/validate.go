@@ -86,16 +86,16 @@ func readModelDir(dir string) (modelDirContents, error) {
 		if err != nil {
 			return err
 		}
+		// A snapshot directory links its files to shared blobs; what counts,
+		// in the size as in the payload, is the bytes behind the link.
+		if info.Mode()&os.ModeSymlink != 0 {
+			if target, statErr := os.Stat(path); statErr == nil && target.Mode().IsRegular() {
+				info = target
+			}
+		}
 		out.total += info.Size()
 		if name == CompletionMarker {
 			return nil
-		}
-		// A snapshot directory links its files to shared blobs; what counts
-		// is the bytes behind the link.
-		if info.Mode()&os.ModeSymlink != 0 {
-			if target, statErr := os.Stat(path); statErr == nil {
-				info = target
-			}
 		}
 		if info.Mode().IsRegular() {
 			out.payload += info.Size()

@@ -71,6 +71,11 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
   const [storageId, setStorageId] = useState<number>();
   const effectiveStorageId = localStorages.choose ? storageId ?? localStorages.defaultId : undefined;
   const parsed = source === "url" ? urlPreview : preview;
+  // The server names one catalog repository the directory may be; it is offered, never filled in,
+  // and the offer stands until the model ID is changed.
+  const [idHintOpen, setIDHintOpen] = useState(false);
+  const idHint = source === "local" && idHintOpen ? preview?.source_id_hint : undefined;
+  const suggestedID = typeof idHint?.params?.repo === "string" ? idHint.params.repo : "";
   const reset = () => { previewRequest.current++; setForce(false); setProblem(null); form.resetFields(); setRefusal(null); setTaken(null); setPreview(null); setURLPreview(null); setStorageId(undefined); };
   const previewLocal = async () => {
     const values = await form.validateFields(["node_uuid", "path"]);
@@ -81,6 +86,7 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
       if (request !== previewRequest.current) return;
       setProblem(null);
       setPreview(result);
+      setIDHintOpen(true);
       form.setFieldsValue({ source_id: result.source_id, name: result.name });
     } catch (e) {
       if (request !== previewRequest.current) return;
@@ -178,6 +184,7 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
       setRefusal(null);
       setTaken(null);
       if ("node_uuid" in changed || "path" in changed) { previewRequest.current++; setForce(false); setProblem(null); setPreview(null); }
+      if ("source_id" in changed) setIDHintOpen(false);
       if ("source_url" in changed) setURLPreview(null);
       if ("source" in changed) {
         previewRequest.current++; setForce(false); setProblem(null);
@@ -216,6 +223,8 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
       {source === "url" && urlPreview && <Alert type="success" showIcon message={t("register.urlParsed")} description={<Descriptions size="small" column={2}><Descriptions.Item label={t("register.directoryURLLabel")} span={2}>{urlPreview.source_url}</Descriptions.Item><Descriptions.Item label={t("detail.architecture")}>{urlPreview.arch || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("detail.precision")}>{urlPreview.precision || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.context")}>{urlPreview.context_length?.toLocaleString() || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.directorySize")}>{formatBytes(urlPreview.weight_bytes)}</Descriptions.Item><Descriptions.Item label={t("register.fileCount")} span={2}>{urlPreview.files_count}</Descriptions.Item><Descriptions.Item label={t("column.inputModalities")} span={2}><Modalities values={urlPreview.input_modalities} /></Descriptions.Item></Descriptions>} style={{ marginBottom: 16 }} />}
       {previewSources.has(source ?? "") && parsed && <>
         <Form.Item label={t("register.modelID")} name="source_id" rules={[{ required: true, whitespace: true }]}><Input onPressEnter={(event) => { event.preventDefault(); void submit(); }} /></Form.Item>
+        {idHint && <Notice className="mb-4" tone="info" title={productMessageText((key, options) => i18n.t(key, { ns: "common", ...options }), idHint)}
+          action={suggestedID && <ForceButton variant="secondary" size="sm" onClick={() => { form.setFieldsValue({ source_id: suggestedID }); setIDHintOpen(false); }}>{t("register.useSuggestedID", { id: suggestedID })}</ForceButton>} />}
         {source === "local" && preview?.readme && <Card size="small" title={t("register.readmePreview", { truncated: preview.readme_truncated ? t("register.truncatedSuffix") : "" })} style={{ maxHeight: 220, overflow: "auto", marginBottom: 16 }}><MarkdownContent content={preview.readme} allowHtml /></Card>}
       </>}
       <Form.Item label={t("column.name")} name="name"><Input placeholder={t("register.displayNamePlaceholder")} /></Form.Item>
