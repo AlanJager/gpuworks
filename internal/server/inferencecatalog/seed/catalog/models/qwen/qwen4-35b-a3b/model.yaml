@@ -3482,6 +3482,237 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# The same two Hygon BW cards and the same BF16 weights as the first recipe,
+# on BAAI's FlagOS stack instead of Hygon's SGLang: vLLM 0.32 with the
+# vllm-plugin-FL platform plugin, FlagGems 5.5.0 operators and FlagTree 0.7.1,
+# from the FlagRelease image built for this model and card. Measured on 2x BW
+# 64 GB against the same questions and the same 256-token caliber as the
+# SGLang recipes: 60.6 token/s single stream and 2,043 token/s of output
+# across 256 concurrent requests, where the BF16 SGLang recipe gives 28.8 and
+# 469 -- 2.1x the single stream and 4.4x the peak, with no quantization and no
+# speculative decoding. On the same stack GSM8K scores 95.22% over all 1,319
+# questions (measured on four cards, which the single-stream figure shows is
+# the same software path: TP4 gives 65.4 token/s against TP2's 60.6).
+#
+# It is the BF16 recipe to pick on this card. Two things differ from the
+# SGLang ones and explain the memory layout:
+#
+#   - The plugin keeps the 20B-parameter PLE n-gram table in pinned host
+#     memory (`EngramConfig(cpu_offload=True)`), so each card holds 34.2 GiB
+#     of weights instead of the SGLang recipes' 60, and 32K context still
+#     leaves 1,505,729 KV tokens (45.9 concurrent 32K requests). Unlike
+#     SGLang, moving the table onto the cards changes nothing here (measured:
+#     64.3 against 66.1 token/s single stream) and costs 9.5M KV tokens, so
+#     `--engram-config` stays alone. The table is pinned, which is what
+#     `memlock_unlimited` is for, and it needs about 40 GiB of host RAM.
+#   - `--max-num-seqs 256` rather than the 64 the weights' own README gives.
+#     At 64 the engine pins `Running` at 64 with the KV cache 5.5% used and
+#     the node stops at 1,244 token/s; 256 measured +98%. 512 only wins when
+#     the offered concurrency is also 512, and loses at 128 and 256.
+#
+# Three more things this recipe deliberately does not do, each measured:
+# no `--moe-backend` (the plugin takes the MoE layer over and the flag is
+# silently ignored: the log says `Using TritonExpertsFL MoE backend` whatever
+# is passed), no `--reasoning-parser qwen3` (it does not match Qwen4's format,
+# and with thinking on it returns 400 reasoning tokens with both
+# `reasoning_content` and `content` empty), and no speculative decoding (the
+# model's MTP head is a clear loss on this stack -- 66 to 43 token/s at one
+# draft token and to 23 at three -- and the cause is not located).
+- name: bf16-vllm-flagos-hygon-bw-tp2
+  display_name_zh_cn: 海光 BW · BF16 · FlagOS · 2 卡 · 32K
+  display_name_en: Hygon BW · BF16 · FlagOS · 2 cards · 32K
+  scenario: balanced
+  engine: vllm
+  image: harbor.baai.ac.cn/flagrelease-public/qwen4-35b-a3b-hygon001-gems5.5.0-tree0.7.1-cxnone-plugin0.0.0-gemsvllm0.3.0-vllm0.32.0-cp310-pt210-dtk2604-x64-6.4.0-v1.7.0c:202612041020
+  weights:
+    # FlagRelease's own copy of the BF16 checkpoint for this stack. Same
+    # weights as Qwen's release; the config.json names the released
+    # `qwen4_moe` architecture, which the pre-start patch below maps to the
+    # pre-release `qwen4_exp` names this build carries.
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: FlagRelease/Qwen4-35B-A3B-BF16-hygon-FlagOS
+        revision: 12d7b0f33c05148b4dc67cd875c687a6e93a992e
+    - huggingface:
+        repo_id: FlagRelease/Qwen4-35B-A3B-BF16-hygon-FlagOS
+        revision: c4317fc4eb821ac131112c1ea0e7571873df5663
+  weight_bytes: 113675707857
+  # 34.21 GiB per card x 2: the checkpoint less the PLE n-gram table, which
+  # this stack keeps in host memory.
+  runtime_weight_bytes: 73467436236
+  # The pinned PLE table: the engine page-locks about 40 GiB of host memory.
+  memlock_unlimited: true
+  gpus:
+    vendor: hygon
+    name: (^|[^A-Za-z0-9])BW(?:[_ -]?[0-9]+)?([^A-Za-z0-9_-]|$)
+  args:
+  - --trust-remote-code
+  # The plugin's renderer is chosen by tokenizer mode, not by model type.
+  - --tokenizer-mode
+  - qwen4
+  - --tensor-parallel-size
+  - '${TP_SIZE}'
+  - --distributed-executor-backend
+  - mp
+  - --max-model-len
+  - '32768'
+  - --max-num-seqs
+  - '256'
+  - --max-num-batched-tokens
+  - '8192'
+  - --gpu-memory-utilization
+  - '0.92'
+  # Weight loading and graph capture take about 7 minutes on this card, and
+  # the plugin's warmup runs inside the engine's own timeout.
+  - --distributed-timeout-seconds
+  - '1800'
+  # Capture up to the batch size this recipe serves; the default list stops at
+  # 64 and leaves every larger batch replaying eagerly.
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[1,2,4,8,16,32,64,128,256]}'
+  env:
+    # The FlagOS platform plugin and the FlagGems operator library: without
+    # these the image's vLLM runs as plain vLLM on HIP and the Qwen4 model
+    # classes this stack provides are not registered at all.
+    VLLM_PLUGINS: fl
+    USE_FLAGGEMS: '1'
+    GEMS_VENDOR: hygon
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    VLLM_USE_BREAKABLE_CUDAGRAPH: '0'
+    AMDGCN_USE_BUFFER_OPS: '0'
+    FLAGGEMS_FLASHMLA_SPARSE_TLE: '0'
+    FLAGGEMS_ENABLE_OPLIST_PATH: /tmp/flaggems_enable_oplist.txt
+    # The MoE and attention tuning tables and the flash-attention build that
+    # the plugin's QSA path loads, both shipped inside this image.
+    VLLM_TUNED_CONFIG_FOLDER: /opt/vllm_moe_tuned
+    FL_HYGEN_FA_ROOT: /opt/fa_2.8.4_py310_dtk2604
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '1800'
+    PYTHONUNBUFFERED: '1'
+    # The image is built for an 8-card node with InfiniBand: its own
+    # environment points RCCL at ib0 and a shca network plugin. Two
+    # PCIe-attached cards in one process group talk over the loopback
+    # interface instead, and the pre-start script unsets the plugin, HCA and
+    # topology variables the image sets.
+    NCCL_IB_DISABLE: '1'
+    NCCL_SOCKET_IFNAME: lo
+    GLOO_SOCKET_IFNAME: lo
+    VLLM_HOST_IP: 127.0.0.1
+    RCCL_MODEL_MATCHING_DISABLE: '1'
+  # /opt/hyhal/env.sh puts the host driver's userspace (bind-mounted at
+  # /opt/hyhal) ahead of the DTK copy inside the image, as in the SGLang
+  # recipes; without it HIP loads the image's own HSA runtime and reports no
+  # devices. The patch after it is exact-match and idempotent, so it stops
+  # doing anything once the image ships a build that knows the released names.
+  pre_start_script: |
+    . /opt/hyhal/env.sh
+    unset NCCL_NET_PLUGIN NCCL_IB_HCA NCCL_TOPO_FILE
+    python3 - <<'GPUWORKS_QWEN4_FLAGOS_PATCH'
+    #!/usr/bin/env python3
+    """Teach this build the released Qwen4-35B-A3B config names.
+
+    The checkpoint's config.json says `model_type: qwen4_moe` and
+    `Qwen4MoeForConditionalGeneration`, while this image's transformers and
+    the FlagOS plugin carry the pre-release `qwen4_exp` names for the same
+    model, so the engine exits with "has model type qwen4_moe but Transformers
+    does not recognize this architecture". Register an alias config class that
+    answers to the released names and renames itself as it is built.
+
+    Exact-match and idempotent: it refuses to run unless its anchor appears
+    exactly once and does nothing once applied.
+    """
+    import importlib.util
+    import os
+    import sys
+
+    MARKER = "GPUWORKS_QWEN4_MOE_ALIAS"
+
+    ANCHOR = '''def get_config(
+        model: str | Path,
+        trust_remote_code: bool,'''
+
+    ADDITION = '''# The released Qwen4-35B-A3B checkpoints name this architecture qwen4_moe,
+    # while this build carries the pre-release qwen4_exp names for the same model.
+    # Answer to the released names and rename the model as the config is built, so
+    # the places that match on the qwen4_exp names keep working.
+    # Own __init__ on purpose: transformers turns config subclasses into
+    # dataclasses, and one without its own __init__ gets a generated one that
+    # leaves the nested configs as dicts. (GPUWORKS_QWEN4_MOE_ALIAS)
+    def _gpuworks_register_qwen4_moe_alias() -> None:
+        from transformers import CONFIG_MAPPING
+
+        if "qwen4_moe" in CONFIG_MAPPING:
+            return
+        base = CONFIG_MAPPING["qwen4_exp"]
+
+        class _Qwen4MoeConfigAlias(base):  # type: ignore[valid-type,misc]
+            model_type = "qwen4_moe"
+
+            def __init__(self, **kwargs):
+                kwargs = dict(kwargs)
+                for key, sub_model_type in (
+                    ("text_config", "qwen4_exp_text"),
+                    ("vision_config", "qwen4_exp_vision"),
+                ):
+                    sub = kwargs.get(key)
+                    if isinstance(sub, dict) and str(sub.get("model_type", "")).startswith(
+                        "qwen4_moe"
+                    ):
+                        kwargs[key] = {**sub, "model_type": sub_model_type}
+                architectures = kwargs.get("architectures")
+                if isinstance(architectures, list):
+                    kwargs["architectures"] = [
+                        name.replace("Qwen4Moe", "Qwen4Exp") for name in architectures
+                    ]
+                super().__init__(**kwargs)
+                self.model_type = "qwen4_exp"
+
+        CONFIG_MAPPING.register("qwen4_moe", _Qwen4MoeConfigAlias, exist_ok=True)
+
+
+    _gpuworks_register_qwen4_moe_alias()
+
+
+    '''
+
+
+    def main():
+        root = importlib.util.find_spec("vllm").submodule_search_locations[0]
+        path = os.path.join(root, "transformers_utils", "config.py")
+        src = open(path).read()
+        if MARKER in src:
+            print(f"qwen4 on flagos: {MARKER} already applied")
+            return
+        if src.count(ANCHOR) != 1:
+            sys.exit(
+                f"qwen4 on flagos: {path}: expected one match for {MARKER}, "
+                f"found {src.count(ANCHOR)}"
+            )
+        open(path, "w").write(src.replace(ANCHOR, ADDITION + ANCHOR, 1))
+        print(f"qwen4 on flagos: applied {MARKER}")
+
+
+    if __name__ == "__main__":
+        main()
+    GPUWORKS_QWEN4_FLAGOS_PATCH
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 2 or gpu.nnodes != 1:
+              return reject("this recipe runs on exactly 2 cards of one node")
+          if gpu.min_memory_gib < 63:
+              return reject("needs two cards with at least 64 GB each")
+          # Stay under the engine's own reservation: 0.92 of a 64 GB card is
+          # 60,278 MiB, so a larger claim would never be scheduled.
+          return accept(gpu_memory_mib_per_device=55296, variables={"TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 # Basalt (https://github.com/jesdga95/basalt, MIT): a single-card engine for
 # Blackwell (sm_120) that serves Qwen4-35B-A3B from its own one-file pack:
 # calibrated NVFP4 routed experts, int8 dense projections and output head, FP8
