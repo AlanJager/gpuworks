@@ -104,7 +104,7 @@ func TestGatewayReachesAFlaglessHostProcessEngine(t *testing.T) {
 			if _, err := st.CreateInstance(&store.Instance{UUID: "mac-0", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000, Ports: "[30000]", DesiredStateJSON: flaglessHostDesired}); err != nil {
 				t.Fatal(err)
 			}
-			key, err := st.CreateAPIKey("host-engine", 0)
+			key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("host-engine", 0)
 			if err != nil {
 				t.Fatal(err)
 			}

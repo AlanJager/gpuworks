@@ -275,7 +275,9 @@ func upsertReason(st *gorm.Statement, table string, child tenantChildTable, isCh
 //   - a deployment names its owner, the account that asked for it: never
 //     0, which only migration 265 writes for the rows from before owners,
 //     and never an account of another tenant;
-//   - an instance is in its deployment's tenant, which it copies.
+//   - an instance is in its deployment's tenant, which it copies;
+//   - an API key is in its owner's tenant, which it copies, and a key
+//     without an owner (the default key) is the default tenant's.
 //
 // An owner with no account row is let through: accounts are never deleted,
 // and the tests' fixtures name owner 1 without making the account.
@@ -301,6 +303,25 @@ func rowOwnerReason(tx *gorm.DB, table string, row reflect.Value, want TenantID)
 		}
 		if found && tenant != want {
 			return fmt.Sprintf("an insert into deployments in tenant %d owned by account %d of tenant %d", want, ids[0], tenant)
+		}
+	case "api_keys":
+		owner, _ := rowValue(tx.Statement, row, "UserID", "user_id")
+		ids, ok := idValues(owner)
+		if !ok || len(ids) != 1 {
+			return "an insert into api_keys of a row whose owner cannot be read"
+		}
+		if ids[0] == 0 {
+			if want != DefaultTenantID {
+				return fmt.Sprintf("an insert into api_keys in tenant %d of a key without an owner, which is the default tenant's", want)
+			}
+			return ""
+		}
+		tenant, found, err := read("SELECT tenant_id FROM users WHERE id = ?", ids[0])
+		if err != nil {
+			return "reading a new API key's owner: " + err.Error()
+		}
+		if found && tenant != want {
+			return fmt.Sprintf("an insert into api_keys in tenant %d owned by account %d of tenant %d", want, ids[0], tenant)
 		}
 	case "instances":
 		dep, _ := rowValue(tx.Statement, row, "DeploymentID", "deployment_id")

@@ -371,7 +371,7 @@ func (r *busyRig) class429(depID uint) uint64 {
 // header.
 func TestBusyModelRefusesADeclaredRequestAtOnce(t *testing.T) {
 	rig := newBusyRig(t)
-	key, err := rig.st.CreateAPIKey("busy", 0)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("busy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +478,7 @@ func TestBusyJudgesAtTheRequestsClass(t *testing.T) {
 // a multi-node one.
 func TestDeploymentsThatNeverRefuseForBusy(t *testing.T) {
 	rig := newBusyRig(t)
-	key, err := rig.st.CreateAPIKey("busy", 0)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("busy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +541,7 @@ func TestPDDeploymentNeverRefusesForBusy(t *testing.T) {
 // multi-node nor without a running replica.
 func TestKeyInfoSaysWhichModelsRefuseWhenBusy(t *testing.T) {
 	rig := newBusyRig(t)
-	key, err := rig.st.CreateAPIKey("busy", 0)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("busy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

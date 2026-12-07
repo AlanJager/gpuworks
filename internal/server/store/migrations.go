@@ -89,7 +89,7 @@ var migrations = []migration{
 			// The baseline is intentionally explicit but uses GORM's idempotent
 			// table/column creation for legacy v1 databases.
 			return autoMigratePreservingGPUIndexes(db,
-				&Node{}, &GPU{}, &usersBaseline{}, &APIKey{},
+				&Node{}, &GPU{}, &usersBaseline{}, &apiKeyBeforeTenants{},
 				&Model{}, &ModelFile{}, &deploymentBeforeTenants{}, &instanceBeforeTenants{}, &InstanceEvent{},
 				&Provider{}, &ProviderInstance{}, &ProviderBootstrapToken{}, &Setting{}, &AIConfig{}, &legacyJob{}, &Profile{},
 			)
@@ -1410,6 +1410,7 @@ var migrations = []migration{
 	{Version: 265, Name: "deployment_tenants", Apply: addDeploymentTenants},
 	{Version: 266, Name: "deployment_launch_config_changed_at", Apply: addDeploymentLaunchConfigChangedAt},
 	{Version: 267, Name: "instance_event_node_uuid", Apply: addInstanceEventNodeUUID},
+	{Version: 270, Name: "api_key_tenants", Apply: addAPIKeyTenants},
 	{Version: 290, Name: "image_vllm_omni", Apply: migrateImageVLLMOmni},
 }
 

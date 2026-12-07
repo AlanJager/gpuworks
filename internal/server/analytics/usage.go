@@ -172,7 +172,7 @@ func (s *Service) Usage(ctx context.Context, q Query, f UsageFilter) (dto.UsageA
 		addCounts(&total, b)
 	}
 	out.Totals = countsDTO(total)
-	keys, err := s.Store.ListAPIKeys()
+	keys, err := s.Store.ListAPIKeysAcrossTenants()
 	if err != nil {
 		return out, err
 	}
@@ -281,7 +281,7 @@ func (s *Service) KeyUsage(ctx context.Context) (dto.KeyUsageList, error) {
 		addCounts(&cur, c)
 		week[id] = cur
 	}
-	keys, err := s.Store.ListAPIKeys()
+	keys, err := s.Store.ListAPIKeysAcrossTenants()
 	if err != nil {
 		return dto.KeyUsageList{}, err
 	}

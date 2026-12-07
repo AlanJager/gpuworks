@@ -292,7 +292,7 @@ func seedInventory(t *testing.T, st *store.Store, sc scale) inventory {
 	}
 	keys := make([]store.APIKey, sc.keys)
 	for i := range keys {
-		keys[i] = store.APIKey{Name: fmt.Sprintf("customer-%04d", i), Prefix: fmt.Sprintf("gw-%08x", i), Hash: "x", CreatedAt: time.Now().UTC()}
+		keys[i] = store.APIKey{TenantID: store.DefaultTenantID, Name: fmt.Sprintf("customer-%04d", i), Prefix: fmt.Sprintf("gw-%08x", i), Hash: "x", CreatedAt: time.Now().UTC()}
 	}
 	if err := db.CreateInBatches(keys, 500).Error; err != nil {
 		t.Fatal(err)

@@ -30,10 +30,10 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateAPIKey("chat-app", 1); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("chat-app", 1); err != nil {
 		t.Fatal(err)
 	}
-	keys, err := st.ListAPIKeys()
+	keys, err := st.InTenant(store.DefaultTenantID).ListAPIKeys()
 	if err != nil || len(keys) == 0 {
 		t.Fatalf("keys = %v, %v", keys, err)
 	}
@@ -124,7 +124,7 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 		t.Fatalf("names = %v", names)
 	}
 	// Names are cached for the TTL: a new key shows up only after it.
-	if _, err := st.CreateAPIKey("batch", 1); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("batch", 1); err != nil {
 		t.Fatal(err)
 	}
 	if len(src.KeyNames()) != len(names) {

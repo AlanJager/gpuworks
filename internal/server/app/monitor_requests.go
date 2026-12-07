@@ -105,7 +105,7 @@ func (s *requestSource) KeyNames() map[uint]string {
 	if s.names != nil && s.now().Sub(s.namesAt) < s.namesTTL {
 		return s.names
 	}
-	keys, err := s.store.ListAPIKeys()
+	keys, err := s.store.ListAPIKeysAcrossTenants()
 	if err != nil {
 		if s.names == nil {
 			return map[uint]string{}

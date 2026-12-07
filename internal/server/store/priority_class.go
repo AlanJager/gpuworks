@@ -209,7 +209,7 @@ func (s *Store) PriorityClassesBound() (map[uint]bool, error) {
 	var rows []struct {
 		Class, Ceiling *uint
 	}
-	if err := s.reader().Model(&APIKey{}).Select("priority_class_id AS class, priority_ceiling_class_id AS ceiling").
+	if err := acrossTenants(s.reader()).db.Model(&APIKey{}).Select("priority_class_id AS class, priority_ceiling_class_id AS ceiling").
 		Where("revoked_at IS NULL AND (priority_class_id IS NOT NULL OR priority_ceiling_class_id IS NOT NULL)").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -279,7 +279,8 @@ func (s *Store) DeletePriorityClass(name string) error {
 			return ErrPriorityClassInUse
 		}
 		var bound int64
-		if err := tx.Model(&APIKey{}).Where("revoked_at IS NULL AND (priority_class_id = ? OR priority_ceiling_class_id = ?)", c.ID, c.ID).Count(&bound).Error; err != nil {
+		// Classes are platform data, and a key of any tenant may name one.
+		if err := acrossTenants(tx).db.Model(&APIKey{}).Where("revoked_at IS NULL AND (priority_class_id = ? OR priority_ceiling_class_id = ?)", c.ID, c.ID).Count(&bound).Error; err != nil {
 			return err
 		}
 		if bound > 0 {
@@ -294,7 +295,7 @@ func (s *Store) DeletePriorityClass(name string) error {
 			}
 		}
 		for _, col := range []string{"priority_class_id", "priority_ceiling_class_id"} {
-			if err := tx.Model(&APIKey{}).Where(col+" = ?", c.ID).Update(col, nil).Error; err != nil {
+			if err := acrossTenants(tx).db.Model(&APIKey{}).Where(col+" = ?", c.ID).Update(col, nil).Error; err != nil {
 				return err
 			}
 		}
@@ -339,13 +340,14 @@ type APIKeyPriority struct {
 	Policy  priority.Policy
 }
 
-// SetAPIKeyPriority binds a live key's requests to a class. An unknown key is
-// ErrNotFound; an unknown class ErrPriorityClassInvalid. The gateway applies
-// it from the key's next request.
-func (s *Store) SetAPIKeyPriority(prefix string, binding APIKeyPriority) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+// SetAPIKeyPriority binds the requests of the tenant's live key prefix to a
+// class. A key that is unknown or another tenant's is ErrNotFound; an
+// unknown class ErrPriorityClassInvalid. The gateway applies it from the
+// key's next request.
+func (t *TenantStore) SetAPIKeyPriority(prefix string, binding APIKeyPriority) error {
+	err := t.db().Transaction(func(tx *gorm.DB) error {
 		var k APIKey
-		if err := tx.Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error; err != nil {
+		if err := t.keys(tx).Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -377,13 +379,13 @@ func (s *Store) SetAPIKeyPriority(prefix string, binding APIKeyPriority) error {
 		if policy == priority.DefaultPolicy {
 			policy = ""
 		}
-		return tx.Model(&APIKey{}).Where("id = ?", k.ID).Updates(map[string]any{
+		return t.keys(tx).Where("id = ?", k.ID).Updates(map[string]any{
 			"priority_class_id": classID, "priority_ceiling_class_id": ceilingID, "priority_policy": string(policy),
 		}).Error
 	})
-	s.apiKeys.forget(prefix)
+	t.s.apiKeys.forget(prefix)
 	if err == nil {
-		s.Bus.PublishChange("apikey", prefix, "updated")
+		t.s.Bus.PublishChange("apikey", prefix, "updated")
 	}
 	return err
 }

@@ -25,7 +25,7 @@ const DefaultTenantSlug = "default"
 // tenantOwnedTables are the tables whose rows belong to a tenant (ADR 0094
 // decision 1). The list only grows: the checks of decision 5 and the raw
 // inserts below look a table up here.
-var tenantOwnedTables = []string{"users", "user_identities", "deployments", "deleted_deployments", "instances"}
+var tenantOwnedTables = []string{"users", "user_identities", "deployments", "deleted_deployments", "instances", "api_keys"}
 
 // tenantChildTable is a tenant child table (ADR 0099 decision 2): its rows
 // store no tenant_id and belong to the tenant of the parent rows their
@@ -57,6 +57,12 @@ var tenantChildTables = []tenantChildTable{
 	// the deleted_deployments row written in the same transaction.
 	{table: "instance_events", keys: []tenantParentKey{{column: "deployment_id", parents: []string{"deployments", "deleted_deployments"}}}},
 	{table: "instance_model_files", keys: []tenantParentKey{{column: "instance_id", parents: []string{"instances"}}}},
+	// A grant names a key and a deployment, both of one tenant: the
+	// key's, which the grant's writer checks for the deployment.
+	{table: "api_key_deployments", keys: []tenantParentKey{
+		{column: "api_key_id", parents: []string{"api_keys"}},
+		{column: "deployment_id", parents: []string{"deployments"}},
+	}},
 }
 
 // writesTenant refuses a raw insert into a tenant-owned table that does not
