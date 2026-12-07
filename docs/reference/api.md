@@ -2441,7 +2441,7 @@ server 组装上下文后运行带只读工具的 agent 循环。工具以提问
 
 - `step`：`{id,tool,args,status:running|done|error,ms,error?}`，每次工具调用开始与结束各一条。
 - `text` / `reasoning`：`{delta}`。
-- 最后一条为 `done`（`{calls,usage,first_text_ms,total_ms}`）或 `error`（`{error, code?}`；带图片的提问被 AI 服务因图片拒绝时 `code` 为 `AI_IMAGE_REJECTED`）。
+- 最后一条为 `done`（`{calls,usage,first_text_ms,total_ms}`）或 `error`（`{error, code?}`；带图片的提问被 AI 服务因图片拒绝时 `code` 为 `AI_IMAGE_REJECTED`；AI 服务连续 5 分钟没有返回任何内容时为 `AI_UPSTREAM_STALLED`）。一次回答没有总时长上限，客户端断开即取消。
 - 空闲时每 10s 发送一条 `: ping` 注释。
 
 在调用模型之前就失败的情况，例如未配置 LLM 或对象不存在，仍以 HTTP 状态码返回。错误条件如下：
@@ -2457,6 +2457,7 @@ server 组装上下文后运行带只读工具的 agent 循环。工具以提问
 | 当前 AI 服务未开「支持图片输入」却带了图片 | 409 `AI_IMAGE_INPUT_OFF`，不会调用 AI 服务 |
 | AI 服务因图片拒绝（400/415/422 且未提到模型） | 422 `AI_IMAGE_REJECTED` |
 | 实例、模型、部署或节点不存在 | 404 |
+| AI 服务连续 5 分钟没有返回任何内容 | 504 `AI_UPSTREAM_STALLED` |
 | LLM 端点失败 | 502 |
 
 ### MCP

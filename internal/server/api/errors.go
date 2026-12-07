@@ -97,6 +97,7 @@ const (
 	ErrorAIImageInputOff                        = "AI_IMAGE_INPUT_OFF"
 	ErrorAIImageInvalid                         = "AI_IMAGE_INVALID"
 	ErrorAIImageRejected                        = "AI_IMAGE_REJECTED"
+	ErrorAIUpstreamStalled                      = "AI_UPSTREAM_STALLED"
 	ErrorPlatformTokenReadOnly                  = "PLATFORM_TOKEN_READ_ONLY"
 	ErrorPlatformTokenNotAllowed                = "PLATFORM_TOKEN_NOT_ALLOWED"
 	ErrorPlatformTokenScopeInvalid              = "PLATFORM_TOKEN_SCOPE_INVALID"

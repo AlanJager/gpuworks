@@ -2429,7 +2429,7 @@ With the `Accept: text/event-stream` request header, the response uses SSE strea
 
 - `step`: `{id,tool,args,status:running|done|error,ms,error?}`, one event when each tool call starts and one when it ends.
 - `text` / `reasoning`: `{delta}`.
-- The final event is `done` (`{calls,usage,first_text_ms,total_ms}`) or `error` (`{error, code?}`; `code` is `AI_IMAGE_REJECTED` when the AI service refused an ask because of its images).
+- The final event is `done` (`{calls,usage,first_text_ms,total_ms}`) or `error` (`{error, code?}`; `code` is `AI_IMAGE_REJECTED` when the AI service refused an ask because of its images, and `AI_UPSTREAM_STALLED` when the AI service sent nothing for 5 minutes in a row). An answer has no overall time limit; disconnecting cancels it.
 - When idle, sends a `: ping` comment every 10s.
 
 Failures before the model call, such as an unconfigured LLM or a nonexistent target, still return HTTP status codes. Error conditions are:
@@ -2445,6 +2445,7 @@ Failures before the model call, such as an unconfigured LLM or a nonexistent tar
 | Images sent while the AI service in use does not have "Accepts image input" on | 409 `AI_IMAGE_INPUT_OFF`; the AI service is not called |
 | The AI service refused the images (400/415/422 naming no model) | 422 `AI_IMAGE_REJECTED` |
 | Instance, model, deployment, or node does not exist | 404 |
+| The AI service sent nothing for 5 minutes in a row | 504 `AI_UPSTREAM_STALLED` |
 | LLM endpoint failure | 502 |
 
 ### MCP
@@ -3210,7 +3211,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: e87918ec1ee9d43dad9d629404f9343a4042bc4748d0324e5e8c4c0325e7038e ## Analytics (Usage Analysis) -->
 <!-- translation-source-sha256: c338ca0460689aa4d9d3859cf4365d9406db09e55bc28d7972d39ea9c7aa3790 ## AI Helper (AI Assistant) -->
 <!-- translation-source-sha256: cc96478af8cba8876b10d8d992d3b2a84827297cbc405f43f3c1a2305033c425 ### Model Fit Results -->
-<!-- translation-source-sha256: fdb516621c011d9d860afe6dc48066899257527b959718b65b620955afe8632c ### AI Ask Request and Response -->
+<!-- translation-source-sha256: fd747b2d72ab3338a2d05c4f440c09086aa69e2401a7d9068436ad2554e0a810 ### AI Ask Request and Response -->
 <!-- translation-source-sha256: 31955e4d7f2f472ef37b1ed0e8f2c2856a88ec37f7689e2b718ad566ec8beba5 ### MCP -->
 <!-- translation-source-sha256: 8c9f7cff863992af234e27888ecb43b46f4a1937ccfc8bedc8d44ddca11d8aad ## Playground -->
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->

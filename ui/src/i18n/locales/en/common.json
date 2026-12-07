@@ -367,6 +367,7 @@
     "AI_IMAGE_INPUT_OFF": "The AI service in use does not have “Accepts image input” on, so images cannot be sent. Check it and turn it on under Settings → Integrations → AI services, or ask without the images.",
     "AI_IMAGE_INVALID": "An image is not usable ({{reason}}): at most {{limit}} per message, {{max_bytes}} bytes each, PNG, JPEG, WebP or GIF.",
     "AI_IMAGE_REJECTED": "The AI service refused the images; the model may not read images. Check it again under Settings → Integrations → AI services, or ask without the images.",
+    "AI_UPSTREAM_STALLED": "The AI service stopped sending anything for several minutes, so this answer was given up. A slow answer that keeps arriving is not cut off; check that the AI service is running and reachable, then retry.",
     "AI_DEFAULT_REQUIRED": "This is the AI service the assistant uses. Make another service the default first, or delete this one.",
     "PLATFORM_TOKEN_READ_ONLY": "This token is read-only.",
     "PLATFORM_TOKEN_NOT_ALLOWED": "This action needs a signed-in session; platform tokens cannot use it.",
