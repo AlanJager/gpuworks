@@ -120,7 +120,7 @@ func TestFlappingBusinessLeavesOneRecoveryLinePerInterval(t *testing.T) {
 }
 
 // Every refusal the gate and the member handler give names its reason in the
-// header, keeps the body clients match on, and is counted once; a probe gets
+// header, answers the code clients match on, and is counted once; a probe gets
 // the header and no count; a served request and the liveness probe get
 // neither.
 func TestGateAndMemberHandlerRefusalsNameTheirReason(t *testing.T) {
@@ -145,12 +145,12 @@ func TestGateAndMemberHandlerRefusalsNameTheirReason(t *testing.T) {
 		counted bool
 		body    string
 	}{
-		{"gate without a generation", gate, "/api/v1/nodes", 503, refusalNoGeneration, true, "member business service is not ready"},
-		{"gate without a generation, readiness probe", gate, "/api/v1/readyz", 503, refusalNoGeneration, false, "member business service is not ready"},
+		{"gate without a generation", gate, "/api/v1/nodes", 503, refusalNoGeneration, true, closedMemberWire},
+		{"gate without a generation, readiness probe", gate, "/api/v1/readyz", 503, refusalNoGeneration, false, closedMemberWire},
 		{"gate closed for a cluster upgrade", upgrading, "/api/v1/nodes", 503, refusalClusterUpgrade, true, "CLUSTER_UPGRADE_IN_PROGRESS"},
 		{"gate liveness", gate, "/healthz", 200, "", false, `"status":"ok"`},
-		{"member handler without business", func(b *businessRefusals) http.Handler { return memberServiceHandler(nil, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, "member business service is not ready"},
-		{"member handler without a member", func(b *businessRefusals) http.Handler { return memberServiceHandler(ok, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, "member business service is not ready"},
+		{"member handler without business", func(b *businessRefusals) http.Handler { return memberServiceHandler(nil, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, closedMemberWire},
+		{"member handler without a member", func(b *businessRefusals) http.Handler { return memberServiceHandler(ok, nil, b) }, "/api/v1/nodes", 503, refusalNoHandler, true, closedMemberWire},
 		{"member handler liveness", func(b *businessRefusals) http.Handler { return memberServiceHandler(ok, nil, b) }, "/healthz", 200, "", false, ""},
 	}
 	for _, tc := range cases {

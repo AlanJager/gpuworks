@@ -56,7 +56,8 @@ test("the console is shown untouched until an API answer carries the upgrade cod
   await mount();
   assert.ok(screen.getByRole("button", { name: "Create deployment" }));
   assert.equal(screen.queryByText(locales.en.title), null);
-  // An ordinary 503 and another product code do not switch the console.
+  // A closed member's 503, an older member's plain-text one and another product code do not switch the console.
+  await apiResponseError(new Response(`{"code":"CLUSTER_MEMBER_NOT_READY","error":"member business service is not ready"}\n`, { status: 503, headers: { "Content-Type": "application/json" } }), "");
   await apiResponseError(new Response("member business service is not ready\n", { status: 503 }), "");
   await apiResponseError(new Response(JSON.stringify({ code: "SERVICE_UNAVAILABLE", error: "x" }), { status: 503 }), "");
   assert.ok(screen.getByRole("button", { name: "Create deployment" }));

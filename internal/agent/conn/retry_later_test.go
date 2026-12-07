@@ -17,14 +17,20 @@ import (
 // closedMemberAnswer writes what a member whose business is closed answers
 // an agent's connect, header for header (app.answerNotReady after
 // businessRefusals.mark): no-store, the refusal code, Retry-After unless
-// retryAfter is "" (an older server), and http.Error's plain-text body.
+// retryAfter is "" (an older server, or a state an operator has to end),
+// nosniff, and the coded JSON body (ADR 0109 decision 15). The agent reads
+// only the status and the headers; an older server's plain-text body is the
+// same answer to it.
 func closedMemberAnswer(w http.ResponseWriter, code, retryAfter string) {
 	w.Header().Set(proto.RefusalHeader, code)
 	w.Header().Set("Cache-Control", "no-store")
 	if retryAfter != "" {
 		w.Header().Set("Retry-After", retryAfter)
 	}
-	http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = w.Write([]byte(`{"code":"CLUSTER_MEMBER_NOT_READY","error":"member business service is not ready"}` + "\n"))
 }
 
 // dialOnce runs one ctrl connect against handler and returns its error.

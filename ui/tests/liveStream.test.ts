@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { openLiveStream, retryAfterMs, LIVE_STREAM_NETWORK_RETRY_MS, type LiveStreamState } from "../src/liveStream.ts";
 import { ReplayOverlap } from "../src/pages/logStream.ts";
-import { sseServer, agentAwayRefusal } from "./helpers/sseServer.ts";
+import { sseServer, agentAwayRefusal, closedMemberRefusal } from "./helpers/sseServer.ts";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -105,7 +105,7 @@ test("openLiveStream waits Retry-After on a 503 or 429, then opens; a network fa
 });
 
 test("openLiveStream gives up on a refusal without Retry-After, hands it over, and retryNow opens it again", async () => {
-  const server = sseServer("/s", [{ kind: "refuse", status: 503, body: "member business service is not ready\n" }]);
+  const server = sseServer("/s", [closedMemberRefusal()]);
   globalThis.fetch = server.fetch;
   const states: Array<[LiveStreamState, number | undefined]> = [];
   const stream = openLiveStream({ url: "/s", onEvent: () => {}, onState: (state, refusal) => states.push([state, refusal?.status]) });

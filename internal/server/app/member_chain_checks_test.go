@@ -128,6 +128,9 @@ func checkAnswer(resp *http.Response, body string, want chainWant, report func(s
 	if want.contentType != "" && resp.Header.Get("Content-Type") != want.contentType {
 		report("Content-Type %q, want %q", resp.Header.Get("Content-Type"), want.contentType)
 	}
+	if want.nosniff && resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		report("X-Content-Type-Options %q, want nosniff", resp.Header.Get("X-Content-Type-Options"))
+	}
 	if want.body != "" && body != want.body {
 		report("body %q, want %q", body, want.body)
 	}

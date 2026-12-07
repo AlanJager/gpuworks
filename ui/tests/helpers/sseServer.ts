@@ -2,9 +2,10 @@
 // a 200 text/event-stream body that stays open and gets `data:` frames, or a
 // refusal with the status, headers and JSON body the server writes (the log
 // stream's 503 while the agent is away carries Retry-After: 2 and a
-// SERVICE_UNAVAILABLE ProductError; a closed cluster member answers plain
-// text). Each request takes the next scripted answer; once the script runs
-// out, every request is answered with a live stream.
+// SERVICE_UNAVAILABLE ProductError; a closed cluster member answers the
+// CLUSTER_MEMBER_NOT_READY ProductError). Each request takes the next
+// scripted answer; once the script runs out, every request is answered with a
+// live stream.
 
 export type SSEAnswer =
   | { kind: "stream" }
@@ -32,6 +33,20 @@ export function agentAwayRefusal(): SSEAnswer {
     kind: "refuse", status: 503,
     headers: { "Content-Type": "application/json", "Retry-After": "2" },
     body: JSON.stringify({ error: "node not connected: node-1", code: "SERVICE_UNAVAILABLE" }),
+  };
+}
+
+// closedMemberRefusal is a closed cluster member's 503 (ADR 0109 decision
+// 15): the coded body, the refusal code, nosniff, and Retry-After when the
+// state passes by itself.
+export function closedMemberRefusal(retryAfter?: string, refusal = "no_known_leader"): SSEAnswer {
+  return {
+    kind: "refuse", status: 503,
+    headers: {
+      "Content-Type": "application/json", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "X-Gpuworks-Refusal": refusal,
+      ...(retryAfter ? { "Retry-After": retryAfter } : {}),
+    },
+    body: '{"code":"CLUSTER_MEMBER_NOT_READY","error":"member business service is not ready"}\n',
   };
 }
 

@@ -62,10 +62,17 @@ func (r *recordingRuntime) generation() bool { return false }
 
 func (r *recordingRuntime) assemble(*App, *auth.TokenSigner, *packages.Store) error { return nil }
 
+// recordingRuntimeRefusal is the body the recording runtime refuses with,
+// a closed member's coded 503 body.
+const recordingRuntimeRefusal = `{"code":"CLUSTER_MEMBER_NOT_READY","error":"member business service is not ready"}` + "\n"
+
 func (r *recordingRuntime) handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if r.refuse {
-			http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+			// A closed member's answer (ADR 0109 decision 15).
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(recordingRuntimeRefusal))
 			return
 		}
 		next.ServeHTTP(w, req)
@@ -206,7 +213,7 @@ func TestMemberRuntimeTakesPartInRunAndClose(t *testing.T) {
 	ha.refuse = true
 	ha.mu.Unlock()
 	for _, path := range []string{"/api/v1/readyz", "/api/v1/nodes", "/healthz"} {
-		if code, body := getStatus(t, "http://"+addr+path); code != http.StatusServiceUnavailable || body != "member business service is not ready\n" {
+		if code, body := getStatus(t, "http://"+addr+path); code != http.StatusServiceUnavailable || body != recordingRuntimeRefusal {
 			t.Fatalf("refused %s = %d %q", path, code, body)
 		}
 	}

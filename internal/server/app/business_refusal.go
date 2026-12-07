@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // gateWordCodes is the refusal code of each reason the gate and the material
@@ -198,15 +199,27 @@ func (b *businessRefusals) refuse(w http.ResponseWriter, r *http.Request, reason
 	answerNotReady(w)
 }
 
-// answerNotReady is a closed member's answer, without a reason or a count.
-// When the state passes by itself it says when to ask again: an agent's
-// connect comes back after the Retry-After instead of its growing backoff.
-// A state an operator has to end (the refusal code mark set is one that
-// persists) says nothing about when, and the agent keeps its backoff.
+// answerNotReady is a closed member's answer, without a reason or a count:
+// 503 with the product error CLUSTER_MEMBER_NOT_READY, which the console
+// renders in the reader's language (ADR 0109 decision 15). The refusal code
+// stays in the header only. When the state passes by itself it says when to
+// ask again: an agent's connect comes back after the Retry-After instead of
+// its growing backoff. A state an operator has to end (the refusal code mark
+// set is one that persists) says nothing about when, and the agent keeps its
+// backoff.
 func answerNotReady(w http.ResponseWriter) {
-	w.Header().Set("Cache-Control", "no-store")
-	if !proto.RefusalPersists(w.Header().Get(businessRefusalHeader)) {
-		w.Header().Set("Retry-After", closedRetryAfter)
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	if !proto.RefusalPersists(h.Get(businessRefusalHeader)) {
+		h.Set("Retry-After", closedRetryAfter)
 	}
-	http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+	// The headers http.Error gave the plain-text answer this replaces.
+	h.Del("Content-Length")
+	h.Set("X-Content-Type-Options", "nosniff")
+	messages.WriteHTTPError(w, http.StatusServiceUnavailable,
+		messages.NewProductError(messages.ErrorClusterMemberNotReady, memberNotReadyText, nil))
 }
+
+// memberNotReadyText is the English fallback of CLUSTER_MEMBER_NOT_READY,
+// the whole body before ADR 0109 decision 15. Readers match the code.
+const memberNotReadyText = "member business service is not ready"

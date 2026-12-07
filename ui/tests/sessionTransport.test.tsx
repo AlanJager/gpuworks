@@ -336,7 +336,7 @@ test("without a shared worker, a stream a refusal closed is reopened after a gro
 test("two console tabs share one server connection and receive only their subscribed changes", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   t.mock.method(Math, "random", () => 0.5);
-  const { sseServer } = await import("./helpers/sseServer.ts");
+  const { sseServer, closedMemberRefusal } = await import("./helpers/sseServer.ts");
   const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve)); };
   const authMe = { answer: Response.json({ name: "admin" }) as Response, checks: 0 };
   const server = sseServer("/api/v1/events", [], (async (input: RequestInfo | URL) => {
@@ -420,7 +420,7 @@ test("two console tabs share one server connection and receive only their subscr
 
     // A member that is not serving: 503 with Retry-After is asked again after it,
     // never before (here 2.2 s with the jitter).
-    const refusals = sseServer("/api/v1/events", [{ kind: "refuse", status: 503, headers: { "Retry-After": "2" }, body: "member business service is not ready\n" }]);
+    const refusals = sseServer("/api/v1/events", [closedMemberRefusal("2")]);
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) === "/api/v1/events") return refusals.fetch(input, init);
       return server.fetch(input, init);

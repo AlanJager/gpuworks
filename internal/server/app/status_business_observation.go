@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"io"
 	"net"
 	"net/http"
@@ -45,7 +46,10 @@ func observeBusiness(ctx context.Context, httpAddr string, timeout time.Duration
 		return "not observed", "readyz response body exceeds 512 bytes"
 	}
 	text := strings.Join(strings.Fields(string(body)), " ")
-	if strings.Contains(text, "member business service is not ready") {
+	if strings.Contains(text, messages.ErrorClusterMemberNotReady) || text == memberNotReadyText {
+		// The code; or the plain-text body of a member that predates it,
+		// whole, until no version in the compatibility window answers so
+		// (ADR 0109 decision 15).
 		return "member business service is not ready", ""
 	}
 	if strings.Contains(text, api.ErrorClusterUpgradeInProgress) {

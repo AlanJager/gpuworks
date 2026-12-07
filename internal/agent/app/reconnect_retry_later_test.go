@@ -26,7 +26,7 @@ import (
 const (
 	answerCut       = "cut"       // the connection closes before any answer (the member is down)
 	answerLater     = "later"     // a closed member: 503, Retry-After 2, refusal code
-	answerLaterOld  = "later-old" // an older closed member: 503 and the refusal code only
+	answerLaterOld  = "later-old" // an older closed member: 503, the refusal code and plain text only
 	answerUpgrade   = "upgrade"   // a cluster upgrade: 503, Retry-After 5, product error
 	answerAuth      = "auth"      // 401 before the upgrade
 	answerEntry503  = "entry-503" // an entry layer's own 503: no Retry-After, no refusal code
@@ -85,10 +85,13 @@ func (s *controlPlaneScript) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case answerLater, answerLaterOld:
 		w.Header().Set(proto.RefusalHeader, "no_business_generation")
 		w.Header().Set("Cache-Control", "no-store")
-		if answer == answerLater {
-			w.Header().Set("Retry-After", "2")
+		if answer == answerLaterOld {
+			// An older member: no Retry-After, a plain-text body.
+			http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+			break
 		}
-		http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+		w.Header().Set("Retry-After", "2")
+		closedMemberBody(w)
 	case answerUpgrade:
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set(proto.RefusalHeader, "cluster_upgrade")
@@ -102,7 +105,7 @@ func (s *controlPlaneScript) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// answerNotReady for a code that persists: no Retry-After.
 		w.Header().Set(proto.RefusalHeader, proto.RefusalMemberRevoked)
 		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "member business service is not ready", http.StatusServiceUnavailable)
+		closedMemberBody(w)
 	case answerEntry503:
 		// HAProxy's answer when no server is available (errorfile 503).
 		w.Header().Set("Cache-Control", "no-cache")
@@ -112,6 +115,16 @@ func (s *controlPlaneScript) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.handshake(w, r, answer)
 	}
+}
+
+// closedMemberBody ends a closed member's answer as the server writes it
+// today: nosniff and the coded JSON body (ADR 0109 decision 15). The agent
+// reads only the status and the headers.
+func closedMemberBody(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = w.Write([]byte(`{"code":"CLUSTER_MEMBER_NOT_READY","error":"member business service is not ready"}` + "\n"))
 }
 
 // handshake upgrades and reads the agent's stream header and hello. Then it

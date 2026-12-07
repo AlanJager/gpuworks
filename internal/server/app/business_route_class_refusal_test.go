@@ -138,7 +138,7 @@ var (
 	readyzPath   = chainPath{method: http.MethodGet, path: "/api/v1/readyz"}
 	businessRead = chainPath{method: http.MethodGet, path: "/api/v1/nodes", auth: true}
 	// headroomReadyz: readiness refused while business is answered.
-	headroomReadyz = afterAnswer{readyzPath, closedAnswer(refusalProofHeadroom)}
+	headroomReadyz = afterAnswer{readyzPath, notReady(refusalProofHeadroom)}
 
 	routeClassStates = []routeClassState{
 		{name: "open leader", base: stateLeader, served: 1},
@@ -154,22 +154,14 @@ var (
 		// Which class request notices the lapse first is up to the
 		// scheduler; every request after it finds the admission closed.
 		{name: "proof lapsed", base: stateProofLapsed, refusal: refusalProofExpired + "|" + refusalProofMissing, peer: peerAnswer{served: 2},
-			after: []afterAnswer{{businessRead, closedAnswer(refusalProofMissing)}}},
+			after: []afterAnswer{{businessRead, notReady(refusalProofMissing)}}},
 		{name: "proof-expiry grace window", base: stateProofGrace, refusal: refusalProofExpired, peer: peerAnswer{served: 2},
-			after: []afterAnswer{{businessRead, closedAnswer(refusalProofExpired)}}},
+			after: []afterAnswer{{businessRead, notReady(refusalProofExpired)}}},
 		{name: "leader in its grace window", base: stateLeaderInGrace, refusal: refusalProofExpired, peer: peerAnswer{refusal: refusalProofExpired}},
 		{name: "no business generation", base: stateNoGeneration, refusal: refusalNoGeneration, peer: peerAnswer{served: 2}},
 		{name: "closed for a cluster upgrade", base: stateClusterUpgrade, upgrade: true, peer: peerAnswer{served: 2}},
 	}
 )
-
-// closedAnswer is a closed member's refusal on the wire: plain text, the
-// code, and when to ask again.
-func closedAnswer(refusal string) chainWant {
-	want := notReady(refusal)
-	want.contentType = "text/plain; charset=utf-8"
-	return want
-}
 
 // The cluster upgrade's answers: a coded JSON body, and for a browser that
 // opens the console the page that follows the upgrade's progress, byte for
@@ -201,7 +193,7 @@ func (s routeClassState) check(t *testing.T, c *chainCluster, req classRequest, 
 		}
 	}
 	refused := func(m *chainMember, refusal string) {
-		want := closedAnswer(refusal)
+		want := notReady(refusal)
 		switch {
 		case s.upgrade && m.id == 1 && req.name == consoleNavigation.name:
 			want = upgradeNavigation

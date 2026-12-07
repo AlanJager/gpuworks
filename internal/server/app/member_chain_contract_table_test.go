@@ -122,6 +122,8 @@ type chainWant struct {
 	noStore     bool
 	retryAfter  string
 	contentType string
+	// nosniff requires X-Content-Type-Options: nosniff.
+	nosniff bool
 	// body is the exact body.
 	body string
 	// code is the product error code of a JSON error body.
@@ -160,7 +162,7 @@ var (
 	// rather than after its backoff.
 	notReady = func(refusal string) chainWant {
 		return chainWant{status: http.StatusServiceUnavailable, refusal: refusal, noStore: true, retryAfter: closedRetryAfter,
-			body: "member business service is not ready\n"}
+			contentType: "application/json", nosniff: true, body: closedMemberWire}
 	}
 	upgradeRefusal = chainWant{status: http.StatusServiceUnavailable, refusal: refusalClusterUpgrade, noStore: true, retryAfter: "5",
 		code: "CLUSTER_UPGRADE_IN_PROGRESS"}
