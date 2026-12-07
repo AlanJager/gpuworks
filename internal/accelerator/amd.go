@@ -85,6 +85,11 @@ var amdVendor = vendorSpec{
 	partition:       amdLogicalBackend{},
 	assetBundles:    true,
 	ownCatalogImage: true,
+	// amd-container-runtime's selection (ROCm container-toolkit).
+	runtimeEnv: []RuntimeEnv{
+		{Key: "AMD_VISIBLE_DEVICES", Class: RuntimeEnvCardSelection},
+		{Key: "DOCKER_RESOURCE_", Prefix: true, Class: RuntimeEnvCardSelection},
+	},
 
 	cardChecks: true,
 }

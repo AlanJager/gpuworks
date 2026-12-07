@@ -87,4 +87,9 @@ var hygonVendor = vendorSpec{
 	healthGuide: func(card HealthCard, _ string, _ []HealthField) (HealthGuide, bool) {
 		return hygonHealthGuide(card.Code, card.BDF)
 	},
+	// hcu-container-toolkit's selection.
+	runtimeEnv: []RuntimeEnv{
+		{Key: "HCU_VISIBLE_DEVICES", Class: RuntimeEnvCardSelection},
+		{Key: "VHCU_VISIBLE_DEVICES", Class: RuntimeEnvCardSelection},
+	},
 }
