@@ -40,7 +40,7 @@ When a request presents a key but the server cannot read the key's record right 
 
 Each spec's API contract declares the operations and endpoints available for that deployment. The two entry points apply different checks:
 
-- The console Playground (`/api/v1/playground/v1/*`) enforces the contract and returns 404 for paths outside it.
+- The console Playground (`/api/v1/playground/v1/*`) enforces the contract and returns 404 for paths outside it. The exception is the [tokenization](#分词tokenize) routes `/v1/tokenize` and `/v1/detokenize`: they are not part of a contract, and the Playground serves them as public `/v1` does (a server-origin evaluation gets the engine's tokenizer through the Playground).
 - The public `/v1` entry point does not check the contract. It selects a replica by `model` and forwards the request. The engine itself responds to unsupported paths, usually with 404.
 
 Asynchronous video tasks also provide `GET /v1/videos/{id}`, `GET /v1/videos/{id}/content`, and `DELETE /v1/videos/{id}`.
@@ -72,6 +72,8 @@ The `chat/completions`, `completions`, and `embeddings` requests in a batch take
 - `/tokenize` accepts `prompt`, or `messages` (with optional `add_generation_prompt`, which defaults to `true`, and `chat_template_kwargs`), plus `add_special_tokens` and `return_token_strs`. It returns `{"count", "max_model_len", "tokens", "token_strs"}`, with `token_strs` set to `null` when not requested.
 - `/detokenize` accepts `tokens` (an integer array) and returns `{"prompt": "..."}`.
 - Engine validation errors (400) and model-not-found errors (404, `{"error": {"message", "type": "NotFoundError", "param": "model", "code": 404}}`) are returned unchanged.
+
+The console Playground's `/api/v1/playground/v1/tokenize` and `/api/v1/playground/v1/detokenize` follow the same rules, and also honour the Playground's instance pinning header `X-GPUWorks-Instance`.
 
 Tokenization is not inference traffic: it does not count toward gateway request counts, duration metrics, or in-flight counts; create request records; update the deployment's latest request time; or export traces. Only POST is accepted. For other methods, the gateway returns 405 with `Allow: POST`. The root path `/tokenize` belongs to the console and is not handled by the gateway.
 
@@ -327,10 +329,10 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 146ba1db59f6915d93d5c0497a63492d4efae6d2c61d64e6ba4f34e24120be14 # OpenAI-Compatible Gateway -->
 <!-- translation-source-sha256: 6b8ef64fe5976bc68fdc73bfc6bd26e7e4ae32d70a8dbedf9ab66a691ab31eb9 ## Authentication -->
-<!-- translation-source-sha256: aec82d2257162f93a7a18c541e0d81c93ffdbfc592a487b727c381f0f5611586 ## Supported Operations -->
+<!-- translation-source-sha256: b59a2230b66f0d92b0ed852698b861d987f0dc947a92f06be43e5b89863fc1c7 ## Supported Operations -->
 <!-- translation-source-sha256: 7bf01655b1c8196029d9b3ac65802f9f07b54314ee15dfcd83cb02319629c518 ## Replica Selection and Retries -->
 <!-- translation-source-sha256: 6acb770e47b044aaa2f5ae020be8de5399e18f1c1a2ca8766b6335625d6cff3b ## Batches (Files and Batches) -->
-<!-- translation-source-sha256: 475124ec8de50b9072b50ee962f92870520b5df325b80187af159d220745f2a7 ## Tokenization (tokenize) -->
+<!-- translation-source-sha256: b619448ad8fe85519dc34427635991a802d98aa0b481c30b3dbe531f0b3a0ad2 ## Tokenization (tokenize) -->
 <!-- translation-source-sha256: 6707b9b4bec6dd88b719c1d260bc22dba78d2352b88c2d96573d3dd3dea27d8b ## Request Priority -->
 <!-- translation-source-sha256: 26998c9ef1e302a2a4ddbd6f45429e1725c54581e43ba8378da32b4e5a24cfff ### Key Information -->
 <!-- translation-source-sha256: 6e97ae6f455ad45d0470eb7705c8eafdd48053c7e80c02db70da3b91a77f8373 ### Busy Rejection -->

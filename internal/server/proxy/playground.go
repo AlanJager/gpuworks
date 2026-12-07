@@ -66,6 +66,10 @@ func (p *Proxy) PlaygroundHandler(box *auth.Secretbox) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		if route, ok := inferenceapi.AuxiliaryRouteFor(r.URL.Path); ok {
+			p.servePlaygroundAuxiliary(w, r, route, modelName)
+			return
+		}
 		// A pinned refusal for sleep is the same event the load balancing path
 		// accounts as asleep_503, not a generic 5xx.
 		deployment, tgt, pinned, rejection, asleep := p.pinnedTarget(r, modelName)
