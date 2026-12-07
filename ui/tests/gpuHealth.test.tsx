@@ -72,7 +72,7 @@ test("a vendor-reported unavailable card shows its evidence without claiming a r
   wrap(<GPUHealthTag gpu={gpu} />);
   fireEvent.click(screen.getByRole("button", { name: "查看健康详情" }));
   await screen.findByText("ECC fault");
-  assert.ok(screen.getByText("厂商报告该卡存在故障，详见记录的证据。"));
+  assert.ok(screen.getByText("厂商工具报告该卡处于重要告警（Alarm）或紧急告警（Critical）状态，原因见错误码与错误信息。"));
   assert.ok(screen.getByText("mx-smi -L"));
   assert.equal(screen.queryByText(/创建上下文失败/), null);
   cleanup();
@@ -81,7 +81,7 @@ test("a vendor-reported unavailable card shows its evidence without claiming a r
   render(<I18nextProvider i18n={en}><GPUHealthTag gpu={gpu} /></I18nextProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Show health details" }));
   await screen.findByText("ECC fault");
-  assert.ok(screen.getByText("The vendor reports a card fault; see the recorded evidence."));
+  assert.ok(screen.getByText("The vendor tool reports this card at Alarm or Critical; the error code and information state the cause."));
   assert.ok(screen.getByText("mx-smi -L"));
   assert.equal(screen.queryByText(/creating a context on it failed/), null);
 });
