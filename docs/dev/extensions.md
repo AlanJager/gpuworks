@@ -94,7 +94,7 @@ type Service interface {
 | `NodeIdentity(ctx, ids, salt)` | 指定节点的加盐硬件身份（`store.NodeIdentity`），原始序列号不出核心，见[节点身份与节点清单](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | 按加入顺序分页的节点清单（`store.NodeInventoryPage`）：名称、加入时间、自己的卡（序号、型号、有无序列号） |
 | `NodeNamesByID(ctx, ids)` | 指定节点的显示名，以 id 为键（`map[uint]string`），读池上一次查询 |
-| `ClusterObservation(ctx, timeout)` | 本 server 所在控制面集群的一次观测（`app.ClusterObservation`）：成员、角色、谁在回应、能否再失去一个成员，以及每个成员自己的数据库节点回答的 Raft 进度（`RaftProgress`，问不到时为空并在 `RaftProgressUnknown` 写原因）；与 `cluster-status` 报告同源。单机或不含集群运行时的构建回答 `Clustered: false`。只读，可在 `Init` 之后、服务请求时调用；每个探测以 `timeout` 为限并依次进行 |
+| `ClusterObservation(ctx, timeout)` | 本 server 所在控制面集群的一次观测（`app.ClusterObservation`）：成员、角色、谁在回应、能否再失去一个成员，以及每个成员自己的数据库节点回答的 Raft 进度（`RaftProgress`，问不到时为空，`RaftProgressUnknown` 给出原因代码 `ClusterProgressReason`；各成员同时问，一个不回答的成员让观察多等至多一个时限）；与 `cluster-status` 报告同源。单机或不含集群运行时的构建回答 `Clustered: false`。只读，可在 `Init` 之后、服务请求时调用；每个探测以 `timeout` 为限并依次进行 |
 | `HostIdentity(salt)` | 管理 server 所在机器的加盐身份（`hostidentity.Salted`），见[管理 server 的主机身份](#管理-server-的主机身份) |
 | `DeclareIdentitySources(names...)` | 认领身份源的来源名（`user_identities.source`，`[a-z][a-z0-9_]{1,31}`），一个名字只属于一个模块，已被别的模块认领时返回 `IDENTITY_SOURCE_CONFLICT`，见[身份连接器](#身份连接器) |
 | `OfferSignIn(entry)` | 在登录页放一个登录入口（`app.SignInEntry{Source, Label, Icon, Start}`；`Icon` 是预留字段，控制台目前不显示）：来源须是本模块认领的，`Start` 须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查） |

@@ -220,13 +220,13 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" o
 Raft progress:
   3297041220608546238 192.0.2.5:9061 applied=1520 stored=1520 commit=1520 term=3 state=leader leader=3297041220608546238 observed_at=2026-12-07T06:12:03.418Z
   12341872649424584096 192.0.2.7:9061 applied=1388 stored=1388 commit=1388 term=3 state=follower leader=3297041220608546238 observed_at=2026-12-07T06:12:03.431Z
-  13029695054750815211 192.0.2.6:9061 unknown (not asked: database connection refused)
+  13029695054750815211 192.0.2.6:9061 unknown (not_asked: database connection refused)
 ```
 
-- `applied` 是本成员已应用到状态机的最后一条，`stored` 是本成员磁盘上的最后一条，`commit` 是本成员知道的提交索引，`state` 与 `leader` 是本成员的角色与它知道的 leader（`none` 为不知道），`observed_at` 是回答到达运行 `cluster-status` 的主机时那台主机的时间（UTC）。
+- `applied` 是本成员已应用到状态机的最后一条，`stored` 是本成员磁盘上的最后一条（正在装入 leader 发来的快照时为 0），`commit` 是本成员知道的提交索引，`state` 与 `leader` 是本成员的角色与它知道的 leader（`none` 为不知道；正在交出 leader 的 leader 也写 `none`），`observed_at` 是回答到达运行 `cluster-status` 的主机时那台主机的时间（UTC）。
 - 判断一个成员追上了一次写：那次写确认之后运行一次 `cluster-status`，记下 `Leader commit index`；之后这个成员的 `applied` 不小于它时，就追上了。经这个成员的业务读会转给 leader，证明不了它已经应用。追上的用时没有承诺的上界：取决于积压的条数、是否经过一次重启（写盘失败的 follower 以 75 退出、由服务单元拉起）和存储档位。
-- `unknown` 不是 0，原因写在括号里：`not asked: database …` 是数据库端口不通、没有问；`no answer within …` 是超时；`refused by the database process: …` 是数据库进程早于这个问题（回答 `unrecognized cluster format`）；`unusable raft progress answer: …` 是回答不是所问成员自己的，或数不合理。刚启动、还没有应用任何条目的成员回答的 `applied=0` 是测得的 0。
-- 本成员与数据库端口通的成员各问一次，用本成员的成员证书，超时与其他探测相同。企业版读的集群观察（`ClusterObservation`）里每个成员带同样的值（`RaftProgress`，问不到时为空并带原因）。带令牌的 `/api/v1/healthz` 不给这一项。
+- `unknown` 不是 0，括号里是原因的代码和说明：`not_asked` 是数据库端口不通、没有问；`no_transport` 是本成员没有可用的成员证书或传输策略，谁都没问；`timeout` 是在时限内没有回答；`no_answer` 是连接失败或断开；`refused` 是数据库进程回了失败（早于这个问题的数据库进程回 `code 1005 unrecognized cluster format`）；`unusable` 是回答不是所问成员自己的，或数不合理。刚启动、还没有应用任何条目的成员回答的 `applied=0` 是测得的 0。
+- 本成员与数据库端口通的成员同时各问一次，用本成员的成员证书，时限取探测超时与 5 秒中较短的一个，所以一个不回答的成员只让这次观察多等一个时限。企业版读的集群观察（`ClusterObservation`）里每个成员带同样的值（`RaftProgress`，问不到时为空，`RaftProgressUnknown` 给出原因代码）。带令牌的 `/api/v1/healthz` 不给这一项。
 
 ## 数据库辅助程序的协议版本
 

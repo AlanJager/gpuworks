@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func TestStatusShowsEachMembersOwnRaftProgress(t *testing.T) {
 	}
 	for _, line := range []string{
 		"Leader commit index: 77\n",
-		"Raft progress:\n  1 " + f.self.address + " unknown (refused by the database process: code 1 unrecognized cluster format)\n",
+		"Raft progress:\n  1 " + f.self.address + " unknown (refused: code 1005 unrecognized cluster format)\n",
 		"  2 " + f.follower.address + " applied=70 stored=77 commit=77 term=5 state=follower leader=3 observed_at=",
 		"  3 " + f.leader.address + " applied=77 stored=77 commit=77 term=5 state=leader leader=3 observed_at=",
 	} {
@@ -66,17 +67,17 @@ func TestStatusShowsEachMembersOwnRaftProgress(t *testing.T) {
 		progress[member.ID] = member
 	}
 	self, follower, leader := progress[1], progress[2], progress[3]
-	if self.RaftProgress != nil || self.RaftProgressUnknown != "refused by the database process: code 1 unrecognized cluster format" {
+	if self.RaftProgress != nil || self.RaftProgressUnknown == nil || *self.RaftProgressUnknown != (ClusterRaftProgressUnknown{Reason: ClusterProgressRefused, NodeCode: 1005}) {
 		t.Fatalf("self = %+v", self)
 	}
-	if follower.RaftProgress == nil || follower.RaftProgressUnknown != "" || follower.RaftProgress.ObservedAt.IsZero() {
+	if follower.RaftProgress == nil || follower.RaftProgressUnknown != nil || follower.RaftProgress.ObservedAt.IsZero() {
 		t.Fatalf("follower = %+v", follower)
 	}
 	follower.RaftProgress.ObservedAt = time.Time{}
-	if *follower.RaftProgress != (ClusterRaftProgress{State: "follower", Term: 5, Leader: 3, Commit: 77, Stored: 77, Applied: 70}) {
+	if *follower.RaftProgress != (ClusterRaftProgress{State: ClusterRaftFollower, Term: 5, Leader: 3, Commit: 77, Stored: 77, Applied: 70}) {
 		t.Fatalf("follower progress = %+v", *follower.RaftProgress)
 	}
-	if leader.RaftProgress == nil || leader.RaftProgress.Applied != 77 || leader.RaftProgress.State != "leader" {
+	if leader.RaftProgress == nil || leader.RaftProgress.Applied != 77 || leader.RaftProgress.State != ClusterRaftLeader {
 		t.Fatalf("leader = %+v", leader)
 	}
 }
@@ -105,8 +106,8 @@ func TestStatusRaftProgressKeepsUnknownApartFromZero(t *testing.T) {
 	}
 	for _, line := range []string{
 		"  1 " + f.self.address + " applied=0 stored=0 commit=0 term=5 state=follower leader=none observed_at=",
-		"  2 " + f.follower.address + " unknown (unusable raft progress answer: answered by node 9, not 2)\n",
-		"  3 " + f.leader.address + " unknown (no answer within 500ms)\n",
+		"  2 " + f.follower.address + " unknown (unusable: answered by node 9, not 2)\n",
+		"  3 " + f.leader.address + " unknown (timeout: no answer within 500ms)\n",
 	} {
 		if !strings.Contains(text, line) {
 			t.Fatalf("missing %q\n%s", line, text)
@@ -118,7 +119,7 @@ func TestStatusRaftProgressKeepsUnknownApartFromZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "  2 " + f.follower.address + " unknown (not asked: database connection refused)\n"; !strings.Contains(text, want) {
+	if want := "  2 " + f.follower.address + " unknown (not_asked: database connection refused)\n"; !strings.Contains(text, want) {
 		t.Fatalf("missing %q\n%s", want, text)
 	}
 	if f.follower.asked.Load() != 1 {
@@ -144,7 +145,42 @@ func TestStatusRaftProgressNeedsTheMemberTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "Raft progress:\n  7 " + database + " unknown (not asked: no member certificate is recorded)\n"; !strings.Contains(text, want) || asked != 0 {
+	if want := "Raft progress:\n  7 " + database + " unknown (no_transport: no member certificate is recorded)\n"; !strings.Contains(text, want) || asked != 0 {
 		t.Fatalf("asked=%d, missing %q\n%s", asked, want, text)
+	}
+}
+
+// The members are asked at once: two members that each wait for the other's
+// question to arrive both answer, which they could not if one were asked
+// after the other. A member that does not answer so costs one deadline.
+func TestStatusAsksEveryMembersProgressAtOnce(t *testing.T) {
+	f := newStatusProofFixture(t)
+	f.leader.answer = func() []byte { return statusProofBody(f.proof(5)) }
+	previous := statusProgressRead
+	t.Cleanup(func() { statusProgressRead = previous })
+	var mu sync.Mutex
+	asked := 0
+	all := make(chan struct{})
+	statusProgressRead = func(ctx context.Context, _ *tls.Config, _ string, id uint64) (cluster.RaftProgress, error) {
+		mu.Lock()
+		if asked++; asked == 3 {
+			close(all)
+		}
+		mu.Unlock()
+		select {
+		case <-all:
+			return cluster.RaftProgress{ID: id, State: cluster.RaftStateFollower, Term: 5, Leader: 3}, nil
+		case <-ctx.Done():
+			return cluster.RaftProgress{}, ctx.Err()
+		}
+	}
+	text, err := ObserveClusterStatus(context.Background(), Config{DataDir: f.root}, "", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "2", "3"} {
+		if !strings.Contains(text, "  "+id+" ") || strings.Contains(text, "unknown (timeout") {
+			t.Fatalf("member %s was not answered together with the others\n%s", id, text)
+		}
 	}
 }

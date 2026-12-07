@@ -55,15 +55,19 @@ func (f *ClusterFailure) Error() string {
 	return fmt.Sprintf("%s server failure %d: %s", f.Question, f.Code, f.Message)
 }
 
+// ClusterQuestionLimit bounds one question on a database port (the quorum
+// proof, a member's Raft progress), whatever the caller's deadline.
+const ClusterQuestionLimit = 5 * time.Second
+
 // askCluster asks one CLUSTER question of the given format on a connection of
-// its own, bounded by 5 s, and returns the body of a SERVERS answer with the
+// its own, bounded by ClusterQuestionLimit, and returns the body of a SERVERS answer with the
 // given schema; a failure the node answers with is returned as an error. The
 // connection is closed before it returns. what names the question in errors.
 func askCluster(parent context.Context, address string, dial func(context.Context, string) (net.Conn, error), format uint64, schema byte, what string) (body []byte, result error) {
 	if dial == nil {
 		return nil, fmt.Errorf("%s requires an authenticated dialer", what)
 	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	ctx, cancel := context.WithTimeout(parent, ClusterQuestionLimit)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, err

@@ -85,16 +85,17 @@ func localListener(state string) string {
 }
 
 // progressOf is a member's Raft progress as the observation's values.
-func (s clusterStatus) progressOf(id uint64) (*ClusterRaftProgress, string) {
+func (s clusterStatus) progressOf(id uint64) (*ClusterRaftProgress, *ClusterRaftProgressUnknown) {
 	p, ok := s.progress[id]
 	if !ok {
-		return nil, "not asked"
+		return nil, &ClusterRaftProgressUnknown{Reason: ClusterProgressNotAsked}
 	}
 	if !p.known {
-		return nil, p.unknown
+		unknown := p.unknown
+		return nil, &unknown
 	}
 	return &ClusterRaftProgress{
-		ObservedAt: p.observedAt, State: p.progress.State, Term: p.progress.Term, Leader: p.progress.Leader,
+		ObservedAt: p.observedAt, State: ClusterRaftState(p.progress.State), Term: p.progress.Term, Leader: p.progress.Leader,
 		Commit: p.progress.Commit, Stored: p.progress.Stored, Applied: p.progress.Applied,
-	}, ""
+	}, nil
 }

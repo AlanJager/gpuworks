@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
@@ -28,44 +29,57 @@ type statusProgress struct {
 	known      bool
 	progress   cluster.RaftProgress
 	observedAt time.Time
-	// unknown says why the member's progress is not known.
-	unknown string
+	// unknown says why the member's progress is not known, and detail
+	// words it for the report.
+	unknown ClusterRaftProgressUnknown
+	detail  string
 }
 
 // observeRaftProgress asks this member and every member whose database port
-// probed open for its own Raft progress, one after the other, each bounded by
-// timeout. It reads the membership the report already holds.
+// probed open for its own Raft progress, all at once, so that a member that
+// does not answer adds one deadline to the observation, not one per member.
+// It reads the membership the report already holds.
 func (s *clusterStatus) observeRaftProgress(ctx context.Context, cfg Config, timeout time.Duration) {
-	s.progress = make(map[uint64]statusProgress, len(s.members))
 	databases := make(map[uint64]string, len(s.peers)+1)
 	for _, peer := range s.peers {
 		databases[peer.id] = peer.database
 	}
 	databases[s.id] = localListener(s.database)
 	transport, transportErr := statusDatabaseTLS(cfg, *s)
-	for _, member := range s.members {
+	answers := make([]statusProgress, len(s.members))
+	var wg sync.WaitGroup
+	for i, member := range s.members {
 		database, ok := databases[member.id]
 		if !ok {
 			database = "not observed"
 		}
 		switch {
 		case member.address == "":
-			s.progress[member.id] = statusProgress{unknown: "not asked: no database address"}
+			answers[i] = statusProgress{unknown: ClusterRaftProgressUnknown{Reason: ClusterProgressNotAsked}, detail: "no database address"}
 		case database != "open":
-			s.progress[member.id] = statusProgress{unknown: "not asked: database " + database}
+			answers[i] = statusProgress{unknown: ClusterRaftProgressUnknown{Reason: ClusterProgressNotAsked}, detail: "database " + database}
 		case transportErr != nil:
-			s.progress[member.id] = statusProgress{unknown: "not asked: " + transportErr.Error()}
+			answers[i] = statusProgress{unknown: ClusterRaftProgressUnknown{Reason: ClusterProgressNoTransport}, detail: transportErr.Error()}
 		default:
-			s.progress[member.id] = askStatusProgress(ctx, transport, member.address, member.id, timeout)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				answers[i] = askStatusProgress(ctx, transport, member.address, member.id, timeout)
+			}()
 		}
+	}
+	wg.Wait()
+	s.progress = make(map[uint64]statusProgress, len(s.members))
+	for i, member := range s.members {
+		s.progress[member.id] = answers[i]
 	}
 }
 
 func askStatusProgress(ctx context.Context, transport *tls.Config, address string, id uint64, timeout time.Duration) statusProgress {
-	if err := ctx.Err(); err != nil {
-		return statusProgress{unknown: "not asked: " + err.Error()}
-	}
-	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	// The question is bounded by the probe timeout and by the cluster
+	// package's own limit, whichever is shorter.
+	within := min(timeout, cluster.ClusterQuestionLimit)
+	callCtx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	progress, err := statusProgressRead(callCtx, transport, address, id)
 	observedAt := time.Now().UTC()
@@ -73,18 +87,21 @@ func askStatusProgress(ctx context.Context, transport *tls.Config, address strin
 		return statusProgress{known: true, progress: progress, observedAt: observedAt}
 	}
 	var failure *cluster.ClusterFailure
+	var unusable *cluster.RaftProgressUnusable
 	var netErr net.Error
 	switch {
 	case errors.As(err, &failure):
 		// A database process that predates the question answers with the
 		// failure for an unknown cluster format.
-		return statusProgress{unknown: fmt.Sprintf("refused by the database process: code %d %s", failure.Code, failure.Message)}
-	case errors.Is(err, cluster.ErrRaftProgressUnusable):
-		return statusProgress{unknown: err.Error()}
+		return statusProgress{unknown: ClusterRaftProgressUnknown{Reason: ClusterProgressRefused, NodeCode: failure.Code},
+			detail: fmt.Sprintf("code %d %s", failure.Code, failure.Message)}
+	case errors.As(err, &unusable):
+		return statusProgress{unknown: ClusterRaftProgressUnknown{Reason: ClusterProgressUnusable}, detail: unusable.Detail}
 	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
-		return statusProgress{unknown: fmt.Sprintf("no answer within %s", timeout)}
+		return statusProgress{unknown: ClusterRaftProgressUnknown{Reason: ClusterProgressTimeout, Within: within},
+			detail: fmt.Sprintf("no answer within %s", within)}
 	default:
-		return statusProgress{unknown: "no answer: " + strings.ReplaceAll(err.Error(), "\n", "; ")}
+		return statusProgress{unknown: ClusterRaftProgressUnknown{Reason: ClusterProgressNoAnswer}, detail: strings.ReplaceAll(err.Error(), "\n", "; ")}
 	}
 }
 
@@ -93,10 +110,10 @@ func (s clusterStatus) formatRaftProgress(b *strings.Builder) {
 	for _, member := range s.members {
 		p, ok := s.progress[member.id]
 		if !ok {
-			p = statusProgress{unknown: "not asked"}
+			p = statusProgress{unknown: ClusterRaftProgressUnknown{Reason: ClusterProgressNotAsked}, detail: "not observed"}
 		}
 		if !p.known {
-			fmt.Fprintf(b, "  %d %s unknown (%s)\n", member.id, member.address, p.unknown)
+			fmt.Fprintf(b, "  %d %s unknown (%s: %s)\n", member.id, member.address, p.unknown.Reason, p.detail)
 			continue
 		}
 		leader := "none"

@@ -148,8 +148,9 @@ func TestReadRaftProgressRefusesWhatIsNotTheMembersOwnAnswer(t *testing.T) {
 			if errors.As(err, &failure) {
 				t.Fatalf("a malformed answer is not the node's failure: %v", err)
 			}
-			if unusable := strings.HasPrefix(c.want, "unusable"); errors.Is(err, ErrRaftProgressUnusable) != unusable {
-				t.Fatalf("error = %v, unusable answer = %t", err, unusable)
+			var unusable *RaftProgressUnusable
+			if want := strings.HasPrefix(c.want, "unusable"); errors.As(err, &unusable) != want {
+				t.Fatalf("error = %v, unusable answer = %t", err, want)
 			}
 			if fixtureErr := <-done; fixtureErr != nil && !errors.Is(fixtureErr, io.ErrClosedPipe) {
 				t.Fatalf("fixture did not consume the literal request: %v", fixtureErr)
@@ -161,7 +162,8 @@ func TestReadRaftProgressRefusesWhatIsNotTheMembersOwnAnswer(t *testing.T) {
 // A node that predates the question answers with the failure for an unknown
 // cluster format; the caller tells it from a network error with errors.As.
 func TestReadRaftProgressReturnsTheNodesFailure(t *testing.T) {
-	packet := []byte{4, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0}
+	// What an unpatched gateway answers: DQLITE_PARSE (1005) and its text.
+	packet := []byte{4, 0, 0, 0, 0, 0, 0, 0, 0xed, 0x03, 0, 0, 0, 0, 0, 0}
 	packet = append(packet, []byte("unrecognized cluster format")...)
 	for len(packet)%8 != 0 {
 		packet = append(packet, 0)
@@ -170,7 +172,7 @@ func TestReadRaftProgressReturnsTheNodesFailure(t *testing.T) {
 	dial, done := progressFixtureDial(t, packet, false)
 	_, err := ReadRaftProgress(t.Context(), "node.example:9001", 11, dial)
 	var failure *ClusterFailure
-	if !errors.As(err, &failure) || failure.Code != 1 || failure.Message != "unrecognized cluster format" || failure.Question != "raft progress" {
+	if !errors.As(err, &failure) || failure.Code != 1005 || failure.Message != "unrecognized cluster format" || failure.Question != "raft progress" {
 		t.Fatalf("err = %v (%#v)", err, failure)
 	}
 	if err := <-done; err != nil {
@@ -211,6 +213,29 @@ func TestReadRaftProgressStopsAtItsDeadline(t *testing.T) {
 	}
 	if elapsed := time.Since(began); elapsed > 2*time.Second {
 		t.Fatalf("returned after %s", elapsed)
+	}
+	if _, err := client.Write([]byte{0}); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("connection left open: %v", err)
+	}
+}
+
+// A caller that gives up cancels the question and gets its own error back.
+func TestReadRaftProgressStopsWhenCancelled(t *testing.T) {
+	client, server := net.Pipe()
+	t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
+	read := make(chan struct{})
+	go func() {
+		request := make([]byte, 24)
+		if _, err := io.ReadFull(server, request); err == nil {
+			close(read)
+		}
+		_, _ = io.Copy(io.Discard, server)
+	}()
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { <-read; cancel() }()
+	got, err := ReadRaftProgress(ctx, "node.example:9001", 11, func(context.Context, string) (net.Conn, error) { return client, nil })
+	if !errors.Is(err, context.Canceled) || got != (RaftProgress{}) {
+		t.Fatalf("progress = %+v err=%v", got, err)
 	}
 	if _, err := client.Write([]byte{0}); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("connection left open: %v", err)

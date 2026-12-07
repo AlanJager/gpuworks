@@ -74,9 +74,9 @@ func statusProofRefusal() []byte {
 }
 
 // statusFormatRefusal is what a database process that does not know a
-// cluster format answers with.
+// cluster format answers with: DQLITE_PARSE (1005) and the gateway's text.
 func statusFormatRefusal() []byte {
-	body := binary.LittleEndian.AppendUint64(nil, 1)
+	body := binary.LittleEndian.AppendUint64(nil, 1005)
 	body = append(body, []byte("unrecognized cluster format\x00\x00\x00\x00\x00")...)
 	header := binary.LittleEndian.AppendUint32(nil, uint32(len(body)/8))
 	return append(append(header, 0, 0, 0, 0), body...)

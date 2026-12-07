@@ -14,7 +14,7 @@ import (
 type RaftProgress struct {
 	// ID is the node that answered.
 	ID uint64
-	// State is "unavailable", "follower", "candidate" or "leader".
+	// State is one of the RaftState* values.
 	State string
 	Term  uint64
 	// Leader is the leader this node knows; 0 when it knows none.
@@ -29,12 +29,26 @@ type RaftProgress struct {
 // leader, commit, stored, applied.
 const raftProgressWords = 8
 
-var raftStates = []string{"unavailable", "follower", "candidate", "leader"}
+// The Raft states a node answers with, in the order of their wire values.
+const (
+	RaftStateUnavailable = "unavailable"
+	RaftStateFollower    = "follower"
+	RaftStateCandidate   = "candidate"
+	RaftStateLeader      = "leader"
+)
 
-// ErrRaftProgressUnusable is wrapped by an answer that is not this
-// question's answer from the member asked: another node's, another version,
-// or values that cannot be a node's own.
-var ErrRaftProgressUnusable = errors.New("unusable raft progress answer")
+var raftStates = []string{RaftStateUnavailable, RaftStateFollower, RaftStateCandidate, RaftStateLeader}
+
+// RaftProgressUnusable is an answer that is not this question's answer from
+// the member asked: another node's, another version, or values that cannot
+// be a node's own. Detail says which, for a person to read.
+type RaftProgressUnusable struct{ Detail string }
+
+func (u *RaftProgressUnusable) Error() string { return "unusable raft progress answer: " + u.Detail }
+
+func unusable(format string, args ...any) error {
+	return &RaftProgressUnusable{Detail: fmt.Sprintf(format, args...)}
+}
 
 // ReadRaftProgress asks the database node at address for its own Raft
 // progress (CLUSTER format 3) on a connection of its own and checks that the
@@ -54,7 +68,7 @@ func ReadRaftProgress(ctx context.Context, address string, id uint64, dial func(
 
 func decodeRaftProgress(body []byte, id uint64) (RaftProgress, error) {
 	if len(body) != raftProgressWords*8 {
-		return RaftProgress{}, fmt.Errorf("%w: %d bytes, want %d", ErrRaftProgressUnusable, len(body), raftProgressWords*8)
+		return RaftProgress{}, unusable("%d bytes, want %d", len(body), raftProgressWords*8)
 	}
 	values := make([]uint64, raftProgressWords)
 	offset := 0
@@ -66,20 +80,20 @@ func decodeRaftProgress(body []byte, id uint64) (RaftProgress, error) {
 		values[i] = value
 	}
 	if values[0] != 1 {
-		return RaftProgress{}, fmt.Errorf("%w: version %d", ErrRaftProgressUnusable, values[0])
+		return RaftProgress{}, unusable("version %d", values[0])
 	}
 	if values[1] != id {
-		return RaftProgress{}, fmt.Errorf("%w: answered by node %d, not %d", ErrRaftProgressUnusable, values[1], id)
+		return RaftProgress{}, unusable("answered by node %d, not %d", values[1], id)
 	}
 	if values[2] >= uint64(len(raftStates)) {
-		return RaftProgress{}, fmt.Errorf("%w: unknown state %d", ErrRaftProgressUnusable, values[2])
+		return RaftProgress{}, unusable("unknown state %d", values[2])
 	}
 	progress := RaftProgress{
 		ID: values[1], State: raftStates[values[2]], Term: values[3], Leader: values[4],
 		Commit: values[5], Stored: values[6], Applied: values[7],
 	}
 	if progress.Applied > progress.Commit {
-		return RaftProgress{}, fmt.Errorf("%w: applied %d beyond its commit index %d", ErrRaftProgressUnusable, progress.Applied, progress.Commit)
+		return RaftProgress{}, unusable("applied %d beyond its commit index %d", progress.Applied, progress.Commit)
 	}
 	return progress, nil
 }
