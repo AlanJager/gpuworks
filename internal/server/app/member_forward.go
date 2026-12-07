@@ -19,7 +19,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
-
+	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -67,6 +67,7 @@ type memberForward struct {
 	local    http.Handler
 	sessions func() int
 	drop     func()
+	admitted func() *requestdrain.Set // the request set of local's generation (requestdrain.ServeIn)
 	// answers is the module that answers a peer's question by name
 	// (member_ask.go); nil answers none.
 	answers func(name string) MemberAnswerer
@@ -267,7 +268,7 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 	}
 	peer, _ := r.Context().Value(memberPeerKey{}).(*memberPeer)
 	f.mu.Lock()
-	authorize, local := f.authorize, f.local
+	authorize, local, admitted := f.authorize, f.local, f.admitted
 	f.mu.Unlock()
 	if peer == nil || authorize == nil || local == nil {
 		f.refusals.refuse(w, r, refusalForwardNotReady)
@@ -341,7 +342,7 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	local.ServeHTTP(w, served)
+	requestdrain.ServeIn(admitted, w, served, local)
 }
 
 // wrap is the public end. next is the generation's business handler: the
