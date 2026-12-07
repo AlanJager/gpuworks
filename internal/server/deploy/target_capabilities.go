@@ -3,6 +3,7 @@ package deploy
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	enginenames "gpuworks.ai/gpuworks/internal/engines"
@@ -54,7 +55,7 @@ func ResolveRequestedFeatures(engine string, launch ResolvedLaunch, p Params) *p
 		}
 	}
 	features, known := enginenames.CommandFeatures(engine, args, valueFlags...)
-	f := &proto.RequestedFeatures{CommandKnown: known, EngineSleep: p.Sleepable, MultiNode: p.NNodes > 1 || p.NodeRank != 0 || p.Headless || p.DistGroup != "" || p.DistAttempt != 0 || (p.DistRole != "" && p.DistRole != "leader" && p.DistRole != "standalone"), PD: p.PD != nil, KVDiskTier: p.Quick.KVDiskOffload || engine == EngineVLLM && nativeKVDiskTierInArgs(args), PipelineParallel: p.PipelineParallel > 1, DataParallel: p.Quick.DP > 1, ExternalKVCache: kvBackendRequestsExternalCache(engine, p.Quick)}
+	f := &proto.RequestedFeatures{CommandKnown: known, EngineSleep: p.Sleepable, MultiNode: p.NNodes > 1 || p.NodeRank != 0 || p.Headless || p.DistGroup != "" || p.DistAttempt != 0 || (p.DistRole != "" && p.DistRole != "leader" && p.DistRole != "standalone"), PD: p.PD != nil, KVDiskTier: p.Quick.KVDiskOffload || engine == EngineVLLM && nativeKVDiskTierInArgs(args), PipelineParallel: p.PipelineParallel > 1, DataParallel: p.Quick.DP > 1, ExternalKVCache: kvBackendRequestsExternalCache(engine, p.Quick), CPUWeightOffload: engine == EngineVLLM && cpuWeightOffload(args, p.Quick)}
 	for _, feature := range features {
 		switch feature {
 		case enginenames.EngineSleep:
@@ -73,6 +74,30 @@ func ResolveRequestedFeatures(engine string, launch ResolvedLaunch, p Params) *p
 		f.PD = false
 	}
 	return f
+}
+
+// cpuWeightOffload reports whether a vLLM launch keeps weights in host memory.
+// A resolved command answers by its last --cpu-offload-gb (cpuWeightOffloadInArgs):
+// the quick parameter reaches it as that flag, and a later hand-written value
+// replaces it there as it does in argparse. Only a caller that states no
+// command, the structural planning check, answers by the quick parameter.
+func cpuWeightOffload(args []string, q LaunchConfig) bool {
+	if len(args) == 0 {
+		return q.CPUOffloadGB > 0
+	}
+	return cpuWeightOffloadInArgs(args)
+}
+
+// cpuWeightOffloadInArgs reports whether the last --cpu-offload-gb in a
+// command, in either spelling, is above zero. A value that is not a number is
+// left to the engine to refuse.
+func cpuWeightOffloadInArgs(args []string) bool {
+	raw, ok := lastFlagValue(normalizedFlags(args), "--cpu-offload-gb")
+	if !ok {
+		return false
+	}
+	value, err := strconv.ParseFloat(unquoteArgument(raw), 64)
+	return err == nil && value > 0
 }
 
 // platformKVOffloadConfig reports whether the launch's --kv-transfer-config is

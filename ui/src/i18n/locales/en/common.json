@@ -1690,7 +1690,8 @@
       "pipeline_parallelism": "pipeline parallelism",
       "data_parallelism": "data parallelism",
       "prefill_decode_disaggregation": "PD disaggregation",
-      "kv_disk_tier": "KV disk tier"
+      "kv_disk_tier": "KV disk tier",
+      "cpu_weight_offload": "CPU weight offload"
     }
   },
   "feedback": {

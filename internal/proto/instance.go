@@ -26,6 +26,10 @@ type RequestedFeatures struct {
 	// cache. An agent that predates the field ignores it; the server's
 	// target check is what enforces the backend's vendors.
 	ExternalKVCache bool `json:"external_kv_cache,omitempty"`
+	// CPUWeightOffload: the engine keeps part of the weights in host memory
+	// (vLLM's --cpu-offload-gb above zero). An agent that predates the field
+	// ignores it; the server's target check refuses it first.
+	CPUWeightOffload bool `json:"cpu_weight_offload,omitempty"`
 }
 
 // Names returns the stable capability identifiers represented by the snapshot.
@@ -37,7 +41,7 @@ func (f *RequestedFeatures) Names() []string {
 	for _, entry := range []struct {
 		name    string
 		enabled bool
-	}{{"engine_sleep", f.EngineSleep}, {"multi_node", f.MultiNode}, {"prefill_decode_disaggregation", f.PD}, {"kv_disk_tier", f.KVDiskTier}, {"pipeline_parallelism", f.PipelineParallel}, {"data_parallelism", f.DataParallel}, {"external_kv_cache", f.ExternalKVCache}} {
+	}{{"engine_sleep", f.EngineSleep}, {"multi_node", f.MultiNode}, {"prefill_decode_disaggregation", f.PD}, {"kv_disk_tier", f.KVDiskTier}, {"pipeline_parallelism", f.PipelineParallel}, {"data_parallelism", f.DataParallel}, {"external_kv_cache", f.ExternalKVCache}, {"cpu_weight_offload", f.CPUWeightOffload}} {
 		if entry.enabled {
 			out = append(out, entry.name)
 		}

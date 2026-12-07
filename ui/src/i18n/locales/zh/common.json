@@ -1690,7 +1690,8 @@
       "pipeline_parallelism": "流水线并行",
       "data_parallelism": "数据并行",
       "prefill_decode_disaggregation": "PD 解耦",
-      "kv_disk_tier": "KV 磁盘层"
+      "kv_disk_tier": "KV 磁盘层",
+      "cpu_weight_offload": "CPU 权重卸载"
     }
   },
   "feedback": {
