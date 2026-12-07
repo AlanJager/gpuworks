@@ -79,12 +79,6 @@ func (a *App) inferenceDatabaseRoleChanged(context.Context) bool {
 // which is how a caller that must stop leading now (a held role) says so.
 const leaderFreshness = 3 * time.Second
 
-// termDrainLimit is how long a lost term is waited for before the loss is
-// recorded (ADR 0109 decision 2, step 1 of the leadership handler). A term
-// that has not returned by then still has to return before the next term
-// starts.
-const termDrainLimit = 5 * time.Second
-
 // termObservation bounds one observation of the role.
 const termObservation = 2 * time.Second
 
@@ -99,7 +93,7 @@ func leaderTermTiming(tier storagetier.Tier) termTiming {
 		interval:    time.Second,
 		observation: tier.Stretch(termObservation),
 		tolerance:   tier.Stretch(leaderFreshness),
-		drainLimit:  tier.Stretch(termDrainLimit),
+		drainLimit:  termDrainLimitFor(tier),
 	}
 }
 

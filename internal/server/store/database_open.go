@@ -53,7 +53,7 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	}
 	policies := o.Policies
 	inMemory := isInMemoryDSN(dsn)
-	s := &Store{Bus: b}
+	s := &Store{Bus: b, storeState: &storeState{}}
 	defer func() {
 		if result == nil {
 			err = errors.Join(err, s.Close())

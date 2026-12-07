@@ -109,9 +109,7 @@ var handoverEvents = []handoverEvent{
 		c.leadership(t, c.followersOf(leader), 2*time.Minute)
 		c.restart(t, leader)
 	}},
-	// Without the drain check: a leader left without a majority keeps its
-	// lost term's workers past the drain limit (GWKS-784).
-	{name: "E9 two members down for 2 min", without: []string{handoverDrain}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+	{name: "E9 two members down for 2 min", apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
 		down := c.followersOf(leader)
 		for _, m := range down {
 			c.kill(t, m)
@@ -127,10 +125,7 @@ var handoverEvents = []handoverEvent{
 			c.restart(t, m)
 		}
 	}},
-	// Without the drain check: a staggered start can leave the first leader
-	// without majority contact, and its lost term's workers outlive the
-	// drain limit (GWKS-784).
-	{name: "E9s all stopped, staggered start", without: []string{handoverDrain}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+	{name: "E9s all stopped, staggered start", apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
 		for _, m := range c.members {
 			c.kill(t, m)
 		}
@@ -147,9 +142,7 @@ var handoverEvents = []handoverEvent{
 			m.awaitStatus(t, "/healthz", http.StatusOK, 3*time.Minute)
 		}
 	}},
-	// Without the drain check: the second follower's restart can leave the
-	// leader briefly without a majority (GWKS-784).
-	{name: "E10 rolling restart, lead step before the leader", moves: true, without: []string{handoverDrain}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+	{name: "E10 rolling restart, lead step before the leader", moves: true, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
 		// The members that do not lead are restarted one at a time; who
 		// leads is asked again after each, since a restart may move the
 		// leadership, and a member that leads by then is not restarted as
@@ -255,9 +248,8 @@ const handoverDrain = "drain"
 //     (standing).
 //
 // Checks a known defect fails are not made: an event's without names the
-// in-flight rows or the drain check a defect fails under it (a leader left
-// without a majority keeps a lost term's workers past the drain limit,
-// GWKS-784). Each comes back with its fix.
+// in-flight rows or the drain check a defect fails under it. Each comes back
+// with its fix.
 // Every cell this test runs must pass, except a round that tells nothing
 // about its cell: a 503 without a refusal reason answered within 5 s,
 // too soon to tell a lost request from one never served. Such a subtest passes and logs one line

@@ -12,7 +12,7 @@ import (
 func (a *App) eventRetentionLoop(ctx context.Context) {
 	const interval = 6 * time.Hour
 	sweep := func() {
-		n, err := a.store.SweepEventRetention(ctx, time.Now())
+		n, err := a.termStore.SweepEventRetention(ctx, time.Now())
 		if err != nil {
 			// What it removed before it stopped is kept; the next sweep goes on.
 			if ctx.Err() != nil {
@@ -48,7 +48,7 @@ func (a *App) staleLoop(ctx context.Context) {
 			return
 		case <-t.C:
 			// Nodes with a live session heartbeat within 90s stay online.
-			_ = a.store.MarkStaleOffline(ctx, a.cfg.StaleAfter)
+			_ = a.termStore.MarkStaleOffline(ctx, a.cfg.StaleAfter)
 		}
 	}
 }

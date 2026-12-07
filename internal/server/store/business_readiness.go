@@ -22,7 +22,7 @@ func (s *Store) CheckBusinessReads(ctx context.Context) error {
 	// Store holds mutexes, so this read uses its own value instead of copying s.
 	// A replicated store reads on connections of its own, never behind the
 	// business pool's statements (ADR 0109 decision 14).
-	scoped := &Store{db: s.readinessHandle().WithContext(ctx)}
+	scoped := &Store{db: s.readinessHandle().WithContext(ctx), storeState: &storeState{}}
 	if err := scoped.RequireServingMaintenancePhase(ctx); err != nil {
 		return err
 	}
