@@ -1889,7 +1889,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 
 | `conflict_policy` | 行为 |
 |---|---|
-| `refuse`（省略时的默认） | 回 409 `BENCHMARK_RUN_CONFLICT`，`params` 含最早挡住它的运行（`run_id`、`run_name`）、冲突种类 `kind`、冲突的运行数 `count`，以及排队时会排到的位置 `queue_position`；两个都从 server 发压的评测回 409 `BENCHMARK_SERVER_ACTIVE`，`params` 含 `run_id`、`run_name`、`queue_position` |
+| `refuse`（省略时的默认） | 回 409 `BENCHMARK_RUN_CONFLICT`，`params` 含最早挡住它的运行（`run_id`、`run_name`）、冲突种类 `kind`、冲突的运行数 `count`，以及排队时会排到的位置 `queue_position`；两个都从 server 发压的评测回 409 `BENCHMARK_SERVER_ACTIVE`，`params` 含 `run_id`、`run_name`、`queue_position`。冲突检查读所有租户未结束的运行；挡住它的运行属于另一个租户时，`params` 不含 `run_id`、`run_name`，其余照常 |
 | `queue` | 回 202，`state` 为 `queued`；冲突的运行之间按创建先后准入，挡住它的运行都结束后才开始 |
 | `start` | 立即开始，运行记警告 `BENCHMARK_CONFLICT_OVERRIDDEN` |
 
@@ -1899,7 +1899,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 
 | 字段 | 含义 |
 |---|---|
-| `queue` | 只在 `queued` 时出现：`position`（在与它冲突的排队运行中的位置，1 表示下一个）、`blockers[]`（每种冲突最早挡住它的运行：`run_id`、`run_name`、`kind`）、`expires_at`（到这个时刻仍未准入就结束） |
+| `queue` | 只在 `queued` 时出现：`position`（在与它冲突的排队运行中的位置，1 表示下一个）、`blockers[]`（每种冲突最早挡住它的运行：`run_id`、`run_name`、`kind`；另一个租户的运行 `run_id` 为 0、`run_name` 为空）、`expires_at`（到这个时刻仍未准入就结束） |
 | `admitted_at` | server 准入它的时刻（server 的时钟）；尚未准入或准入记录之前的运行省略 |
 | `queue_wait_ms` | 观测到的排队等待，`admitted_at − created_at`；未准入或准入记录之前的运行为 `null`，表示未知而不是 0 |
 | `can_cancel`、`can_delete` | 现在能否取消、能否删除 |

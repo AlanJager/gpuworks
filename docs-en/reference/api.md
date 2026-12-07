@@ -1875,7 +1875,7 @@ Two benchmarks conflict when they send load from the same place, measure the sam
 
 | `conflict_policy` | Behaviour |
 |---|---|
-| `refuse` (the default when omitted) | 409 `BENCHMARK_RUN_CONFLICT`; `params` carries the oldest run holding it back (`run_id`, `run_name`), the conflict kind `kind`, the number of conflicting runs `count`, and the place it would take if it queued, `queue_position`. Two server-origin benchmarks get 409 `BENCHMARK_SERVER_ACTIVE`, with `run_id`, `run_name` and `queue_position` in `params` |
+| `refuse` (the default when omitted) | 409 `BENCHMARK_RUN_CONFLICT`; `params` carries the oldest run holding it back (`run_id`, `run_name`), the conflict kind `kind`, the number of conflicting runs `count`, and the place it would take if it queued, `queue_position`. Two server-origin benchmarks get 409 `BENCHMARK_SERVER_ACTIVE`, with `run_id`, `run_name` and `queue_position` in `params`. The conflict check reads the open runs of every tenant; when the run holding it back is another tenant's, `params` leaves out `run_id` and `run_name` and keeps the rest |
 | `queue` | 202 with `state` `queued`; conflicting runs are admitted in creation order, and the run starts once every run holding it back has ended |
 | `start` | Starts at once; the run records the warning `BENCHMARK_CONFLICT_OVERRIDDEN` |
 
@@ -1885,7 +1885,7 @@ The queue and lifecycle fields of a benchmark object, all computed by the server
 
 | Field | Meaning |
 |---|---|
-| `queue` | Present only while `queued`: `position` (its place among the queued runs it conflicts with; 1 means next), `blockers[]` (for each kind of conflict, the oldest run holding it back: `run_id`, `run_name`, `kind`), `expires_at` (if it is still not admitted at this time, it ends) |
+| `queue` | Present only while `queued`: `position` (its place among the queued runs it conflicts with; 1 means next), `blockers[]` (for each kind of conflict, the oldest run holding it back: `run_id`, `run_name`, `kind`; a run of another tenant has `run_id` 0 and an empty `run_name`), `expires_at` (if it is still not admitted at this time, it ends) |
 | `admitted_at` | When the server admitted it (the server's clock); omitted for a run not admitted yet and for runs from before admission was recorded |
 | `queue_wait_ms` | The observed queue wait, `admitted_at − created_at`; `null` for a run not admitted yet or from before admission was recorded, meaning unknown rather than 0 |
 | `can_cancel`, `can_delete` | Whether the run can be canceled, or deleted, now |
@@ -3191,7 +3191,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 4df11b52a2a01b64ce67bc04e2f62fcd8e6309b866fde19d135af569c95f2335 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: fea3006648218c4b6cd579dc624dbe639c4ddb31c71a9370012f60ef53d057ef ## Benchmarks -->
-<!-- translation-source-sha256: 102b953c2615623b3c450d697431811bf7d453b184942849547f4d21a3db4c29 ### Benchmark conflicts and the queue -->
+<!-- translation-source-sha256: b3c98d77daeca57eb95ae9e3231a1d5b8c49004e2a8ea175a7e1ba494235e3d1 ### Benchmark conflicts and the queue -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->
 <!-- translation-source-sha256: 8b6ffd2276631c3b7fd5394a404f9e78f11a9def77a00e19cf643435700e77c5 ### GPU Filters and Allocation States -->
 <!-- translation-source-sha256: b4dc52b015553f925e0f7f1675b1373ebdad131f022a17361e56f2bc72978e9b ## API Keys (Gateway Keys) -->

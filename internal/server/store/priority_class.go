@@ -259,8 +259,11 @@ func requirePriorityClass(tx *gorm.DB, name string) error {
 	return nil
 }
 
+// activeBenchmarkClasses are the classes the runs of every tenant that
+// still send requests ask for: classes are platform data, and a run of any
+// tenant may name one.
 func activeBenchmarkClasses(db *gorm.DB) *gorm.DB {
-	return db.Model(&BenchmarkRun{}).Select("priority_class").
+	return acrossTenants(db).db.Model(&BenchmarkRun{}).Select("priority_class").
 		Where("priority_class <> '' AND state IN ?", []string{"", "pending", "running"})
 }
 

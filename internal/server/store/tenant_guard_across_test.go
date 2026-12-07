@@ -181,3 +181,31 @@ func TestTenantGuardChecksAPIKeyOwnersAndGrants(t *testing.T) {
 	refused(t, "a read of another tenant's grants", h.Where("api_key_id = ?", theirs.ID).Find(&[]APIKeyDeployment{}).Error)
 	refused(t, "a read of keys without the tenant", h.Where("prefix = ?", "gw_e").Find(&[]APIKey{}).Error)
 }
+
+// A benchmark run is inserted in its creator's tenant, a run no account
+// created in any tenant, and a point names a run of the handle's tenant
+// (ADR 0099 decisions 1 and 2).
+func TestTenantGuardChecksBenchmarkCreatorsAndPoints(t *testing.T) {
+	st := newTestStore(t)
+	first, second := probe(t, st)
+	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, other := probeTenantGuard(first.db()), probeTenantGuard(second.db())
+	refused(t, "a run created by another tenant's account", h.Create(&BenchmarkRun{TenantID: DefaultTenantID, Name: "a", CreatedBy: carol.ID}).Error)
+	mine := &BenchmarkRun{TenantID: DefaultTenantID, Name: "b", CreatedBy: dora.ID}
+	passed(t, "a run created by an account of its tenant", h.Create(mine).Error)
+	passed(t, "a run no account created", other.Create(&BenchmarkRun{TenantID: 2, Name: "c"}).Error)
+	theirs := &BenchmarkRun{TenantID: 2, Name: "d", CreatedBy: carol.ID}
+	passed(t, "a run of tenant 2", other.Create(theirs).Error)
+
+	refused(t, "a point of another tenant's run", h.Create(&BenchmarkPoint{RunID: theirs.ID, Seq: 1}).Error)
+	passed(t, "a point of the tenant's run", h.Create(&BenchmarkPoint{RunID: mine.ID, Seq: 1}).Error)
+	refused(t, "a read of another tenant's points", h.Where("run_id = ?", theirs.ID).Find(&[]BenchmarkPoint{}).Error)
+	refused(t, "a read of runs without the tenant", h.Where("name = ?", "d").Find(&[]BenchmarkRun{}).Error)
+}

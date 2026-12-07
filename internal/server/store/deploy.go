@@ -1011,7 +1011,9 @@ func (s *Store) DesiredStateForNode(nodeID uint) (proto.DesiredState, error) {
 		nodeUUID = n.UUID
 	}
 	if nodeUUID != "" {
-		_ = s.db.Where("load_origin = ? AND state IN ?", nodeUUID, []string{"pending", "running"}).Find(&runs).Error
+		// The node runs the agent-origin runs of every tenant (ADR 0099
+		// decision 6).
+		_ = acrossTenants(s.db).db.Model(&BenchmarkRun{}).Where("load_origin = ? AND state IN ?", nodeUUID, []string{"pending", "running"}).Find(&runs).Error
 		for _, run := range runs {
 			apiKey, _ := DecryptAIKey(s.secretbox, run.APIKey)
 			ds.Benchmarks = append(ds.Benchmarks, proto.BenchmarkSpec{ID: run.ID, DesiredState: "running", TargetURL: run.BaseURL, APIKey: apiKey, Model: run.Model, Mode: run.Mode, Dataset: json.RawMessage(run.Dataset), Search: json.RawMessage(run.Search), TokenizerRef: run.TokenizerRef, KeepDetail: run.KeepDetail, DetailCapMB: run.DetailCapMB})

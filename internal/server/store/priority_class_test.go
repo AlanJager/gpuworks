@@ -309,7 +309,7 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, run := range []*BenchmarkRun{{Name: "active", State: "running", PriorityClass: "iron"}, {Name: "done", State: "succeeded", PriorityClass: "zinc"}} {
-		if _, err := st.CreateBenchmarkRun(run, BenchmarkConflictStart); err != nil {
+		if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(run, BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -349,14 +349,14 @@ func TestRowsNamingAGoneClassAreRefused(t *testing.T) {
 	if _, err := st.InTenant(DefaultTenantID).GetBatch("batch_gone"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a refused batch was written: %v", err)
 	}
-	if _, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "gone", PriorityClass: "gone"}, BenchmarkConflictStart); !errors.Is(err, ErrPriorityClassGone) {
+	if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "gone", PriorityClass: "gone"}, BenchmarkConflictStart); !errors.Is(err, ErrPriorityClassGone) {
 		t.Fatalf("run err = %v", err)
 	}
 	// A class that exists, and none at all, are written.
 	if err := st.InTenant(DefaultTenantID).CreateBatch(&Batch{ID: "batch_high", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: priority.High, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "none"}, BenchmarkConflictStart); err != nil {
+	if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "none"}, BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 }

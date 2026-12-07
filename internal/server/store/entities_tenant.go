@@ -25,7 +25,7 @@ const DefaultTenantSlug = "default"
 // tenantOwnedTables are the tables whose rows belong to a tenant (ADR 0094
 // decision 1). The list only grows: the checks of decision 5 and the raw
 // inserts below look a table up here.
-var tenantOwnedTables = []string{"users", "user_identities", "deployments", "deleted_deployments", "instances", "api_keys", "batches", "batch_files"}
+var tenantOwnedTables = []string{"users", "user_identities", "deployments", "deleted_deployments", "instances", "api_keys", "batches", "batch_files", "benchmark_runs"}
 
 // tenantChildTable is a tenant child table (ADR 0099 decision 2): its rows
 // store no tenant_id and belong to the tenant of the parent rows their
@@ -67,6 +67,7 @@ var tenantChildTables = []tenantChildTable{
 		{column: "deployment_id", parents: []string{"deployments"}},
 	}},
 	{table: "batch_metadata", keys: []tenantParentKey{{column: "batch_id", parents: []string{"batches"}, text: true}}},
+	{table: "benchmark_points", keys: []tenantParentKey{{column: "run_id", parents: []string{"benchmark_runs"}}}},
 }
 
 // writesTenant refuses a raw insert into a tenant-owned table that does not

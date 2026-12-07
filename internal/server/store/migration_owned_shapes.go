@@ -82,3 +82,42 @@ type batchBeforeTenants struct {
 }
 
 func (batchBeforeTenants) TableName() string { return "batches" }
+
+// benchmarkRunBeforeTenants is benchmark_runs before migration 272
+// (benchmark_tenants), as migrations 41, 42, 53 and 58 create and extend
+// it; priority_class (migration 215) and admitted_at (263) are added by
+// name. Its unsized strings carry no type tag: GORM writes an unsized
+// string as text, the type the entity stated for them.
+type benchmarkRunBeforeTenants struct {
+	ID             uint   `gorm:"primaryKey"`
+	Name           string `gorm:"size:128"`
+	TargetKind     string `gorm:"size:16;index"`
+	DeploymentID   uint   `gorm:"index"`
+	InstanceUUID   string `gorm:"size:64;index"`
+	BaseURL        string `gorm:"size:512"`
+	APIKey         string
+	Model          string `gorm:"size:255"`
+	LoadOrigin     string `gorm:"size:128;index"`
+	PriorityClass  string `gorm:"size:64;not null;default:''"`
+	NumGPUs        int
+	Dataset        string
+	Mode           string `gorm:"size:16;index"`
+	Search         string
+	TokenizerRef   string `gorm:"size:512"`
+	TargetSnapshot string
+	Warnings       string
+	KeepDetail     bool
+	DetailCapMB    int
+	State          string `gorm:"size:16;index"`
+	Progress       string
+	Verdict        string
+	Error          string
+	CreatedBy      uint `gorm:"index"`
+	AdmittedAt     *time.Time
+	StartedAt      *time.Time
+	EndedAt        *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+func (benchmarkRunBeforeTenants) TableName() string { return "benchmark_runs" }
