@@ -334,7 +334,7 @@
     "PASSWORD_GUESSABLE": "检测到弱密码，请更换。",
     "PASSWORD_UNCHANGED": "新密码不能与当前密码相同，请更换。",
     "CURRENT_PASSWORD_INVALID": "当前密码不正确，请重新输入。",
-    "MANAGEMENT_ORIGIN_REJECTED": "不允许跨来源访问管理接口。",
+    "MANAGEMENT_ORIGIN_REJECTED": "管理请求来源校验失败。若使用反向代理，请管理员根据服务日志核对 trusted_origins。",
     "AUTHENTICATION_REQUIRED": "需要登录后才能执行此操作。",
     "ADMINISTRATOR_REQUIRED": "此操作需要管理员权限。",
     "ACTION_NOT_ALLOWED": "你不能执行动作“{{action}}”。",

@@ -15,6 +15,8 @@ type arrival struct {
 	// the client and the origin, and nothing r carries is believed again.
 	forwarded      bool
 	client, origin string
+
+	trustedHTTPProxy bool // the accepting member verified the direct HTTP proxy
 }
 
 type arrivalKey struct{}
@@ -33,8 +35,8 @@ func WithRelayedPeer(ctx context.Context, peer string) context.Context {
 // resolved it under its own trust: client is what ClientAddr answered
 // there, peer what PeerAddr answered, and origin what Origin answered. Here
 // they are taken as they are, and no forwarded header is believed again.
-func WithForwardedClient(ctx context.Context, client, peer, origin string) context.Context {
-	return context.WithValue(ctx, arrivalKey{}, arrival{peer: peer, forwarded: true, client: client, origin: origin})
+func WithForwardedClient(ctx context.Context, client, peer, origin string, trustedHTTPProxy bool) context.Context {
+	return context.WithValue(ctx, arrivalKey{}, arrival{peer: peer, forwarded: true, client: client, origin: origin, trustedHTTPProxy: trustedHTTPProxy})
 }
 
 func arrivalOf(r *http.Request) (arrival, bool) {

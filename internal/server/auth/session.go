@@ -13,6 +13,8 @@ type SessionPolicy struct {
 	// Proxies may supply the browser origin through forwarded host and
 	// protocol headers; nil trusts nobody.
 	Proxies *ProxyTrust
+	// TrustedOrigins are validated console origins for browsers without Fetch Metadata.
+	TrustedOrigins []string
 	// Cookie names the management session cookie; empty is the default.
 	Cookie string
 	// LocalPassword says who may sign in with a local password: LocalPasswordAll

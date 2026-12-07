@@ -38,6 +38,7 @@ func loadServerConfig(path string, addrGiven bool, host serverconfig.Host) (serv
 // applyServerConfig copies the file into the configuration, except where a
 // flag named on the command line already set the value.
 func applyServerConfig(cfg *app.Config, file serverconfig.File, given map[string]bool) {
+	cfg.TrustedOrigins = file.TrustedOrigins
 	cfg.PeerRelay = file.PeerRelay
 	cfg.Sections = file.Extensions
 	cfg.Plugins = file.Plugins

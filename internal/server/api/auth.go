@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -30,8 +29,7 @@ type loginRequest struct {
 }
 
 func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
-	if !a.managementOriginAllowed(r) {
-		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+	if !a.requireManagementOrigin(w, r) {
 		return
 	}
 	if a.d.AuthSigner == nil || a.d.Store == nil {
@@ -104,8 +102,7 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) logout(w http.ResponseWriter, r *http.Request) {
-	if !a.managementOriginAllowed(r) {
-		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+	if !a.requireManagementOrigin(w, r) {
 		return
 	}
 	if a.d.Store == nil {
@@ -316,8 +313,7 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 		}
 		noteCredential(w, id.credentialRef(), false)
 		if id.token == nil && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
-			if !a.managementOriginAllowed(r) {
-				writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+			if !a.requireManagementOrigin(w, r) {
 				return
 			}
 			session, err := a.d.Store.RenewManagementSession(id.claims.SessionID, a.sessionPolicy.Normalized().IdleTimeout)
@@ -334,23 +330,19 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 	})
 }
 
-func (a *apiHandlers) managementOriginAllowed(r *http.Request) bool {
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		return false
+func (a *apiHandlers) requireManagementOrigin(w http.ResponseWriter, r *http.Request) bool {
+	decision := a.sessionPolicy.CheckManagementOrigin(r)
+	if !decision.Allowed {
+		if a.d.Log != nil {
+			a.d.Log.Warn("management request origin rejected", "browser_origin", decision.Browser, "observed_origin", decision.Observed)
+		}
+		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
 	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	} // Non-browser clients do not send Origin.
-	u, err := url.Parse(origin)
-	base, baseErr := url.Parse(a.managementRequestOrigin(r))
-	return err == nil && baseErr == nil && u.Scheme == base.Scheme && strings.EqualFold(u.Host, base.Host) &&
-		u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Path == "" || u.Path == "/")
+	return decision.Allowed
 }
 
 func (a *apiHandlers) managementCookieSecure(r *http.Request) bool {
-	base, err := url.Parse(a.managementRequestOrigin(r))
-	return r.TLS != nil || (err == nil && base.Scheme == "https")
+	return a.sessionPolicy.CheckManagementOrigin(r).Secure
 }
 
 func (a *apiHandlers) setManagementCookie(w http.ResponseWriter, r *http.Request, value string, expires time.Time) {
