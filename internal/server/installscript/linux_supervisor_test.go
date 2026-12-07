@@ -95,7 +95,9 @@ func (h *linuxHost) withUnit(args string) {
 
 func (h *linuxHost) run(extraEnv []string, args ...string) (string, error) {
 	h.t.Helper()
-	full := append([]string{"-c", Script, "install.sh", "--install-dir", h.stateDir}, args...)
+	// The fake agent exits after recording its calls. Join it before the test
+	// can inspect or remove the temporary files it writes.
+	full := append([]string{"-c", Script + "\nwait\n", "install.sh", "--install-dir", h.stateDir}, args...)
 	cmd := exec.Command(filepath.Join(h.bin, "sh"), full...)
 	cmd.Env = []string{"PATH=" + h.bin, "HOME=" + h.t.TempDir(), "CALLS=" + h.calls, "UNIT=" + h.unit, "WRITTEN=" + h.written, "GPUWORKS_AGENT_BINARY=" + h.uploaded, "REAL_RM=" + h.realRM}
 	cmd.Env = append(cmd.Env, extraEnv...)
@@ -254,7 +256,7 @@ func TestScriptKeepStaysOnNohupForANohupInstall(t *testing.T) {
 	if out, err := h.run(nil, "--server", "http://gw:8800", "--token", "t", "--supervisor", "nohup"); err != nil {
 		t.Fatalf("install = %v\n%s", err, out)
 	}
-	// Each install returns before the background agent records its run.
+	// Check that each install starts the agent with the same state directory.
 	runCall := "agent run --state " + h.stateDir
 	h.waitForCall(runCall)
 	if err := os.Remove(h.calls); err != nil {
