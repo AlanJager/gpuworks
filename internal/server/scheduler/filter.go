@@ -79,6 +79,7 @@ var featureReason = map[accelerator.Feature]string{
 	accelerator.FeaturePipelineParallel: ReasonAcceleratorFeatureUnsupported,
 	accelerator.FeatureDataParallel:     ReasonAcceleratorFeatureUnsupported,
 	accelerator.FeatureExternalKVCache:  ReasonKVBackendUnsupportedOnNode,
+	accelerator.FeatureCPUWeightOffload: ReasonAcceleratorFeatureUnsupported,
 }
 
 // FeatureReason returns the scheduler refusal code for an unsupported

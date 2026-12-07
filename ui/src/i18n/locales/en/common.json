@@ -1682,17 +1682,6 @@
   "serverStorageFull": {
     "at": "The server host's disk is full, so the change was not saved: the disk holding the data directory {{path}} has {{available}} of {{total}} left. Free space on it, then retry."
   },
-  "acceleratorFeature": {
-    "unsupported": "{{vendor}} does not support {{feature}}. Choose a supported feature or select another accelerator.",
-    "names": {
-      "engine_sleep": "engine sleep",
-      "multi_node": "multi-node inference",
-      "pipeline_parallelism": "pipeline parallelism",
-      "data_parallelism": "data parallelism",
-      "prefill_decode_disaggregation": "PD disaggregation",
-      "kv_disk_tier": "KV disk tier"
-    }
-  },
   "feedback": {
     "requestFailed": "Request failed. Please retry."
   },

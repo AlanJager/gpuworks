@@ -37,7 +37,7 @@ const instanceFailureCodes = [
 async function translations(language: string) {
   const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
   const i18n = createInstance();
-  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments"), acceleratorFeature: read("acceleratorFeature") } }, defaultNS: "common", interpolation: { escapeValue: false } });
   return i18n;
 }
 
@@ -168,7 +168,7 @@ for (const language of ["en", "zh"]) {
   test(`a multi-node failure shows the other ranks' last output in ${language}`, async () => {
     const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
     const i18n = createInstance();
-    await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+    await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments"), acceleratorFeature: read("acceleratorFeature") } }, defaultNS: "common", interpolation: { escapeValue: false } });
     const t = i18n.getFixedT(language, "common");
     const params = { ...wireParams, rank: undefined, evidence: ["vLLM is using nccl==2.31.2"],
       peers: [{ rank: 1, node: "gpu-b", evidence: ["world_size=2 rank=1", "SymmMemCommunicator: Device capability 8.6 not supported"] }] };
