@@ -4,8 +4,8 @@
 # Applies to vllm/vllm-openai:qwen4
 #   (sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286,
 #    vLLM 0.1.dev26393+gf247de72b), paths relative to the vllm package directory's parent.
-# Use patches/apply_dflash2_patch.sh: it copies the two stock files out of the image,
-# applies this diff with `patch -p1 --fuzz=0`, and checks the sha256 of the results.
+# GPUWorks runs the bundled apply.py before starting vLLM. It verifies the
+# original and patched SHA-256 for each file and applies the diff without fuzz.
 #
 # The files this diff modifies are part of vLLM, Copyright contributors to the vLLM project,
 # licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).

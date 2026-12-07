@@ -3815,11 +3815,11 @@ specs:
     sources:
     - modelscope:
         repo_id: Qwen/Qwen4-35B-A3B-FP8
-        revision: f44e3a280472df559d027095c04e95f03bdd8657
+        revision: 4b9b611fcf2de6533970ecb8f950b719648b5053
     - huggingface:
         repo_id: Qwen/Qwen4-35B-A3B-FP8
-        revision: 4d35041fcd017a5608bd83bb65388757919d029c
-  weight_bytes: 60165780266
+        revision: 7e689cc8aa1658cac9c3186dacd502852f312385
+  weight_bytes: 60183664954
   gpus:
     vendor: nvidia
     name: '(^|[^A-Za-z0-9])H20[- ]3e([^A-Za-z0-9]|$)'
@@ -3850,6 +3850,7 @@ specs:
   - '{"method":"dflash","model":"/models/draft","num_speculative_tokens":7}'
   env:
     VLLM_USE_RUST_FRONTEND: '1'
+    VLLM_ENGINE_READY_TIMEOUT_S: '1800'
   components:
   - name: target
     role: primary
@@ -3858,11 +3859,11 @@ specs:
       sources:
       - modelscope:
           repo_id: Qwen/Qwen4-35B-A3B-FP8
-          revision: f44e3a280472df559d027095c04e95f03bdd8657
+          revision: 4b9b611fcf2de6533970ecb8f950b719648b5053
       - huggingface:
           repo_id: Qwen/Qwen4-35B-A3B-FP8
-          revision: 4d35041fcd017a5608bd83bb65388757919d029c
-    weight_bytes: 60165780266
+          revision: 7e689cc8aa1658cac9c3186dacd502852f312385
+    weight_bytes: 60183664954
     mount_path: /model
   - name: draft
     role: speculative_draft
@@ -3880,8 +3881,8 @@ specs:
     mount_path: /models/draft
   assets:
   - file: assets/qwen4-vllm-dflash2.tar.gz
-    sha256: 8ab8f8fb0b1116df15a7013db96f7be568fb7c7f1bd16f19ae3207ca71ef4a69
-    size_bytes: 3204
+    sha256: f023d6323610bd969fd84d191904622f001999a23b6d13a44857345480f35169
+    size_bytes: 3193
     unpack_to: /opt/gpuworks/qwen4-vllm-dflash2
   pre_start_script: python3 /opt/gpuworks/qwen4-vllm-dflash2/apply.py
   start_timeout_sec: 1800
@@ -3891,7 +3892,8 @@ specs:
       def resolve(gpu):
           if gpu.count != 1 or gpu.nnodes != 1:
               return reject("this recipe runs on one H20-3e on one node")
-          return accept(gpu_memory_mib_per_device=126976, variables={"TP_SIZE": 1})
+          # A 140 GiB card at 0.88 has just over 123 GiB in the planner.
+          return accept(gpu_memory_mib_per_device=125952, variables={"TP_SIZE": 1})
   api:
     health_endpoint: /health
     operations:
