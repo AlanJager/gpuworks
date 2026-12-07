@@ -19,7 +19,7 @@ var metaxVendor = vendorSpec{
 	detectCommand:  "mx-smi",
 	controlDevices: []string{"/dev/mxcd"},
 	pciID:          0x9999,
-	pci:            &pciVendor{classes: []uint32{0x0380}, drivers: []string{"metax"}},
+	pci:            &pciVendor{classes: []uint32{0x0380}, drivers: []string{"metax", "METAX"}},
 	pciModels:      []PCIModel{{Device: 0x4000, Name: "MXC550", Provenance: "mx-smi 3.100.0 on a MetaX host, November 2026: eight MXC550 cards; lspci reports 9999:4000"}},
 	arch:           func(archID, _ string) Arch { return Arch{ID: archID, Family: metaxFamily(archID)} },
 

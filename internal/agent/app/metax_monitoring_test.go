@@ -21,7 +21,7 @@ func TestMetaXMonitoringDoesNotRunRuntimeChecks(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	n.startCardSmoke(ctx)
-	if n.cardSmoke != nil {
+	if n.cardSmoke.Load() != nil {
 		t.Fatal("MetaX started a periodic runtime checker")
 	}
 	for range 2 {
