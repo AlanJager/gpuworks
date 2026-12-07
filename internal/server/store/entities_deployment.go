@@ -112,8 +112,12 @@ type Deployment struct {
 	// is in progress. A replica still running a generation created before it
 	// has yet to be replaced; nothing else records which replicas are done.
 	RestartRequestedAt *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// LaunchConfigChangedAt is when an edit last changed what a launch reads
+	// (a restart-layer change), nil when none has since the column was added.
+	// An instance created before it runs an earlier configuration (ADR 0128).
+	LaunchConfigChangedAt *time.Time
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }
 
 // StoredNodeIDs decodes the NodeIDs column as written: (nil, nil) when it is

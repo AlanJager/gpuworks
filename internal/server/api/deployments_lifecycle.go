@@ -95,12 +95,7 @@ func (a *apiHandlers) restartDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if strategy == restartRolling {
-		insts, err := a.d.Store.InstancesForDeployment(dep.ID)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
-			return
-		}
-		match, err := a.deploymentUnitMatch(dep, insts)
+		replicas, err := a.rollingRestartReplicas(dep)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -109,7 +104,7 @@ func (a *apiHandlers) restartDeployment(w http.ResponseWriter, r *http.Request) 
 		if a.restartRefused(w, dep, err) {
 			return
 		}
-		a.operatorEvent(r, dep.ID, store.EventDeploymentRollingRestarted, map[string]any{"replicas": len(match.Slots)})
+		a.operatorEvent(r, dep.ID, store.EventDeploymentRollingRestarted, map[string]any{"replicas": replicas})
 	} else {
 		restarted, err := a.d.Store.RestartDeploymentNow(dep.ID)
 		if a.restartRefused(w, dep, err) {
@@ -189,4 +184,18 @@ func (a *apiHandlers) checkRestartStorage(dep *store.Deployment) error {
 			map[string]any{"storage": storage, "node": name, "state": why})
 	}
 	return nil
+}
+
+// rollingRestartReplicas is how many replicas a rolling restart of dep
+// replaces one at a time, the count its event records.
+func (a *apiHandlers) rollingRestartReplicas(dep *store.Deployment) (int, error) {
+	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	if err != nil {
+		return 0, err
+	}
+	match, err := a.deploymentUnitMatch(dep, insts)
+	if err != nil {
+		return 0, err
+	}
+	return len(match.Slots), nil
 }

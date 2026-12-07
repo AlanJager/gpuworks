@@ -42,6 +42,11 @@ type DeploymentEdit struct {
 	// Wake withdraws a deployment-wide sleep order in the same write, so the
 	// instances an EditApplyAll starts come up awake.
 	Wake bool
+	// LaunchConfigChanged says the edit changes what a launch reads (a
+	// restart-layer change): launch_config_changed_at is set to the time of
+	// the write, so the instances created before it read as running an
+	// earlier configuration until they are replaced (ADR 0128).
+	LaunchConfigChanged bool
 }
 
 // EditDeployment writes an edit of a deployment read as read (with the
@@ -50,19 +55,24 @@ type DeploymentEdit struct {
 // ErrStateChanged when the deployment's configuration, requirements or
 // desired state moved on since, or when the apply needs an active deployment
 // and it is not one. ErrNotFound when it is gone. Events are published after
-// the commit.
-func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements, edit DeploymentEdit) error {
+// the commit. It returns how many instances the write retired: every replica
+// for EditApplyAll, the failed attempts for EditApplyRolling (whose replicas
+// are then replaced one at a time), none for EditApplyNone.
+func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements, edit DeploymentEdit) (int, error) {
 	if read == nil || edit.Next == nil || edit.Next.ID != read.ID {
-		return errors.New("edit deployment: next must be the deployment read")
+		return 0, errors.New("edit deployment: next must be the deployment read")
 	}
 	var normalized nodelabel.Requirements
 	if edit.Requirements != nil {
 		var err error
 		if normalized, err = nodelabel.NormalizeRequirements(edit.Requirements); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	id := read.ID
+	// One time for the write: the configuration change and the rolling
+	// restart it asks for are the same moment.
+	now := time.Now().UTC()
 	var retired []Instance
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var current Deployment
@@ -89,6 +99,9 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		if edit.Wake {
 			updates["desired_sleep"] = 0
 		}
+		if edit.LaunchConfigChanged {
+			updates["launch_config_changed_at"] = now
+		}
 		if err := tx.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err
 		}
@@ -113,7 +126,7 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		}
 		switch edit.Apply {
 		case EditApplyRolling:
-			retired, err = requestRollingRestartTx(tx, id, time.Now().UTC())
+			retired, err = requestRollingRestartTx(tx, id, now)
 		case EditApplyAll:
 			retired, err = restartDeploymentNowTx(tx, id)
 		case EditApplyNone, "":
@@ -123,14 +136,14 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		return err
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	s.announceTransition(retired, proto.InstRemoving, deploymentRestartMessage)
 	s.Bus.PublishChange("deployment", uintKey(id), "edit")
 	if edit.Requirements != nil {
 		s.Bus.PublishChange("deployment", uintKey(id), DeploymentChangeRequirements)
 	}
-	return nil
+	return len(retired), nil
 }
 
 // editColumnValues are next's values of the columns an edit writes, keyed as

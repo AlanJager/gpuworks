@@ -9,6 +9,8 @@ import { api, type Deployment } from "../api";
 import { ConfirmOrderModal, UnitRetryAlert } from "./OrderDialogs";
 import { useOrder } from "./useOrder";
 import { attemptFailureText } from "../runtimeFailure";
+import { formatTime } from "../i18n/datetime";
+import DeploymentDetailNotice from "./DeploymentDetailNotice";
 
 interface DeploymentAction {
   key: string;
@@ -122,5 +124,26 @@ export function ReplicaRetryAlert({ dep, onChanged }: { dep: Deployment; onChang
       onDone={onChanged}
       editHref={`/deploy?edit=${dep.id}`}
     />
+  );
+}
+
+// OutdatedConfigAlert says that some instances still run a configuration
+// from before the deployment's last launch change, which a save without a
+// restart left behind, and offers the restart that applies it. The count and
+// the time are the server's (outdated_instances, launch_config_changed_at).
+export function OutdatedConfigAlert({ dep, onChanged }: { dep: Deployment; onChanged: () => void }) {
+  const { t } = useTranslation("deployments");
+  const [open, setOpen] = useState(false);
+  const count = dep.outdated_instances ?? 0;
+  if (count === 0 || dep.desired_state === "deleting") return null;
+  return (
+    <>
+      <DeploymentDetailNotice
+        type="warning"
+        message={t("detail.restart.outdated", { count, time: formatTime(dep.launch_config_changed_at) })}
+        action={<Button variant="tertiary" size="sm" onClick={() => setOpen(true)}>{t("detail.restart.action")}</Button>}
+      />
+      <RestartConfirm open={open} deploymentID={dep.id} onClose={() => setOpen(false)} onChanged={onChanged} />
+    </>
   );
 }

@@ -8,16 +8,19 @@ import "gpuworks.ai/gpuworks/internal/proto"
 // answer with too.
 const (
 	// ErrorServedNameInUse: another deployment serves under the name.
-	ErrorServedNameInUse          = "SERVED_NAME_IN_USE"
-	ErrorNodeOffline              = "NODE_OFFLINE"
-	ErrorReplicasNegative         = "REPLICAS_NEGATIVE"
-	ErrorRoutingPolicyInvalid     = "ROUTING_POLICY_INVALID"
-	ErrorDistributedReplicaCount  = "DISTRIBUTED_REPLICA_COUNT"
-	ErrorDistributedNodeCount     = "DISTRIBUTED_NODE_COUNT"
-	ErrorDistributedTPRequired    = "DISTRIBUTED_TP_REQUIRED"
-	ErrorMasterPortInvalid        = "MASTER_PORT_INVALID"
-	ErrorDistributedDuplicateNode = "DISTRIBUTED_DUPLICATE_NODE"
-	ErrorDistributedNodeOffline   = "DISTRIBUTED_NODE_OFFLINE"
+	ErrorServedNameInUse = "SERVED_NAME_IN_USE"
+	// ErrorDeploymentEditApplyInvalid: the edit asks to reach the instances
+	// in a way ({apply}) its plan does not offer ({options}).
+	ErrorDeploymentEditApplyInvalid = "DEPLOYMENT_EDIT_APPLY_INVALID"
+	ErrorNodeOffline                = "NODE_OFFLINE"
+	ErrorReplicasNegative           = "REPLICAS_NEGATIVE"
+	ErrorRoutingPolicyInvalid       = "ROUTING_POLICY_INVALID"
+	ErrorDistributedReplicaCount    = "DISTRIBUTED_REPLICA_COUNT"
+	ErrorDistributedNodeCount       = "DISTRIBUTED_NODE_COUNT"
+	ErrorDistributedTPRequired      = "DISTRIBUTED_TP_REQUIRED"
+	ErrorMasterPortInvalid          = "MASTER_PORT_INVALID"
+	ErrorDistributedDuplicateNode   = "DISTRIBUTED_DUPLICATE_NODE"
+	ErrorDistributedNodeOffline     = "DISTRIBUTED_NODE_OFFLINE"
 	// ErrorDistributedVendorMismatch: a manual multi-node replica spans GPU
 	// vendors, so its ranks cannot form one collective group (ADR 0057,
 	// 2026-12-02 revision). Params: rank, node, vendor, expected_vendor.

@@ -1086,6 +1086,7 @@ Do not uniformly treat absent optional fields as `0` or empty arrays. Use the fo
   Reason parameters include counts by category, up to 3 closest candidates, and rejection reasons; at most one event is recorded per waiting timeout window.
 - `placement_mode` appears only on multi-node and PD deployments: `auto` means the platform picks the nodes (at creation from free cards, and again when a unit starts and no longer fits), `manual` means the operator wrote them; deployments that existed before the upgrade are all `manual`. Single-node deployments do not carry this field; their placement is in the node requirements (`placement_mode` and `node_uuid` in `GET /deployments/{id}/draft`).
 - `max_replicas` is the upper limit when adjusting replica counts; `restart_requested_at` appears only while a rolling restart is in progress.
+- `launch_config_changed_at` is when the latest `restart`-layer edit wrote the configuration, omitted when there has been none. `outdated_instances` is the number of instances still running a configuration from before it (created earlier and not being retired; sleeping instances and failed ones not yet removed count), omitted at 0; such instances in `instances[]` carry `launch_config_outdated: true`, otherwise it is omitted. A configuration saved with `apply: "none"` takes effect only when the instances are replaced; see [Edit a Deployment](#编辑部署) and [Restart Strategies](#重启策略).
 - For regular deployments, `retry_exhausted{index,failed_attempts,last_failure,last_runtime_failure}` identifies replicas that have exhausted their retries; use `units/retry` to retry them. `last_runtime_failure` is the newest failed attempt's structured reason (the shape of an instance's `runtime_failure`; the console words it from its code), and `last_failure` is its English fallback; an older row without a structured reason has `last_failure` only. For multi-node deployments, `units[]` gives each replica's leader and `followers[]`. See [Adjust Replicas for Regular Deployments](#普通部署的副本调整) for adjustment methods.
 
 For a request example, see [Query Details of One Deployment](api-conventions.md#3-查询一个部署的详情).
@@ -1166,6 +1167,7 @@ Edit preview and save check affected parameter dependencies against the merged l
 | `changes[]` | Per-field changes `{field, layer, from, to}`, named as in the request (launch parameters are `quick_params.<key>`, container parameters `container_overrides.<key>`). Environment variables are listed one by one as `container_overrides.env.<NAME>` with only `masked: true` and no values |
 | `changes[].layer` | `live`: takes effect at once (replica count, routing, health check, tokenize, start timeout, node requirements and placement strategy); `restart`: read when an instance starts (launch parameters, extra arguments, image, container parameters, parallelism, sleep capability, dGPU quota), so running instances keep the old value until they are replaced |
 | `restart` | Whether any change is in the `restart` layer |
+| `outdated_instances` | How many instances ran an earlier configuration before the edit (the deployment field of the same name), omitted at 0 |
 | `apply_options`, `default_apply` | The apply modes available in the current state and the default; see the table below |
 | `can_start` | The deployment is stopped and can be started with the edit (`start: true`) |
 | `can_wake` | The deployment is under a sleep order that `apply: "all"` can withdraw at the same time (`wake: true`), so the replacement instances start awake |
@@ -1184,11 +1186,11 @@ Edit preview and save check affected parameter dependencies against the merged l
 - `all` replaces every instance at once and interrupts service; failed attempts are also retired.
 - `none` only writes the configuration, which takes effect the next time an instance starts.
 - When the partition shape changes, every old instance must exit before the new ones start (dGPU caches and card claims are recorded per instance, so the old and new generations cannot coexist). The replicas therefore cannot be replaced one at a time, and service is interrupted until the new instances are ready. Resizing a dGPU slice alone does not change the partition shape and can roll.
-- When nothing changes or only `live` changes are present, no instance restarts, and `apply` must be omitted or `none`.
+- When nothing changes or only `live` changes are present and no instance lags (`outdated_instances` is 0), `apply` must be omitted or `none`. While instances still run an earlier configuration, the options of the table above for the deployment's state are offered (except the partition-shape row), but the default stays `none`: replacing takes an explicit `rolling` or `all`, and an omitted `apply` does not restart; every replica is replaced, including those already up to date, as the restart endpoint does.
 
 An `apply` not in `apply_options`, `start` on a deployment that is not stopped, or `wake` without a sleep order or without `all` returns 400 `DEPLOYMENT_EDIT_APPLY_INVALID` (`params.apply`, `params.options`). An edit that changes nothing is checked the same way.
 
-Without `dry_run`, the configuration, node requirements, and apply mode are written in one transaction, and the response is 200 `{"plan": {...}, "deployment": {...}}`, where `plan.revision` is the new revision after the edit. When nothing changes, the response returns at once without writing or recording anything; a stopped deployment sent with `start: true` still starts, and no edit is recorded.
+Without `dry_run`, the configuration, node requirements, and apply mode are written in one transaction, and the response is 200 `{"plan": {...}, "deployment": {...}}`, where `plan.revision` is the new revision after the edit. When nothing changes and no instance is replaced, the response returns at once without writing or recording anything; replacing lagging instances with nothing changed records no edit but a restart, as the restart endpoint does: `DEPLOYMENT_RESTARTED{instances}` (`all`) or `DEPLOYMENT_ROLLING_RESTARTED{replicas}` (`rolling`); a stopped deployment sent with `start: true` still starts, and no edit is recorded.
 
 Conflicts and limits:
 
@@ -3154,10 +3156,10 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: ae1a14d7a181dfb8a5b14d193329e5f963fed6f051597bcdaf90b56dfdea133b ## Deployments / Instances (Deployments and Instances) -->
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
 <!-- translation-source-sha256: 54aa4b9eb13f4ad8f755935fe138e4c80c2170638285b249c48aa2327a414233 ### Deployment List Filters and Response Fields -->
-<!-- translation-source-sha256: 2a4cb8e1c42902e304b6d4b061211addde4194ebac168e04094d82357103fee9 ### Query Deployment Details -->
+<!-- translation-source-sha256: 0528462fb26fc069257a81ed3c4d822503638d3565d284b30133b6c5dd3b94ed ### Query Deployment Details -->
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
-<!-- translation-source-sha256: 1d5bc3f705d0e0f6ef2a6173cdf4ed120656746793aaabaec35cfc3089a0ec4c ### Edit a Deployment -->
+<!-- translation-source-sha256: e73edb44ecf97091412f45f48c11bcf9e733eb82a06a928d325751317287ffef ### Edit a Deployment -->
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 <!-- translation-source-sha256: 4d84620768f7334d6cfd9a5bdc9ed1360dff841208da5342b4162bdd5424339e ### Adjust the GPU Memory Limit -->
 <!-- translation-source-sha256: 7b3f7296ca76c39ca77a286b7fcaa02b91d889acf33dd181f7a0d3b6d664487b ### Suggest Nodes for a Multi-Node Replica -->
