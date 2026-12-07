@@ -15,6 +15,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/aihelper"
+	"gpuworks.ai/gpuworks/internal/server/aihelper/aihelpertest"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/logstore"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -44,47 +45,11 @@ func (s *scriptedLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unexpected", http.StatusInternalServerError)
 		return
 	}
-	turn := s.turns[n-1]
-	if req.Stream && strings.HasPrefix(turn, "{") {
-		turn = streamedCompletion(turn)
+	if turn := s.turns[n-1]; strings.HasPrefix(turn, "{") {
+		aihelpertest.WriteCompletion(w, req.Stream, turn)
+	} else {
+		_, _ = w.Write([]byte(turn))
 	}
-	_, _ = w.Write([]byte(turn))
-}
-
-// streamedCompletion is a whole chat completion as an endpoint streams it:
-// the content and each tool call as deltas, the finish reason, a usage chunk
-// with no choices, then [DONE].
-func streamedCompletion(whole string) string {
-	var cr aihelper.ChatResponse
-	if err := json.Unmarshal([]byte(whole), &cr); err != nil || len(cr.Choices) == 0 {
-		return whole
-	}
-	type call struct {
-		Index int `json:"index"`
-		aihelper.ToolCall
-	}
-	type delta struct {
-		Role      string `json:"role,omitempty"`
-		Content   string `json:"content,omitempty"`
-		ToolCalls []call `json:"tool_calls,omitempty"`
-	}
-	type choice struct {
-		Delta        delta   `json:"delta"`
-		FinishReason *string `json:"finish_reason"`
-	}
-	frame := func(v any) string { raw, _ := json.Marshal(v); return "data: " + string(raw) + "\n\n" }
-	c := cr.Choices[0]
-	d := delta{Role: "assistant", Content: c.Message.Content}
-	for i, tc := range c.Message.ToolCalls {
-		d.ToolCalls = append(d.ToolCalls, call{Index: i, ToolCall: tc})
-	}
-	finish := c.FinishReason
-	var b strings.Builder
-	b.WriteString(frame(map[string]any{"choices": []choice{{Delta: d}}}))
-	b.WriteString(frame(map[string]any{"choices": []choice{{FinishReason: &finish}}}))
-	b.WriteString(frame(map[string]any{"choices": []choice{}, "usage": cr.Usage}))
-	b.WriteString("data: [DONE]\n\n")
-	return b.String()
 }
 
 func toolCallTurn(name, args string) string {

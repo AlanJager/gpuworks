@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/aihelper"
+	"gpuworks.ai/gpuworks/internal/server/aihelper/aihelpertest"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -31,11 +32,7 @@ func (l *rawLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Stream bool `json:"stream"`
 	}
 	_ = json.Unmarshal(raw, &req)
-	if req.Stream {
-		_, _ = w.Write([]byte(streamedCompletion(finalTurn)))
-		return
-	}
-	_, _ = w.Write([]byte(finalTurn))
+	aihelpertest.WriteCompletion(w, req.Stream, finalTurn)
 }
 
 // messagesOf is a request's messages with content kept raw.
