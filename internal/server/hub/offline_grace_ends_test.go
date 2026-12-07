@@ -265,3 +265,59 @@ func TestASingleServerQuickReconnectEndsOnline(t *testing.T) {
 		})
 	}
 }
+
+// On a single server the ended session writes its node offline itself. An
+// agent that registers again while that write is still in flight waits for
+// it, so the online write lands last and the node ends online, whichever
+// session reached the store first (ADR 0110 decision 12.4). Before the
+// record the registration wrote online at once and the late offline write
+// left the node offline with its agent connected.
+//
+//	go test ./internal/server/hub -count=1 -run '^TestASingleServerRegistrationWaitsForTheOfflineWriteInFlight$'
+func TestASingleServerRegistrationWaitsForTheOfflineWriteInFlight(t *testing.T) {
+	h := newTestHub(t)
+	uuid, token := newTestNode(t, h.store)
+	srv := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+	t.Cleanup(srv.Close)
+	t.Cleanup(h.StopSessions)
+	writing, release := make(chan struct{}), make(chan struct{})
+	var held sync.Once
+	h.offline.write = func(lastSeen map[string]time.Time) error {
+		held.Do(func() { close(writing); <-release })
+		return h.store.SetNodesOfflineAt(lastSeen)
+	}
+
+	agent, _, synced := dialCtrlLaneWithCaps(t, srv, token, nil)
+	<-synced
+	_ = agent.Close()
+	select {
+	case <-writing:
+	case <-time.After(sessionEndWait):
+		t.Fatal("the ended session never wrote its node offline")
+	}
+	registered := make(chan struct{})
+	go func() {
+		defer close(registered)
+		_, _, synced := dialCtrlLaneWithCaps(t, srv, token, nil)
+		<-synced
+	}()
+	waitFor(t, sessionEndWait, func() bool { return h.session(uuid) != nil }, "the registration to reach the table")
+	select {
+	case <-registered:
+		t.Fatal("the registration answered before the offline write in flight landed")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-registered:
+	case <-time.After(sessionEndWait):
+		t.Fatal("the registration still waits after the offline write landed")
+	}
+	n, err := h.store.NodeByUUID(uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.State != store.NodeStateOnline {
+		t.Fatalf("the node is %s with its agent connected: the offline write landed after the registration", n.State)
+	}
+}

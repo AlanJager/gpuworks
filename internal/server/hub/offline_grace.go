@@ -4,8 +4,6 @@ import (
 	"context"
 	"sync"
 	"time"
-
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // The offline write of a session that leaves the table goes through one
@@ -90,8 +88,19 @@ type offlineGrace struct {
 	mu      sync.Mutex
 	cfg     ReconnectGraceConfig
 	pending map[string]*pendingOffline
-	// write, set only by tests, stands in for the batched store write.
+	// write, set only by tests, stands in for the store's offline write
+	// (writeOffline).
 	write func(lastSeen map[string]time.Time) error
+}
+
+// writeOffline writes nodes offline with their sessions' ends as last-seen
+// times, one transaction: the expiry scan's batches and a single server's
+// owner write alike.
+func (h *Hub) writeOffline(lastSeen map[string]time.Time) error {
+	if h.offline.write != nil {
+		return h.offline.write(lastSeen)
+	}
+	return h.store.SetNodesOfflineAt(lastSeen)
 }
 
 // graceFor is how long the offline write of s, ended for reason, waits.
@@ -268,11 +277,7 @@ func (h *Hub) writeDueOfflineBatch() int {
 	for uuid, rec := range claimed {
 		at[uuid] = rec.endedAt
 	}
-	write := h.store.SetNodesOfflineAt
-	if h.offline.write != nil {
-		write = h.offline.write
-	}
-	err := write(at)
+	err := h.writeOffline(at)
 	for uuid, rec := range claimed {
 		if err == nil {
 			h.log.Info("node written offline after the reconnect grace", "node", uuid, "ended_at", rec.endedAt, "grace", rec.deadline.Sub(rec.endedAt))
@@ -295,7 +300,7 @@ func (h *Hub) settleOffline(s *Session, rec *pendingOffline) {
 		return
 	}
 	if rec.writing {
-		_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOffline)
+		_ = h.writeOffline(map[string]time.Time{s.NodeUUID: rec.endedAt})
 		h.offline.finish(s.NodeUUID, rec)
 		return
 	}
