@@ -351,6 +351,16 @@ func (h *Hub) session(uuid string) *Session {
 // Online reports whether a node currently has a live session.
 func (h *Hub) Online(uuid string) bool { return h.session(uuid) != nil }
 
+// InitialStateSettled reports whether a node's current session is past its
+// first full desired-state replay: sent, or given up on (a failed build
+// releases the session's buffered updates all the same). A session is online
+// before that replay is built, on its own goroutine (serveSession), so a row
+// written between the two can still reach the agent in that replay.
+func (h *Hub) InitialStateSettled(uuid string) bool {
+	s := h.session(uuid)
+	return s != nil && s.initialPushFinished()
+}
+
 // PushToNode sends an incremental desired-state update to a node if connected.
 func (h *Hub) PushToNode(uuid string, su proto.StateUpdate) error {
 	s := h.session(uuid)
