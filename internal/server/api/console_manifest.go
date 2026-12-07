@@ -51,8 +51,8 @@ func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 			out.Banners = append(out.Banners, banner)
 		}
 	}
-	if limit := a.consolePlatform(); limit != nil {
-		out.Platform = &dto.ConsolePlatform{Access: limit.Access.String(),
+	if limit, access := a.consolePlatform(); limit != nil {
+		out.Platform = &dto.ConsolePlatform{Access: access,
 			Message: dto.ProductMessage{Code: limit.Notice.Code(), Params: limit.Notice.Params(), Message: limit.Notice.Error()}}
 		// The page that lifts the limit manages plugins; anyone else is
 		// told of the limit and offered nothing to open.

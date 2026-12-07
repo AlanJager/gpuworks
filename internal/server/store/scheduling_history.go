@@ -70,6 +70,7 @@ var schedulingEventCodes = []SchedulingEventCode{
 	{"WAKE_WAITING", EventKindAutomation, SchedulingAuto},
 	{"WAKE_WAIT_TIMEOUT", EventKindAutomation, SchedulingAuto},
 	{"SCHEDULE_ACTION_FAILED", EventKindAutomation, SchedulingAuto},
+	{"SCHEDULE_ACTION_SKIPPED", EventKindAutomation, SchedulingAuto},
 	{codeYieldedForWake, EventKindAutomation, SchedulingAuto},
 	{codeUnitPlaced, EventKindAutomation, SchedulingAuto},
 	{codeNodeDrainMoved, EventKindAutomation, SchedulingAuto},

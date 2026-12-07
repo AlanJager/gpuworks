@@ -37,6 +37,23 @@ type PlatformLimit struct {
 	// Action names what Link does, for the control that opens it; nil
 	// leaves the console's own wording.
 	Action *messages.ProductError
+	// Growth, when set while Access is Full, refuses the growth writes
+	// (platformGrowthWrites, ADR 0131) with it and serves every other
+	// request: new nodes, deployments and scale-ups, and the starts and
+	// restarts that place instances anew. ReadOnly and Locked already
+	// refuse every growth write as a change, so under them it changes no
+	// answer.
+	Growth *messages.ProductError
+}
+
+// Refusal is what a request the limit refuses is answered with: Growth
+// for a growth write while Access is Full, otherwise Notice or the core's
+// own refusal for the access. Nil when nothing is limited.
+func (l PlatformLimit) Refusal() *messages.ProductError {
+	if l.Access == featuregate.Full {
+		return l.Growth
+	}
+	return platformRefusal(l)
 }
 
 // platformClass is what a limit does to one route. The zero value is the
@@ -349,7 +366,7 @@ func (a *apiHandlers) platformGuard(routes chi.Routes) func(http.Handler) http.H
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			limit := limiter.PlatformLimit()
-			if limit.Access == featuregate.Full {
+			if limit.Access == featuregate.Full && limit.Growth == nil {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -364,6 +381,10 @@ func (a *apiHandlers) platformGuard(routes chi.Routes) func(http.Handler) http.H
 			pattern := routes.Find(chi.NewRouteContext(), r.Method, path)
 			if pattern == "" {
 				next.ServeHTTP(w, r)
+				return
+			}
+			if limit.Access == featuregate.Full {
+				a.growthGuard(w, r, pattern, limit.Growth, next)
 				return
 			}
 			class, _ := classifyPlatformRoute(r.Method, pattern, path, owner)
@@ -429,22 +450,32 @@ func (a *apiHandlers) publicExtensionRoute(method, pattern, path string) (public
 	return true, false, route.Feature
 }
 
-// consolePlatform is the limit as the console manifest shows it; nil while
-// nothing is limited, so the community manifest is unchanged.
-func (a *apiHandlers) consolePlatform() *PlatformLimit {
+// consoleGrowthRefused is the console manifest's platform access while
+// the server refuses growth (ADR 0131 decision 7): the pages and every
+// feature work, and the notice says what is refused.
+const consoleGrowthRefused = "growth_refused"
+
+// consolePlatform is the limit as the console manifest shows it, with the
+// access it reports and the notice that explains it; nil while nothing is
+// limited, so the community manifest is unchanged.
+func (a *apiHandlers) consolePlatform() (limit *PlatformLimit, access string) {
 	limiter := a.d.Extensions.Platform
 	if limiter == nil {
-		return nil
+		return nil, ""
 	}
-	limit := limiter.PlatformLimit()
-	if limit.Access == featuregate.Full {
-		return nil
+	l := limiter.PlatformLimit()
+	if l.Access == featuregate.Full {
+		if l.Growth == nil {
+			return nil, ""
+		}
+		l.Notice = l.Growth
+		return &l, consoleGrowthRefused
 	}
-	if limit.Access != featuregate.ReadOnly {
-		limit.Access = featuregate.Locked
+	if l.Access != featuregate.ReadOnly {
+		l.Access = featuregate.Locked
 	}
-	if limit.Notice == nil {
-		limit.Notice = platformRefusal(limit)
+	if l.Notice == nil {
+		l.Notice = platformRefusal(l)
 	}
-	return &limit
+	return &l, l.Access.String()
 }

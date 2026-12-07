@@ -91,7 +91,7 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 // runAutomation runs the scheduling automation for one leadership term, on a
 // new evaluator: its idle clocks start with the term.
 func (a *App) runAutomation(ctx context.Context) {
-	runAutomation(ctx, a.store, a.proxy, a.proxyAcct, a.obs.hostMemory(), a.scaleReplicas, a.ctrl.PlacementWaits(), a.ctrl.Orders(), a.wake, a.log)
+	runAutomation(ctx, a.store, a.proxy, a.proxyAcct, a.obs.hostMemory(), a.scaleReplicas, a.ctrl.PlacementWaits(), a.ctrl.Orders(), a.wake, a.platformLimiter(), a.log)
 }
 
 // runBatches executes the batches in progress for one leadership term and

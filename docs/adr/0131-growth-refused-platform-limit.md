@@ -1,6 +1,6 @@
 # ADR 0131：整台服务端可以只禁止增长：`PlatformLimit.Growth` 与增长写入的封闭清单
 
-日期：2026-12-07 · 状态：提议中（GWKS-732），未实施；补充[扩展点](../dev/extensions.md#整台-server-的可用性)里整台服务端可用性的路由分类，与 [ADR 0091](0091-reducing-writes-under-a-platform-limit.md) 一起读
+日期：2026-12-07 · 状态：已接受，已实施（GWKS-732）；补充[扩展点](../dev/extensions.md#整台-server-的可用性)里整台服务端可用性的路由分类，与 [ADR 0091](0091-reducing-writes-under-a-platform-limit.md) 一起读
 
 ## 背景
 
@@ -100,8 +100,8 @@
      - 控制台清单的 `growth_refused`。
      - `automation` 受限时跳过定时扩容、照常缩容并记事件。
    - **契约测试**：`internal/testenv/extmodule/contract_growth_test.go` 的 `TestGrowthWritesAreRefusedWhileGrowthIsRefused` 经真实 server 运行。
-     - 增长写入被拒且存储不变：新建、克隆、启动、重启部署与副本，扩容，编辑调大副本数，添加节点，接入材料。
-     - 非增长写入写进了存储：新建用户、注册模型、改路由策略、改设置、建 API key、停止、删除、缩容、原卡唤醒、`apply: none` 的编辑。
+     - 增长写入被拒且存储不变：新建、克隆、启动、重启部署，扩容与副本数不变的 `replicas`，编辑调大副本数，添加节点，恢复调度，接入材料。副本的重启由核心的 `TestGrowthWritesOnTheWire` 覆盖。
+     - 非增长写入写进了存储：注册模型、改路由策略、改设置、建 API key、停止、删除、缩容、停止调度、原卡唤醒、`apply: none` 的编辑。开源核心没有新建用户的路由；用户的写入经扩展路由，按决策 5 放行，在决策 6 的钉住清单里以扩展路由那一行为代表。
      - `/v1` 照常。
      - 设限的扩展依赖这个测试钉住的行为。
 
@@ -138,4 +138,4 @@
 
 ## 实施状态
 
-未实施。实施时同改[扩展点](../dev/extensions.md#整台-server-的可用性)、[API 参考](../reference/api.md)与 `CONTEXT.md`。第一个使用方是企业版的授权模块：超额时禁止增长。
+已实施：`PlatformLimit.Growth` 与 `Refusal`，`platformGrowthWrites` 及其判断方式，守卫的增长分支，编辑与 PD 在处理函数里与存储的比较（`planning.EditGrows`、`planning.PDUpdateGrows`），`automation` 的跳过与 `SCHEDULE_ACTION_SKIPPED` 事件，控制台清单的 `growth_refused` 与提示，全量钉住清单 `platform_limit_growth_routes_test.go`，核心测试与契约测试 `TestGrowthWritesAreRefusedWhileGrowthIsRefused`，以及[扩展点](../dev/extensions.md#整台-server-的可用性)、[API 参考](../reference/api.md)与 `CONTEXT.md` 的说明。第一个使用方是企业版的授权模块：超额时禁止增长。

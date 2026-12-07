@@ -1,6 +1,6 @@
 # ADR 0131: The Whole Server Can Refuse Only Growth: `PlatformLimit.Growth` and a Closed List of Growth Writes
 
-Date: 2026-12-07 · Status: Proposed (GWKS-732), not implemented; adds to the route classification of the whole server's availability in [Extension Points](../dev/extensions.md#整台-server-的可用性); read with [ADR 0091](0091-reducing-writes-under-a-platform-limit.md)
+Date: 2026-12-07 · Status: Accepted, implemented (GWKS-732); adds to the route classification of the whole server's availability in [Extension Points](../dev/extensions.md#整台-server-的可用性); read with [ADR 0091](0091-reducing-writes-under-a-platform-limit.md)
 
 ## Background
 
@@ -100,8 +100,8 @@ The limiting party stops the latter with a scheduling holder. While limited, the
      - `growth_refused` in the console manifest.
      - Under a limit, `automation` skips scheduled scale-ups, still runs scale-downs, and records the event.
    - **Contract test**: `TestGrowthWritesAreRefusedWhileGrowthIsRefused` in `internal/testenv/extmodule/contract_growth_test.go` runs against a real server.
-     - Growth writes are refused and the store is unchanged: creating, cloning, starting and restarting deployments and replicas, scaling up, edits that raise the replicas, adding nodes, enrollment material.
-     - Writes that are not growth reach the store: creating a user, registering a model, changing the routing policy, changing a setting, creating an API key, stopping, deleting, scaling down, waking on the original cards, and an edit with `apply: none`.
+     - Growth writes are refused and the store is unchanged: creating, cloning, starting and restarting deployments, `replicas` that scale up or keep the count, edits that raise the replicas, adding nodes, uncordoning, enrollment material. Restarting a replica is covered by the core's `TestGrowthWritesOnTheWire`.
+     - Writes that are not growth reach the store: registering a model, changing the routing policy, changing a setting, creating an API key, stopping, deleting, scaling down, cordoning, waking on the original cards, and an edit with `apply: none`. The open-source core has no route that creates a user; user writes go through extension routes, served by decision 5 and represented by the extension route's row in the pinned list of decision 6.
      - `/v1` is served.
      - A limiting extension relies on the behaviour this test pins.
 
@@ -138,12 +138,12 @@ The limiting party stops the latter with a scheduling holder. While limited, the
 
 ## Implementation status
 
-Not implemented. The implementation updates [Extension Points](../dev/extensions.md#整台-server-的可用性), the [API reference](../reference/api.md) and `CONTEXT.md` with it. The first user is the enterprise license module, which refuses growth when the platform is over quota.
+Implemented: `PlatformLimit.Growth` and `Refusal`, `platformGrowthWrites` and its judgements, the guard's growth branch, the edit and PD comparisons with the store in their handlers (`planning.EditGrows`, `planning.PDUpdateGrows`), the `automation` skip and the `SCHEDULE_ACTION_SKIPPED` event, the console manifest's `growth_refused` and its notice, the pinned list `platform_limit_growth_routes_test.go`, the core tests and the contract test `TestGrowthWritesAreRefusedWhileGrowthIsRefused`, and the descriptions in [Extension Points](../dev/extensions.md#整台-server-的可用性), the [API reference](../reference/api.md) and `CONTEXT.md`. The first user is the enterprise license module, which refuses growth when the platform is over quota.
 
-<!-- translation-source-sha256: 3b9d45bfcd9e8f55276f625e662a6276503db5b96f599466e9c9338546bc75dd # ADR 0131: The Whole Server Can Refuse Only Growth: `PlatformLimit.Growth` and a Closed List of Growth Writes -->
+<!-- translation-source-sha256: 75de308fb9fbecbaccac0b4c6674f2746a6b69d899d1081a7a02cbed0f6b40aa # ADR 0131: The Whole Server Can Refuse Only Growth: `PlatformLimit.Growth` and a Closed List of Growth Writes -->
 <!-- translation-source-sha256: 4ae6792d247f0dadd0be5cfb3a535a7d65de560733f128d0a70deea83e499678 ## Background -->
-<!-- translation-source-sha256: c5cbf1a8e87deb911c7197bb52af41e43f6dedfe69d803d6d30f4e8348f11f45 ## Decision -->
+<!-- translation-source-sha256: 203d52cf782f336bd49f09beae6de3fd4ddffbbdb7e7e0a96e7bd68e73c1431c ## Decision -->
 <!-- translation-source-sha256: 83a5f4f1781c36d274fcc4e3693079a1267f81bf966f578983c87a6e3fa27d8d ## Extension level -->
 <!-- translation-source-sha256: 6f2b9278dbd4cdf1908b3c0bbb7034b73433da65e37f553f3807f8f98fced7dd ## Trade-offs -->
 <!-- translation-source-sha256: f0bdc34170b7a95adfb794c47292b79ca2e23a20c7cfbaf4bc33e5dd1f43d22d ## Consequences -->
-<!-- translation-source-sha256: cf5dd98e19af7de32fc87a17550399d5cac43c19de5abe0554ad8a06e5a62cfb ## Implementation status -->
+<!-- translation-source-sha256: 3475093b0df81f23028136eab105e0d3a6e04c46a0ab79d08acc8fca3c30250e ## Implementation status -->

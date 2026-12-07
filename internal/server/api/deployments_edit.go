@@ -89,6 +89,14 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, refusal)
 		return
 	}
+	// While the server refuses growth (ADR 0131 decision 3) an edit that
+	// places anything new is refused; one that only writes configuration
+	// is served. The write below happens only while the deployment is
+	// still the one read here (EditDeployment).
+	if growth := platformGrowthRefusal(r.Context()); growth != nil && planning.EditGrows(dep, next, edit.Apply, edit.Start) {
+		writeErr(w, http.StatusForbidden, growth)
+		return
+	}
 	// A start launches the edited configuration on a stopped deployment: it
 	// is judged as POST /start judges it.
 	if edit.Start {
