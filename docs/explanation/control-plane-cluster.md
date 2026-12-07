@@ -114,7 +114,7 @@
 - **续期之后要重启一次成员**：这一版的数据库辅助程序只在启动时读取证书，续期之后它在复制连接上仍出示旧证书，直到这个成员重启。所以每个成员续期之后，要在旧证书到期之前重启它一次，一次只重启一个，等集群恢复三个投票成员、该成员就绪后再重启下一个；不重启的话，旧证书到期时这个成员的复制连接就断开。日志 `database process presents an earlier member certificate` 和 `certificate_expires_at` 都会提示这件事。辅助程序支持重新读取证书之后，这一步就不再需要。
 - **续期之后重做一次备份**：备份里存的是备份那一刻的证书。续期之前取的备份带着旧证书，旧证书到期之后不能再用它恢复。
 - **日志**：续期成功记 `member certificate renewed`。失败记 `member certificate renewal failed`，被拒绝记 `member certificate renewal refused`（`code=CLUSTER_CERTIFICATE_RENEWAL_REFUSED`：成员已被吊销，或接纳记录与证书不符），都带 `expires_in_days`，按 1 分钟起、最长 1 小时的间隔重试。数据库辅助程序还在出示旧证书时，记 `database process presents an earlier member certificate`，要在 `database_not_after` 之前重启这个成员。
-- **看到期时间**：带令牌的 `GET /api/v1/healthz` 里的 `certificate_expires_at` 是这个成员出示的证书中最早的到期时间。离现在不足 122 天说明续期一直没有成功。
+- **看到期时间**：带令牌的 `GET /api/v1/healthz` 里的 `certificate_expires_at` 是这个成员出示的证书中最早的到期时间。离现在不足 122 天说明续期一直没有成功。`cluster-status` 的 `Member certificates` 一节（诊断包里的状态报告同样有）每个成员一行：这次握手读到的、它在注册监听器和数据库端口上出示的证书中最早的到期时间与剩余天数；进入最后三分之一的有效期（续期本该已经发生）标 `warn`，已经过期的标 `critical`。两处都没读到这个成员的证书时写 `unknown` 并写明每处的原因：端口不通、`not a member certificate of this cluster`（不是本集群根证书签发的）、`another member's key`（出示的是别的成员的密钥）、`a certificate for another host`（没有 leader 报的成员密钥可比时，证书不是签给连上的这个地址的）、`no certificate read`（握手没完成）。
 - **过期之后**：证书已经过期的成员（例如停机超过了到期时间）不能再续期，日志记 `member certificate expired`。其余两个成员照常服务。把它从集群里移除，清掉这台主机的集群状态，再用新邀请让它重新加入；它会得到新的密钥和证书。两个成员同时过期时集群已经失去多数，只能从备份恢复。
 - **集群根证书**有效期 10 年，这一版不能轮换。
 
