@@ -1,6 +1,6 @@
 # ADR 0119: A Member Renews Its Certificate with the Database Leader When a Third of Its Lifetime Is Left; the Renewal Is Written Atomically and Reread on Every Handshake
 
-Date: 2026-12-04 · Status: Proposed (GWKS-704, P1; the product owner's rule of 2026-12-03: the enterprise edition is unreleased, so implement the correct behaviour with no compatibility constraints)
+Date: 2026-12-04 · Status: Proposed (GWKS-704, P1; the product owner's rule of 2026-12-03: the enterprise edition is unreleased, so implement the correct behaviour with no compatibility constraints); the 2026-12-07 amendment (decision 7, "a running member whose certificate expires": it answers as a member whose route to the leader is down) is proposed
 
 ## Background
 
@@ -73,6 +73,7 @@ So about 30 days after joining, both joined members' certificates expire at once
 
      Joining again generates a new member key: the old key stays on record and cannot be admitted again (`ClaimClusterInvitation`). The new certificate lasts 365 days by decision 1.
    - When two members have expired at once, the cluster has already lost its majority; no issuer can take the majority-confirmed write, so nothing can be issued. The only way back is the cluster backup's restore steps: restore one member from a backup and join the others again.
+   - **A running member whose certificate expires (2026-12-07 amendment).** When a member that does not lead never managed to renew and its certificate expires while its process keeps running, the leader's member route refuses its handshake and its route to the leader is judged down ([ADR 0106](0106-follower-readiness-follows-the-forward-path.md)). It answers as [ADR 0109](0109-member-serving-state.md) decisions 3 and 4 have a member whose member route to the leader is down answer, without hanging and with no refusal code of its own: the public `/healthz` still answers 200 (the process is alive); readyz and the paths that follow business admission (the install script, agent downloads and console pages among them) answer a retryable 503 `leader_unreachable`; the member answers of the authenticated `/api/v1/healthz` carry `business_ready` and `entry_candidate` false; and the upgrade progress has `business_open` false. The entry takes it out on that, and the other two members keep serving; recovery is still joining again by the steps above. The outer chain contract test `TestMemberOuterChainContract` holds this behaviour in its `follower, member certificate expired` state.
 8. **The authority's expiry is out of scope.** The authority certificate lasts 10 years (`NewAuthority`); the earliest clusters reach it around 2036-11. Member certificates are clamped to the authority's expiry, after which the whole cluster cannot handshake. Rotating the authority is a separate ADR and should be done before the end of 2035.
 
 ## Trade-offs
@@ -100,8 +101,8 @@ So about 30 days after joining, both joined members' certificates expire at once
   - **The member removal command** (GWKS-453): the recovery steps of decision 7 depend on it.
 - Documentation: [Control-plane cluster](../explanation/control-plane-cluster.md) describes the member certificate lifetime, renewal, its logs and recovery after expiry; the [API reference](../reference/api.md) adds `certificate_expires_at`; [API conventions](../reference/api-conventions.md) add the new code.
 
-<!-- translation-source-sha256: 883137b25d6bcb7086b7ec997b1e28cf6f479ab09e36704c7c035ce675fc8397 # ADR 0119: A Member Renews Its Certificate with the Database Leader When a Third of Its Lifetime Is Left; the Renewal Is Written Atomically and Reread on Every Handshake -->
+<!-- translation-source-sha256: 2d46d1b4b056cc38c6f23a124f70748d2cc951fce70fcc356219fa3d3e3c1a17 # ADR 0119: A Member Renews Its Certificate with the Database Leader When a Third of Its Lifetime Is Left; the Renewal Is Written Atomically and Reread on Every Handshake -->
 <!-- translation-source-sha256: b7ac1279a3ce1303c94c02e0cf7fddbf1bab28150200333a54479ffb0ff2d0ef ## Background -->
-<!-- translation-source-sha256: 6e3fb3c11cb957b40e932138fe08d511cd913d182248f8b93ea0f63930ff01fc ## Decision -->
+<!-- translation-source-sha256: 6ac457a7f35164a5ef637e76816a782ba55c63acaf61b2f72d299835b79b8e52 ## Decision -->
 <!-- translation-source-sha256: d001fb6d27fb45af7c128301c569011a08c5e3ee78ef380f8accc4212410523b ## Trade-offs -->
 <!-- translation-source-sha256: e3f86f85fbbff9f6669e7c347501760dc7d0b64c462b65d50206b7bb5a828fe4 ## Consequences -->
