@@ -81,8 +81,9 @@ func (s *Service) evaluate(ctx context.Context, out *evaluation, evaluateReq dto
 	// the request: evaluation is the interactive endpoint, and the form keeps
 	// the draft while it shows each error beside its control. Create refuses.
 	r := &evaluateState{s: s, ctx: ctx, out: out, req: &evaluateReq.DeployRequest, errs: &evaluateFieldErrors{},
-		excludeDeployment: evaluateReq.DeploymentID, statedVendor: evaluateReq.TargetVendor}
+		editing: evaluateReq.DeploymentID != 0, statedVendor: evaluateReq.TargetVendor}
 	for _, step := range []func() bool{
+		func() bool { return r.resolveEdited(evaluateReq.DeploymentID) },
 		r.resolveTemplate,
 		r.resolveEngineAndModel,
 		r.materializeLaunch,
@@ -99,6 +100,27 @@ func (s *Service) evaluate(ctx context.Context, out *evaluation, evaluateReq dto
 	}
 }
 
+// resolveEdited reads the deployment an edit previews in the caller's
+// tenant. One of another tenant answers as a missing one does: an edit of
+// nothing, with no stored launch to build on and no cards of its own to set
+// aside (ADR 0099 decision 6); a preview never frees another tenant's
+// cards or shows its settings.
+func (r *evaluateState) resolveEdited(id uint) bool {
+	if id == 0 {
+		return true
+	}
+	_, err := r.s.d.Store.InTenant(r.out.tenant).Deployment(id)
+	switch {
+	case err == nil:
+		r.excludeDeployment = id
+	case errors.Is(err, store.ErrNotFound):
+	default:
+		r.out.err = internal(err)
+		return false
+	}
+	return true
+}
+
 // evaluateState is the evaluation state the steps share: what the steps so
 // far have settled about the draft and a later step reads. The request is
 // rewritten as the draft is normalized (its node, ranks, placement and
@@ -110,9 +132,12 @@ type evaluateState struct {
 	req  *dto.DeployRequest
 	errs *evaluateFieldErrors
 	resp dto.EvaluateResponse
-	// excludeDeployment is the deployment an edit previews, whose own
-	// holdings do not count against it; statedVendor is the target vendor as
-	// the request wrote it.
+	// editing says the request previews an edit: it names a deployment.
+	// excludeDeployment is that deployment when it is one of the caller's
+	// tenant, whose own holdings do not count against it, and 0 otherwise
+	// (resolveEdited); statedVendor is the target vendor as the request wrote
+	// it.
+	editing           bool
 	excludeDeployment uint
 	statedVendor      string
 
