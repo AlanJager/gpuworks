@@ -682,8 +682,16 @@ fake-engine:
 
 .PHONY: fake-engine-image
 fake-engine-image: fake-engine
-	docker build -t gpuworks/fake-engine:test test/fake-engine
+	docker build --target engine -t gpuworks/fake-engine:test test/fake-engine
 	docker save -o test/fake-engine/fake-engine.tar gpuworks/fake-engine:test
+
+## fake-engine-shell-image: the fake engine on busybox (gpuworks/fake-engine:test-sh),
+## for tests that need a shell in the engine container. The default image
+## (fake-engine-image) has none. GPUWORKS_L3_SHELL_BASE_IMAGE overrides the base.
+.PHONY: fake-engine-shell-image
+fake-engine-shell-image: fake-engine
+	docker build --target shell $(if $(GPUWORKS_L3_SHELL_BASE_IMAGE),--build-arg GPUWORKS_L3_SHELL_BASE_IMAGE=$(GPUWORKS_L3_SHELL_BASE_IMAGE)) -t gpuworks/fake-engine:test-sh test/fake-engine
+	docker save -o test/fake-engine/fake-engine-sh.tar gpuworks/fake-engine:test-sh
 
 .PHONY: fake-model
 fake-model:
