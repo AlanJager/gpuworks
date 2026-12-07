@@ -24,9 +24,12 @@ import '/src/pages/deploy/deployEdit.css';
 await consoleLanguageReady;
 // deploymentChanges emits node_requirements as the JSON of a map of string lists.
 const pools = Array.from({length: 40}, (_, i) => 'compute-pool-' + i);
-const changes = [{ field: 'node_requirements', layer: 'live',
-  from: JSON.stringify({pool: pools}), to: JSON.stringify({pool: [...pools, 'x'.repeat(530)]}) }];
-const plan = { changes, restart: false, apply_options: [], default_apply: 'none' };
+const changes = [
+  { field: 'node_requirements', layer: 'live',
+    from: JSON.stringify({pool: pools}), to: JSON.stringify({pool: [...pools, 'x'.repeat(530)]}) },
+  { field: 'quick_params.gpu_memory_utilization', layer: 'restart', from: '0.8', to: '0.9' },
+];
+const plan = { changes, restart: true, apply_options: ['none'], default_apply: 'none' };
 createRoot(document.getElementById('root')).render(h(StyleProvider, {layer: true},
   h(ConfigProvider, {theme: themeConfig}, h(Modal, {review: {plan, body: {}}}))));
 </script>`);
@@ -44,10 +47,30 @@ createRoot(document.getElementById('root')).render(h(StyleProvider, {layer: true
         const cells = element.querySelector('tbody tr').cells;
         const field = document.createRange();
         field.selectNodeContents(cells[0].querySelector('code'));
+        const setting = element.querySelector('[data-row-key="quick_params.gpu_memory_utilization"] code');
+        const textNodes = document.createTreeWalker(setting, NodeFilter.SHOW_TEXT);
+        let splitSegment = false;
+        while (textNodes.nextNode()) {
+          const node = textNodes.currentNode;
+          for (const match of node.textContent.matchAll(/[^.]+/g)) {
+            const segment = document.createRange();
+            segment.setStart(node, match.index);
+            segment.setEnd(node, match.index + match[0].length);
+            if (segment.getClientRects().length > 1) splitSegment = true;
+          }
+        }
+        const labelLines = [...element.querySelectorAll('tbody .deploy-edit-layer')].map(label => {
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          return range.getClientRects().length;
+        });
         const containers = element.querySelectorAll('.ant-modal-body, .ant-table-content, td, pre, .ant-tag');
         return {
           width: element.clientWidth,
           fieldLines: field.getClientRects().length,
+          fieldName: setting.textContent,
+          splitSegment,
+          labelLines,
           valueWidths: [cells[1].clientWidth, cells[2].clientWidth],
           overflow: [...containers].some(node => node.scrollWidth > node.clientWidth + 1),
         };
@@ -58,6 +81,9 @@ createRoot(document.getElementById('root')).render(h(StyleProvider, {layer: true
       if (width >= 1024) {
         assert.ok(layout.width > 900, 'dialog too narrow: ' + context);
         assert.equal(layout.fieldLines, 1, 'wrapped field: ' + context);
+        assert.equal(layout.fieldName, 'quick_params.gpu_memory_utilization', 'field text: ' + context);
+        assert.equal(layout.splitSegment, false, 'split field path segment: ' + context);
+        assert.deepEqual(layout.labelLines, [1, 1], 'wrapped effect label: ' + context);
       }
     }
     await page.close();

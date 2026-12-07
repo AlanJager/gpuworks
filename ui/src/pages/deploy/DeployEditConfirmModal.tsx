@@ -152,7 +152,11 @@ export default function DeployEditConfirmModal({
                   title: t("edit.confirm.field"),
                   dataIndex: "field",
                   width: "24%",
-                  render: (field: string) => <Typography.Text code>{field}</Typography.Text>,
+                  render: (field: string) => (
+                    <Typography.Text code>
+                      {field.split(".").flatMap((part, index) => index === 0 ? [part] : [".", <wbr key={index} />, part])}
+                    </Typography.Text>
+                  ),
                 },
                 {
                   title: t("edit.confirm.from"),
@@ -165,7 +169,7 @@ export default function DeployEditConfirmModal({
                 {
                   title: t("edit.confirm.layer"),
                   dataIndex: "layer",
-                  width: "6rem",
+                  width: "var(--deploy-edit-layer-width)",
                   render: (layer: DeploymentChange["layer"]) => (
                     <Tag className="deploy-edit-layer" color={layer === "live" ? "green" : "orange"}>
                       {t(`edit.layer.${layer}`)}

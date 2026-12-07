@@ -43,6 +43,16 @@
   align-items: center;
 }
 
+.deploy-edit-changes {
+  --deploy-edit-layer-width: 9rem;
+}
+
+@media (max-width: 767px) {
+  .deploy-edit-changes {
+    --deploy-edit-layer-width: 6rem;
+  }
+}
+
 .deploy-edit-changes table {
   min-width: 0;
 }
