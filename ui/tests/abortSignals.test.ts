@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { timeoutSignal } from "../src/abortSignals.ts";
 
 test("the signal follows its parent's abort and reason", () => {
@@ -22,7 +23,8 @@ test("an already aborted parent gives an aborted signal", () => {
 test("the signal times out with a TimeoutError while the parent stays open", async () => {
   const parent = new AbortController();
   const signal = timeoutSignal(parent.signal, 10);
-  await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+  // AbortSignal.timeout alone does not keep Node's event loop alive.
+  await assert.rejects(delay(5_000, undefined, { signal }), { name: "AbortError" });
   assert.equal((signal.reason as DOMException).name, "TimeoutError");
   assert.equal(parent.signal.aborted, false);
 });
