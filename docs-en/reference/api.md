@@ -2313,6 +2313,7 @@ PD deployments also return `pd`:
 
 For `GET /api/v1/monitor/requests/lookup`, specify exactly one of `trace_id` or `request_id`.
 A trace ID is 32 hexadecimal characters, case-insensitive, and queries all requests in that trace; a request ID queries the corresponding request.
+Only the caller's tenant's requests are searched: requests to the tenant's deployments (deleted ones included), and requests refused before a deployment was chosen that were sent with one of the tenant's API keys (for the default tenant, also those sent without a key); another tenant's requests are not found.
 `limit` is 1–500, default 100; the time range is determined in this order:
 
 1. If you provide `from` and `to`, queries use the received time. Provide both together (Unix milliseconds, no more than 24 hours apart).
@@ -3214,7 +3215,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: d8f9488df6a35ad975dcfc452f0f163de4cc794f6dc8a9c618024a5cb892edcc ## Metrics / Logs -->
 <!-- translation-source-sha256: a2f1cc65c099d66ea8853a4a573e8d1d2a1b3188cfa3855387187b8d26e90e17 ### Logs, Metrics, and Event Timelines -->
 <!-- translation-source-sha256: 3db40817f5b25190b8140b96a63ea27ff044ebcca0183f06a5fafce1322069af ### Service Monitoring Response -->
-<!-- translation-source-sha256: d53f3fa5bcd7abaf2ac6df9efa27cf061e9e5d9f49abf349ed222cd7baa035fa ### Find Requests Across Deployments -->
+<!-- translation-source-sha256: 0bdfd51481530acc6259df936fac9bf77e91b4a08e8621bab5e54dbdce504a5c ### Find Requests Across Deployments -->
 <!-- translation-source-sha256: 909217ceee4a6d4598149501677e551fbd3af0eb6decb1dec4de54d97aabda4e ### Per-Request Queries -->
 <!-- translation-source-sha256: 9f324281249cb8d28d339dc165940ef0bcf0f1c535ce67068975be3f128d50b4 ### Latency Aggregation Rules -->
 <!-- translation-source-sha256: 8102fb9618ccf7fe682b7e78ddaf9a0ff199f3be46e5f0a056bfc05317ed3988 ## Analytics (Usage Analysis) -->

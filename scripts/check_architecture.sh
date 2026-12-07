@@ -473,6 +473,16 @@ measure() {
       | xargs grep -hE 'credentialOwner(s|Links)\(' 2>/dev/null \
       | grep -vE '^[[:space:]]*//' | grep -c . || true
     ;;
+  tenant_scopes_built_outside_store)
+    # ADR 0099 decision 5: a tenant's scope of the independent stores
+    # (tenantscope.New*) is built only by the store's tenant handle
+    # (tenant_store_scopes.go); tests may build their own. Intent:
+    # scripts/arch-constraints.md.
+    grep -rnE 'tenantscope\.New(Deployments|Keys)\(' internal cmd pkg --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' \
+      | grep -vE '^internal/server/store/tenant_store_scopes\.go:' \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c . || true
+    ;;
   store_default_tenant_uses)
     store_prod_files | grep -v '/tenant_store\.go$' \
       | xargs grep -hE 'defaultTenant\(\)' 2>/dev/null \
@@ -1342,6 +1352,7 @@ tree_forbids ./internal/server/proxyproto 'gpuworks/' 'proxyproto imports nothin
 tree_forbids ./internal/server/leaderterm 'gpuworks/' 'leaderterm imports nothing from this repository (a leaf: it runs workers for a term and knows nothing of how leadership is observed)'
 tree_forbids ./internal/server/benchqueue 'gpuworks/' 'benchqueue imports nothing from this repository (a leaf: the queue rule the store and the read model share, ADR 0124)'
 tree_forbids ./internal/server/requestdrain 'gpuworks/' 'requestdrain imports nothing from this repository (a leaf: the bounded drain of the requests a serving period admitted, ADR 0109 decision 9; its owner injects sessions and the refusal)'
+tree_forbids ./internal/server/tenantscope 'gpuworks/' 'tenantscope imports nothing from this repository (a leaf: the tenant scopes the store builds and the independent stores read, ADR 0099)'
 
 # --- agent sessions -----------------------------------------------------------
 # ADR 0126 decision 3: every route keeps its class toward agent sessions

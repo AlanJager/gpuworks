@@ -575,6 +575,24 @@ grep -rnE '\.CreateDeployment(WithRequirements|FromTemplate)\(' internal cmd pkg
 允许的函数不再插入时，度量报错（清单写的是插入在哪里，不是可能在哪里）。动态检查（`tenantguard`）另拒绝 `owner_account_id` 为 0 或属于别的租户的账号的插入，只有迁移 265 给旧行写 0。
 测不到的写法：原生 SQL 的插入（动态检查拒绝从句柄之外插入租户数据表）；静态类型是接口的行（`var row any = d`，`pushed_state.go` 的通用写入就这样插入平台数据，度量不把它算到任何实体上）；以方法值调用建部署方法（`f := t.CreateDeploymentWithRequirements`，文本匹配找不到调用）；`scripts/` 下的开发工具（如 `scripts/seeddemo` 建的演示部署，属主写 1）。前三种在评审里看，动态检查仍拒绝属主为 0 或别的租户的账号。
 
+### tenant_scopes_built_outside_store（初值 0，2026-12-07）
+
+意图：独立存储（`ux.db`、`stats.db`、`logs.db`、`metrics.db`）不存租户，按租户回答的读方法收租户的部署与 key 的集合（`internal/server/tenantscope` 的 `Deployments`、`Keys`），这些集合只由 store 的租户句柄读出（`tenant_store_scopes.go` 的 `DeploymentScope`、`KeyScope`，ADR 0099 决策 5）。`tenantscope` 是叶子包（独立存储不能依赖 store），Go 管不住谁调它的构造函数，所以由这个预算管：数生产代码（`internal`、`cmd`、`pkg`，测试除外）里 `tenant_store_scopes.go` 之外调用 `tenantscope.NewDeployments`、`tenantscope.NewKeys` 的地方。集合的零值是空集合，什么都不点名，所以没有构造的值到了读方法也读不到任何租户的行。
+
+```sh
+grep -rnE 'tenantscope\.New(Deployments|Keys)\(' internal cmd pkg --include='*.go' | grep -v '_test\.go:' \
+  | grep -vE '^internal/server/store/tenant_store_scopes\.go:'
+```
+
+测不到的写法：以函数值调用构造函数（`f := tenantscope.NewKeys`），评审里看。
+
+今天按租户回答的读：`uxstore.Store.LookupInTenant`（`GET /api/v1/monitor/requests/lookup`，按 trace id 或请求 id 找请求，范围是调用方租户的部署与 key）。读整台安装、名字以 `AcrossTenants` 结尾的独立存储读方法（它们不经 store 的句柄，不在下面的跨租户句柄清单上，列在这里）：
+
+- `statsdb.Store.QualityAcrossTenants`、`statsdb.Store.GPUTimeAcrossTenants`：用量分析的服务质量与卡时（`GET /api/v1/analytics/quality`、`/analytics/gpu-time`），不给部署时读所有部署；
+- `uxstore.Store.RequestsByDeploymentAcrossTenants`：用量报告按部署数请求（`app/usage_report.go`）。
+
+按一个部署读的方法（`uxstore` 的 `Requests`、`Grid`、`Coverage`、`Latency`，`statsdb` 带部署 id 的读，`logstore` 按实例的读）由处理器按 id 读出部署之后调用；监控按部署的视图与实例日志检索还不按调用方租户读出部署，列在 ADR 0099 实施状态的「还剩」里；节点、卡与卡型的表与节点日志是平台数据（ADR 0099 决策 5）。
+
 ### store_default_tenant_uses（初值 22，2026-12-01）
 
 意图：在第 3 步让调用方带上租户之前，store 里不新增「因为输入不带租户而在默认租户里做」的地方（ADR 0094 决策 4）。
@@ -636,7 +654,7 @@ ADR 0099 第 3 步的第一组（部署、`DeletedDeployment`、实例与它们�
 ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-12-07）把这两张表的调用点加进来，都是（c）类：准入循环、server 发压执行体、agent 下发与上报、负载曲线与明细的写入、保留期与托管材料的引用，以及冲突检查（它读所有租户未结束的运行，回答只点名本租户的运行，决策 6）。按 id 读运行的 `Store.GetBenchmarkRun` 只给平台流程用；评测接口的列表与按 id 的读写都经租户句柄（`tenant_store_benchmarks.go`），另一个租户的运行按 id 读不到。平台流程写负载点时先读出运行的租户，再经那个租户的句柄写（`benchmarkRunTenant`）。
 - `analytics_names.go` `UserNamesAcrossTenants`（a）：用量分析的整台安装视图按用户 id 取名字。
 - `auth.go` `EnsureAdmin`（c）：启动时判断整台安装有没有任何账号。
-- `analytics_names.go` `DeploymentNames`（c）：用量分析的整台安装视图按部署 id 取名字。
+- `analytics_names.go` `DeploymentNames`（c）：按部署 id 取名字。调用方只传它能点名的 id（占卡的拒绝与按 trace 查请求先按租户筛出本租户的部署），或是平台视图（用量分析的整台安装视图、指标的 `deployment_name` 标签、调度记录）。
 - `api_key_auth.go` `AuthenticateAPIKey`（c）：网关没有任何 key 时的开发策略，在业务写事务里再确认整台安装（所有租户）没有 key。
 - `api_key_auth.go` `HasAnyAPIKeyContext`（c）：整台安装有没有任何 key，决定不带 key 的请求怎样处理。
 - `api_key_auth.go` `verifyAPIKey`（b）：按请求出示的前缀找 key，那时还不知道它的租户；`last_used` 经 key 所在租户的句柄写。

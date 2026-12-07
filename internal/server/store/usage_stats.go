@@ -116,8 +116,10 @@ type DeletedDeployment struct {
 	// TenantID is the deleted deployment's tenant, copied from it in the
 	// transaction that deletes it (ADR 0099 decision 1): the events, usage
 	// and statistics a deployment leaves behind find their tenant here. It
-	// has no default (ADR 0094 decision 6).
-	TenantID   TenantID `gorm:"not null;check:tenant_id > 0"`
+	// has no default (ADR 0094 decision 6). Its index lets
+	// TenantStore.DeploymentScope, read on every request lookup, touch only
+	// the tenant's rows; the rows are never cleaned up.
+	TenantID   TenantID `gorm:"not null;check:tenant_id > 0;index:idx_deleted_deployments_tenant"`
 	Name       string   `gorm:"size:128"`
 	ServedName string   `gorm:"size:128"`
 	DeletedAt  time.Time
