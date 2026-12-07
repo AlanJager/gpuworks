@@ -550,9 +550,9 @@ measure() {
       sed 's/^/    /' "$uk_dir/err" >&2
       echo BROKEN
     elif ! "$uk_dir/structcount" -dir internal/server/store \
-      -type User,UserIdentity,SignInTicket,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,Deployment,DeletedDeployment,Instance,BenchmarkRun,UsageHourly,UsageDaily \
+      -type User,UserIdentity,SignInTicket,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily \
       -measure uniquekeys \
-      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID 2>"$uk_dir/err"; then
+      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID 2>"$uk_dir/err"; then
       sed 's/^/    /' "$uk_dir/err" >&2
       echo REFUSED
     fi
