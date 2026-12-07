@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -71,7 +72,8 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if nodeUUID == "" || path == "" {
 		return localModelPreview{}, nil, productError(ErrorLocalModelFieldsRequired, "node_uuid and path are required", nil)
 	}
-	if _, err := a.d.Store.NodeByUUID(nodeUUID); err != nil {
+	node, err := a.d.Store.NodeByUUID(nodeUUID)
+	if err != nil {
 		return localModelPreview{}, nil, err
 	}
 	inspection, err := a.inspectModelDir(ctx, nodeUUID, path, 0)
@@ -83,12 +85,31 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 		return localModelPreview{}, nil, err
 	}
 	dir := modelDirFromReport(inspection.Report)
-	identity, hint, err := a.localDirectoryIdentity(path)
+	sourceID, name, hint, err := a.localModelIdentity(node.ID, inspection.Path)
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
-	sourceID := identity.SourceID
-	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: sourceID, SourceIDHint: hint, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
+	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: name, SourceIDHint: hint, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
+}
+
+// localModelIdentity is the model ID and name a node's directory registers
+// under. A directory already registered as a local model is registered again
+// to refresh its metadata, so it keeps that model's ID and name, whatever the
+// rules would derive now (a directory registered before them has its
+// directory name); otherwise the rules decide (localDirectoryIdentity).
+func (a *apiHandlers) localModelIdentity(nodeID uint, path string) (sourceID, name string, hint *dto.ProductMessage, err error) {
+	existing, err := a.d.Store.LocalModelAtNodePath(nodeID, path)
+	switch {
+	case err == nil:
+		return existing.SourceID, existing.Name, nil, nil
+	case !errors.Is(err, store.ErrNotFound):
+		return "", "", nil, err
+	}
+	identity, hint, err := a.localDirectoryIdentity(path)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return identity.SourceID, identity.SourceID, hint, nil
 }
 
 // localDirectoryIdentity is the model ID a directory registers under, checked

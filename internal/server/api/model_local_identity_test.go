@@ -149,3 +149,61 @@ func TestLocalRegistrationRecordsTheDerivedIDUnlessTheRequestNamesOne(t *testing
 		t.Fatalf("registered source_id = %q, want the one the request named", got)
 	}
 }
+
+// Registering a node path again is how its metadata is refreshed
+// (LOCAL_MODEL_METADATA_REFRESH), so a directory already registered keeps its
+// model: one registered before the identity rules, under its directory name,
+// is not given the derived ID and registered a second time beside itself. The
+// same path on another node is another directory and gets the rules.
+func TestRegisteringADirectoryAgainKeepsItsModel(t *testing.T) {
+	h, st := localIdentityHandlers(t)
+	register := func(body string) uint {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		h.registerLocalModel(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body)))
+		if recorder.Code != http.StatusCreated {
+			t.Fatalf("register %s = %d %s", body, recorder.Code, recorder.Body.String())
+		}
+		var out struct {
+			ID uint `json:"id"`
+		}
+		if err := json.Unmarshal(recorder.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.ID
+	}
+	const path = "/data/Qwen/Qwen3-0.6B"
+	old := register(`{"node_uuid":"node","path":"` + path + `","source_id":"Qwen3-0.6B","name":"qwen small"}`)
+
+	// The same directory written another way is the same directory: it is
+	// looked up by the path the agent answers with, cleaned as registration
+	// stored it, not as the request spelled it.
+	for _, spelled := range []string{path, path + "/", "/data/Qwen//Qwen3-0.6B", "/data/./Qwen/Qwen3-0.6B/"} {
+		wire := previewLocalJSON(t, h, spelled)
+		if string(wire["source_id"]) != `"Qwen3-0.6B"` || string(wire["name"]) != `"qwen small"` {
+			t.Fatalf("preview %s: source_id=%s name=%s, want the registered model's", spelled, wire["source_id"], wire["name"])
+		}
+		if hint, ok := wire["source_id_hint"]; ok {
+			t.Fatalf("preview %s: source_id_hint = %s, want the key absent", spelled, hint)
+		}
+		if again := register(`{"node_uuid":"node","path":"` + spelled + `"}`); again != old {
+			t.Fatalf("registering %s again made model %d beside %d", spelled, again, old)
+		}
+	}
+	var local int64
+	if err := st.DB().Model(&store.Model{}).Where("source = ?", "local").Count(&local).Error; err != nil {
+		t.Fatal(err)
+	}
+	if local != 1 {
+		t.Fatalf("%d local models, want 1", local)
+	}
+
+	if _, err := st.RegisterNode("node-b", store.HashToken("token-b"), "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	h.previewLocalModel(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/models/local/preview", strings.NewReader(`{"node_uuid":"node-b","path":"`+path+`"}`)))
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"source_id":"Qwen/Qwen3-0.6B"`) {
+		t.Fatalf("preview on another node = %d %s, want the derived ID", recorder.Code, recorder.Body.String())
+	}
+}
