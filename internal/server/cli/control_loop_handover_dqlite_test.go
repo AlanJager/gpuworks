@@ -189,7 +189,8 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 //     before the event, and requires the download to land and the copy to
 //     land or end failed in a way one operator retry completes, one more
 //     allowed for each further leader change (inflightWork, retryAllowed);
-//   - then checks each row's work under the new leader (rowProbes).
+//   - then checks each row's work under the new leader (rowProbes), and
+//     that every live member exports its gateway traces (telemetryRow).
 //
 // Events and rows a known defect fails are not here: a lone leader without a
 // majority (two members down, a rolling restart) leaves a lost term's
@@ -200,8 +201,9 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 // Every cell this test runs must pass.
 //
 // Rows whose work this harness cannot drive (PD, multi-node, storage, Agent
-// upgrades, cloud providers, usage report) are not claimed here; a server
-// benchmark has its own test (TestAServerBenchmarkDoesNotOutliveTheMemberThatDroveIt).
+// upgrades, cloud providers, the usage report's daily delivery) are not
+// claimed here; a server benchmark has its own test
+// (TestAServerBenchmarkDoesNotOutliveTheMemberThatDroveIt).
 //
 // The matrix takes 10 to 20 minutes, so it has a tag of its own and the
 // clustered engine suite (make test-dqlite-engine) does not run it.
@@ -227,7 +229,7 @@ func TestEveryControllerHandsOverOnEveryWayLeadershipEnds(t *testing.T) {
 	if _, err := c.settled(t, map[uint]int{watched: 1}, 3*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	probes := c.rowProbes(model, watched)
+	probes := append(c.rowProbes(model, watched), c.telemetryRow(t, "handover-watched"))
 	for _, ev := range handoverEvents {
 		if !t.Run(ev.name, func(t *testing.T) { c.handover(t, ev, watched, probes) }) {
 			// A failed event can leave the cluster where the next one
@@ -261,6 +263,7 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 	}
 	ev.apply(t, c, leader)
 	next := c.leadership(t, nil, 3*time.Minute)
+	c.ledAt = time.Now()
 	t.Logf("%s leads after the event", next.name)
 	if ev.moves && next == leader {
 		c.dumpTerms(t)
