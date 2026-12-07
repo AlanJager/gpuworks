@@ -59,6 +59,14 @@ func (t *TenantStore) Deployment(id uint) (*Deployment, error) {
 	return &d, nil
 }
 
+// DeploymentsByServedName is the tenant's active deployments of served
+// name, newest first (Store.DeploymentsByServedName).
+func (t *TenantStore) DeploymentsByServedName(name string) ([]Deployment, error) {
+	var deployments []Deployment
+	err := t.deployments(t.db()).Where("served_name = ? AND desired_state = ?", name, DeployActive).Order("id desc").Find(&deployments).Error
+	return deployments, err
+}
+
 // ListInstances is the tenant's instances, newest first, in the order
 // InstancesForDeployment and InstancesForDeployments share.
 func (t *TenantStore) ListInstances() ([]Instance, error) {

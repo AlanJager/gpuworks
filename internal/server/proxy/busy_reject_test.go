@@ -513,7 +513,7 @@ func TestDeploymentsThatNeverRefuseForBusy(t *testing.T) {
 // A PD deployment's decode replicas are never judged busy.
 func TestPDDeploymentNeverRefusesForBusy(t *testing.T) {
 	rig := newBusyRig(t)
-	deps, ok := rig.p.routes.snapshot("two")
+	deps, ok := rig.p.routes.snapshot(store.DefaultTenantID, "two")
 	if !ok || len(deps) != 1 || len(deps[0].candidates) != 1 {
 		t.Fatalf("two is not routed: %v", deps)
 	}

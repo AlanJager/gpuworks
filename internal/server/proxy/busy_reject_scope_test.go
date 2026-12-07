@@ -101,7 +101,7 @@ func TestFullReplicaOrderedToSleepIsAsleepNotBusy(t *testing.T) {
 	if err := rig.st.OrderInstancesSleep(rig.deployments["two"], []string{"two-a"}, 1, proto.SleepModeWait); err != nil {
 		t.Fatal(err)
 	}
-	if deps, ok := rig.p.routes.snapshot("two"); !ok || len(deps) != 1 || len(deps[0].candidates) != 1 {
+	if deps, ok := rig.p.routes.snapshot(store.DefaultTenantID, "two"); !ok || len(deps) != 1 || len(deps[0].candidates) != 1 {
 		t.Fatal("the snapshot no longer routes two-a; the test needs it stale")
 	}
 	rec := rig.chat(key, "two", "", "reject")

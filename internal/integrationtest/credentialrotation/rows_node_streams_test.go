@@ -17,6 +17,7 @@ import (
 
 	agentterminal "gpuworks.ai/gpuworks/internal/agent/terminal"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // nodeStreamCut bounds how long after the token's regeneration answered a
@@ -142,7 +143,7 @@ func (w *world) rowLogtail() row {
 		return reader, nil, true
 	}
 	instance := func(t *testing.T) string {
-		serving, err := w.env.Store().DeploymentsByServedName("c1-rotated")
+		serving, err := w.env.Store().DeploymentsByServedName(store.DefaultTenantID, "c1-rotated")
 		if err != nil || len(serving) == 0 {
 			t.Fatalf("no active deployment serves c1-rotated: %v", err)
 		}

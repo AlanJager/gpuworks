@@ -303,6 +303,12 @@ type Sampling struct {
 type Caller struct {
 	APIKeyID uint
 	UserID   uint
+	// TenantID is the tenant the request acts in (ADR 0099 decision 4): its
+	// API key's, the signed-in account's on the playground, a batch's; 0
+	// for a request the gateway accepted without a key, which acts in the
+	// default tenant. The gateway routes the request only to that tenant's
+	// deployments, and its usage is that tenant's.
+	TenantID uint
 	Source   Source
 	// ReceivedMS is when the entry received the request, Unix milliseconds;
 	// zero when unknown (the gateway then uses its own dispatch time).

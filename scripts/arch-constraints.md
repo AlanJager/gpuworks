@@ -648,7 +648,6 @@ ADR 0099 第 3 步的第一组（部署、`DeletedDeployment`、实例与它们�
 - `catalog_package_references.go` `ReferencedCatalogPackageDigests`（c）：目录包回收读所有部署与实例引用的包。
 - `catalog_package_references_complete.go` `CompleteCatalogPackageReferences`（c）：同上，完整清单。
 - `deploy.go` `DeploymentEvents`（c）：诊断快照与监控按部署读事件。
-- `deploy.go` `DeploymentsByServedName`（c）：网关找不到路由时的回退，按服务名读；带租户的路由在第 5 步。
 - `deploy.go` `GetDeployment`（c）：调度、controller 与 API 按 id 读部署；API 按 id 读的处理器随会话带租户（ADR 0094 第 3 步）改到租户句柄。
 - `deploy.go` `HealthCheckedDeployments`（c）：健康检查器读所有开着检查的部署，经网关发请求。
 - `deploy.go` `InstanceByUUID`（c）：agent 上报、controller 与 API 按 uuid 读实例。

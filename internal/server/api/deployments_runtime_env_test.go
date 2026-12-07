@@ -92,7 +92,7 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 		if status != http.StatusBadRequest || out["code"] != messages.ErrorEnvHostAccessRefused || params["key"] != "NVIDIA_MOFED" {
 			t.Fatalf("create = %d %v", status, out)
 		}
-		if stored, err := st.DeploymentsByServedName("refused"); err != nil || len(stored) != 0 {
+		if stored, err := st.DeploymentsByServedName(store.DefaultTenantID, "refused"); err != nil || len(stored) != 0 {
 			t.Fatal("a refused create stored the deployment")
 		}
 		// A switch at its off value takes nothing; the notices refuse nothing.

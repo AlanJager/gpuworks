@@ -175,13 +175,15 @@ func (s *Store) ListDeployments() ([]Deployment, error) {
 	return ds, err
 }
 
-// DeploymentsByServedName returns active rollout candidates newest-first. A
-// served name is intentionally not a database unique key: a replacement may
-// be starting while the previous deployment is still serving traffic.
-func (s *Store) DeploymentsByServedName(name string) ([]Deployment, error) {
-	var deployments []Deployment
-	err := acrossTenants(s.db).db.Where("served_name = ? AND desired_state = ?", name, "active").Order("id desc").Find(&deployments).Error
-	return deployments, err
+// DeploymentsByServedName returns tenant's active rollout candidates for
+// served name, newest-first: the gateway's fallback when its route table
+// does not have the name, read through the tenant's handle by the
+// per-tenant served-name index (ADR 0099 decision 4). A served name of
+// another tenant has none. A served name is intentionally not a database
+// unique key: a replacement may be starting while the previous deployment
+// is still serving traffic.
+func (s *Store) DeploymentsByServedName(tenant TenantID, name string) ([]Deployment, error) {
+	return s.InTenant(tenant).DeploymentsByServedName(name)
 }
 
 func (s *Store) SetDeploymentRoutingPolicy(id uint, policy string) error {
