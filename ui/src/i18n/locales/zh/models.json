@@ -259,7 +259,8 @@
     "failed": "注册失败：{{detail}}",
     "fetchingMetadata": "正在从 {{source}} 读取模型元数据，可能需要十几秒。",
     "force": "仍然注册",
-    "openExisting": "打开已有模型"
+    "openExisting": "打开已有模型",
+    "useSuggestedID": "改为 {{id}}"
   },
   "download": {
     "title": "下载到… · {{name}}",

@@ -92,6 +92,8 @@ export interface LocalModelPreview {
   config_raw?: string;
   readme?: string;
   readme_truncated?: boolean;
+  /** Set when source_id is the directory name and one catalog repository has that name (params.repo). */
+  source_id_hint?: ProductMessage;
 }
 
 export interface URLModelPreview {

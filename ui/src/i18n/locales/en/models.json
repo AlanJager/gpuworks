@@ -259,7 +259,8 @@
     "failed": "Registration failed: {{detail}}",
     "fetchingMetadata": "Reading model metadata from {{source}}; this can take several seconds.",
     "force": "Register anyway",
-    "openExisting": "Open the existing model"
+    "openExisting": "Open the existing model",
+    "useSuggestedID": "Use {{id}}"
   },
   "download": {
     "title": "Download to… · {{name}}",

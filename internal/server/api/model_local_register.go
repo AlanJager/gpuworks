@@ -3,8 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -12,6 +13,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
@@ -36,6 +39,9 @@ type localModelPreview struct {
 	ConfigRaw       string                   `json:"config_raw,omitempty"`
 	README          string                   `json:"readme,omitempty"`
 	READMETruncated bool                     `json:"readme_truncated,omitempty"`
+	// SourceIDHint is set when SourceID fell back to the directory name and
+	// one catalog repository has that name (LOCAL_MODEL_ID_FROM_DIRECTORY_NAME).
+	SourceIDHint *dto.ProductMessage `json:"source_id_hint,omitempty"`
 }
 
 func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +72,8 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if nodeUUID == "" || path == "" {
 		return localModelPreview{}, nil, productError(ErrorLocalModelFieldsRequired, "node_uuid and path are required", nil)
 	}
-	if _, err := a.d.Store.NodeByUUID(nodeUUID); err != nil {
+	node, err := a.d.Store.NodeByUUID(nodeUUID)
+	if err != nil {
 		return localModelPreview{}, nil, err
 	}
 	inspection, err := a.inspectModelDir(ctx, nodeUUID, path, 0)
@@ -78,11 +85,54 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 		return localModelPreview{}, nil, err
 	}
 	dir := modelDirFromReport(inspection.Report)
-	sourceID := filepath.Base(filepath.Clean(path))
-	if sourceID == "." || sourceID == string(filepath.Separator) || sourceID == "" {
-		sourceID = path
+	sourceID, name, hint, err := a.localModelIdentity(node.ID, inspection.Path)
+	if err != nil {
+		return localModelPreview{}, nil, err
 	}
-	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: sourceID, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
+	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: name, SourceIDHint: hint, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
+}
+
+// localModelIdentity is the model ID and name a node's directory registers
+// under. A directory already registered as a local model is registered again
+// to refresh its metadata, so it keeps that model's ID and name, whatever the
+// rules would derive now (a directory registered before them has its
+// directory name); otherwise the rules decide (localDirectoryIdentity).
+func (a *apiHandlers) localModelIdentity(nodeID uint, path string) (sourceID, name string, hint *dto.ProductMessage, err error) {
+	existing, err := a.d.Store.LocalModelAtNodePath(nodeID, path)
+	switch {
+	case err == nil:
+		return existing.SourceID, existing.Name, nil, nil
+	case !errors.Is(err, store.ErrNotFound):
+		return "", "", nil, err
+	}
+	identity, hint, err := a.localDirectoryIdentity(path)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return identity.SourceID, identity.SourceID, hint, nil
+}
+
+// localDirectoryIdentity is the model ID a directory registers under, checked
+// against the catalog (inferencecatalog.LocalDirectoryIdentity), and the hint
+// that goes with an ID taken from the directory name alone.
+func (a *apiHandlers) localDirectoryIdentity(path string) (inferencecatalog.LocalIdentity, *dto.ProductMessage, error) {
+	modelIDs, err := a.d.Store.InferenceModelIDs()
+	if err != nil {
+		return inferencecatalog.LocalIdentity{}, nil, err
+	}
+	specs, err := a.d.Store.ListInferenceSpecWeightSources()
+	if err != nil {
+		return inferencecatalog.LocalIdentity{}, nil, err
+	}
+	identity := inferencecatalog.LocalDirectoryIdentity(path, inferencecatalog.KnownRepos(modelIDs, specs))
+	if identity.Suggestion == "" {
+		return identity, nil, nil
+	}
+	return identity, &dto.ProductMessage{
+		Code:    messages.ErrorLocalModelIDFromDirectoryName,
+		Params:  map[string]any{"directory": identity.SourceID, "repo": identity.Suggestion},
+		Message: fmt.Sprintf("The model ID is the directory name %s, which no template recognizes. The template library has %s; if this directory holds that model, change the model ID to it so deployments can recommend its templates.", identity.SourceID, identity.Suggestion),
+	}, nil
 }
 
 // modelDir is what a model directory on a node says about the model: its

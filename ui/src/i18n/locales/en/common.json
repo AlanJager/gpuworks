@@ -498,6 +498,7 @@
     "SETTING_REMOVED": "Setting “{{setting}}” has been removed.",
     "LOCAL_STORAGE_DISABLED": "Local storage is disabled, so new downloads or synchronization cannot start.",
     "LOCAL_MODEL_FIELDS_REQUIRED": "Select a node and enter a model path.",
+    "LOCAL_MODEL_ID_FROM_DIRECTORY_NAME": "The model ID is the directory name {{directory}}, which no template recognizes. The template library has {{repo}}; if this directory holds that model, change the model ID to it so deployments can recommend its templates.",
     "MODEL_PATH_REQUIRED": "Enter a model path.",
     "MODEL_FILE_PATH_OCCUPIED": "Path \"{{path}}\" in storage #{{storage_id}} is already used by model #{{model_id}}. Choose another storage.",
     "LOCAL_MODEL_METADATA_REFRESH": "Refresh local model metadata by registering its node path again.",
