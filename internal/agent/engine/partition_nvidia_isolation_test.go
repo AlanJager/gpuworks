@@ -151,3 +151,24 @@ func TestNvidiaSliceCacheIsRemovedWithItsInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A deployment that names another slice's cache in its own env gets neither
+// that path nor that file: the platform's path replaces it before the cache
+// mount is taken from the env, so the bind still carries only this slice's
+// own file.
+func TestNvidiaSliceCacheMountIgnoresADeploymentChosenCachePath(t *testing.T) {
+	e := nvidiaSliceEngine(t)
+	startNvidiaSlice(t, e, "instance-b")
+	ws := runtime.WorkloadSpec{Env: map[string]string{accelerator.DGPUEnvMemoryCache: "/gpuworks/cache/instance-b.cache"}}
+	ok, reason := e.applyPartition(context.Background(), &ws, proto.InstanceDesiredState{UUID: "instance-a", GPUIndexes: []int{0}, VRAMLimitBytes: 4 << 30, PartitionBackend: accelerator.BackendNVIDIALogical})
+	if !ok {
+		t.Fatal(reason)
+	}
+	if got := ws.Env[accelerator.DGPUEnvMemoryCache]; got != "/gpuworks/cache/instance-a.cache" {
+		t.Fatalf("cache env=%q, want the platform's own path", got)
+	}
+	got := guestEntries(t, ws.Mounts, accelerator.DGPUCacheTarget)
+	if len(got) != 1 || got["/gpuworks/cache/instance-a.cache"] != e.DGPUCachePath("instance-a") {
+		t.Fatalf("instance-a sees %v, want only its own cache", got)
+	}
+}
