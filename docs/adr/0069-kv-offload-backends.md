@@ -41,6 +41,6 @@ vLLM 的 KV 卸载目前只有平台原生的一种：内存层（`kv_offloading
 
 1. **`vllm/lmcache` 行的厂商白名单只留 NVIDIA。**
    - 原因：`LMCacheMPConnector` 由引擎进程从 `lmcache.integration.vllm.lmcache_mp_connector` 导入，这个模块必须装在推理镜像里。CUDA 的 vLLM runner 镜像随上游 base 预装 lmcache；昇腾的 runner 镜像都没有：`build/runner-images` 里没有一个 cann 档安装 lmcache 或其 NPU 适配，910B4 上用 `cann9.2-910b-vllm0.32.0rc1-r1` 实测 `import lmcache` 报 `ModuleNotFoundError`（GWKS-546）。白名单列着昇腾，部署表单就给昇腾卡显示 LMCache，评估与创建放行，实例启动后每次都以 `ModuleNotFoundError` 退出、被反复重建。最初把昇腾加进白名单时没有真机记录。
-   - 行为：白名单是表单（`kv_backends`）与目标校验共用的同一个谓词（决策 7），所以昇腾卡上不再出现 LMCache，评估、创建与启动返回已有的 `KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET`。不新增码，也不改 `accelerator` 里昇腾的功能声明：外部 KV 缓存的厂商门就是这张白名单（决策 7），从昇腾去掉 `FeatureExternalKVCache` 只会多出第二张厂商表，还会让昇腾成为部分支持的厂商，平台读不懂的命令随之被拒。
+   - 行为：白名单是表单（`kv_backends`）与目标校验共用的同一个谓词（决策 7），所以昇腾卡上不再出现 LMCache，评估、创建与启动返回已有的 `KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET`。不新增码，也不改 `accelerator` 里昇腾的功能声明。理由有两条：`FeatureExternalKVCache` 表示"任一外部后端"，不是 LMCache 一家，从昇腾去掉它会把今后真能在昇腾上跑的外部后端一并关掉；白名单按后端划分，本来就是外部后端的厂商门（决策 7），缺的是某个后端在某个厂商镜像里的组件，正该落在这一行上。`accelerator` 里"厂商未声明即拒绝、引擎自己会拒的功能不让厂商变成部分支持"的机制（GWKS-817 的 CPU 权重卸载）描述的是厂商对一项引擎功能的支持，这里不适用。
    - 存量：选了 LMCache 的昇腾部署下一次启动走同一个检查，被拒并带码。这些部署本来就起不来。
 2. **重新开放要有镜像和真机证据。** 某个昇腾镜像确实带上 LMCache 及其 NPU 适配，并按[接入一个新的加速卡厂商](../dev/add-accelerator-vendor.md)的评审规范在真机上跑通之后，才把昇腾加回来。如果只有部分镜像带，需要按镜像声明这项能力，那要先扩展 [ADR 0098](0098-kv-offload-capability-of-an-image.md)（它现在只约束原生后端，决策 3），不能直接把昇腾加回白名单。
