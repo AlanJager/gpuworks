@@ -36,9 +36,9 @@ Beyond the System One protocol, `/v1/systemone` uses these fields for audio and 
 
 | Field | Where | Meaning |
 |---|---|---|
-| `state` | request | Required by the protocol; may be an empty string. The runtime does not pass it to the model: the only state the model sees is each clip's id (`audio_0`, `audio_1`) and role. The Playground decision form sends only `state` and `questions`, so without `audios` the clips are read from a JSON `state.audios` |
+| `state` | request | Required by the protocol; may be an empty string. The runtime does not pass it to the model: the only state the model sees is each clip's id (`audio_0`, `audio_1`) and role. The Playground System One page sends uploaded clips via top-level `audios` (WAV only, up to 2 clips, at most 20 MiB per clip; duration is bounded by context `max_length`, returning `context_length_exceeded` when too long); without top-level `audios`, clips are also read from a JSON `state.audios` |
 | `audios` | request | 1–2 `data:audio/wav;base64,...` entries; a single string is accepted for one clip |
-| `audio_roles` | request, optional | One role per clip, as many as `audios`, and only the roles the model was trained with: `input`, `reference`, `comparison`; other values return 400. Defaults to `input` for one clip and `reference`, `comparison` for two, unlike the upstream SDK, which defaults to `input` for both |
+| `audio_roles` | request, optional | One role per clip, as many as `audios`, and only the roles the model was trained with: `input`, `reference`, `comparison`; other values return 400. Defaults to `input` for one clip and `reference`, `comparison` for two when omitted or left unmodified in Playground, unlike the upstream SDK, which defaults to `input` for both |
 | `questions.<id>.score_values` | request, optional, `score` only | One finite number per level, as many as `criteria`, strictly increasing in level order |
 | `mapped_score` | answer, only with `score_values` | `sum(probabilities[i] * score_values[i])` |
 | `score_mapping` | answer, only with `score_values` | The `values` used and the formula |

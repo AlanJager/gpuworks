@@ -2,6 +2,8 @@ package inferenceapi
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -25,6 +27,42 @@ type Example struct {
 	FollowUps []ExampleRequest `json:"follow_ups,omitempty"`
 	Curl      string           `json:"curl"`
 	Python    string           `json:"python"`
+}
+
+const (
+	// 200 samples of 8 kHz 8-bit mono unsigned PCM silence (25 ms; 244 bytes raw).
+	// Resampled to 16 kHz this yields 400 samples (> N_FFT/2 = 200 for 400-pt STFT)
+	// and 2 mel frames.
+	minimalWAVSampleCount = 200
+	placeholderWAVComment = "# Replace the placeholder data:audio/wav;base64,... entry with your own WAV audio.\n"
+)
+
+var exampleWAVDataURL = buildMinimalWAVDataURL(minimalWAVSampleCount)
+
+func minimalWAVDataURL() string {
+	return exampleWAVDataURL
+}
+
+func buildMinimalWAVDataURL(samples int) string {
+	const sampleRate = 8000
+	buf := make([]byte, 44+samples)
+	copy(buf[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(36+samples))
+	copy(buf[8:12], "WAVE")
+	copy(buf[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(buf[16:20], 16)
+	binary.LittleEndian.PutUint16(buf[20:22], 1) // PCM
+	binary.LittleEndian.PutUint16(buf[22:24], 1) // mono
+	binary.LittleEndian.PutUint32(buf[24:28], sampleRate)
+	binary.LittleEndian.PutUint32(buf[28:32], sampleRate)
+	binary.LittleEndian.PutUint16(buf[32:34], 1) // block align
+	binary.LittleEndian.PutUint16(buf[34:36], 8) // 8-bit unsigned PCM
+	copy(buf[36:40], "data")
+	binary.LittleEndian.PutUint32(buf[40:44], uint32(samples))
+	for i := 44; i < len(buf); i++ {
+		buf[i] = 0x80
+	}
+	return "data:audio/wav;base64," + base64.StdEncoding.EncodeToString(buf)
 }
 
 // BuildExample generates human-readable snippets from the same structured
@@ -110,21 +148,34 @@ func BuildExample(operation Operation, model string) (Example, error) {
 		request.Method = "GET"
 	case OperationDecide:
 		request.ContentType = "application/json"
-		request.Body = mustJSON(map[string]any{
-			"model": model,
-			"state": "Customer message: my order arrived broken and I want my money back today.",
-			"questions": map[string]any{
-				"refund": map[string]any{"type": "noul", "instructions": "Does the customer ask for a refund?"},
-				"topic": map[string]any{"type": "choice", "instructions": "What is the message about?", "criteria": map[string]any{
-					"billing": "Payments, refunds or invoices", "shipping": "Delivery or damaged goods", "account": "Login or profile", "other": "Anything else",
-				}},
-				"urgency": map[string]any{"type": "score", "instructions": "How urgent is the message?", "criteria": []string{"Not urgent", "Somewhat urgent", "Very urgent"}},
-			},
-		})
+		state := exampleText(operation, DecideExampleState, "Customer message: my order arrived broken and I want my money back today.")
+		var questions any = map[string]any{
+			"refund": map[string]any{"type": "noul", "instructions": "Does the customer ask for a refund?"},
+			"topic": map[string]any{"type": "choice", "instructions": "What is the message about?", "criteria": map[string]any{
+				"billing": "Payments, refunds or invoices", "shipping": "Delivery or damaged goods", "account": "Login or profile", "other": "Anything else",
+			}},
+			"urgency": map[string]any{"type": "score", "instructions": "How urgent is the message?", "criteria": []string{"Not urgent", "Somewhat urgent", "Very urgent"}},
+		}
+		if rawQuestions, ok := operation.ExampleInput[DecideExampleQuestions]; ok {
+			// Compact lexically into a json.RawMessage instead of decoding into a
+			// Go map so Choice criteria candidate ordering is preserved verbatim.
+			var compactQuestions bytes.Buffer
+			if err := json.Compact(&compactQuestions, []byte(rawQuestions)); err != nil {
+				return Example{}, err
+			}
+			questions = json.RawMessage(compactQuestions.Bytes())
+			if _, hasState := operation.ExampleInput[DecideExampleState]; !hasState {
+				state = ""
+			}
+		}
+		body, composeErr := ComposeRequest(operation, model, map[string]any{"state": state, "questions": questions}, exampleInputs(operation), nil)
+		if composeErr != nil {
+			return Example{}, composeErr
+		}
+		request.Body = body
 	default:
 		return Example{}, fmt.Errorf("unsupported operation %q", operation.Type)
 	}
-	request.Body = readableJSON(request.Body)
 	example := Example{Request: request}
 	definition, _ := Lookup(operation.Type)
 	if definition.Async != nil {
@@ -147,6 +198,23 @@ func exampleInputs(operation Operation) map[string]any {
 			continue
 		}
 		if !field.Required {
+			continue
+		}
+		if field.Multiple {
+			switch field.Kind {
+			case "audio":
+				values[field.Name] = []string{minimalWAVDataURL()}
+			case "image":
+				values[field.Name] = []string{"data:image/png;base64,AA=="}
+			case "file":
+				values[field.Name] = []string{"@fixture.bin"}
+			case "select":
+				if len(field.DefaultsByCount) > 0 && len(field.DefaultsByCount[0]) == 1 {
+					values[field.Name] = []string{field.DefaultsByCount[0][0]}
+				} else if len(field.Options) > 0 {
+					values[field.Name] = []string{field.Options[0]}
+				}
+			}
 			continue
 		}
 		switch field.Kind {
@@ -185,33 +253,6 @@ func formExample(body json.RawMessage) map[string]string {
 	return form
 }
 
-// readableJSON re-encodes a body without HTML escaping: a snippet meant to
-// be read and edited shows "<|plamo:op|>", not "\u003c|plamo:op|\u003e".
-func readableJSON(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return raw
-	}
-	var value any
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return raw
-	}
-	var out bytes.Buffer
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return raw
-	}
-	return json.RawMessage(bytes.TrimRight(out.Bytes(), "\n"))
-}
-
-func mustJSON(value any) json.RawMessage {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		panic(err)
-	}
-	return encoded
-}
-
 func expandLifecycleEndpoint(template, endpoint string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(template, "{endpoint}", endpoint), "{id}", "{id}")
 }
@@ -235,6 +276,9 @@ func renderCurl(example Example, model string) string {
 		}
 	}
 	result := strings.Join(lines, " \\\n")
+	if bytes.Contains(request.Body, []byte(exampleWAVDataURL)) {
+		result = placeholderWAVComment + result
+	}
 	if len(example.FollowUps) > 0 {
 		followUps := []string{"# Use the returned id for status, content, or cancellation:"}
 		for _, followUp := range example.FollowUps {
@@ -255,7 +299,11 @@ func renderPython(example Example, model string, definition Definition) string {
 			"print(ws.recv())", "ws.close()",
 		}, "\n")
 	}
-	lines := []string{"import os", "import requests", "", "base_url = os.environ[\"GPUWORKS_URL\"].rstrip(\"/\")", "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}"}
+	var lines []string
+	if bytes.Contains(request.Body, []byte(exampleWAVDataURL)) {
+		lines = append(lines, strings.TrimSuffix(placeholderWAVComment, "\n"))
+	}
+	lines = append(lines, "import os", "import requests", "", "base_url = os.environ[\"GPUWORKS_URL\"].rstrip(\"/\")", "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}")
 	if request.ContentType == "application/json" {
 		var pretty bytes.Buffer
 		if err := json.Indent(&pretty, request.Body, "", "    "); err != nil {
