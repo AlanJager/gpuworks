@@ -195,10 +195,9 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		// Admission comes first on either end: a member whose business is
 		// not ready neither serves nor forwards.
 		r.forward.local = memberServiceHandler(next, a, r.refusals)
+		// A generation's requests count in its closed member's request set;
+		// a single member has none (nil).
 		r.forward.admitted = r.admitted
-		if r.forward.admitted == nil {
-			r.forward.admitted = a.admittedRequests
-		}
 		r.forward.agents = newMemberAgentRelay(r.forward, a.hub)
 		r.forward.answers = a.memberAnswerer
 		r.forward.files = a.memberFileReceiver

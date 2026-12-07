@@ -9,10 +9,12 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -205,4 +207,103 @@ func TestAVerdictCloseDrainsAdmittedRequests(t *testing.T) {
 			t.Fatalf("the stop took %v, want the %v drain and no more than %v", elapsed, generationRequestDrain, memberBusinessStopTimeout)
 		}
 	})
+}
+
+// A request a follower forwards reaches the leader's generation through the
+// member route (serveForwarded), inside that generation's request set: it
+// holds the leader's drain open while it runs, a request forwarded after the
+// drain started never reaches the generation, and one the drain cuts before
+// its answer reaches the client as the coded 503.
+//
+//	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags dqlite,nosqlite3 -count=1 \
+//	  -run TestTheLeaderDrainsTheRequestsItsMembersForward ./internal/server/app
+func TestTheLeaderDrainsTheRequestsItsMembersForward(t *testing.T) {
+	var leaderRequests *generationRequests
+	c := newForwardClusterWith(t, func(m *forwardMember) {
+		m.forward.withoutReach = true
+		if m.id == 2 {
+			leaderRequests = newGenerationRequests(m.forward.refusals)
+			m.forward.admitted = func() *generationRequests { return leaderRequests }
+		}
+	}, 1, 2)
+	c.lead(2)
+	type answer struct {
+		status  int
+		refusal string
+		err     error
+	}
+	held := make(chan answer, 1)
+	go func() {
+		resp, err := http.Get(c.members[1].public.URL + "/hold")
+		if err != nil {
+			held <- answer{err: err}
+			return
+		}
+		_ = resp.Body.Close()
+		held <- answer{status: resp.StatusCode, refusal: resp.Header.Get(businessRefusalHeader)}
+	}()
+	select {
+	case r := <-c.members[2].seen:
+		if r.URL.Path != "/hold" {
+			t.Fatalf("the leader served %s first", r.URL.Path)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the forwarded request never reached the leader's generation")
+	}
+
+	leaderRequests.drain(time.Hour)
+	select {
+	case <-leaderRequests.idle:
+		t.Fatal("the leader's drain saw its generation idle while a forwarded request runs")
+	default:
+	}
+	status, _, header := forwardGet(t, c.members[1].public.URL+"/api/v1/nodes")
+	if status != http.StatusServiceUnavailable || header.Get(businessRefusalHeader) != refusalGenerationChanged || header.Get("Retry-After") == "" {
+		t.Fatalf("a request forwarded after the drain started: %d refusal %q Retry-After %q, want the coded 503",
+			status, header.Get(businessRefusalHeader), header.Get("Retry-After"))
+	}
+	if len(c.members[2].seen) != 0 {
+		t.Fatal("a request forwarded after the drain started reached the leader's generation")
+	}
+
+	// The drain's bound runs out: the forwarded request is cut before its
+	// answer began.
+	leaderRequests.cutNow()
+	select {
+	case a := <-held:
+		if a.err != nil || a.status != http.StatusServiceUnavailable || a.refusal != refusalGenerationChanged {
+			t.Fatalf("a forwarded request cut before its answer got %+v, want 503 %s", a, refusalGenerationChanged)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cut forwarded request never got an answer")
+	}
+	select {
+	case <-leaderRequests.idle:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cut forwarded request never left the leader's request set")
+	}
+}
+
+// The forwarder a generation's member handler builds counts forwarded
+// requests in the request set of the generation its closed member retains:
+// generationRuntime hands the generation the owner's accessor, which
+// memberRuntime.handler gives the forwarder. The generation App never
+// retains a generation, so its own accessor would count nothing.
+func TestAGenerationsForwarderUsesTheClosedMembersRequestSet(t *testing.T) {
+	m := newDrainMember(t, http.NotFoundHandler())
+	closedRuntime := &memberRuntime{refusals: newBusinessRefusals(), upgradeHold: newClusterUpgradeHold(nil),
+		certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}
+	runtime := closedRuntime.generationRuntime(nil, nil, false, &proofGrace{}, newBusinessHandlerGate(), m.closed.admittedRequests)
+	business := &App{store: m.closed.store, hub: hub.New(m.closed.store, nil)}
+	runtime.business = business
+	business.ha = runtime
+	business.memberHandler(http.NotFoundHandler())
+	switch {
+	case runtime.forward == nil || runtime.forward.admitted == nil:
+		t.Fatal("the generation's forwarder has no request set")
+	case business.admittedRequests() != nil:
+		t.Fatal("the generation App retains a generation of its own")
+	case runtime.forward.admitted() != m.generation.requests:
+		t.Fatal("the generation's forwarder does not count in the closed member's request set")
+	}
 }
