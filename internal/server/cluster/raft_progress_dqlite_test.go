@@ -50,15 +50,25 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 		return err == nil && len(members) == 3 && members[0].Role == "voter" && members[1].Role == "voter" && members[2].Role == "voter"
 	})
 	proof := settledQuorumProof(t, ctx, "first proof", dbs[0])
-	// The status report asks every member with one member's transport.
-	dial := func(ctx context.Context, address string) (net.Conn, error) {
-		return dialMember(ctx, fixtures[0].config.DialTLS, address)
+	// Each question goes over the member transport and checks that the
+	// answering endpoint holds the asked member's key. (OpenAuthorizedDatabase
+	// builds the member TLS itself; the fixture's config carries none.)
+	dials := make([]func(context.Context, string) (net.Conn, error), len(fixtures))
+	for i := range fixtures {
+		dials[i] = materialQuorumTLS(t, trust, policy, fixtures[i])
 	}
+	// last says what the latest check saw, for a wait that runs out.
+	var last string
+	defer func() {
+		if t.Failed() {
+			t.Logf("last progress check: %s", last)
+		}
+	}()
 	// ask returns an error only for the connection; an answer that is not
 	// the member's own, or a refusal (a helper without the progress patch),
 	// fails the test at once instead of being waited out.
 	ask := func(i int) (RaftProgress, error) {
-		p, err := ReadRaftProgress(ctx, dbs[i].Address, dbs[i].ID, dial)
+		p, err := ReadRaftProgress(ctx, dbs[i].Address, dbs[i].ID, dials[i])
 		var unusable *RaftProgressUnusable
 		var failure *ClusterFailure
 		switch {
@@ -86,11 +96,13 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 	conversionWait(t, ctx, "every member answers and the followers have applied what the leader committed", func() bool {
 		top, err := ask(leader)
 		if err != nil {
+			last = fmt.Sprintf("leader %d: %v", dbs[leader].ID, err)
 			return false
 		}
 		for i := range dbs {
 			p, err := ask(i)
 			if err != nil {
+				last = fmt.Sprintf("member %d: %v", dbs[i].ID, err)
 				return false
 			}
 			want := RaftStateFollower
@@ -98,6 +110,7 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 				want = RaftStateLeader
 			}
 			if p.State != want || p.Leader != dbs[leader].ID || p.Term != proof.Term || p.Applied < top.Commit {
+				last = fmt.Sprintf("member %d answered %+v; want state %s, leader %d, term %d, applied >= %d", dbs[i].ID, p, want, dbs[leader].ID, proof.Term, top.Commit)
 				return false
 			}
 		}
@@ -115,7 +128,7 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 		t.Fatal(err)
 	}
 	dbs[follower] = nil
-	if p, err := ReadRaftProgress(ctx, stopped.config.Address, before.ID, dial); err == nil || p != (RaftProgress{}) {
+	if p, err := ReadRaftProgress(ctx, stopped.config.Address, before.ID, dials[follower]); err == nil || p != (RaftProgress{}) {
 		t.Fatalf("a stopped member answered %+v err=%v", p, err)
 	}
 
@@ -152,8 +165,10 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 		p, err := ask(follower)
 		if err != nil {
 			// The node may not take questions for a moment after it starts.
+			last = fmt.Sprintf("restarted member %d: %v", before.ID, err)
 			return false
 		}
+		last = fmt.Sprintf("restarted member %d answered %+v; want applied >= %d as a follower of %d", before.ID, p, committed.Commit, dbs[leader].ID)
 		if len(seen) == 0 || seen[len(seen)-1] != p {
 			seen = append(seen, p)
 		}
