@@ -5,6 +5,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,6 +26,8 @@ type handoverInstance struct {
 	State        string `json:"state"`
 	ContainerID  string `json:"container_id"`
 	SleepLevel   int    `json:"sleep_level"`
+	DesiredSleep int    `json:"desired_sleep"`
+	APIPort      int    `json:"api_port"`
 	// Message and RuntimeFailure say why an instance failed; they are
 	// only reported.
 	Message        string          `json:"message"`
@@ -70,11 +73,19 @@ type fleet struct {
 
 // observe reads the instances and the agents' containers once and reports
 // every way they differ from want, the running replicas each deployment
-// should have: an instance not running, a deployment with more or fewer
+// should have (and the extra deployments theirs): an instance not running, a deployment with more or fewer
 // instances than wanted (a duplicate replica or a missing one), a container
 // no instance owns (an orphan), an instance with no container, or one
 // container started twice.
 func (c *handoverCluster) observe(want map[uint]int) (fleet, error) {
+	if len(c.extra) > 0 {
+		want = maps.Clone(want)
+		for id, n := range c.extra {
+			if _, ok := want[id]; !ok {
+				want[id] = n
+			}
+		}
+	}
 	instances, err := c.instances()
 	if err != nil {
 		return fleet{}, err
@@ -190,6 +201,7 @@ func (c *handoverCluster) handoverModel(t *testing.T) uint {
 		}
 		id = model.ID
 	}
+	c.handoverModelID = id
 	return id
 }
 

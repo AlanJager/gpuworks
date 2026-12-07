@@ -55,8 +55,31 @@ type handoverCluster struct {
 	// engine is the fake engine binary the agents' runtimes start.
 	engine string
 	// ledAt is when the test last saw a member lead with its term after
-	// an event; an upper bound of when the new leader took over.
+	// an event; an upper bound of when the new leader took over. led is
+	// closed at that moment, for work timed from it.
 	ledAt time.Time
+	led   chan struct{}
+	// extra are deployments besides the watched one that run through
+	// every event, with their replicas: every settled fleet counts them.
+	extra map[uint]int
+	// watched is the long-lived deployment every event scales; between
+	// events it runs one replica (steady).
+	watched uint
+	// handoverModelID is the model every deployment of the test serves.
+	handoverModelID uint
+	// sleeperOnce creates the deployment C3's in-flight order acts on.
+	sleeperOnce sync.Once
+	sleeperID   uint
+	// scheduledOnce creates the deployment C3's scheduled order acts on.
+	scheduledOnce sync.Once
+	scheduledID   uint
+	// file is the node file downloaded after an event.
+	file nodeFile
+	// armed are the in-flight rows' checks, in the order the rows began,
+	// that their work is still in flight just before the event (arm);
+	// notInFlight is what they found.
+	armed       []armedRow
+	notInFlight map[string]error
 }
 
 // handoverEntry forwards each TCP connection to the first member in order
