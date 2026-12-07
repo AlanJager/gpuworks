@@ -31,6 +31,9 @@ var Features = []Feature{FeatureEngineSleep, FeatureMultiNode, FeaturePD, Featur
 // for one on a card that lacks it, with its own error, instead of starting in
 // a state the platform cannot see. Leaving one of them out therefore does
 // not make a vendor's launch restrictions partial (RequiresKnownLaunchFeatures).
+// A feature joins this set only with evidence from real hardware that every
+// vendor leaving it out has an engine that fails the launch with its own
+// error; otherwise an unreadable command could start in that unseen state.
 var refusedByTheEngine = map[Feature]bool{FeatureCPUWeightOffload: true}
 
 // Supports reports whether a vendor's definition declares a feature. A vendor

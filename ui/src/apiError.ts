@@ -136,7 +136,7 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     params.reason = t(`slurmApplyNotApplicable.${reason}`, { defaultValue: reason });
   }
   if (error.code === "ACCELERATOR_FEATURE_UNSUPPORTED") {
-    return t("acceleratorFeature.unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
+    return t("acceleratorFeature:unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
   }
   if (error.code === "ACCELERATOR_RUNTIME_UNSUPPORTED") params.required = hostRequirement(params);
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);
