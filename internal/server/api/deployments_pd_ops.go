@@ -63,19 +63,8 @@ func (a *apiHandlers) updatePD(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next, err := a.scaling().ApplyPDUpdate(dep, placement.PD, planning.PDUpdate{Mode: req.Mode, Roles: req.Roles, KVLoadFailure: req.KVLoadFailure, Fallback: req.Fallback})
-	// The write happens only while the placement is still the one read and
-	// judged here; another write in between is answered as the replica
-	// count's is, to be read again and retried.
-	if errors.Is(err, store.ErrStateChanged) {
-		writeProductError(w, http.StatusConflict, ErrorReplicasChanged, "the replicas changed since the request was read; read them again", nil)
-		return
-	}
-	if errors.Is(err, store.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, err)
-		return
-	}
 	if err != nil {
-		writeScaleErr(w, err)
+		writePDUpdateErr(w, err)
 		return
 	}
 	roles := make([]string, 0, len(req.Roles))
@@ -94,4 +83,20 @@ func (a *apiHandlers) updatePD(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a.deploymentDTO(updated, true))
+}
+
+// writePDUpdateErr answers a PD update that was not written. The write
+// happens only while the placement is still the one read and judged
+// (store.SetDeploymentPlacement): another write in between is answered as
+// the replica count's is, to be read again and retried; a deployment
+// deleted in between is 404; anything else is the scaling's own answer.
+func writePDUpdateErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrStateChanged):
+		writeProductError(w, http.StatusConflict, ErrorReplicasChanged, "the replicas changed since the request was read; read them again", nil)
+	case errors.Is(err, store.ErrNotFound):
+		writeErr(w, http.StatusNotFound, err)
+	default:
+		writeScaleErr(w, err)
+	}
 }
