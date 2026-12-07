@@ -150,9 +150,9 @@ func TestStatusRaftProgressNeedsTheMemberTransport(t *testing.T) {
 	}
 }
 
-// The members are asked at once: two members that each wait for the other's
-// question to arrive both answer, which they could not if one were asked
-// after the other. A member that does not answer so costs one deadline.
+// The members are asked at once: three members that each wait until every
+// question has arrived all answer, which they could not if one were asked
+// after another. A member that does not answer so costs one deadline.
 func TestStatusAsksEveryMembersProgressAtOnce(t *testing.T) {
 	f := newStatusProofFixture(t)
 	f.leader.answer = func() []byte { return statusProofBody(f.proof(5)) }
@@ -182,5 +182,36 @@ func TestStatusAsksEveryMembersProgressAtOnce(t *testing.T) {
 		if !strings.Contains(text, "  "+id+" ") || strings.Contains(text, "unknown (timeout") {
 			t.Fatalf("member %s was not answered together with the others\n%s", id, text)
 		}
+	}
+}
+
+// A caller that has already given up does not make a member look slow, and a
+// caller's deadline shorter than the probe timeout is the bound a timeout
+// reports.
+func TestStatusRaftProgressFollowsTheCallersContext(t *testing.T) {
+	previous := statusProgressRead
+	t.Cleanup(func() { statusProgressRead = previous })
+	asked := 0
+	statusProgressRead = func(ctx context.Context, _ *tls.Config, _ string, _ uint64) (cluster.RaftProgress, error) {
+		asked++
+		<-ctx.Done()
+		return cluster.RaftProgress{}, ctx.Err()
+	}
+
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	p := askStatusProgress(gone, &tls.Config{}, "member", 2, 3*time.Second)
+	if p.known || p.unknown.Reason != ClusterProgressNotAsked || asked != 0 {
+		t.Fatalf("cancelled caller: progress %+v, asked %d; want not_asked without a question", p, asked)
+	}
+
+	short, cancelShort := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancelShort()
+	p = askStatusProgress(short, &tls.Config{}, "member", 2, 3*time.Second)
+	if p.known || p.unknown.Reason != ClusterProgressTimeout || asked != 1 {
+		t.Fatalf("short caller deadline: progress %+v, asked %d; want one question that timed out", p, asked)
+	}
+	if p.unknown.Within <= 0 || p.unknown.Within > 200*time.Millisecond {
+		t.Fatalf("reported bound %s, want the caller's 200ms deadline, not the 3s probe timeout", p.unknown.Within)
 	}
 }

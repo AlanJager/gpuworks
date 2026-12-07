@@ -232,7 +232,13 @@ func TestReadRaftProgressStopsWhenCancelled(t *testing.T) {
 		_, _ = io.Copy(io.Discard, server)
 	}()
 	ctx, cancel := context.WithCancel(t.Context())
-	go func() { <-read; cancel() }()
+	go func() {
+		select {
+		case <-read:
+			cancel()
+		case <-t.Context().Done():
+		}
+	}()
 	got, err := ReadRaftProgress(ctx, "node.example:9001", 11, func(context.Context, string) (net.Conn, error) { return client, nil })
 	if !errors.Is(err, context.Canceled) || got != (RaftProgress{}) {
 		t.Fatalf("progress = %+v err=%v", got, err)

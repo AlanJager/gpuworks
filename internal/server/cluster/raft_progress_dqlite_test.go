@@ -4,6 +4,7 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"testing"
@@ -53,8 +54,20 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 	dial := func(ctx context.Context, address string) (net.Conn, error) {
 		return dialMember(ctx, fixtures[0].config.DialTLS, address)
 	}
+	// ask returns an error only for the connection; an answer that is not
+	// the member's own, or a refusal (a helper without the progress patch),
+	// fails the test at once instead of being waited out.
 	ask := func(i int) (RaftProgress, error) {
-		return ReadRaftProgress(ctx, dbs[i].Address, dbs[i].ID, dial)
+		p, err := ReadRaftProgress(ctx, dbs[i].Address, dbs[i].ID, dial)
+		var unusable *RaftProgressUnusable
+		var failure *ClusterFailure
+		switch {
+		case errors.As(err, &failure):
+			t.Fatalf("member %d refused the progress question (is the helper built with raft-progress.patch?): %v", dbs[i].ID, err)
+		case errors.As(err, &unusable):
+			t.Fatalf("member %d: %v", dbs[i].ID, err)
+		}
+		return p, err
 	}
 	leader, follower := -1, -1
 	for i, db := range dbs {
@@ -69,8 +82,7 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 	}
 
 	// Every node answers for itself; the followers name the leader. A
-	// moment of another term or a failed handshake is waited out; an answer
-	// from another node or one applied beyond its commit index never is.
+	// moment of another term or a failed handshake is waited out.
 	conversionWait(t, ctx, "every member answers and the followers have applied what the leader committed", func() bool {
 		top, err := ask(leader)
 		if err != nil {
@@ -80,9 +92,6 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 			p, err := ask(i)
 			if err != nil {
 				return false
-			}
-			if p.ID != dbs[i].ID || p.Applied > p.Commit {
-				t.Fatalf("member %d answered %+v", dbs[i].ID, p)
 			}
 			want := RaftStateFollower
 			if i == leader {
@@ -144,9 +153,6 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 		if err != nil {
 			// The node may not take questions for a moment after it starts.
 			return false
-		}
-		if p.ID != before.ID || p.Applied > p.Commit {
-			t.Fatalf("restarted follower answered %+v", p)
 		}
 		if len(seen) == 0 || seen[len(seen)-1] != p {
 			seen = append(seen, p)

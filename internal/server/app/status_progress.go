@@ -76,9 +76,18 @@ func (s *clusterStatus) observeRaftProgress(ctx context.Context, cfg Config, tim
 }
 
 func askStatusProgress(ctx context.Context, transport *tls.Config, address string, id uint64, timeout time.Duration) statusProgress {
-	// The question is bounded by the probe timeout and by the cluster
-	// package's own limit, whichever is shorter.
+	// A caller that has already given up gets "not asked", not a timeout
+	// that no member caused.
+	if err := ctx.Err(); err != nil {
+		return statusProgress{unknown: ClusterRaftProgressUnknown{Reason: ClusterProgressNotAsked}, detail: err.Error()}
+	}
+	// The question is bounded by the probe timeout, the cluster package's
+	// own limit and the caller's deadline, whichever is shortest; that is
+	// the bound a timeout reports.
 	within := min(timeout, cluster.ClusterQuestionLimit)
+	if deadline, ok := ctx.Deadline(); ok {
+		within = min(within, time.Until(deadline).Round(time.Millisecond))
+	}
 	callCtx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	progress, err := statusProgressRead(callCtx, transport, address, id)
