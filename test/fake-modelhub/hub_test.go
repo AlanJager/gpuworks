@@ -74,7 +74,8 @@ func startHub(t *testing.T, lfsHost bool) (*httptest.Server, *hub, *lockedBuffer
 		t.Fatal(err)
 	}
 	log := &lockedBuffer{}
-	h := &hub{repos: repos, log: &accessLog{out: log}, tokens: map[string]bool{"hf_valid": true}}
+	// As if the LFS address had its own hostname, the CDN's case.
+	h := &hub{repos: repos, log: &accessLog{out: log}, tokens: map[string]bool{"hf_valid": true}, lfsRefusesAuth: true}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	if lfsHost {
@@ -409,9 +410,17 @@ func TestCommandLine(t *testing.T) {
 	if err := run([]string{"serve", "--root", t.TempDir()}, &out); err == nil || !strings.Contains(err.Error(), "no repository") {
 		t.Fatalf("serve on an empty root = %v, want it refused", err)
 	}
-	for _, args := range [][]string{{"serve", "--root", "x", "--rate-limit-kib", "-1"}, {"serve", "--root", "x", "--lfs-url", "http://cdn"}} {
-		if err := run(args, &out); err == nil {
-			t.Fatalf("run %v succeeded, want a usage error", args)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"serve", "--root", "x", "--rate-limit-kib", "-1"}, "must not be negative"},
+		{[]string{"serve", "--root", "x", "--lfs-url", "http://cdn"}, "needs --lfs-listen"},
+		{[]string{"serve", "--root", "x", "--lfs-listen", "0.0.0.0:0"}, "needs --lfs-url"},
+		{[]string{"serve", "--root", "x", "--lfs-listen", ":0"}, "needs --lfs-url"},
+	} {
+		if err := run(tc.args, &out); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("run %v = %v, want a usage error about %q", tc.args, err, tc.want)
 		}
 	}
 	root := t.TempDir()
@@ -500,5 +509,66 @@ func TestSnapshotOfLinksIsARepository(t *testing.T) {
 	original, _ := loadRepositories(seeded)
 	if linked := repos["acme/linked"]; linked == nil || len(linked.Files) != len(original[DefaultRepo].Files) || linked.Commit != original[DefaultRepo].Commit {
 		t.Fatalf("linked snapshot = %+v, want the seeded repository's files and commit", linked)
+	}
+
+	// A repository, or a whole organisation, that is itself a link.
+	if err := os.Symlink(dir, filepath.Join(root, "acme", "repo-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "acme"), filepath.Join(root, "org-link")); err != nil {
+		t.Fatal(err)
+	}
+	repos, err = loadRepositories(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"acme/repo-link", "org-link/linked", "org-link/repo-link"} {
+		if repo := repos[id]; repo == nil || repo.Commit != original[DefaultRepo].Commit {
+			t.Fatalf("%s = %+v, want the seeded repository", id, repo)
+		}
+	}
+}
+
+func TestLoginCrossesARedirectOnTheSameHostname(t *testing.T) {
+	root := t.TempDir()
+	if _, err := seed(root); err != nil {
+		t.Fatal(err)
+	}
+	repos, err := loadRepositories(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &hub{repos: repos, tokens: map[string]bool{"hf_valid": true}}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	lfs := httptest.NewServer(h)
+	t.Cleanup(lfs.Close)
+	h.lfsBase = lfs.URL
+	h.lfsRefusesAuth = otherHostname(strings.TrimPrefix(srv.URL, "http://"), h.lfsBase)
+	if h.lfsRefusesAuth {
+		t.Fatalf("%s and %s share a hostname", srv.URL, lfs.URL)
+	}
+	shard := repos[DefaultRepo].byPath["model-00001-of-00002.safetensors"]
+	// Go's client carries Authorization to the second port of the same
+	// hostname, as real clients do; the object is served regardless.
+	resp, body := get(t, srv.Client(), http.MethodGet, srv.URL+"/"+DefaultRepo+"/resolve/main/"+shard.Path, map[string]string{"Authorization": "Bearer hf_valid"})
+	if resp.StatusCode != http.StatusOK || int64(len(body)) != shard.Size {
+		t.Fatalf("authenticated LFS download = %d with %d bytes, want 200 with %d", resp.StatusCode, len(body), shard.Size)
+	}
+
+	for _, tc := range []struct {
+		listen, lfsBase string
+		other           bool
+	}{
+		{"127.0.0.1:8890", "http://127.0.0.1:8891", false},
+		{"Hub.test:8890", "http://hub.test:8891", false},
+		{"127.0.0.1:8890", "http://cdn.test:8891", true},
+		{"0.0.0.0:8890", "http://cdn.test:8891", true},
+		{":8890", "http://127.0.0.1:8891", true},
+		{"[::1]:8890", "http://[::1]:8891", false},
+	} {
+		if got := otherHostname(tc.listen, tc.lfsBase); got != tc.other {
+			t.Fatalf("otherHostname(%q, %q) = %v, want %v", tc.listen, tc.lfsBase, got, tc.other)
+		}
 	}
 }

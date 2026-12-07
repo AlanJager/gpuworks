@@ -26,6 +26,13 @@ type hub struct {
 	// as the Hub redirects them to its CDN's host; empty keeps them on the
 	// hub's own address.
 	lfsBase string
+	// lfsRefusesAuth makes LFS objects refuse a request carrying
+	// Authorization, as the CDN's signed URLs do. It holds only when the LFS
+	// address has another hostname than the hub: an HTTP client carries the
+	// header across a redirect to the same hostname (whatever the port) and
+	// drops it for another one, so on one hostname the real pair of sites
+	// never sees it.
+	lfsRefusesAuth bool
 	// tokens are the Hugging Face tokens taken as a login; any other
 	// Authorization is refused as the Hub refuses a bad token.
 	tokens map[string]bool

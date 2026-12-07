@@ -2,7 +2,7 @@
 
 A test-only stand-in for Hugging Face and ModelScope that a real-host test
 run points the platform at. It serves the model repositories under a
-directory, on one listener, for both sites. It is not part of any release
+directory, for both sites. It is not part of any release
 package.
 
 ```sh
@@ -19,7 +19,7 @@ architecture and size and `test/fake-engine` starts on it; it is not a model
 to infer with. Seeding a root that already holds it changes nothing.
 
 Any other repository is served too: lay it out as `<root>/<org>/<name>/`
-(a snapshot of a real model works, including a hub client's cache snapshot
+(a snapshot of a real model works, also as a link to one, including a hub client's cache snapshot
 whose files are links into its blob store). Each repository has one commit, derived
 from its files' contents; `serve` prints it at start, followed by
 `serving http://<address>`.
@@ -63,12 +63,16 @@ answers in its envelope with its own codes.
 
 An anonymous request is the default. `--tokens T1,T2` names the tokens taken
 as a Hugging Face login; any other `Authorization` gets the Hub's 401 for a bad
-token. LFS objects refuse a request carrying `Authorization` (400), as the
-CDN's signed URLs do.
+token. When LFS files are on another hostname (`--lfs-url`), LFS objects refuse
+a request carrying `Authorization` (400), as the CDN's signed URLs do; on the
+hub's own hostname a client carries the login across the redirect and they take
+it. The platform sends a token only over https, so `--tokens` is for clients
+that call the hub directly, not for registration or download through it.
 
 `--lfs-listen ADDR` serves LFS files on a second address and redirects to it,
 as the Hub redirects to its CDN's host; `--lfs-url URL` is how clients reach
-it when that is not `http://ADDR`. Without it the redirect stays on the hub's
+it when that is not `http://ADDR`, and is required when ADDR listens on every
+interface (`0.0.0.0:8892`). Without it the redirect stays on the hub's
 own address.
 
 `--rate-limit-kib N` caps each file response at N KiB/s, to keep downloads in

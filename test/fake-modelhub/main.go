@@ -18,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"sort"
@@ -80,6 +81,12 @@ func serve(args []string, stdout io.Writer) error {
 	if *lfsURL != "" && *lfsListen == "" {
 		return errors.New("serve: --lfs-url needs --lfs-listen")
 	}
+	if *lfsListen != "" && *lfsURL == "" {
+		// The redirect names this address, so it must be one a client can dial.
+		if host, _, err := net.SplitHostPort(*lfsListen); err != nil || host == "" || net.ParseIP(host).IsUnspecified() {
+			return errors.New("serve: --lfs-listen on every interface needs --lfs-url, the address clients reach it at")
+		}
+	}
 	repos, err := loadRepositories(*root)
 	if err != nil {
 		return err
@@ -117,6 +124,7 @@ func serve(args []string, stdout io.Writer) error {
 		if h.lfsBase == "" {
 			h.lfsBase = "http://" + lfsLn.Addr().String()
 		}
+		h.lfsRefusesAuth = otherHostname(*listen, h.lfsBase)
 		lfsSrv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 		servers = append(servers, lfsSrv)
 		go func() { _ = lfsSrv.Serve(lfsLn) }()
@@ -147,4 +155,22 @@ func serve(args []string, stdout io.Writer) error {
 		return err
 	}
 	return nil
+}
+
+// otherHostname reports whether the LFS base URL names another hostname than
+// the hub's listen address. A wildcard listen address has no hostname of its
+// own, so any named LFS host counts as another one.
+func otherHostname(listen, lfsBase string) bool {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		host = listen
+	}
+	u, err := url.Parse(lfsBase)
+	if err != nil {
+		return true
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		return true
+	}
+	return !strings.EqualFold(host, u.Hostname())
 }

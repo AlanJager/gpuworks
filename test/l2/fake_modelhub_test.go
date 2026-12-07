@@ -129,7 +129,7 @@ func startFakeModelHub(t *testing.T, bin, root string) (string, string) {
 	t.Helper()
 	// LFS files on a second listener, so downloads follow a redirect to
 	// another host as they do from the Hub to its CDN.
-	hub := exec.Command(bin, "serve", "--root", root, "--listen", "127.0.0.1:"+freePort(t), "--lfs-listen", "127.0.0.1:"+freePort(t))
+	hub := exec.Command(bin, "serve", "--root", root, "--listen", "127.0.0.1:0", "--lfs-listen", "127.0.0.1:0")
 	stdout, err := hub.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

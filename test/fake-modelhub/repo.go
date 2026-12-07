@@ -92,18 +92,25 @@ func loadRepositories(root string) (map[string]*repository, error) {
 	}
 	repos := map[string]*repository{}
 	for _, org := range orgs {
-		if !org.IsDir() || strings.HasPrefix(org.Name(), ".") {
+		orgDir := filepath.Join(root, org.Name())
+		if strings.HasPrefix(org.Name(), ".") || !isDir(orgDir, org) {
 			continue
 		}
-		names, err := os.ReadDir(filepath.Join(root, org.Name()))
+		names, err := os.ReadDir(orgDir)
 		if err != nil {
 			return nil, err
 		}
 		for _, name := range names {
-			if !name.IsDir() || strings.HasPrefix(name.Name(), ".") {
+			dir := filepath.Join(orgDir, name.Name())
+			if strings.HasPrefix(name.Name(), ".") || !isDir(dir, name) {
 				continue
 			}
-			repo, err := loadRepository(org.Name()+"/"+name.Name(), filepath.Join(root, org.Name(), name.Name()))
+			// A repository may be a link (to a hub client's cache
+			// snapshot, say): walk what it points at.
+			if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = resolved
+			}
+			repo, err := loadRepository(org.Name()+"/"+name.Name(), dir)
 			if err != nil {
 				return nil, err
 			}
@@ -116,6 +123,18 @@ func loadRepositories(root string) (map[string]*repository, error) {
 		return nil, fmt.Errorf("no repository under %s: lay one out as <root>/<org>/<name>/ or run the seed command", root)
 	}
 	return repos, nil
+}
+
+// isDir reports whether a directory entry is a directory, following a link.
+func isDir(path string, entry fs.DirEntry) bool {
+	if entry.IsDir() {
+		return true
+	}
+	if entry.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func loadRepository(id, dir string) (*repository, error) {
