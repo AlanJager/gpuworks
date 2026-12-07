@@ -143,10 +143,14 @@ func libvgpuComputeLimited(smLimitPct int) bool { return smLimitPct > 0 && smLim
 // dropped rather than lifting it: a per-card key wins over the global one
 // (CUDA_DEVICE_*_LIMIT_<i>), GPU_CORE_UTILIZATION_POLICY=DISABLE turns the
 // compute limiter off, and the shared-region path decides which limits are
-// read. Memory is always the platform's; compute only when it is limited.
+// read; CUDA_REDIRECT names the library HAMi-core resolves the CUDA driver
+// calls from, so a real libcuda there skips every limit. Memory is always
+// the platform's; compute only when it is limited. Checked against the
+// HAMi-core source the embedded library is built from (5496322): it reads
+// no other key that sets or lifts a limit.
 func libvgpuLimitKey(key string, smLimitPct int) bool {
 	switch {
-	case key == accelerator.DGPUEnvMemoryCache, key == accelerator.DGPUEnvMemoryLimit,
+	case key == accelerator.DGPUEnvMemoryCache, key == accelerator.DGPUEnvMemoryLimit, key == accelerator.DGPUEnvRedirect,
 		strings.HasPrefix(key, accelerator.DGPUEnvMemoryLimitPrefix):
 		return true
 	case key == accelerator.DGPUEnvSMLimit, strings.HasPrefix(key, accelerator.DGPUEnvSMLimit+"_"),

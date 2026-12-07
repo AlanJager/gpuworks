@@ -17,7 +17,8 @@ import (
 // a per-card key before the global one (CUDA_DEVICE_SM_LIMIT_<i>,
 // CUDA_DEVICE_MEMORY_LIMIT_<i>), turns the compute limiter off for
 // GPU_CORE_UTILIZATION_POLICY=DISABLE, and takes its shared region from
-// CUDA_DEVICE_MEMORY_SHARED_CACHE, so a deployment stating any of them
+// CUDA_DEVICE_MEMORY_SHARED_CACHE, and resolves the CUDA driver calls from
+// the library CUDA_REDIRECT names, so a deployment stating any of them
 // could lift what the platform set. Those keys are dropped from the
 // workload's environment; what the platform did not limit (here compute,
 // at 0 or 100 per cent) is the workload's own business (GWKS-889).
@@ -33,6 +34,7 @@ func TestADGPUInstanceRunsUnderThePlatformsLimitsOnly(t *testing.T) {
 		"CUDA_DEVICE_MEMORY_LIMIT_1":      "80g",
 		"CUDA_DEVICE_MEMORY_LIMIT_5":      "80g",
 		"CUDA_DEVICE_MEMORY_SHARED_CACHE": "/tmp/own.cache",
+		"CUDA_REDIRECT":                   "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
 		"OTHER":                           "kept",
 	}
 	partitioned := func(t *testing.T, smPct int) map[string]string {
@@ -84,7 +86,7 @@ func TestADGPUInstanceRunsUnderThePlatformsLimitsOnly(t *testing.T) {
 			t.Fatalf("without a compute limit: %s = %q, want the workload's %q", k, env[k], own[k])
 		}
 	}
-	for _, k := range []string{"CUDA_DEVICE_MEMORY_LIMIT", "CUDA_DEVICE_MEMORY_LIMIT_5"} {
+	for _, k := range []string{"CUDA_DEVICE_MEMORY_LIMIT", "CUDA_DEVICE_MEMORY_LIMIT_5", "CUDA_REDIRECT"} {
 		if v, ok := env[k]; ok {
 			t.Fatalf("without a compute limit: the workload's %s=%s is kept", k, v)
 		}
