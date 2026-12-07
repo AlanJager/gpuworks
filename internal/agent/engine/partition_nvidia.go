@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/agent/dgpucache"
@@ -74,6 +75,11 @@ func (nvidiaPartitionInjector) apply(e *Engine, _ context.Context, ws *agentrunt
 		agentruntime.Mount{Source: libHost, Target: libInContainer, ReadOnly: true},
 		agentruntime.Mount{Source: cacheHost, Target: accelerator.DGPUCacheTarget},
 	)
+	for k := range ws.Env {
+		if libvgpuLimitKey(k, spec.SMLimitPct) {
+			delete(ws.Env, k)
+		}
+	}
 	for k, v := range buildLibvgpuInjection(libInContainer, spec.UUID, accelerator.DGPUCacheTarget, len(spec.GPUIndexes), spec.VRAMLimitBytes, spec.SMLimitPct) {
 		ws.Env[k] = v
 	}
@@ -120,12 +126,38 @@ func buildLibvgpuInjection(libvgpuPath, instanceUUID, cacheDir string, gpuCount 
 	for i := 0; i < gpuCount; i++ {
 		env[accelerator.DGPUEnvMemoryLimitPrefix+strconv.Itoa(i)] = fmt.Sprintf("%d", vramLimitBytes)
 	}
-	if smLimitPct > 0 && smLimitPct < 100 {
+	if libvgpuComputeLimited(smLimitPct) {
 		// HAMi-core switches its limiter on by itself when it creates the
 		// shared region; the limit is the only thing it needs.
 		env[accelerator.DGPUEnvSMLimit] = strconv.Itoa(smLimitPct)
 	}
 	return env
+}
+
+// libvgpuComputeLimited reports whether the platform limits the instance's
+// compute; at 0 or 100 per cent it does not.
+func libvgpuComputeLimited(smLimitPct int) bool { return smLimitPct > 0 && smLimitPct < 100 }
+
+// libvgpuLimitKey reports whether HAMi-core reads key for a limit the
+// platform sets on this instance, so that the workload's own value is
+// dropped rather than lifting it: a per-card key wins over the global one
+// (CUDA_DEVICE_*_LIMIT_<i>), GPU_CORE_UTILIZATION_POLICY=DISABLE turns the
+// compute limiter off, and the shared-region path decides which limits are
+// read; CUDA_REDIRECT names the library HAMi-core resolves the CUDA driver
+// calls from, so a real libcuda there skips every limit. Memory is always
+// the platform's; compute only when it is limited. Checked against the
+// HAMi-core source the embedded library is built from (5496322): it reads
+// no other key that sets or lifts a limit.
+func libvgpuLimitKey(key string, smLimitPct int) bool {
+	switch {
+	case key == accelerator.DGPUEnvMemoryCache, key == accelerator.DGPUEnvMemoryLimit, key == accelerator.DGPUEnvRedirect,
+		strings.HasPrefix(key, accelerator.DGPUEnvMemoryLimitPrefix):
+		return true
+	case key == accelerator.DGPUEnvSMLimit, strings.HasPrefix(key, accelerator.DGPUEnvSMLimit+"_"),
+		key == accelerator.DGPUEnvSMPolicy:
+		return libvgpuComputeLimited(smLimitPct)
+	}
+	return false
 }
 
 // DGPUCachePath returns the agent-host libvgpu usage-cache path for an instance.
