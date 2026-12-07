@@ -26,12 +26,12 @@ import (
 // admitted peers with registered HTTPS origins. A receipt is committed
 // only after the receiver has returned its durable acknowledgement and a
 // separate authenticated read has verified the complete remote bytes.
-func replicateRequiredMaterials(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger) error {
-	return replicateRequiredMaterialsWithYield(ctx, dataDir, st, bundle, installedDigest, forceInstall, onChange, log, nil)
+func replicateRequiredMaterials(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, log *slog.Logger) error {
+	return replicateRequiredMaterialsWithYield(ctx, dataDir, st, bundle, installedDigest, forceInstall, log, nil)
 }
 
-func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger, beforeWarmBatch func(context.Context) error) error {
-	return replicateRequiredMaterialsObserving(ctx, dataDir, st, bundle, installedDigest, forceInstall, onChange, log, beforeWarmBatch, nil, nil)
+func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, log *slog.Logger, beforeWarmBatch func(context.Context) error) error {
+	return replicateRequiredMaterialsObserving(ctx, dataDir, st, bundle, installedDigest, forceInstall, log, beforeWarmBatch, nil, nil)
 }
 
 // replicateRequiredMaterialsObserving is a full pass that also hands its
@@ -40,14 +40,7 @@ func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st
 // onPublished once a new manifest of this member is committed as its
 // publication, before anything is installed on the peers. A pass whose
 // manifest is the one already published does not call it.
-func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger, beforeWarmBatch func(context.Context) error, onScan func(MaterialInventory), onPublished func()) error {
-	changed := false
-	markChanged := func() {
-		if !changed {
-			changed = true
-			onChange()
-		}
-	}
+func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, log *slog.Logger, beforeWarmBatch func(context.Context) error, onScan func(MaterialInventory), onPublished func()) error {
 	routeID, localKey, expected, members, err := materialSenderMembers(ctx, st, bundle)
 	if err != nil {
 		return err
@@ -101,15 +94,9 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 			// the current complete publication decides whether this is a new pointer.
 			published, publicationErr := st.MaterialManifestBySource(ctx, int64(routeID))
 			if publicationErr != nil && !errors.Is(publicationErr, gorm.ErrRecordNotFound) {
-				if !materialCheckpointContention(publicationErr) {
-					markChanged()
-				}
 				return publicationErr
 			}
 			newPublication := publicationErr != nil || published.SourceMemberID != int64(routeID) || published.ClusterID != expected.ClusterID || published.SourceKey != localKey || published.Digest != manifestDigest || published.Bytes != int64(len(manifestBytes))
-			if newPublication {
-				markChanged()
-			}
 			if err := st.PublishMaterialManifest(ctx, expected, routeID, localKey, manifestDigest, int64(len(manifestBytes)), verifiedPeers); err != nil {
 				return err
 			}
@@ -153,11 +140,11 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 			}
 			defer client.CloseIdleConnections()
 			// Early durable bytes are not a receipt, publication, or handoff.
-			manifestTransferred, err := ensureRemoteMaterialReplica(ctx, st, client, member.EnrollmentOrigin, manifestPath, manifestDigest, int64(len(manifestBytes)), member.ID, markChanged)
+			manifestTransferred, err := ensureRemoteMaterialReplica(ctx, st, client, member.EnrollmentOrigin, manifestPath, manifestDigest, int64(len(manifestBytes)), member.ID, nil)
 			if err != nil {
 				return fmt.Errorf("replicate manifest to member %d: %w", member.ID, err)
 			}
-			transferred, err := replicateMaterialInventoryToPeerWithYield(ctx, st, client, member, expected, localKey, files, local, markChanged, beforeWarmBatch)
+			transferred, err := replicateMaterialInventoryToPeerWithYield(ctx, st, client, member, expected, localKey, files, local, nil, beforeWarmBatch)
 			if err != nil {
 				return err
 			}
@@ -294,7 +281,7 @@ func ensureRemoteMaterialReplica(ctx context.Context, st *store.Store, client *h
 		}
 		if peerUnreachable(probeErr) {
 			// The peer answered nothing about the bytes it holds. Sending them
-			// again would report a change that did not happen.
+			// again would count as a transfer and force an installation.
 			return false, probeErr
 		}
 	}
