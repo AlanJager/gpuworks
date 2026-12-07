@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -26,18 +27,22 @@ type hub struct {
 	// as the Hub redirects them to its CDN's host; empty keeps them on the
 	// hub's own address.
 	lfsBase string
-	// lfsRefusesAuth makes LFS objects refuse a request carrying
-	// Authorization, as the CDN's signed URLs do. It holds only when the LFS
-	// address has another hostname than the hub: an HTTP client carries the
-	// header across a redirect to the same hostname (whatever the port) and
-	// drops it for another one, so on one hostname the real pair of sites
-	// never sees it.
-	lfsRefusesAuth bool
+	// reachedAt holds the hostnames LFS redirects were issued from. An HTTP
+	// client carries Authorization across a redirect to the same hostname
+	// (whatever the port) and drops it for another one, so an LFS object
+	// refuses a login only on a hostname no redirect came from: the CDN's
+	// case, where the Hub's signed URLs refuse one. Only the redirect counts,
+	// so a probe of the LFS address under its own name does not make it one.
+	reachedAt sync.Map
 	// tokens are the Hugging Face tokens taken as a login; any other
 	// Authorization is refused as the Hub refuses a bad token.
 	tokens map[string]bool
-	faults faultQueue
-	log    *accessLog
+	// private makes every Hugging Face repository need one of tokens, as a
+	// private repository does: without one it answers as a missing
+	// repository does.
+	private bool
+	faults  faultQueue
+	log     *accessLog
 }
 
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +79,8 @@ func (h *hub) route(w http.ResponseWriter, r *http.Request) {
 		h.modelScopeAPI(w, r, segs[3:])
 	case len(segs) >= 5 && segs[0] == "models" && segs[3] == "resolve":
 		h.modelScopeResolve(w, r, segs[1]+"/"+segs[2], segs[4], segs[5:])
+	case len(segs) == 2 && segs[0] == "api" && segs[1] == "whoami-v2":
+		h.hfWhoami(w, r)
 	case len(segs) >= 2 && segs[0] == "api" && segs[1] == "models":
 		h.hfAPI(w, r, segs[2:])
 	case len(segs) == 4 && segs[0] == "api" && (segs[1] == "organizations" || segs[1] == "users") && segs[3] == "avatar":
@@ -202,10 +209,19 @@ func (l *accessLog) write(r *http.Request, status int, bytes int64, took time.Du
 	}
 	line, _ := json.Marshal(map[string]any{
 		"time": time.Now().UTC().Format(time.RFC3339Nano), "remote": r.RemoteAddr,
-		"method": r.Method, "path": r.URL.Path, "query": r.URL.RawQuery, "range": r.Header.Get("Range"),
+		"method": r.Method, "host": r.Host, "path": r.URL.Path, "query": r.URL.RawQuery, "range": r.Header.Get("Range"),
+		"login":  r.Header.Get("Authorization") != "",
 		"status": status, "bytes": bytes, "ms": took.Milliseconds(),
 	})
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	_, _ = l.out.Write(append(line, '\n'))
+}
+
+// hostname is a Host header without its port, lower-cased.
+func hostname(host string) string {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	return strings.ToLower(strings.Trim(host, "[]"))
 }

@@ -37,7 +37,7 @@ func (h *hub) hfRepo(w http.ResponseWriter, r *http.Request, id string) *reposit
 		hfError(w, http.StatusUnauthorized, "", "Invalid credentials in Authorization header")
 		return nil
 	}
-	if repo, ok := h.repos[id]; ok {
+	if repo, ok := h.repos[id]; ok && (!h.private || auth != "") {
 		return repo
 	}
 	if auth == "" {
@@ -46,6 +46,25 @@ func (h *hub) hfRepo(w http.ResponseWriter, r *http.Request, id string) *reposit
 		hfError(w, http.StatusNotFound, "RepoNotFound", "Repository not found")
 	}
 	return nil
+}
+
+// hfWhoami answers /api/whoami-v2, where a client checks a token: the
+// account behind a token it takes, the Hub's 401 for any other.
+func (h *hub) hfWhoami(w http.ResponseWriter, r *http.Request) {
+	auth := r.Header.Get("Authorization")
+	token, bearer := strings.CutPrefix(auth, "Bearer ")
+	switch {
+	case auth == "":
+		hfError(w, http.StatusUnauthorized, "", "Invalid username or password.")
+	case !bearer || !h.tokens[token]:
+		hfError(w, http.StatusUnauthorized, "", "Invalid credentials in Authorization header")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"type": "user", "id": "000000000000000000000001", "name": "fake-user", "fullname": "Fake User",
+			"isPro": false, "orgs": []any{},
+			"auth": map[string]any{"type": "access_token", "accessToken": map[string]any{"displayName": "fake-modelhub", "role": "read"}},
+		})
+	}
 }
 
 // hfRevision accepts the default branch and the full commit id.
@@ -207,6 +226,7 @@ func (h *hub) hfResolve(w http.ResponseWriter, r *http.Request, id, revision str
 		if h.lfsBase != "" {
 			location = h.lfsBase + "/lfs-files/" + repo.ID + "/" + file.SHA256
 		}
+		h.reachedAt.Store(hostname(r.Host), true)
 		body := "Found. Redirecting to " + location
 		w.Header().Set("Location", location)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -221,10 +241,10 @@ func (h *hub) hfResolve(w http.ResponseWriter, r *http.Request, id, revision str
 }
 
 // lfsObject serves an LFS object by its digest, the redirect target above.
-// Like a CDN's signed URL it takes no Authorization when it is on another
-// hostname (see lfsRefusesAuth).
+// Like a CDN's signed URL it takes no Authorization on a hostname no
+// redirect came from (see reachedAt).
 func (h *hub) lfsObject(w http.ResponseWriter, r *http.Request, id, digest string) {
-	if h.lfsRefusesAuth && r.Header.Get("Authorization") != "" {
+	if _, hub := h.reachedAt.Load(hostname(r.Host)); !hub && r.Header.Get("Authorization") != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Only one auth mechanism allowed"})
 		return
 	}

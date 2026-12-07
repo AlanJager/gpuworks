@@ -74,8 +74,7 @@ func startHub(t *testing.T, lfsHost bool) (*httptest.Server, *hub, *lockedBuffer
 		t.Fatal(err)
 	}
 	log := &lockedBuffer{}
-	// As if the LFS address had its own hostname, the CDN's case.
-	h := &hub{repos: repos, log: &accessLog{out: log}, tokens: map[string]bool{"hf_valid": true}, lfsRefusesAuth: true}
+	h := &hub{repos: repos, log: &accessLog{out: log}, tokens: map[string]bool{"hf_valid": true}}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	if lfsHost {
@@ -221,6 +220,10 @@ func get(t *testing.T, client *http.Client, method, url string, header map[strin
 		t.Fatal(err)
 	}
 	for k, v := range header {
+		if k == "Host" {
+			req.Host = v
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	resp, err := client.Do(req)
@@ -276,12 +279,16 @@ func TestWireAnswers(t *testing.T) {
 		{"/nobody/missing/resolve/main/config.json", "", 401, "", `{"error":"Invalid username or password."}`},
 		{"/api/models/nobody/missing", "Bearer hf_valid", 404, "RepoNotFound", `{"error":"Repository not found"}`},
 		{"/api/models/" + DefaultRepo, "Bearer hf_wrong", 401, "", `{"error":"Invalid credentials in Authorization header"}`},
+		// An LFS object on a hostname the hub was not reached at, the CDN's.
 		{"/lfs-files/" + DefaultRepo + "/" + shard.SHA256, "Bearer hf_valid", 400, "", `{"error":"Only one auth mechanism allowed"}`},
 		{"/api/models/" + DefaultRepo + "/revision/v9", "", 404, "RevisionNotFound", `{"error":"Invalid rev id: v9"}`},
 	} {
 		header := map[string]string{}
 		if tc.auth != "" {
 			header["Authorization"] = tc.auth
+		}
+		if strings.HasPrefix(tc.url, "/lfs-files/") {
+			header["Host"] = "cdn.test"
 		}
 		resp, body := get(t, srv.Client(), http.MethodGet, srv.URL+tc.url, header)
 		if resp.StatusCode != tc.status || resp.Header.Get("X-Error-Code") != tc.code || string(body) != tc.body {
@@ -577,31 +584,11 @@ func TestLoginCrossesARedirectOnTheSameHostname(t *testing.T) {
 	lfs := httptest.NewServer(h)
 	t.Cleanup(lfs.Close)
 	h.lfsBase = lfs.URL
-	h.lfsRefusesAuth = otherHostname(strings.TrimPrefix(srv.URL, "http://"), h.lfsBase)
-	if h.lfsRefusesAuth {
-		t.Fatalf("%s and %s share a hostname", srv.URL, lfs.URL)
-	}
 	shard := repos[DefaultRepo].byPath["model-00001-of-00002.safetensors"]
 	// Go's client carries Authorization to the second port of the same
 	// hostname, as real clients do; the object is served regardless.
 	resp, body := get(t, srv.Client(), http.MethodGet, srv.URL+"/"+DefaultRepo+"/resolve/main/"+shard.Path, map[string]string{"Authorization": "Bearer hf_valid"})
 	if resp.StatusCode != http.StatusOK || int64(len(body)) != shard.Size {
 		t.Fatalf("authenticated LFS download = %d with %d bytes, want 200 with %d", resp.StatusCode, len(body), shard.Size)
-	}
-
-	for _, tc := range []struct {
-		listen, lfsBase string
-		other           bool
-	}{
-		{"127.0.0.1:8890", "http://127.0.0.1:8891", false},
-		{"Hub.test:8890", "http://hub.test:8891", false},
-		{"127.0.0.1:8890", "http://cdn.test:8891", true},
-		{"0.0.0.0:8890", "http://cdn.test:8891", true},
-		{":8890", "http://127.0.0.1:8891", true},
-		{"[::1]:8890", "http://[::1]:8891", false},
-	} {
-		if got := otherHostname(tc.listen, tc.lfsBase); got != tc.other {
-			t.Fatalf("otherHostname(%q, %q) = %v, want %v", tc.listen, tc.lfsBase, got, tc.other)
-		}
 	}
 }
