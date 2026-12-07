@@ -20,6 +20,15 @@ Set `FAKE_ENGINE_STARTUP_DELAY`, `FAKE_ENGINE_CRASH_ON_START`,
 reconcile/error paths. `--dialect vllm|sglang` is accepted for both CLI
 families; all arguments are recorded for assertions.
 
+Two debug switches force an error status on a running instance.
+`POST /debug/status-override?code=N` makes chat and text completions answer N.
+`POST /debug/health-override?code=N` makes `/health` answer N, which must be
+from 400 to 599. In both, `code=0` clears the switch and `GET` reads it back;
+a cleared health switch leaves `/health` as the engine started, so still 503
+under `FAKE_ENGINE_HEALTH_503=1`. The agent retires an awake engine whose
+`/health` has failed for 3 minutes in a row, so the health switch lets a test
+make an instance need recovery without killing the process.
+
 ## Generation fixture contract
 
 Both `POST /v1/chat/completions` and `POST /v1/completions` honor `stream`.
