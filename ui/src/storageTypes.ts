@@ -226,7 +226,23 @@ export interface StorageScanResult {
   complete: boolean;
 }
 
+/** One finding of a node directory's registration check (dto.ModelDirFinding):
+ * status fail refused the registration, warn is what a forced one went past. */
+export interface ModelDirFinding {
+  check: string;
+  status: "fail" | "warn";
+  path?: string;
+  detail?: string;
+}
+
+/** A deletion's answer: files_kept is set when the record went but the
+ * directory stayed, as it is no longer one model GPUWorks can confirm. */
+export interface ModelFilesDeleted {
+  files_kept?: boolean;
+}
+
 export interface StorageImportItem {
+  force?: boolean;
   rel_path: string;
   model_id?: number;
   source?: string;
@@ -238,6 +254,8 @@ export interface StorageImportItem {
 }
 
 export interface StorageImported {
+  /** What a forced import went past. */
+  registration_findings?: ModelDirFinding[];
   rel_path: string;
   model_id?: number;
   created?: boolean;
