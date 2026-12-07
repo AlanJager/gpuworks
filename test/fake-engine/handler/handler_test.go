@@ -163,6 +163,124 @@ func TestSharedHandlerStatusOverrideForcesChatCompletionsStatus(t *testing.T) {
 	}
 }
 
+// TestSharedHandlerHealthOverrideForcesHealthStatus proves the
+// /debug/health-override runtime toggle: unset, /health answers 200; a POSTed
+// code makes /health answer it until cleared with code=0, while chat keeps
+// answering; a code outside 400-599 and any other method are refused and leave
+// the override as it was.
+func TestSharedHandlerHealthOverrideForcesHealthStatus(t *testing.T) {
+	server := httptest.NewServer(New(Options{Model: "fake-model"}))
+	defer server.Close()
+	health := func() int {
+		t.Helper()
+		response, err := http.Get(server.URL + "/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	read := func() string {
+		t.Helper()
+		response, err := http.Get(server.URL + "/debug/health-override")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		response.Body.Close()
+		return string(body)
+	}
+	if got := health(); got != http.StatusOK {
+		t.Fatalf("/health before any override = %d, want 200", got)
+	}
+
+	set := post(t, server.URL+"/debug/health-override?code=503", "", strings.NewReader(""))
+	setBody, _ := io.ReadAll(set.Body)
+	set.Body.Close()
+	if set.StatusCode != http.StatusOK || string(setBody) != "{\"health_override\":503}\n" {
+		t.Fatalf("set override status=%d body=%q", set.StatusCode, setBody)
+	}
+	if got := health(); got != http.StatusServiceUnavailable {
+		t.Fatalf("/health with the override = %d, want 503", got)
+	}
+	chat := post(t, server.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"model":"fake-model","messages":[{"role":"user","content":"hi"}]}`))
+	chat.Body.Close()
+	if chat.StatusCode != http.StatusOK {
+		t.Fatalf("chat while /health is overridden = %d, want 200", chat.StatusCode)
+	}
+
+	for _, code := range []string{"200", "399", "600", "x", ""} {
+		refused := post(t, server.URL+"/debug/health-override?code="+code, "", strings.NewReader(""))
+		body, _ := io.ReadAll(refused.Body)
+		refused.Body.Close()
+		if refused.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "invalid_request_error") {
+			t.Fatalf("code=%q: status=%d body=%q, want 400 invalid_request_error", code, refused.StatusCode, body)
+		}
+	}
+	request, err := http.NewRequest(http.MethodDelete, server.URL+"/debug/health-override", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong.Body.Close()
+	if wrong.StatusCode != http.StatusMethodNotAllowed || wrong.Header.Get("Allow") != "GET, POST" {
+		t.Fatalf("DELETE status=%d Allow=%q, want 405 with GET, POST", wrong.StatusCode, wrong.Header.Get("Allow"))
+	}
+	if got := read(); got != "{\"health_override\":503}\n" {
+		t.Fatalf("GET override after refused requests = %q, want the still-set 503", got)
+	}
+
+	for _, code := range []int{400, 599} {
+		edge := post(t, fmt.Sprintf("%s/debug/health-override?code=%d", server.URL, code), "", strings.NewReader(""))
+		edge.Body.Close()
+		if got := health(); edge.StatusCode != http.StatusOK || got != code {
+			t.Fatalf("code=%d: set status=%d, /health=%d, want 200 and %d", code, edge.StatusCode, got, code)
+		}
+	}
+
+	cleared := post(t, server.URL+"/debug/health-override?code=0", "", strings.NewReader(""))
+	cleared.Body.Close()
+	if got := health(); got != http.StatusOK {
+		t.Fatalf("/health after clearing the override = %d, want 200", got)
+	}
+	if got := read(); got != "{\"health_override\":0}\n" {
+		t.Fatalf("GET override after clearing = %q, want 0", got)
+	}
+}
+
+// TestSharedHandlerHealthOverrideClearsBackToTheStartupHealth proves that
+// the override sits on top of FAKE_ENGINE_HEALTH_503: it replaces the startup
+// 503 while set, and clearing it returns /health to the startup 503, not 200.
+func TestSharedHandlerHealthOverrideClearsBackToTheStartupHealth(t *testing.T) {
+	server := httptest.NewServer(New(Options{Model: "fake-model", Health503: true}))
+	defer server.Close()
+	health := func() int {
+		t.Helper()
+		response, err := http.Get(server.URL + "/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	if got := health(); got != http.StatusServiceUnavailable {
+		t.Fatalf("/health at startup with Health503 = %d, want 503", got)
+	}
+	set := post(t, server.URL+"/debug/health-override?code=500", "", strings.NewReader(""))
+	set.Body.Close()
+	if got := health(); got != http.StatusInternalServerError {
+		t.Fatalf("/health with the override over Health503 = %d, want 500", got)
+	}
+	cleared := post(t, server.URL+"/debug/health-override?code=0", "", strings.NewReader(""))
+	cleared.Body.Close()
+	if got := health(); got != http.StatusServiceUnavailable {
+		t.Fatalf("/health after clearing over Health503 = %d, want the startup 503", got)
+	}
+}
+
 func TestSharedHandlerAsyncVideoLifecycle(t *testing.T) {
 	server := httptest.NewServer(New(Options{Model: "fake-model"}))
 	defer server.Close()
