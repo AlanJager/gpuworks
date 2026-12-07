@@ -216,6 +216,46 @@ func TestTenantGuardChecksBenchmarkCreatorsAndPoints(t *testing.T) {
 	refused(t, "a read of runs without the tenant", h.Where("name = ?", "d").Find(&[]BenchmarkRun{}).Error)
 }
 
+// A batch and a batch file are in the tenant of their account and of their
+// key, each 0 when there is none (ADR 0099 decisions 1 and 3).
+func TestTenantGuardChecksBatchAccountsAndKeys(t *testing.T) {
+	st := newTestStore(t)
+	first, second := probe(t, st)
+	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.CreateAPIKey("carol-key", carol.ID); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := second.ListAPIKeys()
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("tenant 2 keys = %+v (%v)", keys, err)
+	}
+	theirKey := keys[0].ID
+	at := time.Date(2026, 12, 8, 8, 0, 0, 0, time.UTC)
+	batch := func(id string, user, key uint) *Batch {
+		b := newBatchRow(id, user, at)
+		b.TenantID, b.APIKeyID = DefaultTenantID, key
+		return b
+	}
+	file := func(id string, user, key uint) *BatchFile {
+		return &BatchFile{ID: id, TenantID: DefaultTenantID, UserID: user, APIKeyID: key, Purpose: BatchFilePurposeInput, Filename: "in.jsonl", CreatedAt: at}
+	}
+	h := probeTenantGuard(first.db())
+	refused(t, "a batch of another tenant's account", h.Create(batch("batch_a", carol.ID, 0)).Error)
+	refused(t, "a batch sent with another tenant's key", h.Create(batch("batch_b", 0, theirKey)).Error)
+	refused(t, "a file of another tenant's account", h.Create(file("file-a", carol.ID, 0)).Error)
+	refused(t, "a file sent with another tenant's key", h.Create(file("file-b", 0, theirKey)).Error)
+	passed(t, "a batch of an account of the tenant", h.Create(batch("batch_c", dora.ID, 0)).Error)
+	passed(t, "a file of an account of the tenant", h.Create(file("file-c", dora.ID, 0)).Error)
+	passed(t, "a batch with no account or key", h.Create(batch("batch_d", 0, 0)).Error)
+}
+
 // A usage row is written in its handle's tenant, and an upsert adds to a row
 // only when its conflict target holds the tenant: without it the row it
 // updates could be another tenant's (ADR 0099 decision 3).

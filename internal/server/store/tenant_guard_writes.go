@@ -279,7 +279,9 @@ func upsertReason(st *gorm.Statement, table string, child tenantChildTable, isCh
 //   - an API key is in its owner's tenant, which it copies, and a key
 //     without an owner (the default key) is the default tenant's;
 //   - a benchmark run is in its creator's tenant, which it copies; a run
-//     no account created (created_by 0) is let through.
+//     no account created (created_by 0) is let through;
+//   - a batch or a batch file is in the tenant of its account (user_id)
+//     and of its key (api_key_id), each 0 when it has none.
 //
 // An owner with no account row is let through: accounts are never deleted,
 // and the tests' fixtures name owner 1 without making the account.
@@ -340,6 +342,27 @@ func rowOwnerReason(tx *gorm.DB, table string, row reflect.Value, want TenantID)
 		}
 		if found && tenant != want {
 			return fmt.Sprintf("an insert into benchmark_runs in tenant %d created by account %d of tenant %d", want, ids[0], tenant)
+		}
+	case "batches", "batch_files":
+		for _, owner := range []struct{ field, column, table, what string }{
+			{"UserID", "user_id", "users", "account"},
+			{"APIKeyID", "api_key_id", "api_keys", "key"},
+		} {
+			value, _ := rowValue(tx.Statement, row, owner.field, owner.column)
+			ids, ok := idValues(value)
+			if !ok || len(ids) != 1 {
+				return fmt.Sprintf("an insert into %s of a row whose %s cannot be read", table, owner.what)
+			}
+			if ids[0] == 0 {
+				continue
+			}
+			tenant, found, err := read("SELECT tenant_id FROM "+owner.table+" WHERE id = ?", ids[0])
+			if err != nil {
+				return fmt.Sprintf("reading the %s of a new row of %s: %s", owner.what, table, err)
+			}
+			if found && tenant != want {
+				return fmt.Sprintf("an insert into %s in tenant %d by %s %d of tenant %d", table, want, owner.what, ids[0], tenant)
+			}
 		}
 	case "instances":
 		dep, _ := rowValue(tx.Statement, row, "DeploymentID", "deployment_id")
