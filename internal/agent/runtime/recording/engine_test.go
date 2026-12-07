@@ -318,3 +318,135 @@ func TestGroupArgsAndDialect(t *testing.T) {
 		t.Fatalf("a callable launcher's dialect = %s, want the default sglang", got)
 	}
 }
+
+// Following a container's logs streams what its engine prints after the call,
+// each line once, and ends once the engine has ended and the rest was read;
+// a plain read is the last tail lines and ends at once. A stopped
+// container's logs stay readable until it is removed.
+func TestEngineLogsFollowLikeARuntime(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "engine.log")
+	if err := os.WriteFile(logPath, []byte("one\ntwo\nthree\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := New(filepath.Join(dir, "launch.json"))
+	proc := &engineProc{cmd: exec.Command("true"), log: logPath, done: make(chan struct{})}
+	d.engines[containerID("gpuworks-x")] = proc
+	d.running[containerID("gpuworks-x")] = true
+
+	plain, err := d.Logs(context.Background(), "gpuworks-x", false, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := io.ReadAll(plain); string(got) != "two\nthree\n" {
+		t.Fatalf("tail 2 = %q", got)
+	}
+
+	follow, err := d.Logs(context.Background(), "gpuworks-x", true, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := make(chan string, 16)
+	go func() {
+		data, _ := io.ReadAll(follow)
+		for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+			lines <- line
+		}
+		close(lines)
+	}()
+	time.Sleep(3 * logPoll)
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString("four\n")
+	time.Sleep(3 * logPoll)
+	_, _ = f.WriteString("five\n")
+	_ = f.Close()
+	select {
+	case line := <-lines:
+		t.Fatalf("the follower ended before the engine did (first line %q)", line)
+	case <-time.After(3 * logPoll):
+	}
+	close(proc.done)
+	var got []string
+	for line := range lines {
+		got = append(got, line)
+	}
+	if strings.Join(got, ",") != "three,four,five" {
+		t.Fatalf("followed lines = %v, want three, four, five once each", got)
+	}
+
+	// Closing a follower ends it while the engine still runs.
+	running := &engineProc{cmd: exec.Command("true"), log: logPath, done: make(chan struct{})}
+	d.engines[containerID("gpuworks-y")] = running
+	rc, err := d.Logs(context.Background(), "gpuworks-y", true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _, _ = io.ReadAll(rc); close(ended) }()
+	time.Sleep(2 * logPoll)
+	_ = rc.Close()
+	select {
+	case <-ended:
+	case <-time.After(time.Second):
+		t.Fatal("a closed follower kept reading")
+	}
+
+	if err := d.Stop(context.Background(), "gpuworks-x"); err != nil {
+		t.Fatal(err)
+	}
+	if rc, _ := d.Logs(context.Background(), "gpuworks-x", false, 1); rc == nil {
+		t.Fatal("no logs for a stopped container")
+	} else if data, _ := io.ReadAll(rc); string(data) != "five\n" {
+		t.Fatalf("a stopped container's last line = %q", data)
+	}
+	if err := d.Remove(context.Background(), "gpuworks-x"); err != nil {
+		t.Fatal(err)
+	}
+	rc, _ = d.Logs(context.Background(), "gpuworks-x", false, 1)
+	if data, _ := io.ReadAll(rc); len(data) != 0 {
+		t.Fatalf("a removed container still has logs: %q", data)
+	}
+}
+
+// The platform's manual multi-node draft holds one command per launch class;
+// each rank's fake engine is started from the command its container runs,
+// told apart by GPUWORKS_HEADLESS and GPUWORKS_NODE_RANK. Without them the
+// script is refused rather than guessed.
+func TestRankCommandPicksTheBranchTheRankRuns(t *testing.T) {
+	script := `set -eu
+case "1" in
+  0)
+    exec vllm serve /model --served-model-name qwen --host 127.0.0.1 --port 30000 --tensor-parallel-size 2 --distributed-executor-backend mp --nnodes 2 --node-rank 0 --master-addr 10.0.0.1 --master-port 29500
+    ;;
+  1)
+    exec vllm serve /model --tensor-parallel-size 2 --distributed-executor-backend mp --nnodes 2 --node-rank 1 --headless --master-addr 10.0.0.1 --master-port 29500
+    ;;
+esac`
+	head, err := rankCommand("c", script, map[string]string{"GPUWORKS_HEADLESS": "0", "GPUWORKS_NODE_RANK": "0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(groupArgs(head), " "); strings.Contains(got, "--headless") || !strings.Contains(got, "--node-rank 0") || !portFlag.MatchString(head) {
+		t.Fatalf("rank 0's command = %q, group args %q", head, got)
+	}
+	worker, err := rankCommand("c", script, map[string]string{"GPUWORKS_HEADLESS": "1", "GPUWORKS_NODE_RANK": "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(groupArgs(worker), " "); !strings.Contains(got, "--headless") || !strings.Contains(got, "--node-rank 1") {
+		t.Fatalf("rank 1's group args = %q", got)
+	}
+	if _, err := rankCommand("c", script, nil); err == nil || !strings.Contains(err.Error(), "cannot tell which one") {
+		t.Fatalf("an ambiguous script: %v", err)
+	}
+	argv := "vllm serve /model --nnodes 2 --node-rank 1 --headless"
+	if got, err := rankCommand("c", argv, nil); err != nil || got != argv {
+		t.Fatalf("one command = %q, %v", got, err)
+	}
+	if dialectOf("python3 -m vllm.entrypoints.openai.api_server --model /m --nnodes 2") != "vllm" {
+		t.Fatal("vLLM's module entrypoint read as SGLang")
+	}
+}

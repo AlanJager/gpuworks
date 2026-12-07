@@ -3,7 +3,6 @@ package recording
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,7 +41,7 @@ var (
 	// other command (a callable launcher) keeps the SGLang dialect the fake
 	// engine has always been started in.
 	sglangCommand = regexp.MustCompile(`(^|[\s/])sglang(\.launch_server|\s+serve)\b`)
-	vllmCommand   = regexp.MustCompile(`(^|[\s/])vllm\s+serve\b`)
+	vllmCommand   = regexp.MustCompile(`(^|[\s/])vllm(\s+serve\b|\.entrypoints\.)`)
 )
 
 // groupValueFlags are the flags a multi-node rank's fake engine is given
@@ -54,7 +53,7 @@ var groupValueFlags = []string{
 	"--distributed-executor-backend", "--data-parallel-backend",
 	"--dist-init-addr", "--nccl-init-addr", "--host",
 	"--tensor-parallel-size", "--pipeline-parallel-size", "--data-parallel-size",
-	"--tp-size", "--tp", "--pp-size", "--pp", "--dp-size", "--dp",
+	"--tp-size", "--tp", "--pp-size", "--dp-size", "--dp",
 	"-tp", "-pp", "-dp",
 }
 
@@ -112,11 +111,47 @@ func multiNode(command string) bool {
 	return match != nil && match[1] != "1"
 }
 
+// rankCommand is the one command of a launch this container runs. An engine
+// command is one argv. A manual multi-node script may hold one command per
+// launch class (the platform's draft branches on ${GPUWORKS_HEADLESS}); the
+// container runs the one whose --headless and --node-rank agree with its
+// GPUWORKS_HEADLESS and GPUWORKS_NODE_RANK. A script whose rank command
+// cannot be told apart is refused rather than guessed.
+func rankCommand(name, command string, env map[string]string) (string, error) {
+	var candidates []string
+	for _, line := range strings.Split(command, "\n") {
+		if multiNode(line) {
+			candidates = append(candidates, line)
+		}
+	}
+	if len(candidates) <= 1 {
+		return command, nil
+	}
+	headless, rank := env["GPUWORKS_HEADLESS"], env["GPUWORKS_NODE_RANK"]
+	var matching []string
+	for _, line := range candidates {
+		if headless != "" && groupBoolPatterns["--headless"].MatchString(line) != (headless == "1") {
+			continue
+		}
+		if match := groupValuePatterns["--node-rank"].FindStringSubmatch(line); rank != "" && match != nil && match[1] != rank {
+			continue
+		}
+		matching = append(matching, line)
+	}
+	if len(matching) != 1 {
+		return "", fmt.Errorf("recording runtime: %s's command holds %d multi-node engine commands and %d match GPUWORKS_HEADLESS=%q GPUWORKS_NODE_RANK=%q; cannot tell which one the rank runs", name, len(candidates), len(matching), headless, rank)
+	}
+	return matching[0], nil
+}
+
 // startEngineLocked starts the fake engine for a container. The command is
 // read as text: a manual command is one shell script, an engine command an
 // argv, and both name the port and served name as flags.
 func (d *Driver) startEngineLocked(id string, spec runtime.WorkloadSpec) error {
-	command := strings.Join(append(append([]string(nil), spec.Entrypoint...), spec.Cmd...), " ")
+	command, err := rankCommand(spec.Name, strings.Join(append(append([]string(nil), spec.Entrypoint...), spec.Cmd...), " "), spec.Env)
+	if err != nil {
+		return err
+	}
 	group := multiNode(command)
 	port := ""
 	if match := portFlag.FindStringSubmatch(command); match != nil {
@@ -154,7 +189,7 @@ func (d *Driver) startEngineLocked(id string, spec runtime.WorkloadSpec) error {
 	if group {
 		args = append(args, groupArgs(command)...)
 	}
-	d.stopEngineLocked(id)
+	d.forgetEngineLocked(id)
 	cmd := exec.Command(d.engineBin, args...)
 	proc := &engineProc{cmd: cmd, done: make(chan struct{})}
 	if dir := filepath.Dir(d.path); dir != "" {
@@ -206,10 +241,17 @@ func exitStatus(err error) int {
 	return exit.ExitCode()
 }
 
+// stopEngineLocked kills a container's fake engine. Its log stays, as a
+// stopped container's logs do, until the container is removed.
 func (d *Driver) stopEngineLocked(id string) {
 	if proc := d.engines[id]; proc != nil && proc.cmd.Process != nil && !proc.exited() {
 		_ = proc.cmd.Process.Kill()
 	}
+}
+
+// forgetEngineLocked kills a container's fake engine and drops it.
+func (d *Driver) forgetEngineLocked(id string) {
+	d.stopEngineLocked(id)
 	delete(d.engines, id)
 }
 
@@ -221,29 +263,4 @@ func (d *Driver) engineEndedLocked(id string) (int, bool) {
 		return 0, false
 	}
 	return proc.exitCode, true
-}
-
-// engineLog is what a container's fake engine printed, if it had one: the
-// last tail lines when tail is positive, as a runtime's logs --tail gives.
-func (d *Driver) engineLog(nameOrID string, tail int) io.ReadCloser {
-	d.mu.Lock()
-	proc := d.engines[containerID(nameOrID)]
-	d.mu.Unlock()
-	if proc == nil || proc.log == "" {
-		return nil
-	}
-	data, err := os.ReadFile(proc.log)
-	if err != nil {
-		return nil
-	}
-	if tail > 0 {
-		lines := strings.SplitAfter(string(data), "\n")
-		if lines[len(lines)-1] == "" {
-			lines = lines[:len(lines)-1]
-		}
-		if len(lines) > tail {
-			data = []byte(strings.Join(lines[len(lines)-tail:], ""))
-		}
-	}
-	return io.NopCloser(strings.NewReader(string(data)))
 }

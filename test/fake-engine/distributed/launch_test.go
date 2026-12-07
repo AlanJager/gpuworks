@@ -44,7 +44,7 @@ func TestParseReadsThePlatformsDistributedCommands(t *testing.T) {
 	}, {
 		name:    "sglang follower on port 0, alias spellings",
 		dialect: SGLang,
-		args:    strings.Fields("launch_server --model-path /model --tp 2 --pp-size 2 --port 0 --nnodes 2 --node-rank 1 --nccl-init-addr [fd00::1]:29500"),
+		args:    strings.Fields("launch_server --model-path /model --tp 2 --pipeline-parallel-size 2 --port 0 --nnodes 2 --node-rank 1 --nccl-init-addr [fd00::1]:29500"),
 		want:    Launch{Dialect: SGLang, NNodes: 2, NodeRank: 1, MasterAddr: "fd00::1", MasterPort: 29500, WorldSize: 4},
 	}}
 	for _, tc := range cases {
@@ -89,8 +89,11 @@ func TestParseRefusesWhatTheEngineRefuses(t *testing.T) {
 	}{
 		{"vllm nnodes not an int", VLLM, "serve /m --nnodes two", "argument --nnodes/-n: invalid int value: 'two'", 2},
 		{"vllm nnodes zero", VLLM, "serve /m --nnodes 0", "Input should be greater than or equal to 1", 1},
-		{"vllm negative rank", VLLM, "serve /m --nnodes 2 --node-rank -1", "Input should be greater than or equal to 0", 1},
-		{"vllm ray backend", VLLM, "serve /m --nnodes 2 --distributed-executor-backend ray", "nnodes > 1 can only be set when distributed executor backend is mp, uni or external_launcher.", 1},
+		{"vllm negative rank, one node", VLLM, "serve /m --node-rank -1", "Input should be greater than or equal to 0", 1},
+		{"vllm negative rank, two nodes", VLLM, "serve /m --nnodes 2 --node-rank -1 --tensor-parallel-size 2", "`--node-rank` must be between 0 and 1; got `--node-rank -1`", 1},
+		{"vllm world size checked before the backend", VLLM, "serve /m --nnodes 2 --distributed-executor-backend ray", "`--nnodes 2` must evenly divide the total world size (1)", 1},
+		{"vllm ray backend", VLLM, "serve /m --nnodes 2 --tensor-parallel-size 2 --distributed-executor-backend ray", "nnodes > 1 can only be set when distributed executor backend is mp, uni or external_launcher.", 1},
+		{"vllm api server count not an int", VLLM, "serve /m --nnodes 2 --node-rank 1 --headless --api-server-count x", "argument --api-server-count/-asc: invalid int value: 'x'", 2},
 		{"vllm ray dp backend", VLLM, "serve /m --nnodes 2 --data-parallel-backend ray", "`--nnodes 2` requires `--data-parallel-backend mp`", 1},
 		{"vllm world not divisible", VLLM, "serve /m --nnodes 2 --tensor-parallel-size 3", "`--nnodes 2` must evenly divide the total world size (3)", 1},
 		{"vllm rank out of range", VLLM, "serve /m --nnodes 2 --node-rank 2 --headless --tensor-parallel-size 2", "`--node-rank` must be between 0 and 1; got `--node-rank 2`", 1},
@@ -100,6 +103,7 @@ func TestParseRefusesWhatTheEngineRefuses(t *testing.T) {
 		{"vllm headless head", VLLM, "serve /m --nnodes 2 --node-rank 0 --headless --tensor-parallel-size 2", "headless rank 0", 1},
 		{"vllm single-node headless", VLLM, "serve /m --headless", "headless data-parallel engines", 1},
 		{"vllm data parallel across nodes", VLLM, "serve /m --nnodes 2 --data-parallel-size 2", "data parallelism across nodes", 1},
+		{"sglang ambiguous --pp", SGLang, "launch_server --model-path /m --nnodes 2 --tp-size 2 --pp 2 --dist-init-addr a:1", "ambiguous option: --pp", 2},
 		{"sglang vllm flag", SGLang, "launch_server --model-path /m --nnodes 2 --headless", "unrecognized arguments: --headless", 2},
 		{"sglang vllm master flag", SGLang, "launch_server --model-path /m --nnodes 2 --master-addr 10.0.0.1", "unrecognized arguments: --master-addr", 2},
 		{"sglang tp not divisible", SGLang, "launch_server --model-path /m --nnodes 2 --tp-size 3 --dist-init-addr a:1", "tp_size must be divisible by number of nodes", 1},

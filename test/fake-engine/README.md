@@ -108,13 +108,15 @@ reads it: vLLM's multiprocessing backend (`--distributed-executor-backend mp`,
 `127.0.0.1`, `--master-port` default 29501) or SGLang's (`--nnodes`,
 `--node-rank`, `--dist-init-addr`/`--nccl-init-addr host:port`). The dialect
 is `--dialect`, else SGLang for the `sglang` alias or a `launch_server` argv,
-else vLLM. What the engine refuses is refused with its words and status: a
-non-integer value (argparse, exit 2), a world size (`dp × pp × tp`) the node
-count does not divide, a rank outside the group, a backend other than mp,
-`--api-server-count` with `--headless`, data parallelism across nodes, vLLM's
-flags given to SGLang (exit 2). Shapes the platform never launches are refused
-as unmodelled rather than imitated: a vLLM rank above 0 without `--headless`,
-a headless rank 0, SGLang without `--dist-init-addr`.
+else vLLM. What the engine refuses is refused with its words and status, in
+its order: a non-integer value (argparse, exit 2); for vLLM a
+`--api-server-count` with `--headless`, a world size (`dp × pp × tp`) the node
+count does not divide, a rank outside the group, then a backend other than mp;
+for SGLang its abbreviation `--pp` (ambiguous, exit 2), vLLM's flags (exit 2),
+a `tp × pp` the node count does not divide and data parallelism across nodes.
+Shapes the platform never launches are refused as unmodelled rather than
+imitated: vLLM data parallelism across nodes, a vLLM rank above 0 without
+`--headless`, a headless rank 0, SGLang without `--dist-init-addr`.
 
 The ranks meet over TCP before anything serves. Rank 0 listens on the
 rendezvous port (vLLM's master port, SGLang's dist-init port) on every

@@ -124,7 +124,7 @@ func (d *Driver) Remove(_ context.Context, id string) error {
 	d.mu.Lock()
 	id = containerID(id)
 	delete(d.running, id)
-	d.stopEngineLocked(id)
+	d.forgetEngineLocked(id)
 	d.mu.Unlock()
 	return nil
 }
@@ -171,10 +171,12 @@ func (d *Driver) Status(_ context.Context, id string) (runtime.Status, error) {
 }
 
 // Logs is what the container's fake engine printed (its last tail lines when
-// tail is positive), or nothing for a container without one.
-func (d *Driver) Logs(_ context.Context, id string, _ bool, tail int) (io.ReadCloser, error) {
-	if log := d.engineLog(id, tail); log != nil {
-		return log, nil
+// tail is positive), or nothing for a container without one. Following, it
+// streams what the engine prints next until the engine ends, as a runtime's
+// logs --follow does.
+func (d *Driver) Logs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
+	if log, err := d.engineLog(ctx, id, follow, tail); log != nil || err != nil {
+		return log, err
 	}
 	return io.NopCloser(&emptyReader{}), nil
 }

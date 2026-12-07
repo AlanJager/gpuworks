@@ -28,18 +28,24 @@ const (
 )
 
 // Each engine's spellings of the parallel sizes, as its argument parser
-// accepts them. They are written out here rather than taken from the
-// platform's tables: the fixture stands for the engine, so a spelling the
-// platform gets wrong must not be accepted because the platform says so.
+// accepts them (vLLM's from arg_utils.py, SGLang's from its parallel argument
+// group). They are written out here rather than taken from the platform's
+// tables: the fixture stands for the engine, so a spelling the platform gets
+// wrong must not be accepted because the platform says so.
 var (
 	vllmTPFlags     = []string{"--tensor-parallel-size", "-tp"}
 	vllmPPFlags     = []string{"--pipeline-parallel-size", "-pp"}
 	vllmDPFlags     = []string{"--data-parallel-size", "-dp"}
 	vllmNNodesFlags = []string{"--nnodes", "-n"}
 	vllmRankFlags   = []string{"--node-rank", "-r"}
-	sglangTPFlags   = []string{"--tp-size", "--tp", "--tensor-parallel-size"}
-	sglangPPFlags   = []string{"--pp-size", "--pp", "--pipeline-parallel-size"}
-	sglangDPFlags   = []string{"--dp-size", "--dp", "--data-parallel-size"}
+	// SGLang declares --tp-size/--tensor-parallel-size and
+	// --dp-size/--data-parallel-size; --tp and --dp are the argument parser's
+	// unambiguous abbreviations of them. --pp is not accepted: it abbreviates
+	// several flags (--pp-size, --pp-max-micro-batch-size, ...), which
+	// argparse refuses.
+	sglangTPFlags = []string{"--tp-size", "--tp", "--tensor-parallel-size"}
+	sglangPPFlags = []string{"--pp-size", "--pipeline-parallel-size"}
+	sglangDPFlags = []string{"--dp-size", "--dp", "--data-parallel-size"}
 	sglangDistFlags = []string{"--dist-init-addr", "--nccl-init-addr"}
 	// vLLM-only multi-node flags SGLang's parser does not know.
 	vllmOnlyFlags = []string{"--headless", "--master-addr", "--master-port", "--distributed-executor-backend"}
@@ -103,6 +109,10 @@ func Parse(dialect string, args []string) (*Launch, error) {
 	return nil, fmt.Errorf("unknown dialect %q", dialect)
 }
 
+// parseVLLM checks a launch in the order vLLM does: the argument parser,
+// then `vllm serve`'s headless check, then EngineArgs.create_engine_config
+// (data-parallel backend, world size, rank range), then ParallelConfig's
+// field bounds and backend. The shapes the fixture does not model come last.
 func parseVLLM(args []string) (*Launch, error) {
 	nnodes, err := intFlag(args, vllmNNodesFlags, 1)
 	if err != nil {
@@ -112,6 +122,32 @@ func parseVLLM(args []string) (*Launch, error) {
 	if err != nil {
 		return nil, err
 	}
+	tp, pp, dp, err := sizes(args, vllmTPFlags, vllmPPFlags, vllmDPFlags)
+	if err != nil {
+		return nil, err
+	}
+	apiServers := 0
+	if raw := value(args, "--api-server-count", "-asc"); raw != "" {
+		if apiServers, err = strconv.Atoi(raw); err != nil {
+			return nil, usage("argument --api-server-count/-asc: invalid int value: '%s'", raw)
+		}
+	}
+	headless := hasFlag(args, "--headless")
+	if headless && apiServers > 0 {
+		return nil, fmt.Errorf("--api-server-count=%d cannot be used with --headless (no API servers are started in headless mode).", apiServers)
+	}
+	world := dp * pp * tp
+	if nnodes > 1 {
+		if dpb := value(args, "--data-parallel-backend", "-dpb"); dpb != "" && dpb != "mp" {
+			return nil, fmt.Errorf("Invalid data-parallel launch options: `--nnodes %d` requires `--data-parallel-backend mp`; got `--data-parallel-backend %s`. Use the MP backend or set `--nnodes 1`.", nnodes, dpb)
+		}
+		if world%nnodes != 0 {
+			return nil, fmt.Errorf("Invalid data-parallel launch options: `--nnodes %d` must evenly divide the total world size (%d). Adjust `--nnodes`, `--data-parallel-size`, `--pipeline-parallel-size`, `--tensor-parallel-size`, or `--prefill-context-parallel-size`.", nnodes, world)
+		}
+		if rank < 0 || rank >= nnodes {
+			return nil, fmt.Errorf("Invalid data-parallel launch options: `--node-rank` must be between 0 and %d; got `--node-rank %d`. Set it to this node's zero-based index.", nnodes-1, rank)
+		}
+	}
 	// ParallelConfig declares nnodes ge=1 and node_rank ge=0.
 	if nnodes < 1 {
 		return nil, fmt.Errorf("1 validation error for ParallelConfig\nnnodes\n  Input should be greater than or equal to 1 [input_value=%d]", nnodes)
@@ -119,7 +155,6 @@ func parseVLLM(args []string) (*Launch, error) {
 	if rank < 0 {
 		return nil, fmt.Errorf("1 validation error for ParallelConfig\nnode_rank\n  Input should be greater than or equal to 0 [input_value=%d]", rank)
 	}
-	headless := hasFlag(args, "--headless")
 	if nnodes == 1 {
 		if headless {
 			// Single-node --headless starts data-parallel engines that wait for
@@ -137,31 +172,11 @@ func parseVLLM(args []string) (*Launch, error) {
 	default:
 		return nil, fmt.Errorf("nnodes > 1 can only be set when distributed executor backend is mp, uni or external_launcher.")
 	}
-	if dpb := value(args, "--data-parallel-backend", "-dpb"); dpb != "" && dpb != "mp" {
-		return nil, fmt.Errorf("Invalid data-parallel launch options: `--nnodes %d` requires `--data-parallel-backend mp`; got `--data-parallel-backend %s`. Use the MP backend or set `--nnodes 1`.", nnodes, dpb)
-	}
-	tp, pp, dp, err := sizes(args, vllmTPFlags, vllmPPFlags, vllmDPFlags)
-	if err != nil {
-		return nil, err
-	}
-	world := dp * pp * tp
-	if world%nnodes != 0 {
-		return nil, fmt.Errorf("Invalid data-parallel launch options: `--nnodes %d` must evenly divide the total world size (%d). Adjust `--nnodes`, `--data-parallel-size`, `--pipeline-parallel-size`, `--tensor-parallel-size`, or `--prefill-context-parallel-size`.", nnodes, world)
-	}
-	if rank >= nnodes {
-		return nil, fmt.Errorf("Invalid data-parallel launch options: `--node-rank` must be between 0 and %d; got `--node-rank %d`. Set it to this node's zero-based index.", nnodes-1, rank)
-	}
-	if dp > 1 {
-		return nil, fmt.Errorf("fake-engine does not model data parallelism across nodes (--data-parallel-size %d with --nnodes %d)", dp, nnodes)
-	}
-	if headless {
-		if count := value(args, "--api-server-count", "-asc"); count != "" {
-			if n, convErr := strconv.Atoi(count); convErr == nil && n > 0 {
-				return nil, fmt.Errorf("--api-server-count=%d cannot be used with --headless (no API servers are started in headless mode).", n)
-			}
-		}
-	}
 	switch {
+	case dp > 1:
+		// vLLM runs data parallelism across nodes; the platform does not
+		// launch it and the fixture does not model it.
+		return nil, fmt.Errorf("fake-engine does not model data parallelism across nodes (--data-parallel-size %d with --nnodes %d)", dp, nnodes)
 	case rank > 0 && !headless:
 		// vLLM's multi-node recipe runs every rank but the first --headless;
 		// a second API server on a worker node is not something the fixture
@@ -187,6 +202,9 @@ func parseVLLM(args []string) (*Launch, error) {
 }
 
 func parseSGLang(args []string) (*Launch, error) {
+	if hasFlag(args, "--pp") || value(args, "--pp") != "" {
+		return nil, usage("launch_server.py: error: ambiguous option: --pp could match --pp-size, --pp-max-micro-batch-size, --pp-async-batch-depth")
+	}
 	for _, flag := range vllmOnlyFlags {
 		if hasFlag(args, flag) || value(args, flag) != "" {
 			return nil, usage("launch_server.py: error: unrecognized arguments: %s", flag)
