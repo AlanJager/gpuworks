@@ -234,8 +234,13 @@ func TestTheLeaderDrainsTheRequestsItsMembersForward(t *testing.T) {
 		err     error
 	}
 	held := make(chan answer, 1)
+	// A failure must not leave the held request open: the cluster's
+	// cleanup would wait for it.
+	holdCtx, release := context.WithCancel(context.Background())
+	t.Cleanup(release)
 	go func() {
-		resp, err := http.Get(c.members[1].public.URL + "/hold")
+		req, _ := http.NewRequestWithContext(holdCtx, http.MethodGet, c.members[1].public.URL+"/hold", nil)
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			held <- answer{err: err}
 			return
