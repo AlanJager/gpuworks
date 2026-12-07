@@ -1,6 +1,6 @@
 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication
 
-Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) proposed
+Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) proposed; addendum (2026-12-07, GWKS-865) accepted, implemented
 
 ## Background
 
@@ -132,11 +132,47 @@ When the inventory is listed these rows either get a negative verdict as "refere
 - Replication and negative verdicts for uploaded or fetched tokenizers (managed references, including the `engine:<directory>/tokenizer-fetched-*` the automatic source fetches for a server-origin load) are unchanged, and the two windows under "Trade-offs" remain.
 - New code `BENCHMARK_TOKENIZER_NOT_MANAGED` with en/zh copy. A caller that typed a server-local path that is not an existing managed file in this server's benchmark artifact directory gets 400 and uploads first instead.
 
-<!-- translation-source-sha256: f130eeb0b3699b031498ec15b15c6eb8623a57f38cde707b7bc0f943913fe7a5 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+## Addendum (2026-12-07): benchmark detail is a pending class, and the reference check judges each source on its own
+
+**Background.** On a three-member cluster, one ordinary benchmark (`load_origin=server`, `keep_detail` on) closed business on all three members for about 4.6 minutes, and the running benchmark failed with it (GWKS-865). What happened:
+
+1. Each time the leader finished a point, it wrote the detail file under its content name and then committed `detail_path` (ADR 0118 decision 4).
+2. The leader's next full pass published a manifest with the first two points' details and installed the files on the other members.
+3. The readiness proof checks references against each source's published manifest in turn and requires every `detail_path` in the database to appear in that manifest. The two followers had published their own manifests before the benchmark started, so those manifests did not list the two points, and the proofs of all three members failed at this step (`benchmark material reference is absent from the current manifest`).
+4. A follower that received the files lists them in its own manifest only at its own next full pass (one every 5 intervals). Until then its self-check took the extra detail as a negative verdict. Business came back only after both followers had republished.
+
+Step 2 of decision 5 already says benchmark detail becomes a pending class and that "this check changes together with it", but not how. This addendum implements step 2 for benchmark detail only and states how the reference check changes.
+
+13. **Benchmark detail (`benchmark-detail`) is a pending class.** Decisions 1 and 2 apply to benchmark detail as they do to model logos:
+    - **Listing.** A referenced detail with nothing at its path on this member is recorded as pending and left out; it is not missing. If the path is in this member's own published manifest, it is still a negative verdict: the source lost a file it published.
+    - **Source self-check.** When the current inventory differs from this member's published manifest only by added or removed benchmark-detail entries, that is work for the next full pass and does not close the member. This includes a follower that received a detail another source published and has not republished yet.
+
+14. **The reference check judges each source on its own: a detail reference a manifest does not list is pending for that source.** The receiver's confirmations (`materialize`, `installed`), the source's self-check and the readiness proof check each source's manifest in turn. A detail reference in the database that a manifest does not list says only that this source has not yet listed the file in its full pass; it is no conclusion about that manifest or this member's bytes, so it gives no negative verdict. Each source can list only the details it has received, so the judgement must be made per source; the check cannot require every manifest to list every reference in the database.
+    - **A detail the manifest lists keeps every check.** The bytes and digest, the canonical copy and the bytes installed at the consumer path (decision 3) are checked as before, and a manifest listing another class at that path closes the member as before.
+    - **A reference that still names another member's data directory (`still names another member's path`) closes the member as before, whether the manifest lists it or not.** This member cannot read the file at that path, the same as the second tokenizer window in the Trade-offs of the 2026-12-05 addendum.
+    - **The shape checks do not change here.** Checks on the row alone (whether the reference is already in cleaned form, whether it is a plain file name) change under decision 12 with GWKS-792 and stay as they are until then.
+    - **Other classes do not change.** The reference checks for benchmark inputs (managed tokenizers), offline images and catalog packages stay as they are; they remain the rest of step 2.
+
+**Trade-offs.**
+
+- **Judge absence per source, or compare the reference with the publication time.** Comparing times takes the row's time and the manifest's publication time from different members' clocks, and a follower's manifest cannot list a file it has not received even when it is published after the reference. Judging absence per source needs no time at all.
+- **Does treating absence as no verdict let a member that really lacks the file through?** No. Once some source's manifest lists the file, the proof checks this member's consumer path against that manifest (decisions 1 and 3), and a file this member published and lost is a negative verdict when it lists its inventory. A reference no source lists becomes a requirement only once the member that wrote it publishes it, which is decision 1.
+
+**Consequences.**
+
+- When the members share one data directory (the installed default), a `keep_detail` benchmark no longer closes members through its detail references. Until the writing member's next full pass, a new detail is only on that member; until a follower's own next full pass, its manifest does not list it. Neither window closes a member.
+- If a failover happens in that window, a detail the new leader has not received shows as `unavailable` in the report until the pass completes, as for model logos (the first item of this ADR's Consequences).
+- When the members' data directories differ, the writer records its own full path, and the other members still get `still names another member's path` and close, until ADR 0120 decision 2 moves to a location-independent reference; this addendum neither widens nor narrows that case.
+- A cluster backup on a member that does not hold a detail (not yet received, or lost) leaves it out of the archive and no longer refuses because of it; after a restore from that archive the detail shows as `unavailable`. This is as for model logos.
+- Deleting a benchmark still closes members, and this addendum does not change that: the delete endpoint removes the detail files after deleting the rows while those files are still in the sources' current published manifests, so this member's self-check and the other members' proofs reach a verdict on missing published bytes until every source republishes. This breaks the cleanup rule in this ADR's Consequences (a file still in any source's current published manifest must not be deleted) and is handled separately (GWKS-869).
+- The other classes of step 2 (benchmark inputs, offline images, catalog packages) do not change, and the last item of this ADR's Consequences still holds for them.
+
+<!-- translation-source-sha256: 7e5568ad0b180180e990bf986d4a6958886c501853c1bd42573f15a576dca9c1 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 <!-- translation-source-sha256: 8077c4bfee90d816c9b419d4eef8fd79c005638f2e9c726324a89d5564ae9fe0 ## Decision -->
 <!-- translation-source-sha256: a833e52955daccc0ec9e81a28eb970e70af3dff26220759f0ab236e87f2555e3 ## Trade-offs -->
 <!-- translation-source-sha256: 966e5aeed41fd6bab727d5645e1f9bb84ff7c4f74bc84da28223b626545b7495 ## Consequences -->
 <!-- translation-source-sha256: c54f9d4a5251175d511aff000e17d8819a7fbb90179b1a4643a2a0e2c61b4322 ## Addendum (2026-12-03): a member skipped during a publication is pending, and the receiver's refusals carry codes -->
 <!-- translation-source-sha256: dfa0994707f1933a742411b929e673a4baaa42bc153aa83840db6088f0c84152 ## Addendum (2026-12-04, ADR 0120): batch files and plugin packages are pending classes from the start -->
-<!-- translation-source-sha256: 2cb9d4f4a780d5d96aa4dca60617a55e7c10ef7c4fe89db9b12acdb42b7b8c3e ## Addendum (2026-12-05): of a benchmark's tokenizer references, only the managed kind is material -->
+<!-- translation-source-sha256: 2eb8e74b5236939a75d68af235f8f8939c1c99ba994e1d311d753f60a4110955 ## Addendum (2026-12-05): of a benchmark's tokenizer references, only the managed kind is material -->
+<!-- translation-source-sha256: c8b58ccc72314c2989a3a59b182b5f4bf79a15e083e528e5cefdc2b8b722de26 ## Addendum (2026-12-07): benchmark detail is a pending class, and the reference check judges each source on its own -->
