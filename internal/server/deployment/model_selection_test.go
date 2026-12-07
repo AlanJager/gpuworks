@@ -229,7 +229,7 @@ func TestTemplateUnrelatedModelIsRefusedWithStableCode(t *testing.T) {
 	}
 	evaluated := f.request()
 	evaluated.ModelID, evaluated.NodeUUID = local.ID, f.node.UUID
-	resp, err := f.h.Evaluate(context.Background(), dto.EvaluateRequest{DeployRequest: evaluated})
+	resp, err := f.h.Evaluate(context.Background(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: evaluated})
 	if err != nil || resp.OK || len(resp.Errors) != 1 || resp.Errors[0].Field != "model_id" || resp.Errors[0].Code != messages.ErrorTemplateModelMismatch {
 		t.Fatalf("evaluate = ok %t errors %+v, %v; want a model_id %s", resp.OK, resp.Errors, err, messages.ErrorTemplateModelMismatch)
 	}

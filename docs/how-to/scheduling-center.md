@@ -365,7 +365,7 @@ curl --fail-with-body -sS "$API_URL/api/v1/scheduling/yield-policies" \
 
 > 等待：batch 立即让出 GPU；shared 闲置 30 秒或本轮服务满 2 分钟后让出 GPU。之后在 gpu-1 上放置副本。
 
-原因的参数是 `node`、`holders`（每个占卡部署一项：`deployment`、`at_once`，不是立即让时还有 `idle_sec`，按时自动出让的还有 `max_serve_sec`，即它按什么条件把卡让给这个新部署）和 `instances`。占卡者睡下后副本自动放置、启动，不需要手动操作。要点：
+原因的参数是 `node`、`holders`（每个占卡部署一项：`deployment`、`at_once`，不是立即让时还有 `idle_sec`，按时自动出让的还有 `max_serve_sec`，即它按什么条件把卡让给这个新部署）和 `instances`；卡由所有租户共用，但只点名新部署所在租户的占卡部署与实例，别的租户的占卡部署只计数在 `other_tenants` 里（没有时不出现）。占卡者睡下后副本自动放置、启动，不需要手动操作。要点：
 
 - 部署表单的预览（`POST /api/v1/evaluate`）说的和控制器一样：放不下、但占卡者让卡就能放下时，预览的 `plan` 和自动放置逐节点的 `candidates[].reason` 同样是 `waiting_for_yield`；只因休眠者留着卡放不下时是 `reserved_for_sleepers`，不会笼统写成放不下。
 - 占卡者按[同一条让卡规则](../explanation/service-levels.md#让卡规则)休眠，用的是新部署的出让策略：新部署等级更高时，按时自动出让、随时出让的占卡者立即让；否则闲置满它的闲置时间才让；同为按时自动出让时，在这一轮服务满最长服务时间时让。
@@ -380,9 +380,9 @@ curl --fail-with-body -sS "$API_URL/api/v1/scheduling/yield-policies" \
 - `does_not_wait_for_yield`：新部署不自动出让，不等任何占卡者，而占卡的部署里有能共卡的（新部署改为能共卡的策略后它们就会让卡）。界面写成“gpu3 的 GPU 0 被 qwen3-asr（闲置自动出让）占用；本部署不自动出让，不会等占卡的部署让卡。为本部署开启休眠并选择能共卡的出让策略，即可等 qwen3-asr 按出让策略让卡。”
 - `held_by_non_yielding`：新部署能共卡，但占卡的部署里有不自动出让的，它不会把卡让给新部署。界面写成“gpu3 的 GPU 0, 1 被 shared（按时自动出让）、batch（不自动出让）占用；batch 不自动出让，不会把卡让给本部署。可以换一张卡，或为 batch 开启休眠并选择能共卡的出让策略。 其余占卡的部署会让卡：shared 闲置 30 秒或本轮服务满 2 分钟后让出 GPU。”
 
-两者的参数都是 `node`、`gpus`（它本来会用的卡）、`holders` 和 `blockers`，每项都有 `deployment` 与出让策略 `policy`：`blockers` 是不自动出让的占卡部署；`holders` 是其余的，在 `held_by_non_yielding` 里还带着与 `waiting_for_yield` 相同的让卡条件（`at_once`，或 `idle_sec` 与按时自动出让的 `max_serve_sec`）。即使占卡的部署都睡下也放不下时，仍是调度器原来的原因；新部署和占卡者都不自动出让时就是卡被占用，说法也不变。这两个原因只出现在预览里，控制器给真实副本记录原因时不做这次额外试算。
+两者的参数都是 `node`、`gpus`（它本来会用的卡）、`holders` 和 `blockers`，每项都有 `deployment` 与出让策略 `policy`，只列调用方租户的部署（别的租户占卡的部署只计数在 `other_tenants` 里）：`blockers` 是不自动出让的占卡部署；`holders` 是其余的，在 `held_by_non_yielding` 里还带着与 `waiting_for_yield` 相同的让卡条件（`at_once`，或 `idle_sec` 与按时自动出让的 `max_serve_sec`）。即使占卡的部署都睡下也放不下时，仍是调度器原来的原因；新部署和占卡者都不自动出让时就是卡被占用，说法也不变。这两个原因只出现在预览里，控制器给真实副本记录原因时不做这次额外试算。
 
-**休眠中的部署为请求唤醒留着卡。** 一个按出让策略共卡的部署睡着时，如果请求能唤醒它（部署可休眠，且这个实例的休眠不是上面说的保持休眠），不共卡的新部署（不自动出让）不会被放到它的卡上，免得请求来了它醒不回来。新部署只因为这个原因放不下时，**等待放置**里的原因是 `reserved_for_sleepers`，参数是 `node`、`gpus`（它本来会用的卡）和 `sleepers`（每项 `deployment`、`policy`，即休眠者的出让策略）。界面写成：
+**休眠中的部署为请求唤醒留着卡。** 一个按出让策略共卡的部署睡着时，如果请求能唤醒它（部署可休眠，且这个实例的休眠不是上面说的保持休眠），不共卡的新部署（不自动出让）不会被放到它的卡上，免得请求来了它醒不回来。新部署只因为这个原因放不下时，**等待放置**里的原因是 `reserved_for_sleepers`，参数是 `node`、`gpus`（它本来会用的卡）和 `sleepers`（每项 `deployment`、`policy`，即休眠者的出让策略；只列新部署所在租户的休眠者，别的租户的只计数在 `other_tenants` 里）。界面写成：
 
 > gpu3 的 GPU 0 为休眠中的 qwen3-asr（闲置自动出让）保留，供请求到达时唤醒；不自动出让的部署不会放到这些卡上。可以换一张卡，为本部署开启休眠并选择能共卡的出让策略，或手动休眠占卡的部署（手动休眠的部署不保留卡）。
 

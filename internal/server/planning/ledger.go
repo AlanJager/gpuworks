@@ -33,8 +33,12 @@ type EvictSuggestion struct {
 // enough GPU memory for the request. It returns every awake, sleepable instance
 // that the current preview can use to make room, or nil if sleeping would not
 // help. Instances already asleep are not candidates: their memory is already
-// released down to the residue, so sleeping them again frees nothing.
-func suggestEviction(st *store.Store, node *store.Node, req scheduler.Request, view ledgerView) []EvictSuggestion {
+// released down to the residue, so sleeping them again frees nothing. Nor are
+// the instances of tenants other than tenant, the launch's: the caller may
+// put to sleep only its own tenant's deployments, and another tenant's are
+// never named to it (ADR 0099 decision 7). The instance row states its
+// tenant, so they are skipped without a read.
+func suggestEviction(st *store.Store, node *store.Node, req scheduler.Request, view ledgerView, tenant store.TenantID) []EvictSuggestion {
 	insts, _ := st.InstancesForNode(node.ID)
 	_, _, archFamily, _ := nodeGPUProfile(node)
 	capacity := map[int]int64{}
@@ -46,7 +50,7 @@ func suggestEviction(st *store.Store, node *store.Node, req scheduler.Request, v
 	var sugg []EvictSuggestion
 	for i := range insts {
 		in := &insts[i]
-		if in.State != proto.InstRunning && in.State != proto.InstStarting || view.excludes(in) {
+		if in.State != proto.InstRunning && in.State != proto.InstStarting || view.excludes(in) || !SameTenant(in.TenantID, tenant) {
 			continue
 		}
 		dep, err := st.GetDeployment(in.DeploymentID)

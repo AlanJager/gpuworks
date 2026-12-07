@@ -35,10 +35,12 @@ const evaluateSchemaVersion = 1
 // Evaluate previews a create request for the deploy form: the launch it
 // assembles, where it would run and what it would fetch. A rule the form can
 // show beside a field is a field error in the preview (OK false); an error is
-// returned only when nothing about the draft can be previewed.
-func (s *Service) Evaluate(ctx context.Context, evaluateReq dto.EvaluateRequest) (dto.EvaluateResponse, error) {
+// returned only when nothing about the draft can be previewed. tenant is the
+// caller's: a refusal names only its deployments among the holders of the
+// cards (ADR 0099 decision 7).
+func (s *Service) Evaluate(ctx context.Context, tenant store.TenantID, evaluateReq dto.EvaluateRequest) (dto.EvaluateResponse, error) {
 	defaultPlacementMode(&evaluateReq.DeployRequest)
-	out := &evaluation{}
+	out := &evaluation{tenant: tenant}
 	s.evaluate(ctx, out, evaluateReq)
 	if out.err != nil {
 		return dto.EvaluateResponse{}, out.err
@@ -50,6 +52,8 @@ func (s *Service) Evaluate(ctx context.Context, evaluateReq dto.EvaluateRequest)
 // stopped it before a preview meant anything. Each step that answers returns
 // right after it.
 type evaluation struct {
+	// tenant is the caller's (Evaluate).
+	tenant       store.TenantID
 	resp         dto.EvaluateResponse
 	err          error
 	admissionErr error
