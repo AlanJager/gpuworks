@@ -244,8 +244,17 @@ func (d *Driver) PullImage(ctx context.Context, image string, onLine func(string
 	return d.cliPull(ctx, image, onLine)
 }
 
-// cliPull is `udocker pull`, used only with the native pipeline disabled.
+// cliPull is `udocker pull`, used only with the native pipeline disabled. It
+// runs the CLI directly rather than through udo, so it provisions the CLI the
+// same way first: under runveil nothing has needed it yet, and without it the
+// pull would start `python3 -m udocker` and fail with "No module named udocker".
 func (d *Driver) cliPull(ctx context.Context, image string, onLine func(string)) error {
+	if err := d.ensureCLI(ctx); err != nil {
+		return err
+	}
+	if !d.cliConfigured() {
+		return fmt.Errorf("udocker entry point is not configured")
+	}
 	if onLine != nil && d.offline {
 		onLine("udocker offline bundle detected; installation skipped")
 	}
