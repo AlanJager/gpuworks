@@ -9,15 +9,22 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-// try sends one API request through the first live member that answers
-// with want; any member forwards business to the leader.
-// The error, when no member does, holds every member's.
+// try sends one API request through the live members in order; any member
+// forwards business to the leader. The first answer is the one the caller
+// gets, unless it is a refusal a client may send again elsewhere: a member
+// falls through to the next only when it gave no answer at all (resendable)
+// or refused with a 503 that names why and when to ask again. A bare 503
+// (GWKS-799), a 5xx or any other status from one member is therefore never
+// hidden behind another member's success. The error holds every answer up
+// to the one that stopped it. Setup that should outlast any answer loops
+// over try (api, retrySetup).
 func (c *handoverCluster) try(method, path string, body any, want int, out any) error {
 	var errs []error
 	for _, m := range c.live() {
@@ -26,11 +33,26 @@ func (c *handoverCluster) try(method, path string, body any, want int, out any) 
 			return nil
 		}
 		errs = append(errs, err)
+		if !resendable(err) {
+			break
+		}
 	}
 	if len(errs) == 0 {
 		return errors.New("no member is live")
 	}
 	return errors.Join(errs...)
+}
+
+// resendable reports whether a request that got err from one member may be
+// sent to another: it got no answer at all (the member went or lost its
+// connection), or a 503 that names why it was refused and when to ask again.
+func resendable(err error) bool {
+	var status *handoverStatusError
+	if errors.As(err, &status) {
+		return status.code == http.StatusServiceUnavailable && status.refused
+	}
+	var transport *url.Error
+	return errors.As(err, &transport)
 }
 
 // handoverStatusError is a member's answer with a status other than the one
@@ -115,9 +137,9 @@ func onlyAnswered(err error, code int) bool {
 // retryUnavailable sends a request a cell is judged on, again for up to
 // bound while every member that answers refuses it with a reason and a time
 // to ask again (refusedOnly): a member still starting, or one that does not
-// lead. Any other answer, a 503 without a refusal reason among them, is the
-// answer the cell gets (GWKS-799: such a 503 does not tell a client it may
-// send again).
+// lead. Any other answer from any member, a 503 without a refusal reason
+// among them, is the answer the cell gets (try stops at it; GWKS-799: such
+// a 503 does not tell a client it may send again).
 func (c *handoverCluster) retryUnavailable(method, path string, body any, want int, out any, bound time.Duration) error {
 	for deadline := time.Now().Add(bound); ; time.Sleep(2 * time.Second) {
 		err := c.try(method, path, body, want, out)
@@ -197,13 +219,14 @@ func (c *handoverCluster) api(t *testing.T, method, path string, body any, want 
 }
 
 // noDataWithin is how soon a 503 without a refusal reason must be answered
-// for the round to have no data on the cell rather than fail it (rule 13).
+// for the round to have no data on the cell rather than fail it: too soon
+// to tell a request the event lost from one the member never served.
 const noDataWithin = 5 * time.Second
 
 // noData is a check's outcome when the round tells nothing about its cell:
 // the cell is neither passed nor failed, and the record says why.
 type noData struct{ err error }
 
-func (n noData) Error() string { return "NO-DATA (rule 13): " + n.err.Error() }
+func (n noData) Error() string { return "NO-DATA: " + n.err.Error() }
 
 func (n noData) Unwrap() error { return n.err }

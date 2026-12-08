@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -137,9 +138,11 @@ func (c *handoverCluster) standingUp(t *testing.T, row standingRow, id uint, bou
 	}
 }
 
-// retryChat sends one chat for served through the first live member that
-// answers, for up to bound: a member that has just started again may refuse
-// until its routes are in.
+// retryChat sends one chat for served through the live members in order,
+// for up to bound: a member that has just started again may refuse until
+// its routes are in. Only a refusal that names why and when to ask again,
+// or no answer at all, is sent again (resendable); any other answer from
+// any member is the one the cell gets, with the round's earlier answers.
 func (c *handoverCluster) retryChat(key, served string, bound time.Duration) error {
 	var errs []error
 	for deadline := time.Now().Add(bound); ; time.Sleep(time.Second) {
@@ -150,9 +153,12 @@ func (c *handoverCluster) retryChat(key, served string, bound time.Duration) err
 				return nil
 			}
 			errs = append(errs, err)
+			if !resendable(err) {
+				return fmt.Errorf("a chat for %s was answered, not refused with a reason: %w", served, errors.Join(errs...))
+			}
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("no member answered a chat for %s: %v", served, errs)
+			return fmt.Errorf("no member served a chat for %s within %s: %w", served, bound, errors.Join(errs...))
 		}
 	}
 }

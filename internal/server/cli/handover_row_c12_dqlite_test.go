@@ -205,7 +205,8 @@ func (c *handoverCluster) rentAcrossTheEvent(t *testing.T) func(t *testing.T) er
 			return errors.Join(fmt.Errorf("the rent of %s was answered, not refused with a reason: %w", name, result.err), leaked)
 		case status.code == http.StatusServiceUnavailable && status.took < noDataWithin:
 			// A 503 without a refusal reason answered within 5 s: this
-			// round has no data on the cell (rule 13), its record kept.
+			// round has no data on the cell (noDataWithin), its record
+			// kept.
 			return noData{fmt.Errorf("the rent of %s: %w", name, result.err)}
 		}
 		return fmt.Errorf("the rent of %s was answered, not refused with a reason: %w", name, result.err)

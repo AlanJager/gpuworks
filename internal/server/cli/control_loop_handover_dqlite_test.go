@@ -259,8 +259,8 @@ const handoverDrain = "drain"
 // without a majority keeps a lost term's workers past the drain limit,
 // GWKS-784). Each comes back with its fix.
 // Every cell this test runs must pass, except a round that tells nothing
-// about its cell: a 503 without a refusal reason answered within 5 s
-// (rule 13 of the matrix). Such a subtest passes and logs one line
+// about its cell: a 503 without a refusal reason answered within 5 s,
+// too soon to tell a lost request from one never served. Such a subtest passes and logs one line
 // "NO-DATA <row> <record>", the record holding the answer's status, time,
 // refusal reason, Retry-After and text; the cell is judged NO-DATA from
 // that line, neither passed nor failed.
