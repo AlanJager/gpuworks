@@ -333,7 +333,7 @@ func (f *memberForward) routeReadyForReopening() bool {
 	if leader == f.memberID() {
 		return true
 	}
-	reach := f.reach.Load()
+	reach := f.reach.current()
 	return reach != nil && reach.leader == leader && reach.failures == 0 && !reach.down
 }
 
