@@ -148,18 +148,31 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 
 On 2026-12-06, two H20-3e GPUs on the same host each served one TP1 instance. Both used the same vLLM build, official Qwen FP8 target weights, FP8 KV and FP8 QSA index cache. Each allowed 1,048,576 context tokens, eight concurrent sequences, 8,192 batched tokens and 0.88 GPU memory utilization. MTP proposed three tokens per step with index sharing. DFlash2 used BF16 draft weights and proposed seven tokens per step. Its 12-token QSA ring requires an attention block size divisible by 12, so the recipe sets `--block-size 2304`.
 
-The node-local `benchmark-a-fixed.py` client sent identical random text and checked each prompt hash and the actual token counts. Each case had one warm-up and two measured rounds. All 52 measured requests per method succeeded with prefix caching enabled and zero hits. TTFT and TPOT are request means. Output throughput includes prefill and waiting time.
+The node-local `benchmark-a-fixed.py` client sent identical random text and checked each prompt hash and the actual token counts. Each case had one warm-up and two measured rounds. All 52 measured requests per method succeeded with prefix caching enabled and zero hits.
 
-| Input tokens | Output tokens | Concurrency | MTP TTFT (s) | DFlash2 TTFT (s) | MTP TPOT (ms) | DFlash2 TPOT (ms) | MTP output (tok/s) | DFlash2 output (tok/s) | Throughput change |
+**Output throughput** is the per-request decode rate, calculated as `1000 / mean TPOT (ms)`. A request's TPOT divides the time from its first to last output token by the output count minus one. The table uses the mean across requests and converts it to tok/s before rounding. TTFT is also a request mean.
+
+| Input tokens | Output tokens | Concurrency | MTP TTFT (s) | DFlash2 TTFT (s) | MTP TPOT (ms) | DFlash2 TPOT (ms) | MTP output throughput (tok/s) | DFlash2 output throughput (tok/s) | Output throughput change |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 100000 | 220 | 1 | 5.62 | 5.49 | 2.63 | 2.31 | 35.49 | 36.70 | +3.40% |
-| 100000 | 220 | 4 | 14.56 | 14.01 | 41.53 | 39.41 | 36.99 | 38.60 | +4.37% |
-| 100000 | 220 | 8 | 26.31 | 25.24 | 91.37 | 81.31 | 37.24 | 38.90 | +4.45% |
-| 200000 | 220 | 1 | 11.47 | 11.14 | 2.79 | 2.59 | 18.21 | 18.79 | +3.18% |
-| 200000 | 220 | 4 | 29.46 | 28.37 | 81.91 | 73.84 | 18.43 | 19.15 | +3.93% |
-| 200000 | 220 | 8 | 53.67 | 51.26 | 122.48 | 108.76 | 18.34 | 19.20 | +4.66% |
+| 100000 | 220 | 1 | 5.62 | 5.49 | 2.63 | 2.31 | 380.39 | 433.17 | +13.88% |
+| 100000 | 220 | 4 | 14.56 | 14.01 | 41.53 | 39.41 | 24.08 | 25.37 | +5.37% |
+| 100000 | 220 | 8 | 26.31 | 25.24 | 91.37 | 81.31 | 10.94 | 12.30 | +12.37% |
+| 200000 | 220 | 1 | 11.47 | 11.14 | 2.79 | 2.59 | 358.52 | 385.87 | +7.63% |
+| 200000 | 220 | 4 | 29.46 | 28.37 | 81.91 | 73.84 | 12.21 | 13.54 | +10.92% |
+| 200000 | 220 | 8 | 53.67 | 51.26 | 122.48 | 108.76 | 8.16 | 9.19 | +12.61% |
 
-Across the six equally weighted cases, DFlash2 increased the geometric mean output throughput by 4.00%, reduced TTFT by 3.56% and reduced TPOT by 9.44%. Both servers also returned HTTP 200 for 1,048,000 input and 16 output tokens. DFlash2 produced the first token in 67.60 s and MTP in 70.44 s. The measurements cover text generation.
+**End-to-end batch output throughput** divides the total output tokens by the sum of the two measured batch wall times. It includes waiting, prefill and decoding.
+
+| Input tokens | Output tokens | Concurrency | MTP end-to-end (tok/s) | DFlash2 end-to-end (tok/s) |
+|---:|---:|---:|---:|---:|
+| 100000 | 220 | 1 | 35.49 | 36.70 |
+| 100000 | 220 | 4 | 36.99 | 38.60 |
+| 100000 | 220 | 8 | 37.24 | 38.90 |
+| 200000 | 220 | 1 | 18.21 | 18.79 |
+| 200000 | 220 | 4 | 18.43 | 19.15 |
+| 200000 | 220 | 8 | 18.34 | 19.20 |
+
+Across the six equally weighted cases, DFlash2 increased geometric mean per-request output throughput by **10.42%**, reduced TTFT by **3.56%**, reduced TPOT by **9.44%**, and increased end-to-end batch output throughput by **4.00%**. Both servers also returned HTTP 200 for 1,048,000 input and 16 output tokens. DFlash2 produced the first token in 67.60 s and MTP in 70.44 s. The measurements cover text generation.
 
 The recipe pins the official `vllm/vllm-openai:qwen4` linux/amd64 image digest. GPUWorks mounts the target at `/model` and the draft at `/models/draft`. A bundled pre-start patch enables DFlash for Qwen4 and passes five intermediate target states to the drafter. The installer checks the source and result SHA-256 hashes, skips files already patched on restart and rejects an unrecognized build. [Upstream patch](https://github.com/tonyd2wild/Qwen4-35B-A3B-RTX3090/blob/2cab4a319078d730eb09f601e558484822339f45/patches/qwen4_dflash2_taps.diff)
 
