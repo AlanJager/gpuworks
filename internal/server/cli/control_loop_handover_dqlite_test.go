@@ -350,11 +350,12 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 	}
 	c.stillInFlight(t)
 	applied := time.Now()
+	t.Logf("the event begins at %s", applied.Format(wallClock))
 	ev.apply(t, c, leader)
 	next := c.leadership(t, nil, 3*time.Minute)
 	c.ledAt = time.Now()
 	close(c.led)
-	t.Logf("%s leads after the event", next.name)
+	t.Logf("%s leads after the event, seen at %s", next.name, c.ledAt.Format(wallClock))
 	logLoad(t, "after the event")
 	if ev.moves && next == leader {
 		// A killed leader that comes back may win again; the leadership
@@ -408,6 +409,7 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 			continue
 		}
 		t.Run(w.row, func(t *testing.T) {
+			defer observed(t)()
 			// The check runs either way, so the row's work is finished
 			// and undone before the next event.
 			if err := c.notInFlight[w.row]; err != nil {
@@ -421,6 +423,7 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 	}
 	for _, p := range probes {
 		t.Run(p.row, func(t *testing.T) {
+			defer observed(t)()
 			if err := p.check(t, since); err != nil {
 				c.dumpTerms(t)
 				t.Fatal(err)
@@ -572,9 +575,22 @@ func engineRange(t *testing.T) proto.PortRange {
 // logLoad logs the host's load averages, so a run whose timing a load spike
 // spoiled can be told from its own log. A missing /proc/loadavg logs
 // nothing.
+// wallClock is how the matrix logs a moment, to match against the members'
+// logs and stall reports.
+const wallClock = "15:04:05.000"
+
+// observed logs when a row's check began and returns what logs when it
+// ended: the interval the row was judged over, to set against the members'
+// stalls.
+func observed(t *testing.T) func() {
+	t.Helper()
+	began := time.Now()
+	return func() { t.Logf("checked from %s to %s", began.Format(wallClock), time.Now().Format(wallClock)) }
+}
+
 func logLoad(t *testing.T, when string) {
 	t.Helper()
 	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
-		t.Logf("host load %s: %s", when, strings.Join(strings.Fields(string(raw))[:3], " "))
+		t.Logf("host load %s (%s): %s", when, time.Now().Format(wallClock), strings.Join(strings.Fields(string(raw))[:3], " "))
 	}
 }
