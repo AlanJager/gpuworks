@@ -22,6 +22,9 @@ import (
 //     the executable's migrations are missing, wherever they sit in the list;
 //   - two schemas are the same when they record the same markers, which the
 //     marker digest says in one value.
+//
+// The rule and the cluster upgrade's use of it are ADR 0134
+// (docs/adr/0134-schema-is-the-set-of-migration-markers.md).
 
 // markerKey is one migration marker: its version and its name.
 type markerKey struct {
