@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -47,14 +46,14 @@ type Driver struct {
 	// engineBin, when set, is a fake engine started for every serving
 	// container on the API port its command names (engine.go).
 	engineBin string
-	engines   map[string]*exec.Cmd
+	engines   map[string]*engineProc
 }
 
 // New returns a driver that records to path under docker's name: a node is
 // admitted for a vendor's cards only on a runtime that vendor lists, and no
 // vendor lists a made-up name.
 func New(path string) *Driver {
-	return &Driver{path: path, name: runtime.DriverDocker, running: map[string]bool{}, engines: map[string]*exec.Cmd{}}
+	return &Driver{path: path, name: runtime.DriverDocker, running: map[string]bool{}, engines: map[string]*engineProc{}}
 }
 
 // As makes the driver stand in for another runtime by reporting its name.
@@ -125,7 +124,7 @@ func (d *Driver) Remove(_ context.Context, id string) error {
 	d.mu.Lock()
 	id = containerID(id)
 	delete(d.running, id)
-	d.stopEngineLocked(id)
+	d.forgetEngineLocked(id)
 	d.mu.Unlock()
 	return nil
 }
@@ -153,7 +152,7 @@ func (d *Driver) RunningContainers(context.Context) ([]string, error) {
 	defer d.mu.Unlock()
 	var names []string
 	for id, running := range d.running {
-		if running {
+		if _, ended := d.engineEndedLocked(id); running && !ended {
 			names = append(names, id)
 		}
 	}
@@ -162,11 +161,23 @@ func (d *Driver) RunningContainers(context.Context) ([]string, error) {
 }
 func (d *Driver) Status(_ context.Context, id string) (runtime.Status, error) {
 	d.mu.Lock()
-	running, exists := d.running[containerID(id)]
-	d.mu.Unlock()
+	defer d.mu.Unlock()
+	id = containerID(id)
+	running, exists := d.running[id]
+	if code, ended := d.engineEndedLocked(id); running && ended {
+		return runtime.Status{Exists: true, ExitCode: code}, nil
+	}
 	return runtime.Status{Exists: exists, Running: running, Health: "healthy"}, nil
 }
-func (d *Driver) Logs(context.Context, string, bool, int) (io.ReadCloser, error) {
+
+// Logs is what the container's fake engine printed (its last tail lines when
+// tail is positive), or nothing for a container without one. Following, it
+// streams what the engine prints next until the engine ends, as a runtime's
+// logs --follow does.
+func (d *Driver) Logs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
+	if log, err := d.engineLog(ctx, id, follow, tail); log != nil || err != nil {
+		return log, err
+	}
 	return io.NopCloser(&emptyReader{}), nil
 }
 func (d *Driver) Exec(context.Context, string, []string) ([]byte, error) { return nil, nil }
