@@ -103,7 +103,7 @@ type accountStore struct{ st *store.Store }
 func accountUser(u *store.User) accounts.User {
 	now := time.Now().UTC()
 	state := store.AccountStateOf(u, now)
-	out := accounts.User{ID: u.ID, Username: u.Username, Admin: u.IsAdmin(), Disabled: state.State == store.AccountDisabled}
+	out := accounts.User{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Admin: u.IsAdmin(), Disabled: state.State == store.AccountDisabled}
 	if pe, refused := store.AccountRefusalError(store.AccountRefusalWithLock(u, store.AccountUseSignIn, now)); refused {
 		out.SignInRefusal = pe
 	}
@@ -121,8 +121,10 @@ func (s accountStore) LinkedAccount(source, subject string) (accounts.User, uint
 	return accountUser(u), link.ID, nil
 }
 
-func (s accountStore) CreateExternalUser(username, source, subject string) (accounts.User, uint, error) {
-	u, link, err := s.st.CreateExternalUser(username, source, subject)
+func (s accountStore) CreateExternalUser(username, displayName, source, subject string) (accounts.User, uint, error) {
+	// A connector creates in the default tenant until ADR 0094's step 3
+	// gives Host.Accounts a tenant.
+	u, link, err := s.st.InTenant(store.DefaultTenantID).CreateNamedExternalUser(username, displayName, source, subject)
 	if err != nil {
 		return accounts.User{}, 0, accountError(err, username)
 	}
@@ -133,6 +135,14 @@ func (s accountStore) RenameLinkedAccount(source, subject, username string) (acc
 	u, err := s.st.RenameLinkedAccount(source, subject, username)
 	if err != nil {
 		return accounts.User{}, accountError(err, username)
+	}
+	return accountUser(u), nil
+}
+
+func (s accountStore) SetLinkedAccountDisplayName(source, subject, displayName string) (accounts.User, error) {
+	u, err := s.st.InTenant(store.DefaultTenantID).SetLinkedAccountDisplayName(source, subject, displayName)
+	if err != nil {
+		return accounts.User{}, accountError(err, "")
 	}
 	return accountUser(u), nil
 }
@@ -204,7 +214,7 @@ func (s accountStore) AccountsBySource(source string, after uint, limit int) ([]
 	}
 	out := make([]accounts.Account, len(rows))
 	for i, r := range rows {
-		out[i] = accounts.Account{Subject: r.Subject, UserID: r.UserID, Username: r.Username, Protected: r.Protected, Disabled: r.Disabled}
+		out[i] = accounts.Account{Subject: r.Subject, UserID: r.UserID, Username: r.Username, DisplayName: r.DisplayName, Protected: r.Protected, Disabled: r.Disabled}
 	}
 	return out, next, nil
 }
@@ -223,7 +233,7 @@ func accountError(err error, username string) error {
 		return messages.WrapProductError(messages.ErrorExternalIdentityNotFound, "no account is linked to this identity", nil, err)
 	case errors.Is(err, store.ErrProtectedAccount):
 		return messages.WrapProductError(messages.ErrorIdentityProtectedUser,
-			"an identity connector cannot disable, enable, lock, unlock, rename or sign out an administrator", nil, err)
+			"an identity connector cannot disable, enable, lock, unlock, rename, set the display name of or sign out an administrator", nil, err)
 	case errors.Is(err, store.ErrUsernameTaken):
 		return messages.WrapProductError(messages.ErrorIdentityUsernameTaken, "another account already has this username",
 			map[string]any{"username": username}, err)
@@ -231,6 +241,8 @@ func accountError(err error, username string) error {
 		return messages.WrapProductError(messages.ErrorExternalIdentityTaken, "the external identity is already linked", nil, err)
 	case errors.Is(err, store.ErrInvalidIdentity):
 		return messages.WrapProductError(messages.ErrorExternalIdentityInvalid, "the source or subject is not a valid external identity", nil, err)
+	case errors.Is(err, store.ErrDisplayNameInvalid):
+		return messages.WrapProductError(messages.ErrorExternalIdentityInvalid, "the profile's display name is not a valid display name", nil, err)
 	}
 	return err
 }

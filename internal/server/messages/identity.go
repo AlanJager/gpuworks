@@ -38,7 +38,8 @@ const (
 	// browser that started the sign-in.
 	ErrorIdentityTicketInvalid = "IDENTITY_TICKET_INVALID"
 	// ErrorIdentityProtectedUser: an identity connector tried to disable,
-	// enable, lock, unlock, rename or sign out an administrator.
+	// enable, lock, unlock, rename, set the display name of or sign out an
+	// administrator.
 	ErrorIdentityProtectedUser = "IDENTITY_PROTECTED_USER"
 	// ErrorIdentityNotProvisioned: no account is linked to the external
 	// identity and the site creates none (auth.external.provision:

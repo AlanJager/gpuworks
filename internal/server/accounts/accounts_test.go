@@ -120,6 +120,8 @@ type fakeStore struct {
 	err       error
 	rereadErr error
 	calls     []string
+	// created is the display name of the last account created.
+	created string
 }
 
 func (f *fakeStore) find(subject string) (User, error) {
@@ -145,7 +147,7 @@ func (f *fakeStore) LinkedAccount(_, subject string) (User, uint, error) {
 	return u, u.ID + 100, nil
 }
 
-func (f *fakeStore) CreateExternalUser(username, _, subject string) (User, uint, error) {
+func (f *fakeStore) CreateExternalUser(username, displayName, _, subject string) (User, uint, error) {
 	f.calls = append(f.calls, "create")
 	if f.err != nil {
 		if u, ok := f.raced[subject]; ok {
@@ -153,16 +155,39 @@ func (f *fakeStore) CreateExternalUser(username, _, subject string) (User, uint,
 		}
 		return User{}, 0, f.err
 	}
-	return User{ID: 9, Username: username}, 109, nil
+	f.created = displayName
+	return User{ID: 9, Username: username, DisplayName: displayName}, 109, nil
 }
 
+// SetLinkedAccountDisplayName refuses an administrator, as the core does
+// (IDENTITY_PROTECTED_USER), and otherwise answers the account renamed.
+func (f *fakeStore) SetLinkedAccountDisplayName(_, subject, displayName string) (User, error) {
+	f.calls = append(f.calls, "display_name:"+displayName)
+	u, err := f.find(subject)
+	if err != nil {
+		return User{}, err
+	}
+	if u.Admin {
+		return User{}, messages.NewProductError(messages.ErrorIdentityProtectedUser, "protected", nil)
+	}
+	u.DisplayName = displayName
+	f.linked[subject] = u
+	return u, nil
+}
+
+// RenameLinkedAccount refuses an administrator, as the core does
+// (IDENTITY_PROTECTED_USER), and otherwise answers the account renamed.
 func (f *fakeStore) RenameLinkedAccount(_, subject, username string) (User, error) {
 	f.calls = append(f.calls, "rename")
 	u, err := f.find(subject)
 	if err != nil {
 		return User{}, err
 	}
+	if u.Admin {
+		return User{}, messages.NewProductError(messages.ErrorIdentityProtectedUser, "protected", nil)
+	}
 	u.Username = username
+	f.linked[subject] = u
 	return u, nil
 }
 
@@ -342,7 +367,7 @@ func TestConnectorAccountChangesAreLoggedWithoutTheSubject(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("an upsert that renames", actionRename, 1)
-	if _, err := a.Upsert("acme", "corp:secret-1", Profile{Username: "alice"}); err != nil {
+	if _, err := a.Upsert("acme", "corp:secret-1", Profile{Username: "alice.a"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := lines(); got != nil {

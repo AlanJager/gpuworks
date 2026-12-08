@@ -111,7 +111,7 @@ func (r fakeIdentityRoutes) Routes(mt api.Mounter) {
 			r.m.host.RefuseSignIn(w, req, source, errors.New("the identity source refused"))
 			return
 		}
-		profile := accounts.Profile{Username: q.Get("username")}
+		profile := accounts.Profile{Username: q.Get("username"), DisplayName: q.Get("display_name")}
 		if q.Get("hold") == "" {
 			r.m.host.CompleteSignIn(w, req, r.m.sources[0], q.Get("subject"), profile, handle)
 			return
