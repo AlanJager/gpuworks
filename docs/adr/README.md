@@ -1050,6 +1050,14 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 **状态** 提议中
 
+## ADR 0135
+
+账号有可选的显示名 `users.display_name`：不唯一、不参与任何身份判断，管理员、身份连接器（`accounts.Profile.DisplayName`，建号与 `Upsert` 时写，管理员受保护）与未链接外部身份的本人可写，`dto.User` 与 `/auth/me` 带它；连接器可以以 `Accounts().OutcomeWithoutProvisioning` 加 `Host.FinishSignIn` 只为已链接的身份完成登录，没有链接时以 `IDENTITY_NOT_PROVISIONED` 拒绝、不建账号，供可用性只读时使用
+
+[决策原文](0135-account-display-name-and-sign-in-without-provisioning.md) · 2026-12-07
+
+**状态** 提议中
+
 ## 编号沿革
 
 说明：0012–0014 原分别与 0004、0004、0006 撞号，2026-09-03 整理时按创建顺序重新编号；历史提交信息与 MR 描述中的旧编号不再准确。原 0024（节点网络对象）同理，因与数据面 lane 的 0024 撞号，2026-09-30 改为 0030；此前引用「ADR 0024」指网络对象的文字已随之更新，`CLAUDE.md` 与 `todo.md` 中的「ADR 0024」指数据面 lane。
