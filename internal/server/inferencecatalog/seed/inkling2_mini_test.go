@@ -12,10 +12,12 @@ import (
 
 const inkling2MiniModel = "thinkingmachines/inkling-2-mini"
 
-// The architecture is only in vLLM nightlies; the recipe's own
-// vllm/vllm-openai:inkling-2-mini is a mutable tag with sm100/sm103 kernels
-// only, so the specs pin the multi-arch nightly they were measured with.
-const inkling2MiniImage = "vllm/vllm-openai:nightly-647a76866b4559a74e27d1c6b55fbffe85c07ce4"
+// The architecture is only in vLLM nightlies. The specs were measured on the
+// nightly of vLLM commit 647a768, whose image upstream has since deleted; they
+// pin by digest the earliest published nightly that contains that commit
+// (eff4de9, 30 commits later, multi-arch, kernels for 7.5 through 12.0), so a
+// nightly that is pruned or re-pushed cannot change what a deployment runs.
+const inkling2MiniImage = "vllm/vllm-openai@sha256:7474ce29a0708258e5de643b44bac82755dadc4c3360ffff0ff6b2d0c53e19be"
 
 var inkling2MiniSpecs = []string{
 	"nvfp4-vllm-nvidia-rtx-5090",

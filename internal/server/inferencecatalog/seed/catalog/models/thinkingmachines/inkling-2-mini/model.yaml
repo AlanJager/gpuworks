@@ -14,13 +14,20 @@ model_config: {model_type: inkling2_loop, num_hidden_layers: 24, hidden_size: 23
 # Inkling 2 Mini (Inkling2LoopForConditionalGeneration) is not in a vLLM
 # release; the upstream recipe (vllm-project/vllm recipes/models/
 # thinkingmachines/Inkling-2-Mini.yaml, date_updated 2026-11-20) asks for
-# vLLM >= 0.35 or a nightly. The specs use the commit-tagged nightly
-# vllm/vllm-openai:nightly-647a768 rather than the recipe's
+# vLLM >= 0.35 or a nightly. The specs were measured on the commit-tagged
+# nightly vllm/vllm-openai:nightly-647a768 rather than the recipe's
 # vllm/vllm-openai:inkling-2-mini: that tag is mutable, ships amd64 kernels
 # for sm100/sm103 only (TORCH_CUDA_ARCH_LIST "10.0+PTX 10.3+PTX"), while the
 # nightly is multi-arch, builds 7.5 through 12.0 and carries the same Inkling
 # 2 model code, including the sm90 (Humming) and sm12x (Triton) expert paths.
-# The platform runners (vLLM 0.30) predate the architecture.
+# Upstream has since deleted the 647a768 nightly. The specs now pin by digest
+# the earliest published nightly that contains it, nightly-eff4de9be3c9
+# (built 2026-11-23, 30 commits after 647a768, the same CUDA 13.2.1 and amd64
+# architecture list; resolved 2026-12-07). Of those 30 commits, the ones that
+# touch what these specs run add allowed_tools to the Inkling 2 chat renderer
+# and move DSpark's anchor-sampling switch into its config. The move was
+# checked by reading the diff, not on a card.
+# The platform runners (vLLM 0.34) predate the architecture.
 #
 # The checkpoint keeps the routed experts in NVFP4 and MXFP8. Its
 # quantization method (inkling2) declares a minimum compute capability of
@@ -48,7 +55,7 @@ specs:
   display_name_en: RTX 5090 · NVFP4 · 64K context
   scenario: balanced
   engine: vllm
-  image: vllm/vllm-openai:nightly-647a76866b4559a74e27d1c6b55fbffe85c07ce4
+  image: vllm/vllm-openai@sha256:7474ce29a0708258e5de643b44bac82755dadc4c3360ffff0ff6b2d0c53e19be
   weights:
     quantization: nvfp4
     sources:
@@ -102,7 +109,7 @@ specs:
   display_name_en: Hopper / Blackwell · NVFP4 · 256K context · Speculative
   scenario: throughput
   engine: vllm
-  image: vllm/vllm-openai:nightly-647a76866b4559a74e27d1c6b55fbffe85c07ce4
+  image: vllm/vllm-openai@sha256:7474ce29a0708258e5de643b44bac82755dadc4c3360ffff0ff6b2d0c53e19be
   weights:
     quantization: nvfp4
     sources:
