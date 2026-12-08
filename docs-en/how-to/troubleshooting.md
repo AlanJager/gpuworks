@@ -124,8 +124,11 @@ After a storage download sends HTTP 200, an interruption can only abort the conn
 3. The reverse proxy or listener does not forward the WebSocket upgrade for `/api/v1/agent/connect`, or that address is not included in `listen.agent`
    (features not served by the listener return 404; see [Configuration Reference](../reference/configuration.md)).
 4. The protocol versions do not match, with reason `proto_mismatch` (a detail such as `server supports 1-1`); upgrade the agent.
-5. `stale_session`: occurs only during a **data channel** handshake and means its bound control session has expired. The agent only logs it at Debug level and retries
-   with backoff; it recovers automatically after the control channel reconnects. See [ADR 0024](../adr/0024-data-lane-no-ctrl-fallback.md). Take action only if it persists.
+5. `stale_session`: occurs only during a **data channel** handshake and means the server no longer holds its bound control session. The agent then ends
+   that control connection and registers again (log `the server holds no session for this connection; registering again`, then
+   `connection ended` with reason `stale_session`), except during the quick retries of about 3 seconds after a leader change. See
+   [ADR 0110](../adr/0110-session-migration.md) decision 10.9 and [ADR 0024](../adr/0024-data-lane-no-ctrl-fallback.md).
+   Take action only if it keeps recurring.
 6. Two agents use the same node identity: they take turns connecting and knock each other's connection off, yet the node page stays "Online" the whole time (the replaced connection does not mark the node offline).
    What you see is terminals, log follows and model or image transfers breaking again and again; the agent log on both hosts repeatedly shows `connection ended` and `reconnecting` without any reject;
    the server log has `AGENT_DUPLICATE_INSTANCE`, where `host`/`remote` and `other_host`/`other_remote` are the two agents replacing each other's connection.
@@ -1653,7 +1656,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 347b155035030c722ba005d39115f2ff028b24180aa06ebfa0b27f17976dcf65 ## Scope and Evidence of Connectivity Checks -->
 <!-- translation-source-sha256: 9114e24eb31580f67f9cf94305e5bbe6ac5d71322a090b3819a9e9ad46ebbc7e ### Node Address and Session -->
 <!-- translation-source-sha256: 184fb2451dd13860d1b0ea1e0cee5a962890feac02f6b68f290dde06f1d8f8d9 ### Streaming Requests and File Transfers -->
-<!-- translation-source-sha256: f23ee5e62dd504028e025eea2612f577193aacc5df3f3b43d0d000f33760fc8c ## Node Stays Connecting or Does Not Come Online -->
+<!-- translation-source-sha256: 768dfac252f537e57e02ade8c46c06c04b09046e0aeae8d1abe3750a16399ecd ## Node Stays Connecting or Does Not Come Online -->
 <!-- translation-source-sha256: 1dded79df2d71dff55191d9e41fb145adb36659c89c27895775e2ac8e797bb1d ## Kubernetes Node Does Not Join or Does Not Come Online -->
 <!-- translation-source-sha256: 5063b7bd23f4b8a1300866f0a58f968b44a51dc23d1a3535012132ec037571e2 ## Slurm Node Does Not Join or Does Not Come Online -->
 <!-- translation-source-sha256: 824f18757e22f14fa2eae4718604b9d9ff8a45756845fd5e5085f8c7d21dcf19 ## A Control-Plane Cluster Member Refuses Requests -->

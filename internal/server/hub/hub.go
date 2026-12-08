@@ -141,9 +141,10 @@ func (h *Hub) SetRuntimeAssetLoader(loader func(packageDigest, modelID, file str
 }
 
 // SetClusterMember marks the hub as a member of a replicated control plane:
-// the current data lane of a session whose control connection and lane both
-// reached it directly is pinged like a forwarded one and closed when it goes
-// silent (ADR 0110 decision 10.8). Call before the first agent connects.
+// a current data lane that reached it directly is pinged like a forwarded
+// one and closed when it goes silent, whichever way the session's control
+// connection came (ADR 0110 decision 10.8). Call before the first agent
+// connects.
 func (h *Hub) SetClusterMember() { h.clusterMember = true }
 
 // ClusterMember reports whether SetClusterMember was called.
