@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -273,7 +274,7 @@ func expandLifecycleEndpoint(template, endpoint string) string {
 func renderCurl(example Example, model string, at exampleAddress) string {
 	request := example.Request
 	if request.ContentType == "" {
-		return fmt.Sprintf("websocat %s -H=%s", shellToken(at.ws+request.Endpoint+"?model="+model), shellToken("Authorization: Bearer $GPUWORKS_API_KEY"))
+		return fmt.Sprintf("websocat %s%s?model=%s -H=\"Authorization: Bearer $GPUWORKS_API_KEY\"", at.ws, request.Endpoint, modelQuery(model))
 	}
 	lines := []string{fmt.Sprintf("curl -X %s \"%s%s\"", request.Method, at.http, request.Endpoint), "  -H \"Authorization: Bearer $GPUWORKS_API_KEY\""}
 	if request.ContentType == "application/json" {
@@ -285,7 +286,7 @@ func renderCurl(example Example, model string, at exampleAddress) string {
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-			lines = append(lines, fmt.Sprintf("  -F %s=%s", shellToken(key), shellToken(request.Form[key])))
+			lines = append(lines, fmt.Sprintf("  -F %s=%s", shellLiteral(key), shellLiteral(request.Form[key])))
 		}
 	}
 	result := strings.Join(lines, " \\\n")
@@ -295,7 +296,7 @@ func renderCurl(example Example, model string, at exampleAddress) string {
 	if len(example.FollowUps) > 0 {
 		followUps := []string{"# Use the returned id for status, content, or cancellation:"}
 		for _, followUp := range example.FollowUps {
-			followUps = append(followUps, fmt.Sprintf("curl -X %s \"%s%s?model=%s\" -H \"Authorization: Bearer $GPUWORKS_API_KEY\"", followUp.Method, at.http, followUp.Endpoint, model))
+			followUps = append(followUps, fmt.Sprintf("curl -X %s \"%s%s?model=%s\" -H \"Authorization: Bearer $GPUWORKS_API_KEY\"", followUp.Method, at.http, followUp.Endpoint, modelQuery(model)))
 		}
 		result += "\n\n" + strings.Join(followUps, "\n")
 	}
@@ -307,7 +308,7 @@ func renderPython(example Example, model string, definition Definition, at examp
 	if request.ContentType == "" {
 		return strings.Join([]string{
 			"import os", "import websocket", "",
-			fmt.Sprintf("url = %s + %s", at.pythonWS, strconv.Quote(request.Endpoint+"?model="+model)),
+			fmt.Sprintf("url = %s + %s", at.pythonWS, strconv.Quote(request.Endpoint+"?model="+modelQuery(model))),
 			"ws = websocket.create_connection(url, header=[f\"Authorization: Bearer {os.environ['GPUWORKS_API_KEY']}\"])",
 			"print(ws.recv())", "ws.close()",
 		}, "\n")
@@ -350,9 +351,26 @@ func renderPython(example Example, model string, definition Definition, at examp
 	return strings.Join(lines, "\n")
 }
 
-func shellToken(value string) string {
-	if strings.HasPrefix(value, "@") || strings.IndexFunc(value, func(r rune) bool { return r == ' ' || r == '\t' || r == '\'' || r == '"' }) >= 0 {
-		return strconv.Quote(value)
+// shellLiteral is value as one shell word that means value itself: as it is
+// when every character is one no shell acts on, else in single quotes, where
+// "$", backquotes and double quotes stay text (a single quote in value closes
+// the quotes, is escaped and reopens them). A leading "@" is quoted as well,
+// to show curl's file marker is written on purpose. Served names and declared
+// input defaults reach the snippets through here, and deployment validation
+// refuses only control characters in them.
+func shellLiteral(value string) string {
+	if value != "" && !strings.HasPrefix(value, "@") && strings.IndexFunc(value, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("@%+=:,./_-", r))
+	}) < 0 {
+		return value
 	}
-	return value
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
+// modelQuery is a served name as the value of a URL's model query:
+// percent-encoded, so the URL names the model exactly and a shell reads the
+// URL as plain text, quoted or not. "/" and ":", which a query allows, stay
+// as written.
+func modelQuery(model string) string {
+	return strings.NewReplacer("%2F", "/", "%3A", ":").Replace(url.QueryEscape(model))
 }

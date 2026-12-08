@@ -2,11 +2,15 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
+
+	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
@@ -120,5 +124,50 @@ func TestDeploymentExampleRefusals(t *testing.T) {
 	}
 	if rec := getExample(t, h, 9999, ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown deployment = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A read that fails is the server's error, a 500 with the reason: a model
+// row the database could not read is not a model that declares nothing (409
+// DEPLOYMENT_OPERATIONS_UNDECLARED), and a deployment it could not read is
+// not an unknown one (404). Only a row that is not there answers those.
+func TestDeploymentExampleReadFailureIsAServerError(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, "deployment_example_read_failure"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	h := &apiHandlers{d: Deps{Store: st}}
+	chat := exampleDeployment(t, st, "assistant", `[{"type":"openai.chat"}]`)
+
+	for _, table := range []string{"models", "deployments"} {
+		hook := "test:example-read-failure-" + table
+		if err := st.DB().Callback().Query().Before("gorm:query").Register(hook, func(tx *gorm.DB) {
+			if tx.Statement.Table == table {
+				_ = tx.AddError(errors.New("disk I/O error"))
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rec := getExample(t, h, chat.ID, "")
+		if err := st.DB().Callback().Query().Remove(hook); err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s read failure body %q: %v", table, rec.Body.String(), err)
+		}
+		if rec.Code != http.StatusInternalServerError || body["code"] != "INTERNAL_ERROR" || !strings.Contains(body["error"].(string), "disk I/O error") {
+			t.Fatalf("%s read failure = %d %s, want 500 INTERNAL_ERROR with the reason", table, rec.Code, rec.Body.String())
+		}
+	}
+
+	// A model row that is gone is still a model that declares nothing.
+	if err := st.DB().Exec("DELETE FROM models WHERE id = ?", chat.ModelID).Error; err != nil {
+		t.Fatal(err)
+	}
+	want := `{"code":"DEPLOYMENT_OPERATIONS_UNDECLARED","error":"the deployment's model declares no inference operation","params":{"model":""}}`
+	if rec := getExample(t, h, chat.ID, ""); rec.Code != http.StatusConflict || rec.Body.String() != want+"\n" {
+		t.Fatalf("model gone = %d %s, want 409 %s", rec.Code, rec.Body.String(), want)
 	}
 }
