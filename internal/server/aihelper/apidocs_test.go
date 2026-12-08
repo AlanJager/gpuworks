@@ -20,13 +20,6 @@ var getRow = regexp.MustCompile("^\\|\\s*GET\\s*\\|\\s*`([^`]+)`\\s*\\|\\s*(.*?)
 // writeRow is a non-GET row of the same tables.
 var writeRow = regexp.MustCompile("^\\|\\s*(POST|PUT|PATCH|DELETE)\\s*\\|\\s*`([^`]+)`\\s*\\|\\s*(.*?)\\s*\\|\\s*[^|]*\\|\\s*$")
 
-// referenceRouteDocs reads every GET row of docs/reference/api.md.
-func referenceRouteDocs(t *testing.T) map[string]string {
-	t.Helper()
-	gets, _ := referenceDocs(t)
-	return gets
-}
-
 // referenceDocs reads the GET rows, keyed by normalized path, and the
 // non-GET rows, keyed "METHOD normalized path", of docs/reference/api.md.
 func referenceDocs(t *testing.T) (map[string]string, map[string]string) {

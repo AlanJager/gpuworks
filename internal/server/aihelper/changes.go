@@ -109,9 +109,6 @@ type Action struct {
 // one card the asker can read in one go.
 const maxPendingActions = 5
 
-// maxConfirmedActions bounds the changes one ask may carry back confirmed.
-const maxConfirmedActions = maxPendingActions
-
 // ChangeGate decides, for one answer, whether each change the model asks
 // for runs now or waits for the asker, and keeps those that wait. It is
 // safe for the concurrent tool calls of one round.
