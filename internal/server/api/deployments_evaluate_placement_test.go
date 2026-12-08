@@ -325,7 +325,7 @@ func TestCreateStoresNodeRequirements(t *testing.T) {
 
 	for _, key := range []string{"mode", "node_uuid"} {
 		status, _, body := create(`{"name":"manual","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"manual","node_uuid":"auto-labelled","placement":{"` + key + `":"x","tp":1},"quick_params":{}}`)
-		if want := `"params":{"field":"placement.` + key + `"}`; status != http.StatusBadRequest || !strings.Contains(body, want) {
+		if want := `"field":"placement.` + key + `"}`; status != http.StatusBadRequest || !strings.Contains(body, want) {
 			t.Fatalf("placement.%s = %d %s, want 400 %s", key, status, body, want)
 		}
 	}
@@ -356,7 +356,7 @@ func TestCreateStoresNodeRequirements(t *testing.T) {
 	}
 
 	for name, c := range map[string]struct{ body, code string }{
-		"a selector still in the placement":          {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","placement":{"node_labels":{"pool":"inference"}},"quick_params":{}}`, `"code":"REQUEST_FIELD_UNKNOWN","error":"request body field placement.node_labels is not part of this request","params":{"field":"placement.node_labels"}`},
+		"a selector still in the placement":          {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","placement":{"node_labels":{"pool":"inference"}},"quick_params":{}}`, `"code":"REQUEST_FIELD_UNKNOWN","error":"request body field placement.node_labels is not part of this request","params":{"accepted":["gpu_indexes","gpus","pd","pp","tp","units"],"field":"placement.node_labels"}`},
 		"a misspelt system key":                      {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","node_requirements":{"gpuworks.ai/gpu_model":["H100"]},"quick_params":{}}`, ErrorNodeRequirementsInvalid},
 		"the named node outside a stated node list":  {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","node_requirements":{"gpuworks.ai/node":["auto-big"]},"quick_params":{}}`, ErrorNodeRequirementsInvalid},
 		"a vendor that disagrees with target_vendor": {`{"name":"x","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","target_vendor":"nvidia","node_requirements":{"gpuworks.ai/vendor":["ascend"]},"quick_params":{}}`, ErrorNodeRequirementsInvalid},

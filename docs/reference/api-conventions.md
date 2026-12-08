@@ -133,7 +133,9 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
 - **不接受未知字段**：请求里有接口没有声明的键，回 400 `REQUEST_FIELD_UNKNOWN`，`params.field` 是这个键在请求体里的路径，
   对象键用 `.` 连接，数组元素写成 `[i]`，例如 `deployment.wake_on_request`、`roles.prefill.units[0].node`。
   键名大小写不敏感，和解码时一样。不会静默丢掉，也不会当成请求体不是 JSON。一个请求里有多个未知字段时，
-  只报按键名排序后的第一个。
+  只报按键名排序后的第一个。`params.accepted` 列出这个键所在对象接受的全部键（排序），有一个明显相近的键时
+  `params.did_you_mean` 给出它的完整路径（例如 `spec_name` 给出 `template_spec_name`：以它为完整词结尾或包含它的唯一一个键，
+  否则编辑距离在键长三分之一以内且不并列的那个），英文 fallback 末尾也会问一句；调用方据此改正请求，不必再查文档。
 - **类型不对的字段**同样带上路径：回 400 `REQUEST_FIELD_TYPE`，`params.field` 是路径，`params.expected` 是该处应有的 JSON 类型
   （`string`、`number`、`boolean`、`array`、`object`）；要整数的地方给了小数时为 `integer`。
 - **同一个键写两次**同样拒收，不取后一个值：回 400 `REQUEST_FIELD_DUPLICATE`，`params.field` 是第二次出现的路径，

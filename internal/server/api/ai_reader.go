@@ -112,22 +112,29 @@ func (rd *aiReader) Classify(method, path string, query url.Values) (string, aih
 	return pattern, routeEffect(method, pattern, query), nil
 }
 
-// Send makes a non-GET request as the asker, once Classify allows it.
-func (rd *aiReader) Send(ctx context.Context, method, path string, query url.Values, body []byte) (int, []byte, error) {
+// Send makes a non-GET request as the asker, once Classify allows it. A
+// body refused with 400 comes back with the shape of the type the handler
+// decoded it into (request_schema.go).
+func (rd *aiReader) Send(ctx context.Context, method, path string, query url.Values, body []byte) (aihelper.APIResponse, error) {
 	pattern, effect, err := rd.Classify(method, path, query)
 	if err != nil {
-		return 0, nil, err
+		return aihelper.APIResponse{}, err
 	}
 	target := path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
+	ctx, note := withRequestTypeNote(ctx)
 	status, answer, err := rd.request(ctx, method, target, pattern, body)
 	if rd.log != nil && effect != aihelper.EffectRead {
 		rd.log.Info("ai api write", slog.String("user", rd.user), slog.String("method", method), slog.String("route", pattern), slog.String("target", target),
 			slog.String("effect", string(effect)), slog.Int("status", status))
 	}
-	return status, answer, err
+	resp := aihelper.APIResponse{Status: status, Body: answer}
+	if status == http.StatusBadRequest && note.typ != nil {
+		resp.Shape = requestShape(note.typ)
+	}
+	return resp, err
 }
 
 // WriteRoutes are the non-GET routes the assistant's tools may call, with

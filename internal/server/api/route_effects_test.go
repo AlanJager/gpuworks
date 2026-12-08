@@ -200,7 +200,7 @@ func TestAssistantWriterClassifiesAndSendsAsTheAsker(t *testing.T) {
 			t.Errorf("%s %s: %v", c[0], c[1], err)
 		}
 	}
-	if _, _, err := w.Send(context.Background(), "POST", "/api/v1/apikeys", nil, []byte(`{"name":"x"}`)); !errors.Is(err, aihelper.ErrNotChangeable) {
+	if _, err := w.Send(context.Background(), "POST", "/api/v1/apikeys", nil, []byte(`{"name":"x"}`)); !errors.Is(err, aihelper.ErrNotChangeable) {
 		t.Fatalf("send kept route: %v", err)
 	}
 	routes := w.WriteRoutes()
@@ -212,13 +212,13 @@ func TestAssistantWriterClassifiesAndSendsAsTheAsker(t *testing.T) {
 	}
 	// The request is the asker's: a preview with a JSON body runs, and a
 	// recoverable token's scope still bounds what the assistant sends.
-	status, body, err := w.Send(context.Background(), "POST", "/api/v1/evaluate", nil, []byte(`{}`))
-	if err != nil || status != http.StatusOK {
-		t.Fatalf("evaluate = %d %s %v", status, body, err)
+	resp, err := w.Send(context.Background(), "POST", "/api/v1/evaluate", nil, []byte(`{}`))
+	if err != nil || resp.Status != http.StatusOK || resp.Shape != "" {
+		t.Fatalf("evaluate = %+v %v", resp, err)
 	}
-	status, body, err = askAs(rig.mint("recoverable")).Send(context.Background(), "DELETE", "/api/v1/deployments/999999", nil, nil)
-	if err != nil || status != http.StatusForbidden || !strings.Contains(string(body), "PLATFORM_TOKEN_RECOVERABLE_ONLY") {
-		t.Fatalf("recoverable token delete = %d %s %v", status, body, err)
+	resp, err = askAs(rig.mint("recoverable")).Send(context.Background(), "DELETE", "/api/v1/deployments/999999", nil, nil)
+	if err != nil || resp.Status != http.StatusForbidden || !strings.Contains(string(resp.Body), "PLATFORM_TOKEN_RECOVERABLE_ONLY") {
+		t.Fatalf("recoverable token delete = %+v %v", resp, err)
 	}
 }
 

@@ -65,17 +65,21 @@ func (w *writingAPI) Classify(method, path string, _ url.Values) (string, Effect
 	return p, w.effects[method+" "+p], nil
 }
 
-func (w *writingAPI) Send(_ context.Context, method, path string, query url.Values, body []byte) (int, []byte, error) {
+func (w *writingAPI) Send(_ context.Context, method, path string, query url.Values, body []byte) (APIResponse, error) {
 	if _, _, err := w.Classify(method, path, query); err != nil {
-		return 0, nil, err
+		return APIResponse{}, err
 	}
 	w.mu.Lock()
 	w.sent = append(w.sent, strings.TrimSpace(method+" "+withQuery(path, query)+" "+string(body)))
 	w.mu.Unlock()
 	if status := w.fail[path]; status != 0 {
-		return status, []byte(`{"code":"NOPE","error":"refused"}`), nil
+		resp := APIResponse{Status: status, Body: []byte(`{"code":"NOPE","error":"refused"}`)}
+		if status == 400 {
+			resp.Shape = "{replicas: integer}"
+		}
+		return resp, nil
 	}
-	return 200, []byte(`{"ok":true,"token":"secret-value"}`), nil
+	return APIResponse{Status: 200, Body: []byte(`{"ok":true,"token":"secret-value"}`)}, nil
 }
 
 func (w *writingAPI) WriteRoutes() map[string]Effect { return w.effects }
@@ -359,5 +363,30 @@ func TestPermissionPromptNamesTheMode(t *testing.T) {
 		if got := WithPermissionMode("base", mode); !strings.HasPrefix(got, "base") || !strings.Contains(got, phrase) {
 			t.Errorf("%q: %s", mode, got)
 		}
+	}
+}
+
+// A route that refuses a body hands the model the body's shape the first
+// time in an answer, not again: a wrong guess is corrected at once without
+// the shape riding along every retry.
+func TestRefusedChangeShowsTheBodyShapeOncePerAnswer(t *testing.T) {
+	api := newWritingAPI()
+	api.fail["/api/v1/deployments/3/replicas"] = 400
+	ctx := WithChangeGate(context.Background(), NewChangeGate(ModeAutoAll))
+	args := json.RawMessage(changeArgs("PUT", "/api/v1/deployments/3/replicas", `{"count":2}`))
+	_, first := ChangeTool().Call(ctx, apiEnv{api}, args)
+	_, second := ChangeTool().Call(ctx, apiEnv{api}, args)
+	shape := "The body PUT /api/v1/deployments/{id}/replicas takes (keys and JSON types): {replicas: integer}"
+	if first == nil || !strings.Contains(first.Error(), "HTTP 400") || !strings.Contains(first.Error(), shape) {
+		t.Fatalf("first refusal = %v", first)
+	}
+	if second == nil || strings.Contains(second.Error(), "takes (keys") {
+		t.Fatalf("second refusal repeats the shape: %v", second)
+	}
+	// A new answer shows it again; previews through call_api do the same.
+	ctx = WithChangeGate(context.Background(), NewChangeGate(ModeReadOnly))
+	api.effects["PUT /api/v1/deployments/{id}/replicas"] = EffectRead
+	if _, err := callAPI(ctx, apiEnv{api}, json.RawMessage(`{"path":"/api/v1/deployments/3/replicas","method":"PUT","body":{}}`)); err == nil || !strings.Contains(err.Error(), shape) {
+		t.Fatalf("preview refusal = %v", err)
 	}
 }

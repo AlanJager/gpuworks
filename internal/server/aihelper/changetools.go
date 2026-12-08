@@ -16,12 +16,21 @@ type APIWriter interface {
 	// Classify answers the route pattern a non-GET request matches and its
 	// effect, or why the assistant may not make it (an ErrNotChangeable).
 	Classify(method, path string, query url.Values) (pattern string, effect Effect, err error)
-	// Send makes the request as the asking user and answers its status and
-	// body. It classifies the request again and refuses what Classify refuses.
-	Send(ctx context.Context, method, path string, query url.Values, body []byte) (status int, answer []byte, err error)
+	// Send makes the request as the asking user. It classifies the request
+	// again and refuses what Classify refuses.
+	Send(ctx context.Context, method, path string, query url.Values, body []byte) (APIResponse, error)
 	// WriteRoutes lists the non-GET routes the assistant may call, each
 	// "METHOD pattern", with their effects.
 	WriteRoutes() map[string]Effect
+}
+
+// APIResponse is the answer to a non-GET request.
+type APIResponse struct {
+	Status int
+	Body   []byte
+	// Shape is, for a request refused with 400, the keys and JSON types the
+	// route's body takes, when the route says; empty otherwise.
+	Shape string
 }
 
 // ErrNotChangeable is a request the assistant may not make whatever the
@@ -53,7 +62,8 @@ func writerOf(api APIReader) (APIWriter, error) {
 	return w, nil
 }
 
-// preview runs a non-GET request that changes nothing (EffectRead).
+// preview runs a non-GET request that changes nothing (EffectRead). A
+// refusal comes back as an error, with the route's body shape when shown.
 func preview(ctx context.Context, api APIReader, method, path string, query url.Values, body json.RawMessage) (int, []byte, error) {
 	w, err := writerOf(api)
 	if err != nil {
@@ -69,7 +79,26 @@ func preview(ctx context.Context, api APIReader, method, path string, query url.
 		}
 		return 0, nil, fmt.Errorf("%s %s changes the platform (%s); call_api only reads and previews - use change_api", method, pattern, effect)
 	}
-	return w.Send(ctx, method, path, query, bodyOrEmpty(body))
+	resp, err := w.Send(ctx, method, path, query, bodyOrEmpty(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	if resp.Status >= 400 {
+		return 0, nil, refusal(ctx, method, pattern, resp)
+	}
+	return resp.Status, resp.Body, nil
+}
+
+// refusal is a refused request as the model reads it: the status and the
+// answer, then - the first time the route refuses a body in this answer - the
+// keys and types its body takes, so a wrong guess is corrected at once
+// without the shape riding along every time.
+func refusal(ctx context.Context, method, pattern string, resp APIResponse) error {
+	text := fmt.Sprintf("HTTP %d: %s", resp.Status, clip(string(resp.Body), 1500))
+	if resp.Shape != "" && changeGateFrom(ctx).firstShape(method+" "+pattern) {
+		text += fmt.Sprintf("\nThe body %s %s takes (keys and JSON types): %s", method, pattern, resp.Shape)
+	}
+	return errors.New(text)
 }
 
 func bodyOrEmpty(body json.RawMessage) []byte {
@@ -145,14 +174,14 @@ func changeAPI(ctx context.Context, env ToolEnv, args json.RawMessage) (string, 
 			"Propose any other change this task needs now, then end your answer: say briefly what the changes do and why. "+
 			"Once the user confirms, you get their results and continue.", id, method, pattern, effect), nil
 	}
-	status, body, err := w.Send(ctx, method, path, query, action.Body)
+	resp, err := w.Send(ctx, method, path, query, action.Body)
 	if err != nil {
 		return "", err
 	}
-	if status >= 400 {
-		return "", fmt.Errorf("HTTP %d: %s", status, clip(string(body), 1500))
+	if resp.Status >= 400 {
+		return "", refusal(ctx, method, pattern, resp)
 	}
-	return fmt.Sprintf("done (HTTP %d): %s", status, clip(redactedText(body), 3000)), nil
+	return fmt.Sprintf("done (HTTP %d): %s", resp.Status, clip(redactedText(resp.Body), 3000)), nil
 }
 
 // RunAction makes a change the asker confirmed: classified again, refused
@@ -168,17 +197,18 @@ func RunAction(ctx context.Context, api APIReader, a Action) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("query: %v", err)
 	}
-	if _, _, err := w.Classify(a.Method, path, query); err != nil {
-		return "", err
-	}
-	status, body, err := w.Send(ctx, a.Method, path, query, bodyOrEmpty(a.Body))
+	pattern, _, err := w.Classify(a.Method, path, query)
 	if err != nil {
 		return "", err
 	}
-	if status >= 400 {
-		return "", fmt.Errorf("HTTP %d: %s", status, clip(string(body), 1500))
+	resp, err := w.Send(ctx, a.Method, path, query, bodyOrEmpty(a.Body))
+	if err != nil {
+		return "", err
 	}
-	return fmt.Sprintf("done (HTTP %d): %s", status, clip(redactedText(body), 3000)), nil
+	if resp.Status >= 400 {
+		return "", refusal(ctx, a.Method, pattern, resp)
+	}
+	return fmt.Sprintf("done (HTTP %d): %s", resp.Status, clip(redactedText(resp.Body), 3000)), nil
 }
 
 func withQuery(path string, query url.Values) string {

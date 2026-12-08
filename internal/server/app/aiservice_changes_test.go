@@ -23,12 +23,12 @@ func (s *stopOnlyAPI) Classify(method, path string, _ url.Values) (string, aihel
 	return "", "", aihelper.ErrNotChangeable
 }
 
-func (s *stopOnlyAPI) Send(_ context.Context, method, path string, q url.Values, _ []byte) (int, []byte, error) {
+func (s *stopOnlyAPI) Send(_ context.Context, method, path string, q url.Values, _ []byte) (aihelper.APIResponse, error) {
 	if _, _, err := s.Classify(method, path, q); err != nil {
-		return 0, nil, err
+		return aihelper.APIResponse{}, err
 	}
 	s.sent = append(s.sent, method+" "+path)
-	return 200, []byte(`{"state":"stopping"}`), nil
+	return aihelper.APIResponse{Status: 200, Body: []byte(`{"state":"stopping"}`)}, nil
 }
 
 func (s *stopOnlyAPI) WriteRoutes() map[string]aihelper.Effect {

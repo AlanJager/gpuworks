@@ -119,6 +119,8 @@ type ChangeGate struct {
 
 	mu      sync.Mutex
 	pending []Action
+	// shapes are the routes whose body shape the model has been shown.
+	shapes map[string]bool
 }
 
 // NewChangeGate is the gate of one answer in mode; an unknown or empty mode
@@ -207,4 +209,22 @@ Permission mode: every change runs at once, irreversible ones included - you act
 // landing's system prompt.
 func WithPermissionMode(system string, mode Mode) string {
 	return system + permissionPrompts[mode.orReadOnly()]
+}
+
+// firstShape reports whether route's body shape is yet to be shown in this
+// answer, and marks it shown. Without a gate it is always shown.
+func (g *ChangeGate) firstShape(route string) bool {
+	if g == nil {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.shapes[route] {
+		return false
+	}
+	if g.shapes == nil {
+		g.shapes = map[string]bool{}
+	}
+	g.shapes[route] = true
+	return true
 }
