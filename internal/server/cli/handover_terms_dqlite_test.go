@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"regexp"
 	"strconv"
@@ -14,6 +15,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"gpuworks.ai/gpuworks/internal/server/app"
+	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -76,6 +79,28 @@ func (m *clusterServeMember) recordedSince(re *regexp.Regexp, since time.Time) i
 		}
 	}
 	return n
+}
+
+// firstSince is the time of the first line of m's logs after since that
+// matches re; ok is false when none does.
+func (m *clusterServeMember) firstSince(re *regexp.Regexp, since time.Time) (first time.Time, ok bool) {
+	for _, path := range m.logs() {
+		logged, _ := os.ReadFile(path)
+		for _, line := range bytes.Split(logged, []byte("\n")) {
+			if !re.Match(line) {
+				continue
+			}
+			match := logTime.FindSubmatch(line)
+			if match == nil {
+				continue
+			}
+			at, err := time.Parse(time.RFC3339Nano, string(match[1]))
+			if err == nil && at.After(since) && (!ok || at.Before(first)) {
+				first, ok = at, true
+			}
+		}
+	}
+	return first, ok
 }
 
 // leadership waits until the members in among (every member when nil) are
@@ -224,6 +249,14 @@ func (c *handoverCluster) helperKill(t *testing.T, m *clusterServeMember) {
 // cluster.HelperExitLocalWriteFailed, and the server, which depends on it,
 // exits too (cluster.helperDied), its log naming the code. Only this
 // process is limited; the one started after it is not.
+//
+// A write past the limit also raises SIGXFSZ, which a full disk does not.
+// When the signal ends the database process (a C thread's write is not
+// one the Go runtime can keep it from), the event did not happen: the
+// member is started again and the event fails as "E8 did not happen",
+// which is not a verdict on any cell. A small filesystem the data
+// directory fills up would avoid the signal; this runner cannot mount one
+// without privileges.
 func (c *handoverCluster) helperWriteFails(t *testing.T, m *clusterServeMember) {
 	t.Helper()
 	// 128 KiB leaves room for the WAL index, a small memfd a full data disk
@@ -234,13 +267,22 @@ func (c *handoverCluster) helperWriteFails(t *testing.T, m *clusterServeMember) 
 	}
 	exit := m.awaitExit(t, 2*time.Minute)
 	c.entry.cut(m.http)
-	if !helperStoppedFull.Match(m.thisRun()) {
-		// A write past the limit also raises SIGXFSZ, which a full disk
-		// does not; a database process it ends exits by the signal, and
-		// this event did not happen.
-		t.Fatalf("%s exited (%v), but its log does not say its database process stopped with %s", m.name, exit, messages.ErrorClusterDatabaseLocalWriteFailed)
+	logged := m.thisRun()
+	if helperStoppedFull.Match(logged) {
+		return
 	}
+	// Started again either way, so the events after this one find three
+	// members.
+	c.restart(t, m)
+	if sig := helperSignalled.FindSubmatch(logged); sig != nil {
+		t.Fatalf("E8 did not happen (trigger invalid, not a verdict): %s exited (%v), its database process ended by %s", m.name, exit, sig[1])
+	}
+	t.Fatalf("%s exited (%v), but its log does not say its database process stopped with %s", m.name, exit, messages.ErrorClusterDatabaseLocalWriteFailed)
 }
+
+// helperSignalled is the server's line for a database process a signal
+// ended.
+var helperSignalled = regexp.MustCompile(`dqlite helper exited unexpectedly: signal: ([^\n]+)`)
 
 // helperStoppedFull is the server's record of a database process that
 // stopped because writing its log failed.
@@ -255,3 +297,51 @@ func stopped(t *testing.T, m *clusterServeMember) {
 }
 
 func background() context.Context { return context.Background() }
+
+// upgradeReady waits until m answers the upgrade status without an error
+// and ready, as an upgrade tool does before asking it for a step: a member
+// just started again may not reach the database leader yet, and its
+// stepper answers that as an error.
+func (c *handoverCluster) upgradeReady(t *testing.T, m *clusterServeMember) {
+	t.Helper()
+	var last string
+	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		status, err := app.ClusterUpgradeStep(background(), m.cfg(), enrollment.ClusterUpgradeStatus, time.Minute)
+		switch {
+		case err != nil:
+			last = err.Error()
+		case status.Error != "" || !status.Ready:
+			last = fmt.Sprintf("error %q, ready %v", status.Error, status.Ready)
+		default:
+			return
+		}
+	}
+	t.Fatalf("%s did not answer the upgrade status ready within 2 minutes: %s", m.name, last)
+}
+
+// upgradeStep runs one step of a cluster upgrade on the database leader,
+// asking every member until the leader takes it; a step refused because a
+// member has not reported its new migration list yet is asked again.
+func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
+	t.Helper()
+	var last string
+	for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		for _, m := range c.members {
+			response, err := app.ClusterUpgradeStep(background(), m.cfg(), action, time.Minute)
+			if err != nil {
+				last = fmt.Sprintf("%s on %s: %v", action, m.name, err)
+				continue
+			}
+			if !response.Leader {
+				continue
+			}
+			if response.Refused != "" || response.Error != "" {
+				last = fmt.Sprintf("%s on %s: refused %q, error %q (phase %s)", action, m.name, response.Refused, response.Error, response.Phase)
+				continue
+			}
+			t.Logf("%s on %s: phase %s, applied %d+%d of %d+%d", action, m.name, response.Phase, response.Applied, response.AppliedExtensions, response.Known, response.KnownExtensions)
+			return
+		}
+	}
+	t.Fatalf("the upgrade step %s did not run within 3 minutes: %s", action, last)
+}

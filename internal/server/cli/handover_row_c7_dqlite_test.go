@@ -33,7 +33,7 @@ func (c *handoverCluster) modelSyncAcrossTheEvent(t *testing.T) func(t *testing.
 	}
 	name := fmt.Sprintf("handover/sync-%d", time.Now().UnixNano())
 	// browser_metadata keeps registration offline: no request to a hub.
-	if err := c.retryUnavailable(http.MethodPost, "/api/v1/models", map[string]any{
+	if err := c.retrySetup(t, http.MethodPost, "/api/v1/models", map[string]any{
 		"source": "huggingface", "source_id": name, "revision": "main", "browser_metadata": true,
 		"config_raw":   `{"model_type":"qwen3","num_hidden_layers":1,"hidden_size":256,"num_attention_heads":8,"num_key_value_heads":8,"max_position_embeddings":2048}`,
 		"weight_bytes": peerCopyBytes,

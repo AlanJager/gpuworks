@@ -102,7 +102,8 @@ func (c *handoverCluster) standing(t *testing.T, row standingRow, key string) pr
 		if err := c.retryChat(key, fresh, time.Minute); err != nil {
 			return fmt.Errorf("the deployment created after the event: %w", err)
 		}
-		if err := c.deleteDeployment(t, dep.ID); err != nil {
+		// Part of the check: only a refusal with a reason is sent again.
+		if err := c.retryUnavailable(http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", dep.ID), nil, 0, nil, time.Minute); err != nil {
 			return fmt.Errorf("delete the %s deployment created after the event: %w", row.row, err)
 		}
 		deleted = true
@@ -254,7 +255,9 @@ func (c *handoverCluster) pdRow(model uint) standingRow {
 			// A check that failed with the second unit up still removes
 			// it, so the next event starts from the kept deployment.
 			if !shrunk {
-				_ = c.retryUnavailable(http.MethodPut, path, shrink, 0, nil, time.Minute)
+				if err := c.retrySetup(t, http.MethodPut, path, shrink, 0, nil, time.Minute); err != nil {
+					t.Logf("C4: remove the second decode unit after a failed check: %v", err)
+				}
 			}
 			c.extra[id] = 2
 		}()
@@ -300,17 +303,9 @@ func (c *handoverCluster) multiNodeRow(t *testing.T, model uint) standingRow {
 	}
 }
 
-// deleteDeployment deletes deployment id, sending the request again for a
-// minute while every member answers 503 (a member still starting, or one
-// whose database connection broke under it). Each such answer is logged,
-// so a run's log keeps what the members said.
+// deleteDeployment cleans up deployment id after a check that failed
+// before deleting it (retrySetup).
 func (c *handoverCluster) deleteDeployment(t *testing.T, id uint) error {
 	t.Helper()
-	path := fmt.Sprintf("/api/v1/deployments/%d", id)
-	err := c.try(http.MethodDelete, path, nil, 0, nil)
-	if err == nil || !onlyAnswered(err, http.StatusServiceUnavailable) {
-		return err
-	}
-	t.Logf("deleting deployment %d: every member answered 503, sending it again: %v", id, err)
-	return c.retryUnavailable(http.MethodDelete, path, nil, 0, nil, time.Minute)
+	return c.retrySetup(t, http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", id), nil, 0, nil, time.Minute)
 }

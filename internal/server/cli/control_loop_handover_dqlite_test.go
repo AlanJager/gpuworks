@@ -191,54 +191,6 @@ var handoverEvents = []handoverEvent{
 // handoverDrain is the drain-limit check's name in an event's without.
 const handoverDrain = "drain"
 
-// upgradeReady waits until m answers the upgrade status without an error
-// and ready, as an upgrade tool does before asking it for a step: a member
-// just started again may not reach the database leader yet, and its
-// stepper answers that as an error.
-func (c *handoverCluster) upgradeReady(t *testing.T, m *clusterServeMember) {
-	t.Helper()
-	var last string
-	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
-		status, err := app.ClusterUpgradeStep(background(), m.cfg(), enrollment.ClusterUpgradeStatus, time.Minute)
-		switch {
-		case err != nil:
-			last = err.Error()
-		case status.Error != "" || !status.Ready:
-			last = fmt.Sprintf("error %q, ready %v", status.Error, status.Ready)
-		default:
-			return
-		}
-	}
-	t.Fatalf("%s did not answer the upgrade status ready within 2 minutes: %s", m.name, last)
-}
-
-// upgradeStep runs one step of a cluster upgrade on the database leader,
-// asking every member until the leader takes it; a step refused because a
-// member has not reported its new migration list yet is asked again.
-func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
-	t.Helper()
-	var last string
-	for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
-		for _, m := range c.members {
-			response, err := app.ClusterUpgradeStep(background(), m.cfg(), action, time.Minute)
-			if err != nil {
-				last = fmt.Sprintf("%s on %s: %v", action, m.name, err)
-				continue
-			}
-			if !response.Leader {
-				continue
-			}
-			if response.Refused != "" || response.Error != "" {
-				last = fmt.Sprintf("%s on %s: refused %q, error %q (phase %s)", action, m.name, response.Refused, response.Error, response.Phase)
-				continue
-			}
-			t.Logf("%s on %s: phase %s, applied %d+%d of %d+%d", action, m.name, response.Phase, response.Applied, response.AppliedExtensions, response.Known, response.KnownExtensions)
-			return
-		}
-	}
-	t.Fatalf("the upgrade step %s did not run within 3 minutes: %s", action, last)
-}
-
 // Every way a member stops leading moves the leader-only control loops to
 // exactly one member and they carry on there without doing anything twice.
 // Three `gpuworks serve` members with their real database processes run two
@@ -361,9 +313,13 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 		// A killed leader that comes back may win again; the leadership
 		// still moved if another member began a term in between.
 		var interim []string
+		var began time.Time
 		for _, m := range c.members {
-			if m != leader && m.recordedSince(termStarted, applied) > 0 {
+			if at, ok := m.firstSince(termStarted, applied); m != leader && ok {
 				interim = append(interim, m.name)
+				if began.IsZero() || at.Before(began) {
+					began = at
+				}
 			}
 		}
 		if len(interim) == 0 {
@@ -371,10 +327,19 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 			t.Fatalf("%s still leads after %s and no other member led in between", leader.name, ev.name)
 		}
 		// A leader whose process lived through the event must have ended
-		// its term before another member began one.
-		if !leader.began.After(since) && leader.recordedSince(termStop, applied) == 0 {
-			c.dumpTerms(t)
-			t.Fatalf("%v led during %s while %s, which leads again, records no end of its term", interim, ev.name, leader.name)
+		// its term before another member began one: its log's end of term
+		// is no later than the first term another member's log begins (the
+		// members share this machine's clock).
+		if !leader.began.After(since) {
+			ended, ok := leader.firstSince(termStop, applied)
+			if !ok {
+				c.dumpTerms(t)
+				t.Fatalf("%v led during %s while %s, which leads again, records no end of its term", interim, ev.name, leader.name)
+			}
+			if ended.After(began) {
+				c.dumpTerms(t)
+				t.Fatalf("%s ended its term at %s, after a term began on %v at %s", leader.name, ended.Format(wallClock), interim, began.Format(wallClock))
+			}
 		}
 		t.Logf("the leadership moved to %v during the event and came back to %s", interim, leader.name)
 	}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // bigFileBytes is the size of the node file C10 reads slowly across the
@@ -24,9 +27,15 @@ import (
 // sending when the leadership changes.
 const bigFileBytes = 64 << 20
 
-// slowReadRate is how fast C10's client reads that file: about two minutes
-// for the whole of it.
-const slowReadRate = 512 << 10
+// slowReadRate is how fast C10's client reads that file: about four
+// minutes for the whole of it, so the read still runs at the event after
+// the other rows have begun (an event comes up to two minutes after C10
+// begins).
+const slowReadRate = 256 << 10
+
+// slowReadBound bounds the slow read; a read the client itself gives up is
+// a failed check, not a download the event cut.
+const slowReadBound = 12 * time.Minute
 
 // storageAcrossTheEvent is C10 under every event: storage file operations
 // keep working through a change of leader. Just before the event a client
@@ -88,14 +97,16 @@ func (c *handoverCluster) storageAcrossTheEvent(t *testing.T) func(t *testing.T)
 				t.Logf("C10: the download in flight at the event ended whole")
 			case o.err == nil:
 				problems = append(problems, fmt.Sprintf("the download in flight at the event was answered complete with %d bytes, not the file's %d", len(o.data), big.size))
+			case errors.Is(o.err, context.DeadlineExceeded):
+				problems = append(problems, fmt.Sprintf("the download in flight at the event was still reading after %s (%d bytes)", slowReadBound, len(o.data)))
 			default:
 				t.Logf("C10: the download in flight at the event was cut after %d bytes: %v; downloading again", len(o.data), o.err)
 				if err := c.downloadAgain(big); err != nil {
 					problems = append(problems, fmt.Sprintf("the download cut at the event, sent again: %v", err))
 				}
 			}
-		case <-time.After(5 * time.Minute):
-			problems = append(problems, "the download in flight at the event did not end within 5 minutes")
+		case <-time.After(slowReadBound):
+			problems = append(problems, fmt.Sprintf("the download in flight at the event did not end within %s", slowReadBound))
 		}
 		if err := after(t); err != nil {
 			problems = append(problems, err.Error())
@@ -144,7 +155,7 @@ func (c *handoverCluster) bigNodeFile(t *testing.T) *nodeFile {
 func (c *handoverCluster) slowDownload(f *nodeFile, read *atomic.Int64) ([]byte, error) {
 	q := url.Values{"node_uuid": {c.agents[0].uuid}, "path": {f.path}}
 	// Bounded, so a stalled stream cannot outlive the check.
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), slowReadBound)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v1/storages/%d/files/download?%s", c.entry.url(), f.storage, q.Encode()), nil)
 	if err != nil {
@@ -170,22 +181,28 @@ func (c *handoverCluster) slowDownload(f *nodeFile, read *atomic.Int64) ([]byte,
 			return out.Bytes(), nil
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				// The client's own bound, not the event, ended the read.
+				return out.Bytes(), fmt.Errorf("%w: %v", ctx.Err(), err)
+			}
 			return out.Bytes(), err
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 }
 
-// downloadAgain downloads f through the entry at full speed, sending it
-// again for a minute while every member answers 503.
+// downloadAgain downloads f through the entry at full speed, sent again for
+// a minute only while it is refused with a reason (entryRetry).
 func (c *handoverCluster) downloadAgain(f *nodeFile) error {
-	var err error
-	for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
-		err = c.downloadOn(c.entry.url(), f)
-		if err == nil || !strings.HasPrefix(err.Error(), "503 ") || time.Now().After(deadline) {
-			return err
-		}
+	q := url.Values{"node_uuid": {c.agents[0].uuid}, "path": {f.path}}
+	var data []byte
+	if err := c.entryRetry(http.MethodGet, fmt.Sprintf("/api/v1/storages/%d/files/download?%s", f.storage, q.Encode()), nil, http.StatusOK, &data); err != nil {
+		return err
 	}
+	if len(data) != f.size || sha256.Sum256(data) != f.sum {
+		return fmt.Errorf("200 with %d bytes, not the file's %d", len(data), f.size)
+	}
+	return nil
 }
 
 // storageWriteRoundTrip uploads a file to the first node's storage through
@@ -237,23 +254,32 @@ func (c *handoverCluster) storageWriteRoundTrip(f *nodeFile) error {
 	return nil
 }
 
-// entryRetry sends one raw request through the entry, again for a minute
-// while it is answered 503, and decodes a JSON answer into out.
+// entryRetry sends one raw request through the entry; a 503 that names why
+// it was refused and when to ask again (proto.RefusalHeader or Retry-After)
+// is sent again for a minute, any other answer is the one the check gets
+// (GWKS-799). A JSON answer is decoded into out; out a *[]byte takes the
+// body as it is.
 func (c *handoverCluster) entryRetry(method, path string, body []byte, want int, out any) error {
 	var last error
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
-		code, data, err := c.entryRequest(method, path, body)
+		code, refused, data, err := c.entryRequest(method, path, body)
 		switch {
 		case err != nil:
+			// No answer at all (the member behind the entry went): the
+			// request is sent again.
 			last = err
 		case code == want:
+			if raw, ok := out.(*[]byte); ok {
+				*raw = data
+				return nil
+			}
 			if out != nil {
 				return json.Unmarshal(data, out)
 			}
 			return nil
 		default:
 			last = fmt.Errorf("%s %s: %d %s", method, path, code, bytes.TrimSpace(data[:min(len(data), 300)]))
-			if code != http.StatusServiceUnavailable {
+			if code != http.StatusServiceUnavailable || !refused {
 				return last
 			}
 		}
@@ -263,11 +289,12 @@ func (c *handoverCluster) entryRetry(method, path string, body []byte, want int,
 	}
 }
 
-// entryRequest sends one request through the entry.
-func (c *handoverCluster) entryRequest(method, path string, body []byte) (int, []byte, error) {
+// entryRequest sends one request through the entry; refused says the
+// answer names a refusal reason or a time to ask again.
+func (c *handoverCluster) entryRequest(method, path string, body []byte) (int, bool, []byte, error) {
 	req, err := http.NewRequest(method, c.entry.url()+path, bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, err
+		return 0, false, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	if body != nil {
@@ -275,9 +302,10 @@ func (c *handoverCluster) entryRequest(method, path string, body []byte) (int, [
 	}
 	resp, err := handoverHTTP.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, false, nil, err
 	}
 	data, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	return resp.StatusCode, data, err
+	refused := resp.Header.Get(proto.RefusalHeader) != "" || resp.Header.Get("Retry-After") != ""
+	return resp.StatusCode, refused, data, err
 }

@@ -75,7 +75,7 @@ func (c *handoverCluster) sleepAcrossTheEvent(t *testing.T) func(t *testing.T) e
 	ordered := make(chan error, 1)
 	go func() {
 		// A member that came back with the last event may not serve yet.
-		ordered <- c.retryUnavailable(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/sleep", id), nil, 0, nil, time.Minute)
+		ordered <- c.retrySetup(t, http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/sleep", id), nil, 0, nil, time.Minute)
 	}()
 	// The work begun after this waits for the order to be recorded, so
 	// at the event the order is in flight and not still being sent.
@@ -364,7 +364,9 @@ func (c *handoverCluster) scheduledAcrossTheEvent(t *testing.T) func(t *testing.
 	return func(t *testing.T) error {
 		defer c.engineDebugAfter(t, id, "sleep-delay", 0)
 		defer func() {
-			_ = c.retryUnavailable(http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d/schedule/%d", id, schedule.ID), nil, 0, nil, time.Minute)
+			if err := c.retrySetup(t, http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d/schedule/%d", id, schedule.ID), nil, 0, nil, time.Minute); err != nil {
+				t.Logf("C3 schedule: delete the schedule: %v", err)
+			}
 		}()
 		var last []handoverInstance
 		reached := false

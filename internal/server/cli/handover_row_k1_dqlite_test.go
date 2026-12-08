@@ -54,16 +54,16 @@ func (c *handoverCluster) benchmarkAcrossTheEvent(t *testing.T) func(t *testing.
 		}
 		return got.State, got.Error, string(got.Progress)
 	}
-	cancel := func(logf func(string, ...any)) {
+	cancel := func(t *testing.T) {
 		if s, _, _ := state(); s == "running" || s == "pending" {
-			if err := c.retryUnavailable(http.MethodPost, fmt.Sprintf("/api/v1/benchmarks/%d/cancel", run.ID), nil, 0, nil, time.Minute); err != nil {
-				logf("K1: cancel the evaluation %d: %v", run.ID, err)
+			if err := c.retrySetup(t, http.MethodPost, fmt.Sprintf("/api/v1/benchmarks/%d/cancel", run.ID), nil, 0, nil, time.Minute); err != nil {
+				t.Logf("K1: cancel the evaluation %d: %v", run.ID, err)
 			}
 		}
 	}
 	// An event that fails before the rows are checked still stops it, so
 	// its load does not run on into the next event.
-	t.Cleanup(func() { cancel(t.Logf) })
+	t.Cleanup(func() { cancel(t) })
 	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
 		s, e, progress := state()
 		if s == "running" {
@@ -81,7 +81,7 @@ func (c *handoverCluster) benchmarkAcrossTheEvent(t *testing.T) func(t *testing.
 		return fmt.Sprintf("the evaluation %d sent to %s is running", run.ID, leader.name), nil
 	})
 	return func(t *testing.T) error {
-		defer cancel(t.Logf)
+		defer cancel(t)
 		var settled string
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
 			s, e, progress := state()
