@@ -1427,6 +1427,8 @@ var migrations = []migration{
 	{Version: 311, Name: "cluster_generation", Apply: addClusterGeneration},
 	{Version: 312, Name: "batch_file_sha256", Apply: addBatchFileSHA256},
 	{Version: 313, Name: "debug_session_records", Apply: createDebugSessionRecords},
+	{Version: 314, Name: "model_files_node_index", Apply: createModelFileNodeIndex},
+	{Version: 315, Name: "image_nodes_node_index", Apply: createImageNodeNodeIndex},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
