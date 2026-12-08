@@ -251,7 +251,13 @@ func TestClusterRestorePutsEveryMaterialAtItsPath(t *testing.T) {
 		if rebuilt {
 			continue
 		}
-		if !slices.Contains(after.Files, file) {
+		// The restore writes each file anew, so the modification time the
+		// restored member's scan records is not the one the backed-up member's
+		// scan saw (ScanSize and ScanModTime are diagnostics); a material is
+		// the same when its class, path and digest are (GWKS-954).
+		if !slices.ContainsFunc(after.Files, func(restored MaterialFile) bool {
+			return restored.Class == file.Class && restored.Path == file.Path && restored.SHA256 == file.SHA256
+		}) {
 			t.Errorf("after the restore %s material %s is not there with digest %s", file.Class, file.Path, file.SHA256)
 		}
 		if digest, err := hashFile(file.Path); err != nil || digest != file.SHA256 {
