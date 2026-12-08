@@ -10,8 +10,9 @@ import SecretModal from "./SecretModal";
 
 const { Paragraph, Text } = Typography;
 
-/** The scopes offered, least to most powerful, and the tag colour of each. */
-const SCOPES: PlatformToken["scope"][] = ["read", "recoverable", "write"];
+/** The tag colour of each scope, least to most powerful. The create dialog
+ * lists the scopes as a literal options array: the browser coverage inventory
+ * reads the option values from it. */
 const SCOPE_COLOR: Record<PlatformToken["scope"], string> = { read: "blue", recoverable: "gold", write: "orange" };
 
 /** Lifetimes offered when a token is created; 0 is "never expires". */
@@ -153,7 +154,11 @@ function CreateModal({ open, onClose, onCreated }: { open: boolean; onClose: () 
         </Form.Item>
         <Form.Item label={t("platform.scope")} name="scope" extra={t("platform.scopeHelp")}>
           <Radio.Group
-            options={SCOPES.map((scope) => ({ value: scope, label: t(`platform.scopes.${scope}`) }))}
+            options={[
+              { value: "read", label: t("platform.scopes.read") },
+              { value: "recoverable", label: t("platform.scopes.recoverable") },
+              { value: "write", label: t("platform.scopes.write") },
+            ]}
           />
         </Form.Item>
         <Form.Item label={t("platform.expiresAt")} name="expires_in_days">
