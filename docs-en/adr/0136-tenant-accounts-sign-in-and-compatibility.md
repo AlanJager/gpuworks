@@ -1,6 +1,6 @@
 # ADR 0136: Core Routes Manage the Accounts of Non-Default Tenants, a Platform Administrator Acts in Any Tenant with `tenant_id`, and a Sign-In Lands in the Ticket's Tenant; Extension Routes Are Platform Scope by Default; Tenancy Compatibility Checks Compare Versions
 
-Date: 2026-12-08 · Status: Accepted, not yet implemented (refines step 3 and decisions 6 and 7.4 of [ADR 0094](0094-tenant-as-ownership-scope.md), and revises its row on answering feature availability per tenant in decision 8, the item on splitting `settings` in decision 9, and the bus isolation of 9.4; brings forward "platform by default" for extension routes from step 5 of the implementation order of [ADR 0101](0101-action-authorization.md); adds to [ADR 0100](0100-account-and-tenant-states.md) decision 4 and [ADR 0085](0085-external-identity-connectors.md) decision 5)
+Date: 2026-12-08 · Status: Accepted, decisions 7 and 8 implemented, the rest not yet implemented (refines step 3 and decisions 6 and 7.4 of [ADR 0094](0094-tenant-as-ownership-scope.md), and revises its row on answering feature availability per tenant in decision 8, the item on splitting `settings` in decision 9, and the bus isolation of 9.4; brings forward "platform by default" for extension routes from step 5 of the implementation order of [ADR 0101](0101-action-authorization.md); adds to [ADR 0100](0100-account-and-tenant-states.md) decision 4 and [ADR 0085](0085-external-identity-connectors.md) decision 5)
 
 ## Context
 
@@ -73,12 +73,23 @@ Step 3 of ADR 0094 gives sessions, credentials and sign-in a tenant, and lets th
 
 ## Implementation status
 
-Not yet implemented.
+- Decision 7 is implemented (2026-12-08): `api/extension.go` and `api/dynamic_extension.go` call `ceilingGuard` with `auth.ScopePlatform`, read routes at member level and write routes at administrator level; `console_manifest.go` lists no extension navigation entries for callers outside the default tenant. Contract test `internal/testenv/extmodule/contract_route_scope_test.go`.
+- Decision 8 is implemented (2026-12-08):
+  1. `openMaintenanceStore` in `cli/maintenance_store.go` calls `compat.CheckStartup` after opening, and closes the database when it refuses.
+  2. The one-row record in `internal/sqliteutil/tenancy.go`, added by `uxstore` and `statsdb` when they open without changing the schema version; when the record reaches 2 the same transaction marks the schema version 3 and 5 (`RaiseTenancy`); serve compares and raises it in `openRequestSinks` (`app/data_file_tenancy.go`). Raising it to 2 when the first non-default tenant is created comes with the tenant routes.
+  3. `internal/server/datafloor` decides the floor and the refusal; `WithReleaseGuard` in `selfinstall` (`gpuworks upgrade`, after the at-target and ahead-of-channel answers, before `--force` and `--check` matter) and `InServiceDatabase.ReleaseGuard` (the console's upgrade); `reason: "data"` in `server_versions.go` (asking `ServerSettings.ReleaseRefusedByData`, the same check the console's upgrade makes); 409 `SERVER_RELEASE_TOO_OLD_FOR_DATA`.
+- Decisions 1 to 6 are not yet implemented.
 
-<!-- translation-source-sha256: 4160fdd3af533f65c22902d91b16714644b75c78e1a0849fd67cb17382abfbc5 # ADR 0136: Core Routes Manage the Accounts of Non-Default Tenants, a Platform Administrator Acts in Any Tenant with `tenant_id`, and a Sign-In Lands in the Ticket's Tenant; Extension Routes Are Platform Scope by Default; Tenancy Compatibility Checks Compare Versions -->
+<!-- translation-source-sha256: e2aa5b876edf44b3cec1c045f3c8eb8861b670fa4a3fba2445f9a469a106abad # ADR 0136: Core Routes Manage the Accounts of Non-Default Tenants, a Platform Administrator Acts in Any Tenant with `tenant_id`, and a Sign-In Lands in the Ticket's Tenant; Extension Routes Are Platform Scope by Default; Tenancy Compatibility Checks Compare Versions -->
+
 <!-- translation-source-sha256: 02084c2219c400e02ca7d2494843fc03d078d0cec2a9dc2899cf4c89e4ec5de9 ## Context -->
+
 <!-- translation-source-sha256: c6743c304e71688c225120b6f521b20dd170edb962089603e33da64f955d2817 ## Decision -->
+
 <!-- translation-source-sha256: 834e60a97a47c44eadab43aa086713695426a65236d50dab126ed201c824eea8 ## Extension levels -->
+
 <!-- translation-source-sha256: e95e7db9da62afa2c160a6e6da17c3d247de3017ea804f157e3178a1e1c64da8 ## Trade-offs -->
+
 <!-- translation-source-sha256: 195390d92b6c0b6197f7b1932625e793c758d90e975ba692f265877dc6cbe233 ## Consequences -->
-<!-- translation-source-sha256: b01ed379d360751f6c62355a40952d6b3ea850b774446ccc420591a7e876626d ## Implementation status -->
+
+<!-- translation-source-sha256: ea957a773a96ed3719551710bfb396342b5929692a4739a5dbc05ae6110b338b ## Implementation status -->

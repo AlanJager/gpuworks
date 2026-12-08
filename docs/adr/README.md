@@ -1064,7 +1064,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
 
-**状态** 已接受，尚未实施
+**状态** 已接受，决策 7、8 已实施
 
 ## 编号沿革
 

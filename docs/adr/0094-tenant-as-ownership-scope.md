@@ -1,6 +1,6 @@
 # ADR 0094: 租户是核心数据的归属边界，账号按租户各自独立
 
-日期：2026-12-01 · 状态：已接受，第 1 步已实施，第 2、3 步尚未实施；决策 9 的四条约束已生效（修订 [ADR 0085](0085-external-identity-connectors.md) 决策 2，补充其决策 4、5 与 [ADR 0071](0071-installable-extensions.md) 决策 11、16；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）；决策 1（子表从父行得出租户）、决策 6 的历史迁移清单与第 2 步分类由已接受的 [ADR 0099](0099-resource-ownership-classified.md) 细化与修订，决策 9.4 由提议中的 [ADR 0103](0103-metering-facts.md) 修订（扩展的读以调用请求为界）；第 3 步由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 细化（账号管理、登录落点、租户只停用不删除、7.4 三条检查的落地），决策 8 的「按租户回答功能可用性」一行、决策 9 的「settings 拆出」一条与 9.4 的总线隔离由它修订
+日期：2026-12-01 · 状态：已接受，第 1 步已实施，第 2 步见 [ADR 0099](0099-resource-ownership-classified.md) 的实施状态，第 3 步部分实施（凭证带租户与兼容检查），其余部分尚未实施；决策 9 的四条约束已生效（修订 [ADR 0085](0085-external-identity-connectors.md) 决策 2，补充其决策 4、5 与 [ADR 0071](0071-installable-extensions.md) 决策 11、16；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）；决策 1（子表从父行得出租户）、决策 6 的历史迁移清单与第 2 步分类由已接受的 [ADR 0099](0099-resource-ownership-classified.md) 细化与修订，决策 9.4 由提议中的 [ADR 0103](0103-metering-facts.md) 修订（扩展的读以调用请求为界）；第 3 步由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 细化（账号管理、登录落点、租户只停用不删除、7.4 三条检查的落地），决策 8 的「按租户回答功能可用性」一行、决策 9 的「settings 拆出」一条与 9.4 的总线隔离由它修订
 
 ## 背景
 
@@ -127,4 +127,10 @@ GPUWorks 跑在 SQLite 与 dqlite 上，没有行级安全，隔离只能做在 
   - 跨租户句柄（`cross_tenant.go`）的调用点逐个列在 `scripts/arch-constraints.md`，`make check-architecture` 比对代码与清单；第 1 步有三处：用量的跨租户视图、启动时数账号，以及 API key 的属主在默认租户里找不到时分辨它在别的租户（拒绝这把 key，与会话、平台令牌一致）还是根本不存在。
   - 静态预算 `store_tenant_tables_outside_handles`（0，数 SQL 文本里点名租户数据表的地方，以及按 go/types 找出的、以 `User`、`UserIdentity` 为模型或目标而不经租户辅助函数的读、改、删）；动态检查用构建标签 `tenantguard` 编进测试，`make test`、集成测试、dqlite 引擎测试与两条 CI 都带它。
   - `tenants` 的实体 `Tenant` 写明 `// Ownership: platform.`，加进决策 9 的平台清单（平台数据共 66 个：`store` 47 个、`store/zstack/cloud` 2 个、`store/pstate` 17 个；租户数据 41 个）。
-- 第 2、3 步尚未实施。
+- 第 3 步部分实施（2026-12-08，[ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md)）：
+  - 迁移 310 重建 `management_sessions`、`platform_tokens` 与 `sign_in_tickets`：`tenant_id` 为 `NOT NULL` 并带 `CHECK (tenant_id > 0)`，没有默认值，旧行以 `tenant_id = 1` 复制，`platform_tokens` 的自增序列一并带过去；索引 `idx_management_sessions_tenant` 与 `idx_platform_tokens_tenant_user`。迁移 137、140 与 253 按冻结的形状建表（`migration_credential_shapes.go`），各条升级路径之后的表定义与新库相同。
+  - 凭证按哈希经跨租户句柄找到（`cross_tenant_credentials.go`，清单在 `scripts/arch-constraints.md`），账号在凭证自己的租户里读；建、列、删平台令牌与签发登录工单在租户句柄上。`tenantguard` 覆盖这三张表，拒绝账号在别的租户的行。预算 `store_credential_owner_reads` 从 5 降到 0（API key 已在 key 的租户里读属主），`credentialOwners` 与 `credentialOwnerLinks` 删掉了。
+  - 7.4 的三条检查按 ADR 0136 决策 8 实施：维护命令打开库之后查核心标记；`ux.db` 与 `stats.db` 记下写入时主库的 `tenancy` 版本，高于主库时以 `DATA_FILE_AHEAD_OF_DATABASE` 拒绝启动，记录到 2 时才把它们的 schema 版本标为 3 与 5，让更早的版本拒绝打开；`tenancy` 达到 2 之后，`gpuworks upgrade` 与控制台升级以 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝 v26.12.0 之前的发布（`internal/server/datafloor`）。
+  - 账号的外部身份路由与修改自己的密码在调用方的租户里读写。
+  - 尚未实施：登录前确定租户、账号管理路由、`host.accounts` 的租户操作、租户的创建与管理接口，以及让每个租户范围动作的处理器只在调用方的租户里读写（日志的读取、监控与 AI 助手的整台安装视图等，清单见 ADR 0136「后果」）；在这些之前建不了非默认租户，`tenancy` 仍是版本 1。
+- 第 2 步的实施记在 [ADR 0099](0099-resource-ownership-classified.md) 的实施状态里。

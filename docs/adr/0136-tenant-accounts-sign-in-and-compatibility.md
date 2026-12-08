@@ -1,6 +1,6 @@
 # ADR 0136: 非默认租户的账号由核心路由管理，平台管理员按 `tenant_id` 作用于各租户，登录落在工单的租户；扩展路由缺省为平台范围；租户兼容检查按版本比较
 
-日期：2026-12-08 · 状态：已接受，尚未实施（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步与决策 6、7.4，修订其决策 8 的「按租户回答功能可用性」一行与决策 9 的「settings 拆出」一条和 9.4 的总线隔离；把 [ADR 0101](0101-action-authorization.md) 实施顺序第 5 步里扩展路由「缺省为平台」提前；补充 [ADR 0100](0100-account-and-tenant-states.md) 决策 4 与 [ADR 0085](0085-external-identity-connectors.md) 决策 5）
+日期：2026-12-08 · 状态：已接受，决策 7、8 已实施，其余尚未实施（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步与决策 6、7.4，修订其决策 8 的「按租户回答功能可用性」一行与决策 9 的「settings 拆出」一条和 9.4 的总线隔离；把 [ADR 0101](0101-action-authorization.md) 实施顺序第 5 步里扩展路由「缺省为平台」提前；补充 [ADR 0100](0100-account-and-tenant-states.md) 决策 4 与 [ADR 0085](0085-external-identity-connectors.md) 决策 5）
 
 ## 背景
 
@@ -73,4 +73,9 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
 
 ## 实施状态
 
-尚未实施。
+- 决策 7 已实施（2026-12-08）：`api/extension.go` 与 `api/dynamic_extension.go` 以 `auth.ScopePlatform` 调 `ceilingGuard`，读路由要成员级别、写路由要管理员级别；`console_manifest.go` 对非默认租户的调用方不列扩展导航项。契约测试 `internal/testenv/extmodule/contract_route_scope_test.go`。
+- 决策 8 已实施（2026-12-08）：
+  1. `cli/maintenance_store.go` 的 `openMaintenanceStore` 在打开之后调 `compat.CheckStartup`，拒绝时关库。
+  2. `internal/sqliteutil/tenancy.go` 的一行记录，`uxstore` 与 `statsdb` 打开时附加，不改 schema 版本；记录升到 2 时同一事务把 schema 版本标为 3 与 5（`RaiseTenancy`）；serve 在 `openRequestSinks` 里比较并提升（`app/data_file_tenancy.go`）。建第一个非默认租户时提到 2 的一步随租户接口实施。
+  3. `internal/server/datafloor` 判定地板与拒绝；`selfinstall` 的 `WithReleaseGuard`（`gpuworks upgrade`，在已是目标或超前于渠道的判断之后、`--force` 与 `--check` 之前）与 `InServiceDatabase.ReleaseGuard`（控制台升级）；`server_versions.go` 的 `reason: "data"`（经 `ServerSettings.ReleaseRefusedByData` 问控制台升级用的同一判定）；409 `SERVER_RELEASE_TOO_OLD_FOR_DATA`。
+- 决策 1 到 6 尚未实施。

@@ -1064,7 +1064,7 @@ Accounts of non-default tenants are managed by core routes (create, set the role
 
 [Decision record](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
 
-**Status** Accepted, not yet implemented
+**Status** Accepted, decisions 7 and 8 implemented
 
 ## Numbering history
 
@@ -1336,6 +1336,6 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
 
-<!-- translation-source-sha256: 41842060cb9878c481661a5ac7f0207b8884052b522fa7c9f6b2116a64fbf1f1 ## ADR 0136 -->
+<!-- translation-source-sha256: 740c5cae4bf073139f20ac208a3c7afc8aede8ef0238386fdaa392aa66980525 ## ADR 0136 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->
