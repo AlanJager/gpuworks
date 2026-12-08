@@ -67,8 +67,21 @@ func buildMinimalWAVDataURL(samples int) string {
 
 // BuildExample generates human-readable snippets from the same structured
 // request that drives usage UI. The model may be a concrete served name or the
-// catalog placeholder used before deployment.
+// catalog placeholder used before deployment. The snippets address the
+// platform through the GPUWORKS_URL and GPUWORKS_WS_URL environment
+// variables; BuildExampleAt names an address instead.
 func BuildExample(operation Operation, model string) (Example, error) {
+	return buildExample(operation, model, environmentAddress)
+}
+
+// BuildExampleAt is BuildExample with the requests sent to baseURL, an
+// address ParseExampleBaseURL accepted: a reader runs the snippets as they
+// are. The API key stays the GPUWORKS_API_KEY placeholder.
+func BuildExampleAt(operation Operation, model string, baseURL ExampleBaseURL) (Example, error) {
+	return buildExample(operation, model, baseURL.address())
+}
+
+func buildExample(operation Operation, model string, at exampleAddress) (Example, error) {
 	contract, err := NormalizeContract(Contract{Operations: []Operation{operation}})
 	if err != nil {
 		return Example{}, err
@@ -185,8 +198,8 @@ func BuildExample(operation Operation, model string) (Example, error) {
 			{Method: definition.Async.CancelMethod, Endpoint: expandLifecycleEndpoint(definition.Async.CancelEndpoint, operation.Endpoint)},
 		}
 	}
-	example.Curl = renderCurl(example, model)
-	example.Python = renderPython(example, model, definition)
+	example.Curl = renderCurl(example, model, at)
+	example.Python = renderPython(example, model, definition, at)
 	return example, nil
 }
 
@@ -257,12 +270,12 @@ func expandLifecycleEndpoint(template, endpoint string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(template, "{endpoint}", endpoint), "{id}", "{id}")
 }
 
-func renderCurl(example Example, model string) string {
+func renderCurl(example Example, model string, at exampleAddress) string {
 	request := example.Request
 	if request.ContentType == "" {
-		return fmt.Sprintf("websocat %s -H=%s", shellToken("$GPUWORKS_WS_URL"+request.Endpoint+"?model="+model), shellToken("Authorization: Bearer $GPUWORKS_API_KEY"))
+		return fmt.Sprintf("websocat %s -H=%s", shellToken(at.ws+request.Endpoint+"?model="+model), shellToken("Authorization: Bearer $GPUWORKS_API_KEY"))
 	}
-	lines := []string{fmt.Sprintf("curl -X %s \"$GPUWORKS_URL%s\"", request.Method, request.Endpoint), "  -H \"Authorization: Bearer $GPUWORKS_API_KEY\""}
+	lines := []string{fmt.Sprintf("curl -X %s \"%s%s\"", request.Method, at.http, request.Endpoint), "  -H \"Authorization: Bearer $GPUWORKS_API_KEY\""}
 	if request.ContentType == "application/json" {
 		lines = append(lines, "  -H \"Content-Type: application/json\"", "  --data '"+strings.ReplaceAll(string(request.Body), "'", "'\\''")+"'")
 	} else {
@@ -282,19 +295,19 @@ func renderCurl(example Example, model string) string {
 	if len(example.FollowUps) > 0 {
 		followUps := []string{"# Use the returned id for status, content, or cancellation:"}
 		for _, followUp := range example.FollowUps {
-			followUps = append(followUps, fmt.Sprintf("curl -X %s \"$GPUWORKS_URL%s?model=%s\" -H \"Authorization: Bearer $GPUWORKS_API_KEY\"", followUp.Method, followUp.Endpoint, model))
+			followUps = append(followUps, fmt.Sprintf("curl -X %s \"%s%s?model=%s\" -H \"Authorization: Bearer $GPUWORKS_API_KEY\"", followUp.Method, at.http, followUp.Endpoint, model))
 		}
 		result += "\n\n" + strings.Join(followUps, "\n")
 	}
 	return result
 }
 
-func renderPython(example Example, model string, definition Definition) string {
+func renderPython(example Example, model string, definition Definition, at exampleAddress) string {
 	request := example.Request
 	if request.ContentType == "" {
 		return strings.Join([]string{
 			"import os", "import websocket", "",
-			fmt.Sprintf("url = os.environ[\"GPUWORKS_WS_URL\"].rstrip(\"/\") + %s", strconv.Quote(request.Endpoint+"?model="+model)),
+			fmt.Sprintf("url = %s + %s", at.pythonWS, strconv.Quote(request.Endpoint+"?model="+model)),
 			"ws = websocket.create_connection(url, header=[f\"Authorization: Bearer {os.environ['GPUWORKS_API_KEY']}\"])",
 			"print(ws.recv())", "ws.close()",
 		}, "\n")
@@ -303,7 +316,7 @@ func renderPython(example Example, model string, definition Definition) string {
 	if bytes.Contains(request.Body, []byte(exampleWAVDataURL)) {
 		lines = append(lines, strings.TrimSuffix(placeholderWAVComment, "\n"))
 	}
-	lines = append(lines, "import os", "import requests", "", "base_url = os.environ[\"GPUWORKS_URL\"].rstrip(\"/\")", "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}")
+	lines = append(lines, "import os", "import requests", "", "base_url = "+at.pythonHTTP, "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}")
 	if request.ContentType == "application/json" {
 		var pretty bytes.Buffer
 		if err := json.Indent(&pretty, request.Body, "", "    "); err != nil {

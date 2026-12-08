@@ -45,6 +45,7 @@
     "inferenceTemplateUnverified": "Saved as an unverified inference template because the deployment is not healthy yet",
     "inferenceTemplateFailed": "Failed to save inference template: {{detail}}",
     "curlCopied": "curl copied",
+    "curlFailed": "Could not copy curl: {{detail}}",
     "column": {
       "name": "Name",
       "servedName": "Served name",
