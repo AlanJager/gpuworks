@@ -137,13 +137,13 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/benchmarks/{}/cancel": "取消未结束的评测；排队中的评测立即变为 `canceled` 并回 200，不需要停止执行",
 
-	"POST /api/v1/deployments": "创建部署（`model_source` 只有 `{storage_id, provider}`：保存模型的存储与运行哪家权重来源，不接受镜像获取方式；`placement.pd` 为 PD 分离部署，见下）。对外模型名被未在删除的部署占用时返回 409 `SERVED_NAME_IN_USE`，`params` 包含 `served_name`、`deployment`、`deployment_id`；不填写时取模型名，同样校验。响应可带 `warnings`（码加参数，不阻止创建）：与评估对相同节点给出的镜像提示一致，如节点驱动低于镜像要求的 `IMAGE_DRIVER_COMPATIBILITY`，以及 dGPU 启动显存提示 `DGPU_STARTUP_MEMORY`，不经评估直接创建的调用方也能看到",
+	"POST /api/v1/deployments": "创建部署（`model_source` 只有 `{storage_id, provider}`：保存模型的存储与运行哪家权重来源，不接受镜像获取方式；`placement.pd` 为 PD 分离部署，见下）。对外模型名被本租户内未在删除的部署占用时返回 409 `SERVED_NAME_IN_USE`，`params` 包含 `served_name`、`deployment`、`deployment_id`；不填写时取模型名，同样校验。响应可带 `warnings`（码加参数，不阻止创建）：与评估对相同节点给出的镜像提示一致，如节点驱动低于镜像要求的 `IMAGE_DRIVER_COMPATIBILITY`，以及 dGPU 启动显存提示 `DGPU_STARTUP_MEMORY`，不经评估直接创建的调用方也能看到",
 
 	"POST /api/v1/deployments/preflight": "多机推理部署前置检查（rank 分配、网络探测）。请求 `{node_uuids, port?, master_addr?, bandwidth?, seconds?}`；返回 `{ok, pairs}`，每个有向节点对是一项检查结果：`id` 为 `node_pair`，`status` 为 `pass` 或 `fail`，`code` 为 `PREFLIGHT_PAIR_REACHABLE`、`PREFLIGHT_PAIR_UNREACHABLE`、`PREFLIGHT_LISTENER_FAILED`、`PREFLIGHT_PROBE_FAILED` 或 `PREFLIGHT_BANDWIDTH_NOT_MEASURED`，`params` 含 `source`、`target`、`address`（监听失败另有 `port`），`message` 为英文 fallback；另有 `source_uuid`、`target_uuid`、`target`、`reachable`、`rtt_ms_p50`、`rtt_ms_p99`、`gbps`、`bandwidth_tested`、`bytes_sent`、`bytes_received`、`duration_seconds`。`evidence`、`bandwidth_evidence` 是 agent 或 RPC 的原话，只作证据。任一节点对 `fail` 时 `ok` 为 false",
 
 	"POST /api/v1/deployments/{}/catalog-template": "把运行中的部署写成推理模板：先对 chat、completions、embeddings、System One 决策等低成本操作各发一个最小请求，再按部署实际运行的启动参数、权重 commit 与 GPU 生成平铺 YAML，不写入目录。见[另存为推理模板](#另存为推理模板)",
 
-	"POST /api/v1/deployments/{}/clone": "克隆已保存的部署配置，包括节点条件与放置策略。容器覆盖原样复制。即使上游目录已移除原模板或档位，也可从部署快照克隆。副本的对外模型名为原名加 `-` 和 4 位随机小写字母或数字；请求体 `{\"name\": ...}` 同时设定部署名与对外模型名，被占用时 409 `SERVED_NAME_IN_USE`",
+	"POST /api/v1/deployments/{}/clone": "克隆已保存的部署配置，包括节点条件与放置策略。容器覆盖原样复制。即使上游目录已移除原模板或档位，也可从部署快照克隆。副本的对外模型名为原名加 `-` 和 4 位随机小写字母或数字；请求体 `{\"name\": ...}` 同时设定部署名与对外模型名，被本租户内的部署占用时 409 `SERVED_NAME_IN_USE`",
 
 	"POST /api/v1/deployments/{}/restart": "按当前配置重建部署，重置副本重试次数；请求体可选 `strategy`（默认 `rolling`，`all` 会中断服务）；见[重启策略](#重启策略)",
 
