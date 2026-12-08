@@ -41,6 +41,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `fp8-sglang-hygon-bw-tp2-128k` | 同上 | 同一镜像换 FP8 权重，上下文到 128K、并发上限 74。这张卡**没有 FP8 张量指令**，FP8 只省显存不省算力，单流反而比 BF16 低；要速度用下面两个 int8 档 |
 | `w8a8-sglang-hygon-bw-tp2` | 同上 | int8 权重（INT8 硬件加速是 BF16 的 2.4 倍），加三个必须一起调的并发参数（状态缓存与 KV 的配比、CUDA graph 的最大批、静态显存比例）和一处把 QSA 打分交给厂商 boltops kernel 的补丁。偏吞吐：并发上限 174 |
 | `w8a8-sglang-hygon-bw-tp2-mtp` | 同上 | 同一份 int8 权重加 Qwen4 自带的 MTP（3 步、4 个草稿 token），共 10 处补丁。其中最关键的一处取消了镜像里对「MTP 草稿步不抓 CUDA graph」的硬编码跳过：不抓图时三次草稿前向比 40 层的目标还贵，MTP 反而比不开还慢；抓图后接受长度不变（2.2–2.7）。偏延迟：单流翻倍，代价是并发上限从 174 降到 34 |
+| `w8a8-sglang-hygon-bw-tp2-dflash2` | 同上 | 基于公网可匿名拉取的 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r1`，W8A8 INT8 主模型搭配 `RadixArk/Qwen4-35B-A3B-Dflash2` 块扩散草稿（块大小 8），启用原生 HSW 自定义 AllReduce（`--custom-all-reduce-backend native`）及内置的 BW1000 W8A8 MoE 调优配置、13 合 1 single-CTA MoE align、融合 `hc_mix`、1D/2D M-RoPE、宽向量 BF16 `lm_head`、LightOp 融合 `silu_mul_quant` 与 GDN fp32 去 cast 算子；镜像同时修复了 `--reasoning-parser qwen3` 与 `--tool-call-parser qwen3_coder`，思考分离与单/并行工具调用开箱即用，启动前只需 `. /opt/hyhal/env.sh`。单流与并发吞吐同时大幅领先上面两档 |
 | `w4a8-vllm-hygon-bw-tp2` | 同上，**但需要 DTK 26.10 一代的驱动** | 海光给出的 vLLM 0.28.1（DTK 26.10）W4A8 配方，逐个参数原样收录：`slimquant_w4a8` 权重、aiter MoE、boltops 稀疏注意力、MTP 3 个草稿 token、128K 上下文、前缀缓存。**本平台未验证**，详见下节 |
 | `bf16-vllm-flagos-hygon-bw-tp2` | 同上 | 同样两张卡、同样 BF16 权重，换成智源 FlagOS 这套栈：vLLM 0.32 + `vllm-plugin-FL` 平台插件 + FlagGems 算子库 + FlagTree 编译器，用 FlagRelease 为这张卡出的镜像与配套权重。**同卡数、同精度、不量化也不投机，单流 60.6 tok/s、峰值 2,043 tok/s，是上面 BF16 档的 2.1 倍与 4.4 倍**，GSM8K 全量 1,319 题 95.22%。插件把 20B 的 n-gram 表放在锁页主机内存（与 SGLang 相反，这里搬上卡没有收益），所以每卡权重只占 34.2 GiB，32K 上下文仍有 150 万 KV token、并发余量 45.9×。权重 config 用的是 Qwen4 发布名 `qwen4_moe`，镜像认的是预发布名 `qwen4_exp`，模板的 `pre_start_script` 注册一个精确匹配、幂等的别名；`--max-num-seqs` 从权重 README 的 64 提到 256（实测 +98% 吞吐）；不传 `--moe-backend`（插件接管 MoE，该参数静默失效）、不开 MTP（这套栈上是负收益） |
 | `nvfp4-basalt-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 6000 等，sm120，x86-64） | [Basalt](https://github.com/jesdga95/basalt) 0.7.0（MIT）官方发行包：单卡引擎，读自己的单文件 pack `jesdga/Qwen4-35B-A3B-Basalt`（34.4 GB：校准过的 NVFP4 专家、int8 稠密层与输出头、FP8 hyper-connection、IQ4_NL N-gram 表，内含视觉塔、MTP 与 DFlash2 两个草稿模型）。全部专家常驻显存，N-gram 表放主机内存（`--ple-io ram`，约 11 GiB），int8 KV，上下文 256K，单卡 DFlash2 投机解码，**最多 64 路并发**（连续批处理）；启动约 1 分钟 |
@@ -209,6 +210,9 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | FP8 | 128K | 74 | 16.2 tok/s | 576 tok/s（并发 32） | 98%（前 100 题） |
 | W8A8 int8（高并发） | 32K | 174 | 37 tok/s | **3,049 tok/s（并发 160）** | 98%（前 200 题） |
 | W8A8 + MTP（低延迟） | 32K | 34 | **63 tok/s** | 1,283 tok/s（并发 32） | 97%（前 200 题） |
+| **W8A8 + DFlash2 极速（`dtk26.04-sglang0.5.23-r1`）** | 32K | 61 | **214.5（对话）/ 290.8（数学）/ 332.6（代码）tok/s** | **3,834.4 tok/s（并发 61 长数学）** | **98%（思考开启前 100 题）** |
+
+- `w8a8-sglang-hygon-bw-tp2-dflash2` 在 2×海光 BW1000（64 GB/卡，HSW 互联）上启动耗时约 2 分钟（加载权重 30.6 s，目标与草稿 CUDA graph 捕获合计 25.6 s，KV 池 317,504 token，并发上限 61）。240 条真实混合文本（`realtext-mix`）单路 p50 **298.2 tok/s**，61 路零缓存并发聚合 **1,397.9 tok/s**；大海捞针（NIAH）4K/8K/16K/24K/30K 零缓存冷启动全部精确召回（冷输入 11.0K–13.3K tok/s），30K 多轮热启前缀缓存命中 99.85%、TTFT **268.8 ms**；流式/非流式思考分离、单/并行工具调用与思考+工具联动全部通过。
 
 - 起服约 9 分钟（BF16）/ 7 分钟（FP8）/ 8 分钟（W8A8）；MTP 档因为要多抓草稿图，从平台下发到运行中约 19 分钟，高并发档约 11 分钟。
 - 单流速度与提示词有关：MTP 档在 chat / code / math 三类真实提示上接受长度 2.2–2.7、单流 63–75 tok/s，换成更长的中文提示接受长度降到 1.9、单流 40–51 tok/s。

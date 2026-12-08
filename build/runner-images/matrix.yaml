@@ -1029,6 +1029,30 @@ items:
       KV 页大小为 64，推理目录的 spec 必须带 --page-size 64，否则第一次 forward 就
       崩且容器进程挂住不退出。
 
+  # Out of the built-in image catalog: tailored for Qwen4-35B-A3B on Hygon BW
+  # (gfx936) with DFlash2 patches and BW1000 W8A8 MoE tuning configs, so it is
+  # referenced directly by the Qwen4-35B-A3B inference template instead of
+  # appearing as a general-purpose DTK SGLang entry.
+  - id: dtk26.04-sglang0.5.23
+    revision: r1
+    backend: dtk
+    engine: sglang
+    catalog: false
+    platforms: [linux/amd64]
+    base: harbor.sourcefind.cn:5443/company/dcu/sglang:0.5.23-dtk26041-hcu
+    base_note: 海光 DCU SGLang 0.5.23 原件（DTK 26.04.1、torch 2.11.0+dtk2604、Python 3.10）
+    base_requires_clean_history: true
+    args:
+      SGLANG_VERSION: "0.5.23"
+      DTK_SGLANG_PATCHES: "1"
+    requires: [engine, overlays]
+    note: >-
+      海光 BW（gfx936）等 DCU 的 SGLang 0.5.23 档，内置 Qwen4 兼容与 MTP/DFlash2 补丁、
+      BW1000 W8A8 MoE 调优配置、13-in-1 single-CTA MoE align、融合 hc_mix、1D/2D M-RoPE、
+      宽向量 BF16 lm_head、LightOp 融合 silu_mul_quant、GDN float32 a/b 与跨层索引缓存，
+      以及 --reasoning-parser qwen3 / --tool-call-parser qwen3_coder 同开修复。
+      DCU 的 fa3 注意力后端要求 --page-size 64，容器启动前需 source /opt/hyhal/env.sh。
+
   # =======================================================================
   # T-Head PPU（HGGC）
   # =======================================================================

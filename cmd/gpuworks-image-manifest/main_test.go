@@ -166,8 +166,13 @@ func checkTemplateRunnerSelection(t *testing.T, data []byte, versions map[string
 		t.Fatal(err)
 	}
 	var candidates []manifest.ManifestVersion
+	uncatalogued := map[string]bool{}
 	for _, item := range matrix.Items {
-		if item.ManualOnly || (item.Catalog != nil && !*item.Catalog) {
+		if item.Catalog != nil && !*item.Catalog {
+			uncatalogued[item.ID+"-"+item.Revision] = true
+			continue
+		}
+		if item.ManualOnly {
 			continue
 		}
 		version, _, err := versionFromItem(item, matrix.Defaults.Platforms, DefaultRegistry)
@@ -192,6 +197,12 @@ func checkTemplateRunnerSelection(t *testing.T, data []byte, versions map[string
 		t.Fatal("no GPUWorks runner tags found in the built-in templates")
 	}
 	for tag := range pins {
+		// Items with catalog: false stay out of catalog-seed.json on purpose;
+		// seed's TestBuiltinTemplateSystemImagesResolveToImageCatalogRows checks
+		// that their templates declare explicit public image_sources instead.
+		if uncatalogued[tag] {
+			continue
+		}
 		version, ok := versions[tag]
 		if !ok {
 			t.Errorf("generated catalog is missing template runner %q", tag)
