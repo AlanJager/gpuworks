@@ -21,7 +21,7 @@ type DeploymentReference struct {
 	// stopped deployment the controller has finished with has none: a row
 	// left, even a stopped or failed one, is a teardown the agent has not
 	// confirmed or a resource lease still being released
-	// (inferenceNodeHandler.AfterInstanceTerminal), which deleting the row
+	// (LaunchGates.InferenceNode.AfterInstanceTerminal), which deleting the row
 	// here would orphan.
 	Instances int
 	// CatalogSelectionSnapshot is the deployment's, for what a caller that

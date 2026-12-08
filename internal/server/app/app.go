@@ -274,7 +274,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		log.Warn("cloud provider state stays in memory", "err", err)
 	}
 
-	ctrl.SetInferenceNodeLifecycleHandler(provSvc)
+	ctrl.SetLaunchGates(controller.LaunchGates{InferenceNode: provSvc, Counts: a.countLimits()})
 	// Metrics + logs stores, wired to the hub ingest sinks.
 	obs, err := openObservability(cfg.DataDir)
 	if err != nil {
