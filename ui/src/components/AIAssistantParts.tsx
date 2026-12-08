@@ -118,7 +118,9 @@ export function stepDetail(tool: string, args: string): string {
   }
   if (tool === "call_api" && typeof parsed.path === "string") {
     const query = parsed.query && typeof parsed.query === "object" ? new URLSearchParams(Object.entries(parsed.query as Record<string, unknown>).map(([k, v]) => [k, String(v)])).toString() : "";
-    return `GET ${parsed.path}${query ? `?${query}` : ""}${typeof parsed.jq === "string" && parsed.jq ? ` · jq: ${parsed.jq}` : ""}`;
+    // A preview names its method (POST /api/v1/evaluate); a read leaves it out and is a GET.
+    const method = typeof parsed.method === "string" && parsed.method ? parsed.method.toUpperCase() : "GET";
+    return `${method} ${parsed.path}${query ? `?${query}` : ""}${typeof parsed.jq === "string" && parsed.jq ? ` · jq: ${parsed.jq}` : ""}`;
   }
   if (tool === "change_api" && typeof parsed.path === "string") return `${typeof parsed.method === "string" ? parsed.method : ""} ${parsed.path}`.trim();
   if ((tool === "search_api" || tool === "search_metrics") && typeof parsed.query === "string") return parsed.query;
