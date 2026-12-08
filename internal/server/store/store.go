@@ -74,7 +74,9 @@ type Store struct {
 	// store's.
 	Bus *bus.Bus
 	// storeState is the store's state, shared by its views: every cache,
-	// counter and setting a view must see as the store does.
+	// counter and setting a view must see as the store does. Nil on a Store
+	// built by hand as a zero value: a method documented to answer on a
+	// store without some part checks it before reading a field of the state.
 	*storeState
 }
 

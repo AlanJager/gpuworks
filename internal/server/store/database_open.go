@@ -177,7 +177,9 @@ func (s *Store) Close() error {
 	}
 	defer s.releaseDatabase()
 	// A stopping member's summary of what its stop gave up.
-	s.writerGuard.reportStop()
+	if s.storeState != nil {
+		s.writerGuard.reportStop()
+	}
 	// A replicated store has a third pool; the pools may also be shared.
 	pools, closeErr := rawPools(s.schedulingDB, s.readDB, s.db)
 	for _, pool := range pools {
