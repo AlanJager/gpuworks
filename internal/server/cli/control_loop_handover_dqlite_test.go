@@ -150,12 +150,33 @@ var handoverEvents = []handoverEvent{
 	// Without the drain check: the second follower's restart can leave the
 	// leader briefly without a majority (GWKS-784).
 	{name: "E10 rolling restart, lead step before the leader", moves: true, without: []string{handoverDrain}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
-		for _, m := range c.followersOf(leader) {
-			stopped(t, m)
-			c.restart(t, m)
-			c.leadership(t, nil, 2*time.Minute)
+		// The members that do not lead are restarted one at a time; who
+		// leads is asked again after each, since a restart may move the
+		// leadership, and a member that leads by then is not restarted as
+		// a follower.
+		restarted := map[*clusterServeMember]bool{}
+		now := leader
+		for {
+			now = c.leadership(t, nil, 2*time.Minute)
+			var follower *clusterServeMember
+			for _, m := range c.followersOf(now) {
+				if !restarted[m] {
+					follower = m
+					break
+				}
+			}
+			if follower == nil {
+				break
+			}
+			if follower.termNow() {
+				c.dumpTerms(t)
+				t.Fatalf("%s, about to be restarted as a follower of %s, runs a term", follower.name, now.name)
+			}
+			stopped(t, follower)
+			c.restart(t, follower)
+			restarted[follower] = true
 		}
-		target := c.followersOf(leader)[0]
+		target := c.followersOf(now)[0]
 		c.upgradeReady(t, target)
 		response, err := app.ClusterUpgradeStep(background(), target.cfg(), enrollment.ClusterUpgradeLead, time.Minute)
 		if err != nil || response.Refused != "" || response.Error != "" {
@@ -163,12 +184,12 @@ var handoverEvents = []handoverEvent{
 		}
 		// The step moved the leadership; the leader's own stop below must
 		// not be what moves it.
-		if next := c.leadership(t, nil, 2*time.Minute); next == leader {
+		if next := c.leadership(t, nil, 2*time.Minute); next == now {
 			c.dumpTerms(t)
-			t.Fatalf("lead on %s was answered, but %s still leads", target.name, leader.name)
+			t.Fatalf("lead on %s was answered, but %s still leads", target.name, now.name)
 		}
-		stopped(t, leader)
-		c.restart(t, leader)
+		stopped(t, now)
+		c.restart(t, now)
 	}},
 	{name: "E10m upgrade with a migration window", moves: false, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
 		// The followers, then the leader, are replaced by a build with one
