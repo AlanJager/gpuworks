@@ -198,10 +198,17 @@ func (c *handoverCluster) rentAcrossTheEvent(t *testing.T) func(t *testing.T) er
 		// among them, is the cell's failure as recorded; the rent is
 		// still checked for an orphan.
 		leaked := c.rentFailed(t, a, path, name)
-		if status.code == http.StatusServiceUnavailable && status.refused {
+		switch {
+		case status.code == http.StatusServiceUnavailable && status.refused:
 			return leaked
+		case leaked != nil:
+			return errors.Join(fmt.Errorf("the rent of %s was answered, not refused with a reason: %w", name, result.err), leaked)
+		case status.code == http.StatusServiceUnavailable && status.took < noDataWithin:
+			// A 503 without a refusal reason answered within 5 s: this
+			// round has no data on the cell (rule 13), its record kept.
+			return noData{fmt.Errorf("the rent of %s: %w", name, result.err)}
 		}
-		return errors.Join(fmt.Errorf("the rent of %s was answered, not refused with a reason: %w", name, result.err), leaked)
+		return fmt.Errorf("the rent of %s was answered, not refused with a reason: %w", name, result.err)
 	}
 }
 

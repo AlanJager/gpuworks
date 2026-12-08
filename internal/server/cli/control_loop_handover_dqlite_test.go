@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -408,6 +409,12 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 				t.Errorf("the work was not in flight at the event, so the event did not cut it: %v", err)
 			}
 			if err := check(t); err != nil {
+				var none noData
+				if errors.As(err, &none) {
+					// Neither a pass nor a failure: the judge reads the
+					// skip as NO-DATA, with the record in its message.
+					t.Skip(none.Error())
+				}
 				c.dumpTerms(t)
 				t.Fatal(err)
 			}

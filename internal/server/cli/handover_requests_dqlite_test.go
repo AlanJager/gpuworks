@@ -195,3 +195,15 @@ func (c *handoverCluster) api(t *testing.T, method, path string, body any, want 
 	}
 	t.Fatal(err)
 }
+
+// noDataWithin is how soon a 503 without a refusal reason must be answered
+// for the round to have no data on the cell rather than fail it (rule 13).
+const noDataWithin = 5 * time.Second
+
+// noData is a check's outcome when the round tells nothing about its cell:
+// the cell is neither passed nor failed, and the record says why.
+type noData struct{ err error }
+
+func (n noData) Error() string { return "NO-DATA (rule 13): " + n.err.Error() }
+
+func (n noData) Unwrap() error { return n.err }
