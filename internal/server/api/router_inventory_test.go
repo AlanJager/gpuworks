@@ -394,6 +394,7 @@ POST /api/v1/kube/clusters [action=clusters.manage]
 POST /api/v1/kube/clusters/{uuid}/apply [action=clusters.manage]
 POST /api/v1/kube/clusters/{uuid}/remove [action=clusters.manage]
 POST /api/v1/kube/clusters/{uuid}/revoke [action=clusters.manage]
+POST /api/v1/kube/conflict
 POST /api/v1/kube/enroll
 POST /api/v1/kube/precheck [action=clusters.manage]
 POST /api/v1/mcp [action=mcp.call]

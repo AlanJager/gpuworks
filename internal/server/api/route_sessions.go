@@ -351,6 +351,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/kube/clusters/{uuid}/apply":                    routeControlPlane,
 	"POST /api/v1/kube/clusters/{uuid}/remove":                   routeControlPlane,
 	"POST /api/v1/kube/clusters/{uuid}/revoke":                   routeControlPlane,
+	"POST /api/v1/kube/conflict":                                 routeControlPlane,
 	"POST /api/v1/kube/enroll":                                   routeControlPlane,
 	"POST /api/v1/kube/precheck":                                 routeControlPlane,
 	"POST /api/v1/mcp":                                           routeSession,

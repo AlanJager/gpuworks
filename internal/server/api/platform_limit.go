@@ -123,7 +123,8 @@ var platformRecoveryRoutes = map[string]bool{
 	// again when it starts without it (its pod was replaced); the answer is
 	// the identity it had. A machine that is new is a node insert, which
 	// the module that limits the server refuses through its insert guard.
-	"POST /api/v1/kube/enroll":  true,
+	"POST /api/v1/kube/conflict": true,
+	"POST /api/v1/kube/enroll":   true,
 	"POST /api/v1/slurm/enroll": true,
 	"GET /slurm/check.sh":       true,
 	"GET /slurm/token-status":   true,

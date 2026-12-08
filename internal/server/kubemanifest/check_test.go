@@ -67,13 +67,23 @@ func TestPrecheckPlacesPodsAsTheAgentsDo(t *testing.T) {
 	for _, e := range c["env"].([]any) {
 		env[e.(map[string]any)["name"].(string)] = e.(map[string]any)["value"]
 	}
-	if env["GPUWORKS_CHECK_HOST"] != "gw.example" || env["GPUWORKS_CHECK_PORT"] != "8800" || env["GPUWORKS_CHECK_EXIT"] != precheckUnreachableExit {
+	if env["GPUWORKS_CHECK_HOST"] != "gw.example" || env["GPUWORKS_CHECK_PORT"] != "8800" || env["GPUWORKS_CHECK_EXIT"] != precheckUnreachableExit ||
+		env["GPUWORKS_CHECK_CONFLICT_EXIT"] != precheckHostConflictExit || env["GPUWORKS_CHECK_STATE_DIR"] != DefaultStateDir {
 		t.Errorf("env %v", env)
 	}
 	// Nothing of the agent and no privilege: no service account token, no
-	// security context, no host PID, no volumes.
-	if spec["automountServiceAccountToken"] != false || spec["hostPID"] != nil || spec["volumes"] != nil || c["securityContext"] != nil {
+	// security context, no host PID, and only the read-only host-state mount
+	// used to detect a pre-existing gpuworks-agent.conf before apply.
+	if spec["automountServiceAccountToken"] != false || spec["hostPID"] != nil || c["securityContext"] != nil {
 		t.Errorf("pre-check pod asks for more than it needs: %v", spec)
+	}
+	vols, _ := spec["volumes"].([]any)
+	mounts, _ := c["volumeMounts"].([]any)
+	if len(vols) != 1 || len(mounts) != 1 {
+		t.Fatalf("expected exactly one read-only host-state mount, got volumes=%v mounts=%v", vols, mounts)
+	}
+	if mounts[0].(map[string]any)["readOnly"] != true || mounts[0].(map[string]any)["mountPath"] != "/host-state" {
+		t.Errorf("host-state mount must be read-only at /host-state: %v", mounts[0])
 	}
 	ns := docs(t, heredoc(t, script, "NAMESPACE_YAML"))
 	if !jsonEqual(dig(t, ns[0], "metadata", "labels"), dig(t, manifest[0], "metadata", "labels")) {

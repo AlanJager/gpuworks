@@ -29,6 +29,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	// request: a handler never creates it.
 	a.publicLimits, a.publicNow = newPublicLimiter(publicLimiterCapacity), now
 	a.slurm = slurmcluster.New()
+	a.kubeConflicts = newKubeConflictTracker(now)
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -78,6 +79,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		r.Post("/auth/login", a.login)
 		// A Kubernetes node's agent authenticates with the enrollment token.
 		r.Post("/kube/enroll", a.kubeEnroll)
+		r.Post("/kube/conflict", a.kubeReportConflict)
 		// A Slurm node's agent authenticates with the enrollment token, and
 		// later reports its cluster's GPU nodes with its own node token.
 		r.Post("/slurm/enroll", a.slurmEnroll)

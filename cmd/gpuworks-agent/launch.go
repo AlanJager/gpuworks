@@ -81,6 +81,19 @@ func (l *launchFlags) explicitDriver(getenv func(string) string) string {
 	return strings.TrimSpace(driver)
 }
 
+// explicitServer returns the server URL supplied directly via --server or
+// GPUWORKS_SERVER (without reading gpuworks-agent.conf), following the same
+// flag-over-environment precedence as resolve.
+func (l *launchFlags) explicitServer(getenv func(string) string) string {
+	server := getenv("GPUWORKS_SERVER")
+	l.fs.Visit(func(f *flag.Flag) {
+		if f.Name == "server" {
+			server = l.conf.Server
+		}
+	})
+	return strings.TrimSpace(server)
+}
+
 // resolve is the configuration an agent command runs with: the state
 // directory's file, overridden by the environment, overridden by flags given
 // on the command line. A missing file is no error: agents installed before it

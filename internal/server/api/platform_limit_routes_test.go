@@ -226,6 +226,7 @@ recovery POST /api/v1/auth/logout
 recovery POST /api/v1/auth/password
 recovery POST /api/v1/diagnostics/bundles
 recovery POST /api/v1/diagnostics/debug-session
+recovery POST /api/v1/kube/conflict
 recovery POST /api/v1/kube/enroll
 recovery POST /api/v1/plugins/overrides
 recovery POST /api/v1/plugins/{id}/disable

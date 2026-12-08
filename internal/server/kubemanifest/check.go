@@ -29,6 +29,11 @@ const PrecheckName = "gpuworks-precheck"
 // its node cannot open a TCP connection to the server.
 const precheckUnreachableExit = "42"
 
+// precheckHostConflictExit is what the pre-check's container exits with when
+// the target state directory on the node already carries a host-installed
+// gpuworks-agent.conf.
+const precheckHostConflictExit = "43"
+
 // checkWaitSeconds is how long the script waits for the pods by default.
 const checkWaitSeconds = 180
 
@@ -46,6 +51,10 @@ const (
 	// CheckServerUnreachable: the pre-check pod could not open a TCP
 	// connection to the server address from its node.
 	CheckServerUnreachable CheckCode = "SERVER_UNREACHABLE"
+	// CheckHostAgentConflict: the node already carries a host-installed agent
+	// (gpuworks-agent.conf or a running agent holding agent.lock) in the
+	// target state directory.
+	CheckHostAgentConflict CheckCode = "HOST_AGENT_CONFLICT"
 	// CheckNotScheduled: the scheduler did not place the pod; the detail says why.
 	CheckNotScheduled CheckCode = "NOT_SCHEDULED"
 	// CheckPodCreateFailed: the DaemonSet could not create some of its pods
@@ -72,14 +81,14 @@ const (
 // PrecheckCodes are the codes the pre-check prints, in the order the console
 // explains them.
 var PrecheckCodes = []CheckCode{
-	CheckOK, CheckImagePullFailed, CheckServerUnreachable, CheckPullSecretMissing, CheckNoNodeSelected,
+	CheckOK, CheckHostAgentConflict, CheckImagePullFailed, CheckServerUnreachable, CheckPullSecretMissing, CheckNoNodeSelected,
 	CheckNotScheduled, CheckPodCreateFailed, CheckContainerFailed, CheckStillStarting,
 	CheckApplyFailed, CheckKubectlMissing, CheckKubectlFailed,
 }
 
 // VerifyCodes are the codes the check after an apply prints.
 var VerifyCodes = []CheckCode{
-	CheckOK, CheckImagePullFailed, CheckNoNodeSelected, CheckNotScheduled, CheckPodCreateFailed,
+	CheckOK, CheckHostAgentConflict, CheckImagePullFailed, CheckNoNodeSelected, CheckNotScheduled, CheckPodCreateFailed,
 	CheckContainerFailed, CheckStillStarting, CheckDaemonSetMissing, CheckKubectlMissing, CheckKubectlFailed,
 }
 
@@ -100,6 +109,10 @@ func Precheck(p Params) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	stateDir := p.StateDir
+	if stateDir == "" {
+		stateDir = DefaultStateDir
+	}
 	var ns, ds bytes.Buffer
 	if err := precheckNamespace.Execute(&ns, map[string]any{"P": p}); err != nil {
 		return "", err
@@ -107,13 +120,15 @@ func Precheck(p Params) (string, error) {
 	if err := precheckDaemonSet.Execute(&ds, map[string]any{
 		"P": p, "Name": PrecheckName, "Selector": sortedSelector(p.NodeSelector),
 		"Host": host, "Port": port, "Exit": precheckUnreachableExit,
+		"StateDir": stateDir, "ConflictExit": precheckHostConflictExit,
 	}); err != nil {
 		return "", err
 	}
 	return renderCheck(map[string]string{
 		"MODE": "precheck", "NS": p.Namespace, "DS": PrecheckName, "IMAGE": p.AgentImage,
 		"SERVER": net.JoinHostPort(host, port), "PULL_SECRET": p.ImagePullSecret,
-		"UNREACHABLE_EXIT": precheckUnreachableExit,
+		"UNREACHABLE_EXIT": precheckUnreachableExit, "CONFLICT_EXIT": precheckHostConflictExit,
+		"STATE_DIR": stateDir,
 	}, map[string]string{"NAMESPACE_YAML": ns.String(), "DAEMONSET_YAML": ds.String()}), nil
 }
 
@@ -125,7 +140,7 @@ func Verify(namespace string) (string, error) {
 	}
 	return renderCheck(map[string]string{
 		"MODE": "verify", "NS": namespace, "DS": AgentName, "IMAGE": "", "SERVER": "",
-		"PULL_SECRET": "", "UNREACHABLE_EXIT": "",
+		"PULL_SECRET": "", "UNREACHABLE_EXIT": "", "CONFLICT_EXIT": "", "STATE_DIR": "",
 	}, nil), nil
 }
 
@@ -134,7 +149,7 @@ func Verify(namespace string) (string, error) {
 // line that could end one early).
 func renderCheck(vars, docs map[string]string) string {
 	var b strings.Builder
-	for _, k := range []string{"MODE", "NS", "DS", "IMAGE", "SERVER", "PULL_SECRET", "UNREACHABLE_EXIT"} {
+	for _, k := range []string{"MODE", "NS", "DS", "IMAGE", "SERVER", "PULL_SECRET", "UNREACHABLE_EXIT", "CONFLICT_EXIT", "STATE_DIR"} {
 		fmt.Fprintf(&b, "%s=%s\n", k, shellWord(vars[k]))
 	}
 	fmt.Fprintf(&b, "WAIT=%d\n", checkWaitSeconds)
@@ -190,10 +205,15 @@ func sortedSelector(sel map[string]string) []selectorEntry {
 	return out
 }
 
-// precheckProbe is the pre-check container's command: ready once its node
-// opened a TCP connection to the server, the unreachable exit code otherwise.
-// It uses only what the agent image carries (bash, coreutils' timeout).
+// precheckProbe is the pre-check container's command: fails immediately with
+// GPUWORKS_CHECK_CONFLICT_EXIT if a host-installed gpuworks-agent.conf already
+// exists in the read-only mounted state directory; otherwise becomes ready once
+// its node opens a TCP connection to the server, or exits with
+// GPUWORKS_CHECK_EXIT. Uses only what the agent image carries (bash, timeout).
 const precheckProbe = `rm -f /tmp/reachable; ` +
+	`if [ -f /host-state/gpuworks-agent.conf ]; then ` +
+	`echo "host-installed gpuworks agent config found at $GPUWORKS_CHECK_STATE_DIR/gpuworks-agent.conf" >&2; ` +
+	`exit $GPUWORKS_CHECK_CONFLICT_EXIT; fi; ` +
 	`if timeout 10 bash -c 'exec 3<>"/dev/tcp/$GPUWORKS_CHECK_HOST/$GPUWORKS_CHECK_PORT"' 2>/dev/null; then ` +
 	`touch /tmp/reachable; echo "reached $GPUWORKS_CHECK_HOST:$GPUWORKS_CHECK_PORT"; exec sleep infinity; fi; ` +
 	`echo "cannot reach $GPUWORKS_CHECK_HOST:$GPUWORKS_CHECK_PORT" >&2; exit $GPUWORKS_CHECK_EXIT`
@@ -260,6 +280,14 @@ spec:
               value: {{q .Port}}
             - name: GPUWORKS_CHECK_EXIT
               value: {{q .Exit}}
+            - name: GPUWORKS_CHECK_CONFLICT_EXIT
+              value: {{q .ConflictExit}}
+            - name: GPUWORKS_CHECK_STATE_DIR
+              value: {{q .StateDir}}
+          volumeMounts:
+            - name: host-state
+              mountPath: /host-state
+              readOnly: true
           readinessProbe:
             exec:
               command: ["test", "-f", "/tmp/reachable"]
@@ -270,4 +298,9 @@ spec:
               memory: 16Mi
             limits:
               memory: 64Mi
+      volumes:
+        - name: host-state
+          hostPath:
+            path: {{q .StateDir}}
+            type: DirectoryOrCreate
 `))

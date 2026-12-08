@@ -13,6 +13,7 @@ type platformClusterEntry struct {
 	// Account is the account it was connected from; 0 for an entry connected
 	// on its own.
 	Account    uint
+	ID         uint
 	Kind       string
 	UUID, Name string
 	State      provider.EnrollmentState
@@ -36,7 +37,7 @@ func (a *apiHandlers) platformClusterEntries(now time.Time) ([]platformClusterEn
 	}
 	out := make([]platformClusterEntry, 0, len(kube))
 	for _, c := range kube {
-		entry := platformClusterEntry{Kind: platformEntryKube, UUID: c.UUID, Name: c.Name, State: kubeEnrollment(c).State(now)}
+		entry := platformClusterEntry{ID: c.ID, Kind: platformEntryKube, UUID: c.UUID, Name: c.Name, State: kubeEnrollment(c).State(now)}
 		if c.ProviderID != nil {
 			entry.Account = *c.ProviderID
 		}
@@ -51,7 +52,7 @@ func (a *apiHandlers) platformClusterEntries(now time.Time) ([]platformClusterEn
 		return nil, err
 	}
 	for _, c := range slurm {
-		entry := platformClusterEntry{Kind: platformEntrySlurm, UUID: c.UUID, Name: c.Name, State: states[c.ID]}
+		entry := platformClusterEntry{ID: c.ID, Kind: platformEntrySlurm, UUID: c.UUID, Name: c.Name, State: states[c.ID]}
 		if c.ProviderID != nil {
 			entry.Account = *c.ProviderID
 		}
