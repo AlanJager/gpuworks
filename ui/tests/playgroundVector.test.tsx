@@ -351,7 +351,7 @@ test("Vector output keeps the original request; rerank keeps the full response s
   await user.click(raw.querySelector("summary")!);
   assert.equal(raw.open, true);
   assert.equal(JSON.parse(raw.querySelector("pre")!.textContent!).extra.field, 42);
-  await user.click(screen.getByRole("button", { name: "Request" }));
+  await user.click(screen.getByRole("button", { name: "Request JSON" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Raw request body" }), { target: {
     value: JSON.stringify({ model: "vector-model", query: "custom", documents: ["custom first", "custom second"], top_n: 2 }),
   } });
@@ -423,7 +423,7 @@ test("Vector request preview identifies the query and honors declared defaults i
   }) as typeof fetch;
   renderAt(<VectorPage catalog={configured} />, "/playground/vector");
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Request" }));
+  await user.click(screen.getByRole("button", { name: "Request JSON" }));
   await screen.findByText(i18n.t("vector.queryRequestHint"));
   const field = screen.getByRole("textbox", { name: "Raw request body" }) as HTMLTextAreaElement;
   const preview = JSON.parse(field.value);

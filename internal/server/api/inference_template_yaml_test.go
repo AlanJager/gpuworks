@@ -121,7 +121,17 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 		// -1 is "no limit", apart from 0 (the site default): the round trip
 		// must keep the sentinel.
 		CPULimitMillis: -1, MemoryLimitBytes: -1,
-		API: &inferencecatalog.APIContract{Operations: []inferenceapi.Operation{{Type: inferenceapi.OperationChat}, {Type: inferenceapi.OperationImageEdit, MaxReferenceImages: 4}},
+		API: &inferencecatalog.APIContract{Operations: []inferenceapi.Operation{
+			{Type: inferenceapi.OperationChat},
+			{Type: inferenceapi.OperationImageEdit, MaxReferenceImages: 4},
+			{
+				Type: inferenceapi.OperationDecide,
+				Inputs: []inferenceapi.InputField{
+					{Name: "audios", Kind: "audio", Encoding: "data_url", Required: true, Multiple: true, MaxItems: 2, MaxBytes: 20971520, Formats: []inferenceapi.MediaFormat{{MIME: "audio/wav", Extensions: []string{".wav"}}}},
+					{Name: "audio_roles", Kind: "select", Multiple: true, MaxItems: 2, Options: []string{"input", "reference", "comparison"}, DefaultsByCount: [][]string{{"input"}, {"reference", "comparison"}}},
+				},
+			},
+		},
 			Metrics:      &inferenceapi.Metrics{Format: "json", Map: inferenceapi.MetricMap{"totals.output_tokens": {To: "generation_tokens_total"}}},
 			RequestStats: inferenceapi.MetricMap{"timings.prompt_ms": {To: "prefill_seconds", Scale: 0.001}}},
 	}

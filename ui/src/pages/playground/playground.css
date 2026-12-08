@@ -233,11 +233,11 @@
 .playground-transcript-header .ant-typography { margin: 0; }
 .playground-transcript > .ant-empty { margin-top: 150px; }
 .playground-transcript-text { padding: 22px; font-size: 15px; line-height: 1.8; white-space: pre-wrap; }
-.playground-operation-page { min-height: 520px; border: 1px solid #dbdde0; background: #fff; }
-.playground-operation-toolbar { width: 100%; min-height: 54px; padding: 9px 14px; border-bottom: 1px solid #dbdde0; }
+.playground-operation-page { min-height: 520px; border: 1px solid var(--border); background: var(--surface-floating); }
+.playground-operation-toolbar { width: 100%; min-height: 54px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
 .playground-operation-grid { display: grid; min-height: 465px; grid-template-columns: minmax(320px, .85fr) minmax(360px, 1.15fr); }
 .playground-operation-grid > section { display: flex; min-width: 0; flex-direction: column; gap: 14px; padding: 22px; }
-.playground-operation-grid > section + section { border-left: 1px solid #e6e9ed; background: #fafbfc; }
+.playground-operation-grid > section + section { border-left: 1px solid var(--border-subtle); background: var(--surface-base); }
 .playground-operation-grid h5.ant-typography { margin: 0; }
 .playground-operation-grid pre { max-height: 420px; overflow: auto; padding: 14px; border-radius: 5px; background: #15181c; color: #e9edf2; white-space: pre-wrap; }
 .playground-generated-image, .playground-generated-video { width: 100%; max-height: 430px; border-radius: 6px; background: #111; object-fit: contain; }
@@ -266,7 +266,7 @@
   .playground-audio-workbench, .playground-transcript { min-height: 420px; }
   .playground-audio-input { min-height: 350px; padding: 16px; }
   .playground-operation-grid { grid-template-columns: 1fr; }
-  .playground-operation-grid > section + section { border-top: 1px solid #e6e9ed; border-left: 0; }
+  .playground-operation-grid > section + section { border-top: 1px solid var(--border-subtle); border-left: 0; }
 }
 
 .playground-preview-drawer .ant-drawer-body { display: flex; min-height: 0; padding: 12px 16px 16px; }

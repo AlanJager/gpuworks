@@ -716,7 +716,7 @@ test("Switching to a reference-audio model drops the previous model's voice", as
   await user.click(screen.getAllByRole("combobox").find((element) => !element.getAttribute("aria-label"))!);
   await user.click(await screen.findByText("switch-reference-model", { selector: ".ant-select-item-option-content" }));
   await waitFor(() => assert.ok(screen.getByTestId("location").textContent?.includes("model=switch-reference-model")));
-  await user.click(screen.getByRole("button", { name: "Request", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Request JSON", exact: true }));
   const draft = JSON.parse((screen.getByRole("textbox", { name: "Raw request body" }) as HTMLTextAreaElement).value);
   assert.deepEqual(draft, { model: "switch-reference-model", input: "Hello from GPUWorks" });
   await user.click(screen.getByRole("button", { name: "Close", exact: true }));
@@ -744,9 +744,9 @@ test("Reference audio uses template translations and keeps its API input name", 
     const view = renderAt(<AudioPage catalog={audioCatalog} />, "/playground/audio?operation=openai.audio.speech&model=localized-reference-model");
     const user = userEvent.setup();
     await user.upload(screen.getByLabelText("参考音频"), new File(["reference audio"], "reference.wav", { type: "audio/wav" }));
-    await user.click(screen.getByRole("button", { name: "Request", exact: true }));
+    await user.click(screen.getByRole("button", { name: "请求 JSON", exact: true }));
     await waitFor(() => {
-      const draft = JSON.parse((screen.getByRole("textbox", { name: "Raw request body" }) as HTMLTextAreaElement).value);
+      const draft = JSON.parse((screen.getByRole("textbox", { name: "原始请求体" }) as HTMLTextAreaElement).value);
       assert.match(String(draft.ref_audio), /^data:audio\/wav;base64,/);
     });
     await user.click(screen.getByRole("button", { name: "Close", exact: true }));
