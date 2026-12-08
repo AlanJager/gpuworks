@@ -185,3 +185,73 @@ func TestArgsRefusedOffTheTemplateImageNameTheTemplateImage(t *testing.T) {
 		t.Fatalf("causes on the template's image = %s, want %s", got, want)
 	}
 }
+
+// A drain's feedback on the replica's failed replacement names the template
+// image the same way: the replacement on the other node refused an argument
+// while the deployment runs another image. On the template's own image it
+// names nothing more.
+func TestDrainFeedbackOffTheTemplateImageNamesTheTemplateImage(t *testing.T) {
+	st, h, fixture, templateID := templateImageFixture(t, "drain_template_image")
+	launchConfigNode(t, st, "drain_template_image-target")
+	source, err := st.NodeByUUID("drain_template_image-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := st.NodeByUUID("drain_template_image-target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := "vllm: error: unrecognized arguments: --long-prefill-token-threshold-adaptive"
+	causes := enginelog.Classify("usage: vllm\n" + evidence + "\n")
+	if len(causes) != 1 || causes[0].Code != enginelog.CodeEngineArgsUnrecognized {
+		t.Fatalf("engine output classified as %+v", causes)
+	}
+	drained := func(depID uint, name string) string {
+		t.Helper()
+		draining, err := st.CreateInstance(&store.Instance{UUID: name + "-source", DeploymentID: depID, NodeID: source.ID, State: proto.InstRunning})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.CreateInstance(&store.Instance{UUID: name + "-replacement", DeploymentID: depID, NodeID: target.ID, State: proto.InstStarting}); err != nil {
+			t.Fatal(err)
+		}
+		exit := 2
+		failure := proto.RuntimeFailure{Code: proto.ErrorContainerExited, ExitCode: &exit,
+			Causes: []proto.FailureCause{{Code: causes[0].Code, Evidence: causes[0].Lines()}}}
+		if err := st.SetInstanceFailed(name+"-replacement", failure, "container exited (code 2): "+evidence); err != nil {
+			t.Fatal(err)
+		}
+		out, err := h.nodeDrainFeedback(depID, source.ID, *draining)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.DrainFailure == nil {
+			t.Fatalf("drain feedback of %s has no failure: %+v", name, out)
+		}
+		// The replica's wire bytes: causes keep dto.ProductMessage's field order.
+		raw, err := json.Marshal(out.DrainFailure.Params["causes"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	evidenceJSON, _ := json.Marshal([]string{evidence})
+
+	other := createTemplateDeployment(t, h, map[string]any{
+		"name": "drain-other", "served_name": "drain-other",
+		"template_id": templateID, "template_spec_name": "plain", "node_uuid": "drain_template_image-node", "image": catalogOtherImage,
+	})
+	want := `[{"code":"ENGINE_ARGS_UNRECOGNIZED","params":{"evidence":` + string(evidenceJSON) + `,"template_image":"` + fixture.Specs[0].Image + `"},"message":"engine args unrecognized"}]`
+	if got := drained(other.ID, "drain-other"); got != want {
+		t.Fatalf("drain causes on another image = %s, want %s", got, want)
+	}
+
+	own := createTemplateDeployment(t, h, map[string]any{
+		"name": "drain-own", "served_name": "drain-own",
+		"template_id": templateID, "template_spec_name": "plain", "node_uuid": "drain_template_image-node",
+	})
+	want = `[{"code":"ENGINE_ARGS_UNRECOGNIZED","params":{"evidence":` + string(evidenceJSON) + `},"message":"engine args unrecognized"}]`
+	if got := drained(own.ID, "drain-own"); got != want {
+		t.Fatalf("drain causes on the template's image = %s, want %s", got, want)
+	}
+}
