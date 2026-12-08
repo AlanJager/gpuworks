@@ -82,6 +82,11 @@ type InServiceDatabase struct {
 	// copied while it runs: the new release's first start copies it before
 	// opening it, and Snapshot is not called.
 	Replicated bool
+	// ReleaseGuard refuses the archive's release, named by its id and the
+	// build time its binary reports, when the running database is too new
+	// for it (ADR 0094 decision 7.4), before anything is backed up; nil
+	// allows every release.
+	ReleaseGuard func(release, builtAt string) error
 }
 
 // ErrAlreadyAtRelease is an archive holding the release that is running.
@@ -174,6 +179,11 @@ func (i *Installer) StageSelectedInService(ctx context.Context, from string, arc
 	}
 	if build.ReleaseID == from {
 		return InServiceUpgrade{}, ErrAlreadyAtRelease
+	}
+	if db.ReleaseGuard != nil {
+		if err := db.ReleaseGuard(build.ReleaseID, build.BuiltAt); err != nil {
+			return InServiceUpgrade{}, err
+		}
 	}
 	required := consoleProtocolSQLite
 	if db.Replicated {

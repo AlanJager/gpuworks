@@ -332,6 +332,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	}
 	a.settings = newServerSettings(cfg, restart, st.SnapshotTo)
 	a.settings.replicated = st.RuntimeBackend().Replicated()
+	a.settings.markers = st.PluginMarkers
 	a.settings.readPrivateHosts = readPrivateHosts
 	a.settings.installID = installIDOf(master)
 	outside := outsideSources(st, readPrivateHosts, cfg.Distribution)

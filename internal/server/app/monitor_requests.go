@@ -161,6 +161,13 @@ func (a *App) openRequestSinks(readPrivateHosts func() []string) error {
 	if err != nil {
 		return err
 	}
+	markers, err := a.store.PluginMarkers()
+	if err != nil {
+		return fmt.Errorf("read plugin state markers: %w", err)
+	}
+	if err := checkDataFileTenancy(markers, tenancyFile{"ux.db", a.obs.UX()}, tenancyFile{"stats.db", a.ops.stats}); err != nil {
+		return err
+	}
 	a.proxy.SetRequestSink(requestSink(a.obs.UX().Observe, a.ops.observeRequest, a.telemetry.exporter))
 	return nil
 }
