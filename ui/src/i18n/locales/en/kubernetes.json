@@ -46,7 +46,9 @@
   },
   "stalled": {
     "title": "No node has joined yet",
-    "conflictTitle": "Nodes blocked by conflicts",
+    "reasonTitle": {
+      "node_conflict": "Nodes blocked by conflicts"
+    },
     "intro": "The cluster has waited a while for its first node and none has joined. Look at the agent DaemonSet and its Pods in the cluster:",
     "introMore": "If that does not say enough, look at the agent's DaemonSet and Pods:",
     "causes": "Common causes",

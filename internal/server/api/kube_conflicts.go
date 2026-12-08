@@ -107,11 +107,16 @@ func (t *kubeConflictTracker) Record(clusterID uint, nodeName, reason, conflicti
 			delete(nodes, oldestName)
 		}
 	}
+	remediation := ""
+	if reason == dto.KubeConflictHostAgentConf || reason == dto.KubeConflictStateDirLocked {
+		remediation = dto.KubeRemediationHostUninstall
+	}
 	nodes[nodeName] = dto.KubeNodeConflict{
-		NodeName:         nodeName,
-		Reason:           reason,
-		ConflictingEntry: strings.TrimSpace(conflictingEntry),
-		ReportedAt:       now,
+		NodeName:           nodeName,
+		Reason:             reason,
+		ConflictingEntry:   strings.TrimSpace(conflictingEntry),
+		RemediationCommand: remediation,
+		ReportedAt:         now,
 	}
 }
 
@@ -191,10 +196,15 @@ func (a *apiHandlers) mergedKubeConflicts(clusterID uint) []dto.KubeNodeConflict
 	if a.d.Store != nil {
 		for _, gc := range a.d.Store.KubeGPUConflicts(clusterID) {
 			if _, exists := byNode[gc.KubeNodeName]; !exists {
+				cmd := ""
+				if gc.ConflictingIsHost {
+					cmd = dto.KubeRemediationHostUninstall
+				}
 				byNode[gc.KubeNodeName] = dto.KubeNodeConflict{
-					NodeName:   gc.KubeNodeName,
-					Reason:     dto.KubeConflictGPUSerial,
-					ReportedAt: gc.ReportedAt.UTC(),
+					NodeName:           gc.KubeNodeName,
+					Reason:             dto.KubeConflictGPUSerial,
+					RemediationCommand: cmd,
+					ReportedAt:         gc.ReportedAt.UTC(),
 				}
 			}
 		}

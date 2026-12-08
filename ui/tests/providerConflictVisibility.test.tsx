@@ -76,7 +76,7 @@ test("standalone active and stalled clusters surface node conflicts and uninstal
     state: "active",
     node_count: 2,
     conflicts: [
-      { node_name: "gpu-dup-1", reason: "host_agent_conf", reported_at: "2026-12-08T06:00:00Z" },
+      { node_name: "gpu-dup-1", reason: "host_agent_conf", remediation_command: "gpuworks-agent uninstall", reported_at: "2026-12-08T06:00:00Z" },
     ],
   });
   const blocked = kubeEntry({
@@ -89,7 +89,7 @@ test("standalone active and stalled clusters surface node conflicts and uninstal
     state: "stalled",
     stalled_reason: "node_conflict",
     conflicts: [
-      { node_name: "gpu-all-1", reason: "state_dir_locked", reported_at: "2026-12-08T06:01:00Z" },
+      { node_name: "gpu-all-1", reason: "state_dir_locked", remediation_command: "gpuworks-agent uninstall", reported_at: "2026-12-08T06:01:00Z" },
     ],
   });
 
@@ -123,7 +123,7 @@ test("cloud managed ACK cluster group shows node conflict badge and details when
     node_count: 2,
     state: "active",
     conflicts: [
-      { node_name: "cn-shanghai.10.0.0.9", reason: "host_agent_conf", reported_at: "2026-12-08T06:02:00Z" },
+      { node_name: "cn-shanghai.192.0.2.9", reason: "host_agent_conf", remediation_command: "gpuworks-agent uninstall", reported_at: "2026-12-08T06:02:00Z" },
     ],
   });
   const ackCluster: ProviderCluster = {
@@ -145,7 +145,7 @@ test("cloud managed ACK cluster group shows node conflict badge and details when
   servePlatforms(api, { providers: [ali], clusters: [ackEntry], providerClusters: { 3: [ackCluster] } });
   renderPage("/providers?open=p3&cluster=c-ack-1", "zh");
 
-  assert.ok(await screen.findByText("cn-shanghai.10.0.0.9"));
+  assert.ok(await screen.findByText("cn-shanghai.192.0.2.9"));
   assert.ok(screen.getByText("1 台节点因冲突未接入"));
   assert.ok(screen.getByText("gpuworks-agent uninstall"));
 });

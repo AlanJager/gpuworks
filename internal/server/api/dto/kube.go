@@ -273,14 +273,16 @@ const (
 	KubeConflictOtherCluster      = "other_cluster"
 	KubeConflictGPUSerial         = "gpu_serial_conflict"
 	KubeStalledReasonNodeConflict = "node_conflict"
+	KubeRemediationHostUninstall  = "gpuworks-agent uninstall"
 )
 
 // KubeNodeConflict describes one Kubernetes node blocked from joining an entry.
 type KubeNodeConflict struct {
-	NodeName         string    `json:"node_name"`
-	Reason           string    `json:"reason"`
-	ConflictingEntry string    `json:"conflicting_entry,omitempty"`
-	ReportedAt       time.Time `json:"reported_at"`
+	NodeName           string    `json:"node_name"`
+	Reason             string    `json:"reason"`
+	ConflictingEntry   string    `json:"conflicting_entry,omitempty"`
+	RemediationCommand string    `json:"remediation_command,omitempty"`
+	ReportedAt         time.Time `json:"reported_at"`
 }
 
 // KubeConflictReportRequest is what a DaemonSet agent posts before exiting on

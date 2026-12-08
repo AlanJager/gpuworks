@@ -152,3 +152,63 @@ func TestCrossSourceHostSystemUUIDAuxiliaryConflictForSlotIDs(t *testing.T) {
 		t.Fatalf("KubeGPUConflicts = %+v, want k8s-ascend-1", conflicts)
 	}
 }
+
+func TestCrossSourcePendingEarlierNodeCannotEvictActiveHolder(t *testing.T) {
+	s, err := Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	// Earlier pending manual node (ID=1) has NOT installed or claimed GPUs yet.
+	pendingHost, _, err := s.CreateNodePending("pending-host", "agent_dial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Later K8s node (ID=2) enrolls and actively claims GPU-active.
+	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "k8s-active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kubeNode, _, err := s.EnrollKubeNode(cluster.Token, "uid-active", "k8s-gpu-active")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const gpuSerial = "GPU-99999999-2222-3333-4444-555555555555"
+	ok := true
+	if err := s.UpdateNodeStatus(kubeNode.UUID, proto.NodeStatus{
+		GPUProbeOK: &ok,
+		Sys:        proto.SysInfo{Hostname: "gpu-host-active", RuntimeDriver: "kube"},
+		GPUs:       []proto.GPUInfo{{Index: 0, UUID: gpuSerial, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 * 1024 * 1024 * 1024, Healthy: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Now the older pending manual node (ID=1) mistakenly installs and reports the same GPU.
+	// Because kubeNode already holds the GPU in the gpus table, pendingHost must be refused
+	// and kubeNode must keep its GPU on subsequent heartbeats.
+	if err := s.UpdateNodeStatus(pendingHost.UUID, proto.NodeStatus{
+		GPUProbeOK: &ok,
+		Sys:        proto.SysInfo{Hostname: "gpu-host-active", RuntimeDriver: "docker"},
+		GPUs:       []proto.GPUInfo{{Index: 0, UUID: gpuSerial, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 * 1024 * 1024 * 1024, Healthy: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ph, err := s.NodeByUUID(pendingHost.UUID)
+	if err != nil || ph.GPUCount != 0 {
+		t.Fatalf("earlier pending host must not steal GPU from active kube holder: node=%+v err=%v", ph, err)
+	}
+
+	// Next heartbeat from kubeNode still keeps its GPU intact.
+	if err := s.UpdateNodeStatus(kubeNode.UUID, proto.NodeStatus{
+		GPUProbeOK: &ok,
+		Sys:        proto.SysInfo{Hostname: "gpu-host-active", RuntimeDriver: "kube"},
+		GPUs:       []proto.GPUInfo{{Index: 0, UUID: gpuSerial, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 * 1024 * 1024 * 1024, Healthy: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kn, err := s.NodeByUUID(kubeNode.UUID)
+	if err != nil || kn.GPUCount != 1 {
+		t.Fatalf("active kube holder must keep its GPU on next report: node=%+v err=%v", kn, err)
+	}
+}

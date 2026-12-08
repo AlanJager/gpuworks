@@ -46,7 +46,9 @@
   },
   "stalled": {
     "title": "还没有节点接入",
-    "conflictTitle": "节点冲突导致未接入",
+    "reasonTitle": {
+      "node_conflict": "节点冲突导致未接入"
+    },
     "intro": "集群已等了一阵，仍没有节点接入。先在集群里看 agent 的 DaemonSet 和 Pod：",
     "introMore": "上面说得不够时，再看 agent 的 DaemonSet 和 Pod：",
     "causes": "常见原因",

@@ -108,10 +108,18 @@ func (s *Service) ObservedAccountIssues(providerID uint) (readFailed bool, permi
 	if e := s.hpcLists.entries[providerID]; e != nil {
 		now := time.Now()
 		if e.have && now.Sub(e.at) < listShownLimit {
-			if e.value.Access == HPCAccessPermissionMissing || e.value.Partial() {
+			if e.value.Access == HPCAccessPermissionMissing {
 				permissionMissing = true
 			}
-		} else if e.err != nil && now.Sub(e.errAt) < listStaleLimit {
+			for _, f := range e.value.Failed {
+				if f.Permission != "" {
+					permissionMissing = true
+				} else {
+					readFailed = true
+				}
+			}
+		}
+		if e.err != nil && now.Sub(e.errAt) < listStaleLimit {
 			if isPermissionDeniedError(e.err) {
 				permissionMissing = true
 			} else {

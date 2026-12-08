@@ -49,4 +49,7 @@ func TestInstallScriptRefusesKubeManagedStateDirBeforeWritingConf(t *testing.T) 
 	if _, statErr := os.Stat(filepath.Join(stateDir, "gpuworks-agent.conf")); !os.IsNotExist(statErr) {
 		t.Fatalf("install.sh must refuse BEFORE writing gpuworks-agent.conf (statErr=%v)", statErr)
 	}
+	if _, statErr := os.Stat(filepath.Join(stateDir, "gpuworks-agent")); !os.IsNotExist(statErr) {
+		t.Fatalf("install.sh must refuse BEFORE downloading or replacing gpuworks-agent binary (statErr=%v)", statErr)
+	}
 }

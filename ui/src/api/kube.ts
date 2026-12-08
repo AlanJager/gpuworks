@@ -24,6 +24,7 @@ export interface KubeNodeConflict {
   node_name: string;
   reason: KubeConflictReason;
   conflicting_entry?: string;
+  remediation_command?: string;
   reported_at: string;
 }
 

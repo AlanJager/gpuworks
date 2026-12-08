@@ -54,7 +54,11 @@ export default function KubeEntryStatus({ cluster }: { cluster: KubeCluster }) {
         <Popover>
           <PopoverTrigger render={<Button variant="link" size="sm">{t("clusterUid.troubleshoot")}</Button>} />
           <PopoverContent align="end" className="w-[560px] max-w-[calc(100vw-32px)]">
-            <PopoverTitle className="mb-2">{t(cluster.stalled_reason === "node_conflict" ? "stalled.conflictTitle" : "stalled.title")}</PopoverTitle>
+            <PopoverTitle className="mb-2">
+              {cluster.stalled_reason
+                ? t(`stalled.reasonTitle.${cluster.stalled_reason}`, { defaultValue: t("stalled.title") })
+                : t("stalled.title")}
+            </PopoverTitle>
             <StalledHelp cluster={cluster} />
           </PopoverContent>
         </Popover>

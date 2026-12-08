@@ -125,9 +125,9 @@ var platformRecoveryRoutes = map[string]bool{
 	// the module that limits the server refuses through its insert guard.
 	"POST /api/v1/kube/conflict": true,
 	"POST /api/v1/kube/enroll":   true,
-	"POST /api/v1/slurm/enroll": true,
-	"GET /slurm/check.sh":       true,
-	"GET /slurm/token-status":   true,
+	"POST /api/v1/slurm/enroll":  true,
+	"GET /slurm/check.sh":        true,
+	"GET /slurm/token-status":    true,
 	// The check of a Kubernetes cluster's agents only reads the cluster.
 	"GET /kube/check.sh": true,
 	// Writes that only take access away (ADR 0071: a limit never stops an

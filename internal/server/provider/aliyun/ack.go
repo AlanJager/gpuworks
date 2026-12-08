@@ -231,7 +231,7 @@ func (d *Driver) instanceTypes(ctx context.Context, creds provider.Credentials, 
 			} `json:"InstanceTypes"`
 		}
 		if err := d.api.call(ctx, creds, ecsProduct, region, "DescribeInstanceTypes", params, &resp); err != nil {
-			return nil, fmt.Errorf("instance types in %s: %w", region, err)
+			return nil, fmt.Errorf("instance types in %s: %w", region, credentialError(err))
 		}
 		for _, t := range batch {
 			known[t] = ecsInstanceType{InstanceTypeID: t} // listed below if it exists

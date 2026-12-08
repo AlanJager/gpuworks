@@ -4,17 +4,15 @@ import CopyButton from "../../components/CopyButton";
 import { formatTime } from "../../i18n/datetime";
 import { Notice } from "../../ui-kit/Notice";
 
-const HOST_UNINSTALL_CMD = "gpuworks-agent uninstall";
-
 /**
  * Warning notice listing Kubernetes nodes blocked from joining this entry,
- * with per-node reason and actionable remediation. Shown only when the server
- * reports active conflicts.
+ * with per-node reason and server-supplied remediation command. Shown only
+ * when the server reports active conflicts.
  */
 export default function KubeConflictsNotice({ conflicts }: { conflicts?: KubeNodeConflict[] }) {
   const { t } = useTranslation("kubernetes");
   if (!conflicts || conflicts.length === 0) return null;
-  const hasHostConflict = conflicts.some((c) => c.reason === "host_agent_conf" || c.reason === "state_dir_locked");
+  const remediationCommand = conflicts.find((c) => c.remediation_command)?.remediation_command;
   return (
     <Notice tone="warning" title={t("conflicts.title", { count: conflicts.length })}>
       <div className="flex flex-col gap-2">
@@ -27,11 +25,11 @@ export default function KubeConflictsNotice({ conflicts }: { conflicts?: KubeNod
             </li>
           ))}
         </ul>
-        <p className="m-0 text-label">{t(hasHostConflict ? "conflicts.fixHost" : "conflicts.fixGeneral")}</p>
-        {hasHostConflict && (
+        <p className="m-0 text-label">{t(remediationCommand ? "conflicts.fixHost" : "conflicts.fixGeneral")}</p>
+        {remediationCommand && (
           <div className="flex items-center gap-1">
-            <code className="code-block m-0 px-2 py-1 text-label">{HOST_UNINSTALL_CMD}</code>
-            <CopyButton size="small" label={t("conflicts.copyUninstall")} text={HOST_UNINSTALL_CMD} />
+            <code className="code-block m-0 px-2 py-1 text-label">{remediationCommand}</code>
+            <CopyButton size="small" label={t("conflicts.copyUninstall")} text={remediationCommand} />
           </div>
         )}
       </div>

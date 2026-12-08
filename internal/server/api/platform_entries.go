@@ -47,12 +47,19 @@ func (a *apiHandlers) platformClusterEntries(now time.Time) ([]platformClusterEn
 	if err != nil {
 		return nil, err
 	}
-	states, err := a.slurm.States(a.d.Store, slurm)
-	if err != nil {
-		return nil, err
+	var states map[uint]provider.EnrollmentState
+	if a.slurm != nil {
+		states, err = a.slurm.States(a.d.Store, slurm)
+		if err != nil {
+			return nil, err
+		}
 	}
 	for _, c := range slurm {
-		entry := platformClusterEntry{ID: c.ID, Kind: platformEntrySlurm, UUID: c.UUID, Name: c.Name, State: states[c.ID]}
+		state := states[c.ID]
+		if state == "" {
+			state = provider.Enrollment{CreatedAt: c.CreatedAt, Enrolled: c.SlurmClusterName != "", Revoked: c.RevokedAt != nil}.State(now)
+		}
+		entry := platformClusterEntry{ID: c.ID, Kind: platformEntrySlurm, UUID: c.UUID, Name: c.Name, State: state}
 		if c.ProviderID != nil {
 			entry.Account = *c.ProviderID
 		}
