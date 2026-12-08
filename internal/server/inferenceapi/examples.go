@@ -92,6 +92,9 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 		model = "<served-model>"
 	}
 	request := ExampleRequest{Method: "POST", Endpoint: operation.Endpoint}
+	// uploads are the form fields that send the reader's file: the
+	// placeholder files this example names on purpose, and nothing else.
+	var uploads map[string]bool
 	switch operation.Type {
 	case OperationChat:
 		request.ContentType = "application/json"
@@ -125,6 +128,7 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 	case OperationAudioTranscribe:
 		request.ContentType = "multipart/form-data"
 		request.Form = map[string]string{"model": model, "file": "@audio.wav"}
+		uploads = map[string]bool{"file": true}
 	case OperationAudioSpeech:
 		request.ContentType = "application/json"
 		body, composeErr := ComposeRequest(operation, model, map[string]any{"input": exampleText(operation, "input", "Hello")}, exampleInputs(operation), nil)
@@ -146,6 +150,7 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 			"prompt": exampleText(operation, "prompt", "Make the background blue"),
 			"image":  "@input.png",
 		}
+		uploads = map[string]bool{"image": true}
 	case OperationVideoGenerate:
 		body, composeErr := ComposeRequest(operation, model, map[string]any{"prompt": exampleText(operation, "prompt", "A sunrise over mountains")}, exampleInputs(operation), nil)
 		if composeErr != nil {
@@ -154,6 +159,7 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 		if operation.RequestEncoding == EncodingMultipart {
 			request.ContentType = "multipart/form-data"
 			request.Form = formExample(body)
+			uploads = fixtureUploads(operation, request.Form)
 		} else {
 			request.ContentType = "application/json"
 			request.Body = body
@@ -199,7 +205,7 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 			{Method: definition.Async.CancelMethod, Endpoint: expandLifecycleEndpoint(definition.Async.CancelEndpoint, operation.Endpoint)},
 		}
 	}
-	example.Curl = renderCurl(example, model, at)
+	example.Curl = renderCurl(example, model, at, uploads)
 	example.Python = renderPython(example, model, definition, at)
 	return example, nil
 }
@@ -221,7 +227,7 @@ func exampleInputs(operation Operation) map[string]any {
 			case "image":
 				values[field.Name] = []string{"data:image/png;base64,AA=="}
 			case "file":
-				values[field.Name] = []string{"@fixture.bin"}
+				values[field.Name] = []string{exampleFixtureFile}
 			case "select":
 				if len(field.DefaultsByCount) > 0 && len(field.DefaultsByCount[0]) == 1 {
 					values[field.Name] = []string{field.DefaultsByCount[0][0]}
@@ -245,12 +251,28 @@ func exampleInputs(operation Operation) map[string]any {
 		case "image":
 			values[field.Name] = "data:image/png;base64,AA=="
 		case "file":
-			values[field.Name] = "@fixture.bin"
+			values[field.Name] = exampleFixtureFile
 		case "json":
 			values[field.Name] = map[string]any{}
 		}
 	}
 	return values
+}
+
+// exampleFixtureFile is the file a required file input of an example
+// uploads, in curl's -F notation.
+const exampleFixtureFile = "@fixture.bin"
+
+// fixtureUploads are the fields of form that upload exampleFixtureFile: a
+// required single file input without a declared default.
+func fixtureUploads(operation Operation, form map[string]string) map[string]bool {
+	uploads := map[string]bool{}
+	for _, field := range operation.Inputs {
+		if field.Kind == "file" && !field.Multiple && field.Default == nil && form[field.Name] == exampleFixtureFile {
+			uploads[field.Name] = true
+		}
+	}
+	return uploads
 }
 
 func formExample(body json.RawMessage) map[string]string {
@@ -271,7 +293,11 @@ func expandLifecycleEndpoint(template, endpoint string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(template, "{endpoint}", endpoint), "{id}", "{id}")
 }
 
-func renderCurl(example Example, model string, at exampleAddress) string {
+// renderCurl writes the request as curl. A form field is --form-string,
+// which curl sends as written, unless it is one of uploads: -F reads a
+// value that starts with "@" or "<" as a file, and a served name or a
+// declared default may start with either.
+func renderCurl(example Example, model string, at exampleAddress, uploads map[string]bool) string {
 	request := example.Request
 	if request.ContentType == "" {
 		return fmt.Sprintf("websocat %s%s?model=%s -H=\"Authorization: Bearer $GPUWORKS_API_KEY\"", at.ws, request.Endpoint, modelQuery(model))
@@ -286,7 +312,11 @@ func renderCurl(example Example, model string, at exampleAddress) string {
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-			lines = append(lines, fmt.Sprintf("  -F %s=%s", shellLiteral(key), shellLiteral(request.Form[key])))
+			option := "--form-string"
+			if uploads[key] {
+				option = "-F"
+			}
+			lines = append(lines, fmt.Sprintf("  %s %s=%s", option, shellLiteral(key), shellLiteral(request.Form[key])))
 		}
 	}
 	result := strings.Join(lines, " \\\n")
@@ -355,7 +385,8 @@ func renderPython(example Example, model string, definition Definition, at examp
 // when every character is one no shell acts on, else in single quotes, where
 // "$", backquotes and double quotes stay text (a single quote in value closes
 // the quotes, is escaped and reopens them). A leading "@" is quoted as well,
-// to show curl's file marker is written on purpose. Served names and declared
+// so it reads as written on purpose; whether curl reads a file for it is
+// the option's choice (renderCurl), not the quoting's. Served names and declared
 // input defaults reach the snippets through here, and deployment validation
 // refuses only control characters in them.
 func shellLiteral(value string) string {
