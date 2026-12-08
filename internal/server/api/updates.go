@@ -124,6 +124,7 @@ func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 	blocker := a.serverSettings().SelfUpgradeBlocker()
 	status.Server.SelfUpgrade, status.Server.SelfUpgradeBlocker = blocker == "", blocker
 	status.Server.InstallDir = a.serverSettings().InstallDir()
+	status.Server.UpgradeCommand = hostUpgradeCommand(blocker, status.Server.InstallDir, hasChannel)
 	state, err := a.d.Store.OfficialCatalogState()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -497,4 +498,19 @@ func (a *apiHandlers) putUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	channel, _ := a.serverSettings().UpdateChannel()
 	writeJSON(w, http.StatusOK, map[string]string{"channel": channel})
+}
+
+// hostUpgradeCommand is the command the settings page offers for a server in
+// the agent's shared root, which upgrades only as root from its host: the
+// binary there, from the channel or, without one, from a downloaded archive.
+// Other blockers have no command of their own here.
+func hostUpgradeCommand(blocker, installDir string, hasChannel bool) string {
+	if blocker != "shared_root" || installDir == "" {
+		return ""
+	}
+	command := "sudo " + filepath.Join(installDir, "gpuworks") + " upgrade"
+	if !hasChannel {
+		command += " --archive <file>"
+	}
+	return command
 }

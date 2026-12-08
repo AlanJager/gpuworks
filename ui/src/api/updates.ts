@@ -63,10 +63,12 @@ export interface UpdateStatus {
     installable: boolean;
     /** True when the console can upgrade this server in place. */
     self_upgrade: boolean;
-    /** Why it cannot: no_service_manager, not_installed, not_installed_binary, cluster_member or not_writable. */
+    /** Why it cannot: no_service_manager, not_installed, not_installed_binary, cluster_member, shared_root or not_writable. */
     self_upgrade_blocker?: string;
     /** The installation directory the server runs from, when it was installed. */
     install_dir?: string;
+    /** The command that upgrades this server on its host, when the server gives one for its blocker (shared_root); shown and copied as is. */
+    upgrade_command?: string;
   };
   image_catalog: CatalogUpdate;
   template_catalog: CatalogUpdate;
