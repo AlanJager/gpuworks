@@ -848,7 +848,7 @@ const importBody = {
 - 通道未发布目录：404 `UPDATE_NOT_PUBLISHED`。
 - 版本类型没有在线渠道：409 `UPDATE_NO_CHANNEL`，改为上传目录文件。
 - 内容非法：400 `IMAGE_MANIFEST_INVALID`；与社区/自定义行同名或同 ref 冲突：400 `IMAGE_IMPORT_CONFLICT`。
-- 上传旧版服务的兼容目录时返回 400 `IMAGE_MANIFEST_LEGACY_PROJECTION`。响应中的 `params.path` 为 `image_catalog_v5.path`，请下载签名渠道索引中该字段指向的文件再上传。
+- 上传旧版服务的兼容目录时返回 400 `IMAGE_MANIFEST_LEGACY_PROJECTION`。响应中的 `params.path` 为 `image_catalog_v6.path`，请下载签名渠道索引中该字段指向的文件再上传。
 
 `POST /images/sync` 遇到手工上传的目录且渠道目录与它不同、又没带 `replace_uploaded=true` 时返回 409 `IMAGE_CATALOG_UPLOADED`（`params.current`、`params.latest` 是两个目录版本），目录不变。
 
@@ -1730,6 +1730,8 @@ PD 请求（`placement.pd`）：单元可以不写 `node_uuid`，写了的单元
 硬件能力不满足时，装配返回 `ACCELERATOR_FEATURE_UNSUPPORTED`（`vendor`、`feature`）；AMD 最终放置未分配设备时返回 `ACCELERATOR_DEVICE_SELECTION_REQUIRED`。自动放置在选卡尚未完成时不触发后者。候选节点的硬件或运行时限制以结构化拒绝返回；混合厂商节点按模板匹配后的候选卡判断。
 
 ### 评估的字段错误（`errors[]`）与 `ok=false` 语义
+
+当 vLLM 的最终命令带有 `--omni` 时，评估按所选镜像返回 `warnings[]`。目录明确声明缺少扩展时，提示为 `VLLM_OMNI_MISSING`（`severity: "error"`）；声明未知时为 `VLLM_OMNI_UNVERIFIED`（`severity: "warning"`）。两项提示都通过 `params.image` 标识镜像，单独出现时 `ok` 仍为 `true`，可以提交所选镜像。
 
 `POST /evaluate` 是交互端点：
 可归因到请求字段的校验失败返回 HTTP 200、`ok=false`，错误进入响应的

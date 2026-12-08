@@ -57,10 +57,9 @@ type Index struct {
 	PreviousServers []ServerRelease `json:"previous_servers,omitempty"`
 	// ImageCatalog and TemplateCatalog are absent when a channel publishes no
 	// catalog of that kind.
-	// ImageCatalogV5 is the current image catalog (schema 5, ADR 0098).
-	// ImageCatalogV4 is the catalog servers up to v26.12.0 read: the schema
-	// 4 projection of it, or, in a channel published before schema 5, the
-	// current catalog itself. ImageCatalog is the schema 3 projection.
+	// Each versioned entry is the fullest catalog its readers understand.
+	// ImageCatalog is the legacy schema 3 channel entry.
+	ImageCatalogV6  *CatalogFile     `json:"image_catalog_v6,omitempty"`
 	ImageCatalogV5  *CatalogFile     `json:"image_catalog_v5,omitempty"`
 	ImageCatalogV4  *CatalogFile     `json:"image_catalog_v4,omitempty"`
 	ImageCatalog    *CatalogFile     `json:"image_catalog,omitempty"`
@@ -145,6 +144,9 @@ func ParseIndexFor(payload []byte, channel, edition string) (Index, error) {
 
 // CurrentImageCatalog prefers the newest catalog schema the channel publishes.
 func (x Index) CurrentImageCatalog() *CatalogFile {
+	if x.ImageCatalogV6 != nil {
+		return x.ImageCatalogV6
+	}
 	if x.ImageCatalogV5 != nil {
 		return x.ImageCatalogV5
 	}
@@ -190,6 +192,11 @@ func (x Index) Validate() error {
 		}
 		seen[release.ReleaseID] = true
 		if err := release.validate(); err != nil {
+			return err
+		}
+	}
+	if x.ImageCatalogV6 != nil {
+		if err := x.ImageCatalogV6.validate("image catalog v6"); err != nil {
 			return err
 		}
 	}

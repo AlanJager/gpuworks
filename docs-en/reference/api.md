@@ -846,7 +846,7 @@ Failures leave the catalog unchanged. Handle the following errors:
 - The channel has not published a catalog: 404 `UPDATE_NOT_PUBLISHED`.
 - The edition has no online channel: 409 `UPDATE_NO_CHANNEL`; upload the catalog file instead.
 - Invalid content: 400 `IMAGE_MANIFEST_INVALID`; a name or ref conflicts with a community/custom row: 400 `IMAGE_IMPORT_CONFLICT`.
-- Uploading the compatibility catalog for older servers returns 400 `IMAGE_MANIFEST_LEGACY_PROJECTION`. The response parameter `params.path` names the signed index entry `image_catalog_v5.path`. Download the file it points to and upload that file.
+- Uploading the compatibility catalog for older servers returns 400 `IMAGE_MANIFEST_LEGACY_PROJECTION`. The response parameter `params.path` names the signed index entry `image_catalog_v6.path`. Download the file it points to and upload that file.
 
 `POST /images/sync` over a catalog uploaded by hand, when the channel's catalog differs and `replace_uploaded=true` is absent, returns 409 `IMAGE_CATALOG_UPLOADED` (`params.current` and `params.latest` are the two catalog versions) and leaves the catalog unchanged.
 
@@ -1717,6 +1717,8 @@ When the create starts a component write, the timeline records `DEPLOYMENT_COMPO
 When hardware capabilities are not met, assembly returns `ACCELERATOR_FEATURE_UNSUPPORTED` (`vendor`, `feature`); final AMD placement without an assigned device returns `ACCELERATOR_DEVICE_SELECTION_REQUIRED`. Automatic placement does not return the latter before device selection is complete. Candidate hardware or runtime restrictions use structured refusal reasons; mixed-vendor nodes are evaluated against the cards matched by the template.
 
 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics
+
+When the final vLLM command includes `--omni`, evaluation checks the selected image. An explicit declaration that the extension is missing produces `VLLM_OMNI_MISSING` with `severity: "error"`. An unknown declaration produces `VLLM_OMNI_UNVERIFIED` with `severity: "warning"`. Both appear in `warnings[]` with `params.image`. With either finding alone, `ok` stays `true` and the user can submit the selected image.
 
 `POST /evaluate` is an interactive endpoint:
 validation failures attributable to request fields return HTTP 200 with `ok=false`, and errors appear in the response's
@@ -3159,7 +3161,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 5a937a0329b1aabd619bac36afbe45ff963584a7031b8588b3c6d1c9ebabdbe0 ### Register an image already on a node -->
 <!-- translation-source-sha256: 04f403145369bea2e0886af6fd3a84add59d07299152c9a53cc09ef3d598fdf0 ### Storage Configuration and Cache Status -->
 <!-- translation-source-sha256: 76495aa0a302fbe279f354b4207253de032639c11e8498c2041f1b8a373a248c ### Storage File Operation Scope and Errors -->
-<!-- translation-source-sha256: 171069bdf7c1bc18869549dc38b58968e4d214711d1630c2bc41c74839c9c080 ### Catalog Import Results -->
+<!-- translation-source-sha256: c05005af3c7902068bb2df5d665958350f55e3e791107d7aaf45a3b2af4343d7 ### Catalog Import Results -->
 <!-- translation-source-sha256: e58f4ad106b9c4720a82c1f652f311458ff9535f00df7c8653f9b9c873b3399c ## Inference Templates (Inference Catalog/Templates) -->
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 <!-- translation-source-sha256: cf82436ac75aab7cbe59167939ca6b1ef66ed05c6aeb8e0687938454094b8370 ## Deployments / Instances (Deployments and Instances) -->
@@ -3186,7 +3188,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 754688eaec0708b65df7088bbacd3e1138034173cfc66f266aa46e1b00b1b5f7 ### Health Checks -->
 <!-- translation-source-sha256: 4a17972cabd72b0edae5a0cd906c5412b8438c9faaaacbabac347f3dbf4c4913 ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
-<!-- translation-source-sha256: 594fe91799a021ee0ebf8efe80a715d335acd1385c137b351447e9ed6ebf4f0a ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: 86915b99953b87b9b6a1a68f96fa537cb1d37a4df243ad3414051d87f655206b ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
 <!-- translation-source-sha256: fea3006648218c4b6cd579dc624dbe639c4ddb31c71a9370012f60ef53d057ef ## Benchmarks -->
 <!-- translation-source-sha256: 102b953c2615623b3c450d697431811bf7d453b184942849547f4d21a3db4c29 ### Benchmark conflicts and the queue -->

@@ -51,6 +51,7 @@
 #                                        （见 cuda/Dockerfile.vllm「遥测栈对齐」）
 #                 DTK_VLLM_PATCHES       "1"=dtk vllm 档应用 patches/vllm_dtk/（严格应用，且要经得起
 #                                        重跑 vllm-hcu-apply-patches）；不传则不打
+#   vllm_omni   已核实的扩展安装状态；requires 含 omni 时已声明支持，未声明表示未知。
 #   requires    本档必须成立的断言，构建末尾与 verify.sh 都会检查，不过即失败：
 #                 engine            引擎本体装对（元数据 + 模块可定位）
 #                 engine_import     真的 import 成功；vllm 档另断言
@@ -200,6 +201,7 @@ items:
   - id: hggc13.0-vllm0.34.0
     revision: r1
     backend: hggc
+    # 成品 image.json 只声明引擎，未提供 Omni 包清单；保持未知。
     builder: prebuilt
     registry_sources: []
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f
@@ -275,6 +277,7 @@ items:
 
   - id: cuda13.0-vllm0.30.0
     revision: r4
+    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     engine: vllm
     base: vllm/vllm-openai:v0.30.0
@@ -298,6 +301,7 @@ items:
   # amd64 only for r1: 0.33.0 has no arm64 image, and the 0.34.0 arm64 image is not on every registry.
   - id: cuda13.0-vllm0.33.0
     revision: r1
+    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -310,6 +314,7 @@ items:
 
   - id: cuda13.0-vllm0.34.0
     revision: r1
+    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -346,6 +351,7 @@ items:
   # build.sh, verify.sh --all and push.sh --tags-from matrix skip prebuilt entries.
   - id: cuda13.0-vllm-omni0.32.0
     revision: r2
+    vllm_omni: true  # 成品 components.json 的 packages 在两种架构上均列出 vllm-omni 0.32.0。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -437,6 +443,7 @@ items:
 
   - id: cuda12.9-vllm0.31.0
     revision: r2
+    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     engine: vllm
     base: vllm/vllm-openai:v0.31.0-cu129
@@ -944,6 +951,7 @@ items:
 
   - id: dtk26.04-vllm0.18.1
     revision: r2
+    vllm_omni: false
     backend: dtk
     engine: vllm
     platforms: [linux/amd64]
@@ -974,6 +982,7 @@ items:
 
   - id: dtk26.04-vllm0.21.0
     revision: r4
+    vllm_omni: false
     backend: dtk
     engine: vllm
     platforms: [linux/amd64]
