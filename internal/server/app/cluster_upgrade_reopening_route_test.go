@@ -344,6 +344,7 @@ func TestMemberHandlerWiresTheUpgradeHold(t *testing.T) {
 		t.Fatal("the route half is not the forwarder serving now")
 	}
 	forward.reach.Store(&memberReach{leader: reopeningL1})
+	forward.counted.Store(reopeningL1) // as this generation's own probe records it
 	if !route() {
 		t.Fatal("the route half ignores the forwarder's verdict")
 	}

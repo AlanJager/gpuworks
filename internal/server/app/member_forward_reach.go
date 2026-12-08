@@ -355,6 +355,7 @@ func (f *memberForward) probeLeader(ctx context.Context, leader uint64, measureC
 		}
 	}
 	f.reach.Store(next)
+	f.counted.Store(leader)
 	if reached {
 		f.hold.reconsider("route_up")
 	}

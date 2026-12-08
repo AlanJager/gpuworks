@@ -119,6 +119,13 @@ type memberForward struct {
 	// every business generation's forwarder borrows it, so a rebuilt
 	// business stack keeps a route it judged down.
 	reach *memberReachVerdict
+	// counted is the leader this generation's own probe last got a counted
+	// answer from (0 while none). It is the generation's, not lent with
+	// reach: a verdict carried over a rebuild serves readiness and
+	// forwarding, but the reopening after a cluster upgrade waits for the
+	// rebuilt stack's own counted answer (ADR 0109 decision 13 rule 3;
+	// GWKS-969).
+	counted atomic.Uint64
 	// withoutReach leaves the route unprobed, for a test that counts the
 	// leader's answers to business connections alone.
 	withoutReach bool
