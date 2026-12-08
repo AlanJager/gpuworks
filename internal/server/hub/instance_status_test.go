@@ -24,7 +24,7 @@ func TestInstanceStatusRequiresCurrentSessionAndOwningNode(t *testing.T) {
 	if err := st.DB().Create(&other).Error; err != nil {
 		t.Fatal(err)
 	}
-	instance, err := st.CreateInstance(&store.Instance{UUID: "session-instance", NodeID: node.ID, State: proto.InstRunning})
+	instance, err := st.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: "session-instance", NodeID: node.ID, State: proto.InstRunning})
 	if err != nil {
 		t.Fatal(err)
 	}

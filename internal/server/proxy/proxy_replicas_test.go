@@ -34,7 +34,7 @@ func TestSelectInstanceRoutesAroundAnInstanceOrderedToSleep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "replicated", Engine: "vllm", State: "active", Sleepable: true, Replicas: 2})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "replicated", Engine: "vllm", State: "active", Sleepable: true, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestPickAwakePassesOverAnInstanceOrderedSinceTheRouteWasRead(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: 1, NodeID: node.ID, ServedName: "pick-awake", Engine: "vllm", State: "active", Sleepable: true, Replicas: 2})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: 1, NodeID: node.ID, ServedName: "pick-awake", Engine: "vllm", State: "active", Sleepable: true, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestDistributedSelectionPicksAmongCompleteReplicas(t *testing.T) {
 		online[name] = true
 	}
 	nodeIDs, _ := json.Marshal([]uint{nodes[0].ID, nodes[1].ID, nodes[2].ID, nodes[3].ID})
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(st, &store.Deployment{
 		ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(nodeIDs), ServedName: "qwen-replicas",
 		Engine: "vllm", State: "active", NNodes: 2, Replicas: 2,
 		Placement: `{"units":[{"node_uuid":"r-a","followers":[{"node_uuid":"r-b"}]},{"node_uuid":"r-c","followers":[{"node_uuid":"r-d"}]}]}`,
@@ -232,7 +232,7 @@ func TestAMultiNodeReplicaIsAsleepOnlyWhenItsLeaderIs(t *testing.T) {
 	}
 	nodeA, _ := st.RegisterNode("leader-asleep-a", store.HashToken("a"), "leader-asleep-a")
 	nodeB, _ := st.RegisterNode("leader-asleep-b", store.HashToken("b"), "leader-asleep-b")
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: nodeA.ID, NodeIDs: fmt.Sprintf("[%d,%d]", nodeA.ID, nodeB.ID), ServedName: "leader-asleep", Engine: "vllm", State: "active", Sleepable: true, NNodes: 2})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: nodeA.ID, NodeIDs: fmt.Sprintf("[%d,%d]", nodeA.ID, nodeB.ID), ServedName: "leader-asleep", Engine: "vllm", State: "active", Sleepable: true, NNodes: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

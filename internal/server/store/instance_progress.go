@@ -103,7 +103,7 @@ func (s *Store) ApplyInstanceProgress(nodeID uint, reports []proto.InstanceStatu
 				if err != nil {
 					return err
 				}
-				result := tx.Model(&Instance{}).
+				result := acrossTenants(tx).db.Model(&Instance{}).
 					Where("uuid = ? AND node_id = ? AND state NOT IN ?", st.UUID, nodeID, observationBlockedStates()).
 					Updates(updates)
 				if result.Error != nil {
@@ -125,7 +125,7 @@ func (s *Store) ApplyInstanceProgress(nodeID uint, reports []proto.InstanceStatu
 			if st.State == proto.InstPending || st.State == proto.InstPulling || st.State == proto.InstStarting {
 				updates["l1_host_buffer_held"] = false
 			}
-			result := tx.Model(&Instance{}).
+			result := acrossTenants(tx).db.Model(&Instance{}).
 				Where("uuid = ? AND node_id = ? AND state = ? AND phase = ? AND sleep_level = 0", st.UUID, nodeID, st.State, st.Phase).
 				Updates(updates)
 			if result.Error != nil {

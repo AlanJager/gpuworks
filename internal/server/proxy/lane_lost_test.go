@@ -91,7 +91,7 @@ func newMidRequestProxy(t *testing.T, name string, hub Tunneler) (*Proxy, string
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

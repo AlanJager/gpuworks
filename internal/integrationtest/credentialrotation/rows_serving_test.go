@@ -343,10 +343,11 @@ func (w *world) rowBenchmark() row {
 			if run := w.benchmarkDone(t, inflight); run.EndedAt == nil || !run.EndedAt.After(r.done) {
 				t.Fatalf("the in-flight benchmark finished before the rotation was over: %+v", run)
 			}
-			deployment, err := w.env.Store().DeploymentByServedName("c1-rotated")
-			if err != nil {
-				t.Fatal(err)
+			serving, err := w.env.Store().DeploymentsByServedName("c1-rotated")
+			if err != nil || len(serving) == 0 {
+				t.Fatalf("no active deployment serves c1-rotated: %v", err)
 			}
+			deployment := &serving[0]
 			var created struct {
 				ID uint `json:"id"`
 			}

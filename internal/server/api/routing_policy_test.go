@@ -71,7 +71,7 @@ func TestRoutingPolicyRoutesUseManagementAuthAndWireErrors(t *testing.T) {
 	if recorder.Code == http.StatusForbidden {
 		t.Fatal("regular management user was incorrectly blocked by admin-only routing middleware")
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "routing-contract", ServedName: "routing-contract", State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "routing-contract", ServedName: "routing-contract", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestSetRoutingPolicyHTTPContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "contract", State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "contract", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

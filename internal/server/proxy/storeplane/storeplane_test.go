@@ -64,11 +64,11 @@ func seed(t *testing.T, st *store.Store) (store.Deployment, store.Instance, stor
 	if err := st.DB().Create(&node).Error; err != nil {
 		t.Fatal(err)
 	}
-	dep := store.Deployment{Name: "d", ServedName: "served", Engine: "vllm", Replicas: 1, NNodes: 1, State: store.DeployActive}
+	dep := store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: "d", ServedName: "served", Engine: "vllm", Replicas: 1, NNodes: 1, State: store.DeployActive}
 	if err := st.DB().Create(&dep).Error; err != nil {
 		t.Fatal(err)
 	}
-	in := store.Instance{UUID: "inst-1", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30001}
+	in := store.Instance{TenantID: store.DefaultTenantID, UUID: "inst-1", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30001}
 	if err := st.DB().Create(&in).Error; err != nil {
 		t.Fatal(err)
 	}

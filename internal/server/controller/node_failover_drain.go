@@ -209,7 +209,7 @@ func (c *Controller) completeDrainSurge(ctx context.Context, deployment *unitDep
 	}
 	// Recorded once the move is written, so a refused one leaves no event.
 	for _, params := range moved {
-		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeDrainMoved, params)
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeDrainMoved, params)
 	}
 	c.failover.setSurges(dep.ID, keep)
 	c.q.add(depKey(dep.ID))

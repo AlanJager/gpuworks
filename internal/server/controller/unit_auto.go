@@ -115,7 +115,7 @@ func (c *Controller) autoPlaceUnit(ctx context.Context, deployment *unitDeployme
 	if reason != nil {
 		params["reason"] = reason.Code
 	}
-	c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventUnitPlaced, params)
+	c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventUnitPlaced, params)
 	c.log.Info("unit placed on other nodes", "dep", dep.ID, "role", role, "unit", index, "from", unit.Ranks(), "to", moved.Ranks())
 	c.q.add(depKey(dep.ID))
 	return true, nil

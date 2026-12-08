@@ -134,7 +134,7 @@ func eventRuntimeFailure(params map[string]any, instance string, limits map[stri
 // eventMemoryLimits reads the memory limit of each instance whose event
 // reports a kill for memory, in one read of just those instances; none, and
 // no read, when no event does. params[i] are evs[i]'s decoded params.
-func (a *apiHandlers) eventMemoryLimits(evs []store.InstanceEvent, params []map[string]any) (map[string]int64, error) {
+func (a *apiHandlers) eventMemoryLimits(t *store.TenantStore, evs []store.InstanceEvent, params []map[string]any) (map[string]int64, error) {
 	var uuids []string
 	for i, ev := range evs {
 		if _, ok := params[i]["failure"]; !ok || ev.InstanceUUID == "" {
@@ -147,5 +147,5 @@ func (a *apiHandlers) eventMemoryLimits(evs []store.InstanceEvent, params []map[
 	if len(uuids) == 0 {
 		return nil, nil
 	}
-	return a.d.Store.InstanceMemoryLimits(uuids)
+	return t.InstanceMemoryLimits(uuids)
 }

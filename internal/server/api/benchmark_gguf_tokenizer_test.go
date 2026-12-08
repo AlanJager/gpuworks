@@ -169,7 +169,7 @@ func testBenchmarkGGUFTokenizerViaAPI(t *testing.T, tc ggufTokenizerCase) {
 	if tc.image != "" {
 		image = tc.image
 	}
-	dep, err := f.admission.store.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(f.admission.store, &store.Deployment{
 		Name: "strata-gguf", ModelID: model.ID, Engine: "callable",
 		ServedName: ggufTokenizerWeightRepo + "-xold", State: "active",
 		TemplateID: template.ID, TemplateSpecName: selection.SpecName, TemplateSpecSource: spec.Source,

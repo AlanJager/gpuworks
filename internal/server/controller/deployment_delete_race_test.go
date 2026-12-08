@@ -21,7 +21,7 @@ func TestDeletingDeploymentSurvivesStopUntilTeardownCompletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{NodeID: node.ID, State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{NodeID: node.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

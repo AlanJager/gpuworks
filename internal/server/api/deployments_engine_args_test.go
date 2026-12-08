@@ -56,7 +56,7 @@ func engineArgsRequest(t *testing.T, h *apiHandlers, modelID uint, create bool, 
 	}
 	rec := httptest.NewRecorder()
 	if create {
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw)))))
 	} else {
 		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(raw))))
 	}
@@ -343,7 +343,7 @@ func TestEngineArgsPreviewPreservesOnlyUnchangedStoredPassthrough(t *testing.T) 
 	// A historical row can carry an advanced value that the current dictionary
 	// cannot decode. Seeding it models an older deployment, not a new request
 	// that should be allowed to bypass the write boundary.
-	stored, err := h.d.Store.CreateDeployment(&store.Deployment{
+	stored, err := createDeployment(h.d.Store, &store.Deployment{
 		Name: "historical", ServedName: "historical", ModelID: modelID, NodeID: node.ID,
 		Engine: "sglang", Image: "lmsysorg/sglang:v0.5.21", Replicas: 1,
 		QuickParams: `{}`, ExtraArgs: "--kv-cache-dtype future_dtype", Placement: `{"tp":1,"gpus":[0]}`,

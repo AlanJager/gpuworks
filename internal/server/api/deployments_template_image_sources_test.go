@@ -95,7 +95,7 @@ func (r imageSourcesRig) evaluate(t *testing.T, extra string) dto.EvaluateRespon
 func (r imageSourcesRig) create(t *testing.T, extra string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	r.h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(r.body(extra))))
+	r.h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(r.body(extra)))))
 	return rec.Code, rec.Body.String()
 }
 

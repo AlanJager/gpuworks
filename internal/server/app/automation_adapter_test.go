@@ -45,7 +45,7 @@ func automationFixture(t *testing.T) (*automationAdapter, *store.Store, *store.D
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "auto", ModelID: model.ID, NodeID: node.ID, ServedName: "auto", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
+	dep, err := createDeployment(st, &store.Deployment{Name: "auto", ModelID: model.ID, NodeID: node.ID, ServedName: "auto", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestAutomationAdapterWakeWaitsAndWakesWhenItFits(t *testing.T) {
 	if err := st.UpdateInstanceStatus(proto.InstanceStatus{UUID: "auto-1", State: proto.InstRunning, SleepLevel: 2}); err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateDeployment(&store.Deployment{Name: "other", ModelID: dep.ModelID, NodeID: dep.NodeID, ServedName: "other", Engine: "vllm", State: store.DeployActive, Replicas: 1})
+	other, err := createDeployment(st, &store.Deployment{Name: "other", ModelID: dep.ModelID, NodeID: dep.NodeID, ServedName: "other", Engine: "vllm", State: store.DeployActive, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestAutomationAdapterScalesThroughTheAPIsPath(t *testing.T) {
 		t.Fatalf("replicas = %d, want 3", got.Replicas)
 	}
 
-	multi, err := st.CreateDeployment(&store.Deployment{Name: "multi", ServedName: "multi", Engine: "vllm", State: store.DeployActive, NNodes: 2, Replicas: 1})
+	multi, err := createDeployment(st, &store.Deployment{Name: "multi", ServedName: "multi", Engine: "vllm", State: store.DeployActive, NNodes: 2, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func pdAutomationFixture(t *testing.T) (*automationAdapter, *store.Store, *store
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(st, &store.Deployment{
 		Name: "pd", ModelID: model.ID, ServedName: "pd", Engine: "vllm", State: store.DeployActive, Replicas: 1, UnitsAuto: true,
 		Placement: `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pd-a"}]},"decode":{"tp":1,"units":[{"node_uuid":"pd-b"}]}}}}`,
 	})
@@ -362,7 +362,7 @@ func TestAWakeLeavesTheCardsAPlacementWaitsFor(t *testing.T) {
 	if err := st.UpdateInstanceStatus(proto.InstanceStatus{UUID: "auto-1", State: proto.InstRunning, SleepLevel: 1}); err != nil {
 		t.Fatal(err)
 	}
-	newcomer, err := st.CreateDeployment(&store.Deployment{Name: "chat", ModelID: dep.ModelID, NodeID: dep.NodeID, ServedName: "chat", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
+	newcomer, err := createDeployment(st, &store.Deployment{Name: "chat", ModelID: dep.ModelID, NodeID: dep.NodeID, ServedName: "chat", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

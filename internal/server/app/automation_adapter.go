@@ -319,8 +319,14 @@ func (a *automationAdapter) ClaimOccurrence(scheduleID uint, at time.Time) (bool
 	return a.store.ClaimLifecycleScheduleOccurrence(scheduleID, at)
 }
 
+// Record writes an automation event on the deployment's timeline, in the
+// deployment's tenant; a deployment gone since has no timeline to write to.
 func (a *automationAdapter) Record(deploymentID uint, code string, params map[string]any) {
-	a.store.AddDeploymentEventCode(deploymentID, store.EventKindAutomation, code, params)
+	dep, err := a.store.GetDeployment(deploymentID)
+	if err != nil {
+		return
+	}
+	a.store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindAutomation, code, params)
 }
 
 func uuidList(insts []store.Instance) []string {

@@ -37,7 +37,7 @@ func newUpkeepFixture(t *testing.T, e *testenv.Env, client *testenv.APIClient, n
 	if err != nil {
 		t.Fatal(err)
 	}
-	sleepy, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name + "-sleepy", Engine: "vllm",
+	sleepy, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name + "-sleepy", Engine: "vllm",
 		Sleepable: true, State: store.DeployActive, Replicas: 1, NNodes: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func newUpkeepFixture(t *testing.T, e *testenv.Env, client *testenv.APIClient, n
 		GPUIndexes: "[0]", APIPort: 8000, DesiredStateJSON: string(raw)}); err != nil {
 		t.Fatal(err)
 	}
-	scaled, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name + "-scaled", Engine: "vllm",
+	scaled, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name + "-scaled", Engine: "vllm",
 		State: store.DeployActive, Replicas: 1, NNodes: 1})
 	if err != nil {
 		t.Fatal(err)

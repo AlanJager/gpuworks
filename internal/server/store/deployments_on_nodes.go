@@ -21,7 +21,7 @@ func (s *Store) DeploymentsOnNodes(uuids []string) (pairs []DeploymentOnNode, un
 	}
 	db := s.reader()
 	var nodes []Node
-	if err := db.Select("id", "uuid").Where("uuid IN ?", uuids).Find(&nodes).Error; err != nil {
+	if err := acrossTenants(db).db.Select("id", "uuid").Where("uuid IN ?", uuids).Find(&nodes).Error; err != nil {
 		return nil, nil, err
 	}
 	if len(nodes) == 0 {
@@ -46,7 +46,7 @@ func (s *Store) DeploymentsOnNodes(uuids []string) (pairs []DeploymentOnNode, un
 		}
 	}
 	var placed []struct{ DeploymentID, NodeID uint }
-	if err := db.Raw(`SELECT deployment_id, node_id FROM instances WHERE node_id IN @ids
+	if err := acrossTenants(db).db.Raw(`SELECT deployment_id, node_id FROM instances WHERE node_id IN @ids
 UNION SELECT id, node_id FROM deployments WHERE node_id IN @ids`, map[string]any{"ids": ids}).Scan(&placed).Error; err != nil {
 		return nil, nil, err
 	}
@@ -57,7 +57,7 @@ UNION SELECT id, node_id FROM deployments WHERE node_id IN @ids`, map[string]any
 		ID      uint
 		NodeIDs string
 	}
-	if err := db.Model(&Deployment{}).Select("id", "node_ids").
+	if err := acrossTenants(db).db.Model(&Deployment{}).Select("id", "node_ids").
 		Where(listsOtherNodes).
 		Find(&listed).Error; err != nil {
 		return nil, nil, err

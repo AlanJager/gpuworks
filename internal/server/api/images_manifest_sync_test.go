@@ -206,7 +206,7 @@ func TestImageDTOWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := run.store.DB().Create(&store.Deployment{Name: "pinned", State: "running", Image: image.ImageRef}).Error; err != nil {
+	if err := run.store.DB().Create(&store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: "pinned", State: "running", Image: image.ImageRef}).Error; err != nil {
 		t.Fatal(err)
 	}
 	withDigest, err := run.store.RegisterNode("node-a", store.HashToken("a"), "a")

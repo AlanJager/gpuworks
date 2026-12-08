@@ -27,7 +27,7 @@ func TestARemovalOnANodeWithoutItsRuntimeWaitsWithTheReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{NodeID: node.ID, State: store.DeployDeleting})
+	dep, err := createDeployment(st, &store.Deployment{NodeID: node.ID, State: store.DeployDeleting})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,7 +41,7 @@ func TestServedModelNameInQuickParamsIsRefusedWithItsField(t *testing.T) {
 		body := fmt.Sprintf(`{"name":"misplaced","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","served_name":%q,"quick_params":{"served_model_name":"alias-b"}}`, modelID, served)
 		t.Run("create served_name="+served, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			refusal := decodeRefusal(t, rec.Body.String())
 			if rec.Code != http.StatusBadRequest || refusal.Code != ErrorRequestFieldMisplaced ||
 				refusal.Params["field"] != "quick_params.served_model_name" || refusal.Params["use"] != "served_name" {
@@ -181,7 +181,7 @@ func TestEditUnsetsAServedModelNameAnOlderServerStored(t *testing.T) {
 
 	body = fmt.Sprintf(`{"name":"unset-create","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","quick_params_unset":["served_model_name"]}`, modelID)
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("create unsetting served_model_name = %d %s, want 400", rec.Code, rec.Body)
 	}

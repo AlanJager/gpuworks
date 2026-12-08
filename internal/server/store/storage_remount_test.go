@@ -43,7 +43,7 @@ func TestLiveReadersByNodeCountsOnlyLiveReadsThroughTheMount(t *testing.T) {
 		t.Fatal(err)
 	}
 	dep := Deployment{Name: "svc", ServedName: "svc", ModelID: model.ID}
-	if err := st.db.Create(&dep).Error; err != nil {
+	if _, err := st.CreateDeployment(&dep); err != nil {
 		t.Fatal(err)
 	}
 	reader := func(uuid string, node Node, state string, file ModelFile) (*Instance, []InstanceModelFile) {

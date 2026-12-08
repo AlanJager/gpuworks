@@ -122,7 +122,7 @@ func reconnectFixtureVia(t *testing.T, hub *reconnectingHub, tunnels storeplane.
 			t.Fatal(err)
 		}
 		if dep == nil {
-			if dep, err = st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "reconnect", Engine: "vllm", State: "active"}); err != nil {
+			if dep, err = createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "reconnect", Engine: "vllm", State: "active"}); err != nil {
 				t.Fatal(err)
 			}
 		}

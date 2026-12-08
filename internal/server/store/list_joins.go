@@ -12,14 +12,14 @@ import (
 // in-memory routing table. It deliberately avoids joins and preloads.
 func (s *Store) RoutingDeployments() ([]Deployment, error) {
 	var rows []Deployment
-	err := s.reader().Where("desired_state = ?", string(DeployActive)).Order("id desc").Find(&rows).Error
+	err := acrossTenants(s.reader()).db.Where("desired_state = ?", string(DeployActive)).Order("id desc").Find(&rows).Error
 	return rows, err
 }
 
 // RoutingInstances returns running instance rows for the proxy route table.
 func (s *Store) RoutingInstances() ([]Instance, error) {
 	var rows []Instance
-	err := s.reader().Where("state = ?", "running").Order("id desc").Find(&rows).Error
+	err := acrossTenants(s.reader()).db.Where("state = ?", "running").Order("id desc").Find(&rows).Error
 	return rows, err
 }
 
@@ -95,9 +95,9 @@ func (s *Store) ListModelFiles() ([]ModelFile, error) {
 // same row FirstScheduleEvent returns for one deployment.
 func (s *Store) FirstScheduleEvents() (map[uint]InstanceEvent, error) {
 	var events []InstanceEvent
-	firsts := s.reader().Model(&InstanceEvent{}).Select("MIN(id)").
+	firsts := acrossTenants(s.reader()).db.Model(&InstanceEvent{}).Select("MIN(id)").
 		Where("kind = ? AND deployment_id <> 0", EventKindSchedule).Group("deployment_id")
-	if err := s.reader().Where("id IN (?)", firsts).Find(&events).Error; err != nil {
+	if err := acrossTenants(s.reader()).db.Where("id IN (?)", firsts).Find(&events).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[uint]InstanceEvent, len(events))
@@ -111,9 +111,9 @@ func (s *Store) FirstScheduleEvents() (map[uint]InstanceEvent, error) {
 // one query for a list: what the deployment's placement status shows.
 func (s *Store) LatestScheduleEvents() (map[uint]InstanceEvent, error) {
 	var events []InstanceEvent
-	latest := s.reader().Model(&InstanceEvent{}).Select("MAX(id)").
+	latest := acrossTenants(s.reader()).db.Model(&InstanceEvent{}).Select("MAX(id)").
 		Where("kind = ? AND deployment_id <> 0", EventKindSchedule).Group("deployment_id")
-	if err := s.reader().Where("id IN (?)", latest).Find(&events).Error; err != nil {
+	if err := acrossTenants(s.reader()).db.Where("id IN (?)", latest).Find(&events).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[uint]InstanceEvent, len(events))
@@ -144,6 +144,7 @@ func (s *Store) RecentLatestScheduleEvents(since time.Time) (map[uint]InstanceEv
 }
 
 func recentScheduleEventsQuery(db *gorm.DB, firstID uint) *gorm.DB {
+	db = acrossTenants(db).db
 	latest := db.Model(&InstanceEvent{}).Select("MAX(id)").
 		Where("kind = ? AND deployment_id <> 0 AND id >= ?", EventKindSchedule, firstID).Group("deployment_id")
 	return db.Where("id IN (?)", latest)

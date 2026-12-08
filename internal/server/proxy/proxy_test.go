@@ -222,7 +222,7 @@ func newProxyE2E(t *testing.T, upstream http.Handler) (*Proxy, string, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,7 +480,7 @@ func TestPlaygroundProxyAuthorizesVideoLifecycleFromDeploymentContract(t *testin
 	})
 	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "acme/video", Revision: "main", Name: "video", Operations: `[{"type":"openai.video.generate","endpoint":"/v1/videos","mode":"async"}]`})
 	node, _ := st.RegisterNode("video-node", store.HashToken("node"), "video-node")
-	dep, _ := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "video-model", Engine: "sglang", State: "active"})
+	dep, _ := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "video-model", Engine: "sglang", State: "active"})
 	contract, _ := json.Marshal(inferenceapi.Contract{HealthEndpoint: "/health", Operations: []inferenceapi.Operation{{Type: inferenceapi.OperationVideoGenerate, Endpoint: "/v1/videos", Mode: "async"}}})
 	desired, _ := json.Marshal(proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{APIContract: contract}})
 	if _, err := st.CreateInstance(&store.Instance{UUID: "video-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000, DesiredStateJSON: string(desired)}); err != nil {
@@ -622,7 +622,7 @@ func TestDistributedSelectionRequiresEveryRankAndRoutesOnlyLeader(t *testing.T) 
 	nodeA, _ := st.RegisterNode("node-a", store.HashToken("a"), "node-a")
 	nodeB, _ := st.RegisterNode("node-b", store.HashToken("b"), "node-b")
 	nodeIDs, _ := json.Marshal([]uint{nodeA.ID, nodeB.ID})
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(st, &store.Deployment{
 		ModelID: model.ID, NodeID: nodeA.ID, NodeIDs: string(nodeIDs), ServedName: "qwen-72b",
 		Engine: "vllm", State: "active", NNodes: 2, DistGroup: "group-a",
 	})
@@ -706,7 +706,7 @@ func TestSelectInstanceReturns503ForAsleepOrNonRoutableSingleInstance(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active"})
+			dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -744,7 +744,7 @@ func TestSelectDeploymentInstanceSkipsNewerPendingRollout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serving, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "stable-name", Engine: "vllm", State: "active"})
+	serving, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "stable-name", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -785,7 +785,7 @@ func TestSelectInstanceReturns503OnceSleepIsOrdered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active", Sleepable: true})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active", Sleepable: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -304,10 +304,11 @@ func (w *world) rowLogs() row {
 	}
 	return row{cell: "O1",
 		before: func(t *testing.T) {
-			rotated, err := w.env.Store().DeploymentByServedName("c1-rotated")
-			if err != nil {
-				t.Fatal(err)
+			serving, err := w.env.Store().DeploymentsByServedName("c1-rotated")
+			if err != nil || len(serving) == 0 {
+				t.Fatalf("no active deployment serves c1-rotated: %v", err)
 			}
+			rotated := &serving[0]
 			search(t, w.running(t, rotated.ID, 1)[0].UUID)
 		},
 		after: func(t *testing.T, _ rotation) {

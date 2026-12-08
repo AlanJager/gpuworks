@@ -26,7 +26,7 @@ func TestInstanceDTOReportsTheLaunchFromItsDesiredState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "mapper-launch", NodeID: node.ID, Image: image.ImageRef, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "mapper-launch", NodeID: node.ID, Image: image.ImageRef, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

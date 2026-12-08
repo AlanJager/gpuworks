@@ -92,7 +92,7 @@ func TestEnrollmentCatalogTransfersUserAndOldPackagesForDeploymentRead(t *testin
 	if bytes.Contains(snapshot, oldAsset) || bytes.Contains(snapshot, []byte(`"content"`)) {
 		t.Fatalf("deployment snapshot embedded asset bytes: %s", snapshot)
 	}
-	if err := member.store.DB().Create(&store.Deployment{Name: "retired-launch", CatalogSelectionSnapshot: string(snapshot)}).Error; err != nil {
+	if err := member.store.DB().Create(&store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: "retired-launch", CatalogSelectionSnapshot: string(snapshot)}).Error; err != nil {
 		t.Fatal(err)
 	}
 	var models []store.InferenceModel

@@ -108,7 +108,7 @@ func TestNodeReplacementMovesAreTheSchedulingLeadersOnRealVoters(t *testing.T) {
 	}
 	// The move the events record: the follower rank of the replica went
 	// from the lost node to the spare, where it has not run.
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(st, &store.Deployment{
 		Name: "term", ModelID: model.ID, NodeID: lead.ID, NodeIDs: nodeIDs(lead.ID, spare.ID), ServedName: "term", Engine: "vllm", Image: profile.DefaultImage,
 		State: store.DeployActive, NNodes: 2, DistGroup: "term-group", MasterAddr: "10.0.3.1", MasterPort: 29500, Placement: `{"tp":2}`,
 	})
@@ -118,7 +118,7 @@ func TestNodeReplacementMovesAreTheSchedulingLeadersOnRealVoters(t *testing.T) {
 	if err := st.SetDeploymentNodeReplaceAfter(dep.ID, 600); err != nil {
 		t.Fatal(err)
 	}
-	st.AddDeploymentEventCode(dep.ID, store.EventKindAutomation, controller.EventNodeReplaced, map[string]any{
+	st.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindAutomation, controller.EventNodeReplaced, map[string]any{
 		"unit": 1, "rank": 1, store.EventParamNodeUUIDs: []string{lost.UUID, spare.UUID},
 	})
 
@@ -189,7 +189,7 @@ func TestNodeReplacementMovesAreTheSchedulingLeadersOnRealVoters(t *testing.T) {
 	if err := f.stores[other].DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("node_ids", nodeIDs(lead.ID, lost.ID)).Error; err != nil {
 		t.Fatal(err)
 	}
-	f.stores[other].AddDeploymentEventCode(dep.ID, store.EventKindAutomation, controller.EventNodeReplaceReverted, map[string]any{
+	f.stores[other].AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindAutomation, controller.EventNodeReplaceReverted, map[string]any{
 		"unit": 1, "rank": 1, store.EventParamNodeUUIDs: []string{spare.UUID, lost.UUID},
 	})
 	time.Sleep(300 * time.Millisecond)

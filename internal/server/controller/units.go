@@ -487,7 +487,7 @@ func (c *Controller) recordReplicaRebuilt(dep *store.Deployment, unit planning.U
 		params["role"] = unit.Role
 	}
 	if failed.UUID == "" {
-		c.store.AddDeploymentEventCode(dep.ID, store.EventKindLifecycle, store.EventReplicaRebuilt, params)
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindLifecycle, store.EventReplicaRebuilt, params)
 		return
 	}
 	failed.DeploymentID = dep.ID

@@ -12,13 +12,17 @@ import (
 // events names; an instance launched without one reads as none.
 func TestInstanceMemoryLimitIsTheLaunchSnapshots(t *testing.T) {
 	s := newTestStore(t)
+	dep, err := s.CreateDeployment(&Deployment{ModelID: 1, State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	launch := func(uuid string, resources *proto.ContainerResources) *Instance {
 		t.Helper()
 		spec, err := json.Marshal(proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{Resources: resources}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		in, err := s.CreateInstance(&Instance{UUID: uuid, DeploymentID: 1, State: proto.InstFailed, DesiredStateJSON: string(spec)})
+		in, err := s.CreateInstance(&Instance{UUID: uuid, DeploymentID: dep.ID, State: proto.InstFailed, DesiredStateJSON: string(spec)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -33,14 +37,14 @@ func TestInstanceMemoryLimitIsTheLaunchSnapshots(t *testing.T) {
 	if got := cpuOnly.MemoryLimit() + unlimited.MemoryLimit() + (&Instance{DesiredStateJSON: "{"}).MemoryLimit(); got != 0 {
 		t.Fatalf("instances without a memory limit read %d", got)
 	}
-	got, err := s.InstanceMemoryLimits([]string{"limited", "cpu-only", "unlimited", "gone"})
+	got, err := s.InTenant(DefaultTenantID).InstanceMemoryLimits([]string{"limited", "cpu-only", "unlimited", "gone"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got["limited"] != 8<<30 {
 		t.Fatalf("InstanceMemoryLimits = %v", got)
 	}
-	if got, err := s.InstanceMemoryLimits(nil); err != nil || len(got) != 0 {
+	if got, err := s.InTenant(DefaultTenantID).InstanceMemoryLimits(nil); err != nil || len(got) != 0 {
 		t.Fatalf("no uuids: %v %v", got, err)
 	}
 }

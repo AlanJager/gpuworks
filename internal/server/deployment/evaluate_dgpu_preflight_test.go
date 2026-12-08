@@ -65,7 +65,7 @@ func TestEvaluateRunsTheCreateLaunchPreflight(t *testing.T) {
 	t.Run("stated tp conflicts with the template", func(t *testing.T) {
 		s, req := dgpuPreflightRig(t, "conflict", 1, "vllm", "vllm/vllm-openai:latest", `["--max-model-len","32768","--tensor-parallel-size","1"]`)
 		req.Placement.TP = degree(2)
-		_, createErr := s.Create(ctx, req)
+		_, createErr := s.Create(ctx, testCaller, req)
 		if createErr == nil || KindOf(createErr) != KindInvalid {
 			t.Fatalf("create = %v; want an invalid request", createErr)
 		}
@@ -90,7 +90,7 @@ func TestEvaluateRunsTheCreateLaunchPreflight(t *testing.T) {
 			if err != nil || !resp.OK || len(resp.Errors) != 0 {
 				t.Fatalf("evaluate ok=%t errors=%+v err=%v; want ok", resp.OK, resp.Errors, err)
 			}
-			if _, err := s.Create(ctx, req); err != nil {
+			if _, err := s.Create(ctx, testCaller, req); err != nil {
 				t.Fatalf("create = %v; want it created", err)
 			}
 		})

@@ -80,13 +80,13 @@ func TestSyncSeedReplacesGPUStackCatalog(t *testing.T) {
 	if _, err := st.UpdateImageRegistrySources(deployed.ID, encodeSources(t, append(decodeSources(t, deployed.RegistrySources), archiveURL))); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Deployment{Name: "uses-old-image", State: "running", Image: byDeployment}).Error; err != nil {
+	if err := st.DB().Create(&store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: "uses-old-image", State: "running", Image: byDeployment}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Instance{UUID: "inst-running", State: proto.InstRunning, Image: byInstance}).Error; err != nil {
+	if err := st.DB().Create(&store.Instance{TenantID: store.DefaultTenantID, UUID: "inst-running", State: proto.InstRunning, Image: byInstance}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Instance{UUID: "inst-stopped", State: proto.InstStopped, Image: byStopped}).Error; err != nil {
+	if err := st.DB().Create(&store.Instance{TenantID: store.DefaultTenantID, UUID: "inst-stopped", State: proto.InstStopped, Image: byStopped}).Error; err != nil {
 		t.Fatal(err)
 	}
 	modelImage, err := st.ImageByRef(byModel)

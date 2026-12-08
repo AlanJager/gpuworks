@@ -97,14 +97,19 @@ func (UsageRollupState) TableName() string { return "usage_rollup_state" }
 //
 // Ownership: tenant.
 type DeletedDeployment struct {
-	ID         uint   `gorm:"primaryKey;autoIncrement:false"`
-	Name       string `gorm:"size:128"`
-	ServedName string `gorm:"size:128"`
+	ID uint `gorm:"primaryKey;autoIncrement:false"`
+	// TenantID is the deleted deployment's tenant, copied from it in the
+	// transaction that deletes it (ADR 0099 decision 1): the events, usage
+	// and statistics a deployment leaves behind find their tenant here. It
+	// has no default (ADR 0094 decision 6).
+	TenantID   TenantID `gorm:"not null;check:tenant_id > 0"`
+	Name       string   `gorm:"size:128"`
+	ServedName string   `gorm:"size:128"`
 	DeletedAt  time.Time
 }
 
 func createOperationsUsage(db *gorm.DB) error {
-	return db.AutoMigrate(&UsageHourly{}, &UsageDaily{}, &UsageRolledDay{}, &UsageRollupState{}, &DeletedDeployment{})
+	return db.AutoMigrate(&UsageHourly{}, &UsageDaily{}, &UsageRolledDay{}, &UsageRollupState{}, &deletedDeploymentBeforeTenants{})
 }
 
 // AddUsage adds a delta to the hour rows in one transaction.
@@ -243,7 +248,7 @@ func (s *Store) DeletedDeployments(ids []uint) (map[uint]DeletedDeployment, erro
 		return out, nil
 	}
 	var rows []DeletedDeployment
-	if err := s.reader().Where("id IN ?", ids).Find(&rows).Error; err != nil {
+	if err := acrossTenants(s.reader()).db.Where("id IN ?", ids).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
@@ -277,7 +282,7 @@ func (s *Store) GPUTimeSnapshot() (GPUTimeSnapshot, error) {
 	db := s.reader()
 	var out GPUTimeSnapshot
 	var nodes []Node
-	if err := db.Select("ID", "UUID").Where("state = ?", NodeStateOnline).Find(&nodes).Error; err != nil {
+	if err := acrossTenants(db).db.Select("ID", "UUID").Where("state = ?", NodeStateOnline).Find(&nodes).Error; err != nil {
 		return out, err
 	}
 	online := make([]uint, 0, len(nodes))
@@ -287,13 +292,13 @@ func (s *Store) GPUTimeSnapshot() (GPUTimeSnapshot, error) {
 		out.NodeUUIDs[n.ID] = n.UUID
 	}
 	if len(online) > 0 {
-		if err := db.Select("ID", "NodeID", "Ident", "Index", "UUID", "Name", "MemoryTotal", "Ownership", "HealthStatus", "ForeignProcesses", "SchedulingStopped", "SchedulingAllowedAt", "SchedulingHeldBy").
+		if err := acrossTenants(db).db.Select("ID", "NodeID", "Ident", "Index", "UUID", "Name", "MemoryTotal", "Ownership", "HealthStatus", "ForeignProcesses", "SchedulingStopped", "SchedulingAllowedAt", "SchedulingHeldBy").
 			Where("node_id IN ?", online).Find(&out.Cards).Error; err != nil {
 			return out, err
 		}
 	}
 	var insts []Instance
-	if err := db.Select("DeploymentID", "NodeID", "GPUIdents").
+	if err := acrossTenants(db).db.Select("DeploymentID", "NodeID", "GPUIdents").
 		Where("state IN ? AND sleep_level = 0", []string{proto.InstRunning, proto.InstStarting}).Find(&insts).Error; err != nil {
 		return out, err
 	}
@@ -316,7 +321,7 @@ func (s *Store) GPUTimeSnapshot() (GPUTimeSnapshot, error) {
 	var deps []Deployment
 	// Columns are named by field: GORM spells VRAMLimitBytes' column its own
 	// way, and a hand-written name is how a query drifts from the entity.
-	if err := db.Select("ID", "VRAMLimitBytes").Where("id IN ?", ids).Find(&deps).Error; err != nil {
+	if err := acrossTenants(db).db.Select("ID", "VRAMLimitBytes").Where("id IN ?", ids).Find(&deps).Error; err != nil {
 		return out, err
 	}
 	limits := make(map[uint]int64, len(deps))

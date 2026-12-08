@@ -135,7 +135,7 @@ type APIKeyGrant struct {
 // Keys without grants are absent.
 func (s *Store) APIKeyGrants() (map[uint][]APIKeyGrant, error) {
 	var rows []APIKeyGrant
-	if err := s.reader().Table("api_key_deployments g").
+	if err := acrossTenants(s.reader()).db.Table("api_key_deployments g").
 		Select("g.api_key_id, g.deployment_id, d.name, d.served_name").
 		Joins("JOIN deployments d ON d.id = g.deployment_id").
 		Order("g.api_key_id, g.deployment_id").
@@ -172,7 +172,7 @@ func grantAPIKeyDeployments(tx *gorm.DB, keyID uint, ids []uint) error {
 		return nil
 	}
 	var found []uint
-	if err := tx.Model(&Deployment{}).Where("id IN ?", ids).Pluck("id", &found).Error; err != nil {
+	if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id IN ?", ids).Pluck("id", &found).Error; err != nil {
 		return err
 	}
 	if len(found) != len(ids) {

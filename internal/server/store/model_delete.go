@@ -36,7 +36,7 @@ func modelReferences(tx *gorm.DB, ids []uint) (map[uint][]DeploymentReference, e
 		return nil, err
 	}
 	var owners []Deployment
-	if err := tx.Select("ID", "ModelID").Where("model_id IN ?", ids).Find(&owners).Error; err != nil {
+	if err := acrossTenants(tx).db.Select("ID", "ModelID").Where("model_id IN ?", ids).Find(&owners).Error; err != nil {
 		return nil, err
 	}
 	modelOf := make(map[uint]uint, len(owners))

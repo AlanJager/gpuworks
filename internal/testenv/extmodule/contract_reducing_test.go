@@ -39,7 +39,7 @@ func newReducingFixture(t *testing.T, e *testenv.Env, name string) reducingFixtu
 		t.Fatal(err)
 	}
 	deployment := func(served string, replicas, nodes int) uint {
-		d, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name + "-" + served, Engine: "vllm",
+		d, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name + "-" + served, Engine: "vllm",
 			State: store.DeployActive, Replicas: replicas, NNodes: nodes})
 		if err != nil {
 			t.Fatal(err)

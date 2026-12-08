@@ -67,7 +67,7 @@ func TestNVIDIAVLLMDGPUStartupBudget(t *testing.T) {
 			if err != nil || !planned || resp.OK != tc.fits || plan.OK != tc.fits {
 				t.Fatalf("evaluate: ok=%t plan=%+v errors=%+v err=%v, want fit=%t", resp.OK, resp.Plan, resp.Errors, err, tc.fits)
 			}
-			_, err = s.Create(t.Context(), req)
+			_, err = s.Create(t.Context(), testCaller, req)
 			if tc.fits {
 				if err != nil {
 					t.Fatalf("create refused a fitting request: %v", err)

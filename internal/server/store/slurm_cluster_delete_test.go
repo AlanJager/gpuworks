@@ -33,7 +33,7 @@ func TestSlurmClusterDeleteBlockersCountOnlineAgentsAndNodesWithInstances(t *tes
 	setState("n3", NodeStateOffline)
 	setState("n4", NodeStateOffline)
 	inst := func(uuid, node, state string) {
-		if err := s.DB().Create(&Instance{UUID: uuid, NodeID: nodeOf[node], State: state}).Error; err != nil {
+		if err := s.DB().Create(&Instance{TenantID: DefaultTenantID, UUID: uuid, NodeID: nodeOf[node], State: state}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

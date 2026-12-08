@@ -28,14 +28,14 @@ func TestActiveBenchmarkRunsReadOverIndexes(t *testing.T) {
 		}
 	}
 	for i := 1; i <= deployments; i++ {
-		if err := db.Exec("INSERT INTO deployments (id, name) VALUES (?, ?)", i, fmt.Sprintf("plan-dep-%d", i)).Error; err != nil {
+		if err := db.Exec("INSERT INTO deployments (id, tenant_id, owner_account_id, name) VALUES (?, 1, 1, ?)", i, fmt.Sprintf("plan-dep-%d", i)).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Instance i is on node i%200+1 of deployment i%600+1, rank 0 in the
 	// first and third rounds of 600 and rank 1 in the second.
 	for i := 0; i < instances; i++ {
-		if err := db.Exec("INSERT INTO instances (uuid, node_id, deployment_id, node_rank, state, phase) VALUES (?, ?, ?, ?, ?, '')",
+		if err := db.Exec("INSERT INTO instances (tenant_id, uuid, node_id, deployment_id, node_rank, state, phase) VALUES (1, ?, ?, ?, ?, ?, '')",
 			fmt.Sprintf("plan-inst-%d", i), i%nodes+1, i%deployments+1, (i/deployments)%2, proto.InstRunning).Error; err != nil {
 			t.Fatal(err)
 		}

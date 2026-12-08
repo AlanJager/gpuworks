@@ -26,7 +26,7 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "chat", ServedName: "chat-served", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "chat", ServedName: "chat-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	}
 	// A live deployment by its served name, a deleted one by the name it
 	// left, marked deleted; one neither knows is left out.
-	gone, err := st.CreateDeployment(&store.Deployment{Name: "old", ServedName: "old-served", State: "active"})
+	gone, err := createDeployment(st, &store.Deployment{Name: "old", ServedName: "old-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

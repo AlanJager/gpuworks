@@ -45,7 +45,7 @@ func schedulingFixture(t *testing.T) (*apiHandlers, *store.Store, map[string]*st
 	deps := map[string]*store.Deployment{}
 	create := func(name string, d store.Deployment, reqs map[string][]string) *store.Deployment {
 		d.Name, d.ModelID, d.Engine, d.State = name, model.ID, "vllm", store.DeployActive
-		dep, err := st.CreateDeploymentWithRequirements(&d, reqs)
+		dep, err := createDeploymentWithRequirements(st, &d, reqs)
 		if err != nil {
 			t.Fatal(err)
 		}

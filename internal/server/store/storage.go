@@ -509,7 +509,7 @@ func (s *Store) DeploymentsUsingStorage(storageID uint) ([]uint, error) {
 
 func deploymentsUsingStorage(db *gorm.DB, storageID uint, readers []uint) ([]uint, error) {
 	var pinned []uint
-	if err := db.Model(&DeploymentNodeRequirement{}).Where("key = ? AND value = ?", nodelabel.KeyStorage, strconv.FormatUint(uint64(storageID), 10)).
+	if err := acrossTenants(db).db.Model(&DeploymentNodeRequirement{}).Where("key = ? AND value = ?", nodelabel.KeyStorage, strconv.FormatUint(uint64(storageID), 10)).
 		Pluck("deployment_id", &pinned).Error; err != nil {
 		return nil, err
 	}

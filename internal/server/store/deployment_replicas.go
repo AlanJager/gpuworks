@@ -53,13 +53,13 @@ func (s *Store) ScheduleDeploymentReplicas(ctx context.Context, id uint, from, r
 }
 
 func scaleDeploymentReplicas(tx *gorm.DB, id uint, from, replicas int, drain []string) ([]Instance, error) {
-	result := tx.Model(&Deployment{}).Where("id = ? AND replicas = ?", id, from).Update("replicas", replicas)
+	result := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND replicas = ?", id, from).Update("replicas", replicas)
 	if result.Error != nil {
 		return nil, result.Error
 	}
 	if result.RowsAffected == 0 {
 		var count int64
-		if err := tx.Model(&Deployment{}).Where("id = ?", id).Count(&count).Error; err != nil {
+		if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Count(&count).Error; err != nil {
 			return nil, err
 		}
 		if count == 0 {
@@ -98,7 +98,7 @@ func (s *Store) SetDeploymentReplicaUnits(id uint, patch ReplicaUnitsPatch) erro
 
 func setDeploymentReplicaUnits(tx *gorm.DB, id uint, patch ReplicaUnitsPatch) error {
 	var dep Deployment
-	if err := tx.Select("id", "node_id").First(&dep, id).Error; err != nil {
+	if err := acrossTenants(tx).db.Select("id", "node_id").First(&dep, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
 		}
@@ -108,5 +108,5 @@ func setDeploymentReplicaUnits(tx *gorm.DB, id uint, patch ReplicaUnitsPatch) er
 	if dep.NodeID != patch.NodeID {
 		updates["master_addr"] = ""
 	}
-	return tx.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error
+	return acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error
 }

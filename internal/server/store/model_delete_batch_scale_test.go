@@ -258,7 +258,7 @@ func (t *timedTx) Rollback() error { return t.committer.Rollback() }
 
 // batchDeleteStatements is how many statements DeleteModels runs for a batch
 // of models that each have file rows and a stopped deployment.
-const batchDeleteStatements = 17
+const batchDeleteStatements = 18
 
 // The write lock's hold time is what the scale test measures, and a loaded
 // machine stretches it; what makes it short is that the batch runs the same
@@ -337,7 +337,10 @@ func TestDeleteModelsRunsAsManyStatementsForAnyBatchSize(t *testing.T) {
 	// The statements of a batch, counted: the models, their deployments with
 	// instance counts, their pending cache deletions (5 reads), then the
 	// deployments' names, instances and grants (3 reads), the deleted
-	// deployments' names (1 insert) and a delete per table (8). One more is
+	// deployments' names (a delete of any older row under the same ids and
+	// an insert in the deployments' tenant: an upsert from a tenant handle
+	// must name tenant_id in its conflict target, which the id key does not,
+	// ADR 0099) and a delete per table (8). One more is
 	// a constant cost on every batch, so it is a change to look at too.
 	if many > batchDeleteStatements {
 		t.Fatalf("a batch ran %d statements, more than the %d it is known to run", many, batchDeleteStatements)

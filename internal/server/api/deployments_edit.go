@@ -149,9 +149,9 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case restartOnly && edit.Apply == store.EditApplyAll:
-		a.operatorEvent(r, dep.ID, store.EventDeploymentRestarted, map[string]any{"instances": retired})
+		a.operatorEvent(r, dep, store.EventDeploymentRestarted, map[string]any{"instances": retired})
 	case restartOnly:
-		a.operatorEvent(r, dep.ID, store.EventDeploymentRollingRestarted, map[string]any{"replicas": rollingReplicas})
+		a.operatorEvent(r, dep, store.EventDeploymentRollingRestarted, map[string]any{"replicas": rollingReplicas})
 	}
 	if len(changes) > 0 {
 		// A start with nothing changed is no edit to record.
@@ -159,7 +159,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		for _, change := range changes {
 			fields = append(fields, change.Field)
 		}
-		a.d.Store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentEdited, map[string]any{
+		a.d.Store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindSchedule, store.EventDeploymentEdited, map[string]any{
 			"fields": strings.Join(fields, ", "), "count": len(fields), "apply": string(edit.Apply),
 		})
 	}

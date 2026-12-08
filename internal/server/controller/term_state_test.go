@@ -33,7 +33,7 @@ func TestRegainedLeadershipStartsTheControllerWithFreshMemory(t *testing.T) {
 	c := New(st, nil, nil)
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	c.now = func() time.Time { return now }
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "earlier-term", NodeID: node.ID, State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "earlier-term", NodeID: node.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

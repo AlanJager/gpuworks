@@ -34,7 +34,7 @@ func newEventsHarness(t *testing.T, dsn string) *eventsHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: 1, NodeID: node.ID, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: 1, NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestInstanceEventWireJSON(t *testing.T) {
 	created := time.Date(2026, 9, 17, 10, 30, 0, 0, time.UTC)
 	// No event here reports a kill for memory, so nothing is read.
 	a := &apiHandlers{}
-	coded, err := a.instanceEventDTOs([]store.InstanceEvent{{
+	coded, err := a.instanceEventDTOs(a.d.Store.InTenant(store.DefaultTenantID), []store.InstanceEvent{{
 		ID: 42, Kind: "state", Code: "INSTANCE_STATUS_UPDATED",
 		Data:      `{"state":"starting","phase":"container_start","detail":"starting container","prev_phase":"image_pull","prev_bytes_done":1024}`,
 		CreatedAt: created,
@@ -233,7 +233,7 @@ func TestInstanceEventWireJSON(t *testing.T) {
 		t.Fatalf("coded event JSON =\n%s\nwant\n%s", encoded, want)
 	}
 
-	legacy, err := a.instanceEventDTOs([]store.InstanceEvent{{
+	legacy, err := a.instanceEventDTOs(a.d.Store.InTenant(store.DefaultTenantID), []store.InstanceEvent{{
 		ID: 7, Kind: "template_feedback", Message: "template review", Data: `{"queue":"pending"}`, CreatedAt: created,
 	}})
 	if err != nil {
@@ -268,7 +268,7 @@ func TestDeploymentEventsNameTheirInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.store.AddDeploymentEventCode(depID, store.EventKindLifecycle, store.EventReplicaRebuilt, map[string]any{"replica": 1})
+	h.store.AddDeploymentEventCode(store.DefaultTenantID, depID, store.EventKindLifecycle, store.EventReplicaRebuilt, map[string]any{"replica": 1})
 	for _, uuid := range []string{h.instance.UUID, second.UUID} {
 		if err := h.store.UpdateInstanceStatus(proto.InstanceStatus{UUID: uuid, State: proto.InstRunning}); err != nil {
 			t.Fatal(err)
@@ -315,7 +315,7 @@ func TestDeploymentEventsNameTheirInstance(t *testing.T) {
 func TestInstanceEventWireJSONNamesTheInstance(t *testing.T) {
 	created := time.Date(2026, 9, 17, 10, 30, 0, 0, time.UTC)
 	a := &apiHandlers{}
-	out, err := a.instanceEventDTOs([]store.InstanceEvent{
+	out, err := a.instanceEventDTOs(nil, []store.InstanceEvent{
 		{ID: 43, InstanceUUID: "inst-a", Kind: "state", Code: "INSTANCE_CREATED", Data: `{"state":"pending"}`, CreatedAt: created},
 		{ID: 41, Kind: "lifecycle", Code: "REPLICA_REBUILT", Data: `{"replica":1}`, CreatedAt: created},
 	})

@@ -71,7 +71,7 @@ func TestEvaluateAndCreateRefuseNonzeroWeightNZForAscendSleep(t *testing.T) {
 	}
 
 	created := httptest.NewRecorder()
-	handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(bad)))
+	handler.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(bad))))
 	var refusal struct {
 		Code   string         `json:"code"`
 		Params map[string]any `json:"params"`
@@ -82,7 +82,7 @@ func TestEvaluateAndCreateRefuseNonzeroWeightNZForAscendSleep(t *testing.T) {
 	}
 
 	good := httptest.NewRecorder()
-	handler.createDeployment(good, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request(`--additional-config '{"other":true}'`))))
+	handler.createDeployment(good, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request(`--additional-config '{"other":true}'`)))))
 	if good.Code != http.StatusCreated {
 		t.Fatalf("create without weight_nz_mode=%d: %s", good.Code, good.Body.String())
 	}

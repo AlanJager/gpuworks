@@ -42,7 +42,7 @@ func (a *apiHandlers) sleepInstance(w http.ResponseWriter, r *http.Request) {
 	if !a.orderSleep(w, dep, planning.SleepOrder{Pref: planning.SleepPreference(level), Mode: mode, Held: !wakes, Instances: uuidsOf(members)}, writeReplicaOrderErr) {
 		return
 	}
-	a.sleepOrdered(r, dep.ID, level, mode, "replica", "", uuidsOf(members), wakes)
+	a.sleepOrdered(r, dep, level, mode, "replica", "", uuidsOf(members), wakes)
 	writeJSON(w, http.StatusOK, dto.SleepOrder{Status: "sleeping", Level: level, Mode: mode, Instances: uuidsOf(members), WakeOnRequest: wakes})
 }
 
@@ -81,7 +81,7 @@ func (a *apiHandlers) wakeInstance(w http.ResponseWriter, r *http.Request) {
 		writeWakeRefusal(w, refused)
 		return
 	}
-	a.wakeOrdered(r, dep.ID, uuidsOf(woken))
+	a.wakeOrdered(r, dep, uuidsOf(woken))
 	writeJSON(w, http.StatusOK, dto.WakeResult{Status: "waking", Instances: uuidsOf(members)})
 }
 

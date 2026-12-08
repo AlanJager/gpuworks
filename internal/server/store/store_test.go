@@ -711,11 +711,13 @@ func TestDeleteNodeRejectsNodeWithInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateInstance(&Instance{UUID: "inst-busy", NodeID: n.ID, State: proto.InstRunning}); err != nil {
+	if _, err := s.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, s), UUID: "inst-busy", NodeID: n.ID, State: proto.InstRunning}); err != nil {
 		t.Fatal(err)
 	}
+	// Every instance belongs to a deployment (ADR 0099 decision 1), so the
+	// node is refused for the deployment its instance serves.
 	err = s.DeleteNode("uuid-busy")
-	if err == nil || !strings.Contains(err.Error(), "has 1 instance") {
+	if err == nil || !strings.Contains(err.Error(), "used by 1 deployment") {
 		t.Fatalf("DeleteNode err = %v", err)
 	}
 	if _, err := s.NodeByUUID("uuid-busy"); err != nil {

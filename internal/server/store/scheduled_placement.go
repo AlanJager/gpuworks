@@ -83,5 +83,5 @@ func (s *Store) ScheduleDeploymentPlacement(ctx context.Context, id uint, placem
 }
 
 func setDeploymentPlacement(tx *gorm.DB, id uint, placement, nodeIDs string, nodeID uint) error {
-	return tx.Model(&Deployment{}).Where("id = ?", id).Updates(map[string]any{"placement": placement, "node_ids": nodeIDs, "node_id": nodeID}).Error
+	return acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Updates(map[string]any{"placement": placement, "node_ids": nodeIDs, "node_id": nodeID}).Error
 }

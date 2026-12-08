@@ -282,7 +282,7 @@ func TestAutomaticPlacementCreateRejectsStaleSelection(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"auto-stale","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_uuid":"auto-labelled","node_requirements":{"pool":["gone"]},"quick_params":{}}`, modelID))))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"auto-stale","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_uuid":"auto-labelled","node_requirements":{"pool":["gone"]},"quick_params":{}}`, modelID)))))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -297,7 +297,7 @@ func TestManualCreateKeepsTheOrdinaryRequirementError(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"manual-labels","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","node_requirements":{"pool":["gone"]},"quick_params":{}}`, modelID))))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"manual-labels","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","node_requirements":{"pool":["gone"]},"quick_params":{}}`, modelID)))))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), ErrorNodeRequirementsUnmet) {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -313,7 +313,7 @@ func TestCreateStoresNodeRequirements(t *testing.T) {
 	create := func(body string) (int, dto.Deployment, string) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(body, modelID))))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(body, modelID)))))
 		var got dto.Deployment
 		if rec.Code == http.StatusCreated {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -408,7 +408,7 @@ func TestAutomaticPlacementCreateRejectsWhenVRAMWasTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	useDefaultImage(t, "vllm", "example/vllm:test")
-	occupier, err := st.CreateDeployment(&store.Deployment{Name: "occupier", ModelID: small.ID, NodeID: nodeRow.ID, State: "active"})
+	occupier, err := createDeployment(st, &store.Deployment{Name: "occupier", ModelID: small.ID, NodeID: nodeRow.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestAutomaticPlacementCreateRejectsWhenVRAMWasTaken(t *testing.T) {
 
 	// The create repeating the evaluated draft is rejected, not re-placed.
 	create := httptest.NewRecorder()
-	h.createDeployment(create, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"auto-vram","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_uuid":%q,"placement":{"tp":1,"gpus":[0]},"quick_params":{}}`, big.ID, selected))))
+	h.createDeployment(create, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"auto-vram","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_uuid":%q,"placement":{"tp":1,"gpus":[0]},"quick_params":{}}`, big.ID, selected)))))
 	if create.Code != http.StatusConflict {
 		t.Fatalf("create status = %d body = %s", create.Code, create.Body.String())
 	}
@@ -502,7 +502,7 @@ func TestCreateRefusesADeploymentNoNodeCouldEverFit(t *testing.T) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		body := fmt.Sprintf(`{"name":%q,"model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":%q,"node_requirements":%s,"quick_params":{}}`, name, modelID, node, reqs)
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 		return rec.Code, rec.Body.String()
 	}
 	// Pinned to the 16 GiB card: never.
@@ -527,11 +527,11 @@ func TestCreateRefusesADeploymentNoNodeCouldEverFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	occupant, err := st.CreateDeployment(&store.Deployment{Name: "occupant", ModelID: modelID, NodeID: big.ID, Engine: "vllm"})
+	occupant, err := createDeployment(st, &store.Deployment{Name: "occupant", ModelID: modelID, NodeID: big.ID, Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Instance{UUID: "occupant-1", DeploymentID: occupant.ID, NodeID: big.ID, State: proto.InstRunning, GPUIndexes: "[0]"}).Error; err != nil {
+	if err := st.DB().Create(&store.Instance{TenantID: store.DefaultTenantID, UUID: "occupant-1", DeploymentID: occupant.ID, NodeID: big.ID, State: proto.InstRunning, GPUIndexes: "[0]"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if status, body := create("waits", "auto-big", `{}`); status != http.StatusCreated {

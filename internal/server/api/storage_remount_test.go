@@ -86,7 +86,7 @@ func newRemountFixture(t *testing.T) *remountFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "reader", ServedName: "reader", ModelID: model.ID, State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "reader", ServedName: "reader", ModelID: model.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,7 +29,7 @@ func TestDeleteDeploymentMarksDeploymentForAsyncCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "delete-me", NodeID: 1, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "delete-me", NodeID: 1, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestCloneDeploymentPreservesConfigurationWithNewIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	requirements := map[string][]string{"gpuworks.ai/vendor": {"nvidia"}, "rack": {"r1", "r2"}}
-	original, err := st.CreateDeploymentWithRequirements(&store.Deployment{
+	original, err := createDeploymentWithRequirements(st, &store.Deployment{
 		Name:                     "source",
 		ServedName:               "source-api",
 		ModelID:                  model.ID,
@@ -232,7 +232,7 @@ func TestCloneDeploymentPreservesConfigurationWithNewIdentity(t *testing.T) {
 	rctx.URLParams.Add("id", strconv.FormatUint(uint64(original.ID), 10))
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments/1/clone", strings.NewReader(`{"name":"copy"}`)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).cloneDeployment(rec, req)
+	(&apiHandlers{d: Deps{Store: st}}).cloneDeployment(rec, asDeploymentCaller(req))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body=%d %s", rec.Code, rec.Body.String())
 	}
@@ -297,7 +297,7 @@ func TestForceDeleteDeploymentRemovesItImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "force-delete-me", NodeID: 1, State: "deleting"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "force-delete-me", NodeID: 1, State: "deleting"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestDeleteModelRejectsReferencedModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, State: "stopped"}); err != nil {
+	if _, err := createDeployment(st, &store.Deployment{ModelID: model.ID, State: "stopped"}); err != nil {
 		t.Fatal(err)
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
@@ -697,7 +697,7 @@ func TestDeployAcceptsOlderCUDARuntimeOnNewerDriver(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"node-cuda13","engine":"vllm","image":%q,"quick_params":{"max_model_len":1024}}`, model.ID, image)
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -741,7 +741,7 @@ func TestDeployAllowsExplicitEngineDefaultCUDAImageOnAscendNodeAfterWarning(t *t
 	}
 
 	createRec := httptest.NewRecorder()
-	h.createDeployment(createRec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(createRec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if createRec.Code != http.StatusCreated {
 		t.Fatalf("create status/body = %d %s", createRec.Code, createRec.Body.String())
 	}
@@ -773,7 +773,7 @@ func TestOmniQuickParamsRejectInvalidInputBeforePersistence(t *testing.T) {
 	createBody := fmt.Sprintf(`{"model_id":%d,"node_uuid":"node-1","engine":"vllm","quick_params":{"limit_mm_per_prompt":"{bad"}}`, model.ID)
 	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(createBody))
 	createRec := httptest.NewRecorder()
-	h.createDeployment(createRec, createReq)
+	h.createDeployment(createRec, asDeploymentCaller(createReq))
 	if createRec.Code != http.StatusBadRequest || !strings.Contains(createRec.Body.String(), "limit_mm_per_prompt must be valid JSON") {
 		t.Fatalf("create status/body = %d %s", createRec.Code, createRec.Body.String())
 	}

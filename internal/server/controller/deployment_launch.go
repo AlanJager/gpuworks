@@ -302,7 +302,7 @@ func (c *Controller) recordRefusalAs(dep *store.Deployment, reason scheduler.Rea
 		c.log.Info("deployment not schedulable yet", "dep", dep.ID,
 			"code", reason.Code, "reason", reason.Message, "params", reason.Params)
 	}
-	c.store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule,
+	c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindSchedule,
 		store.EventDeploymentUnschedulable, payload)
 	c.q.addAfter(depKey(dep.ID), window)
 }

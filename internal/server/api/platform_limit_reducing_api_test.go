@@ -62,7 +62,7 @@ func newLimitedRig(t *testing.T, limiter PlatformLimiter) *reducingRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := rig.st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", State: store.DeployActive, NodeID: node.ID, Replicas: 4})
+	dep, err := createDeployment(rig.st, &store.Deployment{Name: "plain", ServedName: "plain", State: store.DeployActive, NodeID: node.ID, Replicas: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,12 +71,12 @@ func newLimitedRig(t *testing.T, limiter PlatformLimiter) *reducingRig {
 			t.Fatal(err)
 		}
 	}
-	pd, err := rig.st.CreateDeployment(&store.Deployment{Name: "pd", ServedName: "pd", State: store.DeployActive, NodeID: node.ID, Replicas: 2,
+	pd, err := createDeployment(rig.st, &store.Deployment{Name: "pd", ServedName: "pd", State: store.DeployActive, NodeID: node.ID, Replicas: 2,
 		Placement: `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"n1","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"n1","gpus":[0]}]}}}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	deleting, err := rig.st.CreateDeployment(&store.Deployment{Name: "deleting", ServedName: "deleting", State: store.DeployDeleting, NodeID: node.ID, Replicas: 2})
+	deleting, err := createDeployment(rig.st, &store.Deployment{Name: "deleting", ServedName: "deleting", State: store.DeployDeleting, NodeID: node.ID, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

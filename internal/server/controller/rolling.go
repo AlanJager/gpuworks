@@ -86,7 +86,7 @@ func (c *Controller) recordRollStalled(dep *store.Deployment, since time.Time, s
 	if nodes, err := c.store.NodeUUIDsOfInstances(uuids); err == nil && len(nodes) > 0 {
 		params[store.EventParamNodeUUIDs] = nodes
 	}
-	c.store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentRollingStalled, params)
+	c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindSchedule, store.EventDeploymentRollingStalled, params)
 }
 
 // rollReplacementRefused checks, before a rolling restart drains a

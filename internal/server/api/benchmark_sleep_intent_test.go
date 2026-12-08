@@ -34,7 +34,7 @@ func TestBenchmarkTargetSkipsAReplicaOrderedAsleepBeforeTheEngineReports(t *test
 		t.Fatal(err)
 	}
 	model := benchmarkChatModel(t, st, "intent-model")
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "intent", ModelID: model.ID, ServedName: "intent-served", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "intent", ModelID: model.ID, ServedName: "intent-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestBenchmarkSnapshotLeavesOutAReplicaOrderedAsleep(t *testing.T) {
 		}
 	}
 	model := benchmarkChatModel(t, st, "snap-intent-model")
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "snap-intent", ModelID: model.ID, ServedName: "snap-intent-served", Engine: "vllm", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "snap-intent", ModelID: model.ID, ServedName: "snap-intent-served", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

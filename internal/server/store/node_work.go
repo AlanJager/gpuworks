@@ -60,17 +60,6 @@ func activeInstanceWhere() (string, []any) {
 	return "instances.state <> ? AND (instances.state <> ? OR instances.phase = ?)", []any{proto.InstStopped, proto.InstFailed, proto.PhaseSleep}
 }
 
-// nodeFleetWorkQuery reads every node's hold facts and active instances in
-// one statement: the nodes in id order (the primary key, so no sort), each
-// with a count of its instances looked up by idx_instances_node_id
-// (TestNodeWorkQueryPlans).
-func nodeFleetWorkQuery() (string, []any) {
-	where, args := activeInstanceWhere()
-	return `SELECT nodes.id, nodes.uuid, nodes.created_at, nodes.gpu_count, nodes.gpu_vendor, nodes.kube_cluster_id,
-	(SELECT COUNT(*) FROM instances WHERE instances.node_id = nodes.id AND ` + where + `) AS active_instances
-	FROM nodes ORDER BY nodes.id`, args
-}
-
 type nodeWorkRow struct {
 	Node
 	ActiveInstances int
@@ -91,7 +80,7 @@ func (s *Store) NodeFleetWork(ctx context.Context, recovery *RecoveryCounts) ([]
 	var rows []nodeWorkRow
 	var read recoveryRead
 	err := s.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+		if err := acrossTenants(tx).db.Raw(query, args...).Scan(&rows).Error; err != nil {
 			return err
 		}
 		if recovery == nil {
@@ -115,14 +104,6 @@ func (s *Store) NodeFleetWork(ctx context.Context, recovery *RecoveryCounts) ([]
 	return out, nil
 }
 
-// busyNodesQuery reads the nodes that have an active instance: the nodes
-// in id order, each with an index lookup of its instances that stops at the
-// first active one (TestNodeWorkQueryPlans). A deleted node is not in it.
-func busyNodesQuery() (string, []any) {
-	where, args := activeInstanceWhere()
-	return `SELECT nodes.id FROM nodes WHERE EXISTS (SELECT 1 FROM instances WHERE instances.node_id = nodes.id AND ` + where + `)`, args
-}
-
 // busyNodes is the set of nodes that run work (NodeWork.Working): those that
 // have an active instance and those recovery counts a recoverable one on,
 // read in one transaction as NodeFleetWork reads them.
@@ -131,7 +112,7 @@ func (s *Store) busyNodes(ctx context.Context, recovery *RecoveryCounts) (map[ui
 	var ids []uint
 	var read recoveryRead
 	err := s.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Raw(query, args...).Scan(&ids).Error; err != nil {
+		if err := acrossTenants(tx).db.Raw(query, args...).Scan(&ids).Error; err != nil {
 			return err
 		}
 		if recovery == nil {

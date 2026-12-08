@@ -65,7 +65,7 @@ func newRunSlotsRig(t *testing.T) (rig *priorityRig, entered chan struct{}, rele
 		{"run", "sglang", launchSpec(t, "python3", "-m", "sglang.launch_server", "--model-path", "/models/m", "--max-running-requests=32")},
 		{"bare", "vllm", launchSpec(t, "vllm", "serve", "/models/m")},
 	} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active"})
+		dep, err := createDeployment(st, &store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active"})
 		if err != nil {
 			t.Fatal(err)
 		}

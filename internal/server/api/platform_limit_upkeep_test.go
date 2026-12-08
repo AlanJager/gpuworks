@@ -117,7 +117,7 @@ func newUpkeepRig(t *testing.T) *upkeepRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sleepy, err := rig.st.CreateDeployment(&store.Deployment{Name: "sleepy", ServedName: "sleepy", Engine: "vllm", ModelID: 1, Sleepable: true,
+	sleepy, err := createDeployment(rig.st, &store.Deployment{Name: "sleepy", ServedName: "sleepy", Engine: "vllm", ModelID: 1, Sleepable: true,
 		State: store.DeployActive, NodeID: node.ID, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func newUpkeepRig(t *testing.T) *upkeepRig {
 		GPUIndexes: "[0]", APIPort: 8000, DesiredStateJSON: string(raw)}); err != nil {
 		t.Fatal(err)
 	}
-	scaled, err := rig.st.CreateDeployment(&store.Deployment{Name: "scaled", ServedName: "scaled", State: store.DeployActive, NodeID: node.ID, Replicas: 1})
+	scaled, err := createDeployment(rig.st, &store.Deployment{Name: "scaled", ServedName: "scaled", State: store.DeployActive, NodeID: node.ID, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

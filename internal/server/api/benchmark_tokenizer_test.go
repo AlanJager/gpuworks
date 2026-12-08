@@ -45,7 +45,7 @@ func newTokenizerFixture(t *testing.T, dsn string) *tokenizerFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := admission.store.CreateDeployment(&store.Deployment{Name: "tokenizer", ServedName: "tokenizer-served", State: "active", ModelID: model.ID})
+	deployment, err := createDeployment(admission.store, &store.Deployment{Name: "tokenizer", ServedName: "tokenizer-served", State: "active", ModelID: model.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +466,7 @@ func TestResolveBenchmarkTokenizerSourceRules(t *testing.T) {
 // names a repository keeps it.
 func TestCreateBenchmarkTokenizerSourceContract(t *testing.T) {
 	f := newTokenizerFixture(t, "benchmark_tokenizer_create_contract")
-	deployment, err := f.admission.store.CreateDeployment(&store.Deployment{Name: "contract", ServedName: "contract-served", State: "active", ModelID: f.model.ID})
+	deployment, err := createDeployment(f.admission.store, &store.Deployment{Name: "contract", ServedName: "contract-served", State: "active", ModelID: f.model.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +556,7 @@ func TestCreateBenchmarkAgenticRequiresAResolvableTokenizer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := f.admission.store.CreateDeployment(&store.Deployment{Name: "agentic", ServedName: "agentic-served", State: "active", ModelID: local.ID, TokenizeDisabled: true})
+	deployment, err := createDeployment(f.admission.store, &store.Deployment{Name: "agentic", ServedName: "agentic-served", State: "active", ModelID: local.ID, TokenizeDisabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -647,7 +647,7 @@ func TestCreateBenchmarkAgenticUsesTheEngineWhenNothingElseResolves(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := f.admission.store.CreateDeployment(&store.Deployment{Name: "agentic", ServedName: "agentic-served", State: "active", ModelID: local.ID})
+	deployment, err := createDeployment(f.admission.store, &store.Deployment{Name: "agentic", ServedName: "agentic-served", State: "active", ModelID: local.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

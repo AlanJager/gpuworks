@@ -92,7 +92,7 @@ func newPriorityRig(t testing.TB) *priorityRig {
 		{"off", "vllm", false, `{"argv":["vllm","serve"]}`},
 		{"unlaunched", "vllm", true, `{"argv":["vllm","serve"]}`},
 	} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active", PriorityScheduling: d.on})
+		dep, err := createDeployment(st, &store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active", PriorityScheduling: d.on})
 		if err != nil {
 			t.Fatal(err)
 		}
