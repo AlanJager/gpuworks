@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -32,18 +33,33 @@ func (w *world) rowResidency() row {
 			"placement": map[string]any{"gpus": []int{residencyCard}}, "yield_policy": map[string]any{"policy": policy}})
 	}
 	// level waits until the deployment's one instance is at want, running.
+	// A launch refused for a host port another process holds started
+	// nothing and is retried on another port; its row stays by design
+	// (docs/adr/0029), so it is not the deployment's instance. Any other
+	// row counts.
 	level := func(t *testing.T, id uint, want int) store.Instance {
 		t.Helper()
 		var inst store.Instance
+		var rows []store.Instance
 		if !w.env.EventuallyNoFail(60*time.Second, func() bool {
-			rows, err := w.env.Store().InstancesForDeployment(id)
-			if err != nil || len(rows) != 1 {
+			all, err := w.env.Store().InstancesForDeployment(id)
+			if err != nil {
+				return false
+			}
+			rows = rows[:0]
+			for _, row := range all {
+				if f := row.Failure(); row.State == proto.InstFailed && row.ContainerID == "" && f != nil && f.Code == proto.ErrorEnginePortRefused {
+					continue
+				}
+				rows = append(rows, row)
+			}
+			if len(rows) != 1 {
 				return false
 			}
 			inst = rows[0]
-			return inst.State == "running" && inst.SleepLevel == want
+			return inst.State == proto.InstRunning && inst.SleepLevel == want
 		}) {
-			t.Fatalf("deployment %d: instance %+v, want running at sleep level %d", id, inst, want)
+			t.Fatalf("deployment %d: instances %+v, want one running at sleep level %d", id, rows, want)
 		}
 		return inst
 	}
