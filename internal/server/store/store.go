@@ -125,6 +125,9 @@ type Store struct {
 	// nodeLeader is what the replicated database's own node says about its
 	// leader; nil on a store without one.
 	nodeLeader func() cluster.NodeLeader
+	// handoverNode is the replicated database's own node for a handover
+	// of the leadership; nil on a store without one.
+	handoverNode *cluster.HandoverNode
 
 	businessWriteBarrier *businessWriteBarrier
 	inferenceMembership  func(context.Context) error

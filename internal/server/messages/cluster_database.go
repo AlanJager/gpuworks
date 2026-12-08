@@ -40,6 +40,28 @@ const (
 	// bound). The other members elect a leader after their election timeout.
 	// Logged, not returned.
 	ErrorClusterLeadershipNotHandedOver = "CLUSTER_LEADERSHIP_NOT_HANDED_OVER"
+	// ErrorClusterLeadershipHandedOverAfterStall: member {member} led the
+	// database while its database stalled for {stall_ms} ms (the longer of
+	// its log write and its main loop's lateness), longer than its
+	// {election_timeout_ms} ms election timeout, and handed the leadership
+	// over to {leader}, a voting member that had not stalled that long
+	// within the handover interval
+	// (docs/adr/0125-storage-stalls-against-the-election-timeout.md,
+	// decision 9). Logged, not returned.
+	ErrorClusterLeadershipHandedOverAfterStall = "CLUSTER_LEADERSHIP_HANDED_OVER_AFTER_STALL"
+	// ErrorClusterLeadershipKeptAfterStall: member {member} led the database
+	// while its database stalled for {stall_ms} ms, longer than its
+	// {election_timeout_ms} ms election timeout, and kept the leadership,
+	// for {reason}: no_clean_member (no other voting member answered that
+	// it had not stalled that long within the handover interval; {members}
+	// gives each one's verdict: clean, stalled, no_answer,
+	// question_unknown, not_asked), handed_over_recently (this member
+	// handed over less than the interval ago; it may again in
+	// {retry_after_ms} ms), node_unreachable (its database node did not
+	// say who votes or who leads), not_leader (another member, {leader},
+	// leads by now) or refused (the transfer to {leader} failed). Logged,
+	// not returned.
+	ErrorClusterLeadershipKeptAfterStall = "CLUSTER_LEADERSHIP_KEPT_AFTER_STALL"
 )
 
 // A member's database stalled, over the last {window_minutes} minutes, for

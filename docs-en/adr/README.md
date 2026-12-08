@@ -976,7 +976,7 @@ A member compares the stalls of its own log writes and database main loop with w
 
 [Decision record](0125-storage-stalls-against-the-election-timeout.md) · 2026-12-05
 
-**Status** Accepted; the open-source part implemented (#552); the exclusion of stalls during restarts and upgrades (GWKS-790) implemented (#583); the three enterprise changes not yet implemented; 2026-12-06 amendment (decision 8) accepted by the product owner on 2026-12-06
+**Status** Accepted; the open-source part implemented (#552); the exclusion of stalls during restarts and upgrades (GWKS-790) implemented (#583); the three enterprise changes not yet implemented; 2026-12-06 amendment (decision 8) accepted by the product owner on 2026-12-06; 2026-12-08 amendment (decision 9, the leader hands over when its stall is longer than the election timeout, GWKS-913, GWKS-827) decided by the product owner on 2026-12-08, implemented with the fix
 
 ## ADR 0126
 
@@ -1168,7 +1168,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: dc8c74637132e4b7f34da876e838aae369d13f767faa97e9d55d4d070fb71a42 ## ADR 0122 -->
 <!-- translation-source-sha256: 52b30448aa7a7a1a5ead8f70327605709e98158432c7db5294dd043c080f51a9 ## ADR 0123 -->
 <!-- translation-source-sha256: 68cc96b10fb6b70c64f5fc4977eaba57b31f4fd50b9c0c8f8ddb870c0e42ab9b ## ADR 0124 -->
-<!-- translation-source-sha256: 8d6c7cc85498ec8f406bdd3bc45086841e5370fa1a2c40f67b257948e2f3018f ## ADR 0125 -->
+<!-- translation-source-sha256: 3cc4d60b93f1c3eb09024e27a335a32d7586fa99086559dbefb6bd5558b2010b ## ADR 0125 -->
 <!-- translation-source-sha256: 091b601d6d51dd0e6f2fc7f62fc938f29b7efb3a6194db35de83dfa646765353 ## ADR 0126 -->
 <!-- translation-source-sha256: b16ab27d08fd3e9264f07a3c1d5780ad40b9ef03abc828f27b9ef2bc06c588cf ## ADR 0127 -->
 <!-- translation-source-sha256: fc486e3166b227cda21fbb8c61352af9153f966daed39bc7f9a00fef6c2efedb ## ADR 0128 -->
