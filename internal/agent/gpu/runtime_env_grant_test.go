@@ -49,9 +49,9 @@ func TestDeviceNodeGrantsPinThePlainRuntime(t *testing.T) {
 	}
 }
 
-// A granted launch carries the off value of every device switch and
-// platform-owned key the vendor's runtime reads, for the workload to keep
-// where it does not state its own (ADR 0129 decision 8). Card selection keys
+// A granted launch's grant carries the off value of every device switch and
+// platform-owned key the vendor's runtime reads, for the driver to write
+// where the workload does not state its own (ADR 0129 decision 8). Card selection keys
 // and runtime options are not among them, nor another vendor's keys.
 func TestResolveInjectionCarriesTheVendorsOffValues(t *testing.T) {
 	for _, tc := range []struct {
@@ -64,11 +64,14 @@ func TestResolveInjectionCarriesTheVendorsOffValues(t *testing.T) {
 	} {
 		p := &FixedProber{VendorName: tc.vendor}
 		got := ResolveInjection(t.Context(), p, InjectionRequest{Indexes: []int{0}, Runtime: runtime.TargetNamed("docker")})
-		if !maps.Equal(got.UnstatedEnv, tc.want) {
-			t.Fatalf("%s: unstated env %v, want %v", tc.vendor, got.UnstatedEnv, tc.want)
+		if !maps.Equal(got.Grant.OffEnv, tc.want) {
+			t.Fatalf("%s: off values %v, want %v", tc.vendor, got.Grant.OffEnv, tc.want)
 		}
-		if none := ResolveInjection(t.Context(), p, InjectionRequest{Runtime: runtime.TargetNamed("docker")}); none.UnstatedEnv != nil {
-			t.Fatalf("%s without cards: unstated env %v", tc.vendor, none.UnstatedEnv)
+		if _, written := got.Env["NVIDIA_MOFED"]; written {
+			t.Fatalf("%s: an off value is in the injection's env %v", tc.vendor, got.Env)
+		}
+		if none := ResolveInjection(t.Context(), p, InjectionRequest{Runtime: runtime.TargetNamed("docker")}); none.Grant.OffEnv != nil {
+			t.Fatalf("%s without cards: off values %v", tc.vendor, none.Grant.OffEnv)
 		}
 	}
 }

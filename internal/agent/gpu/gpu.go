@@ -24,11 +24,6 @@ type RuntimeInjection struct {
 	// before Env is applied.
 	ClearEnv []string
 	Env      map[string]string
-	// UnstatedEnv is written for the keys the workload does not state: the
-	// off value of every device switch and platform-owned key the grant's
-	// vendor's runtime reads, so that an image's own cannot turn one on
-	// (ADR 0129 decision 8). ResolveInjection sets it with Grant.Vendor.
-	UnstatedEnv map[string]string
 	// Grant is the devices handed over. ResolveInjection sets its Vendor.
 	Grant             runtime.DeviceGrant
 	Mounts            []RuntimeMount
@@ -122,7 +117,9 @@ func ResolveInjection(ctx context.Context, p Prober, req InjectionRequest) Runti
 	// The grant's vendor is the backend's, written here for every backend.
 	if len(req.Indexes) > 0 && inj.UnsupportedReason == "" && inj.Failure == nil {
 		inj.Grant.Vendor = accelerator.NormalizeVendor(p.Vendor())
-		inj.UnstatedEnv = unstatedRuntimeEnv(inj.Grant.Vendor)
+		// The off values travel in the grant, which the driver renders
+		// (runtime.WorkloadSpec.GrantedEnv), not in the workload's env.
+		inj.Grant.OffEnv = offRuntimeEnv(inj.Grant.Vendor)
 	}
 	return inj
 }
@@ -130,8 +127,8 @@ func ResolveInjection(ctx context.Context, p Prober, req InjectionRequest) Runti
 // UngrantedLaunch is what a launch granted no cards carries where the
 // vendor's cards reach this target through the NVIDIA Container Toolkit
 // (accelerator.RuntimeGPUPlugin): a grant that says so, so that the
-// toolkit's selection is void (runtime.WorkloadSpec.DockerRunEnv), and the
-// off value of each device switch the workload does not state (GWKS-903).
+// toolkit's selection is void (runtime.WorkloadSpec.DockerRunEnv) and the
+// vendor's off values are written (GrantedEnv) (GWKS-903).
 // ok is false for any other vendor or target; a pod is not given one, as
 // its cards are named in the selection itself.
 func UngrantedLaunch(p Prober, target runtime.Target) (inj RuntimeInjection, ok bool) {
@@ -139,12 +136,12 @@ func UngrantedLaunch(p Prober, target runtime.Target) (inj RuntimeInjection, ok 
 	if accelerator.RuntimeGPUPlugin(vendor, target.Name) != accelerator.PluginNVIDIAContainerToolkit {
 		return RuntimeInjection{}, false
 	}
-	return RuntimeInjection{Grant: runtime.DeviceGrant{ToolkitNode: true}, UnstatedEnv: unstatedRuntimeEnv(vendor)}, true
+	return RuntimeInjection{Grant: runtime.DeviceGrant{ToolkitNode: true, OffEnv: offRuntimeEnv(vendor)}}, true
 }
 
-// unstatedRuntimeEnv is the value written for each of the vendor's device
+// offRuntimeEnv is the value written for each of the vendor's device
 // switches and platform-owned keys a workload does not state.
-func unstatedRuntimeEnv(vendor string) map[string]string {
+func offRuntimeEnv(vendor string) map[string]string {
 	var env map[string]string
 	for _, key := range accelerator.VendorRuntimeEnv(vendor) {
 		if key.Prefix || (key.Class != accelerator.RuntimeEnvDeviceSwitch && key.Class != accelerator.RuntimeEnvPlatformOwned) {

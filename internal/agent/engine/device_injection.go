@@ -68,11 +68,6 @@ func applyRuntimeInjection(ws *runtime.WorkloadSpec, inj gpu.RuntimeInjection, i
 		}
 		env[key] = value
 	}
-	for key, value := range inj.UnstatedEnv {
-		if _, stated := ws.Env[key]; !stated {
-			env[key] = value
-		}
-	}
 	updated.Env = env
 
 	// What the grant replaces among the workload's own options is left out

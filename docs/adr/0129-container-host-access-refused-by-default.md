@@ -49,6 +49,7 @@
    - 其他注解不在集合里，只警告（`DOCKER_ARG_ANNOTATION`，参数 `arg`），部署层和模板层都给。
      - 来历：产品负责人 2026-12-08 先选了所有注解只警告。同日看到实测后改为拒绝请求 CDI 设备的注解：在一台 docker 29、默认运行时为 nvidia 的节点上，`--gpus device=0` 加一行 `--annotation cdi.k8s.io/x=nvidia.com/gpu=all`，容器拿到了全部 8 张卡。在默认运行时为 runc 的 docker 29 节点上同一行没有效果；docker 19.03 不认这个参数。
      - 边界：键名不带 CDI 前缀的注解不注入设备。这是按 nvidia 运行时（`annotation-prefixes` 默认只有 `cdi.k8s.io/`）和 containerd CRI 的默认行为判断的；站点自己给运行时配了别的注解前缀的，不在这个判断里。
+     - NVIDIA toolkit 的 `swarm-resource` 设置会让一个具名的环境变量优先于 `NVIDIA_VISIBLE_DEVICES` 选卡。它默认为空，站点自己配了它的，同样不在这里的判断内。
      - 不在判断里的还有镜像自己的 `LABEL`：nerdctl 把它同样作为注解交给运行时。这和镜像自带的 `ENV` 一样，server 看不到。
 
 3. **`extra_mounts` 的宿主路径受保护的目录。** `host_path` 按字面清理后（`path.Clean`，节点上的符号链接不解析），等于、在里面，或者是下面某个目录的上级（比如 `/var`、`/opt`），就拒绝：
@@ -105,6 +106,7 @@
    - 实例没有分到卡时，NVIDIA 节点在 docker 和 nerdctl 上同样写 `NVIDIA_VISIBLE_DEVICES=void`，并给启动配置里没写的设备开关写关闭值（GWKS-903）。原因：节点的默认运行时是 nvidia 时，不授卡的容器会拿到镜像 `NVIDIA_VISIBLE_DEVICES` 写的全部卡，2026-12-08 实测拿到 8 张。调度目前总会给实例至少一张卡，所以这一条是纵深防御。Kubernetes 上同样不写，理由同上一条。
    - 选卡这一档不设开关：哪些卡给哪个部署从来由调度决定，没有需要放行的场景。设备开关是把宿主设备交给容器，性质与决策 2 的 `--device` 相同，所以跟它用同一个开关。昇腾第一档改变宿主机状态或别的租户能用的卡，平台的昇腾 dGPU 用 vcann-rt，用不到运行时自己的 vNPU，所以直接拒绝。合入前确认过高可用测试环境没有在用；现场没有确认，产品负责人决定以此为准，遇到第一个昇腾 vNPU 用户时补验，出了问题再改。
    - 已有的部署按决策 6：设备开关与第一档的存量项编辑时可以沿用（预览警告），克隆按新部署判断。选卡这一档是 agent 每次启动时的行为，下次启动（重启、唤醒、扩缩、节点替换）起只看到平台授予的卡。
+   - 关闭值属于授卡，不属于部署的环境变量：agent 把它们放在授卡里，由运行时驱动在启动容器时写进去（docker、nerdctl 和 Kubernetes），不写进工作负载的 env。这样 agent 实际运行的 env 和 server 算出的一致。udocker 自己挂设备，不经厂商运行时，所以不写。
    - 码在 `internal/server/messages` 声明，同一改动补 en/zh 文案；评估把拒绝报在 `container_env_rows` 上，一次列出全部。
 
 ## 取舍
