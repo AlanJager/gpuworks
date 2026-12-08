@@ -1074,6 +1074,14 @@ Membership and cluster generation: a control-plane member is replaced by adding 
 
 **Status** Accepted
 
+## ADR 0138
+
+One delete function per resource written over a set, `deleteXsTx(tx, ids, opt)`: a single delete is a set of one, the number of statements does not depend on the set's size, and child resources go through their own set functions; a delete has only two forms, immediate (one write transaction, 200/204) and marked (a deleting mark on the root row, 202, the owner finishing in chunks of `reapChunk`), chosen by the route and never switched by the amount of data; no transaction of any delete holds the writer for more than 100 ms; "still in use" becomes one `InUseError` (a visible list by kind, a count across tenants, `deletable_with_*`), decided only in the write transaction, and the generic 409s get product codes; forgetting in-memory state moves to `NodeDeleted` subscribers; the registry `store/deleters.go`, three tests and the budget `delete_routes_pending` hold the rule; `model_files(node_id)` and `image_nodes(node_id)` get indexes
+
+[Decision record](0138-one-set-delete-per-resource.md) · 2026-12-08
+
+**Status** Accepted, not yet implemented
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1347,5 +1355,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 665568018d80132023b946bce1e116bb47d397549f6110308cae79d4999b1236 ## ADR 0136 -->
 
 <!-- translation-source-sha256: 55d02aa50faddc85abe36b3422a5684b9f710cf83ae66e087163a2e8b634364a ## ADR 0137 -->
+
+<!-- translation-source-sha256: a42c93465e9ad4b3a330b786ff07148d007a4205bf0657a73d35135d032b7f02 ## ADR 0138 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->
