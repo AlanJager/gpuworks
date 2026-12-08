@@ -368,11 +368,7 @@ func (p *AscendProber) RuntimeInjectionForDriver(indexes []int, target runtime.T
 			accelerator.AscendEnvRTVisibleDevices: containerDevices,
 			accelerator.AscendEnvNPUVisible:       containerDevices,
 		},
-		// The plain runtime, so that a node whose default runtime is the
-		// vendor's cannot add the cards a selection variable of the
-		// workload names, nor act on its runtime options (ADR 0129
-		// decision 8).
-		Grant:  runtime.DeviceGrant{RuntimeClass: runtime.PlainRuntimeClass, Devices: devices},
+		Grant:  runtime.DeviceGrant{Devices: devices},
 		Mounts: ascendNerdctlDriverMounts(),
 	}
 }

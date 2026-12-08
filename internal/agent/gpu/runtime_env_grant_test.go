@@ -14,7 +14,8 @@ import (
 // runtime injects devices (another vendor's, or every card a selection
 // variable of the workload names) cannot add them (ADR 0129 decision 8).
 // A runtime that sees the host's devices runs no OCI runtime of the node.
-// Ascend under docker keeps the vendor's runtime, which does the granting.
+// Ascend under docker keeps the vendor's runtime, which does the granting;
+// under nerdctl it already runs runc.
 func TestDeviceNodeGrantsPinThePlainRuntime(t *testing.T) {
 	hygon := func(t *testing.T) *HygonProber {
 		p := testHygonProber(t, readHygonFixture(t))
@@ -38,7 +39,9 @@ func TestDeviceNodeGrantsPinThePlainRuntime(t *testing.T) {
 		t.Fatalf("AMD on docker: runtime class %q (%s)", got.Grant.RuntimeClass, got.UnsupportedReason)
 	}
 
-	if got := (&AscendProber{}).RuntimeInjectionForDriver([]int{3}, runtime.TargetNamed("nerdctl")); got.Grant.RuntimeClass != runtime.PlainRuntimeClass {
+	// nerdctl does not read containerd's CRI default runtime: without
+	// --runtime it runs runc, so an Ascend grant there names none.
+	if got := (&AscendProber{}).RuntimeInjectionForDriver([]int{3}, runtime.TargetNamed("nerdctl")); got.Grant.RuntimeClass != "" {
 		t.Fatalf("Ascend on nerdctl: runtime class %q", got.Grant.RuntimeClass)
 	}
 	if got := (&AscendProber{}).RuntimeInjectionForDriver([]int{3}, runtime.TargetNamed("docker")); got.Grant.RuntimeClass != "ascend" {
