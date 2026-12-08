@@ -114,9 +114,11 @@ type memberForward struct {
 	// attempts numbers each leader observation as it starts, failed ones
 	// included (memberLeaderObservations).
 	attempts atomic.Uint64
-	// reach is the verdict on the route to the observed leader
-	// (member_forward_reach.go); nil while there is none.
-	reach atomic.Pointer[memberReach]
+	// reach holds the verdict on the route to the observed leader
+	// (member_forward_reach.go). Like clock, the member process owns it and
+	// every business generation's forwarder borrows it, so a rebuilt
+	// business stack keeps a route it judged down.
+	reach *memberReachVerdict
 	// withoutReach leaves the route unprobed, for a test that counts the
 	// leader's answers to business connections alone.
 	withoutReach bool
@@ -141,7 +143,7 @@ type memberLeaderObservation struct {
 }
 
 func newMemberForward(log *slog.Logger, refusals *businessRefusals, leader func(context.Context) (uint64, error), sessions func() int, drop func()) *memberForward {
-	return &memberForward{log: log, refusals: refusals, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}, dialed: map[uint64]*memberRouteConns{}, clock: new(memberClockVerdict)}
+	return &memberForward{log: log, refusals: refusals, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}, dialed: map[uint64]*memberRouteConns{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict)}
 }
 
 // SetMemberIdentity is the route of a store that is not a native cluster. It
