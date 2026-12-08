@@ -51,7 +51,7 @@ claude mcp add --transport http gpuworks https://<控制台地址>/api/v1/mcp \
 
 与控制台里的 [AI 助手](use-ai-helper.md) 是同一套工具：`cluster_overview`（集群概况）、`search_api` / `call_api`（找接口、读接口，支持 jq；也能运行 `POST /api/v1/evaluate`、`?dry_run=1` 这类不改任何东西的预演）、`search_metrics`（指标目录）、`get_gpu_topology`（卡间互联）、`compare_with_healthy_replica`（失败实例与健康副本的差异）。读到的数据与令牌所属用户在控制台上看到的一样，交出之前同样做凭证脱敏和截断。
 
-令牌范围为「可恢复操作」或「所有操作」时，工具列表里多一个 `change_api`：以令牌所属用户的身份调用一个 POST、PUT、PATCH 或 DELETE 接口。它标注为非只读、可能有破坏性，客户端按自己的规则在调用前征求你的同意；平台不再另做确认，每个请求都按令牌范围检查，「可恢复操作」令牌发出的删除这类不可恢复的请求会被拒绝（`PLATFORM_TOKEN_RECOVERABLE_ONLY`）。`search_api` 的结果给每个写接口标出 `[recoverable]` 或 `[irreversible]`。签发凭据、账号、插件、平台安全与对外发送数据的配置、SSH 与节点连接这类操作不经工具执行，即使令牌范围是「所有操作」，也要在控制台里做或直接调 REST API，完整清单见 [ADR 0133](../adr/0133-assistant-and-token-changes-by-effect.md) 决策 3。
+令牌范围为「可恢复操作」或「所有操作」时，工具列表里多一个 `change_api`：以令牌所属用户的身份调用一个 POST、PUT、PATCH 或 DELETE 接口。它标注为非只读、可能有破坏性，客户端按自己的规则在调用前征求你的同意；平台不再另做确认，每个请求都按令牌范围检查，「可恢复操作」令牌发出的删除这类不可恢复的请求会被拒绝（`PLATFORM_TOKEN_RECOVERABLE_ONLY`）。`search_api` 的结果给每个写接口标出 `[recoverable]` 或 `[irreversible]`。签发凭据（含节点与集群的接入凭据）、账号、插件、平台安全与对外发送数据的配置、拉取代理与镜像源规则、SSH 与节点连接这类操作不经工具执行，即使令牌范围是「所有操作」，也要在控制台里做或直接调 REST API，完整清单见 [ADR 0133](../adr/0133-assistant-and-token-changes-by-effect.md) 决策 3。
 
 `get_node_connection_diagnostics` 还可按节点 UUID 读取连接诊断，沿用原接口的管理员权限。诊断只做检查，读操作令牌也能使用。工具不接受自定义地址或 SSH 参数，不执行恢复或配置修改。
 
@@ -66,6 +66,8 @@ claude mcp add --transport http gpuworks https://<控制台地址>/api/v1/mcp \
 | `read`（默认） | 读操作 | 读取管理 API、调用 MCP，以及预演、探测、测试这类不改状态的请求（`POST /api/v1/evaluate`、`PUT /api/v1/deployments/{id}?dry_run=1`、连接诊断等） |
 | `recoverable` | 可恢复操作 | 再加之后能原样改回、不丢数据、不产生费用的修改：部署的启停、重启、休眠、唤醒、副本数、编辑与创建，模型下载，评测等 |
 | `write` | 所有操作 | 令牌所属用户能做的一切，包括删除、卸载、升级、租用与退租云主机 |
+
+已有的 `write` 令牌升级到这个版本后，经 MCP 也会拿到 `change_api`：此前 MCP 不论令牌范围都只读。只想让客户端读取的，把它换成 `read` 令牌。
 
 范围给到够用为止：只读的看板与问答用 `read`，让代理调参、拉起服务用 `recoverable`，确实要让它删除或租机时才用 `write`。
 

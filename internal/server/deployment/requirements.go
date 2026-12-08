@@ -36,6 +36,12 @@ func defaultPlacementMode(req *dto.DeployRequest) {
 	if strings.TrimSpace(req.NodeUUID) != "" || len(req.NodeUUIDs) > 0 || placementPD(req) != nil {
 		return
 	}
+	// Cards are named on a node: a request naming cards but no node is the
+	// operator's choice left incomplete, refused for the missing node as
+	// before rather than placed somewhere with its cards dropped.
+	if req.Placement != nil && (len(req.Placement.GPUs) > 0 || len(req.Placement.GPUIndexes) > 0) {
+		return
+	}
 	req.PlacementMode = "auto"
 }
 

@@ -101,7 +101,7 @@ A recoverable change is one a later request puts back as it was, losing no data 
 
 When changes need confirming, the assistant reads and previews first, then proposes every change the task needs at once, in the order they must run (at most 5), and a card appears under the answer listing each one: the endpoint, recoverable or irreversible, the reason and the request body. Click **Run these changes** to make them in order; if one fails, the rest are not made, and the assistant gets the results and goes on to check and finish the task. Click **Dismiss** to make none of them. Until you confirm, nothing has changed.
 
-**Run all changes** lets the assistant delete or rent resources without asking. Logs and model output the assistant reads may carry text that misleads it; use this mode only when you know what the task will do. Issuing credentials, accounts, plugins, platform security and outbound-data settings, SSH and node connections, and upgrading or restarting the server are never done by the assistant in any mode; do them in the console.
+**Run all changes** lets the assistant delete or rent resources without asking. Logs and model output the assistant reads may carry text that misleads it; use this mode only when you know what the task will do. Issuing credentials (node and cluster join credentials included), accounts, plugins, platform security and outbound-data settings, pull proxies and image source rules, SSH and node connections, and upgrading or restarting the server are never done by the assistant in any mode; do them in the console.
 
 ## Boundaries
 
@@ -125,6 +125,6 @@ Receiving an answer or passing platform checks does not mean the failure is fixe
 <!-- translation-source-sha256: b4d260a961d79ab106a80b197ba463888fe78efef0bcf36132bb1f30988f67e2 ## Entry Points: Start With a Click, No Prompt Required -->
 <!-- translation-source-sha256: 44d601ee4ec3fc722c889a9a1a4601b7bb75971dd4272ebbe4fc4aa72af70570 ## Two Parts: Platform Checks and AI Analysis -->
 <!-- translation-source-sha256: d093f0c87d4b0e99f1a353b93dd3f59970584af60cdfd0e06a5f688ff23832f4 ## How AI Analysis Works -->
-<!-- translation-source-sha256: 0df9341740cf347943ca1f49fb2f39a7d37b1acb0745c8130ae87aa99813450b ## Permission Modes -->
+<!-- translation-source-sha256: e62555f17b95f2ca5de86e0fd5cb479a74de10da232449d4d66c271ae69a6dcf ## Permission Modes -->
 <!-- translation-source-sha256: 65111d375ac9943f3ca2e9b4dc9b001659a2c91b8ace0e54d32d9a316dc7c7a0 ## Boundaries -->
 <!-- translation-source-sha256: e8383f41a6a5aa3f79485bb79d9d9a5f0b34ccb5819c8e8e18fc531b875271ca ## Evaluate the Analysis -->

@@ -267,3 +267,57 @@ func TestMCPOffersChangesByTokenScope(t *testing.T) {
 		t.Fatalf("read token called change_api: %s", raw)
 	}
 }
+
+// A path the router would match as one route but a request would serve as
+// another - a fragment hides the rest of the path from the request, not from
+// the match - is refused before it is classified, read or sent.
+func TestAssistantRefusesPathsThatAreNotPlain(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/api/v1/deployments/5/wake-waiting":     true,
+		"/api/v1/deployments/5#/wake-waiting":    false,
+		"/api/v1/images/import#/nodes/u/inspect": false,
+		"/api/v1/deployments/5%2Fstop":           false,
+		"/api/v1/deployments/../nodes/x":         false,
+		"/api/v1/deployments/./5":                false,
+		"/api/v1/deployments/5?dry_run=1":        false,
+		`/api/v1/deployments\5`:                  false,
+		"api/v1/deployments/5":                   false,
+	} {
+		if got := cleanAPIPath(path); got != want {
+			t.Errorf("cleanAPIPath(%q) = %v, want %v", path, got, want)
+		}
+	}
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	a := &apiHandlers{mux: rig.h.(*chi.Mux), d: Deps{Store: rig.st}}
+	ask := httptest.NewRequest(http.MethodPost, "/api/v1/ai/ask", nil)
+	ask.Header.Set("Authorization", "Bearer "+rig.session)
+	reader := a.apiReaderFor(ask)
+	w := reader.(aihelper.APIWriter)
+	if _, _, err := w.Classify(http.MethodDelete, "/api/v1/deployments/5#/wake-waiting", nil); !errors.Is(err, aihelper.ErrNotChangeable) {
+		t.Fatalf("classify with a fragment: %v", err)
+	}
+	if _, err := w.Send(context.Background(), http.MethodPost, "/api/v1/images/import#/nodes/u/inspect", nil, []byte(`{}`)); !errors.Is(err, aihelper.ErrNotChangeable) {
+		t.Fatalf("send with a fragment: %v", err)
+	}
+	if _, _, err := reader.Get(context.Background(), "/api/v1/nodes#/x", nil); err == nil {
+		t.Fatal("a read with a fragment was served")
+	}
+}
+
+// Writes that mint a join credential or decide where the platform's traffic
+// and images go are irreversible and kept from the assistant.
+func TestCredentialAndTrafficWritesAreIrreversibleAndKept(t *testing.T) {
+	for _, route := range []string{
+		"POST /api/v1/nodes", "POST /api/v1/kube/clusters", "POST /api/v1/slurm/clusters",
+		"POST /api/v1/pull/proxies", "PUT /api/v1/pull/proxies/{id}", "PUT /api/v1/pull/proxies/order", "DELETE /api/v1/pull/proxies/{id}",
+		"POST /api/v1/pull/source-rules", "PUT /api/v1/pull/source-rules/{id}", "PUT /api/v1/pull/source-rules/order", "DELETE /api/v1/pull/source-rules/{id}",
+	} {
+		if routeEffects[route] != effectIrreversible {
+			t.Errorf("%s = %s, want irreversible", route, routeEffects[route])
+		}
+		if _, kept := assistantKeptWrites[route]; !kept {
+			t.Errorf("%s is not kept from the assistant", route)
+		}
+	}
+}

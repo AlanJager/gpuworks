@@ -84,7 +84,7 @@ func (rd *aiReader) Get(ctx context.Context, path string, query url.Values) (int
 		return 0, nil, errors.New("api router not wired")
 	}
 	pattern := rd.Route(path)
-	if pattern == "" || !aihelper.Readable(pattern) || (rd.denied != nil && rd.denied(pattern)) {
+	if !cleanAPIPath(path) || pattern == "" || !aihelper.Readable(pattern) || (rd.denied != nil && rd.denied(pattern)) {
 		return 0, nil, errors.New("not a readable API route: " + path)
 	}
 	target := path
@@ -101,6 +101,9 @@ func (rd *aiReader) Classify(method, path string, query url.Values) (string, aih
 	if rd.mux == nil {
 		return "", "", errors.New("api router not wired")
 	}
+	if !cleanAPIPath(path) {
+		return "", "", fmt.Errorf("%w: %q is not a plain API path", aihelper.ErrNotChangeable, path)
+	}
 	pattern := rd.mux.Find(chi.NewRouteContext(), method, path)
 	key := method + " " + pattern
 	if _, listed := routeEffects[key]; pattern == "" || !listed {
@@ -110,6 +113,25 @@ func (rd *aiReader) Classify(method, path string, query url.Values) (string, aih
 		return "", "", fmt.Errorf("%w: %s %s is for the console only (%s); tell the user to do it there", aihelper.ErrNotChangeable, method, pattern, why)
 	}
 	return pattern, routeEffect(method, pattern, query), nil
+}
+
+// cleanAPIPath reports whether path is served as the very route the router
+// matches it to: an absolute path with no fragment, query, percent-encoding
+// or dot segment. A path that is not would be classified as one route and,
+// once parsed into a request, served as another (a "#" would hide the rest
+// of the path from the request but not from the match), so the assistant's
+// requests only ever use plain paths.
+func cleanAPIPath(path string) bool {
+	if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "#?%\\") {
+		return false
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
+	u, err := url.Parse(path)
+	return err == nil && u.Path == path && u.RawPath == ""
 }
 
 // Send makes a non-GET request as the asker, once Classify allows it. A

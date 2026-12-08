@@ -15,10 +15,10 @@ AI 助手一直只读：模型经提问者身份读平台 API（`call_api`），
 1. **每条写路由有一个影响等级**，在 `internal/server/api/route_effects.go` 逐条登记，`TestEveryWriteRouteHasAnEffect` 保证路由清单里的每条非 GET 路由都已登记、表里没有不存在的路由：
    - `read`：不改任何状态。GET/HEAD/OPTIONS，以及预演、探测、测试与估算类 POST（`/evaluate`、`preflight`、`preview`、`probe`、`test`、`estimate`、`doctor`、连接诊断）。由 query 决定是否预演的路由单列（`PUT /deployments/{id}?dry_run=1`）。
    - `recoverable`：改了状态，但之后的请求能原样改回，且不丢数据、不产生费用、不削弱安全。如部署的启停、重启、休眠、唤醒、副本数、编辑与创建，模型下载与同步，评测，节点标签与调度状态。
-   - `irreversible`：其余全部。删除、卸载、升级、云主机的租用、退租、开关机与变配，凭据、账号与安全配置，会把数据发到平台之外的配置。
+   - `irreversible`：其余全部。删除、卸载、升级、云主机的租用、退租、开关机与变配，凭据、账号与安全配置（含签发节点或集群接入凭据），决定流量与镜像从哪里走的拉取代理和镜像源规则，会把数据发到平台之外的配置。
    拿不准的一律记为 `irreversible`；表里没有的非 GET 路由（扩展路由）按 `irreversible` 处理。
 2. **平台令牌三种范围**：`read`（读操作，含 `read` 等级的预演）、`recoverable`（再加可恢复操作）、`write`（所有操作，原有含义不变）。中间件 `tokensWithinScope` 按请求匹配到的路由及其 query 判定，越界时 `read` 令牌回 `PLATFORM_TOKEN_READ_ONLY`，`recoverable` 令牌回 `PLATFORM_TOKEN_RECOVERABLE_ONLY`（参数 `scope`、`effect`）。DTO 上的可操作字段按动作所含路由中最高的等级投影。只能用登录会话的路由（`sessionOnly`）照旧拒绝所有令牌。
-3. **两个工具分开读写**：`call_api` 只做 `read` 等级的请求（GET 与预演 POST/PUT），永远不改东西；`change_api` 做其余写操作。`search_api` 同时列出写路由，并标出 `[read]`、`[recoverable]` 或 `[irreversible]`。助手另有一张写操作保留表 `assistantKeptWrites`，不论模式与令牌都不经工具调用：凭据与账号、插件、平台安全与对外发送数据的配置、server 的监听、升级与重启、SSH 与节点连接、助手与 MCP 自身、playground 代理，以及只能用登录会话的路由（`TestSessionOnlyWritesAreKeptFromTheAssistant` 守护）。这些只在控制台里做，或用范围够的令牌直接调 REST API。
+3. **两个工具分开读写**：`call_api` 只做 `read` 等级的请求（GET 与预演 POST/PUT），永远不改东西；`change_api` 做其余写操作。`search_api` 同时列出写路由，并标出 `[read]`、`[recoverable]` 或 `[irreversible]`。助手另有一张写操作保留表 `assistantKeptWrites`，不论模式与令牌都不经工具调用：凭据与账号（含签发节点、Kubernetes 与 Slurm 集群接入凭据的 `POST /nodes`、`POST /kube/clusters`、`POST /slurm/clusters`）、插件、平台安全与对外发送数据的配置、拉取代理与镜像源规则、server 的监听、升级与重启、SSH 与节点连接、助手与 MCP 自身、playground 代理，以及只能用登录会话的路由（`TestSessionOnlyWritesAreKeptFromTheAssistant` 守护）。这些只在控制台里做，或用范围够的令牌直接调 REST API。
 4. **助手四种权限模式**，随每次提问传入（`permission_mode`），控制台记住用户的选择、缺省 `confirm`；API 调用不带时为 `read_only`，保持原有行为。改动都以提问者身份执行，受其角色约束：
    | 模式 | 代码 | read | recoverable | irreversible |
    |---|---|---|---|---|

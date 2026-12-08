@@ -390,3 +390,25 @@ func TestRefusedChangeShowsTheBodyShapeOncePerAnswer(t *testing.T) {
 		t.Fatalf("preview refusal = %v", err)
 	}
 }
+
+// Once a change waits for the user, a later change of the same answer may
+// depend on it: it waits too, even one the mode would run, and nothing runs.
+func TestAChangeAfterAHeldOneWaitsToo(t *testing.T) {
+	api := newWritingAPI()
+	gate := NewChangeGate(ModeAutoRecoverable)
+	ctx := WithChangeGate(context.Background(), gate)
+	if _, err := ChangeTool().Call(ctx, apiEnv{api}, json.RawMessage(changeArgs("DELETE", "/api/v1/deployments/4", ""))); err != nil {
+		t.Fatal(err)
+	}
+	out, err := ChangeTool().Call(ctx, apiEnv{api}, json.RawMessage(changeArgs("POST", "/api/v1/deployments/3/stop", "")))
+	if err != nil || !strings.Contains(out, "held for the user's confirmation as change #2") {
+		t.Fatalf("recoverable change after a held one = %q %v", out, err)
+	}
+	if len(api.sends()) != 0 || len(gate.Pending()) != 2 {
+		t.Fatalf("sent %v held %v", api.sends(), gate.Pending())
+	}
+	// A preview still runs: it changes nothing.
+	if _, err := callAPI(ctx, apiEnv{api}, json.RawMessage(`{"path":"/api/v1/evaluate","method":"POST","body":{}}`)); err != nil || len(api.sends()) != 1 {
+		t.Fatalf("preview after a held change: %v sent %v", err, api.sends())
+	}
+}

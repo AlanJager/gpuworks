@@ -202,6 +202,12 @@ func TestCreateWithoutAPlacementModeLeavesTheNodeToTheServer(t *testing.T) {
 		!strings.Contains(rec.Body.String(), "node_uuid must name an existing node") {
 		t.Fatalf("a named node is still the request's choice: %d %s", rec.Code, rec.Body)
 	}
+	// Cards are named on a node: naming cards without one is an incomplete
+	// choice, refused as before rather than placed with its cards dropped.
+	if rec := create(fmt.Sprintf(`{"name":"cards","model_id":%d,"placement":{"gpus":[0]}}`, modelID)); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), `"field":"node_uuid"`) {
+		t.Fatalf("cards without a node = %d %s", rec.Code, rec.Body)
+	}
 	deps, err := st.ListDeployments()
 	if err != nil || len(deps) != 1 || deps[0].Name != "picked" {
 		t.Fatalf("deployments = %+v %v", deps, err)

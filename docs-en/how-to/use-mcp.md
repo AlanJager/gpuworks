@@ -51,7 +51,7 @@ After connecting, confirm that the client can list the GPUWorks tools. Then requ
 
 MCP provides the same tools as the console's [AI assistant](use-ai-helper.md): `cluster_overview` (cluster overview), `search_api` / `call_api` (find and read APIs, with jq support; `call_api` also runs previews that change nothing, such as `POST /api/v1/evaluate` or `?dry_run=1`), `search_metrics` (metric catalog), `get_gpu_topology` (GPU interconnects), and `compare_with_healthy_replica` (differences between a failed instance and a healthy replica). The data available is the same as what the token owner can see in the console. Credentials are redacted and results are truncated before the data is handed over, just as in the console.
 
-With a **Recoverable changes** or **All operations** token, the tool list also has `change_api`: it calls one POST, PUT, PATCH or DELETE endpoint as the token's owner. It is marked as not read-only and possibly destructive, so the client asks you before calling it by its own rules; the platform adds no confirmation of its own, and checks every request against the token's scope, so a recoverable token's irreversible request, such as a delete, is refused (`PLATFORM_TOKEN_RECOVERABLE_ONLY`). `search_api` marks each write endpoint `[recoverable]` or `[irreversible]`. Issuing credentials, accounts, plugins, platform security and outbound-data settings, SSH and node connections are never done through the tools, even with an **All operations** token: do them in the console or call the REST API directly. The full list is in [ADR 0133](../adr/0133-assistant-and-token-changes-by-effect.md), decision 3.
+With a **Recoverable changes** or **All operations** token, the tool list also has `change_api`: it calls one POST, PUT, PATCH or DELETE endpoint as the token's owner. It is marked as not read-only and possibly destructive, so the client asks you before calling it by its own rules; the platform adds no confirmation of its own, and checks every request against the token's scope, so a recoverable token's irreversible request, such as a delete, is refused (`PLATFORM_TOKEN_RECOVERABLE_ONLY`). `search_api` marks each write endpoint `[recoverable]` or `[irreversible]`. Issuing credentials (node and cluster join credentials included), accounts, plugins, platform security and outbound-data settings, pull proxies and image source rules, SSH and node connections are never done through the tools, even with an **All operations** token: do them in the console or call the REST API directly. The full list is in [ADR 0133](../adr/0133-assistant-and-token-changes-by-effect.md), decision 3.
 
 `get_node_connection_diagnostics` can also read connection diagnostics by node UUID, retaining the existing endpoint's administrator permission. The diagnostic only checks, so a read token can use it. The tool accepts no custom addresses or SSH parameters and performs no recovery or configuration changes.
 
@@ -66,6 +66,8 @@ Tokens have three scopes, by the effect an endpoint has on the platform (each en
 | `read` (default) | Read | Read the management API, call MCP, and make requests that change nothing: previews, probes and tests (`POST /api/v1/evaluate`, `PUT /api/v1/deployments/{id}?dry_run=1`, connection diagnostics and so on) |
 | `recoverable` | Recoverable changes | Also changes a later request can put back without losing data or costing money: start, stop, restart, sleep, wake, scale, edit or create a deployment, download a model, run an evaluation, and so on |
 | `write` | All operations | Everything the token's owner may do, including deleting, uninstalling, upgrading, and renting or releasing cloud machines |
+
+After an upgrade to this version, an existing `write` token also gets `change_api` through MCP; before, MCP was read-only whatever the scope. If a client should only read, give it a `read` token instead.
 
 Give a token no more than it needs: `read` for dashboards and questions, `recoverable` for an agent that tunes and brings up services, `write` only when it really must delete or rent machines.
 
@@ -96,8 +98,8 @@ The MCP client sends the platform data it reads to its own configured model. The
 <!-- translation-source-sha256: 54fd635222a5a05c550e08e4c3c9739a4583d96256c31374864e64c311835604 ## Enable the Service -->
 <!-- translation-source-sha256: 8f6bba8261840597d20f72301f3f4f9f49ad14036415d1d567bba3b11e8590c1 ## Platform API Tokens -->
 <!-- translation-source-sha256: cda1dc6015c0a1bfba38680ec4ea74574856213ca23e4dec66e23460018bc3a0 ## Connect to MCP -->
-<!-- translation-source-sha256: 6092ad97fc217c07d405456856bdf1824ccc5a3e8fa44c8f4d8f27e6fba96d92 ## Available Tools -->
-<!-- translation-source-sha256: f1ce569d033acbc222d9c4e1a90d30526ed7fbbd3a72b04e33cbd8574848e1b4 ## Manage Tokens -->
+<!-- translation-source-sha256: 37ab89c7bd8fadb04b8f92a748b0660ac5c6923593c17442cbe137804557eddb ## Available Tools -->
+<!-- translation-source-sha256: dc6fc1b22ee7d56e1c4dad4c2001ebd25f067e61ad7e807accc5a73d70bbd9cd ## Manage Tokens -->
 <!-- translation-source-sha256: 755938d861b44a22c1d32f7bc36dd5d1ad32f7e6b2a96e5dfb8e779541499fe0 ## Where Data Goes -->
 <!-- translation-source-sha256: 28bd6985e22161495e274510a2d59329ecd28741cd4073e26198b6693a89a153 ## Troubleshooting -->
 <!-- translation-localized-code-block: 8a2b0addd4b234c1a3e1c263562caabd4ffa916daf5df56b1e4d955e2bd57e8d 3ba776d1fb4ba0682bc2b49859c7fae3017aed7443ce47b4903628cc977a5513 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->

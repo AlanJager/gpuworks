@@ -162,7 +162,13 @@ func changeAPI(ctx context.Context, env ToolEnv, args json.RawMessage) (string, 
 	}
 	gate := changeGateFrom(ctx)
 	action := Action{Method: method, Path: withQuery(path, query), Body: bodyOrEmpty(a.Body), Effect: effect, Reason: strings.TrimSpace(a.Reason)}
-	switch gate.Mode().Decide(effect) {
+	decision := gate.Mode().Decide(effect)
+	if decision == DecisionRun && effect != EffectRead && gate.pendingCount() > 0 {
+		// A change after one that waits for the user may depend on it: it
+		// waits too, and they run in order once confirmed.
+		decision = DecisionConfirm
+	}
+	switch decision {
 	case DecisionRefuse:
 		return "", fmt.Errorf("in this conversation you may not change anything; tell the user exactly what to change (%s %s) and where in the console", method, pattern)
 	case DecisionConfirm:
