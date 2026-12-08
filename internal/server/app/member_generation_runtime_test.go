@@ -5,6 +5,8 @@ package app
 import (
 	"sync/atomic"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 )
 
 // A business generation shares what lives for the member process with its
@@ -17,7 +19,8 @@ func TestBusinessGenerationSharesTheClosedMembersState(t *testing.T) {
 		certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}}
 	grace := &proofGrace{}
 	gate := newBusinessHandlerGate()
-	generation := closed.generationRuntime(nil, nil, true, grace, gate)
+	requests := newGenerationRequests(closed.refusals)
+	generation := closed.generationRuntime(nil, nil, true, grace, gate, func() *requestdrain.Set { return requests })
 	switch {
 	case generation.upgradeHold != closed.upgradeHold:
 		t.Fatal("the generation has its own upgrade hold")
@@ -27,6 +30,8 @@ func TestBusinessGenerationSharesTheClosedMembersState(t *testing.T) {
 		t.Fatal("the generation has its own certificate renewer")
 	case generation.route != closed.route:
 		t.Fatal("the generation has its own member route")
+	case generation.admitted == nil || generation.admitted() != requests:
+		t.Fatal("the generation's member route does not count requests in the owner's request set")
 	case generation.gate != gate:
 		t.Fatal("the generation does not borrow the closed member's gate")
 	case generation.grace != grace || !generation.borrowed || !generation.holdScheduling:

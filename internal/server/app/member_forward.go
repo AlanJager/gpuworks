@@ -19,7 +19,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
-
+	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -67,6 +67,7 @@ type memberForward struct {
 	local    http.Handler
 	sessions func() int
 	drop     func()
+	admitted func() *requestdrain.Set // the request set of local's generation (requestdrain.ServeIn)
 	// answers is the module that answers a peer's question by name
 	// (member_ask.go); nil answers none.
 	answers func(name string) MemberAnswerer
@@ -107,6 +108,9 @@ type memberForward struct {
 	done   chan struct{}
 
 	observed atomic.Pointer[memberLeaderObservation]
+	// attempts numbers each leader observation as it starts, failed ones
+	// included (memberLeaderObservations).
+	attempts atomic.Uint64
 	// reach is the verdict on the route to the observed leader
 	// (member_forward_reach.go); nil while there is none.
 	reach atomic.Pointer[memberReach]
@@ -126,6 +130,8 @@ type memberForward struct {
 type memberLeaderObservation struct {
 	leader uint64
 	at     time.Time
+	// seq is the attempt number the observation started with.
+	seq uint64
 }
 
 func newMemberForward(log *slog.Logger, refusals *businessRefusals, leader func(context.Context) (uint64, error), sessions func() int, drop func()) *memberForward {
@@ -234,30 +240,6 @@ func (f *memberForward) CloseMemberSessions(ctx context.Context) error {
 	return server.Close()
 }
 
-type memberPeerKey struct{}
-
-// memberPeer is one member connection's authorization: decided once, by the
-// first answer. An attempt that brought no answer decides nothing.
-type memberPeer struct {
-	mu      sync.Mutex
-	decided bool
-	err     error
-}
-
-func (p *memberPeer) authorize(decide func() error) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.decided {
-		return p.err
-	}
-	err := decide()
-	if err != nil && store.GrantUndecided.Unanswered(err) {
-		return err
-	}
-	p.decided, p.err = true, err
-	return err
-}
-
 // serveForwarded is the leader's end: an admitted member's request is served
 // as if the client had connected here.
 func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
@@ -267,7 +249,7 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 	}
 	peer, _ := r.Context().Value(memberPeerKey{}).(*memberPeer)
 	f.mu.Lock()
-	authorize, local := f.authorize, f.local
+	authorize, local, admitted := f.authorize, f.local, f.admitted
 	f.mu.Unlock()
 	if peer == nil || authorize == nil || local == nil {
 		f.refusals.refuse(w, r, refusalForwardNotReady)
@@ -341,7 +323,7 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	local.ServeHTTP(w, served)
+	requestdrain.ServeIn(admitted, w, served, local)
 }
 
 // wrap is the public end. next is the generation's business handler: the
@@ -482,6 +464,7 @@ func (f *memberForward) observeLeaderOnce(ctx context.Context) {
 	if f.leader == nil {
 		return
 	}
+	seq := f.attempts.Add(1)
 	attempt, cancel := context.WithTimeout(ctx, memberLeaderObserveTimeout)
 	leader, err := f.leader(attempt)
 	cancel()
@@ -491,7 +474,7 @@ func (f *memberForward) observeLeaderOnce(ctx context.Context) {
 		return
 	}
 	now := time.Now()
-	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: now})
+	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: now, seq: seq})
 	f.hold.reconsider("leader_observed")
 	id := f.memberID()
 	closed := 0
