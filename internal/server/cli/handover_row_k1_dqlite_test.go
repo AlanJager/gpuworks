@@ -121,15 +121,21 @@ func (c *handoverCluster) benchmarkAcrossTheEvent(t *testing.T) func(t *testing.
 		defer cancel(t)
 		if !termEnded() {
 			// The term goes on: the evaluation is still driven by it.
-			_, _, first := state()
+			// first is the progress at the first read that got one.
+			var first string
 			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
 				if termEnded() {
 					break
 				}
 				s, e, progress := state()
 				switch {
+				case s == "" && time.Now().Before(deadline):
+					// The read itself failed (e is why); read again.
+					continue
 				case s != "running":
 					return fmt.Errorf("the term %s led when the evaluation was sent has not ended, and the evaluation is %s (%q), want running", leader.name, s, e)
+				case first == "":
+					first = progress
 				case progress != first:
 					t.Logf("K1: the term %s led when the evaluation was sent has not ended; the evaluation runs on (progress %s, then %s)", leader.name, first, progress)
 					return kept(t, s, e)
