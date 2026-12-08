@@ -147,9 +147,13 @@ func (a *apiHandlers) me(w http.ResponseWriter, r *http.Request) {
 		a.writeManagementAuthError(w, err)
 		return
 	}
-	claims := id.claims
+	me, err := a.meOf(r, id.claims, id.token == nil)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"id": claims.UserID, "username": claims.Username, "role": claims.Role, "local_admin": claims.LocalAdmin, "password_policy": passwordPolicy()})
+	writeJSON(w, http.StatusOK, me)
 }
 
 // activity reports browser interaction. Passive GET polling and connection
@@ -201,7 +205,7 @@ func (a *apiHandlers) authenticateManagement(r *http.Request) (auth.Claims, *sto
 			return auth.Claims{}, nil, auth.ErrInvalidToken
 		}
 	}
-	return auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin(), TenantID: uint(u.TenantID)}, session, nil
+	return auth.Claims{UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin(), TenantID: uint(u.TenantID)}, session, nil
 }
 
 func (a *apiHandlers) claimsFromRequest(r *http.Request) (auth.Claims, bool) {
@@ -415,7 +419,7 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 			// well be valid. Never an identity either.
 			return identity{}, &platformTokenUnchecked{err: err}
 		}
-		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: uint(user.TenantID),
+		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName, Role: user.Role, TenantID: uint(user.TenantID),
 			Restrictions: a.actionRestrictions()}, token: token}, nil
 	}
 	claims, _, err := a.authenticateManagement(r)

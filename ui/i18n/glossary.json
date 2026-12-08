@@ -1501,6 +1501,12 @@
       }
     },
     {
+      "term_en": "Display Name",
+      "translations": {
+        "zh": "显示名"
+      }
+    },
+    {
       "term_en": "Tenant",
       "translations": {
         "zh": "租户"

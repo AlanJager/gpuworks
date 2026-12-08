@@ -33,6 +33,10 @@ type Claims struct {
 	// the server from the database like LocalAdmin and never signed; zero
 	// is read as the default tenant (InDefaultTenant).
 	TenantID uint `json:"-"`
+	// DisplayName is the account's display name (ADR 0135), filled by the
+	// server from the database like TenantID and never signed. It names
+	// nobody: every check goes by UserID.
+	DisplayName string `json:"-"`
 	// Restrictions are the action restrictions in force when the server
 	// authenticated the request (ADR 0101 decision 6), filled by the
 	// server like TenantID and never signed; nil restricts nothing.

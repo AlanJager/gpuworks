@@ -21,6 +21,7 @@ var coreRouteActions = map[string]auth.Action{
 	"POST /api/v1/users/{id}/lock":                      auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/unlock":                    auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/revoke-api-keys":           auth.ActionUsersManage,
+	"PUT /api/v1/users/{id}/display-name":               auth.ActionUsersManage,
 	"GET /api/v1/users/{id}/identities":                 auth.ActionUsersRead,
 	"POST /api/v1/users/{id}/identities":                auth.ActionUsersManage,
 	"DELETE /api/v1/users/{id}/identities/{identityID}": auth.ActionUsersManage,

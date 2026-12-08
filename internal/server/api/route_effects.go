@@ -237,6 +237,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"POST /api/v1/users/{id}/unlock":                             effectIrreversible,
 	"PUT /api/v1/apikeys/{prefix}/priority":                      effectRecoverable,
 	"PUT /api/v1/apikeys/{prefix}/scope":                         effectIrreversible,
+	"PUT /api/v1/auth/display-name":                              effectIrreversible,
 	"PUT /api/v1/data-retention":                                 effectIrreversible,
 	"PUT /api/v1/deployments/{id}":                               effectRecoverable,
 	"PUT /api/v1/deployments/{id}/dgpu":                          effectRecoverable,
@@ -286,6 +287,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"PUT /api/v1/updates/auto-check":                             effectIrreversible,
 	"PUT /api/v1/updates/channel":                                effectIrreversible,
 	"PUT /api/v1/usage-report/enabled":                           effectIrreversible,
+	"PUT /api/v1/users/{id}/display-name":                        effectIrreversible,
 	"QUERY /api/v1/playground/v1/*":                              effectIrreversible,
 }
 
@@ -339,6 +341,7 @@ var assistantKeptWrites = map[string]string{
 	"POST /api/v1/auth/login":                           "the console session",
 	"POST /api/v1/auth/logout":                          "the console session",
 	"POST /api/v1/auth/password":                        "an account password",
+	"PUT /api/v1/auth/display-name":                     "accounts",
 	"POST /api/v1/notices/read":                         "the console's notices",
 	"DELETE /api/v1/users/{id}/identities/{identityID}": "accounts",
 	"POST /api/v1/users/{id}/disable":                   "accounts",
@@ -347,6 +350,7 @@ var assistantKeptWrites = map[string]string{
 	"POST /api/v1/users/{id}/lock":                      "accounts",
 	"POST /api/v1/users/{id}/revoke-api-keys":           "accounts",
 	"POST /api/v1/users/{id}/unlock":                    "accounts",
+	"PUT /api/v1/users/{id}/display-name":               "accounts",
 	"DELETE /api/v1/plugins/overrides/{oid}":            "plugin administration",
 	"DELETE /api/v1/plugins/{id}":                       "plugin administration",
 	"POST /api/v1/plugins/install":                      "plugin administration",

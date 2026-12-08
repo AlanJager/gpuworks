@@ -135,6 +135,7 @@ Changes to pull credentials, networks and their attachments, node labels, storag
 | GET | `/api/v1/auth/me` | Return the current user and live permissions; does not extend the idle timeout | Management session or platform API token |
 | POST | `/api/v1/auth/activity` | Report real activity and extend the idle timeout; no request body; returns 204 on success | Management session |
 | POST | `/api/v1/auth/password` | Change the signed-in user's own password; on success all of that user's management sessions end | Management session |
+| PUT | `/api/v1/auth/display-name` | Set the current account's own display name: `{display_name}`; returns the same shape as `auth/me`. Open only to an account linked to no external identity | Management session |
 | GET | `/api/v1/auth/sign-in-options` | The sign-in page's ways to sign in: `{local_password, password_form, entries:[{source,label,icon,url}], refusal?}` | None |
 | GET | `/api/v1/auth/sign-in/start?source=<source>` | Start of a sign-in through an identity connector: sets the browser-binding cookie and redirects (302) to the connector's start route | None |
 | GET | `/api/v1/auth/complete?ticket=<ticket>` | Redeems the sign-in ticket in the browser that started the sign-in, creates the session and redirects (302) to the console | None (browser-binding cookie) |
@@ -162,7 +163,8 @@ Success returns HTTP 200 and sets `gpuworks_session` through `Set-Cookie`. Examp
 `token` is the JWT for subsequent requests; `user` contains the user ID, username, and role (`admin` or `user`).
 For a complete request example, see [Set the Address and Log In](api-conventions.md#1-设置地址并登录).
 
-`auth/me` returns current user information and the length a new password must have, in the form `{"id":1,"username":"admin","role":"admin","local_admin":true,"password_policy":{"min_length":8,"max_length":128}}`.
+`auth/me` returns current user information and the length a new password must have, in the form `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128}}`.
+`display_name` is the account's [display name](#显示名), `""` when it has none. `can_set_display_name` says whether the current request can change its own display name with `PUT /api/v1/auth/display-name`: `true` for a login session of an account linked to no external identity; always `false` for a platform API token. The console offers the entry by it alone.
 `local_admin` says whether this request has the plugin host's local administrator floor (see [Installable extensions](../dev/extensions.md#本地管理员兜底)): it is `true` only for a user whose role is `admin`, who is marked a local administrator in the database, and who calls with a login session; a platform API token always reads `false`. It is for display only.
 The Cookie is set to `HttpOnly` and `SameSite=Lax` and stores an opaque session credential, not a JWT.
 When a request includes both Bearer and Cookie credentials, Bearer takes precedence; an invalid Bearer does not fall back to the Cookie.
@@ -273,8 +275,9 @@ The only account is the administrator created at installation by default. Admini
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/users` | Every account of the tenant, disabled and locked ones included: `{items:[{id,username,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`; the fields are described in [the account's state fields](#账号的状态字段) below | Administrator login session |
+| GET | `/api/v1/users` | Every account of the tenant, disabled and locked ones included: `{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`; the fields are described in [the account's state fields](#账号的状态字段) below | Administrator login session |
 | POST | `/api/v1/users/{id}/disable` | Disables the account: deletes all of its sessions, and sign-in, platform tokens and inference API keys are refused. Returns the updated account | Administrator login session |
+| PUT | `/api/v1/users/{id}/display-name` | Sets the account's [display name](#显示名): `{display_name}`, `""` clears it. Administrators and accounts linked to an external identity can be changed too. Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/enable` | Enables the account; its data and keys work again, and a lock stays. Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/lock` | Locks the account: `{reason, until?}`, where `reason` is `admin`, `policy` or `security` and `until` (RFC 3339, optional) is when it unlocks by itself. Deletes all of its sessions; sign-in and platform tokens are refused with `ACCOUNT_LOCKED`, while inference API keys keep working. Locking a locked account replaces the reason and the end and keeps the time the lock started. Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/unlock` | Unlocks the account; an account that is not locked is returned as it is, and a disable stays. Returns the updated account | Administrator login session |
@@ -287,9 +290,9 @@ The only account is the administrator created at installation by default. Admini
 - A missing account (or an id that is not a positive integer) returns `404 USER_NOT_FOUND`; a missing link, or one that belongs to another account, returns `404 EXTERNAL_IDENTITY_NOT_FOUND`.
 - `source` is the identity connector's source name and must match `[a-z][a-z0-9_]{1,31}`; `subject` is the identity source's immutable id, 1 to 256 bytes. A violation returns `400 EXTERNAL_IDENTITY_INVALID`, and a pair that is already linked returns `409 EXTERNAL_IDENTITY_TAKEN`.
 - While the whole server is limited (read-only or locked), disabling an account and removing a link still work: they only take access away. Enabling an account and adding a link give access and are refused as changes (`403 PLATFORM_READ_ONLY` / `PLATFORM_LOCKED`).
-- A missing account, an id that is not a positive integer, or an account of another tenant returns `404 USER_NOT_FOUND` from `lock`, `unlock` and `revoke-api-keys`.
+- A missing account, an id that is not a positive integer, or an account of another tenant returns `404 USER_NOT_FOUND` from `lock`, `unlock`, `revoke-api-keys` and `display-name`.
 - A lock's input: a `reason` outside `admin`, `policy` and `security` (an omitted one included) returns `400 STATE_REASON_INVALID{reason}`; an `until` that is not after now returns `400 ACCOUNT_LOCK_UNTIL_INVALID{until}`; the input is checked before the account.
-- While the whole server is limited, locking an account and revoking all of its keys still work (they only take access away); unlocking gives access and is refused as a change.
+- While the whole server is limited, locking an account and revoking all of its keys still work (they only take access away); unlocking gives access and is refused as a change. Setting a display name (the administrator's and the account's own) is refused as a change.
 - The last local administrator who can sign in (an administrator whose `local_admin` is true, enabled and not locked now) can be neither disabled nor locked; that returns `403 LAST_LOCAL_ADMIN`. The platform keeps one account that can sign in while the identity source is unreachable, and this also keeps an administrator from shutting themselves out. A lock with `until` counts until it ends; a local administrator who already cannot sign in is not on this floor. Disabling or locking an ordinary administrator or a member is unrestricted.
 - Disabling takes effect at once in this process; other cluster members refuse the user's inference API keys within 5 seconds (a cached key's owner is read again every 5 seconds), and its platform tokens at the latest when their cache (1 minute) expires. Sessions are read from the database per request, so they end at once everywhere. Locking deletes the sessions at once too; platform tokens are refused at once in this process and at the latest after 1 minute on other members; a lock leaves the API keys alone. Revoking all keys takes effect at once in this process and on other members at the latest when the API key cache expires.
 - Whether a lock has ended is judged on read, never written: once `until` has passed, the account reads as not locked, `lock` is `null`, and no event is sent; the expired lock stays on the row until the next lock or unlock.
@@ -304,6 +307,7 @@ The server computes an account's state; the console shows it as it is:
 
 | Field | Meaning |
 |---|---|
+| `display_name` | The account's [display name](#显示名), `""` when it has none |
 | `state` | `enabled`, `locked` or `disabled`; an account that is disabled and locked is `disabled` |
 | `lock` | The lock in force `{reason, locked_at, until}` (also given on a disabled account); `null` when there is none or it has ended; an `until` of `null` means until it is unlocked |
 | `api_keys_active` | The number of the account's unrevoked API keys |
@@ -313,8 +317,17 @@ The server computes an account's state; the console shows it as it is:
 When credentials may have leaked, a lock does not stop whoever holds an API key: disable the account, or revoke its keys.
 
 ```json
-{"id":2,"username":"member","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
+{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
 ```
+
+### Display names
+
+A display name is an optional, human-readable name on an account ([ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)). It is not unique and is never used to sign in, find or link an account; wherever the console calls an account by it, the username can be seen too.
+
+- The body is `{"display_name":"…"}`; an unknown field returns 400. Surrounding white space is removed first; what is left must be valid UTF-8 of at most 128 characters without control characters, otherwise (an omitted or `null` `display_name` included) the answer is `400 DISPLAY_NAME_INVALID` with the param `max` (128). Empty after the white space is removed clears it. The input is checked before the account.
+- Three sources write it: an administrator with `PUT /api/v1/users/{id}/display-name`; an identity connector from the identity source's profile when it creates an account and at directory sync (never an administrator's, see [installable extensions](../dev/extensions.md#身份连接器)); an account linked to no external identity changes its own with `PUT /api/v1/auth/display-name`.
+- An account linked to an external identity that changes its own display name gets `403 DISPLAY_NAME_SET_BY_IDENTITY_SOURCE`: the identity source decides it, and the next sync would write over it; an administrator can still change it.
+- Each change writes an `account changed` log line with `action` `display_name`, without the new or the old value.
 
 ## Nodes (Node Connection)
 
@@ -2662,7 +2675,7 @@ The role ceiling decides which actions a caller may perform: an administrator in
 
 An extension compiled into the server can push action restrictions (the pushed table `actions.restrictions`), narrowing the role ceiling per tenant and per account: an account's effective actions are the ceiling ∩ its tenant's row ∩ its own row, no row leaves the ceiling, and several extensions' rows for the same key intersect. A restricted action is answered `403 ACTION_NOT_ALLOWED` (with `params.extension` on an extension route); a missing level is still answered `ADMINISTRATOR_REQUIRED` first. Platform administrators and the local administrator are not bound by restrictions. Restrictions apply alike to sessions, platform tokens, the assistant's and MCP's reads, and the API key on the `/v1` batch routes; the console manifest's `actions` are the core actions the caller may perform now.
 
-The routes without an action are a closed list: routes outside management authentication (sign-in and its options, `readyz`, `GET /api/v1/branding`, the kube and slurm routes reached with an enrollment token, the agent connection, the install script, the `/v1/*` inference endpoints and the console files), the account's own routes (`auth/me`, `auth/activity`, `auth/password`, reading notices and marking them read, `console/manifest`, `healthz`, `events`) and static dictionaries (`engines`, `accelerator-vendors`). A route with method `*` is mounted for every method. The `/v1` batch routes apply the same actions to the account that owns the API key. A few actions have no route of their own; a handler checks them on part of a request: `batches.read_all` (seeing everyone's batches), `apikeys.manage_all` (seeing and managing everyone's keys), `priority_classes.assign` for binding a priority class when creating a key or choosing one for a benchmark, and `images.manage` for a local image import.
+The routes without an action are a closed list: routes outside management authentication (sign-in and its options, `readyz`, `GET /api/v1/branding`, the kube and slurm routes reached with an enrollment token, the agent connection, the install script, the `/v1/*` inference endpoints and the console files), the account's own routes (`auth/me`, `auth/activity`, `auth/password`, `auth/display-name`, reading notices and marking them read, `console/manifest`, `healthz`, `events`) and static dictionaries (`engines`, `accelerator-vendors`). A route with method `*` is mounted for every method. The `/v1` batch routes apply the same actions to the account that owns the API key. A few actions have no route of their own; a handler checks them on part of a request: `batches.read_all` (seeing everyone's batches), `apikeys.manage_all` (seeing and managing everyone's keys), `priority_classes.assign` for binding a priority class when creating a key or choosing one for a benchmark, and `images.manage` for a local image import.
 
 <!-- route-actions:begin (make api-docs) -->
 
@@ -3071,6 +3084,7 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/usage-report/preview` | `server.configure` | platform | administrator |
 | GET | `/api/v1/users` | `users.read` | tenant | administrator |
 | POST | `/api/v1/users/{id}/disable` | `users.manage` | tenant | administrator |
+| PUT | `/api/v1/users/{id}/display-name` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/enable` | `users.manage` | tenant | administrator |
 | GET | `/api/v1/users/{id}/identities` | `users.read` | tenant | administrator |
 | POST | `/api/v1/users/{id}/identities` | `users.manage` | tenant | administrator |
@@ -3154,14 +3168,15 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 06631f83b0adb24ba6491245dfef917f9c19764c2234cf226cb743c253e3a8c2 ### Nodes and Deployments: Pages, Filters, and Sorting -->
 <!-- translation-source-sha256: 3a990cb6219fe5d15c8f631f81f18a31ff63f7285c6fc31f992cf4bdd9907095 ### Real-Time Event Streams and Response Compression -->
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
-<!-- translation-source-sha256: f868194ef6ff2a8ff6ba8e327e5551ba8ee183645c769957e7a4bfe0290bb8d7 ## Auth -->
-<!-- translation-source-sha256: 97389f7d1985efff8ce3f4e324fba2464402234428a5625e35df47a7f8be50f8 ### Login Request and Response -->
+<!-- translation-source-sha256: cb73c4ecb9ba1ffef8c69ff979dce6281481b2d2111c4448bd796ff162e7cabf ## Auth -->
+<!-- translation-source-sha256: aac88678af4e0d831bfd8b6ce8d330bb45e337384b9bb828fe2584f1aee96b5a ### Login Request and Response -->
 <!-- translation-source-sha256: 67a09157b855130303f88d08cde70c43be4dd9a65bd1be23f088a4b50dc923b3 ### Signing In Through an Identity Connector -->
 <!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
 <!-- translation-source-sha256: 4f24046394287003a95a81b5d7b605a18db5d078df0730acf40fa6c3b5e4a56a ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
-<!-- translation-source-sha256: b06c1f8c051ed5eb44f58b949dd028206f5013fba48775dc9e6a2e6428294cf8 ## Accounts (Accounts and External Identities) -->
-<!-- translation-source-sha256: a9eed19ac58c51821dc79fdeaa73e7daebca75766711c0d5bb5053fd22140e9e ### The account's state fields -->
+<!-- translation-source-sha256: 4d1df4e553c59c48b577891e99121ef4c2ca1ba830c9a21f11b0e575c9c0e291 ## Accounts (Accounts and External Identities) -->
+<!-- translation-source-sha256: 3b546dd1d3ee4838dadc68530d51d620249ae99b0e7294f45e09038a3f926078 ### The account's state fields -->
+<!-- translation-source-sha256: d7b8c565993febbdb2a8ad2f3dfa244ca866e8e352f32a3ddd2436db4cd1fadb ### Display names -->
 <!-- translation-source-sha256: 667ad26e77dabe61700d13ca8dd75133de3fd37133fd0e0a88a53fd27dcd1da4 ## Nodes (Node Connection) -->
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 <!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
@@ -3247,7 +3262,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->
 <!-- translation-source-sha256: 8a1b0e13181e654ec8984d8ae90e98530bb1a0b64ca4de1d882899bb9fd32010 ### Console Endpoints `/api/v1/batches` -->
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
-<!-- translation-source-sha256: 8a949bb95244181daced7a8cf9860b2d4320a66798290f342893a787f18f7b44 ## Route Actions -->
+<!-- translation-source-sha256: eec7d03dc18f811e41c1cfee893a8835864e0a102eb61b25c786419e5276d1b1 ## Route Actions -->
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 <!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
 <!-- translation-source-sha256: b6ae6798392a75e038328c749697e8273e0bae62d4962c4b50044c6dff9ce297 ### Console manifest and extension routes -->

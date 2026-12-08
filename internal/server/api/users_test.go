@@ -399,9 +399,9 @@ func TestAccountsWireJSON(t *testing.T) {
 	// The only local administrator who can sign in can be neither disabled
 	// nor locked; the member can be both.
 	want := `{"items":[` +
-		`{"id":1,"username":"admin","role":"admin","local_admin":true,"disabled":false,"disabled_at":null,"state":"enabled","lock":null,"api_keys_active":0,"api_keys_usable":true,` +
+		`{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"disabled":false,"disabled_at":null,"state":"enabled","lock":null,"api_keys_active":0,"api_keys_usable":true,` +
 		`"actions":{"can_lock":false,"can_unlock":false,"can_disable":false,"can_enable":false,"can_revoke_api_keys":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"},` +
-		`{"id":2,"username":"member","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"enabled","lock":null,"api_keys_active":0,"api_keys_usable":true,` +
+		`{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"enabled","lock":null,"api_keys_active":0,"api_keys_usable":true,` +
 		`"actions":{"can_lock":true,"can_unlock":false,"can_disable":true,"can_enable":false,"can_revoke_api_keys":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}` +
 		`],"total":2}`
 	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != want {
@@ -416,14 +416,14 @@ func TestAccountsWireJSON(t *testing.T) {
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &disabled) != nil {
 		t.Fatalf("disable = %d %s", rec.Code, rec.Body)
 	}
-	if len(disabled) != 13 || disabled["disabled"] != true || disabled["disabled_at"] == nil || disabled["local_admin"] != false ||
+	if len(disabled) != 14 || disabled["disabled"] != true || disabled["disabled_at"] == nil || disabled["local_admin"] != false ||
 		disabled["state"] != "disabled" || disabled["api_keys_usable"] != false {
 		t.Fatalf("disable body = %s", rec.Body)
 	}
 	assertNoSecret(t, rec.Body.String())
 	fixAccountTimes(t, rig)
 	rec = rig.do(rig.session, http.MethodGet, "/api/v1/users", "")
-	wantDisabled := `{"id":2,"username":"member","role":"user","local_admin":false,"disabled":true,"disabled_at":"2026-11-03T10:00:00Z","state":"disabled","lock":null,"api_keys_active":0,"api_keys_usable":false,` +
+	wantDisabled := `{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":true,"disabled_at":"2026-11-03T10:00:00Z","state":"disabled","lock":null,"api_keys_active":0,"api_keys_usable":false,` +
 		`"actions":{"can_lock":true,"can_unlock":false,"can_disable":false,"can_enable":true,"can_revoke_api_keys":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}`
 	if !strings.Contains(rec.Body.String(), wantDisabled) {
 		t.Fatalf("listed disabled account:\n got: %s\nwant item: %s", rec.Body, wantDisabled)
@@ -435,7 +435,7 @@ func TestAccountsWireJSON(t *testing.T) {
 		t.Fatalf("enable = %d %s", rec.Code, rec.Body)
 	}
 	var enabled map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &enabled); err != nil || len(enabled) != 13 ||
+	if err := json.Unmarshal(rec.Body.Bytes(), &enabled); err != nil || len(enabled) != 14 ||
 		enabled["disabled"] != false || enabled["disabled_at"] != nil {
 		t.Fatalf("enable body = %s", rec.Body)
 	}
