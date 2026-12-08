@@ -61,6 +61,11 @@ func (w *world) rows() []row {
 		w.rowReadiness(),
 		w.rowSSHKey(),
 		w.rowPlugins(),
+		// The rotated node's own streams and the console's event stream,
+		// opened last so they are open when the rotation starts.
+		w.rowTerminal(),
+		w.rowLogtail(),
+		w.rowEventStream(),
 		// Last, so that its run is in flight when the rotation starts.
 		w.rowBenchmark(),
 	}
