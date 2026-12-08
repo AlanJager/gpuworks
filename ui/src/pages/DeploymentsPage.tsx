@@ -1,4 +1,5 @@
 import { Button as DialogButton } from "../components/ui/button";
+import { Tooltip as FieldTooltip } from "../components/ui/tooltip";
 import { Checkbox } from "../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
 import { Notice } from "../ui-kit/Notice";
@@ -81,6 +82,11 @@ function asleepActionHint(d: DeploymentListItem, t: (key: string) => string): st
     default:
       return t("page.runtimeUnavailable");
   }
+}
+
+function deploymentField(value: string | undefined, fallback: string, className = "block truncate") {
+  const text = <span className={className}>{value || fallback}</span>;
+  return value ? <FieldTooltip content={value} className="max-w-80 break-all">{text}</FieldTooltip> : text;
 }
 
 export default function DeploymentsPage() {
@@ -218,12 +224,23 @@ export default function DeploymentsPage() {
         </>;
       },
     },
-    { key: "model", title: t("page.column.model"), width: 220, serverSort: true, render: (_: unknown, d: DeploymentListItem) => d.model_name || "—" },
+    {
+      key: "model",
+      title: t("page.column.model"),
+      width: 220,
+      serverSort: true,
+      render: (_: unknown, d: DeploymentListItem) => deploymentField(d.model_name, "—"),
+    },
     {
       key: "runtime",
       title: t("page.column.runtime"),
       width: 220,
-      render: (_: unknown, d: DeploymentListItem) => <><span>{d.engine || "—"}</span><Typography.Text type="secondary" className="resource-table-sub">{d.image || t("page.autoImage")}</Typography.Text></>,
+      render: (_: unknown, d: DeploymentListItem) => (
+        <>
+          {deploymentField(d.engine, "—")}
+          {deploymentField(d.image, t("page.autoImage"), "resource-table-sub")}
+        </>
+      ),
     },
     {
       key: "node",
