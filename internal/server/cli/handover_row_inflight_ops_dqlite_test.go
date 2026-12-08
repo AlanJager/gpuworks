@@ -62,12 +62,25 @@ func (c *handoverCluster) sleepOutstanding(id uint) error {
 // left between, failed, or with a second instance.
 func (c *handoverCluster) sleepAcrossTheEvent(t *testing.T) func(t *testing.T) error {
 	id := c.sleeper(t)
+	// A check an earlier event cut short can leave the instance asleep or
+	// an order of its own outstanding; this order starts from awake.
+	if inst := c.onlyInstance(t, id); inst.SleepLevel != 0 || inst.DesiredSleep != 0 {
+		t.Logf("C3 in flight: the sleeper is at level %d (asked for %d); waking it first", inst.SleepLevel, inst.DesiredSleep)
+		if err := c.sleepLevel(id, "wake", 0); err != nil {
+			t.Fatalf("C3 in flight: wake the sleeper before ordering its sleep: %v", err)
+		}
+	}
 	inst := c.onlyInstance(t, id)
 	c.engineDebug(t, inst, "sleep-delay", sleepHeld)
 	ordered := make(chan error, 1)
 	go func() {
-		ordered <- c.tryOn(c.live()[0], http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/sleep", id), nil, 0, nil)
+		// A member that came back with the last event may not serve yet.
+		ordered <- c.retryUnavailable(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/sleep", id), nil, 0, nil, time.Minute)
 	}()
+	// The work begun after this waits for the order to be recorded, so
+	// at the event the order is in flight and not still being sent.
+	for deadline := time.Now().Add(time.Minute); len(ordered) == 0 && c.sleepOutstanding(id) != nil && time.Now().Before(deadline); time.Sleep(time.Second) {
+	}
 	c.arm("C3 in flight", func() (string, error) { return "the sleep is ordered and not yet reported", c.sleepOutstanding(id) })
 	return func(t *testing.T) error {
 		order := <-ordered

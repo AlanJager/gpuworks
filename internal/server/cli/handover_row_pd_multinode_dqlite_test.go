@@ -90,7 +90,9 @@ func (c *handoverCluster) standing(t *testing.T, row standingRow, key string) pr
 			// A check that failed before deleting it still deletes it, so
 			// the next event's fleet is the kept one.
 			if !deleted {
-				_ = c.try(http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", dep.ID), nil, 0, nil)
+				if err := c.deleteDeployment(t, dep.ID); err != nil {
+					t.Logf("%s: clean up deployment %d: %v", row.row, dep.ID, err)
+				}
 			}
 			delete(c.extra, dep.ID)
 		}()
@@ -100,7 +102,7 @@ func (c *handoverCluster) standing(t *testing.T, row standingRow, key string) pr
 		if err := c.retryChat(key, fresh, time.Minute); err != nil {
 			return fmt.Errorf("the deployment created after the event: %w", err)
 		}
-		if err := c.try(http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", dep.ID), nil, 0, nil); err != nil {
+		if err := c.deleteDeployment(t, dep.ID); err != nil {
 			return fmt.Errorf("delete the %s deployment created after the event: %w", row.row, err)
 		}
 		deleted = true
@@ -296,4 +298,19 @@ func (c *handoverCluster) multiNodeRow(t *testing.T, model uint) standingRow {
 				"placement": map[string]any{"tp": 1, "pp": 2}}
 		},
 	}
+}
+
+// deleteDeployment deletes deployment id, sending the request again for a
+// minute while every member answers 503 (a member still starting, or one
+// whose database connection broke under it). Each such answer is logged,
+// so a run's log keeps what the members said.
+func (c *handoverCluster) deleteDeployment(t *testing.T, id uint) error {
+	t.Helper()
+	path := fmt.Sprintf("/api/v1/deployments/%d", id)
+	err := c.try(http.MethodDelete, path, nil, 0, nil)
+	if err == nil || !onlyAnswered(err, http.StatusServiceUnavailable) {
+		return err
+	}
+	t.Logf("deleting deployment %d: every member answered 503, sending it again: %v", id, err)
+	return c.retryUnavailable(http.MethodDelete, path, nil, 0, nil, time.Minute)
 }

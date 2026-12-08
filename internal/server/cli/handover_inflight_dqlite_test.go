@@ -147,6 +147,9 @@ func inflightRows(c *handoverCluster) []string {
 	return rows
 }
 
+// copyBytes is the size of the archive the image copy streams between nodes.
+const copyBytes = 240 << 10
+
 // imageSyncAcrossTheEvent seeds an image on the first node from an archive
 // site and starts copying it to the second at a rate that keeps the copy
 // going through the event; the check requires the second node to end with
@@ -186,6 +189,9 @@ func (c *handoverCluster) imageSyncAcrossTheEvent(t *testing.T) func(t *testing.
 		return n
 	}
 	seeded := gets()
+	// The source's saved archive is copyBytes long, so at 2 KiB/s the copy
+	// runs about two minutes: through the work begun after it and the event.
+	src.driver.InjectSavedImageSize(copyBytes)
 	c.api(t, http.MethodPost, path(dst.uuid), map[string]any{"source_node": src.uuid, "rate_limit_kib_s": 2}, http.StatusAccepted, nil)
 	accepted := time.Now()
 	c.arm("C8", func() (string, error) {
