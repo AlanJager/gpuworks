@@ -18,7 +18,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -88,6 +87,9 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 	verifiedPeers := make([]store.ClusterTransportMember, 0, len(members)-1)
 	publishedMajority := false
 	installedPeers := 0
+	// attempted is how many verified peers the last refused publication
+	// attempt had, and attemptErr its refusal.
+	attempted, attemptErr := -1, error(nil)
 	publishAndInstall := func() error {
 		if !publishedMajority {
 			// The planning cache can be empty after a restart or failed repair. Only
@@ -190,12 +192,21 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 		// Hand the verified majority to consumers before a remaining peer can
 		// stall or refuse replication; its later failure is still returned.
 		if 1+len(verifiedPeers) > len(members)/2 {
-			if err := publishAndInstall(); err != nil {
+			err := publishAndInstall()
+			attempted, attemptErr = len(verifiedPeers), err
+			// A majority without the database leader is not yet enough
+			// (ADR 0095 decision 15); a member still to come may be the
+			// leader.
+			if err != nil && !errors.Is(err, store.ErrMaterialManifestNoMajority) {
 				return err
 			}
 		}
 	}
 	if !publishedMajority {
+		if attempted == len(verifiedPeers) {
+			// Nobody verified since the last refused attempt.
+			return namingSilentMaterialMembers(attemptErr, silent)
+		}
 		return namingSilentMaterialMembers(publishAndInstall(), silent)
 	}
 	return nil
@@ -207,63 +218,6 @@ func shouldMaterializeManifest(force bool, installedDigest, currentDigest string
 
 func materialInstallationDue(now, lastInstall time.Time, interval time.Duration, sameMembers bool) bool {
 	return !sameMembers || lastInstall.IsZero() || now.Before(lastInstall) || now.Sub(lastInstall) >= 15*interval
-}
-
-func materialSenderMembers(ctx context.Context, st *store.Store, bundle *enrollmentBundle) (uint64, string, store.ClusterIdentity, []store.ClusterTransportMember, error) {
-	var expected store.ClusterIdentity
-	if st == nil || bundle == nil || !bundle.hasCertificate() || bundle.trust == nil {
-		return 0, "", expected, nil, errors.New("material replication requires a local member identity")
-	}
-	route, ok := st.ClusterSessionRoute()
-	if !ok {
-		return 0, "", expected, nil, errors.New("material replication requires the local live member")
-	}
-	leaf := bundle.leaf()
-	if leaf == nil {
-		return 0, "", expected, nil, errors.New("material replication requires a parsed local certificate")
-	}
-	localKey, err := bundle.trust.VerifyMember(leaf, time.Now().UTC())
-	if err != nil {
-		return 0, "", expected, nil, err
-	}
-	expected = store.ClusterIdentity{ClusterID: bundle.info.ClusterID, CAFingerprint: bundle.info.CAFingerprint, Protocol: bundle.info.Protocol}
-	_, members, err := st.GrantClusterMembership(ctx, expected, localKey)
-	if err != nil {
-		return 0, "", expected, nil, err
-	}
-	self := false
-	for _, member := range members {
-		if member.ID == route.ID {
-			self = member.KeyFingerprint == localKey
-			break
-		}
-	}
-	if !self {
-		return 0, "", expected, nil, errors.New("local material sender differs from live membership")
-	}
-	return route.ID, localKey, expected, members, nil
-}
-
-// A source must publish its own HTTPS origin through the authenticated member
-// route before another member can use it for a pinned fresh-byte read.
-func registerOwnMaterialOrigin(ctx context.Context, bundle *enrollmentBundle, localKey string) error {
-	if bundle == nil || bundle.dataDir == "" || bundle.info.PublicURL == "" || localKey == "" {
-		return errors.New("material source has no local HTTPS identity")
-	}
-	client, err := enrollment.NewClient(bundle.info.PublicURL+"/api/v1/cluster/enrollment/certificate", bundle.info.ClusterID, bundle.info.CAFingerprint, bundle.info.Protocol)
-	if err != nil {
-		return err
-	}
-	defer client.Close()
-	certificate, err := os.ReadFile(filepath.Join(bundle.dataDir, enrollmentDirectory, "server.pem"))
-	if err != nil {
-		return err
-	}
-	key, err := os.ReadFile(filepath.Join(bundle.dataDir, enrollmentDirectory, "server.key"))
-	if err != nil {
-		return err
-	}
-	return client.RegisterClusterEnrollmentOrigin(ctx, certificate, key, bundle.info.PublicURL, localKey)
 }
 
 // ensureRemoteMaterialReplica uses a receipt only as a hint. A fresh pinned
