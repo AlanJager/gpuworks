@@ -513,14 +513,22 @@ func TestCreateRefusesADeploymentNoNodeCouldEverFit(t *testing.T) {
 	if status, body := create("small-pool", "auto-small", `{"gpuworks.ai/node":["auto-small"],"gpuworks.ai/gpu-model":["A100"]}`); status != http.StatusBadRequest || !strings.Contains(body, ErrorDeploymentNeverFits) {
 		t.Fatalf("small-card pool create = %d %s", status, body)
 	}
-	// A create names its node - automatic placement names the one its
-	// evaluation picked - and one that names none, or a node that does not
-	// exist, is told which field is wrong.
-	for _, node := range []string{"", "ghost"} {
-		status, body := create("no-node", node, `{}`)
-		if status != http.StatusBadRequest || !strings.Contains(body, `"code":"`+ErrorFieldInvalid+`"`) || !strings.Contains(body, `"field":"node_uuid"`) {
-			t.Fatalf("create naming node %q = %d %s", node, status, body)
-		}
+	// A create that names a node that does not exist is told which field is
+	// wrong; one that names none and states no mode is placed by the server
+	// (defaultPlacementMode), on a card it fits.
+	if status, body := create("ghost-node", "ghost", `{}`); status != http.StatusBadRequest || !strings.Contains(body, `"code":"`+ErrorFieldInvalid+`"`) || !strings.Contains(body, `"field":"node_uuid"`) {
+		t.Fatalf("create naming node ghost = %d %s", status, body)
+	}
+	status, body := create("no-node", "", `{}`)
+	var placed struct {
+		ID uint `json:"id"`
+	}
+	if status != http.StatusCreated || strings.Contains(body, `"node_uuid":"auto-small"`) || json.Unmarshal([]byte(body), &placed) != nil {
+		t.Fatalf("create naming no node = %d %s, want it placed on a card it fits", status, body)
+	}
+	// It holds the model's served name the cases below create under.
+	if err := st.DeleteDeployment(placed.ID); err != nil {
+		t.Fatal(err)
 	}
 	// The 80 GiB card, fully taken by another instance right now: it waits.
 	big, err := st.NodeByUUID("auto-big")

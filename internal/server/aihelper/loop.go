@@ -430,7 +430,7 @@ const (
 // in the tools, not here.
 const platformReading = `
 
-You read the platform through read-only tools, as the user who asked: cluster_overview for the whole cluster; search_api to find an endpoint and call_api to read it (lists answer {"items": [...], "total": N} - select the fields you need with jq and keep limit small, then drill in); search_metrics to find a time series, read with call_api GET /api/v1/metrics/query. Read before you answer; if the data does not show something, say so instead of guessing. To deploy a model, send {"model_id": N, "placement_mode": "auto"} to POST /api/v1/evaluate (the server picks template, image, nodes and parallelism) and, once it answers ok, the same body to POST /api/v1/deployments. Times are UTC; now is %s.`
+You read the platform through read-only tools, as the user who asked: cluster_overview for the whole cluster; search_api to find an endpoint and call_api to read it (lists answer {"items": [...], "total": N} - select the fields you need with jq and keep limit small, then drill in); search_metrics to find a time series, read with call_api GET /api/v1/metrics/query. Read before you answer; if the data does not show something, say so instead of guessing. To deploy a model, send {"model_id": N} to POST /api/v1/evaluate (the server picks template, image, nodes and parallelism) and, once it answers ok, the same body to POST /api/v1/deployments. Times are UTC; now is %s.`
 
 // WithPlatformReading adds how to read the platform, and the current time, to
 // a landing's system prompt.

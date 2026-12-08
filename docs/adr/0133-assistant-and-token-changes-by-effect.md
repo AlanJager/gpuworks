@@ -31,7 +31,7 @@ AI 助手一直只读：模型经提问者身份读平台 API（`call_api`），
 7. **MCP**：令牌范围达到 `recoverable` 时才列出 `change_api`，标注 `readOnlyHint: false, destructiveHint: true`，由 MCP 客户端按自己的规则确认。server 不再另设确认，令牌范围在每个请求的中间件处把关。用户愿意时，用 `write` 令牌经 MCP 删除也可以。
 8. **审计**：每次非预演的写请求记 slog `ai api write`（用户、方法、路由、影响等级、状态）；`ai answer` 记录模式、确认执行与待确认的条数。不新增表。
 
-9. **提示只在需要时给，不常驻上下文**。复杂的写接口靠三层：API 参考里少数接口那一行的开头写两三句**要点**（模型从 `search_api` 读到，结果只显示前 600 字），由测试核对要点里的字段与最小请求（`TestDeployKeyPointsHoldForTheRoute`）；请求体有未知键时，`REQUEST_FIELD_UNKNOWN` 带上 `params.accepted` 与 `params.did_you_mean`（修订 [ADR 0114](0114-management-request-body-contract.md) 的报文，所有调用方受益）；助手的请求被 400 拒绝时，工具结果附上该接口请求体的键与 JSON 类型，由处理函数实际解码的类型反射得到、不另维护，同一回答里每个接口只附一次。系统提示只多一句部署的做法。
+9. **提示只在需要时给，不常驻上下文**。复杂的写接口靠三层：API 参考里少数接口那一行的开头写两三句**要点**（模型从 `search_api` 读到，结果只显示前 600 字），由测试核对要点里的字段与最小请求（`TestDeployKeyPointsHoldForTheRoute`）。为让最小请求 `{"model_id": N}` 预演与创建一致，单机的创建与评估请求不写 `placement_mode` 且不指定节点时按自动放置（此前这样的请求评估能预览、创建却要求 `node_uuid`）；多机仍须写明；请求体有未知键时，`REQUEST_FIELD_UNKNOWN` 带上 `params.accepted` 与 `params.did_you_mean`（修订 [ADR 0114](0114-management-request-body-contract.md) 的报文，所有调用方受益）；助手的请求被 400 拒绝时，工具结果附上该接口请求体的键与 JSON 类型，由处理函数实际解码的类型反射得到、不另维护，同一回答里每个接口只附一次。系统提示只多一句部署的做法。
 
 ## 取舍
 

@@ -37,6 +37,7 @@ const evaluateSchemaVersion = 1
 // show beside a field is a field error in the preview (OK false); an error is
 // returned only when nothing about the draft can be previewed.
 func (s *Service) Evaluate(ctx context.Context, evaluateReq dto.EvaluateRequest) (dto.EvaluateResponse, error) {
+	defaultPlacementMode(&evaluateReq.DeployRequest)
 	out := &evaluation{}
 	s.evaluate(ctx, out, evaluateReq)
 	if out.err != nil {

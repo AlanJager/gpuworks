@@ -142,8 +142,7 @@ func TestAssistantRequestRefusedWith400CarriesTheBodyShape(t *testing.T) {
 }
 
 // The key points the API reference gives for creating a deployment name real
-// fields, and the least request they state - {"model_id": N, "placement_mode":
-// "auto"} - previews ok
+// fields, and the least request they state - {"model_id": N} - previews ok
 // and creates: the hint the assistant reads cannot drift from the route.
 func TestDeployKeyPointsHoldForTheRoute(t *testing.T) {
 	data, err := os.ReadFile("../../../docs/reference/api.md")
@@ -158,7 +157,7 @@ func TestDeployKeyPointsHoldForTheRoute(t *testing.T) {
 		}
 	}
 	fields := jsonFieldsOf(reflect.TypeFor[dto.DeployRequest]())
-	for _, key := range []string{"model_id", "placement_mode", "template_id", "template_spec_name"} {
+	for _, key := range []string{"model_id", "template_id", "template_spec_name"} {
 		if _, ok := fields[key]; !ok || !strings.Contains(row, `"`+key+`"`) && !strings.Contains(row, "`"+key+"`") {
 			t.Errorf("key point %s: field %v, in the reference row %v", key, ok, strings.Contains(row, key))
 		}
@@ -166,12 +165,12 @@ func TestDeployKeyPointsHoldForTheRoute(t *testing.T) {
 	if _, ok := fields["spec_name"]; ok {
 		t.Error("spec_name is a field after all; the key point warns against it")
 	}
-	if !strings.Contains(row, `{"model_id": N, "placement_mode": "auto"}`) || strings.Index(row, "**要点**") > 200 {
+	if !strings.Contains(row, `{"model_id": N}`) || strings.Index(row, "**要点**") > 200 {
 		t.Fatalf("the key points must lead the row (search results show its first 600 characters): %.300s", row)
 	}
 
 	h, st := automaticPlacementFixture(t)
-	body := fmt.Sprintf(`{"model_id":%d,"placement_mode":"auto"}`, automaticPlacementModel(t, st))
+	body := fmt.Sprintf(`{"model_id":%d}`, automaticPlacementModel(t, st))
 	evaluated := httptest.NewRecorder()
 	h.evaluate(evaluated, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	var preview dto.EvaluateResponse
@@ -182,5 +181,29 @@ func TestDeployKeyPointsHoldForTheRoute(t *testing.T) {
 	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create %s = %d %s", body, created.Code, created.Body)
+	}
+}
+
+// A create that states no placement_mode and names no node is placed by the
+// server, as its evaluation always was; one that names its node is placed
+// there, as before.
+func TestCreateWithoutAPlacementModeLeavesTheNodeToTheServer(t *testing.T) {
+	h, st := automaticPlacementFixture(t)
+	modelID := automaticPlacementModel(t, st)
+	create := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
+		return rec
+	}
+	if rec := create(fmt.Sprintf(`{"name":"picked","model_id":%d}`, modelID)); rec.Code != http.StatusCreated {
+		t.Fatalf("no mode, no node = %d %s", rec.Code, rec.Body)
+	}
+	if rec := create(fmt.Sprintf(`{"name":"named","model_id":%d,"node_uuid":"no-such-node"}`, modelID)); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), "node_uuid must name an existing node") {
+		t.Fatalf("a named node is still the request's choice: %d %s", rec.Code, rec.Body)
+	}
+	deps, err := st.ListDeployments()
+	if err != nil || len(deps) != 1 || deps[0].Name != "picked" {
+		t.Fatalf("deployments = %+v %v", deps, err)
 	}
 }
