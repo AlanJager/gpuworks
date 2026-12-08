@@ -169,7 +169,8 @@ func (w *world) addNodes() {
 		return fakehandler.New(fakehandler.Options{Model: inst.Model, ResponseText: "steady answer", PromptTokens: 4, CompletionTokens: 2,
 			StreamChunks: streamChunks, TPOTDelay: chunkDelay})
 	})
-	w.nodes[rotatedNode] = w.env.AddNode(rotatedNode, testenv.WithGPUs(4, gpu), testenv.WithDriverName("docker"))
+	// The rotated node's last card is the C13 pair's alone (residencyCard).
+	w.nodes[rotatedNode] = w.env.AddNode(rotatedNode, testenv.WithGPUs(residencyCard+1, gpu), testenv.WithDriverName("docker"))
 	w.nodes[peerNode] = w.env.AddNode(peerNode, testenv.WithGPUs(2, gpu), testenv.WithDriverName("docker"))
 	w.nodes[pdNode] = w.env.AddNode(pdNode, testenv.WithGPUs(4, gpu), testenv.WithDriverName("docker"))
 	w.nodes[rank0Node] = w.env.AddNode(rank0Node, testenv.WithGPUs(2, gpu), testenv.WithDriverName("docker"), testenv.WithManagementAddress(rank0Addr))
