@@ -1058,6 +1058,14 @@ Accounts have an optional display name `users.display_name`: not unique and neve
 
 **Status** Proposed
 
+## ADR 0136
+
+Accounts of non-default tenants are managed by core routes (create, set the role, reset the password), and a platform administrator acts in any tenant with `?tenant_id=` on `/users…`; the sign-in page finds the tenant by the path slug, and the tenant of the connector's ticket decides where a sign-in lands; tenants are disabled, never deleted, and the slug never changes; `host.accounts` only grows; extension routes are platform scope until they declare one; the three checks of 0094 decision 7.4: maintenance commands check markers, standalone stores compare the `tenancy` version (`DATA_FILE_AHEAD_OF_DATABASE`), and binary switches refuse releases before v26.12.0 with `SERVER_RELEASE_TOO_OLD_FOR_DATA`; revises three items of 0094 decisions 8 and 9
+
+[Decision record](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
+
+**Status** Accepted, not yet implemented
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1327,5 +1335,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
+
+<!-- translation-source-sha256: 41842060cb9878c481661a5ac7f0207b8884052b522fa7c9f6b2116a64fbf1f1 ## ADR 0136 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

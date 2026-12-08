@@ -1058,6 +1058,14 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 **状态** 提议中
 
+## ADR 0136
+
+非默认租户的账号由核心路由管理（建号、设角色、重置密码），平台管理员在 `/users…` 上用 `?tenant_id=` 作用于各租户；登录页按路径 slug 确定租户，落点由连接器工单的租户决定；租户只停用不删除，slug 不可改；`host.accounts` 只增不改；扩展路由在声明范围之前一律是平台范围；0094 决策 7.4 的三条检查：维护命令查标记、独立库按 `tenancy` 版本比较（`DATA_FILE_AHEAD_OF_DATABASE`）、换二进制用 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝 v26.12.0 之前；修订 0094 决策 8、9 的三处
+
+[决策原文](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
+
+**状态** 已接受，尚未实施
+
 ## 编号沿革
 
 说明：0012–0014 原分别与 0004、0004、0006 撞号，2026-09-03 整理时按创建顺序重新编号；历史提交信息与 MR 描述中的旧编号不再准确。原 0024（节点网络对象）同理，因与数据面 lane 的 0024 撞号，2026-09-30 改为 0030；此前引用「ADR 0024」指网络对象的文字已随之更新，`CLAUDE.md` 与 `todo.md` 中的「ADR 0024」指数据面 lane。
