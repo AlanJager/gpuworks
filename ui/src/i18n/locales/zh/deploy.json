@@ -159,7 +159,7 @@
     "ENV_IGNORED": "{{key}} 用于选卡，而选卡由平台决定：这一项会被忽略，容器只看到授予它的卡。",
     "ENV_VENDOR_RUNTIME_OPTION": "{{key}} 从节点管理员为厂商容器运行时准备的配置里选择，请确认节点上有对应配置。",
     "ENV_PARTITION_LIMIT_IGNORED": "{{key}} 是 GPU 切片库读取的限额设置，而切片的限额由平台决定：这一项会被忽略，切片按本部署的显存上限运行。",
-    "DOCKER_ARG_ANNOTATION": "{{arg}} 把注解交给容器运行时，有的运行时会按注解交出平台没有授予的设备。仅在镜像确实需要时保留。",
+    "DOCKER_ARG_ANNOTATION": "{{arg}} 把注解交给容器运行时，运行时可能据此改变容器的行为。仅在镜像确实需要时保留。",
     "IMAGE_DRIVER_TOO_OLD": "节点的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像在该节点上无法启动。请把节点驱动升级到 {{minimum_driver}} 或更高版本，或更换节点。",
     "CONTAINER_MEMORY_LIMIT_TIGHT": "内存上限 {{limit_gib}} GiB 在引擎整块写入的内存之外余量很少。{{want_gib}} GiB 才能同时容下 NCCL 用的共享内存与引擎进程。",
     "CONTAINER_CPU_LIMIT_BELOW_ENGINE_NEED": "CPU 上限 {{limit_cores}} 核低于 API server、DP 和 GPU 工作线程需要的 {{required_cores}} 核。引擎能启动，但会变慢。"

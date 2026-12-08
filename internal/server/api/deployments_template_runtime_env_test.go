@@ -14,8 +14,9 @@ import (
 )
 
 // What a template states among the environment keys a vendor's runtime
-// reads, and an --annotation among its docker args, is the template's (ADR
-// 0129 decisions 1, 2 and 8): with the security setting at its default
+// reads, and an --annotation among its docker args (one asking for CDI
+// devices is host access), is the template's (ADR 0129 decisions 1, 2 and
+// 8): with the security setting at its default
 // (off), a deployment from it is accepted and every key is warned about;
 // the same device switch and platform-owned key in the deployment's own
 // env are refused.
@@ -40,7 +41,7 @@ func TestTemplateRuntimeEnvIsWarnedAndTheSameOwnEnvRefused(t *testing.T) {
 	}
 	if err := st.ReconcileInferenceCatalog([]store.InferenceModel{{
 		ModelID: "acme/runtime-env", DisplayTitle: "RuntimeEnv", Source: "upstream", Architecture: "qwen3", ContextLength: 4096,
-		Specs: []store.InferenceSpecRow{row("plain", "", ""), row("keys", env, `["--annotation=cdi.k8s.io/x=nvidia.com/gpu=all"]`)},
+		Specs: []store.InferenceSpecRow{row("plain", "", ""), row("keys", env, `["--annotation=cdi.k8s.io/x=nvidia.com/gpu=all","--annotation=io.example/trace=on"]`)},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -65,13 +66,14 @@ func TestTemplateRuntimeEnvIsWarnedAndTheSameOwnEnvRefused(t *testing.T) {
 		switch w.Code {
 		case messages.WarningEnvHostAccess, messages.WarningEnvPlatformOwned, messages.WarningEnvIgnored, messages.WarningEnvVendorRuntimeOption:
 			warned = append(warned, w.Code+" "+fmt.Sprint(w.Params["key"]))
-		case messages.WarningDockerArgAnnotation:
+		case messages.WarningDockerArgAnnotation, messages.WarningDockerArgHostAccess:
 			warned = append(warned, w.Code+" "+fmt.Sprint(w.Params["arg"]))
 		}
 	}
 	slices.Sort(warned)
 	want := []string{
-		"DOCKER_ARG_ANNOTATION --annotation=cdi.k8s.io/x=nvidia.com/gpu=all",
+		"DOCKER_ARG_ANNOTATION --annotation=io.example/trace=on",
+		"DOCKER_ARG_HOST_ACCESS --annotation=cdi.k8s.io/x=nvidia.com/gpu=all",
 		"ENV_HOST_ACCESS NVIDIA_MOFED",
 		"ENV_IGNORED NVIDIA_VISIBLE_DEVICES",
 		"ENV_PLATFORM_OWNED ASCEND_VNPU_SPECS",

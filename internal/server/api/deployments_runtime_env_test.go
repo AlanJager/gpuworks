@@ -23,7 +23,7 @@ import (
 // setting container_host_access is off and accepted with a warning while it
 // is on; a platform-owned key is refused whatever the setting says; a card
 // selection key and a runtime option, and an --annotation among the docker
-// args, are accepted and warned about. An edit may keep what the stored row
+// args that asks for no CDI devices, are accepted and warned about. An edit may keep what the stored row
 // states; a clone is a new deployment.
 //
 //	go test -timeout 40m ./internal/server/api/ -run TestDeploymentRuntimeEnv
@@ -69,7 +69,7 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 	}
 	const switchOn = `{"env":{"NVIDIA_MOFED":"enabled","NVIDIA_GDS":"disabled","HF_HOME":"/cache"}}`
 	const owned = `{"env":{"ASCEND_VNPU_SPECS":"vir02"}}`
-	const notices = `{"env":{"NVIDIA_VISIBLE_DEVICES":"all","ASCEND_RUNTIME_MOUNTS":"extra"},"docker_args":["--annotation","cdi.k8s.io/x=nvidia.com/gpu=all"]}`
+	const notices = `{"env":{"NVIDIA_VISIBLE_DEVICES":"all","ASCEND_RUNTIME_MOUNTS":"extra"},"docker_args":["--annotation","io.example/trace=on"]}`
 
 	t.Run("refused by default", func(t *testing.T) {
 		allow(t, false)
@@ -100,7 +100,7 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 		if status != http.StatusOK || len(fieldErrorsOf(t, raw)) != 0 {
 			t.Fatalf("evaluate notices = %d %s", status, raw["errors"])
 		}
-		want := []string{"DOCKER_ARG_ANNOTATION --annotation cdi.k8s.io/x=nvidia.com/gpu=all", "ENV_IGNORED NVIDIA_VISIBLE_DEVICES", "ENV_VENDOR_RUNTIME_OPTION ASCEND_RUNTIME_MOUNTS"}
+		want := []string{"DOCKER_ARG_ANNOTATION --annotation io.example/trace=on", "ENV_IGNORED NVIDIA_VISIBLE_DEVICES", "ENV_VENDOR_RUNTIME_OPTION ASCEND_RUNTIME_MOUNTS"}
 		if got := warningsOf(t, raw); !slices.Equal(got, want) {
 			t.Fatalf("warnings = %v, want %v", got, want)
 		}

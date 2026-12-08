@@ -317,6 +317,7 @@ While the security setting `container_host_access` (off by default, changed by a
 | nerdctl's `--rootfs` | Anything but `--rootfs=false` |
 | nerdctl's `--log-driver`, `--log-opt` | A logging driver starting with `binary://`; `log-path=` |
 | `--sysctl` | A key outside the Pod Security Baseline safe set |
+| `--annotation`, and `--label`/`-l` (nerdctl hands labels to the runtime as annotations) | The key asks for CDI devices: its prefix before the first `/` ends with `cdi.k8s.io`, such as `cdi.k8s.io/<name>` or `nvidia.cdi.k8s.io/<name>`, whatever the case |
 | A mount row's `host_path` | Cleaned as written, it equals, lies inside or is a parent of one of these directories: `/etc`, `/root`, `/boot`, `/proc`, `/sys`, `/dev`, `/run`, `/var/run`, `/var/lib`, `/usr`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/libx32`, `/opt/gpuworks` (not `/opt/gpuworks/models` or below) |
 
 - When refused, evaluation reports `DOCKER_ARG_HOST_ACCESS_REFUSED` (`arg`, `option`) beside the docker arguments control and `MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` (`host_path`, `protected`) beside the mount rows, all at once; create, edit and clone return 400 with the same code and params.
@@ -324,7 +325,7 @@ While the security setting `container_host_access` (off by default, changed by a
 - A template spec's own `docker_args` stating these items is not refused, only warned about: only a platform administrator can write templates. Arguments the platform adds itself (RDMA, memlock) do not count.
 - Deployments already carrying these items keep running, and restart, wake and the like do not judge them again; an edit may keep the items the deployment already has (another spelling is the same item), items it adds are judged by the switch; a clone is judged as a new deployment.
 - Mounts are judged by the path as written; symlinks on the node are not resolved.
-- `--annotation` among the docker arguments is not refused; the deployment layer and the template layer both get the warning `DOCKER_ARG_ANNOTATION` (`arg`): when the node's runtime reads annotations (the nvidia runtime, containerd's CRI), one row such as `cdi.k8s.io/<name>=nvidia.com/gpu=all` gives the container every GPU on the node. This is the product owner's choice, see ADR 0129 decision 2.
+- Other annotations are not refused; the deployment layer and the template layer both get the warning `DOCKER_ARG_ANNOTATION` (`arg`). An annotation asking for CDI devices is judged by the table above: when the node's runtime reads such annotations (the nvidia runtime, containerd's CRI), one row such as `cdi.k8s.io/<name>=nvidia.com/gpu=all` gives the container every GPU on the node, see ADR 0129 decision 2.
 
 ### Environment Variables Vendor Runtimes Read
 
@@ -464,7 +465,7 @@ For example `docker ps -a --filter label=gpuworks.server=https://gpuworks.exampl
 <!-- translation-source-sha256: f7477b3329db98d912ad95cf7ff04e3cce49afa299dcc0a42f6e51f1bf70cdf1 ### Container CPU and Memory Limits -->
 <!-- translation-source-sha256: eff371b0fb65c4ff21140a51c92e187284d66a31bf159ce7c23c8b83f580eed6 ### The three-layer order of docker run arguments -->
 <!-- translation-source-sha256: c030419fbac669d444e937e6a59a9ab381818dc1cdd03428c23a5d7f343f166c ### Disallowed Docker Arguments -->
-<!-- translation-source-sha256: ec1733c47b11dd8c09dc165f2da77584bb7f6380d49ff34f7c8f31308e7153c2 ### Items That Take Host Access -->
+<!-- translation-source-sha256: acbc9c6908e312c1b2a3b3c5106c95e4bf6b9511665a6bf1c5020647865f72d2 ### Items That Take Host Access -->
 <!-- translation-source-sha256: 13ed96d4f837d2c998271123794b6045552ece0b226e2d96380f21679b47211e ### Environment Variables Vendor Runtimes Read -->
 <!-- translation-source-sha256: 99b335171c079ef2ccccf80c3e3dd11b85713797d865528d365392695d2b9565 ## Startup Wait Limit -->
 <!-- translation-source-sha256: 26d8436b6d37095616a101da2443a1ef6de6e162268e69fb1fe09d8f3e77b157 ## Environment Variable Layers -->

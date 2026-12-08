@@ -61,11 +61,11 @@ func RuntimeEnvWarnings(env map[string]string) []messages.Warning {
 	return warnings
 }
 
-// DockerArgAnnotationWarnings names each --annotation among docker args. It
-// is outside the closed set of ADR 0129 decision 2 by the product owner's
-// choice and only warned about: a runtime that reads annotations (the
-// NVIDIA runtime, containerd's CRI, crun, kata) can be handed devices the
-// platform did not grant through one.
+// DockerArgAnnotationWarnings names each --annotation among docker args
+// whose key does not ask for CDI devices (ADR 0129 decision 2): a runtime
+// can still read its own annotations, so it is warned about, not refused.
+// An annotation that asks for CDI devices is host access
+// (DockerArgHostAccess) and named there instead.
 func DockerArgAnnotationWarnings(args []string) []messages.Warning {
 	var warnings []messages.Warning
 	for index, arg := range args {
@@ -73,9 +73,14 @@ func DockerArgAnnotationWarnings(args []string) []messages.Warning {
 		if dockerOptionName(token) != "--annotation" {
 			continue
 		}
-		// The annotation is named with its value, wherever it is written.
-		if _, inline := writtenOptionValue(token); !inline && index+1 < len(args) {
-			token += " " + strings.TrimSpace(args[index+1])
+		value, inline := writtenOptionValue(token)
+		if !inline && index+1 < len(args) {
+			value = strings.TrimSpace(args[index+1])
+			// The annotation is named with its value, wherever it is written.
+			token += " " + value
+		}
+		if key, _, _ := strings.Cut(value, "="); CDIAnnotationKey(key) {
+			continue
 		}
 		warnings = append(warnings, messages.NewWarning(messages.WarningDockerArgAnnotation, map[string]any{"arg": token}))
 	}

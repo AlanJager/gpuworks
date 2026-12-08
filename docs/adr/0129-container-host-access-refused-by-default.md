@@ -1,6 +1,6 @@
 # ADR 0129: 部署自己写的容器参数默认不能取得宿主访问，平台管理员可以在安全设置里放行
 
-日期：2026-12-07 · 状态：已接受（GWKS-578；产品负责人 2026-12-07 决定：默认拒绝，平台管理员可以放行，并合入），已实施；2026-12-08 修订（GWKS-846；产品负责人决定：`--annotation` 只警告，部署环境变量按决策 8 分档）
+日期：2026-12-07 · 状态：已接受（GWKS-578；产品负责人 2026-12-07 决定：默认拒绝，平台管理员可以放行，并合入），已实施；2026-12-08 修订（GWKS-846；产品负责人决定：请求 CDI 设备的注解按决策 2 拒绝、其他注解只警告，部署环境变量按决策 8 分档）
 
 ## 背景
 
@@ -41,11 +41,15 @@
    | `--init-binary`（nerdctl） | 任何值 | 把宿主机上任意路径的文件挂进容器作为 init 进程（宿主路径） |
    | `--log-driver`（nerdctl） | `binary://` 开头的值 | nerdctl 以 root 在宿主机上执行这个路径的程序作为日志驱动（宿主路径） |
    | `--log-opt`（nerdctl） | `log-path=` | json-file 日志驱动在宿主机上的这个路径创建、轮转文件（宿主路径） |
+   | `--annotation`，以及 `--label`/`-l` | 键名请求 CDI 设备：第一个 `/` 之前的前缀以 `cdi.k8s.io` 结尾（`cdi.k8s.io/<名字>`、`nvidia.cdi.k8s.io/<名字>`），不分大小写 | 运行时按 CDI 注解注入设备：nvidia 运行时和 containerd 的 CRI 读 `cdi.k8s.io/` 开头的注解，一行就能拿到整机的 GPU，越过平台按设备的授予（宿主设备）。nerdctl 把容器的 label 原样作为 OCI 注解交给运行时，所以 label 在 nerdctl 上就是注解；nerdctl 1.7 没有 `--annotation`，只能这样写。docker 的 `--annotation` 没有短写法 |
 
    - 已经被拒绝的不变：`--network`/`--net`、`-v`/`--mount`、`--env-file` 等平台已管的选项，仍按原来的码拒绝，不论设置怎么放。
    - 不在集合里的选项照常接受，例如 `--ulimit`、`--oom-*`、`--cpuset-cpus`、`--user`、`--group-add`、`--tmpfs`、`--add-host`、`--dns*`、`--init`、`--read-only`、`--cap-drop`、`--device-read-bps` 一类只限速的选项。它们不把宿主机或别的部署交给容器；资源压力归 ADR 0121 与宿主机预留（GWKS-292）。
    - nerdctl `run` 的选项逐个核对过，核对结果写在实现 PR 里。以后发现 docker 或 nerdctl 有新的选项能取得宿主访问，就加进同一个分类器和本表，并修订本 ADR。
-   - `--annotation` 不在集合里，只警告（`DOCKER_ARG_ANNOTATION`，参数 `arg`），部署层和模板层都给。这是产品负责人 2026-12-08 的选择。剩余风险：docker 和 nerdctl 把注解原样交给运行时，节点的运行时是 nvidia（`nvidia-container-runtime`）或 containerd 的 CRI 时，`cdi.k8s.io/<名字>=nvidia.com/gpu=all` 这样一行就让容器拿到整机的 GPU，越过平台按设备的授予；crun、kata 等运行时也读各自的注解。
+   - 其他注解不在集合里，只警告（`DOCKER_ARG_ANNOTATION`，参数 `arg`），部署层和模板层都给。
+     - 来历：产品负责人 2026-12-08 先选了所有注解只警告。同日看到实测后改为拒绝请求 CDI 设备的注解：在一台 docker 29、默认运行时为 nvidia 的节点上，`--gpus device=0` 加一行 `--annotation cdi.k8s.io/x=nvidia.com/gpu=all`，容器拿到了全部 8 张卡。在默认运行时为 runc 的 docker 29 节点上同一行没有效果；docker 19.03 不认这个参数。
+     - 边界：键名不带 CDI 前缀的注解不注入设备。这是按 nvidia 运行时（`annotation-prefixes` 默认只有 `cdi.k8s.io/`）和 containerd CRI 的默认行为判断的；站点自己给运行时配了别的注解前缀的，不在这个判断里。
+     - 不在判断里的还有镜像自己的 `LABEL`：nerdctl 把它同样作为注解交给运行时。这和镜像自带的 `ENV` 一样，server 看不到。
 
 3. **`extra_mounts` 的宿主路径受保护的目录。** `host_path` 按字面清理后（`path.Clean`，节点上的符号链接不解析），等于、在里面，或者是下面某个目录的上级（比如 `/var`、`/opt`），就拒绝：
 
@@ -111,11 +115,11 @@
 - **编辑时沿用存量 vs 要求先删掉。** 见决策 6。沿用不会扩大风险：成员加不了新的项，克隆也受判断。
 - **在全站列出带这些项的已有部署。** 没有做：放在部署列表或首页提醒里，就要在每次列表请求时解码所有部署的 `container_overrides`，与 1000 节点 / 3000 实例的规模约束冲突，除非另做按版本缓存的派生索引。v1 只在编辑预览里提示，升级说明告诉管理员这一变化；需要全站视图时另开单。
 - **设备选择的环境变量：agent 覆盖 vs server 拒绝。** 只在 server 拒绝挡不住镜像自带的 `ENV`（平台自己的 CUDA runner 镜像就写了 `NVIDIA_VISIBLE_DEVICES=all`），所以选卡由 agent 每次启动时覆盖，server 只警告。固定普通运行时的代价：一个靠默认的厂商运行时挂驱动库的节点，固定后会缺库；合入前在真实节点上确认没有这种站点。
-- **`--annotation` 只警告 vs 拒绝。** 拒绝更安全；产品负责人选了只警告，剩余风险见决策 2 最后一条。
+- **注解：只拒绝请求 CDI 设备的 vs 全部拒绝 vs 全部只警告。** 全部只警告是 2026-12-08 先选的，实测一行注解就拿到整机的卡后改掉。全部拒绝会挡掉与设备无关、镜像确实需要的注解。所以只拒绝请求 CDI 设备的那一类：它和 `--device` 一样是把宿主设备交给容器，走同一个开关。
 
 ## 后果
 
 - 默认设置下，成员和管理员都不能再在部署自己的 `docker_args` 或挂载里写决策 2、3 的项。需要的站点由平台管理员打开 `container_host_access`。
 - 已有的这类部署照常运行；编辑可以保留，克隆被拒绝，直到管理员打开开关。
 - 新增四个码，两个旧警告码不再产生。文档要改的有：[部署启动参数来源](../reference/deployment-launch-sources.md)「docker 参数里不允许的项」、[推理模板规范](../reference/inference-catalog-spec.md)的 `docker_args` 一行、[安全](../reference/security.md)、[API 参考](../reference/api.md)的安全设置一行（随后 `make api-docs`）、[控制台导览](../reference/web-ui-tour.md)的安全卡片，以及各页的英文译本。
-- 修订（决策 8、决策 2 最后一条）新增 `ENV_HOST_ACCESS_REFUSED`、`ENV_PLATFORM_OWNED_REFUSED` 两个拒绝码和 `ENV_HOST_ACCESS`、`ENV_PLATFORM_OWNED`、`ENV_IGNORED`、`ENV_VENDOR_RUNTIME_OPTION`、`DOCKER_ARG_ANNOTATION` 五个警告码；部署里写选卡变量的，下次启动起只看到平台授予的卡。
+- 修订（决策 8、决策 2 最后一条）新增 `ENV_HOST_ACCESS_REFUSED`、`ENV_PLATFORM_OWNED_REFUSED` 两个拒绝码和 `ENV_HOST_ACCESS`、`ENV_PLATFORM_OWNED`、`ENV_IGNORED`、`ENV_VENDOR_RUNTIME_OPTION`、`DOCKER_ARG_ANNOTATION` 五个警告码；请求 CDI 设备的注解用决策 2 已有的 `DOCKER_ARG_HOST_ACCESS_REFUSED`/`DOCKER_ARG_HOST_ACCESS`；部署里写选卡变量的，下次启动起只看到平台授予的卡。

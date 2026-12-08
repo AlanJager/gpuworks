@@ -52,10 +52,12 @@ func TestRuntimeEnvItemsFollowADR0129Decision8(t *testing.T) {
 	}
 
 	var warned []string
-	for _, w := range LaunchLayerWarnings(env, []string{"--annotation", "cdi.k8s.io/x=nvidia.com/gpu=all", "--annotation=a=b", "--group-add", "video"}) {
+	// An annotation that asks for CDI devices is host access, not one of
+	// these warnings.
+	for _, w := range LaunchLayerWarnings(env, []string{"--annotation", "cdi.k8s.io/x=nvidia.com/gpu=all", "--annotation=a=b", "--annotation", "io.example/trace=on", "--annotation=NVIDIA.cdi.k8s.io/y=z", "--group-add", "video"}) {
 		warned = append(warned, fmt.Sprintf("%s %v%v", w.Code, w.Params["key"], w.Params["arg"]))
 	}
-	wantWarned := "[ENV_VENDOR_RUNTIME_OPTION ASCEND_RUNTIME_MOUNTS<nil> ENV_IGNORED DOCKER_RESOURCE_GPU<nil> ENV_IGNORED NVIDIA_VISIBLE_DEVICES<nil> DOCKER_ARG_ANNOTATION <nil>--annotation cdi.k8s.io/x=nvidia.com/gpu=all DOCKER_ARG_ANNOTATION <nil>--annotation=a=b]"
+	wantWarned := "[ENV_VENDOR_RUNTIME_OPTION ASCEND_RUNTIME_MOUNTS<nil> ENV_IGNORED DOCKER_RESOURCE_GPU<nil> ENV_IGNORED NVIDIA_VISIBLE_DEVICES<nil> DOCKER_ARG_ANNOTATION <nil>--annotation=a=b DOCKER_ARG_ANNOTATION <nil>--annotation io.example/trace=on]"
 	if fmt.Sprint(warned) != wantWarned {
 		t.Fatalf("warnings = %v\nwant       %s", warned, wantWarned)
 	}

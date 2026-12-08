@@ -127,10 +127,10 @@ const (
 	// memory limit, its cache path, the library it forwards to) is dropped
 	// at every start (GWKS-898). Params: key.
 	WarningEnvPartitionLimitIgnored = "ENV_PARTITION_LIMIT_IGNORED"
-	// WarningDockerArgAnnotation: a docker arg states an OCI annotation,
-	// which a runtime that reads annotations can turn into devices the
-	// platform did not grant (ADR 0129 decision 2). Params: arg (the token
-	// as written).
+	// WarningDockerArgAnnotation: a docker arg states an OCI annotation
+	// whose key does not ask for CDI devices; the runtime still reads it
+	// (ADR 0129 decision 2). One that asks for CDI devices is host access
+	// (DOCKER_ARG_HOST_ACCESS_REFUSED). Params: arg (the token as written).
 	WarningDockerArgAnnotation = "DOCKER_ARG_ANNOTATION"
 	// Container CPU and memory limit warnings (ADR 0121; their error
 	// siblings are in container_resources.go).

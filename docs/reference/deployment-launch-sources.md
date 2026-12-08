@@ -323,6 +323,7 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 | nerdctl 的 `--rootfs` | 除了 `--rootfs=false` |
 | nerdctl 的 `--log-driver`、`--log-opt` | `binary://` 开头的日志驱动；`log-path=` |
 | `--sysctl` | Pod Security Baseline 安全集合之外的键 |
+| `--annotation`，以及 `--label`/`-l`（nerdctl 把 label 作为注解交给运行时） | 键名请求 CDI 设备：第一个 `/` 之前的前缀以 `cdi.k8s.io` 结尾，如 `cdi.k8s.io/<名字>`、`nvidia.cdi.k8s.io/<名字>`，不分大小写 |
 | 挂载行的 `host_path` | 按字面清理后等于、在里面或者是这些目录的上级：`/etc`、`/root`、`/boot`、`/proc`、`/sys`、`/dev`、`/run`、`/var/run`、`/var/lib`、`/usr`、`/bin`、`/sbin`、`/lib`、`/lib32`、`/lib64`、`/libx32`、`/opt/gpuworks`（`/opt/gpuworks/models` 及其下面不算） |
 
 - 拒绝时评估把 `DOCKER_ARG_HOST_ACCESS_REFUSED`（`arg`、`option`）报在 docker 参数控件旁、`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED`（`host_path`、`protected`）报在挂载行旁，一次列出全部；创建、编辑、克隆返回 400，码与参数相同。
@@ -330,7 +331,7 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 - 模板档位自己的 `docker_args` 写了这些项不拒绝，只警告：模板只有平台管理员能写。平台自己加的参数（RDMA、memlock）不算。
 - 已经带着这些项的部署照常运行，重启、唤醒等不再判断；编辑可以保留部署已有的项（换一种写法也算同一项），新加的按开关判断；克隆按新部署判断。
 - 挂载只按路径字面判断，节点上的符号链接不解析。
-- docker 参数里的 `--annotation` 不拒绝，部署层和模板层都给警告 `DOCKER_ARG_ANNOTATION`（`arg`）：节点的运行时读注解时（nvidia 运行时、containerd 的 CRI），一行 `cdi.k8s.io/<名字>=nvidia.com/gpu=all` 就能让容器拿到整机的 GPU。这是产品负责人的选择，见 ADR 0129 决策 2。
+- 其他注解不拒绝，部署层和模板层都给警告 `DOCKER_ARG_ANNOTATION`（`arg`）。请求 CDI 设备的注解按上表处理：节点的运行时读这类注解时（nvidia 运行时、containerd 的 CRI），一行 `cdi.k8s.io/<名字>=nvidia.com/gpu=all` 就能让容器拿到整机的 GPU，见 ADR 0129 决策 2。
 
 ### 厂商运行时读取的环境变量
 
