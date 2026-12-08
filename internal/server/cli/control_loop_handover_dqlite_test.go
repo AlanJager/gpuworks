@@ -301,6 +301,10 @@ func TestEveryControllerHandsOverOnEveryWayLeadershipEnds(t *testing.T) {
 
 // handover runs one event and checks what it must leave behind.
 func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint, probes []probe) {
+	// eventStart is before anything of the event, its first settle included:
+	// a launch refused for a taken port first seen from here on is charged
+	// to every row and probe of this event (eventOutcome).
+	eventStart := time.Now()
 	leader := c.leadership(t, nil, 3*time.Minute)
 	before, err := c.settled(t, map[uint]int{watched: 1}, 2*time.Minute)
 	if err != nil {
@@ -404,26 +408,28 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 			if err := c.notInFlight[w.row]; err != nil {
 				t.Errorf("the work was not in flight at the event, so the event did not cut it: %v", err)
 			}
-			if err := check(t); err != nil {
-				// Only an outcome that is exactly NO-DATA is one; one joined
-				// with a real failure fails.
-				if none, ok := err.(noData); ok {
-					// Neither a pass nor a failure: the subtest passes and
-					// the judge reads this line as NO-DATA for the cell.
-					t.Logf("NO-DATA %s %v", w.row, none.err)
-					return
-				}
+			// Neither a pass nor a failure: on NO-DATA the subtest passes
+			// and the judge reads the line as NO-DATA for the cell.
+			line, fail := rowVerdict(w.row, c.outcomeSince(check(t), eventStart))
+			if fail != nil {
 				c.dumpTerms(t)
-				t.Fatal(err)
+				t.Fatal(fail)
+			}
+			if line != "" {
+				t.Log(line)
 			}
 		})
 	}
 	for _, p := range probes {
 		t.Run(p.row, func(t *testing.T) {
 			defer observed(t)()
-			if err := p.check(t, since); err != nil {
+			line, fail := rowVerdict(p.row, probeOutcome(p.check(t, since), c.refusals.since(eventStart)))
+			if fail != nil {
 				c.dumpTerms(t)
-				t.Fatal(err)
+				t.Fatal(fail)
+			}
+			if line != "" {
+				t.Log(line)
 			}
 		})
 	}

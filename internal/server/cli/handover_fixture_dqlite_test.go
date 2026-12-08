@@ -82,6 +82,16 @@ type handoverCluster struct {
 	notInFlight map[string]error
 	// cloudAccount is the fake DigitalOcean account C12 rents from.
 	cloudAccount cloudAccount
+	// refusals are the launches refused for a taken host port, each as it
+	// was first seen (fleetOf).
+	refusals portRefusals
+}
+
+// logf logs to the cluster's test, when there is one.
+func (c *handoverCluster) logf(format string, args ...any) {
+	if c.root != nil {
+		c.root.Logf(format, args...)
+	}
 }
 
 // handoverEntry forwards each TCP connection to the first member in order
