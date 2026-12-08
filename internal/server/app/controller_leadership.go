@@ -26,10 +26,15 @@ type inferenceRoleObservation struct {
 //
 // The supervisor is the one owner of whether the controller runs: while this
 // member leads and grace holds no proof-expiry window
-// (closed_business_grace.go); nil grace has none.
+// (closed_business_grace.go); nil grace has none. A member whose own database
+// node has lost its leader, as readyz judges it, does not lead
+// (nodeLossEndsTerm).
 func (a *App) runLeaderController(ctx context.Context, grace *proofGrace, run func(context.Context)) {
-	timing := leaderTermTiming(cluster.ProcessStorageTier())
-	superviseTerms(ctx, a.inferenceRoleHeld(), grace.leadsUnlessHeld(a.store.LocalSchedulingLeader), run, a.log, timing, func(leader bool) error {
+	tier := cluster.ProcessStorageTier()
+	timing := leaderTermTiming(tier)
+	hold := cluster.NodeLeaderHold(tier)
+	leads := nodeLossEndsTerm(a.store.DatabaseNodeLeader, hold, time.Now, a.store.LocalSchedulingLeader)
+	superviseTerms(ctx, a.inferenceRoleHeld(), grace.leadsUnlessHeld(leads), run, a.log, timing, func(leader bool) error {
 		if leader {
 			if err := a.store.BeginSchedulingLeadership(ctx); err != nil {
 				return err
@@ -37,6 +42,7 @@ func (a *App) runLeaderController(ctx context.Context, grace *proofGrace, run fu
 			a.noteInferenceRole(true)
 			return nil
 		}
+		logNodeLoss(a.log, a.store.DatabaseNodeLeader(), time.Now(), hold)
 		a.noteInferenceRole(false)
 		return a.store.NoteSchedulingLeadership(ctx, false)
 	}, a.restoredSchedulingOpen, grace.Wake())

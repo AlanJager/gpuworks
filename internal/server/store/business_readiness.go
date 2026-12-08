@@ -56,6 +56,16 @@ func (s *Store) readinessHandle() *gorm.DB {
 	return s.db
 }
 
+// SetDatabaseNodeLeader installs the source DatabaseNodeLeader reads. The
+// native runtime installs its database's node verdict; a nil source leaves
+// the previous one in place.
+func (s *Store) SetDatabaseNodeLeader(node func() cluster.NodeLeader) {
+	if node == nil {
+		return
+	}
+	s.nodeLeader = node
+}
+
 // DatabaseNodeLeader is what this member's own database node says about its
 // leader (ADR 0109 decision 14); a store without a node of its own always
 // knows one. It does no I/O.
