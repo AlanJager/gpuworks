@@ -32,11 +32,13 @@ func (w *world) rowResidency() row {
 		return w.deploy(t, map[string]any{"node_uuid": w.node(rotatedNode).UUID, "served_name": served, "sleepable": true,
 			"placement": map[string]any{"gpus": []int{residencyCard}}, "yield_policy": map[string]any{"policy": policy}})
 	}
+	// refusals are the pair's launches refused for a taken host port. Such a
+	// launch started nothing and is retried on other ports; its row stays by
+	// design (docs/adr/0029), so it is not the deployment's instance. Who
+	// held the port decides the subtest (rows_residency_refusals_test.go).
+	var refusals portRefusals
 	// level waits until the deployment's one instance is at want, running.
-	// A launch refused for a host port another process holds started
-	// nothing and is retried on another port; its row stays by design
-	// (docs/adr/0029), so it is not the deployment's instance. Any other
-	// row counts.
+	// A refused launch's row is left out and noted; any other row counts.
 	level := func(t *testing.T, id uint, want int) store.Instance {
 		t.Helper()
 		var inst store.Instance
@@ -48,7 +50,8 @@ func (w *world) rowResidency() row {
 			}
 			rows = rows[:0]
 			for _, row := range all {
-				if f := row.Failure(); row.State == proto.InstFailed && row.ContainerID == "" && f != nil && f.Code == proto.ErrorEnginePortRefused {
+				if _, refused := refusedPort(row); refused {
+					refusals.note(t, w.env.Store(), row)
 					continue
 				}
 				rows = append(rows, row)
@@ -137,6 +140,7 @@ func (w *world) rowResidency() row {
 	}
 	return row{cell: "C13",
 		before: func(t *testing.T) {
+			defer func() { refusals.judge(t, w.env.Store(), online, offline) }()
 			online = place(t, "c13-online", "idle")
 			onlineInst = level(t, online, 0)
 			heldSleep(t, online)
@@ -152,6 +156,9 @@ func (w *world) rowResidency() row {
 			onlineStarts, offlineStarts = w.started(onlineInst.UUID), w.started(offlineInst.UUID)
 		},
 		after: func(t *testing.T, _ rotation) {
+			// A refusal seen before the rotation still counts here: these
+			// reads leave its row out too.
+			defer func() { refusals.judge(t, w.env.Store(), online, offline) }()
 			round(t)
 			if n, m := w.started(onlineInst.UUID), w.started(offlineInst.UUID); n != onlineStarts || m != offlineStarts {
 				t.Fatalf("the pair's containers were run again: online %d times (%d before), offline %d (%d before)", n, onlineStarts, m, offlineStarts)
