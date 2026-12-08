@@ -32,6 +32,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/controller"
+	"gpuworks.ai/gpuworks/internal/server/countlimit"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/expose"
@@ -113,6 +114,9 @@ type App struct {
 	scaleReplicas func(deploymentID uint, role string, replicas int) error
 	// ext is what the extension modules registered (extension_start.go).
 	ext *extensionSet
+	// counts counts what each tenant holds against the count limits
+	// (count_limits.go).
+	counts *countlimit.Counter
 	// termTrace is told when each leader-only worker of a leadership term
 	// starts and stops (business_workers.go); tests set it, production
 	// leaves it nil.

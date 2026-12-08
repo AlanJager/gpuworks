@@ -746,6 +746,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `event_retention.go` `deleteEventsOlderThan`（c）：保留期按时间成批删所有租户的事件（`DeleteEventsBefore`，决策 6）。
 - `event_retention.go` `readEventsSize`（c）：保留期读事件表的大小。
 - `event_retention.go` `trimEventsToBytes`（c）：保留期按大小删最旧的事件。
+- `fleet_ledger.go` `DeploymentCountsAcrossTenants`（a）：计数上限的用量按租户数没在删除的部署（ADR 0102 决策 2，`planning/tenant_charges.go`），一次读所有租户。
+- `fleet_ledger.go` `LaunchConfigsAcrossTenants`（a）：计数上限的用量一次读没记下占用的显存切片所属部署的启动配置（`gpu_mem_util`），按 id 分块，所有租户一起（ADR 0102 决策 2）。
 - `fleet_ledger.go` `SharedDeploymentIDs`（c）：共卡统计读所有租户共卡的部署。
 - `fleet_ledger.go` `ledgerDeploymentsQuery`（c）：卡的占用读所有部署的让出策略与模型。
 - `fleet_ledger.go` `liveInstancesQuery`（c）：卡的占用（`planning/fleet_cards.go`）读所有节点上活的实例，卡不分租户。

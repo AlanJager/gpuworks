@@ -15,7 +15,8 @@ import (
 // instance, failed attempts included, so each replica starts with its whole
 // retry budget. Starting an active deployment changes nothing. A stopped
 // sleepable deployment is judged for the host memory behind its sleep pool
-// as a create is (deployment.Service.CheckStartSleepHostBacking).
+// as a create is (deployment.Service.CheckStartSleepHostBacking), and its
+// replicas against the tenant's count limits.
 func (a *apiHandlers) startDeployment(w http.ResponseWriter, r *http.Request) {
 	tenant := a.inTenant(r)
 	id := parseUint(chi.URLParam(r, "id"))
@@ -29,6 +30,12 @@ func (a *apiHandlers) startDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.deployments().CheckStartSleepHostBacking(dep); err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
+	// Its replicas are judged against the tenant's count limits as a
+	// create's are (ADR 0102 decision 3.1).
+	if err := a.deployments().CheckStartCounts(dep); err != nil {
 		writeUseCaseErr(w, err)
 		return
 	}

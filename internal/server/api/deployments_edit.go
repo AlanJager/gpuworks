@@ -106,6 +106,13 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The replicas the edit launches (a start, or more of them on a running
+	// deployment) are judged against the tenant's count limits as a start
+	// or a scale is (ADR 0102 decision 3.1).
+	if err := a.deployments().CheckEditCounts(dep, next, nextReqs, edit.Start); err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
 	// Nothing changed and nothing to start or replace: there is nothing to
 	// write. With instances on an earlier configuration, an apply of rolling
 	// or all with no change replaces them (ADR 0128).

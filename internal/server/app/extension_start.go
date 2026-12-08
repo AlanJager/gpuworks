@@ -169,6 +169,9 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	if deps.Extensions, err = set.apiDeps(); err != nil {
 		return err
 	}
+	if set.state.Load() != nil {
+		deps.Extensions.CountLimits = a.countLimits()
+	}
 	deps.Extensions.Dynamic = set.routes
 	// An entry is offered only for a declared source.
 	if set.accounts.Declared() {
@@ -184,6 +187,9 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		deps.Extensions.Finish = &set.finish
 	}
 	a.ext = set
+	// The counter reads the limits through a.ext: it counts only once the
+	// set is the app's.
+	set.startCountLimits(a)
 	return nil
 }
 
