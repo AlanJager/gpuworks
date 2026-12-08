@@ -16,11 +16,12 @@ import (
 	"time"
 )
 
-// TestFakeEngineShellImage pins the two images test/fake-engine/Dockerfile
-// builds: the default (a plain build, and --target engine as
-// `make fake-engine-image` builds it) is the scratch engine with no shell, and
-// --target shell (`make fake-engine-shell-image`) is the same engine on busybox,
-// with a shell that `docker exec` can run in a live engine container.
+// TestFakeEngineShellImage pins the two fake-engine images: the default
+// (test/fake-engine/Dockerfile, `make fake-engine-image`) is the scratch engine
+// with no shell, built without the busybox base even by a builder without
+// BuildKit, and Dockerfile.shell (`make fake-engine-shell-image`) is the same
+// engine on busybox, with a shell that `docker exec` can run in a live engine
+// container.
 //
 //	make fake-engine && CGO_ENABLED=0 go test -tags=docker -run '^TestFakeEngineShellImage$' -v ./test/l3/
 func TestFakeEngineShellImage(t *testing.T) {
@@ -41,19 +42,18 @@ func TestFakeEngineShellImage(t *testing.T) {
 		t.Skip(err)
 	}
 	suffix := fmt.Sprint(time.Now().UnixNano())
-	plain, engine, shell := "gpuworks/fake-engine:l3-plain-"+suffix, "gpuworks/fake-engine:l3-engine-"+suffix, "gpuworks/fake-engine:l3-sh-"+suffix
-	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "-f", plain, engine, shell).Run() })
-	build := func(tag, target string) {
+	plain, classic, shell := "gpuworks/fake-engine:l3-plain-"+suffix, "gpuworks/fake-engine:l3-classic-"+suffix, "gpuworks/fake-engine:l3-sh-"+suffix
+	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "-f", plain, classic, shell).Run() })
+	build := func(tag, dockerfile string, env []string, extra ...string) {
 		t.Helper()
-		args := []string{"build", "--pull=false", "-t", tag}
-		if target != "" {
-			args = append(args, "--target", target)
-		}
-		if base := os.Getenv("GPUWORKS_L3_SHELL_BASE_IMAGE"); base != "" {
+		args := []string{"build", "--pull=false", "-t", tag, "-f", filepath.Join(dir, dockerfile)}
+		if base := os.Getenv("GPUWORKS_L3_SHELL_BASE_IMAGE"); base != "" && dockerfile == "Dockerfile.shell" {
 			args = append(args, "--build-arg", "GPUWORKS_L3_SHELL_BASE_IMAGE="+base)
 		}
-		if out, err := exec.Command("docker", append(args, dir)...).CombinedOutput(); err != nil {
-			t.Fatalf("docker build %s (target %q): %v: %s", tag, target, err, out)
+		cmd := exec.Command("docker", append(append(args, extra...), dir)...)
+		cmd.Env = append(os.Environ(), env...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("docker build %s (%s %v %v): %v: %s", tag, dockerfile, env, extra, err, out)
 		}
 	}
 	inspect := func(tag, format string) string {
@@ -64,23 +64,32 @@ func TestFakeEngineShellImage(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	build(plain, "")
-	build(engine, "engine")
-	build(shell, "shell")
+	build(plain, "Dockerfile", nil)
+	// The classic builder builds every stage of a Dockerfile, so the default
+	// one must have no stage on the shell base image: L2's
+	// ensureFakeEngineImage builds it that way, without --target. A base that
+	// cannot be pulled makes such a stage fail the build here.
+	build(classic, "Dockerfile", []string{"DOCKER_BUILDKIT=0"}, "--build-arg", "GPUWORKS_L3_SHELL_BASE_IMAGE=gpuworks.invalid/no-such-base:0")
+	build(shell, "Dockerfile.shell", nil)
 
 	// The default image is unchanged: one layer (the engine and its aliases),
 	// the engine as entrypoint, and no shell.
 	const layers, entry = "{{json .RootFS.Layers}}", "{{json .Config.Entrypoint}}"
-	if a, b := inspect(plain, layers), inspect(engine, layers); a != b || strings.Count(a, "sha256:") != 1 {
-		t.Fatalf("plain build layers %s, --target engine layers %s: want the same single layer", a, b)
+	// (the two builders give the same content different layer digests)
+	for _, tag := range []string{plain, classic} {
+		if got := inspect(tag, layers); strings.Count(got, "sha256:") != 1 {
+			t.Fatalf("%s layers %s: want the single engine layer", tag, got)
+		}
 	}
-	for _, tag := range []string{plain, engine, shell} {
+	for _, tag := range []string{plain, classic, shell} {
 		if got := inspect(tag, entry); got != `["/usr/local/bin/fake-engine"]` {
 			t.Fatalf("%s entrypoint %s", tag, got)
 		}
 	}
-	if out, err := exec.Command("docker", "run", "--rm", "--network", "none", "--entrypoint", "/bin/sh", engine, "-c", "true").CombinedOutput(); err == nil {
-		t.Fatalf("the default image ran /bin/sh: %s", out)
+	for _, tag := range []string{plain, classic} {
+		if out, err := exec.Command("docker", "run", "--rm", "--network", "none", "--entrypoint", "/bin/sh", tag, "-c", "true").CombinedOutput(); err == nil {
+			t.Fatalf("the default image %s ran /bin/sh: %s", tag, out)
+		}
 	}
 
 	// The shell image has a working shell and the same engine binaries.

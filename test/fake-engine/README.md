@@ -17,11 +17,11 @@ production inference image.
 
 The default image is `FROM scratch` and has no shell. Tests that need one in
 the engine container (to write a log marker or open a terminal) use
-`make fake-engine-shell-image`, which builds the Dockerfile's `shell` stage
-as `gpuworks/fake-engine:test-sh`: the same engine on busybox
+`make fake-engine-shell-image`, which builds `Dockerfile.shell` as
+`gpuworks/fake-engine:test-sh`: the same engine on busybox
 (`GPUWORKS_L3_SHELL_BASE_IMAGE`, default `busybox:1.36`), saved to
-`fake-engine-sh.tar`. A plain `docker build` without `--target` still produces
-the scratch image.
+`fake-engine-sh.tar`. It is a separate file, so building the default
+`Dockerfile` never needs the busybox base image.
 
 Set `FAKE_ENGINE_STARTUP_DELAY`, `FAKE_ENGINE_CRASH_ON_START`,
 `FAKE_ENGINE_HEALTH_503`, or `FAKE_ENGINE_OOM_EXIT` to exercise the matching
