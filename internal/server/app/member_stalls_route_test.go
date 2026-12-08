@@ -11,7 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
@@ -147,7 +147,11 @@ func TestStallHandoverNeedsADatabaseNode(t *testing.T) {
 // connection to a follower, and both ends hold a member list older than the
 // proof window while every grant stalls, so each end's admission waits its
 // patience before it admits from the list. The answer still comes within the
-// question's bound.
+// question's bound. The admissions of this question's own connection are
+// pinned at both ends (the leader admitting member 2, member 2 admitting
+// member 1, each begun after the question): each returned while a grant
+// that never answers had been in flight for at least the patience, so each
+// admitted from its list after waiting on the stalled grant.
 func TestTheStallQuestionIsAnsweredWhileBothEndsWaitOnStalledGrants(t *testing.T) {
 	stall := make(chan struct{})
 	t.Cleanup(func() { close(stall) })
@@ -168,10 +172,38 @@ func TestTheStallQuestionIsAnsweredWhileBothEndsWaitOnStalledGrants(t *testing.T
 			return ""
 		}
 	}
-	var stalled [4]atomic.Int32
+	// admitted records, per member, the admissions of the question's
+	// connection: begun after started, for the peer the question pairs.
+	type admission struct {
+		inFlight  bool
+		flightAge time.Duration
+	}
+	var (
+		mu       sync.Mutex
+		started  time.Time
+		admitted [4][]admission
+	)
+	// note records one admission of member at end for peer, read after it
+	// returned: whether the grant it waited on was still in flight, and for
+	// how long. No grant ever answers, so one in flight is stalled.
+	note := func(end uint64, peer string, begun time.Time, grants *memberRouteGrants) {
+		mu.Lock()
+		defer mu.Unlock()
+		pair := map[uint64]string{1: "member-2", 2: "member-1"}
+		if started.IsZero() || begun.Before(started) || pair[end] != peer {
+			return
+		}
+		grants.mu.Lock()
+		flight := grants.flight
+		grants.mu.Unlock()
+		a := admission{}
+		if flight != nil {
+			a.inFlight, a.flightAge = true, time.Since(flight.started)
+		}
+		admitted[end] = append(admitted[end], a)
+	}
 	c := newForwardClusterWith(t, func(m *forwardMember) {
 		grants := newMemberRouteGrants(func(ctx context.Context) ([]store.ClusterTransportMember, error) {
-			stalled[m.id].Add(1)
 			select {
 			case <-stall:
 				return members, nil
@@ -183,15 +215,19 @@ func TestTheStallQuestionIsAnsweredWhileBothEndsWaitOnStalledGrants(t *testing.T
 		m.forward.mu.Lock()
 		dial := m.forward.peerTLS
 		m.forward.peerTLS = func(ctx context.Context, id uint64, address string) (*tls.Config, error) {
-			if key, err := grants.memberRouteKey(ctx, aged, byName(fmt.Sprintf("member-%d", id))); err != nil || key == "" {
+			peer, begun := fmt.Sprintf("member-%d", id), time.Now()
+			if key, err := grants.memberRouteKey(ctx, aged, byName(peer)); err != nil || key == "" {
 				return nil, fmt.Errorf("member session target is not live and admitted: %v", err)
 			}
+			note(m.id, peer, begun, grants)
 			return dial(ctx, id, address)
 		}
 		m.forward.authorize = func(ctx context.Context, cert *x509.Certificate) error {
+			begun := time.Now()
 			if key, err := grants.memberRouteKey(ctx, aged, byName(cert.Subject.CommonName)); err != nil || key == "" {
 				return fmt.Errorf("member session peer is not live and admitted: %v", err)
 			}
+			note(m.id, cert.Subject.CommonName, begun, grants)
 			return nil
 		}
 		m.forward.mu.Unlock()
@@ -199,19 +235,28 @@ func TestTheStallQuestionIsAnsweredWhileBothEndsWaitOnStalledGrants(t *testing.T
 	c.lead(1)
 	ctx, cancel := context.WithTimeout(t.Context(), cluster.StallQuestionTimeout)
 	defer cancel()
-	started := time.Now()
+	mu.Lock()
+	started = time.Now()
+	mu.Unlock()
 	got, err := c.members[1].forward.askStalls(ctx, 2)
 	waited := time.Since(started)
 	if err != nil || got != (cluster.PeerStalls{Stalled: true, Since: 2 * time.Minute}) {
 		t.Fatalf("after %s: %+v err=%v", waited, got, err)
 	}
-	// Both ends admitted from their lists on the stalled-grant path: no
-	// grant ever answered, so every admission at either end waited on one.
 	// How long this question waited depends on when the grant in flight at
-	// each end started (the followers' probes start some before it), so
-	// the bound, not a duration, is what this checks.
-	if stalled[1].Load() == 0 || stalled[2].Load() == 0 {
-		t.Fatalf("stalled grants: leader %d, asked member %d; want both ends on the stalled path", stalled[1].Load(), stalled[2].Load())
+	// each end started (the followers' probes may start one before it), so
+	// what is pinned is the path each admission took, not a duration.
+	mu.Lock()
+	defer mu.Unlock()
+	for _, end := range []uint64{1, 2} {
+		if len(admitted[end]) == 0 {
+			t.Fatalf("member %d admitted no connection of the question; want the question to dial a new one", end)
+		}
+		for _, a := range admitted[end] {
+			if !a.inFlight || a.flightAge < memberRouteGrantPatience {
+				t.Fatalf("member %d admitted the question's connection with %+v; want a stalled grant in flight for at least %s", end, a, memberRouteGrantPatience)
+			}
+		}
 	}
-	t.Logf("answered in %s with both ends waiting on stalled grants", waited)
+	t.Logf("answered in %s; admissions of the question's connection: leader %+v, asked member %+v", waited, admitted[1], admitted[2])
 }

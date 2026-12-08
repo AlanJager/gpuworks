@@ -201,10 +201,10 @@ func TestStallHandoverKeepsTheLeadershipWhenTheNodeFails(t *testing.T) {
 		break_ func(*handoverNode)
 		log    string
 	}{
-		{"the voters cannot be listed", func(n *handoverNode) { n.votersErr = errors.New("leader connection reset") }, "reason=node_unreachable"},
-		{"who leads cannot be read", func(n *handoverNode) { n.leaderErr = errors.New("leader connection reset") }, "reason=node_unreachable"},
-		{"the leadership moved meanwhile", func(n *handoverNode) { n.leader = 3 }, "reason=not_leader member=1"},
-		{"the transfer is refused", func(n *handoverNode) { n.transferErr = errors.New("a leadership change is in progress") }, "reason=refused member=1"},
+		{"the voters cannot be listed", func(n *handoverNode) { n.votersErr = errors.New("leader connection reset") }, "code=" + messages.ErrorClusterLeadershipKeptAfterStall + " reason=node_unreachable"},
+		{"who leads cannot be read", func(n *handoverNode) { n.leaderErr = errors.New("leader connection reset") }, "code=" + messages.ErrorClusterLeadershipKeptAfterStall + " reason=node_unreachable"},
+		{"the leadership moved meanwhile", func(n *handoverNode) { n.leader = 3 }, "code=" + messages.ErrorClusterLeadershipKeptAfterStall + " reason=not_leader member=1"},
+		{"the transfer is refused", func(n *handoverNode) { n.transferErr = errors.New("a leadership change is in progress") }, "code=" + messages.ErrorClusterLeadershipStallHandoverRefused + " member=1 target=2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &handoverNode{leader: 1}
@@ -215,7 +215,7 @@ func TestStallHandoverKeepsTheLeadershipWhenTheNodeFails(t *testing.T) {
 			if got := fake.handedTo(); len(got) != 0 {
 				t.Fatalf("handed over to %v", got)
 			}
-			if !strings.Contains(logs.String(), "code="+messages.ErrorClusterLeadershipKeptAfterStall+" "+tc.log) {
+			if !strings.Contains(logs.String(), tc.log) {
 				t.Fatalf("log does not say %q:\n%s", tc.log, logs)
 			}
 			// Repaired, the next record hands over without waiting out

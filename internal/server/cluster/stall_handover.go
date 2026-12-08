@@ -256,7 +256,8 @@ func (h *stallHandover) attempt(parent context.Context, s StallPastElection) boo
 		return false
 	}
 	if err := h.node.Transfer(ctx, target); err != nil {
-		log.Warn("database leadership kept after a stall", append(h.kept(s, stallKeptRefused), "members", members, "leader", target, "err", err)...)
+		log.Warn("database leadership handover after a stall refused", append([]any{"code", messages.ErrorClusterLeadershipStallHandoverRefused,
+			"member", h.node.Self, "target", target}, append(stallAttrs(s), "members", members, "err", err)...)...)
 		return false
 	}
 	log.Warn("database leadership handed over after a stall", append([]any{"code", messages.ErrorClusterLeadershipHandedOverAfterStall,
@@ -290,7 +291,6 @@ const (
 	stallKeptRecently      = "handed_over_recently"
 	stallKeptUnreachable   = "node_unreachable"
 	stallKeptNotLeader     = "not_leader"
-	stallKeptRefused       = "refused"
 )
 
 // kept is the start of a messages.ErrorClusterLeadershipKeptAfterStall line.

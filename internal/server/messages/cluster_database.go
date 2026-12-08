@@ -58,10 +58,18 @@ const (
 	// question_unknown, not_asked), handed_over_recently (this member
 	// handed over less than the interval ago; it may again in
 	// {retry_after_ms} ms), node_unreachable (its database node did not
-	// say who votes or who leads), not_leader (another member, {leader},
-	// leads by now) or refused (the transfer to {leader} failed). Logged,
-	// not returned.
+	// say who votes or who leads) or not_leader (another member, {leader},
+	// leads by now). Logged, not returned.
 	ErrorClusterLeadershipKeptAfterStall = "CLUSTER_LEADERSHIP_KEPT_AFTER_STALL"
+	// ErrorClusterLeadershipStallHandoverRefused: member {member} led the
+	// database while its database stalled for {stall_ms} ms, longer than its
+	// {election_timeout_ms} ms election timeout, chose {target}, a voting
+	// member with a clean record, and asked its database to hand the
+	// leadership to it; the database refused or the request failed, so this
+	// member kept the leadership and the next record tries again
+	// (docs/adr/0125-storage-stalls-against-the-election-timeout.md,
+	// decision 9). Logged, not returned.
+	ErrorClusterLeadershipStallHandoverRefused = "CLUSTER_LEADERSHIP_STALL_HANDOVER_REFUSED"
 )
 
 // A member's database stalled, over the last {window_minutes} minutes, for
