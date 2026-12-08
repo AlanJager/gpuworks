@@ -67,6 +67,7 @@ func (w *world) rows() []row {
 		// opened last so they are open when the rotation starts.
 		w.rowTerminal(),
 		w.rowLogtail(),
+		w.rowDoctor(),
 		w.rowEventStream(),
 		// Last, so that its run is in flight when the rotation starts.
 		w.rowBenchmark(),
