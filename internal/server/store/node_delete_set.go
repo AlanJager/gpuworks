@@ -342,6 +342,7 @@ func (s *Store) publishNodeDeletion(gone nodeDeletion) {
 		s.Bus.PublishChange("instance", inst, "deleted")
 	}
 	for _, n := range gone.nodes {
+		s.clearCrossSourceConflictNode(n.ID)
 		s.publishNode(n.UUID, fmt.Sprintf("deleted:%d", n.ID))
 		s.publishNodeFleet(n.ID, NodeDeleted)
 	}

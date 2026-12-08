@@ -25,12 +25,27 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 	var displayNameChanged bool
 	var factsChangedOf uint // the node's id when the report changed its or its cards' hold facts
 	cardHoldsChanged := false
+	var crossConflict *CrossSourceGPUConflict
+	var updatedNodeID uint
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var n Node
 		if err := tx.Where("uuid = ?", uuid).First(&n).Error; err != nil {
 			return err
 		}
+		updatedNodeID = n.ID
 		now := time.Now().UTC()
+		var conflictErr error
+		crossConflict, conflictErr = crossSourceGPUConflictTx(tx, n, st.GPUs, now)
+		if conflictErr != nil {
+			return conflictErr
+		}
+		if crossConflict != nil {
+			// Refuse to let a newcomer from a different onboarding source
+			// claim physical GPUs already owned by an earlier node.
+			st.GPUs = nil
+			probeOK := true
+			st.GPUProbeOK = &probeOK
+		}
 		gpuVendor := nodeGPUVendor(st)
 		gpuDriver := accelerator.NormalizeDriverVersion(gpuVendor, nodeGPUDriver(st))
 		nvidiaDriver := st.Sys.NvidiaDriver
@@ -156,6 +171,17 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 	})
 	if err != nil {
 		return err
+	}
+	if crossConflict != nil {
+		s.crossSourceConflicts.set(*crossConflict)
+		slog.Warn("refused cross-source GPU claim on status report",
+			"node_uuid", crossConflict.NodeUUID,
+			"kube_cluster_id", crossConflict.KubeClusterID,
+			"kube_node", crossConflict.KubeNodeName,
+			"conflicting_node", crossConflict.ConflictingNodeUUID,
+			"gpu_uuids", crossConflict.GPUUUIDs)
+	} else if updatedNodeID != 0 {
+		s.crossSourceConflicts.clearNode(updatedNodeID)
 	}
 	// An agent that predates storages reports only its models root; record it
 	// as the default-directory local storage's state on the node. Newer agents

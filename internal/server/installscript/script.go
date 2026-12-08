@@ -297,6 +297,11 @@ if [ -n "$RUN_AS" ]; then
     exit 1
   fi
 fi
+if [ -f "$STATE_DIR/kube-node-token.json" ]; then
+  echo "gpuworks: $STATE_DIR/kube-node-token.json exists: this host is already managed by a Kubernetes DaemonSet agent. Remove the node from its Kubernetes cluster entry and delete $STATE_DIR/kube-node-token.json before installing a standalone host agent, or pass a separate --state directory." >&2
+  exit 1
+fi
+
 OLD_SERVER=""
 if [ "$USE_SYSTEMD" = 1 ] && unit_installed; then OLD_SERVER="$(gw_unit_value SERVER)"; fi
 if [ -z "$OLD_SERVER" ]; then OLD_SERVER="$(gw_conf "$STATE_DIR" SERVER)"; fi
