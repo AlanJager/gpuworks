@@ -40,7 +40,7 @@ func (a *App) clusterNodeLoop(ctx context.Context) {
 			return
 		case <-t.C:
 			cutoff := time.Now().UTC().Add(-kubeNodeGoneAfter)
-			sweepGoneKubeNodes(ctx, a.log, a.store, a.hub.CallNode, a.hub.Kick, cutoff, strikes, kept)
+			sweepGoneKubeNodes(ctx, a.log, a.termStore, a.hub.CallNode, a.hub.Kick, cutoff, strikes, kept)
 			a.slurmSweep.Sweep(ctx, cutoff)
 		}
 	}

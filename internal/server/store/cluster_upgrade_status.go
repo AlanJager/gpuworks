@@ -120,7 +120,7 @@ func readClusterUpgradeStatus(ctx context.Context, tx *gorm.DB, list []migration
 		return status, err
 	}
 	status.KnownExtensions, status.AppliedExtensions = status.want.extensionMarkers(), status.applied.extensionMarkers()
-	if status.Phase, err = (&Store{db: tx}).ReadMaintenancePhase(ctx); err != nil {
+	if status.Phase, err = (&Store{db: tx, storeState: &storeState{}}).ReadMaintenancePhase(ctx); err != nil {
 		return status, err
 	}
 	rows, err := tx.Raw(`SELECT key_fingerprint, address FROM cluster_admissions WHERE revoked_at IS NULL ORDER BY address`).Rows()

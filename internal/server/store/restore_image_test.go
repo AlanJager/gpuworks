@@ -54,7 +54,7 @@ func emptyRestoreTarget(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
-	return &Store{db: db}
+	return &Store{db: db, storeState: &storeState{}}
 }
 
 func alterImage(t *testing.T, image string, statements ...string) {

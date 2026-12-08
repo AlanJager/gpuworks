@@ -303,7 +303,7 @@ func (s *Store) AdmitBenchmarkRuns(round BenchmarkAdmissionRound) (BenchmarkAdmi
 			if result.RowsAffected == 0 {
 				continue
 			}
-			if err := (&Store{db: tx}).mergeBenchmarkWarnings(admission.RunID, admission.Warnings); err != nil {
+			if err := (&Store{db: tx, storeState: &storeState{}}).mergeBenchmarkWarnings(admission.RunID, admission.Warnings); err != nil {
 				return err
 			}
 			run := byID[admission.RunID]

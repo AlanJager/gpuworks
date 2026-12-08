@@ -112,7 +112,7 @@ func (s *Store) AddBenchmarkWarning(id uint, warning string) error {
 		return err
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		return (&Store{db: tx}).mergeBenchmarkWarnings(id, []string{warning})
+		return (&Store{db: tx, storeState: &storeState{}}).mergeBenchmarkWarnings(id, []string{warning})
 	}); err != nil {
 		return err
 	}

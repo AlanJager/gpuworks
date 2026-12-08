@@ -233,7 +233,7 @@ func (s *Store) ApplyBenchmarkStatus(nodeID uint, st proto.BenchmarkStatus) erro
 			return result.Error
 		}
 		applied = true
-		scoped := &Store{db: tx}
+		scoped := &Store{db: tx, storeState: &storeState{}}
 		// Warnings merge with what the run holds in this transaction, so one
 		// another writer added meanwhile (the detail sink) is kept.
 		if err := scoped.mergeBenchmarkWarnings(st.ID, st.Warnings); err != nil {
