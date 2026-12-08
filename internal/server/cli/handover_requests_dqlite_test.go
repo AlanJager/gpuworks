@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"testing"
@@ -18,13 +19,12 @@ import (
 
 // try sends one API request through the live members in order; any member
 // forwards business to the leader. The first answer is the one the caller
-// gets, unless it is a refusal a client may send again elsewhere: a member
-// falls through to the next only when it gave no answer at all (resendable)
-// or refused with a 503 that names why and when to ask again. A bare 503
-// (GWKS-799), a 5xx or any other status from one member is therefore never
-// hidden behind another member's success. The error holds every answer up
-// to the one that stopped it. Setup that should outlast any answer loops
-// over try (api, retrySetup).
+// gets: a request goes on to the next member only when it got no answer at
+// all (resendable; a POST only when it never left, refusedOrNeverSent) or a
+// 503 that names why and when to ask again. A bare 503 (GWKS-799), a 5xx or
+// any other status from one member is therefore never hidden behind another
+// member's success. The error holds every answer up to the one that stopped
+// it. Setup that should outlast any answer loops over try (api, retrySetup).
 func (c *handoverCluster) try(method, path string, body any, want int, out any) error {
 	var errs []error
 	for _, m := range c.live() {
@@ -33,7 +33,7 @@ func (c *handoverCluster) try(method, path string, body any, want int, out any) 
 			return nil
 		}
 		errs = append(errs, err)
-		if !resendable(err) {
+		if !resendable(err) || method == http.MethodPost && !refusedOrNeverSent(err) {
 			break
 		}
 	}
@@ -53,6 +53,20 @@ func resendable(err error) bool {
 	}
 	var transport *url.Error
 	return errors.As(err, &transport)
+}
+
+// refusedOrNeverSent reports whether a POST that got err may go to another
+// member without creating twice: it was refused with a reason (nothing was
+// committed), or it never left, its connection refused or never made. A
+// POST that went and got no answer may have been committed, so try stops at
+// it and the caller sees the lost answer.
+func refusedOrNeverSent(err error) bool {
+	var status *handoverStatusError
+	if errors.As(err, &status) {
+		return status.code == http.StatusServiceUnavailable && status.refused
+	}
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // handoverStatusError is a member's answer with a status other than the one
