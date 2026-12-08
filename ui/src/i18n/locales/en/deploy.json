@@ -129,6 +129,7 @@
     "PLANNING_GPU_ARCH_CAUTION": "GPU architecture note: {{detail}}. Verify the selected precision and image version.",
     "PLANNING_MODEL_WEIGHT_UNKNOWN": "The model weight size is unknown, so the current VRAM estimate is incomplete. Refresh the model metadata and try again.",
     "PLANNING_KV_BELOW_CONTEXT": "The estimated KV cache capacity is {{kv_tokens}} tokens, below the maximum context of {{max_model_len}}. Actual capacity depends on the attention architecture and inference engine, so the estimate may be inaccurate. You can lower the maximum context or continue with the current settings; the engine may fail to start.",
+    "PLANNING_GPUS_CROSS_CPU": "GPUs {{pairs}} talk across CPUs (SYS), which slows multi-GPU parallelism. Pick cards on one NUMA node, or a node whose cards all sit under one CPU.",
     "IMAGE_PARTITION_PROFILE_UNBUILT": "Image CANN {{framework_version}} × {{arch}} is not in the built dGPU asset matrix; the probe only verifies the node execution path, the image itself may still be incompatible.",
     "IMAGE_PARTITION_PROFILE_UNVERIFIED": "The dGPU assets for image CANN {{framework_version}} × {{arch}} have not been verified on real hardware yet.",
     "PD_CARD_NETWORK_UNREACHABLE": "$t(common:apiError.PD_CARD_NETWORK_BLOCKED)",
