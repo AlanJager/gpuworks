@@ -4,6 +4,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -195,9 +196,10 @@ func TestHandoverRequestRuleAnyOtherAnswerEndsTheFreshChat(t *testing.T) {
 	}
 }
 
-// Only a POST that went out and got no answer is lost. An answer, a refusal,
-// a dial that failed or no live member at all is not, so setup goes on
-// waiting for a member instead of stopping at once.
+// A POST is lost unless it got a whole answer, a refusal, a dial that
+// failed or found no live member at all; those let setup go on waiting for a
+// member instead of stopping at once. An answer whose body did not decode
+// is lost: the POST may have been committed.
 func TestHandoverRequestRuleOnlyAPOSTThatGotNoAnswerIsLost(t *testing.T) {
 	noAnswer := &url.Error{Op: "Post", URL: "http://m/api/v1/x", Err: io.ErrUnexpectedEOF}
 	dial := &url.Error{Op: "Post", URL: "http://m/api/v1/x", Err: &net.OpError{Op: "dial", Err: errors.New("connection refused")}}
@@ -209,7 +211,8 @@ func TestHandoverRequestRuleOnlyAPOSTThatGotNoAnswerIsLost(t *testing.T) {
 	}{
 		{"no answer", noAnswer, true},
 		{"no answer beside a refusal", errors.Join(&handoverStatusError{code: http.StatusServiceUnavailable, refused: true}, noAnswer), true},
-		{"no member is live", errors.New("no member is live"), false},
+		{"no member is live", errNoMemberLive, false},
+		{"an answer whose body did not decode", fmt.Errorf("POST /api/v1/x: %w: {\"id\":", io.ErrUnexpectedEOF), true},
 		{"a dial that failed", dial, false},
 		{"an answer", answered, false},
 	} {
@@ -219,5 +222,35 @@ func TestHandoverRequestRuleOnlyAPOSTThatGotNoAnswerIsLost(t *testing.T) {
 	}
 	if lostPOST(http.MethodGet, noAnswer) {
 		t.Error("a GET counted as a lost POST")
+	}
+}
+
+// A 2xx answer whose body is cut part way fails to decode; the POST it
+// answers may have been committed, so setup does not send it again.
+func TestHandoverRequestRuleAPOSTWhoseAnswerBodyIsCutIsNotSentAgain(t *testing.T) {
+	cut := newFakeMember(t, "cut", func(w http.ResponseWriter, _ *http.Request) {
+		conn, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		_, _ = buf.WriteString("HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"id\":")
+		_ = buf.Flush()
+	})
+	c := fakeCluster(cut)
+	var out struct {
+		ID int `json:"id"`
+	}
+	start := time.Now()
+	err := c.apiWithin(http.MethodPost, "/api/v1/deployments", map[string]any{}, http.StatusCreated, &out, 5*time.Second)
+	if err == nil {
+		t.Fatal("a POST whose answer was cut passed")
+	}
+	if !lostPOST(http.MethodPost, err) {
+		t.Fatalf("a POST whose answer was cut is not lost: %v", err)
+	}
+	if n := cut.reads.Load(); n != 1 {
+		t.Fatalf("the member read the POST %d times in %s, want 1", n, time.Since(start))
 	}
 }
