@@ -169,6 +169,7 @@
   },
   "panel": {
     "shortcut": "⌘I / Ctrl+I",
+    "jumpToLatest": "最新消息",
     "confirmedTurn_one": "已确认执行 {{count}} 项修改",
     "confirmedTurn_other": "已确认执行 {{count}} 项修改",
     "headerTooltip": "AI 助手（⌘I / Ctrl+I）",

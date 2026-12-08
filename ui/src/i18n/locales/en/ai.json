@@ -169,6 +169,7 @@
   },
   "panel": {
     "shortcut": "⌘I / Ctrl+I",
+    "jumpToLatest": "Latest message",
     "confirmedTurn_one": "Confirmed {{count}} change",
     "confirmedTurn_other": "Confirmed {{count}} changes",
     "headerTooltip": "AI assistant (⌘I / Ctrl+I)",
