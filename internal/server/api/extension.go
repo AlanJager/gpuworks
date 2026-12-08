@@ -98,7 +98,9 @@ type Mounter interface {
 	Handle(spec RouteSpec, h http.Handler)
 }
 
-// RouteAccess is who may call an extension route.
+// RouteAccess is who may call an extension route. Every access but
+// AccessPublic is an action of platform scope to the role ceiling (ADR 0101
+// decision 7), so only accounts of the default tenant reach the route.
 type RouteAccess uint8
 
 const (
@@ -311,10 +313,11 @@ func (m *extensionMounter) checkNav(n dto.NavContribution) dto.NavContribution {
 
 // extensionChain is extension name's route's middleware, in the order core
 // routes apply it: authentication (with the session's origin check and
-// renewal), the platform token rules, compression and, for an
-// administrator's route, the role ceiling of an administrator's action of
-// platform scope (an extension route's scope is the platform until it
-// declares one, ADR 0101 decision 7); then the caller's claims for the
+// renewal), the platform token rules, compression and the role ceiling of
+// an action of platform scope, an administrator's for an administrator's
+// route and a member's for any other: an extension route's scope is the
+// platform until it declares one (ADR 0101 decision 7), so a caller outside
+// the default tenant reaches none of them; then the caller's claims for the
 // handler (auth.ClaimsFrom), the assistant rule, the feature gate and,
 // after it, the action restrictions of the extension's namespace (a hidden
 // feature's 404 stays ahead of a restricted action's 403).
@@ -330,9 +333,11 @@ func (a *apiHandlers) extensionChain(name string, spec RouteSpec, h http.Handler
 	h = a.featureGuard(spec, extensionActionGuard(name, action, refusal, h))
 	h = assistantGuard(spec, h)
 	h = a.withClaims(h)
-	if spec.Access != AccessRead {
-		h = ceilingGuard(auth.ScopePlatform, auth.LevelAdmin, func(*http.Request) error { return refusal }, h)
+	level := auth.LevelAdmin
+	if spec.Access == AccessRead {
+		level = auth.LevelMember
 	}
+	h = ceilingGuard(auth.ScopePlatform, level, func(*http.Request) error { return refusal }, h)
 	h = compressJSON(h)
 	if spec.Access == AccessAdminSession {
 		h = sessionOnly(h)
