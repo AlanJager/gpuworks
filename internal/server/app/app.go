@@ -74,6 +74,9 @@ type App struct {
 	termStore *store.Store
 	// terms names the leadership term running now (runLeaderTerm).
 	terms leaderterm.Current
+	// eventRetentionClock is the wall clock the event retention sweep reads
+	// its cutoff from; nil is time.Now. A test sets it to a clock that is off.
+	eventRetentionClock func() time.Time
 	// proxyTrust is whom the public listeners trust to name a request's
 	// client; a member forwarding a request resolves its client with it.
 	proxyTrust *auth.ProxyTrust
