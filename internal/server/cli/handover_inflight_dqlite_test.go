@@ -396,7 +396,7 @@ func (c *handoverCluster) downloadAcrossTheEvent(t *testing.T) func(t *testing.T
 	// copy is removed first and the download starts from nothing.
 	evict := fmt.Sprintf("/api/v1/models/%d/nodes/%s", model.ID, dst.uuid)
 	// Removing a copy that is not there succeeds too.
-	if err := c.retrySetup(t, http.MethodDelete, evict, nil, 0, nil, time.Minute); err != nil {
+	if err := c.retrySetup(t.Logf, http.MethodDelete, evict, nil, 0, nil, time.Minute); err != nil {
 		t.Fatalf("remove the earlier copy on %s: %v", dst.name, err)
 	}
 	c.eventually(t, "the earlier copy on "+dst.name+" gone", 2*time.Minute, func() bool {

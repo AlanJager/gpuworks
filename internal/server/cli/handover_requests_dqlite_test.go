@@ -43,10 +43,16 @@ type handoverStatusError struct {
 	// ask again (proto.RefusalHeader or Retry-After): the "not here, now"
 	// a client may send again.
 	refused bool
+	// refusal and retryAfter are those headers as answered; took is how
+	// long the answer took. Every record of an answer carries them, so a
+	// judge tells a refusal from a raw driver error (GWKS-799) and from a
+	// documented "cannot commit" answer.
+	refusal, retryAfter string
+	took                time.Duration
 }
 
 func (e *handoverStatusError) Error() string {
-	return fmt.Sprintf("%s %s through %s: %d %s", e.method, e.path, e.member, e.code, e.body)
+	return fmt.Sprintf("%s %s through %s: %d after %s (refusal %q, Retry-After %q) %s", e.method, e.path, e.member, e.code, e.took.Round(time.Millisecond), e.refusal, e.retryAfter, e.body)
 }
 
 // refusedOnly reports whether every member that answered err's request
@@ -123,11 +129,11 @@ func (c *handoverCluster) retryUnavailable(method, path string, body any, want i
 
 // retrySetup sends a request that sets a row up or cleans one up, not one a
 // cell is judged on, again for up to bound while every member answers 503,
-// whatever the reason; each 503 is logged so the run keeps it. A DELETE
-// answered 404 after a 503 is done: the first may have committed before its
-// answer was lost.
-func (c *handoverCluster) retrySetup(t *testing.T, method, path string, body any, want int, out any, bound time.Duration) error {
-	t.Helper()
+// whatever the reason; each 503 is logged with logf (t.Logf, or a
+// collector for a goroutine that may outlive its test) so the run keeps
+// it. A DELETE answered 404 after a 503 is done: the first may have
+// committed before its answer was lost.
+func (c *handoverCluster) retrySetup(logf func(format string, args ...any), method, path string, body any, want int, out any, bound time.Duration) error {
 	sent503 := false
 	for deadline := time.Now().Add(bound); ; time.Sleep(2 * time.Second) {
 		err := c.try(method, path, body, want, out)
@@ -138,7 +144,7 @@ func (c *handoverCluster) retrySetup(t *testing.T, method, path string, body any
 			return err
 		}
 		sent503 = true
-		t.Logf("setup or cleanup %s %s: every member answered 503, sending it again: %v", method, path, err)
+		logf("setup or cleanup %s %s: every member answered 503, sending it again: %v", method, path, err)
 	}
 }
 
@@ -154,6 +160,7 @@ func (c *handoverCluster) tryOn(m *clusterServeMember, method, path string, body
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
+	sent := time.Now()
 	resp, err := handoverHTTP.Do(req)
 	if err != nil {
 		return err
@@ -161,8 +168,9 @@ func (c *handoverCluster) tryOn(m *clusterServeMember, method, path string, body
 	data, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if want == 0 && (resp.StatusCode < 200 || resp.StatusCode > 299) || want != 0 && resp.StatusCode != want {
-		refused := resp.Header.Get(proto.RefusalHeader) != "" || resp.Header.Get("Retry-After") != ""
-		return &handoverStatusError{method: method, path: path, member: m.name, code: resp.StatusCode, body: bytes.TrimSpace(data), refused: refused}
+		refusal, retryAfter := resp.Header.Get(proto.RefusalHeader), resp.Header.Get("Retry-After")
+		return &handoverStatusError{method: method, path: path, member: m.name, code: resp.StatusCode, body: bytes.TrimSpace(data),
+			refused: refusal != "" || retryAfter != "", refusal: refusal, retryAfter: retryAfter, took: time.Since(sent)}
 	}
 	if out != nil && len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {

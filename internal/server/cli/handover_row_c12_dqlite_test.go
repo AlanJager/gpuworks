@@ -182,17 +182,26 @@ func (c *handoverCluster) rentAcrossTheEvent(t *testing.T) func(t *testing.T) er
 			a.record(event, "answered "+result.rented.ExternalID)
 			return c.rentLanded(t, a, path, name, result.rented.ExternalID)
 		}
+		// The record keeps the answer as it came: status, how long it took,
+		// the refusal reason and Retry-After, and the error text.
 		a.record(event, "failed: "+result.err.Error())
 		t.Logf("the rent of %s sent to %s failed: %v", name, leader.name, result.err)
-		// A rent the event cut ends with no answer (the member stopped or
-		// lost its connection) or a 503 while the member's business
-		// restarts. Any other answer is the platform refusing the rent,
-		// which no leader change explains.
 		var status *handoverStatusError
-		if errors.As(result.err, &status) && !onlyAnswered(result.err, http.StatusServiceUnavailable) {
-			return fmt.Errorf("the rent of %s was answered %d, not cut by the event: %w", name, status.code, result.err)
+		if !errors.As(result.err, &status) {
+			// No answer: the event cut the rent (the member stopped or
+			// lost its connection).
+			return c.rentFailed(t, a, path, name)
 		}
-		return c.rentFailed(t, a, path, name)
+		// An answer is never taken as the event cutting the rent unless
+		// it is a refusal the card allows (a 503 naming why and when to
+		// ask again). Any other answer, a 503 without a refusal reason
+		// among them, is the cell's failure as recorded; the rent is
+		// still checked for an orphan.
+		leaked := c.rentFailed(t, a, path, name)
+		if status.code == http.StatusServiceUnavailable && status.refused {
+			return leaked
+		}
+		return errors.Join(fmt.Errorf("the rent of %s was answered, not refused with a reason: %w", name, result.err), leaked)
 	}
 }
 

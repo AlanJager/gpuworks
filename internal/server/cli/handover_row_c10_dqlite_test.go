@@ -257,18 +257,23 @@ func (c *handoverCluster) storageWriteRoundTrip(f *nodeFile) error {
 // entryRetry sends one raw request through the entry; a 503 that names why
 // it was refused and when to ask again (proto.RefusalHeader or Retry-After)
 // is sent again for a minute, any other answer is the one the check gets
-// (GWKS-799). A JSON answer is decoded into out; out a *[]byte takes the
-// body as it is.
+// (GWKS-799), recorded with its status, time, refusal headers and text. A
+// JSON answer is decoded into out; out a *[]byte takes the body as it is.
+// A DELETE answered 404 after a try that got no answer is done: that try
+// may have deleted the file before its answer was lost (a refused try
+// committed nothing, so a 404 after it is the answer the check gets).
 func (c *handoverCluster) entryRetry(method, path string, body []byte, want int, out any) error {
 	var last error
+	lost := false
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
-		code, refused, data, err := c.entryRequest(method, path, body)
+		answer, data, err := c.entryRequest(method, path, body)
 		switch {
 		case err != nil:
 			// No answer at all (the member behind the entry went): the
 			// request is sent again.
 			last = err
-		case code == want:
+			lost = true
+		case answer.code == want:
 			if raw, ok := out.(*[]byte); ok {
 				*raw = data
 				return nil
@@ -277,9 +282,11 @@ func (c *handoverCluster) entryRetry(method, path string, body []byte, want int,
 				return json.Unmarshal(data, out)
 			}
 			return nil
+		case answer.code == http.StatusNotFound && method == http.MethodDelete && lost:
+			return nil
 		default:
-			last = fmt.Errorf("%s %s: %d %s", method, path, code, bytes.TrimSpace(data[:min(len(data), 300)]))
-			if code != http.StatusServiceUnavailable || !refused {
+			last = answer
+			if answer.code != http.StatusServiceUnavailable || !answer.refused {
 				return last
 			}
 		}
@@ -289,23 +296,26 @@ func (c *handoverCluster) entryRetry(method, path string, body []byte, want int,
 	}
 }
 
-// entryRequest sends one request through the entry; refused says the
-// answer names a refusal reason or a time to ask again.
-func (c *handoverCluster) entryRequest(method, path string, body []byte) (int, bool, []byte, error) {
+// entryRequest sends one request through the entry; answer holds the
+// status and how it was answered whatever the status.
+func (c *handoverCluster) entryRequest(method, path string, body []byte) (*handoverStatusError, []byte, error) {
 	req, err := http.NewRequest(method, c.entry.url()+path, bytes.NewReader(body))
 	if err != nil {
-		return 0, false, nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/octet-stream")
 	}
+	sent := time.Now()
 	resp, err := handoverHTTP.Do(req)
 	if err != nil {
-		return 0, false, nil, err
+		return nil, nil, err
 	}
 	data, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	refused := resp.Header.Get(proto.RefusalHeader) != "" || resp.Header.Get("Retry-After") != ""
-	return resp.StatusCode, refused, data, err
+	refusal, retryAfter := resp.Header.Get(proto.RefusalHeader), resp.Header.Get("Retry-After")
+	answer := &handoverStatusError{method: method, path: path, member: "the entry", code: resp.StatusCode, body: bytes.TrimSpace(data[:min(len(data), 300)]),
+		refused: refusal != "" || retryAfter != "", refusal: refusal, retryAfter: retryAfter, took: time.Since(sent)}
+	return answer, data, err
 }

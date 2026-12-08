@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,9 +74,13 @@ func (c *handoverCluster) sleepAcrossTheEvent(t *testing.T) func(t *testing.T) e
 	inst := c.onlyInstance(t, id)
 	c.engineDebug(t, inst, "sleep-delay", sleepHeld)
 	ordered := make(chan error, 1)
+	// The order may still be sent after this test has ended (an event
+	// that failed at once), so its log lines are kept here and logged by
+	// the check.
+	var sent sentLog
 	go func() {
 		// A member that came back with the last event may not serve yet.
-		ordered <- c.retrySetup(t, http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/sleep", id), nil, 0, nil, time.Minute)
+		ordered <- c.retrySetup(sent.logf, http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/sleep", id), nil, 0, nil, time.Minute)
 	}()
 	// The work begun after this waits for the order to be recorded, so
 	// at the event the order is in flight and not still being sent.
@@ -84,6 +89,9 @@ func (c *handoverCluster) sleepAcrossTheEvent(t *testing.T) func(t *testing.T) e
 	c.arm("C3 in flight", func() (string, error) { return "the sleep is ordered and not yet reported", c.sleepOutstanding(id) })
 	return func(t *testing.T) error {
 		order := <-ordered
+		for _, line := range sent.lines() {
+			t.Log("C3 in flight: " + line)
+		}
 		// Later sleeps of this deployment (a rolled-back order sent again)
 		// are not held.
 		defer c.engineDebugAfter(t, id, "sleep-delay", 0)
@@ -364,7 +372,7 @@ func (c *handoverCluster) scheduledAcrossTheEvent(t *testing.T) func(t *testing.
 	return func(t *testing.T) error {
 		defer c.engineDebugAfter(t, id, "sleep-delay", 0)
 		defer func() {
-			if err := c.retrySetup(t, http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d/schedule/%d", id, schedule.ID), nil, 0, nil, time.Minute); err != nil {
+			if err := c.retrySetup(t.Logf, http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d/schedule/%d", id, schedule.ID), nil, 0, nil, time.Minute); err != nil {
 				t.Logf("C3 schedule: delete the schedule: %v", err)
 			}
 		}()
@@ -442,4 +450,23 @@ func (c *handoverCluster) autoSleeps(id uint, scheduledAt string) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// sentLog keeps the log lines of a request sent from a goroutine that may
+// outlive its test.
+type sentLog struct {
+	mu   sync.Mutex
+	kept []string
+}
+
+func (l *sentLog) logf(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.kept = append(l.kept, fmt.Sprintf(format, args...))
+}
+
+func (l *sentLog) lines() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.kept)
 }

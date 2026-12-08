@@ -56,7 +56,7 @@ func (c *handoverCluster) benchmarkAcrossTheEvent(t *testing.T) func(t *testing.
 	}
 	cancel := func(t *testing.T) {
 		if s, _, _ := state(); s == "running" || s == "pending" {
-			if err := c.retrySetup(t, http.MethodPost, fmt.Sprintf("/api/v1/benchmarks/%d/cancel", run.ID), nil, 0, nil, time.Minute); err != nil {
+			if err := c.retrySetup(t.Logf, http.MethodPost, fmt.Sprintf("/api/v1/benchmarks/%d/cancel", run.ID), nil, 0, nil, time.Minute); err != nil {
 				t.Logf("K1: cancel the evaluation %d: %v", run.ID, err)
 			}
 		}

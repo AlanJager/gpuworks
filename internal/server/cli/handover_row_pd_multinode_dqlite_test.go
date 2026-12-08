@@ -255,7 +255,7 @@ func (c *handoverCluster) pdRow(model uint) standingRow {
 			// A check that failed with the second unit up still removes
 			// it, so the next event starts from the kept deployment.
 			if !shrunk {
-				if err := c.retrySetup(t, http.MethodPut, path, shrink, 0, nil, time.Minute); err != nil {
+				if err := c.retrySetup(t.Logf, http.MethodPut, path, shrink, 0, nil, time.Minute); err != nil {
 					t.Logf("C4: remove the second decode unit after a failed check: %v", err)
 				}
 			}
@@ -307,5 +307,5 @@ func (c *handoverCluster) multiNodeRow(t *testing.T, model uint) standingRow {
 // before deleting it (retrySetup).
 func (c *handoverCluster) deleteDeployment(t *testing.T, id uint) error {
 	t.Helper()
-	return c.retrySetup(t, http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", id), nil, 0, nil, time.Minute)
+	return c.retrySetup(t.Logf, http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", id), nil, 0, nil, time.Minute)
 }

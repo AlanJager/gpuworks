@@ -261,6 +261,13 @@ func (c *handoverCluster) helperWriteFails(t *testing.T, m *clusterServeMember) 
 	t.Helper()
 	// 128 KiB leaves room for the WAL index, a small memfd a full data disk
 	// never touches; the Raft log's open segment is written past it.
+	// The server writes the database process's end to its stderr, kept
+	// in m.log+".out" across its runs; only what this run adds is read.
+	out := m.log + ".out"
+	var outFrom int64
+	if info, err := os.Stat(out); err == nil {
+		outFrom = info.Size()
+	}
 	limit := unix.Rlimit{Cur: 128 << 10, Max: 128 << 10}
 	if err := unix.Prlimit(m.helperPID(t), unix.RLIMIT_FSIZE, &limit, nil); err != nil {
 		t.Fatalf("limit %s's database process's file size: %v", m.name, err)
@@ -274,14 +281,18 @@ func (c *handoverCluster) helperWriteFails(t *testing.T, m *clusterServeMember) 
 	// Started again either way, so the events after this one find three
 	// members.
 	c.restart(t, m)
-	if sig := helperSignalled.FindSubmatch(logged); sig != nil {
+	stderr, _ := os.ReadFile(out)
+	if int64(len(stderr)) >= outFrom {
+		stderr = stderr[outFrom:]
+	}
+	if sig := helperSignalled.FindSubmatch(stderr); sig != nil {
 		t.Fatalf("E8 did not happen (trigger invalid, not a verdict): %s exited (%v), its database process ended by %s", m.name, exit, sig[1])
 	}
 	t.Fatalf("%s exited (%v), but its log does not say its database process stopped with %s", m.name, exit, messages.ErrorClusterDatabaseLocalWriteFailed)
 }
 
-// helperSignalled is the server's line for a database process a signal
-// ended.
+// helperSignalled is the line the server writes to its stderr for a
+// database process a signal ended (cluster.helperDied).
 var helperSignalled = regexp.MustCompile(`dqlite helper exited unexpectedly: signal: ([^\n]+)`)
 
 // helperStoppedFull is the server's record of a database process that
