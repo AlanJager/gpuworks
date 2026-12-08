@@ -1417,6 +1417,7 @@ var migrations = []migration{
 	{Version: 273, Name: "usage_tenants", Apply: addUsageTenants},
 	{Version: 274, Name: "deleted_deployment_tenant_index", Apply: addDeletedDeploymentTenantIndex},
 	{Version: 290, Name: "image_vllm_omni", Apply: migrateImageVLLMOmni},
+	{Version: 300, Name: "pushed_state_count_limits", Apply: createCountLimitTable},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
