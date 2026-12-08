@@ -113,6 +113,7 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 `GET /api/v1/events` 和 `GET /api/v1/instances/{uuid}/logs` 是 SSE，即服务器持续推送的事件流，
 使用 `Content-Type: text/event-stream`，不能按一次性 JSON 响应读取。
 其中 `/api/v1/events` 只通知哪些资源发生了变化，不携带资源对象；客户端收到通知后重新拉取相应资源。
+默认租户之外的账号只在两种事件上收到 `key`：所有租户共用的目录（`model`、`image`、`inference_template`），以及本租户账号的 `account_state`（它的 `key` 为 `<租户 id>:<账号 id>`）；其余事件 `key` 为空。目录的事件原样保留 `reason`；`deployment`、`instance`、`batch`、`benchmark`、`apikey`、`modelfile` 的事件，以及 `node` 的上下线（`state:` 开头）与例行状态上报（`status`），只在 `reason` 是由小写字母、`_`、`-`、`:` 组成的短词时保留它；其余事件（节点的其他变化、存储、网络、设置等，以及流不认识的事件名）只有事件名。别的租户的 `account_state` 不发给它。连接建立时的 `node`（`connected`）与合并的 `status` 照常发出。这样它看不出别的租户的哪一行变了，也拿不到角色上限不给它看的平台数据。默认租户的账号收不到别的租户的 `account_state`，其余事件原样收到。
 每个 agent 每分钟上报一次状态，对应 `node` 事件的 `reason` 为 `status`；同一条连接上这类事件每 5 秒最多推送一次：
 窗口内第一条立即推送，其余合并为窗口结束时的一条，`key` 为空。节点的其他变化（上下线、调度、删除等）不合并。
 连接建立时先推送 `node`（`reason` 为 `connected`）和一条 `ping`，之后每 2 秒推送一条 `ping`（`event: ping`、`data: {}`）。`ping` 不对应任何资源，只说明连接仍在传输，客户端不需要为它重新拉取；它是具名事件而不是 SSE 注释，因为 `EventSource` 不把注释交给页面。控制台在收到过 `ping` 的连接上约 4 秒没有收到任何事件时，认为连接已经失效（例如控制面地址切换到另一个成员后，旧连接既不断开也不再传输），断开并立即重连；没有推送过 `ping` 的连接不按此判断。
