@@ -157,7 +157,9 @@ func (c *handoverCluster) telemetryRow(t *testing.T, served string) probe {
 			trace := newTraceID()
 			var err error
 			// Only a refusal that names why and when to ask again, or no
-			// answer at all, is sent again; any other answer is the cell's.
+			// answer at all, is sent again; any other answer is the cell's,
+			// a member that came back from the event and answers 404 or 503
+			// for the watched model (its routes not yet rebuilt) among them.
 			for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
 				if err = chatOn(m, key, served, trace); err == nil || !resendable(err) || time.Now().After(deadline) {
 					break

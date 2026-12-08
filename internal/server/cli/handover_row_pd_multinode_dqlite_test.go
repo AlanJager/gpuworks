@@ -49,7 +49,7 @@ func (c *handoverCluster) standing(t *testing.T, row standingRow, key string) pr
 		t.Fatalf("%s: %v", row.row, err)
 	}
 	kept := f.uuids(id)
-	if err := c.retryChat(key, served, time.Minute); err != nil {
+	if err := c.chatOnceRouted(t.Logf, key, served, time.Minute); err != nil {
 		t.Fatalf("%s: %v", row.row, err)
 	}
 	return probe{row: row.row, check: func(t *testing.T, since time.Time) error {
@@ -100,7 +100,7 @@ func (c *handoverCluster) standing(t *testing.T, row standingRow, key string) pr
 		if err := c.standingUp(t, row, dep.ID, 3*time.Minute); err != nil {
 			return fmt.Errorf("the %s deployment created after the event: %w", row.row, err)
 		}
-		if err := c.retryChat(key, fresh, time.Minute); err != nil {
+		if err := c.chatOnceRouted(t.Logf, key, fresh, time.Minute); err != nil {
 			return fmt.Errorf("the deployment created after the event: %w", err)
 		}
 		// Part of the check: only a refusal with a reason is sent again.
@@ -138,11 +138,13 @@ func (c *handoverCluster) standingUp(t *testing.T, row standingRow, id uint, bou
 	}
 }
 
-// retryChat sends one chat for served through the live members in order,
-// for up to bound: a member that has just started again may refuse until
-// its routes are in. Only a refusal that names why and when to ask again,
-// or no answer at all, is sent again (resendable); any other answer from
-// any member is the one the cell gets, with the round's earlier answers.
+// retryChat sends one chat for served, a deployment that served before the
+// event, through the live members in order, for up to bound. Only a refusal
+// that names why and when to ask again, or no answer at all, is sent again
+// (resendable); any other answer from any member is the one the cell gets,
+// with the round's earlier answers. A member that came back from the event
+// and answers 404 or 503 for a model it served before (its routes not yet
+// rebuilt) fails the cell: the gateway names no time to ask again.
 func (c *handoverCluster) retryChat(key, served string, bound time.Duration) error {
 	var errs []error
 	for deadline := time.Now().Add(bound); ; time.Sleep(time.Second) {
@@ -159,6 +161,33 @@ func (c *handoverCluster) retryChat(key, served string, bound time.Duration) err
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("no member served a chat for %s within %s: %w", served, bound, errors.Join(errs...))
+		}
+	}
+}
+
+// chatOnceRouted sends one chat for served, a deployment that has just come
+// up, through the live members in order, for up to bound, and logs every
+// answer that is not a success with logf. Until each member has rebuilt its
+// route table for the new deployment (asynchronously, per process) it may
+// answer 404 or 503; those are sent again, like no answer at all. Any other
+// answer ends the chat with every answer so far.
+func (c *handoverCluster) chatOnceRouted(logf func(format string, args ...any), key, served string, bound time.Duration) error {
+	var errs []error
+	for deadline := time.Now().Add(bound); ; time.Sleep(time.Second) {
+		for _, m := range c.live() {
+			err := chatOn(m, key, served, newTraceID())
+			if err == nil {
+				return nil
+			}
+			errs = append(errs, err)
+			logf("chat for %s, a deployment that has just come up: %v", served, err)
+			var status *handoverStatusError
+			if errors.As(err, &status) && status.code != http.StatusNotFound && status.code != http.StatusServiceUnavailable {
+				return fmt.Errorf("a chat for %s, a deployment that has just come up, was answered %d: %w", served, status.code, errors.Join(errs...))
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("no member served a chat for %s, a deployment that has just come up, within %s: %w", served, bound, errors.Join(errs...))
 		}
 	}
 }

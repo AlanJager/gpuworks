@@ -267,13 +267,18 @@ func (c *handoverCluster) addAgent(t *testing.T, name string, cards int, ports p
 	go func() { defer close(done); _ = ag.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
 	c.agents = append(c.agents, a)
+	var last error
 	c.eventually(t, name+" online with its cards", 2*time.Minute, func() bool {
 		var node struct {
 			State    string `json:"state"`
 			GPUCount int    `json:"gpu_count"`
 		}
-		return c.try(http.MethodGet, "/api/v1/nodes/"+a.uuid, nil, http.StatusOK, &node) == nil && node.State == "online" && node.GPUCount == cards
-	})
+		if last = c.try(http.MethodGet, "/api/v1/nodes/"+a.uuid, nil, http.StatusOK, &node); last != nil {
+			return false
+		}
+		last = fmt.Errorf("node %s is %q with %d cards", a.uuid, node.State, node.GPUCount)
+		return node.State == "online" && node.GPUCount == cards
+	}, func() error { return last })
 	return a
 }
 
@@ -294,11 +299,16 @@ func (c *handoverCluster) live() []*clusterServeMember {
 	return out
 }
 
-func (c *handoverCluster) eventually(t *testing.T, what string, bound time.Duration, ok func() bool) {
+// eventually waits up to bound for ok; last, when given, says what the
+// final try saw, for the failure message.
+func (c *handoverCluster) eventually(t *testing.T, what string, bound time.Duration, ok func() bool, last ...func() error) {
 	t.Helper()
 	for deadline := time.Now().Add(bound); !ok(); time.Sleep(200 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			c.dumpTerms(t)
+			if len(last) > 0 {
+				t.Fatalf("%s did not happen within %s; the last try: %v", what, bound, last[0]())
+			}
 			t.Fatalf("%s did not happen within %s", what, bound)
 		}
 	}

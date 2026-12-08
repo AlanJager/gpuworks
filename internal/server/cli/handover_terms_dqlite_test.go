@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"regexp"
 	"strconv"
@@ -223,12 +224,17 @@ func (c *handoverCluster) pinAgents(t *testing.T, first *clusterServeMember) {
 func (c *handoverCluster) agentsOnline(t *testing.T, bound time.Duration) {
 	t.Helper()
 	for _, a := range c.agents {
+		var last error
 		c.eventually(t, a.name+" online", bound, func() bool {
 			var node struct {
 				State string `json:"state"`
 			}
-			return c.try("GET", "/api/v1/nodes/"+a.uuid, nil, 200, &node) == nil && node.State == "online"
-		})
+			if last = c.try(http.MethodGet, "/api/v1/nodes/"+a.uuid, nil, http.StatusOK, &node); last != nil {
+				return false
+			}
+			last = fmt.Errorf("node %s is %q", a.uuid, node.State)
+			return node.State == "online"
+		}, func() error { return last })
 	}
 }
 
