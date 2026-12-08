@@ -56,6 +56,20 @@ func (s *Store) readinessHandle() *gorm.DB {
 	return s.db
 }
 
+// SetDatabaseNodeLeader installs the source DatabaseNodeLeader reads. The
+// native runtime installs its database's node verdict while it opens the
+// store; a test installs one before it shares the store. It is not
+// synchronized with the readers, so it is not called once the store is in
+// use. A nil source leaves the previous one in place, and a zero Store,
+// which has no shared state, ignores it, as its DatabaseNodeLeader answers
+// as a store without a node.
+func (s *Store) SetDatabaseNodeLeader(node func() cluster.NodeLeader) {
+	if node == nil || s == nil || s.storeState == nil {
+		return
+	}
+	s.nodeLeader = node
+}
+
 // DatabaseNodeLeader is what this member's own database node says about its
 // leader (ADR 0109 decision 14); a store without a node of its own always
 // knows one. It does no I/O.
