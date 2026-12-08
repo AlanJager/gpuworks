@@ -278,14 +278,19 @@ func (c *handoverCluster) helperWriteFails(t *testing.T, m *clusterServeMember) 
 	if helperStoppedFull.Match(logged) {
 		return
 	}
-	// Started again either way, so the events after this one find three
-	// members.
-	c.restart(t, m)
 	stderr, _ := os.ReadFile(out)
 	if int64(len(stderr)) >= outFrom {
 		stderr = stderr[outFrom:]
 	}
-	if sig := helperSignalled.FindSubmatch(stderr); sig != nil {
+	// Classified before the restart, whose own failure would end the
+	// test first; started again either way, so the events after this one
+	// find three members.
+	sig := helperSignalled.FindSubmatch(stderr)
+	if sig != nil {
+		t.Logf("E8 did not happen (trigger invalid, not a verdict): %s's database process ended by %s; starting it again", m.name, sig[1])
+	}
+	c.restart(t, m)
+	if sig != nil {
 		t.Fatalf("E8 did not happen (trigger invalid, not a verdict): %s exited (%v), its database process ended by %s", m.name, exit, sig[1])
 	}
 	t.Fatalf("%s exited (%v), but its log does not say its database process stopped with %s", m.name, exit, messages.ErrorClusterDatabaseLocalWriteFailed)

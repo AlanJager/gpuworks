@@ -155,9 +155,16 @@ var handoverEvents = []handoverEvent{
 		// leadership, and a member that leads by then is not restarted as
 		// a follower.
 		restarted := map[*clusterServeMember]bool{}
-		now := leader
+		var now, last *clusterServeMember
+		led := leader
 		for {
 			now = c.leadership(t, nil, 2*time.Minute)
+			if last != nil && now != led {
+				// A follower's restart is not meant to move the leadership;
+				// this E10 covers an election as well as the lead step.
+				t.Logf("E10 includes an unplanned election: %s leads at %s after %s was restarted, %s led before", now.name, time.Now().Format(wallClock), last.name, led.name)
+				led = now
+			}
 			var follower *clusterServeMember
 			for _, m := range c.followersOf(now) {
 				if !restarted[m] {
@@ -175,6 +182,7 @@ var handoverEvents = []handoverEvent{
 			stopped(t, follower)
 			c.restart(t, follower)
 			restarted[follower] = true
+			last = follower
 		}
 		target := c.followersOf(now)[0]
 		c.upgradeReady(t, target)
