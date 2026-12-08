@@ -237,7 +237,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/models/{}/copy": "在两个位置之间复制模型文件：`source`/`target` 各为 `{storage_id, node_uuid?}`；同一节点能读源写目标时本机复制，否则节点间直传；源与目标为同一位置返回 400，共享存储按存储 ID 判定（忽略节点）；离线或不可写等状态冲突仍返回 409",
 
-	"POST /api/v1/models/{}/download": "发起公共仓库下载：`storage_id` 选存储（省略为默认存储），本地存储再给 `node_uuid` 或 `node_uuids`，共享存储由一台写入节点下载一次",
+	"POST /api/v1/models/{}/download": "发起公共仓库下载：`storage_id` 选存储（省略为默认存储），本地存储再给 `node_uuid` 或 `node_uuids`，共享存储由一台写入节点下载一次；已经有这个模型的节点或共享存储不重新下载，全部已有时回 200 `{\"status\":\"present\"}`，否则回 202 `{\"status\":\"downloading\"}`",
 
 	"POST /api/v1/models/{}/download/cancel": "取消指定存储的模型下载（`storage_id`，本地存储另带 `node_uuid`）；保留已下载数据以供重试",
 
