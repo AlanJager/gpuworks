@@ -48,6 +48,13 @@ type User struct {
 	LockedAt    *time.Time
 	LockedUntil *time.Time
 	LockReason  *string `gorm:"size:16"`
+	// DisplayName is what the person is called, shown beside the username
+	// (ADR 0135): "" for none. It is not unique and never used to find,
+	// link or judge an account; sign-in goes by the username and the
+	// external identities. Every write goes through displayname.Clean
+	// (trimmed, at most 128 characters, no control characters); migration
+	// 295 adds the column with a CHECK on its length.
+	DisplayName string `gorm:"not null;default:''"`
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
