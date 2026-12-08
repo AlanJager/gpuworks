@@ -659,6 +659,67 @@ test("an installed server nothing would restart is told how to run it behind its
   }
 });
 
+// The command is the server's, not built here: the fixture's is one the page
+// could not derive from the directory or the channel.
+const SHARED_ROOT_COMMAND = "sudo /srv/legacy/gpuworks upgrade --from-server-fixture";
+
+test("an install in the shared root says why, shows the server's command as is, and copies it", async () => {
+  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "shared_root", install_dir: "/opt/gpuworks", upgrade_command: SHARED_ROOT_COMMAND } })]);
+  try {
+    const user = userEvent.setup();
+    renderCard();
+    const r = () => row(u.server);
+    await waitFor(() => assert.ok(within(r()).getByText(u.sharedRootUpgrade.replace("{{dir}}", "/opt/gpuworks"))));
+    assert.ok(within(r()).getByText(SHARED_ROOT_COMMAND));
+    assert.equal(within(r()).queryByText(/^sudo \/opt\/gpuworks\/gpuworks upgrade/), null, "the page builds no command of its own");
+    assert.equal(within(r()).queryByText("sudo gpuworks upgrade"), null);
+    assert.equal(within(r()).queryByText(u.blocker.not_writable), null, "it is not a permission to grant");
+    assert.equal(within(r()).queryByRole("button", { name: u.upgrade }), null);
+    await user.hover(within(r()).getByRole("button", { name: commonLocale.helpTip.label }));
+    assert.equal((await screen.findByRole("tooltip")).textContent, u.sharedRootUpgradeHelp, "why, and where new installs go, sit behind the help mark");
+    await user.click(within(r()).getByRole("button", { name: commonLocale.gpuHealth.copyCommand }));
+    assert.equal(await navigator.clipboard.readText(), SHARED_ROOT_COMMAND);
+    await navigator.clipboard.writeText("");
+    within(r()).getByRole("button", { name: commonLocale.gpuHealth.copyCommand }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(async () => assert.equal(await navigator.clipboard.readText(), SHARED_ROOT_COMMAND));
+    // The version list says the same, naming the directory.
+    const serverVersions = apiModule.api.serverVersions;
+    apiModule.api.serverVersions = async channel => ({ channel, platform: "linux/amd64", versions: [] });
+    try {
+      await user.click(within(r()).getByRole("button", { name: picker.browse }));
+      const drawer = within(await screen.findByRole("dialog", { name: picker.title }));
+      assert.ok(drawer.getByText(u.blocker.shared_root.replace("{{dir}}", "/opt/gpuworks")));
+      assert.equal(drawer.queryByText(/\{\{dir\}\}/), null, "the directory is filled in");
+    } finally {
+      apiModule.api.serverVersions = serverVersions;
+    }
+  } finally {
+    s.restore();
+  }
+});
+
+test("an install in the shared root reads in Chinese and still shows only the server's command", async () => {
+  const zh = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/zh/${ns}.json`, import.meta.url), "utf8"));
+  const zhSettings = zh("settings");
+  i18n.addResourceBundle("zh", "settings", zhSettings);
+  i18n.addResourceBundle("zh", "common", zh("common"));
+  i18n.addResourceBundle("zh", "nodes", zh("nodes"));
+  await i18n.changeLanguage("zh");
+  const offline = "sudo /srv/legacy/gpuworks upgrade --archive /tmp/server-fixture.tgz";
+  const s = stub([statusFixture({ has_channel: false, server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "shared_root", install_dir: "/opt/gpuworks", upgrade_command: offline } })]);
+  try {
+    renderCard();
+    const r = () => row(zhSettings.updates.server);
+    await waitFor(() => assert.ok(within(r()).getByText(zhSettings.updates.sharedRootUpgrade.replace("{{dir}}", "/opt/gpuworks"))));
+    assert.ok(within(r()).getByText(offline));
+    assert.equal(within(r()).queryByText(/--archive <file>/), null, "the page does not add the archive form itself");
+  } finally {
+    s.restore();
+    await i18n.changeLanguage("en");
+  }
+});
+
 test("a server started without an installation keeps the CLI command", async () => {
   const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "no_service_manager" } })]);
   try {

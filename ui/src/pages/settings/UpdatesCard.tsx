@@ -254,6 +254,20 @@ export default function UpdatesCard() {
             </Space>
           );
         }
+        // An older install straight in the agent's shared root, which root
+        // keeps: the server says so and sends the command that upgrades it.
+        const hostCommand = status?.server.upgrade_command;
+        if (status?.server.self_upgrade_blocker === "shared_root" && hostCommand) {
+          return (
+            <div className="flex flex-col items-start gap-0.5">
+              {browseVersions}
+              <span className="text-muted-foreground">{t("updates.sharedRootUpgrade", { dir })} <HelpTip content={t("updates.sharedRootUpgradeHelp")} /></span>
+              <span className="inline-flex items-center gap-1"><code className="font-mono">{hostCommand}</code>
+                <CopyButton size="small" text={hostCommand} label={tCommon("gpuHealth.copyCommand")} />
+              </span>
+            </div>
+          );
+        }
         // A cluster member is not offered the single-server command: it
         // refuses there too. Without a channel it upgrades from an archive.
         const offerCommand = status?.server.self_upgrade_blocker !== "cluster_member";
@@ -400,7 +414,7 @@ export default function UpdatesCard() {
         </section>
       </div>
       {status && <VersionDrawer open={picker} canInstall={status.server.self_upgrade}
-        blocker={status.server.self_upgrade_blocker ? t(`updates.blocker.${status.server.self_upgrade_blocker}`, { defaultValue: status.server.self_upgrade_blocker }) : undefined}
+        blocker={status.server.self_upgrade_blocker ? t(`updates.blocker.${status.server.self_upgrade_blocker}`, { defaultValue: status.server.self_upgrade_blocker, dir: status.server.install_dir }) : undefined}
         server={status.server} channel={status.channel} initial={choice} problem={problem} onRefresh={() => setProblem("")}
         onClose={() => setPicker(false)} onChoose={release => { setChoice(release.version); setPicker(false); setConfirmed({channel:status.channel, release}); }} />}
       <Dialog open={Boolean(confirmed)} onOpenChange={open => { if (!open) returnToPicker(); }}>
