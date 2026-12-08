@@ -1061,12 +1061,12 @@ grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_te
 ```sh
 grep -rnE '[A-Za-z_]\.Body\b|\breadJSONBody\(' internal/server/api --include='*.go' | grep -v '_test\.go' \
   | grep -v '^internal/server/api/request_body\.go:' \
-  | grep -vE '\b(resp|file|document)\.Body\b' \
+  | grep -vE '\b(resp|file|document|action)\.Body\b' \
   | grep -vE '\.Body = |\.Body == nil|\.Body != nil' | grep -c .
 ```
 
 排除：`*_test.go`；`request_body.go`（helper 自身）；给请求体套上限的赋值行与判空行（它们后面那一行才是读）；
-名字表明不是请求体的 `.Body`（上游响应 `resp`、批量任务的文件 `file`、报告的 `document`）。`.Body` 前不限变量名，
+名字表明不是请求体的 `.Body`（上游响应 `resp`、批量任务的文件 `file`、报告的 `document`、AI 助手待确认改动 `action` 携带的目标接口请求体，见 ADR 0133）。`.Body` 前不限变量名，
 请求写成 `req` 也数得到。api 包里不再有别的读请求体字节的 helper：原来 `provider.go` 的 `readAll(r)` 只按定义
 数了 1 处，设置与 MCP 两个调用方漏数（#289 复审），已删掉，两处改走 `readJSONBody`。新加的读字节 helper 要放进
 `request_body.go`，并把它的名字加进上面的模式。
