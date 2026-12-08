@@ -53,6 +53,10 @@ func oneDayRetention(t *testing.T, a *App) {
 // member that leads, when its term begins (eventRetentionLoop). A leader
 // whose clock is 300 s fast or slow moves the cutoff by exactly that much and
 // deletes nothing else; a follower, whatever its clock, sweeps nothing.
+// TestBusinessWorkerPlacements holds where event_retention is placed (a
+// leader-only worker); the follower cases here hold the behaviour, that a
+// follower's clock never reaches a cutoff, which a sweep started from a
+// worker every member runs would break.
 //
 // The events sit one second either side of the cutoff a correct clock gives
 // (the day before now) and of the cutoff the skewed clock gives. The second
