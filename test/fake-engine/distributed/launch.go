@@ -43,9 +43,9 @@ var (
 	// unambiguous abbreviations of them. --pp is not accepted: it abbreviates
 	// several flags (--pp-size, --pp-max-micro-batch-size, ...), which
 	// argparse refuses.
-	sglangTPFlags = []string{"--tp-size", "--tp", "--tensor-parallel-size"}
-	sglangPPFlags = []string{"--pp-size", "--pipeline-parallel-size"}
-	sglangDPFlags = []string{"--dp-size", "--dp", "--data-parallel-size"}
+	sglangTPFlags   = []string{"--tp-size", "--tp", "--tensor-parallel-size"}
+	sglangPPFlags   = []string{"--pp-size", "--pipeline-parallel-size"}
+	sglangDPFlags   = []string{"--dp-size", "--dp", "--data-parallel-size"}
 	sglangDistFlags = []string{"--dist-init-addr", "--nccl-init-addr"}
 	// vLLM-only multi-node flags SGLang's parser does not know.
 	vllmOnlyFlags = []string{"--headless", "--master-addr", "--master-port", "--distributed-executor-backend"}
