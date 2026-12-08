@@ -91,8 +91,8 @@
 
 ## 实施状态
 
-未实施。顺序：
+第 1、2 步已实施，第 3 步未实施。顺序：
 
-1. 显示名：迁移 295 的 `users.display_name`，规则包 `displayname`，三条写入路径，`dto.User` 与 `/auth/me`，`accounts.Account`，控制台账号菜单，契约测试 `TestAConnectorSetsTheDisplayName`。
-2. 只为已链接的身份完成登录：`Accounts().OutcomeWithoutProvisioning`、`Accounts().SignInWithoutProvisioning` 与 `Host.FinishSignIn`，契约测试 `TestFinishSignInKeepsTheCoresChecks` 与 `TestASignInWithoutProvisioningRefusesAnUnlinkedIdentity`。
-3. 用量分析的行同时给出账号的显示名。
+1. （已实施）显示名：迁移 295 的 `users.display_name`，规则包 `displayname`，三条写入路径，`dto.User` 与 `/auth/me`，`accounts.Account`，控制台账号菜单，契约测试 `TestAConnectorSetsTheDisplayName`。
+2. （已实施）只为已链接的身份完成登录：`Accounts().OutcomeWithoutProvisioning`、`Accounts().SignInWithoutProvisioning` 与 `Host.FinishSignIn`，契约测试 `TestFinishSignInKeepsTheCoresChecks` 与 `TestASignInWithoutProvisioningRefusesAnUnlinkedIdentity`。
+3. （未实施）用量分析的行同时给出账号的显示名。
