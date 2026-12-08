@@ -186,9 +186,12 @@ func (d *Driver) RemoveImage(ctx context.Context, image string) error {
 	return nil
 }
 
-// InspectImage exposes best-effort image metadata. udocker's image inspect
-// output differs by release, so ID is populated when available and callers
-// must treat every field as optional.
+// InspectImage exposes best-effort image metadata; callers must treat every
+// field as optional. A natively stored image answers from the layout, with its
+// manifest digest as ID. An image the udocker CLI registered answers from
+// `udocker inspect <repo:tag>`, which prints the image config; udocker keeps
+// no registry digest for it (its stored manifest is re-serialized), so ID is
+// left empty rather than guessed.
 func (d *Driver) InspectImage(ctx context.Context, image string) (runtime.ImageInspection, error) {
 	if err := d.ensureProvisioned(ctx); err != nil {
 		return runtime.ImageInspection{}, err
@@ -206,19 +209,34 @@ func (d *Driver) InspectImage(ctx context.Context, image string) (runtime.ImageI
 	if inspection, ok := d.nativeInspect(image); ok {
 		return inspection, nil
 	}
-	nativeID := d.nativeImageID(image)
-	out, err := d.udo(ctx, "images", "--list", cliImage)
+	inspection := runtime.ImageInspection{ID: d.nativeImageID(image)}
+	out, err := d.udo(ctx, "inspect", cliImage)
 	if err != nil {
-		if nativeID != "" {
-			return runtime.ImageInspection{ID: nativeID}, nil
+		if inspection.ID != "" {
+			return inspection, nil
 		}
 		return runtime.ImageInspection{}, err
 	}
-	id := strings.TrimSpace(out)
-	if nativeID != "" {
-		id = nativeID
+	config, err := native.DecodeImageConfig(inspectJSON(out))
+	if err != nil {
+		return runtime.ImageInspection{}, fmt.Errorf("udocker inspect %s: %w", cliImage, err)
 	}
-	return runtime.ImageInspection{ID: id}, nil
+	withImageConfig(&inspection, config)
+	return inspection, nil
+}
+
+// inspectJSON is the JSON document in `udocker inspect` output. udo returns
+// stdout and stderr together, and udocker writes its notices ("Info: ...")
+// as lines of their own, so the document starts at the first line that opens
+// an object and runs to the end of the output.
+func inspectJSON(out string) []byte {
+	if strings.HasPrefix(out, "{") {
+		return []byte(out)
+	}
+	if i := strings.Index(out, "\n{"); i >= 0 {
+		return []byte(out[i+1:])
+	}
+	return []byte(out)
 }
 
 // PullImage pulls with the native registry client. A native failure is the
@@ -244,8 +262,17 @@ func (d *Driver) PullImage(ctx context.Context, image string, onLine func(string
 	return d.cliPull(ctx, image, onLine)
 }
 
-// cliPull is `udocker pull`, used only with the native pipeline disabled.
+// cliPull is `udocker pull`, used only with the native pipeline disabled. It
+// runs the CLI directly rather than through udo, so it provisions the CLI the
+// same way first: under runveil nothing has needed it yet, and without it the
+// pull would start `python3 -m udocker` and fail with "No module named udocker".
 func (d *Driver) cliPull(ctx context.Context, image string, onLine func(string)) error {
+	if err := d.ensureCLI(ctx); err != nil {
+		return err
+	}
+	if !d.cliConfigured() {
+		return fmt.Errorf("udocker entry point is not configured")
+	}
 	if onLine != nil && d.offline {
 		onLine("udocker offline bundle detected; installation skipped")
 	}
