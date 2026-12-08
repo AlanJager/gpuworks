@@ -725,7 +725,6 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deploy.go` `UpdateDeploymentLaunchConfig`（c）：启动时规范化部署的启动配置。
 - `deploy.go` `UpdateInstanceDesiredState`（c）：controller 按 uuid 改实例的目标状态。
 - `deploy.go` `addPhaseSummary`（c）：agent 上报写事件前读同一实例上一段的事件。
-- `deploy.go` `deleteInstanceRecords`（c）：删除实例的行与它的模型读取。
 - `deployment_tenant.go` `deploymentTenant`（c）：平台流程在部署下写行之前读出部署的租户，再经该租户的句柄写（决策 6）。
 - `deployment_tenant.go` `deploymentTenants`（c）：读出一批部署各自的租户：平台流程在部署下写行之前（同上）、只点名调用方租户的拒绝与时间线（删除模型文件时的 `MODEL_IN_USE`，让位给别的租户时的时间线去名），以及补用量时取请求的租户。
 - `deploy.go` `scheduleEvent`（c）：controller 与 AI 助手的上下文读部署最早、最新的调度事件。
@@ -770,6 +769,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `import_runtime_secrets.go` `validateImportedSecrets`（c）：导入后检查所有租户的评测运行存下的凭据能否解开。
 - `in_use.go` `storageInUse`（c）：存储在用的拒绝读引用它的部署与实例的名字和租户（ADR 0138 决定 4）。
 - `inference_catalog_delete.go` `refusePinnedInferenceTemplate`（c）：删除推理模板前读钉住它的部署（决策 7）。
+- `instance_delete.go` `deleteInstancesTx`（c）：按集合删除实例的行与它们的模型读取（ADR 0138 决定 1）。
 - `instance_gpu_binding.go` `realignInstanceGPUs`（c）：节点上报卡后按卡的身份重排它上面所有实例的卡号。
 - `instance_model_files.go` `InstanceModelFiles`（c）：列表快照与诊断读实例的模型读取。
 - `instance_model_files.go` `liveReads`（c）：模型文件与存储是否在用：读所有活的实例的模型读取。

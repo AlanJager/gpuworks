@@ -170,18 +170,20 @@ func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool, 
 			if !withIdleDeployments || !by.MayDeleteWith(refs) {
 				return NodeInUse(refs, by)
 			}
-			gone, deleted = make(map[uint]deletedDeployment, len(refs)), refs
-			for _, ref := range refs {
-				if gone[ref.ID], err = deleteDeploymentTx(tx, ref.ID); err != nil {
-					if errors.Is(err, ErrNotFound) {
-						// Somebody deleted it since it was listed: the node
-						// is still there, so this is a changed state, not a
-						// missing node.
-						return ErrStateChanged
-					}
-					return err
-				}
+			ids := make([]uint, len(refs))
+			for i, ref := range refs {
+				ids[i] = ref.ID
 			}
+			if gone, err = deleteDeploymentsTx(tx, ids); err != nil {
+				if errors.Is(err, ErrNotFound) {
+					// Somebody deleted one since it was listed: the node
+					// is still there, so this is a changed state, not a
+					// missing node.
+					return ErrStateChanged
+				}
+				return err
+			}
+			deleted = refs
 		}
 		// Any instance left on the node that is not only leaving belongs to
 		// no deployment row; it still keeps the node.
@@ -192,17 +194,17 @@ func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool, 
 		if instanceCount > 0 {
 			return NodeHasInstances(int(instanceCount))
 		}
-		var leaving []Instance
-		if err := acrossTenants(tx).db.Where("node_id = ? AND state IN ?", n.ID, nodeLeavingStates).Find(&leaving).Error; err != nil {
+		var leavingIDs []uint
+		if err := acrossTenants(tx).db.Model(&Instance{}).Where("node_id = ? AND state IN ?", n.ID, nodeLeavingStates).Pluck("id", &leavingIDs).Error; err != nil {
 			return err
 		}
-		for i := range leaving {
-			removed, err := deleteInstanceRecords(tx, &leaving[i])
-			if err != nil {
-				return err
-			}
-			removals = append(removals, removed...)
-			leftWith = append(leftWith, leaving[i].UUID)
+		leaving, removed, err := deleteInstancesTx(tx, leavingIDs)
+		if err != nil {
+			return err
+		}
+		removals = removed
+		for _, inst := range leaving {
+			leftWith = append(leftWith, inst.UUID)
 		}
 		if err := checkNoCacheDeletion(acrossTenants(tx).db.Where("node_id = ?", n.ID)); err != nil {
 			return err
