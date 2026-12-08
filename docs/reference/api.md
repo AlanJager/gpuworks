@@ -214,7 +214,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `IDENTITY_SOURCE_UNAVAILABLE` | 开始登录时，或签发票据之后，该来源的登录不可用（没有扩展经它提供登录，或功能被锁定、隐藏）；来源有登录入口时带 `params.source` |
 | `USER_DISABLED` | 账号已停用 |
 | `ACCOUNT_LOCKED` | 账号已锁定（`params.reason` 为 `admin`、`policy` 或 `security`，有结束时间时另带 `params.until`） |
-| `IDENTITY_NOT_PROVISIONED` | 这个外部身份没有链接账号，而 `auth.external.provision` 为 `existing` |
+| `IDENTITY_NOT_PROVISIONED` | 这个外部身份没有链接账号，而现在不为它建号：`auth.external.provision` 为 `existing`，或连接器以不建号的方式完成登录（例如它的功能只读时，见 [ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)） |
 | `IDENTITY_USERNAME_TAKEN` | 连接器要建的账号的用户名已被占用（`params.username`） |
 | `IDENTITY_SIGN_IN_FAILED` | 身份源没有确认这次登录：身份源拒绝了，或带回的结果校验不过（`params.source`、`params.label`，文字用 `label`） |
 | `SERVICE_UNAVAILABLE` | server 没能完成登录（例如读写数据库失败）；错误记在 server 日志里，重新开始登录即可 |

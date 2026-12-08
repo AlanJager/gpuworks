@@ -32,10 +32,39 @@ func (h *Host) Accounts() *accounts.Accounts { return h.reg.accounts.For(h.name)
 // CompleteSignIn ends a connector's callback for a sign-in it verified: the
 // core finds or creates the account (Accounts().SignIn), then sends the
 // browser to the core's completion with the ticket, or to the sign-in page
-// with the refusal, which the page shows (ADR 0085 decision 6). A callback
-// ends in CompleteSignIn or RefuseSignIn and writes nothing after it.
+// with the refusal, which the page shows (ADR 0085 decision 6). The browser
+// ends where FinishSignIn of Accounts().Outcome sends it. A callback ends in
+// exactly one of CompleteSignIn, FinishSignIn or RefuseSignIn and writes
+// nothing after it.
 func (h *Host) CompleteSignIn(w http.ResponseWriter, r *http.Request, source, subject string, p accounts.Profile, handle string) {
 	h.finishSignIn(w, r, source, h.Accounts().Outcome(source, subject, p, handle))
+}
+
+// FinishSignIn ends a connector's callback with an outcome the core computed
+// for the module: Accounts().Outcome, which creates the account of an
+// unlinked identity when the site provisions accounts, or
+// Accounts().OutcomeWithoutProvisioning, which never does (ADR 0135 decision
+// 6). The browser goes to the core's completion with the ticket, or to the
+// sign-in page with the refusal, as CompleteSignIn sends it. A connector
+// that must not create accounts now, such as while its availability is
+// read-only, picks the outcome by the availability it reads; the core does
+// not judge that for it. A callback ends in exactly one of CompleteSignIn,
+// FinishSignIn or RefuseSignIn and writes nothing after it.
+//
+// Only package accounts makes an outcome, so its ticket, refusal and params
+// are the core's. An outcome computed for another source than source, the
+// zero outcome, or a source the module did not declare is logged, and the
+// browser lands on the sign-in page with SERVICE_UNAVAILABLE, naming no
+// source.
+func (h *Host) FinishSignIn(w http.ResponseWriter, r *http.Request, source string, out accounts.SignInOutcome) {
+	if !h.reg.accounts.Owns(h.name, source) || out.Source() != source {
+		if h.log != nil {
+			h.log.Error("an extension finished a sign-in with an outcome that is not its source's",
+				"source", source, "outcome_source", out.Source())
+		}
+		out = accounts.SignInOutcome{}
+	}
+	h.finishSignIn(w, r, source, out)
 }
 
 // RefuseSignIn ends a connector's callback for a sign-in its identity source
@@ -68,7 +97,7 @@ func (h *Host) finishSignIn(w http.ResponseWriter, r *http.Request, source strin
 		http.Error(w, "this server offers no sign-in through an identity source", http.StatusNotFound)
 		return
 	}
-	finish(w, r, source, out.Ticket, out.Refusal, out.Params, out.Err)
+	finish(w, r, source, out.Ticket(), out.Refusal(), out.Params(), out.Err())
 }
 
 // DeclareIdentitySources claims identity source names (user_identities.source)

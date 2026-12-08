@@ -257,27 +257,35 @@ func plainText(v string, username bool) bool {
 // shown as it is; any other error is shown as SERVICE_UNAVAILABLE.
 func (a *Accounts) Outcome(source, subject string, p Profile, handle string) SignInOutcome {
 	ticket, err := a.SignIn(source, subject, p, handle)
-	return OutcomeOf(ticket, err)
+	return outcomeOf(source, ticket, err)
 }
 
-// OutcomeOf is the outcome of a sign-in that answered ticket or err.
-func OutcomeOf(ticket string, err error) SignInOutcome {
+// OutcomeWithoutProvisioning is SignInWithoutProvisioning's answer as a
+// SignInOutcome, for app.Host.FinishSignIn.
+func (a *Accounts) OutcomeWithoutProvisioning(source, subject string, p Profile, handle string) SignInOutcome {
+	ticket, err := a.SignInWithoutProvisioning(source, subject, p, handle)
+	return outcomeOf(source, ticket, err)
+}
+
+// outcomeOf is the outcome of a sign-in through source that answered ticket
+// or err.
+func outcomeOf(source, ticket string, err error) SignInOutcome {
 	if err == nil {
-		return SignInOutcome{Ticket: ticket}
+		return SignInOutcome{source: source, ticket: ticket}
 	}
 	var pe *messages.ProductError
 	if errors.As(err, &pe) && messages.IsSignInRefusal(pe.Code()) {
-		return SignInOutcome{Refusal: pe.Code(), Params: pe.Params(), Err: err}
+		return SignInOutcome{source: source, refusal: pe.Code(), params: pe.Params(), err: err}
 	}
-	return SignInOutcome{Refusal: messages.ErrorServiceUnavailable, Err: err}
+	return SignInOutcome{source: source, refusal: messages.ErrorServiceUnavailable, err: err}
 }
 
 // refused is the outcome of a sign-in the connector could not verify at its
 // identity source: IDENTITY_SIGN_IN_FAILED, naming the source and the label
 // the sign-in page shows for it.
 func refused(source, label string, cause error) SignInOutcome {
-	return SignInOutcome{Refusal: messages.ErrorIdentitySignInFailed,
-		Params: map[string]any{"source": source, "label": label}, Err: cause}
+	return SignInOutcome{source: source, refusal: messages.ErrorIdentitySignInFailed,
+		params: map[string]any{"source": source, "label": label}, err: cause}
 }
 
 // SignIn is a verified sign-in through source: the core finds the account
@@ -288,6 +296,22 @@ func refused(source, label string, cause error) SignInOutcome {
 // An account is never found by username or email, and a sign-in never renames
 // one: the username changes only through Upsert.
 func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (string, error) {
+	return a.signIn(source, subject, p, handle, a.r.provision != serverconfig.ProvisionExisting)
+}
+
+// SignInWithoutProvisioning is SignIn for an identity that is linked
+// already: an identity linked to no account is IDENTITY_NOT_PROVISIONED
+// whatever auth.external.provision says, and nothing but the ticket is
+// written (ADR 0135 decision 6). A connector ends in it when it must not
+// create accounts now, such as while its availability is read-only; a
+// linked account is served as SignIn serves it.
+func (a *Accounts) SignInWithoutProvisioning(source, subject string, p Profile, handle string) (string, error) {
+	return a.signIn(source, subject, p, handle, false)
+}
+
+// signIn is SignIn, creating the account of an identity linked to none only
+// when provision is set.
+func (a *Accounts) signIn(source, subject string, p Profile, handle string, provision bool) (string, error) {
 	if err := a.owns(source); err != nil {
 		return "", err
 	}
@@ -300,9 +324,9 @@ func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (str
 	}
 	u, link, err := a.r.st.LinkedAccount(source, subject)
 	if errors.Is(err, ErrNotLinked) {
-		if a.r.provision == serverconfig.ProvisionExisting {
+		if !provision {
 			return "", messages.NewProductError(messages.ErrorIdentityNotProvisioned,
-				"no account is linked to this identity, and this server creates none", map[string]any{"source": source})
+				"no account is linked to this identity, and none is created for it now", map[string]any{"source": source})
 		}
 		if u, link, err = a.r.st.CreateExternalUser(p.Username, p.DisplayName, source, subject); err == nil {
 			a.changed(actionCreate, source, u.ID)

@@ -42,8 +42,9 @@ const (
 	// administrator.
 	ErrorIdentityProtectedUser = "IDENTITY_PROTECTED_USER"
 	// ErrorIdentityNotProvisioned: no account is linked to the external
-	// identity and the site creates none (auth.external.provision:
-	// existing).
+	// identity and none is created for it now: the site creates none
+	// (auth.external.provision: existing), or the connector completed the
+	// sign-in without provisioning (ADR 0135 decision 6).
 	ErrorIdentityNotProvisioned = "IDENTITY_NOT_PROVISIONED"
 	// ErrorIdentityUsernameTaken: another account already has the username
 	// ({username}) an identity connector asked for.

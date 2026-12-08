@@ -213,7 +213,7 @@ When a sign-in is refused, the server writes a one-time refusal cookie `gpuworks
 | `IDENTITY_SOURCE_UNAVAILABLE` | Sign-in through the source is not available when the sign-in starts, or became unavailable after the ticket was issued (no extension offers a sign-in through it, or its feature is locked or hidden); `params.source` when the source has a sign-in entry |
 | `USER_DISABLED` | The account is disabled |
 | `ACCOUNT_LOCKED` | The account is locked (`params.reason` is `admin`, `policy` or `security`, plus `params.until` when the lock has an end) |
-| `IDENTITY_NOT_PROVISIONED` | No account is linked to the external identity, and `auth.external.provision` is `existing` |
+| `IDENTITY_NOT_PROVISIONED` | No account is linked to the external identity, and none is created for it now: `auth.external.provision` is `existing`, or the connector completed the sign-in without provisioning (for example while its feature is read-only, see [ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)) |
 | `IDENTITY_USERNAME_TAKEN` | The username of the account the connector would create is taken (`params.username`) |
 | `IDENTITY_SIGN_IN_FAILED` | The identity source did not confirm the sign-in: it refused, or what came back did not check out (`params.source`, `params.label`; the text uses `label`) |
 | `SERVICE_UNAVAILABLE` | The server could not complete the sign-in (for example, a database read or write failed); the error is in the server log, and starting the sign-in again is enough |
@@ -3170,7 +3170,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 <!-- translation-source-sha256: cb73c4ecb9ba1ffef8c69ff979dce6281481b2d2111c4448bd796ff162e7cabf ## Auth -->
 <!-- translation-source-sha256: aac88678af4e0d831bfd8b6ce8d330bb45e337384b9bb828fe2584f1aee96b5a ### Login Request and Response -->
-<!-- translation-source-sha256: 67a09157b855130303f88d08cde70c43be4dd9a65bd1be23f088a4b50dc923b3 ### Signing In Through an Identity Connector -->
+<!-- translation-source-sha256: 038a391d376087aad076888e95560fd1346a443b6e88bf3d0204596e37fe2b6d ### Signing In Through an Identity Connector -->
 <!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
 <!-- translation-source-sha256: 4f24046394287003a95a81b5d7b605a18db5d078df0730acf40fa6c3b5e4a56a ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->

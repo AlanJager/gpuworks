@@ -1231,7 +1231,7 @@
     "ACCOUNTS_PAGE_LIMIT_INVALID": "一页账号只能有 1 到 {{max}} 个，这次要了 {{limit}} 个。",
     "IDENTITY_TICKET_INVALID": "这次登录未能完成，可能已过期，或是在另一个浏览器里开始的。请重新登录。",
     "IDENTITY_PROTECTED_USER": "身份连接器不能停用、启用、锁定、解锁、改名、改显示名或强制登出管理员，管理员账号由管理员管理。",
-    "IDENTITY_NOT_PROVISIONED": "没有账号链接到这个身份，而此服务器不自动创建账号。请联系管理员链接你的账号。",
+    "IDENTITY_NOT_PROVISIONED": "没有账号链接到这个身份，现在也不会为它创建账号。请联系管理员链接你的账号。",
     "IDENTITY_USERNAME_TAKEN": "已有账号使用用户名 {{username}}。",
     "IDENTITY_SOURCE_CONFLICT": "身份源 {{source}} 属于另一个扩展，或者不是本扩展声明的。",
     "IDENTITY_SOURCE_UNAVAILABLE": "现在不能通过这个身份源登录。请换一种方式登录，或联系管理员。",

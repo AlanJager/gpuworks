@@ -100,6 +100,7 @@ type Service interface {
 | `OfferSignIn(entry)` | 在登录页放一个登录入口（`app.SignInEntry{Source, Label, Icon, Start}`；`Icon` 是预留字段，控制台目前不显示）：来源须是本模块认领的，`Start` 须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查） |
 | `Accounts()` | 本模块身份源的账号操作（`*accounts.Accounts`，包 `internal/server/accounts`），见[身份连接器](#身份连接器)；任何时候都可调用 |
 | `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `Accounts().SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝，见[身份连接器](#身份连接器) |
+| `FinishSignIn(w, r, source, outcome)` | 以模块让核心算出的结果（`accounts.SignInOutcome`）结束连接器回调：`Accounts().Outcome(…)` 按 `auth.external.provision` 处理没有链接的身份，`Accounts().OutcomeWithoutProvisioning(…)` 从不建账号；之后与 `CompleteSignIn` 一样把浏览器送去兑换票据或带着拒绝送到登录页。连接器在此刻不应建号时（例如它的功能只读）选后者，由连接器按读到的可用性选择，核心不替它判断（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）。结果只能由 `accounts` 包造出，模块造不出票据，也造不出拒绝；结果不属于本模块认领的这个来源时（另一个来源的结果、零值结果、模块没有认领的来源），记一条错误日志，显示为不带参数的 `SERVICE_UNAVAILABLE` |
 | `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
 `Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
@@ -118,13 +119,14 @@ type Service interface {
 2. 用户点登录页的按钮时，浏览器先到核心的 `GET /api/v1/auth/sign-in/start?source=acme`：核心设一次性的浏览器绑定 Cookie，再把浏览器带到起始路由，查询参数 `handle` 是由来源与绑定派生的句柄。起始路由把 `handle` 留在服务端，以一个随机的 state id 为键（例如模块自己的表，随 10 分钟的绑定一起过期），只把这个 id 放进带去身份源的 `state`；`handle` 不放进 URL，也不记日志。原因：`handle` 会经身份源的 URL 进到浏览器历史、身份源与代理的日志里；在受害者的绑定 Cookie 还有效时拿到它的人，可以用自己的身份换一张绑到受害者浏览器的票据，把受害者登进自己的账号（登录 CSRF）。
 
    核心自己这一跳也把 `handle` 放在查询参数里：到起始路由的 302 是同源的，这个 URL 只进入发起登录的那个浏览器的历史和站点自己的反向代理日志，不经过身份源。这可以接受，因为单有 `handle` 换不来登录：用它换到的票据只在带着对应绑定 Cookie 的浏览器里兑换得了，攻击者还得让受害者的浏览器在 10 分钟的绑定有效期内打开自己的兑换链接；在别的浏览器里出示过的票据当场作废。
-3. 回调路由按 `state` 取回 `handle`，自己校验身份源的结果，然后以 `CompleteSignIn(w, r, "acme", subject, accounts.Profile{Username: …}, handle)` 结尾；身份源拒绝了、或带回的结果校验不过（state 对不上、身份源报错）时以 `RefuseSignIn(w, r, "acme", cause)` 结尾。回调必须以这两者之一结尾，之后不再写响应。`CompleteSignIn` 成功时把浏览器 302 到核心的 `/api/v1/auth/complete?ticket=<票据>`，核心只在持有对应绑定的浏览器里兑换它（[API 参考](../reference/api.md#通过身份连接器登录)）；被拒时核心把拒绝写进一次性的拒绝 Cookie，把浏览器送到登录页显示。登录页能显示的拒绝是核心定的一个封闭集合，带参数（例如 `IDENTITY_USERNAME_TAKEN` 的用户名、`IDENTITY_SIGN_IN_FAILED` 的入口名）；其他原因记日志，显示为 `SERVICE_UNAVAILABLE`。`EXTERNAL_IDENTITY_INVALID` 不在集合里：它说明连接器交给核心的资料不合规定（用户名为空、首尾有空格或超过 64 个字符，显示名去掉首尾空白后超过 128 个字符，邮箱过长；任一项含非法 UTF-8 或控制字符；用户名含零宽、方向标记之类看不见的字符。显示名里的这类字符照常接受：组合 emoji 和一些文字的正常写法要用到它们），登录的人改不了，要修的是连接器。浏览器的回调只能这样结尾：连接器自己跳转无法让登录页显示拒绝。`Accounts().SignIn` 直接返回票据或带码的拒绝，供不经浏览器的场合使用（例如测试）。
+3. 回调路由按 `state` 取回 `handle`，自己校验身份源的结果，然后以 `CompleteSignIn(w, r, "acme", subject, accounts.Profile{Username: …}, handle)` 结尾；身份源拒绝了、或带回的结果校验不过（state 对不上、身份源报错）时以 `RefuseSignIn(w, r, "acme", cause)` 结尾。回调必须以这两者之一（或 `FinishSignIn`）结尾，之后不再写响应；`CompleteSignIn` 把浏览器送到以 `Accounts().Outcome` 的结果调用 `FinishSignIn` 会送到的地方。`CompleteSignIn` 成功时把浏览器 302 到核心的 `/api/v1/auth/complete?ticket=<票据>`，核心只在持有对应绑定的浏览器里兑换它（[API 参考](../reference/api.md#通过身份连接器登录)）；被拒时核心把拒绝写进一次性的拒绝 Cookie，把浏览器送到登录页显示。登录页能显示的拒绝是核心定的一个封闭集合，带参数（例如 `IDENTITY_USERNAME_TAKEN` 的用户名、`IDENTITY_SIGN_IN_FAILED` 的入口名）；其他原因记日志，显示为 `SERVICE_UNAVAILABLE`。`EXTERNAL_IDENTITY_INVALID` 不在集合里：它说明连接器交给核心的资料不合规定（用户名为空、首尾有空格或超过 64 个字符，显示名去掉首尾空白后超过 128 个字符，邮箱过长；任一项含非法 UTF-8 或控制字符；用户名含零宽、方向标记之类看不见的字符。显示名里的这类字符照常接受：组合 emoji 和一些文字的正常写法要用到它们），登录的人改不了，要修的是连接器。浏览器的回调只能这样结尾：连接器自己跳转无法让登录页显示拒绝。`Accounts().SignIn` 直接返回票据或带码的拒绝，供不经浏览器的场合使用（例如测试）。
 
 `*accounts.Accounts` 的每个操作都以来源名为范围，来源不是本模块认领的返回 `IDENTITY_SOURCE_CONFLICT`：
 
 | 方法 | 作用 |
 |---|---|
 | `SignIn(source, subject, profile, handle)` | 按 `(source, subject)` 找链接的账号；没有时按 `server.yaml` 的 `auth.external.provision`：`auto`（默认）建一个角色为 `user`、没有本地密码的账号，显示名取 `profile.DisplayName`，`existing` 拒绝（`IDENTITY_NOT_PROVISIONED`）。返回绑定到 `handle` 的一次性票据（60 秒）。从不按用户名或邮箱找账号，也从不改已链接账号的用户名与显示名 |
+| `SignInWithoutProvisioning(source, subject, profile, handle)` | 同 `SignIn`，但只接受已链接的身份：没有链接时总是拒绝（`IDENTITY_NOT_PROVISIONED`，参数 `source`），除票据外什么都不写；停用、锁定的账号照常拒绝，管理员照常可以登录。`OutcomeWithoutProvisioning` 是它的结果，交给 `Host.FinishSignIn` |
 | `Upsert(source, subject, profile)` | 目录同步一位成员：没有链接时建账号（不看 `provision`，目录是站点自己的），有链接时把用户名改成 `profile.Username`、显示名改成 `profile.DisplayName`（不同时才写，空就清除）；答复 `accounts.Account` |
 | `Disable` / `Enable(source, subject)` | 停用、恢复链接的账号（停用的效果见[API 参考](../reference/api.md#会话什么时候失效)） |
 | `RevokeSessions(source, subject)` | 结束链接账号的全部管理会话，返回结束了几个；平台令牌与 API key 不受影响 |

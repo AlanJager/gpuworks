@@ -119,7 +119,9 @@ type fakeStore struct {
 	raced     map[string]User
 	err       error
 	rereadErr error
-	calls     []string
+	// linkErr fails every LinkedAccount read.
+	linkErr error
+	calls   []string
 	// created is the display name of the last account created.
 	created string
 }
@@ -137,6 +139,9 @@ func (f *fakeStore) find(subject string) (User, error) {
 
 func (f *fakeStore) LinkedAccount(_, subject string) (User, uint, error) {
 	f.calls = append(f.calls, "linked")
+	if f.linkErr != nil {
+		return User{}, 0, f.linkErr
+	}
 	if f.rereadErr != nil && slices.Contains(f.calls, "create") {
 		return User{}, 0, f.rereadErr
 	}
@@ -448,8 +453,8 @@ func TestAFailedReadAfterALostRaceIsThatFailure(t *testing.T) {
 	if !errors.Is(err, broken) {
 		t.Fatalf("a failed read after a lost race = %v, want the read's error", err)
 	}
-	if out := OutcomeOf("", err); out.Refusal != messages.ErrorServiceUnavailable {
-		t.Fatalf("the sign-in page shows %s", out.Refusal)
+	if out := outcomeOf("acme", "", err); out.Refusal() != messages.ErrorServiceUnavailable {
+		t.Fatalf("the sign-in page shows %s", out.Refusal())
 	}
 }
 
@@ -532,13 +537,14 @@ func TestConnectorAccountLogsNeverNameTheSubject(t *testing.T) {
 
 // A sign-in's outcome is a ticket, a sign-in refusal shown as it is with its
 // params, or SERVICE_UNAVAILABLE for any other error, including a profile the
-// connector built wrong; a refusal at the identity source names the label.
+// connector built wrong; each names the source it was computed for, and the
+// zero outcome reads as SERVICE_UNAVAILABLE for no source.
 func TestASignInOutcomeIsATicketOrARefusalThePageCanShow(t *testing.T) {
-	if out := OutcomeOf("t", nil); out.Ticket != "t" || out.Refusal != "" {
+	if out := outcomeOf("acme", "t", nil); out.Ticket() != "t" || out.Refusal() != "" || out.Source() != "acme" {
 		t.Fatalf("a ticket = %+v", out)
 	}
 	taken := messages.NewProductError(messages.ErrorIdentityUsernameTaken, "taken", map[string]any{"username": "alice"})
-	if out := OutcomeOf("", taken); out.Refusal != messages.ErrorIdentityUsernameTaken || out.Params["username"] != "alice" || out.Err != taken {
+	if out := outcomeOf("acme", "", taken); out.Refusal() != messages.ErrorIdentityUsernameTaken || out.Params()["username"] != "alice" || out.Err() != taken || out.Source() != "acme" {
 		t.Fatalf("a taken username = %+v", out)
 	}
 	for _, err := range []error{
@@ -546,14 +552,18 @@ func TestASignInOutcomeIsATicketOrARefusalThePageCanShow(t *testing.T) {
 		messages.NewProductError(messages.ErrorIdentitySourceConflict, "not yours", map[string]any{"source": "x"}),
 		errors.New("database is locked"),
 	} {
-		if out := OutcomeOf("", err); out.Refusal != messages.ErrorServiceUnavailable || out.Params != nil || out.Err != err {
+		if out := outcomeOf("acme", "", err); out.Refusal() != messages.ErrorServiceUnavailable || out.Params() != nil || out.Err() != err {
 			t.Fatalf("%v = %+v, want SERVICE_UNAVAILABLE", err, out)
 		}
 	}
 	for _, code := range []string{messages.ErrorIdentityNotProvisioned, messages.ErrorUserDisabled, messages.ErrorIdentityTicketInvalid} {
-		if out := OutcomeOf("", messages.NewProductError(code, code, nil)); out.Refusal != code {
+		if out := outcomeOf("acme", "", messages.NewProductError(code, code, nil)); out.Refusal() != code {
 			t.Fatalf("%s = %+v", code, out)
 		}
+	}
+	var zero SignInOutcome
+	if zero.Refusal() != messages.ErrorServiceUnavailable || zero.Ticket() != "" || zero.Source() != "" || zero.Params() != nil || zero.Err() != nil {
+		t.Fatalf("the zero outcome = %+v", zero)
 	}
 }
 
@@ -605,12 +615,12 @@ func TestARefusalNamesTheEntryOfTheOwnersSource(t *testing.T) {
 	cause := errors.New("state does not match")
 	for source, label := range map[string]string{"acme": "Acme ID", "corp": "corp"} {
 		out, owned := r.Refusal("m", source, cause)
-		if !owned || out.Refusal != messages.ErrorIdentitySignInFailed || out.Params["label"] != label || out.Params["source"] != source || out.Err != cause {
+		if !owned || out.Refusal() != messages.ErrorIdentitySignInFailed || out.Params()["label"] != label || out.Params()["source"] != source || out.Err() != cause || out.Source() != source {
 			t.Fatalf("refusal through %s = %+v %v", source, out, owned)
 		}
 	}
 	out, owned := r.Refusal("other", "acme", cause)
-	if owned || out.Refusal != messages.ErrorServiceUnavailable || out.Params != nil || out.Err != nil {
+	if owned || out.Refusal() != messages.ErrorServiceUnavailable || out.Params() != nil || out.Err() != nil || out.Source() != "" {
 		t.Fatalf("a refusal for another's source = %+v %v", out, owned)
 	}
 }
