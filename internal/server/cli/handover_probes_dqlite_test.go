@@ -28,6 +28,7 @@ type handoverInstance struct {
 	SleepLevel   int    `json:"sleep_level"`
 	DesiredSleep int    `json:"desired_sleep"`
 	APIPort      int    `json:"api_port"`
+	Ports        []int  `json:"ports"`
 	// Message and RuntimeFailure say why an instance failed; they are
 	// only reported.
 	Message        string          `json:"message"`
@@ -90,15 +91,34 @@ func (c *handoverCluster) observe(want map[uint]int) (fleet, error) {
 	if err != nil {
 		return fleet{}, err
 	}
+	return c.fleetOf(want, instances, c.containers(), hostListener), nil
+}
+
+// fleetOf is observe on what it read: the instances, the agents' containers
+// by short instance UUID, and listen, the host's listener on a port. A launch
+// refused for a taken host port is left out of its deployment once the
+// deployment runs a replacement (portRefusals); one whose port the server
+// had given to its own instance on that node, or that this test process
+// holds, is a problem.
+func (c *handoverCluster) fleetOf(want map[uint]int, instances []handoverInstance, containers map[string]int, listen func(int) portListener) fleet {
 	f := fleet{byDeployment: map[uint][]handoverInstance{}}
 	owned := map[string]bool{}
 	for _, inst := range instances {
-		f.byDeployment[inst.DeploymentID] = append(f.byDeployment[inst.DeploymentID], inst)
 		short := inst.UUID
 		if len(short) > 12 {
 			short = short[:12]
 		}
 		owned[short] = true
+		if port := refusedPort(inst); port > 0 {
+			r := c.refusals.first(inst, port, instances, listen, c.logf)
+			if r.fails() {
+				f.problems = append(f.problems, r.failure())
+			}
+			if replaced(instances, inst.DeploymentID, inst.UUID) {
+				continue
+			}
+		}
+		f.byDeployment[inst.DeploymentID] = append(f.byDeployment[inst.DeploymentID], inst)
 	}
 	for id, n := range want {
 		got := f.byDeployment[id]
@@ -116,7 +136,6 @@ func (c *handoverCluster) observe(want map[uint]int) (fleet, error) {
 			f.problems = append(f.problems, fmt.Sprintf("deployment %d still has %d instances", id, len(got)))
 		}
 	}
-	containers := c.containers()
 	for short, n := range containers {
 		if !owned[short] {
 			f.problems = append(f.problems, fmt.Sprintf("container %s%s belongs to no instance", instanceContainers, short))
@@ -135,7 +154,7 @@ func (c *handoverCluster) observe(want map[uint]int) (fleet, error) {
 		}
 	}
 	slices.Sort(f.problems)
-	return f, nil
+	return f
 }
 
 // settled waits until the fleet is what want says, and returns it.
