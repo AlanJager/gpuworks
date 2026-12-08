@@ -508,6 +508,14 @@ test("Legacy undeclared audio model (R4), verbatim State Text/JSON toggle (#7), 
   await user.paste(JSON.stringify({ ...parsedDrawer, model: "stale-other-model" }));
   await user.click(screen.getByRole("button", { name: "Send Request" }));
   await waitFor(() => assert.equal(bodies.length, 2));
+  // The drawer closes with a motion and, when it ends, hands focus back to
+  // the button that opened it. Until then its mask covers the page, so a
+  // user cannot reach the State box yet; a test that types meanwhile loses
+  // the keys typed after focus moves back.
+  await waitFor(() => assert.ok(
+    dom.window.document.activeElement === screen.getByRole("button", { name: "Request JSON" }),
+    "the closed drawer hands focus back to Request JSON",
+  ));
   assert.equal(bodies[1].model, "legacy-jev");
   assert.deepEqual(bodies[1].audios, ["data:audio/wav;base64,UklGRg=="], "unmodified placeholder expands back to original data URL");
 
