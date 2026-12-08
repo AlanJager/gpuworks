@@ -35,7 +35,7 @@ func TestImageVLLMOmniMigration(t *testing.T) {
 		}
 	}
 	columns := []string{"VLLMOmni", "RegistryDigest"}
-	const version = 269
+	const version = 290
 	m := migrationByVersion(t, version)
 
 	db := open("image-vllm-omni")
