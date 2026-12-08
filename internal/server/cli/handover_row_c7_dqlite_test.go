@@ -64,7 +64,13 @@ func (c *handoverCluster) modelSyncAcrossTheEvent(t *testing.T) func(t *testing.
 		if len(entries) == 1 {
 			state = entries[0].State
 		}
-		if err := transferInFlight(state, accepted, proto.MFPending, proto.MFSyncing); err != nil {
+		// pending is written before the copy is handed to a node, so it
+		// counts only as a copy not started yet: in flight within the grace.
+		judged := state
+		if judged == proto.MFPending {
+			judged = ""
+		}
+		if err := transferInFlight(judged, accepted, proto.MFSyncing); err != nil {
 			return "", fmt.Errorf("the peer model copy to %s: %w", dst.name, err)
 		}
 		return fmt.Sprintf("the peer model copy to %s is %q", dst.name, state), nil
@@ -73,7 +79,10 @@ func (c *handoverCluster) modelSyncAcrossTheEvent(t *testing.T) func(t *testing.
 		var last, state string
 		retries := 0
 		var lastRetry time.Time
-		for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		// A retry keeps the copy's rate (the body-less retry the UI sends),
+		// so each one gets another transfer's time.
+		deadline := time.Now().Add(4 * time.Minute)
+		for ; time.Now().Before(deadline); time.Sleep(2 * time.Second) {
 			entries, err := c.modelEntries(model.ID, dst.uuid)
 			if err != nil {
 				last = err.Error()
@@ -110,11 +119,12 @@ func (c *handoverCluster) modelSyncAcrossTheEvent(t *testing.T) func(t *testing.
 					return fmt.Errorf("retry the copy: %w", err)
 				}
 				retries++
+				deadline = deadline.Add(peerCopyBytes / (2 << 10) * time.Second)
 			case proto.MFCanceled:
 				return fmt.Errorf("the copy to %s ended %s", dst.name, last)
 			}
 		}
-		return fmt.Errorf("the copy to %s did not land within 4 minutes: %s (state %q)", dst.name, last, state)
+		return fmt.Errorf("the copy to %s did not land in time (%d retries): %s (state %q)", dst.name, retries, last, state)
 	}
 }
 

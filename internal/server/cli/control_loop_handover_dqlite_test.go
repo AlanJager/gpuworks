@@ -161,7 +161,12 @@ var handoverEvents = []handoverEvent{
 		if err != nil || response.Refused != "" || response.Error != "" {
 			t.Fatalf("lead on %s: %v (refused %q, error %q)", target.name, err, response.Refused, response.Error)
 		}
-		c.leadership(t, nil, 2*time.Minute)
+		// The step moved the leadership; the leader's own stop below must
+		// not be what moves it.
+		if next := c.leadership(t, nil, 2*time.Minute); next == leader {
+			c.dumpTerms(t)
+			t.Fatalf("lead on %s was answered, but %s still leads", target.name, leader.name)
+		}
 		stopped(t, leader)
 		c.restart(t, leader)
 	}},
@@ -186,9 +191,6 @@ var handoverEvents = []handoverEvent{
 // handoverDrain is the drain-limit check's name in an event's without.
 const handoverDrain = "drain"
 
-// upgradeStep runs one step of a cluster upgrade on the database leader,
-// asking every member until the leader takes it; a step refused because a
-// member has not reported its new migration list yet is asked again.
 // upgradeReady waits until m answers the upgrade status without an error
 // and ready, as an upgrade tool does before asking it for a step: a member
 // just started again may not reach the database leader yet, and its
@@ -210,6 +212,9 @@ func (c *handoverCluster) upgradeReady(t *testing.T, m *clusterServeMember) {
 	t.Fatalf("%s did not answer the upgrade status ready within 2 minutes: %s", m.name, last)
 }
 
+// upgradeStep runs one step of a cluster upgrade on the database leader,
+// asking every member until the leader takes it; a step refused because a
+// member has not reported its new migration list yet is asked again.
 func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 	t.Helper()
 	var last string
@@ -363,6 +368,12 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 		if len(interim) == 0 {
 			c.dumpTerms(t)
 			t.Fatalf("%s still leads after %s and no other member led in between", leader.name, ev.name)
+		}
+		// A leader whose process lived through the event must have ended
+		// its term before another member began one.
+		if !leader.began.After(since) && leader.recordedSince(termStop, applied) == 0 {
+			c.dumpTerms(t)
+			t.Fatalf("%v led during %s while %s, which leads again, records no end of its term", interim, ev.name, leader.name)
 		}
 		t.Logf("the leadership moved to %v during the event and came back to %s", interim, leader.name)
 	}

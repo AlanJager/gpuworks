@@ -184,8 +184,9 @@ func (d *Driver) Logs(ctx context.Context, id string, follow bool, tail int) (io
 func (d *Driver) Exec(context.Context, string, []string) ([]byte, error) { return nil, nil }
 
 // SaveImage streams a short marker, or savedBytes bytes when a test injected
-// a size, in 4 KiB writes the way docker save streams an archive, so a rate
-// limit on the writer paces it.
+// a size, in many small writes as docker save's output reaches the writer
+// (in 4 KiB writes here, 32 KiB there), so a rate limit on the writer paces
+// it.
 func (d *Driver) SaveImage(ctx context.Context, _ string, w io.Writer) error {
 	d.mu.Lock()
 	n := d.savedBytes

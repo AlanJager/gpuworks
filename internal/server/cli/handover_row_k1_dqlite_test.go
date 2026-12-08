@@ -18,9 +18,9 @@ import (
 // (the next term fails what an earlier term left running); it must not stay
 // running with nothing driving it, nor be canceled. Just before the event an
 // endless evaluation of the watched deployment, sent to the leader, is
-// running; within three minutes of the new leader it must have ended done or
-// failed with BENCHMARK_SERVER_RESTARTED, or its progress must have moved.
-// The check cancels it afterwards. The same recipe as
+// running; within three minutes of the new leader it must have failed with
+// BENCHMARK_SERVER_RESTARTED, or its progress must have moved. The check, or
+// the event's cleanup, cancels it afterwards. The same recipe as
 // TestAServerBenchmarkDoesNotOutliveTheMemberThatDroveIt, under every event
 // this row runs for.
 func (c *handoverCluster) benchmarkAcrossTheEvent(t *testing.T) func(t *testing.T) error {
@@ -54,6 +54,16 @@ func (c *handoverCluster) benchmarkAcrossTheEvent(t *testing.T) func(t *testing.
 		}
 		return got.State, got.Error, string(got.Progress)
 	}
+	cancel := func(logf func(string, ...any)) {
+		if s, _, _ := state(); s == "running" || s == "pending" {
+			if err := c.retryUnavailable(http.MethodPost, fmt.Sprintf("/api/v1/benchmarks/%d/cancel", run.ID), nil, 0, nil, time.Minute); err != nil {
+				logf("K1: cancel the evaluation %d: %v", run.ID, err)
+			}
+		}
+	}
+	// An event that fails before the rows are checked still stops it, so
+	// its load does not run on into the next event.
+	t.Cleanup(func() { cancel(t.Logf) })
 	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
 		s, e, progress := state()
 		if s == "running" {
@@ -71,13 +81,7 @@ func (c *handoverCluster) benchmarkAcrossTheEvent(t *testing.T) func(t *testing.
 		return fmt.Sprintf("the evaluation %d sent to %s is running", run.ID, leader.name), nil
 	})
 	return func(t *testing.T) error {
-		defer func() {
-			if s, _, _ := state(); s == "running" || s == "pending" {
-				if err := c.retryUnavailable(http.MethodPost, fmt.Sprintf("/api/v1/benchmarks/%d/cancel", run.ID), nil, 0, nil, time.Minute); err != nil {
-					t.Logf("K1: cancel the evaluation %d: %v", run.ID, err)
-				}
-			}
-		}()
+		defer cancel(t.Logf)
 		var settled string
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
 			s, e, progress := state()
@@ -92,9 +96,10 @@ func (c *handoverCluster) benchmarkAcrossTheEvent(t *testing.T) func(t *testing.
 		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
 			s, e, progress := state()
 			switch {
-			case s == "canceled" || s == "failed" && e != store.BenchmarkErrorServerRestarted:
-				return fmt.Errorf("the evaluation ended %s (%q), want done, failed with %s, or driven on", s, e, store.BenchmarkErrorServerRestarted)
-			case s == "failed" || s == "done":
+			case s == "canceled" || s == "done" || s == "failed" && e != store.BenchmarkErrorServerRestarted:
+				// Endless, it cannot be done: a term that says so cut it short.
+				return fmt.Errorf("the evaluation ended %s (%q), want failed with %s, or driven on", s, e, store.BenchmarkErrorServerRestarted)
+			case s == "failed":
 				t.Logf("K1: the evaluation ended %s (%s)", s, e)
 				return nil
 			case s == "running" && progress != settled:

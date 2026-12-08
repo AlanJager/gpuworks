@@ -219,21 +219,26 @@ func (c *handoverCluster) helperKill(t *testing.T, m *clusterServeMember) {
 }
 
 // helperWriteFails makes m's database process unable to write its log, as
-// a full disk does: its file size limit drops to one page, so its next
-// append fails. The Raft node stops itself, the process exits with
+// a full disk does: its file size limit drops below its log's write
+// offset, so its next append fails. The Raft node stops itself, the process exits with
 // cluster.HelperExitLocalWriteFailed, and the server, which depends on it,
 // exits too (cluster.helperDied), its log naming the code. Only this
 // process is limited; the one started after it is not.
 func (c *handoverCluster) helperWriteFails(t *testing.T, m *clusterServeMember) {
 	t.Helper()
-	limit := unix.Rlimit{Cur: 4096, Max: 4096}
+	// 128 KiB leaves room for the WAL index, a small memfd a full data disk
+	// never touches; the Raft log's open segment is written past it.
+	limit := unix.Rlimit{Cur: 128 << 10, Max: 128 << 10}
 	if err := unix.Prlimit(m.helperPID(t), unix.RLIMIT_FSIZE, &limit, nil); err != nil {
 		t.Fatalf("limit %s's database process's file size: %v", m.name, err)
 	}
-	m.awaitExit(t, 2*time.Minute)
+	exit := m.awaitExit(t, 2*time.Minute)
 	c.entry.cut(m.http)
 	if !helperStoppedFull.Match(m.thisRun()) {
-		t.Fatalf("%s exited, but its log does not say its database process stopped with %s", m.name, messages.ErrorClusterDatabaseLocalWriteFailed)
+		// A write past the limit also raises SIGXFSZ, which a full disk
+		// does not; a database process it ends exits by the signal, and
+		// this event did not happen.
+		t.Fatalf("%s exited (%v), but its log does not say its database process stopped with %s", m.name, exit, messages.ErrorClusterDatabaseLocalWriteFailed)
 	}
 }
 

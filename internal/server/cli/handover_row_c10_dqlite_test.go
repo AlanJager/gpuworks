@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -38,7 +39,7 @@ const slowReadRate = 512 << 10
 // is listed, downloads with its bytes, and is deleted.
 func (c *handoverCluster) storageAcrossTheEvent(t *testing.T) func(t *testing.T) error {
 	t.Helper()
-	big := c.bigNodeFile(t)
+	small, big := c.nodeFile(t), c.bigNodeFile(t)
 	after := c.downloadsAfterTheEvent(t)
 	led := c.led
 	var read atomic.Int64
@@ -58,9 +59,12 @@ func (c *handoverCluster) storageAcrossTheEvent(t *testing.T) func(t *testing.T)
 			return "", fmt.Errorf("the slow download of %s had already ended after %d bytes: %v", big.path, len(o.data), o.err)
 		default:
 		}
+		// The data lane's window and the sockets can hold the last 20 MiB
+		// after the agent has sent them; more than that unread means the
+		// agent is still sending.
 		n := read.Load()
-		if n == 0 {
-			return "", fmt.Errorf("the slow download of %s has read nothing yet", big.path)
+		if n == 0 || int64(big.size)-n <= 20<<20 {
+			return "", fmt.Errorf("the slow download of %s has read %d of %d bytes: the agent may have sent it all", big.path, n, big.size)
 		}
 		return fmt.Sprintf("the slow download of %s has read %d of %d bytes", big.path, n, big.size), nil
 	})
@@ -73,7 +77,7 @@ func (c *handoverCluster) storageAcrossTheEvent(t *testing.T) func(t *testing.T)
 			return
 		}
 		time.Sleep(time.Until(c.ledAt.Add(5 * time.Second)))
-		writes <- c.storageWriteRoundTrip(t)
+		writes <- c.storageWriteRoundTrip(small)
 	}()
 	return func(t *testing.T) error {
 		var problems []string
@@ -139,7 +143,10 @@ func (c *handoverCluster) bigNodeFile(t *testing.T) *nodeFile {
 // the read, if any.
 func (c *handoverCluster) slowDownload(f *nodeFile, read *atomic.Int64) ([]byte, error) {
 	q := url.Values{"node_uuid": {c.agents[0].uuid}, "path": {f.path}}
-	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/v1/storages/%d/files/download?%s", c.entry.url(), f.storage, q.Encode()), nil)
+	// Bounded, so a stalled stream cannot outlive the check.
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v1/storages/%d/files/download?%s", c.entry.url(), f.storage, q.Encode()), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -184,14 +191,16 @@ func (c *handoverCluster) downloadAgain(f *nodeFile) error {
 // storageWriteRoundTrip uploads a file to the first node's storage through
 // the entry, lists it, downloads it and deletes it, each sent again for a
 // minute while the members answer 503.
-func (c *handoverCluster) storageWriteRoundTrip(t *testing.T) error {
-	f := c.nodeFile(t)
+func (c *handoverCluster) storageWriteRoundTrip(f *nodeFile) error {
 	name := fmt.Sprintf("handover-%d.bin", time.Now().UnixNano())
 	rel := "files/" + name
 	content := bytes.Repeat([]byte(name+"\n"), 512)
 	q := url.Values{"node_uuid": {c.agents[0].uuid}, "path": {rel}}
 	files := fmt.Sprintf("/api/v1/storages/%d/files", f.storage)
-	if err := c.entryRetry(http.MethodPut, files+"/upload?"+q.Encode(), content, http.StatusOK, nil); err != nil {
+	// overwrite: an upload sent again after an unanswered first one may
+	// find that one landed.
+	upload := url.Values{"node_uuid": {c.agents[0].uuid}, "path": {rel}, "overwrite": {"true"}}
+	if err := c.entryRetry(http.MethodPut, files+"/upload?"+upload.Encode(), content, http.StatusOK, nil); err != nil {
 		return fmt.Errorf("upload %s after the event: %w", rel, err)
 	}
 	var list struct {
