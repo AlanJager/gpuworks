@@ -76,8 +76,8 @@ var errMaterialInventoryUnpublished = errors.New("material inventory changed sin
 var errMaterialRestartUnpublishedBytes = errors.New("material restart inventory differs from published bytes")
 
 // unpublishedMaterialClasses are the classes whose newly referenced bytes may
-// reach a member after the database reference does (ADR 0095, step 1).
-var unpublishedMaterialClasses = map[MaterialClass]bool{MaterialModelLogo: true}
+// reach a member after the database reference does (ADR 0095 decisions 1, 2 and 13).
+var unpublishedMaterialClasses = map[MaterialClass]bool{MaterialModelLogo: true, MaterialBenchmarkDetail: true}
 
 // checkMaterialReplicationRestart restores scheduling observations only. It
 // never publishes material, installs consumers, or grants business readiness.
