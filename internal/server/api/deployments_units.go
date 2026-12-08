@@ -135,7 +135,7 @@ func spentAttempts(rows deployment.Rows, slot planning.UnitSlot, attempts []stor
 		return replicaAttempts{}
 	}
 	newest := planning.NewestAttempt(attempts)
-	return replicaAttempts{count: len(attempts), lastFailure: newest.Message, lastRuntimeFailure: instanceRuntimeFailure(&newest),
+	return replicaAttempts{count: len(attempts), lastFailure: newest.Message, lastRuntimeFailure: instanceRuntimeFailure(&newest, func() *store.Deployment { return rows.Deployment(newest.DeploymentID) }),
 		exhausted: slot.Inst == nil && rows.RetryExhausted(newest.UUID)}
 }
 

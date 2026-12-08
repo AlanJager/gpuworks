@@ -62,6 +62,14 @@ const (
 	// not what it does, so the platform states the risk rather than deciding:
 	// the patch may refuse the other image's sources and fail the start.
 	WarningTemplateImagePinnedByRuntimePatch = "TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH"
+	// WarningTemplateImageOverridden: the request runs a template spec on
+	// another image ({requested}) than the template's own ({image}). The
+	// spec's arguments were validated on its own image; another image's
+	// engine may not accept them and fail the start. Advisory: the image
+	// is the deployer's choice. A spec that also patches its runtime gets
+	// WarningTemplateImagePinnedByRuntimePatch instead, which states the
+	// same risk more specifically.
+	WarningTemplateImageOverridden = "TEMPLATE_IMAGE_OVERRIDDEN"
 	// WarningExtraArgsEngineUnverified: a residual user flag is documented by
 	// another engine's dictionary, not this target's. It remains passthrough;
 	// dictionary absence is not evidence that the target CLI refuses it.
