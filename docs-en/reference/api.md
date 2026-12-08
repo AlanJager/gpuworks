@@ -2268,7 +2268,7 @@ sorted newest first, with the response `{"items": [...]}`. `limit` defaults to 1
 
 Timelines **merge consecutive duplicate events when read**: for consecutive records within the same instance that have identical `kind`, `code`, `state`, and `phase`,
 only the latest record is returned. Large numbers of repeated progress reports in older databases therefore appear as fewer state milestones.
-Each record names the instance it belongs to in `instance_uuid`, which tells replicas apart in a deployment timeline that interleaves them; records for the deployment itself (such as a scheduling outcome before any instance existed) have no such field. Records with `code` carry detailed values in `params` and no longer also return the raw `data`; historical records from before the code mechanism still include `data`. A record that enters `failed` carries the structured failure reason in `params.failure` (shaped like an instance's `runtime_failure`); `params.detail` remains the English fallback.
+Each record names the instance it belongs to in `instance_uuid`, which tells replicas apart in a deployment timeline that interleaves them, and the node that instance ran on in `node_uuid` and `node_name` (`node_name` is for display only, and is the name a node had when it was deleted for one deleted since). The node is saved with the record when it is written, so it is still known after the instance is deleted; an older record written before nodes were saved gets its instance's current node while the instance still exists, and no node once it has been deleted. Records for the deployment itself (such as a scheduling outcome before any instance existed) have none of these three fields. Records with `code` carry detailed values in `params` and no longer also return the raw `data`; historical records from before the code mechanism still include `data`. A record that enters `failed` carries the structured failure reason in `params.failure` (shaped like an instance's `runtime_failure`); `params.detail` remains the English fallback.
 
 
 | Method | Path | Description | Authentication |
@@ -3210,7 +3210,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 63ec2229bea726b68dd009f914f6f8e306163df675d1f05e3c10b6615073a778 ### Source Rule Connectivity Test -->
 <!-- translation-source-sha256: 56f04dff8dd311893b721ecd43218c92e9c3c7678bd8f1200d8507f7a051c5ec ### Removed Settings Endpoints -->
 <!-- translation-source-sha256: d8f9488df6a35ad975dcfc452f0f163de4cc794f6dc8a9c618024a5cb892edcc ## Metrics / Logs -->
-<!-- translation-source-sha256: f3140cc4ef02530ca9adf7805c55eb4880546661a3e12a5587045d3057d77e35 ### Logs, Metrics, and Event Timelines -->
+<!-- translation-source-sha256: a2f1cc65c099d66ea8853a4a573e8d1d2a1b3188cfa3855387187b8d26e90e17 ### Logs, Metrics, and Event Timelines -->
 <!-- translation-source-sha256: 3db40817f5b25190b8140b96a63ea27ff044ebcca0183f06a5fafce1322069af ### Service Monitoring Response -->
 <!-- translation-source-sha256: d53f3fa5bcd7abaf2ac6df9efa27cf061e9e5d9f49abf349ed222cd7baa035fa ### Find Requests Across Deployments -->
 <!-- translation-source-sha256: 909217ceee4a6d4598149501677e551fbd3af0eb6decb1dec4de54d97aabda4e ### Per-Request Queries -->

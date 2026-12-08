@@ -42,11 +42,11 @@ const eventFoldKey = `COALESCE(instance_uuid,'') || char(31) || COALESCE(kind,''
 // the end of its run if the next row by id is a different milestone, which is a
 // property of the row itself - so it does not change as the cursor moves, and a
 // run that straddles a page boundary can neither be returned twice nor lost.
-const eventTimelineQuery = `SELECT id, instance_id, instance_uuid, deployment_id, kind, code, message, data, created_at FROM (
-	SELECT id, instance_id, instance_uuid, deployment_id, kind, code, message, data, created_at, fold_key,
+const eventTimelineQuery = `SELECT id, instance_id, instance_uuid, deployment_id, node_uuid, kind, code, message, data, created_at FROM (
+	SELECT id, instance_id, instance_uuid, deployment_id, node_uuid, kind, code, message, data, created_at, fold_key,
 		LEAD(fold_key) OVER (ORDER BY id) AS next_fold_key
 	FROM (
-		SELECT id, instance_id, instance_uuid, deployment_id, kind, code, message, data, created_at,
+		SELECT id, instance_id, instance_uuid, deployment_id, node_uuid, kind, code, message, data, created_at,
 			` + eventFoldKey + ` AS fold_key
 		FROM instance_events WHERE %s
 	)

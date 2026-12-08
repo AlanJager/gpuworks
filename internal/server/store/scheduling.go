@@ -188,7 +188,8 @@ func (t *SchedulingTx) CreateInstance(i *Instance) error {
 		t.err = e
 		return e
 	}
-	e = addEventTo(t.store.db, tenant, &InstanceEvent{InstanceID: i.ID, InstanceUUID: i.UUID, DeploymentID: i.DeploymentID}, "state", instanceEventCreated, map[string]any{"state": i.State})
+	ev := instanceEventOf(t.store.db, i)
+	e = addEventTo(t.store.db, tenant, &ev, "state", instanceEventCreated, map[string]any{"state": i.State})
 	if e != nil {
 		t.err = e
 		return e

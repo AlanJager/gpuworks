@@ -276,7 +276,13 @@ type Instance struct {
 // Because the instance row may be gone by the time an event is read, the row
 // carries its own identity: InstanceUUID is what the API addresses instances by,
 // and DeploymentID is what groups an instance's history plus any scheduling
-// entries that were recorded before an instance existed at all.
+// entries that were recorded before an instance existed at all. NodeUUID is
+// the node the instance ran on when the entry was written, for the same
+// reason: once the instance row is deleted, nothing else says where it was.
+// An instance is placed on one node for its whole life (a multi-node group is
+// one instance row per member, each on its own node), so one column per row
+// is the whole fact. It is empty on a deployment's own entries, on entries
+// written before the column existed, and when the instance was not placed.
 //
 // Ownership: tenant, from Deployment or DeletedDeployment.
 type InstanceEvent struct {
@@ -284,6 +290,7 @@ type InstanceEvent struct {
 	InstanceID   uint      `gorm:"index"` // 0 when the event predates any instance (e.g. scheduling)
 	InstanceUUID string    `gorm:"size:64;index"`
 	DeploymentID uint      `gorm:"index"`
+	NodeUUID     string    `gorm:"size:64"`
 	Kind         string    `gorm:"size:32"` // state | schedule | error | injected
 	Code         string    `gorm:"size:64"`
 	Message      string    `gorm:"size:1024"`
