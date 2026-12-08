@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
 
 // A Store built as a zero value has no shared state (storeState). The
@@ -14,6 +16,7 @@ import (
 // the Store alone; merged, DatabaseHandoverNode panicked on &Store{}.
 func TestAZeroStoreAnswersAsAStoreWithoutTheParts(t *testing.T) {
 	s := &Store{}
+	s.SetDatabaseNodeLeader(func() cluster.NodeLeader { return cluster.NodeLeader{} })
 	if leader := s.DatabaseNodeLeader(); !leader.Known {
 		t.Fatalf("DatabaseNodeLeader on a zero store = %+v, want a known leader", leader)
 	}
