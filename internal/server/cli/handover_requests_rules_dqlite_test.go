@@ -70,6 +70,20 @@ func losingTheAnswer(t *testing.T) http.HandlerFunc {
 	}
 }
 
+// gatewayError answers status with the gateway's error body for code.
+func gatewayError(status int, code string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"error":{"message":"no deployment serves model fresh","type":"invalid_request_error","code":"`+code+`","params":{"model":"fresh"}}}`+"\n")
+	}
+}
+
+func serving(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"hi"}}]}`)
+}
+
 // A round where one member refuses with a reason and the next reads the
 // POST and loses its answer must not send the POST again: the lost one may
 // have been committed.
@@ -108,5 +122,67 @@ func TestHandoverRequestRuleALostGETAnswerIsSentAgain(t *testing.T) {
 	_ = fakeCluster(refuser, loser).retryUnavailable(http.MethodGet, "/api/v1/x", nil, 0, nil, 3*time.Second)
 	if n := loser.reads.Load(); n < 2 {
 		t.Fatalf("the member that lost the GET's answer read it %d times, want it sent again", n)
+	}
+}
+
+// The chat of a deployment created after the event is judged: every live
+// member must serve it. A member that keeps answering MODEL_NOT_FOUND fails
+// it even while another serves.
+func TestHandoverRequestRuleAFreshDeploymentIsServedByEveryMember(t *testing.T) {
+	stale := newFakeMember(t, "stale", gatewayError(http.StatusNotFound, "MODEL_NOT_FOUND"))
+	server := newFakeMember(t, "server", serving)
+	if err := fakeCluster(stale, server).freshChat(t.Logf, "key", "fresh", 3*time.Second); err == nil {
+		t.Fatal("the fresh deployment's chat passed while one member never served it")
+	}
+}
+
+// A member whose routes lag answers MODEL_NOT_FOUND, then serves: that is
+// sent again and passes once both serve.
+func TestHandoverRequestRuleARouteLagIsWaitedOut(t *testing.T) {
+	var lagged atomic.Int64
+	lagging := newFakeMember(t, "lagging", func(w http.ResponseWriter, r *http.Request) {
+		if lagged.Add(1) <= 2 {
+			gatewayError(http.StatusNotFound, "MODEL_NOT_FOUND")(w, r)
+			return
+		}
+		serving(w, r)
+	})
+	notReady := newFakeMember(t, "not-ready", func(w http.ResponseWriter, r *http.Request) {
+		if lagged.Load() <= 1 {
+			gatewayError(http.StatusServiceUnavailable, "MODEL_NOT_READY")(w, r)
+			return
+		}
+		serving(w, r)
+	})
+	if err := fakeCluster(lagging, notReady).freshChat(t.Logf, "key", "fresh", 10*time.Second); err != nil {
+		t.Fatalf("the route lag was not waited out: %v", err)
+	}
+}
+
+// A bare 503 (no refusal header, no gateway route code) and any other
+// answer end the fresh deployment's chat at once.
+func TestHandoverRequestRuleAnyOtherAnswerEndsTheFreshChat(t *testing.T) {
+	for _, h := range []struct {
+		name    string
+		handler http.HandlerFunc
+	}{
+		{"bare 503", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }},
+		{"500", gatewayError(http.StatusInternalServerError, "UPSTREAM_ERROR")},
+		{"404 another code", gatewayError(http.StatusNotFound, "ROUTE_NOT_FOUND")},
+	} {
+		t.Run(h.name, func(t *testing.T) {
+			bad := newFakeMember(t, "bad", h.handler)
+			server := newFakeMember(t, "server", serving)
+			start := time.Now()
+			if err := fakeCluster(server, bad).freshChat(t.Logf, "key", "fresh", 10*time.Second); err == nil {
+				t.Fatal("the fresh deployment's chat passed")
+			}
+			if took := time.Since(start); took > 3*time.Second {
+				t.Fatalf("the chat was sent again for %s", took)
+			}
+			if n := bad.reads.Load(); n != 1 {
+				t.Fatalf("the member read the chat %d times, want 1", n)
+			}
+		})
 	}
 }

@@ -3,12 +3,15 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/proxy"
 )
 
 // standingRow is a deployment of a row's own kind that runs through every
@@ -100,7 +103,8 @@ func (c *handoverCluster) standing(t *testing.T, row standingRow, key string) pr
 		if err := c.standingUp(t, row, dep.ID, 3*time.Minute); err != nil {
 			return fmt.Errorf("the %s deployment created after the event: %w", row.row, err)
 		}
-		if err := c.chatOnceRouted(t.Logf, key, fresh, time.Minute); err != nil {
+		// Judged: every live member must serve it (freshChat).
+		if err := c.freshChat(t.Logf, key, fresh, time.Minute); err != nil {
 			return fmt.Errorf("the deployment created after the event: %w", err)
 		}
 		// Part of the check: only a refusal with a reason is sent again.
@@ -165,15 +169,17 @@ func (c *handoverCluster) retryChat(key, served string, bound time.Duration) err
 	}
 }
 
-// chatOnceRouted sends one chat for served, a deployment that has just come
-// up, through the live members in order, for up to bound, and logs every
-// answer that is not a success with logf. Until each member has rebuilt its
-// route table for the new deployment (asynchronously, per process) it may
-// answer 404 or 503; those are sent again, like no answer at all. Any other
-// answer ends the chat with every answer so far.
+// chatOnceRouted sends one chat for served, a deployment that a row's setup
+// has just brought up, through the live members in order, for up to bound,
+// and logs every answer that is not a success with logf. Until each member
+// has rebuilt its route table for the new deployment (asynchronously, per
+// process) it may answer 404 or 503; those are sent again, like no answer
+// at all. Any other answer ends the chat with every answer of the round.
+// It is setup only: the chat a cell is judged on is freshChat.
 func (c *handoverCluster) chatOnceRouted(logf func(format string, args ...any), key, served string, bound time.Duration) error {
 	var errs []error
 	for deadline := time.Now().Add(bound); ; time.Sleep(time.Second) {
+		errs = errs[:0]
 		for _, m := range c.live() {
 			err := chatOn(m, key, served, newTraceID())
 			if err == nil {
@@ -190,6 +196,78 @@ func (c *handoverCluster) chatOnceRouted(logf func(format string, args ...any), 
 			return fmt.Errorf("no member served a chat for %s, a deployment that has just come up, within %s: %w", served, bound, errors.Join(errs...))
 		}
 	}
+}
+
+// freshChat is the judged chat for served, a deployment the new leader
+// placed after the event: every live member must serve it within bound.
+// Until a member has rebuilt its route table for the deployment the gateway
+// answers it with a route code (routeLag); that, a refusal that names why
+// and when to ask again, and no answer at all are sent to that member again.
+// Any other answer from any member, a bare 503 among them, ends the chat
+// with that answer. Every answer that is not a success is logged with logf.
+func (c *handoverCluster) freshChat(logf func(format string, args ...any), key, served string, bound time.Duration) error {
+	ok := map[string]bool{}
+	last := map[string]error{}
+	for deadline := time.Now().Add(bound); ; time.Sleep(time.Second) {
+		live := c.live()
+		waiting := 0
+		if len(live) == 0 {
+			waiting = 1
+		}
+		for _, m := range live {
+			if ok[m.name] {
+				continue
+			}
+			err := chatOn(m, key, served, newTraceID())
+			if err == nil {
+				ok[m.name] = true
+				continue
+			}
+			logf("judged chat for %s, a deployment placed after the event, through %s: %v", served, m.name, err)
+			if !resendable(err) && !routeLag(err) {
+				return fmt.Errorf("a chat for %s, a deployment placed after the event, was answered, not refused with a reason nor lagging its route: %w", served, err)
+			}
+			last[m.name] = err
+			waiting++
+		}
+		if waiting == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			var errs []error
+			for name, err := range last {
+				if !ok[name] {
+					errs = append(errs, err)
+				}
+			}
+			return fmt.Errorf("not every member served a chat for %s, a deployment placed after the event, within %s (served by %v): %w", served, bound, ok, errors.Join(errs...))
+		}
+	}
+}
+
+// routeLag reports whether err is the gateway's answer for a model its route
+// table does not have yet: 404 MODEL_NOT_FOUND, or 503 MODEL_NOT_READY (no
+// running instance it can reach yet), named by the body's code.
+func routeLag(err error) bool {
+	var status *handoverStatusError
+	if !errors.As(err, &status) {
+		return false
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(status.body, &body) != nil {
+		return false
+	}
+	switch {
+	case status.code == http.StatusNotFound && body.Error.Code == proxy.ErrorModelNotFound:
+		return true
+	case status.code == http.StatusServiceUnavailable && body.Error.Code == proxy.ErrorModelNotReady:
+		return true
+	}
+	return false
 }
 
 // handoverPD is the PD view of a deployment.
