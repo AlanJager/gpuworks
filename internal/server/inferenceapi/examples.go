@@ -31,10 +31,11 @@ type Example struct {
 }
 
 const (
-	// 200 samples of 8 kHz 8-bit mono unsigned PCM silence (25 ms; 244 bytes raw).
-	// Resampled to 16 kHz this yields 400 samples (> N_FFT/2 = 200 for 400-pt STFT)
-	// and 2 mel frames.
-	minimalWAVSampleCount = 200
+	// 800 samples of 8 kHz 8-bit mono unsigned PCM silence (100 ms; 844 bytes raw).
+	// Resampled to 16 kHz this yields 1600 samples, 10 mel frames at a 160-sample
+	// hop: enough for the audio encoder of both the standard and the Tiny
+	// checkpoint, while the base64 entry stays short enough to read in a snippet.
+	minimalWAVSampleCount = 800
 	placeholderWAVComment = "# Replace the placeholder data:audio/wav;base64,... entry with your own WAV audio.\n"
 )
 
