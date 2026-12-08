@@ -42,7 +42,7 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 	create := func(t *testing.T, body string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 		var out map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("body is not JSON: %s", rec.Body)
@@ -92,7 +92,7 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 		if status != http.StatusBadRequest || out["code"] != messages.ErrorEnvHostAccessRefused || params["key"] != "NVIDIA_MOFED" {
 			t.Fatalf("create = %d %v", status, out)
 		}
-		if _, err := st.DeploymentByServedName("refused"); err == nil {
+		if stored, err := st.DeploymentsByServedName("refused"); err != nil || len(stored) != 0 {
 			t.Fatal("a refused create stored the deployment")
 		}
 		// A switch at its off value takes nothing; the notices refuse nothing.
@@ -244,7 +244,7 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 	t.Run("a clone is a new deployment", func(t *testing.T) {
 		allow(t, true)
 		rec := httptest.NewRecorder()
-		h.cloneDeployment(rec, withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID))
+		h.cloneDeployment(rec, asDeploymentCaller(withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID)))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorEnvPlatformOwnedRefused) {
 			t.Fatalf("clone of a row with a platform-owned key = %d %s", rec.Code, rec.Body)
 		}

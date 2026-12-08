@@ -38,7 +38,7 @@ func TestDeploymentCDIAnnotation(t *testing.T) {
 	create := func(t *testing.T, body string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 		var out map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("body is not JSON: %s", rec.Body)
@@ -89,7 +89,7 @@ func TestDeploymentCDIAnnotation(t *testing.T) {
 		if status != http.StatusBadRequest || out["code"] != messages.ErrorDockerArgHostAccessRefused || params["arg"] != "--annotation" || params["option"] != "--annotation" {
 			t.Fatalf("create = %d %v", status, out)
 		}
-		if _, err := st.DeploymentByServedName("refused"); err == nil {
+		if stored, err := st.DeploymentsByServedName("refused"); err != nil || len(stored) != 0 {
 			t.Fatal("a refused create stored the deployment")
 		}
 
