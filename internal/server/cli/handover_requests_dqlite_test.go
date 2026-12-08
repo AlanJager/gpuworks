@@ -182,11 +182,12 @@ func lostPOST(method string, err error) bool {
 			}
 			return
 		}
-		if !refusedOrNeverSent(err) {
-			var status *handoverStatusError
-			if !errors.As(err, &status) {
-				lost = true
-			}
+		// Only a request that went out and got no answer is lost: an
+		// answer, a refusal, a dial that failed or "no member is live" is
+		// not.
+		var transport *url.Error
+		if !refusedOrNeverSent(err) && errors.As(err, &transport) {
+			lost = true
 		}
 	}
 	walk(err)

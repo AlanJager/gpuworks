@@ -3,9 +3,12 @@
 package cli
 
 import (
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os/exec"
 	"strings"
 	"sync/atomic"
@@ -134,6 +137,11 @@ func TestHandoverRequestRuleAFreshDeploymentIsServedByEveryMember(t *testing.T) 
 	if err := fakeCluster(stale, server).freshChat(t.Logf, "key", "fresh", 3*time.Second); err == nil {
 		t.Fatal("the fresh deployment's chat passed while one member never served it")
 	}
+	// It failed on the bound, after asking the stale member again, not on
+	// its first answer.
+	if n := stale.reads.Load(); n < 2 {
+		t.Fatalf("the stale member was asked %d times, want it asked again until the bound", n)
+	}
 }
 
 // A member whose routes lag answers MODEL_NOT_FOUND, then serves: that is
@@ -184,5 +192,32 @@ func TestHandoverRequestRuleAnyOtherAnswerEndsTheFreshChat(t *testing.T) {
 				t.Fatalf("the member read the chat %d times, want 1", n)
 			}
 		})
+	}
+}
+
+// Only a POST that went out and got no answer is lost. An answer, a refusal,
+// a dial that failed or no live member at all is not, so setup goes on
+// waiting for a member instead of stopping at once.
+func TestHandoverRequestRuleOnlyAPOSTThatGotNoAnswerIsLost(t *testing.T) {
+	noAnswer := &url.Error{Op: "Post", URL: "http://m/api/v1/x", Err: io.ErrUnexpectedEOF}
+	dial := &url.Error{Op: "Post", URL: "http://m/api/v1/x", Err: &net.OpError{Op: "dial", Err: errors.New("connection refused")}}
+	answered := &handoverStatusError{method: http.MethodPost, path: "/api/v1/x", member: "m", code: http.StatusInternalServerError}
+	for _, tc := range []struct {
+		name string
+		err  error
+		lost bool
+	}{
+		{"no answer", noAnswer, true},
+		{"no answer beside a refusal", errors.Join(&handoverStatusError{code: http.StatusServiceUnavailable, refused: true}, noAnswer), true},
+		{"no member is live", errors.New("no member is live"), false},
+		{"a dial that failed", dial, false},
+		{"an answer", answered, false},
+	} {
+		if got := lostPOST(http.MethodPost, tc.err); got != tc.lost {
+			t.Errorf("%s: lost = %v, want %v", tc.name, got, tc.lost)
+		}
+	}
+	if lostPOST(http.MethodGet, noAnswer) {
+		t.Error("a GET counted as a lost POST")
 	}
 }
