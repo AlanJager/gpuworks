@@ -153,14 +153,44 @@ func onlyAnswered(err error, code int) bool {
 // to ask again (refusedOnly): a member still starting, or one that does not
 // lead. Any other answer from any member, a 503 without a refusal reason
 // among them, is the answer the cell gets (try stops at it; GWKS-799: such
-// a 503 does not tell a client it may send again).
+// a 503 does not tell a client it may send again). A POST that went out and
+// got no answer is never sent again (lostPOST).
 func (c *handoverCluster) retryUnavailable(method, path string, body any, want int, out any, bound time.Duration) error {
 	for deadline := time.Now().Add(bound); ; time.Sleep(2 * time.Second) {
 		err := c.try(method, path, body, want, out)
-		if err == nil || !refusedOnly(err) || time.Now().After(deadline) {
+		if err == nil || !refusedOnly(err) || lostPOST(method, err) || time.Now().After(deadline) {
 			return err
 		}
 	}
+}
+
+// lostPOST reports whether a POST that got err went out to a member and got
+// no answer: it may have been committed, so it is not sent again, whatever
+// the round's other members answered. refusedOnly and onlyAnswered count
+// only the members that answered, so a round of a refusal and a lost answer
+// would pass them.
+func lostPOST(method string, err error) bool {
+	if method != http.MethodPost {
+		return false
+	}
+	lost := false
+	var walk func(error)
+	walk = func(err error) {
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			for _, e := range joined.Unwrap() {
+				walk(e)
+			}
+			return
+		}
+		if !refusedOrNeverSent(err) {
+			var status *handoverStatusError
+			if !errors.As(err, &status) {
+				lost = true
+			}
+		}
+	}
+	walk(err)
+	return lost
 }
 
 // retrySetup sends a request that sets a row up or cleans one up, not one a
@@ -168,7 +198,8 @@ func (c *handoverCluster) retryUnavailable(method, path string, body any, want i
 // whatever the reason; each 503 is logged with logf (t.Logf, or a
 // collector for a goroutine that may outlive its test) so the run keeps
 // it. A DELETE answered 404 after a 503 is done: the first may have
-// committed before its answer was lost.
+// committed before its answer was lost. A POST that went out and got no
+// answer is not sent again (lostPOST): a second create is not setup.
 func (c *handoverCluster) retrySetup(logf func(format string, args ...any), method, path string, body any, want int, out any, bound time.Duration) error {
 	sent503 := false
 	for deadline := time.Now().Add(bound); ; time.Sleep(2 * time.Second) {
@@ -176,7 +207,7 @@ func (c *handoverCluster) retrySetup(logf func(format string, args ...any), meth
 		if err != nil && sent503 && method == http.MethodDelete && onlyAnswered(err, http.StatusNotFound) {
 			return nil
 		}
-		if err == nil || !onlyAnswered(err, http.StatusServiceUnavailable) || time.Now().After(deadline) {
+		if err == nil || !onlyAnswered(err, http.StatusServiceUnavailable) || lostPOST(method, err) || time.Now().After(deadline) {
 			return err
 		}
 		sent503 = true
