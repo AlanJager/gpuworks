@@ -38,10 +38,14 @@ func (c *handoverCluster) try(method, path string, body any, want int, out any) 
 		}
 	}
 	if len(errs) == 0 {
-		return errors.New("no member is live")
+		return errNoMemberLive
 	}
 	return errors.Join(errs...)
 }
+
+// errNoMemberLive is try's error when it found no live member to send to:
+// the request never went out.
+var errNoMemberLive = errors.New("no member is live")
 
 // resendable reports whether a request that got err from one member may be
 // sent to another: it got no answer at all (the member went or lost its
@@ -182,11 +186,12 @@ func lostPOST(method string, err error) bool {
 			}
 			return
 		}
-		if !refusedOrNeverSent(err) {
-			var status *handoverStatusError
-			if !errors.As(err, &status) {
-				lost = true
-			}
+		// Anything but a whole answer, a refusal, a dial that failed or no
+		// live member is lost: the POST may have gone out, and an answer
+		// whose body was cut (it fails to decode) may follow a commit.
+		var status *handoverStatusError
+		if !refusedOrNeverSent(err) && !errors.As(err, &status) && !errors.Is(err, errNoMemberLive) {
+			lost = true
 		}
 	}
 	walk(err)
