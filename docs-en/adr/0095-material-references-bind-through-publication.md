@@ -1,6 +1,6 @@
 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication
 
-Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) merged by the product owner on 2026-12-06 (accepted), implemented (#583); addendum (2026-12-07, GWKS-865) accepted, implemented
+Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) merged by the product owner on 2026-12-06 (accepted), implemented (#583); addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed
 
 ## Background
 
@@ -167,7 +167,27 @@ Step 2 of decision 5 already says benchmark detail becomes a pending class and t
 - Deleting a benchmark still closes members, and this addendum does not change that: the delete endpoint removes the detail files after deleting the rows while those files are still in the sources' current published manifests, so this member's self-check and the other members' proofs reach a verdict on missing published bytes until every source republishes. This breaks the cleanup rule in this ADR's Consequences (a file still in any source's current published manifest must not be deleted) and is handled separately (GWKS-869).
 - The other classes of step 2 (benchmark inputs, offline images, catalog packages) do not change, and the last item of this ADR's Consequences still holds for them.
 
-<!-- translation-source-sha256: 3f0dfe9fda1b649635c44ca1dcc9a2c0a9a5cdf110e3388eb88f23ecb5ac7821 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+## Addendum (2026-12-08): a source that is not the leader needs the leader's receipt to publish
+
+**Background.** The consequences of the addendum of 2026-12-03 say that a skipped member's own eligibility proof does not change: it lacks the source's published manifest, so it stays closed until the bytes arrive. When the skipped member is the database leader, the consequence is not one member: business is served through the leader, and a closed leader is an outage of the whole cluster. Measured (GWKS-893): one follower cannot reach the leader's member port one way, while the leader still reaches it; meanwhile the follower restarts with a new certificate, its member identity material changes, and it publishes again. The other follower received the bytes, which with the source is a majority, so the new pointer was committed. The leader never received that manifest: its proof got "never received" at the `received_manifest` step and closed business, and the outage lasted until the one-way block was lifted (14.5 minutes measured). Material is only pushed by its source; the leader does not pull it. A one-way block alone, or with a plain restart, does not trigger it: there is no new publication, and the leader keeps checking the one it received.
+
+15. **A source that is not the leader needs the leader's receipt to publish.** A publication still needs fresh receipts from a majority; when the source is not the database leader, that majority must include the leader. When it does not, the publication is not committed, with the same result as too few receipts (`ErrMaterialManifestNoMajority`): the pass is recorded as not yet complete, it is not a negative verdict and does not close the source. The source's previous publication stays valid, and the leader's and the other members' proofs keep checking that one. Once the leader is reachable again, the next full pass publishes with its receipt.
+    - The leader is observed before the publishing transaction, not inside it, so that the write lock is not held across one more request. If the leader changes after the observation and before the commit, the new leader may not yet have these bytes until the source's next pass; that is the case as it was before this addendum, which does not widen it.
+    - The source's own handling is unchanged: its current manifest differs from the published one, so the first check after its restart still closes it as a negative verdict, and a pass that publishes nothing still ends on that verdict. During the one-way block only this source stays closed, which is "one follower's missing manifest affects only that follower".
+    - The sender confirms the members in turn and tries to publish once it has a majority. When that attempt is refused for lack of the leader, it goes on confirming the remaining members (the leader may be among them) instead of ending the pass there; if no further member is confirmed afterwards, it does not try again and ends with that refusal.
+
+**Trade-offs.**
+
+- **Require the leader's receipt, or let the leader pull.** Letting a member that lacks a manifest fetch the bytes by digest from a member holding a receipt would also cover a leader change after the publication, but material replication would turn from push-only into push and pull, redrawing the boundaries of the receiver's index, the receipts and the proof. Requiring the leader's receipt only changes the condition for publishing: in this ticket's case the cost falls on the source, which should be closed anyway, and the leader-change window is as before. The product owner chose the leader's receipt on 2026-12-08; a leader change after the publication, with a new leader that lacks the bytes, is not covered by this amendment.
+- **Require the leader, or every member.** Requiring every member would let one stopped member block every source from publishing. Business goes only through the leader, and the leader is the only member whose failed proof stops the whole cluster, so only the leader is added.
+
+**Consequences.**
+
+- When a follower cannot reach the leader's material port, its own material changes (a renewed or reissued certificate, a storage tier) no longer close the leader; only that follower stays closed until the path is back.
+- A source that is not the leader has one more condition on its receipts: with three members both the source and the leader must be in them; with two members nothing changes (a majority is both).
+- No new code: a refused publication uses the existing "too few receipts", and the log names the missing leader.
+
+<!-- translation-source-sha256: 38397e158b78659b059544ad074775d055bc9004d67fcd5b12d5ef71758d4175 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 <!-- translation-source-sha256: 8077c4bfee90d816c9b419d4eef8fd79c005638f2e9c726324a89d5564ae9fe0 ## Decision -->
 <!-- translation-source-sha256: a833e52955daccc0ec9e81a28eb970e70af3dff26220759f0ab236e87f2555e3 ## Trade-offs -->
@@ -175,4 +195,5 @@ Step 2 of decision 5 already says benchmark detail becomes a pending class and t
 <!-- translation-source-sha256: c54f9d4a5251175d511aff000e17d8819a7fbb90179b1a4643a2a0e2c61b4322 ## Addendum (2026-12-03): a member skipped during a publication is pending, and the receiver's refusals carry codes -->
 <!-- translation-source-sha256: dfa0994707f1933a742411b929e673a4baaa42bc153aa83840db6088f0c84152 ## Addendum (2026-12-04, ADR 0120): batch files and plugin packages are pending classes from the start -->
 <!-- translation-source-sha256: 2eb8e74b5236939a75d68af235f8f8939c1c99ba994e1d311d753f60a4110955 ## Addendum (2026-12-05): of a benchmark's tokenizer references, only the managed kind is material -->
-<!-- translation-source-sha256: c8b58ccc72314c2989a3a59b182b5f4bf79a15e083e528e5cefdc2b8b722de26 ## Addendum (2026-12-07): benchmark detail is a pending class, and the reference check judges each source on its own -->
+<!-- translation-source-sha256: 38ce35cc2522a29d9af638427f8bde124715919bd0bf952eafe0efe92b889c8e ## Addendum (2026-12-07): benchmark detail is a pending class, and the reference check judges each source on its own -->
+<!-- translation-source-sha256: 93e74764d44823b8ea6270b4949af619bb2ff691bba2bb2ec07f832af1ebc3dd ## Addendum (2026-12-08): a source that is not the leader needs the leader's receipt to publish -->
