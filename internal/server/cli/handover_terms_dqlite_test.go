@@ -11,6 +11,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // thisRun is the part of m's log its current server process wrote.
@@ -213,6 +217,29 @@ func (c *handoverCluster) helperKill(t *testing.T, m *clusterServeMember) {
 	m.awaitExit(t, 30*time.Second)
 	c.entry.cut(m.http)
 }
+
+// helperWriteFails makes m's database process unable to write its log, as
+// a full disk does: its file size limit drops to one page, so its next
+// append fails. The Raft node stops itself, the process exits with
+// cluster.HelperExitLocalWriteFailed, and the server, which depends on it,
+// exits too (cluster.helperDied), its log naming the code. Only this
+// process is limited; the one started after it is not.
+func (c *handoverCluster) helperWriteFails(t *testing.T, m *clusterServeMember) {
+	t.Helper()
+	limit := unix.Rlimit{Cur: 4096, Max: 4096}
+	if err := unix.Prlimit(m.helperPID(t), unix.RLIMIT_FSIZE, &limit, nil); err != nil {
+		t.Fatalf("limit %s's database process's file size: %v", m.name, err)
+	}
+	m.awaitExit(t, 2*time.Minute)
+	c.entry.cut(m.http)
+	if !helperStoppedFull.Match(m.thisRun()) {
+		t.Fatalf("%s exited, but its log does not say its database process stopped with %s", m.name, messages.ErrorClusterDatabaseLocalWriteFailed)
+	}
+}
+
+// helperStoppedFull is the server's record of a database process that
+// stopped because writing its log failed.
+var helperStoppedFull = regexp.MustCompile(`msg="dqlite helper stopped" code=` + messages.ErrorClusterDatabaseLocalWriteFailed)
 
 // stopped stops m with SIGTERM within a minute.
 func stopped(t *testing.T, m *clusterServeMember) {

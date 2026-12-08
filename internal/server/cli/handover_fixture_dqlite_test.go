@@ -75,6 +75,8 @@ type handoverCluster struct {
 	scheduledID   uint
 	// file is the node file downloaded after an event.
 	file nodeFile
+	// bigFile is the node file C10 reads slowly across an event.
+	bigFile nodeFile
 	// armed are the in-flight rows' checks, in the order the rows began,
 	// that their work is still in flight just before the event (arm);
 	// notInFlight is what they found.

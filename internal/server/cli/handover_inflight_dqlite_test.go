@@ -67,9 +67,14 @@ func (c *handoverCluster) inflightWork() []inflight {
 		// enough (scheduledHeld) for the work after it to begin. Every row
 		// whose work can end on its own is checked to be still in flight
 		// just before the event (arm).
+		// An endless evaluation, started first since it waits to run; the
+		// events of its cells only, as its load slows the rest.
+		{row: "K1", events: []string{"E9", "E10", "E10m", "E15"}, begin: c.benchmarkAcrossTheEvent},
 		{row: "C3 schedule", begin: c.scheduledAcrossTheEvent},
+		{row: "C7", begin: c.modelSyncAcrossTheEvent},
 		{row: "C8", begin: c.imageSyncAcrossTheEvent},
 		{row: "C6", begin: c.downloadAcrossTheEvent},
+		{row: "C10", begin: c.storageAcrossTheEvent},
 		// The node file downloads of GWKS-645, after a planned or an
 		// unplanned lead move.
 		{row: "D3", events: []string{"E4t", "E4"}, begin: c.downloadsAfterTheEvent},

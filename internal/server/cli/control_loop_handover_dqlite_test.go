@@ -94,19 +94,43 @@ var handoverEvents = []handoverEvent{
 		c.leadership(t, c.followersOf(leader), 2*time.Minute)
 		c.restart(t, leader)
 	}},
-	// Without C8: the image copy the dead process drove stays syncing
-	// (GWKS-778).
-	{name: "E14 database process killed", moves: true, without: []string{"C8"}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
-		// The server exits when its database process does (E8's exit 75
-		// takes the same path: cluster.helperDied), and is started again.
+	{name: "E14 database process killed", moves: true, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+		// The server exits when its database process does
+		// (cluster.helperDied), and is started again.
 		c.helperKill(t, leader)
 		c.leadership(t, c.followersOf(leader), 2*time.Minute)
 		c.restart(t, leader)
 	}},
-	// Without C8: as E14 (GWKS-778). Without the drain check: a staggered
-	// start can leave the first leader without majority contact, and its
-	// lost term's workers outlive the drain limit (GWKS-784).
-	{name: "E9s all stopped, staggered start", without: []string{"C8", handoverDrain}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+	{name: "E8 database write fails on the leader (exit 75)", moves: true, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+		// The leader's database process can no longer write its log, as on
+		// a full disk, and exits 75; the server exits with it and is
+		// started again.
+		c.helperWriteFails(t, leader)
+		c.leadership(t, c.followersOf(leader), 2*time.Minute)
+		c.restart(t, leader)
+	}},
+	// Without the drain check: a leader left without a majority keeps its
+	// lost term's workers past the drain limit (GWKS-784).
+	{name: "E9 two members down for 2 min", without: []string{handoverDrain}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+		down := c.followersOf(leader)
+		for _, m := range down {
+			c.kill(t, m)
+		}
+		// Alone, the leader loses its majority and its term ends; nothing
+		// leader-only runs anywhere until a majority is back.
+		c.eventually(t, "the lone leader's term ending", time.Minute, func() bool { return !leader.termNow() })
+		time.Sleep(2 * time.Minute)
+		if leader.termNow() {
+			t.Fatalf("%s runs a term without a majority", leader.name)
+		}
+		for _, m := range down {
+			c.restart(t, m)
+		}
+	}},
+	// Without the drain check: a staggered start can leave the first leader
+	// without majority contact, and its lost term's workers outlive the
+	// drain limit (GWKS-784).
+	{name: "E9s all stopped, staggered start", without: []string{handoverDrain}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
 		for _, m := range c.members {
 			c.kill(t, m)
 		}
@@ -122,6 +146,24 @@ var handoverEvents = []handoverEvent{
 		for _, m := range c.members {
 			m.awaitStatus(t, "/healthz", http.StatusOK, 3*time.Minute)
 		}
+	}},
+	// Without the drain check: the second follower's restart can leave the
+	// leader briefly without a majority (GWKS-784).
+	{name: "E10 rolling restart, lead step before the leader", moves: true, without: []string{handoverDrain}, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
+		for _, m := range c.followersOf(leader) {
+			stopped(t, m)
+			c.restart(t, m)
+			c.leadership(t, nil, 2*time.Minute)
+		}
+		target := c.followersOf(leader)[0]
+		c.upgradeReady(t, target)
+		response, err := app.ClusterUpgradeStep(background(), target.cfg(), enrollment.ClusterUpgradeLead, time.Minute)
+		if err != nil || response.Refused != "" || response.Error != "" {
+			t.Fatalf("lead on %s: %v (refused %q, error %q)", target.name, err, response.Refused, response.Error)
+		}
+		c.leadership(t, nil, 2*time.Minute)
+		stopped(t, leader)
+		c.restart(t, leader)
 	}},
 	{name: "E10m upgrade with a migration window", moves: false, apply: func(t *testing.T, c *handoverCluster, leader *clusterServeMember) {
 		// The followers, then the leader, are replaced by a build with one
@@ -147,6 +189,27 @@ const handoverDrain = "drain"
 // upgradeStep runs one step of a cluster upgrade on the database leader,
 // asking every member until the leader takes it; a step refused because a
 // member has not reported its new migration list yet is asked again.
+// upgradeReady waits until m answers the upgrade status without an error
+// and ready, as an upgrade tool does before asking it for a step: a member
+// just started again may not reach the database leader yet, and its
+// stepper answers that as an error.
+func (c *handoverCluster) upgradeReady(t *testing.T, m *clusterServeMember) {
+	t.Helper()
+	var last string
+	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		status, err := app.ClusterUpgradeStep(background(), m.cfg(), enrollment.ClusterUpgradeStatus, time.Minute)
+		switch {
+		case err != nil:
+			last = err.Error()
+		case status.Error != "" || !status.Ready:
+			last = fmt.Sprintf("error %q, ready %v", status.Error, status.Ready)
+		default:
+			return
+		}
+	}
+	t.Fatalf("%s did not answer the upgrade status ready within 2 minutes: %s", m.name, last)
+}
+
 func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 	t.Helper()
 	var last string
@@ -190,12 +253,14 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 //     first one kept, every one running, and the agents running exactly
 //     their containers: no duplicate replica, no orphan container;
 //   - requires no member's term to have outlived the drain limit;
-//   - starts a model download and an image copy between the nodes just
-//     before the event, and requires the download to land and the copy to
-//     land or end failed in a way one operator retry completes, one more
-//     allowed for each further leader change (inflightWork, retryAllowed);
-//     other work started then (a sleep, a scheduled sleep, a cloud rent)
-//     has its own check (inflightWork);
+//   - starts a model download, a peer model copy and an image copy between
+//     the nodes just before the event, checks each is still running at the
+//     event, and requires the download to land and each copy to land or end
+//     failed in a way one operator retry completes, one more allowed for
+//     each further leader change (inflightWork, retryAllowed);
+//     other work started then (a sleep, a scheduled sleep, a cloud rent, a
+//     slow storage file download, a server-origin evaluation) has its own
+//     check (inflightWork);
 //   - then checks each row's work under the new leader (rowProbes), that a
 //     chat through each live member is traced to the export
 //     (telemetryRow), and that a PD and a multi-node deployment created
@@ -203,24 +268,21 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 //     changes, and that a fresh one of each is placed, serves and goes
 //     (standing).
 //
-// Events and rows a known defect fails are not here: a lone leader without a
-// majority (two members down, a rolling restart) leaves a lost term's
-// workers past the drain limit (GWKS-784), so those events are left out; a
-// peer model copy can be left syncing by any end of a term (GWKS-779), so
-// that row is left out; and an event's without names the in-flight rows or
-// the drain check a defect fails under it. Each comes back with its fix.
+// Checks a known defect fails are not made: an event's without names the
+// in-flight rows or the drain check a defect fails under it (a leader left
+// without a majority keeps a lost term's workers past the drain limit,
+// GWKS-784). Each comes back with its fix.
 // Every cell this test runs must pass.
 //
 // Rows whose work this harness cannot drive (Agent upgrades, a rented
 // host's SSH host key, the usage report's daily delivery, a PD mode whose
-// KV handoff goes through the platform's bootstrap) are not claimed here; a
-// server benchmark has its own test
-// (TestAServerBenchmarkDoesNotOutliveTheMemberThatDroveIt).
+// KV handoff goes through the platform's bootstrap, a storage remount, which
+// needs a mountable storage) are not claimed here.
 //
-// The matrix takes 10 to 20 minutes, so it has a tag of its own and the
+// The matrix takes over an hour, so it has a tag of its own and the
 // clustered engine suite (make test-dqlite-engine) does not run it.
 //
-//	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags=dqlite,nosqlite3,hamatrix ./internal/server/cli -count=1 -timeout 90m -run '^TestEveryControllerHandsOverOnEveryWayLeadershipEnds$'
+//	GPUWORKS_DQLITE_BIN=<helper> GPUWORKS_TEST_STRICT=1 go test -tags=dqlite,nosqlite3,hamatrix ./internal/server/cli -count=1 -timeout 150m -run '^TestEveryControllerHandsOverOnEveryWayLeadershipEnds$'
 func TestEveryControllerHandsOverOnEveryWayLeadershipEnds(t *testing.T) {
 	// Each event's left-out rows must be rows of inflightWork or the drain
 	// check, checked before the cluster is built.
@@ -282,6 +344,7 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 		t.Fatalf("scale to 2: %v", err)
 	}
 	c.stillInFlight(t)
+	applied := time.Now()
 	ev.apply(t, c, leader)
 	next := c.leadership(t, nil, 3*time.Minute)
 	c.ledAt = time.Now()
@@ -289,8 +352,19 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 	t.Logf("%s leads after the event", next.name)
 	logLoad(t, "after the event")
 	if ev.moves && next == leader {
-		c.dumpTerms(t)
-		t.Fatalf("%s still leads after %s", leader.name, ev.name)
+		// A killed leader that comes back may win again; the leadership
+		// still moved if another member began a term in between.
+		var interim []string
+		for _, m := range c.members {
+			if m != leader && m.recordedSince(termStarted, applied) > 0 {
+				interim = append(interim, m.name)
+			}
+		}
+		if len(interim) == 0 {
+			c.dumpTerms(t)
+			t.Fatalf("%s still leads after %s and no other member led in between", leader.name, ev.name)
+		}
+		t.Logf("the leadership moved to %v during the event and came back to %s", interim, leader.name)
 	}
 	if next != leader && leader.running() && !leader.began.After(since) && leader.recordedSince(termStop, since) == 0 {
 		c.dumpTerms(t)
