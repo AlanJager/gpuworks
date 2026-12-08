@@ -53,6 +53,10 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 	if len(req.History) > 0 {
 		inSeed, after = "", req.Question
 	}
+	if len(req.Confirmed) > 0 {
+		// The question goes after the confirmed changes' results.
+		after = ""
+	}
 	system, seed, err := a.seed(req.Task, req.Target, inSeed)
 	if err != nil {
 		return preparedAsk{}, err
@@ -66,16 +70,18 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 	if req.Task == aihelper.TaskNodeHealth {
 		prompt += aihelper.NodeHealthClose
 	}
+	prompt = aihelper.WithPermissionMode(prompt, req.Mode)
 	messages := aihelper.Conversation(aihelper.WithResponseLanguage(prompt, req.Locale, req.Task == aihelper.TaskAsk), seed, req.History, after)
 	if len(req.Images) > 0 {
 		// The last message is the user's: the seed on a first turn, which
 		// holds the question, or the question itself on a follow-up.
 		messages[len(messages)-1].Images = req.Images
 	}
-	return preparedAsk{
-		runner:   aihelper.NewRunner(client, askEnv{aiService: a, api: req.API}),
-		messages: messages,
-	}, nil
+	runner := aihelper.NewRunner(client, askEnv{aiService: a, api: req.API}).WithChanges(aihelper.NewChangeGate(req.Mode))
+	if len(req.Confirmed) > 0 {
+		runner.WithConfirmed(req.Confirmed, req.Question)
+	}
+	return preparedAsk{runner: runner, messages: messages}, nil
 }
 
 // carriesImages reports whether an ask sends any image, in the question or

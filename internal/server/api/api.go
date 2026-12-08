@@ -119,7 +119,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		// MCP serves read-only tools, so a read token may POST to it.
 		r.With(a.managementAuth).Post("/mcp", a.mcp)
 		r.Group(func(r chi.Router) {
-			r.Use(a.managementAuth, readTokensRead)
+			r.Use(a.managementAuth, tokensWithinScope)
 			r.Use(compressJSON)
 			r.Get("/healthz", a.managementHealth)
 			r.Get("/peer-transfers", a.peerTransferSnapshot)

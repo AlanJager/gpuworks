@@ -92,6 +92,7 @@ func (s *Service) Create(ctx context.Context, caller Caller, req dto.DeployReque
 	if err := caller.check(); err != nil {
 		return nil, err
 	}
+	defaultPlacementMode(&req)
 	if !leavesNodeToServer(&req) {
 		return s.createOnce(ctx, caller, req)
 	}

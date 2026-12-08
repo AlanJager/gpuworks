@@ -44,7 +44,7 @@
 | [0038](0038-template-image-sources.md) | 推理模板声明镜像来源，系统改写规则只作用于系统镜像 | 2026-10-08 | 已接受；补充 0018 的镜像候选来源；决策 5 由 0048 取代 |
 | [0039](0039-inference-metric-sources.md) | 推理指标的来源分层，观察配置由 server 唯一解析、运行中原地更新 | 2026-10-10 | 已接受 |
 | [0040](0040-signed-multi-source-distribution.md) | 服务端升级与官方目录走签名索引的多源发布通道，官方目录最后一次导入生效 | 2026-10-11 | 已接受 |
-| [0041](0041-platform-api-tokens-and-mcp.md) | 平台 API 令牌与 MCP 服务共用一种凭证 | 2026-10-11 | 已接受 |
+| [0041](0041-platform-api-tokens-and-mcp.md) | 平台 API 令牌与 MCP 服务共用一种凭证 | 2026-10-11 | 已接受；令牌范围与 MCP 只读由 0133 修订 |
 | [0042](0042-gateway-request-records.md) | 网关为流式请求向 vLLM / SGLang 要 usage 并剥离多出的块，逐请求记录写独立的 ux.db | 2026-10-12 | 已接受；修订推理指标计划 D4 |
 | [0043](0043-health-by-probe-not-rules.md) | 服务健康由探测请求判断，监控不再用规则与阈值下结论 | 2026-10-13 | 已接受 |
 | [0044](0044-mac-engines-as-host-processes.md) | Mac 节点的引擎以宿主机进程运行，镜像是 darwin 环境包 | 2026-10-14 | 已接受 |
@@ -133,6 +133,7 @@
 | [0130](0130-template-images-outside-the-runner-line.md) | 内置模板默认用官方 runner；只有模型首发镜像（官方无等价档、由引擎上游/芯片厂商/模型发布方发布、内容钉死）可以例外，例外按 digest 登记在 `seed/upstream_images.yaml` 并写 `migrate_when`（runner 档文法前缀），官方档进目录即迁移，由种子测试强制；公网可拉取对所有模板镜像生效，门禁扩到 `*.alibaba-inc.com`；不设总数预算，清单即棘轮（GWKS-474） | 2026-12-07 | 提议中；2026-12-07 修订：条目可以在 digest 前保留上游 tag |
 | [0131](0131-growth-refused-platform-limit.md) | 整台服务端可以只禁止增长：`PlatformLimit.Growth` 在完整可用时拒绝一张逐条点名的增长写入清单（新建、克隆、启动、重启部署与副本，扩容与调大副本数或卡数的编辑，重试单元，驱逐，恢复调度，添加与接入节点及接入材料，云主机租用与改规格），其余写入照常；三条由处理函数与存储比较；`automation` 受限时跳过定时扩容、锁定时跳过定时唤醒；全部写入路由钉住增长判定；控制台清单 `access: "growth_refused"` | 2026-12-07 | 已接受，已实施 |
 | [0132](0132-model-directory-admission-decided-by-server.md) | 模型目录登记由 server 按 agent `model.inspect_dir` 报告的事实判定；`force` 按拒绝清单放行（只拒空目录与未完成的下载），拒绝时以 `forceable` 告诉控制台能否强制；越过的发现不落库，只随响应返回并记 server 日志；删除登记或导入的目录前经能检查的 agent 重新检查，不再是一个完整模型时只删记录、保留文件，老 agent 要求升级、不删；不保留 `model.register_path` | 2026-12-07 | 提议中 |
+| [0133](0133-assistant-and-token-changes-by-effect.md) | 每条写路由登记影响等级（`read`/`recoverable`/`irreversible`）；平台令牌增加 `recoverable` 范围，`read` 令牌可调预演；助手以 `call_api` 读与预演、`change_api` 改，四种权限模式（`read_only`/`confirm`/`auto_recoverable`/`auto_all`），待确认的改动由控制台带回 `confirm_actions` 无状态确认；凭据、账号、安全与平台自身的写操作保留给控制台；MCP 按令牌范围列出 `change_api` | 2026-12-07 | 已接受 |
 
 
 说明：0012–0014 原分别与 0004、0004、0006 撞号，2026-09-03 整理时按创建顺序重新编号；历史提交信息与 MR 描述中的旧编号不再准确。原 0024（节点网络对象）同理，因与数据面 lane 的 0024 撞号，2026-09-30 改为 0030；此前引用「ADR 0024」指网络对象的文字已随之更新，`CLAUDE.md` 与 `todo.md` 中的「ADR 0024」指数据面 lane。
