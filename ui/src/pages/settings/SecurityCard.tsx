@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Form, Space, Switch, Typography, message } from "antd";
+import { Alert, Button, Card, Space, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, type SecuritySettings } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { useIsAdmin } from "../../components/useIsAdmin";
 import { Field, FieldDescription } from "../../components/ui/field";
-import { Switch as HostAccessSwitch } from "../../components/ui/switch";
+import { Switch } from "../../components/ui/switch";
 
 const { Text } = Typography;
 
@@ -103,6 +103,11 @@ export default function SecurityCard() {
   };
 
   const loaded = previewNetwork !== undefined && openAccess !== undefined && hostAccess !== undefined;
+  const switches = [
+    { id: "security-preview-network", label: t("security.previewNetwork"), help: t("security.previewNetworkHelp"), checked: previewNetwork, onChange: setPreviewNetwork },
+    { id: "security-inference-open-access", label: t("security.inferenceOpenAccess"), help: t("security.inferenceOpenAccessHelp"), checked: openAccess, onChange: setOpenAccess },
+    { id: "security-container-host-access", label: t("security.containerHostAccess"), help: t("security.containerHostAccessHelp"), checked: hostAccess, onChange: setHostAccess },
+  ];
   return (
     <div id={SECURITY_ANCHOR} ref={cardRef}>
       <Card
@@ -113,38 +118,22 @@ export default function SecurityCard() {
           <Text type="secondary">{t("security.description")}</Text>
           {loadError && <Alert type="error" showIcon message={loadError} action={<Button size="small" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />}
           {!isAdmin && <Alert type="info" showIcon message={t("security.adminOnly")} />}
-          <Form layout="vertical" style={{ marginTop: 8 }}>
-            <Form.Item label={t("security.previewNetwork")} extra={t("security.previewNetworkHelp")} style={{ marginBottom: 0 }}>
-              <Switch
-                checked={previewNetwork ?? false}
-                loading={!loaded && !loadError}
-                disabled={!isAdmin || !loaded}
-                onChange={setPreviewNetwork}
-                aria-label={t("security.previewNetwork")}
-              />
-            </Form.Item>
-            <Form.Item label={t("security.inferenceOpenAccess")} extra={t("security.inferenceOpenAccessHelp")} style={{ marginTop: 8, marginBottom: 0 }}>
-              <Switch
-                checked={openAccess ?? false}
-                loading={!loaded && !loadError}
-                disabled={!isAdmin || !loaded}
-                onChange={setOpenAccess}
-                aria-label={t("security.inferenceOpenAccess")}
-              />
-            </Form.Item>
-            <Field className="mt-2">
-              <HostAccessSwitch
-                id="security-container-host-access"
-                label={t("security.containerHostAccess")}
-                className="p-0"
-                checked={hostAccess ?? false}
-                aria-busy={!loaded && !loadError}
-                disabled={!isAdmin || !loaded}
-                onCheckedChange={setHostAccess}
-              />
-              <FieldDescription>{t("security.containerHostAccessHelp")}</FieldDescription>
-            </Field>
-          </Form>
+          <div className="mt-2 flex flex-col gap-2">
+            {switches.map(({ id, label, help, checked, onChange }) => (
+              <Field key={id}>
+                <Switch
+                  id={id}
+                  label={label}
+                  className="p-0"
+                  checked={checked ?? false}
+                  aria-busy={!loaded && !loadError}
+                  disabled={!isAdmin || !loaded}
+                  onCheckedChange={onChange}
+                />
+                <FieldDescription>{help}</FieldDescription>
+              </Field>
+            ))}
+          </div>
         </Space>
       </Card>
     </div>

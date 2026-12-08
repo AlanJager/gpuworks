@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
-import { createI18n } from "./helpers/dom.ts";
+import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
+// The console Switch captures the pointer on press; jsdom has no pointer capture.
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["settings"]);
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
@@ -44,10 +47,11 @@ function renderCard() {
 const toggle = () => screen.getByRole("switch", { name: s.previewNetwork });
 const openAccessToggle = () => screen.getByRole("switch", { name: s.inferenceOpenAccess });
 const hostAccessToggle = () => screen.getByRole("switch", { name: s.containerHostAccess });
-// The host access switch is the console's own (components/ui/switch), not antd's:
-// it marks busy on its row and disabled with data-disabled.
-const hostAccessBusy = () => hostAccessToggle().closest('[data-slot="switch"]')?.getAttribute("aria-busy") === "true";
-const hostAccessDisabled = () => hostAccessToggle().hasAttribute("data-disabled");
+// The switches are the console's own (components/ui/switch): each marks busy on
+// its row and disabled with data-disabled.
+const busy = (el: HTMLElement) => el.closest('[data-slot="switch"]')?.getAttribute("aria-busy") === "true";
+const disabled = (el: HTMLElement) => el.hasAttribute("data-disabled");
+const allToggles = () => [toggle(), openAccessToggle(), hostAccessToggle()];
 const saveButton = () => screen.getByRole("button", { name: locale.settings.common.save });
 
 // antd's static message lives outside the rendered tree: cleanup() does not remove
@@ -72,22 +76,19 @@ test("the switches are off and busy until the policy loads, then show it", async
   let resolve!: (value: Settings) => void;
   stub({ load: () => new Promise<Settings>((r) => { resolve = r; }) });
   renderCard();
-  assert.equal(toggle().getAttribute("aria-checked"), "false");
-  assert.ok(toggle().classList.contains("ant-switch-loading"), "loading while the request is in flight");
-  assert.equal(openAccessToggle().getAttribute("aria-checked"), "false");
-  assert.ok(openAccessToggle().classList.contains("ant-switch-loading"), "the keyless-access switch loads too");
-  assert.equal(hostAccessToggle().getAttribute("aria-checked"), "false");
-  assert.ok(hostAccessBusy() && hostAccessDisabled(), "the host access switch is busy and disabled while loading");
+  for (const el of allToggles()) {
+    assert.equal(el.getAttribute("aria-checked"), "false");
+    assert.ok(busy(el) && disabled(el), "every switch is busy and disabled while the request is in flight");
+  }
   assert.equal((saveButton() as HTMLButtonElement).disabled, true, "nothing to save before the policy is known");
   resolve({ playground_preview_network: true, inference_open_access: true, container_host_access: true });
   await waitFor(() => assert.equal(toggle().getAttribute("aria-checked"), "true"));
   await waitFor(() => assert.equal(openAccessToggle().getAttribute("aria-checked"), "true"));
-  assert.ok(!toggle().classList.contains("ant-switch-loading"));
-  assert.ok(!openAccessToggle().classList.contains("ant-switch-loading"));
+  for (const el of allToggles()) assert.ok(!busy(el) && !disabled(el));
   assert.ok(screen.getByText(s.previewNetworkHelp));
   assert.ok(screen.getByText(s.inferenceOpenAccessHelp));
   await waitFor(() => assert.equal(hostAccessToggle().getAttribute("aria-checked"), "true"));
-  assert.ok(!hostAccessBusy() && !hostAccessDisabled());
+  assert.ok(!busy(hostAccessToggle()) && !disabled(hostAccessToggle()));
   assert.ok(screen.getByText(s.containerHostAccessHelp));
   assert.equal((saveButton() as HTMLButtonElement).disabled, true, "a freshly loaded policy has nothing to save");
 });
@@ -95,7 +96,7 @@ test("the switches are off and busy until the policy loads, then show it", async
 test("allowing container host access patches only that field", async () => {
   const api = stub({ load: async () => ({ ...off }) });
   const user = renderCard();
-  await waitFor(() => assert.ok(!hostAccessDisabled()));
+  await waitFor(() => assert.ok(!disabled(hostAccessToggle())));
   assert.equal(hostAccessToggle().getAttribute("aria-checked"), "false");
   hostAccessToggle().focus();
   await user.keyboard(" ");
@@ -109,7 +110,7 @@ test("allowing container host access patches only that field", async () => {
 test("an admin turns network access on and saves it", async () => {
   const api = stub({ load: async () => ({ ...off }) });
   const user = renderCard();
-  await waitFor(() => assert.equal((toggle() as HTMLButtonElement).disabled, false));
+  await waitFor(() => assert.ok(!disabled(toggle())));
   await user.click(toggle());
   assert.equal(toggle().getAttribute("aria-checked"), "true");
   assert.equal(api.updates.length, 0, "toggling alone does not save");
@@ -120,7 +121,7 @@ test("an admin turns network access on and saves it", async () => {
 test("turning keyless /v1 access on patches only that field", async () => {
   const api = stub({ load: async () => ({ ...off }) });
   const user = renderCard();
-  await waitFor(() => assert.equal((openAccessToggle() as HTMLButtonElement).disabled, false));
+  await waitFor(() => assert.ok(!disabled(openAccessToggle())));
   assert.equal(openAccessToggle().getAttribute("aria-checked"), "false");
   await user.click(openAccessToggle());
   assert.equal(openAccessToggle().getAttribute("aria-checked"), "true");
@@ -135,7 +136,7 @@ test("turning keyless /v1 access on patches only that field", async () => {
 test("changing both switches patches both fields in one request", async () => {
   const api = stub({ load: async () => ({ ...off }) });
   const user = renderCard();
-  await waitFor(() => assert.equal((toggle() as HTMLButtonElement).disabled, false));
+  await waitFor(() => assert.ok(!disabled(toggle())));
   await user.click(toggle());
   await user.click(openAccessToggle());
   await user.click(saveButton());
@@ -145,7 +146,7 @@ test("changing both switches patches both fields in one request", async () => {
 test("a switch moved back to its stored value leaves nothing to save", async () => {
   const api = stub({ load: async () => ({ playground_preview_network: true, inference_open_access: false, container_host_access: false }) });
   const user = renderCard();
-  await waitFor(() => assert.equal((toggle() as HTMLButtonElement).disabled, false));
+  await waitFor(() => assert.ok(!disabled(toggle())));
   await user.click(toggle());
   assert.equal((saveButton() as HTMLButtonElement).disabled, false, "a real change can be saved");
   await user.click(toggle());
@@ -156,7 +157,7 @@ test("a switch moved back to its stored value leaves nothing to save", async () 
 test("the switch toggles from the keyboard", async () => {
   stub({ load: async () => ({ ...off }) });
   const user = renderCard();
-  await waitFor(() => assert.equal((toggle() as HTMLButtonElement).disabled, false));
+  await waitFor(() => assert.ok(!disabled(toggle())));
   toggle().focus();
   await user.keyboard(" ");
   assert.equal(toggle().getAttribute("aria-checked"), "true");
@@ -167,7 +168,7 @@ test("the switch toggles from the keyboard", async () => {
 test("the keyless-access switch toggles from the keyboard", async () => {
   stub({ load: async () => ({ ...off }) });
   const user = renderCard();
-  await waitFor(() => assert.equal((openAccessToggle() as HTMLButtonElement).disabled, false));
+  await waitFor(() => assert.ok(!disabled(openAccessToggle())));
   openAccessToggle().focus();
   await user.keyboard(" ");
   assert.equal(openAccessToggle().getAttribute("aria-checked"), "true");
@@ -179,7 +180,7 @@ test("a refused save reports the server's reason", async () => {
   const api = stub({ load: async () => ({ ...off }) });
   api.failSaveWith(new APIError("ADMINISTRATOR_REQUIRED", undefined, "administrator role required", 403));
   const user = renderCard();
-  await waitFor(() => assert.equal((toggle() as HTMLButtonElement).disabled, false));
+  await waitFor(() => assert.ok(!disabled(toggle())));
   await user.click(toggle());
   await user.click(saveButton());
   await waitFor(() => assert.equal(api.updates.length, 1));
@@ -190,7 +191,7 @@ test("a failed save of the keyless switch keeps the change pending", async () =>
   const api = stub({ load: async () => ({ ...off }) });
   api.failSaveWith(new Error("storage unavailable"));
   const user = renderCard();
-  await waitFor(() => assert.equal((openAccessToggle() as HTMLButtonElement).disabled, false));
+  await waitFor(() => assert.ok(!disabled(openAccessToggle())));
   await user.click(openAccessToggle());
   await user.click(saveButton());
   await waitFor(() => assert.equal(api.updates.length, 1));
@@ -211,9 +212,7 @@ test("a failed load is reported and can be retried", async () => {
   } });
   const user = renderCard();
   assert.ok(await screen.findByText(/settings offline/));
-  assert.equal((toggle() as HTMLButtonElement).disabled, true);
-  assert.equal((openAccessToggle() as HTMLButtonElement).disabled, true);
-  assert.ok(hostAccessDisabled() && !hostAccessBusy(), "a failed load leaves the host access switch disabled, not busy");
+  for (const el of allToggles()) assert.ok(disabled(el) && !busy(el), "a failed load leaves every switch disabled, not busy");
   fail = false;
   await user.click(screen.getByRole("button", { name: locale.common.actions.retry }));
   await waitFor(() => assert.equal(toggle().getAttribute("aria-checked"), "true"));
@@ -226,10 +225,8 @@ test("a non-admin sees the policy but cannot change it", async () => {
   stub({ role: "user", load: async () => ({ ...off }) });
   renderCard();
   assert.ok(await screen.findByText(s.adminOnly));
-  await waitFor(() => assert.ok(!toggle().classList.contains("ant-switch-loading")));
-  assert.equal((toggle() as HTMLButtonElement).disabled, true);
-  assert.equal((openAccessToggle() as HTMLButtonElement).disabled, true);
-  assert.ok(hostAccessDisabled());
+  await waitFor(() => assert.ok(!busy(toggle())));
+  for (const el of allToggles()) assert.ok(disabled(el), "a non-admin cannot move any switch");
   assert.equal((saveButton() as HTMLButtonElement).disabled, true);
 });
 
