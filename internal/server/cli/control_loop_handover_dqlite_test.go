@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -189,7 +190,9 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 //     before the event, and requires the download to land and the copy to
 //     land or end failed in a way one operator retry completes, one more
 //     allowed for each further leader change (inflightWork, retryAllowed);
-//   - then checks each row's work under the new leader (rowProbes).
+//   - then checks each row's work under the new leader (rowProbes), and
+//     that a chat through each live member is traced to the export
+//     (telemetryRow).
 //
 // Events and rows a known defect fails are not here: a lone leader without a
 // majority (two members down, a rolling restart) leaves a lost term's
@@ -200,8 +203,9 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 // Every cell this test runs must pass.
 //
 // Rows whose work this harness cannot drive (PD, multi-node, storage, Agent
-// upgrades, cloud providers, usage report) are not claimed here; a server
-// benchmark has its own test (TestAServerBenchmarkDoesNotOutliveTheMemberThatDroveIt).
+// upgrades, cloud providers, the usage report's daily delivery) are not
+// claimed here; a server benchmark has its own test
+// (TestAServerBenchmarkDoesNotOutliveTheMemberThatDroveIt).
 //
 // The matrix takes 10 to 20 minutes, so it has a tag of its own and the
 // clustered engine suite (make test-dqlite-engine) does not run it.
@@ -227,7 +231,7 @@ func TestEveryControllerHandsOverOnEveryWayLeadershipEnds(t *testing.T) {
 	if _, err := c.settled(t, map[uint]int{watched: 1}, 3*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	probes := c.rowProbes(model, watched)
+	probes := append(c.rowProbes(model, watched), c.telemetryRow(t, "handover-watched"))
 	for _, ev := range handoverEvents {
 		if !t.Run(ev.name, func(t *testing.T) { c.handover(t, ev, watched, probes) }) {
 			// A failed event can leave the cluster where the next one
@@ -245,6 +249,7 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 		t.Fatal(err)
 	}
 	t.Logf("%s leads; the watched deployment runs %v", leader.name, before.uuids(watched))
+	logLoad(t, "before the event")
 	since := time.Now()
 	drained := map[*clusterServeMember]int{}
 	for _, m := range c.members {
@@ -261,7 +266,9 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 	}
 	ev.apply(t, c, leader)
 	next := c.leadership(t, nil, 3*time.Minute)
+	c.ledAt = time.Now()
 	t.Logf("%s leads after the event", next.name)
+	logLoad(t, "after the event")
 	if ev.moves && next == leader {
 		c.dumpTerms(t)
 		t.Fatalf("%s still leads after %s", leader.name, ev.name)
@@ -421,13 +428,23 @@ func (c *handoverCluster) keepLogsOnFailure(t *testing.T) {
 			}
 			_ = os.WriteFile(filepath.Join(kept, m.name+"-"+filepath.Base(path)), data, 0o600)
 		}
+		// The stall reports name the goroutines a drain overrun or a
+		// stalled statement was waiting in; they live in the member's
+		// data directory, which the test's temporary directory takes away.
+		stalls, _ := filepath.Glob(filepath.Join(m.data, "diagnostics", "stalls", "*"))
+		for _, path := range stalls {
+			if data, err := os.ReadFile(path); err == nil {
+				_ = os.MkdirAll(filepath.Join(kept, m.name+"-stalls"), 0o700)
+				_ = os.WriteFile(filepath.Join(kept, m.name+"-stalls", filepath.Base(path)), data, 0o600)
+			}
+		}
 	}
 	for _, a := range c.agents {
 		if data, err := os.ReadFile(filepath.Join(a.stateDir, "agent.log")); err == nil {
 			_ = os.WriteFile(filepath.Join(kept, a.name+"-agent.log"), data, 0o600)
 		}
 	}
-	t.Logf("the members' and agents' logs are kept in %s", kept)
+	t.Logf("the members' and agents' logs and the members' stall reports are kept in %s", kept)
 }
 
 // engineRange is an engine port range of a node's own: the server hands each
@@ -439,4 +456,14 @@ func engineRange(t *testing.T) proto.PortRange {
 	t.Helper()
 	start, end := testenv.ReserveEnginePorts(t)
 	return proto.PortRange{Start: start, End: end}
+}
+
+// logLoad logs the host's load averages, so a run whose timing a load spike
+// spoiled can be told from its own log. A missing /proc/loadavg logs
+// nothing.
+func logLoad(t *testing.T, when string) {
+	t.Helper()
+	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
+		t.Logf("host load %s: %s", when, strings.Join(strings.Fields(string(raw))[:3], " "))
+	}
 }

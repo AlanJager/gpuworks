@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/healthcheck"
 	"gpuworks.ai/gpuworks/internal/testenv/apiwire"
 )
 
@@ -220,6 +221,77 @@ type probe struct {
 // fleet as it found it.
 func (c *handoverCluster) rowProbes(model, watched uint) []probe {
 	return []probe{
+		{"C11", func(t *testing.T, since time.Time) error {
+			// The new leader's health check, whose records live in the
+			// leader's memory, checks the watched deployment within one
+			// round (healthcheck.Interval) of taking over and finds it ok:
+			// every check recorded after the event is ok, the first of them
+			// within the round, and the status read is never no_replica (a
+			// no_replica result is not kept in the history, so only a read
+			// can see it; a failed or timeout one is, with its time). The
+			// replica ran throughout. The history is judged when read, so the probe
+			// may run after the round is over; it runs first among the
+			// probes, before any of them sleeps or scales the deployment.
+			led := c.ledAt
+			bound := led.Add(time.Minute + 15*time.Second)
+			deadline := bound.Add(5 * time.Second)
+			if late := time.Now().Add(30 * time.Second); late.After(deadline) {
+				deadline = late
+			}
+			var last string
+			for {
+				var dep struct {
+					Health struct {
+						Status string `json:"status"`
+						Recent []struct {
+							AtMS         int64  `json:"at_ms"`
+							Status       string `json:"status"`
+							HTTPStatus   int    `json:"http_status"`
+							Message      string `json:"message"`
+							InstanceUUID string `json:"instance_uuid"`
+						} `json:"recent"`
+					} `json:"health"`
+				}
+				err := c.try(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d", watched), nil, http.StatusOK, &dep)
+				switch {
+				case err != nil:
+					last = err.Error()
+				case dep.Health.Status == "no_replica":
+					return fmt.Errorf("the health check reports the watched deployment no_replica after the change, its replica running throughout")
+				case len(dep.Health.Recent) == healthcheck.RecentSize && dep.Health.Recent[0].AtMS > since.UnixMilli():
+					// A new leader's history starts with its own first check,
+					// after the change; only a full history can have lost
+					// the checks since.
+					return fmt.Errorf("the health history no longer reaches back to the change (oldest of %d checks %s), so the first check after it is not known", len(dep.Health.Recent), time.UnixMilli(dep.Health.Recent[0].AtMS).Format(time.TimeOnly))
+				default:
+					var first time.Time
+					for _, p := range dep.Health.Recent {
+						if p.AtMS <= since.UnixMilli() {
+							continue
+						}
+						if p.Status != "ok" {
+							return fmt.Errorf("a health check at %s, after the change, ended %s (HTTP %d, instance %s, message %q), the replica running throughout",
+								time.UnixMilli(p.AtMS).Format("15:04:05.000"), p.Status, p.HTTPStatus, p.InstanceUUID, p.Message)
+						}
+						if first.IsZero() {
+							first = time.UnixMilli(p.AtMS)
+						}
+					}
+					switch {
+					case first.IsZero():
+						last = fmt.Sprintf("status %s, %d recent checks, none after the change", dep.Health.Status, len(dep.Health.Recent))
+					case first.After(bound):
+						return fmt.Errorf("the first health check after the change ran %s after the new leader took over, more than one round", first.Sub(led).Round(time.Second))
+					default:
+						return nil
+					}
+				}
+				if time.Now().After(deadline) {
+					return fmt.Errorf("no health check within one round of the new leader taking over at %s: %s", led.Format(time.TimeOnly), last)
+				}
+				time.Sleep(time.Second)
+			}
+		}},
 		{"C1", func(t *testing.T, since time.Time) error {
 			// The deployment that ran before keeps its instance, and a new
 			// one is placed, runs and is removed by the new leader.
@@ -280,31 +352,6 @@ func (c *handoverCluster) rowProbes(model, watched uint) []probe {
 				return err
 			}
 			return c.sleepLevel(watched, "wake", 0)
-		}},
-		{"C11", func(t *testing.T, since time.Time) error {
-			// The new leader's health check reports the watched deployment
-			// checked after the change; its checks live in the leader's memory.
-			var last string
-			for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(time.Second) {
-				var dep struct {
-					Health struct {
-						Status string `json:"status"`
-						Last   *struct {
-							AtMS   int64  `json:"at_ms"`
-							Status string `json:"status"`
-						} `json:"last"`
-					} `json:"health"`
-				}
-				if err := c.try(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d", watched), nil, http.StatusOK, &dep); err != nil {
-					last = err.Error()
-					continue
-				}
-				if dep.Health.Last != nil && dep.Health.Last.AtMS > since.UnixMilli() && dep.Health.Last.Status == "ok" {
-					return nil
-				}
-				last = fmt.Sprintf("status %s, last %+v", dep.Health.Status, dep.Health.Last)
-			}
-			return fmt.Errorf("no ok health check after the change: %s", last)
 		}},
 		{"D3", func(t *testing.T, since time.Time) error {
 			for _, a := range c.agents {

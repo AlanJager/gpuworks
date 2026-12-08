@@ -54,6 +54,9 @@ type handoverCluster struct {
 	hubModel uint
 	// engine is the fake engine binary the agents' runtimes start.
 	engine string
+	// ledAt is when the test last saw a member lead with its term after
+	// an event; an upper bound of when the new leader took over.
+	ledAt time.Time
 }
 
 // handoverEntry forwards each TCP connection to the first member in order
