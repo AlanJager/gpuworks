@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -360,4 +361,27 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 		}
 	}
 	t.Fatalf("the upgrade step %s did not run within 3 minutes: %s", action, last)
+}
+
+// logLoad logs the host's load averages, so a run whose timing a load spike
+// spoiled can be told from its own log. A missing /proc/loadavg logs
+// nothing.
+// wallClock is how the matrix logs a moment, to match against the members'
+// logs and stall reports.
+const wallClock = "15:04:05.000"
+
+// observed logs when a row's check began and returns what logs when it
+// ended: the interval the row was judged over, to set against the members'
+// stalls.
+func observed(t *testing.T) func() {
+	t.Helper()
+	began := time.Now()
+	return func() { t.Logf("checked from %s to %s", began.Format(wallClock), time.Now().Format(wallClock)) }
+}
+
+func logLoad(t *testing.T, when string) {
+	t.Helper()
+	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
+		t.Logf("host load %s (%s): %s", when, time.Now().Format(wallClock), strings.Join(strings.Fields(string(raw))[:3], " "))
+	}
 }

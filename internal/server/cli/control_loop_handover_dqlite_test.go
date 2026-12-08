@@ -5,7 +5,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -259,7 +258,12 @@ const handoverDrain = "drain"
 // in-flight rows or the drain check a defect fails under it (a leader left
 // without a majority keeps a lost term's workers past the drain limit,
 // GWKS-784). Each comes back with its fix.
-// Every cell this test runs must pass.
+// Every cell this test runs must pass, except a round that tells nothing
+// about its cell: a 503 without a refusal reason answered within 5 s
+// (rule 13 of the matrix). Such a subtest passes and logs one line
+// "NO-DATA <row> <record>", the record holding the answer's status, time,
+// refusal reason, Retry-After and text; the cell is judged NO-DATA from
+// that line, neither passed nor failed.
 //
 // Rows whose work this harness cannot drive (Agent upgrades, a rented
 // host's SSH host key, the usage report's daily delivery, a PD mode whose
@@ -409,8 +413,9 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 				t.Errorf("the work was not in flight at the event, so the event did not cut it: %v", err)
 			}
 			if err := check(t); err != nil {
-				var none noData
-				if errors.As(err, &none) {
+				// Only an outcome that is exactly NO-DATA is one; one joined
+				// with a real failure fails.
+				if none, ok := err.(noData); ok {
 					// Neither a pass nor a failure: the subtest passes and
 					// the judge reads this line as NO-DATA for the cell.
 					t.Logf("NO-DATA %s %v", w.row, none.err)
@@ -570,27 +575,4 @@ func engineRange(t *testing.T) proto.PortRange {
 	t.Helper()
 	start, end := testenv.ReserveEnginePorts(t)
 	return proto.PortRange{Start: start, End: end}
-}
-
-// logLoad logs the host's load averages, so a run whose timing a load spike
-// spoiled can be told from its own log. A missing /proc/loadavg logs
-// nothing.
-// wallClock is how the matrix logs a moment, to match against the members'
-// logs and stall reports.
-const wallClock = "15:04:05.000"
-
-// observed logs when a row's check began and returns what logs when it
-// ended: the interval the row was judged over, to set against the members'
-// stalls.
-func observed(t *testing.T) func() {
-	t.Helper()
-	began := time.Now()
-	return func() { t.Logf("checked from %s to %s", began.Format(wallClock), time.Now().Format(wallClock)) }
-}
-
-func logLoad(t *testing.T, when string) {
-	t.Helper()
-	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
-		t.Logf("host load %s (%s): %s", when, time.Now().Format(wallClock), strings.Join(strings.Fields(string(raw))[:3], " "))
-	}
 }
