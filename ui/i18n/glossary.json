@@ -1615,6 +1615,12 @@
       }
     },
     {
+      "term_en": "Pending Usage",
+      "translations": {
+        "zh": "待定用量"
+      }
+    },
+    {
       "term_en": "Metering Fact",
       "translations": {
         "zh": "计量事实"
