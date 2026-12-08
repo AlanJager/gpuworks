@@ -1,17 +1,21 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/storagerules"
+	"gpuworks.ai/gpuworks/internal/testenv"
 )
 
 func routeHost(ip string) serverconfig.Host {
@@ -62,14 +66,14 @@ func TestFirstStartFailsWithoutAnAddressToBind(t *testing.T) {
 func TestFlagsOverrideTheFile(t *testing.T) {
 	file := serverconfig.File{
 		Listen:  serverconfig.Listen{Console: []string{"10.0.0.1:8800"}},
-		DataDir: "/file/data", TrustedProxies: []string{"10.0.0.0/8", "::1/128"}, TrustedOrigins: []string{"https://console.example:18800"},
+		DataDir: "/file/data", TrustedProxies: []string{"10.0.0.0/8", "::1/128"},
 		ProxyProtocolFrom: []string{"192.0.2.21", "192.0.2.22/32"},
 		MetricsRetention:  "168h", UdockerBundleSource: "/bundle",
 		SessionIdleTimeout: "2h", SessionMaxLifetime: "72h",
 	}
 	cfg := app.DefaultConfig()
 	applyServerConfig(&cfg, file, map[string]bool{})
-	if !reflect.DeepEqual(cfg.TrustedOrigins, file.TrustedOrigins) || len(cfg.Listen.Console) != 1 || cfg.ListenOverridden || cfg.DataDir != "/file/data" ||
+	if len(cfg.Listen.Console) != 1 || cfg.ListenOverridden || cfg.DataDir != "/file/data" ||
 		cfg.TrustedProxies != "10.0.0.0/8,::1/128" || cfg.ProxyProtocolFrom != "192.0.2.21,192.0.2.22/32" || cfg.MetricsRetention != 168*time.Hour ||
 		cfg.UdockerBundleSource != "/bundle" || cfg.SessionIdleTimeout != 2*time.Hour || cfg.SessionMaxLifetime != 72*time.Hour {
 		t.Fatalf("file values = %+v", cfg)
@@ -252,5 +256,84 @@ func TestAuthLocalPasswordReachesTheConfiguration(t *testing.T) {
 	applyServerConfig(&cfg, serverconfig.File{}, nil)
 	if cfg.AuthLocalPassword != "" {
 		t.Fatalf("an absent auth.local_password mapped to %q", cfg.AuthLocalPassword)
+	}
+}
+
+// Follow serve's configuration path. As with Nginx's default proxy_pass,
+// the upstream sees an HTTP Host different from the browser's HTTPS Origin.
+func TestTrustedProxyConsoleLoginAndPasswordChange(t *testing.T) {
+	const origin = "https://console.example:18800"
+	for _, tc := range []struct{ name, metadata, config string }{
+		{"browser metadata", "same-origin", ""},
+		{"configured browser origin", "", "trusted_origins: ['" + origin + "']\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), serverconfig.FileName)
+			if err := os.WriteFile(path, []byte("trusted_proxies: ['127.0.0.1/32']\n"+tc.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			file, err := loadServerConfig(path, true, serverconfig.Host{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := testenv.NewOnDiskConfigured(t, func(cfg *app.Config) { applyServerConfig(cfg, file, nil) })
+			client := &http.Client{Timeout: 10 * time.Second}
+			var cookie *http.Cookie
+			post := func(endpoint, body string, wantStatus int, wantCode string) []*http.Cookie {
+				t.Helper()
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, env.URL()+"/api/v1/auth/"+endpoint, strings.NewReader(body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Origin", origin)
+				if tc.metadata != "" {
+					req.Header.Set("Sec-Fetch-Site", tc.metadata)
+				}
+				if cookie != nil {
+					req.AddCookie(cookie)
+				}
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode != wantStatus {
+					t.Fatalf("%s: got %d, want %d", endpoint, resp.StatusCode, wantStatus)
+				}
+				if wantCode != "" {
+					var failure struct{ Code string }
+					if err := json.NewDecoder(resp.Body).Decode(&failure); err != nil || failure.Code != wantCode {
+						t.Fatalf("%s: error code %q, want %q", endpoint, failure.Code, wantCode)
+					}
+				}
+				return resp.Cookies()
+			}
+			loginBody := func(password string) string {
+				return `{"username":"admin","password":"` + password + `"}`
+			}
+			const newPassword = "GPUWorks@2026"
+			changeBody := func(current string) string {
+				return `{"current_password":"` + current + `","new_password":"` + newPassword + `"}`
+			}
+			post("login", loginBody("incorrect-password"), http.StatusUnauthorized, "INVALID_CREDENTIALS")
+			cookies := post("login", loginBody(testenv.AdminPassword), http.StatusOK, "")
+			if len(cookies) != 1 || cookies[0].Name != "gpuworks_session" || !cookies[0].Secure || !cookies[0].HttpOnly {
+				t.Fatal("expected a Secure HttpOnly session cookie")
+			}
+			cookie = cookies[0]
+			post("password", changeBody("incorrect-password"), http.StatusBadRequest, "CURRENT_PASSWORD_INVALID")
+			cleared := false
+			for _, c := range post("password", changeBody(testenv.AdminPassword), http.StatusOK, "") {
+				if c.Name == cookie.Name && c.MaxAge < 0 {
+					cleared = c.Secure
+				}
+			}
+			if !cleared {
+				t.Fatal("password change did not clear the Secure cookie")
+			}
+			cookie = nil
+			post("login", loginBody(newPassword), http.StatusOK, "")
+		})
 	}
 }

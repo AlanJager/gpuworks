@@ -126,7 +126,7 @@ func TestAForwardedRequestKeepsWhatTheMemberResolved(t *testing.T) {
 		r.Header.Set("X-Forwarded-For", "203.0.113.99")
 		r.Header.Set("X-Forwarded-Port", "8443")
 		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP("192.0.2.5"), Port: 9002}))
-		return r.WithContext(WithForwardedClient(r.Context(), client, peer, origin, false))
+		return r.WithContext(WithForwardedClient(r.Context(), client, peer, origin))
 	}
 	r := forwarded("192.0.2.40:41000", "198.51.100.7", "192.0.2.40", "https://console.example")
 	if trust.Peer(r) {

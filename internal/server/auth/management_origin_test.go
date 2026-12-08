@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -73,5 +74,27 @@ func TestManagementOriginRejectsAmbiguousBrowserHeaders(t *testing.T) {
 		if policy.CheckManagementOrigin(r).Allowed {
 			t.Fatal("ambiguous browser headers passed the source check")
 		}
+	}
+}
+
+func TestForwardedManagementProxyTrustIsScopedToMemberForwards(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "http://backend:8800/api/v1/auth/login", nil)
+	r.Header.Set("Origin", "https://console.example")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want bool
+	}{
+		{"direct", r.Context(), false},
+		{"TCP relay", WithRelayedPeer(r.Context(), "192.0.2.1"), false},
+		{"member forward", WithForwardedClient(r.Context(), "198.51.100.3", "192.0.2.1", "http://backend:8800"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			marked := r.WithContext(WithForwardedManagementProxy(tc.ctx))
+			if got := (SessionPolicy{}).CheckManagementOrigin(marked); got.Allowed != tc.want {
+				t.Fatalf("origin allowed = %t, want %t", got.Allowed, tc.want)
+			}
+		})
 	}
 }

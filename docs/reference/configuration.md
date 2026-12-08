@@ -91,7 +91,7 @@ auth:
 - 修改上述两个配置后重启生效；新的最长期限从新登录起计算。
 - 修改或重置密码撤销该用户全部登录会话；退出只撤销所提交的登录凭证。平台 API Token 与推理 API key 按各自的生命周期管理。
 
-HTTPS 由反代终止时，在 `trusted_proxies` 中列出代理的源地址。反代转发外部协议和主机（含非默认端口）时，GPUWorks 直接比对浏览器的 `Origin`。地址不一致时，可信 HTTP 代理可以原样传递浏览器的 `Sec-Fetch-Site: same-origin`。旧浏览器缺少该请求头时，可使用 `trusted_origins` 中精确列出的入口。HTTPS 入口登录成功后会设置 Secure Cookie。见[生产环境部署](../how-to/deploy-production.md#反代配置要点控制台)。入口以 TCP 模式透传、不改 HTTP 时没有转发头可用，改用 `proxy_protocol_from` 列出入口的源地址并让入口发 PROXY protocol 头。
+HTTPS 由反代终止时，在 `trusted_proxies` 中列出代理的源地址。反代转发外部协议和主机（含非默认端口）时，GPUWorks 直接比对浏览器的 `Origin`。HTTP 的 `:80` 和 HTTPS 的 `:443` 可以省略，其他端口须一致。地址不一致时，可信 HTTP 代理可以原样传递浏览器的 `Sec-Fetch-Site: same-origin`。旧浏览器缺少该请求头时，可使用 `trusted_origins` 中精确列出的入口。HTTPS 入口登录成功后会设置 Secure Cookie。见[生产环境部署](../how-to/deploy-production.md#反代配置要点控制台)。入口以 TCP 模式透传、不改 HTTP 时没有转发头可用，改用 `proxy_protocol_from` 列出入口的源地址并让入口发 PROXY protocol 头。
 
 登录按客户端地址与账户分别限速：记录 5 次失败后返回 429 `LOGIN_THROTTLED`，`Retry-After` 表示下一次允许尝试的秒数；后续失败按 1 秒到 15 分钟指数退避，空闲 30 分钟后忘记失败记录。成功登录只清除该账户的记录，不清除共享客户端地址对其他账户的失败记录。未知账户同样处理，伪造的非可信转发头不能切换来源地址。记录数和并发密码校验均有上限。状态保存在当前 server 进程，多副本入口还应在反代配置共享限流。
 

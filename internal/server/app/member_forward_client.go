@@ -85,9 +85,10 @@ func forwardedRequest(r *http.Request) (*http.Request, error) {
 	if !plainOrigin(origin) {
 		origin = ""
 	}
-	remoteValues := r.Header.Values(memberForwardRemoteHeader)
-	trustedHTTPProxy := len(remoteValues) == 2 && remoteValues[1] == memberTrustedHTTPProxy
-	ctx := auth.WithForwardedClient(r.Context(), r.Header.Get(memberForwardClientHeader), r.Header.Get(memberForwardPeerHeader), origin, trustedHTTPProxy)
+	ctx := auth.WithForwardedClient(r.Context(), r.Header.Get(memberForwardClientHeader), r.Header.Get(memberForwardPeerHeader), origin)
+	if values := r.Header.Values(memberForwardRemoteHeader); len(values) == 2 && values[1] == memberTrustedHTTPProxy {
+		ctx = auth.WithForwardedManagementProxy(ctx)
+	}
 	if id := r.Header.Get(memberForwardSessionHeader); id != "" || agentConnect(r) {
 		// An agent connection that came over the member route: a relay's
 		// control-plane end, with the identity it gave the agent (none for

@@ -35,11 +35,3 @@ func TestLocalPasswordValuesAgreeBetweenTheFileAndThePolicy(t *testing.T) {
 		}
 	}
 }
-
-func TestSessionPolicyCarriesTrustedOrigins(t *testing.T) {
-	cfg := Config{TrustedOrigins: []string{"https://console.example:18800"}}
-	policy := cfg.sessionPolicy(nil)
-	if len(policy.TrustedOrigins) != 1 || policy.TrustedOrigins[0] != cfg.TrustedOrigins[0] {
-		t.Fatal("the configured console origin did not reach the router policy")
-	}
-}

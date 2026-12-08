@@ -92,7 +92,7 @@ func TestAgentRemoteBehindATCPEntryAndAMemberForward(t *testing.T) {
 		t.Fatalf("relayed agentRemote = %q", got)
 	}
 	r.RemoteAddr = "10.1.2.3:443"
-	forwarded := r.WithContext(auth.WithForwardedClient(r.Context(), "198.51.100.8", "10.1.2.3", "", false))
+	forwarded := r.WithContext(auth.WithForwardedClient(r.Context(), "198.51.100.8", "10.1.2.3", ""))
 	if got := h.agentRemote(forwarded); got != "198.51.100.8" {
 		t.Fatalf("forwarded agentRemote = %q, want the member's resolved client", got)
 	}
