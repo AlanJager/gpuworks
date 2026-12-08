@@ -45,7 +45,7 @@ Playground 内部代理。它们的调用规则见 [OpenAI 兼容网关](openai-
 
 | 条件 | 行为或错误 |
 |---|---|
-| 使用 `read` 令牌 | 只读范围校验允许 GET、HEAD、OPTIONS，以及只读工具入口 `POST /api/v1/mcp`；其他写请求返回 `403 PLATFORM_TOKEN_READ_ONLY`。接口是否支持该 HTTP 方法仍按具体路由判断 |
+| 使用 `read` 或 `recoverable` 令牌 | 按请求匹配到的路由（及其 query）的影响等级放行（[ADR 0133](../adr/0133-assistant-and-token-changes-by-effect.md)）：`read` 令牌允许 GET、HEAD、OPTIONS、`POST /api/v1/mcp`，以及不改状态的预演、探测与测试（如 `POST /api/v1/evaluate`、`PUT /api/v1/deployments/{id}?dry_run=1`），其他请求返回 `403 PLATFORM_TOKEN_READ_ONLY`；`recoverable` 令牌另外允许可恢复的修改，不可恢复的请求（删除、卸载、升级、租机、凭据与安全配置等）返回 `403 PLATFORM_TOKEN_RECOVERABLE_ONLY`，`params` 为 `{scope, effect}`；扩展路由的写请求按不可恢复处理。接口是否支持该 HTTP 方法仍按具体路由判断 |
 | 使用任何平台令牌访问 `/api/v1/platform-tokens` 或 `auth/activity` | 返回 `403 PLATFORM_TOKEN_NOT_ALLOWED`；这些操作只能在登录会话中执行 |
 | 令牌未知、已过期，或所属用户已删除 | 返回 `401 AUTHENTICATION_REQUIRED` |
 | 带了平台令牌，但 server 此刻读不到令牌或所属用户的记录（例如控制面数据库正在换 leader） | 不能判断令牌是否有效，返回 `503 SERVICE_UNAVAILABLE`，带 `Retry-After: 2`；令牌不用换，稍后重发即可。原因记在 server 日志里（`api could not check the platform token`，同一段故障约 10 秒记一行） |
@@ -1967,7 +1967,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
 | GET | `/api/v1/platform-tokens` | 当前用户的令牌：`{items:[{id,name,prefix,scope,created_at,expires_at,last_used_at}], total}`；`last_used_at` 每分钟最多更新一次 | JWT（登录会话） |
-| POST | `/api/v1/platform-tokens` | 创建令牌：`{name, scope?: read\|write（默认 read）, expires_in_days?: 0–3650（0 不过期）}`，返回 201 `{token, item}`；`scope` 非法回 400 `PLATFORM_TOKEN_SCOPE_INVALID` | JWT（登录会话） |
+| POST | `/api/v1/platform-tokens` | 创建令牌：`{name, scope?: read\|recoverable\|write（默认 read；分别对应读操作、可恢复操作、所有操作）, expires_in_days?: 0–3650（0 不过期）}`，返回 201 `{token, item}`；`scope` 非法回 400 `PLATFORM_TOKEN_SCOPE_INVALID` | JWT（登录会话） |
 | DELETE | `/api/v1/platform-tokens/{id}` | 吊销（删除）自己的令牌，立即生效，返回 204；不存在或属于别人回 404 | JWT（登录会话） |
 
 ## Plugins（插件）
@@ -2404,7 +2404,7 @@ trace id 为 32 位十六进制、不区分大小写，查询该 trace 的全部
 | PATCH | `/api/v1/ai/configs/{id}` | 部分更新 LLM 接入配置：只改请求里出现的 `name`/`preset`/`base_url`/`model`/`is_default`/`proxy_mode`/`proxy_url`/`image_input`；`api_key` 不出现或为空字符串时保留已存的密钥（旧版明文存储的也原样保留），非空则重新加密存。`proxy_url` 同理：仍为 `custom` 时为空保留已存代理，改成其他方式时清掉已存代理。只改 `preset`（不带 `model`、`image_input`）时，图片开关随预设一起改。设为默认会同时清掉其他配置的默认。返回与列表同一行（不含密钥）。配置不存在 404，取值不合法 400 `FIELD_INVALID` | JWT |
 | DELETE | `/api/v1/ai/configs/{id}` | 删除 LLM 接入配置 | JWT |
 | POST | `/api/v1/ai/configs/test` | 用表单里尚未保存的 `base_url`/`api_key`/`model` 试连一次，不落库。10 秒超时，走与 AI 助手相同的出站策略。返回 `{outcome, status, detail, base_url, latency_ms}`，`outcome` 区分 `ok`、`connection`（DNS/连接/超时）、`blocked`（被出站策略拒绝）、`auth`（401/403 鉴权失败）、`path`（404 且未提到模型，地址不对）、`model`（服务端没有该模型）、`http`（其他状态或不是补全响应）。`detail` 是服务端的原话（截短、隐去密钥）。编辑弹窗带 `id` 且 `api_key` 为空时复用已存密钥，仅当 `base_url` 与已存地址一致。请求按 `proxy_mode`/`proxy_url` 走代理，`custom` 且 `proxy_url` 为空时用已存代理。带 `check_image: true` 且文字调用成功时再发一张小图，返回 `image`：`accepted`（回答认出了图片的颜色）、`ignored`（应答了但没有看到图片，如上游静默丢弃图片）、`rejected`（因图片被拒，400/415/422 且未提到模型）、`unknown`（无法判断），以及 `image_status`、`image_detail` | JWT |
-| GET | `/api/v1/ai/available` | AI 助手是否可用（是否已配置 LLM）：`{available, image_input, images?}`。当前使用的 AI 服务开了「支持图片输入」时 `image_input` 为 `true`，并带 `images:{per_message, per_request, max_bytes, max_side}`（每条消息、每次请求的图片数上限，单张字节上限，控制台缩图的最长边） | JWT |
+| GET | `/api/v1/ai/available` | AI 助手是否可用（是否已配置 LLM）：`{available, image_input, images?, permission_modes, default_permission_mode}`。当前使用的 AI 服务开了「支持图片输入」时 `image_input` 为 `true`，并带 `images:{per_message, per_request, max_bytes, max_side}`（每条消息、每次请求的图片数上限，单张字节上限，控制台缩图的最长边）。`permission_modes` 是提问可用的权限模式（按控制台的顺序：`read_only`、`confirm`、`auto_recoverable`、`auto_all`），`default_permission_mode` 是控制台的初始模式（`confirm`） | JWT |
 | POST | `/api/v1/ai/ask` | 让 AI 助手执行任务，支持普通响应和 SSE；完整字段与条件见[AI 提问的请求与响应](#ai-提问的请求与响应) | JWT |
 | GET | `/api/v1/ai/instances/{uuid}/findings` | 失败实例的已知引擎故障：`{items:[{code, evidence:[{line}]}], total}`，`code` 为 `pkg/enginelog` 的 UPPER_SNAKE 失败码、文案由前端渲染。实例带结构化失败原因时取 agent 上报的 `causes`，不再匹配日志；老 agent 的实例才对其日志做匹配。不需要 LLM；实例不存在 404 | JWT |
 | GET | `/api/v1/ai/models/{id}/fit` | 模型在在线集群各类加速卡上的物理适配，不代表当前空闲资源。返回 `weight_bytes`、`dtype` 与各卡型的 `rows`：`cards/unusable`（可用/故障卡数）、`dtype_supported`、`fast_link_cards`（NVLink 等高速互联组最大卡数）、`fits`、最小 `tp` 和余量 `headroom_bytes`；不需要 LLM，模型不存在 404。见[模型适配结果](#模型适配结果) | JWT |
@@ -2435,12 +2435,15 @@ trace id 为 32 位十六进制、不区分大小写，查询该 trace 的全部
 
 `images` 是随问题发送的图片，每张为 `data:image/(png|jpeg|webp|gif);base64,…`；`history` 里的用户轮次可以带各自的 `images`，助手轮次不能带。图片按 OpenAI 的多段 `content`（文本加 `image_url`）发给 AI 服务。上限见 `GET /api/v1/ai/available`：每条消息 4 张、每次请求合计 8 张、单张解码后不超过 2 MiB，内容必须与声明的类型一致。只有当前 AI 服务开了「支持图片输入」才接受图片。
 
-server 组装上下文后运行带只读工具的 agent 循环。工具以提问用户的身份在进程内读取本 API 的 GET 接口，见[使用 AI 助手](../how-to/use-ai-helper.md)。普通响应为 `{answer, steps:[{tool,args,ms,error?}], calls, usage:{prompt_tokens,completion_tokens}}`。
+server 组装上下文后运行带工具的 agent 循环。工具以提问用户的身份在进程内调用本 API：`call_api` 读 GET 接口并运行预演，`change_api` 做修改，见[使用 AI 助手](../how-to/use-ai-helper.md)。普通响应为 `{answer, steps:[{tool,args,ms,error?}], calls, usage:{prompt_tokens,completion_tokens}, pending?}`。
+
+`permission_mode` 决定助手能否自己修改平台，取 `read_only`（不带时的默认，不提供 `change_api`）、`confirm`（每个修改都等确认）、`auto_recoverable`（可恢复的修改直接执行，不可恢复的等确认）或 `auto_all`（都直接执行）；各接口的影响等级见 [ADR 0133](../adr/0133-assistant-and-token-changes-by-effect.md)。等确认的修改不执行，列在普通响应的 `pending:[{method,path,body?,effect,reason?}]` 里（SSE 为 `action` 事件），回答随之结束。用户确认后，在同一线程的追问里带上 `confirm_actions:[{method,path,body?,reason?}]`（最多 5 项，`question` 可省略）：server 重新判定每一项，按顺序以提问者身份执行，某项失败则停下、其余记为未执行，再把结果交给模型继续。客户端带的 `effect` 被忽略。凭据、账号、插件、平台安全与对外发送数据的设置、SSH 与节点连接等接口不经助手执行，这样的修改以工具失败返回给模型。
 
 请求头带 `Accept: text/event-stream` 时改为 SSE 流式返回：
 
 - `step`：`{id,tool,args,status:running|done|error,ms,error?}`，每次工具调用开始与结束各一条。
 - `text` / `reasoning`：`{delta}`。
+- `action`：`{id,method,path,body?,effect,reason?}`，一项等用户确认的修改，`id` 在本次回答内从 1 编号；出现在 `done` 之前，尚未执行。
 - 最后一条为 `done`（`{calls,usage,first_text_ms,total_ms}`）或 `error`（`{error, code?}`；带图片的提问被 AI 服务因图片拒绝时 `code` 为 `AI_IMAGE_REJECTED`；AI 服务连续 5 分钟没有返回任何内容时为 `AI_UPSTREAM_STALLED`）。一次回答没有总时长上限，客户端断开即取消。
 - 空闲时每 10s 发送一条 `: ping` 注释。
 
@@ -2452,6 +2455,8 @@ server 组装上下文后运行带只读工具的 agent 循环。工具以提问
 | `task` 非法 | 400 `AI_TASK_INVALID` |
 | 缺对象或同时给了多个对象 | 400 `AI_TARGET_REQUIRED` |
 | 同一用户已有 2 个提问在处理 | 429 `AI_ASK_BUSY`，`params.limit` 给出限制 |
+| `permission_mode` 不是上述四种之一 | 400 `AI_PERMISSION_MODE_INVALID`，`params.mode` |
+| `confirm_actions` 不可用：模式为 `read_only`、超过 5 项、方法不是 POST/PUT/PATCH/DELETE、路径不以 `/api/v1/` 开头或 `body` 不是 JSON | 400 `AI_CONFIRM_ACTIONS_INVALID`，`params.reason` 为 `read_only`/`too_many`/`method`/`path`/`body`（`too_many` 带 `limit`） |
 | 图片不可用：格式不对、内容与类型不符、过大、数量超限或放在助手轮次 | 400 `AI_IMAGE_INVALID`，`params.reason` 为 `format`/`too_large`/`too_many`/`role`，`params.where` 为 `question`/`history`/`request` |
 | 请求体超过全部图片上限加文本 | 413 |
 | 当前 AI 服务未开「支持图片输入」却带了图片 | 409 `AI_IMAGE_INPUT_OFF`，不会调用 AI 服务 |
@@ -2464,8 +2469,8 @@ server 组装上下文后运行带只读工具的 agent 循环。工具以提问
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| POST | `/api/v1/mcp` | MCP 服务（Streamable HTTP，只返回 JSON，不开 SSE；`GET` 回 405）。JSON-RPC 2.0，单条消息，支持 `initialize`、`ping`、`tools/list`、`tools/call` 与各类通知（回 202）。工具即 AI 助手的只读工具集，以调用者身份读本 API，同样脱敏、整形；工具失败以 `isError: true` 的结果返回，同一用户同时最多 4 个工具调用。服务关闭时回 403 `MCP_DISABLED`。接入方式见 [通过 MCP 接入](../how-to/use-mcp.md) | JWT 或平台令牌（`read` 即可） |
-| GET | `/api/v1/mcp/status` | MCP 服务状态：`{enabled, path, protocol_version, tools}` | JWT |
+| POST | `/api/v1/mcp` | MCP 服务（Streamable HTTP，只返回 JSON，不开 SSE；`GET` 回 405）。JSON-RPC 2.0，单条消息，支持 `initialize`、`ping`、`tools/list`、`tools/call` 与各类通知（回 202）。工具即 AI 助手的工具集，以调用者身份调用本 API，同样脱敏、整形；令牌范围为 `recoverable` 或 `write`（或用登录会话）时另列 `change_api`（注解 `readOnlyHint: false, destructiveHint: true`），它发出的每个请求都按令牌范围检查；工具失败以 `isError: true` 的结果返回，同一用户同时最多 4 个工具调用。服务关闭时回 403 `MCP_DISABLED`。接入方式见 [通过 MCP 接入](../how-to/use-mcp.md) | JWT 或平台令牌（`read` 即可） |
+| GET | `/api/v1/mcp/status` | MCP 服务状态：`{enabled, path, protocol_version, tools}`，`tools` 是调用者能拿到的工具 | JWT |
 | PUT | `/api/v1/mcp/settings` | 开关 MCP 服务：`{enabled}`，返回新的状态；默认关闭 | JWT(admin) |
 
 未配置 LLM 时确定性估算器产出仍完整可用；`ai/ask` 仅在配置了 LLM 后可用；MCP 不需要 LLM。
@@ -2501,7 +2506,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | POST | `/api/v1/batches` | 创建批处理任务：`multipart/form-data`，字段 `file`（JSONL），可选 `endpoint`（不传时取文件各行共同的 `url`；各行 `url` 不同则返回 400 `BATCH_FILE_INVALID`，`reason` 为 `mixed_endpoints`，`line` 是第一处与首行不同的行）、`completion_window`（`1h` 到 `72h` 的整小时，默认 `24h`，不合法返回 400 `BATCH_REQUEST_INVALID`，`params.field` 为 `completion_window`）和 `model`（指定后每个请求的 `body.model` 都改成它，必须是某个未在删除的部署的对外模型名，否则 400 `BATCH_MODEL_UNKNOWN`；它的部署不支持任务的端点时 400 `BATCH_MODEL_ENDPOINT`）和 `priority_class`（任务的请求使用的请求优先级类，不区分大小写，不传时用字典的 `priority_class`；不存在返回 400 `PRIORITY_CLASS_NOT_FOUND`）；上传时逐行校验，成功返回 201 和任务对象，所选模型（未指定 `model` 时是文件里各行的模型）需要有人处理时响应带 `warnings`：手动休眠（请求不会唤醒）是 `BATCH_MODEL_SLEEP_HELD` 或 `BATCH_FILE_MODELS_SLEEP_HELD`，节点离线、启动失败、已停止是 `BATCH_MODEL_WAITS` 或 `BATCH_FILE_MODELS_WAIT`。未指定 `model` 时，文件里有模型没有部署使用，返回 400 `BATCH_FILE_MODELS_UNKNOWN`（`params` 为 `{models, more}`），有模型不支持任务的端点，返回 400 `BATCH_FILE_MODELS_ENDPOINT`（`params` 为 `{models, more, endpoint}`），都不创建任务。任务属于当前登录用户 | JWT(admin) |
 | POST | `/api/v1/batches/{id}/cancel` | 取消任务，返回带 `cancelling` 状态的任务对象；只有 `validating` 和 `in_progress` 的任务可以取消（对象的 `cancellable` 为 `true`），已结束的或正在 `finalizing`（写结果文件）的任务返回 409 `BATCH_NOT_CANCELLABLE` | JWT(admin) |
 
-读取（GET）使用只读平台令牌即可；写入需要管理员角色（否则 403 `ADMINISTRATOR_REQUIRED`）和读写范围的平台令牌（否则 403 `PLATFORM_TOKEN_READ_ONLY`）。
+读取（GET）使用 `read` 平台令牌即可；写入需要管理员角色（否则 403 `ADMINISTRATOR_REQUIRED`）和范围够的平台令牌：创建任务要 `recoverable`，取消任务要 `write`（否则 403 `PLATFORM_TOKEN_READ_ONLY` 或 `PLATFORM_TOKEN_RECOVERABLE_ONLY`）。
 
 任务对象（RFC3339 时间；到达之前的时间字段不出现，`output_file_id`、`error_file_id`、`failure` 同理）：
 

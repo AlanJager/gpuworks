@@ -328,7 +328,7 @@ func (a *apiHandlers) extensionChain(name string, spec RouteSpec, h http.Handler
 	if spec.Access == AccessAdminSession {
 		h = sessionOnly(h)
 	} else {
-		h = readTokensRead(h)
+		h = tokensWithinScope(h)
 	}
 	return a.managementAuth(h)
 }

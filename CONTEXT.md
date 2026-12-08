@@ -466,6 +466,14 @@ _Avoid_: 从点位序列反推（启发式不可靠）
 GPUWorks OpenAI 兼容网关签发的访问凭证，用于调用 `/v1` 下的推理接口。与上游 AI/provider 配置中的 API Key 是两种不同凭证。
 _Avoid_: API Key（当指 GPUWorks 网关自身签发的凭证时）、节点 token（agent 身份凭证）
 
+**影响等级 — Effect**:
+ADR 0133。一个管理 API 请求对平台做了什么，按路由（及其 query）登记在 `route_effects.go`：`read`（不改状态，含预演、探测与测试）、`recoverable`（之后的请求能原样改回，不丢数据、不产生费用、不削弱安全）、`irreversible`（其余，含删除、卸载、升级、租机与退租、凭据与安全配置）。平台令牌的范围（`read`/`recoverable`/`write`）与 AI 助手的[[权限模式]]都按它判定。
+_Avoid_: 危险操作、写操作（当指等级时）、可逆
+
+**权限模式 — Permission Mode**:
+ADR 0133。AI 助手一次提问里能否自己修改平台：`read_only`（禁止执行修改操作）、`confirm`（所有修改需确认）、`auto_recoverable`（允许自动执行可恢复命令）、`auto_all`（允许所有命令）。修改总以提问者身份执行；等确认的修改不执行，由控制台在追问里以 `confirm_actions` 带回。
+_Avoid_: 授权级别、自动驾驶
+
 **节点 token — Node Token**:
 每节点唯一的长期凭证，token 即身份——server 凭它识别连接属于哪个节点。无 TTL，踢机器靠删节点。
 _Avoid_: bootstrap token（已退役的全局共享凭证）、api key（网关侧概念）

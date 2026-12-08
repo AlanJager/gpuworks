@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -92,20 +94,83 @@ func (rd *aiReader) Get(ctx context.Context, path string, query url.Values) (int
 	return rd.readRequest(ctx, http.MethodGet, target, pattern)
 }
 
+// Classify is the route and effect of a non-GET request the assistant's
+// tools would make (aihelper.APIWriter): only core routes the effect table
+// lists, and none kept for the console (assistantKeptWrites).
+func (rd *aiReader) Classify(method, path string, query url.Values) (string, aihelper.Effect, error) {
+	if rd.mux == nil {
+		return "", "", errors.New("api router not wired")
+	}
+	pattern := rd.mux.Find(chi.NewRouteContext(), method, path)
+	key := method + " " + pattern
+	if _, listed := routeEffects[key]; pattern == "" || !listed {
+		return "", "", fmt.Errorf("%w: no %s endpoint %s; find one with search_api", aihelper.ErrNotChangeable, method, path)
+	}
+	if why, kept := assistantKeptWrites[key]; kept {
+		return "", "", fmt.Errorf("%w: %s %s is for the console only (%s); tell the user to do it there", aihelper.ErrNotChangeable, method, pattern, why)
+	}
+	return pattern, routeEffect(method, pattern, query), nil
+}
+
+// Send makes a non-GET request as the asker, once Classify allows it.
+func (rd *aiReader) Send(ctx context.Context, method, path string, query url.Values, body []byte) (int, []byte, error) {
+	pattern, effect, err := rd.Classify(method, path, query)
+	if err != nil {
+		return 0, nil, err
+	}
+	target := path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	status, answer, err := rd.request(ctx, method, target, pattern, body)
+	if rd.log != nil && effect != aihelper.EffectRead {
+		rd.log.Info("ai api write", slog.String("user", rd.user), slog.String("method", method), slog.String("route", pattern), slog.String("target", target),
+			slog.String("effect", string(effect)), slog.Int("status", status))
+	}
+	return status, answer, err
+}
+
+// WriteRoutes are the non-GET routes the assistant's tools may call, with
+// their effects.
+func (rd *aiReader) WriteRoutes() map[string]aihelper.Effect { return assistantWriteRoutes() }
+
+var assistantWriteRoutes = sync.OnceValue(func() map[string]aihelper.Effect {
+	out := map[string]aihelper.Effect{}
+	for key, effect := range routeEffects {
+		if _, kept := assistantKeptWrites[key]; !kept {
+			out[key] = effect
+		}
+	}
+	return out
+})
+
 // readRequest is shared only by the GET reader and the fixed connection probe.
 // Callers decide the allowed operation before forwarding the asker's identity.
 func (rd *aiReader) readRequest(ctx context.Context, method, target, pattern string) (int, []byte, error) {
+	return rd.request(ctx, method, target, pattern, nil)
+}
+
+// request runs one in-process request as the asker; body, when set, is sent
+// as JSON.
+func (rd *aiReader) request(ctx context.Context, method, target, pattern string, body []byte) (int, []byte, error) {
 	// The read runs inside the asker's own request, whose context carries
 	// chi's routing state for /ai/ask; a mux that finds routing state routes
 	// as a mounted sub-router and would resolve the read against the wrong
 	// path. Each read starts its own routing.
 	ctx = context.WithValue(ctx, chi.RouteCtxKey, (*chi.Context)(nil))
 	ctx = context.WithValue(ctx, assistantReadKey{}, true)
-	req, err := http.NewRequestWithContext(ctx, method, target, http.NoBody)
+	var reqBody io.Reader = http.NoBody
+	if body != nil {
+		reqBody = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, reqBody)
 	if err != nil {
 		return 0, nil, err
 	}
 	req.Header = rd.header.Clone()
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	for _, c := range rd.cookies {
 		req.AddCookie(c)
 	}

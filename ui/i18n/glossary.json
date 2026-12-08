@@ -2352,6 +2352,24 @@
       "translations": {
         "zh": "停用账号"
       }
+    },
+    {
+      "term_en": "Effect",
+      "translations": {
+        "zh": "影响等级"
+      }
+    },
+    {
+      "term_en": "Permission Mode",
+      "translations": {
+        "zh": "权限模式"
+      },
+      "forbidden": {
+        "zh": [
+          "授权级别",
+          "自动驾驶"
+        ]
+      }
     }
   ],
   "do_not_translate": [
