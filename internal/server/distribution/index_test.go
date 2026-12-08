@@ -350,3 +350,24 @@ func TestCurrentImageCatalogPrefersTheNewestSchema(t *testing.T) {
 		t.Fatal("an unsafe image_catalog_v5 path was accepted")
 	}
 }
+
+func TestServerReleaseDowngradesSchema(t *testing.T) {
+	cases := map[string]struct {
+		release ServerRelease
+		applied []int
+		want    bool
+	}{
+		"has every applied migration": {ServerRelease{DatabaseMigration: 5, DatabaseMigrations: []int{1, 2, 3, 4, 5}}, []int{1, 2, 3, 5}, false},
+		"lacks one below its highest": {ServerRelease{DatabaseMigration: 5, DatabaseMigrations: []int{1, 2, 3, 5}}, []int{1, 2, 3, 4, 5}, true},
+		"lacks a higher one":          {ServerRelease{DatabaseMigration: 4, DatabaseMigrations: []int{1, 2, 3, 4}}, []int{1, 2, 3, 4, 5}, true},
+		"no list, lower highest":      {ServerRelease{DatabaseMigration: 4}, []int{1, 2, 3, 4, 5}, true},
+		"no list, same highest":       {ServerRelease{DatabaseMigration: 5}, []int{1, 2, 3, 5}, false},
+		"says nothing":                {ServerRelease{}, []int{1, 2, 3}, false},
+		"nothing applied":             {ServerRelease{DatabaseMigration: 1, DatabaseMigrations: []int{1}}, nil, false},
+	}
+	for name, c := range cases {
+		if got := c.release.DowngradesSchema(c.applied); got != c.want {
+			t.Errorf("%s: DowngradesSchema = %v, want %v", name, got, c.want)
+		}
+	}
+}

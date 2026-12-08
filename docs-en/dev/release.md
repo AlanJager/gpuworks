@@ -142,7 +142,7 @@ It runs in a separate `publish` stage because GitLab 14.0 allows needs to refere
 7. Upload `scripts/get.sh` to the root of every source as `get.sh` with `Cache-Control: no-cache`.
 8. Version tag (`vYY.M.PATCH`) directories are kept on every source permanently; each source keeps only the most recent 30 nightly directories (`GPUWORKS_DIST_KEEP`), plus versions referenced by the channel pointers and signed nightly index.
 
-The `server` field still identifies the current channel head. Publishing verifies the previous signed index and carries retained builds forward in `previous_servers`. A legacy index contributes its single listed version. The client uses the platform archive path, size and SHA-256 from the same signed record. New builds advertise `database_migration` so the console can check the installed database before a cross-channel replacement.
+The `server` field still identifies the current channel head. Publishing verifies the previous signed index and carries retained builds forward in `previous_servers`. A legacy index contributes its single listed version. The client uses the platform archive path, size and SHA-256 from the same signed record. New builds advertise `database_migration` (the highest core migration version) and `database_migrations` (every core migration version) so the console can check the installed database before a cross-channel replacement: when the database records a migration that is not in `database_migrations`, the console says the version cannot open it, including one below the highest that is missing because migrations were merged out of numbering order; an older index with only `database_migration` is compared by the highest version.
 
 If a source's `releases/<id>/` does not match its own `SHA256SUMS` (for example, it was overwritten before this rule existed), publishing fails at step 4 without switching versions. To resolve this, determine which source
 has the correct copy, delete the incorrect copy or replace it with the correct one, clear the CDN cache for `releases/<id>/`, then rerun publishing.
@@ -263,7 +263,7 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 <!-- translation-source-sha256: 9aadf552a7b17d37e4bb529f3165267cf854b47d6e32bf8cbca5992f5ab761e4 ## Build Artifacts -->
 <!-- translation-source-sha256: 42932b93632fa7546204b34d9107d978394aecabb5dea1d91d77f4aecd28097e ## Release Documentation PDFs -->
 <!-- translation-source-sha256: 92549e86298548097b01b5143a11749f2f5b1871caaf622d2be7463e06adab29 ## Version Numbers -->
-<!-- translation-source-sha256: 166bfc6a19c21bff910a276ff7cf29d29d77cd8757d8feb8862b8f8b1be7d6c1 ## Distribution Channel -->
+<!-- translation-source-sha256: b0fe7b99c90e96537301cc6f384418bac943ce2b3f9981f60401b7f2c339f845 ## Distribution Channel -->
 <!-- translation-source-sha256: 43e6e82a406f6474f33b1436024c8e7d2e9a8f5167bc8d4a1ed73cfd15fea161 ### GitHub Actions Releases -->
 <!-- translation-source-sha256: 32a0c93ed7537847e5c6869de4228919ff01e969e898cef1f5f3a268150adfcd ### Kubernetes Agent Image -->
 <!-- translation-source-sha256: 28162a8691fe3e14460cdf3b97b977de5713069ca949be433af79bd0c0473b36 ## Embedded Native Assets -->

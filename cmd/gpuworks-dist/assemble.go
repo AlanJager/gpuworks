@@ -54,9 +54,12 @@ func archivePattern(prefix string) *regexp.Regexp {
 type assembleInput struct {
 	Adopted           bool
 	DatabaseMigration int
-	Previous          string
-	Keep              int
-	Channel           string
+	// DatabaseMigrations is what `gpuworks database-migrations` printed for
+	// the packaged build; empty when it was not asked (an adopted build).
+	DatabaseMigrations string
+	Previous           string
+	Keep               int
+	Channel            string
 	// Edition is the edition the index is published for; empty is
 	// community, which leaves the index exactly as before editions.
 	Edition string
@@ -82,6 +85,7 @@ func assembleCommand(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("assemble", flag.ContinueOnError)
 	in := assembleInput{}
 	fs.IntVar(&in.DatabaseMigration, "database-migration", 0, "database migration supported by the packaged build")
+	fs.StringVar(&in.DatabaseMigrations, "database-migrations", "", "the packaged build's `gpuworks database-migrations` output")
 	fs.BoolVar(&in.Adopted, "adopted", false, "archives were adopted from a prior publication")
 	var keyEnv string
 	fs.StringVar(&in.Previous, "previous-index", "", "prior signed channel index")
@@ -224,6 +228,11 @@ func assemble(in assembleInput) (distribution.Index, error) {
 
 	if !in.Adopted {
 		index.Server.DatabaseMigration = in.DatabaseMigration
+		versions, err := coreMigrationVersions(in.DatabaseMigrations)
+		if err != nil {
+			return distribution.Index{}, err
+		}
+		index.Server.DatabaseMigrations = versions
 	}
 	if in.Previous != "" {
 		raw, err := os.ReadFile(in.Previous)
@@ -245,6 +254,7 @@ func assemble(in assembleInput) (distribution.Index, error) {
 		if in.Adopted {
 			if original, ok := previous.FindServer(releaseID); ok && slices.Equal(original.Files, index.Server.Files) {
 				index.Server.DatabaseMigration = original.DatabaseMigration
+				index.Server.DatabaseMigrations = original.DatabaseMigrations
 				index.Server.Commit = original.Commit
 			}
 		}
