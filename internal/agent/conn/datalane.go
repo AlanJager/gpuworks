@@ -29,6 +29,14 @@ const (
 	dataLaneBackoffMax  = 30 * time.Second
 )
 
+// dataLaneAckWait bounds the wait for the server's one line after the data
+// hello. A server answers within its 3 s wait for the session plus one read
+// of the node token; one that does not answer by then is not going to (a
+// member cut off from the majority whose read waits for it, GWKS-921), and
+// the lane is dialled again through the entry instead of waiting for the
+// cut to heal.
+const dataLaneAckWait = 10 * time.Second
+
 // errServerEndedSession ends a ctrl connection whose data lane was turned away
 // as stale_session: the server no longer holds the connection's session. A
 // leader that ended a relayed session (relay_lost) cannot say so over a
@@ -210,7 +218,12 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	// The server replies with exactly one line before yamux: an ack on success
 	// or a reject envelope on failure.
 	stage = "wait_registered"
+	ackLate := time.AfterFunc(dataLaneAckWait, func() { _ = netConn.Close() })
 	respLine, err := readLine(netConn)
+	if !ackLate.Stop() {
+		// The connection was closed under the read, whatever it returned.
+		return fmt.Errorf("the server did not answer the data lane hello within %s: %w", dataLaneAckWait, context.DeadlineExceeded)
+	}
 	if err != nil {
 		return err
 	}

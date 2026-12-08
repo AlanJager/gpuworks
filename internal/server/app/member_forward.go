@@ -330,14 +330,7 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if f.agents != nil && f.routed() && agentControlConnect(r) {
-			if f.refuseAgentWithoutRoute(w, r) || f.refuseClockSkew(w, r) {
-				// Not held here while the route cannot carry its session,
-				// nor while this member's clock is off.
-				return
-			}
-			// The agent's connection stays with this member whoever leads.
-			f.agents.serve(w, r)
+		if f.serveAgentConnect(w, r) {
 			return
 		}
 		proxy, forward := f.forwardTarget()

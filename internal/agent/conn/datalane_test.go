@@ -39,6 +39,11 @@ type laneTestServer struct {
 	telemetry []string
 	dataSess  *yamux.Session // the current data lane, for tests to drop
 	holdData  bool           // reject data hellos (stale_session) while set
+	// muteData reads data hellos and never answers, as a member whose read
+	// of the node token waits for a majority it cannot reach; dataHangups
+	// records when the agent hung up each one.
+	muteData    bool
+	dataHangups []time.Time
 	// dataStatus, while non-zero, answers data-lane dials with that HTTP
 	// status before any upgrade, as a member refusing with 503 does.
 	dataStatus int
@@ -200,12 +205,19 @@ func (s *laneTestServer) serveData(nc net.Conn) {
 	s.mu.Lock()
 	s.dataHellos = append(s.dataHellos, hello)
 	s.helloTimes = append(s.helloTimes, time.Now())
-	drop := s.dropAfterAttach
+	drop, mute := s.dropAfterAttach, s.muteData
 	reject := s.dataReject
 	if s.holdData {
 		reject = proto.RejectStaleSession
 	}
 	s.mu.Unlock()
+	if mute {
+		_, _ = io.Copy(io.Discard, nc)
+		s.mu.Lock()
+		s.dataHangups = append(s.dataHangups, time.Now())
+		s.mu.Unlock()
+		return
+	}
 	if reject != "" {
 		d, _ := json.Marshal(proto.Reject{Reason: reject})
 		env, _ := json.Marshal(proto.Envelope{T: proto.TReject, D: d})
