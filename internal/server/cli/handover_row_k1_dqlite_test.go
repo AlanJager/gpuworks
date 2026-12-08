@@ -121,27 +121,13 @@ func (c *handoverCluster) benchmarkAcrossTheEvent(t *testing.T) func(t *testing.
 		defer cancel(t)
 		if !termEnded() {
 			// The term goes on: the evaluation is still driven by it.
-			// first is the progress at the first read that got one.
-			var first string
-			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-				if termEnded() {
-					break
-				}
-				s, e, progress := state()
-				switch {
-				case s == "" && time.Now().Before(deadline):
-					// The read itself failed (e is why); read again.
-					continue
-				case s != "running":
-					return fmt.Errorf("the term %s led when the evaluation was sent has not ended, and the evaluation is %s (%q), want running", leader.name, s, e)
-				case first == "":
-					first = progress
-				case progress != first:
-					t.Logf("K1: the term %s led when the evaluation was sent has not ended; the evaluation runs on (progress %s, then %s)", leader.name, first, progress)
-					return kept(t, s, e)
-				case time.Now().After(deadline):
-					return fmt.Errorf("the term %s led when the evaluation was sent has not ended, and the evaluation's progress has not moved in 2 minutes: %s", leader.name, progress)
-				}
+			moved, err := progressMoves(termEnded, state, 2*time.Minute, 2*time.Second)
+			switch {
+			case err != nil:
+				return fmt.Errorf("the term %s led when the evaluation was sent has not ended, and %w", leader.name, err)
+			case moved != nil:
+				t.Logf("K1: the term %s led when the evaluation was sent has not ended; the evaluation runs on (progress %s, then %s)", leader.name, moved.first, moved.progress)
+				return kept(t, moved.state, moved.err)
 			}
 		}
 		// The term ended: the next one fails the evaluation.
@@ -248,4 +234,42 @@ func (c *handoverCluster) storedEvaluation(id uint) (storedEvaluation, error) {
 		}
 	}
 	return out, nil
+}
+
+// progressMove is the read at which an evaluation's progress moved from the
+// first read that got one.
+type progressMove struct {
+	state, err, first, progress string
+}
+
+// progressMoves reads state every pause while termEnded says the term goes
+// on, until the evaluation's progress moves from the first read that got
+// one. It returns that read, nil when the term ended meanwhile, or an error
+// when the evaluation is not running or its progress did not move within
+// bound. A read that failed (state "") is read again until bound. The first
+// progress is taken whatever it is, empty included, so an evaluation whose
+// progress stays empty ends on bound, not never.
+func progressMoves(termEnded func() bool, state func() (string, string, string), bound, pause time.Duration) (*progressMove, error) {
+	var first string
+	var got bool
+	for deadline := time.Now().Add(bound); ; time.Sleep(pause) {
+		if termEnded() {
+			return nil, nil
+		}
+		s, e, progress := state()
+		switch {
+		case s == "" && time.Now().Before(deadline):
+			// The read itself failed (e is why); read again.
+			continue
+		case s != "running":
+			return nil, fmt.Errorf("the evaluation is %s (%q), want running", s, e)
+		case !got:
+			first, got = progress, true
+		case progress != first:
+			return &progressMove{state: s, err: e, first: first, progress: progress}, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("the evaluation's progress has not moved in %s: %q", bound, progress)
+		}
+	}
 }
