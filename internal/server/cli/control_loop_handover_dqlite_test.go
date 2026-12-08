@@ -194,6 +194,8 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 //     before the event, and requires the download to land and the copy to
 //     land or end failed in a way one operator retry completes, one more
 //     allowed for each further leader change (inflightWork, retryAllowed);
+//     other work started then (a sleep, a scheduled sleep, a cloud rent)
+//     has its own check (inflightWork);
 //   - then checks each row's work under the new leader (rowProbes), that a
 //     chat through each live member is traced to the export
 //     (telemetryRow), and that a PD and a multi-node deployment created
@@ -209,10 +211,10 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 // the drain check a defect fails under it. Each comes back with its fix.
 // Every cell this test runs must pass.
 //
-// Rows whose work this harness cannot drive (Agent upgrades, cloud
-// providers, the usage report's daily delivery, a PD mode whose KV handoff
-// goes through the platform's bootstrap) are not claimed here; a server
-// benchmark has its own test
+// Rows whose work this harness cannot drive (Agent upgrades, a rented
+// host's SSH host key, the usage report's daily delivery, a PD mode whose
+// KV handoff goes through the platform's bootstrap) are not claimed here; a
+// server benchmark has its own test
 // (TestAServerBenchmarkDoesNotOutliveTheMemberThatDroveIt).
 //
 // The matrix takes 10 to 20 minutes, so it has a tag of its own and the
