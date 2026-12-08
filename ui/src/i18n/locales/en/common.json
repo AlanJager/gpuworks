@@ -867,6 +867,8 @@
     "DEPLOYMENT_NOT_ACTIVE": "Only an active deployment can be restarted (current state: {{state}}).",
     "DEPLOYMENT_DELETING": "The deployment is being deleted; it takes no more changes.",
     "SERVED_NAME_IN_USE": "Served model name {{served_name}} is already used by deployment {{deployment}}. Choose another name.",
+    "DEPLOYMENT_OPERATIONS_UNDECLARED": "Model {{model}} declares no inference operation, so there is no request to copy. Declare its operations on the model first.",
+    "DEPLOYMENT_EXAMPLE_BASE_URL_INVALID": "The address for the example must be an http or https origin of at most {{max_length}} characters, with no path, query or fragment.",
     "RESTART_STRATEGY_INVALID": "Restart strategy must be rolling or all (got {{strategy}}).",
     "INSTANCE_NOT_SERVING": "This instance fills no replica (state: {{state}}): it failed, is draining or is being removed.",
     "SLEEP_ROLE_CANNOT_EMPTY": "The {{role}} role cannot be left without an awake instance; sleep the whole deployment instead.",

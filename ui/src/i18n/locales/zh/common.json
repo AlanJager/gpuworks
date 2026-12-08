@@ -867,6 +867,8 @@
     "DEPLOYMENT_NOT_ACTIVE": "只有运行中的部署可以重启（当前状态：{{state}}）。",
     "DEPLOYMENT_DELETING": "部署正在删除，不再接受变更。",
     "SERVED_NAME_IN_USE": "对外模型名 {{served_name}} 已被部署 {{deployment}} 使用，请换一个名字。",
+    "DEPLOYMENT_OPERATIONS_UNDECLARED": "模型 {{model}} 没有声明推理操作，没有可复制的请求。请先在模型上声明操作。",
+    "DEPLOYMENT_EXAMPLE_BASE_URL_INVALID": "示例地址必须是 http 或 https 的源地址，最长 {{max_length}} 个字符，不能带路径、查询或片段。",
     "RESTART_STRATEGY_INVALID": "重启方式只能是 rolling 或 all（收到 {{strategy}}）。",
     "INSTANCE_NOT_SERVING": "这个实例没有在承担任何副本（状态：{{state}}）：它已失败、正在排空或正在移除。",
     "SLEEP_ROLE_CANNOT_EMPTY": "{{role}} 角色不能一个醒着的实例都不留；请让整个部署睡眠。",

@@ -93,6 +93,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/deployments/{}/events": "部署事件时间线（最新优先、游标分页、读取时折叠）",
 
+	"/api/v1/deployments/{}/example": "调用该部署的请求示例：取模型声明的第一个操作，按对外模型名生成，返回 `request`（方法、端点与请求体）、`curl` 与 `python`，与 Playground 的示例同一来源。`?base_url=` 给出示例发往的地址（`http`/`https` 协议加主机，可带端口，不能带用户、路径、查询或片段，最长 512 个字符，否则 400 `DEPLOYMENT_EXAMPLE_BASE_URL_INVALID`）；不填时示例读 `GPUWORKS_URL`、`GPUWORKS_WS_URL` 环境变量。API key 始终是 `$GPUWORKS_API_KEY` 占位。模型没有声明操作时 409 `DEPLOYMENT_OPERATIONS_UNDECLARED`。部署列表的「复制 curl」用它",
+
 	"/api/v1/deployments/{}/schedule": "部署的定时计划，`{\"items\":[计划],\"total\":n}`；见[定时计划](#定时计划)",
 
 	"/api/v1/dgpus": "dGPU 实例清单",
