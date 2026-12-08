@@ -194,9 +194,12 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 //     before the event, and requires the download to land and the copy to
 //     land or end failed in a way one operator retry completes, one more
 //     allowed for each further leader change (inflightWork, retryAllowed);
-//   - then checks each row's work under the new leader (rowProbes), and
-//     that a chat through each live member is traced to the export
-//     (telemetryRow).
+//   - then checks each row's work under the new leader (rowProbes), that a
+//     chat through each live member is traced to the export
+//     (telemetryRow), and that a PD and a multi-node deployment created
+//     before the first event keep their instances, serve, take their own
+//     changes, and that a fresh one of each is placed, serves and goes
+//     (standing).
 //
 // Events and rows a known defect fails are not here: a lone leader without a
 // majority (two members down, a rolling restart) leaves a lost term's
@@ -206,9 +209,10 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 // the drain check a defect fails under it. Each comes back with its fix.
 // Every cell this test runs must pass.
 //
-// Rows whose work this harness cannot drive (PD, multi-node, storage, Agent
-// upgrades, cloud providers, the usage report's daily delivery) are not
-// claimed here; a server benchmark has its own test
+// Rows whose work this harness cannot drive (Agent upgrades, cloud
+// providers, the usage report's daily delivery, a PD mode whose KV handoff
+// goes through the platform's bootstrap) are not claimed here; a server
+// benchmark has its own test
 // (TestAServerBenchmarkDoesNotOutliveTheMemberThatDroveIt).
 //
 // The matrix takes 10 to 20 minutes, so it has a tag of its own and the
@@ -237,6 +241,8 @@ func TestEveryControllerHandsOverOnEveryWayLeadershipEnds(t *testing.T) {
 	}
 	c.watched = watched
 	probes := append(c.rowProbes(model, watched), c.telemetryRow(t, "handover-watched"))
+	key := c.apiKey(t, "handover-standing")
+	probes = append(probes, c.standing(t, c.pdRow(model), key), c.standing(t, c.multiNodeRow(t, model), key))
 	for _, ev := range handoverEvents {
 		if !t.Run(ev.name, func(t *testing.T) { c.handover(t, ev, watched, probes) }) {
 			// A failed event can leave the cluster where the next one
@@ -375,7 +381,9 @@ func (c *handoverCluster) recover(t *testing.T, watched uint) {
 }
 
 // newHandoverCluster is three serve members, an entry in front of them, and
-// two nodes of three cards each.
+// two nodes of ten cards each: besides the watched deployment and the
+// in-flight rows', the standing PD and multi-node deployments run through
+// every event, and their checks place one more of each.
 func newHandoverCluster(t *testing.T) *handoverCluster {
 	t.Helper()
 	members := newThreeMemberServeCluster(t)
@@ -387,8 +395,8 @@ func newHandoverCluster(t *testing.T) *handoverCluster {
 	c.entry = newHandoverEntry(t, addresses)
 	t.Cleanup(func() { c.keepLogsOnFailure(t) })
 	c.token = c.login(t)
-	c.addAgent(t, "handover-a", 3, engineRange(t))
-	c.addAgent(t, "handover-b", 3, engineRange(t))
+	c.addAgent(t, "handover-a", 10, engineRange(t))
+	c.addAgent(t, "handover-b", 10, engineRange(t))
 	return c
 }
 
