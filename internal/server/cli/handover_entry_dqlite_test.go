@@ -45,6 +45,21 @@ type handoverEntry struct {
 	// up is the entry's verdict per member address: in the pool or not.
 	up    map[string]bool
 	conns map[net.Conn]*entryConn
+	// members are the addresses the entry checks; history is what it saw
+	// of them, in order: each change of a member's readyz answer and of
+	// its verdict, as logged.
+	members []string
+	history []entryEvent
+}
+
+// entryEvent is one line of the entry's log: a member's readyz answer
+// changed (status, 0 for no answer) or its verdict did (pool says which).
+type entryEvent struct {
+	at      time.Time
+	address string
+	verdict bool
+	status  int
+	pool    bool
 }
 
 // entryConn is one side of a forwarded connection.
@@ -97,7 +112,7 @@ func startHandoverEntry(t *testing.T, addresses []string, names map[string]strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &handoverEntry{listener: listener, check: check, logf: logf, names: names, up: map[string]bool{}, conns: map[net.Conn]*entryConn{}}
+	e := &handoverEntry{listener: listener, check: check, logf: logf, names: names, up: map[string]bool{}, conns: map[net.Conn]*entryConn{}, members: append([]string(nil), addresses...)}
 	e.prefer(addresses)
 	for _, address := range addresses {
 		e.up[address] = true
@@ -173,10 +188,12 @@ func (e *handoverEntry) watch(ctx context.Context, address string) {
 		}
 		if answer != last {
 			last = answer
+			at := time.Now()
+			e.record(entryEvent{at: at, address: address, status: status})
 			if err != nil {
-				e.logf("entry: readyz of %s at %s: no answer (%v)", e.name(address), clock(), err)
+				e.logf("entry: readyz of %s at %s: no answer (%v)", e.name(address), entryStamp(at), err)
 			} else {
-				e.logf("entry: readyz of %s at %s: %d", e.name(address), clock(), status)
+				e.logf("entry: readyz of %s at %s: %d", e.name(address), entryStamp(at), status)
 			}
 		}
 		e.mu.Lock()
@@ -193,13 +210,17 @@ func (e *handoverEntry) watch(ctx context.Context, address string) {
 			}
 		}
 		now := e.up[address]
+		at := time.Now()
+		if now != was {
+			e.history = append(e.history, entryEvent{at: at, address: address, verdict: true, pool: now})
+		}
 		e.mu.Unlock()
 		if now != was {
 			verdict := "out of the pool"
 			if now {
 				verdict = "in the pool"
 			}
-			e.logf("entry: %s %s at %s", e.name(address), verdict, clock())
+			e.logf("entry: %s %s at %s", e.name(address), verdict, entryStamp(at))
 		}
 		select {
 		case <-ctx.Done():
@@ -225,7 +246,22 @@ func readyzOf(ctx context.Context, client *http.Client, address string) (int, er
 	return resp.StatusCode, nil
 }
 
-func clock() string { return time.Now().Format("15:04:05.000") }
+func clock() string { return entryStamp(time.Now()) }
+
+func entryStamp(at time.Time) string { return at.Format("15:04:05.000") }
+
+func (e *handoverEntry) record(ev entryEvent) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.history = append(e.history, ev)
+}
+
+// seen is a copy of the entry's history.
+func (e *handoverEntry) seen() []entryEvent {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]entryEvent(nil), e.history...)
+}
 
 // isUp is the entry's verdict on address.
 func (e *handoverEntry) isUp(address string) bool {
