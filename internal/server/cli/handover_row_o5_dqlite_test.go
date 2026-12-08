@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // otlpReceiver is an OTLP/HTTP JSON receiver in the test process, as an
@@ -114,6 +116,7 @@ func chatOn(m *clusterServeMember, key, served, trace string) error {
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Traceparent", "00-"+trace+"-"+trace[:16]+"-01")
+	sent := time.Now()
 	resp, err := handoverHTTP.Do(req)
 	if err != nil {
 		return err
@@ -121,7 +124,9 @@ func chatOn(m *clusterServeMember, key, served, trace string) error {
 	data, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("chat %s through %s: %d %s", served, m.name, resp.StatusCode, bytes.TrimSpace(data))
+		refusal, retryAfter := resp.Header.Get(proto.RefusalHeader), resp.Header.Get("Retry-After")
+		return &handoverStatusError{method: http.MethodPost, path: "/v1/chat/completions (" + served + ")", member: m.name, code: resp.StatusCode, body: bytes.TrimSpace(data),
+			refused: refusal != "" || retryAfter != "", refusal: refusal, retryAfter: retryAfter, took: time.Since(sent)}
 	}
 	return nil
 }
@@ -151,8 +156,12 @@ func (c *handoverCluster) telemetryRow(t *testing.T, served string) probe {
 		for _, m := range c.live() {
 			trace := newTraceID()
 			var err error
+			// Only a refusal that names why and when to ask again, or no
+			// answer at all, is sent again; any other answer is the cell's,
+			// a member that came back from the event and answers 404 or 503
+			// for the watched model (its routes not yet rebuilt) among them.
 			for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
-				if err = chatOn(m, key, served, trace); err == nil || time.Now().After(deadline) {
+				if err = chatOn(m, key, served, trace); err == nil || !resendable(err) || time.Now().After(deadline) {
 					break
 				}
 			}

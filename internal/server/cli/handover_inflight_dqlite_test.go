@@ -67,9 +67,14 @@ func (c *handoverCluster) inflightWork() []inflight {
 		// enough (scheduledHeld) for the work after it to begin. Every row
 		// whose work can end on its own is checked to be still in flight
 		// just before the event (arm).
+		// An endless evaluation, started first since it waits to run; the
+		// events of its cells only, as its load slows the rest.
+		{row: "K1", events: []string{"E9", "E10", "E10m", "E15"}, begin: c.benchmarkAcrossTheEvent},
 		{row: "C3 schedule", begin: c.scheduledAcrossTheEvent},
+		{row: "C7", begin: c.modelSyncAcrossTheEvent},
 		{row: "C8", begin: c.imageSyncAcrossTheEvent},
 		{row: "C6", begin: c.downloadAcrossTheEvent},
+		{row: "C10", begin: c.storageAcrossTheEvent},
 		// The node file downloads of GWKS-645, after a planned or an
 		// unplanned lead move.
 		{row: "D3", events: []string{"E4t", "E4"}, begin: c.downloadsAfterTheEvent},
@@ -147,6 +152,9 @@ func inflightRows(c *handoverCluster) []string {
 	return rows
 }
 
+// copyBytes is the size of the archive the image copy streams between nodes.
+const copyBytes = 240 << 10
+
 // imageSyncAcrossTheEvent seeds an image on the first node from an archive
 // site and starts copying it to the second at a rate that keeps the copy
 // going through the event; the check requires the second node to end with
@@ -186,6 +194,9 @@ func (c *handoverCluster) imageSyncAcrossTheEvent(t *testing.T) func(t *testing.
 		return n
 	}
 	seeded := gets()
+	// The source's saved archive is copyBytes long, so at 2 KiB/s the copy
+	// runs about two minutes: through the work begun after it and the event.
+	src.driver.InjectSavedImageSize(copyBytes)
 	c.api(t, http.MethodPost, path(dst.uuid), map[string]any{"source_node": src.uuid, "rate_limit_kib_s": 2}, http.StatusAccepted, nil)
 	accepted := time.Now()
 	c.arm("C8", func() (string, error) {
@@ -385,7 +396,7 @@ func (c *handoverCluster) downloadAcrossTheEvent(t *testing.T) func(t *testing.T
 	// copy is removed first and the download starts from nothing.
 	evict := fmt.Sprintf("/api/v1/models/%d/nodes/%s", model.ID, dst.uuid)
 	// Removing a copy that is not there succeeds too.
-	if err := c.retryUnavailable(http.MethodDelete, evict, nil, 0, nil, time.Minute); err != nil {
+	if err := c.retrySetup(t.Logf, http.MethodDelete, evict, nil, 0, nil, time.Minute); err != nil {
 		t.Fatalf("remove the earlier copy on %s: %v", dst.name, err)
 	}
 	c.eventually(t, "the earlier copy on "+dst.name+" gone", 2*time.Minute, func() bool {

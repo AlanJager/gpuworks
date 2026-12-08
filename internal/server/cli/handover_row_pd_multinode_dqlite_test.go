@@ -3,11 +3,15 @@
 package cli
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/proxy"
 )
 
 // standingRow is a deployment of a row's own kind that runs through every
@@ -48,7 +52,7 @@ func (c *handoverCluster) standing(t *testing.T, row standingRow, key string) pr
 		t.Fatalf("%s: %v", row.row, err)
 	}
 	kept := f.uuids(id)
-	if err := c.retryChat(key, served, time.Minute); err != nil {
+	if err := c.chatOnceRouted(t.Logf, key, served, time.Minute); err != nil {
 		t.Fatalf("%s: %v", row.row, err)
 	}
 	return probe{row: row.row, check: func(t *testing.T, since time.Time) error {
@@ -90,17 +94,21 @@ func (c *handoverCluster) standing(t *testing.T, row standingRow, key string) pr
 			// A check that failed before deleting it still deletes it, so
 			// the next event's fleet is the kept one.
 			if !deleted {
-				_ = c.try(http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", dep.ID), nil, 0, nil)
+				if err := c.deleteDeployment(t, dep.ID); err != nil {
+					t.Logf("%s: clean up deployment %d: %v", row.row, dep.ID, err)
+				}
 			}
 			delete(c.extra, dep.ID)
 		}()
 		if err := c.standingUp(t, row, dep.ID, 3*time.Minute); err != nil {
 			return fmt.Errorf("the %s deployment created after the event: %w", row.row, err)
 		}
-		if err := c.retryChat(key, fresh, time.Minute); err != nil {
+		// Judged: every live member must serve it (freshChat).
+		if err := c.freshChat(t.Logf, key, fresh, time.Minute); err != nil {
 			return fmt.Errorf("the deployment created after the event: %w", err)
 		}
-		if err := c.try(http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", dep.ID), nil, 0, nil); err != nil {
+		// Part of the check: only a refusal with a reason is sent again.
+		if err := c.retryUnavailable(http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", dep.ID), nil, 0, nil, time.Minute); err != nil {
 			return fmt.Errorf("delete the %s deployment created after the event: %w", row.row, err)
 		}
 		deleted = true
@@ -134,9 +142,13 @@ func (c *handoverCluster) standingUp(t *testing.T, row standingRow, id uint, bou
 	}
 }
 
-// retryChat sends one chat for served through the first live member that
-// answers, for up to bound: a member that has just started again may refuse
-// until its routes are in.
+// retryChat sends one chat for served, a deployment that served before the
+// event, through the live members in order, for up to bound. Only a refusal
+// that names why and when to ask again, or no answer at all, is sent again
+// (resendable); any other answer from any member is the one the cell gets,
+// with the round's earlier answers. A member that came back from the event
+// and answers 404 or 503 for a model it served before (its routes not yet
+// rebuilt) fails the cell: the gateway names no time to ask again.
 func (c *handoverCluster) retryChat(key, served string, bound time.Duration) error {
 	var errs []error
 	for deadline := time.Now().Add(bound); ; time.Sleep(time.Second) {
@@ -147,11 +159,115 @@ func (c *handoverCluster) retryChat(key, served string, bound time.Duration) err
 				return nil
 			}
 			errs = append(errs, err)
+			if !resendable(err) {
+				return fmt.Errorf("a chat for %s was answered, not refused with a reason: %w", served, errors.Join(errs...))
+			}
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("no member answered a chat for %s: %v", served, errs)
+			return fmt.Errorf("no member served a chat for %s within %s: %w", served, bound, errors.Join(errs...))
 		}
 	}
+}
+
+// chatOnceRouted sends one chat for served, a deployment that a row's setup
+// has just brought up, through the live members in order, for up to bound,
+// and logs every answer that is not a success with logf. Until each member
+// has rebuilt its route table for the new deployment (asynchronously, per
+// process) it may answer 404 or 503; those are sent again, like no answer
+// at all. Any other answer ends the chat with every answer of the round.
+// It is setup only: the chat a cell is judged on is freshChat.
+func (c *handoverCluster) chatOnceRouted(logf func(format string, args ...any), key, served string, bound time.Duration) error {
+	var errs []error
+	for deadline := time.Now().Add(bound); ; time.Sleep(time.Second) {
+		errs = errs[:0]
+		for _, m := range c.live() {
+			err := chatOn(m, key, served, newTraceID())
+			if err == nil {
+				return nil
+			}
+			errs = append(errs, err)
+			logf("chat for %s, a deployment that has just come up: %v", served, err)
+			var status *handoverStatusError
+			if errors.As(err, &status) && status.code != http.StatusNotFound && status.code != http.StatusServiceUnavailable {
+				return fmt.Errorf("a chat for %s, a deployment that has just come up, was answered %d: %w", served, status.code, errors.Join(errs...))
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("no member served a chat for %s, a deployment that has just come up, within %s: %w", served, bound, errors.Join(errs...))
+		}
+	}
+}
+
+// freshChat is the judged chat for served, a deployment the new leader
+// placed after the event: every live member must serve it within bound.
+// Until a member has rebuilt its route table for the deployment the gateway
+// answers it with a route code (routeLag); that, a refusal that names why
+// and when to ask again, and no answer at all are sent to that member again.
+// Any other answer from any member, a bare 503 among them, ends the chat
+// with that answer. Every answer that is not a success is logged with logf.
+func (c *handoverCluster) freshChat(logf func(format string, args ...any), key, served string, bound time.Duration) error {
+	ok := map[string]bool{}
+	last := map[string]error{}
+	for deadline := time.Now().Add(bound); ; time.Sleep(time.Second) {
+		live := c.live()
+		waiting := 0
+		if len(live) == 0 {
+			waiting = 1
+		}
+		for _, m := range live {
+			if ok[m.name] {
+				continue
+			}
+			err := chatOn(m, key, served, newTraceID())
+			if err == nil {
+				ok[m.name] = true
+				continue
+			}
+			logf("judged chat for %s, a deployment placed after the event, through %s: %v", served, m.name, err)
+			if !resendable(err) && !routeLag(err) {
+				return fmt.Errorf("a chat for %s, a deployment placed after the event, was answered, not refused with a reason nor lagging its route: %w", served, err)
+			}
+			last[m.name] = err
+			waiting++
+		}
+		if waiting == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			var errs []error
+			for name, err := range last {
+				if !ok[name] {
+					errs = append(errs, err)
+				}
+			}
+			return fmt.Errorf("not every member served a chat for %s, a deployment placed after the event, within %s (served by %v): %w", served, bound, ok, errors.Join(errs...))
+		}
+	}
+}
+
+// routeLag reports whether err is the gateway's answer for a model its route
+// table does not have yet: 404 MODEL_NOT_FOUND, or 503 MODEL_NOT_READY (no
+// running instance it can reach yet), named by the body's code.
+func routeLag(err error) bool {
+	var status *handoverStatusError
+	if !errors.As(err, &status) {
+		return false
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(status.body, &body) != nil {
+		return false
+	}
+	switch {
+	case status.code == http.StatusNotFound && body.Error.Code == proxy.ErrorModelNotFound:
+		return true
+	case status.code == http.StatusServiceUnavailable && body.Error.Code == proxy.ErrorModelNotReady:
+		return true
+	}
+	return false
 }
 
 // handoverPD is the PD view of a deployment.
@@ -252,7 +368,9 @@ func (c *handoverCluster) pdRow(model uint) standingRow {
 			// A check that failed with the second unit up still removes
 			// it, so the next event starts from the kept deployment.
 			if !shrunk {
-				_ = c.retryUnavailable(http.MethodPut, path, shrink, 0, nil, time.Minute)
+				if err := c.retrySetup(t.Logf, http.MethodPut, path, shrink, 0, nil, time.Minute); err != nil {
+					t.Logf("C4: remove the second decode unit after a failed check: %v", err)
+				}
 			}
 			c.extra[id] = 2
 		}()
@@ -296,4 +414,11 @@ func (c *handoverCluster) multiNodeRow(t *testing.T, model uint) standingRow {
 				"placement": map[string]any{"tp": 1, "pp": 2}}
 		},
 	}
+}
+
+// deleteDeployment cleans up deployment id after a check that failed
+// before deleting it (retrySetup).
+func (c *handoverCluster) deleteDeployment(t *testing.T, id uint) error {
+	t.Helper()
+	return c.retrySetup(t.Logf, http.MethodDelete, fmt.Sprintf("/api/v1/deployments/%d", id), nil, 0, nil, time.Minute)
 }
