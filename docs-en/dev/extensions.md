@@ -256,7 +256,7 @@ Open-source code speaks only of availability: a feature source answers each feat
 
 ### Availability of the whole server
 
-A module may set the availability of the whole server with `Host.LimitPlatform` (`api.PlatformLimiter`): full, read-only or locked. Without a module that does, the server is never limited; the community server has no such source.
+A module may set the availability of the whole server with `Host.LimitPlatform` (`api.PlatformLimiter`): full, read-only or locked; a full limit may also carry `Growth`, which refuses only the growth writes (growth refused, see below). Whether a limit refuses anything is whether `PlatformLimit.Refusal()` is non-nil, not whether `Access` is full. Without a module that does, the server is never limited; the community server has no such source.
 
 - Read-only: reads and the data plane (`/v1/*` and the console playground's `/api/v1/playground/v1/*`) work as usual, and changes get 403 `PLATFORM_READ_ONLY`. Locked: reads and the recovery surface work as usual, and changes and the data plane get 403 `PLATFORM_LOCKED`; a refusal on the data plane has the gateway's error shape (`{"error":{"message","type","code"}}`) with the same code. Writes that only reduce usage are served under both limits, and upkeep writes while read-only (see below). When the source supplies its own notice, its code is returned. A source that answers hidden is read as locked.
 - The recovery surface passes under any limit: signing in and the session, health checks, the console manifest and branding, the connection and health-check script of machines that already joined, the Kubernetes and Slurm enrollment routes (a rebuilt node of a cluster that joined gets its identity back there; a new node is a node insert, which the limiting module's insert guard refuses), the management of installed plugin packages (disable, restart, roll back, uninstall; installing or upgrading a package brings new code in and is refused like a change), the server's own upgrade, diagnostics bundles, and the routes of the module that registered the source (so that its page can lift the limit).
@@ -616,7 +616,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: e46333109041ef5eb7bee34d55acb77209371690523415ebf47bc99b200504a6 ## Hooks and call threads -->
 <!-- translation-source-sha256: be530f73e0c666ae072bec0b9e53f42c2dbf56c02ee693e60fe50bfe16d85a0f ## Purity rules -->
 <!-- translation-source-sha256: 4618dce3be58d3f7e61c7af168ab924406d537b428f5ccaaaaab5c37400e81bc ## Availability -->
-<!-- translation-source-sha256: 502e92feac027447e3c8c8e352d73c5c80632eef325dfedcee359cb4b662c58f ### Availability of the whole server -->
+<!-- translation-source-sha256: c7557a766fc722bac4b8591dfcbcf792b9fb38220c9234a104862b432ad67a3c ### Availability of the whole server -->
 <!-- translation-source-sha256: f307aa1e91459afc483f1d45ce64c52675f2d205317eb54338aa3f15d765324d ## Console overlay -->
 <!-- translation-source-sha256: e9fcf7fac20aca4c21f4dfcc449146cf5207289490a5ff3489950b61e20a7fac ## Codes and texts -->
 <!-- translation-source-sha256: 6fa8885393d900cd0bd114408d5214c5a1e5d017fd8793abcb7c51e96cdf5e7c ## Upgrades and installation -->
