@@ -124,8 +124,11 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
 3. 反代或监听没有转发 `/api/v1/agent/connect` 的 WebSocket upgrade，或该地址不在 `listen.agent` 里
    （不承载的功能返回 404，见[配置参考](../reference/configuration.md)）。
 4. 协议版本不匹配，reason 为 `proto_mismatch`（detail 形如 `server supports 1-1`），需要升级 agent。
-5. `stale_session`：只出现在**数据通道**握手，表示它绑定的控制会话已过期。agent 只打 Debug 日志并退避
-   重试，控制通道重连后自愈，见 [ADR 0024](../adr/0024-data-lane-no-ctrl-fallback.md)；持续出现才需要处理。
+5. `stale_session`：只出现在**数据通道**握手，表示它绑定的控制会话在 server 上已经不在了。agent 随即结束
+   这条控制连接并重新登记（日志 `the server holds no session for this connection; registering again`，之后
+   `connection ended` 的 reason 为 `stale_session`），换主后约 3 秒的快速重试里除外，见
+   [ADR 0110](../adr/0110-session-migration.md) 决策 10.9 与 [ADR 0024](../adr/0024-data-lane-no-ctrl-fallback.md)；
+   反复出现才需要处理。
 6. 两个 agent 用同一个节点身份：两边轮流接入、互相顶掉连接，节点页却一直「在线」（被顶掉的旧连接不会把节点标成离线），
    表现是终端、日志跟随、模型或镜像传输反复中断；两台主机的 agent 日志都反复出现 `connection ended` 和 `reconnecting`，却没有 reject；
    server 日志有 `AGENT_DUPLICATE_INSTANCE`，`host`/`remote` 与 `other_host`/`other_remote` 是互相顶替连接的两个 agent。
