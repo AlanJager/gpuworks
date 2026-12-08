@@ -254,13 +254,22 @@ var handoverHTTP = &http.Client{Timeout: 30 * time.Second}
 // a member can refuse until it observes the new leader.
 func (c *handoverCluster) api(t *testing.T, method, path string, body any, want int, out any) {
 	t.Helper()
+	if err := c.apiWithin(method, path, body, want, out, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// apiWithin is api for up to bound, returning the last error. A POST that
+// went out and got no answer is not sent again (lostPOST): it may have
+// created what it asked for, and a second one would leave two.
+func (c *handoverCluster) apiWithin(method, path string, body any, want int, out any, bound time.Duration) error {
 	var err error
-	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
-		if err = c.try(method, path, body, want, out); err == nil {
-			return
+	for deadline := time.Now().Add(bound); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		if err = c.try(method, path, body, want, out); err == nil || lostPOST(method, err) {
+			return err
 		}
 	}
-	t.Fatal(err)
+	return err
 }
 
 // noDataWithin is how soon a 503 without a refusal reason must be answered

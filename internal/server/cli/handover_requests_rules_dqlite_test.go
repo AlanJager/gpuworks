@@ -84,6 +84,9 @@ func TestHandoverRequestRuleALostPOSTAnswerIsNotSentAgain(t *testing.T) {
 		{"setup", func(c *handoverCluster) error {
 			return c.retrySetup(t.Logf, http.MethodPost, "/api/v1/x", map[string]any{}, 0, nil, 5*time.Second)
 		}},
+		{"api", func(c *handoverCluster) error {
+			return c.apiWithin(http.MethodPost, "/api/v1/x", map[string]any{}, 0, nil, 5*time.Second)
+		}},
 	} {
 		t.Run(send.name, func(t *testing.T) {
 			refuser := newFakeMember(t, "refuser", refusing)
