@@ -1627,6 +1627,21 @@ grep -rnoE 'extapi\.(Kind[A-Z][A-Za-z0-9]*|[A-Z][A-Za-z0-9]*V[0-9]+)\b' internal
 （如 `combineHoldsLocked`）也不在 grep 里，由 `pushstate` 的 `TestTheFrameworkNamesNoKindCode` 按语法树拦住：描述文件以外的文件
 不得引用描述文件里声明的任何名字（`kinds.go` 登记描述变量除外）。
 
+### count_limit_dimensions_outside_definition（初值 0，2026-12-07）
+
+意图：计数上限的维度（`cards`、`gpu_memory_mib`、`deployments`）连同每一维怎么数，只在 `internal/server/countlimit`
+里定义一次（[ADR 0102](../docs/adr/0102-count-limits-and-resource-scope.md)）：别处从名字解析出维度，或从上限里读出维度，不点名某一维。
+加一维是在这个包里加它的定义与数法，不是在推送状态、规划、controller 或 API 里各加一个分支。计数对象是维度常量的引用，
+以及按字符串点名维度的比较或复合字面量字段，单位是**引用次数**。
+
+```sh
+grep -rnoE 'countlimit\.(Cards|GPUMemoryMiB|Deployments)\b|\bDimension(:| ==| !=) *"[a-z_]+"' internal pkg cmd --include='*.go' \
+  | grep -v '_test\.go:' | grep -v '^internal/server/countlimit/' | grep -c .
+```
+
+排除：测试文件（测试要构造各维的上限）；`countlimit` 包本身。看不到的：把维度名先赋给别的常量再比较，这种写法在评审里拦；
+线格式 `pkg/extapi` 不列维度，推送的未知维度由 `pushstate` 的描述经 `countlimit.ParseDimension` 拒绝。
+
 ### role_checks_outside_ceiling（初值 22，2026-12-03 降到 2）
 
 意图：哪种角色能做什么只由核心的角色上限回答（`internal/server/auth/action_ceiling.go` 的 `RoleCeiling`，
