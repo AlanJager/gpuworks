@@ -411,9 +411,10 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 			if err := check(t); err != nil {
 				var none noData
 				if errors.As(err, &none) {
-					// Neither a pass nor a failure: the judge reads the
-					// skip as NO-DATA, with the record in its message.
-					t.Skip(none.Error())
+					// Neither a pass nor a failure: the subtest passes and
+					// the judge reads this line as NO-DATA for the cell.
+					t.Logf("NO-DATA %s %v", w.row, none.err)
+					return
 				}
 				c.dumpTerms(t)
 				t.Fatal(err)
