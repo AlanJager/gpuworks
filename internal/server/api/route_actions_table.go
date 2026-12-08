@@ -395,6 +395,7 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/analytics/quality":   auth.ActionUsageRead,
 	"GET /api/v1/analytics/gpu-time":  auth.ActionUsageRead,
 	"GET /api/v1/analytics/key-usage": auth.ActionUsageReadKeys,
+	"GET /api/v1/limits":              auth.ActionLimitsRead,
 
 	// Server.
 	"GET /api/v1/updates":                       auth.ActionServerUpgrade,

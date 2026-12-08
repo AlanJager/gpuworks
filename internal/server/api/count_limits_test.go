@@ -3,29 +3,37 @@ package api
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/countlimit"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // fakeCountLimits is what the app hands the API: tenant 1 limited to four
-// cards (holding five after a lowered limit) and three deployments,
-// answering the writes as countlimit.Counter does from those figures.
+// A100 cards (holding five after a lowered limit) and three deployments,
+// answering the writes as countlimit.Counter does from those figures, and
+// recording which tenants were asked about.
 type fakeCountLimits struct {
 	mu      sync.Mutex
-	limited map[uint]bool
+	unread  bool
+	limits  map[uint][]dto.CountLimit
+	asked   []uint
 	checked []countlimit.Ask
 }
 
-func newFakeCountLimits() *fakeCountLimits { return &fakeCountLimits{limited: map[uint]bool{1: true}} }
+func newFakeCountLimits() *fakeCountLimits {
+	return &fakeCountLimits{limits: map[uint][]dto.CountLimit{1: {
+		{Dimension: "cards", Level: "tenant", Limit: 4, Used: 5, OverBy: 1, Notice: &dto.CountLimitNotice{Code: "ACME_SHARE", Params: map[string]any{"plan": "basic"}}},
+		{Dimension: "deployments", Level: "tenant", Limit: 3, Used: 1, Available: 2},
+	}}}
+}
 
 func (f *fakeCountLimits) Limited(tenant uint) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.limited[tenant]
+	return f.limits[tenant] != nil
 }
 
 // Check refuses any card past the cards limit, which five held already
@@ -48,6 +56,16 @@ func (f *fakeCountLimits) DeploymentsCap(tenant uint) (countlimit.Limit, bool) {
 	return countlimit.Limit{Tenant: 1, Dimension: countlimit.Deployments, Max: 3}, true
 }
 
+func (f *fakeCountLimits) TenantLimits(tenant uint) ([]dto.CountLimit, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, tenant)
+	if f.unread {
+		return nil, false
+	}
+	return f.limits[tenant], true
+}
+
 func countLimitsRig(t *testing.T, limits CountLimits) *dynamicRig {
 	t.Helper()
 	return newDynamicRig(t, nil, func(d *Deps) {
@@ -57,11 +75,52 @@ func countLimitsRig(t *testing.T, limits CountLimits) *dynamicRig {
 	})
 }
 
+// GET /api/v1/limits shows the caller's tenant's limits as the server
+// computed them, the same to an administrator, a member and a platform
+// token; refuses an anonymous caller; is a GET only; and says when the
+// usage is still being counted. A server without limits answers an empty
+// list.
+//
+//	go test -tags tenantguard -run 'TestCountLimitsRoute|TestCountLimitsRefuse' ./internal/server/api/
+func TestCountLimitsRouteShowsTheTenantsLimits(t *testing.T) {
+	limits := newFakeCountLimits()
+	rig := countLimitsRig(t, limits)
+	const want = `{"limits":[{"dimension":"cards","level":"tenant","limit":4,"used":5,"available":0,"over_by":1,"notice":{"code":"ACME_SHARE","params":{"plan":"basic"}}},` +
+		`{"dimension":"deployments","level":"tenant","limit":3,"used":1,"available":2,"over_by":0}]}`
+	for name, bearer := range map[string]string{"admin": rig.session, "member": rig.member, "read token": rig.read} {
+		rec := rig.do(bearer, http.MethodGet, "/api/v1/limits", "")
+		if rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
+			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if len(limits.asked) != 3 || limits.asked[0] != 1 || limits.asked[1] != 1 || limits.asked[2] != 1 {
+		t.Fatalf("tenants asked = %v, want the default tenant each time", limits.asked)
+	}
+	if rec := rig.do("", http.MethodGet, "/api/v1/limits", ""); rec.Code != http.StatusUnauthorized || codeOfBody(rec) != "AUTHENTICATION_REQUIRED" {
+		t.Fatalf("anonymous: %d %s", rec.Code, rec.Body)
+	}
+	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/limits", `{}`); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST: %d %s", rec.Code, rec.Body)
+	}
+	if rec := rig.do(rig.session, http.MethodGet, "/api/v1/limits/cards", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("a path under it: %d %s", rec.Code, rec.Body)
+	}
+	limits.mu.Lock()
+	limits.unread = true
+	limits.mu.Unlock()
+	rec := rig.do(rig.member, http.MethodGet, "/api/v1/limits", "")
+	if rec.Code != http.StatusServiceUnavailable || codeOfBody(rec) != "COUNT_LIMITS_NOT_READ" || rec.Header().Get("Retry-After") != "1" {
+		t.Fatalf("before the first count: %d %s %q", rec.Code, rec.Body, rec.Header().Get("Retry-After"))
+	}
+	none := countLimitsRig(t, nil)
+	if rec := none.do(none.member, http.MethodGet, "/api/v1/limits", ""); rec.Code != http.StatusOK || rec.Body.String() != `{"limits":[]}`+"\n" {
+		t.Fatalf("without limits: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // Scaling up and starting a stopped deployment past the tenant's limits are
 // 409 LIMIT_EXCEEDED with the figures and the owner's notice, and change
 // nothing; scaling down is never refused, even over a lowered limit.
-//
-//	go test -tags tenantguard -run 'TestCountLimitsRefuse' ./internal/server/api/
 func TestCountLimitsRefuseScaleAndStartOverTheWire(t *testing.T) {
 	limits := newFakeCountLimits()
 	rig := countLimitsRig(t, limits)
@@ -71,10 +130,16 @@ func TestCountLimitsRefuseScaleAndStartOverTheWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := strconv.FormatUint(uint64(dep.ID), 10)
-	const refusal = `"code":"LIMIT_EXCEEDED","params":{"asked":2,"dimension":"cards","level":"tenant","limit":4,"notice":{"code":"ACME_SHARE","params":{"plan":"basic"}},"used":5}`
-	rec := rig.do(rig.session, http.MethodPut, "/api/v1/deployments/"+id+"/replicas", `{"replicas":3}`)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), refusal) {
-		t.Fatalf("scale up: %d %s", rec.Code, rec.Body)
+	const refusal = `{"code":"LIMIT_EXCEEDED","error":"the tenant's limit of 4 cards is reached: 5 held, 2 more asked",` +
+		`"params":{"asked":2,"dimension":"cards","level":"tenant","limit":4,"notice":{"code":"ACME_SHARE","params":{"plan":"basic"}},"used":5}}` + "\n"
+	for name, bearer := range map[string]string{"admin": rig.session, "member": rig.member} {
+		rec := rig.do(bearer, http.MethodPut, "/api/v1/deployments/"+id+"/replicas", `{"replicas":3}`)
+		if rec.Code != http.StatusConflict || rec.Body.String() != refusal {
+			t.Fatalf("%s scale up: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if rec := rig.do("", http.MethodPut, "/api/v1/deployments/"+id+"/replicas", `{"replicas":3}`); rec.Code != http.StatusUnauthorized || codeOfBody(rec) != "AUTHENTICATION_REQUIRED" {
+		t.Fatalf("anonymous scale up: %d %s", rec.Code, rec.Body)
 	}
 	if got, _ := rig.st.GetDeployment(dep.ID); got.Replicas != 2 {
 		t.Fatalf("a refused scale wrote %d replicas", got.Replicas)
@@ -85,7 +150,7 @@ func TestCountLimitsRefuseScaleAndStartOverTheWire(t *testing.T) {
 	if err := rig.st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
-	rec = rig.do(rig.session, http.MethodPost, "/api/v1/deployments/"+id+"/start", "")
+	rec := rig.do(rig.member, http.MethodPost, "/api/v1/deployments/"+id+"/start", "")
 	if rec.Code != http.StatusConflict || codeOfBody(rec) != "LIMIT_EXCEEDED" {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body)
 	}

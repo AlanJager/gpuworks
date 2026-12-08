@@ -1017,6 +1017,7 @@ CGO_ENABLED=0 go run ./scripts/apiconv -opaque      # 加 -v 列出字段
 
 - `api_opaque_response_fields`（限额 45 时）：raised: the provider connection test streams its checks over SSE (testconn.Check.Detail), whose detail keys differ by check exactly as dto.SchedulingHistoryEntry.Params differ by event code; a named type per check would duplicate the checks' own vocabulary; earlier: GET /deployments/{id}/draft answers the create request itself (dto.DeployRequest), whose open maps now also appear in a response; and GET /scheduling/history lists the timeline events across deployments (dto.SchedulingHistoryEntry.Params), whose params differ by event code exactly as dto.InstanceEvent.Params do; a named type per code would duplicate the timeline's own event vocabulary (43 was master's own count)
 - 放宽 `api_opaque_response_fields` 44→45（GWKS-912）：AI 助手待确认的改动 `dto.AIAction.body` 是它要调用的目标接口的原样 JSON 请求体（[ADR 0133](../docs/adr/0133-assistant-and-token-changes-by-effect.md)），随 SSE `action` 事件与普通响应的 `pending` 下发，由控制台在 `confirm_actions` 里原样带回；它的键属于目标接口的请求 DTO，在那里已按规范检查，为每个接口在这里再写一个具名类型只会复制目标接口的契约；回落条件：待确认改动改为只带服务端保存的改动 id、不再回传请求体时降回 44
+- 放宽 `api_opaque_response_fields` 45→46（GWKS-838）：`GET /limits` 每条数量限额带推送方的 `notice`（[ADR 0102](../docs/adr/0102-count-limits-and-resource-scope.md) 决策 6），`dto.CountLimitNotice.Params` 是推送方清单里那个码的参数，键由推送方的码决定，与 `dto.SchedulingHistoryEntry.Params` 随事件码而不同是同一回事；核心不认识扩展的码，写不出具名类型；回落条件：扩展清单为每个码声明参数类型、核心按声明给出具名参数后降回 45
 
 ### api_deps_fields（初值 48，2026-09-18 → 49（Monitor），2026-09-19 → 51（Logs 三回调））
 

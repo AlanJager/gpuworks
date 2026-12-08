@@ -170,7 +170,7 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		return err
 	}
 	if set.state.Load() != nil {
-		deps.Extensions.CountLimits = a.countLimits()
+		deps.Extensions.CountLimits = countLimitsView{a.countLimits()}
 	}
 	deps.Extensions.Dynamic = set.routes
 	// An entry is offered only for a declared source.

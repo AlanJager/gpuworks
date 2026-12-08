@@ -60,7 +60,7 @@ type ExtensionDeps struct {
 	RouteActions func(byExtension map[string][]string)
 	// CountLimits are the tenants' count limits the extensions push (ADR
 	// 0102): the deployment writes that ask for more are judged against
-	// them; nil limits nothing.
+	// them and GET /api/v1/limits shows them; nil limits nothing.
 	CountLimits CountLimits
 }
 
