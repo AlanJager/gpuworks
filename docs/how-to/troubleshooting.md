@@ -885,6 +885,8 @@ runveil 只要 Linux 的 amd64 / arm64，
 
 容器启动后退出时，失败信息带上引擎最后一行报错，例如 `container exited (code 2): vllm: error: unrecognized arguments: …`；
 完全没有输出时写 `… with no output`，这多半是磁盘已满、日志都写不进去。
+引擎不接受某个启动参数（`ENGINE_ARGS_UNRECOGNIZED`），而部署用的不是模板自带的镜像时，失败信息还会写明模板参数是在哪个镜像上验证的：
+参数多半属于那个镜像的引擎版本。换回该镜像，或删去引擎不接受的参数。该原因由 agent 识别，需要升级后的 agent。
 
 ## 同一台机器上有多套 gpuworks 的容器
 
@@ -1104,6 +1106,7 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 | `IMAGE_DRIVER_TOO_OLD` | 400 | 平台自家的 CUDA 镜像（`params.image`，`params.framework_version`）要求 NVIDIA 驱动不低于 `params.minimum_driver`，节点 `params.node` 上报的是 `params.driver`，镜像在那里起不来，评估、创建或编辑在拉镜像之前拒绝。升级节点驱动，或换满足要求的节点；确需在旧驱动上运行（例如自行启用了前向兼容库）时，把镜像推到自己的仓库、以自己的引用登记，或填写目录之外的地址，回到告警；同一个引用不能改登记 |
 | `IMAGE_DRIVER_COMPATIBILITY` | 警告 | 节点驱动 `params.driver` 不满足镜像 framework 版本的要求 `params.driver_requirement`；平台只提示，不阻止 |
 | `IMAGE_DRIVER_UNVERIFIED` | 警告 | 自动选出的镜像（`params.framework` `params.framework_version`）无法与节点驱动对照：驱动或版本没有上报，或没有覆盖这一组合的兼容规则。平台只提示；在节点上确认驱动版本后再部署 |
+| `TEMPLATE_IMAGE_OVERRIDDEN` | 警告 | 模板部署选了模板自带镜像（`params.image`）以外的镜像（`params.requested`）。模板参数是在自带镜像上验证的，另一个镜像的引擎可能不接受其中的参数而启动失败。平台只警告不阻止；部署页可一键恢复模板镜像 |
 | `TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH` | 警告 | 该模板的档位会在容器内修补引擎，补丁按它自己镜像（`params.image`）的源码编写；所选镜像（`params.requested`）可能被补丁拒绝而启动失败。平台只警告不阻止；除非确认补丁适用于该镜像，否则请用模板自带的镜像 |
 | `MANUAL_COMMAND_RANK_BLIND` | 400 | 多机或 PD 部署的手工命令由所有 rank 共用，却没有引用能区分 rank 的变量（`params.missing` 列出缺少的变量名）。多机要引用 `${GPUWORKS_NODE_RANK}` 或 `${GPUWORKS_HEADLESS}`，PD 要引用 `${GPUWORKS_PD_ROLE}`；从部署页「编辑命令文本」得到的脚本初稿已经引用。已存下的部署不受影响 |
 | `COMMAND_OVERRIDE_RANK_BLIND` | 400 | 多机或 PD 部署在 `engine` 或 `image-entry` 模式下覆盖了 Cmd：这段参数会原样交给每个 rank，没有变量能区分它们。清空 Cmd 覆盖，或改用手工命令。 |

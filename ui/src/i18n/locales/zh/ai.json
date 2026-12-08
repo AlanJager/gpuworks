@@ -94,6 +94,11 @@
       "title": "模型仓库下载失败",
       "fix": "检查仓库 ID、受限模型的访问令牌，以及节点的网络或代理。"
     },
+    "ENGINE_ARGS_UNRECOGNIZED": {
+      "title": "引擎不接受启动参数",
+      "title_template_image": "引擎不接受启动参数（模板参数是在 {{template_image}} 上验证的，换用其他镜像可能因参数不被支持而无法启动）",
+      "fix": "换回参数对应的镜像，或删去引擎不接受的参数。"
+    },
     "ENGINE_NO_OUTPUT": {
       "title": "引擎无输出即退出",
       "fix": "检查节点磁盘剩余空间和镜像入口命令。"

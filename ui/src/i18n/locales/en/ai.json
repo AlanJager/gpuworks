@@ -94,6 +94,11 @@
       "title": "Model hub download failed",
       "fix": "Check the repository id, the access token for gated models, and the node's network or proxy."
     },
+    "ENGINE_ARGS_UNRECOGNIZED": {
+      "title": "Engine does not accept a launch argument",
+      "title_template_image": "Engine does not accept a launch argument (the template's arguments were validated on {{template_image}}; another image may not accept them and fail to start)",
+      "fix": "Use the image the arguments were written for, or remove the argument the engine rejects."
+    },
     "ENGINE_NO_OUTPUT": {
       "title": "Engine exited without output",
       "fix": "Check the node's free disk space and the image's entrypoint."

@@ -883,6 +883,8 @@ or use `PATCH /api/v1/nodes/{uuid}/runtime` to change the preference (`auto/dock
 
 When a container exits after starting, the failure message includes the engine's last error line, for example, `container exited (code 2): vllm: error: unrecognized arguments: …`.
 If there is no output at all, it says `… with no output`. This usually means the disk is full and even logs cannot be written.
+When the engine does not accept a launch argument (`ENGINE_ARGS_UNRECOGNIZED`) and the deployment does not run its template's own image, the failure message also names the image the template's arguments were validated on:
+the argument most likely belongs to that image's engine version. Switch back to that image, or remove the argument the engine rejects. The agent recognizes this cause, so it needs an upgraded agent.
 
 ## Containers from Several gpuworks Installations on One Machine
 
@@ -1102,6 +1104,7 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 | `IMAGE_DRIVER_TOO_OLD` | 400 | The platform's own CUDA image (`params.image`, `params.framework_version`) needs an NVIDIA driver of at least `params.minimum_driver`, and node `params.node` reports `params.driver`; the image cannot start there, so evaluation, creation or an edit refuses it before any image is pulled. Upgrade the node's driver or choose a node that meets the requirement; when you really need to run on the older driver (for example with forward-compatibility libraries enabled yourself), push the image to your own registry and register it under your own reference, or enter an address outside the catalog, which returns to a warning; the same reference cannot be re-registered |
 | `IMAGE_DRIVER_COMPATIBILITY` | warning | The node driver `params.driver` does not meet what the image's framework version asks for, `params.driver_requirement`; the platform only advises and does not block |
 | `IMAGE_DRIVER_UNVERIFIED` | warning | The automatically chosen image (`params.framework` `params.framework_version`) cannot be checked against the node driver: the driver or the version is not reported, or no compatibility rule covers the combination. The platform only advises; confirm the driver version on the node before deploying |
+| `TEMPLATE_IMAGE_OVERRIDDEN` | warning | A template deployment chose another image (`params.requested`) than the template's own (`params.image`). The template's arguments were validated on its own image, and the other image's engine may not accept them and fail to start. The platform warns rather than blocks; the deploy page can restore the template's image in one step |
 | `TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH` | warning | The template spec patches the engine inside its container, and the patch is written for its own image (`params.image`); the chosen image (`params.requested`) may be refused by the patch and fail the start. The platform warns rather than blocks; use the template's image unless you know the patch applies to the other image |
 | `MANUAL_COMMAND_RANK_BLIND` | 400 | The manual command of a multi-node or PD deployment is shared by every rank but references no variable that tells ranks apart (`params.missing` lists the missing variable names). A multi-node command must reference `${GPUWORKS_NODE_RANK}` or `${GPUWORKS_HEADLESS}`, and a PD command `${GPUWORKS_PD_ROLE}`; the script draft from **Edit Command Text** on the deployment page already does. Deployments already stored are not affected |
 | `COMMAND_OVERRIDE_RANK_BLIND` | 400 | A multi-node or PD deployment overrides Cmd in `engine` or `image-entry` mode: every rank would get these arguments as written, with no variable to tell them apart. Clear the Cmd override, or use a manual command. |
@@ -1675,7 +1678,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: c39f990bfae3446ae07db51c1aa7e253e2cc65d35133caafa6bb63b3626f571a ### Identify the Affected Path First -->
 <!-- translation-source-sha256: 0ccb8c8d028b71eee54152777e38affca320afe31e9df7f88a7295123f3d6d28 ### Resolve the Specific Error -->
 <!-- translation-source-sha256: e48c7898544c0d6ac9049c3e73987c9e14f0830c6fd56ca8c96357d7acfe396e ### Confirm Recovery -->
-<!-- translation-source-sha256: 2d45fe0afab90ede98ea397e1ac953c12d4089f2481863616597cb05278e1d8c ## Nodes Without Docker (runveil) -->
+<!-- translation-source-sha256: 35bbc5f4ee73682d7f772232b69a2767a83330aadafc36ed9041c4c1314a54ce ## Nodes Without Docker (runveil) -->
 <!-- translation-source-sha256: 00fc38d618e1a69522bbd7408e10c3b46e5e7a4b20bcf5fbe9918a4eb0fd0efb ## Containers from Several gpuworks Installations on One Machine -->
 <!-- translation-source-sha256: 42fed8d49a7803ff38e5219e59e18fbd01e2d979874ce46b0f29cd76d6b78913 ## Model Downloads Stall, Fail, or Leave Incomplete Directories -->
 <!-- translation-source-sha256: 178536686b1efd8668c7e8d46049e9e86b9e70f96c29fb441228f7b2442ca5ff ### Check Completeness First -->
@@ -1689,7 +1692,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 2e761edaeef85606c46762d1dc9680a3b996f61c30b4ae0b42ecf5b838256459 ### Why Candidates Switch and When Pulls Are Considered Stalled -->
 <!-- translation-source-sha256: 1032ac3a3086dc0bdfab0834acfa339935693f6e5b97faef8234bf02748ec5f1 ### Registry Rate Limits or Refused Connections -->
 <!-- translation-source-sha256: 28cfb7773daaae60e9e0285d967cb43b45bf53b7839887598260df0fb59f32ed ### Additional Checks for Digest References -->
-<!-- translation-source-sha256: 66ba431de7482b7c2a84d407a1f8a53b05266d0fc87c39eb5e6e6b4ef7c44932 ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
+<!-- translation-source-sha256: 126cd8c3ba724cddf0741b4e3b5295fba345e79213065d8b19436bdc5c21959b ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
 <!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
 <!-- translation-source-sha256: 71da95ca5ab9db8518ad2524787a82835f8ca14f9d5ce4d4724e240444103463 ### Find the Cause of This Failure -->
 <!-- translation-source-sha256: e1d5d8802656ff8ba1315b1c00583c96ddad43bc3cc3b74b55dc91d2379525db ### Insufficient GPU Memory or an Incorrect Startup Command -->
