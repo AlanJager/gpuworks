@@ -65,3 +65,12 @@ func (s *Store) DatabaseNodeLeader() cluster.NodeLeader {
 	}
 	return s.nodeLeader()
 }
+
+// DatabaseHandoverNode is this member's own database node for a handover of
+// the leadership (ADR 0125 decision 9); false on a store without one.
+func (s *Store) DatabaseHandoverNode() (cluster.HandoverNode, bool) {
+	if s == nil || s.handoverNode == nil {
+		return cluster.HandoverNode{}, false
+	}
+	return *s.handoverNode, true
+}

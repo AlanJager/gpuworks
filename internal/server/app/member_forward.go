@@ -77,8 +77,11 @@ type memberForward struct {
 	files     func(name string) (MemberFileReceiver, bool)
 	fileLocks memberFileLocks
 	// build is the build this member tells its peers it runs; empty is
-	// this executable's (memberBuild).
-	build string
+	// this executable's (memberBuild). sinceStall is how this member
+	// answers the stall question; nil is this process's window
+	// (member_stalls_route.go).
+	build      string
+	sinceStall func() (time.Duration, bool)
 	// agents keeps agent connections this member accepted attached to the
 	// member that leads; nil serves them like any other request.
 	agents *memberAgentRelay
@@ -282,30 +285,9 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 	}
 	r = r.WithContext(withMemberCall(r.Context(), kind))
 	if kind == memberCallOwn {
-		// A question to a module is answered here, by whichever member it
-		// reaches (member_ask.go).
-		if strings.HasPrefix(r.URL.Path, memberAskPrefix) {
-			f.serveAsk(w, r)
-			return
-		}
-		// A file a peer streams is kept by the member it reaches
-		// (member_files_route.go).
-		if strings.HasPrefix(r.URL.Path, memberFilePrefix) {
-			f.serveFile(w, r)
-			return
-		}
-		// The probe of the route is answered by the member it reaches.
-		if r.URL.Path == memberReachPath {
-			f.serveReach(w, r)
-			return
-		}
-		// Which build this member runs, for the progress document of a
-		// rolling upgrade (cluster_upgrade_rolling.go).
-		if r.URL.Path == memberBuildPath {
-			f.serveBuild(w, r)
-			return
-		}
-		http.NotFound(w, r)
+		// The member it reaches answers a member's own call
+		// (member_own_calls.go).
+		f.serveOwn(w, r)
 		return
 	}
 	// A member forwards to the leader it observed. One that is no longer the
