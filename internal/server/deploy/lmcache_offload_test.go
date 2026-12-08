@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
@@ -264,6 +265,9 @@ func TestLMCacheBackendPDManualCommandDraftRoundTrip(t *testing.T) {
 	draft, ok, err := ManualCommandDraft(ranks)
 	if err != nil || !ok {
 		t.Fatalf("ManualCommandDraft ok=%v err=%v", ok, err)
+	}
+	if !strings.Contains(draft, "lmcache_mp_connector") {
+		t.Fatalf("draft does not carry the LMCache connector:\n%s", draft)
 	}
 	for _, input := range ranks {
 		engineLaunch, err := ResolveLaunch(input)
