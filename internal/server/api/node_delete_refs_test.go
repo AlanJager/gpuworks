@@ -33,7 +33,7 @@ func TestDeletingANodeListsTheDeploymentsThatUseIt(t *testing.T) {
 
 	for _, query := range []string{"", "?force=true"} {
 		rec := deleteNodeRequest(&h, node.UUID, query)
-		want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"}]}}`, pinned.ID)
+		want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployment_count":1,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"}]}}`, pinned.ID)
 		if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 			t.Fatalf("refusal %q = %d %s\nwant %s", query, rec.Code, rec.Body, want)
 		}
@@ -56,7 +56,7 @@ func TestDeletingANodeListsTheDeploymentsThatUseIt(t *testing.T) {
 	if _, err := st.CreateInstance(&store.Instance{UUID: "live-1", DeploymentID: live.ID, NodeID: node.ID, State: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	refusal := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":2,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"},{"id":%d,"instances":1,"name":"live","state":"active"}]}}`, pinned.ID, live.ID)
+	refusal := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":2,"deletable_with_deployments":false,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"},{"id":%d,"instances":1,"name":"live","state":"active"}]}}`, pinned.ID, live.ID)
 	if got := deleteNodeRequest(&h, node.UUID, "?delete_stopped_deployments=true"); got.Code != http.StatusConflict || strings.TrimSpace(got.Body.String()) != refusal {
 		t.Fatalf("with a live deployment = %d %s\nwant %s", got.Code, got.Body, refusal)
 	}
@@ -119,7 +119,7 @@ func TestForceDeletingADeadNodeTakesItsStoppedDeploymentAndStuckRow(t *testing.T
 	if _, err := st.CreateInstance(&store.Instance{UUID: "stuck-1", DeploymentID: dep.ID, NodeID: node.ID, State: "removing"}); err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployments":[{"id":%d,"instances":0,"name":"stuck","state":"stopped"}]}}`, dep.ID)
+	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployment_count":1,"deployments":[{"id":%d,"instances":0,"name":"stuck","state":"stopped"}]}}`, dep.ID)
 	if rec := deleteNodeRequest(&h, node.UUID, "?force=true"); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}
@@ -152,7 +152,7 @@ func TestANodeNamedDuringUninstallIsKeptAndSaysTheAgentIsGone(t *testing.T) {
 	if named == nil {
 		t.Fatal("the uninstall did not run")
 	}
-	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"agent_uninstalled":true,"count":1,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"late","state":"active"}]}}`, named.ID)
+	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"agent_uninstalled":true,"count":1,"deletable_with_deployments":false,"deployment_count":1,"deployments":[{"id":%d,"instances":0,"name":"late","state":"active"}]}}`, named.ID)
 	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}

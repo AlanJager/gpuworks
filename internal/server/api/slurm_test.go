@@ -643,7 +643,7 @@ func TestDeleteSlurmClusterRefusesNodesADeploymentNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := rig.do(rig.session, http.MethodDelete, "/api/v1/slurm/clusters/"+uuid+"?with_offline_nodes=true", "")
-	want := fmt.Sprintf(`{"code":"SLURM_CLUSTER_NODES_IN_USE","error":"deployments name nodes of the cluster: delete them first","params":{"count":1,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"}]}}`, dep.ID)
+	want := fmt.Sprintf(`{"code":"SLURM_CLUSTER_NODES_IN_USE","error":"deployments name nodes of the cluster: delete them first","params":{"count":1,"deployment_count":1,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"}]}}`, dep.ID)
 	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}

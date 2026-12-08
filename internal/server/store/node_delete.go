@@ -9,24 +9,32 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// NodeReferenceError is a refused node deletion: the deployments that run an
-// instance on the node or name it among their nodes (Deployment.NodeID,
-// NodeIDs). errors.Is(err, ErrReferenced) holds.
-type NodeReferenceError struct {
-	Deployments []DeploymentReference
+// NodeInUse is a refused node deletion, NODE_IN_USE: the deployments that
+// run an instance on the node or name it among their nodes
+// (Deployment.NodeID, NodeIDs), and whether by may delete them all with it
+// (Deleter.MayDeleteWith). errors.Is(err, ErrReferenced) holds.
+func NodeInUse(refs []DeploymentReference, by Deleter) *InUseError {
+	return &InUseError{Code: messages.ErrorNodeInUse, Referrers: []ReferrerGroup{deploymentReferrers(refs, &by)},
+		Fallback: "deployments use this node; stop or delete them first, or delete the node together with its stopped deployments", Err: ErrReferenced}
 }
 
-func (e *NodeReferenceError) Error() string {
-	return fmt.Sprintf("%v: node is used by %d deployment(s)", ErrReferenced, len(e.Deployments))
+// NodeHasInstances is a refused node deletion, NODE_DELETE_HAS_INSTANCES:
+// count instances other than those only leaving it still run on the node.
+func NodeHasInstances(count int) *InUseError {
+	return &InUseError{Code: messages.ErrorNodeDeleteHasInstances, Referrers: []ReferrerGroup{{Kind: "instance", Count: count}},
+		Fallback: "stop deployments before deleting the node", Err: ErrReferenced}
 }
 
-func (e *NodeReferenceError) Unwrap() error { return ErrReferenced }
-
-// AllIdle reports whether every deployment that uses the node is stopped with
-// no instance row left anywhere (DeploymentReference.Idle).
-func (e *NodeReferenceError) AllIdle() bool { return allIdle(e.Deployments) }
+// SlurmClusterNodesInUse is a refused deletion of a Slurm entry with its
+// nodes, SLURM_CLUSTER_NODES_IN_USE: the deployments that name its nodes.
+// It offers no deletion together with them.
+func SlurmClusterNodesInUse(refs []DeploymentReference) *InUseError {
+	return &InUseError{Code: messages.ErrorSlurmClusterNodesInUse, Referrers: []ReferrerGroup{deploymentReferrers(refs, nil)},
+		Fallback: "deployments name nodes of the cluster: delete them first", Err: ErrReferenced}
+}
 
 // nodeLeavingStates are the instance states that do not keep a node: a row
 // only waiting to be removed from it (a replica moved away while it was
@@ -129,7 +137,7 @@ func (s *Store) DeleteNode(uuid string) error {
 // DeleteNodeAndDeployments removes a node and clears records that point at
 // it; its name stays behind in DeletedNode for the statistics it leaves.
 // A node any deployment of any tenant uses (nodeReferences) is refused with
-// a *NodeReferenceError listing them. With withIdleDeployments those
+// NODE_IN_USE (NodeInUse) listing them. With withIdleDeployments those
 // deployments go too, in the same transaction, when by may delete them with
 // it (Deleter.MayDeleteWith: every one stopped with no instance row left,
 // and in by's tenant unless by is a platform administrator); any other
@@ -159,9 +167,8 @@ func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool, 
 			return err
 		}
 		if len(refs) > 0 {
-			refused := &NodeReferenceError{Deployments: refs}
 			if !withIdleDeployments || !by.MayDeleteWith(refs) {
-				return refused
+				return NodeInUse(refs, by)
 			}
 			gone, deleted = make(map[uint]deletedDeployment, len(refs)), refs
 			for _, ref := range refs {
@@ -183,7 +190,7 @@ func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool, 
 			return err
 		}
 		if instanceCount > 0 {
-			return fmt.Errorf("node %s has %d instance(s); stop deployments before deleting the node", uuid, instanceCount)
+			return NodeHasInstances(int(instanceCount))
 		}
 		var leaving []Instance
 		if err := acrossTenants(tx).db.Where("node_id = ? AND state IN ?", n.ID, nodeLeavingStates).Find(&leaving).Error; err != nil {

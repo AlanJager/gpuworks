@@ -56,8 +56,8 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		a.writeNodeDeleteError(w, err)
 		return
 	}
-	if len(refs) > 0 && (!withIdle || !by.MayDeleteWith(refs)) {
-		writeNodeInUse(w, &store.NodeReferenceError{Deployments: refs}, by, false)
+	if refused := store.NodeInUse(refs, by); len(refs) > 0 && (!withIdle || !by.MayDeleteWith(refs)) {
+		writeNodeRefusal(w, r, refused, false)
 		return
 	}
 	instances, err := a.d.Store.InstancesForNode(node.ID)
@@ -75,7 +75,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if running != 0 {
-		writeProductError(w, http.StatusConflict, ErrorNodeDeleteHasInstances, "stop deployments before deleting the node", nil)
+		writeNodeRefusal(w, r, store.NodeHasInstances(running), false)
 		return
 	}
 	// Keep the agent available to finish an unresolved deletion. Hold the
@@ -118,12 +118,10 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	}
 	deleted, err := a.d.Store.DeleteNodeAndDeployments(uuid, withIdle, by)
 	if err != nil {
-		var refused *store.NodeReferenceError
-		if errors.As(err, &refused) {
-			// A deployment named the node while its agent was being
-			// uninstalled: the node stays, and the answer says the agent is
-			// gone so the operator retries with force.
-			writeNodeInUse(w, refused, by, uninstalled)
+		// A deployment named the node, or an instance was placed on it,
+		// while its agent was being uninstalled: the node stays, and the
+		// answer says the agent is gone so the operator retries with force.
+		if writeNodeRefusal(w, r, err, uninstalled) {
 			return
 		}
 		if !force {
@@ -150,17 +148,29 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, nodeDeleteResponse{Status: "deleted", AgentUninstalled: !force})
 }
 
-// writeNodeInUse refuses a node deletion the deployments using the node keep,
-// naming those of by's tenant, counting other tenants', and saying whether by
-// may delete them all with it (deploymentReferenceParams). A refusal that
-// comes after the agent was uninstalled carries agent_uninstalled: true.
-func writeNodeInUse(w http.ResponseWriter, refused *store.NodeReferenceError, by store.Deleter, agentUninstalled bool) {
-	params := deploymentReferenceParams(refused.Deployments, by)
+// writeNodeRefusal answers a refused node deletion (*store.InUseError:
+// NODE_IN_USE naming the deployments that keep the node and whether they can
+// all go with it, or NODE_DELETE_HAS_INSTANCES), and reports whether err was
+// one. A refusal that comes after the agent was uninstalled carries
+// agent_uninstalled: true.
+func writeNodeRefusal(w http.ResponseWriter, r *http.Request, err error, agentUninstalled bool) bool {
+	var refused *store.InUseError
+	if !errors.As(err, &refused) {
+		return false
+	}
+	params := refused.Params(requestTenant(r))
 	if agentUninstalled {
 		params["agent_uninstalled"] = true
 	}
-	writeProductError(w, http.StatusConflict, ErrorNodeInUse,
-		"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments", params)
+	writeProductError(w, http.StatusConflict, refused.Code, refused.Error(), params)
+	return true
+}
+
+// deletableWithDeployments reports whether the deployments a refusal names
+// can all go together with what it refused to delete.
+func deletableWithDeployments(refused *store.InUseError) bool {
+	g, ok := refused.Group("deployment")
+	return ok && g.DeletableWith
 }
 
 func (a *apiHandlers) uninstallNode(ctx context.Context, node *store.Node) error {

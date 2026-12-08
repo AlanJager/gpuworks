@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // A Kubernetes cluster joins as one DaemonSet: every GPU node it selects runs
@@ -338,7 +339,8 @@ func (s *Store) DeleteKubeCluster(uuid string) error {
 			return err
 		}
 		if n > 0 {
-			return ErrKubeClusterHasNodes
+			return &InUseError{Code: messages.ErrorKubeClusterHasNodes, Referrers: []ReferrerGroup{{Kind: "node", Count: int(n)}},
+				Fallback: "remove the cluster's nodes first", Err: ErrKubeClusterHasNodes}
 		}
 		if err := tx.Where("kube_cluster_id = ?", c.ID).Delete(&KubeClusterPool{}).Error; err != nil {
 			return err

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -47,17 +48,19 @@ func (a *App) clusterNodeLoop(ctx context.Context) {
 }
 
 // keptByDeployments is the names of the deployments a refused node deletion
-// names, when err is that refusal. The sweeps that log them are the
-// platform's own (store.DeleteNode deletes as store.PlatformProcess) and
-// answer no tenant, so every tenant's deployments are named in the server
-// log; only an API answer names the caller's tenant's alone.
+// names (NODE_IN_USE), when err is that refusal. The sweeps that log them
+// are the platform's own (store.DeleteNode deletes as
+// store.PlatformProcess) and answer no tenant, so every tenant's
+// deployments are named in the server log; only an API answer names the
+// caller's tenant's alone.
 func keptByDeployments(err error) ([]string, bool) {
-	var refused *store.NodeReferenceError
-	if !errors.As(err, &refused) {
+	var refused *store.InUseError
+	if !errors.As(err, &refused) || refused.Code != messages.ErrorNodeInUse {
 		return nil, false
 	}
-	names := make([]string, len(refused.Deployments))
-	for i, dep := range refused.Deployments {
+	group, _ := refused.Group("deployment")
+	names := make([]string, len(group.Items))
+	for i, dep := range group.Items {
 		names[i] = fmt.Sprintf("%s (#%d)", dep.Name, dep.ID)
 	}
 	return names, true

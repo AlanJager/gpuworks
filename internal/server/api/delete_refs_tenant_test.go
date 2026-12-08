@@ -104,25 +104,25 @@ func TestDeletingAModelReferencedByTwoTenants(t *testing.T) {
 
 	// The platform administrator, through the router: only its tenant's
 	// deployment is named, and both may go with the model.
-	want := refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":true,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1}}`, mine.ID)
+	want := refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":true,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1}}`, mine.ID)
 	if rec := rig.do(rig.session, http.MethodDelete, path, ""); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("platform administrator's refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}
 	// A member of the default tenant may not delete tenant 2's deployment:
 	// the option is not offered, and asking for it deletes nothing.
-	want = refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1}}`, mine.ID)
+	want = refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":false,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1}}`, mine.ID)
 	for _, query := range []string{"", "?delete_stopped_deployments=true"} {
 		if rec := asCaller(defaultTenantMember, http.MethodDelete, path+query, ""); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 			t.Fatalf("member's refusal %q = %d %s\nwant %s", query, rec.Code, rec.Body, want)
 		}
 	}
 	// Tenant 2's administrator sees its own deployment and counts ours.
-	want = refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"their-secret","state":"stopped"}],"other_tenants":1}}`, theirs.ID)
+	want = refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":false,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"their-secret","state":"stopped"}],"other_tenants":1}}`, theirs.ID)
 	if rec := asCaller(secondTenantAdmin, http.MethodDelete, path+"?delete_stopped_deployments=true", ""); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("tenant 2's refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}
 	batch := fmt.Sprintf(`{"ids":[%d],"delete_stopped_deployments":true}`, model.ID)
-	want = fmt.Sprintf(`{"total":1,"deleted":0,"not_found":0,"failed":1,"items":[{"id":%d,"name":"shared","status":"failed","code":"MODEL_IN_USE","params":{"count":1,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1},"message":"The model is referenced by a deployment. Delete the related deployments first."}]}`, model.ID, mine.ID)
+	want = fmt.Sprintf(`{"total":1,"deleted":0,"not_found":0,"failed":1,"items":[{"id":%d,"name":"shared","status":"failed","code":"MODEL_IN_USE","params":{"count":1,"deletable_with_deployments":false,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1},"message":"The model is referenced by a deployment. Delete the related deployments first."}]}`, model.ID, mine.ID)
 	if rec := asCaller(defaultTenantMember, http.MethodPost, "/api/v1/models/batch-delete", batch); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("member's batch deletion = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}
@@ -182,17 +182,17 @@ func TestDeletingANodeReferencedByTwoTenants(t *testing.T) {
 	}
 	const refusal = `{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":`
 
-	want := refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1}}`, mine.ID)
+	want := refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":false,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1}}`, mine.ID)
 	for _, query := range []string{"", "?delete_stopped_deployments=true", "?force=true&delete_stopped_deployments=true"} {
 		if rec := asCaller(defaultTenantMember, query); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 			t.Fatalf("member's refusal %q = %d %s\nwant %s", query, rec.Code, rec.Body, want)
 		}
 	}
-	want = refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"their-secret","state":"stopped"}],"other_tenants":1}}`, theirs.ID)
+	want = refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":false,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"their-secret","state":"stopped"}],"other_tenants":1}}`, theirs.ID)
 	if rec := asCaller(secondTenantAdmin, "?delete_stopped_deployments=true"); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("tenant 2's refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}
-	want = refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":true,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1}}`, mine.ID)
+	want = refusal + fmt.Sprintf(`{"count":1,"deletable_with_deployments":true,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1}}`, mine.ID)
 	if rec := asCaller(platformAdministrator, ""); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("platform administrator's refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}
