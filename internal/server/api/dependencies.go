@@ -17,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
@@ -256,6 +257,11 @@ type BenchmarkHooks struct {
 	// ArtifactDir holds tokenizers, imported datasets and per-request
 	// detail; empty refuses what needs it.
 	ArtifactDir string
+	// Tokenizers stores uploaded and fetched tokenizers in ArtifactDir and
+	// resolves the references runs name (ADR 0120 decision 2); the routes
+	// use ArtifactDir as its directory. Its zero value has no other member to
+	// tell or fetch from, as on a single server.
+	Tokenizers benchexec.TokenizerFiles
 	// Executions stops a server-origin run this member's leader term is
 	// executing (benchexec.Executor). Nil: this server executes none.
 	Executions BenchmarkExecutions

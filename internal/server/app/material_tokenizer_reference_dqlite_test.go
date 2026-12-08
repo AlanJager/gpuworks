@@ -4,14 +4,12 @@ package app
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -56,23 +54,7 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 			t.Fatalf("member %d lost its readiness proof: ready=%v err=%v", i, ok, err)
 		}
 	}
-	for i := range f.bundles {
-		// Setup only. While the fixture promotes its members to voters, the
-		// leader can stall long enough that a receiver's check stops before
-		// a verdict; its 503 says so with a code, and the pass then finds
-		// too few members verified. The loop's next pass completes it, so
-		// setup retries such an answer, and nothing else (GWKS-860).
-		var err error
-		for try := 1; try <= 3; try++ {
-			if err = pass(i, ""); err == nil || !setupPublicationUnanswered(err) {
-				break
-			}
-			t.Logf("initial publication of member %d, try %d: no verdict, retrying: %v", i, try, err)
-		}
-		if err != nil {
-			t.Fatalf("initial publication of member %d: %v", i, err)
-		}
-	}
+	publishSetupManifests(t, len(f.bundles), func(i int) error { return pass(i, "") })
 	published := []string{pointer(0).Digest, pointer(1).Digest, pointer(2).Digest}
 
 	// The file exists, on the server, outside the artifact directory: the
@@ -178,13 +160,4 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 	if err := selfCheck(0); err == nil || !materialReplicationFailureInvalidates(err) {
 		t.Fatalf("source self-check after losing its published uploaded tokenizer: %v", err)
 	}
-}
-
-// setupPublicationUnanswered reports a setup pass that ended without a
-// verdict: a receiver answered MATERIAL_MANIFEST_INTERRUPTED, or refused
-// before it inspected anything, or the pass found too few members verified
-// because members answered so. A refusal about bytes, identity or the
-// manifest is a verdict and fails the test at once.
-func setupPublicationUnanswered(err error) bool {
-	return materialManifestRefusalCode(err) == messages.ErrorMaterialManifestInterrupted || peerUnreachable(err) || errors.Is(err, store.ErrMaterialManifestNoMajority)
 }

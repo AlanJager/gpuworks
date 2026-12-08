@@ -342,6 +342,7 @@ const (
 	ErrorBenchmarkTokenizerUnsupported          = "BENCHMARK_TOKENIZER_UNSUPPORTED"
 	ErrorBenchmarkTokenizerSourceInvalid        = "BENCHMARK_TOKENIZER_SOURCE_INVALID"
 	ErrorBenchmarkTokenizerNotManaged           = "BENCHMARK_TOKENIZER_NOT_MANAGED" // {tokenizer_ref}: a file the run cannot read from where its load comes
+	ErrorBenchmarkTokenizerNotOnNode            = "BENCHMARK_TOKENIZER_NOT_ON_NODE" // {tokenizer_ref}: a tokenizer the server keeps, for a load a node sends
 	ErrorBenchmarkTargetSnapshotFailed          = "BENCHMARK_TARGET_SNAPSHOT_FAILED"
 	ErrorBenchmarkDatasetRetired                = "BENCHMARK_DATASET_RETIRED"
 	ErrorBenchmarkAgenticInvalid                = "BENCHMARK_AGENTIC_CONFIG_INVALID"

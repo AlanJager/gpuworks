@@ -400,11 +400,12 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 			return MaterialInventory{}, err
 		}
 	}
-	// Upload returns a path before any benchmark run references it. Preserve
-	// these accepted inputs as well; duplicate paths are removed below.
+	// Upload returns a reference before any benchmark run uses it. Preserve
+	// these accepted inputs as well, tiktoken vocabularies as tokenizer.json
+	// files (ADR 0120 decision 2.2); duplicate paths are removed below.
 	if entries, err := os.ReadDir(artifactRoot); err == nil {
 		for _, entry := range entries {
-			if strings.HasPrefix(entry.Name(), "tokenizer-") && strings.HasSuffix(entry.Name(), ".json") {
+			if name := entry.Name(); strings.HasPrefix(name, "tokenizer-") && (strings.HasSuffix(name, ".json") || strings.HasSuffix(name, benchrun.TiktokenExtension)) {
 				if err := add(MaterialBenchmarkInput, filepath.Join(artifactRoot, entry.Name())); err != nil {
 					return MaterialInventory{}, err
 				}

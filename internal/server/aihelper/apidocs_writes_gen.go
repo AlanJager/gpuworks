@@ -133,7 +133,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/benchmarks/probe": "探测外部评测目标（连通性/鉴权）",
 
-	"POST /api/v1/benchmarks/tokenizers/import": "导入评测 tokenizer",
+	"POST /api/v1/benchmarks/tokenizers/import": "导入评测 tokenizer（`tokenizer.json` 或 tiktoken 词表，最大 20 MiB）；按内容命名保存，返回 `{\"tokenizer_ref\":\"artifact://<name>\",\"name\":\"<name>\"}`，同样的内容得到同样的名字",
 
 	"POST /api/v1/benchmarks/{}/cancel": "取消未结束的评测；排队中的评测立即变为 `canceled` 并回 200，不需要停止执行",
 

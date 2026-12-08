@@ -76,6 +76,8 @@ var depsMemberGroups = map[string]memberGroup{
 	"Batches.List":                             memberNone, // model states through the shared lists and preparation
 	"Benchmarks.ArtifactDir":                   memberNone,
 	"Benchmarks.Executions.Cancel":             memberCall, // waits for the run's requests to instances to end
+	"Benchmarks.Tokenizers.Path":               memberNone, // a missing file comes from another control-plane member
+	"Benchmarks.Tokenizers.Store":              memberNone,
 	"Bus.Advance":                              memberNone,
 	"Bus.Generation":                           memberNone,
 	"Bus.Publish":                              memberNone,
