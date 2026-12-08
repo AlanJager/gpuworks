@@ -34,6 +34,9 @@ type handoverEvent struct {
 	apply   func(t *testing.T, c *handoverCluster, leader *clusterServeMember)
 }
 
+// key is the event's matrix column, the first word of its name.
+func (ev handoverEvent) key() string { return strings.Fields(ev.name)[0] }
+
 // handoverEvents are the ways leadership ends that three serve processes on
 // one host can reproduce. A normal stop of the leader (SIGTERM) waits on an
 // election here; a stopping leader that hands over first is GWKS-765.
@@ -176,7 +179,8 @@ func (c *handoverCluster) upgradeStep(t *testing.T, action string) {
 // each event the test:
 //
 //   - asks for a second replica of the watched deployment just before the
-//     event, so the placement is in flight while the leadership changes;
+//     event, after the in-flight work below has started, so the placement
+//     is in flight while the leadership changes;
 //   - waits until one member names itself leader with its leadership term
 //     running and no other member runs one (the term runs every leader-only
 //     worker, businessWorkerPlan; TestALeaderChangeMovesEveryLeaderOnlyWorker
@@ -231,6 +235,7 @@ func TestEveryControllerHandsOverOnEveryWayLeadershipEnds(t *testing.T) {
 	if _, err := c.settled(t, map[uint]int{watched: 1}, 3*time.Minute); err != nil {
 		t.Fatal(err)
 	}
+	c.watched = watched
 	probes := append(c.rowProbes(model, watched), c.telemetryRow(t, "handover-watched"))
 	for _, ev := range handoverEvents {
 		if !t.Run(ev.name, func(t *testing.T) { c.handover(t, ev, watched, probes) }) {
@@ -255,18 +260,24 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 	for _, m := range c.members {
 		drained[m] = m.recordedSince(termDrain, since)
 	}
-	if err := c.try(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/replicas", watched), map[string]any{"replicas": 2}, 0, nil); err != nil {
-		t.Fatalf("scale to 2: %v", err)
-	}
 	checks := map[string]func(*testing.T) error{}
+	c.armed, c.notInFlight = nil, map[string]error{}
+	c.led = make(chan struct{})
 	for _, w := range c.inflightWork() {
-		if !slices.Contains(ev.without, w.row) {
+		if !slices.Contains(ev.without, w.row) && (len(w.events) == 0 || slices.Contains(w.events, ev.key())) {
 			checks[w.row] = w.begin(t)
 		}
 	}
+	// The scale-up goes last, so its placement is in flight at the event
+	// whatever the in-flight work took to start.
+	if err := c.try(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/replicas", watched), map[string]any{"replicas": 2}, 0, nil); err != nil {
+		t.Fatalf("scale to 2: %v", err)
+	}
+	c.stillInFlight(t)
 	ev.apply(t, c, leader)
 	next := c.leadership(t, nil, 3*time.Minute)
 	c.ledAt = time.Now()
+	close(c.led)
 	t.Logf("%s leads after the event", next.name)
 	logLoad(t, "after the event")
 	if ev.moves && next == leader {
@@ -304,6 +315,11 @@ func (c *handoverCluster) handover(t *testing.T, ev handoverEvent, watched uint,
 			continue
 		}
 		t.Run(w.row, func(t *testing.T) {
+			// The check runs either way, so the row's work is finished
+			// and undone before the next event.
+			if err := c.notInFlight[w.row]; err != nil {
+				t.Errorf("the work was not in flight at the event, so the event did not cut it: %v", err)
+			}
 			if err := check(t); err != nil {
 				c.dumpTerms(t)
 				t.Fatal(err)
@@ -359,11 +375,11 @@ func (c *handoverCluster) recover(t *testing.T, watched uint) {
 }
 
 // newHandoverCluster is three serve members, an entry in front of them, and
-// two nodes of two cards each.
+// two nodes of three cards each.
 func newHandoverCluster(t *testing.T) *handoverCluster {
 	t.Helper()
 	members := newThreeMemberServeCluster(t)
-	c := &handoverCluster{root: t, members: members}
+	c := &handoverCluster{root: t, members: members, extra: map[uint]int{}}
 	var addresses []string
 	for _, m := range members {
 		addresses = append(addresses, m.http)
@@ -371,8 +387,8 @@ func newHandoverCluster(t *testing.T) *handoverCluster {
 	c.entry = newHandoverEntry(t, addresses)
 	t.Cleanup(func() { c.keepLogsOnFailure(t) })
 	c.token = c.login(t)
-	c.addAgent(t, "handover-a", 2, engineRange(t))
-	c.addAgent(t, "handover-b", 2, engineRange(t))
+	c.addAgent(t, "handover-a", 3, engineRange(t))
+	c.addAgent(t, "handover-b", 3, engineRange(t))
 	return c
 }
 
