@@ -96,12 +96,13 @@
 
    | 档 | 键 | 部署层 | agent |
    |---|---|---|---|
-   | 选卡 | NVIDIA 的 `NVIDIA_VISIBLE_DEVICES`；海光的 `HCU_VISIBLE_DEVICES`、`VHCU_VISIBLE_DEVICES`；AMD 的 `AMD_VISIBLE_DEVICES` 与 `DOCKER_RESOURCE_` 开头的键；昇腾的 `ASCEND_VISIBLE_DEVICES` | 接受，评估警告「会被忽略」（`ENV_IGNORED`，参数 `key`） | 每次启动由平台写值，部署、模板、镜像写的都被覆盖：NVIDIA 在 docker 与 nerdctl 上写 `NVIDIA_VISIBLE_DEVICES=void`（显卡由 `--gpus` 授予，docker 把它的值追加在最后）；按 `--device` 授卡的厂商（海光、AMD，以及 nerdctl 上的昇腾）固定使用普通运行时（`runc`），节点的默认运行时是厂商运行时也不读这些键，与昆仑相同 |
+   | 选卡 | NVIDIA 的 `NVIDIA_VISIBLE_DEVICES`；海光的 `HCU_VISIBLE_DEVICES`、`VHCU_VISIBLE_DEVICES`；AMD 的 `AMD_VISIBLE_DEVICES` 与 `DOCKER_RESOURCE_` 开头的键；昇腾的 `ASCEND_VISIBLE_DEVICES` | 接受，评估警告「会被忽略」（`ENV_IGNORED`，参数 `key`） | 每次启动由平台写值，部署、模板、镜像写的都被覆盖：NVIDIA 在 docker 与 nerdctl 上写 `NVIDIA_VISIBLE_DEVICES=void`（显卡由 `--gpus` 授予，docker 把它的值追加在最后）；按 `--device` 授卡的海光、AMD 固定使用普通运行时（`runc`），节点的默认运行时是厂商运行时也不读这些键，与昆仑相同。nerdctl 上的昇腾不用固定：nerdctl 不读 containerd CRI 的 `default_runtime_name`，不带 `--runtime` 时本来就用 runc。2026-12-08 在一台 CRI 默认运行时为 ascend 的 nerdctl 节点上实测，默认运行时与 `--runtime runc` 拿到的设备和驱动文件相同 |
    | 设备开关 | NVIDIA 的 `NVIDIA_MOFED`、`NVIDIA_GDS`、`NVIDIA_NVSWITCH`、`NVIDIA_GDRCOPY`、`NVIDIA_IMEX_CHANNELS` | 并入决策 4 的开关：关闭时拒绝（`ENV_HOST_ACCESS_REFUSED`，参数 `key`），打开时接受并警告（`ENV_HOST_ACCESS`） | 启动配置里没有这个键时写关闭值（`disabled`，IMEX 写 `void`），盖掉镜像自带的；启动配置里有的（模板写的，或者经开关放行、或者存量沿用的部署值）照用 |
    | 运行时选项（第一档） | 昇腾的 `ASCEND_VNPU_SPECS`（在宿主机上切出 vNPU）、`ASCEND_RUNTIME_OPTIONS`（`VIRTUAL`、`NODRV` 改变挂进来的东西） | 拒绝，没有开关（`ENV_PLATFORM_OWNED_REFUSED`，参数 `key`）；模板层写的和编辑时沿用的只警告（`ENV_PLATFORM_OWNED`） | 启动配置里没有这个键时写空值，盖掉镜像自带的 |
    | 运行时选项（第二档） | 昇腾的 `ASCEND_RUNTIME_MOUNTS`、`ASCEND_ALLOW_LINK` | 接受，评估警告（`ENV_VENDOR_RUNTIME_OPTION`，参数 `key`）：挂载清单本身由节点管理员放在 `/etc/ascend-docker-runtime.d/` | 不改 |
 
    - Kubernetes 上不写 `NVIDIA_VISIBLE_DEVICES=void`，这不是遗漏：pod 里没有 `--gpus`，所选的卡就写在这个变量里交给节点的 NVIDIA 运行时，写 `void` 会让 pod 一张卡都拿不到；部署自己写的值同样被所选的卡覆盖（工作负载自己写的 `void`/`none` 保留）。固定普通运行时在 pod 里也不写，kubelet 的默认运行时本来就是普通的。
+   - 实例没有分到卡时，NVIDIA 节点在 docker 和 nerdctl 上同样写 `NVIDIA_VISIBLE_DEVICES=void`，并给启动配置里没写的设备开关写关闭值（GWKS-903）。原因：节点的默认运行时是 nvidia 时，不授卡的容器会拿到镜像 `NVIDIA_VISIBLE_DEVICES` 写的全部卡，2026-12-08 实测拿到 8 张。调度目前总会给实例至少一张卡，所以这一条是纵深防御。Kubernetes 上同样不写，理由同上一条。
    - 选卡这一档不设开关：哪些卡给哪个部署从来由调度决定，没有需要放行的场景。设备开关是把宿主设备交给容器，性质与决策 2 的 `--device` 相同，所以跟它用同一个开关。昇腾第一档改变宿主机状态或别的租户能用的卡，平台的昇腾 dGPU 用 vcann-rt，用不到运行时自己的 vNPU，所以直接拒绝。
    - 已有的部署按决策 6：设备开关与第一档的存量项编辑时可以沿用（预览警告），克隆按新部署判断。选卡这一档是 agent 每次启动时的行为，下次启动（重启、唤醒、扩缩、节点替换）起只看到平台授予的卡。
    - 码在 `internal/server/messages` 声明，同一改动补 en/zh 文案；评估把拒绝报在 `container_env_rows` 上，一次列出全部。
@@ -114,7 +115,7 @@
 - **全站开关 vs 按部署审批或按租户设置。** 按部署审批（管理员逐个批准）和按租户的开关（[ADR 0099](0099-resource-ownership-classified.md) 之后）都更细，但都要新的状态和流程。v1 先用一个全站开关；需要更细时，在这个开关之下再加，不改变默认拒绝。
 - **编辑时沿用存量 vs 要求先删掉。** 见决策 6。沿用不会扩大风险：成员加不了新的项，克隆也受判断。
 - **在全站列出带这些项的已有部署。** 没有做：放在部署列表或首页提醒里，就要在每次列表请求时解码所有部署的 `container_overrides`，与 1000 节点 / 3000 实例的规模约束冲突，除非另做按版本缓存的派生索引。v1 只在编辑预览里提示，升级说明告诉管理员这一变化；需要全站视图时另开单。
-- **设备选择的环境变量：agent 覆盖 vs server 拒绝。** 只在 server 拒绝挡不住镜像自带的 `ENV`（平台自己的 CUDA runner 镜像就写了 `NVIDIA_VISIBLE_DEVICES=all`），所以选卡由 agent 每次启动时覆盖，server 只警告。固定普通运行时的代价：一个靠默认的厂商运行时挂驱动库的节点，固定后会缺库；合入前在真实节点上确认没有这种站点。
+- **设备选择的环境变量：agent 覆盖 vs server 拒绝。** 只在 server 拒绝挡不住镜像自带的 `ENV`（平台自己的 CUDA runner 镜像就写了 `NVIDIA_VISIBLE_DEVICES=all`），所以选卡由 agent 每次启动时覆盖，server 只警告。固定普通运行时的代价：一个靠默认的厂商运行时挂驱动库的节点，固定后会缺库；合入前在真实节点上确认没有这种站点。2026-12-08 在海光节点上实测，默认运行时与 `runc` 拿到的设备、`/opt/hyhal` 和驱动库都相同；AMD 没有可用的节点，没有实测。
 - **注解：只拒绝请求 CDI 设备的 vs 全部拒绝 vs 全部只警告。** 全部只警告是 2026-12-08 先选的，实测一行注解就拿到整机的卡后改掉。全部拒绝会挡掉与设备无关、镜像确实需要的注解。所以只拒绝请求 CDI 设备的那一类：它和 `--device` 一样是把宿主设备交给容器，走同一个开关。
 
 ## 后果

@@ -22,3 +22,16 @@ func TestBuildRunArgsVoidsTheToolkitSelection(t *testing.T) {
 		t.Fatalf("run args %v: the granted card is not requested", args)
 	}
 }
+
+// A container granted no cards on a toolkit node gets void too, and no
+// toolkit request (GWKS-903).
+func TestBuildRunArgsVoidsTheToolkitSelectionWithoutAGrant(t *testing.T) {
+	args := buildRunArgs(runtime.WorkloadSpec{
+		Name: "gpuworks-test", Image: "fake",
+		Env:   map[string]string{"NVIDIA_VISIBLE_DEVICES": "all"},
+		Grant: runtime.DeviceGrant{ToolkitNode: true},
+	})
+	if !slices.Contains(args, "NVIDIA_VISIBLE_DEVICES=void") || slices.Contains(args, "NVIDIA_VISIBLE_DEVICES=all") || slices.Contains(args, "--gpus") {
+		t.Fatalf("run args %v: want the selection variable void and no --gpus", args)
+	}
+}

@@ -395,10 +395,10 @@ The agent does not reconstruct catalog, image, or command semantics. It only mak
 5. For a multi-node rank with a peers file, writes it as a read-only file and mounts it at `/gpuworks/peers.json`; see "Multi-Node Peers File".
 6. Sets the KV disk tier mount source and quota.
 7. **Device injection** (overrides env with the same name and replaces existing `--gpus`/`--runtime`):
-   - NVIDIA: `--gpus "device=…"` + `CUDA_VISIBLE_DEVICES` numbered from 0; on docker and nerdctl, `NVIDIA_VISIBLE_DEVICES=void` whatever the deployment or the image says (`--gpus` hands the cards to the toolkit, so only a node whose default runtime is NVIDIA's reads this value; in a Kubernetes pod it is the selected cards)
+   - NVIDIA: `--gpus "device=…"` + `CUDA_VISIBLE_DEVICES` numbered from 0; on docker and nerdctl, `NVIDIA_VISIBLE_DEVICES=void` whatever the deployment or the image says (`--gpus` hands the cards to the toolkit, so only a node whose default runtime is NVIDIA's reads this value; in a Kubernetes pod it is the selected cards). An instance granted no cards gets `void` and the device switches' off values too (GWKS-903)
    - Hygon: `--runtime runc`, `--device` kfd/DRM, `/opt/hyhal`, `--group-add video`, `HIP/ROCR/HYGON_VISIBLE_DEVICES`
    - AMD: `--runtime runc`, `--device` kfd and the selected cards' render nodes
-   - Ascend docker: `--runtime ascend` + `ASCEND_VISIBLE_DEVICES`, etc.; Ascend nerdctl: `--runtime runc`, `/dev/davinci*` devices and driver mounts
+   - Ascend docker: `--runtime ascend` + `ASCEND_VISIBLE_DEVICES`, etc.; Ascend nerdctl: `/dev/davinci*` devices and driver mounts (nerdctl does not read containerd's CRI default runtime and runs runc already)
    - PPU: `/dev/alixpu*` devices, `NVIDIA_VISIBLE_DEVICES=void`, `CUDA_VISIBLE_DEVICES`
    - Kunlunxin: Linux amd64 / Docker whole-card TP. Recheck each selected card’s UUID/BDF/minor and sysfs identity, then inject only its `/dev/xpuN` plus `/dev/xpuctrl`. Occupancy comes from the common compute-process inventory, not memory usage alone. Template options use the common administrator contract, with no vendor-specific Docker option filter. See the [support matrix](support-matrix.md) for native multi-node requirements.
    - `--runtime runc` keeps a node whose default runtime is a vendor's from adding cards by environment variable; a Kubernetes pod does not carry it (the kubelet's default runtime is runc already).
@@ -470,7 +470,7 @@ For example `docker ps -a --filter label=gpuworks.server=https://gpuworks.exampl
 <!-- translation-source-sha256: 99b335171c079ef2ccccf80c3e3dd11b85713797d865528d365392695d2b9565 ## Startup Wait Limit -->
 <!-- translation-source-sha256: 26d8436b6d37095616a101da2443a1ef6de6e162268e69fb1fe09d8f3e77b157 ## Environment Variable Layers -->
 <!-- translation-source-sha256: 5db8a885d66eb6f5288f23c22744d0c85031fbd017e3af540a33d47061712e2d ## Variable Expansion -->
-<!-- translation-source-sha256: 37516e684097828e742ac4fd792dce8e4f68e0cd5f49fa5c926bc976c104d413 ## Agent Injection -->
+<!-- translation-source-sha256: 977c2adf8ec8ac8c3608342e253b3ed4e32ab5a613ec841dd0b82a76881c2ca1 ## Agent Injection -->
 <!-- translation-source-sha256: 8726e92ccab82993e82b6a6784882697af08ee5e4c185866e0f9d09e50c13d99 ## Runtime Assembly -->
 <!-- translation-source-sha256: 7458cea11e4c8b0e87bcf9b6871c25b82d6f36953dc9b2116d085dc942761d5e ## Related Documentation -->
 <!-- translation-localized-code-block: 87810a25cc9d7f6adbb697b3c419cb2727115525f01d20d8ba378215c02d16e7 9f5706e114d2dd907dd8185a9c7d45f2bdd0387155df33a59bb6930888f598f1 Translate explanatory comments and placeholders in runtime assembly illustration. -->

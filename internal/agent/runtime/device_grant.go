@@ -48,6 +48,11 @@ type DeviceGrant struct {
 	// ToolkitDevices are the host indexes asked of the NVIDIA Container
 	// Toolkit, which renumbers them from zero inside the container.
 	ToolkitDevices []int
+	// ToolkitNode says the node's cards are handed over by the NVIDIA
+	// Container Toolkit and none were granted: the toolkit's selection is
+	// still voided (DockerRunEnv), so that a container granted no cards
+	// does not get every card its own selection names (GWKS-903).
+	ToolkitNode bool
 	// Devices are the device nodes handed over, in the backend's order.
 	Devices []Device
 	// Groups are host group ids the workload's process joins to open them.
@@ -131,15 +136,15 @@ func (s WorkloadSpec) DockerRunArgs() []string {
 
 // DockerRunEnv is the workload's environment as the drivers whose CLI takes
 // `docker run` options (docker, nerdctl) pass it. Where the grant names
-// toolkit devices, the toolkit's selection variable is void, whatever the
-// workload or its image says: those CLIs hand the granted cards to the
+// toolkit devices, or names none on a toolkit node, the toolkit's selection
+// variable is void, whatever the workload or its image says: those CLIs hand the granted cards to the
 // toolkit on their own (docker appends its own value after the container's,
 // nerdctl names them to the hook), so the container's value is read only by
 // a node whose default runtime is the toolkit's, which would then add every
 // card it names (ADR 0129 decision 8). A pod is different: its spec carries
 // the granted cards in that variable, so the kube driver does not use this.
 func (s WorkloadSpec) DockerRunEnv() map[string]string {
-	if len(s.Grant.ToolkitDevices) == 0 {
+	if len(s.Grant.ToolkitDevices) == 0 && !s.Grant.ToolkitNode {
 		return s.Env
 	}
 	env := make(map[string]string, len(s.Env)+1)

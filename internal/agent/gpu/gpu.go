@@ -127,6 +127,21 @@ func ResolveInjection(ctx context.Context, p Prober, req InjectionRequest) Runti
 	return inj
 }
 
+// UngrantedLaunch is what a launch granted no cards carries where the
+// vendor's cards reach this target through the NVIDIA Container Toolkit
+// (accelerator.RuntimeGPUPlugin): a grant that says so, so that the
+// toolkit's selection is void (runtime.WorkloadSpec.DockerRunEnv), and the
+// off value of each device switch the workload does not state (GWKS-903).
+// ok is false for any other vendor or target; a pod is not given one, as
+// its cards are named in the selection itself.
+func UngrantedLaunch(p Prober, target runtime.Target) (inj RuntimeInjection, ok bool) {
+	vendor := accelerator.NormalizeVendor(p.Vendor())
+	if accelerator.RuntimeGPUPlugin(vendor, target.Name) != accelerator.PluginNVIDIAContainerToolkit {
+		return RuntimeInjection{}, false
+	}
+	return RuntimeInjection{Grant: runtime.DeviceGrant{ToolkitNode: true}, UnstatedEnv: unstatedRuntimeEnv(vendor)}, true
+}
+
 // unstatedRuntimeEnv is the value written for each of the vendor's device
 // switches and platform-owned keys a workload does not state.
 func unstatedRuntimeEnv(vendor string) map[string]string {

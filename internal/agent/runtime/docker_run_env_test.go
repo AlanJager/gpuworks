@@ -29,6 +29,13 @@ func TestDockerRunEnvVoidsTheToolkitSelection(t *testing.T) {
 		t.Fatalf("an image's own value is not overridden: %q", got)
 	}
 
+	// A toolkit node that granted no cards voids the selection too
+	// (GWKS-903).
+	ungranted := WorkloadSpec{Env: own, Grant: DeviceGrant{ToolkitNode: true}}
+	if got := ungranted.DockerRunEnv(); !maps.Equal(got, want) {
+		t.Fatalf("toolkit node without a grant: %v, want %v", got, want)
+	}
+
 	for name, grant := range map[string]DeviceGrant{
 		"no grant":     {},
 		"device nodes": {Devices: []Device{{Path: "/dev/kfd"}}, RuntimeClass: PlainRuntimeClass},

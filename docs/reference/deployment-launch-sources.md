@@ -401,10 +401,10 @@ agent 不重建目录、镜像或命令语义，只做以下节点事实相关�
 5. 多机 rank 带 peers 文件时，把它写成只读文件并挂载到 `/gpuworks/peers.json`，见「多机 peers 文件」。
 6. KV 磁盘层挂载源与配额。
 7. **设备注入**（覆盖同名 env，替换已有的 `--gpus`/`--runtime`）：
-   - NVIDIA：`--gpus "device=…"` + 从 0 开始编号的 `CUDA_VISIBLE_DEVICES`；docker 与 nerdctl 上 `NVIDIA_VISIBLE_DEVICES=void`，不论部署或镜像写了什么（卡由 `--gpus` 交给 toolkit，这个值只有默认运行时是 NVIDIA 的节点会读；Kubernetes 的 pod 里它是所选的卡）
+   - NVIDIA：`--gpus "device=…"` + 从 0 开始编号的 `CUDA_VISIBLE_DEVICES`；docker 与 nerdctl 上 `NVIDIA_VISIBLE_DEVICES=void`，不论部署或镜像写了什么（卡由 `--gpus` 交给 toolkit，这个值只有默认运行时是 NVIDIA 的节点会读；Kubernetes 的 pod 里它是所选的卡）。实例没有分到卡时，同样写 `void` 和设备开关的关闭值（GWKS-903）
    - 海光：`--runtime runc`、`--device` kfd/DRM、`/opt/hyhal`、`--group-add video`、`HIP/ROCR/HYGON_VISIBLE_DEVICES`
    - AMD：`--runtime runc`、`--device` kfd 与所选卡的 render 节点
-   - 昇腾 docker：`--runtime ascend` + `ASCEND_VISIBLE_DEVICES` 等；昇腾 nerdctl：`--runtime runc`、`/dev/davinci*` 设备与驱动挂载
+   - 昇腾 docker：`--runtime ascend` + `ASCEND_VISIBLE_DEVICES` 等；昇腾 nerdctl：`/dev/davinci*` 设备与驱动挂载（nerdctl 不读 containerd CRI 的默认运行时，本来就用 runc）
    - PPU：`/dev/alixpu*` 设备、`NVIDIA_VISIBLE_DEVICES=void`、`CUDA_VISIBLE_DEVICES`
    - 昆仑芯：Linux amd64 / Docker 整卡 TP；逐卡重新核对 UUID/BDF/minor 与 sysfs 后，注入所选 `/dev/xpuN` 和一个 `/dev/xpuctrl`。设备占用由公共计算进程清单上报，不以显存用量替代占用检查。模板参数遵循公共管理员契约，不另设厂商专属 Docker 参数过滤器。多机原生通信依赖见[厂商支持矩阵](support-matrix.md)。
    - `--runtime runc` 让默认运行时是某家厂商的节点不能再按环境变量加卡；Kubernetes 的 pod 不带它（kubelet 的默认运行时本来就是 runc）。
