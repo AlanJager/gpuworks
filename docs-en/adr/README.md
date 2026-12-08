@@ -832,7 +832,7 @@ In a control-plane cluster a member that does not lead, observes a leader, and h
 
 [Decision record](0106-follower-readiness-follows-the-forward-path.md) · 2026-12-02
 
-**Status** Accepted; implemented; decision 2 revised by 0109 decision 14 (GWKS-781), merged by the product owner on 2026-12-05 (accepted), not yet implemented; 2026-12-05 amendment (decision 6, the probe interval and timeout are not stretched by the storage tier, and a run of refusals only is judged no earlier than one leader-observation freshness, GWKS-770) accepted on 2026-12-06, implemented
+**Status** Accepted; implemented; decision 2 revised by 0109 decision 14 (GWKS-781), merged by the product owner on 2026-12-05 (accepted), not yet implemented; 2026-12-05 amendment (decision 6, the probe interval and timeout are not stretched by the storage tier, and a run of refusals only is judged no earlier than one leader-observation freshness, GWKS-770) accepted on 2026-12-06, implemented; 2026-12-08 correction (decision 6, while this member still admits business an old list does not make admission wait for a grant, one admission grant at a time, GWKS-913) accepted by the product owner on 2026-12-08, implemented with this fix
 
 ## ADR 0107
 
@@ -1150,7 +1150,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
 <!-- translation-source-sha256: 75eb19d20144413df4a84249c4d80aba5a566050cbe1e19c4dff46681ca755b3 ## ADR 0104 -->
 <!-- translation-source-sha256: c646392d83f1377841232a823a54e37db43d7e1ffbf02faed39dc505fd4a3719 ## ADR 0105 -->
-<!-- translation-source-sha256: 0304c97acd6068648171346a8e4802de12f8158872767024e0bbd23942a0a85d ## ADR 0106 -->
+<!-- translation-source-sha256: 0a469494c477574c788690102bdd91ff7738166625b9837117bd4917e6d0bbac ## ADR 0106 -->
 <!-- translation-source-sha256: de0063f3a598c9789a4e061e5afc45b5ad9b94eb3790e098c7fa8106205405d6 ## ADR 0107 -->
 <!-- translation-source-sha256: c423341357b94a6a24ea48a31fa45daa0f176912f97a91cb5177ef445964723b ## ADR 0108 -->
 <!-- translation-source-sha256: 41ccf50d4b2b95f1db2a8e44448132e8a7a991463dbce2f2e7a9188507888a89 ## ADR 0109 -->
