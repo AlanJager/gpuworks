@@ -67,6 +67,10 @@ const (
 	// WarningPlanningKVBelowContext is an uncertain KV capacity prediction,
 	// not a startup/resource refusal. Params: kv_tokens, max_model_len.
 	WarningPlanningKVBelowContext = "PLANNING_KV_BELOW_CONTEXT"
+	// WarningPlanningGPUsCrossCPU is a plan whose cards share a model while
+	// some pair of them talks across CPU sockets (SYS); it runs, limited by
+	// that link. Params: gpus, numa, pairs, pair_count.
+	WarningPlanningGPUsCrossCPU = "PLANNING_GPUS_CROSS_CPU"
 	// WarningDGPUStartupMemory flags a tested configuration that may fail
 	// Decode graph capture. Params: quota_gib, utilization, max_utilization.
 	WarningDGPUStartupMemory = "DGPU_STARTUP_MEMORY"
