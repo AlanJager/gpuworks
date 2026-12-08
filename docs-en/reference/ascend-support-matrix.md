@@ -107,6 +107,8 @@ Ascend does not offer vLLM's CPU weight offload (`cpu_offload_gb` / `--cpu-offlo
 
 Nodes with host CANN check each die by creating an ACL context and allocating 4 KiB. Only failure explicitly attributable to that die marks it `RUNTIME_UNUSABLE`. A driver-only node without `libascendcl.so` skips the check rather than treating a missing tool as a hardware fault. See [Runtime-Unusable Cards](../how-to/troubleshooting.md#某张卡运行时不可用或驱动初始化失败) for failure classification, backoff and diagnosis.
 
+Ascend does not offer the LMCache KV offload backend. Its connector is imported from the lmcache package in the inference image, no Ascend runner image ships that package, and an instance that selected it exits at start with `ModuleNotFoundError`. The deploy form does not list LMCache on Ascend cards, and evaluate, create and launch return `KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET` (`backend` is `lmcache`). vLLM's native memory and disk tiers are not offered on Ascend either, so Ascend has no KV offload to choose today ([ADR 0069](../adr/0069-kv-offload-backends.md), "Amendment (2026-12-07)").
+
 ## Coverage Levels
 
 1. **Detection**: architecture, NPU, driver/toolkit, runtime, and the reason for dGPU capability status.
@@ -207,7 +209,7 @@ For 910B, NPU ID equals Phy-ID, so single-chip cards continue to use NPU ID.
 <!-- translation-source-sha256: 71844888282348cd1ac3cc7e5a5eea094dfd2a8a2fe7c061ce9882439f62e938 ## Current Tested Matrix -->
 <!-- translation-source-sha256: 83d1e244e13fbb288f180fc28f61a423e705e2fa051561081e6133ef42e938e2 ## 910C Catalog Contracts and Tested Boundaries -->
 <!-- translation-source-sha256: a6eec493830998b2bac7278ce2f091cbdf17f36b6da1c6f6e7cd8cdca4e175aa ### Frontier Model Catalog and Real-Hardware Status -->
-<!-- translation-source-sha256: 2b20153d86dd9447f3fc96a359bc5df5d1f8a0a9d388eadbef167d02eb6d964b ### Startup and Runtime Boundaries -->
+<!-- translation-source-sha256: 3cc939291ddc6aeec0c692e3f114a2a89a8b46f882e5c336e4194406be36d01c ### Startup and Runtime Boundaries -->
 <!-- translation-source-sha256: 80af016178533396533c80c1b86f6b843bd8223c2b71de645111efe1e8fb2f8c ## Coverage Levels -->
 <!-- translation-source-sha256: 736581e05c3d2e8d8b32ba928722169b9d545530cdfeaf74fee0e8067e2fb180 ## Corrected Misdiagnoses -->
 <!-- translation-source-sha256: 17533d7d452bde92f7051bdc2a6c7a147a2b6d1d7bafc5903d0189aa2f68e6ce ### Behavioral Probe Always Queried Logical Device 0 -->
