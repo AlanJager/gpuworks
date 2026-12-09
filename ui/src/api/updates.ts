@@ -67,7 +67,7 @@ export interface UpdateStatus {
     self_upgrade_blocker?: string;
     /** The installation directory the server runs from, when it was installed. */
     install_dir?: string;
-    /** The command that upgrades this server on its host, when the server gives one for its blocker (shared_root); shown and copied as is. */
+    /** The command that upgrades this server on its host, when it cannot upgrade itself but can with the CLI; shown and copied as is, and no command is offered without it. */
     upgrade_command?: string;
   };
   image_catalog: CatalogUpdate;
