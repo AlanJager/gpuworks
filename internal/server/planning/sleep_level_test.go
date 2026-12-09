@@ -3,6 +3,7 @@ package planning
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -138,4 +139,72 @@ func TestOrderSleepWritesTheResolvedLevelOrNothing(t *testing.T) {
 			t.Fatalf("a refused order wrote intent %d", got)
 		}
 	})
+}
+
+// No sleep is ordered for an instance whose wake has not landed: the
+// engine's report from before the wake would make it read as asleep at
+// once (ADR 0059, 2026-12-09 amendment). Every kind of order is refused
+// with SLEEP_WAKE_IN_FLIGHT and writes nothing; the refusal says how long
+// ago the wake was ordered when the timeline tells, and once the wake
+// lands the same order goes through.
+func TestOrderSleepRefusesAnInstanceStillWaking(t *testing.T) {
+	st, _, dep := residueFixture(t, 40<<30, "bfloat16")
+	// Ordered awake (the fixture's intent is 0), still reporting L2.
+	if err := st.UpdateInstanceStatus(proto.InstanceStatus{UUID: "residue-1", State: proto.InstRunning, SleepLevel: 2}); err != nil {
+		t.Fatal(err)
+	}
+	intent := func() int {
+		t.Helper()
+		in, err := st.InstanceByUUID("residue-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return InstanceSleepIntent(in)
+	}
+	orders := map[string]SleepOrder{
+		"an operator's held sleep of the deployment": {Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true},
+		"an operator's sleep of the replica":         {Pref: yieldpolicy.LevelL1, Mode: proto.SleepModeWait, Held: true, Instances: []string{"residue-1"}},
+		"a yield naming the instance":                {Pref: yieldpolicy.LevelAuto, Mode: proto.SleepModeAbort, Instances: []string{"residue-1"}},
+		"an idle sleep of the sleepers":              {Pref: yieldpolicy.LevelAuto, Mode: proto.SleepModeWait},
+	}
+	for name, order := range orders {
+		level, refusal, err := OrderSleep(st, dep, order, nil)
+		if err != nil || refusal == nil || refusal.Code != messages.ErrorSleepWakeInFlight || level != 0 {
+			t.Fatalf("%s: level %d refusal %+v err %v", name, level, refusal, err)
+		}
+		if got, ok := refusal.Params["instances"].([]string); !ok || len(got) != 1 || got[0] != "residue-1" {
+			t.Fatalf("%s: instances %#v", name, refusal.Params["instances"])
+		}
+		if _, ok := refusal.Params["waited_sec"]; ok {
+			t.Fatalf("%s: waited_sec %v with no wake on the timeline", name, refusal.Params["waited_sec"])
+		}
+		if got := intent(); got != 0 {
+			t.Fatalf("%s: a refused order wrote intent %d", name, got)
+		}
+	}
+
+	ordered := time.Now().UTC().Add(-90 * time.Second)
+	if err := st.DB().Create(&store.InstanceEvent{DeploymentID: dep.ID, Kind: store.EventKindLifecycle, Code: store.EventWakeOrdered, Data: `{"instances":["residue-1"]}`, CreatedAt: ordered}).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true}, nil)
+	if err != nil || refusal == nil {
+		t.Fatalf("refusal %+v err %v", refusal, err)
+	}
+	if waited, ok := refusal.Params["waited_sec"].(int); !ok || waited < 90 || waited > 120 {
+		t.Fatalf("waited_sec %#v, want the 90 s since the wake was ordered", refusal.Params["waited_sec"])
+	}
+	var product *messages.ProductError
+	if !errors.As(refusal.Err(), &product) || product.Code() != messages.ErrorSleepWakeInFlight {
+		t.Fatalf("refusal as an error = %v", refusal.Err())
+	}
+
+	// The wake lands: the same order goes through.
+	if err := st.UpdateInstanceStatus(proto.InstanceStatus{UUID: "residue-1", State: proto.InstRunning, SleepLevel: 0}); err != nil {
+		t.Fatal(err)
+	}
+	level, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true}, nil)
+	if err != nil || refusal != nil || level != proto.SleepLevelL2 || intent() != proto.SleepLevelL2 {
+		t.Fatalf("after the wake landed: level %d refusal %+v err %v intent %d", level, refusal, err, intent())
+	}
 }

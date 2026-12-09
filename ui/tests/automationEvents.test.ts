@@ -106,3 +106,13 @@ test("a failed sleep that was ordered to give GPUs up is not worded as a schedul
   const zh = await texts("zh");
   assert.equal(zh("SCHEDULE_ACTION_FAILED", { trigger: "preempt", action: "sleep", reason: "引擎忙" }), "让出 GPU 时休眠失败：引擎忙");
 });
+
+test("a scheduled sleep a wake in flight outlasted says why it was given up, in both languages", async () => {
+  const params = { trigger: "schedule", action: "sleep", level: 2, schedule_id: 3, scheduled_at: "2026-10-25T22:00:00Z", reason_code: "SLEEP_WAKE_IN_FLIGHT" };
+  const en = await texts("en");
+  assert.equal(en("SCHEDULE_ACTION_SKIPPED", params), "Scheduled sleep skipped: the deployment was still waking when its time came, and stayed so past the catch-up window");
+  const zh = await texts("zh");
+  assert.equal(zh("SCHEDULE_ACTION_SKIPPED", params), "定时休眠已跳过：到点时部署还在唤醒，直到超出补执行的时间窗口仍未醒来");
+  // Another reason keeps the platform-limit wording.
+  assert.notEqual(en("SCHEDULE_ACTION_SKIPPED", { ...params, reason_code: "PLATFORM_LOCKED" }), en("SCHEDULE_ACTION_SKIPPED", params));
+});
