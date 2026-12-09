@@ -579,6 +579,12 @@ const (
 // members are restarted one at a time (ADR 0120 decision 6.4).
 const ErrorServerSettingPerMember = "SERVER_SETTING_PER_MEMBER"
 
+// ErrorExperienceClusterMember refuses every experience environment route on
+// a member of a control plane cluster ({reason}: cluster_member): its process
+// and data would live on whichever member served the request and stay there
+// when the leader moves (ADR 0120 decision 6.5).
+const ErrorExperienceClusterMember = "EXPERIENCE_CLUSTER_MEMBER"
+
 // WarningBatchModelSleepHeld is the warning on a created batch whose {model}
 // sleeps by an operator's or a schedule's order, which requests do not wake.
 const WarningBatchModelSleepHeld = "BATCH_MODEL_SLEEP_HELD"

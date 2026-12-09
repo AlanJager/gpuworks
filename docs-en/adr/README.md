@@ -936,7 +936,7 @@ Data written on only one member of a control-plane cluster is handled by class: 
 
 [Decision record](0120-member-local-data-in-a-cluster.md) · 2026-12-04
 
-**Status** Accepted (2026-12-05); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files and step 5 implemented (GWKS-797), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
+**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files and step 5 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
 
 ## ADR 0121
 
@@ -1296,7 +1296,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: cd9f17eb7230ab1af27842377989424ad3021e3640561c09c3530d6d5fdb9a6f ## ADR 0119 -->
 
-<!-- translation-source-sha256: 20c526973e434e33371257b3b1752b65028742b3c70a800cf111600be00e916f ## ADR 0120 -->
+<!-- translation-source-sha256: b5878ee092fb92eae56ec86c68b93660910da5f6d0cfdde3420d5a7511351854 ## ADR 0120 -->
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 

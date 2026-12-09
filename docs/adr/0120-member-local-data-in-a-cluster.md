@@ -1,6 +1,6 @@
 # ADR 0120: 控制面集群里只写在一个成员上的数据，按类别复制、转发或扇出读取
 
-日期：2026-12-04 · 状态：已接受（2026-12-05，GWKS-712；八个产品问题的决定见「产品负责人决定（2026-12-05）」）；实施步骤 1、2 已实施（GWKS-796，取回路径评测分词器与批处理文件共用），步骤 3 与决策 1.6 的输出与错误文件已实施（GWKS-797），步骤 5 已实施（GWKS-797）；决策 5 与步骤 7 本期以过渡代替，集群上拒绝插件的安装与升级（GWKS-804，见文末修订（2026-12-09）），完整方案见 GWKS-1019；其余步骤尚未实施。补充 [ADR 0095](0095-material-references-bind-through-publication.md) 决策 5：`batch-file`、`plugin-package` 自第一天起是待复制类别（见 0095 末尾的补充）。与 [ADR 0103](0103-metering-facts.md) 衔接：卡时与它的写出、周期与水位归 0103，本 ADR 不重复定义；补充 0103 决策 2：写出结果未知时按写出者行的 `last_flush_ms` 判断是否已提交（见 0103 末尾的补充，待 0103 的负责人确认）
+日期：2026-12-04 · 状态：已接受（2026-12-05，GWKS-712；八个产品问题的决定见「产品负责人决定（2026-12-05）」）；补充决策 6.5（2026-12-09，GWKS-804，产品负责人决定）；实施步骤 1、2 已实施（GWKS-796，取回路径评测分词器与批处理文件共用），步骤 3 与决策 1.6 的输出与错误文件已实施（GWKS-797），步骤 5 已实施（GWKS-797），步骤 8 已实施（2026-12-09，GWKS-804）；决策 5 与步骤 7 本期以过渡代替，集群上拒绝插件的安装与升级（GWKS-804，见文末修订（2026-12-09）），完整方案见 GWKS-1019；其余步骤尚未实施。补充 [ADR 0095](0095-material-references-bind-through-publication.md) 决策 5：`batch-file`、`plugin-package` 自第一天起是待复制类别（见 0095 末尾的补充）。与 [ADR 0103](0103-metering-facts.md) 衔接：卡时与它的写出、周期与水位归 0103，本 ADR 不重复定义；补充 0103 决策 2：写出结果未知时按写出者行的 `last_flush_ms` 判断是否已提交（见 0103 末尾的补充，待 0103 的负责人确认）
 
 ## 背景
 
@@ -105,6 +105,7 @@
 2. **自动检查更新在集群上只检查、不执行。** 集群升级有自己的有序命令（`cluster upgrade`），各成员各自自动升级会打乱顺序。集群上发现新版本只提示，升级由 `cluster upgrade` 完成。
 3. 出站策略全集群一份，意味着每个成员都要能经同一个代理出网、内网放行名单对每个成员都成立（产品负责人决定 4）。
 4. 监听地址（`PUT /api/v1/server/listen`）与重启（`POST /api/v1/server/restart`）是按成员的，在集群上回 409 `SERVER_SETTING_PER_MEMBER`，参数给出应当使用的做法：监听地址在该成员的 `server.yaml` 里改、再按集群文档逐台重启成员（产品负责人决定 5）。
+5. **功能体验环境在集群上不提供**（补充，2026-12-09，GWKS-804；产品负责人 2026-12-09 决定）。体验环境是 server 旁边另起的进程和它自己的数据目录（`<数据目录>/experience`），在集群上只会起在处理请求的那个成员上，换主后设置卡片显示「已关闭」而进程仍在旧成员上运行，再开一次会在新 leader 上起第二套。它是单机演示用的，不复制、不随任期迁移：集群成员上 `GET /api/v1/experience`、`PUT /api/v1/experience/enabled`、`POST /api/v1/experience/reset`、`POST /api/v1/experience/password` 都回 409 `EXPERIENCE_CLUSTER_MEMBER`（`reason` 为 `cluster_member`），什么都不启动；设置页不显示这张卡片。单机行为不变。
 
 ### 7. 数据目录里的每个路径登记为一类，物料经类型化句柄写入
 
@@ -188,7 +189,7 @@
   - 设置键：更新通道、自动检查、用量上报、出站策略四项从 `server.yaml` 搬进 settings 表，各一个键。
   - DTO 字段：诊断包列表的 `member`、`unavailable_members`，扇出读取响应的 `partial`、`unavailable_members` 与带成员位置的游标；它们描述的是读取时的事实，不持久化。
   - 本成员 `stats.db` 里的「已导入」标记：只在本成员上，防止重启时重复导入。
-- 新增物料类别 `batch-file`、`plugin-package`，新增码 `BATCH_FILE_NOT_REPLICATED`、`BATCH_FILE_LOST`、`BATCH_FILE_MEMBER_UNAVAILABLE`（持有字节的成员都没有应答，可重试的 503，与无人持有的 `BATCH_FILE_LOST` 区分）、`MATERIAL_RECEIVER_FULL`、`BENCHMARK_TOKENIZER_NOT_ON_NODE`、`DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE`、`SERVER_SETTING_PER_MEMBER`，批次状态原因 `results_replication_lagging`，各有 en/zh 文案。
+- 新增物料类别 `batch-file`、`plugin-package`，新增码 `BATCH_FILE_NOT_REPLICATED`、`BATCH_FILE_LOST`、`BATCH_FILE_MEMBER_UNAVAILABLE`（持有字节的成员都没有应答，可重试的 503，与无人持有的 `BATCH_FILE_LOST` 区分）、`MATERIAL_RECEIVER_FULL`、`BENCHMARK_TOKENIZER_NOT_ON_NODE`、`DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE`、`SERVER_SETTING_PER_MEMBER`、`EXPERIENCE_CLUSTER_MEMBER`（决策 6.5），批次状态原因 `results_replication_lagging`，各有 en/zh 文案。
 
 ## 修订（2026-12-09）：集群上先不支持插件，决策 5 的复制方案另行设计
 

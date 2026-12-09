@@ -1,6 +1,6 @@
 # ADR 0120: Data Written on Only One Member of a Control-Plane Cluster Is Replicated, Forwarded or Read from Every Member, by Class
 
-Date: 2026-12-04 · Status: accepted (2026-12-05, GWKS-712; the decisions on the eight product questions are under "Product owner's decisions (2026-12-05)"); implementation steps 1 and 2 are implemented (GWKS-796; benchmark tokenizers and batch files share the fetch path), step 3 and decision 1.6's output and error files are implemented (GWKS-797), step 5 is implemented (GWKS-797); decision 5 and step 7 are replaced by an interim in this release, which refuses plugin installs and upgrades on a cluster (GWKS-804, see the amendment (2026-12-09) at the end), with the full design in GWKS-1019; the other steps are not yet implemented. Supplements [ADR 0095](0095-material-references-bind-through-publication.md) decision 5: `batch-file` and `plugin-package` are pending classes from the start (see the addendum at the end of 0095). Aligned with [ADR 0103](0103-metering-facts.md): card time, its write-out, periods and watermarks belong to 0103 and are not redefined here; supplements 0103 decision 2: when a write-out's outcome is unknown, whether it committed is judged by the writer row's `last_flush_ms` (see the addendum at the end of 0103, pending confirmation by 0103's owner)
+Date: 2026-12-04 · Status: accepted (2026-12-05, GWKS-712; the decisions on the eight product questions are under "Product owner's decisions (2026-12-05)"); decision 6.5 added (2026-12-09, GWKS-804, decided by the product owner); implementation steps 1 and 2 are implemented (GWKS-796; benchmark tokenizers and batch files share the fetch path), step 3 and decision 1.6's output and error files are implemented (GWKS-797), step 5 is implemented (GWKS-797), step 8 is implemented (2026-12-09, GWKS-804); decision 5 and step 7 are replaced by an interim in this release, which refuses plugin installs and upgrades on a cluster (GWKS-804, see the amendment (2026-12-09) at the end), with the full design in GWKS-1019; the other steps are not yet implemented. Supplements [ADR 0095](0095-material-references-bind-through-publication.md) decision 5: `batch-file` and `plugin-package` are pending classes from the start (see the addendum at the end of 0095). Aligned with [ADR 0103](0103-metering-facts.md): card time, its write-out, periods and watermarks belong to 0103 and are not redefined here; supplements 0103 decision 2: when a write-out's outcome is unknown, whether it committed is judged by the writer row's `last_flush_ms` (see the addendum at the end of 0103, pending confirmation by 0103's owner)
 
 ## Background
 
@@ -105,6 +105,7 @@ A diagnostic bundle is one-off troubleshooting material, large and deleted after
 2. **Automatic update checks only check on a cluster, and never upgrade.** A cluster upgrade has its own ordered command (`cluster upgrade`); members upgrading themselves would break the order. On a cluster a new version is only announced, and the upgrade is done with `cluster upgrade`.
 3. One outbound policy for the whole cluster means every member must reach the network through the same proxy, and the private-host allow list must hold for every member (product owner's decision 4).
 4. Listen addresses (`PUT /api/v1/server/listen`) and restart (`POST /api/v1/server/restart`) are per member, and on a cluster they answer 409 `SERVER_SETTING_PER_MEMBER`, with what to do instead as a parameter: change the listen addresses in that member's `server.yaml`, then restart the members one by one as the cluster documentation describes (product owner's decision 5).
+5. **The experience environment is not offered on a cluster** (amendment, 2026-12-09, GWKS-804; decided by the product owner on 2026-12-09). The experience environment is a separate process beside the server with its own data directory (`<data directory>/experience`). On a cluster it would start only on the member that handled the request; after a leader change the settings card shows it as off while the process keeps running on the old member, and turning it on again starts a second one on the new leader. It is meant for single-server demonstrations and is neither replicated nor moved with the leadership term: on a cluster member, `GET /api/v1/experience`, `PUT /api/v1/experience/enabled`, `POST /api/v1/experience/reset` and `POST /api/v1/experience/password` all answer 409 `EXPERIENCE_CLUSTER_MEMBER` (`reason` is `cluster_member`) and start nothing; the settings page does not show the card. A single server behaves as before.
 
 ### 7. Every path in the data directory is registered as one class, and material is written through a typed handle
 
@@ -188,7 +189,7 @@ Every step needs tests that fail on master, the three-member ones with the dqlit
   - Setting keys: the update channel, automatic checks, usage reports and outbound policy move from `server.yaml` into the settings table, one key each.
   - DTO fields: `member` and `unavailable_members` on the diagnostic bundle list, and `partial`, `unavailable_members` and a cursor carrying member positions on reads across members; they describe facts of the read and are not persisted.
   - The "imported" marker in a member's own `stats.db`: on that member only, preventing a second import after a restart.
-- New material classes `batch-file` and `plugin-package`; new codes `BATCH_FILE_NOT_REPLICATED`, `BATCH_FILE_LOST`, `BATCH_FILE_MEMBER_UNAVAILABLE` (every member holding the bytes is silent, a retryable 503, told apart from `BATCH_FILE_LOST`, which no member holds), `MATERIAL_RECEIVER_FULL`, `BENCHMARK_TOKENIZER_NOT_ON_NODE`, `DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE` and `SERVER_SETTING_PER_MEMBER`; a batch status reason `results_replication_lagging`; each with en/zh text.
+- New material classes `batch-file` and `plugin-package`; new codes `BATCH_FILE_NOT_REPLICATED`, `BATCH_FILE_LOST`, `BATCH_FILE_MEMBER_UNAVAILABLE` (every member holding the bytes is silent, a retryable 503, told apart from `BATCH_FILE_LOST`, which no member holds), `MATERIAL_RECEIVER_FULL`, `BENCHMARK_TOKENIZER_NOT_ON_NODE`, `DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE`, `SERVER_SETTING_PER_MEMBER` and `EXPERIENCE_CLUSTER_MEMBER` (decision 6.5); a batch status reason `results_replication_lagging`; each with en/zh text.
 
 ## Amendment (2026-12-09): no plugins on a cluster for now; decision 5's replication design is redone separately
 
@@ -232,7 +233,7 @@ The full design is redone in GWKS-1019. This release takes the interim the produ
    Until then, items 1–3 of decision 5 and implementation step 7 are not implemented.
 6. **`storage.ha: shipped` was never implemented.** The manifest field is only checked for its syntax; "replicated with the server's database" is implemented neither on a single server nor on a cluster. [ADR 0071](0071-installable-extensions.md) decision 18 and [Plugin protocol and wire formats](../reference/plugin-protocol.md) are corrected accordingly: `shipped` is a declaration and is not replicated today. Its meaning on a cluster is settled with GWKS-1019.
 
-<!-- translation-source-sha256: 7c247a2b912ccfc6cbfeeb6e286282e354ee5e03ee96c0024b5fde8b1b490217 # ADR 0120: Data Written on Only One Member of a Control-Plane Cluster Is Replicated, Forwarded or Read from Every Member, by Class -->
+<!-- translation-source-sha256: 1de65af66902ef6c259dbbef9738e4be91810fbc8785570b0a15518a623697fe # ADR 0120: Data Written on Only One Member of a Control-Plane Cluster Is Replicated, Forwarded or Read from Every Member, by Class -->
 
 <!-- translation-source-sha256: 6ee506584c9bf8da9ce917a07829830fb27ecea2cdf754bce8d0de81c29b8d89 ## Background -->
 
@@ -248,7 +249,7 @@ The full design is redone in GWKS-1019. This release takes the interim the produ
 
 <!-- translation-source-sha256: 6cb0d07bd51bc958864b90f7e3ab09f4a1b3590daad5bb97ac8d4f9ea7128e6c ### 5. Plugin packages are replicated as material; running plugin processes on the leader is provided by GWKS-705 -->
 
-<!-- translation-source-sha256: e11a1bd65c484c341c6876a9e1f4fb609e9444f97c521373f161043c9476d081 ### 6. Business settings in `server.yaml` move into the replicated database on a cluster; per-member settings are refused on a cluster -->
+<!-- translation-source-sha256: 4b9ebd909488e5fd0b27646881cb38df17cb0715862f22b11d51b4cbe295a7cc ### 6. Business settings in `server.yaml` move into the replicated database on a cluster; per-member settings are refused on a cluster -->
 
 <!-- translation-source-sha256: 85e815bc994ba3846fbe5c67e8d8efa86779185fd06f57cc055e336a22f28fd1 ### 7. Every path in the data directory is registered as one class, and material is written through a typed handle -->
 
@@ -258,6 +259,6 @@ The full design is redone in GWKS-1019. This release takes the interim the produ
 
 <!-- translation-source-sha256: 592ccecf85f4f3e596d8fd86e79be53a054a574d6dda31fad5b09c8b121f68ef ## Implementation steps -->
 
-<!-- translation-source-sha256: a23904a462e73c855139bfa758da4f8892c2cb11f63c7f5ab15a327d5fe36dcd ## Consequences -->
+<!-- translation-source-sha256: 687d4e728a614abca52e8923ebed2349e3cd55a62f5960593003f9f303d38b03 ## Consequences -->
 
 <!-- translation-source-sha256: e68e703e75ffeca379119fd71d4ca1084f59aebda124380929d5d5a250140fe5 ## Amendment (2026-12-09): no plugins on a cluster for now; decision 5's replication design is redone separately -->
