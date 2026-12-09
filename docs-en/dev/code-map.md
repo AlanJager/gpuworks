@@ -155,6 +155,7 @@ For complete definitions of domain terms such as nodes, deployments, and PD disa
 - `bench` (benchmark vocabulary and execution: dataset/loadgen/metrics/report/search; `search.Document` is the named type for a Run's search column),
 - `catalogasset` (validation and unpacking of runtime assets bundled with the catalog),
 - `localization` (BCP 47 wire text types),
+- `pathtrust` (the checks a privileged step runs before relying on a path: whether only trusted owners and groups can change a directory and every directory above it, and whether the path carries a POSIX ACL; the answers are typed, and the caller names the trusted owner uids and group gids; depends only on the standard library and `golang.org/x/sys/unix`; `internal/securefile` and `internal/server/selfinstall` use it, and modules built outside this repository use it instead of copying it, see [Extensions](extensions.md#路径信任检查pkgpathtrust)),
 - `extapi` (the wire formats between plugins and the server: the package manifest, publisher certificates, trust updates and revocation lists, the signature envelope and canonical JSON, the gwx/1 handshake and errors, the state push envelope and the rows of the first five pushed tables, and the comparison of persisted version markers; a public module of its own that uses only the standard library, which the root `go.mod` points to with `replace` and `make test-extapi` tests; `testdata/golden` freezes the wire formats, and released golden files are only ever added, never edited).
 
 Top-level shared packages in `internal/`:
@@ -208,7 +209,7 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 
 <!-- translation-source-sha256: 3f4004f8625c5fa819fabcaec61f34834fb9894bad1e26121aaff7cf60ca0e56 ## Agent Side (`internal/agent/`) -->
 
-<!-- translation-source-sha256: 61cd714c8be329302474ea97a85baeccb5add344a05578303bddf1101fdb9784 ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
+<!-- translation-source-sha256: a1d31b91a3f98584d573647c7815ea5db1f41180e2a6101096cb06143bfdb4e4 ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
 
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
 

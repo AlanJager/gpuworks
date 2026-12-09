@@ -316,6 +316,17 @@ SDK 带主版本号 `SDK_MAJOR`（当前为 1），只在删掉或改变某个�
 - `upgrade` 执行的是当前二进制的安装钩子；跨版本升级后按提示用新二进制再执行一次 `install`。
 - 从扩展构建回到社区版时，`server.yaml` 里的 `extensions:` 节只产生告警；扩展的表原样保留；扩展停止调度在启动时释放。
 
+## 路径信任检查：`pkg/pathtrust`
+
+以 root 身份执行步骤（安装、升级、扩展自己的主机步骤）之前，要确认它依赖的路径只有可信的人能改。`pkg/pathtrust` 是这类检查的公开实现，核心与仓库外构建的模块共用，不各写一份：
+
+- `Trust{Owners, Groups}` 由调用方给出可信的属主 uid 与可写的组 gid。核心安装器以 root 或安装账户运行，信任 root 与当前 uid，组写允许 root 组与服务组；以服务账户运行、替 root 检查路径的模块只信任 uid 0 与 gid 0。
+- `Trust.Directory` 检查一个目录，`Trust.Chain` 从目录往上逐级检查到根，返回第一个不可信的目录与带类型的 `Kind`（`symlink`、`not_directory`、`not_owned`、`group_writable`、`other_writable`、`unknown`）。所有人可写的目录只在第一级以上、且带粘滞位时可信。
+- `DirectoryACL`、`DirectoryACLAt`、`AccessACL`、`FileACL` 读 Linux POSIX ACL，结果是 `ACLNone`、`ACLPresent` 或 `ACLUnknown`。只看扩展属性在不在，不看它授予什么；读不了或类型不对时是 `ACLUnknown`，原因用 `ErrNotDirectory`、`ErrNotRegular`、`ErrChanged` 或 `*ReadError` 区分，不解析错误文本。其他平台上不读 ACL，结果是 `ACLNone`。
+- `LinkCount` 是硬链接数：多于一个链接的文件可以经调用方没检查过的名字被改。
+
+这个包只做判断：修复命令、提示文案和失败码归调用方。
+
 ## 可安装扩展
 
 ADR 0071 决定官方与第三方扩展以签名插件包（`.gwpkg`）安装，而不是编进二进制。插件宿主已经作为内置模块接入本页的契约：

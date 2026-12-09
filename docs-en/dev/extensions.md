@@ -316,6 +316,17 @@ The edition checks below matter only to forks: official builds name no edition, 
 - `upgrade` runs the install hooks of the binary doing the upgrade; after a cross-grade, run `install` with the new binary as prompted.
 - Going back from an extended build to the community edition, the `extensions:` section of `server.yaml` only logs a warning, the extension tables are left as they are, and extension-held cordons are released at startup.
 
+## Path trust checks: `pkg/pathtrust`
+
+Before a step runs as root (install, upgrade, an extension's own host steps), it confirms that only trusted parties can change the paths it relies on. `pkg/pathtrust` is the public implementation of these checks, shared by the core and by modules built outside this repository instead of each writing its own:
+
+- `Trust{Owners, Groups}` is where the caller names the trusted owner uids and the gids that may write. The core installer runs as root or as the installing account, so it trusts root and the current uid, and allows group write for root's group and the service group; a module running as a service account that checks paths on root's behalf trusts uid 0 and gid 0 only.
+- `Trust.Directory` checks one directory, and `Trust.Chain` checks a directory and every directory above it up to the root, returning the first one not trusted with a typed `Kind` (`symlink`, `not_directory`, `not_owned`, `group_writable`, `other_writable`, `unknown`). A directory everyone can write is trusted only above the first one and only with the sticky bit.
+- `DirectoryACL`, `DirectoryACLAt`, `AccessACL` and `FileACL` read Linux POSIX ACLs and answer `ACLNone`, `ACLPresent` or `ACLUnknown`. Only whether the extended attribute exists counts, never what it grants; a path that cannot be read or is the wrong kind of file is `ACLUnknown`, and `ErrNotDirectory`, `ErrNotRegular`, `ErrChanged` or `*ReadError` says why, without parsing error text. On other platforms no ACL is read and the answer is `ACLNone`.
+- `LinkCount` is the hard link count: a file with more than one link can be changed through a name the caller never checked.
+
+The package only judges: repair commands, wording and failure codes belong to the caller.
+
 ## Installable extensions
 
 ADR 0071 decides that official and third-party extensions are installed as signed plugin packages (`.gwpkg`) instead of being compiled into the binary. The plugin host is connected to the contract on this page as a built-in module:
@@ -655,6 +666,8 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: e9fcf7fac20aca4c21f4dfcc449146cf5207289490a5ff3489950b61e20a7fac ## Codes and texts -->
 
 <!-- translation-source-sha256: 6fa8885393d900cd0bd114408d5214c5a1e5d017fd8793abcb7c51e96cdf5e7c ## Upgrades and installation -->
+
+<!-- translation-source-sha256: f3baea0f938099a2d81c57db41d3404e46547820ca5a65d8b12766a4f6e7aa96 ## Path trust checks: `pkg/pathtrust` -->
 
 <!-- translation-source-sha256: 2f477a9aaaaec4ed58b18dac635e88c1238e37faa62845c0718220b02d485332 ## Installable extensions -->
 
