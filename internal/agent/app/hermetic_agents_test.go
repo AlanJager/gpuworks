@@ -38,9 +38,10 @@ func TestEveryAgentOutsideTheEntryPointSaysWhereItsNodeLogsComeFrom(t *testing.T
 	}
 }
 
-// A directory with its own go.mod is another module, not this repository's
-// code: go build ./... does not compile it, and a copy of the repository left
-// inside a checkout must not decide whether the checkout's tests pass.
+// A directory with its own go.mod is another module (go list ./... leaves it
+// out), and one with its own .git is another checkout; neither is this
+// repository's code, and a copy of the repository left inside a checkout must
+// not decide whether the checkout's tests pass.
 func TestAgentConstructionGuardReadsOnlyThisModule(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, body string) {
@@ -59,6 +60,8 @@ func TestAgentConstructionGuardReadsOnlyThisModule(t *testing.T) {
 	write("copy/go.mod", "module gpuworks.ai/gpuworks\n")
 	write("copy/internal/x/x.go", bare)
 	write("copy/deeper/x.go", bare)
+	write("checkout/.git", "gitdir: /elsewhere\n")
+	write("checkout/internal/x/x.go", bare)
 
 	var errs []string
 	checked, err := checkAgentConstructions(root, func(format string, args ...any) {
@@ -68,10 +71,10 @@ func TestAgentConstructionGuardReadsOnlyThisModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	if checked != 1 || len(errs) != 0 {
-		t.Fatalf("checked %d constructions with errors %q; want only internal/x/x.go, read and accepted", checked, errs)
+		t.Fatalf("checked %d constructions with errors %q; want only internal/x/x.go, read and accepted; copy/ and checkout/ skipped", checked, errs)
 	}
 
-	// The same file outside the nested module is this module's code and fails.
+	// The same file in a plain subdirectory is this module's code and fails.
 	write("internal/y/y.go", bare)
 	errs = nil
 	checked, err = checkAgentConstructions(root, func(format string, args ...any) {
@@ -100,10 +103,8 @@ func checkAgentConstructions(root string, errorf func(format string, args ...any
 			case ".git", "node_modules", "artifacts", "vendor", "testdata":
 				return filepath.SkipDir
 			}
-			if path != root {
-				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
-					return filepath.SkipDir
-				}
+			if path != root && (exists(filepath.Join(path, "go.mod")) || exists(filepath.Join(path, ".git"))) {
+				return filepath.SkipDir
 			}
 			return nil
 		}
@@ -163,6 +164,11 @@ func checkAgentConstructions(root string, errorf func(format string, args ...any
 		return nil
 	})
 	return checked, err
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func isSelector(expr ast.Expr, pkg, name string) bool {
