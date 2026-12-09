@@ -87,6 +87,16 @@ make test-l2
 make test-l3 GO_TEST_FLAGS='-count=1 -v' L3_TIMEOUT=40m
 ```
 
+Run `scripts/precheck.sh` before pushing. It picks the static checks of `make test` and CI by the files the branch
+changed against master (architecture budgets, gofmt and goimports grouping, vet of the changed
+packages, the route-table test, UI architecture and i18n, doc links and translation hashes, CI
+configuration), runs no Go test suite, usually takes one to three minutes, and prints the reason for
+each failure. Once `make githooks` (which `make test` also runs) points the repository's hooks at
+`scripts/githooks`, `git push` runs it on the pushed commits: with uncommitted changes in the
+working tree it checks the pushed commit in a temporary checkout, and with no master ref to compare
+against it does not block the push. `git push --no-verify` skips it. Passing it does not mean CI
+will pass, but a failure it catches no longer costs a CI round to find.
+
 Check the output for skipped cases. Docker being unavailable can leave container tests skipped
 with exit code 0; that is not an L3 pass. `L3_TIMEOUT` controls the package timeout in this target;
 it does not replace an external job deadline or resource limits.
@@ -183,6 +193,7 @@ instructions, and rollback limitations with the change.
 
 <!-- translation-source-sha256: 8e3e2fdc36f90e23ba1efa427da6e25a2af6d8af6398fc21892bb6f14732c801 ## 3. Implement and validate -->
 
+<!-- translation-source-sha256: ec86208ddb4c061445549e7fca7b2fc0c8e388973291c290f24ab6ee09fb5bf5 ## 3. Implement and validate -->
 <!-- translation-source-sha256: 144e886c7f3a55b4479c71b34a156ee28eec7edd0744c04eed735cbbf502d331 ## 4. Review the diff and commit -->
 
 <!-- translation-source-sha256: 2afde31744a9b3c2ea95179190cec4917926d115c9b0d9587916aeb9d12164b3 ## 5. Open the PR / MR -->

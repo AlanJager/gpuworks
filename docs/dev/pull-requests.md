@@ -74,6 +74,13 @@ make test-l2
 make test-l3 GO_TEST_FLAGS='-count=1 -v' L3_TIMEOUT=40m
 ```
 
+推送前先跑 `scripts/precheck.sh`：它按分支相对 master 改动的文件挑选 `make test` 与 CI 里的静态检查（架构预算、
+gofmt 与 goimports 分组、改动包的 vet、路由表测试、UI 架构与 i18n、文档链接与译文哈希、CI 配置），
+不跑 Go 测试套件，通常一到三分钟，失败时打印原因。`make githooks`（`make test` 会顺带执行）把仓库的
+钩子目录设为 `scripts/githooks` 后，`git push` 自动对推送的提交运行它：工作区有未提交改动时，在临时
+检出里检查推送的那个提交；没有可比较的 master 引用时不拦推送。`git push --no-verify` 可以跳过。
+它通过不代表 CI 会通过，但它拦下的失败不必再花一轮 CI 才发现。
+
 检查输出中的跳过项。Docker 不可用时，容器用例可能跳过而命令仍返回 0，不能据此写“L3 通过”。
 该目标的包级超时由 `L3_TIMEOUT` 控制；它不能替代作业的外部时限或资源限制。
 

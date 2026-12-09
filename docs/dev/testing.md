@@ -373,6 +373,15 @@ Slurm 接入脚本在两个 CI 中都跑 `scripts/test_slurmboot_shellcheck.sh`�
 - **没有采用**：同时跳过 Go 套件（会漏掉读文档的 Go 测试）；只改 UI 时跳过 L2/L3（L2/L3 嵌入 UI 构建产物）；
   用 workflow 级 `paths` 过滤（必需检查会一直等不到结果）。
 
+### 推送前的 precheck 与共享构建机
+
+`scripts/precheck.sh` 在本地跑 `make test` 与 CI 的静态检查中与分支改动相关的部分，`make githooks` 之后由
+pre-push 钩子自动运行（见 [PR / MR 操作指南](pull-requests.md#3-实现并验证)）。它跑 `check_architecture.sh`、
+`go list`、`go vet` 和一个路由表测试，空闲机器上一两分钟，高负载时四五分钟。多个会话共用一台构建机时，
+不要让每次推送各自并发地跑：把机器上用来排队重任务的命令设给 `GPUWORKS_PRECHECK_WRAPPER`，钩子就以
+`$GPUWORKS_PRECHECK_WRAPPER ./scripts/precheck.sh` 运行，整轮检查排进同一个队列；只想排队其中的 Go 测试时，
+设 `PRECHECK_TEST_WRAPPER`。机器已经满载、宁可交给 CI 时，`GPUWORKS_SKIP_PRECHECK=1` 跳过钩子。
+
 ## 成本和缓存
 
 - provider 常规用例只验证租机、SSH、agent 上线与 GPU inventory。RunPod、CompShare、AutoDL、

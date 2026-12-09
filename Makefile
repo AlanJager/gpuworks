@@ -574,13 +574,15 @@ check-api-conventions:
 ## job of the same or a later stage (GitLab 14.0 refuses the pipeline).
 ## Every build/test job must also wait for the mandatory change-record gate.
 ## Also unit-tests the CI helper scripts (shard split, DinD image seeding,
-## change scope and its guard).
+## change scope and its guard, the pre-push hook and precheck step selection).
 check-ci-yaml:
 	./scripts/check_ci_yaml.sh
 	python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
 	python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
 	python3 -B -m unittest discover -s scripts -p test_ci_seed_dind_images.py
 	python3 -B -m unittest discover -s scripts -p test_ci_change_scope.py
+	python3 -B -m unittest discover -s scripts -p test_githooks_pre_push.py
+	python3 -B -m unittest discover -s scripts -p test_precheck.py
 
 .PHONY: check-artifacts
 ## check-artifacts: verify plan-doc frontmatter (status/dates/summary) across

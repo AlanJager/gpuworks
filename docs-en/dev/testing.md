@@ -399,6 +399,17 @@ and is recorded here.
   for UI-only changes (L2/L3 embed the UI build); a workflow-level `paths` filter (a required check would
   wait for a result forever).
 
+### Precheck before a push, and shared build machines
+
+`scripts/precheck.sh` runs locally the part of the static checks of `make test` and CI that the branch's
+changes can fail; after `make githooks`, the pre-push hook runs it (see the
+[PR / MR workflow](pull-requests.md#3-实现并验证)). It runs `check_architecture.sh`, `go list`, `go vet` and one
+route-table test: a minute or two on an idle machine, four or five under heavy load. When many sessions share
+one build machine, do not let every push run it concurrently: set `GPUWORKS_PRECHECK_WRAPPER` to the command
+the machine queues heavy work through, and the hook runs `$GPUWORKS_PRECHECK_WRAPPER ./scripts/precheck.sh`,
+putting the whole check in that queue; to queue only its Go test, set `PRECHECK_TEST_WRAPPER`. When the
+machine is already saturated and CI should do it, `GPUWORKS_SKIP_PRECHECK=1` skips the hook.
+
 ## Cost and Caching
 
 - Regular provider tests verify only machine rental, SSH, agent connectivity, and GPU inventory. API fields, regional constraints, and cleanup behavior for RunPod, CompShare, AutoDL,
@@ -579,6 +590,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: e12c420580a026eab4fafeb319daa9209ab7ed163022dba94ccd960f2780d879 ### Suites a docs-only PR skips (a gate relaxation) -->
 
+<!-- translation-source-sha256: 391fcfcd0076341c87e9748fe49711a862948b2339a5225e5c89d9b2ee52c79f ### Precheck before a push, and shared build machines -->
 <!-- translation-source-sha256: 28e38a75599bd1817d3814cfe51fe861536e28931c10233529dd45a328e07e95 ## Cost and Caching -->
 
 <!-- translation-source-sha256: 7c1af2ddf010d809320c9632f09535598f2492152eee78f5d37742a4f8619b59 ### Alibaba Cloud ECS -->
