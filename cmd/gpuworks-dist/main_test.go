@@ -319,7 +319,37 @@ func TestPruneCommandReadsRcloneJSON(t *testing.T) {
 	}
 }
 
+// stampedEmbeddedSeed makes the command publish the seed a release build of
+// it embeds: the checked-in one, stamped as scripts/seed_catalog.sh does.
+func stampedEmbeddedSeed(t *testing.T) {
+	t.Helper()
+	stamped, err := manifest.Stamp(imagecatalog.SeedJSON(), "2026-10-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := embeddedImageCatalog
+	embeddedImageCatalog = func() []byte { return stamped }
+	t.Cleanup(func() { embeddedImageCatalog = previous })
+}
+
+// Built without scripts/seed_catalog.sh, the tool embeds the unstamped seed
+// and refuses to publish it.
+func TestAssembleCommandRefusesAnUnstampedEmbeddedSeed(t *testing.T) {
+	t.Setenv("GPUWORKS_DIST_SIGNING_KEY", base64.StdEncoding.EncodeToString(testPrivate.Seed()))
+	t.Setenv("GPUWORKS_DIST_SIGNING_KEY_ID", "test")
+	var out, errOut bytes.Buffer
+	outDir := filepath.Join(t.TempDir(), "o")
+	code := run([]string{"assemble", "-channel", "nightly", "-dist", distDir(t, "gpuworks-a1-linux-amd64.tar.gz"), "-out", outDir, "-commit", "c1"}, nil, &out, &errOut)
+	if code != 1 || !strings.Contains(errOut.String(), "unstamped") {
+		t.Fatalf("exit %d: %s %s", code, out.String(), errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "nightly", "index.json")); !os.IsNotExist(err) {
+		t.Fatalf("an unstamped seed reached the signed index: %v", err)
+	}
+}
+
 func TestAssembleCommandNeedsTheSigningKey(t *testing.T) {
+	stampedEmbeddedSeed(t)
 	t.Setenv("GPUWORKS_DIST_SIGNING_KEY", "")
 	var out, errOut bytes.Buffer
 	code := run([]string{"assemble", "-channel", "nightly", "-dist", distDir(t, "gpuworks-a1-linux-amd64.tar.gz"), "-out", filepath.Join(t.TempDir(), "o")}, nil, &out, &errOut)

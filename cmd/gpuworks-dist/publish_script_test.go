@@ -62,7 +62,12 @@ func TestPublishScriptRequiresDocsOnlyForUnpublishedReleases(t *testing.T) {
 					writeFile(t, filepath.Join(published, "SHA256SUMS"), strings.Repeat("0", 64)+"  "+archive+"\n")
 				}
 			}
+			// CI hands the stamped image catalog to the publish job; the
+			// tool is built with that very file (scripts/seed_catalog.sh).
+			imageCatalog := filepath.Join(bin, "catalog-seed.json")
+			writeFile(t, imageCatalog, `{"catalog_version":"2026-12-07.0123abcd"}`+"\n")
 			writeFile(t, filepath.Join(repo, "Makefile"), `dist-tool:
+	cmp "$$SEED_IMAGE_CATALOG" "$(DIST_TEST_IMAGE_CATALOG)"
 	cp "$(DIST_TEST_WRAPPER)" "$(DIST_TOOL)"
 `)
 			writeExecutable(t, filepath.Join(bin, "go"), `#!/bin/sh
@@ -106,6 +111,7 @@ esac
 				"DIST_TEST_PROCESS=1", "DIST_TEST_EXECUTABLE="+executable, "DIST_TEST_WRAPPER="+wrapper,
 				"DIST_TEST_PUBLISHED="+published, "DIST_TEST_CAPTURE="+capture,
 				"DIST_TEST_REMOTE="+remote,
+				"SEED_IMAGE_CATALOG="+imageCatalog, "DIST_TEST_IMAGE_CATALOG="+imageCatalog,
 				"GPUWORKS_BUILD_COMMIT=abcdef0123456789", "GPUWORKS_BUILT_AT="+newTime,
 				"GPUWORKS_DIST_SIGNING_KEY=fixture", "GPUWORKS_DIST_SIGNING_KEY_ID=fixture",
 				"GPUWORKS_DIST_OSS_ACCESS_KEY_ID=fixture", "GPUWORKS_DIST_OSS_SECRET_ACCESS_KEY=fixture",

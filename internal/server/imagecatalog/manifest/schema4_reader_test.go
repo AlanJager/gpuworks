@@ -100,7 +100,12 @@ func readAsSchema4Server(t *testing.T, body []byte) schema4Manifest {
 // schema 3 one. Installed servers read those, so both have to parse and
 // verify with the types those servers were built with (GWKS-592 review B1).
 func TestPublishedProjectionsVerifyOnASchema4Server(t *testing.T) {
-	seed, err := os.ReadFile("../catalog-seed.json")
+	checkedIn, err := os.ReadFile("../catalog-seed.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The channel publishes the seed a release build stamped (ADR 0040).
+	seed, err := Stamp(checkedIn, "2026-12-07")
 	if err != nil {
 		t.Fatal(err)
 	}

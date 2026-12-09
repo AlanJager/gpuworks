@@ -102,6 +102,7 @@ func TestStampRefuses(t *testing.T) {
 	}
 	m, _ := Parse(stamped)
 	m.Signature = "signed"
+	m.SHA256 = ComputeSHA256(m)
 	signed, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)

@@ -81,6 +81,12 @@ type assembleInput struct {
 	TemplateInfo    inferencecatalog.PackageManifest
 }
 
+// embeddedImageCatalog is the image catalog the command publishes: the seed
+// embedded in this binary, which `make dist-tool` stamps (scripts/seed_catalog.sh).
+// Tests of the command replace it with the seed stamped the same way, since a
+// plain go test embeds the unstamped one.
+var embeddedImageCatalog = imagecatalog.SeedJSON
+
 func assembleCommand(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("assemble", flag.ContinueOnError)
 	in := assembleInput{}
@@ -109,7 +115,7 @@ func assembleCommand(args []string, stdout io.Writer) error {
 	}
 	in.Key = key
 	in.PublishedAt = time.Now().UTC()
-	in.ImageCatalog = imagecatalog.SeedJSON()
+	in.ImageCatalog = embeddedImageCatalog()
 	in.TemplateArchive, in.TemplateDigest, in.TemplateInfo, err = seed.Published()
 	if err != nil {
 		return err
